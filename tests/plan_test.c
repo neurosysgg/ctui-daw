@@ -1,0 +1,297 @@
+#include "daw_test.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "engine/plan.h"
+#include "engine/render.h"
+
+/* The tree: groups, mute and solo, racks with zones and the selector,
+ * nested, in the order the plan sums them. Every comparison is exact:
+ * gains are powers of two, so a sum through any path is the same float
+ * as the single voice scaled once. */
+
+#define FRAMES 6000
+#define BEAT DAW_PPQN
+
+typedef struct {
+  float s[FRAMES * 2];
+} OUT;
+
+static DAW_PROJECT *project(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  p->length = 4 * BEAT;
+  return p;
+}
+
+/* a voice (a saw, so every sample differs) playing pitch from beat 0 */
+static DAW_DEVICE *voice(DAW_CHAIN *c) {
+  DAW_DEVICE *d = daw_chain_add(c, "utrk.voice");
+  daw_device_set(d, "wave", 2.0f);
+  return d;
+}
+
+static DAW_TRACK *midi(DAW_PROJECT *p, const char *name, int parent,
+                       uint8_t pitch, float vel) {
+  DAW_TRACK *t = daw_track_add(p, name, DAW_TRACK_MIDI, parent);
+  voice(&t->chain);
+  DAW_CLIP *c = daw_clip_add(t, 0, p->length);
+  daw_clip_note(c, 0, 2 * BEAT, pitch, vel);
+  return t;
+}
+
+static void render(DAW_PROJECT *p, OUT *o) {
+  DAW_RENDER r;
+  char err[256];
+  memset(o, 0, sizeof(*o));
+  if (!daw_render_open(&r, p, 0, err, sizeof(err))) {
+    printf("  render: %s\n", err);
+    return;
+  }
+  daw_render_next(&r, o->s, FRAMES);
+  daw_render_close(&r);
+}
+
+static int same(const OUT *a, const OUT *b) {
+  return memcmp(a->s, b->s, sizeof(a->s)) == 0;
+}
+
+static int silent(const OUT *a) {
+  for (size_t i = 0; i < FRAMES * 2; i++) {
+    if (a->s[i] != 0.0f) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* one voice at pitch, track volume vol: what every path is held to */
+static void alone(OUT *o, uint8_t pitch, float vol) {
+  DAW_PROJECT *p = project();
+  midi(p, "alone", -1, pitch, 1.0f)->chain.mixer.volume = vol;
+  render(p, o);
+  daw_project_free(p);
+}
+
+static OUT got, want, other;
+
+static void test_empty(void) {
+  DAW_PROJECT *p = project();
+  render(p, &got);
+  DAW_TEST_ASSERT(silent(&got), "an empty project is silence");
+  daw_project_free(p);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(!silent(&want), "a voice isn't");
+}
+
+static void test_groups_nest(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *g = daw_track_add(p, "group", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *h = daw_track_add(p, "inner", DAW_TRACK_GROUP, 0);
+  midi(p, "a", 1, 60, 1.0f)->chain.mixer.volume = 0.5f;
+  g->chain.mixer.volume = 0.5f;
+  h->chain.mixer.volume = 0.5f;
+  render(p, &got);
+  alone(&want, 60, 0.125f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "a track in two groups at 0.5 each: 0.125");
+  DAW_TEST_ASSERT(daw_track_add(p, "x", DAW_TRACK_MIDI, 2) == NULL,
+                  "a track can't sit in a MIDI track");
+  daw_project_free(p);
+}
+
+static void test_sum(void) {
+  DAW_PROJECT *p = project();
+  midi(p, "a", -1, 60, 1.0f)->chain.mixer.volume = 0.5f;
+  midi(p, "b", -1, 60, 1.0f)->chain.mixer.volume = 0.5f;
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want), "two halves of one voice sum to it");
+  daw_project_free(p);
+}
+
+static void test_mute_and_solo(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *g = daw_track_add(p, "group", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *a = midi(p, "a", 0, 60, 1.0f);
+  DAW_TRACK *b = midi(p, "b", 0, 67, 1.0f);
+  DAW_TRACK *c = midi(p, "c", -1, 72, 1.0f);
+  alone(&want, 60, 1.0f);
+
+  a->chain.mixer.solo = 1;
+  render(p, &got);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "a soloed track in a group: it plays, through its group; "
+                  "its sibling and the others don't");
+  a->chain.mixer.solo = 0;
+
+  g->chain.mixer.solo = 1;
+  c->chain.mixer.mute = 1;
+  b->chain.mixer.mute = 1;
+  render(p, &got);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "a soloed group plays its (unmuted) children");
+  g->chain.mixer.solo = 0;
+  b->chain.mixer.mute = 0;
+
+  g->chain.mixer.mute = 1;
+  c->chain.mixer.mute = 0;
+  render(p, &got);
+  alone(&other, 72, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &other), "a muted group silences what's in it");
+  daw_project_free(p);
+}
+
+static DAW_DEVICE *rack_track(DAW_PROJECT *p, const char *id, uint8_t pitch,
+                              float vel, DAW_TRACK **out) {
+  DAW_TRACK *t = daw_track_add(p, "rack", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *r = daw_chain_add(&t->chain, id);
+  DAW_CLIP *c = daw_clip_add(t, 0, p->length);
+  daw_clip_note(c, 0, 2 * BEAT, pitch, vel);
+  if (out) {
+    *out = t;
+  }
+  return r;
+}
+
+static void test_instrument_rack_zones(void) {
+  DAW_PROJECT *p = project();
+  DAW_DEVICE *r = rack_track(p, DAW_INSTRUMENT_RACK, 57, 1.0f, NULL);
+  DAW_CHAIN *lo = daw_rack_add_chain(r, "low");
+  DAW_CHAIN *hi = daw_rack_add_chain(r, "high");
+  voice(lo);
+  voice(hi);
+  lo->key_hi = 59;
+  hi->key_lo = 60;
+  render(p, &got);
+  alone(&want, 57, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "a key split: note 57 only reaches the low chain");
+  p->tracks[0]->clips[0]->notes[0].pitch = 64;
+  hi->mixer.volume = 0.25f;
+  render(p, &got);
+  alone(&want, 64, 0.25f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "note 64 only the high one, at its chain's volume");
+
+  hi->vel_lo = 0.9f;
+  p->tracks[0]->clips[0]->notes[0].velocity = 0.5f;
+  render(p, &got);
+  DAW_TEST_ASSERT(silent(&got), "a velocity zone above the note's: nothing");
+  daw_project_free(p);
+}
+
+static void test_selector_and_chain_solo(void) {
+  DAW_PROJECT *p = project();
+  DAW_DEVICE *r = rack_track(p, DAW_INSTRUMENT_RACK, 60, 1.0f, NULL);
+  DAW_CHAIN *a = daw_rack_add_chain(r, "a");
+  DAW_CHAIN *b = daw_rack_add_chain(r, "b");
+  voice(a);
+  voice(b);
+  a->sel_hi = 63.0f;
+  b->sel_lo = 64.0f;
+  b->mixer.volume = 0.5f;
+  daw_device_set(r, "selector", 100.0f);
+  render(p, &got);
+  alone(&want, 60, 0.5f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "the selector at 100 picks the chain answering 64-127");
+  daw_device_set(r, "selector", 0.0f);
+  a->sel_hi = 127.0f;
+  b->sel_lo = 0.0f;
+  a->mixer.solo = 1;
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "a soloed chain silences its rack's others");
+  daw_project_free(p);
+}
+
+static void test_effect_rack(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *t;
+  DAW_DEVICE *r = rack_track(p, DAW_EFFECT_RACK, 60, 1.0f, &t);
+  /* the voice goes before the rack */
+  DAW_DEVICE *v = voice(&t->chain);
+  t->chain.devices[0] = v;
+  t->chain.devices[1] = r;
+  DAW_CHAIN *dry = daw_rack_add_chain(r, "dry");
+  DAW_CHAIN *wet = daw_rack_add_chain(r, "wet");
+  dry->mixer.volume = 0.5f;
+  wet->mixer.volume = 0.5f;
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "two empty chains at 0.5 give back the input");
+  daw_chain_add(wet, "udsp.clip");
+  render(p, &got);
+  DAW_TEST_ASSERT(!same(&got, &want),
+                  "a saturator on one chain changes the sum");
+  wet->devices[0]->bypass = 1;
+  render(p, &got);
+  DAW_TEST_ASSERT(same(&got, &want), "bypassed, it doesn't");
+  wet->mixer.mute = 1;
+  render(p, &got);
+  alone(&want, 60, 0.5f);
+  DAW_TEST_ASSERT(same(&got, &want), "the wet chain muted: half");
+  daw_project_free(p);
+}
+
+static void test_racks_nest(void) {
+  DAW_PROJECT *p = project();
+  DAW_DEVICE *outer = rack_track(p, DAW_INSTRUMENT_RACK, 60, 1.0f, NULL);
+  DAW_CHAIN *c = daw_rack_add_chain(outer, "outer");
+  DAW_DEVICE *inner = daw_chain_add(c, DAW_INSTRUMENT_RACK);
+  DAW_CHAIN *d = daw_rack_add_chain(inner, "inner");
+  DAW_CHAIN *e = daw_rack_add_chain(inner, "inner2");
+  voice(d);
+  voice(e);
+  c->mixer.volume = 0.5f;
+  d->mixer.volume = 0.5f;
+  e->key_lo = 61; /* not this note */
+  render(p, &got);
+  alone(&want, 60, 0.25f);
+  DAW_TEST_ASSERT(same(&got, &want), "a rack in a rack's chain: 0.5 * 0.5");
+  char err[64];
+  DAW_PLAN *pl = daw_plan_build(p, err, sizeof(err));
+  DAW_TEST_ASSERT(
+      pl && daw_plan_instances(pl) == 2 && daw_plan_buffers(pl) == 4,
+      "two voices; master, track, outer chain, inner chain buffers");
+  daw_plan_free(pl);
+  daw_project_free(p);
+}
+
+static void test_pan(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *t = midi(p, "a", -1, 60, 1.0f);
+  t->chain.mixer.pan = 1.0f;
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  int left_quiet = 1, right_same = 1;
+  for (int i = 0; i < FRAMES; i++) {
+    left_quiet &= fabsf(got.s[i * 2]) < 1e-6f;
+    right_same &= got.s[i * 2 + 1] == want.s[i * 2 + 1];
+  }
+  DAW_TEST_ASSERT(left_quiet && right_same,
+                  "hard right: the left silent, the right as it was");
+  p->master.mixer.volume = 0.5f;
+  t->chain.mixer.pan = 0.0f;
+  render(p, &got);
+  alone(&want, 60, 0.5f);
+  DAW_TEST_ASSERT(same(&got, &want), "the master's volume scales it all");
+  daw_project_free(p);
+}
+
+int main(void) {
+  test_empty();
+  test_groups_nest();
+  test_sum();
+  test_mute_and_solo();
+  test_instrument_rack_zones();
+  test_selector_and_chain_solo();
+  test_effect_rack();
+  test_racks_nest();
+  test_pan();
+  return daw_test_summary();
+}

@@ -1,0 +1,86 @@
+CC = cc
+UDSP_DIR = vendor/c-µdsp
+CTUI_DIR = vendor/ctui
+
+# -ffp-contract=off: no fused multiply-adds, so a render is the same bits
+# on every build (gcc contracts in GNU mode, clang by default) -- what
+# lets tests/utrk_test.c compare against µOS's renders to the bit
+CFLAGS = -std=c11 -Wall -Wextra -O2 -g -ffp-contract=off -Isrc \
+  -I$(UDSP_DIR)/src
+CFLAGS += -Wstrict-prototypes -Wold-style-definition -Wpointer-arith -Wundef \
+  -Walloca -Wnested-externs
+ifneq ($(shell $(CC) --version 2>/dev/null | grep -c 'Free Software'),0)
+CFLAGS += -Wduplicated-cond -Wduplicated-branches
+endif
+SNDFILE_CFLAGS := $(shell pkg-config --cflags sndfile)
+SNDFILE_LIBS := $(shell pkg-config --libs sndfile)
+CFLAGS += $(SNDFILE_CFLAGS)
+LIBS = $(SNDFILE_LIBS) -lm
+
+# ARCH=-march=x86-64-v3 (with BUILD=build-v3): the vector paths at AVX2
+CFLAGS += $(ARCH)
+
+# `make SAN=1 test`: ASan + UBSan, objects of their own
+BUILD = build
+ifneq ($(SAN),)
+CFLAGS += -fsanitize=address,undefined,float-cast-overflow \
+  -fno-sanitize-recover=all -fno-omit-frame-pointer
+BUILD = build-san
+endif
+
+# the engine (headless: no I/O, no ctui -- `make boundary`), the
+# importers, the I/O, c-µdsp's DSP
+ENGINE_SRC = $(wildcard src/engine/*.c)
+IMPORT_SRC = $(wildcard src/import/*.c src/import/utrk/*.c)
+IO_SRC = $(wildcard src/io/*.c)
+UDSP_SRC = $(wildcard $(UDSP_DIR)/src/*.c)
+LIB_SRC = $(ENGINE_SRC) $(IMPORT_SRC) $(IO_SRC)
+
+obj = $(patsubst %.c,$(BUILD)/obj/%.o,$(subst $(UDSP_DIR)/,udsp/,$(1)))
+LIB_OBJ = $(call obj,$(LIB_SRC))
+UDSP_OBJ = $(patsubst $(UDSP_DIR)/src/%.c,$(BUILD)/obj/udsp/%.o,$(UDSP_SRC))
+
+TESTS = $(patsubst tests/%.c,%,$(wildcard tests/*_test.c))
+
+all: ctui-daw
+
+ctui-daw: $(BUILD)/obj/src/main.o $(LIB_OBJ) $(UDSP_OBJ)
+	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
+
+$(BUILD)/obj/src/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+$(BUILD)/obj/udsp/%.o: $(UDSP_DIR)/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+$(BUILD)/test/%: tests/%.c tests/daw_test.h $(LIB_OBJ) $(UDSP_OBJ)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -Itests -o $@ $< $(LIB_OBJ) $(UDSP_OBJ) $(LIBS)
+
+# T=NAME: only the suites whose name has NAME in it
+test: $(addprefix $(BUILD)/test/,$(TESTS))
+	@fail=0; for t in $(TESTS); do \
+	  case $$t in *$(T)*) ;; *) continue ;; esac; \
+	  if (cd tests && ../$(BUILD)/test/$$t) > $(BUILD)/test/$$t.out 2>&1; then \
+	    printf '%-24s %s\n' $$t "$$(tail -1 $(BUILD)/test/$$t.out)"; \
+	  else cat $(BUILD)/test/$$t.out; printf '%-24s FAILED\n' $$t; fail=1; fi; \
+	done; exit $$fail
+
+# the engine does no I/O and knows no screen (snprintf for its errors
+# is all it takes from stdio)
+boundary:
+	@! grep -nE '#include *[<"](sndfile|ctui|pipewire|spa/)' src/engine/*.[ch] \
+	  || { echo "src/engine/ includes I/O or ctui"; exit 1; }
+
+format:
+	clang-format -i src/*.c src/engine/*.[ch] src/import/*.[ch] src/io/*.[ch] \
+	  src/import/utrk/fx_names.c tests/*.[ch]
+
+clean:
+	rm -rf build build-san ctui-daw
+
+-include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
+
+.PHONY: all test boundary format clean

@@ -1,0 +1,6 @@
+[submodule "vendor/ctui"]
+	path = vendor/ctui
+	url = ../ctui
+[submodule "vendor/c-µdsp"]
+	path = vendor/c-µdsp
+	url = ../c-µdsp

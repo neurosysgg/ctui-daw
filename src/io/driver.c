@@ -1,0 +1,161 @@
+#define _GNU_SOURCE
+
+#include "driver.h"
+
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#if defined(__SSE__) || defined(__x86_64__)
+#include <xmmintrin.h>
+#endif
+
+struct DAW_DRIVER {
+  const DAW_DRIVER_KIND *kind;
+  void *impl;
+};
+
+DAW_DRIVER *daw_driver_open(const char *kind, const DAW_DRIVER_CONFIG *cfg,
+                            char *err, size_t errlen) {
+  const DAW_DRIVER_KIND *k = NULL;
+  if (strcmp(kind, "null") == 0) {
+    k = &daw_driver_null;
+  } else if (strcmp(kind, "pipewire") == 0) {
+    k = &daw_driver_pipewire;
+  } else {
+    snprintf(err, errlen, "no driver \"%s\" (pipewire, null)", kind);
+    return NULL;
+  }
+  DAW_DRIVER *d = calloc(1, sizeof(*d));
+  if (!d) {
+    snprintf(err, errlen, "out of memory");
+    return NULL;
+  }
+  d->kind = k;
+  d->impl = k->open(cfg, err, errlen);
+  if (!d->impl) {
+    free(d);
+    return NULL;
+  }
+  return d;
+}
+
+void daw_driver_close(DAW_DRIVER *d) {
+  if (d) {
+    d->kind->close(d->impl);
+    free(d);
+  }
+}
+
+void daw_driver_active(DAW_DRIVER *d, int active) {
+  d->kind->active(d->impl, active);
+}
+
+void daw_driver_info(DAW_DRIVER *d, DAW_DRIVER_INFO *info) {
+  d->kind->info(d->impl, info);
+}
+
+void daw_driver_rt_thread(void) {
+#if defined(__SSE__) || defined(__x86_64__)
+  _mm_setcsr(_mm_getcsr() | 0x8040); /* FTZ | DAZ */
+#elif defined(__aarch64__)
+  uint64_t fpcr;
+  __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
+  __asm__ volatile("msr fpcr, %0" ::"r"(fpcr | (1ull << 24))); /* FZ */
+#endif
+}
+
+/* --- null: cycles on the clock, the output dropped --------------------- */
+
+#define NULL_IDLE_QUANTUM 1024
+
+typedef struct {
+  DAW_DRIVER_CONFIG cfg;
+  pthread_t thread;
+  atomic_int stop, active;
+  atomic_uint_fast64_t cycles;
+  atomic_uint quantum;
+  atomic_uint load_bits;
+  float *buf;
+} NULLDRV;
+
+static int64_t ns_now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+static void *null_run(void *arg) {
+  NULLDRV *n = arg;
+  daw_driver_rt_thread();
+  DAW_DRIVER_CYCLE c = {0.0f, 0};
+  int64_t due = ns_now();
+  while (!atomic_load(&n->stop)) {
+    uint32_t q = atomic_load(&n->active) ? n->cfg.quantum : NULL_IDLE_QUANTUM;
+    int64_t period = (int64_t)q * 1000000000 / n->cfg.rate;
+    int64_t t0 = ns_now();
+    n->cfg.process(n->cfg.user, n->buf, q, &c);
+    c.load = (float)(ns_now() - t0) / (float)period;
+    uint32_t bits;
+    memcpy(&bits, &c.load, sizeof(bits));
+    atomic_store(&n->load_bits, bits);
+    atomic_store(&n->quantum, q);
+    atomic_fetch_add(&n->cycles, 1);
+    due += period;
+    struct timespec ts = {(time_t)(due / 1000000000), (long)(due % 1000000000)};
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+  }
+  return NULL;
+}
+
+static void *null_open(const DAW_DRIVER_CONFIG *cfg, char *err, size_t errlen) {
+  NULLDRV *n = calloc(1, sizeof(*n));
+  uint32_t most =
+      cfg->quantum > NULL_IDLE_QUANTUM ? cfg->quantum : NULL_IDLE_QUANTUM;
+  if (n) {
+    n->buf = malloc((size_t)most * 2 * sizeof(float));
+  }
+  if (!n || !n->buf || cfg->rate == 0 || cfg->quantum == 0) {
+    snprintf(err, errlen, n && n->buf ? "no rate or quantum" : "out of memory");
+    if (n) {
+      free(n->buf);
+    }
+    free(n);
+    return NULL;
+  }
+  n->cfg = *cfg;
+  if (pthread_create(&n->thread, NULL, null_run, n) != 0) {
+    snprintf(err, errlen, "no thread");
+    free(n->buf);
+    free(n);
+    return NULL;
+  }
+  return n;
+}
+
+static void null_close(void *d) {
+  NULLDRV *n = d;
+  atomic_store(&n->stop, 1);
+  pthread_join(n->thread, NULL);
+  free(n->buf);
+  free(n);
+}
+
+static void null_active(void *d, int active) {
+  atomic_store(&((NULLDRV *)d)->active, active);
+}
+
+static void null_info(void *d, DAW_DRIVER_INFO *info) {
+  NULLDRV *n = d;
+  uint32_t bits = atomic_load(&n->load_bits);
+  memset(info, 0, sizeof(*info));
+  info->rate = n->cfg.rate;
+  info->quantum = atomic_load(&n->quantum);
+  info->cycles = atomic_load(&n->cycles);
+  memcpy(&info->load, &bits, sizeof(info->load));
+}
+
+const DAW_DRIVER_KIND daw_driver_null = {null_open, null_close, null_active,
+                                         null_info};

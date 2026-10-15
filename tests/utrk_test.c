@@ -125,9 +125,9 @@ static void test_import_shape(void) {
                   "three lanes, two samples");
   DAW_TEST_ASSERT(p->length == 96 * 40,
                   "a pattern of 96 ticks at 24/beat is 3840 of ours");
-  DAW_TEST_ASSERT(daw_tempo_frame(p->tempo, p->length) == 90000,
+  DAW_TEST_ASSERT(daw_tempo_map_frame(&p->tempo, p->length) == 90000,
                   "and ends on utracker's frame (96 * 937.5)");
-  DAW_TEST_ASSERT(daw_tempo_frame(p->tempo, 17 * 40) == 15937,
+  DAW_TEST_ASSERT(daw_tempo_map_frame(&p->tempo, 17 * 40) == 15937,
                   "tick 17 fires on frame 15937, utracker's floor");
   const DAW_CLIP *tri = p->tracks[2]->clips[0];
   DAW_TEST_ASSERT(tri->n_notes == 3 && tri->notes[0].start == 0 &&

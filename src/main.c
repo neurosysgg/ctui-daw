@@ -1,18 +1,32 @@
+#define _GNU_SOURCE
+
+#include <math.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <termios.h>
+#include <time.h>
+#include <unistd.h>
 
+#include "analyze.h"
+#include "engine/engine.h"
 #include "engine/model.h"
 #include "engine/plan.h"
 #include "engine/render.h"
 #include "import/utrk.h"
+#include "io/driver.h"
 #include "io/wav.h"
 
-/* ctui-daw's command line (d0: no screen yet). */
+/* ctui-daw's command line (no screen yet: d2). */
 
 static void usage(void) {
   fputs("usage: ctui-daw render SONG.utrk OUT.wav [--tail-ms N] [--float]\n"
-        "       ctui-daw tree SONG.utrk\n",
+        "       ctui-daw tree SONG.utrk\n"
+        "       ctui-daw play SONG.utrk [--driver pipewire|null] "
+        "[--quantum N]\n"
+        "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n",
         stderr);
 }
 
@@ -70,10 +84,10 @@ static int cmd_tree(const char *path) {
     return 1;
   }
   printf("%u Hz, %lld ticks (%lld frames)\n", p->rate, (long long)p->length,
-         (long long)daw_tempo_frame(p->tempo, p->length));
+         (long long)daw_tempo_map_frame(&p->tempo, p->length));
   print_tracks(p, -1, 0);
   char err[256];
-  DAW_PLAN *pl = daw_plan_build(p, err, sizeof(err));
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof(err));
   if (pl) {
     printf("plan: %zu ops, %zu buffers, %zu instances\n", daw_plan_ops(pl),
            daw_plan_buffers(pl), daw_plan_instances(pl));
@@ -137,9 +151,230 @@ static int cmd_render(int argc, char **argv) {
   return ok ? 0 : 1;
 }
 
+/* --- play: the engine live, the transport from the keyboard ---------- */
+
+static void on_cycle(void *user, float *out, uint32_t frames,
+                     const DAW_DRIVER_CYCLE *c) {
+  DAW_ENGINE *e = user;
+  daw_engine_report(e, c->load, c->xruns);
+  daw_engine_process(e, out, frames);
+}
+
+static volatile sig_atomic_t quit;
+
+static void on_signal(int sig) {
+  (void)sig;
+  quit = 1;
+}
+
+static struct termios saved_tty;
+static int raw_tty;
+
+static void tty_raw(void) {
+  struct termios t;
+  if (!isatty(0) || tcgetattr(0, &saved_tty) != 0) {
+    return;
+  }
+  t = saved_tty;
+  t.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
+  t.c_cc[VMIN] = 0;
+  t.c_cc[VTIME] = 0;
+  raw_tty = tcsetattr(0, TCSANOW, &t) == 0;
+}
+
+static void tty_restore(void) {
+  if (raw_tty) {
+    tcsetattr(0, TCSANOW, &saved_tty);
+  }
+}
+
+/* the bar a tick is in, from 1, and back */
+static int64_t bar_of(const DAW_PROJECT *p, int64_t tick) {
+  int64_t bar, beat, rest;
+  daw_tempo_map_bbt(&p->tempo, tick, &bar, &beat, &rest);
+  return bar;
+}
+
+static int64_t bar_tick(const DAW_PROJECT *p, int64_t bar) {
+  int64_t lo = 0, hi = 1;
+  while (bar_of(p, hi) < bar && hi < ((int64_t)1 << 40)) {
+    hi *= 2;
+  }
+  while (lo < hi) { /* the first tick of the bar */
+    int64_t mid = lo + (hi - lo) / 2;
+    if (bar_of(p, mid) < bar) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+static float db(float a) { return udsp_analyze_dbfs(a); }
+
+/* a line rewritten in place on a terminal, else a line a second */
+static void status(const DAW_PROJECT *p, const DAW_ENGINE_STATE *st,
+                   const DAW_DRIVER_INFO *di, DAW_METER m, int tty) {
+  int64_t tick = daw_tempo_map_tick(&p->tempo, st->frame);
+  int64_t bar, beat, rest;
+  daw_tempo_map_bbt(&p->tempo, tick, &bar, &beat, &rest);
+  double s = (double)st->frame / p->rate;
+  fprintf(stderr,
+          "%s%s %3lld.%lld.%03lld  %2d:%06.3f  %s%s q %u  load %3.0f%%  "
+          "xruns %u  L %5.1f R %5.1f dB%s",
+          tty ? "\r" : "", st->playing ? ">" : "#", (long long)bar,
+          (long long)beat, (long long)rest, (int)(s / 60), fmod(s, 60.0),
+          st->looping ? "loop " : "", st->metronome ? "click " : "",
+          di->quantum, (double)st->load * 100.0, st->xruns,
+          (double)db(m.peak[0]), (double)db(m.peak[1]), tty ? " \x1b[K" : "\n");
+}
+
+static int cmd_play(int argc, char **argv) {
+  const char *driver = "pipewire";
+  uint32_t quantum = 256;
+  int loop_from = 0, loop_to = 0, metronome = 0;
+  double seconds = 0;
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
+      driver = argv[++i];
+    } else if (strcmp(argv[i], "--quantum") == 0 && i + 1 < argc) {
+      quantum = (uint32_t)strtoul(argv[++i], NULL, 10);
+    } else if (strcmp(argv[i], "--loop") == 0 && i + 1 < argc &&
+               sscanf(argv[i + 1], "%d-%d", &loop_from, &loop_to) == 2) {
+      i++;
+    } else if (strcmp(argv[i], "--metronome") == 0) {
+      metronome = 1;
+    } else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) {
+      seconds = strtod(argv[++i], NULL);
+    } else {
+      usage();
+      return 2;
+    }
+  }
+  if (quantum < 16 || quantum > 8192) {
+    fprintf(stderr, "ctui-daw: a quantum of 16 to 8192 frames\n");
+    return 2;
+  }
+  DAW_PROJECT *p = load(argv[0]);
+  if (!p) {
+    return 1;
+  }
+  char err[256];
+  DAW_ENGINE *e = daw_engine_new(p->rate);
+  if (!e || !daw_engine_install(e, p, err, sizeof(err))) {
+    fprintf(stderr, "ctui-daw: %s\n", e ? err : "out of memory");
+    daw_engine_free(e);
+    daw_project_free(p);
+    return 1;
+  }
+  DAW_DRIVER_CONFIG cfg = {"ctui-daw", p->rate, quantum, on_cycle, e};
+  DAW_DRIVER *d = daw_driver_open(driver, &cfg, err, sizeof(err));
+  if (!d) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    daw_engine_free(e);
+    daw_project_free(p);
+    return 1;
+  }
+  int looping = loop_to > loop_from && loop_from >= 1;
+  int64_t loop[2] = {0, p->length};
+  if (looping) {
+    loop[0] = bar_tick(p, loop_from);
+    loop[1] = bar_tick(p, loop_to + 1);
+    daw_engine_loop(e, 1, loop[0], loop[1]);
+  }
+  daw_engine_metronome(e, metronome);
+  signal(SIGINT, on_signal);
+  signal(SIGTERM, on_signal);
+  tty_raw();
+  if (raw_tty) {
+    fputs("space play/stop  0 start  , . a bar back/on  l loop  m click  "
+          "q quit\n",
+          stderr);
+  }
+  daw_driver_active(d, 1);
+  daw_engine_play(e);
+  int playing = 1;
+  struct timespec t0;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  DAW_ENGINE_STATE st = {0};
+  const int tty = isatty(2);
+  int printed = -1;
+  while (!quit) {
+    struct pollfd pfd = {0, POLLIN, 0};
+    char key = 0;
+    if (raw_tty && poll(&pfd, 1, 50) > 0 && read(0, &key, 1) != 1) {
+      key = 0;
+    } else if (!raw_tty) {
+      poll(NULL, 0, 50);
+    }
+    daw_engine_collect(e);
+    daw_engine_state(e, &st);
+    int64_t tick = daw_tempo_map_tick(&p->tempo, st.frame);
+    switch (key) {
+    case ' ':
+      playing = !playing;
+      /* the small quantum only while playing */
+      if (playing) {
+        daw_driver_active(d, 1);
+        daw_engine_play(e);
+      } else {
+        daw_engine_stop(e);
+        daw_driver_active(d, 0);
+      }
+      break;
+    case '0':
+      daw_engine_locate(e, 0);
+      break;
+    case ',':
+    case '.': {
+      int64_t bar = bar_of(p, tick) + (key == '.' ? 1 : -1);
+      daw_engine_locate(e, bar_tick(p, bar < 1 ? 1 : bar));
+      break;
+    }
+    case 'l':
+      looping = !looping;
+      daw_engine_loop(e, looping, loop[0], loop[1]);
+      break;
+    case 'm':
+      metronome = !metronome;
+      daw_engine_metronome(e, metronome);
+      break;
+    case 'q':
+      quit = 1;
+      break;
+    }
+    DAW_DRIVER_INFO di;
+    daw_driver_info(d, &di);
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    double el = (double)(now.tv_sec - t0.tv_sec) +
+                (double)(now.tv_nsec - t0.tv_nsec) / 1e9;
+    if (tty || (int)el != printed) {
+      status(p, &st, &di, daw_engine_meter(e, 0), tty);
+      printed = (int)el;
+    }
+    if (seconds > 0 && el >= seconds) {
+      break;
+    }
+  }
+  if (tty) {
+    fputc('\n', stderr);
+  }
+  tty_restore();
+  daw_engine_stop(e);
+  daw_driver_close(d);
+  daw_engine_free(e);
+  daw_project_free(p);
+  return 0;
+}
+
 int main(int argc, char **argv) {
   if (argc >= 3 && strcmp(argv[1], "render") == 0) {
     return cmd_render(argc - 2, argv + 2);
+  }
+  if (argc >= 3 && strcmp(argv[1], "play") == 0) {
+    return cmd_play(argc - 2, argv + 2);
   }
   if (argc == 3 && strcmp(argv[1], "tree") == 0) {
     return cmd_tree(argv[2]);

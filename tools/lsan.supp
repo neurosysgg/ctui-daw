@@ -1,0 +1,7 @@
+# `make SAN=1 test`'s LeakSanitizer suppressions (Makefile: LSAN_OPTIONS).
+# Only leaks that are by design or not ours; each says why.
+
+# PipeWire: the modules pw_context_new() loads from client.conf keep
+# their allocations past pw_deinit (driver_test's open without a
+# PipeWire; ctui-mus and ctui-wm suppress the same)
+leak:pw_context_load_module

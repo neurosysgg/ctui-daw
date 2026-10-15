@@ -1,0 +1,114 @@
+#include "score.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int event_cmp(const void *a, const void *b) {
+  const DAW_EVENT *x = a, *y = b;
+  if (x->frame != y->frame) {
+    return x->frame < y->frame ? -1 : 1;
+  }
+  if (x->ev.on != y->ev.on) {
+    return x->ev.on ? 1 : -1;
+  }
+  if (x->track != y->track) {
+    return x->track < y->track ? -1 : 1;
+  }
+  return 0;
+}
+
+static int push(DAW_SCORE *s, size_t *cap, int64_t frame, uint32_t track,
+                DAW_NOTE_EVENT ev) {
+  if (s->n_events == *cap) {
+    size_t c = *cap ? *cap * 2 : 256;
+    DAW_EVENT *e = realloc(s->events, c * sizeof(*e));
+    if (!e) {
+      return 0;
+    }
+    s->events = e;
+    *cap = c;
+  }
+  s->events[s->n_events++] = (DAW_EVENT){frame, track, ev};
+  return 1;
+}
+
+/* every note of every clip, cut at its clip's end and the song's */
+static int collect(DAW_SCORE *s, const DAW_PROJECT *p) {
+  size_t cap = 0;
+  for (size_t t = 0; t < p->n_tracks; t++) {
+    const DAW_TRACK *tr = p->tracks[t];
+    for (size_t c = 0; c < tr->n_clips; c++) {
+      const DAW_CLIP *clip = tr->clips[c];
+      int64_t clip_end = clip->start + clip->length;
+      clip_end = clip_end < p->length ? clip_end : p->length;
+      for (size_t n = 0; n < clip->n_notes; n++) {
+        const DAW_NOTE *note = &clip->notes[n];
+        int64_t on = clip->start + note->start;
+        int64_t off = on + note->length;
+        off = off < clip_end ? off : clip_end;
+        if (note->start < 0 || on >= off) {
+          continue;
+        }
+        DAW_NOTE_EVENT ev = {1, note->pitch, note->velocity};
+        if (!push(s, &cap, daw_tempo_map_frame(&p->tempo, on), (uint32_t)t,
+                  ev)) {
+          return 0;
+        }
+        ev.on = 0;
+        if (!push(s, &cap, daw_tempo_map_frame(&p->tempo, off), (uint32_t)t,
+                  ev)) {
+          return 0;
+        }
+      }
+    }
+  }
+  if (s->n_events) {
+    qsort(s->events, s->n_events, sizeof(DAW_EVENT), event_cmp);
+  }
+  return 1;
+}
+
+DAW_SCORE *daw_score_build(const DAW_PROJECT *p, char *err, size_t errlen) {
+  if (p->tempo.n == 0 || p->tempo.segs[0].rate.num == 0) {
+    snprintf(err, errlen, "the project has no tempo");
+    return NULL;
+  }
+  DAW_SCORE *s = calloc(1, sizeof(*s));
+  if (!s || !daw_tempo_map_copy(&s->tempo, &p->tempo) || !collect(s, p) ||
+      !(s->track_ids =
+            calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->track_ids)))) {
+    snprintf(err, errlen, "out of memory");
+    daw_score_free(s);
+    return NULL;
+  }
+  for (size_t t = 0; t < p->n_tracks; t++) {
+    s->track_ids[t] = p->tracks[t]->id;
+  }
+  s->n_tracks = p->n_tracks;
+  s->end = daw_tempo_map_frame(&p->tempo, p->length);
+  return s;
+}
+
+void daw_score_free(DAW_SCORE *s) {
+  if (!s) {
+    return;
+  }
+  free(s->events);
+  free(s->track_ids);
+  daw_tempo_map_fini(&s->tempo);
+  free(s);
+}
+
+size_t daw_score_find(const DAW_SCORE *s, int64_t frame) {
+  size_t lo = 0, hi = s->n_events;
+  while (lo < hi) {
+    size_t mid = (lo + hi) / 2;
+    if (s->events[mid].frame < frame) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}

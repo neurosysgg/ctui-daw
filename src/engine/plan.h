@@ -15,29 +15,74 @@
  *
  * Built on the UI side (it allocates: every device instance, every
  * buffer); rendering it (daw_plan_note, daw_plan_process) allocates
- * nothing, locks nothing, recurses nowhere -- the realtime thread's
- * from d1, when new plans are handed over and instances kept across
- * them. Mute and solo (Ableton's: a soloed track's groups and its own
- * children play; a chain's solo among its rack's chains) and the rack
- * selector are applied when building: what isn't heard isn't in the
- * plan. The plan doesn't keep the project. */
+ * nothing, locks nothing, recurses nowhere -- the realtime thread's.
+ *
+ * A plan built from the one before it (`prev`, still playing on the
+ * realtime thread) keeps prev's instance of every device that's still
+ * in the project (the same id, type and sample): the new plan takes it
+ * over without touching it -- the realtime thread may be in its
+ * process() -- and the parameters that changed since are queued:
+ * daw_plan_start(), on the realtime thread when it switches plans, hands
+ * them to the instances' first process() (offset 0). So
+ * a delay's tail and a sounding voice survive an edit. prev frees only
+ * what no later plan took. Mute and solo (Ableton's: a soloed track's groups
+ * and its own children play; a chain's solo among its rack's chains) and the
+ * rack selector are applied when building: what isn't heard isn't in the plan.
+ * The plan doesn't keep the project. */
 
 typedef struct DAW_PLAN DAW_PLAN;
 
-/* NULL on failure, with the reason in err */
-DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, char *err, size_t errlen);
+/* NULL on failure, with the reason in err (prev then keeps everything);
+ * prev may be NULL */
+DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, DAW_PLAN *prev, char *err,
+                         size_t errlen);
 void daw_plan_free(DAW_PLAN *pl);
 
-/* a note for track (the project's index) */
+/* realtime: the kept instances' changed parameters into their queues,
+ * once, before the plan's first process */
+void daw_plan_start(DAW_PLAN *pl);
+
+/* realtime: a note for track (the project's index), at the start of the
+ * next process (the render cuts its blocks at notes) */
 void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev);
 
-/* the master's next frames (<= DAW_MAX_BLOCK) into out, interleaved
- * stereo */
-void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames);
+/* realtime: a parameter's new plain value (clamped) for a device (its
+ * id), at the start of the next process; 0 if it isn't in the plan */
+int daw_plan_param(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+                   float value);
+/* the UI side's: the value the instance now has, so the next plan built
+ * from this one doesn't queue it again */
+void daw_plan_shadow(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+                     float value);
+/* notes and changes refused by a full queue, so far */
+uint32_t daw_plan_dropped(const DAW_PLAN *pl);
 
-/* for the tests and `ctui-daw plan`: the ops, one per line */
+/* the master's next frames (<= DAW_MAX_BLOCK) into out, interleaved
+ * stereo; transport is what the devices are told of the block */
+void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
+                      const DAW_TRANSPORT *transport);
+
+/* the transport at frame on a tempo map */
+void daw_transport_at(DAW_TRANSPORT *t, const DAW_TEMPO_MAP *m, uint32_t rate,
+                      int64_t frame, int playing);
+
+/* Meters: 0 the master's, 1 + i track i's (after its fader and pan),
+ * each DAW_METER_VALUES floats summed over the processes since the last
+ * daw_plan_meters_reset(): the largest |sample| left and right, the sum
+ * of squares left and right. A track that isn't in the plan (muted, not
+ * soloed) stays 0. */
+enum { DAW_METER_PEAK_L, DAW_METER_PEAK_R, DAW_METER_SQ_L, DAW_METER_SQ_R };
+#define DAW_METER_VALUES 4
+const float *daw_plan_meters(const DAW_PLAN *pl, size_t *n);
+void daw_plan_meters_reset(DAW_PLAN *pl);
+
+/* for the tests and `ctui-daw tree` */
 size_t daw_plan_ops(const DAW_PLAN *pl);
 size_t daw_plan_buffers(const DAW_PLAN *pl);
 size_t daw_plan_instances(const DAW_PLAN *pl);
+/* how many of the instances were kept from prev; and a device's state
+ * (its id), NULL if it isn't in the plan */
+size_t daw_plan_kept(const DAW_PLAN *pl);
+const void *daw_plan_state(const DAW_PLAN *pl, uint32_t device_id);
 
 #endif

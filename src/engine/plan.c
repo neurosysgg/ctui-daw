@@ -1,5 +1,6 @@
 #include "plan.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,19 +13,40 @@ typedef enum {
   OP_DEVICE, /* process dst */
   OP_MIX,    /* dst += src * (gl, gr) */
   OP_SCALE,  /* dst *= (gl, gr) */
+  OP_METER,  /* meters[inst] takes src * (gl, gr) */
 } OP_KIND;
 
 typedef struct {
   OP_KIND kind;
   uint32_t dst, src;
-  uint32_t inst; /* OP_DEVICE */
+  uint32_t inst; /* OP_DEVICE's instance, OP_METER's meter */
   float gl, gr;
 } OP;
+
+/* an instance's events for its next process(): VST3's IEventList and
+ * IParameterChanges, filled on the realtime thread */
+#define NOTE_QUEUE 128
+#define PARAM_QUEUE_MIN 64
 
 typedef struct {
   const DAW_DEVICE_TYPE *type;
   void *st;
+  DAW_NOTE_AT *notes;   /* NOTE_QUEUE */
+  DAW_PARAM_AT *params; /* param_cap */
+  uint32_t n_notes, n_params, param_cap;
+  uint32_t id; /* the device's */
+  const DAW_SAMPLE *sample;
+  float *shadow; /* what the instance was given last (the UI's copy) */
+  uint32_t from; /* borrowed: its index in prev */
+  int borrowed;  /* while building: still prev's */
+  int given;     /* a later plan took it: not ours to free */
 } INST;
+
+/* a kept instance's parameter that changed, for daw_plan_start */
+typedef struct {
+  uint32_t inst, param;
+  float v;
+} PENDING;
 
 /* an instrument a track's notes reach, through the zones on the way */
 typedef struct {
@@ -43,6 +65,15 @@ struct DAW_PLAN {
   size_t n_targets, cap_targets;
   float *bufs; /* n_bufs of DAW_MAX_BLOCK stereo frames */
   uint32_t n_bufs;
+  PENDING *pending;
+  size_t n_pending, cap_pending;
+  float *meters; /* n_meters * DAW_METER_VALUES */
+  size_t n_meters;
+  size_t n_kept;
+  uint32_t *by_id; /* the instances' indices, by device id */
+  DAW_NOTE_AT *note_q;
+  DAW_PARAM_AT *param_q;
+  uint32_t dropped; /* events a full queue refused */
 };
 
 /* the builder's state: the project, the buffers in use (a stack: a
@@ -55,6 +86,7 @@ typedef struct {
   char *err;
   size_t errlen;
   int solo_any;
+  DAW_PLAN *prev;
 } BUILD;
 
 typedef struct {
@@ -108,21 +140,92 @@ static void mix_gains(const DAW_MIXER *m, float *gl, float *gr) {
   *gr *= m->volume;
 }
 
+static const DAW_PLAN *sort_plan; /* qsort's: the build is the UI's */
+
+static int by_id(const void *a, const void *b) {
+  uint32_t x = sort_plan->inst[*(const uint32_t *)a].id;
+  uint32_t y = sort_plan->inst[*(const uint32_t *)b].id;
+  return x < y ? -1 : x > y;
+}
+
+/* the instance of a device (its id) in a plan, or NULL: a binary search,
+ * realtime-safe */
+static INST *find(const DAW_PLAN *pl, uint32_t id) {
+  if (!pl->by_id) {
+    return NULL;
+  }
+  size_t lo = 0, hi = pl->n_inst;
+  while (lo < hi) {
+    size_t mid = (lo + hi) / 2;
+    if (pl->inst[pl->by_id[mid]].id < id) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  if (lo == pl->n_inst || pl->inst[pl->by_id[lo]].id != id) {
+    return NULL;
+  }
+  return &pl->inst[pl->by_id[lo]];
+}
+
+/* prev's instance of d, if it can carry on as d's: the same type and
+ * sample, not taken by another plan */
+static INST *prev_inst(BUILD *b, const DAW_DEVICE *d) {
+  INST *in = b->prev ? find(b->prev, d->id) : NULL;
+  if (!in || in->type != d->type || in->sample != d->sample || in->given) {
+    return NULL;
+  }
+  return in;
+}
+
+static int pending(BUILD *b, uint32_t inst, uint32_t param, float v) {
+  DAW_PLAN *pl = b->pl;
+  if (!grow(&pl->pending, &pl->cap_pending, pl->n_pending, sizeof(PENDING))) {
+    return 0;
+  }
+  pl->pending[pl->n_pending++] = (PENDING){inst, param, v};
+  return 1;
+}
+
 static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   DAW_PLAN *pl = b->pl;
   const DAW_DEVICE_TYPE *t = d->type;
-  void *st = calloc(1, t->size(b->p->rate));
-  if (!st || !grow(&pl->inst, &pl->cap_inst, pl->n_inst, sizeof(INST))) {
-    free(st);
+  const uint32_t idx = (uint32_t)pl->n_inst;
+  INST *old = prev_inst(b, d);
+  const DAW_SETUP setup = {b->p->rate, DAW_MAX_BLOCK};
+  float *params = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
+  void *st = old ? old->st : calloc(1, t->size(&setup));
+  if (!params || !st ||
+      !grow(&pl->inst, &pl->cap_inst, pl->n_inst, sizeof(INST))) {
+    free(params);
+    if (!old) {
+      free(st);
+    }
     fail(b, "out of memory");
     return 0;
   }
-  t->init(st, b->p->rate, d->sample);
-  for (uint32_t i = 0; i < t->n_params; i++) {
-    t->set_param(st, i, d->params[i]);
+  memcpy(params, d->params, t->n_params * sizeof(float));
+  pl->inst[idx] = (INST){
+      .type = t, .st = st, .id = d->id, .sample = d->sample, .shadow = params};
+  pl->n_inst++;
+  if (old) {
+    pl->inst[idx].borrowed = 1;
+    pl->inst[idx].from = (uint32_t)(old - b->prev->inst);
+    old->given = 1; /* for this build's other lookups; undone on failure */
+    pl->n_kept++;
+    for (uint32_t i = 0; i < t->n_params; i++) {
+      if (old->shadow[i] != params[i] && !pending(b, idx, i, params[i])) {
+        fail(b, "out of memory");
+      }
+    }
+    return idx;
   }
-  pl->inst[pl->n_inst] = (INST){t, st};
-  return (uint32_t)pl->n_inst++;
+  t->init(st, &setup, d->sample);
+  for (uint32_t i = 0; i < t->n_params; i++) {
+    t->set_param(st, i, params[i]);
+  }
+  return idx;
 }
 
 /* a rack's chains that play: unmuted, soloed if any is, and answering
@@ -260,6 +363,11 @@ static void build_children(BUILD *b, int group, uint32_t buf) {
     build_chain(b, &t->chain, tb, (uint32_t)i, ALL);
     float gl, gr;
     mix_gains(&t->chain.mixer, &gl, &gr);
+    emit(b, (OP){.kind = OP_METER,
+                 .src = tb,
+                 .inst = 1 + (uint32_t)i,
+                 .gl = gl,
+                 .gr = gr});
     emit(b, (OP){.kind = OP_MIX, .dst = buf, .src = tb, .gl = gl, .gr = gr});
     buf_give(b);
   }
@@ -277,9 +385,36 @@ static int check_tree(const DAW_PROJECT *p, BUILD *b) {
   return 1;
 }
 
-DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, char *err, size_t errlen) {
+/* the instances by id (find), and their event queues */
+static int finish(DAW_PLAN *pl) {
+  size_t n = pl->n_inst ? pl->n_inst : 1, params = 0;
+  for (size_t i = 0; i < pl->n_inst; i++) {
+    uint32_t np = pl->inst[i].type->n_params;
+    pl->inst[i].param_cap = np > PARAM_QUEUE_MIN ? np : PARAM_QUEUE_MIN;
+    params += pl->inst[i].param_cap;
+  }
+  pl->by_id = malloc(n * sizeof(uint32_t));
+  pl->note_q = malloc(n * NOTE_QUEUE * sizeof(DAW_NOTE_AT));
+  pl->param_q = malloc((params ? params : 1) * sizeof(DAW_PARAM_AT));
+  if (!pl->by_id || !pl->note_q || !pl->param_q) {
+    return 0;
+  }
+  DAW_PARAM_AT *pq = pl->param_q;
+  for (size_t i = 0; i < pl->n_inst; i++) {
+    pl->by_id[i] = (uint32_t)i;
+    pl->inst[i].notes = pl->note_q + i * NOTE_QUEUE;
+    pl->inst[i].params = pq;
+    pq += pl->inst[i].param_cap;
+  }
+  sort_plan = pl;
+  qsort(pl->by_id, pl->n_inst, sizeof(uint32_t), by_id);
+  return 1;
+}
+
+DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, DAW_PLAN *prev, char *err,
+                         size_t errlen) {
   DAW_PLAN *pl = calloc(1, sizeof(*pl));
-  BUILD b = {p, pl, 0, 0, err, errlen, 0};
+  BUILD b = {p, pl, 0, 0, err, errlen, 0, prev};
   if (!pl) {
     if (errlen) {
       snprintf(err, errlen, "out of memory");
@@ -298,11 +433,21 @@ DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, char *err, size_t errlen) {
     if (gl != 1.0f || gr != 1.0f) {
       emit(&b, (OP){.kind = OP_SCALE, .dst = master, .gl = gl, .gr = gr});
     }
+    emit(&b, (OP){.kind = OP_METER, .src = master, .gl = 1.0f, .gr = 1.0f});
   }
   if (!b.failed) {
+    pl->n_meters = p->n_tracks + 1;
     pl->bufs = calloc((size_t)pl->n_bufs * DAW_MAX_BLOCK * 2, sizeof(float));
-    if (!pl->bufs) {
+    pl->meters = calloc(pl->n_meters * DAW_METER_VALUES, sizeof(float));
+    if (!pl->bufs || !pl->meters || !finish(pl)) {
       fail(&b, "out of memory");
+    }
+  }
+  /* the kept instances become this plan's, or go back to prev */
+  for (size_t i = 0; i < pl->n_inst; i++) {
+    if (pl->inst[i].borrowed) {
+      prev->inst[pl->inst[i].from].given = !b.failed;
+      pl->inst[i].borrowed = b.failed;
     }
   }
   if (b.failed) {
@@ -317,13 +462,105 @@ void daw_plan_free(DAW_PLAN *pl) {
     return;
   }
   for (size_t i = 0; i < pl->n_inst; i++) {
-    free(pl->inst[i].st);
+    if (!pl->inst[i].borrowed && !pl->inst[i].given) {
+      free(pl->inst[i].st);
+    }
+    free(pl->inst[i].shadow);
   }
   free(pl->inst);
+  free(pl->by_id);
+  free(pl->note_q);
+  free(pl->param_q);
   free(pl->ops);
   free(pl->targets);
   free(pl->bufs);
+  free(pl->pending);
+  free(pl->meters);
   free(pl);
+}
+
+/* a change for the instance's next block, at its start; a later change
+ * to the same parameter replaces the one queued */
+static void queue_param(DAW_PLAN *pl, INST *in, uint32_t index, float v) {
+  for (uint32_t i = 0; i < in->n_params; i++) {
+    if (in->params[i].index == index) {
+      in->params[i].value = v;
+      return;
+    }
+  }
+  if (in->n_params == in->param_cap) {
+    pl->dropped++;
+    return;
+  }
+  in->params[in->n_params++] = (DAW_PARAM_AT){0, index, v};
+}
+
+void daw_plan_start(DAW_PLAN *pl) {
+  for (size_t i = 0; i < pl->n_pending; i++) {
+    const PENDING *q = &pl->pending[i];
+    queue_param(pl, &pl->inst[q->inst], q->param, q->v);
+  }
+  pl->n_pending = 0;
+}
+
+int daw_plan_param(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+                   float value) {
+  INST *in = find(pl, device_id);
+  if (!in || index >= in->type->n_params) {
+    return 0;
+  }
+  queue_param(pl, in, index, daw_param_clamp(&in->type->params[index], value));
+  return 1;
+}
+
+void daw_plan_shadow(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+                     float value) {
+  INST *in = find(pl, device_id);
+  if (in && index < in->type->n_params) {
+    in->shadow[index] = daw_param_clamp(&in->type->params[index], value);
+  }
+}
+
+uint32_t daw_plan_dropped(const DAW_PLAN *pl) { return pl->dropped; }
+
+void daw_transport_at(DAW_TRANSPORT *t, const DAW_TEMPO_MAP *m, uint32_t rate,
+                      int64_t frame, int playing) {
+  const int64_t tick = daw_tempo_map_tick(m, frame);
+  const DAW_TEMPO_SEG *s = daw_tempo_map_at(m, tick);
+  t->rate = rate;
+  t->playing = (uint32_t)playing;
+  t->frame = frame;
+  t->beat = (double)tick / DAW_PPQN;
+  /* frames per beat = PPQN * num / den */
+  t->bpm = s->rate.num ? (double)rate * 60.0 * (double)s->rate.den /
+                             ((double)s->rate.num * DAW_PPQN)
+                       : 0.0;
+  t->beats_per_bar = s->beats_per_bar;
+}
+
+static void meter(float *m, const float *src, size_t n, float gl, float gr) {
+  float pl = m[DAW_METER_PEAK_L], pr = m[DAW_METER_PEAK_R];
+  float sl = 0.0f, sr = 0.0f;
+  for (size_t k = 0; k < n; k += 2) {
+    float l = src[k] * gl, r = src[k + 1] * gr;
+    pl = fabsf(l) > pl ? fabsf(l) : pl;
+    pr = fabsf(r) > pr ? fabsf(r) : pr;
+    sl += l * l;
+    sr += r * r;
+  }
+  m[DAW_METER_PEAK_L] = pl;
+  m[DAW_METER_PEAK_R] = pr;
+  m[DAW_METER_SQ_L] += sl;
+  m[DAW_METER_SQ_R] += sr;
+}
+
+const float *daw_plan_meters(const DAW_PLAN *pl, size_t *n) {
+  *n = pl->n_meters;
+  return pl->meters;
+}
+
+void daw_plan_meters_reset(DAW_PLAN *pl) {
+  memset(pl->meters, 0, pl->n_meters * DAW_METER_VALUES * sizeof(float));
 }
 
 void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev) {
@@ -337,12 +574,17 @@ void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev) {
     if (ev->on && (ev->velocity < t->vel_lo || ev->velocity > t->vel_hi)) {
       continue;
     }
-    const INST *in = &pl->inst[t->inst];
-    in->type->note(in->st, ev);
+    INST *in = &pl->inst[t->inst];
+    if (in->n_notes == NOTE_QUEUE) {
+      pl->dropped++;
+      continue;
+    }
+    in->notes[in->n_notes++] = (DAW_NOTE_AT){0, *ev};
   }
 }
 
-void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames) {
+void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
+                      const DAW_TRANSPORT *transport) {
   const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
   const size_t n = (size_t)frames * 2;
   for (size_t i = 0; i < pl->n_ops; i++) {
@@ -357,8 +599,11 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames) {
       memcpy(dst, src, n * sizeof(float));
       break;
     case OP_DEVICE: {
-      const INST *in = &pl->inst[op->inst];
-      in->type->process(in->st, dst, frames);
+      INST *in = &pl->inst[op->inst];
+      const DAW_PROCESS pr = {dst,        frames,       in->notes, in->n_notes,
+                              in->params, in->n_params, transport};
+      in->type->process(in->st, &pr);
+      in->n_notes = in->n_params = 0;
       break;
     }
     case OP_MIX:
@@ -374,6 +619,10 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames) {
     case OP_SCALE:
       udsp_gain_stereo(dst, frames, op->gl, op->gr);
       break;
+    case OP_METER:
+      meter(pl->meters + (size_t)op->inst * DAW_METER_VALUES, src, n, op->gl,
+            op->gr);
+      break;
     }
   }
   memcpy(out, pl->bufs, n * sizeof(float));
@@ -382,3 +631,13 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames) {
 size_t daw_plan_ops(const DAW_PLAN *pl) { return pl->n_ops; }
 size_t daw_plan_buffers(const DAW_PLAN *pl) { return pl->n_bufs; }
 size_t daw_plan_instances(const DAW_PLAN *pl) { return pl->n_inst; }
+size_t daw_plan_kept(const DAW_PLAN *pl) { return pl->n_kept; }
+
+const void *daw_plan_state(const DAW_PLAN *pl, uint32_t device_id) {
+  for (size_t i = 0; i < pl->n_inst; i++) {
+    if (pl->inst[i].id == device_id) {
+      return pl->inst[i].st;
+    }
+  }
+  return NULL;
+}

@@ -14,8 +14,10 @@ CFLAGS += -Wduplicated-cond -Wduplicated-branches
 endif
 SNDFILE_CFLAGS := $(shell pkg-config --cflags sndfile)
 SNDFILE_LIBS := $(shell pkg-config --libs sndfile)
-CFLAGS += $(SNDFILE_CFLAGS)
-LIBS = $(SNDFILE_LIBS) -lm
+PW_CFLAGS := $(shell pkg-config --cflags libpipewire-0.3)
+PW_LIBS := $(shell pkg-config --libs libpipewire-0.3)
+CFLAGS += $(SNDFILE_CFLAGS) $(PW_CFLAGS) -pthread
+LIBS = $(SNDFILE_LIBS) $(PW_LIBS) -lm -pthread
 
 # ARCH=-march=x86-64-v3 (with BUILD=build-v3): the vector paths at AVX2
 CFLAGS += $(ARCH)
@@ -26,6 +28,15 @@ ifneq ($(SAN),)
 CFLAGS += -fsanitize=address,undefined,float-cast-overflow \
   -fno-sanitize-recover=all -fno-omit-frame-pointer
 BUILD = build-san
+endif
+# tools/lsan.supp: the leaks that aren't ours
+export LSAN_OPTIONS = suppressions=$(CURDIR)/tools/lsan.supp:print_suppressions=0
+
+# `make TSAN=1 test`: ThreadSanitizer (the engine's two sides, the
+# drivers' threads)
+ifneq ($(TSAN),)
+CFLAGS += -fsanitize=thread -fno-omit-frame-pointer
+BUILD = build-tsan
 endif
 
 # the engine (headless: no I/O, no ctui -- `make boundary`), the
@@ -55,15 +66,23 @@ $(BUILD)/obj/udsp/%.o: $(UDSP_DIR)/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 
-$(BUILD)/test/%: tests/%.c tests/daw_test.h $(LIB_OBJ) $(UDSP_OBJ)
+# the suites link tests/rt_guard.c and wrap the allocator and the
+# mutexes: under rt_guard, the realtime side calling any of them counts
+# as a violation (tests/rt_guard.h)
+RT_WRAP = -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free \
+  -Wl,--wrap=pthread_mutex_lock,--wrap=aligned_alloc,--wrap=posix_memalign
+
+$(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c $(LIB_OBJ) \
+  $(UDSP_OBJ)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -Itests -o $@ $< $(LIB_OBJ) $(UDSP_OBJ) $(LIBS)
+	$(CC) $(CFLAGS) -Itests -o $@ $< tests/rt_guard.c $(LIB_OBJ) $(UDSP_OBJ) \
+	  $(RT_WRAP) $(LIBS)
 
 # T=NAME: only the suites whose name has NAME in it
 test: $(addprefix $(BUILD)/test/,$(TESTS))
 	@fail=0; for t in $(TESTS); do \
 	  case $$t in *$(T)*) ;; *) continue ;; esac; \
-	  if (cd tests && ../$(BUILD)/test/$$t) > $(BUILD)/test/$$t.out 2>&1; then \
+	  if (cd tests && $(TEST_ENV) ../$(BUILD)/test/$$t) > $(BUILD)/test/$$t.out 2>&1; then \
 	    printf '%-24s %s\n' $$t "$$(tail -1 $(BUILD)/test/$$t.out)"; \
 	  else cat $(BUILD)/test/$$t.out; printf '%-24s FAILED\n' $$t; fail=1; fi; \
 	done; exit $$fail
@@ -78,9 +97,13 @@ format:
 	clang-format -i src/*.c src/engine/*.[ch] src/import/*.[ch] src/io/*.[ch] \
 	  src/import/utrk/fx_names.c tests/*.[ch]
 
+# the PipeWire cases, against a PipeWire of the test's own
+test-pw: $(addprefix $(BUILD)/test/,$(TESTS))
+	tools/pw-private.sh $(MAKE) test T=driver
+
 clean:
-	rm -rf build build-san ctui-daw
+	rm -rf build build-san build-tsan ctui-daw
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
-.PHONY: all test boundary format clean
+.PHONY: all test test-pw boundary format clean

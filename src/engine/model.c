@@ -3,6 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* the next track or device id: the model is the UI thread's alone */
+static uint32_t next_id = 1;
+
 static char *dup(const char *s) {
   size_t n = strlen(s ? s : "") + 1;
   char *d = malloc(n);
@@ -65,7 +68,10 @@ DAW_PROJECT *daw_project_new(uint32_t rate) {
     return NULL;
   }
   p->rate = rate;
-  p->tempo = daw_tempo_bpm(120000, rate);
+  if (!daw_tempo_map_init(&p->tempo, daw_tempo_bpm(120000, rate))) {
+    free(p);
+    return NULL;
+  }
   chain_init(&p->master, "Master");
   return p;
 }
@@ -87,6 +93,7 @@ void daw_project_free(DAW_PROJECT *p) {
   }
   free(p->tracks);
   chain_fini(&p->master);
+  daw_tempo_map_fini(&p->tempo);
   for (size_t i = 0; i < p->n_samples; i++) {
     free(p->samples[i]->frames);
     free(p->samples[i]->path);
@@ -108,6 +115,7 @@ DAW_TRACK *daw_track_add(DAW_PROJECT *p, const char *name, DAW_TRACK_KIND kind,
     free(t);
     return NULL;
   }
+  t->id = next_id++;
   t->name = dup(name);
   t->kind = kind;
   t->parent = parent < 0 ? -1 : parent;
@@ -139,6 +147,7 @@ DAW_DEVICE *daw_chain_add(DAW_CHAIN *c, const char *id) {
     free(params);
     return NULL;
   }
+  d->id = next_id++;
   d->type = type;
   d->params = params;
   for (uint32_t i = 0; i < type->n_params; i++) {
@@ -166,8 +175,7 @@ DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *d, const char *name) {
 int daw_device_set(DAW_DEVICE *d, const char *param, float v) {
   for (uint32_t i = 0; i < d->type->n_params; i++) {
     if (strcmp(d->type->params[i].name, param) == 0) {
-      const DAW_PARAM_INFO *pi = &d->type->params[i];
-      d->params[i] = v < pi->min ? pi->min : (v > pi->max ? pi->max : v);
+      d->params[i] = daw_param_clamp(&d->type->params[i], v);
       return 1;
     }
   }

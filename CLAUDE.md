@@ -28,13 +28,23 @@ deterministic, and the same code the realtime thread (d1), the offline
 render and the tests run. Files, devices and screens are `src/io/`,
 `src/import/` and (from d2) `src/ui/`'s.
 
-## Realtime rules (from d1; already kept)
+## Realtime rules
 
-`daw_plan_process`, `daw_plan_note` and every device's `process` /
-`note` run on the render thread: no allocation, no locks, no I/O, no
-recursion over the tree. Everything is allocated when a plan is built
-(the UI side). A device's state is what its type's `size()` says,
-zeroed by the engine.
+`daw_engine_process` and everything under it -- `daw_plan_process`,
+`daw_plan_note`, `daw_plan_param`, `daw_plan_start`, every device's
+`process` -- run on the realtime thread: no allocation, no locks, no
+I/O, no waiting, no recursion over the tree. Everything is allocated
+when a song is built (the UI side) and freed there after the realtime
+side hands it back (never before it's done reading it: engine.c's
+CMD_SONG). A device's state is what its type's `size()` says, zeroed by
+the engine; a device's `set_param` is the UI side's, before the instance
+plays -- afterwards every change reaches it through `process` (a kept
+instance's through the plan's pending list, a knob's through
+`daw_engine_param`). New devices follow VST3's processor (device.h's
+table) and smooth their own parameters (c-µdsp's smooth.h). The suites
+check it: `tests/rt_guard.h` (wrapped malloc / free / mutexes, counted
+while a thread is guarded); a new realtime path gets a guarded test,
+and a change to the engine's threads a `make TSAN=1 test`.
 
 ## Bits
 
@@ -60,8 +70,11 @@ remote they become `../ctui` and `../c-udsp` (GitHub's ASCII name).
 
 ## Testing
 
-`make test` (and `make SAN=1 test`) before calling anything done; a
-change to rendering also under AVX2 and clang (above). A new device
+`make test`, `make SAN=1 test` and `make TSAN=1 test` before calling
+anything done; a change to rendering also under AVX2 and clang (above);
+a change to the PipeWire driver `make test-pw` (a PipeWire of its own:
+never the desktop's -- `ctui-daw play` against the real one makes
+sound, and is the user's to run). A new device
 gets known-value assertions in c-µdsp for its DSP and a render test
 here; a new importer a golden or a round trip.
 

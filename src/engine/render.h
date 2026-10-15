@@ -6,26 +6,20 @@
 
 #include "model.h"
 #include "plan.h"
+#include "score.h"
 
 /* The offline render: a project from its start to its end plus a tail
- * (a delay's repeats, a release), faster than realtime. The project's
- * notes become a list of frame-stamped events per track; a block is cut
- * at every event, so a note starts on its exact frame whatever the
- * block size (an event's frame is the tempo's floor(tick * num / den)),
- * and an off goes before an on at the same frame (a note replaced on
- * its last frame). The same engine the realtime thread will run (d1):
- * a bounce, a freeze and the golden-render tests are this. */
-
-typedef struct {
-  int64_t frame;
-  uint32_t track;
-  DAW_NOTE_EVENT ev;
-} DAW_EVENT;
+ * (a delay's repeats, a release), faster than realtime. A block is cut
+ * at every event of the score, so a note starts on its exact frame
+ * whatever the block size. The realtime engine (engine.c) plays the
+ * same plan and score the same way; tests/engine_test.c checks the two
+ * give the same bits. */
 
 typedef struct {
   DAW_PLAN *plan;
-  DAW_EVENT *events; /* sorted by frame, offs first */
-  size_t n_events, next;
+  DAW_SCORE *score;
+  size_t next;
+  uint32_t rate;
   int64_t pos, song_end, end; /* frames */
 } DAW_RENDER;
 

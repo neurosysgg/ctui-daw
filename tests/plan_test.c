@@ -254,7 +254,7 @@ static void test_racks_nest(void) {
   alone(&want, 60, 0.25f);
   DAW_TEST_ASSERT(same(&got, &want), "a rack in a rack's chain: 0.5 * 0.5");
   char err[64];
-  DAW_PLAN *pl = daw_plan_build(p, err, sizeof(err));
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof(err));
   DAW_TEST_ASSERT(
       pl && daw_plan_instances(pl) == 2 && daw_plan_buffers(pl) == 4,
       "two voices; master, track, outer chain, inner chain buffers");

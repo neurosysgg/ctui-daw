@@ -3,35 +3,27 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-14, session 1 = ctui-wm session 215)
+## State (2026-10-15, session 2 = ctui-wm session 216)
 
-d0 done: the engine's tree (groups, chains, racks, zones, solo / mute),
-exact tempo, the plan, the offline render, µOS's tracker voice and
-effects over c-µdsp's new synthesis half, `.utrk` import rendering
-bit-identical to µOS's export. No screen, no realtime yet.
+d1 done (the realtime engine, drivers, `ctui-daw play`) and d2a: the
+device ABI shaped after VST3's processor (events and parameter changes
+with their offsets inside process(), the transport context, setup,
+latency / tail), the parameter model (ids, scales, a knob's 0..1, text
+both ways), devices smoothing their own parameters (c-µdsp's
+smooth.h), a parameter command in the engine. Built against the c-µdsp
+checkout (`make UDSP_DIR=../c-µdsp`) until smooth.c is committed there
+and the submodule bumped. No screen yet.
 
-## Next: d1 -- realtime
+## Next: d2b -- the screen
 
-- The I/O adapter interface (process N frames: inputs, outputs, MIDI,
-  latency) with a null driver (tests, the offline render behind it).
-- The `pw_filter` adapter (notes/daw.md "I/O": PipeWire's own API first,
-  JACK later): `node.latency` requested while playing / armed and given
-  back when idle; rtkit priority; FTZ/DAZ on the thread.
-- Plans handed to the realtime thread: an SPSC command ring (ctui-mus's
-  `router/ring_buffer.h` shape) UI -> RT, a seqlock state out RT -> UI
-  (playhead, meters, xruns, load); a new plan swapped in by pointer, the
-  old one freed by the UI after the RT side acks; **device instances
-  kept across plans** (matched by a stable device id), so a delay's tail
-  survives an edit.
-- The transport: play / stop / locate, loop range; the tempo map
-  (segments, each a rational from its start); a metronome (an osc + the
-  ramp).
-- Meters: peak and RMS per track (c-µdsp's analysis), out through the
-  state channel.
-- An RT-safety check in the tests: allocation / locks on the render
-  thread abort (an interposed malloc flag).
-- `ctui-daw play SONG.utrk` (no screen yet: the transport from the
-  terminal).
+ctui-wm's notes/daw.md "The user's calls (session 216, d2)": KNOB (and
+a small vertical fader) in ctui's look (ctui work: ../ctui, its tests,
+pushed, then the submodule here), the device chain under a track
+(devices side by side, a panel of knobs each from its parameter list,
+racks with their chains), the computer keyboard as a MIDI keyboard
+there (kitty's key releases), the transport. Then d2c (MIDI in), d2d
+(the synth), d2e (sampler, drum rack), d2f (effects), d2g (macros,
+presets).
 
 ## Open
 
@@ -40,8 +32,30 @@ bit-identical to µOS's export. No screen, no realtime yet.
   per lane for the whole song meanwhile.
 - utracker's automation (per-pattern breakpoints) isn't imported; it
   comes with automation lanes (d5).
-- The device ABI grows with d2's parameter model: units / scales,
-  smoothing, display; latency and tail reports; state save / load;
+- The device ABI's state save / load (VST3's getState / setState) and
   macros on racks (8, then 16; each mapping to parameters with min /
-  max).
+  max): d2g. Latency and tail are reported but nothing uses them yet
+  (PDC; stopping a silent tail, freeze).
 - The delay's maximum (2 s) is fixed by its type's `size()`.
+- Events reach devices at offset 0 only (the engine cuts its blocks at
+  notes); the offsets are there for MIDI in (d2c) and automation (d5).
+  A full queue (128 notes, 64+ changes an instance a block) drops and
+  counts (daw_plan_dropped), shown nowhere yet.
+- MIDI in (d2): the PipeWire node's control port (UMP,
+  `spa/control/ump-utils.h`) into the cycle; live notes now come only
+  through daw_engine_note, at the next cycle's start.
+- Notes aren't chased: a locate into the middle of a note doesn't start
+  it (Ableton does).
+- Duplex for recording (d4): the driver is a playback pw_stream, since
+  WirePlumber doesn't link a pw_filter (HISTORY.md session 2). Capture
+  in the same cycle wants either a filter that links its own ports to
+  the default devices (JACK-style, following the default) or a capture
+  stream in the same driver group. Weigh at d4.
+- `make test-pw` can't see the session manager's side (its script links
+  the ports): a driver change gets a check on the real graph with a
+  silent probe too.
+- The driver doesn't reconnect after a PipeWire restart; the engine
+  runs only at the project's rate (the node asks for it with
+  node.rate; resampling later).
+- The engine publishes meters for 256 tracks (DAW_ENGINE_METERS).
+- Tempo ramps; pre-roll / count-in and punch (d4).

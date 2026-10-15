@@ -1,5 +1,8 @@
 #include "tempo.h"
 
+#include <stdlib.h>
+#include <string.h>
+
 DAW_TEMPO daw_tempo_bpm(uint32_t bpm_milli, uint32_t rate) {
   DAW_TEMPO t = {(uint64_t)rate * 60u * 1000u, (uint64_t)bpm_milli * DAW_PPQN};
   if (bpm_milli == 0 || rate == 0) {
@@ -37,4 +40,133 @@ int64_t daw_tempo_tick(DAW_TEMPO t, int64_t frame) {
     tick++;
   }
   return tick;
+}
+
+int daw_tempo_map_init(DAW_TEMPO_MAP *m, DAW_TEMPO t) {
+  m->segs = malloc(4 * sizeof(*m->segs));
+  m->n = m->segs ? 1 : 0;
+  m->cap = m->segs ? 4 : 0;
+  if (m->segs) {
+    m->segs[0] = (DAW_TEMPO_SEG){0, 0, t, 4};
+  }
+  return m->segs != NULL;
+}
+
+void daw_tempo_map_fini(DAW_TEMPO_MAP *m) {
+  free(m->segs);
+  memset(m, 0, sizeof(*m));
+}
+
+int daw_tempo_map_copy(DAW_TEMPO_MAP *dst, const DAW_TEMPO_MAP *src) {
+  dst->segs = malloc((src->n ? src->n : 1) * sizeof(*dst->segs));
+  if (!dst->segs) {
+    dst->n = dst->cap = 0;
+    return 0;
+  }
+  memcpy(dst->segs, src->segs, src->n * sizeof(*dst->segs));
+  dst->n = dst->cap = src->n;
+  return 1;
+}
+
+/* each segment's frame from the one before it */
+static void reframe(DAW_TEMPO_MAP *m) {
+  for (size_t i = 1; i < m->n; i++) {
+    const DAW_TEMPO_SEG *p = &m->segs[i - 1];
+    m->segs[i].frame =
+        p->frame + daw_tempo_frame(p->rate, m->segs[i].tick - p->tick);
+  }
+}
+
+int daw_tempo_map_set(DAW_TEMPO_MAP *m, int64_t tick, DAW_TEMPO t,
+                      uint32_t beats_per_bar) {
+  if (tick < 0 || t.num == 0 || t.den == 0 || beats_per_bar == 0) {
+    return 0;
+  }
+  size_t i = 0;
+  while (i < m->n && m->segs[i].tick < tick) {
+    i++;
+  }
+  if (i == m->n || m->segs[i].tick != tick) {
+    if (m->n == m->cap) {
+      size_t c = m->cap ? m->cap * 2 : 4;
+      DAW_TEMPO_SEG *s = realloc(m->segs, c * sizeof(*s));
+      if (!s) {
+        return 0;
+      }
+      m->segs = s;
+      m->cap = c;
+    }
+    memmove(&m->segs[i + 1], &m->segs[i], (m->n - i) * sizeof(*m->segs));
+    m->n++;
+  }
+  m->segs[i] = (DAW_TEMPO_SEG){tick, 0, t, beats_per_bar};
+  reframe(m);
+  return 1;
+}
+
+const DAW_TEMPO_SEG *daw_tempo_map_at(const DAW_TEMPO_MAP *m, int64_t tick) {
+  size_t lo = 0, hi = m->n;
+  while (hi - lo > 1) {
+    size_t mid = (lo + hi) / 2;
+    if (m->segs[mid].tick <= tick) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return &m->segs[lo];
+}
+
+int64_t daw_tempo_map_frame(const DAW_TEMPO_MAP *m, int64_t tick) {
+  const DAW_TEMPO_SEG *s = daw_tempo_map_at(m, tick);
+  return s->frame + daw_tempo_frame(s->rate, tick - s->tick);
+}
+
+int64_t daw_tempo_map_tick(const DAW_TEMPO_MAP *m, int64_t frame) {
+  size_t lo = 0, hi = m->n;
+  while (hi - lo > 1) {
+    size_t mid = (lo + hi) / 2;
+    if (m->segs[mid].frame <= frame) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const DAW_TEMPO_SEG *s = &m->segs[lo];
+  int64_t tick = s->tick + daw_tempo_tick(s->rate, frame - s->frame);
+  /* a segment so short its next one starts on the same frame */
+  if (lo + 1 < m->n && tick > m->segs[lo + 1].tick) {
+    tick = m->segs[lo + 1].tick;
+  }
+  return tick;
+}
+
+int64_t daw_tempo_map_beat(const DAW_TEMPO_MAP *m, int64_t tick, int *bar) {
+  const DAW_TEMPO_SEG *s = daw_tempo_map_at(m, tick);
+  int64_t rel = tick - s->tick;
+  int64_t beat = rel <= 0 ? 0 : (rel + DAW_PPQN - 1) / DAW_PPQN;
+  int64_t at = s->tick + beat * DAW_PPQN;
+  if (s + 1 < m->segs + m->n && at >= s[1].tick) {
+    *bar = 1;
+    return s[1].tick;
+  }
+  *bar = beat % s->beats_per_bar == 0;
+  return at;
+}
+
+void daw_tempo_map_bbt(const DAW_TEMPO_MAP *m, int64_t tick, int64_t *bar,
+                       int64_t *beat, int64_t *rest) {
+  int64_t bars = 0;
+  tick = tick < 0 ? 0 : tick;
+  size_t i = 0;
+  for (; i + 1 < m->n && m->segs[i + 1].tick <= tick; i++) {
+    int64_t beats =
+        (m->segs[i + 1].tick - m->segs[i].tick + DAW_PPQN - 1) / DAW_PPQN;
+    bars += (beats + m->segs[i].beats_per_bar - 1) / m->segs[i].beats_per_bar;
+  }
+  const DAW_TEMPO_SEG *s = &m->segs[i];
+  int64_t rel = tick - s->tick;
+  *bar = bars + rel / DAW_PPQN / s->beats_per_bar + 1;
+  *beat = rel / DAW_PPQN % s->beats_per_bar + 1;
+  *rest = rel % DAW_PPQN;
 }

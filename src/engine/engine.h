@@ -1,0 +1,89 @@
+#ifndef DAW_ENGINE_H
+#define DAW_ENGINE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "device.h"
+#include "model.h"
+
+/* The realtime engine: a project playing live. Two sides, two threads:
+ *
+ * - the UI side (one thread) builds a song from the project -- its plan
+ *   (from the song before it, so device instances carry on: plan.h) and
+ *   its score -- and hands it over, sends the transport's commands, and
+ *   reads the state back;
+ * - the realtime side is daw_engine_process(), called by a driver
+ *   (src/io/driver.h) for every cycle: it takes the commands, switches
+ *   songs at the cycle's start, plays the score's notes on their frames
+ *   (a block cut at every note, the loop's end and the metronome's
+ *   clicks, as the offline render cuts them: the same bits), and
+ *   publishes the state.
+ *
+ * Between them: a command ring UI -> realtime, a ring of finished songs
+ * realtime -> UI (freed by daw_engine_collect: the realtime side never
+ * frees), the state in a seqlock and the meters in relaxed atomics. The
+ * realtime side never allocates, locks, or waits (tests/engine_test.c
+ * checks it with malloc and the mutexes wrapped). */
+
+typedef struct DAW_ENGINE DAW_ENGINE;
+
+/* the meters published: the master and 256 tracks */
+#define DAW_ENGINE_METERS 257
+
+typedef struct {
+  int64_t frame;       /* the playhead */
+  int64_t song_end;    /* frames; 0 without a song */
+  uint32_t generation; /* the song playing: daw_engine_install's count */
+  uint32_t playing, looping, metronome;
+  uint32_t xruns; /* the driver's count */
+  float load;     /* the last cycle's processing time over its length */
+} DAW_ENGINE_STATE;
+
+typedef struct {
+  float peak[2]; /* left, right: linear, falling 20 dB in 1.5 s */
+  float rms[2];  /* over ~300 ms */
+} DAW_METER;
+
+/* the UI side --------------------------------------------------------- */
+
+DAW_ENGINE *daw_engine_new(uint32_t rate);
+/* after the driver stopped calling daw_engine_process */
+void daw_engine_free(DAW_ENGINE *e);
+
+/* the project as the song to play next; 0 with the reason in err (a
+ * rate other than the engine's, out of memory, the ring full) */
+int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
+                       size_t errlen);
+/* frees the songs the realtime side is done with */
+void daw_engine_collect(DAW_ENGINE *e);
+
+/* the transport; 0 when the command ring is full */
+int daw_engine_play(DAW_ENGINE *e);
+int daw_engine_stop(DAW_ENGINE *e); /* every held note off */
+int daw_engine_locate(DAW_ENGINE *e, int64_t tick);
+/* a loop over [start, end) ticks; on = 0 plays straight through */
+int daw_engine_loop(DAW_ENGINE *e, int on, int64_t start, int64_t end);
+int daw_engine_metronome(DAW_ENGINE *e, int on);
+/* a device's parameter (its id; the index into its type's params) set
+ * while it plays, without a new song: at the next cycle's start, the
+ * device gliding there itself. Set the model's value too (the next song
+ * is built from it). */
+int daw_engine_param(DAW_ENGINE *e, uint32_t device_id, uint32_t index,
+                     float value);
+/* a note played live on a track (its id), at the next cycle's start */
+int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev);
+
+/* 0 until the realtime side ran once */
+int daw_engine_state(DAW_ENGINE *e, DAW_ENGINE_STATE *st);
+/* 0 the master, 1 + i the song's track i */
+DAW_METER daw_engine_meter(DAW_ENGINE *e, size_t i);
+
+/* the realtime side ---------------------------------------------------- */
+
+/* frames (any number) of interleaved stereo into out */
+void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames);
+/* the driver's view of the cycle before: published with the state */
+void daw_engine_report(DAW_ENGINE *e, float load, uint32_t xruns);
+
+#endif

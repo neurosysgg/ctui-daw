@@ -1,3 +1,4 @@
+#include <math.h>
 #include <string.h>
 
 #include "delay.h"
@@ -8,6 +9,7 @@
 #include "ramp.h"
 #include "sampler.h"
 #include "shape.h"
+#include "smooth.h"
 #include "svf.h"
 
 #include "model.h"
@@ -28,11 +30,16 @@
 
 enum { VOICE_WAVE, VOICE_SOURCE, VOICE_ROOT, VOICE_LOOP };
 
+static const char *const WAVES[] = {"sine", "square", "saw", "triangle",
+                                    "noise"};
+static const char *const SOURCES[] = {"oscillator", "sample"};
+
 static const DAW_PARAM_INFO VOICE_PARAMS[] = {
-    {"wave", "", 0.0f, (float)(UDSP_OSC_WAVES - 1), (float)UDSP_OSC_SINE},
-    {"source", "", 0.0f, 1.0f, 0.0f}, /* 0 the oscillator, 1 the sample */
-    {"root", "", 0.0f, 127.0f, 60.0f},
-    {"loop", "", 0.0f, 1.0f, 0.0f},
+    {1, "wave", "", 0.0f, (float)(UDSP_OSC_WAVES - 1), (float)UDSP_OSC_SINE,
+     DAW_SCALE_LIST, WAVES, DAW_PARAM_AUTOMATE},
+    {2, "source", "", 0.0f, 1.0f, 0.0f, DAW_SCALE_LIST, SOURCES, 0},
+    {3, "root", "", 0.0f, 127.0f, 60.0f, DAW_SCALE_INT, NULL, 0},
+    {4, "loop", "", 0.0f, 1.0f, 0.0f, DAW_SCALE_TOGGLE, NULL, 0},
 };
 
 typedef struct {
@@ -46,15 +53,15 @@ typedef struct {
   float mono[DAW_MAX_BLOCK];
 } VOICE;
 
-static size_t voice_size(uint32_t rate) {
-  (void)rate;
+static size_t voice_size(const DAW_SETUP *s) {
+  (void)s;
   return sizeof(VOICE);
 }
 
-static void voice_init(void *st, uint32_t rate, const void *data) {
+static void voice_init(void *st, const DAW_SETUP *setup, const void *data) {
   VOICE *v = st;
   const DAW_SAMPLE *s = data;
-  v->rate = rate;
+  v->rate = setup->rate;
   v->note = -1;
   udsp_osc_init(&v->osc, UDSP_OSC_SINE, 0x9e3779b9u);
   udsp_ramp_init(&v->env, VOICE_RAMP_FRAMES);
@@ -105,7 +112,7 @@ static void voice_note(void *st, const DAW_NOTE_EVENT *ev) {
   v->env.target = ev->velocity;
 }
 
-static void voice_process(void *st, float *io, uint32_t frames) {
+static void voice_render(void *st, float *io, uint32_t frames) {
   VOICE *v = st;
   /* silent and settled: nothing advances, as in utracker (a voice
    * resumed later starts where it stopped) */
@@ -130,17 +137,41 @@ static void voice_process(void *st, float *io, uint32_t frames) {
   udsp_ramp_stereo(&v->env, io, frames);
 }
 
+static const DAW_SPLIT VOICE_SPLIT = {voice_set, voice_note, voice_render};
+
+static void voice_process(void *st, const DAW_PROCESS *p) {
+  daw_process_split(st, p, &VOICE_SPLIT);
+}
+
+/* its release: the ramp down after the note off */
+static uint32_t voice_tail(const void *st) {
+  (void)st;
+  return VOICE_RAMP_FRAMES;
+}
+
+/* the parameters that glide: their smoothers' length, and the frames an
+ * effect renders between coefficient updates while one is gliding */
+#define SMOOTH_MS 20
+#define SMOOTH_STEP 32
+
+static uint32_t smooth_frames(uint32_t rate) { return rate * SMOOTH_MS / 1000; }
+
 /* --- utrk.gain: utracker's gain / pan ---------------------------------
  * Its own pan law: equal power over a 3-term polynomial sine (utracker
  * has no libm), so the centre is sin_poly(pi/4) each side, not unity. */
 
 static const DAW_PARAM_INFO GAIN_PARAMS[] = {
-    {"level", "", 0.0f, 2.0f, 1.0f},
-    {"pan", "", -1.0f, 1.0f, 0.0f},
+    {1, "level", "", 0.0f, 2.0f, 1.0f, DAW_SCALE_LINEAR, NULL,
+     DAW_PARAM_AUTOMATE},
+    {2, "pan", "", -1.0f, 1.0f, 0.0f, DAW_SCALE_LINEAR, NULL,
+     DAW_PARAM_AUTOMATE},
 };
 
+/* the two channel gains glide (per sample) when level or pan moves */
 typedef struct {
-  float level, pan, gl, gr;
+  float level, pan;
+  UDSP_SMOOTH gl, gr;
+  int live; /* playing: a change glides */
 } GAIN;
 
 static float sin_poly(float x) {
@@ -148,15 +179,16 @@ static float sin_poly(float x) {
   return x * (1.0f - x2 * (1.0f / 6.0f) * (1.0f - x2 * (1.0f / 20.0f)));
 }
 
-static size_t gain_size(uint32_t rate) {
-  (void)rate;
+static size_t gain_size(const DAW_SETUP *s) {
+  (void)s;
   return sizeof(GAIN);
 }
 
-static void gain_init(void *st, uint32_t rate, const void *data) {
-  (void)st;
-  (void)rate;
+static void gain_init(void *st, const DAW_SETUP *s, const void *data) {
   (void)data;
+  GAIN *g = st;
+  udsp_smooth_init(&g->gl, 0.0f, smooth_frames(s->rate));
+  udsp_smooth_init(&g->gr, 0.0f, smooth_frames(s->rate));
 }
 
 static void gain_set(void *st, uint32_t id, float x) {
@@ -167,56 +199,109 @@ static void gain_set(void *st, uint32_t id, float x) {
     g->pan = x;
   }
   const float theta = (g->pan + 1.0f) * 0.25f * 3.14159265f;
-  g->gl = sin_poly(1.5707963f - theta) * g->level;
-  g->gr = sin_poly(theta) * g->level;
+  const float gl = sin_poly(1.5707963f - theta) * g->level;
+  const float gr = sin_poly(theta) * g->level;
+  if (g->live) {
+    udsp_smooth_to(&g->gl, gl);
+    udsp_smooth_to(&g->gr, gr);
+  } else {
+    udsp_smooth_init(&g->gl, gl, g->gl.frames);
+    udsp_smooth_init(&g->gr, gr, g->gr.frames);
+  }
 }
 
-static void gain_process(void *st, float *io, uint32_t frames) {
+static void gain_render(void *st, float *io, uint32_t frames) {
   GAIN *g = st;
-  udsp_gain_stereo(io, frames, g->gl, g->gr);
+  uint32_t i = 0;
+  for (; i < frames &&
+         !(udsp_smooth_settled(&g->gl) && udsp_smooth_settled(&g->gr));
+       i++) {
+    io[2 * i] *= udsp_smooth_next(&g->gl);
+    io[2 * i + 1] *= udsp_smooth_next(&g->gr);
+  }
+  udsp_gain_stereo(io + 2 * i, frames - i, g->gl.value, g->gr.value);
+}
+
+static const DAW_SPLIT GAIN_SPLIT = {gain_set, NULL, gain_render};
+
+static void gain_process(void *st, const DAW_PROCESS *p) {
+  ((GAIN *)st)->live = 1;
+  daw_process_split(st, p, &GAIN_SPLIT);
 }
 
 /* --- udsp.svf ---------------------------------------------------------- */
 
+static const char *const SVF_MODES[] = {"low", "high", "band"};
+
 static const DAW_PARAM_INFO SVF_PARAMS[] = {
-    {"cutoff", "Hz", 20.0f, 18000.0f, 1000.0f},
-    {"res", "", 0.0f, 0.99f, 0.3f},
-    {"mode", "", 0.0f, 2.0f, 0.0f}, /* low, high, band */
+    {1, "cutoff", "Hz", 20.0f, 18000.0f, 1000.0f, DAW_SCALE_LOG, NULL,
+     DAW_PARAM_AUTOMATE},
+    {2, "res", "", 0.0f, 0.99f, 0.3f, DAW_SCALE_LINEAR, NULL,
+     DAW_PARAM_AUTOMATE},
+    {3, "mode", "", 0.0f, 2.0f, 0.0f, DAW_SCALE_LIST, SVF_MODES, 0},
 };
 
+/* cutoff and resonance glide, the coefficients retuned every
+ * SMOOTH_STEP frames while they do */
 typedef struct {
   uint32_t rate;
-  float cutoff, res;
-  int mode;
+  int mode, live;
+  UDSP_SMOOTH cutoff, res;
   UDSP_SVF svf;
 } SVF;
 
-static size_t svf_size(uint32_t rate) {
-  (void)rate;
+static size_t svf_size(const DAW_SETUP *s) {
+  (void)s;
   return sizeof(SVF);
 }
 
-static void svf_init(void *st, uint32_t rate, const void *data) {
+static void svf_init(void *st, const DAW_SETUP *setup, const void *data) {
   (void)data;
   SVF *s = st;
-  s->rate = rate;
+  s->rate = setup->rate;
+  udsp_smooth_init(&s->cutoff, 1000.0f, smooth_frames(s->rate));
+  udsp_smooth_init(&s->res, 0.3f, smooth_frames(s->rate));
   udsp_svf_reset(&s->svf);
+}
+
+static void svf_tune(SVF *s) {
+  udsp_svf_set(&s->svf, s->cutoff.value, s->res.value, (UDSP_SVF_MODE)s->mode,
+               s->rate);
 }
 
 static void svf_set(void *st, uint32_t id, float x) {
   SVF *s = st;
-  if (id == 0) {
-    s->cutoff = x;
-  } else if (id == 1) {
-    s->res = x;
-  } else {
+  UDSP_SMOOTH *sm = id == 0 ? &s->cutoff : (id == 1 ? &s->res : NULL);
+  if (!sm) {
     s->mode = (int)x;
+  } else if (s->live) {
+    udsp_smooth_to(sm, x);
+  } else {
+    udsp_smooth_init(sm, x, sm->frames);
   }
-  udsp_svf_set(&s->svf, s->cutoff, s->res, (UDSP_SVF_MODE)s->mode, s->rate);
+  svf_tune(s);
 }
 
-static void svf_process(void *st, float *io, uint32_t frames) {
-  udsp_svf_stereo(&((SVF *)st)->svf, io, frames);
+static void svf_render(void *st, float *io, uint32_t frames) {
+  SVF *s = st;
+  while (frames &&
+         !(udsp_smooth_settled(&s->cutoff) && udsp_smooth_settled(&s->res))) {
+    uint32_t k = frames < SMOOTH_STEP ? frames : SMOOTH_STEP;
+    udsp_smooth_skip(&s->cutoff, k);
+    udsp_smooth_skip(&s->res, k);
+    svf_tune(s);
+    udsp_svf_stereo(&s->svf, io, k);
+    io += 2 * k;
+    frames -= k;
+  }
+  udsp_svf_stereo(&s->svf, io, frames);
+}
+
+static const DAW_SPLIT SVF_SPLIT = {svf_set, NULL, svf_render};
+
+static void svf_process(void *st, const DAW_PROCESS *p) {
+  ((SVF *)st)->live = 1;
+  daw_process_split(st, p, &SVF_SPLIT);
 }
 
 /* --- udsp.delay -------------------------------------------------------- */
@@ -224,14 +309,20 @@ static void svf_process(void *st, float *io, uint32_t frames) {
 #define DELAY_MAX_MS 2000
 
 static const DAW_PARAM_INFO DELAY_PARAMS[] = {
-    {"time", "ms", 1.0f, (float)DELAY_MAX_MS, 250.0f},
-    {"feedback", "", 0.0f, 0.95f, 0.4f},
-    {"mix", "", 0.0f, 1.0f, 0.35f},
+    {1, "time", "ms", 1.0f, (float)DELAY_MAX_MS, 250.0f, DAW_SCALE_LOG, NULL,
+     DAW_PARAM_AUTOMATE},
+    {2, "feedback", "", 0.0f, 0.95f, 0.4f, DAW_SCALE_LINEAR, NULL,
+     DAW_PARAM_AUTOMATE},
+    {3, "mix", "", 0.0f, 1.0f, 0.35f, DAW_SCALE_LINEAR, NULL,
+     DAW_PARAM_AUTOMATE},
 };
 
+/* feedback and mix glide; the time jumps (a gliding delay time is a
+ * pitch bend, a choice of its own) */
 typedef struct {
   uint32_t rate, len;
-  float feedback, mix;
+  int live;
+  UDSP_SMOOTH feedback, mix;
   UDSP_DELAY d;
   float ring[]; /* DELAY_MAX_MS at the rate */
 } DELAY;
@@ -240,84 +331,140 @@ static uint32_t delay_cap(uint32_t rate) {
   return (uint32_t)((uint64_t)rate * DELAY_MAX_MS / 1000u);
 }
 
-static size_t delay_size(uint32_t rate) {
+static size_t delay_size(const DAW_SETUP *s) {
   return sizeof(DELAY) +
-         UDSP_DELAY_RING_FLOATS(delay_cap(rate)) * sizeof(float);
+         UDSP_DELAY_RING_FLOATS(delay_cap(s->rate)) * sizeof(float);
 }
 
-static void delay_init(void *st, uint32_t rate, const void *data) {
+static void delay_init(void *st, const DAW_SETUP *s, const void *data) {
   (void)data;
   DELAY *d = st;
-  d->rate = rate;
-  udsp_delay_init(&d->d, d->ring, delay_cap(rate));
+  d->rate = s->rate;
+  udsp_smooth_init(&d->feedback, 0.4f, smooth_frames(s->rate));
+  udsp_smooth_init(&d->mix, 0.35f, smooth_frames(s->rate));
+  udsp_delay_init(&d->d, d->ring, delay_cap(s->rate));
 }
 
 static void delay_set(void *st, uint32_t id, float x) {
   DELAY *d = st;
-  if (id == 0) {
+  UDSP_SMOOTH *sm = id == 1 ? &d->feedback : (id == 2 ? &d->mix : NULL);
+  if (!sm) {
     d->len = (uint32_t)((double)x * d->rate / 1000.0);
-  } else if (id == 1) {
-    d->feedback = x;
+  } else if (d->live) {
+    udsp_smooth_to(sm, x);
   } else {
-    d->mix = x;
+    udsp_smooth_init(sm, x, sm->frames);
   }
 }
 
-static void delay_process(void *st, float *io, uint32_t frames) {
+static void delay_render(void *st, float *io, uint32_t frames) {
   DELAY *d = st;
-  udsp_delay_stereo(&d->d, io, frames, d->len, d->feedback, d->mix);
+  while (frames &&
+         !(udsp_smooth_settled(&d->feedback) && udsp_smooth_settled(&d->mix))) {
+    uint32_t k = frames < SMOOTH_STEP ? frames : SMOOTH_STEP;
+    udsp_smooth_skip(&d->feedback, k);
+    udsp_smooth_skip(&d->mix, k);
+    udsp_delay_stereo(&d->d, io, k, d->len, d->feedback.value, d->mix.value);
+    io += 2 * k;
+    frames -= k;
+  }
+  udsp_delay_stereo(&d->d, io, frames, d->len, d->feedback.value, d->mix.value);
+}
+
+static const DAW_SPLIT DELAY_SPLIT = {delay_set, NULL, delay_render};
+
+static void delay_process(void *st, const DAW_PROCESS *p) {
+  ((DELAY *)st)->live = 1;
+  daw_process_split(st, p, &DELAY_SPLIT);
+}
+
+/* the repeats, until feedback 0.95 has taken them 60 dB down */
+static uint32_t delay_tail(const void *st) {
+  const DELAY *d = st;
+  const float fb = d->feedback.target;
+  if (fb <= 0.0f || d->len == 0) {
+    return d->len;
+  }
+  double repeats = -3.0 / log10(fb);
+  return (uint32_t)((repeats + 1.0) * d->len);
 }
 
 /* --- udsp.clip --------------------------------------------------------- */
 
 static const DAW_PARAM_INFO CLIP_PARAMS[] = {
-    {"drive", "", 1.0f, 20.0f, 3.0f},
+    {1, "drive", "", 1.0f, 20.0f, 3.0f, DAW_SCALE_LOG, NULL,
+     DAW_PARAM_AUTOMATE},
 };
 
-static size_t clip_size(uint32_t rate) {
-  (void)rate;
-  return sizeof(float);
+typedef struct {
+  int live;
+  UDSP_SMOOTH drive;
+} CLIP;
+
+static size_t clip_size(const DAW_SETUP *s) {
+  (void)s;
+  return sizeof(CLIP);
 }
 
-static void clip_init(void *st, uint32_t rate, const void *data) {
-  (void)st;
-  (void)rate;
+static void clip_init(void *st, const DAW_SETUP *s, const void *data) {
   (void)data;
+  udsp_smooth_init(&((CLIP *)st)->drive, 3.0f, smooth_frames(s->rate));
 }
 
 static void clip_set(void *st, uint32_t id, float x) {
   (void)id;
-  *(float *)st = x;
+  CLIP *c = st;
+  if (c->live) {
+    udsp_smooth_to(&c->drive, x);
+  } else {
+    udsp_smooth_init(&c->drive, x, c->drive.frames);
+  }
 }
 
-static void clip_process(void *st, float *io, uint32_t frames) {
-  udsp_softclip(io, (size_t)frames * 2, *(float *)st);
+static void clip_render(void *st, float *io, uint32_t frames) {
+  CLIP *c = st;
+  while (frames && !udsp_smooth_settled(&c->drive)) {
+    uint32_t k = frames < SMOOTH_STEP ? frames : SMOOTH_STEP;
+    udsp_smooth_skip(&c->drive, k);
+    udsp_softclip(io, (size_t)k * 2, c->drive.value);
+    io += 2 * k;
+    frames -= k;
+  }
+  udsp_softclip(io, (size_t)frames * 2, c->drive.value);
+}
+
+static const DAW_SPLIT CLIP_SPLIT = {clip_set, NULL, clip_render};
+
+static void clip_process(void *st, const DAW_PROCESS *p) {
+  ((CLIP *)st)->live = 1;
+  daw_process_split(st, p, &CLIP_SPLIT);
 }
 
 /* --- racks ------------------------------------------------------------- */
 
 static const DAW_PARAM_INFO RACK_PARAMS[] = {
-    {"selector", "", 0.0f, 127.0f, 0.0f},
+    {1, "selector", "", 0.0f, 127.0f, 0.0f, DAW_SCALE_INT, NULL,
+     DAW_PARAM_AUTOMATE},
 };
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
 
 static const DAW_DEVICE_TYPE TYPES[] = {
     {"utrk.voice", "Tracker voice", DAW_ROLE_INSTRUMENT, N(VOICE_PARAMS),
-     VOICE_PARAMS, voice_size, voice_init, voice_set, voice_note,
-     voice_process},
+     VOICE_PARAMS, voice_size, voice_init, voice_set, voice_process, NULL,
+     voice_tail},
     {"utrk.gain", "Tracker gain", DAW_ROLE_EFFECT, N(GAIN_PARAMS), GAIN_PARAMS,
-     gain_size, gain_init, gain_set, NULL, gain_process},
+     gain_size, gain_init, gain_set, gain_process, NULL, NULL},
     {"udsp.svf", "Filter", DAW_ROLE_EFFECT, N(SVF_PARAMS), SVF_PARAMS, svf_size,
-     svf_init, svf_set, NULL, svf_process},
+     svf_init, svf_set, svf_process, NULL, NULL},
     {"udsp.delay", "Delay", DAW_ROLE_EFFECT, N(DELAY_PARAMS), DELAY_PARAMS,
-     delay_size, delay_init, delay_set, NULL, delay_process},
+     delay_size, delay_init, delay_set, delay_process, NULL, delay_tail},
     {"udsp.clip", "Saturator", DAW_ROLE_EFFECT, N(CLIP_PARAMS), CLIP_PARAMS,
-     clip_size, clip_init, clip_set, NULL, clip_process},
+     clip_size, clip_init, clip_set, clip_process, NULL, NULL},
     {DAW_INSTRUMENT_RACK, "Instrument Rack", DAW_ROLE_RACK, N(RACK_PARAMS),
-     RACK_PARAMS, NULL, NULL, NULL, NULL, NULL},
+     RACK_PARAMS, NULL, NULL, NULL, NULL, NULL, NULL},
     {DAW_EFFECT_RACK, "Audio Effect Rack", DAW_ROLE_RACK, N(RACK_PARAMS),
-     RACK_PARAMS, NULL, NULL, NULL, NULL, NULL},
+     RACK_PARAMS, NULL, NULL, NULL, NULL, NULL, NULL},
 };
 
 const DAW_DEVICE_TYPE *daw_device_type(const char *id) {

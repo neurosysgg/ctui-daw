@@ -123,11 +123,15 @@ DAW_PROJECT *daw_utrk_import_text(const char *text, const char *dir, char *err,
              s->bpm);
     goto fail;
   }
-  /* utracker's tick t fires at floor(t * fpt / 2^16); ours are k times
+  /* utracker has no bars: 4 beats to one, the metronome's accent.
+   * utracker's tick t fires at floor(t * fpt / 2^16); ours are k times
    * finer, so frames per tick = fpt / (2^16 * k) */
   const int64_t k = DAW_PPQN / tpb;
-  p->tempo.num = fpt;
-  p->tempo.den = 65536u * (uint64_t)k;
+  const DAW_TEMPO tempo = {fpt, 65536u * (uint64_t)k};
+  if (!daw_tempo_map_set(&p->tempo, 0, tempo, 4)) {
+    snprintf(err, errlen, "out of memory");
+    goto fail;
+  }
 
   int64_t song = 0;
   for (uint32_t o = 0; o < s->order_count; o++) {

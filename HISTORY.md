@@ -4,6 +4,108 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 2 (2026-10-15) [ctui-wm 216]: d1
+
+**The tempo map** (tempo.c): segments, each an exact rational from its
+start tick, its frame where the one before reaches it; a meter per
+segment (the metronome's accent), bar.beat.tick both ways. One segment
+at 0 is d0's tempo frame for frame (the goldens didn't move).
+
+**Scores and kept instances.** render.c's event list became
+`DAW_SCORE` (score.c), shared by the offline render and the engine.
+Tracks and devices got ids (unique in the process); a plan built from
+the one before it takes over every instance whose device is still there
+(same id, type and sample) without touching it -- the realtime thread
+may be in its process() -- and queues the parameters that changed, set
+by daw_plan_start() on the realtime thread at the switch. A plan frees
+only what no later plan took; a failed build gives everything back.
+OP_METER ops (after each track's fader and pan, and the master) sum
+peaks and squares into the plan.
+
+**The engine** (engine.c): a song (plan, score, held notes) is built
+on the UI side and handed over through an SPSC command ring
+(ring.c); the realtime side switches at the cycle's start, carries the
+held notes over by track id, keeps the playhead on its beat if the tempo
+changed, and hands the old song back through a second ring -- only
+after it's done reading it: TSan caught the first version handing it
+back before the tempo comparison (a use-after-free waiting to happen).
+The transport: play, stop (held notes off), locate, a loop (cut at its
+end frame), a metronome (a 1.5 / 1 kHz sine burst falling to nothing in
+30 ms, on the tempo map's beats). Blocks are cut at notes, the loop's
+end and the clicks. Meters: peak (falling 20 dB in 1.5 s) and RMS
+(~300 ms) per track in relaxed atomics; the state (playhead, song,
+xruns, load) in a seqlock, Boehm's fence-free form (release stores,
+acquire loads: what TSan can follow).
+
+**Drivers** (src/io/): an interface (a thread calls process for every
+cycle, with the cycle before's load and xruns), the null driver (paced
+by clock_nanosleep) and PipeWire's (pw.c: a playback pw_stream,
+interleaved float stereo, RT_PROCESS on PipeWire's data thread;
+node.latency is the quantum asked while active and 1024 when idle;
+FTZ / DAZ on the thread). On a PipeWire of its own (tools/pw-private.sh,
+ctui-mus's script: a dummy driver and a null sink) the graph runs at
+1024 idle, 256 once active, 1024 again after: the latency handover
+works.
+
+It was a pw_filter first (notes/daw.md "I/O"'s pick), and the user's
+first `play` was silent with only `q` answering: on the real graph
+nothing linked the node, so it never ran a cycle (the other keys are
+commands the engine takes in its cycle). WirePlumber handles every
+Stream/* node as an adapter and wants a node-level format, which a
+filter's DSP ports don't have -- its log: "no usable format found for
+node N". The private PipeWire's script links ports itself, so the test
+couldn't see it. A pw_stream is linked (checked on the real graph with a
+probe writing zeros: linked to the default sink, 256 frames a cycle);
+same-cycle capture for recording (d4) reopens the filter question: a
+filter linking its own ports, JACK-style.
+
+**`ctui-daw play SONG.utrk`**: the keys (space, 0, `,` `.`, l, m, q) and
+a status line (bar.beat.tick, time, quantum, load, xruns, the master's
+peaks). The fixture plays at a 128-frame quantum with the load under
+0.5 %.
+
+**d2a, the parameters and a VST-shaped ABI** (after the user's calls:
+the screen early, own code only, the synth first, "keep the core API
+close to VST"). device.h maps VST3's processor: setupProcessing ->
+DAW_SETUP for size() / init(), process(ProcessData) -> process(DAW_PROCESS)
+with the notes (IEventList) and parameter changes (IParameterChanges)
+each at its frame offset and the transport (ProcessContext: frame,
+beat, bpm, meter), getLatencySamples / getTailSamples -> latency() /
+tail(). set_param() became the UI side's, before an instance plays;
+note() is gone. Values stay plain inside (Hz, ms), VST's normalized
+0..1 only at the edge (param.c: linear / log / int / toggle / list
+scales, text both ways -- "1.20 kHz", "1.50 s", "-6.0 dB", a list's
+label -- and parsing "1.2k", "2 s", "high"). Every parameter has a
+stable id. daw_process_split() cuts a block at its events for devices
+that want them on their frames; the built-ins use it. The plan keeps a
+note queue and a parameter queue per instance (filled on the realtime
+thread; the pending changes of a kept instance go in at offset 0),
+daw_plan_param() finds an instance by device id (a binary search over
+an index each plan now keeps, which also replaced the build's own) and
+daw_engine_param() sends a knob's move without a new song (and marks
+the latest plan's copy, so the next song doesn't send it again).
+Smoothing is the devices' own, over c-µdsp's new smooth.h (a glide of
+a fixed 20 ms whatever the distance, landing on the target exactly):
+utrk.gain per sample, the filter's cutoff / resonance, the delay's
+feedback / mix and the drive retuned every 32 frames while they glide;
+a settled device takes its d0 path, so the goldens didn't move by a
+bit. Tests: param 21 (scales, text, the split's order, a level glided to
+0 live in 20 ms with no new song, the transport after a tempo change).
+
+**Checks.** The engine plays both goldens bit for bit at 256 frames a
+cycle, and at 333 with the same project installed again every 7th
+cycle (instances and held notes carried over: still every sample).
+tests/rt_guard.c wraps malloc / calloc / realloc / free /
+aligned_alloc / posix_memalign / pthread_mutex_lock for every suite
+(-Wl,--wrap), counted while a thread is guarded; the realtime paths run
+guarded: zero violations. (The flag had to be volatile: gcc dropped the
+store around a malloc, which it assumes reads no globals -- the guard's
+own test caught that.) A threaded test runs the engine on the null
+driver while the UI thread installs 60 edits and moves the transport:
+clean under TSan, six runs out of six. Suites: driver 5 (+5 under
+test-pw), engine 30, plan 21, tempo 21, utrk 26, in the default, SAN,
+TSAN, clang, AVX2 (gcc and clang) and UDSP_SCALAR builds.
+
 ## Session 1 (2026-10-14) [ctui-wm 215]: d0
 
 The user's calls before it (notes/daw.md "The user's calls (session

@@ -20,7 +20,12 @@
  *
  * The UI thread's: it allocates freely and is never read by the render.
  * plan.c compiles it into a DAW_PLAN, which is what renders. Every
- * object belongs to the project and goes with daw_project_free(). */
+ * object belongs to the project and goes with daw_project_free().
+ *
+ * Tracks and devices carry an id, unique in the process and kept for
+ * the object's life, so a new plan finds the old plan's instance of the
+ * same device (a delay's tail, a voice still sounding) and a playing
+ * note its track across an edit (engine.c). */
 
 typedef struct {
   int64_t start;  /* ticks from the clip's start */
@@ -53,6 +58,7 @@ typedef struct {
 typedef struct DAW_CHAIN DAW_CHAIN;
 
 typedef struct {
+  uint32_t id;
   const DAW_DEVICE_TYPE *type;
   float *params; /* type->n_params */
   const DAW_SAMPLE *sample;
@@ -79,6 +85,7 @@ typedef enum {
 } DAW_TRACK_KIND;
 
 typedef struct {
+  uint32_t id;
   char *name;
   DAW_TRACK_KIND kind;
   int parent; /* a group track's index, -1 for the master */
@@ -89,7 +96,7 @@ typedef struct {
 
 typedef struct {
   uint32_t rate;
-  DAW_TEMPO tempo;
+  DAW_TEMPO_MAP tempo;
   int64_t length; /* ticks: where the song ends (notes are cut there) */
   DAW_TRACK **tracks;
   size_t n_tracks;
@@ -98,7 +105,7 @@ typedef struct {
   size_t n_samples;
 } DAW_PROJECT;
 
-/* 48 kHz-style defaults: 120 BPM, nothing in it; NULL out of memory */
+/* 120 BPM in 4/4, nothing in it; NULL out of memory */
 DAW_PROJECT *daw_project_new(uint32_t rate);
 void daw_project_free(DAW_PROJECT *p);
 

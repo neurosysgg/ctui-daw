@@ -1,0 +1,520 @@
+#include "engine.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "gain.h"
+#include "osc.h"
+#include "plan.h"
+#include "ramp.h"
+#include "ring.h"
+#include "score.h"
+#include "seqlock.h"
+
+#define CMD_RING 256
+#define GARBAGE_RING 64
+
+/* the metronome: a sine burst falling to nothing in 30 ms, higher on a
+ * bar's first beat */
+#define CLICK_MS 30
+#define CLICK_BAR_MILLIHZ 1500000u
+#define CLICK_BEAT_MILLIHZ 1000000u
+#define CLICK_GAIN 0.5f
+
+/* the meters' ballistics: a peak falls 20 dB in 1.5 s, the RMS averages
+ * over ~300 ms */
+#define PEAK_FALL_S 1.5f
+#define RMS_S 0.3f
+
+/* a project as the realtime side plays it: everything allocated by the
+ * UI side and only read (and its held notes written) by the realtime
+ * one */
+typedef struct {
+  DAW_PLAN *plan;
+  DAW_SCORE *score;
+  uint64_t (*held)[2]; /* by track: the notes sounding, a bit a pitch */
+  uint32_t generation;
+} SONG;
+
+typedef enum {
+  CMD_SONG,
+  CMD_PLAY,
+  CMD_STOP,
+  CMD_LOCATE,
+  CMD_LOOP,
+  CMD_METRONOME,
+  CMD_NOTE,
+  CMD_PARAM,
+} CMD_KIND;
+
+typedef struct {
+  CMD_KIND kind;
+  int on;
+  SONG *song;
+  int64_t a, b;      /* CMD_LOCATE's tick, CMD_LOOP's range */
+  uint32_t track_id; /* CMD_NOTE's; CMD_PARAM's device id */
+  uint32_t index;    /* CMD_PARAM's */
+  float value;
+  DAW_NOTE_EVENT ev;
+} CMD;
+
+struct DAW_ENGINE {
+  uint32_t rate;
+  DAW_RING cmds;    /* CMD, UI -> realtime */
+  DAW_RING garbage; /* SONG *, realtime -> UI */
+  DAW_SEQLOCK state;
+  DAW_ENGINE_STATE state_words;
+  _Atomic uint32_t meters[DAW_ENGINE_METERS][4]; /* DAW_METER's floats */
+
+  /* the UI side's */
+  SONG *latest; /* the last song installed (prev for the next plan) */
+  uint32_t generation;
+
+  /* the realtime side's */
+  SONG *song;
+  int64_t pos; /* frames */
+  size_t next; /* the score's next event */
+  int playing, looping, metronome;
+  int64_t loop_tick[2], loop_frame[2];
+  int64_t next_click;
+  UDSP_OSC click;
+  UDSP_RAMP click_env;
+  float load;
+  uint32_t xruns;
+  float peak[DAW_ENGINE_METERS][2];
+  float ms[DAW_ENGINE_METERS][2];
+  float click_mono[DAW_MAX_BLOCK];
+  float click_buf[DAW_MAX_BLOCK * 2];
+};
+
+static void song_free(SONG *s) {
+  if (s) {
+    daw_plan_free(s->plan);
+    daw_score_free(s->score);
+    free(s->held);
+    free(s);
+  }
+}
+
+DAW_ENGINE *daw_engine_new(uint32_t rate) {
+  DAW_ENGINE *e = calloc(1, sizeof(*e));
+  if (!e) {
+    return NULL;
+  }
+  e->rate = rate;
+  if (!daw_ring_init(&e->cmds, sizeof(CMD), CMD_RING) ||
+      !daw_ring_init(&e->garbage, sizeof(SONG *), GARBAGE_RING)) {
+    daw_ring_fini(&e->cmds);
+    free(e);
+    return NULL;
+  }
+  daw_seqlock_init(&e->state, &e->state_words, sizeof(e->state_words));
+  udsp_osc_init(&e->click, UDSP_OSC_SINE, 1);
+  udsp_ramp_init(&e->click_env, rate * CLICK_MS / 1000);
+  return e;
+}
+
+void daw_engine_free(DAW_ENGINE *e) {
+  if (!e) {
+    return;
+  }
+  daw_engine_collect(e);
+  const CMD *c;
+  while ((c = daw_ring_peek(&e->cmds))) {
+    if (c->kind == CMD_SONG) {
+      song_free(c->song);
+    }
+    daw_ring_pop(&e->cmds);
+  }
+  song_free(e->song);
+  daw_ring_fini(&e->cmds);
+  daw_ring_fini(&e->garbage);
+  free(e);
+}
+
+void daw_engine_collect(DAW_ENGINE *e) {
+  SONG *const *s;
+  while ((s = daw_ring_peek(&e->garbage))) {
+    song_free(*s);
+    daw_ring_pop(&e->garbage);
+  }
+}
+
+static int send(DAW_ENGINE *e, CMD c) { return daw_ring_push(&e->cmds, &c); }
+
+int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
+                       size_t errlen) {
+  daw_engine_collect(e);
+  if (p->rate != e->rate) {
+    snprintf(err, errlen, "the project is at %u Hz, the engine at %u Hz",
+             p->rate, e->rate);
+    return 0;
+  }
+  /* the push below can't fail once there's room: one producer */
+  if (daw_ring_space(&e->cmds) == 0) {
+    snprintf(err, errlen, "the engine is busy");
+    return 0;
+  }
+  SONG *s = calloc(1, sizeof(*s));
+  if (!s) {
+    snprintf(err, errlen, "out of memory");
+    return 0;
+  }
+  s->score = daw_score_build(p, err, errlen);
+  if (s->score) {
+    s->plan =
+        daw_plan_build(p, e->latest ? e->latest->plan : NULL, err, errlen);
+  }
+  s->held = calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->held));
+  if (!s->score || !s->plan || !s->held) {
+    if (s->score && s->plan) {
+      snprintf(err, errlen, "out of memory");
+    }
+    song_free(s);
+    return 0;
+  }
+  s->generation = ++e->generation;
+  send(e, (CMD){.kind = CMD_SONG, .song = s});
+  e->latest = s;
+  return 1;
+}
+
+int daw_engine_play(DAW_ENGINE *e) { return send(e, (CMD){.kind = CMD_PLAY}); }
+
+int daw_engine_stop(DAW_ENGINE *e) { return send(e, (CMD){.kind = CMD_STOP}); }
+
+int daw_engine_locate(DAW_ENGINE *e, int64_t tick) {
+  return send(e, (CMD){.kind = CMD_LOCATE, .a = tick});
+}
+
+int daw_engine_loop(DAW_ENGINE *e, int on, int64_t start, int64_t end) {
+  return send(
+      e,
+      (CMD){.kind = CMD_LOOP, .on = on && end > start, .a = start, .b = end});
+}
+
+int daw_engine_metronome(DAW_ENGINE *e, int on) {
+  return send(e, (CMD){.kind = CMD_METRONOME, .on = on});
+}
+
+int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev) {
+  return send(e, (CMD){.kind = CMD_NOTE, .track_id = track_id, .ev = ev});
+}
+
+int daw_engine_param(DAW_ENGINE *e, uint32_t device_id, uint32_t index,
+                     float value) {
+  if (!send(e, (CMD){.kind = CMD_PARAM,
+                     .track_id = device_id,
+                     .index = index,
+                     .value = value})) {
+    return 0;
+  }
+  /* the song after this one knows the instance has it */
+  if (e->latest) {
+    daw_plan_shadow(e->latest->plan, device_id, index, value);
+  }
+  return 1;
+}
+
+int daw_engine_state(DAW_ENGINE *e, DAW_ENGINE_STATE *st) {
+  return daw_seqlock_read(&e->state, st);
+}
+
+static float load_f(_Atomic uint32_t *w) {
+  uint32_t u = atomic_load_explicit(w, memory_order_relaxed);
+  float f;
+  memcpy(&f, &u, sizeof(f));
+  return f;
+}
+
+DAW_METER daw_engine_meter(DAW_ENGINE *e, size_t i) {
+  DAW_METER m = {{0, 0}, {0, 0}};
+  if (i < DAW_ENGINE_METERS) {
+    m.peak[0] = load_f(&e->meters[i][0]);
+    m.peak[1] = load_f(&e->meters[i][1]);
+    m.rms[0] = load_f(&e->meters[i][2]);
+    m.rms[1] = load_f(&e->meters[i][3]);
+  }
+  return m;
+}
+
+/* --- the realtime side ------------------------------------------------ */
+
+static void note(SONG *s, uint32_t track, const DAW_NOTE_EVENT *ev) {
+  uint64_t *h = &s->held[track][ev->pitch >> 6];
+  const uint64_t bit = 1ull << (ev->pitch & 63);
+  *h = ev->on ? *h | bit : *h & ~bit;
+  daw_plan_note(s->plan, track, ev);
+}
+
+/* every held note off: a stop, a jump */
+static void all_off(SONG *s) {
+  for (size_t t = 0; s && t < s->score->n_tracks; t++) {
+    for (int w = 0; w < 2; w++) {
+      while (s->held[t][w]) {
+        int bit = __builtin_ctzll(s->held[t][w]);
+        DAW_NOTE_EVENT ev = {0, (uint8_t)(w * 64 + bit), 0.0f};
+        note(s, (uint32_t)t, &ev);
+      }
+    }
+  }
+}
+
+/* the next click at or after pos */
+static void aim_click(DAW_ENGINE *e) {
+  const DAW_TEMPO_MAP *m = &e->song->score->tempo;
+  int bar;
+  int64_t beat = daw_tempo_map_beat(m, daw_tempo_map_tick(m, e->pos), &bar);
+  e->next_click = daw_tempo_map_frame(m, beat);
+}
+
+/* the playhead moved: the score's next note, the loop's frames, the
+ * next click */
+static void seek(DAW_ENGINE *e) {
+  if (!e->song) {
+    return;
+  }
+  const DAW_SCORE *sc = e->song->score;
+  e->next = daw_score_find(sc, e->pos);
+  e->loop_frame[0] = daw_tempo_map_frame(&sc->tempo, e->loop_tick[0]);
+  e->loop_frame[1] = daw_tempo_map_frame(&sc->tempo, e->loop_tick[1]);
+  /* a loop shorter than a frame would never move */
+  if (e->loop_frame[1] <= e->loop_frame[0]) {
+    e->looping = 0;
+  }
+  aim_click(e);
+}
+
+static int same_tempo(const DAW_TEMPO_MAP *a, const DAW_TEMPO_MAP *b) {
+  return a->n == b->n && memcmp(a->segs, b->segs, a->n * sizeof(*a->segs)) == 0;
+}
+
+static int track_index(const SONG *s, uint32_t id, size_t *t) {
+  for (size_t i = 0; i < s->score->n_tracks; i++) {
+    if (s->score->track_ids[i] == id) {
+      *t = i;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* the new song from the cycle's start: held notes follow their tracks
+ * (by id: a kept instrument still sounds them), the playhead stays on
+ * its beat if the tempo changed */
+static void switch_song(DAW_ENGINE *e, SONG *s) {
+  SONG *old = e->song;
+  daw_plan_start(s->plan);
+  if (old) {
+    for (size_t t = 0; t < old->score->n_tracks; t++) {
+      size_t nt;
+      if ((old->held[t][0] | old->held[t][1]) &&
+          track_index(s, old->score->track_ids[t], &nt)) {
+        s->held[nt][0] |= old->held[t][0];
+        s->held[nt][1] |= old->held[t][1];
+      }
+    }
+    if (!same_tempo(&old->score->tempo, &s->score->tempo)) {
+      int64_t tick = daw_tempo_map_tick(&old->score->tempo, e->pos);
+      e->pos = daw_tempo_map_frame(&s->score->tempo, tick);
+    }
+  }
+  e->song = s;
+  seek(e);
+}
+
+static void commands(DAW_ENGINE *e) {
+  const CMD *c;
+  while ((c = daw_ring_peek(&e->cmds))) {
+    switch (c->kind) {
+    case CMD_SONG: {
+      /* the old one goes back to be freed once switch_song is done
+       * with it (the UI may free it at once): wait for room first */
+      SONG *old = e->song;
+      if (old && daw_ring_space(&e->garbage) == 0) {
+        return;
+      }
+      switch_song(e, c->song);
+      if (old) {
+        daw_ring_push(&e->garbage, &old);
+      }
+      break;
+    }
+    case CMD_PLAY:
+      e->playing = 1;
+      seek(e);
+      break;
+    case CMD_STOP:
+      e->playing = 0;
+      all_off(e->song);
+      break;
+    case CMD_LOCATE:
+      all_off(e->song);
+      if (e->song) {
+        e->pos = daw_tempo_map_frame(&e->song->score->tempo, c->a);
+      }
+      seek(e);
+      break;
+    case CMD_LOOP:
+      e->looping = c->on;
+      e->loop_tick[0] = c->a;
+      e->loop_tick[1] = c->b;
+      seek(e);
+      break;
+    case CMD_METRONOME:
+      e->metronome = c->on;
+      seek(e);
+      break;
+    case CMD_PARAM:
+      if (e->song) {
+        daw_plan_param(e->song->plan, c->track_id, c->index, c->value);
+      }
+      break;
+    case CMD_NOTE: {
+      size_t t;
+      if (e->song && track_index(e->song, c->track_id, &t)) {
+        note(e->song, (uint32_t)t, &c->ev);
+      }
+      break;
+    }
+    }
+    daw_ring_pop(&e->cmds);
+  }
+}
+
+static void click_start(DAW_ENGINE *e, int bar) {
+  e->click.phase = 0;
+  e->click.inc = udsp_osc_inc_millihz(
+      bar ? CLICK_BAR_MILLIHZ : CLICK_BEAT_MILLIHZ, e->rate);
+  e->click_env.value = 1.0f;
+  e->click_env.target = 0.0f;
+}
+
+static void click_mix(DAW_ENGINE *e, float *out, uint32_t frames) {
+  if (udsp_ramp_silent(&e->click_env)) {
+    return;
+  }
+  udsp_osc_render(&e->click, e->click_mono, frames);
+  for (uint32_t i = 0; i < frames; i++) {
+    e->click_buf[2 * i] = e->click_buf[2 * i + 1] = e->click_mono[i];
+  }
+  udsp_ramp_stereo(&e->click_env, e->click_buf, frames);
+  udsp_mix_add(out, e->click_buf, (size_t)frames * 2, CLICK_GAIN);
+}
+
+/* the frames until the next thing that has to land on its own frame */
+static int64_t segment(const DAW_ENGINE *e, int64_t left) {
+  const SONG *s = e->song;
+  int64_t seg = left < DAW_MAX_BLOCK ? left : DAW_MAX_BLOCK;
+  if (!e->playing || !s) {
+    return seg;
+  }
+  if (e->next < s->score->n_events) {
+    int64_t d = s->score->events[e->next].frame - e->pos;
+    seg = d < seg ? d : seg;
+  }
+  if (e->looping && e->pos < e->loop_frame[1]) {
+    int64_t d = e->loop_frame[1] - e->pos;
+    seg = d < seg ? d : seg;
+  }
+  if (e->metronome && e->next_click > e->pos) {
+    int64_t d = e->next_click - e->pos;
+    seg = d < seg ? d : seg;
+  }
+  return seg;
+}
+
+static void meters(DAW_ENGINE *e, uint32_t frames) {
+  size_t n = 0;
+  const float *m = e->song ? daw_plan_meters(e->song->plan, &n) : NULL;
+  const float fall = expf(-(float)frames * 2.302585f / (PEAK_FALL_S * e->rate));
+  const float a = 1.0f - expf(-(float)frames / (RMS_S * e->rate));
+  for (size_t i = 0; i < DAW_ENGINE_METERS; i++) {
+    for (int c = 0; c < 2; c++) {
+      float peak = i < n ? m[i * DAW_METER_VALUES + DAW_METER_PEAK_L + c] : 0;
+      float sq = i < n ? m[i * DAW_METER_VALUES + DAW_METER_SQ_L + c] : 0;
+      float held = e->peak[i][c] * fall;
+      e->peak[i][c] = peak > held ? peak : held;
+      e->ms[i][c] += (sq / (float)frames - e->ms[i][c]) * a;
+      float v[2] = {e->peak[i][c], sqrtf(e->ms[i][c])};
+      for (int k = 0; k < 2; k++) {
+        uint32_t u;
+        memcpy(&u, &v[k], sizeof(u));
+        atomic_store_explicit(&e->meters[i][k * 2 + c], u,
+                              memory_order_relaxed);
+      }
+    }
+  }
+  if (e->song) {
+    daw_plan_meters_reset(e->song->plan);
+  }
+}
+
+static void publish(DAW_ENGINE *e) {
+  DAW_ENGINE_STATE st = {
+      .frame = e->pos,
+      .song_end = e->song ? e->song->score->end : 0,
+      .generation = e->song ? e->song->generation : 0,
+      .playing = (uint32_t)e->playing,
+      .looping = (uint32_t)e->looping,
+      .metronome = (uint32_t)e->metronome,
+      .xruns = e->xruns,
+      .load = e->load,
+  };
+  daw_seqlock_write(&e->state, &st);
+}
+
+void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
+  if (frames == 0) {
+    return;
+  }
+  commands(e);
+  uint32_t done = 0;
+  while (done < frames) {
+    SONG *s = e->song;
+    if (e->playing && s) {
+      const DAW_SCORE *sc = s->score;
+      while (e->next < sc->n_events && sc->events[e->next].frame <= e->pos) {
+        const DAW_EVENT *ev = &sc->events[e->next++];
+        note(s, ev->track, &ev->ev);
+      }
+      if (e->metronome && e->pos == e->next_click) {
+        int bar;
+        const DAW_TEMPO_MAP *m = &sc->tempo;
+        daw_tempo_map_beat(m, daw_tempo_map_tick(m, e->pos), &bar);
+        click_start(e, bar);
+        int64_t after = daw_tempo_map_tick(m, e->pos + 1);
+        e->next_click =
+            daw_tempo_map_frame(m, daw_tempo_map_beat(m, after, &bar));
+      }
+    }
+    uint32_t seg = (uint32_t)segment(e, frames - done);
+    float *o = out + (size_t)done * 2;
+    if (s) {
+      DAW_TRANSPORT tr;
+      daw_transport_at(&tr, &s->score->tempo, e->rate, e->pos, e->playing);
+      daw_plan_process(s->plan, o, seg, &tr);
+    } else {
+      memset(o, 0, (size_t)seg * 2 * sizeof(float));
+    }
+    click_mix(e, o, seg);
+    done += seg;
+    if (e->playing && s) {
+      e->pos += seg;
+      if (e->looping && e->pos == e->loop_frame[1]) {
+        all_off(s);
+        e->pos = e->loop_frame[0];
+        seek(e);
+      }
+    }
+  }
+  meters(e, frames);
+  publish(e);
+}
+
+void daw_engine_report(DAW_ENGINE *e, float load, uint32_t xruns) {
+  e->load = load;
+  e->xruns = xruns;
+}

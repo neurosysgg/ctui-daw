@@ -18,11 +18,14 @@
 #include "import/utrk.h"
 #include "io/driver.h"
 #include "io/wav.h"
+#include "ui/screen/screen.h"
 
-/* ctui-daw's command line (no screen yet: d2). */
+/* ctui-daw's command line: the screen (d2b), or a song rendered, shown
+ * as a tree, played from the terminal. */
 
 static void usage(void) {
-  fputs("usage: ctui-daw render SONG.utrk OUT.wav [--tail-ms N] [--float]\n"
+  fputs("usage: ctui-daw [SONG.utrk] [--driver pipewire|null] [--quantum N]\n"
+        "       ctui-daw render SONG.utrk OUT.wav [--tail-ms N] [--float]\n"
         "       ctui-daw tree SONG.utrk\n"
         "       ctui-daw play SONG.utrk [--driver pipewire|null] "
         "[--quantum N]\n"
@@ -268,7 +271,7 @@ static int cmd_play(int argc, char **argv) {
     daw_project_free(p);
     return 1;
   }
-  DAW_DRIVER_CONFIG cfg = {"ctui-daw", p->rate, quantum, on_cycle, e};
+  DAW_DRIVER_CONFIG cfg = {"ctui-daw", p->rate, quantum, on_cycle, e, 0};
   DAW_DRIVER *d = daw_driver_open(driver, &cfg, err, sizeof(err));
   if (!d) {
     fprintf(stderr, "ctui-daw: %s\n", err);
@@ -369,7 +372,85 @@ static int cmd_play(int argc, char **argv) {
   return 0;
 }
 
+/* --- the screen ------------------------------------------------------- */
+
+/* what the screen opens without a song: a synth track (an oscillator
+ * through a filter, a delay and a gain with its pan) and a rack layering
+ * two chains */
+static DAW_PROJECT *starter(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  if (!p) {
+    return NULL;
+  }
+  DAW_TRACK *t = daw_track_add(p, "Synth", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *l = daw_track_add(p, "Layers", DAW_TRACK_MIDI, -1);
+  if (!t || !l) {
+    daw_project_free(p);
+    return NULL;
+  }
+  t->chain.mixer.volume = 0.5f;
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "utrk.voice");
+  daw_device_set(d, "wave", 2.0f); /* saw */
+  d = daw_chain_add(&t->chain, "udsp.svf");
+  daw_device_set(d, "cutoff", 1200.0f);
+  daw_device_set(d, "res", 0.5f);
+  d = daw_chain_add(&t->chain, "udsp.delay");
+  daw_device_set(d, "mix", 0.25f);
+  daw_chain_add(&t->chain, "utrk.gain");
+
+  l->chain.mixer.volume = 0.4f;
+  DAW_DEVICE *rack = daw_chain_add(&l->chain, DAW_INSTRUMENT_RACK);
+  DAW_CHAIN *a = rack ? daw_rack_add_chain(rack, "Sine") : NULL;
+  DAW_CHAIN *b = rack ? daw_rack_add_chain(rack, "Square") : NULL;
+  if (a && b) {
+    daw_chain_add(a, "utrk.voice");
+    d = daw_chain_add(b, "utrk.voice");
+    daw_device_set(d, "wave", 1.0f); /* square */
+    d = daw_chain_add(b, "udsp.svf");
+    daw_device_set(d, "cutoff", 800.0f);
+    b->mixer.volume = 0.5f;
+  }
+  daw_chain_add(&l->chain, "udsp.delay");
+  return p;
+}
+
+static int cmd_screen(int argc, char **argv) {
+  const char *driver = "pipewire", *song = NULL;
+  uint32_t quantum = 256;
+  for (int i = 0; i < argc; i++) {
+    if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
+      driver = argv[++i];
+    } else if (strcmp(argv[i], "--quantum") == 0 && i + 1 < argc) {
+      quantum = (uint32_t)strtoul(argv[++i], NULL, 10);
+    } else if (argv[i][0] != '-' && !song) {
+      song = argv[i];
+    } else {
+      usage();
+      return 2;
+    }
+  }
+  if (quantum < 16 || quantum > 8192) {
+    fprintf(stderr, "ctui-daw: a quantum of 16 to 8192 frames\n");
+    return 2;
+  }
+  DAW_PROJECT *p = song ? load(song) : starter();
+  if (!p) {
+    if (!song) {
+      fprintf(stderr, "ctui-daw: out of memory\n");
+    }
+    return 1;
+  }
+  const char *slash = song ? strrchr(song, '/') : NULL;
+  return daw_screen_run(p, song ? (slash ? slash + 1 : song) : "new project",
+                        driver, quantum);
+}
+
 int main(int argc, char **argv) {
+  if (argc >= 2 &&
+      (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
+    usage();
+    return 0;
+  }
   if (argc >= 3 && strcmp(argv[1], "render") == 0) {
     return cmd_render(argc - 2, argv + 2);
   }
@@ -379,6 +460,11 @@ int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "tree") == 0) {
     return cmd_tree(argv[2]);
   }
-  usage();
-  return 2;
+  if (argc >= 2 &&
+      (strcmp(argv[1], "render") == 0 || strcmp(argv[1], "play") == 0 ||
+       strcmp(argv[1], "tree") == 0)) {
+    usage();
+    return 2;
+  }
+  return cmd_screen(argc - 1, argv + 1);
 }

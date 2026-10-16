@@ -15,6 +15,7 @@
 
 #define CMD_RING 256
 #define GARBAGE_RING 64
+#define SEEN_RING 512 /* MIDI back to the UI: what a slow UI drops */
 
 /* the metronome: a sine burst falling to nothing in 30 ms, higher on a
  * bar's first beat */
@@ -47,6 +48,7 @@ typedef enum {
   CMD_METRONOME,
   CMD_NOTE,
   CMD_PARAM,
+  CMD_MIDI_TRACK,
 } CMD_KIND;
 
 typedef struct {
@@ -64,6 +66,7 @@ struct DAW_ENGINE {
   uint32_t rate;
   DAW_RING cmds;    /* CMD, UI -> realtime */
   DAW_RING garbage; /* SONG *, realtime -> UI */
+  DAW_RING seen;    /* DAW_MIDI_EVENT, realtime -> UI */
   DAW_SEQLOCK state;
   DAW_ENGINE_STATE state_words;
   _Atomic uint32_t meters[DAW_ENGINE_METERS][4]; /* DAW_METER's floats */
@@ -87,6 +90,15 @@ struct DAW_ENGINE {
   float ms[DAW_ENGINE_METERS][2];
   float click_mono[DAW_MAX_BLOCK];
   float click_buf[DAW_MAX_BLOCK * 2];
+  /* live MIDI: this cycle's events (daw_engine_midi), the track they
+   * play (an id), and by pitch the track each sounding note went to, so
+   * its note off follows it there; the sustain pedal's held offs */
+  DAW_MIDI_EVENT live[DAW_ENGINE_MIDI];
+  uint32_t n_live, next_live;
+  uint32_t midi_track;
+  uint32_t live_track[128];
+  uint64_t live_on[2], sustained[2];
+  int sustain;
 };
 
 static void song_free(SONG *s) {
@@ -105,8 +117,10 @@ DAW_ENGINE *daw_engine_new(uint32_t rate) {
   }
   e->rate = rate;
   if (!daw_ring_init(&e->cmds, sizeof(CMD), CMD_RING) ||
-      !daw_ring_init(&e->garbage, sizeof(SONG *), GARBAGE_RING)) {
+      !daw_ring_init(&e->garbage, sizeof(SONG *), GARBAGE_RING) ||
+      !daw_ring_init(&e->seen, sizeof(DAW_MIDI_EVENT), SEEN_RING)) {
     daw_ring_fini(&e->cmds);
+    daw_ring_fini(&e->garbage);
     free(e);
     return NULL;
   }
@@ -131,6 +145,7 @@ void daw_engine_free(DAW_ENGINE *e) {
   song_free(e->song);
   daw_ring_fini(&e->cmds);
   daw_ring_fini(&e->garbage);
+  daw_ring_fini(&e->seen);
   free(e);
 }
 
@@ -201,6 +216,20 @@ int daw_engine_metronome(DAW_ENGINE *e, int on) {
 
 int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev) {
   return send(e, (CMD){.kind = CMD_NOTE, .track_id = track_id, .ev = ev});
+}
+
+int daw_engine_midi_track(DAW_ENGINE *e, uint32_t track_id) {
+  return send(e, (CMD){.kind = CMD_MIDI_TRACK, .track_id = track_id});
+}
+
+size_t daw_engine_midi_seen(DAW_ENGINE *e, DAW_MIDI_EVENT *out, size_t max) {
+  size_t n = 0;
+  const DAW_MIDI_EVENT *ev;
+  while (n < max && (ev = daw_ring_peek(&e->seen))) {
+    out[n++] = *ev;
+    daw_ring_pop(&e->seen);
+  }
+  return n;
 }
 
 int daw_engine_param(DAW_ENGINE *e, uint32_t device_id, uint32_t index,
@@ -379,6 +408,9 @@ static void commands(DAW_ENGINE *e) {
       }
       break;
     }
+    case CMD_MIDI_TRACK:
+      e->midi_track = c->track_id;
+      break;
     }
     daw_ring_pop(&e->cmds);
   }
@@ -466,14 +498,112 @@ static void publish(DAW_ENGINE *e) {
   daw_seqlock_write(&e->state, &st);
 }
 
+void daw_engine_midi(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev, uint32_t n) {
+  /* in offset order (a driver's are; a stable insertion keeps a note's
+   * on before its off at one frame) */
+  for (uint32_t i = 0; i < n && e->n_live < DAW_ENGINE_MIDI; i++) {
+    uint32_t k = e->n_live++;
+    while (k > 0 && e->live[k - 1].offset > ev[i].offset) {
+      e->live[k] = e->live[k - 1];
+      k--;
+    }
+    e->live[k] = ev[i];
+  }
+}
+
+static int bit(const uint64_t *set, uint8_t pitch) {
+  return (int)((set[pitch >> 6] >> (pitch & 63)) & 1u);
+}
+
+static void bit_set(uint64_t *set, uint8_t pitch, int on) {
+  const uint64_t b = 1ull << (pitch & 63);
+  set[pitch >> 6] = on ? set[pitch >> 6] | b : set[pitch >> 6] & ~b;
+}
+
+/* a live note off, to the track its note on went to */
+static void live_off(DAW_ENGINE *e, uint8_t pitch) {
+  size_t t;
+  bit_set(e->live_on, pitch, 0);
+  bit_set(e->sustained, pitch, 0);
+  if (e->song && track_index(e->song, e->live_track[pitch], &t)) {
+    DAW_NOTE_EVENT off = {0, pitch, 0.0f};
+    note(e->song, (uint32_t)t, &off);
+  }
+}
+
+static void live_all_off(DAW_ENGINE *e) {
+  for (int p = 0; p < 128; p++) {
+    if (bit(e->live_on, (uint8_t)p)) {
+      live_off(e, (uint8_t)p);
+    }
+  }
+  e->sustain = 0;
+}
+
+static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
+  daw_ring_push(&e->seen, ev); /* full: the UI misses it, nothing else */
+  uint8_t p = ev->data1 & 0x7f;
+  switch (ev->kind) {
+  case DAW_MIDI_NOTE_ON: {
+    size_t t;
+    if (bit(e->live_on, p)) {
+      live_off(e, p); /* again before its off (or sustained): restruck */
+    }
+    if (e->song && track_index(e->song, e->midi_track, &t)) {
+      DAW_NOTE_EVENT on = {1, p, ev->value};
+      note(e->song, (uint32_t)t, &on);
+      e->live_track[p] = e->midi_track;
+      bit_set(e->live_on, p, 1);
+    }
+    break;
+  }
+  case DAW_MIDI_NOTE_OFF:
+    if (!bit(e->live_on, p)) {
+      break;
+    }
+    if (e->sustain) {
+      bit_set(e->sustained, p, 1);
+    } else {
+      live_off(e, p);
+    }
+    break;
+  case DAW_MIDI_CC:
+    if (ev->data1 == DAW_MIDI_CC_SUSTAIN) {
+      int down = ev->value >= 0.5f;
+      if (e->sustain && !down) {
+        for (int k = 0; k < 128; k++) {
+          if (bit(e->sustained, (uint8_t)k)) {
+            live_off(e, (uint8_t)k);
+          }
+        }
+      }
+      e->sustain = down;
+    } else if (ev->data1 == DAW_MIDI_CC_ALL_NOTES_OFF ||
+               ev->data1 == DAW_MIDI_CC_ALL_SOUND_OFF) {
+      live_all_off(e);
+    }
+    break;
+  default:
+    break;
+  }
+}
+
 void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
   if (frames == 0) {
     return;
   }
   commands(e);
+  for (uint32_t i = 0; i < e->n_live; i++) {
+    if (e->live[i].offset >= frames) {
+      e->live[i].offset = frames - 1; /* still in order: the last ones */
+    }
+  }
   uint32_t done = 0;
   while (done < frames) {
     SONG *s = e->song;
+    while (e->next_live < e->n_live && e->live[e->next_live].offset <= done) {
+      live_event(e, &e->live[e->next_live++]);
+    }
     if (e->playing && s) {
       const DAW_SCORE *sc = s->score;
       while (e->next < sc->n_events && sc->events[e->next].frame <= e->pos) {
@@ -491,6 +621,9 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       }
     }
     uint32_t seg = (uint32_t)segment(e, frames - done);
+    if (e->next_live < e->n_live && e->live[e->next_live].offset - done < seg) {
+      seg = e->live[e->next_live].offset - done;
+    }
     float *o = out + (size_t)done * 2;
     if (s) {
       DAW_TRANSPORT tr;
@@ -510,6 +643,7 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       }
     }
   }
+  e->n_live = e->next_live = 0;
   meters(e, frames);
   publish(e);
 }

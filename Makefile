@@ -45,22 +45,49 @@ ENGINE_SRC = $(wildcard src/engine/*.c)
 IMPORT_SRC = $(wildcard src/import/*.c src/import/utrk/*.c)
 IO_SRC = $(wildcard src/io/*.c)
 UDSP_SRC = $(wildcard $(UDSP_DIR)/src/*.c)
-LIB_SRC = $(ENGINE_SRC) $(IMPORT_SRC) $(IO_SRC)
+# the screen's logic (keys, layout: no ctui, in the suites) and the
+# screen itself (ctui: only the binary links it)
+UI_SRC = $(wildcard src/ui/*.c)
+SCREEN_SRC = $(wildcard src/ui/screen/*.c)
+CTUI_SRC = $(wildcard $(CTUI_DIR)/src/*.c $(CTUI_DIR)/src/core/*.c \
+  $(CTUI_DIR)/src/widgets/*.c $(CTUI_DIR)/src/json/*.c \
+  $(CTUI_DIR)/src/look/*.c)
+LIB_SRC = $(ENGINE_SRC) $(IMPORT_SRC) $(IO_SRC) $(UI_SRC)
 
 obj = $(patsubst %.c,$(BUILD)/obj/%.o,$(subst $(UDSP_DIR)/,udsp/,$(1)))
 LIB_OBJ = $(call obj,$(LIB_SRC))
 UDSP_OBJ = $(patsubst $(UDSP_DIR)/src/%.c,$(BUILD)/obj/udsp/%.o,$(UDSP_SRC))
+SCREEN_OBJ = $(call obj,$(SCREEN_SRC))
+CTUI_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(CTUI_SRC))
+# ctui's headers for the screen and ctui's own sources only
+SCREEN_CFLAGS = -I$(CTUI_DIR)/src
 
 TESTS = $(patsubst tests/%.c,%,$(wildcard tests/*_test.c))
 
 all: ctui-daw
 
-ctui-daw: $(BUILD)/obj/src/main.o $(LIB_OBJ) $(UDSP_OBJ)
+ctui-daw: $(BUILD)/obj/src/main.o $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
+  $(UDSP_OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
+
+$(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
+
+$(BUILD)/obj/src/main.o: src/main.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 
 $(BUILD)/obj/src/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+# ctui's sources at its own warnings: a vendored library, not ours to
+# hold to the stricter set
+$(BUILD)/obj/ctui/%.o: $(CTUI_DIR)/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) -std=c11 -O2 -g $(ARCH) $(filter -fsanitize%,$(CFLAGS)) \
+	  -fno-omit-frame-pointer -I$(CTUI_DIR)/src -MMD -MP -c -o $@ $<
 
 $(BUILD)/obj/udsp/%.o: $(UDSP_DIR)/src/%.c
 	@mkdir -p $(dir $@)
@@ -92,9 +119,12 @@ test: $(addprefix $(BUILD)/test/,$(TESTS))
 boundary:
 	@! grep -nE '#include *[<"](sndfile|ctui|pipewire|spa/)' src/engine/*.[ch] \
 	  || { echo "src/engine/ includes I/O or ctui"; exit 1; }
+	@! grep -nE '#include *[<"](ctui|core/|look/|widgets/)' src/ui/*.[ch] \
+	  || { echo "src/ui/ (the screen's logic) includes ctui"; exit 1; }
 
 format:
 	clang-format -i src/*.c src/engine/*.[ch] src/import/*.[ch] src/io/*.[ch] \
+	  src/ui/*.[ch] src/ui/screen/*.[ch] \
 	  src/import/utrk/fx_names.c tests/*.[ch]
 
 # the PipeWire cases, against a PipeWire of the test's own

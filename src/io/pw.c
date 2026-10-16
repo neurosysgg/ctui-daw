@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "driver.h"
+#include "pw_midi.h"
 
 /* The PipeWire driver: one playback pw_stream, interleaved float stereo,
  * process() on PipeWire's realtime data thread (RT_PROCESS; the
@@ -22,7 +23,10 @@
  * format, which a filter's DSP ports don't offer ("no usable format
  * found"), so a filter is left unlinked and never runs -- a filter has
  * to link its ports itself, as JACK clients do. Capture in the same
- * cycle (d4) brings that question back. */
+ * cycle (d4) brings that question back. MIDI in is such a filter
+ * (pw_midi.c), linking itself; what it took in a cycle reaches the
+ * stream's next one at the same offsets -- the same cycle when the
+ * graph runs it first. */
 
 /* what the node asks for while idle: the desktop's quantum, i.e.
  * nothing of its own */
@@ -32,13 +36,18 @@
 typedef struct {
   DAW_DRIVER_CONFIG cfg;
   struct pw_thread_loop *loop;
+  struct pw_context *context;
+  struct pw_core *core;
   struct pw_stream *stream;
+  struct spa_hook stream_listener;
+  PW_MIDI *midi;
   enum pw_stream_state state;
   char error[128];
   struct spa_io_position *position;
   /* the data thread's */
   uint64_t xrun_ns;
   DAW_DRIVER_CYCLE cycle;
+  DAW_MIDI_EVENT midi_buf[DAW_DRIVER_MIDI];
   /* published by the data thread */
   atomic_uint rate, quantum, xruns, load_bits;
   atomic_uint_fast64_t cycles;
@@ -93,6 +102,9 @@ static void on_process(void *data) {
     p->xrun_ns = pos->clock.xrun;
     p->cycle.xruns++;
   }
+  p->cycle.n_midi =
+      p->midi ? daw_pw_midi_take(p->midi, p->midi_buf, DAW_DRIVER_MIDI) : 0;
+  p->cycle.midi = p->midi_buf;
   p->cfg.process(p->cfg.user, out, n, &p->cycle);
   d->chunk->offset = 0;
   d->chunk->stride = (int32_t)stride;
@@ -150,8 +162,22 @@ static void *pw_open(const DAW_DRIVER_CONFIG *cfg, char *err, size_t errlen) {
   const struct spa_pod *params[1] = {
       spa_format_audio_raw_build(&bld, SPA_PARAM_EnumFormat, &info)};
   pw_thread_loop_lock(p->loop);
-  p->stream = pw_stream_new_simple(pw_thread_loop_get_loop(p->loop), cfg->name,
-                                   props, &EVENTS, p);
+  p->context = pw_context_new(pw_thread_loop_get_loop(p->loop), NULL, 0);
+  p->core = p->context ? pw_context_connect(p->context, NULL, 0) : NULL;
+  if (!p->core) {
+    pw_thread_loop_unlock(p->loop);
+    pw_properties_free(props);
+    snprintf(err, errlen, "PipeWire: no connection");
+    pw_close(p);
+    return NULL;
+  }
+  p->stream = pw_stream_new(p->core, cfg->name, props);
+  if (p->stream) {
+    pw_stream_add_listener(p->stream, &p->stream_listener, &EVENTS, p);
+  }
+  if (cfg->midi_in) {
+    p->midi = daw_pw_midi_new(p->core, cfg->name); /* none: no MIDI in */
+  }
   if (!p->stream ||
       pw_stream_connect(p->stream, PW_DIRECTION_OUTPUT, PW_ID_ANY,
                         PW_STREAM_FLAG_AUTOCONNECT |
@@ -187,8 +213,15 @@ static void pw_close(void *d) {
   if (p->loop) {
     pw_thread_loop_stop(p->loop);
   }
+  daw_pw_midi_free(p->midi);
   if (p->stream) {
     pw_stream_destroy(p->stream);
+  }
+  if (p->core) {
+    pw_core_disconnect(p->core);
+  }
+  if (p->context) {
+    pw_context_destroy(p->context);
   }
   if (p->loop) {
     pw_thread_loop_destroy(p->loop);
@@ -219,5 +252,15 @@ static void pw_info(void *d, DAW_DRIVER_INFO *info) {
   memcpy(&info->load, &bits, sizeof(info->load));
 }
 
+static void pw_midi_inputs(void *d, char *buf, size_t len) {
+  PW *p = d;
+  if (!p->midi) {
+    return;
+  }
+  pw_thread_loop_lock(p->loop);
+  daw_pw_midi_names(p->midi, buf, len);
+  pw_thread_loop_unlock(p->loop);
+}
+
 const DAW_DRIVER_KIND daw_driver_pipewire = {pw_open, pw_close, pw_active,
-                                             pw_info};
+                                             pw_info, pw_midi_inputs};

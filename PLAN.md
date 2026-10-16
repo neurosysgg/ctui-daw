@@ -3,29 +3,46 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-15, session 2 = ctui-wm session 216)
+## State (2026-10-16, session 3 = ctui-wm session 222)
 
-d1 done (the realtime engine, drivers, `ctui-daw play`) and d2a: the
-device ABI shaped after VST3's processor (events and parameter changes
-with their offsets inside process(), the transport context, setup,
-latency / tail), the parameter model (ids, scales, a knob's 0..1, text
-both ways), devices smoothing their own parameters (c-µdsp's
-smooth.h), a parameter command in the engine. Built against the c-µdsp
-checkout (`make UDSP_DIR=../c-µdsp`) until smooth.c is committed there
-and the submodule bumped. No screen yet.
+d2b built (the screen: ctui's KNOB and fader, kitty's key releases, the
+chain, racks, the mixer, the computer keyboard) and d2c (MIDI in: a
+PipeWire MIDI port linking itself to the system's keyboards, notes at
+their frames into the selected track, sustain, all-notes-off, MIDI 1.0
+and UMP), HISTORY.md session 3; `vendor/ctui` on ctui 4d89722 (its
+KNOB, the fader, the key events).
 
-## Next: d2b -- the screen
+## Next: d2d -- the synth
 
-ctui-wm's notes/daw.md "The user's calls (session 216, d2)": KNOB (and
-a small vertical fader) in ctui's look (ctui work: ../ctui, its tests,
-pushed, then the submodule here), the device chain under a track
-(devices side by side, a panel of knobs each from its parameter list,
-racks with their chains), the computer keyboard as a MIDI keyboard
-there (kitty's key releases), the transport. Then d2c (MIDI in), d2d
-(the synth), d2e (sampler, drum rack), d2f (effects), d2g (macros,
-presets).
+ctui-wm's notes/daw.md "The user's calls (session 216, d2)": voices
+(allocation, stealing, mono / legato, glide), ADSR, LFOs, the SVF, 2-op
+FM, a small modulation matrix; its DSP blocks in c-µdsp. Pitch bend and
+pressure (MIDI in carries them now) are its to take. Then d2e (sampler,
+drum rack), d2f (effects), d2g (macros, presets, MIDI learn).
 
 ## Open
+
+- MIDI in (d2c's leftovers): every channel of every keyboard plays the
+  selected track (Ableton's "All Channels", no arm or per-track input
+  yet); controllers reach the screen but move nothing (MIDI learn comes
+  with macros, d2g); bend and pressure go nowhere until the synth (d2d);
+  stop and locate end live notes too (they share the held set); a note
+  lands a cycle late when the graph runs the MIDI filter after the
+  stream (same offsets: steady, not jittery); no MIDI clock, no
+  recording (d4). The screen's MIDI path itself is checked on the
+  private PipeWire through the driver (`make test-pw`), not the screen.
+
+- The screen (d2b's leftovers): no screens case yet (ctui's C harness,
+  as ctui-wm's tools/screens: the starter project, a rack shown, the
+  text fallback); devices can't be added, removed or moved from it (a
+  browser), nor saved (the project file: d3); a rack chain's own volume
+  and pan aren't shown (M / S are); the fader is linear in dB (a
+  console's taper later); notes go to the selected track only, a switch
+  ends the held ones.
+- A mixer's volume / pan (and a rack's selector) change by a new song:
+  no glide, so a fader drag steps (a zipper on a loud tone). A mixer
+  command in the engine, smoothed like the devices' parameters, would
+  take them live.
 
 - Clip semantics for the arranger (d3): a note crossing its clip's end
   is cut there (Ableton's rule) -- the `.utrk` importer makes one clip

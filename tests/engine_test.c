@@ -403,7 +403,7 @@ static void test_threads(void) {
   }
   char err[128];
   RT rt = {daw_engine_new(RATE), 0};
-  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test", RATE, 128, rt_process, &rt};
+  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test", RATE, 128, rt_process, &rt, 0};
   int before = atomic_load(&daw_rt_violations);
   DAW_DRIVER *d = daw_driver_open("null", &cfg, err, sizeof(err));
   DAW_TEST_ASSERT(d != NULL, "the null driver opens (%s)", d ? "" : err);

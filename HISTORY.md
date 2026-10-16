@@ -4,6 +4,77 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 3 (2026-10-16) [ctui-wm 222]: d2b, the screen; d2c, MIDI in
+
+**ctui first** (its own commits, ctui-wm's notes/daw.md "d2b built"):
+`CTUI_LOOK_CTL_KNOB` -- the user's pick of three, a raised cap with a
+pointer in a 270-degree groove lit in the accent (from the left end, or
+from the top for a parameter around 0: a pan) -- and the slider drawn
+upright when taller than wide (a fader); kitty's key events,
+`ctui_kitty_keys_enable_events()`: releases as `CTUI_KEYRELEASE_EVENT`
+(a type of its own, so nothing that only knows presses takes one for a
+press), repeats flagged, and `base`, the key's place on a US layout
+(kitty's base layout key). The user's keyboard is German: by place, the
+QWERTZ Y plays where Ableton's Z is.
+
+**The screen** (`src/ui/`): the logic without ctui -- `keys.c` (Ableton's
+computer keyboard: the home row white from A = C, the row above black,
+Z X C V octave and velocity; a key remembers the note it started, so an
+octave change mid-note still ends it) and `layout.c` (a chain's panels:
+devices side by side, 8 x 4 knob slots in up to two rows; a rack its
+chain list and own knobs, the shown chain's devices inside its frame,
+recursively; the track's mixer after them; hits; drags of 200 px a
+travel, steps of 1 %) -- and `screen/screen.c`, ctui's: one widget, the
+transport bar, the track list with meters (the look's METER), the
+chain, a piano strip, a help line. Knob moves go to the model and
+`daw_engine_param` (gliding); bypass, mute, solo, a mixer and a rack's
+selector install a new song (applied at build). The driver holds the
+small quantum while the keyboard is on or the transport plays. Without
+releases (not kitty) a note lasts 300 ms; the first release seen turns
+that off. The look is ctui-daw's config's, else ctui-wm's (the
+desktop's: nt-dark, the purple accent), else nt-dark.
+
+Checked in kitty in a headless sway (screenshots): the knobs, a rack's
+chain picked by a click, drags (a cutoff 1.2 -> 12.1 kHz on 68 px, the
+fader to -29 dB), a double click back to the default, a held key lit
+for its whole hold and dark on release through the compositor's
+virtual keyboard (ctui-wm's tools/vkbd got `down:` / `up:` for it), the
+binary under ASan through all of it and a ctrl+Q quit (no reports).
+`tests/ui_test.c` (45). The old Python pty harness can't follow ctui's
+flush since s2 (relative moves, REP); the C harness can (a screens case
+is open).
+
+**d2c, MIDI in**, the same session (the user's MPK Mini Mk II plugged
+in for it, seen on the real graph read-only: the ALSA sequencer bridge's
+port, "8 bit raw midi", physical). `src/engine/midi.c` decodes MIDI 1.0
+bytes (running status across buffers, real-time bytes inside a message,
+SysEx skipped, velocity 0 an off) and UMP (MIDI 1.0's type 2, MIDI
+2.0's type 4 with 16-bit velocities and 32-bit controllers; velocity 0
+a soft on there). The engine takes a cycle's events on the realtime side
+(`daw_engine_midi`, before `daw_engine_process`) and plays them at their
+frames, cutting its blocks there as it does for the score; notes go to
+the MIDI track (`daw_engine_midi_track`, the screen's selected one), a
+note's off to the track its on went to, CC 64 holds offs, CC 120 / 123
+end the live notes; everything played goes back to the UI through a
+ring (`daw_engine_midi_seen`). `tests/live_test.c`: a live note at frame
+100 renders the same bits as the note sent as a command at a cycle cut
+at 100; the pedal, CC 123 and a note off after a track switch the same
+way; under rt_guard. The driver: pw.c now has a context and core of its
+own (for a registry), and `src/io/pw_midi.c` a pw_filter with a UMP
+input port, always processed, linking itself to every MIDI output port
+of a Midi/Bridge node or a physical one (not Midi Through) through the
+link factory, the links dropped with their sources; its process decodes
+into a ring the stream's next cycle takes, at the same offsets.
+`make test-pw`: a keyboard of the test's own (a Midi/Bridge filter with
+a raw-MIDI port, a note at frame 17) found, linked, its note in our
+cycle at frame 17, gone when it closes; under ASan and TSan too. On the
+real graph, a silent probe (zeros at the idle quantum): linked from
+"Midi-Bridge:MPK Mini Mk II: MIDI 1 (capture)", cycles running, the link
+gone with it; Bluetooth MIDI's own endpoint (`bluez_midi.server`, port
+"out", physical) is linked too but never named. The screen names the
+keyboard on the transport bar, flashes with its events (the last note
+or CC), lights its notes on the strip.
+
 ## Session 2 (2026-10-15) [ctui-wm 216]: d1
 
 **The tempo map** (tempo.c): segments, each an exact rational from its

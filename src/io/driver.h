@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "engine/midi.h"
+
 /* An audio driver: a thread of its own (realtime where the system gives
  * it) calling `process` for every cycle with the frames to fill. The
  * engine (src/engine/engine.h) sits behind process; the driver knows
@@ -18,11 +20,20 @@
  *   tests and a headless run.
  *
  * The thread flushes denormals to zero (FTZ / DAZ) before the first
- * cycle. Inputs (recording, d4) and MIDI (d2) join the cycle later. */
+ * cycle. MIDI in (midi_in: PipeWire's, every MIDI source the system has
+ * linked to a node of the driver's) comes with each cycle, at its frames
+ * in it; audio inputs (recording, d4) join later. */
+
+/* MIDI events a cycle carries at most */
+#define DAW_DRIVER_MIDI 256
 
 typedef struct {
   float load;     /* the cycle before: processing time over its length */
   uint32_t xruns; /* so far */
+  /* the MIDI that came in, offsets into this cycle's frames (NULL, 0:
+   * none) */
+  const DAW_MIDI_EVENT *midi;
+  uint32_t n_midi;
 } DAW_DRIVER_CYCLE;
 
 /* frames interleaved stereo into out */
@@ -35,6 +46,9 @@ typedef struct {
   uint32_t quantum; /* frames a cycle while active */
   DAW_DRIVER_PROCESS process;
   void *user;
+  /* MIDI in: the hardware's MIDI sources (and Bluetooth MIDI's) linked
+   * to a MIDI port of the driver's, as they come and go */
+  int midi_in;
 } DAW_DRIVER_CONFIG;
 
 typedef struct {
@@ -56,6 +70,9 @@ void daw_driver_close(DAW_DRIVER *d);
 /* playing / armed: the small quantum asked for; or given back */
 void daw_driver_active(DAW_DRIVER *d, int active);
 void daw_driver_info(DAW_DRIVER *d, DAW_DRIVER_INFO *info);
+/* the MIDI sources linked now, ", "-joined ("MPK Mini Mk II"); "" for
+ * none */
+void daw_driver_midi_inputs(DAW_DRIVER *d, char *buf, size_t len);
 
 /* the realtime thread's: denormals flushed to zero (pw.c, here) */
 void daw_driver_rt_thread(void);
@@ -66,6 +83,7 @@ typedef struct {
   void (*close)(void *d);
   void (*active)(void *d, int active);
   void (*info)(void *d, DAW_DRIVER_INFO *info);
+  void (*midi_inputs)(void *d, char *buf, size_t len); /* NULL: none */
 } DAW_DRIVER_KIND;
 
 extern const DAW_DRIVER_KIND daw_driver_null;

@@ -10,6 +10,11 @@
 #include "io/driver.h"
 #include "rt_guard.h"
 
+#include <pipewire/filter.h>
+#include <pipewire/pipewire.h>
+#include <spa/control/control.h>
+#include <spa/pod/builder.h>
+
 /* The drivers: the null one always; the PipeWire one against a PipeWire
  * of the test's own (tools/pw-private.sh sets DAW_TEST_PIPEWIRE; `make
  * test-pw`) -- never the desktop's. */
@@ -55,7 +60,7 @@ static int wait_quantum(DAW_DRIVER *d, uint32_t q, DAW_DRIVER_INFO *info) {
 static void test_null(void) {
   SINK s = {0};
   char err[128];
-  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test", 48000, 64, on_cycle, &s};
+  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test", 48000, 64, on_cycle, &s, 0};
   DAW_DRIVER *d = daw_driver_open("null", &cfg, err, sizeof(err));
   DAW_DRIVER_INFO info;
   DAW_TEST_ASSERT(d && wait_quantum(d, 1024, &info),
@@ -78,7 +83,7 @@ static void test_no_pipewire(void) {
   setenv("PIPEWIRE_REMOTE", "daw-test-nobody-here", 1);
   SINK s = {0};
   char err[128] = "";
-  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test", 48000, 256, on_cycle, &s};
+  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test", 48000, 256, on_cycle, &s, 0};
   DAW_DRIVER *d = daw_driver_open("pipewire", &cfg, err, sizeof(err));
   DAW_TEST_ASSERT(!d && strstr(err, "PipeWire"),
                   "no PipeWire there: it says so (%s)", err);
@@ -99,7 +104,7 @@ static void test_pipewire(void) {
   }
   SINK s = {0};
   char err[128];
-  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test", 48000, 256, on_cycle, &s};
+  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test", 48000, 256, on_cycle, &s, 0};
   int before = atomic_load(&daw_rt_violations);
   DAW_DRIVER *d = daw_driver_open("pipewire", &cfg, err, sizeof(err));
   DAW_TEST_ASSERT(d != NULL, "the stream opens (%s)", d ? "" : err);
@@ -122,9 +127,160 @@ static void test_pipewire(void) {
                   "nothing allocated or locked in our cycle");
 }
 
+/* --- MIDI in: a keyboard of the test's own --------------------------- */
+
+/* a Midi/Bridge node with one raw-MIDI output port, as the ALSA
+ * sequencer bridge shows a USB keyboard; `send` makes its next cycle
+ * carry a note on at frame 17 */
+typedef struct {
+  struct pw_thread_loop *loop;
+  struct pw_context *context;
+  struct pw_core *core;
+  struct pw_filter *filter;
+  void *port;
+  atomic_int send;
+} KEYS;
+
+/* gcc -O2 sees spa_pod_builder_pad()'s 8-byte zeroes copied for up to
+ * 7 bytes of padding as out of bounds: SPA's header, not ours */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
+static void keys_process(void *data, struct spa_io_position *position) {
+  (void)position;
+  KEYS *k = data;
+  struct pw_buffer *b = pw_filter_dequeue_buffer(k->port);
+  if (!b) {
+    return;
+  }
+  struct spa_data *d = &b->buffer->datas[0];
+  struct spa_pod_builder bld;
+  struct spa_pod_frame f;
+  spa_pod_builder_init(&bld, d->data, d->maxsize);
+  spa_pod_builder_push_sequence(&bld, &f, 0);
+  if (atomic_exchange(&k->send, 0)) {
+    const uint8_t on[] = {0x90, 60, 100};
+    spa_pod_builder_control(&bld, 17, SPA_CONTROL_Midi);
+    spa_pod_builder_bytes(&bld, on, sizeof on);
+  }
+  spa_pod_builder_pop(&bld, &f);
+  d->chunk->offset = 0;
+  d->chunk->size = bld.state.offset;
+  d->chunk->stride = 1;
+  pw_filter_queue_buffer(k->port, b);
+}
+#pragma GCC diagnostic pop
+
+static const struct pw_filter_events KEYS_EVENTS = {
+    PW_VERSION_FILTER_EVENTS,
+    .process = keys_process,
+};
+
+static int keys_open(KEYS *k) {
+  pw_init(NULL, NULL);
+  k->loop = pw_thread_loop_new("test-keys", NULL);
+  pw_thread_loop_lock(k->loop);
+  k->context = pw_context_new(pw_thread_loop_get_loop(k->loop), NULL, 0);
+  k->core = pw_context_connect(k->context, NULL, 0);
+  if (!k->core) {
+    pw_thread_loop_unlock(k->loop);
+    return 0;
+  }
+  k->filter =
+      pw_filter_new(k->core, "test-keys",
+                    pw_properties_new(PW_KEY_MEDIA_TYPE, "Midi",
+                                      PW_KEY_MEDIA_CLASS, "Midi/Bridge", NULL));
+  static struct spa_hook listener;
+  pw_filter_add_listener(k->filter, &listener, &KEYS_EVENTS, k);
+  k->port = pw_filter_add_port(
+      k->filter, PW_DIRECTION_OUTPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, 0,
+      pw_properties_new(PW_KEY_FORMAT_DSP, "8 bit raw midi", PW_KEY_PORT_NAME,
+                        "capture_0", PW_KEY_PORT_ALIAS,
+                        "Test Keys:Test Keys MIDI 1", PW_KEY_PORT_PHYSICAL,
+                        "true", NULL),
+      NULL, 0);
+  int ok =
+      pw_filter_connect(k->filter, PW_FILTER_FLAG_RT_PROCESS, NULL, 0) >= 0;
+  pw_thread_loop_unlock(k->loop);
+  return ok && pw_thread_loop_start(k->loop) >= 0;
+}
+
+static void keys_close(KEYS *k) {
+  if (!k->loop) {
+    return;
+  }
+  pw_thread_loop_stop(k->loop);
+  if (k->filter) {
+    pw_filter_destroy(k->filter);
+  }
+  if (k->core) {
+    pw_core_disconnect(k->core);
+  }
+  pw_context_destroy(k->context);
+  pw_thread_loop_destroy(k->loop);
+  pw_deinit();
+}
+
+typedef struct {
+  atomic_int notes, offset, pitch;
+} HEARD;
+
+static void on_midi_cycle(void *user, float *out, uint32_t frames,
+                          const DAW_DRIVER_CYCLE *c) {
+  HEARD *h = user;
+  memset(out, 0, (size_t)frames * 2 * sizeof(float));
+  for (uint32_t i = 0; i < c->n_midi; i++) {
+    if (c->midi[i].kind == DAW_MIDI_NOTE_ON) {
+      atomic_store(&h->offset, (int)c->midi[i].offset);
+      atomic_store(&h->pitch, c->midi[i].data1);
+      atomic_fetch_add(&h->notes, 1);
+    }
+  }
+}
+
+static void test_pipewire_midi(void) {
+  if (!getenv("DAW_TEST_PIPEWIRE")) {
+    return;
+  }
+  KEYS k = {0};
+  DAW_TEST_ASSERT(keys_open(&k), "a test keyboard (a Midi/Bridge node)");
+  HEARD h = {0};
+  char err[128], names[128] = "";
+  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test", 48000, 256, on_midi_cycle, &h, 1};
+  DAW_DRIVER *d = daw_driver_open("pipewire", &cfg, err, sizeof(err));
+  DAW_TEST_ASSERT(d != NULL, "the stream opens with MIDI in (%s)",
+                  d ? "" : err);
+  if (!d) {
+    keys_close(&k);
+    return;
+  }
+  for (int i = 0; i < 150 && !strstr(names, "Test Keys"); i++) {
+    sleep_ms(20);
+    daw_driver_midi_inputs(d, names, sizeof names);
+  }
+  DAW_TEST_ASSERT(strcmp(names, "Test Keys") == 0,
+                  "the keyboard found and linked: \"%s\"", names);
+  for (int i = 0; i < 100 && !atomic_load(&h.notes); i++) {
+    atomic_store(&k.send, 1);
+    sleep_ms(30);
+  }
+  DAW_TEST_ASSERT(atomic_load(&h.notes) > 0 && atomic_load(&h.pitch) == 60 &&
+                      atomic_load(&h.offset) == 17,
+                  "its note on reaches our cycle, at frame 17 (%d notes, "
+                  "offset %d)",
+                  atomic_load(&h.notes), atomic_load(&h.offset));
+  keys_close(&k);
+  for (int i = 0; i < 100 && names[0]; i++) {
+    sleep_ms(20);
+    daw_driver_midi_inputs(d, names, sizeof names);
+  }
+  DAW_TEST_ASSERT(names[0] == '\0', "unplugged: its link gone (\"%s\")", names);
+  daw_driver_close(d);
+}
+
 int main(void) {
   test_null();
   test_no_pipewire();
   test_pipewire();
+  test_pipewire_midi();
   return daw_test_summary();
 }

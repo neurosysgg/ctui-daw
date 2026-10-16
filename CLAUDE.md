@@ -26,7 +26,10 @@ PipeWire** (`make boundary`; snprintf for its error strings is all it
 takes from stdio). It's what keeps the engine testable headless and
 deterministic, and the same code the realtime thread (d1), the offline
 render and the tests run. Files, devices and screens are `src/io/`,
-`src/import/` and (from d2) `src/ui/`'s.
+`src/import/` and `src/ui/`'s. The screen's logic (`src/ui/*.c`: keys,
+layout) includes no ctui either, so the suites test it headless; only
+`src/ui/screen/` draws with ctui, and only the binary links it (`make
+boundary` checks both).
 
 ## Realtime rules
 

@@ -11,11 +11,27 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d2a
+## State: d2c
 
-No screen yet (d2). What's there is the engine, playing live or
-offline, and a command line:
+The first screen (d2b) and MIDI in (d2c) over the engine, playing live
+or offline, and a command line:
 
+- **MIDI in** (`src/io/pw_midi.c`, `src/engine/midi.c`): a PipeWire MIDI
+  port of the screen's that links itself to every MIDI keyboard the
+  system has (USB through the ALSA bridge, Bluetooth MIDI; not Midi
+  Through) as they come and go. Notes play the selected track at their
+  frames inside a cycle, the sustain pedal (CC 64) holds them, CC 120 /
+  123 end them; MIDI 1.0 bytes and UMP (MIDI 2.0's velocities too). The
+  transport bar names the keyboard and flashes with what it sends; the
+  piano strip lights its notes.
+- **The screen** (`ctui-daw [SONG.utrk]`; `src/ui/`): the transport, the
+  tracks (meters, mute / solo), the selected track's device chain as
+  knobs drawn in the look (KNOB, ctui's; text bars without kitty or a
+  look), racks Ableton's way (the chain list beside the devices, the
+  chain shown inside the rack's frame), the track's mixer (a fader, a
+  pan knob), and the computer keyboard played into the track, a piano
+  strip showing what it holds. Without a song it opens a starter
+  project (a synth track, a rack layering two chains).
 - **The model** (`src/engine/model.h`): tracks in arranger order, group
   tracks that sum their children (nesting), a device chain per track
   with a mixer (volume, pan, mute, solo), racks holding parallel chains
@@ -53,11 +69,24 @@ offline, and a command line:
   build: gcc and clang, SSE2 and AVX2, c-µdsp's scalar build, ASan.
 
 ```sh
+ctui-daw [SONG.utrk] [--driver pipewire|null] [--quantum N]   # the screen
 ctui-daw render SONG.utrk OUT.wav [--tail-ms N] [--float]
 ctui-daw tree SONG.utrk          # the tracks, chains and plan
 ctui-daw play SONG.utrk [--driver pipewire|null] [--quantum N]
                         [--loop BAR-BAR] [--metronome] [--seconds S]
 ```
+
+The screen, in kitty (its key releases end held notes; other
+terminals get 300 ms notes): the keys play notes Ableton's way, by
+their place on the keyboard whatever its layout (the home row white
+from A = C, W E T Y U O P black; Z X an octave, C V the velocity), shift+M
+the keyboard off and on (off, the letters are commands: O the click, B a
+device on / off, M S mute / solo, Q quit). Space play / stop, tab or the
+arrows to a knob, up / down a step (shift fine), PgUp / PgDn ten, Enter
+types a value ("1.2k", "-6"), Del the default, `[` `]` the track, ctrl+Q
+quit. The mouse: drag a knob up / down (shift fine), the wheel steps, a
+double click sets the default; click a device's dot to switch it off, a
+rack's chain to show it, M / S to mute / solo.
 
 `play` takes keys on a terminal: space play / stop, `0` to the start,
 `,` `.` a bar back / on, `l` the loop, `m` the click, `q` quit; its
@@ -76,7 +105,8 @@ make test-pw                     # the PipeWire driver's cases, on a PipeWire
                                  # of their own (tools/pw-private.sh)
 make BUILD=build-v3 ARCH=-march=x86-64-v3 test   # the vector paths at AVX2
 make UDSP_DIR=../c-µdsp test     # against the c-µdsp checkout
-make boundary                    # src/engine/ includes no I/O, no ctui
+make boundary                    # src/engine/ includes no I/O, no ctui;
+                                 # src/ui/'s logic no ctui (src/ui/screen/ does)
 make format                      # clang-format our sources
 tools/utrk_golden.py             # regenerate the goldens (numpy)
 ```

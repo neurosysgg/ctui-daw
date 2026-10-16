@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "device.h"
+#include "midi.h"
 #include "model.h"
 
 /* The realtime engine: a project playing live. Two sides, two threads:
@@ -27,6 +28,9 @@
  * checks it with malloc and the mutexes wrapped). */
 
 typedef struct DAW_ENGINE DAW_ENGINE;
+
+/* live MIDI events a cycle takes (daw_engine_midi); more are dropped */
+#define DAW_ENGINE_MIDI 256
 
 /* the meters published: the master and 256 tracks */
 #define DAW_ENGINE_METERS 257
@@ -74,12 +78,26 @@ int daw_engine_param(DAW_ENGINE *e, uint32_t device_id, uint32_t index,
 /* a note played live on a track (its id), at the next cycle's start */
 int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev);
 
+/* the track (its id; 0 none) live MIDI notes play from the next cycle;
+ * a note sounding keeps its track until its note off */
+int daw_engine_midi_track(DAW_ENGINE *e, uint32_t track_id);
+/* the MIDI events the realtime side played since the last call, oldest
+ * first (at most max; a slow reader misses some, 512 at most wait):
+ * the screen's notes held, a controller to learn */
+size_t daw_engine_midi_seen(DAW_ENGINE *e, DAW_MIDI_EVENT *out, size_t max);
+
 /* 0 until the realtime side ran once */
 int daw_engine_state(DAW_ENGINE *e, DAW_ENGINE_STATE *st);
 /* 0 the master, 1 + i the song's track i */
 DAW_METER daw_engine_meter(DAW_ENGINE *e, size_t i);
 
 /* the realtime side ---------------------------------------------------- */
+
+/* this cycle's live MIDI (offsets into its frames: one past the end
+ * plays at its last frame), before daw_engine_process: notes to the
+ * MIDI track at their frames, the sustain pedal (CC 64) holding their
+ * offs, CC 120 / 123 ending them */
+void daw_engine_midi(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev, uint32_t n);
 
 /* frames (any number) of interleaved stereo into out */
 void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames);

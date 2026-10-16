@@ -57,6 +57,15 @@ void daw_driver_info(DAW_DRIVER *d, DAW_DRIVER_INFO *info) {
   d->kind->info(d->impl, info);
 }
 
+void daw_driver_midi_inputs(DAW_DRIVER *d, char *buf, size_t len) {
+  if (len) {
+    buf[0] = '\0';
+  }
+  if (d->kind->midi_inputs) {
+    d->kind->midi_inputs(d->impl, buf, len);
+  }
+}
+
 void daw_driver_rt_thread(void) {
 #if defined(__SSE__) || defined(__x86_64__)
   _mm_setcsr(_mm_getcsr() | 0x8040); /* FTZ | DAZ */
@@ -90,7 +99,7 @@ static int64_t ns_now(void) {
 static void *null_run(void *arg) {
   NULLDRV *n = arg;
   daw_driver_rt_thread();
-  DAW_DRIVER_CYCLE c = {0.0f, 0};
+  DAW_DRIVER_CYCLE c = {0.0f, 0, NULL, 0};
   int64_t due = ns_now();
   while (!atomic_load(&n->stop)) {
     uint32_t q = atomic_load(&n->active) ? n->cfg.quantum : NULL_IDLE_QUANTUM;
@@ -158,4 +167,4 @@ static void null_info(void *d, DAW_DRIVER_INFO *info) {
 }
 
 const DAW_DRIVER_KIND daw_driver_null = {null_open, null_close, null_active,
-                                         null_info};
+                                         null_info, NULL};

@@ -1,0 +1,102 @@
+#ifndef DAW_UI_LAYOUT_H
+#define DAW_UI_LAYOUT_H
+
+#include "engine/model.h"
+
+/* Where a chain's devices go on the screen (no drawing: screen.c draws
+ * it, the suites check it). Devices side by side, left to right, each a
+ * framed panel of knob slots -- DAW_UI_SLOT_W x DAW_UI_SLOT_H cells: the
+ * name, the knob (two rows), its value -- in up to knob_rows rows, as
+ * many columns as that takes. A rack is Ableton's: its chain list (a row
+ * each: the name, M and S) and its own knobs (the selector), then the
+ * devices of the chain it shows inside its frame, racks in racks the same
+ * way. Coordinates are cells of the chain area, from its top left. */
+
+#define DAW_UI_SLOT_W 8
+#define DAW_UI_SLOT_H 4
+#define DAW_UI_LIST_W 14 /* a rack's chain list, inside its frame */
+#define DAW_UI_PANELS 64
+#define DAW_UI_SLOTS 512
+
+typedef struct {
+  DAW_DEVICE *dev; /* NULL: the chain's mixer (mixer) */
+  DAW_MIXER *mixer;
+  int depth; /* racks it is inside */
+  int row, col, w, h;
+  /* a rack's: the chain shown (its index), NULL for a device or a rack
+   * without chains; its own part's columns (frame, list, knobs) */
+  DAW_CHAIN *shown;
+  int chain;
+  int own_w;
+} DAW_UI_PANEL;
+
+typedef struct {
+  int panel;
+  uint32_t param; /* the index into its device type's params */
+  int row, col;
+  int h; /* rows: DAW_UI_SLOT_H, a mixer's fader the panel's height */
+} DAW_UI_SLOT;
+
+typedef struct {
+  DAW_UI_PANEL panel[DAW_UI_PANELS];
+  int n_panels;
+  DAW_UI_SLOT slot[DAW_UI_SLOTS];
+  int n_slots;
+  int w, h; /* the whole chain's cells */
+} DAW_UI_LAYOUT;
+
+/* which of rack's chains is shown (an index, clamped by the layout) */
+typedef int (*DAW_UI_SHOWN)(void *user, const DAW_DEVICE *rack);
+
+/* with_mixer: the chain's own mixer after its devices, a panel of a
+ * volume fader (DAW_UI_MIXER_VOLUME) and a pan knob (DAW_UI_MIXER_PAN) */
+void daw_ui_layout(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int knob_rows,
+                   DAW_UI_SHOWN shown, void *user, int with_mixer);
+
+/* a mixer's slots' params: volume in dB (-60 is silence), pan */
+enum { DAW_UI_MIXER_VOLUME, DAW_UI_MIXER_PAN };
+extern const DAW_PARAM_INFO daw_ui_mixer_params[2];
+
+/* slot i's parameter and its value, a device's or a mixer's */
+const DAW_PARAM_INFO *daw_ui_slot_info(const DAW_UI_LAYOUT *lo, int i);
+float daw_ui_slot_value(const DAW_UI_LAYOUT *lo, int i);
+/* sets it in the model (clamped): 0 unchanged, 1 a device's parameter
+ * (daw_engine_param takes it live), 2 the song must be built again (a
+ * mixer's, a rack's selector: applied when a plan is built) */
+int daw_ui_slot_set(const DAW_UI_LAYOUT *lo, int i, float v);
+/* a mixer's volume in dB <-> its gain */
+float daw_ui_gain_db(float gain);
+float daw_ui_db_gain(float db);
+
+typedef enum {
+  DAW_UI_HIT_NONE,
+  DAW_UI_HIT_SLOT,  /* index: the slot's */
+  DAW_UI_HIT_POWER, /* a panel's on/off at its title's start */
+  DAW_UI_HIT_PANEL, /* anywhere else on a panel */
+  DAW_UI_HIT_CHAIN, /* index: a rack's chain, by its name */
+  DAW_UI_HIT_MUTE,  /* index: the chain whose M */
+  DAW_UI_HIT_SOLO,
+} DAW_UI_HIT_KIND;
+
+typedef struct {
+  DAW_UI_HIT_KIND kind;
+  int panel, index;
+} DAW_UI_HIT;
+
+/* what's at the chain area's cell (row, col); the innermost panel */
+DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col);
+
+/* --- knobs -------------------------------------------------------------- */
+
+/* a parameter's value after a drag of dy px (up is negative) from where
+ * its knob's travel was norm0: range px for the whole travel, ten times
+ * that with fine (shift) */
+float daw_ui_drag(const DAW_PARAM_INFO *p, double norm0, int dy, int range,
+                  int fine);
+/* a step up (dir 1) or down (-1): a whole one for a discrete parameter,
+ * else 1 % of the travel (0.1 % fine) */
+float daw_ui_step(const DAW_PARAM_INFO *p, float value, int dir, int fine);
+/* a level as cols cells of eighths blocks ("███▌  "), into buf (UTF-8) */
+void daw_ui_bar(char *buf, size_t cap, double norm, int cols);
+
+#endif

@@ -97,7 +97,8 @@ arrows to a knob, up / down a step (shift fine), PgUp / PgDn ten, Enter
 types a value ("1.2k", "-6"), Del the default, `[` `]` the track, ctrl+Q
 quit. The mouse: drag a knob up / down (shift fine), the wheel steps, a
 double click sets the default; click a device's dot to switch it off, a
-rack's chain to show it, M / S to mute / solo.
+rack's chain to show it, M / S to mute / solo. `?` lists all of it in
+a popup (`?` or Esc closes it).
 
 `play` takes keys on a terminal: space play / stop, `0` to the start,
 `,` `.` a bar back / on, `l` the loop, `m` the click, `q` quit; its

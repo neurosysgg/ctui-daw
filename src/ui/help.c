@@ -1,0 +1,159 @@
+#include "help.h"
+
+#include <stdio.h>
+
+typedef struct {
+  const char *keys, *what;
+} ITEM;
+
+typedef struct {
+  const char *name;
+  const ITEM *items;
+  int count;
+} SECTION;
+
+static const ITEM TRANSPORT[] = {
+    {"Space", "Play / stop"},
+    {"click ▶ ●", "Play / stop, the metronome"},
+};
+
+static const ITEM KEYBOARD[] = {
+    {"shift+M", "The keyboard on / off (its letters play)"},
+    {"A S D F … '", "White keys, from the octave's C"},
+    {"W E T Y U O P", "Black keys"},
+    {"Z X", "Octave down / up"},
+    {"C V", "Velocity down / up"},
+};
+
+static const ITEM KNOBS[] = {
+    {"Tab →", "Next knob"},
+    {"shift+Tab ←", "Previous knob"},
+    {"↑ ↓", "Step it (shift: finer)"},
+    {"PgUp PgDn", "Ten steps"},
+    {"Enter", "Type a value (Enter sets, Esc cancels)"},
+    {"Del", "Back to its default"},
+    {"drag", "Turn it (shift: finer)"},
+    {"double click", "Back to its default"},
+    {"wheel", "Step it (elsewhere: scroll the devices)"},
+};
+
+static const ITEM TRACKS[] = {
+    {"[ ]", "Previous / next track"},
+    {"click", "A track, its M / S"},
+    {"click ●", "A device on / off"},
+    {"click", "A rack's chain: show it, its M / S"},
+};
+
+static const ITEM KEYS_OFF[] = {
+    {"O", "Metronome on / off"},
+    {"B", "The knob's device on / off"},
+    {"M S", "Mute / solo the track"},
+    {"Q", "Quit"},
+};
+
+static const ITEM WINDOW[] = {
+    {"?", "These keys"},
+    {"ctrl+Q", "Quit"},
+};
+
+#define SEC(name, items) {name, items, (int)(sizeof items / sizeof *items)}
+
+static const SECTION SECTIONS[] = {
+    SEC("Transport", TRANSPORT),
+    SEC("The computer keyboard", KEYBOARD),
+    SEC("Knobs", KNOBS),
+    SEC("Tracks and devices", TRACKS),
+    SEC("With the keyboard off", KEYS_OFF),
+    SEC("The window", WINDOW),
+};
+
+int daw_help_lines(DAW_HELP_LINE *out, int cap) {
+  int n = 0;
+  for (size_t s = 0; s < sizeof SECTIONS / sizeof *SECTIONS; s++) {
+    if (n < cap) {
+      out[n++] = (DAW_HELP_LINE){.header = 1, .what = SECTIONS[s].name};
+    }
+    for (int i = 0; i < SECTIONS[s].count && n < cap; i++) {
+      out[n] = (DAW_HELP_LINE){.what = SECTIONS[s].items[i].what};
+      snprintf(out[n].keys, sizeof out[n].keys, "%s",
+               SECTIONS[s].items[i].keys);
+      n++;
+    }
+  }
+  return n;
+}
+
+int daw_help_split(const DAW_HELP_LINE *lines, int n) {
+  int best = n, best_h = daw_help_rows(lines, 0, n);
+  for (int i = 1; i < n; i++) {
+    if (!lines[i].header) {
+      continue;
+    }
+    int l = daw_help_rows(lines, 0, i), r = daw_help_rows(lines, i, n);
+    int h = l > r ? l : r;
+    if (h < best_h) {
+      best_h = h;
+      best = i;
+    }
+  }
+  return best;
+}
+
+int daw_help_rows(const DAW_HELP_LINE *lines, int from, int to) {
+  int rows = 0;
+  for (int i = from; i < to; i++) {
+    rows += 1 + (lines[i].header && i > from);
+  }
+  return rows;
+}
+
+int daw_help_width(const char *s) {
+  int w = 0;
+  for (; *s; s++) {
+    w += ((unsigned char)*s & 0xc0) != 0x80;
+  }
+  return w;
+}
+
+void daw_help_place(const DAW_HELP_LINE *lines, int n, const char *hint,
+                    int max_w, int max_h, DAW_HELP_BOX *box) {
+  box->keys_w = 0;
+  for (int i = 0; i < n; i++) {
+    int k = daw_help_width(lines[i].keys);
+    box->keys_w = !lines[i].header && k > box->keys_w ? k : box->keys_w;
+  }
+  box->col_w = 0;
+  for (int i = 0; i < n; i++) {
+    int w =
+        daw_help_width(lines[i].what) + (lines[i].header ? 0 : box->keys_w + 2);
+    box->col_w = w > box->col_w ? w : box->col_w;
+  }
+  /* one column while it fits the height, two while they fit the width */
+  int one = daw_help_rows(lines, 0, n);
+  box->split = n;
+  box->total = one;
+  int content = box->col_w;
+  if (one + DAW_HELP_CHROME > max_h &&
+      2 * box->col_w + DAW_HELP_GAP + 4 <= max_w) {
+    box->split = daw_help_split(lines, n);
+    int l = daw_help_rows(lines, 0, box->split);
+    int r = daw_help_rows(lines, box->split, n);
+    box->total = l > r ? l : r;
+    content = 2 * box->col_w + DAW_HELP_GAP;
+  }
+  int hw = daw_help_width(hint);
+  content = hw > content ? hw : content;
+  /* a cell of padding inside each border */
+  box->w = content + 4 < max_w ? content + 4 : max_w;
+  box->h = box->total + DAW_HELP_CHROME < max_h ? box->total + DAW_HELP_CHROME
+                                                : max_h;
+  box->w = box->w < 0 ? 0 : box->w;
+  box->h = box->h < 0 ? 0 : box->h;
+  box->rows = box->h > DAW_HELP_CHROME ? box->h - DAW_HELP_CHROME : 0;
+}
+
+int daw_help_scroll(const DAW_HELP_BOX *box, int scroll, int delta) {
+  int most = box->total - box->rows;
+  int to = scroll + delta;
+  return to > most ? (most > 0 ? most : 0) : (to < 0 ? 0 : to);
+}

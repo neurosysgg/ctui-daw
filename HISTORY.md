@@ -4,6 +4,26 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 5 (2026-10-16) [ctui-wm 224]: the keys' help
+
+ctui-mus's `?` (its config/keyhelp.c through its modal): a popup over
+the screen listing the keys by section -- transport, the computer
+keyboard, knobs, tracks and devices, the letters with the keyboard
+off, the window -- in two columns when one is too tall, scrolled by the
+arrows / PgUp / PgDn / Home / End / Space / the wheel when even two
+are ("↑↓ more"), closed by `?`, Esc or a click; nothing under it takes
+keys or clicks meanwhile (key releases still end held notes). Its logic
+is src/ui/help.c (no ctui, in ui_test: the lines, where the second
+column starts -- the header evening the two best -- the box for a
+window, the scroll's range); screen.c draws it last, over the knobs'
+pictures (their placeholder cells overwritten). The bottom row shrank
+to the keyboard's keys and "? help". ctui-mus's modal wasn't promoted
+to ctui: it's built around its CTUI_MENU proxy, its keymap and the
+look's dialog frame under kitty, and ctui-mus pins an older ctui; this
+one is ~90 lines of drawing in the screen's own text style. Checked
+through ctui's C harness (text: 120x30 two columns, 76x24 one,
+scrolled; kitty's encoded `?` and Esc).
+
 ## Session 4 (2026-10-16) [ctui-wm 223]: d2d, the synth
 
 **c-µdsp first** (its DESIGN.md, bench/README.md; uncommitted there

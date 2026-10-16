@@ -3,29 +3,19 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-16, session 4 = ctui-wm session 223)
+## State (2026-10-16, session 5 = ctui-wm session 224)
 
 d2d built: the synth (`daw.synth`: 16 voices / mono / legato, glide,
 FM, the ZDF filter, two envelopes, two LFOs, a four-slot matrix; bend,
 mod wheel and pressure from MIDI as its parameters), its DSP in c-µdsp
 (lfo, adsr, zdf, FM, udsp_exp2; c-µdsp d1140c3), the panel's groups;
 HISTORY.md session 4. Tried by ear by the user ("a lot of fun with the
-classic dual sine FM sound").
+classic dual sine FM sound"). Session 5: `?`, the keys' help (a popup
+in two columns, src/ui/help.c).
 
-## Next: a help menu, then d2e -- the sampler and the drum rack
+## Next: d2e -- the sampler and the drum rack
 
-**A help menu ala ctui-mus** (the user's ask, session 4): `?` opens a
-popup listing the keys by section, in two columns, closed by Esc or `?`
--- ctui-mus's `src/config/keyhelp.c` (`mus_keyhelp_lines`, sections as
-header lines; `mus_keyhelp_split` evening the columns) shown through its
-modal (`src/gui/widgets/modal.c`, `help_title` "KEYS"). Here the lines
-would come from the screen's own keys (src/ui/keys.c's keyboard, the
-transport, knobs, tracks, racks), headless-testable in src/ui/ like
-keys.c and layout.c; the one-line help row at the bottom can then
-shrink to "? help". Whether ctui's dialog serves as the popup or ctui-mus's modal
-is worth promoting to ctui: decide when building it.
-
-Then d2e, ctui-wm's notes/daw.md "The user's calls (session 216, d2)":
+d2e, ctui-wm's notes/daw.md "The user's calls (session 216, d2)":
 the multi-sample sampler (key / velocity zones, streaming long samples
 from disk), the drum rack (the sampler with one-shot zones, pads). Then
 d2f (effects), d2g (macros, presets, MIDI learn).
@@ -53,6 +43,11 @@ d2f (effects), d2g (macros, presets, MIDI learn).
   parameters aren't smoothed by the controller's own rate (20 ms like
   a knob); no presets until d2g; the panel is wide (20 columns at
   three rows: it scrolls).
+- The help (session 5): its keys are fixed text (no keymap, nothing
+  rebindable yet); no one-line hints on hover the way ctui-mus's status
+  row has; drawn in text, not the look's dialog frame (ctui-mus's modal
+  draws one under kitty -- promoting that modal to ctui would give both
+  the same popup, worth it once a third app wants one).
 - The screen (d2b's leftovers): no screens case yet (ctui's C harness,
   as ctui-wm's tools/screens: the starter project, a rack shown, the
   text fallback); devices can't be added, removed or moved from it (a

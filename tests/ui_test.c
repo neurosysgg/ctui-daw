@@ -7,6 +7,7 @@
 #include "daw_test.h"
 #include "engine/model.h"
 #include "engine/synth.h"
+#include "ui/help.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
 
@@ -248,11 +249,75 @@ static void test_groups(void) {
   daw_project_free(p);
 }
 
+static void test_help(void) {
+  DAW_HELP_LINE l[DAW_HELP_MAX];
+  int n = daw_help_lines(l, DAW_HELP_MAX);
+  DAW_TEST_ASSERT(n > 20 && n < DAW_HELP_MAX && l[0].header &&
+                      !strcmp(l[0].what, "Transport") && !l[1].header &&
+                      !strcmp(l[1].keys, "Space"),
+                  "the lines: a section's header, then its keys");
+  int has_q = 0;
+  for (int i = 0; i < n; i++) {
+    has_q |= !l[i].header && !strcmp(l[i].keys, "?");
+    DAW_TEST_ASSERT(l[i].header || l[i].keys[0], "every key line has keys");
+  }
+  DAW_TEST_ASSERT(has_q, "? is in its own help");
+  DAW_TEST_ASSERT(daw_help_width("shift+Tab ←") == 11 &&
+                      daw_help_width("↑ ↓") == 3,
+                  "a width counts code points");
+
+  int s = daw_help_split(l, n);
+  DAW_TEST_ASSERT(s > 0 && s < n && l[s].header, "the split is at a header");
+  int left = daw_help_rows(l, 0, s), right = daw_help_rows(l, s, n);
+  int best = left > right ? left : right;
+  for (int i = 1; i < n; i++) {
+    if (l[i].header) {
+      int a = daw_help_rows(l, 0, i), b = daw_help_rows(l, i, n);
+      DAW_TEST_ASSERT((a > b ? a : b) >= best, "no header evens them better");
+    }
+  }
+  DAW_HELP_LINE three[] = {{.header = 1, .what = "A"},
+                           {.keys = "x", .what = "1"},
+                           {.header = 1, .what = "B"},
+                           {.keys = "y", .what = "2"}};
+  DAW_TEST_ASSERT(daw_help_rows(three, 0, 4) == 5 &&
+                      daw_help_rows(three, 2, 4) == 2,
+                  "a blank before a header, not the column's first");
+
+  /* a tall window: one column, all of it */
+  DAW_HELP_BOX b;
+  const char *hint = "[↑ ↓] scroll   [? Esc] close";
+  daw_help_place(l, n, hint, 200, 100, &b);
+  DAW_TEST_ASSERT(b.split == n && b.total == daw_help_rows(l, 0, n) &&
+                      b.rows == b.total && b.h == b.total + DAW_HELP_CHROME &&
+                      b.w == b.col_w + 4,
+                  "a tall window: one column, every row");
+  /* short and wide: two columns */
+  daw_help_place(l, n, hint, 200, 30, &b);
+  DAW_TEST_ASSERT(b.split == s && b.total == best &&
+                      b.w == 2 * b.col_w + DAW_HELP_GAP + 4 &&
+                      b.rows == b.total,
+                  "short and wide: two columns, side by side");
+  /* short and narrow: one column, scrolled */
+  daw_help_place(l, n, hint, b.col_w + 10, 20, &b);
+  DAW_TEST_ASSERT(b.split == n && b.h == 20 && b.rows == 20 - DAW_HELP_CHROME,
+                  "short and narrow: one column, cut to the window");
+  int most = b.total - b.rows;
+  DAW_TEST_ASSERT(daw_help_scroll(&b, 0, -1) == 0 &&
+                      daw_help_scroll(&b, 0, 1000) == most &&
+                      daw_help_scroll(&b, most, -1) == most - 1,
+                  "the scroll stays in 0..total - rows");
+  daw_help_place(l, n, hint, 2, 2, &b);
+  DAW_TEST_ASSERT(b.w == 2 && b.h == 2 && b.rows == 0,
+                  "a tiny window: cut to it, no rows");
+}
+
 int main(void) {
   test_keys();
   test_layout();
   test_groups();
   test_mixer();
   test_knob_moves();
+  test_help();
   return daw_test_summary();
 }

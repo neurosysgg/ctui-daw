@@ -20,6 +20,7 @@
 #include "engine/engine.h"
 #include "engine/plan.h"
 #include "io/driver.h"
+#include "ui/help.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
 
@@ -77,6 +78,11 @@ typedef struct {
   long long midi_names_ms, midi_seen_ms;
   int midi_held[128];
   char midi_last[32];
+
+  /* the keys' help ('?'): shown over everything while help is set */
+  int help, help_scroll, help_n;
+  DAW_HELP_LINE help_lines[DAW_HELP_MAX];
+  DAW_HELP_BOX help_box;
 
   DAW_ENGINE_STATE st;
   char msg[300];
@@ -692,6 +698,78 @@ static void relayout(SCREEN *s, int rows, int cols) {
   s->scroll = s->scroll > most ? (most > 0 ? most : 0) : s->scroll;
 }
 
+#define HELP_HINT "[↑ ↓ PgUp PgDn] scroll   [? Esc] close"
+
+/* the help's column of lines [from, to) at col, scrolled */
+static void help_column(SCREEN *s, CTUI_COMPOSITOR *c, int top, int col,
+                        int from, int to) {
+  const DAW_HELP_BOX *b = &s->help_box;
+  CTUI_CELL keys = s->text;
+  keys.attr |= CTUI_ATTR_BOLD;
+  int r = 0;
+  for (int i = from; i < to; i++) {
+    const DAW_HELP_LINE *l = &s->help_lines[i];
+    r += l->header && i > from; /* a blank before a header */
+    int row = top + r - s->help_scroll;
+    r++;
+    if (row < top || row >= top + b->rows) {
+      continue;
+    }
+    if (l->header) {
+      put_cut(s, c, row, col, l->what, b->col_w, &s->accent);
+    } else {
+      put_cut(s, c, row, col + 1, l->keys, b->keys_w, &keys);
+      put_cut(s, c, row, col + b->keys_w + 2, l->what, b->col_w - b->keys_w - 2,
+              &s->text);
+    }
+  }
+}
+
+/* the popup, centred: its frame, the title in its top edge, the keys in
+ * one or two columns, the hint row */
+static void help_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
+  DAW_HELP_BOX *b = &s->help_box;
+  daw_help_place(s->help_lines, s->help_n, HELP_HINT, cols, rows, b);
+  s->help_scroll = daw_help_scroll(b, s->help_scroll, 0);
+  if (b->w < 8 || b->h < DAW_HELP_CHROME + 1) {
+    return;
+  }
+  int y0 = (rows - b->h) / 2, x0 = (cols - b->w) / 2;
+  int y1 = y0 + b->h - 1, x1 = x0 + b->w - 1;
+  for (int y = y0; y <= y1; y++) {
+    fill(s, c, y, x0, b->w, " ", &s->text);
+  }
+  fill(s, c, y0, x0 + 1, b->w - 2, "─", &s->accent);
+  fill(s, c, y1, x0 + 1, b->w - 2, "─", &s->accent);
+  for (int y = y0 + 1; y < y1; y++) {
+    put(s, c, y, x0, "│", &s->accent);
+    put(s, c, y, x1, "│", &s->accent);
+  }
+  put(s, c, y0, x0, "┌", &s->accent);
+  put(s, c, y0, x1, "┐", &s->accent);
+  put(s, c, y1, x0, "└", &s->accent);
+  put(s, c, y1, x1, "┘", &s->accent);
+  put_cut(s, c, y0, x0 + 2, " KEYS ", b->w - 4, &s->accent);
+  int inside = b->w - 4, n = s->help_n;
+  if (b->split == n) {
+    help_column(s, c, y0 + 1, x0 + 2, 0, n);
+  } else {
+    help_column(s, c, y0 + 1, x0 + 2, 0, b->split);
+    help_column(s, c, y0 + 1, x0 + 2 + b->col_w + DAW_HELP_GAP, b->split, n);
+  }
+  put_cut(s, c, y1 - 1, x0 + 2, HELP_HINT, inside, &s->dim);
+  /* the rows past the edges */
+  int most = b->total - b->rows;
+  const char *more = most <= 0                ? ""
+                     : s->help_scroll >= most ? "↑ more"
+                     : s->help_scroll > 0     ? "↑↓ more"
+                                              : "↓ more";
+  int mw = daw_help_width(more);
+  if (mw && daw_help_width(HELP_HINT) + 2 + mw <= inside) {
+    put(s, c, y1 - 1, x1 - 1 - mw, more, &s->accent);
+  }
+}
+
 static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   SCREEN *s = self->widget_data;
   int rows = self->h, cols = self->w;
@@ -712,14 +790,15 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   chain_view(s, c);
   piano(s, c, rows - 1 - PIANO_H, s->area_col, cols);
   const char *help =
-      s->typing ? "Enter set  Esc cancel"
-      : s->keys_on
-          ? "keys play  Z X octave  C V velocity  shift+M keys off  space "
-            "play  tab/arrows knobs  [ ] track  ctrl+Q quit"
-          : "shift+M keys on  space play  O click  B on/off  M S mute solo  "
-            "tab/arrows knobs  Enter type  Del default  [ ] track  Q quit";
+      s->typing    ? "Enter set  Esc cancel"
+      : s->keys_on ? "keys play  Z X octave  C V velocity  shift+M keys off  "
+                     "? help"
+                   : "shift+M keys on  space play  ? help";
   put_cut(s, c, rows - 1, 1, s->msg[0] ? s->msg : help, cols - 2,
           s->msg[0] ? &s->warn : &s->dim);
+  if (s->help) {
+    help_view(s, c, rows, cols);
+  }
 }
 
 static void layout_full(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
@@ -818,10 +897,60 @@ static uint32_t place(const CTUI_KEYPRESS_EVENT_DATA *k) {
   return k->base ? k->base : k->ch;
 }
 
+/* the help's keys while it's open: it scrolls, ? and Esc close it, the
+ * rest does nothing */
+static void help_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  const DAW_HELP_BOX *b = &s->help_box;
+  int page = b->rows > 1 ? b->rows - 1 : 1;
+  int delta = 0;
+  switch (k->type) {
+  case CTUI_KEY_ESC:
+    s->help = 0;
+    return;
+  case CTUI_KEY_UP:
+    delta = -1;
+    break;
+  case CTUI_KEY_DOWN:
+    delta = 1;
+    break;
+  case CTUI_KEY_PGUP:
+    delta = -page;
+    break;
+  case CTUI_KEY_PGDN:
+    delta = page;
+    break;
+  case CTUI_KEY_HOME:
+    delta = -b->total;
+    break;
+  case CTUI_KEY_END:
+    delta = b->total;
+    break;
+  case CTUI_KEY_CHAR:
+    if (k->ch == '?') {
+      s->help = 0;
+      return;
+    }
+    delta = k->ch == ' ' ? page : 0;
+    break;
+  default:
+    break;
+  }
+  s->help_scroll = daw_help_scroll(b, s->help_scroll, delta);
+}
+
 static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   CTUI_KEYPRESS_EVENT_DATA *k = ev->event_data;
   s->msg[0] = '\0';
+  if (s->help) {
+    help_key(s, k);
+    return 1;
+  }
+  if (k->type == CTUI_KEY_CHAR && k->ch == '?' && !s->typing) {
+    s->help = 1;
+    s->help_scroll = 0;
+    return 1;
+  }
   if (s->typing) {
     typed(s, k);
     return 1;
@@ -982,6 +1111,18 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       ctui_pointer_shape("default");
       return 1;
     }
+  }
+  if (s->help) {
+    /* the wheel scrolls it, a click closes it; nothing reaches under it */
+    if (m->action == CTUI_MOUSE_SCROLL_UP ||
+        m->action == CTUI_MOUSE_SCROLL_DOWN) {
+      s->help_scroll =
+          daw_help_scroll(&s->help_box, s->help_scroll,
+                          m->action == CTUI_MOUSE_SCROLL_UP ? -3 : 3);
+    } else if (m->action == CTUI_MOUSE_PRESS) {
+      s->help = 0;
+    }
+    return 1;
   }
   int r = m->row - self->y, col = m->col - self->x;
   int ar = r - s->area_row, ac = col - s->area_col + s->scroll;
@@ -1156,6 +1297,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *driver,
   s.click_slot = -1;
   daw_keys_init(&s.keys);
   s.keys_on = 1;
+  s.help_n = daw_help_lines(s.help_lines, DAW_HELP_MAX);
   char err[256];
   s.e = daw_engine_new(p->rate);
   if (!s.e || !daw_engine_install(s.e, p, err, sizeof err)) {

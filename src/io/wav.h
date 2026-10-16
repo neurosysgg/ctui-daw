@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Audio files through libsndfile: a sample decoded whole, a render
+/* A sample decoded whole (audio.h's decoders) and a render (libsndfile)
  * written as it comes. Outside the engine (src/engine/ does no I/O). */
 
 /* decodes path into *frames (malloc'd, interleaved float, its first two

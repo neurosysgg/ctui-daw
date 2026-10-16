@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -15,6 +16,8 @@
 #include "engine/model.h"
 #include "engine/plan.h"
 #include "engine/render.h"
+#include "import/folder.h"
+#include "import/sfz.h"
 #include "import/utrk.h"
 #include "io/driver.h"
 #include "io/wav.h"
@@ -27,6 +30,7 @@ static void usage(void) {
   fputs("usage: ctui-daw [SONG.utrk] [--driver pipewire|null] [--quantum N]\n"
         "       ctui-daw render SONG.utrk OUT.wav [--tail-ms N] [--float]\n"
         "       ctui-daw tree SONG.utrk\n"
+        "       ctui-daw map FILE.sfz|FOLDER\n"
         "       ctui-daw play SONG.utrk [--driver pipewire|null] "
         "[--quantum N]\n"
         "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n",
@@ -100,6 +104,69 @@ static int cmd_tree(const char *path) {
   }
   daw_project_free(p);
   return pl ? 0 : 1;
+}
+
+/* a keymap's regions, a line each */
+static void print_keymap(const DAW_KEYMAP *k, const char *indent) {
+  static const char *const LOOPS[] = {"", " one-shot", " loop",
+                                      " sustain-loop"};
+  for (size_t i = 0; i < k->n_regions; i++) {
+    const DAW_REGION *r = &k->regions[i];
+    const char *b = strrchr(r->sample->path, '/');
+    printf("%skeys %3d-%-3d vel %3d-%-3d root %3d%s%s", indent, r->lokey,
+           r->hikey, r->lovel, r->hivel, r->root, LOOPS[r->loop_mode],
+           r->trigger == DAW_TRIGGER_RELEASE ? " release" : "");
+    if (r->seq_length > 1) {
+      printf(" rr %u/%u", r->seq_position, r->seq_length);
+    }
+    if (r->group || r->off_by) {
+      printf(" group %u off_by %u", r->group, r->off_by);
+    }
+    printf("  %s\n", b ? b + 1 : r->sample->path);
+  }
+}
+
+static int cmd_map(const char *path) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  char err[512];
+  size_t len = strlen(path), missing = 0;
+  int ok;
+  if (len > 4 && strcasecmp(path + len - 4, ".sfz") == 0) {
+    DAW_KEYMAP *k = daw_sfz_load(p, path, 1, &missing, err, sizeof err);
+    if ((ok = k != NULL)) {
+      printf("%s: %zu regions, %zu samples", k->name, k->n_regions,
+             p->n_samples);
+      printf(missing ? ", %zu missing\n" : "\n", missing);
+      print_keymap(k, "  ");
+    }
+  } else {
+    DAW_FOLDER f;
+    if ((ok = daw_folder_load(p, path, 1 << 15, &f, err, sizeof err))) {
+      if (f.kind == DAW_FOLDER_INSTRUMENT) {
+        printf("%s: an instrument, %zu regions, roots from %s\n", f.map->name,
+               f.map->n_regions,
+               f.roots_from == 's'   ? "the files' smpl chunks"
+               : f.roots_from == 'y' ? "their pitch (YIN)"
+                                     : "their names");
+        print_keymap(f.map, "  ");
+      } else {
+        printf("a kit of %zu pads\n", f.n_pads);
+        for (size_t i = 0; i < f.n_pads; i++) {
+          printf("  pad %d: %s\n", f.pads[i].note, f.pads[i].map->name);
+          print_keymap(f.pads[i].map, "    ");
+        }
+      }
+      if (f.missing) {
+        printf("%zu of %zu files wouldn't read\n", f.missing, f.files);
+      }
+      daw_folder_free(&f);
+    }
+  }
+  if (!ok) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+  }
+  daw_project_free(p);
+  return ok ? 0 : 1;
 }
 
 static int cmd_render(int argc, char **argv) {
@@ -454,9 +521,12 @@ int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "tree") == 0) {
     return cmd_tree(argv[2]);
   }
+  if (argc == 3 && strcmp(argv[1], "map") == 0) {
+    return cmd_map(argv[2]);
+  }
   if (argc >= 2 &&
       (strcmp(argv[1], "render") == 0 || strcmp(argv[1], "play") == 0 ||
-       strcmp(argv[1], "tree") == 0)) {
+       strcmp(argv[1], "tree") == 0 || strcmp(argv[1], "map") == 0)) {
     usage();
     return 2;
   }

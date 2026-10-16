@@ -16,8 +16,13 @@ SNDFILE_CFLAGS := $(shell pkg-config --cflags sndfile)
 SNDFILE_LIBS := $(shell pkg-config --libs sndfile)
 PW_CFLAGS := $(shell pkg-config --cflags libpipewire-0.3)
 PW_LIBS := $(shell pkg-config --libs libpipewire-0.3)
-CFLAGS += $(SNDFILE_CFLAGS) $(PW_CFLAGS) -pthread
-LIBS = $(SNDFILE_LIBS) $(PW_LIBS) -lm -pthread
+# the decoders (src/io/decode/, ctui-mus's): libFLAC, minimp3 (vendored),
+# libvorbisfile / libopusfile
+DECODE_CFLAGS := $(shell pkg-config --cflags flac opusfile vorbisfile) \
+  -Ivendor/minimp3
+DECODE_LIBS := $(shell pkg-config --libs flac opusfile vorbisfile)
+CFLAGS += $(SNDFILE_CFLAGS) $(PW_CFLAGS) $(DECODE_CFLAGS) -pthread
+LIBS = $(SNDFILE_LIBS) $(PW_LIBS) $(DECODE_LIBS) -lm -pthread
 
 # ARCH=-march=x86-64-v3 (with BUILD=build-v3): the vector paths at AVX2
 CFLAGS += $(ARCH)
@@ -43,7 +48,7 @@ endif
 # importers, the I/O, c-µdsp's DSP
 ENGINE_SRC = $(wildcard src/engine/*.c)
 IMPORT_SRC = $(wildcard src/import/*.c src/import/utrk/*.c)
-IO_SRC = $(wildcard src/io/*.c)
+IO_SRC = $(wildcard src/io/*.c src/io/decode/*.c)
 UDSP_SRC = $(wildcard $(UDSP_DIR)/src/*.c)
 # the screen's logic (keys, layout: no ctui, in the suites) and the
 # screen itself (ctui: only the binary links it)
@@ -127,6 +132,14 @@ format:
 	  src/ui/*.[ch] src/ui/screen/*.[ch] \
 	  src/import/utrk/fx_names.c tests/*.[ch]
 
+# libFuzzer on the SFZ parser (clang): run tools/fuzz/sfz-fuzz on a
+# corpus copied from tools/fuzz/seeds/sfz/
+fuzz-sfz: tools/fuzz/sfz-fuzz
+tools/fuzz/sfz-fuzz: tools/fuzz/sfz.c src/import/sfz.c src/import/sfz.h
+	clang -std=c11 -g -O1 -Isrc -I$(UDSP_DIR)/src \
+	  -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
+	  -DDAW_SFZ_NO_LOAD -o $@ tools/fuzz/sfz.c src/import/sfz.c
+
 # the PipeWire cases, against a PipeWire of the test's own
 test-pw: $(addprefix $(BUILD)/test/,$(TESTS))
 	tools/pw-private.sh $(MAKE) test T=driver
@@ -136,4 +149,4 @@ clean:
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
-.PHONY: all test test-pw boundary format clean
+.PHONY: all test test-pw boundary format clean fuzz-sfz

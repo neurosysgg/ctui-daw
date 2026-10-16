@@ -89,10 +89,26 @@ static int panel(DAW_UI_LAYOUT *lo, DAW_DEVICE *d, int row, int col, int depth,
     *h = p->h;
     return p->w;
   }
-  /* a rack: the list, its knobs, then the chain shown */
-  int list_rows = (int)d->n_chains > 0 ? (int)d->n_chains : 1;
-  int cols = slots(lo, at, d, row + 1, col + 1 + DAW_UI_LIST_W, knob_rows);
-  int own = 1 + DAW_UI_LIST_W + cols * DAW_UI_SLOT_W;
+  /* a rack: the list (a drum rack's pads), its knobs, then the chain
+   * shown */
+  int list_rows = (int)d->n_chains > 0 ? (int)d->n_chains : 1,
+      list_w = DAW_UI_LIST_W;
+  if (!strcmp(d->type->id, DAW_DRUM_RACK)) {
+    int lo_note = 36, hi_note = 36 + 4 * 4 - 1;
+    for (size_t k = 0; k < d->n_chains; k++) {
+      int note = d->chains[k]->key_lo;
+      lo_note = k == 0 || note < lo_note ? note : lo_note;
+      hi_note = k == 0 || note > hi_note ? note : hi_note;
+    }
+    p->pad_lo = lo_note / DAW_UI_PADS_X * DAW_UI_PADS_X;
+    p->pad_rows = (hi_note - p->pad_lo) / DAW_UI_PADS_X + 1;
+    p->pad_rows = p->pad_rows < 4 ? 4 : p->pad_rows;
+    p->pad_rows = p->pad_rows > DAW_UI_PAD_ROWS ? DAW_UI_PAD_ROWS : p->pad_rows;
+    list_rows = p->pad_rows * DAW_UI_PAD_H;
+    list_w = DAW_UI_PADS_X * DAW_UI_PAD_W;
+  }
+  int cols = slots(lo, at, d, row + 1, col + 1 + list_w, knob_rows);
+  int own = 1 + list_w + cols * DAW_UI_SLOT_W;
   int own_h = knob_rows * DAW_UI_SLOT_H;
   own_h = own_h < list_rows ? list_rows : own_h;
   int inner_w = 0, inner_h = 0;
@@ -243,7 +259,13 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
       return (DAW_UI_HIT){DAW_UI_HIT_POWER, i, -1};
     }
     int k = row - p->row - 1, x = col - p->col - 1;
-    if (p->dev->type->role == DAW_ROLE_RACK && k >= 0 &&
+    if (p->pad_rows && k >= 0 && k < p->pad_rows * DAW_UI_PAD_H && x >= 0 &&
+        x < DAW_UI_PADS_X * DAW_UI_PAD_W) {
+      return (DAW_UI_HIT){
+          DAW_UI_HIT_PAD, i,
+          daw_ui_pad_note(p, x / DAW_UI_PAD_W, k / DAW_UI_PAD_H)};
+    }
+    if (p->dev->type->role == DAW_ROLE_RACK && !p->pad_rows && k >= 0 &&
         k < (int)p->dev->n_chains && x >= 0 && x < DAW_UI_LIST_W) {
       DAW_UI_HIT_KIND kind = x == DAW_UI_LIST_W - 4   ? DAW_UI_HIT_MUTE
                              : x == DAW_UI_LIST_W - 2 ? DAW_UI_HIT_SOLO
@@ -293,4 +315,17 @@ void daw_ui_bar(char *buf, size_t cap, double norm, int cols) {
   if (cap) {
     buf[at] = '\0';
   }
+}
+
+int daw_ui_pad_chain(const DAW_DEVICE *rack, int note) {
+  for (size_t k = 0; k < rack->n_chains; k++) {
+    if (rack->chains[k]->key_lo == note && rack->chains[k]->key_hi == note) {
+      return (int)k;
+    }
+  }
+  return -1;
+}
+
+int daw_ui_pad_note(const DAW_UI_PANEL *p, int gx, int gy) {
+  return p->pad_lo + (p->pad_rows - 1 - gy) * DAW_UI_PADS_X + gx;
 }

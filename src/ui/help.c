@@ -42,6 +42,17 @@ static const ITEM TRACKS[] = {
     {"click", "A track, its M / S"},
     {"click ●", "A device on / off"},
     {"click", "A rack's chain: show it, its M / S"},
+    {"click a pad", "Show it and hear it (an empty one: load onto it)"},
+};
+
+static const ITEM BROWSER[] = {
+    {"ctrl+B", "The browser: open, its keys, closed"},
+    {"↑ ↓ PgUp PgDn", "Move through it"},
+    {"Enter → ←", "Open a folder; up (also Backspace)"},
+    {"Enter", "Load: a sample onto the pad, else a track"},
+    {"shift+Enter", "A folder: an instrument, or a kit's rack"},
+    {"space", "Preview the file"},
+    {"Esc", "Back to the devices"},
 };
 
 static const ITEM KEYS_OFF[] = {
@@ -59,11 +70,9 @@ static const ITEM WINDOW[] = {
 #define SEC(name, items) {name, items, (int)(sizeof items / sizeof *items)}
 
 static const SECTION SECTIONS[] = {
-    SEC("Transport", TRANSPORT),
-    SEC("The computer keyboard", KEYBOARD),
-    SEC("Knobs", KNOBS),
-    SEC("Tracks and devices", TRACKS),
-    SEC("With the keyboard off", KEYS_OFF),
+    SEC("Transport", TRANSPORT), SEC("The computer keyboard", KEYBOARD),
+    SEC("Knobs", KNOBS),         SEC("Tracks and devices", TRACKS),
+    SEC("The browser", BROWSER), SEC("With the keyboard off", KEYS_OFF),
     SEC("The window", WINDOW),
 };
 

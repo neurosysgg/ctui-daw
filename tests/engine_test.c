@@ -448,6 +448,57 @@ static void test_threads(void) {
   daw_project_free(p);
 }
 
+static DAW_PREVIEW *preview_of(uint32_t n, float level) {
+  DAW_PREVIEW *pv = malloc(sizeof(*pv));
+  pv->frames = malloc(n * sizeof(float));
+  for (uint32_t i = 0; i < n; i++) {
+    pv->frames[i] = level;
+  }
+  pv->frame_count = n;
+  pv->rate = RATE;
+  pv->channels = 1;
+  return pv;
+}
+
+/* the browser's preview: beside the song (none here), handed back and
+ * freed once played, a new one replacing it, nothing allocated on the
+ * realtime side */
+static void test_preview(void) {
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  static float out[2 * 4096];
+  DAW_TEST_ASSERT(daw_engine_preview(e, preview_of(3000, 0.5f)),
+                  "a preview sent");
+  daw_rt_guarded = 1;
+  daw_engine_process(e, out, 1024);
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(fabsf(out[2 * 100] - 0.5f * 0.7f) < 1e-6f &&
+                      out[2 * 100 + 1] == out[2 * 100],
+                  "it plays at its level (times the preview's 0.7), both "
+                  "sides");
+  daw_rt_guarded = 1;
+  daw_engine_process(e, out, 4096);
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(out[2 * 4000] == 0.0f, "then it's done: silence");
+  daw_engine_preview(e, preview_of(RATE, 0.25f));
+  daw_rt_guarded = 1;
+  daw_engine_process(e, out, 512);
+  daw_rt_guarded = 0;
+  daw_engine_preview(e, preview_of(RATE, 0.1f)); /* replaces the 0.25 */
+  daw_rt_guarded = 1;
+  daw_engine_process(e, out, 512);
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(fabsf(out[2 * 10] - 0.1f * 0.7f) < 1e-6f,
+                  "a new one replaces the one playing");
+  daw_engine_preview(e, NULL);
+  daw_rt_guarded = 1;
+  daw_engine_process(e, out, 512);
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(out[2 * 10] == 0.0f, "NULL stops it");
+  daw_engine_free(e); /* the handed-back ones freed (ASan's leak check) */
+  DAW_TEST_ASSERT(daw_rt_violations == 0, "the realtime side allocated "
+                                          "nothing for it");
+}
+
 int main(void) {
   test_guard_works();
   test_ring();
@@ -459,5 +510,6 @@ int main(void) {
   test_metronome();
   test_tempo_swap_keeps_beat();
   test_threads();
+  test_preview();
   return daw_test_summary();
 }

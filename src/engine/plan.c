@@ -34,12 +34,12 @@ typedef struct {
   DAW_NOTE_AT *notes;   /* NOTE_QUEUE */
   DAW_PARAM_AT *params; /* param_cap */
   uint32_t n_notes, n_params, param_cap;
-  uint32_t id; /* the device's */
-  const DAW_SAMPLE *sample;
-  float *shadow; /* what the instance was given last (the UI's copy) */
-  uint32_t from; /* borrowed: its index in prev */
-  int borrowed;  /* while building: still prev's */
-  int given;     /* a later plan took it: not ours to free */
+  uint32_t id;      /* the device's */
+  const void *data; /* the device's (a sample, a keymap) */
+  float *shadow;    /* what the instance was given last (the UI's copy) */
+  uint32_t from;    /* borrowed: its index in prev */
+  int borrowed;     /* while building: still prev's */
+  int given;        /* a later plan took it: not ours to free */
 } INST;
 
 /* a kept instance's parameter that changed, for daw_plan_start */
@@ -48,12 +48,17 @@ typedef struct {
   float v;
 } PENDING;
 
-/* an instrument a track's notes reach, through the zones on the way */
+/* an instrument a track's notes reach, through the zones on the way:
+ * the note it gets (a drum pad's play note, -1 the one played), and the
+ * choke group it's in (its rack's id, the group, its pad: a note on in
+ * one pad of a group chokes the group's other pads) */
 typedef struct {
   uint32_t track;
   uint32_t inst;
   uint8_t key_lo, key_hi;
   float vel_lo, vel_hi;
+  int play;
+  uint32_t rack, choke, pad;
 } TARGET;
 
 struct DAW_PLAN {
@@ -87,11 +92,15 @@ typedef struct {
   size_t errlen;
   int solo_any;
   DAW_PLAN *prev;
+  const struct DAW_HOST *host;
+  uint32_t pads; /* chains numbered for the choke groups */
 } BUILD;
 
 typedef struct {
   uint8_t key_lo, key_hi;
   float vel_lo, vel_hi;
+  int play;                  /* the note played on inside, -1 as taken */
+  uint32_t rack, choke, pad; /* TARGET's */
 } ZONE;
 
 static int grow(void *arr, size_t *cap, size_t n, size_t elem) {
@@ -173,7 +182,7 @@ static INST *find(const DAW_PLAN *pl, uint32_t id) {
  * sample, not taken by another plan */
 static INST *prev_inst(BUILD *b, const DAW_DEVICE *d) {
   INST *in = b->prev ? find(b->prev, d->id) : NULL;
-  if (!in || in->type != d->type || in->sample != d->sample || in->given) {
+  if (!in || in->type != d->type || in->data != d->data || in->given) {
     return NULL;
   }
   return in;
@@ -193,7 +202,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   const DAW_DEVICE_TYPE *t = d->type;
   const uint32_t idx = (uint32_t)pl->n_inst;
   INST *old = prev_inst(b, d);
-  const DAW_SETUP setup = {b->p->rate, DAW_MAX_BLOCK};
+  const DAW_SETUP setup = {b->p->rate, DAW_MAX_BLOCK, b->host};
   float *params = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
   void *st = old ? old->st : calloc(1, t->size(&setup));
   if (!params || !st ||
@@ -207,7 +216,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   }
   memcpy(params, d->params, t->n_params * sizeof(float));
   pl->inst[idx] = (INST){
-      .type = t, .st = st, .id = d->id, .sample = d->sample, .shadow = params};
+      .type = t, .st = st, .id = d->id, .data = d->data, .shadow = params};
   pl->n_inst++;
   if (old) {
     pl->inst[idx].borrowed = 1;
@@ -221,7 +230,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
     }
     return idx;
   }
-  t->init(st, &setup, d->sample);
+  t->init(st, &setup, d->data);
   for (uint32_t i = 0; i < t->n_params; i++) {
     t->set_param(st, i, params[i]);
   }
@@ -241,11 +250,29 @@ static int chain_plays(const DAW_DEVICE *rack, size_t i) {
          sel <= c->sel_hi;
 }
 
-static ZONE zone_meet(ZONE z, const DAW_CHAIN *c) {
-  z.key_lo = c->key_lo > z.key_lo ? c->key_lo : z.key_lo;
-  z.key_hi = c->key_hi < z.key_hi ? c->key_hi : z.key_hi;
+/* what reaches chain c of rack inside zone z: inside a pad that plays
+ * another note, c's keys are matched against that note */
+static ZONE zone_meet(BUILD *b, const DAW_DEVICE *rack, ZONE z,
+                      const DAW_CHAIN *c) {
+  if (z.play >= 0) {
+    if (z.play < c->key_lo || z.play > c->key_hi) {
+      z.key_lo = 1;
+      z.key_hi = 0; /* nothing gets in */
+    }
+  } else {
+    z.key_lo = c->key_lo > z.key_lo ? c->key_lo : z.key_lo;
+    z.key_hi = c->key_hi < z.key_hi ? c->key_hi : z.key_hi;
+  }
   z.vel_lo = c->vel_lo > z.vel_lo ? c->vel_lo : z.vel_lo;
   z.vel_hi = c->vel_hi < z.vel_hi ? c->vel_hi : z.vel_hi;
+  if (c->play_note >= 0 && c->play_note <= 127) {
+    z.play = c->play_note;
+  }
+  if (c->choke) {
+    z.rack = rack->id;
+    z.choke = c->choke;
+    z.pad = ++b->pads;
+  }
   return z;
 }
 
@@ -254,7 +281,8 @@ static void build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
 
 static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
                        uint32_t track, ZONE z) {
-  const int instrument = strcmp(d->type->id, DAW_INSTRUMENT_RACK) == 0;
+  const int instrument = strcmp(d->type->id, DAW_INSTRUMENT_RACK) == 0 ||
+                         strcmp(d->type->id, DAW_DRUM_RACK) == 0;
   /* an effect rack's chains each take a copy of what came in */
   uint32_t in = 0;
   if (!instrument) {
@@ -273,7 +301,7 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
     } else {
       emit(b, (OP){.kind = OP_COPY, .dst = cb, .src = in});
     }
-    build_chain(b, c, cb, track, zone_meet(z, c));
+    build_chain(b, c, cb, track, zone_meet(b, d, z, c));
     float gl, gr;
     mix_gains(&c->mixer, &gl, &gr);
     emit(b, (OP){.kind = OP_MIX, .dst = buf, .src = cb, .gl = gl, .gr = gr});
@@ -307,7 +335,8 @@ static void build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
         return;
       }
       pl->targets[pl->n_targets++] =
-          (TARGET){track, inst, z.key_lo, z.key_hi, z.vel_lo, z.vel_hi};
+          (TARGET){track,    inst,   z.key_lo, z.key_hi, z.vel_lo,
+                   z.vel_hi, z.play, z.rack,   z.choke,  z.pad};
     }
     emit(b, (OP){.kind = OP_DEVICE, .dst = buf, .inst = inst});
   }
@@ -343,7 +372,7 @@ static int track_plays(const BUILD *b, int t) {
   return 0;
 }
 
-static const ZONE ALL = {0, 127, 0.0f, 1.0f};
+static const ZONE ALL = {0, 127, 0.0f, 1.0f, -1, 0, 0, 0};
 
 /* the tracks inside group (-1: the master) summed into buf */
 static void build_children(BUILD *b, int group, uint32_t buf) {
@@ -413,8 +442,14 @@ static int finish(DAW_PLAN *pl) {
 
 DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, DAW_PLAN *prev, char *err,
                          size_t errlen) {
+  return daw_plan_build_host(p, prev, NULL, err, errlen);
+}
+
+DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
+                              const struct DAW_HOST *host, char *err,
+                              size_t errlen) {
   DAW_PLAN *pl = calloc(1, sizeof(*pl));
-  BUILD b = {p, pl, 0, 0, err, errlen, 0, prev};
+  BUILD b = {p, pl, 0, 0, err, errlen, 0, prev, host, 0};
   if (!pl) {
     if (errlen) {
       snprintf(err, errlen, "out of memory");
@@ -463,6 +498,9 @@ void daw_plan_free(DAW_PLAN *pl) {
   }
   for (size_t i = 0; i < pl->n_inst; i++) {
     if (!pl->inst[i].borrowed && !pl->inst[i].given) {
+      if (pl->inst[i].type->fini) {
+        pl->inst[i].type->fini(pl->inst[i].st);
+      }
       free(pl->inst[i].st);
     }
     free(pl->inst[i].shadow);
@@ -579,6 +617,26 @@ void daw_plan_meters_reset(DAW_PLAN *pl) {
   memset(pl->meters, 0, pl->n_meters * DAW_METER_VALUES * sizeof(float));
 }
 
+static void queue_note(DAW_PLAN *pl, uint32_t inst, DAW_NOTE_EVENT ev) {
+  INST *in = &pl->inst[inst];
+  if (in->n_notes == NOTE_QUEUE) {
+    pl->dropped++;
+    return;
+  }
+  in->notes[in->n_notes++] = (DAW_NOTE_AT){0, ev};
+}
+
+/* a note on in t's pad: the other pads of its choke group stopped */
+static void choke(DAW_PLAN *pl, const TARGET *t) {
+  for (size_t i = 0; i < pl->n_targets; i++) {
+    const TARGET *u = &pl->targets[i];
+    if (u->track == t->track && u->rack == t->rack && u->choke == t->choke &&
+        u->pad != t->pad) {
+      queue_note(pl, u->inst, (DAW_NOTE_EVENT){DAW_NOTE_CHOKE, 0, 0.0f});
+    }
+  }
+}
+
 void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev) {
   for (size_t i = 0; i < pl->n_targets; i++) {
     const TARGET *t = &pl->targets[i];
@@ -590,12 +648,14 @@ void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev) {
     if (ev->on && (ev->velocity < t->vel_lo || ev->velocity > t->vel_hi)) {
       continue;
     }
-    INST *in = &pl->inst[t->inst];
-    if (in->n_notes == NOTE_QUEUE) {
-      pl->dropped++;
-      continue;
+    if (ev->on == 1 && t->choke) {
+      choke(pl, t);
     }
-    in->notes[in->n_notes++] = (DAW_NOTE_AT){0, *ev};
+    DAW_NOTE_EVENT e = *ev;
+    if (t->play >= 0) {
+      e.pitch = (uint8_t)t->play;
+    }
+    queue_note(pl, t->inst, e);
   }
 }
 

@@ -16,6 +16,12 @@
 #define DAW_UI_SLOT_W 8
 #define DAW_UI_SLOT_H 4
 #define DAW_UI_LIST_W 14 /* a rack's chain list, inside its frame */
+/* a drum rack's pads in place of the list: 4 a row, the lowest notes at
+ * the bottom (Ableton's grid), a pad's name and its note */
+#define DAW_UI_PAD_W 7
+#define DAW_UI_PAD_H 2
+#define DAW_UI_PADS_X 4
+#define DAW_UI_PAD_ROWS 8
 #define DAW_UI_PANELS 64
 #define DAW_UI_SLOTS 512
 #define DAW_UI_GROUPS 16 /* a panel's named sections */
@@ -30,6 +36,9 @@ typedef struct {
   DAW_CHAIN *shown;
   int chain;
   int own_w;
+  /* a drum rack's grid: its first note (bottom left) and rows; 0 rows
+   * for any other panel */
+  int pad_lo, pad_rows;
   /* a device whose type names groups (VST3's units): where each starts
    * (its first column, the panel's bottom border naming it) and its
    * columns; every group starts a column of its own */
@@ -89,6 +98,7 @@ typedef enum {
   DAW_UI_HIT_CHAIN, /* index: a rack's chain, by its name */
   DAW_UI_HIT_MUTE,  /* index: the chain whose M */
   DAW_UI_HIT_SOLO,
+  DAW_UI_HIT_PAD, /* index: a drum rack's pad, by its note */
 } DAW_UI_HIT_KIND;
 
 typedef struct {
@@ -98,6 +108,12 @@ typedef struct {
 
 /* what's at the chain area's cell (row, col); the innermost panel */
 DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col);
+
+/* a drum rack's pad on note: its chain's index, -1 none */
+int daw_ui_pad_chain(const DAW_DEVICE *rack, int note);
+/* the pad at a grid cell (gx 0..3 from the left, gy rows from the top)
+ * of panel p: its note */
+int daw_ui_pad_note(const DAW_UI_PANEL *p, int gx, int gy);
 
 /* --- knobs -------------------------------------------------------------- */
 

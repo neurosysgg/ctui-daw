@@ -2,3 +2,4 @@
 /ctui-daw
 compile_commands.json
 ctui.log
+/tools/fuzz/sfz-fuzz

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "ctui.h"
@@ -19,14 +20,23 @@
 #include "analyze.h"
 #include "engine/engine.h"
 #include "engine/plan.h"
+#include "engine/stream.h"
+#include "import/folder.h"
+#include "import/sample_load.h"
+#include "import/sfz.h"
+#include "io/audio.h"
 #include "io/driver.h"
+#include "io/streamer.h"
+#include "ui/browser.h"
 #include "ui/help.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
 
 /* the rows the screen gives each part */
-#define TRACKS_W 26 /* the track list's columns, its separator after */
-#define PIANO_H 2   /* the piano strip, over the status line */
+#define TRACKS_W 26  /* the track list's columns, its separator after */
+#define BROWSER_W 34 /* the browser's, when it's open, left of them */
+#define PREVIEW_S 30 /* the most of a file a preview plays */
+#define PIANO_H 2    /* the piano strip, over the status line */
 #define METER_W 6
 #define KNOB_COLS 4 /* a knob's cells: about square */
 #define KNOB_ROWS 2
@@ -84,9 +94,22 @@ typedef struct {
   DAW_HELP_LINE help_lines[DAW_HELP_MAX];
   DAW_HELP_BOX help_box;
 
+  /* the browser (ctrl+B): open, the keys its, an empty pad picked for
+   * the next sample (-1 none) */
+  DAW_BROWSER br;
+  int br_on, br_focus;
+  int pad_note;
+  long long preview_until; /* the driver kept going while a preview plays */
+  DAW_STREAMS *streams;
+  DAW_STREAMER *streamer;
+  DAW_HOST host;
+
   DAW_ENGINE_STATE st;
-  char msg[300];
+  char msg[640];
 } SCREEN;
+
+/* the browser's columns, then the track list's: where the tracks start */
+static int left(const SCREEN *s) { return s->br_on ? BROWSER_W + 1 : 0; }
 
 static long long now_ms(void) {
   struct timespec ts;
@@ -131,10 +154,11 @@ static void styles(SCREEN *s) {
 
 /* the look: ctui-daw's config, else ctui-wm's (the desktop's), else
  * nt-dark */
-static int look_from(const char *path, CTUI_LOOK *out) {
+/* a config file's JSON, NULL when it isn't there or doesn't parse */
+static CTUI_JSON *read_json(const char *path) {
   FILE *f = fopen(path, "rb");
   if (!f) {
-    return 0;
+    return NULL;
   }
   char *buf = NULL;
   size_t len = 0, cap = 0;
@@ -155,12 +179,18 @@ static int look_from(const char *path, CTUI_LOOK *out) {
   }
   fclose(f);
   if (!buf) {
-    return 0;
+    return NULL;
   }
   buf[len] = '\0';
   char err[256];
   CTUI_JSON *v = ctui_json_parse(buf, err, sizeof err);
   free(buf);
+  return v;
+}
+
+static int look_from(const char *path, CTUI_LOOK *out) {
+  CTUI_JSON *v = read_json(path);
+  char err[256];
   int ok =
       v && ctui_look_parse(ctui_json_get(v, "look"), out, err, sizeof err) == 1;
   ctui_json_free(v);
@@ -274,7 +304,7 @@ static void all_notes_off(SCREEN *s) {
 
 /* the small quantum while anything may sound live */
 static void activity(SCREEN *s) {
-  int want = s->keys_on || s->st.playing;
+  int want = s->keys_on || s->st.playing || now_ms() < s->preview_until;
   if (want != s->active) {
     daw_driver_active(s->d, want);
     s->active = want;
@@ -399,28 +429,29 @@ static int depth_of(const DAW_PROJECT *p, const DAW_TRACK *t) {
 }
 
 static void tracks(SCREEN *s, CTUI_COMPOSITOR *c, int top, int rows) {
-  put(s, c, top, 1, "Tracks", &s->dim);
+  const int x = left(s);
+  put(s, c, top, x + 1, "Tracks", &s->dim);
   for (size_t i = 0; i < s->p->n_tracks && (int)i + 1 < rows; i++) {
     const DAW_TRACK *t = s->p->tracks[i];
     int row = top + 1 + (int)i, sel = (int)i == s->track;
     const CTUI_CELL *st = sel ? &s->sel : &s->text;
     if (sel) {
-      fill(s, c, row, 0, TRACKS_W, " ", st);
+      fill(s, c, row, x, TRACKS_W, " ", st);
     }
     int ind = depth_of(s->p, t) * 2;
     char name[96];
     snprintf(name, sizeof name, "%s%s", t->kind == DAW_TRACK_GROUP ? "▾ " : "",
              t->name);
-    put_cut(s, c, row, 1 + ind, name, TRACKS_W - 13 - ind, st);
-    meter(s, c, row, TRACKS_W - 11, daw_engine_meter(s->e, 1 + i));
-    put(s, c, row, TRACKS_W - 4, "M",
+    put_cut(s, c, row, x + 1 + ind, name, TRACKS_W - 13 - ind, st);
+    meter(s, c, row, x + TRACKS_W - 11, daw_engine_meter(s->e, 1 + i));
+    put(s, c, row, x + TRACKS_W - 4, "M",
         t->chain.mixer.mute ? &s->accent : (sel ? st : &s->dim));
-    put(s, c, row, TRACKS_W - 2, "S",
+    put(s, c, row, x + TRACKS_W - 2, "S",
         t->chain.mixer.solo ? &s->accent : (sel ? st : &s->dim));
   }
   int mrow = top + rows - 1;
-  put(s, c, mrow, 1, "Master", &s->dim);
-  meter(s, c, mrow, TRACKS_W - 11, daw_engine_meter(s->e, 0));
+  put(s, c, mrow, x + 1, "Master", &s->dim);
+  meter(s, c, mrow, x + TRACKS_W - 11, daw_engine_meter(s->e, 0));
 }
 
 /* chain-area cell (r, c) on the screen, clipped: 0 outside */
@@ -511,6 +542,36 @@ static void rack_list(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
              ch->mixer.mute ? &s->accent : (sel ? st : &s->dim));
     area_put(s, c, row, col + DAW_UI_LIST_W - 2, "S",
              ch->mixer.solo ? &s->accent : (sel ? st : &s->dim));
+  }
+}
+
+/* a drum rack's pads: a pad's name and note, the one shown in the
+ * selection's colour, those sounding lit, empty ones dim */
+static void pads(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
+  const DAW_DEVICE *rack = p->dev;
+  for (int gy = 0; gy < p->pad_rows; gy++) {
+    for (int gx = 0; gx < DAW_UI_PADS_X; gx++) {
+      int note = daw_ui_pad_note(p, gx, gy);
+      int k = daw_ui_pad_chain(rack, note);
+      int row = p->row + 1 + gy * DAW_UI_PAD_H;
+      int col = p->col + 1 + gx * DAW_UI_PAD_W;
+      int lit = note <= 127 && (s->held[note] > 0 || s->midi_held[note]);
+      const CTUI_CELL *st = k >= 0 && k == p->chain ? &s->sel
+                            : lit                   ? &s->accent
+                            : k >= 0                ? &s->text
+                                                    : &s->dim;
+      char name[64], nn[8];
+      snprintf(name, sizeof name, "%s",
+               k >= 0 && rack->chains[k]->name ? rack->chains[k]->name : "·");
+      daw_keys_name(note, nn, sizeof nn);
+      for (int x = 0; x < DAW_UI_PAD_W - 1; x++) {
+        area_put(s, c, row, col + x, " ", st);
+        area_put(s, c, row + 1, col + x, " ", st);
+      }
+      area_text(s, c, row, col, name, DAW_UI_PAD_W - 1, st, 0);
+      area_text(s, c, row + 1, col, nn, DAW_UI_PAD_W - 1,
+                st == &s->text ? &s->dim : st, 0);
+    }
   }
 }
 
@@ -620,7 +681,10 @@ static void chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   }
   for (int i = 0; i < s->lo.n_panels; i++) {
     frame(s, c, &s->lo.panel[i]);
-    if (s->lo.panel[i].dev && s->lo.panel[i].dev->type->role == DAW_ROLE_RACK) {
+    if (s->lo.panel[i].pad_rows) {
+      pads(s, c, &s->lo.panel[i]);
+    } else if (s->lo.panel[i].dev &&
+               s->lo.panel[i].dev->type->role == DAW_ROLE_RACK) {
       rack_list(s, c, &s->lo.panel[i]);
     }
   }
@@ -668,7 +732,7 @@ static void piano(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col, int width) {
 
 static void relayout(SCREEN *s, int rows, int cols) {
   s->area_row = 2;
-  s->area_col = TRACKS_W + 2;
+  s->area_col = left(s) + TRACKS_W + 2;
   s->area_w = cols - s->area_col - 1;
   s->area_h = rows - s->area_row - PIANO_H - 2;
   s->area_w = s->area_w < 0 ? 0 : s->area_w;
@@ -696,6 +760,53 @@ static void relayout(SCREEN *s, int rows, int cols) {
   }
   int most = s->lo.w - s->area_w;
   s->scroll = s->scroll > most ? (most > 0 ? most : 0) : s->scroll;
+}
+
+/* the browser's rows of entries (row 3 to the one over the help row) */
+static int browser_rows(int rows) { return rows - 4 > 1 ? rows - 4 : 1; }
+
+/* the browser: where it is, its entries, the cursor (the selection's
+ * colour while it has the keys) */
+static void browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
+  DAW_BROWSER *b = &s->br;
+  const char *where = b->path[0] ? b->path : "Places";
+  int w = ctui_utf8_width(where);
+  char shown[BROWSER_W * 4];
+  if (w > BROWSER_W - 2) {
+    /* the path's end: the folder you're in */
+    const char *t = where + strlen(where);
+    int n = 0;
+    while (t > where && n < BROWSER_W - 4) {
+      t--;
+      n += ((unsigned char)*t & 0xc0) != 0x80;
+    }
+    snprintf(shown, sizeof shown, "…%s", t);
+  } else {
+    snprintf(shown, sizeof shown, "%s", where);
+  }
+  put_cut(s, c, 2, 1, shown, BROWSER_W - 2, &s->dim);
+  int n = browser_rows(rows);
+  daw_browser_move(b, 0, n);
+  static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ "};
+  for (int i = 0; i < n && b->scroll + i < (int)b->n; i++) {
+    const DAW_BROWSER_ENTRY *e = &b->e[b->scroll + i];
+    int cur = b->scroll + i == b->cursor;
+    const CTUI_CELL *st = cur && s->br_focus             ? &s->sel
+                          : cur                          ? &s->accent
+                          : e->kind == DAW_BROWSER_AUDIO ? &s->text
+                          : e->kind == DAW_BROWSER_SFZ   ? &s->accent
+                                                         : &s->text;
+    if (cur && s->br_focus) {
+      fill(s, c, 3 + i, 0, BROWSER_W, " ", st);
+    }
+    char line[512];
+    snprintf(line, sizeof line, "%s%s", MARK[e->kind], e->name);
+    put_cut(s, c, 3 + i, 1, line, BROWSER_W - 2, st);
+  }
+  for (int r = 2; r < rows - 1; r++) {
+    put(s, c, r, BROWSER_W, "│", &s->frame);
+  }
+  put(s, c, 1, BROWSER_W, "┬", &s->frame);
 }
 
 #define HELP_HINT "[↑ ↓ PgUp PgDn] scroll   [? Esc] close"
@@ -777,9 +888,12 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   transport(s, c, cols);
   fill(s, c, 1, 0, cols, "─", &s->frame);
   for (int r = 2; r < rows - 1; r++) {
-    put(s, c, r, TRACKS_W, "│", &s->frame);
+    put(s, c, r, left(s) + TRACKS_W, "│", &s->frame);
   }
-  put(s, c, 1, TRACKS_W, "┬", &s->frame);
+  put(s, c, 1, left(s) + TRACKS_W, "┬", &s->frame);
+  if (s->br_on) {
+    browser_view(s, c, rows);
+  }
   tracks(s, c, 2, rows - 3);
   DAW_TRACK *t = track(s);
   if (t) {
@@ -790,10 +904,12 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   chain_view(s, c);
   piano(s, c, rows - 1 - PIANO_H, s->area_col, cols);
   const char *help =
-      s->typing    ? "Enter set  Esc cancel"
-      : s->keys_on ? "keys play  Z X octave  C V velocity  shift+M keys off  "
-                     "? help"
-                   : "shift+M keys on  space play  ? help";
+      s->typing     ? "Enter set  Esc cancel"
+      : s->br_focus ? "Enter open / load  shift+Enter a folder  space preview  "
+                      "← up  Esc back  ? help"
+      : s->keys_on  ? "keys play  Z X octave  C V velocity  shift+M keys off  "
+                      "ctrl+B browser  ? help"
+                    : "shift+M keys on  space play  ctrl+B browser  ? help";
   put_cut(s, c, rows - 1, 1, s->msg[0] ? s->msg : help, cols - 2,
           s->msg[0] ? &s->warn : &s->dim);
   if (s->help) {
@@ -897,6 +1013,222 @@ static uint32_t place(const CTUI_KEYPRESS_EVENT_DATA *k) {
   return k->base ? k->base : k->ch;
 }
 
+/* --- the browser's loads ------------------------------------------------ */
+
+static const char *base_name(const char *path) {
+  const char *b = strrchr(path, '/');
+  return b ? b + 1 : path;
+}
+
+/* a new track at the end, selected once the song's in */
+static DAW_TRACK *add_track(SCREEN *s, const char *name) {
+  return daw_track_add(s->p, name, DAW_TRACK_MIDI, -1);
+}
+
+static void took(SCREEN *s, DAW_TRACK *t) {
+  reinstall(s);
+  select_track(s, daw_track_index(s->p, t));
+}
+
+/* the selected track's drum rack (its first device that is one), NULL */
+static DAW_DEVICE *drum_rack(SCREEN *s) {
+  DAW_TRACK *t = track(s);
+  for (size_t i = 0; t && i < t->chain.n_devices; i++) {
+    if (!strcmp(t->chain.devices[i]->type->id, DAW_DRUM_RACK)) {
+      return t->chain.devices[i];
+    }
+  }
+  return NULL;
+}
+
+/* a sample onto a pad of the selected track's drum rack: the empty one
+ * picked, else the one shown; 0 if there's no rack */
+static int load_pad(SCREEN *s, const char *path) {
+  DAW_DEVICE *rack = drum_rack(s);
+  if (!rack) {
+    return 0;
+  }
+  char err[256];
+  DAW_KEYMAP *k =
+      daw_folder_single(s->p, path, DAW_SAMPLE_HEAD, 1, err, sizeof err);
+  if (!k) {
+    snprintf(s->msg, sizeof s->msg, "%s", err);
+    return 1;
+  }
+  int at = s->pad_note >= 0 ? daw_ui_pad_chain(rack, s->pad_note)
+                            : shown_chain(s, rack);
+  DAW_CHAIN *ch = NULL;
+  if (s->pad_note >= 0 && at < 0) {
+    ch = daw_rack_add_pad(rack, k->name, (uint8_t)s->pad_note);
+    at = (int)rack->n_chains - 1;
+  } else if (at >= 0 && at < (int)rack->n_chains) {
+    ch = rack->chains[at];
+  }
+  if (!ch) {
+    snprintf(s->msg, sizeof s->msg, "pick a pad first (click one)");
+    return 1;
+  }
+  DAW_DEVICE *smp = NULL;
+  for (size_t i = 0; i < ch->n_devices && !smp; i++) {
+    smp = !strcmp(ch->devices[i]->type->id, "daw.sampler") ? ch->devices[i]
+                                                           : NULL;
+  }
+  if (smp) {
+    smp->data = k;
+  } else {
+    daw_sampler_add(ch, k);
+  }
+  free(ch->name);
+  ch->name = strdup(k->name);
+  show_chain(s, rack, at);
+  s->pad_note = -1;
+  reinstall(s);
+  snprintf(s->msg, sizeof s->msg, "%s on its pad", k->name);
+  return 1;
+}
+
+/* the browser's Enter on a file, shift+Enter on a folder */
+static void load_path(SCREEN *s, const char *path, int folder) {
+  char err[512];
+  size_t len = strlen(path);
+  if (folder) {
+    DAW_FOLDER f;
+    if (!daw_folder_load(s->p, path, DAW_SAMPLE_HEAD, &f, err, sizeof err)) {
+      snprintf(s->msg, sizeof s->msg, "%s", err);
+      return;
+    }
+    DAW_TRACK *t = add_track(s, base_name(path));
+    if (t && daw_folder_add_device(&t->chain, &f)) {
+      took(s, t);
+      if (f.kind == DAW_FOLDER_KIT) {
+        snprintf(s->msg, sizeof s->msg, "%s: a kit of %zu pads", t->name,
+                 f.n_pads);
+      } else {
+        snprintf(s->msg, sizeof s->msg, "%s: %zu samples across the keys",
+                 t->name, f.map->n_regions);
+      }
+    }
+    daw_folder_free(&f);
+    return;
+  }
+  if (len > 4 && !strcasecmp(path + len - 4, ".sfz")) {
+    size_t missing = 0;
+    DAW_KEYMAP *k =
+        daw_sfz_load(s->p, path, DAW_SAMPLE_HEAD, &missing, err, sizeof err);
+    DAW_TRACK *t = k ? add_track(s, k->name) : NULL;
+    if (t && daw_sampler_add(&t->chain, k)) {
+      took(s, t);
+      snprintf(s->msg, sizeof s->msg, "%s: %zu regions%s", k->name,
+               k->n_regions, missing ? ", some samples missing" : "");
+    } else if (!k) {
+      snprintf(s->msg, sizeof s->msg, "%s", err);
+    }
+    return;
+  }
+  if (load_pad(s, path)) {
+    return;
+  }
+  DAW_KEYMAP *k =
+      daw_folder_single(s->p, path, DAW_SAMPLE_HEAD, 0, err, sizeof err);
+  DAW_TRACK *t = k ? add_track(s, k->name) : NULL;
+  if (t && daw_sampler_add(&t->chain, k)) {
+    took(s, t);
+    char root[8];
+    daw_keys_name(k->regions[0].root, root, sizeof root);
+    snprintf(s->msg, sizeof s->msg, "%s: rooted on %s", k->name, root);
+  } else if (!k) {
+    snprintf(s->msg, sizeof s->msg, "%s", err);
+  }
+}
+
+/* the file under the browser's cursor played beside the song */
+static void preview(SCREEN *s) {
+  char path[4096];
+  if (daw_browser_selected(&s->br, path, sizeof path) != DAW_BROWSER_AUDIO) {
+    daw_engine_preview(s->e, NULL);
+    return;
+  }
+  DAW_PREVIEW *pv = malloc(sizeof(*pv));
+  float *fr;
+  uint64_t n;
+  DAW_AUDIO_INFO in;
+  char err[256];
+  if (!pv || !daw_audio_load(path, (uint64_t)PREVIEW_S * 48000, &fr, &n, NULL,
+                             &in, err, sizeof err)) {
+    free(pv);
+    snprintf(s->msg, sizeof s->msg, "%s", pv ? err : "out of memory");
+    return;
+  }
+  *pv = (DAW_PREVIEW){fr, (uint32_t)n, in.rate, in.channels};
+  if (daw_engine_preview(s->e, pv)) {
+    s->preview_until = now_ms() + (long long)n * 1000 / in.rate + 100;
+    activity(s);
+  }
+}
+
+/* the browser's keys while it has them; 0 for one it leaves to the rest
+ * (the computer keyboard's notes play on) */
+static int browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k, int rows) {
+  DAW_BROWSER *b = &s->br;
+  const int page = browser_rows(rows) - 1;
+  char path[4096];
+  switch (k->type) {
+  case CTUI_KEY_UP:
+    daw_browser_move(b, -1, browser_rows(rows));
+    return 1;
+  case CTUI_KEY_DOWN:
+    daw_browser_move(b, 1, browser_rows(rows));
+    return 1;
+  case CTUI_KEY_PGUP:
+    daw_browser_move(b, -page, browser_rows(rows));
+    return 1;
+  case CTUI_KEY_PGDN:
+    daw_browser_move(b, page, browser_rows(rows));
+    return 1;
+  case CTUI_KEY_HOME:
+    daw_browser_move(b, -(int)b->n, browser_rows(rows));
+    return 1;
+  case CTUI_KEY_END:
+    daw_browser_move(b, (int)b->n, browser_rows(rows));
+    return 1;
+  case CTUI_KEY_LEFT:
+    daw_browser_up(b);
+    return 1;
+  case CTUI_KEY_RIGHT: {
+    int kind = daw_browser_selected(b, path, sizeof path);
+    if (kind == DAW_BROWSER_DIR || kind == DAW_BROWSER_PLACE) {
+      daw_browser_enter(b, path, sizeof path);
+    }
+    return 1;
+  }
+  case CTUI_KEY_ENTER: {
+    int kind = daw_browser_selected(b, path, sizeof path);
+    if ((k->mods & (CTUI_MOD_SHIFT | CTUI_MOD_CTRL)) &&
+        (kind == DAW_BROWSER_DIR || kind == DAW_BROWSER_PLACE)) {
+      load_path(s, path, 1);
+    } else if (daw_browser_enter(b, path, sizeof path) == 0) {
+      load_path(s, path, 0);
+    }
+    return 1;
+  }
+  case CTUI_KEY_ESC:
+    s->br_focus = 0;
+    return 1;
+  case CTUI_KEY_CHAR:
+    if (k->ch == 0x7f || k->ch == 8) {
+      daw_browser_up(b);
+      return 1;
+    }
+    if (k->ch == ' ') {
+      preview(s);
+      return 1;
+    }
+    return 0;
+  default:
+    return 0;
+  }
+}
+
 /* the help's keys while it's open: it scrolls, ? and Esc close it, the
  * rest does nothing */
 static void help_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
@@ -949,6 +1281,19 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (k->type == CTUI_KEY_CHAR && k->ch == '?' && !s->typing) {
     s->help = 1;
     s->help_scroll = 0;
+    return 1;
+  }
+  if (k->type == CTUI_KEY_CHAR && k->ch == 0x02 && !s->typing) { /* ctrl+B */
+    if (!s->br_on) {
+      s->br_on = s->br_focus = 1;
+    } else if (s->br_focus) {
+      s->br_on = s->br_focus = 0;
+    } else {
+      s->br_focus = 1;
+    }
+    return 1;
+  }
+  if (s->br_focus && !s->typing && browser_key(s, k, self->h)) {
     return 1;
   }
   if (s->typing) {
@@ -1125,9 +1470,39 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   }
   int r = m->row - self->y, col = m->col - self->x;
-  int ar = r - s->area_row, ac = col - s->area_col + s->scroll;
-  int in_area = ar >= 0 && ar < s->area_h && col >= s->area_col &&
-                col < s->area_col + s->area_w;
+  /* the browser: the wheel moves its cursor, a click picks an entry, a
+   * second on it opens or loads it */
+  if (s->br_on && col < BROWSER_W) {
+    int n = browser_rows(self->h);
+    if (m->action == CTUI_MOUSE_SCROLL_UP ||
+        m->action == CTUI_MOUSE_SCROLL_DOWN) {
+      daw_browser_move(&s->br, m->action == CTUI_MOUSE_SCROLL_UP ? -3 : 3, n);
+      return 1;
+    }
+    if (m->action == CTUI_MOUSE_PRESS && m->button == 0 && r >= 3 &&
+        r < 3 + n) {
+      int at = s->br.scroll + r - 3;
+      long long t = now_ms();
+      s->br_focus = 1;
+      if (at < (int)s->br.n) {
+        int again = at == s->br.cursor && t - s->click_ms < DOUBLE_MS;
+        daw_browser_move(&s->br, at - s->br.cursor, n);
+        s->click_ms = again ? 0 : t;
+        s->click_slot = -1;
+        char path[4096];
+        if (again && daw_browser_enter(&s->br, path, sizeof path) == 0) {
+          load_path(s, path, 0);
+        }
+      }
+      return 1;
+    }
+    return m->action == CTUI_MOUSE_PRESS;
+  }
+  col -= left(s); /* the track list from here on (the area keeps col + left) */
+  const int acol = col + left(s);
+  int ar = r - s->area_row, ac = acol - s->area_col + s->scroll;
+  int in_area = ar >= 0 && ar < s->area_h && acol >= s->area_col &&
+                acol < s->area_col + s->area_w;
   DAW_UI_HIT hit = in_area ? daw_ui_hit(&s->lo, ar, ac)
                            : (DAW_UI_HIT){DAW_UI_HIT_NONE, -1, -1};
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
@@ -1151,7 +1526,7 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   s->msg[0] = '\0';
   s->typing = 0;
   /* the transport bar's ▶ and ● */
-  if (r == 0 && col >= 1 && col <= 2) {
+  if (r == 0 && acol >= 1 && acol <= 2) {
     if (s->st.playing) {
       daw_engine_stop(s->e);
     } else {
@@ -1161,12 +1536,12 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     }
     return 1;
   }
-  if (r == 0 && col >= 3 && col <= 4) {
+  if (r == 0 && acol >= 3 && acol <= 4) {
     daw_engine_metronome(s->e, !s->st.metronome);
     return 1;
   }
   /* the tracks */
-  if (col < TRACKS_W && r >= 3 && r - 3 < (int)s->p->n_tracks) {
+  if (col >= 0 && col < TRACKS_W && r >= 3 && r - 3 < (int)s->p->n_tracks) {
     int i = r - 3;
     DAW_TRACK *t = s->p->tracks[i];
     if (col == TRACKS_W - 4) {
@@ -1217,6 +1592,31 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   case DAW_UI_HIT_SOLO:
     toggle(&s->lo.panel[hit.panel].dev->chains[hit.index]->mixer.solo, s);
     return 1;
+  case DAW_UI_HIT_PAD: {
+    /* a pad: shown and heard; an empty one picked for the next sample */
+    DAW_DEVICE *rack = s->lo.panel[hit.panel].dev;
+    int k = daw_ui_pad_chain(rack, hit.index);
+    char nn[8];
+    daw_keys_name(hit.index, nn, sizeof nn);
+    if (k < 0) {
+      s->pad_note = hit.index;
+      snprintf(s->msg, sizeof s->msg,
+               "pad %s: load a sample onto it from the browser (ctrl+B)", nn);
+      return 1;
+    }
+    s->pad_note = -1;
+    show_chain(s, rack, k);
+    s->focus = -1;
+    if (hit.index <= 127 && s->n_pending < DAW_KEYS_HELD) {
+      note(s, 1, (uint8_t)hit.index);
+      s->pending[s->n_pending].pitch = (uint8_t)hit.index;
+      s->pending[s->n_pending].off_ms = now_ms() + NOTE_MS;
+      s->n_pending++;
+      daw_driver_active(s->d, 1);
+      s->active = 1;
+    }
+    return 1;
+  }
   default:
     return 0;
   }
@@ -1287,6 +1687,50 @@ static void on_cycle(void *user, float *out, uint32_t frames,
   daw_engine_process(e, out, frames);
 }
 
+/* after the engine (its instances let their slots go): the reader
+ * stopped, the slots, the browser freed -- before the project (the
+ * reader reads its samples' files) */
+static void run_end(SCREEN *s) {
+  daw_streamer_free(s->streamer);
+  daw_streams_free(s->streams);
+  daw_browser_free(&s->br);
+}
+
+/* the browser's places from the config ("browser": {"places": [{"name",
+ * "path"}]}, ~ for home): ctui-daw's, else ctui-wm's */
+static void browser_places(DAW_BROWSER *b) {
+  const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+  char path[1024];
+  const char *const apps[] = {"ctui-daw", "ctui-wm"};
+  for (int i = 0; i < 2; i++) {
+    if (xdg && xdg[0]) {
+      snprintf(path, sizeof path, "%s/%s/config.json", xdg, apps[i]);
+    } else if (home) {
+      snprintf(path, sizeof path, "%s/.config/%s/config.json", home, apps[i]);
+    } else {
+      continue;
+    }
+    CTUI_JSON *v = read_json(path);
+    const CTUI_JSON *pl = ctui_json_get(ctui_json_get(v, "browser"), "places");
+    for (int k = 0; pl && pl->type == CTUI_JSON_ARRAY && k < pl->count; k++) {
+      const char *name =
+          ctui_json_str(ctui_json_get(&pl->items[k], "name"), "");
+      const char *at = ctui_json_str(ctui_json_get(&pl->items[k], "path"), "");
+      char full[1024];
+      if (at[0] == '~' && home) {
+        snprintf(full, sizeof full, "%s%s", home, at + 1);
+      } else {
+        snprintf(full, sizeof full, "%s", at);
+      }
+      daw_browser_add_place(b, name[0] ? name : base_name(full), full);
+    }
+    ctui_json_free(v);
+    if (pl) {
+      return;
+    }
+  }
+}
+
 int daw_screen_run(DAW_PROJECT *p, const char *title, const char *driver,
                    uint32_t quantum) {
   static SCREEN s;
@@ -1298,11 +1742,24 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *driver,
   daw_keys_init(&s.keys);
   s.keys_on = 1;
   s.help_n = daw_help_lines(s.help_lines, DAW_HELP_MAX);
+  s.pad_note = -1;
+  daw_browser_init(&s.br);
+  browser_places(&s.br);
   char err[256];
   s.e = daw_engine_new(p->rate);
+  /* streaming: the slots, the reader's thread (samples past their heads) */
+  s.streams = daw_streams_new();
+  s.streamer = s.streams ? daw_streamer_new(s.streams) : NULL;
+  if (s.streamer && daw_streamer_start(s.streamer)) {
+    s.host.streams = s.streams;
+    if (s.e) {
+      daw_engine_set_host(s.e, &s.host);
+    }
+  }
   if (!s.e || !daw_engine_install(s.e, p, err, sizeof err)) {
     fprintf(stderr, "ctui-daw: %s\n", s.e ? err : "out of memory");
     daw_engine_free(s.e);
+    run_end(&s);
     daw_project_free(p);
     return 1;
   }
@@ -1314,6 +1771,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *driver,
   if (!s.d) {
     fprintf(stderr, "ctui-daw: %s\n", err);
     daw_engine_free(s.e);
+    run_end(&s);
     daw_project_free(p);
     return 1;
   }
@@ -1321,6 +1779,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *driver,
   if (ctui_init(E_WRN | E_ERR, &gfx) != 0) {
     daw_driver_close(s.d);
     daw_engine_free(s.e);
+    run_end(&s);
     daw_project_free(p);
     return 1;
   }
@@ -1333,6 +1792,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *driver,
     ctui_shutdown();
     daw_driver_close(s.d);
     daw_engine_free(s.e);
+    run_end(&s);
     daw_project_free(p);
     return 1;
   }
@@ -1358,6 +1818,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *driver,
   ctui_shutdown();
   daw_driver_close(s.d);
   daw_engine_free(s.e);
+  run_end(&s);
   daw_project_free(p);
   return 0;
 }

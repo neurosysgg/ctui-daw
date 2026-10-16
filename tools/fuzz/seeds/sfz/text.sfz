@@ -1,0 +1,7 @@
+#define $K 60
+// c
+/* b
+*/<control> default_path=x\\
+<region> sample=s.wav key=$K seq_length=4 seq_position=2 trigger=release off_by=3
+#include "i.sfz"
+<master> amp_veltrack=50 <region>sample=t.wav

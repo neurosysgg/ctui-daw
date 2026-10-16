@@ -19,7 +19,7 @@
  *
  * A plan built from the one before it (`prev`, still playing on the
  * realtime thread) keeps prev's instance of every device that's still
- * in the project (the same id, type and sample): the new plan takes it
+ * in the project (the same id, type and data): the new plan takes it
  * over without touching it -- the realtime thread may be in its
  * process() -- and the parameters that changed since are queued:
  * daw_plan_start(), on the realtime thread when it switches plans, hands
@@ -36,6 +36,12 @@ typedef struct DAW_PLAN DAW_PLAN;
  * prev may be NULL */
 DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, DAW_PLAN *prev, char *err,
                          size_t errlen);
+/* the same with the host's services for the instances (stream.h's
+ * DAW_HOST: streaming), NULL none */
+struct DAW_HOST;
+DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
+                              const struct DAW_HOST *host, char *err,
+                              size_t errlen);
 void daw_plan_free(DAW_PLAN *pl);
 
 /* realtime: the kept instances' changed parameters into their queues,

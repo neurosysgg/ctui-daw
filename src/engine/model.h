@@ -51,9 +51,71 @@ typedef struct {
  * rate; the project's, shared by any number of devices */
 typedef struct {
   char *path;
-  float *frames; /* interleaved */
+  float *frames; /* interleaved: all of it, or its head when streamed */
   uint32_t frame_count, rate, channels;
+  /* the rest is read from path as it plays (stream.h): frame_count is
+   * the head's; the file's end is found when the reader gets there */
+  int streamed;
+  /* the file's own (WAV's smpl chunk): the note that plays it unpitched,
+   * its loop [loop_start, loop_end); has_* 0 when it says nothing */
+  int has_root, root, has_loop;
+  uint64_t loop_start, loop_end;
 } DAW_SAMPLE;
+
+/* A sampler's map (daw.sampler, the d2e sampler): regions, each a
+ * sample answering a range of keys and velocities -- SFZ's model
+ * (src/import/sfz.c reads it, folder.c makes one from a folder's names).
+ * The project's, shared by any number of devices. */
+
+typedef enum {
+  DAW_LOOP_NONE,       /* to the sample's end, a note off releases */
+  DAW_LOOP_ONE_SHOT,   /* to the end whatever the note off (a drum) */
+  DAW_LOOP_CONTINUOUS, /* loops from the start to the release's end */
+  DAW_LOOP_SUSTAIN,    /* loops while held, then on to the end */
+} DAW_LOOP_MODE;
+
+typedef enum {
+  DAW_TRIGGER_ATTACK,  /* plays on a note on */
+  DAW_TRIGGER_RELEASE, /* on its note off (a piano's key noise) */
+} DAW_TRIGGER;
+
+typedef struct {
+  const DAW_SAMPLE *sample;
+  uint8_t lokey, hikey; /* MIDI notes, inclusive */
+  uint8_t lovel, hivel; /* MIDI velocities 1..127, inclusive */
+  uint8_t root;         /* the key that plays it unpitched */
+  int transpose;        /* semitones */
+  float tune;           /* cents */
+  float keytrack;       /* cents a key (100: a semitone each) */
+  float volume;         /* dB */
+  float pan;            /* -1..1 */
+  float amp_veltrack;   /* 0..1: how much velocity scales it */
+  uint64_t offset;      /* the first frame played */
+  uint64_t end;         /* one past the last; 0: the sample's end */
+  DAW_LOOP_MODE loop_mode;
+  uint64_t loop_start, loop_end; /* frames, [start, end) */
+  /* chokes: a region starting in group g stops every voice whose
+   * off_by is g (an open hi-hat by a closed one); 0 none */
+  uint32_t group, off_by;
+  /* round robin: the region plays on the seq_position-th of every
+   * seq_length notes it answers (1 of 1: always) */
+  uint32_t seq_length, seq_position;
+  float lorand, hirand; /* plays when a note's random draw is in [lo, hi) */
+  DAW_TRIGGER trigger;
+} DAW_REGION;
+
+/* the most regions a keymap holds (a sampler keeps a round-robin
+ * counter for each) */
+#define DAW_KEYMAP_MAX 8192
+
+typedef struct {
+  char *name;
+  DAW_REGION *regions;
+  size_t n_regions, cap_regions;
+  /* the envelope the file asks for (SFZ's ampeg_*, seconds and 0..1),
+   * a sampler's knobs set from it on load; < 0 where it says nothing */
+  float attack, decay, sustain, release;
+} DAW_KEYMAP;
 
 typedef struct DAW_CHAIN DAW_CHAIN;
 
@@ -61,7 +123,9 @@ typedef struct {
   uint32_t id;
   const DAW_DEVICE_TYPE *type;
   float *params; /* type->n_params */
-  const DAW_SAMPLE *sample;
+  /* what the device plays, the project's (init()'s data): a sample for
+   * utrk.voice, a keymap for daw.sampler; NULL none */
+  const void *data;
   int bypass;
   DAW_CHAIN **chains; /* a rack's */
   size_t n_chains;
@@ -77,6 +141,11 @@ struct DAW_CHAIN {
   uint8_t key_lo, key_hi;
   float vel_lo, vel_hi;
   float sel_lo, sel_hi;
+  /* the note its devices get for any it takes (a drum pad's play note),
+   * -1 the one it took; and its choke group among its rack's chains (a
+   * note on in one stops the others' voices), 0 none */
+  int play_note;
+  uint32_t choke;
 };
 
 typedef enum {
@@ -103,6 +172,8 @@ typedef struct {
   DAW_CHAIN master;
   DAW_SAMPLE **samples;
   size_t n_samples;
+  DAW_KEYMAP **keymaps;
+  size_t n_keymaps;
 } DAW_PROJECT;
 
 /* 120 BPM in 4/4, nothing in it; NULL out of memory */
@@ -121,6 +192,8 @@ DAW_DEVICE *daw_chain_add(DAW_CHAIN *c, const char *id);
 
 /* a chain at the end of rack d's; NULL if d isn't a rack */
 DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *d, const char *name);
+/* a drum pad: a chain taking note alone, playing it as C3 (60) */
+DAW_CHAIN *daw_rack_add_pad(DAW_DEVICE *d, const char *name, uint8_t note);
 
 /* by name; 0 if the device has none */
 int daw_device_set(DAW_DEVICE *d, const char *param, float v);
@@ -134,5 +207,13 @@ int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,
 DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,
                            uint32_t frame_count, uint32_t rate,
                            uint32_t channels);
+
+/* an empty keymap in the project (no envelope asked for); NULL out of
+ * memory */
+DAW_KEYMAP *daw_keymap_add(DAW_PROJECT *p, const char *name);
+/* a region at the end, at the defaults (every key and velocity, root
+ * C3 = 60, no loop, a semitone a key, full velocity tracking, always);
+ * NULL out of memory or at DAW_KEYMAP_MAX */
+DAW_REGION *daw_keymap_region(DAW_KEYMAP *k, const DAW_SAMPLE *s);
 
 #endif

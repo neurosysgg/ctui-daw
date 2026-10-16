@@ -9,6 +9,8 @@
 #include "smooth.h"
 #include "zdf.h"
 
+#include "cr.h"
+
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
 
 /* --- the parameters ---------------------------------------------------- */
@@ -153,38 +155,19 @@ static int smoothed(uint32_t i) {
 #define FM_TURNS (8.0f / 6.2831853f)
 #define SMOOTH_MS 20
 
-/* A gain ramping over a control period, anchored where it was set: at
- * frame j of the period it is base + step * (j - at + 1), whichever
- * blocks the period is rendered in -- so a render is the same bits at
- * any block size (the engine's cycles, the offline render's blocks). */
-typedef struct {
-  float base, step;
-  uint32_t at;
-} RAMP;
+typedef DAW_CR_RAMP RAMP;
 
-/* the value at the period's end: where the next one starts */
-static void ramp_next(RAMP *r) {
-  r->base += r->step * (float)(SYNTH_CR - r->at);
-  r->step = 0.0f;
-  r->at = 0;
-}
+static void ramp_next(RAMP *r) { daw_cr_next(r, SYNTH_CR); }
 
-/* to target by the period's end, from where it is at frame pos */
 static void ramp_to(RAMP *r, float target, uint32_t pos) {
-  if (pos > r->at) {
-    r->base += r->step * (float)(pos - r->at);
-  }
-  r->at = pos;
-  r->step = (target - r->base) / (float)(SYNTH_CR - pos);
+  daw_cr_to(r, target, pos, SYNTH_CR);
 }
 
 static void ramp_set(RAMP *r, float value, uint32_t pos) {
-  *r = (RAMP){value, 0.0f, pos};
+  daw_cr_set(r, value, pos);
 }
 
-static float ramp_at(const RAMP *r, uint32_t j) {
-  return r->base + r->step * (float)(j - r->at + 1);
-}
+static float ramp_at(const RAMP *r, uint32_t j) { return daw_cr_at(r, j); }
 
 typedef struct {
   int note;     /* sounding (held or releasing); -1 free */
@@ -516,6 +499,10 @@ static void stack_remove(SYNTH *s, int note) {
 
 static void synth_note(void *st, const DAW_NOTE_EVENT *ev) {
   SYNTH *s = st;
+  if (ev->on == DAW_NOTE_CHOKE) {
+    all_off(s); /* released: the synth's own release */
+    return;
+  }
   const int mode = (int)s->p[SYN_MODE];
   if (mode == SYN_MODE_POLY) {
     if (ev->on) {

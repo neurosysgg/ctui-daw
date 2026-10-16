@@ -4,6 +4,83 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 6 (2026-10-16) [ctui-wm 224]: d2e, the sampler and the drum rack
+
+The user's calls first (ctui-wm's notes/daw.md "d2e planned"): SFZ and
+folders, streaming now, ctui-mus's decoders, a browser pane. Then six
+steps, each tested before the next.
+
+**e1, decoders.** ctui-mus's lifted into src/io/decode/ (its MUS_DECODER
+vtable, WAV / AIFF / PCM, libFLAC, minimp3, its Ogg decoder compiled in
+rather than a plugin), its names and style kept; plus WAV's `smpl`
+chunk (root, fine tune, the first loop) and Ogg Vorbis inside a RIFF
+WAVE (tags 0x674f-0x6771: FL Studio's packs hold a plain Ogg stream in
+the data chunk, read through the Ogg decoder over that byte range).
+src/io/audio.c on top (open / read / seek, a head or the whole);
+daw_wav_load goes through it (the .utrk goldens unchanged, same bits as
+libsndfile's), libsndfile stays for writing. tests/audio_test.c.
+
+**e2, c-µdsp** (uncommitted there): a cubic (Hermite) resampler over a
+caller's window at a fractional Q32 step (-87 dB off a sine where
+linear is -52; ~3.4 ns a frame) and YIN (udsp_yin, udsp_yin_note) --
+both with tests, ulp.c rows (resample bits-identical on every build;
+YIN 0.4 ULP of a double reference: its sums in vector lanes) and bench
+rows.
+
+**e3, `daw.sampler`** (sampler_device.c): a keymap of regions as its
+data (model.h's DAW_KEYMAP, DAW_REGION: SFZ's model), voices with
+stealing, the window copied per control period (loops unrolled on the
+way) and resampled, the ZDF filter, the amp envelope, velocity's
+square, round robins (sfizz's per-region counters), random layers from
+a seeded PRNG, release triggers, off_by chokes; the same bits at any
+block size, gcc / clang / AVX2 (a hash pinned). The control-rate ramps
+moved to engine/cr.h, shared with the synth (its hash unchanged).
+DAW_DEVICE.sample became `data`. The SFZ parser (sfz.c: levels as
+opcode lists applied in order at each region, #define, #include,
+comments) and the folder mapper (folder.c: names to tokens; an
+instrument's roots from smpl -- distrusted when every file says the
+same, FL's default 60 -- else YIN per file, the names keeping it honest:
+numbered files step by YIN's median step, a slip goes to the octave it
+expects; a kit's pads on GM's notes by name and rank, numbers as
+layers when nothing else tells files apart). Checked on the user's FL
+packs: the 88-key pianos A0-C8, the basses in thirds, the choirs on
+their smpl roots, the HQ kits on GM's notes. `ctui-daw map`. A libFuzzer
+harness (make fuzz-sfz) found two real bugs in its first minutes: a \v
+in a value hung the scanner, and a file including itself a few times
+blew up as k^8 (a cap of 256 includes now); both have tests. tests/
+sfz_test.c, folder_test.c, sampler_test.c.
+
+**e4, streaming** (engine/stream.h, io/streamer.c): slots and rings,
+memory and atomics (FREE -> CLAIMED -> RELEASED -> FREE), a voice
+claiming one past its sample's head at its note on, the reader filling
+it (a thread live, a pump between the offline render's blocks); the
+setup's new `host` (DAW_HOST, VST3's IHostApplication) carries the
+slots; devices got `fini` (VST3's terminate) so a dropped instance lets
+its slots go. A streamed render is the same bits as the whole sample,
+offline and live with the thread (tests/stream_test.c, TSAN clean).
+Samples keep DAW_SAMPLE_HEAD (65536) frames; a looped file is read
+whole.
+
+**e5, the drum rack** (daw.drum_rack): chains with a play note and a
+choke group (model.h), the plan remapping notes and choking a group's
+other pads (DAW_NOTE_CHOKE, which the synth, utrk.voice and the sampler
+take), zones inside a pad matched against the note it plays;
+daw_folder_add_device puts a kit's rack (hats one choke group) or an
+instrument's sampler on a chain. tests/drum_test.c.
+
+**e6, the screen**: the browser pane (ctrl+B; src/ui/browser.c, no
+ctui, in ui_test: places, listings, the cursor, up to where it came
+from), loads (a file onto the picked pad or as a sampler track, an SFZ,
+a folder with shift+Enter), the preview (an engine command playing a
+file beside the song, handed back and freed as songs are; engine_test),
+the drum rack's pad grid (layout.c: 4 wide, the lowest at the bottom,
+hits by note; a click shows and plays a pad, an empty one is picked for
+the next sample), places from the config, the help's browser section;
+the streamer started with the screen. Seen through ctui's C harness on
+a scratch library (the HQ Funk kit, a bass).
+
+Every suite under SAN, TSAN, AVX2 and clang; make boundary.
+
 ## Session 5 (2026-10-16) [ctui-wm 224]: the keys' help
 
 ctui-mus's `?` (its config/keyhelp.c through its modal): a popup over

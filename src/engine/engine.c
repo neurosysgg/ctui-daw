@@ -10,11 +10,14 @@
 #include "plan.h"
 #include "ramp.h"
 #include "ring.h"
+#include "sampler.h"
 #include "score.h"
 #include "seqlock.h"
 
 #define CMD_RING 256
 #define GARBAGE_RING 64
+#define PREVIEW_RING 16
+#define PREVIEW_GAIN 0.7f
 #define SEEN_RING 512 /* MIDI back to the UI: what a slow UI drops */
 
 /* the metronome: a sine burst falling to nothing in 30 ms, higher on a
@@ -49,6 +52,7 @@ typedef enum {
   CMD_NOTE,
   CMD_PARAM,
   CMD_MIDI_TRACK,
+  CMD_PREVIEW,
 } CMD_KIND;
 
 typedef struct {
@@ -60,6 +64,7 @@ typedef struct {
   uint32_t index;    /* CMD_PARAM's */
   float value;
   DAW_NOTE_EVENT ev;
+  DAW_PREVIEW *preview;
 } CMD;
 
 struct DAW_ENGINE {
@@ -67,11 +72,13 @@ struct DAW_ENGINE {
   DAW_RING cmds;    /* CMD, UI -> realtime */
   DAW_RING garbage; /* SONG *, realtime -> UI */
   DAW_RING seen;    /* DAW_MIDI_EVENT, realtime -> UI */
+  DAW_RING played;  /* DAW_PREVIEW *, realtime -> UI: to be freed */
   DAW_SEQLOCK state;
   DAW_ENGINE_STATE state_words;
   _Atomic uint32_t meters[DAW_ENGINE_METERS][4]; /* DAW_METER's floats */
 
   /* the UI side's */
+  const struct DAW_HOST *host; /* the instances' services: streaming */
   SONG *latest; /* the last song installed (prev for the next plan) */
   uint32_t generation;
 
@@ -90,6 +97,10 @@ struct DAW_ENGINE {
   float ms[DAW_ENGINE_METERS][2];
   float click_mono[DAW_MAX_BLOCK];
   float click_buf[DAW_MAX_BLOCK * 2];
+  /* the preview playing (the UI's when it's handed back), its voice */
+  DAW_PREVIEW *preview;
+  UDSP_SAMPLE preview_smp;
+  UDSP_SAMPLER_VOICE preview_voice;
   /* live MIDI: this cycle's events (daw_engine_midi), the track they
    * play (an id), and by pitch the track each sounding note went to, so
    * its note off follows it there; the sustain pedal's held offs */
@@ -100,6 +111,13 @@ struct DAW_ENGINE {
   uint64_t live_on[2], sustained[2];
   int sustain;
 };
+
+static void preview_free(DAW_PREVIEW *p) {
+  if (p) {
+    free(p->frames);
+    free(p);
+  }
+}
 
 static void song_free(SONG *s) {
   if (s) {
@@ -118,9 +136,11 @@ DAW_ENGINE *daw_engine_new(uint32_t rate) {
   e->rate = rate;
   if (!daw_ring_init(&e->cmds, sizeof(CMD), CMD_RING) ||
       !daw_ring_init(&e->garbage, sizeof(SONG *), GARBAGE_RING) ||
-      !daw_ring_init(&e->seen, sizeof(DAW_MIDI_EVENT), SEEN_RING)) {
+      !daw_ring_init(&e->seen, sizeof(DAW_MIDI_EVENT), SEEN_RING) ||
+      !daw_ring_init(&e->played, sizeof(DAW_PREVIEW *), PREVIEW_RING)) {
     daw_ring_fini(&e->cmds);
     daw_ring_fini(&e->garbage);
+    daw_ring_fini(&e->seen);
     free(e);
     return NULL;
   }
@@ -128,6 +148,10 @@ DAW_ENGINE *daw_engine_new(uint32_t rate) {
   udsp_osc_init(&e->click, UDSP_OSC_SINE, 1);
   udsp_ramp_init(&e->click_env, rate * CLICK_MS / 1000);
   return e;
+}
+
+void daw_engine_set_host(DAW_ENGINE *e, const struct DAW_HOST *host) {
+  e->host = host;
 }
 
 void daw_engine_free(DAW_ENGINE *e) {
@@ -139,13 +163,17 @@ void daw_engine_free(DAW_ENGINE *e) {
   while ((c = daw_ring_peek(&e->cmds))) {
     if (c->kind == CMD_SONG) {
       song_free(c->song);
+    } else if (c->kind == CMD_PREVIEW) {
+      preview_free(c->preview);
     }
     daw_ring_pop(&e->cmds);
   }
   song_free(e->song);
+  preview_free(e->preview);
   daw_ring_fini(&e->cmds);
   daw_ring_fini(&e->garbage);
   daw_ring_fini(&e->seen);
+  daw_ring_fini(&e->played);
   free(e);
 }
 
@@ -155,9 +183,23 @@ void daw_engine_collect(DAW_ENGINE *e) {
     song_free(*s);
     daw_ring_pop(&e->garbage);
   }
+  DAW_PREVIEW *const *p;
+  while ((p = daw_ring_peek(&e->played))) {
+    preview_free(*p);
+    daw_ring_pop(&e->played);
+  }
 }
 
 static int send(DAW_ENGINE *e, CMD c) { return daw_ring_push(&e->cmds, &c); }
+
+int daw_engine_preview(DAW_ENGINE *e, DAW_PREVIEW *p) {
+  daw_engine_collect(e);
+  if (!send(e, (CMD){.kind = CMD_PREVIEW, .preview = p})) {
+    preview_free(p);
+    return 0;
+  }
+  return 1;
+}
 
 int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
                        size_t errlen) {
@@ -179,8 +221,8 @@ int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
   }
   s->score = daw_score_build(p, err, errlen);
   if (s->score) {
-    s->plan =
-        daw_plan_build(p, e->latest ? e->latest->plan : NULL, err, errlen);
+    s->plan = daw_plan_build_host(p, e->latest ? e->latest->plan : NULL,
+                                  e->host, err, errlen);
   }
   s->held = calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->held));
   if (!s->score || !s->plan || !s->held) {
@@ -411,6 +453,26 @@ static void commands(DAW_ENGINE *e) {
     case CMD_MIDI_TRACK:
       e->midi_track = c->track_id;
       break;
+    case CMD_PREVIEW:
+      /* the one playing goes back first: wait for room */
+      if (e->preview && daw_ring_space(&e->played) == 0) {
+        return;
+      }
+      if (e->preview) {
+        daw_ring_push(&e->played, &e->preview);
+      }
+      e->preview = c->preview;
+      if (e->preview) {
+        e->preview_smp = (UDSP_SAMPLE){e->preview->frames,
+                                       e->preview->frame_count,
+                                       e->preview->rate,
+                                       e->preview->channels,
+                                       0,
+                                       0,
+                                       60};
+        udsp_sampler_note_on(&e->preview_voice, &e->preview_smp, 60, e->rate);
+      }
+      break;
     }
     daw_ring_pop(&e->cmds);
   }
@@ -434,6 +496,18 @@ static void click_mix(DAW_ENGINE *e, float *out, uint32_t frames) {
   }
   udsp_ramp_stereo(&e->click_env, e->click_buf, frames);
   udsp_mix_add(out, e->click_buf, (size_t)frames * 2, CLICK_GAIN);
+}
+
+/* the preview into out, handed back once it's played */
+static void preview_mix(DAW_ENGINE *e, float *out, uint32_t frames) {
+  if (!e->preview) {
+    return;
+  }
+  udsp_sampler_render(&e->preview_voice, e->click_buf, frames);
+  udsp_mix_add(out, e->click_buf, (size_t)frames * 2, PREVIEW_GAIN);
+  if (!e->preview_voice.playing && daw_ring_push(&e->played, &e->preview)) {
+    e->preview = NULL;
+  }
 }
 
 /* the frames until the next thing that has to land on its own frame */
@@ -649,6 +723,7 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       memset(o, 0, (size_t)seg * 2 * sizeof(float));
     }
     click_mix(e, o, seg);
+    preview_mix(e, o, seg);
     done += seg;
     if (e->playing && s) {
       e->pos += seg;

@@ -80,7 +80,7 @@ static int load_lane_sample(DAW_PROJECT *proj, DAW_DEVICE *voice,
   if (!s) {
     return 0;
   }
-  voice->sample = s;
+  voice->data = s;
   return 1;
 }
 

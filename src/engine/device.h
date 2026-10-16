@@ -20,6 +20,8 @@
  *   normalizedParamToPlain / plainParam-  daw_param_to_norm / from_norm,
  *     ToNormalized, getParamStringByValue   daw_param_text / daw_param_parse
  *   getLatencySamples, getTailSamples     latency(), tail()
+ *   IPluginBase::terminate                fini()
+ *   IHostApplication                      DAW_SETUP.host (stream.h)
  *   UnitInfo (a parameter's unitId)       groups, DAW_PARAM_INFO.group
  *   ParameterInfo::shortTitle             DAW_PARAM_INFO.short_name
  *   IMidiMapping (controllers,            midi_param(): a CC, pressure or
@@ -74,8 +76,12 @@ typedef struct {
   const char *short_name; /* what its knob shows (7 cells); NULL: name */
 } DAW_PARAM_INFO;
 
+/* a note event's `on`: DAW_NOTE_CHOKE stops every voice the device has,
+ * fast (a drum rack's choke group: an open hat cut by the closed one) */
+#define DAW_NOTE_CHOKE 2
+
 typedef struct {
-  uint8_t on;     /* 1 note on, 0 note off */
+  uint8_t on;     /* 1 note on, 0 note off, DAW_NOTE_CHOKE */
   uint8_t pitch;  /* MIDI note */
   float velocity; /* 0..1 */
 } DAW_NOTE_EVENT;
@@ -112,9 +118,12 @@ typedef struct {
   const DAW_TRANSPORT *transport;
 } DAW_PROCESS;
 
+struct DAW_HOST; /* stream.h: the host's services (streaming) */
+
 typedef struct {
   uint32_t rate;
-  uint32_t max_block; /* frames: process() never gets more */
+  uint32_t max_block;          /* frames: process() never gets more */
+  const struct DAW_HOST *host; /* NULL: none */
 } DAW_SETUP;
 
 typedef struct {
@@ -143,6 +152,10 @@ typedef struct {
    * turns live controllers into those parameters' changes, as a VST3
    * host does through IMidiMapping */
   int (*midi_param)(uint32_t controller);
+  /* the UI side's, once the realtime side is done with the instance and
+   * just before its state is freed: what it holds outside its state let
+   * go (a sampler's streaming slots; VST3's terminate). NULL: nothing */
+  void (*fini)(void *st);
 } DAW_DEVICE_TYPE;
 
 #define DAW_TAIL_FOREVER UINT32_MAX
@@ -156,9 +169,13 @@ typedef struct {
 const DAW_DEVICE_TYPE *daw_device_type(const char *id);
 const DAW_DEVICE_TYPE *daw_device_type_at(size_t i);
 
-/* the rack kinds' ids */
+/* the rack kinds' ids. A drum rack is an instrument rack whose chains
+ * (pads) each take one note and play it as another (Ableton's receive
+ * and play: C3, so a sampler plays its sample as it is), with choke
+ * groups among them (model.h's DAW_CHAIN.play_note, choke) */
 #define DAW_INSTRUMENT_RACK "daw.instrument_rack"
 #define DAW_EFFECT_RACK "daw.effect_rack"
+#define DAW_DRUM_RACK "daw.drum_rack"
 /* a rack's parameter 0: the chain selector (0..127) its chains' zones
  * answer */
 #define DAW_RACK_SELECTOR 0

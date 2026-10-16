@@ -11,10 +11,40 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d2c
+## State: d2e
 
-The first screen (d2b) and MIDI in (d2c) over the engine, playing live
-or offline, and a command line:
+The sampler and the drum rack (d2e) beside the synth (d2d), the screen
+(d2b) and MIDI in (d2c) over the engine, playing live or offline, and a
+command line:
+
+- **The sampler** (`daw.sampler`, `src/engine/sampler_device.c`): a
+  keymap of regions (SFZ's model: key and velocity ranges, roots, tune,
+  volume / pan, loops -- continuous, sustain, one-shot -- round robins,
+  random layers, release triggers, chokes), up to 64 voices, a cubic
+  resampler (c-µdsp), an amp envelope, a filter; the same bits at any
+  block size and on every build.
+- **Instruments from SFZ and folders** (`src/import/sfz.c`, `folder.c`):
+  our own parser for an SFZ subset (includes, defines, the
+  global/master/group/region levels), and a folder of samples read by
+  its names ("v3", "rr2", "#4", note names, numbers) -- one sound across
+  the keys with its roots from the files' smpl chunks or found by ear
+  (YIN), or several sounds as a kit on General MIDI's notes.
+  `ctui-daw map FILE.sfz|FOLDER` prints what one becomes.
+- **Streaming from disk** (`src/engine/stream.h`, `src/io/streamer.c`):
+  every sample's first ~1.4 s in memory, the rest read ahead by a thread
+  into the voice's ring (a piano of 88 long notes in ~46 MB, not ~500);
+  the offline render pumps the reader between blocks, so a render is the
+  same bits as with every sample whole.
+- **The drum rack** (`daw.drum_rack`): pads that take one note each and
+  play it as C3 (Ableton's receive / play), choke groups (the hats), a
+  4-wide pad grid on the screen; a kit folder becomes one.
+- **The browser** (ctrl+B): places (home, ~/Music and the config's),
+  folders, a preview (space), Enter loads a sample onto the picked pad
+  or as a track, an SFZ as a track, shift+Enter a folder as an
+  instrument or a kit.
+- **Decoders** (`src/io/decode/`, ctui-mus's): WAV (and its smpl chunk),
+  AIFF, FLAC, MP3, Ogg Vorbis / Opus, and Vorbis inside a WAVE (FL
+  Studio's packs).
 
 - **MIDI in** (`src/io/pw_midi.c`, `src/engine/midi.c`): a PipeWire MIDI
   port of the screen's that links itself to every MIDI keyboard the
@@ -100,6 +130,13 @@ double click sets the default; click a device's dot to switch it off, a
 rack's chain to show it, M / S to mute / solo. `?` lists all of it in
 a popup (`?` or Esc closes it).
 
+The browser's places: home and ~/Music, plus a config's
+(`~/.config/ctui-daw/config.json`, else ctui-wm's):
+
+```json
+{"browser": {"places": [{"name": "FL packs", "path": "~/Desktop/FL-Studio/drive_c/Program Files/Image-Line/FL Studio 2025/Data/Patches/Packs"}]}}
+```
+
 `play` takes keys on a terminal: space play / stop, `0` to the start,
 `,` `.` a bar back / on, `l` the loop, `m` the click, `q` quit; its
 status line shows bar.beat.tick, time, the quantum, load, xruns and the
@@ -123,8 +160,8 @@ make format                      # clang-format our sources
 tools/utrk_golden.py             # regenerate the goldens (numpy)
 ```
 
-Needs a C11 compiler, libsndfile (the samples, the WAV out) and
-libpipewire.
+Needs a C11 compiler, libsndfile (the WAV out), libFLAC, libvorbisfile
+and libopusfile (the decoders), and libpipewire.
 
 ## Layout
 
@@ -138,16 +175,24 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   plan.c        the model compiled for rendering (instances kept)
   score.c       the notes stamped with their frames
   render.c      the offline transport
-  engine.c      the realtime one: songs swapped, transport, meters
+  engine.c      the realtime one: songs swapped, transport, meters,
+                the browser's preview
+  sampler_device.c  daw.sampler over a keymap
+  stream.c      streaming's slots and rings (the protocol, no I/O)
   ring.c        the SPSC ring; seqlock.h the state out
 src/import/   other formats in: utrk.c (µOS's tracker), utrk/ (its
-              song.c, lifted)
-src/io/       files: wav.c (libsndfile); drivers: driver.c (+ null),
-              pw.c (PipeWire)
+              song.c, lifted); sfz.c (SFZ), folder.c (a folder of
+              samples by name, a kit, YIN's roots), sample_load.c
+src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
+              WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis
+              in a WAVE), wav.c (libsndfile's writer); drivers:
+              driver.c (+ null), pw.c (PipeWire); streamer.c
+              (streaming's reader)
 src/main.c    the command line
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens)
-tools/        utrk_golden.py, pw-private.sh (+ .conf), lsan.supp
-vendor/       ctui, c-µdsp (submodules)
+tools/        utrk_golden.py, pw-private.sh (+ .conf), lsan.supp, fuzz/
+              (libFuzzer on the SFZ parser: make fuzz-sfz)
+vendor/       ctui, c-µdsp (submodules); minimp3 (CC0, via ctui-mus)
 ```
 
 MIT (LICENSE).

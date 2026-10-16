@@ -71,11 +71,26 @@ builds against the checkout meanwhile. The submodule URLs are local
 (`../ctui`, `../c-µdsp`) while this repo has no remote; with a GitHub
 remote they become `../ctui` and `../c-udsp` (GitHub's ASCII name).
 
+## Streaming
+
+A sample longer than its head streams past it (engine/stream.h): the
+slots' protocol is memory and atomics only, each side owning its fields
+-- keep it that way (no lock, no I/O in the engine). The voice claims
+and releases from the realtime thread, the reader (io/streamer.c)
+fills and frees; an instance dropped from a plan lets its slots go in
+its type's `fini`. A render with streamed samples must stay the same
+bits as with them whole (tests/stream_test.c, offline with the pump,
+live with the thread); a change to the protocol gets `make TSAN=1
+test`.
+
 ## Testing
 
 `make test`, `make SAN=1 test` and `make TSAN=1 test` before calling
-anything done; a change to rendering also under AVX2 and clang (above);
-a change to the PipeWire driver `make test-pw` (a PipeWire of its own:
+anything done; a change to the SFZ parser gets a few minutes of `make
+fuzz-sfz` (tools/fuzz/sfz-fuzz on a corpus copied from
+tools/fuzz/seeds/sfz/, -timeout=2: a hang is a bug too); a change
+to rendering also under AVX2 and clang (above); a change to the
+PipeWire driver `make test-pw` (a PipeWire of its own:
 never the desktop's -- `ctui-daw play` against the real one makes
 sound, and is the user's to run). A new device
 gets known-value assertions in c-µdsp for its DSP and a render test

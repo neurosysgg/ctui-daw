@@ -1,48 +1,27 @@
 #include "wav.h"
 
+#include "audio.h"
+
 #include <sndfile.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 int daw_wav_load(const char *path, float **frames, uint32_t *frame_count,
                  uint32_t *rate, uint32_t *channels, char *err, size_t errlen) {
-  SF_INFO info = {0};
-  SNDFILE *f = sf_open(path, SFM_READ, &info);
-  if (!f) {
-    snprintf(err, errlen, "%s: %s", path, sf_strerror(NULL));
+  DAW_AUDIO_INFO info;
+  uint64_t n;
+  if (!daw_audio_load(path, 0, frames, &n, NULL, &info, err, errlen)) {
     return 0;
   }
-  const int keep = info.channels > 2 ? 2 : info.channels;
-  if (info.frames <= 0 || info.frames > UINT32_MAX || keep < 1 ||
-      info.samplerate <= 0) {
-    snprintf(err, errlen, "%s: no audio in it", path);
-    sf_close(f);
+  if (n > UINT32_MAX) {
+    free(*frames);
+    snprintf(err, errlen, "%s: too long", path);
     return 0;
   }
-  float *all =
-      malloc((size_t)info.frames * (size_t)info.channels * sizeof(float));
-  if (!all) {
-    snprintf(err, errlen, "%s: out of memory", path);
-    sf_close(f);
-    return 0;
-  }
-  sf_count_t got = sf_readf_float(f, all, info.frames);
-  sf_close(f);
-  if (got <= 0) {
-    snprintf(err, errlen, "%s: unreadable", path);
-    free(all);
-    return 0;
-  }
-  if (keep != info.channels) {
-    for (sf_count_t i = 0; i < got; i++) {
-      all[i * 2] = all[i * info.channels];
-      all[i * 2 + 1] = all[i * info.channels + 1];
-    }
-  }
-  *frames = all;
-  *frame_count = (uint32_t)got;
-  *rate = (uint32_t)info.samplerate;
-  *channels = (uint32_t)keep;
+  *frame_count = (uint32_t)n;
+  *rate = info.rate;
+  *channels = info.channels;
   return 1;
 }
 

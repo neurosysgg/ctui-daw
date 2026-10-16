@@ -40,6 +40,7 @@ static void chain_init(DAW_CHAIN *c, const char *name) {
   c->vel_hi = 1.0f;
   c->sel_lo = 0.0f;
   c->sel_hi = 127.0f;
+  c->play_note = -1;
 }
 
 static void device_free(DAW_DEVICE *d);
@@ -100,6 +101,12 @@ void daw_project_free(DAW_PROJECT *p) {
     free(p->samples[i]);
   }
   free(p->samples);
+  for (size_t i = 0; i < p->n_keymaps; i++) {
+    free(p->keymaps[i]->regions);
+    free(p->keymaps[i]->name);
+    free(p->keymaps[i]);
+  }
+  free(p->keymaps);
   free(p);
 }
 
@@ -172,6 +179,15 @@ DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *d, const char *name) {
   return c;
 }
 
+DAW_CHAIN *daw_rack_add_pad(DAW_DEVICE *d, const char *name, uint8_t note) {
+  DAW_CHAIN *c = daw_rack_add_chain(d, name);
+  if (c) {
+    c->key_lo = c->key_hi = note & 127;
+    c->play_note = 60;
+  }
+  return c;
+}
+
 int daw_device_set(DAW_DEVICE *d, const char *param, float v) {
   for (uint32_t i = 0; i < d->type->n_params; i++) {
     if (strcmp(d->type->params[i].name, param) == 0) {
@@ -222,4 +238,38 @@ DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,
   s->channels = channels;
   p->samples[p->n_samples++] = s;
   return s;
+}
+
+DAW_KEYMAP *daw_keymap_add(DAW_PROJECT *p, const char *name) {
+  size_t cap = p->n_keymaps;
+  DAW_KEYMAP *k = calloc(1, sizeof(*k));
+  if (!k || !grow(&p->keymaps, &cap, p->n_keymaps, sizeof(*p->keymaps))) {
+    free(k);
+    return NULL;
+  }
+  k->name = dup(name);
+  k->attack = k->decay = k->sustain = k->release = -1.0f;
+  p->keymaps[p->n_keymaps++] = k;
+  return k;
+}
+
+DAW_REGION *daw_keymap_region(DAW_KEYMAP *k, const DAW_SAMPLE *s) {
+  if (k->n_regions >= DAW_KEYMAP_MAX ||
+      !grow(&k->regions, &k->cap_regions, k->n_regions, sizeof(DAW_REGION))) {
+    return NULL;
+  }
+  DAW_REGION *r = &k->regions[k->n_regions++];
+  *r = (DAW_REGION){.sample = s,
+                    .lokey = 0,
+                    .hikey = 127,
+                    .lovel = 1,
+                    .hivel = 127,
+                    .root = 60,
+                    .keytrack = 100.0f,
+                    .amp_veltrack = 1.0f,
+                    .seq_length = 1,
+                    .seq_position = 1,
+                    .lorand = 0.0f,
+                    .hirand = 1.0f};
+  return r;
 }

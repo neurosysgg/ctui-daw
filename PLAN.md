@@ -3,24 +3,41 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-16, session 5 = ctui-wm session 224)
+## State (2026-10-16, session 6 = ctui-wm session 224)
 
-d2d built: the synth (`daw.synth`: 16 voices / mono / legato, glide,
-FM, the ZDF filter, two envelopes, two LFOs, a four-slot matrix; bend,
-mod wheel and pressure from MIDI as its parameters), its DSP in c-µdsp
-(lfo, adsr, zdf, FM, udsp_exp2; c-µdsp d1140c3), the panel's groups;
-HISTORY.md session 4. Tried by ear by the user ("a lot of fun with the
-classic dual sine FM sound"). Session 5: `?`, the keys' help (a popup
-in two columns, src/ui/help.c).
+d2e built: the sampler (`daw.sampler` over SFZ-model keymaps), SFZ and
+folder imports (YIN for roots, GM notes for kits), streaming from disk,
+the drum rack, the browser pane with previews, ctui-mus's decoders
+(Vorbis in WAV for FL's packs); HISTORY.md session 6. c-µdsp's cubic
+resampler and YIN uncommitted there (ctui-daw builds with
+UDSP_DIR=../c-µdsp until the bump).
 
-## Next: d2e -- the sampler and the drum rack
+## Next: d2f -- the effects
 
-d2e, ctui-wm's notes/daw.md "The user's calls (session 216, d2)":
-the multi-sample sampler (key / velocity zones, streaming long samples
-from disk), the drum rack (the sampler with one-shot zones, pads). Then
-d2f (effects), d2g (macros, presets, MIDI learn).
+ctui-wm's notes/daw.md "The user's calls (session 216, d2)": EQ,
+compressor / limiter / gate, delay, chorus, saturation, reverb, our own
+C (their kernels in c-µdsp). Then d2g (macros, presets, MIDI learn).
 
 ## Open
+
+- The sampler and its loads (d2e's leftovers): loading runs on the UI
+  thread (a piano ~0.2 s; a big library would stall the screen); what's
+  loaded stays in the project until it's freed (a pad's replaced sample
+  too: freeing it once the engine hands back the songs using it wants a
+  generation count); one envelope per sampler (an SFZ's per-region
+  ampeg_* aren't kept, the first region's set the knobs); the SFZ
+  subset leaves out CC-driven opcodes, keyswitches, curves, per-region
+  filters and effects, loop crossfades; a streamed sample's loop must
+  sit in its head (a looped file is read whole); 64 streaming slots
+  (more notes play their heads, counted as refused); underruns are
+  counted but not shown; the reader opens a file per note on (a FLAC's
+  or Vorbis's seek each time).
+- The drum rack: up to 8 rows of pads (32), no banks, pads can't be
+  moved or deleted from the screen, no per-pad sends / returns (d5); a
+  multi-mic kit's names make many pads.
+- The browser: no search, no auto-preview, no favourites; a file
+  loaded with a sampler focused (not a pad) makes a new track rather
+  than replacing its keymap; FL's .fst presets aren't read.
 
 - MIDI in (d2c's leftovers): every channel of every keyboard plays the
   selected track (Ableton's "All Channels", no arm or per-track input

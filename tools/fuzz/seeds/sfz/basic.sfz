@@ -1,0 +1,3 @@
+<global> volume=-6
+<group> lokey=c3 hikey=b3
+<region> sample=a b.wav pitch_keycenter=f#3 loop_mode=loop_sustain loop_start=10 loop_end=99

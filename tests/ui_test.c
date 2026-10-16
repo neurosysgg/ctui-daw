@@ -1,12 +1,19 @@
+#define _DEFAULT_SOURCE
+
 /* the screen's logic without a screen (src/ui/keys.c, layout.c): the
  * computer keyboard's notes, where a chain's panels and knobs go, what a
  * click hits, knob drags and steps */
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "daw_test.h"
 #include "engine/model.h"
 #include "engine/synth.h"
+#include "ui/browser.h"
 #include "ui/help.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
@@ -312,6 +319,123 @@ static void test_help(void) {
                   "a tiny window: cut to it, no rows");
 }
 
+static void test_pads(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "drums", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_DRUM_RACK);
+  daw_chain_add(daw_rack_add_pad(rack, "kick", 36), "daw.sampler");
+  daw_chain_add(daw_rack_add_pad(rack, "snare", 38), "daw.sampler");
+  daw_chain_add(daw_rack_add_pad(rack, "open", 46), "daw.sampler");
+  static DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0);
+  const DAW_UI_PANEL *pp = &lo.panel[0];
+  DAW_TEST_ASSERT(pp->pad_lo == 36 && pp->pad_rows == 4 &&
+                      pp->own_w ==
+                          1 + DAW_UI_PADS_X * DAW_UI_PAD_W + DAW_UI_SLOT_W,
+                  "a drum rack: a 4x4 grid from 36 in place of the list, its "
+                  "selector knob beside it");
+  DAW_UI_HIT h = daw_ui_hit(&lo, 1 + 3 * DAW_UI_PAD_H, 1);
+  DAW_UI_HIT h2 = daw_ui_hit(&lo, 1, 1 + 3 * DAW_UI_PAD_W + 2);
+  DAW_UI_HIT h3 =
+      daw_ui_hit(&lo, 1 + 2 * DAW_UI_PAD_H + 1, 1 + 2 * DAW_UI_PAD_W);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_PAD && h.index == 36 && h2.index == 51 &&
+                      h3.index == 42,
+                  "bottom left 36, top right 51, the second row's third 42");
+  DAW_TEST_ASSERT(daw_ui_pad_chain(rack, 46) == 2 &&
+                      daw_ui_pad_chain(rack, 37) == -1,
+                  "46's pad is the third chain; 37 has none");
+  /* a wider kit: from 32, six rows */
+  daw_rack_add_pad(rack, "kick 2", 35);
+  daw_rack_add_pad(rack, "splash", 55);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0);
+  DAW_TEST_ASSERT(lo.panel[0].pad_lo == 32 && lo.panel[0].pad_rows == 6,
+                  "35 to 55: from 32 in six rows");
+  daw_project_free(p);
+}
+
+static void touch(const char *dir, const char *name) {
+  char p[512];
+  snprintf(p, sizeof p, "%s/%s", dir, name);
+  FILE *f = fopen(p, "w");
+  if (f) {
+    fclose(f);
+  }
+}
+
+static void test_browser(void) {
+  char dir[] = "/tmp/daw-browse-XXXXXX";
+  if (!mkdtemp(dir)) {
+    return;
+  }
+  char p[512];
+  snprintf(p, sizeof p, "%s/Kits", dir);
+  mkdir(p, 0755);
+  snprintf(p, sizeof p, "%s/b dir", dir);
+  mkdir(p, 0755);
+  touch(dir, "z.wav");
+  touch(dir, "A.SFZ");
+  touch(dir, "Mid.flac");
+  touch(dir, ".hidden.wav");
+  touch(dir, "notes.txt");
+  DAW_BROWSER b;
+  daw_browser_init(&b);
+  int places = b.n_places;
+  DAW_TEST_ASSERT(daw_browser_add_place(&b, "Test", dir) &&
+                      !daw_browser_add_place(&b, "Nope", "/no/such/dir") &&
+                      b.n == (size_t)places + 1 && !b.path[0] &&
+                      b.e[b.n - 1].kind == DAW_BROWSER_PLACE,
+                  "the places: home's, then one added (a missing one not)");
+  b.cursor = (int)b.n - 1;
+  char buf[4096];
+  DAW_TEST_ASSERT(daw_browser_enter(&b, buf, sizeof buf) == 1 &&
+                      !strcmp(b.path, dir) && b.n == 6,
+                  "Enter on a place: its folder, six entries (%zu)", b.n);
+  const char *want[] = {"..", "b dir", "Kits", "A.SFZ", "Mid.flac", "z.wav"};
+  const DAW_BROWSER_KIND kinds[] = {DAW_BROWSER_UP,    DAW_BROWSER_DIR,
+                                    DAW_BROWSER_DIR,   DAW_BROWSER_SFZ,
+                                    DAW_BROWSER_AUDIO, DAW_BROWSER_AUDIO};
+  int order = b.n == 6;
+  for (size_t i = 0; order && i < 6; i++) {
+    order = !strcmp(b.e[i].name, want[i]) && b.e[i].kind == kinds[i];
+  }
+  DAW_TEST_ASSERT(order, "\"..\", folders, then the SFZ and audio files by "
+                         "name ignoring case; hidden and other files left out");
+  b.cursor = 2;
+  DAW_TEST_ASSERT(daw_browser_enter(&b, buf, sizeof buf) == 1 && b.n == 1,
+                  "into Kits: only \"..\" there");
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(!strcmp(b.path, dir) && b.cursor == 2,
+                  "up again: the cursor on Kits, where it came from");
+  b.cursor = 5;
+  int k = daw_browser_enter(&b, buf, sizeof buf);
+  snprintf(p, sizeof p, "%s/z.wav", dir);
+  DAW_TEST_ASSERT(k == 0 && !strcmp(buf, p) &&
+                      daw_browser_selected(&b, buf, sizeof buf) ==
+                          DAW_BROWSER_AUDIO,
+                  "Enter on a file: left to the caller, its full path");
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(!b.path[0] && b.cursor == places,
+                  "up from a place's folder: the places, on that place");
+  /* the cursor in view: 3 rows of 6 */
+  daw_browser_open(&b, dir, NULL);
+  daw_browser_move(&b, 4, 3);
+  DAW_TEST_ASSERT(b.cursor == 4 && b.scroll == 2,
+                  "down 4 in 3 rows: scrolled 2");
+  daw_browser_move(&b, 100, 3);
+  DAW_TEST_ASSERT(b.cursor == 5 && b.scroll == 3, "past the end: on the last");
+  daw_browser_move(&b, -100, 3);
+  DAW_TEST_ASSERT(b.cursor == 0 && b.scroll == 0, "past the top: the first");
+  DAW_TEST_ASSERT(!daw_browser_open(&b, "/no/such/dir", NULL) &&
+                      !strcmp(b.path, dir),
+                  "a folder that won't open: the list stays");
+  daw_browser_free(&b);
+  char cmd[600];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+  if (system(cmd) != 0) {
+    printf("left %s\n", dir);
+  }
+}
+
 int main(void) {
   test_keys();
   test_layout();
@@ -319,5 +443,7 @@ int main(void) {
   test_mixer();
   test_knob_moves();
   test_help();
+  test_browser();
+  test_pads();
   return daw_test_summary();
 }

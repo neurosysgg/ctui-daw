@@ -55,6 +55,12 @@ DAW_ENGINE *daw_engine_new(uint32_t rate);
 /* after the driver stopped calling daw_engine_process */
 void daw_engine_free(DAW_ENGINE *e);
 
+/* the host's services the next songs' instances get (stream.h's
+ * DAW_HOST: the streaming slots), before the first install; NULL none.
+ * It outlives the engine. */
+struct DAW_HOST;
+void daw_engine_set_host(DAW_ENGINE *e, const struct DAW_HOST *host);
+
 /* the project as the song to play next; 0 with the reason in err (a
  * rate other than the engine's, out of memory, the ring full) */
 int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
@@ -75,6 +81,18 @@ int daw_engine_metronome(DAW_ENGINE *e, int on);
  * is built from it). */
 int daw_engine_param(DAW_ENGINE *e, uint32_t device_id, uint32_t index,
                      float value);
+/* a sound played beside the song, the browser's preview: frames
+ * (malloc'd, interleaved, 1 or 2 channels) at rate, played once at its
+ * own pitch. The engine's from the call (the struct too, malloc'd) until
+ * it hands it back -- replaced, stopped or done -- and
+ * daw_engine_collect frees it. NULL stops the one playing. 0 when the
+ * command ring is full (p freed then). */
+typedef struct {
+  float *frames;
+  uint32_t frame_count, rate, channels;
+} DAW_PREVIEW;
+int daw_engine_preview(DAW_ENGINE *e, DAW_PREVIEW *p);
+
 /* a note played live on a track (its id), at the next cycle's start */
 int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev);
 

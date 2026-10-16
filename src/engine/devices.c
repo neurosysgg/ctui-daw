@@ -13,6 +13,7 @@
 #include "svf.h"
 
 #include "model.h"
+#include "sampler_device.h"
 #include "synth.h"
 
 /* The built-in devices: c-µdsp's blocks behind the device ABI. The
@@ -96,6 +97,11 @@ static void voice_set(void *st, uint32_t id, float x) {
 
 static void voice_note(void *st, const DAW_NOTE_EVENT *ev) {
   VOICE *v = st;
+  if (ev->on == DAW_NOTE_CHOKE) {
+    v->env.target = 0.0f;
+    v->note = -1;
+    return;
+  }
   if (!ev->on) {
     if (ev->pitch == v->note) {
       v->env.target = 0.0f;
@@ -475,6 +481,11 @@ static const DAW_DEVICE_TYPE INSTRUMENT_RACK = {.id = DAW_INSTRUMENT_RACK,
                                                 .role = DAW_ROLE_RACK,
                                                 .n_params = N(RACK_PARAMS),
                                                 .params = RACK_PARAMS};
+static const DAW_DEVICE_TYPE DRUM_RACK = {.id = DAW_DRUM_RACK,
+                                          .name = "Drum Rack",
+                                          .role = DAW_ROLE_RACK,
+                                          .n_params = N(RACK_PARAMS),
+                                          .params = RACK_PARAMS};
 static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
                                             .name = "Audio Effect Rack",
                                             .role = DAW_ROLE_RACK,
@@ -482,8 +493,9 @@ static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
                                             .params = RACK_PARAMS};
 
 static const DAW_DEVICE_TYPE *const TYPES[] = {
-    &VOICE_TYPE, &GAIN_TYPE,      &SVF_TYPE,        &DELAY_TYPE,
-    &CLIP_TYPE,  &daw_synth_type, &INSTRUMENT_RACK, &EFFECT_RACK,
+    &VOICE_TYPE, &GAIN_TYPE,      &SVF_TYPE,         &DELAY_TYPE,
+    &CLIP_TYPE,  &daw_synth_type, &daw_sampler_type, &INSTRUMENT_RACK,
+    &DRUM_RACK,  &EFFECT_RACK,
 };
 
 const DAW_DEVICE_TYPE *daw_device_type(const char *id) {

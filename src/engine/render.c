@@ -1,15 +1,24 @@
 #include "render.h"
 
+#include "stream.h"
+
 #include <string.h>
 
 int daw_render_open(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
                     char *err, size_t errlen) {
+  return daw_render_open_host(r, p, tail_ms, NULL, err, errlen);
+}
+
+int daw_render_open_host(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
+                         const struct DAW_HOST *host, char *err,
+                         size_t errlen) {
   memset(r, 0, sizeof(*r));
+  r->host = host;
   r->score = daw_score_build(p, err, errlen);
   if (!r->score) {
     return 0;
   }
-  r->plan = daw_plan_build(p, NULL, err, errlen);
+  r->plan = daw_plan_build_host(p, NULL, host, err, errlen);
   if (!r->plan) {
     daw_render_close(r);
     return 0;
@@ -43,6 +52,9 @@ size_t daw_render_next(DAW_RENDER *r, float *out, size_t max) {
     }
     if (seg > DAW_MAX_BLOCK) {
       seg = DAW_MAX_BLOCK;
+    }
+    if (r->host && r->host->pump) {
+      r->host->pump(r->host->pump_user);
     }
     DAW_TRANSPORT tr;
     daw_transport_at(&tr, &s->tempo, r->rate, r->pos, 1);

@@ -1,0 +1,21 @@
+#ifndef DAW_SAMPLE_LOAD_H
+#define DAW_SAMPLE_LOAD_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "engine/model.h"
+
+/* the frames of a sample kept in memory before the rest streams: ~1.4 s
+ * at 48 kHz (a piano of 88 notes in ~46 MB of floats, not ~500) */
+#define DAW_SAMPLE_HEAD 65536
+
+/* path's sample in p: the one already read (the same path), else read
+ * now (src/io/audio.c: its first head frames, 0 whole; one longer than
+ * that is streamed past its head, engine/stream.h -- unless it has a
+ * loop of its own, read whole to go round in memory), its smpl chunk's
+ * root and loop with it. NULL with the reason in err. */
+DAW_SAMPLE *daw_sample_load(DAW_PROJECT *p, const char *path, uint64_t head,
+                            char *err, size_t errlen);
+
+#endif

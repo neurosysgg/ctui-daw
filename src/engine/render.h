@@ -21,11 +21,16 @@ typedef struct {
   size_t next;
   uint32_t rate;
   int64_t pos, song_end, end; /* frames */
+  const struct DAW_HOST *host;
 } DAW_RENDER;
 
 /* 0 and the reason in err on failure */
 int daw_render_open(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
                     char *err, size_t errlen);
+/* the same with the host's services (stream.h: streamed samples, its
+ * pump run before every block); host outlives the render */
+int daw_render_open_host(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
+                         const struct DAW_HOST *host, char *err, size_t errlen);
 void daw_render_close(DAW_RENDER *r);
 
 /* the next frames, up to max (any size), into out (interleaved stereo);

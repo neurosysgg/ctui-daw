@@ -9,7 +9,7 @@ d2e built: the sampler (`daw.sampler` over SFZ-model keymaps), SFZ and
 folder imports (YIN for roots, GM notes for kits), streaming from disk,
 the drum rack, the browser pane with previews, ctui-mus's decoders
 (Vorbis in WAV for FL's packs); HISTORY.md session 6. Committed
-(ctui-daw aeab024, vendor/c-µdsp a1951ac -- c-µdsp not pushed yet).
+(ctui-daw aeab024, vendor/c-µdsp a1951ac, pushed).
 Tried by the user: "confirmed working".
 
 ## Next session: d2f -- the effects
@@ -24,11 +24,27 @@ What exists to start from: c-µdsp's svf.c / zdf.c (filters), delay.c
 (a feedback delay, its ring the caller's), shape.c (soft clip),
 ballistics.c / analyze.c (levels: a compressor's detector), r128.c; the
 built-in udsp.svf / udsp.delay devices (devices.c) are the shape to
-follow. Worth deciding with the user first: which order (a channel
-strip -- EQ, compressor -- before the spatial ones?), the EQ's shape (a
-parametric with N bands, Ableton's EQ Eight), the reverb's kind (an
-FDN, a plate), and whether effects get a sidechain input now (the
-compressor's; the device ABI has one buffer in place). Then d2g
+follow. The user's calls (end of session 6 / ctui-wm 224):
+
+1. **The channel strip first**: EQ, then the compressor (limiter, gate),
+   then delay, chorus, saturation, reverb.
+2. **The EQ a parametric of N bands**, Ableton's EQ Eight.
+3. **The reverb an FDN** for now; a plate later.
+4. **A sidechain now, by expanding the ABI to n buffers** -- check how
+   VST3 does it and get reasonably close. What to verify against the
+   SDK first: ProcessData's `inputs` / `outputs` arrays of
+   AudioBusBuffers (numChannels, silenceFlags, channelBuffers32), one
+   per bus; buses declared by the component (kMain / kAux,
+   addAudioInput / addAudioOutput; the host's setBusArrangements,
+   activateBus -- a sidechain is an aux input, off until activated);
+   in-place processing only allowed, never assumed. Here: a type's
+   buses (count, channels, main / aux), DAW_PROCESS's inputs /
+   outputs, the plan routing a track's (or a rack chain's) output into
+   another device's aux input (Ableton's "Sidechain: Audio From"); the
+   built-in devices keep working through their main bus. Interleaved
+   stereo stays inside (c-µdsp's kernels); a VST3 bridge copies.
+
+Then d2g
 (macros, presets, MIDI learn).
 
 ## Open

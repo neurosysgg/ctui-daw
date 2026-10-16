@@ -513,6 +513,22 @@ int daw_plan_param(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
   return 1;
 }
 
+void daw_plan_controller(DAW_PLAN *pl, size_t track, uint32_t controller,
+                         float value) {
+  for (size_t i = 0; i < pl->n_targets; i++) {
+    const TARGET *t = &pl->targets[i];
+    INST *in = &pl->inst[t->inst];
+    int k = t->track == track && in->type->midi_param
+                ? in->type->midi_param(controller)
+                : -1;
+    /* an instrument behind several zones of one track: the same change */
+    if (k >= 0 && (uint32_t)k < in->type->n_params) {
+      queue_param(pl, in, (uint32_t)k,
+                  daw_param_clamp(&in->type->params[k], value));
+    }
+  }
+}
+
 void daw_plan_shadow(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
                      float value) {
   INST *in = find(pl, device_id);

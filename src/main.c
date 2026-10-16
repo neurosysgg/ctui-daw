@@ -374,9 +374,8 @@ static int cmd_play(int argc, char **argv) {
 
 /* --- the screen ------------------------------------------------------- */
 
-/* what the screen opens without a song: a synth track (an oscillator
- * through a filter, a delay and a gain with its pan) and a rack layering
- * two chains */
+/* what the screen opens without a song: a synth track (the synth into a
+ * delay) and a rack layering two chains of tracker voices */
 static DAW_PROJECT *starter(void) {
   DAW_PROJECT *p = daw_project_new(48000);
   if (!p) {
@@ -389,14 +388,9 @@ static DAW_PROJECT *starter(void) {
     return NULL;
   }
   t->chain.mixer.volume = 0.5f;
-  DAW_DEVICE *d = daw_chain_add(&t->chain, "utrk.voice");
-  daw_device_set(d, "wave", 2.0f); /* saw */
-  d = daw_chain_add(&t->chain, "udsp.svf");
-  daw_device_set(d, "cutoff", 1200.0f);
-  daw_device_set(d, "res", 0.5f);
-  d = daw_chain_add(&t->chain, "udsp.delay");
-  daw_device_set(d, "mix", 0.25f);
-  daw_chain_add(&t->chain, "utrk.gain");
+  daw_chain_add(&t->chain, "daw.synth");
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "udsp.delay");
+  daw_device_set(d, "mix", 0.2f);
 
   l->chain.mixer.volume = 0.4f;
   DAW_DEVICE *rack = daw_chain_add(&l->chain, DAW_INSTRUMENT_RACK);

@@ -14,20 +14,21 @@
  * live through the engine. */
 
 static const char *const MODES[] = {"low", "high", "band"};
-static const DAW_PARAM_INFO CUTOFF = {
-    1, "cutoff", "Hz", 20.0f, 18000.0f, 1000.0f, DAW_SCALE_LOG, NULL, 0};
+static const DAW_PARAM_INFO CUTOFF = {1,        "cutoff", "Hz",          20.0f,
+                                      18000.0f, 1000.0f,  DAW_SCALE_LOG, NULL,
+                                      0,        0,        NULL};
 static const DAW_PARAM_INFO MIX = {
-    2, "mix", "", 0.0f, 1.0f, 0.5f, DAW_SCALE_LINEAR, NULL, 0};
-static const DAW_PARAM_INFO MODE = {3,    "mode",         "",    0.0f, 2.0f,
-                                    0.0f, DAW_SCALE_LIST, MODES, 0};
-static const DAW_PARAM_INFO TIME = {4,      "time",        "ms", 1.0f, 2000.0f,
-                                    250.0f, DAW_SCALE_LOG, NULL, 0};
-static const DAW_PARAM_INFO GAIN = {5,    "gain",           "dB", -60.0f, 12.0f,
-                                    0.0f, DAW_SCALE_LINEAR, NULL, 0};
-static const DAW_PARAM_INFO ROOT = {6,     "root",        "",   0.0f, 127.0f,
-                                    60.0f, DAW_SCALE_INT, NULL, 0};
-static const DAW_PARAM_INFO LOOP = {7,    "loop",           "",   0.0f, 1.0f,
-                                    0.0f, DAW_SCALE_TOGGLE, NULL, 0};
+    2, "mix", "", 0.0f, 1.0f, 0.5f, DAW_SCALE_LINEAR, NULL, 0, 0, NULL};
+static const DAW_PARAM_INFO MODE = {
+    3, "mode", "", 0.0f, 2.0f, 0.0f, DAW_SCALE_LIST, MODES, 0, 0, NULL};
+static const DAW_PARAM_INFO TIME = {
+    4, "time", "ms", 1.0f, 2000.0f, 250.0f, DAW_SCALE_LOG, NULL, 0, 0, NULL};
+static const DAW_PARAM_INFO GAIN = {
+    5, "gain", "dB", -60.0f, 12.0f, 0.0f, DAW_SCALE_LINEAR, NULL, 0, 0, NULL};
+static const DAW_PARAM_INFO ROOT = {
+    6, "root", "", 0.0f, 127.0f, 60.0f, DAW_SCALE_INT, NULL, 0, 0, NULL};
+static const DAW_PARAM_INFO LOOP = {
+    7, "loop", "", 0.0f, 1.0f, 0.0f, DAW_SCALE_TOGGLE, NULL, 0, 0, NULL};
 
 static void test_norm(void) {
   DAW_TEST_ASSERT(daw_param_to_norm(&MIX, 0.25f) == 0.25 &&

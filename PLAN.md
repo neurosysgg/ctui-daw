@@ -3,35 +3,56 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-16, session 3 = ctui-wm session 222)
+## State (2026-10-16, session 4 = ctui-wm session 223)
 
-d2b built (the screen: ctui's KNOB and fader, kitty's key releases, the
-chain, racks, the mixer, the computer keyboard) and d2c (MIDI in: a
-PipeWire MIDI port linking itself to the system's keyboards, notes at
-their frames into the selected track, sustain, all-notes-off, MIDI 1.0
-and UMP), HISTORY.md session 3; `vendor/ctui` on ctui 4d89722 (its
-KNOB, the fader, the key events).
+d2d built: the synth (`daw.synth`: 16 voices / mono / legato, glide,
+FM, the ZDF filter, two envelopes, two LFOs, a four-slot matrix; bend,
+mod wheel and pressure from MIDI as its parameters), its DSP in c-µdsp
+(lfo, adsr, zdf, FM, udsp_exp2; c-µdsp d1140c3), the panel's groups;
+HISTORY.md session 4. Tried by ear by the user ("a lot of fun with the
+classic dual sine FM sound").
 
-## Next: d2d -- the synth
+## Next: a help menu, then d2e -- the sampler and the drum rack
 
-ctui-wm's notes/daw.md "The user's calls (session 216, d2)": voices
-(allocation, stealing, mono / legato, glide), ADSR, LFOs, the SVF, 2-op
-FM, a small modulation matrix; its DSP blocks in c-µdsp. Pitch bend and
-pressure (MIDI in carries them now) are its to take. Then d2e (sampler,
-drum rack), d2f (effects), d2g (macros, presets, MIDI learn).
+**A help menu ala ctui-mus** (the user's ask, session 4): `?` opens a
+popup listing the keys by section, in two columns, closed by Esc or `?`
+-- ctui-mus's `src/config/keyhelp.c` (`mus_keyhelp_lines`, sections as
+header lines; `mus_keyhelp_split` evening the columns) shown through its
+modal (`src/gui/widgets/modal.c`, `help_title` "KEYS"). Here the lines
+would come from the screen's own keys (src/ui/keys.c's keyboard, the
+transport, knobs, tracks, racks), headless-testable in src/ui/ like
+keys.c and layout.c; the one-line help row at the bottom can then
+shrink to "? help". Whether ctui's dialog serves as the popup or ctui-mus's modal
+is worth promoting to ctui: decide when building it.
+
+Then d2e, ctui-wm's notes/daw.md "The user's calls (session 216, d2)":
+the multi-sample sampler (key / velocity zones, streaming long samples
+from disk), the drum rack (the sampler with one-shot zones, pads). Then
+d2f (effects), d2g (macros, presets, MIDI learn).
 
 ## Open
 
 - MIDI in (d2c's leftovers): every channel of every keyboard plays the
   selected track (Ableton's "All Channels", no arm or per-track input
-  yet); controllers reach the screen but move nothing (MIDI learn comes
-  with macros, d2g); bend and pressure go nowhere until the synth (d2d);
+  yet); controllers other than an instrument's own (the synth's bend,
+  mod wheel, pressure) move nothing (MIDI learn comes with macros, d2g);
+  poly pressure isn't routed (no event for it, no keyboard here sends
+  it);
   stop and locate end live notes too (they share the held set); a note
   lands a cycle late when the graph runs the MIDI filter after the
   stream (same offsets: steady, not jittery); no MIDI clock, no
   recording (d4). The screen's MIDI path itself is checked on the
   private PipeWire through the driver (`make test-pw`), not the screen.
 
+- The synth (d2d's leftovers): its LFOs are global (a per-voice LFO
+  for vibrato that starts with each note: later); no unison / spread
+  (voices are mono, the device's output centred); osc 1's PolyBLEP
+  assumes the unmodulated rate, so a saw or square under FM aliases
+  somewhat; the voices run one after another (~1 % of a core at 16
+  with FM: their lanes in a vector can wait); the controllers'
+  parameters aren't smoothed by the controller's own rate (20 ms like
+  a knob); no presets until d2g; the panel is wide (20 columns at
+  three rows: it scrolls).
 - The screen (d2b's leftovers): no screens case yet (ctui's C harness,
   as ctui-wm's tools/screens: the starter project, a rack shown, the
   text fallback); devices can't be added, removed or moved from it (a

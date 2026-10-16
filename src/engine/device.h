@@ -20,6 +20,10 @@
  *   normalizedParamToPlain / plainParam-  daw_param_to_norm / from_norm,
  *     ToNormalized, getParamStringByValue   daw_param_text / daw_param_parse
  *   getLatencySamples, getTailSamples     latency(), tail()
+ *   UnitInfo (a parameter's unitId)       groups, DAW_PARAM_INFO.group
+ *   ParameterInfo::shortTitle             DAW_PARAM_INFO.short_name
+ *   IMidiMapping (controllers,            midi_param(): a CC, pressure or
+ *     kAfterTouch, kPitchBend -> params)    bend moves a hidden parameter
  *
  * Differences: values inside are plain (Hz, ms), normalized only at the
  * edge (a VST3 bridge, a knob's travel); buffers are interleaved stereo
@@ -66,6 +70,8 @@ typedef struct {
   DAW_SCALE scale;
   const char *const *labels; /* DAW_SCALE_LIST */
   uint32_t flags;
+  uint32_t group;         /* its section on the panel: the type's groups[] */
+  const char *short_name; /* what its knob shows (7 cells); NULL: name */
 } DAW_PARAM_INFO;
 
 typedef struct {
@@ -129,9 +135,22 @@ typedef struct {
    * stops (DAW_TAIL_FOREVER: a looping sampler); NULL is 0 */
   uint32_t (*latency)(const void *st);
   uint32_t (*tail)(const void *st);
+  /* the panel's sections, named, by DAW_PARAM_INFO.group; NULL: one */
+  const char *const *groups;
+  uint32_t n_groups;
+  /* the parameter (an index) a MIDI controller moves -- 0-127 a CC,
+   * DAW_CTL_PRESSURE, DAW_CTL_BEND -- or -1; NULL: none. The engine
+   * turns live controllers into those parameters' changes, as a VST3
+   * host does through IMidiMapping */
+  int (*midi_param)(uint32_t controller);
 } DAW_DEVICE_TYPE;
 
 #define DAW_TAIL_FOREVER UINT32_MAX
+
+/* VST3's controller numbers past the CCs: channel pressure (plain 0..1)
+ * and pitch bend (-1..1) */
+#define DAW_CTL_PRESSURE 128
+#define DAW_CTL_BEND 129
 
 /* the built-in devices (devices.c); NULL for an unknown id */
 const DAW_DEVICE_TYPE *daw_device_type(const char *id);

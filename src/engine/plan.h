@@ -46,6 +46,12 @@ void daw_plan_start(DAW_PLAN *pl);
  * next process (the render cuts its blocks at notes) */
 void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev);
 
+/* realtime: a MIDI controller (device.h's numbering) for track's
+ * instruments, as the parameter change each one maps it to (midi_param),
+ * at the start of the next process */
+void daw_plan_controller(DAW_PLAN *pl, size_t track, uint32_t controller,
+                         float value);
+
 /* realtime: a parameter's new plain value (clamped) for a device (its
  * id), at the start of the next process; 0 if it isn't in the plan */
 int daw_plan_param(DAW_PLAN *pl, uint32_t device_id, uint32_t index,

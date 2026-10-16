@@ -7,7 +7,8 @@
  * it, the suites check it). Devices side by side, left to right, each a
  * framed panel of knob slots -- DAW_UI_SLOT_W x DAW_UI_SLOT_H cells: the
  * name, the knob (two rows), its value -- in up to knob_rows rows, as
- * many columns as that takes. A rack is Ableton's: its chain list (a row
+ * many columns as that takes, a new column for each of the type's
+ * groups. A rack is Ableton's: its chain list (a row
  * each: the name, M and S) and its own knobs (the selector), then the
  * devices of the chain it shows inside its frame, racks in racks the same
  * way. Coordinates are cells of the chain area, from its top left. */
@@ -17,6 +18,7 @@
 #define DAW_UI_LIST_W 14 /* a rack's chain list, inside its frame */
 #define DAW_UI_PANELS 64
 #define DAW_UI_SLOTS 512
+#define DAW_UI_GROUPS 16 /* a panel's named sections */
 
 typedef struct {
   DAW_DEVICE *dev; /* NULL: the chain's mixer (mixer) */
@@ -28,6 +30,14 @@ typedef struct {
   DAW_CHAIN *shown;
   int chain;
   int own_w;
+  /* a device whose type names groups (VST3's units): where each starts
+   * (its first column, the panel's bottom border naming it) and its
+   * columns; every group starts a column of its own */
+  struct {
+    uint32_t group;
+    int col, w;
+  } groups[DAW_UI_GROUPS];
+  int n_groups;
 } DAW_UI_PANEL;
 
 typedef struct {
@@ -56,6 +66,9 @@ void daw_ui_layout(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int knob_rows,
 /* a mixer's slots' params: volume in dB (-60 is silence), pan */
 enum { DAW_UI_MIXER_VOLUME, DAW_UI_MIXER_PAN };
 extern const DAW_PARAM_INFO daw_ui_mixer_params[2];
+
+/* what a knob shows: the short name, else the name */
+const char *daw_ui_label(const DAW_PARAM_INFO *p);
 
 /* slot i's parameter and its value, a device's or a mixer's */
 const DAW_PARAM_INFO *daw_ui_slot_info(const DAW_UI_LAYOUT *lo, int i);

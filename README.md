@@ -31,7 +31,17 @@ or offline, and a command line:
   chain shown inside the rack's frame), the track's mixer (a fader, a
   pan knob), and the computer keyboard played into the track, a piano
   strip showing what it holds. Without a song it opens a starter
-  project (a synth track, a rack layering two chains).
+  project (the synth into a delay, a rack layering two chains).
+- **The synth** (`daw.synth`, `src/engine/synth.c`): up to 16 voices
+  (stealing the quietest released, then the oldest held) or one, mono
+  or legato, with glide; two oscillators, the first a 2-operator FM
+  carrier; a zero-delay-feedback filter (low, band, high, notch) with
+  its envelope and key tracking; amp and second envelopes; two LFOs,
+  free or synced to the tempo; a four-slot modulation matrix (LFOs, the
+  envelope, velocity, key, mod wheel, pressure -> pitch, osc 2's pitch,
+  FM, cutoff, resonance, amp). Pitch bend, the mod wheel and pressure
+  come from MIDI as its parameters (VST3's way); its DSP is c-µdsp's.
+  The same bits at any block size and on every build.
 - **The model** (`src/engine/model.h`): tracks in arranger order, group
   tracks that sum their children (nesting), a device chain per track
   with a mixer (volume, pan, mute, solo), racks holding parallel chains
@@ -46,7 +56,8 @@ or offline, and a command line:
   processor -- notes and parameter changes at their frames inside
   process(), the transport context, latency and tail -- and a parameter
   model (stable ids, linear / log / list scales, a knob's 0..1, text
-  both ways); devices glide their own parameters.
+  both ways, groups and short names for the panel); devices glide their
+  own parameters; MIDI controllers map to parameters (IMidiMapping).
 - **Time**: a tempo map (steps, a meter per segment) over the same
   exact rationals.
 - **The offline render** (`src/engine/render.h`): start to end plus a
@@ -122,6 +133,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   model.c       the project as edited (the UI side's)
   device.h      the device ABI (instruments, effects; racks)
   devices.c     the built-in devices over c-µdsp
+  synth.c       daw.synth, the polyphonic synth
   plan.c        the model compiled for rendering (instances kept)
   score.c       the notes stamped with their frames
   render.c      the offline transport

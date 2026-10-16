@@ -476,6 +476,15 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   snprintf(name, sizeof name, " %s ", p->dev->type->name);
   area_text(s, c, r0, c0 + 2, name, p->w - 3,
             p->dev->bypass ? &s->dim : &s->text, 0);
+  /* the groups' names in the bottom border, under their columns */
+  for (int g = 0; g < p->n_groups; g++) {
+    uint32_t k = p->groups[g].group;
+    if (k < p->dev->type->n_groups) {
+      snprintf(name, sizeof name, " %s ", p->dev->type->groups[k]);
+      area_text(s, c, r1, p->groups[g].col, name, p->groups[g].w - 1,
+                p->dev->bypass ? &s->dim : &s->text, 0);
+    }
+  }
 }
 
 static void rack_list(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
@@ -551,7 +560,7 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
     fader(s, c, i, focus, off);
     return;
   }
-  area_text(s, c, sl->row, sl->col, pi->name, DAW_UI_SLOT_W,
+  area_text(s, c, sl->row, sl->col, daw_ui_label(pi), DAW_UI_SLOT_W,
             focus ? &s->sel : (off ? &s->dim : &s->text), 1);
   double norm = daw_param_to_norm(pi, slot_value(s, i));
   int kr, kc, kcol = sl->col + (DAW_UI_SLOT_W - KNOB_COLS) / 2;
@@ -659,7 +668,7 @@ static void relayout(SCREEN *s, int rows, int cols) {
   s->area_w = s->area_w < 0 ? 0 : s->area_w;
   s->area_h = s->area_h < 0 ? 0 : s->area_h;
   int knob_rows = (s->area_h - 2) / DAW_UI_SLOT_H;
-  knob_rows = knob_rows < 1 ? 1 : (knob_rows > 2 ? 2 : knob_rows);
+  knob_rows = knob_rows < 1 ? 1 : (knob_rows > 3 ? 3 : knob_rows);
   DAW_TRACK *t = track(s);
   if (t) {
     daw_ui_layout(&s->lo, &t->chain, knob_rows, shown_chain, s, 1);

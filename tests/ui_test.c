@@ -6,6 +6,7 @@
 
 #include "daw_test.h"
 #include "engine/model.h"
+#include "engine/synth.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
 
@@ -208,9 +209,49 @@ static void test_knob_moves(void) {
   DAW_TEST_ASSERT(strcmp(bar, "") == 0, "no room for a glyph: empty");
 }
 
+/* a device naming its groups (the synth): each from a column of its own,
+ * the matrix's slots a column each at three rows, the knobs' short
+ * names */
+static void test_groups(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.synth");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0);
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  const DAW_DEVICE_TYPE *ty = d->type;
+  int ok = pn->n_groups == (int)ty->n_groups, cols = 0;
+  for (int g = 0; ok && g < pn->n_groups; g++) {
+    ok &= pn->groups[g].group == (uint32_t)g &&
+          pn->groups[g].col == 1 + cols * DAW_UI_SLOT_W &&
+          pn->groups[g].w % DAW_UI_SLOT_W == 0;
+    cols += pn->groups[g].w / DAW_UI_SLOT_W;
+  }
+  /* 2 4 2 5 5 4 5 5 12 5 knobs: 1+2+1+2+2+2+2+2+4+2 columns of three */
+  DAW_TEST_ASSERT(ok && cols == 20 && pn->w == 2 + 20 * DAW_UI_SLOT_W,
+                  "ten groups, each from its own column (%d columns)", cols);
+  int src = -1;
+  for (int i = 0; i < lo.n_slots; i++) {
+    src = lo.slot[i].param == SYN_MOD2_SRC ? i : src;
+  }
+  DAW_TEST_ASSERT(src >= 0 && lo.slot[src + 1].col == lo.slot[src].col &&
+                      lo.slot[src + 2].col == lo.slot[src].col &&
+                      lo.slot[src + 2].row ==
+                          lo.slot[src].row + 2 * DAW_UI_SLOT_H &&
+                      lo.slot[src + 3].col == lo.slot[src].col + DAW_UI_SLOT_W,
+                  "a matrix slot down a column: source, target, amount");
+  DAW_TEST_ASSERT(lo.n_slots == SYN_PARAMS - 3,
+                  "the MIDI controllers' parameters hidden");
+  DAW_TEST_ASSERT(!strcmp(daw_ui_label(&ty->params[SYN_ENV2_A]), "attack") &&
+                      !strcmp(daw_ui_label(&ty->params[SYN_CUTOFF]), "cutoff"),
+                  "knobs show the short names");
+  daw_project_free(p);
+}
+
 int main(void) {
   test_keys();
   test_layout();
+  test_groups();
   test_mixer();
   test_knob_moves();
   return daw_test_summary();

@@ -1,0 +1,471 @@
+/* daw.synth (synth.c): its pitch (bend, the second oscillator), voices
+ * (the count, stealing, mono, legato, glide), FM, the filter and its
+ * envelope, a synced LFO through the matrix, the same bits at any block
+ * size, and MIDI's controllers through the engine -- the realtime side
+ * under rt_guard throughout. */
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "daw_test.h"
+#include "engine/engine.h"
+#include "engine/synth.h"
+#include "rt_guard.h"
+
+#define RATE 48000
+#define LEN (RATE * 2)
+
+static const DAW_DEVICE_TYPE *T;
+
+/* test_block_sizes' render (FNV-1a of its floats): a change to the
+ * synth's or c-µdsp's arithmetic that moves it is a bug or says why */
+#define SYNTH_RENDER_HASH 0xd4e610c2b3e8b6d9ull
+
+/* an instance at its defaults, with the overrides (index, value pairs,
+ * ending at -1) set the UI side's way, before it plays */
+static void *synth(const float *set) {
+  DAW_SETUP su = {RATE, DAW_MAX_BLOCK};
+  void *st = calloc(1, T->size(&su));
+  T->init(st, &su, NULL);
+  for (uint32_t i = 0; i < T->n_params; i++) {
+    T->set_param(st, i, T->params[i].def);
+  }
+  for (int i = 0; set && set[i] >= 0.0f; i += 2) {
+    T->set_param(st, (uint32_t)set[i], set[i + 1]);
+  }
+  return st;
+}
+
+/* a plain sine through an open filter, held at full level: what the
+ * pitch tests listen to */
+#define SINE                                                                   \
+  SYN_OSC1_WAVE, 0, SYN_OSC1_LEVEL, 1, SYN_CUTOFF, 20000, SYN_FILTER_ENV, 0,   \
+      SYN_FILTER_KEY, 0, SYN_AMP_S, 1, SYN_VOLUME, 0, SYN_VELOCITY, 0
+
+typedef struct {
+  uint32_t frame; /* from the render's start */
+  int note;       /* -1: a parameter change */
+  float value;    /* the velocity (0: off), or the parameter's value */
+  uint32_t param;
+} EV;
+
+static DAW_TRANSPORT g_tr; /* playing at 120 BPM when g_play */
+static int g_play;
+
+/* frames into out (stereo) in blocks of block, the events at their
+ * frames, under rt_guard */
+static void play(void *st, float *out, uint32_t frames, const EV *ev, int n,
+                 uint32_t block) {
+  DAW_NOTE_AT notes[64];
+  DAW_PARAM_AT params[64];
+  int next = 0;
+  for (uint32_t at = 0; at < frames;) {
+    uint32_t k = frames - at < block ? frames - at : block;
+    uint32_t nn = 0, np = 0;
+    for (; next < n && ev[next].frame < at + k; next++) {
+      uint32_t off = ev[next].frame - at;
+      if (ev[next].note >= 0) {
+        notes[nn++] = (DAW_NOTE_AT){
+            off,
+            {ev[next].value > 0.0f, (uint8_t)ev[next].note, ev[next].value}};
+      } else {
+        params[np++] = (DAW_PARAM_AT){off, ev[next].param, ev[next].value};
+      }
+    }
+    g_tr = (DAW_TRANSPORT){RATE, (uint32_t)g_play, at, at / 24000.0, 120.0, 4};
+    DAW_PROCESS p = {out + 2 * (size_t)at, k, notes, nn, params, np, &g_tr};
+    daw_rt_guarded = 1;
+    T->process(st, &p);
+    daw_rt_guarded = 0;
+    at += k;
+  }
+}
+
+/* the frequency of x's left channel over [from, to): rising zero
+ * crossings, interpolated */
+static double freq(const float *x, uint32_t from, uint32_t to) {
+  double first = -1.0, last = 0.0;
+  int n = 0;
+  for (uint32_t i = from + 1; i < to; i++) {
+    float a = x[2 * (i - 1)], b = x[2 * i];
+    if (a < 0.0f && b >= 0.0f) {
+      double t = (i - 1) + a / (a - b);
+      first = first < 0.0 ? t : first;
+      last = t;
+      n++;
+    }
+  }
+  return n > 1 ? (n - 1) * (double)RATE / (last - first) : 0.0;
+}
+
+static float peak(const float *x, uint32_t from, uint32_t to) {
+  float p = 0.0f;
+  for (uint32_t i = from; i < to; i++) {
+    p = fabsf(x[2 * i]) > p ? fabsf(x[2 * i]) : p;
+  }
+  return p;
+}
+
+static double rms(const float *x, uint32_t from, uint32_t to) {
+  double s = 0.0;
+  for (uint32_t i = from; i < to; i++) {
+    s += (double)x[2 * i] * x[2 * i];
+  }
+  return sqrt(s / (to - from));
+}
+
+/* the amplitude of hz in x over [from, to) (Goertzel) */
+static double tone(const float *x, uint32_t from, uint32_t to, double hz) {
+  const double w = 2.0 * 3.141592653589793 * hz / RATE, c = 2.0 * cos(w);
+  double s1 = 0.0, s2 = 0.0;
+  for (uint32_t i = from; i < to; i++) {
+    double s0 = x[2 * i] + c * s1 - s2;
+    s2 = s1;
+    s1 = s0;
+  }
+  double re = s1 - s2 * cos(w), im = s2 * sin(w);
+  return 2.0 * sqrt(re * re + im * im) / (to - from);
+}
+
+static double hz(double note) { return 440.0 * pow(2.0, (note - 69.0) / 12.0); }
+
+static int near(double a, double b, double cents) {
+  return fabs(1200.0 * log2(a / b)) < cents;
+}
+
+static float *g_x;
+
+static void test_pitch(void) {
+  const float set[] = {SINE, -1};
+  void *st = synth(set);
+  EV ev[] = {{0, 69, 1.0f, 0}};
+  play(st, g_x, RATE / 2, ev, 1, 256);
+  double f = freq(g_x, 4800, RATE / 2);
+  DAW_TEST_ASSERT(near(f, 440.0, 0.1), "A4 sounds at 440 Hz (%.3f)", f);
+  DAW_TEST_ASSERT(fabsf(peak(g_x, 4800, RATE / 2) - 1.0f) < 1e-3f,
+                  "at full level once held");
+  free(st);
+
+  const float down[] = {SINE, SYN_OSC1_LEVEL, 0,  SYN_OSC2_LEVEL,
+                        1,    SYN_OSC2_WAVE,  0,  SYN_OSC2_COARSE,
+                        -12,  SYN_OSC2_FINE,  50, -1};
+  st = synth(down);
+  ev[0].note = 60;
+  play(st, g_x, RATE / 2, ev, 1, 256);
+  f = freq(g_x, 4800, RATE / 2);
+  DAW_TEST_ASSERT(near(f, hz(48.5), 0.1),
+                  "osc 2 alone, an octave and a half semitone down (%.3f)", f);
+  free(st);
+}
+
+static void test_bend(void) {
+  const float set[] = {SINE, -1};
+  void *st = synth(set);
+  EV ev[] = {{0, 69, 1.0f, 0},
+             {9000, -1, 1.0f, SYN_BEND},
+             {30000, -1, -0.5f, SYN_BEND}};
+  play(st, g_x, RATE, ev, 3, 512);
+  double up = freq(g_x, 12000, 29000), down = freq(g_x, 33000, RATE);
+  DAW_TEST_ASSERT(near(up, hz(71), 0.1), "bend up a whole range: +2 (%.2f)",
+                  up);
+  DAW_TEST_ASSERT(near(down, hz(68), 0.1), "half down: -1 (%.2f)", down);
+  free(st);
+  DAW_TEST_ASSERT(T->midi_param(DAW_CTL_BEND) == SYN_BEND &&
+                      T->midi_param(DAW_CTL_PRESSURE) == SYN_PRESSURE &&
+                      T->midi_param(1) == SYN_WHEEL && T->midi_param(7) == -1,
+                  "bend, pressure and the mod wheel map to its parameters");
+}
+
+static int has(const int *notes, uint32_t n, int note) {
+  for (uint32_t i = 0; i < n; i++) {
+    if (notes[i] == note) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void test_voices(void) {
+  const float set[] = {SYN_VOICES, 4, -1};
+  void *st = synth(set);
+  EV ev[8];
+  for (int i = 0; i < 6; i++) {
+    ev[i] = (EV){(uint32_t)i * 100, 60 + i, 0.8f, 0};
+  }
+  ev[6] = (EV){700, 64, 0.5f, 0}; /* struck again: its own voice */
+  play(st, g_x, 1024, ev, 7, 256);
+  int notes[SYNTH_VOICES];
+  uint32_t n = daw_synth_voices(st, notes);
+  DAW_TEST_ASSERT(n == 4 && has(notes, n, 62) && has(notes, n, 63) &&
+                      has(notes, n, 64) && has(notes, n, 65),
+                  "four voices: the two oldest stolen, a restrike kept");
+  EV off[4];
+  for (int i = 0; i < 4; i++) {
+    off[i] = (EV){(uint32_t)i, 62 + i, 0.0f, 0};
+  }
+  play(st, g_x, RATE / 2, off, 4, 256); /* the release is 200 ms */
+  DAW_TEST_ASSERT(daw_synth_voices(st, NULL) == 0 &&
+                      peak(g_x, RATE / 2 - 256, RATE / 2) == 0.0f,
+                  "released: no voices, silence to the bit");
+  free(st);
+
+  /* a released voice goes before a held one */
+  const float two[] = {SYN_VOICES, 2, SYN_AMP_R, 2000, -1};
+  st = synth(two);
+  EV ev2[] = {{0, 60, 1.0f, 0},
+              {10, 61, 1.0f, 0},
+              {300, 60, 0.0f, 0},
+              {600, 62, 1.0f, 0}};
+  play(st, g_x, 1024, ev2, 4, 1024);
+  n = daw_synth_voices(st, notes);
+  DAW_TEST_ASSERT(n == 2 && has(notes, n, 61) && has(notes, n, 62),
+                  "the released note's voice is taken, not the held one's");
+  free(st);
+}
+
+static void test_mono_legato(void) {
+  const float mono[] = {SINE, SYN_MODE, SYN_MODE_MONO, -1};
+  void *st = synth(mono);
+  EV ev[] = {{0, 60, 1.0f, 0},
+             {12000, 64, 1.0f, 0},
+             {24000, 64, 0.0f, 0},
+             {36000, 60, 0.0f, 0}};
+  play(st, g_x, RATE, ev, 4, 256);
+  double a = freq(g_x, 2000, 12000), b = freq(g_x, 14000, 24000),
+         c = freq(g_x, 26000, 36000);
+  DAW_TEST_ASSERT(near(a, hz(60), 0.2) && near(b, hz(64), 0.2) &&
+                      near(c, hz(60), 0.2),
+                  "mono: the latest key, then back to the one still down");
+  DAW_TEST_ASSERT(daw_synth_voices(st, NULL) == 0 &&
+                      peak(g_x, RATE - 100, RATE) == 0.0f,
+                  "one voice, done once both keys are up");
+  free(st);
+
+  /* the envelope again (mono) or not (legato) as an overlapping key goes
+   * down: a decay to 0.5 that a retrigger lifts back to 1 */
+  for (int mode = SYN_MODE_MONO; mode <= SYN_MODE_LEGATO; mode++) {
+    const float set[] = {SINE,      SYN_MODE, (float)mode, SYN_AMP_A, 5,
+                         SYN_AMP_D, 10,       SYN_AMP_S,   0.5f,      -1};
+    st = synth(set);
+    EV e2[] = {{0, 60, 1.0f, 0}, {9600, 67, 1.0f, 0}};
+    play(st, g_x, 14400, e2, 2, 256);
+    float before = peak(g_x, 7200, 9600), after = peak(g_x, 9600, 11000);
+    if (mode == SYN_MODE_MONO) {
+      DAW_TEST_ASSERT(fabsf(before - 0.5f) < 0.01f && after > 0.95f,
+                      "mono retriggers: %.3f -> %.3f", before, after);
+    } else {
+      DAW_TEST_ASSERT(fabsf(after - 0.5f) < 0.01f,
+                      "legato doesn't: %.3f -> %.3f", before, after);
+    }
+    free(st);
+  }
+
+  /* legato's glide: from the held note to the new one in 200 ms */
+  const float glide[] = {SINE, SYN_MODE, SYN_MODE_LEGATO, SYN_GLIDE, 200, -1};
+  st = synth(glide);
+  EV e3[] = {{0, 60, 1.0f, 0}, {9600, 72, 1.0f, 0}};
+  play(st, g_x, RATE, e3, 2, 256);
+  double start = freq(g_x, 9600, 10560), mid = freq(g_x, 13800, 15000),
+         end = freq(g_x, 21000, RATE);
+  DAW_TEST_ASSERT(start < hz(62) && mid > hz(64) && mid < hz(69) &&
+                      near(end, hz(72), 0.2),
+                  "glides 60 -> 72: %.1f, %.1f, then %.1f", start, mid, end);
+  free(st);
+}
+
+static void test_fm(void) {
+  const float plain[] = {SINE, -1};
+  const float fm[] = {SINE, SYN_FM_AMOUNT, 0.3f, SYN_FM_RATIO, 1, -1};
+  EV ev[] = {{0, 57, 1.0f, 0}}; /* 220 Hz */
+  void *st = synth(plain);
+  play(st, g_x, RATE / 2, ev, 1, 256);
+  double h1 = tone(g_x, 4800, RATE / 2, 220.0),
+         h2 = tone(g_x, 4800, RATE / 2, 440.0);
+  free(st);
+  st = synth(fm);
+  play(st, g_x, RATE / 2, ev, 1, 256);
+  double f1 = tone(g_x, 4800, RATE / 2, 220.0),
+         f2 = tone(g_x, 4800, RATE / 2, 440.0),
+         f3 = tone(g_x, 4800, RATE / 2, 660.0);
+  DAW_TEST_ASSERT(h1 > 0.99 && h2 < 1e-3, "no FM: the sine alone (%.3f, %.5f)",
+                  h1, h2);
+  /* index 0.3 * 8 = 2.4 rad; at ratio 1 the lower sidebands fold onto
+   * the upper ones: f is J0 - J2 = 0.0025 - 0.4310, 2f J1 + J3 = 0.5202 +
+   * 0.1981, 3f J2 - J4 = 0.4310 - 0.0643 (Bessel's, |.|) */
+  DAW_TEST_ASSERT(fabs(f1 - 0.4285) < 0.01 && fabs(f2 - 0.7183) < 0.01 &&
+                      fabs(f3 - 0.3667) < 0.01,
+                  "FM 0.3 at ratio 1: the sidebands Bessel's functions give "
+                  "(%.3f %.3f %.3f)",
+                  f1, f2, f3);
+  free(st);
+}
+
+static void test_filter(void) {
+  /* a 110 Hz saw: a low cutoff takes its upper harmonics (12 dB an
+   * octave: its 10th, ~1.9 octaves over 300 Hz, -22 dB or more) */
+  const float open[] = {SINE, SYN_OSC1_WAVE, 2, -1};
+  const float shut[] = {SINE, SYN_OSC1_WAVE, 2, SYN_CUTOFF, 300, -1};
+  EV ev[] = {{0, 45, 1.0f, 0}};
+  void *st = synth(open);
+  play(st, g_x, RATE / 4, ev, 1, 256);
+  double a = tone(g_x, 2400, RATE / 4, 1100.0);
+  free(st);
+  st = synth(shut);
+  play(st, g_x, RATE / 4, ev, 1, 256);
+  double b = tone(g_x, 2400, RATE / 4, 1100.0);
+  DAW_TEST_ASSERT(a > 0.04 && b < a / 12,
+                  "the 10th harmonic, open %.4f, at 300 Hz %.5f", a, b);
+  free(st);
+
+  /* its envelope: five octaves up at the attack, back down in 100 ms */
+  const float env[] = {SINE, SYN_OSC1_WAVE,
+                       2,    SYN_CUTOFF,
+                       200,  SYN_FILTER_ENV,
+                       1,    SYN_ENV2_A,
+                       0.5f, SYN_ENV2_D,
+                       100,  SYN_ENV2_S,
+                       0,    -1};
+  st = synth(env);
+  play(st, g_x, RATE / 2, ev, 1, 256);
+  double early = tone(g_x, 240, 1200, 1100.0),
+         late = tone(g_x, 12000, 16800, 1100.0);
+  DAW_TEST_ASSERT(early > 5 * late,
+                  "bright at the start, dark after (%.4f %.5f)", early, late);
+  free(st);
+}
+
+/* LFO 1 as a square, synced to a quarter note at 120 BPM, gating the amp
+ * through the matrix: silent the first half of each beat, loud the
+ * second */
+static void test_lfo_sync(void) {
+  const float set[] = {SINE,
+                       SYN_LFO1_SHAPE,
+                       4,
+                       SYN_LFO1_SYNC,
+                       1,
+                       SYN_LFO1_DIV,
+                       3,
+                       SYN_MOD1_SRC,
+                       SYN_SRC_LFO1,
+                       SYN_MOD1_DST,
+                       SYN_DST_AMP,
+                       SYN_MOD1_AMT,
+                       -1,
+                       -1};
+  void *st = synth(set);
+  EV ev[] = {{0, 69, 1.0f, 0}};
+  g_play = 1;
+  play(st, g_x, RATE, ev, 1, 256);
+  g_play = 0;
+  double q1 = rms(g_x, 1000, 11000), q2 = rms(g_x, 13000, 23000),
+         q3 = rms(g_x, 25000, 35000), q4 = rms(g_x, 37000, 47000);
+  DAW_TEST_ASSERT(q1 < 1e-3 && q3 < 1e-3 && q2 > 1.0 && q4 > 1.0,
+                  "on the beat's grid: %.4f %.3f %.4f %.3f", q1, q2, q3, q4);
+  free(st);
+}
+
+/* everything moving -- poly notes at odd frames, FM, glide, an LFO, a
+ * filter envelope, knobs turned -- the same bits in any blocks */
+static void test_block_sizes(void) {
+  const float set[] = {
+      SYN_FM_AMOUNT, 0.2f,         SYN_GLIDE, 50,      SYN_OSC2_LEVEL,
+      0.5f,          SYN_MOD1_AMT, 0.1f,      SYN_RES, 0.7f,
+      SYN_AMP_R,     40,           -1};
+  EV ev[] = {{0, 60, 0.9f, 0},
+             {333, 64, 0.7f, 0},
+             {1001, -1, 400.0f, SYN_CUTOFF},
+             {2500, 67, 0.5f, 0},
+             {4100, 60, 0.0f, 0},
+             {5000, -1, 0.5f, SYN_BEND},
+             {7777, -1, 0.0f, SYN_FM_AMOUNT},
+             {9000, 64, 0.0f, 0},
+             {9001, 67, 0.0f, 0},
+             {12345, 48, 1.0f, 0}};
+  static const uint32_t BLOCKS[] = {1024, 256, 37, 1};
+  static float ref[2 * 16384];
+  int same = 1;
+  for (size_t b = 0; b < 4; b++) {
+    void *st = synth(set);
+    play(st, b ? g_x : ref, 16384, ev, 10, BLOCKS[b]);
+    if (b) {
+      same &= memcmp(g_x, ref, sizeof ref) == 0;
+    }
+    free(st);
+  }
+  DAW_TEST_ASSERT(same && rms(ref, 0, 16384) > 0.01,
+                  "1024, 256, 37 and 1-frame blocks: the same bits");
+  /* and on every build (gcc, clang, SSE2, AVX2): the render pinned */
+  uint64_t h = 0xcbf29ce484222325ull;
+  const unsigned char *b = (const unsigned char *)ref;
+  for (size_t i = 0; i < sizeof ref; i++) {
+    h = (h ^ b[i]) * 0x100000001b3ull;
+  }
+  DAW_TEST_ASSERT(h == SYNTH_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h);
+}
+
+/* through the engine: live MIDI's bend and mod wheel reach the synth on
+ * the MIDI track as its parameters */
+static void test_engine_controllers(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "synth", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.synth");
+  const float set[] = {SINE, SYN_MOD2_AMT, 0.5f, -1}; /* wheel -> +12 st */
+  for (int i = 0; set[i] >= 0.0f; i += 2) {
+    d->params[(int)set[i]] = set[i + 1];
+  }
+  d->params[SYN_MOD2_DST] = SYN_DST_PITCH;
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_midi_track(e, t->id);
+  int before = atomic_load(&daw_rt_violations);
+  DAW_MIDI_EVENT ev[] = {{10, DAW_MIDI_NOTE_ON, 0, 69, 1.0f},
+                         {0, DAW_MIDI_BEND, 0, 0, 1.0f},
+                         {0, DAW_MIDI_CC, 0, 1, 1.0f}};
+  uint32_t at = 0;
+  for (int c = 0; c < 3; c++) {
+    daw_rt_guarded = 1;
+    daw_engine_midi(e, &ev[c], 1);
+    daw_engine_process(e, g_x + 2 * at, 12000);
+    daw_rt_guarded = 0;
+    at += 12000;
+  }
+  double plain = freq(g_x, 2400, 12000), bent = freq(g_x, 14400, 24000),
+         wheel = freq(g_x, 26400, 36000);
+  DAW_TEST_ASSERT(near(plain, 440.0, 0.2) && near(bent, hz(71), 0.2) &&
+                      near(wheel, hz(83), 0.2),
+                  "a note, bent +2, the wheel +12 more: %.1f %.1f %.1f", plain,
+                  bent, wheel);
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "no allocation or lock on the realtime side");
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
+int main(void) {
+  T = daw_device_type("daw.synth");
+  g_x = calloc(2 * (size_t)LEN, sizeof(float));
+  DAW_TEST_ASSERT(T && T->n_groups == 10 && T->n_params == SYN_PARAMS,
+                  "daw.synth is a built-in, its parameters in ten groups");
+  int ids = 1;
+  for (uint32_t i = 0; i < T->n_params; i++) {
+    ids &= T->params[i].id == i + 1 && T->params[i].group < T->n_groups &&
+           (int)daw_param_index(T, T->params[i].name) == (int)i;
+  }
+  DAW_TEST_ASSERT(ids, "ids 1.., names unique, every group named");
+  test_pitch();
+  test_bend();
+  test_voices();
+  test_mono_legato();
+  test_fm();
+  test_filter();
+  test_lfo_sync();
+  test_block_sizes();
+  test_engine_controllers();
+  int before = atomic_load(&daw_rt_violations);
+  DAW_TEST_ASSERT(before == 0, "the device's own process(): nothing either");
+  free(g_x);
+  return daw_test_summary();
+}

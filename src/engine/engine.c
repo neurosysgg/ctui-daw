@@ -520,6 +520,14 @@ static void bit_set(uint64_t *set, uint8_t pitch, int on) {
   set[pitch >> 6] = on ? set[pitch >> 6] | b : set[pitch >> 6] & ~b;
 }
 
+/* a live controller to the MIDI track's instruments */
+static void controller(DAW_ENGINE *e, uint32_t ctl, float value) {
+  size_t t;
+  if (e->song && track_index(e->song, e->midi_track, &t)) {
+    daw_plan_controller(e->song->plan, t, ctl, value);
+  }
+}
+
 /* a live note off, to the track its note on went to */
 static void live_off(DAW_ENGINE *e, uint8_t pitch) {
   size_t t;
@@ -581,7 +589,15 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
     } else if (ev->data1 == DAW_MIDI_CC_ALL_NOTES_OFF ||
                ev->data1 == DAW_MIDI_CC_ALL_SOUND_OFF) {
       live_all_off(e);
+    } else {
+      controller(e, ev->data1, ev->value);
     }
+    break;
+  case DAW_MIDI_PRESSURE:
+    controller(e, DAW_CTL_PRESSURE, ev->value);
+    break;
+  case DAW_MIDI_BEND:
+    controller(e, DAW_CTL_BEND, ev->value);
     break;
   default:
     break;

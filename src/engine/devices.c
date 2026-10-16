@@ -13,6 +13,7 @@
 #include "svf.h"
 
 #include "model.h"
+#include "synth.h"
 
 /* The built-in devices: c-µdsp's blocks behind the device ABI. The
  * tracker ones (utrk.*) do what µOS's utracker does, to the bit: a
@@ -36,10 +37,10 @@ static const char *const SOURCES[] = {"oscillator", "sample"};
 
 static const DAW_PARAM_INFO VOICE_PARAMS[] = {
     {1, "wave", "", 0.0f, (float)(UDSP_OSC_WAVES - 1), (float)UDSP_OSC_SINE,
-     DAW_SCALE_LIST, WAVES, DAW_PARAM_AUTOMATE},
-    {2, "source", "", 0.0f, 1.0f, 0.0f, DAW_SCALE_LIST, SOURCES, 0},
-    {3, "root", "", 0.0f, 127.0f, 60.0f, DAW_SCALE_INT, NULL, 0},
-    {4, "loop", "", 0.0f, 1.0f, 0.0f, DAW_SCALE_TOGGLE, NULL, 0},
+     DAW_SCALE_LIST, WAVES, DAW_PARAM_AUTOMATE, 0, NULL},
+    {2, "source", "", 0.0f, 1.0f, 0.0f, DAW_SCALE_LIST, SOURCES, 0, 0, NULL},
+    {3, "root", "", 0.0f, 127.0f, 60.0f, DAW_SCALE_INT, NULL, 0, 0, NULL},
+    {4, "loop", "", 0.0f, 1.0f, 0.0f, DAW_SCALE_TOGGLE, NULL, 0, 0, NULL},
 };
 
 typedef struct {
@@ -162,9 +163,9 @@ static uint32_t smooth_frames(uint32_t rate) { return rate * SMOOTH_MS / 1000; }
 
 static const DAW_PARAM_INFO GAIN_PARAMS[] = {
     {1, "level", "", 0.0f, 2.0f, 1.0f, DAW_SCALE_LINEAR, NULL,
-     DAW_PARAM_AUTOMATE},
+     DAW_PARAM_AUTOMATE, 0, NULL},
     {2, "pan", "", -1.0f, 1.0f, 0.0f, DAW_SCALE_LINEAR, NULL,
-     DAW_PARAM_AUTOMATE},
+     DAW_PARAM_AUTOMATE, 0, NULL},
 };
 
 /* the two channel gains glide (per sample) when level or pan moves */
@@ -235,10 +236,10 @@ static const char *const SVF_MODES[] = {"low", "high", "band"};
 
 static const DAW_PARAM_INFO SVF_PARAMS[] = {
     {1, "cutoff", "Hz", 20.0f, 18000.0f, 1000.0f, DAW_SCALE_LOG, NULL,
-     DAW_PARAM_AUTOMATE},
+     DAW_PARAM_AUTOMATE, 0, NULL},
     {2, "res", "", 0.0f, 0.99f, 0.3f, DAW_SCALE_LINEAR, NULL,
-     DAW_PARAM_AUTOMATE},
-    {3, "mode", "", 0.0f, 2.0f, 0.0f, DAW_SCALE_LIST, SVF_MODES, 0},
+     DAW_PARAM_AUTOMATE, 0, NULL},
+    {3, "mode", "", 0.0f, 2.0f, 0.0f, DAW_SCALE_LIST, SVF_MODES, 0, 0, NULL},
 };
 
 /* cutoff and resonance glide, the coefficients retuned every
@@ -310,11 +311,11 @@ static void svf_process(void *st, const DAW_PROCESS *p) {
 
 static const DAW_PARAM_INFO DELAY_PARAMS[] = {
     {1, "time", "ms", 1.0f, (float)DELAY_MAX_MS, 250.0f, DAW_SCALE_LOG, NULL,
-     DAW_PARAM_AUTOMATE},
+     DAW_PARAM_AUTOMATE, 0, NULL},
     {2, "feedback", "", 0.0f, 0.95f, 0.4f, DAW_SCALE_LINEAR, NULL,
-     DAW_PARAM_AUTOMATE},
+     DAW_PARAM_AUTOMATE, 0, NULL},
     {3, "mix", "", 0.0f, 1.0f, 0.35f, DAW_SCALE_LINEAR, NULL,
-     DAW_PARAM_AUTOMATE},
+     DAW_PARAM_AUTOMATE, 0, NULL},
 };
 
 /* feedback and mix glide; the time jumps (a gliding delay time is a
@@ -392,8 +393,8 @@ static uint32_t delay_tail(const void *st) {
 /* --- udsp.clip --------------------------------------------------------- */
 
 static const DAW_PARAM_INFO CLIP_PARAMS[] = {
-    {1, "drive", "", 1.0f, 20.0f, 3.0f, DAW_SCALE_LOG, NULL,
-     DAW_PARAM_AUTOMATE},
+    {1, "drive", "", 1.0f, 20.0f, 3.0f, DAW_SCALE_LOG, NULL, DAW_PARAM_AUTOMATE,
+     0, NULL},
 };
 
 typedef struct {
@@ -444,38 +445,56 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
 
 static const DAW_PARAM_INFO RACK_PARAMS[] = {
     {1, "selector", "", 0.0f, 127.0f, 0.0f, DAW_SCALE_INT, NULL,
-     DAW_PARAM_AUTOMATE},
+     DAW_PARAM_AUTOMATE, 0, NULL},
 };
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
 
-static const DAW_DEVICE_TYPE TYPES[] = {
-    {"utrk.voice", "Tracker voice", DAW_ROLE_INSTRUMENT, N(VOICE_PARAMS),
-     VOICE_PARAMS, voice_size, voice_init, voice_set, voice_process, NULL,
-     voice_tail},
-    {"utrk.gain", "Tracker gain", DAW_ROLE_EFFECT, N(GAIN_PARAMS), GAIN_PARAMS,
-     gain_size, gain_init, gain_set, gain_process, NULL, NULL},
-    {"udsp.svf", "Filter", DAW_ROLE_EFFECT, N(SVF_PARAMS), SVF_PARAMS, svf_size,
-     svf_init, svf_set, svf_process, NULL, NULL},
-    {"udsp.delay", "Delay", DAW_ROLE_EFFECT, N(DELAY_PARAMS), DELAY_PARAMS,
-     delay_size, delay_init, delay_set, delay_process, NULL, delay_tail},
-    {"udsp.clip", "Saturator", DAW_ROLE_EFFECT, N(CLIP_PARAMS), CLIP_PARAMS,
-     clip_size, clip_init, clip_set, clip_process, NULL, NULL},
-    {DAW_INSTRUMENT_RACK, "Instrument Rack", DAW_ROLE_RACK, N(RACK_PARAMS),
-     RACK_PARAMS, NULL, NULL, NULL, NULL, NULL, NULL},
-    {DAW_EFFECT_RACK, "Audio Effect Rack", DAW_ROLE_RACK, N(RACK_PARAMS),
-     RACK_PARAMS, NULL, NULL, NULL, NULL, NULL, NULL},
+/* designated: the fields after a type's own (latency, groups, MIDI)
+ * are NULL unless named */
+#define TYPE(id_, name_, role_, params_, pre)                                  \
+  .id = id_, .name = name_, .role = role_, .n_params = N(params_),             \
+  .params = params_, .size = pre##_size, .init = pre##_init,                   \
+  .set_param = pre##_set, .process = pre##_process
+
+static const DAW_DEVICE_TYPE VOICE_TYPE = {TYPE("utrk.voice", "Tracker voice",
+                                                DAW_ROLE_INSTRUMENT,
+                                                VOICE_PARAMS, voice),
+                                           .tail = voice_tail};
+static const DAW_DEVICE_TYPE GAIN_TYPE = {
+    TYPE("utrk.gain", "Tracker gain", DAW_ROLE_EFFECT, GAIN_PARAMS, gain)};
+static const DAW_DEVICE_TYPE SVF_TYPE = {
+    TYPE("udsp.svf", "Filter", DAW_ROLE_EFFECT, SVF_PARAMS, svf)};
+static const DAW_DEVICE_TYPE DELAY_TYPE = {
+    TYPE("udsp.delay", "Delay", DAW_ROLE_EFFECT, DELAY_PARAMS, delay),
+    .tail = delay_tail};
+static const DAW_DEVICE_TYPE CLIP_TYPE = {
+    TYPE("udsp.clip", "Saturator", DAW_ROLE_EFFECT, CLIP_PARAMS, clip)};
+static const DAW_DEVICE_TYPE INSTRUMENT_RACK = {.id = DAW_INSTRUMENT_RACK,
+                                                .name = "Instrument Rack",
+                                                .role = DAW_ROLE_RACK,
+                                                .n_params = N(RACK_PARAMS),
+                                                .params = RACK_PARAMS};
+static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
+                                            .name = "Audio Effect Rack",
+                                            .role = DAW_ROLE_RACK,
+                                            .n_params = N(RACK_PARAMS),
+                                            .params = RACK_PARAMS};
+
+static const DAW_DEVICE_TYPE *const TYPES[] = {
+    &VOICE_TYPE, &GAIN_TYPE,      &SVF_TYPE,        &DELAY_TYPE,
+    &CLIP_TYPE,  &daw_synth_type, &INSTRUMENT_RACK, &EFFECT_RACK,
 };
 
 const DAW_DEVICE_TYPE *daw_device_type(const char *id) {
   for (uint32_t i = 0; id && i < N(TYPES); i++) {
-    if (strcmp(TYPES[i].id, id) == 0) {
-      return &TYPES[i];
+    if (strcmp(TYPES[i]->id, id) == 0) {
+      return TYPES[i];
     }
   }
   return NULL;
 }
 
 const DAW_DEVICE_TYPE *daw_device_type_at(size_t i) {
-  return i < N(TYPES) ? &TYPES[i] : NULL;
+  return i < N(TYPES) ? TYPES[i] : NULL;
 }

@@ -4,6 +4,71 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 4 (2026-10-16) [ctui-wm 223]: d2d, the synth
+
+**c-µdsp first** (its DESIGN.md, bench/README.md; uncommitted there
+until asked): `udsp_exp2` (a Taylor series and ldexp: 1e-13 of libm,
+the same bits in every libc) and `udsp_note_inc` (a fractional note's
+phase increment, any range); `udsp_osc_render_pm` (phase modulation:
+FM, the vector path the scalar's bits, pm 0 the plain render's);
+`UDSP_LFO` (six shapes, sample and hold); `UDSP_ADSR` (a linear attack,
+exponential decay and release reaching -80 dB in their times, gates
+from wherever the value is); `UDSP_ZDF` (Simper's trapezoidal SVF,
+mono, its tan the oscillator's sine over its cosine: stable to 0.49 of
+the rate swept every 16 frames at full resonance). Known values in
+their suites, a bits row each in ulp.c, timings in bench.c; `make
+test-variants` and `bench/ulp.py` clean (the same bits everywhere but
+the FMA-contracted builds, like every kernel there).
+
+**The ABI** (device.h): a parameter's `group` and `short_name` (VST3's
+unitId and shortTitle) and the type's `groups`; `midi_param()`
+(VST3's IMidiMapping: a CC, `DAW_CTL_PRESSURE` or `DAW_CTL_BEND` -> a
+parameter). The engine turns a live controller into those parameters'
+changes for the MIDI track's instruments (`daw_plan_controller`), so
+bend, the mod wheel and pressure need nothing new in the event list. The
+built-in types moved to designated initializers.
+
+**The synth** (`daw.synth`, synth.c, 52 parameters in ten groups, three
+of them hidden: the controllers). A voice: osc 1 (a 2-op FM carrier:
+a sine modulator at 0.5-8x its pitch, index up to 8 rad) and osc 2
+(coarse, fine) mixed into the ZDF filter (its envelope +-60 semitones,
+key tracking) and the amp envelope (velocity). Poly up to 16 (the same
+key's voice, a free one, the quietest released, the oldest held); mono
+(retriggers, back to the key still down) and legato (a key overlapping
+the held one glides there without retriggering; one that doesn't starts
+afresh); glide in constant time from the last note. Two global LFOs (free, or synced: a division at
+the tempo, starting on the grid where the transport starts or jumps;
+retrigger on a note). A matrix of four slots. The continuous parameters glide over
+20 ms (c-µdsp's smoother), the sustain levels into held voices too.
+
+The control rate (32 frames) is counted from the instance's start, not
+from a process() call, and the gains ramp anchored to that grid
+(`RAMP`): a render is the **same bits at any block size** (1024, 256,
+37, 1 checked) -- so the engine's live cycles and the offline render
+agree -- and on every build (gcc / clang, SSE2 / AVX2, the scalar
+c-µdsp: one hash pinned in the suite). No libm while it plays.
+
+`tests/synth_test.c` (26): pitch to 0.1 cent, osc 2's octave and cents,
+bend up and down, the voice count with stealing and a restrike, a
+released voice taken first, silence to the bit after the release, mono
+back to the held key, mono's retrigger vs legato's none, a legato glide,
+FM's sidebands at Bessel's values (index 2.4, folded at ratio 1: 0.43,
+0.72, 0.37 at f, 2f, 3f), the filter's cut and its envelope, a synced
+square LFO gating the amp on the beat's grid, the block sizes and hash,
+and bend + the mod wheel through the engine's live MIDI under rt_guard.
+SAN, TSAN, AVX2 and clang clean. 16 voices with FM and both oscillators:
+~1 % of a core (12-15 ns a voice-sample).
+
+**The screen**: a type's groups each start a column, named in the
+panel's bottom border; knobs show the short names; three knob rows when
+the area is tall enough (two before), so a matrix slot reads down a
+column (source, target, amount). The starter project's synth track is
+the synth into a delay. Seen through the C harness (text fallback).
+
+The user played it ("a lot of fun with the classic dual sine FM
+sound") and asked to commit; c-µdsp d1140c3, `vendor/c-µdsp` bumped to
+it. Next noted: a help menu ala ctui-mus.
+
 ## Session 3 (2026-10-16) [ctui-wm 222]: d2b, the screen; d2c, MIDI in
 
 **ctui first** (its own commits, ctui-wm's notes/daw.md "d2b built"):

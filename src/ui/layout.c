@@ -17,13 +17,25 @@ static int title_w(const DAW_DEVICE *d) {
 }
 
 /* the knob slots of d's own parameters from (row, col) in rows rows, as
- * many columns as they take; the columns used */
+ * many columns as they take, each group from a column of its own (named
+ * in the panel's groups); the columns used */
 static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
                  int col, int rows) {
-  int k = 0;
+  DAW_UI_PANEL *p = &lo->panel[panel];
+  int k = 0, named = d->type->groups && d->type->n_groups;
+  uint32_t group = 0;
   for (uint32_t i = 0; i < d->type->n_params; i++) {
-    if (d->type->params[i].flags & DAW_PARAM_HIDDEN) {
+    const DAW_PARAM_INFO *pi = &d->type->params[i];
+    if (pi->flags & DAW_PARAM_HIDDEN) {
       continue;
+    }
+    if (named && (k == 0 || pi->group != group)) {
+      k = (k + rows - 1) / rows * rows;
+      group = pi->group;
+      if (p->n_groups < DAW_UI_GROUPS) {
+        p->groups[p->n_groups].group = group;
+        p->groups[p->n_groups++].col = col + (k / rows) * DAW_UI_SLOT_W;
+      }
     }
     if (lo->n_slots < DAW_UI_SLOTS) {
       DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
@@ -35,7 +47,17 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
     }
     k++;
   }
-  return (k + rows - 1) / rows;
+  int cols = (k + rows - 1) / rows;
+  for (int g = 0; g < p->n_groups; g++) {
+    int end =
+        g + 1 < p->n_groups ? p->groups[g + 1].col : col + cols * DAW_UI_SLOT_W;
+    p->groups[g].w = end - p->groups[g].col;
+  }
+  return cols;
+}
+
+const char *daw_ui_label(const DAW_PARAM_INFO *p) {
+  return p->short_name ? p->short_name : p->name;
 }
 
 /* the panels of chain c from (row, col); the columns they take */
@@ -106,9 +128,9 @@ static int chain(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int row, int col, int depth,
 
 const DAW_PARAM_INFO daw_ui_mixer_params[2] = {
     {1, "volume", "dB", -60.0f, 6.0f, 0.0f, DAW_SCALE_LINEAR, NULL,
-     DAW_PARAM_AUTOMATE},
+     DAW_PARAM_AUTOMATE, 0, NULL},
     {2, "pan", "", -1.0f, 1.0f, 0.0f, DAW_SCALE_LINEAR, NULL,
-     DAW_PARAM_AUTOMATE},
+     DAW_PARAM_AUTOMATE, 0, NULL},
 };
 
 float daw_ui_gain_db(float gain) {

@@ -8,15 +8,28 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 d2e built: the sampler (`daw.sampler` over SFZ-model keymaps), SFZ and
 folder imports (YIN for roots, GM notes for kits), streaming from disk,
 the drum rack, the browser pane with previews, ctui-mus's decoders
-(Vorbis in WAV for FL's packs); HISTORY.md session 6. c-µdsp's cubic
-resampler and YIN uncommitted there (ctui-daw builds with
-UDSP_DIR=../c-µdsp until the bump).
+(Vorbis in WAV for FL's packs); HISTORY.md session 6. Committed
+(ctui-daw aeab024, vendor/c-µdsp a1951ac -- c-µdsp not pushed yet).
+Tried by the user: "confirmed working".
 
-## Next: d2f -- the effects
+## Next session: d2f -- the effects
 
 ctui-wm's notes/daw.md "The user's calls (session 216, d2)": EQ,
-compressor / limiter / gate, delay, chorus, saturation, reverb, our own
-C (their kernels in c-µdsp). Then d2g (macros, presets, MIDI learn).
+compressor / limiter / gate, delay, chorus, saturation, reverb -- our
+own C, the kernels in c-µdsp (its CLAUDE.md: tests, a ulp.c row, a
+bench row each), the devices here behind the device ABI (DAW_SPLIT,
+smoothed parameters, groups for the panel, latency and tail reported;
+a limiter's lookahead is the first real latency -- PDC is still open).
+What exists to start from: c-µdsp's svf.c / zdf.c (filters), delay.c
+(a feedback delay, its ring the caller's), shape.c (soft clip),
+ballistics.c / analyze.c (levels: a compressor's detector), r128.c; the
+built-in udsp.svf / udsp.delay devices (devices.c) are the shape to
+follow. Worth deciding with the user first: which order (a channel
+strip -- EQ, compressor -- before the spatial ones?), the EQ's shape (a
+parametric with N bands, Ableton's EQ Eight), the reverb's kind (an
+FDN, a plate), and whether effects get a sidechain input now (the
+compressor's; the device ABI has one buffer in place). Then d2g
+(macros, presets, MIDI learn).
 
 ## Open
 

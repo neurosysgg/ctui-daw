@@ -452,9 +452,32 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
 
 /* --- racks ------------------------------------------------------------- */
 
+/* the selector, then the macros (model.h's DAW_RACK_MACRO): 0..127
+ * like Ableton's, continuous (a 14-bit controller's steps get through) */
+#define MACRO(k)                                                               \
+  {                                                                            \
+      1 + (k),                                                                 \
+      "macro " #k,                                                             \
+      "",                                                                      \
+      0.0f,                                                                    \
+      127.0f,                                                                  \
+      0.0f,                                                                    \
+      DAW_SCALE_LINEAR,                                                        \
+      NULL,                                                                    \
+      DAW_PARAM_AUTOMATE,                                                      \
+      0,                                                                       \
+      "Macro " #k}
 static const DAW_PARAM_INFO RACK_PARAMS[] = {
     {1, "selector", "", 0.0f, 127.0f, 0.0f, DAW_SCALE_INT, NULL,
      DAW_PARAM_AUTOMATE, 0, NULL},
+    MACRO(1),
+    MACRO(2),
+    MACRO(3),
+    MACRO(4),
+    MACRO(5),
+    MACRO(6),
+    MACRO(7),
+    MACRO(8),
 };
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))

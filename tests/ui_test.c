@@ -11,12 +11,14 @@
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/control.h"
 #include "engine/model.h"
 #include "engine/synth.h"
 #include "ui/browser.h"
 #include "ui/help.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
+#include "ui/mapping.h"
 
 static void test_keys(void) {
   DAW_KEYS k;
@@ -331,9 +333,9 @@ static void test_pads(void) {
   const DAW_UI_PANEL *pp = &lo.panel[0];
   DAW_TEST_ASSERT(pp->pad_lo == 36 && pp->pad_rows == 4 &&
                       pp->own_w ==
-                          1 + DAW_UI_PADS_X * DAW_UI_PAD_W + DAW_UI_SLOT_W,
+                          1 + DAW_UI_PADS_X * DAW_UI_PAD_W + 5 * DAW_UI_SLOT_W,
                   "a drum rack: a 4x4 grid from 36 in place of the list, its "
-                  "selector knob beside it");
+                  "selector and macros beside it (9 knobs in two rows)");
   DAW_UI_HIT h = daw_ui_hit(&lo, 1 + 3 * DAW_UI_PAD_H, 1);
   DAW_UI_HIT h2 = daw_ui_hit(&lo, 1, 1 + 3 * DAW_UI_PAD_W + 2);
   DAW_UI_HIT h3 =
@@ -481,6 +483,105 @@ static void test_editing(void) {
   daw_project_free(p);
 }
 
+/* the macro keys, the tags, a range typed, knobs turned through the
+ * mappings (src/ui/mapping.c) */
+static void test_mapping(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *lone = daw_chain_add(&t->chain, "daw.synth");
+  DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
+  DAW_DEVICE *inner =
+      daw_chain_add(daw_rack_add_chain(rack, "a"), DAW_EFFECT_RACK);
+  DAW_DEVICE *eq = daw_chain_add(daw_rack_add_chain(inner, "b"), "daw.eq8");
+  const uint32_t out = (uint32_t)daw_param_index(eq->type, "output");
+  const uint32_t cut = (uint32_t)daw_param_index(lone->type, "cutoff");
+  char msg[160];
+  DAW_TEST_ASSERT(daw_ui_map_rack(p, eq, out) == inner &&
+                      daw_ui_map_rack(p, inner, DAW_RACK_MACRO(0)) == rack &&
+                      daw_ui_map_rack(p, inner, DAW_RACK_SELECTOR) == inner &&
+                      !daw_ui_map_rack(p, lone, cut),
+                  "the macro keys' rack: the innermost around it; a rack's "
+                  "macro the next one out; a selector its own; none for a "
+                  "lone device");
+  DAW_TEST_ASSERT(!daw_ui_macro_key(p, lone, cut, 0, msg, sizeof msg) &&
+                      strstr(msg, "group it"),
+                  "a lone device: refused, \"%s\"", msg);
+  eq->params[out] = 12.0f; /* three quarters of -24..24 */
+  int r = daw_ui_macro_key(p, eq, out, 2, msg, sizeof msg);
+  int n = 0;
+  char name[32];
+  DAW_TEST_ASSERT(r == 1 && inner->params[DAW_RACK_MACRO(2)] == 95.25f &&
+                      daw_ui_mapping(p, eq, out, &n, name, sizeof name) ==
+                          DAW_UI_MAP_MACRO &&
+                      n == 3,
+                  "3 on the EQ's output: onto the inner rack's Macro 3, "
+                  "turned to where the knob is (95.25 of 127); tagged M3");
+  char range[64];
+  DAW_TEST_ASSERT(daw_ui_range_text(p, eq, out, range, sizeof range) &&
+                      !strcmp(range, "-24.0 dB .. 24.0 dB"),
+                  "its range as text: \"%s\"", range);
+  DAW_TEST_ASSERT(daw_ui_range_set(p, eq, out, " -6 ..") &&
+                      daw_ui_range_text(p, eq, out, range, sizeof range) &&
+                      !strcmp(range, "-6.0 dB .. 24.0 dB") &&
+                      !daw_ui_range_set(p, eq, out, "-6 to 6") &&
+                      !daw_ui_range_set(p, lone, cut, "1 .. 2"),
+                  "\" -6 ..\" sets the min alone; no \"..\" or no mapping "
+                  "refused");
+  /* the knobs: the EQ's output is the macro's, the macro moves it */
+  static DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0);
+  int s_out = -1, s_macro = -1, s_sel = -1, s_cut = -1;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_DEVICE *d = lo.panel[lo.slot[i].panel].dev;
+    s_out = d == eq && lo.slot[i].param == out ? i : s_out;
+    s_macro = d == inner && lo.slot[i].param == DAW_RACK_MACRO(2) ? i : s_macro;
+    s_sel = d == inner && lo.slot[i].param == DAW_RACK_SELECTOR ? i : s_sel;
+    s_cut = d == lone && lo.slot[i].param == cut ? i : s_cut;
+  }
+  DAW_TEST_ASSERT(s_out >= 0 && s_macro >= 0 && s_sel >= 0 && s_cut >= 0 &&
+                      daw_ui_slot_move(p, &lo, s_out, 0.0f) == -1 &&
+                      daw_ui_slot_move(p, &lo, s_macro, 127.0f) == 1 &&
+                      eq->params[out] == 24.0f &&
+                      daw_ui_slot_move(p, &lo, s_macro, 127.0f) == 0 &&
+                      daw_ui_slot_move(p, &lo, s_cut, 500.0f) == 1,
+                  "turned: the mapped knob refused, the macro to the top "
+                  "takes it to 24 dB (live), the same again nothing, a "
+                  "lone knob live");
+  daw_ui_macro_key(p, inner, DAW_RACK_SELECTOR, 0, msg, sizeof msg);
+  int s_m1 = -1;
+  for (int i = 0; i < lo.n_slots; i++) {
+    s_m1 = lo.panel[lo.slot[i].panel].dev == inner &&
+                   lo.slot[i].param == DAW_RACK_MACRO(0)
+               ? i
+               : s_m1;
+  }
+  DAW_TEST_ASSERT(daw_ui_slot_move(p, &lo, s_m1, 100.0f) == 2 &&
+                      inner->params[DAW_RACK_SELECTOR] == 100.0f,
+                  "a macro on its rack's selector: moved, the song built "
+                  "again");
+  DAW_TEST_ASSERT(daw_ui_macro_key(p, eq, out, 2, msg, sizeof msg) == 2 &&
+                      daw_ui_mapping(p, eq, out, &n, name, sizeof name) ==
+                          DAW_UI_MAP_NONE,
+                  "3 again: off it (\"%s\")", msg);
+  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 0, 74, 1.0f};
+  daw_learn_set(p, lone, cut, &cc, NULL);
+  DAW_MIDI_EVENT sel = {0, DAW_MIDI_CC, 0, 75, 0.0f};
+  DAW_TEST_ASSERT(!daw_learn_set(p, inner, DAW_RACK_SELECTOR, &sel, NULL),
+                  "the selector's on Macro 1: not learned");
+  daw_ui_macro_key(p, inner, DAW_RACK_SELECTOR, 0, msg, sizeof msg);
+  daw_learn_set(p, inner, DAW_RACK_SELECTOR, &sel, NULL);
+  DAW_TEST_ASSERT(daw_ui_mapping(p, lone, cut, &n, name, sizeof name) ==
+                          DAW_UI_MAP_LEARNED &&
+                      !strcmp(name, "CC 74") && !daw_ui_learned(p, &cc) &&
+                      lone->params[cut] == 20000.0f &&
+                      daw_ui_learned(p, &sel) &&
+                      inner->params[DAW_RACK_SELECTOR] == 0.0f,
+                  "learned: tagged \"%s\"; CC 74 moves the cutoff in the "
+                  "model, CC 75 the selector (built again)",
+                  name);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_keys();
   test_layout();
@@ -491,5 +592,6 @@ int main(void) {
   test_browser();
   test_editing();
   test_pads();
+  test_mapping();
   return daw_test_summary();
 }

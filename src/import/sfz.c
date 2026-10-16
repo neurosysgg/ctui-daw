@@ -706,6 +706,9 @@ DAW_KEYMAP *daw_sfz_load(DAW_PROJECT *p, const char *path, uint64_t head,
       }
     }
   }
+  if (k && !daw_keymap_source(k, DAW_KEYMAP_SFZ, path)) {
+    k = NULL;
+  }
   if (k) {
     k->attack = s.attack;
     k->decay = s.decay;

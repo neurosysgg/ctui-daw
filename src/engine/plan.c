@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "control.h"
 #include "gain.h"
 
 typedef enum {
@@ -37,6 +38,7 @@ typedef struct {
   uint32_t id;      /* the device's */
   const void *data; /* the device's (a sample, a keymap) */
   float *shadow;    /* what the instance was given last (the UI's copy) */
+  float *live;      /* what it was last told (the realtime side's copy) */
   uint32_t from;    /* borrowed: its index in prev */
   int borrowed;     /* while building: still prev's */
   int given;        /* a later plan took it: not ours to free */
@@ -70,6 +72,38 @@ typedef struct {
   uint32_t rack, choke, pad;
 } TARGET;
 
+/* Macros and learned controllers (control.h), compiled. Racks aren't
+ * instances: each has its values here, the realtime side's (a note's
+ * toggle flips from them), and its mappings, a range of maps[]. A
+ * target is an instance or a rack (a macro on an inner rack's macro, or
+ * on its own rack's selector), by index. */
+typedef struct {
+  uint32_t id;
+  const DAW_DEVICE_TYPE *type;
+  float live[DAW_RACK_MACRO(DAW_MACROS)];
+  uint32_t map0, n_maps;
+} RACK;
+
+typedef struct {
+  uint32_t target, param, macro;
+  int to_rack;
+  float min, max;
+  const DAW_PARAM_INFO *info;
+} MAP;
+
+typedef struct {
+  DAW_LEARN l; /* its own msb: the realtime side's */
+  uint32_t target;
+  int to_rack;
+  const DAW_PARAM_INFO *info;
+} LEARN;
+
+/* a macro's fan-out to do: a rack's parameter set */
+typedef struct {
+  uint32_t rack, index;
+  float v;
+} WORK;
+
 struct DAW_PLAN {
   OP *ops;
   size_t n_ops, cap_ops;
@@ -90,6 +124,13 @@ struct DAW_PLAN {
   DAW_NOTE_AT *note_q;
   DAW_PARAM_AT *param_q;
   uint32_t dropped; /* events a full queue refused */
+  RACK *racks;      /* by id */
+  size_t n_racks;
+  MAP *maps;
+  size_t n_maps;
+  LEARN *learn;
+  size_t n_learn;
+  WORK *work; /* n_maps + 1: every macro's fan-out at once fits */
 };
 
 /* a route: the chain of track `owner` (-1 the master) reads track `src` */
@@ -279,10 +320,12 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   INST *old = prev_inst(b, d);
   const DAW_SETUP setup = {b->p->rate, DAW_MAX_BLOCK, b->host};
   float *params = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
+  float *live = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
   void *st = old ? old->st : calloc(1, t->size(&setup));
-  if (!params || !st ||
+  if (!params || !live || !st ||
       !grow(&pl->inst, &pl->cap_inst, pl->n_inst, sizeof(INST))) {
     free(params);
+    free(live);
     if (!old) {
       free(st);
     }
@@ -290,8 +333,13 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
     return 0;
   }
   memcpy(params, d->params, t->n_params * sizeof(float));
-  pl->inst[idx] = (INST){
-      .type = t, .st = st, .id = d->id, .data = d->data, .shadow = params};
+  memcpy(live, d->params, t->n_params * sizeof(float));
+  pl->inst[idx] = (INST){.type = t,
+                         .st = st,
+                         .id = d->id,
+                         .data = d->data,
+                         .shadow = params,
+                         .live = live};
   pl->n_inst++;
   buses(b, &pl->inst[idx], d);
   if (old) {
@@ -656,6 +704,134 @@ static int finish(DAW_PLAN *pl) {
   return 1;
 }
 
+/* --- macros and learned controllers ------------------------------------ */
+
+typedef struct {
+  RACK r;
+  const DAW_DEVICE *d;
+} RACK_AT;
+
+static int rack_cmp(const void *a, const void *b) {
+  const uint32_t x = ((const RACK_AT *)a)->r.id, y = ((const RACK_AT *)b)->r.id;
+  return x < y ? -1 : x > y;
+}
+
+/* every rack in chain c (heard or not: its macros still have values) */
+static int racks_in(const DAW_CHAIN *c, RACK_AT **out, size_t *n, size_t *cap) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    const DAW_DEVICE *d = c->devices[i];
+    if (d->type->role == DAW_ROLE_RACK) {
+      if (!grow(out, cap, *n, sizeof(RACK_AT))) {
+        return 0;
+      }
+      RACK_AT *ra = &(*out)[(*n)++];
+      memset(ra, 0, sizeof(*ra));
+      ra->r.id = d->id;
+      ra->r.type = d->type;
+      ra->d = d;
+      const uint32_t np = d->type->n_params < DAW_RACK_MACRO(DAW_MACROS)
+                              ? d->type->n_params
+                              : DAW_RACK_MACRO(DAW_MACROS);
+      memcpy(ra->r.live, d->params, np * sizeof(float));
+    }
+    for (size_t k = 0; k < d->n_chains; k++) {
+      if (!racks_in(d->chains[k], out, n, cap)) {
+        return 0;
+      }
+    }
+  }
+  return 1;
+}
+
+static RACK *find_rack(const DAW_PLAN *pl, uint32_t id) {
+  size_t lo = 0, hi = pl->n_racks;
+  while (lo < hi) {
+    size_t mid = (lo + hi) / 2;
+    if (pl->racks[mid].id < id) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo < pl->n_racks && pl->racks[lo].id == id ? &pl->racks[lo] : NULL;
+}
+
+/* the device with id's parameter as a target: an instance or a rack;
+ * 0 if it isn't in the plan (a muted chain's) or has no such parameter */
+static int target(const DAW_PLAN *pl, uint32_t id, uint32_t param, uint32_t *at,
+                  int *to_rack, const DAW_PARAM_INFO **info) {
+  INST *in = find(pl, id);
+  if (in && param < in->type->n_params) {
+    *at = (uint32_t)(in - pl->inst);
+    *to_rack = 0;
+    *info = &in->type->params[param];
+    return 1;
+  }
+  RACK *r = find_rack(pl, id);
+  if (r && param < r->type->n_params && param < DAW_RACK_MACRO(DAW_MACROS)) {
+    *at = (uint32_t)(r - pl->racks);
+    *to_rack = 1;
+    *info = &r->type->params[param];
+    return 1;
+  }
+  return 0;
+}
+
+static int controls(const DAW_PROJECT *p, DAW_PLAN *pl) {
+  RACK_AT *ra = NULL;
+  size_t n = 0, cap = 0;
+  int ok = 1;
+  for (size_t i = 0; i < p->n_tracks && ok; i++) {
+    ok = racks_in(&p->tracks[i]->chain, &ra, &n, &cap);
+  }
+  ok = ok && racks_in(&p->master, &ra, &n, &cap);
+  size_t maps = 0;
+  for (size_t i = 0; ok && i < n; i++) {
+    maps += ra[i].d->n_maps;
+  }
+  if (ok && n) {
+    qsort(ra, n, sizeof(*ra), rack_cmp);
+    pl->racks = malloc(n * sizeof(RACK));
+    pl->maps = malloc((maps ? maps : 1) * sizeof(MAP));
+    ok = pl->racks && pl->maps;
+  }
+  for (size_t i = 0; ok && i < n; i++) {
+    pl->racks[i] = ra[i].r;
+  }
+  pl->n_racks = ok ? n : 0;
+  for (size_t i = 0; ok && i < n; i++) {
+    RACK *r = &pl->racks[i];
+    r->map0 = (uint32_t)pl->n_maps;
+    for (size_t m = 0; m < ra[i].d->n_maps; m++) {
+      const DAW_MACRO_MAP *mp = &ra[i].d->maps[m];
+      MAP c = {.macro = mp->macro, .min = mp->min, .max = mp->max};
+      if (mp->macro < DAW_MACROS &&
+          target(pl, mp->device, mp->param, &c.target, &c.to_rack, &c.info)) {
+        c.param = mp->param;
+        pl->maps[pl->n_maps++] = c;
+      }
+    }
+    r->n_maps = (uint32_t)pl->n_maps - r->map0;
+  }
+  free(ra);
+  if (ok && p->n_learn) {
+    pl->learn = malloc(p->n_learn * sizeof(LEARN));
+    ok = pl->learn != NULL;
+  }
+  for (size_t i = 0; ok && i < p->n_learn; i++) {
+    LEARN c = {.l = p->learn[i]};
+    c.l.msb = 0;
+    if (target(pl, c.l.device, c.l.param, &c.target, &c.to_rack, &c.info)) {
+      pl->learn[pl->n_learn++] = c;
+    }
+  }
+  if (ok) {
+    pl->work = malloc((pl->n_maps + 1) * sizeof(WORK));
+    ok = pl->work != NULL;
+  }
+  return ok;
+}
+
 DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, DAW_PLAN *prev, char *err,
                          size_t errlen) {
   return daw_plan_build_host(p, prev, NULL, err, errlen);
@@ -701,7 +877,7 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
     pl->n_meters = p->n_tracks + 1;
     pl->bufs = calloc((size_t)pl->n_bufs * DAW_MAX_BLOCK * 2, sizeof(float));
     pl->meters = calloc(pl->n_meters * DAW_METER_VALUES, sizeof(float));
-    if (!pl->bufs || !pl->meters || !finish(pl)) {
+    if (!pl->bufs || !pl->meters || !finish(pl) || !controls(p, pl)) {
       fail(&b, "out of memory");
     }
   }
@@ -736,7 +912,12 @@ void daw_plan_free(DAW_PLAN *pl) {
       free(pl->inst[i].st);
     }
     free(pl->inst[i].shadow);
+    free(pl->inst[i].live);
   }
+  free(pl->racks);
+  free(pl->maps);
+  free(pl->learn);
+  free(pl->work);
   free(pl->inst);
   free(pl->by_id);
   free(pl->note_q);
@@ -752,6 +933,7 @@ void daw_plan_free(DAW_PLAN *pl) {
 /* a change for the instance's next block, at its start; a later change
  * to the same parameter replaces the one queued */
 static void queue_param(DAW_PLAN *pl, INST *in, uint32_t index, float v) {
+  in->live[index] = v;
   for (uint32_t i = 0; i < in->n_params; i++) {
     if (in->params[i].index == index) {
       in->params[i].value = v;
@@ -773,13 +955,86 @@ void daw_plan_start(DAW_PLAN *pl) {
   pl->n_pending = 0;
 }
 
+/* a rack's parameter set, and what its macro moves: through the work
+ * list, breadth by breadth, never recursing (a macro's targets are
+ * deeper racks, so it ends; a list too short drops and counts) */
+static void rack_move(DAW_PLAN *pl, uint32_t rack, uint32_t index, float v) {
+  size_t n = 0;
+  pl->work[n++] = (WORK){rack, index, v};
+  while (n) {
+    const WORK w = pl->work[--n];
+    RACK *r = &pl->racks[w.rack];
+    r->live[w.index] = w.v;
+    if (w.index < DAW_RACK_MACRO(0)) {
+      continue; /* the selector: applied when a plan is built */
+    }
+    const uint32_t macro = w.index - DAW_RACK_MACRO(0);
+    for (uint32_t m = r->map0; m < r->map0 + r->n_maps; m++) {
+      const MAP *mp = &pl->maps[m];
+      if (mp->macro != macro) {
+        continue;
+      }
+      const float to = daw_map_value(mp->info, mp->min, mp->max, w.v / 127.0);
+      if (!mp->to_rack) {
+        queue_param(pl, &pl->inst[mp->target], mp->param, to);
+      } else if (n < pl->n_maps + 1) {
+        pl->work[n++] = (WORK){mp->target, mp->param, to};
+      } else {
+        pl->dropped++;
+      }
+    }
+  }
+}
+
 int daw_plan_param(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
                    float value) {
-  INST *in = find(pl, device_id);
-  if (!in || index >= in->type->n_params) {
+  uint32_t at;
+  int to_rack;
+  const DAW_PARAM_INFO *info;
+  if (!target(pl, device_id, index, &at, &to_rack, &info)) {
     return 0;
   }
-  queue_param(pl, in, index, daw_param_clamp(&in->type->params[index], value));
+  value = daw_param_clamp(info, value);
+  if (to_rack) {
+    rack_move(pl, at, index, value);
+  } else {
+    queue_param(pl, &pl->inst[at], index, value);
+  }
+  return 1;
+}
+
+int daw_plan_learn(DAW_PLAN *pl, const DAW_MIDI_EVENT *ev) {
+  int took = 0;
+  for (size_t i = 0; i < pl->n_learn; i++) {
+    LEARN *c = &pl->learn[i];
+    const float now = c->to_rack ? pl->racks[c->target].live[c->l.param]
+                                 : pl->inst[c->target].live[c->l.param];
+    float v;
+    if (!daw_learn_take(&c->l, ev, c->info, now, &v)) {
+      continue;
+    }
+    took = 1;
+    if (v == now) {
+      continue;
+    }
+    if (c->to_rack) {
+      rack_move(pl, c->target, c->l.param, v);
+    } else {
+      queue_param(pl, &pl->inst[c->target], c->l.param, v);
+    }
+  }
+  return took;
+}
+
+int daw_plan_value(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+                   float *out) {
+  uint32_t at;
+  int to_rack;
+  const DAW_PARAM_INFO *info;
+  if (!target(pl, device_id, index, &at, &to_rack, &info)) {
+    return 0;
+  }
+  *out = to_rack ? pl->racks[at].live[index] : pl->inst[at].live[index];
   return 1;
 }
 

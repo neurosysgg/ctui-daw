@@ -77,8 +77,9 @@ int daw_engine_loop(DAW_ENGINE *e, int on, int64_t start, int64_t end);
 int daw_engine_metronome(DAW_ENGINE *e, int on);
 /* a device's parameter (its id; the index into its type's params) set
  * while it plays, without a new song: at the next cycle's start, the
- * device gliding there itself. Set the model's value too (the next song
- * is built from it). */
+ * device gliding there itself; a rack's macro moving what it's mapped
+ * to there. Set the model's value too (the next song is built from it:
+ * control.h's daw_control_move, the mappings' targets with it). */
 int daw_engine_param(DAW_ENGINE *e, uint32_t device_id, uint32_t index,
                      float value);
 /* a sound played beside the song, the browser's preview: frames
@@ -112,9 +113,12 @@ DAW_METER daw_engine_meter(DAW_ENGINE *e, size_t i);
 /* the realtime side ---------------------------------------------------- */
 
 /* this cycle's live MIDI (offsets into its frames: one past the end
- * plays at its last frame), before daw_engine_process: notes to the
- * MIDI track at their frames, the sustain pedal (CC 64) holding their
- * offs, CC 120 / 123 ending them */
+ * plays at its last frame), before daw_engine_process: the project's
+ * learned controllers first (their parameters moved at their frames,
+ * the events theirs alone), then notes to the MIDI track at their
+ * frames, the sustain pedal (CC 64) holding their offs, CC 120 / 123
+ * ending them. The UI side moves its model from the same events
+ * (daw_engine_midi_seen, control.h's daw_learn_apply). */
 void daw_engine_midi(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev, uint32_t n);
 
 /* frames (any number) of interleaved stereo into out */

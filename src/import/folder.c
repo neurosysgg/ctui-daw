@@ -676,7 +676,9 @@ int daw_folder_load(DAW_PROJECT *p, const char *dir, uint64_t head,
     }
   }
   closedir(d);
-  qsort(e, n, sizeof(*e), by_path);
+  if (n) { /* e is NULL for a folder without audio: qsort wants an array */
+    qsort(e, n, sizeof(*e), by_path);
+  }
   out->files = n;
   /* the samples; those that won't read left out */
   size_t m = 0;
@@ -704,6 +706,13 @@ int daw_folder_load(DAW_PROJECT *p, const char *dir, uint64_t head,
     const char *name = base_of(dir);
     ok = one || notes ? instrument(p, name[0] ? name : dir, e, (int)m, out)
                       : kit(p, e, (int)m, out);
+    /* where each keymap came from, to load it again (a preset) */
+    if (ok && out->map) {
+      ok = daw_keymap_source(out->map, DAW_KEYMAP_FOLDER, dir);
+    }
+    for (size_t i = 0; ok && i < out->n_pads; i++) {
+      ok = daw_keymap_source(out->pads[i].map, DAW_KEYMAP_KIT, dir);
+    }
     if (!ok) {
       snprintf(err, errlen, "%s: out of memory", dir);
     }
@@ -772,7 +781,8 @@ DAW_KEYMAP *daw_folder_single(DAW_PROJECT *p, const char *path, uint64_t head,
   daw_folder_name(base_of(path), &n);
   DAW_KEYMAP *k = daw_keymap_add(p, n.sound[0] ? n.sound : base_of(path));
   DAW_REGION *r = k ? daw_keymap_region(k, s) : NULL;
-  if (!r) {
+  if (!r || !daw_keymap_source(k, one_shot ? DAW_KEYMAP_PAD : DAW_KEYMAP_FILE,
+                               path)) {
     snprintf(err, errlen, "out of memory");
     return NULL;
   }

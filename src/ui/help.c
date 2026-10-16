@@ -50,6 +50,7 @@ static const ITEM BROWSER[] = {
     {"↑ ↓ PgUp PgDn", "Move through it"},
     {"Enter → ←", "Open a folder; up (also Backspace)"},
     {"Enter", "Load: a sample onto the pad, else a track"},
+    {"Enter", "A preset (◆): onto the knob's device, else added"},
     {"shift+Enter", "A folder: an instrument, or a kit's rack"},
     {"space", "Preview the file"},
     {"Esc", "Back to the devices"},
@@ -66,6 +67,16 @@ static const ITEM KEYS_OFF[] = {
     {"Q", "Quit"},
 };
 
+static const ITEM MACROS[] = {
+    {"G", "The knob's device into a rack of its own"},
+    {"1 … 8", "The knob onto its rack's macro (again: off it)"},
+    {"L", "MIDI learn: the knob takes the next controller"},
+    {"Del", "Learning: forget the knob's controller"},
+    {"Esc", "Learning: done"},
+    {"R", "The knob's macro / controller range, min .. max"},
+    {"W", "Save the knob's device as a preset (a rack's: all)"},
+};
+
 static const ITEM WINDOW[] = {
     {"?", "These keys"},
     {"ctrl+Q", "Quit"},
@@ -74,9 +85,13 @@ static const ITEM WINDOW[] = {
 #define SEC(name, items) {name, items, (int)(sizeof items / sizeof *items)}
 
 static const SECTION SECTIONS[] = {
-    SEC("Transport", TRANSPORT), SEC("The computer keyboard", KEYBOARD),
-    SEC("Knobs", KNOBS),         SEC("Tracks and devices", TRACKS),
-    SEC("The browser", BROWSER), SEC("With the keyboard off", KEYS_OFF),
+    SEC("Transport", TRANSPORT),
+    SEC("The computer keyboard", KEYBOARD),
+    SEC("Knobs", KNOBS),
+    SEC("Tracks and devices", TRACKS),
+    SEC("The browser", BROWSER),
+    SEC("With the keyboard off", KEYS_OFF),
+    SEC("Macros, MIDI learn, presets (keyboard off)", MACROS),
     SEC("The window", WINDOW),
 };
 

@@ -625,6 +625,12 @@ static void live_all_off(DAW_ENGINE *e) {
 static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
   daw_ring_push(&e->seen, ev); /* full: the UI misses it, nothing else */
   uint8_t p = ev->data1 & 0x7f;
+  /* a learned controller is its mapping's alone -- but a note's off goes
+   * where its on went, when that was before the note was learned */
+  if (e->song && !(ev->kind == DAW_MIDI_NOTE_OFF && bit(e->live_on, p)) &&
+      daw_plan_learn(e->song->plan, ev)) {
+    return;
+  }
   switch (ev->kind) {
   case DAW_MIDI_NOTE_ON: {
     size_t t;

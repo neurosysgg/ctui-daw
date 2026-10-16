@@ -11,12 +11,32 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d2f
+## State: d2g
 
-The effects (d2f), the sampler and the drum rack (d2e) beside the synth
-(d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
-or offline, and a command line:
+Macros, MIDI learn and presets (d2g), the effects (d2f), the sampler and
+the drum rack (d2e) beside the synth (d2d), the screen (d2b) and MIDI in
+(d2c) over the engine, playing live or offline, and a command line:
 
+- **Macros** (`src/engine/control.c`), Ableton's: every rack has eight
+  beside its selector, each moving any number of knobs inside the rack
+  between a min and a max of their own (inverted when min > max; a
+  cutoff sweeps logarithmically, as its knob turns), through racks in
+  racks and onto the rack's own selector. On the screen (the keyboard
+  off): `g` puts the focused knob's device into a rack of its own, `1`
+  to `8` the knob onto that macro (again: off it; tagged `M3`), `r`
+  types the range. A macro's change fans out on the realtime side.
+- **MIDI learn**: `l`, then a controller -- a CC (a 14-bit pair n / n +
+  32 too) or a note (it toggles between min and max) -- onto the
+  focused knob, Tab to the next; `Del` forgets it. A learned controller
+  is its knob's alone (the instruments don't get it) and acts in the
+  same cycle it arrives.
+- **Presets** (`src/import/preset.c`): a device or a whole rack (chains,
+  zones, mixers, macros and their mappings) as JSON by parameter id
+  under `~/.local/share/ctui-daw/presets/<type>/` -- `w` saves the
+  focused knob's device (a rack's own knob: the rack), the browser's
+  Presets loads one onto a device of its type, after the focused one
+  (an effect) or onto a track of its own (an instrument). A sampler's
+  SFZ, folder or file is loaded again by its path.
 - **The effects** (`src/engine/eq8.c`, `dynamics.c`, `effects.c`;
   their DSP c-µdsp's), Ableton's: EQ Eight (eight bands: cuts at 12 and
   48 dB, shelves, bell, notch; scale, output), Compressor (soft knee,

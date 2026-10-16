@@ -3,21 +3,38 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-16, session 7 = ctui-wm session 225)
+## State (2026-10-16, session 8 = ctui-wm session 226)
 
-d2f built: EQ Eight, Compressor, Gate, Limiter, Delay, Chorus,
-Saturator, Reverb (an FDN), sidechains through buses after VST3's, and
-the screen adding, removing and keying effects; HISTORY.md session 7.
-Tried by the user ("confirmed working"); committed with vendor/c-µdsp
-at 73a35cd (not pushed).
+d2g built: macros (8 a rack, min / max a mapping, nested, onto the
+selector), MIDI learn (CCs, 14-bit pairs, notes as toggles; consumed
+before the instruments), presets (devices and whole racks as JSON by
+parameter id, in the browser), grouping a device into a rack;
+HISTORY.md session 8. Committed on the user's word; MIDI learn not yet
+played from their keyboard.
 
-## Next session: d2g
+## Next
 
-Macros (8, then 16, min / max
-per mapping), presets (the device ABI's state save / load, VST3's
-getState / setState), MIDI learn.
+d3: the Arrangement view, the project file
+(it reuses preset.c's device writer), undo, `.dawproject` import
+(ctui-wm's notes/daw.md "d3").
 
 ## Open
+
+- Macros and learn (d2g's leftovers): 8 macros (16 later); their names
+  are fixed ("Macro 1"), not renameable; a rack always shows its nine
+  knobs (Ableton folds them away); no "map mode" overview listing a
+  rack's mappings (only the tags and `r` per knob); a macro on a
+  selector rebuilds the song (no live crossfade between chains); the
+  chain mixers' volume / pan can't be mapped (they aren't live
+  parameters yet); learned controllers are the project's but the
+  project isn't saved yet (d3); a learned controller isn't shown while
+  it moves (no "last touched"); no takeover modes (a controller's
+  jump on its first move: Ableton's pickup / value scaling).
+- Presets: utrk.voice's sample isn't saved (it comes from a .utrk); no
+  preset browser of their own (names, types, tags: the file browser
+  lists them); a preset loaded onto a device replaces it (a new
+  instance: its tail is cut); FL's .fst and VST's .vstpreset aren't
+  read.
 
 - The effects (d2f's leftovers): no meters on the screen (a compressor's
   reduction, a limiter's: `daw_dynamics_reduction` reads the instance,
@@ -60,9 +77,7 @@ getState / setState), MIDI learn.
 
 - MIDI in (d2c's leftovers): every channel of every keyboard plays the
   selected track (Ableton's "All Channels", no arm or per-track input
-  yet); controllers other than an instrument's own (the synth's bend,
-  mod wheel, pressure) move nothing (MIDI learn comes with macros, d2g);
-  poly pressure isn't routed (no event for it, no keyboard here sends
+  yet); poly pressure isn't routed (no event for it, no keyboard here sends
   it);
   stop and locate end live notes too (they share the held set); a note
   lands a cycle late when the graph runs the MIDI filter after the
@@ -77,7 +92,7 @@ getState / setState), MIDI learn.
   somewhat; the voices run one after another (~1 % of a core at 16
   with FM: their lanes in a vector can wait); the controllers'
   parameters aren't smoothed by the controller's own rate (20 ms like
-  a knob); no presets until d2g; the panel is wide (20 columns at
+  a knob); the panel is wide (20 columns at
   three rows: it scrolls).
 - The help (session 5): its keys are fixed text (no keymap, nothing
   rebindable yet); no one-line hints on hover the way ctui-mus's status
@@ -101,10 +116,8 @@ getState / setState), MIDI learn.
   per lane for the whole song meanwhile.
 - utracker's automation (per-pattern breakpoints) isn't imported; it
   comes with automation lanes (d5).
-- The device ABI's state save / load (VST3's getState / setState) and
-  macros on racks (8, then 16; each mapping to parameters with min /
-  max): d2g. Latency and tail are reported but nothing uses them yet
-  (PDC; stopping a silent tail, freeze).
+- Latency and tail are reported but nothing uses them yet (PDC;
+  stopping a silent tail, freeze).
 - The delay's maximum (2 s) is fixed by its type's `size()`.
 - Events reach devices at offset 0 only (the engine cuts its blocks at
   notes); the offsets are there for MIDI in (d2c) and automation (d5).

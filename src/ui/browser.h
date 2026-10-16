@@ -4,10 +4,10 @@
 #include <stddef.h>
 
 /* The browser pane's logic (d2e; the user's call): places, then folders
- * listed -- subfolders first, then the audio files and SFZ instruments,
- * each by name ignoring case, hidden ones left out -- a cursor through
- * them, kept in view. No drawing (screen.c draws it, the suites check
- * it); reading folders is all it does. */
+ * listed -- subfolders first, then the audio files, SFZ instruments and
+ * presets (.json), each by name ignoring case, hidden ones left out -- a
+ * cursor through them, kept in view. No drawing (screen.c draws it, the
+ * suites check it); reading folders is all it does. */
 
 #define DAW_BROWSER_PLACES 16
 
@@ -17,6 +17,7 @@ typedef enum {
   DAW_BROWSER_DIR,
   DAW_BROWSER_AUDIO,
   DAW_BROWSER_SFZ,
+  DAW_BROWSER_PRESET, /* a .json: a device's preset (import/preset.h) */
 } DAW_BROWSER_KIND;
 
 typedef struct {

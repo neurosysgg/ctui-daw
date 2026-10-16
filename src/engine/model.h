@@ -108,8 +108,20 @@ typedef struct {
  * counter for each) */
 #define DAW_KEYMAP_MAX 8192
 
+/* where a keymap came from, so a preset or a project can load it again */
+typedef enum {
+  DAW_KEYMAP_MADE,   /* built in code: nothing to load */
+  DAW_KEYMAP_SFZ,    /* an SFZ file */
+  DAW_KEYMAP_FOLDER, /* a folder's samples across the keys */
+  DAW_KEYMAP_FILE,   /* one file across the keys */
+  DAW_KEYMAP_PAD,    /* one file, a drum pad's one shot */
+  DAW_KEYMAP_KIT,    /* a pad of a folder's kit: the one by its name */
+} DAW_KEYMAP_SOURCE;
+
 typedef struct {
   char *name;
+  DAW_KEYMAP_SOURCE source;
+  char *path; /* the source's; NULL for DAW_KEYMAP_MADE */
   DAW_REGION *regions;
   size_t n_regions, cap_regions;
   /* the envelope the file asks for (SFZ's ampeg_*, seconds and 0..1),
@@ -134,6 +146,24 @@ typedef struct {
   DAW_TAP tap;
 } DAW_ROUTE;
 
+/* A rack's macros (Ableton's): its parameters after the selector, each
+ * moving any number of parameters inside the rack (DAW_MACRO_MAP). A
+ * mapping sweeps its target between min and max (plain values; min >
+ * max inverts) along the target's own travel (daw_param_to_norm: a
+ * cutoff logarithmically, as its knob turns), as the macro goes 0..127.
+ * A parameter belongs to one macro at most; a rack's macro may itself
+ * be the target of an outer rack's. control.h moves them. */
+#define DAW_MACROS 8
+/* rack parameter index of macro k (0 .. DAW_MACROS - 1) */
+#define DAW_RACK_MACRO(k) (1u + (uint32_t)(k))
+
+typedef struct {
+  uint32_t macro;  /* 0 .. DAW_MACROS - 1 */
+  uint32_t device; /* the target's id, somewhere inside the rack */
+  uint32_t param;  /* its index into its type's params */
+  float min, max;  /* plain */
+} DAW_MACRO_MAP;
+
 typedef struct {
   uint32_t id;
   const DAW_DEVICE_TYPE *type;
@@ -147,6 +177,8 @@ typedef struct {
   DAW_ROUTE input[DAW_MAX_BUSES];
   DAW_CHAIN **chains; /* a rack's */
   size_t n_chains;
+  DAW_MACRO_MAP *maps; /* a rack's macros' mappings */
+  size_t n_maps, cap_maps;
 } DAW_DEVICE;
 
 struct DAW_CHAIN {
@@ -181,6 +213,27 @@ typedef struct {
   size_t n_clips;
 } DAW_TRACK;
 
+/* A MIDI controller learned onto a parameter (MIDI learn; control.h):
+ * a CC's value -- or a 14-bit pair's, CC n (MSB) with n + 32 (LSB) --
+ * sweeps it between min and max as a macro's does; a note's on toggles
+ * it between them (its off does nothing). A learned controller is the
+ * mapping's alone: the track's instruments no longer get it. */
+typedef enum {
+  DAW_LEARN_CC,
+  DAW_LEARN_CC14,
+  DAW_LEARN_NOTE,
+} DAW_LEARN_KIND;
+
+typedef struct {
+  uint8_t kind;    /* DAW_LEARN_KIND */
+  uint8_t channel; /* 0-15 */
+  uint8_t number;  /* the CC (a pair's MSB), the note */
+  uint8_t msb;     /* CC14: the last MSB seen (the resolver's own) */
+  uint32_t device; /* the target's id */
+  uint32_t param;
+  float min, max;
+} DAW_LEARN;
+
 typedef struct {
   uint32_t rate;
   DAW_TEMPO_MAP tempo;
@@ -192,6 +245,8 @@ typedef struct {
   size_t n_samples;
   DAW_KEYMAP **keymaps;
   size_t n_keymaps;
+  DAW_LEARN *learn;
+  size_t n_learn, cap_learn;
 } DAW_PROJECT;
 
 /* 120 BPM in 4/4, nothing in it; NULL out of memory */
@@ -210,8 +265,22 @@ DAW_DEVICE *daw_chain_add(DAW_CHAIN *c, const char *id);
 
 /* the same at index at (clamped to the end), the rest moved along */
 DAW_DEVICE *daw_chain_insert(DAW_CHAIN *c, size_t at, const char *id);
-/* the device at index at gone, freed (racks with their chains) */
+/* the device at index at gone, freed (racks with their chains); the
+ * mappings onto it go with daw_project_prune */
 void daw_chain_remove(DAW_CHAIN *c, size_t at);
+/* the device at index at put into a rack of its own (Ableton's ctrl+G:
+ * an instrument rack around an instrument or an instrument rack, an
+ * effect rack around the rest) in its place, in a chain named after
+ * it; the rack, or NULL out of memory. The device keeps its id (a plan
+ * keeps its instance). */
+DAW_DEVICE *daw_chain_group(DAW_CHAIN *c, size_t at);
+/* a device by id anywhere in the project; NULL if none */
+DAW_DEVICE *daw_project_device(DAW_PROJECT *p, uint32_t id);
+/* whether the device with id is inside rack (in a chain of it, at any
+ * depth) */
+int daw_rack_holds(const DAW_DEVICE *rack, uint32_t id);
+/* the mappings and learned controllers whose target is gone, dropped */
+void daw_project_prune(DAW_PROJECT *p);
 /* the chain holding d anywhere in the project (a track's, a rack's, the
  * master's), d's index in it, and the track it's on (-1 the master);
  * NULL if it isn't there */
@@ -244,6 +313,9 @@ DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,
 /* an empty keymap in the project (no envelope asked for); NULL out of
  * memory */
 DAW_KEYMAP *daw_keymap_add(DAW_PROJECT *p, const char *name);
+/* where k came from (path copied); 0 out of memory */
+int daw_keymap_source(DAW_KEYMAP *k, DAW_KEYMAP_SOURCE source,
+                      const char *path);
 /* a region at the end, at the defaults (every key and velocity, root
  * C3 = 60, no loop, a semitone a key, full velocity tracking, always);
  * NULL out of memory or at DAW_KEYMAP_MAX */

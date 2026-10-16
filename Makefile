@@ -64,7 +64,9 @@ LIB_OBJ = $(call obj,$(LIB_SRC))
 UDSP_OBJ = $(patsubst $(UDSP_DIR)/src/%.c,$(BUILD)/obj/udsp/%.o,$(UDSP_SRC))
 SCREEN_OBJ = $(call obj,$(SCREEN_SRC))
 CTUI_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(CTUI_SRC))
-# ctui's headers for the screen and ctui's own sources only
+CTUI_LIB = $(BUILD)/libctui.a
+# ctui's headers for the screen, ctui's own sources and the presets (its
+# JSON) only
 SCREEN_CFLAGS = -I$(CTUI_DIR)/src
 
 TESTS = $(patsubst tests/%.c,%,$(wildcard tests/*_test.c))
@@ -76,6 +78,10 @@ ctui-daw: $(BUILD)/obj/src/main.o $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
 
 $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
+
+$(BUILD)/obj/src/import/preset.o: src/import/preset.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
@@ -105,10 +111,16 @@ RT_WRAP = -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free \
   -Wl,--wrap=pthread_mutex_lock,--wrap=aligned_alloc,--wrap=posix_memalign
 
 $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c $(LIB_OBJ) \
-  $(UDSP_OBJ)
+  $(UDSP_OBJ) $(CTUI_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Itests -o $@ $< tests/rt_guard.c $(LIB_OBJ) $(UDSP_OBJ) \
-	  $(RT_WRAP) $(LIBS)
+	  $(CTUI_LIB) $(RT_WRAP) $(LIBS)
+
+# ctui as an archive for the suites: the presets' JSON (src/import/
+# preset.c) pulls in only what it needs
+$(CTUI_LIB): $(CTUI_OBJ)
+	rm -f $@
+	ar rcs $@ $^
 
 # T=NAME: only the suites whose name has NAME in it
 test: $(addprefix $(BUILD)/test/,$(TESTS))

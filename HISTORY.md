@@ -4,6 +4,80 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 8 (2026-10-16) [ctui-wm 226]: d2g, macros, MIDI learn, presets
+
+The user's calls first (PLAN.md had them asked; ctui-wm's notes/daw.md
+"d2g planned" has them and the design): macros on racks only, presets
+as JSON by parameter id, device and rack presets in the browser, MIDI
+learn on any knob from CCs and notes.
+
+**The model**: a rack's parameters are its selector and eight macros
+(ids 2..9, 0..127, continuous); DAW_MACRO_MAP on the rack (macro,
+target id, param, min, max), DAW_LEARN on the project (CC, 14-bit pair,
+note; channel, target, min, max). daw_chain_group (Ableton's ctrl+G:
+the device keeps its id, so its instance carries on),
+daw_project_device / daw_rack_holds / daw_project_prune (mappings onto
+removed devices dropped). Keymaps remember their source (SFZ, folder,
+file, pad, a kit's pad by name) so a preset can load them again.
+
+**control.c** (the engine's, pure): a mapping interpolates in the
+target's normalized travel (a cutoff logarithmic, as its knob), min >
+max inverts; daw_control_move moves the model and what a macro maps,
+through inner racks' macros and onto its own selector; one macro a
+parameter (a new mapping replaces it, and drops a learn on it); the
+learned controllers' resolver (daw_learn_take: a CC, a 14-bit MSB / LSB
+pair, a note toggling to whichever end it's further from).
+
+**The plan** compiles both: racks (not instances) get their values in
+a table by id, their mappings a range of a flat array whose targets are
+instances or racks; daw_plan_param on a rack's macro fans out through a
+work list (no recursion, bounded by the mappings), daw_plan_learn runs
+the learned controllers; each instance keeps `live`, its last values on
+the realtime side (a toggle flips from it). The engine runs live MIDI
+through them first: a learned controller is its mapping's alone (the
+synth's mod wheel no longer gets a learned CC 1), but a note's off goes
+where its on went when the note was learned in between. The UI side
+mirrors the same events into the model (daw_ui_learned over
+daw_engine_midi_seen), so the model is what plays.
+
+**Presets** (src/import/preset.c, ctui's JSON; the suites link ctui as
+an archive now): a device's params by id (hidden ones -- a controller's
+state -- left out), bypass, a sampler's keymap source, a rack's chains
+(zones, mixers, choke, play note) and macros (targets by path from the
+rack); floats as the shortest text that reads back to the same bits;
+unknown ids skipped, a newer version refused, what fails leaves the
+chain as it was. A kit's pads find their folder's keymaps in the
+project, or load the folder once. Saved under
+~/.local/share/ctui-daw/presets/<type>/ (written whole, then renamed).
+
+**The screen** (src/ui/mapping.c headless, screen.c): `g` group, `1`-`8`
+the knob onto its rack's macro (the innermost rack around it; a rack's
+selector its own rack's, a rack's macro the next rack out; again: off;
+a macro's first mapping turns the macro to where the knob is, so
+nothing jumps), the knob tagged `M3` or `•` (learned); a macro-mapped
+knob refuses to turn (the macro does); `l` learn mode (the value row
+shows what each knob answers to, `--` none; Tab moves on, Del forgets,
+Esc ends; a CC already learned isn't learned again per message); `r`
+the range typed as "min .. max"; `w` a preset's name typed and saved;
+the browser lists `.json` (◆) and a Presets place, Enter loads one onto
+the focused device of its type, after it (an effect), or onto a track
+of its own (an instrument). The help has a section for them.
+
+Found on the way: daw_folder_load qsorted a NULL array for a folder
+without audio (UBSan, from the preset suite's vanished kit).
+
+Seen through ctui's C harness (the text fallback, 150 columns): a synth
+grouped, its level on Macro 1 (102 of 127: where the knob was) and the
+macro turned up taking it to 1.00, a range typed, learn mode's view, a
+rack saved as "Bright Lead" and loaded from the browser onto a track.
+MIDI learn itself has no MIDI under the null driver: the suites cover
+it (control_test: plan and model to the same bits under rt_guard, the
+engine's learned CC against a command), the user's keyboard the rest.
+
+tests/control_test.c (27), tests/preset_test.c (19), ui_test (153);
+543 assertions across 20 suites, under SAN, TSAN, AVX2 and clang; the
+goldens unmoved; make boundary.
+
 ## Session 7 (2026-10-16) [ctui-wm 225]: d2f, the effects and sidechains
 
 The user's calls (end of session 6): the channel strip first, the EQ

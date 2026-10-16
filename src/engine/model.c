@@ -59,6 +59,7 @@ static void device_free(DAW_DEVICE *d) {
     free(d->chains[i]);
   }
   free(d->chains);
+  free(d->maps);
   free(d->params);
   free(d);
 }
@@ -103,10 +104,12 @@ void daw_project_free(DAW_PROJECT *p) {
   free(p->samples);
   for (size_t i = 0; i < p->n_keymaps; i++) {
     free(p->keymaps[i]->regions);
+    free(p->keymaps[i]->path);
     free(p->keymaps[i]->name);
     free(p->keymaps[i]);
   }
   free(p->keymaps);
+  free(p->learn);
   free(p);
 }
 
@@ -185,6 +188,106 @@ void daw_chain_remove(DAW_CHAIN *c, size_t at) {
   memmove(&c->devices[at], &c->devices[at + 1],
           (c->n_devices - at - 1) * sizeof(*c->devices));
   c->n_devices--;
+}
+
+DAW_DEVICE *daw_chain_group(DAW_CHAIN *c, size_t at) {
+  if (at >= c->n_devices) {
+    return NULL;
+  }
+  DAW_DEVICE *d = c->devices[at];
+  const DAW_ROLE role = d->type->role;
+  const int inst =
+      role == DAW_ROLE_INSTRUMENT ||
+      (role == DAW_ROLE_RACK && strcmp(d->type->id, DAW_EFFECT_RACK));
+  /* the rack made at the chain's end, then moved into d's place */
+  DAW_DEVICE *rack =
+      daw_chain_add(c, inst ? DAW_INSTRUMENT_RACK : DAW_EFFECT_RACK);
+  if (!rack) {
+    return NULL;
+  }
+  c->n_devices--;
+  DAW_CHAIN *in = daw_rack_add_chain(rack, d->type->name);
+  size_t cap = 0;
+  if (!in || !grow(&in->devices, &cap, 0, sizeof(*in->devices))) {
+    device_free(rack);
+    return NULL;
+  }
+  in->devices[in->n_devices++] = d;
+  c->devices[at] = rack;
+  return rack;
+}
+
+static DAW_DEVICE *by_id_in(DAW_CHAIN *c, uint32_t id) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    DAW_DEVICE *d = c->devices[i];
+    if (d->id == id) {
+      return d;
+    }
+    for (size_t k = 0; k < d->n_chains; k++) {
+      DAW_DEVICE *in = by_id_in(d->chains[k], id);
+      if (in) {
+        return in;
+      }
+    }
+  }
+  return NULL;
+}
+
+DAW_DEVICE *daw_project_device(DAW_PROJECT *p, uint32_t id) {
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    DAW_DEVICE *d = by_id_in(&p->tracks[i]->chain, id);
+    if (d) {
+      return d;
+    }
+  }
+  return by_id_in(&p->master, id);
+}
+
+int daw_rack_holds(const DAW_DEVICE *rack, uint32_t id) {
+  for (size_t k = 0; k < rack->n_chains; k++) {
+    if (by_id_in(rack->chains[k], id)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* a rack's mappings onto devices no longer inside it dropped, in every
+ * rack of chain c */
+static void prune_chain(DAW_CHAIN *c) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    DAW_DEVICE *d = c->devices[i];
+    size_t n = 0;
+    for (size_t m = 0; m < d->n_maps; m++) {
+      const DAW_MACRO_MAP *mp = &d->maps[m];
+      DAW_DEVICE *t = NULL;
+      for (size_t k = 0; k < d->n_chains && !t; k++) {
+        t = by_id_in(d->chains[k], mp->device);
+      }
+      if (t && mp->param < t->type->n_params) {
+        d->maps[n++] = *mp;
+      }
+    }
+    d->n_maps = n;
+    for (size_t k = 0; k < d->n_chains; k++) {
+      prune_chain(d->chains[k]);
+    }
+  }
+}
+
+void daw_project_prune(DAW_PROJECT *p) {
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    prune_chain(&p->tracks[i]->chain);
+  }
+  prune_chain(&p->master);
+  size_t n = 0;
+  for (size_t i = 0; i < p->n_learn; i++) {
+    const DAW_DEVICE *t = daw_project_device(p, p->learn[i].device);
+    if (t && p->learn[i].param < t->type->n_params) {
+      p->learn[n++] = p->learn[i];
+    }
+  }
+  p->n_learn = n;
 }
 
 static DAW_CHAIN *find_in(DAW_CHAIN *c, const DAW_DEVICE *d, size_t *at) {
@@ -314,6 +417,18 @@ DAW_KEYMAP *daw_keymap_add(DAW_PROJECT *p, const char *name) {
   k->attack = k->decay = k->sustain = k->release = -1.0f;
   p->keymaps[p->n_keymaps++] = k;
   return k;
+}
+
+int daw_keymap_source(DAW_KEYMAP *k, DAW_KEYMAP_SOURCE source,
+                      const char *path) {
+  char *d = dup(path);
+  if (!d) {
+    return 0;
+  }
+  free(k->path);
+  k->path = d;
+  k->source = source;
+  return 1;
 }
 
 DAW_REGION *daw_keymap_region(DAW_KEYMAP *k, const DAW_SAMPLE *s) {

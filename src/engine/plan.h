@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "device.h"
+#include "midi.h"
 #include "model.h"
 
 /* A project compiled for rendering: the tree of groups, tracks, chains
@@ -59,9 +60,21 @@ void daw_plan_controller(DAW_PLAN *pl, size_t track, uint32_t controller,
                          float value);
 
 /* realtime: a parameter's new plain value (clamped) for a device (its
- * id), at the start of the next process; 0 if it isn't in the plan */
+ * id), at the start of the next process; 0 if it isn't in the plan. A
+ * rack's macro moves what it's mapped to (control.h), its selector
+ * only its value (the selector is applied when a plan is built) */
 int daw_plan_param(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
                    float value);
+/* realtime: a live MIDI event through the project's learned controllers
+ * (control.h), their targets' changes queued -- a rack's macro fanned
+ * out to its mappings; 1 if one took it (the track's instruments
+ * shouldn't get it) */
+int daw_plan_learn(DAW_PLAN *pl, const DAW_MIDI_EVENT *ev);
+/* the value the realtime side last gave a parameter of a device or a
+ * rack (its id), into *out; 0 if it isn't in the plan (the tests) */
+int daw_plan_value(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+                   float *out);
+
 /* the UI side's: the value the instance now has, so the next plan built
  * from this one doesn't queue it again */
 void daw_plan_shadow(DAW_PLAN *pl, uint32_t device_id, uint32_t index,

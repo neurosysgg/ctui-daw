@@ -300,7 +300,7 @@ static void test_help(void) {
                       b.w == b.col_w + 4,
                   "a tall window: one column, every row");
   /* short and wide: two columns */
-  daw_help_place(l, n, hint, 200, 30, &b);
+  daw_help_place(l, n, hint, 200, 40, &b);
   DAW_TEST_ASSERT(b.split == s && b.total == best &&
                       b.w == 2 * b.col_w + DAW_HELP_GAP + 4 &&
                       b.rows == b.total,
@@ -436,6 +436,51 @@ static void test_browser(void) {
   }
 }
 
+/* the effect picker's list, the sidechain's sources in turn, devices in
+ * and out of a chain */
+static void test_editing(void) {
+  const DAW_DEVICE_TYPE *t[DAW_UI_PICK_MAX];
+  int n = daw_ui_effects(t, DAW_UI_PICK_MAX);
+  int eq = 0, rack = 0, inst = 0;
+  for (int i = 0; i < n; i++) {
+    eq |= strcmp(t[i]->id, "daw.eq8") == 0;
+    rack |= strcmp(t[i]->id, DAW_EFFECT_RACK) == 0;
+    inst |= t[i]->role == DAW_ROLE_INSTRUMENT;
+  }
+  DAW_TEST_ASSERT(n >= 8 && eq && rack && !inst,
+                  "the picker: %d effects, the EQ and the effect rack, no "
+                  "instruments",
+                  n);
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *a = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *b = daw_track_add(p, "b", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *c = daw_track_add(p, "c", DAW_TRACK_MIDI, -1);
+  uint32_t r = daw_ui_route_next(p, 0, 1);
+  DAW_TEST_ASSERT(r == a->id, "from none: the first track");
+  r = daw_ui_route_next(p, r, 1);
+  DAW_TEST_ASSERT(r == c->id, "then past its own (b) to c");
+  DAW_TEST_ASSERT(daw_ui_route_next(p, r, 1) == 0, "then none again");
+  DAW_DEVICE *eq8 = daw_chain_add(&b->chain, "daw.eq8");
+  DAW_DEVICE *comp = daw_chain_add(&b->chain, "daw.compressor");
+  uint32_t bus = 0;
+  DAW_TEST_ASSERT(!daw_ui_route(eq8, NULL) && daw_ui_route(comp, &bus) &&
+                      bus == 1,
+                  "the EQ has no sidechain, the compressor's on bus 1");
+  DAW_DEVICE *gate = daw_chain_insert(&b->chain, 1, "daw.gate");
+  size_t at;
+  int owner;
+  DAW_TEST_ASSERT(b->chain.devices[1] == gate && b->chain.devices[2] == comp &&
+                      daw_project_find(p, comp, &at, &owner) == &b->chain &&
+                      at == 2 && owner == 1,
+                  "inserted between, found again: index 2 on track 1");
+  daw_chain_remove(&b->chain, 0);
+  DAW_TEST_ASSERT(b->chain.n_devices == 2 && b->chain.devices[0] == gate,
+                  "the first one removed: the rest moved up");
+  DAW_TEST_ASSERT(daw_project_find(p, comp, &at, &owner) && at == 1,
+                  "the compressor found at its new index");
+  daw_project_free(p);
+}
+
 int main(void) {
   test_keys();
   test_layout();
@@ -444,6 +489,7 @@ int main(void) {
   test_knob_moves();
   test_help();
   test_browser();
+  test_editing();
   test_pads();
   return daw_test_summary();
 }

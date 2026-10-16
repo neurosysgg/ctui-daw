@@ -22,6 +22,13 @@
  *   getLatencySamples, getTailSamples     latency(), tail()
  *   IPluginBase::terminate                fini()
  *   IHostApplication                      DAW_SETUP.host (stream.h)
+ *   IComponent::getBusInfo (kAudio:       the type's inputs / outputs
+ *     BusInfo: busType kMain / kAux,        (DAW_BUS_INFO: main / aux,
+ *     channelCount, flags kDefaultActive)   channels, DAW_BUS_DEFAULT_ACTIVE)
+ *   ProcessData inputs / outputs          DAW_PROCESS.inputs / outputs
+ *     (AudioBusBuffers: numChannels,        (DAW_BUS: channels, silence,
+ *     silenceFlags, channelBuffers32)       data -- interleaved)
+ *   IComponent::activateBus               DAW_BUS.active, every block
  *   UnitInfo (a parameter's unitId)       groups, DAW_PARAM_INFO.group
  *   ParameterInfo::shortTitle             DAW_PARAM_INFO.short_name
  *   IMidiMapping (controllers,            midi_param(): a CC, pressure or
@@ -31,6 +38,18 @@
  * edge (a VST3 bridge, a knob's travel); buffers are interleaved stereo
  * (c-µdsp's kernels), a bridge copies them planar; a device's state is
  * size() bytes the engine allocates and zeroes, never its own heap.
+ *
+ * Buses: as in VST3, a type declares its audio inputs and outputs, the
+ * main ones first, and every process() gets a buffer for each of them
+ * whether it's routed or not (an unrouted input reads silence, an
+ * unrouted output is written and dropped). An aux input is a sidechain:
+ * the plan routes another track's audio into it (model.h's DAW_ROUTE;
+ * Ableton's "Sidechain: Audio From") and marks it active. VST3 switches
+ * a bus with activateBus() on the UI side, between processing; here the
+ * flag rides along with each block, so a route can change while the
+ * instance plays (a bridge calls activateBus when it flips). The main
+ * input and output are `io`, in place; a device that reads only `io`
+ * needs to know nothing about buses (the built-in ones before d2f).
  *
  * Realtime: process() runs on the realtime thread -- no allocation, no
  * locks, no I/O. set_param() is for the UI side only, while the instance
@@ -108,6 +127,35 @@ typedef struct {
   uint32_t beats_per_bar;
 } DAW_TRANSPORT;
 
+/* --- buses ------------------------------------------------------------- */
+
+typedef enum {
+  DAW_BUS_MAIN,
+  DAW_BUS_AUX, /* a sidechain */
+} DAW_BUS_TYPE;
+
+enum {
+  DAW_BUS_DEFAULT_ACTIVE = 1u << 0, /* VST3's kDefaultActive */
+};
+
+typedef struct {
+  const char *name; /* "Sidechain" */
+  DAW_BUS_TYPE type;
+  uint32_t channels; /* 2: interleaved stereo is all the plan routes yet */
+  uint32_t flags;
+} DAW_BUS_INFO;
+
+/* the most buses a type may declare each way */
+#define DAW_MAX_BUSES 4
+
+/* a bus's buffer for one block (VST3's AudioBusBuffers) */
+typedef struct {
+  float *data; /* frames interleaved frames of `channels` */
+  uint32_t channels;
+  uint32_t active;  /* routed: an inactive input reads zeroes */
+  uint64_t silence; /* a bit per channel known silent (VST3's flags) */
+} DAW_BUS;
+
 typedef struct {
   float *io; /* frames interleaved stereo frames: in place, or written */
   uint32_t frames;
@@ -116,7 +164,20 @@ typedef struct {
   const DAW_PARAM_AT *params;
   uint32_t n_params;
   const DAW_TRANSPORT *transport;
+  /* every bus the type declares, in its order: the main input's and
+   * output's data are io; NULL / 0 when the host (a test) gives none */
+  const DAW_BUS *inputs;
+  uint32_t n_inputs;
+  DAW_BUS *outputs;
+  uint32_t n_outputs;
 } DAW_PROCESS;
+
+/* input bus i if it's there and routed, else NULL: what a device with a
+ * sidechain asks each block */
+static inline const DAW_BUS *daw_process_input(const DAW_PROCESS *p,
+                                               uint32_t i) {
+  return i < p->n_inputs && p->inputs[i].active ? &p->inputs[i] : NULL;
+}
 
 struct DAW_HOST; /* stream.h: the host's services (streaming) */
 
@@ -156,7 +217,18 @@ typedef struct {
    * just before its state is freed: what it holds outside its state let
    * go (a sampler's streaming slots; VST3's terminate). NULL: nothing */
   void (*fini)(void *st);
+  /* its audio buses, main ones first (VST3's getBusInfo); NULL: an
+   * effect's one main stereo input, an instrument's none, and one main
+   * stereo output either way */
+  const DAW_BUS_INFO *inputs;
+  uint32_t n_inputs;
+  const DAW_BUS_INFO *outputs;
+  uint32_t n_outputs;
 } DAW_DEVICE_TYPE;
+
+/* a type's buses, its own or the default ones above */
+const DAW_BUS_INFO *daw_device_inputs(const DAW_DEVICE_TYPE *t, uint32_t *n);
+const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *t, uint32_t *n);
 
 #define DAW_TAIL_FOREVER UINT32_MAX
 

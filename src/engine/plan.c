@@ -40,7 +40,16 @@ typedef struct {
   uint32_t from;    /* borrowed: its index in prev */
   int borrowed;     /* while building: still prev's */
   int given;        /* a later plan took it: not ours to free */
+  /* its buses: each input's buffer (BUF_MAIN: the op's dst, in place),
+   * filled in as it processes */
+  uint32_t in_buf[DAW_MAX_BUSES];
+  uint32_t n_in, n_out;
+  DAW_BUS in[DAW_MAX_BUSES], out[DAW_MAX_BUSES];
 } INST;
+
+/* an input bus's buffer that is the op's own (io), and "no buffer" */
+#define BUF_MAIN (UINT32_MAX - 1)
+#define BUF_NONE UINT32_MAX
 
 /* a kept instance's parameter that changed, for daw_plan_start */
 typedef struct {
@@ -70,6 +79,8 @@ struct DAW_PLAN {
   size_t n_targets, cap_targets;
   float *bufs; /* n_bufs of DAW_MAX_BLOCK stereo frames */
   uint32_t n_bufs;
+  uint32_t master;  /* the buffer the master ends in */
+  uint32_t discard; /* unrouted outputs' (BUF_NONE: none needed) */
   PENDING *pending;
   size_t n_pending, cap_pending;
   float *meters; /* n_meters * DAW_METER_VALUES */
@@ -80,6 +91,11 @@ struct DAW_PLAN {
   DAW_PARAM_AT *param_q;
   uint32_t dropped; /* events a full queue refused */
 };
+
+/* a route: the chain of track `owner` (-1 the master) reads track `src` */
+typedef struct {
+  int owner, src;
+} USE;
 
 /* the builder's state: the project, the buffers in use (a stack: a
  * nested chain takes the next one and gives it back), the first error */
@@ -94,6 +110,16 @@ typedef struct {
   DAW_PLAN *prev;
   const struct DAW_HOST *host;
   uint32_t pads; /* chains numbered for the choke groups */
+  /* sidechains, by track index: the taps devices read (1 << DAW_TAP_*),
+   * the buffers holding them (BUF_NONE: none), whether the track's been
+   * built ahead (0 no, 1 under way, 2 done); the routes as (the track
+   * whose chain reads, the track read); the zero buffer unrouted inputs
+   * read */
+  uint8_t *tapped, *state;
+  uint32_t *post_fx, *post_mix;
+  USE *uses;
+  size_t n_uses, cap_uses;
+  uint32_t zero;
 } BUILD;
 
 typedef struct {
@@ -197,6 +223,55 @@ static int pending(BUILD *b, uint32_t inst, uint32_t param, float v) {
   return 1;
 }
 
+static int track_by_id(const DAW_PROJECT *p, uint32_t id) {
+  for (size_t i = 0; id && i < p->n_tracks; i++) {
+    if (p->tracks[i]->id == id) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+/* the buffers an instance's buses read and write: the main ones in
+ * place, a routed aux input its source's tap, the rest the zero buffer
+ * (inputs) or the discard one (outputs) */
+static void buses(BUILD *b, INST *in, const DAW_DEVICE *d) {
+  uint32_t ni, no;
+  const DAW_BUS_INFO *bi = daw_device_inputs(d->type, &ni);
+  const DAW_BUS_INFO *bo = daw_device_outputs(d->type, &no);
+  if (ni > DAW_MAX_BUSES || no > DAW_MAX_BUSES) {
+    fail(b, "a device declares too many buses");
+    return;
+  }
+  in->n_in = ni;
+  in->n_out = no;
+  for (uint32_t i = 0; i < ni; i++) {
+    if (bi[i].channels != 2) {
+      fail(b, "a device's bus isn't stereo");
+      return;
+    }
+    uint32_t buf = b->zero;
+    if (bi[i].type == DAW_BUS_MAIN) {
+      buf = BUF_MAIN;
+    } else {
+      const DAW_ROUTE *r = &d->input[i];
+      int t = track_by_id(b->p, r->track);
+      if (t >= 0) {
+        buf = r->tap == DAW_TAP_POST_MIXER ? b->post_mix[t] : b->post_fx[t];
+      }
+    }
+    in->in_buf[i] = buf;
+    in->in[i] = (DAW_BUS){NULL, 2, buf != b->zero, 0};
+  }
+  for (uint32_t i = 0; i < no; i++) {
+    if (bo[i].channels != 2) {
+      fail(b, "a device's bus isn't stereo");
+      return;
+    }
+    in->out[i] = (DAW_BUS){NULL, 2, i == 0, 0};
+  }
+}
+
 static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   DAW_PLAN *pl = b->pl;
   const DAW_DEVICE_TYPE *t = d->type;
@@ -218,6 +293,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   pl->inst[idx] = (INST){
       .type = t, .st = st, .id = d->id, .data = d->data, .shadow = params};
   pl->n_inst++;
+  buses(b, &pl->inst[idx], d);
   if (old) {
     pl->inst[idx].borrowed = 1;
     pl->inst[idx].from = (uint32_t)(old - b->prev->inst);
@@ -374,6 +450,19 @@ static int track_plays(const BUILD *b, int t) {
 
 static const ZONE ALL = {0, 127, 0.0f, 1.0f, -1, 0, 0, 0};
 
+static void build_children(BUILD *b, int group, uint32_t buf);
+
+/* track i's devices into buf: a group's children summed first */
+static void build_track(BUILD *b, int i, uint32_t buf) {
+  const DAW_TRACK *t = b->p->tracks[i];
+  if (t->kind == DAW_TRACK_GROUP) {
+    build_children(b, i, buf);
+  } else {
+    emit(b, (OP){.kind = OP_CLEAR, .dst = buf});
+  }
+  build_chain(b, &t->chain, buf, (uint32_t)i, ALL);
+}
+
 /* the tracks inside group (-1: the master) summed into buf */
 static void build_children(BUILD *b, int group, uint32_t buf) {
   const DAW_PROJECT *p = b->p;
@@ -383,13 +472,12 @@ static void build_children(BUILD *b, int group, uint32_t buf) {
     if (t->parent != group || !track_plays(b, (int)i)) {
       continue;
     }
-    uint32_t tb = buf_take(b);
-    if (t->kind == DAW_TRACK_GROUP) {
-      build_children(b, (int)i, tb);
-    } else {
-      emit(b, (OP){.kind = OP_CLEAR, .dst = tb});
+    /* a sidechain's source was built ahead, into a buffer of its own */
+    const int ahead = b->post_fx[i] != BUF_NONE;
+    uint32_t tb = ahead ? b->post_fx[i] : buf_take(b);
+    if (!ahead) {
+      build_track(b, (int)i, tb);
     }
-    build_chain(b, &t->chain, tb, (uint32_t)i, ALL);
     float gl, gr;
     mix_gains(&t->chain.mixer, &gl, &gr);
     emit(b, (OP){.kind = OP_METER,
@@ -398,8 +486,136 @@ static void build_children(BUILD *b, int group, uint32_t buf) {
                  .gl = gl,
                  .gr = gr});
     emit(b, (OP){.kind = OP_MIX, .dst = buf, .src = tb, .gl = gl, .gr = gr});
-    buf_give(b);
+    if (!ahead) {
+      buf_give(b);
+    }
   }
+}
+
+/* --- sidechains -----------------------------------------------------------
+ * A track a device reads through an aux input is built ahead of
+ * everything, into a buffer of its own that lives the whole process
+ * (Post FX; Post Mixer is a scaled copy), and where it sits in its
+ * group the buffer is just summed in. Ahead means in dependency order:
+ * before a track tapped by its own chain or its children's, before a
+ * group whose child it is; a loop fails the build. */
+
+/* t is s or inside it */
+static int inside(const DAW_PROJECT *p, int t, int s) {
+  for (; t >= 0; t = p->tracks[t]->parent) {
+    if (t == s) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void collect(BUILD *b, const DAW_CHAIN *c, int owner) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    const DAW_DEVICE *d = c->devices[i];
+    for (size_t k = 0; k < d->n_chains; k++) {
+      collect(b, d->chains[k], owner);
+    }
+    if (d->bypass) {
+      continue;
+    }
+    uint32_t n;
+    const DAW_BUS_INFO *bi = daw_device_inputs(d->type, &n);
+    for (uint32_t k = 0; k < n && k < DAW_MAX_BUSES; k++) {
+      if (bi[k].type != DAW_BUS_AUX) {
+        continue;
+      }
+      b->zero = 0; /* wanted: numbered below */
+      int src = track_by_id(b->p, d->input[k].track);
+      if (src < 0) {
+        continue;
+      }
+      b->tapped[src] |= (uint8_t)(1u << d->input[k].tap);
+      if (!grow(&b->uses, &b->cap_uses, b->n_uses, sizeof(USE))) {
+        fail(b, "out of memory");
+        return;
+      }
+      b->uses[b->n_uses++] = (USE){owner, src};
+    }
+  }
+}
+
+static void prebuild(BUILD *b, int s) {
+  const DAW_PROJECT *p = b->p;
+  if (b->state[s] == 2 || b->failed) {
+    return;
+  }
+  if (b->state[s] == 1) {
+    fail(b, "a sidechain loop: a track keys a device it feeds");
+    return;
+  }
+  b->state[s] = 1;
+  for (size_t u = 0; u < b->n_uses; u++) {
+    if (inside(p, b->uses[u].owner, s)) {
+      prebuild(b, b->uses[u].src);
+    }
+  }
+  for (size_t t = 0; t < p->n_tracks; t++) {
+    if (b->tapped[t] && (int)t != s && inside(p, (int)t, s)) {
+      prebuild(b, (int)t);
+    }
+  }
+  if (b->failed) {
+    return;
+  }
+  build_track(b, s, b->post_fx[s]);
+  b->state[s] = 2;
+  const uint32_t q = b->post_mix[s];
+  if (q != BUF_NONE) {
+    float gl, gr;
+    mix_gains(&p->tracks[s]->chain.mixer, &gl, &gr);
+    if (!track_plays(b, s)) {
+      emit(b, (OP){.kind = OP_CLEAR, .dst = q});
+    } else {
+      emit(b, (OP){.kind = OP_COPY, .dst = q, .src = b->post_fx[s]});
+      emit(b, (OP){.kind = OP_SCALE, .dst = q, .gl = gl, .gr = gr});
+    }
+  }
+}
+
+/* the routes found, their buffers numbered from 0 (the zero buffer, the
+ * discard one, then each tap's), the stack's start after them */
+static int sidechains(BUILD *b) {
+  const DAW_PROJECT *p = b->p;
+  const size_t n = p->n_tracks ? p->n_tracks : 1;
+  b->tapped = calloc(n, 1);
+  b->state = calloc(n, 1);
+  b->post_fx = malloc(n * sizeof(uint32_t));
+  b->post_mix = malloc(n * sizeof(uint32_t));
+  if (!b->tapped || !b->state || !b->post_fx || !b->post_mix) {
+    fail(b, "out of memory");
+    return 0;
+  }
+  b->zero = BUF_NONE;
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    collect(b, &p->tracks[i]->chain, (int)i);
+  }
+  collect(b, &p->master, -1);
+  uint32_t next = 0;
+  if (b->zero != BUF_NONE) {
+    b->zero = next++;
+  }
+  /* an output past the main one is written somewhere and dropped */
+  b->pl->discard = BUF_NONE;
+  for (size_t i = 0; daw_device_type_at(i); i++) {
+    uint32_t no;
+    daw_device_outputs(daw_device_type_at(i), &no);
+    if (no > 1 && b->pl->discard == BUF_NONE) {
+      b->pl->discard = next++;
+    }
+  }
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    b->post_fx[i] = b->tapped[i] ? next++ : BUF_NONE;
+    b->post_mix[i] =
+        b->tapped[i] & (1u << DAW_TAP_POST_MIXER) ? next++ : BUF_NONE;
+  }
+  b->depth = b->pl->n_bufs = next;
+  return !b->failed;
 }
 
 static int check_tree(const DAW_PROJECT *p, BUILD *b) {
@@ -449,18 +665,29 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
                               const struct DAW_HOST *host, char *err,
                               size_t errlen) {
   DAW_PLAN *pl = calloc(1, sizeof(*pl));
-  BUILD b = {p, pl, 0, 0, err, errlen, 0, prev, host, 0};
+  BUILD b = {.p = p,
+             .pl = pl,
+             .err = err,
+             .errlen = errlen,
+             .prev = prev,
+             .host = host};
   if (!pl) {
     if (errlen) {
       snprintf(err, errlen, "out of memory");
     }
     return NULL;
   }
-  if (check_tree(p, &b)) {
+  if (check_tree(p, &b) && sidechains(&b)) {
     for (size_t i = 0; i < p->n_tracks; i++) {
       b.solo_any |= p->tracks[i]->chain.mixer.solo;
     }
+    for (size_t i = 0; i < p->n_tracks; i++) {
+      if (b.tapped[i]) {
+        prebuild(&b, (int)i);
+      }
+    }
     uint32_t master = buf_take(&b);
+    pl->master = master;
     build_children(&b, -1, master);
     build_chain(&b, &p->master, master, UINT32_MAX, ALL);
     float gl, gr;
@@ -485,6 +712,11 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
       pl->inst[i].borrowed = b.failed;
     }
   }
+  free(b.tapped);
+  free(b.state);
+  free(b.post_fx);
+  free(b.post_mix);
+  free(b.uses);
   if (b.failed) {
     daw_plan_free(pl);
     return NULL;
@@ -676,8 +908,16 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
       break;
     case OP_DEVICE: {
       INST *in = &pl->inst[op->inst];
+      for (uint32_t k = 0; k < in->n_in; k++) {
+        const uint32_t b = in->in_buf[k];
+        in->in[k].data = b == BUF_MAIN ? dst : pl->bufs + b * stride;
+      }
+      for (uint32_t k = 0; k < in->n_out; k++) {
+        in->out[k].data = k == 0 ? dst : pl->bufs + pl->discard * stride;
+      }
       const DAW_PROCESS pr = {dst,        frames,       in->notes, in->n_notes,
-                              in->params, in->n_params, transport};
+                              in->params, in->n_params, transport, in->in,
+                              in->n_in,   in->out,      in->n_out};
       in->type->process(in->st, &pr);
       in->n_notes = in->n_params = 0;
       break;
@@ -701,7 +941,7 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
       break;
     }
   }
-  memcpy(out, pl->bufs, n * sizeof(float));
+  memcpy(out, pl->bufs + pl->master * stride, n * sizeof(float));
 }
 
 size_t daw_plan_ops(const DAW_PLAN *pl) { return pl->n_ops; }

@@ -329,3 +329,54 @@ int daw_ui_pad_chain(const DAW_DEVICE *rack, int note) {
 int daw_ui_pad_note(const DAW_UI_PANEL *p, int gx, int gy) {
   return p->pad_lo + (p->pad_rows - 1 - gy) * DAW_UI_PADS_X + gx;
 }
+
+/* --- editing ------------------------------------------------------------ */
+
+int daw_ui_effects(const DAW_DEVICE_TYPE **out, int cap) {
+  int n = 0;
+  for (size_t i = 0; daw_device_type_at(i) && n < cap; i++) {
+    const DAW_DEVICE_TYPE *t = daw_device_type_at(i);
+    if (t->role == DAW_ROLE_EFFECT || strcmp(t->id, DAW_EFFECT_RACK) == 0) {
+      out[n++] = t;
+    }
+  }
+  return n;
+}
+
+DAW_ROUTE *daw_ui_route(DAW_DEVICE *d, uint32_t *bus) {
+  uint32_t n;
+  const DAW_BUS_INFO *in = daw_device_inputs(d->type, &n);
+  for (uint32_t i = 0; i < n && i < DAW_MAX_BUSES; i++) {
+    if (in[i].type == DAW_BUS_AUX) {
+      if (bus) {
+        *bus = i;
+      }
+      return &d->input[i];
+    }
+  }
+  return NULL;
+}
+
+const DAW_TRACK *daw_ui_track_by_id(const DAW_PROJECT *p, uint32_t id) {
+  for (size_t i = 0; id && i < p->n_tracks; i++) {
+    if (p->tracks[i]->id == id) {
+      return p->tracks[i];
+    }
+  }
+  return NULL;
+}
+
+uint32_t daw_ui_route_next(const DAW_PROJECT *p, uint32_t from, int own) {
+  size_t i = 0;
+  if (from) {
+    for (; i < p->n_tracks && p->tracks[i]->id != from; i++) {
+    }
+    i++; /* past it (or past the end: none) */
+  }
+  for (; i < p->n_tracks; i++) {
+    if ((int)i != own) {
+      return p->tracks[i]->id;
+    }
+  }
+  return 0;
+}

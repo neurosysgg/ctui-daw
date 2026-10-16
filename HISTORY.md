@@ -4,6 +4,75 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 7 (2026-10-16) [ctui-wm 225]: d2f, the effects and sidechains
+
+The user's calls (end of session 6): the channel strip first, the EQ
+Ableton's EQ Eight, the reverb an FDN, a sidechain now through buses
+close to VST3's. In that order, each tested before the next.
+
+**c-µdsp first** (uncommitted there): eq.c (a band: Simper's SVF with
+its outputs mixed into eight shapes, its curve, and a ramp moving g, k
+and the mix a frame at a time -- retuning every 32 frames had zippered a
+15 dB glide in 0.5 dB steps), dyn.c (a float log2 / exp2 of its own;
+the compressor's and the gate's gain from a key; a lookahead brickwall
+limiter whose gain is the window's held minimum, released, averaged
+over the window: nothing past the ceiling), line.c (a fractional delay
+line, Catmull-Rom), fdn.c (eight lines, Hadamard, damped, gains from the
+decay, modulated reads, predelay, diffusers), shape.c's saturator curves
+(soft, hard, fold, tube). Suites, ulp.c rows (bits everywhere; log2f /
+exp2f within 3 ULPs), bench.c rows: a band 3.2 ns a frame, a 48 dB cut
+13, the compressor 19, the limiter 6.5, the FDN 73 (0.35 % of a core).
+
+**EQ Eight** (`daw.eq8`, eq8.c): eight bands of on / shape / freq /
+gain / Q, scale (-100 % flips boosts into cuts) and output; at its
+defaults the input passes to the bit (flat bands skipped); the curve
+it draws (`daw_eq8_curve`) is what it measures. fx.h has what the
+effects share: the glide, dB without libm, the control period counted
+from the instance's start (the same bits at any block size).
+
+**Buses** (device.h, VST3's IComponent / ProcessData, checked against
+the SDK's headers): a type's inputs / outputs (DAW_BUS_INFO: main / aux,
+channels, default-active), DAW_PROCESS's inputs / outputs (DAW_BUS: data,
+channels, active, silence flags), every bus given a buffer whether
+routed or not; the main ones are `io`, in place, so the built-in devices
+didn't change. activateBus becomes a flag riding with each block. The
+model: DAW_ROUTE (a track by id, post FX or post mixer) per input bus.
+The plan builds every tapped track ahead of everything, into buffers of
+its own that live through the process, in dependency order (a group
+keyed from its child fine, a track keyed from itself or its group a
+build error), and sums those buffers where the tracks sit; a muted
+track still keys post FX (Ableton's ghost kick), silent post mixer.
+plan_test: a source after its device the same block, chains of keys
+through a rack, loops refused.
+
+**Dynamics** (dynamics.c): Compressor (threshold, ratio to infinity,
+attack, release, knee, peak / RMS, makeup, dry / wet, lookahead 0 / 1 /
+10 ms as latency), Gate (threshold, return, attack, hold, release,
+floor), both with a sidechain bus -- the key through its own high or
+low pass and gain, `listen` -- and Limiter (gain, ceiling, release,
+lookahead 1.5 / 3 / 6 ms). `daw_dynamics_reduction` for a meter.
+
+**Delay, Chorus, Saturator, Reverb** (effects.c): the delay synced or in
+ms, linked, ping-pong, a band in its feedback, its times gliding (the
+repeats bend like tape); chorus / ensemble / vibrato; the four curves
+with a DC filter after; the FDN with low and high cut on the wet. The
+tracker's udsp.delay and udsp.clip keep working, shown as "Simple
+Delay" and "Soft Clip".
+
+**The screen**: `a` (the keyboard off) opens a picker of the effects and
+puts one after the focused knob's device (in its chain, a rack's
+shown one too), `x` removes it, `k` steps its sidechain through the
+tracks (a source that would loop is skipped), shift+K post FX / post
+mixer; the source in the panel's title ("Compressor ← Layers"). The
+model got daw_chain_insert / remove and daw_project_find. Seen through
+ctui's C harness (250 columns: the picker, the inserted compressor,
+its source, removal, the help).
+
+tests/fx_test.c (43: each device against known values, glides without
+steps, lookahead's latency, a sidechain keying, three render hashes
+the same at blocks of 1024 / 333 / 7), plan_test, ui_test; every suite
+under SAN, TSAN, AVX2 and clang (the hashes hold); make boundary.
+
 ## Session 6 (2026-10-16) [ctui-wm 224]: d2e, the sampler and the drum rack
 
 The user's calls first (ctui-wm's notes/daw.md "d2e planned"): SFZ and

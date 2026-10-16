@@ -74,7 +74,17 @@ static void play(void *st, float *out, uint32_t frames, const EV *ev, int n,
       }
     }
     g_tr = (DAW_TRANSPORT){RATE, (uint32_t)g_play, at, at / 24000.0, 120.0, 4};
-    DAW_PROCESS p = {out + 2 * (size_t)at, k, notes, nn, params, np, &g_tr};
+    DAW_PROCESS p = {out + 2 * (size_t)at,
+                     k,
+                     notes,
+                     nn,
+                     params,
+                     np,
+                     &g_tr,
+                     NULL,
+                     0,
+                     NULL,
+                     0};
     daw_rt_guarded = 1;
     T->process(st, &p);
     daw_rt_guarded = 0;

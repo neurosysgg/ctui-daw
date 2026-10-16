@@ -3,51 +3,41 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-16, session 6 = ctui-wm session 224)
+## State (2026-10-16, session 7 = ctui-wm session 225)
 
-d2e built: the sampler (`daw.sampler` over SFZ-model keymaps), SFZ and
-folder imports (YIN for roots, GM notes for kits), streaming from disk,
-the drum rack, the browser pane with previews, ctui-mus's decoders
-(Vorbis in WAV for FL's packs); HISTORY.md session 6. Committed
-(ctui-daw aeab024, vendor/c-µdsp a1951ac, pushed).
-Tried by the user: "confirmed working".
+d2f built: EQ Eight, Compressor, Gate, Limiter, Delay, Chorus,
+Saturator, Reverb (an FDN), sidechains through buses after VST3's, and
+the screen adding, removing and keying effects; HISTORY.md session 7.
+Tried by the user ("confirmed working"); committed with vendor/c-µdsp
+at 73a35cd (not pushed).
 
-## Next session: d2f -- the effects
+## Next session: d2g
 
-ctui-wm's notes/daw.md "The user's calls (session 216, d2)": EQ,
-compressor / limiter / gate, delay, chorus, saturation, reverb -- our
-own C, the kernels in c-µdsp (its CLAUDE.md: tests, a ulp.c row, a
-bench row each), the devices here behind the device ABI (DAW_SPLIT,
-smoothed parameters, groups for the panel, latency and tail reported;
-a limiter's lookahead is the first real latency -- PDC is still open).
-What exists to start from: c-µdsp's svf.c / zdf.c (filters), delay.c
-(a feedback delay, its ring the caller's), shape.c (soft clip),
-ballistics.c / analyze.c (levels: a compressor's detector), r128.c; the
-built-in udsp.svf / udsp.delay devices (devices.c) are the shape to
-follow. The user's calls (end of session 6 / ctui-wm 224):
-
-1. **The channel strip first**: EQ, then the compressor (limiter, gate),
-   then delay, chorus, saturation, reverb.
-2. **The EQ a parametric of N bands**, Ableton's EQ Eight.
-3. **The reverb an FDN** for now; a plate later.
-4. **A sidechain now, by expanding the ABI to n buffers** -- check how
-   VST3 does it and get reasonably close. What to verify against the
-   SDK first: ProcessData's `inputs` / `outputs` arrays of
-   AudioBusBuffers (numChannels, silenceFlags, channelBuffers32), one
-   per bus; buses declared by the component (kMain / kAux,
-   addAudioInput / addAudioOutput; the host's setBusArrangements,
-   activateBus -- a sidechain is an aux input, off until activated);
-   in-place processing only allowed, never assumed. Here: a type's
-   buses (count, channels, main / aux), DAW_PROCESS's inputs /
-   outputs, the plan routing a track's (or a rack chain's) output into
-   another device's aux input (Ableton's "Sidechain: Audio From"); the
-   built-in devices keep working through their main bus. Interleaved
-   stereo stays inside (c-µdsp's kernels); a VST3 bridge copies.
-
-Then d2g
-(macros, presets, MIDI learn).
+Macros (8, then 16, min / max
+per mapping), presets (the device ABI's state save / load, VST3's
+getState / setState), MIDI learn.
 
 ## Open
+
+- The effects (d2f's leftovers): no meters on the screen (a compressor's
+  reduction, a limiter's: `daw_dynamics_reduction` reads the instance,
+  the engine would have to publish it through its atomics); no EQ curve
+  drawn; EQ Eight is stereo only (no L / R, M / S), no adaptive Q, a band
+  switched on or off steps; the compressor's ratio top shows "100.00"
+  for infinity, no auto makeup or release, no expander; changing a
+  lookahead clears its delay (a click) and nothing compensates latency
+  yet (PDC); the delay has no modulation, freeze or fade / jump modes,
+  its filter jumps; the saturator doesn't oversample (a hard drive
+  aliases); the reverb has no early reflections, freeze or plate (the
+  user's "later"), costs 73 ns a frame, and its size steps a period at
+  a time.
+- Sidechains: only tracks are sources (not a rack's chains), stereo
+  buses only, outputs past the main one written and dropped (no
+  multi-out routing); a loop is a build error (the screen skips such a
+  source; a project file loading one would refuse to build).
+- The screen's editing: effects only (no instruments, no racks' chains
+  added), no moving, no undo; with four more keys the help scrolls at
+  30 rows.
 
 - The sampler and its loads (d2e's leftovers): loading runs on the UI
   thread (a piano ~0.2 s; a big library would stall the screen); what's

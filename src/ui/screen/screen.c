@@ -104,6 +104,12 @@ typedef struct {
   DAW_STREAMER *streamer;
   DAW_HOST host;
 
+  /* the effect picker ('a'): open, its types, the one under the cursor;
+   * a device whose first knob takes the focus at the next layout */
+  int picking, pick_sel, pick_n;
+  const DAW_DEVICE_TYPE *pick[DAW_UI_PICK_MAX];
+  uint32_t focus_dev;
+
   DAW_ENGINE_STATE st;
   char msg[640];
 } SCREEN;
@@ -510,7 +516,14 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   area_put(s, c, r0, c0 + 1, p->dev->bypass ? "○" : "●",
            p->dev->bypass ? &s->dim : &s->accent);
   char name[96];
-  snprintf(name, sizeof name, " %s ", p->dev->type->name);
+  const DAW_ROUTE *r = daw_ui_route(p->dev, NULL);
+  const DAW_TRACK *from = r ? daw_ui_track_by_id(s->p, r->track) : NULL;
+  if (from) {
+    snprintf(name, sizeof name, " %s ← %s%s ", p->dev->type->name, from->name,
+             r->tap == DAW_TAP_POST_MIXER ? " (mixer)" : "");
+  } else {
+    snprintf(name, sizeof name, " %s ", p->dev->type->name);
+  }
   area_text(s, c, r0, c0 + 2, name, p->w - 3,
             p->dev->bypass ? &s->dim : &s->text, 0);
   /* the groups' names in the bottom border, under their columns */
@@ -746,6 +759,16 @@ static void relayout(SCREEN *s, int rows, int cols) {
     s->lo.n_panels = s->lo.n_slots = 0;
     s->lo.w = s->lo.h = 0;
   }
+  if (s->focus_dev) {
+    for (int i = 0; i < s->lo.n_slots; i++) {
+      const DAW_DEVICE *d = s->lo.panel[s->lo.slot[i].panel].dev;
+      if (d && d->id == s->focus_dev) {
+        s->focus = i;
+        break;
+      }
+    }
+    s->focus_dev = 0;
+  }
   if (s->focus >= s->lo.n_slots) {
     s->focus = s->lo.n_slots - 1;
   }
@@ -881,6 +904,34 @@ static void help_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   }
 }
 
+/* the effect picker: a box of the types, the cursor's lit */
+static void picker_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
+  int w = 28, h = s->pick_n + 4;
+  w = w > cols ? cols : w;
+  h = h > rows ? rows : h;
+  int y0 = (rows - h) / 2, x0 = (cols - w) / 2, y1 = y0 + h - 1;
+  for (int y = y0; y <= y1; y++) {
+    fill(s, c, y, x0, w, " ", &s->text);
+  }
+  fill(s, c, y0, x0 + 1, w - 2, "─", &s->accent);
+  fill(s, c, y1, x0 + 1, w - 2, "─", &s->accent);
+  for (int y = y0 + 1; y < y1; y++) {
+    put(s, c, y, x0, "│", &s->accent);
+    put(s, c, y, x0 + w - 1, "│", &s->accent);
+  }
+  put(s, c, y0, x0, "┌", &s->accent);
+  put(s, c, y0, x0 + w - 1, "┐", &s->accent);
+  put(s, c, y1, x0, "└", &s->accent);
+  put(s, c, y1, x0 + w - 1, "┘", &s->accent);
+  put_cut(s, c, y0, x0 + 2, " ADD AN EFFECT ", w - 4, &s->accent);
+  for (int i = 0; i < s->pick_n && y0 + 1 + i < y1 - 1; i++) {
+    const CTUI_CELL *st = i == s->pick_sel ? &s->sel : &s->text;
+    fill(s, c, y0 + 1 + i, x0 + 1, w - 2, " ", st);
+    put_cut(s, c, y0 + 1 + i, x0 + 2, s->pick[i]->name, w - 4, st);
+  }
+  put_cut(s, c, y1 - 1, x0 + 2, "Enter add  Esc close", w - 4, &s->dim);
+}
+
 static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   SCREEN *s = self->widget_data;
   int rows = self->h, cols = self->w;
@@ -912,6 +963,9 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                     : "shift+M keys on  space play  ctrl+B browser  ? help";
   put_cut(s, c, rows - 1, 1, s->msg[0] ? s->msg : help, cols - 2,
           s->msg[0] ? &s->warn : &s->dim);
+  if (s->picking) {
+    picker_view(s, c, rows, cols);
+  }
   if (s->help) {
     help_view(s, c, rows, cols);
   }
@@ -1003,6 +1057,111 @@ static void bypass(SCREEN *s, DAW_DEVICE *d) {
 static void toggle(int *flag, SCREEN *s) {
   *flag = !*flag;
   reinstall(s);
+}
+
+/* the focused knob's device, NULL for none or a mixer's */
+static DAW_DEVICE *focused(SCREEN *s) {
+  DAW_DEVICE *d = NULL;
+  if (s->focus >= 0) {
+    slot_info(s, s->focus, &d);
+  }
+  return d;
+}
+
+/* the picked type after the focused device, in its chain (a rack's
+ * shown one too), else at the end of the track's */
+static void add_effect(SCREEN *s, const DAW_DEVICE_TYPE *type) {
+  DAW_TRACK *t = track(s);
+  DAW_DEVICE *f = focused(s);
+  DAW_CHAIN *c = t ? &t->chain : NULL;
+  size_t at = c ? c->n_devices : 0;
+  int owner;
+  if (f) {
+    c = daw_project_find(s->p, f, &at, &owner);
+    at++;
+  }
+  DAW_DEVICE *d = c ? daw_chain_insert(c, at, type->id) : NULL;
+  if (!d) {
+    snprintf(s->msg, sizeof s->msg, "No track to put it on.");
+    return;
+  }
+  s->focus_dev = d->id;
+  reinstall(s);
+}
+
+static void remove_focused(SCREEN *s) {
+  DAW_DEVICE *d = focused(s);
+  size_t at;
+  int owner;
+  DAW_CHAIN *c = d ? daw_project_find(s->p, d, &at, &owner) : NULL;
+  if (c) {
+    daw_chain_remove(c, at);
+    reinstall(s);
+  }
+}
+
+/* the focused device's sidechain from the next track that builds (none,
+ * then each track but its own, in order); with tap, the same source
+ * post FX <-> post mixer */
+static void route_next(SCREEN *s, int tap) {
+  DAW_DEVICE *d = focused(s);
+  uint32_t bus;
+  DAW_ROUTE *r = d ? daw_ui_route(d, &bus) : NULL;
+  if (!r) {
+    snprintf(s->msg, sizeof s->msg, "%s",
+             d ? "This device has no sidechain." : "Focus a device's knob.");
+    return;
+  }
+  char err[256] = "";
+  if (tap) {
+    if (r->track) {
+      r->tap = r->tap == DAW_TAP_POST_FX ? DAW_TAP_POST_MIXER : DAW_TAP_POST_FX;
+      reinstall(s);
+    }
+    return;
+  }
+  size_t at;
+  int owner;
+  daw_project_find(s->p, d, &at, &owner);
+  const DAW_ROUTE was = *r;
+  /* a source that would loop doesn't build: on to the next */
+  for (int tries = 0; tries <= (int)s->p->n_tracks; tries++) {
+    r->track = daw_ui_route_next(s->p, r->track, owner);
+    if (!r->track || daw_engine_install(s->e, s->p, err, sizeof err)) {
+      if (!r->track) {
+        reinstall(s);
+      }
+      return;
+    }
+  }
+  *r = was;
+  reinstall(s);
+  snprintf(s->msg, sizeof s->msg, "%s", err);
+}
+
+static void picker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  switch (k->type) {
+  case CTUI_KEY_ESC:
+    s->picking = 0;
+    return;
+  case CTUI_KEY_UP:
+    s->pick_sel = (s->pick_sel + s->pick_n - 1) % s->pick_n;
+    return;
+  case CTUI_KEY_DOWN:
+    s->pick_sel = (s->pick_sel + 1) % s->pick_n;
+    return;
+  case CTUI_KEY_ENTER:
+    s->picking = 0;
+    add_effect(s, s->pick[s->pick_sel]);
+    return;
+  case CTUI_KEY_CHAR:
+    if (k->ch == 'a') {
+      s->picking = 0;
+    }
+    return;
+  default:
+    return;
+  }
 }
 
 /* the place a key has on a US layout, lower case: what notes go by */
@@ -1278,6 +1437,10 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     help_key(s, k);
     return 1;
   }
+  if (s->picking) {
+    picker_key(s, k);
+    return 1;
+  }
   if (k->type == CTUI_KEY_CHAR && k->ch == '?' && !s->typing) {
     s->help = 1;
     s->help_scroll = 0;
@@ -1396,6 +1559,18 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
         bypass(s, d);
       }
     }
+    return 1;
+  case 'a':
+    s->pick_n = daw_ui_effects(s->pick, DAW_UI_PICK_MAX);
+    s->pick_sel = s->pick_sel < s->pick_n ? s->pick_sel : 0;
+    s->picking = s->pick_n > 0;
+    return 1;
+  case 'x':
+    remove_focused(s);
+    return 1;
+  case 'k':
+  case 'K':
+    route_next(s, k->ch == 'K');
     return 1;
   case 'm':
     if (t) {

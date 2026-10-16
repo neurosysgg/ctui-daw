@@ -58,6 +58,10 @@ static const ITEM BROWSER[] = {
 static const ITEM KEYS_OFF[] = {
     {"O", "Metronome on / off"},
     {"B", "The knob's device on / off"},
+    {"A", "Add an effect after the knob's device"},
+    {"X", "Remove the knob's device"},
+    {"K", "Its sidechain: from the next track"},
+    {"shift+K", "Its sidechain: post FX / post mixer"},
     {"M S", "Mute / solo the track"},
     {"Q", "Quit"},
 };

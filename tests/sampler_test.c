@@ -82,7 +82,8 @@ static void play(void *st, float *out, uint32_t frames, const EV *ev, int n,
         params[np++] = (DAW_PARAM_AT){off, ev[next].param, ev[next].value};
       }
     }
-    DAW_PROCESS p = {out + 2 * (size_t)at, k, notes, nn, params, np, &tr};
+    DAW_PROCESS p = {
+        out + 2 * (size_t)at, k, notes, nn, params, np, &tr, NULL, 0, NULL, 0};
     daw_rt_guarded = 1;
     T->process(st, &p);
     daw_rt_guarded = 0;

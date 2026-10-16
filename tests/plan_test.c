@@ -283,6 +283,139 @@ static void test_pan(void) {
   daw_project_free(p);
 }
 
+/* --- sidechains -----------------------------------------------------------
+ * KEYED's output is its aux input (or 0.5 where it's inactive), KEYZ's
+ * the input as it is: zeroes unrouted. Both put on a chain as any device
+ * (a type outside the registry, swapped in). */
+
+static const DAW_BUS_INFO KEY_BUSES[] = {
+    {"Main", DAW_BUS_MAIN, 2, DAW_BUS_DEFAULT_ACTIVE},
+    {"Sidechain", DAW_BUS_AUX, 2, 0},
+};
+
+static size_t key_size(const DAW_SETUP *s) {
+  (void)s;
+  return 1;
+}
+static void key_init(void *st, const DAW_SETUP *s, const void *data) {
+  (void)st, (void)s, (void)data;
+}
+static void key_set(void *st, uint32_t i, float v) {
+  (void)st, (void)i, (void)v;
+}
+
+static void keyed_process(void *st, const DAW_PROCESS *p) {
+  (void)st;
+  const DAW_BUS *aux = daw_process_input(p, 1);
+  for (uint32_t i = 0; i < p->frames * 2; i++) {
+    p->io[i] = aux ? aux->data[i] : 0.5f;
+  }
+}
+
+static void keyz_process(void *st, const DAW_PROCESS *p) {
+  (void)st;
+  memcpy(p->io, p->inputs[1].data, p->frames * 2 * sizeof(float));
+}
+
+static const DAW_DEVICE_TYPE KEYED = {.id = "test.keyed",
+                                      .name = "Keyed",
+                                      .role = DAW_ROLE_EFFECT,
+                                      .size = key_size,
+                                      .init = key_init,
+                                      .set_param = key_set,
+                                      .process = keyed_process,
+                                      .inputs = KEY_BUSES,
+                                      .n_inputs = 2};
+static const DAW_DEVICE_TYPE KEYZ = {.id = "test.keyz",
+                                     .name = "Keyz",
+                                     .role = DAW_ROLE_EFFECT,
+                                     .size = key_size,
+                                     .init = key_init,
+                                     .set_param = key_set,
+                                     .process = keyz_process,
+                                     .inputs = KEY_BUSES,
+                                     .n_inputs = 2};
+
+static DAW_DEVICE *keyed(DAW_CHAIN *c, const DAW_DEVICE_TYPE *t,
+                         const DAW_TRACK *from, DAW_TAP tap) {
+  DAW_DEVICE *d = daw_chain_add(c, "udsp.clip");
+  d->type = t;
+  daw_device_route(d, 1, from, tap);
+  return d;
+}
+
+static void test_sidechain(void) {
+  /* b, before its source, plays what a plays: twice a */
+  DAW_PROJECT *p = project();
+  DAW_TRACK *b = daw_track_add(p, "b", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *a = midi(p, "a", -1, 60, 1.0f);
+  DAW_DEVICE *k = keyed(&b->chain, &KEYED, a, DAW_TAP_POST_FX);
+  render(p, &got);
+  alone(&want, 60, 2.0f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "a track keyed from one after it: the same block's audio");
+  a->chain.mixer.mute = 1;
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want), "post FX: its source muted still keys");
+  daw_device_route(k, 1, a, DAW_TAP_POST_MIXER);
+  render(p, &got);
+  DAW_TEST_ASSERT(silent(&got), "post mixer: muted, silent");
+  a->chain.mixer.mute = 0;
+  a->chain.mixer.volume = 0.5f;
+  render(p, &got);
+  DAW_TEST_ASSERT(same(&got, &want), "post mixer: at its volume (0.5 + 0.5)");
+  daw_device_route(k, 1, NULL, DAW_TAP_POST_FX);
+  a->chain.mixer.volume = 1.0f;
+  k->type = &KEYZ;
+  render(p, &got);
+  DAW_TEST_ASSERT(same(&got, &want), "unrouted: the aux input reads zeroes");
+  k->input[1].track = 9999;
+  render(p, &got);
+  DAW_TEST_ASSERT(same(&got, &want), "routed to no track: the same");
+  daw_project_free(p);
+
+  /* a group keyed from its own child is fine; a child keyed from its
+   * group, or a track from itself, loops */
+  p = project();
+  DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  a = midi(p, "a", 0, 60, 1.0f);
+  keyed(&g->chain, &KEYED, a, DAW_TAP_POST_FX);
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want), "a group keyed from its child");
+  char err[128] = "";
+  k = keyed(&a->chain, &KEYED, g, DAW_TAP_POST_FX);
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof(err));
+  DAW_TEST_ASSERT(!pl && strstr(err, "loop"), "its child keyed from it: %s",
+                  err);
+  daw_device_route(k, 1, a, DAW_TAP_POST_FX);
+  err[0] = 0;
+  pl = daw_plan_build(p, NULL, err, sizeof(err));
+  DAW_TEST_ASSERT(!pl && strstr(err, "loop"), "a track keyed from itself: %s",
+                  err);
+  k->bypass = 1;
+  pl = daw_plan_build(p, NULL, err, sizeof(err));
+  DAW_TEST_ASSERT(pl != NULL, "bypassed, the loop's gone");
+  daw_plan_free(pl);
+  daw_project_free(p);
+
+  /* a chain of keys: c from b from a, in reverse order, a rack's device
+   * among them */
+  p = project();
+  DAW_TRACK *c = daw_track_add(p, "c", DAW_TRACK_MIDI, -1);
+  b = daw_track_add(p, "b", DAW_TRACK_MIDI, -1);
+  a = midi(p, "a", -1, 60, 1.0f);
+  DAW_DEVICE *rack = daw_chain_add(&c->chain, DAW_EFFECT_RACK);
+  keyed(daw_rack_add_chain(rack, "x"), &KEYED, b, DAW_TAP_POST_FX);
+  keyed(&b->chain, &KEYED, a, DAW_TAP_POST_FX);
+  render(p, &got);
+  alone(&want, 60, 3.0f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "c's rack keyed from b keyed from a, in reverse: 3 a");
+  daw_project_free(p);
+}
+
 int main(void) {
   test_empty();
   test_groups_nest();
@@ -293,5 +426,6 @@ int main(void) {
   test_effect_rack();
   test_racks_nest();
   test_pan();
+  test_sidechain();
   return daw_test_summary();
 }

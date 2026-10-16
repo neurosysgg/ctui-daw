@@ -12,6 +12,9 @@
 #include "smooth.h"
 #include "svf.h"
 
+#include "dynamics.h"
+#include "effects.h"
+#include "eq8.h"
 #include "model.h"
 #include "sampler_device.h"
 #include "synth.h"
@@ -472,10 +475,10 @@ static const DAW_DEVICE_TYPE GAIN_TYPE = {
 static const DAW_DEVICE_TYPE SVF_TYPE = {
     TYPE("udsp.svf", "Filter", DAW_ROLE_EFFECT, SVF_PARAMS, svf)};
 static const DAW_DEVICE_TYPE DELAY_TYPE = {
-    TYPE("udsp.delay", "Delay", DAW_ROLE_EFFECT, DELAY_PARAMS, delay),
+    TYPE("udsp.delay", "Simple Delay", DAW_ROLE_EFFECT, DELAY_PARAMS, delay),
     .tail = delay_tail};
 static const DAW_DEVICE_TYPE CLIP_TYPE = {
-    TYPE("udsp.clip", "Saturator", DAW_ROLE_EFFECT, CLIP_PARAMS, clip)};
+    TYPE("udsp.clip", "Soft Clip", DAW_ROLE_EFFECT, CLIP_PARAMS, clip)};
 static const DAW_DEVICE_TYPE INSTRUMENT_RACK = {.id = DAW_INSTRUMENT_RACK,
                                                 .name = "Instrument Rack",
                                                 .role = DAW_ROLE_RACK,
@@ -493,9 +496,12 @@ static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
                                             .params = RACK_PARAMS};
 
 static const DAW_DEVICE_TYPE *const TYPES[] = {
-    &VOICE_TYPE, &GAIN_TYPE,      &SVF_TYPE,         &DELAY_TYPE,
-    &CLIP_TYPE,  &daw_synth_type, &daw_sampler_type, &INSTRUMENT_RACK,
-    &DRUM_RACK,  &EFFECT_RACK,
+    &VOICE_TYPE,       &GAIN_TYPE,          &SVF_TYPE,
+    &DELAY_TYPE,       &CLIP_TYPE,          &daw_synth_type,
+    &daw_sampler_type, &daw_eq8_type,       &daw_compressor_type,
+    &daw_gate_type,    &daw_limiter_type,   &daw_delay_type,
+    &daw_chorus_type,  &daw_saturator_type, &daw_reverb_type,
+    &INSTRUMENT_RACK,  &DRUM_RACK,          &EFFECT_RACK,
 };
 
 const DAW_DEVICE_TYPE *daw_device_type(const char *id) {
@@ -505,6 +511,27 @@ const DAW_DEVICE_TYPE *daw_device_type(const char *id) {
     }
   }
   return NULL;
+}
+
+static const DAW_BUS_INFO MAIN_BUS = {"Main", DAW_BUS_MAIN, 2,
+                                      DAW_BUS_DEFAULT_ACTIVE};
+
+const DAW_BUS_INFO *daw_device_inputs(const DAW_DEVICE_TYPE *t, uint32_t *n) {
+  if (t->inputs) {
+    *n = t->n_inputs;
+    return t->inputs;
+  }
+  *n = t->role == DAW_ROLE_EFFECT;
+  return &MAIN_BUS;
+}
+
+const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *t, uint32_t *n) {
+  if (t->outputs) {
+    *n = t->n_outputs;
+    return t->outputs;
+  }
+  *n = t->role != DAW_ROLE_RACK;
+  return &MAIN_BUS;
 }
 
 const DAW_DEVICE_TYPE *daw_device_type_at(size_t i) {

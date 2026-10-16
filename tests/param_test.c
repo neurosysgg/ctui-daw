@@ -143,7 +143,7 @@ static void test_split(void) {
   static float io[64 * 2];
   const DAW_NOTE_AT notes[] = {{10, {1, 60, 1.0f}}, {20, {0, 60, 0.0f}}};
   const DAW_PARAM_AT params[] = {{0, 1, 0.5f}, {10, 0, 2.0f}};
-  const DAW_PROCESS p = {io, 64, notes, 2, params, 2, NULL};
+  const DAW_PROCESS p = {io, 64, notes, 2, params, 2, NULL, NULL, 0, NULL, 0};
   const DAW_SPLIT s = {t_param, t_note, t_render};
   trace[0] = '\0';
   daw_process_split(NULL, &p, &s);

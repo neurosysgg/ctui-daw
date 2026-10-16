@@ -11,11 +11,28 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d2e
+## State: d2f
 
-The sampler and the drum rack (d2e) beside the synth (d2d), the screen
-(d2b) and MIDI in (d2c) over the engine, playing live or offline, and a
-command line:
+The effects (d2f), the sampler and the drum rack (d2e) beside the synth
+(d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
+or offline, and a command line:
+
+- **The effects** (`src/engine/eq8.c`, `dynamics.c`, `effects.c`;
+  their DSP c-µdsp's), Ableton's: EQ Eight (eight bands: cuts at 12 and
+  48 dB, shelves, bell, notch; scale, output), Compressor (soft knee,
+  peak or RMS, makeup, dry / wet, lookahead), Gate (return, hold,
+  floor), Limiter (a lookahead brickwall: nothing past the ceiling),
+  Delay (synced or ms, linked or not, ping-pong, a band in the
+  feedback; times glide like tape), Chorus (chorus, ensemble, vibrato),
+  Saturator (soft, hard, fold, tube) and Reverb (an 8-line FDN:
+  predelay, size, decay, damping, diffusion, modulation, width, low and
+  high cut). Every knob glides; the same bits at any block size and on
+  every build.
+- **Sidechains**: devices declare buses (VST3's main / aux, device.h);
+  the compressor's and the gate's aux input takes another track's audio,
+  after its devices (heard or not: a muted ghost kick keys) or after its
+  mixer, the source built ahead of the device in the same block (a loop
+  refuses to build).
 
 - **The sampler** (`daw.sampler`, `src/engine/sampler_device.c`): a
   keymap of regions (SFZ's model: key and velocity ranges, roots, tune,
@@ -122,7 +139,9 @@ terminals get 300 ms notes): the keys play notes Ableton's way, by
 their place on the keyboard whatever its layout (the home row white
 from A = C, W E T Y U O P black; Z X an octave, C V the velocity), shift+M
 the keyboard off and on (off, the letters are commands: O the click, B a
-device on / off, M S mute / solo, Q quit). Space play / stop, tab or the
+device on / off, A add an effect after the knob's device, X remove it,
+K its sidechain from the next track and shift+K post FX / post mixer, M
+S mute / solo, Q quit). Space play / stop, tab or the
 arrows to a knob, up / down a step (shift fine), PgUp / PgDn ten, Enter
 types a value ("1.2k", "-6"), Del the default, `[` `]` the track, ctrl+Q
 quit. The mouse: drag a knob up / down (shift fine), the wheel steps, a
@@ -172,6 +191,10 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   device.h      the device ABI (instruments, effects; racks)
   devices.c     the built-in devices over c-µdsp
   synth.c       daw.synth, the polyphonic synth
+  eq8.c         daw.eq8, EQ Eight
+  dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
+  effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb
+  fx.h          what the effects share: glides, the control period
   plan.c        the model compiled for rendering (instances kept)
   score.c       the notes stamped with their frames
   render.c      the offline transport

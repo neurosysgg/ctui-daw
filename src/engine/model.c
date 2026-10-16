@@ -164,6 +164,58 @@ DAW_DEVICE *daw_chain_add(DAW_CHAIN *c, const char *id) {
   return d;
 }
 
+DAW_DEVICE *daw_chain_insert(DAW_CHAIN *c, size_t at, const char *id) {
+  DAW_DEVICE *d = daw_chain_add(c, id);
+  if (!d) {
+    return NULL;
+  }
+  const size_t last = c->n_devices - 1;
+  at = at > last ? last : at;
+  memmove(&c->devices[at + 1], &c->devices[at],
+          (last - at) * sizeof(*c->devices));
+  c->devices[at] = d;
+  return d;
+}
+
+void daw_chain_remove(DAW_CHAIN *c, size_t at) {
+  if (at >= c->n_devices) {
+    return;
+  }
+  device_free(c->devices[at]);
+  memmove(&c->devices[at], &c->devices[at + 1],
+          (c->n_devices - at - 1) * sizeof(*c->devices));
+  c->n_devices--;
+}
+
+static DAW_CHAIN *find_in(DAW_CHAIN *c, const DAW_DEVICE *d, size_t *at) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    if (c->devices[i] == d) {
+      *at = i;
+      return c;
+    }
+    for (size_t k = 0; k < c->devices[i]->n_chains; k++) {
+      DAW_CHAIN *in = find_in(c->devices[i]->chains[k], d, at);
+      if (in) {
+        return in;
+      }
+    }
+  }
+  return NULL;
+}
+
+DAW_CHAIN *daw_project_find(DAW_PROJECT *p, const DAW_DEVICE *d, size_t *at,
+                            int *track) {
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    DAW_CHAIN *c = find_in(&p->tracks[i]->chain, d, at);
+    if (c) {
+      *track = (int)i;
+      return c;
+    }
+  }
+  *track = -1;
+  return find_in(&p->master, d, at);
+}
+
 DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *d, const char *name) {
   if (d->type->role != DAW_ROLE_RACK) {
     return NULL;
@@ -186,6 +238,17 @@ DAW_CHAIN *daw_rack_add_pad(DAW_DEVICE *d, const char *name, uint8_t note) {
     c->play_note = 60;
   }
   return c;
+}
+
+int daw_device_route(DAW_DEVICE *d, uint32_t bus, const DAW_TRACK *from,
+                     DAW_TAP tap) {
+  uint32_t n;
+  const DAW_BUS_INFO *in = daw_device_inputs(d->type, &n);
+  if (bus >= n || in[bus].type != DAW_BUS_AUX) {
+    return 0;
+  }
+  d->input[bus] = (DAW_ROUTE){from ? from->id : 0, tap};
+  return 1;
 }
 
 int daw_device_set(DAW_DEVICE *d, const char *param, float v) {

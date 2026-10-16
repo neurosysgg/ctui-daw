@@ -115,6 +115,21 @@ int daw_ui_pad_chain(const DAW_DEVICE *rack, int note);
  * of panel p: its note */
 int daw_ui_pad_note(const DAW_UI_PANEL *p, int gx, int gy);
 
+/* --- editing ------------------------------------------------------------ */
+
+/* the effects a chain can take, in the registry's order (the effect
+ * rack among them): how many went into out */
+#define DAW_UI_PICK_MAX 32
+int daw_ui_effects(const DAW_DEVICE_TYPE **out, int cap);
+
+/* d's first aux input's route (its bus in *bus), NULL if it has none */
+DAW_ROUTE *daw_ui_route(DAW_DEVICE *d, uint32_t *bus);
+const DAW_TRACK *daw_ui_track_by_id(const DAW_PROJECT *p, uint32_t id);
+/* the sidechain source after the one with id `from` (0 none): the
+ * tracks in order but `own` (the device's track's index, -1 the
+ * master's), then none again */
+uint32_t daw_ui_route_next(const DAW_PROJECT *p, uint32_t from, int own);
+
 /* --- knobs -------------------------------------------------------------- */
 
 /* a parameter's value after a drag of dy px (up is negative) from where

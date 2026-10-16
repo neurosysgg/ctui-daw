@@ -1,0 +1,559 @@
+#include "effects.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "eq.h"
+#include "fdn.h"
+#include "line.h"
+#include "osc.h"
+#include "pitch.h"
+#include "shape.h"
+
+#include "fx.h"
+
+#define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
+
+#define A DAW_PARAM_AUTOMATE
+#define LIN DAW_SCALE_LINEAR
+#define LOG DAW_SCALE_LOG
+#define LIST DAW_SCALE_LIST
+#define TOGGLE DAW_SCALE_TOGGLE
+
+/* --- daw.delay ---------------------------------------------------------- */
+
+static const char *const DIVS[] = {"1/32", "1/16T", "1/16", "1/16.",
+                                   "1/8T", "1/8",   "1/8.", "1/4T",
+                                   "1/4",  "1/4.",  "1/2",  "1 bar"};
+static const double DIV_BEATS[] = {0.125, 1.0 / 6, 0.25, 0.375, 1.0 / 3, 0.5,
+                                   0.75,  2.0 / 3, 1.0,  1.5,   2.0,     4.0};
+/* the longest time: a bar at 60 BPM */
+#define DLY_MAX_S 4
+/* a moving time's glide, ms (the pole's time constant) */
+#define DLY_GLIDE_MS 60
+
+enum { G_TIME, G_FEEDBACK, G_DLY_OUT };
+static const char *const DLY_GROUPS[] = {"Time", "Feedback", "Out"};
+
+static const DAW_PARAM_INFO DLY_INFO[DLY_PARAMS] = {
+    {1, "sync", "", 0, 1, 1, TOGGLE, NULL, A, G_TIME, NULL},
+    {2, "div left", "", 0, 11, 5, LIST, DIVS, A, G_TIME, "div L"},
+    {3, "div right", "", 0, 11, 6, LIST, DIVS, A, G_TIME, "div R"},
+    {4, "time left", "ms", 1, 2000, 250, LOG, NULL, A, G_TIME, "ms L"},
+    {5, "time right", "ms", 1, 2000, 375, LOG, NULL, A, G_TIME, "ms R"},
+    {6, "link", "", 0, 1, 1, TOGGLE, NULL, A, G_TIME, NULL},
+    {7, "ping pong", "", 0, 1, 0, TOGGLE, NULL, A, G_FEEDBACK, "pingpong"},
+    {8, "feedback", "%", 0, 95, 40, LIN, NULL, A, G_FEEDBACK, "fb"},
+    {9, "filter", "", 0, 1, 1, TOGGLE, NULL, A, G_FEEDBACK, NULL},
+    {10, "filter freq", "Hz", 50, 18000, 1000, LOG, NULL, A, G_FEEDBACK,
+     "freq"},
+    {11, "filter width", "oct", 0.5f, 9, 4, LIN, NULL, A, G_FEEDBACK, "width"},
+    {12, "dry/wet", "%", 0, 100, 50, LIN, NULL, A, G_DLY_OUT, "mix"},
+};
+
+typedef struct {
+  uint32_t rate;
+  int live;
+  float p[DLY_PARAMS];
+  double bpm;
+  float d[2], target[2]; /* the times, frames: now and where they go */
+  float glide;           /* their pole */
+  UDSP_SMOOTH fb, mix;   /* fractions */
+  UDSP_EQ_BAND lo, hi;   /* the feedback's band */
+  UDSP_LINE line[2];
+  float mem[]; /* the lines' */
+} DLY;
+
+static uint32_t dly_line(uint32_t rate) {
+  return udsp_line_size(DLY_MAX_S * rate + 4);
+}
+
+static size_t dly_size(const DAW_SETUP *s) {
+  return sizeof(DLY) + 2 * (size_t)dly_line(s->rate) * sizeof(float);
+}
+
+static void dly_init(void *st, const DAW_SETUP *s, const void *data) {
+  (void)data;
+  DLY *d = st;
+  const uint32_t n = dly_line(s->rate);
+  d->rate = s->rate;
+  d->bpm = 120.0;
+  /* 1 - e^(-1 / frames), without libm's exp (udsp_exp2: the same bits
+   * everywhere) */
+  d->glide = 1.0f - (float)udsp_exp2(-1.4426950408889634 * 1000.0 /
+                                     (DLY_GLIDE_MS * (double)s->rate));
+  udsp_line_init(&d->line[0], d->mem, n);
+  udsp_line_init(&d->line[1], d->mem + n, n);
+  udsp_smooth_init(&d->fb, 0.4f, daw_fx_smooth_frames(s->rate));
+  udsp_smooth_init(&d->mix, 0.5f, daw_fx_smooth_frames(s->rate));
+  udsp_eq_reset(&d->lo);
+  udsp_eq_reset(&d->hi);
+}
+
+/* the times the parameters and the tempo ask for, in frames */
+static void dly_targets(DLY *d) {
+  for (int c = 0; c < 2; c++) {
+    const int k = c && d->p[DLY_LINK] < 0.5f;
+    double frames;
+    if (d->p[DLY_SYNC] >= 0.5f) {
+      const int div = (int)d->p[k ? DLY_DIV_R : DLY_DIV_L];
+      frames = DIV_BEATS[div] * 60.0 / d->bpm * d->rate;
+    } else {
+      frames = (double)d->p[k ? DLY_MS_R : DLY_MS_L] * d->rate / 1000.0;
+    }
+    const double top = (double)DLY_MAX_S * d->rate;
+    d->target[c] = (float)(frames < 2.0 ? 2.0 : (frames > top ? top : frames));
+    if (!d->live) {
+      d->d[c] = d->target[c];
+    }
+  }
+}
+
+static void dly_band(DLY *d) {
+  const float half = (float)udsp_exp2(0.5 * d->p[DLY_WIDTH]);
+  udsp_eq_set(&d->lo, UDSP_EQ_LOW_CUT_12, d->p[DLY_FREQ] / half, 0.7071f, 0.0f,
+              d->rate);
+  udsp_eq_set(&d->hi, UDSP_EQ_HIGH_CUT_12, d->p[DLY_FREQ] * half, 0.7071f, 0.0f,
+              d->rate);
+}
+
+static void dly_set(void *st, uint32_t i, float x) {
+  DLY *d = st;
+  d->p[i] = x;
+  switch (i) {
+  case DLY_FEEDBACK:
+    daw_fx_glide(&d->fb, x * 0.01f, d->live);
+    break;
+  case DLY_MIX:
+    daw_fx_glide(&d->mix, x * 0.01f, d->live);
+    break;
+  case DLY_FILTER:
+  case DLY_FREQ:
+  case DLY_WIDTH:
+    dly_band(d);
+    break;
+  case DLY_PINGPONG:
+    break;
+  default:
+    dly_targets(d);
+    break;
+  }
+}
+
+static void dly_render(void *st, float *io, uint32_t frames) {
+  DLY *d = st;
+  const int filter = d->p[DLY_FILTER] >= 0.5f;
+  const int pp = d->p[DLY_PINGPONG] >= 0.5f;
+  for (uint32_t i = 0; i < frames; i++) {
+    float y[2];
+    for (int c = 0; c < 2; c++) {
+      d->d[c] += (d->target[c] - d->d[c]) * d->glide;
+      y[c] = udsp_line_read(&d->line[c], d->d[c]);
+    }
+    if (filter) {
+      udsp_eq_stereo(&d->lo, y, 1);
+      udsp_eq_stereo(&d->hi, y, 1);
+    }
+    const float fb = udsp_smooth_next(&d->fb), m = udsp_smooth_next(&d->mix);
+    const float l = io[2 * i], r = io[2 * i + 1];
+    if (pp) {
+      /* the input into the left, each side's repeats into the other */
+      udsp_line_push(&d->line[0], 0.5f * (l + r) + fb * y[1]);
+      udsp_line_push(&d->line[1], fb * y[0]);
+    } else {
+      udsp_line_push(&d->line[0], l + fb * y[0]);
+      udsp_line_push(&d->line[1], r + fb * y[1]);
+    }
+    io[2 * i] = l * (1.0f - m) + y[0] * m;
+    io[2 * i + 1] = r * (1.0f - m) + y[1] * m;
+  }
+}
+
+static const DAW_SPLIT DLY_SPLIT = {dly_set, NULL, dly_render};
+
+static void dly_process(void *st, const DAW_PROCESS *p) {
+  DLY *d = st;
+  const double bpm =
+      p->transport && p->transport->bpm > 0.0 ? p->transport->bpm : 120.0;
+  /* a tempo change glides the times; the first block's starts there */
+  if (bpm != d->bpm) {
+    d->bpm = bpm;
+    dly_targets(d);
+  }
+  d->live = 1;
+  daw_process_split(st, p, &DLY_SPLIT);
+}
+
+/* the repeats, until the feedback has taken them 60 dB down */
+static uint32_t dly_tail(const void *st) {
+  const DLY *d = st;
+  const float fb = d->fb.target;
+  const float t = d->target[0] > d->target[1] ? d->target[0] : d->target[1];
+  if (fb <= 0.001f) {
+    return (uint32_t)t;
+  }
+  return (uint32_t)((-3.0 / log10(fb) + 1.0) * t);
+}
+
+const DAW_DEVICE_TYPE daw_delay_type = {
+    .id = "daw.delay",
+    .name = "Delay",
+    .role = DAW_ROLE_EFFECT,
+    .n_params = DLY_PARAMS,
+    .params = DLY_INFO,
+    .size = dly_size,
+    .init = dly_init,
+    .set_param = dly_set,
+    .process = dly_process,
+    .tail = dly_tail,
+    .groups = DLY_GROUPS,
+    .n_groups = N(DLY_GROUPS),
+};
+
+/* --- daw.chorus --------------------------------------------------------- */
+
+static const char *const CHO_MODES[] = {"chorus", "ensemble", "vibrato"};
+#define CHO_MAX_MS 50
+
+static const DAW_PARAM_INFO CHO_INFO[CHO_PARAMS] = {
+    {1, "mode", "", 0, 2, 0, LIST, CHO_MODES, A, 0, NULL},
+    {2, "rate", "Hz", 0.05f, 10, 0.8f, LOG, NULL, A, 0, NULL},
+    {3, "depth", "ms", 0, 10, 2, LIN, NULL, A, 0, NULL},
+    {4, "delay", "ms", 1, 30, 7, LOG, NULL, A, 0, NULL},
+    {5, "feedback", "%", -90, 90, 0, LIN, NULL, A, 0, "fb"},
+    {6, "width", "%", 0, 100, 100, LIN, NULL, A, 0, NULL},
+    {7, "dry/wet", "%", 0, 100, 50, LIN, NULL, A, 0, "mix"},
+};
+
+typedef struct {
+  uint32_t rate;
+  int live, mode;
+  uint32_t phase, inc;               /* the sweep, a turn in 2^32 */
+  float width;                       /* the right's phase offset, turns */
+  UDSP_SMOOTH depth, delay, fb, mix; /* frames, frames, fractions */
+  UDSP_LINE line[2];
+  float mem[]; /* the lines' */
+} CHO;
+
+static uint32_t cho_line(uint32_t rate) {
+  return udsp_line_size(CHO_MAX_MS * rate / 1000 + 4);
+}
+
+static size_t cho_size(const DAW_SETUP *s) {
+  return sizeof(CHO) + 2 * (size_t)cho_line(s->rate) * sizeof(float);
+}
+
+static void cho_init(void *st, const DAW_SETUP *s, const void *data) {
+  (void)data;
+  CHO *c = st;
+  const uint32_t n = cho_line(s->rate), f = daw_fx_smooth_frames(s->rate);
+  c->rate = s->rate;
+  udsp_line_init(&c->line[0], c->mem, n);
+  udsp_line_init(&c->line[1], c->mem + n, n);
+  udsp_smooth_init(&c->depth, 0.0f, f);
+  udsp_smooth_init(&c->delay, 0.0f, f);
+  udsp_smooth_init(&c->fb, 0.0f, f);
+  udsp_smooth_init(&c->mix, 0.0f, f);
+}
+
+static void cho_set(void *st, uint32_t i, float x) {
+  CHO *c = st;
+  const float ms = (float)c->rate / 1000.0f;
+  switch (i) {
+  case CHO_MODE:
+    c->mode = (int)x;
+    break;
+  case CHO_RATE:
+    c->inc = udsp_osc_inc_hz(x, c->rate);
+    break;
+  case CHO_DEPTH:
+    daw_fx_glide(&c->depth, x * ms, c->live);
+    break;
+  case CHO_DELAY:
+    daw_fx_glide(&c->delay, x * ms, c->live);
+    break;
+  case CHO_FEEDBACK:
+    daw_fx_glide(&c->fb, x * 0.01f, c->live);
+    break;
+  case CHO_WIDTH:
+    c->width = x * 0.0025f; /* 100 %: a quarter turn */
+    break;
+  default:
+    daw_fx_glide(&c->mix, x * 0.01f, c->live);
+    break;
+  }
+}
+
+/* a voice's delay at phase turns: the base, plus the depth's sweep */
+static inline float cho_at(float base, float depth, float turns) {
+  turns -= (float)(int)turns;
+  return base + depth * 0.5f * (1.0f + udsp_osc_sine(turns));
+}
+
+static void cho_render(void *st, float *io, uint32_t frames) {
+  CHO *c = st;
+  const int voices = c->mode == 1 ? 3 : (c->mode == 2 ? 1 : 2);
+  const float share = 1.0f / (float)voices;
+  for (uint32_t i = 0; i < frames; i++) {
+    const float depth = udsp_smooth_next(&c->depth);
+    const float base = udsp_smooth_next(&c->delay) + 2.0f;
+    const float fb = udsp_smooth_next(&c->fb), m = udsp_smooth_next(&c->mix);
+    const float t = (float)c->phase * (1.0f / 4294967296.0f);
+    float y[2] = {0.0f, 0.0f};
+    for (int v = 0; v < voices; v++) {
+      /* the voices spread around the turn; two of them half a turn
+       * apart, so one rises while the other falls */
+      const float tv = t + (float)v * share;
+      y[0] += udsp_line_read(&c->line[0], cho_at(base, depth, tv));
+      y[1] += udsp_line_read(&c->line[1], cho_at(base, depth, tv + c->width));
+    }
+    y[0] *= share;
+    y[1] *= share;
+    c->phase += c->inc;
+    const float l = io[2 * i], r = io[2 * i + 1];
+    udsp_line_push(&c->line[0], l + fb * y[0]);
+    udsp_line_push(&c->line[1], r + fb * y[1]);
+    if (c->mode == 2) {
+      io[2 * i] = y[0];
+      io[2 * i + 1] = y[1];
+    } else {
+      io[2 * i] = l * (1.0f - m) + y[0] * m;
+      io[2 * i + 1] = r * (1.0f - m) + y[1] * m;
+    }
+  }
+}
+
+static const DAW_SPLIT CHO_SPLIT = {cho_set, NULL, cho_render};
+
+static void cho_process(void *st, const DAW_PROCESS *p) {
+  ((CHO *)st)->live = 1;
+  daw_process_split(st, p, &CHO_SPLIT);
+}
+
+const DAW_DEVICE_TYPE daw_chorus_type = {
+    .id = "daw.chorus",
+    .name = "Chorus",
+    .role = DAW_ROLE_EFFECT,
+    .n_params = CHO_PARAMS,
+    .params = CHO_INFO,
+    .size = cho_size,
+    .init = cho_init,
+    .set_param = cho_set,
+    .process = cho_process,
+};
+
+/* --- daw.saturator ------------------------------------------------------ */
+
+static const char *const CURVES[] = {"soft", "hard", "fold", "tube"};
+
+static const DAW_PARAM_INFO SAT_INFO[SAT_PARAMS] = {
+    {1, "drive", "dB", 0, 36, 6, LIN, NULL, A, 0, NULL},
+    {2, "curve", "", 0, UDSP_SHAPES - 1, 0, LIST, CURVES, A, 0, NULL},
+    {3, "output", "dB", -36, 12, 0, LIN, NULL, A, 0, NULL},
+    {4, "dry/wet", "%", 0, 100, 100, LIN, NULL, A, 0, "mix"},
+};
+
+typedef struct {
+  int live;
+  UDSP_SHAPE curve;
+  UDSP_SMOOTH drive, out, mix; /* gains, a fraction */
+  UDSP_EQ_BAND dc;             /* the offset out: a low cut at 10 Hz */
+} SAT;
+
+static size_t sat_size(const DAW_SETUP *s) {
+  (void)s;
+  return sizeof(SAT);
+}
+
+static void sat_init(void *st, const DAW_SETUP *s, const void *data) {
+  (void)data;
+  SAT *t = st;
+  const uint32_t f = daw_fx_smooth_frames(s->rate);
+  udsp_smooth_init(&t->drive, 1.0f, f);
+  udsp_smooth_init(&t->out, 1.0f, f);
+  udsp_smooth_init(&t->mix, 1.0f, f);
+  udsp_eq_reset(&t->dc);
+  udsp_eq_set(&t->dc, UDSP_EQ_LOW_CUT_12, 10.0f, 0.7071f, 0.0f, s->rate);
+}
+
+static void sat_set(void *st, uint32_t i, float x) {
+  SAT *t = st;
+  switch (i) {
+  case SAT_DRIVE:
+    daw_fx_glide(&t->drive, daw_fx_db(x), t->live);
+    break;
+  case SAT_CURVE:
+    t->curve = (UDSP_SHAPE)(int)x;
+    break;
+  case SAT_OUTPUT:
+    daw_fx_glide(&t->out, daw_fx_db(x), t->live);
+    break;
+  default:
+    daw_fx_glide(&t->mix, x * 0.01f, t->live);
+    break;
+  }
+}
+
+static void sat_render(void *st, float *io, uint32_t frames) {
+  SAT *t = st;
+  for (uint32_t i = 0; i < frames; i++) {
+    const float g = udsp_smooth_next(&t->drive), o = udsp_smooth_next(&t->out);
+    const float m = udsp_smooth_next(&t->mix);
+    for (int c = 0; c < 2; c++) {
+      const float x = io[2 * i + c];
+      const float w = udsp_shape1(t->curve, x * g);
+      io[2 * i + c] = (x * (1.0f - m) + w * m) * o;
+    }
+  }
+  udsp_eq_stereo(&t->dc, io, frames);
+}
+
+static const DAW_SPLIT SAT_SPLIT = {sat_set, NULL, sat_render};
+
+static void sat_process(void *st, const DAW_PROCESS *p) {
+  ((SAT *)st)->live = 1;
+  daw_process_split(st, p, &SAT_SPLIT);
+}
+
+const DAW_DEVICE_TYPE daw_saturator_type = {
+    .id = "daw.saturator",
+    .name = "Saturator",
+    .role = DAW_ROLE_EFFECT,
+    .n_params = SAT_PARAMS,
+    .params = SAT_INFO,
+    .size = sat_size,
+    .init = sat_init,
+    .set_param = sat_set,
+    .process = sat_process,
+};
+
+/* --- daw.reverb --------------------------------------------------------- */
+
+enum { G_INPUT, G_TAIL, G_REV_OUT };
+static const char *const REV_GROUPS[] = {"Input", "Tail", "Output"};
+
+static const DAW_PARAM_INFO REV_INFO[REV_PARAMS] = {
+    {1, "predelay", "ms", 0, 250, 10, LIN, NULL, A, G_INPUT, "pre"},
+    {2, "size", "%", 20, 200, 100, LOG, NULL, A, G_TAIL, NULL},
+    {3, "decay", "s", 0.2f, 60, 2.5f, LOG, NULL, A, G_TAIL, NULL},
+    {4, "damping", "Hz", 500, 20000, 6000, LOG, NULL, A, G_TAIL, "damp"},
+    {5, "diffusion", "%", 0, 100, 60, LIN, NULL, A, G_INPUT, "diffuse"},
+    {6, "modulation", "%", 0, 100, 30, LIN, NULL, A, G_TAIL, "mod"},
+    {7, "width", "%", 0, 100, 100, LIN, NULL, A, G_REV_OUT, NULL},
+    {8, "low cut", "Hz", 20, 2000, 100, LOG, NULL, A, G_REV_OUT, "lo cut"},
+    {9, "high cut", "Hz", 1000, 20000, 12000, LOG, NULL, A, G_REV_OUT,
+     "hi cut"},
+    {10, "dry/wet", "%", 0, 100, 30, LIN, NULL, A, G_REV_OUT, "mix"},
+};
+
+typedef struct {
+  uint32_t rate, pos;
+  int live;
+  float p[REV_PARAMS];
+  UDSP_SMOOTH size, decay, mix; /* a factor, seconds, a fraction */
+  UDSP_EQ_BAND lo, hi;          /* on the wet */
+  UDSP_FDN f;
+  float wet[2 * DAW_MAX_BLOCK];
+  float mem[]; /* the FDN's */
+} REV;
+
+static size_t rev_size(const DAW_SETUP *s) {
+  return sizeof(REV) + udsp_fdn_floats(s->rate) * sizeof(float);
+}
+
+static void rev_init(void *st, const DAW_SETUP *s, const void *data) {
+  (void)data;
+  REV *r = st;
+  const uint32_t f = daw_fx_smooth_frames(s->rate);
+  r->rate = s->rate;
+  udsp_fdn_init(&r->f, r->mem, s->rate);
+  udsp_smooth_init(&r->size, 1.0f, f);
+  udsp_smooth_init(&r->decay, 2.5f, f);
+  udsp_smooth_init(&r->mix, 0.3f, f);
+  udsp_eq_reset(&r->lo);
+  udsp_eq_reset(&r->hi);
+}
+
+static void rev_tune(REV *r) {
+  udsp_fdn_set(&r->f, r->size.value, r->decay.value, r->p[REV_DAMPING],
+               r->p[REV_DIFFUSION] * 0.01f, r->p[REV_MODULATION] * 0.01f,
+               r->p[REV_PREDELAY], r->p[REV_WIDTH] * 0.01f);
+}
+
+static void rev_set(void *st, uint32_t i, float x) {
+  REV *r = st;
+  r->p[i] = x;
+  switch (i) {
+  case REV_SIZE:
+    daw_fx_glide(&r->size, x * 0.01f, r->live);
+    break;
+  case REV_DECAY:
+    daw_fx_glide(&r->decay, x, r->live);
+    break;
+  case REV_MIX:
+    daw_fx_glide(&r->mix, x * 0.01f, r->live);
+    return;
+  case REV_LOW_CUT:
+    udsp_eq_set(&r->lo, UDSP_EQ_LOW_CUT_12, x, 0.7071f, 0.0f, r->rate);
+    return;
+  case REV_HIGH_CUT:
+    udsp_eq_set(&r->hi, UDSP_EQ_HIGH_CUT_12, x, 0.7071f, 0.0f, r->rate);
+    return;
+  default:
+    break;
+  }
+  rev_tune(r);
+}
+
+static void rev_render(void *st, float *io, uint32_t frames) {
+  REV *r = st;
+  while (frames) {
+    if (r->pos == 0 &&
+        !(udsp_smooth_settled(&r->size) && udsp_smooth_settled(&r->decay))) {
+      udsp_smooth_skip(&r->size, DAW_FX_STEP);
+      udsp_smooth_skip(&r->decay, DAW_FX_STEP);
+      rev_tune(r);
+    }
+    const uint32_t k = daw_fx_chunk(r->pos, frames);
+    udsp_fdn_stereo(&r->f, io, r->wet, k);
+    udsp_eq_stereo(&r->lo, r->wet, k);
+    udsp_eq_stereo(&r->hi, r->wet, k);
+    for (uint32_t i = 0; i < k; i++) {
+      const float m = udsp_smooth_next(&r->mix);
+      io[2 * i] = io[2 * i] * (1.0f - m) + r->wet[2 * i] * m;
+      io[2 * i + 1] = io[2 * i + 1] * (1.0f - m) + r->wet[2 * i + 1] * m;
+    }
+    io += 2 * k;
+    frames -= k;
+    r->pos = (r->pos + k) % DAW_FX_STEP;
+  }
+}
+
+static const DAW_SPLIT REV_SPLIT = {rev_set, NULL, rev_render};
+
+static void rev_process(void *st, const DAW_PROCESS *p) {
+  ((REV *)st)->live = 1;
+  daw_process_split(st, p, &REV_SPLIT);
+}
+
+/* 60 dB down after the decay, the predelay before it */
+static uint32_t rev_tail(const void *st) {
+  const REV *r = st;
+  return (uint32_t)((r->decay.target + r->p[REV_PREDELAY] * 0.001f) *
+                    (float)r->rate);
+}
+
+const DAW_DEVICE_TYPE daw_reverb_type = {
+    .id = "daw.reverb",
+    .name = "Reverb",
+    .role = DAW_ROLE_EFFECT,
+    .n_params = REV_PARAMS,
+    .params = REV_INFO,
+    .size = rev_size,
+    .init = rev_init,
+    .set_param = rev_set,
+    .process = rev_process,
+    .tail = rev_tail,
+    .groups = REV_GROUPS,
+    .n_groups = N(REV_GROUPS),
+};

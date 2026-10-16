@@ -119,6 +119,21 @@ typedef struct {
 
 typedef struct DAW_CHAIN DAW_CHAIN;
 
+/* where a sidechain is taken from a track: after its devices (Ableton's
+ * "Post FX": heard or not, so a muted track can still key a compressor),
+ * or after its mixer (volume, pan; silent while muted) */
+typedef enum {
+  DAW_TAP_POST_FX,
+  DAW_TAP_POST_MIXER,
+} DAW_TAP;
+
+/* an input bus's source: a track by id (0: none -- the bus stays
+ * inactive, as when the track's gone) */
+typedef struct {
+  uint32_t track;
+  DAW_TAP tap;
+} DAW_ROUTE;
+
 typedef struct {
   uint32_t id;
   const DAW_DEVICE_TYPE *type;
@@ -127,6 +142,9 @@ typedef struct {
    * utrk.voice, a keymap for daw.sampler; NULL none */
   const void *data;
   int bypass;
+  /* each input bus's source, by the type's bus index (the main input's
+   * is io: its entry unused) */
+  DAW_ROUTE input[DAW_MAX_BUSES];
   DAW_CHAIN **chains; /* a rack's */
   size_t n_chains;
 } DAW_DEVICE;
@@ -190,10 +208,25 @@ int daw_track_index(const DAW_PROJECT *p, const DAW_TRACK *t);
  * defaults; NULL for an unknown id */
 DAW_DEVICE *daw_chain_add(DAW_CHAIN *c, const char *id);
 
+/* the same at index at (clamped to the end), the rest moved along */
+DAW_DEVICE *daw_chain_insert(DAW_CHAIN *c, size_t at, const char *id);
+/* the device at index at gone, freed (racks with their chains) */
+void daw_chain_remove(DAW_CHAIN *c, size_t at);
+/* the chain holding d anywhere in the project (a track's, a rack's, the
+ * master's), d's index in it, and the track it's on (-1 the master);
+ * NULL if it isn't there */
+DAW_CHAIN *daw_project_find(DAW_PROJECT *p, const DAW_DEVICE *d, size_t *at,
+                            int *track);
+
 /* a chain at the end of rack d's; NULL if d isn't a rack */
 DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *d, const char *name);
 /* a drum pad: a chain taking note alone, playing it as C3 (60) */
 DAW_CHAIN *daw_rack_add_pad(DAW_DEVICE *d, const char *name, uint8_t note);
+
+/* input bus `bus` of d fed from track `from` (NULL: none) at tap; 0 if d
+ * has no such aux input */
+int daw_device_route(DAW_DEVICE *d, uint32_t bus, const DAW_TRACK *from,
+                     DAW_TAP tap);
 
 /* by name; 0 if the device has none */
 int daw_device_set(DAW_DEVICE *d, const char *param, float v);

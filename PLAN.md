@@ -3,17 +3,27 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 20 = ctui-wm session 235)
+## State (2026-10-17, session 21 = ctui-wm session 235)
 
-d5c committed: automation lanes, Ableton's automation mode, recording
-moves, a `.dawproject`'s mixer automation (HISTORY.md sessions 19-20).
+d5 committed: the Mixer, returns and sends, automation, export (HISTORY.md
+sessions 17-21; c-µdsp b8a261e's dither vendored). d5 is whole.
 
 ## Next
 
-**d5d**, export (the dialog and `ctui-daw export`: range, WAV / FLAC,
-bit depth, rate, TPDF dither, normalize / LUFS, stems).
+**d6+** (ctui-wm's notes/daw.md: the VST3 bridge -- in-process vs
+isolated is its first call --, a JACK adapter if wanted, warping /
+stretch, MIDI out, more instruments): its calls first.
 
 ## Open
+
+- Export (d5d's leftovers): no MP3 / Opus / AAC (rust-bridge.md's
+  encoders, later); stems are every track or none (no picking); the
+  range is the song or the loop brace (no selection of its own);
+  normalizing renders twice; a resampled export's ends are the sinc's
+  (its length ceil(n * up / down), the last outputs reading silence
+  past the input); loudness is integrated R128, no true peak (a sample
+  peak caps it); the master's own stem is the master file; the dialog
+  doesn't remember its choices across runs of the program.
 
 - Automation (d5c's leftovers): lanes evaluated once a process (the
   driver's block, smoothed by the parameter's glide) -- not sample by

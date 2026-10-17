@@ -36,6 +36,7 @@
 #include "import/sfz.h"
 #include "io/audio.h"
 #include "io/driver.h"
+#include "io/export.h"
 #include "io/recorder.h"
 #include "io/streamer.h"
 #include "ui/arrange.h"
@@ -247,6 +248,19 @@ typedef struct {
     int on, track, point, curve, px, y0;
     float c0;
   } ad;
+
+  /* the export (d5d): its dialog open, the row with the keys, each row's
+   * choice, the path (being typed), the render running and its own
+   * streamer (pumped by hand) */
+  struct {
+    int on, row, editing;
+    int pick[10];
+    char path[4096];
+    DAW_EXPORT *x;
+    DAW_STREAMS *streams;
+    DAW_STREAMER *streamer;
+    DAW_HOST host;
+  } ex;
 
   DAW_ENGINE_STATE st;
   char msg[640];
@@ -500,6 +514,13 @@ int daw_screen_auto_any_off(const SCREEN *s);
 float daw_screen_auto_value(const SCREEN *s, const DAW_TRACK *t,
                             DAW_AUTO_KIND kind, uint32_t device, uint32_t param,
                             float v);
+
+/* export_view.c: export (d5d) */
+void daw_screen_export_open(SCREEN *s);
+void daw_screen_export_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+void daw_screen_export_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* once a frame: the running export a slice on */
+void daw_screen_export_tick(SCREEN *s);
 
 /* record_view.c: recording (d4b) */
 void daw_screen_record(SCREEN *s);

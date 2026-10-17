@@ -20,6 +20,7 @@ typedef enum {
   OP_SCALE,  /* dst *= (gl, gr) */
   OP_METER,  /* meters[inst] takes src * (gl, gr) */
   OP_AUDIO,  /* dst = audio[inst]'s clips (clips.h) */
+  OP_STEM,   /* stems[inst] += src * (gl, gr), when a stem's wanted (d5d) */
 } OP_KIND;
 
 /* OP_MIX's, OP_SCALE's and OP_METER's gains: (gl, gr), or a fader's
@@ -190,6 +191,10 @@ struct DAW_PLAN {
   size_t n_audio, cap_audio;
   GAIN *gains;
   size_t n_gains, cap_gains;
+  /* the stems the next process writes (d5d): a buffer per track (its
+   * index), NULL none */
+  float *const *stems;
+  size_t n_stems;
   AUTO *autos; /* the automation lanes (d5c) */
   size_t n_autos, cap_autos;
   float *ramps;
@@ -745,6 +750,7 @@ static void build_children(BUILD *b, int group, uint32_t buf) {
     const uint32_t g = gain_of(b, t->id, 0, &t->chain.mixer);
     emit(b,
          (OP){.kind = OP_METER, .src = tb, .inst = 1 + (uint32_t)i, .gain = g});
+    emit(b, (OP){.kind = OP_STEM, .src = tb, .inst = (uint32_t)i, .gain = g});
     emit(b, (OP){.kind = OP_MIX, .dst = buf, .src = tb, .gain = g});
     if (!ahead) {
       buf_give(b);
@@ -1603,6 +1609,11 @@ int daw_plan_mixer(DAW_PLAN *pl, uint32_t track_id, float volume, float pan) {
   return 0;
 }
 
+void daw_plan_stems(DAW_PLAN *pl, float *const *stems, size_t n) {
+  pl->stems = stems;
+  pl->n_stems = stems ? n : 0;
+}
+
 int daw_plan_send(DAW_PLAN *pl, uint32_t track_id, uint32_t k, float gain) {
   for (size_t i = 0; i < pl->n_gains; i++) {
     GAIN *g = &pl->gains[i];
@@ -1634,9 +1645,10 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
       gl *= g2->l.value;
       gr *= g2->r.value;
     }
-    const float *ramp = op->kind == OP_MIX || op->kind == OP_SCALE
-                            ? op_ramp(pl, g, g2, frames)
-                            : NULL;
+    const float *ramp =
+        op->kind == OP_MIX || op->kind == OP_SCALE || op->kind == OP_STEM
+            ? op_ramp(pl, g, g2, frames)
+            : NULL;
     switch (op->kind) {
     case OP_CLEAR:
       memset(dst, 0, n * sizeof(float));
@@ -1682,6 +1694,22 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
     case OP_METER:
       meter(pl->meters + (size_t)op->inst * DAW_METER_VALUES, src, n, gl, gr);
       break;
+    case OP_STEM: {
+      /* what the track gives its group or the master, into its stem */
+      float *to = op->inst < pl->n_stems ? pl->stems[op->inst] : NULL;
+      if (!to) {
+        break;
+      }
+      if (ramp) {
+        ramp_gains(to, src, frames, ramp, 1);
+      } else {
+        for (size_t k = 0; k < n; k += 2) {
+          to[k] += src[k] * gl;
+          to[k + 1] += src[k + 1] * gr;
+        }
+      }
+      break;
+    }
     case OP_AUDIO: {
       /* the clips go on underneath a monitored input (their streaming
        * kept up, ready when it stops being heard) */

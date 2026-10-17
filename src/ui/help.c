@@ -205,6 +205,8 @@ static const ITEM PROJECT[] = {
     {"ctrl+shift+Z ctrl+Y", "Redo"},
     {"ctrl+S", "Save (the first time: asks for its folder)"},
     {"ctrl+shift+S", "Save in another folder"},
+    {"ctrl+shift+E", "Export audio: the song or the loop, WAV / FLAC, "
+                     "stems, normalized"},
 };
 
 static const ITEM WINDOW[] = {

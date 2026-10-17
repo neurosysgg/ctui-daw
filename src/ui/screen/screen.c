@@ -652,6 +652,9 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   if (s->in_picking) {
     daw_screen_inputs_view(s, c, rows, cols);
   }
+  if (s->ex.on) {
+    daw_screen_export_view(s, c, rows, cols);
+  }
   if (s->help) {
     help_view(s, c, rows, cols);
   }
@@ -1035,6 +1038,15 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_inputs_key(s, k);
     return 1;
   }
+  if (s->ex.on) {
+    daw_screen_export_key(s, k);
+    return 1;
+  }
+  if (k->type == CTUI_KEY_CHAR && k->ch == 0x05 &&
+      (k->mods & CTUI_MOD_SHIFT)) {
+    daw_screen_export_open(s); /* ctrl+shift+E: Export Audio */
+    return 1;
+  }
   if (s->picking) {
     daw_screen_picker_key(s, k);
     return 1;
@@ -1388,6 +1400,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
                             self->w);
     return 1;
   }
+  if (s->ex.on) {
+    return 1; /* the export's keys only */
+  }
   if (m->action == CTUI_MOUSE_PRESS) {
     s->typing = 0; /* a click anywhere ends a prompt (it named a target) */
   }
@@ -1624,6 +1639,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_reinstall(s); /* a selector moved */
   }
   daw_screen_auto_tick(s);
+  daw_screen_export_tick(s);
   if (t - s->midi_names_ms >= 1000) {
     daw_driver_midi_inputs(s->d, s->midi_names, sizeof s->midi_names);
     s->midi_names_ms = t;

@@ -15,6 +15,9 @@
  * same plan and score the same way; tests/engine_test.c checks the two
  * give the same bits. */
 
+/* the most stems a render gives (the meters' tracks) */
+#define DAW_RENDER_STEMS 256
+
 typedef struct {
   DAW_PLAN *plan;
   DAW_SCORE *score;
@@ -36,5 +39,13 @@ void daw_render_close(DAW_RENDER *r);
 /* the next frames, up to max (any size), into out (interleaved stereo);
  * the number rendered, 0 at the end */
 size_t daw_render_next(DAW_RENDER *r, float *out, size_t max);
+/* the same with the stems (d5d; plan.h's daw_plan_stems): stems[i] (n
+ * of them, NULL: none) gets track i's for the same frames */
+size_t daw_render_next_stems(DAW_RENDER *r, float *out, float *const *stems,
+                             size_t n, size_t max);
+/* the render placed at frame start (from the song's start: what plays
+ * before it rendered and dropped, so a delay's or a reverb's tail is in)
+ * and ending at frame end (no later than the song's end plus its tail) */
+void daw_render_range(DAW_RENDER *r, int64_t start, int64_t end);
 
 #endif

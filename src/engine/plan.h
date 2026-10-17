@@ -74,6 +74,11 @@ int daw_plan_mixer(DAW_PLAN *pl, uint32_t track_id, float volume, float pan);
  * gliding there; 0 if the plan has no such send (it was off when the
  * plan was built: a new one is needed) */
 int daw_plan_send(DAW_PLAN *pl, uint32_t track_id, uint32_t k, float gain);
+/* the stems (d5d): from the next process on, track i's output -- after
+ * its fader and pan, as its group or the master gets it, its sends'
+ * returns not in it -- added into stems[i] (n of them; NULL ones and
+ * NULL stems: none); the caller zeroes them and moves them along */
+void daw_plan_stems(DAW_PLAN *pl, float *const *stems, size_t n);
 /* realtime: a live MIDI event through the project's learned controllers
  * (control.h), their targets' changes queued -- a rack's macro fanned
  * out to its mappings; 1 if one took it (the track's instruments

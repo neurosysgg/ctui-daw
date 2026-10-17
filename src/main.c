@@ -25,6 +25,7 @@
 #include "import/sfz.h"
 #include "import/utrk.h"
 #include "io/driver.h"
+#include "io/export.h"
 #include "io/latency.h"
 #include "io/wav.h"
 #include "ui/screen/screen.h"
@@ -35,6 +36,10 @@
 static void usage(void) {
   fputs("usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
         "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"
+        "       ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR]\n"
+        "                       [--bits 16|24|32] [--rate HZ] [--no-dither]\n"
+        "                       [--peak DBFS | --lufs LUFS] [--stems]\n"
+        "                       [--tail-ms N]\n"
         "       ctui-daw tree SONG\n"
         "       ctui-daw save SONG FOLDER\n"
         "       ctui-daw import FILE.dawproject FOLDER\n"
@@ -694,6 +699,72 @@ static int cmd_latency(int argc, char **argv) {
   return 0;
 }
 
+/* export (d5d): the file's kind from its extension, the rest as asked */
+static int cmd_export(int argc, char **argv) {
+  DAW_EXPORT_SET set;
+  daw_export_defaults(&set, argv[1]);
+  const char *dot = strrchr(argv[1], '.');
+  set.file = dot && !strcasecmp(dot, ".flac") ? DAW_EXPORT_FLAC
+                                              : DAW_EXPORT_WAV;
+  int from_bar = 0, to_bar = 0;
+  for (int i = 2; i < argc; i++) {
+    if (!strcmp(argv[i], "--range") && i + 1 < argc &&
+        sscanf(argv[i + 1], "%d-%d", &from_bar, &to_bar) == 2) {
+      i++;
+    } else if (!strcmp(argv[i], "--bits") && i + 1 < argc) {
+      set.bits = atoi(argv[++i]);
+    } else if (!strcmp(argv[i], "--rate") && i + 1 < argc) {
+      set.rate = (uint32_t)strtoul(argv[++i], NULL, 10);
+    } else if (!strcmp(argv[i], "--no-dither")) {
+      set.dither = 0;
+    } else if (!strcmp(argv[i], "--peak") && i + 1 < argc) {
+      set.norm = DAW_NORM_PEAK;
+      set.target = strtof(argv[++i], NULL);
+    } else if (!strcmp(argv[i], "--lufs") && i + 1 < argc) {
+      set.norm = DAW_NORM_LUFS;
+      set.target = strtof(argv[++i], NULL);
+    } else if (!strcmp(argv[i], "--stems")) {
+      set.stems = 1;
+    } else if (!strcmp(argv[i], "--tail-ms") && i + 1 < argc) {
+      set.tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+    } else {
+      usage();
+      return 2;
+    }
+  }
+  DAW_PROJECT *p = load(argv[0]);
+  if (!p) {
+    return 1;
+  }
+  if (to_bar > from_bar && from_bar >= 1) {
+    set.from = bar_tick(p, from_bar);
+    set.to = bar_tick(p, to_bar);
+  }
+  char err[512];
+  DAW_EXPORT *x = daw_export_open(p, &set, NULL, err, sizeof err);
+  int r = x ? 1 : -1;
+  while (r > 0) {
+    r = daw_export_step(x, 4096, err, sizeof err);
+  }
+  if (r < 0) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+  } else {
+    for (size_t k = 0; k < daw_export_count(x); k++) {
+      int capped;
+      const float g = daw_export_gain(x, k, &capped);
+      if (set.norm != DAW_NORM_OFF) {
+        printf("%s (%+.2f dB%s)\n", daw_export_file(x, k), g,
+               capped ? ", held under 0 dBFS" : "");
+      } else {
+        printf("%s\n", daw_export_file(x, k));
+      }
+    }
+  }
+  daw_export_close(x);
+  daw_project_free(p);
+  return r < 0 ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
   if (argc >= 2 &&
       (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
@@ -702,6 +773,9 @@ int main(int argc, char **argv) {
   }
   if (argc >= 3 && strcmp(argv[1], "render") == 0) {
     return cmd_render(argc - 2, argv + 2);
+  }
+  if (argc >= 4 && strcmp(argv[1], "export") == 0) {
+    return cmd_export(argc - 2, argv + 2);
   }
   if (argc >= 2 && strcmp(argv[1], "latency") == 0) {
     return cmd_latency(argc - 2, argv + 2);

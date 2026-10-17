@@ -353,6 +353,15 @@ as it was (Ableton's touch); with no track armed it records the
 automation alone. A `.dawproject`'s volume, pan and send automation
 comes in as lanes.
 
+Export (ctrl+shift+E, Ableton's Export Audio): the song (its tail
+after) or the loop brace, as WAV or FLAC, 16 / 24 bits (TPDF dither)
+or 32 float, at the project's rate or another, normalized to a peak or
+a loudness (LUFS, never past 0 dBFS) or not, with stems -- every
+track, group and return a file beside it, all from the same start. On
+the command line: `ctui-daw export SONG OUT.wav|.flac [--range
+BAR-BAR] [--bits 16|24|32] [--rate HZ] [--no-dither] [--peak DB |
+--lufs L] [--stems] [--tail-ms N]`.
+
 An audio clip opened (Enter on it, or a double click): left / right
 picks its gain, fade in or fade out, up / down (shift: finer) or the
 wheel changes it, Del puts it back. The browser's Enter on an audio

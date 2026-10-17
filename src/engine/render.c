@@ -36,8 +36,25 @@ void daw_render_close(DAW_RENDER *r) {
 }
 
 size_t daw_render_next(DAW_RENDER *r, float *out, size_t max) {
+  return daw_render_next_stems(r, out, NULL, 0, max);
+}
+
+void daw_render_range(DAW_RENDER *r, int64_t start, int64_t end) {
+  static float drop[DAW_MAX_BLOCK * 2];
+  const int64_t last = end < r->end ? end : r->end;
+  /* the pre-roll rendered and dropped */
+  r->end = start < last ? start : last;
+  while (daw_render_next(r, drop, DAW_MAX_BLOCK) > 0) {
+  }
+  r->end = last;
+}
+
+size_t daw_render_next_stems(DAW_RENDER *r, float *out, float *const *stems,
+                             size_t n, size_t max) {
   const DAW_SCORE *s = r->score;
   size_t done = 0;
+  float *at[DAW_RENDER_STEMS];
+  n = n < DAW_RENDER_STEMS ? n : DAW_RENDER_STEMS;
   while (done < max && r->pos < r->end) {
     while (r->next < s->n_events && s->events[r->next].frame <= r->pos) {
       const DAW_EVENT *e = &s->events[r->next++];
@@ -60,7 +77,15 @@ size_t daw_render_next(DAW_RENDER *r, float *out, size_t max) {
       daw_plan_cue(r->plan, &tr);
       r->host->pump(r->host->pump_user);
     }
+    for (size_t i = 0; stems && i < n; i++) {
+      at[i] = stems[i] ? stems[i] + done * 2 : NULL;
+      if (at[i]) {
+        memset(at[i], 0, (size_t)seg * 2 * sizeof(float));
+      }
+    }
+    daw_plan_stems(r->plan, stems ? at : NULL, n);
     daw_plan_process(r->plan, out + done * 2, (uint32_t)seg, &tr);
+    daw_plan_stems(r->plan, NULL, 0);
     done += (size_t)seg;
     r->pos += seg;
   }

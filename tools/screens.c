@@ -62,7 +62,9 @@
  *            Pre; deleted, undone
  *   automation  the same song in automation mode (A): points made by
  *            keys, lowered, a segment bent, a point moved, one clicked;
- *            the next lane; a knob's lane; overridden by a hand move, R */
+ *            the next lane; a knob's lane; overridden by a hand move, R
+ *   export   the same song's Export Audio: FLAC, 16 bits, -14 LUFS,
+ *            stems; exported into the sandbox's ~/Music */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -92,6 +94,7 @@
 #define CTRL_F9 "\x1b[20;5~"
 #define F6 "\x1b[17~"
 #define ALT_F9 "\x1b[20;3~"
+#define CTRL_SHIFT_E "\x1b[101:69;6u"
 #define ALT_RIGHT "\x1b[1;3C"
 #define ALT_DOWN "\x1b[1;3B"
 #define CTRL_ALT_T "\x1b[116;7u"
@@ -312,6 +315,17 @@ static const CTUI_HARNESS_STEP automation_steps[] = {
     /* Automation Arm on (∿), off */
     K(ALT_F9), D, K(ALT_F9), K(CTUI_HK_TAB), K("A"), D, BYE};
 
+static const CTUI_HARNESS_STEP export_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
+    /* the dialog; FLAC, 16 bits, normalized to -14 LUFS, stems */
+    K(CTRL_SHIFT_E), D, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_RIGHT),
+    K(CTUI_HK_DOWN), K(CTUI_HK_LEFT), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT),
+    K(CTUI_HK_DOWN), K(CTUI_HK_RIGHT), D,
+    /* exported (into ~/Music/ctui-daw/Exports) */
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("Exported"), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -331,7 +345,8 @@ static const struct {
              {"mixer", mixer_steps, 1, 40, 110},
              {"returns", returns_steps, 1, 40, 110},
              {"drumret", drumret_steps, 0, 40, 110},
-             {"automation", automation_steps, 1, 40, 110}};
+             {"automation", automation_steps, 1, 40, 110},
+             {"export", export_steps, 1, 40, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

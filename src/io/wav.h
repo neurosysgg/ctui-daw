@@ -18,9 +18,14 @@ int daw_wav_load(const char *path, float **frames, uint32_t *frame_count,
  * another implementation can't have any. */
 void daw_pcm16(const float *in, int16_t *out, size_t n);
 
+/* float -> 24-bit the same way (times 8388607), as libsndfile's int
+ * writer takes it: in the top 24 bits of an int32 */
+void daw_pcm24(const float *in, int32_t *out, size_t n);
+
 typedef enum {
   DAW_WAV_PCM16,
   DAW_WAV_FLOAT,
+  DAW_WAV_PCM24,
 } DAW_WAV_FORMAT;
 
 typedef struct DAW_WAV_WRITER DAW_WAV_WRITER;
@@ -31,6 +36,10 @@ DAW_WAV_WRITER *daw_wav_create(const char *path, uint32_t rate,
 DAW_WAV_WRITER *daw_wav_create_channels(const char *path, uint32_t rate,
                                         uint32_t channels, DAW_WAV_FORMAT fmt,
                                         char *err, size_t errlen);
+/* the same as a WAV or (flac) a FLAC file -- FLAC has no float: refused */
+DAW_WAV_WRITER *daw_wav_create_file(const char *path, uint32_t rate,
+                                    uint32_t channels, DAW_WAV_FORMAT fmt,
+                                    int flac, char *err, size_t errlen);
 /* frames interleaved frames (its channels each); 0 on a write error */
 int daw_wav_write(DAW_WAV_WRITER *w, const float *frames, size_t n);
 /* 0 if anything failed on the way */

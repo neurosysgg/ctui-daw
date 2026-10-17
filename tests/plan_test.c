@@ -683,6 +683,47 @@ static void test_envelopes(void) {
   free(e.points);
 }
 
+/* d5d: stems -- each track as the master gets it, summing to the mix; a
+ * group's its children through it; a return's its sends; a range a slice
+ * of the whole */
+static void test_stems(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *a = midi(p, "a", -1, 60, 1.0f);
+  DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *b = midi(p, "b", 1, 64, 1.0f);
+  a->chain.mixer.volume = 0.5f;
+  g->chain.mixer.volume = 0.5f;
+  static float st[4][FRAMES * 2];
+  float *stems[4] = {st[0], st[1], st[2], st[3]};
+  memset(st, 0x7f, sizeof st); /* zeroed by the render */
+  DAW_RENDER r;
+  char err[256];
+  DAW_TEST_ASSERT(daw_render_open(&r, p, 0, err, sizeof err),
+                  "opened (%s)", err);
+  memset(&got, 0, sizeof got);
+  const size_t n = daw_render_next_stems(&r, got.s, stems, 3, FRAMES);
+  daw_render_close(&r);
+  int sums = 1, child = 1;
+  for (size_t k = 0; k < n * 2; k++) {
+    sums &= got.s[k] == st[0][k] + st[1][k];
+    child &= st[1][k] == st[2][k] * 0.5f;
+  }
+  alone(&want, 60, 0.5f);
+  DAW_TEST_ASSERT(n == FRAMES && sums && child &&
+                      !memcmp(st[0], want.s, sizeof want.s),
+                  "a and the group sum to the mix; the group its child at "
+                  "0.5; a as alone");
+  /* a range: the same frames as the whole render has there */
+  DAW_TEST_ASSERT(daw_render_open(&r, p, 0, err, sizeof err), "again");
+  static float part[1000 * 2];
+  daw_render_range(&r, 2000, 3000);
+  const size_t m = daw_render_next(&r, part, 2000);
+  daw_render_close(&r);
+  DAW_TEST_ASSERT(m == 1000 && !memcmp(part, got.s + 2000 * 2, sizeof part),
+                  "frames 2000..3000 alone: the whole's, bit for bit");
+  daw_project_free(p);
+}
+
 int main(void) {
   test_empty();
   test_groups_nest();
@@ -699,5 +740,6 @@ int main(void) {
   test_live_send();
   test_envelopes();
   test_automation();
+  test_stems();
   return daw_test_summary();
 }

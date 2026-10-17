@@ -36,12 +36,23 @@ void daw_pcm16(const float *in, int16_t *out, size_t n) {
   }
 }
 
+void daw_pcm24(const float *in, int32_t *out, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    double v = in[i];
+    v = v > 1.0 ? 1.0 : (v < -1.0 ? -1.0 : v);
+    v *= 8388607.0;
+    v += v >= 0.0 ? 0.5 : -0.5;
+    out[i] = (int32_t)v * 256; /* the top 24 bits */
+  }
+}
+
 struct DAW_WAV_WRITER {
   SNDFILE *f;
   DAW_WAV_FORMAT fmt;
   uint32_t ch;
   int ok;
   int16_t pcm[4096];
+  int32_t pcm32[4096];
 };
 
 DAW_WAV_WRITER *daw_wav_create(const char *path, uint32_t rate,
@@ -52,6 +63,16 @@ DAW_WAV_WRITER *daw_wav_create(const char *path, uint32_t rate,
 DAW_WAV_WRITER *daw_wav_create_channels(const char *path, uint32_t rate,
                                         uint32_t channels, DAW_WAV_FORMAT fmt,
                                         char *err, size_t errlen) {
+  return daw_wav_create_file(path, rate, channels, fmt, 0, err, errlen);
+}
+
+DAW_WAV_WRITER *daw_wav_create_file(const char *path, uint32_t rate,
+                                    uint32_t channels, DAW_WAV_FORMAT fmt,
+                                    int flac, char *err, size_t errlen) {
+  if (flac && fmt == DAW_WAV_FLOAT) {
+    snprintf(err, errlen, "FLAC has no float samples: 16 or 24 bits");
+    return NULL;
+  }
   DAW_WAV_WRITER *w = calloc(1, sizeof(*w));
   if (!w) {
     snprintf(err, errlen, "out of memory");
@@ -60,8 +81,10 @@ DAW_WAV_WRITER *daw_wav_create_channels(const char *path, uint32_t rate,
   SF_INFO info = {0};
   info.samplerate = (int)rate;
   info.channels = (int)channels;
-  info.format = SF_FORMAT_WAV |
-                (fmt == DAW_WAV_FLOAT ? SF_FORMAT_FLOAT : SF_FORMAT_PCM_16);
+  info.format = (flac ? SF_FORMAT_FLAC : SF_FORMAT_WAV) |
+                (fmt == DAW_WAV_FLOAT   ? SF_FORMAT_FLOAT
+                 : fmt == DAW_WAV_PCM24 ? SF_FORMAT_PCM_24
+                                        : SF_FORMAT_PCM_16);
   w->f = sf_open(path, SFM_WRITE, &info);
   if (!w->f) {
     snprintf(err, errlen, "%s: %s", path, sf_strerror(NULL));
@@ -77,6 +100,16 @@ DAW_WAV_WRITER *daw_wav_create_channels(const char *path, uint32_t rate,
 int daw_wav_write(DAW_WAV_WRITER *w, const float *frames, size_t n) {
   if (w->fmt == DAW_WAV_FLOAT) {
     w->ok &= sf_writef_float(w->f, frames, (sf_count_t)n) == (sf_count_t)n;
+    return w->ok;
+  }
+  if (w->fmt == DAW_WAV_PCM24) {
+    const size_t chunk = sizeof(w->pcm32) / sizeof(w->pcm32[0]) / w->ch;
+    for (size_t done = 0; done < n;) {
+      size_t k = n - done < chunk ? n - done : chunk;
+      daw_pcm24(frames + done * w->ch, w->pcm32, k * w->ch);
+      w->ok &= sf_writef_int(w->f, w->pcm32, (sf_count_t)k) == (sf_count_t)k;
+      done += k;
+    }
     return w->ok;
   }
   const size_t chunk = sizeof(w->pcm) / sizeof(w->pcm[0]) / w->ch;

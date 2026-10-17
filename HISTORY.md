@@ -4,6 +4,50 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 21 (2026-10-17) [ctui-wm 235]: d5c committed; d5d, export
+
+The user tried d5c3-4; committed (5a697b7). d5d built, on d5's call 4
+(Ableton's export); the user tried it, committed; d5 is whole with it:
+
+- **Stems in one render** (`plan.c`, `render.c`): OP_STEM beside each
+  track's meter adds what its group or the master gets (after its fader
+  and pan, gliding gains included; its sends' returns not in it) into a
+  stem buffer when one's wanted (`daw_plan_stems`); a render gives them
+  with `daw_render_next_stems` (zeroed per block). `daw_render_range`:
+  a range rendered from the song's start, the pre-roll dropped (so a
+  delay's or reverb's tail from before it is in), ending where asked.
+  The goldens keep their bits.
+- **The writer** (`io/wav.c`): 24-bit (`daw_pcm24`: clamped, times
+  8388607, rounded) and FLAC (libsndfile; float refused).
+- **c-µdsp's dither** (`dither.h`, c-µdsp b8a261e, vendored):
+  TPDF over one step either side, a xorshift32 seeded by the caller.
+- **The exporter** (`io/export.c`): DAW_EXPORT_SET (range: the song and
+  its tail, or ticks; WAV / FLAC; 16 / 24 / 32 float; a rate; dither;
+  normalize off / to a peak / to a loudness, never past 0 dBFS; stems,
+  named "<file> NN <track>"); rendered in steps; normalizing measures
+  each file first (peak, c-µdsp's r128) in a first render and writes in
+  a second (the same bits); another rate through c-µdsp's sinc streamed
+  (each file's input history, the outputs as the window allows, the
+  rest at the end); an unfinished export's files removed.
+- **The CLI**: `ctui-daw export SONG OUT.wav|.flac [--range BAR-BAR]
+  [--bits] [--rate] [--no-dither] [--peak DB | --lufs L] [--stems]
+  [--tail-ms]`, printing each file (and its gain).
+- **The screen** (`screen/export_view.c`): ctrl+shift+E, Export Audio
+  over everything -- range (the loop's when there's one), file, bits,
+  rate, dither, normalize (peak 0 / -1, -14 / -16 / -23 LUFS), stems,
+  tail, the path (Enter types it; the extension follows the file) --
+  Export renders 25 ms of work a frame under a bar; Esc stops it, its
+  files gone. Its own streamer, pumped by hand (streamed samples whole).
+- **Checked**: export_test (float bit for bit against the render; 24
+  bits within two steps; dither the same twice and unlike without; FLAC
+  = the WAV's samples; float FLAC refused; stems summing to the master
+  bit for bit, their names; a peak at -1 dBFS, -20 LUFS measured back,
+  0 LUFS held at 0 dBFS; 44.1 kHz's length and RMS; beats 1-3 bit for
+  bit; a stopped export's file gone), plan_test (stems and a range bit
+  for bit), c-µdsp's dither_test; the screens case "export"; ffmpeg's
+  ebur128 reads -14.0 LUFS on a CLI export and a stem; SAN=1, TSAN=1,
+  boundary.
+
 ## Session 20 (2026-10-17) [ctui-wm 235]: d5c1-2 committed; d5c3-4
 
 The user tried d5c1-2; committed (ea4a7a0). d5c3 and d5c4 built; the

@@ -48,7 +48,7 @@
 #define D Q, CTUI_HS_DUMP
 /* kitty's reports for what the legacy keys can't say */
 #define SHIFT_DOWN "\x1b[1;2B"
-#define CTRL_SHIFT_M "\x1b[109;6u"
+#define CTRL_SHIFT_M "\x1b[109:77;6u" /* kitty's, flags 15 */
 #define CTRL_DEL "\x1b[3;5~"
 /* ctrl+Q twice (unsaved changes ask once): it ended well */
 #define BYE K("\x11"), Q, K("\x11"), CTUI_HS_ENDED, CTUI_HS_END

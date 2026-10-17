@@ -4,6 +4,21 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 11 (2026-10-17) [ctui-wm 229]: ctrl+shift+M, and d3a-d3c committed
+
+The user found ctrl+shift+M (a new clip) doing nothing in a real kitty.
+ctui's decoder, under the flags 15 that `ctui_kitty_keys_enable_events()`
+pushes (alternate keys among them), took kitty's "109:77;6u" as the
+shifted "M" without shift, then ctrl folded it to 0x0d: ctrl+M, which the
+arranger ignores. ctrl+shift+Z (redo) and ctrl+shift+S (save as) were
+just as broken. tools/screens.c sent "109;6u", the form without the
+shifted key, which always decoded right -- so the case passed. Fixed in
+ctui (4d5d702: with ctrl on a letter the shifted key isn't taken, shift
+stays); the case now sends kitty's form, its dumps the same as before.
+Checked live: kitty in a headless sway, `kitten @ send-key ctrl+shift+m`
+makes the clip, ctrl+Z / ctrl+shift+Z take it away and back. d3a-d3c
+committed (7217913) after the user's try.
+
 ## Session 10 (2026-10-17) [ctui-wm 228]: d3b, the Arrangement view; d3c, the piano roll
 
 Built on d3a's uncommitted tree, overnight while the user slept (their

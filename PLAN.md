@@ -5,8 +5,7 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 ## State (2026-10-17, session 16 = ctui-wm session 234)
 
-d4c committed (18dbf3a). d4d built, not committed (the user tries it
-first): take lanes -- a track's takes as lanes of their own (tracks held
+d4c committed (18dbf3a), d4d committed (2492d4e): take lanes -- a track's takes as lanes of their own (tracks held
 by it, never played), a loop's passes and takes over clips put there,
 comping by take, grid step or range into the track's own lane, what
 the comp plays lit (HISTORY.md session 16). d4 (recording) is whole
@@ -14,8 +13,6 @@ with it.
 
 ## Next
 
-The user tries d4d: a loop recorded on the 2i2 (or MIDI), the lanes
-(ctrl+alt+U), comping by click, ctrl+Enter and drag; then commit. Then
 **d5**, the mixer (ctui-wm's notes/daw.md: vertical faders, held
 peaks, sends / return tracks, automation lanes, export with dither,
 stems -- its calls first).

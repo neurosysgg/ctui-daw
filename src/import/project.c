@@ -300,6 +300,22 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
                   : t->kind == DAW_TRACK_AUDIO ? "audio"
                                                : "midi",
                   t->parent, t->folded ? " \"folded\": true," : "");
+  if (t->kind == DAW_TRACK_AUDIO) {
+    static const char *const MONITOR[] = {"auto", "in", "off"};
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"input\": ");
+    if (t->input.source) {
+      ctui_buf_printf(b, "{\"source\": ");
+      ctui_json_quote(b, t->input.source);
+      ctui_buf_printf(b,
+                      ", \"channel\": %" PRIu32 ", \"channels\": %" PRIu32 "}",
+                      t->input.channel, t->input.channels);
+    } else {
+      ctui_buf_printf(b, "null");
+    }
+    ctui_buf_printf(b, ", \"monitor\": \"%s\",%s", MONITOR[t->monitor],
+                    t->arm ? " \"arm\": true," : "");
+  }
   indent(b, in + 1);
   ctui_buf_printf(b, "\"chain\": ");
   daw_devjson_chain(&w->j, b, &t->chain, in + 1);
@@ -641,6 +657,29 @@ static int read_clips(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
   return 1;
 }
 
+/* an audio track's input, monitoring and arm (d4a; none in older
+ * files: no input, Auto) */
+static int read_input(DAW_TRACK *t, const CTUI_JSON *tv) {
+  const CTUI_JSON *in = ctui_json_get(tv, "input");
+  const char *src = ctui_json_str(ctui_json_get(in, "source"), "");
+  if (src[0]) {
+    t->input.source = strdup(src);
+    if (!t->input.source) {
+      return 0;
+    }
+    uint32_t ch = ctui_json_uint(ctui_json_get(in, "channel"), 0);
+    uint32_t n = ctui_json_uint(ctui_json_get(in, "channels"), 2);
+    t->input.channel = ch < 64 ? ch : 0;
+    t->input.channels = n == 1 ? 1 : 2;
+  }
+  const char *mon = ctui_json_str(ctui_json_get(tv, "monitor"), "auto");
+  t->monitor = !strcmp(mon, "in")    ? DAW_MONITOR_IN
+               : !strcmp(mon, "off") ? DAW_MONITOR_OFF
+                                     : DAW_MONITOR_AUTO;
+  t->arm = ctui_json_bool(ctui_json_get(tv, "arm"), 0);
+  return 1;
+}
+
 static int read_tracks(READER *r, const CTUI_JSON *v) {
   DAW_PROJECT *p = r->j.p;
   for (int i = 0; v && v->type == CTUI_JSON_ARRAY && i < v->count; i++) {
@@ -665,6 +704,10 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
     }
     t->folded = t->kind == DAW_TRACK_GROUP &&
                 ctui_json_bool(ctui_json_get(tv, "folded"), 0);
+    if (t->kind == DAW_TRACK_AUDIO && !read_input(t, tv)) {
+      fail(r, "%s", "out of memory");
+      return 0;
+    }
     const CTUI_JSON *chain = ctui_json_get(tv, "chain");
     if ((chain && !daw_devjson_chain_fields(&r->j, &t->chain, chain, 0)) ||
         !read_clips(r, t, ctui_json_get(tv, "clips"))) {

@@ -79,6 +79,14 @@ static const ITEM ARRANGE_TRACKS[] = {
     {"drag the line", "The devices taller / lower"},
 };
 
+static const ITEM RECORD[] = {
+    {"click ●  ctrl+shift+R",
+     "Arm the track (the others off; ctrl+click: more)"},
+    {"click Auto  ctrl+shift+O", "Monitoring: Auto / In / Off"},
+    {"click its input  ctrl+shift+I", "Its input: a source's channel or pair"},
+    {"(armed)", "Its meter shows the input"},
+};
+
 static const ITEM KEYBOARD[] = {
     {"shift+M", "The keyboard on / off (its letters play)"},
     {"A S D F … '", "White keys, from the octave's C"},
@@ -160,6 +168,7 @@ static const SECTION SECTIONS[] = {
     SEC("Transport", TRANSPORT),
     SEC("The Arrangement", ARRANGE),
     SEC("The Arrangement's tracks", ARRANGE_TRACKS),
+    SEC("Inputs (audio tracks)", RECORD),
     SEC("A clip's notes (the piano roll)", ROLL),
     SEC("Audio clips", AUDIO),
     SEC("The computer keyboard", KEYBOARD),

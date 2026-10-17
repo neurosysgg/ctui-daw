@@ -75,7 +75,8 @@ struct DAW_ENGINE {
   DAW_RING played;  /* DAW_PREVIEW *, realtime -> UI: to be freed */
   DAW_SEQLOCK state;
   DAW_ENGINE_STATE state_words;
-  _Atomic uint32_t meters[DAW_ENGINE_METERS][4]; /* DAW_METER's floats */
+  _Atomic uint32_t meters[DAW_ENGINE_METERS][4];        /* DAW_METER's floats */
+  _Atomic uint32_t in_meters[DAW_ENGINE_METERS - 1][2]; /* peaks */
 
   /* the UI side's */
   const struct DAW_HOST *host; /* the instances' services: streaming */
@@ -95,6 +96,9 @@ struct DAW_ENGINE {
   uint32_t xruns;
   float peak[DAW_ENGINE_METERS][2];
   float ms[DAW_ENGINE_METERS][2];
+  /* this cycle's inputs (daw_engine_input), and the inputs' peaks */
+  const float *in[DAW_ENGINE_INPUTS];
+  float in_peak[DAW_ENGINE_METERS - 1][2];
   float click_mono[DAW_MAX_BLOCK];
   float click_buf[DAW_MAX_BLOCK * 2];
   /* the preview playing (the UI's when it's handed back), its voice */
@@ -298,6 +302,21 @@ static float load_f(_Atomic uint32_t *w) {
   float f;
   memcpy(&f, &u, sizeof(f));
   return f;
+}
+
+DAW_METER daw_engine_input_meter(DAW_ENGINE *e, size_t track) {
+  DAW_METER m = {{0, 0}, {0, 0}};
+  if (track < DAW_ENGINE_METERS - 1) {
+    m.peak[0] = load_f(&e->in_meters[track][0]);
+    m.peak[1] = load_f(&e->in_meters[track][1]);
+  }
+  return m;
+}
+
+void daw_engine_input(DAW_ENGINE *e, const float *const *in, uint32_t n) {
+  for (uint32_t k = 0; k < DAW_ENGINE_INPUTS; k++) {
+    e->in[k] = in && k < n ? in[k] : NULL;
+  }
 }
 
 DAW_METER daw_engine_meter(DAW_ENGINE *e, size_t i) {
@@ -553,6 +572,17 @@ static void meters(DAW_ENGINE *e, uint32_t frames) {
       }
     }
   }
+  m = e->song ? daw_plan_input_meters(e->song->plan, &n) : NULL;
+  for (size_t i = 0; i < DAW_ENGINE_METERS - 1; i++) {
+    for (int c = 0; c < 2; c++) {
+      float peak = i < n ? m[i * 2 + c] : 0;
+      float held = e->in_peak[i][c] * fall;
+      e->in_peak[i][c] = peak > held ? peak : held;
+      uint32_t u;
+      memcpy(&u, &e->in_peak[i][c], sizeof(u));
+      atomic_store_explicit(&e->in_meters[i][c], u, memory_order_relaxed);
+    }
+  }
   if (e->song) {
     daw_plan_meters_reset(e->song->plan);
   }
@@ -727,6 +757,11 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       tr.looping = (uint32_t)e->looping;
       tr.loop_start = e->loop_frame[0];
       tr.loop_end = e->loop_frame[1];
+      const float *in[DAW_ENGINE_INPUTS];
+      for (int k = 0; k < DAW_ENGINE_INPUTS; k++) {
+        in[k] = e->in[k] ? e->in[k] + done : NULL;
+      }
+      daw_plan_inputs(s->plan, in);
       daw_plan_process(s->plan, o, seg, &tr);
     } else {
       memset(o, 0, (size_t)seg * 2 * sizeof(float));
@@ -744,6 +779,7 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
     }
   }
   e->n_live = e->next_live = 0;
+  daw_engine_input(e, NULL, 0); /* the driver's buffers: this cycle's only */
   meters(e, frames);
   publish(e);
 }

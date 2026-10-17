@@ -235,6 +235,23 @@ typedef enum {
   DAW_TRACK_AUDIO, /* audio clips, effects, no instrument (Ableton's) */
 } DAW_TRACK_KIND;
 
+/* what an armed track hears of its input while it plays (Ableton's): In
+ * always (its clips silent), Auto while armed -- unless it's playing
+ * back, not recording --, Off never (the interface monitors) */
+typedef enum {
+  DAW_MONITOR_AUTO,
+  DAW_MONITOR_IN,
+  DAW_MONITOR_OFF,
+} DAW_MONITOR;
+
+/* where an audio track's input comes from (d4a): a source by the
+ * driver's name for it (io/driver.h's DAW_DRIVER_SOURCE; NULL: none),
+ * its first channel (0-based) and how many (1 mono, 2 a stereo pair) */
+typedef struct {
+  char *source;
+  uint32_t channel, channels;
+} DAW_INPUT;
+
 typedef struct {
   uint32_t id;
   char *name;
@@ -246,6 +263,14 @@ typedef struct {
   DAW_CHAIN chain;
   DAW_CLIP **clips;
   size_t n_clips;
+  /* an audio track's input, armed (to record; saved, not an undo step)
+   * and monitored */
+  DAW_INPUT input;
+  int arm;
+  DAW_MONITOR monitor;
+  /* the driver's input slots its channels come in on (-1 none): the
+   * UI's, from the patch it made (ui/inputs.h), not saved */
+  int slot[2];
 } DAW_TRACK;
 
 /* A MIDI controller learned onto a parameter (MIDI learn; control.h):

@@ -150,6 +150,7 @@ void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain) {
 /* the song again (a structural change: bypass, mute, solo) */
 void daw_screen_reinstall(SCREEN *s) {
   char err[256];
+  daw_screen_patch(s); /* the tracks' input slots first */
   if (!daw_engine_install(s->e, s->p, err, sizeof err)) {
     snprintf(s->msg, sizeof s->msg, "%s", err);
   }
@@ -200,8 +201,8 @@ static void all_notes_off(SCREEN *s) {
 
 /* the small quantum while anything may sound live */
 void daw_screen_activity(SCREEN *s) {
-  int want =
-      s->keys_on || s->st.playing || daw_screen_now_ms() < s->preview_until;
+  int want = s->keys_on || s->st.playing || daw_screen_armed(s) ||
+             daw_screen_now_ms() < s->preview_until;
   if (want != s->active) {
     daw_driver_active(s->d, want);
     s->active = want;
@@ -560,6 +561,9 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   if (s->picking) {
     daw_screen_picker_view(s, c, rows, cols);
   }
+  if (s->in_picking) {
+    daw_screen_inputs_view(s, c, rows, cols);
+  }
   if (s->help) {
     help_view(s, c, rows, cols);
   }
@@ -795,6 +799,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   daw_history_free(s->h);
   s->h = h;
   s->p = p;
+  daw_screen_reinstall(s); /* again: its inputs patched */
   snprintf(s->title, sizeof s->title, "%s", title);
   snprintf(s->dir, sizeof s->dir, "%s", dir ? dir : "");
   s->quit_asked = 0;
@@ -805,7 +810,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   s->roll_clip = NULL;
   daw_roll_sel_free(&s->rsel);
   s->cd.on = s->nd.on = s->drag = 0;
-  s->typing = s->learning = s->picking = 0;
+  s->typing = s->learning = s->picking = s->in_picking = 0;
   s->n_shown = 0;
   s->focus = -1;
   s->focus_dev = 0;
@@ -931,6 +936,10 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   s->msg[0] = '\0';
   if (s->help) {
     help_key(s, k);
+    return 1;
+  }
+  if (s->in_picking) {
+    daw_screen_inputs_key(s, k);
     return 1;
   }
   if (s->picking) {
@@ -1241,6 +1250,11 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     }
     return 1;
   }
+  if (s->in_picking) {
+    daw_screen_inputs_mouse(s, m, m->row - self->y, m->col - self->x, self->h,
+                            self->w);
+    return 1;
+  }
   if (m->action == CTUI_MOUSE_PRESS) {
     s->typing = 0; /* a click anywhere ends a prompt (it named a target) */
   }
@@ -1443,6 +1457,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (t - s->midi_names_ms >= 1000) {
     daw_driver_midi_inputs(s->d, s->midi_names, sizeof s->midi_names);
     s->midi_names_ms = t;
+    daw_screen_sources(s);
   }
   for (int i = 0; i < s->n_pending;) {
     if (t >= s->pending[i].off_ms) {
@@ -1470,8 +1485,14 @@ static void on_cycle(void *user, float *out, uint32_t frames,
   DAW_ENGINE *e = user;
   daw_engine_report(e, c->load, c->xruns);
   daw_engine_midi(e, c->midi, c->n_midi);
+  daw_engine_input(e, c->in, DAW_DRIVER_INPUTS);
   daw_engine_process(e, out, frames);
 }
+
+_Static_assert(DAW_DRIVER_INPUTS == DAW_ENGINE_INPUTS &&
+                   DAW_ENGINE_INPUTS == DAW_PLAN_INPUTS &&
+                   DAW_PLAN_INPUTS == DAW_UI_INPUT_SLOTS,
+               "one count of input slots from the driver to the screen");
 
 /* after the engine (its instances let their slots go): the reader
  * stopped, the slots, the browser freed -- before the project (the
@@ -1544,6 +1565,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     daw_project_free(p);
     return 1;
   }
+  daw_screen_sources(&s);
+  daw_screen_reinstall(&s); /* the tracks' inputs patched */
   CTUI_GFX_MODE gfx = CTUI_GFX_TRUECOLOR;
   if (ctui_init(E_WRN | E_ERR, &gfx) != 0) {
     daw_driver_close(s.d);

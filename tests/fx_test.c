@@ -47,7 +47,7 @@ typedef struct {
   float value;
 } CHANGE;
 
-static DAW_TRANSPORT g_tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0, 0};
+static DAW_TRANSPORT g_tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0, 0, 0};
 
 /* io (stereo, in place) in blocks of block, the changes at their frames,
  * under rt_guard; aux (NULL: unrouted) on the sidechain bus */

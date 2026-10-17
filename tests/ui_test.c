@@ -16,6 +16,7 @@
 #include "engine/synth.h"
 #include "ui/browser.h"
 #include "ui/help.h"
+#include "ui/inputs.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
 #include "ui/mapping.h"
@@ -594,7 +595,74 @@ static void test_mapping(void) {
   daw_project_free(p);
 }
 
+/* the inputs (d4a): the patch from the tracks, the labels, the picker */
+static void test_inputs(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *a = daw_track_add(p, "A", DAW_TRACK_AUDIO, -1);
+  DAW_TRACK *m = daw_track_add(p, "M", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *b = daw_track_add(p, "B", DAW_TRACK_AUDIO, -1);
+  DAW_TRACK *c = daw_track_add(p, "C", DAW_TRACK_AUDIO, -1);
+  DAW_TRACK *n = daw_track_add(p, "N", DAW_TRACK_AUDIO, -1);
+  char src_a[] = "iface", src_c[] = "mic";
+  a->input = (DAW_INPUT){src_a, 0, 2}; /* 1/2 */
+  b->input = (DAW_INPUT){src_a, 1, 1}; /* 2: shares a's */
+  c->input = (DAW_INPUT){src_c, 0, 1};
+  m->slot[0] = 7;
+  DAW_UI_PATCH patch[DAW_UI_INPUT_SLOTS];
+  size_t k = daw_ui_patch(p, patch, DAW_UI_INPUT_SLOTS);
+  DAW_TEST_ASSERT(k == 3 && !strcmp(patch[0].source, "iface") &&
+                      patch[0].channel == 0 && patch[1].channel == 1 &&
+                      !strcmp(patch[2].source, "mic"),
+                  "three slots: iface 1, iface 2, mic 1 (%zu)", k);
+  DAW_TEST_ASSERT(a->slot[0] == 0 && a->slot[1] == 1 && b->slot[0] == 1 &&
+                      b->slot[1] == -1 && c->slot[0] == 2 && n->slot[0] == -1 &&
+                      m->slot[0] == -1,
+                  "a stereo pair, a channel shared, mono, none; a MIDI "
+                  "track's cleared");
+  k = daw_ui_patch(p, patch, 2);
+  DAW_TEST_ASSERT(k == 2 && c->slot[0] == -1,
+                  "past the slots: the track gets none");
+
+  char buf[160];
+  DAW_UI_SOURCE src[2] = {{"mic", "USB Mic", 1, 0},
+                          {"iface", "Scarlett 2i2", 4, 1}};
+  daw_ui_input_label(&a->input, src, 2, buf, sizeof buf);
+  DAW_TEST_ASSERT(!strcmp(buf, "1/2 Scarlett 2i2"), "\"%s\"", buf);
+  daw_ui_input_label(&b->input, src, 1, buf, sizeof buf);
+  DAW_TEST_ASSERT(!strcmp(buf, "2 (not here)"), "unplugged: \"%s\"", buf);
+  daw_ui_input_label(&n->input, src, 2, buf, sizeof buf);
+  DAW_TEST_ASSERT(!strcmp(buf, "No input"), "\"%s\"", buf);
+
+  DAW_UI_INPUT_CHOICE ch[16];
+  size_t nc = daw_ui_input_choices(src, 2, ch, 16);
+  DAW_TEST_ASSERT(nc == 1 + 1 + 2 + 4 && ch[0].source == -1 &&
+                      !strcmp(ch[1].label, "USB Mic: 1") &&
+                      !strcmp(ch[2].label, "Scarlett 2i2: 1/2") &&
+                      !strcmp(ch[3].label, "Scarlett 2i2: 3/4") &&
+                      !strcmp(ch[4].label, "Scarlett 2i2: 1"),
+                  "none, the mic's one channel, the pairs, then each (%zu)",
+                  nc);
+  DAW_TEST_ASSERT(daw_ui_input_find(ch, nc, src, &a->input) == 2 &&
+                      daw_ui_input_find(ch, nc, src, &b->input) == 5 &&
+                      daw_ui_input_find(ch, nc, src, &n->input) == 0,
+                  "the tracks' inputs found among them");
+  DAW_UI_INPUT_CHOICE d;
+  DAW_TEST_ASSERT(daw_ui_input_default(src, 2, &d) && d.source == 1 &&
+                      d.channel == 0 && d.channels == 2,
+                  "a new track: the default source's 1/2");
+  src[1].is_default = 0;
+  DAW_TEST_ASSERT(daw_ui_input_default(src, 2, &d) && d.source == 0 &&
+                      d.channels == 1,
+                  "no default: the first source's (mono: its 1)");
+  DAW_TEST_ASSERT(!daw_ui_input_default(src, 0, &d), "no source: none");
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    p->tracks[i]->input.source = NULL; /* the test's strings */
+  }
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_inputs();
   test_keys();
   test_layout();
   test_groups();

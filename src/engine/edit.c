@@ -391,8 +391,8 @@ void daw_edit_touch_mappings(DAW_HISTORY *h) {
 }
 
 int daw_edit_name(DAW_HISTORY *h, char **field, const char *s) {
-  char *now = dup(s);
-  STEP *st = now ? step_new(h, STEP_NAME) : NULL;
+  char *now = s ? dup(s) : NULL;
+  STEP *st = now || !s ? step_new(h, STEP_NAME) : NULL;
   if (!st) {
     free(now);
     return 0;

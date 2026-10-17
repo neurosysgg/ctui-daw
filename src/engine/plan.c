@@ -57,9 +57,14 @@ typedef struct {
 #define BUF_NONE UINT32_MAX
 
 /* an audio track's clips: its regions (this plan's) and its player (the
- * realtime state, kept from plan to plan as an instance is) */
+ * realtime state, kept from plan to plan as an instance is); its input
+ * (the slots its channels come in on, -1 none), monitored and armed as
+ * the track says, metered as input meter `track` (its index) */
 typedef struct {
-  uint32_t track_id;
+  uint32_t track_id, track;
+  int slot[2];
+  DAW_MONITOR monitor;
+  int arm;
   DAW_AUDIO_REGION *regions;
   size_t n;
   DAW_CLIP_PLAYER *st;
@@ -147,6 +152,11 @@ struct DAW_PLAN {
   WORK *work; /* n_maps + 1: every macro's fan-out at once fits */
   AUDIO *audio;
   size_t n_audio, cap_audio;
+  /* the inputs' frames for the next process (daw_plan_inputs), and each
+   * track's input peaks (left, right) since the last reset */
+  const float *in[DAW_PLAN_INPUTS];
+  float *in_meters;
+  size_t n_in_meters;
 };
 
 /* a route: the chain of track `owner` (-1 the master) reads track `src` */
@@ -517,9 +527,19 @@ static const ZONE ALL = {0, 127, 0.0f, 1.0f, -1, 0, 0, 0};
 static void build_children(BUILD *b, int group, uint32_t buf);
 
 /* an audio track's clips into buf, prev's player carrying on */
-static void build_audio(BUILD *b, const DAW_TRACK *t, uint32_t buf) {
+static void build_audio(BUILD *b, int i, uint32_t buf) {
   DAW_PLAN *pl = b->pl;
-  AUDIO a = {.track_id = t->id};
+  const DAW_TRACK *t = b->p->tracks[i];
+  AUDIO a = {.track_id = t->id,
+             .track = (uint32_t)i,
+             .monitor = t->monitor,
+             .arm = t->arm};
+  for (int c = 0; c < 2; c++) {
+    a.slot[c] =
+        t->input.source && t->slot[c] >= 0 && t->slot[c] < DAW_PLAN_INPUTS
+            ? t->slot[c]
+            : -1;
+  }
   if (!daw_clips_regions(t, &b->p->tempo,
                          daw_tempo_map_frame(&b->p->tempo, b->p->length),
                          &a.regions, &a.n) ||
@@ -557,7 +577,7 @@ static void build_track(BUILD *b, int i, uint32_t buf) {
   if (t->kind == DAW_TRACK_GROUP) {
     build_children(b, i, buf);
   } else if (t->kind == DAW_TRACK_AUDIO) {
-    build_audio(b, t, buf);
+    build_audio(b, i, buf);
   } else {
     emit(b, (OP){.kind = OP_CLEAR, .dst = buf});
   }
@@ -928,9 +948,12 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
   }
   if (!b.failed) {
     pl->n_meters = p->n_tracks + 1;
+    pl->n_in_meters = p->n_tracks;
     pl->bufs = calloc((size_t)pl->n_bufs * DAW_MAX_BLOCK * 2, sizeof(float));
     pl->meters = calloc(pl->n_meters * DAW_METER_VALUES, sizeof(float));
-    if (!pl->bufs || !pl->meters || !finish(pl) || !controls(p, pl)) {
+    pl->in_meters = calloc(pl->n_in_meters * 2 + 1, sizeof(float));
+    if (!pl->bufs || !pl->meters || !pl->in_meters || !finish(pl) ||
+        !controls(p, pl)) {
       fail(&b, "out of memory");
     }
   }
@@ -993,6 +1016,7 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->bufs);
   free(pl->pending);
   free(pl->meters);
+  free(pl->in_meters);
   free(pl);
 }
 
@@ -1145,6 +1169,7 @@ void daw_transport_at(DAW_TRANSPORT *t, const DAW_TEMPO_MAP *m, uint32_t rate,
   t->beats_per_bar = s->beats_per_bar;
   t->looping = 0;
   t->loop_start = t->loop_end = 0;
+  t->recording = 0;
 }
 
 static void meter(float *m, const float *src, size_t n, float gl, float gr) {
@@ -1168,8 +1193,50 @@ const float *daw_plan_meters(const DAW_PLAN *pl, size_t *n) {
   return pl->meters;
 }
 
+const float *daw_plan_input_meters(const DAW_PLAN *pl, size_t *n) {
+  *n = pl->n_in_meters;
+  return pl->in_meters;
+}
+
+void daw_plan_inputs(DAW_PLAN *pl, const float *const *in) {
+  for (int k = 0; k < DAW_PLAN_INPUTS; k++) {
+    pl->in[k] = in ? in[k] : NULL;
+  }
+}
+
+/* an audio track's input into dst (interleaved stereo: a mono input on
+ * both sides), its peaks onto its meter; whether it's heard */
+static int audio_input(DAW_PLAN *pl, const AUDIO *a, float *dst,
+                       uint32_t frames, const DAW_TRANSPORT *tr) {
+  if (a->slot[0] < 0) {
+    return 0;
+  }
+  const float *l = pl->in[a->slot[0]];
+  const float *r = a->slot[1] >= 0 ? pl->in[a->slot[1]] : l;
+  float *m = pl->in_meters + (size_t)a->track * 2;
+  float pk[2] = {m[0], m[1]};
+  for (uint32_t k = 0; k < frames; k++) {
+    float x = l ? fabsf(l[k]) : 0.0f, y = r ? fabsf(r[k]) : 0.0f;
+    pk[0] = x > pk[0] ? x : pk[0];
+    pk[1] = y > pk[1] ? y : pk[1];
+  }
+  m[0] = pk[0];
+  m[1] = pk[1];
+  const int hear = a->monitor == DAW_MONITOR_IN ||
+                   (a->monitor == DAW_MONITOR_AUTO && a->arm &&
+                    (!tr->playing || tr->recording));
+  if (hear) {
+    for (uint32_t k = 0; k < frames; k++) {
+      dst[2 * k] = l ? l[k] : 0.0f;
+      dst[2 * k + 1] = r ? r[k] : 0.0f;
+    }
+  }
+  return hear;
+}
+
 void daw_plan_meters_reset(DAW_PLAN *pl) {
   memset(pl->meters, 0, pl->n_meters * DAW_METER_VALUES * sizeof(float));
+  memset(pl->in_meters, 0, pl->n_in_meters * 2 * sizeof(float));
 }
 
 static void queue_note(DAW_PLAN *pl, uint32_t inst, DAW_NOTE_EVENT ev) {
@@ -1270,8 +1337,11 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
             op->gr);
       break;
     case OP_AUDIO: {
+      /* the clips go on underneath a monitored input (their streaming
+       * kept up, ready when it stops being heard) */
       const AUDIO *a = &pl->audio[op->inst];
       daw_clips_process(a->st, a->regions, a->n, dst, frames, transport);
+      audio_input(pl, a, dst, frames, transport);
       break;
     }
     }

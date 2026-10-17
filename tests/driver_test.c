@@ -277,10 +277,224 @@ static void test_pipewire_midi(void) {
   daw_driver_close(d);
 }
 
+/* --- audio in: a microphone of the test's own --------------------------- */
+
+/* a filter playing a constant on each of its two outputs into
+ * pw-private.conf's virtual source, daw-test-mic (0.25 left, 0.5 right),
+ * so what the driver captures from the mic says which channel it is */
+typedef struct {
+  struct pw_thread_loop *loop;
+  struct pw_context *context;
+  struct pw_core *core;
+  struct pw_filter *filter;
+  void *port[2];
+} TONE;
+
+static void tone_process(void *data, struct spa_io_position *position) {
+  TONE *t = data;
+  uint32_t n = position ? (uint32_t)position->clock.duration : 0;
+  for (int c = 0; c < 2; c++) {
+    float *out = pw_filter_get_dsp_buffer(t->port[c], n);
+    for (uint32_t i = 0; out && i < n; i++) {
+      out[i] = c ? 0.5f : 0.25f;
+    }
+  }
+}
+
+static const struct pw_filter_events TONE_EVENTS = {
+    PW_VERSION_FILTER_EVENTS,
+    .process = tone_process,
+};
+
+static int tone_open(TONE *t) {
+  pw_init(NULL, NULL);
+  t->loop = pw_thread_loop_new("test-tone", NULL);
+  pw_thread_loop_lock(t->loop);
+  t->context = pw_context_new(pw_thread_loop_get_loop(t->loop), NULL, 0);
+  t->core = pw_context_connect(t->context, NULL, 0);
+  if (!t->core) {
+    pw_thread_loop_unlock(t->loop);
+    return 0;
+  }
+  t->filter = pw_filter_new(
+      t->core, "test-tone",
+      pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_NODE_NAME,
+                        "test-tone", PW_KEY_NODE_ALWAYS_PROCESS, "true", NULL));
+  static struct spa_hook listener;
+  pw_filter_add_listener(t->filter, &listener, &TONE_EVENTS, t);
+  for (int c = 0; c < 2; c++) {
+    t->port[c] = pw_filter_add_port(
+        t->filter, PW_DIRECTION_OUTPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, 0,
+        pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit float mono audio",
+                          PW_KEY_PORT_NAME, c ? "output_FR" : "output_FL",
+                          NULL),
+        NULL, 0);
+  }
+  int ok =
+      pw_filter_connect(t->filter, PW_FILTER_FLAG_RT_PROCESS, NULL, 0) >= 0;
+  pw_thread_loop_unlock(t->loop);
+  if (!ok || pw_thread_loop_start(t->loop) < 0) {
+    return 0;
+  }
+  /* into the mic, once its ports are there */
+  for (int i = 0; i < 100; i++) {
+    sleep_ms(20);
+    if (system("pw-link test-tone:output_FL daw-test-mic:input_FL "
+               ">/dev/null 2>&1") == 0 &&
+        system("pw-link test-tone:output_FR daw-test-mic:input_FR "
+               ">/dev/null 2>&1") == 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void tone_close(TONE *t) {
+  if (!t->loop) {
+    return;
+  }
+  pw_thread_loop_stop(t->loop);
+  if (t->filter) {
+    pw_filter_destroy(t->filter);
+  }
+  if (t->core) {
+    pw_core_disconnect(t->core);
+  }
+  pw_context_destroy(t->context);
+  pw_thread_loop_destroy(t->loop);
+  pw_deinit();
+}
+
+/* the last value each input slot carried, as float bits (-1: silent) */
+typedef struct {
+  atomic_int last[2];
+} CAPTURED;
+
+static void on_capture_cycle(void *user, float *out, uint32_t frames,
+                             const DAW_DRIVER_CYCLE *c) {
+  CAPTURED *cap = user;
+  daw_rt_guarded = 1;
+  memset(out, 0, (size_t)frames * 2 * sizeof(float));
+  for (int k = 0; k < 2; k++) {
+    const float *in = c->in[k];
+    atomic_store(&cap->last[k],
+                 in && frames ? (int)(in[frames - 1] * 1000.0f + 0.5f) : -1);
+  }
+  daw_rt_guarded = 0;
+}
+
+/* waits up to 3 s for slot k to carry v (thousandths; -1 silent, which
+ * an unlinked port's zeroes count as) */
+static int wait_slot(CAPTURED *cap, int k, int v) {
+  for (int i = 0; i < 150; i++) {
+    int got = atomic_load(&cap->last[k]);
+    if (got == v || (v == -1 && got == 0)) {
+      return 1;
+    }
+    sleep_ms(20);
+  }
+  return 0;
+}
+
+/* whether `pw-link -l` shows our port linked to that one */
+static int linked_to(const char *ours, const char *theirs) {
+  FILE *f = popen("pw-link -l 2>/dev/null", "r");
+  char line[256], from[256] = "";
+  int found = 0;
+  while (f && fgets(line, sizeof line, f)) {
+    line[strcspn(line, "\n")] = '\0';
+    if (line[0] != ' ') {
+      snprintf(from, sizeof from, "%s", line);
+    } else if (strcmp(from, ours) == 0 && strstr(line, theirs)) {
+      found = 1;
+    }
+  }
+  if (f) {
+    pclose(f);
+  }
+  return found;
+}
+
+static void test_pipewire_capture(void) {
+  if (!getenv("DAW_TEST_PIPEWIRE")) {
+    return;
+  }
+  TONE t = {0};
+  DAW_TEST_ASSERT(tone_open(&t), "a test tone into the virtual mic");
+  CAPTURED cap;
+  atomic_init(&cap.last[0], -2);
+  atomic_init(&cap.last[1], -2);
+  char err[128];
+  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test",  48000, 256,
+                           on_capture_cycle, &cap,  0};
+  int before = atomic_load(&daw_rt_violations);
+  DAW_DRIVER *d = daw_driver_open("pipewire", &cfg, err, sizeof(err));
+  DAW_TEST_ASSERT(d != NULL, "the node opens (%s)", d ? "" : err);
+  if (!d) {
+    tone_close(&t);
+    return;
+  }
+  int out_linked = 0;
+  for (int i = 0; i < 100 && !out_linked; i++) {
+    sleep_ms(20);
+    out_linked =
+        linked_to("ctui-daw-test:output_FL", "daw-test-sink:playback_FL") &&
+        linked_to("ctui-daw-test:output_FR", "daw-test-sink:playback_FR");
+  }
+  DAW_TEST_ASSERT(out_linked, "its outputs link themselves to the sink");
+
+  DAW_DRIVER_SOURCE src[DAW_DRIVER_SOURCES];
+  size_t n = 0;
+  const DAW_DRIVER_SOURCE *mic = NULL;
+  for (int i = 0; i < 100 && !mic; i++) {
+    n = daw_driver_sources(d, src, DAW_DRIVER_SOURCES);
+    for (size_t k = 0; k < n; k++) {
+      if (strcmp(src[k].name, "daw-test-mic") == 0) {
+        mic = &src[k];
+      }
+    }
+    sleep_ms(20);
+  }
+  DAW_TEST_ASSERT(mic && mic->channels == 2 &&
+                      strcmp(mic->desc, "Test Mic") == 0,
+                  "the virtual mic listed: 2 channels, \"Test Mic\" (%zu "
+                  "sources)",
+                  n);
+  DAW_TEST_ASSERT(wait_slot(&cap, 0, -1) && wait_slot(&cap, 1, -1),
+                  "nothing patched: the slots silent");
+
+  DAW_DRIVER_PATCH patch[2] = {{"daw-test-mic", 0}, {"daw-test-mic", 1}};
+  daw_driver_patch(d, patch, 2);
+  DAW_TEST_ASSERT(wait_slot(&cap, 0, 250) && wait_slot(&cap, 1, 500),
+                  "patched 1, 2: slot 0 hears the left (0.25), slot 1 the "
+                  "right (0.5) -- %d %d",
+                  atomic_load(&cap.last[0]), atomic_load(&cap.last[1]));
+  patch[0].channel = 1;
+  daw_driver_patch(d, patch, 1);
+  DAW_TEST_ASSERT(wait_slot(&cap, 0, 500) && wait_slot(&cap, 1, -1),
+                  "repatched: slot 0 the right, slot 1 unlinked -- %d %d",
+                  atomic_load(&cap.last[0]), atomic_load(&cap.last[1]));
+  DAW_DRIVER_PATCH gone = {"daw-test-nothing", 0};
+  daw_driver_patch(d, &gone, 1);
+  DAW_TEST_ASSERT(wait_slot(&cap, 0, -1),
+                  "a source that isn't there: silent, no link");
+  daw_driver_patch(d, patch, 1);
+  DAW_TEST_ASSERT(wait_slot(&cap, 0, 500), "back again");
+  DAW_DRIVER_INFO info;
+  daw_driver_info(d, &info);
+  printf("  latency reported: out %u, in %u frames (quantum %u)\n",
+         info.out_latency, info.in_latency[0], info.quantum);
+  daw_driver_close(d);
+  tone_close(&t);
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "nothing allocated or locked in our cycle");
+}
+
 int main(void) {
   test_null();
   test_no_pipewire();
   test_pipewire();
   test_pipewire_midi();
+  test_pipewire_capture();
   return daw_test_summary();
 }

@@ -3,27 +3,38 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 12 = ctui-wm session 230)
+## State (2026-10-17, session 13 = ctui-wm session 231)
 
-d3a-d3c committed (session 11: the project file and undo, the
-Arrangement view, the piano roll; HISTORY.md sessions 9 and 10).
-d3d built in session 11, tried by the user and committed (c-µdsp
-b71792d vendored): audio tracks and clips -- a file converted at import
-by c-µdsp's new sinc, streamed past a
-head with its slots claimed ahead, the clips' edits, the project file,
-the waveform in the lanes, the clip's gain and fades. ctrl+T now makes
-an audio track, ctrl+shift+T a MIDI one (Ableton's). HISTORY.md
-session 11. d3e built and committed in session 12: `.dawproject` import (README "`.dawproject` import"; HISTORY.md
-session 12), over ctui's promoted XML reader and inflate (vendor/ctui
-d9b9c67).
+d3 committed (d3e: 79f057d). d4 (recording) begun: its calls asked and
+answered (ctui-wm's notes/daw.md "d4: the calls"), split into d4a-d4d.
+d4a built, not committed (the user tries it first): the PipeWire driver
+duplex (one self-linking `pw_filter`, the reported latency), an audio
+track's input / arm / monitoring, input meters, the header's second
+row and the input picker (HISTORY.md session 13).
 
 ## Next
 
-d3 is done (the user may still try d3e on an FL project through
-flp2bitwig, or a Bitwig export). Next: **d4**, recording
-(ctui-wm's notes/daw.md "Order"), its calls asked first.
+The user tries d4a (arm a track on the 2i2's input, monitoring In: the
+input heard through the track's devices), then commit. Then **d4b**,
+audio recording: the armed tracks' input through a ring per track to a
+writer thread, 32-bit float WAVs in the project's Samples/Recorded/,
+clips placed by the reported latency (in + out) plus a manual offset,
+`ctui-daw latency` (a click out, recorded back), a count-in, punch on
+the loop brace; the transport's record button (Ableton's F9).
+Then d4c (MIDI recording, overdub, step input), d4d (take lanes).
 
 ## Open
+
+- Inputs (d4a's leftovers): the node always has 16 input ports (unused
+  ones unlinked; a patchbay shows them); MIDI in is still a filter of
+  its own (its events a cycle late when the graph runs it after the
+  main node); a graph held at a rate other than the project's plays at
+  the wrong speed (DSP ports carry the graph's rate; the stream's
+  adapter resampled); arming a MIDI track isn't there yet (d4c: the
+  selected track plays the keyboard); an imported or older project's
+  audio tracks have no input until one is picked; the input meter is
+  peaks only (no RMS) and a muted track has none; no input gain or
+  phase invert; the sources' list refreshes once a second.
 
 - `.dawproject` (d3e's leftovers): no export (the user's call: import
   only); automation, sends and return buses, per-note expressions, clip

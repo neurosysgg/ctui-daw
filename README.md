@@ -11,9 +11,9 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d3e
+## State: d4a
 
-`.dawproject` import (d3e), audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
+Audio inputs (d4a: the start of d4, recording), `.dawproject` import (d3e), audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
 undo (d3a), macros, MIDI learn and presets (d2g),
 the effects (d2f), the sampler and the drum rack (d2e) beside the synth
 (d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
@@ -212,9 +212,21 @@ or offline, and a command line:
   edits swapped in mid-play included. The realtime side never
   allocates or locks: the suites run it with the allocator and the
   mutexes wrapped (`tests/rt_guard.h`).
-- **Drivers** (`src/io/driver.h`): PipeWire (a playback `pw_stream`; a small
-  quantum asked for only while playing, the desktop's given back when
-  stopped; FTZ / DAZ on its thread) and a null one (the tests).
+- **Drivers** (`src/io/driver.h`): PipeWire -- one node, duplex (a
+  `pw_filter` with two output and 16 mono input ports: what's played and
+  what's captured in the same cycle), linking itself to the default sink
+  (following it) and to the source channels the tracks' inputs name; a
+  small quantum asked for only while playing or monitoring, the
+  desktop's given back when stopped; the latency the graph reports, both
+  ways; FTZ / DAZ on its thread -- and a null one (the tests; one silent
+  source).
+- **Inputs** (d4a; `src/ui/inputs.c`, `src/ui/screen/input_view.c`): an
+  audio track's input -- a source's channel or stereo pair (Ableton's
+  "Audio From"; a new track takes the system's default source's 1/2) --,
+  its arm (exclusive, ctrl+click for more) and its monitoring, In /
+  Auto / Off, Ableton's: on the track header's second row (● Auto 1/2
+  Scarlett 2i2), ctrl+shift+R / O / I. An armed track's meter shows its
+  input. Saved with the project.
 - **µOS's utracker songs** (`.utrk`) import and render **bit-identical**
   to µOS's `tracker_core --export` (`tests/utrk_test.c` against the
   independent reference renderer in `tools/utrk_golden.py`), in every
@@ -361,17 +373,19 @@ src/import/   files in and out: project.c (the project folder),
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis
               in a WAVE), wav.c (libsndfile's writer); drivers:
-              driver.c (+ null), pw.c (PipeWire); streamer.c
-              (streaming's reader)
+              driver.c (+ null), pw.c (PipeWire: the duplex node, its
+              links); streamer.c (streaming's reader)
 src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               (the computer keyboard), layout.c (a chain's panels and
               knobs), arrange.c (the Arrangement: the view, lanes, grid,
               ruler, hits, the clips' and tracks' edits), roll.c (the
               piano roll: its view, hits, the notes' edits), mapping.c,
-              browser.c, help.c
+              browser.c, help.c, inputs.c (the driver's patch from the
+              tracks, the input picker's choices)
 src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               the mouse handed out, undo, saving), arranger.c,
-              roll_view.c, clip_view.c, chain_view.c, browser_view.c;
+              roll_view.c, clip_view.c, chain_view.c, browser_view.c,
+              input_view.c (the inputs: the header row, the picker);
               screen_internal.h
 src/main.c    the command line
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens)

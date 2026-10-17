@@ -129,6 +129,9 @@ typedef struct {
    * back to its start at its end */
   uint32_t looping;
   int64_t loop_start, loop_end;
+  /* recording (VST3's kRecording): an armed track on Auto hears its
+   * input while playing */
+  uint32_t recording;
 } DAW_TRANSPORT;
 
 /* --- buses ------------------------------------------------------------- */

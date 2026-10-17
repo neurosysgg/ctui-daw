@@ -59,7 +59,8 @@ void daw_edit_touch_array(DAW_HISTORY *h, void *items, size_t *n, size_t *cap,
 /* every rack's macro mappings and the learned controllers: what
  * daw_project_prune and the mapping calls change */
 void daw_edit_touch_mappings(DAW_HISTORY *h);
-/* a string field (a chain's name) set to a copy of s; 0 out of memory */
+/* a string field (a chain's name) set to a copy of s (NULL: to NULL); 0
+ * out of memory */
 int daw_edit_name(DAW_HISTORY *h, char **field, const char *s);
 
 /* --- structure ---------------------------------------------------------- */

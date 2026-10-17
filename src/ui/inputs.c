@@ -1,0 +1,125 @@
+#include "inputs.h"
+
+#include <stdio.h>
+#include <string.h>
+
+size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max) {
+  size_t n = 0;
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    DAW_TRACK *t = p->tracks[i];
+    t->slot[0] = t->slot[1] = -1;
+    if (t->kind != DAW_TRACK_AUDIO || !t->input.source) {
+      continue;
+    }
+    const uint32_t chans = t->input.channels == 1 ? 1 : 2;
+    for (uint32_t c = 0; c < chans; c++) {
+      const uint32_t ch = t->input.channel + c;
+      size_t k = 0;
+      while (k < n &&
+             (out[k].channel != ch || strcmp(out[k].source, t->input.source))) {
+        k++;
+      }
+      if (k == n && n < max) {
+        out[n++] = (DAW_UI_PATCH){t->input.source, ch};
+      }
+      t->slot[c] = k < n ? (int)k : -1;
+    }
+    if (t->slot[0] < 0) {
+      t->slot[1] = -1;
+    }
+  }
+  return n;
+}
+
+void daw_ui_input_channels(const DAW_INPUT *in, char *buf, size_t cap) {
+  if (!in->source) {
+    snprintf(buf, cap, "%s", "");
+  } else if (in->channels == 1) {
+    snprintf(buf, cap, "%u", in->channel + 1);
+  } else {
+    snprintf(buf, cap, "%u/%u", in->channel + 1, in->channel + 2);
+  }
+}
+
+static const DAW_UI_SOURCE *source_of(const DAW_UI_SOURCE *src, size_t n,
+                                      const char *name) {
+  for (size_t i = 0; name && i < n; i++) {
+    if (strcmp(src[i].name, name) == 0) {
+      return &src[i];
+    }
+  }
+  return NULL;
+}
+
+void daw_ui_input_label(const DAW_INPUT *in, const DAW_UI_SOURCE *src, size_t n,
+                        char *buf, size_t cap) {
+  if (!in->source) {
+    snprintf(buf, cap, "%s", "No input");
+    return;
+  }
+  char ch[24];
+  daw_ui_input_channels(in, ch, sizeof ch);
+  const DAW_UI_SOURCE *s = source_of(src, n, in->source);
+  snprintf(buf, cap, "%s %s", ch, s ? s->desc : "(not here)");
+}
+
+static void choice(DAW_UI_INPUT_CHOICE *out, size_t *k, size_t max, int source,
+                   uint32_t channel, uint32_t channels, const char *desc) {
+  if (*k >= max) {
+    return;
+  }
+  DAW_UI_INPUT_CHOICE *c = &out[(*k)++];
+  c->source = source;
+  c->channel = channel;
+  c->channels = channels;
+  if (source < 0) {
+    snprintf(c->label, sizeof c->label, "%s", "No input");
+  } else if (channels == 1) {
+    snprintf(c->label, sizeof c->label, "%s: %u", desc, channel + 1);
+  } else {
+    snprintf(c->label, sizeof c->label, "%s: %u/%u", desc, channel + 1,
+             channel + 2);
+  }
+}
+
+size_t daw_ui_input_choices(const DAW_UI_SOURCE *src, size_t n,
+                            DAW_UI_INPUT_CHOICE *out, size_t max) {
+  size_t k = 0;
+  choice(out, &k, max, -1, 0, 0, NULL);
+  for (size_t i = 0; i < n; i++) {
+    for (uint32_t c = 0; c + 1 < src[i].channels; c += 2) {
+      choice(out, &k, max, (int)i, c, 2, src[i].desc);
+    }
+    for (uint32_t c = 0; c < src[i].channels; c++) {
+      choice(out, &k, max, (int)i, c, 1, src[i].desc);
+    }
+  }
+  return k;
+}
+
+size_t daw_ui_input_find(const DAW_UI_INPUT_CHOICE *c, size_t n,
+                         const DAW_UI_SOURCE *src, const DAW_INPUT *in) {
+  for (size_t k = 1; in->source && k < n; k++) {
+    const uint32_t chans = in->channels == 1 ? 1 : 2;
+    if (strcmp(src[c[k].source].name, in->source) == 0 &&
+        c[k].channel == in->channel && c[k].channels == chans) {
+      return k;
+    }
+  }
+  return 0;
+}
+
+int daw_ui_input_default(const DAW_UI_SOURCE *src, size_t n,
+                         DAW_UI_INPUT_CHOICE *out) {
+  size_t at = 0;
+  while (at < n && !src[at].is_default) {
+    at++;
+  }
+  at = at < n ? at : 0;
+  if (n == 0 || src[at].channels == 0) {
+    return 0;
+  }
+  size_t k = 0;
+  choice(out, &k, 1, (int)at, 0, src[at].channels > 1 ? 2 : 1, src[at].desc);
+  return 1;
+}

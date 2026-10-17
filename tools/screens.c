@@ -35,7 +35,10 @@
  *            moved, put back, undone; split, the lanes taller
  *   import   the starter project, ~/Music/song.dawproject opened from the
  *            browser (imported into ~/Music/ctui-daw/song): its markers,
- *            a group, a placeholder for a CLAP synth, an audio clip */
+ *            a group, a placeholder for a CLAP synth, an audio clip
+ *   inputs   the starter project, an audio track (the null driver's
+ *            silent source its input), armed, monitoring In; the input
+ *            picker: its second channel picked; disarmed; undone */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -57,6 +60,9 @@
 #define CTRL_SHIFT_M "\x1b[109:77;6u" /* kitty's, flags 15 */
 #define CTRL_SHIFT_T "\x1b[116:84;6u"
 #define CTRL_DEL "\x1b[3;5~"
+#define CTRL_SHIFT_R "\x1b[114:82;6u"
+#define CTRL_SHIFT_O "\x1b[111:79;6u"
+#define CTRL_SHIFT_I "\x1b[105:73;6u"
 /* ctrl+Q twice (unsaved changes ask once): it ended well */
 #define BYE K("\x11"), Q, K("\x11"), CTUI_HS_ENDED, CTUI_HS_END
 /* a drag with the left button from (c0, r0) to (c1, r1), 1-based */
@@ -161,6 +167,16 @@ static const CTUI_HARNESS_STEP import_steps[] = {
     /* the Arrangement; the synth's track: its placeholder */
     K(CTUI_HK_ESC), K(CTUI_HK_DOWN), D, BYE};
 
+static const CTUI_HARNESS_STEP inputs_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* an audio track: its input the default source's 1/2; armed, In */
+    K("\x14"), D, K(CTRL_SHIFT_R), K(CTRL_SHIFT_O), D,
+    /* the picker: its second channel alone */
+    K(CTRL_SHIFT_I), D, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), D, K(CTUI_HK_ENTER),
+    D,
+    /* disarmed; the input's change undone */
+    K(CTRL_SHIFT_R), K("\x1a"), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -172,7 +188,8 @@ static const struct {
              {"starter", starter_steps, 0, 34, 120},
              {"browser", browser_steps, 0, 30, 110},
              {"audio", audio_steps, 0, 30, 110},
-             {"import", import_steps, 0, 30, 110}};
+             {"import", import_steps, 0, 30, 110},
+             {"inputs", inputs_steps, 0, 30, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {
@@ -478,7 +495,7 @@ int main(int argc, char **argv) {
     if (c < 0 || n == NCASES) {
       fprintf(stderr,
               "%s: no case %s (arrange devices roll starter browser audio "
-              "import)\n",
+              "import inputs)\n",
               argv[0], argv[a]);
       return 2;
     }

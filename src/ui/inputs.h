@@ -1,0 +1,66 @@
+#ifndef DAW_UI_INPUTS_H
+#define DAW_UI_INPUTS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "engine/model.h"
+
+/* Audio inputs on the screen (d4a): the driver's patch made from the
+ * project's audio tracks, an input's label, and the input picker's
+ * choices. No ctui and no driver here (the suites test it headless):
+ * the screen hands the sources in (io/driver.h's DAW_DRIVER_SOURCE, as
+ * DAW_UI_SOURCE) and the patch out. */
+
+/* the input slots there are (io/driver.h's DAW_DRIVER_INPUTS) */
+#define DAW_UI_INPUT_SLOTS 16
+
+/* an input slot's channel: a source's channel (0-based) */
+typedef struct {
+  const char *source; /* the track's input.source: the project's */
+  uint32_t channel;
+} DAW_UI_PATCH;
+
+/* every audio track's input channels a slot each in track order (one
+ * channel two tracks take shares its slot), at most max slots; each
+ * track's slot[] set to them (-1: no input, a group or MIDI track, or
+ * past the slots). How many slots are used. */
+size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max);
+
+/* a source as the screen has it from the driver */
+typedef struct {
+  const char *name; /* what a track's input names */
+  const char *desc; /* what the screen shows */
+  uint32_t channels;
+  int is_default;
+} DAW_UI_SOURCE;
+
+/* the input's channels, 1-based: "1", "1/2"; "" with no source */
+void daw_ui_input_channels(const DAW_INPUT *in, char *buf, size_t cap);
+/* the input as a track shows it: "1/2 Scarlett 2i2", "No input"; a
+ * source that isn't there now (unplugged): "1/2 (not here)" */
+void daw_ui_input_label(const DAW_INPUT *in, const DAW_UI_SOURCE *src, size_t n,
+                        char *buf, size_t cap);
+
+/* one line of the input picker: no input (source -1), or a source's
+ * channel or stereo pair */
+typedef struct {
+  int source; /* into the sources; -1 no input */
+  uint32_t channel, channels;
+  char label[160];
+} DAW_UI_INPUT_CHOICE;
+
+/* the picker's lines: "No input" first, then each source's stereo pairs
+ * and then its channels one by one (Ableton's order), at most max */
+size_t daw_ui_input_choices(const DAW_UI_SOURCE *src, size_t n,
+                            DAW_UI_INPUT_CHOICE *out, size_t max);
+/* the choice in out[0..n) that is in (by source name); 0 (no input) if
+ * none is */
+size_t daw_ui_input_find(const DAW_UI_INPUT_CHOICE *c, size_t n,
+                         const DAW_UI_SOURCE *src, const DAW_INPUT *in);
+/* a new audio track's input: the default source's 1/2 (1 when it's
+ * mono), else the first source's; 0 when there's no source */
+int daw_ui_input_default(const DAW_UI_SOURCE *src, size_t n,
+                         DAW_UI_INPUT_CHOICE *out);
+
+#endif

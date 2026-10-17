@@ -332,9 +332,8 @@ static void test_audio(void) {
   DAW_PROJECT *p = daw_project_new(RATE);
   DAW_SAMPLE *s = daw_clip_sample(p, src, cache, 0, err, sizeof err);
   DAW_TRACK *t = daw_track_add(p, "Vox", DAW_TRACK_AUDIO, -1);
-  DAW_CLIP *c = s ? daw_clip_add_audio(t, DAW_PPQN, DAW_PPQN * 2, s, 1234,
-                                       RATE)
-                  : NULL;
+  DAW_CLIP *c =
+      s ? daw_clip_add_audio(t, DAW_PPQN, DAW_PPQN * 2, s, 1234, RATE) : NULL;
   if (c) {
     c->gain = -4.5f;
     c->fade_out = 2000;
@@ -375,7 +374,58 @@ static void test_audio(void) {
   }
 }
 
+/* an audio track's input, monitoring and arm (d4a) back as they were;
+ * a file from before them: no input, Auto */
+static void test_inputs(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *a = daw_track_add(p, "Vox", DAW_TRACK_AUDIO, -1);
+  DAW_TRACK *b = daw_track_add(p, "Gtr", DAW_TRACK_AUDIO, -1);
+  daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  a->input.source = strdup("alsa_input.usb-Focusrite \"2i2\"");
+  a->input.channel = 1;
+  a->input.channels = 1;
+  a->monitor = DAW_MONITOR_IN;
+  a->arm = 1;
+  b->monitor = DAW_MONITOR_OFF;
+  char warn[256] = "";
+  char *text = text_of(p, "/tmp");
+  DAW_PROJECT *q = text ? parse(text, "/tmp", warn, sizeof warn) : NULL;
+  const DAW_TRACK *qa = q ? q->tracks[0] : NULL, *qb = q ? q->tracks[1] : NULL;
+  DAW_TEST_ASSERT(
+      qa && qa->input.source &&
+          !strcmp(qa->input.source, "alsa_input.usb-Focusrite \"2i2\"") &&
+          qa->input.channel == 1 && qa->input.channels == 1 &&
+          qa->monitor == DAW_MONITOR_IN && qa->arm,
+      "a track's input (its second channel, mono), In, armed");
+  DAW_TEST_ASSERT(qb && !qb->input.source && qb->input.channels == 2 &&
+                      qb->monitor == DAW_MONITOR_OFF && !qb->arm &&
+                      qb->slot[0] == -1,
+                  "no input, Off, not armed; no slots from a file");
+  DAW_TEST_ASSERT(text && !strstr(strstr(text, "\"Keys\""), "monitor"),
+                  "a MIDI track says nothing of them");
+  /* an older file: b's lines about them cut out */
+  char *cut =
+      text ? strstr(text, "\"input\": null, \"monitor\": \"off\",") : NULL;
+  if (cut) {
+    memmove(cut, cut + 32, strlen(cut + 32) + 1);
+  }
+  DAW_PROJECT *old = cut ? parse(text, "/tmp", warn, sizeof warn) : NULL;
+  if (old) {
+    daw_track_free(daw_track_detach(old, 0));
+  }
+  DAW_TEST_ASSERT(old && !strcmp(old->tracks[0]->name, "Gtr") &&
+                      !old->tracks[0]->input.source &&
+                      old->tracks[0]->monitor == DAW_MONITOR_AUTO &&
+                      !old->tracks[0]->arm,
+                  "an older file: no input, Auto, not armed (%s)", warn);
+  free(text);
+  daw_project_free(p);
+  daw_project_free(q);
+  daw_project_free(old);
+}
+
 int main(void) {
+  test_inputs();
   test_audio();
   test_golden("fixture");
   test_golden("fixture-hot");

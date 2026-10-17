@@ -66,6 +66,16 @@ void daw_driver_midi_inputs(DAW_DRIVER *d, char *buf, size_t len) {
   }
 }
 
+size_t daw_driver_sources(DAW_DRIVER *d, DAW_DRIVER_SOURCE *out, size_t max) {
+  return d->kind->sources ? d->kind->sources(d->impl, out, max) : 0;
+}
+
+void daw_driver_patch(DAW_DRIVER *d, const DAW_DRIVER_PATCH *patch, size_t n) {
+  if (d->kind->patch) {
+    d->kind->patch(d->impl, patch, n);
+  }
+}
+
 void daw_driver_rt_thread(void) {
 #if defined(__SSE__) || defined(__x86_64__)
   _mm_setcsr(_mm_getcsr() | 0x8040); /* FTZ | DAZ */
@@ -99,7 +109,7 @@ static int64_t ns_now(void) {
 static void *null_run(void *arg) {
   NULLDRV *n = arg;
   daw_driver_rt_thread();
-  DAW_DRIVER_CYCLE c = {0.0f, 0, NULL, 0};
+  DAW_DRIVER_CYCLE c = {0};
   int64_t due = ns_now();
   while (!atomic_load(&n->stop)) {
     uint32_t q = atomic_load(&n->active) ? n->cfg.quantum : NULL_IDLE_QUANTUM;
@@ -166,5 +176,27 @@ static void null_info(void *d, DAW_DRIVER_INFO *info) {
   memcpy(&info->load, &bits, sizeof(info->load));
 }
 
+/* one source, always there and silent, so the screen's inputs work
+ * headless (tools/screens.c) */
+static size_t null_sources(void *d, DAW_DRIVER_SOURCE *out, size_t max) {
+  (void)d;
+  if (max == 0) {
+    return 0;
+  }
+  memset(out, 0, sizeof *out);
+  snprintf(out->name, sizeof out->name, "null");
+  snprintf(out->desc, sizeof out->desc, "No device (silent)");
+  out->channels = 2;
+  out->is_default = 1;
+  return 1;
+}
+
+static void null_patch(void *d, const DAW_DRIVER_PATCH *patch, size_t n) {
+  (void)d;
+  (void)patch;
+  (void)n;
+}
+
 const DAW_DRIVER_KIND daw_driver_null = {null_open, null_close, null_active,
-                                         null_info, NULL};
+                                         null_info, NULL,       null_sources,
+                                         null_patch};

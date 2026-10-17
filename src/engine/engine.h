@@ -32,8 +32,11 @@ typedef struct DAW_ENGINE DAW_ENGINE;
 /* live MIDI events a cycle takes (daw_engine_midi); more are dropped */
 #define DAW_ENGINE_MIDI 256
 
-/* the meters published: the master and 256 tracks */
+/* the meters published: the master and 256 tracks (and the tracks'
+ * inputs) */
 #define DAW_ENGINE_METERS 257
+/* the audio inputs a cycle carries (plan.h's DAW_PLAN_INPUTS) */
+#define DAW_ENGINE_INPUTS 16
 
 typedef struct {
   int64_t frame;       /* the playhead */
@@ -109,6 +112,9 @@ size_t daw_engine_midi_seen(DAW_ENGINE *e, DAW_MIDI_EVENT *out, size_t max);
 int daw_engine_state(DAW_ENGINE *e, DAW_ENGINE_STATE *st);
 /* 0 the master, 1 + i the song's track i */
 DAW_METER daw_engine_meter(DAW_ENGINE *e, size_t i);
+/* track i's input: its peaks (no RMS) while it's in the song with an
+ * input, whether heard or not -- what an armed track's meter shows */
+DAW_METER daw_engine_input_meter(DAW_ENGINE *e, size_t track);
 
 /* the realtime side ---------------------------------------------------- */
 
@@ -120,6 +126,12 @@ DAW_METER daw_engine_meter(DAW_ENGINE *e, size_t i);
  * ending them. The UI side moves its model from the same events
  * (daw_engine_midi_seen, control.h's daw_learn_apply). */
 void daw_engine_midi(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev, uint32_t n);
+
+/* this cycle's audio inputs, before daw_engine_process: n mono frame
+ * arrays (NULL silent), as many frames as the process gets, the input
+ * slots an audio track's input reads (model.h's DAW_TRACK.slot); the
+ * engine reads them in this cycle only */
+void daw_engine_input(DAW_ENGINE *e, const float *const *in, uint32_t n);
 
 /* frames (any number) of interleaved stereo into out */
 void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames);

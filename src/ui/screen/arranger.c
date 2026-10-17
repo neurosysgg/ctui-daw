@@ -400,8 +400,15 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
            t->kind == DAW_TRACK_GROUP ? (t->folded ? "▸ " : "▾ ") : "",
            t->name);
   daw_screen_put_cut(s, c, row, x + 1 + ind, name, TRACKS_W - 13 - ind, st);
+  /* armed, the meter shows what comes in (Ableton's) */
   daw_screen_meter(s, c, row, x + TRACKS_W - 11,
-                   daw_engine_meter(s->e, 1 + (size_t)i));
+                   t->arm && t->input.source
+                       ? daw_engine_input_meter(s->e, (size_t)i)
+                       : daw_engine_meter(s->e, 1 + (size_t)i));
+  if (t->kind == DAW_TRACK_AUDIO && s->view.lane_h > 1 &&
+      row + 1 < s->lane_row + s->lane_rows) {
+    daw_screen_input_row(s, c, row + 1, x + 1 + ind, TRACKS_W - 2 - ind, t, st);
+  }
   daw_screen_put(s, c, row, x + TRACKS_W - 4, "M",
                  t->chain.mixer.mute ? &s->accent : (sel ? st : &s->dim));
   daw_screen_put(s, c, row, x + TRACKS_W - 2, "S",
@@ -711,9 +718,9 @@ static void paste(SCREEN *s) {
   DAW_TRACK *t = daw_screen_track(s);
   if (!s->board || !t || !daw_screen_fits(t, s->board)) {
     snprintf(s->msg, sizeof s->msg, "%s",
-             !s->board              ? "Nothing copied (ctrl+C)."
+             !s->board          ? "Nothing copied (ctrl+C)."
              : s->board->sample ? "Select an audio track."
-                                    : "Select a MIDI track.");
+                                : "Select a MIDI track.");
     return;
   }
   const int64_t at = daw_arr_snap(s->p, grid(s), s->cursor, -1);
@@ -740,6 +747,28 @@ static void delete_clip(SCREEN *s) {
 }
 
 /* ctrl+T an audio track, ctrl+shift+T a MIDI one (Ableton's) */
+/* ctrl+shift+R: the tracks selected armed (the others disarmed), or
+ * disarmed when the selected one is armed */
+static void arm_selected(SCREEN *s) {
+  int first, last;
+  range(s, &first, &last);
+  if (first < 0 || s->track < 0) {
+    return;
+  }
+  if (first == last || s->p->tracks[s->track]->arm) {
+    daw_screen_arm(s, s->track, 0);
+    return;
+  }
+  for (size_t k = 0; k < s->p->n_tracks; k++) {
+    s->p->tracks[k]->arm = 0;
+  }
+  for (int i = first; i <= last; i++) {
+    if (s->p->tracks[i]->kind == DAW_TRACK_AUDIO) {
+      daw_screen_arm(s, i, 1);
+    }
+  }
+}
+
 static void new_track(SCREEN *s, DAW_TRACK_KIND kind) {
   daw_screen_edit(s, kind == DAW_TRACK_AUDIO ? "Insert audio track"
                                              : "Insert MIDI track");
@@ -749,6 +778,9 @@ static void new_track(SCREEN *s, DAW_TRACK_KIND kind) {
     daw_edit_cancel(s->h);
     snprintf(s->msg, sizeof s->msg, "Out of memory.");
     return;
+  }
+  if (kind == DAW_TRACK_AUDIO) {
+    daw_screen_input_default(s, s->p->tracks[at]);
   }
   daw_screen_done(s);
   daw_screen_reinstall(s);
@@ -958,8 +990,22 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   case 0x07: /* ctrl+G */
     group(s);
     return 1;
-  case 0x12: /* ctrl+R */
-    begin_rename(s);
+  case 0x12: /* ctrl+R; ctrl+shift+R arms the tracks selected */
+    if (shift) {
+      arm_selected(s);
+    } else {
+      begin_rename(s);
+    }
+    return 1;
+  case 0x0f: /* ctrl+shift+O: the track's monitoring */
+    if (shift) {
+      daw_screen_monitor_next(s, s->track);
+    }
+    return 1;
+  case 0x09: /* ctrl+shift+I (kitty's: ctrl+I alone is Tab elsewhere) */
+    if (shift) {
+      daw_screen_open_inputs(s, s->track);
+    }
     return 1;
   case 0x0c: /* ctrl+L */
     loop_toggle(s);
@@ -1004,11 +1050,24 @@ static int lane_at(const SCREEN *s, int r) {
 }
 
 static void header_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
-                         int col) {
+                         int r, int col) {
   const int i = s->lanes[k].track;
   DAW_TRACK *t = s->p->tracks[i];
   const int x = col - daw_screen_left(s);
   const int tri = 1 + s->lanes[k].depth * 2;
+  /* the second row of an audio track's: ●, its monitoring, its input */
+  const int row2 = (r - s->lane_row + s->view.top) % s->view.lane_h == 1;
+  if (row2 && t->kind == DAW_TRACK_AUDIO && x >= tri) {
+    daw_screen_select_track(s, i);
+    if (x == tri) {
+      daw_screen_arm(s, i, (m->mods & CTUI_MOD_CTRL) != 0);
+    } else if (x >= tri + 2 && x < tri + 6) {
+      daw_screen_monitor_next(s, i);
+    } else if (x >= tri + 7) {
+      daw_screen_open_inputs(s, i);
+    }
+    return;
+  }
   if (x == TRACKS_W - 4) {
     daw_screen_toggle(&t->chain.mixer.mute, s, "mute");
   } else if (x == TRACKS_W - 2) {
@@ -1063,7 +1122,7 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     return 1;
   }
   if (tc < 0) {
-    header_click(s, m, k, col);
+    header_click(s, m, k, r, col);
     return 1;
   }
   DAW_ARR_HIT h =
@@ -1128,7 +1187,8 @@ static void drag_target(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     a = a < 0 ? 0 : a;
     b = a + len;
     const int k = lane_at(s, r);
-    if (k >= 0 && daw_screen_fits(s->p->tracks[s->lanes[k].track], s->cd.clip)) {
+    if (k >= 0 &&
+        daw_screen_fits(s->p->tracks[s->lanes[k].track], s->cd.clip)) {
       s->cd.to_track = s->lanes[k].track;
     }
     break;

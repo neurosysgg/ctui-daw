@@ -94,6 +94,7 @@ void daw_track_free(DAW_TRACK *t) {
   }
   free(t->clips);
   free(t->name);
+  free(t->input.source);
   free(t);
 }
 
@@ -163,6 +164,8 @@ DAW_TRACK *daw_track_add(DAW_PROJECT *p, const char *name, DAW_TRACK_KIND kind,
   t->name = dup(name);
   t->kind = kind;
   t->parent = parent < 0 ? -1 : parent;
+  t->input.channels = 2;
+  t->slot[0] = t->slot[1] = -1;
   chain_init(&t->chain, name);
   p->tracks[p->n_tracks++] = t;
   return t;

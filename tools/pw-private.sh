@@ -5,8 +5,9 @@
 # (or its speakers) noticing; DAW_TEST_PIPEWIRE=1 turns on
 # tests/driver_test.c's PipeWire cases (`make test-pw`). ctui-mus's
 # script of the same name, for ctui-daw's node. There's no session
-# manager, so a linker loop joins the node's output ports to the sink as
-# they appear. The daemon and its short runtime dir go when CMD ends.
+# manager; ctui-daw's node links itself (to the sink, and its inputs to
+# the virtual source the tests play into). The daemon and its short
+# runtime dir go when CMD ends.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d /tmp/daw-pw.XXXXXX)
@@ -24,9 +25,7 @@ cp /usr/share/pipewire/client.conf "$dir/conf/"
 echo 'stream.properties = { adapter.auto-port-config = { mode = dsp } }' \
   >"$dir/conf/client.conf.d/ports.conf"
 export PIPEWIRE_CONFIG_DIR="$dir/conf"
-linker=
 cleanup() {
-  [ -n "$linker" ] && kill "$linker" 2>/dev/null
   kill "$pw" 2>/dev/null
   wait "$pw" 2>/dev/null || true
   rm -rf "$dir"
@@ -43,16 +42,5 @@ while [ ! -S "$dir/pipewire-0" ]; do
   fi
   sleep 0.1
 done
-
-# ctui-daw*:output_FL -> daw-test-sink:playback_FL, ..._FR
-(
-  while kill -0 "$pw" 2>/dev/null; do
-    for port in $(pw-link -o 2>/dev/null | grep '^ctui-daw' || true); do
-      pw-link "$port" "daw-test-sink:playback_${port##*_}" 2>/dev/null || true
-    done
-    sleep 0.05
-  done
-) &
-linker=$!
 
 "$@"

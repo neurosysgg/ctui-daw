@@ -40,6 +40,7 @@
 #include "ui/arrange.h"
 #include "ui/browser.h"
 #include "ui/help.h"
+#include "ui/inputs.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
 #include "ui/mapping.h"
@@ -123,6 +124,18 @@ typedef struct {
   long long midi_names_ms, midi_seen_ms;
   int midi_held[128];
   char midi_last[32];
+  /* audio inputs (d4a): the sources the driver has (refreshed each
+   * second) and as the screen's logic takes them; the patch last sent;
+   * the input picker (ctrl+shift+I, a click on a track's input) */
+  DAW_DRIVER_SOURCE srcs[DAW_DRIVER_SOURCES];
+  DAW_UI_SOURCE ui_srcs[DAW_DRIVER_SOURCES];
+  size_t n_srcs;
+  long long srcs_ms;
+  DAW_DRIVER_PATCH patch[DAW_DRIVER_INPUTS];
+  size_t n_patch;
+  int in_picking, in_sel, in_track;
+  DAW_UI_INPUT_CHOICE in_choices[96];
+  size_t n_in_choices;
 
   /* the keys' help ('?'): shown over everything while help is set */
   int help, help_scroll, help_n;
@@ -332,5 +345,20 @@ int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col);
 int daw_screen_roll_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                          int col);
+
+/* input_view.c: audio inputs (d4a) */
+void daw_screen_sources(SCREEN *s);
+void daw_screen_patch(SCREEN *s);
+int daw_screen_armed(const SCREEN *s);
+void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
+                          const DAW_TRACK *t, const CTUI_CELL *st);
+void daw_screen_arm(SCREEN *s, int i, int several);
+void daw_screen_monitor_next(SCREEN *s, int i);
+void daw_screen_input_default(SCREEN *s, DAW_TRACK *t);
+void daw_screen_open_inputs(SCREEN *s, int i);
+void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+void daw_screen_inputs_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+void daw_screen_inputs_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                             int col, int rows, int cols);
 
 #endif

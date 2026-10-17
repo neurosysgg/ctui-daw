@@ -105,6 +105,18 @@ enum { DAW_METER_PEAK_L, DAW_METER_PEAK_R, DAW_METER_SQ_L, DAW_METER_SQ_R };
 #define DAW_METER_VALUES 4
 const float *daw_plan_meters(const DAW_PLAN *pl, size_t *n);
 void daw_plan_meters_reset(DAW_PLAN *pl);
+/* each track's input (an audio track with one, in the plan), the largest
+ * |sample| left and right since the reset; n the tracks */
+const float *daw_plan_input_meters(const DAW_PLAN *pl, size_t *n);
+
+/* Inputs (d4a): the audio inputs' frames, mono each, DAW_PLAN_INPUTS of
+ * them (NULL: silent) at the next process's first frame -- what an audio
+ * track's input slots (model.h's DAW_TRACK.slot) read. An armed track's
+ * input is heard as its monitor says (model.h's DAW_MONITOR: Auto
+ * while stopped or the transport's recording), in place of its clips. */
+#define DAW_PLAN_INPUTS 16
+/* realtime: in NULL, all silent */
+void daw_plan_inputs(DAW_PLAN *pl, const float *const *in);
 
 /* for the tests and `ctui-daw tree` */
 size_t daw_plan_ops(const DAW_PLAN *pl);

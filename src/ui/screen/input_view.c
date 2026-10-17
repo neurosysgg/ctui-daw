@@ -1,0 +1,259 @@
+/* Audio inputs on the screen (d4a): the sources kept up from the
+ * driver, the patch sent to it from the tracks (ui/inputs.c), an audio
+ * track's second header row -- arm, monitoring, its input --, and the
+ * input picker. */
+
+#include "screen_internal.h"
+
+static const char *const MONITOR[] = {"Auto", "In", "Off"};
+
+void daw_screen_sources(SCREEN *s) {
+  s->n_srcs = s->d ? daw_driver_sources(s->d, s->srcs, DAW_DRIVER_SOURCES) : 0;
+  for (size_t i = 0; i < s->n_srcs; i++) {
+    s->ui_srcs[i] = (DAW_UI_SOURCE){s->srcs[i].name, s->srcs[i].desc,
+                                    s->srcs[i].channels, s->srcs[i].is_default};
+  }
+  s->srcs_ms = daw_screen_now_ms();
+}
+
+/* the tracks' slots from their inputs, and the driver's links to match
+ * (sent only when they change); before every install */
+void daw_screen_patch(SCREEN *s) {
+  DAW_UI_PATCH up[DAW_UI_INPUT_SLOTS];
+  size_t n = daw_ui_patch(s->p, up, DAW_UI_INPUT_SLOTS);
+  DAW_DRIVER_PATCH dp[DAW_DRIVER_INPUTS];
+  memset(dp, 0, sizeof dp);
+  for (size_t k = 0; k < n && k < DAW_DRIVER_INPUTS; k++) {
+    snprintf(dp[k].name, sizeof dp[k].name, "%s", up[k].source);
+    dp[k].channel = up[k].channel;
+  }
+  if (s->d && (n != s->n_patch || memcmp(dp, s->patch, sizeof dp))) {
+    daw_driver_patch(s->d, dp, n);
+    memcpy(s->patch, dp, sizeof dp);
+    s->n_patch = n;
+  }
+}
+
+/* any track armed with an input: the small quantum while it monitors */
+int daw_screen_armed(const SCREEN *s) {
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    const DAW_TRACK *t = s->p->tracks[i];
+    if (t->kind == DAW_TRACK_AUDIO && t->input.source &&
+        (t->arm || t->monitor == DAW_MONITOR_IN)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* an audio track's second header row: ● (armed), its monitoring, its
+ * input */
+void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
+                          const DAW_TRACK *t, const CTUI_CELL *st) {
+  const CTUI_CELL *off = st == &s->sel ? st : &s->dim; /* as M and S */
+  daw_screen_put(s, c, row, x0, "●", t->arm ? &s->warn : off);
+  daw_screen_put(s, c, row, x0 + 2, MONITOR[t->monitor],
+                 t->monitor == DAW_MONITOR_AUTO ? off : &s->accent);
+  char label[192];
+  daw_ui_input_label(&t->input, s->ui_srcs, s->n_srcs, label, sizeof label);
+  daw_screen_put_cut(s, c, row, x0 + 7, label, w - 7,
+                     t->input.source ? st : off);
+}
+
+/* arm track i (Ableton's exclusive arm: the others disarmed, unless
+ * several is asked for), or disarm it */
+void daw_screen_arm(SCREEN *s, int i, int several) {
+  DAW_TRACK *t = s->p->tracks[i];
+  if (t->kind != DAW_TRACK_AUDIO) {
+    snprintf(s->msg, sizeof s->msg, "%s",
+             t->kind == DAW_TRACK_MIDI
+                 ? "A MIDI track plays the keyboard while it's selected."
+                 : "A group has no input.");
+    return;
+  }
+  const int arm = !t->arm;
+  for (size_t k = 0; arm && !several && k < s->p->n_tracks; k++) {
+    s->p->tracks[k]->arm = 0;
+  }
+  t->arm = arm; /* saved with the project, not an undo step */
+  daw_screen_reinstall(s);
+  if (arm && !t->input.source) {
+    snprintf(s->msg, sizeof s->msg,
+             "%s armed, but it has no input: ctrl+shift+I picks one.", t->name);
+  }
+}
+
+void daw_screen_monitor_next(SCREEN *s, int i) {
+  DAW_TRACK *t = s->p->tracks[i];
+  if (t->kind != DAW_TRACK_AUDIO) {
+    return;
+  }
+  char label[32];
+  DAW_MONITOR next = (DAW_MONITOR)((t->monitor + 1) % 3);
+  snprintf(label, sizeof label, "Monitor %s", MONITOR[next]);
+  daw_screen_edit(s, label);
+  daw_edit_touch(s->h, &t->monitor, sizeof t->monitor);
+  t->monitor = next;
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+}
+
+/* a new audio track's input: the default source's (made inside the
+ * edit that adds it) */
+void daw_screen_input_default(SCREEN *s, DAW_TRACK *t) {
+  DAW_UI_INPUT_CHOICE d;
+  if (!s->n_srcs) {
+    daw_screen_sources(s);
+  }
+  if (daw_ui_input_default(s->ui_srcs, s->n_srcs, &d) &&
+      daw_edit_name(s->h, &t->input.source, s->srcs[d.source].name)) {
+    t->input.channel = d.channel;
+    t->input.channels = d.channels;
+  }
+}
+
+void daw_screen_open_inputs(SCREEN *s, int i) {
+  DAW_TRACK *t = s->p->tracks[i];
+  if (t->kind != DAW_TRACK_AUDIO) {
+    snprintf(s->msg, sizeof s->msg, "Only an audio track has an input.");
+    return;
+  }
+  daw_screen_sources(s);
+  s->n_in_choices =
+      daw_ui_input_choices(s->ui_srcs, s->n_srcs, s->in_choices,
+                           sizeof s->in_choices / sizeof s->in_choices[0]);
+  s->in_sel = (int)daw_ui_input_find(s->in_choices, s->n_in_choices, s->ui_srcs,
+                                     &t->input);
+  s->in_track = i;
+  s->in_picking = 1;
+}
+
+static void set_input(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
+  if (s->in_track < 0 || s->in_track >= (int)s->p->n_tracks) {
+    return;
+  }
+  DAW_TRACK *t = s->p->tracks[s->in_track];
+  daw_screen_edit(s, "Change the input");
+  daw_edit_touch(s->h, &t->input.channel, sizeof t->input.channel);
+  daw_edit_touch(s->h, &t->input.channels, sizeof t->input.channels);
+  if (ch->source < 0) {
+    daw_edit_name(s->h, &t->input.source, NULL);
+  } else if (daw_edit_name(s->h, &t->input.source, s->srcs[ch->source].name)) {
+    t->input.channel = ch->channel;
+    t->input.channels = ch->channels;
+  }
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+}
+
+/* the picker's box in a window rows x cols: its corner, size, the lines
+ * it shows and the first of them */
+typedef struct {
+  int y0, x0, w, h, shown, top;
+} BOX;
+
+static BOX box(const SCREEN *s, int rows, int cols) {
+  const int n = (int)s->n_in_choices;
+  BOX b = {0, 0, 48, n + 4, 0, 0};
+  b.w = b.w > cols ? cols : b.w;
+  b.h = b.h > rows ? rows : b.h;
+  b.y0 = (rows - b.h) / 2;
+  b.x0 = (cols - b.w) / 2;
+  b.shown = b.h - 4 > 0 ? b.h - 4 : 0;
+  b.top = s->in_sel - b.shown / 2;
+  b.top = b.top > n - b.shown ? n - b.shown : b.top;
+  b.top = b.top < 0 ? 0 : b.top;
+  return b;
+}
+
+/* the picker: a box of the choices around the cursor's, lit */
+void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
+  const int n = (int)s->n_in_choices;
+  const BOX b = box(s, rows, cols);
+  const int w = b.w, h = b.h, y0 = b.y0, x0 = b.x0, y1 = y0 + h - 1;
+  const int shown = b.shown, top = b.top;
+  for (int y = y0; y <= y1; y++) {
+    daw_screen_fill(s, c, y, x0, w, " ", &s->text);
+  }
+  daw_screen_fill(s, c, y0, x0 + 1, w - 2, "─", &s->accent);
+  daw_screen_fill(s, c, y1, x0 + 1, w - 2, "─", &s->accent);
+  for (int y = y0 + 1; y < y1; y++) {
+    daw_screen_put(s, c, y, x0, "│", &s->accent);
+    daw_screen_put(s, c, y, x0 + w - 1, "│", &s->accent);
+  }
+  daw_screen_put(s, c, y0, x0, "┌", &s->accent);
+  daw_screen_put(s, c, y0, x0 + w - 1, "┐", &s->accent);
+  daw_screen_put(s, c, y1, x0, "└", &s->accent);
+  daw_screen_put(s, c, y1, x0 + w - 1, "┘", &s->accent);
+  char title[160];
+  snprintf(title, sizeof title, " AUDIO FROM: %s ",
+           s->in_track >= 0 && s->in_track < (int)s->p->n_tracks
+               ? s->p->tracks[s->in_track]->name
+               : "");
+  daw_screen_put_cut(s, c, y0, x0 + 2, title, w - 4, &s->accent);
+  for (int k = 0; k < shown && top + k < n; k++) {
+    const int i = top + k;
+    const CTUI_CELL *st = i == s->in_sel ? &s->sel : &s->text;
+    daw_screen_fill(s, c, y0 + 1 + k, x0 + 1, w - 2, " ", st);
+    daw_screen_put_cut(s, c, y0 + 1 + k, x0 + 2, s->in_choices[i].label, w - 4,
+                       st);
+  }
+  daw_screen_put_cut(s, c, y1 - 1, x0 + 2,
+                     s->n_srcs ? "Enter pick  Esc close"
+                               : "No sources: plug one in.  Esc close",
+                     w - 4, &s->dim);
+}
+
+void daw_screen_inputs_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  const int n = (int)s->n_in_choices;
+  switch (k->type) {
+  case CTUI_KEY_ESC:
+    s->in_picking = 0;
+    return;
+  case CTUI_KEY_UP:
+    s->in_sel = (s->in_sel + n - 1) % n;
+    return;
+  case CTUI_KEY_DOWN:
+    s->in_sel = (s->in_sel + 1) % n;
+    return;
+  case CTUI_KEY_PGUP:
+    s->in_sel = s->in_sel > 8 ? s->in_sel - 8 : 0;
+    return;
+  case CTUI_KEY_PGDN:
+    s->in_sel = s->in_sel + 8 < n ? s->in_sel + 8 : n - 1;
+    return;
+  case CTUI_KEY_ENTER:
+    s->in_picking = 0;
+    set_input(s, &s->in_choices[s->in_sel]);
+    return;
+  default:
+    return;
+  }
+}
+
+/* the wheel moves the cursor, a click picks a line, one outside closes
+ * it; nothing reaches under it */
+void daw_screen_inputs_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                             int col, int rows, int cols) {
+  const int n = (int)s->n_in_choices;
+  if (m->action == CTUI_MOUSE_SCROLL_UP ||
+      m->action == CTUI_MOUSE_SCROLL_DOWN) {
+    const int d = m->action == CTUI_MOUSE_SCROLL_UP ? -1 : 1;
+    s->in_sel =
+        s->in_sel + d < 0 ? 0 : (s->in_sel + d >= n ? n - 1 : s->in_sel + d);
+    return;
+  }
+  if (m->action != CTUI_MOUSE_PRESS) {
+    return;
+  }
+  const BOX b = box(s, rows, cols);
+  const int line = r - b.y0 - 1;
+  if (col <= b.x0 || col >= b.x0 + b.w - 1 || line < 0 || line >= b.shown ||
+      b.top + line >= n) {
+    s->in_picking = 0;
+    return;
+  }
+  s->in_sel = b.top + line;
+  s->in_picking = 0;
+  set_input(s, &s->in_choices[s->in_sel]);
+}

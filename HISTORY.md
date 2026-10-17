@@ -4,6 +4,81 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 13 (2026-10-17) [ctui-wm 231]: d4's calls; d4a, audio inputs
+
+d4 (recording) begun with its calls (ctui-wm's notes/daw.md "d4: the
+calls", the first option of each): capture through a self-linking
+`pw_filter`, audio and MIDI both (overdub, step input), take lanes
+(Ableton 12's), monitoring In / Auto / Off; defaults stated with them
+(takes shifted by the reported latency plus a manual offset, a loopback
+check, 32-bit float WAVs, a count-in, punch on the loop brace). d4 split
+into d4a (inputs), d4b (audio recording), d4c (MIDI recording), d4d
+(take lanes). d4a built:
+
+- **The driver, duplex** (`src/io/pw.c`, rewritten): the playback
+  `pw_stream` replaced by one `pw_filter` -- output_FL / output_FR and
+  input_1..16 (mono DSP ports) -- so what's played and what's captured
+  are the same cycle's. WirePlumber links no filter (d1's finding), so
+  it links itself from the registry, as MIDI in already did: its
+  outputs to the default sink's playback ports (the `default` metadata's
+  `default.audio.sink`, followed; the first sink without one; FL / FR by
+  channel, else MONO, else by place), its inputs to the source channels
+  the patch names (`daw_driver_patch`: a slot per (source, channel)),
+  every link made or dropped as ports come and go. `daw_driver_sources`
+  lists the Audio/Source nodes (a virtual source's outputs are monitor
+  ports: they count) with the default source (`default.audio.source`)
+  marked. The cycle carries the slots' frames (`DAW_DRIVER_CYCLE.in`).
+- **Latency**: a filter keeps Latency params to itself (param_changed
+  never sees id 15) unless it says `PW_FILTER_FLAG_CUSTOM_LATENCY`; with
+  it the ports get the graph's values (an endpoint passes nothing on, so
+  nothing is lost). On the real graph (the Scarlett 2i2, read only, a
+  silent probe): 1 quantum + 512 frames each way -- 768 frames (16 ms)
+  in and 768 out at quantum 256, 1536 at 1024. `DAW_DRIVER_INFO`'s
+  out_latency / in_latency[] carry it for d4b.
+- **The real graph, checked** (a scratch probe, silence out): the node
+  linked itself to the Scarlett's sink and to its input 1, ran at 1024
+  idle and 256 active, and the input carried the 2i2's noise floor
+  (~-91 dBFS). The user's default sink and source untouched.
+- **The model**: an audio track's `input` (a source by node name, its
+  first channel, 1 or 2 channels), `arm` (saved, not an undo step) and
+  `monitor` (In / Auto / Off, undoable); `slot[2]`, the driver's slots,
+  the UI's (not saved). project.json: `"input"`, `"monitor"`, `"arm"`
+  on audio tracks; older files read as no input, Auto.
+- **The plan and the engine**: `daw_engine_input()` before a cycle
+  (the driver's slot pointers; the engine offsets them per block);
+  `daw_plan_inputs()` per block; an audio track's op runs its clips,
+  then its input replaces them when heard -- In always, Auto while armed
+  and stopped (or recording: `DAW_TRANSPORT.recording`, VST3's
+  kRecording, 0 until d4b), Off never. Input peaks per track
+  (`daw_engine_input_meter`), metered heard or not.
+- **The screen**: an audio track's second header row, `● Auto 1/2
+  Scarlett 2i2` (● armed in the warning colour; the monitoring; the
+  input, "(not here)" when its source is unplugged); clicks on each,
+  ctrl+shift+R (arm; Ableton's exclusive arm, ctrl+click for more),
+  ctrl+shift+O (monitoring), ctrl+shift+I (the input picker: none, then
+  each source's pairs, then its channels; wheel, click, keys). A new
+  audio track takes the default source's 1/2. An armed track's meter
+  shows its input; while a track is armed or on In the driver holds the
+  small quantum. `src/ui/inputs.c` (no ctui) makes the patch (a channel
+  two tracks take shares its slot) and the picker's lines;
+  `daw_screen_patch` sends the patch (when it changed) before every
+  install. The null driver has one silent stereo source, so the screens
+  show it headless. `daw_edit_name` takes NULL (an input cleared).
+- **Checked**: driver_test 25 on a private PipeWire (`make test-pw`;
+  pw-private.conf gains a virtual source, daw-test-mic, and loses the
+  script's linker -- the node links itself now): the outputs linked to
+  the sink, the mic listed, patched channels heard in the right slots,
+  repatched, a missing source silent, nothing allocated in the cycle;
+  engine_test's inputs (Auto stopped / playing, In with the cycle cut
+  into blocks by live MIDI -- every frame in place --, Off still
+  metered, mono on both sides, no input); project_test's round trip;
+  ui_test's patch, labels and picker; the screens case "inputs"; the
+  other screens identical to HEAD but for the help's new section and
+  the audio tracks' second row. SAN=1, TSAN=1, boundary clean.
+- `make format` would also reformat 8 files d3d left unformatted
+  (clips.c/.h, audio_clip.c/.h, clip_view.c, three tests): left alone
+  here, for a format-only commit.
+
 ## Session 12 (2026-10-17) [ctui-wm 230]: d3d committed; d3e, `.dawproject` import
 
 The user confirmed d3d: committed (f97d367) with c-µdsp's sinc

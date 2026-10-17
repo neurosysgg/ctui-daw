@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+
 #include "daw_test.h"
 
 #include <math.h>
@@ -499,6 +501,106 @@ static void test_preview(void) {
                                           "nothing for it");
 }
 
+/* --- inputs (d4a) ----------------------------------------------------------
+ */
+
+/* frames of out where left == l[i] and right == r[i] (r NULL: l on both) */
+static int heard(const float *out, const float *l, const float *r,
+                 uint32_t frames) {
+  for (uint32_t i = 0; i < frames; i++) {
+    if (out[2 * i] != l[i] || out[2 * i + 1] != (r ? r[i] : l[i])) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static void test_inputs(void) {
+  enum { N = 4096 };
+  static float l[N], r[N], out[N * 2];
+  for (int i = 0; i < N; i++) {
+    l[i] = 0.25f * (float)i / N; /* ramps: a frame out of place shows */
+    r[i] = 0.5f * (float)i / N;
+  }
+  const float *in[DAW_ENGINE_INPUTS] = {NULL, l, r};
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 64 * DAW_PPQN;
+  DAW_TRACK *t = daw_track_add(p, "Vox", DAW_TRACK_AUDIO, -1);
+  t->input.source = strdup("mic");
+  t->slot[0] = 1;
+  t->slot[1] = 2;
+  t->arm = 1;
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+
+  daw_engine_input(e, in, DAW_ENGINE_INPUTS);
+  process(e, out, N);
+  DAW_METER m = daw_engine_input_meter(e, 0);
+  DAW_TEST_ASSERT(heard(out, l, r, N),
+                  "armed on Auto, stopped: the input heard, left and right");
+  DAW_TEST_ASSERT(m.peak[0] > 0.24f && m.peak[1] > 0.49f &&
+                      daw_engine_meter(e, 1).peak[1] > 0.49f,
+                  "its input meter (%.3f %.3f) and the track's move",
+                  (double)m.peak[0], (double)m.peak[1]);
+  process(e, out, N);
+  DAW_TEST_ASSERT(block_peak(out, N) == 0.0f,
+                  "a cycle without daw_engine_input: silent");
+
+  daw_engine_play(e);
+  daw_engine_input(e, in, DAW_ENGINE_INPUTS);
+  process(e, out, N);
+  DAW_TEST_ASSERT(block_peak(out, N) == 0.0f &&
+                      daw_engine_input_meter(e, 0).peak[1] > 0.49f,
+                  "Auto while playing back (not recording): the clips, not "
+                  "the input -- still metered");
+
+  t->monitor = DAW_MONITOR_IN;
+  t->arm = 0;
+  daw_engine_install(e, p, err, sizeof err);
+  process(e, out, 64);
+  /* live MIDI cuts the cycle into blocks (no MIDI track: nothing plays) */
+  const DAW_MIDI_EVENT cuts[3] = {{.kind = DAW_MIDI_NOTE_ON, .offset = 100},
+                                  {.kind = DAW_MIDI_NOTE_ON, .offset = 1001},
+                                  {.kind = DAW_MIDI_NOTE_ON, .offset = 3333}};
+  daw_engine_midi(e, cuts, 3);
+  daw_engine_input(e, in, DAW_ENGINE_INPUTS);
+  process(e, out, N);
+  DAW_TEST_ASSERT(heard(out, l, r, N),
+                  "In, not armed, playing: heard, every frame in its place");
+
+  t->monitor = DAW_MONITOR_OFF;
+  t->arm = 1;
+  daw_engine_stop(e);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_input(e, in, DAW_ENGINE_INPUTS);
+  process(e, out, N);
+  DAW_TEST_ASSERT(block_peak(out, N) == 0.0f &&
+                      daw_engine_input_meter(e, 0).peak[0] > 0.24f,
+                  "Off, armed: never heard, its meter still moves");
+
+  t->monitor = DAW_MONITOR_AUTO;
+  t->slot[1] = -1;
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_input(e, in, DAW_ENGINE_INPUTS);
+  process(e, out, N);
+  DAW_TEST_ASSERT(heard(out, l, NULL, N), "a mono input: on both sides");
+
+  free(t->input.source);
+  t->input.source = NULL;
+  daw_engine_install(e, p, err, sizeof err);
+  for (int i = 0; i < 40; i++) {
+    daw_engine_input(e, in, DAW_ENGINE_INPUTS);
+    process(e, out, N);
+  }
+  DAW_TEST_ASSERT(block_peak(out, N) == 0.0f &&
+                      daw_engine_input_meter(e, 0).peak[0] < 1e-2f,
+                  "no input: nothing heard, its meter fallen (%g)",
+                  (double)daw_engine_input_meter(e, 0).peak[0]);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_guard_works();
   test_ring();
@@ -511,5 +613,6 @@ int main(void) {
   test_tempo_swap_keeps_beat();
   test_threads();
   test_preview();
+  test_inputs();
   return daw_test_summary();
 }

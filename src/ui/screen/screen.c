@@ -419,7 +419,10 @@ static void relayout(SCREEN *s, int rows, int cols) {
   knob_rows = knob_rows < 1 ? 1 : (knob_rows > 3 ? 3 : knob_rows);
   DAW_TRACK *t = daw_screen_track(s);
   if (t) {
-    daw_ui_layout(&s->lo, &t->chain, knob_rows, daw_screen_shown_chain, s, 1);
+    /* its sends (d5b): to every return, a return's to those after it */
+    daw_ui_layout(&s->lo, &t->chain, knob_rows, daw_screen_shown_chain, s, 1,
+                  daw_return_order(s->p, s->track) + 1,
+                  daw_project_returns(s->p));
   } else {
     s->lo.n_panels = s->lo.n_slots = 0;
     s->lo.w = s->lo.h = 0;
@@ -544,12 +547,13 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     }
     DAW_TRACK *t = daw_screen_track(s);
     if (t) {
-      char head[160];
+      char head[192], label[160];
+      daw_mix_label(s->p, s->track, label, sizeof label);
       snprintf(head, sizeof head,
                s->detail != DETAIL_CLIP               ? " %s "
                : s->roll_clip && s->roll_clip->sample ? " %s: audio clip "
                                                       : " %s: notes ",
-               t->name);
+               label);
       daw_screen_put_cut(s, c, s->sep_row, x + 2, head, TRACKS_W - 3,
                          s->pane == PANE_DEVICES ? &s->accent : &s->text);
     }
@@ -577,8 +581,8 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
       : s->br_focus ? "Enter open / load  shift+Enter a folder  space preview  "
                       "← up  Esc back  ? help"
       : s->pane == PANE_ARRANGE && s->mixer
-          ? "← → strip  ↑ ↓ volume  alt+← → pan  Del 0 dB  Enter type it  "
-            "M S mute / solo  Tab arrangement  ? help"
+          ? "← → strip  ↑ ↓ change it  alt+↑ ↓ volume / pan / sends  alt+← "
+            "→ pan  Del reset  Enter type  Tab arrangement  ? help"
       : s->pane == PANE_ARRANGE
           ? "↑ ↓ track  ← → cursor  shift+← → move  Enter open  ctrl+D "
             "duplicate  ctrl+E split  ctrl+shift+M clip  ctrl+T audio track  "
@@ -599,8 +603,14 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                                       [TYPE_SAVE] = "Save the project in",
                                       [TYPE_RENAME] = "Track name",
                                       [TYPE_MIXER] = "Volume (dB)"};
-    snprintf(prompt, sizeof prompt, "%s: %s▏  Enter %s  Esc cancel",
-             ASK[s->typing_for], s->text_in,
+    const char *ask = ASK[s->typing_for];
+    if (s->typing_for == TYPE_MIXER) {
+      ask = s->mix_ctl >= DAW_SCREEN_MIX_SEND ? "Send (dB)"
+            : s->mix_ctl == DAW_UI_MIXER_PAN  ? "Pan (-1 .. 1)"
+                                              : ask;
+    }
+    snprintf(prompt, sizeof prompt, "%s: %s▏  Enter %s  Esc cancel", ask,
+             s->text_in,
              s->typing_for == TYPE_RANGE || s->typing_for == TYPE_MIXER ? "set"
              : s->typing_for == TYPE_RENAME ? "rename"
                                             : "save");
@@ -1127,6 +1137,8 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   case CTUI_KEY_DELETE:
     if (s->learning) {
       daw_screen_learn_forget(s);
+    } else if (k->mods & CTUI_MOD_CTRL) {
+      daw_screen_rack_return_delete(s);
     } else if (s->focus >= 0) {
       daw_screen_set_param(s, s->focus,
                            daw_screen_slot_info(s, s->focus, NULL)->def);
@@ -1143,6 +1155,10 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     break;
   default:
     return 0;
+  }
+  if (k->ch == 0x14 && (k->mods & CTUI_MOD_ALT)) {
+    daw_screen_rack_return_new(s); /* ctrl+alt+T: a drum rack's return */
+    return 1;
   }
   switch (k->ch) {
   case ' ':
@@ -1473,6 +1489,21 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_toggle(
         &s->lo.panel[hit.panel].dev->chains[hit.index]->mixer.solo, s, "solo");
     return 1;
+  case DAW_UI_HIT_RETURN_PRE: {
+    DAW_CHAIN *ch = s->lo.panel[hit.panel].dev->returns[hit.index];
+    daw_screen_edit(s, ch->pre ? "Sends post fader" : "Sends pre fader");
+    daw_edit_touch(s->h, &ch->pre, sizeof ch->pre);
+    ch->pre = !ch->pre;
+    daw_screen_done(s);
+    daw_screen_reinstall(s);
+    return 1;
+  }
+  case DAW_UI_HIT_RETURN: {
+    DAW_DEVICE *rack = s->lo.panel[hit.panel].dev;
+    daw_screen_show_chain(s, rack, (int)rack->n_chains + hit.index);
+    s->focus = -1;
+    return 1;
+  }
   case DAW_UI_HIT_PAD: {
     /* a pad: shown and heard; an empty one picked for the next sample */
     DAW_DEVICE *rack = s->lo.panel[hit.panel].dev;

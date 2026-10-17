@@ -468,6 +468,117 @@ static void test_live_fader(void) {
   daw_project_free(p);
 }
 
+/* d5b: return tracks fed by sends -- post the fader, pre, a solo
+ * leaving them, a return into the next only; a drum rack's own */
+static void test_returns(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *t = midi(p, "a", -1, 60, 1.0f);
+  t->chain.mixer.volume = 0.5f;
+  DAW_TRACK *ra = daw_track_add(p, "A", DAW_TRACK_RETURN, -1);
+  t->chain.mixer.send[0] = 0.5f;
+  render(p, &got);
+  alone(&want, 60, 0.75f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "at 0.5, its send 0.5 after the fader: 0.5 + 0.25");
+  ra->chain.pre = 1;
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want), "pre: 0.5 + 0.5");
+  ra->chain.pre = 0;
+  t->chain.mixer.solo = 1;
+  render(p, &got);
+  alone(&want, 60, 0.75f);
+  DAW_TEST_ASSERT(same(&got, &want), "the track soloed: its return plays");
+  t->chain.mixer.solo = 0;
+  t->chain.mixer.mute = 1;
+  render(p, &got);
+  DAW_TEST_ASSERT(silent(&got), "muted: its sends too");
+  t->chain.mixer.mute = 0;
+  /* A into B (after it); B's send back into A goes nowhere */
+  DAW_TRACK *rb = daw_track_add(p, "B", DAW_TRACK_RETURN, -1);
+  ra->chain.mixer.send[1] = 1.0f;
+  rb->chain.mixer.send[0] = 1.0f;
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want), "A into B: 0.5 + 0.25 + 0.25, no loop");
+  DAW_TRACK *late = daw_track_add(p, "late", DAW_TRACK_MIDI, -1);
+  DAW_TEST_ASSERT(
+      daw_track_index(p, late) == 1 && daw_project_first_return(p) == 2 &&
+          daw_return_order(p, 3) == 1 && daw_return_track(p, 0) == 2,
+      "a track made later goes before the returns");
+  for (int k = 2; k < DAW_SENDS; k++) {
+    daw_track_add(p, "R", DAW_TRACK_RETURN, -1);
+  }
+  DAW_TEST_ASSERT(daw_project_returns(p) == DAW_SENDS &&
+                      !daw_track_add(p, "M", DAW_TRACK_RETURN, -1) &&
+                      !daw_track_attach(p, 0, ra) &&
+                      daw_track_add(p, "g", DAW_TRACK_GROUP, -1) &&
+                      !daw_track_add(p, "in", DAW_TRACK_MIDI, 3),
+                  "twelve returns at most, none before a track, none a "
+                  "parent");
+  daw_project_free(p);
+
+  /* an effect rack's return: a chain's send at 0.5 after its 0.5 */
+  p = project();
+  DAW_TRACK *rt;
+  DAW_DEVICE *r = rack_track(p, DAW_EFFECT_RACK, 60, 1.0f, &rt);
+  DAW_DEVICE *v = voice(&rt->chain);
+  rt->chain.devices[0] = v;
+  rt->chain.devices[1] = r;
+  DAW_CHAIN *dry = daw_rack_add_chain(r, "dry");
+  dry->mixer.volume = 0.5f;
+  DAW_CHAIN *ret = daw_rack_add_return(r, "verb");
+  dry->mixer.send[0] = 0.5f;
+  render(p, &got);
+  alone(&want, 60, 0.75f);
+  DAW_TEST_ASSERT(ret && same(&got, &want),
+                  "a rack's return: 0.5 + 0.25 out of the rack");
+  ret->mixer.mute = 1;
+  render(p, &got);
+  alone(&want, 60, 0.5f);
+  DAW_TEST_ASSERT(same(&got, &want), "muted, the chain alone");
+  daw_project_free(p);
+}
+
+/* d5b: a send moved while it plays glides there */
+static void test_live_send(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *t = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  keyed(&t->chain, &KEYED, NULL, DAW_TAP_POST_FX); /* 0.5 */
+  daw_track_add(p, "A", DAW_TRACK_RETURN, -1);
+  t->chain.mixer.send[0] = 1.0f;
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  DAW_TEST_ASSERT(pl != NULL, "built (%s)", pl ? "" : err);
+  if (!pl) {
+    daw_project_free(p);
+    return;
+  }
+  DAW_TRANSPORT tr;
+  daw_transport_at(&tr, &p->tempo, p->rate, 0, 1);
+  static float out[1024 * 2];
+  daw_rt_guarded = 1;
+  daw_plan_start(pl);
+  daw_plan_process(pl, out, 512, &tr);
+  const float before = out[1022];
+  const int known = daw_plan_send(pl, t->id, 0, 0.5f);
+  const int off = daw_plan_send(pl, t->id, 1, 0.5f);
+  daw_plan_process(pl, out, 1024, &tr);
+  daw_plan_mixer(pl, t->id, 0.5f, 0.0f); /* post: the fader moves it too */
+  daw_plan_process(pl, out + 0, 1024, &tr);
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(before == 1.0f && known && !off,
+                  "0.5 and its send at 1: 1.0; send B not in the plan");
+  DAW_TEST_ASSERT(out[2 * 1023] == 0.375f,
+                  "the send at 0.5, then the fader at 0.5: 0.25 + 0.125 "
+                  "(%g)",
+                  out[2 * 1023]);
+  DAW_TEST_ASSERT(daw_rt_violations == 0, "no allocation or lock (%d)",
+                  daw_rt_violations);
+  daw_plan_free(pl);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_empty();
   test_groups_nest();
@@ -480,5 +591,7 @@ int main(void) {
   test_pan();
   test_sidechain();
   test_live_fader();
+  test_returns();
+  test_live_send();
   return daw_test_summary();
 }

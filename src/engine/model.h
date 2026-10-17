@@ -17,6 +17,10 @@
  *   head of a MIDI track's, and a mixer (volume, pan, mute, solo).
  * - A rack is a device holding parallel chains, each with its own mixer
  *   and zones (key, velocity, chain selector); racks nest.
+ * - Return tracks (d5b, Ableton's A, B, ...) come after every other
+ *   track, at most DAW_SENDS: a mixer's sends feed them, each a chain
+ *   and a mixer of its own, summed into the master. A drum rack has
+ *   returns of its own the same way, fed by its pads' sends.
  *
  * The UI thread's: it allocates freely and is never read by the render.
  * plan.c compiles it into a DAW_PLAN, which is what renders. Every
@@ -55,10 +59,18 @@ typedef struct {
   int64_t fade_in, fade_out; /* frames */
 } DAW_CLIP;
 
+/* the most return tracks (Ableton's A..L), and a drum rack's returns */
+#define DAW_SENDS 12
+
 typedef struct {
   float volume; /* linear gain, 1 = 0 dB */
   float pan;    /* -1..1, a balance (udsp_pan_gains' UDSP_PAN_BALANCE) */
   int mute, solo;
+  /* sends (d5b): linear gains into the returns by their order -- the
+   * project's return tracks (a track's mixer), its rack's returns (a
+   * rack chain's); 0 off. A return's own reach only the returns after
+   * it. */
+  float send[DAW_SENDS];
 } DAW_MIXER;
 
 /* a sample's waveform summarised for drawing: level k holds the min and
@@ -208,6 +220,9 @@ typedef struct {
   DAW_ROUTE input[DAW_MAX_BUSES];
   DAW_CHAIN **chains; /* a rack's */
   size_t n_chains;
+  /* a drum rack's returns (d5b), fed by its chains' sends */
+  DAW_CHAIN **returns;
+  size_t n_returns;
   DAW_MACRO_MAP *maps; /* a rack's macros' mappings */
   size_t n_maps, cap_maps;
 } DAW_DEVICE;
@@ -227,12 +242,17 @@ struct DAW_CHAIN {
    * note on in one stops the others' voices), 0 none */
   int play_note;
   uint32_t choke;
+  /* a return's (a return track's chain, a rack's return): the sends into
+   * it taken before the senders' faders (Ableton's Pre), else after */
+  int pre;
 };
 
 typedef enum {
   DAW_TRACK_MIDI,
   DAW_TRACK_GROUP,
   DAW_TRACK_AUDIO, /* audio clips, effects, no instrument (Ableton's) */
+  /* fed by the sends, effects, no clips; after every other track */
+  DAW_TRACK_RETURN,
 } DAW_TRACK_KIND;
 
 /* what an armed track hears of its input while it plays (Ableton's): In
@@ -343,10 +363,18 @@ DAW_PROJECT *daw_project_new(uint32_t rate);
 void daw_project_free(DAW_PROJECT *p);
 
 /* a track at the end, inside group `parent` (-1: the master); NULL if
- * parent isn't a group track */
+ * parent isn't a group track. A return track goes at the very end (in
+ * the master; NULL past DAW_SENDS of them), any other before the
+ * returns. */
 DAW_TRACK *daw_track_add(DAW_PROJECT *p, const char *name, DAW_TRACK_KIND kind,
                          int parent);
 int daw_track_index(const DAW_PROJECT *p, const DAW_TRACK *t);
+/* the first return track's index (n_tracks: none), how many there are,
+ * track i's return order (-1: not one), return k's track index */
+size_t daw_project_first_return(const DAW_PROJECT *p);
+int daw_project_returns(const DAW_PROJECT *p);
+int daw_return_order(const DAW_PROJECT *p, int i);
+int daw_return_track(const DAW_PROJECT *p, int k);
 
 /* a device of type id at the end of a chain, its parameters at their
  * defaults; NULL for an unknown id */
@@ -374,9 +402,23 @@ void daw_device_free(DAW_DEVICE *d);
 void daw_chain_free(DAW_CHAIN *c);
 void daw_track_free(DAW_TRACK *t);
 void daw_clip_free(DAW_CLIP *c);
+/* a rack's chains and then its returns (d5b), as one list: what a walk
+ * over everything inside it goes through */
+static inline size_t daw_rack_inner_n(const DAW_DEVICE *d) {
+  return d->n_chains + d->n_returns;
+}
+static inline DAW_CHAIN *daw_rack_inner(const DAW_DEVICE *d, size_t k) {
+  return k < d->n_chains ? d->chains[k] : d->returns[k - d->n_chains];
+}
+
 /* a rack's chain out and back, as daw_chain_detach / attach */
 DAW_CHAIN *daw_rack_detach_chain(DAW_DEVICE *rack, size_t at);
 int daw_rack_attach_chain(DAW_DEVICE *rack, size_t at, DAW_CHAIN *c);
+/* a drum rack's return at the end (named, empty; NULL past DAW_SENDS
+ * or out of memory); out and back as a chain */
+DAW_CHAIN *daw_rack_add_return(DAW_DEVICE *rack, const char *name);
+DAW_CHAIN *daw_rack_detach_return(DAW_DEVICE *rack, size_t at);
+int daw_rack_attach_return(DAW_DEVICE *rack, size_t at, DAW_CHAIN *c);
 /* track at out of the project, the later tracks' parents following;
  * NULL for a group with tracks still in it */
 DAW_TRACK *daw_track_detach(DAW_PROJECT *p, size_t at);

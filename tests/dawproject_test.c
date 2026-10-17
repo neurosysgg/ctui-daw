@@ -296,7 +296,7 @@ static void test_full(void) {
                     "file's end, its gain and fade");
   }
   DAW_TEST_ASSERT(p->length == 24 * DAW_PPQN, "the song to its last clip");
-  const char *want[] = {"sends: not imported",
+  const char *want[] = {"sends to something other than a return track",
                         "Kick: automation (kc-vol): not imported",
                         "per-note expressions (pitchBend): not imported",
                         "audio/missing.wav: not in the file",
@@ -350,6 +350,54 @@ static void test_dawvert(void) {
                       strstr(report, "from before their content") &&
                       strstr(report, "stretched (warped) audio"),
                   "all three reported");
+  daw_project_free(p);
+  free(report);
+}
+
+/* d5b: Bitwig's effect tracks as returns, the sends into them -- a
+ * return before a track in the file, a send in dB, a pre one, one into
+ * an earlier return */
+static const char *RETURNS =
+    "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/>"
+    "</Transport><Structure>"
+    "<Track contentType=\"audio\" name=\"Verb\" id=\"rv\"><Channel "
+    "role=\"effect\" id=\"rvc\"><Sends><Send destination=\"dlc\" "
+    "type=\"post\"><Volume value=\"0.5\" unit=\"linear\"/></Send>"
+    "</Sends></Channel></Track>"
+    "<Track contentType=\"notes\" name=\"Keys\" id=\"k\"><Channel "
+    "role=\"regular\" id=\"kc\"><Sends><Send destination=\"rvc\" "
+    "type=\"post\"><Volume value=\"-6.0206\" unit=\"decibel\"/></Send>"
+    "<Send destination=\"dlc\" type=\"pre\"><Volume value=\"0.25\" "
+    "unit=\"linear\"/></Send></Sends></Channel></Track>"
+    "<Track contentType=\"audio\" name=\"Delay\" id=\"dl\"><Channel "
+    "role=\"effect\" id=\"dlc\"><Sends><Send destination=\"rvc\">"
+    "<Volume value=\"1\" unit=\"linear\"/></Send></Sends></Channel>"
+    "</Track></Structure></Project>";
+
+static void test_returns(void) {
+  char err[256], *report = NULL;
+  DAW_PROJECT *p = daw_dawproject_parse(RETURNS, strlen(RETURNS), RATE, NULL,
+                                        &report, err, sizeof err);
+  DAW_TEST_ASSERT(p && p->n_tracks == 3, "read (%s)", p ? "" : err);
+  if (!p) {
+    return;
+  }
+  const DAW_TRACK *k = p->tracks[0], *rv = p->tracks[1], *dl = p->tracks[2];
+  DAW_TEST_ASSERT(!strcmp(k->name, "Keys") && rv->kind == DAW_TRACK_RETURN &&
+                      !strcmp(rv->name, "Verb") && dl->kind == DAW_TRACK_RETURN,
+                  "the effect tracks returns, after Keys though the file "
+                  "has Verb first");
+  DAW_TEST_ASSERT(near(k->chain.mixer.send[0], 0.5, 1e-4) &&
+                      near(k->chain.mixer.send[1], 0.25, 1e-6) &&
+                      near(rv->chain.mixer.send[1], 0.5, 1e-6) &&
+                      dl->chain.mixer.send[0] == 0.0f,
+                  "Keys -6 dB into Verb, 0.25 into Delay; Verb into Delay; "
+                  "Delay's back into Verb dropped");
+  DAW_TEST_ASSERT(!rv->chain.pre && !dl->chain.pre &&
+                      strstr(report, "pre and post sends into one return") &&
+                      strstr(report, "to itself or one before it"),
+                  "Delay post (its first send, Verb's), the mix and the "
+                  "loop reported");
   daw_project_free(p);
   free(report);
 }
@@ -720,6 +768,7 @@ static void test_import(void) {
 }
 
 int main(void) {
+  test_returns();
   if (!mkdtemp(dir)) {
     return 1;
   }

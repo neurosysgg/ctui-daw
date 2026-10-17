@@ -56,6 +56,7 @@ typedef enum {
   CMD_PREVIEW,
   CMD_RECORD,
   CMD_MIXER,
+  CMD_SEND,
 } CMD_KIND;
 
 typedef struct {
@@ -64,7 +65,7 @@ typedef struct {
   SONG *song;
   int64_t a, b;      /* CMD_LOCATE's tick, CMD_LOOP's range */
   uint32_t track_id; /* CMD_NOTE's, CMD_MIXER's; CMD_PARAM's device id */
-  uint32_t index;    /* CMD_PARAM's */
+  uint32_t index;    /* CMD_PARAM's; CMD_SEND's return */
   float value;       /* CMD_PARAM's; CMD_MIXER's volume */
   float pan;         /* CMD_MIXER's */
   DAW_NOTE_EVENT ev;
@@ -327,6 +328,12 @@ int daw_engine_mixer(DAW_ENGINE *e, uint32_t track_id, float volume,
                        .track_id = track_id,
                        .value = volume,
                        .pan = pan});
+}
+
+int daw_engine_send(DAW_ENGINE *e, uint32_t track_id, uint32_t k, float gain) {
+  return send(
+      e,
+      (CMD){.kind = CMD_SEND, .track_id = track_id, .index = k, .value = gain});
 }
 
 int daw_engine_state(DAW_ENGINE *e, DAW_ENGINE_STATE *st) {
@@ -655,6 +662,11 @@ static void commands(DAW_ENGINE *e) {
     case CMD_MIXER:
       if (e->song) {
         daw_plan_mixer(e->song->plan, c->track_id, c->value, c->pan);
+      }
+      break;
+    case CMD_SEND:
+      if (e->song) {
+        daw_plan_send(e->song->plan, c->track_id, c->index, c->value);
       }
       break;
     case CMD_NOTE: {

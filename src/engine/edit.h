@@ -78,6 +78,10 @@ int daw_edit_remove(DAW_HISTORY *h, DAW_CHAIN *c, size_t at);
 DAW_DEVICE *daw_edit_group(DAW_HISTORY *h, DAW_CHAIN *c, size_t at);
 /* the rack's chain at index at, just added, recorded */
 int daw_edit_chain_added(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at);
+/* a rack's return at index at (d5b), just added, recorded; taken out
+ * (the sends into it are the caller's to move) */
+int daw_edit_return_added(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at);
+int daw_edit_return_remove(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at);
 /* the project's track at index at, just added, recorded */
 int daw_edit_track_added(DAW_HISTORY *h, size_t at);
 /* the track at index at taken out (not a group with tracks in it) */

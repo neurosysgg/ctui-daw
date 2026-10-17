@@ -22,13 +22,14 @@ typedef enum {
 } OP_KIND;
 
 /* OP_MIX's, OP_SCALE's and OP_METER's gains: (gl, gr), or a fader's
- * live ones (GAIN, by index) */
+ * live ones (GAIN, by index) -- times a second's (a post-fader send: the
+ * send's and the fader's) */
 typedef struct {
   OP_KIND kind;
   uint32_t dst, src;
   uint32_t inst; /* OP_DEVICE's instance, OP_METER's meter */
   float gl, gr;
-  uint32_t gain; /* 1 + a GAIN's index; 0: gl, gr */
+  uint32_t gain, gain2; /* 1 + a GAIN's index; 0: gl, gr / none */
 } OP;
 
 /* a track's or the master's fader and pan, live (d5a): the gains its
@@ -37,6 +38,7 @@ typedef struct {
 #define GLIDE_MS 20
 typedef struct {
   uint32_t track_id; /* 0 the master */
+  uint32_t which;    /* 0 its fader and pan, 1 + k its send k (d5b) */
   UDSP_SMOOTH l, r;
   float *ramp; /* DAW_MAX_BLOCK * 2 */
   int moving;  /* this process's: ramp holds its gains */
@@ -170,6 +172,7 @@ struct DAW_PLAN {
   GAIN *gains;
   size_t n_gains, cap_gains;
   float *ramps;
+  float *ramp2; /* two gliding gains' products: DAW_MAX_BLOCK * 2 */
   /* the inputs' frames for the next process (daw_plan_inputs), and each
    * track's input peaks (left, right) since the last reset */
   const float *in[DAW_PLAN_INPUTS];
@@ -205,6 +208,10 @@ typedef struct {
   USE *uses;
   size_t n_uses, cap_uses;
   uint32_t zero;
+  /* the return tracks' inputs (d5b): a buffer each the whole process,
+   * the sends summed into it; their tracks' first index */
+  uint32_t ret_in[DAW_SENDS];
+  int n_ret, first_ret;
 } BUILD;
 
 typedef struct {
@@ -264,12 +271,14 @@ static void mix_gains(const DAW_MIXER *m, float *gl, float *gr) {
   pan_gains(m->volume, m->pan, gl, gr);
 }
 
-/* track_id's live gains (0: the master's), m's values to start from:
- * 1 + its index (OP.gain), made the first time */
-static uint32_t gain_of(BUILD *b, uint32_t track_id, const DAW_MIXER *m) {
+/* track_id's live gains (0: the master's) -- its fader's (which 0, from
+ * m's volume and pan), or its send k's (which 1 + k) -- : 1 + its index
+ * (OP.gain), made the first time */
+static uint32_t gain_of(BUILD *b, uint32_t track_id, uint32_t which,
+                        const DAW_MIXER *m) {
   DAW_PLAN *pl = b->pl;
   for (size_t i = 0; i < pl->n_gains; i++) {
-    if (pl->gains[i].track_id == track_id) {
+    if (pl->gains[i].track_id == track_id && pl->gains[i].which == which) {
       return 1 + (uint32_t)i;
     }
   }
@@ -278,10 +287,14 @@ static uint32_t gain_of(BUILD *b, uint32_t track_id, const DAW_MIXER *m) {
     return 0;
   }
   float gl, gr;
-  mix_gains(m, &gl, &gr);
+  if (which) {
+    gl = gr = m->send[which - 1];
+  } else {
+    mix_gains(m, &gl, &gr);
+  }
   const uint32_t glide = b->p->rate * GLIDE_MS / 1000;
   GAIN *g = &pl->gains[pl->n_gains];
-  *g = (GAIN){.track_id = track_id};
+  *g = (GAIN){.track_id = track_id, .which = which};
   udsp_smooth_init(&g->l, gl, glide);
   udsp_smooth_init(&g->r, gr, glide);
   return 1 + (uint32_t)pl->n_gains++;
@@ -485,6 +498,13 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
     emit(b, (OP){.kind = OP_COPY, .dst = in, .src = buf});
   }
   emit(b, (OP){.kind = OP_CLEAR, .dst = buf});
+  /* its returns' inputs (a drum rack's, d5b), its chains' sends summed */
+  uint32_t rin[DAW_SENDS];
+  const size_t n_ret = d->n_returns < DAW_SENDS ? d->n_returns : DAW_SENDS;
+  for (size_t k = 0; k < n_ret; k++) {
+    rin[k] = buf_take(b);
+    emit(b, (OP){.kind = OP_CLEAR, .dst = rin[k]});
+  }
   for (size_t i = 0; i < d->n_chains; i++) {
     if (!chain_plays(d, i)) {
       continue;
@@ -499,7 +519,33 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
     build_chain(b, c, cb, track, zone_meet(b, d, z, c));
     float gl, gr;
     mix_gains(&c->mixer, &gl, &gr);
+    for (size_t k = 0; k < n_ret; k++) {
+      const float s = c->mixer.send[k];
+      if (s > 0.0f) {
+        const int pre = d->returns[k]->pre;
+        emit(b, (OP){.kind = OP_MIX,
+                     .dst = rin[k],
+                     .src = cb,
+                     .gl = pre ? s : gl * s,
+                     .gr = pre ? s : gr * s});
+      }
+    }
     emit(b, (OP){.kind = OP_MIX, .dst = buf, .src = cb, .gl = gl, .gr = gr});
+    buf_give(b);
+  }
+  /* the returns after every chain, into the rack's output */
+  for (size_t k = 0; k < n_ret && !b->failed; k++) {
+    const DAW_CHAIN *r = d->returns[k];
+    if (r->mixer.mute) {
+      continue;
+    }
+    build_chain(b, r, rin[k], track, z);
+    float gl, gr;
+    mix_gains(&r->mixer, &gl, &gr);
+    emit(b,
+         (OP){.kind = OP_MIX, .dst = buf, .src = rin[k], .gl = gl, .gr = gr});
+  }
+  for (size_t k = 0; k < n_ret; k++) {
     buf_give(b);
   }
   if (!instrument) {
@@ -554,6 +600,10 @@ static int track_plays(const BUILD *b, int t) {
   const DAW_PROJECT *p = b->p;
   if (p->tracks[t]->chain.mixer.mute) {
     return 0;
+  }
+  if (p->tracks[t]->kind == DAW_TRACK_RETURN &&
+      !p->tracks[t]->chain.mixer.solo) {
+    return 1; /* a solo leaves the returns playing (Ableton's) */
   }
   if (!b->solo_any || solo_below(p, t)) {
     return 1;
@@ -621,12 +671,34 @@ static void build_track(BUILD *b, int i, uint32_t buf) {
   const DAW_TRACK *t = b->p->tracks[i];
   if (t->kind == DAW_TRACK_GROUP) {
     build_children(b, i, buf);
+  } else if (t->kind == DAW_TRACK_RETURN) {
+    emit(b,
+         (OP){.kind = OP_COPY, .dst = buf, .src = b->ret_in[i - b->first_ret]});
   } else if (t->kind == DAW_TRACK_AUDIO) {
     build_audio(b, i, buf);
   } else {
     emit(b, (OP){.kind = OP_CLEAR, .dst = buf});
   }
   build_chain(b, &t->chain, buf, (uint32_t)i, ALL);
+}
+
+/* track i's sends from tb (its devices' output) into the returns: before
+ * its fader into a return that's pre, else through it too; a return's
+ * only into those after it */
+static void track_sends(BUILD *b, int i, uint32_t tb) {
+  const DAW_TRACK *t = b->p->tracks[i];
+  const int own = t->kind == DAW_TRACK_RETURN ? i - b->first_ret : -1;
+  for (int k = own + 1; k < b->n_ret; k++) {
+    if (t->chain.mixer.send[k] <= 0.0f) {
+      continue;
+    }
+    const int pre = b->p->tracks[b->first_ret + k]->chain.pre;
+    emit(b, (OP){.kind = OP_MIX,
+                 .dst = b->ret_in[k],
+                 .src = tb,
+                 .gain = gain_of(b, t->id, 1 + (uint32_t)k, &t->chain.mixer),
+                 .gain2 = pre ? 0 : gain_of(b, t->id, 0, &t->chain.mixer)});
+  }
 }
 
 /* the tracks inside group (-1: the master) summed into buf */
@@ -643,8 +715,9 @@ static void build_children(BUILD *b, int group, uint32_t buf) {
     uint32_t tb = ahead ? b->post_fx[i] : buf_take(b);
     if (!ahead) {
       build_track(b, (int)i, tb);
+      track_sends(b, (int)i, tb);
     }
-    const uint32_t g = gain_of(b, t->id, &t->chain.mixer);
+    const uint32_t g = gain_of(b, t->id, 0, &t->chain.mixer);
     emit(b,
          (OP){.kind = OP_METER, .src = tb, .inst = 1 + (uint32_t)i, .gain = g});
     emit(b, (OP){.kind = OP_MIX, .dst = buf, .src = tb, .gain = g});
@@ -675,8 +748,8 @@ static int inside(const DAW_PROJECT *p, int t, int s) {
 static void collect(BUILD *b, const DAW_CHAIN *c, int owner) {
   for (size_t i = 0; i < c->n_devices; i++) {
     const DAW_DEVICE *d = c->devices[i];
-    for (size_t k = 0; k < d->n_chains; k++) {
-      collect(b, d->chains[k], owner);
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      collect(b, daw_rack_inner(d, k), owner);
     }
     if (d->bypass) {
       continue;
@@ -689,8 +762,8 @@ static void collect(BUILD *b, const DAW_CHAIN *c, int owner) {
       }
       b->zero = 0; /* wanted: numbered below */
       int src = track_by_id(b->p, d->input[k].track);
-      if (src < 0) {
-        continue;
+      if (src < 0 || b->p->tracks[src]->kind == DAW_TRACK_RETURN) {
+        continue; /* a return can't key one: built after every send */
       }
       b->tapped[src] |= (uint8_t)(1u << d->input[k].tap);
       if (!grow(&b->uses, &b->cap_uses, b->n_uses, sizeof(USE))) {
@@ -726,6 +799,9 @@ static void prebuild(BUILD *b, int s) {
     return;
   }
   build_track(b, s, b->post_fx[s]);
+  if (track_plays(b, s)) {
+    track_sends(b, s, b->post_fx[s]);
+  }
   b->state[s] = 2;
   const uint32_t q = b->post_mix[s];
   if (q != BUF_NONE) {
@@ -736,7 +812,7 @@ static void prebuild(BUILD *b, int s) {
       emit(b, (OP){.kind = OP_COPY, .dst = q, .src = b->post_fx[s]});
       emit(b, (OP){.kind = OP_SCALE,
                    .dst = q,
-                   .gain = gain_of(b, t->id, &t->chain.mixer)});
+                   .gain = gain_of(b, t->id, 0, &t->chain.mixer)});
     }
   }
 }
@@ -776,6 +852,11 @@ static int sidechains(BUILD *b) {
     b->post_fx[i] = b->tapped[i] ? next++ : BUF_NONE;
     b->post_mix[i] =
         b->tapped[i] & (1u << DAW_TAP_POST_MIXER) ? next++ : BUF_NONE;
+  }
+  b->first_ret = (int)daw_project_first_return(p);
+  b->n_ret = daw_project_returns(p);
+  for (int k = 0; k < b->n_ret; k++) {
+    b->ret_in[k] = next++;
   }
   b->depth = b->pl->n_bufs = next;
   return !b->failed;
@@ -849,8 +930,8 @@ static int racks_in(const DAW_CHAIN *c, RACK_AT **out, size_t *n, size_t *cap) {
                               : DAW_RACK_MACRO(DAW_MACROS);
       memcpy(ra->r.live, d->params, np * sizeof(float));
     }
-    for (size_t k = 0; k < d->n_chains; k++) {
-      if (!racks_in(d->chains[k], out, n, cap)) {
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      if (!racks_in(daw_rack_inner(d, k), out, n, cap)) {
         return 0;
       }
     }
@@ -972,6 +1053,9 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
     for (size_t i = 0; i < p->n_tracks; i++) {
       b.solo_any |= p->tracks[i]->chain.mixer.solo;
     }
+    for (int k = 0; k < b.n_ret; k++) {
+      emit(&b, (OP){.kind = OP_CLEAR, .dst = b.ret_in[k]});
+    }
     for (size_t i = 0; i < p->n_tracks; i++) {
       if (b.tapped[i]) {
         prebuild(&b, (int)i);
@@ -984,7 +1068,7 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
     /* at 1 the same bits: the fader's live */
     emit(&b, (OP){.kind = OP_SCALE,
                   .dst = master,
-                  .gain = gain_of(&b, 0, &p->master.mixer)});
+                  .gain = gain_of(&b, 0, 0, &p->master.mixer)});
     emit(&b, (OP){.kind = OP_METER, .src = master, .gl = 1.0f, .gr = 1.0f});
   }
   if (!b.failed) {
@@ -994,11 +1078,12 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
     pl->meters = calloc(pl->n_meters * DAW_METER_VALUES, sizeof(float));
     pl->in_meters = calloc(pl->n_in_meters * 2 + 1, sizeof(float));
     pl->ramps = malloc((pl->n_gains + 1) * DAW_MAX_BLOCK * 2 * sizeof(float));
+    pl->ramp2 = malloc(DAW_MAX_BLOCK * 2 * sizeof(float));
     for (size_t i = 0; pl->ramps && i < pl->n_gains; i++) {
       pl->gains[i].ramp = pl->ramps + i * DAW_MAX_BLOCK * 2;
     }
     if (!pl->bufs || !pl->meters || !pl->in_meters || !pl->ramps ||
-        !finish(pl) || !controls(p, pl)) {
+        !pl->ramp2 || !finish(pl) || !controls(p, pl)) {
       fail(&b, "out of memory");
     }
   }
@@ -1059,6 +1144,7 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->ops);
   free(pl->gains);
   free(pl->ramps);
+  free(pl->ramp2);
   free(pl->targets);
   free(pl->bufs);
   free(pl->pending);
@@ -1347,10 +1433,36 @@ static void glide(DAW_PLAN *pl, uint32_t frames) {
   }
 }
 
-/* dst (+)= src through a gliding fader's gains (src == dst: in place) */
+/* g's gains frame by frame: its ramp gliding, else its value */
+static float gain_at(const GAIN *g, int right, uint32_t k) {
+  return g->moving ? g->ramp[right * DAW_MAX_BLOCK + k]
+                   : (right ? g->r.value : g->l.value);
+}
+
+/* the gains an op takes frame by frame while one of its own glides (two:
+ * their products, in ramp2), else NULL */
+static const float *op_ramp(DAW_PLAN *pl, const GAIN *g, const GAIN *g2,
+                            uint32_t frames) {
+  if (!(g && g->moving) && !(g2 && g2->moving)) {
+    return NULL;
+  }
+  if (!g2) {
+    return g->ramp;
+  }
+  for (int ch = 0; ch < 2; ch++) {
+    for (uint32_t k = 0; k < frames; k++) {
+      pl->ramp2[ch * DAW_MAX_BLOCK + k] =
+          gain_at(g, ch, k) * gain_at(g2, ch, k);
+    }
+  }
+  return pl->ramp2;
+}
+
+/* dst (+)= src through gains frame by frame (ramp: left, then right at
+ * DAW_MAX_BLOCK; src == dst: in place) */
 static void ramp_gains(float *dst, const float *src, uint32_t frames,
-                       const GAIN *g, int add) {
-  const float *l = g->ramp, *r = g->ramp + DAW_MAX_BLOCK;
+                       const float *ramp, int add) {
+  const float *l = ramp, *r = ramp + DAW_MAX_BLOCK;
   for (uint32_t k = 0; k < frames; k++) {
     const float a = src[2 * k] * l[k], b = src[2 * k + 1] * r[k];
     dst[2 * k] = add ? dst[2 * k] + a : a;
@@ -1361,11 +1473,23 @@ static void ramp_gains(float *dst, const float *src, uint32_t frames,
 int daw_plan_mixer(DAW_PLAN *pl, uint32_t track_id, float volume, float pan) {
   for (size_t i = 0; i < pl->n_gains; i++) {
     GAIN *g = &pl->gains[i];
-    if (g->track_id == track_id) {
+    if (g->track_id == track_id && g->which == 0) {
       float gl, gr;
       pan_gains(volume, pan, &gl, &gr);
       udsp_smooth_to(&g->l, gl);
       udsp_smooth_to(&g->r, gr);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int daw_plan_send(DAW_PLAN *pl, uint32_t track_id, uint32_t k, float gain) {
+  for (size_t i = 0; i < pl->n_gains; i++) {
+    GAIN *g = &pl->gains[i];
+    if (g->track_id == track_id && g->which == 1 + k) {
+      udsp_smooth_to(&g->l, gain);
+      udsp_smooth_to(&g->r, gain);
       return 1;
     }
   }
@@ -1382,8 +1506,17 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
     float *dst = pl->bufs + op->dst * stride;
     const float *src = pl->bufs + op->src * stride;
     const GAIN *g = op->gain ? &pl->gains[op->gain - 1] : NULL;
-    /* a fader's gains as they are now (gliding: where this process ends) */
-    const float gl = g ? g->l.value : op->gl, gr = g ? g->r.value : op->gr;
+    const GAIN *g2 = op->gain2 ? &pl->gains[op->gain2 - 1] : NULL;
+    /* a fader's gains as they are now (gliding: where this process ends;
+     * the send's too) */
+    float gl = g ? g->l.value : op->gl, gr = g ? g->r.value : op->gr;
+    if (g2) {
+      gl *= g2->l.value;
+      gr *= g2->r.value;
+    }
+    const float *ramp = op->kind == OP_MIX || op->kind == OP_SCALE
+                            ? op_ramp(pl, g, g2, frames)
+                            : NULL;
     switch (op->kind) {
     case OP_CLEAR:
       memset(dst, 0, n * sizeof(float));
@@ -1408,8 +1541,8 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
       break;
     }
     case OP_MIX:
-      if (g && g->moving) {
-        ramp_gains(dst, src, frames, g, 1);
+      if (ramp) {
+        ramp_gains(dst, src, frames, ramp, 1);
       } else if (gl == gr) {
         udsp_mix_add(dst, src, n, gl);
       } else {
@@ -1420,8 +1553,8 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
       }
       break;
     case OP_SCALE:
-      if (g && g->moving) {
-        ramp_gains(dst, dst, frames, g, 0);
+      if (ramp) {
+        ramp_gains(dst, dst, frames, ramp, 0);
       } else {
         udsp_gain_stereo(dst, frames, gl, gr);
       }

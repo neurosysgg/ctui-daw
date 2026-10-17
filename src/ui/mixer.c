@@ -39,14 +39,25 @@ void daw_mix_layout(DAW_MIX_VIEW *v, const DAW_PROJECT *p, int w, int h,
   v->h = h;
   v->n = 0;
   int tracks[DAW_MIX_STRIPS];
-  const int all = daw_mix_tracks(p, tracks, DAW_MIX_STRIPS - 1);
+  int all = daw_mix_tracks(p, tracks, DAW_MIX_STRIPS - 1);
+  /* the returns aren't scrolled: pinned left of the master's */
+  int n_ret = 0;
+  while (n_ret < all &&
+         p->tracks[tracks[all - 1 - n_ret]]->kind == DAW_TRACK_RETURN) {
+    n_ret++;
+  }
+  all -= n_ret;
   v->n_all = all;
-  /* the rows: the pan's three go first when it's short */
+  /* the rows: the pan's three go first when it's short; a send a row
+   * each while the fader keeps three */
   const int pan = h >= DAW_MIX_MIN_H;
+  const int base = (pan ? 4 : 1) + 1 + 3 + 2;
+  v->n_sends = h - base < n_ret ? (h - base > 0 ? h - base : 0) : n_ret;
   v->name_row = h > 0 ? 0 : -1;
   v->pan_row = pan ? 1 : -1;
   v->pan_text_row = pan ? 3 : -1;
-  v->button_row = h > 1 ? (pan ? 4 : 1) : -1;
+  v->send_row = pan ? 4 : 1;
+  v->button_row = h > 1 ? v->send_row + v->n_sends : -1;
   v->vol_row = h > 3 ? h - 1 : -1;
   v->peak_row = h > 4 ? h - 2 : -1;
   v->fader_row = v->button_row + 1;
@@ -55,8 +66,8 @@ void daw_mix_layout(DAW_MIX_VIEW *v, const DAW_PROJECT *p, int w, int h,
     v->fader_row = -1;
     v->fader_h = 0;
   }
-  /* the tracks' room: all but the master's strip */
-  const int room = (w - DAW_MIX_STRIP_W) / DAW_MIX_STRIP_W;
+  /* the tracks' room: all but the returns' and the master's strips */
+  const int room = (w - (1 + n_ret) * DAW_MIX_STRIP_W) / DAW_MIX_STRIP_W;
   const int fit = room < 0 ? 0 : room;
   int at = -1;
   for (int k = 0; k < all; k++) {
@@ -81,11 +92,31 @@ void daw_mix_layout(DAW_MIX_VIEW *v, const DAW_PROJECT *p, int w, int h,
     s->col = (k - v->first) * DAW_MIX_STRIP_W;
     s->depth = depth(p, p->tracks[tracks[k]]);
   }
+  for (int k = 0; k < n_ret; k++) {
+    const int col = w - (1 + n_ret - k) * DAW_MIX_STRIP_W;
+    if (col >= 0) {
+      DAW_MIX_STRIP *s = &v->strip[v->n++];
+      s->track = tracks[all + k];
+      s->col = col;
+      s->depth = 0;
+    }
+  }
   if (w >= DAW_MIX_STRIP_W) {
     DAW_MIX_STRIP *s = &v->strip[v->n++];
     s->track = -1;
     s->col = w - DAW_MIX_STRIP_W;
     s->depth = 0;
+  }
+}
+
+void daw_mix_label(const DAW_PROJECT *p, int i, char *buf, size_t cap) {
+  const int r = daw_return_order(p, i);
+  if (i < 0) {
+    snprintf(buf, cap, "Master");
+  } else if (r >= 0) {
+    snprintf(buf, cap, "%c %s", 'A' + r, p->tracks[i]->name);
+  } else {
+    snprintf(buf, cap, "%s", p->tracks[i]->name);
   }
 }
 
@@ -100,7 +131,7 @@ int daw_mix_strip_of(const DAW_MIX_VIEW *v, int track) {
 
 DAW_MIX_HIT daw_mix_hit(const DAW_MIX_VIEW *v, const DAW_PROJECT *p, int row,
                         int col) {
-  DAW_MIX_HIT hit = {DAW_MIX_HIT_NONE, -1, -1};
+  DAW_MIX_HIT hit = {DAW_MIX_HIT_NONE, -1, -1, -1};
   for (int i = 0; i < v->n; i++) {
     const DAW_MIX_STRIP *s = &v->strip[i];
     const int x = col - s->col;
@@ -115,12 +146,23 @@ DAW_MIX_HIT daw_mix_hit(const DAW_MIX_VIEW *v, const DAW_PROJECT *p, int row,
                                                            : DAW_MIX_HIT_NAME;
     } else if (v->pan_row >= 0 && row >= v->pan_row && row <= v->pan_text_row) {
       hit.kind = DAW_MIX_HIT_PAN;
+    } else if (row >= v->send_row && row < v->send_row + v->n_sends) {
+      /* a send it has: a track's to every return, a return's to those
+       * after it, the master's none */
+      const int k = row - v->send_row;
+      const int own = t ? daw_return_order(p, s->track) : DAW_SENDS;
+      hit.kind = t && k > own ? DAW_MIX_HIT_SEND : DAW_MIX_HIT_STRIP;
+      hit.send = hit.kind == DAW_MIX_HIT_SEND ? k : -1;
     } else if (row == v->button_row && t) {
+      const int ret = t->kind == DAW_TRACK_RETURN;
+      const int armable =
+          t->kind == DAW_TRACK_MIDI || t->kind == DAW_TRACK_AUDIO;
       hit.kind = x == DAW_MIX_MUTE_COL   ? DAW_MIX_HIT_MUTE
                  : x == DAW_MIX_SOLO_COL ? DAW_MIX_HIT_SOLO
-                 : x == DAW_MIX_ARM_COL && t->kind != DAW_TRACK_GROUP
-                     ? DAW_MIX_HIT_ARM
-                     : DAW_MIX_HIT_STRIP;
+                 : ret && x >= DAW_MIX_ARM_COL && x < DAW_MIX_ARM_COL + 3
+                     ? DAW_MIX_HIT_PRE
+                 : x == DAW_MIX_ARM_COL && armable ? DAW_MIX_HIT_ARM
+                                                   : DAW_MIX_HIT_STRIP;
     } else if (v->fader_h > 0 && row >= v->fader_row &&
                row < v->fader_row + v->fader_h) {
       hit.kind = x >= DAW_MIX_FADER_COL && x < DAW_MIX_FADER_COL + 2

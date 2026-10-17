@@ -454,7 +454,51 @@ static void test_takes(void) {
   daw_project_free(q);
 }
 
+/* d5b: return tracks, sends, pre, a drum rack's returns */
+static void test_returns(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *k = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *drum = daw_chain_add(&k->chain, DAW_DRUM_RACK);
+  DAW_CHAIN *pad = daw_rack_add_chain(drum, "Kick");
+  DAW_CHAIN *room = daw_rack_add_return(drum, "Room");
+  daw_chain_add(room, "udsp.clip");
+  pad->mixer.send[0] = 0.25f;
+  room->pre = 1;
+  DAW_TRACK *a = daw_track_add(p, "Verb", DAW_TRACK_RETURN, -1);
+  daw_track_add(p, "Delay", DAW_TRACK_RETURN, -1);
+  a->chain.pre = 1;
+  a->chain.mixer.send[1] = 0.5f;
+  k->chain.mixer.send[1] = 0.125f;
+  char warn[256] = "";
+  char *text = text_of(p, "/tmp");
+  DAW_PROJECT *q = text ? parse(text, "/tmp", warn, sizeof warn) : NULL;
+  const DAW_TRACK *qk = q ? q->tracks[0] : NULL;
+  const DAW_DEVICE *qd =
+      qk && qk->chain.n_devices ? qk->chain.devices[0] : NULL;
+  DAW_TEST_ASSERT(
+      q && q->n_tracks == 3 && q->tracks[1]->kind == DAW_TRACK_RETURN &&
+          q->tracks[1]->chain.pre && !q->tracks[2]->chain.pre &&
+          q->tracks[1]->chain.mixer.send[1] == 0.5f &&
+          qk->chain.mixer.send[0] == 0.0f && qk->chain.mixer.send[1] == 0.125f,
+      "the returns back, pre, the sends");
+  DAW_TEST_ASSERT(qd && qd->n_returns == 1 &&
+                      !strcmp(qd->returns[0]->name, "Room") &&
+                      qd->returns[0]->pre && qd->returns[0]->n_devices == 1 &&
+                      qd->chains[0]->mixer.send[0] == 0.25f,
+                  "the drum rack's return, its device, the pad's send");
+  char *again = q ? text_of(q, "/tmp") : NULL;
+  DAW_TEST_ASSERT(again && !strcmp(again, text), "the same text again");
+  DAW_TEST_ASSERT(text && !strstr(strstr(text, "\"Delay\""), "\"sends\"") &&
+                      !strstr(strstr(text, "\"Delay\""), "\"pre\""),
+                  "a chain with none says nothing of them");
+  free(text);
+  free(again);
+  daw_project_free(p);
+  daw_project_free(q);
+}
+
 int main(void) {
+  test_returns();
   test_inputs();
   test_takes();
   test_audio();

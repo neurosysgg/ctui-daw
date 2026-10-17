@@ -49,9 +49,11 @@ static const ITEM MIXER[] = {
     {"↑ ↓", "Volume up / down (shift: finer)"},
     {"PgUp PgDn", "... ten steps"},
     {"alt+← →", "Pan left / right"},
-    {"Enter", "Type the volume in dB"},
-    {"Del  shift+Del", "Volume to 0 dB / the pan to the centre"},
-    {"drag  wheel", "A fader or a pan (shift: finer)"},
+    {"alt+↑ ↓", "Pick what ↑ ↓ move: the volume, the pan, a send"},
+    {"Enter", "Type its value (dB; the pan -1 .. 1)"},
+    {"Del  shift+Del", "It to its default (0 dB, a send off) / pan centred"},
+    {"drag  wheel", "A fader, a pan or a send (shift: finer)"},
+    {"shift+P  click", "A return's sends taken pre / post fader"},
     {"click M S ●", "Mute, solo, arm (ctrl: arm another too)"},
     {"click the peak", "Its number cleared (the loudest since)"},
     {"click ▾", "Fold / unfold a group's strips"},
@@ -87,6 +89,7 @@ static const ITEM AUDIO[] = {
 static const ITEM ARRANGE_TRACKS[] = {
     {"ctrl+T", "A new audio track after the selected one"},
     {"ctrl+shift+T", "A new MIDI track after the selected one"},
+    {"ctrl+alt+T", "A new return track (A, B, ...: after them all)"},
     {"ctrl+G", "The tracks selected into a group"},
     {"Enter  click ▾", "Fold / unfold a group"},
     {"ctrl+R", "Rename the track"},
@@ -140,6 +143,8 @@ static const ITEM TRACKS[] = {
     {"click ●", "A device on / off"},
     {"click", "A rack's chain: show it, its M / S"},
     {"click a pad", "Show it and hear it (an empty one: load onto it)"},
+    {"ctrl+alt+T", "A drum rack's return (under its pads; click: shown)"},
+    {"ctrl+Del", "The drum rack's return shown, deleted"},
 };
 
 static const ITEM BROWSER[] = {

@@ -15,8 +15,8 @@ static DAW_DEVICE *rack_of(DAW_CHAIN *c, uint32_t id, DAW_DEVICE *around,
       *found = 1;
       return around;
     }
-    for (size_t k = 0; k < d->n_chains; k++) {
-      DAW_DEVICE *r = rack_of(d->chains[k], id, d, found);
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      DAW_DEVICE *r = rack_of(daw_rack_inner(d, k), id, d, found);
       if (*found) {
         return r;
       }

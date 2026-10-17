@@ -468,18 +468,18 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
     return;
   }
   const int ind = s->lanes[lane_k].depth * 2;
-  char name[128];
+  char label[128], name[144];
+  daw_mix_label(s->p, i, label, sizeof label);
   snprintf(name, sizeof name, "%s%s",
-           t->kind == DAW_TRACK_GROUP ? (t->folded ? "▸ " : "▾ ") : "",
-           t->name);
+           t->kind == DAW_TRACK_GROUP ? (t->folded ? "▸ " : "▾ ") : "", label);
   daw_screen_put_cut(s, c, row, x + 1 + ind, name, TRACKS_W - 13 - ind, st);
   /* armed, the meter shows what comes in (Ableton's) */
   daw_screen_meter(s, c, row, x + TRACKS_W - 11,
                    t->arm && t->input.source
                        ? daw_engine_input_meter(s->e, (size_t)i)
                        : daw_engine_meter(s->e, 1 + (size_t)i));
-  if (t->kind != DAW_TRACK_GROUP && s->view.lane_h > 1 &&
-      row + 1 < s->lane_row + s->lane_rows) {
+  if ((t->kind == DAW_TRACK_MIDI || t->kind == DAW_TRACK_AUDIO) &&
+      s->view.lane_h > 1 && row + 1 < s->lane_row + s->lane_rows) {
     daw_screen_input_row(s, c, row + 1, x + 1 + ind, TRACKS_W - 2 - ind, t, st);
   }
   daw_screen_put(s, c, row, x + TRACKS_W - 4, "M",
@@ -944,10 +944,31 @@ static void arm_selected(SCREEN *s) {
     s->p->tracks[k]->arm = 0;
   }
   for (int i = first; i <= last; i++) {
-    if (s->p->tracks[i]->kind != DAW_TRACK_GROUP) {
+    if (s->p->tracks[i]->kind == DAW_TRACK_MIDI ||
+        s->p->tracks[i]->kind == DAW_TRACK_AUDIO) {
       daw_screen_arm(s, i, 1);
     }
   }
+}
+
+static void new_return(SCREEN *s) {
+  daw_screen_edit(s, "Insert return track");
+  const int at = daw_arr_return_new(s->h, s->p);
+  if (at < 0) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "%d return tracks at most.", DAW_SENDS);
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+  s->anchor = -1;
+  daw_screen_select_track(s, at);
+  s->reveal = 1;
+  snprintf(s->msg, sizeof s->msg,
+           "%c %s: a adds an effect; the tracks' sends %c feed it (Tab: the "
+           "Mixer).",
+           'A' + daw_return_order(s->p, at), s->p->tracks[at]->name,
+           'A' + daw_return_order(s->p, at));
 }
 
 static void new_track(SCREEN *s, DAW_TRACK_KIND kind) {
@@ -1182,8 +1203,12 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       new_clip(s);
     }
     return 1;
-  case 0x14: /* ctrl+T, ctrl+shift+T */
-    new_track(s, shift ? DAW_TRACK_MIDI : DAW_TRACK_AUDIO);
+  case 0x14: /* ctrl+T, ctrl+shift+T; ctrl+alt+T a return (Ableton's) */
+    if (k->mods & CTUI_MOD_ALT) {
+      new_return(s);
+    } else {
+      new_track(s, shift ? DAW_TRACK_MIDI : DAW_TRACK_AUDIO);
+    }
     return 1;
   case 0x07: /* ctrl+G */
     group(s);

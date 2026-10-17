@@ -88,8 +88,9 @@ void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
  * notes whatever's selected */
 void daw_screen_arm(SCREEN *s, int i, int several) {
   DAW_TRACK *t = s->p->tracks[i];
-  if (t->kind == DAW_TRACK_GROUP) {
-    snprintf(s->msg, sizeof s->msg, "A group has no input.");
+  if (t->kind == DAW_TRACK_GROUP || t->kind == DAW_TRACK_RETURN) {
+    snprintf(s->msg, sizeof s->msg, "A %s has no input.",
+             t->kind == DAW_TRACK_GROUP ? "group" : "return track");
     return;
   }
   const int arm = !t->arm;

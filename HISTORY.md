@@ -4,6 +4,70 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 18 (2026-10-17) [ctui-wm 235]: d5a committed; d5b, returns and sends
+
+The user tried d5a; committed (ccdc41a). d5b built; the user tried it, committed. On d5's call 2
+(Ableton's return tracks, a send per track to each, pre / post per
+return, a return only into those after it; a drum rack's own returns):
+
+- **The model** (`model.h/.c`): `DAW_TRACK_RETURN`, kept after every
+  other track (`daw_track_add` puts other kinds before them,
+  `daw_track_attach` refuses otherwise; twelve at most, never in a
+  group); `daw_project_first_return` / `_returns`, `daw_return_order` /
+  `_track`. `DAW_MIXER.send[DAW_SENDS]` (linear gains by return order --
+  a fixed array, so an undo touch covers it), `DAW_CHAIN.pre` (a
+  return's: its sends taken before the senders' faders). A drum rack's
+  `returns` (`daw_rack_add_return` / `_detach_` / `_attach_return`); every
+  walk over a rack's insides goes through its chains then its returns
+  (`daw_rack_inner_n` / `daw_rack_inner`: by id, prune, macros' paths,
+  learn, touch).
+- **The plan** (`plan.c`): a buffer per return, cleared first; a
+  track's sends mixed into them where it's built (sidechain-tapped ones
+  where they're built ahead), post-fader as the fader's gains times the
+  send's (`OP.gain2`, frame by frame while either glides -- `ramp2`); a
+  return's input copied in, its own sends only forward. A solo leaves
+  the returns playing (Ableton's), a mute silences a track's sends; a
+  return can't key a sidechain. A rack's returns summed into its output
+  after its chains, the pads' sends at build-time gains.
+  `daw_plan_send` / `daw_engine_send` move a send live (one off at build
+  needs a new song: the screen builds one then).
+- **Saved** (`devjson.c`, `project.c`): a chain's `"sends"` (to the last
+  one on) and `"pre"`; kind `"return"`; a rack's `"returns"`.
+- **Edits** (`arrange.c`, `edit.c`): `daw_arr_return_new`; deleting a
+  return moves every track's sends after it down one (one undo);
+  `STEP_RETURN` and `daw_edit_return_added` / `_remove` for a rack's.
+  Grouping refuses returns, a new track after one goes before them.
+- **`.dawproject`** (`dawproject.c`): an `effect` channel in the master
+  is a return; the `Send`s read once every track is there (by pointer:
+  a later track moves the returns), dB or linear, `Enable` off skipped;
+  a return's Pre from its first send (a mix reported), a send backwards
+  or to anything else reported and dropped.
+- **The Mixer** (`ui/mixer.c`, `screen/mixer_view.c`): the returns'
+  strips pinned between the tracks and the master; a send a row (its
+  letter, a slider) under the pan, as many as leave the fader three
+  rows; a return's Pre / Pst where a track arms (click, shift+P);
+  labels "A Verb". The keys' control picked by alt+↑ ↓ (volume, pan,
+  the sends) for ↑ ↓, PgUp PgDn, Del, Enter (its value typed); a click
+  on a send picks and drags it, the wheel steps it.
+- **The devices** (`layout.c`, `chain_view.c`): the track's Mixer panel
+  has a knob a send ("send A"); a drum rack lists its returns under its
+  pads (click: shown; its Pst / Pre at the end switches), the pad or
+  return shown gets a Mixer panel after its devices (a pad's: volume,
+  pan, sends to the rack's returns). ctrl+alt+T makes a return (the
+  Arrangement: a track; the devices: the drum rack's), ctrl+Del deletes
+  the rack's return shown.
+- **Checked**: plan_test (post, pre, solo, mute, A into B with no loop,
+  the twelve-return limit and the order, a rack's return, a send moved
+  live under rt_guard), arrange_test (made, deleted with the sends
+  moved, undone to the byte), project_test (round trip), ui_test (the
+  strips, sends' rows and hits, labels; a drum rack's returns, the
+  inner Mixer panel and its send knobs), dawproject_test (Bitwig's
+  effect tracks and sends). Screens cases "returns" and "drumret"
+  (identical twice), the others identical to HEAD but the help's new
+  line. `make fuzz-dawproject` 3 minutes (779k runs) with a returns
+  seed; SAN=1, TSAN=1, boundary. In kitty in a headless sway: two
+  returns metering what's sent, the sliders drawn.
+
 ## Session 17 (2026-10-17) [ctui-wm 235]: d5's calls; d5a, the Mixer
 
 d5's calls asked first (ctui-wm's notes/daw.md "d5: the calls"; the

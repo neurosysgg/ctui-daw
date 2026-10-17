@@ -160,10 +160,18 @@ typedef struct {
   unsigned n;
 } REPORT_LINE;
 
+/* a track (or its channel) by its XML id: by pointer, a track made
+ * later moving the returns along (d5b); NULL the master */
 typedef struct {
   char *xml_id;
-  int track; /* index, -1 the master */
+  const DAW_TRACK *track;
 } TRACK_ID;
+
+/* a track whose channel's sends are read once every track is there */
+typedef struct {
+  DAW_TRACK *t;
+  int channel;
+} SENDER;
 
 typedef struct {
   TREE t;
@@ -173,8 +181,11 @@ typedef struct {
   size_t n_lines, cap_lines;
   TRACK_ID *ids;
   size_t n_ids, cap_ids;
-  int64_t end; /* the last clip's end, ticks */
-  int failed;  /* out of memory */
+  SENDER *senders;
+  size_t n_senders, cap_senders;
+  int ret_type[DAW_SENDS]; /* a return's sends so far: 0 none, 1 post, 2 pre */
+  int64_t end;             /* the last clip's end, ticks */
+  int failed;              /* out of memory */
 } CTX;
 
 static int grow(void *arr, size_t *cap, size_t n, size_t elem) {
@@ -669,7 +680,7 @@ static void devices(CTX *c, DAW_CHAIN *ch, int parent, DAW_TRACK_KIND kind,
 
 /* --- the tracks --------------------------------------------------------- */
 
-static void id_add(CTX *c, const NODE *n, int track) {
+static void id_add(CTX *c, const NODE *n, const DAW_TRACK *track) {
   char id[256];
   if (!attr_str(n, "id", id, sizeof id) || !id[0]) {
     return;
@@ -689,10 +700,62 @@ static void id_add(CTX *c, const NODE *n, int track) {
 static int track_by_id(const CTX *c, const char *id) {
   for (size_t i = 0; i < c->n_ids; i++) {
     if (!strcmp(c->ids[i].xml_id, id)) {
-      return c->ids[i].track;
+      return c->ids[i].track ? daw_track_index(c->p, c->ids[i].track) : -1;
     }
   }
   return -2;
+}
+
+/* one Send of t's: its level into the return it names; its type the
+ * return's Pre / Post (one for all its sends here) */
+static void send(CTX *c, DAW_TRACK *t, int s) {
+  const NODE *n = node(c, s);
+  char dest[256];
+  int e = child(c, s, "Enable");
+  if (e >= 0 && !attr_bool(node(c, e), "value", 1)) {
+    return;
+  }
+  const int k = attr_str(n, "destination", dest, sizeof dest)
+                    ? daw_return_order(c->p, track_by_id(c, dest))
+                    : -1;
+  if (k < 0) {
+    report(c, "sends to something other than a return track: dropped");
+    return;
+  }
+  if (k <= daw_return_order(c->p, daw_track_index(c->p, t))) {
+    report(c, "a return's send to itself or one before it: dropped");
+    return;
+  }
+  double g = 1;
+  int v = child(c, s, "Volume");
+  if (v >= 0) {
+    const NODE *vn = node(c, v);
+    const double x = attr_num(vn, "value", 1);
+    g = attr_is(vn, "unit", "decibel") ? pow(10, x / 20) : (x > 0 ? x : 0);
+  }
+  t->chain.mixer.send[k] = (float)g;
+  DAW_CHAIN *ret = &c->p->tracks[daw_return_track(c->p, k)]->chain;
+  const int pre = attr_is(n, "type", "pre");
+  if (!c->ret_type[k]) {
+    c->ret_type[k] = 1 + pre;
+    ret->pre = pre;
+  } else if (c->ret_type[k] != 1 + pre) {
+    report(c, "pre and post sends into one return: as its first (%s)",
+           ret->pre ? "pre" : "post");
+  }
+}
+
+/* every track's sends, the returns all there */
+static void sends(CTX *c) {
+  for (size_t i = 0; i < c->n_senders; i++) {
+    const int ch = c->senders[i].channel;
+    int ss = child(c, ch, "Sends");
+    FOR_CHILDREN(c, ss >= 0 ? ss : ch, s) {
+      if (is(node(c, s), "Send")) {
+        send(c, c->senders[i].t, s);
+      }
+    }
+  }
 }
 
 static void mixer(CTX *c, DAW_CHAIN *ch, int channel) {
@@ -737,9 +800,9 @@ static void track(CTX *c, int tr, int parent, int *master_seen) {
   if (!strcmp(role, "master") && !nested && !dest && !*master_seen) {
     /* the project's master */
     *master_seen = 1;
-    id_add(c, n, -1);
+    id_add(c, n, NULL);
     if (channel >= 0) {
-      id_add(c, node(c, channel), -1);
+      id_add(c, node(c, channel), NULL);
       mixer(c, &c->p->master, channel);
       devices(c, &c->p->master, channel, DAW_TRACK_AUDIO, "the master");
     }
@@ -751,7 +814,15 @@ static void track(CTX *c, int tr, int parent, int *master_seen) {
                         : !strcmp(content, "tracks") ? DAW_TRACK_GROUP
                                                      : DAW_TRACK_AUDIO;
   if (!strcmp(role, "effect")) {
-    report(c, "return tracks: kept as audio tracks (no sends yet)");
+    /* a return (d5b): in the master, twelve at most */
+    if (!nested && parent < 0 && daw_project_returns(c->p) < DAW_SENDS) {
+      kind = DAW_TRACK_RETURN;
+    } else {
+      report(c,
+             "return tracks inside a group or past %d: kept as audio "
+             "tracks",
+             DAW_SENDS);
+    }
   }
   if (!name[0]) {
     /* unnamed (DawVert's audio tracks): by kind, numbered */
@@ -770,16 +841,16 @@ static void track(CTX *c, int tr, int parent, int *master_seen) {
     return;
   }
   int index = daw_track_index(c->p, t);
-  id_add(c, n, index);
+  id_add(c, n, t);
   if (channel >= 0) {
-    id_add(c, node(c, channel), index);
+    id_add(c, node(c, channel), t);
     mixer(c, &t->chain, channel);
     devices(c, &t->chain, channel, kind, t->name);
-    int sends = child(c, channel, "Sends");
-    if ((sends >= 0 && child(c, sends, "Send") >= 0) ||
-        child(c, channel, "Send") >= 0) {
-      report(c, "sends: not imported (no return buses yet)");
+    if (!grow(&c->senders, &c->cap_senders, c->n_senders, sizeof(SENDER))) {
+      c->failed = 1;
+      return;
     }
+    c->senders[c->n_senders++] = (SENDER){t, channel};
   }
   FOR_CHILDREN(c, tr, i) {
     if (is(node(c, i), "Track")) {
@@ -1264,6 +1335,7 @@ static void ctx_free(CTX *c) {
     free(c->ids[i].xml_id);
   }
   free(c->ids);
+  free(c->senders);
 }
 
 static void overlaps(CTX *c) {
@@ -1318,6 +1390,7 @@ DAW_PROJECT *daw_dawproject_parse(const char *xml, size_t n, uint32_t rate,
       }
     }
   }
+  sends(&c);
   if (arr >= 0) {
     FOR_CHILDREN(&c, arr, i) {
       if (is(node(&c, i), "Lanes")) {

@@ -53,7 +53,13 @@
  *            whole, Take 2's first grid step over it; the lanes hidden
  *   mixer    the same song in the Mixer: faders stepped, a pan, a mute,
  *            the master's volume typed, a fader dragged, a solo clicked,
- *            undone, reset; the help; back to the Arrangement */
+ *            undone, reset; the help; back to the Arrangement
+ *   returns  the same song, two return tracks (ctrl+alt+T): their lanes,
+ *            the Mixer's strips; a send stepped by keys, another
+ *            dragged, a return's Pre; undone; the help
+ *   drumret  the starter project, a drum rack on a new track, two returns
+ *            of its own (ctrl+alt+T in the devices), the first shown, its
+ *            Pre; deleted, undone */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -83,6 +89,8 @@
 #define CTRL_F9 "\x1b[20;5~"
 #define F6 "\x1b[17~"
 #define ALT_RIGHT "\x1b[1;3C"
+#define ALT_DOWN "\x1b[1;3B"
+#define CTRL_ALT_T "\x1b[116;7u"
 /* a key down and up (kitty's, flags 15: the keyboard's releases) */
 #define TAP(code)                                                              \
   K("\x1b[" #code "u"), CTUI_HS_WAIT(150), K("\x1b[" #code ";1:3u")
@@ -256,6 +264,29 @@ static const CTUI_HARNESS_STEP mixer_steps[] = {
     /* the help; Tab: the Arrangement again */
     K("?"), D, K(CTUI_HK_ESC), Q, K(CTUI_HK_TAB), D, BYE};
 
+static const CTUI_HARNESS_STEP returns_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
+    /* two returns (ctrl+alt+T), the Arrangement's lanes; the Mixer */
+    K(CTRL_ALT_T), K(CTRL_ALT_T), D, K(CTUI_HK_TAB), D,
+    /* the first track's send A up (alt+down twice: the pan, then A),
+     * its B by a click and a drag; A's Pre */
+    K(CTUI_HK_HOME), K(ALT_DOWN), K(ALT_DOWN), K(CTUI_HK_PGUP), K(CTUI_HK_PGUP),
+    K(CTUI_HK_PGUP), D, DRAG(4, 9, 4, 4), D, K(CTUI_HK_END), K(CTUI_HK_LEFT),
+    K(CTUI_HK_LEFT), K("P"), D,
+    /* undone: Pre, the drag; the help */
+    K("\x1a"), K("\x1a"), D, K("?"), D, K(CTUI_HK_ESC), Q, BYE};
+
+static const CTUI_HARNESS_STEP drumret_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* a new MIDI track, a drum rack on it (the picker's third) */
+    K(CTRL_SHIFT_T), K("M"), K("a"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER), D,
+    /* the devices: two returns (ctrl+alt+T), the first shown; its Pre */
+    K(F6), K(CTRL_ALT_T), K(CTRL_ALT_T), D, K("\x1b[<0;4;33M\x1b[<0;4;33m"), D,
+    K("\x1b[<0;26;33M\x1b[<0;26;33m"), D,
+    /* A deleted (B now A), undone */
+    K(CTRL_DEL), D, K("\x1a"), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -272,7 +303,9 @@ static const struct {
              {"record", record_steps, 0, 30, 110},
              {"midirec", midirec_steps, 0, 34, 110},
              {"takes", takes_steps, 0, 34, 110},
-             {"mixer", mixer_steps, 1, 40, 110}};
+             {"mixer", mixer_steps, 1, 40, 110},
+             {"returns", returns_steps, 1, 40, 110},
+             {"drumret", drumret_steps, 0, 40, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

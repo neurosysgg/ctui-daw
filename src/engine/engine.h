@@ -98,6 +98,10 @@ int daw_engine_param(DAW_ENGINE *e, uint32_t device_id, uint32_t index,
  * plays (d5a), gliding there from the next cycle without a new song.
  * Set the model's too (the next song is built from it). */
 int daw_engine_mixer(DAW_ENGINE *e, uint32_t track_id, float volume, float pan);
+/* a track's send to return k (d5b; a linear gain) moved while it plays,
+ * gliding there -- only a send that was on when the song was built (one
+ * turned on from off needs a new song). Set the model's too. */
+int daw_engine_send(DAW_ENGINE *e, uint32_t track_id, uint32_t k, float gain);
 /* recording (d4b; capture.h): c's lanes written from their input slots
  * while the transport plays, from the next cycle -- or once it plays,
  * past its count-in -- until it stops or the next call (NULL: no new

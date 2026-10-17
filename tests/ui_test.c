@@ -84,7 +84,7 @@ static void test_layout(void) {
   daw_chain_add(&t->chain, "utrk.voice");
   daw_chain_add(&t->chain, "udsp.svf");
   DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0);
+  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0, 0, 0);
   const DAW_DEVICE_TYPE *voice = t->chain.devices[0]->type;
   DAW_TEST_ASSERT(lo.n_panels == 2 && lo.n_slots == (int)voice->n_params + 3,
                   "two panels, a slot per parameter (%d)", lo.n_slots);
@@ -98,12 +98,12 @@ static void test_layout(void) {
   DAW_TEST_ASSERT(lo.slot[0].row == 1 && lo.slot[0].col == 1 &&
                       lo.slot[1].col == 1 + DAW_UI_SLOT_W,
                   "slots inside the frame, left to right");
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
   DAW_TEST_ASSERT(lo.panel[1].h == 2 + 2 * DAW_UI_SLOT_H &&
                       lo.panel[1].w == 2 + 2 * DAW_UI_SLOT_W &&
                       lo.slot[voice->n_params + 1].row == 1 + DAW_UI_SLOT_H,
                   "two knob rows: the SVF's three in two columns, down first");
-  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0);
+  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0, 0, 0);
   int s = (int)voice->n_params;
   DAW_UI_HIT h = daw_ui_hit(&lo, lo.slot[s].row + 2, lo.slot[s].col + 3);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SLOT && h.index == s && h.panel == 1,
@@ -123,7 +123,7 @@ static void test_layout(void) {
   daw_chain_add(b, "utrk.voice");
   daw_chain_add(b, "udsp.svf");
   daw_chain_add(&r->chain, "udsp.delay");
-  daw_ui_layout(&lo, &r->chain, 1, shown_second, NULL, 0);
+  daw_ui_layout(&lo, &r->chain, 1, shown_second, NULL, 0, 0, 0);
   const DAW_UI_PANEL *rp = &lo.panel[0];
   DAW_TEST_ASSERT(lo.n_panels == 4 && rp->shown == b && rp->chain == 1 &&
                       lo.panel[1].dev == b->devices[0] &&
@@ -156,7 +156,7 @@ static void test_mixer(void) {
   DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
   daw_chain_add(&t->chain, "udsp.svf");
   DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 1);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 1, 0, 0);
   const DAW_UI_PANEL *m = &lo.panel[1];
   DAW_TEST_ASSERT(lo.n_panels == 2 && !m->dev && m->mixer == &t->chain.mixer &&
                       m->col == lo.panel[0].w + 1 && lo.w == m->col + m->w,
@@ -229,7 +229,7 @@ static void test_groups(void) {
   DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
   DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.synth");
   DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
   const DAW_UI_PANEL *pn = &lo.panel[0];
   const DAW_DEVICE_TYPE *ty = d->type;
   int ok = pn->n_groups == (int)ty->n_groups, cols = 0;
@@ -331,7 +331,7 @@ static void test_pads(void) {
   daw_chain_add(daw_rack_add_pad(rack, "snare", 38), "daw.sampler");
   daw_chain_add(daw_rack_add_pad(rack, "open", 46), "daw.sampler");
   static DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
   const DAW_UI_PANEL *pp = &lo.panel[0];
   DAW_TEST_ASSERT(pp->pad_lo == 36 && pp->pad_rows == 4 &&
                       pp->own_w ==
@@ -351,9 +351,76 @@ static void test_pads(void) {
   /* a wider kit: from 32, six rows */
   daw_rack_add_pad(rack, "kick 2", 35);
   daw_rack_add_pad(rack, "splash", 55);
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
   DAW_TEST_ASSERT(lo.panel[0].pad_lo == 32 && lo.panel[0].pad_rows == 6,
                   "35 to 55: from 32 in six rows");
+  daw_project_free(p);
+}
+
+/* d5b: a track's mixer with its sends; a drum rack's returns under its
+ * pads, the pad's or return's mixer inside the rack */
+static int shown_k;
+static int shown_fixed(void *user, const DAW_DEVICE *rack) {
+  (void)user, (void)rack;
+  return shown_k;
+}
+
+static void test_rack_returns(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "drums", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_DRUM_RACK);
+  daw_chain_add(daw_rack_add_pad(rack, "kick", 36), "daw.sampler");
+  daw_rack_add_pad(rack, "snare", 38);
+  daw_chain_add(daw_rack_add_return(rack, "Room"), "udsp.clip");
+  daw_rack_add_return(rack, "Hall");
+  static DAW_UI_LAYOUT lo;
+  shown_k = 0;
+  daw_ui_layout(&lo, &t->chain, 2, shown_fixed, NULL, 1, 0, 3);
+  const DAW_UI_PANEL *pp = &lo.panel[0];
+  /* panels: the rack, the kick's sampler, the kick's mixer, the track's */
+  const DAW_UI_PANEL *pm = &lo.panel[2], *tm = &lo.panel[3];
+  DAW_TEST_ASSERT(lo.n_panels == 4 && pp->h == 2 + 4 * DAW_UI_PAD_H + 2 &&
+                      !pm->dev && pm->mixer == &rack->chains[0]->mixer &&
+                      pm->col > lo.panel[1].col && !tm->dev &&
+                      tm->mixer == &t->chain.mixer,
+                  "the pads and the returns' two rows; the kick's devices, "
+                  "then its mixer inside the rack; the track's after");
+  int sends = 0, tsends = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    sends += sl->panel == 2 && sl->param >= DAW_UI_MIXER_SEND;
+    tsends += sl->panel == 3 && sl->param >= DAW_UI_MIXER_SEND;
+  }
+  DAW_TEST_ASSERT(sends == 2 && tsends == 3,
+                  "the kick's sends to the rack's two returns; the track's "
+                  "to three (%d %d)",
+                  sends, tsends);
+  int last = lo.n_slots - 1;
+  DAW_TEST_ASSERT(lo.slot[last].param == DAW_UI_MIXER_SEND + 2 &&
+                      daw_ui_slot_info(&lo, last) == &daw_ui_send_param &&
+                      daw_ui_slot_value(&lo, last) == -60.0f &&
+                      daw_ui_slot_set(&lo, last, -6.0f) == 2 &&
+                      t->chain.mixer.send[2] > 0.50f &&
+                      t->chain.mixer.send[2] < 0.51f,
+                  "a send's knob: off at -60, -6 dB a gain of 0.501");
+  const int r0 = 1 + 4 * DAW_UI_PAD_H;
+  DAW_UI_HIT h = daw_ui_hit(&lo, r0 + 1, 2);
+  DAW_UI_HIT h2 = daw_ui_hit(&lo, r0, DAW_UI_PADS_X * DAW_UI_PAD_W - 1);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_RETURN && h.index == 1 &&
+                      h2.kind == DAW_UI_HIT_RETURN_PRE && h2.index == 0,
+                  "under the pads: B, A's Pre / Post at the end");
+  shown_k = 2; /* A, past the pads' chains */
+  daw_ui_layout(&lo, &t->chain, 2, shown_fixed, NULL, 0, 0, 0);
+  sends = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    sends += !lo.panel[lo.slot[i].panel].dev &&
+             lo.slot[i].param >= DAW_UI_MIXER_SEND;
+  }
+  DAW_TEST_ASSERT(
+      lo.panel[0].chain == 2 && lo.panel[0].shown == rack->returns[0] &&
+          lo.panel[1].dev == rack->returns[0]->devices[0] &&
+          lo.panel[2].mixer == &rack->returns[0]->mixer && sends == 0,
+      "A shown: its device, its mixer, no sends");
   daw_project_free(p);
 }
 
@@ -543,7 +610,7 @@ static void test_mapping(void) {
                   "refused");
   /* the knobs: the EQ's output is the macro's, the macro moves it */
   static DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
   int s_out = -1, s_macro = -1, s_sel = -1, s_cut = -1;
   for (int i = 0; i < lo.n_slots; i++) {
     const DAW_DEVICE *d = lo.panel[lo.slot[i].panel].dev;
@@ -760,7 +827,66 @@ static void test_mix_view(void) {
   daw_project_free(p);
 }
 
+/* d5b: return strips pinned left of the master's, a send row each,
+ * Pre / Post in the arm's place */
+static void test_mix_returns(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  for (int i = 0; i < 6; i++) {
+    daw_track_add(p, "Synth", DAW_TRACK_MIDI, -1);
+  }
+  daw_track_add(p, "Verb", DAW_TRACK_RETURN, -1);
+  daw_track_add(p, "Delay", DAW_TRACK_RETURN, -1);
+  DAW_MIX_VIEW v = {0};
+  const int W = 6 * DAW_MIX_STRIP_W;
+  daw_mix_layout(&v, p, W, 20, 5);
+  DAW_TEST_ASSERT(v.n_all == 6 && v.n == 6 && v.first == 3 &&
+                      v.strip[3].track == 6 &&
+                      v.strip[3].col == W - 3 * DAW_MIX_STRIP_W &&
+                      v.strip[4].track == 7 && v.strip[5].track == -1,
+                  "three tracks scrolled to the selected, the returns "
+                  "pinned before the master");
+  daw_mix_layout(&v, p, W, 20, 7);
+  DAW_TEST_ASSERT(v.first == 3, "a return selected: no scroll");
+  DAW_TEST_ASSERT(v.send_row == 4 && v.n_sends == 2 && v.button_row == 6 &&
+                      v.fader_row == 7 && v.fader_h == 11,
+                  "a send row a return under the pan, the buttons after");
+  const int xt = v.strip[0].col, xa = v.strip[3].col, xb = v.strip[4].col,
+            xm = v.strip[5].col;
+  DAW_MIX_HIT h = daw_mix_hit(&v, p, 4, xt + 3);
+  DAW_MIX_HIT h2 = daw_mix_hit(&v, p, 5, xt + 3);
+  DAW_TEST_ASSERT(h.kind == DAW_MIX_HIT_SEND && h.send == 0 &&
+                      h2.kind == DAW_MIX_HIT_SEND && h2.send == 1,
+                  "a track's sends: A, B");
+  h = daw_mix_hit(&v, p, 4, xa + 3);
+  h2 = daw_mix_hit(&v, p, 5, xa + 3);
+  DAW_MIX_HIT hb = daw_mix_hit(&v, p, 5, xb + 3);
+  DAW_MIX_HIT hm = daw_mix_hit(&v, p, 4, xm + 3);
+  DAW_TEST_ASSERT(h.kind == DAW_MIX_HIT_STRIP && h2.kind == DAW_MIX_HIT_SEND &&
+                      h2.send == 1 && hb.kind == DAW_MIX_HIT_STRIP &&
+                      hm.kind == DAW_MIX_HIT_STRIP,
+                  "A's only into B; B's none; the master's none");
+  h = daw_mix_hit(&v, p, 6, xa + DAW_MIX_ARM_COL + 2);
+  h2 = daw_mix_hit(&v, p, 6, xt + DAW_MIX_ARM_COL + 2);
+  DAW_TEST_ASSERT(h.kind == DAW_MIX_HIT_PRE && h2.kind == DAW_MIX_HIT_STRIP,
+                  "a return's Pre / Post where a track arms");
+  daw_mix_layout(&v, p, W, 12, 0);
+  DAW_TEST_ASSERT(v.n_sends == 2 && v.fader_h == 3, "the fader keeps three");
+  daw_mix_layout(&v, p, W, 11, 0);
+  DAW_TEST_ASSERT(v.n_sends == 1 && v.button_row == 5,
+                  "shorter: the sends that fit");
+  char a[32], b[32], m[32];
+  daw_mix_label(p, 6, a, sizeof a);
+  daw_mix_label(p, 0, b, sizeof b);
+  daw_mix_label(p, -1, m, sizeof m);
+  DAW_TEST_ASSERT(!strcmp(a, "A Verb") && !strcmp(b, "Synth") &&
+                      !strcmp(m, "Master"),
+                  "labels: %s, %s, %s", a, b, m);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_rack_returns();
+  test_mix_returns();
   test_mix_view();
   test_inputs();
   test_keys();

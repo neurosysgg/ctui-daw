@@ -310,9 +310,10 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   ctui_buf_printf(b, "{\"id\": %" PRIu32 ", \"name\": ", file_track(w, t->id));
   ctui_json_quote(b, t->name);
   ctui_buf_printf(b, ", \"kind\": \"%s\", \"parent\": %d,%s",
-                  t->kind == DAW_TRACK_GROUP   ? "group"
-                  : t->kind == DAW_TRACK_AUDIO ? "audio"
-                                               : "midi",
+                  t->kind == DAW_TRACK_GROUP    ? "group"
+                  : t->kind == DAW_TRACK_AUDIO  ? "audio"
+                  : t->kind == DAW_TRACK_RETURN ? "return"
+                                                : "midi",
                   t->parent, t->folded ? " \"folded\": true," : "");
   if (t->kind == DAW_TRACK_AUDIO) {
     static const char *const MONITOR[] = {"auto", "in", "off"};
@@ -714,9 +715,10 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
     int parent = ctui_json_int(ctui_json_get(tv, "parent"), -1);
     DAW_TRACK *t =
         daw_track_add(p, ctui_json_str(ctui_json_get(tv, "name"), ""),
-                      !strcmp(kind, "group")   ? DAW_TRACK_GROUP
-                      : !strcmp(kind, "audio") ? DAW_TRACK_AUDIO
-                                               : DAW_TRACK_MIDI,
+                      !strcmp(kind, "group")    ? DAW_TRACK_GROUP
+                      : !strcmp(kind, "audio")  ? DAW_TRACK_AUDIO
+                      : !strcmp(kind, "return") ? DAW_TRACK_RETURN
+                                                : DAW_TRACK_MIDI,
                       parent >= 0 && parent < i ? parent : -1);
     if (!t) {
       fail(r, "track %s: its group isn't one before it",

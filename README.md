@@ -323,6 +323,19 @@ click M / S / ● (ctrl: arm another too), ▾ folds a group. A track's or
 the master's fader and pan are heard at once, gliding 20 ms (no new
 song built).
 
+Return tracks (ctrl+alt+T; A, B, ... up to L) sit after every other
+track; in the Mixer their strips are pinned left of the master's. A
+strip has a send a row under its pan (a return's only to the returns
+after it); alt+up / down picks what up / down, PgUp / PgDn, Del and
+Enter work on -- the volume, the pan or a send -- and a click on a send
+drags it. A return's Pst / Pre (a click, or shift+P) takes its sends
+after or before the senders' faders. A solo leaves the returns playing.
+In the devices a track's Mixer panel has a knob a send; a drum rack
+lists returns of its own under its pads (ctrl+alt+T there makes one,
+a click shows it, ctrl+Del deletes the one shown), and the pad or
+return shown has a Mixer panel of its own: volume, pan, the pad's sends
+to the rack's returns.
+
 An audio clip opened (Enter on it, or a double click): left / right
 picks its gain, fade in or fade out, up / down (shift: finer) or the
 wheel changes it, Del puts it back. The browser's Enter on an audio

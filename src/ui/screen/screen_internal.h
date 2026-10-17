@@ -223,6 +223,9 @@ typedef struct {
    * fader or pan dragged (track -1: the master's; what: a
    * DAW_UI_MIXER_* param; where from, the travel's px) */
   int mixer, mix_master;
+  /* the control on the strip with the keys that ↑ ↓ move: a DAW_UI_MIXER_*
+   * param, or DAW_SCREEN_MIX_SEND + k (d5b) */
+  int mix_ctl;
   DAW_MIX_VIEW mix;
   DAW_MIX_HOLD holds[DAW_MIX_STRIPS][2];
   struct {
@@ -306,6 +309,10 @@ void daw_screen_open_picker(SCREEN *s);
 int daw_screen_default_name(const DAW_TRACK *t);
 void daw_screen_group_focused(SCREEN *s);
 void daw_screen_macro_key(SCREEN *s, uint32_t m);
+/* a drum rack's return (d5b): made at the end of the one the keys are
+ * about (ctrl+alt+T), the one shown deleted (ctrl+Del) */
+void daw_screen_rack_return_new(SCREEN *s);
+void daw_screen_rack_return_delete(SCREEN *s);
 void daw_screen_learn_toggle(SCREEN *s);
 void daw_screen_learn_event(SCREEN *s, const DAW_MIDI_EVENT *ev);
 void daw_screen_learn_forget(SCREEN *s);
@@ -396,18 +403,22 @@ void daw_screen_inputs_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 void daw_screen_inputs_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                              int col, int rows, int cols);
 
-/* mixer_view.c: the Mixer (d5a) */
+/* mixer_view.c: the Mixer (d5a); a send's "what" (d5b): this + k */
+#define DAW_SCREEN_MIX_SEND DAW_UI_MIXER_SEND
 void daw_screen_mixer_view(SCREEN *s, CTUI_COMPOSITOR *c);
 int daw_screen_mixer_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                            int col);
 int daw_screen_mixer_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
-/* mixer m's volume or pan (a DAW_UI_MIXER_* param; volume in dB) set,
- * one undo while the gesture lasts; heard at once without a new song
- * when it's a track's or the master's (a rack chain's builds one) */
+/* mixer m's volume or pan (a DAW_UI_MIXER_* param; volume in dB) or
+ * send k (DAW_SCREEN_MIX_SEND + k; dB) set, one undo while the gesture
+ * lasts; heard at once without a new song when it's a track's or the
+ * master's (a rack chain's builds one, as a send turned on does) */
 void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v);
 /* Enter on a volume typed (TYPE_MIXER): set, or the reason in msg */
 void daw_screen_mixer_typed(SCREEN *s);
+/* return track i's sends taken pre / post fader, flipped (a command) */
+void daw_screen_mixer_pre(SCREEN *s, int i);
 
 /* record_view.c: recording (d4b) */
 void daw_screen_record(SCREEN *s);

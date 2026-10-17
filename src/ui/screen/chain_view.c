@@ -189,6 +189,92 @@ static void pads(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
                 st == &s->text ? &s->dim : st, 0);
     }
   }
+  /* its returns (d5b) a row each under the pads: A, B, ... */
+  const int w = DAW_UI_PADS_X * DAW_UI_PAD_W - 1;
+  for (size_t r = 0; r < rack->n_returns; r++) {
+    const DAW_CHAIN *ch = rack->returns[r];
+    const int row = p->row + 1 + p->pad_rows * DAW_UI_PAD_H + (int)r;
+    const int sel = p->chain == (int)(rack->n_chains + r);
+    const CTUI_CELL *st = sel ? &s->sel : ch->mixer.mute ? &s->dim : &s->text;
+    for (int x = 0; x < w; x++) {
+      area_put(s, c, row, p->col + 1 + x, " ", st);
+    }
+    char name[96];
+    snprintf(name, sizeof name, "%s%c %s", sel ? "▸" : " ", (char)('A' + r),
+             ch->name ? ch->name : "Return");
+    area_text(s, c, row, p->col + 1, name, w - 5, st, 0);
+    area_text(s, c, row, p->col + w - 4, ch->pre ? "Pre" : "Pst", 3,
+              ch->pre ? &s->accent : (sel ? st : &s->dim), 0);
+  }
+}
+
+/* the drum rack the devices' keys are about: the one around the focused
+ * knob, else the first shown */
+static DAW_DEVICE *drum_rack(SCREEN *s) {
+  const DAW_UI_PANEL *in =
+      s->focus >= 0 ? &s->lo.panel[s->lo.slot[s->focus].panel] : NULL;
+  DAW_DEVICE *first = NULL, *around = NULL;
+  for (int i = 0; i < s->lo.n_panels; i++) {
+    const DAW_UI_PANEL *p = &s->lo.panel[i];
+    if (!p->pad_rows) {
+      continue;
+    }
+    first = first ? first : p->dev;
+    if (in && in->row >= p->row && in->col >= p->col &&
+        in->col < p->col + p->w) {
+      around = p->dev; /* the innermost: later panels sit inside */
+    }
+  }
+  return around ? around : first;
+}
+
+void daw_screen_rack_return_new(SCREEN *s) {
+  DAW_DEVICE *rack = drum_rack(s);
+  if (!rack) {
+    snprintf(s->msg, sizeof s->msg,
+             "ctrl+alt+T here makes a drum rack's return: none shown.");
+    return;
+  }
+  daw_screen_edit(s, "Create return chain");
+  DAW_CHAIN *c = daw_rack_add_return(rack, "Return");
+  if (!c || !daw_edit_return_added(s->h, rack, rack->n_returns - 1)) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "%d returns at most.", DAW_SENDS);
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_show_chain(s, rack, (int)(rack->n_chains + rack->n_returns - 1));
+  s->focus = -1;
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg,
+           "%c Return: a adds an effect to it; the pads' sends %c feed it.",
+           (char)('A' + rack->n_returns - 1),
+           (char)('A' + rack->n_returns - 1));
+}
+
+void daw_screen_rack_return_delete(SCREEN *s) {
+  DAW_DEVICE *rack = drum_rack(s);
+  const int k = rack ? daw_screen_shown_chain(s, rack) : -1;
+  const int r = k - (rack ? (int)rack->n_chains : 0);
+  if (!rack || r < 0 || r >= (int)rack->n_returns) {
+    snprintf(s->msg, sizeof s->msg, "Show a drum rack's return to delete it.");
+    return;
+  }
+  daw_screen_edit(s, "Delete return chain");
+  /* the pads' sends after it move down one */
+  for (size_t i = 0; i < rack->n_chains; i++) {
+    float *send = rack->chains[i]->mixer.send;
+    daw_edit_touch(s->h, send, sizeof(float) * DAW_SENDS);
+    memmove(&send[r], &send[r + 1],
+            sizeof(float) * (size_t)(DAW_SENDS - 1 - r));
+    send[DAW_SENDS - 1] = 0.0f;
+  }
+  daw_edit_touch_mappings(s->h);
+  daw_edit_return_remove(s->h, rack, (size_t)r);
+  daw_screen_done(s);
+  daw_screen_show_chain(s, rack, 0);
+  s->focus = -1;
+  daw_screen_reinstall(s);
 }
 
 static int bipolar(const DAW_PARAM_INFO *pi) {
@@ -250,8 +336,15 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
       d ? daw_ui_mapping(s->p, d, sl->param, &mn, learned, sizeof learned)
         : DAW_UI_MAP_NONE;
   const int tag_w = mk == DAW_UI_MAP_NONE ? 0 : 2;
-  area_text(s, c, sl->row, sl->col, daw_ui_label(pi), DAW_UI_SLOT_W - tag_w,
-            focus ? &s->sel : (off ? &s->dim : &s->text), 1);
+  /* a mixer's send (d5b): by its return's letter */
+  const int send = !d && sl->param >= DAW_UI_MIXER_SEND
+                       ? (int)sl->param - DAW_UI_MIXER_SEND
+                       : -1;
+  char label[16];
+  snprintf(label, sizeof label, "send %c", 'A' + (send < 0 ? 0 : send));
+  area_text(s, c, sl->row, sl->col, send >= 0 ? label : daw_ui_label(pi),
+            DAW_UI_SLOT_W - tag_w, focus ? &s->sel : (off ? &s->dim : &s->text),
+            1);
   if (mk != DAW_UI_MAP_NONE) {
     char tag[8];
     snprintf(tag, sizeof tag, mk == DAW_UI_MAP_MACRO ? "M%d" : " •", mn);
@@ -301,6 +394,8 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
     /* learning: what each knob answers to */
     snprintf(val, sizeof val, "%s", learned[0] ? learned : "--");
     vs = focus ? &s->sel : learned[0] ? &s->accent : &s->dim;
+  } else if (send >= 0 && daw_screen_slot_value(s, i) <= pi->min) {
+    snprintf(val, sizeof val, "-inf dB");
   } else {
     daw_param_text(pi, daw_screen_slot_value(s, i), val, sizeof val);
   }

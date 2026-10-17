@@ -13,6 +13,7 @@ typedef enum {
   STEP_CLIP,
   STEP_TAKE,
   STEP_GROUP,
+  STEP_RETURN, /* a rack's return chain (d5b) */
 } STEP_KIND;
 
 typedef struct {
@@ -82,6 +83,7 @@ static void free_obj(STEP_KIND kind, void *obj) {
     daw_device_free(obj);
     break;
   case STEP_CHAIN:
+  case STEP_RETURN:
     daw_chain_free(obj);
     break;
   case STEP_TRACK:
@@ -112,6 +114,7 @@ static void step_free(STEP *s, int applied) {
     break;
   case STEP_DEVICE:
   case STEP_CHAIN:
+  case STEP_RETURN:
   case STEP_TRACK:
   case STEP_CLIP:
   case STEP_TAKE:
@@ -159,6 +162,8 @@ static int put(STEP *s) {
     return daw_chain_attach(s->owner, s->at, s->obj);
   case STEP_CHAIN:
     return daw_rack_attach_chain(s->owner, s->at, s->obj);
+  case STEP_RETURN:
+    return daw_rack_attach_return(s->owner, s->at, s->obj);
   case STEP_TRACK:
     return daw_track_attach(s->owner, s->at, s->obj);
   case STEP_CLIP:
@@ -178,6 +183,9 @@ static int take(STEP *s) {
     break;
   case STEP_CHAIN:
     got = daw_rack_detach_chain(s->owner, s->at);
+    break;
+  case STEP_RETURN:
+    got = daw_rack_detach_return(s->owner, s->at);
     break;
   case STEP_TRACK:
     got = daw_track_detach(s->owner, s->at);
@@ -348,8 +356,8 @@ void daw_edit_touch(DAW_HISTORY *h, void *addr, size_t size) {
 
 void daw_edit_touch_params(DAW_HISTORY *h, DAW_DEVICE *d) {
   daw_edit_touch(h, d->params, d->type->n_params * sizeof(*d->params));
-  for (size_t k = 0; k < d->n_chains; k++) {
-    const DAW_CHAIN *c = d->chains[k];
+  for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+    const DAW_CHAIN *c = daw_rack_inner(d, k);
     for (size_t i = 0; i < c->n_devices; i++) {
       daw_edit_touch_params(h, c->devices[i]);
     }
@@ -382,8 +390,8 @@ static void touch_racks(DAW_HISTORY *h, DAW_CHAIN *c) {
       daw_edit_touch_array(h, &d->maps, &d->n_maps, &d->cap_maps,
                            sizeof(*d->maps));
     }
-    for (size_t k = 0; k < d->n_chains; k++) {
-      touch_racks(h, d->chains[k]);
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      touch_racks(h, daw_rack_inner(d, k));
     }
   }
 }
@@ -491,6 +499,30 @@ int daw_edit_chain_added(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at) {
     daw_chain_free(daw_rack_detach_chain(rack, at));
     return 0;
   }
+  return 1;
+}
+
+int daw_edit_return_added(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at) {
+  if (at >= rack->n_returns) {
+    return 0;
+  }
+  if (!structure(h, STEP_RETURN, 1, rack, at, rack->returns[at])) {
+    daw_chain_free(daw_rack_detach_return(rack, at));
+    return 0;
+  }
+  return 1;
+}
+
+int daw_edit_return_remove(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at) {
+  if (at >= rack->n_returns || !h->open) {
+    return 0;
+  }
+  DAW_CHAIN *c = rack->returns[at];
+  if (!structure(h, STEP_RETURN, 0, rack, at, c)) {
+    return 0;
+  }
+  daw_rack_detach_return(rack, at);
+  daw_project_prune(h->p);
   return 1;
 }
 

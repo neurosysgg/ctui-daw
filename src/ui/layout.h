@@ -68,13 +68,20 @@ typedef struct {
 typedef int (*DAW_UI_SHOWN)(void *user, const DAW_DEVICE *rack);
 
 /* with_mixer: the chain's own mixer after its devices, a panel of a
- * volume fader (DAW_UI_MIXER_VOLUME) and a pan knob (DAW_UI_MIXER_PAN) */
+ * volume fader (DAW_UI_MIXER_VOLUME), a pan knob (DAW_UI_MIXER_PAN) and
+ * a knob for each of its sends send_lo .. send_hi - 1 (d5b; a track's
+ * to the project's returns). A drum rack's pad or return shown gets one
+ * too, inside the rack after its devices (a pad's sends to the rack's
+ * returns), and the rack lists its returns under its pads. */
 void daw_ui_layout(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int knob_rows,
-                   DAW_UI_SHOWN shown, void *user, int with_mixer);
+                   DAW_UI_SHOWN shown, void *user, int with_mixer, int send_lo,
+                   int send_hi);
 
-/* a mixer's slots' params: volume in dB (-60 is silence), pan */
-enum { DAW_UI_MIXER_VOLUME, DAW_UI_MIXER_PAN };
+/* a mixer's slots' params: volume in dB (-60 is silence), pan, then send
+ * k as DAW_UI_MIXER_SEND + k (dB, -60 off) */
+enum { DAW_UI_MIXER_VOLUME, DAW_UI_MIXER_PAN, DAW_UI_MIXER_SEND };
 extern const DAW_PARAM_INFO daw_ui_mixer_params[2];
+extern const DAW_PARAM_INFO daw_ui_send_param;
 
 /* what a knob shows: the short name, else the name */
 const char *daw_ui_label(const DAW_PARAM_INFO *p);
@@ -98,7 +105,9 @@ typedef enum {
   DAW_UI_HIT_CHAIN, /* index: a rack's chain, by its name */
   DAW_UI_HIT_MUTE,  /* index: the chain whose M */
   DAW_UI_HIT_SOLO,
-  DAW_UI_HIT_PAD, /* index: a drum rack's pad, by its note */
+  DAW_UI_HIT_PAD,        /* index: a drum rack's pad, by its note */
+  DAW_UI_HIT_RETURN,     /* index: a drum rack's return, under its pads */
+  DAW_UI_HIT_RETURN_PRE, /* index: the same, its Pre / Post at its end */
 } DAW_UI_HIT_KIND;
 
 typedef struct {

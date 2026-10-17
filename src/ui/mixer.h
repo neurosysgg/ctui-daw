@@ -5,11 +5,12 @@
 
 /* The Mixer view (d5a, Ableton's): a strip per track, left to right in
  * the Arrangement's order (a folded group's tracks left out), scrolled
- * to keep the selected one in view; the master's at the right edge,
- * apart. A strip, top to bottom: the name, the pan knob and its value,
- * M S ●, the fader beside the meters (left, right), the held peak, the
- * volume. No drawing: the screen draws it, the suites check it.
- * Coordinates are cells of the view, from its top left. */
+ * to keep the selected one in view; the return tracks' (d5b) and the
+ * master's at the right edge, apart. A strip, top to bottom: the name,
+ * the pan knob and its value, a send a row (A, B, ...), M S ● (a
+ * return's Pre / Post in the arm's place), the fader beside the meters
+ * (left, right), the held peak, the volume. No drawing: the screen draws it,
+ * the suites check it. Coordinates are cells of the view, from its top left. */
 
 #define DAW_MIX_STRIP_W 9 /* a strip's cells, its separator the last */
 #define DAW_MIX_STRIPS 257
@@ -29,9 +30,11 @@ typedef struct {
   DAW_MIX_STRIP strip[DAW_MIX_STRIPS];
   int n;     /* shown, the master's the last */
   int n_all; /* the tracks' strips in all, shown or not */
-  /* a strip's parts by row (-1: no room for it); the fader's height */
+  /* a strip's parts by row (-1: no room for it); the fader's height;
+   * the sends (d5b): a row each from send_row, as many as fit */
   int name_row, pan_row, pan_text_row, button_row, fader_row, fader_h, peak_row,
       vol_row;
+  int send_row, n_sends;
 } DAW_MIX_VIEW;
 
 /* the strips for w x h cells, the selected track (its index) in view */
@@ -61,6 +64,8 @@ typedef enum {
   DAW_MIX_HIT_MUTE,
   DAW_MIX_HIT_SOLO,
   DAW_MIX_HIT_ARM,
+  DAW_MIX_HIT_SEND, /* send: which */
+  DAW_MIX_HIT_PRE,  /* a return's Pre / Post */
   DAW_MIX_HIT_FADER,
   DAW_MIX_HIT_METER,
   DAW_MIX_HIT_PEAK, /* the held peak's number: a click resets it */
@@ -71,6 +76,7 @@ typedef enum {
 typedef struct {
   DAW_MIX_HIT_KIND kind;
   int strip, track; /* track: -1 the master */
+  int send;
 } DAW_MIX_HIT;
 
 DAW_MIX_HIT daw_mix_hit(const DAW_MIX_VIEW *v, const DAW_PROJECT *p, int row,
@@ -92,6 +98,10 @@ void daw_mix_hold(DAW_MIX_HOLD *h, float peak, long long now_ms);
 static inline int daw_mix_clipped(const DAW_MIX_HOLD *h) {
   return h->top >= 1.0f;
 }
+
+/* track i's name as a strip shows it: a return's after its letter ("A
+ * Reverb"), -1 "Master" */
+void daw_mix_label(const DAW_PROJECT *p, int i, char *buf, size_t cap);
 
 /* a pan's text: "C", "37L", "100R" */
 void daw_mix_pan_text(float pan, char *buf, size_t cap);

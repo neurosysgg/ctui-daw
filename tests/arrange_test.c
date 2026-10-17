@@ -818,7 +818,50 @@ static void test_takes(void) {
   daw_project_free(c.p);
 }
 
+/* d5b: return tracks made and deleted (the sends after one moving
+ * down), kept after every other track */
+static void test_returns(void) {
+  CHECK c = {project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_PROJECT *p = c.p;
+  start(&c, "Insert Return Track");
+  int ra = daw_arr_return_new(c.h, p);
+  DAW_TEST_ASSERT(ra == 6 && p->tracks[6]->kind == DAW_TRACK_RETURN,
+                  "a return after everything");
+  check(&c, "a return made");
+  start(&c, "Insert Return Track");
+  int rb = daw_arr_return_new(c.h, p);
+  daw_edit_end(c.h);
+  free(c.before);
+  p->tracks[0]->chain.mixer.send[0] = 0.25f;
+  p->tracks[0]->chain.mixer.send[1] = 0.5f;
+  p->tracks[6]->chain.mixer.send[1] = 0.75f;
+  start(&c, "Insert MIDI Track");
+  int at = daw_arr_track_new(c.h, p, rb, DAW_TRACK_MIDI);
+  DAW_TEST_ASSERT(at == 6 && daw_project_first_return(p) == 7,
+                  "a track made after a return: before the returns");
+  check(&c, "a track before the returns");
+  daw_history_undo(c.h);
+  start(&c, "Group Tracks");
+  DAW_TEST_ASSERT(daw_arr_group(c.h, p, 5, 6) < 0, "a return isn't grouped");
+  daw_edit_end(c.h);
+  free(c.before);
+  start(&c, "Delete Track");
+  int gone = daw_arr_track_delete(c.h, p, 6, 6);
+  DAW_TEST_ASSERT(gone == 1 && daw_project_returns(p) == 1 &&
+                      p->tracks[0]->chain.mixer.send[0] == 0.5f &&
+                      p->tracks[0]->chain.mixer.send[1] == 0.0f &&
+                      p->tracks[6]->chain.mixer.send[0] == 0.0f,
+                  "A gone: the sends to B now B's, A's own gone");
+  check(&c, "a return deleted");
+  DAW_TEST_ASSERT(builds(p), "it builds");
+  free(c.before);
+  daw_history_free(c.h);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_returns();
   test_audio_clips();
   test_takes();
   test_view();

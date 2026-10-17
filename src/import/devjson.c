@@ -55,8 +55,8 @@ static int path_to(const DAW_DEVICE *rack, uint32_t id, int *out, int cap) {
   if (cap < 2) {
     return -1;
   }
-  for (size_t k = 0; k < rack->n_chains; k++) {
-    const DAW_CHAIN *c = rack->chains[k];
+  for (size_t k = 0; k < daw_rack_inner_n(rack); k++) {
+    const DAW_CHAIN *c = daw_rack_inner(rack, k);
     for (size_t i = 0; i < c->n_devices; i++) {
       out[0] = (int)k;
       out[1] = (int)i;
@@ -87,6 +87,24 @@ void daw_devjson_chain(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_CHAIN *c,
   ctui_buf_printf(b, ", \"mute\": %s, \"solo\": %s,",
                   c->mixer.mute ? "true" : "false",
                   c->mixer.solo ? "true" : "false");
+  /* its sends up to the last one on (d5b); a return's pre */
+  int sends = DAW_SENDS;
+  while (sends > 0 && c->mixer.send[sends - 1] == 0.0f) {
+    sends--;
+  }
+  if (sends || c->pre) {
+    indent(b, in + 1);
+  }
+  if (sends) {
+    ctui_buf_printf(b, "\"sends\": [");
+    for (int k = 0; k < sends; k++) {
+      daw_devjson_number(b, c->mixer.send[k]);
+      ctui_buf_printf(b, "%s", k + 1 < sends ? ", " : "],");
+    }
+  }
+  if (c->pre) {
+    ctui_buf_printf(b, "%s\"pre\": true,", sends ? " " : "");
+  }
   indent(b, in + 1);
   ctui_buf_printf(b, "\"keys\": [%u, %u], \"velocity\": [", c->key_lo,
                   c->key_hi);
@@ -176,6 +194,19 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
       indent(b, in + 1);
     }
     ctui_buf_printf(b, "],");
+    if (d->n_returns) { /* a drum rack's returns (d5b) */
+      indent(b, in + 1);
+      ctui_buf_printf(b, "\"returns\": [");
+      for (size_t i = 0; i < d->n_returns; i++) {
+        indent(b, in + 2);
+        daw_devjson_chain(j, b, d->returns[i], in + 2);
+        if (i + 1 < d->n_returns) {
+          ctui_buf_add(b, ",", 1);
+        }
+      }
+      indent(b, in + 1);
+      ctui_buf_printf(b, "],");
+    }
     indent(b, in + 1);
     ctui_buf_printf(b, "\"macros\": [");
     int n_out = 0;
@@ -319,6 +350,14 @@ int daw_devjson_chain_fields(DAW_DEVJSON *r, DAW_CHAIN *ch, const CTUI_JSON *v,
   ch->mixer.pan = num_or(ctui_json_get(v, "pan"), 0.0f);
   ch->mixer.mute = ctui_json_bool(ctui_json_get(v, "mute"), 0);
   ch->mixer.solo = ctui_json_bool(ctui_json_get(v, "solo"), 0);
+  const CTUI_JSON *sends = ctui_json_get(v, "sends");
+  for (int k = 0; sends && sends->type == CTUI_JSON_ARRAY && k < sends->count &&
+                  k < DAW_SENDS;
+       k++) {
+    const float g = num_or(&sends->items[k], 0.0f);
+    ch->mixer.send[k] = g > 0.0f ? g : 0.0f;
+  }
+  ch->pre = ctui_json_bool(ctui_json_get(v, "pre"), 0);
   if (keys && keys->type == CTUI_JSON_ARRAY && keys->count == 2) {
     ch->key_lo = (uint8_t)(ctui_json_int(&keys->items[0], 0) & 127);
     ch->key_hi = (uint8_t)(ctui_json_int(&keys->items[1], 127) & 127);
@@ -353,11 +392,11 @@ static DAW_DEVICE *walk(DAW_DEVICE *rack, const CTUI_JSON *path) {
   for (int i = 0; i < path->count; i += 2) {
     int k = ctui_json_int(&path->items[i], -1);
     int n = ctui_json_int(&path->items[i + 1], -1);
-    if (k < 0 || (size_t)k >= d->n_chains || n < 0 ||
-        (size_t)n >= d->chains[k]->n_devices) {
+    if (k < 0 || (size_t)k >= daw_rack_inner_n(d) || n < 0 ||
+        (size_t)n >= daw_rack_inner(d, (size_t)k)->n_devices) {
       return NULL;
     }
-    d = d->chains[k]->devices[n];
+    d = daw_rack_inner(d, (size_t)k)->devices[n];
   }
   return d;
 }
@@ -406,6 +445,21 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
     const CTUI_JSON *cv = &chains->items[i];
     DAW_CHAIN *ch =
         daw_rack_add_chain(d, ctui_json_str(ctui_json_get(cv, "name"), ""));
+    if (!ch) {
+      return fail(r, "the preset", "out of memory");
+    }
+    if (!daw_devjson_chain_fields(r, ch, cv, depth)) {
+      return NULL;
+    }
+  }
+  const CTUI_JSON *rets = ctui_json_get(v, "returns");
+  for (int i = 0;
+       t->role == DAW_ROLE_RACK && rets && rets->type == CTUI_JSON_ARRAY &&
+       i < rets->count && i < DAW_SENDS;
+       i++) {
+    const CTUI_JSON *cv = &rets->items[i];
+    DAW_CHAIN *ch =
+        daw_rack_add_return(d, ctui_json_str(ctui_json_get(cv, "name"), ""));
     if (!ch) {
       return fail(r, "the preset", "out of memory");
     }

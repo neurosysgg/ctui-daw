@@ -866,13 +866,14 @@ int daw_arr_subtree_end(const DAW_PROJECT *p, int i) {
   return j;
 }
 
-/* a track made at the end moved to index at; 0 if it couldn't be */
+/* a track just made (daw_track_add's place) moved to index at; 0 if it
+ * couldn't be */
 static int place(DAW_PROJECT *p, DAW_TRACK *t, size_t at) {
-  const size_t last = p->n_tracks - 1;
-  if (at == last) {
+  const size_t from = (size_t)daw_track_index(p, t);
+  if (at == from) {
     return 1;
   }
-  daw_track_detach(p, last);
+  daw_track_detach(p, from);
   if (!daw_track_attach(p, at, t)) {
     daw_track_free(t);
     return 0;
@@ -884,6 +885,9 @@ int daw_arr_track_new(DAW_HISTORY *h, DAW_PROJECT *p, int after,
                       DAW_TRACK_KIND kind) {
   const int n = (int)p->n_tracks;
   after = after >= n ? n - 1 : after;
+  /* after a return: after the last other track */
+  const int first = (int)daw_project_first_return(p);
+  after = after >= first ? first - 1 : after;
   const int parent = after >= 0 ? p->tracks[after]->parent : -1;
   const int at = after >= 0 ? daw_arr_subtree_end(p, after) + 1 : 0;
   char name[32];
@@ -904,8 +908,8 @@ int daw_arr_group(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last) {
     first = last;
     last = x;
   }
-  if (first < 0 || last >= (int)p->n_tracks) {
-    return -1;
+  if (first < 0 || last >= (int)daw_project_first_return(p)) {
+    return -1; /* returns aren't grouped */
   }
   const int parent = p->tracks[first]->parent;
   int end = daw_arr_subtree_end(p, last);
@@ -948,7 +952,27 @@ int daw_arr_track_delete(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last) {
   }
   int gone = 0;
   for (int k = end; k >= first; k--) {
+    const int r = daw_return_order(p, k);
+    if (r >= 0) {
+      /* every send after it one return down, its own gone */
+      for (size_t i = 0; i < p->n_tracks; i++) {
+        float *send = p->tracks[i]->chain.mixer.send;
+        daw_edit_touch(h, send, sizeof(float) * DAW_SENDS);
+        memmove(&send[r], &send[r + 1],
+                sizeof(float) * (size_t)(DAW_SENDS - 1 - r));
+        send[DAW_SENDS - 1] = 0.0f;
+      }
+    }
     gone += daw_edit_track_remove(h, (size_t)k);
   }
   return gone;
+}
+
+int daw_arr_return_new(DAW_HISTORY *h, DAW_PROJECT *p) {
+  DAW_TRACK *t = daw_track_add(p, "Return", DAW_TRACK_RETURN, -1);
+  if (!t) {
+    return -1;
+  }
+  const size_t at = p->n_tracks - 1;
+  return daw_edit_track_added(h, at) ? (int)at : -1;
 }

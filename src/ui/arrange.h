@@ -249,8 +249,12 @@ int daw_arr_track_new(DAW_HISTORY *h, DAW_PROJECT *p, int after,
  * siblings or out of memory */
 int daw_arr_group(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last);
 /* tracks first..last taken out, a group with everything inside it: how
- * many went */
+ * many went. A return gone takes its sends with it (those to the returns
+ * after it move down one). */
 int daw_arr_track_delete(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last);
+/* a return track at the end ("Return"): its index, -1 past DAW_SENDS of
+ * them or out of memory */
+int daw_arr_return_new(DAW_HISTORY *h, DAW_PROJECT *p);
 /* the last track inside group i (i itself for a track that isn't one or
  * an empty group) */
 int daw_arr_subtree_end(const DAW_PROJECT *p, int i);

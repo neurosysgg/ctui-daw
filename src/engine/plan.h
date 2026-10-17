@@ -70,6 +70,10 @@ int daw_plan_param(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
  * 0 if it isn't in the plan (muted, not soloed: its next plan has it
  * from the model) */
 int daw_plan_mixer(DAW_PLAN *pl, uint32_t track_id, float volume, float pan);
+/* realtime: a track's send k (d5b; a linear gain) moved while it plays,
+ * gliding there; 0 if the plan has no such send (it was off when the
+ * plan was built: a new one is needed) */
+int daw_plan_send(DAW_PLAN *pl, uint32_t track_id, uint32_t k, float gain);
 /* realtime: a live MIDI event through the project's learned controllers
  * (control.h), their targets' changes queued -- a rack's macro fanned
  * out to its mappings; 1 if one took it (the track's instruments

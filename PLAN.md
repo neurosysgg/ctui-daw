@@ -3,15 +3,14 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 17 = ctui-wm session 235)
+## State (2026-10-17, session 18 = ctui-wm session 235)
 
-d5's calls in (ctui-wm's notes/daw.md "d5: the calls"); d5a committed:
-the Mixer (Tab), live faders and pans (HISTORY.md session 17), on ctui
-09de9c7 (the zoned meter, kitty_col).
+d5a committed (ccdc41a): the Mixer, faders live. d5b committed: return
+tracks and sends, a drum rack's returns (HISTORY.md session 18).
 
 ## Next
 
-**d5b**, returns and sends; then d5c automation, d5d export.
+**d5c**, automation (envelopes, recorded moves); then d5d export.
 
 ## Open
 
@@ -21,8 +20,17 @@ the Mixer (Tab), live faders and pans (HISTORY.md session 17), on ctui
   track); the master's strip is reached by keys past the last track
   (it isn't a track: no devices shown for it); a rack chain's volume
   and pan still build a song; a group's strip doesn't show its tracks
-  as nested beyond the fold; no input / output routing on the strips
-  (d5b's sends go there).
+  as nested beyond the fold; no input / output routing on the strips.
+- Returns and sends (d5b's leftovers): a send turned on from off builds
+  a new song (only one already on moves live); a drum rack's pads'
+  sends and its returns' levels aren't live (rack chains aren't); a
+  return's sends reach only the returns after it (Ableton allows any,
+  off by default); Pre / Post is per return, not per send (a
+  .dawproject's mix reported); the Mixer's strips show as many sends as
+  fit (no scrolling through them); the rack's returns can't be renamed
+  or reordered, nor a project return reordered; macros can map into a
+  rack's returns but a preset's paths into them are untested by a
+  golden.
 
 - Recording (d4b's leftovers): a full ring (the disk 5.5 s behind)
   drops frames, counted and reported, but the take's frames after it
@@ -70,10 +78,11 @@ the Mixer (Tab), live faders and pans (HISTORY.md session 17), on ctui
   phase invert; the sources' list refreshes once a second.
 
 - `.dawproject` (d3e's leftovers): no export (the user's call: import
-  only); automation, sends and return buses, per-note expressions, clip
+  only); automation, per-note expressions, clip
   transpose / formant and a stretch that isn't 1:1 are reported, not
   played (d5, d6+); tempo ramps are stepped; a looped audio clip plays
-  once; the session view (scenes, clip slots) is dropped; a deflated
+  once; the session view (scenes, clip slots) is dropped; return tracks
+  inside a group become audio tracks (sends: d5b); a deflated
   audio member is inflated whole in memory (the ones seen are stored);
   the import runs on the UI thread; a project opened from the browser
   keeps the one it replaced in memory until the screen ends (the

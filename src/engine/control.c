@@ -112,8 +112,8 @@ static DAW_MACRO_MAP *each_rack(DAW_CHAIN *c, RACK_FN fn, uint32_t id,
       *rack = d;
       return m;
     }
-    for (size_t k = 0; k < d->n_chains; k++) {
-      m = each_rack(d->chains[k], fn, id, param, rack);
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      m = each_rack(daw_rack_inner(d, k), fn, id, param, rack);
       if (m) {
         return m;
       }

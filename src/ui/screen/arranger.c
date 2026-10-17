@@ -510,6 +510,29 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
       }
     }
   }
+  /* a take being recorded: its tracks' lanes red from where the pass
+   * began to the playhead, a title row over them */
+  if (s->st.recording) {
+    const int64_t from = daw_tempo_map_tick(&s->p->tempo, s->st.rec_from);
+    int c0 = daw_arr_tick_col(v, from), c1 = daw_arr_tick_col(v, play);
+    c0 = c0 < 0 ? 0 : c0;
+    c1 = c1 >= w ? w - 1 : c1;
+    const CTUI_CELL title = {.fg = CTUI_COLOR_WHITE, .bg = CTUI_COLOR_RED};
+    const CTUI_CELL body = {.fg = CTUI_COLOR_RED};
+    for (int k = 0; k < s->n_lanes; k++) {
+      if (!daw_screen_recording(s, s->p->tracks[s->lanes[k].track]->id)) {
+        continue;
+      }
+      for (int r = 0; r < v->lane_h; r++) {
+        const int y = s->lanes[k].row - v->top + r;
+        const int top = r == 0 && v->lane_h >= 2;
+        for (int x = c0; y >= 0 && y < rows && x <= c1; x++) {
+          glyph(&grid[y * w + x], top ? (x == c0 ? "●" : " ") : "▒",
+                top ? &title : &body);
+        }
+      }
+    }
+  }
   /* the cursor on the selected lane: a bar of the selection's colour
    * while the Arrangement has the keys, a thin mark else */
   const int ks = daw_arr_lane_of(s->lanes, s->n_lanes, s->track);

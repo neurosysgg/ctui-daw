@@ -36,6 +36,7 @@
 #include "import/sfz.h"
 #include "io/audio.h"
 #include "io/driver.h"
+#include "io/recorder.h"
 #include "io/streamer.h"
 #include "ui/arrange.h"
 #include "ui/browser.h"
@@ -44,6 +45,7 @@
 #include "ui/keys.h"
 #include "ui/layout.h"
 #include "ui/mapping.h"
+#include "ui/record.h"
 #include "ui/roll.h"
 
 /* the rows the screen gives each part */
@@ -136,6 +138,14 @@ typedef struct {
   int in_picking, in_sel, in_track;
   DAW_UI_INPUT_CHOICE in_choices[96];
   size_t n_in_choices;
+  /* recording (d4b): the record button, the count-in (0 off, 1 or 2
+   * bars), punch on the loop brace, the manual offset (config.json's
+   * record_offset_ms), the writer and the take it's recording (NULL
+   * none; the recorder's) */
+  int rec, count_in, punch;
+  double rec_offset_ms;
+  DAW_RECORDER *recorder;
+  DAW_TAKE *take;
 
   /* the keys' help ('?'): shown over everything while help is set */
   int help, help_scroll, help_n;
@@ -215,6 +225,7 @@ static inline int daw_screen_left(const SCREEN *s) {
 /* --- screen.c ---------------------------------------------------------- */
 long long daw_screen_now_ms(void);
 CTUI_JSON *daw_screen_read_json(const char *path);
+double daw_screen_config_number(const char *key, double fallback);
 DAW_TRACK *daw_screen_track(SCREEN *s);
 int daw_screen_shown_chain(void *user, const DAW_DEVICE *rack);
 void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain);
@@ -360,5 +371,15 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
 void daw_screen_inputs_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 void daw_screen_inputs_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                              int col, int rows, int cols);
+
+/* record_view.c: recording (d4b) */
+void daw_screen_record(SCREEN *s);
+uint32_t daw_screen_record_play(SCREEN *s);
+void daw_screen_record_stop(SCREEN *s);
+void daw_screen_count_next(SCREEN *s);
+void daw_screen_punch(SCREEN *s);
+void daw_screen_takes(SCREEN *s);
+int daw_screen_recording(const SCREEN *s, uint32_t id);
+int daw_screen_record_bar(SCREEN *s, CTUI_COMPOSITOR *c, int col);
 
 #endif

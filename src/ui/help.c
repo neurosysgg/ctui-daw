@@ -15,7 +15,7 @@ typedef struct {
 static const ITEM TRANSPORT[] = {
     {"Space", "Play from the cursor / stop"},
     {"shift+Space", "Play on from where it stopped"},
-    {"click ▶ ●", "Play / stop, the metronome"},
+    {"click ▶ ● ♩", "Play / stop, record, the metronome"},
     {"click the ruler", "The playhead (and the cursor) there"},
 };
 
@@ -85,6 +85,9 @@ static const ITEM RECORD[] = {
     {"click Auto  ctrl+shift+O", "Monitoring: Auto / In / Off"},
     {"click its input  ctrl+shift+I", "Its input: a source's channel or pair"},
     {"(armed)", "Its meter shows the input"},
+    {"F9  click ●", "Record: the armed tracks (playing: from now)"},
+    {"shift+F9", "Count-in: off / 1 bar / 2 bars"},
+    {"ctrl+F9", "Punch: keep only what's inside the loop brace"},
 };
 
 static const ITEM KEYBOARD[] = {

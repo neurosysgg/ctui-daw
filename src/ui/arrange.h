@@ -200,6 +200,11 @@ DAW_CLIP *daw_arr_new_clip(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
  * audio track */
 DAW_CLIP *daw_arr_new_audio(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                             int64_t start, const DAW_SAMPLE *s);
+/* the same of sample s's frames from offset on, length ticks long (a
+ * take's stretch) */
+DAW_CLIP *daw_arr_new_audio_part(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                                 int64_t start, int64_t length,
+                                 const DAW_SAMPLE *s, int64_t offset);
 /* c taken out */
 int daw_arr_delete(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *c);
 /* the song's length out to every clip's end */

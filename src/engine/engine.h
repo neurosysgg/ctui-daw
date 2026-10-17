@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "capture.h"
 #include "device.h"
 #include "midi.h"
 #include "model.h"
@@ -43,6 +44,10 @@ typedef struct {
   int64_t song_end;    /* frames; 0 without a song */
   uint32_t generation; /* the song playing: daw_engine_install's count */
   uint32_t playing, looping, metronome;
+  /* a capture running (d4b); the count-in's beats left (0: none), and
+   * where the take's pass began on the timeline (frames) */
+  uint32_t recording, counting;
+  int64_t rec_from;
   uint32_t xruns; /* the driver's count */
   float load;     /* the last cycle's processing time over its length */
 } DAW_ENGINE_STATE;
@@ -73,6 +78,10 @@ void daw_engine_collect(DAW_ENGINE *e);
 
 /* the transport; 0 when the command ring is full */
 int daw_engine_play(DAW_ENGINE *e);
+/* the same after a count-in, stopped: bars of the metronome's clicks at
+ * the playhead's tempo (heard whether it's on or not), then on from
+ * there (0: none, daw_engine_play's) */
+int daw_engine_play_count(DAW_ENGINE *e, uint32_t bars);
 int daw_engine_stop(DAW_ENGINE *e); /* every held note off */
 int daw_engine_locate(DAW_ENGINE *e, int64_t tick);
 /* a loop over [start, end) ticks; on = 0 plays straight through */
@@ -85,6 +94,15 @@ int daw_engine_metronome(DAW_ENGINE *e, int on);
  * control.h's daw_control_move, the mappings' targets with it). */
 int daw_engine_param(DAW_ENGINE *e, uint32_t device_id, uint32_t index,
                      float value);
+/* recording (d4b; capture.h): c's lanes written from their input slots
+ * while the transport plays, from the next cycle -- or once it plays,
+ * past its count-in -- until it stops or the next call (NULL: no new
+ * one), then its tail, then c->done set: the UI's again (stopped before
+ * it ran: done then, empty). A capture
+ * already there is done at once when another replaces it (its tail
+ * cut). */
+int daw_engine_record(DAW_ENGINE *e, DAW_CAPTURE *c);
+
 /* a sound played beside the song, the browser's preview: frames
  * (malloc'd, interleaved, 1 or 2 channels) at rate, played once at its
  * own pitch. The engine's from the call (the struct too, malloc'd) until

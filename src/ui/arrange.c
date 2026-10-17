@@ -701,6 +701,26 @@ DAW_CLIP *daw_arr_new_audio(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
   return c;
 }
 
+DAW_CLIP *daw_arr_new_audio_part(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                                 int64_t start, int64_t length,
+                                 const DAW_SAMPLE *s, int64_t offset) {
+  if (t->kind != DAW_TRACK_AUDIO || length < 1 || start < 0 || offset < 0) {
+    return NULL;
+  }
+  DAW_CLIP *c = add_clip(h, t, start, length);
+  if (!c) {
+    return NULL;
+  }
+  c->sample = s;
+  c->offset = offset;
+  c->fade_in = c->fade_out = declick(p);
+  if (!daw_arr_clear(h, p, t, start, start + length, c)) {
+    return NULL;
+  }
+  daw_arr_fit(h, p);
+  return c;
+}
+
 int daw_arr_delete(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *c) {
   const int at = daw_arr_clip_index(t, c);
   return at >= 0 && daw_edit_clip_remove(h, t, (size_t)at);

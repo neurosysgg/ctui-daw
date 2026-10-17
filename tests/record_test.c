@@ -1,0 +1,593 @@
+#define _GNU_SOURCE
+
+#include "daw_test.h"
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "engine/capture.h"
+#include "engine/edit.h"
+#include "engine/engine.h"
+#include "io/driver.h"
+#include "io/latency.h"
+#include "io/recorder.h"
+#include "io/wav.h"
+#include "rt_guard.h"
+#include "ui/arrange.h"
+#include "ui/record.h"
+
+/* Recording (d4b): the capture's ring, the engine writing the armed
+ * tracks' inputs while it plays (a count-in, a loop's passes, a stop's
+ * tail), every frame where it was played -- under rt_guard -- and the
+ * take's segments on the timeline, the latency taken off; the writer's
+ * files, and a take put on the timeline as clips (a loop's passes, a
+ * punch). */
+
+#define RATE 48000
+#define BEAT 24000 /* frames, 120 BPM */
+#define CYCLE 256
+
+/* the input: each frame its own number on the driver's clock, so a frame
+ * out of place shows (exact in a float below 2^24) */
+static float g_in[CYCLE];
+static int64_t g_clock;
+
+static void cycle(DAW_ENGINE *e) {
+  static float out[CYCLE * 2];
+  for (int i = 0; i < CYCLE; i++) {
+    g_in[i] = (float)(g_clock + i);
+  }
+  const float *in[DAW_ENGINE_INPUTS] = {NULL, NULL, NULL, g_in};
+  daw_engine_input(e, in, DAW_ENGINE_INPUTS);
+  daw_rt_guarded = 1;
+  daw_engine_process(e, out, CYCLE);
+  daw_rt_guarded = 0;
+  g_clock += CYCLE;
+}
+
+static DAW_ENGINE_STATE state(DAW_ENGINE *e) {
+  DAW_ENGINE_STATE st;
+  memset(&st, 0, sizeof st);
+  daw_engine_state(e, &st);
+  return st;
+}
+
+static DAW_PROJECT *project(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 64 * DAW_PPQN;
+  DAW_TRACK *t = daw_track_add(p, "Vox", DAW_TRACK_AUDIO, -1);
+  t->input.source = strdup("mic");
+  t->slot[0] = 3;
+  t->arm = 1;
+  return p;
+}
+
+/* a mono lane from slot 3 */
+static DAW_CAPTURE *capture(const DAW_PROJECT *p, int64_t latency,
+                            uint32_t tail) {
+  DAW_CAPTURE *c = daw_capture_new(1);
+  c->lane[0].track_id = p->tracks[0]->id;
+  c->lane[0].slot[0] = 3;
+  c->lane[0].latency = latency;
+  c->tail = tail;
+  return c;
+}
+
+/* everything the lane holds, *n frames */
+static float *drain(DAW_CAPTURE *c, size_t *n) {
+  float *all = malloc((size_t)DAW_CAPTURE_RING * sizeof(float));
+  *n = daw_capture_read(c, 0, all, DAW_CAPTURE_RING);
+  return all;
+}
+
+static void test_ring(void) {
+  DAW_CAPTURE *c = daw_capture_new(1);
+  c->lane[0].channels = 2;
+  c->lane[0].slot[0] = 0;
+  c->lane[0].slot[1] = 1;
+  float l[100], r[100], out[400];
+  for (int i = 0; i < 100; i++) {
+    l[i] = (float)i;
+    r[i] = (float)-i;
+  }
+  const float *in[2] = {l, r};
+  daw_capture_write(c, in, 100);
+  size_t n = daw_capture_read(c, 0, out, 60);
+  int ok = n == 60;
+  for (int i = 0; i < 60 && ok; i++) {
+    ok = out[2 * i] == (float)i && out[2 * i + 1] == (float)-i;
+  }
+  DAW_TEST_ASSERT(ok, "a stereo lane: interleaved, in order (%zu)", n);
+  n = daw_capture_read(c, 0, out, 200);
+  DAW_TEST_ASSERT(n == 40 && out[0] == 60.0f, "the rest after it (%zu)", n);
+  /* round the ring's end: written past it, read back across */
+  for (uint32_t k = 0; k < DAW_CAPTURE_RING / 100 - 1; k++) {
+    daw_capture_write(c, in, 100);
+    daw_capture_read(c, 0, out, 200);
+  }
+  daw_capture_write(c, in, 100);
+  n = daw_capture_read(c, 0, out, 200);
+  DAW_TEST_ASSERT(n == 100 && out[2 * 99] == 99.0f && out[2 * 99 + 1] == -99.0f,
+                  "across the ring's end: whole");
+  const float *none[2] = {NULL, NULL};
+  c->lane[0].slot[1] = -1;
+  daw_capture_write(c, none, 10);
+  n = daw_capture_read(c, 0, out, 200);
+  DAW_TEST_ASSERT(n == 10 && out[0] == 0.0f && out[19] == 0.0f,
+                  "silent slots: zeros");
+  for (uint32_t k = 0; k <= DAW_CAPTURE_RING / 100; k++) {
+    daw_capture_write(c, in, 100);
+  }
+  DAW_TEST_ASSERT(atomic_load(&c->lane[0].lost) == 100,
+                  "the ring full: a block dropped, counted (%llu)",
+                  (unsigned long long)atomic_load(&c->lane[0].lost));
+  daw_capture_free(c);
+}
+
+static void test_segments(void) {
+  DAW_CAPTURE *c = daw_capture_new(1);
+  c->lane[0].latency = 100;
+  c->mark[0] = (DAW_CAPTURE_MARK){0, 5000};
+  c->mark[1] = (DAW_CAPTURE_MARK){1000, 2000};
+  c->mark[2] = (DAW_CAPTURE_MARK){3000, 2000};
+  atomic_store(&c->n_marks, 3);
+  atomic_store(&c->played, 4000);
+  DAW_CAPTURE_SEGMENT s[8];
+  size_t n = daw_capture_segments(c, 0, 4100, s, 8);
+  DAW_TEST_ASSERT(n == 3 && s[0].pos == 5000 && s[0].offset == 100 &&
+                      s[0].length == 1000 && s[1].pos == 2000 &&
+                      s[1].offset == 1100 && s[1].length == 2000 &&
+                      s[2].offset == 3100 && s[2].length == 1000,
+                  "a pass a segment, each latency frames on in the file");
+  n = daw_capture_segments(c, 0, 4050, s, 8);
+  DAW_TEST_ASSERT(n == 3 && s[2].length == 950,
+                  "a tail cut short: the last one ends with the file");
+  c->lane[0].latency = -300;
+  n = daw_capture_segments(c, 0, 4000, s, 8);
+  DAW_TEST_ASSERT(n == 3 && s[0].pos == 5300 && s[0].offset == 0 &&
+                      s[0].length == 700 && s[1].offset == 700,
+                  "a negative offset: the first frames before the file "
+                  "dropped");
+  daw_capture_free(c);
+}
+
+static void test_take(void) {
+  DAW_PROJECT *p = project();
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  int before = atomic_load(&daw_rt_violations);
+  cycle(e);
+  DAW_CAPTURE *c = capture(p, 300, 500);
+  daw_engine_record(e, c);
+  for (int i = 0; i < 4; i++) {
+    cycle(e);
+  }
+  DAW_TEST_ASSERT(atomic_load(&c->lane[0].written) == 0 && !state(e).recording,
+                  "handed over, stopped: nothing written yet");
+  daw_engine_locate(e, 2 * DAW_PPQN); /* beat 3: frame 48000 */
+  daw_engine_play(e);
+  const int64_t t0 = g_clock;
+  for (int i = 0; i < 40; i++) {
+    cycle(e);
+  }
+  DAW_ENGINE_STATE st = state(e);
+  DAW_TEST_ASSERT(st.recording && st.rec_from == 2 * BEAT,
+                  "playing: recording from beat 3 (%lld)",
+                  (long long)st.rec_from);
+  daw_engine_stop(e);
+  for (int i = 0; i < 4; i++) {
+    cycle(e);
+  }
+  DAW_TEST_ASSERT(atomic_load(&c->done) && !state(e).recording,
+                  "stopped: done after its tail");
+  size_t n;
+  float *all = drain(c, &n);
+  int ok = n == 40 * CYCLE + 500;
+  for (size_t j = 0; j < n && ok; j++) {
+    ok = all[j] == (float)(t0 + (int64_t)j);
+  }
+  DAW_TEST_ASSERT(ok,
+                  "every frame from the play on, in order, the tail's 500 "
+                  "after (%zu frames)",
+                  n);
+  DAW_CAPTURE_SEGMENT s[4];
+  size_t ns = daw_capture_segments(c, 0, (int64_t)n, s, 4);
+  DAW_TEST_ASSERT(ns == 1 && s[0].pos == 2 * BEAT && s[0].offset == 300 &&
+                      s[0].length == 40 * CYCLE,
+                  "one segment: beat 3 on, 300 frames into the file");
+  free(all);
+  daw_capture_free(c);
+
+  /* taken back while playing: its tail, the transport playing on */
+  daw_engine_play(e);
+  c = capture(p, 0, 100);
+  daw_engine_record(e, c);
+  for (int i = 0; i < 3; i++) {
+    cycle(e);
+  }
+  daw_engine_record(e, NULL);
+  cycle(e);
+  DAW_TEST_ASSERT(atomic_load(&c->done) &&
+                      atomic_load(&c->lane[0].written) == 3 * CYCLE + 100 &&
+                      state(e).playing,
+                  "punched out by hand: done after the tail, still playing");
+  daw_capture_free(c);
+
+  /* handed over and taken back before it ran: done at once */
+  daw_engine_stop(e);
+  c = capture(p, 0, 100);
+  daw_engine_record(e, c);
+  cycle(e);
+  daw_engine_record(e, NULL);
+  cycle(e);
+  DAW_TEST_ASSERT(atomic_load(&c->done) && atomic_load(&c->n_marks) == 0,
+                  "never played: done, empty");
+  daw_capture_free(c);
+  c = capture(p, 0, 100);
+  daw_engine_record(e, c);
+  daw_engine_play_count(e, 1);
+  cycle(e);
+  daw_engine_stop(e);
+  cycle(e);
+  DAW_TEST_ASSERT(atomic_load(&c->done) && atomic_load(&c->n_marks) == 0 &&
+                      !state(e).counting,
+                  "stopped in the count-in: done, empty");
+  daw_capture_free(c);
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "nothing allocated or locked in the cycle");
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
+static void test_loop(void) {
+  DAW_PROJECT *p = project();
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  /* a loop over beats 2-3 (frames 24000-48000), from beat 1 */
+  daw_engine_loop(e, 1, DAW_PPQN, 2 * DAW_PPQN);
+  DAW_CAPTURE *c = capture(p, 0, 0);
+  daw_engine_record(e, c);
+  daw_engine_play(e);
+  const int64_t t0 = g_clock;
+  const int cycles = (BEAT + 3 * BEAT) / CYCLE + 10; /* past three passes */
+  for (int i = 0; i < cycles; i++) {
+    cycle(e);
+  }
+  daw_engine_stop(e);
+  cycle(e);
+  size_t n;
+  float *all = drain(c, &n);
+  DAW_CAPTURE_SEGMENT s[8];
+  size_t ns = daw_capture_segments(c, 0, (int64_t)n, s, 8);
+  int ok = ns == 4 && s[0].pos == 0 && s[0].length == 2 * BEAT;
+  for (size_t k = 1; k < ns && ok; k++) {
+    ok = s[k].pos == BEAT && s[k].offset == s[k - 1].offset + s[k - 1].length;
+  }
+  ok = ok && s[1].length == BEAT && s[2].length == BEAT &&
+       s[3].length == (int64_t)cycles * CYCLE - 4 * BEAT;
+  DAW_TEST_ASSERT(ok,
+                  "a segment from the start to the loop's end, then one a "
+                  "pass from the loop's start (%zu)",
+                  ns);
+  DAW_TEST_ASSERT(n == (size_t)cycles * CYCLE &&
+                      all[n - 1] == (float)(t0 + (int64_t)n - 1),
+                  "the file whole across the passes, no tail (%zu)", n);
+  free(all);
+  daw_capture_free(c);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
+static void test_count_in(void) {
+  DAW_PROJECT *p = project();
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  DAW_CAPTURE *c = capture(p, 0, 0);
+  daw_engine_record(e, c);
+  daw_engine_play_count(e, 1); /* a bar of 4/4 at 120: 96000 frames */
+  const int64_t t0 = g_clock;
+  cycle(e);
+  DAW_ENGINE_STATE st = state(e);
+  DAW_TEST_ASSERT(
+      st.playing && st.counting == 4 && st.frame == 0 && !st.recording,
+      "counting in: four beats to go, the playhead still (%u)", st.counting);
+  while (g_clock - t0 < 4 * BEAT - CYCLE) {
+    cycle(e);
+  }
+  st = state(e);
+  DAW_TEST_ASSERT(st.counting == 1 && st.frame == 0 &&
+                      atomic_load(&c->lane[0].written) == 0,
+                  "the last beat: nothing recorded yet");
+  for (int i = 0; i < 10; i++) {
+    cycle(e);
+  }
+  st = state(e);
+  DAW_TEST_ASSERT(!st.counting && st.recording &&
+                      st.frame == g_clock - t0 - 4 * BEAT,
+                  "past it: rolling and recording from the start (%lld)",
+                  (long long)st.frame);
+  daw_engine_stop(e);
+  cycle(e);
+  size_t n;
+  float *all = drain(c, &n);
+  DAW_TEST_ASSERT(n > 0 && all[0] == (float)(t0 + 4 * BEAT),
+                  "its first frame the count-in's end (%.0f)",
+                  n ? (double)all[0] : -1.0);
+  free(all);
+  daw_capture_free(c);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
+/* `ctui-daw latency`'s measure over a loop of its own: what goes out
+ * comes back delay frames later (an interface's filters smear it, a
+ * little noise under it) */
+static DAW_LATENCY_RESULT loop_back(int64_t delay, int cabled) {
+  DAW_LATENCY m;
+  daw_latency_init(&m, RATE, 8);
+  atomic_store(&m.go, 1);
+  static float line[RATE * 8], out[CYCLE * 2], in[CYCLE];
+  memset(line, 0, sizeof line);
+  uint32_t noise = 1;
+  int64_t t = 0;
+  daw_rt_guarded = 1;
+  while (!atomic_load(&m.done)) {
+    for (int i = 0; i < CYCLE; i++) {
+      noise = noise * 1664525u + 1013904223u;
+      const float hiss = ((float)(noise >> 9) / 8388608.0f - 0.5f) * 2e-3f;
+      in[i] = cabled && t + i >= delay
+                  ? 0.6f * line[t + i - delay] +
+                        0.3f * (t + i > delay ? line[t + i - delay - 1] : 0) +
+                        hiss
+                  : hiss;
+    }
+    daw_latency_cycle(&m, out, CYCLE, in);
+    for (int i = 0; i < CYCLE && t + i < (int64_t)(sizeof line / sizeof *line);
+         i++) {
+      line[t + i] = out[2 * i];
+    }
+    t += CYCLE;
+  }
+  daw_rt_guarded = 0;
+  DAW_LATENCY_RESULT r = daw_latency_result(&m);
+  daw_latency_fini(&m);
+  return r;
+}
+
+static void test_latency(void) {
+  int before = atomic_load(&daw_rt_violations);
+  DAW_LATENCY_RESULT r = loop_back(1234, 1);
+  DAW_TEST_ASSERT(r.heard == 8 && r.frames == 1234 && r.spread == 0,
+                  "a loop 1234 frames long: every click found there (%u: "
+                  "%lld, spread %lld)",
+                  r.heard, (long long)r.frames, (long long)r.spread);
+  r = loop_back(0, 0);
+  DAW_TEST_ASSERT(r.heard == 0, "nothing cabled: no click heard (%u)", r.heard);
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "its cycle allocates nothing");
+}
+
+static char dir[] = "/tmp/daw-record-XXXXXX";
+
+static void test_ui_capture(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *st = daw_track_add(p, "Gtr", DAW_TRACK_AUDIO, -1);
+  st->input.source = strdup("box");
+  st->input.channels = 2;
+  st->slot[0] = 5;
+  st->slot[1] = 6;
+  st->arm = 1;
+  DAW_TRACK *off = daw_track_add(p, "Off", DAW_TRACK_AUDIO, -1);
+  off->input.source = strdup("box");
+  off->slot[0] = 7;
+  daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1)->arm = 1;
+  int64_t lat[DAW_CAPTURE_LANES] = {0};
+  lat[3] = 700;
+  lat[5] = 900;
+  uint32_t armed;
+  DAW_CAPTURE *c = daw_ui_capture(p, lat, 1200, &armed);
+  DAW_TEST_ASSERT(c && armed == 2 && c->n_lanes == 2 && c->tail == 1200,
+                  "the armed audio tracks a lane each (%u)", armed);
+  DAW_TEST_ASSERT(c && c->lane[0].track_id == p->tracks[0]->id &&
+                      c->lane[0].channels == 1 && c->lane[0].slot[1] == -1 &&
+                      c->lane[0].latency == 700 && c->lane[1].channels == 2 &&
+                      c->lane[1].slot[0] == 5 && c->lane[1].slot[1] == 6 &&
+                      c->lane[1].latency == 900,
+                  "mono and stereo as their inputs, each its slot's latency");
+  daw_capture_free(c);
+  p->tracks[0]->arm = st->arm = 0;
+  DAW_TEST_ASSERT(!daw_ui_capture(p, lat, 0, &armed) && armed == 0,
+                  "nothing armed: no capture");
+  daw_project_free(p);
+
+  char path[512];
+  DAW_TEST_ASSERT(daw_ui_take_path(dir, "1 Au/dio", path, sizeof path) &&
+                      strstr(path, "/1 Au-dio 1.wav"),
+                  "a take's file: its track's name, 1 (%s)", path);
+  FILE *f = fopen(path, "w");
+  fclose(f);
+  DAW_TEST_ASSERT(daw_ui_take_path(dir, "1 Au/dio", path, sizeof path) &&
+                      strstr(path, "/1 Au-dio 2.wav"),
+                  "then 2 (%s)", path);
+}
+
+/* the engine to the writer to the file: every frame there */
+static void test_recorder(void) {
+  DAW_PROJECT *p = project();
+  char err[256];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  DAW_RECORDER *r = daw_recorder_new();
+  DAW_CAPTURE *c = capture(p, 0, 256);
+  char path[512];
+  snprintf(path, sizeof path, "%s/take.wav", dir);
+  const char *paths[1] = {path};
+  DAW_TAKE *t = daw_recorder_add(r, c, paths, RATE, err, sizeof err);
+  DAW_TEST_ASSERT(t != NULL, "a take begun (%s)", t ? "" : err);
+  daw_engine_record(e, c);
+  daw_engine_play(e);
+  const int64_t t0 = g_clock;
+  /* longer than the ring: the writer keeps up */
+  const int cycles = (int)(DAW_CAPTURE_RING / CYCLE) * 2;
+  for (int i = 0; i < cycles; i++) {
+    cycle(e);
+    if (i % 64 == 0) {
+      daw_recorder_pump(r);
+    }
+  }
+  DAW_TEST_ASSERT(!daw_recorder_collect(r), "playing: not finished");
+  daw_engine_stop(e);
+  cycle(e);
+  daw_recorder_pump(r);
+  DAW_TAKE *got = daw_recorder_collect(r);
+  const int64_t want = (int64_t)cycles * CYCLE + 256;
+  DAW_TEST_ASSERT(got == t && got && !got->failed && got->frames[0] == want &&
+                      atomic_load(&c->lane[0].lost) == 0,
+                  "stopped: finished, every frame written, none lost (%lld)",
+                  got ? (long long)got->frames[0] : -1LL);
+  float *frames = NULL;
+  uint32_t n = 0, rate = 0, ch = 0;
+  int ok = daw_wav_load(path, &frames, &n, &rate, &ch, err, sizeof err) &&
+           n == want && rate == RATE && ch == 1;
+  for (uint32_t j = 0; ok && j < n; j++) {
+    ok = frames[j] == (float)(t0 + j);
+  }
+  DAW_TEST_ASSERT(ok, "the file: 32-bit float, mono, the input to the frame");
+  free(frames);
+  daw_take_free(got);
+  daw_recorder_free(r);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
+static void on_cycle(void *user, float *out, uint32_t frames,
+                     const DAW_DRIVER_CYCLE *c) {
+  daw_engine_input(user, c->in, DAW_DRIVER_INPUTS);
+  daw_engine_process(user, out, frames);
+}
+
+static void nap(int ms) {
+  struct timespec ts = {0, ms * 1000000L};
+  nanosleep(&ts, NULL);
+}
+
+/* live: the null driver's thread recording, the recorder's writing, the
+ * UI's collecting (TSAN's case) */
+static void test_threads(void) {
+  DAW_PROJECT *p = project();
+  char err[256];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  DAW_RECORDER *r = daw_recorder_new();
+  daw_recorder_start(r);
+  DAW_DRIVER_CONFIG cfg = {"test", RATE, 64, on_cycle, e, 0};
+  DAW_DRIVER *d = daw_driver_open("null", &cfg, err, sizeof err);
+  daw_driver_active(d, 1);
+  DAW_CAPTURE *c = capture(p, 0, 64);
+  char path[512];
+  snprintf(path, sizeof path, "%s/live.wav", dir);
+  const char *paths[1] = {path};
+  DAW_TAKE *t = daw_recorder_add(r, c, paths, RATE, err, sizeof err);
+  daw_engine_record(e, c);
+  daw_engine_play(e);
+  nap(300);
+  daw_engine_stop(e);
+  DAW_TAKE *got = NULL;
+  for (int i = 0; i < 200 && !got; i++) {
+    nap(5);
+    got = daw_recorder_collect(r);
+  }
+  daw_driver_close(d);
+  DAW_TEST_ASSERT(got == t && got && got->frames[0] > RATE / 10 &&
+                      got->frames[0] ==
+                          (int64_t)atomic_load(&c->lane[0].written) &&
+                      !atomic_load(&c->lane[0].lost),
+                  "the threads: a take written whole (%lld frames)",
+                  got ? (long long)got->frames[0] : -1LL);
+  daw_take_free(got);
+  daw_recorder_free(r);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
+static void test_place(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *t = p->tracks[0];
+  DAW_HISTORY *h = daw_history_new(p, 10);
+  float *fr = calloc(10 * RATE, sizeof(float));
+  DAW_SAMPLE *s = daw_sample_add(p, "take.wav", fr, 10 * RATE, RATE, 1);
+  s->total = 10 * RATE;
+  /* a loop over beats 2-3 recorded from beat 1: the start to the loop's
+   * end, then two passes and a bit -- the last pass over the earlier */
+  const DAW_CAPTURE_SEGMENT seg[4] = {{0, 300, 2 * BEAT},
+                                      {BEAT, 300 + 2 * BEAT, BEAT},
+                                      {BEAT, 300 + 3 * BEAT, BEAT},
+                                      {BEAT, 300 + 4 * BEAT, BEAT / 2}};
+  daw_edit_begin(h, "Record", 0);
+  int made = daw_ui_take_place(h, p, t, s, seg, 4, NULL, NULL);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(made == 4, "a clip a segment (%d)", made);
+  int at0 = daw_arr_clip_at(t, 0), at1 = daw_arr_clip_at(t, DAW_PPQN),
+      at2 = daw_arr_clip_at(t, DAW_PPQN + DAW_PPQN / 2 + 1);
+  const DAW_CLIP *a = at0 >= 0 ? t->clips[at0] : NULL;
+  const DAW_CLIP *b = at1 >= 0 ? t->clips[at1] : NULL;
+  const DAW_CLIP *d = at2 >= 0 ? t->clips[at2] : NULL;
+  DAW_TEST_ASSERT(a && a->start == 0 && a->length == DAW_PPQN &&
+                      a->offset == 300,
+                  "beat 1: the first pass's start, cut where the passes "
+                  "begin");
+  DAW_TEST_ASSERT(b && b->start == DAW_PPQN && b->length == DAW_PPQN / 2 &&
+                      b->offset == 300 + 4 * BEAT,
+                  "beat 2's first half: the last pass (%lld)",
+                  b ? (long long)b->offset : -1LL);
+  DAW_TEST_ASSERT(d && d->offset == 300 + 3 * BEAT + BEAT / 2 &&
+                      t->n_clips == 3,
+                  "its second half: the pass before, in its place (%zu "
+                  "clips)",
+                  t->n_clips);
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(t->n_clips == 0, "one undo takes it all back");
+
+  const int64_t punch[2] = {DAW_PPQN / 2, DAW_PPQN + DAW_PPQN / 4};
+  const DAW_CAPTURE_SEGMENT one = {0, 300, 4 * BEAT};
+  daw_edit_begin(h, "Record", 0);
+  int64_t span[2] = {INT64_MAX, INT64_MIN};
+  made = daw_ui_take_place(h, p, t, s, &one, 1, punch, span);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(made == 1 && t->n_clips == 1 &&
+                      t->clips[0]->start == punch[0] &&
+                      t->clips[0]->length == punch[1] - punch[0] &&
+                      t->clips[0]->offset == 300 + BEAT / 2,
+                  "punched: only the brace, its frames from there");
+  DAW_TEST_ASSERT(span[0] == punch[0] && span[1] == punch[1],
+                  "the span placed: the brace");
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
+int main(void) {
+  if (!mkdtemp(dir)) {
+    return 1;
+  }
+  test_ring();
+  test_segments();
+  test_take();
+  test_loop();
+  test_count_in();
+  test_ui_capture();
+  test_recorder();
+  test_place();
+  test_threads();
+  test_latency();
+  char cmd[256];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+  if (system(cmd) != 0) {
+    return 1;
+  }
+  return daw_test_summary();
+}

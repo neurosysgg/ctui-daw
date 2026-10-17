@@ -11,9 +11,9 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d4a
+## State: d4b
 
-Audio inputs (d4a: the start of d4, recording), `.dawproject` import (d3e), audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
+Audio recording (d4b), audio inputs (d4a), `.dawproject` import (d3e), audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
 undo (d3a), macros, MIDI learn and presets (d2g),
 the effects (d2f), the sampler and the drum rack (d2e) beside the synth
 (d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
@@ -227,6 +227,21 @@ or offline, and a command line:
   Auto / Off, Ableton's: on the track header's second row (● Auto 1/2
   Scarlett 2i2), ctrl+shift+R / O / I. An armed track's meter shows its
   input. Saved with the project.
+- **Recording** (d4b; `src/engine/capture.c`, `src/io/recorder.c`,
+  `src/ui/record.c`, `src/ui/screen/record_view.c`): F9 (or a click on
+  the transport's ●) records the armed tracks -- stopped, from the next
+  play (after a count-in, shift+F9: off / 1 / 2 bars); playing, from
+  then on; F9 again or a stop ends the take. The realtime side copies
+  each armed track's input into a ring, a thread of its own writes it
+  out as 32-bit float WAVs (the project's `samples/recorded/`, or
+  `~/.local/share/ctui-daw/recorded/` before it's saved), and the take
+  lands as clips where it was played to: shifted by the latency the
+  graph reports both ways plus a manual offset (`record_offset_ms` in
+  `~/.config/ctui-daw/config.json`, from `ctui-daw latency`). Over a
+  loop each pass is a clip, the latest on top (d4d makes them takes);
+  punch (ctrl+F9) keeps only what's inside the loop brace. Auto
+  monitoring hears the input while recording; the take shows red on its
+  lanes as it grows. One undo takes it back (the files stay).
 - **µOS's utracker songs** (`.utrk`) import and render **bit-identical**
   to µOS's `tracker_core --export` (`tests/utrk_test.c` against the
   independent reference renderer in `tools/utrk_golden.py`), in every
@@ -240,7 +255,15 @@ ctui-daw save SONG FOLDER        # as a project (a .utrk converted)
 ctui-daw import FILE.dawproject FOLDER   # the same, its report as import.txt
 ctui-daw play SONG [--driver pipewire|null] [--quantum N]
                    [--loop BAR-BAR] [--metronome] [--seconds S]
+ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D] [--quantum N]
 ```
+
+`latency` plays 8 clicks out of the default sink and listens on an
+input (the default source's first channel, else the one named) --
+cable the interface's output into it, or hold a mic to the speaker --,
+then prints the round trip it heard, the latency the graph reports and
+the difference: the `record_offset_ms` to put in config.json. It makes
+sound.
 
 SONG is a project's folder (or its project.json), a `.dawproject` or a
 `.utrk`.
@@ -360,6 +383,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   sampler_device.c  daw.sampler over a keymap
   missing.c     placeholders for plugins a project names (d6 hosts them)
   stream.c      streaming's slots and rings (the protocol, no I/O)
+  capture.c     recording's lanes, rings and marks (the same)
   ring.c        the SPSC ring; seqlock.h the state out
 src/import/   files in and out: project.c (the project folder),
               preset.c (presets), devjson.c (a device as JSON, both
@@ -374,18 +398,21 @@ src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis
               in a WAVE), wav.c (libsndfile's writer); drivers:
               driver.c (+ null), pw.c (PipeWire: the duplex node, its
-              links); streamer.c (streaming's reader)
+              links); streamer.c (streaming's reader), recorder.c
+              (recording's writer), latency.c (the round trip measured)
 src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               (the computer keyboard), layout.c (a chain's panels and
               knobs), arrange.c (the Arrangement: the view, lanes, grid,
               ruler, hits, the clips' and tracks' edits), roll.c (the
               piano roll: its view, hits, the notes' edits), mapping.c,
               browser.c, help.c, inputs.c (the driver's patch from the
-              tracks, the input picker's choices)
+              tracks, the input picker's choices), record.c (a take's
+              capture from the armed tracks, its clips placed)
 src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               the mouse handed out, undo, saving), arranger.c,
               roll_view.c, clip_view.c, chain_view.c, browser_view.c,
-              input_view.c (the inputs: the header row, the picker);
+              input_view.c (the inputs: the header row, the picker),
+              record_view.c (the record button, takes placed);
               screen_internal.h
 src/main.c    the command line
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens)

@@ -3,28 +3,39 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 13 = ctui-wm session 231)
+## State (2026-10-17, session 14 = ctui-wm session 232)
 
-d3 committed (d3e: 79f057d). d4 (recording) begun: its calls asked and
-answered (ctui-wm's notes/daw.md "d4: the calls"), split into d4a-d4d.
-d4a built, not committed (the user tries it first): the PipeWire driver
-duplex (one self-linking `pw_filter`, the reported latency), an audio
-track's input / arm / monitoring, input meters, the header's second
-row and the input picker (HISTORY.md session 13).
+d4a committed (81b61a5). d4b built, not committed (the user tries it
+first): audio recording -- the capture (engine/capture.h), the writer
+thread (io/recorder.c), takes placed by the reported latency plus
+`record_offset_ms`, F9 / shift+F9 (count-in) / ctrl+F9 (punch), loop
+passes as clips, `ctui-daw latency` (HISTORY.md session 14).
 
 ## Next
 
-The user tries d4a (arm a track on the 2i2's input, monitoring In: the
-input heard through the track's devices), then commit. Then **d4b**,
-audio recording: the armed tracks' input through a ring per track to a
-writer thread, 32-bit float WAVs in the project's Samples/Recorded/,
-clips placed by the reported latency (in + out) plus a manual offset,
-`ctui-daw latency` (a click out, recorded back), a count-in, punch on
-the loop brace; the transport's record button (Ableton's F9).
-Then d4c (MIDI recording, overdub, step input), d4d (take lanes).
+The user tries d4b: arm a track on the 2i2, `ctui-daw latency` with a
+cable from an output into an input (the offset into config.json), then
+record over a click or a loop; then commit. Then **d4c**, MIDI
+recording: notes into a new clip on the selected MIDI track, overdub on
+a loop pass (merged into the clip under it), step input in the piano
+roll. Then d4d (take lanes: d4b's passes already kept as segments of
+one file).
 
 ## Open
 
+- Recording (d4b's leftovers): a full ring (the disk 5.5 s behind)
+  drops frames, counted and reported, but the take's frames after it
+  slip (no gap written); a take ends after 1024 passes or locates (the
+  marks' room); a WAV past 4 GB (~3 h of stereo at 48k) isn't handled
+  (no RF64 / W64 yet); the latency is the first slot's (a stereo pair
+  across two sources would differ) and taken at the take's start;
+  `latency` runs at 48 kHz only and listens on one channel; the take's
+  waveform is counted again once it's done (a pass through the file)
+  and its live drawing on the lanes is a red bar, no waveform; the
+  count-in uses the tempo at the playhead (a change inside it isn't
+  followed); undoing a take leaves its files (as Ableton); no record
+  arm on MIDI tracks yet (d4c); the passes over a loop are clips, the
+  older ones cut where the newer lie (take lanes: d4d).
 - Inputs (d4a's leftovers): the node always has 16 input ports (unused
   ones unlinked; a patchbay shows them); MIDI in is still a filter of
   its own (its events a cycle late when the graph runs it after the

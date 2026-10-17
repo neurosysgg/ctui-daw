@@ -4,6 +4,89 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 14 (2026-10-17) [ctui-wm 232]: d4a committed; d4b, audio recording
+
+The user tried d4a; committed (81b61a5). d4b built, on d4's calls and
+defaults (ctui-wm's notes/daw.md "d4: the calls"):
+
+- **The capture** (`src/engine/capture.h/.c`): stream.h's shape the
+  other way -- memory and atomics, each side owning its fields. A
+  capture is a take's: a lane per armed track (its input slots, mono or
+  stereo, its latency, a ring of 2^18 frames: 5.5 s at 48k), handed to
+  the engine (`daw_engine_record`) and the UI's again once `done` is
+  set. The engine writes every lane while the transport rolls, and on
+  `tail` frames after a stop (or the capture taken back: a punch-out
+  by hand), so what was played to the last frames comes in too; a full
+  ring drops the block and counts it (`lost`). Marks place the lanes'
+  frames on the timeline: from mark k's file frame on, the timeline
+  runs on from its pos -- the start, every loop pass, a locate, a tempo
+  swap moving the playhead. `daw_capture_segments` turns them into
+  segments with the latency taken off: lane frame j + latency sounds at
+  pos(j), a negative offset cutting the first frames.
+- **The engine** (`engine.c`): CMD_RECORD (a capture in; NULL: its
+  tail, then done; replaced: done at once), a capture waiting until the
+  transport rolls (stopped in the count-in: done, empty). The count-in
+  (`daw_engine_play_count`): bars of clicks at the playhead's tempo
+  (the metronome's sound, on or off) with the playhead held, the cycle
+  cut on each beat; `counting` (beats left) and `recording`,
+  `rec_from` (the pass's start) published with the state.
+  `DAW_TRANSPORT.recording` is set while a capture runs, so Auto
+  monitoring hears the input (d4a's rule).
+- **The writer** (`src/io/recorder.c`): a thread every ~10 ms draining
+  the lanes into WAVs (32-bit float, the project's rate, the lane's
+  channels, libsndfile) -- or pumped by hand in the suites --, the take
+  handed back once the capture's done and every frame is on disk. Eight
+  slots, each FREE / WRITING / DONE owned in turn: no lock.
+- **On the timeline** (`src/ui/record.c`, no ctui): the capture from the
+  armed audio tracks with an input patched (latency by the first slot:
+  the driver's out + that slot's in + `record_offset_ms` from
+  config.json; the tail the largest of them plus a quantum), a take's
+  file name (`TRACK N.wav`, the first N free), and a take's segments as
+  clips (`daw_arr_new_audio_part`, replacing what's under them: a later
+  pass over an earlier) -- clipped to the loop brace with punch on.
+  Takes go into the project's `samples/recorded/` (kept by a save:
+  under the folder), or `$XDG_DATA_HOME/ctui-daw/recorded` before the
+  first save (collected into samples/ by it).
+- **The screen** (`src/ui/screen/record_view.c`): the transport's
+  `▶ ● ♩` -- ● the record button (red while on), the metronome now ♩
+  (it was ●); then `count-in 1 bar` / `count-in 3` (counting) and
+  `punch`. F9 / a click on ●: stopped, the next play records (Space or
+  ▶; a take begun first, then the count-in); playing, from now; again,
+  the take ends (its tail on). shift+F9 cycles the count-in (off, 1, 2
+  bars), ctrl+F9 punch. A stop turns the button off (Ableton's). While a
+  take runs its tracks' lanes show it red from the pass's start to the
+  playhead. Finished, it's one undo step ("Record"), the message saying
+  how long and where ("Recorded 2.0 s on 2 Audio", lost frames if any;
+  an empty take's file removed).
+- **`ctui-daw latency`** (`src/io/latency.c`): 8 clicks (4 frames of a
+  square at -6 dB, half a second apart) out of the default sink, an
+  input listened to (the default source's first channel, or
+  `--input SOURCE[:CHANNEL]`), each click found again (where the input
+  first reaches half its window's peak, standing 8x over the noise
+  before it); prints the median round trip, its spread, the reported
+  out + in and the difference as `record_offset_ms`. Makes sound: the
+  user's to run on the real graph.
+- **Checked**: tests/record_test.c (43): the ring (interleaved, across
+  its end, silent slots, a full one counted), segments (passes, a short
+  tail, a negative offset), the engine's take under rt_guard (every
+  frame from the play on with its tail, punched out by hand, never run,
+  stopped in the count-in), a loop's passes (a segment from the start
+  to the loop's end, then one a pass), the count-in (four beats held,
+  recording from its end), the UI's capture (mono / stereo lanes, each
+  its slot's latency), take names, the recorder to a file (twice the
+  ring's length, pumped: every frame, none lost), placing (a loop's
+  passes -- the last on top, the one before showing past it --, punch,
+  one undo), the threads (the null driver's and the recorder's, under
+  TSAN), `latency` over a loop of its own (a smeared, hissy 1234 frames:
+  8 of 8 there, spread 0; nothing cabled: none). `ctui-daw latency` on
+  the private PipeWire with the node's output pw-linked into the
+  virtual mic: 8 of 8, 256 frames (the graph's one cycle: reported 0).
+  The screens case "record" (an audio track armed, ●, the count-in and
+  punch shown, a bar's brace punched, played 2.6 s, the bar's clip;
+  undone: stable over three runs); the other cases differ from HEAD only
+  by ♩ and the help's line. SAN=1, TSAN=1, AVX2 and clang builds,
+  `make test-pw`, boundary clean.
+
 ## Session 13 (2026-10-17) [ctui-wm 231]: d4's calls; d4a, audio inputs
 
 d4 (recording) begun with its calls (ctui-wm's notes/daw.md "d4: the

@@ -38,7 +38,11 @@
  *            a group, a placeholder for a CLAP synth, an audio clip
  *   inputs   the starter project, an audio track (the null driver's
  *            silent source its input), armed, monitoring In; the input
- *            picker: its second channel picked; disarmed; undone */
+ *            picker: its second channel picked; disarmed; undone
+ *   record   the starter project, an audio track armed, the record
+ *            button on, the count-in and punch shown; a bar's brace,
+ *            punched: played past it, stopped, the take a bar's clip
+ *            (the null driver's silence), undone */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -63,6 +67,9 @@
 #define CTRL_SHIFT_R "\x1b[114:82;6u"
 #define CTRL_SHIFT_O "\x1b[111:79;6u"
 #define CTRL_SHIFT_I "\x1b[105:73;6u"
+#define F9 "\x1b[20~"
+#define SHIFT_F9 "\x1b[20;2~"
+#define CTRL_F9 "\x1b[20;5~"
 /* ctrl+Q twice (unsaved changes ask once): it ended well */
 #define BYE K("\x11"), Q, K("\x11"), CTUI_HS_ENDED, CTUI_HS_END
 /* a drag with the left button from (c0, r0) to (c1, r1), 1-based */
@@ -177,6 +184,19 @@ static const CTUI_HARNESS_STEP inputs_steps[] = {
     /* disarmed; the input's change undone */
     K(CTRL_SHIFT_R), K("\x1a"), D, BYE};
 
+static const CTUI_HARNESS_STEP record_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* an audio track armed; the record button, the count-in, punch */
+    K("\x14"), K(CTRL_SHIFT_R), K(F9), D, K(SHIFT_F9), D, K(SHIFT_F9),
+    K(SHIFT_F9), Q,
+    /* the first bar's brace (looped, then not: kept), punch on */
+    K("\x0c"), K("\x0c"), K(CTRL_F9), D,
+    /* played past the bar, stopped: the take placed, the bar's */
+    K(" "), CTUI_HS_WAIT(2600), K(" "), CTUI_HS_UNTIL("Recorded"),
+    CTUI_HS_CLICK(28, 3), D,
+    /* undone */
+    K("\x1a"), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -189,7 +209,8 @@ static const struct {
              {"browser", browser_steps, 0, 30, 110},
              {"audio", audio_steps, 0, 30, 110},
              {"import", import_steps, 0, 30, 110},
-             {"inputs", inputs_steps, 0, 30, 110}};
+             {"inputs", inputs_steps, 0, 30, 110},
+             {"record", record_steps, 0, 30, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

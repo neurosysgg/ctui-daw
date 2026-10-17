@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "capture.h"
 #include "gain.h"
 #include "osc.h"
 #include "plan.h"
@@ -53,6 +54,7 @@ typedef enum {
   CMD_PARAM,
   CMD_MIDI_TRACK,
   CMD_PREVIEW,
+  CMD_RECORD,
 } CMD_KIND;
 
 typedef struct {
@@ -65,6 +67,7 @@ typedef struct {
   float value;
   DAW_NOTE_EVENT ev;
   DAW_PREVIEW *preview;
+  DAW_CAPTURE *capture;
 } CMD;
 
 struct DAW_ENGINE {
@@ -90,6 +93,17 @@ struct DAW_ENGINE {
   int playing, looping, metronome;
   int64_t loop_tick[2], loop_frame[2];
   int64_t next_click;
+  int64_t rec_from; /* where the take's pass began */
+  /* the count-in: frames into it and its length (0: none going), a
+   * beat's frames */
+  int64_t count_at, count_len, count_beat;
+  uint32_t count_bar; /* beats a bar */
+  /* recording: the capture written (NULL none), whether it runs (the
+   * transport playing past the count-in) and the tail's frames left
+   * once it doesn't */
+  DAW_CAPTURE *cap;
+  enum { CAP_WAIT, CAP_RUN, CAP_TAIL } cap_state;
+  uint32_t cap_tail;
   UDSP_OSC click;
   UDSP_RAMP click_env;
   float load;
@@ -242,7 +256,15 @@ int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
   return 1;
 }
 
-int daw_engine_play(DAW_ENGINE *e) { return send(e, (CMD){.kind = CMD_PLAY}); }
+int daw_engine_play(DAW_ENGINE *e) { return daw_engine_play_count(e, 0); }
+
+int daw_engine_play_count(DAW_ENGINE *e, uint32_t bars) {
+  return send(e, (CMD){.kind = CMD_PLAY, .a = bars});
+}
+
+int daw_engine_record(DAW_ENGINE *e, DAW_CAPTURE *c) {
+  return send(e, (CMD){.kind = CMD_RECORD, .capture = c});
+}
 
 int daw_engine_stop(DAW_ENGINE *e) { return send(e, (CMD){.kind = CMD_STOP}); }
 
@@ -377,6 +399,59 @@ static void seek(DAW_ENGINE *e) {
   aim_click(e);
 }
 
+/* the capture's next frames: where they sit on the timeline (a mark with
+ * no frames after it moved instead; the marks full: the take ends
+ * there) */
+static void cap_stop(DAW_ENGINE *e);
+
+static void cap_mark(DAW_ENGINE *e) {
+  DAW_CAPTURE *c = e->cap;
+  const uint32_t n = atomic_load_explicit(&c->n_marks, memory_order_relaxed);
+  const uint64_t played =
+      atomic_load_explicit(&c->played, memory_order_relaxed);
+  if (n > 0 && c->mark[n - 1].file == played) {
+    c->mark[n - 1].pos = e->pos; /* the UI reads them once it's done */
+  } else if (n == DAW_CAPTURE_MARKS) {
+    cap_stop(e);
+  } else {
+    c->mark[n] = (DAW_CAPTURE_MARK){played, e->pos};
+    atomic_store_explicit(&c->n_marks, n + 1, memory_order_release);
+  }
+  e->rec_from = e->pos;
+}
+
+/* the capture let go: done (release, after every frame), the UI's */
+static void cap_end(DAW_ENGINE *e) {
+  if (e->cap) {
+    atomic_store_explicit(&e->cap->done, 1, memory_order_release);
+    e->cap = NULL;
+  }
+}
+
+/* no more frames played into it: its tail, then done */
+static void cap_stop(DAW_ENGINE *e) {
+  e->cap_state = CAP_TAIL;
+  e->cap_tail = e->cap->tail;
+  if (e->cap_tail == 0) {
+    cap_end(e);
+  }
+}
+
+/* the count-in: bars of the metronome at the playhead's tempo before
+ * the transport rolls */
+static void count_in(DAW_ENGINE *e, uint32_t bars) {
+  e->count_len = 0;
+  if (!bars || !e->song) {
+    return;
+  }
+  DAW_TRANSPORT tr;
+  daw_transport_at(&tr, &e->song->score->tempo, e->rate, e->pos, 0);
+  e->count_beat = (int64_t)llround(e->rate * 60.0 / tr.bpm);
+  e->count_bar = tr.beats_per_bar ? tr.beats_per_bar : 4;
+  e->count_len = (int64_t)bars * e->count_bar * e->count_beat;
+  e->count_at = 0;
+}
+
 static int same_tempo(const DAW_TEMPO_MAP *a, const DAW_TEMPO_MAP *b) {
   return a->n == b->n && memcmp(a->segs, b->segs, a->n * sizeof(*a->segs)) == 0;
 }
@@ -413,6 +488,10 @@ static void switch_song(DAW_ENGINE *e, SONG *s) {
   }
   e->song = s;
   seek(e);
+  if (e->cap && e->cap_state == CAP_RUN && old &&
+      !same_tempo(&old->score->tempo, &s->score->tempo)) {
+    cap_mark(e); /* the playhead moved onto its beat */
+  }
 }
 
 static void commands(DAW_ENGINE *e) {
@@ -433,12 +512,21 @@ static void commands(DAW_ENGINE *e) {
       break;
     }
     case CMD_PLAY:
+      if (!e->playing) {
+        count_in(e, (uint32_t)c->a);
+      }
       e->playing = 1;
       seek(e);
       break;
     case CMD_STOP:
       e->playing = 0;
+      e->count_len = 0;
       all_off(e->song);
+      if (e->cap && e->cap_state == CAP_RUN) {
+        cap_stop(e);
+      } else if (e->cap) {
+        cap_end(e); /* stopped in its count-in: never ran */
+      }
       break;
     case CMD_LOCATE:
       all_off(e->song);
@@ -446,6 +534,22 @@ static void commands(DAW_ENGINE *e) {
         e->pos = daw_tempo_map_frame(&e->song->score->tempo, c->a);
       }
       seek(e);
+      if (e->cap && e->cap_state == CAP_RUN) {
+        cap_mark(e);
+      }
+      break;
+    case CMD_RECORD:
+      /* taken back while it runs: its tail first; replaced, or never
+       * begun: done now */
+      if (e->cap && !c->capture && e->cap_state == CAP_RUN) {
+        cap_stop(e);
+      } else if (e->cap && (c->capture || e->cap_state == CAP_WAIT)) {
+        cap_end(e);
+      }
+      if (c->capture) {
+        e->cap = c->capture;
+        e->cap_state = CAP_WAIT;
+      }
       break;
     case CMD_LOOP:
       e->looping = c->on;
@@ -533,6 +637,10 @@ static void preview_mix(DAW_ENGINE *e, float *out, uint32_t frames) {
 static int64_t segment(const DAW_ENGINE *e, int64_t left) {
   const SONG *s = e->song;
   int64_t seg = left < DAW_MAX_BLOCK ? left : DAW_MAX_BLOCK;
+  if (e->count_len) {
+    const int64_t d = e->count_beat - e->count_at % e->count_beat;
+    return d < seg ? d : seg; /* the count-in's clicks */
+  }
   if (!e->playing || !s) {
     return seg;
   }
@@ -596,6 +704,13 @@ static void publish(DAW_ENGINE *e) {
       .playing = (uint32_t)e->playing,
       .looping = (uint32_t)e->looping,
       .metronome = (uint32_t)e->metronome,
+      .recording = e->cap && e->cap_state == CAP_RUN,
+      .counting =
+          e->count_len
+              ? (uint32_t)((e->count_len - e->count_at + e->count_beat - 1) /
+                           e->count_beat)
+              : 0,
+      .rec_from = e->rec_from,
       .xruns = e->xruns,
       .load = e->load,
   };
@@ -730,7 +845,15 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
     while (e->next_live < e->n_live && e->live[e->next_live].offset <= done) {
       live_event(e, &e->live[e->next_live++]);
     }
-    if (e->playing && s) {
+    const int rolling = e->playing && !e->count_len;
+    if (e->count_len && e->count_at % e->count_beat == 0) {
+      click_start(e, (e->count_at / e->count_beat) % e->count_bar == 0);
+    }
+    if (e->cap && e->cap_state == CAP_WAIT && rolling) {
+      e->cap_state = CAP_RUN;
+      cap_mark(e);
+    }
+    if (rolling && s) {
       const DAW_SCORE *sc = s->score;
       while (e->next < sc->n_events && sc->events[e->next].frame <= e->pos) {
         const DAW_EVENT *ev = &sc->events[e->next++];
@@ -751,16 +874,18 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       seg = e->live[e->next_live].offset - done;
     }
     float *o = out + (size_t)done * 2;
+    const float *in[DAW_ENGINE_INPUTS];
+    for (int k = 0; k < DAW_ENGINE_INPUTS; k++) {
+      in[k] = e->in[k] ? e->in[k] + done : NULL;
+    }
     if (s) {
       DAW_TRANSPORT tr;
-      daw_transport_at(&tr, &s->score->tempo, e->rate, e->pos, e->playing);
+      daw_transport_at(&tr, &s->score->tempo, e->rate, e->pos,
+                       (uint32_t)rolling);
       tr.looping = (uint32_t)e->looping;
       tr.loop_start = e->loop_frame[0];
       tr.loop_end = e->loop_frame[1];
-      const float *in[DAW_ENGINE_INPUTS];
-      for (int k = 0; k < DAW_ENGINE_INPUTS; k++) {
-        in[k] = e->in[k] ? e->in[k] + done : NULL;
-      }
+      tr.recording = e->cap && e->cap_state == CAP_RUN;
       daw_plan_inputs(s->plan, in);
       daw_plan_process(s->plan, o, seg, &tr);
     } else {
@@ -768,13 +893,39 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
     }
     click_mix(e, o, seg);
     preview_mix(e, o, seg);
+    if (e->cap && e->cap_state != CAP_WAIT) {
+      DAW_CAPTURE *cap = e->cap;
+      if (e->cap_state == CAP_RUN) {
+        daw_capture_write(cap, in, seg);
+        atomic_store_explicit(
+            &cap->played,
+            atomic_load_explicit(&cap->played, memory_order_relaxed) + seg,
+            memory_order_release);
+      } else {
+        const uint32_t n = seg < e->cap_tail ? seg : e->cap_tail;
+        daw_capture_write(cap, in, n);
+        e->cap_tail -= n;
+        if (e->cap_tail == 0) {
+          cap_end(e);
+        }
+      }
+    }
     done += seg;
-    if (e->playing && s) {
+    if (e->count_len) {
+      e->count_at += seg;
+      if (e->count_at >= e->count_len) {
+        e->count_len = 0; /* rolling from the next segment */
+      }
+    }
+    if (rolling && s) {
       e->pos += seg;
       if (e->looping && e->pos == e->loop_frame[1]) {
         all_off(s);
         e->pos = e->loop_frame[0];
         seek(e);
+        if (e->cap && e->cap_state == CAP_RUN) {
+          cap_mark(e); /* the next pass */
+        }
       }
     }
   }

@@ -98,6 +98,23 @@ static int look_from(const char *path, CTUI_LOOK *out) {
   return ok;
 }
 
+/* a number from ctui-daw's config.json, fallback when it isn't there */
+double daw_screen_config_number(const char *key, double fallback) {
+  const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+  char path[1024];
+  if (xdg && xdg[0]) {
+    snprintf(path, sizeof path, "%s/ctui-daw/config.json", xdg);
+  } else if (home) {
+    snprintf(path, sizeof path, "%s/.config/ctui-daw/config.json", home);
+  } else {
+    return fallback;
+  }
+  CTUI_JSON *v = daw_screen_read_json(path);
+  double n = ctui_json_num(ctui_json_get(v, key), fallback);
+  ctui_json_free(v);
+  return n;
+}
+
 static int find_look(CTUI_LOOK *out) {
   const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
   char path[1024];
@@ -280,12 +297,16 @@ static void transport(SCREEN *s, CTUI_COMPOSITOR *c, int cols) {
   daw_screen_put(s, c, 0, col, st->playing ? "▶" : "■",
                  st->playing ? &s->accent : &s->text);
   col += 2;
-  daw_screen_put(s, c, 0, col, "●", st->metronome ? &s->accent : &s->dim);
+  daw_screen_put(s, c, 0, col, "●", s->rec ? &s->warn : &s->dim);
+  col += 2;
+  daw_screen_put(s, c, 0, col, "♩", st->metronome ? &s->accent : &s->dim);
   col += 2;
   snprintf(buf, sizeof buf, "%.2f BPM %u/4  %lld.%lld.%03lld", tr.bpm,
            tr.beats_per_bar, (long long)bar, (long long)beat, (long long)rest);
   daw_screen_put(s, c, 0, col, buf, &s->text);
   col += ctui_utf8_width(buf) + 3;
+  int rw = daw_screen_record_bar(s, c, col);
+  col += rw ? rw + 1 : 0;
   if (s->keys_on) {
     char oct[8];
     daw_keys_name(12 * (s->keys.octave + 2), oct, sizeof oct);
@@ -698,7 +719,7 @@ void daw_screen_play(SCREEN *s, int from_cursor) {
   if (from_cursor) {
     daw_engine_locate(s->e, s->cursor); /* Ableton's: from the marker */
   }
-  daw_engine_play(s->e);
+  daw_engine_play_count(s->e, daw_screen_record_play(s));
   daw_driver_active(s->d, 1);
   s->active = 1;
 }
@@ -789,6 +810,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   all_notes_off(s);
   daw_engine_stop(s->e);
   daw_engine_loop(s->e, 0, 0, 0);
+  daw_screen_record_stop(s); /* its take finds no tracks: dropped */
   if (!daw_engine_install(s->e, p, err, sizeof err)) {
     daw_history_free(h);
     daw_project_free(p);
@@ -1010,6 +1032,17 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->pane = s->pane == PANE_ARRANGE ? PANE_DEVICES : PANE_ARRANGE;
     return 1;
   }
+  if (k->type == CTUI_KEY_F9) {
+    /* Ableton's arrangement record; shift: the count-in, ctrl: punch */
+    if (k->mods & CTUI_MOD_CTRL) {
+      daw_screen_punch(s);
+    } else if (k->mods & CTUI_MOD_SHIFT) {
+      daw_screen_count_next(s);
+    } else {
+      daw_screen_record(s);
+    }
+    return 1;
+  }
   if (k->type == CTUI_KEY_BACKTAB) {
     /* Ableton's shift+Tab: the clip's notes <-> the devices */
     if (s->detail == DETAIL_CLIP) {
@@ -1074,6 +1107,7 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   case ' ':
     if (s->st.playing) {
       daw_engine_stop(s->e);
+      daw_screen_record_stop(s);
     } else {
       daw_screen_play(s, !fine); /* shift: on from where it stopped */
     }
@@ -1328,16 +1362,21 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   s->msg[0] = '\0';
   s->typing = 0;
-  /* the transport bar's ▶ and ● */
+  /* the transport bar's ▶, ● and ♩ */
   if (r == 0 && acol >= 1 && acol <= 2) {
     if (s->st.playing) {
       daw_engine_stop(s->e);
+      daw_screen_record_stop(s);
     } else {
       daw_screen_play(s, 1);
     }
     return 1;
   }
   if (r == 0 && acol >= 3 && acol <= 4) {
+    daw_screen_record(s);
+    return 1;
+  }
+  if (r == 0 && acol >= 5 && acol <= 6) {
     daw_engine_metronome(s->e, !s->st.metronome);
     return 1;
   }
@@ -1476,6 +1515,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       i++;
     }
   }
+  daw_screen_takes(s);
   daw_screen_activity(s);
   return 1;
 }
@@ -1498,6 +1538,7 @@ _Static_assert(DAW_DRIVER_INPUTS == DAW_ENGINE_INPUTS &&
  * stopped, the slots, the browser freed -- before the project (the
  * reader reads its samples' files) */
 static void run_end(SCREEN *s) {
+  daw_recorder_free(s->recorder); /* what's in flight kept on disk */
   daw_streamer_free(s->streamer);
   daw_streams_free(s->streams);
   daw_browser_free(&s->br);
@@ -1537,6 +1578,12 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   /* streaming: the slots, the reader's thread (samples past their heads) */
   s.streams = daw_streams_new();
   s.streamer = s.streams ? daw_streamer_new(s.streams) : NULL;
+  s.recorder = daw_recorder_new();
+  if (s.recorder && !daw_recorder_start(s.recorder)) {
+    daw_recorder_free(s.recorder);
+    s.recorder = NULL;
+  }
+  s.rec_offset_ms = daw_screen_config_number("record_offset_ms", 0.0);
   if (s.streamer && daw_streamer_start(s.streamer)) {
     s.host.streams = s.streams;
     if (s.e) {

@@ -715,6 +715,10 @@ static void test_midi_engine(void) {
   DAW_TEST_ASSERT(ok, "a note held over the loop's end ended there and struck "
                       "again at its start; one played early in a pass not "
                       "before it");
+  DAW_TEST_ASSERT(c->notes[0].pass == 0 && c->notes[1].pass == 0 &&
+                      c->notes[2].pass == 1 && c->notes[5].pass == 1,
+                  "each note its pass: the cut off the first's, the rest "
+                  "the second's");
   daw_capture_free(c);
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "nothing allocated or locked in the cycle");
@@ -831,6 +835,104 @@ static void test_midi_place(void) {
   daw_project_free(p);
 }
 
+/* take lanes (d4d): a loop's passes a lane each, the track's own lane as
+ * before; a take over clips keeps them on a lane first; a single pass
+ * over nothing makes none; a MIDI loop's passes a lane each with their
+ * own notes */
+static void test_lanes(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *t = p->tracks[0];
+  DAW_HISTORY *h = daw_history_new(p, 10);
+  float *fr = calloc(10 * RATE, sizeof(float));
+  DAW_SAMPLE *s = daw_sample_add(p, "take.wav", fr, 10 * RATE, RATE, 1);
+  s->total = 10 * RATE;
+  const DAW_CAPTURE_SEGMENT seg[3] = {{0, 300, 2 * BEAT},
+                                      {BEAT, 300 + 2 * BEAT, BEAT},
+                                      {BEAT, 300 + 3 * BEAT, BEAT / 2}};
+  daw_edit_begin(h, "Record", 0);
+  int lanes = daw_ui_take_lanes(h, p, t, s, seg, 3, NULL);
+  int made = daw_ui_take_place(h, p, t, s, seg, 3, NULL, NULL);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(lanes == 3 && t->n_takes == 3 && t->takes_shown && made == 3,
+                  "three passes: three lanes, shown; the track's own lane as "
+                  "before (%d)",
+                  lanes);
+  DAW_TEST_ASSERT(t->n_takes == 3 && t->takes[0]->n_clips == 1 &&
+                      t->takes[0]->clips[0]->start == 0 &&
+                      t->takes[0]->clips[0]->length == 2 * DAW_PPQN &&
+                      t->takes[1]->clips[0]->start == DAW_PPQN &&
+                      t->takes[1]->clips[0]->offset == 300 + 2 * BEAT &&
+                      t->takes[2]->clips[0]->length == DAW_PPQN / 2 &&
+                      !strcmp(t->takes[2]->name, "Take 3"),
+                  "each lane its pass, whole, from where it is in the file");
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(t->n_takes == 0 && t->n_clips == 0,
+                  "one undo takes the lanes back too");
+
+  /* one pass over nothing: no lanes; one over that clip: it kept first */
+  const DAW_CAPTURE_SEGMENT one = {0, 300, 2 * BEAT};
+  daw_edit_begin(h, "Record", 0);
+  lanes = daw_ui_take_lanes(h, p, t, s, &one, 1, NULL);
+  daw_ui_take_place(h, p, t, s, &one, 1, NULL, NULL);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(lanes == 0 && t->n_takes == 0 && t->n_clips == 1,
+                  "a single take over nothing: no lanes");
+  const DAW_CAPTURE_SEGMENT over = {BEAT, 500 + 4 * BEAT, 2 * BEAT};
+  daw_edit_begin(h, "Record", 0);
+  lanes = daw_ui_take_lanes(h, p, t, s, &over, 1, NULL);
+  daw_ui_take_place(h, p, t, s, &over, 1, NULL, NULL);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(lanes == 1 && t->n_takes == 2 && t->takes[0]->n_clips == 1 &&
+                      t->takes[0]->clips[0]->offset == 300 &&
+                      t->takes[0]->clips[0]->length == 2 * DAW_PPQN &&
+                      t->takes[1]->clips[0]->offset == 500 + 4 * BEAT,
+                  "over a clip: it kept whole on Take 1, the take on Take 2");
+  daw_history_free(h);
+  daw_project_free(p);
+
+  /* MIDI: three passes (a loop over beats 2-3 from beat 1) */
+  p = project();
+  DAW_TRACK *k = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  h = daw_history_new(p, 10);
+  const int64_t Q = DAW_PPQN;
+  const int64_t m3[][2] = {{0, 0}, {2 * BEAT, BEAT}, {3 * BEAT, BEAT}};
+  const int64_t n3[][3] = {{1, 60, Q / 4},     {0, 60, Q / 2},
+                           {1, 62, Q + 10},    {0, 62, Q + 100},
+                           {1, 64, Q + Q / 2}, {0, 64, 2 * Q - 1}};
+  DAW_CAPTURE *c = take(m3, 3, 4 * BEAT, n3, 6);
+  const uint16_t pass[6] = {0, 0, 1, 1, 2, 2};
+  for (int i = 0; i < 6; i++) {
+    c->notes[i].pass = pass[i];
+  }
+  daw_edit_begin(h, "Record", 0);
+  lanes = daw_ui_take_note_lanes(h, p, k, c, NULL);
+  int notes = daw_ui_take_notes(h, p, k, c, NULL, NULL);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(lanes == 3 && notes == 3 && k->n_takes == 3 &&
+                      k->n_clips == 1 && k->clips[0]->n_notes == 3,
+                  "three passes: three lanes; the track's clip all of them");
+  DAW_TEST_ASSERT(k->n_takes == 3 && k->takes[0]->clips[0]->start == 0 &&
+                      k->takes[0]->clips[0]->length == 2 * Q &&
+                      k->takes[0]->clips[0]->n_notes == 1 &&
+                      k->takes[1]->clips[0]->start == Q &&
+                      k->takes[1]->clips[0]->n_notes == 1 &&
+                      k->takes[1]->clips[0]->notes[0].pitch == 62 &&
+                      k->takes[1]->clips[0]->notes[0].start == 10 &&
+                      k->takes[2]->clips[0]->notes[0].pitch == 64,
+                  "each lane its pass's notes");
+  daw_capture_free(c);
+  const int64_t m1[][2] = {{0, 0}};
+  c = take(m1, 1, 4 * BEAT, n3, 2);
+  daw_edit_begin(h, "Record", 0);
+  lanes = daw_ui_take_note_lanes(h, p, k, c, NULL);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(lanes == 0 && k->n_takes == 3,
+                  "a single pass: no lanes (its notes the overdub's)");
+  daw_capture_free(c);
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
 static void test_step(void) {
   DAW_UI_STEP st = {0};
   int a = daw_ui_step_input(&st, 1, 60);
@@ -861,6 +963,7 @@ int main(void) {
   test_place();
   test_midi_engine();
   test_midi_place();
+  test_lanes();
   test_step();
   test_threads();
   test_latency();

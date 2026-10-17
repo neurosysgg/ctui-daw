@@ -160,7 +160,7 @@ static void place(SCREEN *s, DAW_TAKE *t) {
   uint64_t lost = 0;
   int64_t span[2] = {INT64_MAX, INT64_MIN};
   const char *name = "";
-  int notes = 0;
+  int notes = 0, takes = 0;
   daw_screen_edit(s, c->n_lanes + (c->midi_track != 0) > 1 ? "Record tracks"
                                                            : "Record");
   for (uint32_t k = 0; k < c->n_lanes; k++) {
@@ -176,8 +176,13 @@ static void place(SCREEN *s, DAW_TAKE *t) {
     }
     DAW_SAMPLE *smp = daw_clip_sample(s->p, t->path[k], cache, DAW_SAMPLE_HEAD,
                                       err, sizeof err);
-    int made =
-        smp ? daw_ui_take_place(s->h, s->p, tr, smp, seg, n, punch, span) : -1;
+    /* the passes on take lanes first, then the track's own lane */
+    const int lanes =
+        smp ? daw_ui_take_lanes(s->h, s->p, tr, smp, seg, n, punch) : -1;
+    takes += lanes > 0 ? lanes : 0;
+    int made = lanes >= 0
+                   ? daw_ui_take_place(s->h, s->p, tr, smp, seg, n, punch, span)
+                   : -1;
     if (made < 0) {
       failed = 1;
       continue;
@@ -188,7 +193,9 @@ static void place(SCREEN *s, DAW_TAKE *t) {
   }
   DAW_TRACK *mt = c->midi_track ? track_by_id(s, c->midi_track) : NULL;
   if (mt && !t->failed) {
-    notes = daw_ui_take_notes(s->h, s->p, mt, c, punch, span);
+    const int lanes = daw_ui_take_note_lanes(s->h, s->p, mt, c, punch);
+    takes += lanes > 0 ? lanes : 0;
+    notes = lanes >= 0 ? daw_ui_take_notes(s->h, s->p, mt, c, punch, span) : -1;
     if (notes < 0) {
       failed = 1;
       snprintf(err, sizeof err, "out of memory");
@@ -226,6 +233,11 @@ static void place(SCREEN *s, DAW_TAKE *t) {
       snprintf(what, sizeof what, "%.1f s", (double)(f1 - f0) / s->p->rate);
     }
     int len = snprintf(s->msg, sizeof s->msg, "Recorded %s on %s", what, where);
+    if (takes && len > 0 && (size_t)len < sizeof s->msg) {
+      len += snprintf(s->msg + len, sizeof s->msg - (size_t)len,
+                      ", %d take%s on lanes (ctrl+alt+U)", takes,
+                      takes > 1 ? "s" : "");
+    }
     const uint32_t nlost = atomic_load(&c->notes_lost);
     if (nlost && len > 0 && (size_t)len < sizeof s->msg) {
       len += snprintf(s->msg + len, sizeof s->msg - (size_t)len,

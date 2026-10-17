@@ -11,9 +11,9 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d4c
+## State: d4d
 
-MIDI recording and step input (d4c), audio recording (d4b), audio inputs (d4a), `.dawproject` import (d3e), audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
+Take lanes and comping (d4d), MIDI recording and step input (d4c), audio recording (d4b), audio inputs (d4a), `.dawproject` import (d3e), audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
 undo (d3a), macros, MIDI learn and presets (d2g),
 the effects (d2f), the sampler and the drum rack (d2e) beside the synth
 (d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
@@ -254,6 +254,17 @@ or offline, and a command line:
   starting in the brace. **Step input**: stopped, the track armed, the
   piano roll open, a note played goes in at the cursor a grid step long
   and the cursor steps on once the chord is let go.
+- **Take lanes** (d4d, Ableton 12's): a loop recorded puts each pass on
+  a take lane of its own under the track ("Take 1", "Take 2", ...), and
+  a take over clips first keeps those clips on a lane; the track's own
+  lane plays the newest pass, as before. ctrl+alt+U shows or hides them;
+  ↑ ↓ walk through them. **Comping**: Enter (or a click) on a take puts
+  that take into the track where it lies, ctrl+Enter a grid step of it
+  (the cursor moving on), a drag along a take lane the range dragged --
+  the track's audio from where the take played, a declick at each cut;
+  a MIDI take's notes. What the track plays shows lit on its takes, the
+  rest dim. Del deletes a take's clip, ctrl+Del the lane. Saved with
+  the project; every comp one undo.
 - **µOS's utracker songs** (`.utrk`) import and render **bit-identical**
   to µOS's `tracker_core --export` (`tests/utrk_test.c` against the
   independent reference renderer in `tools/utrk_golden.py`), in every
@@ -420,7 +431,7 @@ src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               browser.c, help.c, inputs.c (the driver's patch from the
               tracks, the input picker's choices), record.c (a take's
               capture from the armed tracks, its clips and notes placed,
-              step input)
+              its take lanes, step input)
 src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               the mouse handed out, undo, saving), arranger.c,
               roll_view.c, clip_view.c, chain_view.c, browser_view.c,

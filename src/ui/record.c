@@ -63,30 +63,43 @@ int daw_ui_take_path(const char *dir, const char *name, char *buf, size_t cap) {
   return 0;
 }
 
+/* the ticks a segment covers -- the first at or after its start, the
+ * last whose frame isn't past its end -- inside punch (NULL none); 0 if
+ * none */
+static int seg_ticks(const DAW_TEMPO_MAP *m, const DAW_CAPTURE_SEGMENT *seg,
+                     const int64_t *punch, int64_t *a, int64_t *b) {
+  const int64_t end = seg->pos + seg->length;
+  *a = daw_tempo_map_tick(m, seg->pos);
+  *b = daw_tempo_map_tick(m, end);
+  if (daw_tempo_map_frame(m, *b) > end) {
+    (*b)--;
+  }
+  if (punch) {
+    *a = *a > punch[0] ? *a : punch[0];
+    *b = *b < punch[1] ? *b : punch[1];
+  }
+  return *b > *a;
+}
+
+/* a segment's stretch [a, b) as a clip of sample s on t */
+static int place_seg(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                     const DAW_SAMPLE *s, const DAW_CAPTURE_SEGMENT *seg,
+                     int64_t a, int64_t b) {
+  const int64_t offset =
+      seg->offset + daw_tempo_map_frame(&p->tempo, a) - seg->pos;
+  return daw_arr_new_audio_part(h, p, t, a, b - a, s, offset) != NULL;
+}
+
 int daw_ui_take_place(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                       const DAW_SAMPLE *s, const DAW_CAPTURE_SEGMENT *seg,
                       size_t n, const int64_t *punch, int64_t span[2]) {
-  const DAW_TEMPO_MAP *m = &p->tempo;
   int made = 0;
   for (size_t i = 0; i < n; i++) {
-    const int64_t end = seg[i].pos + seg[i].length;
-    /* the ticks inside the segment: the first at or after its start, the
-     * last whose frame isn't past its end */
-    int64_t a = daw_tempo_map_tick(m, seg[i].pos);
-    int64_t b = daw_tempo_map_tick(m, end);
-    if (daw_tempo_map_frame(m, b) > end) {
-      b--;
-    }
-    if (punch) {
-      a = a > punch[0] ? a : punch[0];
-      b = b < punch[1] ? b : punch[1];
-    }
-    if (b <= a) {
+    int64_t a, b;
+    if (!seg_ticks(&p->tempo, &seg[i], punch, &a, &b)) {
       continue;
     }
-    const int64_t offset =
-        seg[i].offset + daw_tempo_map_frame(m, a) - seg[i].pos;
-    if (!daw_arr_new_audio_part(h, p, t, a, b - a, s, offset)) {
+    if (!place_seg(h, p, t, s, &seg[i], a, b)) {
       return -1;
     }
     made++;
@@ -101,6 +114,7 @@ int daw_ui_take_place(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
 typedef struct {
   int64_t start, end;
   uint8_t pitch;
+  uint16_t pass;
   float velocity;
 } TAKE_NOTE;
 
@@ -127,7 +141,7 @@ static long pair_notes(const DAW_CAPTURE *c, TAKE_NOTE **out) {
     }
     if (e->on && got < (long)n / 2 + 128) {
       open[pi] = (int)got;
-      v[got++] = (TAKE_NOTE){e->tick, e->tick, pi, e->velocity};
+      v[got++] = (TAKE_NOTE){e->tick, e->tick, pi, e->pass, e->velocity};
     }
   }
   for (int k = 0; k < 128; k++) {
@@ -251,6 +265,137 @@ int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
   daw_roll_sel_free(&sel);
   free(v);
   return placed;
+}
+
+/* --- take lanes (d4d) ---------------------------------------------------- */
+
+/* whether a clip of t lies over [a, b) */
+static int covered(const DAW_TRACK *t, int64_t a, int64_t b) {
+  for (size_t i = 0; i < t->n_clips; i++) {
+    if (daw_clip_end(t->clips[i]) > a && t->clips[i]->start < b) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* t's clips over [a, b) kept on a take lane of their own before a take
+ * goes over them -- while t has no take lanes yet (once it has, its
+ * clips are comps of them); 0 out of memory */
+static int keep_old(DAW_HISTORY *h, DAW_TRACK *t, int64_t a, int64_t b) {
+  if (t->n_takes || !covered(t, a, b)) {
+    return 1;
+  }
+  DAW_TRACK *lane = daw_arr_take_new(h, t);
+  for (size_t i = 0; lane && i < t->n_clips; i++) {
+    const DAW_CLIP *c = t->clips[i];
+    if (daw_clip_end(c) <= a || c->start >= b) {
+      continue;
+    }
+    DAW_CLIP *d = daw_arr_clip_copy(c);
+    if (!d || !daw_clip_attach(lane, lane->n_clips, d)) {
+      daw_clip_free(d);
+      return 0;
+    }
+    if (!daw_edit_clip_added(h, lane, lane->n_clips - 1)) {
+      return 0;
+    }
+  }
+  return lane != NULL;
+}
+
+int daw_ui_take_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                      const DAW_SAMPLE *s, const DAW_CAPTURE_SEGMENT *seg,
+                      size_t n, const int64_t *punch) {
+  int64_t lo = INT64_MAX, hi = INT64_MIN;
+  size_t passes = 0;
+  for (size_t i = 0; i < n; i++) {
+    int64_t a, b;
+    if (seg_ticks(&p->tempo, &seg[i], punch, &a, &b)) {
+      passes++;
+      lo = a < lo ? a : lo;
+      hi = b > hi ? b : hi;
+    }
+  }
+  if (!passes || (passes < 2 && !covered(t, lo, hi))) {
+    return 0;
+  }
+  if (!keep_old(h, t, lo, hi)) {
+    return -1;
+  }
+  int made = 0;
+  for (size_t i = 0; i < n; i++) {
+    int64_t a, b;
+    if (!seg_ticks(&p->tempo, &seg[i], punch, &a, &b)) {
+      continue;
+    }
+    DAW_TRACK *lane = daw_arr_take_new(h, t);
+    if (!lane || !place_seg(h, p, lane, s, &seg[i], a, b)) {
+      return -1;
+    }
+    made++;
+  }
+  t->takes_shown = 1;
+  return made;
+}
+
+int daw_ui_take_note_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                           const DAW_CAPTURE *c, const int64_t *punch) {
+  if (!c->notes || t->kind != DAW_TRACK_MIDI) {
+    return 0;
+  }
+  /* each mark's stretch in ticks */
+  static int64_t run[DAW_CAPTURE_MARKS][2];
+  const uint32_t nm = atomic_load_explicit(&c->n_marks, memory_order_acquire);
+  const int64_t played =
+      (int64_t)atomic_load_explicit(&c->played, memory_order_acquire);
+  int64_t lo = INT64_MAX, hi = INT64_MIN;
+  size_t passes = 0;
+  for (uint32_t m = 0; m < nm; m++) {
+    const int64_t f0 = (int64_t)c->mark[m].file;
+    const int64_t f1 = m + 1 < nm ? (int64_t)c->mark[m + 1].file : played;
+    const DAW_CAPTURE_SEGMENT seg = {c->mark[m].pos, 0, f1 - f0};
+    if (f1 > f0 && seg_ticks(&p->tempo, &seg, punch, &run[m][0], &run[m][1])) {
+      passes++;
+      lo = run[m][0] < lo ? run[m][0] : lo;
+      hi = run[m][1] > hi ? run[m][1] : hi;
+    } else {
+      run[m][0] = run[m][1] = 0;
+    }
+  }
+  if (passes < 2) {
+    return 0;
+  }
+  TAKE_NOTE *v;
+  const long n = pair_notes(c, &v);
+  if (n < 0 || !keep_old(h, t, lo, hi)) {
+    free(n < 0 ? NULL : v);
+    return -1;
+  }
+  int made = 0;
+  for (uint32_t m = 0; m < nm && made >= 0; m++) {
+    const int64_t a = run[m][0], b = run[m][1];
+    if (b <= a) {
+      continue;
+    }
+    DAW_TRACK *lane = daw_arr_take_new(h, t);
+    DAW_CLIP *cl = lane ? daw_arr_new_clip(h, p, lane, a, b - a) : NULL;
+    for (long i = 0; cl && i < n; i++) {
+      const TAKE_NOTE *e = &v[i];
+      if (e->pass != m || e->start < a || e->start >= b) {
+        continue;
+      }
+      const int64_t end = punch && e->end > b ? b : e->end;
+      if (!daw_clip_note(cl, e->start - a, end > e->start ? end - e->start : 1,
+                         e->pitch, e->velocity)) {
+        cl = NULL;
+      }
+    }
+    made = cl ? made + 1 : -1;
+  }
+  free(v);
+  t->takes_shown = made > 0 ? 1 : t->takes_shown;
+  return made;
 }
 
 int daw_ui_step_input(DAW_UI_STEP *st, int on, uint8_t pitch) {

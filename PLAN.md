@@ -3,23 +3,22 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 15 = ctui-wm session 233)
+## State (2026-10-17, session 16 = ctui-wm session 234)
 
-d4b committed (3a84cb2). d4c built, not committed (the user tries it
-first): MIDI recording -- the engine notes what it plays live on the
-track recorded (capture.h's notes, in ticks, the out latency back), a
-MIDI track's arm (an armed one takes the notes; none armed: the
-selected one records), the notes into the clip under them or a new one
-(overdub, a loop's passes one clip, punch), step input in the piano
-roll (HISTORY.md session 15).
+d4c committed (18dbf3a). d4d built, not committed (the user tries it
+first): take lanes -- a track's takes as lanes of their own (tracks held
+by it, never played), a loop's passes and takes over clips put there,
+comping by take, grid step or range into the track's own lane, what
+the comp plays lit (HISTORY.md session 16). d4 (recording) is whole
+with it.
 
 ## Next
 
-The user tries d4c: a MIDI track armed, F9 and play over a loop
-(overdub across the passes), the sustain pedal, then step input with
-the roll open; then commit. Then **d4d**, take lanes: a take per pass
-(d4b's passes already segments of one file), the newest playing,
-comping by range, the lanes under the track.
+The user tries d4d: a loop recorded on the 2i2 (or MIDI), the lanes
+(ctrl+alt+U), comping by click, ctrl+Enter and drag; then commit. Then
+**d5**, the mixer (ctui-wm's notes/daw.md: vertical faders, held
+peaks, sends / return tracks, automation lanes, export with dither,
+stems -- its calls first).
 
 ## Open
 
@@ -36,6 +35,15 @@ comping by range, the lanes under the track.
   followed); undoing a take leaves its files (as Ableton); no record
   the passes over a loop are clips, the older ones cut where the newer
   lie (take lanes: d4d).
+- Take lanes (d4d's leftovers): a lane is as tall as a track's lane (no
+  smaller take rows); no renaming, reordering or soloing a take to hear
+  it alone (Ableton's audition); comping copies, so a take's later edit
+  doesn't reach the comp; a take over clips keeps them on a lane only
+  while the track has none (after that its clips are comps); the comp's
+  source isn't kept, only shown by comparing the audio's place (MIDI:
+  the notes); the main lane's clips carry no take colour; a MIDI loop's
+  passes become lanes beside the overdub (Ableton's overdub switch
+  isn't there: both kept); take lanes come in from no .dawproject.
 - MIDI recording (d4c's leftovers): notes only -- controllers, pitch
   bend, pressure and the pedal aren't recorded (the pedal's held into
   the notes' lengths; clip envelopes are d5); only one MIDI track

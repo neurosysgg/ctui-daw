@@ -65,6 +65,7 @@ typedef struct {
   int64_t tick; /* on the timeline */
   uint8_t on;   /* 1 a note on, 0 its off */
   uint8_t pitch;
+  uint16_t pass;  /* the mark it came after (a loop's pass: d4d's lanes) */
   float velocity; /* 0..1 */
 } DAW_CAPTURE_NOTE;
 

@@ -85,6 +85,10 @@ int daw_edit_track_remove(DAW_HISTORY *h, size_t at);
 /* t's clip at index at, just added, recorded; taken out */
 int daw_edit_clip_added(DAW_HISTORY *h, DAW_TRACK *t, size_t at);
 int daw_edit_clip_remove(DAW_HISTORY *h, DAW_TRACK *t, size_t at);
+/* t's take lane at index at, just added (daw_take_add), recorded; taken
+ * out */
+int daw_edit_take_added(DAW_HISTORY *h, DAW_TRACK *t, size_t at);
+int daw_edit_take_remove(DAW_HISTORY *h, DAW_TRACK *t, size_t at);
 
 /* --- undo and redo ------------------------------------------------------ */
 

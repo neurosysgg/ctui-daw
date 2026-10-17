@@ -87,6 +87,7 @@ typedef struct {
   CTUI_CELL text, dim, frame, sel, accent, warn;
 
   int track;       /* the selected one's index */
+  int lane_take;   /* its take lane selected (d4d), -1 its own lane */
   uint32_t sel_id; /* its id */
   /* where the keyboard's and MIDI's notes go (daw_screen_route): an
    * armed MIDI track, else the selected one */
@@ -206,9 +207,10 @@ typedef struct {
   int ruler_row, lane_row, lane_rows, tl_col, tl_w, sep_row;
   int chain_h, sep_drag;
   /* a clip dragged: how (a DAW_ARR_HIT_CLIP* kind), the clip and its
-   * track, where it was and the tick taken, where it would go */
+   * track, where it was and the tick taken, where it would go; on a take
+   * lane (take >= 0) a range comped, to_start .. to_end */
   struct {
-    int on, kind, track, to_track, moved;
+    int on, kind, track, to_track, moved, take;
     DAW_CLIP *clip;
     int64_t tick0, start0, end0, to_start, to_end;
   } cd;

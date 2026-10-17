@@ -623,6 +623,7 @@ void daw_screen_select_track(SCREEN *s, int i) {
   }
   all_notes_off(s);
   s->track = i;
+  s->lane_take = -1;
   s->sel_id = s->p->tracks[i]->id;
   daw_screen_route(s);
   s->focus = -1;
@@ -857,6 +858,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   s->focus_dev = 0;
   s->scroll = 0;
   s->track = 0;
+  s->lane_take = -1;
   s->anchor = -1;
   s->cursor = 0;
   s->looping = 0;
@@ -1621,6 +1623,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     daw_project_free(p);
     return 1;
   }
+  s.lane_take = -1;
   if (p->n_tracks) {
     s.sel_id = p->tracks[0]->id;
     daw_screen_route(&s);

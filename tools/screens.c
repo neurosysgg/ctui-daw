@@ -46,7 +46,11 @@
  *   midirec  the starter project, its MIDI track armed, two notes played
  *            on the keyboard while recording (the take's message
  *            waited for, undone); a new clip's notes: two by step input,
- *            undone */
+ *            undone
+ *   takes    the starter project, an audio track armed, a bar looped
+ *            and recorded 2.5 times (the null driver's silence): three
+ *            take lanes; the last (cut short) deleted, Take 1 comped
+ *            whole, Take 2's first grid step over it; the lanes hidden */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -75,7 +79,8 @@
 #define SHIFT_F9 "\x1b[20;2~"
 #define CTRL_F9 "\x1b[20;5~"
 /* a key down and up (kitty's, flags 15: the keyboard's releases) */
-#define TAP(code) K("\x1b[" #code "u"), CTUI_HS_WAIT(150), K("\x1b[" #code ";1:3u")
+#define TAP(code)                                                              \
+  K("\x1b[" #code "u"), CTUI_HS_WAIT(150), K("\x1b[" #code ";1:3u")
 /* ctrl+Q twice (unsaved changes ask once): it ended well */
 #define BYE K("\x11"), Q, K("\x11"), CTUI_HS_ENDED, CTUI_HS_END
 /* a drag with the left button from (c0, r0) to (c1, r1), 1-based */
@@ -217,6 +222,21 @@ static const CTUI_HARNESS_STEP midirec_steps[] = {
     /* undone */
     K("\x1a"), K("\x1a"), D, BYE};
 
+#define CTRL_ENTER "\x1b[13;5u"
+#define CTRL_ALT_U "\x1b[117;7u"
+
+static const CTUI_HARNESS_STEP takes_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* an audio track armed, the first bar looped; recorded 2.5 passes */
+    K("\x14"), K(CTRL_SHIFT_R), K("\x0c"), K(F9), K(" "), CTUI_HS_WAIT(5000),
+    K(" "), CTUI_HS_UNTIL("takes on lanes"), CTUI_HS_CLICK(28, 3),
+    /* the third take (cut short where it stopped: the clock's) deleted */
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTRL_DEL), Q,
+    /* Take 1 comped whole, then Take 2's first grid step */
+    K(CTUI_HK_UP), K(CTUI_HK_ENTER), D, K(CTUI_HK_DOWN), K(CTRL_ENTER), D,
+    /* the lanes hidden */
+    K(CTRL_ALT_U), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -231,7 +251,8 @@ static const struct {
              {"import", import_steps, 0, 30, 110},
              {"inputs", inputs_steps, 0, 30, 110},
              {"record", record_steps, 0, 30, 110},
-             {"midirec", midirec_steps, 0, 34, 110}};
+             {"midirec", midirec_steps, 0, 34, 110},
+             {"takes", takes_steps, 0, 34, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

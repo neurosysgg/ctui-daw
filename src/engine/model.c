@@ -93,6 +93,10 @@ void daw_track_free(DAW_TRACK *t) {
     daw_clip_free(t->clips[c]);
   }
   free(t->clips);
+  for (size_t k = 0; k < t->n_takes; k++) {
+    daw_track_free(t->takes[k]);
+  }
+  free(t->takes);
   free(t->name);
   free(t->input.source);
   free(t);
@@ -306,6 +310,30 @@ int daw_track_attach(DAW_PROJECT *p, size_t at, DAW_TRACK *t) {
     return 0;
   }
   return 1;
+}
+
+DAW_TRACK *daw_take_add(DAW_TRACK *t, const char *name) {
+  DAW_TRACK *l = calloc(1, sizeof(*l));
+  if (!l || !put_at(&t->takes, &t->n_takes, t->n_takes, l)) {
+    free(l);
+    return NULL;
+  }
+  l->id = next_id++;
+  l->name = dup(name);
+  l->kind = t->kind;
+  l->parent = -1;
+  l->input.channels = 2;
+  l->slot[0] = l->slot[1] = -1;
+  chain_init(&l->chain, name);
+  return l;
+}
+
+DAW_TRACK *daw_take_detach(DAW_TRACK *t, size_t at) {
+  return take_at(&t->takes, &t->n_takes, at);
+}
+
+int daw_take_attach(DAW_TRACK *t, size_t at, DAW_TRACK *lane) {
+  return put_at(&t->takes, &t->n_takes, at, lane);
 }
 
 DAW_CLIP *daw_clip_detach(DAW_TRACK *t, size_t at) {

@@ -73,7 +73,9 @@ int daw_capture_note(DAW_CAPTURE *c, int64_t tick, int on, uint8_t pitch,
     atomic_fetch_add_explicit(&c->notes_lost, 1, memory_order_relaxed);
     return 0;
   }
-  c->notes[n] = (DAW_CAPTURE_NOTE){tick, (uint8_t)(on != 0), pitch, velocity};
+  const uint32_t m = atomic_load_explicit(&c->n_marks, memory_order_relaxed);
+  c->notes[n] = (DAW_CAPTURE_NOTE){tick, (uint8_t)(on != 0), pitch,
+                                   (uint16_t)(m ? m - 1 : 0), velocity};
   atomic_store_explicit(&c->n_notes, n + 1, memory_order_release);
   return 1;
 }

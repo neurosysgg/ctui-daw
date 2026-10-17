@@ -4,6 +4,62 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 16 (2026-10-17) [ctui-wm 234]: d4c committed; d4d, take lanes
+
+The user tried d4c; committed (18dbf3a). d4d built, on d4's call 3
+(Ableton 12's take lanes: a take per loop pass or recording over a
+clip, the newest playing, comping by range, the lanes under the track);
+d4 is whole with it:
+
+- **The model** (`model.h/.c`, `edit.h/.c`): a take lane is a
+  `DAW_TRACK` of the owner's kind held in its `takes` (not in the
+  project's list: the plan, score, meters and routing never see it), so
+  every clip edit works on it as on a track. `daw_take_add` / `_detach`
+  / `_attach`, the history's STEP_TAKE (`daw_edit_take_added` /
+  `_remove`); `takes_shown` the view's (saved, not undone).
+- **Saved** (`project.c`): `"takes_shown"` and `"takes": [{"name",
+  "clips"}]` after a track's clips (the clips written and read as the
+  track's); nothing for a track with none.
+- **The Arrangement's logic** (`ui/arrange.h/.c`): `DAW_ARR_LANE.take`
+  (-1 the track's own), the lanes under a track while shown,
+  `daw_arr_lane_find` / `_lane_track`, hits carry the take.
+  `daw_arr_take_new` ("Take N", one past the highest) / `_delete`;
+  `daw_arr_comp`: [a, b) of a lane into the track -- cleared there, each
+  take clip's stretch copied in (audio from where it played, a declick
+  on a cut edge, its own fades on a whole one; notes starting there, the
+  hidden ones with a whole clip); an empty stretch leaves silence.
+  `daw_arr_take_used`: whether the track plays a take clip at a tick
+  (the same sample at the same place; MIDI: the same notes sounding).
+- **Recording into lanes** (`ui/record.c`): `daw_ui_take_lanes` -- a
+  take's segments each on a lane when there's more than one (a loop) or
+  the take went over clips; those clips kept first on a lane of their
+  own while the track has none. `daw_ui_take_note_lanes` -- a MIDI
+  loop's passes a lane each, with a clip across the pass and the notes
+  played in it (the capture's notes carry their pass now: the mark they
+  came after); a single pass makes none (its notes are the overdub).
+  Both go before the track's own lane gets the take (the newest pass on
+  top: the comp to start from); the message counts them.
+- **The screen** (`arranger.c`): take lanes under their track (`└ Take
+  2`, the clips in the track's colour, dimmed where the comp doesn't
+  play them); `lane_take` beside `track` selects one (↑ ↓ through the
+  lanes, a click); Enter comps the take clip at the cursor, ctrl+Enter
+  the grid step there (the cursor on), a click on a take clip comps it,
+  a drag along a lane the range (snapped to the grid, shown while
+  dragging); Del a take clip, ctrl+Del the lane; ctrl+alt+U shows or
+  hides the selected track's lanes. A track's other clip keys do
+  nothing on a take lane.
+- **Checked**: tests/arrange_test.c (lanes, hits, two audio comps and a
+  MIDI one, what's lit, a lane deleted and the next one's name -- each
+  undone to the byte and redone), tests/project_test.c (the lanes saved
+  and loaded, the same text again), tests/record_test.c (68: a loop's
+  three passes three lanes, one undo; none for a single take; a take
+  over a clip keeps it on Take 1; a MIDI loop's passes their own notes;
+  the engine's notes' passes). The screens case "takes" (a bar looped
+  2.5 times on the null driver: three lanes, the short one deleted, Take
+  1 comped, Take 2's first step over it, the lanes hidden: identical over
+  three runs); the other cases identical to HEAD. SAN=1, TSAN=1,
+  boundary clean.
+
 ## Session 15 (2026-10-17) [ctui-wm 233]: d4b committed; d4c, MIDI recording
 
 The user tried d4b; committed (3a84cb2). d4c built, on d4's calls

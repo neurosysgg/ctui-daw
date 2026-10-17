@@ -40,6 +40,25 @@ int daw_ui_take_place(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                       const DAW_SAMPLE *s, const DAW_CAPTURE_SEGMENT *seg,
                       size_t n, const int64_t *punch, int64_t span[2]);
 
+/* take lanes (d4d, Ableton 12's): a finished take's passes each on a
+ * take lane of t's of its own ("Take N") -- when there's more than one
+ * (a loop's), or the take went over clips of t; those clips first kept
+ * on a lane of their own while t has none yet. The track's own lane
+ * still gets the take as daw_ui_take_place / _notes put it (the latest
+ * pass on top: the comp to start from), so this goes first. t's lanes
+ * unfold. Inside a command. How many lanes made, -1 out of memory.
+ *
+ * Audio: segment i (capture.h's; punch as daw_ui_take_place's) on a
+ * lane. Notes: a lane per pass (the capture's marks) with a clip across
+ * what it played, the notes played in it (punch: those starting inside
+ * the brace) -- the passes only, a single one makes none (its notes are
+ * the track's overdub). */
+int daw_ui_take_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                      const DAW_SAMPLE *s, const DAW_CAPTURE_SEGMENT *seg,
+                      size_t n, const int64_t *punch);
+int daw_ui_take_note_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                           const DAW_CAPTURE *c, const int64_t *punch);
+
 /* a finished take's notes (capture.h's) on t, a MIDI track -- Ableton's
  * arrangement overdub: a note goes into the clip under its start,
  * merged with what's there (the roll's rule for a pitch: roll.h);

@@ -559,7 +559,8 @@ static void test_tracks(void) {
   daw_project_free(p);
 }
 
-/* --- audio clips ----------------------------------------------------------- */
+/* --- audio clips -----------------------------------------------------------
+ */
 
 /* the whole render, no tail */
 static float *render_all(DAW_PROJECT *p, size_t *n) {
@@ -699,8 +700,127 @@ static void test_audio_clips(void) {
   daw_project_free(c.p);
 }
 
+/* take lanes (d4d): made, shown under their track, hit; comped into the
+ * track (audio where it played, declicked on the cuts; notes), what the
+ * comp plays lit; a lane deleted -- each one undo */
+static void test_takes(void) {
+  CHECK c = {audio_project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_TRACK *au = c.p->tracks[0];
+  const DAW_SAMPLE *s = au->clips[0]->sample;
+  const int64_t click = RATE * DAW_CLIP_FADE_MS / 1000;
+
+  start(&c, "Takes");
+  DAW_TRACK *l1 = daw_arr_take_new(c.h, au);
+  DAW_TRACK *l2 = daw_arr_take_new(c.h, au);
+  DAW_CLIP *k1 = l1 ? daw_clip_add_audio(l1, BAR, BAR, s, 1000, RATE) : NULL;
+  daw_edit_clip_added(c.h, l1, 0);
+  DAW_CLIP *k2 = l2 ? daw_clip_add_audio(l2, BAR, BAR, s, 50000, RATE) : NULL;
+  daw_edit_clip_added(c.h, l2, 0);
+  au->takes_shown = 1;
+  DAW_TEST_ASSERT(l1 && l2 && !strcmp(l1->name, "Take 1") &&
+                      !strcmp(l2->name, "Take 2") && l2->kind == au->kind &&
+                      au->n_takes == 2,
+                  "two take lanes, Take 1 and 2, the track's kind");
+  check(&c, "two take lanes");
+
+  DAW_ARR_LANE ln[16];
+  int n = daw_arr_lanes(c.p, 2, ln, 16);
+  DAW_TEST_ASSERT(n == 5 && ln[0].take == -1 && ln[1].take == 0 &&
+                      ln[2].take == 1 && ln[2].track == 0 && ln[2].row == 4 &&
+                      ln[3].track == 1 && ln[3].take == -1,
+                  "the lanes: the track, its two takes under it, then on");
+  DAW_TEST_ASSERT(daw_arr_lane_find(ln, n, 0, 1) == 2 &&
+                      daw_arr_lane_of(ln, n, 0) == 0 &&
+                      daw_arr_lane_track(c.p, &ln[2]) == l2,
+                  "found by track and take; its clips the lane's");
+  DAW_ARR_VIEW v;
+  daw_arr_view_init(&v);
+  DAW_ARR_HIT h = daw_arr_hit(c.p, &v, ln, n, 4, daw_arr_tick_col(&v, BAR) + 2);
+  DAW_TEST_ASSERT(h.track == 0 && h.take == 1 && h.clip == 0 &&
+                      h.kind == DAW_ARR_HIT_CLIP,
+                  "a hit on Take 2's clip");
+  au->takes_shown = 0;
+  DAW_TEST_ASSERT(daw_arr_lanes(c.p, 2, ln, 16) == 3, "folded: none shown");
+  au->takes_shown = 1;
+
+  DAW_TEST_ASSERT(daw_arr_take_used(c.p, au, k1, BAR + BEAT) &&
+                      !daw_arr_take_used(c.p, au, k2, BAR + BEAT),
+                  "the track plays Take 1 (the same audio, in place)");
+  start(&c, "Comp");
+  DAW_TEST_ASSERT(daw_arr_comp(c.h, c.p, au, l2, BAR + BEAT, BAR + 2 * BEAT),
+                  "Take 2's second beat comped");
+  int i0 = daw_arr_clip_at(au, BAR), i1 = daw_arr_clip_at(au, BAR + BEAT),
+      i2 = daw_arr_clip_at(au, BAR + 2 * BEAT);
+  const DAW_CLIP *a = i0 >= 0 ? au->clips[i0] : NULL;
+  const DAW_CLIP *b = i1 >= 0 ? au->clips[i1] : NULL;
+  const DAW_CLIP *d = i2 >= 0 ? au->clips[i2] : NULL;
+  DAW_TEST_ASSERT(au->n_clips == 3 && a && b && d && a->length == BEAT &&
+                      a->offset == 1000 && a->fade_out == click &&
+                      b->start == BAR + BEAT && b->length == BEAT &&
+                      b->offset == 50000 + 24000 && b->fade_in == click &&
+                      b->fade_out == click && d->offset == 1000 + 48000 &&
+                      d->fade_in == click,
+                  "the track: Take 1's first beat, Take 2's second (from "
+                  "where it played), Take 1 again; declicked at the cuts");
+  check(&c, "a comp");
+  DAW_TEST_ASSERT(daw_arr_take_used(c.p, au, k2, BAR + BEAT) &&
+                      !daw_arr_take_used(c.p, au, k1, BAR + BEAT) &&
+                      daw_arr_take_used(c.p, au, k1, BAR) &&
+                      !daw_arr_take_used(c.p, au, k2, BAR),
+                  "what's lit follows the comp");
+
+  start(&c, "Comp");
+  daw_arr_comp(c.h, c.p, au, l2, 2 * BAR - BEAT, 2 * BAR + BEAT);
+  DAW_TEST_ASSERT(daw_arr_clip_at(au, 2 * BAR) < 0 &&
+                      daw_arr_clip_at(au, 2 * BAR - 1) >= 0,
+                  "a comp past the take's end: silence there");
+  check(&c, "a comp over an empty stretch");
+
+  start(&c, "Delete lane");
+  daw_arr_take_delete(c.h, au, 0);
+  DAW_TEST_ASSERT(au->n_takes == 1 && au->takes[0] == l2,
+                  "Take 1 deleted: Take 2 left");
+  check(&c, "a lane deleted");
+  start(&c, "Lane");
+  DAW_TRACK *l3 = daw_arr_take_new(c.h, au);
+  DAW_TEST_ASSERT(l3 && !strcmp(l3->name, "Take 3"),
+                  "the next lane after Take 2: Take 3");
+  check(&c, "a lane added");
+  daw_history_free(c.h);
+  daw_project_free(c.p);
+
+  /* notes: a MIDI take's second half comped over A's clip */
+  c = (CHECK){project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_TRACK *ta = c.p->tracks[0];
+  start(&c, "Take");
+  DAW_TRACK *lm = daw_arr_take_new(c.h, ta);
+  DAW_CLIP *km = daw_clip_add(lm, BAR, BAR);
+  daw_edit_clip_added(c.h, lm, 0);
+  daw_clip_note(km, 0, BEAT, 72, 0.5f);
+  daw_clip_note(km, 2 * BEAT, BEAT, 74, 0.5f);
+  daw_clip_note(km, 3 * BEAT, BEAT, 64, 0.5f);
+  check(&c, "a MIDI take lane");
+  start(&c, "Comp");
+  daw_arr_comp(c.h, c.p, ta, lm, BAR + 2 * BEAT, 2 * BAR);
+  DAW_TEST_ASSERT(!strcmp(clips(ta), "3840+1920[60@0 62@960 64@2880] "
+                                     "5760+1920[74@0 64@960]"),
+                  "the clip cut there (its last note hidden past its end), "
+                  "the take's notes after (%s)",
+                  clips(ta));
+  check(&c, "a MIDI comp");
+  DAW_TEST_ASSERT(daw_arr_take_used(c.p, ta, km, BAR + 3 * BEAT) &&
+                      !daw_arr_take_used(c.p, ta, km, BAR),
+                  "the take's notes played where they were comped, not "
+                  "before");
+  daw_history_free(c.h);
+  daw_project_free(c.p);
+}
+
 int main(void) {
   test_audio_clips();
+  test_takes();
   test_view();
   test_lanes();
   test_grid();

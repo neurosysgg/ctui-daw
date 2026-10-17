@@ -292,6 +292,20 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
   ctui_buf_printf(b, "}");
 }
 
+/* t's clips: "clips": [...] */
+static void clips(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
+  ctui_buf_printf(b, "\"clips\": [");
+  for (size_t i = 0; i < t->n_clips; i++) {
+    indent(b, in + 1);
+    clip(w, b, t->clips[i], in + 1);
+    ctui_buf_printf(b, "%s", i + 1 < t->n_clips ? "," : "");
+  }
+  if (t->n_clips) {
+    indent(b, in);
+  }
+  ctui_buf_printf(b, "]");
+}
+
 static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   ctui_buf_printf(b, "{\"id\": %" PRIu32 ", \"name\": ", file_track(w, t->id));
   ctui_json_quote(b, t->name);
@@ -323,16 +337,26 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   daw_devjson_chain(&w->j, b, &t->chain, in + 1);
   ctui_buf_printf(b, ",");
   indent(b, in + 1);
-  ctui_buf_printf(b, "\"clips\": [");
-  for (size_t i = 0; i < t->n_clips; i++) {
-    indent(b, in + 2);
-    clip(w, b, t->clips[i], in + 2);
-    ctui_buf_printf(b, "%s", i + 1 < t->n_clips ? "," : "");
-  }
-  if (t->n_clips) {
+  clips(w, b, t, in + 1);
+  /* its take lanes (d4d) */
+  if (t->n_takes) {
+    ctui_buf_printf(b, ",");
     indent(b, in + 1);
+    ctui_buf_printf(b, "\"takes_shown\": %s, \"takes\": [",
+                    t->takes_shown ? "true" : "false");
+    for (size_t k = 0; k < t->n_takes; k++) {
+      indent(b, in + 2);
+      ctui_buf_printf(b, "{\"name\": ");
+      ctui_json_quote(b, t->takes[k]->name);
+      ctui_buf_printf(b, ",");
+      indent(b, in + 3);
+      clips(w, b, t->takes[k], in + 3);
+      indent(b, in + 2);
+      ctui_buf_printf(b, "}%s", k + 1 < t->n_takes ? "," : "");
+    }
+    indent(b, in + 1);
+    ctui_buf_printf(b, "]");
   }
-  ctui_buf_printf(b, "]");
   indent(b, in);
   ctui_buf_printf(b, "}");
 }
@@ -715,6 +739,24 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
         !read_clips(r, t, ctui_json_get(tv, "clips"))) {
       return 0;
     }
+    /* its take lanes (d4d) */
+    const CTUI_JSON *takes = ctui_json_get(tv, "takes");
+    for (int k = 0; t->kind != DAW_TRACK_GROUP && takes &&
+                    takes->type == CTUI_JSON_ARRAY && k < takes->count;
+         k++) {
+      const CTUI_JSON *lv = &takes->items[k];
+      DAW_TRACK *lane =
+          daw_take_add(t, ctui_json_str(ctui_json_get(lv, "name"), "Take"));
+      if (!lane) {
+        fail(r, "%s", "out of memory");
+        return 0;
+      }
+      if (!read_clips(r, lane, ctui_json_get(lv, "clips"))) {
+        return 0;
+      }
+    }
+    t->takes_shown =
+        t->n_takes && ctui_json_bool(ctui_json_get(tv, "takes_shown"), 0);
   }
   return 1;
 }

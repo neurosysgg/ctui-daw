@@ -91,6 +91,10 @@ static const ITEM RECORD[] = {
     {"F9  click ●", "Record: the armed tracks (playing: from now)"},
     {"shift+F9", "Count-in: off / 1 bar / 2 bars"},
     {"ctrl+F9", "Punch: keep only what's inside the loop brace"},
+    {"ctrl+alt+U", "Take lanes: a loop's passes, takes over clips"},
+    {"Enter  click (a take)", "Comp: that take into the track there"},
+    {"ctrl+Enter  drag", "... a grid step (the cursor on) / a range"},
+    {"Del  ctrl+Del (a take)", "Its clip there / the take lane"},
 };
 
 static const ITEM KEYBOARD[] = {

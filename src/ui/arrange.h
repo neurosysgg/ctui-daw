@@ -60,14 +60,20 @@ typedef struct {
   int track; /* its index in the project */
   int depth; /* groups it is inside */
   int row;   /* its first row from the lanes' top, before scrolling */
+  int take;  /* -1 the track's own lane, else its take lane (d4d) */
 } DAW_ARR_LANE;
 
 /* whether track i is inside a folded group (at any depth) */
 int daw_arr_hidden(const DAW_PROJECT *p, int i);
-/* the tracks shown, in order, lane_h rows each; how many went into out */
+/* the tracks shown, in order, lane_h rows each -- a track's take lanes
+ * under it while they're shown; how many went into out */
 int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, DAW_ARR_LANE *out, int cap);
 /* the lane showing track i, -1 if it's folded away */
 int daw_arr_lane_of(const DAW_ARR_LANE *l, int n, int track);
+/* the lane showing track i's take lane take (-1: its own), -1 none */
+int daw_arr_lane_find(const DAW_ARR_LANE *l, int n, int track, int take);
+/* the clips a lane shows: the track, or its take lane */
+DAW_TRACK *daw_arr_lane_track(const DAW_PROJECT *p, const DAW_ARR_LANE *l);
 /* the visible track before / after track i (dir -1 / 1), i itself when
  * there's none; a hidden i first moves to the group shown for it */
 int daw_arr_step_track(const DAW_PROJECT *p, int i, int dir);
@@ -138,6 +144,7 @@ typedef enum {
 typedef struct {
   DAW_ARR_HIT_KIND kind;
   int lane, track, clip; /* -1 where there's none */
+  int take;              /* the lane's (DAW_ARR_LANE's); the clip its */
   int64_t tick;          /* the column's left edge */
 } DAW_ARR_HIT;
 
@@ -207,6 +214,26 @@ DAW_CLIP *daw_arr_new_audio_part(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                                  const DAW_SAMPLE *s, int64_t offset);
 /* c taken out */
 int daw_arr_delete(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *c);
+
+/* --- take lanes (d4d, Ableton 12's): inside a command ------------------ */
+
+/* a take lane at the end of t's, "Take N" (one past the highest N
+ * there); NULL out of memory */
+DAW_TRACK *daw_arr_take_new(DAW_HISTORY *h, DAW_TRACK *t);
+/* t's take lane k taken out */
+int daw_arr_take_delete(DAW_HISTORY *h, DAW_TRACK *t, size_t k);
+/* [a, b) of take lane `lane` comped into t (Ableton's comping): t's
+ * clips there cleared, the stretches of the lane's clips inside it
+ * copied in (their audio where it played, a declick on a cut edge; the
+ * notes starting there) -- an empty stretch leaves silence. 0 out of
+ * memory. */
+int daw_arr_comp(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                 const DAW_TRACK *lane, int64_t a, int64_t b);
+/* whether take clip c is what t plays at tick (the comp has it there):
+ * t's audio there the same sample at the same place; t's notes sounding
+ * there the same as c's */
+int daw_arr_take_used(const DAW_PROJECT *p, const DAW_TRACK *t,
+                      const DAW_CLIP *c, int64_t tick);
 /* the song's length out to every clip's end */
 void daw_arr_fit(DAW_HISTORY *h, DAW_PROJECT *p);
 

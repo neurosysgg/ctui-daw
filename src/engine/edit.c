@@ -11,6 +11,7 @@ typedef enum {
   STEP_CHAIN,
   STEP_TRACK,
   STEP_CLIP,
+  STEP_TAKE,
   STEP_GROUP,
 } STEP_KIND;
 
@@ -84,6 +85,7 @@ static void free_obj(STEP_KIND kind, void *obj) {
     daw_chain_free(obj);
     break;
   case STEP_TRACK:
+  case STEP_TAKE:
     daw_track_free(obj);
     break;
   case STEP_CLIP:
@@ -112,6 +114,7 @@ static void step_free(STEP *s, int applied) {
   case STEP_CHAIN:
   case STEP_TRACK:
   case STEP_CLIP:
+  case STEP_TAKE:
     if (applied != s->insert) {
       free_obj(s->kind, s->obj);
     }
@@ -160,6 +163,8 @@ static int put(STEP *s) {
     return daw_track_attach(s->owner, s->at, s->obj);
   case STEP_CLIP:
     return daw_clip_attach(s->owner, s->at, s->obj);
+  case STEP_TAKE:
+    return daw_take_attach(s->owner, s->at, s->obj);
   default:
     return 0;
   }
@@ -179,6 +184,9 @@ static int take(STEP *s) {
     break;
   case STEP_CLIP:
     got = daw_clip_detach(s->owner, s->at);
+    break;
+  case STEP_TAKE:
+    got = daw_take_detach(s->owner, s->at);
     break;
   default:
     break;
@@ -537,6 +545,25 @@ int daw_edit_clip_remove(DAW_HISTORY *h, DAW_TRACK *t, size_t at) {
     return 0;
   }
   daw_clip_detach(t, at);
+  return 1;
+}
+
+int daw_edit_take_added(DAW_HISTORY *h, DAW_TRACK *t, size_t at) {
+  if (at >= t->n_takes) {
+    return 0;
+  }
+  if (!structure(h, STEP_TAKE, 1, t, at, t->takes[at])) {
+    daw_track_free(daw_take_detach(t, at));
+    return 0;
+  }
+  return 1;
+}
+
+int daw_edit_take_remove(DAW_HISTORY *h, DAW_TRACK *t, size_t at) {
+  if (at >= t->n_takes || !structure(h, STEP_TAKE, 0, t, at, t->takes[at])) {
+    return 0;
+  }
+  daw_take_detach(t, at);
   return 1;
 }
 

@@ -424,8 +424,39 @@ static void test_inputs(void) {
   daw_project_free(old);
 }
 
+/* take lanes (d4d): saved with their names and clips, shown or not */
+static void test_takes(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *k = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *l = daw_take_add(k, "Take 1");
+  daw_clip_note(daw_clip_add(l, 0, 960), 0, 480, 60, 0.5f);
+  daw_take_add(k, "Take 4");
+  k->takes_shown = 1;
+  daw_track_add(p, "Plain", DAW_TRACK_MIDI, -1);
+  char warn[256] = "";
+  char *text = text_of(p, "/tmp");
+  DAW_PROJECT *q = text ? parse(text, "/tmp", warn, sizeof warn) : NULL;
+  const DAW_TRACK *qk = q ? q->tracks[0] : NULL;
+  DAW_TEST_ASSERT(
+      qk && qk->n_takes == 2 && qk->takes_shown &&
+          !strcmp(qk->takes[0]->name, "Take 1") &&
+          !strcmp(qk->takes[1]->name, "Take 4") && qk->takes[0]->n_clips == 1 &&
+          qk->takes[0]->clips[0]->n_notes == 1 &&
+          qk->takes[0]->kind == DAW_TRACK_MIDI && !qk->takes[1]->n_clips,
+      "the lanes back, their clips and notes, shown");
+  char *again = q ? text_of(q, "/tmp") : NULL;
+  DAW_TEST_ASSERT(again && !strcmp(again, text), "the same text again");
+  DAW_TEST_ASSERT(text && !strstr(strstr(text, "\"Plain\""), "takes"),
+                  "a track with none says nothing of them");
+  free(text);
+  free(again);
+  daw_project_free(p);
+  daw_project_free(q);
+}
+
 int main(void) {
   test_inputs();
+  test_takes();
   test_audio();
   test_golden("fixture");
   test_golden("fixture-hot");

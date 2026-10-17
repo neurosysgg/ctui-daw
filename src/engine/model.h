@@ -252,7 +252,7 @@ typedef struct {
   uint32_t channel, channels;
 } DAW_INPUT;
 
-typedef struct {
+typedef struct DAW_TRACK {
   uint32_t id;
   char *name;
   DAW_TRACK_KIND kind;
@@ -271,6 +271,14 @@ typedef struct {
   /* the driver's input slots its channels come in on (-1 none): the
    * UI's, from the patch it made (ui/inputs.h), not saved */
   int slot[2];
+  /* take lanes (d4d, Ableton 12's): the takes recorded on it, each a
+   * lane of clips that never play -- a track of its kind, held here and
+   * not in the project's list (no chain used, never in a plan) --
+   * comped into its own clips (ui/arrange.h's daw_arr_comp); shown:
+   * unfolded under it (the view's, saved; not an undo step) */
+  struct DAW_TRACK **takes;
+  size_t n_takes;
+  int takes_shown;
 } DAW_TRACK;
 
 /* A MIDI controller learned onto a parameter (MIDI learn; control.h):
@@ -375,6 +383,12 @@ DAW_TRACK *daw_track_detach(DAW_PROJECT *p, size_t at);
 /* a detached track back at index at, its parent an index before it (as
  * it is in the project with t there); 0 if it isn't, out of memory */
 int daw_track_attach(DAW_PROJECT *p, size_t at, DAW_TRACK *t);
+/* a take lane named name at the end of t's (its kind); NULL out of
+ * memory */
+DAW_TRACK *daw_take_add(DAW_TRACK *t, const char *name);
+/* a take lane out of t and back */
+DAW_TRACK *daw_take_detach(DAW_TRACK *t, size_t at);
+int daw_take_attach(DAW_TRACK *t, size_t at, DAW_TRACK *lane);
 /* a clip out of its track and back */
 DAW_CLIP *daw_clip_detach(DAW_TRACK *t, size_t at);
 int daw_clip_attach(DAW_TRACK *t, size_t at, DAW_CLIP *c);

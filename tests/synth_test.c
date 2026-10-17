@@ -1,8 +1,9 @@
 /* daw.synth (synth.c): its pitch (bend, the second oscillator), voices
  * (the count, stealing, mono, legato, glide), FM, the filter and its
- * envelope, a synced LFO through the matrix, the same bits at any block
- * size, and MIDI's controllers through the engine -- the realtime side
- * under rt_guard throughout. */
+ * envelope, a synced LFO through the matrix, the matrix's later rows
+ * onto the knobs (levels, a row's amount, an LFO's rate, a time), the
+ * same bits at any block size, and MIDI's controllers through the engine
+ * -- the realtime side under rt_guard throughout. */
 
 #include <math.h>
 #include <stdlib.h>
@@ -376,6 +377,107 @@ static void test_lfo_sync(void) {
   free(st);
 }
 
+/* row r's three parameters set */
+#define ROW(r, src, dst, amt)                                                  \
+  (float)daw_synth_mod_src(r), src, (float)daw_synth_mod_src(r) + 1, dst,      \
+      (float)daw_synth_mod_src(r) + 2, amt
+
+/* rows 5-16 onto the knobs: velocity onto a level, the wheel onto
+ * another row's amount and onto an LFO's rate, velocity onto the attack;
+ * a row taken out gives the knob back */
+static void test_matrix_rows(void) {
+  /* velocity: osc 1 at 0.5, up to 1 at full velocity */
+  const float level[] = {SINE, SYN_OSC1_LEVEL,
+                         0.5f, SYN_MOD1_SRC,
+                         0,    ROW(8, SYN_SRC_VELOCITY, SYN_DST_LEVEL1, 0.5f),
+                         -1};
+  float pk[2];
+  for (int k = 0; k < 2; k++) {
+    void *st = synth(level);
+    EV ev[] = {{0, 69, k ? 1.0f : 0.01f, 0}};
+    play(st, g_x, 9600, ev, 1, 256);
+    pk[k] = peak(g_x, 4800, 9600);
+    free(st);
+  }
+  DAW_TEST_ASSERT(fabsf(pk[0] - 0.5f) < 0.02f && fabsf(pk[1] - 1.0f) < 0.02f,
+                  "velocity onto level 1: %.3f soft, %.3f hard", pk[0], pk[1]);
+
+  /* the wheel's row at 0 onto pitch, another moving its amount to 0.5:
+   * an octave up */
+  const float amt[] = {SINE,
+                       SYN_MOD1_SRC,
+                       0,
+                       SYN_WHEEL,
+                       1,
+                       ROW(1, SYN_SRC_WHEEL, SYN_DST_PITCH, 0.0f),
+                       ROW(9, SYN_SRC_WHEEL, SYN_DST_AMT1 + 1, 0.25f),
+                       -1};
+  void *st = synth(amt);
+  EV note[] = {{0, 69, 1.0f, 0}};
+  play(st, g_x, 9600, note, 1, 256);
+  const double up = freq(g_x, 2400, 9600);
+  free(st);
+  DAW_TEST_ASSERT(near(up, 880.0, 1.0), "a row onto row 2's amount: %.1f Hz",
+                  up);
+
+  /* LFO 1 (a 4 Hz square, +-12 st) twice as fast by the wheel: its
+   * second half-cycle by 1/16 s */
+  const float rate[] = {SINE,
+                        SYN_LFO1_SHAPE,
+                        4,
+                        SYN_MOD1_AMT,
+                        0.5f,
+                        SYN_WHEEL,
+                        1,
+                        ROW(10, SYN_SRC_WHEEL, SYN_DST_LFO1_RATE,
+                            (float)(1.0 / 9.643856189774724)),
+                        -1};
+  double low[2];
+  for (int k = 0; k < 2; k++) {
+    float set[64];
+    memcpy(set, rate, sizeof rate);
+    if (!k) {
+      set[sizeof rate / sizeof *rate - 2] = 0.0f; /* the row's amount */
+    }
+    st = synth(set);
+    play(st, g_x, 9600, note, 1, 256);
+    low[k] = freq(g_x, 3600, 5600);
+    free(st);
+  }
+  DAW_TEST_ASSERT(near(low[0], 880.0, 2.0) && near(low[1], 220.0, 2.0),
+                  "the LFO's rate doubled: %.1f Hz, then %.1f Hz", low[0],
+                  low[1]);
+
+  /* a second's attack, velocity taking it down 7 octaves (~8 ms); the
+   * row taken out: the second's again */
+  const float att[] = {SINE,
+                       SYN_MOD1_SRC,
+                       0,
+                       SYN_AMP_A,
+                       1000,
+                       ROW(15, SYN_SRC_VELOCITY, SYN_DST_AMP_A,
+                           (float)(-7.0 / 14.287712379549449)),
+                       -1};
+  st = synth(att);
+  play(st, g_x, 4800, note, 1, 256);
+  const float fast = peak(g_x, 2400, 4800);
+  T->set_param(st, daw_synth_mod_src(15), SYN_SRC_OFF);
+  EV again[] = {{0, 69, 0.0f, 0}, {4800, 69, 1.0f, 0}};
+  play(st, g_x, 4800 * 3, again, 2, 256);
+  const float slow = peak(g_x, 4800 * 2 + 2400, 4800 * 3);
+  free(st);
+  DAW_TEST_ASSERT(fast > 0.95f && slow < 0.25f,
+                  "velocity onto the attack: %.3f by 50 ms, %.3f without", fast,
+                  slow);
+  DAW_TEST_ASSERT(daw_synth_dst_of(SYN_CUTOFF) == SYN_DST_CUTOFF &&
+                      daw_synth_dst_of(SYN_OSC2_COARSE) == SYN_DST_PITCH2 &&
+                      daw_synth_dst_of(daw_synth_mod_src(3) + 2) ==
+                          SYN_DST_AMT1 + 3 &&
+                      daw_synth_dst_of(SYN_OSC1_WAVE) < 0 &&
+                      daw_synth_dst_param(SYN_DST_PITCH) < 0,
+                  "the knobs a destination stands for");
+}
+
 /* everything moving -- poly notes at odd frames, FM, glide, an LFO, a
  * filter envelope, knobs turned -- the same bits in any blocks */
 static void test_block_sizes(void) {
@@ -473,6 +575,7 @@ int main(void) {
   test_fm();
   test_filter();
   test_lfo_sync();
+  test_matrix_rows();
   test_block_sizes();
   test_engine_controllers();
   int before = atomic_load(&daw_rt_violations);

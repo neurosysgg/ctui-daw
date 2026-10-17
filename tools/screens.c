@@ -64,7 +64,12 @@
  *            keys, lowered, a segment bent, a point moved, one clicked;
  *            the next lane; a knob's lane; overridden by a hand move, R
  *   export   the same song's Export Audio: FLAC, 16 bits, -14 LUFS,
- *            stems; exported into the sandbox's ~/Music */
+ *            stems; exported into the sandbox's ~/Music
+ *   modulation  the starter project, the synth on a new track: its
+ *            sources' views and its matrix; LFO 1 dragged onto the
+ *            cutoff (a row, the knob marked); the cutoff's right-click
+ *            menu, its lane added (its dot); the menu again; the new
+ *            row's target list */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -326,6 +331,19 @@ static const CTUI_HARNESS_STEP export_steps[] = {
     K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
     CTUI_HS_UNTIL("Exported"), D, BYE};
 
+static const CTUI_HARNESS_STEP modulation_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* a new track, the synth on it: its views, its matrix */
+    K(CTRL_SHIFT_T), K("M"), K("a"), Q, K(CTUI_HK_ENTER), D,
+    /* LFO 1 dragged onto the cutoff: a row (its amount 25 %), the ring's
+     * mark */
+    DRAG(83, 26, 37, 26), D,
+    /* the cutoff's menu (a right click): its lane added; the menu again */
+    K("\x1b[<2;37;26M"), K("\x1b[<2;37;26m"), D, K("a"), D, K("\x1b[<2;37;26M"),
+    K("\x1b[<2;37;26m"), D, K(CTUI_HK_ESC), D,
+    /* the new row's target: its list (a click), grouped by the knobs' */
+    K("\x1b[<0;144;28M\x1b[<0;144;28m"), D, K(CTUI_HK_ESC), BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -346,7 +364,8 @@ static const struct {
              {"returns", returns_steps, 1, 40, 110},
              {"drumret", drumret_steps, 0, 40, 110},
              {"automation", automation_steps, 1, 40, 110},
-             {"export", export_steps, 1, 40, 110}};
+             {"export", export_steps, 1, 40, 110},
+             {"modulation", modulation_steps, 0, 40, 200}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

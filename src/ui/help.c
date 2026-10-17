@@ -154,6 +154,18 @@ static const ITEM KNOBS[] = {
     {"drag", "Turn it (shift: finer)"},
     {"double click", "Back to its default"},
     {"wheel", "Step it (elsewhere: scroll the devices)"},
+    {"right click  shift+F10", "Its menu: the default, its automation lane, "
+                               "its modulation"},
+    {"●", "It has an automation lane (grey: overridden)"},
+};
+
+static const ITEM MODULATION[] = {
+    {"drag ✥", "A source (an LFO, Env 2) onto a knob: a row of the matrix "
+               "onto it"},
+    {"~  the ring", "The knob is modulated (the look: the sweep around it)"},
+    {"click  Enter", "A row's source / target: picked from its list"},
+    {"drag ← →", "A row's amount (↑ ↓ too)"},
+    {"right click", "A row's menu: invert, remove; a knob's: Modulate with"},
 };
 
 static const ITEM TRACKS[] = {
@@ -227,6 +239,7 @@ static const SECTION SECTIONS[] = {
     SEC("Audio clips", AUDIO),
     SEC("The computer keyboard", KEYBOARD),
     SEC("Knobs (the devices)", KNOBS),
+    SEC("Modulation (the synth's matrix)", MODULATION),
     SEC("Tracks and devices", TRACKS),
     SEC("The browser", BROWSER),
     SEC("With the keyboard off", KEYS_OFF),

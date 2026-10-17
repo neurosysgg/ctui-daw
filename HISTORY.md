@@ -4,6 +4,63 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 22 (2026-10-17) [ctui-wm 236]: refinements, round 1
+
+Before d6, the user's first round of refinements (ctui-wm's
+notes/daw.md "Refinements, round 1"; their calls: a drag makes a
+modulation route, every continuous knob a target, 16 rows, a ring and a
+lane dot):
+
+- **A knob's menu** (`screen/mod_view.c`, ctui's popmenu): a right click
+  on a knob, a fader, a send or a matrix part (shift+F10 the focused
+  one's) -- Reset to default; Add automation lane (none with points
+  yet: one point at the start at the value it's set to, automation
+  mode on, the lane shown; off for a rack chain's mixer) or Show /
+  Re-enable / Delete automation; on a synth knob a target can take,
+  Modulate with (the sources, ticked where a row has one) and Remove
+  <source> modulation per row. A row's amount: Invert, Remove
+  modulation. In the look's colours on the terminal's background.
+- **The synth's matrix, 16 rows** (`engine/synth.c`): rows 5-16 appended
+  (ids 53-88: projects and presets keep theirs); 40 destinations -- the
+  six there were, then a knob each along its travel (the levels, osc 2's
+  fine, the filter's envelope and key, both envelopes' times and
+  sustains, velocity, the LFOs' rates, glide, volume) and the rows'
+  amounts (worked out first, from the amounts as set). Per voice (levels
+  as offset ramps of a voice's own, envelopes' times set per control
+  period, glide at a note's start, volume as a gain on the voice) but the
+  LFOs' rates: the synth's, moved by the newest voice's sources. A mask
+  of the destinations rows move: nothing new runs without one, and the
+  render hash keeps its bits. device.h's `DAW_MOD_MATRIX` describes it
+  (the rows, the destinations' knobs and travel, the sources' groups).
+- **The panel** (`ui/layout.c`, `ui/modmatrix.c`): the matrix's rows
+  leave the knobs for a table after them (Source -> Target, Amount: the
+  rows in use and one more, a line each, as many columns as the height
+  takes); Env 2's and the LFOs' groups start with a view of their shape
+  (braille; the LFO's from c-µdsp's lfo, Env 2's ADSR from its knobs)
+  and a handle ✥. Dragging a view onto a knob of the same synth makes a
+  row onto it at 25 % (or finds the one there; the knobs that take it lit
+  while dragging); a row's source / target is picked from a list (a
+  click, Enter; targets grouped under the knobs' groups, the amounts in
+  a submenu), its amount dragged across (or ↑ ↓).
+- **Marks**: a modulated knob shows its sweep -- in the look, ctui's new
+  knob ring (CTUI_LOOK_CONTROL.mod_lo / hi: the warm colour along the
+  groove's inside), as text a `~` -- and an automated one a dot before
+  its name (red, grey while overridden).
+- **A latent bug**: the knobs', the Mixer's and the automation drags read
+  `ctui_cell_px`'s outputs unset when the terminal gives no pixel size
+  (it returns -1 then); they start at 0 now. The stack's garbage had
+  been <= 0 by luck -- this round's changes moved it, and the screens
+  cases "mixer" and "returns" showed drags going all the way.
+- **Checked**: synth_test (velocity onto a level, a row onto another's
+  amount, an LFO's rate doubled, velocity onto the attack and back
+  without the row; the hash unchanged), ui_test (the layout's views and
+  table, the helpers: a drop once, a list knob refused, sweeps clamped,
+  cutoff's travel, rows cleared, shapes); ctui's look_test (the ring);
+  the screens case "modulation" (the others identical to HEAD's but the
+  synth's panel in starter, import and midirec); the look's ring seen in
+  kitty in a headless sway; SAN=1, TSAN=1, AVX2 and clang builds (the
+  render hash on each), boundary.
+
 ## Session 21 (2026-10-17) [ctui-wm 235]: d5c committed; d5d, export
 
 The user tried d5c3-4; committed (5a697b7). d5d built, on d5's call 4

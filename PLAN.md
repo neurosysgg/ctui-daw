@@ -3,16 +3,20 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 21 = ctui-wm session 235)
+## State (2026-10-17, session 22 = ctui-wm session 236)
 
 d5 committed: the Mixer, returns and sends, automation, export (HISTORY.md
 sessions 17-21; c-µdsp b8a261e's dither vendored). d5 is whole.
+Refinements round 1 built (session 22): the knobs' right-click menu,
+the synth's matrix at 16 rows onto (nearly) any knob, its sources'
+views and drag, the modulation ring and the lane dot (ctui's knob ring).
 
 ## Next
 
-**d6+** (ctui-wm's notes/daw.md: the VST3 bridge -- in-process vs
-isolated is its first call --, a JACK adapter if wanted, warping /
-stretch, MIDI out, more instruments): its calls first.
+More refinements if the user has them (an LFO editor from the
+automation lane's, next); then **d6+** (ctui-wm's notes/daw.md: the VST3
+bridge -- in-process vs isolated is its first call --, a JACK adapter if
+wanted, warping / stretch, MIDI out, more instruments): its calls first.
 
 ## Open
 
@@ -216,6 +220,19 @@ stretch, MIDI out, more instruments): its calls first.
   recording (d4). The screen's MIDI path itself is checked on the
   private PipeWire through the driver (`make test-pw`), not the screen.
 
+- The matrix (refinements round 1): no LFO editor yet (the shapes are
+  the list's; an editor from the automation lane's is the user's
+  next); a view doesn't show where the LFO is (no playhead dot: the
+  engine would publish its phase); one ring per knob, every row's sweep
+  summed (Serum shows the selected source's); a source dragged onto
+  another device's knob (or a mixer's) does nothing -- the matrix is the
+  synth's own; the LFOs' rates are moved by the newest voice's
+  envelope, velocity and key (they're the synth's); glide is moved at a
+  note's start only, the envelopes' times each control period (32
+  frames); the table's rows don't scroll (past its height they take
+  another column); a row has no curve or a second source (Serum's aux).
+- The knobs' menu: no MIDI learn, macros or presets in it yet (their
+  keys); a rack chain's mixer can't be automated (greyed).
 - The synth (d2d's leftovers): its LFOs are global (a per-voice LFO
   for vibrato that starts with each note: later); no unison / spread
   (voices are mono, the device's output centred); osc 1's PolyBLEP

@@ -194,6 +194,32 @@ typedef struct {
   const struct DAW_HOST *host; /* NULL: none */
 } DAW_SETUP;
 
+/* a device's own modulation matrix (the synth's: Serum's, Phase
+ * Plant's): rows of a source, a destination and an amount -- plain
+ * parameters, a LIST each for the first two -- in a group of their own
+ * the panel draws as a table, not knobs; a destination stands for a knob
+ * (dst_param), so a source dropped on a knob makes a row. The sources a
+ * group stands for are drawn in it (an LFO's shape from its shape
+ * parameter, an envelope's from its four), with the handle a drag
+ * starts from. */
+typedef struct {
+  uint32_t group; /* the rows' */
+  uint32_t rows;
+  uint32_t (*row)(int r); /* row r's source parameter; dst, amount follow */
+  int (*dst_of)(uint32_t param); /* the destination moving a knob, -1 */
+  int (*dst_param)(int dst);     /* the knob a destination moves, -1 */
+  double (*travel)(int dst);     /* of the knob's travel, at amount 1 */
+  int (*bipolar)(int src);       /* it swings -1..1 (else 0..1) */
+  struct {
+    uint32_t group; /* drawn in it */
+    int src;        /* the source's value in the rows' source list */
+    int shape;      /* an LFO's shape parameter (-1: an envelope) */
+    uint32_t first; /* the envelope's attack (decay, sustain, release
+                     * follow), an LFO's shape again */
+  } sources[4];
+  uint32_t n_sources;
+} DAW_MOD_MATRIX;
+
 typedef struct {
   const char *id;   /* stable, what a project names: "udsp.svf" */
   const char *name; /* shown */
@@ -231,6 +257,8 @@ typedef struct {
   uint32_t n_inputs;
   const DAW_BUS_INFO *outputs;
   uint32_t n_outputs;
+  /* its modulation matrix, NULL none */
+  const DAW_MOD_MATRIX *matrix;
 } DAW_DEVICE_TYPE;
 
 /* a type's buses, its own or the default ones above */

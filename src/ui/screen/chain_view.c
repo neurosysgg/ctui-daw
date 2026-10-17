@@ -113,6 +113,16 @@ static void area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
   }
 }
 
+int daw_screen_area_cell(const SCREEN *s, int r, int col, int *sr, int *sc) {
+  return area_cell(s, r, col, sr, sc);
+}
+
+void daw_screen_area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
+                          const char *str, int width, const CTUI_CELL *st,
+                          int centre) {
+  area_text(s, c, r, col, str, width, st, centre);
+}
+
 static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   const CTUI_CELL *f = &s->frame;
   int r0 = p->row, r1 = p->row + p->h - 1, c0 = p->col, c1 = p->col + p->w - 1;
@@ -343,6 +353,10 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
   const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, i, &d);
   int focus = i == s->focus;
   int off = d ? d->bypass : s->lo.panel[sl->panel].mixer->mute;
+  if (sl->kind != DAW_UI_SLOT_KNOB) {
+    daw_screen_mod_part(s, c, i);
+    return;
+  }
   if (!d && sl->param == DAW_UI_MIXER_VOLUME) {
     fader(s, c, i, focus, off);
     return;
@@ -360,8 +374,26 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
                        : -1;
   char label[16];
   snprintf(label, sizeof label, "send %c", 'A' + (send < 0 ? 0 : send));
-  area_text(s, c, sl->row, sl->col, send >= 0 ? label : daw_ui_label(pi),
-            DAW_UI_SLOT_W - tag_w, focus ? &s->sel : (off ? &s->dim : &s->text),
+  /* its lane's dot (Ableton's: grey while overridden), else -- without
+   * the look's ring -- a mark that the matrix moves it; while a source
+   * is dragged, the knobs it can go onto lit */
+  double norm = daw_param_to_norm(pi, daw_screen_slot_value(s, i));
+  int mod_lo, mod_hi;
+  daw_screen_knob_sweep(s, i, norm, &mod_lo, &mod_hi);
+  const DAW_ENVELOPE *env = daw_screen_slot_env(s, i);
+  const int mark_w = env || (mod_lo != mod_hi && !ctui_drawn_on()) ? 1 : 0;
+  const int target = daw_screen_mod_target(s, i);
+  if (env) {
+    area_text(s, c, sl->row, sl->col, "●", 1, env->off ? &s->dim : &s->warn, 0);
+  } else if (mark_w) {
+    area_text(s, c, sl->row, sl->col, "~", 1, &s->accent, 0);
+  }
+  area_text(s, c, sl->row, sl->col + mark_w,
+            send >= 0 ? label : daw_ui_label(pi),
+            DAW_UI_SLOT_W - tag_w - mark_w,
+            focus || (target && s->mdrag.slot == i)
+                ? &s->sel
+                : (target ? &s->accent : (off ? &s->dim : &s->text)),
             1);
   if (mk != DAW_UI_MAP_NONE) {
     char tag[8];
@@ -369,7 +401,6 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
     area_text(s, c, sl->row, sl->col + DAW_UI_SLOT_W - 2, tag, 2, &s->accent,
               0);
   }
-  double norm = daw_param_to_norm(pi, daw_screen_slot_value(s, i));
   int kr, kc, kcol = sl->col + (DAW_UI_SLOT_W - KNOB_COLS) / 2;
   int fits = area_cell(s, sl->row + 1, kcol, &kr, &kc) &&
              kc + KNOB_COLS <= s->area_col + s->area_w &&
@@ -390,6 +421,8 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
       ctl.span =
           bipolar(pi) ? (int)lround(daw_param_to_norm(pi, 0.0f) * 1000) : 0;
       ctl.flags = flags;
+      ctl.mod_lo = mod_lo;
+      ctl.mod_hi = mod_hi;
       drawn = daw_screen_drawn_put(s, c, kr, kc, &ctl, KNOB_COLS, KNOB_ROWS);
     }
   }
@@ -435,6 +468,7 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
       rack_list(s, c, &s->lo.panel[i]);
     }
   }
+  daw_screen_mod_views(s, c);
   for (int i = 0; i < s->lo.n_slots; i++) {
     slot(s, c, i);
   }
@@ -834,8 +868,12 @@ void daw_screen_save_preset(SCREEN *s, const char *name) {
 void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->drag_slot, NULL);
   int dy;
-  int cw, ch;
-  if (s->drag_px && m->py >= 0) {
+  int cw = 0, ch = 0; /* none when the terminal gives no pixel size */
+  if (s->drag_across) { /* right is up */
+    ctui_cell_px(&cw, &ch);
+    dy = s->drag_px && m->px >= 0 ? s->drag_x0 - m->px
+                                  : (s->drag_x0 - m->col) * (cw > 0 ? cw : 8);
+  } else if (s->drag_px && m->py >= 0) {
     dy = m->py - s->drag_y0;
   } else {
     ctui_cell_px(&cw, &ch);

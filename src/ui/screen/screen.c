@@ -51,6 +51,7 @@ static void styles(SCREEN *s) {
     s->accent = (CTUI_CELL){.fg = CTUI_COLOR_MAGENTA, .attr = CTUI_ATTR_BOLD};
     s->sel = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = CTUI_COLOR_MAGENTA};
   }
+  daw_screen_menu_style(s);
 }
 
 /* the look: ctui-daw's config, else ctui-wm's (the desktop's), else
@@ -658,6 +659,8 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   if (s->help) {
     help_view(s, c, rows, cols);
   }
+  daw_screen_mod_ghost(s, c);
+  daw_screen_menu_view(s, c, rows, cols);
 }
 
 static void layout_full(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
@@ -1030,6 +1033,9 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   CTUI_KEYPRESS_EVENT_DATA *k = ev->event_data;
   s->msg[0] = '\0';
+  if (daw_screen_menu_key(s, k)) {
+    return 1;
+  }
   if (s->help) {
     help_key(s, k);
     return 1;
@@ -1173,8 +1179,19 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_step_focus(s, k->type == CTUI_KEY_PGUP ? 1 : -1, 0, 1);
     return 1;
   case CTUI_KEY_ENTER:
-    daw_screen_begin_typing(s);
+    if (s->focus >= 0 && (s->lo.slot[s->focus].kind == DAW_UI_SLOT_MOD_SRC ||
+                          s->lo.slot[s->focus].kind == DAW_UI_SLOT_MOD_DST)) {
+      daw_screen_menu_key_open(s); /* a matrix row's list */
+    } else {
+      daw_screen_begin_typing(s);
+    }
     return 1;
+  case CTUI_KEY_F10:
+    if (k->mods & CTUI_MOD_SHIFT) {
+      daw_screen_menu_key_open(s); /* the focused knob's menu */
+      return 1;
+    }
+    return 0;
   case CTUI_KEY_DELETE:
     if (s->learning) {
       daw_screen_learn_forget(s);
@@ -1341,6 +1358,12 @@ static int on_release(CTUI_WIDGET *self, CTUI_EVENT *ev) {
 static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   CTUI_MOUSE_EVENT_DATA *m = ev->event_data;
+  if (daw_screen_menu_mouse(s, m)) {
+    return 1;
+  }
+  if (s->mdrag.on) {
+    return daw_screen_mod_drag(s, m, m->row - self->y, m->col - self->x);
+  }
   if (s->md.on) {
     return daw_screen_mixer_drag(s, m);
   }
@@ -1472,6 +1495,13 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     }
     return 0;
   }
+  if (m->action == CTUI_MOUSE_PRESS && m->button == 2 &&
+      hit.kind == DAW_UI_HIT_SLOT) {
+    s->msg[0] = '\0';
+    s->pane = PANE_DEVICES;
+    daw_screen_menu_open(s, hit.index, m->row, m->col); /* a right click */
+    return 1;
+  }
   if (m->action != CTUI_MOUSE_PRESS || m->button != 0) {
     return 0;
   }
@@ -1515,6 +1545,17 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     DAW_DEVICE *d;
     const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, hit.index, &d);
     s->focus = hit.index;
+    const DAW_UI_SLOT *sl = &s->lo.slot[hit.index];
+    if (sl->kind == DAW_UI_SLOT_MOD_SRC || sl->kind == DAW_UI_SLOT_MOD_DST) {
+      /* a matrix row's source or target: picked from its list */
+      int sr, sc;
+      if (!daw_screen_area_cell(s, sl->row, sl->col, &sr, &sc)) {
+        sr = m->row;
+        sc = m->col;
+      }
+      daw_screen_menu_open(s, hit.index, sr + 1, sc);
+      return 1;
+    }
     if (hit.index == s->click_slot && t - s->click_ms < DOUBLE_MS) {
       daw_screen_set_param(s, hit.index,
                            pi->def); /* a double click: the default */
@@ -1534,13 +1575,18 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->drag_slot = hit.index;
     s->drag_px = m->py >= 0;
     s->drag_y0 = s->drag_px ? m->py : m->row;
+    s->drag_across = sl->kind == DAW_UI_SLOT_MOD_AMT;
+    s->drag_x0 = s->drag_px ? m->px : m->col;
     s->drag_fine = (m->mods & CTUI_MOD_SHIFT) != 0;
     s->drag_norm0 = daw_param_to_norm(pi, daw_screen_slot_value(s, hit.index));
-    ctui_pointer_shape("ns-resize");
+    ctui_pointer_shape(s->drag_across ? "ew-resize" : "ns-resize");
     return 1;
   }
   case DAW_UI_HIT_POWER:
     daw_screen_bypass(s, s->lo.panel[hit.panel].dev);
+    return 1;
+  case DAW_UI_HIT_SOURCE:
+    daw_screen_mod_drag_start(s, hit.panel, hit.index, r, col);
     return 1;
   case DAW_UI_HIT_CHAIN:
     daw_screen_show_chain(s, s->lo.panel[hit.panel].dev, hit.index);

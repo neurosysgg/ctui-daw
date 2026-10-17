@@ -313,7 +313,7 @@ static int lane_of_row(const SCREEN *s, int r, int *in) {
 
 /* the dot row (0 the lane's top) the pointer is on */
 static int pointer_dot(const CTUI_MOUSE_EVENT_DATA *m, int lane_top) {
-  int cw, ch;
+  int cw = 0, ch = 0; /* none when the terminal gives no pixel size */
   ctui_cell_px(&cw, &ch);
   if (m->py >= 0 && ch > 0) {
     return (m->py - lane_top * ch) * 4 / ch;
@@ -416,7 +416,7 @@ int daw_screen_auto_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
     }
     const int lane_top = s->lane_row + s->lanes[k].row - v->top;
     if (s->ad.curve) {
-      int cw, ch;
+      int cw = 0, ch = 0;
       ctui_cell_px(&cw, &ch);
       const int dy = s->ad.px && m->py >= 0
                          ? m->py - s->ad.y0

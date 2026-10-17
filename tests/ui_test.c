@@ -23,6 +23,7 @@
 #include "ui/layout.h"
 #include "ui/mapping.h"
 #include "ui/mixer.h"
+#include "ui/modmatrix.h"
 
 static void test_keys(void) {
   DAW_KEYS k;
@@ -223,9 +224,70 @@ static void test_knob_moves(void) {
   DAW_TEST_ASSERT(strcmp(bar, "") == 0, "no room for a glyph: empty");
 }
 
+/* the matrix the screen's way (modmatrix.h): a source dropped on a knob
+ * makes a row (once), the rows shown, a knob's sweep, a row cleared, the
+ * sources' shapes */
+static void test_mod_matrix(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.synth");
+  int shown[16];
+  /* the defaults: lfo 1 -> pitch, wheel -> cutoff (at 0), rows 3.. off */
+  DAW_TEST_ASSERT(daw_ui_mod_shown(d, shown, 16) == 3 && shown[0] == 0 &&
+                      shown[1] == 1 && shown[2] == 2,
+                  "shown: the rows in use, then the first spare");
+  int added;
+  const int r = daw_ui_mod_add(d, SYN_SRC_LFO2, SYN_RES, 0.25f, &added);
+  DAW_TEST_ASSERT(r == 2 && added &&
+                      d->params[daw_synth_mod_src(2)] == SYN_SRC_LFO2 &&
+                      d->params[daw_synth_mod_src(2) + 1] == SYN_DST_RES &&
+                      d->params[daw_synth_mod_src(2) + 2] == 0.25f,
+                  "LFO 2 onto res: the spare row, at 25 %%");
+  DAW_TEST_ASSERT(daw_ui_mod_add(d, SYN_SRC_LFO2, SYN_RES, 0.9f, &added) == 2 &&
+                      !added && d->params[daw_synth_mod_src(2) + 2] == 0.25f,
+                  "again: the same row, its amount kept");
+  DAW_TEST_ASSERT(daw_ui_mod_add(d, SYN_SRC_LFO1, SYN_OSC1_WAVE, 0.5f, &added) <
+                          0 &&
+                      daw_ui_mod_find(d, SYN_SRC_LFO2, SYN_RES) == 2,
+                  "a list knob takes none");
+  double lo, hi;
+  DAW_TEST_ASSERT(daw_ui_mod_range(d, SYN_RES, 0.5, &lo, &hi) &&
+                      fabs(lo - 0.25) < 1e-6 && fabs(hi - 0.75) < 1e-6,
+                  "an LFO swings both ways: 0.25 .. 0.75");
+  daw_ui_mod_add(d, SYN_SRC_VELOCITY, SYN_RES, -0.5f, &added);
+  DAW_TEST_ASSERT(daw_ui_mod_range(d, SYN_RES, 0.5, &lo, &hi) && lo == 0.0 &&
+                      fabs(hi - 0.75) < 1e-6,
+                  "velocity at -50 %% down only: clamped at 0");
+  d->params[daw_synth_mod_src(1) + 2] = 1.0f; /* the wheel onto cutoff */
+  DAW_TEST_ASSERT(daw_ui_mod_range(d, SYN_CUTOFF, 0.2, &lo, &hi) && lo == 0.2 &&
+                      fabs(hi - (0.2 + 5.0 / 9.965784284662087)) < 1e-6 &&
+                      !daw_ui_mod_range(d, SYN_FM_AMOUNT, 0.2, &lo, &hi),
+                  "cutoff's +-60 st in its travel; FM moved by none");
+  int rows[16];
+  DAW_TEST_ASSERT(daw_ui_mod_rows_on(d, SYN_RES, rows, 16) == 2 &&
+                      rows[0] == 2 && rows[1] == 3,
+                  "the rows onto res");
+  daw_ui_mod_clear(d, 2);
+  DAW_TEST_ASSERT(daw_ui_mod_shown(d, shown, 16) == 4 && shown[3] == 2 &&
+                      daw_ui_mod_rows_on(d, SYN_RES, rows, 16) == 1,
+                  "a row cleared: the spare one now");
+  float y[16];
+  d->params[SYN_LFO1_SHAPE] = 4; /* square */
+  daw_ui_mod_shape(d, 1, y, 16);
+  DAW_TEST_ASSERT(y[0] == 1.0f && y[7] == 1.0f && y[8] == -1.0f &&
+                      y[15] == -1.0f &&
+                      !strcmp(daw_ui_mod_view_name(d, 1), "LFO 1"),
+                  "LFO 1's square: up the first half");
+  daw_ui_mod_shape(d, 0, y, 16);
+  DAW_TEST_ASSERT(y[0] > 0.0f && y[15] < 0.05f && y[8] == 0.0f &&
+                      !strcmp(daw_ui_mod_view_name(d, 0), "Env 2"),
+                  "Env 2's shape: up, down to its sustain (0), released");
+  daw_project_free(p);
+}
+
 /* a device naming its groups (the synth): each from a column of its own,
- * the matrix's slots a column each at three rows, the knobs' short
- * names */
+ * a matrix's sources' views first in theirs, its rows a table after the
+ * knobs (named last), the knobs' short names */
 static void test_groups(void) {
   DAW_PROJECT *p = daw_project_new(48000);
   DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
@@ -234,28 +296,53 @@ static void test_groups(void) {
   daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
   const DAW_UI_PANEL *pn = &lo.panel[0];
   const DAW_DEVICE_TYPE *ty = d->type;
+  static const uint32_t ORDER[] = {0, 1, 2, 3, 4, 5, 6, 7, 9};
   int ok = pn->n_groups == (int)ty->n_groups, cols = 0;
-  for (int g = 0; ok && g < pn->n_groups; g++) {
-    ok &= pn->groups[g].group == (uint32_t)g &&
+  for (int g = 0; ok && g < 9; g++) {
+    ok &= pn->groups[g].group == ORDER[g] &&
           pn->groups[g].col == 1 + cols * DAW_UI_SLOT_W &&
           pn->groups[g].w % DAW_UI_SLOT_W == 0;
     cols += pn->groups[g].w / DAW_UI_SLOT_W;
   }
-  /* 2 4 2 5 5 4 5 5 12 5 knobs: 1+2+1+2+2+2+2+2+4+2 columns of three */
-  DAW_TEST_ASSERT(ok && cols == 20 && pn->w == 2 + 20 * DAW_UI_SLOT_W,
-                  "ten groups, each from its own column (%d columns)", cols);
-  int src = -1;
+  /* 2 4 2 5 5 4+1 5+1 5+1 5 cells: 1+2+1+2+2+2+2+2+2 columns of three */
+  DAW_TEST_ASSERT(ok && cols == 16,
+                  "nine knob groups, each from its own "
+                  "column (%d columns)",
+                  cols);
+  DAW_TEST_ASSERT(pn->groups[9].group == 8 &&
+                      pn->groups[9].col == 1 + 16 * DAW_UI_SLOT_W &&
+                      pn->groups[9].w == DAW_UI_MOD_W &&
+                      pn->w == 2 + 16 * DAW_UI_SLOT_W + DAW_UI_MOD_W,
+                  "the matrix a table after them, named last (%d wide)", pn->w);
+  DAW_TEST_ASSERT(pn->n_views == 3 && pn->views[0].v == 0 &&
+                      pn->views[0].col == 1 + 8 * DAW_UI_SLOT_W &&
+                      pn->views[0].row == 1 && pn->views[1].v == 1 &&
+                      pn->views[1].col == 1 + 10 * DAW_UI_SLOT_W,
+                  "Env 2 and the LFOs: their views first in their groups");
+  DAW_UI_HIT h = daw_ui_hit(&lo, 2, 1 + 10 * DAW_UI_SLOT_W + 3);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SOURCE && h.index == 1,
+                  "a view hit as its source");
+  int src = -1, rows = 0;
   for (int i = 0; i < lo.n_slots; i++) {
     src = lo.slot[i].param == SYN_MOD2_SRC ? i : src;
+    rows += lo.slot[i].kind == DAW_UI_SLOT_MOD_SRC;
   }
-  DAW_TEST_ASSERT(src >= 0 && lo.slot[src + 1].col == lo.slot[src].col &&
-                      lo.slot[src + 2].col == lo.slot[src].col &&
-                      lo.slot[src + 2].row ==
-                          lo.slot[src].row + 2 * DAW_UI_SLOT_H &&
-                      lo.slot[src + 3].col == lo.slot[src].col + DAW_UI_SLOT_W,
-                  "a matrix slot down a column: source, target, amount");
-  DAW_TEST_ASSERT(lo.n_slots == SYN_PARAMS - 3,
-                  "the MIDI controllers' parameters hidden");
+  DAW_TEST_ASSERT(src >= 0 && lo.slot[src].kind == DAW_UI_SLOT_MOD_SRC &&
+                      lo.slot[src + 1].kind == DAW_UI_SLOT_MOD_DST &&
+                      lo.slot[src + 2].kind == DAW_UI_SLOT_MOD_AMT &&
+                      lo.slot[src].row == 3 && lo.slot[src + 1].row == 3 &&
+                      lo.slot[src + 1].col == pn->mod_col + DAW_UI_MOD_DST_X &&
+                      lo.slot[src].row_of == 1 && lo.slot[src].h == 1,
+                  "a matrix row a line: source, target, amount");
+  DAW_TEST_ASSERT(rows == 3, "the rows in use and one more (%d)", rows);
+  h = daw_ui_hit(&lo, 3, pn->mod_col + DAW_UI_MOD_AMT_X + 9);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SLOT && h.index == src + 2,
+                  "an amount hit across its width");
+  d->params[daw_synth_mod_src(9)] = SYN_SRC_ENV2;
+  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0, 0, 0);
+  pn = &lo.panel[0];
+  DAW_TEST_ASSERT(pn->mod_cols == 2,
+                  "one knob row: three rows a column, the fourth past them");
   DAW_TEST_ASSERT(!strcmp(daw_ui_label(&ty->params[SYN_ENV2_A]), "attack") &&
                       !strcmp(daw_ui_label(&ty->params[SYN_CUTOFF]), "cutoff"),
                   "knobs show the short names");
@@ -1016,6 +1103,7 @@ int main(void) {
   test_keys();
   test_layout();
   test_groups();
+  test_mod_matrix();
   test_mixer();
   test_knob_moves();
   test_help();

@@ -8,7 +8,8 @@
  * modulator at a ratio of its pitch moving its phase -- mixed into a
  * zero-delay-feedback filter and an amp envelope; a second envelope and
  * two LFOs (tempo-synced or free) modulate it through a fixed filter
- * envelope and a four-slot matrix. Up to 16 voices with stealing, or
+ * envelope and a sixteen-row matrix (Serum's: a source onto nearly any
+ * knob). Up to 16 voices with stealing, or
  * one (mono: retriggered, legato: not while notes overlap) with glide.
  * MIDI's mod wheel, pressure and pitch bend arrive as hidden parameters
  * (device.h's midi_param, VST3's IMidiMapping).
@@ -78,8 +79,19 @@ enum {
   SYN_WHEEL,    /* hidden: CC 1 */
   SYN_PRESSURE, /* hidden: channel pressure */
   SYN_BEND,     /* hidden: pitch bend, -1..1 */
-  SYN_PARAMS,
+  /* the matrix's rows 5-16, src / dst / amount each (appended: their ids
+   * follow the others') */
+  SYN_MOD5_SRC,
+  SYN_PARAMS = SYN_MOD5_SRC + 3 * 12,
 };
+
+#define SYN_MOD_ROWS 16
+
+/* matrix row r's source (r 0..15); its destination and amount follow */
+static inline uint32_t daw_synth_mod_src(int r) {
+  return r < 4 ? (uint32_t)(SYN_MOD1_SRC + 3 * r)
+               : (uint32_t)(SYN_MOD5_SRC + 3 * (r - 4));
+}
 
 /* the matrix: what modulates (SYN_MODn_SRC's list) ... */
 enum {
@@ -95,7 +107,11 @@ enum {
 };
 
 /* ... and what it moves, at amount 1: pitch +-24 semitones, FM +-1 of
- * its amount, cutoff +-60 semitones, resonance +-1, amp x (1 +- 1) */
+ * its amount, cutoff +-60 semitones, resonance +-1, amp x (1 +- 1); the
+ * rest a knob each, by its whole travel (a time's or a rate's
+ * geometric, as the knob turns); a row's amount (AMT1 + r) by its
+ * travel too. Per voice, but the LFOs' rates: theirs are the synth's,
+ * moved by the newest voice's envelope, velocity and key. */
 enum {
   SYN_DST_PITCH,
   SYN_DST_PITCH2,
@@ -103,8 +119,37 @@ enum {
   SYN_DST_CUTOFF,
   SYN_DST_RES,
   SYN_DST_AMP,
-  SYN_DSTS,
+  SYN_DST_LEVEL1,
+  SYN_DST_LEVEL2,
+  SYN_DST_FINE2,
+  SYN_DST_FILTER_ENV,
+  SYN_DST_FILTER_KEY,
+  SYN_DST_AMP_A,
+  SYN_DST_AMP_D,
+  SYN_DST_AMP_S,
+  SYN_DST_AMP_R,
+  SYN_DST_VELOCITY,
+  SYN_DST_ENV2_A,
+  SYN_DST_ENV2_D,
+  SYN_DST_ENV2_S,
+  SYN_DST_ENV2_R,
+  SYN_DST_LFO1_RATE,
+  SYN_DST_LFO2_RATE,
+  SYN_DST_GLIDE,
+  SYN_DST_VOLUME,
+  SYN_DST_AMT1,
+  SYN_DSTS = SYN_DST_AMT1 + SYN_MOD_ROWS,
 };
+
+/* the destination that moves parameter index (a knob), -1 none */
+int daw_synth_dst_of(uint32_t param);
+/* the knob destination dst moves (its index), -1 none (pitch, amp) */
+int daw_synth_dst_param(int dst);
+/* how far along its knob's travel (0..1 of it) dst moves at amount 1 */
+double daw_synth_dst_travel(int dst);
+/* whether a source swings both ways (-1..1: the LFOs, the key) rather
+ * than 0..1 */
+int daw_synth_src_bipolar(int src);
 
 enum { SYN_MODE_POLY, SYN_MODE_MONO, SYN_MODE_LEGATO };
 

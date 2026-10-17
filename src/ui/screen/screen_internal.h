@@ -19,6 +19,7 @@
 #include "look/icon.h"
 #include "look/look.h"
 #include "look/lookconf.h"
+#include "widgets/popmenu.h"
 #include "json/json.h"
 
 #include "analyze.h"
@@ -48,6 +49,7 @@
 #include "ui/layout.h"
 #include "ui/mapping.h"
 #include "ui/mixer.h"
+#include "ui/modmatrix.h"
 #include "ui/record.h"
 #include "ui/roll.h"
 
@@ -104,7 +106,8 @@ typedef struct {
   int area_row, area_col, area_w, area_h, scroll;
   int focus; /* a slot, -1 none */
 
-  int drag, drag_slot, drag_y0, drag_px, drag_fine;
+  /* a knob dragged up / down (a matrix row's amount: across, from x0) */
+  int drag, drag_slot, drag_y0, drag_px, drag_fine, drag_across, drag_x0;
   double drag_norm0;
   long long click_ms;
   int click_slot;
@@ -262,6 +265,27 @@ typedef struct {
     DAW_HOST host;
   } ex;
 
+  /* the right-click menu (mod_view.c): what it's about -- a knob's
+   * device (NULL a mixer's) and parameter, a matrix part's row -- its
+   * items and their labels */
+  CTUI_POPMENU menu;
+  CTUI_STYLE menu_style;
+  struct {
+    DAW_DEVICE *dev;
+    DAW_MIXER *mixer;
+    uint32_t param;
+    int row;
+  } mfor;
+  CTUI_POPMENU_ITEM menu_items[24], menu_sub[3][64];
+  char menu_text[160][64];
+  int n_menu_text;
+  /* a matrix's source dragged onto a knob (Serum's): its panel and view,
+   * where the pointer is (screen cells), moved yet, the knob under it
+   * that takes it (-1 none) */
+  struct {
+    int on, panel, v, row, col, moved, slot;
+  } mdrag;
+
   DAW_ENGINE_STATE st;
   char msg[640];
   /* projects opened over (a .dawproject from the browser): kept to the
@@ -379,6 +403,37 @@ void daw_screen_range_set(SCREEN *s, const char *text);
 void daw_screen_begin_preset(SCREEN *s);
 void daw_screen_save_preset(SCREEN *s, const char *name);
 void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* the chain area's cell (r, col) on the screen (0 outside it), and text
+ * there cut at its right edge (centred with centre) */
+int daw_screen_area_cell(const SCREEN *s, int r, int col, int *sr, int *sc);
+void daw_screen_area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
+                          const char *str, int width, const CTUI_CELL *st,
+                          int centre);
+
+/* --- mod_view.c: a device's modulation matrix, the knobs' menu ---------- */
+/* the sources' views and the matrix's headings; a matrix row's part */
+void daw_screen_mod_views(SCREEN *s, CTUI_COMPOSITOR *c);
+void daw_screen_mod_part(SCREEN *s, CTUI_COMPOSITOR *c, int i);
+/* the sweep knob slot i's rows give it around norm (0..1000, lo == hi
+ * none); the lane moving it (with points), NULL none */
+void daw_screen_knob_sweep(SCREEN *s, int i, double norm, int *lo, int *hi);
+const DAW_ENVELOPE *daw_screen_slot_env(SCREEN *s, int slot);
+/* a source's view pressed: dragged then; its motion and release (r, col
+ * the screen's); whether slot i takes the source dragged (lit) */
+void daw_screen_mod_drag_start(SCREEN *s, int panel, int v, int row, int col);
+int daw_screen_mod_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                        int col);
+int daw_screen_mod_target(const SCREEN *s, int i);
+void daw_screen_mod_ghost(SCREEN *s, CTUI_COMPOSITOR *c);
+/* slot's menu at the screen's (row, col) -- a right click's, a matrix
+ * part's list on a click -- or the focused one's by key, under it */
+void daw_screen_menu_open(SCREEN *s, int slot, int row, int col);
+void daw_screen_menu_key_open(SCREEN *s);
+/* while it's open: the keys and the mouse its (1), drawn over all */
+int daw_screen_menu_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+int daw_screen_menu_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+void daw_screen_menu_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+void daw_screen_menu_style(SCREEN *s);
 
 /* --- browser_view.c ---------------------------------------------------- */
 int daw_screen_browser_rows(int rows);

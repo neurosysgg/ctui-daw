@@ -178,9 +178,13 @@ or offline, and a command line:
   or legato, with glide; two oscillators, the first a 2-operator FM
   carrier; a zero-delay-feedback filter (low, band, high, notch) with
   its envelope and key tracking; amp and second envelopes; two LFOs,
-  free or synced to the tempo; a four-slot modulation matrix (LFOs, the
-  envelope, velocity, key, mod wheel, pressure -> pitch, osc 2's pitch,
-  FM, cutoff, resonance, amp). Pitch bend, the mod wheel and pressure
+  free or synced to the tempo; a sixteen-row modulation matrix (LFOs,
+  the envelope, velocity, key, mod wheel, pressure onto pitch, amp and
+  nearly any knob -- levels, cutoff, resonance, FM, the envelopes'
+  times, the LFOs' rates, volume, the rows' own amounts). On the panel,
+  Serum's way: the LFOs' and Env 2's shapes drawn in their groups, a
+  drag from one onto a knob a row onto it, the rows a table after the
+  knobs, a modulated knob ringed with its sweep. Pitch bend, the mod wheel and pressure
   come from MIDI as its parameters (VST3's way); its DSP is c-µdsp's.
   The same bits at any block size and on every build.
 - **The model** (`src/engine/model.h`): tracks in arranger order, group

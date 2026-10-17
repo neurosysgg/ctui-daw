@@ -3,12 +3,32 @@
 #include <math.h>
 #include <string.h>
 
+#include "modmatrix.h"
+
+/* on the panel as a knob: not hidden, not a matrix's row */
+static int knob(const DAW_DEVICE *d, uint32_t i) {
+  const DAW_MOD_MATRIX *m = d->type->matrix;
+  return !(d->type->params[i].flags & DAW_PARAM_HIDDEN) &&
+         !(m && d->type->params[i].group == m->group);
+}
+
 static int visible(const DAW_DEVICE *d) {
   int n = 0;
   for (uint32_t i = 0; i < d->type->n_params; i++) {
-    n += !(d->type->params[i].flags & DAW_PARAM_HIDDEN);
+    n += knob(d, i);
   }
   return n;
+}
+
+/* the matrix source group g stands for (its sources[] index), -1 none */
+static int source_of(const DAW_DEVICE *d, uint32_t g) {
+  const DAW_MOD_MATRIX *m = d->type->matrix;
+  for (uint32_t v = 0; m && v < m->n_sources; v++) {
+    if (m->sources[v].group == g) {
+      return (int)v;
+    }
+  }
+  return -1;
 }
 
 static int title_w(const DAW_DEVICE *d) {
@@ -17,9 +37,49 @@ static int title_w(const DAW_DEVICE *d) {
   return (int)strlen(daw_device_title(d, buf, sizeof buf)) + 6;
 }
 
+/* a matrix's table from (row, col), rows of knob rows high: its rows
+ * shown, a line each under the heading, as many columns as they take
+ * (named as a group); the cells across it takes */
+static int table(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
+                 int col, int rows) {
+  DAW_UI_PANEL *p = &lo->panel[panel];
+  int shown[32];
+  const int n = daw_ui_mod_shown(d, shown, 32);
+  const int fit = rows * DAW_UI_SLOT_H - 1 > 0 ? rows * DAW_UI_SLOT_H - 1 : 1;
+  const int cols = n ? (n + fit - 1) / fit : 1;
+  p->mod_row = row;
+  p->mod_col = col;
+  p->mod_cols = cols;
+  for (int j = 0; j < n && lo->n_slots + 3 <= DAW_UI_SLOTS; j++) {
+    static const int X[] = {DAW_UI_MOD_SRC_X, DAW_UI_MOD_DST_X,
+                            DAW_UI_MOD_AMT_X};
+    static const int W[] = {DAW_UI_MOD_SRC_W, DAW_UI_MOD_DST_W,
+                            DAW_UI_MOD_AMT_W};
+    const uint32_t b = daw_ui_mod_src(d, shown[j]);
+    for (int k = 0; k < 3; k++) {
+      DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
+      *s = (DAW_UI_SLOT){panel,
+                         b + (uint32_t)k,
+                         row + 1 + j % fit,
+                         col + (j / fit) * DAW_UI_MOD_W + X[k],
+                         1,
+                         (DAW_UI_SLOT_KIND)(DAW_UI_SLOT_MOD_SRC + k),
+                         W[k],
+                         shown[j]};
+    }
+  }
+  if (p->n_groups < DAW_UI_GROUPS) {
+    p->groups[p->n_groups].group = d->type->matrix->group;
+    p->groups[p->n_groups].col = col;
+    p->groups[p->n_groups++].w = cols * DAW_UI_MOD_W;
+  }
+  return cols * DAW_UI_MOD_W;
+}
+
 /* the knob slots of d's own parameters from (row, col) in rows rows, as
  * many columns as they take, each group from a column of its own (named
- * in the panel's groups); the columns used */
+ * in the panel's groups) -- a matrix's source group with its view first,
+ * a matrix's table after them all; the cells across they take */
 static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
                  int col, int rows) {
   DAW_UI_PANEL *p = &lo->panel[panel];
@@ -27,7 +87,7 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
   uint32_t group = 0;
   for (uint32_t i = 0; i < d->type->n_params; i++) {
     const DAW_PARAM_INFO *pi = &d->type->params[i];
-    if (pi->flags & DAW_PARAM_HIDDEN) {
+    if (!knob(d, i)) {
       continue;
     }
     if (named && (k == 0 || pi->group != group)) {
@@ -37,10 +97,17 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
         p->groups[p->n_groups].group = group;
         p->groups[p->n_groups++].col = col + (k / rows) * DAW_UI_SLOT_W;
       }
+      const int v = source_of(d, group);
+      if (v >= 0 && p->n_views < DAW_UI_VIEWS) {
+        p->views[p->n_views].v = v;
+        p->views[p->n_views].row = row + (k % rows) * DAW_UI_SLOT_H;
+        p->views[p->n_views++].col = col + (k / rows) * DAW_UI_SLOT_W;
+        k++;
+      }
     }
     if (lo->n_slots < DAW_UI_SLOTS) {
       DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
-      s->panel = panel;
+      *s = (DAW_UI_SLOT){.panel = panel};
       s->param = i;
       s->row = row + (k % rows) * DAW_UI_SLOT_H;
       s->col = col + (k / rows) * DAW_UI_SLOT_W;
@@ -54,7 +121,11 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
         g + 1 < p->n_groups ? p->groups[g + 1].col : col + cols * DAW_UI_SLOT_W;
     p->groups[g].w = end - p->groups[g].col;
   }
-  return cols;
+  int w = cols * DAW_UI_SLOT_W;
+  if (d->type->matrix) {
+    w += table(lo, panel, d, row, col + w, rows);
+  }
+  return w;
 }
 
 const char *daw_ui_label(const DAW_PARAM_INFO *p) {
@@ -85,8 +156,7 @@ static int panel(DAW_UI_LAYOUT *lo, DAW_DEVICE *d, int row, int col, int depth,
   p->chain = -1;
   int n = visible(d), knob_rows = n < rows ? (n ? n : 1) : rows;
   if (d->type->role != DAW_ROLE_RACK) {
-    int cols = slots(lo, at, d, row + 1, col + 1, knob_rows);
-    p->w = 2 + cols * DAW_UI_SLOT_W;
+    p->w = 2 + slots(lo, at, d, row + 1, col + 1, knob_rows);
     p->w = p->w < title_w(d) ? title_w(d) : p->w;
     p->h = 2 + knob_rows * DAW_UI_SLOT_H;
     p->own_w = p->w;
@@ -112,8 +182,7 @@ static int panel(DAW_UI_LAYOUT *lo, DAW_DEVICE *d, int row, int col, int depth,
     list_rows = p->pad_rows * DAW_UI_PAD_H + (int)d->n_returns;
     list_w = DAW_UI_PADS_X * DAW_UI_PAD_W;
   }
-  int cols = slots(lo, at, d, row + 1, col + 1 + list_w, knob_rows);
-  int own = 1 + list_w + cols * DAW_UI_SLOT_W;
+  int own = 1 + list_w + slots(lo, at, d, row + 1, col + 1 + list_w, knob_rows);
   int own_h = knob_rows * DAW_UI_SLOT_H;
   own_h = own_h < list_rows ? list_rows : own_h;
   int inner_w = 0, inner_h = 0;
@@ -186,11 +255,14 @@ static int mixer(DAW_UI_LAYOUT *lo, DAW_MIXER *m, int row, int col, int depth,
   p->w = p->own_w = 2 + (1 + cols) * DAW_UI_SLOT_W;
   p->h = 2 + rows * DAW_UI_SLOT_H;
   DAW_UI_SLOT *f = &lo->slot[lo->n_slots++];
-  *f = (DAW_UI_SLOT){at, DAW_UI_MIXER_VOLUME, row + 1, col + 1,
-                     rows * DAW_UI_SLOT_H};
+  *f = (DAW_UI_SLOT){.panel = at,
+                     .param = DAW_UI_MIXER_VOLUME,
+                     .row = row + 1,
+                     .col = col + 1,
+                     .h = rows * DAW_UI_SLOT_H};
   for (int j = 0; j < n_knobs; j++) {
     DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
-    s->panel = at;
+    *s = (DAW_UI_SLOT){.panel = at};
     s->param = j == 0 ? DAW_UI_MIXER_PAN
                       : (uint32_t)(DAW_UI_MIXER_SEND + send_lo + j - 1);
     s->row = row + 1 + (j % rows) * DAW_UI_SLOT_H;
@@ -268,8 +340,17 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
   for (int i = 0; i < lo->n_slots; i++) {
     const DAW_UI_SLOT *s = &lo->slot[i];
     if (row >= s->row && row < s->row + s->h && col >= s->col &&
-        col < s->col + DAW_UI_SLOT_W) {
+        col < s->col + daw_ui_slot_w(s)) {
       return (DAW_UI_HIT){DAW_UI_HIT_SLOT, s->panel, i};
+    }
+  }
+  for (int i = lo->n_panels - 1; i >= 0; i--) {
+    const DAW_UI_PANEL *p = &lo->panel[i];
+    for (int v = 0; v < p->n_views; v++) {
+      if (row >= p->views[v].row && row < p->views[v].row + DAW_UI_SLOT_H &&
+          col >= p->views[v].col && col < p->views[v].col + DAW_UI_SLOT_W) {
+        return (DAW_UI_HIT){DAW_UI_HIT_SOURCE, i, p->views[v].v};
+      }
     }
   }
   /* the innermost: later panels sit inside earlier racks */

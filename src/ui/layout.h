@@ -26,6 +26,17 @@
 #define DAW_UI_PANELS 64
 #define DAW_UI_SLOTS 512
 #define DAW_UI_GROUPS 16 /* a panel's named sections */
+/* a modulation matrix's table (device.h's DAW_MOD_MATRIX): a column of
+ * rows this wide, a row a line -- its source, its destination, its
+ * amount -- under a heading line */
+#define DAW_UI_MOD_W 32
+#define DAW_UI_MOD_SRC_X 1 /* from the column's left; an arrow after it */
+#define DAW_UI_MOD_SRC_W 8
+#define DAW_UI_MOD_DST_X 12
+#define DAW_UI_MOD_DST_W 9
+#define DAW_UI_MOD_AMT_X 22
+#define DAW_UI_MOD_AMT_W 10
+#define DAW_UI_VIEWS 4
 
 typedef struct {
   DAW_DEVICE *dev; /* NULL: the chain's mixer (mixer) */
@@ -48,14 +59,39 @@ typedef struct {
     int col, w;
   } groups[DAW_UI_GROUPS];
   int n_groups;
+  /* a matrix's sources drawn in their groups (a knob slot's cells each,
+   * the group's first): device.h's sources[v], where */
+  struct {
+    int v, row, col;
+  } views[DAW_UI_VIEWS];
+  int n_views;
+  /* its table: the heading's row, the first column's left, the columns */
+  int mod_row, mod_col, mod_cols;
 } DAW_UI_PANEL;
+
+/* what a slot is: a knob (a fader for a mixer's volume), or a part of a
+ * matrix's row -- a line DAW_UI_MOD_*_W wide, its parameter the row's
+ * source, destination or amount */
+typedef enum {
+  DAW_UI_SLOT_KNOB,
+  DAW_UI_SLOT_MOD_SRC,
+  DAW_UI_SLOT_MOD_DST,
+  DAW_UI_SLOT_MOD_AMT,
+} DAW_UI_SLOT_KIND;
 
 typedef struct {
   int panel;
   uint32_t param; /* the index into its device type's params */
   int row, col;
   int h; /* rows: DAW_UI_SLOT_H, a mixer's fader the panel's height */
+  DAW_UI_SLOT_KIND kind;
+  int w;      /* columns; 0 a knob's DAW_UI_SLOT_W */
+  int row_of; /* a matrix part's: its row (0..15) */
 } DAW_UI_SLOT;
+
+static inline int daw_ui_slot_w(const DAW_UI_SLOT *s) {
+  return s->w ? s->w : DAW_UI_SLOT_W;
+}
 
 typedef struct {
   DAW_UI_PANEL panel[DAW_UI_PANELS];
@@ -113,6 +149,7 @@ typedef enum {
   DAW_UI_HIT_PAD,        /* index: a drum rack's pad, by its note */
   DAW_UI_HIT_RETURN,     /* index: a drum rack's return, under its pads */
   DAW_UI_HIT_RETURN_PRE, /* index: the same, its Pre / Post at its end */
+  DAW_UI_HIT_SOURCE,     /* index: a matrix's source view (sources[v]) */
 } DAW_UI_HIT_KIND;
 
 typedef struct {

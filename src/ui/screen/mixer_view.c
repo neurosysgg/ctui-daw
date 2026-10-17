@@ -481,7 +481,7 @@ void daw_screen_mixer_typed(SCREEN *s) {
 
 static void drag_begin(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int track,
                        int what, int range_rows) {
-  int cw, ch;
+  int cw = 0, ch = 0; /* none when the terminal gives no pixel size */
   ctui_cell_px(&cw, &ch);
   s->md.on = 1;
   s->md.track = track;
@@ -499,7 +499,7 @@ static void drag_begin(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int track,
 
 int daw_screen_mixer_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
-    int cw, ch;
+    int cw = 0, ch = 0;
     ctui_cell_px(&cw, &ch);
     const int dy = s->md.px && m->py >= 0
                        ? m->py - s->md.y0

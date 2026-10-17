@@ -4,6 +4,202 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 10 (2026-10-17) [ctui-wm 228]: d3b, the Arrangement view; d3c, the piano roll
+
+Built on d3a's uncommitted tree, overnight while the user slept (their
+word: "do as much of the ctui-daw work you'd like"); neither is
+committed.
+
+**The logic** (src/ui/arrange.c, no ctui: tests/arrange_test.c, 85):
+the view (ticks a column, from a 32nd four columns to 64 beats one;
+zoom keeping the tick under a column; the playhead followed a page at
+a time, a cursor revealed with a margin); the lanes (the tracks not
+inside a folded group, their depth; a hidden track's stand-in is the
+outermost folded group around it); the adaptive grid (the finest of
+1/32 .. 1/4 and 1 .. 64 bars three columns wide, bars by the tempo
+segment's length, a segment's start always a line) with snapping
+nearest / at or before / at or after and a step; the ruler as text
+(bar numbers thinned to every 2nd, 4th, ... when they'd crowd, beat
+dots with room) and the bar lines down the lanes; what a cell hits (a
+clip's body, its first column its start, its last its end; a narrow
+clip's last only). The clips' edits are commands on DAW_HISTORY: a
+track's clip array changes only through structure steps (a clip moved
+to another track is a copy there, the original going to the history --
+an array touch plus structure steps on the same array would redo
+wrong, and a removal step would free a clip the project still holds),
+the insides through data steps. Ableton's rules: no overlaps (what a
+clip lands on is cut back, split around it, its start trimmed, or
+taken out), trims keep the notes (hidden before the start or past the
+end; dragging the edge back brings them back), a split partitions
+them (a note across the cut stays in the first, cut there), the song
+grows to the furthest clip end. Move, trim start / end, split,
+duplicate, paste (a clipboard copy, out of every track), new, delete,
+clear; tracks: a new MIDI track after the selected one (after a group's
+contents, in the same group, "N MIDI"), a range grouped (siblings, with
+what's inside them; the new group's step first, then the parents
+touched, so redo replays in order), deleted (a group with all inside).
+The model got `folded` (saved as `"folded": true` on groups only: the
+goldens' text unchanged; not an undo step) and daw_clip_free(NULL).
+
+**The screen** split first (2565 lines): screen.c (the frame, keys and
+the mouse handed out, undo, saving), chain_view.c (the devices), and
+browser_view.c (the browser and its loads), screen_internal.h holding
+SCREEN; the cross-file calls prefixed daw_screen_*. Every screen was
+compared before and after on ctui's pty harness: identical. Then
+arranger.c: the headers (name, ▾ / ▸, meter, M / S; a range lit), the
+ruler (the part's name, the grid, the loop lit, ▼ the playhead), lanes
+from a cell grid -- clips in their track's colour (a title row with the
+track's name when the lanes are 2+ rows, the body the notes as braille,
+two dots across a cell and four down, the clip's pitches spread over
+them), groups' lanes their tracks' clips as bars, bar lines, the cursor
+(the selection's colour while the Arrangement has the keys), the ghost
+of a clip dragged, the playhead line while playing; ▲ ▼ for more lanes;
+Master under them. The devices moved under it at full width, below a
+line naming the track (dragged to give either more rows; by default
+three rows of knobs when there's room). The keys go to one part: Esc
+or a click the Arrangement, Tab or a click the devices, F6 either. The
+Arrangement's keys are Ableton's where a terminal allows (ctrl+D,
+ctrl+E, ctrl+shift+M through kitty's report, ctrl+C / X / V, ctrl+G,
+ctrl+R, ctrl+L, Del; ctrl+T for a MIDI track -- ctrl+shift+T is kitty's
+new tab), the rest README.md lists. Space plays from the cursor (shift:
+on from where it stopped). Also: `a` on a track without an instrument
+offers the synth and the racks first (the track named after it while
+it has its new name), and the browser loads onto the selected track
+when it's an empty one; the notes off go to the track their on went to
+(the selection's id kept: an undo or a delete no longer leaves the index
+pointing past the end); a press during a drag ends it; the browser
+shows home as ~.
+
+**tools/screens.c** (`make screens`, build/bin/screens) and
+**tools/screens.py** (REV's build in a worktree vs the checkout's,
+diffed), ctui-mus's: five cases (arrange, devices, roll, starter,
+browser) in
+a sandbox, the null driver, the text tier; stable run to run, styles
+included.
+
+**d3c, the piano roll**, after it in the same session (the clips had
+no way to get notes but a `.utrk`'s). src/ui/roll.c (headless:
+tests/roll_test.c, 41): the view (the clip across, its pitches centred;
+a pitch a row, C3 = 60 as Ableton names it), what a cell hits (a
+note's body, its first column trims, its last resizes), a selection of
+flags kept in step with the notes, and the edits -- add, remove, move /
+transpose (clamped as a block: 0..127, not before the clip's start),
+resize, trim, velocity (set or by), duplicate after the span, quantize
+on the song's grid -- each one touch of the clip's notes array (a data
+step: undo whole), each keeping Ableton's rule for a pitch (the note
+started inside is taken out, the one it starts inside shortened).
+roll_view.c draws it where the devices are: the ruler in the song's
+bars, a keyboard (C's named, the cursor's pitch, keys held lit), black
+keys' rows shaded, notes in the track's colour by velocity, lit when
+selected, dim past the clip's end (┃), the velocities as bars along
+the bottom, the cursor, the playhead; a drag's ghost (moved, trimmed or
+resized) until the release commits it. Enter or a double click on a
+clip opens it (the cursor onto another clip follows while it's open);
+shift+Tab switches the notes and the devices (Ableton's detail view:
+the knobs' "previous" is ← alone now). Notes heard when made, moved by
+pitch or pressed (a preview on the track, NOTE_MS long); ctrl+up /
+down velocity steps join into one undo while they run.
+
+**A review** (a second pass by a fresh agent, reading and a random
+stress of every edit with undo / redo compared as text: ~190 seeds of
+1500-3000 operations, no mismatch, nothing for ASan / UBSan) found the
+model side sound and seven input bugs on the screen, all fixed: PgUp /
+PgDn in the Arrangement turned the hidden focused knob (now: a page of
+lanes); the devices' letters (x, b, g, a, 1-8, ...) acted on the hidden
+chain while the notes showed (now: a message); a click no longer ended
+a typing prompt (a rename could land on the track clicked); a clip
+drag's release moved the clip at the cursor rather than the one taken;
+an undo kept the roll's selection flags (by position) and a note drag;
+the roll's cursor moved by the asked amount, not the clamped one (it
+could go before the clip); a clip gone was kept as the roll's (a new
+one at its address was taken for it).
+
+**Checked**: make test (23 suites), SAN=1 (no leaks, the screen too:
+the cases under an ASan build, quitting to LSan's exit), TSAN=1, clang;
+boundary; the screen's cases, and by hand on the harness: groups
+folding by key and click, a range by shift, the separator, the wheel and
+ctrl+wheel, zoom from 1/32 to 4 bars, lanes 1-4 rows, a loop while
+playing, the help, the picker's instruments, the browser's sample onto
+a new track, every track deleted and a new one made, undo / redo of
+all of it. A segfault found on the way (ctrl+C with an empty clipboard
+freed NULL) is fixed in the model.
+
+## Session 9 (2026-10-16) [ctui-wm 227]: d3a, the project file and undo
+
+The user's calls for d3 first (ctui-wm's notes/daw.md "d3 planned"),
+each the recommended option: the foundation first (d3a the project
+file and undo, then d3b the Arrangement view, d3c the piano roll, d3d
+audio clips, d3e `.dawproject` import); the project a JSON folder with
+its samples copied in; undo as reversible commands; the Arrangement
+view only (no Session view).
+
+**Undo** (src/engine/edit.c, the engine's: pure model, no I/O): a
+command is a list of steps, each with its inverse. Data steps: a region
+touched before it changes (a device's parameters -- a rack's with
+everything inside it, a macro moves them --, a mixer, a flag, a route,
+a pointer), or an array of plain elements (a rack's mappings, the
+learned controllers, a clip's notes), its bytes before and, at the
+command's end, after; the unchanged ones dropped, an empty command not
+kept. Structure steps: a device, a rack's chain, a track or a clip put
+in or taken out, a device grouped into a rack -- the model got detach /
+attach calls for them (model.c), and nothing taken out is freed while a
+command can bring it back, so an undo puts back the same object (its
+id: the engine keeps its instance) and later steps' pointers stay
+valid. Who owns what is plain: an undone insert or an applied removal
+holds its object and frees it when the command goes (a new edit drops
+the redo side; past 500 the oldest goes). A command begun with the
+merge key of the last one, over the same things, joins it: the screen
+keys a knob's turns by the knob and a gesture count (a drag, a focus
+move starts a new one), so one undo takes a whole drag back. A
+cancelled command runs back (a load that failed half way leaves no
+empty track now). The saved state is the top command's serial.
+
+**The project file** (src/import/project.c): NAME/project.json and
+NAME/samples/. Every device is written as its preset (preset.c's
+writer and reader moved to devjson.c, with hooks: extra fields, paths
+both ways, a callback per device built), plus a file id, its
+sidechains' sources and a tracker voice's sample; the file numbers the
+devices and tracks itself (1, 2, ...), so the same project writes the
+same text whatever ids the process gave it -- the suites compare texts.
+Tempo segments' rationals as decimal strings (exact past 2^53), notes
+as [start, length, pitch, velocity]. Saving copies each single file
+(a tracker voice's sample, a sampler's one file or pad) into samples/
+once a save, a different file of the same name getting "-2"; SFZs and
+sample folders are named by path, relative when inside the folder. A
+missing sample or SFZ loads with a warning line: the voice silent, the
+sampler on an empty keymap that keeps its source (saved again as it
+was). Refused: not JSON, not a project, a newer version, a rate outside
+8-768 kHz, a track whose group isn't one before it, a broken tempo map,
+a device type unknown here. files.c: read whole, mkdir -p, written
+whole then renamed, copied, compared (preset.c uses them too).
+
+**The command line**: SONG is a project's folder (or its project.json)
+or a .utrk everywhere; `ctui-daw save SONG FOLDER` converts.
+
+**The screen**: every edit a command (knobs and mixers, bypass, mute /
+solo, add / remove an effect, sidechains, grouping, macros, learn,
+ranges, presets, the browser's loads); ctrl+Z undo, ctrl+shift+Z /
+ctrl+Y redo ("Undid: Add EQ Eight"; the song installed again, the
+selection kept where it still is); ctrl+S saves into the folder (the
+first time it asks, offering ~/Music/ctui-daw/NAME), ctrl+shift+S into
+another; `•` before the name on the transport bar while there are
+unsaved changes; q / ctrl+Q with them asks once. Help has "The project".
+
+**Checked**: tests/edit_test.c (29: each command undone gives back the
+project's text to the byte, redone its after; a drag merged; a rack
+removed with the mappings and controller onto it, back as itself; a
+group, a pad, a track with its devices, a track out of the middle with
+the groups' indices following, clips; everything undone and redone;
+the limit, the saved state, a new edit dropping the redo side, a
+cancel), tests/project_test.c (31: the goldens' text read back writes
+the same text and renders the same bits; a folder saved, its samples
+copied once, loaded, moved and loaded; everything the model has round
+trip; the missing and the refused). make test, SAN=1 (no leaks), TSAN=1,
+clang; the screen through ctui's C harness (a knob's three steps one
+undo, redo, an effect added and undone, the quit asked, the save
+prompt, the folder reopened and saved by ctrl+S); `ctui-daw render` of
+the fixture song and of its saved folder byte-identical.
+
 ## Session 8 (2026-10-16) [ctui-wm 226]: d2g, macros, MIDI learn, presets
 
 The user's calls first (PLAN.md had them asked; ctui-wm's notes/daw.md

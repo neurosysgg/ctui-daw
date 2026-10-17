@@ -10,9 +10,10 @@
  * keyboard as a MIDI keyboard into that track, a piano strip showing
  * what it holds. The project plays live on driver ("pipewire", "null")
  * at quantum frames a cycle while the keyboard or the transport is on.
- * Takes p (frees it); title names it on the transport bar. 0 on a clean
- * exit. */
-int daw_screen_run(DAW_PROJECT *p, const char *title, const char *driver,
-                   uint32_t quantum);
+ * Takes p (frees it); title names it on the transport bar, dir is the
+ * project's folder ctrl+S saves into (NULL: not saved yet, asked). 0 on
+ * a clean exit. */
+int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
+                   const char *driver, uint32_t quantum);
 
 #endif

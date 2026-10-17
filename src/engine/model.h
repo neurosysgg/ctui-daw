@@ -208,6 +208,9 @@ typedef struct {
   char *name;
   DAW_TRACK_KIND kind;
   int parent; /* a group track's index, -1 for the master */
+  /* a group's tracks folded away in the Arrangement (the view's, saved
+   * with the project; not an undo step) */
+  int folded;
   DAW_CHAIN chain;
   DAW_CLIP **clips;
   size_t n_clips;
@@ -274,6 +277,29 @@ void daw_chain_remove(DAW_CHAIN *c, size_t at);
  * it; the rack, or NULL out of memory. The device keeps its id (a plan
  * keeps its instance). */
 DAW_DEVICE *daw_chain_group(DAW_CHAIN *c, size_t at);
+/* the device at index at out of its chain, not freed (the undo history
+ * keeps it); NULL if there's none */
+DAW_DEVICE *daw_chain_detach(DAW_CHAIN *c, size_t at);
+/* a detached device back at index at (<= n_devices); 0 out of memory */
+int daw_chain_attach(DAW_CHAIN *c, size_t at, DAW_DEVICE *d);
+/* a device, a chain (a rack's, malloc'd), a track, a clip freed with all
+ * they hold: what's detached and no longer wanted (a NULL clip: nothing) */
+void daw_device_free(DAW_DEVICE *d);
+void daw_chain_free(DAW_CHAIN *c);
+void daw_track_free(DAW_TRACK *t);
+void daw_clip_free(DAW_CLIP *c);
+/* a rack's chain out and back, as daw_chain_detach / attach */
+DAW_CHAIN *daw_rack_detach_chain(DAW_DEVICE *rack, size_t at);
+int daw_rack_attach_chain(DAW_DEVICE *rack, size_t at, DAW_CHAIN *c);
+/* track at out of the project, the later tracks' parents following;
+ * NULL for a group with tracks still in it */
+DAW_TRACK *daw_track_detach(DAW_PROJECT *p, size_t at);
+/* a detached track back at index at, its parent an index before it (as
+ * it is in the project with t there); 0 if it isn't, out of memory */
+int daw_track_attach(DAW_PROJECT *p, size_t at, DAW_TRACK *t);
+/* a clip out of its track and back */
+DAW_CLIP *daw_clip_detach(DAW_TRACK *t, size_t at);
+int daw_clip_attach(DAW_TRACK *t, size_t at, DAW_CLIP *c);
 /* a device by id anywhere in the project; NULL if none */
 DAW_DEVICE *daw_project_device(DAW_PROJECT *p, uint32_t id);
 /* whether the device with id is inside rack (in a chain of it, at any

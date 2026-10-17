@@ -1,0 +1,273 @@
+/* The piano roll's logic (d3c, src/ui/roll.c): the view, names, what a
+ * cell hits, the selection, and the notes' edits -- each undone gives
+ * back the project's text to the byte, redone what it became; Ableton's
+ * rule for a pitch (what a note lands on gives way) kept by every one. */
+
+#define _POSIX_C_SOURCE 200809L
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "daw_test.h"
+#include "engine/edit.h"
+#include "import/project.h"
+#include "ui/roll.h"
+
+#define RATE 48000
+#define BEAT DAW_PPQN
+#define BAR (4 * DAW_PPQN)
+
+static char *text_of(const DAW_PROJECT *p) {
+  char err[128];
+  return daw_project_text(p, NULL, err, sizeof err);
+}
+
+typedef struct {
+  DAW_PROJECT *p;
+  DAW_HISTORY *h;
+  char *before;
+} CHECK;
+
+static void start(CHECK *c, const char *label) {
+  c->before = text_of(c->p);
+  daw_edit_begin(c->h, label, 0);
+}
+
+static void check(CHECK *c, const char *what) {
+  daw_edit_end(c->h);
+  char *after = text_of(c->p);
+  int changed = after && c->before && strcmp(after, c->before);
+  const char *label = daw_history_undo(c->h);
+  char *undone = text_of(c->p);
+  int ok_undo = label && undone && !strcmp(undone, c->before);
+  const char *again = daw_history_redo(c->h);
+  char *redone = text_of(c->p);
+  int ok_redo = again && redone && !strcmp(redone, after);
+  DAW_TEST_ASSERT(changed && ok_undo && ok_redo,
+                  "%s: undone as it was, redone as it became", what);
+  free(after);
+  free(undone);
+  free(redone);
+  free(c->before);
+  c->before = NULL;
+}
+
+/* the notes as "pitch@start+length" in order, a * for the selected */
+static const char *notes(const DAW_CLIP *c, const DAW_ROLL_SEL *s) {
+  static char buf[1024];
+  size_t o = 0;
+  buf[0] = '\0';
+  for (size_t i = 0; i < c->n_notes && o < sizeof buf; i++) {
+    const DAW_NOTE *n = &c->notes[i];
+    o += (size_t)snprintf(buf + o, sizeof buf - o, "%s%s%u@%lld+%lld",
+                          i ? " " : "", s && i < s->n && s->on[i] ? "*" : "",
+                          n->pitch, (long long)n->start, (long long)n->length);
+  }
+  return buf;
+}
+
+/* a track, a bar-long clip at bar 2: C3 on the beat, E3 on beat 2 for
+ * two, G3 on beat 4 */
+static DAW_PROJECT *project(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "A", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&t->chain, "daw.synth");
+  DAW_CLIP *c = daw_clip_add(t, BAR, BAR);
+  daw_clip_note(c, 0, BEAT, 60, 0.5f);
+  daw_clip_note(c, BEAT, 2 * BEAT, 64, 0.5f);
+  daw_clip_note(c, 3 * BEAT, BEAT, 67, 0.5f);
+  p->length = 2 * BAR;
+  return p;
+}
+
+static void test_view(void) {
+  DAW_PROJECT *p = project();
+  const DAW_CLIP *c = p->tracks[0]->clips[0];
+  DAW_ROLL_VIEW v;
+  daw_roll_view_init(&v, c, 12, 64);
+  DAW_TEST_ASSERT(c->length / v.time.zoom <= 64 &&
+                      c->length / (v.time.zoom / 2) >= 64 && v.time.left == 0,
+                  "the clip across the columns (zoom %lld)",
+                  (long long)v.time.zoom);
+  DAW_TEST_ASSERT(v.top == 70 && daw_roll_row_pitch(&v, 3) == 67 &&
+                      daw_roll_pitch_row(&v, 60) == 10,
+                  "its pitches (60..67) centred in 12 rows: G3 on row 3");
+  char n[8];
+  daw_roll_name(60, n, sizeof n);
+  DAW_TEST_ASSERT(!strcmp(n, "C3"), "60 is C3 (Ableton's)");
+  daw_roll_name(61, n, sizeof n);
+  DAW_TEST_ASSERT(!strcmp(n, "C#3") && daw_roll_black(61) &&
+                      !daw_roll_black(64),
+                  "61 C#3, a black key; 64 white");
+  daw_roll_name(0, n, sizeof n);
+  DAW_TEST_ASSERT(!strcmp(n, "C-2"), "0 is C-2");
+  daw_roll_reveal(&v, 80, 0, 12, 64);
+  DAW_TEST_ASSERT(daw_roll_pitch_row(&v, 80) == 1, "80 revealed: a row in");
+  daw_roll_reveal(&v, 0, 0, 12, 64);
+  DAW_TEST_ASSERT(v.top == 11, "the bottom: the top stays a screen up");
+  daw_roll_reveal(&v, 127, 0, 12, 64);
+  DAW_TEST_ASSERT(v.top == 127, "the top: 127");
+  DAW_CLIP empty = {0, BAR, NULL, 0, 0};
+  daw_roll_view_init(&v, &empty, 12, 32);
+  DAW_TEST_ASSERT(v.top == 72, "an empty clip: C3's octave in view");
+  daw_project_free(p);
+}
+
+static void test_hit(void) {
+  DAW_PROJECT *p = project();
+  const DAW_CLIP *c = p->tracks[0]->clips[0];
+  DAW_ROLL_VIEW v;
+  daw_roll_view_init(&v, c, 12, 64);
+  v.time.zoom = BEAT / 4; /* a beat four columns */
+  const int r64 = daw_roll_pitch_row(&v, 64);
+  DAW_ROLL_HIT h = daw_roll_hit(c, &v, r64, 4);
+  DAW_TEST_ASSERT(h.kind == DAW_ROLL_HIT_NOTE_START && h.note == 1 &&
+                      h.pitch == 64,
+                  "E3's first column: its start");
+  h = daw_roll_hit(c, &v, r64, 11);
+  DAW_TEST_ASSERT(h.kind == DAW_ROLL_HIT_NOTE_END, "its last: its end");
+  h = daw_roll_hit(c, &v, r64, 7);
+  DAW_TEST_ASSERT(h.kind == DAW_ROLL_HIT_NOTE && h.tick == 7 * BEAT / 4,
+                  "inside: its body, the column's tick");
+  h = daw_roll_hit(c, &v, r64, 12);
+  DAW_TEST_ASSERT(h.kind == DAW_ROLL_HIT_EMPTY && h.note == -1,
+                  "after it: empty");
+  h = daw_roll_hit(c, &v, -1, 3);
+  DAW_TEST_ASSERT(h.kind == DAW_ROLL_HIT_NONE, "above the grid: nothing");
+  DAW_TEST_ASSERT(daw_roll_note_at(c, 64, 2 * BEAT) == 1 &&
+                      daw_roll_note_at(c, 64, 3 * BEAT) == -1 &&
+                      daw_roll_note_at(c, 60, 0) == 0,
+                  "the note covering a tick (not its end)");
+  daw_project_free(p);
+}
+
+static void test_edits(void) {
+  CHECK k = {project(), NULL, NULL};
+  k.h = daw_history_new(k.p, 100);
+  DAW_CLIP *c = k.p->tracks[0]->clips[0];
+  DAW_ROLL_SEL s = {0};
+
+  start(&k, "Add note");
+  int at = daw_roll_add(k.h, c, &s, 2 * BEAT, BEAT, 62, 0.8f, 1);
+  DAW_TEST_ASSERT(at == 3 && !strcmp(notes(c, &s), "60@0+960 64@960+1920 "
+                                                   "67@2880+960 *62@1920+960"),
+                  "a D3 added on beat 3, selected: %s", notes(c, &s));
+  check(&k, "a note added");
+
+  /* onto E3 (it starts inside the new one: out) and over G3's start */
+  start(&k, "Add note");
+  at = daw_roll_add(k.h, c, &s, BEAT / 2, 3 * BEAT, 64, 1.0f, 0);
+  DAW_TEST_ASSERT(at >= 0 && !strcmp(notes(c, &s), "60@0+960 67@2880+960 "
+                                                   "62@1920+960 64@480+2880"),
+                  "an E3 over E3: the old one (starting inside) gone, "
+                  "nothing selected: %s",
+                  notes(c, &s));
+  check(&k, "a note over another");
+  daw_history_undo(k.h);
+  daw_roll_sel_fit(&s, c->n_notes);
+  daw_roll_sel_clear(&s);
+
+  /* C3 and E3 selected, moved a beat on and up two */
+  s.on[0] = s.on[1] = 1;
+  start(&k, "Move notes");
+  DAW_TEST_ASSERT(daw_roll_move(k.h, c, &s, BEAT, 2) &&
+                      !strcmp(notes(c, &s), "*62@960+960 *66@1920+1920 "
+                                            "67@2880+960 62@1920+960"),
+                  "C3 and E3 a beat on, up two (the D3 on beat 3 after the "
+                  "moved C3's end: kept): %s",
+                  notes(c, &s));
+  check(&k, "notes moved");
+  start(&k, "Move notes");
+  DAW_TEST_ASSERT(daw_roll_move(k.h, c, &s, -10 * BEAT, 200) &&
+                      !strcmp(notes(c, &s), "*123@0+960 *127@960+1920 "
+                                            "67@2880+960 62@1920+960"),
+                  "too far: stopped as a block at the clip's start and 127: %s",
+                  notes(c, &s));
+  check(&k, "notes moved to the edges");
+  DAW_TEST_ASSERT(!daw_roll_move(k.h, c, &s, -BEAT, 5),
+                  "against both edges: nothing moves");
+  daw_history_undo(k.h);
+  daw_history_undo(k.h);
+  daw_roll_sel_fit(&s, c->n_notes);
+
+  start(&k, "Resize notes");
+  DAW_TEST_ASSERT(daw_roll_resize(k.h, c, &s, -BEAT, BEAT / 4) &&
+                      !strcmp(notes(c, &s), "*60@0+240 *64@960+960 "
+                                            "67@2880+960 62@1920+960"),
+                  "a beat shorter, a 16th at least: %s", notes(c, &s));
+  check(&k, "notes shorter");
+  start(&k, "Resize notes");
+  DAW_TEST_ASSERT(daw_roll_resize(k.h, c, &s, 4 * BEAT, 1) &&
+                      !strcmp(notes(c, &s), "*60@0+4080 *64@960+4800 "
+                                            "67@2880+960 62@1920+960"),
+                  "four beats longer: G3 isn't their pitch, stays: %s",
+                  notes(c, &s));
+  check(&k, "notes longer");
+  daw_history_undo(k.h);
+  daw_history_undo(k.h);
+
+  start(&k, "Trim notes");
+  DAW_TEST_ASSERT(daw_roll_trim(k.h, c, &s, BEAT / 2, BEAT / 4) &&
+                      !strcmp(notes(c, &s), "*60@480+480 *64@1440+1440 "
+                                            "67@2880+960 62@1920+960"),
+                  "starts half a beat later, the ends kept: %s", notes(c, &s));
+  check(&k, "notes trimmed");
+  daw_history_undo(k.h);
+
+  start(&k, "Velocity");
+  DAW_TEST_ASSERT(daw_roll_velocity(k.h, c, &s, 0.25f, 1) &&
+                      c->notes[0].velocity == 0.75f &&
+                      c->notes[2].velocity == 0.5f,
+                  "a quarter louder, the selected only");
+  check(&k, "velocities");
+  start(&k, "Velocity");
+  DAW_TEST_ASSERT(daw_roll_velocity(k.h, c, &s, 2.0f, 0) &&
+                      c->notes[0].velocity == 1.0f,
+                  "set past the top: 1");
+  check(&k, "velocities set");
+  daw_history_undo(k.h);
+  daw_history_undo(k.h);
+
+  start(&k, "Duplicate notes");
+  DAW_TEST_ASSERT(daw_roll_duplicate(k.h, c, &s) &&
+                      !strcmp(notes(c, &s), "60@0+960 64@960+1920 "
+                                            "67@2880+960 62@1920+960 "
+                                            "*60@2880+960 *64@3840+1920"),
+                  "copies after their span (3 beats on), selected: %s",
+                  notes(c, &s));
+  check(&k, "notes duplicated");
+  daw_history_undo(k.h);
+  daw_roll_sel_fit(&s, c->n_notes);
+  daw_roll_sel_clear(&s);
+  s.on[0] = s.on[1] = 1;
+
+  /* off the grid, quantized to 16ths of the song (the clip at bar 2) */
+  start(&k, "Move notes");
+  daw_roll_move(k.h, c, &s, 100, 0);
+  daw_edit_end(k.h);
+  free(k.before);
+  start(&k, "Quantize");
+  DAW_TEST_ASSERT(daw_roll_quantize(k.h, c, &s, BEAT / 4) &&
+                      c->notes[0].start == 0 && c->notes[1].start == BEAT,
+                  "100 ticks off: back on the 16ths");
+  check(&k, "quantized");
+
+  start(&k, "Delete notes");
+  DAW_TEST_ASSERT(daw_roll_remove(k.h, c, &s) &&
+                      !strcmp(notes(c, &s), "67@2880+960 62@1920+960") &&
+                      !daw_roll_sel_count(&s),
+                  "the two deleted, G3 and D3 left");
+  check(&k, "notes deleted");
+  DAW_TEST_ASSERT(!daw_roll_remove(k.h, c, &s), "none selected: nothing");
+
+  daw_roll_sel_free(&s);
+  daw_history_free(k.h);
+  daw_project_free(k.p);
+}
+
+int main(void) {
+  test_view();
+  test_hit();
+  test_edits();
+  return daw_test_summary();
+}

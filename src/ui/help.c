@@ -13,8 +13,61 @@ typedef struct {
 } SECTION;
 
 static const ITEM TRANSPORT[] = {
-    {"Space", "Play / stop"},
+    {"Space", "Play from the cursor / stop"},
+    {"shift+Space", "Play on from where it stopped"},
     {"click ▶ ●", "Play / stop, the metronome"},
+    {"click the ruler", "The playhead (and the cursor) there"},
+};
+
+static const ITEM ARRANGE[] = {
+    {"Esc  click", "The Arrangement takes the keys (F6: either)"},
+    {"↑ ↓", "Previous / next track (shift: a range)"},
+    {"← →", "The cursor a grid step (ctrl: to a clip's edge)"},
+    {"Home End", "The cursor to the start / the end"},
+    {"shift+← →", "The clip at the cursor a grid step along"},
+    {"alt+↑ ↓", "... onto the MIDI track above / below"},
+    {"drag a clip", "Move it (onto another track too; alt: off the grid)"},
+    {"drag its edge", "Trim it (its notes stay: drag it out again)"},
+    {"ctrl+D", "Duplicate the clip after itself"},
+    {"ctrl+C ctrl+X", "Copy / cut the clip"},
+    {"ctrl+V", "Paste it at the cursor (again: after it)"},
+    {"ctrl+E", "Split the clip at the cursor"},
+    {"ctrl+shift+M", "A new MIDI clip, a bar long"},
+    {"Del", "Delete the clip"},
+    {"ctrl+L", "Loop the clip (or its bar) / off"},
+    {"- =", "Zoom out / in (ctrl+wheel: at the pointer)"},
+    {"alt+- alt+=", "Lanes lower / taller"},
+    {"wheel", "Scroll the lanes (shift: along)"},
+    {"ctrl+F", "Follow the playhead on / off"},
+    {"Tab", "The devices take the keys"},
+};
+
+static const ITEM ROLL[] = {
+    {"Enter  double click", "A clip's notes under the Arrangement"},
+    {"shift+Tab", "The notes / the devices"},
+    {"↑ ↓ ← →", "The cursor: a pitch, a grid step (ctrl+← →: notes)"},
+    {"Enter", "A note at the cursor / the one there out"},
+    {"shift+arrows", "Move the notes selected (else the cursor's)"},
+    {"alt+↑ ↓", "... an octave"},
+    {"alt+← →", "Shorter / longer by a grid step"},
+    {"ctrl+↑ ↓", "Velocity up / down"},
+    {"ctrl+A  shift+click", "Select all / one more"},
+    {"ctrl+D", "Duplicate them after themselves"},
+    {"ctrl+U", "Quantize (none selected: all)"},
+    {"Del", "Delete them"},
+    {"drag", "Move (alt: off the grid); its edges: trim, resize"},
+    {"PgUp PgDn  wheel", "An octave / three rows up or down"},
+    {"Esc", "None selected; again: the Arrangement"},
+};
+
+static const ITEM ARRANGE_TRACKS[] = {
+    {"ctrl+T", "A new MIDI track after the selected one"},
+    {"ctrl+G", "The tracks selected into a group"},
+    {"Enter  click ▾", "Fold / unfold a group"},
+    {"ctrl+R", "Rename the track"},
+    {"ctrl+Del", "Delete the tracks selected"},
+    {"shift+click", "A range of tracks"},
+    {"drag the line", "The devices taller / lower"},
 };
 
 static const ITEM KEYBOARD[] = {
@@ -26,8 +79,9 @@ static const ITEM KEYBOARD[] = {
 };
 
 static const ITEM KNOBS[] = {
+    {"Tab  click", "The devices take the keys"},
     {"Tab →", "Next knob"},
-    {"shift+Tab ←", "Previous knob"},
+    {"←", "Previous knob"},
     {"↑ ↓", "Step it (shift: finer)"},
     {"PgUp PgDn", "Ten steps"},
     {"Enter", "Type a value (Enter sets, Esc cancels)"},
@@ -40,6 +94,7 @@ static const ITEM KNOBS[] = {
 static const ITEM TRACKS[] = {
     {"[ ]", "Previous / next track"},
     {"click", "A track, its M / S"},
+    {"A", "An empty track: an instrument first"},
     {"click ●", "A device on / off"},
     {"click", "A rack's chain: show it, its M / S"},
     {"click a pad", "Show it and hear it (an empty one: load onto it)"},
@@ -77,21 +132,32 @@ static const ITEM MACROS[] = {
     {"W", "Save the knob's device as a preset (a rack's: all)"},
 };
 
+static const ITEM PROJECT[] = {
+    {"ctrl+Z", "Undo"},
+    {"ctrl+shift+Z ctrl+Y", "Redo"},
+    {"ctrl+S", "Save (the first time: asks for its folder)"},
+    {"ctrl+shift+S", "Save in another folder"},
+};
+
 static const ITEM WINDOW[] = {
     {"?", "These keys"},
-    {"ctrl+Q", "Quit"},
+    {"ctrl+Q", "Quit (unsaved changes: asked once)"},
 };
 
 #define SEC(name, items) {name, items, (int)(sizeof items / sizeof *items)}
 
 static const SECTION SECTIONS[] = {
     SEC("Transport", TRANSPORT),
+    SEC("The Arrangement", ARRANGE),
+    SEC("The Arrangement's tracks", ARRANGE_TRACKS),
+    SEC("A clip's notes (the piano roll)", ROLL),
     SEC("The computer keyboard", KEYBOARD),
-    SEC("Knobs", KNOBS),
+    SEC("Knobs (the devices)", KNOBS),
     SEC("Tracks and devices", TRACKS),
     SEC("The browser", BROWSER),
     SEC("With the keyboard off", KEYS_OFF),
     SEC("Macros, MIDI learn, presets (keyboard off)", MACROS),
+    SEC("The project", PROJECT),
     SEC("The window", WINDOW),
 };
 

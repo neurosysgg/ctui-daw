@@ -1,0 +1,304 @@
+#ifndef DAW_SCREEN_INTERNAL_H
+#define DAW_SCREEN_INTERNAL_H
+
+/* The screen's files' shared state (screen.c: the frame, the transport,
+ * the keys and the mouse dispatched, undo and the project file;
+ * chain_view.c: the device chain's knobs and edits; browser_view.c: the
+ * browser and its loads). Only src/ui/screen/ includes it. */
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+
+#include "ctui.h"
+#include "look/control.h"
+#include "look/drawn.h"
+#include "look/icon.h"
+#include "look/look.h"
+#include "look/lookconf.h"
+#include "json/json.h"
+
+#include "analyze.h"
+#include "engine/control.h"
+#include "engine/edit.h"
+#include "engine/engine.h"
+#include "engine/plan.h"
+#include "engine/stream.h"
+#include "import/folder.h"
+#include "import/preset.h"
+#include "import/project.h"
+#include "import/sample_load.h"
+#include "import/sfz.h"
+#include "io/audio.h"
+#include "io/driver.h"
+#include "io/streamer.h"
+#include "ui/arrange.h"
+#include "ui/browser.h"
+#include "ui/help.h"
+#include "ui/keys.h"
+#include "ui/layout.h"
+#include "ui/mapping.h"
+#include "ui/roll.h"
+
+/* the rows the screen gives each part */
+#define TRACKS_W 26  /* the track list's columns, its separator after */
+#define BROWSER_W 34 /* the browser's, when it's open, left of them */
+#define PREVIEW_S 30 /* the most of a file a preview plays */
+#define PIANO_H 2    /* the piano strip, over the status line */
+#define METER_W 6
+#define KNOB_COLS 4 /* a knob's cells: about square */
+#define KNOB_ROWS 2
+#define NOTE_MS 300 /* a note's length where no release comes */
+#define DOUBLE_MS 400
+#define DRAG_PX 200 /* a knob's whole travel, dragged */
+#define UNDO_STEPS 500
+#define DAW_SCREEN_LANES 256 /* the tracks the Arrangement shows */
+
+typedef struct {
+  uint8_t pitch;
+  long long off_ms;
+} PENDING;
+
+typedef struct {
+  DAW_PROJECT *p;
+  DAW_ENGINE *e;
+  DAW_DRIVER *d;
+  /* undo (d3a): every edit a command; a knob's turns joined while the
+   * gesture lasts (a new one: a drag, another knob) */
+  DAW_HISTORY *h;
+  uint64_t gesture;
+  /* the project's folder (ctrl+S saves there; empty: not saved yet), its
+   * name; a quit asked once with unsaved changes */
+  char dir[4096];
+  char title[256];
+  int quit_asked;
+  CTUI_APP app;
+  CTUI_WIDGET w;
+  int look_on;
+  CTUI_LOOK look;
+  CTUI_CELL text, dim, frame, sel, accent, warn;
+
+  int track;       /* the selected one's index */
+  uint32_t sel_id; /* its id: where the keyboard's notes go */
+  struct {
+    uint32_t id;
+    int chain;
+  } shown[DAW_UI_PANELS];
+  int n_shown;
+  DAW_UI_LAYOUT lo;
+  int area_row, area_col, area_w, area_h, scroll;
+  int focus; /* a slot, -1 none */
+
+  int drag, drag_slot, drag_y0, drag_px, drag_fine;
+  double drag_norm0;
+  long long click_ms;
+  int click_slot;
+  /* typing: a knob's value, its mapping's range, a preset's name, the
+   * folder to save the project in */
+  int typing;
+  enum {
+    TYPE_VALUE,
+    TYPE_RANGE,
+    TYPE_PRESET,
+    TYPE_SAVE,
+    TYPE_RENAME
+  } typing_for;
+  char text_in[1024];
+  /* MIDI learn ('l'): the focused knob takes the next controller */
+  int learning;
+
+  DAW_KEYS keys;
+  int keys_on, releases, active;
+  PENDING pending[DAW_KEYS_HELD];
+  int n_pending;
+  int held[128]; /* notes sounding per pitch, for the strip */
+  /* MIDI in: the sources linked, the notes the keyboard holds, when the
+   * last event came and what it was */
+  char midi_names[128];
+  long long midi_names_ms, midi_seen_ms;
+  int midi_held[128];
+  char midi_last[32];
+
+  /* the keys' help ('?'): shown over everything while help is set */
+  int help, help_scroll, help_n;
+  DAW_HELP_LINE help_lines[DAW_HELP_MAX];
+  DAW_HELP_BOX help_box;
+
+  /* the browser (ctrl+B): open, the keys its, an empty pad picked for
+   * the next sample (-1 none) */
+  DAW_BROWSER br;
+  int br_on, br_focus;
+  int pad_note;
+  long long preview_until; /* the driver kept going while a preview plays */
+  DAW_STREAMS *streams;
+  DAW_STREAMER *streamer;
+  DAW_HOST host;
+
+  /* the effect picker ('a'): open, its types, the one under the cursor;
+   * a device whose first knob takes the focus at the next layout */
+  int picking, pick_sel, pick_n, pick_inst; /* instruments first: these */
+  const DAW_DEVICE_TYPE *pick[DAW_UI_PICK_MAX];
+  uint32_t focus_dev;
+
+  /* the Arrangement (d3b): the view, the lanes shown, the cursor (the
+   * insert marker on the selected track: what's under it is the clip
+   * selected), the other end of the tracks selected (-1: the one), which
+   * part has the keys, the playhead followed, the loop */
+  DAW_ARR_VIEW view;
+  DAW_ARR_LANE lanes[DAW_SCREEN_LANES];
+  int n_lanes;
+  int64_t cursor;
+  int anchor;
+  enum { PANE_ARRANGE, PANE_DEVICES } pane;
+  int follow, looping, reveal;
+  DAW_CLIP *board; /* the clipboard: a clip copied (ctrl+C, ctrl+X) */
+  /* the part under the Arrangement: the devices, or a clip's notes (the
+   * piano roll, d3c: shift+Tab) -- the clip, its view, the notes
+   * selected, the cursor (a pitch, a tick from the clip's start), a
+   * note's drag (how, the note pressed, where from, how far) */
+  enum { DETAIL_DEVICES, DETAIL_CLIP } detail;
+  DAW_CLIP *roll_clip;
+  DAW_ROLL_VIEW roll;
+  DAW_ROLL_SEL rsel;
+  int rpitch;
+  int64_t rtick;
+  struct {
+    int on, kind, note, moved, dp, row0;
+    int64_t tick0, dt;
+  } nd;
+  int64_t loop[2];
+  /* where it is: the ruler's row, the lanes' first row and their rows,
+   * the timeline's first column and width; the separator's row over the
+   * devices, their rows (-1: as many as three rows of knobs take) */
+  int ruler_row, lane_row, lane_rows, tl_col, tl_w, sep_row;
+  int chain_h, sep_drag;
+  /* a clip dragged: how (a DAW_ARR_HIT_CLIP* kind), the clip and its
+   * track, where it was and the tick taken, where it would go */
+  struct {
+    int on, kind, track, to_track, moved;
+    DAW_CLIP *clip;
+    int64_t tick0, start0, end0, to_start, to_end;
+  } cd;
+
+  DAW_ENGINE_STATE st;
+  char msg[640];
+} SCREEN;
+
+/* the browser's columns, then the track list's: where the tracks start */
+static inline int daw_screen_left(const SCREEN *s) {
+  return s->br_on ? BROWSER_W + 1 : 0;
+}
+
+/* --- screen.c ---------------------------------------------------------- */
+long long daw_screen_now_ms(void);
+CTUI_JSON *daw_screen_read_json(const char *path);
+DAW_TRACK *daw_screen_track(SCREEN *s);
+int daw_screen_shown_chain(void *user, const DAW_DEVICE *rack);
+void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain);
+void daw_screen_reinstall(SCREEN *s);
+void daw_screen_edit(SCREEN *s, const char *label);
+void daw_screen_done(SCREEN *s);
+void daw_screen_activity(SCREEN *s);
+void daw_screen_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                    const char *str, const CTUI_CELL *st);
+void daw_screen_put_cut(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                        const char *str, int width, const CTUI_CELL *st);
+void daw_screen_put_mid(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                        const char *str, int width, const CTUI_CELL *st);
+void daw_screen_fill(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col, int n,
+                     const char *glyph, const CTUI_CELL *st);
+int daw_screen_drawn_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                         const CTUI_LOOK_CONTROL *ctl, int cols, int rows);
+void daw_screen_select_track(SCREEN *s, int i);
+/* a level with a held peak, METER_W cells */
+void daw_screen_meter(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                      DAW_METER m);
+/* a mixer's mute or solo flipped ("mute"), a command */
+void daw_screen_toggle(int *flag, SCREEN *s, const char *what);
+/* a note heard on the selected track, its off NOTE_MS later */
+void daw_screen_preview(SCREEN *s, uint8_t pitch);
+/* the transport started (from the cursor, or where it stopped) */
+void daw_screen_play(SCREEN *s, int from_cursor);
+
+/* --- chain_view.c ------------------------------------------------------ */
+void daw_screen_set_param(SCREEN *s, int slot, float v);
+const DAW_PARAM_INFO *daw_screen_slot_info(const SCREEN *s, int slot,
+                                           DAW_DEVICE **dev);
+float daw_screen_slot_value(const SCREEN *s, int slot);
+void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c);
+void daw_screen_picker_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+void daw_screen_move_focus(SCREEN *s, int dir);
+void daw_screen_step_focus(SCREEN *s, int dir, int fine, int big);
+void daw_screen_begin_typing(SCREEN *s);
+void daw_screen_bypass(SCREEN *s, DAW_DEVICE *d);
+DAW_DEVICE *daw_screen_focused(SCREEN *s);
+void daw_screen_remove_focused(SCREEN *s);
+void daw_screen_route_next(SCREEN *s, int tap);
+void daw_screen_picker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* 'a': the effects; the instruments first on a track without one */
+void daw_screen_open_picker(SCREEN *s);
+/* whether t's name is the one a new track got ("3 MIDI"): what a device
+ * loaded onto it renames */
+int daw_screen_default_name(const DAW_TRACK *t);
+void daw_screen_group_focused(SCREEN *s);
+void daw_screen_macro_key(SCREEN *s, uint32_t m);
+void daw_screen_learn_toggle(SCREEN *s);
+void daw_screen_learn_event(SCREEN *s, const DAW_MIDI_EVENT *ev);
+void daw_screen_learn_forget(SCREEN *s);
+void daw_screen_begin_range(SCREEN *s);
+void daw_screen_range_set(SCREEN *s, const char *text);
+void daw_screen_begin_preset(SCREEN *s);
+void daw_screen_save_preset(SCREEN *s, const char *name);
+void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+
+/* --- browser_view.c ---------------------------------------------------- */
+int daw_screen_browser_rows(int rows);
+void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows);
+void daw_screen_load_path(SCREEN *s, const char *path, int folder);
+int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
+                           int rows);
+void daw_screen_browser_places(DAW_BROWSER *b);
+
+/* --- arranger.c -------------------------------------------------------- */
+/* colours: a cell of RGB fg / bg; b mixed into a by pct_b percent; track
+ * i's (its clips', its notes'), and its ANSI one without a look */
+CTUI_CELL daw_screen_rgb(const unsigned char fg[3], const unsigned char bg[3],
+                         unsigned attr);
+void daw_screen_mix(unsigned char out[3], const unsigned char a[3],
+                    const unsigned char b[3], int pct_b);
+const unsigned char *daw_screen_track_rgb(int i);
+int daw_screen_track_ansi(int i);
+/* the lanes from the project, the view kept in range (each frame) */
+void daw_screen_arranger_layout(SCREEN *s);
+void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c);
+/* the Arrangement's keys while it has them: 1 taken */
+int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* a press or the wheel at the screen's (r, col) over the Arrangement's
+ * rows: 1 taken; a clip's drag going on: its motion and its release */
+int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                              int col);
+int daw_screen_arranger_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                             int col);
+/* the clip under the cursor on the selected track, NULL none */
+DAW_CLIP *daw_screen_clip(SCREEN *s);
+
+/* --- roll_view.c -------------------------------------------------------- */
+/* clip c (the selected track's) in the part under the Arrangement, its
+ * notes in view; the keys go there */
+void daw_screen_roll_open(SCREEN *s, DAW_CLIP *c);
+/* the clip shown still the selected track's (else the devices again):
+ * each frame, before the clip's used */
+void daw_screen_roll_check(SCREEN *s);
+void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_roll_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* a press or the wheel over the part, at the screen's (r, col); a note's
+ * drag going on */
+int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                          int col);
+int daw_screen_roll_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                         int col);
+
+#endif

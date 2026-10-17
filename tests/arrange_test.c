@@ -1,0 +1,567 @@
+/* The Arrangement view's logic (d3b, src/ui/arrange.c): the view's time
+ * across columns, zoom and follow; the lanes with folded groups left
+ * out; the adaptive grid and its snapping across tempo segments; the
+ * ruler; what a cell hits; and the clips' and tracks' edits -- each one
+ * undone gives back the project's text to the byte, redone what it
+ * became, and still builds (the suite runs under ASan too: what the
+ * history drops is freed once). */
+
+#define _POSIX_C_SOURCE 200809L
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "daw_test.h"
+#include "engine/edit.h"
+#include "engine/plan.h"
+#include "import/project.h"
+#include "ui/arrange.h"
+
+#define RATE 48000
+#define BEAT DAW_PPQN
+#define BAR (4 * DAW_PPQN)
+
+static char *text_of(const DAW_PROJECT *p) {
+  char err[128];
+  return daw_project_text(p, NULL, err, sizeof err);
+}
+
+static int builds(DAW_PROJECT *p) {
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  if (!pl) {
+    printf("    (%s)\n", err);
+  }
+  daw_plan_free(pl);
+  return pl != NULL;
+}
+
+/* a command's text before; then undone: before, redone: after */
+typedef struct {
+  DAW_PROJECT *p;
+  DAW_HISTORY *h;
+  char *before;
+} CHECK;
+
+static void start(CHECK *c, const char *label) {
+  c->before = text_of(c->p);
+  daw_edit_begin(c->h, label, 0);
+}
+
+static void check(CHECK *c, const char *what) {
+  daw_edit_end(c->h);
+  char *after = text_of(c->p);
+  int changed = after && c->before && strcmp(after, c->before);
+  const char *label = daw_history_undo(c->h);
+  char *undone = text_of(c->p);
+  int ok_undo = label && undone && !strcmp(undone, c->before) && builds(c->p);
+  const char *again = daw_history_redo(c->h);
+  char *redone = text_of(c->p);
+  int ok_redo = again && redone && !strcmp(redone, after) && builds(c->p);
+  DAW_TEST_ASSERT(changed && ok_undo && ok_redo,
+                  "%s: undone as it was, redone as it became", what);
+  free(after);
+  free(undone);
+  free(redone);
+  free(c->before);
+  c->before = NULL;
+}
+
+static int starts(const char *s, const char *prefix) {
+  return !strncmp(s, prefix, strlen(prefix));
+}
+
+/* a track's clips as "start+length[pitch@start ...]" by start */
+static const char *clips(const DAW_TRACK *t) {
+  static char buf[1024];
+  size_t o = 0;
+  buf[0] = '\0';
+  int64_t from = INT64_MIN;
+  for (size_t k = 0; k < t->n_clips; k++) {
+    const DAW_CLIP *best = NULL;
+    for (size_t i = 0; i < t->n_clips; i++) {
+      const DAW_CLIP *c = t->clips[i];
+      if (c->start > from && (!best || c->start < best->start)) {
+        best = c;
+      }
+    }
+    if (!best) {
+      break;
+    }
+    from = best->start;
+    o += (size_t)snprintf(buf + o, sizeof buf - o, "%s%lld+%lld[", k ? " " : "",
+                          (long long)best->start, (long long)best->length);
+    for (size_t n = 0; n < best->n_notes && o < sizeof buf; n++) {
+      o += (size_t)snprintf(buf + o, sizeof buf - o, "%s%u@%lld", n ? " " : "",
+                            best->notes[n].pitch,
+                            (long long)best->notes[n].start);
+    }
+    o += (size_t)snprintf(buf + o, sizeof buf - o, "]");
+  }
+  return buf;
+}
+
+/* A (a synth, a bar-long clip at bar 2 with three notes), G a group
+ * holding G1 and G2, a group holding G21, then B (a synth, a 4-bar
+ * clip from 0) */
+static DAW_PROJECT *project(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *a = daw_track_add(p, "A", DAW_TRACK_MIDI, -1);
+  daw_track_add(p, "G", DAW_TRACK_GROUP, -1);
+  daw_track_add(p, "G1", DAW_TRACK_MIDI, 1);
+  daw_track_add(p, "G2", DAW_TRACK_GROUP, 1);
+  daw_track_add(p, "G21", DAW_TRACK_MIDI, 3);
+  DAW_TRACK *b = daw_track_add(p, "B", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&a->chain, "daw.synth");
+  daw_chain_add(&b->chain, "daw.synth");
+  DAW_CLIP *c = daw_clip_add(a, BAR, BAR);
+  daw_clip_note(c, 0, BEAT, 60, 0.5f);
+  daw_clip_note(c, BEAT, 2 * BEAT, 62, 0.5f);
+  daw_clip_note(c, 3 * BEAT, BEAT, 64, 0.5f);
+  DAW_CLIP *d = daw_clip_add(b, 0, 4 * BAR);
+  for (int i = 0; i < 4; i++) {
+    daw_clip_note(d, i * BAR, BEAT, (uint8_t)(48 + i), 0.75f);
+  }
+  p->length = 4 * BAR;
+  return p;
+}
+
+static void test_view(void) {
+  DAW_ARR_VIEW v;
+  daw_arr_view_init(&v);
+  DAW_TEST_ASSERT(v.zoom == BEAT / 4 && daw_arr_col_tick(&v, 4) == BEAT &&
+                      daw_arr_tick_col(&v, BEAT + 1) == 4,
+                  "a beat four columns: column 4 is beat 2, a tick on too");
+  v.left = BEAT;
+  DAW_TEST_ASSERT(daw_arr_tick_col(&v, BEAT - 1) == -1 &&
+                      daw_arr_tick_col(&v, 0) == -4,
+                  "left of the view: negative columns, floored");
+  v.left = 0;
+  daw_arr_zoom(&v, 1, 8); /* 2 beats under column 8 */
+  DAW_TEST_ASSERT(v.zoom == BEAT / 8 && daw_arr_col_tick(&v, 8) == 2 * BEAT,
+                  "zoomed in at column 8: half the ticks a column, its tick "
+                  "stays under it (the edge can't go before 0)");
+  daw_arr_zoom(&v, 10, 0);
+  DAW_TEST_ASSERT(v.zoom == DAW_ARR_ZOOM_MIN, "zoom in stops at its least");
+  daw_arr_zoom(&v, -30, 0);
+  DAW_TEST_ASSERT(v.zoom == DAW_ARR_ZOOM_MAX, "... and out at its most");
+  daw_arr_view_init(&v);
+  v.left = 4 * BAR;
+  daw_arr_zoom(&v, -1, 10);
+  DAW_TEST_ASSERT(v.zoom == BEAT / 2 &&
+                      daw_arr_col_tick(&v, 10) == 4 * BAR + 10 * BEAT / 4,
+                  "zoomed out at column 10: its tick stays");
+
+  daw_arr_view_init(&v);
+  daw_arr_follow(&v, 50 * BEAT / 4, 40);
+  DAW_TEST_ASSERT(v.left == 50 * BEAT / 4, "a playhead off the right: a page "
+                                           "on, it at the left edge");
+  daw_arr_follow(&v, 60 * BEAT / 4, 40);
+  DAW_TEST_ASSERT(v.left == 50 * BEAT / 4, "... in view: nothing moves");
+  daw_arr_view_init(&v);
+  daw_arr_reveal(&v, 39 * BEAT / 4, 40, 4);
+  DAW_TEST_ASSERT(daw_arr_tick_col(&v, 39 * BEAT / 4) == 35,
+                  "a cursor near the right edge: just enough, 4 columns in");
+  daw_arr_reveal(&v, 0, 40, 4);
+  DAW_TEST_ASSERT(v.left == 0, "... back at the start: the edge stays at 0");
+}
+
+static void test_lanes(void) {
+  DAW_PROJECT *p = project();
+  DAW_ARR_LANE l[16];
+  int n = daw_arr_lanes(p, 2, l, 16);
+  DAW_TEST_ASSERT(n == 6 && l[2].track == 2 && l[2].depth == 1 &&
+                      l[4].depth == 2 && l[5].row == 10,
+                  "nothing folded: six lanes, two rows each, depths 1 and 2 "
+                  "inside the groups");
+  p->tracks[3]->folded = 1;
+  n = daw_arr_lanes(p, 2, l, 16);
+  DAW_TEST_ASSERT(n == 5 && daw_arr_lane_of(l, n, 4) == -1 &&
+                      daw_arr_lane_of(l, n, 5) == 4 && daw_arr_hidden(p, 4) &&
+                      daw_arr_shown(p, 4) == 3,
+                  "G2 folded: G21 gone, G2 shown for it");
+  p->tracks[1]->folded = 1;
+  n = daw_arr_lanes(p, 1, l, 16);
+  DAW_TEST_ASSERT(n == 3 && l[1].track == 1 && l[2].track == 5 &&
+                      l[2].row == 2 && daw_arr_shown(p, 4) == 1,
+                  "G folded too: A, G, B; the outermost fold shown for G21");
+  DAW_TEST_ASSERT(daw_arr_step_track(p, 0, 1) == 1 &&
+                      daw_arr_step_track(p, 1, 1) == 5 &&
+                      daw_arr_step_track(p, 5, 1) == 5 &&
+                      daw_arr_step_track(p, 4, -1) == 0 &&
+                      daw_arr_step_track(p, 0, -1) == 0,
+                  "↑ ↓ step over the folded tracks; a hidden one from its "
+                  "fold; the ends stay");
+  daw_project_free(p);
+}
+
+static void test_grid(void) {
+  DAW_PROJECT *p = project();
+  DAW_ARR_VIEW v;
+  daw_arr_view_init(&v);
+  char name[32];
+  DAW_ARR_GRID g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(g.ticks == BEAT && !g.bars && !strcmp(name, "1/4"),
+                  "a beat four columns: the grid is the beat (\"%s\")", name);
+  v.zoom = 30;
+  g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(g.ticks == BEAT / 8 && !strcmp(name, "1/32"),
+                  "zoomed in: 1/32 (four columns)");
+  v.zoom = 60;
+  g = daw_arr_grid(p, &v);
+  DAW_TEST_ASSERT(g.ticks == BEAT / 4, "a 32nd two columns: too fine, 1/16");
+  v.zoom = BEAT;
+  g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(g.bars == 1 && g.ticks == BAR && !strcmp(name, "1 Bar"),
+                  "a beat a column: a bar");
+  v.zoom = BAR;
+  g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(g.bars == 4 && !strcmp(name, "4 Bars"),
+                  "a bar a column: 4 bars (three columns at least)");
+
+  g = (DAW_ARR_GRID){BEAT, 0};
+  DAW_TEST_ASSERT(daw_arr_snap(p, g, 1000, 0) == BEAT &&
+                      daw_arr_snap(p, g, 1500, 0) == 2 * BEAT &&
+                      daw_arr_snap(p, g, 1440, 0) == BEAT &&
+                      daw_arr_snap(p, g, -5, 0) == 0,
+                  "the nearest beat (half way: the earlier); never before 0");
+  DAW_TEST_ASSERT(daw_arr_snap(p, g, 1000, -1) == BEAT &&
+                      daw_arr_snap(p, g, 1000, 1) == 2 * BEAT &&
+                      daw_arr_snap(p, g, 2 * BEAT, 1) == 2 * BEAT,
+                  "at or before, at or after (a line is its own)");
+  DAW_TEST_ASSERT(daw_arr_step(p, g, BEAT, 1) == 2 * BEAT &&
+                      daw_arr_step(p, g, BEAT, -1) == 0 &&
+                      daw_arr_step(p, g, 1000, -1) == BEAT &&
+                      daw_arr_step(p, g, 0, -1) == 0,
+                  "a step: the line strictly after / before");
+
+  /* 3/4 from beat 6 (a bar and a half into the song) */
+  daw_tempo_map_set(&p->tempo, 6 * BEAT, daw_tempo_bpm(120000, RATE), 3);
+  g = (DAW_ARR_GRID){BAR, 1};
+  DAW_TEST_ASSERT(daw_arr_snap(p, g, 5000, -1) == BAR &&
+                      daw_arr_snap(p, g, 5000, 1) == 6 * BEAT &&
+                      daw_arr_snap(p, g, 7000, -1) == 6 * BEAT &&
+                      daw_arr_snap(p, g, 7000, 1) == 9 * BEAT &&
+                      daw_arr_bar_ticks(p, 7000) == 3 * BEAT,
+                  "bars across a segment: its start is a line, 3/4 bars "
+                  "after it");
+  daw_project_free(p);
+}
+
+static void test_ruler(void) {
+  DAW_PROJECT *p = project();
+  DAW_ARR_VIEW v;
+  daw_arr_view_init(&v);
+  char buf[512];
+  uint8_t lines[80];
+  daw_arr_ruler(p, &v, 40, buf, sizeof buf, lines);
+  DAW_TEST_ASSERT(starts(buf, "1   ·   ·   ·   2   ·   ·   ·   3") &&
+                      lines[0] && lines[16] && lines[32] && !lines[4],
+                  "a bar's number every 16 columns, beats dotted: \"%s\"", buf);
+  v.left = BEAT;
+  daw_arr_ruler(p, &v, 16, buf, sizeof buf, NULL);
+  DAW_TEST_ASSERT(starts(buf, "·   ·   ·   2"),
+                  "from beat 2: dots first: \"%s\"", buf);
+  daw_arr_view_init(&v);
+  v.zoom = BAR;
+  daw_arr_ruler(p, &v, 40, buf, sizeof buf, lines);
+  DAW_TEST_ASSERT(starts(buf, "1   5   9   13  17") && lines[4] && !lines[2],
+                  "a bar a column: every 4th named, no dots: \"%s\"", buf);
+  v.zoom = 2 * BAR;
+  daw_arr_ruler(p, &v, 20, buf, sizeof buf, NULL);
+  DAW_TEST_ASSERT(starts(buf, "1   9   17  25  33"),
+                  "half a bar a column: every 8th: \"%s\"", buf);
+  daw_project_free(p);
+}
+
+static void test_hit(void) {
+  DAW_PROJECT *p = project();
+  DAW_ARR_VIEW v;
+  daw_arr_view_init(&v);
+  DAW_ARR_LANE l[16];
+  int n = daw_arr_lanes(p, v.lane_h, l, 16);
+  /* A's clip: bar 2, columns 16..31 */
+  DAW_ARR_HIT h = daw_arr_hit(p, &v, l, n, 0, 16);
+  DAW_TEST_ASSERT(h.kind == DAW_ARR_HIT_CLIP_START && h.track == 0 &&
+                      h.clip == 0,
+                  "a clip's first column: its start");
+  h = daw_arr_hit(p, &v, l, n, 1, 31);
+  DAW_TEST_ASSERT(h.kind == DAW_ARR_HIT_CLIP_END, "its last (either row): "
+                                                  "its end");
+  h = daw_arr_hit(p, &v, l, n, 0, 20);
+  DAW_TEST_ASSERT(h.kind == DAW_ARR_HIT_CLIP && h.tick == 5 * BEAT,
+                  "inside: the clip, the column's tick");
+  h = daw_arr_hit(p, &v, l, n, 0, 3);
+  DAW_TEST_ASSERT(h.kind == DAW_ARR_HIT_LANE && h.clip == -1 &&
+                      h.tick == 3 * BEAT / 4,
+                  "before it: the lane");
+  h = daw_arr_hit(p, &v, l, n, 2, 3);
+  DAW_TEST_ASSERT(h.kind == DAW_ARR_HIT_LANE && h.track == 1 && h.lane == 1,
+                  "the next two rows: G's lane");
+  h = daw_arr_hit(p, &v, l, n, 12, 3);
+  DAW_TEST_ASSERT(h.kind == DAW_ARR_HIT_NONE, "past the last lane: nothing");
+  v.top = 10;
+  h = daw_arr_hit(p, &v, l, n, 0, 0);
+  DAW_TEST_ASSERT(h.kind == DAW_ARR_HIT_CLIP_START && h.track == 5,
+                  "scrolled ten rows: B's clip at the top");
+  v.top = 0;
+  v.zoom = BAR / 2; /* A's clip two columns: its last its end */
+  h = daw_arr_hit(p, &v, l, n, 0, 2);
+  DAW_TEST_ASSERT(h.kind == DAW_ARR_HIT_CLIP, "a narrow clip: its first "
+                                              "column moves it");
+  h = daw_arr_hit(p, &v, l, n, 0, 3);
+  DAW_TEST_ASSERT(h.kind == DAW_ARR_HIT_CLIP_END, "... its last trims it");
+  int lo = 0, hi = 0;
+  DAW_TEST_ASSERT(daw_arr_pitches(p->tracks[0]->clips[0], &lo, &hi) &&
+                      lo == 60 && hi == 64,
+                  "its notes span 60..64");
+  DAW_TEST_ASSERT(daw_arr_clip_at(p->tracks[0], BAR) == 0 &&
+                      daw_arr_clip_at(p->tracks[0], 2 * BAR) == -1 &&
+                      daw_arr_clip_edge(p->tracks[0], 0, 1) == BAR &&
+                      daw_arr_clip_edge(p->tracks[0], BAR, 1) == 2 * BAR &&
+                      daw_arr_clip_edge(p->tracks[0], 3 * BAR, -1) == 2 * BAR &&
+                      daw_arr_clip_edge(p->tracks[0], BAR, -1) == BAR,
+                  "the clip at a tick (its end isn't in it); edges either "
+                  "way, none: where it was");
+  daw_project_free(p);
+}
+
+static void test_clips(void) {
+  CHECK c = {project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_TRACK *a = c.p->tracks[0], *b = c.p->tracks[5], *g1 = c.p->tracks[2];
+
+  start(&c, "Move");
+  DAW_CLIP *m = daw_arr_move(c.h, c.p, a, a->clips[0], a, 2 * BAR);
+  DAW_TEST_ASSERT(m == a->clips[0] &&
+                      !strcmp(clips(a), "7680+3840[60@0 62@960 64@2880]"),
+                  "moved on its track: the same clip, its notes with it");
+  check(&c, "a move along the track");
+  daw_history_undo(c.h);
+
+  start(&c, "Move");
+  m = daw_arr_move(c.h, c.p, a, a->clips[0], g1, 6 * BAR);
+  DAW_TEST_ASSERT(m && !a->n_clips && g1->n_clips == 1 && m == g1->clips[0] &&
+                      !strcmp(clips(g1), "23040+3840[60@0 62@960 64@2880]") &&
+                      c.p->length == 7 * BAR,
+                  "to G1: a copy there, A empty; the song now 7 bars long");
+  check(&c, "a move to another track");
+  daw_history_undo(c.h); /* back on A */
+
+  start(&c, "Move");
+  DAW_TEST_ASSERT(!daw_arr_move(c.h, c.p, a, a->clips[0], c.p->tracks[1], 0),
+                  "onto a group track: refused");
+  daw_edit_cancel(c.h);
+  free(c.before);
+
+  /* A's bar onto the middle of B's 4 bars: B's split around it */
+  start(&c, "Move");
+  m = daw_arr_move(c.h, c.p, a, a->clips[0], b, BAR + BEAT);
+  DAW_TEST_ASSERT(m && !strcmp(clips(b), "0+4800[48@0 49@3840] "
+                                         "4800+3840[60@0 62@960 64@2880] "
+                                         "8640+6720[51@2880]"),
+                  "onto B's clip: cut before it, its tail after it from where "
+                  "the moved one ends (B's note in the covered part gone): %s",
+                  clips(b));
+  check(&c, "a move onto a clip");
+  daw_history_undo(c.h);
+
+  /* trims: the start in and out again, the notes kept */
+  DAW_CLIP *ac = a->clips[0];
+  start(&c, "Trim");
+  DAW_TEST_ASSERT(daw_arr_trim_start(c.h, c.p, a, ac, BAR + BEAT) &&
+                      !strcmp(clips(a), "4800+2880[60@-960 62@0 64@1920]"),
+                  "its start a beat in: the first note hidden, the rest "
+                  "where they were: %s",
+                  clips(a));
+  int lo, hi;
+  daw_arr_pitches(ac, &lo, &hi);
+  DAW_TEST_ASSERT(lo == 62, "the hidden note isn't among its pitches");
+  check(&c, "a start trimmed in");
+  start(&c, "Trim");
+  daw_arr_trim_start(c.h, c.p, a, ac, BAR);
+  DAW_TEST_ASSERT(!strcmp(clips(a), "3840+3840[60@0 62@960 64@2880]"),
+                  "... out again: the note's back");
+  check(&c, "a start trimmed out");
+  start(&c, "Trim");
+  DAW_TEST_ASSERT(daw_arr_trim_end(c.h, c.p, a, ac, BAR + 2 * BEAT) &&
+                      ac->length == 2 * BEAT && ac->n_notes == 3,
+                  "its end two beats in: shorter, the notes kept (cut there "
+                  "as it plays)");
+  check(&c, "an end trimmed in");
+  DAW_TEST_ASSERT(!daw_arr_trim_end(c.h, c.p, a, ac, BAR + 2 * BEAT),
+                  "trimmed to where it is: nothing to do");
+  start(&c, "Trim");
+  daw_arr_trim_end(c.h, c.p, a, ac, -50);
+  DAW_TEST_ASSERT(ac->length == 1, "past its start: a tick long at least");
+  daw_edit_end(c.h);
+  free(c.before);
+  daw_history_undo(c.h);
+  daw_history_undo(c.h); /* a bar long again */
+
+  /* B's end over a clip after it: that one's start trimmed */
+  DAW_CLIP *b2 = daw_clip_add(b, 5 * BAR, BAR);
+  daw_clip_note(b2, 0, BEAT, 70, 1.0f);
+  daw_clip_note(b2, 2 * BEAT, BEAT, 71, 1.0f);
+  start(&c, "Trim");
+  daw_arr_trim_end(c.h, c.p, b, b->clips[0], 5 * BAR + BEAT);
+  DAW_TEST_ASSERT(!strcmp(clips(b), "0+20160[48@0 49@3840 50@7680 51@11520] "
+                                    "20160+2880[70@-960 71@960]") &&
+                      c.p->length == 6 * BAR,
+                  "an end grown over the next clip: its start trimmed; "
+                  "the song 6 bars: %s",
+                  clips(b));
+  check(&c, "an end grown over a clip");
+
+  start(&c, "Split");
+  DAW_CLIP *tail = daw_arr_split(c.h, c.p, b, b->clips[0], 2 * BAR + BEAT);
+  DAW_TEST_ASSERT(tail && !strcmp(clips(b), "0+8640[48@0 49@3840 50@7680] "
+                                            "8640+11520[51@2880] "
+                                            "20160+2880[70@-960 71@960]"),
+                  "split a beat into bar 3: the note at bar 3 stays before "
+                  "the cut (it plays to it): %s",
+                  clips(b));
+  check(&c, "a split");
+  DAW_TEST_ASSERT(!daw_arr_split(c.h, c.p, b, b->clips[0], 0),
+                  "at its start: no split");
+
+  start(&c, "Duplicate");
+  DAW_CLIP *dup = daw_arr_duplicate(c.h, c.p, a, ac);
+  DAW_TEST_ASSERT(dup && dup->start == 2 * BAR && dup->n_notes == 3 &&
+                      a->n_clips == 2,
+                  "duplicated: a copy right after it");
+  check(&c, "a duplicate");
+
+  /* copied (the clipboard: out of every track), pasted on G1 */
+  DAW_CLIP *board = daw_arr_clip_copy(ac);
+  start(&c, "Paste");
+  DAW_CLIP *pc = daw_arr_paste(c.h, c.p, g1, board, 3 * BAR);
+  DAW_TEST_ASSERT(pc && pc != board && g1->n_clips == 1 &&
+                      !strcmp(clips(g1), "11520+3840[60@0 62@960 64@2880]") &&
+                      board->n_notes == 3 && board->notes != pc->notes,
+                  "the clipboard pasted at bar 4 of G1: a clip of its own");
+  check(&c, "a paste");
+  DAW_TEST_ASSERT(!daw_arr_paste(c.h, c.p, c.p->tracks[1], board, 0),
+                  "onto a group: none");
+  daw_clip_free(board);
+  daw_history_undo(c.h);
+
+  start(&c, "Insert");
+  DAW_CLIP *nc = daw_arr_new_clip(c.h, c.p, a, BAR + BEAT, BAR);
+  DAW_TEST_ASSERT(nc && !nc->n_notes &&
+                      !strcmp(clips(a), "3840+960[60@0 62@960 64@2880] "
+                                        "4800+3840[] "
+                                        "8640+2880[60@-960 62@0 64@1920]"),
+                  "a new clip over the two: the first's end cut back, the "
+                  "copy's start (their notes hidden, not gone): %s",
+                  clips(a));
+  check(&c, "a new clip");
+  DAW_TEST_ASSERT(!daw_arr_new_clip(c.h, c.p, c.p->tracks[1], 0, BAR),
+                  "on a group: none");
+
+  start(&c, "Delete");
+  DAW_TEST_ASSERT(daw_arr_delete(c.h, a, nc) && a->n_clips == 2, "deleted");
+  check(&c, "a delete");
+
+  /* clear: a clip inside the range out, one around it split */
+  start(&c, "Clear");
+  daw_arr_clear(c.h, c.p, b, BAR, 3 * BAR, NULL);
+  DAW_TEST_ASSERT(!strcmp(clips(b), "0+3840[48@0 49@3840 50@7680] "
+                                    "11520+8640[51@0] "
+                                    "20160+2880[70@-960 71@960]"),
+                  "bars 2-3 of B cleared: %s", clips(b));
+  check(&c, "a range cleared");
+  daw_history_free(c.h);
+  daw_project_free(c.p);
+}
+
+static void test_tracks(void) {
+  CHECK c = {project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_PROJECT *p = c.p;
+
+  start(&c, "Insert MIDI Track");
+  int at = daw_arr_track_new(c.h, p, 0);
+  DAW_TEST_ASSERT(at == 1 && !strcmp(p->tracks[1]->name, "2 MIDI") &&
+                      p->tracks[1]->parent == -1 && p->tracks[3]->parent == 2,
+                  "after A: at 1, \"2 MIDI\", G's tracks follow their group");
+  check(&c, "a track inserted");
+  daw_history_undo(c.h);
+
+  start(&c, "Insert MIDI Track");
+  at = daw_arr_track_new(c.h, p, 1);
+  DAW_TEST_ASSERT(at == 5 && p->tracks[5]->parent == -1 &&
+                      !strcmp(p->tracks[6]->name, "B"),
+                  "after G (a group): after everything in it, beside it");
+  check(&c, "a track after a group");
+  daw_history_undo(c.h);
+
+  start(&c, "Insert MIDI Track");
+  at = daw_arr_track_new(c.h, p, 2);
+  DAW_TEST_ASSERT(at == 3 && p->tracks[3]->parent == 1 &&
+                      p->tracks[5]->parent == 4,
+                  "after G1: inside G, G2's track after it following");
+  check(&c, "a track inside a group");
+  daw_history_undo(c.h);
+
+  start(&c, "Group Tracks");
+  at = daw_arr_group(c.h, p, 0, 5);
+  DAW_TEST_ASSERT(at == 0 && p->tracks[0]->kind == DAW_TRACK_GROUP &&
+                      p->tracks[1]->parent == 0 && p->tracks[2]->parent == 0 &&
+                      p->tracks[3]->parent == 2 && p->tracks[5]->parent == 4 &&
+                      p->tracks[6]->parent == 0,
+                  "A..B grouped: a group first, the top ones in it, the "
+                  "groups inside keep theirs");
+  check(&c, "tracks grouped");
+  daw_history_undo(c.h);
+
+  start(&c, "Group Tracks");
+  at = daw_arr_group(c.h, p, 2, 3);
+  DAW_TEST_ASSERT(at == 2 && p->tracks[2]->parent == 1 &&
+                      p->tracks[3]->parent == 2 && p->tracks[4]->parent == 2 &&
+                      p->tracks[5]->parent == 4,
+                  "G1 and G2 (with G21) into a group inside G");
+  check(&c, "tracks grouped inside a group");
+  daw_history_undo(c.h);
+
+  start(&c, "Group Tracks");
+  DAW_TEST_ASSERT(daw_arr_group(c.h, p, 2, 5) == -1,
+                  "G1 with B: not one group's tracks, refused");
+  daw_edit_cancel(c.h);
+  free(c.before);
+
+  start(&c, "Delete Tracks");
+  DAW_TEST_ASSERT(daw_arr_track_delete(c.h, p, 1, 1) == 4 && p->n_tracks == 2 &&
+                      !strcmp(p->tracks[1]->name, "B"),
+                  "G deleted with everything in it");
+  check(&c, "a group deleted");
+
+  p->tracks[0]->folded = 1; /* not a group: not saved */
+  daw_track_add(p, "H", DAW_TRACK_GROUP, -1)->folded = 1;
+  char *text = text_of(p);
+  char err[256];
+  DAW_PROJECT *q =
+      text ? daw_project_parse(text, NULL, 0, err, sizeof err, NULL, 0) : NULL;
+  DAW_TEST_ASSERT(q && !q->tracks[0]->folded && q->tracks[2]->folded,
+                  "a folded group saved and read back folded; a track "
+                  "that isn't a group isn't");
+  free(text);
+  daw_project_free(q);
+  daw_history_free(c.h);
+  daw_project_free(p);
+}
+
+int main(void) {
+  test_view();
+  test_lanes();
+  test_grid();
+  test_ruler();
+  test_hit();
+  test_clips();
+  test_tracks();
+  return daw_test_summary();
+}

@@ -1,0 +1,213 @@
+#ifndef DAW_UI_ARRANGE_H
+#define DAW_UI_ARRANGE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "engine/edit.h"
+#include "engine/model.h"
+
+/* The Arrangement view's logic (d3b; Ableton's Arrangement: tracks down,
+ * time across, clips on the lanes). No drawing: screen/arrange.c draws
+ * it, the suites check this -- the view's time across columns, the
+ * lanes with folded groups' tracks left out, the grid and its snapping,
+ * the ruler, what a cell hits, and the clips' edits as commands.
+ *
+ * Clips follow Ableton's rules: they never overlap on a track (one put
+ * onto others replaces what it covers: they're cut back, split or taken
+ * out), and a clip is a window on its notes -- trimming one hides notes
+ * rather than dropping them, so dragging it out again brings them back
+ * (notes before its start have a negative start, the score skips them;
+ * those past its end are cut there). */
+
+/* --- the view ------------------------------------------------------------ */
+
+#define DAW_ARR_ZOOM_MIN 30 /* ticks a column: a 32nd four columns */
+#define DAW_ARR_ZOOM_MAX (DAW_PPQN * 64)
+#define DAW_ARR_ZOOM_DEF (DAW_PPQN / 4) /* a beat four columns */
+#define DAW_ARR_LANE_MAX 4              /* rows a lane */
+
+typedef struct {
+  int64_t zoom; /* ticks a column */
+  int64_t left; /* the tick at the timeline's first column */
+  int top;      /* rows of lanes scrolled off the top */
+  int lane_h;   /* rows a lane, 1..DAW_ARR_LANE_MAX */
+} DAW_ARR_VIEW;
+
+/* the start of the song in view, a beat four columns, lanes two rows */
+void daw_arr_view_init(DAW_ARR_VIEW *v);
+
+/* the tick at column col's left edge, and the column tick is in (floor:
+ * left of the view is negative) */
+int64_t daw_arr_col_tick(const DAW_ARR_VIEW *v, int col);
+int daw_arr_tick_col(const DAW_ARR_VIEW *v, int64_t tick);
+
+/* zoomed in (in > 0: half the ticks a column each step) or out, the tick
+ * under column col staying under it; the left edge never before 0 */
+void daw_arr_zoom(DAW_ARR_VIEW *v, int in, int col);
+/* scrolled so tick is in view, cols wide: a page on when it ran off the
+ * right (the playhead followed), back to it when it's left of the view */
+void daw_arr_follow(DAW_ARR_VIEW *v, int64_t tick, int cols);
+/* the same for a cursor: just enough to have it in view, margin columns
+ * from the edges when there's room */
+void daw_arr_reveal(DAW_ARR_VIEW *v, int64_t tick, int cols, int margin);
+
+/* --- the lanes ----------------------------------------------------------- */
+
+typedef struct {
+  int track; /* its index in the project */
+  int depth; /* groups it is inside */
+  int row;   /* its first row from the lanes' top, before scrolling */
+} DAW_ARR_LANE;
+
+/* whether track i is inside a folded group (at any depth) */
+int daw_arr_hidden(const DAW_PROJECT *p, int i);
+/* the tracks shown, in order, lane_h rows each; how many went into out */
+int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, DAW_ARR_LANE *out, int cap);
+/* the lane showing track i, -1 if it's folded away */
+int daw_arr_lane_of(const DAW_ARR_LANE *l, int n, int track);
+/* the visible track before / after track i (dir -1 / 1), i itself when
+ * there's none; a hidden i first moves to the group shown for it */
+int daw_arr_step_track(const DAW_PROJECT *p, int i, int dir);
+/* the group shown for a hidden track (the outermost folded one around
+ * it), i itself when it's shown */
+int daw_arr_shown(const DAW_PROJECT *p, int i);
+
+/* --- the grid ------------------------------------------------------------ */
+
+/* the grid's step, adapted to the zoom (Ableton's adaptive grid): the
+ * finest of a 32nd, 16th, 8th, beat, 1, 2, 4, 8, 16, 32 or 64 bars at
+ * least DAW_ARR_GRID_COLS columns wide. bars > 0: that many bars (their
+ * length is the tempo segment's), else ticks. */
+#define DAW_ARR_GRID_COLS 3
+typedef struct {
+  int64_t ticks;
+  int bars;
+} DAW_ARR_GRID;
+
+DAW_ARR_GRID daw_arr_grid(const DAW_PROJECT *p, const DAW_ARR_VIEW *v);
+/* "1/16", "1 Bar", "4 Bars" */
+void daw_arr_grid_name(DAW_ARR_GRID g, char *buf, size_t len);
+
+/* tick on the grid: dir 0 the nearest line, -1 the line at or before it,
+ * 1 the line at or after it. A tempo segment's start is always a line
+ * (it starts a bar). Never before 0. */
+int64_t daw_arr_snap(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
+                     int dir);
+/* the line strictly before / after tick (dir -1 / 1): a cursor's step */
+int64_t daw_arr_step(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
+                     int dir);
+/* the length of the bar tick is in */
+int64_t daw_arr_bar_ticks(const DAW_PROJECT *p, int64_t tick);
+
+/* the ruler over cols columns as text, cols cells (UTF-8 into buf): a
+ * bar's number at its column -- every bar, or every 2nd, 4th, ... when
+ * they'd crowd -- and a dot on each beat with room for it */
+/* lines (NULL: not wanted), cols entries: 1 where a named bar starts (a
+ * dim line down the empty lanes there) */
+void daw_arr_ruler(const DAW_PROJECT *p, const DAW_ARR_VIEW *v, int cols,
+                   char *buf, size_t cap, uint8_t *lines);
+
+/* --- the clips ----------------------------------------------------------- */
+
+static inline int64_t daw_clip_end(const DAW_CLIP *c) {
+  return c->start + c->length;
+}
+
+/* the clip covering tick on t (start <= tick < end), -1 none */
+int daw_arr_clip_at(const DAW_TRACK *t, int64_t tick);
+/* the index of clip c on t, -1 if it isn't there */
+int daw_arr_clip_index(const DAW_TRACK *t, const DAW_CLIP *c);
+/* the clip edge (a start or an end) nearest after (dir 1) or before
+ * (dir -1) tick on t; tick when there's none */
+int64_t daw_arr_clip_edge(const DAW_TRACK *t, int64_t tick, int dir);
+/* the lowest and highest pitch among c's notes that play (inside it),
+ * 0 if none do */
+int daw_arr_pitches(const DAW_CLIP *c, int *lo, int *hi);
+
+typedef enum {
+  DAW_ARR_HIT_NONE,
+  DAW_ARR_HIT_LANE,       /* an empty part of a lane */
+  DAW_ARR_HIT_CLIP,       /* a clip's body: moves it */
+  DAW_ARR_HIT_CLIP_START, /* its first column: trims its start */
+  DAW_ARR_HIT_CLIP_END,   /* its last: trims its end */
+} DAW_ARR_HIT_KIND;
+
+typedef struct {
+  DAW_ARR_HIT_KIND kind;
+  int lane, track, clip; /* -1 where there's none */
+  int64_t tick;          /* the column's left edge */
+} DAW_ARR_HIT;
+
+/* what's at a cell of the lanes (row from the lanes' top on the screen,
+ * scrolling counted; col from the timeline's left). A clip's edges are
+ * its first and last columns when it's at least 4 wide, else its last
+ * one alone. */
+DAW_ARR_HIT daw_arr_hit(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
+                        const DAW_ARR_LANE *lanes, int n, int row, int col);
+
+/* --- the clips' edits: inside a command (daw_edit_begin .. end) ---------- *
+ *
+ * A track's clips change only through the history's structure steps
+ * (daw_edit_clip_added / _remove), their insides through data steps, so
+ * every edit undoes and redoes whole; a clip moved to another track is a
+ * copy there (the original goes to the history). The song's length grows
+ * to the clips' furthest end, never shrinks. */
+
+/* [a, b) on t made free: clips over it cut back, split or taken out;
+ * keep (may be NULL) left alone. 0 out of memory. */
+int daw_arr_clear(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, int64_t a,
+                  int64_t b, const DAW_CLIP *keep);
+/* clip c of `from` to start on `to` (a MIDI track), replacing what it
+ * lands on: the clip where it is now (a copy on another track), NULL out
+ * of memory or not a MIDI track */
+DAW_CLIP *daw_arr_move(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *from,
+                       DAW_CLIP *c, DAW_TRACK *to, int64_t start);
+/* c's start to tick, its notes staying where they are on the timeline
+ * (those before it hidden); its end to tick. Both keep at least one
+ * tick, and replace what they grow over. 0 out of memory or nothing to
+ * do. */
+int daw_arr_trim_start(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                       DAW_CLIP *c, int64_t tick);
+int daw_arr_trim_end(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, DAW_CLIP *c,
+                     int64_t tick);
+/* c split at tick (inside it): the notes starting from there on in the
+ * new clip after it (returned), those before staying (a note across the
+ * cut ends there). NULL outside c or out of memory. */
+DAW_CLIP *daw_arr_split(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                        DAW_CLIP *c, int64_t tick);
+/* a copy of c right after it (Ableton's ctrl+D), replacing what's there */
+DAW_CLIP *daw_arr_duplicate(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                            DAW_CLIP *c);
+/* a copy of src (a clip anywhere, or the clipboard's) at start on t (a
+ * MIDI track), replacing what's there */
+DAW_CLIP *daw_arr_paste(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                        const DAW_CLIP *src, int64_t start);
+/* c copied out of any track (the clipboard's), freed with daw_clip_free;
+ * NULL out of memory */
+DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c);
+/* an empty clip on t (a MIDI track), replacing what's there */
+DAW_CLIP *daw_arr_new_clip(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                           int64_t start, int64_t length);
+/* c taken out */
+int daw_arr_delete(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *c);
+/* the song's length out to every clip's end */
+void daw_arr_fit(DAW_HISTORY *h, DAW_PROJECT *p);
+
+/* --- the tracks' edits: inside a command ------------------------------- */
+
+/* a MIDI track after track `after` (-1: at the start), in the same group,
+ * named "N MIDI": its index, -1 out of memory */
+int daw_arr_track_new(DAW_HISTORY *h, DAW_PROJECT *p, int after);
+/* tracks first..last (siblings: the same group, with what's inside them)
+ * into a new group track before them: its index, -1 if they aren't
+ * siblings or out of memory */
+int daw_arr_group(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last);
+/* tracks first..last taken out, a group with everything inside it: how
+ * many went */
+int daw_arr_track_delete(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last);
+/* the last track inside group i (i itself for a track that isn't one or
+ * an empty group) */
+int daw_arr_subtree_end(const DAW_PROJECT *p, int i);
+
+#endif

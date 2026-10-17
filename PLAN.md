@@ -3,20 +3,32 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-16, session 8 = ctui-wm session 226)
+## State (2026-10-17, session 10 = ctui-wm session 228)
 
-d2g built: macros (8 a rack, min / max a mapping, nested, onto the
-selector), MIDI learn (CCs, 14-bit pairs, notes as toggles; consumed
-before the instruments), presets (devices and whole racks as JSON by
-parameter id, in the browser), grouping a device into a rack;
-HISTORY.md session 8. Committed on the user's word; MIDI learn not yet
-played from their keyboard.
+d3a built (session 9): the project file (a folder: project.json --
+every device as its preset, tracks, groups, clips, the tempo map,
+sidechains, learned controllers -- and samples/ with the single files
+copied in) and undo (commands of reversible steps). d3b built (session
+10): the Arrangement view -- the track headers, the ruler and an
+adaptive grid, clips drawn as their notes, the playhead, the cursor,
+the loop; clips moved, trimmed, split, duplicated, copied, made and
+deleted Ableton's way (no overlaps: what's covered is cut back); tracks
+added, grouped, folded, renamed, deleted; the devices under it -- and
+tools/screens.c / screens.py. d3c built (session 10 too): the piano
+roll -- a clip's notes under the Arrangement (Enter, a double click;
+shift+Tab), made, moved, transposed, trimmed, resized, duplicated,
+quantized, their velocities, by keys and the mouse. HISTORY.md
+sessions 9 and 10. The user tried them; committed in session 11, with
+ctui's fix for ctrl+shift+M / Z / S under kitty's key events.
 
 ## Next
 
-d3: the Arrangement view, the project file
-(it reuses preset.c's device writer), undo, `.dawproject` import
-(ctui-wm's notes/daw.md "d3").
+d3's order (the user's calls, ctui-wm's notes/daw.md "d3 planned"):
+**d3d** audio clips (resampled at import by our own resampler: the
+d3 study's "warp off", clips at the project rate), then d3e
+`.dawproject` import. d3d's calls (audio tracks, how clips play, streaming,
+the import's resampler, what a clip does) are written in ctui-wm's
+notes/daw.md "d3d: the calls to make": asked before it's built.
 
 ## Open
 
@@ -26,12 +38,11 @@ d3: the Arrangement view, the project file
   rack's mappings (only the tags and `r` per knob); a macro on a
   selector rebuilds the song (no live crossfade between chains); the
   chain mixers' volume / pan can't be mapped (they aren't live
-  parameters yet); learned controllers are the project's but the
-  project isn't saved yet (d3); a learned controller isn't shown while
+  parameters yet); a learned controller isn't shown while
   it moves (no "last touched"); no takeover modes (a controller's
   jump on its first move: Ableton's pickup / value scaling).
-- Presets: utrk.voice's sample isn't saved (it comes from a .utrk); no
-  preset browser of their own (names, types, tags: the file browser
+- Presets: utrk.voice's sample isn't saved in a preset (a project
+  copies it); no preset browser of their own (names, types, tags: the file browser
   lists them); a preset loaded onto a device replaces it (a new
   instance: its tail is cut); FL's .fst and VST's .vstpreset aren't
   read.
@@ -51,10 +62,33 @@ d3: the Arrangement view, the project file
 - Sidechains: only tracks are sources (not a rack's chains), stereo
   buses only, outputs past the main one written and dropped (no
   multi-out routing); a loop is a build error (the screen skips such a
-  source; a project file loading one would refuse to build).
-- The screen's editing: effects only (no instruments, no racks' chains
-  added), no moving, no undo; with four more keys the help scrolls at
-  30 rows.
+  source; a project file holding one loads, but the screen won't start
+  on it).
+- The screen's editing: effects, and an instrument on a track without
+  one (the synth, the racks); no racks' chains added, no devices moved;
+  the help scrolls below ~60 rows (two columns).
+- The Arrangement (d3b's leftovers): clips have no names of their own
+  (the track's shows) and tracks no colours of their own (by their
+  index: an insert recolours the ones after it); no time selection
+  (a range over tracks: Ableton's ctrl+shift+M / ctrl+L / ctrl+E take
+  one) and one clip selected at a time (the one under the cursor); no
+  track reordering, ungrouping or track heights per track (alt+- / =
+  sets them all); the song's end isn't marked on the ruler, the length
+  only grows (deleting the last clip leaves it); a clip dragged moves at
+  the column's resolution (zoom in for finer), a press on a narrow clip
+  can't trim its start; the loop, the follow and the folds aren't undo
+  steps (the folds are saved, the loop isn't); no scrollbars (the wheel,
+  the arrows); the lanes are drawn whole each frame (a few thousand
+  cells, no kitty images yet).
+- The project file and undo (d3a's leftovers): no autosave or crash
+  recovery; only single files are collected (an SFZ or a sample folder
+  stays where it is: a "collect all" later); after a save the model
+  still names the originals (each save compares the copies, byte for
+  byte); keymaps no device uses any more stay in memory until the
+  project closes; an undo installs the whole song again (instances kept
+  by id: tails ring on); learned controllers' moves aren't undo steps;
+  the history isn't saved with the project, and there's no list of it
+  on the screen.
 
 - The sampler and its loads (d2e's leftovers): loading runs on the UI
   thread (a piano ~0.2 s; a big library would stall the screen); what's
@@ -99,10 +133,9 @@ d3: the Arrangement view, the project file
   row has; drawn in text, not the look's dialog frame (ctui-mus's modal
   draws one under kitty -- promoting that modal to ctui would give both
   the same popup, worth it once a third app wants one).
-- The screen (d2b's leftovers): no screens case yet (ctui's C harness,
-  as ctui-wm's tools/screens: the starter project, a rack shown, the
-  text fallback); devices can't be added, removed or moved from it (a
-  browser), nor saved (the project file: d3); a rack chain's own volume
+- The screen (d2b's leftovers): tools/screens.c's cases run the text
+  tier only (no kitty: the look's drawn knobs and meters aren't in
+  them); a rack chain's own volume
   and pan aren't shown (M / S are); the fader is linear in dB (a
   console's taper later); notes go to the selected track only, a switch
   ends the held ones.
@@ -111,9 +144,19 @@ d3: the Arrangement view, the project file
   command in the engine, smoothed like the devices' parameters, would
   take them live.
 
-- Clip semantics for the arranger (d3): a note crossing its clip's end
-  is cut there (Ableton's rule) -- the `.utrk` importer makes one clip
-  per lane for the whole song meanwhile.
+- The piano roll (d3c's leftovers): no rubber band (shift+click adds
+  one at a time, ctrl+A all), no draw mode (Ableton's B: a drag drawing
+  notes), no velocity drag in its row (ctrl+up / down steps it), no CC /
+  pitch-bend lanes (with automation, d5), no fold to the keys in use or
+  scale highlighting, one clip at a time, no step input from the
+  keyboard or MIDI (recording is d4), no copy / paste of notes (the
+  clips' clipboard only), the clip's length not set from it (its end
+  trims in the Arrangement); a pitch a row, so an octave and a bit in
+  view at the default height (the line over it drags taller).
+- Clip semantics (d3b): a note crossing its clip's end is cut there
+  (Ableton's rule); trimmed notes stay in the clip, hidden (a start
+  before 0 or past its length); a split partitions them. The `.utrk`
+  importer still makes one clip per lane for the whole song.
 - utracker's automation (per-pattern breakpoints) isn't imported; it
   comes with automation lanes (d5).
 - Latency and tail are reported but nothing uses them yet (PDC;

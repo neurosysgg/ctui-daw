@@ -296,13 +296,13 @@ static void test_help(void) {
   /* a tall window: one column, all of it */
   DAW_HELP_BOX b;
   const char *hint = "[↑ ↓] scroll   [? Esc] close";
-  daw_help_place(l, n, hint, 200, 100, &b);
+  daw_help_place(l, n, hint, 200, 200, &b);
   DAW_TEST_ASSERT(b.split == n && b.total == daw_help_rows(l, 0, n) &&
                       b.rows == b.total && b.h == b.total + DAW_HELP_CHROME &&
                       b.w == b.col_w + 4,
                   "a tall window: one column, every row");
   /* short and wide: two columns */
-  daw_help_place(l, n, hint, 200, 40, &b);
+  daw_help_place(l, n, hint, 200, best + DAW_HELP_CHROME, &b);
   DAW_TEST_ASSERT(b.split == s && b.total == best &&
                       b.w == 2 * b.col_w + DAW_HELP_GAP + 4 &&
                       b.rows == b.total,
@@ -480,6 +480,18 @@ static void test_editing(void) {
                   "the first one removed: the rest moved up");
   DAW_TEST_ASSERT(daw_project_find(p, comp, &at, &owner) && at == 1,
                   "the compressor found at its new index");
+  n = daw_ui_instruments(t, DAW_UI_PICK_MAX);
+  DAW_TEST_ASSERT(n == 3 && !strcmp(t[0]->id, "daw.synth") &&
+                      !strcmp(t[2]->id, DAW_DRUM_RACK),
+                  "an empty track's instruments: the synth, the two racks");
+  DAW_TEST_ASSERT(!daw_ui_has_instrument(&a->chain) &&
+                      !daw_ui_has_instrument(&b->chain),
+                  "no devices, effects only: no instrument");
+  daw_chain_add(&a->chain, "daw.synth");
+  daw_chain_add(&c->chain, DAW_DRUM_RACK);
+  DAW_TEST_ASSERT(daw_ui_has_instrument(&a->chain) &&
+                      daw_ui_has_instrument(&c->chain),
+                  "a synth, a drum rack at the head: one");
   daw_project_free(p);
 }
 

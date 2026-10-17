@@ -53,6 +53,13 @@ static void chain_fini(DAW_CHAIN *c) {
   free(c->name);
 }
 
+void daw_device_free(DAW_DEVICE *d) { device_free(d); }
+
+void daw_chain_free(DAW_CHAIN *c) {
+  chain_fini(c);
+  free(c);
+}
+
 static void device_free(DAW_DEVICE *d) {
   for (size_t i = 0; i < d->n_chains; i++) {
     chain_fini(d->chains[i]);
@@ -78,20 +85,30 @@ DAW_PROJECT *daw_project_new(uint32_t rate) {
   return p;
 }
 
+void daw_track_free(DAW_TRACK *t) {
+  chain_fini(&t->chain);
+  for (size_t c = 0; c < t->n_clips; c++) {
+    daw_clip_free(t->clips[c]);
+  }
+  free(t->clips);
+  free(t->name);
+  free(t);
+}
+
+void daw_clip_free(DAW_CLIP *c) {
+  if (!c) {
+    return;
+  }
+  free(c->notes);
+  free(c);
+}
+
 void daw_project_free(DAW_PROJECT *p) {
   if (!p) {
     return;
   }
   for (size_t i = 0; i < p->n_tracks; i++) {
-    DAW_TRACK *t = p->tracks[i];
-    chain_fini(&t->chain);
-    for (size_t c = 0; c < t->n_clips; c++) {
-      free(t->clips[c]->notes);
-      free(t->clips[c]);
-    }
-    free(t->clips);
-    free(t->name);
-    free(t);
+    daw_track_free(p->tracks[i]);
   }
   free(p->tracks);
   chain_fini(&p->master);
@@ -188,6 +205,95 @@ void daw_chain_remove(DAW_CHAIN *c, size_t at) {
   memmove(&c->devices[at], &c->devices[at + 1],
           (c->n_devices - at - 1) * sizeof(*c->devices));
   c->n_devices--;
+}
+
+DAW_DEVICE *daw_chain_detach(DAW_CHAIN *c, size_t at) {
+  if (at >= c->n_devices) {
+    return NULL;
+  }
+  DAW_DEVICE *d = c->devices[at];
+  memmove(&c->devices[at], &c->devices[at + 1],
+          (c->n_devices - at - 1) * sizeof(*c->devices));
+  c->n_devices--;
+  return d;
+}
+
+/* x into the pointer array *arr (n of them, no room to spare) at at */
+static int put_at(void *arr, size_t *n, size_t at, void *x) {
+  size_t cap = *n;
+  if (at > *n || !grow(arr, &cap, *n, sizeof(void *))) {
+    return 0;
+  }
+  void **a = *(void ***)arr;
+  memmove(&a[at + 1], &a[at], (*n - at) * sizeof(void *));
+  a[at] = x;
+  (*n)++;
+  return 1;
+}
+
+static void *take_at(void *arr, size_t *n, size_t at) {
+  void **a = *(void ***)arr;
+  if (at >= *n) {
+    return NULL;
+  }
+  void *x = a[at];
+  memmove(&a[at], &a[at + 1], (*n - at - 1) * sizeof(void *));
+  (*n)--;
+  return x;
+}
+
+int daw_chain_attach(DAW_CHAIN *c, size_t at, DAW_DEVICE *d) {
+  return put_at(&c->devices, &c->n_devices, at, d);
+}
+
+DAW_CHAIN *daw_rack_detach_chain(DAW_DEVICE *rack, size_t at) {
+  return take_at(&rack->chains, &rack->n_chains, at);
+}
+
+int daw_rack_attach_chain(DAW_DEVICE *rack, size_t at, DAW_CHAIN *c) {
+  return put_at(&rack->chains, &rack->n_chains, at, c);
+}
+
+/* the group tracks' parents after a track at `at` came (+1) or went (-1) */
+static void parents_moved(DAW_PROJECT *p, size_t at, int by) {
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    if (p->tracks[i]->parent >= (int)at) {
+      p->tracks[i]->parent += by;
+    }
+  }
+}
+
+DAW_TRACK *daw_track_detach(DAW_PROJECT *p, size_t at) {
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    if (p->tracks[i]->parent == (int)at) {
+      return NULL; /* a group with tracks in it */
+    }
+  }
+  DAW_TRACK *t = take_at(&p->tracks, &p->n_tracks, at);
+  if (t) {
+    parents_moved(p, at + 1, -1);
+  }
+  return t;
+}
+
+int daw_track_attach(DAW_PROJECT *p, size_t at, DAW_TRACK *t) {
+  if (at > p->n_tracks || t->parent >= (int)at) {
+    return 0; /* a group comes before its tracks */
+  }
+  parents_moved(p, at, 1);
+  if (!put_at(&p->tracks, &p->n_tracks, at, t)) {
+    parents_moved(p, at + 1, -1);
+    return 0;
+  }
+  return 1;
+}
+
+DAW_CLIP *daw_clip_detach(DAW_TRACK *t, size_t at) {
+  return take_at(&t->clips, &t->n_clips, at);
+}
+
+int daw_clip_attach(DAW_TRACK *t, size_t at, DAW_CLIP *c) {
+  return put_at(&t->clips, &t->n_clips, at, c);
 }
 
 DAW_DEVICE *daw_chain_group(DAW_CHAIN *c, size_t at) {

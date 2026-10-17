@@ -1,0 +1,325 @@
+/* The project file (d3a, import/project.h): a project written and read
+ * back to the same text -- tracks, groups, clips and notes, the tempo
+ * map, devices and racks, sidechains, learned controllers -- and
+ * rendering the same bits; saved as a folder, its single files copied
+ * into samples/ once, still playing once the folder's moved; what's
+ * missing loading with a warning, what's broken refused. */
+
+#define _POSIX_C_SOURCE 200809L
+
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "daw_test.h"
+#include "engine/control.h"
+#include "engine/render.h"
+#include "import/folder.h"
+#include "import/project.h"
+#include "import/utrk.h"
+#include "wav_fixture.h"
+
+#define RATE 48000
+
+static char *text_of(const DAW_PROJECT *p, const char *dir) {
+  char err[256];
+  char *t = daw_project_text(p, dir, err, sizeof err);
+  if (!t) {
+    printf("    (%s)\n", err);
+  }
+  return t;
+}
+
+static DAW_PROJECT *parse(const char *text, const char *dir, char *warn,
+                          size_t warnlen) {
+  char err[256];
+  DAW_PROJECT *p =
+      daw_project_parse(text, dir, 0, err, sizeof err, warn, warnlen);
+  if (!p) {
+    printf("    (%s)\n", err);
+  }
+  return p;
+}
+
+/* the whole render (a second of tail), as floats; NULL on failure */
+static float *render(const DAW_PROJECT *p, size_t *n) {
+  DAW_RENDER r;
+  char err[256];
+  *n = 0;
+  if (!daw_render_open(&r, p, 1000, err, sizeof err)) {
+    printf("    render: %s\n", err);
+    return NULL;
+  }
+  size_t cap = 1 << 16, got;
+  float *all = malloc(cap * 2 * sizeof(float));
+  float buf[2 * 1024];
+  while (all && (got = daw_render_next(&r, buf, 1024)) > 0) {
+    if (*n + got > cap) {
+      cap *= 2;
+      float *a = realloc(all, cap * 2 * sizeof(float));
+      if (!a) {
+        free(all);
+        all = NULL;
+        break;
+      }
+      all = a;
+    }
+    memcpy(all + *n * 2, buf, got * 2 * sizeof(float));
+    *n += got;
+  }
+  daw_render_close(&r);
+  return all;
+}
+
+/* a and b render the same frames, to the bit */
+static int same_render(const DAW_PROJECT *a, const DAW_PROJECT *b) {
+  size_t na, nb;
+  float *x = render(a, &na), *y = render(b, &nb);
+  int same =
+      x && y && na == nb && na > 0 && !memcmp(x, y, na * 2 * sizeof(float));
+  free(x);
+  free(y);
+  return same;
+}
+
+static int exists(const char *path) {
+  struct stat st;
+  return !stat(path, &st);
+}
+
+static void test_golden(const char *name) {
+  char path[256], err[256], warn[512];
+  snprintf(path, sizeof path, "data/utrk/%s.utrk", name);
+  DAW_PROJECT *p = daw_utrk_import(path, err, sizeof err, warn, sizeof warn);
+  char *t1 = p ? text_of(p, NULL) : NULL;
+  DAW_PROJECT *q = t1 ? parse(t1, NULL, warn, sizeof warn) : NULL;
+  char *t2 = q ? text_of(q, NULL) : NULL;
+  DAW_TEST_ASSERT(t1 && t2 && !strcmp(t1, t2) && !warn[0],
+                  "%s: its text read back writes the same text", name);
+  DAW_TEST_ASSERT(q && same_render(p, q),
+                  "%s: read back, it renders the same bits", name);
+  free(t1);
+  free(t2);
+  daw_project_free(q);
+  daw_project_free(p);
+}
+
+static void test_folder(void) {
+  char tmp[] = "/tmp/daw-project-XXXXXX";
+  if (!mkdtemp(tmp)) {
+    return;
+  }
+  char dir[512], moved[512], file[600], err[256], warn[512];
+  snprintf(dir, sizeof dir, "%s/Song", tmp);
+  snprintf(moved, sizeof moved, "%s/Elsewhere", tmp);
+  DAW_PROJECT *p = daw_utrk_import("data/utrk/fixture.utrk", err, sizeof err,
+                                   warn, sizeof warn);
+  int saved = p && daw_project_save(p, dir, err, sizeof err);
+  snprintf(file, sizeof file, "%s/project.json", dir);
+  DAW_TEST_ASSERT(saved && exists(file), "saved as Song/project.json (%s)",
+                  saved ? "" : err);
+  snprintf(file, sizeof file, "%s/samples/kick.wav", dir);
+  DAW_TEST_ASSERT(exists(file), "the tracker voice's sample copied into "
+                                "Song/samples/");
+  char inside[600];
+  snprintf(inside, sizeof inside, "%s/project.json", dir);
+  DAW_PROJECT *q =
+      daw_project_load(inside, 0, err, sizeof err, warn, sizeof warn);
+  DAW_TEST_ASSERT(q && !warn[0] && same_render(p, q),
+                  "loaded from its project.json: the same bits");
+  char *a = text_of(p, dir), *b = q ? text_of(q, dir) : NULL;
+  DAW_TEST_ASSERT(a && b && !strcmp(a, b) && strstr(a, "\"samples/kick.wav\""),
+                  "its sample named relative to the folder, the same text "
+                  "from the copy as from the original");
+  free(a);
+  free(b);
+  /* saved again: the copy there already is the same file */
+  saved = q && daw_project_save(q, dir, err, sizeof err);
+  snprintf(file, sizeof file, "%s/samples/kick-2.wav", dir);
+  DAW_TEST_ASSERT(saved && !exists(file), "saved again: no second copy");
+  daw_project_free(q);
+  /* the folder moved: it still plays */
+  q = rename(dir, moved)
+          ? NULL
+          : daw_project_load(moved, 0, err, sizeof err, warn, sizeof warn);
+  DAW_TEST_ASSERT(q && !warn[0] && same_render(p, q),
+                  "the folder moved and loaded by its name: the same bits");
+  daw_project_free(q);
+  /* another file of the same name: a copy of its own */
+  snprintf(file, sizeof file, "%s/samples/kick.wav", moved);
+  FILE *f = fopen(file, "wb");
+  if (f) {
+    fputs("not that kick", f);
+    fclose(f);
+  }
+  saved = daw_project_save(p, moved, err, sizeof err);
+  snprintf(file, sizeof file, "%s/samples/kick-2.wav", moved);
+  DAW_TEST_ASSERT(saved && exists(file),
+                  "a different kick.wav there: copied as kick-2.wav");
+  daw_project_free(p);
+  char cmd[600];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
+  DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
+}
+
+/* everything the model has, once */
+static DAW_PROJECT *everything(const char *wav) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  daw_tempo_map_set(&p->tempo, 4 * 4 * DAW_PPQN, daw_tempo_bpm(90500, RATE), 3);
+  p->length = 12 * 4 * DAW_PPQN;
+  DAW_TRACK *grp = daw_track_add(p, "Drums \"bus\"", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *kick = daw_track_add(p, "Kick", DAW_TRACK_MIDI, 0);
+  DAW_TRACK *bass = daw_track_add(p, "Bass", DAW_TRACK_MIDI, -1);
+  char err[256];
+  DAW_KEYMAP *k = daw_folder_single(p, wav, 0, 1, err, sizeof err);
+  daw_sampler_add(&kick->chain, k);
+  kick->chain.mixer.volume = 0.7f;
+  kick->chain.mixer.pan = -0.25f;
+  grp->chain.mixer.solo = 1;
+  daw_chain_add(&grp->chain, "daw.saturator");
+  DAW_DEVICE *rack = daw_chain_add(&bass->chain, DAW_INSTRUMENT_RACK);
+  DAW_DEVICE *syn = daw_chain_add(daw_rack_add_chain(rack, "saw"), "daw.synth");
+  daw_device_set(syn, "cutoff", 812.25f);
+  DAW_DEVICE *comp = daw_chain_add(&bass->chain, "daw.compressor");
+  daw_device_route(comp, 1, kick, DAW_TAP_POST_MIXER);
+  comp->bypass = 1;
+  daw_macro_map(p, rack, 2, syn, (uint32_t)daw_param_index(syn->type, "res"));
+  daw_chain_add(&p->master, "daw.limiter");
+  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 3, 74, 0.5f};
+  DAW_LEARN *l = daw_learn_set(
+      p, syn, (uint32_t)daw_param_index(syn->type, "cutoff"), &cc, NULL);
+  l->min = 400.0f;
+  DAW_CLIP *c = daw_clip_add(kick, 0, 4 * DAW_PPQN);
+  for (int i = 0; i < 4; i++) {
+    daw_clip_note(c, i * DAW_PPQN, DAW_PPQN / 2, 36, 0.8f);
+  }
+  c = daw_clip_add(bass, 2 * 4 * DAW_PPQN, 8 * DAW_PPQN);
+  daw_clip_note(c, 0, 3 * DAW_PPQN, 33, 1.0f);
+  daw_clip_note(c, 4 * DAW_PPQN, 2 * DAW_PPQN, 45, 0.33f);
+  return p;
+}
+
+static void test_everything(void) {
+  char tmp[] = "/tmp/daw-project-XXXXXX";
+  if (!mkdtemp(tmp)) {
+    return;
+  }
+  char wav[512], dir[512], err[256], warn[512];
+  snprintf(wav, sizeof wav, "%s/Kick.wav", tmp);
+  fx_wav(wav, RATE, RATE / 8, 55.0, 0.6, -1);
+  snprintf(dir, sizeof dir, "%s/All", tmp);
+  DAW_PROJECT *p = everything(wav);
+  char *a = text_of(p, NULL);
+  DAW_PROJECT *q = a ? parse(a, NULL, warn, sizeof warn) : NULL;
+  char *b = q ? text_of(q, NULL) : NULL;
+  DAW_TEST_ASSERT(a && b && !strcmp(a, b),
+                  "groups, clips, notes, the tempo map, racks, a macro, a "
+                  "sidechain, a learned controller: the same text back");
+  DAW_TEST_ASSERT(q && q->tempo.n == 2 && q->tempo.segs[1].beats_per_bar == 3 &&
+                      q->tracks[1]->parent == 0 &&
+                      q->tracks[0]->kind == DAW_TRACK_GROUP &&
+                      !strcmp(q->tracks[0]->name, "Drums \"bus\""),
+                  "the tempo's second segment in 3/4, the kick in its group");
+  DAW_DEVICE *comp = q ? q->tracks[2]->chain.devices[1] : NULL;
+  DAW_TEST_ASSERT(comp && comp->input[1].track == q->tracks[1]->id &&
+                      comp->input[1].tap == DAW_TAP_POST_MIXER && comp->bypass,
+                  "the compressor keyed by the kick's new id, after its mixer");
+  DAW_DEVICE *syn =
+      q ? q->tracks[2]->chain.devices[0]->chains[0]->devices[0] : NULL;
+  DAW_TEST_ASSERT(syn && q->n_learn == 1 && q->learn[0].device == syn->id &&
+                      q->learn[0].channel == 3 && q->learn[0].number == 74 &&
+                      q->learn[0].min == 400.0f &&
+                      daw_macro_of(q, syn->id,
+                                   (uint32_t)daw_param_index(syn->type, "res"),
+                                   NULL),
+                  "CC 74 on channel 4 learned onto the new synth's cutoff, its "
+                  "resonance on a macro");
+  DAW_TEST_ASSERT(q && same_render(p, q), "and it renders the same bits");
+  free(b);
+  daw_project_free(q);
+  /* the folder: the sampler's one file copied, named relative */
+  int saved = daw_project_save(p, dir, err, sizeof err);
+  char *c = saved ? text_of(p, dir) : NULL;
+  DAW_TEST_ASSERT(c && strstr(c, "\"path\": \"samples/Kick.wav\""),
+                  "the sampler's one file (a pad) copied into samples/ (%s)",
+                  saved ? "" : err);
+  q = daw_project_load(dir, 0, err, sizeof err, warn, sizeof warn);
+  DAW_TEST_ASSERT(q && !warn[0] && same_render(p, q),
+                  "loaded from the folder: the same bits");
+  free(c);
+  free(a);
+  daw_project_free(q);
+  daw_project_free(p);
+  char cmd[600];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
+  DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
+}
+
+static void test_missing(void) {
+  const char *text =
+      "{\"ctui-daw\": \"project\", \"version\": 1, \"rate\": 48000,"
+      " \"tracks\": [{\"id\": 1, \"name\": \"Piano\", \"kind\": \"midi\","
+      " \"parent\": -1, \"chain\": {\"devices\": [{\"type\": "
+      "\"daw.sampler\", \"id\": 1, \"keymap\": {\"source\": \"sfz\","
+      " \"path\": \"libs/gone.sfz\", \"name\": \"Gone\"}}]}},"
+      " {\"id\": 2, \"name\": \"Lane\", \"kind\": \"midi\", \"parent\": -1,"
+      " \"chain\": {\"devices\": [{\"type\": \"utrk.voice\", \"id\": 2,"
+      " \"sample\": \"samples/gone.wav\"}]}}]}";
+  char warn[1024];
+  DAW_PROJECT *p = parse(text, "/nonexistent", warn, sizeof warn);
+  DAW_TEST_ASSERT(p && strstr(warn, "gone.sfz") && strstr(warn, "silent") &&
+                      p->n_tracks == 2,
+                  "a missing SFZ and a missing sample: loaded, each a warning");
+  const DAW_KEYMAP *k = p ? p->tracks[0]->chain.devices[0]->data : NULL;
+  DAW_TEST_ASSERT(k && k->n_regions == 0 && k->source == DAW_KEYMAP_SFZ &&
+                      !strcmp(k->path, "/nonexistent/libs/gone.sfz"),
+                  "the sampler on an empty keymap that keeps its source");
+  char *again = p ? text_of(p, "/nonexistent") : NULL;
+  DAW_TEST_ASSERT(again && strstr(again, "\"path\": \"libs/gone.sfz\""),
+                  "saved again, it still names it");
+  free(again);
+  daw_project_free(p);
+}
+
+static void test_refused(void) {
+  static const struct {
+    const char *text, *why;
+  } BAD[] = {
+      {"{", "not a project"},
+      {"{\"ctui-daw\": \"preset\", \"version\": 1}", "not a ctui-daw project"},
+      {"{\"ctui-daw\": \"project\", \"version\": 9, \"rate\": 48000}", "newer"},
+      {"{\"ctui-daw\": \"project\", \"version\": 1, \"rate\": 5}", "rate"},
+      {"{\"ctui-daw\": \"project\", \"version\": 1, \"rate\": 48000,"
+       " \"tracks\": [{\"name\": \"a\"}, {\"name\": \"b\", \"parent\": 0}]}",
+       "group"},
+      {"{\"ctui-daw\": \"project\", \"version\": 1, \"rate\": 48000,"
+       " \"tempo\": [{\"tick\": 5, \"num\": \"1\", \"den\": \"1\"}]}",
+       "tempo"},
+      {"{\"ctui-daw\": \"project\", \"version\": 1, \"rate\": 48000,"
+       " \"tracks\": [{\"chain\": {\"devices\": [{\"type\": \"vst.x\"}]}}]}",
+       "no such device"},
+  };
+  for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++) {
+    char err[256] = "", warn[64];
+    DAW_PROJECT *p = daw_project_parse(BAD[i].text, NULL, 0, err, sizeof err,
+                                       warn, sizeof warn);
+    DAW_TEST_ASSERT(!p && strstr(err, BAD[i].why), "refused: %s", err);
+    daw_project_free(p);
+  }
+  char dir[4096];
+  DAW_TEST_ASSERT(
+      !daw_project_is("data/utrk", dir, sizeof dir) &&
+          !daw_project_is("data/utrk/fixture.utrk", dir, sizeof dir),
+      "a folder without project.json isn't a project");
+}
+
+int main(void) {
+  test_golden("fixture");
+  test_golden("fixture-hot");
+  test_folder();
+  test_everything();
+  test_missing();
+  test_refused();
+  return daw_test_summary();
+}

@@ -1,0 +1,724 @@
+#define _POSIX_C_SOURCE 200809L
+
+/* The selected track's device chain: its panels and knobs drawn, a
+ * knob turned, typed, stepped; the edits on its devices (add, remove,
+ * bypass, sidechains, grouping), macros, MIDI learn and presets. */
+
+#include "screen_internal.h"
+
+void daw_screen_set_param(SCREEN *s, int slot, float v) {
+  const DAW_UI_SLOT *sl = &s->lo.slot[slot];
+  DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
+  const DAW_PARAM_INFO *pi = daw_ui_slot_info(&s->lo, slot);
+  /* the same knob turned on in one gesture: one undo */
+  const uint64_t who =
+      d ? d->id : (uint64_t)(uintptr_t)s->lo.panel[sl->panel].mixer;
+  const uint64_t key = (who * 0x9e3779b97f4a7c15u) ^
+                       ((uint64_t)sl->param << 48) ^ (s->gesture << 1);
+  char label[96];
+  snprintf(label, sizeof label, "Change %s", daw_ui_label(pi));
+  daw_edit_begin(s->h, label, key | 1);
+  if (d) {
+    daw_edit_touch_params(s->h, d);
+  } else {
+    daw_edit_touch(s->h, s->lo.panel[sl->panel].mixer, sizeof(DAW_MIXER));
+  }
+  const int moved = daw_ui_slot_move(s->p, &s->lo, slot, v);
+  daw_screen_done(s);
+  switch (moved) {
+  case 1: /* a rack's macro fans out on the realtime side */
+    daw_engine_param(s->e, d->id, sl->param, d->params[sl->param]);
+    break;
+  case 2:
+    daw_screen_reinstall(s); /* a mixer, a rack's selector: applied at build */
+    break;
+  case -1: {
+    int n = 0;
+    char name[32];
+    daw_ui_mapping(s->p, d, sl->param, &n, name, sizeof name);
+    snprintf(s->msg, sizeof s->msg, "Macro %d moves it (%d again frees it).", n,
+             n);
+    break;
+  }
+  default:
+    break;
+  }
+}
+
+/* slot's parameter; its device in *dev (NULL: a mixer's) */
+const DAW_PARAM_INFO *daw_screen_slot_info(const SCREEN *s, int slot,
+                                           DAW_DEVICE **dev) {
+  if (dev) {
+    *dev = s->lo.panel[s->lo.slot[slot].panel].dev;
+  }
+  return daw_ui_slot_info(&s->lo, slot);
+}
+
+float daw_screen_slot_value(const SCREEN *s, int slot) {
+  return daw_ui_slot_value(&s->lo, slot);
+}
+
+/* chain-area cell (r, c) on the screen, clipped: 0 outside */
+static int area_cell(const SCREEN *s, int r, int col, int *sr, int *sc) {
+  *sr = s->area_row + r;
+  *sc = s->area_col + col - s->scroll;
+  return r >= 0 && r < s->area_h && col - s->scroll >= 0 &&
+         col - s->scroll < s->area_w;
+}
+
+static void area_put(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
+                     const char *str, const CTUI_CELL *st) {
+  int sr, sc;
+  if (area_cell(s, r, col, &sr, &sc)) {
+    daw_screen_put(s, c, sr, sc, str, st);
+  }
+}
+
+/* a string over width cells of the area, cut at its right edge */
+static void area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
+                      const char *str, int width, const CTUI_CELL *st,
+                      int centre) {
+  int sr, sc;
+  if (!area_cell(s, r, col, &sr, &sc)) {
+    return;
+  }
+  int room = s->area_col + s->area_w - sc;
+  width = width < room ? width : room;
+  if (centre) {
+    daw_screen_put_mid(s, c, sr, sc, str, width, st);
+  } else {
+    daw_screen_put_cut(s, c, sr, sc, str, width, st);
+  }
+}
+
+static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
+  const CTUI_CELL *f = &s->frame;
+  int r0 = p->row, r1 = p->row + p->h - 1, c0 = p->col, c1 = p->col + p->w - 1;
+  for (int x = c0 + 1; x < c1; x++) {
+    area_put(s, c, r0, x, "─", f);
+    area_put(s, c, r1, x, "─", f);
+  }
+  for (int y = r0 + 1; y < r1; y++) {
+    area_put(s, c, y, c0, "│", f);
+    area_put(s, c, y, c1, "│", f);
+  }
+  area_put(s, c, r0, c0, "┌", f);
+  area_put(s, c, r0, c1, "┐", f);
+  area_put(s, c, r1, c0, "└", f);
+  area_put(s, c, r1, c1, "┘", f);
+  if (!p->dev) {
+    area_text(s, c, r0, c0 + 1, " Mixer ", p->w - 2,
+              p->mixer->mute ? &s->dim : &s->text, 0);
+    return;
+  }
+  area_put(s, c, r0, c0 + 1, p->dev->bypass ? "○" : "●",
+           p->dev->bypass ? &s->dim : &s->accent);
+  char name[96];
+  const DAW_ROUTE *r = daw_ui_route(p->dev, NULL);
+  const DAW_TRACK *from = r ? daw_ui_track_by_id(s->p, r->track) : NULL;
+  if (from) {
+    snprintf(name, sizeof name, " %s ← %s%s ", p->dev->type->name, from->name,
+             r->tap == DAW_TAP_POST_MIXER ? " (mixer)" : "");
+  } else {
+    snprintf(name, sizeof name, " %s ", p->dev->type->name);
+  }
+  area_text(s, c, r0, c0 + 2, name, p->w - 3,
+            p->dev->bypass ? &s->dim : &s->text, 0);
+  /* the groups' names in the bottom border, under their columns */
+  for (int g = 0; g < p->n_groups; g++) {
+    uint32_t k = p->groups[g].group;
+    if (k < p->dev->type->n_groups) {
+      snprintf(name, sizeof name, " %s ", p->dev->type->groups[k]);
+      area_text(s, c, r1, p->groups[g].col, name, p->groups[g].w - 1,
+                p->dev->bypass ? &s->dim : &s->text, 0);
+    }
+  }
+}
+
+static void rack_list(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
+  for (size_t k = 0; k < p->dev->n_chains; k++) {
+    const DAW_CHAIN *ch = p->dev->chains[k];
+    int row = p->row + 1 + (int)k, col = p->col + 1, sel = (int)k == p->chain;
+    const CTUI_CELL *st = sel ? &s->sel : &s->text;
+    if (sel) {
+      for (int x = 0; x < DAW_UI_LIST_W; x++) {
+        area_put(s, c, row, col + x, " ", st);
+      }
+    }
+    char name[96];
+    snprintf(name, sizeof name, "%s%s", sel ? "▸" : " ",
+             ch->name ? ch->name : "Chain");
+    area_text(s, c, row, col, name, DAW_UI_LIST_W - 5, st, 0);
+    area_put(s, c, row, col + DAW_UI_LIST_W - 4, "M",
+             ch->mixer.mute ? &s->accent : (sel ? st : &s->dim));
+    area_put(s, c, row, col + DAW_UI_LIST_W - 2, "S",
+             ch->mixer.solo ? &s->accent : (sel ? st : &s->dim));
+  }
+}
+
+/* a drum rack's pads: a pad's name and note, the one shown in the
+ * selection's colour, those sounding lit, empty ones dim */
+static void pads(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
+  const DAW_DEVICE *rack = p->dev;
+  for (int gy = 0; gy < p->pad_rows; gy++) {
+    for (int gx = 0; gx < DAW_UI_PADS_X; gx++) {
+      int note = daw_ui_pad_note(p, gx, gy);
+      int k = daw_ui_pad_chain(rack, note);
+      int row = p->row + 1 + gy * DAW_UI_PAD_H;
+      int col = p->col + 1 + gx * DAW_UI_PAD_W;
+      int lit = note <= 127 && (s->held[note] > 0 || s->midi_held[note]);
+      const CTUI_CELL *st = k >= 0 && k == p->chain ? &s->sel
+                            : lit                   ? &s->accent
+                            : k >= 0                ? &s->text
+                                                    : &s->dim;
+      char name[64], nn[8];
+      snprintf(name, sizeof name, "%s",
+               k >= 0 && rack->chains[k]->name ? rack->chains[k]->name : "·");
+      daw_keys_name(note, nn, sizeof nn);
+      for (int x = 0; x < DAW_UI_PAD_W - 1; x++) {
+        area_put(s, c, row, col + x, " ", st);
+        area_put(s, c, row + 1, col + x, " ", st);
+      }
+      area_text(s, c, row, col, name, DAW_UI_PAD_W - 1, st, 0);
+      area_text(s, c, row + 1, col, nn, DAW_UI_PAD_W - 1,
+                st == &s->text ? &s->dim : st, 0);
+    }
+  }
+}
+
+static int bipolar(const DAW_PARAM_INFO *pi) {
+  return pi->scale == DAW_SCALE_LINEAR && pi->min < 0.0f && pi->max > 0.0f;
+}
+
+/* a mixer's volume: its name, a fader down the slot, the dB under it */
+static void fader(SCREEN *s, CTUI_COMPOSITOR *c, int i, int focus, int off) {
+  const DAW_UI_SLOT *sl = &s->lo.slot[i];
+  const DAW_PARAM_INFO *pi = daw_ui_slot_info(&s->lo, i);
+  double norm = daw_param_to_norm(pi, daw_screen_slot_value(s, i));
+  area_text(s, c, sl->row, sl->col, pi->name, DAW_UI_SLOT_W,
+            focus ? &s->sel : (off ? &s->dim : &s->text), 1);
+  int rows = sl->h - 2, fr, fc, fcol = sl->col + (DAW_UI_SLOT_W - 2) / 2;
+  int fits = area_cell(s, sl->row + 1, fcol, &fr, &fc) &&
+             fc + 2 <= s->area_col + s->area_w &&
+             sl->row + 1 + rows <= s->area_h;
+  CTUI_LOOK_CONTROL ctl = {.kind = CTUI_LOOK_CTL_SLIDER,
+                           .value = (int)lround(norm * 1000),
+                           .max = 1000,
+                           .flags = off ? CTUI_LOOK_CTL_OFF : 0};
+  if (!fits || !daw_screen_drawn_put(s, c, fr, fc, &ctl, 2, rows)) {
+    static const char *const LOWER[] = {" ", "▁", "▂", "▃", "▄",
+                                        "▅", "▆", "▇", "█"};
+    int eighths = (int)lround(norm * rows * 8);
+    for (int r = 0; r < rows; r++) {
+      int e = eighths - (rows - 1 - r) * 8;
+      const char *g = LOWER[e < 0 ? 0 : (e > 8 ? 8 : e)];
+      area_put(s, c, sl->row + 1 + r, fcol, g, off ? &s->dim : &s->accent);
+      area_put(s, c, sl->row + 1 + r, fcol + 1, g, off ? &s->dim : &s->accent);
+    }
+  }
+  char val[112];
+  if (focus && s->typing && s->typing_for == TYPE_VALUE) {
+    snprintf(val, sizeof val, "%.96s▏", s->text_in);
+  } else if (daw_screen_slot_value(s, i) <= pi->min) {
+    snprintf(val, sizeof val, "-inf dB");
+  } else {
+    daw_param_text(pi, daw_screen_slot_value(s, i), val, sizeof val);
+  }
+  area_text(s, c, sl->row + sl->h - 1, sl->col, val, DAW_UI_SLOT_W,
+            focus && s->typing ? &s->sel : (off ? &s->dim : &s->text), 1);
+}
+
+static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
+  const DAW_UI_SLOT *sl = &s->lo.slot[i];
+  DAW_DEVICE *d;
+  const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, i, &d);
+  int focus = i == s->focus;
+  int off = d ? d->bypass : s->lo.panel[sl->panel].mixer->mute;
+  if (!d && sl->param == DAW_UI_MIXER_VOLUME) {
+    fader(s, c, i, focus, off);
+    return;
+  }
+  /* what moves it: a macro's number, a learned controller's mark */
+  int mn = 0;
+  char learned[32] = "";
+  DAW_UI_MAP_KIND mk =
+      d ? daw_ui_mapping(s->p, d, sl->param, &mn, learned, sizeof learned)
+        : DAW_UI_MAP_NONE;
+  const int tag_w = mk == DAW_UI_MAP_NONE ? 0 : 2;
+  area_text(s, c, sl->row, sl->col, daw_ui_label(pi), DAW_UI_SLOT_W - tag_w,
+            focus ? &s->sel : (off ? &s->dim : &s->text), 1);
+  if (mk != DAW_UI_MAP_NONE) {
+    char tag[8];
+    snprintf(tag, sizeof tag, mk == DAW_UI_MAP_MACRO ? "M%d" : " •", mn);
+    area_text(s, c, sl->row, sl->col + DAW_UI_SLOT_W - 2, tag, 2, &s->accent,
+              0);
+  }
+  double norm = daw_param_to_norm(pi, daw_screen_slot_value(s, i));
+  int kr, kc, kcol = sl->col + (DAW_UI_SLOT_W - KNOB_COLS) / 2;
+  int fits = area_cell(s, sl->row + 1, kcol, &kr, &kc) &&
+             kc + KNOB_COLS <= s->area_col + s->area_w &&
+             sl->row + 1 + KNOB_ROWS <= s->area_h;
+  int drawn = 0;
+  if (fits) {
+    CTUI_LOOK_CONTROL ctl = {0};
+    unsigned flags =
+        (off ? CTUI_LOOK_CTL_OFF : 0) | (focus ? CTUI_LOOK_CTL_FOCUSED : 0);
+    if (pi->scale == DAW_SCALE_TOGGLE) {
+      ctl.kind = CTUI_LOOK_CTL_TOGGLE;
+      ctl.flags = flags | (norm >= 0.5 ? CTUI_LOOK_CTL_CHECKED : 0);
+      drawn = daw_screen_drawn_put(s, c, kr, kc, &ctl, KNOB_COLS, 1);
+    } else {
+      ctl.kind = CTUI_LOOK_CTL_KNOB;
+      ctl.value = (int)lround(norm * 1000);
+      ctl.max = 1000;
+      ctl.span =
+          bipolar(pi) ? (int)lround(daw_param_to_norm(pi, 0.0f) * 1000) : 0;
+      ctl.flags = flags;
+      drawn = daw_screen_drawn_put(s, c, kr, kc, &ctl, KNOB_COLS, KNOB_ROWS);
+    }
+  }
+  if (!drawn) {
+    char bar[64];
+    if (pi->scale == DAW_SCALE_TOGGLE) {
+      snprintf(bar, sizeof bar, "%s", norm >= 0.5 ? "[on]" : "[  ]");
+    } else {
+      daw_ui_bar(bar, sizeof bar, norm, DAW_UI_SLOT_W - 2);
+    }
+    area_text(s, c, sl->row + 1, sl->col + 1, bar, DAW_UI_SLOT_W - 2,
+              off ? &s->dim : &s->accent, pi->scale == DAW_SCALE_TOGGLE);
+  }
+  char val[112];
+  const int typing = focus && s->typing && s->typing_for == TYPE_VALUE;
+  const CTUI_CELL *vs = typing ? &s->sel : (off ? &s->dim : &s->text);
+  if (typing) {
+    snprintf(val, sizeof val, "%.96s▏", s->text_in);
+  } else if (s->learning && d) {
+    /* learning: what each knob answers to */
+    snprintf(val, sizeof val, "%s", learned[0] ? learned : "--");
+    vs = focus ? &s->sel : learned[0] ? &s->accent : &s->dim;
+  } else {
+    daw_param_text(pi, daw_screen_slot_value(s, i), val, sizeof val);
+  }
+  area_text(s, c, sl->row + 3, sl->col, val, DAW_UI_SLOT_W, vs, 1);
+}
+
+void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t) {
+    daw_screen_put(s, c, s->area_row, s->area_col, "No tracks.", &s->dim);
+    return;
+  }
+  for (int i = 0; i < s->lo.n_panels; i++) {
+    frame(s, c, &s->lo.panel[i]);
+    if (s->lo.panel[i].pad_rows) {
+      pads(s, c, &s->lo.panel[i]);
+    } else if (s->lo.panel[i].dev &&
+               s->lo.panel[i].dev->type->role == DAW_ROLE_RACK) {
+      rack_list(s, c, &s->lo.panel[i]);
+    }
+  }
+  for (int i = 0; i < s->lo.n_slots; i++) {
+    slot(s, c, i);
+  }
+
+  if (s->scroll > 0) {
+    daw_screen_put(s, c, s->area_row + s->area_h / 2, s->area_col, "◀",
+                   &s->accent);
+  }
+  if (s->lo.w - s->scroll > s->area_w) {
+    daw_screen_put(s, c, s->area_row + s->area_h / 2,
+                   s->area_col + s->area_w - 1, "▶", &s->accent);
+  }
+}
+
+/* the effect picker: a box of the types, the cursor's lit */
+void daw_screen_picker_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
+  int w = 28, h = s->pick_n + 4;
+  w = w > cols ? cols : w;
+  h = h > rows ? rows : h;
+  int y0 = (rows - h) / 2, x0 = (cols - w) / 2, y1 = y0 + h - 1;
+  for (int y = y0; y <= y1; y++) {
+    daw_screen_fill(s, c, y, x0, w, " ", &s->text);
+  }
+  daw_screen_fill(s, c, y0, x0 + 1, w - 2, "─", &s->accent);
+  daw_screen_fill(s, c, y1, x0 + 1, w - 2, "─", &s->accent);
+  for (int y = y0 + 1; y < y1; y++) {
+    daw_screen_put(s, c, y, x0, "│", &s->accent);
+    daw_screen_put(s, c, y, x0 + w - 1, "│", &s->accent);
+  }
+  daw_screen_put(s, c, y0, x0, "┌", &s->accent);
+  daw_screen_put(s, c, y0, x0 + w - 1, "┐", &s->accent);
+  daw_screen_put(s, c, y1, x0, "└", &s->accent);
+  daw_screen_put(s, c, y1, x0 + w - 1, "┘", &s->accent);
+  daw_screen_put_cut(s, c, y0, x0 + 2,
+                     s->pick_inst ? " ADD A DEVICE " : " ADD AN EFFECT ", w - 4,
+                     &s->accent);
+  for (int i = 0; i < s->pick_n && y0 + 1 + i < y1 - 1; i++) {
+    const CTUI_CELL *st = i == s->pick_sel ? &s->sel : &s->text;
+    daw_screen_fill(s, c, y0 + 1 + i, x0 + 1, w - 2, " ", st);
+    daw_screen_put_cut(s, c, y0 + 1 + i, x0 + 2, s->pick[i]->name, w - 4,
+                       i < s->pick_inst && i != s->pick_sel ? &s->accent : st);
+  }
+  daw_screen_put_cut(s, c, y1 - 1, x0 + 2, "Enter add  Esc close", w - 4,
+                     &s->dim);
+}
+
+void daw_screen_move_focus(SCREEN *s, int dir) {
+  int n = s->lo.n_slots;
+  if (!n) {
+    return;
+  }
+  s->typing = 0;
+  s->gesture++;
+  s->focus = s->focus < 0 ? (dir > 0 ? 0 : n - 1) : (s->focus + dir + n) % n;
+}
+
+void daw_screen_step_focus(SCREEN *s, int dir, int fine, int big) {
+  if (s->focus < 0) {
+    daw_screen_move_focus(s, 1);
+    return;
+  }
+  DAW_DEVICE *d;
+  const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->focus, &d);
+  float v = daw_screen_slot_value(s, s->focus);
+  for (int i = 0; i < (big ? 10 : 1); i++) {
+    v = daw_ui_step(pi, v, dir, fine);
+  }
+  daw_screen_set_param(s, s->focus, v);
+}
+
+void daw_screen_begin_typing(SCREEN *s) {
+  if (s->focus < 0) {
+    return;
+  }
+  DAW_DEVICE *d;
+  const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->focus, &d);
+  daw_param_text(pi, daw_screen_slot_value(s, s->focus), s->text_in,
+                 sizeof s->text_in);
+  s->typing = 1;
+  s->typing_for = TYPE_VALUE;
+}
+
+void daw_screen_bypass(SCREEN *s, DAW_DEVICE *d) {
+  char label[96];
+  snprintf(label, sizeof label, "%s %s", d->bypass ? "Turn on" : "Turn off",
+           d->type->name);
+  daw_screen_edit(s, label);
+  daw_edit_touch(s->h, &d->bypass, sizeof d->bypass);
+  d->bypass = !d->bypass;
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+}
+
+/* the focused knob's device, NULL for none or a mixer's */
+DAW_DEVICE *daw_screen_focused(SCREEN *s) {
+  DAW_DEVICE *d = NULL;
+  if (s->focus >= 0) {
+    daw_screen_slot_info(s, s->focus, &d);
+  }
+  return d;
+}
+
+int daw_screen_default_name(const DAW_TRACK *t) {
+  int n = 0, used = 0;
+  return sscanf(t->name, "%d MIDI%n", &n, &used) == 1 && used > 0 &&
+         t->name[used] == '\0';
+}
+
+void daw_screen_open_picker(SCREEN *s) {
+  DAW_TRACK *t = daw_screen_track(s);
+  s->pick_inst = 0;
+  if (t && t->kind == DAW_TRACK_MIDI && !daw_ui_has_instrument(&t->chain)) {
+    s->pick_inst = daw_ui_instruments(s->pick, DAW_UI_PICK_MAX);
+  }
+  s->pick_n = s->pick_inst + daw_ui_effects(s->pick + s->pick_inst,
+                                            DAW_UI_PICK_MAX - s->pick_inst);
+  s->pick_sel = s->pick_inst ? 0 : (s->pick_sel < s->pick_n ? s->pick_sel : 0);
+  s->picking = s->pick_n > 0;
+}
+
+/* the picked type after the focused device, in its chain (a rack's
+ * shown one too), else at the end of the track's; an instrument at the
+ * head of the track's (it has none), naming a new track after it */
+static void add_effect(SCREEN *s, const DAW_DEVICE_TYPE *type, int instrument) {
+  DAW_TRACK *t = daw_screen_track(s);
+  DAW_DEVICE *f = instrument ? NULL : daw_screen_focused(s);
+  DAW_CHAIN *c = t ? &t->chain : NULL;
+  size_t at = c && !instrument ? c->n_devices : 0;
+  int owner;
+  if (f) {
+    c = daw_project_find(s->p, f, &at, &owner);
+    at++;
+  }
+  char label[96];
+  snprintf(label, sizeof label, "Add %s", type->name);
+  daw_screen_edit(s, label);
+  DAW_DEVICE *d = c ? daw_edit_insert(s->h, c, at, type->id) : NULL;
+  if (d && instrument && daw_screen_default_name(t)) {
+    daw_edit_name(s->h, &t->name, type->name);
+  }
+  daw_screen_done(s);
+  if (!d) {
+    snprintf(s->msg, sizeof s->msg, "No track to put it on.");
+    return;
+  }
+  s->focus_dev = d->id;
+  daw_screen_reinstall(s);
+}
+
+void daw_screen_remove_focused(SCREEN *s) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  size_t at;
+  int owner;
+  DAW_CHAIN *c = d ? daw_project_find(s->p, d, &at, &owner) : NULL;
+  if (c) {
+    char label[96];
+    snprintf(label, sizeof label, "Remove %s", d->type->name);
+    daw_screen_edit(s, label);
+    daw_edit_remove(s->h, c, at); /* the mappings onto it pruned */
+    daw_screen_done(s);
+    daw_screen_reinstall(s);
+  }
+}
+
+/* the focused device's sidechain from the next track that builds (none,
+ * then each track but its own, in order); with tap, the same source
+ * post FX <-> post mixer */
+void daw_screen_route_next(SCREEN *s, int tap) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  uint32_t bus;
+  DAW_ROUTE *r = d ? daw_ui_route(d, &bus) : NULL;
+  if (!r) {
+    snprintf(s->msg, sizeof s->msg, "%s",
+             d ? "This device has no sidechain." : "Focus a device's knob.");
+    return;
+  }
+  char err[256] = "";
+  daw_screen_edit(s, "Change the sidechain");
+  daw_edit_touch(s->h, r, sizeof *r);
+  if (tap) {
+    if (r->track) {
+      r->tap = r->tap == DAW_TAP_POST_FX ? DAW_TAP_POST_MIXER : DAW_TAP_POST_FX;
+      daw_screen_done(s);
+      daw_screen_reinstall(s);
+    }
+    daw_screen_done(s);
+    return;
+  }
+  size_t at;
+  int owner;
+  daw_project_find(s->p, d, &at, &owner);
+  const DAW_ROUTE was = *r;
+  /* a source that would loop doesn't build: on to the next */
+  for (int tries = 0; tries <= (int)s->p->n_tracks; tries++) {
+    r->track = daw_ui_route_next(s->p, r->track, owner);
+    if (!r->track || daw_engine_install(s->e, s->p, err, sizeof err)) {
+      daw_screen_done(s);
+      if (!r->track) {
+        daw_screen_reinstall(s);
+      }
+      return;
+    }
+  }
+  *r = was;
+  daw_screen_done(s); /* nothing changed: nothing to undo */
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg, "%s", err);
+}
+
+void daw_screen_picker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  switch (k->type) {
+  case CTUI_KEY_ESC:
+    s->picking = 0;
+    return;
+  case CTUI_KEY_UP:
+    s->pick_sel = (s->pick_sel + s->pick_n - 1) % s->pick_n;
+    return;
+  case CTUI_KEY_DOWN:
+    s->pick_sel = (s->pick_sel + 1) % s->pick_n;
+    return;
+  case CTUI_KEY_ENTER:
+    s->picking = 0;
+    add_effect(s, s->pick[s->pick_sel], s->pick_sel < s->pick_inst);
+    return;
+  case CTUI_KEY_CHAR:
+    if (k->ch == 'a') {
+      s->picking = 0;
+    }
+    return;
+  default:
+    return;
+  }
+}
+
+/* the focused device in a rack of its own (ctrl+G's): its macros then */
+void daw_screen_group_focused(SCREEN *s) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  size_t at;
+  int owner;
+  DAW_CHAIN *c = d ? daw_project_find(s->p, d, &at, &owner) : NULL;
+  char label[96];
+  snprintf(label, sizeof label, "Group %s", d ? d->type->name : "");
+  daw_screen_edit(s, label);
+  DAW_DEVICE *r = c ? daw_edit_group(s->h, c, at) : NULL;
+  daw_screen_done(s);
+  if (!r) {
+    snprintf(s->msg, sizeof s->msg, "%s",
+             d ? "Out of memory." : "Focus a device's knob.");
+    return;
+  }
+  s->focus_dev = r->id;
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg,
+           "%s in an %s: 1-8 on a knob puts it on a macro.", d->type->name,
+           r->type->name);
+}
+
+/* the focused knob onto macro m of its rack, or off it */
+void daw_screen_macro_key(SCREEN *s, uint32_t m) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  if (!d) {
+    snprintf(s->msg, sizeof s->msg, "Focus a device's knob.");
+    return;
+  }
+  char label[32];
+  snprintf(label, sizeof label, "Macro %u", m + 1);
+  daw_screen_edit(s, label);
+  daw_edit_touch_mappings(s->h);
+  int changed = daw_ui_macro_key(s->p, d, s->lo.slot[s->focus].param, m, s->msg,
+                                 sizeof s->msg);
+  daw_screen_done(s);
+  if (changed) {
+    daw_screen_reinstall(s);
+  }
+}
+
+void daw_screen_learn_toggle(SCREEN *s) {
+  s->learning = !s->learning;
+  s->typing = 0;
+  if (s->learning && s->focus < 0) {
+    daw_screen_move_focus(s, 1);
+  }
+}
+
+/* a seen event while learning: the focused knob takes it, unless it has
+ * it already (a CC turning sends many) */
+void daw_screen_learn_event(SCREEN *s, const DAW_MIDI_EVENT *ev) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  const int cc = ev->kind == DAW_MIDI_CC && ev->data1 < 120;
+  if (!d || (!cc && ev->kind != DAW_MIDI_NOTE_ON)) {
+    return;
+  }
+  const uint32_t param = s->lo.slot[s->focus].param;
+  const DAW_LEARN *l = daw_learn_of(s->p, d->id, param);
+  if (l && l->channel == ev->channel &&
+      (l->kind == DAW_LEARN_NOTE) == (ev->kind == DAW_MIDI_NOTE_ON) &&
+      (l->number == ev->data1 ||
+       (l->kind == DAW_LEARN_CC14 && l->number + 32 == ev->data1))) {
+    return;
+  }
+  int pair;
+  daw_screen_edit(s, "MIDI learn");
+  daw_edit_touch_mappings(s->h);
+  l = daw_learn_set(s->p, d, param, ev, &pair);
+  daw_screen_done(s);
+  const char *name = daw_ui_label(&d->type->params[param]);
+  if (!l) {
+    snprintf(s->msg, sizeof s->msg, "%s",
+             daw_macro_of(s->p, d->id, param, NULL)
+                 ? "A macro moves it: learn the macro instead."
+                 : "This knob can't be learned.");
+    return;
+  }
+  char what[32];
+  daw_learn_name(l, what, sizeof what);
+  snprintf(s->msg, sizeof s->msg, "%s: %s%s", name, what,
+           pair ? " (a 14-bit pair)" : "");
+  daw_screen_reinstall(s);
+}
+
+void daw_screen_learn_forget(SCREEN *s) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  if (!d) {
+    return;
+  }
+  daw_screen_edit(s, "Forget the controller");
+  daw_edit_touch_mappings(s->h);
+  int gone = daw_learn_remove(s->p, d->id, s->lo.slot[s->focus].param);
+  daw_screen_done(s);
+  if (gone) {
+    daw_screen_reinstall(s);
+  }
+}
+
+void daw_screen_begin_range(SCREEN *s) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  if (!d || !daw_ui_range_text(s->p, d, s->lo.slot[s->focus].param, s->text_in,
+                               sizeof s->text_in)) {
+    snprintf(s->msg, sizeof s->msg,
+             "Neither a macro nor a controller moves this knob.");
+    return;
+  }
+  s->typing = 1;
+  s->typing_for = TYPE_RANGE;
+}
+
+void daw_screen_range_set(SCREEN *s, const char *text) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  daw_screen_edit(s, "Change the range");
+  daw_edit_touch_mappings(s->h);
+  int set = d && daw_ui_range_set(s->p, d, s->lo.slot[s->focus].param, text);
+  daw_screen_done(s);
+  if (!set) {
+    snprintf(s->msg, sizeof s->msg, "Not a range: %s (min .. max)", text);
+    return;
+  }
+  s->typing = 0;
+  daw_screen_reinstall(s); /* the plan's mappings */
+}
+
+void daw_screen_begin_preset(SCREEN *s) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  if (!d) {
+    snprintf(s->msg, sizeof s->msg,
+             "Focus a device's knob (a rack's own: the whole rack).");
+    return;
+  }
+  snprintf(s->text_in, sizeof s->text_in, "%s", d->type->name);
+  s->typing = 1;
+  s->typing_for = TYPE_PRESET;
+}
+
+void daw_screen_save_preset(SCREEN *s, const char *name) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  char dir[2048], path[4096], err[512];
+  if (!d) {
+    return;
+  }
+  if (!daw_preset_dir(dir, sizeof dir)) {
+    snprintf(s->msg, sizeof s->msg, "No home to save presets in.");
+  } else if (!daw_preset_save(d, dir, name, path, sizeof path, err,
+                              sizeof err)) {
+    snprintf(s->msg, sizeof s->msg, "%s", err);
+  } else {
+    daw_browser_add_place(&s->br, "Presets", dir);
+    /* the browser's Presets place shows it from there */
+    snprintf(s->msg, sizeof s->msg, "Saved as Presets/%.512s",
+             path + strlen(dir) + 1);
+  }
+}
+
+void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
+  const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->drag_slot, NULL);
+  int dy;
+  int cw, ch;
+  if (s->drag_px && m->py >= 0) {
+    dy = m->py - s->drag_y0;
+  } else {
+    ctui_cell_px(&cw, &ch);
+    dy = (m->row - s->drag_y0) * (ch > 0 ? ch : 10);
+  }
+  daw_screen_set_param(
+      s, s->drag_slot,
+      daw_ui_drag(pi, s->drag_norm0, dy, DRAG_PX, s->drag_fine));
+}

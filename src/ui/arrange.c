@@ -1,0 +1,699 @@
+#include "arrange.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* --- the view ------------------------------------------------------------ */
+
+void daw_arr_view_init(DAW_ARR_VIEW *v) {
+  v->zoom = DAW_ARR_ZOOM_DEF;
+  v->left = 0;
+  v->top = 0;
+  v->lane_h = 2;
+}
+
+int64_t daw_arr_col_tick(const DAW_ARR_VIEW *v, int col) {
+  return v->left + (int64_t)col * v->zoom;
+}
+
+int daw_arr_tick_col(const DAW_ARR_VIEW *v, int64_t tick) {
+  int64_t d = tick - v->left;
+  int64_t q = d / v->zoom;
+  if (d % v->zoom && d < 0) {
+    q--; /* floor */
+  }
+  return q < -1000000 ? -1000000 : (q > 1000000 ? 1000000 : (int)q);
+}
+
+void daw_arr_zoom(DAW_ARR_VIEW *v, int in, int col) {
+  const int64_t at = daw_arr_col_tick(v, col);
+  int64_t z = v->zoom;
+  for (; in > 0 && z / 2 >= DAW_ARR_ZOOM_MIN; in--) {
+    z /= 2;
+  }
+  for (; in < 0 && z * 2 <= DAW_ARR_ZOOM_MAX; in++) {
+    z *= 2;
+  }
+  v->zoom = z;
+  v->left = at - (int64_t)col * z;
+  v->left = v->left < 0 ? 0 : v->left;
+}
+
+void daw_arr_follow(DAW_ARR_VIEW *v, int64_t tick, int cols) {
+  int c = daw_arr_tick_col(v, tick);
+  if (c < 0 || c >= cols) {
+    v->left = tick < 0 ? 0 : tick - tick % v->zoom;
+  }
+}
+
+void daw_arr_reveal(DAW_ARR_VIEW *v, int64_t tick, int cols, int margin) {
+  if (cols <= 2 * margin + 1) {
+    margin = 0;
+  }
+  if (cols <= 0) {
+    return;
+  }
+  int c = daw_arr_tick_col(v, tick);
+  if (c < margin) {
+    v->left = tick - (int64_t)margin * v->zoom;
+  } else if (c >= cols - margin) {
+    v->left = tick - (int64_t)(cols - margin - 1) * v->zoom;
+  }
+  v->left = v->left < 0 ? 0 : v->left;
+}
+
+/* --- the lanes ----------------------------------------------------------- */
+
+int daw_arr_hidden(const DAW_PROJECT *p, int i) {
+  for (int a = p->tracks[i]->parent, n = 0; a >= 0 && n < 64;
+       a = p->tracks[a]->parent, n++) {
+    if (p->tracks[a]->folded) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int depth_of(const DAW_PROJECT *p, int i) {
+  int d = 0;
+  for (int a = p->tracks[i]->parent; a >= 0 && d < 64;
+       a = p->tracks[a]->parent) {
+    d++;
+  }
+  return d;
+}
+
+int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, DAW_ARR_LANE *out,
+                  int cap) {
+  int n = 0;
+  for (size_t i = 0; i < p->n_tracks && n < cap; i++) {
+    if (!daw_arr_hidden(p, (int)i)) {
+      out[n] = (DAW_ARR_LANE){(int)i, depth_of(p, (int)i), n * lane_h};
+      n++;
+    }
+  }
+  return n;
+}
+
+int daw_arr_lane_of(const DAW_ARR_LANE *l, int n, int track) {
+  for (int i = 0; i < n; i++) {
+    if (l[i].track == track) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+int daw_arr_shown(const DAW_PROJECT *p, int i) {
+  if (i < 0 || i >= (int)p->n_tracks) {
+    return i;
+  }
+  int r = i;
+  for (int a = p->tracks[i]->parent, n = 0; a >= 0 && n < 64;
+       a = p->tracks[a]->parent, n++) {
+    if (p->tracks[a]->folded) {
+      r = a;
+    }
+  }
+  return r;
+}
+
+int daw_arr_step_track(const DAW_PROJECT *p, int i, int dir) {
+  const int n = (int)p->n_tracks;
+  if (!n) {
+    return i;
+  }
+  i = daw_arr_shown(p, i < 0 ? 0 : (i >= n ? n - 1 : i));
+  for (int j = i + dir; j >= 0 && j < n; j += dir) {
+    if (!daw_arr_hidden(p, j)) {
+      return j;
+    }
+  }
+  return i;
+}
+
+/* --- the grid ------------------------------------------------------------ */
+
+int64_t daw_arr_bar_ticks(const DAW_PROJECT *p, int64_t tick) {
+  const DAW_TEMPO_SEG *s = daw_tempo_map_at(&p->tempo, tick);
+  return (int64_t)s->beats_per_bar * DAW_PPQN;
+}
+
+DAW_ARR_GRID daw_arr_grid(const DAW_PROJECT *p, const DAW_ARR_VIEW *v) {
+  static const int64_t SUB[] = {DAW_PPQN / 8, DAW_PPQN / 4, DAW_PPQN / 2,
+                                DAW_PPQN};
+  const int64_t need = (int64_t)DAW_ARR_GRID_COLS * v->zoom;
+  for (size_t i = 0; i < sizeof SUB / sizeof *SUB; i++) {
+    if (SUB[i] >= need) {
+      return (DAW_ARR_GRID){SUB[i], 0};
+    }
+  }
+  const int64_t bar = daw_arr_bar_ticks(p, v->left);
+  int bars = 1;
+  while (bars < 64 && bar * bars < need) {
+    bars *= 2;
+  }
+  return (DAW_ARR_GRID){bar * bars, bars};
+}
+
+void daw_arr_grid_name(DAW_ARR_GRID g, char *buf, size_t len) {
+  if (g.bars) {
+    snprintf(buf, len, "%d Bar%s", g.bars, g.bars > 1 ? "s" : "");
+  } else {
+    snprintf(buf, len, "1/%lld", (long long)(DAW_PPQN * 4 / g.ticks));
+  }
+}
+
+int64_t daw_arr_snap(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
+                     int dir) {
+  tick = tick < 0 ? 0 : tick;
+  const DAW_TEMPO_MAP *m = &p->tempo;
+  const DAW_TEMPO_SEG *s = daw_tempo_map_at(m, tick);
+  const int64_t unit =
+      g.bars ? (int64_t)g.bars * s->beats_per_bar * DAW_PPQN : g.ticks;
+  if (unit <= 0) {
+    return tick;
+  }
+  const int64_t base = tick < s->tick ? 0 : s->tick;
+  const int64_t lo = base + (tick - base) / unit * unit;
+  int64_t hi = lo + unit;
+  if (s + 1 < m->segs + m->n && hi > s[1].tick) {
+    hi = s[1].tick; /* a segment starts a bar: a line */
+  }
+  if (dir < 0 || tick == lo) {
+    return lo;
+  }
+  if (dir > 0) {
+    return hi;
+  }
+  return tick - lo <= hi - tick ? lo : hi;
+}
+
+int64_t daw_arr_step(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
+                     int dir) {
+  if (dir < 0) {
+    return tick <= 0 ? 0 : daw_arr_snap(p, g, tick - 1, -1);
+  }
+  return daw_arr_snap(p, g, tick + 1, 1);
+}
+
+static int digits(int64_t n) {
+  int d = 1;
+  for (; n >= 10; n /= 10) {
+    d++;
+  }
+  return d;
+}
+
+/* every how many bars the ruler names one */
+static int64_t label_every(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
+                           int cols) {
+  int64_t bar, beat, rest;
+  daw_tempo_map_bbt(&p->tempo, daw_arr_col_tick(v, cols), &bar, &beat, &rest);
+  const int64_t w = daw_arr_bar_ticks(p, v->left); /* ticks */
+  const int64_t need = (int64_t)(digits(bar) + 1) * v->zoom;
+  int64_t k = 1;
+  while (k < (1 << 20) && w * k < need) {
+    k *= 2;
+  }
+  return k;
+}
+
+void daw_arr_ruler(const DAW_PROJECT *p, const DAW_ARR_VIEW *v, int cols,
+                   char *buf, size_t cap, uint8_t *lines) {
+  /* the row as one byte a cell ('.' a beat's dot), then UTF-8 */
+  char row[1024];
+  cols =
+      cols < 0 ? 0 : (cols > (int)sizeof row - 1 ? (int)sizeof row - 1 : cols);
+  memset(row, ' ', (size_t)cols);
+  if (lines) {
+    memset(lines, 0, (size_t)cols);
+  }
+  const int64_t every = label_every(p, v, cols);
+  const int dots = DAW_PPQN / v->zoom >= 3;
+  const int64_t end = daw_arr_col_tick(v, cols);
+  int free_from = 0; /* the first cell a label or dot may use */
+  int is_bar;
+  /* beat by beat while they're a column or more apart, else bar by bar */
+  const int by_bar = DAW_PPQN < v->zoom;
+  int64_t t = daw_tempo_map_beat(&p->tempo, v->left, &is_bar);
+  for (int guard = 0; t < end && guard < 1 << 16; guard++) {
+    const int col = daw_arr_tick_col(v, t);
+    if (is_bar) {
+      int64_t bar, beat, rest;
+      daw_tempo_map_bbt(&p->tempo, t, &bar, &beat, &rest);
+      if ((bar - 1) % every == 0 && col >= free_from) {
+        char num[24];
+        int n = snprintf(num, sizeof num, "%lld", (long long)bar);
+        for (int i = 0; i < n && col + i < cols; i++) {
+          row[col + i] = num[i];
+        }
+        free_from = col + n + 1;
+        if (lines && col < cols) {
+          lines[col] = 1;
+        }
+      }
+    } else if (dots && col >= free_from && col < cols) {
+      row[col] = '.';
+      free_from = col + 1;
+    }
+    if (by_bar) {
+      /* on to the next bar's start: the segment's, or the next one's */
+      const DAW_TEMPO_SEG *s = daw_tempo_map_at(&p->tempo, t);
+      const int64_t bar = (int64_t)s->beats_per_bar * DAW_PPQN;
+      int64_t nt = s->tick + ((t - s->tick) / bar + 1) * bar;
+      t = daw_tempo_map_beat(&p->tempo, nt, &is_bar);
+      is_bar = 1;
+    } else {
+      t = daw_tempo_map_beat(&p->tempo, t + 1, &is_bar);
+    }
+  }
+  size_t o = 0;
+  for (int i = 0; i < cols && o + 4 < cap; i++) {
+    if (row[i] == '.') {
+      memcpy(buf + o, "·", 2);
+      o += 2;
+    } else {
+      buf[o++] = row[i];
+    }
+  }
+  if (cap) {
+    buf[o < cap ? o : cap - 1] = '\0';
+  }
+}
+
+/* --- the clips ----------------------------------------------------------- */
+
+int daw_arr_clip_at(const DAW_TRACK *t, int64_t tick) {
+  int best = -1;
+  for (size_t i = 0; i < t->n_clips; i++) {
+    const DAW_CLIP *c = t->clips[i];
+    if (c->start <= tick && tick < daw_clip_end(c) &&
+        (best < 0 || c->start > t->clips[best]->start)) {
+      best = (int)i;
+    }
+  }
+  return best;
+}
+
+int daw_arr_clip_index(const DAW_TRACK *t, const DAW_CLIP *c) {
+  for (size_t i = 0; i < t->n_clips; i++) {
+    if (t->clips[i] == c) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+int64_t daw_arr_clip_edge(const DAW_TRACK *t, int64_t tick, int dir) {
+  int64_t best = tick;
+  for (size_t i = 0; i < t->n_clips; i++) {
+    const int64_t e[2] = {t->clips[i]->start, daw_clip_end(t->clips[i])};
+    for (int k = 0; k < 2; k++) {
+      if (dir > 0 ? e[k] > tick && (best == tick || e[k] < best)
+                  : e[k] < tick && (best == tick || e[k] > best)) {
+        best = e[k];
+      }
+    }
+  }
+  return best;
+}
+
+int daw_arr_pitches(const DAW_CLIP *c, int *lo, int *hi) {
+  int any = 0;
+  for (size_t i = 0; i < c->n_notes; i++) {
+    const DAW_NOTE *n = &c->notes[i];
+    if (n->start < 0 || n->start >= c->length) {
+      continue;
+    }
+    if (!any || n->pitch < *lo) {
+      *lo = n->pitch;
+    }
+    if (!any || n->pitch > *hi) {
+      *hi = n->pitch;
+    }
+    any = 1;
+  }
+  return any;
+}
+
+DAW_ARR_HIT daw_arr_hit(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
+                        const DAW_ARR_LANE *lanes, int n, int row, int col) {
+  DAW_ARR_HIT h = {DAW_ARR_HIT_NONE, -1, -1, -1, daw_arr_col_tick(v, col)};
+  const int r = row + v->top;
+  if (row < 0 || col < 0 || r < 0 || v->lane_h <= 0) {
+    return h;
+  }
+  const int k = r / v->lane_h;
+  if (k >= n) {
+    return h;
+  }
+  h.kind = DAW_ARR_HIT_LANE;
+  h.lane = k;
+  h.track = lanes[k].track;
+  const DAW_TRACK *t = p->tracks[h.track];
+  for (size_t i = 0; i < t->n_clips; i++) {
+    const DAW_CLIP *c = t->clips[i];
+    const int first = daw_arr_tick_col(v, c->start);
+    const int last = daw_arr_tick_col(v, daw_clip_end(c) - 1);
+    if (col < first || col > last ||
+        (h.clip >= 0 && c->start < t->clips[h.clip]->start)) {
+      continue;
+    }
+    const int w = last - first + 1;
+    h.clip = (int)i;
+    h.kind = w >= 4 && col == first  ? DAW_ARR_HIT_CLIP_START
+             : w >= 2 && col == last ? DAW_ARR_HIT_CLIP_END
+                                     : DAW_ARR_HIT_CLIP;
+  }
+  return h;
+}
+
+/* --- the clips' edits ---------------------------------------------------- */
+
+static void touch_clip(DAW_HISTORY *h, DAW_CLIP *c) {
+  daw_edit_touch(h, &c->start, 2 * sizeof(int64_t)); /* start, length */
+  daw_edit_touch_array(h, &c->notes, &c->n_notes, &c->cap_notes,
+                       sizeof(*c->notes));
+}
+
+/* a new clip at t's end, recorded */
+static DAW_CLIP *add_clip(DAW_HISTORY *h, DAW_TRACK *t, int64_t start,
+                          int64_t length) {
+  DAW_CLIP *c = daw_clip_add(t, start, length);
+  return c && daw_edit_clip_added(h, t, t->n_clips - 1) ? c : NULL;
+}
+
+/* from's notes starting in [lo, hi) into to, shift earlier */
+static int copy_notes(DAW_CLIP *to, const DAW_CLIP *from, int64_t lo,
+                      int64_t hi, int64_t shift) {
+  for (size_t i = 0; i < from->n_notes; i++) {
+    const DAW_NOTE *n = &from->notes[i];
+    if (n->start >= lo && n->start < hi &&
+        !daw_clip_note(to, n->start - shift, n->length, n->pitch,
+                       n->velocity)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* c keeps the notes starting before `before` (touched first) */
+static void keep_before(DAW_HISTORY *h, DAW_CLIP *c, int64_t before) {
+  touch_clip(h, c);
+  size_t k = 0;
+  for (size_t i = 0; i < c->n_notes; i++) {
+    if (c->notes[i].start < before) {
+      c->notes[k++] = c->notes[i];
+    }
+  }
+  c->n_notes = k;
+}
+
+/* c's start to tick, its notes where they were on the timeline */
+static void shift_start(DAW_HISTORY *h, DAW_CLIP *c, int64_t tick) {
+  touch_clip(h, c);
+  const int64_t d = tick - c->start, end = daw_clip_end(c);
+  for (size_t i = 0; i < c->n_notes; i++) {
+    c->notes[i].start -= d;
+  }
+  c->start = tick;
+  c->length = end - tick;
+}
+
+int daw_arr_clear(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, int64_t a,
+                  int64_t b, const DAW_CLIP *keep) {
+  (void)p;
+  if (b <= a) {
+    return 1;
+  }
+  /* from the end: a clip taken out moves only the ones after it, a tail
+   * split off goes after them all */
+  for (size_t k = t->n_clips; k-- > 0;) {
+    DAW_CLIP *c = t->clips[k];
+    const int64_t cs = c->start, ce = daw_clip_end(c);
+    if (c == keep || ce <= a || cs >= b) {
+      continue;
+    }
+    if (cs >= a && ce <= b) {
+      if (!daw_edit_clip_remove(h, t, k)) {
+        return 0;
+      }
+    } else if (cs < a && ce > b) {
+      DAW_CLIP *tail = add_clip(h, t, b, ce - b);
+      if (!tail || !copy_notes(tail, c, b - cs, INT64_MAX, b - cs)) {
+        return 0;
+      }
+      keep_before(h, c, a - cs);
+      c->length = a - cs;
+    } else if (cs < a) {
+      touch_clip(h, c);
+      c->length = a - cs;
+    } else {
+      shift_start(h, c, b);
+    }
+  }
+  return 1;
+}
+
+void daw_arr_fit(DAW_HISTORY *h, DAW_PROJECT *p) {
+  int64_t end = p->length;
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    const DAW_TRACK *t = p->tracks[i];
+    for (size_t k = 0; k < t->n_clips; k++) {
+      const int64_t e = daw_clip_end(t->clips[k]);
+      end = e > end ? e : end;
+    }
+  }
+  if (end != p->length) {
+    daw_edit_touch(h, &p->length, sizeof p->length);
+    p->length = end;
+  }
+}
+
+DAW_CLIP *daw_arr_move(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *from,
+                       DAW_CLIP *c, DAW_TRACK *to, int64_t start) {
+  const int at = daw_arr_clip_index(from, c);
+  if (to->kind != DAW_TRACK_MIDI || at < 0) {
+    return NULL;
+  }
+  start = start < 0 ? 0 : start;
+  DAW_CLIP *now = c;
+  if (to == from) {
+    touch_clip(h, c);
+    c->start = start;
+  } else {
+    now = add_clip(h, to, start, c->length);
+    if (!now || !copy_notes(now, c, INT64_MIN, INT64_MAX, 0) ||
+        !daw_edit_clip_remove(h, from, (size_t)at)) {
+      return NULL;
+    }
+  }
+  if (!daw_arr_clear(h, p, to, start, start + now->length, now)) {
+    return NULL;
+  }
+  daw_arr_fit(h, p);
+  return now;
+}
+
+int daw_arr_trim_start(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                       DAW_CLIP *c, int64_t tick) {
+  const int64_t was = c->start, end = daw_clip_end(c);
+  tick = tick >= end ? end - 1 : tick;
+  tick = tick < 0 ? 0 : tick;
+  if (tick == was) {
+    return 0;
+  }
+  shift_start(h, c, tick);
+  return tick > was || daw_arr_clear(h, p, t, tick, was, c);
+}
+
+int daw_arr_trim_end(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, DAW_CLIP *c,
+                     int64_t tick) {
+  const int64_t was = daw_clip_end(c);
+  tick = tick <= c->start ? c->start + 1 : tick;
+  if (tick == was) {
+    return 0;
+  }
+  touch_clip(h, c);
+  c->length = tick - c->start;
+  if (tick > was && !daw_arr_clear(h, p, t, was, tick, c)) {
+    return 0;
+  }
+  daw_arr_fit(h, p);
+  return 1;
+}
+
+DAW_CLIP *daw_arr_split(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                        DAW_CLIP *c, int64_t tick) {
+  (void)p;
+  const int64_t end = daw_clip_end(c), rel = tick - c->start;
+  if (tick <= c->start || tick >= end) {
+    return NULL;
+  }
+  DAW_CLIP *tail = add_clip(h, t, tick, end - tick);
+  if (!tail || !copy_notes(tail, c, rel, INT64_MAX, rel)) {
+    return NULL;
+  }
+  keep_before(h, c, rel);
+  c->length = rel;
+  return tail;
+}
+
+DAW_CLIP *daw_arr_paste(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                        const DAW_CLIP *src, int64_t start) {
+  if (t->kind != DAW_TRACK_MIDI) {
+    return NULL;
+  }
+  start = start < 0 ? 0 : start;
+  DAW_CLIP *d = add_clip(h, t, start, src->length);
+  if (!d || !copy_notes(d, src, INT64_MIN, INT64_MAX, 0) ||
+      !daw_arr_clear(h, p, t, start, start + src->length, d)) {
+    return NULL;
+  }
+  daw_arr_fit(h, p);
+  return d;
+}
+
+DAW_CLIP *daw_arr_duplicate(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                            DAW_CLIP *c) {
+  return daw_arr_paste(h, p, t, c, daw_clip_end(c));
+}
+
+DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c) {
+  DAW_CLIP *d = calloc(1, sizeof(*d));
+  if (!d) {
+    return NULL;
+  }
+  d->start = c->start;
+  d->length = c->length;
+  if (!copy_notes(d, c, INT64_MIN, INT64_MAX, 0)) {
+    daw_clip_free(d);
+    return NULL;
+  }
+  return d;
+}
+
+DAW_CLIP *daw_arr_new_clip(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                           int64_t start, int64_t length) {
+  if (t->kind != DAW_TRACK_MIDI || length <= 0) {
+    return NULL;
+  }
+  start = start < 0 ? 0 : start;
+  DAW_CLIP *c = add_clip(h, t, start, length);
+  if (!c || !daw_arr_clear(h, p, t, start, start + length, c)) {
+    return NULL;
+  }
+  daw_arr_fit(h, p);
+  return c;
+}
+
+int daw_arr_delete(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *c) {
+  const int at = daw_arr_clip_index(t, c);
+  return at >= 0 && daw_edit_clip_remove(h, t, (size_t)at);
+}
+
+/* --- the tracks' edits --------------------------------------------------- */
+
+/* whether track k is inside track g (at any depth) */
+static int inside(const DAW_PROJECT *p, int k, int g) {
+  for (int a = p->tracks[k]->parent, n = 0; a >= 0 && n < 64;
+       a = p->tracks[a]->parent, n++) {
+    if (a == g) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int daw_arr_subtree_end(const DAW_PROJECT *p, int i) {
+  int j = i;
+  while (j + 1 < (int)p->n_tracks && inside(p, j + 1, i)) {
+    j++;
+  }
+  return j;
+}
+
+/* a track made at the end moved to index at; 0 if it couldn't be */
+static int place(DAW_PROJECT *p, DAW_TRACK *t, size_t at) {
+  const size_t last = p->n_tracks - 1;
+  if (at == last) {
+    return 1;
+  }
+  daw_track_detach(p, last);
+  if (!daw_track_attach(p, at, t)) {
+    daw_track_free(t);
+    return 0;
+  }
+  return 1;
+}
+
+int daw_arr_track_new(DAW_HISTORY *h, DAW_PROJECT *p, int after) {
+  const int n = (int)p->n_tracks;
+  after = after >= n ? n - 1 : after;
+  const int parent = after >= 0 ? p->tracks[after]->parent : -1;
+  const int at = after >= 0 ? daw_arr_subtree_end(p, after) + 1 : 0;
+  char name[32];
+  snprintf(name, sizeof name, "%d MIDI", at + 1);
+  DAW_TRACK *t = daw_track_add(p, name, DAW_TRACK_MIDI, parent);
+  if (!t || !place(p, t, (size_t)at) || !daw_edit_track_added(h, (size_t)at)) {
+    return -1;
+  }
+  return at;
+}
+
+int daw_arr_group(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last) {
+  if (first > last) {
+    int x = first;
+    first = last;
+    last = x;
+  }
+  if (first < 0 || last >= (int)p->n_tracks) {
+    return -1;
+  }
+  const int parent = p->tracks[first]->parent;
+  int end = daw_arr_subtree_end(p, last);
+  for (int k = first; k <= end; k++) {
+    const int pk = p->tracks[k]->parent;
+    if (pk != parent && pk < first) {
+      return -1; /* not one group's tracks */
+    }
+    const int e = daw_arr_subtree_end(p, k);
+    end = e > end ? e : end;
+  }
+  DAW_TRACK *g = daw_track_add(p, "Group", DAW_TRACK_GROUP, parent);
+  if (!g || !place(p, g, (size_t)first) ||
+      !daw_edit_track_added(h, (size_t)first)) {
+    return -1;
+  }
+  for (int k = first + 1; k <= end + 1; k++) {
+    int *pk = &p->tracks[k]->parent;
+    if (*pk == parent) {
+      daw_edit_touch(h, pk, sizeof *pk);
+      *pk = first;
+    }
+  }
+  return first;
+}
+
+int daw_arr_track_delete(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last) {
+  if (first > last) {
+    int x = first;
+    first = last;
+    last = x;
+  }
+  if (first < 0 || last >= (int)p->n_tracks) {
+    return 0;
+  }
+  int end = last;
+  for (int k = first; k <= end; k++) {
+    const int e = daw_arr_subtree_end(p, k);
+    end = e > end ? e : end;
+  }
+  int gone = 0;
+  for (int k = end; k >= first; k--) {
+    gone += daw_edit_track_remove(h, (size_t)k);
+  }
+  return gone;
+}

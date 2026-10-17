@@ -343,6 +343,28 @@ int daw_ui_effects(const DAW_DEVICE_TYPE **out, int cap) {
   return n;
 }
 
+int daw_ui_instruments(const DAW_DEVICE_TYPE **out, int cap) {
+  static const char *const IDS[] = {"daw.synth", DAW_INSTRUMENT_RACK,
+                                    DAW_DRUM_RACK};
+  int n = 0;
+  for (size_t i = 0; i < sizeof IDS / sizeof *IDS && n < cap; i++) {
+    const DAW_DEVICE_TYPE *t = daw_device_type(IDS[i]);
+    if (t) {
+      out[n++] = t;
+    }
+  }
+  return n;
+}
+
+int daw_ui_has_instrument(const DAW_CHAIN *c) {
+  if (!c->n_devices) {
+    return 0;
+  }
+  const DAW_DEVICE_TYPE *t = c->devices[0]->type;
+  return t->role == DAW_ROLE_INSTRUMENT ||
+         !strcmp(t->id, DAW_INSTRUMENT_RACK) || !strcmp(t->id, DAW_DRUM_RACK);
+}
+
 DAW_ROUTE *daw_ui_route(DAW_DEVICE *d, uint32_t *bus) {
   uint32_t n;
   const DAW_BUS_INFO *in = daw_device_inputs(d->type, &n);

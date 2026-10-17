@@ -11,11 +11,49 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d2g
+## State: d3c
 
-Macros, MIDI learn and presets (d2g), the effects (d2f), the sampler and
-the drum rack (d2e) beside the synth (d2d), the screen (d2b) and MIDI in
-(d2c) over the engine, playing live or offline, and a command line:
+The piano roll (d3c), the Arrangement view (d3b), the project file and
+undo (d3a), macros, MIDI learn and presets (d2g),
+the effects (d2f), the sampler and the drum rack (d2e) beside the synth
+(d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
+or offline, and a command line:
+
+- **The Arrangement** (`src/ui/arrange.c`, `src/ui/screen/arranger.c`),
+  Ableton's: the tracks down (headers with meters, mute / solo, groups
+  folding), time across (a ruler in bars and beats, an adaptive grid
+  from 1/32 to 64 bars), clips on the lanes in their track's colour,
+  their notes drawn as dots, the playhead (followed), the cursor (the
+  insert marker: play starts there), the loop; the selected track's
+  devices under it. Clips move (onto other tracks too), trim from
+  either edge (a window on their notes: trimmed notes come back),
+  split, duplicate, appear and go; what a clip lands on is cut back,
+  split or replaced, never overlapped. Tracks are added, grouped,
+  renamed, deleted; every edit an undo step.
+- **The piano roll** (`src/ui/roll.c`, `src/ui/screen/roll_view.c`): a
+  clip's notes under the Arrangement in place of the devices (Enter or a
+  double click on the clip; shift+Tab switches, as Ableton's detail
+  view): a keyboard down the left, the song's bars across, notes in the
+  track's colour (darker when quieter, lit when selected, dim outside
+  the clip), the clip's end, the velocities along the bottom. Notes are
+  made and deleted (Enter at the cursor, a double click), moved,
+  transposed, trimmed, resized, duplicated, quantized and their
+  velocities changed, by keys or the mouse; what a note lands on gives
+  way on its pitch (Ableton's rule); every edit an undo step.
+- **Projects** (`src/import/project.c`): a folder, NAME/project.json
+  (readable, diffable JSON: tracks, groups, clips and notes, the tempo
+  map, every device as its preset, sidechains, learned controllers) and
+  NAME/samples/, where each single audio file the project plays is
+  copied when it's saved (Ableton's "collect"; SFZs and sample folders
+  stay where they are, named by path). The same project writes the same
+  file; read back, it renders the same bits; a missing file loads with
+  a warning, its instrument empty but still named.
+- **Undo** (`src/engine/edit.c`): every edit is a command of reversible
+  steps -- data touched before it changes, devices / chains / tracks /
+  clips put in or taken out (never freed while an undo can bring them
+  back, so a device comes back as itself and its instance plays on); a
+  knob's turns in one gesture are one step. ctrl+Z, ctrl+shift+Z /
+  ctrl+Y; the last 500 kept.
 
 - **Macros** (`src/engine/control.c`), Ableton's: every rack has eight
   beside its selector, each moving any number of knobs inside the rack
@@ -91,8 +129,8 @@ the drum rack (d2e) beside the synth (d2d), the screen (d2b) and MIDI in
   123 end them; MIDI 1.0 bytes and UMP (MIDI 2.0's velocities too). The
   transport bar names the keyboard and flashes with what it sends; the
   piano strip lights its notes.
-- **The screen** (`ctui-daw [SONG.utrk]`; `src/ui/`): the transport, the
-  tracks (meters, mute / solo), the selected track's device chain as
+- **The screen** (`ctui-daw [SONG]`; `src/ui/`): the transport, the
+  Arrangement, the selected track's device chain as
   knobs drawn in the look (KNOB, ctui's; text bars without kitty or a
   look), racks Ableton's way (the chain list beside the devices, the
   chain shown inside the rack's frame), the track's mixer (a fader, a
@@ -147,12 +185,43 @@ the drum rack (d2e) beside the synth (d2d), the screen (d2b) and MIDI in
   build: gcc and clang, SSE2 and AVX2, c-µdsp's scalar build, ASan.
 
 ```sh
-ctui-daw [SONG.utrk] [--driver pipewire|null] [--quantum N]   # the screen
-ctui-daw render SONG.utrk OUT.wav [--tail-ms N] [--float]
-ctui-daw tree SONG.utrk          # the tracks, chains and plan
-ctui-daw play SONG.utrk [--driver pipewire|null] [--quantum N]
-                        [--loop BAR-BAR] [--metronome] [--seconds S]
+ctui-daw [SONG] [--driver pipewire|null] [--quantum N]   # the screen
+ctui-daw render SONG OUT.wav [--tail-ms N] [--float]
+ctui-daw tree SONG               # the tracks, chains and plan
+ctui-daw save SONG FOLDER        # as a project (a .utrk converted)
+ctui-daw play SONG [--driver pipewire|null] [--quantum N]
+                   [--loop BAR-BAR] [--metronome] [--seconds S]
 ```
+
+SONG is a project's folder (or its project.json), or a `.utrk`.
+
+The screen has two parts with the keys: the Arrangement (Esc, or a
+click on it) and the devices (Tab, or a click on them); F6 switches.
+In the Arrangement: up / down the track (shift: a range), left /
+right the cursor a grid step (ctrl: to a clip's edge; Home / End),
+shift+left / right the clip at the cursor a step along, alt+up / down
+onto the track above / below; ctrl+D duplicates it, ctrl+E splits it
+at the cursor, ctrl+shift+M makes an empty clip a bar long, Del
+deletes it, ctrl+L loops it; ctrl+T a new MIDI track, ctrl+G groups the
+tracks selected, Enter folds a group, ctrl+R renames, ctrl+Del deletes;
+`-` `=` zoom, alt+`-` / alt+`=` the lanes' height, ctrl+F follows the
+playhead. The mouse: drag a clip (alt: off the grid) or its edges,
+click the ruler to put the playhead there, shift+click a range of
+tracks, ▾ folds, the wheel scrolls (shift: along, ctrl: zoom), the line
+over the devices drags. `a` on an empty track offers an instrument,
+and the browser loads onto it.
+
+The piano roll (Enter on a clip, or a double click; shift+Tab between
+it and the devices): the arrows move the cursor (a pitch, a grid step;
+ctrl+left / right to the notes' starts), Enter makes a note there a
+grid step long or takes out the one there, shift+arrows move the notes
+selected (else the cursor's), alt+up / down an octave, alt+left /
+right shorter / longer, ctrl+up / down the velocity, ctrl+A all,
+ctrl+D duplicates, ctrl+U quantizes, Del deletes, Esc deselects and
+then goes back to the Arrangement. The mouse: drag a note (alt: off
+the grid), its first column trims it, its last resizes it, shift+click
+adds to the selection, a double click makes or deletes one, the
+keyboard plays, the wheel scrolls (shift: along, ctrl: zoom).
 
 The screen, in kitty (its key releases end held notes; other
 terminals get 300 ms notes): the keys play notes Ableton's way, by
@@ -161,13 +230,17 @@ from A = C, W E T Y U O P black; Z X an octave, C V the velocity), shift+M
 the keyboard off and on (off, the letters are commands: O the click, B a
 device on / off, A add an effect after the knob's device, X remove it,
 K its sidechain from the next track and shift+K post FX / post mixer, M
-S mute / solo, Q quit). Space play / stop, tab or the
-arrows to a knob, up / down a step (shift fine), PgUp / PgDn ten, Enter
+S mute / solo, Q quit). Space play from the cursor / stop (shift+Space
+on from where it stopped); in the devices, tab or the arrows to a knob, up / down a step (shift fine), PgUp / PgDn ten, Enter
 types a value ("1.2k", "-6"), Del the default, `[` `]` the track, ctrl+Q
 quit. The mouse: drag a knob up / down (shift fine), the wheel steps, a
 double click sets the default; click a device's dot to switch it off, a
 rack's chain to show it, M / S to mute / solo. `?` lists all of it in
-a popup (`?` or Esc closes it).
+a popup (`?` or Esc closes it). ctrl+Z undoes, ctrl+shift+Z or ctrl+Y
+redoes; ctrl+S saves into the project's folder (the first time it asks,
+offering ~/Music/ctui-daw/NAME; a bare name goes there, `~` is home),
+ctrl+shift+S into another; the transport bar's • means unsaved changes,
+and quitting with them asks once.
 
 The browser's places: home and ~/Music, plus a config's
 (`~/.config/ctui-daw/config.json`, else ctui-wm's):
@@ -196,6 +269,10 @@ make UDSP_DIR=../c-µdsp test     # against the c-µdsp checkout
 make boundary                    # src/engine/ includes no I/O, no ctui;
                                  # src/ui/'s logic no ctui (src/ui/screen/ does)
 make format                      # clang-format our sources
+make screens                     # build/bin/screens: the screens as text
+tools/screens.py [--rev REV] [CASE...]  # ... REV's build (HEAD) vs the
+                                 # checkout's, diffed (arrange, devices,
+                                 # roll, starter, browser)
 tools/utrk_golden.py             # regenerate the goldens (numpy)
 ```
 
@@ -208,6 +285,7 @@ and libopusfile (the decoders), and libpipewire.
 src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   tempo.c       ticks <-> frames, exact; the tempo map
   model.c       the project as edited (the UI side's)
+  edit.c        undo: commands of reversible steps
   device.h      the device ABI (instruments, effects; racks)
   devices.c     the built-in devices over c-µdsp
   synth.c       daw.synth, the polyphonic synth
@@ -223,7 +301,9 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   sampler_device.c  daw.sampler over a keymap
   stream.c      streaming's slots and rings (the protocol, no I/O)
   ring.c        the SPSC ring; seqlock.h the state out
-src/import/   other formats in: utrk.c (µOS's tracker), utrk/ (its
+src/import/   files in and out: project.c (the project folder),
+              preset.c (presets), devjson.c (a device as JSON, both
+              share it), files.c; utrk.c (µOS's tracker), utrk/ (its
               song.c, lifted); sfz.c (SFZ), folder.c (a folder of
               samples by name, a kit, YIN's roots), sample_load.c
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
@@ -231,9 +311,20 @@ src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               in a WAVE), wav.c (libsndfile's writer); drivers:
               driver.c (+ null), pw.c (PipeWire); streamer.c
               (streaming's reader)
+src/ui/       the screen's logic, no ctui (the suites test it): keys.c
+              (the computer keyboard), layout.c (a chain's panels and
+              knobs), arrange.c (the Arrangement: the view, lanes, grid,
+              ruler, hits, the clips' and tracks' edits), roll.c (the
+              piano roll: its view, hits, the notes' edits), mapping.c,
+              browser.c, help.c
+src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
+              the mouse handed out, undo, saving), arranger.c,
+              roll_view.c, chain_view.c, browser_view.c;
+              screen_internal.h
 src/main.c    the command line
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens)
-tools/        utrk_golden.py, pw-private.sh (+ .conf), lsan.supp, fuzz/
+tools/        screens.c / screens.py (the screens on ctui's pty harness),
+              utrk_golden.py, pw-private.sh (+ .conf), lsan.supp, fuzz/
               (libFuzzer on the SFZ parser: make fuzz-sfz)
 vendor/       ctui, c-µdsp (submodules); minimp3 (CC0, via ctui-mus)
 ```

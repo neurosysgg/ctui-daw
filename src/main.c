@@ -17,6 +17,8 @@
 #include "engine/plan.h"
 #include "engine/render.h"
 #include "import/folder.h"
+#include "import/project.h"
+#include "import/sample_load.h"
 #include "import/sfz.h"
 #include "import/utrk.h"
 #include "io/driver.h"
@@ -27,19 +29,25 @@
  * as a tree, played from the terminal. */
 
 static void usage(void) {
-  fputs("usage: ctui-daw [SONG.utrk] [--driver pipewire|null] [--quantum N]\n"
-        "       ctui-daw render SONG.utrk OUT.wav [--tail-ms N] [--float]\n"
-        "       ctui-daw tree SONG.utrk\n"
+  fputs("usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
+        "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"
+        "       ctui-daw tree SONG\n"
+        "       ctui-daw save SONG FOLDER\n"
         "       ctui-daw map FILE.sfz|FOLDER\n"
-        "       ctui-daw play SONG.utrk [--driver pipewire|null] "
-        "[--quantum N]\n"
-        "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n",
+        "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
+        "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
+        "SONG: a project's folder (or its project.json), or a .utrk\n",
         stderr);
 }
 
-static DAW_PROJECT *load(const char *path) {
-  char err[512], warn[2048];
-  DAW_PROJECT *p = daw_utrk_import(path, err, sizeof(err), warn, sizeof(warn));
+/* a project's folder or a .utrk; samples' heads of head frames (0:
+ * whole) */
+static DAW_PROJECT *load_head(const char *path, uint64_t head) {
+  char err[512], warn[2048], dir[4096];
+  DAW_PROJECT *p =
+      daw_project_is(path, dir, sizeof dir)
+          ? daw_project_load(path, head, err, sizeof err, warn, sizeof warn)
+          : daw_utrk_import(path, err, sizeof(err), warn, sizeof(warn));
   if (!p) {
     fprintf(stderr, "ctui-daw: %s\n", err);
     return NULL;
@@ -48,6 +56,24 @@ static DAW_PROJECT *load(const char *path) {
     fprintf(stderr, "%s", warn);
   }
   return p;
+}
+
+static DAW_PROJECT *load(const char *path) { return load_head(path, 0); }
+
+static int cmd_save(const char *song, const char *dir) {
+  DAW_PROJECT *p = load(song);
+  char err[512];
+  if (!p) {
+    return 1;
+  }
+  int ok = daw_project_save(p, dir, err, sizeof err);
+  if (ok) {
+    printf("%s/project.json: %zu tracks\n", dir, p->n_tracks);
+  } else {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+  }
+  daw_project_free(p);
+  return ok ? 0 : 1;
 }
 
 static void print_chain(const DAW_CHAIN *c, int depth) {
@@ -494,16 +520,21 @@ static int cmd_screen(int argc, char **argv) {
     fprintf(stderr, "ctui-daw: a quantum of 16 to 8192 frames\n");
     return 2;
   }
-  DAW_PROJECT *p = song ? load(song) : starter();
+  DAW_PROJECT *p = song ? load_head(song, DAW_SAMPLE_HEAD) : starter();
   if (!p) {
     if (!song) {
       fprintf(stderr, "ctui-daw: out of memory\n");
     }
     return 1;
   }
-  const char *slash = song ? strrchr(song, '/') : NULL;
-  return daw_screen_run(p, song ? (slash ? slash + 1 : song) : "new project",
-                        driver, quantum);
+  /* a project's folder is where ctrl+S saves; a .utrk's song is named
+   * by the file */
+  char dir[4096];
+  const int project = song && daw_project_is(song, dir, sizeof dir);
+  const char *name = project ? dir : song;
+  const char *slash = name ? strrchr(name, '/') : NULL;
+  return daw_screen_run(p, name ? (slash ? slash + 1 : name) : "new project",
+                        project ? dir : NULL, driver, quantum);
 }
 
 int main(int argc, char **argv) {
@@ -524,9 +555,13 @@ int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "map") == 0) {
     return cmd_map(argv[2]);
   }
+  if (argc == 4 && strcmp(argv[1], "save") == 0) {
+    return cmd_save(argv[2], argv[3]);
+  }
   if (argc >= 2 &&
       (strcmp(argv[1], "render") == 0 || strcmp(argv[1], "play") == 0 ||
-       strcmp(argv[1], "tree") == 0 || strcmp(argv[1], "map") == 0)) {
+       strcmp(argv[1], "tree") == 0 || strcmp(argv[1], "map") == 0 ||
+       strcmp(argv[1], "save") == 0)) {
     usage();
     return 2;
   }

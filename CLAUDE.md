@@ -94,7 +94,10 @@ PipeWire driver `make test-pw` (a PipeWire of its own:
 never the desktop's -- `ctui-daw play` against the real one makes
 sound, and is the user's to run). A new device
 gets known-value assertions in c-µdsp for its DSP and a render test
-here; a new importer a golden or a round trip.
+here; a new importer a golden or a round trip. A change to the screen
+gets `tools/screens.py` (its cases' dumps against HEAD's build: "same"
+for a refactor, the diff read for a change) and, for what's new on it,
+a step in tools/screens.c's cases.
 
 ## Workflow
 

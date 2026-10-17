@@ -122,6 +122,12 @@ int daw_ui_pad_note(const DAW_UI_PANEL *p, int gx, int gy);
 #define DAW_UI_PICK_MAX 32
 int daw_ui_effects(const DAW_DEVICE_TYPE **out, int cap);
 
+/* the instruments a track without one can take at its head (the
+ * synth, the instrument rack, the drum rack: what needs no file) */
+int daw_ui_instruments(const DAW_DEVICE_TYPE **out, int cap);
+/* whether chain c starts with an instrument (or an instrument rack) */
+int daw_ui_has_instrument(const DAW_CHAIN *c);
+
 /* d's first aux input's route (its bus in *bus), NULL if it has none */
 DAW_ROUTE *daw_ui_route(DAW_DEVICE *d, uint32_t *bus);
 const DAW_TRACK *daw_ui_track_by_id(const DAW_PROJECT *p, uint32_t id);

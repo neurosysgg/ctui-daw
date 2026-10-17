@@ -1,0 +1,126 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include "files.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+char *daw_file_text(const char *path, size_t max, const char *what, char *err,
+                    size_t errlen) {
+  FILE *f = fopen(path, "rb");
+  if (!f) {
+    snprintf(err, errlen, "%s: %s", path, strerror(errno));
+    return NULL;
+  }
+  char *text = NULL;
+  size_t n = 0, cap = 0;
+  for (;;) {
+    if (n + 4096 + 1 > cap) {
+      cap = cap ? cap * 2 : 8192;
+      char *t = cap <= max + 4096 + 1 ? realloc(text, cap) : NULL;
+      if (!t) {
+        snprintf(err, errlen, "%s: too big for %s", path, what);
+        free(text);
+        fclose(f);
+        return NULL;
+      }
+      text = t;
+    }
+    size_t got = fread(text + n, 1, 4096, f);
+    n += got;
+    if (got < 4096) {
+      break;
+    }
+  }
+  fclose(f);
+  text[n] = '\0';
+  return text;
+}
+
+int daw_file_mkdirs(const char *path) {
+  char p[4096];
+  if (snprintf(p, sizeof p, "%s", path) >= (int)sizeof p) {
+    errno = ENAMETOOLONG;
+    return 0;
+  }
+  for (char *s = p + 1; *s; s++) {
+    if (*s == '/') {
+      *s = '\0';
+      if (mkdir(p, 0755) && errno != EEXIST) {
+        return 0;
+      }
+      *s = '/';
+    }
+  }
+  return !mkdir(p, 0755) || errno == EEXIST;
+}
+
+int daw_file_put(const char *path, const char *text, char *err, size_t errlen) {
+  char tmp[4200];
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  FILE *f = fopen(tmp, "w");
+  int ok = f && fputs(text, f) >= 0;
+  ok = f && !fclose(f) && ok;
+  if (!ok || rename(tmp, path)) {
+    snprintf(err, errlen, "%s: %s", path, strerror(errno));
+    remove(tmp);
+    return 0;
+  }
+  return 1;
+}
+
+int daw_file_copy(const char *src, const char *dst, char *err, size_t errlen) {
+  char tmp[4200];
+  snprintf(tmp, sizeof tmp, "%s.tmp", dst);
+  FILE *in = fopen(src, "rb");
+  if (!in) {
+    snprintf(err, errlen, "%s: %s", src, strerror(errno));
+    return 0;
+  }
+  FILE *out = fopen(tmp, "wb");
+  int ok = out != NULL;
+  char buf[65536];
+  size_t got;
+  while (ok && (got = fread(buf, 1, sizeof buf, in)) > 0) {
+    ok = fwrite(buf, 1, got, out) == got;
+  }
+  ok = ok && !ferror(in);
+  fclose(in);
+  ok = out && !fclose(out) && ok;
+  if (!ok || rename(tmp, dst)) {
+    snprintf(err, errlen, "%s: %s", dst, strerror(errno));
+    remove(tmp);
+    return 0;
+  }
+  return 1;
+}
+
+int daw_file_same(const char *a, const char *b) {
+  struct stat sa, sb;
+  if (stat(a, &sa) || stat(b, &sb) || sa.st_size != sb.st_size) {
+    return 0;
+  }
+  if (sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino) {
+    return 1;
+  }
+  FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+  int same = fa && fb;
+  char ba[65536], bb[65536];
+  while (same) {
+    size_t na = fread(ba, 1, sizeof ba, fa), nb = fread(bb, 1, sizeof bb, fb);
+    same = na == nb && !memcmp(ba, bb, na);
+    if (na < sizeof ba) {
+      break;
+    }
+  }
+  if (fa) {
+    fclose(fa);
+  }
+  if (fb) {
+    fclose(fb);
+  }
+  return same;
+}

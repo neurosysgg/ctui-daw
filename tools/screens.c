@@ -1,0 +1,374 @@
+/* build/bin/screens [-o DIR] [BINARY [CASE...]]: ctui-daw's screens as
+ * text, for diffing a change to the screen (or a ctui bump) against
+ * another build (tools/screens.py runs it for two).
+ *
+ * Runs BINARY (./ctui-daw by default) on vendor/ctui's pty harness
+ * (vendor/ctui/tools/harness/) in a sandbox: a scratch HOME (no config:
+ * the built-in look, no kitty, so knobs are text bars), the null driver
+ * (nothing plays out), no display (the clipboard), stderr dropped. The
+ * sandbox's path shows as SANDBOX. Nothing here plays: the transport
+ * stays at 1.1.000, so the dumps don't depend on timing.
+ *
+ * Without -o: CASE's dumps (arrange by default) on stdout. With -o DIR:
+ * each CASE (all by default) into DIR/CASE.txt, and DIR/CASE.style (the
+ * dumps' colours and attributes: ctui_vt_styles()).
+ *
+ * The cases:
+ *   arrange  tests/data/utrk/fixture.utrk in the Arrangement: the cursor,
+ *            a split, a duplicate, two tracks grouped, folded, a track
+ *            renamed, a clip dragged onto the grid, a new track and clip,
+ *            undone, zoom, the lanes taller, the devices' line dragged,
+ *            a clip copied and pasted twice
+ *   devices  the same song's devices: a knob stepped, the effect picker,
+ *            an effect added and undone, the help
+ *   roll     the same song's first clip in the piano roll: a note made,
+ *            moved, transposed, lengthened; all duplicated, quantized,
+ *            deleted; the devices and back; a note by a double click,
+ *            dragged
+ *   starter  no song (the starter project): every track deleted, a new
+ *            one, an instrument picked onto it, a clip, the project saved
+ *            under ~/Music/ctui-daw
+ *   browser  the starter project, a new track, a sample from ~/Music
+ *            loaded onto it from the browser (the track named after it) */
+#define _DEFAULT_SOURCE /* mkdtemp */
+
+#include "harness/harness.h"
+
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define K(lit) CTUI_HS_KEYS(lit)
+/* after a key: the app's redraw done */
+#define Q CTUI_HS_QUIET
+#define D Q, CTUI_HS_DUMP
+/* kitty's reports for what the legacy keys can't say */
+#define SHIFT_DOWN "\x1b[1;2B"
+#define CTRL_SHIFT_M "\x1b[109;6u"
+#define CTRL_DEL "\x1b[3;5~"
+/* ctrl+Q twice (unsaved changes ask once): it ended well */
+#define BYE K("\x11"), Q, K("\x11"), CTUI_HS_ENDED, CTUI_HS_END
+/* a drag with the left button from (c0, r0) to (c1, r1), 1-based */
+#define DRAG(c0, r0, c1, r1)                                                   \
+  K("\x1b[<0;" #c0 ";" #r0 "M"), K("\x1b[<32;" #c1 ";" #r1 "M"),               \
+      K("\x1b[<0;" #c1 ";" #r1 "m")
+
+static const CTUI_HARNESS_STEP arrange_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), D,
+    /* three beats on, the sine's clip split there, its tail duplicated */
+    K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K("\x05"), D,
+    K("\x04"), D,
+    /* sine and kick into a group, folded, unfolded; kick renamed */
+    K(SHIFT_DOWN), K("\x07"), D, K(CTUI_HK_ENTER), D, K(CTUI_HK_ENTER),
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K("\x12"), D,
+    K("\x7f\x7f\x7f\x7f"
+      "drum" CTUI_HK_ENTER),
+    D,
+    /* the drum clip dragged 20 columns on: the ghost, then dropped onto
+     * the beat */
+    K("\x1b[<0;31;8M"), K("\x1b[<32;51;8M"), D, K("\x1b[<0;51;8m"), D,
+    /* a new track after it, a clip on it; both undone */
+    K("\x14"), K(CTRL_SHIFT_M), D, K("\x1a"), K("\x1a"), D,
+    /* zoomed in twice, out five times; the lanes taller */
+    K("="), K("="), D, K("-"), K("-"), K("-"), K("-"), K("-"), D, K("\x1b="), D,
+    /* the line over the devices dragged down seven rows */
+    DRAG(40, 13, 40, 20), D,
+    /* the clip at the cursor copied, pasted twice at the song's end */
+    K("\x03"), K(CTUI_HK_END), K("\x16"), K("\x16"), D, BYE};
+
+static const CTUI_HARNESS_STEP devices_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q,
+    /* the devices take the keys: the first knob, stepped up twice */
+    K(CTUI_HK_TAB), D, K(CTUI_HK_RIGHT), K(CTUI_HK_UP), K(CTUI_HK_UP), D,
+    /* the keyboard off; the picker; its second effect added, undone */
+    K("M"), K("a"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K("\x1a"), D,
+    /* the help; back to the Arrangement */
+    K("?"), D, K(CTUI_HK_ESC), Q, K(CTUI_HK_ESC), D, BYE};
+
+/* after a note heard (a preview's 300 ms): its key no longer lit */
+#define DH CTUI_HS_WAIT(400), D
+
+static const CTUI_HARNESS_STEP roll_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q,
+    /* the sine's clip opened under the Arrangement */
+    K(CTUI_HK_ENTER), DH,
+    /* a note at the cursor, moved a step on, up a semitone, longer */
+    K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_ENTER), DH, K("\x1b[1;2C"),
+    K("\x1b[1;2A"), K("\x1b[1;3C"), DH,
+    /* every note selected, duplicated after them, quantized, deleted;
+     * the devices and back (shift+Tab); Esc twice: the Arrangement */
+    K("\x01"), K("\x04"), DH, K("\x15"), DH, K(CTUI_HK_DELETE), DH,
+    K(CTUI_HK_BTAB), DH, K(CTUI_HK_BTAB), DH,
+    /* a double click on an empty cell: a note; dragged by its body */
+    K("\x1b[<0;40;20M\x1b[<0;40;20m\x1b[<0;40;20M\x1b[<0;40;20m"), DH,
+    K("\x1b[<0;41;20M"), K("\x1b[<32;49;22M"), DH, K("\x1b[<0;49;22m"), DH,
+    K(CTUI_HK_ESC), K(CTUI_HK_ESC), DH, BYE};
+
+static const CTUI_HARNESS_STEP starter_steps[] = {
+    CTUI_HS_UNTIL("Layers"), D,
+    /* both tracks selected, deleted */
+    K(SHIFT_DOWN), K(CTRL_DEL), D,
+    /* a new one; the keyboard off, the picker: instruments first */
+    K("\x14"), D, K("M"), K("a"), D, K(CTUI_HK_ENTER), D,
+    /* a clip; saved: the folder asked, then written */
+    K(CTRL_SHIFT_M), D, K("\x13"), D, K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Saved"),
+    D,
+    /* nothing unsaved: q quits at once */
+    K("q"), CTUI_HS_ENDED, CTUI_HS_END};
+
+static const CTUI_HARNESS_STEP browser_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* a new track; the browser: Music, the sample, loaded onto it */
+    K("\x14"), K("\x02"), CTUI_HS_UNTIL("Music"), D, K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER), CTUI_HS_UNTIL("hit.wav"), D, K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER), CTUI_HS_UNTIL("rooted"), D,
+    /* back to the Arrangement; undone: the track empty again */
+    K(CTUI_HK_ESC), K("\x1a"), D, BYE};
+
+static const struct {
+  const char *name;
+  const CTUI_HARNESS_STEP *steps;
+  int song; /* the fixture */
+  int rows, cols;
+} cases[] = {{"arrange", arrange_steps, 1, 30, 110},
+             {"devices", devices_steps, 1, 30, 110},
+             {"roll", roll_steps, 1, 34, 110},
+             {"starter", starter_steps, 0, 34, 120},
+             {"browser", browser_steps, 0, 30, 110}};
+#define NCASES (int)(sizeof cases / sizeof *cases)
+
+static int put_file(const char *path, const void *data, size_t n) {
+  FILE *f = fopen(path, "wb");
+  if (f == NULL) {
+    return -1;
+  }
+  size_t w = fwrite(data, 1, n, f);
+  return (fclose(f) != 0 || w != n) ? -1 : 0;
+}
+
+static void le16(uint8_t *p, unsigned v) {
+  p[0] = (uint8_t)v;
+  p[1] = (uint8_t)(v >> 8);
+}
+
+static void le32(uint8_t *p, uint32_t v) {
+  le16(p, v & 0xffff);
+  le16(p + 2, v >> 16);
+}
+
+/* a tenth of a second of 440 Hz: 48 kHz, 16-bit mono */
+static int put_wav(const char *path) {
+  enum { FRAMES = 4800, DATA = 2 * FRAMES };
+  static uint8_t wav[44 + DATA];
+  memcpy(wav, "RIFF", 4);
+  le32(wav + 4, 36 + DATA);
+  memcpy(wav + 8, "WAVEfmt ", 8);
+  le32(wav + 16, 16);
+  le16(wav + 20, 1);
+  le16(wav + 22, 1);
+  le32(wav + 24, 48000);
+  le32(wav + 28, 48000 * 2);
+  le16(wav + 32, 2);
+  le16(wav + 34, 16);
+  memcpy(wav + 36, "data", 4);
+  le32(wav + 40, DATA);
+  for (int i = 0; i < FRAMES; i++) {
+    double v = sin(2.0 * M_PI * 440.0 * i / 48000.0) * 8000.0;
+    le16(wav + 44 + 2 * i, (unsigned)(int16_t)lround(v) & 0xffff);
+  }
+  return put_file(path, wav, sizeof wav);
+}
+
+static int mkdirs(const char *sb, const char *const *dirs) {
+  char path[4096];
+  for (; *dirs; dirs++) {
+    snprintf(path, sizeof path, "%s/%s", sb, *dirs);
+    if (mkdir(path, 0755) != 0) {
+      return -1;
+    }
+  }
+  return 0;
+}
+
+/* the sandbox at sb: HOME with ~/Music and a sample in it */
+static int sandbox(const char *sb) {
+  static const char *const dirs[] = {"home", "home/Music", NULL};
+  char path[4096];
+  snprintf(path, sizeof path, "%s/home/Music/hit.wav", sb);
+  return mkdirs(sb, dirs) != 0 || put_wav(path) != 0 ? -1 : 0;
+}
+
+/* data with every sb replaced by SANDBOX, written to f */
+static void put_masked(FILE *f, const char *data, size_t n, const char *sb) {
+  size_t mlen = strlen(sb);
+  for (size_t i = 0; i < n;) {
+    if (n - i >= mlen && memcmp(data + i, sb, mlen) == 0) {
+      fputs("SANDBOX", f);
+      i += mlen;
+    } else {
+      fputc(data[i++], f);
+    }
+  }
+}
+
+/* one case: its dumps to out, their styles to styles (NULL: none);
+ * 0, else -1 (the reason on stderr) */
+static int run_case(int c, const char *bin, const char *song, FILE *out,
+                    FILE *styles) {
+  /* one length every run: labels clip alike */
+  char sb[] = "/tmp/ctui-daw-screens.XXXXXX";
+  if (mkdtemp(sb) == NULL) {
+    perror("mkdtemp");
+    return -1;
+  }
+  int ret = -1;
+  char home[64], runtime[64];
+  snprintf(home, sizeof home, "HOME=%s/home", sb);
+  snprintf(runtime, sizeof runtime, "XDG_RUNTIME_DIR=%s", sb);
+  const char *const env[] = {home, runtime, "TERM=xterm-256color",
+                             "COLORTERM=truecolor", NULL};
+  static const char *const unset[] = {"KITTY_WINDOW_ID",
+                                      "PIPEWIRE_REMOTE",
+                                      "PIPEWIRE_RUNTIME_DIR",
+                                      "WAYLAND_DISPLAY",
+                                      "DISPLAY",
+                                      "XDG_CONFIG_HOME",
+                                      "XDG_DATA_HOME",
+                                      "XDG_STATE_HOME",
+                                      "XDG_CACHE_HOME",
+                                      NULL};
+  const char *const with_song[] = {
+      "/bin/sh", "-c", "exec \"$0\" \"$1\" --driver null 2>/dev/null",
+      bin,       song, NULL};
+  const char *const without[] = {
+      "/bin/sh", "-c", "exec \"$0\" --driver null 2>/dev/null", bin, NULL};
+  if (sandbox(sb) != 0) {
+    fprintf(stderr, "%s: its sandbox failed\n", cases[c].name);
+    goto done;
+  }
+  CTUI_PTY *p = ctui_pty_spawn(
+      &(CTUI_PTY_SPAWN){.argv = cases[c].song ? with_song : without,
+                        .cwd = sb,
+                        .env = env,
+                        .unset = unset,
+                        .rows = cases[c].rows,
+                        .cols = cases[c].cols});
+  if (p == NULL) {
+    fprintf(stderr, "%s: no pty\n", cases[c].name);
+    goto done;
+  }
+  char *dump = NULL, *style = NULL;
+  size_t len = 0, slen = 0;
+  FILE *f = open_memstream(&dump, &len);
+  FILE *sf = styles ? open_memstream(&style, &slen) : NULL;
+  if (f == NULL || (styles && sf == NULL)) {
+    if (f) {
+      fclose(f);
+    }
+    if (sf) {
+      fclose(sf);
+    }
+    free(dump);
+    free(style);
+    ctui_pty_close(p, NULL);
+    goto done;
+  }
+  ret = ctui_harness_steps(p, cases[c].steps, f, sf);
+  if (ret != 0) {
+    fprintf(stderr, "%s: a wait failed (in its dump)\n", cases[c].name);
+  }
+  ctui_pty_close(p, f);
+  fclose(f);
+  put_masked(out, dump, len, sb);
+  free(dump);
+  if (sf) {
+    fclose(sf);
+    put_masked(styles, style, slen, sb);
+    free(style);
+  }
+done:;
+  char rm[128];
+  snprintf(rm, sizeof rm, "rm -rf '%s'", sb);
+  if (system(rm) != 0) {
+    fprintf(stderr, "%s: %s left behind\n", cases[c].name, sb);
+  }
+  return ret;
+}
+
+static int find_case(const char *name) {
+  for (int c = 0; c < NCASES; c++) {
+    if (strcmp(cases[c].name, name) == 0) {
+      return c;
+    }
+  }
+  return -1;
+}
+
+int main(int argc, char **argv) {
+  const char *dir = NULL;
+  int a = 1;
+  if (a + 1 < argc && strcmp(argv[a], "-o") == 0) {
+    dir = argv[a + 1];
+    a += 2;
+  }
+  const char *bin = a < argc ? argv[a++] : "./ctui-daw";
+  char real[4096], song[4096 + 64];
+  if (realpath(bin, real) == NULL) {
+    fprintf(stderr, "%s: no %s\n", argv[0], bin);
+    return 2;
+  }
+  /* the fixture beside the binary's tree (a worktree's has its own) */
+  snprintf(song, sizeof song, "%s", real);
+  char *slash = strrchr(song, '/');
+  snprintf(slash ? slash + 1 : song, 64, "tests/data/utrk/fixture.utrk");
+  if (access(song, R_OK) != 0) {
+    fprintf(stderr, "%s: no %s\n", argv[0], song);
+    return 2;
+  }
+  int todo[NCASES], n = 0;
+  for (; a < argc; a++) {
+    int c = find_case(argv[a]);
+    if (c < 0 || n == NCASES) {
+      fprintf(stderr, "%s: no case %s (arrange devices roll starter browser)\n",
+              argv[0], argv[a]);
+      return 2;
+    }
+    todo[n++] = c;
+  }
+  if (n == 0) {
+    for (; n < (dir ? NCASES : 1); n++) {
+      todo[n] = n;
+    }
+  }
+  ctui_log_init(E_ERR);
+  int bad = 0;
+  for (int i = 0; i < n; i++) {
+    if (dir == NULL) {
+      bad |= run_case(todo[i], real, song, stdout, NULL) != 0;
+      continue;
+    }
+    char path[4096];
+    snprintf(path, sizeof path, "%s/%s.txt", dir, cases[todo[i]].name);
+    FILE *out = fopen(path, "w");
+    snprintf(path, sizeof path, "%s/%s.style", dir, cases[todo[i]].name);
+    FILE *styles = fopen(path, "w");
+    if (out == NULL || styles == NULL) {
+      fprintf(stderr, "%s: can't write into %s\n", argv[0], dir);
+      if (out) {
+        fclose(out);
+      }
+      if (styles) {
+        fclose(styles);
+      }
+      return 2;
+    }
+    bad |= run_case(todo[i], real, song, out, styles) != 0;
+    bad |= fclose(out) != 0;
+    bad |= fclose(styles) != 0;
+  }
+  return bad;
+}

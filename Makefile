@@ -81,7 +81,10 @@ $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
-$(BUILD)/obj/src/import/preset.o: src/import/preset.c
+# the importers over ctui's JSON: presets, the project file
+JSON_OBJ = $(call obj,src/import/preset.c src/import/devjson.c \
+  src/import/project.c)
+$(JSON_OBJ): $(BUILD)/obj/src/import/%.o: src/import/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
@@ -142,7 +145,7 @@ boundary:
 format:
 	clang-format -i src/*.c src/engine/*.[ch] src/import/*.[ch] src/io/*.[ch] \
 	  src/ui/*.[ch] src/ui/screen/*.[ch] \
-	  src/import/utrk/fx_names.c tests/*.[ch]
+	  src/import/utrk/fx_names.c tests/*.[ch] tools/screens.c
 
 # libFuzzer on the SFZ parser (clang): run tools/fuzz/sfz-fuzz on a
 # corpus copied from tools/fuzz/seeds/sfz/
@@ -151,6 +154,15 @@ tools/fuzz/sfz-fuzz: tools/fuzz/sfz.c src/import/sfz.c src/import/sfz.h
 	clang -std=c11 -g -O1 -Isrc -I$(UDSP_DIR)/src \
 	  -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
 	  -DDAW_SFZ_NO_LOAD -o $@ tools/fuzz/sfz.c src/import/sfz.c
+
+# the screens as text (tools/screens.c, run by tools/screens.py) on
+# vendor/ctui's pty harness (its tools/harness/), linked with ctui only
+HARNESS_SRC = $(wildcard $(CTUI_DIR)/tools/harness/*.c)
+$(BUILD)/bin/screens: tools/screens.c $(HARNESS_SRC) $(CTUI_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) -std=c11 -Wall -Wextra -O2 -g -I$(CTUI_DIR)/tools -I$(CTUI_DIR)/src \
+	  -o $@ tools/screens.c $(HARNESS_SRC) $(CTUI_LIB) -lm
+screens: $(BUILD)/bin/screens
 
 # the PipeWire cases, against a PipeWire of the test's own
 test-pw: $(addprefix $(BUILD)/test/,$(TESTS))
@@ -161,4 +173,4 @@ clean:
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
-.PHONY: all test test-pw boundary format clean fuzz-sfz
+.PHONY: all test test-pw boundary format clean fuzz-sfz screens

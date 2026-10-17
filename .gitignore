@@ -3,3 +3,4 @@
 compile_commands.json
 ctui.log
 /tools/fuzz/sfz-fuzz
+/tools/fuzz/dawproject-fuzz

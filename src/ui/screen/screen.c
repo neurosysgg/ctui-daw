@@ -8,6 +8,10 @@
 
 #include "screen_internal.h"
 
+#include <sys/stat.h>
+
+#include "import/files.h"
+
 static void save_project(SCREEN *s, const char *folder);
 
 long long daw_screen_now_ms(void) {
@@ -497,7 +501,7 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     if (t) {
       char head[160];
       snprintf(head, sizeof head,
-               s->detail != DETAIL_CLIP ? " %s "
+               s->detail != DETAIL_CLIP               ? " %s "
                : s->roll_clip && s->roll_clip->sample ? " %s: audio clip "
                                                       : " %s: notes ",
                t->name);
@@ -763,6 +767,126 @@ static void save_project(SCREEN *s, const char *folder) {
     snprintf(s->title, sizeof s->title, "%.255s", slash ? slash + 1 : dir);
   }
   snprintf(s->msg, sizeof s->msg, "Saved %.600s/project.json", dir);
+}
+
+int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
+                            const char *dir) {
+  char err[256];
+  DAW_HISTORY *h = daw_history_new(p, UNDO_STEPS);
+  DAW_PROJECT **r =
+      realloc(s->retired, (s->n_retired + 1) * sizeof *s->retired);
+  if (!h || !r) {
+    daw_history_free(h);
+    daw_project_free(p);
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return 0;
+  }
+  s->retired = r;
+  all_notes_off(s);
+  daw_engine_stop(s->e);
+  daw_engine_loop(s->e, 0, 0, 0);
+  if (!daw_engine_install(s->e, p, err, sizeof err)) {
+    daw_history_free(h);
+    daw_project_free(p);
+    snprintf(s->msg, sizeof s->msg, "%s", err);
+    return 0;
+  }
+  s->retired[s->n_retired++] = s->p;
+  daw_history_free(s->h);
+  s->h = h;
+  s->p = p;
+  snprintf(s->title, sizeof s->title, "%s", title);
+  snprintf(s->dir, sizeof s->dir, "%s", dir ? dir : "");
+  s->quit_asked = 0;
+  /* nothing points into the old project any more */
+  daw_clip_free(s->board);
+  s->board = NULL;
+  s->detail = DETAIL_DEVICES;
+  s->roll_clip = NULL;
+  daw_roll_sel_free(&s->rsel);
+  s->cd.on = s->nd.on = s->drag = 0;
+  s->typing = s->learning = s->picking = 0;
+  s->n_shown = 0;
+  s->focus = -1;
+  s->focus_dev = 0;
+  s->scroll = 0;
+  s->track = 0;
+  s->anchor = -1;
+  s->cursor = 0;
+  s->looping = 0;
+  s->loop[0] = s->loop[1] = 0;
+  s->pane = PANE_ARRANGE;
+  daw_arr_view_init(&s->view);
+  s->sel_id = p->n_tracks ? p->tracks[0]->id : 0;
+  daw_engine_midi_track(s->e, s->sel_id);
+  return 1;
+}
+
+void daw_screen_import(SCREEN *s, const char *path) {
+  char work[4096], cache[4096], err[512], *report = NULL;
+  if (!daw_dawproject_work_dir(path, work, sizeof work) ||
+      !daw_clip_cache_dir(cache, sizeof cache)) {
+    snprintf(s->msg, sizeof s->msg, "No cache folder to import into.");
+    return;
+  }
+  DAW_PROJECT *p = daw_dawproject_import(
+      path, s->p->rate, work, cache, DAW_SAMPLE_HEAD, &report, err, sizeof err);
+  if (!p) {
+    snprintf(s->msg, sizeof s->msg, "Not imported: %.600s", err);
+    return;
+  }
+  /* a new folder named after the file, numbered past those there */
+  const char *base = strrchr(path, '/');
+  base = base ? base + 1 : path;
+  char name[256], dir[4096];
+  snprintf(name, sizeof name, "%.*s",
+           (int)(strlen(base) - strlen(".dawproject")), base);
+  struct stat st;
+  for (int n = 1;; n++) {
+    char typed[300];
+    if (n == 1) {
+      snprintf(typed, sizeof typed, "%s", name);
+    } else {
+      snprintf(typed, sizeof typed, "%s-%d", name, n);
+    }
+    folder_of(typed, dir, sizeof dir);
+    if (stat(dir, &st) != 0) {
+      break;
+    }
+  }
+  int ok = daw_project_save(p, dir, err, sizeof err);
+  daw_project_free(p);
+  if (ok && report && report[0]) {
+    char file[4200];
+    snprintf(file, sizeof file, "%s/import.txt", dir);
+    daw_file_put(file, report, err, sizeof err);
+  }
+  size_t lines = 0;
+  for (const char *c = report; c && *c; c++) {
+    lines += *c == '\n';
+  }
+  free(report);
+  if (!ok) {
+    snprintf(s->msg, sizeof s->msg, "Not imported: %.600s", err);
+    return;
+  }
+  char warn[1024] = "";
+  p = daw_project_load(dir, DAW_SAMPLE_HEAD, err, sizeof err, warn,
+                       sizeof warn);
+  if (!p) {
+    snprintf(s->msg, sizeof s->msg, "Imported, not opened: %.500s", err);
+    return;
+  }
+  if (daw_screen_open_project(s, p, name, dir)) {
+    if (lines) {
+      snprintf(s->msg, sizeof s->msg,
+               "Imported into %.400s: %zu thing%s didn't come across "
+               "(import.txt there)",
+               dir, lines, lines == 1 ? "" : "s");
+    } else {
+      snprintf(s->msg, sizeof s->msg, "Imported into %.500s", dir);
+    }
+  }
 }
 
 /* ctrl+S: into its folder; the first time (or ctrl+shift+S) the folder
@@ -1469,6 +1593,10 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_engine_free(s.e);
   run_end(&s);
   daw_history_free(s.h);
-  daw_project_free(p);
+  daw_project_free(s.p);
+  for (size_t i = 0; i < s.n_retired; i++) {
+    daw_project_free(s.retired[i]);
+  }
+  free(s.retired);
   return 0;
 }

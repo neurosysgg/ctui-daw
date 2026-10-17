@@ -17,7 +17,8 @@ typedef enum {
   DAW_BROWSER_DIR,
   DAW_BROWSER_AUDIO,
   DAW_BROWSER_SFZ,
-  DAW_BROWSER_PRESET, /* a .json: a device's preset (import/preset.h) */
+  DAW_BROWSER_PRESET,  /* a .json: a device's preset (import/preset.h) */
+  DAW_BROWSER_PROJECT, /* a .dawproject: imported as a new project (d3e) */
 } DAW_BROWSER_KIND;
 
 typedef struct {

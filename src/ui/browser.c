@@ -124,6 +124,8 @@ int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select) {
         add(b, de->d_name, DAW_BROWSER_SFZ);
       } else if (has_ext(de->d_name, ".json")) {
         add(b, de->d_name, DAW_BROWSER_PRESET);
+      } else if (has_ext(de->d_name, ".dawproject")) {
+        add(b, de->d_name, DAW_BROWSER_PROJECT);
       } else if (daw_audio_is_audio(de->d_name)) {
         add(b, de->d_name, DAW_BROWSER_AUDIO);
       }
@@ -219,6 +221,7 @@ int daw_browser_enter(DAW_BROWSER *b, char *buf, size_t cap) {
   case DAW_BROWSER_AUDIO:
   case DAW_BROWSER_SFZ:
   case DAW_BROWSER_PRESET:
+  case DAW_BROWSER_PROJECT:
     return 0;
   default:
     return -1;

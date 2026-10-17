@@ -16,6 +16,9 @@
 #include "engine/model.h"
 #include "engine/plan.h"
 #include "engine/render.h"
+#include "import/audio_clip.h"
+#include "import/dawproject.h"
+#include "import/files.h"
 #include "import/folder.h"
 #include "import/project.h"
 #include "import/sample_load.h"
@@ -33,20 +36,46 @@ static void usage(void) {
         "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"
         "       ctui-daw tree SONG\n"
         "       ctui-daw save SONG FOLDER\n"
+        "       ctui-daw import FILE.dawproject FOLDER\n"
         "       ctui-daw map FILE.sfz|FOLDER\n"
         "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
         "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
-        "SONG: a project's folder (or its project.json), or a .utrk\n",
+        "SONG: a project's folder (or its project.json), a .dawproject or a\n"
+        "      .utrk\n",
         stderr);
 }
 
-/* a project's folder or a .utrk; samples' heads of head frames (0:
- * whole) */
+/* the last .dawproject's report (save writes it as import.txt) */
+static char *import_report;
+
+/* a .dawproject brought in (its report on stderr) */
+static DAW_PROJECT *dawproject(const char *path, uint64_t head, char *err,
+                               size_t errlen) {
+  char work[4096], cache[4096], *report = NULL;
+  if (!daw_dawproject_work_dir(path, work, sizeof work) ||
+      !daw_clip_cache_dir(cache, sizeof cache)) {
+    snprintf(err, errlen, "%s: no cache folder for it", path);
+    return NULL;
+  }
+  DAW_PROJECT *p = daw_dawproject_import(path, 48000, work, cache, head,
+                                         &report, err, errlen);
+  if (report && report[0]) {
+    fprintf(stderr, "%s: what didn't come across:\n%s", path, report);
+  }
+  free(import_report);
+  import_report = report;
+  return p;
+}
+
+/* a project's folder, a .dawproject or a .utrk; samples' heads of head
+ * frames (0: whole) */
 static DAW_PROJECT *load_head(const char *path, uint64_t head) {
-  char err[512], warn[2048], dir[4096];
+  char err[512], warn[2048] = "", dir[4096];
   DAW_PROJECT *p =
       daw_project_is(path, dir, sizeof dir)
           ? daw_project_load(path, head, err, sizeof err, warn, sizeof warn)
+      : daw_dawproject_is(path)
+          ? dawproject(path, head, err, sizeof err)
           : daw_utrk_import(path, err, sizeof(err), warn, sizeof(warn));
   if (!p) {
     fprintf(stderr, "ctui-daw: %s\n", err);
@@ -67,6 +96,13 @@ static int cmd_save(const char *song, const char *dir) {
     return 1;
   }
   int ok = daw_project_save(p, dir, err, sizeof err);
+  if (ok && import_report && import_report[0]) {
+    char file[4200];
+    snprintf(file, sizeof file, "%s/import.txt", dir);
+    ok = daw_file_put(file, import_report, err, sizeof err);
+  }
+  free(import_report);
+  import_report = NULL;
   if (ok) {
     printf("%s/project.json: %zu tracks\n", dir, p->n_tracks);
   } else {
@@ -555,13 +591,15 @@ int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "map") == 0) {
     return cmd_map(argv[2]);
   }
-  if (argc == 4 && strcmp(argv[1], "save") == 0) {
+  if (argc == 4 &&
+      (strcmp(argv[1], "save") == 0 ||
+       (strcmp(argv[1], "import") == 0 && daw_dawproject_is(argv[2])))) {
     return cmd_save(argv[2], argv[3]);
   }
   if (argc >= 2 &&
       (strcmp(argv[1], "render") == 0 || strcmp(argv[1], "play") == 0 ||
        strcmp(argv[1], "tree") == 0 || strcmp(argv[1], "map") == 0 ||
-       strcmp(argv[1], "save") == 0)) {
+       strcmp(argv[1], "save") == 0 || strcmp(argv[1], "import") == 0)) {
     usage();
     return 2;
   }

@@ -81,9 +81,11 @@ $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
-# the importers over ctui's JSON: presets, the project file
+# the importers over ctui's JSON, XML and inflate: presets, the project
+# file, .dawproject (a zip)
 JSON_OBJ = $(call obj,src/import/preset.c src/import/devjson.c \
-  src/import/project.c)
+  src/import/project.c src/import/zip.c src/import/dawproject.c \
+  src/import/dawproject_file.c)
 $(JSON_OBJ): $(BUILD)/obj/src/import/%.o: src/import/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
@@ -118,6 +120,8 @@ $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c $(LIB_OBJ) \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Itests -o $@ $< tests/rt_guard.c $(LIB_OBJ) $(UDSP_OBJ) \
 	  $(CTUI_LIB) $(RT_WRAP) $(LIBS)
+# its zips are made with ctui's deflate
+$(BUILD)/test/dawproject_test: CFLAGS += $(SCREEN_CFLAGS)
 
 # ctui as an archive for the suites: the presets' JSON (src/import/
 # preset.c) pulls in only what it needs
@@ -155,6 +159,17 @@ tools/fuzz/sfz-fuzz: tools/fuzz/sfz.c src/import/sfz.c src/import/sfz.h
 	  -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
 	  -DDAW_SFZ_NO_LOAD -o $@ tools/fuzz/sfz.c src/import/sfz.c
 
+# libFuzzer on the .dawproject import (clang): project.xml and the zip's
+# directory, the rest of the tree linked as built
+FUZZ_DP_SRC = tools/fuzz/dawproject.c src/import/dawproject.c \
+  src/import/zip.c $(CTUI_DIR)/src/json/xml.c
+FUZZ_DP_OBJ = $(filter-out %/dawproject.o %/zip.o,$(LIB_OBJ)) $(UDSP_OBJ)
+fuzz-dawproject: tools/fuzz/dawproject-fuzz
+tools/fuzz/dawproject-fuzz: $(FUZZ_DP_SRC) $(FUZZ_DP_OBJ) $(CTUI_LIB)
+	clang -std=c11 -g -O1 -Isrc -I$(UDSP_DIR)/src -I$(CTUI_DIR)/src \
+	  -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
+	  -o $@ $(FUZZ_DP_SRC) $(FUZZ_DP_OBJ) $(CTUI_LIB) $(LIBS)
+
 # the screens as text (tools/screens.c, run by tools/screens.py) on
 # vendor/ctui's pty harness (its tools/harness/), linked with ctui only
 HARNESS_SRC = $(wildcard $(CTUI_DIR)/tools/harness/*.c)
@@ -173,4 +188,4 @@ clean:
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
-.PHONY: all test test-pw boundary format clean fuzz-sfz screens
+.PHONY: fuzz-dawproject all test test-pw boundary format clean fuzz-sfz screens

@@ -269,6 +269,23 @@ typedef struct {
   float min, max;
 } DAW_LEARN;
 
+/* a plugin a placeholder device stands for (missing.h; d3e): what a
+ * host would load it by, and its state as the file it came in (the
+ * project's copy, NULL none) */
+typedef struct {
+  char *format; /* "vst3", "clap", "vst2", "au" */
+  char *name;   /* "Serum 2" */
+  char *vendor; /* "" if unknown */
+  char *id;     /* the format's id (a VST3 class id, a CLAP id) */
+  char *state;  /* a path */
+} DAW_PLUGIN;
+
+/* a named place on the timeline (the Arrangement's ruler; d3e) */
+typedef struct {
+  int64_t tick;
+  char *name;
+} DAW_MARKER;
+
 typedef struct {
   uint32_t rate;
   DAW_TEMPO_MAP tempo;
@@ -282,6 +299,10 @@ typedef struct {
   size_t n_keymaps;
   DAW_LEARN *learn;
   size_t n_learn, cap_learn;
+  DAW_PLUGIN **plugins;
+  size_t n_plugins;
+  DAW_MARKER *markers; /* by tick */
+  size_t n_markers, cap_markers;
 } DAW_PROJECT;
 
 /* 120 BPM in 4/4, nothing in it; NULL out of memory */
@@ -358,6 +379,13 @@ int daw_device_route(DAW_DEVICE *d, uint32_t bus, const DAW_TRACK *from,
 /* by name; 0 if the device has none */
 int daw_device_set(DAW_DEVICE *d, const char *param, float v);
 
+/* whether d stands for a plugin that can't be played (missing.h: its
+ * data the DAW_PLUGIN) */
+int daw_device_missing(const DAW_DEVICE *d);
+/* what the screen calls d into buf: a placeholder by its plugin
+ * ("Serum 2 (vst3, missing)"), the rest by their type's name */
+const char *daw_device_title(const DAW_DEVICE *d, char *buf, size_t cap);
+
 DAW_CLIP *daw_clip_add(DAW_TRACK *t, int64_t start, int64_t length);
 /* an audio clip of sample s from its frame offset (no gain, the default
  * fades: DAW_CLIP_FADE_MS each, a click's worth); NULL out of memory */
@@ -374,6 +402,14 @@ int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,
 DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,
                            uint32_t frame_count, uint32_t rate,
                            uint32_t channels);
+
+/* a plugin's description in the project (the strings copied, NULL ones
+ * as ""; no state); NULL out of memory */
+DAW_PLUGIN *daw_plugin_add(DAW_PROJECT *p, const char *format, const char *name,
+                           const char *vendor, const char *id);
+/* a marker at tick, kept in order (after any already there); 0 out of
+ * memory */
+int daw_marker_add(DAW_PROJECT *p, int64_t tick, const char *name);
 
 /* an empty keymap in the project (no envelope asked for); NULL out of
  * memory */

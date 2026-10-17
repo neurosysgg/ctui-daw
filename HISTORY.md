@@ -4,6 +4,88 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 12 (2026-10-17) [ctui-wm 230]: d3d committed; d3e, `.dawproject` import
+
+The user confirmed d3d: committed (f97d367) with c-µdsp's sinc
+(b71792d, its local checkout's: not pushed). Then d3e on the user's
+calls (ctui-wm's notes/daw.md "d3e: the calls to make", the first option
+of each): ctui-wm's XML reader and inflate promoted to ctui; a warped
+clip at its own speed, the stretch reported; the spec's built-in devices
+as ours and every plugin as a placeholder with its state kept; the
+browser and `ctui-daw import`, the rest reported, no export.
+Committed on the user's word (c-µdsp b71792d pushed).
+
+- Recon: flp2bitwig's DawVert run on the user's "physically modelled
+  riddim" (FL 25.2) into a scratch dir: FL's mixer inserts as nested
+  `contentType="tracks"` groups, 12 note tracks, 2 audio, no devices,
+  every member stored; an audio clip is a clip wrapping a clip (the
+  outer a window, its playStart into the inner) over `<Warps>`; DawVert
+  writes the tempo 120 (the project says 135), a signature over 0, a
+  playStart of -9831 beats and a clip 5898752 beats long. Bitwig's
+  Project.xsd for the rest.
+- vendor/ctui d9b9c67: `json/xml.h` (ctui-wm's lenient pull reader,
+  XML's entities or a caller's) and `ctui_inflate_raw` / `_zlib`.
+- `src/import/zip.c`: the central directory (zip64's records and extra
+  fields too), members read whole or extracted in pieces (a deflated one
+  inflated whole), CRC-32 checked, `.tmp` then renamed.
+- `src/import/dawproject.c`: project.xml as a tree of nodes (attributes
+  read from the text as needed), then: Transport and the arrangement's
+  tempo / signature automation into the tempo map (stepped); Structure's
+  tracks (nested as groups; the master: a master-role channel with no
+  destination and no tracks inside), their mixer (linear or dB volume,
+  normalized pan, mute, solo), devices (Equalizer as EQ Eight's bands --
+  a 24 dB/oct high pass as its 48 cut --, Compressor with its ratio from
+  percent, NoiseGate's range as the gate's floor, Limiter's threshold as
+  the ceiling; plugins as `daw.missing` / `daw.missing_instrument` over a
+  DAW_PLUGIN); the arrangement's lanes by track id, clips placed through
+  a MAP (content time 0's tick, or frame for seconds): a clip's window
+  intersected with its parent's, its content from playStart (a negative
+  one, DawVert's, from the content's start), nested clips' notes into
+  the outermost MIDI clip, loops unrolled (at most 4096 times, a loop
+  under a 1/64 note played once), audio placed by its first warp (a
+  stretch reported) and cut at its file's end, gain from the clip's
+  "gain" points, fades in either unit; markers; overlapping clips and
+  everything dropped counted in the report (a line each, "(Nx)").
+- `src/import/dawproject_file.c`: the zip behind the parser's file
+  hooks, extracted under ~/.cache/ctui-daw/dawproject/NAME-HASH (kept for
+  a second import; a member climbing out by "../" refused), audio
+  through `daw_clip_sample` (converted as d3d's).
+- The model: DAW_PLUGIN (format, name, vendor, id, state) and
+  DAW_MARKER in the project; `daw_device_title` ("Serum 2 (vst3,
+  missing)"). project.json: `"markers"` (only when there are any: old
+  files unchanged) and a placeholder's `"plugin"`, its state collected
+  into the folder's plugins/.
+- The screen: the browser lists `.dawproject` (▣); Enter imports it into
+  ~/Music/ctui-daw/NAME (numbered), saves, writes import.txt, loads it
+  back and opens it in place of the project (`daw_screen_open_project`:
+  undo, selection and views start over; the old project kept until the
+  screen ends -- the realtime side may still hold a plan of it).
+  Markers on the ruler; placeholders by their plugin's name; the picker
+  doesn't offer them.
+- `ctui-daw import FILE.dawproject FOLDER`; SONG may be a .dawproject
+  for every command (its report on stderr).
+- tests/dawproject_test.c (58): a full project by hand (tempo change,
+  3/4, groups, master, mixer, EQ / compressor / gate / limiter, a VST3
+  placeholder with its state, playStart, a loop, nested clips, audio in
+  seconds with gain and fade, the report), DawVert's faults, odd input
+  (empty, another root, 4000 tracks deep unclosed, numbers past an
+  int's), seconds at 60 BPM and bare notes, zips (stored, deflated,
+  zip64, a comment, a changed byte, cut short), a whole import (a 44.1
+  kHz WAV converted, a CLAP state extracted, "../" refused, saved and
+  loaded back). tools/fuzz/dawproject.c (`make fuzz-dawproject`, seeds
+  of the suite's own): ~10 minutes; it found a band's order of 4.8e60
+  cast to an int (now clamped, every seconds-to-frames too: the
+  regression case above) and a loop of a few ticks repeated 100000
+  times (2 s for 3 KB: the caps above).
+- tools/screens.c's case "import": ~/Music/song.dawproject (made in the
+  sandbox for that case only, so the others' screens stay the same)
+  opened from the browser: 128 BPM, the Intro marker, a group, a CLAP
+  synth's placeholder before its EQ Eight. The other six identical to
+  HEAD.
+- On the riddim: 23 tracks, 2 audio clips (the cowbell converted from
+  44.1 kHz), saved, rendered (189 s); its report: the signature, two
+  stretched clips, a formant, a transpose, the negative playStart.
+
 ## Session 11 (2026-10-17) [ctui-wm 229]: ctrl+shift+M, d3a-d3c committed; d3d, audio clips
 
 The user found ctrl+shift+M (a new clip) doing nothing in a real kitty.

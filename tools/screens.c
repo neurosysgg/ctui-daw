@@ -32,7 +32,10 @@
  *            loaded onto it from the browser (the track named after it)
  *   audio    the starter project, an audio track, a 44.1 kHz file put on
  *            it as a clip (converted), opened: its gain and fade in
- *            moved, put back, undone; split, the lanes taller */
+ *            moved, put back, undone; split, the lanes taller
+ *   import   the starter project, ~/Music/song.dawproject opened from the
+ *            browser (imported into ~/Music/ctui-daw/song): its markers,
+ *            a group, a placeholder for a CLAP synth, an audio clip */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -149,6 +152,15 @@ static const CTUI_HARNESS_STEP audio_steps[] = {
     K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K("\x05"), K("\x1b="), K("\x1b="), D,
     BYE};
 
+static const CTUI_HARNESS_STEP import_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* the browser: Music, song.dawproject (between the two WAVs) */
+    K("\x02"), CTUI_HS_UNTIL("Music"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("song.dawproject"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), D,
+    K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Imported"), D,
+    /* the Arrangement; the synth's track: its placeholder */
+    K(CTUI_HK_ESC), K(CTUI_HK_DOWN), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -159,7 +171,8 @@ static const struct {
              {"roll", roll_steps, 1, 34, 110},
              {"starter", starter_steps, 0, 34, 120},
              {"browser", browser_steps, 0, 30, 110},
-             {"audio", audio_steps, 0, 30, 110}};
+             {"audio", audio_steps, 0, 30, 110},
+             {"import", import_steps, 0, 30, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {
@@ -220,8 +233,101 @@ static int mkdirs(const char *sb, const char *const *dirs) {
   return 0;
 }
 
-/* the sandbox at sb: HOME with ~/Music and a sample in it */
-static int sandbox(const char *sb) {
+/* zip's CRC-32 */
+static uint32_t crc32(const uint8_t *p, size_t n) {
+  uint32_t c = 0xffffffffu;
+  for (size_t i = 0; i < n; i++) {
+    c ^= p[i];
+    for (int k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+    }
+  }
+  return ~c;
+}
+
+/* a .dawproject: project.xml and audio/take.wav (the WAV at wav), stored */
+static const char SONG_XML[] =
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    "<Project version=\"1.0\"><Transport><Tempo unit=\"bpm\" value=\"128\"/>"
+    "<TimeSignature numerator=\"4\" denominator=\"4\"/></Transport>"
+    "<Structure><Track id=\"g\" name=\"Synths\" contentType=\"tracks\">"
+    "<Channel id=\"gc\" role=\"master\"/><Track id=\"p\" name=\"Pad\" "
+    "contentType=\"notes\"><Channel id=\"pc\"><Devices><ClapPlugin "
+    "deviceName=\"Pad Synth\" deviceID=\"org.example.pad\" "
+    "deviceRole=\"instrument\"/><Equalizer><Band type=\"lowShelf\">"
+    "<Freq unit=\"hertz\" value=\"120\"/><Gain unit=\"decibel\" "
+    "value=\"-4\"/></Band></Equalizer></Devices></Channel></Track></Track>"
+    "<Track id=\"a\" name=\"Take\" contentType=\"audio\"><Channel id=\"ac\">"
+    "<Volume unit=\"linear\" value=\"0.7\"/></Channel></Track></Structure>"
+    "<Arrangement><Markers><Marker time=\"0\" name=\"Intro\"/>"
+    "<Marker time=\"16\" name=\"Drop\"/></Markers><Lanes timeUnit=\"beats\">"
+    "<Lanes track=\"p\"><Clips><Clip time=\"0\" duration=\"8\"><Notes>"
+    "<Note time=\"0\" duration=\"2\" key=\"60\" vel=\"0.8\"/>"
+    "<Note time=\"2\" duration=\"2\" key=\"64\" vel=\"0.8\"/>"
+    "<Note time=\"4\" duration=\"4\" key=\"67\" vel=\"0.8\"/></Notes>"
+    "</Clip></Clips></Lanes><Lanes track=\"a\"><Clips><Clip time=\"16\" "
+    "duration=\"4\" contentTimeUnit=\"seconds\"><Audio><File "
+    "path=\"audio/take.wav\"/></Audio></Clip></Clips></Lanes></Lanes>"
+    "</Arrangement></Project>\n";
+
+static int put_song(const char *path, const char *wav) {
+  static uint8_t take[44 + 2 * 48000], z[sizeof take + 8192];
+  FILE *f = fopen(wav, "rb");
+  size_t tn = f ? fread(take, 1, sizeof take, f) : 0;
+  if (f) {
+    fclose(f);
+  }
+  const struct {
+    const char *name;
+    const uint8_t *data;
+    size_t n;
+  } m[2] = {{"project.xml", (const uint8_t *)SONG_XML, sizeof SONG_XML - 1},
+            {"audio/take.wav", take, tn}};
+  size_t at = 0, local[2];
+  for (int i = 0; i < 2; i++) {
+    size_t nl = strlen(m[i].name);
+    local[i] = at;
+    uint8_t *h = z + at;
+    memset(h, 0, 30);
+    le32(h, 0x04034b50);
+    le16(h + 4, 20);
+    le32(h + 14, crc32(m[i].data, m[i].n));
+    le32(h + 18, (uint32_t)m[i].n);
+    le32(h + 22, (uint32_t)m[i].n);
+    le16(h + 26, (unsigned)nl);
+    memcpy(h + 30, m[i].name, nl);
+    memcpy(h + 30 + nl, m[i].data, m[i].n);
+    at += 30 + nl + m[i].n;
+  }
+  size_t cd = at;
+  for (int i = 0; i < 2; i++) {
+    size_t nl = strlen(m[i].name);
+    uint8_t *h = z + at;
+    memset(h, 0, 46);
+    le32(h, 0x02014b50);
+    le16(h + 4, 20);
+    le16(h + 6, 20);
+    le32(h + 16, crc32(m[i].data, m[i].n));
+    le32(h + 20, (uint32_t)m[i].n);
+    le32(h + 24, (uint32_t)m[i].n);
+    le16(h + 28, (unsigned)nl);
+    le32(h + 42, (uint32_t)local[i]);
+    memcpy(h + 46, m[i].name, nl);
+    at += 46 + nl;
+  }
+  uint8_t *e = z + at;
+  memset(e, 0, 22);
+  le32(e, 0x06054b50);
+  le16(e + 8, 2);
+  le16(e + 10, 2);
+  le32(e + 12, (uint32_t)(at - cd));
+  le32(e + 16, (uint32_t)cd);
+  return tn ? put_file(path, z, at + 22) : -1;
+}
+
+/* the sandbox at sb: HOME with ~/Music and a sample in it (and, song
+ * set, a .dawproject) */
+static int sandbox(const char *sb, int song) {
   static const char *const dirs[] = {"home", "home/Music", NULL};
   char path[4096];
   snprintf(path, sizeof path, "%s/home/Music/hit.wav", sb);
@@ -230,7 +336,13 @@ static int sandbox(const char *sb) {
   }
   /* a second at 44.1 kHz, fading: an audio clip's, converted */
   snprintf(path, sizeof path, "%s/home/Music/take.wav", sb);
-  return put_wav(path, 44100, 44100, 220.0) != 0 ? -1 : 0;
+  if (put_wav(path, 44100, 44100, 220.0) != 0) {
+    return -1;
+  }
+  /* a .dawproject holding that take */
+  char file[4096];
+  snprintf(file, sizeof file, "%s/home/Music/song.dawproject", sb);
+  return song ? put_song(file, path) : 0;
 }
 
 /* data with every sb replaced by SANDBOX, written to f */
@@ -277,7 +389,7 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
       bin,       song, NULL};
   const char *const without[] = {
       "/bin/sh", "-c", "exec \"$0\" --driver null 2>/dev/null", bin, NULL};
-  if (sandbox(sb) != 0) {
+  if (sandbox(sb, cases[c].steps == import_steps) != 0) {
     fprintf(stderr, "%s: its sandbox failed\n", cases[c].name);
     goto done;
   }
@@ -364,7 +476,9 @@ int main(int argc, char **argv) {
   for (; a < argc; a++) {
     int c = find_case(argv[a]);
     if (c < 0 || n == NCASES) {
-      fprintf(stderr, "%s: no case %s (arrange devices roll starter browser)\n",
+      fprintf(stderr,
+              "%s: no case %s (arrange devices roll starter browser audio "
+              "import)\n",
               argv[0], argv[a]);
       return 2;
     }

@@ -3,7 +3,7 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 11 = ctui-wm session 229)
+## State (2026-10-17, session 12 = ctui-wm session 230)
 
 d3a-d3c committed (session 11: the project file and undo, the
 Arrangement view, the piano roll; HISTORY.md sessions 9 and 10).
@@ -13,15 +13,30 @@ by c-µdsp's new sinc, streamed past a
 head with its slots claimed ahead, the clips' edits, the project file,
 the waveform in the lanes, the clip's gain and fades. ctrl+T now makes
 an audio track, ctrl+shift+T a MIDI one (Ableton's). HISTORY.md
-session 11.
+session 11. d3e built and committed in session 12: `.dawproject` import (README "`.dawproject` import"; HISTORY.md
+session 12), over ctui's promoted XML reader and inflate (vendor/ctui
+d9b9c67).
 
 ## Next
 
-The user tries d3d (commit when asked: c-µdsp's sinc first, pushed,
-then vendor/c-µdsp bumped here with d3d). Then **d3e**, `.dawproject`
-import (ctui-wm's notes/daw.md "d3 planned").
+d3 is done (the user may still try d3e on an FL project through
+flp2bitwig, or a Bitwig export). Next: **d4**, recording
+(ctui-wm's notes/daw.md "Order"), its calls asked first.
 
 ## Open
+
+- `.dawproject` (d3e's leftovers): no export (the user's call: import
+  only); automation, sends and return buses, per-note expressions, clip
+  transpose / formant and a stretch that isn't 1:1 are reported, not
+  played (d5, d6+); tempo ramps are stepped; a looped audio clip plays
+  once; the session view (scenes, clip slots) is dropped; a deflated
+  audio member is inflated whole in memory (the ones seen are stored);
+  the import runs on the UI thread; a project opened from the browser
+  keeps the one it replaced in memory until the screen ends (the
+  realtime side may still hold a plan of it). DawVert's faults
+  (flp2bitwig's to fix): the tempo written 120 (the riddim's is 135),
+  the signature over 0, a negative playStart, the note tracks all routed
+  to the master; an older FL file crashes it on a 24-byte note.
 
 - Audio clips (d3d's leftovers): the import runs on the UI thread (a
   10-minute file converts in ~2.5 s, the screen still meanwhile); the

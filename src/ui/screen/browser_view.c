@@ -38,17 +38,18 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
   daw_screen_put_cut(s, c, 2, 1, where, BROWSER_W - 2, &s->dim);
   int n = daw_screen_browser_rows(rows);
   daw_browser_move(b, 0, n);
-  static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ ", "◆ "};
+  static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ ", "◆ ", "▣ "};
   for (int i = 0; i < n && b->scroll + i < (int)b->n; i++) {
     const DAW_BROWSER_ENTRY *e = &b->e[b->scroll + i];
     int cur = b->scroll + i == b->cursor;
-    const CTUI_CELL *st =
-        cur && s->br_focus             ? &s->sel
-        : cur                          ? &s->accent
-        : e->kind == DAW_BROWSER_AUDIO ? &s->text
-        : e->kind == DAW_BROWSER_SFZ || e->kind == DAW_BROWSER_PRESET
-            ? &s->accent
-            : &s->text;
+    const CTUI_CELL *st = cur && s->br_focus             ? &s->sel
+                          : cur                          ? &s->accent
+                          : e->kind == DAW_BROWSER_AUDIO ? &s->text
+                          : e->kind == DAW_BROWSER_SFZ ||
+                                  e->kind == DAW_BROWSER_PRESET ||
+                                  e->kind == DAW_BROWSER_PROJECT
+                              ? &s->accent
+                              : &s->text;
     if (cur && s->br_focus) {
       daw_screen_fill(s, c, 3 + i, 0, BROWSER_W, " ", st);
     }
@@ -313,6 +314,10 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   }
   if (len > 5 && !strcasecmp(path + len - 5, ".json")) {
     load_preset(s, path);
+    return;
+  }
+  if (daw_dawproject_is(path)) {
+    daw_screen_import(s, path);
     return;
   }
   if (len > 4 && !strcasecmp(path + len - 4, ".sfz")) {

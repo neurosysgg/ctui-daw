@@ -1,0 +1,737 @@
+/* .dawproject import (import/dawproject.h, zip.h; d3e): project.xml into
+ * the model -- the tempo and its changes, groups, the master, the mixer,
+ * the devices and the placeholders, clips nested, looped, cut to their
+ * windows, in beats and in seconds, audio placed by its playStart and its
+ * warps, DawVert's faults survived and everything left counted in the
+ * report -- the zip read (stored, deflated, zip64, a bad CRC, names that
+ * would climb out), and a whole file imported, its audio converted. */
+
+#define _DEFAULT_SOURCE
+
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "core/deflate.h"
+#include "daw_test.h"
+#include "engine/model.h"
+#include "import/dawproject.h"
+#include "import/project.h"
+#include "import/zip.h"
+#include "wav_fixture.h"
+
+#define RATE 48000
+
+static char dir[] = "/tmp/daw-dawproject-XXXXXX";
+
+/* --- the parser alone, its files faked --------------------------------- */
+
+/* every audio file a mono second at the project's rate, named by path */
+static DAW_SAMPLE *fake_sample(void *user, DAW_PROJECT *p, const char *path,
+                               int external, char *err, size_t errlen) {
+  (void)user;
+  (void)external;
+  if (strstr(path, "missing")) {
+    snprintf(err, errlen, "not in the file");
+    return NULL;
+  }
+  for (size_t i = 0; i < p->n_samples; i++) {
+    if (!strcmp(p->samples[i]->path, path)) {
+      return p->samples[i];
+    }
+  }
+  float *x = calloc(RATE, sizeof(float));
+  DAW_SAMPLE *s = daw_sample_add(p, path, x, RATE, RATE, 1);
+  if (s) {
+    s->total = RATE;
+  }
+  return s;
+}
+
+static char *fake_state(void *user, const char *path, int external) {
+  (void)user;
+  (void)external;
+  char *s = malloc(strlen(path) + 7);
+  sprintf(s, "STATE:%s", path);
+  return s;
+}
+
+static const DAW_DP_FILES FAKE = {fake_sample, fake_state, NULL};
+
+static const char *FULL =
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    "<Project version=\"1.0\">\n"
+    " <Application name=\"Test\" version=\"1\"/>\n"
+    " <Transport>\n"
+    "  <Tempo unit=\"bpm\" value=\"150\"/>\n"
+    "  <TimeSignature numerator=\"3\" denominator=\"4\"/>\n"
+    " </Transport>\n"
+    " <Structure>\n"
+    "  <Track id=\"g\" name=\"Drums &amp; Bass\" contentType=\"tracks\">\n"
+    "   <Channel id=\"gc\" role=\"master\" destination=\"mc\">\n"
+    "    <Volume unit=\"decibel\" value=\"-6.0206\"/>\n"
+    "   </Channel>\n"
+    "   <Track id=\"k\" name=\"Kick\" contentType=\"notes\">\n"
+    "    <Channel id=\"kc\" role=\"regular\" destination=\"gc\">\n"
+    "     <Volume unit=\"linear\" value=\"0.5\"/>\n"
+    "     <Pan unit=\"normalized\" value=\"0.25\"/>\n"
+    "     <Mute value=\"true\"/>\n"
+    "     <Devices>\n"
+    "      <Vst3Plugin deviceName=\"Serum 2\" deviceID=\"ABCDEF\" "
+    "deviceVendor=\"Xfer\" deviceRole=\"instrument\">\n"
+    "       <State path=\"plugins/serum.vstpreset\"/>\n"
+    "      </Vst3Plugin>\n"
+    "      <Equalizer>\n"
+    "       <Band type=\"highPass\" order=\"4\"><Freq unit=\"hertz\" "
+    "value=\"40\"/><Q value=\"0.7\"/></Band>\n"
+    "       <Band type=\"bell\"><Freq unit=\"hertz\" value=\"1000\"/>"
+    "<Gain unit=\"decibel\" value=\"-3\"/><Q value=\"2\"/>"
+    "<Enabled value=\"false\"/></Band>\n"
+    "      </Equalizer>\n"
+    "      <Compressor><Threshold unit=\"decibel\" value=\"-20\"/>"
+    "<Ratio unit=\"percent\" value=\"75\"/><Attack unit=\"seconds\" "
+    "value=\"0.01\"/><Release unit=\"seconds\" value=\"0.2\"/>"
+    "<Enabled value=\"false\"/></Compressor>\n"
+    "     </Devices>\n"
+    "    </Channel>\n"
+    "   </Track>\n"
+    "  </Track>\n"
+    "  <Track id=\"a\" name=\"Vox\" contentType=\"audio\">\n"
+    "   <Channel id=\"ac\"><Limiter><Threshold unit=\"decibel\" "
+    "value=\"-1\"/></Limiter><Sends><Send destination=\"x\"/></Sends>"
+    "</Channel>\n"
+    "  </Track>\n"
+    "  <Track id=\"m\" name=\"Master\" contentType=\"audio notes\">\n"
+    "   <Channel id=\"mc\" role=\"master\"><Volume unit=\"linear\" "
+    "value=\"0.8\"/><NoiseGate><Threshold unit=\"decibel\" value=\"-50\"/>"
+    "<Range unit=\"decibel\" value=\"-40\"/></NoiseGate></Channel>\n"
+    "  </Track>\n"
+    " </Structure>\n"
+    " <Arrangement id=\"arr\">\n"
+    "  <TempoAutomation unit=\"bpm\"><RealPoint time=\"8\" value=\"100\" "
+    "interpolation=\"hold\"/></TempoAutomation>\n"
+    "  <Markers><Marker time=\"4\" name=\"Drop\"/><Marker time=\"0\" "
+    "name=\"Intro\"/></Markers>\n"
+    "  <Lanes timeUnit=\"beats\">\n"
+    "   <Lanes track=\"k\">\n"
+    "    <Clips>\n"
+    "     <Clip time=\"4\" duration=\"4\" playStart=\"1\">\n"
+    "      <Notes>\n"
+    "       <Note time=\"0\" duration=\"1\" key=\"36\" vel=\"1\"/>\n"
+    "       <Note time=\"1\" duration=\"0.5\" key=\"38\" vel=\"0.5\"/>\n"
+    "       <Note time=\"4.5\" duration=\"2\" key=\"40\" vel=\"0.25\">"
+    "<Points><Target expression=\"pitchBend\"/><RealPoint time=\"0\" "
+    "value=\"1\"/></Points></Note>\n"
+    "       <Note time=\"6\" duration=\"1\" key=\"41\" vel=\"1\"/>\n"
+    "      </Notes>\n"
+    "     </Clip>\n"
+    "     <Clip time=\"12\" duration=\"5\" loopStart=\"0\" loopEnd=\"2\">\n"
+    "      <Notes><Note time=\"0\" duration=\"1\" key=\"60\" vel=\"1\"/>"
+    "<Note time=\"1.5\" duration=\"1\" key=\"62\" vel=\"1\"/></Notes>\n"
+    "     </Clip>\n"
+    "     <Clip time=\"20\" duration=\"4\">\n"
+    "      <Clips><Clip time=\"1\" duration=\"2\">\n"
+    "       <Notes><Note time=\"0\" duration=\"1\" key=\"50\" vel=\"1\"/>"
+    "<Note time=\"2\" duration=\"1\" key=\"51\" vel=\"1\"/></Notes>\n"
+    "      </Clip></Clips>\n"
+    "     </Clip>\n"
+    "    </Clips>\n"
+    "    <Points><Target parameter=\"kc-vol\"/><RealPoint time=\"0\" "
+    "value=\"0.5\"/></Points>\n"
+    "   </Lanes>\n"
+    "   <Lanes track=\"a\">\n"
+    "    <Clips>\n"
+    "     <Clip time=\"2\" duration=\"2\" playStart=\"0.5\" "
+    "contentTimeUnit=\"seconds\" fadeTimeUnit=\"seconds\" "
+    "fadeInTime=\"0.1\">\n"
+    "      <Lanes>\n"
+    "       <Audio channels=\"1\" sampleRate=\"48000\" duration=\"1\">"
+    "<File path=\"audio/vox.wav\"/></Audio>\n"
+    "       <Points unit=\"linear\"><Target expression=\"gain\"/>"
+    "<RealPoint time=\"0\" value=\"0.5\"/></Points>\n"
+    "      </Lanes>\n"
+    "     </Clip>\n"
+    "     <Clip time=\"6\" duration=\"1\"><Audio><File "
+    "path=\"audio/missing.wav\"/></Audio></Clip>\n"
+    "    </Clips>\n"
+    "   </Lanes>\n"
+    "   <Lanes track=\"m\"><Clips/></Lanes>\n"
+    "  </Lanes>\n"
+    " </Arrangement>\n"
+    " <Scenes><Scene id=\"s1\"/></Scenes>\n"
+    "</Project>\n";
+
+static int near(double a, double b, double eps) { return fabs(a - b) <= eps; }
+
+static float get(const DAW_DEVICE *d, const char *name) {
+  for (uint32_t i = 0; i < d->type->n_params; i++) {
+    if (!strcmp(d->type->params[i].name, name)) {
+      return d->params[i];
+    }
+  }
+  return NAN;
+}
+
+static int note_is(const DAW_CLIP *c, size_t i, int64_t start, int64_t len,
+                   int pitch) {
+  return i < c->n_notes && c->notes[i].start == start &&
+         c->notes[i].length == len && c->notes[i].pitch == pitch;
+}
+
+static void test_full(void) {
+  char err[256], *report = NULL;
+  DAW_PROJECT *p = daw_dawproject_parse(FULL, strlen(FULL), RATE, &FAKE,
+                                        &report, err, sizeof err);
+  DAW_TEST_ASSERT(p && report, "a project parsed (%s)", p ? "" : err);
+  if (!p) {
+    return;
+  }
+  const DAW_TEMPO_MAP *m = &p->tempo;
+  DAW_TEST_ASSERT(m->n == 2 && m->segs[0].beats_per_bar == 3 &&
+                      daw_tempo_map_frame(m, DAW_PPQN) == RATE * 60 / 150 &&
+                      m->segs[1].tick == 8 * DAW_PPQN &&
+                      m->segs[1].beats_per_bar == 3 &&
+                      daw_tempo_map_frame(m, 9 * DAW_PPQN) -
+                              daw_tempo_map_frame(m, 8 * DAW_PPQN) ==
+                          RATE * 60 / 100,
+                  "150 BPM in 3/4, 100 from beat 8 on (its bar kept)");
+  DAW_TEST_ASSERT(p->n_markers == 2 && p->markers[0].tick == 0 &&
+                      !strcmp(p->markers[0].name, "Intro") &&
+                      p->markers[1].tick == 4 * DAW_PPQN &&
+                      !strcmp(p->markers[1].name, "Drop"),
+                  "markers in order");
+
+  DAW_TEST_ASSERT(p->n_tracks == 3, "three tracks, the master apart (%zu)",
+                  p->n_tracks);
+  if (p->n_tracks != 3) {
+    daw_project_free(p);
+    free(report);
+    return;
+  }
+  const DAW_TRACK *g = p->tracks[0], *k = p->tracks[1], *a = p->tracks[2];
+  DAW_TEST_ASSERT(
+      g->kind == DAW_TRACK_GROUP && !strcmp(g->name, "Drums & Bass") &&
+          near(g->chain.mixer.volume, 0.5, 1e-4) && k->kind == DAW_TRACK_MIDI &&
+          k->parent == 0 && a->kind == DAW_TRACK_AUDIO && a->parent == -1,
+      "a group (its name's entity decoded, -6 dB) holding a "
+      "MIDI track; an audio track at the top");
+  DAW_TEST_ASSERT(near(k->chain.mixer.volume, 0.5, 1e-6) &&
+                      near(k->chain.mixer.pan, -0.5, 1e-6) &&
+                      k->chain.mixer.mute,
+                  "linear volume, normalized pan, mute");
+  DAW_TEST_ASSERT(near(p->master.mixer.volume, 0.8, 1e-6) &&
+                      p->master.n_devices == 1 &&
+                      !strcmp(p->master.devices[0]->type->id, "daw.gate") &&
+                      near(get(p->master.devices[0], "threshold"), -50, 1e-4) &&
+                      near(get(p->master.devices[0], "floor"), -40, 1e-4),
+                  "the master: its volume, a NoiseGate as daw.gate");
+
+  DAW_TEST_ASSERT(k->chain.n_devices == 3, "the kick's three devices");
+  if (k->chain.n_devices == 3) {
+    const DAW_DEVICE *pl = k->chain.devices[0], *eq = k->chain.devices[1],
+                     *co = k->chain.devices[2];
+    const DAW_PLUGIN *info = pl->data;
+    DAW_TEST_ASSERT(!strcmp(pl->type->id, "daw.missing_instrument") && info &&
+                        !strcmp(info->format, "vst3") &&
+                        !strcmp(info->name, "Serum 2") &&
+                        !strcmp(info->vendor, "Xfer") &&
+                        !strcmp(info->id, "ABCDEF") && info->state &&
+                        !strcmp(info->state, "STATE:plugins/serum.vstpreset"),
+                    "a VST3 instrument as a placeholder, its state kept");
+    DAW_TEST_ASSERT(
+        !strcmp(eq->type->id, "daw.eq8") && get(eq, "band1 on") == 1 &&
+            get(eq, "band1 shape") == 0 &&
+            near(get(eq, "band1 freq"), 40, 1e-3) && get(eq, "band2 on") == 0 &&
+            get(eq, "band2 shape") == 3 &&
+            near(get(eq, "band2 gain"), -3, 1e-4) &&
+            near(get(eq, "band2 q"), 2, 1e-4) && get(eq, "band3 on") == 0,
+        "an Equalizer as EQ Eight: a 24 dB/oct high pass as a "
+        "48 cut, a bell switched off, the rest off");
+    DAW_TEST_ASSERT(!strcmp(co->type->id, "daw.compressor") && co->bypass &&
+                        near(get(co, "threshold"), -20, 1e-4) &&
+                        near(get(co, "ratio"), 4, 1e-4) &&
+                        near(get(co, "attack"), 10, 1e-3) &&
+                        near(get(co, "release"), 200, 1e-3),
+                    "a Compressor: 75 %% as 4:1, seconds as ms, disabled "
+                    "as bypassed");
+  }
+  DAW_TEST_ASSERT(a->chain.n_devices == 1 &&
+                      !strcmp(a->chain.devices[0]->type->id, "daw.limiter") &&
+                      near(get(a->chain.devices[0], "ceiling"), -1, 1e-4),
+                  "a Limiter's threshold as its ceiling");
+
+  DAW_TEST_ASSERT(k->n_clips == 3, "the kick's three clips (%zu)", k->n_clips);
+  if (k->n_clips == 3) {
+    const DAW_CLIP *c0 = k->clips[0], *c1 = k->clips[1], *c2 = k->clips[2];
+    DAW_TEST_ASSERT(c0->start == 4 * DAW_PPQN && c0->length == 4 * DAW_PPQN &&
+                        c0->n_notes == 2 && note_is(c0, 0, 0, 480, 38) &&
+                        near(c0->notes[0].velocity, 0.5, 1e-6) &&
+                        note_is(c0, 1, 3360, 480, 40),
+                    "playStart 1: the note before it gone, the next at the "
+                    "clip's start, one cut at its end, one past it gone");
+    DAW_TEST_ASSERT(
+        c1->start == 12 * DAW_PPQN && c1->n_notes == 5 &&
+            note_is(c1, 0, 0, 960, 60) && note_is(c1, 1, 1440, 480, 62) &&
+            note_is(c1, 2, 1920, 960, 60) && note_is(c1, 3, 3360, 480, 62) &&
+            note_is(c1, 4, 3840, 960, 60),
+        "a 2-beat loop unrolled over 5 beats, notes cut at the "
+        "loop's end and the clip's");
+    DAW_TEST_ASSERT(c2->start == 20 * DAW_PPQN && c2->length == 4 * DAW_PPQN &&
+                        c2->n_notes == 1 && note_is(c2, 0, 960, 960, 50),
+                    "a clip inside a clip: its notes in the outer one, "
+                    "only those in its own window");
+  }
+  DAW_TEST_ASSERT(a->n_clips == 1, "one audio clip (the missing one isn't)");
+  if (a->n_clips == 1) {
+    const DAW_CLIP *c = a->clips[0];
+    /* 150 BPM: 20 frames a tick; playStart 0.5 s = 24000 frames */
+    DAW_TEST_ASSERT(c->sample && c->start == 2 * DAW_PPQN &&
+                        c->length == 3120 - 1920 && c->offset == 24000 &&
+                        near(c->gain, -6.0206, 1e-3) && c->fade_in == 4800,
+                    "audio in seconds: from its playStart, cut at its "
+                    "file's end, its gain and fade");
+  }
+  DAW_TEST_ASSERT(p->length == 24 * DAW_PPQN, "the song to its last clip");
+  const char *want[] = {"sends: not imported",
+                        "Kick: automation (kc-vol): not imported",
+                        "per-note expressions (pitchBend): not imported",
+                        "audio/missing.wav: not in the file",
+                        "scenes (the session view): not imported",
+                        "vst3 plugins: kept as placeholders"};
+  for (size_t i = 0; i < sizeof want / sizeof *want; i++) {
+    DAW_TEST_ASSERT(strstr(report, want[i]), "reported: %s", want[i]);
+  }
+  DAW_TEST_ASSERT(!strstr(report, "master"),
+                  "the master's empty lanes aren't reported");
+  daw_project_free(p);
+  free(report);
+}
+
+/* DawVert's (flp2bitwig's) output: a signature over 0, a clip playing
+ * from before its content, a stretched clip, one millions of beats long,
+ * an unnamed track */
+static const char *DAWVERT =
+    "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/>"
+    "<TimeSignature denominator=\"0\" numerator=\"4\"/></Transport>"
+    "<Structure><Track contentType=\"audio\" id=\"t\"><Channel "
+    "role=\"regular\" destination=\"masterchannel\" id=\"tc\"/></Track>"
+    "</Structure><Arrangement><Lanes timeUnit=\"beats\"><Lanes track=\"t\">"
+    "<Clips><Clip time=\"8\" duration=\"2\" playStart=\"-9831.25\">"
+    "<Clips><Clip time=\"0\" duration=\"5898752.0\" contentTimeUnit=\"beats\">"
+    "<Lanes><Warps contentTimeUnit=\"seconds\" timeUnit=\"beats\">"
+    "<Audio><File path=\"audio/cowbell.wav\"/></Audio>"
+    "<Warp time=\"0\" contentTime=\"0\"/><Warp time=\"5898752.0\" "
+    "contentTime=\"0.6\"/></Warps></Lanes></Clip></Clips></Clip></Clips>"
+    "</Lanes></Lanes></Arrangement></Project>";
+
+static void test_dawvert(void) {
+  char err[256], *report = NULL;
+  DAW_PROJECT *p = daw_dawproject_parse(DAWVERT, strlen(DAWVERT), RATE, &FAKE,
+                                        &report, err, sizeof err);
+  DAW_TEST_ASSERT(p && p->n_tracks == 1 && p->tempo.segs[0].beats_per_bar == 4,
+                  "DawVert's output read; /0 as /4");
+  if (!p) {
+    return;
+  }
+  const DAW_TRACK *t = p->tracks[0];
+  DAW_TEST_ASSERT(!strcmp(t->name, "Audio 1"), "an unnamed track numbered");
+  /* 120 BPM: 25 frames a tick; the file is a second = 1920 ticks, but the
+   * outer window is 2 beats */
+  DAW_TEST_ASSERT(t->n_clips == 1 && t->clips[0]->start == 8 * DAW_PPQN &&
+                      t->clips[0]->length == 2 * DAW_PPQN &&
+                      t->clips[0]->offset == 0,
+                  "a negative playStart from the content's start; the "
+                  "stretch played at the file's own speed in the window");
+  DAW_TEST_ASSERT(strstr(report, "over 0: taken as /4") &&
+                      strstr(report, "from before their content") &&
+                      strstr(report, "stretched (warped) audio"),
+                  "all three reported");
+  daw_project_free(p);
+  free(report);
+}
+
+static void test_odd(void) {
+  char err[256], *report = NULL;
+  DAW_TEST_ASSERT(
+      !daw_dawproject_parse("", 0, RATE, NULL, &report, err, sizeof err) &&
+          !report,
+      "nothing: refused (%s)", err);
+  DAW_TEST_ASSERT(!daw_dawproject_parse("<foo/>", 6, RATE, NULL, &report, err,
+                                        sizeof err) &&
+                      strstr(err, "not a DAWproject"),
+                  "another root: refused");
+  /* deeper than the tree keeps, unclosed, garbage between */
+  size_t n = 4000 * 7 + 64;
+  char *deep = malloc(n);
+  size_t at = (size_t)sprintf(deep, "<Project><Structure>");
+  for (int i = 0; i < 4000; i++) {
+    at += (size_t)sprintf(deep + at, "<Track");
+    at += (size_t)sprintf(deep + at, ">");
+  }
+  DAW_PROJECT *p =
+      daw_dawproject_parse(deep, at, RATE, NULL, &report, err, sizeof err);
+  DAW_TEST_ASSERT(p != NULL, "4000 nested tracks, unclosed: read as deep "
+                             "as the tree goes");
+  daw_project_free(p);
+  free(report);
+  free(deep);
+
+  /* the fuzzer's: numbers past what an int or a frame count holds */
+  const char *huge =
+      "<Project><Structure><Track id=\"t\" contentType=\"audio\"><Channel>"
+      "<Equalizer><Band type=\"highPass\" order=\"4.8e60\"/></Equalizer>"
+      "</Channel></Track></Structure><Arrangement><Lanes><Lanes track=\"t\">"
+      "<Clips><Clip time=\"1e300\" duration=\"1e300\" playStart=\"1e300\" "
+      "contentTimeUnit=\"seconds\" fadeTimeUnit=\"seconds\" "
+      "fadeInTime=\"1e300\" loopStart=\"0\" loopEnd=\"1e300\"><Warps "
+      "contentTimeUnit=\"seconds\"><Warp time=\"-1e300\" "
+      "contentTime=\"1e300\"/><Audio><File path=\"a.wav\"/></Audio></Warps>"
+      "</Clip></Clips></Lanes></Lanes></Arrangement></Project>";
+  p = daw_dawproject_parse(huge, strlen(huge), RATE, &FAKE, &report, err,
+                           sizeof err);
+  DAW_TEST_ASSERT(p && p->n_tracks == 1 && p->tracks[0]->chain.n_devices == 1,
+                  "numbers past an int's or a frame count's: clamped, read");
+  daw_project_free(p);
+  free(report);
+
+  const char *sec =
+      "<Project><Transport><Tempo value=\"60\"/></Transport><Structure>"
+      "<Track id=\"t\" contentType=\"notes\" name=\"M\"/></Structure>"
+      "<Arrangement><Lanes timeUnit=\"seconds\"><Lanes track=\"t\">"
+      "<Clips><Clip time=\"2\" duration=\"1\"><Notes><Note time=\"0.5\" "
+      "duration=\"0.25\" key=\"60\" vel=\"0.7\"/></Notes></Clip></Clips>"
+      "<Notes><Note time=\"10\" duration=\"1\" key=\"61\"/></Notes>"
+      "</Lanes></Lanes></Arrangement></Project>";
+  p = daw_dawproject_parse(sec, strlen(sec), RATE, NULL, &report, err,
+                           sizeof err);
+  DAW_TEST_ASSERT(p && p->n_tracks == 1 && p->tracks[0]->n_clips == 2 &&
+                      p->tracks[0]->clips[0]->start == 2 * DAW_PPQN &&
+                      p->tracks[0]->clips[0]->length == DAW_PPQN &&
+                      note_is(p->tracks[0]->clips[0], 0, 480, 240, 60) &&
+                      p->tracks[0]->clips[1]->start == 10 * DAW_PPQN &&
+                      note_is(p->tracks[0]->clips[1], 0, 0, 960, 61),
+                  "seconds at 60 BPM (a beat a second); notes bare on a "
+                  "lane as a clip of their own");
+  daw_project_free(p);
+  free(report);
+}
+
+/* --- the zip ------------------------------------------------------------ */
+
+typedef struct {
+  const char *name;
+  const unsigned char *data;
+  size_t len;
+  int deflate;
+} MEMBER;
+
+static void put16(unsigned char **p, unsigned v) {
+  (*p)[0] = (unsigned char)v;
+  (*p)[1] = (unsigned char)(v >> 8);
+  *p += 2;
+}
+
+static void put32(unsigned char **p, uint32_t v) {
+  put16(p, v & 0xffff);
+  put16(p, v >> 16);
+}
+
+static void put64(unsigned char **p, uint64_t v) {
+  put32(p, (uint32_t)v);
+  put32(p, (uint32_t)(v >> 32));
+}
+
+/* a zip of the members (zip64: every size and offset in the extra
+ * fields, the end in zip64's records), a comment after; written to path */
+static int zip_write(const char *path, const MEMBER *m, size_t n, int zip64,
+                     const char *comment) {
+  size_t cap = 1 << 20;
+  unsigned char *buf = malloc(cap), *p = buf;
+  uint64_t offs[16];
+  unsigned char *comp[16];
+  size_t clen[16];
+  for (size_t i = 0; i < n; i++) {
+    comp[i] = (unsigned char *)m[i].data;
+    clen[i] = m[i].len;
+    if (m[i].deflate) {
+      size_t z;
+      unsigned char *c = ctui_deflate_compress(m[i].data, m[i].len, &z);
+      comp[i] = malloc(z - 6);
+      memcpy(comp[i], c + 2, z - 6); /* the raw stream: no zlib frame */
+      clen[i] = z - 6;
+      free(c);
+    }
+    offs[i] = (uint64_t)(p - buf);
+    put32(&p, 0x04034b50);
+    put16(&p, 20);
+    put16(&p, 0);
+    put16(&p, m[i].deflate ? 8 : 0);
+    put32(&p, 0);
+    put32(&p, daw_crc32(0, m[i].data, m[i].len));
+    put32(&p, zip64 ? 0xffffffffu : (uint32_t)clen[i]);
+    put32(&p, zip64 ? 0xffffffffu : (uint32_t)m[i].len);
+    put16(&p, (unsigned)strlen(m[i].name));
+    put16(&p, 0);
+    memcpy(p, m[i].name, strlen(m[i].name));
+    p += strlen(m[i].name);
+    memcpy(p, comp[i], clen[i]);
+    p += clen[i];
+  }
+  uint64_t cd = (uint64_t)(p - buf);
+  for (size_t i = 0; i < n; i++) {
+    put32(&p, 0x02014b50);
+    put16(&p, 20);
+    put16(&p, 20);
+    put16(&p, 0);
+    put16(&p, m[i].deflate ? 8 : 0);
+    put32(&p, 0);
+    put32(&p, daw_crc32(0, m[i].data, m[i].len));
+    put32(&p, zip64 ? 0xffffffffu : (uint32_t)clen[i]);
+    put32(&p, zip64 ? 0xffffffffu : (uint32_t)m[i].len);
+    put16(&p, (unsigned)strlen(m[i].name));
+    put16(&p, zip64 ? 28 : 0);
+    put16(&p, 0);
+    put16(&p, 0);
+    put16(&p, 0);
+    put32(&p, 0);
+    put32(&p, zip64 ? 0xffffffffu : (uint32_t)offs[i]);
+    memcpy(p, m[i].name, strlen(m[i].name));
+    p += strlen(m[i].name);
+    if (zip64) {
+      put16(&p, 1);
+      put16(&p, 24);
+      put64(&p, m[i].len);
+      put64(&p, clen[i]);
+      put64(&p, offs[i]);
+    }
+    if (m[i].deflate) {
+      free(comp[i]);
+    }
+  }
+  uint64_t cd_len = (uint64_t)(p - buf) - cd;
+  if (zip64) {
+    uint64_t rec = (uint64_t)(p - buf);
+    put32(&p, 0x06064b50);
+    put64(&p, 44);
+    put16(&p, 45);
+    put16(&p, 45);
+    put32(&p, 0);
+    put32(&p, 0);
+    put64(&p, n);
+    put64(&p, n);
+    put64(&p, cd_len);
+    put64(&p, cd);
+    put32(&p, 0x07064b50);
+    put32(&p, 0);
+    put64(&p, rec);
+    put32(&p, 1);
+  }
+  put32(&p, 0x06054b50);
+  put16(&p, 0);
+  put16(&p, 0);
+  put16(&p, zip64 ? 0xffff : (unsigned)n);
+  put16(&p, zip64 ? 0xffff : (unsigned)n);
+  put32(&p, zip64 ? 0xffffffffu : (uint32_t)cd_len);
+  put32(&p, zip64 ? 0xffffffffu : (uint32_t)cd);
+  put16(&p, (unsigned)strlen(comment));
+  memcpy(p, comment, strlen(comment));
+  p += strlen(comment);
+  FILE *f = fopen(path, "wb");
+  int ok = f && fwrite(buf, 1, (size_t)(p - buf), f) == (size_t)(p - buf);
+  if (f) {
+    fclose(f);
+  }
+  free(buf);
+  return ok;
+}
+
+static char *file_bytes(const char *path, size_t *n) {
+  FILE *f = fopen(path, "rb");
+  if (!f) {
+    return NULL;
+  }
+  fseek(f, 0, SEEK_END);
+  long len = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  char *b = malloc((size_t)len + 1);
+  *n = fread(b, 1, (size_t)len, f);
+  fclose(f);
+  return b;
+}
+
+static void test_zip(void) {
+  unsigned char text[5000];
+  for (size_t i = 0; i < sizeof text; i++) {
+    text[i] = (unsigned char)("<Note key=\"60\"/>\n"[i % 17]);
+  }
+  const unsigned char raw[] = "stored bytes";
+  MEMBER m[] = {{"a/stored.txt", raw, sizeof raw - 1, 0},
+                {"deflated.xml", text, sizeof text, 1}};
+  for (int z64 = 0; z64 < 2; z64++) {
+    char path[512], err[256];
+    snprintf(path, sizeof path, "%s/t%d.zip", dir, z64);
+    zip_write(path, m, 2, z64, z64 ? "" : "a comment");
+    DAW_ZIP zip;
+    int ok = daw_zip_open(&zip, path, err, sizeof err);
+    DAW_TEST_ASSERT(ok && zip.n == 2 && !strcmp(zip.e[0].name, "a/stored.txt"),
+                    "%s: its directory (%s)", z64 ? "zip64" : "a zip",
+                    ok ? "" : err);
+    if (!ok) {
+      continue;
+    }
+    size_t n;
+    char *s = daw_zip_read(&zip, daw_zip_find(&zip, "a/stored.txt"), 100, &n,
+                           err, sizeof err);
+    char *d = daw_zip_read(&zip, daw_zip_find(&zip, "deflated.xml"), 1 << 20,
+                           &n, err, sizeof err);
+    DAW_TEST_ASSERT(s && !strcmp(s, "stored bytes") && d && n == sizeof text &&
+                        !memcmp(d, text, n),
+                    "a stored member and a deflated one read");
+    free(s);
+    free(d);
+    DAW_TEST_ASSERT(!daw_zip_read(&zip, daw_zip_find(&zip, "deflated.xml"), 100,
+                                  &n, err, sizeof err) &&
+                        strstr(err, "too big"),
+                    "past the most asked for: refused");
+    char out[600];
+    snprintf(out, sizeof out, "%s/out.xml", dir);
+    size_t got;
+    char *back = NULL;
+    DAW_TEST_ASSERT(daw_zip_extract(&zip, daw_zip_find(&zip, "deflated.xml"),
+                                    out, err, sizeof err) &&
+                        (back = file_bytes(out, &got)) && got == sizeof text &&
+                        !memcmp(back, text, got),
+                    "extracted to a file");
+    free(back);
+    daw_zip_close(&zip);
+  }
+
+  /* a byte of a stored member changed: its CRC fails */
+  char path[512], err[256];
+  snprintf(path, sizeof path, "%s/t0.zip", dir);
+  size_t len;
+  char *bytes = file_bytes(path, &len);
+  char *hit = memmem(bytes, len, "stored bytes", 12);
+  hit[0] = 'S';
+  FILE *f = fopen(path, "wb");
+  fwrite(bytes, 1, len, f);
+  fclose(f);
+  DAW_ZIP zip;
+  size_t n;
+  DAW_TEST_ASSERT(
+      daw_zip_open(&zip, path, err, sizeof err) &&
+          !daw_zip_read(&zip, &zip.e[0], 100, &n, err, sizeof err) &&
+          strstr(err, "CRC"),
+      "a changed byte: its CRC doesn't match");
+  daw_zip_close(&zip);
+  /* cut short: no end record */
+  f = fopen(path, "wb");
+  fwrite(bytes, 1, len - 30, f);
+  fclose(f);
+  DAW_TEST_ASSERT(!daw_zip_open(&zip, path, err, sizeof err) &&
+                      strstr(err, "not a zip"),
+                  "a zip cut short: refused");
+  free(bytes);
+}
+
+/* --- a whole file ------------------------------------------------------- */
+
+static const char *SMALL =
+    "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/></Transport>"
+    "<Structure><Track id=\"a\" name=\"Vox\" contentType=\"audio\"><Channel>"
+    "<ClapPlugin deviceName=\"Verb\" deviceID=\"com.x.verb\"><State "
+    "path=\"plugins/verb.clap-preset\"/></ClapPlugin></Channel></Track>"
+    "</Structure><Arrangement><Lanes><Lanes track=\"a\"><Clips>"
+    "<Clip time=\"0\" duration=\"4\" contentTimeUnit=\"seconds\">"
+    "<Audio><File path=\"audio/tone.wav\"/></Audio></Clip>"
+    "<Clip time=\"4\" duration=\"1\"><Audio><File path=\"../escape.wav\"/>"
+    "</Audio></Clip></Clips></Lanes></Lanes></Arrangement></Project>";
+
+static void test_import(void) {
+  char wav[512], zip[512], work[512], cache[512], err[256], *report = NULL;
+  snprintf(wav, sizeof wav, "%s/tone.wav", dir);
+  fx_wav(wav, 44100, 44100, 440, 0.5, -1);
+  size_t wlen;
+  char *w = file_bytes(wav, &wlen);
+  const unsigned char state[] = "a plugin's state";
+  MEMBER m[] = {
+      {"project.xml", (const unsigned char *)SMALL, strlen(SMALL), 1},
+      {"audio/tone.wav", (const unsigned char *)w, wlen, 0},
+      {"plugins/verb.clap-preset", state, sizeof state - 1, 0},
+      {"../escape.wav", (const unsigned char *)w, wlen, 0},
+  };
+  snprintf(zip, sizeof zip, "%s/song.dawproject", dir);
+  zip_write(zip, m, 4, 0, "");
+  free(w);
+  snprintf(work, sizeof work, "%s/work", dir);
+  snprintf(cache, sizeof cache, "%s/cache", dir);
+  DAW_TEST_ASSERT(daw_dawproject_is(zip) && !daw_dawproject_is(wav),
+                  "known by its extension");
+  for (int pass = 0; pass < 2; pass++) {
+    DAW_PROJECT *p = daw_dawproject_import(zip, RATE, work, cache, 0, &report,
+                                           err, sizeof err);
+    DAW_TEST_ASSERT(p && p->n_tracks == 1 && p->tracks[0]->n_clips == 1,
+                    "%s: imported (%s)", pass ? "again" : "a .dawproject",
+                    p ? "" : err);
+    if (!p) {
+      continue;
+    }
+    const DAW_CLIP *c = p->tracks[0]->clips[0];
+    /* a second at 44.1 kHz, at 48 kHz: 48000 frames, 1920 ticks */
+    DAW_TEST_ASSERT(c->sample && c->sample->total == RATE &&
+                        c->sample->rate == RATE && c->length == 1920 &&
+                        strstr(c->sample->path, cache) == c->sample->path,
+                    "its audio converted into the cache, the clip cut at "
+                    "the file's end");
+    const DAW_PLUGIN *pl = p->tracks[0]->chain.n_devices
+                               ? p->tracks[0]->chain.devices[0]->data
+                               : NULL;
+    size_t n;
+    char *st = pl && pl->state ? file_bytes(pl->state, &n) : NULL;
+    DAW_TEST_ASSERT(pl && !strcmp(pl->format, "clap") && st && n == 16 &&
+                        !memcmp(st, state, n),
+                    "a CLAP plugin's state extracted");
+    free(st);
+    DAW_TEST_ASSERT(strstr(report, "../escape.wav: an odd name") != NULL,
+                    "a member climbing out of the folder isn't extracted");
+    char proj[600], again_err[256], warn[512] = "";
+    snprintf(proj, sizeof proj, "%s/proj%d", dir, pass);
+    DAW_TEST_ASSERT(daw_project_save(p, proj, err, sizeof err),
+                    "saved as a project folder");
+    DAW_PROJECT *q = daw_project_load(proj, 0, again_err, sizeof again_err,
+                                      warn, sizeof warn);
+    const DAW_PLUGIN *ql = q && q->n_tracks && q->tracks[0]->chain.n_devices
+                               ? q->tracks[0]->chain.devices[0]->data
+                               : NULL;
+    DAW_TEST_ASSERT(ql && !strcmp(ql->name, "Verb") &&
+                        !strcmp(ql->id, "com.x.verb") && ql->state &&
+                        strstr(ql->state, "/plugins/verb.clap-preset") &&
+                        q->tracks[0]->n_clips == 1,
+                    "loaded back: the placeholder's plugin and its state "
+                    "in the folder's plugins/");
+    daw_project_free(q);
+    daw_project_free(p);
+    free(report);
+  }
+}
+
+int main(void) {
+  if (!mkdtemp(dir)) {
+    return 1;
+  }
+  test_full();
+  test_dawvert();
+  test_odd();
+  test_zip();
+  test_import();
+  char cmd[600];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+  if (system(cmd) != 0) {
+    return 1;
+  }
+  return daw_test_summary();
+}

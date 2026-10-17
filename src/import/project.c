@@ -9,8 +9,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "devjson.h"
 #include "audio_clip.h"
+#include "devjson.h"
 #include "files.h"
 #include "io/wav.h"
 
@@ -18,6 +18,7 @@
 #define VERSION 1
 #define FILE_NAME "project.json"
 #define SAMPLES "samples"
+#define PLUGINS "plugins" /* a placeholder's state file (d3e) */
 /* the most a project's text may be: ~400k notes */
 #define MAX_TEXT (64u << 20)
 
@@ -29,6 +30,11 @@ static const char *const TAPS[] = {[DAW_TAP_POST_FX] = "post-fx",
 
 static int is_voice(const DAW_DEVICE_TYPE *t) {
   return !strcmp(t->id, "utrk.voice");
+}
+
+static int is_missing(const DAW_DEVICE_TYPE *t) {
+  return !strcmp(t->id, "daw.missing") ||
+         !strcmp(t->id, "daw.missing_instrument");
 }
 
 static void indent(CTUI_BUF *b, int depth) {
@@ -82,7 +88,7 @@ static void numbered(char *out, size_t cap, const char *name, int n) {
 /* a single file the project plays, in the folder's samples/: copied
  * there once a save (a file of the same name and other bytes there
  * already: "-2", "-3", ...); the path it's written as */
-static const char *collect(WRITER *w, const char *src) {
+static const char *collect_in(WRITER *w, const char *src, const char *sub) {
   if (!w->dir || w->failed) {
     return src;
   }
@@ -98,7 +104,7 @@ static const char *collect(WRITER *w, const char *src) {
   const char *base = strrchr(src, '/');
   base = base ? base + 1 : src;
   char folder[4096], rel[1024], dst[4096 + 1024];
-  snprintf(folder, sizeof folder, "%s/%s", w->dir, SAMPLES);
+  snprintf(folder, sizeof folder, "%s/%s", w->dir, sub);
   if (!daw_file_mkdirs(folder)) {
     snprintf(w->err, w->errlen, "%s: %s", folder, strerror(errno));
     w->failed = 1;
@@ -107,7 +113,7 @@ static const char *collect(WRITER *w, const char *src) {
   for (int n = 1;; n++) {
     char name[512];
     numbered(name, sizeof name, base, n);
-    snprintf(rel, sizeof rel, "%s/%s", SAMPLES, name);
+    snprintf(rel, sizeof rel, "%s/%s", sub, name);
     snprintf(dst, sizeof dst, "%s/%s", w->dir, rel);
     struct stat st;
     if (stat(dst, &st)) {
@@ -144,6 +150,10 @@ static const char *collect(WRITER *w, const char *src) {
   }
   w->n_copied++;
   return c->rel;
+}
+
+static const char *collect(WRITER *w, const char *src) {
+  return collect_in(w, src, SAMPLES);
 }
 
 static const char *path_out(DAW_DEVJSON *j, const DAW_KEYMAP *k, char *buf,
@@ -210,6 +220,24 @@ static void extra(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d, int in) {
     ctui_buf_printf(b, "\"sample\": ");
     ctui_json_quote(b, collect(w, s->path));
   }
+  const DAW_PLUGIN *pl = is_missing(d->type) ? d->data : NULL;
+  if (pl) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"plugin\": {\"format\": ");
+    ctui_json_quote(b, pl->format);
+    ctui_buf_printf(b, ", \"name\": ");
+    ctui_json_quote(b, pl->name);
+    ctui_buf_printf(b, ", \"vendor\": ");
+    ctui_json_quote(b, pl->vendor);
+    ctui_buf_printf(b, ", \"id\": ");
+    ctui_json_quote(b, pl->id);
+    if (pl->state) {
+      ctui_buf_printf(b, ", \"state\": ");
+      ctui_json_quote(b, collect_in(w, pl->state, PLUGINS));
+    }
+    ctui_buf_printf(b, "}");
+  }
   int any = 0;
   for (uint32_t bus = 0; bus < DAW_MAX_BUSES; bus++) {
     const DAW_ROUTE *r = &d->input[bus];
@@ -243,8 +271,7 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
     ctui_json_quote(b, collect(w, c->sample->path));
     ctui_buf_printf(b, ", \"offset\": %" PRId64 ", \"gain\": ", c->offset);
     daw_devjson_number(b, c->gain);
-    ctui_buf_printf(b,
-                    ", \"fade_in\": %" PRId64 ", \"fade_out\": %" PRId64 "}",
+    ctui_buf_printf(b, ", \"fade_in\": %" PRId64 ", \"fade_out\": %" PRId64 "}",
                     c->fade_in, c->fade_out);
     return;
   }
@@ -272,8 +299,7 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
                   t->kind == DAW_TRACK_GROUP   ? "group"
                   : t->kind == DAW_TRACK_AUDIO ? "audio"
                                                : "midi",
-                  t->parent,
-                  t->folded ? " \"folded\": true," : "");
+                  t->parent, t->folded ? " \"folded\": true," : "");
   indent(b, in + 1);
   ctui_buf_printf(b, "\"chain\": ");
   daw_devjson_chain(&w->j, b, &t->chain, in + 1);
@@ -333,7 +359,19 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
                     s->tick, s->rate.num, s->rate.den, s->beats_per_bar,
                     i + 1 < p->tempo.n ? "," : "");
   }
-  ctui_buf_printf(&b, "\n  ],\n  \"tracks\": [");
+  ctui_buf_printf(&b, "\n  ],");
+  if (p->n_markers) {
+    ctui_buf_printf(&b, "\n  \"markers\": [");
+    for (size_t i = 0; i < p->n_markers; i++) {
+      indent(&b, 2);
+      ctui_buf_printf(&b,
+                      "{\"tick\": %" PRId64 ", \"name\": ", p->markers[i].tick);
+      ctui_json_quote(&b, p->markers[i].name);
+      ctui_buf_printf(&b, "}%s", i + 1 < p->n_markers ? "," : "");
+    }
+    ctui_buf_printf(&b, "\n  ],");
+  }
+  ctui_buf_printf(&b, "\n  \"tracks\": [");
   for (size_t i = 0; i < p->n_tracks; i++) {
     indent(&b, 2);
     track(&w, &b, p->tracks[i], 2);
@@ -451,6 +489,22 @@ static int built(DAW_DEVJSON *j, DAW_DEVICE *d, const CTUI_JSON *v) {
   if (sample[0] && is_voice(d->type)) {
     d->data = voice_sample(r, sample);
   }
+  const CTUI_JSON *pv = ctui_json_get(v, "plugin");
+  if (pv && is_missing(d->type)) {
+    DAW_PLUGIN *pl =
+        daw_plugin_add(j->p, ctui_json_str(ctui_json_get(pv, "format"), ""),
+                       ctui_json_str(ctui_json_get(pv, "name"), ""),
+                       ctui_json_str(ctui_json_get(pv, "vendor"), ""),
+                       ctui_json_str(ctui_json_get(pv, "id"), ""));
+    const char *st = ctui_json_str(ctui_json_get(pv, "state"), "");
+    char buf[4096];
+    const char *path = st[0] ? path_in(j, st, buf, sizeof buf) : NULL;
+    if (!pl || (path && !(pl->state = strdup(path)))) {
+      snprintf(j->err, j->errlen, "out of memory");
+      return 0;
+    }
+    d->data = pl;
+  }
   const CTUI_JSON *inputs = ctui_json_get(v, "inputs");
   if (inputs && inputs->type == CTUI_JSON_ARRAY) {
     if (!grow(&r->inputs, &r->cap_inputs, r->n_inputs, sizeof(*r->inputs))) {
@@ -465,6 +519,23 @@ static int built(DAW_DEVJSON *j, DAW_DEVICE *d, const CTUI_JSON *v) {
 static void *fail(READER *r, const char *fmt, const char *what) {
   snprintf(r->j.err, r->j.errlen, fmt, what);
   return NULL;
+}
+
+static int read_markers(READER *r, const CTUI_JSON *v) {
+  if (!v || v->type != CTUI_JSON_ARRAY) {
+    return 1;
+  }
+  for (int i = 0; i < v->count; i++) {
+    const CTUI_JSON *m = &v->items[i];
+    int64_t tick = ctui_json_llong(ctui_json_get(m, "tick"), -1);
+    if (tick >= 0 &&
+        !daw_marker_add(r->j.p, tick,
+                        ctui_json_str(ctui_json_get(m, "name"), ""))) {
+      snprintf(r->j.err, r->j.errlen, "out of memory");
+      return 0;
+    }
+  }
+  return 1;
 }
 
 static int read_tempo(READER *r, const CTUI_JSON *v) {
@@ -576,12 +647,12 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
     const CTUI_JSON *tv = &v->items[i];
     const char *kind = ctui_json_str(ctui_json_get(tv, "kind"), "midi");
     int parent = ctui_json_int(ctui_json_get(tv, "parent"), -1);
-    DAW_TRACK *t = daw_track_add(
-        p, ctui_json_str(ctui_json_get(tv, "name"), ""),
-        !strcmp(kind, "group")   ? DAW_TRACK_GROUP
-        : !strcmp(kind, "audio") ? DAW_TRACK_AUDIO
-                                 : DAW_TRACK_MIDI,
-        parent >= 0 && parent < i ? parent : -1);
+    DAW_TRACK *t =
+        daw_track_add(p, ctui_json_str(ctui_json_get(tv, "name"), ""),
+                      !strcmp(kind, "group")   ? DAW_TRACK_GROUP
+                      : !strcmp(kind, "audio") ? DAW_TRACK_AUDIO
+                                               : DAW_TRACK_MIDI,
+                      parent >= 0 && parent < i ? parent : -1);
     if (!t) {
       fail(r, "track %s: its group isn't one before it",
            ctui_json_str(ctui_json_get(tv, "name"), ""));
@@ -707,7 +778,8 @@ DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,
     ok = read_tempo(&r, ctui_json_get(root, "tempo")) &&
          read_tracks(&r, ctui_json_get(root, "tracks")) &&
          (!master || daw_devjson_chain_fields(&r.j, &p->master, master, 0)) &&
-         read_learn(&r, ctui_json_get(root, "learn"));
+         read_learn(&r, ctui_json_get(root, "learn")) &&
+         read_markers(&r, ctui_json_get(root, "markers"));
   } else {
     snprintf(err, errlen, "out of memory");
   }

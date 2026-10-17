@@ -5,7 +5,7 @@
 
 Runs build/bin/screens (tools/screens.c: a sandbox, the text tier, the
 null driver, a scripted key run on vendor/ctui's pty harness) once per
-CASE (arrange, devices, roll, starter, browser, audio; default all) against two
+CASE (arrange, devices, roll, starter, browser, audio, import; default all) against two
 builds of ctui-daw and diffs what
 they showed, text and styles: REV's (default HEAD, built in a worktree
 of its own, build/screens/wt/, kept between runs so only what changed
@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, "build", "screens")
 WT = os.path.join(WORK, "wt")
 RUNNER = os.path.join(ROOT, "build", "bin", "screens")
-CASES = ["arrange", "devices", "roll", "starter", "browser", "audio"]
+CASES = ["arrange", "devices", "roll", "starter", "browser", "audio", "import"]
 
 
 def git(*argv, cwd=ROOT, check=True):

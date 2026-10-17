@@ -88,7 +88,9 @@ test`.
 `make test`, `make SAN=1 test` and `make TSAN=1 test` before calling
 anything done; a change to the SFZ parser gets a few minutes of `make
 fuzz-sfz` (tools/fuzz/sfz-fuzz on a corpus copied from
-tools/fuzz/seeds/sfz/, -timeout=2: a hang is a bug too); a change
+tools/fuzz/seeds/sfz/, -timeout=2: a hang is a bug too), a change to
+the .dawproject import (dawproject.c, zip.c) the same of `make
+fuzz-dawproject` (seeds in tools/fuzz/seeds/dawproject/); a change
 to rendering also under AVX2 and clang (above); a change to the
 PipeWire driver `make test-pw` (a PipeWire of its own:
 never the desktop's -- `ctui-daw play` against the real one makes

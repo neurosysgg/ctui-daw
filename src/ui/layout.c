@@ -13,7 +13,8 @@ static int visible(const DAW_DEVICE *d) {
 
 static int title_w(const DAW_DEVICE *d) {
   /* "┌● Name ┐": the frame, the switch, the name with a space each side */
-  return (int)strlen(d->type->name) + 6;
+  char buf[300];
+  return (int)strlen(daw_device_title(d, buf, sizeof buf)) + 6;
 }
 
 /* the knob slots of d's own parameters from (row, col) in rows rows, as
@@ -336,7 +337,9 @@ int daw_ui_effects(const DAW_DEVICE_TYPE **out, int cap) {
   int n = 0;
   for (size_t i = 0; daw_device_type_at(i) && n < cap; i++) {
     const DAW_DEVICE_TYPE *t = daw_device_type_at(i);
-    if (t->role == DAW_ROLE_EFFECT || strcmp(t->id, DAW_EFFECT_RACK) == 0) {
+    /* not a placeholder: those only come in with a project (d3e) */
+    if ((t->role == DAW_ROLE_EFFECT && strcmp(t->id, "daw.missing") != 0) ||
+        strcmp(t->id, DAW_EFFECT_RACK) == 0) {
       out[n++] = t;
     }
   }

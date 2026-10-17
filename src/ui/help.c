@@ -115,6 +115,7 @@ static const ITEM BROWSER[] = {
     {"Enter → ←", "Open a folder; up (also Backspace)"},
     {"Enter", "Load: a clip, a pad's sample, else a track"},
     {"Enter", "A preset (◆): onto the knob's device, else added"},
+    {"Enter", "A .dawproject (▣): imported as a new project, opened"},
     {"shift+Enter", "A folder: an instrument, or a kit's rack"},
     {"space", "Preview the file"},
     {"Esc", "Back to the devices"},

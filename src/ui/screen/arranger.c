@@ -439,6 +439,22 @@ static void ruler(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play) {
         in_loop ? &s->sel : (g[0] == ' ' || n > 1 ? &s->dim : &s->text);
     daw_screen_put(s, c, row, s->tl_col + col, g, st);
   }
+  /* markers over the bars: a diamond and the name, up to the next one */
+  for (size_t i = 0; i < s->p->n_markers; i++) {
+    const int m0 = daw_arr_tick_col(v, s->p->markers[i].tick);
+    const int m1 = i + 1 < s->p->n_markers
+                       ? daw_arr_tick_col(v, s->p->markers[i + 1].tick)
+                       : s->tl_w;
+    if (m0 < 0 || m0 >= s->tl_w) {
+      continue;
+    }
+    char label[300];
+    snprintf(label, sizeof label, "◆%s", s->p->markers[i].name);
+    const int room = (m1 < s->tl_w ? m1 : s->tl_w) - m0;
+    if (room > 0) {
+      daw_screen_put_cut(s, c, row, s->tl_col + m0, label, room, &s->accent);
+    }
+  }
   const int ph = daw_arr_tick_col(v, play);
   if (ph >= 0 && ph < s->tl_w) {
     daw_screen_put(s, c, row, s->tl_col + ph, "▼", &s->accent);

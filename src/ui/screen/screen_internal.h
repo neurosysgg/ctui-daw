@@ -28,6 +28,7 @@
 #include "engine/plan.h"
 #include "engine/stream.h"
 #include "import/audio_clip.h"
+#include "import/dawproject.h"
 #include "import/folder.h"
 #include "import/preset.h"
 #include "import/project.h"
@@ -187,6 +188,10 @@ typedef struct {
 
   DAW_ENGINE_STATE st;
   char msg[640];
+  /* projects opened over (a .dawproject from the browser): kept to the
+   * end, the realtime side may still be playing a plan of one */
+  DAW_PROJECT **retired;
+  size_t n_retired;
 } SCREEN;
 
 /* the browser's columns, then the track list's: where the tracks start */
@@ -201,6 +206,14 @@ DAW_TRACK *daw_screen_track(SCREEN *s);
 int daw_screen_shown_chain(void *user, const DAW_DEVICE *rack);
 void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain);
 void daw_screen_reinstall(SCREEN *s);
+/* p in place of the open project (its folder dir, NULL none): undo,
+ * the selection and the views start over. 0 (p freed, the reason in
+ * msg) if it can't be installed. */
+int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
+                            const char *dir);
+/* a .dawproject imported into a new folder under ~/Music/ctui-daw (its
+ * report beside, import.txt) and opened */
+void daw_screen_import(SCREEN *s, const char *path);
 void daw_screen_edit(SCREEN *s, const char *label);
 void daw_screen_done(SCREEN *s);
 void daw_screen_activity(SCREEN *s);

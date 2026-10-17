@@ -113,14 +113,15 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   }
   area_put(s, c, r0, c0 + 1, p->dev->bypass ? "○" : "●",
            p->dev->bypass ? &s->dim : &s->accent);
-  char name[96];
+  char name[400], title[300];
+  const char *dn = daw_device_title(p->dev, title, sizeof title);
   const DAW_ROUTE *r = daw_ui_route(p->dev, NULL);
   const DAW_TRACK *from = r ? daw_ui_track_by_id(s->p, r->track) : NULL;
   if (from) {
-    snprintf(name, sizeof name, " %s ← %s%s ", p->dev->type->name, from->name,
+    snprintf(name, sizeof name, " %s ← %s%s ", dn, from->name,
              r->tap == DAW_TAP_POST_MIXER ? " (mixer)" : "");
   } else {
-    snprintf(name, sizeof name, " %s ", p->dev->type->name);
+    snprintf(name, sizeof name, " %s ", dn);
   }
   area_text(s, c, r0, c0 + 2, name, p->w - 3,
             p->dev->bypass ? &s->dim : &s->text, 0);

@@ -11,9 +11,9 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d3d
+## State: d3e
 
-Audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
+`.dawproject` import (d3e), audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
 undo (d3a), macros, MIDI learn and presets (d2g),
 the effects (d2f), the sampler and the drum rack (d2e) beside the synth
 (d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
@@ -46,6 +46,26 @@ or offline, and a command line:
   split and paste as MIDI clips do, a cut edge getting a 4 ms declick;
   drawn as their waveform (braille, from a peaks pyramid), and opened
   (Enter) they show it as it sounds, with their gain and fades.
+- **`.dawproject` import** (`src/import/dawproject.c`, `zip.c`,
+  `dawproject_file.c`; `src/engine/missing.c`): Bitwig's open
+  interchange format -- what flp2bitwig's DawVert route makes of FL
+  Studio projects, what Bitwig, Studio One and Cubase export -- read
+  once into a project (the native format stays project.json). The
+  tracks (nested ones as groups, the master), their volume, pan, mute
+  and solo, the tempo and signature and their changes (stepped),
+  markers (on the ruler), MIDI clips (nested clips flattened into the
+  outer one's window, loops unrolled), audio clips (placed by their
+  playStart and first warp, gain, fades; converted as d3d's are), the
+  spec's Equalizer / Compressor / NoiseGate / Limiter as EQ Eight and
+  ours, every plugin (VST3, CLAP, VST2, AU, another DAW's built-in) as a
+  placeholder keeping its name, id and state file (passing audio, or a
+  silent instrument: "Serum 2 (vst3, missing)" on its panel) until d6
+  hosts them. What doesn't come across -- automation, sends, per-note
+  expressions, a stretch that isn't 1:1, a looped audio clip's repeats,
+  the session view -- is a line of the report, saved as import.txt
+  beside the project. From the browser (Enter on a `.dawproject`: a new
+  folder under ~/Music/ctui-daw, opened) or `ctui-daw import`; every
+  other command takes one as SONG too.
 - **The piano roll** (`src/ui/roll.c`, `src/ui/screen/roll_view.c`): a
   clip's notes under the Arrangement in place of the devices (Enter or a
   double click on the clip; shift+Tab switches, as Ableton's detail
@@ -205,11 +225,13 @@ ctui-daw [SONG] [--driver pipewire|null] [--quantum N]   # the screen
 ctui-daw render SONG OUT.wav [--tail-ms N] [--float]
 ctui-daw tree SONG               # the tracks, chains and plan
 ctui-daw save SONG FOLDER        # as a project (a .utrk converted)
+ctui-daw import FILE.dawproject FOLDER   # the same, its report as import.txt
 ctui-daw play SONG [--driver pipewire|null] [--quantum N]
                    [--loop BAR-BAR] [--metronome] [--seconds S]
 ```
 
-SONG is a project's folder (or its project.json), or a `.utrk`.
+SONG is a project's folder (or its project.json), a `.dawproject` or a
+`.utrk`.
 
 The screen has two parts with the keys: the Arrangement (Esc, or a
 click on it) and the devices (Tab, or a click on them); F6 switches.
@@ -324,6 +346,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   engine.c      the realtime one: songs swapped, transport, meters,
                 the browser's preview
   sampler_device.c  daw.sampler over a keymap
+  missing.c     placeholders for plugins a project names (d6 hosts them)
   stream.c      streaming's slots and rings (the protocol, no I/O)
   ring.c        the SPSC ring; seqlock.h the state out
 src/import/   files in and out: project.c (the project folder),
@@ -332,7 +355,9 @@ src/import/   files in and out: project.c (the project folder),
               song.c, lifted); sfz.c (SFZ), folder.c (a folder of
               samples by name, a kit, YIN's roots), sample_load.c,
               audio_clip.c (a file as a clip's sample: converted,
-              its waveform)
+              its waveform); dawproject.c (.dawproject's project.xml
+              into a project), dawproject_file.c (its zip's files),
+              zip.c (a zip read: zip64, stored / deflated)
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis
               in a WAVE), wav.c (libsndfile's writer); drivers:
@@ -352,7 +377,8 @@ src/main.c    the command line
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens)
 tools/        screens.c / screens.py (the screens on ctui's pty harness),
               utrk_golden.py, pw-private.sh (+ .conf), lsan.supp, fuzz/
-              (libFuzzer on the SFZ parser: make fuzz-sfz)
+              (libFuzzer on the SFZ parser, make fuzz-sfz, and on the
+              .dawproject import, make fuzz-dawproject)
 vendor/       ctui, c-µdsp (submodules); minimp3 (CC0, via ctui-mus)
 ```
 

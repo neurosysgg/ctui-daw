@@ -1,5 +1,7 @@
 #include "model.h"
 
+#include <stdio.h>
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -128,6 +130,20 @@ void daw_project_free(DAW_PROJECT *p) {
   }
   free(p->keymaps);
   free(p->learn);
+  for (size_t i = 0; i < p->n_plugins; i++) {
+    DAW_PLUGIN *pl = p->plugins[i];
+    free(pl->format);
+    free(pl->name);
+    free(pl->vendor);
+    free(pl->id);
+    free(pl->state);
+    free(pl);
+  }
+  free(p->plugins);
+  for (size_t i = 0; i < p->n_markers; i++) {
+    free(p->markers[i].name);
+  }
+  free(p->markers);
   free(p);
 }
 
@@ -535,6 +551,48 @@ DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,
   return s;
 }
 
+DAW_PLUGIN *daw_plugin_add(DAW_PROJECT *p, const char *format, const char *name,
+                           const char *vendor, const char *id) {
+  size_t cap = p->n_plugins;
+  DAW_PLUGIN *pl = calloc(1, sizeof(*pl));
+  if (!pl) {
+    return NULL;
+  }
+  pl->format = dup(format);
+  pl->name = dup(name);
+  pl->vendor = dup(vendor);
+  pl->id = dup(id);
+  if (!pl->format || !pl->name || !pl->vendor || !pl->id ||
+      !grow(&p->plugins, &cap, p->n_plugins, sizeof(*p->plugins))) {
+    free(pl->format);
+    free(pl->name);
+    free(pl->vendor);
+    free(pl->id);
+    free(pl);
+    return NULL;
+  }
+  p->plugins[p->n_plugins++] = pl;
+  return pl;
+}
+
+int daw_marker_add(DAW_PROJECT *p, int64_t tick, const char *name) {
+  char *n = dup(name);
+  if (!n ||
+      !grow(&p->markers, &p->cap_markers, p->n_markers, sizeof(*p->markers))) {
+    free(n);
+    return 0;
+  }
+  size_t at = p->n_markers;
+  while (at > 0 && p->markers[at - 1].tick > tick) {
+    at--;
+  }
+  memmove(&p->markers[at + 1], &p->markers[at],
+          (p->n_markers - at) * sizeof(*p->markers));
+  p->markers[at] = (DAW_MARKER){tick, n};
+  p->n_markers++;
+  return 1;
+}
+
 DAW_KEYMAP *daw_keymap_add(DAW_PROJECT *p, const char *name) {
   size_t cap = p->n_keymaps;
   DAW_KEYMAP *k = calloc(1, sizeof(*k));
@@ -579,4 +637,19 @@ DAW_REGION *daw_keymap_region(DAW_KEYMAP *k, const DAW_SAMPLE *s) {
                     .lorand = 0.0f,
                     .hirand = 1.0f};
   return r;
+}
+
+int daw_device_missing(const DAW_DEVICE *d) {
+  return d->data && (!strcmp(d->type->id, "daw.missing") ||
+                     !strcmp(d->type->id, "daw.missing_instrument"));
+}
+
+const char *daw_device_title(const DAW_DEVICE *d, char *buf, size_t cap) {
+  if (!daw_device_missing(d)) {
+    return d->type->name;
+  }
+  const DAW_PLUGIN *pl = d->data;
+  snprintf(buf, cap, "%s (%s, missing)", pl->name[0] ? pl->name : "a plugin",
+           pl->format);
+  return buf;
 }

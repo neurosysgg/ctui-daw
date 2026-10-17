@@ -1,5 +1,7 @@
 #include "model.h"
 
+#include "automation.h"
+
 #include <stdio.h>
 
 #include <stdlib.h>
@@ -102,6 +104,11 @@ void daw_track_free(DAW_TRACK *t) {
     daw_track_free(t->takes[k]);
   }
   free(t->takes);
+  for (size_t k = 0; k < t->n_envs; k++) {
+    free(t->envs[k]->points);
+    free(t->envs[k]);
+  }
+  free(t->envs);
   free(t->name);
   free(t->input.source);
   free(t);

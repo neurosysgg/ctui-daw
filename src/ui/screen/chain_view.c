@@ -29,6 +29,9 @@ void daw_screen_set_param(SCREEN *s, int slot, float v) {
   }
   const int moved = daw_ui_slot_move(s->p, &s->lo, slot, v);
   daw_screen_done(s);
+  /* moved by hand: its lane overridden (d5c) */
+  daw_screen_auto_override(s, daw_screen_track(s), DAW_AUTO_DEVICE, d->id,
+                           sl->param);
   switch (moved) {
   case 1: /* a rack's macro fans out on the realtime side */
     daw_engine_param(s->e, d->id, sl->param, d->params[sl->param]);
@@ -59,7 +62,20 @@ const DAW_PARAM_INFO *daw_screen_slot_info(const SCREEN *s, int slot,
 }
 
 float daw_screen_slot_value(const SCREEN *s, int slot) {
-  return daw_ui_slot_value(&s->lo, slot);
+  /* a knob with its lane on (d5c) shows the lane's value at the playhead */
+  const float v = daw_ui_slot_value(&s->lo, slot);
+  const DAW_UI_SLOT *sl = &s->lo.slot[slot];
+  const DAW_UI_PANEL *p = &s->lo.panel[sl->panel];
+  const DAW_TRACK *t = s->track >= 0 && s->track < (int)s->p->n_tracks
+                           ? s->p->tracks[s->track]
+                           : NULL;
+  if (p->dev) {
+    return daw_screen_auto_value(s, t, DAW_AUTO_DEVICE, p->dev->id, sl->param,
+                                 v);
+  }
+  return t && p->mixer == &t->chain.mixer
+             ? daw_screen_auto_value(s, t, DAW_AUTO_MIXER, 0, sl->param, v)
+             : v;
 }
 
 /* chain-area cell (r, c) on the screen, clipped: 0 outside */

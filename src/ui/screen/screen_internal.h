@@ -40,6 +40,7 @@
 #include "io/streamer.h"
 #include "ui/arrange.h"
 #include "ui/browser.h"
+#include "ui/envelope.h"
 #include "ui/help.h"
 #include "ui/inputs.h"
 #include "ui/keys.h"
@@ -233,6 +234,15 @@ typedef struct {
     double norm0;
   } md;
 
+  /* automation (d5c): the tracks' lanes showing their envelopes (Ableton's
+   * automation mode, A); a point dragged -- its track, its index, moved or
+   * its segment bent (curve), where from (px or rows), the curve then */
+  int auto_mode;
+  struct {
+    int on, track, point, curve, px, y0;
+    float c0;
+  } ad;
+
   DAW_ENGINE_STATE st;
   char msg[640];
   /* projects opened over (a .dawproject from the browser): kept to the
@@ -240,6 +250,35 @@ typedef struct {
   DAW_PROJECT **retired;
   size_t n_retired;
 } SCREEN;
+
+/* a cell of the Arrangement's grid, drawn after the lanes are (its glyph,
+ * its style) */
+typedef struct {
+  char g[8];
+  CTUI_CELL st;
+} GCELL;
+
+static inline void daw_screen_glyph(GCELL *g, const char *str,
+                                    const CTUI_CELL *st) {
+  snprintf(g->g, sizeof g->g, "%s", str);
+  g->st = *st;
+}
+
+/* a braille cell's dots: 0..255 (U+2800 + bits) as UTF-8 */
+static inline void daw_screen_braille(char out[4], unsigned bits) {
+  out[0] = (char)0xe2;
+  out[1] = (char)(0xa0 + (bits >> 6));
+  out[2] = (char)(0x80 + (bits & 0x3f));
+  out[3] = '\0';
+}
+
+/* dot (x, y) on in a braille field w cells wide: x in half columns, y
+ * in quarter rows */
+static inline void daw_screen_dot(unsigned char *bits, int w, int x, int y) {
+  static const unsigned L[4] = {0x01, 0x02, 0x04, 0x40};
+  static const unsigned R[4] = {0x08, 0x10, 0x20, 0x80};
+  bits[(y / 4) * w + x / 2] |= (unsigned char)((x & 1) ? R[y % 4] : L[y % 4]);
+}
 
 /* the browser's columns, then the track list's: where the tracks start */
 static inline int daw_screen_left(const SCREEN *s) {
@@ -419,6 +458,33 @@ void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v);
 void daw_screen_mixer_typed(SCREEN *s);
 /* return track i's sends taken pre / post fader, flipped (a command) */
 void daw_screen_mixer_pre(SCREEN *s, int i);
+
+/* auto_view.c: automation in the Arrangement (d5c) */
+void daw_screen_auto_toggle(SCREEN *s);
+/* the envelope over lane L's clips while the mode's on (r0: its first row
+ * in the grid, w columns) */
+void daw_screen_auto_lane(SCREEN *s, GCELL *grid, int r0,
+                          const DAW_ARR_LANE *L);
+/* the shown envelope's name and value in a track header's second row */
+void daw_screen_auto_header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0,
+                            int w, int i, const CTUI_CELL *st);
+int daw_screen_auto_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* a press on a lane at the screen's (r, col): 1 taken; a point's drag */
+int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                          int col);
+int daw_screen_auto_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r);
+/* a parameter moved by hand: its lane on track t (if it has points) off
+ * -- Ableton's override -- the song built again */
+void daw_screen_auto_override(SCREEN *s, DAW_TRACK *t, DAW_AUTO_KIND kind,
+                              uint32_t device, uint32_t param);
+/* every lane overridden back on; whether any was off */
+void daw_screen_auto_reenable(SCREEN *s);
+int daw_screen_auto_any_off(const SCREEN *s);
+/* the plain value a knob shows: its lane's at the playhead while it has
+ * one on, else the model's (v) */
+float daw_screen_auto_value(const SCREEN *s, const DAW_TRACK *t,
+                            DAW_AUTO_KIND kind, uint32_t device, uint32_t param,
+                            float v);
 
 /* record_view.c: recording (d4b) */
 void daw_screen_record(SCREEN *s);

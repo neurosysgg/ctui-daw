@@ -22,11 +22,6 @@ static const int ANSI[] = {CTUI_COLOR_YELLOW,  CTUI_COLOR_GREEN,
                            CTUI_COLOR_CYAN,    CTUI_COLOR_BLUE,
                            CTUI_COLOR_MAGENTA, CTUI_COLOR_RED};
 
-typedef struct {
-  char g[8];
-  CTUI_CELL st;
-} GCELL;
-
 /* --- styles ------------------------------------------------------------- */
 
 CTUI_CELL daw_screen_rgb(const unsigned char fg[3], const unsigned char bg[3],
@@ -168,27 +163,6 @@ void daw_screen_arranger_layout(SCREEN *s) {
 
 /* --- drawing ------------------------------------------------------------ */
 
-static void glyph(GCELL *g, const char *str, const CTUI_CELL *st) {
-  snprintf(g->g, sizeof g->g, "%s", str);
-  g->st = *st;
-}
-
-/* a braille cell's dots: 0..255 (U+2800 + bits) as UTF-8 */
-static void braille(char out[4], unsigned bits) {
-  out[0] = (char)0xe2;
-  out[1] = (char)(0xa0 + (bits >> 6));
-  out[2] = (char)(0x80 + (bits & 0x3f));
-  out[3] = '\0';
-}
-
-/* dot (x, y) on in a braille field w cells wide: x in half columns, y
- * in quarter rows */
-static void dot(unsigned char *bits, int w, int x, int y) {
-  static const unsigned L[4] = {0x01, 0x02, 0x04, 0x40};
-  static const unsigned R[4] = {0x08, 0x10, 0x20, 0x80};
-  bits[(y / 4) * w + x / 2] |= (unsigned char)((x & 1) ? R[y % 4] : L[y % 4]);
-}
-
 /* a braille field (w cells by body_rows) onto the grid at column c0, row
  * body0 (rows outside the grid left out) */
 static void put_dots(GCELL *grid, int stride, int grid_rows, int body0,
@@ -204,9 +178,9 @@ static void put_dots(GCELL *grid, int stride, int grid_rows, int body0,
       const unsigned b = bits[r * w + x];
       char u[4] = " ";
       if (b) {
-        braille(u, b);
+        daw_screen_braille(u, b);
       }
-      glyph(g, u, st);
+      daw_screen_glyph(g, u, st);
     }
   }
 }
@@ -246,7 +220,7 @@ static void clip_notes(const DAW_ARR_VIEW *v, GCELL *grid, int stride,
       x0 = x0 < 0 ? 0 : x0;
       x1 = x1 > 2 * w - 1 ? 2 * w - 1 : x1;
       for (int64_t x = x0; x <= x1; x++) {
-        dot(bits, w, (int)x, y);
+        daw_screen_dot(bits, w, (int)x, y);
       }
     }
   }
@@ -318,7 +292,7 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
     const float mid = (float)(dots_h - 1) * 0.5f;
     int y0 = (int)lroundf(mid - hi * mid), y1 = (int)lroundf(mid - lo * mid);
     for (int y = y0; y <= y1; y++) {
-      dot(bits, w, x, y);
+      daw_screen_dot(bits, w, x, y);
     }
   }
   put_dots(grid, s->tl_w, grid_rows, body0, body_rows, c0, w, bits, st);
@@ -375,7 +349,7 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
         c0 = c0 < 0 ? 0 : c0;
         c1 = c1 >= s->tl_w ? s->tl_w - 1 : c1;
         for (int x = c0; x <= c1; x++) {
-          glyph(&grid[r0 * s->tl_w + x], "▬", &ks.mark);
+          daw_screen_glyph(&grid[r0 * s->tl_w + x], "▬", &ks.mark);
         }
       }
     }
@@ -398,7 +372,8 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
       body_rows--;
       if (r0 >= 0 && r0 < rows) {
         for (int x = c0; x <= c1; x++) {
-          glyph(&grid[r0 * s->tl_w + x], " ", lit ? &cs.title_sel : &cs.title);
+          daw_screen_glyph(&grid[r0 * s->tl_w + x], " ",
+                           lit ? &cs.title_sel : &cs.title);
         }
         /* the track's name from its start, if that's in view */
         const char *name = t->name;
@@ -478,8 +453,13 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
                    t->arm && t->input.source
                        ? daw_engine_input_meter(s->e, (size_t)i)
                        : daw_engine_meter(s->e, 1 + (size_t)i));
-  if ((t->kind == DAW_TRACK_MIDI || t->kind == DAW_TRACK_AUDIO) &&
-      s->view.lane_h > 1 && row + 1 < s->lane_row + s->lane_rows) {
+  if (s->auto_mode && s->view.lane_h > 1 &&
+      row + 1 < s->lane_row + s->lane_rows) {
+    /* automation (d5c): the lane shown and its value in the input's place */
+    daw_screen_auto_header(s, c, row + 1, x + 1 + ind, TRACKS_W - 2 - ind, i,
+                           st);
+  } else if ((t->kind == DAW_TRACK_MIDI || t->kind == DAW_TRACK_AUDIO) &&
+             s->view.lane_h > 1 && row + 1 < s->lane_row + s->lane_rows) {
     daw_screen_input_row(s, c, row + 1, x + 1 + ind, TRACKS_W - 2 - ind, t, st);
   }
   daw_screen_put(s, c, row, x + TRACKS_W - 4, "M",
@@ -558,7 +538,8 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   daw_arr_ruler(s->p, v, w < 1024 ? w : 1024, dummy, sizeof dummy, lines);
   for (int r = 0; r < rows; r++) {
     for (int x = 0; x < w; x++) {
-      glyph(&grid[r * w + x], x < 1024 && lines[x] ? "┊" : " ", &s->frame);
+      daw_screen_glyph(&grid[r * w + x], x < 1024 && lines[x] ? "┊" : " ",
+                       &s->frame);
     }
   }
   for (int k = 0; k < s->n_lanes; k++) {
@@ -567,6 +548,7 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
       continue;
     }
     lane(s, grid, r0, &s->lanes[k]);
+    daw_screen_auto_lane(s, grid, r0, &s->lanes[k]);
     header(s, c, s->lane_row + r0, k);
   }
   /* a clip dragged: where it would land; a range comped */
@@ -604,8 +586,8 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
         const int y = s->lanes[k].row - v->top + r;
         const int top = r == 0 && v->lane_h >= 2;
         for (int x = c0; y >= 0 && y < rows && x <= c1; x++) {
-          glyph(&grid[y * w + x], top ? (x == c0 ? "●" : " ") : "▒",
-                top ? &title : &body);
+          daw_screen_glyph(&grid[y * w + x], top ? (x == c0 ? "●" : " ") : "▒",
+                           top ? &title : &body);
         }
       }
     }
@@ -625,7 +607,7 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
       if (s->pane == PANE_ARRANGE) {
         g->st = s->sel;
       } else if (!strcmp(g->g, " ") || !strcmp(g->g, "┊")) {
-        glyph(g, "▏", &s->accent);
+        daw_screen_glyph(g, "▏", &s->accent);
       }
     }
   }
@@ -647,7 +629,7 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
         st.fg = CTUI_COLOR_MAGENTA;
       }
       st.attr = CTUI_ATTR_BOLD;
-      glyph(g, "│", &st);
+      daw_screen_glyph(g, "│", &st);
     }
   }
   for (int r = 0; r < rows; r++) {
@@ -1083,6 +1065,13 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   const int alt = (k->mods & CTUI_MOD_ALT) != 0;
   const int ctrl = (k->mods & CTUI_MOD_CTRL) != 0;
   DAW_ARR_VIEW *v = &s->view;
+  if (k->type == CTUI_KEY_CHAR && k->ch == 'A') {
+    daw_screen_auto_toggle(s); /* Ableton's automation mode */
+    return 1;
+  }
+  if (s->auto_mode && daw_screen_auto_key(s, k)) {
+    return 1;
+  }
   switch (k->type) {
   case CTUI_KEY_UP:
   case CTUI_KEY_DOWN: {
@@ -1333,6 +1322,9 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   /* the lanes as the project is now (a key in the same batch may have
    * changed the tracks since the last frame) */
   s->n_lanes = daw_arr_lanes(s->p, v->lane_h, s->lanes, DAW_SCREEN_LANES);
+  if (daw_screen_auto_mouse(s, m, r, col)) {
+    return 1;
+  }
   const int tc = col - s->tl_col;
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
       m->action == CTUI_MOUSE_SCROLL_DOWN) {

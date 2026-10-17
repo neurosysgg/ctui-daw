@@ -1,0 +1,208 @@
+#include "envelope.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+DAW_ENVELOPE *daw_ui_env_shown(DAW_TRACK *t) {
+  for (size_t i = 0; i < t->n_envs; i++) {
+    if (t->envs[i]->shown) {
+      return t->envs[i];
+    }
+  }
+  DAW_ENVELOPE *e = daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  if (e) {
+    e->shown = 1;
+  }
+  return e;
+}
+
+void daw_ui_env_show(DAW_TRACK *t, DAW_ENVELOPE *e) {
+  for (size_t i = 0; i < t->n_envs; i++) {
+    t->envs[i]->shown = t->envs[i] == e;
+  }
+}
+
+/* the order cycled through: the mixer's volume, its pan, then the rest
+ * with points as they were made */
+static int listed(const DAW_ENVELOPE *e) {
+  return e->n_points ||
+         (e->kind == DAW_AUTO_MIXER && e->param <= DAW_MIXER_PAN);
+}
+
+DAW_ENVELOPE *daw_ui_env_cycle(const DAW_PROJECT *p, DAW_TRACK *t, int dir) {
+  (void)p;
+  /* the volume's and the pan's lanes are always there to pick */
+  if (!daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME) ||
+      !daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_PAN)) {
+    return NULL;
+  }
+  DAW_ENVELOPE *cur = daw_ui_env_shown(t);
+  DAW_ENVELOPE *order[256];
+  size_t n = 0, at = 0;
+  order[n++] = daw_env_find(t, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  order[n++] = daw_env_find(t, DAW_AUTO_MIXER, 0, DAW_MIXER_PAN);
+  for (size_t i = 0; i < t->n_envs && n < 256; i++) {
+    DAW_ENVELOPE *e = t->envs[i];
+    if (e != order[0] && e != order[1] && (listed(e) || e == cur) &&
+        daw_env_info(p, t, e, NULL)) {
+      order[n++] = e;
+    }
+  }
+  for (size_t i = 0; i < n; i++) {
+    if (order[i] == cur) {
+      at = i;
+    }
+  }
+  DAW_ENVELOPE *next = order[(at + n + (size_t)(dir < 0 ? -1 : 1)) % n];
+  daw_ui_env_show(t, next);
+  return next;
+}
+
+void daw_ui_env_label(const DAW_PROJECT *p, const DAW_TRACK *t,
+                      const DAW_ENVELOPE *e, char *buf, size_t cap) {
+  DAW_DEVICE *d;
+  const DAW_PARAM_INFO *pi = daw_env_info(p, t, e, &d);
+  if (!pi) {
+    snprintf(buf, cap, "?");
+  } else if (e->kind == DAW_AUTO_MIXER && e->param >= DAW_MIXER_SEND) {
+    snprintf(buf, cap, "Mixer: send %c",
+             (char)('A' + (e->param - DAW_MIXER_SEND)));
+  } else if (e->kind == DAW_AUTO_MIXER) {
+    snprintf(buf, cap, "Mixer: %s", pi->name);
+  } else {
+    char title[256];
+    snprintf(buf, cap, "%s: %s", daw_device_title(d, title, sizeof title),
+             pi->name);
+  }
+}
+
+/* the knob's value (0..1) the lane stands for */
+static double knob(const DAW_PROJECT *p, const DAW_TRACK *t,
+                   const DAW_ENVELOPE *e) {
+  DAW_DEVICE *d;
+  const DAW_PARAM_INFO *pi = daw_env_info(p, t, e, &d);
+  if (!pi) {
+    return 0.0;
+  }
+  const DAW_MIXER *m = &t->chain.mixer;
+  const float v = d                              ? d->params[e->param]
+                  : e->param == DAW_MIXER_VOLUME ? daw_mixer_gain_db(m->volume)
+                  : e->param == DAW_MIXER_PAN    ? m->pan
+                  : e->param - DAW_MIXER_SEND < DAW_SENDS
+                      ? daw_mixer_gain_db(m->send[e->param - DAW_MIXER_SEND])
+                      : pi->def;
+  return daw_param_to_norm(pi, v);
+}
+
+double daw_ui_env_value(const DAW_PROJECT *p, const DAW_TRACK *t,
+                        const DAW_ENVELOPE *e, int64_t tick) {
+  const double v = daw_env_at(e, tick);
+  return v < 0.0 ? knob(p, t, e) : v;
+}
+
+void daw_ui_env_text(const DAW_PROJECT *p, const DAW_TRACK *t,
+                     const DAW_ENVELOPE *e, double value, char *buf,
+                     size_t cap) {
+  const DAW_PARAM_INFO *pi = daw_env_info(p, t, e, NULL);
+  if (!pi) {
+    snprintf(buf, cap, "?");
+    return;
+  }
+  const float v = daw_param_from_norm(pi, value);
+  if (!strcmp(pi->unit, "dB") && v <= pi->min && pi->min <= -60.0f) {
+    snprintf(buf, cap, "-inf dB");
+  } else {
+    daw_param_text(pi, v, buf, cap);
+  }
+}
+
+int daw_ui_env_dot(double value, int h) {
+  const int dots = h * 4;
+  int y = (int)lround((1.0 - value) * (dots - 1));
+  return y < 0 ? 0 : (y >= dots ? dots - 1 : y);
+}
+
+double daw_ui_env_dot_value(int y, int h) {
+  const int dots = h * 4;
+  const double v = dots > 1 ? 1.0 - (double)y / (dots - 1) : 0.5;
+  return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
+}
+
+int daw_ui_env_point_at(const DAW_ENVELOPE *e, int64_t tick, int64_t zoom) {
+  int best = -1;
+  int64_t best_d = 0;
+  const int64_t mid = tick + zoom / 2;
+  for (size_t i = 0; i < e->n_points; i++) {
+    const int64_t t = e->points[i].tick;
+    if (t < tick || t >= tick + (zoom > 0 ? zoom : 1)) {
+      continue;
+    }
+    const int64_t d = t > mid ? t - mid : mid - t;
+    if (best < 0 || d < best_d) {
+      best = (int)i;
+      best_d = d;
+    }
+  }
+  return best;
+}
+
+static void touch(DAW_HISTORY *h, DAW_ENVELOPE *e) {
+  daw_edit_touch_array(h, &e->points, &e->n_points, &e->cap_points,
+                       sizeof(*e->points));
+}
+
+int daw_ui_env_add(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t tick, float value) {
+  touch(h, e);
+  return daw_env_insert(e, tick < 0 ? 0 : tick, value);
+}
+
+int daw_ui_env_toggle(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t tick,
+                      float value) {
+  for (size_t i = 0; i < e->n_points; i++) {
+    if (e->points[i].tick == tick) {
+      daw_ui_env_remove(h, e, i);
+      return 0;
+    }
+  }
+  const double at = daw_env_at(e, tick);
+  return daw_ui_env_add(h, e, tick, at < 0.0 ? value : (float)at) < 0 ? -1 : 1;
+}
+
+void daw_ui_env_remove(DAW_HISTORY *h, DAW_ENVELOPE *e, size_t at) {
+  touch(h, e);
+  daw_env_remove(e, at);
+}
+
+int daw_ui_env_move(DAW_HISTORY *h, DAW_ENVELOPE *e, size_t at, int64_t tick,
+                    float value) {
+  if (at >= e->n_points) {
+    return -1;
+  }
+  touch(h, e);
+  const int64_t lo = at > 0 ? e->points[at - 1].tick : 0;
+  const int64_t hi = at + 1 < e->n_points ? e->points[at + 1].tick : INT64_MAX;
+  DAW_AUTO_POINT *pt = &e->points[at];
+  pt->tick = tick < lo ? lo : (tick > hi ? hi : tick);
+  pt->value = value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
+  return (int)at;
+}
+
+void daw_ui_env_curve(DAW_HISTORY *h, DAW_ENVELOPE *e, size_t at, float curve) {
+  if (at + 1 >= e->n_points) {
+    return; /* the last point has no segment after it */
+  }
+  touch(h, e);
+  e->points[at].curve = curve < -1.0f ? -1.0f : (curve > 1.0f ? 1.0f : curve);
+}
+
+void daw_ui_env_clear(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t from,
+                      int64_t to) {
+  touch(h, e);
+  daw_env_clear(e, from, to);
+}
+
+size_t daw_ui_env_thin(DAW_HISTORY *h, DAW_ENVELOPE *e) {
+  touch(h, e);
+  return daw_env_thin(e, 0.01f);
+}

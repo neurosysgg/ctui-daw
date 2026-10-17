@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/automation.h"
 #include "engine/control.h"
 #include "engine/render.h"
 #include "import/audio_clip.h"
@@ -497,7 +498,49 @@ static void test_returns(void) {
   daw_project_free(q);
 }
 
+/* d5c: a device's lane and the mixer's, a curve, off, shown; an empty
+ * one and one on a device gone left out */
+static void test_automation(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *g = daw_chain_add(&t->chain, "utrk.gain");
+  DAW_ENVELOPE *lv = daw_env_get(t, DAW_AUTO_DEVICE, g->id, 1);
+  daw_env_insert(lv, 0, 0.25f);
+  daw_env_insert(lv, 960, 0.75f);
+  lv->points[0].curve = -0.5f;
+  lv->shown = 1;
+  DAW_ENVELOPE *sd = daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_SEND + 2);
+  daw_env_insert(sd, 480, 0.5f);
+  sd->off = 1;
+  daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_PAN); /* empty */
+  DAW_ENVELOPE *gone = daw_env_get(t, DAW_AUTO_DEVICE, 99999, 0);
+  daw_env_insert(gone, 0, 0.5f);
+  char warn[256] = "";
+  char *text = text_of(p, "/tmp");
+  DAW_PROJECT *q = text ? parse(text, "/tmp", warn, sizeof warn) : NULL;
+  const DAW_TRACK *qt = q ? q->tracks[0] : NULL;
+  const DAW_DEVICE *qg = qt ? qt->chain.devices[0] : NULL;
+  const DAW_ENVELOPE *ql =
+      qg ? daw_env_find(qt, DAW_AUTO_DEVICE, qg->id, 1) : NULL;
+  const DAW_ENVELOPE *qs =
+      qt ? daw_env_find(qt, DAW_AUTO_MIXER, 0, DAW_MIXER_SEND + 2) : NULL;
+  DAW_TEST_ASSERT(qt && qt->n_envs == 2 && ql && ql->n_points == 2 &&
+                      ql->points[1].tick == 960 &&
+                      ql->points[1].value == 0.75f &&
+                      ql->points[0].curve == -0.5f && ql->shown && !ql->off &&
+                      qs && qs->off && qs->n_points == 1,
+                  "the gain's pan lane (its curve, shown) and send C's (off) "
+                  "back; the empty one and the gone device's not");
+  char *again = q ? text_of(q, "/tmp") : NULL;
+  DAW_TEST_ASSERT(again && !strcmp(again, text), "the same text again");
+  free(text);
+  free(again);
+  daw_project_free(p);
+  daw_project_free(q);
+}
+
 int main(void) {
+  test_automation();
   test_returns();
   test_inputs();
   test_takes();

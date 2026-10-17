@@ -4,6 +4,57 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 19 (2026-10-17) [ctui-wm 235]: d5b committed; d5c1-2, automation
+
+The user tried d5b; committed (b71c83e). d5c (d5's call 3, Ableton's
+envelopes) split: d5c1 the lanes in the model and the engine, d5c2 the
+Arrangement's automation mode, d5c3 recording moves, d5c4 a
+`.dawproject`'s automation. d5c1 and d5c2 built:
+
+- **The model** (`engine/automation.h/.c`): a track's `envs` -- a lane
+  moves a device's parameter on the track (its id, the index) or the
+  track's own mixer's (volume, pan, a send); breakpoints of a tick, a
+  value along the parameter's travel (0..1, daw_param_to_norm's: a
+  cutoff's lane bends as its knob turns) and the curve of the segment
+  after (a power bend, -1..1); held before the first and after the last.
+  `off` (overridden by a hand move), `shown` (the view's). Lanes are
+  made lazily and never an undo step; their points are
+  (daw_edit_touch_array). The mixer's parameters moved here
+  (`daw_mixer_params`, the dB <-> gain conversions; the UI's names are
+  aliases).
+- **The plan** (`plan.c`): the lanes with points and on compiled into
+  AUTO entries (points in frames by the tempo map; a GAIN made for a
+  mixer lane -- a send automated from off gets its op), evaluated at
+  every process's first frame: a device's parameter queued as
+  `daw_plan_param` (racks' macros too), a fader's volume or pan (GAIN
+  now keeps both apart) or a send gliding there; the first evaluation
+  jumps, so a song starts where its lanes are. Only a change is given.
+- **Saved** (`project.c`): a track's `"automation"` after its clips --
+  `{"device": file id, "param": id}` or `{"mixer": "volume" | "pan" |
+  "send", "send": k}`, `"off"`, `"shown"`, `"points": [[tick, value,
+  curve?]]`; empty lanes and a gone device's not written.
+- **The screen** (`ui/envelope.c`, `screen/auto_view.c`): A shows each
+  track's lane over its clips (their insides cleared, colour and titles
+  kept): a braille line, its points ◆, the header's second row its name
+  and value (at the playhead playing, else the cursor). The lane shown:
+  the volume first, E the next (volume, pan, those with points), the
+  focused knob's while the devices have the keys, the Mixer's picked
+  control. Keys on the selected track: Enter a point at the cursor /
+  out, alt+up / down its value (made if none), ctrl+alt+up / down the
+  segment bent, shift+left / right moved a grid step, Del out, H thin
+  (1 %). The mouse: a click makes a point (snapped; alt: off the grid)
+  and drags it, alt+drag bends a segment, a double click takes one out.
+  A knob, fader, pan or send moved by hand turns its lane off (↺ in the
+  bar); R or a click on ↺ puts every lane back. Knobs, faders and the
+  Mixer's strips show their lane's value at the playhead.
+- **Checked**: plan_test (a fader lane from the first frame, a ramp
+  down, overridden, a device's lane on the gain -- under rt_guard; the
+  envelope's order, holds, curves, thinning, clearing), project_test
+  (round trip), ui_test (the lane shown, cycling, labels and texts,
+  dots, the point in a column, the edits undone). Screens case
+  "automation"; the others identical to HEAD but the help popup. SAN=1,
+  TSAN=1, boundary. In kitty, headless: the lanes drawn.
+
 ## Session 18 (2026-10-17) [ctui-wm 235]: d5a committed; d5b, returns and sends
 
 The user tried d5a; committed (ccdc41a). d5b built; the user tried it, committed. On d5's call 2

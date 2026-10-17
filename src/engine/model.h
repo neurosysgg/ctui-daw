@@ -272,6 +272,9 @@ typedef struct {
   uint32_t channel, channels;
 } DAW_INPUT;
 
+/* a lane of automation (automation.h, d5c) */
+typedef struct DAW_ENVELOPE DAW_ENVELOPE;
+
 typedef struct DAW_TRACK {
   uint32_t id;
   char *name;
@@ -299,6 +302,9 @@ typedef struct DAW_TRACK {
   struct DAW_TRACK **takes;
   size_t n_takes;
   int takes_shown;
+  /* its automation lanes (d5c): its devices' parameters, its mixer's */
+  DAW_ENVELOPE **envs;
+  size_t n_envs;
 } DAW_TRACK;
 
 /* A MIDI controller learned onto a parameter (MIDI learn; control.h):

@@ -336,6 +336,18 @@ a click shows it, ctrl+Del deletes the one shown), and the pad or
 return shown has a Mixer panel of its own: volume, pan, the pad's sends
 to the rack's returns.
 
+Automation (A, Ableton's automation mode): each track's lane shows one
+of its envelopes over its clips -- its volume first; E the next (pan,
+any with points), or the knob the devices' keys are on, or the Mixer's
+picked control. On the selected track: Enter a point at the cursor (or
+takes the one there out), alt+up / down moves its value, ctrl+alt+up /
+down bends the segment, shift+left / right moves the point a grid step,
+Del takes it out, H thins the lane. The mouse: a click makes a point
+and drags it (alt: off the grid), alt+drag bends a segment, a double
+click takes one out. A knob moved by hand overrides its lane (↺ in the
+bar); R, or a click on ↺, puts every lane back. Knobs and the Mixer
+follow their lanes while it plays.
+
 An audio clip opened (Enter on it, or a double click): left / right
 picks its gain, fade in or fade out, up / down (shift: finer) or the
 wheel changes it, Del puts it back. The browser's Enter on an audio

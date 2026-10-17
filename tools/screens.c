@@ -59,7 +59,10 @@
  *            dragged, a return's Pre; undone; the help
  *   drumret  the starter project, a drum rack on a new track, two returns
  *            of its own (ctrl+alt+T in the devices), the first shown, its
- *            Pre; deleted, undone */
+ *            Pre; deleted, undone
+ *   automation  the same song in automation mode (A): points made by
+ *            keys, lowered, a segment bent, a point moved, one clicked;
+ *            the next lane; a knob's lane; overridden by a hand move, R */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -91,6 +94,9 @@
 #define ALT_RIGHT "\x1b[1;3C"
 #define ALT_DOWN "\x1b[1;3B"
 #define CTRL_ALT_T "\x1b[116;7u"
+#define ALT_UP "\x1b[1;3A"
+#define CTRL_ALT_UP "\x1b[1;7A"
+#define SHIFT_RIGHT "\x1b[1;2C"
 /* a key down and up (kitty's, flags 15: the keyboard's releases) */
 #define TAP(code)                                                              \
   K("\x1b[" #code "u"), CTUI_HS_WAIT(150), K("\x1b[" #code ";1:3u")
@@ -287,6 +293,23 @@ static const CTUI_HARNESS_STEP drumret_steps[] = {
     /* A deleted (B now A), undone */
     K(CTRL_DEL), D, K("\x1a"), D, BYE};
 
+static const CTUI_HARNESS_STEP automation_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
+    /* automation on: the sine's volume; a point at 1.1, another four
+     * steps on, lowered; the segment bent */
+    K("A"), D, K(CTUI_HK_ENTER), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT),
+    K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN),
+    K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN), D,
+    K(CTUI_HK_LEFT), K(CTRL_ALT_UP), K(CTRL_ALT_UP), K(CTRL_ALT_UP), D,
+    /* the point moved a step on; a click makes one on the kick's lane */
+    K(CTUI_HK_RIGHT), K(SHIFT_RIGHT), D, K("\x1b[<0;60;7M\x1b[<0;60;7m"), D,
+    /* E: the sine's pan; the devices' first knob: its lane */
+    K(CTUI_HK_UP), K("E"), D, K(F6), D, K(CTUI_HK_ESC), D,
+    /* the sine's fader moved in the Mixer: overridden (↺), R back; A
+     * off */
+    K(CTUI_HK_TAB), K(CTUI_HK_HOME), K(CTUI_HK_UP), D, K("R"), D,
+    K(CTUI_HK_TAB), K("A"), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -305,7 +328,8 @@ static const struct {
              {"takes", takes_steps, 0, 34, 110},
              {"mixer", mixer_steps, 1, 40, 110},
              {"returns", returns_steps, 1, 40, 110},
-             {"drumret", drumret_steps, 0, 40, 110}};
+             {"drumret", drumret_steps, 0, 40, 110},
+             {"automation", automation_steps, 1, 40, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

@@ -1,6 +1,7 @@
 #ifndef DAW_UI_LAYOUT_H
 #define DAW_UI_LAYOUT_H
 
+#include "engine/automation.h"
 #include "engine/model.h"
 
 /* Where a chain's devices go on the screen (no drawing: screen.c draws
@@ -79,9 +80,13 @@ void daw_ui_layout(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int knob_rows,
 
 /* a mixer's slots' params: volume in dB (-60 is silence), pan, then send
  * k as DAW_UI_MIXER_SEND + k (dB, -60 off) */
-enum { DAW_UI_MIXER_VOLUME, DAW_UI_MIXER_PAN, DAW_UI_MIXER_SEND };
-extern const DAW_PARAM_INFO daw_ui_mixer_params[2];
-extern const DAW_PARAM_INFO daw_ui_send_param;
+enum {
+  DAW_UI_MIXER_VOLUME = DAW_MIXER_VOLUME,
+  DAW_UI_MIXER_PAN = DAW_MIXER_PAN,
+  DAW_UI_MIXER_SEND = DAW_MIXER_SEND
+};
+#define daw_ui_mixer_params daw_mixer_params
+#define daw_ui_send_param daw_mixer_params[DAW_MIXER_SEND]
 
 /* what a knob shows: the short name, else the name */
 const char *daw_ui_label(const DAW_PARAM_INFO *p);

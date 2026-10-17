@@ -24,6 +24,14 @@ static float value(const DAW_MIXER *m, int what) {
                                        : m->pan;
 }
 
+/* what strip i shows of control what: its lane's value at the playhead
+ * while it has one on (d5c), else the mixer's */
+static float shown(const SCREEN *s, int i, const DAW_MIXER *m, int what) {
+  return daw_screen_auto_value(s, i >= 0 ? s->p->tracks[i] : NULL,
+                               DAW_AUTO_MIXER, 0, (uint32_t)what,
+                               value(m, what));
+}
+
 void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
   const DAW_PARAM_INFO *pi = info(what);
   v = daw_param_clamp(pi, v);
@@ -54,6 +62,13 @@ void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
   for (size_t i = 0; id == UINT32_MAX && i < s->p->n_tracks; i++) {
     if (m == &s->p->tracks[i]->chain.mixer) {
       id = s->p->tracks[i]->id;
+    }
+  }
+  for (size_t i = 0; id != UINT32_MAX && i < s->p->n_tracks; i++) {
+    if (m == &s->p->tracks[i]->chain.mixer) {
+      /* moved by hand: its lane overridden (d5c) */
+      daw_screen_auto_override(s, s->p->tracks[i], DAW_AUTO_MIXER, 0,
+                               (uint32_t)what);
     }
   }
   if (id == UINT32_MAX || (k >= 0 && was <= 0.0f)) {
@@ -138,7 +153,8 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
     daw_screen_put_cut(s, c, row0 + v->name_row, x, name, w, &head);
   }
   if (v->pan_row >= 0) {
-    const double norm = daw_param_to_norm(info(DAW_UI_MIXER_PAN), m->pan);
+    const float pv = shown(s, i, m, DAW_UI_MIXER_PAN);
+    const double norm = daw_param_to_norm(info(DAW_UI_MIXER_PAN), pv);
     CTUI_LOOK_CONTROL knob = {.kind = CTUI_LOOK_CTL_KNOB,
                               .value = (int)lround(norm * 1000),
                               .max = 1000,
@@ -153,7 +169,7 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
                      &s->accent);
     }
     char pan[16];
-    daw_mix_pan_text(m->pan, pan, sizeof pan);
+    daw_mix_pan_text(pv, pan, sizeof pan);
     daw_screen_put_mid(s, c, row0 + v->pan_text_row, x, pan, w,
                        sel && s->mix_ctl == DAW_UI_MIXER_PAN ? &s->sel : st);
   }
@@ -168,8 +184,8 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
     const int on = sel && s->mix_ctl == DAW_SCREEN_MIX_SEND + k;
     char letter[2] = {(char)('A' + k), 0};
     daw_screen_put(s, c, r, x, letter, on ? &s->sel : &s->dim);
-    const double norm =
-        daw_param_to_norm(&daw_ui_send_param, daw_ui_gain_db(m->send[k]));
+    const double norm = daw_param_to_norm(
+        &daw_ui_send_param, shown(s, i, m, DAW_SCREEN_MIX_SEND + k));
     CTUI_LOOK_CONTROL sl = {.kind = CTUI_LOOK_CTL_SLIDER,
                             .value = (int)lround(norm * 1000),
                             .max = 1000,
@@ -198,8 +214,8 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
   }
   if (v->fader_h > 0) {
     const int r = row0 + v->fader_row, h = v->fader_h;
-    const double norm =
-        daw_param_to_norm(info(DAW_UI_MIXER_VOLUME), daw_ui_gain_db(m->volume));
+    const double norm = daw_param_to_norm(info(DAW_UI_MIXER_VOLUME),
+                                          shown(s, i, m, DAW_UI_MIXER_VOLUME));
     CTUI_LOOK_CONTROL ctl = {.kind = CTUI_LOOK_CTL_SLIDER,
                              .value = (int)lround(norm * 1000),
                              .max = 1000,
@@ -233,10 +249,11 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
     } else if (send >= 0) {
       /* a send picked: its level here, after its letter */
       char db[16];
-      daw_mix_db_text(daw_ui_gain_db(m->send[send]), db, sizeof db);
+      daw_mix_db_text(shown(s, i, m, DAW_SCREEN_MIX_SEND + send), db,
+                      sizeof db);
       snprintf(vol, sizeof vol, "%c %s", 'A' + send, db);
     } else {
-      daw_mix_db_text(daw_ui_gain_db(m->volume), vol, sizeof vol);
+      daw_mix_db_text(shown(s, i, m, DAW_UI_MIXER_VOLUME), vol, sizeof vol);
     }
     daw_screen_put_mid(s, c, row0 + v->vol_row, x, vol, w, sel ? &s->sel : st);
   }
@@ -332,6 +349,19 @@ static int ctl(SCREEN *s) {
   return s->mix_ctl;
 }
 
+/* the picked control's lane the one its track shows (d5c), while the
+ * automation's on */
+static void show_ctl(SCREEN *s) {
+  const int i = keyed(s);
+  if (s->auto_mode && i >= 0) {
+    DAW_TRACK *t = s->p->tracks[i];
+    DAW_ENVELOPE *e = daw_env_get(t, DAW_AUTO_MIXER, 0, (uint32_t)ctl(s));
+    if (e) {
+      daw_ui_env_show(t, e);
+    }
+  }
+}
+
 /* alt+↑ ↓: the control before / after (volume, pan, the sends) */
 static void pick_ctl(SCREEN *s, int dir) {
   const int last = DAW_SCREEN_MIX_SEND + DAW_SENDS - 1;
@@ -342,6 +372,7 @@ static void pick_ctl(SCREEN *s, int dir) {
   if (what >= 0 && what <= last) {
     s->mix_ctl = what;
   }
+  show_ctl(s);
 }
 
 static void step(SCREEN *s, int what, int dir, int fine, int big) {
@@ -566,5 +597,6 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   default:
     break;
   }
+  show_ctl(s);
   return 1;
 }

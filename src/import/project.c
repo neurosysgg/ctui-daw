@@ -11,6 +11,7 @@
 
 #include "audio_clip.h"
 #include "devjson.h"
+#include "engine/automation.h"
 #include "files.h"
 #include "io/wav.h"
 
@@ -306,6 +307,56 @@ static void clips(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   ctui_buf_printf(b, "]");
 }
 
+/* its automation lanes with points (d5c): a device's parameter (the
+ * file's ids) or its mixer's, overridden, shown, the points [tick, value
+ * 0..1, curve] */
+static void automation(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
+  static const char *const MIXER[] = {"volume", "pan", "send"};
+  int n = 0;
+  for (size_t i = 0; i < t->n_envs; i++) {
+    const DAW_ENVELOPE *e = t->envs[i];
+    DAW_DEVICE *d;
+    const DAW_PARAM_INFO *pi = daw_env_info(w->p, t, e, &d);
+    const uint32_t fid = d ? file_device(w, d->id) : 0;
+    if (!e->n_points || !pi || (e->kind == DAW_AUTO_DEVICE && !fid)) {
+      continue; /* empty, or its device gone */
+    }
+    ctui_buf_printf(b, ",");
+    if (n++ == 0) {
+      indent(b, in);
+      ctui_buf_printf(b, "\"automation\": [");
+    }
+    indent(b, in + 1);
+    if (e->kind == DAW_AUTO_MIXER) {
+      const uint32_t k = e->param < DAW_MIXER_SEND ? e->param : DAW_MIXER_SEND;
+      ctui_buf_printf(b, "{\"mixer\": \"%s\"", MIXER[k]);
+      if (k == DAW_MIXER_SEND) {
+        ctui_buf_printf(b, ", \"send\": %" PRIu32, e->param - DAW_MIXER_SEND);
+      }
+    } else {
+      ctui_buf_printf(b, "{\"device\": %" PRIu32 ", \"param\": %" PRIu32, fid,
+                      pi->id);
+    }
+    ctui_buf_printf(b, "%s%s, \"points\": [", e->off ? ", \"off\": true" : "",
+                    e->shown ? ", \"shown\": true" : "");
+    for (size_t j = 0; j < e->n_points; j++) {
+      const DAW_AUTO_POINT *pt = &e->points[j];
+      ctui_buf_printf(b, "%s[%" PRId64 ", ", j ? ", " : "", pt->tick);
+      daw_devjson_number(b, pt->value);
+      if (pt->curve != 0.0f) {
+        ctui_buf_printf(b, ", ");
+        daw_devjson_number(b, pt->curve);
+      }
+      ctui_buf_printf(b, "]");
+    }
+    ctui_buf_printf(b, "]}");
+  }
+  if (n) {
+    indent(b, in);
+    ctui_buf_printf(b, "]");
+  }
+}
+
 static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   ctui_buf_printf(b, "{\"id\": %" PRIu32 ", \"name\": ", file_track(w, t->id));
   ctui_json_quote(b, t->name);
@@ -358,6 +409,7 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
     indent(b, in + 1);
     ctui_buf_printf(b, "]");
   }
+  automation(w, b, t, in + 1);
   indent(b, in);
   ctui_buf_printf(b, "}");
 }
@@ -707,6 +759,64 @@ static int read_input(DAW_TRACK *t, const CTUI_JSON *tv) {
   return 1;
 }
 
+/* a track's automation lanes (d5c): a target gone, or a broken entry,
+ * skipped */
+static int read_automation(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
+  for (int i = 0; v && v->type == CTUI_JSON_ARRAY && i < v->count; i++) {
+    const CTUI_JSON *ev = &v->items[i];
+    const char *mixer = ctui_json_str(ctui_json_get(ev, "mixer"), NULL);
+    DAW_AUTO_KIND kind = mixer ? DAW_AUTO_MIXER : DAW_AUTO_DEVICE;
+    uint32_t device = 0, param;
+    if (mixer) {
+      const int send = ctui_json_int(ctui_json_get(ev, "send"), -1);
+      param = !strcmp(mixer, "volume") ? DAW_MIXER_VOLUME
+              : !strcmp(mixer, "pan")  ? DAW_MIXER_PAN
+              : !strcmp(mixer, "send") && send >= 0 && send < DAW_SENDS
+                  ? DAW_MIXER_SEND + (uint32_t)send
+                  : UINT32_MAX;
+    } else {
+      const DAW_DEVICE *d =
+          map_find(r->devices, r->n_devices,
+                   ctui_json_uint(ctui_json_get(ev, "device"), 0));
+      const int idx =
+          d ? daw_param_by_id(d->type,
+                              ctui_json_uint(ctui_json_get(ev, "param"), 0))
+            : -1;
+      device = d ? d->id : 0;
+      param = idx >= 0 ? (uint32_t)idx : UINT32_MAX;
+    }
+    if (param == UINT32_MAX) {
+      continue;
+    }
+    DAW_ENVELOPE *e = daw_env_get(t, kind, device, param);
+    if (!e) {
+      fail(r, "%s", "out of memory");
+      return 0;
+    }
+    e->off = ctui_json_bool(ctui_json_get(ev, "off"), 0);
+    e->shown = ctui_json_bool(ctui_json_get(ev, "shown"), 0);
+    const CTUI_JSON *pts = ctui_json_get(ev, "points");
+    for (int k = 0; pts && pts->type == CTUI_JSON_ARRAY && k < pts->count;
+         k++) {
+      const CTUI_JSON *pt = &pts->items[k];
+      if (pt->type != CTUI_JSON_ARRAY || pt->count < 2) {
+        continue;
+      }
+      const int at = daw_env_insert(e, (int64_t)ctui_json_num(&pt->items[0], 0),
+                                    (float)ctui_json_num(&pt->items[1], 0));
+      if (at < 0) {
+        fail(r, "%s", "out of memory");
+        return 0;
+      }
+      if (pt->count > 2) {
+        const float c = (float)ctui_json_num(&pt->items[2], 0);
+        e->points[at].curve = c < -1.0f ? -1.0f : (c > 1.0f ? 1.0f : c);
+      }
+    }
+  }
+  return 1;
+}
+
 static int read_tracks(READER *r, const CTUI_JSON *v) {
   DAW_PROJECT *p = r->j.p;
   for (int i = 0; v && v->type == CTUI_JSON_ARRAY && i < v->count; i++) {
@@ -759,6 +869,9 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
     }
     t->takes_shown =
         t->n_takes && ctui_json_bool(ctui_json_get(tv, "takes_shown"), 0);
+    if (!read_automation(r, t, ctui_json_get(tv, "automation"))) {
+      return 0;
+    }
   }
   return 1;
 }

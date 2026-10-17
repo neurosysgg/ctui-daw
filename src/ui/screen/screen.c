@@ -320,6 +320,11 @@ static void transport(SCREEN *s, CTUI_COMPOSITOR *c, int cols) {
   col += 2;
   daw_screen_put(s, c, 0, col, "♩", st->metronome ? &s->accent : &s->dim);
   col += 2;
+  if (daw_screen_auto_any_off(s)) {
+    /* automation overridden: a click (or R) puts it back (Ableton's) */
+    daw_screen_put(s, c, 0, col, "↺", &s->warn);
+    col += 2;
+  }
   snprintf(buf, sizeof buf, "%.2f BPM %u/4  %lld.%lld.%03lld", tr.bpm,
            tr.beats_per_bar, (long long)bar, (long long)beat, (long long)rest);
   daw_screen_put(s, c, 0, col, buf, &s->text);
@@ -439,6 +444,19 @@ static void relayout(SCREEN *s, int rows, int cols) {
   }
   if (s->focus >= s->lo.n_slots) {
     s->focus = s->lo.n_slots - 1;
+  }
+  /* automation shown (d5c): the focused knob's lane is its track's */
+  if (s->auto_mode && s->pane == PANE_DEVICES && s->focus >= 0 && t) {
+    const DAW_UI_SLOT *sl = &s->lo.slot[s->focus];
+    const DAW_UI_PANEL *p = &s->lo.panel[sl->panel];
+    DAW_ENVELOPE *e =
+        p->dev ? daw_env_get(t, DAW_AUTO_DEVICE, p->dev->id, sl->param)
+        : p->mixer == &t->chain.mixer
+            ? daw_env_get(t, DAW_AUTO_MIXER, 0, sl->param)
+            : NULL;
+    if (e && !e->shown) {
+      daw_ui_env_show(t, e);
+    }
   }
   /* the focused knob in view */
   if (s->focus >= 0) {
@@ -580,6 +598,9 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                       "knob  Tab next  Del forget it  Esc done"
       : s->br_focus ? "Enter open / load  shift+Enter a folder  space preview  "
                       "← up  Esc back  ? help"
+      : s->pane == PANE_ARRANGE && !s->mixer && s->auto_mode
+          ? "Automation: Enter point  alt+↑ ↓ value  ctrl+alt+↑ ↓ bend  "
+            "shift+← → move  Del out  E lane  H thin  A done  ? help"
       : s->pane == PANE_ARRANGE && s->mixer
           ? "← → strip  ↑ ↓ change it  alt+↑ ↓ volume / pan / sends  alt+← "
             "→ pan  Del reset  Enter type  Tab arrangement  ? help"
@@ -1190,6 +1211,9 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 0; /* the letters are notes then */
   }
   switch (k->ch) {
+  case 'R':
+    daw_screen_auto_reenable(s); /* Ableton's Re-Enable Automation */
+    return 1;
   case 'q':
     return quit(s);
   case 'o':
@@ -1312,6 +1336,10 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       return 1;
     }
   }
+  if (m->action == CTUI_MOUSE_PRESS && s->ad.on) {
+    s->ad.on = 0; /* its release never came: the edit ends here */
+    daw_screen_done(s);
+  }
   if (m->action == CTUI_MOUSE_PRESS && (s->cd.on || s->sep_drag || s->nd.on)) {
     s->cd.on = s->sep_drag = s->nd.on = 0; /* its release never came */
   }
@@ -1320,6 +1348,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (s->cd.on) {
     return daw_screen_arranger_drag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->ad.on) {
+    return daw_screen_auto_drag(s, m, m->row - self->y);
   }
   if (s->sep_drag) {
     if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
@@ -1439,6 +1470,10 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (r == 0 && acol >= 5 && acol <= 6) {
     daw_engine_metronome(s->e, !s->st.metronome);
+    return 1;
+  }
+  if (r == 0 && acol >= 7 && acol <= 8 && daw_screen_auto_any_off(s)) {
+    daw_screen_auto_reenable(s); /* the bar's ↺ */
     return 1;
   }
   if (in_area) {

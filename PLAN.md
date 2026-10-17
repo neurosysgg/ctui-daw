@@ -3,16 +3,28 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 18 = ctui-wm session 235)
+## State (2026-10-17, session 19 = ctui-wm session 235)
 
-d5a committed (ccdc41a): the Mixer, faders live. d5b committed: return
-tracks and sends, a drum rack's returns (HISTORY.md session 18).
+d5c1-2 committed: automation lanes in the model and the engine, the
+Arrangement's automation mode (HISTORY.md session 19).
 
 ## Next
 
-**d5c**, automation (envelopes, recorded moves); then d5d export.
+**d5c3** (recording moves: automation arm, MIDI-learned controllers),
+**d5c4** (a `.dawproject`'s automation); then d5d export.
 
 ## Open
+
+- Automation (d5c1-2's leftovers): lanes evaluated once a process (the
+  driver's block, smoothed by the parameter's glide) -- not sample by
+  sample; the master has no lanes; a lane's line is drawn in the
+  track's own lane (Ableton's automation mode) -- no lanes of their own
+  under the track; a lane's points are made by hand only (recording:
+  d5c3); a device deleted keeps its lane until the project is saved
+  (dropped then; an undone delete finds it again); no clip envelopes;
+  no copy / paste of points, no selection of several; a rack chain's
+  volume / pan can't be automated; the line has the lane's dots (8 per
+  two rows) for its height.
 
 - The Mixer (d5a's leftovers): the fader's travel is linear in dB
   (-60..+6: 0 dB sits high, no Ableton taper); no dB scale beside the

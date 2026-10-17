@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "engine/automation.h"
 #include "engine/plan.h"
 #include "engine/render.h"
 #include "rt_guard.h"
@@ -579,6 +580,109 @@ static void test_live_send(void) {
   daw_project_free(p);
 }
 
+/* d5c: automation lanes -- a fader's from the first frame, a ramp down,
+ * a device's parameter, a lane overridden -- on the realtime side's
+ * rules */
+static float run(DAW_PLAN *pl, DAW_PROJECT *p, int64_t frame, float *out,
+                 uint32_t n) {
+  DAW_TRANSPORT tr;
+  daw_transport_at(&tr, &p->tempo, p->rate, frame, 1);
+  daw_plan_process(pl, out, n, &tr);
+  return out[2 * (n - 1)];
+}
+
+static void test_automation(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *t = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  keyed(&t->chain, &KEYED, NULL, DAW_TAP_POST_FX); /* 0.5 */
+  DAW_ENVELOPE *vol = daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  const float minus6 =
+      (float)daw_param_to_norm(&daw_mixer_params[DAW_MIXER_VOLUME], -6.0206f);
+  daw_env_insert(vol, 0, minus6);
+  char err[256];
+  static float out[1024 * 2];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  daw_rt_guarded = 1;
+  daw_plan_start(pl);
+  const float first = run(pl, p, 0, out, 256);
+  const float at0 = out[0];
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(fabsf(at0 - 0.25f) < 1e-4f && fabsf(first - 0.25f) < 1e-4f,
+                  "a lane at -6 dB: 0.25 from the first frame (%g)", at0);
+  daw_plan_free(pl);
+
+  /* a ramp: 0 dB at the start, -inf four beats on */
+  vol->points[0].value =
+      (float)daw_param_to_norm(&daw_mixer_params[DAW_MIXER_VOLUME], 0.0f);
+  daw_env_insert(vol, 4 * BEAT, 0.0f);
+  pl = daw_plan_build(p, NULL, err, sizeof err);
+  daw_rt_guarded = 1;
+  const int64_t end = daw_tempo_map_frame(&p->tempo, 4 * BEAT);
+  const float a = run(pl, p, 0, out, 1024);
+  const float mid = run(pl, p, end / 2, out, 1024);
+  const float last = run(pl, p, end + 4800, out, 1024);
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(a > 0.49f && mid < a && mid > 0.0f && last == 0.0f,
+                  "down the ramp: %g, %g halfway, silent past it", a, mid);
+  daw_plan_free(pl);
+
+  /* overridden: played as the knob is */
+  vol->off = 1;
+  pl = daw_plan_build(p, NULL, err, sizeof err);
+  DAW_TEST_ASSERT(run(pl, p, end + 4800, out, 1024) == 0.5f,
+                  "the lane off: the fader's 0 dB");
+  daw_plan_free(pl);
+  vol->off = 0;
+  vol->n_points = 0;
+
+  /* a device's: the gain's level to 0.5 */
+  DAW_DEVICE *g = daw_chain_add(&t->chain, "utrk.gain");
+  DAW_ENVELOPE *lv = daw_env_get(t, DAW_AUTO_DEVICE, g->id, 0);
+  daw_env_insert(lv, 0, 0.25f); /* 0..2: 0.5 */
+  pl = daw_plan_build(p, NULL, err, sizeof err);
+  daw_rt_guarded = 1;
+  daw_plan_start(pl);
+  float v = 0.0f;
+  for (int k = 0; k < 8; k++) {
+    v = run(pl, p, k * 1024, out, 1024);
+  }
+  float lvl = -1.0f;
+  daw_plan_value(pl, g->id, 0, &lvl);
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(lvl == 0.5f && fabsf(v - 0.5f * 0.5f * 0.70710678f) < 1e-3f,
+                  "the level at 0.5: 0.5 * 0.707 * 0.5 (%g)", v);
+  DAW_TEST_ASSERT(daw_rt_violations == 0, "no allocation or lock (%d)",
+                  daw_rt_violations);
+  daw_plan_free(pl);
+  daw_project_free(p);
+}
+
+static void test_envelopes(void) {
+  DAW_ENVELOPE e = {0};
+  daw_env_insert(&e, 100, 1.0f);
+  daw_env_insert(&e, 0, 0.0f);
+  daw_env_insert(&e, 200, 0.0f);
+  DAW_TEST_ASSERT(e.n_points == 3 && e.points[0].tick == 0 &&
+                      e.points[1].tick == 100 && daw_env_at(&e, -5) == 0.0 &&
+                      daw_env_at(&e, 50) == 0.5 && daw_env_at(&e, 150) == 0.5 &&
+                      daw_env_at(&e, 900) == 0.0,
+                  "in order; held before and after, straight between");
+  e.points[0].curve = 1.0f;
+  DAW_TEST_ASSERT(daw_env_at(&e, 50) < 0.1 && daw_env_shape(0.5, -1.0f) > 0.9,
+                  "a curve late (0.5^4), one early");
+  e.points[0].curve = 0.0f;
+  daw_env_insert(&e, 50, 0.5f);
+  daw_env_insert(&e, 75, 0.75f);
+  daw_env_insert(&e, 150, 0.6f);
+  const size_t gone = daw_env_thin(&e, 0.01f);
+  DAW_TEST_ASSERT(gone == 2 && e.n_points == 4 && e.points[2].tick == 150,
+                  "thinned: the two on the line out, 0.6 kept (%zu)", gone);
+  daw_env_clear(&e, 100, 200);
+  DAW_TEST_ASSERT(e.n_points == 2 && e.points[1].tick == 200,
+                  "a range cleared");
+  free(e.points);
+}
+
 int main(void) {
   test_empty();
   test_groups_nest();
@@ -593,5 +697,7 @@ int main(void) {
   test_live_fader();
   test_returns();
   test_live_send();
+  test_envelopes();
+  test_automation();
   return daw_test_summary();
 }

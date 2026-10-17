@@ -15,6 +15,7 @@
 #include "engine/model.h"
 #include "engine/synth.h"
 #include "ui/browser.h"
+#include "ui/envelope.h"
 #include "ui/help.h"
 #include "ui/inputs.h"
 #include "ui/keys.h"
@@ -884,7 +885,75 @@ static void test_mix_returns(void) {
   daw_project_free(p);
 }
 
+/* d5c: the Arrangement's automation -- the lane a track shows, cycling,
+ * labels and texts, rows, the point at a column, the edits undone */
+static void test_env_lanes(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *g = daw_chain_add(&t->chain, "utrk.gain");
+  DAW_ENVELOPE *v = daw_ui_env_shown(t);
+  char buf[64], txt[32];
+  daw_ui_env_label(p, t, v, buf, sizeof buf);
+  daw_ui_env_text(p, t, v, daw_ui_env_value(p, t, v, 0), txt, sizeof txt);
+  DAW_TEST_ASSERT(
+      v && v->kind == DAW_AUTO_MIXER && v->param == DAW_MIXER_VOLUME &&
+          v->shown && !strcmp(buf, "Mixer: volume") && !strcmp(txt, "0.0 dB"),
+      "shown first: the volume, at the fader's 0 dB (%s, %s)", buf, txt);
+  DAW_ENVELOPE *lv = daw_env_get(t, DAW_AUTO_DEVICE, g->id, 0);
+  daw_env_insert(lv, 0, 0.5f);
+  DAW_ENVELOPE *pan = daw_ui_env_cycle(p, t, 1);
+  DAW_ENVELOPE *third = daw_ui_env_cycle(p, t, 1);
+  DAW_ENVELOPE *back = daw_ui_env_cycle(p, t, 1);
+  DAW_ENVELOPE *prev = daw_ui_env_cycle(p, t, -1);
+  daw_ui_env_label(p, t, third, buf, sizeof buf);
+  DAW_TEST_ASSERT(pan->param == DAW_MIXER_PAN && third == lv && back == v &&
+                      prev == lv && lv->shown && !v->shown &&
+                      !strcmp(buf, "Tracker gain: level"),
+                  "volume, pan, the gain's level (it has points), round; "
+                  "back (%s)",
+                  buf);
+  DAW_TEST_ASSERT(daw_ui_env_dot(1.0, 2) == 0 && daw_ui_env_dot(0.0, 2) == 7 &&
+                      daw_ui_env_dot_value(0, 2) == 1.0 &&
+                      daw_ui_env_dot_value(7, 2) == 0.0,
+                  "two rows: eight dots, the top 1");
+  DAW_HISTORY *h = daw_history_new(p, 100);
+  daw_edit_begin(h, "Add", 0);
+  int added = daw_ui_env_toggle(h, v, 960, 0.8f);
+  daw_edit_end(h);
+  daw_edit_begin(h, "Add", 0);
+  daw_ui_env_add(h, v, 1920, 0.2f);
+  daw_ui_env_add(h, v, 2880, 0.6f);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(added == 1 && v->n_points == 3 &&
+                      v->points[0].value == 0.8f &&
+                      daw_ui_env_point_at(v, 1900, 100) == 1 &&
+                      daw_ui_env_point_at(v, 2000, 100) == -1,
+                  "a point at the empty lane's knob value, two more; the one "
+                  "in a column found");
+  daw_edit_begin(h, "Move", 0);
+  int at = daw_ui_env_move(h, v, 1, 5000, 1.5f);
+  daw_ui_env_curve(h, v, 0, 2.0f);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(at == 1 && v->points[1].tick == 2880 &&
+                      v->points[1].value == 1.0f && v->points[0].curve == 1.0f,
+                  "moved: stopped at its neighbour, clamped; a curve clamped");
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(v->points[1].tick == 1920 && v->points[1].value == 0.2f &&
+                      v->points[0].curve == 0.0f,
+                  "undone: as it was");
+  daw_edit_begin(h, "Remove", 0);
+  int out = daw_ui_env_toggle(h, v, 960, 0.0f);
+  daw_edit_end(h);
+  daw_history_undo(h);
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(out == 0 && v->n_points == 1, "a toggle takes one out; two "
+                                                "undos leave the first");
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_env_lanes();
   test_rack_returns();
   test_mix_returns();
   test_mix_view();

@@ -42,6 +42,24 @@ static const ITEM ARRANGE[] = {
     {"Tab", "The Mixer in its place / back"},
 };
 
+static const ITEM AUTOMATION[] = {
+    {"A", "Automation on / off: each track's lane over its clips"},
+    {"E", "The track's next lane (volume, pan, those with points)"},
+    {"(a knob's focus)", "Its lane the track's (the Mixer's: what alt+↑ ↓ "
+                         "picks)"},
+    {"Enter", "A point at the cursor / the one there out"},
+    {"alt+↑ ↓", "The point at the cursor up / down (shift: finer)"},
+    {"ctrl+alt+↑ ↓", "The segment the cursor's in bent"},
+    {"shift+← →", "The point at the cursor a grid step along"},
+    {"Del", "The point at the cursor out"},
+    {"H", "Thin the lane (points on a straight line out)"},
+    {"click  drag", "A point made / moved (alt: off the grid)"},
+    {"alt+drag", "A segment bent"},
+    {"double click", "A point out"},
+    {"R  click ↺", "Overridden automation back on (a knob moved by hand "
+                   "overrides its lane)"},
+};
+
 static const ITEM MIXER[] = {
     {"Tab", "The Mixer / the Arrangement"},
     {"← →", "Previous / next strip (past the last: the master)"},
@@ -199,6 +217,7 @@ static const SECTION SECTIONS[] = {
     SEC("The Arrangement", ARRANGE),
     SEC("The Arrangement's tracks", ARRANGE_TRACKS),
     SEC("The Mixer", MIXER),
+    SEC("Automation", AUTOMATION),
     SEC("Inputs (audio tracks)", RECORD),
     SEC("A clip's notes (the piano roll)", ROLL),
     SEC("Audio clips", AUDIO),

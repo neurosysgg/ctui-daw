@@ -1,0 +1,501 @@
+#define _POSIX_C_SOURCE 200809L
+
+/* Automation in the Arrangement (d5c, Ableton's automation mode): A
+ * shows each track's envelope over its clips -- a line of braille dots,
+ * its points marked -- the header naming it with its value; the keys and
+ * the mouse add, move, bend and take out points; a hand move of an
+ * automated knob overrides its lane until R puts it back. */
+
+#include "screen_internal.h"
+
+/* the playhead while it plays, else the cursor: where a value is read */
+static int64_t now_tick(const SCREEN *s) {
+  return s->st.playing ? daw_tempo_map_tick(&s->p->tempo, s->st.frame)
+                       : s->cursor;
+}
+
+/* st's glyph inked in the accent (dim: the disabled role), its
+ * background kept */
+static CTUI_CELL inked(const SCREEN *s, CTUI_CELL st, int dim) {
+  if (s->look_on) {
+    const unsigned char *a =
+        s->look.color[dim ? CTUI_LOOK_DISABLED : CTUI_LOOK_ACCENT];
+    st.fg_r = a[0];
+    st.fg_g = a[1];
+    st.fg_b = a[2];
+    if (st.color_mode == CTUI_COLOR_MODE_BASIC ||
+        st.color_mode == CTUI_COLOR_MODE_256) {
+      st.color_mode = CTUI_COLOR_MODE_RGB_FG;
+    }
+    st.attr = dim ? 0 : CTUI_ATTR_BOLD;
+  } else {
+    st.fg = dim ? CTUI_COLOR_DEFAULT : CTUI_COLOR_MAGENTA;
+    st.attr = dim ? CTUI_ATTR_DIM : CTUI_ATTR_BOLD;
+  }
+  return st;
+}
+
+void daw_screen_auto_toggle(SCREEN *s) {
+  s->auto_mode = !s->auto_mode;
+  for (size_t i = 0; s->auto_mode && i < s->p->n_tracks; i++) {
+    daw_ui_env_shown(s->p->tracks[i]);
+  }
+  snprintf(s->msg, sizeof s->msg,
+           s->auto_mode ? "Automation: Enter a point, alt+↑ ↓ its value, "
+                          "E the next lane, A done (? help)."
+                        : "Automation hidden.");
+}
+
+void daw_screen_auto_lane(SCREEN *s, GCELL *grid, int r0,
+                          const DAW_ARR_LANE *L) {
+  if (!s->auto_mode || L->take >= 0) {
+    return;
+  }
+  DAW_TRACK *t = s->p->tracks[L->track];
+  DAW_ENVELOPE *e = daw_ui_env_shown(t);
+  if (!e) {
+    return;
+  }
+  const DAW_ARR_VIEW *v = &s->view;
+  const int w = s->tl_w, h = v->lane_h, rows = s->lane_rows;
+  if (w <= 0 || w * h > 8192) {
+    return;
+  }
+  unsigned char bits[8192];
+  memset(bits, 0, (size_t)(w * h));
+  /* two dots across a cell: the value at each half column's middle,
+   * joined down to the last one so a steep line stays whole */
+  int prev = -1;
+  for (int x = 0; x < 2 * w; x++) {
+    const int64_t tick =
+        daw_arr_col_tick(v, x / 2) + v->zoom * (2 * (x & 1) + 1) / 4;
+    const int y = daw_ui_env_dot(daw_ui_env_value(s->p, t, e, tick), h);
+    const int lo = prev < 0 ? y : (prev < y ? prev + 1 : y);
+    const int hi = prev < 0 ? y : (prev > y ? prev - 1 : y);
+    for (int d = lo; d <= hi; d++) {
+      daw_screen_dot(bits, w, x, d);
+    }
+    prev = y;
+  }
+  const int dim = !e->n_points || e->off;
+  /* the clips' insides cleared (their colour and titles kept): the line
+   * alone over them, as Ableton dims them */
+  for (int r = h >= 2 ? 1 : 0; r < h; r++) {
+    const int gr = r0 + r;
+    for (int x = 0; gr >= 0 && gr < rows && x < w; x++) {
+      GCELL *g = &grid[gr * w + x];
+      if (strcmp(g->g, "┊") && strcmp(g->g, " ")) {
+        snprintf(g->g, sizeof g->g, " ");
+      }
+    }
+  }
+  for (int r = 0; r < h; r++) {
+    const int gr = r0 + r;
+    if (gr < 0 || gr >= rows) {
+      continue;
+    }
+    for (int x = 0; x < w; x++) {
+      const unsigned b = bits[r * w + x];
+      if (!b) {
+        continue;
+      }
+      GCELL *g = &grid[gr * w + x];
+      char u[4];
+      daw_screen_braille(u, b);
+      const CTUI_CELL st = inked(s, g->st, dim);
+      daw_screen_glyph(g, u, &st);
+    }
+  }
+  /* its points, marked where they lie */
+  for (size_t i = 0; i < e->n_points; i++) {
+    const int x = daw_arr_tick_col(v, e->points[i].tick);
+    const int gr = r0 + daw_ui_env_dot(e->points[i].value, h) / 4;
+    if (x < 0 || x >= w || gr < 0 || gr >= rows || gr >= r0 + h) {
+      continue;
+    }
+    GCELL *g = &grid[gr * w + x];
+    const CTUI_CELL st = inked(s, g->st, e->off);
+    daw_screen_glyph(g, "◆", &st);
+  }
+}
+
+void daw_screen_auto_header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0,
+                            int w, int i, const CTUI_CELL *st) {
+  DAW_TRACK *t = s->p->tracks[i];
+  DAW_ENVELOPE *e = daw_ui_env_shown(t);
+  if (!e || w <= 0) {
+    return;
+  }
+  char label[160], val[48], line[224];
+  daw_ui_env_label(s->p, t, e, label, sizeof label);
+  daw_ui_env_text(s->p, t, e, daw_ui_env_value(s->p, t, e, now_tick(s)), val,
+                  sizeof val);
+  /* the device's name left out where it doesn't fit */
+  const char *name = label;
+  const char *colon = strstr(label, ": ");
+  if (colon && ctui_utf8_width(label) + ctui_utf8_width(val) + 1 > w) {
+    name = colon + 2;
+  }
+  snprintf(line, sizeof line, "%s %s", name, val);
+  daw_screen_fill(s, c, row, x0, w, " ", st);
+  daw_screen_put_cut(s, c, row, x0, line, w,
+                     e->off ? &s->warn : (e->n_points ? &s->accent : st));
+}
+
+/* --- edits --------------------------------------------------------------- */
+
+/* the selected track's lane, NULL when its own lane isn't the one
+ * selected (a take lane) */
+static DAW_ENVELOPE *lane_env(SCREEN *s, DAW_TRACK **out) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t || s->lane_take >= 0) {
+    return NULL;
+  }
+  if (out) {
+    *out = t;
+  }
+  return daw_ui_env_shown(t);
+}
+
+/* an edit done: one command, the song again (the lanes are the plan's) */
+static void edited(SCREEN *s) {
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+}
+
+/* the point in the cursor's column, -1 none */
+static int at_cursor(SCREEN *s, const DAW_ENVELOPE *e) {
+  const DAW_ARR_VIEW *v = &s->view;
+  return daw_ui_env_point_at(
+      e, daw_arr_col_tick(v, daw_arr_tick_col(v, s->cursor)), v->zoom);
+}
+
+static void step_value(SCREEN *s, int dir, int fine) {
+  DAW_TRACK *t;
+  DAW_ENVELOPE *e = lane_env(s, &t);
+  if (!e) {
+    return;
+  }
+  daw_edit_begin(s->h, "Change automation",
+                 ((uint64_t)(uintptr_t)e << 1) ^ (s->gesture << 1) ^ 1);
+  int at = at_cursor(s, e);
+  if (at < 0) {
+    at = daw_ui_env_add(s->h, e, s->cursor,
+                        (float)daw_ui_env_value(s->p, t, e, s->cursor));
+  }
+  if (at >= 0) {
+    const float v = e->points[at].value + dir * (fine ? 0.001f : 0.01f);
+    daw_ui_env_move(s->h, e, (size_t)at, e->points[at].tick, v);
+  }
+  edited(s);
+}
+
+static void step_curve(SCREEN *s, int dir) {
+  DAW_ENVELOPE *e = lane_env(s, NULL);
+  if (!e || e->n_points < 2) {
+    return;
+  }
+  /* the segment the cursor is in: from the last point at or before it */
+  size_t at = 0;
+  for (size_t i = 0; i < e->n_points; i++) {
+    if (e->points[i].tick <= s->cursor) {
+      at = i;
+    }
+  }
+  if (at + 1 >= e->n_points) {
+    snprintf(s->msg, sizeof s->msg, "No segment after the cursor's point.");
+    return;
+  }
+  daw_screen_edit(s, "Bend automation");
+  daw_ui_env_curve(s->h, e, at, e->points[at].curve + 0.1f * (float)dir);
+  edited(s);
+}
+
+static void move_point(SCREEN *s, int dir) {
+  DAW_ENVELOPE *e = lane_env(s, NULL);
+  const int at = e ? at_cursor(s, e) : -1;
+  if (at < 0) {
+    snprintf(s->msg, sizeof s->msg, "No point at the cursor.");
+    return;
+  }
+  const DAW_ARR_GRID g = daw_arr_grid(s->p, &s->view);
+  const int64_t to = daw_arr_snap(
+      s->p, g, e->points[at].tick + (dir > 0 ? g.ticks : -1), dir > 0 ? 1 : -1);
+  daw_screen_edit(s, "Move automation");
+  daw_ui_env_move(s->h, e, (size_t)at, to, e->points[at].value);
+  s->cursor = e->points[at].tick;
+  edited(s);
+}
+
+int daw_screen_auto_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  const int shift = (k->mods & CTUI_MOD_SHIFT) != 0;
+  const int alt = (k->mods & CTUI_MOD_ALT) != 0;
+  const int ctrl = (k->mods & CTUI_MOD_CTRL) != 0;
+  DAW_TRACK *t = NULL;
+  DAW_ENVELOPE *e = lane_env(s, &t);
+  switch (k->type) {
+  case CTUI_KEY_ENTER:
+    if (!e || ctrl) {
+      return 0;
+    }
+    daw_screen_edit(s, "Automation point");
+    if (daw_ui_env_toggle(s->h, e, s->cursor,
+                          (float)daw_ui_env_value(s->p, t, e, s->cursor)) < 0) {
+      snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    }
+    edited(s);
+    return 1;
+  case CTUI_KEY_UP:
+  case CTUI_KEY_DOWN:
+    if (!alt) {
+      return 0;
+    }
+    if (ctrl) {
+      step_curve(s, k->type == CTUI_KEY_UP ? 1 : -1);
+    } else {
+      step_value(s, k->type == CTUI_KEY_UP ? 1 : -1, shift);
+    }
+    return 1;
+  case CTUI_KEY_LEFT:
+  case CTUI_KEY_RIGHT:
+    if (!shift || alt || ctrl) {
+      return 0;
+    }
+    move_point(s, k->type == CTUI_KEY_LEFT ? -1 : 1);
+    return 1;
+  case CTUI_KEY_DELETE: {
+    if (ctrl || !e) {
+      return 0;
+    }
+    const int at = at_cursor(s, e);
+    if (at < 0) {
+      snprintf(s->msg, sizeof s->msg, "No point at the cursor.");
+      return 1;
+    }
+    daw_screen_edit(s, "Delete automation");
+    daw_ui_env_remove(s->h, e, (size_t)at);
+    edited(s);
+    return 1;
+  }
+  case CTUI_KEY_CHAR:
+    break;
+  default:
+    return 0;
+  }
+  if (k->ch == 'E' && t) {
+    daw_ui_env_cycle(s->p, t, 1);
+    return 1;
+  }
+  if (k->ch == 'H' && e) {
+    daw_screen_edit(s, "Thin automation");
+    const size_t gone = daw_ui_env_thin(s->h, e);
+    edited(s);
+    snprintf(s->msg, sizeof s->msg, "%zu point%s thinned out.", gone,
+             gone == 1 ? "" : "s");
+    return 1;
+  }
+  return 0;
+}
+
+/* --- the mouse ----------------------------------------------------------- */
+
+/* the lane at screen row r: its index, the row's place in it */
+static int lane_of_row(const SCREEN *s, int r, int *in) {
+  const int rr = r - s->lane_row + s->view.top;
+  for (int k = 0; k < s->n_lanes; k++) {
+    if (rr >= s->lanes[k].row && rr < s->lanes[k].row + s->view.lane_h) {
+      *in = rr - s->lanes[k].row;
+      return k;
+    }
+  }
+  return -1;
+}
+
+/* the dot row (0 the lane's top) the pointer is on */
+static int pointer_dot(const CTUI_MOUSE_EVENT_DATA *m, int lane_top) {
+  int cw, ch;
+  ctui_cell_px(&cw, &ch);
+  if (m->py >= 0 && ch > 0) {
+    return (m->py - lane_top * ch) * 4 / ch;
+  }
+  return (m->row - lane_top) * 4 + 2;
+}
+
+static long long last_click;
+
+int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                          int col) {
+  int in = 0;
+  const int k = lane_of_row(s, r, &in);
+  if (!s->auto_mode || m->action != CTUI_MOUSE_PRESS || m->button != 0 ||
+      k < 0 || s->lanes[k].take >= 0 || col < s->tl_col) {
+    return 0;
+  }
+  const int i = s->lanes[k].track;
+  DAW_TRACK *t = s->p->tracks[i];
+  DAW_ENVELOPE *e = daw_ui_env_shown(t);
+  if (!e) {
+    return 0;
+  }
+  s->anchor = -1;
+  daw_screen_select_track(s, i);
+  s->lane_take = -1;
+  s->pane = PANE_ARRANGE;
+  const DAW_ARR_VIEW *v = &s->view;
+  const int x = col - s->tl_col, h = v->lane_h;
+  const int lane_top = r - in;
+  const int64_t tick0 = daw_arr_col_tick(v, x);
+  const int alt = (m->mods & CTUI_MOD_ALT) != 0;
+  int at = daw_ui_env_point_at(e, tick0, v->zoom);
+  for (int d = -1; at < 0 && d <= 1; d += 2) {
+    at = daw_ui_env_point_at(e, daw_arr_col_tick(v, x + d), v->zoom);
+  }
+  const long long now = daw_screen_now_ms();
+  const int twice = now - last_click < DOUBLE_MS;
+  last_click = now;
+  if (at >= 0 && twice) {
+    daw_screen_edit(s, "Delete automation");
+    daw_ui_env_remove(s->h, e, (size_t)at);
+    edited(s);
+    last_click = 0;
+    return 1;
+  }
+  s->cursor = tick0;
+  daw_screen_edit(s, alt && at < 0 ? "Bend automation" : "Move automation");
+  if (alt && at < 0) {
+    /* a segment bent: the last point before the pointer's */
+    size_t seg = 0;
+    for (size_t j = 0; j < e->n_points; j++) {
+      if (e->points[j].tick <= tick0) {
+        seg = j;
+      }
+    }
+    if (seg + 1 >= e->n_points) {
+      daw_edit_cancel(s->h);
+      return 1;
+    }
+    at = (int)seg;
+    s->ad.curve = 1;
+  } else {
+    s->ad.curve = 0;
+    if (at < 0) {
+      const DAW_ARR_GRID g = daw_arr_grid(s->p, v);
+      const int64_t tick = daw_arr_snap(s->p, g, tick0 + v->zoom / 2, 0);
+      const int dot = pointer_dot(m, lane_top);
+      at = daw_ui_env_add(s->h, e, tick, (float)daw_ui_env_dot_value(dot, h));
+      if (at < 0) {
+        daw_edit_cancel(s->h);
+        return 1;
+      }
+    }
+  }
+  s->ad.on = 1;
+  s->ad.track = i;
+  s->ad.point = at;
+  s->ad.px = m->py >= 0;
+  s->ad.y0 = s->ad.px ? m->py : m->row;
+  s->ad.c0 = e->points[at].curve;
+  daw_screen_reinstall(s);
+  ctui_pointer_shape(s->ad.curve ? "ns-resize" : "move");
+  return 1;
+}
+
+int daw_screen_auto_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
+  if (s->ad.track >= (int)s->p->n_tracks) {
+    s->ad.on = 0;
+    return 1;
+  }
+  DAW_TRACK *t = s->p->tracks[s->ad.track];
+  DAW_ENVELOPE *e = daw_ui_env_shown(t);
+  if (m->action == CTUI_MOUSE_MOTION && m->button == 0 && e &&
+      s->ad.point < (int)e->n_points) {
+    const DAW_ARR_VIEW *v = &s->view;
+    const int k = daw_arr_lane_find(s->lanes, s->n_lanes, s->ad.track, -1);
+    if (k < 0) {
+      return 1;
+    }
+    const int lane_top = s->lane_row + s->lanes[k].row - v->top;
+    if (s->ad.curve) {
+      int cw, ch;
+      ctui_cell_px(&cw, &ch);
+      const int dy = s->ad.px && m->py >= 0
+                         ? m->py - s->ad.y0
+                         : (m->row - s->ad.y0) * (ch > 0 ? ch : 10);
+      daw_ui_env_curve(s->h, e, (size_t)s->ad.point,
+                       s->ad.c0 + (float)dy / (float)DRAG_PX * 2.0f);
+    } else {
+      const int x = m->col - s->tl_col;
+      int64_t tick = daw_arr_col_tick(v, x) + v->zoom / 2;
+      if (!(m->mods & CTUI_MOD_ALT)) {
+        tick = daw_arr_snap(s->p, daw_arr_grid(s->p, v), tick, 0);
+      }
+      const int dot = pointer_dot(m, lane_top);
+      s->ad.point =
+          daw_ui_env_move(s->h, e, (size_t)s->ad.point, tick,
+                          (float)daw_ui_env_dot_value(dot, v->lane_h));
+    }
+    daw_screen_reinstall(s);
+    (void)r;
+    return 1;
+  }
+  if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
+    s->ad.on = 0;
+    daw_screen_done(s);
+    ctui_pointer_shape("default");
+  }
+  return 1;
+}
+
+/* --- override ------------------------------------------------------------ */
+
+void daw_screen_auto_override(SCREEN *s, DAW_TRACK *t, DAW_AUTO_KIND kind,
+                              uint32_t device, uint32_t param) {
+  DAW_ENVELOPE *e = t ? daw_env_find(t, kind, device, param) : NULL;
+  if (!e || !e->n_points || e->off) {
+    return;
+  }
+  e->off = 1; /* saved with the project, not an undo step (Ableton's) */
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg,
+           "Automation overridden: R puts it back (the arrow in the bar).");
+}
+
+int daw_screen_auto_any_off(const SCREEN *s) {
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    const DAW_TRACK *t = s->p->tracks[i];
+    for (size_t k = 0; k < t->n_envs; k++) {
+      if (t->envs[k]->off && t->envs[k]->n_points) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+void daw_screen_auto_reenable(SCREEN *s) {
+  int any = 0;
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    const DAW_TRACK *t = s->p->tracks[i];
+    for (size_t k = 0; k < t->n_envs; k++) {
+      any |= t->envs[k]->off;
+      t->envs[k]->off = 0;
+    }
+  }
+  if (any) {
+    daw_screen_reinstall(s);
+  }
+  snprintf(s->msg, sizeof s->msg,
+           any ? "Automation back on." : "No automation overridden.");
+}
+
+float daw_screen_auto_value(const SCREEN *s, const DAW_TRACK *t,
+                            DAW_AUTO_KIND kind, uint32_t device, uint32_t param,
+                            float v) {
+  const DAW_ENVELOPE *e = t ? daw_env_find(t, kind, device, param) : NULL;
+  if (!e || !e->n_points || e->off) {
+    return v;
+  }
+  const DAW_PARAM_INFO *pi = daw_env_info(s->p, t, e, NULL);
+  const double n = daw_env_at(e, daw_tempo_map_tick(&s->p->tempo, s->st.frame));
+  return pi && n >= 0.0 ? daw_param_from_norm(pi, n) : v;
+}

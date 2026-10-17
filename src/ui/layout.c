@@ -160,32 +160,9 @@ static int chain(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int row, int col, int depth,
   return x - col;
 }
 
-const DAW_PARAM_INFO daw_ui_send_param = {3,
-                                          "send",
-                                          "dB",
-                                          -60.0f,
-                                          0.0f,
-                                          -60.0f,
-                                          DAW_SCALE_LINEAR,
-                                          NULL,
-                                          DAW_PARAM_AUTOMATE,
-                                          0,
-                                          NULL};
+float daw_ui_gain_db(float gain) { return daw_mixer_gain_db(gain); }
 
-const DAW_PARAM_INFO daw_ui_mixer_params[2] = {
-    {1, "volume", "dB", -60.0f, 6.0f, 0.0f, DAW_SCALE_LINEAR, NULL,
-     DAW_PARAM_AUTOMATE, 0, NULL},
-    {2, "pan", "", -1.0f, 1.0f, 0.0f, DAW_SCALE_LINEAR, NULL,
-     DAW_PARAM_AUTOMATE, 0, NULL},
-};
-
-float daw_ui_gain_db(float gain) {
-  return gain <= 0.001f ? -60.0f : 20.0f * log10f(gain);
-}
-
-float daw_ui_db_gain(float db) {
-  return db <= -60.0f ? 0.0f : powf(10.0f, db / 20.0f);
-}
+float daw_ui_db_gain(float db) { return daw_mixer_db_gain(db); }
 
 /* a mixer's panel at (row, col): a fader slot as tall as the knobs, the
  * pan's knob beside it, its sends send_lo .. send_hi - 1 after the pan

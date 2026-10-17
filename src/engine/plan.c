@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "automation.h"
 #include "clips.h"
 #include "control.h"
 #include "gain.h"
@@ -39,10 +40,28 @@ typedef struct {
 typedef struct {
   uint32_t track_id; /* 0 the master */
   uint32_t which;    /* 0 its fader and pan, 1 + k its send k (d5b) */
+  float volume, pan; /* a fader's, the gains made of them (d5c's lanes
+                      * move one alone) */
   UDSP_SMOOTH l, r;
   float *ramp; /* DAW_MAX_BLOCK * 2 */
   int moving;  /* this process's: ramp holds its gains */
 } GAIN;
+
+/* an automation lane (d5c), compiled: its points in frames, what it
+ * moves -- a device's parameter (by id: an instance's or a rack's, as
+ * daw_plan_param), or a track's fader, pan or send (its GAIN) -- and the
+ * plain value last given (it's given again only when it changes) */
+typedef struct {
+  int mixer;
+  uint32_t device, param;
+  uint32_t gain; /* the mixer's: 1 + its GAIN */
+  const DAW_PARAM_INFO *info;
+  int64_t *frame;
+  float *value, *curve;
+  size_t n;
+  float last;
+  int given;
+} AUTO;
 
 /* an instance's events for its next process(): VST3's IEventList and
  * IParameterChanges, filled on the realtime thread */
@@ -171,6 +190,8 @@ struct DAW_PLAN {
   size_t n_audio, cap_audio;
   GAIN *gains;
   size_t n_gains, cap_gains;
+  AUTO *autos; /* the automation lanes (d5c) */
+  size_t n_autos, cap_autos;
   float *ramps;
   float *ramp2; /* two gliding gains' products: DAW_MAX_BLOCK * 2 */
   /* the inputs' frames for the next process (daw_plan_inputs), and each
@@ -294,7 +315,8 @@ static uint32_t gain_of(BUILD *b, uint32_t track_id, uint32_t which,
   }
   const uint32_t glide = b->p->rate * GLIDE_MS / 1000;
   GAIN *g = &pl->gains[pl->n_gains];
-  *g = (GAIN){.track_id = track_id, .which = which};
+  *g = (GAIN){
+      .track_id = track_id, .which = which, .volume = m->volume, .pan = m->pan};
   udsp_smooth_init(&g->l, gl, glide);
   udsp_smooth_init(&g->r, gr, glide);
   return 1 + (uint32_t)pl->n_gains++;
@@ -689,7 +711,10 @@ static void track_sends(BUILD *b, int i, uint32_t tb) {
   const DAW_TRACK *t = b->p->tracks[i];
   const int own = t->kind == DAW_TRACK_RETURN ? i - b->first_ret : -1;
   for (int k = own + 1; k < b->n_ret; k++) {
-    if (t->chain.mixer.send[k] <= 0.0f) {
+    /* off, and no lane moving it (d5c): nothing to send */
+    const DAW_ENVELOPE *e =
+        daw_env_find(t, DAW_AUTO_MIXER, 0, DAW_MIXER_SEND + (uint32_t)k);
+    if (t->chain.mixer.send[k] <= 0.0f && !(e && e->n_points && !e->off)) {
       continue;
     }
     const int pre = b->p->tracks[b->first_ret + k]->chain.pre;
@@ -1028,6 +1053,50 @@ static int controls(const DAW_PROJECT *p, DAW_PLAN *pl) {
   return ok;
 }
 
+/* the tracks' automation lanes with points, not overridden, compiled
+ * (d5c): before the faders' ramps are made (a lane may make a GAIN) */
+static void automation(BUILD *b) {
+  const DAW_PROJECT *p = b->p;
+  DAW_PLAN *pl = b->pl;
+  for (size_t i = 0; i < p->n_tracks && !b->failed; i++) {
+    const DAW_TRACK *t = p->tracks[i];
+    for (size_t k = 0; k < t->n_envs && !b->failed; k++) {
+      const DAW_ENVELOPE *e = t->envs[k];
+      const DAW_PARAM_INFO *info = daw_env_info(p, t, e, NULL);
+      if (!e->n_points || e->off || !info) {
+        continue;
+      }
+      if (!grow(&pl->autos, &pl->cap_autos, pl->n_autos, sizeof(AUTO))) {
+        fail(b, "out of memory");
+        return;
+      }
+      AUTO *a = &pl->autos[pl->n_autos++];
+      *a = (AUTO){.mixer = e->kind == DAW_AUTO_MIXER,
+                  .device = e->device,
+                  .param = e->param,
+                  .info = info,
+                  .n = e->n_points};
+      if (a->mixer) {
+        const uint32_t which =
+            e->param < DAW_MIXER_SEND ? 0 : 1 + (e->param - DAW_MIXER_SEND);
+        a->gain = gain_of(b, t->id, which, &t->chain.mixer);
+      }
+      a->frame = malloc(e->n_points * sizeof(*a->frame));
+      a->value = malloc(e->n_points * sizeof(*a->value));
+      a->curve = malloc(e->n_points * sizeof(*a->curve));
+      if (!a->frame || !a->value || !a->curve) {
+        fail(b, "out of memory");
+        return;
+      }
+      for (size_t j = 0; j < e->n_points; j++) {
+        a->frame[j] = daw_tempo_map_frame(&p->tempo, e->points[j].tick);
+        a->value[j] = e->points[j].value;
+        a->curve[j] = e->points[j].curve;
+      }
+    }
+  }
+}
+
 DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, DAW_PLAN *prev, char *err,
                          size_t errlen) {
   return daw_plan_build_host(p, prev, NULL, err, errlen);
@@ -1071,6 +1140,7 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
                   .gain = gain_of(&b, 0, 0, &p->master.mixer)});
     emit(&b, (OP){.kind = OP_METER, .src = master, .gl = 1.0f, .gr = 1.0f});
   }
+  automation(&b);
   if (!b.failed) {
     pl->n_meters = p->n_tracks + 1;
     pl->n_in_meters = p->n_tracks;
@@ -1143,6 +1213,12 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->param_q);
   free(pl->ops);
   free(pl->gains);
+  for (size_t i = 0; i < pl->n_autos; i++) {
+    free(pl->autos[i].frame);
+    free(pl->autos[i].value);
+    free(pl->autos[i].curve);
+  }
+  free(pl->autos);
   free(pl->ramps);
   free(pl->ramp2);
   free(pl->targets);
@@ -1422,6 +1498,47 @@ void daw_plan_cue(DAW_PLAN *pl, const DAW_TRANSPORT *transport) {
 }
 
 /* the faders gliding: this process's gains frame by frame */
+/* the automation lanes at frame: what changed given (d5c) -- a device's
+ * parameter queued for this process, a fader's gains gliding there (the
+ * first time jumping: the song starts where its lanes are) */
+static void automate(DAW_PLAN *pl, int64_t frame) {
+  for (size_t i = 0; i < pl->n_autos; i++) {
+    AUTO *a = &pl->autos[i];
+    const double n =
+        daw_env_at_frames(a->frame, a->value, a->curve, a->n, frame);
+    const float v = daw_param_from_norm(a->info, n);
+    if (n < 0.0 || (a->given && v == a->last)) {
+      continue;
+    }
+    const int first = !a->given;
+    a->last = v;
+    a->given = 1;
+    if (!a->mixer) {
+      daw_plan_param(pl, a->device, a->param, v);
+      continue;
+    }
+    GAIN *g = &pl->gains[a->gain - 1];
+    float gl, gr;
+    if (a->param >= DAW_MIXER_SEND) {
+      gl = gr = daw_mixer_db_gain(v);
+    } else {
+      if (a->param == DAW_MIXER_VOLUME) {
+        g->volume = daw_mixer_db_gain(v);
+      } else {
+        g->pan = v;
+      }
+      pan_gains(g->volume, g->pan, &gl, &gr);
+    }
+    if (first) {
+      udsp_smooth_init(&g->l, gl, g->l.frames);
+      udsp_smooth_init(&g->r, gr, g->r.frames);
+    } else {
+      udsp_smooth_to(&g->l, gl);
+      udsp_smooth_to(&g->r, gr);
+    }
+  }
+}
+
 static void glide(DAW_PLAN *pl, uint32_t frames) {
   for (size_t i = 0; i < pl->n_gains; i++) {
     GAIN *g = &pl->gains[i];
@@ -1475,6 +1592,8 @@ int daw_plan_mixer(DAW_PLAN *pl, uint32_t track_id, float volume, float pan) {
     GAIN *g = &pl->gains[i];
     if (g->track_id == track_id && g->which == 0) {
       float gl, gr;
+      g->volume = volume;
+      g->pan = pan;
       pan_gains(volume, pan, &gl, &gr);
       udsp_smooth_to(&g->l, gl);
       udsp_smooth_to(&g->r, gr);
@@ -1500,6 +1619,7 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
                       const DAW_TRANSPORT *transport) {
   const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
   const size_t n = (size_t)frames * 2;
+  automate(pl, transport->frame);
   glide(pl, frames);
   for (size_t i = 0; i < pl->n_ops; i++) {
     const OP *op = &pl->ops[i];

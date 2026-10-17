@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "engine/control.h"
 #include "engine/midi.h"
 #include "engine/model.h"
 #include "ui/layout.h"
@@ -54,7 +55,9 @@ int daw_ui_slot_move(DAW_PROJECT *p, const DAW_UI_LAYOUT *lo, int i, float v);
 
 /* a seen MIDI event through the learned controllers into the model, as
  * the realtime side played it: 1 if the song must be built again (a
- * selector moved) */
-int daw_ui_learned(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev);
+ * selector moved). moved (NULL none) is told the controller's own
+ * target, once (d5c3: recorded, or its lane overridden). */
+int daw_ui_learned(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev, DAW_MOVED moved,
+                   void *user);
 
 #endif

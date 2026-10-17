@@ -1,5 +1,7 @@
 #include "dawproject.h"
 
+#include "engine/automation.h"
+
 #include "json/buf.h"
 #include "json/xml.h"
 
@@ -167,6 +169,15 @@ typedef struct {
   const DAW_TRACK *track;
 } TRACK_ID;
 
+/* a parameter automation may name (d5c4): a track's mixer's volume, pan
+ * or a send's level (DAW_MIXER_*), by its XML id, in its unit */
+typedef struct {
+  char *xml_id;
+  DAW_TRACK *t;
+  uint32_t param;
+  char unit[16];
+} PARAM_ID;
+
 /* a track whose channel's sends are read once every track is there */
 typedef struct {
   DAW_TRACK *t;
@@ -184,8 +195,10 @@ typedef struct {
   SENDER *senders;
   size_t n_senders, cap_senders;
   int ret_type[DAW_SENDS]; /* a return's sends so far: 0 none, 1 post, 2 pre */
-  int64_t end;             /* the last clip's end, ticks */
-  int failed;              /* out of memory */
+  PARAM_ID *params;
+  size_t n_params, cap_params;
+  int64_t end; /* the last clip's end, ticks */
+  int failed;  /* out of memory */
 } CTX;
 
 static int grow(void *arr, size_t *cap, size_t n, size_t elem) {
@@ -706,6 +719,24 @@ static int track_by_id(const CTX *c, const char *id) {
   return -2;
 }
 
+/* parameter element n (if it has an id) as t's mixer param (d5c4) */
+static void param_add(CTX *c, int n, DAW_TRACK *t, uint32_t param) {
+  char id[256];
+  if (n < 0 || !attr_str(node(c, n), "id", id, sizeof id) || !id[0]) {
+    return;
+  }
+  char *d = malloc(strlen(id) + 1);
+  if (!d || !grow(&c->params, &c->cap_params, c->n_params, sizeof(PARAM_ID))) {
+    free(d);
+    c->failed = 1;
+    return;
+  }
+  strcpy(d, id);
+  PARAM_ID *pi = &c->params[c->n_params++];
+  *pi = (PARAM_ID){d, t, param, ""};
+  attr_str(node(c, n), "unit", pi->unit, sizeof pi->unit);
+}
+
 /* one Send of t's: its level into the return it names; its type the
  * return's Pre / Post (one for all its sends here) */
 static void send(CTX *c, DAW_TRACK *t, int s) {
@@ -734,6 +765,7 @@ static void send(CTX *c, DAW_TRACK *t, int s) {
     g = attr_is(vn, "unit", "decibel") ? pow(10, x / 20) : (x > 0 ? x : 0);
   }
   t->chain.mixer.send[k] = (float)g;
+  param_add(c, v, t, DAW_MIXER_SEND + (uint32_t)k);
   DAW_CHAIN *ret = &c->p->tracks[daw_return_track(c->p, k)]->chain;
   const int pre = attr_is(n, "type", "pre");
   if (!c->ret_type[k]) {
@@ -845,6 +877,8 @@ static void track(CTX *c, int tr, int parent, int *master_seen) {
   if (channel >= 0) {
     id_add(c, node(c, channel), t);
     mixer(c, &t->chain, channel);
+    param_add(c, child(c, channel, "Volume"), t, DAW_MIXER_VOLUME);
+    param_add(c, child(c, channel, "Pan"), t, DAW_MIXER_PAN);
     devices(c, &t->chain, channel, kind, t->name);
     if (!grow(&c->senders, &c->cap_senders, c->n_senders, sizeof(SENDER))) {
       c->failed = 1;
@@ -1155,7 +1189,58 @@ static void notes(CTX *c, int nn, DAW_TRACK *t, MAP m, PLACE pl,
   }
 }
 
-static void points(CTX *c, int pn, const DAW_TRACK *t, int in_clip) {
+/* a point's value in unit as the mixer param's plain value (dB, pan) */
+static float param_value(uint32_t param, const char *unit, double x) {
+  if (param == DAW_MIXER_PAN) {
+    return (float)(!strcmp(unit, "normalized") ? x * 2 - 1 : x);
+  }
+  /* a level: in dB, or a linear gain (normalized taken as one) */
+  return !strcmp(unit, "decibel") ? (float)x
+                                  : daw_mixer_gain_db((float)(x > 0 ? x : 0));
+}
+
+/* points of a mixer's parameter into its lane (d5c4): their times by m,
+ * a hold a step (the value kept to the next point's tick) */
+static void mixer_points(CTX *c, int pn, const PARAM_ID *pid, MAP m) {
+  DAW_ENVELOPE *e = daw_env_get(pid->t, DAW_AUTO_MIXER, 0, pid->param);
+  if (!e) {
+    c->failed = 1;
+    return;
+  }
+  char unit[16];
+  if (!attr_str(node(c, pn), "unit", unit, sizeof unit)) {
+    snprintf(unit, sizeof unit, "%s", pid->unit);
+  }
+  const DAW_PARAM_INFO *info = daw_mixer_param(pid->param);
+  int64_t held_from = -1;
+  float held = 0.0f;
+  FOR_CHILDREN(c, pn, i) {
+    const NODE *pt = node(c, i);
+    if (!is(pt, "RealPoint")) {
+      continue;
+    }
+    const int64_t tick = at(c, m, attr_num(pt, "time", 0));
+    const float v = (float)daw_param_to_norm(
+        info, param_value(pid->param, unit, attr_num(pt, "value", 0)));
+    if (tick < 0) {
+      continue;
+    }
+    if (held_from >= 0 && tick - 1 > held_from &&
+        daw_env_insert(e, tick - 1, held) < 0) {
+      c->failed = 1;
+      return;
+    }
+    if (daw_env_insert(e, tick, v) < 0) {
+      c->failed = 1;
+      return;
+    }
+    const int hold = attr_is(pt, "interpolation", "hold");
+    held_from = hold ? tick : -1;
+    held = v;
+  }
+}
+
+static void points(CTX *c, int pn, const DAW_TRACK *t, int in_clip, MAP m) {
   int pts = 0;
   FOR_CHILDREN(c, pn, i) { pts += !is(node(c, i), "Target"); }
   if (!pts) {
@@ -1169,10 +1254,19 @@ static void points(CTX *c, int pn, const DAW_TRACK *t, int in_clip) {
   if (in_clip) {
     report(c, "%s: a clip's %s: not imported", t ? t->name : "?",
            what[0] ? what : "envelope");
-  } else {
-    report(c, "%s: automation (%s): not imported (no automation yet)",
-           t ? t->name : "the arrangement", what[0] ? what : "?");
+    return;
   }
+  /* a mixer's volume, pan or send: a lane (d5c4) */
+  for (size_t i = 0; tg >= 0 && i < c->n_params; i++) {
+    if (!strcmp(c->params[i].xml_id, what)) {
+      mixer_points(c, pn, &c->params[i], map_unit(c, node(c, pn), m));
+      return;
+    }
+  }
+  report(c,
+         "%s: automation (%s): not imported (only a mixer's volume, pan "
+         "and sends)",
+         t ? t->name : "the arrangement", what[0] ? what : "?");
 }
 
 static int gain_points(const CTX *c, int i) {
@@ -1207,7 +1301,7 @@ static void content(CTX *c, int parent, DAW_TRACK *t, MAP m, PLACE pl,
       audio(c, i, t, frame_of(c, at(c, map_unit(c, n, m), 0)), pl);
     } else if (is(n, "Points")) {
       if (!(in_clip && gain_points(c, i))) {
-        points(c, i, t, in_clip);
+        points(c, i, t, in_clip, m);
       }
     } else if (is(n, "Video")) {
       report(c, "video clips: dropped");
@@ -1290,7 +1384,7 @@ static void lanes(CTX *c, int ln, DAW_TRACK *t, MAP m) {
         report(c, "%s: notes on an audio track: dropped", t->name);
       }
     } else if (is(e, "Points")) {
-      points(c, i, t, 0);
+      points(c, i, t, 0, lm);
     } else if (is(e, "Clips")) {
       MAP cm = map_unit(c, e, lm);
       FOR_CHILDREN(c, i, k) {
@@ -1336,6 +1430,10 @@ static void ctx_free(CTX *c) {
   }
   free(c->ids);
   free(c->senders);
+  for (size_t i = 0; i < c->n_params; i++) {
+    free(c->params[i].xml_id);
+  }
+  free(c->params);
 }
 
 static void overlaps(CTX *c) {

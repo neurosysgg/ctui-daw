@@ -3,24 +3,28 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 19 = ctui-wm session 235)
+## State (2026-10-17, session 20 = ctui-wm session 235)
 
-d5c1-2 committed: automation lanes in the model and the engine, the
-Arrangement's automation mode (HISTORY.md session 19).
+d5c committed: automation lanes, Ableton's automation mode, recording
+moves, a `.dawproject`'s mixer automation (HISTORY.md sessions 19-20).
 
 ## Next
 
-**d5c3** (recording moves: automation arm, MIDI-learned controllers),
-**d5c4** (a `.dawproject`'s automation); then d5d export.
+**d5d**, export (the dialog and `ctui-daw export`: range, WAV / FLAC,
+bit depth, rate, TPDF dither, normalize / LUFS, stems).
 
 ## Open
 
-- Automation (d5c1-2's leftovers): lanes evaluated once a process (the
+- Automation (d5c's leftovers): lanes evaluated once a process (the
   driver's block, smoothed by the parameter's glide) -- not sample by
   sample; the master has no lanes; a lane's line is drawn in the
   track's own lane (Ableton's automation mode) -- no lanes of their own
-  under the track; a lane's points are made by hand only (recording:
-  d5c3); a device deleted keeps its lane until the project is saved
+  under the track; recording is touch only (no latch or write modes; a
+  stretch ends after a 400 ms pause), written at the UI's rate (a frame,
+  ~16 ms) at the playhead as the screen last saw it; a `.dawproject`'s
+  device-parameter automation and clip envelopes aren't read (only a
+  mixer's volume, pan and sends); a device deleted keeps its lane until
+  the project is saved
   (dropped then; an undone delete finds it again); no clip envelopes;
   no copy / paste of points, no selection of several; a rack chain's
   volume / pan can't be automated; the line has the lane's dots (8 per
@@ -90,7 +94,7 @@ Arrangement's automation mode (HISTORY.md session 19).
   phase invert; the sources' list refreshes once a second.
 
 - `.dawproject` (d3e's leftovers): no export (the user's call: import
-  only); automation, per-note expressions, clip
+  only); device-parameter automation, per-note expressions, clip
   transpose / formant and a stretch that isn't 1:1 are reported, not
   played (d5, d6+); tempo ramps are stepped; a looped audio clip plays
   once; the session view (scenes, clip slots) is dropped; return tracks

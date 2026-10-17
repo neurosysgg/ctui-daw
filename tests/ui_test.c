@@ -4,6 +4,7 @@
  * computer keyboard's notes, where a chain's panels and knobs go, what a
  * click hits, knob drags and steps */
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -654,9 +655,10 @@ static void test_mapping(void) {
   daw_learn_set(p, inner, DAW_RACK_SELECTOR, &sel, NULL);
   DAW_TEST_ASSERT(daw_ui_mapping(p, lone, cut, &n, name, sizeof name) ==
                           DAW_UI_MAP_LEARNED &&
-                      !strcmp(name, "CC 74") && !daw_ui_learned(p, &cc) &&
+                      !strcmp(name, "CC 74") &&
+                      !daw_ui_learned(p, &cc, NULL, NULL) &&
                       lone->params[cut] == 20000.0f &&
-                      daw_ui_learned(p, &sel) &&
+                      daw_ui_learned(p, &sel, NULL, NULL) &&
                       inner->params[DAW_RACK_SELECTOR] == 0.0f,
                   "learned: tagged \"%s\"; CC 74 moves the cutoff in the "
                   "model, CC 75 the selector (built again)",
@@ -952,7 +954,60 @@ static void test_env_lanes(void) {
   daw_project_free(p);
 }
 
+/* d5c3: a stretch recorded over a lane, back to the old line after it,
+ * thinned; one into an empty lane; the playhead back starts another */
+static void test_env_record(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  DAW_ENVELOPE *e = daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  daw_env_insert(e, 0, 0.2f);
+  daw_env_insert(e, 4000, 0.6f);
+  DAW_HISTORY *h = daw_history_new(p, 100);
+  DAW_UI_ENV_REC r = {0};
+  daw_edit_begin(h, "Record", 0);
+  int ok = 1;
+  for (int k = 0; k <= 10; k++) {
+    ok &= daw_ui_env_rec_write(h, &r, e, 1000 + k * 100, 0.9f);
+  }
+  const int off = e->off;
+  daw_ui_env_rec_end(&r);
+  daw_edit_end(h);
+  /* the old line at 999 (0.2 + 0.4 * 999/4000) and at 2001 */
+  DAW_TEST_ASSERT(ok && off && !e->off && e->n_points == 6 &&
+                      e->points[1].tick == 999 &&
+                      fabsf(e->points[1].value - 0.2999f) < 1e-3f &&
+                      e->points[2].tick == 1000 && e->points[3].tick == 2000 &&
+                      e->points[4].tick == 2001 &&
+                      fabsf(e->points[4].value - 0.4001f) < 1e-3f &&
+                      e->points[5].tick == 4000,
+                  "a flat stretch: its ends kept, the old line on both sides "
+                  "(%zu points)",
+                  e->n_points);
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(e->n_points == 2, "one undo: as it was");
+  DAW_ENVELOPE *pan = daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_PAN);
+  daw_edit_begin(h, "Record", 0);
+  daw_ui_env_rec_write(h, &r, pan, 500, 0.1f);
+  daw_ui_env_rec_write(h, &r, pan, 600, 0.3f);
+  daw_ui_env_rec_write(h, &r, pan, 600, 0.4f);
+  daw_ui_env_rec_write(h, &r, pan, 100, 0.8f); /* the loop's start */
+  daw_ui_env_rec_end(&r);
+  daw_edit_end(h);
+  /* the first stretch: 500, 600 (its 600 replaced); the second, back at
+   * 100, goes back to the first's line on both sides (99, 101) */
+  DAW_TEST_ASSERT(
+      pan->n_points == 5 && pan->points[0].tick == 99 &&
+          pan->points[1].tick == 100 && pan->points[1].value == 0.8f &&
+          pan->points[2].tick == 101 && pan->points[2].value == 0.1f &&
+          pan->points[4].tick == 600 && pan->points[4].value == 0.4f,
+      "an empty lane: no way back; the same tick replaced; the "
+      "playhead back: another stretch, back to the first's line");
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_env_record();
   test_env_lanes();
   test_rack_returns();
   test_mix_returns();

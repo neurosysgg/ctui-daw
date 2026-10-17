@@ -320,6 +320,11 @@ static void transport(SCREEN *s, CTUI_COMPOSITOR *c, int cols) {
   col += 2;
   daw_screen_put(s, c, 0, col, "♩", st->metronome ? &s->accent : &s->dim);
   col += 2;
+  if (s->auto_arm) {
+    /* Automation Arm (d5c3): a click (or alt+F9) disarms */
+    daw_screen_put(s, c, 0, col, "∿", &s->warn);
+    col += 2;
+  }
   if (daw_screen_auto_any_off(s)) {
     /* automation overridden: a click (or R) puts it back (Ableton's) */
     daw_screen_put(s, c, 0, col, "↺", &s->warn);
@@ -1102,8 +1107,11 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   }
   if (k->type == CTUI_KEY_F9) {
-    /* Ableton's arrangement record; shift: the count-in, ctrl: punch */
-    if (k->mods & CTUI_MOD_CTRL) {
+    /* Ableton's arrangement record; shift: the count-in, ctrl: punch,
+     * alt: Automation Arm */
+    if (k->mods & CTUI_MOD_ALT) {
+      daw_screen_auto_arm(s);
+    } else if (k->mods & CTUI_MOD_CTRL) {
       daw_screen_punch(s);
     } else if (k->mods & CTUI_MOD_SHIFT) {
       daw_screen_count_next(s);
@@ -1472,8 +1480,15 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_engine_metronome(s->e, !s->st.metronome);
     return 1;
   }
-  if (r == 0 && acol >= 7 && acol <= 8 && daw_screen_auto_any_off(s)) {
-    daw_screen_auto_reenable(s); /* the bar's ↺ */
+  /* the bar's ∿ (Automation Arm) and ↺, each there only when lit */
+  const int arm_col = 7, back_col = s->auto_arm ? 9 : 7;
+  if (r == 0 && s->auto_arm && acol >= arm_col && acol <= arm_col + 1) {
+    daw_screen_auto_arm(s);
+    return 1;
+  }
+  if (r == 0 && acol >= back_col && acol <= back_col + 1 &&
+      daw_screen_auto_any_off(s)) {
+    daw_screen_auto_reenable(s);
     return 1;
   }
   if (in_area) {
@@ -1578,7 +1593,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       const DAW_MIDI_EVENT *ev = &seen[i];
       /* what the realtime side's learned controllers did, in the model;
        * then, learning, the focused knob takes it */
-      rebuild |= daw_ui_learned(s->p, ev);
+      rebuild |= daw_ui_learned(s->p, ev, daw_screen_auto_learned, s);
       if (s->learning && !s->typing) {
         daw_screen_learn_event(s, ev);
       }
@@ -1608,6 +1623,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (rebuild) {
     daw_screen_reinstall(s); /* a selector moved */
   }
+  daw_screen_auto_tick(s);
   if (t - s->midi_names_ms >= 1000) {
     daw_driver_midi_inputs(s->d, s->midi_names, sizeof s->midi_names);
     s->midi_names_ms = t;

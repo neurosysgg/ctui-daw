@@ -91,6 +91,7 @@
 #define SHIFT_F9 "\x1b[20;2~"
 #define CTRL_F9 "\x1b[20;5~"
 #define F6 "\x1b[17~"
+#define ALT_F9 "\x1b[20;3~"
 #define ALT_RIGHT "\x1b[1;3C"
 #define ALT_DOWN "\x1b[1;3B"
 #define CTRL_ALT_T "\x1b[116;7u"
@@ -308,7 +309,8 @@ static const CTUI_HARNESS_STEP automation_steps[] = {
     /* the sine's fader moved in the Mixer: overridden (↺), R back; A
      * off */
     K(CTUI_HK_TAB), K(CTUI_HK_HOME), K(CTUI_HK_UP), D, K("R"), D,
-    K(CTUI_HK_TAB), K("A"), D, BYE};
+    /* Automation Arm on (∿), off */
+    K(ALT_F9), D, K(ALT_F9), K(CTUI_HK_TAB), K("A"), D, BYE};
 
 static const struct {
   const char *name;

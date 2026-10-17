@@ -58,6 +58,8 @@ static const ITEM AUTOMATION[] = {
     {"double click", "A point out"},
     {"R  click ↺", "Overridden automation back on (a knob moved by hand "
                    "overrides its lane)"},
+    {"alt+F9  click ∿", "Automation Arm: knobs moved while recording (F9) "
+                        "write their lanes"},
 };
 
 static const ITEM MIXER[] = {

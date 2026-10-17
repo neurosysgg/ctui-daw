@@ -238,6 +238,11 @@ typedef struct {
    * automation mode, A); a point dragged -- its track, its index, moved or
    * its segment bent (curve), where from (px or rows), the curve then */
   int auto_mode;
+  /* recording moves (d5c3): Automation Arm, the stretch being written,
+   * when it was last written to (a pause ends it) */
+  int auto_arm;
+  DAW_UI_ENV_REC arec;
+  long long arec_ms;
   struct {
     int on, track, point, curve, px, y0;
     float c0;
@@ -473,10 +478,20 @@ int daw_screen_auto_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col);
 int daw_screen_auto_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r);
-/* a parameter moved by hand: its lane on track t (if it has points) off
- * -- Ableton's override -- the song built again */
-void daw_screen_auto_override(SCREEN *s, DAW_TRACK *t, DAW_AUTO_KIND kind,
-                              uint32_t device, uint32_t param);
+/* a parameter moved by hand (or a learned controller) to plain value v:
+ * recording with the automation armed, written into its lane on track t
+ * at the playhead (inside the caller's command); else its lane (if it
+ * has points) off -- Ableton's override -- the song built again */
+void daw_screen_auto_moved(SCREEN *s, DAW_TRACK *t, DAW_AUTO_KIND kind,
+                           uint32_t device, uint32_t param, float v);
+/* Automation Arm on / off (alt+F9) */
+void daw_screen_auto_arm(SCREEN *s);
+/* once a frame: a stretch written to ends after a pause or the
+ * recording's end */
+void daw_screen_auto_tick(SCREEN *s);
+/* a learned controller moved d's parameter index (daw_ui_learned's) */
+void daw_screen_auto_learned(void *user, DAW_DEVICE *d, uint32_t index,
+                             float v);
 /* every lane overridden back on; whether any was off */
 void daw_screen_auto_reenable(SCREEN *s);
 int daw_screen_auto_any_off(const SCREEN *s);

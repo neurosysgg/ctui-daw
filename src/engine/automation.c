@@ -170,6 +170,11 @@ void daw_env_clear(DAW_ENVELOPE *e, int64_t from, int64_t to) {
 }
 
 size_t daw_env_thin(DAW_ENVELOPE *e, float tolerance) {
+  return daw_env_thin_range(e, INT64_MIN, INT64_MAX, tolerance);
+}
+
+size_t daw_env_thin_range(DAW_ENVELOPE *e, int64_t from, int64_t to,
+                          float tolerance) {
   size_t gone = 0;
   /* a point between two kept ones, on their straight line: dropped (the
    * next one then measured from the last kept) */
@@ -182,8 +187,9 @@ size_t daw_env_thin(DAW_ENVELOPE *e, float tolerance) {
                             ? a->value + (c->value - a->value) *
                                              ((double)(b->tick - a->tick) / len)
                             : a->value;
-    if (a->curve == 0.0f && b->curve == 0.0f && b->tick != a->tick &&
-        b->tick != c->tick && fabs(line - b->value) <= tolerance) {
+    if (b->tick >= from && b->tick < to && a->curve == 0.0f &&
+        b->curve == 0.0f && b->tick != a->tick && b->tick != c->tick &&
+        fabs(line - b->value) <= tolerance) {
       daw_env_remove(e, i);
       gone++;
     } else {

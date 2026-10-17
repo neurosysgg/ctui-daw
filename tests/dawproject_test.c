@@ -18,6 +18,7 @@
 
 #include "core/deflate.h"
 #include "daw_test.h"
+#include "engine/automation.h"
 #include "engine/model.h"
 #include "import/dawproject.h"
 #include "import/project.h"
@@ -365,14 +366,31 @@ static const char *RETURNS =
     "type=\"post\"><Volume value=\"0.5\" unit=\"linear\"/></Send>"
     "</Sends></Channel></Track>"
     "<Track contentType=\"notes\" name=\"Keys\" id=\"k\"><Channel "
-    "role=\"regular\" id=\"kc\"><Sends><Send destination=\"rvc\" "
-    "type=\"post\"><Volume value=\"-6.0206\" unit=\"decibel\"/></Send>"
+    "role=\"regular\" id=\"kc\"><Volume id=\"kv\" unit=\"decibel\" "
+    "value=\"0\"/><Pan id=\"kp\" unit=\"normalized\" value=\"0.5\"/>"
+    "<Sends><Send destination=\"rvc\" "
+    "type=\"post\"><Volume id=\"ks\" value=\"-6.0206\" "
+    "unit=\"decibel\"/></Send>"
     "<Send destination=\"dlc\" type=\"pre\"><Volume value=\"0.25\" "
     "unit=\"linear\"/></Send></Sends></Channel></Track>"
     "<Track contentType=\"audio\" name=\"Delay\" id=\"dl\"><Channel "
     "role=\"effect\" id=\"dlc\"><Sends><Send destination=\"rvc\">"
     "<Volume value=\"1\" unit=\"linear\"/></Send></Sends></Channel>"
-    "</Track></Structure></Project>";
+    "</Track></Structure>"
+    /* d5c4: Keys' volume (dB: a ramp, a hold, a step), its pan, its send
+     * into Verb; something else's */
+    "<Arrangement><Lanes timeUnit=\"beats\"><Lanes track=\"k\">"
+    "<Points unit=\"decibel\"><Target parameter=\"kv\"/>"
+    "<RealPoint time=\"0\" value=\"0\" interpolation=\"linear\"/>"
+    "<RealPoint time=\"4\" value=\"-12\" interpolation=\"hold\"/>"
+    "<RealPoint time=\"8\" value=\"-6\"/></Points>"
+    "<Points><Target parameter=\"kp\"/><RealPoint time=\"2\" "
+    "value=\"1\"/></Points>"
+    "<Points><Target parameter=\"ks\"/><RealPoint time=\"0\" "
+    "value=\"-12\"/></Points>"
+    "<Points><Target parameter=\"nope\"/><RealPoint time=\"0\" "
+    "value=\"1\"/></Points>"
+    "</Lanes></Lanes></Arrangement></Project>";
 
 static void test_returns(void) {
   char err[256], *report = NULL;
@@ -398,6 +416,26 @@ static void test_returns(void) {
                       strstr(report, "to itself or one before it"),
                   "Delay post (its first send, Verb's), the mix and the "
                   "loop reported");
+  const DAW_PARAM_INFO *vol = daw_mixer_param(DAW_MIXER_VOLUME);
+  const DAW_ENVELOPE *ev = daw_env_find(k, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  const DAW_ENVELOPE *ep = daw_env_find(k, DAW_AUTO_MIXER, 0, DAW_MIXER_PAN);
+  const DAW_ENVELOPE *es =
+      daw_env_find(k, DAW_AUTO_MIXER, 0, DAW_MIXER_SEND + 0);
+  DAW_TEST_ASSERT(
+      ev && ev->n_points == 4 && ev->points[1].tick == 4 * DAW_PPQN &&
+          near(daw_param_from_norm(vol, ev->points[1].value), -12, 1e-3) &&
+          ev->points[2].tick == 8 * DAW_PPQN - 1 &&
+          ev->points[2].value == ev->points[1].value &&
+          near(daw_param_from_norm(vol, ev->points[3].value), -6, 1e-3),
+      "Keys' volume: 0 dB down to -12 at beat 4, held to beat 8, -6");
+  DAW_TEST_ASSERT(ep && ep->n_points == 1 && ep->points[0].value == 1.0f &&
+                      es && es->n_points == 1 &&
+                      near(daw_param_from_norm(daw_mixer_param(DAW_MIXER_SEND),
+                                               es->points[0].value),
+                           -12, 1e-3) &&
+                      strstr(report, "automation (nope): not imported"),
+                  "its pan hard right, its send at -12 dB; the other "
+                  "reported");
   daw_project_free(p);
   free(report);
 }

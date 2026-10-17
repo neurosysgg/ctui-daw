@@ -28,10 +28,12 @@ void daw_screen_set_param(SCREEN *s, int slot, float v) {
     daw_edit_touch(s->h, s->lo.panel[sl->panel].mixer, sizeof(DAW_MIXER));
   }
   const int moved = daw_ui_slot_move(s->p, &s->lo, slot, v);
+  /* moved by hand (d5c): recorded into its lane, or the lane overridden */
+  if (moved > 0) {
+    daw_screen_auto_moved(s, daw_screen_track(s), DAW_AUTO_DEVICE, d->id,
+                          sl->param, d->params[sl->param]);
+  }
   daw_screen_done(s);
-  /* moved by hand: its lane overridden (d5c) */
-  daw_screen_auto_override(s, daw_screen_track(s), DAW_AUTO_DEVICE, d->id,
-                           sl->param);
   switch (moved) {
   case 1: /* a rack's macro fans out on the realtime side */
     daw_engine_param(s->e, d->id, sl->param, d->params[sl->param]);

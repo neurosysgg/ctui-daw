@@ -346,7 +346,12 @@ Del takes it out, H thins the lane. The mouse: a click makes a point
 and drags it (alt: off the grid), alt+drag bends a segment, a double
 click takes one out. A knob moved by hand overrides its lane (↺ in the
 bar); R, or a click on ↺, puts every lane back. Knobs and the Mixer
-follow their lanes while it plays.
+follow their lanes while it plays. Automation Arm (alt+F9, ∿ in the
+bar): recording (F9), a knob, fader, pan or send moved -- or a learned
+controller -- writes its lane while you move it, then the lane goes on
+as it was (Ableton's touch); with no track armed it records the
+automation alone. A `.dawproject`'s volume, pan and send automation
+comes in as lanes.
 
 An audio clip opened (Enter on it, or a double click): left / right
 picks its gain, fade in or fade out, up / down (shift: finer) or the

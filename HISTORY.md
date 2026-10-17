@@ -4,6 +4,37 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 20 (2026-10-17) [ctui-wm 235]: d5c1-2 committed; d5c3-4
+
+The user tried d5c1-2; committed (ea4a7a0). d5c3 and d5c4 built; the
+user tried them, committed:
+
+- **Recording moves** (`ui/envelope.c`'s DAW_UI_ENV_REC,
+  `screen/auto_view.c`): Automation Arm (alt+F9, ∿ in the bar while on);
+  with the record button on and playing, a knob, fader, pan or send
+  moved by hand -- or a MIDI-learned controller (daw_ui_learned now
+  tells its target) -- writes a stretch into its lane at the playhead:
+  what was there replaced from the first write to the last, the lane
+  off meanwhile (played as the hand moves it), a point back to its old
+  line after the stretch (a snapshot of it) when it had one -- Ableton's
+  touch --, thinned as it goes (0.5 %). A pause of 400 ms, the playhead
+  going back (a loop) or the recording's end ends a stretch. The writes
+  join the knob's own command (one undo a gesture; a controller's a
+  command of its own). With nothing armed, F9 with the Arm on records
+  the automation alone.
+- **A `.dawproject`'s automation** (`dawproject.c`): Points on a
+  channel's Volume or Pan or a Send's Volume (their ids remembered as
+  the channels are read) become lanes -- in dB, linear (a gain) or
+  normalized (the pan), a hold a step (the value kept to a tick before
+  the next point) --; any other target reported, as clip envelopes are.
+- **Checked**: ui_test (a stretch over a lane, its ends and the way
+  back, one undo; an empty lane's; a repeated tick; a loop's new
+  stretch), dawproject_test (volume with a hold, pan, a send's level, an
+  unknown target reported), the screens case "automation" (the Arm),
+  3 minutes of fuzz-dawproject with the returns seed's automation;
+  SAN=1, TSAN=1, boundary. Recording tried in kitty, headless, on the
+  null driver: a fader ridden over two bars, the lane written.
+
 ## Session 19 (2026-10-17) [ctui-wm 235]: d5b committed; d5c1-2, automation
 
 The user tried d5b; committed (b71c83e). d5c (d5's call 3, Ableton's

@@ -51,6 +51,11 @@ static int begin_take(SCREEN *s) {
   const uint32_t midi = daw_screen_midi_rec(s);
   DAW_CAPTURE *c = daw_ui_capture(s->p, lat, (uint32_t)most + info.quantum,
                                   midi, (int64_t)info.out_latency, &armed);
+  if (!c && !armed && !midi && s->auto_arm) {
+    /* nothing to take: the automation alone recorded (d5c3) */
+    snprintf(s->msg, sizeof s->msg, "Recording automation (no track armed).");
+    return 1;
+  }
   if (!c) {
     snprintf(s->msg, sizeof s->msg, "%s",
              armed || midi ? "Out of memory."

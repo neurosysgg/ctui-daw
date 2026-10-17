@@ -171,8 +171,27 @@ int daw_ui_slot_move(DAW_PROJECT *p, const DAW_UI_LAYOUT *lo, int i, float v) {
   return rebuild ? 2 : 1;
 }
 
-int daw_ui_learned(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev) {
-  int rebuild = 0;
-  daw_learn_apply(p, ev, selector_moved, &rebuild);
-  return rebuild;
+/* a learned controller's moves: the selector's watched, the first --
+ * the controller's own target -- told on (d5c3) */
+typedef struct {
+  int rebuild, told;
+  DAW_MOVED fn;
+  void *user;
+} LEARNED;
+
+static void learned_moved(void *user, DAW_DEVICE *d, uint32_t index,
+                          float value) {
+  LEARNED *l = user;
+  selector_moved(&l->rebuild, d, index, value);
+  if (l->fn && !l->told) {
+    l->told = 1;
+    l->fn(l->user, d, index, value);
+  }
+}
+
+int daw_ui_learned(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev, DAW_MOVED moved,
+                   void *user) {
+  LEARNED l = {0, 0, moved, user};
+  daw_learn_apply(p, ev, learned_moved, &l);
+  return l.rebuild;
 }

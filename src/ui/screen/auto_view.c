@@ -448,8 +448,88 @@ int daw_screen_auto_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
 
 /* --- override ------------------------------------------------------------ */
 
-void daw_screen_auto_override(SCREEN *s, DAW_TRACK *t, DAW_AUTO_KIND kind,
-                              uint32_t device, uint32_t param) {
+/* how long a stretch waits for its next write before it ends */
+#define REC_PAUSE_MS 400
+
+void daw_screen_auto_arm(SCREEN *s) {
+  s->auto_arm = !s->auto_arm;
+  snprintf(s->msg, sizeof s->msg,
+           s->auto_arm ? "Automation Arm: knobs moved while recording are "
+                         "written into their lanes."
+                       : "Automation Arm off.");
+}
+
+void daw_screen_auto_tick(SCREEN *s) {
+  if (s->arec.e && (!(s->rec && s->st.playing) ||
+                    daw_screen_now_ms() - s->arec_ms > REC_PAUSE_MS)) {
+    daw_ui_env_rec_end(&s->arec);
+    daw_screen_reinstall(s); /* the lane plays again */
+  }
+}
+
+static void override(SCREEN *s, DAW_TRACK *t, DAW_AUTO_KIND kind,
+                     uint32_t device, uint32_t param);
+
+void daw_screen_auto_moved(SCREEN *s, DAW_TRACK *t, DAW_AUTO_KIND kind,
+                           uint32_t device, uint32_t param, float v) {
+  if (!t) {
+    return;
+  }
+  if (!(s->auto_arm && s->rec && s->st.playing)) {
+    override(s, t, kind, device, param);
+    return;
+  }
+  DAW_ENVELOPE *e = daw_env_get(t, kind, device, param);
+  const DAW_PARAM_INFO *pi = e ? daw_env_info(s->p, t, e, NULL) : NULL;
+  if (!pi) {
+    return;
+  }
+  const DAW_ENVELOPE *was = s->arec.e;
+  const int64_t tick = daw_tempo_map_tick(&s->p->tempo, s->st.frame);
+  if (!daw_ui_env_rec_write(s->h, &s->arec, e, tick,
+                            (float)daw_param_to_norm(pi, v))) {
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+  }
+  s->arec_ms = daw_screen_now_ms();
+  if (s->arec.e != was) {
+    daw_screen_reinstall(s); /* the lane off while the hand moves it */
+  }
+}
+
+/* the track whose chain holds the device with id, NULL none */
+static DAW_TRACK *track_of(const SCREEN *s, uint32_t id) {
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    DAW_TRACK *t = s->p->tracks[i];
+    for (size_t k = 0; k < t->chain.n_devices; k++) {
+      const DAW_DEVICE *d = t->chain.devices[k];
+      if (d->id == id ||
+          (d->type->role == DAW_ROLE_RACK && daw_rack_holds(d, id))) {
+        return t;
+      }
+    }
+  }
+  return NULL;
+}
+
+void daw_screen_auto_learned(void *user, DAW_DEVICE *d, uint32_t index,
+                             float v) {
+  SCREEN *s = user;
+  /* a command of its own: the controller's moves aren't undo steps, a
+   * recorded stretch is (one per stretch) */
+  const int writing = s->auto_arm && s->rec && s->st.playing;
+  if (writing) {
+    daw_edit_begin(s->h, "Record automation",
+                   ((uint64_t)d->id << 32 | index) << 1 | 1);
+  }
+  daw_screen_auto_moved(s, track_of(s, d->id), DAW_AUTO_DEVICE, d->id, index,
+                        v);
+  if (writing) {
+    daw_screen_done(s);
+  }
+}
+
+static void override(SCREEN *s, DAW_TRACK *t, DAW_AUTO_KIND kind,
+                     uint32_t device, uint32_t param) {
   DAW_ENVELOPE *e = t ? daw_env_find(t, kind, device, param) : NULL;
   if (!e || !e->n_points || e->off) {
     return;

@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 DAW_ENVELOPE *daw_ui_env_shown(DAW_TRACK *t) {
@@ -205,4 +206,59 @@ void daw_ui_env_clear(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t from,
 size_t daw_ui_env_thin(DAW_HISTORY *h, DAW_ENVELOPE *e) {
   touch(h, e);
   return daw_env_thin(e, 0.01f);
+}
+
+/* the old line's value at tick (the snapshot's) */
+static double old_at(const DAW_UI_ENV_REC *r, int64_t tick) {
+  const DAW_ENVELOPE e = {.points = r->old, .n_points = r->n_old};
+  return daw_env_at(&e, tick);
+}
+
+int daw_ui_env_rec_write(DAW_HISTORY *h, DAW_UI_ENV_REC *r, DAW_ENVELOPE *e,
+                         int64_t tick, float value) {
+  tick = tick < 0 ? 0 : tick;
+  if (r->e != e || tick < r->last) {
+    /* another lane, or the playhead back (a loop): a new stretch */
+    daw_ui_env_rec_end(r);
+    *r = (DAW_UI_ENV_REC){.e = e,
+                          .had = e->n_points > 0,
+                          .was_off = e->off,
+                          .from = tick,
+                          .last = tick - 1};
+    if (r->had) {
+      r->old = malloc(e->n_points * sizeof(*r->old));
+      if (!r->old) {
+        r->e = NULL;
+        return 0;
+      }
+      memcpy(r->old, e->points, e->n_points * sizeof(*r->old));
+      r->n_old = e->n_points;
+      /* the old line kept up to the stretch */
+      if (tick > 0 &&
+          daw_ui_env_add(h, e, tick - 1, (float)old_at(r, tick - 1)) < 0) {
+        return 0;
+      }
+    }
+    e->off = 1; /* played as the hand moves it meanwhile */
+  }
+  /* what's there up to tick replaced -- the last write's way back too;
+   * the same tick again: its value */
+  daw_ui_env_clear(h, e, tick == r->last ? tick : r->last + 1, tick + 2);
+  r->last = tick;
+  if (daw_ui_env_add(h, e, tick, value) < 0 ||
+      (r->had &&
+       daw_ui_env_add(h, e, tick + 1, (float)old_at(r, tick + 1)) < 0)) {
+    return 0;
+  }
+  /* the stretch thinned as it goes (its last points kept) */
+  daw_env_thin_range(e, r->from, tick, 0.005f);
+  return 1;
+}
+
+void daw_ui_env_rec_end(DAW_UI_ENV_REC *r) {
+  if (r->e) {
+    r->e->off = r->was_off;
+  }
+  free(r->old);
+  *r = (DAW_UI_ENV_REC){0};
 }

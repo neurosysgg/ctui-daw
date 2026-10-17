@@ -65,4 +65,28 @@ void daw_ui_env_clear(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t from,
 /* thinned (daw_env_thin, a 1 % tolerance): how many went */
 size_t daw_ui_env_thin(DAW_HISTORY *h, DAW_ENVELOPE *e);
 
+/* --- recording a move (d5c3) ------------------------------------------ *
+ *
+ * A parameter moved while recording with the automation armed writes a
+ * stretch into its lane at the playhead: what was there from the first
+ * write to the last replaced; the lane played as the hand moves it
+ * meanwhile (off), then on again, going back to its old line after the
+ * stretch (a point there) when it had one, the stretch thinned. */
+
+typedef struct {
+  DAW_ENVELOPE *e; /* NULL: none being written */
+  int had, was_off;
+  int64_t from, last;
+  DAW_AUTO_POINT *old; /* the lane as it was: its line to go back to */
+  size_t n_old;
+} DAW_UI_ENV_REC;
+
+/* value (0..1) at tick into e -- a new stretch when r has another lane
+ * or the playhead went back -- the point back to the old line after it,
+ * the stretch thinned as it goes; inside a command. 0 out of memory */
+int daw_ui_env_rec_write(DAW_HISTORY *h, DAW_UI_ENV_REC *r, DAW_ENVELOPE *e,
+                         int64_t tick, float value);
+/* the stretch ended: the lane on as it was (not a model edit) */
+void daw_ui_env_rec_end(DAW_UI_ENV_REC *r);
+
 #endif

@@ -54,6 +54,13 @@ void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
   } else {
     m->pan = v;
   }
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    if (m == &s->p->tracks[i]->chain.mixer) {
+      /* moved by hand (d5c): recorded into its lane, or it overridden */
+      daw_screen_auto_moved(s, s->p->tracks[i], DAW_AUTO_MIXER, 0,
+                            (uint32_t)what, v);
+    }
+  }
   daw_screen_done(s);
   uint32_t id = UINT32_MAX;
   if (m == &s->p->master.mixer) {
@@ -62,13 +69,6 @@ void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
   for (size_t i = 0; id == UINT32_MAX && i < s->p->n_tracks; i++) {
     if (m == &s->p->tracks[i]->chain.mixer) {
       id = s->p->tracks[i]->id;
-    }
-  }
-  for (size_t i = 0; id != UINT32_MAX && i < s->p->n_tracks; i++) {
-    if (m == &s->p->tracks[i]->chain.mixer) {
-      /* moved by hand: its lane overridden (d5c) */
-      daw_screen_auto_override(s, s->p->tracks[i], DAW_AUTO_MIXER, 0,
-                               (uint32_t)what);
     }
   }
   if (id == UINT32_MAX || (k >= 0 && was <= 0.0f)) {

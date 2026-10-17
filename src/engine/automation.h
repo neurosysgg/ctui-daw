@@ -75,6 +75,9 @@ void daw_env_clear(DAW_ENVELOPE *e, int64_t from, int64_t to);
 /* points taken out where the line through their neighbours (straight
  * segments) is within tolerance of their value: how many went */
 size_t daw_env_thin(DAW_ENVELOPE *e, float tolerance);
+/* the same for the points in [from, to) only (a recorded stretch) */
+size_t daw_env_thin_range(DAW_ENVELOPE *e, int64_t from, int64_t to,
+                          float tolerance);
 
 /* the parameter a lane moves: its info (NULL: its device gone), its
  * device (NULL for the mixer's) */

@@ -291,8 +291,9 @@ sound.
 SONG is a project's folder (or its project.json), a `.dawproject` or a
 `.utrk`.
 
-The screen has two parts with the keys: the Arrangement (Esc, or a
-click on it) and the devices (Tab, or a click on them); F6 switches.
+The screen has two parts with the keys: the Arrangement -- or the
+Mixer in its place, Tab between them (Ableton's) -- (Esc, or a click
+on it) and the devices (F6, or a click on them); F6 switches.
 In the Arrangement: up / down the track (shift: a range), left /
 right the cursor a grid step (ctrl: to a clip's edge; Home / End),
 shift+left / right the clip at the cursor a step along, alt+up / down
@@ -307,6 +308,20 @@ click the ruler to put the playhead there, shift+click a range of
 tracks, ▾ folds, the wheel scrolls (shift: along, ctrl: zoom), the line
 over the devices drags. `a` on an empty track offers an instrument,
 and the browser loads onto it.
+
+The Mixer (Tab): a strip per track in the Arrangement's order (a
+folded group's tracks left out), the master's at the right -- the
+track's name in its colour, the pan, M / S / arm, the fader beside the
+left and right meters (RMS lit, the peak held 1.5 s, red once clipped),
+the loudest peak since a click on it, the volume. Left / right the
+strip (past the last: the master's; Home / End), up / down its volume
+(shift: finer; PgUp / PgDn ten steps), alt+left / right its pan, Enter
+types the volume in dB, Del puts it at 0 dB (shift+Del: the pan to the
+centre), m / s mute and solo. The mouse: drag a fader or a pan (shift:
+finer), the wheel on one steps it (elsewhere: scrolls the strips),
+click M / S / ● (ctrl: arm another too), ▾ folds a group. A track's or
+the master's fader and pan are heard at once, gliding 20 ms (no new
+song built).
 
 An audio clip opened (Enter on it, or a double click): left / right
 picks its gain, fade in or fade out, up / down (shift: finer) or the

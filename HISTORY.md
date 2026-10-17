@@ -4,6 +4,57 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 17 (2026-10-17) [ctui-wm 235]: d5's calls; d5a, the Mixer
+
+d5's calls asked first (ctui-wm's notes/daw.md "d5: the calls"; the
+first option of each): the Mixer a view of its own (Tab), Ableton's
+return tracks with pre / post sends, Ableton's envelopes (lanes,
+curves, recorded moves), Ableton's export (range, WAV / FLAC, dither,
+normalize / LUFS, stems). d5a built; the user tried it, committed:
+
+- **Live faders** (`plan.c`, `engine.c`): a track's and the master's
+  volume and pan are gain slots in the plan (GAIN: one per track id, 0
+  the master's), which their ops (the track's MIX and METER, a post-mixer
+  tap's SCALE, the master's SCALE -- now always emitted: at 1 the same
+  bits) read instead of build-time constants. `daw_engine_mixer` /
+  `daw_plan_mixer` move them while it plays: both gains glide 20 ms
+  (c-µdsp's UDSP_SMOOTH), frame by frame through the ops while they
+  move, the constant path once settled. No new song for a fader any
+  more (the devices' Mixer panel too); a rack chain's mixer still
+  builds one. The goldens keep their bits.
+- **The Mixer's logic** (`ui/mixer.h/.c`): `daw_mix_layout` -- the
+  strips in the Arrangement's order (folded groups' tracks out, the
+  first 256), scrolled to keep the selected one in view, the master's
+  at the right edge; the parts' rows (name, pan knob and text, M S ●,
+  the fader beside the meters, the held peak, the volume; under 11 rows
+  no pan). `daw_mix_hit`, `daw_mix_hold` (the meter's held LED 1.5 s,
+  then following the level down; the loudest since a reset, clipped at
+  1), the pan's and level's texts.
+- **The screen** (`screen/mixer_view.c`): Tab shows the Mixer in the
+  Arrangement's place (and back; F6 now gives the devices the keys,
+  their first knob focused, as Tab did). The strips drawn: the name on
+  the track's colour, ctui's KNOB for the pan, ctui's fader, the meters
+  as ctui's new zoned upright METER (one per channel: RMS lit, the held
+  peak, the clip). Keys: ← → the strip (past the last the master's),
+  ↑ ↓ / PgUp PgDn the volume, alt+← → the pan, Enter types the volume
+  (TYPE_MIXER), Del 0 dB, shift+Del the pan centred; the mouse drags a
+  fader (its height the travel) or a pan, the wheel steps them or
+  scrolls the strips, M / S / ● click, a peak click clears it, ▾ folds.
+  Each change one undo per gesture. The help's "The Mixer" section.
+- **ctui** (09de9c7, vendored): `CTUI_LOOK_CTL_ZONED`, and `CTUI_CELL.kitty_col`
+  -- the stereo meters showed one: kitty takes a placeholder's column
+  from the cell to its left, so the same image twice side by side drew
+  once. Each run's first cell now names its column.
+- **Checked**: plan_test (a fader moved live: 960 frames down, then
+  there; the master's; a pan; under rt_guard), ui_test (the strips,
+  folding, scroll, the parts' hits, the hold, the texts). The screens
+  case "mixer" (40 rows: steps, a pan, a mute, the master's volume
+  typed, a fader dragged, a solo clicked, undone, reset, the help);
+  the other cases identical to HEAD (devices with F6 for its Tab, against
+  HEAD's own runner). In kitty in a headless sway: the strips drawn,
+  playing on the null driver, both meters with their held peaks. SAN=1,
+  TSAN=1, boundary.
+
 ## Session 16 (2026-10-17) [ctui-wm 234]: d4c committed; d4d, take lanes
 
 The user tried d4c; committed (18dbf3a). d4d built, on d4's call 3

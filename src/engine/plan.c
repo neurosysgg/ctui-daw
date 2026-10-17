@@ -8,6 +8,7 @@
 #include "clips.h"
 #include "control.h"
 #include "gain.h"
+#include "smooth.h"
 #include "stream.h"
 
 typedef enum {
@@ -20,12 +21,26 @@ typedef enum {
   OP_AUDIO,  /* dst = audio[inst]'s clips (clips.h) */
 } OP_KIND;
 
+/* OP_MIX's, OP_SCALE's and OP_METER's gains: (gl, gr), or a fader's
+ * live ones (GAIN, by index) */
 typedef struct {
   OP_KIND kind;
   uint32_t dst, src;
   uint32_t inst; /* OP_DEVICE's instance, OP_METER's meter */
   float gl, gr;
+  uint32_t gain; /* 1 + a GAIN's index; 0: gl, gr */
 } OP;
+
+/* a track's or the master's fader and pan, live (d5a): the gains its
+ * ops take, gliding GLIDE_MS to a value set while it plays; while they
+ * glide, a process's gains frame by frame (ramp: left, then right) */
+#define GLIDE_MS 20
+typedef struct {
+  uint32_t track_id; /* 0 the master */
+  UDSP_SMOOTH l, r;
+  float *ramp; /* DAW_MAX_BLOCK * 2 */
+  int moving;  /* this process's: ramp holds its gains */
+} GAIN;
 
 /* an instance's events for its next process(): VST3's IEventList and
  * IParameterChanges, filled on the realtime thread */
@@ -152,6 +167,9 @@ struct DAW_PLAN {
   WORK *work; /* n_maps + 1: every macro's fan-out at once fits */
   AUDIO *audio;
   size_t n_audio, cap_audio;
+  GAIN *gains;
+  size_t n_gains, cap_gains;
+  float *ramps;
   /* the inputs' frames for the next process (daw_plan_inputs), and each
    * track's input peaks (left, right) since the last reset */
   const float *in[DAW_PLAN_INPUTS];
@@ -236,10 +254,37 @@ static uint32_t buf_take(BUILD *b) {
 
 static void buf_give(BUILD *b) { b->depth--; }
 
+static void pan_gains(float volume, float pan, float *gl, float *gr) {
+  udsp_pan_gains(pan, UDSP_PAN_BALANCE, gl, gr);
+  *gl *= volume;
+  *gr *= volume;
+}
+
 static void mix_gains(const DAW_MIXER *m, float *gl, float *gr) {
-  udsp_pan_gains(m->pan, UDSP_PAN_BALANCE, gl, gr);
-  *gl *= m->volume;
-  *gr *= m->volume;
+  pan_gains(m->volume, m->pan, gl, gr);
+}
+
+/* track_id's live gains (0: the master's), m's values to start from:
+ * 1 + its index (OP.gain), made the first time */
+static uint32_t gain_of(BUILD *b, uint32_t track_id, const DAW_MIXER *m) {
+  DAW_PLAN *pl = b->pl;
+  for (size_t i = 0; i < pl->n_gains; i++) {
+    if (pl->gains[i].track_id == track_id) {
+      return 1 + (uint32_t)i;
+    }
+  }
+  if (!grow(&pl->gains, &pl->cap_gains, pl->n_gains, sizeof(GAIN))) {
+    fail(b, "out of memory");
+    return 0;
+  }
+  float gl, gr;
+  mix_gains(m, &gl, &gr);
+  const uint32_t glide = b->p->rate * GLIDE_MS / 1000;
+  GAIN *g = &pl->gains[pl->n_gains];
+  *g = (GAIN){.track_id = track_id};
+  udsp_smooth_init(&g->l, gl, glide);
+  udsp_smooth_init(&g->r, gr, glide);
+  return 1 + (uint32_t)pl->n_gains++;
 }
 
 static const DAW_PLAN *sort_plan; /* qsort's: the build is the UI's */
@@ -599,14 +644,10 @@ static void build_children(BUILD *b, int group, uint32_t buf) {
     if (!ahead) {
       build_track(b, (int)i, tb);
     }
-    float gl, gr;
-    mix_gains(&t->chain.mixer, &gl, &gr);
-    emit(b, (OP){.kind = OP_METER,
-                 .src = tb,
-                 .inst = 1 + (uint32_t)i,
-                 .gl = gl,
-                 .gr = gr});
-    emit(b, (OP){.kind = OP_MIX, .dst = buf, .src = tb, .gl = gl, .gr = gr});
+    const uint32_t g = gain_of(b, t->id, &t->chain.mixer);
+    emit(b,
+         (OP){.kind = OP_METER, .src = tb, .inst = 1 + (uint32_t)i, .gain = g});
+    emit(b, (OP){.kind = OP_MIX, .dst = buf, .src = tb, .gain = g});
     if (!ahead) {
       buf_give(b);
     }
@@ -688,13 +729,14 @@ static void prebuild(BUILD *b, int s) {
   b->state[s] = 2;
   const uint32_t q = b->post_mix[s];
   if (q != BUF_NONE) {
-    float gl, gr;
-    mix_gains(&p->tracks[s]->chain.mixer, &gl, &gr);
     if (!track_plays(b, s)) {
       emit(b, (OP){.kind = OP_CLEAR, .dst = q});
     } else {
+      const DAW_TRACK *t = p->tracks[s];
       emit(b, (OP){.kind = OP_COPY, .dst = q, .src = b->post_fx[s]});
-      emit(b, (OP){.kind = OP_SCALE, .dst = q, .gl = gl, .gr = gr});
+      emit(b, (OP){.kind = OP_SCALE,
+                   .dst = q,
+                   .gain = gain_of(b, t->id, &t->chain.mixer)});
     }
   }
 }
@@ -939,11 +981,10 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
     pl->master = master;
     build_children(&b, -1, master);
     build_chain(&b, &p->master, master, UINT32_MAX, ALL);
-    float gl, gr;
-    mix_gains(&p->master.mixer, &gl, &gr);
-    if (gl != 1.0f || gr != 1.0f) {
-      emit(&b, (OP){.kind = OP_SCALE, .dst = master, .gl = gl, .gr = gr});
-    }
+    /* at 1 the same bits: the fader's live */
+    emit(&b, (OP){.kind = OP_SCALE,
+                  .dst = master,
+                  .gain = gain_of(&b, 0, &p->master.mixer)});
     emit(&b, (OP){.kind = OP_METER, .src = master, .gl = 1.0f, .gr = 1.0f});
   }
   if (!b.failed) {
@@ -952,8 +993,12 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
     pl->bufs = calloc((size_t)pl->n_bufs * DAW_MAX_BLOCK * 2, sizeof(float));
     pl->meters = calloc(pl->n_meters * DAW_METER_VALUES, sizeof(float));
     pl->in_meters = calloc(pl->n_in_meters * 2 + 1, sizeof(float));
-    if (!pl->bufs || !pl->meters || !pl->in_meters || !finish(pl) ||
-        !controls(p, pl)) {
+    pl->ramps = malloc((pl->n_gains + 1) * DAW_MAX_BLOCK * 2 * sizeof(float));
+    for (size_t i = 0; pl->ramps && i < pl->n_gains; i++) {
+      pl->gains[i].ramp = pl->ramps + i * DAW_MAX_BLOCK * 2;
+    }
+    if (!pl->bufs || !pl->meters || !pl->in_meters || !pl->ramps ||
+        !finish(pl) || !controls(p, pl)) {
       fail(&b, "out of memory");
     }
   }
@@ -1012,6 +1057,8 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->note_q);
   free(pl->param_q);
   free(pl->ops);
+  free(pl->gains);
+  free(pl->ramps);
   free(pl->targets);
   free(pl->bufs);
   free(pl->pending);
@@ -1288,14 +1335,55 @@ void daw_plan_cue(DAW_PLAN *pl, const DAW_TRANSPORT *transport) {
   }
 }
 
+/* the faders gliding: this process's gains frame by frame */
+static void glide(DAW_PLAN *pl, uint32_t frames) {
+  for (size_t i = 0; i < pl->n_gains; i++) {
+    GAIN *g = &pl->gains[i];
+    g->moving = !udsp_smooth_settled(&g->l) || !udsp_smooth_settled(&g->r);
+    if (g->moving) {
+      udsp_smooth_render(&g->l, g->ramp, frames);
+      udsp_smooth_render(&g->r, g->ramp + DAW_MAX_BLOCK, frames);
+    }
+  }
+}
+
+/* dst (+)= src through a gliding fader's gains (src == dst: in place) */
+static void ramp_gains(float *dst, const float *src, uint32_t frames,
+                       const GAIN *g, int add) {
+  const float *l = g->ramp, *r = g->ramp + DAW_MAX_BLOCK;
+  for (uint32_t k = 0; k < frames; k++) {
+    const float a = src[2 * k] * l[k], b = src[2 * k + 1] * r[k];
+    dst[2 * k] = add ? dst[2 * k] + a : a;
+    dst[2 * k + 1] = add ? dst[2 * k + 1] + b : b;
+  }
+}
+
+int daw_plan_mixer(DAW_PLAN *pl, uint32_t track_id, float volume, float pan) {
+  for (size_t i = 0; i < pl->n_gains; i++) {
+    GAIN *g = &pl->gains[i];
+    if (g->track_id == track_id) {
+      float gl, gr;
+      pan_gains(volume, pan, &gl, &gr);
+      udsp_smooth_to(&g->l, gl);
+      udsp_smooth_to(&g->r, gr);
+      return 1;
+    }
+  }
+  return 0;
+}
+
 void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
                       const DAW_TRANSPORT *transport) {
   const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
   const size_t n = (size_t)frames * 2;
+  glide(pl, frames);
   for (size_t i = 0; i < pl->n_ops; i++) {
     const OP *op = &pl->ops[i];
     float *dst = pl->bufs + op->dst * stride;
     const float *src = pl->bufs + op->src * stride;
+    const GAIN *g = op->gain ? &pl->gains[op->gain - 1] : NULL;
+    /* a fader's gains as they are now (gliding: where this process ends) */
+    const float gl = g ? g->l.value : op->gl, gr = g ? g->r.value : op->gr;
     switch (op->kind) {
     case OP_CLEAR:
       memset(dst, 0, n * sizeof(float));
@@ -1320,21 +1408,26 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
       break;
     }
     case OP_MIX:
-      if (op->gl == op->gr) {
-        udsp_mix_add(dst, src, n, op->gl);
+      if (g && g->moving) {
+        ramp_gains(dst, src, frames, g, 1);
+      } else if (gl == gr) {
+        udsp_mix_add(dst, src, n, gl);
       } else {
         for (size_t k = 0; k < n; k += 2) {
-          dst[k] += src[k] * op->gl;
-          dst[k + 1] += src[k + 1] * op->gr;
+          dst[k] += src[k] * gl;
+          dst[k + 1] += src[k + 1] * gr;
         }
       }
       break;
     case OP_SCALE:
-      udsp_gain_stereo(dst, frames, op->gl, op->gr);
+      if (g && g->moving) {
+        ramp_gains(dst, dst, frames, g, 0);
+      } else {
+        udsp_gain_stereo(dst, frames, gl, gr);
+      }
       break;
     case OP_METER:
-      meter(pl->meters + (size_t)op->inst * DAW_METER_VALUES, src, n, op->gl,
-            op->gr);
+      meter(pl->meters + (size_t)op->inst * DAW_METER_VALUES, src, n, gl, gr);
       break;
     case OP_AUDIO: {
       /* the clips go on underneath a monitored input (their streaming

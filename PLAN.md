@@ -3,21 +3,26 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 16 = ctui-wm session 234)
+## State (2026-10-17, session 17 = ctui-wm session 235)
 
-d4c committed (18dbf3a), d4d committed (2492d4e): take lanes -- a track's takes as lanes of their own (tracks held
-by it, never played), a loop's passes and takes over clips put there,
-comping by take, grid step or range into the track's own lane, what
-the comp plays lit (HISTORY.md session 16). d4 (recording) is whole
-with it.
+d5's calls in (ctui-wm's notes/daw.md "d5: the calls"); d5a committed:
+the Mixer (Tab), live faders and pans (HISTORY.md session 17), on ctui
+09de9c7 (the zoned meter, kitty_col).
 
 ## Next
 
-**d5**, the mixer (ctui-wm's notes/daw.md: vertical faders, held
-peaks, sends / return tracks, automation lanes, export with dither,
-stems -- its calls first).
+**d5b**, returns and sends; then d5c automation, d5d export.
 
 ## Open
+
+- The Mixer (d5a's leftovers): the fader's travel is linear in dB
+  (-60..+6: 0 dB sits high, no Ableton taper); no dB scale beside the
+  meters; mute and solo still build a new song (a click on a playing
+  track); the master's strip is reached by keys past the last track
+  (it isn't a track: no devices shown for it); a rack chain's volume
+  and pan still build a song; a group's strip doesn't show its tracks
+  as nested beyond the fold; no input / output routing on the strips
+  (d5b's sends go there).
 
 - Recording (d4b's leftovers): a full ring (the disk 5.5 s behind)
   drops frames, counted and reported, but the take's frames after it

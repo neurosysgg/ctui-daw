@@ -45,6 +45,7 @@
 #include "ui/keys.h"
 #include "ui/layout.h"
 #include "ui/mapping.h"
+#include "ui/mixer.h"
 #include "ui/record.h"
 #include "ui/roll.h"
 
@@ -113,7 +114,8 @@ typedef struct {
     TYPE_RANGE,
     TYPE_PRESET,
     TYPE_SAVE,
-    TYPE_RENAME
+    TYPE_RENAME,
+    TYPE_MIXER /* the Mixer's strip with the keys: its volume */
   } typing_for;
   char text_in[1024];
   /* MIDI learn ('l'): the focused knob takes the next controller */
@@ -214,6 +216,19 @@ typedef struct {
     DAW_CLIP *clip;
     int64_t tick0, start0, end0, to_start, to_end;
   } cd;
+
+  /* the Mixer (d5a): shown in the Arrangement's place (Tab), its strips,
+   * the master's taking the keys (past the last track), each strip's
+   * held peaks (by track index + 1, 0 the master's; left, right), a
+   * fader or pan dragged (track -1: the master's; what: a
+   * DAW_UI_MIXER_* param; where from, the travel's px) */
+  int mixer, mix_master;
+  DAW_MIX_VIEW mix;
+  DAW_MIX_HOLD holds[DAW_MIX_STRIPS][2];
+  struct {
+    int on, track, what, y0, px, range, fine;
+    double norm0;
+  } md;
 
   DAW_ENGINE_STATE st;
   char msg[640];
@@ -380,6 +395,19 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
 void daw_screen_inputs_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 void daw_screen_inputs_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                              int col, int rows, int cols);
+
+/* mixer_view.c: the Mixer (d5a) */
+void daw_screen_mixer_view(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_mixer_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                           int col);
+int daw_screen_mixer_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* mixer m's volume or pan (a DAW_UI_MIXER_* param; volume in dB) set,
+ * one undo while the gesture lasts; heard at once without a new song
+ * when it's a track's or the master's (a rack chain's builds one) */
+void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v);
+/* Enter on a volume typed (TYPE_MIXER): set, or the reason in msg */
+void daw_screen_mixer_typed(SCREEN *s);
 
 /* record_view.c: recording (d4b) */
 void daw_screen_record(SCREEN *s);

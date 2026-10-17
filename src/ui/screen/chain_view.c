@@ -9,6 +9,10 @@
 void daw_screen_set_param(SCREEN *s, int slot, float v) {
   const DAW_UI_SLOT *sl = &s->lo.slot[slot];
   DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
+  if (!d) { /* the chain's mixer: a track's heard at once */
+    daw_screen_mixer_set(s, s->lo.panel[sl->panel].mixer, (int)sl->param, v);
+    return;
+  }
   const DAW_PARAM_INFO *pi = daw_ui_slot_info(&s->lo, slot);
   /* the same knob turned on in one gesture: one undo */
   const uint64_t who =

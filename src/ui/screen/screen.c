@@ -529,15 +529,19 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   relayout(s, rows, cols);
   transport(s, c, cols);
   daw_screen_fill(s, c, 1, 0, cols, "─", &s->frame);
-  for (int r = 2; r < s->sep_row && r < rows - 1; r++) {
+  for (int r = 2; !s->mixer && r < s->sep_row && r < rows - 1; r++) {
     daw_screen_put(s, c, r, x + TRACKS_W, "│", &s->frame);
   }
-  daw_screen_put(s, c, 1, x + TRACKS_W, "┬", &s->frame);
+  if (!s->mixer) {
+    daw_screen_put(s, c, 1, x + TRACKS_W, "┬", &s->frame);
+  }
   /* the line over the devices, naming their track (lit while they have
    * the keys); a drag moves it */
   if (s->sep_row < rows - 1) {
     daw_screen_fill(s, c, s->sep_row, x, cols - x, "─", &s->frame);
-    daw_screen_put(s, c, s->sep_row, x + TRACKS_W, "┴", &s->frame);
+    if (!s->mixer) {
+      daw_screen_put(s, c, s->sep_row, x + TRACKS_W, "┴", &s->frame);
+    }
     DAW_TRACK *t = daw_screen_track(s);
     if (t) {
       char head[160];
@@ -553,7 +557,11 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   if (s->br_on) {
     daw_screen_browser_view(s, c, rows);
   }
-  daw_screen_arranger_view(s, c);
+  if (s->mixer) {
+    daw_screen_mixer_view(s, c);
+  } else {
+    daw_screen_arranger_view(s, c);
+  }
   if (s->detail == DETAIL_CLIP) {
     daw_screen_roll_view(s, c);
   } else {
@@ -568,6 +576,9 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                       "knob  Tab next  Del forget it  Esc done"
       : s->br_focus ? "Enter open / load  shift+Enter a folder  space preview  "
                       "← up  Esc back  ? help"
+      : s->pane == PANE_ARRANGE && s->mixer
+          ? "← → strip  ↑ ↓ volume  alt+← → pan  Del 0 dB  Enter type it  "
+            "M S mute / solo  Tab arrangement  ? help"
       : s->pane == PANE_ARRANGE
           ? "↑ ↓ track  ← → cursor  shift+← → move  Enter open  ctrl+D "
             "duplicate  ctrl+E split  ctrl+shift+M clip  ctrl+T audio track  "
@@ -586,10 +597,11 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     static const char *const ASK[] = {[TYPE_RANGE] = "Range (min .. max)",
                                       [TYPE_PRESET] = "Preset name",
                                       [TYPE_SAVE] = "Save the project in",
-                                      [TYPE_RENAME] = "Track name"};
+                                      [TYPE_RENAME] = "Track name",
+                                      [TYPE_MIXER] = "Volume (dB)"};
     snprintf(prompt, sizeof prompt, "%s: %s▏  Enter %s  Esc cancel",
              ASK[s->typing_for], s->text_in,
-             s->typing_for == TYPE_RANGE    ? "set"
+             s->typing_for == TYPE_RANGE || s->typing_for == TYPE_MIXER ? "set"
              : s->typing_for == TYPE_RENAME ? "rename"
                                             : "save");
   }
@@ -650,6 +662,8 @@ static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       daw_edit_name(s->h, &t->name, s->text_in);
       daw_screen_done(s);
     }
+  } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_MIXER) {
+    daw_screen_mixer_typed(s);
   } else if (k->type == CTUI_KEY_ENTER) {
     float v;
     const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->focus, NULL);
@@ -1051,6 +1065,9 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   int fine = (k->mods & CTUI_MOD_SHIFT) != 0;
   if (k->type == CTUI_KEY_F6) {
     s->pane = s->pane == PANE_ARRANGE ? PANE_DEVICES : PANE_ARRANGE;
+    if (s->pane == PANE_DEVICES && s->focus < 0 && s->detail != DETAIL_CLIP) {
+      daw_screen_move_focus(s, 1);
+    }
     return 1;
   }
   if (k->type == CTUI_KEY_F9) {
@@ -1075,6 +1092,9 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     } else {
       snprintf(s->msg, sizeof s->msg, "No clip at the cursor.");
     }
+    return 1;
+  }
+  if (s->pane == PANE_ARRANGE && s->mixer && daw_screen_mixer_key(s, k)) {
     return 1;
   }
   if (s->pane == PANE_ARRANGE && daw_screen_arranger_key(s, k)) {
@@ -1261,6 +1281,9 @@ static int on_release(CTUI_WIDGET *self, CTUI_EVENT *ev) {
 static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   CTUI_MOUSE_EVENT_DATA *m = ev->event_data;
+  if (s->md.on) {
+    return daw_screen_mixer_drag(s, m);
+  }
   if (s->drag) {
     if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
       daw_screen_drag_to(s, m);
@@ -1344,7 +1367,8 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (r >= s->ruler_row && r < s->sep_row && col >= daw_screen_left(s)) {
     s->msg[0] = '\0';
-    return daw_screen_arranger_mouse(s, m, r, col);
+    return s->mixer ? daw_screen_mixer_mouse(s, m, r, col)
+                    : daw_screen_arranger_mouse(s, m, r, col);
   }
   if (r == s->sep_row && m->action == CTUI_MOUSE_PRESS && m->button == 0) {
     s->sep_drag = 1;

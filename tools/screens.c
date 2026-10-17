@@ -50,7 +50,10 @@
  *   takes    the starter project, an audio track armed, a bar looped
  *            and recorded 2.5 times (the null driver's silence): three
  *            take lanes; the last (cut short) deleted, Take 1 comped
- *            whole, Take 2's first grid step over it; the lanes hidden */
+ *            whole, Take 2's first grid step over it; the lanes hidden
+ *   mixer    the same song in the Mixer: faders stepped, a pan, a mute,
+ *            the master's volume typed, a fader dragged, a solo clicked,
+ *            undone, reset; the help; back to the Arrangement */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -78,6 +81,8 @@
 #define F9 "\x1b[20~"
 #define SHIFT_F9 "\x1b[20;2~"
 #define CTRL_F9 "\x1b[20;5~"
+#define F6 "\x1b[17~"
+#define ALT_RIGHT "\x1b[1;3C"
 /* a key down and up (kitty's, flags 15: the keyboard's releases) */
 #define TAP(code)                                                              \
   K("\x1b[" #code "u"), CTUI_HS_WAIT(150), K("\x1b[" #code ";1:3u")
@@ -114,7 +119,7 @@ static const CTUI_HARNESS_STEP arrange_steps[] = {
 static const CTUI_HARNESS_STEP devices_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q,
     /* the devices take the keys: the first knob, stepped up twice */
-    K(CTUI_HK_TAB), D, K(CTUI_HK_RIGHT), K(CTUI_HK_UP), K(CTUI_HK_UP), D,
+    K(F6), D, K(CTUI_HK_RIGHT), K(CTUI_HK_UP), K(CTUI_HK_UP), D,
     /* the keyboard off; the picker; its second effect added, undone */
     K("M"), K("a"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K("\x1a"), D,
     /* the help; back to the Arrangement */
@@ -237,6 +242,20 @@ static const CTUI_HARNESS_STEP takes_steps[] = {
     /* the lanes hidden */
     K(CTRL_ALT_U), D, BYE};
 
+static const CTUI_HARNESS_STEP mixer_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
+    /* the Mixer: the first strip's fader up, the next's panned right,
+     * muted; the master's (past the last) down 6 dB typed */
+    K(CTUI_HK_TAB), D, K(CTUI_HK_UP), K(CTUI_HK_PGUP), K(CTUI_HK_RIGHT),
+    K(ALT_RIGHT), K(ALT_RIGHT), K("m"), D, K(CTUI_HK_END), K(CTUI_HK_ENTER),
+    K("-6" CTUI_HK_ENTER), D,
+    /* the first strip's fader dragged down, its solo clicked; undone
+     * twice; Del: 0 dB again */
+    DRAG(3, 12, 3, 16), K("\x1b[<0;4;8M\x1b[<0;4;8m"), D, K("\x1a"), K("\x1a"),
+    D, K(CTUI_HK_HOME), K(CTUI_HK_DELETE), D,
+    /* the help; Tab: the Arrangement again */
+    K("?"), D, K(CTUI_HK_ESC), Q, K(CTUI_HK_TAB), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -252,7 +271,8 @@ static const struct {
              {"inputs", inputs_steps, 0, 30, 110},
              {"record", record_steps, 0, 30, 110},
              {"midirec", midirec_steps, 0, 34, 110},
-             {"takes", takes_steps, 0, 34, 110}};
+             {"takes", takes_steps, 0, 34, 110},
+             {"mixer", mixer_steps, 1, 40, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

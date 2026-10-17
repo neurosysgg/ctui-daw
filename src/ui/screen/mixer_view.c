@@ -1,0 +1,459 @@
+#define _POSIX_C_SOURCE 200809L
+
+/* The Mixer (d5a, Ableton's): in the Arrangement's place while Tab
+ * shows it -- a strip per track (ui/mixer.h places them), the master's
+ * at the right; their faders, pans, M / S / arm, meters with held peaks,
+ * moved by keys and the mouse. */
+
+#include "screen_internal.h"
+
+static const DAW_PARAM_INFO *info(int what) {
+  return &daw_ui_mixer_params[what];
+}
+
+/* the mixer a strip's track has (-1: the master's) */
+static DAW_MIXER *mixer_of(SCREEN *s, int track) {
+  return track < 0 ? &s->p->master.mixer : &s->p->tracks[track]->chain.mixer;
+}
+
+static float value(const DAW_MIXER *m, int what) {
+  return what == DAW_UI_MIXER_VOLUME ? daw_ui_gain_db(m->volume) : m->pan;
+}
+
+void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
+  const DAW_PARAM_INFO *pi = info(what);
+  v = daw_param_clamp(pi, v);
+  if (v == value(m, what)) {
+    return;
+  }
+  /* the same control moved in one gesture: one undo */
+  const uint64_t key = ((uint64_t)(uintptr_t)m * 0x9e3779b97f4a7c15u) ^
+                       ((uint64_t)what << 48) ^ (s->gesture << 1);
+  char label[96];
+  snprintf(label, sizeof label, "Change %s", pi->name);
+  daw_edit_begin(s->h, label, key | 1);
+  daw_edit_touch(s->h, m, sizeof *m);
+  if (what == DAW_UI_MIXER_VOLUME) {
+    m->volume = daw_ui_db_gain(v);
+  } else {
+    m->pan = v;
+  }
+  daw_screen_done(s);
+  uint32_t id = UINT32_MAX;
+  if (m == &s->p->master.mixer) {
+    id = 0;
+  }
+  for (size_t i = 0; id == UINT32_MAX && i < s->p->n_tracks; i++) {
+    if (m == &s->p->tracks[i]->chain.mixer) {
+      id = s->p->tracks[i]->id;
+    }
+  }
+  if (id == UINT32_MAX) {
+    daw_screen_reinstall(s); /* a rack chain's: applied at build */
+  } else {
+    daw_engine_mixer(s->e, id, m->volume, m->pan);
+  }
+}
+
+/* --- drawing ------------------------------------------------------------ */
+
+static double level(float x) {
+  const double db = udsp_analyze_dbfs(x);
+  return db <= -60.0 ? 0.0 : (db >= 0.0 ? 1.0 : (db + 60.0) / 60.0);
+}
+
+/* rows cells of eighths from the bottom, norm of them full */
+static void column(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col, int rows,
+                   int cols, double norm, const CTUI_CELL *st) {
+  static const char *const LOWER[] = {" ", "▁", "▂", "▃", "▄",
+                                      "▅", "▆", "▇", "█"};
+  const int eighths = (int)lround(norm * rows * 8);
+  for (int r = 0; r < rows; r++) {
+    const int e = eighths - (rows - 1 - r) * 8;
+    daw_screen_fill(s, c, row + r, col, cols,
+                    LOWER[e < 0 ? 0 : (e > 8 ? 8 : e)], st);
+  }
+}
+
+/* a channel's meter: RMS lit, the held peak, clipped */
+static void meter(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col, int rows,
+                  float rms, const DAW_MIX_HOLD *h) {
+  const int clip = daw_mix_clipped(h);
+  CTUI_LOOK_CONTROL ctl = {.kind = CTUI_LOOK_CTL_METER,
+                           .value = (int)(level(rms) * 1000),
+                           .max = 1000,
+                           .span = (int)(level(h->held) * 1000),
+                           .flags = CTUI_LOOK_CTL_ZONED |
+                                    (clip ? CTUI_LOOK_CTL_CHECKED : 0)};
+  if (!daw_screen_drawn_put(s, c, row, col, &ctl, 1, rows)) {
+    column(s, c, row, col, rows, 1, level(rms), clip ? &s->warn : &s->accent);
+  }
+}
+
+static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
+  const DAW_MIX_VIEW *v = &s->mix;
+  const DAW_MIX_STRIP *sp = &v->strip[k];
+  const int i = sp->track, x = col0 + sp->col, w = DAW_MIX_STRIP_W - 1;
+  const DAW_TRACK *t = i >= 0 ? s->p->tracks[i] : NULL;
+  const DAW_MIXER *m = mixer_of(s, i);
+  const int sel = s->pane == PANE_ARRANGE &&
+                  (t ? !s->mix_master && i == s->track : s->mix_master);
+  const int picked = t ? i == s->track : s->mix_master;
+  const CTUI_CELL *st = m->mute ? &s->dim : &s->text;
+  for (int r = 0; r < v->h; r++) {
+    daw_screen_put(s, c, row0 + r, x + w, "│", &s->frame);
+  }
+  /* the name on the track's colour (the master's: the frame's) */
+  if (v->name_row >= 0) {
+    CTUI_CELL head = picked ? s->sel : s->frame;
+    if (t && s->look_on) {
+      static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
+      static const unsigned char WHITE[3] = {0xf4, 0xf4, 0xf4};
+      unsigned char lit[3];
+      daw_screen_mix(lit, daw_screen_track_rgb(i), WHITE, 55);
+      head = daw_screen_rgb(BLACK, picked ? lit : daw_screen_track_rgb(i),
+                            picked ? CTUI_ATTR_BOLD : 0);
+    } else if (t) {
+      head = (CTUI_CELL){.fg = CTUI_COLOR_BLACK,
+                         .bg = picked ? CTUI_COLOR_WHITE
+                                      : daw_screen_track_ansi(i)};
+    }
+    char name[160];
+    snprintf(name, sizeof name, "%s%s",
+             t && t->kind == DAW_TRACK_GROUP ? (t->folded ? "▸ " : "▾ ") : "",
+             t ? t->name : "Master");
+    daw_screen_fill(s, c, row0 + v->name_row, x, w, " ", &head);
+    daw_screen_put_cut(s, c, row0 + v->name_row, x, name, w, &head);
+  }
+  if (v->pan_row >= 0) {
+    const double norm = daw_param_to_norm(info(DAW_UI_MIXER_PAN), m->pan);
+    CTUI_LOOK_CONTROL knob = {.kind = CTUI_LOOK_CTL_KNOB,
+                              .value = (int)lround(norm * 1000),
+                              .max = 1000,
+                              .span = 500,
+                              .flags = (m->mute ? CTUI_LOOK_CTL_OFF : 0) |
+                                       (sel ? CTUI_LOOK_CTL_FOCUSED : 0)};
+    if (!daw_screen_drawn_put(s, c, row0 + v->pan_row, x + DAW_MIX_KNOB_COL,
+                              &knob, KNOB_COLS, KNOB_ROWS)) {
+      char bar[64];
+      daw_ui_bar(bar, sizeof bar, norm, KNOB_COLS);
+      daw_screen_put(s, c, row0 + v->pan_row + 1, x + DAW_MIX_KNOB_COL, bar,
+                     &s->accent);
+    }
+    char pan[16];
+    daw_mix_pan_text(m->pan, pan, sizeof pan);
+    daw_screen_put_mid(s, c, row0 + v->pan_text_row, x, pan, w, st);
+  }
+  if (v->button_row >= 0 && t) {
+    const int r = row0 + v->button_row;
+    daw_screen_put(s, c, r, x + DAW_MIX_MUTE_COL, "M",
+                   m->mute ? &s->accent : &s->dim);
+    daw_screen_put(s, c, r, x + DAW_MIX_SOLO_COL, "S",
+                   m->solo ? &s->accent : &s->dim);
+    if (t->kind != DAW_TRACK_GROUP) {
+      daw_screen_put(s, c, r, x + DAW_MIX_ARM_COL, "●",
+                     t->arm ? &s->warn : &s->dim);
+    }
+  }
+  if (v->fader_h > 0) {
+    const int r = row0 + v->fader_row, h = v->fader_h;
+    const double norm =
+        daw_param_to_norm(info(DAW_UI_MIXER_VOLUME), daw_ui_gain_db(m->volume));
+    CTUI_LOOK_CONTROL ctl = {.kind = CTUI_LOOK_CTL_SLIDER,
+                             .value = (int)lround(norm * 1000),
+                             .max = 1000,
+                             .flags = m->mute ? CTUI_LOOK_CTL_OFF : 0};
+    if (!daw_screen_drawn_put(s, c, r, x + DAW_MIX_FADER_COL, &ctl, 2, h)) {
+      column(s, c, r, x + DAW_MIX_FADER_COL, h, 2, norm,
+             m->mute ? &s->dim : (sel ? &s->sel : &s->text));
+    }
+    /* armed, the meters show what comes in (Ableton's) */
+    const DAW_METER mt = t && t->arm && t->input.source
+                             ? daw_engine_input_meter(s->e, (size_t)i)
+                             : daw_engine_meter(s->e, (size_t)(i + 1));
+    for (int ch = 0; ch < 2; ch++) {
+      meter(s, c, r, x + DAW_MIX_METER_COL + ch, h, mt.rms[ch],
+            &s->holds[i + 1][ch]);
+    }
+  }
+  const DAW_MIX_HOLD *hl = &s->holds[i + 1][0], *hr = &s->holds[i + 1][1];
+  if (v->peak_row >= 0) {
+    const float top = hl->top > hr->top ? hl->top : hr->top;
+    char pk[16];
+    daw_mix_db_text((float)udsp_analyze_dbfs(top), pk, sizeof pk);
+    daw_screen_put_mid(s, c, row0 + v->peak_row, x, pk, w,
+                       top >= 1.0f ? &s->warn : &s->dim);
+  }
+  if (v->vol_row >= 0) {
+    char vol[112];
+    if (sel && s->typing && s->typing_for == TYPE_MIXER) {
+      snprintf(vol, sizeof vol, "%.96s▏", s->text_in);
+    } else {
+      daw_mix_db_text(daw_ui_gain_db(m->volume), vol, sizeof vol);
+    }
+    daw_screen_put_mid(s, c, row0 + v->vol_row, x, vol, w, sel ? &s->sel : st);
+  }
+}
+
+/* the strips' held peaks from the meters, once a frame (a strip's
+ * track gone or another there: started over) */
+static void hold(SCREEN *s) {
+  const long long now = daw_screen_now_ms();
+  for (int k = 0; k < s->mix.n; k++) {
+    const int i = s->mix.strip[k].track;
+    const DAW_TRACK *t = i >= 0 ? s->p->tracks[i] : NULL;
+    const uint32_t id = t ? t->id : 0;
+    const DAW_METER mt = t && t->arm && t->input.source
+                             ? daw_engine_input_meter(s->e, (size_t)i)
+                             : daw_engine_meter(s->e, (size_t)(i + 1));
+    for (int ch = 0; ch < 2; ch++) {
+      DAW_MIX_HOLD *h = &s->holds[i + 1][ch];
+      if (h->id != id) {
+        *h = (DAW_MIX_HOLD){.id = id};
+      }
+      daw_mix_hold(h, mt.peak[ch], now);
+    }
+  }
+}
+
+void daw_screen_mixer_view(SCREEN *s, CTUI_COMPOSITOR *c) {
+  const int x = daw_screen_left(s), w = s->tl_col + s->tl_w - x;
+  const int row0 = s->lane_row, h = s->sep_row - row0;
+  daw_screen_put(s, c, s->ruler_row, x + 1, "Mixer",
+                 s->pane == PANE_ARRANGE ? &s->accent : &s->dim);
+  daw_screen_put(s, c, s->ruler_row, x + 8, "Tab: the Arrangement", &s->dim);
+  daw_mix_layout(&s->mix, s->p, w, h, s->track);
+  hold(s);
+  for (int k = 0; k < s->mix.n; k++) {
+    strip(s, c, k, row0, x);
+  }
+  /* more strips left or right of those shown */
+  const DAW_MIX_VIEW *v = &s->mix;
+  const int shown = v->n - (v->n && v->strip[v->n - 1].track < 0);
+  if (v->first > 0) {
+    daw_screen_put(s, c, s->ruler_row, x + w - DAW_MIX_STRIP_W - 4, "◀",
+                   &s->accent);
+  }
+  if (v->first + shown < v->n_all) {
+    daw_screen_put(s, c, s->ruler_row, x + w - DAW_MIX_STRIP_W - 2, "▶",
+                   &s->accent);
+  }
+}
+
+/* --- keys and the mouse ------------------------------------------------- */
+
+/* the strip with the keys: the selected track's, or the master's */
+static int keyed(const SCREEN *s) {
+  return s->mix_master || s->p->n_tracks == 0 ? -1 : s->track;
+}
+
+/* the track strip k strips from the selected one; past the last, the
+ * master's */
+static void walk(SCREEN *s, int dir) {
+  int tracks[DAW_MIX_STRIPS];
+  const int n = daw_mix_tracks(s->p, tracks, DAW_MIX_STRIPS - 1);
+  int at = n; /* the master */
+  for (int k = 0; k < n && !s->mix_master; k++) {
+    if (tracks[k] == s->track) {
+      at = k;
+    }
+  }
+  at += dir;
+  at = at < 0 ? 0 : (at > n ? n : at);
+  s->mix_master = at == n;
+  if (at < n) {
+    s->anchor = -1;
+    daw_screen_select_track(s, tracks[at]);
+    s->reveal = 1;
+  }
+}
+
+static void step(SCREEN *s, int what, int dir, int fine, int big) {
+  DAW_MIXER *m = mixer_of(s, keyed(s));
+  float v = value(m, what);
+  for (int n = 0; n < (big ? 10 : 1); n++) {
+    v = daw_ui_step(info(what), v, dir, fine);
+  }
+  daw_screen_mixer_set(s, m, what, v);
+  s->gesture++; /* each press an undo of its own */
+}
+
+int daw_screen_mixer_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  const int fine = (k->mods & CTUI_MOD_SHIFT) != 0;
+  const int alt = (k->mods & CTUI_MOD_ALT) != 0;
+  switch (k->type) {
+  case CTUI_KEY_TAB:
+    s->mixer = 0;
+    return 1;
+  case CTUI_KEY_LEFT:
+  case CTUI_KEY_RIGHT: {
+    const int dir = k->type == CTUI_KEY_LEFT ? -1 : 1;
+    if (alt) {
+      step(s, DAW_UI_MIXER_PAN, dir, fine, 0);
+    } else {
+      walk(s, dir);
+    }
+    return 1;
+  }
+  case CTUI_KEY_UP:
+  case CTUI_KEY_DOWN:
+    step(s, DAW_UI_MIXER_VOLUME, k->type == CTUI_KEY_UP ? 1 : -1, fine, 0);
+    return 1;
+  case CTUI_KEY_PGUP:
+  case CTUI_KEY_PGDN:
+    step(s, DAW_UI_MIXER_VOLUME, k->type == CTUI_KEY_PGUP ? 1 : -1, 0, 1);
+    return 1;
+  case CTUI_KEY_HOME:
+  case CTUI_KEY_END:
+    walk(s, k->type == CTUI_KEY_HOME ? -DAW_MIX_STRIPS : DAW_MIX_STRIPS);
+    return 1;
+  case CTUI_KEY_DELETE: {
+    if (k->mods & CTUI_MOD_CTRL) {
+      return 0; /* the Arrangement's: the tracks deleted */
+    }
+    /* back to 0 dB (shift: the pan to the centre) */
+    const int what = fine ? DAW_UI_MIXER_PAN : DAW_UI_MIXER_VOLUME;
+    daw_screen_mixer_set(s, mixer_of(s, keyed(s)), what, info(what)->def);
+    s->gesture++;
+    return 1;
+  }
+  case CTUI_KEY_ENTER:
+    /* type the volume (Enter sets it: screen.c's typed) */
+    s->typing = 1;
+    s->typing_for = TYPE_MIXER;
+    s->text_in[0] = '\0';
+    return 1;
+  default:
+    break;
+  }
+  if (k->type == CTUI_KEY_CHAR && k->ch == 0x12 &&
+      !(k->mods & CTUI_MOD_SHIFT) && s->mix_master) {
+    return 1; /* ctrl+R: the master isn't renamed */
+  }
+  if (s->mix_master && k->type == CTUI_KEY_CHAR && !k->mods &&
+      (k->ch == 'm' || k->ch == 's')) {
+    return 1; /* the master has no mute or solo */
+  }
+  return 0;
+}
+
+void daw_screen_mixer_typed(SCREEN *s) {
+  float v;
+  const DAW_PARAM_INFO *pi = info(DAW_UI_MIXER_VOLUME);
+  if (daw_param_parse(pi, s->text_in, &v)) {
+    daw_screen_mixer_set(s, mixer_of(s, keyed(s)), DAW_UI_MIXER_VOLUME, v);
+    s->gesture++;
+    s->typing = 0;
+  } else {
+    snprintf(s->msg, sizeof s->msg, "not a %s: %.96s", pi->name, s->text_in);
+  }
+}
+
+static void drag_begin(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int track,
+                       int what, int range_rows) {
+  int cw, ch;
+  ctui_cell_px(&cw, &ch);
+  s->md.on = 1;
+  s->md.track = track;
+  s->md.what = what;
+  s->md.px = m->py >= 0;
+  s->md.y0 = s->md.px ? m->py : m->row;
+  s->md.range = range_rows * (ch > 0 ? ch : 10);
+  s->md.range =
+      what == DAW_UI_MIXER_PAN || s->md.range < 40 ? DRAG_PX : s->md.range;
+  s->md.fine = (m->mods & CTUI_MOD_SHIFT) != 0;
+  s->md.norm0 = daw_param_to_norm(info(what), value(mixer_of(s, track), what));
+  s->gesture++;
+  ctui_pointer_shape("ns-resize");
+}
+
+int daw_screen_mixer_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
+  if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
+    int cw, ch;
+    ctui_cell_px(&cw, &ch);
+    const int dy = s->md.px && m->py >= 0
+                       ? m->py - s->md.y0
+                       : (m->row - s->md.y0) * (ch > 0 ? ch : 10);
+    if (s->md.track < (int)s->p->n_tracks) {
+      daw_screen_mixer_set(s, mixer_of(s, s->md.track), s->md.what,
+                           daw_ui_drag(info(s->md.what), s->md.norm0, dy,
+                                       s->md.range, s->md.fine));
+    }
+    return 1;
+  }
+  if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
+    s->md.on = 0;
+    s->gesture++;
+    ctui_pointer_shape("default");
+  }
+  return 1;
+}
+
+static void pick(SCREEN *s, int track) {
+  s->mix_master = track < 0;
+  if (track >= 0) {
+    s->anchor = -1;
+    daw_screen_select_track(s, track);
+  }
+  s->pane = PANE_ARRANGE;
+}
+
+int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                           int col) {
+  const DAW_MIX_HIT h =
+      daw_mix_hit(&s->mix, s->p, r - s->lane_row, col - daw_screen_left(s));
+  const int wheel =
+      m->action == CTUI_MOUSE_SCROLL_UP || m->action == CTUI_MOUSE_SCROLL_DOWN;
+  if (wheel) {
+    const int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;
+    if (h.kind == DAW_MIX_HIT_FADER || h.kind == DAW_MIX_HIT_PAN) {
+      const int what =
+          h.kind == DAW_MIX_HIT_PAN ? DAW_UI_MIXER_PAN : DAW_UI_MIXER_VOLUME;
+      DAW_MIXER *mx = mixer_of(s, h.track);
+      daw_screen_mixer_set(s, mx, what,
+                           daw_ui_step(info(what), value(mx, what), dir,
+                                       (m->mods & CTUI_MOD_SHIFT) != 0));
+      s->gesture++;
+    } else {
+      /* elsewhere the strips scroll */
+      s->mix.first -= dir;
+      s->mix.first = s->mix.first < 0 ? 0 : s->mix.first;
+    }
+    return 1;
+  }
+  if (m->action != CTUI_MOUSE_PRESS || m->button != 0 ||
+      h.kind == DAW_MIX_HIT_NONE) {
+    return m->action == CTUI_MOUSE_PRESS;
+  }
+  pick(s, h.track);
+  DAW_TRACK *t = h.track >= 0 ? s->p->tracks[h.track] : NULL;
+  switch (h.kind) {
+  case DAW_MIX_HIT_FOLD:
+    t->folded = !t->folded; /* the view's: no undo step */
+    break;
+  case DAW_MIX_HIT_MUTE:
+    daw_screen_toggle(&t->chain.mixer.mute, s, "mute");
+    break;
+  case DAW_MIX_HIT_SOLO:
+    daw_screen_toggle(&t->chain.mixer.solo, s, "solo");
+    break;
+  case DAW_MIX_HIT_ARM:
+    daw_screen_arm(s, h.track, (m->mods & CTUI_MOD_CTRL) != 0);
+    break;
+  case DAW_MIX_HIT_FADER:
+    drag_begin(s, m, h.track, DAW_UI_MIXER_VOLUME, s->mix.fader_h);
+    break;
+  case DAW_MIX_HIT_PAN:
+    drag_begin(s, m, h.track, DAW_UI_MIXER_PAN, 0);
+    break;
+  case DAW_MIX_HIT_PEAK:
+  case DAW_MIX_HIT_METER:
+    for (int ch = 0; ch < 2; ch++) {
+      s->holds[h.track + 1][ch].top = 0.0f; /* Ableton's: a click resets */
+    }
+    break;
+  default:
+    break;
+  }
+  return 1;
+}

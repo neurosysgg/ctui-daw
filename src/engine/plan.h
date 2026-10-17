@@ -65,6 +65,11 @@ void daw_plan_controller(DAW_PLAN *pl, size_t track, uint32_t controller,
  * only its value (the selector is applied when a plan is built) */
 int daw_plan_param(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
                    float value);
+/* realtime: a track's fader and pan (its id; 0 the master's) moved
+ * while it plays (d5a), its gains gliding there from the next process;
+ * 0 if it isn't in the plan (muted, not soloed: its next plan has it
+ * from the model) */
+int daw_plan_mixer(DAW_PLAN *pl, uint32_t track_id, float volume, float pan);
 /* realtime: a live MIDI event through the project's learned controllers
  * (control.h), their targets' changes queued -- a rack's macro fanned
  * out to its mappings; 1 if one took it (the track's instruments

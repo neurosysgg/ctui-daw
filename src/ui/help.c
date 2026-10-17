@@ -39,7 +39,22 @@ static const ITEM ARRANGE[] = {
     {"alt+- alt+=", "Lanes lower / taller"},
     {"wheel", "Scroll the lanes (shift: along)"},
     {"ctrl+F", "Follow the playhead on / off"},
-    {"Tab", "The devices take the keys"},
+    {"Tab", "The Mixer in its place / back"},
+};
+
+static const ITEM MIXER[] = {
+    {"Tab", "The Mixer / the Arrangement"},
+    {"← →", "Previous / next strip (past the last: the master)"},
+    {"Home End", "The first strip / the master"},
+    {"↑ ↓", "Volume up / down (shift: finer)"},
+    {"PgUp PgDn", "... ten steps"},
+    {"alt+← →", "Pan left / right"},
+    {"Enter", "Type the volume in dB"},
+    {"Del  shift+Del", "Volume to 0 dB / the pan to the centre"},
+    {"drag  wheel", "A fader or a pan (shift: finer)"},
+    {"click M S ●", "Mute, solo, arm (ctrl: arm another too)"},
+    {"click the peak", "Its number cleared (the loudest since)"},
+    {"click ▾", "Fold / unfold a group's strips"},
 };
 
 static const ITEM ROLL[] = {
@@ -106,7 +121,7 @@ static const ITEM KEYBOARD[] = {
 };
 
 static const ITEM KNOBS[] = {
-    {"Tab  click", "The devices take the keys"},
+    {"F6  click", "The devices take the keys"},
     {"Tab →", "Next knob"},
     {"←", "Previous knob"},
     {"↑ ↓", "Step it (shift: finer)"},
@@ -178,6 +193,7 @@ static const SECTION SECTIONS[] = {
     SEC("Transport", TRANSPORT),
     SEC("The Arrangement", ARRANGE),
     SEC("The Arrangement's tracks", ARRANGE_TRACKS),
+    SEC("The Mixer", MIXER),
     SEC("Inputs (audio tracks)", RECORD),
     SEC("A clip's notes (the piano roll)", ROLL),
     SEC("Audio clips", AUDIO),

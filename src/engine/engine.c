@@ -55,6 +55,7 @@ typedef enum {
   CMD_MIDI_TRACK,
   CMD_PREVIEW,
   CMD_RECORD,
+  CMD_MIXER,
 } CMD_KIND;
 
 typedef struct {
@@ -62,9 +63,10 @@ typedef struct {
   int on;
   SONG *song;
   int64_t a, b;      /* CMD_LOCATE's tick, CMD_LOOP's range */
-  uint32_t track_id; /* CMD_NOTE's; CMD_PARAM's device id */
+  uint32_t track_id; /* CMD_NOTE's, CMD_MIXER's; CMD_PARAM's device id */
   uint32_t index;    /* CMD_PARAM's */
-  float value;
+  float value;       /* CMD_PARAM's; CMD_MIXER's volume */
+  float pan;         /* CMD_MIXER's */
   DAW_NOTE_EVENT ev;
   DAW_PREVIEW *preview;
   DAW_CAPTURE *capture;
@@ -317,6 +319,14 @@ int daw_engine_param(DAW_ENGINE *e, uint32_t device_id, uint32_t index,
     daw_plan_shadow(e->latest->plan, device_id, index, value);
   }
   return 1;
+}
+
+int daw_engine_mixer(DAW_ENGINE *e, uint32_t track_id, float volume,
+                     float pan) {
+  return send(e, (CMD){.kind = CMD_MIXER,
+                       .track_id = track_id,
+                       .value = volume,
+                       .pan = pan});
 }
 
 int daw_engine_state(DAW_ENGINE *e, DAW_ENGINE_STATE *st) {
@@ -640,6 +650,11 @@ static void commands(DAW_ENGINE *e) {
     case CMD_PARAM:
       if (e->song) {
         daw_plan_param(e->song->plan, c->track_id, c->index, c->value);
+      }
+      break;
+    case CMD_MIXER:
+      if (e->song) {
+        daw_plan_mixer(e->song->plan, c->track_id, c->value, c->pan);
       }
       break;
     case CMD_NOTE: {

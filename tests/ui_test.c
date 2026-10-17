@@ -20,6 +20,7 @@
 #include "ui/keys.h"
 #include "ui/layout.h"
 #include "ui/mapping.h"
+#include "ui/mixer.h"
 
 static void test_keys(void) {
   DAW_KEYS k;
@@ -661,7 +662,106 @@ static void test_inputs(void) {
   daw_project_free(p);
 }
 
+/* d5a: the Mixer view's strips, folding, scroll, parts, the held peak */
+static void test_mix_view(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *g = daw_track_add(p, "Drums", DAW_TRACK_GROUP, -1);
+  daw_track_add(p, "Kick", DAW_TRACK_AUDIO, 0);
+  daw_track_add(p, "Snare", DAW_TRACK_AUDIO, 0);
+  for (int i = 0; i < 6; i++) {
+    daw_track_add(p, "Synth", DAW_TRACK_MIDI, -1);
+  }
+  DAW_MIX_VIEW v = {0};
+  /* 5 strips' room: 4 tracks, the master */
+  daw_mix_layout(&v, p, 5 * DAW_MIX_STRIP_W, 20, 0);
+  DAW_TEST_ASSERT(v.n_all == 9 && v.n == 5 && v.strip[0].track == 0 &&
+                      v.strip[1].track == 1 && v.strip[1].depth == 1 &&
+                      v.strip[4].track == -1 &&
+                      v.strip[4].col == 4 * DAW_MIX_STRIP_W,
+                  "four track strips from the first, the group's inside "
+                  "it, the master at the right");
+  daw_mix_layout(&v, p, 5 * DAW_MIX_STRIP_W, 20, 8);
+  DAW_TEST_ASSERT(v.first == 5 && v.strip[3].track == 8 &&
+                      v.strip[3].col == 3 * DAW_MIX_STRIP_W,
+                  "the last selected: scrolled so it's the last shown (%d)",
+                  v.first);
+  daw_mix_layout(&v, p, 5 * DAW_MIX_STRIP_W, 20, 6);
+  DAW_TEST_ASSERT(v.first == 5, "one in view: no scroll");
+  daw_mix_layout(&v, p, 5 * DAW_MIX_STRIP_W, 20, 2);
+  DAW_TEST_ASSERT(v.first == 2, "back to the left: it's the first shown");
+  g->folded = 1;
+  daw_mix_layout(&v, p, 30 * DAW_MIX_STRIP_W, 20, 0);
+  DAW_TEST_ASSERT(v.n_all == 7 && v.first == 0 && v.strip[1].track == 3 &&
+                      daw_mix_strip_of(&v, 1) < 0,
+                  "folded: its tracks out");
+  g->folded = 0;
+
+  daw_mix_layout(&v, p, 30 * DAW_MIX_STRIP_W, 20, 0);
+  DAW_TEST_ASSERT(v.name_row == 0 && v.pan_row == 1 && v.pan_text_row == 3 &&
+                      v.button_row == 4 && v.fader_row == 5 &&
+                      v.fader_h == 13 && v.peak_row == 18 && v.vol_row == 19,
+                  "the parts down a strip, the fader the rest");
+  const int x1 = v.strip[1].col; /* Kick */
+  DAW_MIX_HIT h = daw_mix_hit(&v, p, 0, 0);
+  DAW_TEST_ASSERT(h.kind == DAW_MIX_HIT_FOLD && h.track == 0,
+                  "a group's name starts with its fold");
+  h = daw_mix_hit(&v, p, 4, x1 + DAW_MIX_ARM_COL);
+  DAW_MIX_HIT hs = daw_mix_hit(&v, p, 4, x1 + DAW_MIX_SOLO_COL);
+  DAW_MIX_HIT hg = daw_mix_hit(&v, p, 4, DAW_MIX_ARM_COL);
+  DAW_TEST_ASSERT(h.kind == DAW_MIX_HIT_ARM && h.track == 1 &&
+                      hs.kind == DAW_MIX_HIT_SOLO &&
+                      hg.kind == DAW_MIX_HIT_STRIP,
+                  "arm, solo; a group has no arm");
+  h = daw_mix_hit(&v, p, 12, x1 + DAW_MIX_FADER_COL + 1);
+  hs = daw_mix_hit(&v, p, 12, x1 + DAW_MIX_METER_COL);
+  hg = daw_mix_hit(&v, p, 12, x1 + DAW_MIX_STRIP_W - 1);
+  DAW_TEST_ASSERT(h.kind == DAW_MIX_HIT_FADER && hs.kind == DAW_MIX_HIT_METER &&
+                      hg.kind == DAW_MIX_HIT_NONE,
+                  "the fader, the meters; the separator nothing");
+  const int xm = v.strip[v.n - 1].col;
+  h = daw_mix_hit(&v, p, 4, xm + DAW_MIX_MUTE_COL);
+  hs = daw_mix_hit(&v, p, 18, xm + 2);
+  DAW_TEST_ASSERT(h.kind == DAW_MIX_HIT_STRIP && h.track == -1 &&
+                      hs.kind == DAW_MIX_HIT_PEAK,
+                  "the master: no buttons; its held peak");
+  daw_mix_layout(&v, p, 30 * DAW_MIX_STRIP_W, 8, 0);
+  DAW_TEST_ASSERT(v.pan_row < 0 && v.button_row == 1 && v.fader_row == 2 &&
+                      v.fader_h == 4,
+                  "short: no pan, the fader still there");
+
+  DAW_MIX_HOLD hold = {0};
+  daw_mix_hold(&hold, 0.5f, 1000);
+  daw_mix_hold(&hold, 0.2f, 2000);
+  const float kept = hold.held;
+  daw_mix_hold(&hold, 0.1f, 2600);
+  const float fell = hold.held;
+  daw_mix_hold(&hold, 0.05f, 2700);
+  DAW_TEST_ASSERT(kept == 0.5f && fell == 0.1f && hold.held == 0.05f &&
+                      hold.top == 0.5f && !daw_mix_clipped(&hold),
+                  "held 1.5 s, then following it down; the loudest kept");
+  daw_mix_hold(&hold, 1.2f, 2800);
+  DAW_TEST_ASSERT(daw_mix_clipped(&hold), "past 0 dBFS: clipped");
+
+  char buf[16], b2[16], b3[16], b4[16];
+  daw_mix_pan_text(0.0f, buf, sizeof buf);
+  daw_mix_pan_text(-0.74f, b2, sizeof b2);
+  daw_mix_pan_text(1.0f, b3, sizeof b3);
+  daw_mix_pan_text(0.004f, b4, sizeof b4);
+  DAW_TEST_ASSERT(!strcmp(buf, "C") && !strcmp(b2, "37L") &&
+                      !strcmp(b3, "50R") && !strcmp(b4, "C"),
+                  "pans: %s %s %s %s", buf, b2, b3, b4);
+  daw_mix_db_text(-60.0f, buf, sizeof buf);
+  daw_mix_db_text(-6.02f, b2, sizeof b2);
+  daw_mix_db_text(1.24f, b3, sizeof b3);
+  daw_mix_db_text(-0.01f, b4, sizeof b4);
+  DAW_TEST_ASSERT(!strcmp(buf, "-inf") && !strcmp(b2, "-6.0") &&
+                      !strcmp(b3, "+1.2") && !strcmp(b4, "0.0"),
+                  "levels: %s %s %s %s", buf, b2, b3, b4);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_mix_view();
   test_inputs();
   test_keys();
   test_layout();

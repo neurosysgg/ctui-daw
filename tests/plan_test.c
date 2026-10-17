@@ -6,6 +6,7 @@
 
 #include "engine/plan.h"
 #include "engine/render.h"
+#include "rt_guard.h"
 
 /* The tree: groups, mute and solo, racks with zones and the selector,
  * nested, in the order the plan sums them. Every comparison is exact:
@@ -416,6 +417,57 @@ static void test_sidechain(void) {
   daw_project_free(p);
 }
 
+/* d5a: a fader moved while it plays glides there (20 ms), on the
+ * realtime side's rules; the master's (id 0) too */
+static void test_live_fader(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *t = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  keyed(&t->chain, &KEYED, NULL, DAW_TAP_POST_FX); /* 0.5, unrouted */
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  DAW_TEST_ASSERT(pl != NULL, "built (%s)", pl ? "" : err);
+  if (!pl) {
+    daw_project_free(p);
+    return;
+  }
+  DAW_TRANSPORT tr;
+  daw_transport_at(&tr, &p->tempo, p->rate, 0, 1);
+  static float out[1024 * 2];
+  daw_rt_guarded = 1;
+  daw_plan_start(pl);
+  daw_plan_process(pl, out, 512, &tr);
+  const float before = out[1022];
+  const int known = daw_plan_mixer(pl, t->id, 0.5f, 0.0f);
+  const int unknown = daw_plan_mixer(pl, 9999999, 0.5f, 0.0f);
+  daw_plan_process(pl, out, 1024, &tr);
+  daw_rt_guarded = 0;
+  int falling = 1;
+  for (int k = 1; k <= 960; k++) {
+    falling &= out[2 * k] < out[2 * (k - 1)] && out[2 * k] == out[2 * k + 1];
+  }
+  DAW_TEST_ASSERT(before == 0.5f && known && !unknown,
+                  "at 0 dB 0.5; its id found, another not");
+  DAW_TEST_ASSERT(out[0] == 0.5f && falling && out[2 * 960] == 0.25f &&
+                      out[2 * 1023] == 0.25f,
+                  "-6 dB: down frame by frame over 960 frames, then there "
+                  "(%g %g)",
+                  out[2], out[2 * 960]);
+  daw_rt_guarded = 1;
+  daw_plan_mixer(pl, 0, 0.5f, 0.0f);
+  daw_plan_process(pl, out, 1024, &tr);
+  daw_plan_mixer(pl, t->id, 0.5f, 1.0f);
+  daw_plan_process(pl, out, 1024, &tr);
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(fabsf(out[2 * 1023]) < 1e-6f && out[2 * 1023 + 1] == 0.125f,
+                  "the master's at -6 dB too, then panned hard right: the "
+                  "left silent (%g %g)",
+                  out[2 * 1023], out[2 * 1023 + 1]);
+  DAW_TEST_ASSERT(daw_rt_violations == 0, "no allocation or lock (%d)",
+                  daw_rt_violations);
+  daw_plan_free(pl);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_empty();
   test_groups_nest();
@@ -427,5 +479,6 @@ int main(void) {
   test_racks_nest();
   test_pan();
   test_sidechain();
+  test_live_fader();
   return daw_test_summary();
 }

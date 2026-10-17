@@ -1146,10 +1146,7 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     }
     return 1;
   case CTUI_KEY_TAB:
-    s->pane = PANE_DEVICES;
-    if (s->focus < 0) {
-      daw_screen_move_focus(s, 1);
-    }
+    s->mixer = 1; /* Ableton's Tab: the other view (F6: the devices) */
     return 1;
   case CTUI_KEY_CHAR:
     break;

@@ -42,7 +42,11 @@
  *   record   the starter project, an audio track armed, the record
  *            button on, the count-in and punch shown; a bar's brace,
  *            punched: played past it, stopped, the take a bar's clip
- *            (the null driver's silence), undone */
+ *            (the null driver's silence), undone
+ *   midirec  the starter project, its MIDI track armed, two notes played
+ *            on the keyboard while recording (the take's message
+ *            waited for, undone); a new clip's notes: two by step input,
+ *            undone */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -70,6 +74,8 @@
 #define F9 "\x1b[20~"
 #define SHIFT_F9 "\x1b[20;2~"
 #define CTRL_F9 "\x1b[20;5~"
+/* a key down and up (kitty's, flags 15: the keyboard's releases) */
+#define TAP(code) K("\x1b[" #code "u"), CTUI_HS_WAIT(150), K("\x1b[" #code ";1:3u")
 /* ctrl+Q twice (unsaved changes ask once): it ended well */
 #define BYE K("\x11"), Q, K("\x11"), CTUI_HS_ENDED, CTUI_HS_END
 /* a drag with the left button from (c0, r0) to (c1, r1), 1-based */
@@ -197,6 +203,20 @@ static const CTUI_HARNESS_STEP record_steps[] = {
     /* undone */
     K("\x1a"), D, BYE};
 
+static const CTUI_HARNESS_STEP midirec_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* the MIDI track armed; recording: two notes on the keyboard (where
+     * they land is the clock's: only the message waited for) */
+    K(CTRL_SHIFT_R), D, K(F9), K(" "), CTUI_HS_WAIT(400), TAP(97),
+    CTUI_HS_WAIT(300), TAP(100), CTUI_HS_WAIT(300), K(" "),
+    CTUI_HS_UNTIL("Recorded 2 notes on Synth"),
+    /* undone, the playhead back at the start */
+    K("\x1a"), CTUI_HS_CLICK(28, 3), D,
+    /* a clip, its notes; stopped and armed: two by step input */
+    K(CTRL_SHIFT_M), K(CTUI_HK_ENTER), D, TAP(97), TAP(103), D,
+    /* undone */
+    K("\x1a"), K("\x1a"), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -210,7 +230,8 @@ static const struct {
              {"audio", audio_steps, 0, 30, 110},
              {"import", import_steps, 0, 30, 110},
              {"inputs", inputs_steps, 0, 30, 110},
-             {"record", record_steps, 0, 30, 110}};
+             {"record", record_steps, 0, 30, 110},
+             {"midirec", midirec_steps, 0, 34, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

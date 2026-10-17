@@ -4,6 +4,66 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 15 (2026-10-17) [ctui-wm 233]: d4b committed; d4c, MIDI recording
+
+The user tried d4b; committed (3a84cb2). d4c built, on d4's calls
+(ctui-wm's notes/daw.md: audio and MIDI, Ableton's arrangement overdub,
+step input):
+
+- **The capture's notes** (`src/engine/capture.h/.c`): a capture made
+  with room for 65536 ons and offs (`daw_capture_new(n, midi)`; a take
+  may have no lanes now), its MIDI track and latency the UI's to fill.
+  The engine appends, the UI reads once it's done; an on is dropped
+  (counted in `notes_lost`) once only 128 places are left, so every off
+  still fits. `daw_capture_spans`: the timeline's stretches the take
+  played (the marks, no latency).
+- **The engine** (`engine.c`): what it plays live on the capture's
+  track is recorded as heard -- a live note's on, its off when it
+  actually ends (`live_off`: the sustain pedal's release, CC 120 / 123,
+  a restrike), the keyboard's notes (CMD_NOTE) too. Each at the
+  timeline's tick in the song's tempo, the frame less the driver's out
+  latency (what the performer heard when they played it) and not before
+  the pass began. The notes held are kept (`rec_held`, their
+  velocities): at a loop's end, a locate or a tempo swap they're ended
+  there and struck again where the playhead lands; a stop ends them at
+  the stop. Notes in ticks, not frames, so a tempo change mid-take
+  doesn't move what came before.
+- **On the timeline** (`src/ui/record.c`): `daw_ui_capture` takes the
+  MIDI track (lanes may be none); `daw_ui_take_notes` pairs the ons and
+  offs, merges the played stretches (a loop's passes one), makes a clip
+  across each stretch over no clip if a note starts in it, and puts
+  each note into the clip under its start with the roll's
+  `daw_roll_add` (its rule for a pitch: overdubbing onto a note
+  shortens it). Punch: the notes starting in the brace, ended at its
+  end. `daw_ui_step_input`: a chord's keys held, the marker stepping on
+  when the last is up.
+- **The screen**: `daw_screen_route` -- the notes (keyboard, MIDI in)
+  go to an armed MIDI track, else the selected track (`play_id`
+  beside `sel_id`). A MIDI track arms (●, ctrl+shift+R, ctrl+click
+  for more) and has a second header row (`● All ins`); with no track
+  armed, the selected MIDI track records -- Ableton's auto-arm, its ●
+  in the accent (`daw_screen_midi_rec`). F9 records it beside the
+  armed audio tracks; the take's message says the notes ("Recorded 2
+  notes on Synth", lost ones if any). Step input (`roll_view.c`): the
+  roll showing a MIDI clip of the armed track, stopped, not recording:
+  a note played (keyboard or MIDI in, not while learning) goes in at
+  the cursor a grid step long, one undo step each; the cursor steps
+  on when the chord's let go. A MIDI arm is saved with the project.
+- **Checked**: tests/record_test.c (59, 16 new): the engine under
+  rt_guard (live notes with the latency taken off, the pedal's release
+  ending a note, the keyboard's notes, another track's not, the stop
+  ending a held one; a loop: a note held over its end cut and struck
+  again at its start, one played early in a pass not before it), the
+  placing (a clip across what was played; overdubbed into the clip
+  there with a clip made after it; a loop's three passes into one;
+  punch; nothing played: no clip; each take one undo), step input's
+  chords, the UI's capture for a MIDI track alone. The screens case
+  "midirec" (the MIDI track armed, two notes played while recording --
+  the message waited for, as their place is the clock's --, undone; a
+  new clip, two notes by step input, undone: identical over three
+  runs); the other cases differ from HEAD only by the MIDI tracks'
+  second row. SAN=1, TSAN=1, `make test-pw`, boundary clean.
+
 ## Session 14 (2026-10-17) [ctui-wm 232]: d4a committed; d4b, audio recording
 
 The user tried d4a; committed (81b61a5). d4b built, on d4's calls and

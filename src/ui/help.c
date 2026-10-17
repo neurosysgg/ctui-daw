@@ -58,6 +58,7 @@ static const ITEM ROLL[] = {
     {"drag", "Move (alt: off the grid); its edges: trim, resize"},
     {"PgUp PgDn  wheel", "An octave / three rows up or down"},
     {"Esc", "None selected; again: the Arrangement"},
+    {"(armed, stopped)", "Step input: notes played go in at the cursor"},
 };
 
 static const ITEM AUDIO[] = {
@@ -85,6 +86,8 @@ static const ITEM RECORD[] = {
     {"click Auto  ctrl+shift+O", "Monitoring: Auto / In / Off"},
     {"click its input  ctrl+shift+I", "Its input: a source's channel or pair"},
     {"(armed)", "Its meter shows the input"},
+    {"(MIDI, armed)", "The keyboard and MIDI in play it, selected or not"},
+    {"(none armed)", "The selected MIDI track records (its ● lit)"},
     {"F9  click ●", "Record: the armed tracks (playing: from now)"},
     {"shift+F9", "Count-in: off / 1 bar / 2 bars"},
     {"ctrl+F9", "Punch: keep only what's inside the loop brace"},

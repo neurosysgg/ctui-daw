@@ -87,7 +87,10 @@ typedef struct {
   CTUI_CELL text, dim, frame, sel, accent, warn;
 
   int track;       /* the selected one's index */
-  uint32_t sel_id; /* its id: where the keyboard's notes go */
+  uint32_t sel_id; /* its id */
+  /* where the keyboard's and MIDI's notes go (daw_screen_route): an
+   * armed MIDI track, else the selected one */
+  uint32_t play_id;
   struct {
     uint32_t id;
     int chain;
@@ -191,6 +194,7 @@ typedef struct {
   DAW_ROLL_SEL rsel;
   int rpitch;
   int64_t rtick;
+  DAW_UI_STEP step; /* step input's keys held (roll_view.c) */
   struct {
     int on, kind, note, moved, dp, row0;
     int64_t tick0, dt;
@@ -252,6 +256,7 @@ void daw_screen_fill(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col, int n,
 int daw_screen_drawn_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                          const CTUI_LOOK_CONTROL *ctl, int cols, int rows);
 void daw_screen_select_track(SCREEN *s, int i);
+void daw_screen_route(SCREEN *s);
 /* a level with a held peak, METER_W cells */
 void daw_screen_meter(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                       DAW_METER m);
@@ -350,6 +355,7 @@ void daw_screen_roll_open(SCREEN *s, DAW_CLIP *c);
 void daw_screen_roll_check(SCREEN *s);
 void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c);
 int daw_screen_roll_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+void daw_screen_step_note(SCREEN *s, int on, uint8_t pitch, float velocity);
 /* a press or the wheel over the part, at the screen's (r, col); a note's
  * drag going on */
 int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
@@ -361,6 +367,7 @@ int daw_screen_roll_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 void daw_screen_sources(SCREEN *s);
 void daw_screen_patch(SCREEN *s);
 int daw_screen_armed(const SCREEN *s);
+uint32_t daw_screen_midi_rec(const SCREEN *s);
 void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
                           const DAW_TRACK *t, const CTUI_CELL *st);
 void daw_screen_arm(SCREEN *s, int i, int several);

@@ -46,11 +46,34 @@ int daw_screen_armed(const SCREEN *s) {
   return 0;
 }
 
-/* an audio track's second header row: ● (armed), its monitoring, its
- * input */
+/* the MIDI track a take records notes on (d4c): the one the notes play,
+ * armed -- or selected while no track is (Ableton's auto-arm); 0 none */
+uint32_t daw_screen_midi_rec(const SCREEN *s) {
+  int any = 0;
+  const DAW_TRACK *play = NULL;
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    const DAW_TRACK *t = s->p->tracks[i];
+    any |= t->arm;
+    play = t->id == s->play_id ? t : play;
+  }
+  return play && play->kind == DAW_TRACK_MIDI && (play->arm || !any) ? play->id
+                                                                     : 0;
+}
+
+/* a track's second header row: ● (armed; a MIDI track recorded on
+ * unarmed, Ableton's auto-arm, in the accent), an audio track's
+ * monitoring and input, a MIDI track's "All ins" */
 void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
                           const DAW_TRACK *t, const CTUI_CELL *st) {
   const CTUI_CELL *off = st == &s->sel ? st : &s->dim; /* as M and S */
+  if (t->kind == DAW_TRACK_MIDI) {
+    daw_screen_put(s, c, row, x0, "●",
+                   t->arm                            ? &s->warn
+                   : daw_screen_midi_rec(s) == t->id ? &s->accent
+                                                     : off);
+    daw_screen_put_cut(s, c, row, x0 + 2, "All ins", w - 2, off);
+    return;
+  }
   daw_screen_put(s, c, row, x0, "●", t->arm ? &s->warn : off);
   daw_screen_put(s, c, row, x0 + 2, MONITOR[t->monitor],
                  t->monitor == DAW_MONITOR_AUTO ? off : &s->accent);
@@ -61,14 +84,12 @@ void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
 }
 
 /* arm track i (Ableton's exclusive arm: the others disarmed, unless
- * several is asked for), or disarm it */
+ * several is asked for), or disarm it; an armed MIDI track takes the
+ * notes whatever's selected */
 void daw_screen_arm(SCREEN *s, int i, int several) {
   DAW_TRACK *t = s->p->tracks[i];
-  if (t->kind != DAW_TRACK_AUDIO) {
-    snprintf(s->msg, sizeof s->msg, "%s",
-             t->kind == DAW_TRACK_MIDI
-                 ? "A MIDI track plays the keyboard while it's selected."
-                 : "A group has no input.");
+  if (t->kind == DAW_TRACK_GROUP) {
+    snprintf(s->msg, sizeof s->msg, "A group has no input.");
     return;
   }
   const int arm = !t->arm;
@@ -76,8 +97,9 @@ void daw_screen_arm(SCREEN *s, int i, int several) {
     s->p->tracks[k]->arm = 0;
   }
   t->arm = arm; /* saved with the project, not an undo step */
+  daw_screen_route(s);
   daw_screen_reinstall(s);
-  if (arm && !t->input.source) {
+  if (arm && t->kind == DAW_TRACK_AUDIO && !t->input.source) {
     snprintf(s->msg, sizeof s->msg,
              "%s armed, but it has no input: ctrl+shift+I picks one.", t->name);
   }

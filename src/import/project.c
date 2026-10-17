@@ -315,6 +315,8 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
     }
     ctui_buf_printf(b, ", \"monitor\": \"%s\",%s", MONITOR[t->monitor],
                     t->arm ? " \"arm\": true," : "");
+  } else if (t->arm) {
+    ctui_buf_printf(b, " \"arm\": true,");
   }
   indent(b, in + 1);
   ctui_buf_printf(b, "\"chain\": ");

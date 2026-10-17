@@ -3,23 +3,23 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 14 = ctui-wm session 232)
+## State (2026-10-17, session 15 = ctui-wm session 233)
 
-d4a committed (81b61a5). d4b built, not committed (the user tries it
-first): audio recording -- the capture (engine/capture.h), the writer
-thread (io/recorder.c), takes placed by the reported latency plus
-`record_offset_ms`, F9 / shift+F9 (count-in) / ctrl+F9 (punch), loop
-passes as clips, `ctui-daw latency` (HISTORY.md session 14).
+d4b committed (3a84cb2). d4c built, not committed (the user tries it
+first): MIDI recording -- the engine notes what it plays live on the
+track recorded (capture.h's notes, in ticks, the out latency back), a
+MIDI track's arm (an armed one takes the notes; none armed: the
+selected one records), the notes into the clip under them or a new one
+(overdub, a loop's passes one clip, punch), step input in the piano
+roll (HISTORY.md session 15).
 
 ## Next
 
-The user tries d4b: arm a track on the 2i2, `ctui-daw latency` with a
-cable from an output into an input (the offset into config.json), then
-record over a click or a loop; then commit. Then **d4c**, MIDI
-recording: notes into a new clip on the selected MIDI track, overdub on
-a loop pass (merged into the clip under it), step input in the piano
-roll. Then d4d (take lanes: d4b's passes already kept as segments of
-one file).
+The user tries d4c: a MIDI track armed, F9 and play over a loop
+(overdub across the passes), the sustain pedal, then step input with
+the roll open; then commit. Then **d4d**, take lanes: a take per pass
+(d4b's passes already segments of one file), the newest playing,
+comping by range, the lanes under the track.
 
 ## Open
 
@@ -34,15 +34,27 @@ one file).
   and its live drawing on the lanes is a red bar, no waveform; the
   count-in uses the tempo at the playhead (a change inside it isn't
   followed); undoing a take leaves its files (as Ableton); no record
-  arm on MIDI tracks yet (d4c); the passes over a loop are clips, the
-  older ones cut where the newer lie (take lanes: d4d).
+  the passes over a loop are clips, the older ones cut where the newer
+  lie (take lanes: d4d).
+- MIDI recording (d4c's leftovers): notes only -- controllers, pitch
+  bend, pressure and the pedal aren't recorded (the pedal's held into
+  the notes' lengths; clip envelopes are d5); only one MIDI track
+  records (the first armed); MIDI in's own filter makes its notes up to
+  a cycle late, not compensated (the keyboard's are on time); a take
+  over no clip with no notes makes none (Ableton makes an empty one);
+  a take's notes are drawn once it's done (the lanes show it red
+  meanwhile); notes before the take's first pass (played in the
+  count-in) are dropped; a tempo change while recording ends and
+  strikes again the notes held; 65536 ons and offs a take (past it
+  counted, reported); step input has no rest key or step back (Ableton's
+  arrows: here they move the cursor without deleting) and steps a grid
+  step whatever the note's length was held.
 - Inputs (d4a's leftovers): the node always has 16 input ports (unused
   ones unlinked; a patchbay shows them); MIDI in is still a filter of
   its own (its events a cycle late when the graph runs it after the
   main node); a graph held at a rate other than the project's plays at
   the wrong speed (DSP ports carry the graph's rate; the stream's
-  adapter resampled); arming a MIDI track isn't there yet (d4c: the
-  selected track plays the keyboard); an imported or older project's
+  adapter resampled); an imported or older project's
   audio tracks have no input until one is picked; the input meter is
   peaks only (no RMS) and a muted track has none; no input gain or
   phase invert; the sources' list refreshes once a second.

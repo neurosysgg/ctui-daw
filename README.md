@@ -11,9 +11,9 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d4b
+## State: d4c
 
-Audio recording (d4b), audio inputs (d4a), `.dawproject` import (d3e), audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
+MIDI recording and step input (d4c), audio recording (d4b), audio inputs (d4a), `.dawproject` import (d3e), audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
 undo (d3a), macros, MIDI learn and presets (d2g),
 the effects (d2f), the sampler and the drum rack (d2e) beside the synth
 (d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
@@ -242,6 +242,18 @@ or offline, and a command line:
   punch (ctrl+F9) keeps only what's inside the loop brace. Auto
   monitoring hears the input while recording; the take shows red on its
   lanes as it grows. One undo takes it back (the files stay).
+- **MIDI recording** (d4c): a MIDI track arms too (● on its second
+  row, "All ins"), and an armed one takes the keyboard and MIDI in
+  whatever's selected; with no track armed the selected MIDI track
+  records (Ableton's auto-arm, its ● lit). The engine notes what it
+  played live as heard -- the sustain pedal's release ending a note --
+  at the tick the performer heard (the graph's out latency back); the
+  notes go into the clip under them, merged with what's there
+  (Ableton's arrangement overdub), or a new clip across what was
+  played -- over a loop, one clip for every pass. Punch keeps the notes
+  starting in the brace. **Step input**: stopped, the track armed, the
+  piano roll open, a note played goes in at the cursor a grid step long
+  and the cursor steps on once the chord is let go.
 - **µOS's utracker songs** (`.utrk`) import and render **bit-identical**
   to µOS's `tracker_core --export` (`tests/utrk_test.c` against the
   independent reference renderer in `tools/utrk_golden.py`), in every
@@ -407,7 +419,8 @@ src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               piano roll: its view, hits, the notes' edits), mapping.c,
               browser.c, help.c, inputs.c (the driver's patch from the
               tracks, the input picker's choices), record.c (a take's
-              capture from the armed tracks, its clips placed)
+              capture from the armed tracks, its clips and notes placed,
+              step input)
 src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               the mouse handed out, undo, saving), arranger.c,
               roll_view.c, clip_view.c, chain_view.c, browser_view.c,

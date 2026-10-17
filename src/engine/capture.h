@@ -26,7 +26,18 @@
  * pass, a locate). What the performer played along to timeline frame q
  * reaches the input `latency` frames after q left the engine (out to the
  * speakers, back through the interface): daw_capture_segments puts lane
- * frame j + latency at pos(j). */
+ * frame j + latency at pos(j).
+ *
+ * MIDI (d4c): the notes the engine plays live on `midi_track` while the
+ * capture runs, as heard -- a note's off when it ended, the sustain
+ * pedal's release included -- each at the timeline's tick, in the tempo
+ * it played at: where the performer heard the song when they played it
+ * (the frame it sounded from less `midi_latency`, not before the pass
+ * began). A note held across a loop's end, a locate or a tempo change is
+ * ended there and struck again where the playhead went on; one held at
+ * the stop ends at the stop. The notes are a list the engine appends to
+ * (full: the rest counted in `notes_lost`), the UI's to read once it's
+ * done. */
 
 #define DAW_CAPTURE_LANES 16
 #define DAW_CAPTURE_MARKS 1024
@@ -48,6 +59,15 @@ typedef struct {
   int64_t pos;   /* the timeline's frame there */
 } DAW_CAPTURE_MARK;
 
+#define DAW_CAPTURE_NOTES 65536 /* note ons and offs a take holds */
+
+typedef struct {
+  int64_t tick; /* on the timeline */
+  uint8_t on;   /* 1 a note on, 0 its off */
+  uint8_t pitch;
+  float velocity; /* 0..1 */
+} DAW_CAPTURE_NOTE;
+
 typedef struct {
   DAW_CAPTURE_LANE lane[DAW_CAPTURE_LANES];
   uint32_t n_lanes;
@@ -59,16 +79,31 @@ typedef struct {
   _Atomic uint32_t n_marks;
   _Atomic uint64_t played;
   _Atomic uint32_t done;
+  /* MIDI: the track (0 none) and its latency, the caller's to fill (what
+   * the performer heard of a frame q left the engine `midi_latency`
+   * frames earlier: the driver's out); the notes the engine's */
+  uint32_t midi_track;
+  int64_t midi_latency;
+  DAW_CAPTURE_NOTE *notes; /* DAW_CAPTURE_NOTES of them; NULL no MIDI */
+  _Atomic uint32_t n_notes;
+  _Atomic uint32_t notes_lost;
 } DAW_CAPTURE;
 
-/* the UI side's: n lanes (<= DAW_CAPTURE_LANES), their rings; the lanes'
- * track, slots, channels and latency, and the tail, are the caller's to
- * fill before it's handed over. NULL out of memory. */
-DAW_CAPTURE *daw_capture_new(uint32_t n);
+/* the UI side's: n lanes (<= DAW_CAPTURE_LANES), their rings, and room
+ * for the notes if midi; the lanes' track, slots, channels and latency,
+ * the MIDI track and latency, and the tail, are the caller's to fill
+ * before it's handed over. NULL out of memory. */
+DAW_CAPTURE *daw_capture_new(uint32_t n, int midi);
 void daw_capture_free(DAW_CAPTURE *c);
 
 /* realtime: frames of each lane from the input slots in (NULL silent) */
 void daw_capture_write(DAW_CAPTURE *c, const float *const *in, uint32_t frames);
+
+/* realtime: a note on or off at a tick (dropped and counted
+ * when the list is full; an off always fits after its on: the list keeps
+ * room for 128 of them); 0 dropped */
+int daw_capture_note(DAW_CAPTURE *c, int64_t tick, int on, uint8_t pitch,
+                     float velocity);
 
 /* the writer's: up to max frames of lane k into out (interleaved, the
  * lane's channels), the ring's room given back; how many */
@@ -86,5 +121,11 @@ typedef struct {
  * `frames` the lane's file holds; after done. How many. */
 size_t daw_capture_segments(const DAW_CAPTURE *c, uint32_t k, int64_t frames,
                             DAW_CAPTURE_SEGMENT *out, size_t max);
+
+/* the timeline's frames the take played through, in the order played
+ * (pos, then length; offset 0): a stretch from each mark, after done.
+ * How many. */
+size_t daw_capture_spans(const DAW_CAPTURE *c, DAW_CAPTURE_SEGMENT *out,
+                         size_t max);
 
 #endif

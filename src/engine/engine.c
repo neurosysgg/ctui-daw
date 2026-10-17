@@ -104,6 +104,10 @@ struct DAW_ENGINE {
   DAW_CAPTURE *cap;
   enum { CAP_WAIT, CAP_RUN, CAP_TAIL } cap_state;
   uint32_t cap_tail;
+  /* the notes recorded and sounding (d4c), their velocities: struck
+   * again after a jump */
+  uint64_t rec_held[2];
+  float rec_vel[128];
   UDSP_OSC click;
   UDSP_RAMP click_env;
   float load;
@@ -399,6 +403,67 @@ static void seek(DAW_ENGINE *e) {
   aim_click(e);
 }
 
+static int bit(const uint64_t *set, uint8_t pitch) {
+  return (int)((set[pitch >> 6] >> (pitch & 63)) & 1u);
+}
+
+static void bit_set(uint64_t *set, uint8_t pitch, int on) {
+  const uint64_t b = 1ull << (pitch & 63);
+  set[pitch >> 6] = on ? set[pitch >> 6] | b : set[pitch >> 6] & ~b;
+}
+
+/* recording MIDI (capture.h): track's notes as heard while the capture
+ * runs, at the tick the performer heard (the latency back, not before
+ * the pass began) */
+static void rec_note(DAW_ENGINE *e, uint32_t track, int on, uint8_t p,
+                     float velocity) {
+  DAW_CAPTURE *c = e->cap;
+  if (!c || e->cap_state != CAP_RUN || !c->notes || !e->song || !track ||
+      track != c->midi_track || (!on && !bit(e->rec_held, p))) {
+    return;
+  }
+  int64_t q = e->pos - c->midi_latency;
+  q = q < e->rec_from ? e->rec_from : q;
+  const int64_t tick = daw_tempo_map_tick(&e->song->score->tempo, q);
+  if (bit(e->rec_held, p)) {
+    daw_capture_note(c, tick, 0, p, 0.0f); /* struck again: its off first */
+    bit_set(e->rec_held, p, 0);
+  }
+  if (on) {
+    bit_set(e->rec_held, p, daw_capture_note(c, tick, 1, p, velocity));
+    e->rec_vel[p] = velocity;
+  }
+}
+
+/* the playhead about to jump (a loop's end, a locate, a tempo change):
+ * the recorded notes sounding ended here, still held */
+static void rec_cut(DAW_ENGINE *e) {
+  if (!e->cap || !e->cap->notes || !e->song) {
+    return;
+  }
+  const int64_t tick = daw_tempo_map_tick(&e->song->score->tempo, e->pos);
+  for (int p = 0; p < 128; p++) {
+    if (bit(e->rec_held, (uint8_t)p)) {
+      daw_capture_note(e->cap, tick, 0, (uint8_t)p, 0.0f);
+    }
+  }
+}
+
+/* ... and struck again where it landed */
+static void rec_resume(DAW_ENGINE *e) {
+  if (!e->cap || e->cap_state != CAP_RUN || !e->cap->notes || !e->song) {
+    memset(e->rec_held, 0, sizeof e->rec_held);
+    return;
+  }
+  const int64_t tick = daw_tempo_map_tick(&e->song->score->tempo, e->pos);
+  for (int p = 0; p < 128; p++) {
+    if (bit(e->rec_held, (uint8_t)p)) {
+      bit_set(e->rec_held, (uint8_t)p,
+              daw_capture_note(e->cap, tick, 1, (uint8_t)p, e->rec_vel[p]));
+    }
+  }
+}
+
 /* the capture's next frames: where they sit on the timeline (a mark with
  * no frames after it moved instead; the marks full: the take ends
  * there) */
@@ -422,6 +487,7 @@ static void cap_mark(DAW_ENGINE *e) {
 
 /* the capture let go: done (release, after every frame), the UI's */
 static void cap_end(DAW_ENGINE *e) {
+  memset(e->rec_held, 0, sizeof e->rec_held);
   if (e->cap) {
     atomic_store_explicit(&e->cap->done, 1, memory_order_release);
     e->cap = NULL;
@@ -430,6 +496,8 @@ static void cap_end(DAW_ENGINE *e) {
 
 /* no more frames played into it: its tail, then done */
 static void cap_stop(DAW_ENGINE *e) {
+  rec_cut(e); /* what's held ends at the stop */
+  memset(e->rec_held, 0, sizeof e->rec_held);
   e->cap_state = CAP_TAIL;
   e->cap_tail = e->cap->tail;
   if (e->cap_tail == 0) {
@@ -482,6 +550,9 @@ static void switch_song(DAW_ENGINE *e, SONG *s) {
       }
     }
     if (!same_tempo(&old->score->tempo, &s->score->tempo)) {
+      if (e->cap && e->cap_state == CAP_RUN) {
+        rec_cut(e); /* in the old tempo */
+      }
       int64_t tick = daw_tempo_map_tick(&old->score->tempo, e->pos);
       e->pos = daw_tempo_map_frame(&s->score->tempo, tick);
     }
@@ -491,6 +562,7 @@ static void switch_song(DAW_ENGINE *e, SONG *s) {
   if (e->cap && e->cap_state == CAP_RUN && old &&
       !same_tempo(&old->score->tempo, &s->score->tempo)) {
     cap_mark(e); /* the playhead moved onto its beat */
+    rec_resume(e);
   }
 }
 
@@ -530,12 +602,16 @@ static void commands(DAW_ENGINE *e) {
       break;
     case CMD_LOCATE:
       all_off(e->song);
+      if (e->cap && e->cap_state == CAP_RUN) {
+        rec_cut(e);
+      }
       if (e->song) {
         e->pos = daw_tempo_map_frame(&e->song->score->tempo, c->a);
       }
       seek(e);
       if (e->cap && e->cap_state == CAP_RUN) {
         cap_mark(e);
+        rec_resume(e);
       }
       break;
     case CMD_RECORD:
@@ -570,6 +646,9 @@ static void commands(DAW_ENGINE *e) {
       size_t t;
       if (e->song && track_index(e->song, c->track_id, &t)) {
         note(e->song, (uint32_t)t, &c->ev);
+        if (c->ev.on <= 1) {
+          rec_note(e, c->track_id, c->ev.on, c->ev.pitch, c->ev.velocity);
+        }
       }
       break;
     }
@@ -730,15 +809,6 @@ void daw_engine_midi(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev, uint32_t n) {
   }
 }
 
-static int bit(const uint64_t *set, uint8_t pitch) {
-  return (int)((set[pitch >> 6] >> (pitch & 63)) & 1u);
-}
-
-static void bit_set(uint64_t *set, uint8_t pitch, int on) {
-  const uint64_t b = 1ull << (pitch & 63);
-  set[pitch >> 6] = on ? set[pitch >> 6] | b : set[pitch >> 6] & ~b;
-}
-
 /* a live controller to the MIDI track's instruments */
 static void controller(DAW_ENGINE *e, uint32_t ctl, float value) {
   size_t t;
@@ -755,6 +825,7 @@ static void live_off(DAW_ENGINE *e, uint8_t pitch) {
   if (e->song && track_index(e->song, e->live_track[pitch], &t)) {
     DAW_NOTE_EVENT off = {0, pitch, 0.0f};
     note(e->song, (uint32_t)t, &off);
+    rec_note(e, e->live_track[pitch], 0, pitch, 0.0f);
   }
 }
 
@@ -785,6 +856,7 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
     if (e->song && track_index(e->song, e->midi_track, &t)) {
       DAW_NOTE_EVENT on = {1, p, ev->value};
       note(e->song, (uint32_t)t, &on);
+      rec_note(e, e->midi_track, 1, p, ev->value);
       e->live_track[p] = e->midi_track;
       bit_set(e->live_on, p, 1);
     }
@@ -851,6 +923,7 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
     }
     if (e->cap && e->cap_state == CAP_WAIT && rolling) {
       e->cap_state = CAP_RUN;
+      memset(e->rec_held, 0, sizeof e->rec_held);
       cap_mark(e);
     }
     if (rolling && s) {
@@ -921,10 +994,14 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       e->pos += seg;
       if (e->looping && e->pos == e->loop_frame[1]) {
         all_off(s);
+        if (e->cap && e->cap_state == CAP_RUN) {
+          rec_cut(e);
+        }
         e->pos = e->loop_frame[0];
         seek(e);
         if (e->cap && e->cap_state == CAP_RUN) {
           cap_mark(e); /* the next pass */
+          rec_resume(e);
         }
       }
     }

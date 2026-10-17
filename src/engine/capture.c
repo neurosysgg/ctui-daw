@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-DAW_CAPTURE *daw_capture_new(uint32_t n) {
+DAW_CAPTURE *daw_capture_new(uint32_t n, int midi) {
   if (n > DAW_CAPTURE_LANES) {
     return NULL;
   }
@@ -12,6 +12,11 @@ DAW_CAPTURE *daw_capture_new(uint32_t n) {
     return NULL;
   }
   c->n_lanes = n;
+  if (midi &&
+      !(c->notes = malloc((size_t)DAW_CAPTURE_NOTES * sizeof(*c->notes)))) {
+    free(c);
+    return NULL;
+  }
   for (uint32_t k = 0; k < n; k++) {
     c->lane[k].slot[0] = c->lane[k].slot[1] = -1;
     c->lane[k].channels = 1;
@@ -29,6 +34,7 @@ void daw_capture_free(DAW_CAPTURE *c) {
     for (uint32_t k = 0; k < c->n_lanes; k++) {
       free(c->lane[k].ring);
     }
+    free(c->notes);
     free(c);
   }
 }
@@ -54,6 +60,22 @@ void daw_capture_write(DAW_CAPTURE *c, const float *const *in,
     }
     atomic_store_explicit(&l->written, w + frames, memory_order_release);
   }
+}
+
+int daw_capture_note(DAW_CAPTURE *c, int64_t tick, int on, uint8_t pitch,
+                     float velocity) {
+  if (!c->notes) {
+    return 0;
+  }
+  const uint32_t n = atomic_load_explicit(&c->n_notes, memory_order_relaxed);
+  /* an on leaves room for the offs of every note that may be held */
+  if (n >= DAW_CAPTURE_NOTES - (on ? 128u : 0u)) {
+    atomic_fetch_add_explicit(&c->notes_lost, 1, memory_order_relaxed);
+    return 0;
+  }
+  c->notes[n] = (DAW_CAPTURE_NOTE){tick, (uint8_t)(on != 0), pitch, velocity};
+  atomic_store_explicit(&c->n_notes, n + 1, memory_order_release);
+  return 1;
 }
 
 size_t daw_capture_read(DAW_CAPTURE *c, uint32_t k, float *out, size_t max) {
@@ -95,6 +117,22 @@ size_t daw_capture_segments(const DAW_CAPTURE *c, uint32_t k, int64_t frames,
     }
     if (s.length > 0) {
       out[got++] = s;
+    }
+  }
+  return got;
+}
+
+size_t daw_capture_spans(const DAW_CAPTURE *c, DAW_CAPTURE_SEGMENT *out,
+                         size_t max) {
+  const uint32_t n = atomic_load_explicit(&c->n_marks, memory_order_acquire);
+  const int64_t played =
+      (int64_t)atomic_load_explicit(&c->played, memory_order_acquire);
+  size_t got = 0;
+  for (uint32_t m = 0; m < n && got < max; m++) {
+    const int64_t a = (int64_t)c->mark[m].file;
+    const int64_t b = m + 1 < n ? (int64_t)c->mark[m + 1].file : played;
+    if (b > a) {
+      out[got++] = (DAW_CAPTURE_SEGMENT){c->mark[m].pos, 0, b - a};
     }
   }
   return got;

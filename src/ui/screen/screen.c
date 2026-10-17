@@ -184,14 +184,15 @@ void daw_screen_done(SCREEN *s) {
   }
 }
 
-/* a note on the selected track (its off to the track its on went to: the
- * selection changes only with every note off) */
+/* a note on the track the notes play (its off to the track its on went
+ * to: the route changes only with every note off) */
 static void note(SCREEN *s, int on, uint8_t pitch) {
-  if (!s->sel_id) {
+  if (!s->play_id) {
     return;
   }
   DAW_NOTE_EVENT ev = {(uint8_t)on, pitch, on ? s->keys.velocity / 127.0f : 0};
-  daw_engine_note(s->e, s->sel_id, ev);
+  daw_engine_note(s->e, s->play_id, ev);
+  daw_screen_step_note(s, on, pitch, ev.velocity);
   s->held[pitch] += on ? 1 : (s->held[pitch] > 0 ? -1 : 0);
 }
 
@@ -214,6 +215,24 @@ static void all_notes_off(SCREEN *s) {
     note(s, 0, pitch);
   }
   s->n_pending = 0;
+}
+
+/* the track the keyboard and MIDI in play, and MIDI is recorded on: an
+ * armed MIDI track (Ableton's: arming routes the input), else the
+ * selected one */
+void daw_screen_route(SCREEN *s) {
+  uint32_t id = s->sel_id;
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    if (s->p->tracks[i]->kind == DAW_TRACK_MIDI && s->p->tracks[i]->arm) {
+      id = s->p->tracks[i]->id;
+      break;
+    }
+  }
+  if (id != s->play_id) {
+    all_notes_off(s);
+    s->play_id = id;
+  }
+  daw_engine_midi_track(s->e, id);
 }
 
 /* the small quantum while anything may sound live */
@@ -605,7 +624,7 @@ void daw_screen_select_track(SCREEN *s, int i) {
   all_notes_off(s);
   s->track = i;
   s->sel_id = s->p->tracks[i]->id;
-  daw_engine_midi_track(s->e, s->sel_id);
+  daw_screen_route(s);
   s->focus = -1;
   s->scroll = 0;
   s->typing = 0;
@@ -742,7 +761,7 @@ static void restored(SCREEN *s) {
   s->cd.on = s->nd.on = 0;
   daw_roll_sel_clear(&s->rsel); /* the flags are by position */
   s->sel_id = s->p->n_tracks ? s->p->tracks[s->track]->id : 0;
-  daw_engine_midi_track(s->e, s->sel_id);
+  daw_screen_route(s);
   s->focus = -1;
   s->n_shown = 0;
   daw_screen_reinstall(s);
@@ -845,7 +864,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   s->pane = PANE_ARRANGE;
   daw_arr_view_init(&s->view);
   s->sel_id = p->n_tracks ? p->tracks[0]->id : 0;
-  daw_engine_midi_track(s->e, s->sel_id);
+  daw_screen_route(s);
   return 1;
 }
 
@@ -1474,6 +1493,10 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       s->midi_seen_ms = t;
       if (ev->kind == DAW_MIDI_NOTE_ON || ev->kind == DAW_MIDI_NOTE_OFF) {
         s->midi_held[ev->data1 & 0x7f] = ev->kind == DAW_MIDI_NOTE_ON;
+        if (!s->learning) {
+          daw_screen_step_note(s, ev->kind == DAW_MIDI_NOTE_ON,
+                               ev->data1 & 0x7f, ev->value);
+        }
         if (ev->kind == DAW_MIDI_NOTE_ON) {
           char name[8];
           daw_keys_name(ev->data1, name, sizeof name);
@@ -1600,7 +1623,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   }
   if (p->n_tracks) {
     s.sel_id = p->tracks[0]->id;
-    daw_engine_midi_track(s.e, s.sel_id);
+    daw_screen_route(&s);
   }
   DAW_DRIVER_CONFIG cfg = {"ctui-daw", p->rate, quantum, on_cycle, s.e, 1};
   s.d = daw_driver_open(driver, &cfg, err, sizeof err);

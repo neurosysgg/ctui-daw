@@ -404,6 +404,32 @@ static void velocity(SCREEN *s, float d) {
   notes_changed(s);
 }
 
+/* step input (d4c, Ableton's): a note played -- the keyboard or MIDI in
+ * -- while the roll shows a MIDI clip of an armed track, stopped, goes
+ * in at the cursor a grid step long; the cursor steps on once the chord
+ * is let go */
+void daw_screen_step_note(SCREEN *s, int on, uint8_t pitch, float velocity) {
+  DAW_TRACK *t = daw_screen_track(s);
+  DAW_CLIP *c = s->roll_clip;
+  if (s->detail != DETAIL_CLIP || !c || c->sample || !t || !t->arm ||
+      t->id != s->play_id || s->st.playing || s->rec ||
+      daw_arr_clip_index(t, c) < 0) {
+    s->step = (DAW_UI_STEP){0};
+    return;
+  }
+  if (on) {
+    const int64_t a = snap(s, s->rtick, -1);
+    daw_screen_edit(s, "Step input");
+    daw_roll_add(s->h, c, &s->rsel, a, step(s, a, 1) - a, pitch, velocity, 0);
+    daw_screen_done(s);
+    notes_changed(s);
+  }
+  if (daw_ui_step_input(&s->step, on, pitch)) {
+    s->rtick = step(s, snap(s, s->rtick, -1), 1);
+    daw_roll_reveal(&s->roll, s->rpitch, s->rtick, grid_rows(s), grid_w(s));
+  }
+}
+
 /* --- keys --------------------------------------------------------------- */
 
 int daw_screen_roll_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {

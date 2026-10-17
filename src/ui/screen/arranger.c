@@ -405,7 +405,7 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
                    t->arm && t->input.source
                        ? daw_engine_input_meter(s->e, (size_t)i)
                        : daw_engine_meter(s->e, 1 + (size_t)i));
-  if (t->kind == DAW_TRACK_AUDIO && s->view.lane_h > 1 &&
+  if (t->kind != DAW_TRACK_GROUP && s->view.lane_h > 1 &&
       row + 1 < s->lane_row + s->lane_rows) {
     daw_screen_input_row(s, c, row + 1, x + 1 + ind, TRACKS_W - 2 - ind, t, st);
   }
@@ -786,7 +786,7 @@ static void arm_selected(SCREEN *s) {
     s->p->tracks[k]->arm = 0;
   }
   for (int i = first; i <= last; i++) {
-    if (s->p->tracks[i]->kind == DAW_TRACK_AUDIO) {
+    if (s->p->tracks[i]->kind != DAW_TRACK_GROUP) {
       daw_screen_arm(s, i, 1);
     }
   }
@@ -854,7 +854,7 @@ static void delete_tracks(SCREEN *s) {
   } else { /* none left */
     s->track = 0;
     s->sel_id = 0;
-    daw_engine_midi_track(s->e, 0);
+    daw_screen_route(s);
   }
   snprintf(s->msg, sizeof s->msg, "%d track%s deleted (ctrl+Z brings %s back).",
            gone, gone > 1 ? "s" : "", gone > 1 ? "them" : "it");
@@ -1078,8 +1078,16 @@ static void header_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
   DAW_TRACK *t = s->p->tracks[i];
   const int x = col - daw_screen_left(s);
   const int tri = 1 + s->lanes[k].depth * 2;
-  /* the second row of an audio track's: ●, its monitoring, its input */
+  /* the second row of an audio track's: ●, its monitoring, its input; a
+   * MIDI track's ● */
   const int row2 = (r - s->lane_row + s->view.top) % s->view.lane_h == 1;
+  if (row2 && t->kind == DAW_TRACK_MIDI && x >= tri) {
+    daw_screen_select_track(s, i);
+    if (x == tri) {
+      daw_screen_arm(s, i, (m->mods & CTUI_MOD_CTRL) != 0);
+    }
+    return;
+  }
   if (row2 && t->kind == DAW_TRACK_AUDIO && x >= tri) {
     daw_screen_select_track(s, i);
     if (x == tri) {

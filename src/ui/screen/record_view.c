@@ -48,13 +48,14 @@ static int begin_take(SCREEN *s) {
     most = lat[k] > most ? lat[k] : most;
   }
   uint32_t armed;
-  DAW_CAPTURE *c =
-      daw_ui_capture(s->p, lat, (uint32_t)most + info.quantum, &armed);
+  const uint32_t midi = daw_screen_midi_rec(s);
+  DAW_CAPTURE *c = daw_ui_capture(s->p, lat, (uint32_t)most + info.quantum,
+                                  midi, (int64_t)info.out_latency, &armed);
   if (!c) {
     snprintf(s->msg, sizeof s->msg, "%s",
-             armed ? "Out of memory."
-                   : "No track armed with an input (ctrl+shift+R arms the "
-                     "selected one).");
+             armed || midi ? "Out of memory."
+                           : "No track armed with an input, nor a MIDI track "
+                             "(ctrl+shift+R arms the selected one).");
     return 0;
   }
   char dir[4096], err[512];
@@ -159,7 +160,9 @@ static void place(SCREEN *s, DAW_TAKE *t) {
   uint64_t lost = 0;
   int64_t span[2] = {INT64_MAX, INT64_MIN};
   const char *name = "";
-  daw_screen_edit(s, c->n_lanes > 1 ? "Record tracks" : "Record");
+  int notes = 0;
+  daw_screen_edit(s, c->n_lanes + (c->midi_track != 0) > 1 ? "Record tracks"
+                                                           : "Record");
   for (uint32_t k = 0; k < c->n_lanes; k++) {
     DAW_TRACK *tr = track_by_id(s, c->lane[k].track_id);
     lost += atomic_load(&c->lane[k].lost);
@@ -183,6 +186,18 @@ static void place(SCREEN *s, DAW_TAKE *t) {
     tracks += made > 0;
     name = tr->name;
   }
+  DAW_TRACK *mt = c->midi_track ? track_by_id(s, c->midi_track) : NULL;
+  if (mt && !t->failed) {
+    notes = daw_ui_take_notes(s->h, s->p, mt, c, punch, span);
+    if (notes < 0) {
+      failed = 1;
+      snprintf(err, sizeof err, "out of memory");
+    } else if (notes > 0) {
+      clips++;
+      tracks++;
+      name = mt->name;
+    }
+  }
   daw_screen_done(s);
   if (clips) {
     daw_screen_clips_changed(s);
@@ -204,8 +219,18 @@ static void place(SCREEN *s, DAW_TAKE *t) {
     }
     const int64_t f0 = daw_tempo_map_frame(&s->p->tempo, span[0]);
     const int64_t f1 = daw_tempo_map_frame(&s->p->tempo, span[1]);
-    int len = snprintf(s->msg, sizeof s->msg, "Recorded %.1f s on %s",
-                       (double)(f1 - f0) / s->p->rate, where);
+    char what[64];
+    if (notes > 0 && tracks == 1) {
+      snprintf(what, sizeof what, "%d note%s", notes, notes > 1 ? "s" : "");
+    } else {
+      snprintf(what, sizeof what, "%.1f s", (double)(f1 - f0) / s->p->rate);
+    }
+    int len = snprintf(s->msg, sizeof s->msg, "Recorded %s on %s", what, where);
+    const uint32_t nlost = atomic_load(&c->notes_lost);
+    if (nlost && len > 0 && (size_t)len < sizeof s->msg) {
+      len += snprintf(s->msg + len, sizeof s->msg - (size_t)len,
+                      " -- %u notes past the take's room lost", nlost);
+    }
     if (lost && len > 0 && (size_t)len < sizeof s->msg) {
       snprintf(s->msg + len, sizeof s->msg - (size_t)len,
                " -- %.0f ms lost: the disk fell behind",
@@ -232,6 +257,9 @@ int daw_screen_recording(const SCREEN *s, uint32_t id) {
     return 0;
   }
   const DAW_CAPTURE *c = s->take->capture;
+  if (c->midi_track == id) {
+    return 1;
+  }
   for (uint32_t k = 0; k < c->n_lanes; k++) {
     if (c->lane[k].track_id == id) {
       return 1;

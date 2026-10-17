@@ -125,6 +125,10 @@ typedef struct {
   double beat;   /* quarter notes from the start */
   double bpm;    /* the tempo there */
   uint32_t beats_per_bar;
+  /* the loop (VST3's cycle), frames [loop_start, loop_end): playing goes
+   * back to its start at its end */
+  uint32_t looping;
+  int64_t loop_start, loop_end;
 } DAW_TRANSPORT;
 
 /* --- buses ------------------------------------------------------------- */

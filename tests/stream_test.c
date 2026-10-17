@@ -140,7 +140,7 @@ static void test_thread(const float *whole) {
   size_t n = render(a, NULL, ref, RATE * 4);
   DAW_NOTE_EVENT on = {1, 60, 1.0f};
   daw_plan_note(pl, 0, &on);
-  DAW_TRANSPORT tr = {RATE, 1, 0, 0.0, 120.0, 4};
+  DAW_TRANSPORT tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0, 0};
   const struct timespec block = {0, 5 * 1000 * 1000};
   uint32_t off_at = (uint32_t)daw_tempo_map_frame(&b->tempo, DAW_PPQN * 6);
   for (size_t at = 0; at < n; at += 512) {

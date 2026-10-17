@@ -15,6 +15,7 @@
 #include "daw_test.h"
 #include "engine/control.h"
 #include "engine/render.h"
+#include "import/audio_clip.h"
 #include "import/folder.h"
 #include "import/project.h"
 #include "import/utrk.h"
@@ -314,7 +315,68 @@ static void test_refused(void) {
       "a folder without project.json isn't a project");
 }
 
+/* an audio track: its clip's sample converted into the cache, collected
+ * into samples/ on save, loaded back from there -- the same text, the
+ * same bits */
+static void test_audio(void) {
+  char tmp[] = "/tmp/daw-project-XXXXXX";
+  if (!mkdtemp(tmp)) {
+    return;
+  }
+  char cache[600], src[600], dir[600], err[256], warn[512] = "";
+  snprintf(cache, sizeof cache, "%s/cache", tmp);
+  setenv("XDG_CACHE_HOME", cache, 1);
+  snprintf(src, sizeof src, "%s/take.wav", tmp);
+  fx_wav(src, 44100, 44100, 330.0, 0.5, -1);
+  snprintf(cache, sizeof cache, "%s/cache/ctui-daw/resampled", tmp);
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_SAMPLE *s = daw_clip_sample(p, src, cache, 0, err, sizeof err);
+  DAW_TRACK *t = daw_track_add(p, "Vox", DAW_TRACK_AUDIO, -1);
+  DAW_CLIP *c = s ? daw_clip_add_audio(t, DAW_PPQN, DAW_PPQN * 2, s, 1234,
+                                       RATE)
+                  : NULL;
+  if (c) {
+    c->gain = -4.5f;
+    c->fade_out = 2000;
+  }
+  daw_chain_add(&t->chain, "daw.eq8");
+  p->length = DAW_PPQN * 4;
+  snprintf(dir, sizeof dir, "%s/Song", tmp);
+  int saved = c && daw_project_save(p, dir, err, sizeof err);
+  char *a = saved ? text_of(p, dir) : NULL;
+  DAW_TEST_ASSERT(saved && a && strstr(a, "\"kind\": \"audio\"") &&
+                      strstr(a, "\"offset\": 1234, \"gain\": -4.5") &&
+                      strstr(a, "\"sample\": \"samples/take-"),
+                  "saved: an audio track, its clip, the converted copy "
+                  "named in samples/ (%s)",
+                  saved ? "" : err);
+  DAW_PROJECT *q =
+      saved ? daw_project_load(dir, 0, err, sizeof err, warn, sizeof warn)
+            : NULL;
+  DAW_CLIP *qc = q && q->n_tracks ? q->tracks[0]->clips[0] : NULL;
+  DAW_TEST_ASSERT(q && !warn[0] && q->tracks[0]->kind == DAW_TRACK_AUDIO &&
+                      qc && qc->sample &&
+                      !strncmp(qc->sample->path, dir, strlen(dir)) &&
+                      qc->sample->total == s->total && qc->offset == 1234 &&
+                      qc->fade_out == 2000 && qc->sample->peaks,
+                  "loaded: the clip's sample from the folder's copy, its "
+                  "length and waveform");
+  char *b = q ? text_of(q, dir) : NULL;
+  DAW_TEST_ASSERT(a && b && !strcmp(a, b) && same_render(p, q),
+                  "the same text, the same bits");
+  free(a);
+  free(b);
+  daw_project_free(q);
+  daw_project_free(p);
+  char cmd[700];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
+  if (system(cmd) != 0) {
+    printf("    (can't remove %s)\n", tmp);
+  }
+}
+
 int main(void) {
+  test_audio();
   test_golden("fixture");
   test_golden("fixture-hot");
   test_folder();

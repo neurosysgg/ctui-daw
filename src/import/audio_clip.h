@@ -1,0 +1,39 @@
+#ifndef DAW_AUDIO_CLIP_H
+#define DAW_AUDIO_CLIP_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "engine/model.h"
+
+/* A file brought in as an audio clip's sample (d3d; the user's calls:
+ * resampled at import by c-µdsp's sinc, streamed past a head).
+ *
+ * A clip's sample is at the project's rate. A file at another one is
+ * converted once into the cache -- NAME-HASH.RATE.wav, 32-bit float,
+ * HASH from the file's path, size and time, so the same file comes back
+ * to the same copy and an edited one gets a new copy -- in pieces, so a long
+ * file never sits whole in memory, and written under a temporary name
+ * first (a half-written copy is never taken for a whole one). Saving the
+ * project copies it into its samples/ (project.c's collect). Either way
+ * the sample knows its length to the frame and its waveform
+ * (DAW_PEAKS), counted on the way through. */
+
+/* p's sample for the file at path at p's rate: one already in p (with
+ * its waveform made if it had none), else read or converted into cache
+ * (made if missing) and loaded with a head of head frames (0: whole).
+ * NULL with the reason in err. */
+DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path,
+                            const char *cache, uint64_t head, char *err,
+                            size_t errlen);
+
+/* $XDG_CACHE_HOME/ctui-daw/resampled (else ~/.cache/...) into buf; 0
+ * when neither is set or it doesn't fit */
+int daw_clip_cache_dir(char *buf, size_t cap);
+
+/* the converted copy's path for a file at path (its name in cache); 0 if
+ * the file can't be stat'ed or it doesn't fit */
+int daw_clip_cache_path(const char *path, const char *cache, uint32_t rate,
+                        char *buf, size_t cap);
+
+#endif

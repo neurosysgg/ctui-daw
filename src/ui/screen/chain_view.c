@@ -421,6 +421,11 @@ DAW_DEVICE *daw_screen_focused(SCREEN *s) {
 
 int daw_screen_default_name(const DAW_TRACK *t) {
   int n = 0, used = 0;
+  if (sscanf(t->name, "%d Audio%n", &n, &used) == 1 && used > 0 &&
+      !t->name[used]) {
+    return 1;
+  }
+  used = 0;
   return sscanf(t->name, "%d MIDI%n", &n, &used) == 1 && used > 0 &&
          t->name[used] == '\0';
 }

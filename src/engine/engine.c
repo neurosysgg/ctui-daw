@@ -724,6 +724,9 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
     if (s) {
       DAW_TRANSPORT tr;
       daw_transport_at(&tr, &s->score->tempo, e->rate, e->pos, e->playing);
+      tr.looping = (uint32_t)e->looping;
+      tr.loop_start = e->loop_frame[0];
+      tr.loop_end = e->loop_frame[1];
       daw_plan_process(s->plan, o, seg, &tr);
     } else {
       memset(o, 0, (size_t)seg * 2 * sizeof(float));

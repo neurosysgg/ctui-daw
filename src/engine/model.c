@@ -114,6 +114,7 @@ void daw_project_free(DAW_PROJECT *p) {
   chain_fini(&p->master);
   daw_tempo_map_fini(&p->tempo);
   for (size_t i = 0; i < p->n_samples; i++) {
+    daw_peaks_free(p->samples[i]->peaks);
     free(p->samples[i]->frames);
     free(p->samples[i]->path);
     free(p->samples[i]);
@@ -481,6 +482,28 @@ DAW_CLIP *daw_clip_add(DAW_TRACK *t, int64_t start, int64_t length) {
   c->length = length;
   t->clips[t->n_clips++] = c;
   return c;
+}
+
+DAW_CLIP *daw_clip_add_audio(DAW_TRACK *t, int64_t start, int64_t length,
+                             const DAW_SAMPLE *s, int64_t offset,
+                             uint32_t rate) {
+  DAW_CLIP *c = daw_clip_add(t, start, length);
+  if (c) {
+    c->sample = s;
+    c->offset = offset;
+    c->fade_in = c->fade_out = (int64_t)rate * DAW_CLIP_FADE_MS / 1000;
+  }
+  return c;
+}
+
+void daw_peaks_free(DAW_PEAKS *pk) {
+  if (!pk) {
+    return;
+  }
+  for (int k = 0; k < DAW_PEAK_LEVELS; k++) {
+    free(pk->v[k]);
+  }
+  free(pk);
 }
 
 int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,

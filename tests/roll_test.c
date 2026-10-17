@@ -107,7 +107,7 @@ static void test_view(void) {
   DAW_TEST_ASSERT(v.top == 11, "the bottom: the top stays a screen up");
   daw_roll_reveal(&v, 127, 0, 12, 64);
   DAW_TEST_ASSERT(v.top == 127, "the top: 127");
-  DAW_CLIP empty = {0, BAR, NULL, 0, 0};
+  DAW_CLIP empty = {.start = 0, .length = BAR};
   daw_roll_view_init(&v, &empty, 12, 32);
   DAW_TEST_ASSERT(v.top == 72, "an empty clip: C3's octave in view");
   daw_project_free(p);

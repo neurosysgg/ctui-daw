@@ -11,9 +11,9 @@ The plan, the pieces and the reasoning behind them: ctui-wm's
 `notes/daw.md` (sessions 170 and 215). Where this repo stands:
 `PLAN.md`; how it got here: `HISTORY.md`.
 
-## State: d3c
+## State: d3d
 
-The piano roll (d3c), the Arrangement view (d3b), the project file and
+Audio clips (d3d), the piano roll (d3c), the Arrangement view (d3b), the project file and
 undo (d3a), macros, MIDI learn and presets (d2g),
 the effects (d2f), the sampler and the drum rack (d2e) beside the synth
 (d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
@@ -30,6 +30,22 @@ or offline, and a command line:
   split, duplicate, appear and go; what a clip lands on is cut back,
   split or replaced, never overlapped. Tracks are added, grouped,
   renamed, deleted; every edit an undo step.
+- **Audio clips** (`src/engine/clips.c`, `src/import/audio_clip.c`,
+  `src/ui/screen/clip_view.c`), Ableton's with warping off: audio tracks
+  (ctrl+T; ctrl+shift+T a MIDI one) hold clips of a sample that play at
+  its own speed whatever the tempo, rendered into the track's buffer
+  ahead of its effects. A file put on one from the browser (Enter, an
+  audio track selected) is converted to the project's rate once, by
+  c-µdsp's windowed sinc (120 dB, the passband to 20.7 kHz at 44.1), in
+  pieces, into the cache (`~/.cache/ctui-daw/resampled/`; found there
+  again), its waveform and length counted on the way; saving collects
+  the copy into samples/. Clips stream past a head (`stream.h`), the
+  slots claimed ahead -- the next clip, the loop's start, the playhead
+  while stopped -- so a loop over a long take plays without a gap. They
+  move, trim (their offset following, never past the sample's ends),
+  split and paste as MIDI clips do, a cut edge getting a 4 ms declick;
+  drawn as their waveform (braille, from a peaks pyramid), and opened
+  (Enter) they show it as it sounds, with their gain and fades.
 - **The piano roll** (`src/ui/roll.c`, `src/ui/screen/roll_view.c`): a
   clip's notes under the Arrangement in place of the devices (Enter or a
   double click on the clip; shift+Tab switches, as Ableton's detail
@@ -200,9 +216,10 @@ click on it) and the devices (Tab, or a click on them); F6 switches.
 In the Arrangement: up / down the track (shift: a range), left /
 right the cursor a grid step (ctrl: to a clip's edge; Home / End),
 shift+left / right the clip at the cursor a step along, alt+up / down
-onto the track above / below; ctrl+D duplicates it, ctrl+E splits it
-at the cursor, ctrl+shift+M makes an empty clip a bar long, Del
-deletes it, ctrl+L loops it; ctrl+T a new MIDI track, ctrl+G groups the
+onto the track of its kind above / below; ctrl+D duplicates it, ctrl+E
+splits it at the cursor, ctrl+shift+M makes an empty clip a bar long,
+Del deletes it, ctrl+L loops it; ctrl+T a new audio track, ctrl+shift+T
+a MIDI one, ctrl+G groups the
 tracks selected, Enter folds a group, ctrl+R renames, ctrl+Del deletes;
 `-` `=` zoom, alt+`-` / alt+`=` the lanes' height, ctrl+F follows the
 playhead. The mouse: drag a clip (alt: off the grid) or its edges,
@@ -210,6 +227,12 @@ click the ruler to put the playhead there, shift+click a range of
 tracks, ▾ folds, the wheel scrolls (shift: along, ctrl: zoom), the line
 over the devices drags. `a` on an empty track offers an instrument,
 and the browser loads onto it.
+
+An audio clip opened (Enter on it, or a double click): left / right
+picks its gain, fade in or fade out, up / down (shift: finer) or the
+wheel changes it, Del puts it back. The browser's Enter on an audio
+file with an audio track selected puts it there as a clip at the
+cursor.
 
 The piano roll (Enter on a clip, or a double click; shift+Tab between
 it and the devices): the arrows move the cursor (a pitch, a grid step;
@@ -294,6 +317,8 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb
   fx.h          what the effects share: glides, the control period
   plan.c        the model compiled for rendering (instances kept)
+  clips.c       audio tracks' clips as they play: regions, streaming
+                slots claimed ahead
   score.c       the notes stamped with their frames
   render.c      the offline transport
   engine.c      the realtime one: songs swapped, transport, meters,
@@ -305,7 +330,9 @@ src/import/   files in and out: project.c (the project folder),
               preset.c (presets), devjson.c (a device as JSON, both
               share it), files.c; utrk.c (µOS's tracker), utrk/ (its
               song.c, lifted); sfz.c (SFZ), folder.c (a folder of
-              samples by name, a kit, YIN's roots), sample_load.c
+              samples by name, a kit, YIN's roots), sample_load.c,
+              audio_clip.c (a file as a clip's sample: converted,
+              its waveform)
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis
               in a WAVE), wav.c (libsndfile's writer); drivers:
@@ -319,7 +346,7 @@ src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               browser.c, help.c
 src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               the mouse handed out, undo, saving), arranger.c,
-              roll_view.c, chain_view.c, browser_view.c;
+              roll_view.c, clip_view.c, chain_view.c, browser_view.c;
               screen_internal.h
 src/main.c    the command line
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens)

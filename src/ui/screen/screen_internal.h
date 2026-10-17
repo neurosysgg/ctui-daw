@@ -27,6 +27,7 @@
 #include "engine/engine.h"
 #include "engine/plan.h"
 #include "engine/stream.h"
+#include "import/audio_clip.h"
 #include "import/folder.h"
 #include "import/preset.h"
 #include "import/project.h"
@@ -161,6 +162,7 @@ typedef struct {
    * note's drag (how, the note pressed, where from, how far) */
   enum { DETAIL_DEVICES, DETAIL_CLIP } detail;
   DAW_CLIP *roll_clip;
+  int cv_sel; /* an audio clip's control picked (clip_view.c) */
   DAW_ROLL_VIEW roll;
   DAW_ROLL_SEL rsel;
   int rpitch;
@@ -271,6 +273,11 @@ void daw_screen_mix(unsigned char out[3], const unsigned char a[3],
                     const unsigned char b[3], int pct_b);
 const unsigned char *daw_screen_track_rgb(int i);
 int daw_screen_track_ansi(int i);
+/* after an edit of the clips: the song again (the loop kept) */
+void daw_screen_clips_changed(SCREEN *s);
+/* whether clip c can go onto track t: a MIDI clip a MIDI track, an
+ * audio clip an audio track */
+int daw_screen_fits(const DAW_TRACK *t, const DAW_CLIP *c);
 /* the lanes from the project, the view kept in range (each frame) */
 void daw_screen_arranger_layout(SCREEN *s);
 void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c);
@@ -284,6 +291,18 @@ int daw_screen_arranger_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                              int col);
 /* the clip under the cursor on the selected track, NULL none */
 DAW_CLIP *daw_screen_clip(SCREEN *s);
+
+/* the lowest and highest sample of frames [f0, f1) of smp, both
+ * channels, from its peaks' level that fits; 0 if there's none */
+int daw_screen_peak_range(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
+                          float *lo, float *hi);
+
+/* --- clip_view.c -------------------------------------------------------- */
+/* an audio clip (s->roll_clip) in the part: drawn, its keys and mouse */
+void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_clip_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                          int col);
 
 /* --- roll_view.c -------------------------------------------------------- */
 /* clip c (the selected track's) in the part under the Arrangement, its

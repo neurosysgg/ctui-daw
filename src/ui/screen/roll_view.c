@@ -146,6 +146,10 @@ static void keyboard(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
 
 void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   const DAW_CLIP *clip = s->roll_clip;
+  if (clip && clip->sample) {
+    daw_screen_clip_view(s, c); /* an audio clip: clip_view.c */
+    return;
+  }
   const int rows = grid_rows(s), w = grid_w(s), x0 = grid_col(s);
   if (!clip || s->area_h < 3 || w <= 0) {
     return;
@@ -408,6 +412,9 @@ int daw_screen_roll_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   if (!c) {
     return 0;
   }
+  if (c->sample) {
+    return daw_screen_clip_key(s, k);
+  }
   const int shift = (k->mods & CTUI_MOD_SHIFT) != 0;
   const int alt = (k->mods & CTUI_MOD_ALT) != 0;
   const int ctrl = (k->mods & CTUI_MOD_CTRL) != 0;
@@ -549,6 +556,9 @@ int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (!c) {
     return 0;
   }
+  if (c->sample) {
+    return daw_screen_clip_mouse(s, m, r, col);
+  }
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
       m->action == CTUI_MOUSE_SCROLL_DOWN) {
     const int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;
@@ -631,7 +641,7 @@ int daw_screen_roll_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                          int col) {
   daw_screen_roll_check(s);
   DAW_CLIP *c = s->detail == DETAIL_CLIP ? s->roll_clip : NULL;
-  if (!c || s->nd.note >= (int)c->n_notes) {
+  if (!c || c->sample || s->nd.note >= (int)c->n_notes) {
     s->nd.on = 0;
     return 1;
   }

@@ -25,9 +25,9 @@ static const ITEM ARRANGE[] = {
     {"← →", "The cursor a grid step (ctrl: to a clip's edge)"},
     {"Home End", "The cursor to the start / the end"},
     {"shift+← →", "The clip at the cursor a grid step along"},
-    {"alt+↑ ↓", "... onto the MIDI track above / below"},
+    {"alt+↑ ↓", "... onto the track of its kind above / below"},
     {"drag a clip", "Move it (onto another track too; alt: off the grid)"},
-    {"drag its edge", "Trim it (its notes stay: drag it out again)"},
+    {"drag its edge", "Trim it (its notes / audio stay: drag it out)"},
     {"ctrl+D", "Duplicate the clip after itself"},
     {"ctrl+C ctrl+X", "Copy / cut the clip"},
     {"ctrl+V", "Paste it at the cursor (again: after it)"},
@@ -60,8 +60,17 @@ static const ITEM ROLL[] = {
     {"Esc", "None selected; again: the Arrangement"},
 };
 
+static const ITEM AUDIO[] = {
+    {"Enter (browser)", "An audio file: a clip on an audio track"},
+    {"Enter  double click", "A clip's gain and fades under the Arrangement"},
+    {"← →", "Gain / fade in / fade out"},
+    {"↑ ↓  wheel", "Change it (shift: finer)"},
+    {"Del", "Back to its default"},
+};
+
 static const ITEM ARRANGE_TRACKS[] = {
-    {"ctrl+T", "A new MIDI track after the selected one"},
+    {"ctrl+T", "A new audio track after the selected one"},
+    {"ctrl+shift+T", "A new MIDI track after the selected one"},
     {"ctrl+G", "The tracks selected into a group"},
     {"Enter  click ▾", "Fold / unfold a group"},
     {"ctrl+R", "Rename the track"},
@@ -104,7 +113,7 @@ static const ITEM BROWSER[] = {
     {"ctrl+B", "The browser: open, its keys, closed"},
     {"↑ ↓ PgUp PgDn", "Move through it"},
     {"Enter → ←", "Open a folder; up (also Backspace)"},
-    {"Enter", "Load: a sample onto the pad, else a track"},
+    {"Enter", "Load: a clip, a pad's sample, else a track"},
     {"Enter", "A preset (◆): onto the knob's device, else added"},
     {"shift+Enter", "A folder: an instrument, or a kit's rack"},
     {"space", "Preview the file"},
@@ -151,6 +160,7 @@ static const SECTION SECTIONS[] = {
     SEC("The Arrangement", ARRANGE),
     SEC("The Arrangement's tracks", ARRANGE_TRACKS),
     SEC("A clip's notes (the piano roll)", ROLL),
+    SEC("Audio clips", AUDIO),
     SEC("The computer keyboard", KEYBOARD),
     SEC("Knobs (the devices)", KNOBS),
     SEC("Tracks and devices", TRACKS),

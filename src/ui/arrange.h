@@ -18,7 +18,9 @@
  * out), and a clip is a window on its notes -- trimming one hides notes
  * rather than dropping them, so dragging it out again brings them back
  * (notes before its start have a negative start, the score skips them;
- * those past its end are cut there). */
+ * those past its end are cut there). An audio clip is a window on its
+ * sample the same way: its offset moves with its start, and an edge a
+ * cut makes (another clip over it, a split) gets a declick fade. */
 
 /* --- the view ------------------------------------------------------------ */
 
@@ -158,13 +160,16 @@ DAW_ARR_HIT daw_arr_hit(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
  * keep (may be NULL) left alone. 0 out of memory. */
 int daw_arr_clear(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, int64_t a,
                   int64_t b, const DAW_CLIP *keep);
-/* clip c of `from` to start on `to` (a MIDI track), replacing what it
- * lands on: the clip where it is now (a copy on another track), NULL out
- * of memory or not a MIDI track */
+/* clip c of `from` to start on `to` (a track of its kind: a MIDI clip's
+ * a MIDI track, an audio clip's an audio track), replacing what it lands
+ * on: the clip where it is now (a copy on another track), NULL out of
+ * memory or a track of the other kind */
 DAW_CLIP *daw_arr_move(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *from,
                        DAW_CLIP *c, DAW_TRACK *to, int64_t start);
 /* c's start to tick, its notes staying where they are on the timeline
- * (those before it hidden); its end to tick. Both keep at least one
+ * (those before it hidden) -- an audio clip's sample too, its offset
+ * following, never before the sample's first frame; its end to tick,
+ * an audio clip's never past the sample's last. Both keep at least one
  * tick, and replace what they grow over. 0 out of memory or nothing to
  * do. */
 int daw_arr_trim_start(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
@@ -173,14 +178,15 @@ int daw_arr_trim_end(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, DAW_CLIP *c,
                      int64_t tick);
 /* c split at tick (inside it): the notes starting from there on in the
  * new clip after it (returned), those before staying (a note across the
- * cut ends there). NULL outside c or out of memory. */
+ * cut ends there); an audio clip's two halves play on as one did, a
+ * declick fade either side of the cut. NULL outside c or out of memory. */
 DAW_CLIP *daw_arr_split(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                         DAW_CLIP *c, int64_t tick);
 /* a copy of c right after it (Ableton's ctrl+D), replacing what's there */
 DAW_CLIP *daw_arr_duplicate(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                             DAW_CLIP *c);
 /* a copy of src (a clip anywhere, or the clipboard's) at start on t (a
- * MIDI track), replacing what's there */
+ * track of its kind), replacing what's there */
 DAW_CLIP *daw_arr_paste(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                         const DAW_CLIP *src, int64_t start);
 /* c copied out of any track (the clipboard's), freed with daw_clip_free;
@@ -189,6 +195,11 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c);
 /* an empty clip on t (a MIDI track), replacing what's there */
 DAW_CLIP *daw_arr_new_clip(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                            int64_t start, int64_t length);
+/* an audio clip of all of sample s (its length known) at start on t (an
+ * audio track), replacing what's there; NULL out of memory, not an
+ * audio track */
+DAW_CLIP *daw_arr_new_audio(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                            int64_t start, const DAW_SAMPLE *s);
 /* c taken out */
 int daw_arr_delete(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *c);
 /* the song's length out to every clip's end */
@@ -196,9 +207,11 @@ void daw_arr_fit(DAW_HISTORY *h, DAW_PROJECT *p);
 
 /* --- the tracks' edits: inside a command ------------------------------- */
 
-/* a MIDI track after track `after` (-1: at the start), in the same group,
- * named "N MIDI": its index, -1 out of memory */
-int daw_arr_track_new(DAW_HISTORY *h, DAW_PROJECT *p, int after);
+/* a MIDI or an audio track after track `after` (-1: at the start), in
+ * the same group, named "N MIDI" / "N Audio": its index, -1 out of
+ * memory */
+int daw_arr_track_new(DAW_HISTORY *h, DAW_PROJECT *p, int after,
+                      DAW_TRACK_KIND kind);
 /* tracks first..last (siblings: the same group, with what's inside them)
  * into a new group track before them: its index, -1 if they aren't
  * siblings or out of memory */

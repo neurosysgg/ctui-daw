@@ -1,0 +1,346 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include "audio_clip.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "files.h"
+#include "io/audio.h"
+#include "io/wav.h"
+#include "sample_load.h"
+#include "sinc.h"
+
+/* --- the waveform ------------------------------------------------------- */
+
+typedef struct {
+  DAW_PEAKS *pk;
+  uint64_t cap;   /* level 0's pairs allocated */
+  uint32_t in;    /* frames in the bin under way */
+  float lo, hi;   /* its min and max */
+  uint64_t total; /* frames seen */
+} PEAK_BUILD;
+
+static int peaks_push(PEAK_BUILD *b) {
+  DAW_PEAKS *pk = b->pk;
+  if (pk->n[0] == b->cap) {
+    uint64_t cap = b->cap ? b->cap * 2 : 1024;
+    float *v = realloc(pk->v[0], (size_t)cap * 2 * sizeof(float));
+    if (!v) {
+      return 0;
+    }
+    pk->v[0] = v;
+    b->cap = cap;
+  }
+  pk->v[0][2 * pk->n[0]] = b->lo;
+  pk->v[0][2 * pk->n[0] + 1] = b->hi;
+  pk->n[0]++;
+  b->in = 0;
+  return 1;
+}
+
+/* n frames of ch channels into the bins; 0 out of memory */
+static int peaks_add(PEAK_BUILD *b, const float *x, size_t n, uint32_t ch) {
+  for (size_t i = 0; i < n; i++) {
+    float lo = x[i * ch], hi = lo;
+    for (uint32_t c = 1; c < ch; c++) {
+      float v = x[i * ch + c];
+      lo = v < lo ? v : lo;
+      hi = v > hi ? v : hi;
+    }
+    if (b->in == 0) {
+      b->lo = lo;
+      b->hi = hi;
+    } else {
+      b->lo = lo < b->lo ? lo : b->lo;
+      b->hi = hi > b->hi ? hi : b->hi;
+    }
+    if (++b->in == DAW_PEAK_BASE && !peaks_push(b)) {
+      return 0;
+    }
+  }
+  b->total += n;
+  return 1;
+}
+
+/* the last bin closed and the coarser levels made from level 0 */
+static int peaks_finish(PEAK_BUILD *b) {
+  if (b->in && !peaks_push(b)) {
+    return 0;
+  }
+  DAW_PEAKS *pk = b->pk;
+  const uint32_t f = 1u << DAW_PEAK_STEP;
+  for (int k = 1; k < DAW_PEAK_LEVELS; k++) {
+    const uint64_t n = (pk->n[k - 1] + f - 1) / f;
+    pk->v[k] = malloc((size_t)(n ? n : 1) * 2 * sizeof(float));
+    if (!pk->v[k]) {
+      return 0;
+    }
+    for (uint64_t i = 0; i < n; i++) {
+      const float *s = pk->v[k - 1] + 2 * i * f;
+      uint64_t m = pk->n[k - 1] - i * f < f ? pk->n[k - 1] - i * f : f;
+      float lo = s[0], hi = s[1];
+      for (uint64_t j = 1; j < m; j++) {
+        lo = s[2 * j] < lo ? s[2 * j] : lo;
+        hi = s[2 * j + 1] > hi ? s[2 * j + 1] : hi;
+      }
+      pk->v[k][2 * i] = lo;
+      pk->v[k][2 * i + 1] = hi;
+    }
+    pk->n[k] = n;
+  }
+  return 1;
+}
+
+/* --- the cache's names ---------------------------------------------------- */
+
+int daw_clip_cache_dir(char *buf, size_t cap) {
+  const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
+  int n = xdg && *xdg ? snprintf(buf, cap, "%s/ctui-daw/resampled", xdg)
+          : home && *home
+              ? snprintf(buf, cap, "%s/.cache/ctui-daw/resampled", home)
+              : -1;
+  return n > 0 && (size_t)n < cap;
+}
+
+int daw_clip_cache_path(const char *path, const char *cache, uint32_t rate,
+                        char *buf, size_t cap) {
+  struct stat st;
+  if (stat(path, &st) != 0) {
+    return 0;
+  }
+  /* FNV-1a over the path, the size and the time */
+  uint64_t h = 1469598103934665603ull;
+  for (const char *c = path; *c; c++) {
+    h = (h ^ (unsigned char)*c) * 1099511628211ull;
+  }
+  const uint64_t more[3] = {(uint64_t)st.st_size, (uint64_t)st.st_mtim.tv_sec,
+                            (uint64_t)st.st_mtim.tv_nsec};
+  for (int i = 0; i < 3; i++) {
+    for (int k = 0; k < 8; k++) {
+      h = (h ^ ((more[i] >> (8 * k)) & 0xff)) * 1099511628211ull;
+    }
+  }
+  const char *name = strrchr(path, '/');
+  name = name ? name + 1 : path;
+  const char *dot = strrchr(name, '.');
+  int stem = dot && dot != name ? (int)(dot - name) : (int)strlen(name);
+  int n = snprintf(buf, cap, "%s/%.*s-%016llx.%u.wav", cache, stem, name,
+                   (unsigned long long)h, rate);
+  return n > 0 && (size_t)n < cap;
+}
+
+/* --- reading through ----------------------------------------------------- */
+
+#define CHUNK 8192
+
+/* the whole file read for its length and waveform; 0 with the reason in
+ * err */
+static int scan(const char *path, PEAK_BUILD *b, char *err, size_t errlen) {
+  DAW_AUDIO_INFO in;
+  DAW_AUDIO_FILE *f = daw_audio_open(path, &in, err, errlen);
+  if (!f) {
+    return 0;
+  }
+  float *x = malloc((size_t)CHUNK * in.channels * sizeof(float));
+  int ok = x != NULL;
+  size_t got;
+  while (ok && (got = daw_audio_read(f, x, CHUNK)) > 0) {
+    ok = peaks_add(b, x, got, in.channels);
+  }
+  free(x);
+  daw_audio_close(f);
+  ok = ok && peaks_finish(b);
+  if (!ok) {
+    snprintf(err, errlen, "%s: out of memory", path);
+  }
+  return ok;
+}
+
+/* path at its rate into out at rate (the sinc, in pieces: the input's
+ * frames each output block reads, kept per channel) as a float WAV,
+ * counted into b on the way; 0 with the reason in err */
+static int convert(const char *path, const char *out, uint32_t rate,
+                   PEAK_BUILD *b, char *err, size_t errlen) {
+  DAW_AUDIO_INFO in;
+  DAW_AUDIO_FILE *f = daw_audio_open(path, &in, err, errlen);
+  if (!f) {
+    return 0;
+  }
+  const uint32_t ch = in.channels;
+  UDSP_SINC s;
+  size_t floats = udsp_sinc_floats(in.rate, rate, UDSP_SINC_ZEROS);
+  float *table = floats ? malloc(floats * sizeof(float)) : NULL;
+  if (!table || !udsp_sinc_init(&s, in.rate, rate, UDSP_SINC_ZEROS, table)) {
+    snprintf(err, errlen, "%s: can't convert %u Hz to %u Hz", path, in.rate,
+             rate);
+    free(table);
+    daw_audio_close(f);
+    return 0;
+  }
+  enum { OUT = 4096 };
+  /* the input a block reads, and a chunk read on top of it */
+  const size_t cap = (size_t)OUT * s.down / s.up + s.taps + 2 + 2 * CHUNK;
+  float *buf[2] = {malloc(cap * sizeof(float)),
+                   malloc(cap * sizeof(float))};
+  float *raw = malloc((size_t)CHUNK * ch * sizeof(float));
+  float *res[2] = {malloc(OUT * sizeof(float)), malloc(OUT * sizeof(float))};
+  float *mix = malloc((size_t)OUT * ch * sizeof(float));
+  char tmp[4096 + 8];
+  snprintf(tmp, sizeof tmp, "%.4096s.tmp", out);
+  DAW_WAV_WRITER *w = NULL;
+  int ok = buf[0] && buf[1] && raw && res[0] && res[1] && mix;
+  if (!ok) {
+    snprintf(err, errlen, "%s: out of memory", path);
+  } else if (!(w = daw_wav_create_channels(tmp, rate, ch, DAW_WAV_FLOAT, err,
+                                           errlen))) {
+    ok = 0;
+  }
+  int64_t base = 0; /* the input frame buf[c][0] holds */
+  size_t have = 0;
+  int eof = 0;
+  uint64_t o = 0, end = UINT64_MAX;
+  while (ok && o < end) {
+    int64_t lo, hi;
+    udsp_sinc_span(&s, o, OUT, &lo, &hi);
+    /* what no block reads any more goes */
+    if (lo > base) {
+      size_t drop = (size_t)(lo - base) < have ? (size_t)(lo - base) : have;
+      for (uint32_t c = 0; c < ch; c++) {
+        memmove(buf[c], buf[c] + drop, (have - drop) * sizeof(float));
+      }
+      base += (int64_t)drop;
+      have -= drop;
+    }
+    while (!eof && base + (int64_t)have < hi) {
+      size_t room = cap - have < CHUNK ? cap - have : CHUNK;
+      if (room == 0) { /* can't be: a block's span and a chunk fit */
+        snprintf(err, errlen, "%s: the window overflowed", path);
+        ok = 0;
+        break;
+      }
+      size_t got = daw_audio_read(f, raw, room);
+      for (size_t i = 0; i < got; i++) {
+        for (uint32_t c = 0; c < ch; c++) {
+          buf[c][have + i] = raw[i * ch + c];
+        }
+      }
+      have += got;
+      eof = got < room;
+    }
+    if (!ok) {
+      break;
+    }
+    if (eof) {
+      end = udsp_sinc_length(&s, (uint64_t)base + have);
+      if (o >= end) {
+        break;
+      }
+    }
+    size_t n = end - o < OUT ? (size_t)(end - o) : OUT;
+    for (uint32_t c = 0; c < ch; c++) {
+      udsp_sinc_run(&s, buf[c], base, have, o, res[c], n);
+    }
+    for (size_t i = 0; i < n; i++) {
+      for (uint32_t c = 0; c < ch; c++) {
+        mix[i * ch + c] = res[c][i];
+      }
+    }
+    ok = daw_wav_write(w, mix, n) && peaks_add(b, mix, n, ch);
+    if (!ok) {
+      snprintf(err, errlen, "%s: can't write", tmp);
+    }
+    o += n;
+  }
+  if (w && !daw_wav_close(w) && ok) {
+    snprintf(err, errlen, "%s: can't write", tmp);
+    ok = 0;
+  }
+  if (ok && !peaks_finish(b)) {
+    snprintf(err, errlen, "%s: out of memory", path);
+    ok = 0;
+  }
+  if (ok && rename(tmp, out) != 0) {
+    snprintf(err, errlen, "%s: can't rename", tmp);
+    ok = 0;
+  }
+  if (!ok) {
+    unlink(tmp);
+  }
+  free(buf[0]);
+  free(buf[1]);
+  free(raw);
+  free(res[0]);
+  free(res[1]);
+  free(mix);
+  free(table);
+  daw_audio_close(f);
+  return ok;
+}
+
+/* --- the sample ----------------------------------------------------------- */
+
+static DAW_SAMPLE *in_project(DAW_PROJECT *p, const char *path) {
+  for (size_t i = 0; i < p->n_samples; i++) {
+    if (p->samples[i]->path && !strcmp(p->samples[i]->path, path)) {
+      return p->samples[i];
+    }
+  }
+  return NULL;
+}
+
+DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path,
+                            const char *cache, uint64_t head, char *err,
+                            size_t errlen) {
+  DAW_AUDIO_INFO in;
+  DAW_AUDIO_FILE *f = daw_audio_open(path, &in, err, errlen);
+  if (!f) {
+    return NULL;
+  }
+  daw_audio_close(f);
+  char conv[4096];
+  const char *use = path;
+  if (in.rate != p->rate) {
+    if (!daw_clip_cache_path(path, cache, p->rate, conv, sizeof conv)) {
+      snprintf(err, errlen, "%s: can't name its copy in %s", path, cache);
+      return NULL;
+    }
+    use = conv;
+  }
+  DAW_SAMPLE *s = in_project(p, use);
+  if (s && s->peaks && s->total) {
+    return s;
+  }
+  PEAK_BUILD b = {.pk = calloc(1, sizeof(DAW_PEAKS))};
+  if (!b.pk) {
+    snprintf(err, errlen, "out of memory");
+    return NULL;
+  }
+  struct stat st;
+  int ok;
+  if (use == path || stat(use, &st) == 0) {
+    ok = scan(use, &b, err, errlen); /* at the rate, or converted before */
+  } else {
+    ok = daw_file_mkdirs(cache);
+    if (!ok) {
+      snprintf(err, errlen, "%s: can't make it", cache);
+    } else {
+      ok = convert(path, use, p->rate, &b, err, errlen);
+    }
+  }
+  if (ok && !s) {
+    s = daw_sample_load(p, use, head, err, errlen);
+    ok = s != NULL;
+  }
+  if (!ok) {
+    daw_peaks_free(b.pk);
+    return NULL;
+  }
+  daw_peaks_free(s->peaks);
+  s->peaks = b.pk;
+  s->total = b.total;
+  return s;
+}

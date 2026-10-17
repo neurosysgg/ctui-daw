@@ -497,7 +497,10 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     if (t) {
       char head[160];
       snprintf(head, sizeof head,
-               s->detail == DETAIL_CLIP ? " %s: notes " : " %s ", t->name);
+               s->detail != DETAIL_CLIP ? " %s "
+               : s->roll_clip && s->roll_clip->sample ? " %s: audio clip "
+                                                      : " %s: notes ",
+               t->name);
       daw_screen_put_cut(s, c, s->sep_row, x + 2, head, TRACKS_W - 3,
                          s->pane == PANE_DEVICES ? &s->accent : &s->text);
     }
@@ -521,8 +524,12 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
       : s->br_focus ? "Enter open / load  shift+Enter a folder  space preview  "
                       "← up  Esc back  ? help"
       : s->pane == PANE_ARRANGE
-          ? "↑ ↓ track  ← → cursor  shift+← → move  Enter notes  ctrl+D "
-            "duplicate  ctrl+E split  ctrl+shift+M clip  ctrl+T track  ? help"
+          ? "↑ ↓ track  ← → cursor  shift+← → move  Enter open  ctrl+D "
+            "duplicate  ctrl+E split  ctrl+shift+M clip  ctrl+T audio track  "
+            "? help"
+      : s->detail == DETAIL_CLIP && s->roll_clip && s->roll_clip->sample
+          ? "← → pick  ↑ ↓ change (shift: finer)  Del reset  shift+Tab "
+            "devices  Esc back"
       : s->detail == DETAIL_CLIP
           ? "↑ ↓ ← → cursor  Enter a note  shift+arrows move  alt+← → length  "
             "ctrl+↑ ↓ velocity  ctrl+U quantize  shift+Tab devices  Esc back"

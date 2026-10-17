@@ -37,6 +37,7 @@ DAW_SAMPLE *daw_sample_load(DAW_PROJECT *p, const char *path, uint64_t head,
     return NULL;
   }
   s->streamed = !complete;
+  s->total = complete ? n : 0;
   s->has_root = in.has_root;
   s->root = in.root_note;
   s->has_loop = in.has_loop && in.loop_end > in.loop_start;

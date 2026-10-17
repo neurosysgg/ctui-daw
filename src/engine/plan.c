@@ -5,8 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "clips.h"
 #include "control.h"
 #include "gain.h"
+#include "stream.h"
 
 typedef enum {
   OP_CLEAR,  /* dst = 0 */
@@ -15,6 +17,7 @@ typedef enum {
   OP_MIX,    /* dst += src * (gl, gr) */
   OP_SCALE,  /* dst *= (gl, gr) */
   OP_METER,  /* meters[inst] takes src * (gl, gr) */
+  OP_AUDIO,  /* dst = audio[inst]'s clips (clips.h) */
 } OP_KIND;
 
 typedef struct {
@@ -52,6 +55,17 @@ typedef struct {
 /* an input bus's buffer that is the op's own (io), and "no buffer" */
 #define BUF_MAIN (UINT32_MAX - 1)
 #define BUF_NONE UINT32_MAX
+
+/* an audio track's clips: its regions (this plan's) and its player (the
+ * realtime state, kept from plan to plan as an instance is) */
+typedef struct {
+  uint32_t track_id;
+  DAW_AUDIO_REGION *regions;
+  size_t n;
+  DAW_CLIP_PLAYER *st;
+  uint32_t from; /* borrowed: its index in prev */
+  int borrowed, given;
+} AUDIO;
 
 /* a kept instance's parameter that changed, for daw_plan_start */
 typedef struct {
@@ -131,6 +145,8 @@ struct DAW_PLAN {
   LEARN *learn;
   size_t n_learn;
   WORK *work; /* n_maps + 1: every macro's fan-out at once fits */
+  AUDIO *audio;
+  size_t n_audio, cap_audio;
 };
 
 /* a route: the chain of track `owner` (-1 the master) reads track `src` */
@@ -500,11 +516,48 @@ static const ZONE ALL = {0, 127, 0.0f, 1.0f, -1, 0, 0, 0};
 
 static void build_children(BUILD *b, int group, uint32_t buf);
 
-/* track i's devices into buf: a group's children summed first */
+/* an audio track's clips into buf, prev's player carrying on */
+static void build_audio(BUILD *b, const DAW_TRACK *t, uint32_t buf) {
+  DAW_PLAN *pl = b->pl;
+  AUDIO a = {.track_id = t->id};
+  if (!daw_clips_regions(t, &b->p->tempo,
+                         daw_tempo_map_frame(&b->p->tempo, b->p->length),
+                         &a.regions, &a.n) ||
+      !grow(&pl->audio, &pl->cap_audio, pl->n_audio, sizeof(AUDIO))) {
+    free(a.regions);
+    fail(b, "out of memory");
+    return;
+  }
+  for (size_t k = 0; b->prev && k < b->prev->n_audio && !a.st; k++) {
+    AUDIO *o = &b->prev->audio[k];
+    if (o->track_id == t->id && !o->given) {
+      a.st = o->st;
+      a.borrowed = 1;
+      a.from = (uint32_t)k;
+      o->given = 1; /* undone on failure */
+    }
+  }
+  if (!a.st) {
+    a.st = daw_clip_player_new(b->host ? b->host->streams : NULL);
+    if (!a.st) {
+      free(a.regions);
+      fail(b, "out of memory");
+      return;
+    }
+  }
+  pl->audio[pl->n_audio] = a;
+  emit(b, (OP){.kind = OP_AUDIO, .dst = buf, .inst = (uint32_t)pl->n_audio});
+  pl->n_audio++;
+}
+
+/* track i's devices into buf: a group's children summed first, an audio
+ * track's clips */
 static void build_track(BUILD *b, int i, uint32_t buf) {
   const DAW_TRACK *t = b->p->tracks[i];
   if (t->kind == DAW_TRACK_GROUP) {
     build_children(b, i, buf);
+  } else if (t->kind == DAW_TRACK_AUDIO) {
+    build_audio(b, t, buf);
   } else {
     emit(b, (OP){.kind = OP_CLEAR, .dst = buf});
   }
@@ -888,6 +941,12 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
       pl->inst[i].borrowed = b.failed;
     }
   }
+  for (size_t i = 0; i < pl->n_audio; i++) {
+    if (pl->audio[i].borrowed) {
+      prev->audio[pl->audio[i].from].given = !b.failed;
+      pl->audio[i].borrowed = b.failed;
+    }
+  }
   free(b.tapped);
   free(b.state);
   free(b.post_fx);
@@ -914,6 +973,13 @@ void daw_plan_free(DAW_PLAN *pl) {
     free(pl->inst[i].shadow);
     free(pl->inst[i].live);
   }
+  for (size_t i = 0; i < pl->n_audio; i++) {
+    if (!pl->audio[i].borrowed && !pl->audio[i].given) {
+      daw_clip_player_free(pl->audio[i].st);
+    }
+    free(pl->audio[i].regions);
+  }
+  free(pl->audio);
   free(pl->racks);
   free(pl->maps);
   free(pl->learn);
@@ -1077,6 +1143,8 @@ void daw_transport_at(DAW_TRANSPORT *t, const DAW_TEMPO_MAP *m, uint32_t rate,
                              ((double)s->rate.num * DAW_PPQN)
                        : 0.0;
   t->beats_per_bar = s->beats_per_bar;
+  t->looping = 0;
+  t->loop_start = t->loop_end = 0;
 }
 
 static void meter(float *m, const float *src, size_t n, float gl, float gr) {
@@ -1146,6 +1214,13 @@ void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev) {
   }
 }
 
+void daw_plan_cue(DAW_PLAN *pl, const DAW_TRANSPORT *transport) {
+  for (size_t i = 0; i < pl->n_audio; i++) {
+    const AUDIO *a = &pl->audio[i];
+    daw_clips_cue(a->st, a->regions, a->n, transport);
+  }
+}
+
 void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
                       const DAW_TRANSPORT *transport) {
   const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
@@ -1194,6 +1269,11 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
       meter(pl->meters + (size_t)op->inst * DAW_METER_VALUES, src, n, op->gl,
             op->gr);
       break;
+    case OP_AUDIO: {
+      const AUDIO *a = &pl->audio[op->inst];
+      daw_clips_process(a->st, a->regions, a->n, dst, frames, transport);
+      break;
+    }
     }
   }
   memcpy(out, pl->bufs + pl->master * stride, n * sizeof(float));

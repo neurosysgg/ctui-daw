@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 
 #include "devjson.h"
+#include "audio_clip.h"
 #include "files.h"
 #include "io/wav.h"
 
@@ -232,10 +233,21 @@ static void extra(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d, int in) {
   }
 }
 
-static void clip(CTUI_BUF *b, const DAW_CLIP *c, int in) {
+static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
   ctui_buf_printf(b, "{\"start\": %" PRId64 ", \"length\": %" PRId64 ",",
                   c->start, c->length);
   indent(b, in + 1);
+  if (c->sample) {
+    /* an audio clip: its sample collected, where it plays from, how */
+    ctui_buf_printf(b, "\"sample\": ");
+    ctui_json_quote(b, collect(w, c->sample->path));
+    ctui_buf_printf(b, ", \"offset\": %" PRId64 ", \"gain\": ", c->offset);
+    daw_devjson_number(b, c->gain);
+    ctui_buf_printf(b,
+                    ", \"fade_in\": %" PRId64 ", \"fade_out\": %" PRId64 "}",
+                    c->fade_in, c->fade_out);
+    return;
+  }
   ctui_buf_printf(b, "\"notes\": [");
   for (size_t i = 0; i < c->n_notes; i++) {
     const DAW_NOTE *n = &c->notes[i];
@@ -257,7 +269,10 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   ctui_buf_printf(b, "{\"id\": %" PRIu32 ", \"name\": ", file_track(w, t->id));
   ctui_json_quote(b, t->name);
   ctui_buf_printf(b, ", \"kind\": \"%s\", \"parent\": %d,%s",
-                  t->kind == DAW_TRACK_GROUP ? "group" : "midi", t->parent,
+                  t->kind == DAW_TRACK_GROUP   ? "group"
+                  : t->kind == DAW_TRACK_AUDIO ? "audio"
+                                               : "midi",
+                  t->parent,
                   t->folded ? " \"folded\": true," : "");
   indent(b, in + 1);
   ctui_buf_printf(b, "\"chain\": ");
@@ -267,7 +282,7 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   ctui_buf_printf(b, "\"clips\": [");
   for (size_t i = 0; i < t->n_clips; i++) {
     indent(b, in + 2);
-    clip(b, t->clips[i], in + 2);
+    clip(w, b, t->clips[i], in + 2);
     ctui_buf_printf(b, "%s", i + 1 < t->n_clips ? "," : "");
   }
   if (t->n_clips) {
@@ -482,9 +497,49 @@ static int read_tempo(READER *r, const CTUI_JSON *v) {
   return 1;
 }
 
+/* an audio clip (its sample: a missing one is a line in warn, the clip
+ * left out); 0 out of memory */
+static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
+                           const char *written) {
+  char buf[4096], cache[4096], why[512];
+  const char *path = path_in(&r->j, written, buf, sizeof buf);
+  if (!daw_clip_cache_dir(cache, sizeof cache)) {
+    snprintf(cache, sizeof cache, "%s", r->dir ? r->dir : ".");
+  }
+  DAW_SAMPLE *s =
+      daw_clip_sample(r->j.p, path, cache, r->j.head, why, sizeof why);
+  if (!s) {
+    warn_line(r, "an audio clip is left out: %s%s\n", why, "");
+    return 1;
+  }
+  DAW_CLIP *c = daw_clip_add_audio(
+      t, ctui_json_llong(ctui_json_get(cv, "start"), 0),
+      ctui_json_llong(ctui_json_get(cv, "length"), 0), s,
+      ctui_json_llong(ctui_json_get(cv, "offset"), 0), r->j.p->rate);
+  if (!c) {
+    fail(r, "%s", "out of memory");
+    return 0;
+  }
+  c->gain = (float)ctui_json_num(ctui_json_get(cv, "gain"), 0.0);
+  c->fade_in = ctui_json_llong(ctui_json_get(cv, "fade_in"), c->fade_in);
+  c->fade_out = ctui_json_llong(ctui_json_get(cv, "fade_out"), c->fade_out);
+  c->offset = c->offset < 0 ? 0 : c->offset;
+  c->fade_in = c->fade_in < 0 ? 0 : c->fade_in;
+  c->fade_out = c->fade_out < 0 ? 0 : c->fade_out;
+  return 1;
+}
+
 static int read_clips(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
   for (int i = 0; v && v->type == CTUI_JSON_ARRAY && i < v->count; i++) {
     const CTUI_JSON *cv = &v->items[i];
+    const char *sample = ctui_json_str(ctui_json_get(cv, "sample"), "");
+    if (sample[0] || t->kind == DAW_TRACK_AUDIO) {
+      if (sample[0] && t->kind == DAW_TRACK_AUDIO &&
+          !read_audio_clip(r, t, cv, sample)) {
+        return 0;
+      }
+      continue; /* a MIDI clip on an audio track, or the other way round */
+    }
     DAW_CLIP *c =
         daw_clip_add(t, ctui_json_llong(ctui_json_get(cv, "start"), 0),
                      ctui_json_llong(ctui_json_get(cv, "length"), 0));
@@ -521,10 +576,12 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
     const CTUI_JSON *tv = &v->items[i];
     const char *kind = ctui_json_str(ctui_json_get(tv, "kind"), "midi");
     int parent = ctui_json_int(ctui_json_get(tv, "parent"), -1);
-    DAW_TRACK *t =
-        daw_track_add(p, ctui_json_str(ctui_json_get(tv, "name"), ""),
-                      strcmp(kind, "group") ? DAW_TRACK_MIDI : DAW_TRACK_GROUP,
-                      parent >= 0 && parent < i ? parent : -1);
+    DAW_TRACK *t = daw_track_add(
+        p, ctui_json_str(ctui_json_get(tv, "name"), ""),
+        !strcmp(kind, "group")   ? DAW_TRACK_GROUP
+        : !strcmp(kind, "audio") ? DAW_TRACK_AUDIO
+                                 : DAW_TRACK_MIDI,
+        parent >= 0 && parent < i ? parent : -1);
     if (!t) {
       fail(r, "track %s: its group isn't one before it",
            ctui_json_str(ctui_json_get(tv, "name"), ""));

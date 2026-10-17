@@ -9,6 +9,8 @@
 
 #include "screen_internal.h"
 
+#include "dyn.h"
+
 /* a clip's colour by its track (Ableton gives tracks theirs) */
 static const unsigned char PALETTE[][3] = {
     {0xe0, 0x8a, 0x4f}, {0xd9, 0xb8, 0x4a}, {0x8d, 0xc2, 0x5a},
@@ -158,6 +160,36 @@ static void braille(char out[4], unsigned bits) {
   out[3] = '\0';
 }
 
+/* dot (x, y) on in a braille field w cells wide: x in half columns, y
+ * in quarter rows */
+static void dot(unsigned char *bits, int w, int x, int y) {
+  static const unsigned L[4] = {0x01, 0x02, 0x04, 0x40};
+  static const unsigned R[4] = {0x08, 0x10, 0x20, 0x80};
+  bits[(y / 4) * w + x / 2] |= (unsigned char)((x & 1) ? R[y % 4] : L[y % 4]);
+}
+
+/* a braille field (w cells by body_rows) onto the grid at column c0, row
+ * body0 (rows outside the grid left out) */
+static void put_dots(GCELL *grid, int stride, int grid_rows, int body0,
+                     int body_rows, int c0, int w, const unsigned char *bits,
+                     const CTUI_CELL *st) {
+  for (int r = 0; r < body_rows; r++) {
+    const int gr = body0 + r;
+    if (gr < 0 || gr >= grid_rows) {
+      continue;
+    }
+    for (int x = 0; x < w; x++) {
+      GCELL *g = &grid[gr * stride + c0 + x];
+      const unsigned b = bits[r * w + x];
+      char u[4] = " ";
+      if (b) {
+        braille(u, b);
+      }
+      glyph(g, u, st);
+    }
+  }
+}
+
 /* a clip's body: rows of the grid (stride cells wide, grid_rows high)
  * from body0, body_rows of them (those outside the grid left out), its
  * notes as dots -- two across a cell, four down, pitches spread over
@@ -193,28 +225,82 @@ static void clip_notes(const DAW_ARR_VIEW *v, GCELL *grid, int stride,
       x0 = x0 < 0 ? 0 : x0;
       x1 = x1 > 2 * w - 1 ? 2 * w - 1 : x1;
       for (int64_t x = x0; x <= x1; x++) {
-        static const unsigned L[4] = {0x01, 0x02, 0x04, 0x40};
-        static const unsigned R[4] = {0x08, 0x10, 0x20, 0x80};
-        const int cell = (y / 4) * w + (int)(x / 2);
-        bits[cell] |= (unsigned char)((x & 1) ? R[y % 4] : L[y % 4]);
+        dot(bits, w, (int)x, y);
       }
     }
   }
-  for (int r = 0; r < body_rows; r++) {
-    const int gr = body0 + r;
-    if (gr < 0 || gr >= grid_rows) {
+  put_dots(grid, stride, grid_rows, body0, body_rows, c0, w, bits, st);
+}
+
+int daw_screen_peak_range(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
+                          float *lo, float *hi) {
+  const DAW_PEAKS *pk = smp->peaks;
+  if (!pk || f0 < 0 || (uint64_t)f0 >= smp->total || f1 <= f0) {
+    return 0;
+  }
+  int k = 0;
+  while (k + 1 < DAW_PEAK_LEVELS &&
+         ((int64_t)DAW_PEAK_BASE << (DAW_PEAK_STEP * (k + 1))) <= f1 - f0) {
+    k++;
+  }
+  const int64_t bin = (int64_t)DAW_PEAK_BASE << (DAW_PEAK_STEP * k);
+  const int64_t last = (int64_t)pk->n[k] - 1;
+  int64_t b1 = (f1 - 1) / bin;
+  b1 = b1 > last ? last : b1;
+  *lo = 1.0f;
+  *hi = -1.0f;
+  for (int64_t b = f0 / bin; b <= b1; b++) {
+    *lo = pk->v[k][2 * b] < *lo ? pk->v[k][2 * b] : *lo;
+    *hi = pk->v[k][2 * b + 1] > *hi ? pk->v[k][2 * b + 1] : *hi;
+  }
+  return *hi >= *lo;
+}
+
+/* an audio clip's body as clip_notes' is: its waveform -- each half
+ * column the lowest and highest sample under it (from the peaks' level
+ * that fits so many frames), times the clip's gain, as a bar of dots
+ * through the middle */
+static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
+                      int body_rows, const DAW_CLIP *c, int c0, int c1,
+                      const CTUI_CELL *st) {
+  const DAW_ARR_VIEW *v = &s->view;
+  const int w = c1 - c0 + 1, dots_h = body_rows * 4;
+  unsigned char bits[4096];
+  if (w <= 0 || w * body_rows > (int)sizeof bits) {
+    return;
+  }
+  memset(bits, 0, (size_t)(w * body_rows));
+  const DAW_SAMPLE *smp = c->sample;
+  const DAW_PEAKS *pk = smp->peaks;
+  const DAW_TEMPO_MAP *m = &s->p->tempo;
+  const int64_t cf = daw_tempo_map_frame(m, c->start), end = daw_clip_end(c);
+  const float g = udsp_gain_from_db(c->gain);
+  const int64_t base = daw_arr_col_tick(v, c0);
+  for (int x = 0; pk && x < 2 * w; x++) {
+    int64_t t0 = base + x * v->zoom / 2, t1 = base + (x + 1) * v->zoom / 2;
+    t0 = t0 < c->start ? c->start : t0;
+    t1 = t1 > end ? end : t1;
+    if (t1 <= t0) {
       continue;
     }
-    for (int x = 0; x < w; x++) {
-      GCELL *g = &grid[gr * stride + c0 + x];
-      const unsigned b = bits[r * w + x];
-      char u[4] = " ";
-      if (b) {
-        braille(u, b);
-      }
-      glyph(g, u, st);
+    const int64_t f0 = c->offset + daw_tempo_map_frame(m, t0) - cf;
+    int64_t f1 = c->offset + daw_tempo_map_frame(m, t1) - cf;
+    f1 = f1 <= f0 ? f0 + 1 : f1;
+    float lo, hi;
+    if (!daw_screen_peak_range(smp, f0, f1, &lo, &hi)) {
+      continue;
+    }
+    lo *= g;
+    hi *= g;
+    lo = lo < -1.0f ? -1.0f : lo;
+    hi = hi > 1.0f ? 1.0f : hi;
+    const float mid = (float)(dots_h - 1) * 0.5f;
+    int y0 = (int)lroundf(mid - hi * mid), y1 = (int)lroundf(mid - lo * mid);
+    for (int y = y0; y <= y1; y++) {
+      dot(bits, w, x, y);
     }
   }
+  put_dots(grid, s->tl_w, grid_rows, body0, body_rows, c0, w, bits, st);
 }
 
 /* track t's lane into the grid: its rows from r0 (clipped to the grid) */
@@ -281,8 +367,13 @@ static void lane(SCREEN *s, GCELL *grid, int r0, int track) {
         }
       }
     }
-    clip_notes(v, grid, s->tl_w, rows, body0, body_rows, c, c0, c1,
-               lit ? &cs.body_sel : &cs.body);
+    if (c->sample) {
+      clip_wave(s, grid, rows, body0, body_rows, c, c0, c1,
+                lit ? &cs.body_sel : &cs.body);
+    } else {
+      clip_notes(v, grid, s->tl_w, rows, body0, body_rows, c, c0, c1,
+                 lit ? &cs.body_sel : &cs.body);
+    }
   }
 }
 
@@ -459,13 +550,17 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
 /* --- edits -------------------------------------------------------------- */
 
 /* the cursor at tick, the view following it */
+int daw_screen_fits(const DAW_TRACK *t, const DAW_CLIP *c) {
+  return c->sample ? t->kind == DAW_TRACK_AUDIO : t->kind == DAW_TRACK_MIDI;
+}
+
 static void cursor_to(SCREEN *s, int64_t tick) {
   s->cursor = tick < 0 ? 0 : tick;
   daw_arr_reveal(&s->view, s->cursor, s->tl_w, 4);
 }
 
 /* after an edit of the clips: the song again, the cursor kept */
-static void clips_changed(SCREEN *s) {
+void daw_screen_clips_changed(SCREEN *s) {
   daw_screen_reinstall(s);
   if (s->looping) {
     daw_engine_loop(s->e, 1, s->loop[0], s->loop[1]);
@@ -479,7 +574,7 @@ static void move_clip(SCREEN *s, DAW_TRACK *t, DAW_CLIP *c, DAW_TRACK *to,
     snprintf(s->msg, sizeof s->msg, "No clip at the cursor.");
     return;
   }
-  if (to->kind != DAW_TRACK_MIDI) {
+  if (!daw_screen_fits(to, c)) {
     return;
   }
   const int64_t off = s->cursor - c->start;
@@ -498,18 +593,19 @@ static void move_clip(SCREEN *s, DAW_TRACK *t, DAW_CLIP *c, DAW_TRACK *to,
   }
   cursor_to(s, now->start + off);
   s->reveal = 1;
-  clips_changed(s);
+  daw_screen_clips_changed(s);
 }
 
-/* the nearest MIDI track shown above / below the selected one, -1 */
-static int midi_lane(SCREEN *s, int dir) {
+/* the nearest track shown above / below the selected one that clip c
+ * can go onto (its kind), -1 */
+static int like_lane(SCREEN *s, const DAW_CLIP *c, int dir) {
   int i = s->track;
   for (;;) {
     int j = daw_arr_step_track(s->p, i, dir);
     if (j == i) {
       return -1;
     }
-    if (s->p->tracks[j]->kind == DAW_TRACK_MIDI) {
+    if (daw_screen_fits(s->p->tracks[j], c)) {
       return j;
     }
     i = j;
@@ -531,7 +627,7 @@ static void split(SCREEN *s) {
     return;
   }
   daw_screen_done(s);
-  clips_changed(s);
+  daw_screen_clips_changed(s);
 }
 
 static void duplicate(SCREEN *s) {
@@ -549,7 +645,7 @@ static void duplicate(SCREEN *s) {
   }
   daw_screen_done(s);
   cursor_to(s, d->start + off); /* the copy selected */
-  clips_changed(s);
+  daw_screen_clips_changed(s);
 }
 
 /* ctrl+shift+M: an empty clip a bar long from the grid line at the
@@ -557,7 +653,8 @@ static void duplicate(SCREEN *s) {
 static void new_clip(SCREEN *s) {
   DAW_TRACK *t = daw_screen_track(s);
   if (!t || t->kind != DAW_TRACK_MIDI) {
-    snprintf(s->msg, sizeof s->msg, "Select a MIDI track (ctrl+T makes one).");
+    snprintf(s->msg, sizeof s->msg,
+             "Select a MIDI track (ctrl+shift+T makes one).");
     return;
   }
   const int64_t at = daw_arr_snap(s->p, grid(s), s->cursor, -1);
@@ -570,7 +667,7 @@ static void new_clip(SCREEN *s) {
   }
   daw_screen_done(s);
   cursor_to(s, at);
-  clips_changed(s);
+  daw_screen_clips_changed(s);
 }
 
 /* ctrl+C, ctrl+X: the clip at the cursor onto the clipboard (cut: out) */
@@ -588,7 +685,7 @@ static void copy_clip(SCREEN *s, int cut) {
     daw_screen_edit(s, "Cut clip");
     daw_arr_delete(s->h, daw_screen_track(s), c);
     daw_screen_done(s);
-    clips_changed(s);
+    daw_screen_clips_changed(s);
   }
 }
 
@@ -596,9 +693,11 @@ static void copy_clip(SCREEN *s, int cut) {
  * cursor after it (pasting again lays them end to end) */
 static void paste(SCREEN *s) {
   DAW_TRACK *t = daw_screen_track(s);
-  if (!s->board || !t || t->kind != DAW_TRACK_MIDI) {
+  if (!s->board || !t || !daw_screen_fits(t, s->board)) {
     snprintf(s->msg, sizeof s->msg, "%s",
-             s->board ? "Select a MIDI track." : "Nothing copied (ctrl+C).");
+             !s->board              ? "Nothing copied (ctrl+C)."
+             : s->board->sample ? "Select an audio track."
+                                    : "Select a MIDI track.");
     return;
   }
   const int64_t at = daw_arr_snap(s->p, grid(s), s->cursor, -1);
@@ -610,7 +709,7 @@ static void paste(SCREEN *s) {
   }
   daw_screen_done(s);
   cursor_to(s, daw_clip_end(c));
-  clips_changed(s);
+  daw_screen_clips_changed(s);
 }
 
 static void delete_clip(SCREEN *s) {
@@ -621,13 +720,15 @@ static void delete_clip(SCREEN *s) {
   daw_screen_edit(s, "Delete clip");
   daw_arr_delete(s->h, daw_screen_track(s), c);
   daw_screen_done(s);
-  clips_changed(s);
+  daw_screen_clips_changed(s);
 }
 
-static void new_track(SCREEN *s) {
-  daw_screen_edit(s, "Insert MIDI track");
+/* ctrl+T an audio track, ctrl+shift+T a MIDI one (Ableton's) */
+static void new_track(SCREEN *s, DAW_TRACK_KIND kind) {
+  daw_screen_edit(s, kind == DAW_TRACK_AUDIO ? "Insert audio track"
+                                             : "Insert MIDI track");
   int at = daw_arr_track_new(
-      s->h, s->p, s->p->n_tracks ? daw_arr_shown(s->p, s->track) : -1);
+      s->h, s->p, s->p->n_tracks ? daw_arr_shown(s->p, s->track) : -1, kind);
   if (at < 0) {
     daw_edit_cancel(s->h);
     snprintf(s->msg, sizeof s->msg, "Out of memory.");
@@ -638,9 +739,10 @@ static void new_track(SCREEN *s) {
   s->anchor = -1;
   daw_screen_select_track(s, at);
   s->reveal = 1;
-  snprintf(s->msg, sizeof s->msg,
-           "%s: ctrl+B loads an instrument onto it, a adds one.",
-           s->p->tracks[at]->name);
+  snprintf(s->msg, sizeof s->msg, "%s: %s", s->p->tracks[at]->name,
+           kind == DAW_TRACK_AUDIO
+               ? "ctrl+B, Enter on an audio file puts it here as a clip."
+               : "ctrl+B loads an instrument onto it, a adds one.");
 }
 
 static void group(SCREEN *s) {
@@ -739,8 +841,8 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       return 1;
     }
     if (alt) {
-      int to = midi_lane(s, dir);
-      if (to >= 0 && daw_screen_clip(s)) {
+      int to = daw_screen_clip(s) ? like_lane(s, daw_screen_clip(s), dir) : -1;
+      if (to >= 0) {
         move_clip(s, t, daw_screen_clip(s), s->p->tracks[to],
                   daw_screen_clip(s)->start);
       }
@@ -834,8 +936,8 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       new_clip(s);
     }
     return 1;
-  case 0x14: /* ctrl+T */
-    new_track(s);
+  case 0x14: /* ctrl+T, ctrl+shift+T */
+    new_track(s, shift ? DAW_TRACK_MIDI : DAW_TRACK_AUDIO);
     return 1;
   case 0x07: /* ctrl+G */
     group(s);
@@ -1010,7 +1112,7 @@ static void drag_target(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     a = a < 0 ? 0 : a;
     b = a + len;
     const int k = lane_at(s, r);
-    if (k >= 0 && s->p->tracks[s->lanes[k].track]->kind == DAW_TRACK_MIDI) {
+    if (k >= 0 && daw_screen_fits(s->p->tracks[s->lanes[k].track], s->cd.clip)) {
       s->cd.to_track = s->lanes[k].track;
     }
     break;
@@ -1048,14 +1150,14 @@ int daw_screen_arranger_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     daw_arr_trim_start(s->h, s->p, t, c, s->cd.to_start);
     daw_screen_done(s);
     s->cursor = s->cursor < c->start ? c->start : s->cursor;
-    clips_changed(s);
+    daw_screen_clips_changed(s);
     break;
   case DAW_ARR_HIT_CLIP_END:
     daw_screen_edit(s, "Trim clip");
     daw_arr_trim_end(s->h, s->p, t, c, s->cd.to_end);
     daw_screen_done(s);
     s->cursor = s->cursor >= daw_clip_end(c) ? c->start : s->cursor;
-    clips_changed(s);
+    daw_screen_clips_changed(s);
     break;
   default:
     move_clip(s, t, c, s->p->tracks[s->cd.to_track], s->cd.to_start);

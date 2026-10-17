@@ -376,6 +376,17 @@ static void touch_clip(DAW_HISTORY *h, DAW_CLIP *c) {
   daw_edit_touch(h, &c->start, 2 * sizeof(int64_t)); /* start, length */
   daw_edit_touch_array(h, &c->notes, &c->n_notes, &c->cap_notes,
                        sizeof(*c->notes));
+  if (c->sample) {
+    daw_edit_touch(h, &c->offset, sizeof c->offset);
+    daw_edit_touch(h, &c->gain, sizeof c->gain);
+    daw_edit_touch(h, &c->fade_in, 2 * sizeof(int64_t)); /* in, out */
+  }
+}
+
+/* whether clip c can go onto track t: MIDI onto a MIDI track, audio
+ * onto an audio track */
+static int fits(const DAW_TRACK *t, const DAW_CLIP *c) {
+  return c->sample ? t->kind == DAW_TRACK_AUDIO : t->kind == DAW_TRACK_MIDI;
 }
 
 /* a new clip at t's end, recorded */
@@ -399,6 +410,66 @@ static int copy_notes(DAW_CLIP *to, const DAW_CLIP *from, int64_t lo,
   return 1;
 }
 
+/* --- audio clips: a stretch of a sample, its offset in frames --------- */
+
+/* the frames between two ticks on p's tempo map */
+static int64_t frames_between(const DAW_PROJECT *p, int64_t a, int64_t b) {
+  return daw_tempo_map_frame(&p->tempo, b) - daw_tempo_map_frame(&p->tempo, a);
+}
+
+/* the declick a cut edge gets (Ableton's fades on clip edges) */
+static int64_t declick(const DAW_PROJECT *p) {
+  return (int64_t)p->rate * DAW_CLIP_FADE_MS / 1000;
+}
+
+/* to playing from's audio as it sounds at tick `at` on the timeline:
+ * the same sample, gain and fades, its offset there */
+static void audio_from(const DAW_PROJECT *p, DAW_CLIP *to, const DAW_CLIP *from,
+                       int64_t at) {
+  to->sample = from->sample;
+  to->gain = from->gain;
+  to->fade_in = from->fade_in;
+  to->fade_out = from->fade_out;
+  to->offset = from->offset + frames_between(p, from->start, at);
+}
+
+/* to holds from's insides from tick `at` of the timeline on (from's
+ * start: all of it) -- the notes from there, moved as far, or the audio
+ * playing there */
+static int copy_body(const DAW_PROJECT *p, DAW_CLIP *to, const DAW_CLIP *from,
+                     int64_t at, int64_t shift) {
+  if (from->sample) {
+    audio_from(p, to, from, at);
+    return 1;
+  }
+  /* from its start: every note, the hidden ones before it too */
+  return copy_notes(to, from, at == from->start ? INT64_MIN : at - from->start,
+                    INT64_MAX, shift);
+}
+
+/* the earliest start c's audio can be trimmed out to (its offset 0), and
+ * the furthest end (the sample's last frame); a MIDI clip's: none */
+static int64_t audio_first(const DAW_PROJECT *p, const DAW_CLIP *c) {
+  if (!c->sample) {
+    return INT64_MIN;
+  }
+  const int64_t f = daw_tempo_map_frame(&p->tempo, c->start) - c->offset;
+  int64_t t = daw_tempo_map_tick(&p->tempo, f > 0 ? f : 0);
+  while (daw_tempo_map_frame(&p->tempo, t) < f) {
+    t++;
+  }
+  return t;
+}
+
+static int64_t audio_last(const DAW_PROJECT *p, const DAW_CLIP *c) {
+  if (!c->sample || !c->sample->total) {
+    return INT64_MAX;
+  }
+  const int64_t f = daw_tempo_map_frame(&p->tempo, c->start) +
+                    ((int64_t)c->sample->total - c->offset);
+  return daw_tempo_map_tick(&p->tempo, f);
+}
+
 /* c keeps the notes starting before `before` (touched first) */
 static void keep_before(DAW_HISTORY *h, DAW_CLIP *c, int64_t before) {
   touch_clip(h, c);
@@ -411,12 +482,17 @@ static void keep_before(DAW_HISTORY *h, DAW_CLIP *c, int64_t before) {
   c->n_notes = k;
 }
 
-/* c's start to tick, its notes where they were on the timeline */
-static void shift_start(DAW_HISTORY *h, DAW_CLIP *c, int64_t tick) {
+/* c's start to tick, its notes (its audio) where they were on the
+ * timeline */
+static void shift_start(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
+                        int64_t tick) {
   touch_clip(h, c);
   const int64_t d = tick - c->start, end = daw_clip_end(c);
   for (size_t i = 0; i < c->n_notes; i++) {
     c->notes[i].start -= d;
+  }
+  if (c->sample) {
+    c->offset += frames_between(p, c->start, tick);
   }
   c->start = tick;
   c->length = end - tick;
@@ -424,7 +500,6 @@ static void shift_start(DAW_HISTORY *h, DAW_CLIP *c, int64_t tick) {
 
 int daw_arr_clear(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, int64_t a,
                   int64_t b, const DAW_CLIP *keep) {
-  (void)p;
   if (b <= a) {
     return 1;
   }
@@ -442,16 +517,21 @@ int daw_arr_clear(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, int64_t a,
       }
     } else if (cs < a && ce > b) {
       DAW_CLIP *tail = add_clip(h, t, b, ce - b);
-      if (!tail || !copy_notes(tail, c, b - cs, INT64_MAX, b - cs)) {
+      if (!tail || !copy_body(p, tail, c, b, b - cs)) {
         return 0;
       }
       keep_before(h, c, a - cs);
       c->length = a - cs;
+      if (c->sample) {
+        c->fade_out = tail->fade_in = declick(p);
+      }
     } else if (cs < a) {
       touch_clip(h, c);
       c->length = a - cs;
+      c->fade_out = c->sample ? declick(p) : c->fade_out;
     } else {
-      shift_start(h, c, b);
+      shift_start(h, p, c, b);
+      c->fade_in = c->sample ? declick(p) : c->fade_in;
     }
   }
   return 1;
@@ -475,7 +555,7 @@ void daw_arr_fit(DAW_HISTORY *h, DAW_PROJECT *p) {
 DAW_CLIP *daw_arr_move(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *from,
                        DAW_CLIP *c, DAW_TRACK *to, int64_t start) {
   const int at = daw_arr_clip_index(from, c);
-  if (to->kind != DAW_TRACK_MIDI || at < 0) {
+  if (!fits(to, c) || at < 0) {
     return NULL;
   }
   start = start < 0 ? 0 : start;
@@ -485,7 +565,7 @@ DAW_CLIP *daw_arr_move(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *from,
     c->start = start;
   } else {
     now = add_clip(h, to, start, c->length);
-    if (!now || !copy_notes(now, c, INT64_MIN, INT64_MAX, 0) ||
+    if (!now || !copy_body(p, now, c, c->start, 0) ||
         !daw_edit_clip_remove(h, from, (size_t)at)) {
       return NULL;
     }
@@ -500,18 +580,21 @@ DAW_CLIP *daw_arr_move(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *from,
 int daw_arr_trim_start(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                        DAW_CLIP *c, int64_t tick) {
   const int64_t was = c->start, end = daw_clip_end(c);
+  const int64_t first = audio_first(p, c);
   tick = tick >= end ? end - 1 : tick;
+  tick = tick < first ? first : tick; /* not before the sample's start */
   tick = tick < 0 ? 0 : tick;
   if (tick == was) {
     return 0;
   }
-  shift_start(h, c, tick);
+  shift_start(h, p, c, tick);
   return tick > was || daw_arr_clear(h, p, t, tick, was, c);
 }
 
 int daw_arr_trim_end(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, DAW_CLIP *c,
                      int64_t tick) {
-  const int64_t was = daw_clip_end(c);
+  const int64_t was = daw_clip_end(c), last = audio_last(p, c);
+  tick = tick > last ? last : tick; /* not past the sample's end */
   tick = tick <= c->start ? c->start + 1 : tick;
   if (tick == was) {
     return 0;
@@ -527,28 +610,30 @@ int daw_arr_trim_end(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, DAW_CLIP *c,
 
 DAW_CLIP *daw_arr_split(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                         DAW_CLIP *c, int64_t tick) {
-  (void)p;
   const int64_t end = daw_clip_end(c), rel = tick - c->start;
   if (tick <= c->start || tick >= end) {
     return NULL;
   }
   DAW_CLIP *tail = add_clip(h, t, tick, end - tick);
-  if (!tail || !copy_notes(tail, c, rel, INT64_MAX, rel)) {
+  if (!tail || !copy_body(p, tail, c, tick, rel)) {
     return NULL;
   }
   keep_before(h, c, rel);
   c->length = rel;
+  if (c->sample) {
+    c->fade_out = tail->fade_in = declick(p);
+  }
   return tail;
 }
 
 DAW_CLIP *daw_arr_paste(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                         const DAW_CLIP *src, int64_t start) {
-  if (t->kind != DAW_TRACK_MIDI) {
+  if (!fits(t, src)) {
     return NULL;
   }
   start = start < 0 ? 0 : start;
   DAW_CLIP *d = add_clip(h, t, start, src->length);
-  if (!d || !copy_notes(d, src, INT64_MIN, INT64_MAX, 0) ||
+  if (!d || !copy_body(p, d, src, src->start, 0) ||
       !daw_arr_clear(h, p, t, start, start + src->length, d)) {
     return NULL;
   }
@@ -568,6 +653,11 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c) {
   }
   d->start = c->start;
   d->length = c->length;
+  d->sample = c->sample;
+  d->offset = c->offset;
+  d->gain = c->gain;
+  d->fade_in = c->fade_in;
+  d->fade_out = c->fade_out;
   if (!copy_notes(d, c, INT64_MIN, INT64_MAX, 0)) {
     daw_clip_free(d);
     return NULL;
@@ -583,6 +673,28 @@ DAW_CLIP *daw_arr_new_clip(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
   start = start < 0 ? 0 : start;
   DAW_CLIP *c = add_clip(h, t, start, length);
   if (!c || !daw_arr_clear(h, p, t, start, start + length, c)) {
+    return NULL;
+  }
+  daw_arr_fit(h, p);
+  return c;
+}
+
+DAW_CLIP *daw_arr_new_audio(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                            int64_t start, const DAW_SAMPLE *s) {
+  if (t->kind != DAW_TRACK_AUDIO || !s->total) {
+    return NULL;
+  }
+  start = start < 0 ? 0 : start;
+  const int64_t f = daw_tempo_map_frame(&p->tempo, start) + (int64_t)s->total;
+  int64_t length = daw_tempo_map_tick(&p->tempo, f) - start;
+  length = length < 1 ? 1 : length;
+  DAW_CLIP *c = add_clip(h, t, start, length);
+  if (!c) {
+    return NULL;
+  }
+  c->sample = s;
+  c->fade_in = c->fade_out = declick(p);
+  if (!daw_arr_clear(h, p, t, start, start + length, c)) {
     return NULL;
   }
   daw_arr_fit(h, p);
@@ -629,14 +741,18 @@ static int place(DAW_PROJECT *p, DAW_TRACK *t, size_t at) {
   return 1;
 }
 
-int daw_arr_track_new(DAW_HISTORY *h, DAW_PROJECT *p, int after) {
+int daw_arr_track_new(DAW_HISTORY *h, DAW_PROJECT *p, int after,
+                      DAW_TRACK_KIND kind) {
   const int n = (int)p->n_tracks;
   after = after >= n ? n - 1 : after;
   const int parent = after >= 0 ? p->tracks[after]->parent : -1;
   const int at = after >= 0 ? daw_arr_subtree_end(p, after) + 1 : 0;
   char name[32];
-  snprintf(name, sizeof name, "%d MIDI", at + 1);
-  DAW_TRACK *t = daw_track_add(p, name, DAW_TRACK_MIDI, parent);
+  snprintf(name, sizeof name, "%d %s", at + 1,
+           kind == DAW_TRACK_AUDIO ? "Audio" : "MIDI");
+  DAW_TRACK *t = daw_track_add(
+      p, name, kind == DAW_TRACK_AUDIO ? DAW_TRACK_AUDIO : DAW_TRACK_MIDI,
+      parent);
   if (!t || !place(p, t, (size_t)at) || !daw_edit_track_added(h, (size_t)at)) {
     return -1;
   }

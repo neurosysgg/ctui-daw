@@ -34,11 +34,25 @@ typedef struct {
   float velocity; /* 0..1 */
 } DAW_NOTE;
 
+typedef struct DAW_SAMPLE DAW_SAMPLE;
+
+/* A clip: notes on a MIDI track, a stretch of a sample on an audio
+ * track (d3d). An audio clip plays at its own speed whatever the tempo
+ * (Ableton's warp off): the sample's frame `offset` sounds at the
+ * clip's start, the frames after it at the project's rate after that,
+ * to the clip's end or the sample's -- the sample is at the project's
+ * rate (resampled at import). Its gain and fades shape it: linear fades
+ * in frames, from either edge. */
 typedef struct {
   int64_t start;  /* ticks on the timeline */
   int64_t length; /* ticks; notes past it are cut there */
   DAW_NOTE *notes;
   size_t n_notes, cap_notes;
+  /* an audio clip's (NULL sample: a MIDI clip) */
+  const DAW_SAMPLE *sample;
+  int64_t offset;            /* the sample's frame at the clip's start */
+  float gain;                /* dB */
+  int64_t fade_in, fade_out; /* frames */
 } DAW_CLIP;
 
 typedef struct {
@@ -47,9 +61,21 @@ typedef struct {
   int mute, solo;
 } DAW_MIXER;
 
-/* audio a device plays (a sampler's sample), decoded whole, at its own
- * rate; the project's, shared by any number of devices */
+/* a sample's waveform summarised for drawing: level k holds the min and
+ * max of each DAW_PEAK_BASE << (DAW_PEAK_STEP * k) frames (both
+ * channels together), interleaved min, max */
+#define DAW_PEAK_BASE 64
+#define DAW_PEAK_STEP 2 /* each level 4 times coarser */
+#define DAW_PEAK_LEVELS 8
 typedef struct {
+  float *v[DAW_PEAK_LEVELS];
+  uint64_t n[DAW_PEAK_LEVELS]; /* pairs */
+} DAW_PEAKS;
+
+/* audio a device plays (a sampler's sample) or a clip, decoded whole or
+ * its head, at its own rate; the project's, shared by any number of
+ * devices and clips */
+struct DAW_SAMPLE {
   char *path;
   float *frames; /* interleaved: all of it, or its head when streamed */
   uint32_t frame_count, rate, channels;
@@ -60,7 +86,12 @@ typedef struct {
    * its loop [loop_start, loop_end); has_* 0 when it says nothing */
   int has_root, root, has_loop;
   uint64_t loop_start, loop_end;
-} DAW_SAMPLE;
+  /* the file's frames, 0 not known (a streamed compressed file's end is
+   * found when it's read to): an audio clip's sample always knows */
+  uint64_t total;
+  /* the waveform (a clip's sample: the UI's, made at load), NULL none */
+  DAW_PEAKS *peaks;
+};
 
 /* A sampler's map (daw.sampler, the d2e sampler): regions, each a
  * sample answering a range of keys and velocities -- SFZ's model
@@ -201,6 +232,7 @@ struct DAW_CHAIN {
 typedef enum {
   DAW_TRACK_MIDI,
   DAW_TRACK_GROUP,
+  DAW_TRACK_AUDIO, /* audio clips, effects, no instrument (Ableton's) */
 } DAW_TRACK_KIND;
 
 typedef struct {
@@ -327,6 +359,13 @@ int daw_device_route(DAW_DEVICE *d, uint32_t bus, const DAW_TRACK *from,
 int daw_device_set(DAW_DEVICE *d, const char *param, float v);
 
 DAW_CLIP *daw_clip_add(DAW_TRACK *t, int64_t start, int64_t length);
+/* an audio clip of sample s from its frame offset (no gain, the default
+ * fades: DAW_CLIP_FADE_MS each, a click's worth); NULL out of memory */
+#define DAW_CLIP_FADE_MS 4
+DAW_CLIP *daw_clip_add_audio(DAW_TRACK *t, int64_t start, int64_t length,
+                             const DAW_SAMPLE *s, int64_t offset,
+                             uint32_t rate);
+void daw_peaks_free(DAW_PEAKS *pk);
 int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,
                   float velocity);
 

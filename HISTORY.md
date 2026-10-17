@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 11 (2026-10-17) [ctui-wm 229]: ctrl+shift+M, and d3a-d3c committed
+## Session 11 (2026-10-17) [ctui-wm 229]: ctrl+shift+M, d3a-d3c committed; d3d, audio clips
 
 The user found ctrl+shift+M (a new clip) doing nothing in a real kitty.
 ctui's decoder, under the flags 15 that `ctui_kitty_keys_enable_events()`
@@ -18,6 +18,70 @@ stays); the case now sends kitty's form, its dumps the same as before.
 Checked live: kitty in a headless sway, `kitten @ send-key ctrl+shift+m`
 makes the clip, ctrl+Z / ctrl+shift+Z take it away and back. d3a-d3c
 committed (7217913) after the user's try.
+
+Then d3d, audio clips, on the user's calls (asked at the start, the
+first option of each: ctui-wm's notes/daw.md "d3d: the calls to
+make"): audio tracks a kind of their own; clips rendered as the track's
+source ahead of its devices; long files streamed past a head; a
+windowed-sinc resampler in c-µdsp at import; gain, fades and trims (no
+looping, no warping). The user tried it and confirmed; committed with
+c-µdsp b71792d (the sinc).
+
+- c-µdsp: `src/sinc.{h,c}`, a polyphase Kaiser-windowed sinc (120 dB,
+  128 zero crossings: the passband to 0.4695 of the lower rate), rows
+  normalised to pass DC exactly, a ratio past 4096 phases interpolating
+  between rows; its table without libm (a sine and I0 of its own in
+  double) and its dot product four lanes in a fixed order on every
+  build, so the bits are the same everywhere (bench/ulp.py: "=" in every
+  build without contraction); input in windows, the output the same
+  however it's cut. tests/sinc_test.c (23), `make test-variants` clean;
+  ~44 ns a frame a channel at 44.1 -> 48 (a 10-minute stereo file in
+  ~2.5 s).
+- The model: DAW_TRACK_AUDIO; a clip's sample, offset (frames), gain
+  (dB) and fades (frames); a sample's exact length (`total`) and its
+  waveform (DAW_PEAKS: min / max per 64 frames, each level 4 times
+  coarser). DAW_TRANSPORT got the loop (VST3's cycle).
+- engine/clips.c: a track's clips as regions in frames (the plan's), a
+  player kept from plan to plan as an instance is; it claims stream.h's
+  slots ahead -- the head's end, the next clip, the loop's start when
+  its end is within 16384 frames, and the playhead while stopped --
+  and releases what isn't wanted; `daw_plan_cue()` runs the claims
+  before the offline render's pump, so a render starting past a head is
+  exact. A bug found by the suite: at a block ending on the loop's end
+  the loop's want was dropped (`>` for `>=`), releasing the slot one
+  block before the wrap. tests/clips_test.c (18): gain, fades, the
+  sample's end and the song's; streamed offline the same bits as whole;
+  live with the reader's thread around a loop, from a stop and across a
+  new plan with no underrun; slots freed with the plan.
+- import/audio_clip.c: a file at another rate converted in pieces
+  (output blocks of 4096 from the input frames their span reads,
+  planar) into the cache as NAME-HASH.RATE.wav (FNV of the path, size,
+  time; written as .tmp, then renamed) and found there again; the
+  waveform and length counted on the way (a file at the rate: one pass).
+  wav.c's writer takes 1 or 2 channels. tests/audio_clip_test.c (12):
+  the pieces the same bits as the sinc over the whole, mono and stereo.
+- The project file: "kind": "audio", an audio clip's "sample" (collected
+  into samples/), "offset", "gain", "fade_in", "fade_out"; a missing
+  sample leaves the clip out with a warning. project_test's audio
+  round trip (the same text, the same bits).
+- arrange.c: an audio clip's offset follows its start (a trim, a cut by
+  another clip, a split), a trim stops at the sample's ends, a cut edge
+  gets a 4 ms declick, moves and pastes only onto a track of its kind,
+  `daw_arr_new_audio`, `daw_arr_track_new` takes the kind; the clip's
+  undo records its audio fields (the suite caught them missing).
+  arrange_test (+14): split off the grid with the fades off renders the
+  same bits as one clip.
+- The screen: ctrl+T an audio track, ctrl+shift+T a MIDI one; the
+  browser's Enter on an audio file with an audio track selected puts it
+  at the cursor as a clip (the track named after it); clips drawn as
+  their waveform; screen/clip_view.c: an opened audio clip -- its
+  waveform with the gain and fades applied, gain / fade in / fade out
+  picked with left / right and moved with up / down or the wheel, Del
+  resetting. tools/screens.c: case "audio"; the others' ctrl+T made
+  ctrl+shift+T; screens.py against HEAD: only the status line's and
+  the help's new words.
+
+25 suites, 845 assertions: plain, SAN, TSAN, AVX2 and clang.
 
 ## Session 10 (2026-10-17) [ctui-wm 228]: d3b, the Arrangement view; d3c, the piano roll
 

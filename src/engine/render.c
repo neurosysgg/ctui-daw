@@ -53,11 +53,13 @@ size_t daw_render_next(DAW_RENDER *r, float *out, size_t max) {
     if (seg > DAW_MAX_BLOCK) {
       seg = DAW_MAX_BLOCK;
     }
-    if (r->host && r->host->pump) {
-      r->host->pump(r->host->pump_user);
-    }
     DAW_TRANSPORT tr;
     daw_transport_at(&tr, &s->tempo, r->rate, r->pos, 1);
+    if (r->host && r->host->pump) {
+      /* the clips' slots for this block claimed, then filled */
+      daw_plan_cue(r->plan, &tr);
+      r->host->pump(r->host->pump_user);
+    }
     daw_plan_process(r->plan, out + done * 2, (uint32_t)seg, &tr);
     done += (size_t)seg;
     r->pos += seg;

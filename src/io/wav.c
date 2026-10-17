@@ -39,12 +39,19 @@ void daw_pcm16(const float *in, int16_t *out, size_t n) {
 struct DAW_WAV_WRITER {
   SNDFILE *f;
   DAW_WAV_FORMAT fmt;
+  uint32_t ch;
   int ok;
   int16_t pcm[4096];
 };
 
 DAW_WAV_WRITER *daw_wav_create(const char *path, uint32_t rate,
                                DAW_WAV_FORMAT fmt, char *err, size_t errlen) {
+  return daw_wav_create_channels(path, rate, 2, fmt, err, errlen);
+}
+
+DAW_WAV_WRITER *daw_wav_create_channels(const char *path, uint32_t rate,
+                                        uint32_t channels, DAW_WAV_FORMAT fmt,
+                                        char *err, size_t errlen) {
   DAW_WAV_WRITER *w = calloc(1, sizeof(*w));
   if (!w) {
     snprintf(err, errlen, "out of memory");
@@ -52,7 +59,7 @@ DAW_WAV_WRITER *daw_wav_create(const char *path, uint32_t rate,
   }
   SF_INFO info = {0};
   info.samplerate = (int)rate;
-  info.channels = 2;
+  info.channels = (int)channels;
   info.format = SF_FORMAT_WAV |
                 (fmt == DAW_WAV_FLOAT ? SF_FORMAT_FLOAT : SF_FORMAT_PCM_16);
   w->f = sf_open(path, SFM_WRITE, &info);
@@ -62,6 +69,7 @@ DAW_WAV_WRITER *daw_wav_create(const char *path, uint32_t rate,
     return NULL;
   }
   w->fmt = fmt;
+  w->ch = channels;
   w->ok = 1;
   return w;
 }
@@ -71,10 +79,10 @@ int daw_wav_write(DAW_WAV_WRITER *w, const float *frames, size_t n) {
     w->ok &= sf_writef_float(w->f, frames, (sf_count_t)n) == (sf_count_t)n;
     return w->ok;
   }
-  const size_t chunk = sizeof(w->pcm) / sizeof(w->pcm[0]) / 2;
+  const size_t chunk = sizeof(w->pcm) / sizeof(w->pcm[0]) / w->ch;
   for (size_t done = 0; done < n;) {
     size_t k = n - done < chunk ? n - done : chunk;
-    daw_pcm16(frames + done * 2, w->pcm, k * 2);
+    daw_pcm16(frames + done * w->ch, w->pcm, k * w->ch);
     w->ok &= sf_writef_short(w->f, w->pcm, (sf_count_t)k) == (sf_count_t)k;
     done += k;
   }

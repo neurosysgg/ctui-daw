@@ -3,35 +3,38 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 10 = ctui-wm session 228)
+## State (2026-10-17, session 11 = ctui-wm session 229)
 
-d3a built (session 9): the project file (a folder: project.json --
-every device as its preset, tracks, groups, clips, the tempo map,
-sidechains, learned controllers -- and samples/ with the single files
-copied in) and undo (commands of reversible steps). d3b built (session
-10): the Arrangement view -- the track headers, the ruler and an
-adaptive grid, clips drawn as their notes, the playhead, the cursor,
-the loop; clips moved, trimmed, split, duplicated, copied, made and
-deleted Ableton's way (no overlaps: what's covered is cut back); tracks
-added, grouped, folded, renamed, deleted; the devices under it -- and
-tools/screens.c / screens.py. d3c built (session 10 too): the piano
-roll -- a clip's notes under the Arrangement (Enter, a double click;
-shift+Tab), made, moved, transposed, trimmed, resized, duplicated,
-quantized, their velocities, by keys and the mouse. HISTORY.md
-sessions 9 and 10. The user tried them; committed in session 11, with
-ctui's fix for ctrl+shift+M / Z / S under kitty's key events.
+d3a-d3c committed (session 11: the project file and undo, the
+Arrangement view, the piano roll; HISTORY.md sessions 9 and 10).
+d3d built in session 11, tried by the user and committed (c-µdsp
+b71792d vendored): audio tracks and clips -- a file converted at import
+by c-µdsp's new sinc, streamed past a
+head with its slots claimed ahead, the clips' edits, the project file,
+the waveform in the lanes, the clip's gain and fades. ctrl+T now makes
+an audio track, ctrl+shift+T a MIDI one (Ableton's). HISTORY.md
+session 11.
 
 ## Next
 
-d3's order (the user's calls, ctui-wm's notes/daw.md "d3 planned"):
-**d3d** audio clips (resampled at import by our own resampler: the
-d3 study's "warp off", clips at the project rate), then d3e
-`.dawproject` import. d3d's calls (audio tracks, how clips play, streaming,
-the import's resampler, what a clip does) are written in ctui-wm's
-notes/daw.md "d3d: the calls to make": asked before it's built.
+The user tries d3d (commit when asked: c-µdsp's sinc first, pushed,
+then vendor/c-µdsp bumped here with d3d). Then **d3e**, `.dawproject`
+import (ctui-wm's notes/daw.md "d3 planned").
 
 ## Open
 
+- Audio clips (d3d's leftovers): the import runs on the UI thread (a
+  10-minute file converts in ~2.5 s, the screen still meanwhile); the
+  waveform is counted again at every load (a pass through the file: no
+  peaks file beside it, Ableton's .asd); a clip whose sample is missing
+  on load is left out (a warning) and so lost on the next save; a
+  locate while playing into a clip past its head waits for the reader
+  (a few ms of silence, counted as underruns); fades are linear and
+  only set in the clip's view (no handles on the clip in the
+  Arrangement); no warping, transposing, reversing or looping a clip
+  (d6+); an audio file dropped elsewhere than on an audio track still
+  loads a sampler (Ableton makes an audio track for it); the cache
+  isn't cleaned (old copies stay in ~/.cache/ctui-daw/resampled).
 - Macros and learn (d2g's leftovers): 8 macros (16 later); their names
   are fixed ("Macro 1"), not renameable; a rack always shows its nine
   knobs (Ableton folds them away); no "map mode" overview listing a

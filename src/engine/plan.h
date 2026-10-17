@@ -82,6 +82,11 @@ void daw_plan_shadow(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
 /* notes and changes refused by a full queue, so far */
 uint32_t daw_plan_dropped(const DAW_PLAN *pl);
 
+/* realtime: the audio tracks' streaming slots for a block at transport
+ * claimed ahead of its process (the offline render's, before its pump:
+ * a block starting past a sample's head then has its frames) */
+void daw_plan_cue(DAW_PLAN *pl, const DAW_TRANSPORT *transport);
+
 /* the master's next frames (<= DAW_MAX_BLOCK) into out, interleaved
  * stereo; transport is what the devices are told of the block */
 void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,

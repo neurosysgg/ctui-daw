@@ -14,6 +14,7 @@
 #include "daw_test.h"
 #include "engine/edit.h"
 #include "engine/plan.h"
+#include "engine/render.h"
 #include "import/project.h"
 #include "ui/arrange.h"
 
@@ -485,7 +486,7 @@ static void test_tracks(void) {
   DAW_PROJECT *p = c.p;
 
   start(&c, "Insert MIDI Track");
-  int at = daw_arr_track_new(c.h, p, 0);
+  int at = daw_arr_track_new(c.h, p, 0, DAW_TRACK_MIDI);
   DAW_TEST_ASSERT(at == 1 && !strcmp(p->tracks[1]->name, "2 MIDI") &&
                       p->tracks[1]->parent == -1 && p->tracks[3]->parent == 2,
                   "after A: at 1, \"2 MIDI\", G's tracks follow their group");
@@ -493,7 +494,7 @@ static void test_tracks(void) {
   daw_history_undo(c.h);
 
   start(&c, "Insert MIDI Track");
-  at = daw_arr_track_new(c.h, p, 1);
+  at = daw_arr_track_new(c.h, p, 1, DAW_TRACK_MIDI);
   DAW_TEST_ASSERT(at == 5 && p->tracks[5]->parent == -1 &&
                       !strcmp(p->tracks[6]->name, "B"),
                   "after G (a group): after everything in it, beside it");
@@ -501,10 +502,13 @@ static void test_tracks(void) {
   daw_history_undo(c.h);
 
   start(&c, "Insert MIDI Track");
-  at = daw_arr_track_new(c.h, p, 2);
+  at = daw_arr_track_new(c.h, p, 2, DAW_TRACK_AUDIO);
   DAW_TEST_ASSERT(at == 3 && p->tracks[3]->parent == 1 &&
-                      p->tracks[5]->parent == 4,
-                  "after G1: inside G, G2's track after it following");
+                      p->tracks[5]->parent == 4 &&
+                      p->tracks[3]->kind == DAW_TRACK_AUDIO &&
+                      !strcmp(p->tracks[3]->name, "4 Audio"),
+                  "an audio track after G1: inside G, \"4 Audio\", G2's "
+                  "track after it following");
   check(&c, "a track inside a group");
   daw_history_undo(c.h);
 
@@ -555,7 +559,148 @@ static void test_tracks(void) {
   daw_project_free(p);
 }
 
+/* --- audio clips ----------------------------------------------------------- */
+
+/* the whole render, no tail */
+static float *render_all(DAW_PROJECT *p, size_t *n) {
+  DAW_RENDER r;
+  char err[128];
+  *n = 0;
+  if (!daw_render_open(&r, p, 0, err, sizeof err)) {
+    return NULL;
+  }
+  float *x = malloc((size_t)RATE * 40 * 2 * sizeof(float));
+  size_t got;
+  while (x && (got = daw_render_next(&r, x + 2 * *n, 1024)) > 0) {
+    *n += got;
+  }
+  daw_render_close(&r);
+  return x;
+}
+
+/* Au and Au2 audio tracks, M a MIDI one; on Au a bar-long clip at bar 2
+ * playing a 4-second sample from its frame 1000 (25 frames a tick) */
+static DAW_PROJECT *audio_project(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  float *x = malloc((size_t)RATE * 4 * sizeof(float));
+  for (int i = 0; i < RATE * 4; i++) {
+    x[i] = (float)((i % 997) - 498) / 500.0f;
+  }
+  DAW_SAMPLE *s = daw_sample_add(p, "/x/take.wav", x, RATE * 4, RATE, 1);
+  s->total = RATE * 4;
+  DAW_TRACK *au = daw_track_add(p, "Au", DAW_TRACK_AUDIO, -1);
+  daw_track_add(p, "Au2", DAW_TRACK_AUDIO, -1);
+  daw_track_add(p, "M", DAW_TRACK_MIDI, -1);
+  daw_clip_add_audio(au, BAR, BAR, s, 1000, RATE);
+  p->length = 4 * BAR;
+  return p;
+}
+
+static void test_audio_clips(void) {
+  CHECK c = {audio_project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_TRACK *au = c.p->tracks[0], *au2 = c.p->tracks[1], *m = c.p->tracks[2];
+  const int64_t click = RATE * DAW_CLIP_FADE_MS / 1000;
+
+  start(&c, "Split");
+  DAW_CLIP *tail = daw_arr_split(c.h, c.p, au, au->clips[0], BAR + BEAT);
+  DAW_CLIP *head = au->clips[0];
+  DAW_TEST_ASSERT(tail && tail->sample == head->sample &&
+                      tail->offset == 1000 + 24000 && head->offset == 1000 &&
+                      head->fade_out == click && tail->fade_in == click,
+                  "split a beat in: the tail from frame 25000, a declick "
+                  "either side of the cut");
+  check(&c, "an audio split");
+  daw_history_undo(c.h);
+
+  /* the cut's fades taken off, the halves play on as the whole did */
+  DAW_CLIP *w = au->clips[0];
+  w->fade_in = w->fade_out = 0;
+  size_t n0, n1;
+  float *before = render_all(c.p, &n0);
+  daw_edit_begin(c.h, "Split", 0);
+  tail = daw_arr_split(c.h, c.p, au, w, BAR + BEAT + 7);
+  daw_edit_end(c.h);
+  w->fade_out = tail->fade_in = 0;
+  float *after = render_all(c.p, &n1);
+  DAW_TEST_ASSERT(before && after && n0 == n1 &&
+                      !memcmp(before, after, n0 * 2 * sizeof(float)),
+                  "split off the grid, its fades off: the same bits as one "
+                  "clip");
+  free(before);
+  free(after);
+  daw_history_undo(c.h);
+  daw_history_undo(c.h); /* the fades too: they weren't a command */
+  w = au->clips[0];
+  w->fade_in = w->fade_out = click;
+
+  start(&c, "Trim");
+  DAW_TEST_ASSERT(daw_arr_trim_start(c.h, c.p, au, w, 0) &&
+                      w->start == BAR - 40 && w->offset == 0 &&
+                      w->length == BAR + 40,
+                  "its start pulled out to 0: stopped at the sample's first "
+                  "frame (%lld)",
+                  (long long)w->start);
+  check(&c, "an audio trim of the start");
+  daw_history_undo(c.h);
+
+  start(&c, "Trim");
+  const int64_t last = BAR + (RATE * 4 - 1000) / 25;
+  DAW_TEST_ASSERT(daw_arr_trim_end(c.h, c.p, au, w, 20 * BAR) &&
+                      daw_clip_end(w) == last,
+                  "its end pulled out: stopped at the sample's last frame");
+  check(&c, "an audio trim of the end");
+  daw_history_undo(c.h);
+
+  start(&c, "Move");
+  DAW_TEST_ASSERT(!daw_arr_move(c.h, c.p, au, w, m, 0) &&
+                      !daw_arr_paste(c.h, c.p, m, w, 0),
+                  "onto a MIDI track: refused, moved or pasted");
+  daw_edit_cancel(c.h);
+  free(c.before);
+  c.before = NULL;
+
+  start(&c, "Move");
+  DAW_CLIP *moved = daw_arr_move(c.h, c.p, au, w, au2, 2 * BAR);
+  DAW_TEST_ASSERT(moved && !au->n_clips && moved->offset == 1000 &&
+                      moved->sample == w->sample,
+                  "to another audio track: its sample and offset with it");
+  check(&c, "an audio move");
+  daw_history_undo(c.h);
+  w = au->clips[0];
+
+  start(&c, "Paste");
+  DAW_CLIP *copy = daw_arr_clip_copy(w);
+  copy->length = BEAT;
+  DAW_CLIP *in = daw_arr_paste(c.h, c.p, au, copy, BAR + BEAT / 2);
+  const DAW_CLIP *rest = NULL;
+  for (size_t i = 0; i < au->n_clips; i++) {
+    rest = au->clips[i]->start == BAR + BEAT * 3 / 2 ? au->clips[i] : rest;
+  }
+  DAW_TEST_ASSERT(in && au->n_clips == 3 && w->length == BEAT / 2 &&
+                      w->fade_out == click && rest &&
+                      rest->offset == 1000 + 36000 && rest->fade_in == click,
+                  "a clip pasted into its middle: cut around it, the rest "
+                  "playing on from frame 37000");
+  check(&c, "an audio clip over another");
+  daw_history_undo(c.h);
+
+  start(&c, "Insert Audio Clip");
+  DAW_CLIP *whole = daw_arr_new_audio(c.h, c.p, au2, BAR / 2, w->sample);
+  DAW_TEST_ASSERT(whole && whole->offset == 0 &&
+                      whole->length == RATE * 4 / 25 &&
+                      whole->fade_in == click &&
+                      !daw_arr_new_audio(c.h, c.p, m, 0, w->sample),
+                  "a whole sample as a clip: 4 seconds long (2 bars); not "
+                  "on a MIDI track");
+  check(&c, "an audio clip made");
+  daw_clip_free(copy);
+  daw_history_free(c.h);
+  daw_project_free(c.p);
+}
+
 int main(void) {
+  test_audio_clips();
   test_view();
   test_lanes();
   test_grid();

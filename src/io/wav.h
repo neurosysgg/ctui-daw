@@ -27,7 +27,11 @@ typedef struct DAW_WAV_WRITER DAW_WAV_WRITER;
 
 DAW_WAV_WRITER *daw_wav_create(const char *path, uint32_t rate,
                                DAW_WAV_FORMAT fmt, char *err, size_t errlen);
-/* frames interleaved stereo frames; 0 on a write error */
+/* the same with 1 or 2 channels (daw_wav_create's: 2) */
+DAW_WAV_WRITER *daw_wav_create_channels(const char *path, uint32_t rate,
+                                        uint32_t channels, DAW_WAV_FORMAT fmt,
+                                        char *err, size_t errlen);
+/* frames interleaved frames (its channels each); 0 on a write error */
 int daw_wav_write(DAW_WAV_WRITER *w, const float *frames, size_t n);
 /* 0 if anything failed on the way */
 int daw_wav_close(DAW_WAV_WRITER *w);

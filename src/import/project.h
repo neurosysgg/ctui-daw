@@ -9,7 +9,8 @@
 /* The project file (d3a; the user's call: a JSON folder, Ableton's
  * "collect"): NAME/project.json, and NAME/samples/ holding a copy of
  * each single audio file the project plays (a tracker voice's sample, a
- * sampler's one file or drum pad). Instruments made of many files -- an
+ * sampler's one file or drum pad, an audio clip's -- at the project's
+ * rate already: audio_clip.h). Instruments made of many files -- an
  * SFZ, a folder, a kit's pad -- stay where they are and are named by
  * path (relative when they're inside the folder). Moved as one folder,
  * a project keeps working.
@@ -18,11 +19,16 @@
  *    "length": 7680,                                       ticks
  *    "tempo": [{"tick": 0, "num": "2880000000",           exact, as text
  *               "den": "115200000", "beats": 4}],
- *    "tracks": [{"id": 1, "name": "Bass", "kind": "midi" | "group",
+ *    "tracks": [{"id": 1, "name": "Bass",
+ *                "kind": "midi" | "group" | "audio",
  *                "parent": -1,                             a group's index
  *                "chain": {...},                          a preset's chain
  *                "clips": [{"start": 0, "length": 3840,
- *                           "notes": [[0, 240, 60, 0.8], ...]}]}],
+ *                           "notes": [[0, 240, 60, 0.8], ...]},
+ *                          {"start": 0, "length": 3840,     an audio clip's
+ *                           "sample": "samples/take.wav", "offset": 0,
+ *                           "gain": -3.5, "fade_in": 192,  dB, frames
+ *                           "fade_out": 192}]}],
  *    "master": {...},
  *    "learn": [{"kind": "cc" | "cc14" | "note", "channel": 0,
  *               "number": 74, "device": 12, "param": 9,

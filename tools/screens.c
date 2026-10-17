@@ -29,7 +29,10 @@
  *            one, an instrument picked onto it, a clip, the project saved
  *            under ~/Music/ctui-daw
  *   browser  the starter project, a new track, a sample from ~/Music
- *            loaded onto it from the browser (the track named after it) */
+ *            loaded onto it from the browser (the track named after it)
+ *   audio    the starter project, an audio track, a 44.1 kHz file put on
+ *            it as a clip (converted), opened: its gain and fade in
+ *            moved, put back, undone; split, the lanes taller */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -49,6 +52,7 @@
 /* kitty's reports for what the legacy keys can't say */
 #define SHIFT_DOWN "\x1b[1;2B"
 #define CTRL_SHIFT_M "\x1b[109:77;6u" /* kitty's, flags 15 */
+#define CTRL_SHIFT_T "\x1b[116:84;6u"
 #define CTRL_DEL "\x1b[3;5~"
 /* ctrl+Q twice (unsaved changes ask once): it ended well */
 #define BYE K("\x11"), Q, K("\x11"), CTUI_HS_ENDED, CTUI_HS_END
@@ -72,7 +76,7 @@ static const CTUI_HARNESS_STEP arrange_steps[] = {
      * the beat */
     K("\x1b[<0;31;8M"), K("\x1b[<32;51;8M"), D, K("\x1b[<0;51;8m"), D,
     /* a new track after it, a clip on it; both undone */
-    K("\x14"), K(CTRL_SHIFT_M), D, K("\x1a"), K("\x1a"), D,
+    K(CTRL_SHIFT_T), K(CTRL_SHIFT_M), D, K("\x1a"), K("\x1a"), D,
     /* zoomed in twice, out five times; the lanes taller */
     K("="), K("="), D, K("-"), K("-"), K("-"), K("-"), K("-"), D, K("\x1b="), D,
     /* the line over the devices dragged down seven rows */
@@ -113,7 +117,7 @@ static const CTUI_HARNESS_STEP starter_steps[] = {
     /* both tracks selected, deleted */
     K(SHIFT_DOWN), K(CTRL_DEL), D,
     /* a new one; the keyboard off, the picker: instruments first */
-    K("\x14"), D, K("M"), K("a"), D, K(CTUI_HK_ENTER), D,
+    K(CTRL_SHIFT_T), D, K("M"), K("a"), D, K(CTUI_HK_ENTER), D,
     /* a clip; saved: the folder asked, then written */
     K(CTRL_SHIFT_M), D, K("\x13"), D, K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Saved"),
     D,
@@ -123,11 +127,27 @@ static const CTUI_HARNESS_STEP starter_steps[] = {
 static const CTUI_HARNESS_STEP browser_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a new track; the browser: Music, the sample, loaded onto it */
-    K("\x14"), K("\x02"), CTUI_HS_UNTIL("Music"), D, K(CTUI_HK_DOWN),
+    K(CTRL_SHIFT_T), K("\x02"), CTUI_HS_UNTIL("Music"), D, K(CTUI_HK_DOWN),
     K(CTUI_HK_ENTER), CTUI_HS_UNTIL("hit.wav"), D, K(CTUI_HK_DOWN),
     K(CTUI_HK_ENTER), CTUI_HS_UNTIL("rooted"), D,
     /* back to the Arrangement; undone: the track empty again */
     K(CTUI_HK_ESC), K("\x1a"), D, BYE};
+
+static const CTUI_HARNESS_STEP audio_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* an audio track; the browser: Music, take.wav (44.1 kHz) put on it
+     * as a clip, converted */
+    K("\x14"), D, K("\x02"), CTUI_HS_UNTIL("Music"), K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER), CTUI_HS_UNTIL("take.wav"), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), CTUI_HS_UNTIL("converted"), D,
+    /* back to the Arrangement: the clip opened -- its gain up a dB, its
+     * fade in 20 ms longer, then back to its default; undone */
+    K(CTUI_HK_ESC), K(CTUI_HK_ENTER), D, K(CTUI_HK_UP), K(CTUI_HK_UP),
+    K(CTUI_HK_RIGHT), K(CTUI_HK_UP), K(CTUI_HK_UP), D, K(CTUI_HK_DELETE), D,
+    K("\x1a"), D,
+    /* the Arrangement: the clip split a beat in, the lanes taller */
+    K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K("\x05"), K("\x1b="), K("\x1b="), D,
+    BYE};
 
 static const struct {
   const char *name;
@@ -138,7 +158,8 @@ static const struct {
              {"devices", devices_steps, 1, 30, 110},
              {"roll", roll_steps, 1, 34, 110},
              {"starter", starter_steps, 0, 34, 120},
-             {"browser", browser_steps, 0, 30, 110}};
+             {"browser", browser_steps, 0, 30, 110},
+             {"audio", audio_steps, 0, 30, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {
@@ -160,27 +181,32 @@ static void le32(uint8_t *p, uint32_t v) {
   le16(p + 2, v >> 16);
 }
 
-/* a tenth of a second of 440 Hz: 48 kHz, 16-bit mono */
-static int put_wav(const char *path) {
-  enum { FRAMES = 4800, DATA = 2 * FRAMES };
-  static uint8_t wav[44 + DATA];
+/* a tone of hz, frames long, fading out over its length: 16-bit mono */
+static int put_wav(const char *path, unsigned rate, unsigned frames,
+                   double hz) {
+  const unsigned DATA = 2 * frames;
+  static uint8_t wav[44 + 2 * 48000];
+  if (DATA > sizeof wav - 44) {
+    return -1;
+  }
   memcpy(wav, "RIFF", 4);
   le32(wav + 4, 36 + DATA);
   memcpy(wav + 8, "WAVEfmt ", 8);
   le32(wav + 16, 16);
   le16(wav + 20, 1);
   le16(wav + 22, 1);
-  le32(wav + 24, 48000);
-  le32(wav + 28, 48000 * 2);
+  le32(wav + 24, rate);
+  le32(wav + 28, rate * 2);
   le16(wav + 32, 2);
   le16(wav + 34, 16);
   memcpy(wav + 36, "data", 4);
   le32(wav + 40, DATA);
-  for (int i = 0; i < FRAMES; i++) {
-    double v = sin(2.0 * M_PI * 440.0 * i / 48000.0) * 8000.0;
+  for (unsigned i = 0; i < frames; i++) {
+    double fade = rate == 48000 ? 1.0 : 1.0 - (double)i / frames;
+    double v = sin(2.0 * M_PI * hz * i / rate) * 8000.0 * fade;
     le16(wav + 44 + 2 * i, (unsigned)(int16_t)lround(v) & 0xffff);
   }
-  return put_file(path, wav, sizeof wav);
+  return put_file(path, wav, 44 + DATA);
 }
 
 static int mkdirs(const char *sb, const char *const *dirs) {
@@ -199,7 +225,12 @@ static int sandbox(const char *sb) {
   static const char *const dirs[] = {"home", "home/Music", NULL};
   char path[4096];
   snprintf(path, sizeof path, "%s/home/Music/hit.wav", sb);
-  return mkdirs(sb, dirs) != 0 || put_wav(path) != 0 ? -1 : 0;
+  if (mkdirs(sb, dirs) != 0 || put_wav(path, 48000, 4800, 440.0) != 0) {
+    return -1;
+  }
+  /* a second at 44.1 kHz, fading: an audio clip's, converted */
+  snprintf(path, sizeof path, "%s/home/Music/take.wav", sb);
+  return put_wav(path, 44100, 44100, 220.0) != 0 ? -1 : 0;
 }
 
 /* data with every sb replaced by SANDBOX, written to f */

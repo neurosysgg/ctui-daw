@@ -232,6 +232,56 @@ static int load_pad(SCREEN *s, const char *path) {
   return 1;
 }
 
+/* an audio file onto the selected audio track: a clip of all of it from
+ * the grid line at the cursor (Ableton's drop), the file converted to
+ * the project's rate first when it's at another (into the cache:
+ * import/audio_clip.h); 0 when the selected track isn't an audio one */
+static int load_clip(SCREEN *s, const char *path) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t || t->kind != DAW_TRACK_AUDIO) {
+    return 0;
+  }
+  char cache[4096], err[512];
+  if (!daw_clip_cache_dir(cache, sizeof cache)) {
+    snprintf(s->msg, sizeof s->msg, "No cache folder ($HOME isn't set).");
+    return 1;
+  }
+  DAW_SAMPLE *smp =
+      daw_clip_sample(s->p, path, cache, DAW_SAMPLE_HEAD, err, sizeof err);
+  if (!smp) {
+    snprintf(s->msg, sizeof s->msg, "%s", err);
+    return 1;
+  }
+  char name[256];
+  snprintf(name, sizeof name, "%s", base_name(path));
+  char *dot = strrchr(name, '.');
+  if (dot && dot != name) {
+    *dot = '\0';
+  }
+  const int64_t at =
+      daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), s->cursor, -1);
+  char label[320];
+  snprintf(label, sizeof label, "Insert %s", name);
+  daw_screen_edit(s, label);
+  DAW_CLIP *c = daw_arr_new_audio(s->h, s->p, t, at, smp);
+  if (!c) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return 1;
+  }
+  if (daw_screen_default_name(t)) {
+    daw_edit_name(s->h, &t->name, name); /* named after its first clip */
+  }
+  daw_screen_done(s);
+  s->cursor = at;
+  s->reveal = 1;
+  daw_screen_clips_changed(s);
+  snprintf(s->msg, sizeof s->msg, "%s: %.1f s%s", name,
+           (double)smp->total / s->p->rate,
+           strcmp(smp->path, path) ? ", converted to the project's rate" : "");
+  return 1;
+}
+
 /* the browser's Enter on a file, shift+Enter on a folder */
 void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   char err[512];
@@ -285,7 +335,7 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     }
     return;
   }
-  if (load_pad(s, path)) {
+  if (load_clip(s, path) || load_pad(s, path)) {
     return;
   }
   DAW_KEYMAP *k =

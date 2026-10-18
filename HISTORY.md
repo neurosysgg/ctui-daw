@@ -51,6 +51,8 @@ default and long files not, `.dawproject` warps imported (d7c).
   AVX2, clang, boundary; c-µdsp's tests, variants, ulp; screens as
   HEAD's but "audio" (the clip view's Warp and BPM, new steps: off, on,
   doubled).
+- The user tried it; committed: c-µdsp 05b404f (not pushed), vendored,
+  5188ec7.
 
 ## Session 28, later: d6e, live controllers to plugins
 

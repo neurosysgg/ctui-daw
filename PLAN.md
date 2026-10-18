@@ -6,17 +6,15 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 ## State (2026-10-18, session 28 = ctui-wm session 238)
 
 d6 committed whole (4031bc6 .. cf7ec6a): VST3 plugins in the DAW. d7's
-calls asked (ctui-wm's notes/daw.md "d7: the calls"). **d7a built, not
-committed**: warping by a clip's tempo (Re-Pitch) -- c-µdsp's live
-varispeed sinc (`udsp_vsinc`, uncommitted in ../c-µdsp: build with
-`make UDSP_DIR=../c-µdsp` until it's vendored), a warped clip's regions
+calls asked (ctui-wm's notes/daw.md "d7: the calls"). **d7a committed
+(5188ec7)**: warping by a clip's tempo (Re-Pitch) -- c-µdsp's live
+varispeed sinc (`udsp_vsinc`, c-µdsp 05b404f, vendored), a warped clip's regions
 per tempo segment, the player's sliding window, the edits' offsets, a
 loop's BPM guessed, the clip view's Warp and BPM, the project's fields.
 
 ## Next
 
-The user tries d7a; then commit c-µdsp (not pushed unless asked), bump
-vendor/c-µdsp, commit here. Then **d7b**: warp markers (a beat of the
+**d7b**: warp markers (a beat of the
 clip pinned to a frame of its file; the player's speed per stretch, a
 block cut at a marker; the clip view's markers: add, drag, delete), and
 **d7c**: `.dawproject`'s `<Warps>` imported as markers.

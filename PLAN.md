@@ -10,7 +10,7 @@ sessions 17-21; c-µdsp b8a261e's dither vendored). d5 is whole.
 Refinements round 1 committed (session 22, 05334c7): the knobs'
 right-click menu, the synth's matrix at 16 rows onto (nearly) any knob,
 its sources' views and drag, the modulation ring and the lane dot
-(ctui's knob ring). The LFO editor built (session 23, not committed):
+(ctui's knob ring). The LFO editor built (session 23, e481ac1):
 drawn shapes ("custom") as 32 points a LFO, edited in the part under the
 Arrangement.
 

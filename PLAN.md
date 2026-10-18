@@ -5,10 +5,10 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 ## State (2026-10-18, session 28 = ctui-wm session 238)
 
-d6a, d6b, d6c1, d6c2 committed (4031bc6, 36fd404, be80913, 4d5b56c):
+d6a-d6c3 committed (4031bc6, 36fd404, be80913, 4d5b56c, fca507a):
 plugins found, scanned apart, played through a helper per instance, in
 the DAW (the browser's Plugins place, added and adopted), their panel
-(Configure, the list, their own text). **d6c3 built, not committed**:
+(Configure, the list, their own text), and **d6c3**:
 a plugin's state saved with projects (NAME/plugins/, files named by
 their bytes) and presets (inline), set back on load, kept before an
 instance goes (undo of a removal); a plugin not installed kept as a
@@ -17,7 +17,7 @@ restarts.
 
 ## Next
 
-The user tries d6c3; then **d6c4**: `.dawproject`'s VST3 placeholders
+**d6c4**: `.dawproject`'s VST3 placeholders
 loaded -- and any placeholder whose plugin is installed now (ours from
 d6c3 too: a `.vst3state`, or a `.vstpreset`'s chunks) -- then d6d
 (editors), d6e.

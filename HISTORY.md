@@ -45,7 +45,7 @@ d6c2 committed (4d5b56c). d6c3:
   a new instance); all 31 suites, SAN, clang, boundary; screens as
   HEAD's (the "plugins" case can't run in HEAD's worktree -- no test
   bundle there -- its new dump read: nothing new drawn, the test plugin
-  has no latency).
+  has no latency). The user tried it; committed (fca507a).
 
 ## Session 27 (2026-10-18) [ctui-wm 237]: d6c2, a plugin's panel
 

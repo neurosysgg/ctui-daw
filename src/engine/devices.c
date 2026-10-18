@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "delay.h"
@@ -542,13 +543,59 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_missing_instrument_type,
 };
 
+/* the run-time types, the UI side's */
+static const DAW_DEVICE_TYPE **runtime;
+static size_t n_runtime, cap_runtime;
+
 const DAW_DEVICE_TYPE *daw_device_type(const char *id) {
   for (uint32_t i = 0; id && i < N(TYPES); i++) {
     if (strcmp(TYPES[i]->id, id) == 0) {
       return TYPES[i];
     }
   }
+  for (size_t i = 0; id && i < n_runtime; i++) {
+    if (strcmp(runtime[i]->id, id) == 0) {
+      return runtime[i];
+    }
+  }
   return NULL;
+}
+
+int daw_device_type_add(const DAW_DEVICE_TYPE *t) {
+  if (daw_device_type(t->id)) {
+    return 0;
+  }
+  if (n_runtime == cap_runtime) {
+    size_t cap = cap_runtime ? cap_runtime * 2 : 16;
+    const DAW_DEVICE_TYPE **r = realloc(runtime, cap * sizeof(*r));
+    if (!r) {
+      return 0;
+    }
+    runtime = r;
+    cap_runtime = cap;
+  }
+  runtime[n_runtime++] = t;
+  return 1;
+}
+
+void daw_device_type_remove(const DAW_DEVICE_TYPE *t) {
+  for (size_t i = 0; i < n_runtime; i++) {
+    if (runtime[i] == t) {
+      memmove(&runtime[i], &runtime[i + 1],
+              (n_runtime - i - 1) * sizeof(*runtime));
+      n_runtime--;
+      break;
+    }
+  }
+  if (!n_runtime) {
+    free(runtime);
+    runtime = NULL;
+    cap_runtime = 0;
+  }
+}
+
+const DAW_DEVICE_TYPE *daw_device_runtime_at(size_t i) {
+  return i < n_runtime ? runtime[i] : NULL;
 }
 
 static const DAW_BUS_INFO MAIN_BUS = {"Main", DAW_BUS_MAIN, 2,

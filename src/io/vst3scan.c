@@ -22,7 +22,7 @@ extern char **environ;
 
 #define CACHE_FORMAT "vst3-cache"
 #define CACHE_VERSION 1
-#define SCAN_VERSION 1 /* src/vst3/scan.h's DAW_VST3_SCAN_VERSION */
+#define SCAN_VERSION 2 /* src/vst3/scan.h's DAW_VST3_SCAN_VERSION */
 
 static char *dup_str(const CTUI_JSON *v) {
   return strdup(ctui_json_str(v, ""));
@@ -92,6 +92,23 @@ static int read_class(const CTUI_JSON *c, DAW_VST3_CLASS *x) {
       y->def = d >= 0 && d <= 1 ? d : 0;
       y->unit = ctui_json_int(ctui_json_get(q, "unit"), 0);
       y->flags = (uint32_t)ctui_json_int(ctui_json_get(q, "flags"), 0);
+    }
+  }
+  const CTUI_JSON *m = ctui_json_get(c, "midi");
+  if (m && m->type == CTUI_JSON_ARRAY && m->count) {
+    x->midi = calloc((size_t)m->count, sizeof(*x->midi));
+    if (!x->midi) {
+      return 0;
+    }
+    for (int i = 0; i < m->count; i++) {
+      const CTUI_JSON *e = &m->items[i];
+      if (e->type != CTUI_JSON_ARRAY || e->count != 3) {
+        continue;
+      }
+      DAW_VST3_MIDI *y = &x->midi[x->n_midi++];
+      y->channel = (uint8_t)ctui_json_uint(&e->items[0], 0);
+      y->controller = (uint8_t)ctui_json_uint(&e->items[1], 0);
+      y->id = ctui_json_uint(&e->items[2], 0);
     }
   }
   const CTUI_JSON *u = ctui_json_get(c, "units");
@@ -187,6 +204,7 @@ static void class_free(DAW_VST3_CLASS *c) {
     free(c->units[i].name);
   }
   free(c->units);
+  free(c->midi);
 }
 
 void daw_vst3_bundle_free(DAW_VST3_BUNDLE *b) {
@@ -361,7 +379,10 @@ static const CTUI_JSON *cached(const CTUI_JSON *cache, const char *bundle,
   for (int i = 0; a && a->type == CTUI_JSON_ARRAY && i < a->count; i++) {
     const CTUI_JSON *e = &a->items[i];
     if (strcmp(ctui_json_str(ctui_json_get(e, "path"), ""), bundle) == 0 &&
-        strcmp(ctui_json_str(ctui_json_get(e, "stamp"), ""), stamp) == 0) {
+        strcmp(ctui_json_str(ctui_json_get(e, "stamp"), ""), stamp) == 0 &&
+        ctui_json_int(ctui_json_get(ctui_json_get(e, "scan"), "version"), 0) ==
+            SCAN_VERSION) {
+      /* a scan of another version is scanned again */
       return ctui_json_get(e, "scan");
     }
   }

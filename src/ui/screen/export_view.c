@@ -136,9 +136,9 @@ static void start(SCREEN *s) {
   }
   s->ex.streams = daw_streams_new();
   s->ex.streamer = s->ex.streams ? daw_streamer_new(s->ex.streams) : NULL;
-  s->ex.host =
-      (DAW_HOST){s->ex.streams, s->ex.streamer ? daw_streamer_pump_cb : NULL,
-                 s->ex.streamer};
+  s->ex.host = (DAW_HOST){.streams = s->ex.streams,
+                          .pump = s->ex.streamer ? daw_streamer_pump_cb : NULL,
+                          .pump_user = s->ex.streamer};
   char err[512];
   s->ex.x = daw_export_open(s->p, &set, s->ex.streamer ? &s->ex.host : NULL,
                             err, sizeof err);

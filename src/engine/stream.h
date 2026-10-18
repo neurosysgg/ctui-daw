@@ -78,6 +78,15 @@ typedef struct DAW_HOST {
    * a render is the same bits as with every sample in memory */
   void (*pump)(void *user);
   void *pump_user;
+  /* plugins in processes of their own (bridge.h): a bridged type's init
+   * asks for its instance's helper, started and READY (the type is
+   * s->type; data the device's, as init got it), NULL if it won't start
+   * -- the device then passes its input or is silent -- and its fini
+   * lets it go. NULL: none (bridged devices are all silent) */
+  struct DAW_BRIDGE *(*bridge_open)(void *user, const DAW_SETUP *s,
+                                    const void *data);
+  void (*bridge_close)(void *user, struct DAW_BRIDGE *b);
+  void *bridge_user;
 } DAW_HOST;
 
 #endif

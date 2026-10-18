@@ -42,6 +42,13 @@ typedef struct {
   char *name;
 } DAW_VST3_UNIT;
 
+/* a controller the plugin's IMidiMapping gives a parameter (VST3's:
+ * 0-127 a CC, 128 pressure, 129 pitch bend) */
+typedef struct {
+  uint8_t channel, controller;
+  uint32_t id;
+} DAW_VST3_MIDI;
+
 typedef struct {
   char cid[33]; /* hex */
   char *name, *vendor, *version, *sub;
@@ -54,6 +61,8 @@ typedef struct {
   uint32_t n_params;
   DAW_VST3_UNIT *units;
   uint32_t n_units;
+  DAW_VST3_MIDI *midi;
+  uint32_t n_midi;
 } DAW_VST3_CLASS;
 
 typedef struct {

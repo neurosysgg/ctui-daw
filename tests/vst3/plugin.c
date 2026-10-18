@@ -25,7 +25,9 @@
  *   controller, 2/3 the message delivered, 1 both).
  * - "Test Sine", an instrument that is its own controller (a "single
  *   component" plugin): one voice of a sine, notes from its event bus,
- *   Level.
+ *   Level, Stall (hidden: a block it's set in takes 50 ms more -- a late
+ *   block, once), and "MIDI CC 7", the parameter its IMidiMapping gives
+ *   CC 7 on every channel, as JUCE's plugins have 2080 of.
  *
  * DAW_TEST_PLUGIN_CRASH / _HANG build a variant whose component aborts /
  * hangs in initialize(): what a scan must survive. */
@@ -43,7 +45,9 @@ static const Steinberg_TUID CID_SINE =
 #define STEREO 3 /* SpeakerArr::kStereo: L | R */
 
 enum { P_GAIN, P_BYPASS, P_CRASH, P_HANG, P_LINKED, N_GAIN_PARAMS };
-#define P_LEVEL 10 /* the sine's one parameter id */
+#define P_LEVEL 10 /* the sine's parameters' ids */
+#define P_STALL 11
+#define P_CC7 12 /* CC 7's stand-in, JUCE's way (IMidiMapping) */
 
 static struct Steinberg_FUnknown *host_context;
 
@@ -693,6 +697,7 @@ typedef struct {
   struct Steinberg_Vst_IComponent comp;
   struct Steinberg_Vst_IAudioProcessor proc;
   struct Steinberg_Vst_IEditController ctl;
+  struct Steinberg_Vst_IMidiMapping midi;
   uint32_t refs;
   double rate, level;
   int on, pitch;
@@ -708,6 +713,8 @@ static Steinberg_tresult sine_qi(SINE *n, const Steinberg_TUID iid,
     *obj = &n->proc;
   } else if (EQ(iid, Steinberg_Vst_IEditController_iid)) {
     *obj = &n->ctl;
+  } else if (EQ(iid, Steinberg_Vst_IMidiMapping_iid)) {
+    *obj = &n->midi;
   } else {
     *obj = NULL;
     return Steinberg_kNoInterface;
@@ -812,6 +819,9 @@ static Steinberg_tresult sp_process(void *s,
   if (lv >= 0) {
     n->level = lv;
   }
+  if (last_value(d->inputParameterChanges, P_STALL) > 0.5) {
+    usleep(50000);
+  }
   if (d->numSamples <= 0 || d->numOutputs < 1) {
     return Steinberg_kResultOk;
   }
@@ -860,21 +870,28 @@ static Steinberg_uint32 se_rel(void *s) {
 
 static Steinberg_int32 se_count(void *s) {
   (void)s;
-  return 1;
+  return 3;
 }
 
 static Steinberg_tresult se_info(void *s, Steinberg_int32 i,
                                  struct Steinberg_Vst_ParameterInfo *p) {
   (void)s;
-  if (i != 0) {
+  if (i < 0 || i > 2) {
     return Steinberg_kInvalidArgument;
   }
   memset(p, 0, sizeof(*p));
-  p->id = P_LEVEL;
-  str16(p->title, "Level", 128);
-  str16(p->shortTitle, "Lvl", 128);
-  p->defaultNormalizedValue = 0.5;
-  p->flags = Steinberg_Vst_ParameterInfo_ParameterFlags_kCanAutomate;
+  if (i == 2) {
+    p->id = P_CC7;
+    str16(p->title, "MIDI CC 7", 128);
+    return Steinberg_kResultOk;
+  }
+  p->id = i ? P_STALL : P_LEVEL;
+  str16(p->title, i ? "Stall" : "Level", 128);
+  str16(p->shortTitle, i ? "Stall" : "Lvl", 128);
+  p->stepCount = i;
+  p->defaultNormalizedValue = i ? 0 : 0.5;
+  p->flags = i ? Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden
+               : Steinberg_Vst_ParameterInfo_ParameterFlags_kCanAutomate;
   return Steinberg_kResultOk;
 }
 
@@ -939,12 +956,40 @@ static struct Steinberg_Vst_IEditControllerVtbl sine_ctl_vt = {
     same,     same,     se_get,   se_set,  se_handler,   ec_view,
 };
 
+static Steinberg_tresult sm_qi(void *s, const Steinberg_TUID iid, void **o) {
+  return sine_qi(SELF(SINE, midi, s), iid, o);
+}
+static Steinberg_uint32 sm_ref(void *s) { return ++SELF(SINE, midi, s)->refs; }
+static Steinberg_uint32 sm_rel(void *s) {
+  return sine_release(SELF(SINE, midi, s));
+}
+
+static Steinberg_tresult sm_assign(void *s, Steinberg_int32 bus,
+                                   Steinberg_int16 channel,
+                                   Steinberg_Vst_CtrlNumber cc,
+                                   Steinberg_Vst_ParamID *id) {
+  (void)s;
+  if (bus != 0 || channel < 0 || channel > 15 || cc != 7) {
+    return Steinberg_kResultFalse;
+  }
+  *id = P_CC7;
+  return Steinberg_kResultOk;
+}
+
+static struct Steinberg_Vst_IMidiMappingVtbl sine_midi_vt = {
+    sm_qi,
+    sm_ref,
+    sm_rel,
+    sm_assign,
+};
+
 static void *sine_new(void) {
   SINE *n = calloc(1, sizeof(*n));
   if (n) {
     n->comp.lpVtbl = &sine_comp_vt;
     n->proc.lpVtbl = &sine_proc_vt;
     n->ctl.lpVtbl = &sine_ctl_vt;
+    n->midi.lpVtbl = &sine_midi_vt;
     n->refs = 1;
     n->level = 0.5;
   }

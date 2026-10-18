@@ -5,14 +5,19 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "hosting.h"
 #include "scan.h"
 
 /* ctui-daw-vst3: the process a VST3 plugin lives in, apart from the DAW
  * (ctui-wm's notes/daw.md "d6+: the calls": a crash or a hang takes this
- * process, never ctui-daw). d6a: `scan`, what a bundle holds. */
+ * process, never ctui-daw): `scan`, what a bundle holds (d6a); `host`,
+ * one instance played through the bridge (d6b; hosting.h). */
 
 static void usage(void) {
-  fputs("usage: ctui-daw-vst3 scan BUNDLE  (its classes as JSON)\n", stderr);
+  fputs("usage: ctui-daw-vst3 scan BUNDLE      (its classes as JSON)\n"
+        "       ctui-daw-vst3 host BUNDLE CID  (one instance: the block on fd\n"
+        "                                       3, the control socket on 4)\n",
+        stderr);
 }
 
 /* stdout kept for our own output: a plugin printing to it (many do)
@@ -58,6 +63,9 @@ int main(int argc, char **argv) {
     free(b.s);
     o.failed |= fclose(out) != 0;
     return o.failed ? 1 : ok ? 0 : 2;
+  }
+  if (argc == 4 && strcmp(argv[1], "host") == 0) {
+    return daw_vst3_host_main(argv[2], argv[3], 3, 4);
   }
   usage();
   return 1;

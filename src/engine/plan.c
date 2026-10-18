@@ -429,7 +429,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   const DAW_DEVICE_TYPE *t = d->type;
   const uint32_t idx = (uint32_t)pl->n_inst;
   INST *old = prev_inst(b, d);
-  const DAW_SETUP setup = {b->p->rate, DAW_MAX_BLOCK, b->host};
+  const DAW_SETUP setup = {b->p->rate, DAW_MAX_BLOCK, b->host, t};
   float *params = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
   float *live = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
   void *st = old ? old->st : calloc(1, t->size(&setup));
@@ -872,11 +872,16 @@ static int sidechains(BUILD *b) {
   }
   /* an output past the main one is written somewhere and dropped */
   b->pl->discard = BUF_NONE;
-  for (size_t i = 0; daw_device_type_at(i); i++) {
-    uint32_t no;
-    daw_device_outputs(daw_device_type_at(i), &no);
-    if (no > 1 && b->pl->discard == BUF_NONE) {
-      b->pl->discard = next++;
+  for (int pass = 0; pass < 2; pass++) {
+    const DAW_DEVICE_TYPE *t;
+    for (size_t i = 0; (t = pass ? daw_device_runtime_at(i)
+                                 : daw_device_type_at(i));
+         i++) {
+      uint32_t no;
+      daw_device_outputs(t, &no);
+      if (no > 1 && b->pl->discard == BUF_NONE) {
+        b->pl->discard = next++;
+      }
     }
   }
   for (size_t i = 0; i < p->n_tracks; i++) {

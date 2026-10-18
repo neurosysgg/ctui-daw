@@ -1,0 +1,510 @@
+/* d6b: a plugin in a process of its own, as a device -- the suites' VST3
+ * (tests/vst3/plugin.c) through the bridge (engine/bridge.c, the block
+ * and the helper's host mode): its run-time type, blocks with their
+ * parameters and notes at their offsets, its state both ways, inside a
+ * plan's render (the same bits as without it, where it's unity), and
+ * what a crash, a hang, a kill and a plugin that won't load leave. */
+
+#define _GNU_SOURCE
+
+#include <math.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "daw_test.h"
+#include "engine/bridge.h"
+#include "engine/plan.h"
+#include "engine/render.h"
+#include "engine/stream.h"
+#include "io/vst3dev.h"
+#include "io/vst3host.h"
+#include "io/vst3scan.h"
+#include "rt_guard.h"
+
+#define RATE 48000
+#define TEST_BUNDLE VST3_TEST "/ctui-daw-test.vst3"
+#define GAIN_CID "C7D1A0E16A2B4C3D9E8F706152433A01"
+#define SINE_CID "C7D1A0E16A2B4C3D9E8F706152433A03"
+#define FRAMES 256
+
+static DAW_VST3_PLUGINS plugins;
+static DAW_DEVICE_TYPE *gain_t, *sine_t;
+static DAW_VST3_HOST offline_host, live_host;
+static DAW_HOST offline, live;
+
+static void hosts(void) {
+  offline_host = (DAW_VST3_HOST){.offline = 1, .quit_ms = 300};
+  live_host = (DAW_VST3_HOST){.deadline = 1.0, .quit_ms = 300};
+  snprintf(offline_host.helper, sizeof offline_host.helper, "%s", VST3_HELPER);
+  snprintf(live_host.helper, sizeof live_host.helper, "%s", VST3_HELPER);
+  offline = (DAW_HOST){.bridge_open = daw_vst3_bridge_open,
+                       .bridge_close = daw_vst3_bridge_close,
+                       .bridge_user = &offline_host};
+  live = offline;
+  live.bridge_user = &live_host;
+}
+
+static void test_types(void) {
+  const char *bundles[] = {TEST_BUNDLE, NULL};
+  DAW_VST3_SCAN_OPTS o = {VST3_HELPER, NULL, 5000};
+  daw_vst3_scan_bundles(&plugins, bundles, &o, NULL);
+  const DAW_VST3_BUNDLE *b = NULL;
+  const DAW_VST3_CLASS *g = daw_vst3_class(&plugins, GAIN_CID, &b);
+  const DAW_VST3_CLASS *s = daw_vst3_class(&plugins, SINE_CID, NULL);
+  gain_t = g ? daw_vst3_type_new(b, g) : NULL;
+  sine_t = s ? daw_vst3_type_new(b, s) : NULL;
+  DAW_TEST_ASSERT(gain_t && sine_t, "a type for each class scanned");
+  if (!gain_t || !sine_t) {
+    return;
+  }
+  DAW_TEST_ASSERT(strcmp(gain_t->id, "vst3." GAIN_CID) == 0 &&
+                      strcmp(gain_t->name, "ctui-daw Test Gain") == 0 &&
+                      gain_t->role == DAW_ROLE_EFFECT &&
+                      sine_t->role == DAW_ROLE_INSTRUMENT,
+                  "its id, name and role (%s)", gain_t->id);
+  const DAW_PARAM_INFO *p = gain_t->params;
+  DAW_TEST_ASSERT(
+      gain_t->n_params == 5 && p[0].id == 0 && p[0].scale == DAW_SCALE_LINEAR &&
+          p[0].def == 0.5f && strcmp(p[0].unit, "dB") == 0 &&
+          strcmp(p[0].short_name, "Gn") == 0 &&
+          (p[0].flags & DAW_PARAM_AUTOMATE) && p[1].scale == DAW_SCALE_TOGGLE &&
+          (p[4].flags & DAW_PARAM_HIDDEN),
+      "the plugin's parameters: ids, scales, flags");
+  const DAW_BRIDGE_PLUGIN *sp = sine_t->plugin;
+  DAW_TEST_ASSERT(sine_t->n_params == 3 && sp->ids[2] == 12 &&
+                      (sine_t->params[2].flags & DAW_PARAM_HIDDEN) &&
+                      !sp->send[2] && sp->send[0],
+                  "a controller's stand-in (IMidiMapping's CC 7): hidden, "
+                  "never sent");
+  DAW_TEST_ASSERT(gain_t->n_inputs == 2 &&
+                      gain_t->inputs[0].type == DAW_BUS_MAIN &&
+                      gain_t->inputs[1].type == DAW_BUS_AUX &&
+                      gain_t->inputs[1].channels == 2 &&
+                      !gain_t->inputs[1].flags && gain_t->n_outputs == 1 &&
+                      sine_t->n_inputs == 0 && sine_t->n_outputs == 1,
+                  "its buses as the plan routes them: stereo each");
+  DAW_TEST_ASSERT(daw_device_type_add(gain_t) && daw_device_type_add(sine_t) &&
+                      daw_device_type("vst3." SINE_CID) == sine_t &&
+                      !daw_device_type_add(gain_t),
+                  "added: found by id beside the built-ins, once");
+  int listed = 0;
+  for (size_t i = 0; daw_device_type_at(i); i++) {
+    listed |= daw_device_type_at(i) == gain_t;
+  }
+  DAW_TEST_ASSERT(!listed && daw_device_runtime_at(0) == gain_t,
+                  "not among the built-ins' list");
+}
+
+/* an instance on a host, its parameters at their defaults */
+static void *inst(const DAW_DEVICE_TYPE *t, const DAW_HOST *h, const void *data,
+                  int set) {
+  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, h, t};
+  void *st = calloc(1, t->size(&su));
+  t->init(st, &su, data);
+  for (uint32_t i = 0; set && i < t->n_params; i++) {
+    t->set_param(st, i, t->params[i].def);
+  }
+  return st;
+}
+
+static void drop(const DAW_DEVICE_TYPE *t, void *st) {
+  t->fini(st);
+  free(st);
+}
+
+static DAW_TRANSPORT tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0, 0, 0};
+
+static void run(const DAW_DEVICE_TYPE *t, void *st, float *io, uint32_t n,
+                const DAW_PARAM_AT *params, uint32_t np,
+                const DAW_NOTE_AT *notes, uint32_t nn) {
+  DAW_PROCESS p = {io, n, notes, nn, params, np, &tr, NULL, 0, NULL, 0};
+  t->process(st, &p);
+}
+
+static void ramp(float *io, uint32_t n) {
+  for (uint32_t i = 0; i < n * 2; i++) {
+    io[i] = (float)(i % 97) / 97.0f - 0.5f;
+  }
+}
+
+static void test_gain(void) {
+  if (!gain_t) {
+    return;
+  }
+  void *st = inst(gain_t, &offline, NULL, 1);
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  DAW_TEST_ASSERT(b && daw_vst3_bridge_pid(b) > 0,
+                  "an instance: its helper started, READY (%s)",
+                  offline_host.error);
+  if (!b) {
+    free(st);
+    return;
+  }
+  DAW_TEST_ASSERT(b->shm->n_in == 2 && b->shm->in_ch[0] == 2 &&
+                      b->shm->in_ch[1] == 2 && b->shm->n_out == 1 &&
+                      b->shm->out_ch[0] == 2 && gain_t->latency(st) == 0,
+                  "its buses arranged: stereo in, a sidechain, stereo out");
+  float io[FRAMES * 2], in[FRAMES * 2];
+  ramp(io, FRAMES);
+  memcpy(in, io, sizeof io);
+  DAW_TEST_ASSERT(b->known && b->n_dirty == 0,
+                  "its values read back as it started: the defaults set "
+                  "after are the plugin's own, nothing to send");
+  run(gain_t, st, io, FRAMES, NULL, 0, NULL, 0);
+  DAW_TEST_ASSERT(b->shm->n_changes == 0, "its first block: no changes");
+  DAW_TEST_ASSERT(memcmp(io, in, sizeof io) == 0,
+                  "at its default (x1): the input, to the bit");
+  /* gain 0.25 (x0.5) from the block's start, back to 0.5 at frame 100 */
+  DAW_PARAM_AT ch[2] = {{0, 0, 0.25f}, {100, 0, 0.5f}};
+  memcpy(io, in, sizeof io);
+  run(gain_t, st, io, FRAMES, ch, 2, NULL, 0);
+  int ok = 1;
+  for (uint32_t i = 0; i < FRAMES * 2; i++) {
+    ok &= io[i] == (i / 2 < 100 ? in[i] * 0.5f : in[i]);
+  }
+  DAW_TEST_ASSERT(ok, "parameter changes at their offsets, sample-exact");
+  gain_t->set_param(st, 1, 1.0f); /* bypass, before it plays on */
+  DAW_PARAM_AT down = {0, 0, 0.0f};
+  memcpy(io, in, sizeof io);
+  run(gain_t, st, io, FRAMES, &down, 1, NULL, 0);
+  DAW_TEST_ASSERT(memcmp(io, in, sizeof io) == 0,
+                  "a set_param waiting goes with the next block (bypassed)");
+
+  /* the state: the component's two doubles, no controller state */
+  void *blob = NULL;
+  size_t len = 0;
+  double v[2] = {0, 0};
+  uint32_t cl = 0;
+  DAW_TEST_ASSERT(
+      daw_vst3_bridge_get_state(b, &blob, &len) && len == 24 &&
+          (memcpy(&cl, blob, 4), cl == 16) &&
+          (memcpy(v, (char *)blob + 4, 16), v[0] == 0.0) && v[1] == 1.0,
+      "its state: gain and bypass as it plays now (%zu bytes)", len);
+  DAW_TEST_ASSERT(b->late == 0 && b->blocks == 3 && !b->dead,
+                  "three blocks answered, none late");
+  drop(gain_t, st);
+
+  /* a new instance from a state (no parameters set: the state's stand) */
+  if (blob && len == 24) {
+    v[0] = 0.125; /* x0.25 */
+    v[1] = 0;
+    memcpy((char *)blob + 4, v, 16);
+    DAW_BRIDGE_DATA d = {blob, len};
+    st = inst(gain_t, &offline, &d, 0);
+    memcpy(io, in, sizeof io);
+    run(gain_t, st, io, FRAMES, NULL, 0, NULL, 0);
+    ok = daw_bridge_of(st) != NULL;
+    for (uint32_t i = 0; i < FRAMES * 2; i++) {
+      ok &= io[i] == in[i] * 0.25f;
+    }
+    DAW_TEST_ASSERT(ok, "started from a state: it plays as the state says");
+    DAW_TEST_ASSERT(!daw_vst3_bridge_set_state(daw_bridge_of(st), "xx", 2),
+                    "a state that isn't one: refused");
+    float plain[5] = {-1, -1, -1, -1, -1};
+    DAW_TEST_ASSERT(
+        daw_vst3_bridge_get_params(daw_bridge_of(st), gain_t, plain) &&
+            plain[0] == 0.125f && plain[1] == 0 && plain[2] == 0 &&
+            plain[4] == 0,
+        "its parameters read back as the state set them "
+        "(gain %g)",
+        plain[0]);
+    drop(gain_t, st);
+  }
+  free(blob);
+}
+
+static void test_sine(void) {
+  if (!sine_t) {
+    return;
+  }
+  void *st = inst(sine_t, &offline, NULL, 1);
+  float io[FRAMES * 2];
+  memset(io, 0x7f, sizeof io); /* an instrument writes all of it */
+  DAW_NOTE_AT notes[2] = {{10, {1, 69, 1.0f}}, {200, {0, 69, 0.0f}}};
+  run(sine_t, st, io, FRAMES, NULL, 0, notes, 2);
+  /* the plugin's own arithmetic, here */
+  int ok = 1;
+  double phase = 0;
+  for (uint32_t i = 0; i < FRAMES; i++) {
+    float y = 0;
+    if (i >= 10 && i < 200) {
+      y = (float)(0.5 * 1.0 * sin(phase));
+      phase += 2 * M_PI * 440 * pow(2, (69 - 69) / 12.0) / RATE;
+    }
+    ok &= io[i * 2] == y && io[i * 2 + 1] == y;
+  }
+  DAW_TEST_ASSERT(ok, "an instrument: notes at their offsets, to the bit");
+
+  /* a note held while blocks go late isn't left on: let go meanwhile,
+   * the plugin's told at the next block it hears */
+  DAW_NOTE_AT on = {0, {1, 60, 1.0f}};
+  run(sine_t, st, io, FRAMES, NULL, 0, &on, 1);
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  int heard = 0;
+  for (uint32_t i = 0; i < FRAMES * 2; i++) {
+    heard |= io[i] != 0;
+  }
+  drop(sine_t, st);
+
+  /* live: a block the plugin takes 50 ms over (Stall), the next one --
+   * the note-off -- skipped while it's late, then caught up */
+  st = inst(sine_t, &live, NULL, 1);
+  b = daw_bridge_of(st);
+  run(sine_t, st, io, FRAMES, NULL, 0, &on, 1);
+  heard = 0;
+  for (uint32_t i = 0; i < FRAMES * 2; i++) {
+    heard |= io[i] != 0;
+  }
+  DAW_PARAM_AT stall = {0, 1, 1.0f};
+  DAW_NOTE_AT off = {0, {0, 60, 0.0f}};
+  run(sine_t, st, io, FRAMES, &stall, 1, NULL, 0);
+  run(sine_t, st, io, FRAMES, NULL, 0, &off, 1);
+  usleep(100000);
+  run(sine_t, st, io, FRAMES, NULL, 0, NULL, 0);
+  int quiet = 1;
+  for (uint32_t i = 0; i < FRAMES * 2; i++) {
+    quiet &= io[i] == 0;
+  }
+  DAW_TEST_ASSERT(heard && quiet && b && b->late == 2 && !b->dead,
+                  "a note let go during a late block: off at the next one "
+                  "answered (%u late)",
+                  b ? b->late : 0);
+  drop(sine_t, st);
+}
+
+/* gain plugin on a track after a voice, at x1: the track as without it;
+ * at x0.5: half (a power of two: exact through the mixer) */
+#define RFRAMES 4096
+
+static void render(DAW_PROJECT *p, float *out) {
+  DAW_RENDER r;
+  char err[256];
+  memset(out, 0, RFRAMES * 2 * sizeof(float));
+  if (!daw_render_open_host(&r, p, 0, &offline, err, sizeof err)) {
+    printf("  render: %s\n", err);
+    return;
+  }
+  daw_render_next(&r, out, RFRAMES);
+  daw_render_close(&r);
+}
+
+static DAW_PROJECT *song(int plugin, float gain) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 4 * DAW_PPQN;
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *v = daw_chain_add(&t->chain, "utrk.voice");
+  daw_device_set(v, "wave", 2.0f);
+  if (plugin) {
+    DAW_DEVICE *g = daw_chain_add(&t->chain, "vst3." GAIN_CID);
+    if (g) {
+      g->params[0] = gain;
+    }
+  }
+  DAW_CLIP *c = daw_clip_add(t, 0, p->length);
+  daw_clip_note(c, 0, 2 * DAW_PPQN, 57, 1.0f);
+  return p;
+}
+
+static void test_render(void) {
+  if (!gain_t || !daw_device_type(gain_t->id)) {
+    return;
+  }
+  static float a[RFRAMES * 2], b[RFRAMES * 2], c[RFRAMES * 2], d[RFRAMES * 2];
+  DAW_PROJECT *p = song(0, 0);
+  render(p, a);
+  daw_project_free(p);
+  p = song(1, 0.5f);
+  render(p, b);
+  render(p, d); /* again: the same bits */
+  daw_project_free(p);
+  p = song(1, 0.25f);
+  render(p, c);
+  daw_project_free(p);
+  int loud = 0, half = 1;
+  for (size_t i = 0; i < RFRAMES * 2; i++) {
+    loud |= a[i] != 0;
+    half &= c[i] == a[i] * 0.5f;
+  }
+  DAW_TEST_ASSERT(loud && memcmp(a, b, sizeof a) == 0,
+                  "in a plan's render, at x1: the track as without it");
+  DAW_TEST_ASSERT(memcmp(b, d, sizeof b) == 0, "rendered again: the same bits");
+  DAW_TEST_ASSERT(half, "at x0.5: half of it, exactly");
+
+  /* the sine as a track's instrument, through the plan's notes */
+  p = daw_project_new(RATE);
+  p->length = 4 * DAW_PPQN;
+  DAW_TRACK *t = daw_track_add(p, "s", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&t->chain, "vst3." SINE_CID);
+  DAW_CLIP *cl = daw_clip_add(t, 0, p->length);
+  daw_clip_note(cl, DAW_PPQN / 8, DAW_PPQN / 8, 69, 1.0f);
+  render(p, a);
+  daw_project_free(p);
+  /* 120 BPM at 48 kHz: an eighth of a beat is 3000 frames */
+  int before = 1, during = 0, after = 1;
+  for (size_t i = 0; i < RFRAMES; i++) {
+    float x = a[i * 2];
+    if (i < 3000) {
+      before &= x == 0;
+    } else if (i < 4000) {
+      during |= x != 0;
+    }
+  }
+  (void)after;
+  DAW_TEST_ASSERT(before && during,
+                  "an instrument in a track: silent until its note, then "
+                  "sounding");
+}
+
+static void test_failures(void) {
+  if (!gain_t) {
+    return;
+  }
+  float io[FRAMES * 2], in[FRAMES * 2];
+  ramp(in, FRAMES);
+
+  /* a crash: aborted inside process() -- the effect passes its input */
+  void *st = inst(gain_t, &live, NULL, 1);
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  DAW_PARAM_AT crash = {10, 2, 1.0f};
+  memcpy(io, in, sizeof io);
+  run(gain_t, st, io, FRAMES, &crash, 1, NULL, 0);
+  int passed = memcmp(io, in, sizeof io) == 0, blocks = 1;
+  /* live, the block it crashed in may go late before the process is
+   * gone: a block every 5 ms until it's found dead */
+  while (b && !b->dead && blocks < 100) {
+    usleep(5000);
+    memcpy(io, in, sizeof io);
+    run(gain_t, st, io, FRAMES, NULL, 0, NULL, 0);
+    passed &= memcmp(io, in, sizeof io) == 0;
+    blocks++;
+  }
+  DAW_TEST_ASSERT(b && b->dead && passed,
+                  "a plugin crashing: the device dead within %d blocks, its "
+                  "input passed meanwhile",
+                  blocks);
+  memcpy(io, in, sizeof io);
+  daw_rt_guarded = 1;
+  run(gain_t, st, io, FRAMES, NULL, 0, NULL, 0);
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(memcmp(io, in, sizeof io) == 0,
+                  "and after: passed again, not waited for");
+  drop(gain_t, st);
+
+  /* a hang live: the block goes without it, so does the next */
+  st = inst(gain_t, &live, NULL, 1);
+  b = daw_bridge_of(st);
+  DAW_PARAM_AT hang = {0, 3, 1.0f};
+  memcpy(io, in, sizeof io);
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  run(gain_t, st, io, FRAMES, &hang, 1, NULL, 0);
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  double ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+  DAW_TEST_ASSERT(b && b->late == 1 && !b->dead &&
+                      memcmp(io, in, sizeof io) == 0 && ms < 50,
+                  "a plugin hanging live: late within the block's time "
+                  "(%.1f ms; 256 frames are 5.3), its input passed",
+                  ms);
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  run(gain_t, st, io, FRAMES, NULL, 0, NULL, 0);
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+  DAW_TEST_ASSERT(b && b->late == 2 && ms < 1,
+                  "the next block: late at once, not waited for (%.2f ms)", ms);
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  drop(gain_t, st);
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+  DAW_TEST_ASSERT(ms < 1000, "a hung helper let go: killed (%.0f ms)", ms);
+
+  /* killed from outside, offline: found gone, not waited for 30 s */
+  st = inst(gain_t, &offline, NULL, 1);
+  b = daw_bridge_of(st);
+  if (b) {
+    kill(daw_vst3_bridge_pid(b), SIGKILL);
+    usleep(20000);
+  }
+  memcpy(io, in, sizeof io);
+  run(gain_t, st, io, FRAMES, NULL, 0, NULL, 0);
+  DAW_TEST_ASSERT(b && b->dead && memcmp(io, in, sizeof io) == 0,
+                  "its helper killed: dead at the next block");
+  drop(gain_t, st);
+
+  /* won't load: the class isn't there, the module crashes at it */
+  DAW_BRIDGE_PLUGIN bad = *(const DAW_BRIDGE_PLUGIN *)gain_t->plugin;
+  DAW_DEVICE_TYPE t = *gain_t;
+  t.plugin = &bad;
+  bad.cid = "00000000000000000000000000000000";
+  st = inst(&t, &offline, NULL, 1);
+  DAW_TEST_ASSERT(!daw_bridge_of(st) && offline_host.error[0],
+                  "no such class: no instance (%s)", offline_host.error);
+  memcpy(io, in, sizeof io);
+  run(&t, st, io, FRAMES, NULL, 0, NULL, 0);
+  DAW_TEST_ASSERT(memcmp(io, in, sizeof io) == 0, "the effect passes");
+  drop(&t, st);
+  bad = *(const DAW_BRIDGE_PLUGIN *)gain_t->plugin;
+  bad.bundle = VST3_TEST "/ctui-daw-crash.vst3";
+  st = inst(&t, &offline, NULL, 1);
+  DAW_TEST_ASSERT(!daw_bridge_of(st) && strstr(offline_host.error, "ended"),
+                  "a plugin crashing as it loads: none (%s)",
+                  offline_host.error);
+  drop(&t, st);
+  t = *sine_t;
+  bad = *(const DAW_BRIDGE_PLUGIN *)sine_t->plugin;
+  bad.cid = "00000000000000000000000000000000";
+  t.plugin = &bad;
+  st = inst(&t, &offline, NULL, 1);
+  memset(io, 0x7f, sizeof io);
+  run(&t, st, io, FRAMES, NULL, 0, NULL, 0);
+  int quiet = 1;
+  for (uint32_t i = 0; i < FRAMES * 2; i++) {
+    quiet &= io[i] == 0;
+  }
+  DAW_TEST_ASSERT(quiet, "an instrument that didn't load: silent");
+  drop(&t, st);
+}
+
+static void test_realtime(void) {
+  if (!sine_t) {
+    return;
+  }
+  void *st = inst(sine_t, &live, NULL, 1);
+  float io[FRAMES * 2];
+  DAW_NOTE_AT on = {0, {1, 64, 0.5f}};
+  DAW_PARAM_AT lv = {5, 0, 0.75f};
+  run(sine_t, st, io, FRAMES, NULL, 0, NULL, 0); /* the parameters go */
+  atomic_store(&daw_rt_violations, 0);
+  daw_rt_guarded = 1;
+  for (int i = 0; i < 50; i++) {
+    run(sine_t, st, io, FRAMES, &lv, 1, i == 0 ? &on : NULL, i == 0);
+  }
+  daw_rt_guarded = 0;
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == 0 && b && b->late == 0,
+                  "fifty blocks on the realtime side: no allocation, no "
+                  "lock, none late");
+  drop(sine_t, st);
+}
+
+int main(void) {
+  hosts();
+  test_types();
+  test_gain();
+  test_sine();
+  test_render();
+  test_failures();
+  test_realtime();
+  if (gain_t) {
+    daw_device_type_remove(gain_t);
+  }
+  if (sine_t) {
+    daw_device_type_remove(sine_t);
+  }
+  daw_vst3_type_free(gain_t);
+  daw_vst3_type_free(sine_t);
+  daw_vst3_plugins_free(&plugins);
+  return daw_test_summary();
+}

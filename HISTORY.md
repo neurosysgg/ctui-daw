@@ -4,6 +4,69 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 25 (2026-10-18) [ctui-wm 237]: d6b, the bridge
+
+d6a committed (4031bc6). d6b, a plugin played through a process of its
+own (ctui-wm's notes/daw.md "d6+: the calls": synchronous, a deadline
+live, unbounded offline):
+
+- **The engine's side** (`engine/bridge.c`, memory and atomics): the
+  shared block (`DAW_BRIDGE_SHM`: the DAW's rate and block size, the
+  helper's buses as negotiated, latency, tail; `request` / `done` seq
+  futex words; a block's notes, parameter changes -- the plugin's ids,
+  normalized -- and transport; planar audio, 8 channels a bus, 4 buses
+  each way) and the device functions a bridged type has: stereo in and
+  out converted to the plugin's channels (a mono bus the mean), what
+  waits sent at a block's start then the block's own at their offsets
+  (1024 a block, the rest the next), notes kept in step (a note-off
+  that came while the helper was late sent at the next answered block;
+  a choke as note-offs), a late block's input passed (an effect) or
+  silence (an instrument) and the next one not waited for, a gone
+  helper for good. The ABI: `DAW_SETUP.type` (a run-time type's init
+  finds its plugin) and `DAW_DEVICE_TYPE.plugin` appended; `DAW_HOST`'s
+  `bridge_open` / `bridge_close`; run-time types found by
+  `daw_device_type` (`daw_device_type_add`), not in the built-ins' list;
+  the plan's discard buffer counts their outputs too.
+- **The helper's `host`** (`vst3/hosting.c`, `vst3/lists.c`): the block
+  from fd 3, the socket on 4; buses arranged stereo where the plugin
+  takes it (its own arrangement otherwise), all activated,
+  setupProcessing (kOffline for an offline host), setActive,
+  setProcessing; a process thread (FTZ / DAZ, SCHED_FIFO if it may)
+  serving blocks into IEventList / IParameterChanges kept from the
+  start (queues by id through an open-addressed table); the control
+  socket for the state (component, controller told, controller's own)
+  and the parameters' values; PR_SET_PDEATHSIG, no core dumps.
+- **The DAW's side** (`io/vst3host.c`, `io/vst3dev.c`): a memfd and a
+  socketpair per instance (kept off fds 3 / 4 so the dup2s take), the
+  helper spawned, READY awaited (30 s, a pidfd telling a crash from a
+  slow load); the wait spins 256 times, then sleeps on `done` in 20 ms
+  slices, asking the pidfd between; the deadline a block's own length
+  (`DAW_VST3_HOST.deadline`), offline 30 s before the helper's taken for
+  hung and killed. A class as a type: its parameters (LINEAR, TOGGLE
+  or INT by stepCount), hidden / read-only off the panel, its buses.
+- **Found on the way**: the scan's defaults (ParameterInfo's) aren't a
+  plugin's patch -- sent back, Surge XT and Dexed went silent -- and
+  JUCE's VST3s carry 2080 "MIDI CC ch|cc" parameters standing for MIDI
+  controllers (IMidiMapping), a CC 7 of 0 among them. So the host reads
+  the values back as a plugin starts (`DAW_VST3_GET_PARAMS`, after any
+  state) and a set_param equal to them sends nothing; the scan (version
+  2: an older cache entry is scanned again) lists IMidiMapping's
+  assignments and the type hides those and never sends them.
+- **`ctui-daw plugins --try NAME`**: one plugin offline -- a note, or a
+  sweep at -12 dBFS -- its load time, block times, levels, state size.
+  Surge XT 69 ms to load, 0.1 ms a 1024-frame block, -8.9 dBFS; Dexed
+  8 ms, -17.6; Surge XT Effects and LSP's compressor and 32-band EQ pass
+  the sweep at -12.0; the bridge's round trip ~20 us.
+- **The test plugin** gained Stall (a block 50 ms late, once) and a
+  CC 7 stand-in through an IMidiMapping.
+- **Checked**: bridge_test (36: the type, blocks bit for bit at
+  parameter offsets, the sine's notes, the state both ways and the
+  values read back, a render through a plan the same bits as without
+  the plugin at unity and half at x0.5, a crash, a hang -- late within
+  the block, the next not waited for, the helper killed on close --, a
+  kill, plugins that won't load, fifty blocks under rt_guard), vst3_test
+  (63); all 30 suites, SAN, TSAN, clang, AVX2, boundary.
+
 ## Session 24 (2026-10-18) [ctui-wm 237]: the LFO editor committed; d6's calls; d6a
 
 The user tried the LFO editor; committed (e481ac1). Then d6+'s calls

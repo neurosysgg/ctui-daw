@@ -28,7 +28,25 @@ or offline, and a command line:
   for its buses, parameters and units -- so a plugin crashing or hanging
   at load fails only its own scan (killed after 20 s without a word);
   the results, failures too, cached in `~/.cache/ctui-daw/vst3.json`
-  until the module changes. Hosting them in a chain is d6b-d6c.
+  until the module changes.
+- **VST3 plugins, played** (d6b; `src/engine/bridge.c`,
+  `src/io/vst3host.c`, `src/io/vst3dev.c`, `src/vst3/hosting.c`): a
+  scanned class is a device type made at run time (`vst3.<class id>`,
+  the plugin's parameter ids its own), each instance a helper process of
+  its own (`ctui-daw-vst3 host`) on a block they share (a memfd) and a
+  control socket. A block is handed over synchronously -- inputs, notes
+  and parameter changes at their offsets, the transport; the helper's
+  answer back -- woken and waited for on a futex: no latency added, the
+  same bits every time offline. Live, a block the plugin misses by its
+  deadline goes without it (an effect's input passed, an instrument
+  silent), the next one doesn't wait for it; a helper that's gone
+  (crashed, killed) leaves the device that way. Its state (VST3's
+  component and controller states) both ways; its values read back as
+  it loads, so only what differs from its own patch is sent (the scan's
+  defaults aren't one), and JUCE's 2080 "MIDI CC" stand-ins (from its
+  IMidiMapping) are never sent as values. `ctui-daw plugins --try NAME`
+  plays one offline: a note or a sweep, its times and levels. In the
+  DAW's chains, with a panel, from d6c.
 - **The Arrangement** (`src/ui/arrange.c`, `src/ui/screen/arranger.c`),
   Ableton's: the tracks down (headers with meters, mute / solo, groups
   folding), time across (a ruler in bars and beats, an adaptive grid
@@ -478,6 +496,8 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
                 the browser's preview
   sampler_device.c  daw.sampler over a keymap
   missing.c     placeholders for plugins a project names (d6 hosts them)
+  bridge.c      a plugin in its own process as a device: the shared
+                block, the handoff (memory and atomics; the host waits)
   stream.c      streaming's slots and rings (the protocol, no I/O)
   capture.c     recording's lanes, rings and marks (the same)
   ring.c        the SPSC ring; seqlock.h the state out
@@ -497,7 +517,10 @@ src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               links); streamer.c (streaming's reader), recorder.c
               (recording's writer), latency.c (the round trip measured);
               vst3_bundle.c (VST3 bundles found, their modules),
-              vst3scan.c (scans run in the helper, cached)
+              vst3scan.c (scans run in the helper, cached), vst3dev.c
+              (a class as a device type), vst3host.c (an instance's
+              helper, block and socket: DAW_HOST's bridge), vst3proto.h
+              (the control socket's messages), futex.h
 src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               (the computer keyboard), layout.c (a chain's panels and
               knobs), arrange.c (the Arrangement: the view, lanes, grid,
@@ -517,7 +540,10 @@ src/vst3/     ctui-daw-vst3, the plugins' process (the only code that
               includes VST3 or loads a plugin): host.c (the host's
               objects: IHostApplication, IBStream, IMessage,
               IAttributeList; UTF-16, class ids), module.c (a module
-              loaded, an instance made and connected), scan.c, main.c
+              loaded, an instance made and connected), scan.c,
+              hosting.c (`host`: one instance on the block, its
+              process thread, the control socket), lists.c (IEventList,
+              IParameterChanges), main.c
 src/main.c    the command line
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens),
               vst3/plugin.c (the suites' VST3: a gain, a sine; its

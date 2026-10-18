@@ -72,6 +72,30 @@ static void params(CTUI_BUF *b, struct Steinberg_Vst_IEditController *ctl) {
   ctui_buf_add(b, "]", 1);
 }
 
+/* the parameters the plugin's IMidiMapping stands controllers for --
+ * JUCE's 16 x 130 "MIDI CC" proxies among them: not knobs, and never a
+ * value to send back (a CC 7 of 0 is silence) -- as [channel, cc, id] */
+static void midi(CTUI_BUF *b, struct Steinberg_Vst_IEditController *ctl) {
+  struct Steinberg_Vst_IMidiMapping *m =
+      daw_vst3_query(ctl, Steinberg_Vst_IMidiMapping_iid);
+  ctui_buf_add(b, "[", 1);
+  for (int ch = 0, first = 1; m && ch < 16; ch++) {
+    for (int cc = 0; cc < Steinberg_Vst_ControllerNumbers_kCountCtrlNumber;
+         cc++) {
+      Steinberg_Vst_ParamID id = 0;
+      if (m->lpVtbl->getMidiControllerAssignment(m, 0, (Steinberg_int16)ch,
+                                                 (Steinberg_Vst_CtrlNumber)cc,
+                                                 &id) == Steinberg_kResultOk) {
+        ctui_buf_printf(b, "%s[%d, %d, %u]", first ? "" : ", ", ch, cc,
+                        (unsigned)id);
+        first = 0;
+      }
+    }
+  }
+  ctui_buf_add(b, "]", 1);
+  daw_vst3_release(m);
+}
+
 static void units(CTUI_BUF *b, struct Steinberg_Vst_IEditController *ctl) {
   struct Steinberg_Vst_IUnitInfo *u =
       daw_vst3_query(ctl, Steinberg_Vst_IUnitInfo_iid);
@@ -129,6 +153,8 @@ static void scan_class(CTUI_BUF *b, const DAW_VST3_MODULE *m,
   params(b, in.ctl);
   ctui_buf_add(b, ", \"units\": ", 11);
   units(b, in.ctl);
+  ctui_buf_add(b, ", \"midi\": ", 10);
+  midi(b, in.ctl);
   ctui_buf_add(b, "}", 1);
   daw_vst3_instance_close(&in);
 }

@@ -1,0 +1,340 @@
+#define _GNU_SOURCE
+
+#include "vst3host.h"
+
+#include <fcntl.h>
+#include <math.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#if defined(__x86_64__) || defined(__i386__)
+#include <immintrin.h>
+#endif
+
+#include "futex.h"
+#include "vst3proto.h"
+
+extern char **environ;
+
+#define OFFLINE_LIMIT_NS 30000000000LL /* a block offline, at most */
+#define SLICE_NS 20000000LL            /* a wait's sleep, at most */
+
+typedef struct {
+  DAW_BRIDGE b; /* first: a DAW_BRIDGE * is one of these */
+  DAW_VST3_HOST *host;
+  size_t size;
+  pid_t pid;
+  int pidfd;
+  int sock;
+} HOSTED;
+
+static int64_t now_ns(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+static int gone(const HOSTED *h) {
+  struct pollfd p = {h->pidfd, POLLIN, 0};
+  return poll(&p, 1, 0) > 0;
+}
+
+static int gone_op(DAW_BRIDGE *b) { return gone((HOSTED *)b); }
+
+static void wake(DAW_BRIDGE *b) { daw_futex_wake(&b->shm->request); }
+
+/* the realtime side's: spun a little (most answers are quick), then
+ * slept on done in slices, the helper looked at between them */
+static int wait_done(DAW_BRIDGE *b, uint32_t seq) {
+  HOSTED *h = (HOSTED *)b;
+  DAW_BRIDGE_SHM *s = b->shm;
+  for (int i = 0; i < 256; i++) {
+    if (atomic_load_explicit(&s->done, memory_order_acquire) == seq) {
+      return 1;
+    }
+#if defined(__x86_64__) || defined(__i386__)
+    _mm_pause();
+#endif
+  }
+  const int64_t start = now_ns();
+  const int64_t limit =
+      h->host->offline
+          ? OFFLINE_LIMIT_NS
+          : (int64_t)(h->host->deadline * 1e9 * s->frames / s->rate);
+  for (;;) {
+    uint32_t d = atomic_load_explicit(&s->done, memory_order_acquire);
+    if (d == seq) {
+      return 1;
+    }
+    const int64_t left = start + limit - now_ns();
+    if (left <= 0) {
+      if (h->host->offline) {
+        kill(h->pid, SIGKILL); /* hung: the render goes on without it */
+        return -1;
+      }
+      return gone(h) ? -1 : 0;
+    }
+    const int64_t nap = left < SLICE_NS ? left : SLICE_NS;
+    struct timespec ts = {(time_t)(nap / 1000000000), (long)(nap % 1000000000)};
+    daw_futex_wait(&s->done, d, &ts);
+    if (atomic_load_explicit(&s->done, memory_order_acquire) != seq &&
+        gone(h)) {
+      return -1;
+    }
+  }
+}
+
+static const DAW_BRIDGE_OPS OPS = {wake, wait_done, gone_op};
+
+/* fds the helper gets placed out of the low numbers it'll have them at,
+ * so a dup2 onto 3 or 4 is never a no-op that leaves close-on-exec */
+static int high_fd(int fd) {
+  if (fd < 0 || fd > 10) {
+    return fd;
+  }
+  int h = fcntl(fd, F_DUPFD_CLOEXEC, 11);
+  close(fd);
+  return h;
+}
+
+static void quit(HOSTED *h) {
+  DAW_BRIDGE_SHM *s = h->b.shm;
+  unsigned ms = h->host->quit_ms ? h->host->quit_ms : 2000;
+  if (s) {
+    atomic_store_explicit(&s->state, DAW_BRIDGE_QUIT, memory_order_release);
+    atomic_fetch_add_explicit(&s->request, 1, memory_order_release);
+    daw_futex_wake(&s->request);
+  }
+  if (h->sock >= 0) {
+    close(h->sock);
+    h->sock = -1;
+  }
+  if (h->pid > 0) {
+    struct pollfd p = {h->pidfd, POLLIN, 0};
+    if (h->pidfd < 0 || poll(&p, 1, (int)ms) <= 0) {
+      kill(h->pid, SIGKILL);
+    }
+    while (waitpid(h->pid, NULL, 0) < 0 && errno == EINTR) {
+    }
+    h->pid = -1;
+  }
+}
+
+static void destroy(HOSTED *h) {
+  quit(h);
+  if (h->pidfd >= 0) {
+    close(h->pidfd);
+  }
+  if (h->b.shm) {
+    munmap(h->b.shm, h->size);
+  }
+  free(h->b.value);
+  free(h->b.dirty);
+  free(h->b.dirty_list);
+  free(h);
+}
+
+/* the helper, on the block (fd 3) and the socket (fd 4); its output
+ * dropped unless $CTUI_DAW_VST3_LOG names a file for it */
+static pid_t spawn(const char *helper, const DAW_BRIDGE_PLUGIN *pl, int mem,
+                   int sock) {
+  posix_spawn_file_actions_t fa;
+  posix_spawn_file_actions_init(&fa);
+  posix_spawn_file_actions_adddup2(&fa, mem, 3);
+  posix_spawn_file_actions_adddup2(&fa, sock, 4);
+  const char *log = getenv("CTUI_DAW_VST3_LOG");
+  posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+  posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO,
+                                   log && *log ? log : "/dev/null",
+                                   O_WRONLY | O_CREAT | O_APPEND, 0644);
+  posix_spawn_file_actions_adddup2(&fa, STDOUT_FILENO, STDERR_FILENO);
+  char *argv[] = {(char *)helper, "host", (char *)pl->bundle, (char *)pl->cid,
+                  NULL};
+  pid_t pid;
+  int rc = posix_spawn(&pid, helper, &fa, NULL, argv, environ);
+  posix_spawn_file_actions_destroy(&fa);
+  return rc == 0 ? pid : -1;
+}
+
+DAW_BRIDGE *daw_vst3_bridge_open(void *user, const DAW_SETUP *s,
+                                 const void *data) {
+  DAW_VST3_HOST *host = user;
+  const DAW_BRIDGE_PLUGIN *pl = s->type ? s->type->plugin : NULL;
+  host->error[0] = 0;
+  if (!pl) {
+    snprintf(host->error, sizeof host->error, "not a bridged type");
+    return NULL;
+  }
+  HOSTED *h = calloc(1, sizeof(*h));
+  if (!h) {
+    return NULL;
+  }
+  h->host = host;
+  h->pid = -1;
+  h->pidfd = -1;
+  h->sock = -1;
+  h->size = daw_bridge_shm_size(s->max_block);
+  int mem = high_fd(memfd_create("ctui-daw-vst3", MFD_CLOEXEC));
+  int sv[2] = {-1, -1};
+  if (mem < 0 || ftruncate(mem, (off_t)h->size) != 0 ||
+      socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0) {
+    snprintf(host->error, sizeof host->error, "no shared block: %s",
+             strerror(errno));
+    if (mem >= 0) {
+      close(mem);
+    }
+    free(h);
+    return NULL;
+  }
+  sv[1] = high_fd(sv[1]);
+  h->sock = sv[0];
+  h->b.shm = mmap(NULL, h->size, PROT_READ | PROT_WRITE, MAP_SHARED, mem, 0);
+  if (h->b.shm == MAP_FAILED) {
+    h->b.shm = NULL;
+    close(mem);
+    close(sv[1]);
+    destroy(h);
+    return NULL;
+  }
+  DAW_BRIDGE_SHM *shm = h->b.shm;
+  shm->magic = DAW_BRIDGE_MAGIC;
+  shm->version = DAW_BRIDGE_VERSION;
+  shm->rate = s->rate;
+  shm->max_block = s->max_block;
+  shm->offline = (uint32_t)host->offline;
+  h->pid = spawn(host->helper, pl, mem, sv[1]);
+  close(mem);
+  close(sv[1]);
+  if (h->pid < 0) {
+    snprintf(host->error, sizeof host->error, "couldn't run %.200s",
+             host->helper);
+    destroy(h);
+    return NULL;
+  }
+  h->pidfd = (int)syscall(SYS_pidfd_open, h->pid, 0);
+  /* loading: until READY or FAILED, the helper ending, or the limit */
+  const int64_t end =
+      now_ns() + (int64_t)(host->start_ms ? host->start_ms : 30000) * 1000000;
+  uint32_t st;
+  while ((st = atomic_load_explicit(&shm->state, memory_order_acquire)) ==
+         DAW_BRIDGE_STARTING) {
+    if (gone(h) || now_ns() >= end) {
+      break;
+    }
+    struct timespec ts = {0, SLICE_NS};
+    daw_futex_wait(&shm->state, DAW_BRIDGE_STARTING, &ts);
+  }
+  if (st != DAW_BRIDGE_READY) {
+    snprintf(host->error, sizeof host->error, "%.100s: %.140s", pl->bundle,
+             st == DAW_BRIDGE_FAILED ? shm->error
+             : gone(h)               ? "its helper ended loading it"
+                                     : "it took too long to load");
+    destroy(h);
+    return NULL;
+  }
+  const uint32_t n = pl->n_params ? pl->n_params : 1;
+  h->b.ops = &OPS;
+  h->b.value = calloc(n, sizeof(float));
+  h->b.dirty = calloc(n, 1);
+  h->b.dirty_list = calloc(n, sizeof(uint32_t));
+  if (!h->b.value || !h->b.dirty || !h->b.dirty_list) {
+    destroy(h);
+    return NULL;
+  }
+  const DAW_BRIDGE_DATA *bd = data;
+  if (bd && bd->state && bd->state_len &&
+      !daw_vst3_bridge_set_state(&h->b, bd->state, bd->state_len)) {
+    snprintf(host->error, sizeof host->error, "%.200s: its state wasn't taken",
+             pl->bundle);
+  }
+  /* what the plugin has now, its patch or the state's: the parameters
+   * the device then sets are sent only where they differ */
+  h->b.known = daw_vst3_bridge_get_params(&h->b, s->type, h->b.value);
+  return &h->b;
+}
+
+void daw_vst3_bridge_close(void *user, DAW_BRIDGE *b) {
+  (void)user;
+  if (b) {
+    destroy((HOSTED *)b);
+  }
+}
+
+/* a request and its reply, 10 s at most */
+static int ask(HOSTED *h, uint32_t kind, const void *d, size_t len,
+               void **reply, uint32_t *rlen) {
+  uint32_t k;
+  return h->sock >= 0 && len <= DAW_VST3_MSG_MAX &&
+         daw_vst3_send(h->sock, kind, d, (uint32_t)len, NULL, 0) &&
+         daw_vst3_recv(h->sock, &k, reply, rlen, 10000) && k == DAW_VST3_REPLY;
+}
+
+int daw_vst3_bridge_get_state(DAW_BRIDGE *b, void **blob, size_t *len) {
+  uint32_t n = 0;
+  *blob = NULL;
+  *len = 0;
+  if (!ask((HOSTED *)b, DAW_VST3_GET_STATE, NULL, 0, blob, &n) || n < 8) {
+    free(*blob);
+    *blob = NULL;
+    return 0;
+  }
+  *len = n;
+  return 1;
+}
+
+int daw_vst3_bridge_set_state(DAW_BRIDGE *b, const void *blob, size_t len) {
+  void *r = NULL;
+  uint32_t n = 0, ok = 0;
+  if (ask((HOSTED *)b, DAW_VST3_SET_STATE, blob, len, &r, &n) &&
+      n == sizeof ok) {
+    memcpy(&ok, r, sizeof ok);
+  }
+  free(r);
+  return ok == 1;
+}
+
+int daw_vst3_bridge_get_params(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
+                               float *plain) {
+  const DAW_BRIDGE_PLUGIN *pl = t->plugin;
+  void *r = NULL;
+  uint32_t n = 0;
+  if (!pl || !ask((HOSTED *)b, DAW_VST3_GET_PARAMS, NULL, 0, &r, &n) ||
+      n % 12) {
+    free(r);
+    return 0;
+  }
+  /* by id: the type's order is the scan's, the reply the plugin's now */
+  for (uint32_t k = 0, i = 0; k < n / 12; k++) {
+    uint32_t id;
+    double v;
+    memcpy(&id, (char *)r + k * 12, 4);
+    memcpy(&v, (char *)r + k * 12 + 4, 8);
+    uint32_t tries = 0;
+    while (tries < pl->n_params && pl->ids[i] != id) {
+      i = (i + 1) % pl->n_params;
+      tries++;
+    }
+    if (tries == pl->n_params) {
+      continue;
+    }
+    v = v < 0 ? 0 : v > 1 ? 1 : v;
+    plain[i] =
+        pl->steps[i] > 0 ? (float)floor(v * pl->steps[i] + 0.5) : (float)v;
+  }
+  free(r);
+  return 1;
+}
+
+int daw_vst3_bridge_pid(const DAW_BRIDGE *b) {
+  return b ? (int)((const HOSTED *)b)->pid : -1;
+}

@@ -3,29 +3,45 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-18, session 24 = ctui-wm session 237)
+## State (2026-10-18, session 25 = ctui-wm session 237)
 
-d5 and refinements round 1 committed; the LFO editor committed (e481ac1).
 d6+'s calls asked (ctui-wm's notes/daw.md "d6+: the calls"): the VST3
 bridge first (isolated, a helper process per instance, Steinberg's C
 API, editors in d6), then Re-Pitch warping (d7), then an FM synth after
-Operator (d8). **d6a committed (4031bc6)**: `vendor/vst3_c_api`, the
-helper `ctui-daw-vst3` (host objects, modules, `scan`), the suites'
-VST3 (tests/vst3/plugin.c), the scans run as children with a silence
-timeout and cached (src/io/vst3scan.c), `ctui-daw plugins`.
+Operator (d8). d6a committed (4031bc6): plugins found and scanned apart.
+**d6b built, not committed**: the bridge -- a class as a run-time device
+type, an instance's helper on a shared block and a control socket, the
+synchronous handoff with a live deadline, crashes / hangs / kills, the
+state both ways, values read back as a plugin loads, `ctui-daw plugins
+--try`.
 
 ## Next
 
-**d6b**, the bridge: a
-shared block per instance and its futexes, the helper hosting one
-instance (setupProcessing, buses, events, parameter queues, the
-process context), the run-time device type (`vst3.<cid>`), the
-deadline and a crashed / late device; render tests against the test
-plugin. Then d6c (the DAW: browser, panel, state, latency), d6d
-(editors), d6e (Surge, LSP, Dexed live).
+The user tries d6b (`ctui-daw plugins --try "Surge XT"`); then **d6c**,
+the DAW: the browser's Plugins (the scan at start, in the background),
+a plugin added to a chain (its values read back into the model -- never
+the scan's defaults), its generic panel (the controller's text both
+ways over the socket, groups by unit), state in projects / presets /
+undo (DAW_BRIDGE_DATA from the project), latency and tail, a crashed
+one shown and restarted from its menu; DAW_HOST's bridge in the
+screen's engine and the export. Then d6d (editors), d6e (Surge, LSP,
+Dexed live; MIDI controllers through IMidiMapping's stand-ins).
 
 ## Open
 
+- The bridge (d6b's leftovers): plugins processed one after another on
+  the realtime thread, each a round trip (~20 us for a cheap one,
+  measured by --try); the controller isn't told the changes the
+  processor gets (VST3 wants the host to keep it in step: d6d, with the
+  editor's edits coming back); outputParameterChanges and output events
+  dropped; a crash is found dead some blocks late live (systemd-coredump
+  holding the process: 9 blocks of 5 ms in the suite), its input passed
+  meanwhile; the helper's process thread asks SCHED_FIFO 70 and goes on
+  without it; buses past DAW_MAX_BUSES or channels past 8 refuse the
+  plugin; a mono bus gets the mean of the stereo one; no
+  setBusArrangements renegotiation once it plays; IComponentHandler's
+  restartComponent ignored (latency changes); process context without
+  the cycle, chords or the system time.
 - VST3 (d6a's leftovers): bundles scanned one after another (LSP's 198
   classes ~17 s the first time, 0.2 s from the cache); the cache holds
   the bundles of the last scan only; a scan doesn't ask a class's

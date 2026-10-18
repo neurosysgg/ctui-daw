@@ -1,0 +1,153 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include "vst3dev.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "engine/bridge.h"
+
+/* the type and everything it points to, freed together */
+typedef struct {
+  DAW_DEVICE_TYPE t; /* first: a type is one of these */
+  DAW_BRIDGE_PLUGIN pl;
+  char *id, *name, *bundle, *cid;
+  DAW_PARAM_INFO *params;
+  char **strings; /* each parameter's name, short name and unit */
+  uint32_t *ids;
+  int32_t *steps;
+  uint8_t *send;
+  DAW_BUS_INFO in[DAW_MAX_BUSES], out[DAW_MAX_BUSES];
+  char *bus_names[2 * DAW_MAX_BUSES];
+} VTYPE;
+
+static uint32_t buses(DAW_BUS_INFO *out, char **names, const DAW_VST3_BUS *b,
+                      uint32_t n) {
+  uint32_t k = 0;
+  for (uint32_t i = 0; i < n && k < DAW_MAX_BUSES; i++) {
+    names[k] = strdup(b[i].name ? b[i].name : "");
+    out[k] = (DAW_BUS_INFO){names[k] ? names[k] : "",
+                            b[i].aux ? DAW_BUS_AUX : DAW_BUS_MAIN, 2,
+                            b[i].active ? DAW_BUS_DEFAULT_ACTIVE : 0};
+    k++;
+  }
+  return k;
+}
+
+DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
+                                   const DAW_VST3_CLASS *c) {
+  if (c->error) {
+    return NULL;
+  }
+  VTYPE *v = calloc(1, sizeof(*v));
+  if (!v) {
+    return NULL;
+  }
+  const uint32_t n = c->n_params;
+  size_t idlen = strlen(DAW_VST3_TYPE_PREFIX) + strlen(c->cid) + 1;
+  v->id = malloc(idlen);
+  v->name = strdup(c->name ? c->name : "");
+  v->bundle = strdup(b->path ? b->path : "");
+  v->cid = strdup(c->cid);
+  v->params = calloc(n ? n : 1, sizeof(*v->params));
+  v->strings = calloc(n ? (size_t)n * 3 : 1, sizeof(*v->strings));
+  v->ids = calloc(n ? n : 1, sizeof(*v->ids));
+  v->steps = calloc(n ? n : 1, sizeof(*v->steps));
+  v->send = calloc(n ? n : 1, 1);
+  if (!v->id || !v->name || !v->bundle || !v->cid || !v->params ||
+      !v->strings || !v->ids || !v->steps || !v->send) {
+    daw_vst3_type_free(&v->t);
+    return NULL;
+  }
+  snprintf(v->id, idlen, "%s%s", DAW_VST3_TYPE_PREFIX, c->cid);
+  v->t.n_params = n; /* what daw_vst3_type_free walks */
+  for (uint32_t i = 0; i < n; i++) {
+    const DAW_VST3_PARAM *q = &c->params[i];
+    DAW_PARAM_INFO *p = &v->params[i];
+    char **s = &v->strings[(size_t)i * 3];
+    s[0] = strdup(q->title ? q->title : "");
+    s[1] = q->short_title && *q->short_title ? strdup(q->short_title) : NULL;
+    s[2] = strdup(q->units ? q->units : "");
+    if (!s[0] || !s[2]) {
+      daw_vst3_type_free(&v->t);
+      return NULL;
+    }
+    p->id = q->id;
+    p->name = s[0];
+    p->short_name = s[1];
+    p->unit = s[2];
+    p->min = 0;
+    if (q->steps <= 0) {
+      p->scale = DAW_SCALE_LINEAR;
+      p->max = 1;
+      p->def = (float)q->def;
+    } else {
+      p->scale = q->steps == 1 ? DAW_SCALE_TOGGLE : DAW_SCALE_INT;
+      p->max = (float)q->steps;
+      p->def = (float)floor(q->def * q->steps + 0.5);
+    }
+    p->flags =
+        (q->flags & DAW_VST3_CAN_AUTOMATE ? DAW_PARAM_AUTOMATE : 0) |
+        (q->flags & (DAW_VST3_HIDDEN | DAW_VST3_READ_ONLY) ? DAW_PARAM_HIDDEN
+                                                           : 0);
+    v->ids[i] = q->id;
+    v->steps[i] = q->steps > 0 ? q->steps : 0;
+    v->send[i] = !(q->flags & DAW_VST3_READ_ONLY);
+    /* a controller's stand-in (JUCE's "MIDI CC" ones): off the panel,
+     * never sent as a value */
+    for (uint32_t k = 0; k < c->n_midi; k++) {
+      if (c->midi[k].id == q->id) {
+        p->flags = DAW_PARAM_HIDDEN;
+        v->send[i] = 0;
+        break;
+      }
+    }
+  }
+  v->pl = (DAW_BRIDGE_PLUGIN){v->bundle, v->cid, n, v->ids, v->steps, v->send};
+  DAW_DEVICE_TYPE *t = &v->t;
+  t->id = v->id;
+  t->name = v->name;
+  t->role = c->instrument ? DAW_ROLE_INSTRUMENT : DAW_ROLE_EFFECT;
+  t->n_params = n;
+  t->params = v->params;
+  t->size = daw_bridge_size;
+  t->init = daw_bridge_init;
+  t->set_param = daw_bridge_set_param;
+  t->process = daw_bridge_process;
+  t->latency = daw_bridge_latency;
+  t->tail = daw_bridge_tail;
+  t->fini = daw_bridge_fini;
+  t->n_inputs = buses(v->in, v->bus_names, c->inputs, c->n_inputs);
+  t->inputs = v->in;
+  t->n_outputs =
+      buses(v->out, v->bus_names + DAW_MAX_BUSES, c->outputs, c->n_outputs);
+  /* none: the default (one main output) */
+  t->outputs = t->n_outputs ? v->out : NULL;
+  t->plugin = &v->pl;
+  return t;
+}
+
+void daw_vst3_type_free(DAW_DEVICE_TYPE *t) {
+  VTYPE *v = (VTYPE *)t;
+  if (!v) {
+    return;
+  }
+  for (uint32_t i = 0; v->strings && i < v->t.n_params * 3; i++) {
+    free(v->strings[i]);
+  }
+  for (size_t i = 0; i < 2 * DAW_MAX_BUSES; i++) {
+    free(v->bus_names[i]);
+  }
+  free(v->strings);
+  free(v->params);
+  free(v->ids);
+  free(v->steps);
+  free(v->send);
+  free(v->id);
+  free(v->name);
+  free(v->bundle);
+  free(v->cid);
+  free(v);
+}

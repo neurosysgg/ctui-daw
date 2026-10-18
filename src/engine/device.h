@@ -195,6 +195,9 @@ typedef struct {
   uint32_t rate;
   uint32_t max_block;          /* frames: process() never gets more */
   const struct DAW_HOST *host; /* NULL: none */
+  /* the type being made (a run-time type's init reads its plugin);
+   * NULL from a caller that doesn't say (a test) */
+  const struct DAW_DEVICE_TYPE *type;
 } DAW_SETUP;
 
 /* a device's own modulation matrix (the synth's: Serum's, Phase
@@ -231,7 +234,7 @@ typedef struct {
   float (*points_at)(const float *params, uint32_t points, double t);
 } DAW_MOD_MATRIX;
 
-typedef struct {
+typedef struct DAW_DEVICE_TYPE {
   const char *id;   /* stable, what a project names: "udsp.svf" */
   const char *name; /* shown */
   DAW_ROLE role;
@@ -270,6 +273,9 @@ typedef struct {
   uint32_t n_outputs;
   /* its modulation matrix, NULL none */
   const DAW_MOD_MATRIX *matrix;
+  /* a run-time type's own: the plugin it bridges (bridge.h's
+   * DAW_BRIDGE_PLUGIN); NULL for the built-ins */
+  const void *plugin;
 } DAW_DEVICE_TYPE;
 
 /* a type's buses, its own or the default ones above */
@@ -283,9 +289,17 @@ const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *t, uint32_t *n);
 #define DAW_CTL_PRESSURE 128
 #define DAW_CTL_BEND 129
 
-/* the built-in devices (devices.c); NULL for an unknown id */
+/* the devices by id (devices.c): the built-ins, then the run-time
+ * types added; NULL for an unknown id */
 const DAW_DEVICE_TYPE *daw_device_type(const char *id);
+/* the built-ins only, in order (what the panel's lists offer) */
 const DAW_DEVICE_TYPE *daw_device_type_at(size_t i);
+/* run-time types (a plugin's, src/io/vst3dev.c), the UI side's: found by
+ * id beside the built-ins until removed. 0 out of memory, or the id
+ * taken */
+int daw_device_type_add(const DAW_DEVICE_TYPE *t);
+void daw_device_type_remove(const DAW_DEVICE_TYPE *t);
+const DAW_DEVICE_TYPE *daw_device_runtime_at(size_t i);
 
 /* the rack kinds' ids. A drum rack is an instrument rack whose chains
  * (pads) each take one note and play it as another (Ableton's receive

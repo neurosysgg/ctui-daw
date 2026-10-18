@@ -12,7 +12,8 @@
  *       "outputs": [...], "events": event input buses,
  *       "params": [{"id", "title", "short", "units", "steps", "default",
  *         "unit", "flags"}],
- *       "units": [{"id", "parent", "name"}]}
+ *       "units": [{"id", "parent", "name"}],
+ *       "midi": [[channel, controller, parameter id], ...]}
  *     -- or {"cid", "name", ..., "error": "why it wouldn't be made"}]}
  *
  * A bundle that won't load: {"ctui-daw-vst3": "scan", "bundle",
@@ -27,6 +28,6 @@
 int daw_vst3_scan(const char *bundle, CTUI_BUF *b,
                   void (*flush)(CTUI_BUF *b, void *ctx), void *ctx);
 
-#define DAW_VST3_SCAN_VERSION 1
+#define DAW_VST3_SCAN_VERSION 2
 
 #endif

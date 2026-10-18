@@ -1,0 +1,54 @@
+#ifndef DAW_VST3HOST_H
+#define DAW_VST3HOST_H
+
+/* The DAW's side of a bridged plugin (engine/bridge.h): DAW_HOST's
+ * bridge_open / bridge_close over ctui-daw-vst3 `host`. An instance gets
+ * a block of its own (a memfd both map), a control socket, and a helper
+ * started on them; its realtime wait spins a little, then sleeps on the
+ * block's futex in slices, a pidfd telling a helper that's gone from one
+ * that's slow. */
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "engine/bridge.h"
+#include "engine/device.h"
+
+typedef struct {
+  char helper[4096]; /* the ctui-daw-vst3 binary */
+  /* an export's, a test's: every block waited for (to a 30 s limit:
+   * past it the helper's taken for hung, and killed), the plugins told
+   * they process offline */
+  int offline;
+  /* live: of a block's own length, what a plugin may take before the
+   * block goes without it (1: all of it) */
+  double deadline;
+  unsigned start_ms; /* loading a plugin, at most; 0: 30 s */
+  unsigned quit_ms;  /* its helper ending once told to; 0: 2 s */
+  /* the last open's failure */
+  char error[256];
+} DAW_VST3_HOST;
+
+/* DAW_HOST's bridge_open / bridge_close, user a DAW_VST3_HOST */
+DAW_BRIDGE *daw_vst3_bridge_open(void *user, const DAW_SETUP *s,
+                                 const void *data);
+void daw_vst3_bridge_close(void *user, DAW_BRIDGE *b);
+
+/* the instance's state as vst3proto.h's blob (malloc'd), or set from
+ * one; the UI side's. 0 if the helper didn't answer (or refused) */
+int daw_vst3_bridge_get_state(DAW_BRIDGE *b, void **blob, size_t *len);
+int daw_vst3_bridge_set_state(DAW_BRIDGE *b, const void *blob, size_t len);
+
+/* the plugin's parameters as its controller has them now -- after it
+ * loaded, after a state -- as plain values into plain (the type's
+ * order, n_params of them; one the plugin didn't report keeps its
+ * value): what a device's model takes, not the scan's defaults (which
+ * aren't a plugin's patch: Surge's and Dexed's are silent). The UI
+ * side's; 0 if the helper didn't answer */
+int daw_vst3_bridge_get_params(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
+                               float *plain);
+
+/* the helper's pid (a test's: kill it), -1 none */
+int daw_vst3_bridge_pid(const DAW_BRIDGE *b);
+
+#endif

@@ -168,7 +168,7 @@ static void test_offline(float *whole, size_t max) {
                   "a head of %d: streamed past it", HEAD);
   DAW_STREAMS *s = daw_streams_new();
   DAW_STREAMER *r = daw_streamer_new(s);
-  DAW_HOST host = {s, daw_streamer_pump_cb, r};
+  DAW_HOST host = {.streams = s, .pump = daw_streamer_pump_cb, .pump_user = r};
   float *streamed = calloc(2 * max, sizeof(float));
   size_t nb = render(b, &host, streamed, max);
   double e = 0.0;
@@ -206,7 +206,7 @@ static void test_loop(const float *whole) {
   DAW_PROJECT *b = song(HEAD);
   DAW_STREAMS *s = daw_streams_new();
   DAW_STREAMER *r = daw_streamer_new(s);
-  DAW_HOST host = {s, NULL, NULL};
+  DAW_HOST host = {.streams = s};
   char err[256];
   DAW_PLAN *pl = daw_plan_build_host(b, NULL, &host, err, sizeof err);
   DAW_TEST_ASSERT(pl && daw_streamer_start(r), "a plan, the reader running");

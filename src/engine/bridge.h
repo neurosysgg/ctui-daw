@@ -1,0 +1,151 @@
+#ifndef DAW_BRIDGE_H
+#define DAW_BRIDGE_H
+
+/* A plugin in a process of its own (ctui-wm's notes/daw.md "d6+: the
+ * calls": isolated, a helper per instance), as a device: what the
+ * engine's side of the bridge is -- memory and atomics, no syscalls. The
+ * host (DAW_HOST's bridge_open, src/io/vst3host.c) starts the helper
+ * (ctui-daw-vst3 host) with the plugin loaded, maps the block they
+ * share and gives the wake and the wait; the device's process() writes a
+ * block into it, wakes the helper and waits for its answer:
+ *
+ *   the DAW                             the helper
+ *   inputs, notes, changes, transport
+ *   request = seq, wake  ------------>  process(ProcessData)
+ *   wait for done == seq  <-----------  outputs; done = seq, wake
+ *   outputs read
+ *
+ * Synchronous (no latency added: Bitwig's way) and the one wait the
+ * realtime side does, bounded live by the bridge's deadline -- a block
+ * the helper misses is the device's input (an effect) or silence (an
+ * instrument), the next block waits for the late answer first -- and
+ * unbounded offline, so a render is the same bits every time. A helper
+ * that's gone (crashed, killed) leaves the device that way for good. */
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "device.h"
+
+#define DAW_BRIDGE_MAGIC 0x33545356u /* "VST3" */
+#define DAW_BRIDGE_VERSION 1
+#define DAW_BRIDGE_NOTES 256    /* note events a block carries */
+#define DAW_BRIDGE_CHANGES 1024 /* parameter changes a block carries */
+#define DAW_BRIDGE_CHANNELS 8   /* a bus's channels the block holds */
+
+typedef enum {
+  DAW_BRIDGE_STARTING, /* the helper loading the plugin */
+  DAW_BRIDGE_READY,    /* the buses below negotiated: blocks may come */
+  DAW_BRIDGE_FAILED,   /* it wouldn't load: error says why */
+  DAW_BRIDGE_QUIT,     /* the DAW's: the helper ends */
+} DAW_BRIDGE_STATE;
+
+/* a parameter change: the plugin's own id, its normalized value */
+typedef struct {
+  uint32_t offset;
+  uint32_t id;
+  double value;
+} DAW_BRIDGE_CHANGE;
+
+/* the shared block, at the start of the mapping, the audio after it */
+typedef struct {
+  uint32_t magic, version;
+  /* the DAW's, before the helper starts */
+  uint32_t rate, max_block;
+  uint32_t offline; /* VST3's kOffline processing: an export, a test */
+  /* the helper's, before READY */
+  _Atomic uint32_t state;
+  uint32_t n_in, n_out; /* audio buses (DAW_MAX_BUSES at most) */
+  uint32_t in_ch[DAW_MAX_BUSES], out_ch[DAW_MAX_BUSES]; /* channels */
+  uint32_t latency, tail; /* frames (tail: DAW_TAIL_FOREVER) */
+  char error[256];
+  /* the handoff: seq numbers, futex words */
+  _Atomic uint32_t request, done;
+  /* a block: the DAW's */
+  uint32_t frames;
+  DAW_TRANSPORT transport;
+  uint32_t in_active[DAW_MAX_BUSES];
+  uint32_t n_notes;
+  DAW_NOTE_AT notes[DAW_BRIDGE_NOTES];
+  uint32_t n_changes;
+  DAW_BRIDGE_CHANGE changes[DAW_BRIDGE_CHANGES];
+  /* the answer: the helper's */
+  uint64_t out_silence[DAW_MAX_BUSES];
+} DAW_BRIDGE_SHM;
+
+/* the bytes a block for max_block frames maps */
+size_t daw_bridge_shm_size(uint32_t max_block);
+/* channel ch of an input / output bus: max_block planar floats */
+float *daw_bridge_in(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch);
+float *daw_bridge_out(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch);
+
+/* --- a bridged plugin as a run-time device type -------------------------- */
+
+/* what a type made from a plugin (src/io/vst3dev.c) carries in its
+ * `plugin`: what the helper loads, and its parameters as the plugin
+ * knows them */
+typedef struct {
+  const char *bundle;  /* the .vst3 */
+  const char *cid;     /* the class, 32 hex digits */
+  uint32_t n_params;   /* the type's */
+  const uint32_t *ids; /* the plugin's id for each */
+  /* VST3's stepCount for each: 0 continuous (the plain value is the
+   * normalized one), n a list or a switch (the plain value k is k / n) */
+  const int32_t *steps;
+  const uint8_t *send; /* 0: read-only, never sent */
+} DAW_BRIDGE_PLUGIN;
+
+/* a bridged device's data (DAW_DEVICE.data, init's): the state its
+ * plugin starts from (io/vst3proto.h's blob: VST3's component and
+ * controller states), NULL / 0 none */
+typedef struct {
+  const void *state;
+  size_t state_len;
+} DAW_BRIDGE_DATA;
+
+typedef struct DAW_BRIDGE DAW_BRIDGE;
+
+typedef struct {
+  /* the helper told a block is there (the realtime side's) */
+  void (*wake)(DAW_BRIDGE *b);
+  /* until done reaches seq, within the deadline: 1 answered, 0 late, -1
+   * the helper's gone (the realtime side's) */
+  int (*wait)(DAW_BRIDGE *b, uint32_t seq);
+  /* whether the helper's gone, at once (a late one's asked each block) */
+  int (*gone)(DAW_BRIDGE *b);
+} DAW_BRIDGE_OPS;
+
+/* an instance's bridge, the host's (bridge_open made it, with the
+ * helper started and READY) */
+struct DAW_BRIDGE {
+  DAW_BRIDGE_SHM *shm;
+  const DAW_BRIDGE_OPS *ops;
+  /* the parameters as the device was last told them (plain), and those
+   * not sent yet (set_param's, a late block's): marked, and listed */
+  float *value;
+  /* value holds what the plugin has (the host read it back when it
+   * started): a set_param equal to it sends nothing */
+  int known;
+  uint8_t *dirty;
+  uint32_t *dirty_list;
+  uint32_t n_dirty;
+  /* the realtime side's */
+  _Atomic uint32_t dead;   /* the helper's gone: silent for good */
+  _Atomic uint32_t late;   /* blocks it missed */
+  _Atomic uint32_t blocks; /* blocks it answered */
+};
+
+/* the device functions a bridged type has (vst3dev.c fills a
+ * DAW_DEVICE_TYPE with them) */
+size_t daw_bridge_size(const DAW_SETUP *s);
+void daw_bridge_init(void *st, const DAW_SETUP *s, const void *data);
+void daw_bridge_set_param(void *st, uint32_t index, float value);
+void daw_bridge_process(void *st, const DAW_PROCESS *p);
+uint32_t daw_bridge_latency(const void *st);
+uint32_t daw_bridge_tail(const void *st);
+void daw_bridge_fini(void *st);
+
+/* an instance's bridge (NULL: it didn't start) */
+DAW_BRIDGE *daw_bridge_of(void *st);
+
+#endif

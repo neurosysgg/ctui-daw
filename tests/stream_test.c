@@ -90,7 +90,7 @@ static void test_offline(float *whole, float *streamed, size_t max) {
                   "a head of %d: streamed past it", HEAD);
   DAW_STREAMS *s = daw_streams_new();
   DAW_STREAMER *r = daw_streamer_new(s);
-  DAW_HOST host = {s, daw_streamer_pump_cb, r};
+  DAW_HOST host = {.streams = s, .pump = daw_streamer_pump_cb, .pump_user = r};
   size_t nb = render(b, &host, streamed, max);
   double e = 0;
   for (size_t i = 0; i < na * 2; i++) {
@@ -129,7 +129,7 @@ static void test_thread(const float *whole) {
   DAW_PROJECT *b = song(HEAD, NULL);
   DAW_STREAMS *s = daw_streams_new();
   DAW_STREAMER *r = daw_streamer_new(s);
-  DAW_HOST host = {s, NULL, NULL};
+  DAW_HOST host = {.streams = s};
   char err[256];
   DAW_PLAN *pl = daw_plan_build_host(b, NULL, &host, err, sizeof err);
   DAW_TEST_ASSERT(pl && daw_streamer_start(r), "a plan and the reader running");
@@ -196,7 +196,7 @@ static void test_refused(void) {
   DAW_TEST_ASSERT(n == DAW_STREAM_SLOTS && atomic_load(&s->refused) == 1,
                   "%d slots, then refused (counted)", DAW_STREAM_SLOTS);
   DAW_PROJECT *b = song(HEAD, NULL);
-  DAW_HOST host = {s, NULL, NULL};
+  DAW_HOST host = {.streams = s};
   static float out[2 * RATE * 8];
   size_t got = render(b, &host, out, RATE * 8);
   DAW_TEST_ASSERT(got > 0 && atomic_load(&s->refused) > 1,

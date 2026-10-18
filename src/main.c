@@ -12,6 +12,8 @@
 #include <unistd.h>
 
 #include "analyze.h"
+#include "engine/bridge.h"
+#include "engine/stream.h"
 #include "engine/engine.h"
 #include "engine/model.h"
 #include "engine/plan.h"
@@ -28,6 +30,8 @@
 #include "io/export.h"
 #include "io/latency.h"
 #include "io/vst3_bundle.h"
+#include "io/vst3dev.h"
+#include "io/vst3host.h"
 #include "io/vst3scan.h"
 #include "io/wav.h"
 #include "ui/screen/screen.h"
@@ -47,6 +51,8 @@ static void usage(void) {
         "       ctui-daw import FILE.dawproject FOLDER\n"
         "       ctui-daw map FILE.sfz|FOLDER\n"
         "       ctui-daw plugins [--rescan]  (the VST3 plugins there are)\n"
+        "       ctui-daw plugins --try NAME|CID  (one played offline: a note\n"
+        "                       or a test signal, its times and levels)\n"
         "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
         "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
         "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
@@ -768,11 +774,117 @@ static int cmd_export(int argc, char **argv) {
   return r < 0 ? 1 : 0;
 }
 
+static double secs(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (double)t.tv_sec + t.tv_nsec / 1e9;
+}
+
+/* a class through the bridge, offline: 2 s of 1024-frame blocks -- an
+ * instrument a C4 for the first second, an effect a sweep at -12 dBFS
+ * -- and what came out */
+static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
+                      const char *helper) {
+  DAW_DEVICE_TYPE *t = daw_vst3_type_new(b, c);
+  if (!t) {
+    fprintf(stderr, "ctui-daw: %s: %s\n", c->name,
+            c->error ? c->error : "out of memory");
+    return 1;
+  }
+  DAW_VST3_HOST vh = {.offline = 1};
+  snprintf(vh.helper, sizeof vh.helper, "%s", helper);
+  DAW_HOST host = {.bridge_open = daw_vst3_bridge_open,
+                   .bridge_close = daw_vst3_bridge_close,
+                   .bridge_user = &vh};
+  const uint32_t rate = 48000, block = 1024, blocks = 2 * rate / block;
+  DAW_SETUP su = {rate, DAW_MAX_BLOCK, &host, t};
+  void *st = calloc(1, t->size(&su));
+  double t0 = secs();
+  t->init(st, &su, NULL);
+  double load = secs() - t0;
+  DAW_BRIDGE *br = daw_bridge_of(st);
+  if (!br) {
+    fprintf(stderr, "ctui-daw: %s: %s\n", c->name, vh.error);
+    free(st);
+    daw_vst3_type_free(t);
+    return 1;
+  }
+  /* its own patch as it loads (ParameterInfo's defaults aren't it),
+   * read back and sent again, every parameter: as a project's device
+   * will be */
+  float *plain = calloc(t->n_params ? t->n_params : 1, sizeof(float));
+  int back = plain && daw_vst3_bridge_get_params(br, t, plain);
+  for (uint32_t i = 0; back && i < t->n_params; i++) {
+    t->set_param(st, i, plain[i]);
+  }
+  free(plain);
+  printf("%s: loaded in %.0f ms; %u in / %u out buses (", c->name,
+         load * 1e3, br->shm->n_in, br->shm->n_out);
+  for (uint32_t k = 0; k < br->shm->n_in; k++) {
+    printf("%s%u", k ? " " : "in ", br->shm->in_ch[k]);
+  }
+  for (uint32_t k = 0; k < br->shm->n_out; k++) {
+    printf("%s%u", k ? " " : (br->shm->n_in ? ", out " : "out "),
+           br->shm->out_ch[k]);
+  }
+  printf(" channels), latency %u, tail %u; %u parameters %s\n",
+         t->latency(st), t->tail(st), t->n_params,
+         back ? "read back and sent" : "not read back");
+  static float io[DAW_MAX_BLOCK * 2];
+  double worst = 0, sum = 0, peak = 0, sq = 0;
+  DAW_TRANSPORT tr = {rate, 1, 0, 0.0, 120.0, 4, 0, 0, 0, 0};
+  double phase = 0;
+  for (uint32_t k = 0; k < blocks; k++) {
+    DAW_NOTE_AT n[1] = {{0, {k == 0 ? 1 : 0, 60, 0.8f}}};
+    uint32_t nn = t->role == DAW_ROLE_INSTRUMENT &&
+                  (k == 0 || k == rate / block);
+    for (uint32_t i = 0; i < block; i++) {
+      /* a sweep 100 Hz .. 10 kHz over the two seconds */
+      double f = 100 * pow(100, (double)(k * block + i) / (blocks * block));
+      phase += 2 * M_PI * f / rate;
+      io[i * 2] = io[i * 2 + 1] =
+          t->role == DAW_ROLE_INSTRUMENT ? 0 : 0.25f * (float)sin(phase);
+    }
+    tr.frame = (int64_t)k * block;
+    tr.beat = tr.frame * 2.0 / rate;
+    DAW_PROCESS p = {io, block, n, nn, NULL, 0, &tr, NULL, 0, NULL, 0};
+    double b0 = secs();
+    t->process(st, &p);
+    double took = secs() - b0;
+    sum += took;
+    worst = took > worst ? took : worst;
+    for (uint32_t i = 0; i < block * 2; i++) {
+      double x = fabs(io[i]);
+      peak = x > peak ? x : peak;
+      sq += x * x;
+    }
+  }
+  printf("  %u blocks of %u: %.3f ms each, %.3f at most (the block is %.1f "
+         "ms); %u late%s\n",
+         blocks, block, sum / blocks * 1e3, worst * 1e3, block * 1e3 / rate,
+         br->late, br->dead ? ", its helper gone" : "");
+  printf("  peak %.1f dBFS, RMS %.1f dBFS\n",
+         peak > 0 ? 20 * log10(peak) : -INFINITY,
+         sq > 0 ? 10 * log10(sq / (blocks * block * 2)) : -INFINITY);
+  void *blob = NULL;
+  size_t len = 0;
+  if (daw_vst3_bridge_get_state(br, &blob, &len)) {
+    printf("  its state: %zu bytes\n", len);
+  }
+  free(blob);
+  t->fini(st);
+  free(st);
+  daw_vst3_type_free(t);
+  return 0;
+}
+
 /* the VST3 plugins found, each bundle scanned by the helper unless the
- * cache has it as it is (--rescan: none from the cache) */
+ * cache has it as it is (--rescan: none from the cache); --try one */
 static int cmd_plugins(int argc, char **argv) {
   int rescan = argc == 1 && strcmp(argv[0], "--rescan") == 0;
-  if (argc > 1 || (argc == 1 && !rescan)) {
+  const char *try = argc == 2 && strcmp(argv[0], "--try") == 0 ? argv[1]
+                                                                : NULL;
+  if ((argc == 1 && !rescan) || (argc == 2 && !try) || argc > 2) {
     usage();
     return 2;
   }
@@ -795,6 +907,25 @@ static int cmd_plugins(int argc, char **argv) {
   uint32_t scanned = 0;
   int ok = daw_vst3_scan_bundles(&p, (const char *const *)bundles, &o,
                                  &scanned);
+  if (try) {
+    int r = 1, found = 0;
+    for (uint32_t i = 0; ok && i < p.n && !found; i++) {
+      for (uint32_t k = 0; k < p.bundles[i].n_classes && !found; k++) {
+        const DAW_VST3_CLASS *c = &p.bundles[i].classes[k];
+        if (strcmp(c->cid, try) == 0 || strcasecmp(c->name, try) == 0) {
+          found = 1;
+          r = try_plugin(&p.bundles[i], c, helper);
+        }
+      }
+    }
+    if (!found) {
+      fprintf(stderr, "ctui-daw: no plugin %s\n", try);
+    }
+    daw_vst3_plugins_free(&p);
+    daw_vst3_list_free(bundles);
+    daw_vst3_list_free(dirs);
+    return r;
+  }
   for (uint32_t i = 0; ok && i < p.n; i++) {
     const DAW_VST3_BUNDLE *b = &p.bundles[i];
     printf("%s%s%s\n", b->path, b->error ? ": " : "",

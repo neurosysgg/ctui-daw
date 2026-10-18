@@ -79,7 +79,7 @@ VST3_SRC = $(filter-out src/vst3/main.c,$(wildcard src/vst3/*.c))
 VST3_OBJ = $(call obj,$(VST3_SRC))
 VST3_CFLAGS = -isystem $(VST3_DIR) $(SCREEN_CFLAGS)
 HELPER_OBJ = $(BUILD)/obj/src/vst3/main.o $(VST3_OBJ) \
-  $(BUILD)/obj/src/io/vst3_bundle.o
+  $(BUILD)/obj/src/io/vst3_bundle.o $(BUILD)/obj/src/engine/bridge.o
 
 all: ctui-daw ctui-daw-vst3
 
@@ -88,11 +88,11 @@ ctui-daw: $(BUILD)/obj/src/main.o $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
 
 ctui-daw-vst3: $(HELPER_OBJ) $(CTUI_LIB)
-	$(CC) $(CFLAGS) -o $@ $^ -ldl
+	$(CC) $(CFLAGS) -o $@ $^ -ldl -pthread
 # the suites' own, built as theirs (SAN, TSAN)
 $(BUILD)/bin/ctui-daw-vst3: $(HELPER_OBJ) $(CTUI_LIB)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $^ -ldl
+	$(CC) $(CFLAGS) -o $@ $^ -ldl -pthread
 
 $(BUILD)/obj/src/vst3/%.o: src/vst3/%.c
 	@mkdir -p $(dir $@)
@@ -159,7 +159,9 @@ $(VST3_BUNDLES): tests/vst3/plugin.c
 	@mkdir -p $(dir $@)
 	$(CC) -std=c11 -Wall -Wextra -O2 -g -fPIC -shared $(VARIANT) \
 	  -isystem $(VST3_DIR) -o $@ $< -lm
-$(BUILD)/test/vst3_test: tests/vst3_test.c tests/daw_test.h tests/rt_guard.c \
+# the suites over the plugin: its bundles and the helper built first
+VST3_SUITES = $(BUILD)/test/vst3_test $(BUILD)/test/bridge_test
+$(VST3_SUITES): $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c \
   $(LIB_OBJ) $(VST3_OBJ) $(UDSP_OBJ) $(CTUI_LIB) $(VST3_BUNDLES) \
   $(BUILD)/bin/ctui-daw-vst3
 	@mkdir -p $(dir $@)

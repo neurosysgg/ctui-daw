@@ -43,6 +43,8 @@ to `daw.fm` (ids 600-703; projects with d8b's FM load as they were):
   drawn, LFO, the Matrix) and the plugins case's load readout. The
   presets rendered to WAVs to listen to (a phrase, then a chord).
 
+The user tried it; committed (a704e17).
+
 ## Session 29: d8's calls; d8a, d8b -- FM after Operator
 
 d7c committed (72010d6): d7 whole. d8's calls (ctui-wm's notes/daw.md

@@ -22,12 +22,12 @@ and an FM view). **d8a and d8b committed**: c-µdsp's
 band-limited tables and FM operator (`wtab.c`) and Operator's envelope
 (`openv.c`; c-µdsp 6d4fdbf, vendored); `daw.fm`, four operators through
 11 algorithms, their waves, envelopes, voices and spread
-(`src/engine/fm.c`).
+(`src/engine/fm.c`). **d8c committed** (a704e17): FM's filter and its
+envelope, the pitch envelope, a per-voice LFO, an eight-row matrix,
+factory presets (`presets/daw.fm/`, the browser's Factory place).
 
 ## Next
 
-The user tries d8c (built, not committed: FM's filter, pitch envelope,
-LFO, matrix, factory presets -- the browser's Factory place); then
 **d8d** -- the panel's groups, the FM view (the algorithm drawn, an
 operator's envelope and partials edited).
 

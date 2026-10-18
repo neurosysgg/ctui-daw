@@ -23,7 +23,8 @@ static void clear(DAW_BROWSER *b) {
   b->n = 0;
 }
 
-static int add(DAW_BROWSER *b, const char *name, DAW_BROWSER_KIND kind) {
+static int add_id(DAW_BROWSER *b, const char *name, DAW_BROWSER_KIND kind,
+                  const char *id) {
   if (b->n == b->cap) {
     size_t c = b->cap ? b->cap * 2 : 64;
     DAW_BROWSER_ENTRY *ne = realloc(b->e, c * sizeof(*ne));
@@ -37,8 +38,80 @@ static int add(DAW_BROWSER *b, const char *name, DAW_BROWSER_KIND kind) {
   if (!d) {
     return 0;
   }
-  b->e[b->n++] = (DAW_BROWSER_ENTRY){d, kind};
+  b->e[b->n++] = (DAW_BROWSER_ENTRY){d, kind, id};
   return 1;
+}
+
+static int add(DAW_BROWSER *b, const char *name, DAW_BROWSER_KIND kind) {
+  return add_id(b, name, kind, NULL);
+}
+
+static int virtual_path(const char *path) {
+  return !strncmp(path, DAW_BROWSER_PLUGINS, strlen(DAW_BROWSER_PLUGINS));
+}
+
+/* a vendor as a folder's name: a slash in it isn't one */
+static void vendor_name(const char *v, char *out, size_t cap) {
+  snprintf(out, cap, "%s", v && v[0] ? v : "Unknown");
+  for (char *c = out; *c; c++) {
+    *c = *c == '/' ? '-' : *c;
+  }
+}
+
+/* the Plugins place's lists: the kinds, a kind's vendors, a vendor's
+ * plugins */
+static void list_plugins(DAW_BROWSER *b, const char *rest) {
+  static const char *const KINDS[] = {"Instruments", "Effects"};
+  char kind[4096] = "", vendor[4096] = "";
+  const char *slash = strchr(rest, '/');
+  if (slash) {
+    snprintf(kind, sizeof kind, "%.*s", (int)(slash - rest), rest);
+    snprintf(vendor, sizeof vendor, "%s", slash + 1);
+  } else {
+    snprintf(kind, sizeof kind, "%s", rest);
+  }
+  int inst = !strcmp(kind, KINDS[0]);
+  for (size_t i = 0; i < b->n_plugins; i++) {
+    const DAW_BROWSER_PLUGIN_INFO *p = &b->plugins[i];
+    char v[256];
+    vendor_name(p->vendor, v, sizeof v);
+    if (!kind[0]) {
+      const char *k = KINDS[p->instrument ? 0 : 1];
+      int seen = 0;
+      for (size_t j = 0; j < b->n; j++) {
+        seen |= !strcmp(b->e[j].name, k);
+      }
+      if (!seen) {
+        add(b, k, DAW_BROWSER_DIR);
+      }
+    } else if (!p->instrument != !inst) {
+      continue;
+    } else if (!vendor[0]) {
+      int seen = 0;
+      for (size_t j = 0; j < b->n; j++) {
+        seen |= !strcmp(b->e[j].name, v);
+      }
+      if (!seen) {
+        add(b, v, DAW_BROWSER_DIR);
+      }
+    } else if (!strcmp(v, vendor)) {
+      add_id(b, p->name, DAW_BROWSER_PLUGIN, p->id);
+    }
+  }
+}
+
+void daw_browser_set_plugins(DAW_BROWSER *b,
+                             const DAW_BROWSER_PLUGIN_INFO *plugins, size_t n) {
+  b->plugins = plugins;
+  b->n_plugins = n;
+  if (virtual_path(b->path)) {
+    char path[4096], at[256] = "";
+    snprintf(path, sizeof path, "%s", b->path);
+    if (b->n && b->cursor < (int)b->n) {
+      snprintf(at, sizeof at, "%s", b->e[b->cursor].name);
+    }
+    daw_browser_open(b, path, at);
+  }
 }
 
 void daw_browser_init(DAW_BROWSER *b) {
@@ -61,7 +134,8 @@ void daw_browser_free(DAW_BROWSER *b) {
 }
 
 int daw_browser_add_place(DAW_BROWSER *b, const char *name, const char *path) {
-  if (b->n_places == DAW_BROWSER_PLACES || !is_dir(path)) {
+  if (b->n_places == DAW_BROWSER_PLACES ||
+      (!is_dir(path) && strcmp(path, DAW_BROWSER_PLUGINS) != 0)) {
     return 0;
   }
   for (int i = 0; i < b->n_places; i++) {
@@ -96,6 +170,22 @@ static int has_ext(const char *name, const char *ext) {
 }
 
 int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select) {
+  if (virtual_path(path)) {
+    char p[4096];
+    snprintf(p, sizeof p, "%s", path); /* path may be b->path */
+    clear(b);
+    snprintf(b->path, sizeof b->path, "%s", p);
+    add(b, "..", DAW_BROWSER_UP);
+    list_plugins(b, p + strlen(DAW_BROWSER_PLUGINS));
+    qsort(b->e, b->n, sizeof(*b->e), by_kind_name);
+    b->cursor = b->scroll = 0;
+    for (size_t i = 0; select && i < b->n; i++) {
+      if (!strcmp(b->e[i].name, select)) {
+        b->cursor = (int)i;
+      }
+    }
+    return 1;
+  }
   if (path[0] && !is_dir(path)) {
     return 0;
   }
@@ -170,7 +260,10 @@ int daw_browser_selected(const DAW_BROWSER *b, char *buf, size_t cap) {
     int i = b->cursor;
     snprintf(buf, cap, "%s", i < b->n_places ? b->place_path[i] : "");
   } else if (e->kind != DAW_BROWSER_UP) {
-    snprintf(buf, cap, "%s/%s", b->path, e->name);
+    /* the Plugins place's top joins without a slash: "vst3:Effects" */
+    const size_t n = strlen(b->path);
+    snprintf(buf, cap, "%s%s%s", b->path, n && b->path[n - 1] == ':' ? "" : "/",
+             e->name);
   }
   return (int)e->kind;
 }
@@ -191,6 +284,14 @@ void daw_browser_up(DAW_BROWSER *b) {
   char parent[4096], from[1024];
   snprintf(parent, sizeof parent, "%s", b->path);
   char *slash = strrchr(parent, '/');
+  if (!slash && virtual_path(parent)) {
+    /* "vst3:Effects" up: the Plugins place's top */
+    char *colon = strchr(parent, ':');
+    snprintf(from, sizeof from, "%s", colon + 1);
+    colon[1] = '\0';
+    daw_browser_open(b, parent, from);
+    return;
+  }
   if (!slash) {
     daw_browser_open(b, "", NULL);
     return;
@@ -222,6 +323,7 @@ int daw_browser_enter(DAW_BROWSER *b, char *buf, size_t cap) {
   case DAW_BROWSER_SFZ:
   case DAW_BROWSER_PRESET:
   case DAW_BROWSER_PROJECT:
+  case DAW_BROWSER_PLUGIN:
     return 0;
   default:
     return -1;

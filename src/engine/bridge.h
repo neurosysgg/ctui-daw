@@ -95,12 +95,16 @@ typedef struct {
   const uint8_t *send; /* 0: read-only, never sent */
 } DAW_BRIDGE_PLUGIN;
 
-/* a bridged device's data (DAW_DEVICE.data, init's): the state its
- * plugin starts from (io/vst3proto.h's blob: VST3's component and
- * controller states), NULL / 0 none */
+/* a bridged device's data (DAW_DEVICE.data, init's; the project's,
+ * model.h's daw_bridge_data_add): the state its plugin starts from
+ * (io/vst3proto.h's blob: VST3's component and controller states), NULL
+ * / 0 none; fresh while the device's values are still the plugin's own
+ * to read back (a plugin just added: the scan's defaults aren't its
+ * patch) -- its instance takes no set_param then */
 typedef struct {
-  const void *state;
+  void *state;
   size_t state_len;
+  int fresh;
 } DAW_BRIDGE_DATA;
 
 typedef struct DAW_BRIDGE DAW_BRIDGE;

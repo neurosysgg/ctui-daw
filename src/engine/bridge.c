@@ -33,6 +33,7 @@ typedef struct {
   DAW_ROLE role;
   uint32_t seq;
   int waiting;       /* a block went late: its answer comes first */
+  int keep;          /* the plugin's own values stand: set_param ignored */
   uint8_t held[128]; /* the notes on, as the DAW plays them */
   uint8_t sent[128]; /* as the plugin was told */
 } DEV;
@@ -49,6 +50,7 @@ void daw_bridge_init(void *st, const DAW_SETUP *s, const void *data) {
   d->host = s->host;
   d->plugin = s->type ? s->type->plugin : NULL;
   d->role = s->type ? s->type->role : DAW_ROLE_EFFECT;
+  d->keep = data && ((const DAW_BRIDGE_DATA *)data)->fresh;
   if (d->plugin && s->host && s->host->bridge_open) {
     d->b = s->host->bridge_open(s->host->bridge_user, s, data);
   }
@@ -66,7 +68,7 @@ static void mark(DAW_BRIDGE *b, uint32_t index) {
 
 void daw_bridge_set_param(void *st, uint32_t index, float value) {
   DEV *d = st;
-  if (d->b && d->plugin && index < d->plugin->n_params &&
+  if (d->b && d->plugin && index < d->plugin->n_params && !d->keep &&
       (!d->b->known || d->b->value[index] != value)) {
     d->b->value[index] = value;
     if (d->plugin->send[index]) {

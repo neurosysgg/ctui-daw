@@ -139,9 +139,9 @@ static void start(SCREEN *s) {
   s->ex.host = (DAW_HOST){.streams = s->ex.streams,
                           .pump = s->ex.streamer ? daw_streamer_pump_cb : NULL,
                           .pump_user = s->ex.streamer};
+  daw_plugins_bridge(&s->ex.host, 1); /* plugins offline: every block */
   char err[512];
-  s->ex.x = daw_export_open(s->p, &set, s->ex.streamer ? &s->ex.host : NULL,
-                            err, sizeof err);
+  s->ex.x = daw_export_open(s->p, &set, &s->ex.host, err, sizeof err);
   if (!s->ex.x) {
     stop(s);
     snprintf(s->msg, sizeof s->msg, "Export: %.600s", err);

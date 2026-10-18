@@ -19,12 +19,26 @@ typedef enum {
   DAW_BROWSER_SFZ,
   DAW_BROWSER_PRESET,  /* a .json: a device's preset (import/preset.h) */
   DAW_BROWSER_PROJECT, /* a .dawproject: imported as a new project (d3e) */
+  DAW_BROWSER_PLUGIN,  /* a VST3 plugin (d6c): its id the entry's */
 } DAW_BROWSER_KIND;
 
 typedef struct {
   char *name; /* shown; a place's its own name */
   DAW_BROWSER_KIND kind;
+  const char *id; /* a plugin's (DAW_BROWSER_PLUGIN): its class id */
 } DAW_BROWSER_ENTRY;
+
+/* the plugins the Plugins place lists (the user's call, d6c: Ableton's
+ * Plug-Ins -- Instruments / Effects, the vendor, the plugin), the
+ * caller's (io/plugins.c's list, as the screen hands it over) */
+typedef struct {
+  const char *name, *vendor, *id;
+  int instrument;
+} DAW_BROWSER_PLUGIN_INFO;
+
+/* the Plugins place's path: not a folder, the plugins listed under it as
+ * "vst3:Instruments/VENDOR" */
+#define DAW_BROWSER_PLUGINS "vst3:"
 
 typedef struct {
   char path[4096]; /* the folder listed; "" the places */
@@ -34,14 +48,22 @@ typedef struct {
   int n_places;
   char place_name[DAW_BROWSER_PLACES][64];
   char place_path[DAW_BROWSER_PLACES][1024];
+  const DAW_BROWSER_PLUGIN_INFO *plugins;
+  size_t n_plugins;
 } DAW_BROWSER;
 
 /* at the places: home (and ~/Music when there is one) */
 void daw_browser_init(DAW_BROWSER *b);
 void daw_browser_free(DAW_BROWSER *b);
 
-/* a place more (a config's); 0 when full or path isn't a folder */
+/* a place more (a config's); 0 when full or path isn't a folder (or
+ * DAW_BROWSER_PLUGINS) */
 int daw_browser_add_place(DAW_BROWSER *b, const char *name, const char *path);
+
+/* the plugins the Plugins place shows (kept, not copied); a list under
+ * it shown again from them */
+void daw_browser_set_plugins(DAW_BROWSER *b,
+                             const DAW_BROWSER_PLUGIN_INFO *plugins, size_t n);
 
 /* path listed ("" the places), the cursor on its first entry -- or on
  * select's name when it's there (coming back up); 0 if it won't open */

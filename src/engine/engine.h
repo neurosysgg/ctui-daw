@@ -68,6 +68,9 @@ void daw_engine_free(DAW_ENGINE *e);
  * It outlives the engine. */
 struct DAW_HOST;
 void daw_engine_set_host(DAW_ENGINE *e, const struct DAW_HOST *host);
+/* the plan of the last song installed (the UI side's: its instances'
+ * states, daw_plan_state; its shadow values), NULL before the first */
+struct DAW_PLAN *daw_engine_plan(DAW_ENGINE *e);
 
 /* the project as the song to play next; 0 with the reason in err (a
  * rate other than the engine's, out of memory, the ring full) */

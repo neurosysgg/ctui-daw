@@ -160,7 +160,8 @@ $(VST3_BUNDLES): tests/vst3/plugin.c
 	$(CC) -std=c11 -Wall -Wextra -O2 -g -fPIC -shared $(VARIANT) \
 	  -isystem $(VST3_DIR) -o $@ $< -lm
 # the suites over the plugin: its bundles and the helper built first
-VST3_SUITES = $(BUILD)/test/vst3_test $(BUILD)/test/bridge_test
+VST3_SUITES = $(BUILD)/test/vst3_test $(BUILD)/test/bridge_test \
+  $(BUILD)/test/plugins_test
 $(VST3_SUITES): $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c \
   $(LIB_OBJ) $(VST3_OBJ) $(UDSP_OBJ) $(CTUI_LIB) $(VST3_BUNDLES) \
   $(BUILD)/bin/ctui-daw-vst3

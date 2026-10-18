@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "bridge.h"
 #include "device.h"
 #include "tempo.h"
 
@@ -360,6 +361,9 @@ typedef struct {
   size_t n_learn, cap_learn;
   DAW_PLUGIN **plugins;
   size_t n_plugins;
+  /* the bridged devices' data (bridge.h: a VST3 plugin's state) */
+  DAW_BRIDGE_DATA **bridges;
+  size_t n_bridges;
   DAW_MARKER *markers; /* by tick */
   size_t n_markers, cap_markers;
 } DAW_PROJECT;
@@ -494,6 +498,11 @@ DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,
  * as ""; no state); NULL out of memory */
 DAW_PLUGIN *daw_plugin_add(DAW_PROJECT *p, const char *format, const char *name,
                            const char *vendor, const char *id);
+/* a bridged device's data in the project: a copy of the state (NULL:
+ * none -- fresh, its values the plugin's own to read back); NULL out of
+ * memory */
+DAW_BRIDGE_DATA *daw_bridge_data_add(DAW_PROJECT *p, const void *state,
+                                     size_t len);
 /* a marker at tick, kept in order (after any already there); 0 out of
  * memory */
 int daw_marker_add(DAW_PROJECT *p, int64_t tick, const char *name);

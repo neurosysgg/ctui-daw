@@ -49,7 +49,7 @@ static void hosts(void) {
 
 static void test_types(void) {
   const char *bundles[] = {TEST_BUNDLE, NULL};
-  DAW_VST3_SCAN_OPTS o = {VST3_HELPER, NULL, 5000};
+  DAW_VST3_SCAN_OPTS o = {VST3_HELPER, NULL, 5000, 0};
   daw_vst3_scan_bundles(&plugins, bundles, &o, NULL);
   const DAW_VST3_BUNDLE *b = NULL;
   const DAW_VST3_CLASS *g = daw_vst3_class(&plugins, GAIN_CID, &b);
@@ -192,7 +192,7 @@ static void test_gain(void) {
     v[0] = 0.125; /* x0.25 */
     v[1] = 0;
     memcpy((char *)blob + 4, v, 16);
-    DAW_BRIDGE_DATA d = {blob, len};
+    DAW_BRIDGE_DATA d = {blob, len, 0};
     st = inst(gain_t, &offline, &d, 0);
     memcpy(io, in, sizeof io);
     run(gain_t, st, io, FRAMES, NULL, 0, NULL, 0);

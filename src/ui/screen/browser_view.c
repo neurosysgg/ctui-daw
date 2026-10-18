@@ -38,18 +38,19 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
   daw_screen_put_cut(s, c, 2, 1, where, BROWSER_W - 2, &s->dim);
   int n = daw_screen_browser_rows(rows);
   daw_browser_move(b, 0, n);
-  static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ ", "◆ ", "▣ "};
+  static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ",
+                                     "♪ ", "◆ ", "▣ ", "◇ "};
   for (int i = 0; i < n && b->scroll + i < (int)b->n; i++) {
     const DAW_BROWSER_ENTRY *e = &b->e[b->scroll + i];
     int cur = b->scroll + i == b->cursor;
-    const CTUI_CELL *st = cur && s->br_focus             ? &s->sel
-                          : cur                          ? &s->accent
-                          : e->kind == DAW_BROWSER_AUDIO ? &s->text
-                          : e->kind == DAW_BROWSER_SFZ ||
-                                  e->kind == DAW_BROWSER_PRESET ||
-                                  e->kind == DAW_BROWSER_PROJECT
-                              ? &s->accent
-                              : &s->text;
+    const CTUI_CELL *st =
+        cur && s->br_focus             ? &s->sel
+        : cur                          ? &s->accent
+        : e->kind == DAW_BROWSER_AUDIO ? &s->text
+        : e->kind == DAW_BROWSER_SFZ || e->kind == DAW_BROWSER_PRESET ||
+                e->kind == DAW_BROWSER_PROJECT || e->kind == DAW_BROWSER_PLUGIN
+            ? &s->accent
+            : &s->text;
     if (cur && s->br_focus) {
       daw_screen_fill(s, c, 3 + i, 0, BROWSER_W, " ", st);
     }
@@ -284,9 +285,106 @@ static int load_clip(SCREEN *s, const char *path) {
 }
 
 /* the browser's Enter on a file, shift+Enter on a folder */
+/* a plugin from the Plugins place (d6c): an effect after the focused
+ * device (else at the selected track's end), an instrument on a track
+ * of its own. Its values are read back once the plan has made it
+ * (daw_plugins_adopt, in the reinstall): the scan's defaults aren't its
+ * patch */
+static void load_plugin(SCREEN *s, const char *cid, const char *name) {
+  char id[64];
+  snprintf(id, sizeof id, "%s%s", DAW_VST3_TYPE_PREFIX, cid);
+  const DAW_DEVICE_TYPE *t = daw_device_type(id);
+  if (!t) {
+    snprintf(s->msg, sizeof s->msg, "%s: not known (yet)", name);
+    return;
+  }
+  char label[320];
+  snprintf(label, sizeof label, "Add %s", name);
+  daw_screen_edit(s, label);
+  DAW_DEVICE *f = daw_screen_focused(s), *d = NULL;
+  DAW_TRACK *tr = daw_screen_track(s);
+  DAW_TRACK *nt = NULL;
+  size_t at = 0;
+  int owner;
+  if (t->role == DAW_ROLE_EFFECT && (f || tr)) {
+    DAW_CHAIN *c = f ? daw_project_find(s->p, f, &at, &owner) : &tr->chain;
+    at = f ? at + 1 : c->n_devices;
+    d = daw_chain_insert(c, at, id);
+    d = d && daw_edit_inserted(s->h, c, at) ? d : NULL;
+  } else if (t->role == DAW_ROLE_INSTRUMENT) {
+    int reused;
+    nt = add_track(s, name, &reused);
+    d = nt ? daw_chain_insert(&nt->chain, 0, id) : NULL;
+    d = d && loaded(s, nt, reused) ? d : NULL;
+  }
+  DAW_BRIDGE_DATA *bd = d ? daw_bridge_data_add(s->p, NULL, 0) : NULL;
+  if (!bd) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "%s",
+             d || t->role == DAW_ROLE_INSTRUMENT ? "Out of memory."
+                                                 : "No track to put it on.");
+    return;
+  }
+  d->data = bd;
+  daw_screen_done(s);
+  s->focus_dev = d->id;
+  if (nt) {
+    took(s, nt);
+  } else {
+    daw_screen_reinstall(s);
+  }
+  const DAW_PLAN *pl = daw_engine_plan(s->e);
+  const void *st = pl ? daw_plan_state(pl, d->id) : NULL;
+  if (st && daw_bridge_of((void *)st)) {
+    snprintf(s->msg, sizeof s->msg, "%s: %u parameters", name, t->n_params);
+  } else {
+    snprintf(s->msg, sizeof s->msg, "%s",
+             daw_plugins_error(0)[0] ? daw_plugins_error(0)
+                                     : "It didn't load.");
+  }
+}
+
+void daw_screen_plugins(SCREEN *s) {
+  const DAW_VST3_PLUGINS *l = daw_plugins_list();
+  size_t n = 0;
+  for (uint32_t i = 0; i < l->n; i++) {
+    n += l->bundles[i].n_classes;
+  }
+  DAW_BROWSER_PLUGIN_INFO *info = calloc(n ? n : 1, sizeof(*info));
+  if (!info) {
+    return;
+  }
+  n = 0;
+  for (uint32_t i = 0; i < l->n; i++) {
+    const DAW_VST3_BUNDLE *b = &l->bundles[i];
+    for (uint32_t k = 0; k < b->n_classes; k++) {
+      const DAW_VST3_CLASS *c = &b->classes[k];
+      if (!c->error) {
+        info[n++] = (DAW_BROWSER_PLUGIN_INFO){
+            c->name, c->vendor && c->vendor[0] ? c->vendor : b->vendor, c->cid,
+            c->instrument};
+      }
+    }
+  }
+  if (n) {
+    daw_browser_add_place(&s->br, "Plugins", DAW_BROWSER_PLUGINS);
+  }
+  daw_browser_set_plugins(&s->br, info, n);
+  free(s->plugin_info);
+  s->plugin_info = info;
+  s->n_plugin_info = n;
+}
+
 void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   char err[512];
   size_t len = strlen(path);
+  if (!strncmp(path, DAW_BROWSER_PLUGINS, strlen(DAW_BROWSER_PLUGINS))) {
+    const DAW_BROWSER_ENTRY *e = s->br.n ? &s->br.e[s->br.cursor] : NULL;
+    if (e && e->kind == DAW_BROWSER_PLUGIN) {
+      load_plugin(s, e->id, e->name);
+    }
+    return;
+  }
   if (folder) {
     DAW_FOLDER f;
     if (!daw_folder_load(s->p, path, DAW_SAMPLE_HEAD, &f, err, sizeof err)) {

@@ -175,6 +175,10 @@ DAW_ENGINE *daw_engine_new(uint32_t rate) {
   return e;
 }
 
+DAW_PLAN *daw_engine_plan(DAW_ENGINE *e) {
+  return e->latest ? e->latest->plan : NULL;
+}
+
 void daw_engine_set_host(DAW_ENGINE *e, const struct DAW_HOST *host) {
   e->host = host;
 }

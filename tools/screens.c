@@ -363,6 +363,22 @@ static const CTUI_HARNESS_STEP lfo_steps[] = {
     /* 5: a square instead; undone; Esc: the devices, the view drawn */
     K("5"), D, K("\x1a"), D, K(CTUI_HK_ESC), D, BYE};
 
+/* the Plugins place (d6c1): the suites' VST3 alone in the sandbox's
+ * plugins (scanned behind as the screen starts); its sine onto a track
+ * of its own, its gain after it */
+static const CTUI_HARNESS_STEP plugins_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q, K("\x02"), CTUI_HS_UNTIL("Plugins"),
+    K(CTUI_HK_END), K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Instruments"), D,
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("ctui-daw tests"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("Test Sine"), K(CTUI_HK_DOWN), D, K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("3 parameters"), D,
+    /* the effects: the gain after the sine */
+    K(CTUI_HK_LEFT), K(CTUI_HK_LEFT), K(CTUI_HK_UP), K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("ctui-daw tests"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("Test Gain"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("5 parameters"), D, K(CTUI_HK_ESC), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -385,7 +401,8 @@ static const struct {
              {"automation", automation_steps, 1, 40, 110},
              {"export", export_steps, 1, 40, 110},
              {"modulation", modulation_steps, 0, 40, 200},
-             {"lfo", lfo_steps, 0, 40, 200}};
+             {"lfo", lfo_steps, 0, 40, 200},
+             {"plugins", plugins_steps, 0, 34, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {
@@ -558,6 +575,25 @@ static int sandbox(const char *sb, int song) {
   return song ? put_song(file, path) : 0;
 }
 
+/* the sandbox's plugins: an empty folder, or the suites' VST3 linked in
+ * (build/test/vst3's, as `make test` builds it) */
+static int vst3_dir(const char *sb, int with) {
+  char path[4096], to[4096];
+  snprintf(path, sizeof path, "%s/vst3", sb);
+  if (mkdir(path, 0755) != 0) {
+    return -1;
+  }
+  if (!with) {
+    return 0;
+  }
+  if (!realpath("build/test/vst3/ctui-daw-test.vst3", to)) {
+    fprintf(stderr, "plugins: no build/test/vst3 (make test first)\n");
+    return -1;
+  }
+  snprintf(path, sizeof path, "%s/vst3/ctui-daw-test.vst3", sb);
+  return symlink(to, path);
+}
+
 /* data with every sb replaced by SANDBOX, written to f */
 static void put_masked(FILE *f, const char *data, size_t n, const char *sb) {
   size_t mlen = strlen(sb);
@@ -582,10 +618,12 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
     return -1;
   }
   int ret = -1;
-  char home[64], runtime[64];
+  char home[64], runtime[64], vst3[80];
   snprintf(home, sizeof home, "HOME=%s/home", sb);
   snprintf(runtime, sizeof runtime, "XDG_RUNTIME_DIR=%s", sb);
-  const char *const env[] = {home, runtime, "TERM=xterm-256color",
+  /* the plugins: the sandbox's own folder, never the system's */
+  snprintf(vst3, sizeof vst3, "VST3_PATH=%s/vst3", sb);
+  const char *const env[] = {home, runtime, vst3, "TERM=xterm-256color",
                              "COLORTERM=truecolor", NULL};
   static const char *const unset[] = {"KITTY_WINDOW_ID",
                                       "PIPEWIRE_REMOTE",
@@ -602,7 +640,8 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
       bin,       song, NULL};
   const char *const without[] = {
       "/bin/sh", "-c", "exec \"$0\" --driver null 2>/dev/null", bin, NULL};
-  if (sandbox(sb, cases[c].steps == import_steps) != 0) {
+  if (sandbox(sb, cases[c].steps == import_steps) != 0 ||
+      vst3_dir(sb, cases[c].steps == plugins_steps) != 0) {
     fprintf(stderr, "%s: its sandbox failed\n", cases[c].name);
     goto done;
   }

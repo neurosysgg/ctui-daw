@@ -591,6 +591,65 @@ static void touch(const char *dir, const char *name) {
   }
 }
 
+/* the Plugins place: kinds, vendors, plugins, a plugin's id; up the
+ * same way back */
+static void test_browser_plugins(void) {
+  static const DAW_BROWSER_PLUGIN_INFO P[] = {
+      {"Surge XT", "Surge Synth Team", "AAA", 1},
+      {"Surge XT Effects", "Surge Synth Team", "BBB", 0},
+      {"Dexed", "Digital Suburban", "CCC", 1},
+      {"Odd", "A/B", "DDD", 0},
+  };
+  DAW_BROWSER b;
+  memset(&b, 0, sizeof b);
+  daw_browser_open(&b, "", NULL);
+  DAW_TEST_ASSERT(daw_browser_add_place(&b, "Plugins", DAW_BROWSER_PLUGINS),
+                  "the Plugins place: not a folder, a place all the same");
+  daw_browser_set_plugins(&b, P, 4);
+  char buf[4096];
+  daw_browser_enter(&b, buf, sizeof buf);
+  DAW_TEST_ASSERT(b.n == 3 && b.e[0].kind == DAW_BROWSER_UP &&
+                      !strcmp(b.e[1].name, "Effects") &&
+                      !strcmp(b.e[2].name, "Instruments"),
+                  "its top: Effects, Instruments");
+  daw_browser_move(&b, 2, 10);
+  daw_browser_enter(&b, buf, sizeof buf);
+  DAW_TEST_ASSERT(!strcmp(b.path, "vst3:Instruments") && b.n == 3 &&
+                      !strcmp(b.e[1].name, "Digital Suburban") &&
+                      !strcmp(b.e[2].name, "Surge Synth Team"),
+                  "the instruments' vendors (%s)", b.path);
+  daw_browser_move(&b, 2, 10);
+  daw_browser_enter(&b, buf, sizeof buf);
+  DAW_TEST_ASSERT(b.n == 2 && b.e[1].kind == DAW_BROWSER_PLUGIN &&
+                      !strcmp(b.e[1].name, "Surge XT") &&
+                      !strcmp(b.e[1].id, "AAA"),
+                  "a vendor's instruments, their ids");
+  daw_browser_move(&b, 1, 10);
+  int k = daw_browser_enter(&b, buf, sizeof buf);
+  DAW_TEST_ASSERT(k == 0 &&
+                      !strcmp(buf, "vst3:Instruments/Surge Synth Team/"
+                                   "Surge XT"),
+                  "Enter on one: the caller's (%s)", buf);
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(!strcmp(b.path, "vst3:Instruments") &&
+                      !strcmp(b.e[b.cursor].name, "Surge Synth Team"),
+                  "up: the vendors, on the one it came from");
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(!strcmp(b.path, "vst3:") &&
+                      !strcmp(b.e[b.cursor].name, "Instruments"),
+                  "up: the top, on the kind");
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(b.path[0] == 0 && !strcmp(b.e[b.cursor].name, "Plugins"),
+                  "up: the places, on Plugins");
+  daw_browser_open(&b, "vst3:Effects", NULL);
+  DAW_TEST_ASSERT(b.n == 3 && !strcmp(b.e[1].name, "A-B"),
+                  "a vendor with a slash: a folder's name all the same");
+  daw_browser_set_plugins(&b, P, 2);
+  DAW_TEST_ASSERT(b.n == 2 && !strcmp(b.e[1].name, "Surge Synth Team"),
+                  "the list replaced: shown again from it");
+  daw_browser_free(&b);
+}
+
 static void test_browser(void) {
   char dir[] = "/tmp/daw-browse-XXXXXX";
   if (!mkdtemp(dir)) {
@@ -1178,6 +1237,7 @@ int main(void) {
   test_knob_moves();
   test_help();
   test_browser();
+  test_browser_plugins();
   test_editing();
   test_pads();
   test_mapping();

@@ -4,6 +4,45 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 26 (2026-10-18) [ctui-wm 237]: d6c's calls; d6c1, plugins in the DAW
+
+d6b committed (36fd404). d6c's calls (ctui-wm's notes/daw.md "d6c: the
+calls"): Ableton's Configure plus a searchable list for the panel; the
+cache now, the rest scanned behind; a Plugins place by vendor;
+`.dawproject`'s VST3s loaded. d6c split in four; d6c1:
+
+- **The run's plugins** (`io/plugins.c`): `daw_plugins_init` before any
+  project loads (main.c, every command but `plugins`) registers the
+  cache's classes as types without running the helper (the scan's new
+  `cache_only`); the screen starts `daw_plugins_rescan` -- a thread
+  running the full scan -- and its tick's `daw_plugins_poll` adds what
+  it found. The hosts: `daw_plugins_bridge` fills a DAW_HOST's bridge,
+  live (a block's length) or offline; the screen's engine, the export
+  view, `render`, `export` and `play` all have it now.
+- **A plugin added fresh** (`DAW_BRIDGE_DATA.fresh`, the project's,
+  `daw_bridge_data_add`): its instance takes no set_param (the plan's
+  model values are the scan's defaults), and after the reinstall
+  `daw_plugins_adopt` reads its values and state back from the instance
+  the plan made (`daw_engine_plan`, `daw_plan_state`) into the model,
+  the plan's shadow set so nothing's queued again.
+- **The Plugins place** (`ui/browser.c`): a virtual `vst3:` path --
+  Instruments / Effects, the vendor (a slash in one made a dash), the
+  plugins, each entry with its class id; `daw_browser_set_plugins` from
+  the screen's list (rebuilt when the scan behind finishes).
+  `browser_view.c`'s `load_plugin`: an effect after the focused device
+  (else at the track's end), an instrument on a track of its own (the
+  empty selected one reused), an undo step; the status line says how
+  many parameters, or why it didn't load.
+- **Screens**: every case gets `VST3_PATH` at its sandbox (otherwise
+  each would scan the system's plugins behind); a "plugins" case with
+  the suites' VST3: the place, the sine onto a track, the gain after
+  it. The other cases as HEAD's.
+- **Checked**: plugins_test (9: the first start, the scan behind, the
+  next start from the cache with no helper, a fresh device adopted --
+  its own 0.5 over the model's 0.125 -- and rendered at its own level),
+  ui_test (389: the Plugins place); all 31 suites, SAN, TSAN, clang,
+  AVX2, boundary.
+
 ## Session 25 (2026-10-18) [ctui-wm 237]: d6b, the bridge
 
 d6a committed (4031bc6). d6b, a plugin played through a process of its

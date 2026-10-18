@@ -3,32 +3,36 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-18, session 25 = ctui-wm session 237)
+## State (2026-10-18, session 26 = ctui-wm session 237)
 
-d6+'s calls asked (ctui-wm's notes/daw.md "d6+: the calls"): the VST3
-bridge first (isolated, a helper process per instance, Steinberg's C
-API, editors in d6), then Re-Pitch warping (d7), then an FM synth after
-Operator (d8). d6a committed (4031bc6): plugins found and scanned apart.
-**d6b committed (36fd404)**: the bridge -- a class as a run-time device
-type, an instance's helper on a shared block and a control socket, the
-synchronous handoff with a live deadline, crashes / hangs / kills, the
-state both ways, values read back as a plugin loads, `ctui-daw plugins
---try`.
+d6a and d6b committed (4031bc6, 36fd404): plugins found, scanned apart,
+played through a helper per instance. d6c's calls asked (ctui-wm's
+notes/daw.md "d6c: the calls": Ableton's Configure plus a list; the
+cache now, the rest behind; a Plugins place by vendor; `.dawproject`'s
+VST3s loaded). **d6c1 built, not committed**: plugins in the DAW --
+the run's registry (io/plugins.c), the browser's Plugins place, a
+plugin added to a track, its values read back (adopted), the bridge in
+the live engine, the export and the command line.
 
 ## Next
 
-**d6c**,
-the DAW: the browser's Plugins (the scan at start, in the background),
-a plugin added to a chain (its values read back into the model -- never
-the scan's defaults), its generic panel (the controller's text both
-ways over the socket, groups by unit), state in projects / presets /
-undo (DAW_BRIDGE_DATA from the project), latency and tail, a crashed
-one shown and restarted from its menu; DAW_HOST's bridge in the
-screen's engine and the export. Then d6d (editors), d6e (Surge, LSP,
-Dexed live; MIDI controllers through IMidiMapping's stand-ins).
+The user tries d6c1 (ctrl+B, Plugins); then **d6c2**, the panel:
+Ableton's Configure (the picked parameters as knobs, all of them for 32
+or fewer) and a searchable list grouped by the plugin's units, the
+plugin's own text both ways over the socket. Then d6c3 (state in
+projects / presets / undo, a crashed one restarted, latency), d6c4
+(`.dawproject`'s VST3s with their .vstpreset), d6d (editors), d6e.
 
 ## Open
 
+- Plugins in the DAW (d6c1's leftovers): a plugin loads on the UI
+  thread (the screen waits: Surge ~70 ms, heavier ones longer); its
+  panel is the built-in knob grid for now (every visible parameter;
+  the plugin's text not asked: d6c2); a device's state is taken once,
+  when it's adopted -- not saved with the project yet (d6c3); a project
+  naming a plugin the cache doesn't know yet loads it as missing; types
+  of a bundle that changed keep their old parameters until the next
+  run; the Plugins place shows no failures (`ctui-daw plugins` does).
 - The bridge (d6b's leftovers): plugins processed one after another on
   the realtime thread, each a round trip (~20 us for a cheap one,
   measured by --try); the controller isn't told the changes the

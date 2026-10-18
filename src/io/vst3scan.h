@@ -84,6 +84,10 @@ typedef struct {
   /* a scan is killed after this long without output (it writes a class
    * at a time); 0: 20 s */
   unsigned timeout_ms;
+  /* only what the cache has as it is: a bundle it doesn't is left out,
+   * no helper run, the cache not written (a start's, before the scan
+   * behind it) */
+  int cache_only;
 } DAW_VST3_SCAN_OPTS;
 
 /* every bundle's scan, from the cache where its module is as it was

@@ -157,6 +157,11 @@ void daw_project_free(DAW_PROJECT *p) {
     free(pl);
   }
   free(p->plugins);
+  for (size_t i = 0; i < p->n_bridges; i++) {
+    free(p->bridges[i]->state);
+    free(p->bridges[i]);
+  }
+  free(p->bridges);
   for (size_t i = 0; i < p->n_markers; i++) {
     free(p->markers[i].name);
   }
@@ -680,6 +685,29 @@ DAW_PLUGIN *daw_plugin_add(DAW_PROJECT *p, const char *format, const char *name,
   }
   p->plugins[p->n_plugins++] = pl;
   return pl;
+}
+
+DAW_BRIDGE_DATA *daw_bridge_data_add(DAW_PROJECT *p, const void *state,
+                                     size_t len) {
+  size_t cap = p->n_bridges;
+  DAW_BRIDGE_DATA *d = calloc(1, sizeof(*d));
+  if (!d || !grow(&p->bridges, &cap, p->n_bridges, sizeof(*p->bridges))) {
+    free(d);
+    return NULL;
+  }
+  if (state && len) {
+    d->state = malloc(len);
+    if (!d->state) {
+      free(d);
+      return NULL;
+    }
+    memcpy(d->state, state, len);
+    d->state_len = len;
+  } else {
+    d->fresh = 1;
+  }
+  p->bridges[p->n_bridges++] = d;
+  return d;
 }
 
 int daw_marker_add(DAW_PROJECT *p, int64_t tick, const char *name) {

@@ -29,6 +29,7 @@
 #include "io/driver.h"
 #include "io/export.h"
 #include "io/latency.h"
+#include "io/plugins.h"
 #include "io/vst3_bundle.h"
 #include "io/vst3dev.h"
 #include "io/vst3host.h"
@@ -272,7 +273,9 @@ static int cmd_render(int argc, char **argv) {
   }
   char err[512];
   DAW_RENDER r;
-  if (!daw_render_open(&r, p, tail_ms, err, sizeof(err))) {
+  DAW_HOST host = {0};
+  daw_plugins_bridge(&host, 1);
+  if (!daw_render_open_host(&r, p, tail_ms, &host, err, sizeof(err))) {
     fprintf(stderr, "ctui-daw: %s\n", err);
     daw_project_free(p);
     return 1;
@@ -412,6 +415,11 @@ static int cmd_play(int argc, char **argv) {
   }
   char err[256];
   DAW_ENGINE *e = daw_engine_new(p->rate);
+  static DAW_HOST host;
+  daw_plugins_bridge(&host, 0);
+  if (e) {
+    daw_engine_set_host(e, &host);
+  }
   if (!e || !daw_engine_install(e, p, err, sizeof(err))) {
     fprintf(stderr, "ctui-daw: %s\n", e ? err : "out of memory");
     daw_engine_free(e);
@@ -750,7 +758,9 @@ static int cmd_export(int argc, char **argv) {
     set.to = bar_tick(p, to_bar);
   }
   char err[512];
-  DAW_EXPORT *x = daw_export_open(p, &set, NULL, err, sizeof err);
+  DAW_HOST host = {0};
+  daw_plugins_bridge(&host, 1);
+  DAW_EXPORT *x = daw_export_open(p, &set, &host, err, sizeof err);
   int r = x ? 1 : -1;
   while (r > 0) {
     r = daw_export_step(x, 4096, err, sizeof err);
@@ -894,7 +904,7 @@ static int cmd_plugins(int argc, char **argv) {
                     "($CTUI_DAW_VST3 names another)\n");
     return 1;
   }
-  DAW_VST3_SCAN_OPTS o = {helper, NULL, 0};
+  DAW_VST3_SCAN_OPTS o = {.helper = helper};
   if (daw_vst3_cache_path(cache, sizeof cache)) {
     o.cache = cache;
     if (rescan) {
@@ -949,10 +959,7 @@ static int cmd_plugins(int argc, char **argv) {
   return ok ? 0 : 1;
 }
 
-int main(int argc, char **argv) {
-  if (argc >= 2 && strcmp(argv[1], "plugins") == 0) {
-    return cmd_plugins(argc - 2, argv + 2);
-  }
+static int run(int argc, char **argv) {
   if (argc >= 2 &&
       (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
     usage();
@@ -989,4 +996,16 @@ int main(int argc, char **argv) {
     return 2;
   }
   return cmd_screen(argc - 1, argv + 1);
+}
+
+int main(int argc, char **argv) {
+  if (argc >= 2 && strcmp(argv[1], "plugins") == 0) {
+    return cmd_plugins(argc - 2, argv + 2);
+  }
+  /* the cache's plugins known before a project naming them loads (the
+   * screen scans the rest behind) */
+  daw_plugins_init();
+  int r = run(argc, argv);
+  daw_plugins_fini();
+  return r;
 }

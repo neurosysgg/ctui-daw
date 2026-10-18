@@ -45,8 +45,17 @@ or offline, and a command line:
   it loads, so only what differs from its own patch is sent (the scan's
   defaults aren't one), and JUCE's 2080 "MIDI CC" stand-ins (from its
   IMidiMapping) are never sent as values. `ctui-daw plugins --try NAME`
-  plays one offline: a note or a sweep, its times and levels. In the
-  DAW's chains, with a panel, from d6c.
+  plays one offline: a note or a sweep, its times and levels.
+- **VST3 plugins in the DAW** (d6c1; `src/io/plugins.c`): the plugins
+  known from the cache as ctui-daw starts (a project naming them
+  loads), the rest scanned behind while the screen runs. The browser's
+  Plugins place (ctrl+B) lists them Ableton's way -- Instruments /
+  Effects, the vendor, the plugin -- and Enter puts one on: an effect
+  after the focused device, an instrument on a track of its own. A
+  plugin just added keeps its own patch: its values and state are read
+  back from the instance the plan made (the scan's defaults aren't it).
+  Live, exported or rendered from the command line, each instance plays
+  in its own helper.
 - **The Arrangement** (`src/ui/arrange.c`, `src/ui/screen/arranger.c`),
   Ableton's: the tracks down (headers with meters, mute / solo, groups
   folding), time across (a ruler in bars and beats, an adaptive grid
@@ -517,6 +526,8 @@ src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               links); streamer.c (streaming's reader), recorder.c
               (recording's writer), latency.c (the round trip measured);
               vst3_bundle.c (VST3 bundles found, their modules),
+              plugins.c (the run's plugins: the cache's, the scan
+              behind, the hosts, a fresh device adopted),
               vst3scan.c (scans run in the helper, cached), vst3dev.c
               (a class as a device type), vst3host.c (an instance's
               helper, block and socket: DAW_HOST's bridge), vst3proto.h

@@ -285,7 +285,7 @@ static void test_scan_child(void) {
   snprintf(cache, sizeof cache, "%s/cache/ctui-daw/vst3.json", dir);
   const char *bundles[] = {TEST_BUNDLE, CRASH_BUNDLE, HANG_BUNDLE,
                            VST3_TEST "/none.vst3", NULL};
-  DAW_VST3_SCAN_OPTS o = {VST3_HELPER, cache, 500};
+  DAW_VST3_SCAN_OPTS o = {VST3_HELPER, cache, 500, 0};
   DAW_VST3_PLUGINS p;
   uint32_t scanned = 0;
   DAW_TEST_ASSERT(daw_vst3_scan_bundles(&p, bundles, &o, &scanned) &&
@@ -344,7 +344,7 @@ static void test_scan_child(void) {
   times[1] = before.st_mtim;
   utimensat(AT_FDCWD, so, times, 0);
 
-  DAW_VST3_SCAN_OPTS bad = {VST3_TEST "/no-helper", NULL, 500};
+  DAW_VST3_SCAN_OPTS bad = {VST3_TEST "/no-helper", NULL, 500, 0};
   DAW_TEST_ASSERT(daw_vst3_scan_bundles(&p, bundles, &bad, &scanned) &&
                       bundle_at(&p, TEST_BUNDLE) &&
                       strstr(bundle_at(&p, TEST_BUNDLE)->error, "couldn't"),

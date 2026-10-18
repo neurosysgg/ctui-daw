@@ -35,6 +35,8 @@
 #include "import/project.h"
 #include "import/sample_load.h"
 #include "import/sfz.h"
+#include "io/plugins.h"
+#include "io/vst3dev.h"
 #include "io/audio.h"
 #include "io/driver.h"
 #include "io/export.h"
@@ -176,6 +178,9 @@ typedef struct {
   DAW_STREAMS *streams;
   DAW_STREAMER *streamer;
   DAW_HOST host;
+  /* the Plugins place's list (io/plugins.c's, as the browser shows it) */
+  DAW_BROWSER_PLUGIN_INFO *plugin_info;
+  size_t n_plugin_info;
 
   /* the effect picker ('a'): open, its types, the one under the cursor;
    * a device whose first knob takes the focus at the next layout */
@@ -352,6 +357,9 @@ DAW_TRACK *daw_screen_track(SCREEN *s);
 int daw_screen_shown_chain(void *user, const DAW_DEVICE *rack);
 void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain);
 void daw_screen_reinstall(SCREEN *s);
+/* the browser's Plugins place given what's known now (at start, when the
+ * scan behind finishes) */
+void daw_screen_plugins(SCREEN *s);
 /* p in place of the open project (its folder dir, NULL none): undo,
  * the selection and the views start over. 0 (p freed, the reason in
  * msg) if it can't be installed. */

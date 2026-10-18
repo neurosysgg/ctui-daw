@@ -458,6 +458,9 @@ int daw_vst3_scan_bundles(DAW_VST3_PLUGINS *out, const char *const *bundles,
     const CTUI_JSON *hit =
         stamped && cache ? cached(cache, bundles[i], stamp) : NULL;
     CTUI_JSON *made = NULL;
+    if (!hit && o->cache_only) {
+      continue;
+    }
     if (!hit) {
       char *json = stamped
                        ? run_scan(o->helper, bundles[i],

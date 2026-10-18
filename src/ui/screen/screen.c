@@ -172,6 +172,9 @@ void daw_screen_reinstall(SCREEN *s) {
   if (!daw_engine_install(s->e, s->p, err, sizeof err)) {
     snprintf(s->msg, sizeof s->msg, "%s", err);
   }
+  /* a plugin just added: its own values and state into the model, from
+   * the instance the plan made */
+  daw_plugins_adopt(s->p, daw_engine_plan(s->e));
 }
 
 /* a command: begun, then done (its changes recorded) */
@@ -1667,6 +1670,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
 static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   (void)ev;
+  if (daw_plugins_poll()) {
+    daw_screen_plugins(s); /* the scan behind finished */
+  }
   daw_engine_collect(s->e);
   daw_engine_state(s->e, &s->st);
   long long t = daw_screen_now_ms();
@@ -1759,6 +1765,7 @@ static void run_end(SCREEN *s) {
   daw_streamer_free(s->streamer);
   daw_streams_free(s->streams);
   daw_browser_free(&s->br);
+  free(s->plugin_info);
 }
 
 int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
@@ -1803,10 +1810,14 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   s.rec_offset_ms = daw_screen_config_number("record_offset_ms", 0.0);
   if (s.streamer && daw_streamer_start(s.streamer)) {
     s.host.streams = s.streams;
-    if (s.e) {
-      daw_engine_set_host(s.e, &s.host);
-    }
   }
+  daw_plugins_bridge(&s.host, 0); /* plugins live: within a block's time */
+  if (s.e) {
+    daw_engine_set_host(s.e, &s.host);
+  }
+  /* what's new or changed since the cache: scanned behind */
+  daw_plugins_rescan();
+  daw_screen_plugins(&s);
   if (!s.e || !daw_engine_install(s.e, p, err, sizeof err)) {
     fprintf(stderr, "ctui-daw: %s\n", s.e ? err : "out of memory");
     daw_engine_free(s.e);

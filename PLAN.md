@@ -9,14 +9,14 @@ d6a and d6b committed (4031bc6, 36fd404): plugins found, scanned apart,
 played through a helper per instance. d6c's calls asked (ctui-wm's
 notes/daw.md "d6c: the calls": Ableton's Configure plus a list; the
 cache now, the rest behind; a Plugins place by vendor; `.dawproject`'s
-VST3s loaded). **d6c1 built, not committed**: plugins in the DAW --
+VST3s loaded). **d6c1 committed (be80913)**: plugins in the DAW --
 the run's registry (io/plugins.c), the browser's Plugins place, a
 plugin added to a track, its values read back (adopted), the bridge in
 the live engine, the export and the command line.
 
 ## Next
 
-The user tries d6c1 (ctrl+B, Plugins); then **d6c2**, the panel:
+**d6c2**, the panel:
 Ableton's Configure (the picked parameters as knobs, all of them for 32
 or fewer) and a searchable list grouped by the plugin's units, the
 plugin's own text both ways over the socket. Then d6c3 (state in

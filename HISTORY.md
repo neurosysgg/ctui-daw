@@ -41,7 +41,7 @@ cache now, the rest scanned behind; a Plugins place by vendor;
   next start from the cache with no helper, a fresh device adopted --
   its own 0.5 over the model's 0.125 -- and rendered at its own level),
   ui_test (389: the Plugins place); all 31 suites, SAN, TSAN, clang,
-  AVX2, boundary.
+  AVX2, boundary. The user tried it; committed (be80913).
 
 ## Session 25 (2026-10-18) [ctui-wm 237]: d6b, the bridge
 

@@ -65,7 +65,8 @@ live, unbounded offline):
   the plugin at unity and half at x0.5, a crash, a hang -- late within
   the block, the next not waited for, the helper killed on close --, a
   kill, plugins that won't load, fifty blocks under rt_guard), vst3_test
-  (63); all 30 suites, SAN, TSAN, clang, AVX2, boundary.
+  (63); all 30 suites, SAN, TSAN, clang, AVX2, boundary. The user tried
+  it; committed (36fd404).
 
 ## Session 24 (2026-10-18) [ctui-wm 237]: the LFO editor committed; d6's calls; d6a
 

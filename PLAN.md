@@ -9,7 +9,7 @@ d6+'s calls asked (ctui-wm's notes/daw.md "d6+: the calls"): the VST3
 bridge first (isolated, a helper process per instance, Steinberg's C
 API, editors in d6), then Re-Pitch warping (d7), then an FM synth after
 Operator (d8). d6a committed (4031bc6): plugins found and scanned apart.
-**d6b built, not committed**: the bridge -- a class as a run-time device
+**d6b committed (36fd404)**: the bridge -- a class as a run-time device
 type, an instance's helper on a shared block and a control socket, the
 synchronous handoff with a live deadline, crashes / hangs / kills, the
 state both ways, values read back as a plugin loads, `ctui-daw plugins
@@ -17,7 +17,7 @@ state both ways, values read back as a plugin loads, `ctui-daw plugins
 
 ## Next
 
-The user tries d6b (`ctui-daw plugins --try "Surge XT"`); then **d6c**,
+**d6c**,
 the DAW: the browser's Plugins (the scan at start, in the background),
 a plugin added to a chain (its values read back into the model -- never
 the scan's defaults), its generic panel (the controller's text both

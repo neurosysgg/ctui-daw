@@ -5,21 +5,30 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 ## State (2026-10-18, session 28 = ctui-wm session 238)
 
-d6 committed whole (4031bc6 .. cf7ec6a): plugins found, scanned apart,
-played through a helper per instance, in the DAW, their panel, their
-state, placeholders played once installed, their own editors, and
-**d6e**: live MIDI controllers to plugins through their
-IMidiMapping (CCs, the wheel, pressure, bend; the stand-ins sent only
-as controllers move them, a bend centred on a normalized parameter);
-`ctui-daw plugins` lists what each maps.
+d6 committed whole (4031bc6 .. cf7ec6a): VST3 plugins in the DAW. d7's
+calls asked (ctui-wm's notes/daw.md "d7: the calls"). **d7a built, not
+committed**: warping by a clip's tempo (Re-Pitch) -- c-µdsp's live
+varispeed sinc (`udsp_vsinc`, uncommitted in ../c-µdsp: build with
+`make UDSP_DIR=../c-µdsp` until it's vendored), a warped clip's regions
+per tempo segment, the player's sliding window, the edits' offsets, a
+loop's BPM guessed, the clip view's Warp and BPM, the project's fields.
 
 ## Next
 
-d7, warping: Re-Pitch only (ctui-wm's
-notes/daw.md "d6+: the calls", 6 -- speed and pitch together through the
-sinc resampler); its steps planned there first.
+The user tries d7a; then commit c-µdsp (not pushed unless asked), bump
+vendor/c-µdsp, commit here. Then **d7b**: warp markers (a beat of the
+clip pinned to a frame of its file; the player's speed per stretch, a
+block cut at a marker; the clip view's markers: add, drag, delete), and
+**d7c**: `.dawproject`'s `<Warps>` imported as markers.
 
 ## Open
+
+- Warping (d7a's leftovers): Re-Pitch only (Beats / Tones / Complex not
+  wanted now); one BPM per clip until d7b's markers; past 8x a warped
+  stretch is silent, past 4x the kernel stays 4x wide; a split of a
+  warped clip drops its position's fraction (under a frame); the BPM is
+  guessed from the length alone (no beat detection); the vsinc's
+  weights computed in plain C (~1.4 % of a core a warped clip).
 
 - Live controllers to plugins (d6e's leftovers): they go only to the
   MIDI track's instruments (as the built-ins' do), on channel 1's

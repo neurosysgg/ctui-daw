@@ -4,6 +4,54 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 28, later: d7's calls; d7a, warping by a clip's tempo
+
+d6e committed (cf7ec6a): d6 whole. d7's calls (ctui-wm's notes/daw.md
+"d7: the calls"), the first option of each: a clip's tempo then warp
+markers (d7a, d7b), a live varispeed sinc in c-µdsp, loops warped by
+default and long files not, `.dawproject` warps imported (d7c).
+
+- **c-µdsp's `udsp_vsinc`** (sinc.c; uncommitted there, built with
+  UDSP_DIR=../c-µdsp): one Kaiser sinc table (512 points a zero
+  crossing, 32 zeros each side, ~100 dB) read linearly, positions in
+  32.32 fixed point, the kernel widened by the speed (to 4x), each
+  output normalised, speed 1 at a whole frame a copy; interleaved
+  channels. Its tests: identity, DC at six speeds, sines at 1.5x, 0.7x
+  and 1.0001x within 2e-6 of the ideal, 18 kHz at 2x -110 dB (not
+  aliased), cut into blocks of 37 each given only its span: the same
+  bits. ulp.py: the same bits as the plain build everywhere but the
+  FMA-contracting builds (as `sinc`); bench ~0.3 ms a 1024-frame stereo
+  block.
+- **The clip** (model.h: `warp`, `bpm_milli`): warped, its beats are
+  rate * 60000 / bpm_milli frames of its sample. **Regions**
+  (clips.c): a warped clip is a region per tempo segment, each with the
+  sample's position at its start exact (128-bit rationals: the song's
+  frames a tick, the clip's) as a frame and a 32-bit fraction, and its
+  speed as a 32.32 step; unwarped ones step 1 (the old copy, bit for
+  bit); the fades from the clip's edges (its sound's end).
+- **The player**: a warped region reads through a sliding window of the
+  sample (the blocks' reads overlap by the kernel; a slot streams each
+  frame once, in order), `next_read` predicting where the window's read
+  goes on or starts so the slots ahead match; past 8x silent.
+- **Edits**: `daw_clip_offset_at` / `daw_clip_tick_of` (a split's,
+  a trim's offset; the furthest trims; takes compared), copies keep
+  warp and BPM; the Arrangement's and the clip view's waveforms read
+  through `daw_clip_offset_at` / `daw_clip_source`.
+- **New clips**: `daw_clip_guess_bpm` -- the power-of-two beats (1 ..
+  256) nearest 120 BPM, nothing past 32 s or under 1/4 s; a dropped
+  loop warped at it, whole beats long. The clip view's Warp and BPM
+  (* and / double, halve). The project file: `"warp"`, `"bpm_milli"`.
+- **Checked**: clips_test (27: a warped clip at 2x the sinc's run on
+  the file, the same bits streamed and live around a loop past the head
+  and from a stop, no underrun; at the song's tempo the same bits as
+  unwarped; across a tempo change the second region going on exactly;
+  the guess; the tick/frame helpers), arrange_test (a dropped loop
+  warped; a warped split's offset at 2x, its halves the same bits as
+  one), project_test (the fields round trip); all 31 suites, SAN, TSAN,
+  AVX2, clang, boundary; c-µdsp's tests, variants, ulp; screens as
+  HEAD's but "audio" (the clip view's Warp and BPM, new steps: off, on,
+  doubled).
+
 ## Session 28, later: d6e, live controllers to plugins
 
 d6d committed (39cff16). d6e, the plugins live (ctui-wm's notes/daw.md

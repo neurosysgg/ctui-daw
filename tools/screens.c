@@ -203,6 +203,11 @@ static const CTUI_HARNESS_STEP audio_steps[] = {
     K(CTUI_HK_ESC), K(CTUI_HK_ENTER), D, K(CTUI_HK_UP), K(CTUI_HK_UP),
     K(CTUI_HK_RIGHT), K(CTUI_HK_UP), K(CTUI_HK_UP), D, K(CTUI_HK_DELETE), D,
     K("\x1a"), D,
+    /* its warp (d7: on, the loop's BPM guessed): off, on again; its BPM
+     * doubled (read at half the speed on the song's 120: an octave
+     * down, half as much of it in the clip) */
+    K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_DOWN), D, K(CTUI_HK_UP),
+    K(CTUI_HK_RIGHT), K("*"), D,
     /* the Arrangement: the clip split a beat in, the lanes taller */
     K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K("\x05"), K("\x1b="), K("\x1b="), D,
     BYE};

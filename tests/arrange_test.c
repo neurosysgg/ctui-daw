@@ -694,7 +694,34 @@ static void test_audio_clips(void) {
                       !daw_arr_new_audio(c.h, c.p, m, 0, w->sample),
                   "a whole sample as a clip: 4 seconds long (2 bars); not "
                   "on a MIDI track");
+  DAW_TEST_ASSERT(whole && whole->warp && whole->bpm_milli == 120000,
+                  "a loop's length: warped, 2 bars at 120 BPM guessed (d7)");
   check(&c, "an audio clip made");
+  daw_history_undo(c.h);
+
+  /* warped at 60 BPM (read twice as fast): split a beat in, the tail
+   * from two beats of the sample on; its halves, their fades off, play
+   * as the whole did */
+  w = au->clips[0];
+  w->warp = 1;
+  w->bpm_milli = 60000;
+  w->fade_in = w->fade_out = 0;
+  float *wb = render_all(c.p, &n0);
+  daw_edit_begin(c.h, "Split", 0);
+  tail = daw_arr_split(c.h, c.p, au, w, BAR + BEAT);
+  daw_edit_end(c.h);
+  DAW_TEST_ASSERT(tail && tail->offset == 1000 + 2 * 24000 && tail->warp &&
+                      tail->bpm_milli == 60000,
+                  "a warped clip split a beat in: its tail from two beats of "
+                  "the sample on, warped alike (%lld)",
+                  tail ? (long long)tail->offset : -1);
+  w->fade_out = tail->fade_in = 0;
+  float *wa = render_all(c.p, &n1);
+  DAW_TEST_ASSERT(wb && wa && n0 == n1 &&
+                      !memcmp(wb, wa, n0 * 2 * sizeof(float)),
+                  "its halves, their fades off: the same bits as one");
+  free(wb);
+  free(wa);
   daw_clip_free(copy);
   daw_history_free(c.h);
   daw_project_free(c.p);

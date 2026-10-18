@@ -26,9 +26,44 @@ typedef struct {
   int64_t start, end; /* frames on the timeline, [start, end) */
   const DAW_SAMPLE *sample;
   int64_t offset; /* the sample's frame at start */
-  float gain;     /* linear */
+  /* a warped clip's (d7): offset's fraction (of 2^32), and the sample's
+   * frames a timeline frame (32.32) -- DAW_CLIP_STEP_ONE and 0 at its own
+   * speed. A warped clip is a region per tempo segment it spans, each at
+   * one speed, its position exact at its start */
+  uint32_t frac;
+  uint64_t step;
+  float gain; /* linear */
   int64_t fade_in, fade_out;
+  int64_t clip_start, clip_end; /* the clip's frames: its fades' edges */
 } DAW_AUDIO_REGION;
+
+#define DAW_CLIP_STEP_ONE (1ull << 32)
+/* faster than this a warped stretch is silent (the window it reads past
+ * what a block holds) */
+#define DAW_CLIP_SPEED_MAX 8
+
+/* the BPM thousandths a warped clip of frames' length at rate guesses:
+ * the power-of-two beats (1 .. 256) nearest 120 BPM (Ableton's guess
+ * for a loop); 0 for a file too long or too short to be one (past 8
+ * bars at 60 BPM, under a beat at 240) */
+uint32_t daw_clip_guess_bpm(uint64_t frames, uint32_t rate);
+
+/* the sample's frame (fractional) at timeline frame f of audio clip c
+ * on map m: offset + (f - its start) at its own speed, the beats since
+ * its start times its frames a beat when warped -- what the waveforms
+ * draw from (the player's are exact) */
+double daw_clip_source(const DAW_CLIP *c, const DAW_TEMPO_MAP *m, int64_t f);
+/* the timeline frame where c's sample runs out (from its offset on);
+ * INT64_MAX when its length isn't known */
+int64_t daw_clip_sample_end(const DAW_CLIP *c, const DAW_TEMPO_MAP *m);
+/* the sample's frame audio clip c plays at tick (whole: a warped one's
+ * fraction dropped) -- a split's, a trim's new offset */
+int64_t daw_clip_offset_at(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
+                           int64_t tick);
+/* the first tick at which c plays its sample's frame (before its start
+ * too: where the sample would begin) */
+int64_t daw_clip_tick_of(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
+                         int64_t frame);
 
 typedef struct DAW_CLIP_PLAYER DAW_CLIP_PLAYER;
 

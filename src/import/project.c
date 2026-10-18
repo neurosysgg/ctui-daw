@@ -304,8 +304,13 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
     ctui_json_quote(b, collect(w, c->sample->path));
     ctui_buf_printf(b, ", \"offset\": %" PRId64 ", \"gain\": ", c->offset);
     daw_devjson_number(b, c->gain);
-    ctui_buf_printf(b, ", \"fade_in\": %" PRId64 ", \"fade_out\": %" PRId64 "}",
+    ctui_buf_printf(b, ", \"fade_in\": %" PRId64 ", \"fade_out\": %" PRId64,
                     c->fade_in, c->fade_out);
+    if (c->bpm_milli) { /* warped (d7): its audio's tempo, thousandths */
+      ctui_buf_printf(b, ", \"warp\": %s, \"bpm_milli\": %" PRIu32,
+                      c->warp ? "true" : "false", c->bpm_milli);
+    }
+    ctui_buf_printf(b, "}");
     return;
   }
   ctui_buf_printf(b, "\"notes\": [");
@@ -738,6 +743,9 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
   c->gain = (float)ctui_json_num(ctui_json_get(cv, "gain"), 0.0);
   c->fade_in = ctui_json_llong(ctui_json_get(cv, "fade_in"), c->fade_in);
   c->fade_out = ctui_json_llong(ctui_json_get(cv, "fade_out"), c->fade_out);
+  const uint32_t bpm = ctui_json_uint(ctui_json_get(cv, "bpm_milli"), 0);
+  c->bpm_milli = bpm >= 1000 && bpm <= 999000 ? bpm : 0;
+  c->warp = c->bpm_milli && ctui_json_bool(ctui_json_get(cv, "warp"), 0);
   c->offset = c->offset < 0 ? 0 : c->offset;
   c->fade_in = c->fade_in < 0 ? 0 : c->fade_in;
   c->fade_out = c->fade_out < 0 ? 0 : c->fade_out;

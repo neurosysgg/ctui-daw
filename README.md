@@ -126,6 +126,18 @@ or offline, and a command line:
   split and paste as MIDI clips do, a cut edge getting a 4 ms declick;
   drawn as their waveform (braille, from a peaks pyramid), and opened
   (Enter) they show it as it sounds, with their gain and fades.
+- **Warping** (d7; c-µdsp's `udsp_vsinc`, `src/engine/clips.c`),
+  Ableton's Re-Pitch: a warped clip follows the song's tempo from its
+  own BPM, sped up or slowed with its pitch, tempo changes included (a
+  region per tempo segment, its position exact at its start). Read live
+  through a varispeed windowed sinc (~100 dB; the kernel widened when
+  faster, so nothing aliases), the same bits live, streamed, looped and
+  exported. A loop put on a track (a file of 32 s or less) is warped at
+  the BPM its length guesses (the power-of-two beats nearest 120) and
+  made whole beats long; a longer file stays at its own speed. The clip
+  view's Warp (on / off) and BPM (↑ ↓, shift a hundredth; * and /
+  double and halve it); splits, trims and copies keep a warped clip's
+  audio where it was.
 - **`.dawproject` import** (`src/import/dawproject.c`, `zip.c`,
   `dawproject_file.c`; `src/engine/missing.c`): Bitwig's open
   interchange format -- what flp2bitwig's DawVert route makes of FL

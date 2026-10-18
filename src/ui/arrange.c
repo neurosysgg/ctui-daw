@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "engine/clips.h"
+
 /* --- the view ------------------------------------------------------------ */
 
 void daw_arr_view_init(DAW_ARR_VIEW *v) {
@@ -404,6 +406,8 @@ static void touch_clip(DAW_HISTORY *h, DAW_CLIP *c) {
     daw_edit_touch(h, &c->offset, sizeof c->offset);
     daw_edit_touch(h, &c->gain, sizeof c->gain);
     daw_edit_touch(h, &c->fade_in, 2 * sizeof(int64_t)); /* in, out */
+    daw_edit_touch(h, &c->warp, sizeof c->warp);
+    daw_edit_touch(h, &c->bpm_milli, sizeof c->bpm_milli);
   }
 }
 
@@ -436,11 +440,6 @@ static int copy_notes(DAW_CLIP *to, const DAW_CLIP *from, int64_t lo,
 
 /* --- audio clips: a stretch of a sample, its offset in frames --------- */
 
-/* the frames between two ticks on p's tempo map */
-static int64_t frames_between(const DAW_PROJECT *p, int64_t a, int64_t b) {
-  return daw_tempo_map_frame(&p->tempo, b) - daw_tempo_map_frame(&p->tempo, a);
-}
-
 /* the declick a cut edge gets (Ableton's fades on clip edges) */
 static int64_t declick(const DAW_PROJECT *p) {
   return (int64_t)p->rate * DAW_CLIP_FADE_MS / 1000;
@@ -454,7 +453,9 @@ static void audio_from(const DAW_PROJECT *p, DAW_CLIP *to, const DAW_CLIP *from,
   to->gain = from->gain;
   to->fade_in = from->fade_in;
   to->fade_out = from->fade_out;
-  to->offset = from->offset + frames_between(p, from->start, at);
+  to->warp = from->warp;
+  to->bpm_milli = from->bpm_milli;
+  to->offset = daw_clip_offset_at(from, &p->tempo, at);
 }
 
 /* to holds from's insides from tick `at` of the timeline on (from's
@@ -477,21 +478,15 @@ static int64_t audio_first(const DAW_PROJECT *p, const DAW_CLIP *c) {
   if (!c->sample) {
     return INT64_MIN;
   }
-  const int64_t f = daw_tempo_map_frame(&p->tempo, c->start) - c->offset;
-  int64_t t = daw_tempo_map_tick(&p->tempo, f > 0 ? f : 0);
-  while (daw_tempo_map_frame(&p->tempo, t) < f) {
-    t++;
-  }
-  return t;
+  const int64_t t = daw_clip_tick_of(c, &p->tempo, 0);
+  return t > 0 ? t : 0;
 }
 
 static int64_t audio_last(const DAW_PROJECT *p, const DAW_CLIP *c) {
   if (!c->sample || !c->sample->total) {
     return INT64_MAX;
   }
-  const int64_t f = daw_tempo_map_frame(&p->tempo, c->start) +
-                    ((int64_t)c->sample->total - c->offset);
-  return daw_tempo_map_tick(&p->tempo, f);
+  return daw_clip_tick_of(c, &p->tempo, (int64_t)c->sample->total);
 }
 
 /* c keeps the notes starting before `before` (touched first) */
@@ -516,7 +511,7 @@ static void shift_start(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
     c->notes[i].start -= d;
   }
   if (c->sample) {
-    c->offset += frames_between(p, c->start, tick);
+    c->offset = daw_clip_offset_at(c, &p->tempo, tick);
   }
   c->start = tick;
   c->length = end - tick;
@@ -682,6 +677,8 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c) {
   d->gain = c->gain;
   d->fade_in = c->fade_in;
   d->fade_out = c->fade_out;
+  d->warp = c->warp;
+  d->bpm_milli = c->bpm_milli;
   if (!copy_notes(d, c, INT64_MIN, INT64_MAX, 0)) {
     daw_clip_free(d);
     return NULL;
@@ -718,6 +715,15 @@ DAW_CLIP *daw_arr_new_audio(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
   }
   c->sample = s;
   c->fade_in = c->fade_out = declick(p);
+  /* a loop warped (d7, Ableton's default): its BPM guessed from its
+   * length, which then is whole beats of the song's */
+  c->bpm_milli = daw_clip_guess_bpm(s->total, s->rate);
+  if (c->bpm_milli) {
+    c->warp = 1;
+    c->length = daw_clip_tick_of(c, &p->tempo, (int64_t)s->total) - start;
+    c->length = c->length < 1 ? 1 : c->length;
+    length = c->length;
+  }
   if (!daw_arr_clear(h, p, t, start, start + length, c)) {
     return NULL;
   }
@@ -837,9 +843,10 @@ int daw_arr_take_used(const DAW_PROJECT *p, const DAW_TRACK *t,
   const int at = daw_arr_clip_at(t, tick);
   const DAW_CLIP *m = at >= 0 ? t->clips[at] : NULL;
   if (c->sample) {
-    return m && m->sample == c->sample &&
-           daw_tempo_map_frame(&p->tempo, m->start) - m->offset ==
-               daw_tempo_map_frame(&p->tempo, c->start) - c->offset;
+    return m && m->sample == c->sample && m->warp == c->warp &&
+           m->bpm_milli == c->bpm_milli &&
+           daw_clip_tick_of(m, &p->tempo, 0) ==
+               daw_clip_tick_of(c, &p->tempo, 0);
   }
   return m && notes_in(c, c->start, m, m->start, tick) &&
          notes_in(m, m->start, c, c->start, tick);

@@ -1,9 +1,11 @@
 /* An audio clip in the part under the Arrangement (d3d; the user's call:
  * gain, fades and trims): what it plays, its waveform as it sounds --
- * the gain and the fades applied -- across the part, and its three
- * controls. ← → picks one, ↑ ↓ (shift: finer) or the wheel moves it, Del
- * puts it back; a run of moves is one undo. The piano roll's entry
- * points (roll_view.c) hand an audio clip to these. */
+ * the gain and the fades applied -- across the part, and its controls:
+ * its gain, fades, and warping (d7: Re-Pitch -- on, it follows the
+ * song's tempo from its own BPM). ← → picks one, ↑ ↓ (shift: finer) or
+ * the wheel moves it, Del puts it back, * and / double and halve the
+ * BPM; a run of moves is one undo. The piano roll's entry points
+ * (roll_view.c) hand an audio clip to these. */
 
 #include "screen_internal.h"
 
@@ -11,26 +13,43 @@
 
 #include "dyn.h"
 
-enum { CV_GAIN, CV_FADE_IN, CV_FADE_OUT, CV_N };
+enum { CV_GAIN, CV_FADE_IN, CV_FADE_OUT, CV_WARP, CV_BPM, CV_N };
 
 #define GAIN_MIN (-70.0f)
 #define GAIN_MAX 24.0f
+#define BPM_MIN 20000u /* thousandths */
+#define BPM_MAX 999000u
 
-static const char *const NAMES[CV_N] = {"Gain", "Fade in", "Fade out"};
+static const char *const NAMES[CV_N] = {"Gain", "Fade in", "Fade out", "Warp",
+                                        "BPM"};
 
 /* the frames the clip plays: its length, or up to the sample's end */
 static int64_t clip_frames(const SCREEN *s, const DAW_CLIP *c) {
   const DAW_TEMPO_MAP *m = &s->p->tempo;
-  int64_t n = daw_tempo_map_frame(m, daw_clip_end(c)) -
-              daw_tempo_map_frame(m, c->start);
-  const int64_t left = (int64_t)c->sample->total - c->offset;
+  const int64_t cf = daw_tempo_map_frame(m, c->start);
+  int64_t n = daw_tempo_map_frame(m, daw_clip_end(c)) - cf;
+  const int64_t left = daw_clip_sample_end(c, m) - cf;
   return left < n ? left : n;
+}
+
+/* the BPM a clip of n frames would be warped at: its guess, else 120 */
+static uint32_t guessed(const SCREEN *s, int64_t n) {
+  const uint32_t g = daw_clip_guess_bpm(n > 0 ? (uint64_t)n : 0, s->p->rate);
+  return g ? g : 120000u;
 }
 
 static void value_text(const SCREEN *s, const DAW_CLIP *c, int k, char *buf,
                        size_t cap) {
   if (k == CV_GAIN) {
     snprintf(buf, cap, "%+.1f dB", (double)c->gain);
+  } else if (k == CV_WARP) {
+    snprintf(buf, cap, "%s", c->warp ? "On" : "Off");
+  } else if (k == CV_BPM) {
+    if (c->bpm_milli) {
+      snprintf(buf, cap, "%.2f", c->bpm_milli / 1000.0);
+    } else {
+      snprintf(buf, cap, "-");
+    }
   } else {
     const int64_t f = k == CV_FADE_IN ? c->fade_in : c->fade_out;
     snprintf(buf, cap, "%.0f ms", (double)f * 1000.0 / s->p->rate);
@@ -99,9 +118,10 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
   shown_name(smp->path, name, sizeof name);
   const int64_t n = clip_frames(s, c);
   char info[512];
-  snprintf(info, sizeof info, "%s  %u Hz %s  %.2f s from %.3f s", name,
+  snprintf(info, sizeof info, "%s  %u Hz %s  %.2f s from %.3f s%s", name,
            smp->rate, smp->channels == 2 ? "stereo" : "mono",
-           (double)n / s->p->rate, (double)c->offset / s->p->rate);
+           (double)n / s->p->rate, (double)c->offset / s->p->rate,
+           c->warp ? "  warped: Re-Pitch" : "");
   daw_screen_put_cut(s, cc, s->area_row, x0, info, w, &s->dim);
   int at[CV_N][2];
   controls(s, cc, c, s->area_row + rows - 1, at);
@@ -114,12 +134,17 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
   }
   memset(bits, 0, (size_t)(w * h));
   const float mid = (float)(dots_h - 1) * 0.5f;
+  const DAW_TEMPO_MAP *m = &s->p->tempo;
+  const int64_t cf = daw_tempo_map_frame(m, c->start);
   for (int x = 0; x < 2 * w; x++) {
     const int64_t t0 = n * x / (2 * w), t1 = n * (x + 1) / (2 * w);
+    /* the sample's frames under the column (a warped clip's at its
+     * speed) */
+    const int64_t f0 = (int64_t)daw_clip_source(c, m, cf + t0);
+    int64_t f1 = (int64_t)daw_clip_source(c, m, cf + (t1 > t0 ? t1 : t0 + 1));
+    f1 = f1 > f0 ? f1 : f0 + 1;
     float lo, hi;
-    if (!daw_screen_peak_range(smp, c->offset + t0,
-                               c->offset + (t1 > t0 ? t1 : t0 + 1), &lo,
-                               &hi)) {
+    if (!daw_screen_peak_range(smp, f0, f1, &lo, &hi)) {
       continue;
     }
     const float e = envelope(c, t0, n);
@@ -168,6 +193,21 @@ static void move(SCREEN *s, int k, int dir, int fine) {
     float g = dir ? c->gain + (float)dir * (fine ? 0.1f : 0.5f) : 0.0f;
     g = roundf(g * 10.0f) / 10.0f;
     c->gain = g < GAIN_MIN ? GAIN_MIN : (g > GAIN_MAX ? GAIN_MAX : g);
+  } else if (k == CV_WARP) { /* on (Re-Pitch) or off; on: a BPM first */
+    daw_edit_touch(s->h, &c->warp, sizeof c->warp);
+    daw_edit_touch(s->h, &c->bpm_milli, sizeof c->bpm_milli);
+    c->warp = dir ? !c->warp : 0;
+    if (c->warp && !c->bpm_milli) {
+      c->bpm_milli = guessed(s, n);
+    }
+  } else if (k == CV_BPM) { /* its audio's tempo: a whole BPM, a hundredth */
+    daw_edit_touch(s->h, &c->bpm_milli, sizeof c->bpm_milli);
+    int64_t b = c->bpm_milli ? c->bpm_milli : guessed(s, n);
+    b = dir ? b + dir * (fine ? 10 : 1000) : guessed(s, n);
+    b = fine || !dir ? b / 10 * 10 : (b + 500) / 1000 * 1000;
+    c->bpm_milli = (uint32_t)(b < BPM_MIN   ? BPM_MIN
+                              : b > BPM_MAX ? BPM_MAX
+                                            : b);
   } else {
     int64_t *f = k == CV_FADE_IN ? &c->fade_in : &c->fade_out;
     daw_edit_touch(s->h, f, sizeof *f);
@@ -177,6 +217,24 @@ static void move(SCREEN *s, int k, int dir, int fine) {
     v = dir ? v / ms * ms : v; /* on whole ms */
     *f = v < 0 ? 0 : (v > n ? n : v);
   }
+  daw_screen_done(s);
+  daw_screen_clips_changed(s);
+}
+
+/* its BPM doubled or halved (Ableton's x2, :2), an undo of its own */
+static void bpm_scale(SCREEN *s, int up) {
+  DAW_CLIP *c = s->roll_clip;
+  const uint32_t b =
+      c->bpm_milli ? c->bpm_milli : guessed(s, clip_frames(s, c));
+  const uint64_t v = up ? (uint64_t)b * 2 : b / 2;
+  if (v < BPM_MIN || v > BPM_MAX) {
+    snprintf(s->msg, sizeof s->msg, "BPM %.2f is past the range.", v / 1000.0);
+    return;
+  }
+  s->gesture++;
+  daw_edit_begin(s->h, up ? "BPM x2" : "BPM /2", 0);
+  daw_edit_touch(s->h, &c->bpm_milli, sizeof c->bpm_milli);
+  c->bpm_milli = (uint32_t)v;
   daw_screen_done(s);
   daw_screen_clips_changed(s);
 }
@@ -204,6 +262,10 @@ int daw_screen_clip_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       s->gesture++;
       move(s, s->cv_sel, 0, 0);
       s->gesture++;
+      return 1;
+    }
+    if (k->ch == '*' || k->ch == '/') {
+      bpm_scale(s, k->ch == '*');
       return 1;
     }
     return 0;

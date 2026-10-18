@@ -203,8 +203,9 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c);
 DAW_CLIP *daw_arr_new_clip(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                            int64_t start, int64_t length);
 /* an audio clip of all of sample s (its length known) at start on t (an
- * audio track), replacing what's there; NULL out of memory, not an
- * audio track */
+ * audio track), replacing what's there -- a loop's (32 s or less)
+ * warped at the BPM its length guesses (d7), whole beats long; NULL out
+ * of memory, not an audio track */
 DAW_CLIP *daw_arr_new_audio(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                             int64_t start, const DAW_SAMPLE *s);
 /* the same of sample s's frames from offset on, length ticks long (a

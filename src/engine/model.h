@@ -46,8 +46,12 @@ typedef struct DAW_SAMPLE DAW_SAMPLE;
  * (Ableton's warp off): the sample's frame `offset` sounds at the
  * clip's start, the frames after it at the project's rate after that,
  * to the clip's end or the sample's -- the sample is at the project's
- * rate (resampled at import). Its gain and fades shape it: linear fades
- * in frames, from either edge. */
+ * rate (resampled at import). Warped (d7: Ableton's Re-Pitch) it
+ * follows the song's tempo instead: its audio's own tempo is bpm_milli,
+ * so a beat of the song plays rate * 60000 / bpm_milli frames of the
+ * sample, faster or slower and the pitch with it, from `offset` at the
+ * clip's start. Its gain and fades shape it: linear fades in frames,
+ * from either edge. */
 typedef struct {
   int64_t start;  /* ticks on the timeline */
   int64_t length; /* ticks; notes past it are cut there */
@@ -58,6 +62,8 @@ typedef struct {
   int64_t offset;            /* the sample's frame at the clip's start */
   float gain;                /* dB */
   int64_t fade_in, fade_out; /* frames */
+  int warp;                  /* follows the song's tempo (d7) */
+  uint32_t bpm_milli;        /* its audio's tempo, thousandths of a BPM */
 } DAW_CLIP;
 
 /* the most return tracks (Ableton's A..L), and a drum rack's returns */

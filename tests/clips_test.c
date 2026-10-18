@@ -3,7 +3,9 @@
  * sample's; streamed past a short head it's the same bits as whole --
  * offline with the pump, and live with the reader's thread around a loop,
  * from a stop, and across a new plan (the player kept); its slots come
- * back when its plan goes. */
+ * back when its plan goes. d7: a warped clip read at the song's tempo
+ * through the varispeed sinc, the same bits streamed, exact across a
+ * tempo change; the BPM a loop's length guesses. */
 
 #define _DEFAULT_SOURCE
 
@@ -14,6 +16,7 @@
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/clips.h"
 #include "engine/model.h"
 #include "engine/plan.h"
 #include "engine/render.h"
@@ -21,6 +24,7 @@
 #include "import/sample_load.h"
 #include "io/streamer.h"
 #include "rt_guard.h"
+#include "sinc.h"
 #include "wav_fixture.h"
 
 #define RATE 48000
@@ -304,6 +308,206 @@ static void test_loop(const float *whole) {
   daw_project_free(b);
 }
 
+/* one warped clip of the chirp from frame 1000, 2 beats, no fades, at
+ * its BPM (thousandths) on a 120 BPM song */
+static DAW_PROJECT *warped_song(uint64_t head, uint32_t bpm, int warp) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  char err[256];
+  DAW_SAMPLE *s = daw_sample_load(p, path, head, err, sizeof err);
+  if (!s) {
+    return p;
+  }
+  s->total = 3 * RATE;
+  DAW_TRACK *a = daw_track_add(p, "a", DAW_TRACK_AUDIO, -1);
+  DAW_CLIP *c = daw_clip_add_audio(a, 0, 2 * DAW_PPQN, s, 1000, RATE);
+  c->fade_in = c->fade_out = 0;
+  c->warp = warp;
+  c->bpm_milli = bpm;
+  p->length = 3 * DAW_PPQN;
+  return p;
+}
+
+static void test_warp(float *whole, size_t max) {
+  /* 60 BPM audio on a 120 BPM song: read twice as fast */
+  DAW_PROJECT *p = warped_song(0, 60000, 1);
+  const size_t n = render(p, NULL, whole, max);
+  const DAW_SAMPLE *s = p->samples[0];
+  UDSP_VSINC vs;
+  float *table = malloc(udsp_vsinc_floats(UDSP_VSINC_ZEROS) * sizeof(float));
+  udsp_vsinc_init(&vs, UDSP_VSINC_ZEROS, table);
+  float *ref = calloc(2 * BEAT * 2, sizeof(float));
+  /* the mono file through the sinc at 2x from frame 1000, both sides */
+  float *mono = malloc(2 * BEAT * 2 * sizeof(float));
+  udsp_vsinc_run(&vs, s->frames, 1, 0, s->frame_count, 1000, 0,
+                 2 * UDSP_VSINC_ONE, mono, 1, 2 * BEAT);
+  int same = 1;
+  for (size_t i = 0; i < 2 * BEAT; i++) {
+    same &= whole[2 * i] == mono[i] && whole[2 * i + 1] == mono[i];
+  }
+  float after = 0;
+  for (size_t i = 2 * BEAT; i < n; i++) {
+    after = fmaxf(after, fabsf(whole[2 * i]));
+  }
+  DAW_TEST_ASSERT(n == 3 * BEAT && same && after == 0.0f,
+                  "warped at 60 BPM on a 120 BPM song: the file read at 2x "
+                  "through the sinc, to the clip's end");
+  daw_project_free(p);
+
+  /* streamed past a short head: the same bits (the window's reads, and
+   * the slots ahead, in order) */
+  DAW_PROJECT *b = warped_song(HEAD, 60000, 1);
+  DAW_STREAMS *st = daw_streams_new();
+  DAW_STREAMER *r = daw_streamer_new(st);
+  DAW_HOST host = {.streams = st, .pump = daw_streamer_pump_cb, .pump_user = r};
+  float *streamed = calloc(2 * max, sizeof(float));
+  const size_t nb = render(b, &host, streamed, max);
+  DAW_TEST_ASSERT(nb == n && !memcmp(whole, streamed, n * 2 * sizeof(float)) &&
+                      atomic_load(&st->underruns) == 0,
+                  "warped and streamed past a head of %d: the same bits, no "
+                  "underrun (%u)",
+                  HEAD, atomic_load(&st->underruns));
+  daw_streamer_pump(r);
+  daw_streamer_free(r);
+  daw_streams_free(st);
+  daw_project_free(b);
+
+  /* at the song's own tempo: the clip as it is, warp or not */
+  DAW_PROJECT *u = warped_song(0, 120000, 0), *w = warped_song(0, 120000, 1);
+  render(u, NULL, whole, max);
+  render(w, NULL, streamed, max);
+  DAW_TEST_ASSERT(!memcmp(whole, streamed, 3 * BEAT * 2 * sizeof(float)),
+                  "warped at the song's tempo: the same bits as not warped");
+
+  /* a tempo change inside it: two regions, the second from exactly where
+   * the first stops */
+  DAW_TEMPO t90 = daw_tempo_bpm(90000, RATE);
+  daw_tempo_map_set(&w->tempo, DAW_PPQN, t90, 4);
+  DAW_AUDIO_REGION *rg;
+  size_t nr;
+  daw_clips_regions(w->tracks[0], &w->tempo, INT64_MAX, &rg, &nr);
+  int exact = nr == 2;
+  if (exact) {
+    const uint64_t at =
+        rg[0].frac + (uint64_t)(rg[0].end - rg[0].start) * rg[0].step;
+    const int64_t f = rg[0].offset + (int64_t)(at >> 32);
+    exact = rg[1].start == rg[0].end && rg[1].offset == f &&
+            (int64_t)rg[1].frac - (int64_t)(uint32_t)at <= 1 &&
+            (int64_t)(uint32_t)at - (int64_t)rg[1].frac <= 1 &&
+            rg[0].step == DAW_CLIP_STEP_ONE &&
+            rg[1].step == DAW_CLIP_STEP_ONE * 3 / 4;
+  }
+  DAW_TEST_ASSERT(exact,
+                  "across a change to 90 BPM: a region each side, the second "
+                  "going on where the first ends, at 3/4 the speed");
+  free(rg);
+  daw_project_free(u);
+  daw_project_free(w);
+
+  DAW_TEST_ASSERT(daw_clip_guess_bpm(8 * RATE, RATE) == 120000 &&
+                      daw_clip_guess_bpm(2 * RATE, RATE) == 120000 &&
+                      daw_clip_guess_bpm(RATE, RATE) == 120000 &&
+                      daw_clip_guess_bpm(6 * RATE, RATE) == 160000 &&
+                      daw_clip_guess_bpm(33 * RATE, RATE) == 0 &&
+                      daw_clip_guess_bpm(RATE / 8, RATE) == 0,
+                  "a loop's BPM from its length: 16 beats of 8 s, 4 of 2 s, "
+                  "2 of 1 s are 120, 6 s 16 beats at 160; a song, a hit: "
+                  "none");
+  DAW_PROJECT *q = warped_song(0, 60000, 1);
+  const DAW_CLIP *c = q->tracks[0]->clips[0];
+  DAW_TEST_ASSERT(
+      daw_clip_offset_at(c, &q->tempo, DAW_PPQN) == 1000 + 2 * BEAT &&
+          daw_clip_tick_of(c, &q->tempo, 1000 + 2 * BEAT) == DAW_PPQN &&
+          daw_clip_tick_of(c, &q->tempo, 0) == -DAW_PPQN / 48 &&
+          daw_clip_sample_end(c, &q->tempo) == (int64_t)(3 * RATE - 1000) / 2,
+      "a beat in at 2x: two beats of the file; the tick its frame "
+      "plays at, back; where it would begin, where it runs out");
+  daw_project_free(q);
+  free(table);
+  free(ref);
+  free(mono);
+  free(streamed);
+}
+
+/* a warped clip live, streamed past its head at about realtime: around
+ * a loop past the head (its start cued as the end nears: the window's
+ * fresh read predicted), then from a stop mid-clip -- the same bits as
+ * the whole file's offline render */
+static void test_warp_loop(float *whole, size_t max) {
+  DAW_PROJECT *a = warped_song(0, 60000, 1);
+  render(a, NULL, whole, max);
+  daw_project_free(a);
+  DAW_PROJECT *b = warped_song(HEAD, 60000, 1);
+  DAW_STREAMS *s = daw_streams_new();
+  DAW_STREAMER *r = daw_streamer_new(s);
+  DAW_HOST host = {.streams = s};
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build_host(b, NULL, &host, err, sizeof err);
+  DAW_TEST_ASSERT(pl && daw_streamer_start(r), "warped: a plan, the reader");
+  const struct timespec nap = {0, 5 * 1000 * 1000};
+  static float got[512 * 2];
+  const int64_t ls = BEAT / 2, le = BEAT * 3 / 2;
+  int64_t pos = ls - 3000;
+  for (int i = 0; i < 10; i++) {
+    DAW_TRANSPORT tr;
+    daw_transport_at(&tr, &b->tempo, RATE, pos, 0);
+    daw_plan_process(pl, got, 512, &tr);
+    nanosleep(&nap, NULL);
+  }
+  int wraps = 0, same = 1;
+  while (wraps < 4) {
+    DAW_TRANSPORT tr;
+    daw_transport_at(&tr, &b->tempo, RATE, pos, 1);
+    tr.looping = 1;
+    tr.loop_start = ls;
+    tr.loop_end = le;
+    uint32_t k = 512;
+    if (pos + k > le) {
+      k = (uint32_t)(le - pos);
+    }
+    daw_rt_guarded = 1;
+    daw_plan_process(pl, got, k, &tr);
+    daw_rt_guarded = 0;
+    same &= !memcmp(got, whole + 2 * pos, (size_t)k * 2 * sizeof(float));
+    pos += k;
+    if (pos == le) {
+      pos = ls;
+      wraps++;
+    }
+    nanosleep(&nap, NULL);
+  }
+  DAW_TEST_ASSERT(same && atomic_load(&s->underruns) == 0,
+                  "warped, around a loop past the head at 2x: the same bits, "
+                  "no underrun (%u)",
+                  atomic_load(&s->underruns));
+  const int64_t at = BEAT * 17 / 10;
+  for (int i = 0; i < 20; i++) {
+    DAW_TRANSPORT tr;
+    daw_transport_at(&tr, &b->tempo, RATE, at, 0);
+    daw_plan_process(pl, got, 512, &tr);
+    nanosleep(&nap, NULL);
+  }
+  same = 1;
+  pos = at;
+  for (int i = 0; i < 20; i++) {
+    DAW_TRANSPORT tr;
+    daw_transport_at(&tr, &b->tempo, RATE, pos, 1);
+    daw_rt_guarded = 1;
+    daw_plan_process(pl, got, 512, &tr);
+    daw_rt_guarded = 0;
+    same &= !memcmp(got, whole + 2 * pos, 512 * 2 * sizeof(float));
+    pos += 512;
+    nanosleep(&nap, NULL);
+  }
+  DAW_TEST_ASSERT(same && atomic_load(&s->underruns) == 0,
+                  "warped, from a stop mid-clip: cued while stopped, the same "
+                  "bits, no underrun");
+  daw_plan_free(pl);
+  daw_streamer_pump(r);
+  daw_streamer_free(r);
+  daw_streams_free(s);
+  daw_project_free(b);
+}
+
 int main(void) {
   char dir[] = "/tmp/daw-clips-XXXXXX";
   if (!mkdtemp(dir)) {
@@ -329,6 +533,8 @@ int main(void) {
   float *whole = calloc(2 * max, sizeof(float));
   test_offline(whole, max);
   test_loop(whole);
+  test_warp(whole, max);
+  test_warp_loop(whole, max);
   DAW_TEST_ASSERT(daw_rt_violations == 0,
                   "the realtime side allocated and locked nothing (%d)",
                   (int)daw_rt_violations);

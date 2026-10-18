@@ -38,6 +38,7 @@
 #include "io/audio.h"
 #include "io/driver.h"
 #include "io/export.h"
+#include "engine/clips.h"
 #include "io/plugins.h"
 #include "io/recorder.h"
 #include "io/streamer.h"

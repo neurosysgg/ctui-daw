@@ -99,10 +99,11 @@ static const ITEM ROLL[] = {
 };
 
 static const ITEM AUDIO[] = {
-    {"Enter (browser)", "An audio file: a clip on an audio track"},
-    {"Enter  double click", "A clip's gain and fades under the Arrangement"},
-    {"← →", "Gain / fade in / fade out"},
-    {"↑ ↓  wheel", "Change it (shift: finer)"},
+    {"Enter (browser)", "An audio file: a clip (a loop warped to the song)"},
+    {"Enter  double click", "A clip's settings under the Arrangement"},
+    {"← →", "Gain / fade in / fade out / warp / BPM"},
+    {"↑ ↓  wheel", "Change it (shift: finer); warp: Re-Pitch on / off"},
+    {"* /", "Its BPM doubled / halved"},
     {"Del", "Back to its default"},
 };
 

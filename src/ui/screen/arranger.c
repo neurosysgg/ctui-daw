@@ -268,7 +268,7 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
   const DAW_SAMPLE *smp = c->sample;
   const DAW_PEAKS *pk = smp->peaks;
   const DAW_TEMPO_MAP *m = &s->p->tempo;
-  const int64_t cf = daw_tempo_map_frame(m, c->start), end = daw_clip_end(c);
+  const int64_t end = daw_clip_end(c);
   const float g = udsp_gain_from_db(c->gain);
   const int64_t base = daw_arr_col_tick(v, c0);
   for (int x = 0; pk && x < 2 * w; x++) {
@@ -278,8 +278,9 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
     if (t1 <= t0) {
       continue;
     }
-    const int64_t f0 = c->offset + daw_tempo_map_frame(m, t0) - cf;
-    int64_t f1 = c->offset + daw_tempo_map_frame(m, t1) - cf;
+    /* the sample's frames there (a warped clip's at its speed) */
+    const int64_t f0 = daw_clip_offset_at(c, m, t0);
+    int64_t f1 = daw_clip_offset_at(c, m, t1);
     f1 = f1 <= f0 ? f0 + 1 : f1;
     float lo, hi;
     if (!daw_screen_peak_range(smp, f0, f1, &lo, &hi)) {

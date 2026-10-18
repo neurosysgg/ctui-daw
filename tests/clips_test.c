@@ -546,6 +546,13 @@ static void test_markers(float *whole, size_t max) {
   DAW_TEST_ASSERT(c->n_markers == 1 && c->markers[0].tick == DAW_PPQN &&
                       daw_clip_offset_at(c, m, 0) == 1000 + BEAT,
                   "one left: the BPM's speed both sides of it");
+  int all = 1;
+  for (int i = 1; i < DAW_CLIP_MARKERS_MAX; i++) {
+    all &= daw_clip_marker_add(c, DAW_PPQN + i, 1000 + 2 * BEAT + i) == i;
+  }
+  DAW_TEST_ASSERT(all && c->n_markers == DAW_CLIP_MARKERS_MAX &&
+                      daw_clip_marker_add(c, 4 * DAW_PPQN, 1000 + 4 * BEAT) < 0,
+                  "as many as a clip holds, then refused");
   free(table);
   free(mono);
   daw_project_free(p);

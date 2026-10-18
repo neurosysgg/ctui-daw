@@ -19,6 +19,7 @@
 #include "core/deflate.h"
 #include "daw_test.h"
 #include "engine/automation.h"
+#include "engine/clips.h"
 #include "engine/model.h"
 #include "import/dawproject.h"
 #include "import/project.h"
@@ -350,8 +351,82 @@ static void test_dawvert(void) {
                   "stretch played at the file's own speed in the window");
   DAW_TEST_ASSERT(strstr(report, "over 0: taken as /4") &&
                       strstr(report, "from before their content") &&
-                      strstr(report, "stretched (warped) audio"),
+                      strstr(report, "too far from their file's speed"),
                   "all three reported");
+  daw_project_free(p);
+  free(report);
+}
+
+/* d7c: warps as warped clips -- two a BPM (an odd one after them
+ * dropped), three markers too, two within the tolerance of the tempo
+ * its BPM; the source's algorithm reported when it kept pitch */
+static const char *WARPS =
+    "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/>"
+    "</Transport><Structure>"
+    "<Track contentType=\"audio\" name=\"A\" id=\"a\"/>"
+    "<Track contentType=\"audio\" name=\"B\" id=\"b\"/>"
+    "<Track contentType=\"audio\" name=\"C\" id=\"c\"/></Structure>"
+    "<Arrangement><Lanes timeUnit=\"beats\">"
+    "<Lanes track=\"a\"><Clips><Clip time=\"4\" duration=\"8\">"
+    "<Warps contentTimeUnit=\"seconds\"><Audio><File path=\"a.wav\"/>"
+    "</Audio><Warp time=\"0\" contentTime=\"0\"/><Warp time=\"2\" "
+    "contentTime=\"0.5\"/><Warp time=\"2.5\" contentTime=\"0.1\"/>"
+    "</Warps></Clip></Clips></Lanes>"
+    "<Lanes track=\"b\"><Clips><Clip time=\"4\" duration=\"4\">"
+    "<Warps contentTimeUnit=\"seconds\"><Audio algorithm=\"stretch\">"
+    "<File path=\"b.wav\"/></Audio><Warp time=\"0\" contentTime=\"0\"/>"
+    "<Warp time=\"1\" contentTime=\"0.5\"/><Warp time=\"3\" "
+    "contentTime=\"0.75\"/></Warps></Clip></Clips></Lanes>"
+    "<Lanes track=\"c\"><Clips><Clip time=\"0\" duration=\"2\">"
+    "<Warps contentTimeUnit=\"seconds\"><Audio algorithm=\"repitch\">"
+    "<File path=\"c.wav\"/></Audio><Warp time=\"-1\" contentTime=\"0\"/>"
+    "<Warp time=\"1\" contentTime=\"1.002\"/></Warps></Clip></Clips>"
+    "</Lanes></Lanes></Arrangement></Project>";
+
+static void test_warps(void) {
+  char err[256], *report = NULL;
+  DAW_PROJECT *p = daw_dawproject_parse(WARPS, strlen(WARPS), RATE, &FAKE,
+                                        &report, err, sizeof err);
+  DAW_TEST_ASSERT(p && p->n_tracks == 3, "read (%s)", p ? "" : err);
+  if (!p) {
+    return;
+  }
+  const DAW_CLIP *a = p->tracks[0]->n_clips ? p->tracks[0]->clips[0] : NULL;
+  const DAW_CLIP *b = p->tracks[1]->n_clips ? p->tracks[1]->clips[0] : NULL;
+  const DAW_CLIP *c = p->tracks[2]->n_clips ? p->tracks[2]->clips[0] : NULL;
+  /* half a second over two beats (a second at 120): 240 BPM; the second
+   * of the file runs out four beats in */
+  DAW_TEST_ASSERT(a && a->warp && a->bpm_milli == 240000 && !a->n_markers &&
+                      a->start == 4 * DAW_PPQN && a->length == 4 * DAW_PPQN &&
+                      a->offset == 0,
+                  "two warps: its BPM, no markers, cut at the file's end");
+  /* a beat at 1x, two at a quarter: 240 BPM overall, the markers from
+   * the clip's start */
+  DAW_TEST_ASSERT(b && b->warp && b->bpm_milli == 240000 && b->n_markers == 3 &&
+                      b->markers[0].tick == 0 && b->markers[0].frame == 0 &&
+                      b->markers[1].tick == DAW_PPQN &&
+                      b->markers[1].frame == RATE / 2 &&
+                      b->markers[2].tick == 3 * DAW_PPQN &&
+                      b->markers[2].frame == RATE * 3 / 4,
+                  "three warps: markers, the BPM first to last");
+  DAW_TEST_ASSERT(
+      b && b->length == 4 * DAW_PPQN &&
+          daw_clip_offset_at(b, &p->tempo, b->start + 2 * DAW_PPQN) ==
+              RATE * 5 / 8,
+      "between markers their speed; past the last its BPM's "
+      "beat to the file's end");
+  /* 1.002 s over two beats: 0.2% off 120, so 120; from a beat before
+   * the clip, half a second in at its start */
+  DAW_TEST_ASSERT(c && c->warp && c->bpm_milli == 120000 && !c->n_markers &&
+                      c->start == 0 && c->offset == RATE / 2 &&
+                      c->length == DAW_PPQN,
+                  "two warps 1:1 within the tolerance: the tempo's BPM, the "
+                  "offset from the first, cut at the file's end");
+  DAW_TEST_ASSERT(strstr(report, "warps out of order: dropped") &&
+                      strstr(report, "names no algorithm") &&
+                      strstr(report, "the source's stretch kept pitch") &&
+                      !strstr(report, "repitch"),
+                  "the odd warp, A's and B's algorithms reported, C's not");
   daw_project_free(p);
   free(report);
 }
@@ -686,6 +761,7 @@ int main(void) {
   }
   test_full();
   test_dawvert();
+  test_warps();
   test_odd();
   test_zip();
   test_import();

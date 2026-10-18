@@ -41,6 +41,10 @@ typedef struct {
 
 typedef struct DAW_SAMPLE DAW_SAMPLE;
 
+/* the warp markers a clip holds at most (its map is on the stack where
+ * it's read) */
+#define DAW_CLIP_MARKERS_MAX 1024
+
 /* a warp marker (d7b): a beat of a warped clip (ticks from its start)
  * pinned to a frame of its sample */
 typedef struct {
@@ -516,7 +520,8 @@ DAW_CLIP *daw_clip_add_audio(DAW_TRACK *t, int64_t start, int64_t length,
 void daw_peaks_free(DAW_PEAKS *pk);
 /* a warp marker at tick (from c's start) pinning frame, kept in order:
  * its index, -1 if it would cross another (a tick or a frame not
- * between its neighbours') or out of memory */
+ * between its neighbours'), the clip holds DAW_CLIP_MARKERS_MAX or out
+ * of memory */
 int daw_clip_marker_add(DAW_CLIP *c, int64_t tick, int64_t frame);
 void daw_clip_marker_remove(DAW_CLIP *c, size_t i);
 int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,

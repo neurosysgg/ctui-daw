@@ -1,6 +1,8 @@
 /* libFuzzer on the .dawproject import (src/import/dawproject.c, zip.c):
  * files from outside. The first byte picks: even, the rest is a
- * project.xml (no audio, no states read); odd, a zip's end and central
+ * project.xml (its audio files silence, an eighth of a second to a
+ * second by their path's length; no states read); odd, a zip's end and
+ * central
  * directory. `make fuzz-dawproject` builds tools/fuzz/dawproject-fuzz;
  * run it with a corpus dir (tools/fuzz/seeds/dawproject/ to start),
  * -timeout=2 and -max_total_time=S. */
@@ -9,13 +11,55 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "engine/model.h"
 #include "import/dawproject.h"
 #include "import/zip.h"
+
+#define RATE 48000
+
+static DAW_SAMPLE *fake_sample(void *user, DAW_PROJECT *p, const char *path,
+                               int external, char *err, size_t errlen) {
+  (void)user;
+  (void)external;
+  (void)err;
+  (void)errlen;
+  for (size_t i = 0; i < p->n_samples; i++) {
+    if (!strcmp(p->samples[i]->path, path)) {
+      return p->samples[i];
+    }
+  }
+  const size_t n = (strlen(path) % 8 + 1) * (RATE / 8);
+  float *x = calloc(n, sizeof(float));
+  DAW_SAMPLE *s = x ? daw_sample_add(p, path, x, (uint32_t)n, RATE, 1) : NULL;
+  if (s) {
+    s->total = n;
+  }
+  return s;
+}
+
+static const DAW_DP_FILES FILES = {fake_sample, NULL, NULL};
+
+/* an audio clip's: its offset in the file, its markers rising in both and
+ * no more than a clip holds, a warped one's BPM in range */
+static int audio_ok(const DAW_CLIP *c) {
+  if (c->offset < 0 || c->offset > (int64_t)c->sample->total ||
+      c->n_markers > DAW_CLIP_MARKERS_MAX ||
+      (c->warp && (c->bpm_milli < 20000 || c->bpm_milli > 999000))) {
+    return 0;
+  }
+  for (size_t j = 1; j < c->n_markers; j++) {
+    if (c->markers[j].tick <= c->markers[j - 1].tick ||
+        c->markers[j].frame <= c->markers[j - 1].frame) {
+      return 0;
+    }
+  }
+  return 1;
+}
 
 static void project(const char *xml, size_t n) {
   char err[256], *report = NULL;
   DAW_PROJECT *p =
-      daw_dawproject_parse(xml, n, 48000, NULL, &report, err, sizeof err);
+      daw_dawproject_parse(xml, n, RATE, &FILES, &report, err, sizeof err);
   if (!p) {
     if (report) {
       abort(); /* no report without a project */
@@ -30,7 +74,7 @@ static void project(const char *xml, size_t n) {
     }
     for (size_t k = 0; k < t->n_clips; k++) {
       const DAW_CLIP *c = t->clips[k];
-      if (c->length <= 0) {
+      if (c->length <= 0 || (c->sample && !audio_ok(c))) {
         abort();
       }
       for (size_t j = 0; j < c->n_notes; j++) {

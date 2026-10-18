@@ -154,14 +154,17 @@ or offline, and a command line:
   and solo, the tempo and signature and their changes (stepped),
   markers (on the ruler), MIDI clips (nested clips flattened into the
   outer one's window, loops unrolled), audio clips (placed by their
-  playStart and first warp, gain, fades; converted as d3d's are), the
+  playStart, gain, fades; converted as d3d's are; their warps -- d7c --
+  a warped clip: two its BPM, more its warp markers too, played
+  Re-Pitch, a source that kept pitch reported), the
   spec's Equalizer / Compressor / NoiseGate / Limiter as EQ Eight and
   ours, every plugin (VST3, CLAP, VST2, AU, another DAW's built-in) as a
   placeholder keeping its name, id and state file (passing audio, or a
   silent instrument: "Serum 2 (vst3, missing)" on its panel); a VST3
   installed here is played instead (d6c4), its state read from the
   file's .vstpreset (`src/io/vstpreset.c`). What doesn't come across -- automation, sends, per-note
-  expressions, a stretch that isn't 1:1, a looped audio clip's repeats,
+  expressions, a stretch past what a clip plays (8x) or its BPM's range
+  (20 .. 999), a looped audio clip's repeats,
   the session view -- is a line of the report, saved as import.txt
   beside the project. From the browser (Enter on a `.dawproject`: a new
   folder under ~/Music/ctui-daw, opened) or `ctui-daw import`; every

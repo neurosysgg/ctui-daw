@@ -1,6 +1,7 @@
 #include "dawproject.h"
 
 #include "engine/automation.h"
+#include "engine/clips.h"
 
 #include "json/buf.h"
 #include "json/xml.h"
@@ -922,12 +923,11 @@ static void grow_end(CTX *c, int64_t end) {
   }
 }
 
-/* an Audio's file as a clip, its frame 0 sounding at frame origin, cut
- * to the window and the file's end */
-static void audio(CTX *c, int an, DAW_TRACK *t, int64_t origin, PLACE pl) {
+/* an Audio's file, read; NULL (reported) when there's none */
+static DAW_SAMPLE *audio_sample(CTX *c, int an, DAW_TRACK *t) {
   if (t->kind != DAW_TRACK_AUDIO) {
     report(c, "%s: audio on a MIDI track: dropped", t->name);
-    return;
+    return NULL;
   }
   int f = child(c, an, "File");
   char path[1024] = "";
@@ -936,11 +936,11 @@ static void audio(CTX *c, int an, DAW_TRACK *t, int64_t origin, PLACE pl) {
   }
   if (!path[0]) {
     report(c, "%s: an audio clip without a file", t->name);
-    return;
+    return NULL;
   }
   if (!c->files || !c->files->sample) {
     report(c, "audio clips: no files read");
-    return;
+    return NULL;
   }
   char err[512] = "";
   DAW_SAMPLE *s =
@@ -948,9 +948,36 @@ static void audio(CTX *c, int an, DAW_TRACK *t, int64_t origin, PLACE pl) {
                        attr_bool(node(c, f), "external", 0), err, sizeof err);
   if (!s) {
     report(c, "%s: %s", path, err[0] ? err : "can't be read");
+  }
+  return s;
+}
+
+static int64_t sample_frames(const DAW_SAMPLE *s) {
+  return (int64_t)(s->total ? s->total : s->frame_count);
+}
+
+/* clip cl's fades and gain from its place, the song grown to its end */
+static void finish_audio(CTX *c, DAW_CLIP *cl, PLACE pl) {
+  cl->gain = pl.gain;
+  const int64_t hi = cl->start + cl->length;
+  const int64_t frames = frame_of(c, hi) - frame_of(c, cl->start);
+  if (pl.fade_in > 0) {
+    cl->fade_in = pl.fade_in < frames ? pl.fade_in : frames;
+  }
+  if (pl.fade_out > 0) {
+    cl->fade_out = pl.fade_out < frames ? pl.fade_out : frames;
+  }
+  grow_end(c, hi);
+}
+
+/* an Audio's file as a clip, its frame 0 sounding at frame origin, cut
+ * to the window and the file's end */
+static void audio(CTX *c, int an, DAW_TRACK *t, int64_t origin, PLACE pl) {
+  DAW_SAMPLE *s = audio_sample(c, an, t);
+  if (!s) {
     return;
   }
-  int64_t total = (int64_t)(s->total ? s->total : s->frame_count);
+  int64_t total = sample_frames(s);
   int64_t fs = tick_of(c, origin), fe = tick_of(c, origin + total);
   int64_t lo = pl.lo > fs ? pl.lo : fs, hi = pl.hi;
   if (hi > fe) {
@@ -969,62 +996,187 @@ static void audio(CTX *c, int an, DAW_TRACK *t, int64_t origin, PLACE pl) {
     c->failed = 1;
     return;
   }
-  cl->gain = pl.gain;
-  int64_t frames = frame_of(c, hi) - frame_of(c, lo);
-  if (pl.fade_in > 0) {
-    cl->fade_in = pl.fade_in < frames ? pl.fade_in : frames;
-  }
-  if (pl.fade_out > 0) {
-    cl->fade_out = pl.fade_out < frames ? pl.fade_out : frames;
-  }
-  grow_end(c, hi);
+  finish_audio(c, cl, pl);
 }
 
-/* a Warps: its Audio's file placed by the first warp; a stretch reported
- * (played at its own speed) */
+/* a Warp read: its tick on the timeline, its frame of the file */
+typedef struct {
+  int64_t tick, frame;
+} WARP;
+
+/* whether the source's algorithm is ours: speed and pitch together */
+static int repitched(const char *alg) {
+  return !strcmp(alg, "repitch") || !strcmp(alg, "re-pitch") ||
+         !strcmp(alg, "varispeed");
+}
+
+/* the BPM thousandths joining warps a and b (frames of a file at rate
+ * over ticks), 0 out of the clip view's range (20 .. 999 BPM) or if a
+ * stretch is faster than a clip plays or slower than 1/64 */
+static uint32_t warp_bpm(const CTX *c, const WARP *w, size_t n, uint32_t rate) {
+  for (size_t i = 0; i + 1 < n; i++) {
+    const double tl =
+        (double)(frame_of(c, w[i + 1].tick) - frame_of(c, w[i].tick));
+    const double speed = (double)(w[i + 1].frame - w[i].frame) / tl;
+    if (!(speed <= DAW_CLIP_SPEED_MAX && speed >= 1.0 / 64)) {
+      return 0;
+    }
+  }
+  const double beats = (double)(w[n - 1].tick - w[0].tick) / DAW_PPQN;
+  const double bpm =
+      beats * 60.0 * rate / (double)(w[n - 1].frame - w[0].frame);
+  return bpm >= 20.0 && bpm <= 999.0 ? (uint32_t)llround(bpm * 1000.0) : 0;
+}
+
+/* an Audio's file as a warped clip (d7c): two warps its BPM, more its
+ * warp markers too, cut to the window and the file */
+static void audio_warped(CTX *c, int an, DAW_TRACK *t, const WARP *w, size_t n,
+                         PLACE pl) {
+  DAW_SAMPLE *s = audio_sample(c, an, t);
+  if (!s) {
+    return;
+  }
+  uint32_t bpm = warp_bpm(c, w, n, s->rate);
+  if (!bpm) {
+    report(c, "warps too far from their file's speed: at its own speed "
+              "from their first");
+    audio(c, an, t, frame_of(c, w[0].tick) - w[0].frame, pl);
+    return;
+  }
+  char alg[64];
+  if (!attr_str(node(c, an), "algorithm", alg, sizeof alg)) {
+    report(c, "warped audio clips: played Re-Pitch (speed and pitch "
+              "together; the source names no algorithm)");
+  } else if (!repitched(alg)) {
+    report(c,
+           "warped audio clips: played Re-Pitch (speed and pitch "
+           "together; the source's %s kept pitch)",
+           alg);
+  }
+  /* within the tolerance of a steady tempo: that tempo, a copy */
+  const DAW_TEMPO_SEG *g = daw_tempo_map_at(&c->p->tempo, w[0].tick);
+  const DAW_TEMPO_SEG *g1 = daw_tempo_map_at(&c->p->tempo, w[n - 1].tick);
+  const uint32_t steady =
+      (uint32_t)llround(60000.0 * s->rate * (double)g->rate.den /
+                        ((double)DAW_PPQN * (double)g->rate.num));
+  if (n == 2 && g == g1 && fabs((double)bpm / steady - 1) <= WARP_TOLERANCE) {
+    bpm = steady;
+  }
+  /* the map on a clip from tick 0 of the timeline, to find its edges:
+   * two warps the first and the BPM */
+  DAW_WARP_MARKER *mk = malloc(n * sizeof *mk);
+  if (!mk) {
+    c->failed = 1;
+    return;
+  }
+  for (size_t i = 0; i < n; i++) {
+    mk[i] = (DAW_WARP_MARKER){w[i].tick, w[i].frame};
+  }
+  DAW_CLIP map = {.sample = s,
+                  .warp = 1,
+                  .bpm_milli = bpm,
+                  .markers = mk,
+                  .n_markers = n > 2 ? n : 1};
+  const int64_t ts = daw_clip_tick_of(&map, &c->p->tempo, 0);
+  const int64_t te = daw_clip_tick_of(&map, &c->p->tempo, sample_frames(s));
+  int64_t lo = pl.lo > ts ? pl.lo : ts, hi = pl.hi;
+  if (hi > te) {
+    if (hi - te > (int64_t)DAW_PPQN * 4 * 64) {
+      report(c, "audio clips far past their file's end: cut there");
+    }
+    hi = te;
+  }
+  const int64_t offset =
+      hi > lo ? daw_clip_offset_at(&map, &c->p->tempo, lo) : 0;
+  free(mk);
+  if (hi <= lo) {
+    return;
+  }
+  DAW_CLIP *cl = daw_clip_add_audio(t, lo, hi - lo, s, offset, c->p->rate);
+  if (!cl) {
+    c->failed = 1;
+    return;
+  }
+  cl->warp = 1;
+  cl->bpm_milli = bpm;
+  /* past two the markers: those in the clip and the one either side
+   * (the speed across its edges), at most what a clip holds */
+  size_t i0 = 0, i1 = n;
+  while (n > 2 && i0 + 1 < n && w[i0 + 1].tick <= lo) {
+    i0++;
+  }
+  while (n > 2 && i1 - 1 > i0 + 1 && w[i1 - 2].tick >= hi) {
+    i1--;
+  }
+  if (n > 2 && i1 - i0 > DAW_CLIP_MARKERS_MAX) {
+    report(c, "warps past %d in a clip: the rest at its BPM",
+           DAW_CLIP_MARKERS_MAX);
+    i1 = i0 + DAW_CLIP_MARKERS_MAX;
+  }
+  for (size_t i = i0; n > 2 && i < i1; i++) {
+    if (daw_clip_marker_add(cl, w[i].tick - lo, w[i].frame) < 0) {
+      c->failed = 1; /* in order (read so): only memory */
+      return;
+    }
+  }
+  finish_audio(c, cl, pl);
+}
+
+/* a Warps: its Audio's file as a warped clip -- two warps in seconds of
+ * it or more (d7c) -- else placed by its first warp; the source's
+ * algorithm reported when it kept pitch (played Re-Pitch here) */
 static void warps(CTX *c, int wn, DAW_TRACK *t, MAP m, PLACE pl) {
-  const NODE *w = node(c, wn);
-  MAP tm = map_unit(c, w, m);
-  int content_seconds = unit(w, "contentTimeUnit", 1);
-  double t0 = 0, c0 = 0, t1 = 0, c1 = 0;
-  int n = 0;
+  const NODE *wnode = node(c, wn);
+  MAP tm = map_unit(c, wnode, m);
+  int content_seconds = unit(wnode, "contentTimeUnit", 1);
+  size_t n = 0, bad = 0;
+  FOR_CHILDREN(c, wn, i) { n += is(node(c, i), "Warp"); }
+  WARP *w = n ? malloc(n * sizeof *w) : NULL;
+  if (n && !w) {
+    c->failed = 1;
+    return;
+  }
+  /* the warps rising in both: one out of order dropped */
+  size_t k = 0;
   FOR_CHILDREN(c, wn, i) {
-    if (is(node(c, i), "Warp")) {
-      double tt = attr_num(node(c, i), "time", 0);
-      double ct = attr_num(node(c, i), "contentTime", 0);
-      if (n++ == 0) {
-        t0 = tt;
-        c0 = ct;
-      }
-      t1 = tt;
-      c1 = ct;
+    if (!is(node(c, i), "Warp")) {
+      continue;
+    }
+    WARP v = {at(c, tm, attr_num(node(c, i), "time", 0)),
+              content_seconds ? secs(c, attr_num(node(c, i), "contentTime", 0))
+                              : 0};
+    if (!k || !content_seconds ||
+        (v.tick > w[k - 1].tick && v.frame > w[k - 1].frame)) {
+      w[k++] = v;
+    } else {
+      bad++;
     }
   }
   if (!content_seconds) {
     report(c, "warps in beats of content: placed at their first warp");
-    c0 = c1 = 0;
+    k = k ? 1 : 0;
   }
-  int64_t at0 = at(c, tm, t0);
-  int64_t origin = frame_of(c, at0) - secs(c, c0);
-  if (n >= 2 && content_seconds) {
-    double tl =
-        (double)(frame_of(c, at(c, tm, t1)) - frame_of(c, at0)) / c->p->rate;
-    double ratio = tl > 0 ? (c1 - c0) / tl : 0;
-    if (n > 2 || fabs(ratio - 1) > WARP_TOLERANCE) {
-      report(c, "stretched (warped) audio clips: at their own speed from "
-                "their start");
-    }
+  if (bad) {
+    report(c, "warps out of order: dropped");
   }
   int found = 0;
   FOR_CHILDREN(c, wn, i) {
-    if (is(node(c, i), "Audio")) {
-      audio(c, i, t, origin, pl);
-      found = 1;
+    if (!is(node(c, i), "Audio")) {
+      continue;
+    }
+    found = 1;
+    if (k >= 2) {
+      audio_warped(c, i, t, w, k, pl);
+    } else {
+      audio(c, i, t,
+            k ? frame_of(c, w[0].tick) - w[0].frame : frame_of(c, at(c, tm, 0)),
+            pl);
     }
   }
   if (!found) {
     report(c, "warped content other than audio: dropped");
   }
+  free(w);
 }
 
 static void content(CTX *c, int parent, DAW_TRACK *t, MAP m, PLACE pl,

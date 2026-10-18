@@ -646,7 +646,8 @@ int daw_clip_marker_add(DAW_CLIP *c, int64_t tick, int64_t frame) {
   while (at < c->n_markers && c->markers[at].tick < tick) {
     at++;
   }
-  if ((at < c->n_markers &&
+  if (c->n_markers >= DAW_CLIP_MARKERS_MAX ||
+      (at < c->n_markers &&
        (c->markers[at].tick == tick || c->markers[at].frame <= frame)) ||
       (at > 0 && c->markers[at - 1].frame >= frame) ||
       !grow(&c->markers, &c->cap_markers, c->n_markers, sizeof(*c->markers))) {

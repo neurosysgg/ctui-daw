@@ -4,6 +4,45 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 28, later: d6c4, placeholders played
+
+d6c3 committed (fca507a). d6c4:
+
+- **`.vstpreset`** (`io/vstpreset.c`): Steinberg's preset file read into
+  the bridge's state blob (its "Comp" and "Cont" chunks, the class id)
+  and made from one; every offset and size checked against the file.
+  `make fuzz-vstpreset` (seeds in tools/fuzz/seeds/vstpreset/; what it
+  reads must make a preset that reads back the same): 149M runs in 3
+  min, nothing.
+- **Played** (`daw_plugins_resolve`): a placeholder whose format is
+  vst3 and whose id -- upper-cased, dashes and braces dropped (a
+  .dawproject may write a UID its own way) -- is a type here becomes it
+  in place, racks' too: its bypass and sidechain inputs kept, its data
+  fresh with the state (a `.vst3state` as it is, else a `.vstpreset`'s
+  chunks; one that won't read a report line, the plugin's own patch),
+  so the instance starts from the state and adopt reads its values
+  back. Called for every project main.c loads (the screen's start, the
+  command line), the screen's import, and when the scan behind finishes
+  while the history's empty (no undo step may hold the replaced
+  device): "N plugins found, loaded.".
+- **Saved fresh**: a device never played (`ctui-daw save` of a
+  .dawproject, a plugin that didn't load) writes `"fresh": true`, so
+  the next load reads its values back again instead of sending the
+  scan's defaults over the state.
+- The import's report says "vst3 plugins: played if installed here,
+  else kept as placeholders"; other formats "(only VST3s are hosted)".
+- tests/zip_write.h: dawproject_test's zip writer shared with
+  plugins_test. tools/screens.py builds ctui-daw-vst3 in the old
+  worktree too: the "plugins" case now runs on both sides.
+- **Checked**: plugins_test (41: a preset made and read back, every
+  cut-short one and a lying list refused, three placeholders -- one
+  played with its sidechain and bypass, one not installed kept, one in
+  a rack played with its unreadable state reported --, the preset's
+  gain read back through adopt, a never-played device saved and loaded
+  fresh, a real .dawproject imported and its Vst3Plugin played with its
+  .vstpreset); all 31 suites, SAN, TSAN, clang, boundary; screens all
+  as HEAD's (plugins included); fuzz-dawproject a minute.
+
 ## Session 28 (2026-10-18) [ctui-wm 238]: d6c3, a plugin's state
 
 d6c2 committed (4d5b56c). d6c3:

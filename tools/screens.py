@@ -66,8 +66,9 @@ def worktree(rev):
 
 def build(where, label, *more):
     t0 = time.monotonic()
+    # the plugins' helper too: the "plugins" case finds it beside ctui-daw
     p = subprocess.run(["make", "-s", f"-j{os.cpu_count()}", "ctui-daw",
-                        *more],
+                        "ctui-daw-vst3", *more],
                        cwd=where, capture_output=True, text=True,
                        check=False)
     if p.returncode != 0:

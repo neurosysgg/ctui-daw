@@ -370,6 +370,16 @@ void daw_screen_plugins(SCREEN *s) {
     daw_browser_add_place(&s->br, "Plugins", DAW_BROWSER_PLUGINS);
   }
   daw_browser_set_plugins(&s->br, info, n);
+  /* placeholders for plugins found only now: played, while nothing's
+   * been edited (no undo step may hold the device they replace) */
+  int loaded = !daw_history_undos(s->h) && !daw_history_redos(s->h)
+                   ? daw_plugins_resolve(s->p, NULL, 0)
+                   : 0;
+  if (loaded) {
+    daw_screen_reinstall(s);
+    snprintf(s->msg, sizeof s->msg, "%d plugin%s found, loaded.", loaded,
+             loaded == 1 ? "" : "s");
+  }
   free(s->plugin_info);
   s->plugin_info = info;
   s->n_plugin_info = n;

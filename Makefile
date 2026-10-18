@@ -171,8 +171,10 @@ $(VST3_SUITES): $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c \
 	  tests/rt_guard.c $(LIB_OBJ) $(VST3_OBJ) $(UDSP_OBJ) $(CTUI_LIB) \
 	  $(RT_WRAP) $(LIBS) -ldl
 
-# its zips are made with ctui's deflate
-$(BUILD)/test/dawproject_test: CFLAGS += $(SCREEN_CFLAGS)
+# its zips are made with ctui's deflate (tests/zip_write.h)
+$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test: \
+  CFLAGS += $(SCREEN_CFLAGS)
+$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test: tests/zip_write.h
 
 # ctui as an archive for the suites: the presets' JSON (src/import/
 # preset.c) pulls in only what it needs
@@ -212,6 +214,14 @@ tools/fuzz/sfz-fuzz: tools/fuzz/sfz.c src/import/sfz.c src/import/sfz.h
 	clang -std=c11 -g -O1 -Isrc -I$(UDSP_DIR)/src \
 	  -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
 	  -DDAW_SFZ_NO_LOAD -o $@ tools/fuzz/sfz.c src/import/sfz.c
+
+# libFuzzer on the .vstpreset reader (clang): seeds in
+# tools/fuzz/seeds/vstpreset/
+fuzz-vstpreset: tools/fuzz/vstpreset-fuzz
+tools/fuzz/vstpreset-fuzz: tools/fuzz/vstpreset.c src/io/vstpreset.c \
+  src/io/vstpreset.h
+	clang -std=c11 -g -O1 -Isrc -fsanitize=fuzzer,address,undefined \
+	  -fno-sanitize-recover=all -o $@ tools/fuzz/vstpreset.c src/io/vstpreset.c
 
 # libFuzzer on the .dawproject import (clang): project.xml and the zip's
 # directory, the rest of the tree linked as built

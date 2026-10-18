@@ -103,6 +103,10 @@ static DAW_PROJECT *load_head(const char *path, uint64_t head) {
   if (warn[0]) {
     fprintf(stderr, "%s", warn);
   }
+  /* the placeholders whose plugin is installed now: played (d6c4) */
+  char report[2048] = "";
+  daw_plugins_resolve(p, report, sizeof report);
+  fprintf(stderr, "%s", report);
   return p;
 }
 

@@ -8,28 +8,35 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 d6a-d6c3 committed (4031bc6, 36fd404, be80913, 4d5b56c, fca507a):
 plugins found, scanned apart, played through a helper per instance, in
 the DAW (the browser's Plugins place, added and adopted), their panel
-(Configure, the list, their own text), and **d6c3**:
-a plugin's state saved with projects (NAME/plugins/, files named by
-their bytes) and presets (inline), set back on load, kept before an
-instance goes (undo of a removal); a plugin not installed kept as a
-placeholder; the panel's latency / crashed / didn't load, shift+C
-restarts.
+(Configure, the list, their own text), their state in projects and
+presets, crashes shown and restarted. **d6c4 built, not committed**:
+placeholders whose VST3 is installed played -- a `.dawproject`'s with
+its `.vstpreset` state (`io/vstpreset.c`, fuzzed), ours with its
+`.vst3state` -- on every open and import, and when the scan behind
+finds one while nothing's edited.
 
 ## Next
 
-**d6c4**: `.dawproject`'s VST3 placeholders
-loaded -- and any placeholder whose plugin is installed now (ours from
-d6c3 too: a `.vst3state`, or a `.vstpreset`'s chunks) -- then d6d
-(editors), d6e.
+The user tries d6c4 (d6c whole then); then **d6d**, the plugins'
+own editors (ctui-wm's notes/daw.md "d6+: the calls", call 4: the
+helper's X11 window through XWayland, floating, the knob panel kept):
+IPlugView, IRunLoop, IPlugFrame's resize, performEdit back as
+parameter moves (knobs, automation recording, undo).
 
 ## Open
 
+- Placeholders played (d6c4's leftovers): CLAP / VST2 / AU stay
+  placeholders (only VST3 is hosted); a `.dawproject`'s plugin
+  parameters' automation isn't imported (d3e never took it); no
+  `.dawproject` export, so no `.vstpreset` written yet
+  (`daw_vstpreset_make` is there for it); an imported `.vstpreset`
+  stays in the project's plugins/ once its plugin's played (only
+  `.vst3state` files are pruned).
 - A plugin's state (d6c3's leftovers): latency is shown, not
   compensated (no PDC in the plan yet); a crashed plugin restarts from
   the state it last gave (taken at a save, a preset, an export, a
   removal -- what changed only inside it since is lost: d6d's editor
-  makes that matter); a placeholder stays one once the plugin's
-  installed (d6c4); a preset of a plugin not installed is refused; the
+  makes that matter); a preset of a plugin not installed is refused; the
   state's asked on the UI thread (a big one's slow to save).
 - A plugin's panel (d6c2's leftovers): picking knobs isn't an undo
   step; the list has no drag on a value (← → and

@@ -177,6 +177,11 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
                     t->role == DAW_ROLE_INSTRUMENT ? "true" : "false");
   }
   const DAW_BRIDGE_DATA *bd = pl ? d->data : NULL;
+  if (bd && bd->fresh) { /* never played: its values still its own */
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"fresh\": true");
+  }
   if (bd && bd->state && bd->state_len) {
     char buf[4096];
     const char *path =
@@ -493,7 +498,8 @@ static void warn_add(DAW_DEVJSON *r, const char *line) {
 }
 
 /* a plugin device's data: the state in v (a file's or inline), else
- * none -- its values the file's either way, not fresh */
+ * none -- its values the file's, unless it never played (fresh: they're
+ * the plugin's to read back) */
 static int plugin_data(DAW_DEVJSON *r, DAW_DEVICE *d, const CTUI_JSON *v) {
   const char *file = ctui_json_str(ctui_json_get(v, "state"), "");
   const char *inl = ctui_json_str(ctui_json_get(v, "state64"), "");
@@ -510,7 +516,7 @@ static int plugin_data(DAW_DEVJSON *r, DAW_DEVICE *d, const CTUI_JSON *v) {
     snprintf(r->err, r->errlen, "out of memory");
     return 0;
   }
-  bd->fresh = 0;
+  bd->fresh = ctui_json_bool(ctui_json_get(v, "fresh"), 0);
   d->data = bd;
   return 1;
 }

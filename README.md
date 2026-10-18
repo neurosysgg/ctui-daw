@@ -73,7 +73,11 @@ or offline, and a command line:
   before a save, a preset, an export, and before an instance goes (a
   device removed: an undo brings it back as it was). A project naming a
   plugin not installed here keeps it as a placeholder ("(vst3,
-  missing)") with its state, saved back as it was. The panel's top edge
+  missing)") with its state, saved back as it was -- and played once
+  it's installed: a project opened (or a `.dawproject` imported) plays
+  every placeholder whose VST3 is here, its `.vst3state` or
+  `.vstpreset` read, its values read back from the instance; one the
+  scan behind finds later too, while nothing's been edited yet. The panel's top edge
   shows a plugin's latency, or "✕ crashed" / "✕ didn't load": shift+C
   (or a click there) starts it again from the state it last gave.
 - **The Arrangement** (`src/ui/arrange.c`, `src/ui/screen/arranger.c`),
@@ -116,8 +120,9 @@ or offline, and a command line:
   spec's Equalizer / Compressor / NoiseGate / Limiter as EQ Eight and
   ours, every plugin (VST3, CLAP, VST2, AU, another DAW's built-in) as a
   placeholder keeping its name, id and state file (passing audio, or a
-  silent instrument: "Serum 2 (vst3, missing)" on its panel) until d6
-  hosts them. What doesn't come across -- automation, sends, per-note
+  silent instrument: "Serum 2 (vst3, missing)" on its panel); a VST3
+  installed here is played instead (d6c4), its state read from the
+  file's .vstpreset (`src/io/vstpreset.c`). What doesn't come across -- automation, sends, per-note
   expressions, a stretch that isn't 1:1, a looped audio clip's repeats,
   the session view -- is a line of the report, saved as import.txt
   beside the project. From the browser (Enter on a `.dawproject`: a new
@@ -526,7 +531,8 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   engine.c      the realtime one: songs swapped, transport, meters,
                 the browser's preview
   sampler_device.c  daw.sampler over a keymap
-  missing.c     placeholders for plugins a project names (d6 hosts them)
+  missing.c     placeholders for plugins not installed (VST3s played once
+                they are: io/plugins.c)
   bridge.c      a plugin in its own process as a device: the shared
                 block, the handoff (memory and atomics; the host waits)
   stream.c      streaming's slots and rings (the protocol, no I/O)
@@ -549,7 +555,8 @@ src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               (recording's writer), latency.c (the round trip measured);
               vst3_bundle.c (VST3 bundles found, their modules),
               plugins.c (the run's plugins: the cache's, the scan
-              behind, the hosts, a fresh device adopted),
+              behind, the hosts, a fresh device adopted, states kept,
+              placeholders played), vstpreset.c (VST3's preset file),
               vst3scan.c (scans run in the helper, cached), vst3dev.c
               (a class as a device type), vst3host.c (an instance's
               helper, block and socket: DAW_HOST's bridge), vst3proto.h
@@ -585,8 +592,9 @@ tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens),
               crashing and hanging builds)
 tools/        screens.c / screens.py (the screens on ctui's pty harness),
               utrk_golden.py, pw-private.sh (+ .conf), lsan.supp, fuzz/
-              (libFuzzer on the SFZ parser, make fuzz-sfz, and on the
-              .dawproject import, make fuzz-dawproject)
+              (libFuzzer on the SFZ parser, make fuzz-sfz, on the
+              .dawproject import, make fuzz-dawproject, and on the
+              .vstpreset reader, make fuzz-vstpreset)
 vendor/       ctui, c-µdsp, vst3_c_api (Steinberg's, v3.8.1: BSD-3
               style) (submodules); minimp3 (CC0, via ctui-mus)
 ```

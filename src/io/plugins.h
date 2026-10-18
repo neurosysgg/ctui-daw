@@ -57,6 +57,15 @@ int daw_plugins_keep(DAW_PROJECT *p, const DAW_PLAN *pl, int all);
 /* d's alone (a preset's save); 0 if its instance didn't give it */
 int daw_plugins_keep_device(DAW_DEVICE *d, const DAW_PLAN *pl);
 
+/* the placeholders (missing.h) whose VST3 is installed now become it
+ * (d6c4): a .dawproject's, its state a .vstpreset's chunks, or one a
+ * project kept (d6c3: its .vst3state); in place, its bypass and
+ * sidechains kept, fresh -- the instance starts from the state and its
+ * values are read back (daw_plugins_adopt). Not an edit: on a project
+ * just opened. A line in report for each state that wouldn't read (the
+ * plugin starts from its own patch). The number loaded */
+int daw_plugins_resolve(DAW_PROJECT *p, char *report, size_t cap);
+
 typedef enum {
   DAW_PLUGIN_NONE,    /* not a plugin, or not in pl */
   DAW_PLUGIN_RUNNING, /* its helper answering */

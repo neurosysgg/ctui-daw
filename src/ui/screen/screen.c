@@ -1001,6 +1001,7 @@ void daw_screen_import(SCREEN *s, const char *path) {
     snprintf(s->msg, sizeof s->msg, "Imported, not opened: %.500s", err);
     return;
   }
+  daw_plugins_resolve(p, NULL, 0); /* its VST3s, those installed */
   if (daw_screen_open_project(s, p, name, dir)) {
     if (lines) {
       snprintf(s->msg, sizeof s->msg,

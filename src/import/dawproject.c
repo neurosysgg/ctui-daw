@@ -666,8 +666,15 @@ static void plugin(CTX *c, DAW_CHAIN *ch, int dev, DAW_TRACK_KIND kind,
       }
     }
   }
-  report(c, "%s plugins: kept as placeholders (until plugins can be hosted)",
-         strcmp(pl->format, "builtin") ? pl->format : "another DAW's built-in");
+  if (!strcmp(pl->format, "vst3")) {
+    report(c, "%s",
+           "vst3 plugins: played if installed here, else kept as "
+           "placeholders");
+  } else {
+    report(c, "%s plugins: kept as placeholders (only VST3s are hosted)",
+           strcmp(pl->format, "builtin") ? pl->format
+                                         : "another DAW's built-in");
+  }
 }
 
 static int is_device(const NODE *n) {

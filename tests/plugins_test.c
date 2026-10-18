@@ -3,7 +3,8 @@
  * plugin added fresh taking its own values and state from the instance
  * the plan made, not the scan's defaults. d6c3: their states kept,
  * saved with projects and presets and set back, a plugin not installed
- * kept as a placeholder, a crashed one started again. */
+ * kept as a placeholder, a crashed one started again. d6c4: .vstpreset
+ * files, and placeholders whose plugin is installed played. */
 
 #define _GNU_SOURCE
 
@@ -21,12 +22,15 @@
 #include "engine/edit.h"
 #include "engine/plan.h"
 #include "engine/render.h"
+#include "import/dawproject.h"
 #include "import/files.h"
 #include "import/preset.h"
 #include "import/project.h"
 #include "io/plugins.h"
 #include "io/vst3dev.h"
 #include "io/vst3host.h"
+#include "io/vstpreset.h"
+#include "zip_write.h"
 
 #define TEST_BUNDLE VST3_TEST "/ctui-daw-test.vst3"
 #define GAIN "vst3.C7D1A0E16A2B4C3D9E8F706152433A01"
@@ -349,6 +353,184 @@ static void test_restart(void) {
   daw_project_free(p);
 }
 
+/* the gain's state: its gain and bypass (doubles), no controller's */
+static void *gain_state(double gain, size_t *len) {
+  static unsigned char b[24];
+  uint32_t cl = 16, tl = 0;
+  double v[2] = {gain, 0};
+  memcpy(b, &cl, 4);
+  memcpy(b + 4, v, 16);
+  memcpy(b + 20, &tl, 4);
+  *len = sizeof b;
+  return b;
+}
+
+static void test_vstpreset(void) {
+  size_t blen, plen, rlen;
+  const void *blob = gain_state(0.25, &blen);
+  void *preset =
+      daw_vstpreset_make("C7D1A0E16A2B4C3D9E8F706152433A01", blob, blen, &plen);
+  char cid[33];
+  void *back = NULL;
+  DAW_TEST_ASSERT(preset && plen > 48 && !memcmp(preset, "VST3", 4) &&
+                      daw_vstpreset_read(preset, plen, cid, &back, &rlen) &&
+                      rlen == blen && !memcmp(back, blob, blen) &&
+                      !strcmp(cid, "C7D1A0E16A2B4C3D9E8F706152433A01"),
+                  "a preset made and read back: the same state, its class");
+  free(back);
+  /* broken ones: refused, never read past their end */
+  int refused = 1;
+  for (size_t n = 0; preset && n < plen; n++) {
+    void *b = malloc(n ? n : 1);
+    memcpy(b, preset, n);
+    void *out = NULL;
+    size_t ol;
+    if (daw_vstpreset_read(b, n, NULL, &out, &ol)) {
+      refused = 0;
+      free(out);
+    }
+    free(b);
+  }
+  DAW_TEST_ASSERT(refused, "every cut-short preset refused");
+  unsigned char *bad = preset;
+  bad[plen - 20 - 4 + 4 - 4] ^= 0; /* the list untouched; its count huge: */
+  memcpy(bad + (plen - 8 - 20), "\xff\xff\xff\x7f", 4);
+  void *out = NULL;
+  size_t ol;
+  DAW_TEST_ASSERT(!daw_vstpreset_read(bad, plen, NULL, &out, &ol),
+                  "a list claiming more entries than it holds refused");
+  free(preset);
+}
+
+static void test_resolve(void) {
+  if (!daw_device_type(GAIN)) {
+    return;
+  }
+  char path[600], err[256], report[512] = "";
+  size_t blen, plen;
+  const void *blob = gain_state(0.25, &blen);
+  void *preset =
+      daw_vstpreset_make("C7D1A0E16A2B4C3D9E8F706152433A01", blob, blen, &plen);
+  snprintf(path, sizeof path, "%s/gain.vstpreset", dir);
+  daw_file_write(path, preset, plen, err, sizeof err);
+  free(preset);
+
+  DAW_PROJECT *p = daw_project_new(48000);
+  p->length = 4 * DAW_PPQN;
+  DAW_TRACK *t = daw_track_add(p, "g", DAW_TRACK_AUDIO, -1);
+  DAW_TRACK *side = daw_track_add(p, "s", DAW_TRACK_AUDIO, -1);
+  /* a .dawproject's: its id written its own way, its state a preset */
+  DAW_PLUGIN *pl = daw_plugin_add(p, "vst3", "Test Gain", "ctui-daw",
+                                  "{c7d1a0e1-6a2b4c3d-9e8f7061-52433a01}");
+  pl->state = strdup(path);
+  DAW_DEVICE *ph = daw_chain_add(&t->chain, "daw.missing");
+  ph->data = pl;
+  ph->bypass = 1;
+  ph->input[1] = (DAW_ROUTE){side->id, DAW_TAP_POST_FX};
+  /* one not installed, one in a rack, one whose state won't read */
+  DAW_PLUGIN *gone = daw_plugin_add(p, "vst3", "Nowhere", "",
+                                    "00000000000000000000000000000BAD");
+  daw_chain_add(&t->chain, "daw.missing")->data = gone;
+  DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
+  DAW_CHAIN *rc = rack ? daw_rack_add_chain(rack, "c") : NULL;
+  DAW_PLUGIN *in = daw_plugin_add(p, "vst3", "Test Gain", "",
+                                  "C7D1A0E16A2B4C3D9E8F706152433A01");
+  in->state = strdup("/nonexistent.vstpreset");
+  if (rc) {
+    daw_chain_add(rc, "daw.missing")->data = in;
+  }
+  DAW_TEST_ASSERT(daw_plugins_resolve(p, report, sizeof report) == 2,
+                  "two placeholders installed now played");
+  DAW_DEVICE *d = t->chain.devices[0];
+  DAW_TEST_ASSERT(!strcmp(d->type->id, GAIN) && d->bypass &&
+                      d->input[1].track == side->id &&
+                      daw_device_missing(t->chain.devices[1]) && rc &&
+                      !strcmp(rc->devices[0]->type->id, GAIN),
+                  "in place, its bypass and sidechain kept; the one not "
+                  "here still a placeholder; the rack's too");
+  DAW_TEST_ASSERT(strstr(report, "Test Gain: its state won't read"),
+                  "a state that won't read reported (%s)", report);
+  const DAW_BRIDGE_DATA *bd = d->data;
+  DAW_TEST_ASSERT(bd && bd->fresh && bd->state_len == blen,
+                  "fresh, with the preset's state");
+  int gi = -1;
+  for (uint32_t i = 0; i < d->type->n_params; i++) {
+    gi = gi < 0 && !strcmp(d->type->params[i].name, "Gain") ? (int)i : gi;
+  }
+  DAW_HOST host = {0};
+  daw_plugins_bridge(&host, 1);
+  d->bypass = 0; /* a bypassed device has no instance to read */
+  DAW_PLAN *plan = daw_plan_build_host(p, NULL, &host, err, sizeof err);
+  daw_plugins_adopt(p, plan);
+  DAW_TEST_ASSERT(gi >= 0 && fabsf(d->params[gi] - 0.25f) < 1e-6f,
+                  "its gain the preset's, read back (%g)",
+                  gi >= 0 ? d->params[gi] : -1.0);
+  daw_plan_free(plan);
+
+  /* saved before it ever played: fresh in the file, so the next load
+   * reads its values back again instead of sending the scan's */
+  DAW_PROJECT *q = daw_project_new(48000);
+  DAW_TRACK *qt = daw_track_add(q, "g", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *qd = daw_chain_add(&qt->chain, GAIN);
+  qd->data = daw_bridge_data_add(q, blob, blen);
+  ((DAW_BRIDGE_DATA *)qd->data)->fresh = 1;
+  char *text = daw_project_text(q, NULL, err, sizeof err);
+  DAW_PROJECT *r =
+      text ? daw_project_parse(text, NULL, 0, err, sizeof err, NULL, 0) : NULL;
+  const DAW_BRIDGE_DATA *rd = r ? r->tracks[0]->chain.devices[0]->data : NULL;
+  DAW_TEST_ASSERT(text && strstr(text, "\"fresh\": true") && rd && rd->fresh &&
+                      rd->state_len == blen,
+                  "a device never played saved fresh, loaded fresh");
+  free(text);
+  daw_project_free(r);
+  daw_project_free(q);
+  daw_project_free(p);
+}
+
+/* a .dawproject from elsewhere: its VST3 (installed here) played with
+ * its .vstpreset's state */
+static void test_dawproject(void) {
+  if (!daw_device_type(GAIN)) {
+    return;
+  }
+  static const char *XML =
+      "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/></Transport>"
+      "<Structure><Track id=\"a\" name=\"Vox\" contentType=\"audio\"><Channel>"
+      "<Devices><Vst3Plugin deviceName=\"Test Gain\" deviceRole=\"audioFX\" "
+      "deviceID=\"C7D1A0E16A2B4C3D9E8F706152433A01\" deviceVendor=\"ctui-daw\">"
+      "<State path=\"plugins/gain.vstpreset\"/></Vst3Plugin></Devices>"
+      "</Channel></Track></Structure></Project>";
+  size_t blen, plen;
+  const void *blob = gain_state(0.75, &blen);
+  void *preset =
+      daw_vstpreset_make("C7D1A0E16A2B4C3D9E8F706152433A01", blob, blen, &plen);
+  MEMBER m[] = {{"project.xml", (const unsigned char *)XML, strlen(XML), 1},
+                {"plugins/gain.vstpreset", preset, plen, 0}};
+  char zip[600], work[600], cache[600], err[256], *report = NULL;
+  snprintf(zip, sizeof zip, "%s/song.dawproject", dir);
+  snprintf(work, sizeof work, "%s/work", dir);
+  snprintf(cache, sizeof cache, "%s/clips", dir);
+  zip_write(zip, m, 2, 0, "");
+  free(preset);
+  DAW_PROJECT *p = daw_dawproject_import(zip, 48000, work, cache, 0, &report,
+                                         err, sizeof err);
+  free(report);
+  DAW_DEVICE *d = p && p->n_tracks && p->tracks[0]->chain.n_devices
+                      ? p->tracks[0]->chain.devices[0]
+                      : NULL;
+  DAW_TEST_ASSERT(d && daw_device_missing(d), "imported: a placeholder (%s)",
+                  err);
+  DAW_TEST_ASSERT(p && daw_plugins_resolve(p, NULL, 0) == 1 &&
+                      !strcmp(p->tracks[0]->chain.devices[0]->type->id, GAIN),
+                  "installed here: played");
+  d = p ? p->tracks[0]->chain.devices[0] : NULL;
+  const DAW_BRIDGE_DATA *bd = d ? d->data : NULL;
+  DAW_TEST_ASSERT(bd && bd->fresh && bd->state_len == blen &&
+                      !memcmp(bd->state, blob, blen),
+                  "its state the preset's chunks");
+  daw_project_free(p);
+}
+
 int main(void) {
   if (!mkdtemp(dir)) {
     return 1;
@@ -360,6 +542,9 @@ int main(void) {
   test_placeholder();
   test_preset();
   test_restart();
+  test_vstpreset();
+  test_resolve();
+  test_dawproject();
   daw_plugins_fini();
   char cmd[600];
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);

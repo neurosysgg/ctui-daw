@@ -2,6 +2,7 @@
 
 #include "plugins.h"
 
+#include <ctype.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -11,6 +12,7 @@
 #include "vst3_bundle.h"
 #include "vst3dev.h"
 #include "vst3host.h"
+#include "vstpreset.h"
 
 static struct {
   int ready;
@@ -310,4 +312,130 @@ int daw_plugins_restart(DAW_PROJECT *p, DAW_DEVICE *d) {
   bd->fresh = old && old->fresh;
   d->data = bd;
   return 1;
+}
+
+/* --- placeholders loaded -------------------------------------------------- */
+
+#define MAX_STATE (256u << 20)
+
+static void line(char *report, size_t cap, const char *fmt, const char *a,
+                 const char *b) {
+  size_t used = report ? strlen(report) : 0;
+  if (report && used < cap) {
+    snprintf(report + used, cap - used, fmt, a, b);
+  }
+}
+
+/* a file's bytes (malloc'd), NULL if it won't read */
+static void *slurp(const char *path, size_t *len) {
+  FILE *f = fopen(path, "rb");
+  long n = -1;
+  if (f && !fseek(f, 0, SEEK_END)) {
+    n = ftell(f);
+    rewind(f);
+  }
+  void *d =
+      n >= 0 && (unsigned long)n <= MAX_STATE ? malloc((size_t)n + 1) : NULL;
+  if (d && fread(d, 1, (size_t)n, f) != (size_t)n) {
+    free(d);
+    d = NULL;
+  }
+  if (f) {
+    fclose(f);
+  }
+  *len = (size_t)n;
+  return d;
+}
+
+/* pl's state as a blob: a .vst3state as it is, a .vstpreset's chunks */
+static void *placeholder_state(const DAW_PLUGIN *pl, size_t *len, char *report,
+                               size_t cap) {
+  size_t n;
+  void *d = slurp(pl->state, &n), *blob = NULL;
+  const size_t e = strlen(pl->state), x = strlen(".vst3state");
+  if (!d) {
+    line(report, cap, "%s: its state won't read (%s)\n", pl->name, pl->state);
+  } else if (e > x && !strcmp(pl->state + e - x, ".vst3state")) {
+    blob = d;
+    *len = n;
+    d = NULL;
+  } else if (!daw_vstpreset_read(d, n, NULL, &blob, len)) {
+    line(report, cap, "%s: its state isn't a VST3 preset (%s)\n", pl->name,
+         pl->state);
+  }
+  free(d);
+  return blob;
+}
+
+/* "vst3." and the class id as hex, upper case (a .dawproject may write
+ * it otherwise); 0 if it isn't one */
+static int type_id(const char *cid, char *out, size_t cap) {
+  size_t n = strlen(DAW_VST3_TYPE_PREFIX), k = 0;
+  if (cap < n + 33) {
+    return 0;
+  }
+  memcpy(out, DAW_VST3_TYPE_PREFIX, n);
+  for (const char *c = cid; *c; c++) {
+    if (isxdigit((unsigned char)*c)) {
+      if (k == 32) {
+        return 0;
+      }
+      out[n + k++] = (char)toupper((unsigned char)*c);
+    } else if (*c != '-' && *c != '{' && *c != '}' && *c != ' ') {
+      return 0;
+    }
+  }
+  out[n + k] = 0;
+  return k == 32;
+}
+
+static int resolve_chain(DAW_PROJECT *p, DAW_CHAIN *c, char *report,
+                         size_t cap);
+
+static int resolve_at(DAW_PROJECT *p, DAW_CHAIN *c, size_t at, char *report,
+                      size_t cap) {
+  DAW_DEVICE *old = c->devices[at];
+  int n = 0;
+  for (size_t k = 0; k < daw_rack_inner_n(old); k++) {
+    n += resolve_chain(p, daw_rack_inner(old, k), report, cap);
+  }
+  const DAW_PLUGIN *pl = daw_device_missing(old) ? old->data : NULL;
+  char id[64];
+  if (!pl || strcmp(pl->format, "vst3") || !type_id(pl->id, id, sizeof id) ||
+      !daw_device_type(id)) {
+    return n;
+  }
+  size_t len = 0;
+  void *st = pl->state && pl->state[0]
+                 ? placeholder_state(pl, &len, report, cap)
+                 : NULL;
+  DAW_BRIDGE_DATA *bd = daw_bridge_data_add(p, st, len);
+  free(st);
+  DAW_DEVICE *d = bd ? daw_chain_insert(c, at, id) : NULL;
+  if (!d) {
+    return n;
+  }
+  bd->fresh = 1; /* its values the state's: read back from the instance */
+  d->data = bd;
+  d->bypass = old->bypass;
+  memcpy(d->input, old->input, sizeof d->input);
+  daw_chain_remove(c, at + 1);
+  return n + 1;
+}
+
+static int resolve_chain(DAW_PROJECT *p, DAW_CHAIN *c, char *report,
+                         size_t cap) {
+  int n = 0;
+  for (size_t i = 0; i < c->n_devices; i++) {
+    n += resolve_at(p, c, i, report, cap);
+  }
+  return n;
+}
+
+int daw_plugins_resolve(DAW_PROJECT *p, char *report, size_t cap) {
+  int n = resolve_chain(p, &p->master, report, cap);
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    n += resolve_chain(p, &p->tracks[i]->chain, report, cap);
+  }
+  return n;
 }

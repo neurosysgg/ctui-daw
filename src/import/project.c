@@ -2,6 +2,7 @@
 
 #include "project.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -20,6 +21,9 @@
 #define FILE_NAME "project.json"
 #define SAMPLES "samples"
 #define PLUGINS "plugins" /* a placeholder's state file (d3e) */
+/* a plugin's state file (d6c3), named by its bytes in PLUGINS/ */
+#define STATE_EXT ".vst3state"
+#define MAX_STATE (256u << 20)
 /* the most a project's text may be: ~400k notes */
 #define MAX_TEXT (64u << 20)
 
@@ -167,6 +171,34 @@ static const char *path_out(DAW_DEVJSON *j, const DAW_KEYMAP *k, char *buf,
   }
   const char *in = below(w->dir, k->path);
   return in ? in : k->path;
+}
+
+/* a plugin's state written as PLUGINS/<its bytes' FNV-1a>.vst3state:
+ * the same state the same file, whatever else the folder holds (a
+ * placeholder's); without a folder, inline */
+static const char *state_out(DAW_DEVJSON *j, const DAW_DEVICE *d,
+                             const void *st, size_t len, char *buf,
+                             size_t cap) {
+  WRITER *w = j->user;
+  (void)d;
+  if (!w->dir || w->failed) {
+    return NULL;
+  }
+  uint64_t h = 0xcbf29ce484222325u;
+  for (size_t i = 0; i < len; i++) {
+    h = (h ^ ((const unsigned char *)st)[i]) * 0x100000001b3u;
+  }
+  char folder[4096], file[4096 + 64];
+  snprintf(folder, sizeof folder, "%s/%s", w->dir, PLUGINS);
+  snprintf(buf, cap, "%s/%016" PRIx64 "%s", PLUGINS, h, STATE_EXT);
+  snprintf(file, sizeof file, "%s/%s", w->dir, buf);
+  if (!daw_file_mkdirs(folder)) {
+    snprintf(w->err, w->errlen, "%s: %s", folder, strerror(errno));
+    w->failed = 1;
+  } else if (!daw_file_write(file, st, len, w->err, w->errlen)) {
+    w->failed = 1;
+  }
+  return buf;
 }
 
 static int grow(void *arr, size_t *cap, size_t n, size_t elem) {
@@ -438,6 +470,7 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
   WRITER w = {.p = p, .dir = dir, .err = err, .errlen = errlen};
   w.j.extra = extra;
   w.j.path_out = path_out;
+  w.j.state_out = state_out;
   w.j.user = &w;
   CTUI_BUF b = {0};
   ctui_buf_printf(&b,
@@ -572,6 +605,18 @@ static const DAW_SAMPLE *voice_sample(READER *r, const char *written) {
   return daw_sample_add(p, path, frames, n, rate, ch);
 }
 
+static void *state_in(DAW_DEVJSON *j, const char *written, size_t *len) {
+  READER *r = j->user;
+  char buf[4096], why[512];
+  const char *path = path_in(j, written, buf, sizeof buf);
+  void *st =
+      daw_file_bytes(path, MAX_STATE, len, "a plugin's state", why, sizeof why);
+  if (!st) {
+    warn_line(r, "a plugin starts from its values alone: %s%s\n", why, "");
+  }
+  return st;
+}
+
 static int built(DAW_DEVJSON *j, DAW_DEVICE *d, const CTUI_JSON *v) {
   READER *r = j->user;
   const CTUI_JSON *id = ctui_json_get(v, "id");
@@ -591,7 +636,11 @@ static int built(DAW_DEVJSON *j, DAW_DEVICE *d, const CTUI_JSON *v) {
                        ctui_json_str(ctui_json_get(pv, "name"), ""),
                        ctui_json_str(ctui_json_get(pv, "vendor"), ""),
                        ctui_json_str(ctui_json_get(pv, "id"), ""));
-    const char *st = ctui_json_str(ctui_json_get(pv, "state"), "");
+    /* a .dawproject's file, or the state of a plugin saved here that
+     * this host hasn't got */
+    const char *st =
+        ctui_json_str(ctui_json_get(pv, "state"),
+                      ctui_json_str(ctui_json_get(v, "state"), ""));
     char buf[4096];
     const char *path = st[0] ? path_in(j, st, buf, sizeof buf) : NULL;
     if (!pl || (path && !(pl->state = strdup(path)))) {
@@ -971,6 +1020,8 @@ DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,
   r.j.warn = warnlen ? warn : NULL;
   r.j.warnlen = warnlen;
   r.j.path_in = path_in;
+  r.j.state_in = state_in;
+  r.j.placeholders = 1;
   r.j.built = built;
   r.j.user = &r;
   int ok = p != NULL;
@@ -1019,6 +1070,31 @@ int daw_project_is(const char *path, char *dir, size_t cap) {
   return !stat(file, &st) && S_ISREG(st.st_mode);
 }
 
+/* the plugins' state files the project's text no longer names (states
+ * since replaced) removed */
+static void prune_states(const char *dir, const char *text) {
+  char folder[4096];
+  snprintf(folder, sizeof folder, "%s/%s", dir, PLUGINS);
+  DIR *dp = opendir(folder);
+  struct dirent *e;
+  while (dp && (e = readdir(dp))) {
+    size_t n = strlen(e->d_name), x = strlen(STATE_EXT);
+    char quoted[600], file[4096 + 300];
+    if (n <= x || strcmp(e->d_name + n - x, STATE_EXT) ||
+        n > sizeof quoted - sizeof PLUGINS - 4) {
+      continue;
+    }
+    snprintf(quoted, sizeof quoted, "\"%s/%s\"", PLUGINS, e->d_name);
+    if (!strstr(text, quoted)) {
+      snprintf(file, sizeof file, "%s/%s", folder, e->d_name);
+      remove(file);
+    }
+  }
+  if (dp) {
+    closedir(dp);
+  }
+}
+
 int daw_project_save(const DAW_PROJECT *p, const char *dir, char *err,
                      size_t errlen) {
   char file[4200];
@@ -1036,6 +1112,9 @@ int daw_project_save(const DAW_PROJECT *p, const char *dir, char *err,
     return 0;
   }
   int ok = daw_file_put(file, text, err, errlen);
+  if (ok) {
+    prune_states(dir, text);
+  }
   free(text);
   return ok;
 }

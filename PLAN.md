@@ -3,28 +3,36 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-18, session 27 = ctui-wm session 237)
+## State (2026-10-18, session 28 = ctui-wm session 238)
 
-d6a, d6b, d6c1 committed (4031bc6, 36fd404, be80913): plugins found,
-scanned apart, played through a helper per instance, in the DAW (the
-browser's Plugins place, added and adopted). **d6c2 committed
-(4d5b56c)**: a plugin's panel -- Ableton's Configure (picked knobs, a
-small plugin's all by default), the parameter list (`c`: sections by
-unit, search, pick, values), the plugin's own text both ways.
+d6a, d6b, d6c1, d6c2 committed (4031bc6, 36fd404, be80913, 4d5b56c):
+plugins found, scanned apart, played through a helper per instance, in
+the DAW (the browser's Plugins place, added and adopted), their panel
+(Configure, the list, their own text). **d6c3 built, not committed**:
+a plugin's state saved with projects (NAME/plugins/, files named by
+their bytes) and presets (inline), set back on load, kept before an
+instance goes (undo of a removal); a plugin not installed kept as a
+placeholder; the panel's latency / crashed / didn't load, shift+C
+restarts.
 
 ## Next
 
-**d6c3**, state: a plugin device saved with
-projects and presets (its state blob beside project.json, its picked
-knobs), set back on load (DAW_BRIDGE_DATA from the project), undo
-across a state change; a crashed plugin shown on its panel and
-restarted from its menu; its latency reported. Then d6c4
-(`.dawproject`'s VST3s with their .vstpreset), d6d (editors), d6e.
+The user tries d6c3; then **d6c4**: `.dawproject`'s VST3 placeholders
+loaded -- and any placeholder whose plugin is installed now (ours from
+d6c3 too: a `.vst3state`, or a `.vstpreset`'s chunks) -- then d6d
+(editors), d6e.
 
 ## Open
 
+- A plugin's state (d6c3's leftovers): latency is shown, not
+  compensated (no PDC in the plan yet); a crashed plugin restarts from
+  the state it last gave (taken at a save, a preset, an export, a
+  removal -- what changed only inside it since is lost: d6d's editor
+  makes that matter); a placeholder stays one once the plugin's
+  installed (d6c4); a preset of a plugin not installed is refused; the
+  state's asked on the UI thread (a big one's slow to save).
 - A plugin's panel (d6c2's leftovers): picking knobs isn't an undo
-  step (nor saved yet: d6c3); the list has no drag on a value (← → and
+  step; the list has no drag on a value (← → and
   typing on the panel's knob only), no reordering of the picked knobs,
   no "touch a control in the editor to pick it" (d6d); automation
   lanes' values and the knob menu's texts are still the type's, not the
@@ -32,10 +40,9 @@ restarted from its menu; its latency reported. Then d6c4
   controller's slow to draw); a dead or unloaded plugin's text falls
   back to the bare value.
 - Plugins in the DAW (d6c1's leftovers): a plugin loads on the UI
-  thread (the screen waits: Surge ~70 ms, heavier ones longer); its
-  a device's state is taken once,
-  when it's adopted -- not saved with the project yet (d6c3); a project
-  naming a plugin the cache doesn't know yet loads it as missing; types
+  thread (the screen waits: Surge ~70 ms, heavier ones longer); a
+  project naming a plugin the cache doesn't know yet loads it as a
+  placeholder (until the next open after the scan); types
   of a bundle that changed keep their old parameters until the next
   run; the Plugins place shows no failures (`ctui-daw plugins` does).
 - The bridge (d6b's leftovers): plugins processed one after another on

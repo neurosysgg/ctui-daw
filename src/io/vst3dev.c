@@ -13,7 +13,7 @@
 typedef struct {
   DAW_DEVICE_TYPE t; /* first: a type is one of these */
   DAW_BRIDGE_PLUGIN pl;
-  char *id, *name, *bundle, *cid;
+  char *id, *name, *vendor, *bundle, *cid;
   DAW_PARAM_INFO *params;
   char **strings; /* each parameter's name, short name and unit */
   uint32_t *ids;
@@ -88,6 +88,9 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
   size_t idlen = strlen(DAW_VST3_TYPE_PREFIX) + strlen(c->cid) + 1;
   v->id = malloc(idlen);
   v->name = strdup(c->name ? c->name : "");
+  v->vendor = strdup(c->vendor && *c->vendor ? c->vendor
+                     : b->vendor             ? b->vendor
+                                             : "");
   v->bundle = strdup(b->path ? b->path : "");
   v->cid = strdup(c->cid);
   v->params = calloc(n ? n : 1, sizeof(*v->params));
@@ -95,7 +98,7 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
   v->ids = calloc(n ? n : 1, sizeof(*v->ids));
   v->steps = calloc(n ? n : 1, sizeof(*v->steps));
   v->send = calloc(n ? n : 1, 1);
-  if (!v->id || !v->name || !v->bundle || !v->cid || !v->params ||
+  if (!v->id || !v->name || !v->vendor || !v->bundle || !v->cid || !v->params ||
       !v->strings || !v->ids || !v->steps || !v->send) {
     daw_vst3_type_free(&v->t);
     return NULL;
@@ -173,7 +176,8 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
       }
     }
   }
-  v->pl = (DAW_BRIDGE_PLUGIN){v->bundle, v->cid, n, v->ids, v->steps, v->send};
+  v->pl = (DAW_BRIDGE_PLUGIN){v->bundle, v->cid,   v->vendor, n,
+                              v->ids,    v->steps, v->send};
   DAW_DEVICE_TYPE *t = &v->t;
   t->id = v->id;
   t->name = v->name;
@@ -221,6 +225,7 @@ void daw_vst3_type_free(DAW_DEVICE_TYPE *t) {
   free(v->send);
   free(v->id);
   free(v->name);
+  free(v->vendor);
   free(v->bundle);
   free(v->cid);
   free(v);

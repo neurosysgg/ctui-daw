@@ -1733,6 +1733,14 @@ size_t daw_plan_buffers(const DAW_PLAN *pl) { return pl->n_bufs; }
 size_t daw_plan_instances(const DAW_PLAN *pl) { return pl->n_inst; }
 size_t daw_plan_kept(const DAW_PLAN *pl) { return pl->n_kept; }
 
+void *daw_plan_instance(const DAW_PLAN *pl, size_t i, uint32_t *device_id,
+                        const DAW_DEVICE_TYPE **type, const void **data) {
+  *device_id = pl->inst[i].id;
+  *type = pl->inst[i].type;
+  *data = pl->inst[i].data;
+  return pl->inst[i].st;
+}
+
 const void *daw_plan_state(const DAW_PLAN *pl, uint32_t device_id) {
   for (size_t i = 0; i < pl->n_inst; i++) {
     if (pl->inst[i].id == device_id) {

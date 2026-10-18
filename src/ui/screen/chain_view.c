@@ -41,8 +41,8 @@ void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param,
   const int moved = daw_ui_param_move(s->p, d, param, v);
   /* moved by hand (d5c): recorded into its lane, or the lane overridden */
   if (moved > 0) {
-    daw_screen_auto_moved(s, daw_screen_track(s), DAW_AUTO_DEVICE, d->id,
-                          param, d->params[param]);
+    daw_screen_auto_moved(s, daw_screen_track(s), DAW_AUTO_DEVICE, d->id, param,
+                          d->params[param]);
   }
   daw_screen_done(s);
   switch (moved) {
@@ -178,6 +178,17 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   }
   area_text(s, c, r0, c0 + 2, name, p->w - 3,
             p->dev->bypass ? &s->dim : &s->text, 0);
+  /* a plugin's latency, or that it crashed, at the top edge's end */
+  if (p->dev->type->plugin) {
+    char st[96];
+    const DAW_PLUGIN_STATUS ps =
+        daw_screen_plugin_status(s, p->dev, st, sizeof st);
+    const int w = ctui_utf8_width(st);
+    if (w && w < p->w - 6) {
+      area_text(s, c, r0, c1 - w, st, w,
+                ps == DAW_PLUGIN_RUNNING ? &s->dim : &s->warn, 0);
+    }
+  }
   /* a plugin with no knobs picked: where they come from */
   uint32_t knob;
   if (p->dev->type->plugin && !daw_ui_plugin_knobs(p->dev, &knob, 1)) {
@@ -887,6 +898,8 @@ void daw_screen_save_preset(SCREEN *s, const char *name) {
   if (!d) {
     return;
   }
+  /* a plugin's state as it is now, a rack's plugins' too */
+  daw_plugins_keep(s->p, daw_engine_plan(s->e), 1);
   if (!daw_preset_dir(dir, sizeof dir)) {
     snprintf(s->msg, sizeof s->msg, "No home to save presets in.");
   } else if (!daw_preset_save(d, dir, name, path, sizeof path, err,
@@ -903,7 +916,7 @@ void daw_screen_save_preset(SCREEN *s, const char *name) {
 void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->drag_slot, NULL);
   int dy;
-  int cw = 0, ch = 0; /* none when the terminal gives no pixel size */
+  int cw = 0, ch = 0;   /* none when the terminal gives no pixel size */
   if (s->drag_across) { /* right is up */
     ctui_cell_px(&cw, &ch);
     dy = s->drag_px && m->px >= 0 ? s->drag_x0 - m->px

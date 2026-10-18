@@ -47,4 +47,32 @@ const char *daw_plugins_error(int offline);
  * defaults. The number taken */
 int daw_plugins_adopt(DAW_PROJECT *p, const DAW_PLAN *pl);
 
+/* the plugins' states kept (d6c3): each bridged instance of pl whose
+ * helper still answers gives its state to its device's data -- with
+ * all, every one (a save's: the project's states are its plugins' now),
+ * else only those the next plan won't keep (their device gone from p, or
+ * given other data: a removal, a restart), so an undo brings a device
+ * back as it was. The number taken */
+int daw_plugins_keep(DAW_PROJECT *p, const DAW_PLAN *pl, int all);
+/* d's alone (a preset's save); 0 if its instance didn't give it */
+int daw_plugins_keep_device(DAW_DEVICE *d, const DAW_PLAN *pl);
+
+typedef enum {
+  DAW_PLUGIN_NONE,    /* not a plugin, or not in pl */
+  DAW_PLUGIN_RUNNING, /* its helper answering */
+  DAW_PLUGIN_FAILED,  /* it didn't load (daw_plugins_error says why) */
+  DAW_PLUGIN_CRASHED, /* its helper's gone: silent until restarted */
+} DAW_PLUGIN_STATUS;
+
+/* how d's instance in pl is, and the latency it reports (frames; NULL
+ * not asked) */
+DAW_PLUGIN_STATUS daw_plugins_status(const DAW_DEVICE *d, const DAW_PLAN *pl,
+                                     uint32_t *latency);
+
+/* d played by a new instance from the state it last gave (its data a
+ * copy, so the next plan won't keep the old one): a crashed or hung
+ * plugin started again. Not an edit (the model's the same); the caller
+ * installs the song. 0 out of memory or not a plugin */
+int daw_plugins_restart(DAW_PROJECT *p, DAW_DEVICE *d);
+
 #endif

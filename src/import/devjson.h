@@ -22,6 +22,11 @@ struct DAW_DEVJSON {
    * own */
   const char *(*path_out)(DAW_DEVJSON *j, const DAW_KEYMAP *k, char *buf,
                           size_t cap);
+  /* a plugin's state (d6c3) put in a file of its own, the path it's
+   * written as (into buf); NULL, or no hook: the state inline, as
+   * base64 ("state64": a preset's) */
+  const char *(*state_out)(DAW_DEVJSON *j, const DAW_DEVICE *d, const void *st,
+                           size_t len, char *buf, size_t cap);
 
   /* reading: into p, samples' heads of head frames, failures' reasons in
    * err */
@@ -37,6 +42,14 @@ struct DAW_DEVJSON {
   /* a written path as the one to load (into buf) */
   const char *(*path_in)(DAW_DEVJSON *j, const char *path, char *buf,
                          size_t cap);
+  /* a plugin's state file's bytes (malloc'd; their number in *len),
+   * NULL if it won't read (a line in warn: the plugin starts from its
+   * values alone) */
+  void *(*state_in)(DAW_DEVJSON *j, const char *path, size_t *len);
+  /* a plugin not installed here built as a placeholder (missing.h: the
+   * project's built hook gives it its DAW_PLUGIN), a line in warn;
+   * without, the device fails */
+  int placeholders;
   /* d built from v, before its chains are (0: fail, with err set) */
   int (*built)(DAW_DEVJSON *j, DAW_DEVICE *d, const CTUI_JSON *v);
   void *user;

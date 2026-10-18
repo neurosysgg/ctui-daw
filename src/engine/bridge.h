@@ -87,6 +87,7 @@ float *daw_bridge_out(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch);
 typedef struct {
   const char *bundle;  /* the .vst3 */
   const char *cid;     /* the class, 32 hex digits */
+  const char *vendor;  /* the class's, else its bundle's ("" unknown) */
   uint32_t n_params;   /* the type's */
   const uint32_t *ids; /* the plugin's id for each */
   /* VST3's stepCount for each: 0 continuous (the plain value is the

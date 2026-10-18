@@ -25,7 +25,22 @@ static int is_sampler(const DAW_DEVICE_TYPE *t) {
   return !strcmp(t->id, "daw.sampler");
 }
 
+static const char B64[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
 /* --- writing ----------------------------------------------------------- */
+
+static void base64(CTUI_BUF *b, const unsigned char *s, size_t n) {
+  for (size_t i = 0; i < n; i += 3) {
+    uint32_t v = (uint32_t)s[i] << 16;
+    v |= i + 1 < n ? (uint32_t)s[i + 1] << 8 : 0;
+    v |= i + 2 < n ? s[i + 2] : 0;
+    char q[4] = {B64[v >> 18], B64[(v >> 12) & 63],
+                 i + 1 < n ? B64[(v >> 6) & 63] : '=',
+                 i + 2 < n ? B64[v & 63] : '='};
+    ctui_buf_add(b, q, 4);
+  }
+}
 
 static void indent(CTUI_BUF *b, int depth) {
   ctui_buf_printf(b, "\n%*s", depth * 2, "");
@@ -148,6 +163,37 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
   if (j->extra) {
     j->extra(j, b, d, in);
   }
+  const DAW_BRIDGE_PLUGIN *pl = t->plugin;
+  if (pl) { /* what a host without it keeps it as (missing.h) */
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"plugin\": {\"format\": \"vst3\", \"name\": ");
+    ctui_json_quote(b, t->name);
+    ctui_buf_printf(b, ", \"vendor\": ");
+    ctui_json_quote(b, pl->vendor ? pl->vendor : "");
+    ctui_buf_printf(b, ", \"id\": ");
+    ctui_json_quote(b, pl->cid);
+    ctui_buf_printf(b, ", \"instrument\": %s}",
+                    t->role == DAW_ROLE_INSTRUMENT ? "true" : "false");
+  }
+  const DAW_BRIDGE_DATA *bd = pl ? d->data : NULL;
+  if (bd && bd->state && bd->state_len) {
+    char buf[4096];
+    const char *path =
+        j->state_out
+            ? j->state_out(j, d, bd->state, bd->state_len, buf, sizeof buf)
+            : NULL;
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    if (path) {
+      ctui_buf_printf(b, "\"state\": ");
+      ctui_json_quote(b, path);
+    } else {
+      ctui_buf_printf(b, "\"state64\": \"");
+      base64(b, bd->state, bd->state_len);
+      ctui_buf_add(b, "\"", 1);
+    }
+  }
   ctui_buf_printf(b, ",");
   indent(b, in + 1);
   ctui_buf_printf(b, "\"params\": {");
@@ -166,6 +212,15 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     indent(b, in + 1);
   }
   ctui_buf_add(b, "}", 1);
+  if (d->configured) { /* a plugin's knobs, as picked (d6c2) */
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"shown\": [");
+    for (size_t i = 0; i < d->n_shown; i++) {
+      ctui_buf_printf(b, "%s%u", i ? ", " : "", t->params[d->shown[i]].id);
+    }
+    ctui_buf_add(b, "]", 1);
+  }
   const DAW_KEYMAP *k = is_sampler(t) ? d->data : NULL;
   if (k && k->source != DAW_KEYMAP_MADE && k->source < N_SOURCES && k->path) {
     ctui_buf_printf(b, ",");
@@ -401,6 +456,65 @@ static DAW_DEVICE *walk(DAW_DEVICE *rack, const CTUI_JSON *path) {
   return d;
 }
 
+/* base64 text as bytes (malloc'd, their number in *len); NULL if it
+ * isn't */
+static void *unbase64(const char *s, size_t *len) {
+  size_t n = strlen(s);
+  unsigned char *out = n % 4 ? NULL : malloc(n / 4 * 3 + 1);
+  size_t o = 0;
+  for (size_t i = 0; out && i < n; i += 4) {
+    uint32_t v = 0;
+    int pad = 0;
+    for (int k = 0; k < 4; k++) {
+      const char *at = s[i + k] ? strchr(B64, s[i + k]) : NULL;
+      if (s[i + k] == '=' && i + 4 == n && k >= 2) {
+        pad++;
+      } else if (!at || pad) {
+        free(out);
+        return NULL;
+      }
+      v = v << 6 | (uint32_t)(at ? at - B64 : 0);
+    }
+    out[o++] = (unsigned char)(v >> 16);
+    if (pad < 2) {
+      out[o++] = (unsigned char)(v >> 8);
+    }
+    if (pad < 1) {
+      out[o++] = (unsigned char)v;
+    }
+  }
+  *len = o;
+  return out;
+}
+
+static void warn_add(DAW_DEVJSON *r, const char *line) {
+  size_t used = strlen(r->warn);
+  snprintf(r->warn + used, r->warnlen - used, "%s\n", line);
+}
+
+/* a plugin device's data: the state in v (a file's or inline), else
+ * none -- its values the file's either way, not fresh */
+static int plugin_data(DAW_DEVJSON *r, DAW_DEVICE *d, const CTUI_JSON *v) {
+  const char *file = ctui_json_str(ctui_json_get(v, "state"), "");
+  const char *inl = ctui_json_str(ctui_json_get(v, "state64"), "");
+  void *st = NULL;
+  size_t len = 0;
+  if (file[0] && r->state_in) {
+    st = r->state_in(r, file, &len);
+  } else if (inl[0] && !(st = unbase64(inl, &len)) && r->warn) {
+    warn_add(r, "a plugin's state isn't base64: it starts from its values");
+  }
+  DAW_BRIDGE_DATA *bd = daw_bridge_data_add(r->p, st, len);
+  free(st);
+  if (!bd) {
+    snprintf(r->err, r->errlen, "out of memory");
+    return 0;
+  }
+  bd->fresh = 0;
+  d->data = bd;
+  return 1;
+}
+
 DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
                               const CTUI_JSON *v, int depth) {
   if (depth > MAX_DEPTH) {
@@ -408,6 +522,26 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
   }
   const char *id = ctui_json_str(ctui_json_get(v, "type"), "");
   const DAW_DEVICE_TYPE *t = daw_device_type(id);
+  const CTUI_JSON *pv = ctui_json_get(v, "plugin");
+  if (!t && pv && pv->type == CTUI_JSON_OBJECT) {
+    char what[160];
+    snprintf(what, sizeof what, "%.64s (%.16s)",
+             ctui_json_str(ctui_json_get(pv, "name"), "a plugin"),
+             ctui_json_str(ctui_json_get(pv, "format"), "?"));
+    if (!r->placeholders) {
+      return fail(r, what, "not installed here");
+    }
+    id = ctui_json_bool(ctui_json_get(pv, "instrument"), 0)
+             ? "daw.missing_instrument"
+             : "daw.missing";
+    t = daw_device_type(id);
+    if (r->warn) {
+      char line[256];
+      snprintf(line, sizeof line, "%s isn't installed here: kept as it was",
+               what);
+      warn_add(r, line);
+    }
+  }
   if (!t) {
     char what[96];
     snprintf(what, sizeof what, "\"%.64s\"", id);
@@ -427,6 +561,20 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
       d->params[idx] =
           daw_param_clamp(&t->params[idx], (float)ps->items[i].number);
     }
+  }
+  const CTUI_JSON *sh = ctui_json_get(v, "shown");
+  if (sh && sh->type == CTUI_JSON_ARRAY) {
+    d->configured = 1;
+    for (int i = 0; i < sh->count; i++) {
+      int idx = daw_param_by_id(t, (uint32_t)ctui_json_uint(&sh->items[i], 0));
+      if (idx >= 0 && daw_device_shown(d, (uint32_t)idx) < 0 &&
+          !daw_device_show(d, (uint32_t)idx, 1)) {
+        return fail(r, "the preset", "out of memory");
+      }
+    }
+  }
+  if (t->plugin && !plugin_data(r, d, v)) {
+    return NULL;
   }
   const CTUI_JSON *km = ctui_json_get(v, "keymap");
   if (km && is_sampler(t)) {

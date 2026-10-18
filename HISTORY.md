@@ -4,6 +4,49 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 28 (2026-10-18) [ctui-wm 238]: d6c3, a plugin's state
+
+d6c2 committed (4d5b56c). d6c3:
+
+- **Kept** (`io/plugins.c`: `daw_plugins_keep`, `_keep_device`; plan.h's
+  `daw_plan_instance`): each bridged instance whose helper answers gives
+  its state to its device's DAW_BRIDGE_DATA -- all of them before a
+  project's save, a preset's and an export (whose offline instances
+  start from them), and before every reinstall those the next plan
+  won't keep (their device gone from the project or given other data):
+  a device removed keeps its state, so its undo brings it back as it
+  was.
+- **Saved** (devjson.c, project.c): a bridged device writes `"plugin":
+  {"format": "vst3", "name", "vendor", "id", "instrument"}` (the
+  type's vendor now: DAW_BRIDGE_PLUGIN.vendor), its picked knobs
+  (`"shown": [ids]`, any configured device) and its state -- in a
+  project a file `plugins/<FNV-1a of its bytes>.vst3state` (the same
+  state the same file, nothing to clash with a placeholder's; files the
+  saved text doesn't name are removed after), in a preset (or a project
+  written without a folder) inline, `"state64"` base64.
+  `daw_file_bytes` / `daw_file_write` for the binary.
+- **Loaded**: a bridged device gets data with the state (not fresh: its
+  values the file's); the instance takes the state, then the values
+  that differ. A project's plugin not installed here becomes
+  `daw.missing[_instrument]` (devjson's `placeholders`, the project's
+  only) keeping its DAW_PLUGIN and state file, a warning line; saved
+  back as it was. A preset of one is refused ("Nowhere (vst3): not
+  installed here").
+- **Crashed** (`daw_plugins_status`: the dead flag or the pidfd at once;
+  `daw_plugins_restart`): the panel's top edge says "✕ crashed · C
+  restarts" / "✕ didn't load · C retries", else the latency in ms when
+  there is one; shift+C or a click there gives the device a copy of its
+  data, so the next plan makes a new instance from the last state.
+- **Checked**: plugins_test (29: saved, the file's fields, loaded with
+  its state and knobs, its instance started from it, a replaced state's
+  old file gone, a removed device's state kept, a placeholder with its
+  state saved back, a preset's inline state built back, a preset of a
+  missing plugin refused, a killed helper seen crashed and restarted in
+  a new instance); all 31 suites, SAN, clang, boundary; screens as
+  HEAD's (the "plugins" case can't run in HEAD's worktree -- no test
+  bundle there -- its new dump read: nothing new drawn, the test plugin
+  has no latency).
+
 ## Session 27 (2026-10-18) [ctui-wm 237]: d6c2, a plugin's panel
 
 d6c1 committed (be80913). d6c2, on the user's call (Ableton's Configure

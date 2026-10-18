@@ -169,6 +169,9 @@ void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain) {
 void daw_screen_reinstall(SCREEN *s) {
   char err[256];
   daw_screen_patch(s); /* the tracks' input slots first */
+  /* a plugin whose instance goes (removed, restarted) leaves its state
+   * with its device: an undo brings it back as it was */
+  daw_plugins_keep(s->p, daw_engine_plan(s->e), 0);
   if (!daw_engine_install(s->e, s->p, err, sizeof err)) {
     snprintf(s->msg, sizeof s->msg, "%s", err);
   }
@@ -723,8 +726,8 @@ static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     float v;
     DAW_DEVICE *d;
     const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->focus, &d);
-    if (d ? daw_screen_param_parse(s, d, s->lo.slot[s->focus].param,
-                                   s->text_in, &v)
+    if (d ? daw_screen_param_parse(s, d, s->lo.slot[s->focus].param, s->text_in,
+                                   &v)
           : daw_param_parse(pi, s->text_in, &v)) {
       daw_screen_set_param(s, s->focus, v);
       s->typing = 0;
@@ -872,6 +875,7 @@ static void save_project(SCREEN *s, const char *folder) {
     return;
   }
   s->typing = 0;
+  daw_plugins_keep(s->p, daw_engine_plan(s->e), 1); /* their states now */
   if (!daw_project_save(s->p, dir, err, sizeof err)) {
     snprintf(s->msg, sizeof s->msg, "Not saved: %s", err);
     return;
@@ -1068,8 +1072,7 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_export_key(s, k);
     return 1;
   }
-  if (k->type == CTUI_KEY_CHAR && k->ch == 0x05 &&
-      (k->mods & CTUI_MOD_SHIFT)) {
+  if (k->type == CTUI_KEY_CHAR && k->ch == 0x05 && (k->mods & CTUI_MOD_SHIFT)) {
     daw_screen_export_open(s); /* ctrl+shift+E: Export Audio */
     return 1;
   }
@@ -1323,6 +1326,9 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   case 'c': /* a plugin's parameters (Ableton's Configure) */
     daw_screen_params_open(s, daw_screen_params_target(s));
     return 1;
+  case 'C': /* a plugin started again: crashed, hung */
+    daw_screen_plugin_restart(s, daw_screen_params_target(s));
+    return 1;
   case 'x':
     daw_screen_remove_focused(s);
     return 1;
@@ -1453,9 +1459,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     }
     return 1;
   }
-  if (s->plist_on && daw_screen_params_mouse(s, m, m->row - self->y,
-                                             m->col - self->x, self->h,
-                                             self->w)) {
+  if (s->plist_on &&
+      daw_screen_params_mouse(s, m, m->row - self->y, m->col - self->x, self->h,
+                              self->w)) {
     return 1;
   }
   if (s->in_picking) {
@@ -1587,8 +1593,15 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (hit.kind == DAW_UI_HIT_PANEL && hit.panel >= 0 &&
       s->lo.panel[hit.panel].dev && s->lo.panel[hit.panel].dev->type->plugin) {
+    DAW_DEVICE *d = s->lo.panel[hit.panel].dev;
+    char st[96];
+    if (ar == s->lo.panel[hit.panel].row &&
+        daw_screen_plugin_status(s, d, st, sizeof st) > DAW_PLUGIN_RUNNING) {
+      daw_screen_plugin_restart(s, d); /* its top edge: "crashed" */
+      return 1;
+    }
     /* a plugin's panel, off its knobs: its parameters */
-    daw_screen_params_open(s, s->lo.panel[hit.panel].dev);
+    daw_screen_params_open(s, d);
     return 1;
   }
   switch (hit.kind) {

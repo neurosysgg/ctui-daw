@@ -8,8 +8,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
-char *daw_file_text(const char *path, size_t max, const char *what, char *err,
-                    size_t errlen) {
+char *daw_file_bytes(const char *path, size_t max, size_t *len,
+                     const char *what, char *err, size_t errlen) {
   FILE *f = fopen(path, "rb");
   if (!f) {
     snprintf(err, errlen, "%s: %s", path, strerror(errno));
@@ -37,7 +37,15 @@ char *daw_file_text(const char *path, size_t max, const char *what, char *err,
   }
   fclose(f);
   text[n] = '\0';
+  if (len) {
+    *len = n;
+  }
   return text;
+}
+
+char *daw_file_text(const char *path, size_t max, const char *what, char *err,
+                    size_t errlen) {
+  return daw_file_bytes(path, max, NULL, what, err, errlen);
 }
 
 int daw_file_mkdirs(const char *path) {
@@ -59,10 +67,15 @@ int daw_file_mkdirs(const char *path) {
 }
 
 int daw_file_put(const char *path, const char *text, char *err, size_t errlen) {
+  return daw_file_write(path, text, strlen(text), err, errlen);
+}
+
+int daw_file_write(const char *path, const void *data, size_t len, char *err,
+                   size_t errlen) {
   char tmp[4200];
   snprintf(tmp, sizeof tmp, "%s.tmp", path);
-  FILE *f = fopen(tmp, "w");
-  int ok = f && fputs(text, f) >= 0;
+  FILE *f = fopen(tmp, "wb");
+  int ok = f && fwrite(data, 1, len, f) == len;
   ok = f && !fclose(f) && ok;
   if (!ok || rename(tmp, path)) {
     snprintf(err, errlen, "%s: %s", path, strerror(errno));

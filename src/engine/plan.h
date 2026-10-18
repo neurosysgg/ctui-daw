@@ -140,5 +140,10 @@ size_t daw_plan_instances(const DAW_PLAN *pl);
  * (its id), NULL if it isn't in the plan */
 size_t daw_plan_kept(const DAW_PLAN *pl);
 const void *daw_plan_state(const DAW_PLAN *pl, uint32_t device_id);
+/* instance i (0 .. daw_plan_instances - 1): its state, and the device's
+ * id, type and data it was made for (what a plugin's state is kept in
+ * before its instance goes: io/plugins.h's daw_plugins_keep) */
+void *daw_plan_instance(const DAW_PLAN *pl, size_t i, uint32_t *device_id,
+                        const DAW_DEVICE_TYPE **type, const void **data);
 
 #endif

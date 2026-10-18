@@ -140,6 +140,8 @@ static void start(SCREEN *s) {
                           .pump = s->ex.streamer ? daw_streamer_pump_cb : NULL,
                           .pump_user = s->ex.streamer};
   daw_plugins_bridge(&s->ex.host, 1); /* plugins offline: every block */
+  /* their instances start from the states the live ones have now */
+  daw_plugins_keep(s->p, daw_engine_plan(s->e), 1);
   char err[512];
   s->ex.x = daw_export_open(s->p, &set, &s->ex.host, err, sizeof err);
   if (!s->ex.x) {

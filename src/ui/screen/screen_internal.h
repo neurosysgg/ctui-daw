@@ -35,17 +35,16 @@
 #include "import/project.h"
 #include "import/sample_load.h"
 #include "import/sfz.h"
-#include "io/plugins.h"
-#include "io/vst3host.h"
-#include "io/vst3dev.h"
 #include "io/audio.h"
 #include "io/driver.h"
 #include "io/export.h"
+#include "io/plugins.h"
 #include "io/recorder.h"
 #include "io/streamer.h"
+#include "io/vst3dev.h"
+#include "io/vst3host.h"
 #include "ui/arrange.h"
 #include "ui/browser.h"
-#include "ui/paramlist.h"
 #include "ui/envelope.h"
 #include "ui/help.h"
 #include "ui/inputs.h"
@@ -55,6 +54,7 @@
 #include "ui/mapping.h"
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
+#include "ui/paramlist.h"
 #include "ui/record.h"
 #include "ui/roll.h"
 
@@ -410,10 +410,16 @@ int daw_screen_params_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                             int col, int rows, int cols);
 /* the plugin 'c' opens: the focused one, else the selected track's first */
 DAW_DEVICE *daw_screen_params_target(SCREEN *s);
+/* d's plugin started again from its last state (crashed, hung: 'C', a
+ * click on its panel's "crashed") */
+void daw_screen_plugin_restart(SCREEN *s, DAW_DEVICE *d);
+/* what a plugin's panel says in its top edge: its latency, or that it
+ * crashed or didn't load (into buf, "" nothing); its status */
+DAW_PLUGIN_STATUS daw_screen_plugin_status(SCREEN *s, const DAW_DEVICE *d,
+                                           char *buf, size_t cap);
 /* parameter param of d moved by hand wherever it's shown (a knob, a
  * plugin's list): an undo step, the lane, the engine told */
-void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param,
-                             float v);
+void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param, float v);
 /* d's parameter i at v as text: a plugin's in its own words (asked over
  * its socket, kept per value), the rest by their type's */
 void daw_screen_param_text(const SCREEN *s, const DAW_DEVICE *d, uint32_t i,

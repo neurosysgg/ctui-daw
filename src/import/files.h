@@ -10,12 +10,20 @@
 char *daw_file_text(const char *path, size_t max, const char *what, char *err,
                     size_t errlen);
 
+/* the same, any bytes: their number in *len (NULL not asked; a NUL
+ * still after them) */
+char *daw_file_bytes(const char *path, size_t max, size_t *len,
+                     const char *what, char *err, size_t errlen);
+
 /* every folder of path made (mkdir -p); 0 with errno set */
 int daw_file_mkdirs(const char *path);
 
 /* text written whole to path.tmp, then renamed over path: a crash
  * leaves the old one; 0 with the reason in err */
 int daw_file_put(const char *path, const char *text, char *err, size_t errlen);
+/* the same, len bytes of data */
+int daw_file_write(const char *path, const void *data, size_t len, char *err,
+                   size_t errlen);
 
 /* src copied to dst (written whole, then renamed); 0 with the reason in
  * err */

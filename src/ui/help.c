@@ -212,6 +212,7 @@ static const ITEM KEYS_OFF[] = {
     {"B", "The knob's device on / off"},
     {"A", "Add an effect after the knob's device"},
     {"C", "A plugin's parameters: knobs picked, values"},
+    {"shift+C", "The plugin started again (crashed, hung)"},
     {"X", "Remove the knob's device"},
     {"K", "Its sidechain: from the next track"},
     {"shift+K", "Its sidechain: post FX / post mixer"},

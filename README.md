@@ -66,6 +66,16 @@ or offline, and a command line:
   it off, ← → move its value. Values are shown and typed in the
   plugin's own words ("-6.0 dB", "On"), asked over its socket once a
   value.
+- **A plugin's state** (d6c3; `src/io/plugins.c`): saved with the
+  project (its bytes in NAME/plugins/, a file named by them; files no
+  longer named go at the next save) and inline in a preset, set back
+  when either loads, its picked knobs too. Taken from the live instance
+  before a save, a preset, an export, and before an instance goes (a
+  device removed: an undo brings it back as it was). A project naming a
+  plugin not installed here keeps it as a placeholder ("(vst3,
+  missing)") with its state, saved back as it was. The panel's top edge
+  shows a plugin's latency, or "✕ crashed" / "✕ didn't load": shift+C
+  (or a click there) starts it again from the state it last gave.
 - **The Arrangement** (`src/ui/arrange.c`, `src/ui/screen/arranger.c`),
   Ableton's: the tracks down (headers with meters, mute / solo, groups
   folding), time across (a ruler in bars and beats, an adaptive grid
@@ -125,7 +135,8 @@ or offline, and a command line:
   way on its pitch (Ableton's rule); every edit an undo step.
 - **Projects** (`src/import/project.c`): a folder, NAME/project.json
   (readable, diffable JSON: tracks, groups, clips and notes, the tempo
-  map, every device as its preset, sidechains, learned controllers) and
+  map, every device as its preset, sidechains, learned controllers),
+  NAME/plugins/ (the plugins' states) and
   NAME/samples/, where each single audio file the project plays is
   copied when it's saved (Ableton's "collect"; SFZs and sample folders
   stay where they are, named by path). The same project writes the same
@@ -157,7 +168,8 @@ or offline, and a command line:
   focused knob's device (a rack's own knob: the rack), the browser's
   Presets loads one onto a device of its type, after the focused one
   (an effect) or onto a track of its own (an instrument). A sampler's
-  SFZ, folder or file is loaded again by its path.
+  SFZ, folder or file is loaded again by its path; a plugin's state is
+  in the file (base64).
 - **The effects** (`src/engine/eq8.c`, `dynamics.c`, `effects.c`;
   their DSP c-µdsp's), Ableton's: EQ Eight (eight bands: cuts at 12 and
   48 dB, shelves, bell, notch; scale, output), Compressor (soft knee,

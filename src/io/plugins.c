@@ -226,3 +226,88 @@ int daw_plugins_adopt(DAW_PROJECT *p, const DAW_PLAN *pl) {
   }
   return n;
 }
+
+/* --- keeping their states ------------------------------------------------ */
+
+/* whether b's helper is gone: told by a block, or seen at once (a
+ * transport stopped plays none) */
+static int dead(DAW_BRIDGE *b) {
+  return atomic_load(&b->dead) || (b->ops->gone && b->ops->gone(b));
+}
+
+/* b's state into bd, unless its helper's gone; 1 taken */
+static int keep(DAW_BRIDGE *b, DAW_BRIDGE_DATA *bd) {
+  void *blob = NULL;
+  size_t len = 0;
+  if (!b || dead(b) || bd->fresh ||
+      !daw_vst3_bridge_get_state(b, &blob, &len)) {
+    return 0;
+  }
+  free(bd->state);
+  bd->state = blob;
+  bd->state_len = len;
+  return 1;
+}
+
+int daw_plugins_keep(DAW_PROJECT *p, const DAW_PLAN *pl, int all) {
+  int n = 0;
+  for (size_t i = 0; pl && i < daw_plan_instances(pl); i++) {
+    uint32_t id;
+    const DAW_DEVICE_TYPE *t;
+    const void *data;
+    void *st = daw_plan_instance(pl, i, &id, &t, &data);
+    if (!t->plugin || !data) {
+      continue;
+    }
+    const DAW_DEVICE *d = daw_project_device(p, id);
+    if (all || !d || d->data != data || d->type != t) {
+      n += keep(daw_bridge_of(st), (DAW_BRIDGE_DATA *)data);
+    }
+  }
+  return n;
+}
+
+int daw_plugins_keep_device(DAW_DEVICE *d, const DAW_PLAN *pl) {
+  void *st = d->type->plugin && d->data && pl
+                 ? (void *)daw_plan_state(pl, d->id)
+                 : NULL;
+  return st && keep(daw_bridge_of(st), (DAW_BRIDGE_DATA *)d->data);
+}
+
+DAW_PLUGIN_STATUS daw_plugins_status(const DAW_DEVICE *d, const DAW_PLAN *pl,
+                                     uint32_t *latency) {
+  const void *st = d->type->plugin && pl ? daw_plan_state(pl, d->id) : NULL;
+  if (latency) {
+    *latency = 0;
+  }
+  if (!st) {
+    return DAW_PLUGIN_NONE;
+  }
+  DAW_BRIDGE *b = daw_bridge_of((void *)st);
+  if (!b) {
+    return DAW_PLUGIN_FAILED;
+  }
+  if (dead(b)) {
+    return DAW_PLUGIN_CRASHED;
+  }
+  if (latency) {
+    *latency = b->shm->latency;
+  }
+  return DAW_PLUGIN_RUNNING;
+}
+
+int daw_plugins_restart(DAW_PROJECT *p, DAW_DEVICE *d) {
+  if (!d->type->plugin) {
+    return 0;
+  }
+  const DAW_BRIDGE_DATA *old = d->data;
+  DAW_BRIDGE_DATA *bd =
+      daw_bridge_data_add(p, old ? old->state : NULL, old ? old->state_len : 0);
+  if (!bd) {
+    return 0;
+  }
+  /* never adopted (it crashed first): its values still its own to read */
+  bd->fresh = old && old->fresh;
+  d->data = bd;
+  return 1;
+}

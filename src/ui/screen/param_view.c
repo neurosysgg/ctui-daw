@@ -37,6 +37,36 @@ DAW_DEVICE *daw_screen_params_target(SCREEN *s) {
   return NULL;
 }
 
+void daw_screen_plugin_restart(SCREEN *s, DAW_DEVICE *d) {
+  char title[300];
+  if (!d || !daw_plugins_restart(s->p, d)) {
+    return;
+  }
+  daw_screen_reinstall(s);
+  const DAW_PLUGIN_STATUS st =
+      daw_plugins_status(d, daw_engine_plan(s->e), NULL);
+  snprintf(s->msg, sizeof s->msg,
+           st == DAW_PLUGIN_RUNNING ? "%.200s started again."
+                                    : "%.200s didn't start: %.300s",
+           daw_device_title(d, title, sizeof title), daw_plugins_error(0));
+}
+
+DAW_PLUGIN_STATUS daw_screen_plugin_status(SCREEN *s, const DAW_DEVICE *d,
+                                           char *buf, size_t cap) {
+  uint32_t lat;
+  const DAW_PLUGIN_STATUS st =
+      daw_plugins_status(d, daw_engine_plan(s->e), &lat);
+  buf[0] = 0;
+  if (st == DAW_PLUGIN_CRASHED) {
+    snprintf(buf, cap, " ✕ crashed · C restarts ");
+  } else if (st == DAW_PLUGIN_FAILED) {
+    snprintf(buf, cap, " ✕ didn't load · C retries ");
+  } else if (st == DAW_PLUGIN_RUNNING && lat) {
+    snprintf(buf, cap, " %.1f ms ", lat * 1000.0 / s->p->rate);
+  }
+  return st;
+}
+
 void daw_screen_params_open(SCREEN *s, DAW_DEVICE *d) {
   if (!d || !d->type->plugin) {
     snprintf(s->msg, sizeof s->msg, "No plugin here.");

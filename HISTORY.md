@@ -4,6 +4,56 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 29: d8's calls; d8a, d8b -- FM after Operator
+
+d7c committed (72010d6): d7 whole. d8's calls (ctui-wm's notes/daw.md
+"d8: the calls"): Operator's shape, its waves with drawn partials, its
+envelopes, a panel and an FM view. The device is `daw.fm` ("FM"), not
+named after Ableton's product.
+
+- **d8a, c-µdsp** (6d4fdbf, vendored):
+  `wtab.c` -- a wave of up to 64 harmonics as seven band-limited tables
+  (64 .. 1 harmonics, a level per octave, picked from the increment),
+  4096 points read linearly, summed from the oscillator's polynomial
+  sine (the same table on every build); recipes for Operator's saws,
+  squares (3 .. 64) and the triangle; `UDSP_FMOP`, an operator over a
+  table or the exact sine, phase-modulated, its feedback the DX7's
+  average of its last two outputs (scalar; a sine without feedback is
+  `udsp_osc_render_pm`'s vectors). `openv.c` -- Operator's envelope:
+  initial, peak, sustain and end levels, segments of a time and a slope
+  (an exponential up to 2^6 between its ends, in double), hold / loop /
+  trigger, beat and sync as `udsp_openv_restart()` the caller counts.
+  wtab_test (13), openv_test (16); ulp's `fmop` and `openv` (bits),
+  the bench's `fmop_fb`, `fmop_table`, `openv`; test-variants: all ten
+  builds.
+- **d8b, `src/engine/fm.c`**: four operators through eleven algorithms
+  (a modulator only above what it moves: D > C > B > A down to all four
+  heard); waves -- the sine (exact), 4- and 8-bit sines and the digital
+  saw and square (raw tables: their aliasing is their sound), saws and
+  squares of 3 .. 64 harmonics and the triangle (the shared tables,
+  built by the first init), noise, a user wave of 64 partials (the
+  instance's own table, rebuilt at the control period when they move
+  live; editor parameters); coarse (0.5, 1 .. 48) and fine, or a fixed
+  frequency; level (-60 dB off), velocity and key scaling, feedback,
+  phase, retrigger; an envelope each (the loop modes; beat counted from
+  the note, sync from the song's beat while playing, at the control
+  period); 16 voices with the synth's stealing or mono / legato, glide,
+  spread (each note twice, 25 cents apart at 100 %, left and right),
+  transpose, time (x0.1 .. x10 on every envelope), bend, volume. The
+  synth's control period and ramps (cr.h); the voices' rules copied
+  from synth.c (its bits pinned: not refactored under it). The picker
+  offers it second (layout.c).
+- **Checked**: fm_test (22: ratios, fixed, transpose, bend; algorithms'
+  shape, B's sidebands, side by side with C off; feedback's harmonics;
+  saw 64 at 2.6 kHz with nothing at its alias, the digital saw's there;
+  a user wave's partial 3, moved live; velocity; attack, trigger, beat;
+  voices stolen, spread's detune; 1024 / 256 / 37 / 1-frame blocks, a
+  hash pinned -- the same on gcc, AVX2 and clang), all suites, SAN,
+  TSAN, boundary; screens as HEAD's but the picker's new line (starter,
+  drumret's steps one Down more) and the new case `fm`. ~4 % of a core
+  at 16 voices of four operators (6.7 % spread), scalar. The user
+  tried it; committed.
+
 ## Session 28, later: d7c, `.dawproject` warps
 
 d7b committed (d42ab26). d7c, `src/import/dawproject.c`'s `warps`:

@@ -12,12 +12,24 @@ of its file, the speed between two what joins them; added, dragged and
 deleted in the clip view (▼), each an undo step, saved. d7c committed
 (72010d6): `.dawproject`'s `<Warps>` imported as warped clips --
 two warps their BPM, more warp markers too; the source's algorithm
-reported when it kept pitch.
+reported when it kept pitch: d7 whole.
+
+## State, d8 (session 29 = ctui-wm session 239)
+
+d8's calls asked (ctui-wm's notes/daw.md "d8: the calls":
+Operator's shape, its waveforms and partials, its envelopes, a panel
+and an FM view). **d8a and d8b committed**: c-µdsp's
+band-limited tables and FM operator (`wtab.c`) and Operator's envelope
+(`openv.c`; c-µdsp 6d4fdbf, vendored); `daw.fm`, four operators through
+11 algorithms, their waves, envelopes, voices and spread
+(`src/engine/fm.c`).
 
 ## Next
 
-d7 whole. d8 (an FM synth after
-Operator, call 7): its calls first.
+**d8c** --
+the voice's filter, the LFO, the pitch envelope, the matrix, presets --
+and **d8d** -- the panel's groups, the FM view (the algorithm drawn, an
+operator's envelope and partials edited).
 
 ## Open
 

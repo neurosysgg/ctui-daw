@@ -48,6 +48,16 @@ int daw_vst3_bridge_set_state(DAW_BRIDGE *b, const void *blob, size_t len);
 int daw_vst3_bridge_get_params(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
                                float *plain);
 
+/* parameter index's plain value as the plugin writes it, its unit after
+ * unless the text has it ("-6.0 dB"), into buf; asked once a value (kept
+ * per parameter). 0 if the plugin didn't say: the caller's own text then.
+ * The UI side's */
+int daw_vst3_bridge_text(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
+                         uint32_t index, float plain, char *buf, size_t cap);
+/* a text as the plugin reads it, into *plain; 0 if it isn't one */
+int daw_vst3_bridge_parse(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
+                          uint32_t index, const char *text, float *plain);
+
 /* the helper's pid (a test's: kill it), -1 none */
 int daw_vst3_bridge_pid(const DAW_BRIDGE *b);
 

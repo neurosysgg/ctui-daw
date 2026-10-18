@@ -3,32 +3,37 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-18, session 26 = ctui-wm session 237)
+## State (2026-10-18, session 27 = ctui-wm session 237)
 
-d6a and d6b committed (4031bc6, 36fd404): plugins found, scanned apart,
-played through a helper per instance. d6c's calls asked (ctui-wm's
-notes/daw.md "d6c: the calls": Ableton's Configure plus a list; the
-cache now, the rest behind; a Plugins place by vendor; `.dawproject`'s
-VST3s loaded). **d6c1 committed (be80913)**: plugins in the DAW --
-the run's registry (io/plugins.c), the browser's Plugins place, a
-plugin added to a track, its values read back (adopted), the bridge in
-the live engine, the export and the command line.
+d6a, d6b, d6c1 committed (4031bc6, 36fd404, be80913): plugins found,
+scanned apart, played through a helper per instance, in the DAW (the
+browser's Plugins place, added and adopted). **d6c2 built, not
+committed**: a plugin's panel -- Ableton's Configure (picked knobs, a
+small plugin's all by default), the parameter list (`c`: sections by
+unit, search, pick, values), the plugin's own text both ways.
 
 ## Next
 
-**d6c2**, the panel:
-Ableton's Configure (the picked parameters as knobs, all of them for 32
-or fewer) and a searchable list grouped by the plugin's units, the
-plugin's own text both ways over the socket. Then d6c3 (state in
-projects / presets / undo, a crashed one restarted, latency), d6c4
+The user tries d6c2; then **d6c3**, state: a plugin device saved with
+projects and presets (its state blob beside project.json, its picked
+knobs), set back on load (DAW_BRIDGE_DATA from the project), undo
+across a state change; a crashed plugin shown on its panel and
+restarted from its menu; its latency reported. Then d6c4
 (`.dawproject`'s VST3s with their .vstpreset), d6d (editors), d6e.
 
 ## Open
 
+- A plugin's panel (d6c2's leftovers): picking knobs isn't an undo
+  step (nor saved yet: d6c3); the list has no drag on a value (← → and
+  typing on the panel's knob only), no reordering of the picked knobs,
+  no "touch a control in the editor to pick it" (d6d); automation
+  lanes' values and the knob menu's texts are still the type's, not the
+  plugin's words; the text's asked on the UI thread (a slow
+  controller's slow to draw); a dead or unloaded plugin's text falls
+  back to the bare value.
 - Plugins in the DAW (d6c1's leftovers): a plugin loads on the UI
   thread (the screen waits: Surge ~70 ms, heavier ones longer); its
-  panel is the built-in knob grid for now (every visible parameter;
-  the plugin's text not asked: d6c2); a device's state is taken once,
+  a device's state is taken once,
   when it's adopted -- not saved with the project yet (d6c3); a project
   naming a plugin the cache doesn't know yet loads it as missing; types
   of a bundle that changed keep their old parameters until the next

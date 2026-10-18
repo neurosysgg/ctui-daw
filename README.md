@@ -56,6 +56,16 @@ or offline, and a command line:
   back from the instance the plan made (the scan's defaults aren't it).
   Live, exported or rendered from the command line, each instance plays
   in its own helper.
+- **A plugin's panel** (d6c2; `src/ui/paramlist.c`,
+  `src/ui/screen/param_view.c`), Ableton's Configure: its knobs are the
+  parameters picked, in the order picked -- all of them for a plugin of
+  32 or fewer until it's configured, none for a bigger one -- and `c`
+  (or a click on the panel off its knobs) opens the list of every
+  parameter, in sections by the plugin's units: typing searches (every
+  word in a name or a section's), Enter puts one on the panel or takes
+  it off, ← → move its value. Values are shown and typed in the
+  plugin's own words ("-6.0 dB", "On"), asked over its socket once a
+  value.
 - **The Arrangement** (`src/ui/arrange.c`, `src/ui/screen/arranger.c`),
   Ableton's: the tracks down (headers with meters, mute / solo, groups
   folding), time across (a ruler in bars and beats, an adaptive grid
@@ -537,7 +547,8 @@ src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               knobs), arrange.c (the Arrangement: the view, lanes, grid,
               ruler, hits, the clips' and tracks' edits), roll.c (the
               piano roll: its view, hits, the notes' edits), mapping.c,
-              browser.c, help.c, inputs.c (the driver's patch from the
+              paramlist.c (a plugin's parameters as a list), browser.c,
+              help.c, inputs.c (the driver's patch from the
               tracks, the input picker's choices), record.c (a take's
               capture from the armed tracks, its clips and notes placed,
               its take lanes, step input)
@@ -545,7 +556,8 @@ src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               the mouse handed out, undo, saving), arranger.c,
               roll_view.c, clip_view.c, chain_view.c, browser_view.c,
               input_view.c (the inputs: the header row, the picker),
-              record_view.c (the record button, takes placed);
+              record_view.c (the record button, takes placed),
+              param_view.c (a plugin's parameters);
               screen_internal.h
 src/vst3/     ctui-daw-vst3, the plugins' process (the only code that
               includes VST3 or loads a plugin): host.c (the host's

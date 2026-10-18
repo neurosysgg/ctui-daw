@@ -666,6 +666,9 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   if (s->ex.on) {
     daw_screen_export_view(s, c, rows, cols);
   }
+  if (s->plist_on) {
+    daw_screen_params_view(s, c, rows, cols);
+  }
   if (s->help) {
     help_view(s, c, rows, cols);
   }
@@ -718,8 +721,11 @@ static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     daw_screen_mixer_typed(s);
   } else if (k->type == CTUI_KEY_ENTER) {
     float v;
-    const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->focus, NULL);
-    if (daw_param_parse(pi, s->text_in, &v)) {
+    DAW_DEVICE *d;
+    const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->focus, &d);
+    if (d ? daw_screen_param_parse(s, d, s->lo.slot[s->focus].param,
+                                   s->text_in, &v)
+          : daw_param_parse(pi, s->text_in, &v)) {
       daw_screen_set_param(s, s->focus, v);
       s->typing = 0;
     } else {
@@ -1050,6 +1056,10 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     help_key(s, k);
     return 1;
   }
+  if (s->plist_on) {
+    daw_screen_params_key(s, k);
+    return 1;
+  }
   if (s->in_picking) {
     daw_screen_inputs_key(s, k);
     return 1;
@@ -1272,6 +1282,7 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   case 'b':
   case 'a':
+  case 'c':
   case 'x':
   case 'k':
   case 'K':
@@ -1308,6 +1319,9 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   case 'a':
     daw_screen_open_picker(s);
+    return 1;
+  case 'c': /* a plugin's parameters (Ableton's Configure) */
+    daw_screen_params_open(s, daw_screen_params_target(s));
     return 1;
   case 'x':
     daw_screen_remove_focused(s);
@@ -1439,6 +1453,11 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     }
     return 1;
   }
+  if (s->plist_on && daw_screen_params_mouse(s, m, m->row - self->y,
+                                             m->col - self->x, self->h,
+                                             self->w)) {
+    return 1;
+  }
   if (s->in_picking) {
     daw_screen_inputs_mouse(s, m, m->row - self->y, m->col - self->x, self->h,
                             self->w);
@@ -1565,6 +1584,12 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (in_area) {
     s->pane = PANE_DEVICES;
+  }
+  if (hit.kind == DAW_UI_HIT_PANEL && hit.panel >= 0 &&
+      s->lo.panel[hit.panel].dev && s->lo.panel[hit.panel].dev->type->plugin) {
+    /* a plugin's panel, off its knobs: its parameters */
+    daw_screen_params_open(s, s->lo.panel[hit.panel].dev);
+    return 1;
   }
   switch (hit.kind) {
   case DAW_UI_HIT_SLOT: {

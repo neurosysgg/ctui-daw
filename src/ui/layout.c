@@ -13,7 +13,41 @@ static int knob(const DAW_DEVICE *d, uint32_t i) {
          !(m && d->type->params[i].group == m->group);
 }
 
+int daw_ui_knobbable(const DAW_DEVICE *d, uint32_t i) {
+  return i < d->type->n_params &&
+         !(d->type->params[i].flags & (DAW_PARAM_HIDDEN | DAW_PARAM_EDITOR));
+}
+
+int daw_ui_plugin_knobs(const DAW_DEVICE *d, uint32_t *out, int cap) {
+  int n = 0;
+  if (d->configured) {
+    for (size_t k = 0; k < d->n_shown && n < cap; k++) {
+      if (daw_ui_knobbable(d, d->shown[k])) {
+        out[n++] = d->shown[k];
+      }
+    }
+    return n;
+  }
+  for (uint32_t i = 0; i < d->type->n_params; i++) {
+    n += daw_ui_knobbable(d, i);
+  }
+  if (n > DAW_UI_CONFIGURE_ALL) {
+    return 0;
+  }
+  n = 0;
+  for (uint32_t i = 0; i < d->type->n_params && n < cap; i++) {
+    if (daw_ui_knobbable(d, i)) {
+      out[n++] = i;
+    }
+  }
+  return n;
+}
+
 static int visible(const DAW_DEVICE *d) {
+  if (d->type->plugin) {
+    uint32_t k[DAW_UI_SLOTS];
+    return daw_ui_plugin_knobs(d, k, DAW_UI_SLOTS);
+  }
   int n = 0;
   for (uint32_t i = 0; i < d->type->n_params; i++) {
     n += knob(d, i);
@@ -84,6 +118,22 @@ static int table(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
 static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
                  int col, int rows) {
   DAW_UI_PANEL *p = &lo->panel[panel];
+  if (d->type->plugin) {
+    /* a plugin's: its knobs in the order picked, no sections; room for
+     * the hint while there are none */
+    uint32_t knobs[DAW_UI_SLOTS];
+    const int n = daw_ui_plugin_knobs(d, knobs, DAW_UI_SLOTS);
+    for (int k = 0; k < n && lo->n_slots < DAW_UI_SLOTS; k++) {
+      DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
+      *s = (DAW_UI_SLOT){.panel = panel};
+      s->param = knobs[k];
+      s->row = row + (k % rows) * DAW_UI_SLOT_H;
+      s->col = col + (k / rows) * DAW_UI_SLOT_W;
+      s->h = DAW_UI_SLOT_H;
+    }
+    const int cols = n ? (n + rows - 1) / rows : 3;
+    return cols * DAW_UI_SLOT_W;
+  }
   int k = 0, named = d->type->groups && d->type->n_groups;
   uint32_t group = 0;
   for (uint32_t i = 0; i < d->type->n_params; i++) {

@@ -159,15 +159,19 @@ int daw_ui_slot_move(DAW_PROJECT *p, const DAW_UI_LAYOUT *lo, int i, float v) {
   if (!d) {
     return daw_ui_slot_set(lo, i, v); /* a mixer's */
   }
-  if (daw_macro_of(p, d->id, s->param, NULL)) {
+  return daw_ui_param_move(p, d, s->param, v);
+}
+
+int daw_ui_param_move(DAW_PROJECT *p, DAW_DEVICE *d, uint32_t param, float v) {
+  if (daw_macro_of(p, d->id, param, NULL)) {
     return -1;
   }
-  v = daw_param_clamp(&d->type->params[s->param], v);
-  if (v == d->params[s->param]) {
+  v = daw_param_clamp(&d->type->params[param], v);
+  if (v == d->params[param]) {
     return 0;
   }
   int rebuild = 0;
-  daw_control_move(p, d, s->param, v, selector_moved, &rebuild);
+  daw_control_move(p, d, param, v, selector_moved, &rebuild);
   return rebuild ? 2 : 1;
 }
 

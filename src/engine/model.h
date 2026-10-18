@@ -226,6 +226,12 @@ typedef struct {
   size_t n_returns;
   DAW_MACRO_MAP *maps; /* a rack's macros' mappings */
   size_t n_maps, cap_maps;
+  /* a plugin's knobs (Ableton's Configure, d6c2): the parameters picked
+   * for its panel, in the order picked; while configured is 0, the
+   * default (src/ui/layout.c: all of them for a small plugin) */
+  uint32_t *shown;
+  size_t n_shown;
+  int configured;
 } DAW_DEVICE;
 
 struct DAW_CHAIN {
@@ -469,6 +475,11 @@ int daw_device_route(DAW_DEVICE *d, uint32_t bus, const DAW_TRACK *from,
 
 /* by name; 0 if the device has none */
 int daw_device_set(DAW_DEVICE *d, const char *param, float v);
+
+/* parameter i's place among d's picked knobs, -1 not there; picked (at
+ * the end) or not -- d configured from then on. 0 out of memory */
+int daw_device_shown(const DAW_DEVICE *d, uint32_t i);
+int daw_device_show(DAW_DEVICE *d, uint32_t i, int on);
 
 /* whether d stands for a plugin that can't be played (missing.h: its
  * data the DAW_PLUGIN) */

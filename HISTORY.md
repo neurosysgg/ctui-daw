@@ -4,6 +4,38 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 27 (2026-10-18) [ctui-wm 237]: d6c2, a plugin's panel
+
+d6c1 committed (be80913). d6c2, on the user's call (Ableton's Configure
+plus a list):
+
+- **Configure** (`DAW_DEVICE.shown / n_shown / configured`, model.c's
+  `daw_device_show`): a plugin's knobs are the parameters picked, in
+  the order picked; until configured, all of them for a plugin of
+  DAW_UI_CONFIGURE_ALL (32) or fewer, none past it (the panel says
+  "c  parameters"). layout.c lays a plugin's out without sections.
+- **The list** (`ui/paramlist.c`, `screen/param_view.c`): every
+  parameter that could be a knob, in sections by the plugin's units (the
+  type's groups now: "" the root, then each unit by its path, "Scene A /
+  Osc 1"), searched as typed (each word in the name or the section's,
+  any case), the cursor over parameters only, a heading kept in view
+  above its first. `c` (keyboard off) or a click on a plugin's panel
+  off its knobs opens it; Enter / a click on the mark / a double click
+  picks or unpicks (a small plugin's default made its own first), ← →
+  steps the value (`daw_screen_device_param`: the knob's path, an undo
+  step, the lane, the engine), Esc clears the search, then closes.
+- **The plugin's words**: `DAW_VST3_TEXT` / `DAW_VST3_PARSE` on the
+  socket (getParamStringByValue / getParamValueByString), the DAW
+  keeping each parameter's last text and the value it's for, its unit
+  after unless the text has it; `daw_screen_param_text` / `_parse`
+  route a plugin device's knobs, typed values and the list through it.
+- **Checked**: ui_test (402: the default knobs, picking and its order,
+  the panel's slots, the list's sections, moves, search, clicks),
+  bridge_test (38: "-6.0 dB", "On", "0" read back as x1); the screens
+  case "plugins" opens the gain's list, finds Hang, takes it off the
+  panel, steps the gain (the others as HEAD's); all 31 suites, SAN,
+  TSAN, clang, AVX2, boundary.
+
 ## Session 26 (2026-10-18) [ctui-wm 237]: d6c's calls; d6c1, plugins in the DAW
 
 d6b committed (36fd404). d6c's calls (ctui-wm's notes/daw.md "d6c: the

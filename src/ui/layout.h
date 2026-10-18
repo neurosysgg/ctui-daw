@@ -127,6 +127,16 @@ enum {
 /* what a knob shows: the short name, else the name */
 const char *daw_ui_label(const DAW_PARAM_INFO *p);
 
+/* a plugin's panel (the user's call, d6c2: Ableton's Configure): the
+ * knobs are the parameters picked (DAW_DEVICE.shown), or -- not
+ * configured yet -- all of them for a plugin of DAW_UI_CONFIGURE_ALL or
+ * fewer, none for a bigger one (its list picks them) */
+#define DAW_UI_CONFIGURE_ALL 32
+/* whether parameter i could be a knob (not hidden, not an editor's) */
+int daw_ui_knobbable(const DAW_DEVICE *d, uint32_t i);
+/* a plugin device's knobs, in order, into out (cap at most); their count */
+int daw_ui_plugin_knobs(const DAW_DEVICE *d, uint32_t *out, int cap);
+
 /* slot i's parameter and its value, a device's or a mixer's */
 const DAW_PARAM_INFO *daw_ui_slot_info(const DAW_UI_LAYOUT *lo, int i);
 float daw_ui_slot_value(const DAW_UI_LAYOUT *lo, int i);

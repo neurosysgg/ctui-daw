@@ -52,6 +52,9 @@ int daw_ui_range_set(DAW_PROJECT *p, const DAW_DEVICE *d, uint32_t param,
  * there), 2 the song must be built again (a mixer's, a selector moved),
  * -1 refused: a macro moves this knob */
 int daw_ui_slot_move(DAW_PROJECT *p, const DAW_UI_LAYOUT *lo, int i, float v);
+/* the same for parameter param of device d, wherever it's shown (a
+ * plugin's list) */
+int daw_ui_param_move(DAW_PROJECT *p, DAW_DEVICE *d, uint32_t param, float v);
 
 /* a seen MIDI event through the learned controllers into the model, as
  * the realtime side played it: 1 if the song must be built again (a

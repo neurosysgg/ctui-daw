@@ -185,6 +185,21 @@ static void test_gain(void) {
       "its state: gain and bypass as it plays now (%zu bytes)", len);
   DAW_TEST_ASSERT(b->late == 0 && b->blocks == 3 && !b->dead,
                   "three blocks answered, none late");
+  /* its text, its way (its gain in dB, 2 v), its unit after; a switch's */
+  char t1[64] = "", t2[64] = "", t3[64] = "";
+  float back = 0;
+  DAW_TEST_ASSERT(
+      daw_vst3_bridge_text(b, gain_t, 0, 0.25f, t1, sizeof t1) &&
+          !strcmp(t1, "-6.0 dB") &&
+          daw_vst3_bridge_text(b, gain_t, 0, 0.25f, t2, sizeof t2) &&
+          !strcmp(t2, t1) &&
+          daw_vst3_bridge_text(b, gain_t, 1, 1.0f, t3, sizeof t3) &&
+          !strcmp(t3, "On"),
+      "the plugin's own text: \"%s\", \"%s\"", t1, t3);
+  DAW_TEST_ASSERT(daw_vst3_bridge_parse(b, gain_t, 0, "0", &back) &&
+                      back == 0.5f &&
+                      !daw_vst3_bridge_parse(b, gain_t, 0, "loud", &back),
+                  "and read back its way (0 dB: x1, %g)", back);
   drop(gain_t, st);
 
   /* a new instance from a state (no parameters set: the state's stand) */

@@ -25,6 +25,7 @@
 #include "ui/mapping.h"
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
+#include "ui/paramlist.h"
 
 static void test_keys(void) {
   DAW_KEYS k;
@@ -591,6 +592,123 @@ static void touch(const char *dir, const char *name) {
   }
 }
 
+/* a plugin-like type: n parameters in two units, every fourth hidden;
+ * its plugin a stand-in (only its being there counts) */
+static DAW_PARAM_INFO plug_params[64];
+static char plug_names[64][16];
+static const char *const PLUG_GROUPS[] = {"", "Filter / Env"};
+static const int PLUG_STANDIN = 1;
+static DAW_DEVICE_TYPE plug_type;
+
+static DAW_DEVICE *plug_device(uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    snprintf(plug_names[i], sizeof plug_names[i], "%s %u",
+             i % 2 ? "Cutoff" : "Level", i);
+    plug_params[i] =
+        (DAW_PARAM_INFO){.id = 100 + i,
+                         .name = plug_names[i],
+                         .unit = "",
+                         .max = 1,
+                         .def = 0.5f,
+                         .flags = i % 4 == 3 ? DAW_PARAM_HIDDEN : 0,
+                         .group = i < n / 2 ? 0 : 1};
+  }
+  plug_type = (DAW_DEVICE_TYPE){.id = "vst3.TEST",
+                                .name = "Plug",
+                                .role = DAW_ROLE_EFFECT,
+                                .n_params = n,
+                                .params = plug_params,
+                                .groups = PLUG_GROUPS,
+                                .n_groups = 2,
+                                .plugin = &PLUG_STANDIN};
+  DAW_DEVICE *d = calloc(1, sizeof(*d));
+  d->type = &plug_type;
+  d->params = calloc(n, sizeof(float));
+  return d;
+}
+
+static void plug_free(DAW_DEVICE *d) {
+  free(d->params);
+  free(d->shown);
+  free(d);
+}
+
+/* a plugin's panel (d6c2): Ableton's Configure -- a small one's every
+ * knob, a big one's none until picked, picked ones in their order; its
+ * list in sections, searched, the cursor over the parameters */
+static void test_plugin_panel(void) {
+  DAW_DEVICE *d = plug_device(8);
+  uint32_t k[64];
+  int n = daw_ui_plugin_knobs(d, k, 64);
+  DAW_TEST_ASSERT(n == 6 && k[0] == 0 && k[3] == 4,
+                  "a small plugin: every knob it could have (%d, the hidden "
+                  "left out)",
+                  n);
+  plug_free(d);
+  d = plug_device(64);
+  DAW_TEST_ASSERT(daw_ui_plugin_knobs(d, k, 64) == 0,
+                  "past %d: none until picked", DAW_UI_CONFIGURE_ALL);
+  daw_device_show(d, 9, 1);
+  daw_device_show(d, 2, 1);
+  daw_device_show(d, 3, 1); /* hidden: kept, not a knob */
+  n = daw_ui_plugin_knobs(d, k, 64);
+  DAW_TEST_ASSERT(d->configured && n == 2 && k[0] == 9 && k[1] == 2,
+                  "picked: in the order picked, a hidden one not a knob");
+  daw_device_show(d, 9, 0);
+  DAW_TEST_ASSERT(daw_ui_plugin_knobs(d, k, 64) == 1 && k[0] == 2 &&
+                      daw_device_shown(d, 9) < 0,
+                  "taken off again");
+  /* on the panel: its knobs, nothing else */
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_AUDIO, -1);
+  t->chain.devices = malloc(sizeof(*t->chain.devices));
+  t->chain.devices[0] = d;
+  t->chain.n_devices = 1;
+  daw_device_show(d, 5, 1);
+  static DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  DAW_TEST_ASSERT(lo.n_slots == 2 && lo.slot[0].param == 2 &&
+                      lo.slot[1].param == 5 && lo.panel[0].n_groups == 0,
+                  "the panel: the picked knobs only, no sections");
+
+  DAW_UI_PLIST l;
+  daw_ui_plist_open(&l, d);
+  DAW_TEST_ASSERT(l.n_params == 48 && l.rows[0].header == 0 &&
+                      l.rows[24].header && l.rows[24].group == 1 &&
+                      daw_ui_plist_param(&l) == 0,
+                  "the list: 48 parameters, the root's first, a heading "
+                  "for the unit");
+  daw_ui_plist_move(&l, 24, 10);
+  DAW_TEST_ASSERT(daw_ui_plist_param(&l) == 32 && l.cursor == 25 &&
+                      l.scroll == 16,
+                  "moved past the heading, kept in view (%d, row %d)",
+                  daw_ui_plist_param(&l), l.cursor);
+  daw_ui_plist_filter(&l, "cut");
+  DAW_TEST_ASSERT(l.n_params == 16 && daw_ui_plist_param(&l) == 1,
+                  "searched: the cutoffs, the cursor on the first (where it "
+                  "was isn't one)");
+  daw_ui_plist_move(&l, 9, 10);
+  daw_ui_plist_filter(&l, "cu");
+  DAW_TEST_ASSERT(daw_ui_plist_param(&l) == 37,
+                  "searched again: the cursor where it was");
+  daw_ui_plist_filter(&l, "env lev");
+  DAW_TEST_ASSERT(
+      l.n_params == 16 && l.rows[0].header && daw_ui_plist_param(&l) == 32,
+      "two words: a unit's name and a parameter's (%d)", l.n_params);
+  DAW_TEST_ASSERT(!daw_ui_plist_at(&l, 0) && daw_ui_plist_at(&l, 2) &&
+                      daw_ui_plist_param(&l) == 34,
+                  "a click: on a parameter, not its heading");
+  daw_ui_plist_filter(&l, "nothing like it");
+  DAW_TEST_ASSERT(l.n == 0 && daw_ui_plist_param(&l) == -1,
+                  "nothing matching: nothing under the cursor");
+  daw_ui_plist_free(&l);
+  t->chain.n_devices = 0;
+  free(t->chain.devices);
+  t->chain.devices = NULL;
+  plug_free(d);
+  daw_project_free(p);
+}
+
 /* the Plugins place: kinds, vendors, plugins, a plugin's id; up the
  * same way back */
 static void test_browser_plugins(void) {
@@ -626,9 +744,8 @@ static void test_browser_plugins(void) {
                   "a vendor's instruments, their ids");
   daw_browser_move(&b, 1, 10);
   int k = daw_browser_enter(&b, buf, sizeof buf);
-  DAW_TEST_ASSERT(k == 0 &&
-                      !strcmp(buf, "vst3:Instruments/Surge Synth Team/"
-                                   "Surge XT"),
+  DAW_TEST_ASSERT(k == 0 && !strcmp(buf, "vst3:Instruments/Surge Synth Team/"
+                                         "Surge XT"),
                   "Enter on one: the caller's (%s)", buf);
   daw_browser_up(&b);
   DAW_TEST_ASSERT(!strcmp(b.path, "vst3:Instruments") &&
@@ -1238,6 +1355,7 @@ int main(void) {
   test_help();
   test_browser();
   test_browser_plugins();
+  test_plugin_panel();
   test_editing();
   test_pads();
   test_mapping();

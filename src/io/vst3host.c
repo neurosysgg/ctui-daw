@@ -29,6 +29,8 @@ extern char **environ;
 #define OFFLINE_LIMIT_NS 30000000000LL /* a block offline, at most */
 #define SLICE_NS 20000000LL            /* a wait's sleep, at most */
 
+#define TEXT_W 48 /* a value's text kept, at most */
+
 typedef struct {
   DAW_BRIDGE b; /* first: a DAW_BRIDGE * is one of these */
   DAW_VST3_HOST *host;
@@ -36,6 +38,10 @@ typedef struct {
   pid_t pid;
   int pidfd;
   int sock;
+  /* each parameter's last text and the value it's for (NaN: none) */
+  float *text_v;
+  char (*text)[TEXT_W];
+  uint32_t n_text;
 } HOSTED;
 
 static int64_t now_ns(void) {
@@ -138,6 +144,8 @@ static void destroy(HOSTED *h) {
   if (h->b.shm) {
     munmap(h->b.shm, h->size);
   }
+  free(h->text_v);
+  free(h->text);
   free(h->b.value);
   free(h->b.dirty);
   free(h->b.dirty_list);
@@ -333,6 +341,88 @@ int daw_vst3_bridge_get_params(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
   }
   free(r);
   return 1;
+}
+
+static double to_norm(const DAW_BRIDGE_PLUGIN *pl, uint32_t i, float v) {
+  double x = pl->steps[i] > 0 ? (double)v / pl->steps[i] : v;
+  return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
+int daw_vst3_bridge_text(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
+                         uint32_t index, float plain, char *buf, size_t cap) {
+  HOSTED *h = (HOSTED *)b;
+  const DAW_BRIDGE_PLUGIN *pl = t->plugin;
+  if (!pl || index >= pl->n_params || !cap) {
+    return 0;
+  }
+  if (!h->text) {
+    h->text_v = malloc(pl->n_params * sizeof(*h->text_v));
+    h->text = calloc(pl->n_params, sizeof(*h->text));
+    if (!h->text_v || !h->text) {
+      free(h->text_v);
+      free(h->text);
+      h->text_v = NULL;
+      h->text = NULL;
+      return 0;
+    }
+    for (uint32_t i = 0; i < pl->n_params; i++) {
+      h->text_v[i] = NAN;
+    }
+    h->n_text = pl->n_params;
+  }
+  if (h->text_v[index] != plain) {
+    uint8_t q[12];
+    const double v = to_norm(pl, index, plain);
+    memcpy(q, &pl->ids[index], 4);
+    memcpy(q + 4, &v, 8);
+    void *r = NULL;
+    uint32_t n = 0;
+    h->text[index][0] = 0;
+    if (ask(h, DAW_VST3_TEXT, q, sizeof q, &r, &n) && n) {
+      const char *unit = t->params[index].unit;
+      if (unit && unit[0] && !strstr(r, unit)) {
+        snprintf(h->text[index], TEXT_W, "%.*s %s", (int)(TEXT_W - 8),
+                 (char *)r, unit);
+      } else {
+        snprintf(h->text[index], TEXT_W, "%s", (char *)r);
+      }
+    }
+    free(r);
+    h->text_v[index] = plain;
+  }
+  if (!h->text[index][0]) {
+    return 0;
+  }
+  snprintf(buf, cap, "%s", h->text[index]);
+  return 1;
+}
+
+int daw_vst3_bridge_parse(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
+                          uint32_t index, const char *text, float *plain) {
+  const DAW_BRIDGE_PLUGIN *pl = t->plugin;
+  if (!pl || index >= pl->n_params) {
+    return 0;
+  }
+  size_t len = strlen(text);
+  uint8_t *q = malloc(4 + len);
+  if (!q) {
+    return 0;
+  }
+  memcpy(q, &pl->ids[index], 4);
+  memcpy(q + 4, text, len);
+  void *r = NULL;
+  uint32_t n = 0;
+  double v;
+  int ok =
+      ask((HOSTED *)b, DAW_VST3_PARSE, q, 4 + len, &r, &n) && n == sizeof v;
+  free(q);
+  if (ok) {
+    memcpy(&v, r, sizeof v);
+    *plain = pl->steps[index] > 0 ? (float)floor(v * pl->steps[index] + 0.5)
+                                  : (float)v;
+  }
+  free(r);
+  return ok;
 }
 
 int daw_vst3_bridge_pid(const DAW_BRIDGE *b) {

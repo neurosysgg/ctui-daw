@@ -36,6 +36,7 @@
 #include "import/sample_load.h"
 #include "import/sfz.h"
 #include "io/plugins.h"
+#include "io/vst3host.h"
 #include "io/vst3dev.h"
 #include "io/audio.h"
 #include "io/driver.h"
@@ -44,6 +45,7 @@
 #include "io/streamer.h"
 #include "ui/arrange.h"
 #include "ui/browser.h"
+#include "ui/paramlist.h"
 #include "ui/envelope.h"
 #include "ui/help.h"
 #include "ui/inputs.h"
@@ -178,6 +180,10 @@ typedef struct {
   DAW_STREAMS *streams;
   DAW_STREAMER *streamer;
   DAW_HOST host;
+  /* a plugin's parameters (d6c2: 'c'): open, the device's id, the list */
+  int plist_on;
+  uint32_t plist_dev;
+  DAW_UI_PLIST plist;
   /* the Plugins place's list (io/plugins.c's, as the browser shows it) */
   DAW_BROWSER_PLUGIN_INFO *plugin_info;
   size_t n_plugin_info;
@@ -395,6 +401,26 @@ void daw_screen_play(SCREEN *s, int from_cursor);
 
 /* --- chain_view.c ------------------------------------------------------ */
 void daw_screen_set_param(SCREEN *s, int slot, float v);
+/* a plugin's parameters (param_view.c): d's opened, drawn, its keys and
+ * mouse while open (1 taken) */
+void daw_screen_params_open(SCREEN *s, DAW_DEVICE *d);
+void daw_screen_params_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+void daw_screen_params_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+int daw_screen_params_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                            int col, int rows, int cols);
+/* the plugin 'c' opens: the focused one, else the selected track's first */
+DAW_DEVICE *daw_screen_params_target(SCREEN *s);
+/* parameter param of d moved by hand wherever it's shown (a knob, a
+ * plugin's list): an undo step, the lane, the engine told */
+void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param,
+                             float v);
+/* d's parameter i at v as text: a plugin's in its own words (asked over
+ * its socket, kept per value), the rest by their type's */
+void daw_screen_param_text(const SCREEN *s, const DAW_DEVICE *d, uint32_t i,
+                           float v, char *buf, size_t cap);
+/* text read back as parameter i's value, the plugin's way first */
+int daw_screen_param_parse(const SCREEN *s, const DAW_DEVICE *d, uint32_t i,
+                           const char *text, float *v);
 const DAW_PARAM_INFO *daw_screen_slot_info(const SCREEN *s, int slot,
                                            DAW_DEVICE **dev);
 float daw_screen_slot_value(const SCREEN *s, int slot);

@@ -377,7 +377,12 @@ static const CTUI_HARNESS_STEP plugins_steps[] = {
     K(CTUI_HK_LEFT), K(CTUI_HK_LEFT), K(CTUI_HK_UP), K(CTUI_HK_ENTER),
     CTUI_HS_UNTIL("ctui-daw tests"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
     CTUI_HS_UNTIL("Test Gain"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
-    CTUI_HS_UNTIL("5 parameters"), D, K(CTUI_HK_ESC), D, BYE};
+    CTUI_HS_UNTIL("5 parameters"), D, K(CTUI_HK_ESC), D,
+    /* the keyboard off; the gain's parameters (d6c2): its text, Hang
+     * found and taken off the panel, a value moved, closed */
+    K("M"), K("c"), CTUI_HS_UNTIL("PARAMETERS"), D, K("ha"), D,
+    K(CTUI_HK_ENTER), D, K(CTUI_HK_ESC), K(CTUI_HK_UP), K(CTUI_HK_UP),
+    K(CTUI_HK_UP), K(CTUI_HK_LEFT), D, K(CTUI_HK_ESC), D, BYE};
 
 static const struct {
   const char *name;

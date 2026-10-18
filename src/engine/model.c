@@ -76,8 +76,36 @@ static void device_free(DAW_DEVICE *d) {
   }
   free(d->returns);
   free(d->maps);
+  free(d->shown);
   free(d->params);
   free(d);
+}
+
+int daw_device_shown(const DAW_DEVICE *d, uint32_t i) {
+  for (size_t k = 0; k < d->n_shown; k++) {
+    if (d->shown[k] == i) {
+      return (int)k;
+    }
+  }
+  return -1;
+}
+
+int daw_device_show(DAW_DEVICE *d, uint32_t i, int on) {
+  const int at = daw_device_shown(d, i);
+  d->configured = 1;
+  if (on && at < 0) {
+    uint32_t *s = realloc(d->shown, (d->n_shown + 1) * sizeof(*s));
+    if (!s) {
+      return 0;
+    }
+    d->shown = s;
+    d->shown[d->n_shown++] = i;
+  } else if (!on && at >= 0) {
+    memmove(&d->shown[at], &d->shown[at + 1],
+            (d->n_shown - (size_t)at - 1) * sizeof(*d->shown));
+    d->n_shown--;
+  }
+  return 1;
 }
 
 DAW_PROJECT *daw_project_new(uint32_t rate) {

@@ -21,7 +21,46 @@ typedef struct {
   uint8_t *send;
   DAW_BUS_INFO in[DAW_MAX_BUSES], out[DAW_MAX_BUSES];
   char *bus_names[2 * DAW_MAX_BUSES];
+  /* the plugin's units as the type's groups: "" the root, then each by
+   * its path ("Scene A / Osc 1") */
+  char **groups;
+  uint32_t n_groups;
 } VTYPE;
+
+/* a unit's index among c's, -1 none */
+static int unit_at(const DAW_VST3_CLASS *c, int32_t id) {
+  for (uint32_t k = 0; k < c->n_units; k++) {
+    if (c->units[k].id == id) {
+      return (int)k;
+    }
+  }
+  return -1;
+}
+
+/* unit k's path from the root, its parents' names first */
+static char *unit_path(const DAW_VST3_CLASS *c, uint32_t k) {
+  const char *part[16];
+  int n = 0;
+  for (int at = (int)k; at >= 0 && n < 16 && c->units[at].id != 0;
+       at = unit_at(c, c->units[at].parent)) {
+    part[n++] = c->units[at].name ? c->units[at].name : "";
+  }
+  size_t len = 1;
+  for (int i = 0; i < n; i++) {
+    len += strlen(part[i]) + 3;
+  }
+  char *out = malloc(len);
+  if (out) {
+    out[0] = 0;
+    for (int i = n - 1; i >= 0; i--) {
+      strcat(out, part[i]);
+      if (i) {
+        strcat(out, " / ");
+      }
+    }
+  }
+  return out;
+}
 
 static uint32_t buses(DAW_BUS_INFO *out, char **names, const DAW_VST3_BUS *b,
                       uint32_t n) {
@@ -63,6 +102,24 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
   }
   snprintf(v->id, idlen, "%s%s", DAW_VST3_TYPE_PREFIX, c->cid);
   v->t.n_params = n; /* what daw_vst3_type_free walks */
+  /* the root first (units 0 and the unknown), then the rest by path */
+  v->groups = calloc((size_t)c->n_units + 1, sizeof(*v->groups));
+  if (!v->groups) {
+    daw_vst3_type_free(&v->t);
+    return NULL;
+  }
+  v->groups[v->n_groups++] = strdup("");
+  for (uint32_t k = 0; k < c->n_units; k++) {
+    if (c->units[k].id != 0) {
+      v->groups[v->n_groups++] = unit_path(c, k);
+    }
+  }
+  for (uint32_t g = 0; g < v->n_groups; g++) {
+    if (!v->groups[g]) {
+      daw_vst3_type_free(&v->t);
+      return NULL;
+    }
+  }
   for (uint32_t i = 0; i < n; i++) {
     const DAW_VST3_PARAM *q = &c->params[i];
     DAW_PARAM_INFO *p = &v->params[i];
@@ -92,6 +149,17 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
         (q->flags & DAW_VST3_CAN_AUTOMATE ? DAW_PARAM_AUTOMATE : 0) |
         (q->flags & (DAW_VST3_HIDDEN | DAW_VST3_READ_ONLY) ? DAW_PARAM_HIDDEN
                                                            : 0);
+    /* its unit's group: the units past the root in order, 0 the root */
+    for (uint32_t k = 0, g = 1; k < c->n_units; k++) {
+      if (c->units[k].id == 0) {
+        continue;
+      }
+      if (c->units[k].id == q->unit) {
+        p->group = g;
+        break;
+      }
+      g++;
+    }
     v->ids[i] = q->id;
     v->steps[i] = q->steps > 0 ? q->steps : 0;
     v->send[i] = !(q->flags & DAW_VST3_READ_ONLY);
@@ -126,6 +194,8 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
   /* none: the default (one main output) */
   t->outputs = t->n_outputs ? v->out : NULL;
   t->plugin = &v->pl;
+  t->groups = (const char *const *)v->groups;
+  t->n_groups = v->n_groups;
   return t;
 }
 
@@ -140,6 +210,10 @@ void daw_vst3_type_free(DAW_DEVICE_TYPE *t) {
   for (size_t i = 0; i < 2 * DAW_MAX_BUSES; i++) {
     free(v->bus_names[i]);
   }
+  for (uint32_t g = 0; v->groups && g < v->n_groups; g++) {
+    free(v->groups[g]);
+  }
+  free(v->groups);
   free(v->strings);
   free(v->params);
   free(v->ids);

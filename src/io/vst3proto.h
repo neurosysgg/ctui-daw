@@ -24,6 +24,10 @@ enum {
   /* reply: the controller's parameters as they stand, (u32 id, f64
    * normalized) each */
   DAW_VST3_GET_PARAMS = 3,
+  /* u32 id, f64 normalized; reply: its text (UTF-8, empty: none) */
+  DAW_VST3_TEXT = 4,
+  /* u32 id, the text; reply: f64 normalized (empty: not one) */
+  DAW_VST3_PARSE = 5,
   DAW_VST3_REPLY = 100,
 };
 

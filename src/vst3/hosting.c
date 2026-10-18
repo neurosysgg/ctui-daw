@@ -387,6 +387,40 @@ static void get_params(HOST *h, int fd) {
   free(out);
 }
 
+/* a value as the plugin writes it (getParamStringByValue) */
+static void text(HOST *h, int fd, const uint8_t *d, uint32_t len) {
+  char out[512] = "";
+  uint32_t id;
+  double v;
+  if (h->in.ctl && len == 12) {
+    memcpy(&id, d, 4);
+    memcpy(&v, d + 4, 8);
+    Steinberg_Vst_String128 s;
+    memset(s, 0, sizeof s);
+    if (h->in.ctl->lpVtbl->getParamStringByValue(h->in.ctl, id, v, s) ==
+        Steinberg_kResultOk) {
+      daw_vst3_utf8(s, 128, out, sizeof out);
+    }
+  }
+  daw_vst3_send(fd, DAW_VST3_REPLY, out, (uint32_t)strlen(out), NULL, 0);
+}
+
+/* a text the plugin reads as a value (getParamValueByString) */
+static void parse(HOST *h, int fd, const uint8_t *d, uint32_t len) {
+  double v = 0;
+  int ok = 0;
+  if (h->in.ctl && len >= 4) {
+    uint32_t id;
+    memcpy(&id, d, 4);
+    Steinberg_Vst_String128 s;
+    daw_vst3_utf16((const char *)d + 4, s, 128); /* NUL past len: recv's */
+    ok = h->in.ctl->lpVtbl->getParamValueByString(h->in.ctl, id, s, &v) ==
+             Steinberg_kResultOk &&
+         v >= 0 && v <= 1;
+  }
+  daw_vst3_send(fd, DAW_VST3_REPLY, &v, ok ? sizeof v : 0, NULL, 0);
+}
+
 static void serve(HOST *h, int fd) {
   uint32_t kind, len;
   void *data;
@@ -397,6 +431,10 @@ static void serve(HOST *h, int fd) {
       get_state(h, fd);
     } else if (kind == DAW_VST3_GET_PARAMS) {
       get_params(h, fd);
+    } else if (kind == DAW_VST3_TEXT) {
+      text(h, fd, data, len);
+    } else if (kind == DAW_VST3_PARSE) {
+      parse(h, fd, data, len);
     } else if (kind == DAW_VST3_SET_STATE) {
       uint32_t ok = (uint32_t)set_state(h, data, len);
       daw_vst3_send(fd, DAW_VST3_REPLY, &ok, sizeof ok, NULL, 0);

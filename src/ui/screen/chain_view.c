@@ -6,45 +6,56 @@
 
 #include "screen_internal.h"
 
-void daw_screen_set_param(SCREEN *s, int slot, float v) {
-  const DAW_UI_SLOT *sl = &s->lo.slot[slot];
-  DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
-  if (!d) { /* the chain's mixer: a track's heard at once */
-    daw_screen_mixer_set(s, s->lo.panel[sl->panel].mixer, (int)sl->param, v);
-    return;
+/* the bridge of a plugin device's instance in the plan playing, NULL */
+static DAW_BRIDGE *bridge(const SCREEN *s, const DAW_DEVICE *d) {
+  const DAW_PLAN *pl = d->type->plugin ? daw_engine_plan(s->e) : NULL;
+  void *st = pl ? (void *)daw_plan_state(pl, d->id) : NULL;
+  return st ? daw_bridge_of(st) : NULL;
+}
+
+void daw_screen_param_text(const SCREEN *s, const DAW_DEVICE *d, uint32_t i,
+                           float v, char *buf, size_t cap) {
+  DAW_BRIDGE *b = bridge(s, d);
+  if (!b || !daw_vst3_bridge_text(b, d->type, i, v, buf, cap)) {
+    daw_param_text(&d->type->params[i], v, buf, cap);
   }
-  const DAW_PARAM_INFO *pi = daw_ui_slot_info(&s->lo, slot);
+}
+
+int daw_screen_param_parse(const SCREEN *s, const DAW_DEVICE *d, uint32_t i,
+                           const char *text, float *v) {
+  DAW_BRIDGE *b = bridge(s, d);
+  return (b && daw_vst3_bridge_parse(b, d->type, i, text, v)) ||
+         daw_param_parse(&d->type->params[i], text, v);
+}
+
+void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param,
+                             float v) {
+  const DAW_PARAM_INFO *pi = &d->type->params[param];
   /* the same knob turned on in one gesture: one undo */
-  const uint64_t who =
-      d ? d->id : (uint64_t)(uintptr_t)s->lo.panel[sl->panel].mixer;
-  const uint64_t key = (who * 0x9e3779b97f4a7c15u) ^
-                       ((uint64_t)sl->param << 48) ^ (s->gesture << 1);
+  const uint64_t key = ((uint64_t)d->id * 0x9e3779b97f4a7c15u) ^
+                       ((uint64_t)param << 48) ^ (s->gesture << 1);
   char label[96];
   snprintf(label, sizeof label, "Change %s", daw_ui_label(pi));
   daw_edit_begin(s->h, label, key | 1);
-  if (d) {
-    daw_edit_touch_params(s->h, d);
-  } else {
-    daw_edit_touch(s->h, s->lo.panel[sl->panel].mixer, sizeof(DAW_MIXER));
-  }
-  const int moved = daw_ui_slot_move(s->p, &s->lo, slot, v);
+  daw_edit_touch_params(s->h, d);
+  const int moved = daw_ui_param_move(s->p, d, param, v);
   /* moved by hand (d5c): recorded into its lane, or the lane overridden */
   if (moved > 0) {
     daw_screen_auto_moved(s, daw_screen_track(s), DAW_AUTO_DEVICE, d->id,
-                          sl->param, d->params[sl->param]);
+                          param, d->params[param]);
   }
   daw_screen_done(s);
   switch (moved) {
   case 1: /* a rack's macro fans out on the realtime side */
-    daw_engine_param(s->e, d->id, sl->param, d->params[sl->param]);
+    daw_engine_param(s->e, d->id, param, d->params[param]);
     break;
   case 2:
-    daw_screen_reinstall(s); /* a mixer, a rack's selector: applied at build */
+    daw_screen_reinstall(s); /* a rack's selector: applied at build */
     break;
   case -1: {
     int n = 0;
     char name[32];
-    daw_ui_mapping(s->p, d, sl->param, &n, name, sizeof name);
+    daw_ui_mapping(s->p, d, param, &n, name, sizeof name);
     snprintf(s->msg, sizeof s->msg, "Macro %d moves it (%d again frees it).", n,
              n);
     break;
@@ -52,6 +63,16 @@ void daw_screen_set_param(SCREEN *s, int slot, float v) {
   default:
     break;
   }
+}
+
+void daw_screen_set_param(SCREEN *s, int slot, float v) {
+  const DAW_UI_SLOT *sl = &s->lo.slot[slot];
+  DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
+  if (!d) { /* the chain's mixer: a track's heard at once */
+    daw_screen_mixer_set(s, s->lo.panel[sl->panel].mixer, (int)sl->param, v);
+    return;
+  }
+  daw_screen_device_param(s, d, sl->param, v);
 }
 
 /* slot's parameter; its device in *dev (NULL: a mixer's) */
@@ -157,6 +178,11 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   }
   area_text(s, c, r0, c0 + 2, name, p->w - 3,
             p->dev->bypass ? &s->dim : &s->text, 0);
+  /* a plugin with no knobs picked: where they come from */
+  uint32_t knob;
+  if (p->dev->type->plugin && !daw_ui_plugin_knobs(p->dev, &knob, 1)) {
+    area_text(s, c, r0 + 2, c0 + 2, "c  parameters", p->w - 4, &s->dim, 0);
+  }
   /* the groups' names in the bottom border, under their columns */
   for (int g = 0; g < p->n_groups; g++) {
     uint32_t k = p->groups[g].group;
@@ -447,6 +473,9 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
     vs = focus ? &s->sel : learned[0] ? &s->accent : &s->dim;
   } else if (send >= 0 && daw_screen_slot_value(s, i) <= pi->min) {
     snprintf(val, sizeof val, "-inf dB");
+  } else if (d) {
+    daw_screen_param_text(s, d, sl->param, daw_screen_slot_value(s, i), val,
+                          sizeof val);
   } else {
     daw_param_text(pi, daw_screen_slot_value(s, i), val, sizeof val);
   }
@@ -545,8 +574,14 @@ void daw_screen_begin_typing(SCREEN *s) {
   }
   DAW_DEVICE *d;
   const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->focus, &d);
-  daw_param_text(pi, daw_screen_slot_value(s, s->focus), s->text_in,
-                 sizeof s->text_in);
+  if (d) {
+    daw_screen_param_text(s, d, s->lo.slot[s->focus].param,
+                          daw_screen_slot_value(s, s->focus), s->text_in,
+                          sizeof s->text_in);
+  } else {
+    daw_param_text(pi, daw_screen_slot_value(s, s->focus), s->text_in,
+                   sizeof s->text_in);
+  }
   s->typing = 1;
   s->typing_for = TYPE_VALUE;
 }

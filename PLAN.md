@@ -9,14 +9,14 @@ d5 and refinements round 1 committed; the LFO editor committed (e481ac1).
 d6+'s calls asked (ctui-wm's notes/daw.md "d6+: the calls"): the VST3
 bridge first (isolated, a helper process per instance, Steinberg's C
 API, editors in d6), then Re-Pitch warping (d7), then an FM synth after
-Operator (d8). **d6a built, not committed**: `vendor/vst3_c_api`, the
+Operator (d8). **d6a committed (4031bc6)**: `vendor/vst3_c_api`, the
 helper `ctui-daw-vst3` (host objects, modules, `scan`), the suites'
 VST3 (tests/vst3/plugin.c), the scans run as children with a silence
 timeout and cached (src/io/vst3scan.c), `ctui-daw plugins`.
 
 ## Next
 
-The user tries d6a (`ctui-daw plugins`); then **d6b**, the bridge: a
+**d6b**, the bridge: a
 shared block per instance and its futexes, the helper hosting one
 instance (setupProcessing, buses, events, parameter queues, the
 process context), the run-time device type (`vst3.<cid>`), the

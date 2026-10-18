@@ -49,7 +49,7 @@ Surge XT, LSP and Dexed. d6a, the plugins found:
 - **Checked**: vst3_test (60: strings, the stream, messages, the scan
   in process and in the helper, the crash, the hang, the cache and a
   changed module); all suites, SAN=1 (the helper's own run leak-free),
-  TSAN=1, clang, boundary.
+  TSAN=1, clang, boundary. The user tried it; committed (4031bc6).
 
 ## Session 23 (2026-10-17) [ctui-wm 236]: round 1 committed; the LFO editor
 

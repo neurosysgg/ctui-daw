@@ -5,24 +5,27 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 ## State (2026-10-18, session 28 = ctui-wm session 238)
 
-d6 committed whole (4031bc6 .. cf7ec6a): VST3 plugins in the DAW. d7's
-calls asked (ctui-wm's notes/daw.md "d7: the calls"). **d7a committed
-(5188ec7)**: warping by a clip's tempo (Re-Pitch) -- c-µdsp's live
-varispeed sinc (`udsp_vsinc`, c-µdsp 05b404f, vendored), a warped clip's regions
-per tempo segment, the player's sliding window, the edits' offsets, a
-loop's BPM guessed, the clip view's Warp and BPM, the project's fields.
+d6 committed whole (VST3 plugins in the DAW). d7a committed (5188ec7,
+c-µdsp 05b404f): warping by a clip's tempo (Re-Pitch). d7b committed
+(d42ab26): warp markers -- a beat of a warped clip pinned to a frame
+of its file, the speed between two what joins them; added, dragged and
+deleted in the clip view (▼), each an undo step, saved.
 
 ## Next
 
-**d7b**: warp markers (a beat of the
-clip pinned to a frame of its file; the player's speed per stretch, a
-block cut at a marker; the clip view's markers: add, drag, delete), and
-**d7c**: `.dawproject`'s `<Warps>` imported as markers.
+**d7c**: `.dawproject`'s `<Warps>` imported as
+warp markers (its BPM where there are two), the report saying when the
+source kept pitch. With it d7 is whole; then d8 (an FM synth after
+Operator, call 7).
 
 ## Open
 
+- Warp markers (d7b's leftovers): no snapping to transients (16ths or
+  free); no "warp from here" helpers (Ableton's straight / auto-warp);
+  the markers drawn only in the clip view, not on the Arrangement's
+  clip; a marker can't be moved past a neighbour (held a tick inside).
 - Warping (d7a's leftovers): Re-Pitch only (Beats / Tones / Complex not
-  wanted now); one BPM per clip until d7b's markers; past 8x a warped
+  wanted now); past 8x a warped
   stretch is silent, past 4x the kernel stays 4x wide; a split of a
   warped clip drops its position's fraction (under a frame); the BPM is
   guessed from the length alone (no beat detection); the vsinc's

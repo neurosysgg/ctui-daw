@@ -4,6 +4,42 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 28, later: d7b, warp markers
+
+d7a committed (5188ec7; c-µdsp 05b404f vendored). d7b:
+
+- **The model** (model.h's `DAW_WARP_MARKER`, `DAW_CLIP.markers`):
+  a beat of the clip (ticks from its start) pinned to a frame of its
+  sample, kept rising in both (`daw_clip_marker_add` refuses one that
+  would cross; `_remove`).
+- **The map** (clips.c's `WSEG`): a warped clip's ticks -> frames as
+  stretches -- its BPM's from its offset without markers; with them the
+  BPM's before the first and past the last (from that marker), the
+  joining speed between two. Regions are now per tempo segment *and*
+  stretch, each exact at its start; a stretch mapping before the
+  sample's start skips to where it begins. `daw_clip_offset_at`,
+  `_tick_of`, `_source`, `_sample_end` read the stretches.
+- **Edits** (arrange.c): `daw_arr_marker_add` (pinning what plays at
+  the tick: the sound unchanged), `_move` (its frame kept, held a tick
+  inside its neighbours), `_delete`, each recorded with the offset
+  following; markers in the undo's clip touch, copies, splits (the
+  tail's shifted) and trims (shifted back).
+- **The clip view**: ▼ over the waveform; a double click adds (16ths,
+  shift free), a drag moves (cv_mdrag routed from on_mouse), a right
+  click deletes; m at the playhead, , and . pick, alt+← → move (shift:
+  a tenth of a 16th), Del deletes, Esc lets go; the info line names
+  the picked one (bar.beat.tick = seconds into the file).
+- The project file: `"markers": [[tick, frame], ...]` (one out of
+  order left out).
+- **Checked**: clips_test (31: markers in order, a crossing refused; a
+  beat at 2x through the sinc then the file as it is; ticks and frames
+  through them; one left), arrange_test (136: added -- the same bits;
+  moved past the next -- held, the sound changed; undone -- the same
+  bits; a split's tail's; deleted), project_test (the markers round
+  trip); all 31 suites, SAN, TSAN, AVX2, clang, boundary; screens as
+  HEAD's but "audio" (a marker added at the playhead, moved two 16ths)
+  and "plugins"'s load readout.
+
 ## Session 28, later: d7's calls; d7a, warping by a clip's tempo
 
 d6e committed (cf7ec6a): d6 whole. d7's calls (ctui-wm's notes/daw.md

@@ -310,6 +310,14 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
       ctui_buf_printf(b, ", \"warp\": %s, \"bpm_milli\": %" PRIu32,
                       c->warp ? "true" : "false", c->bpm_milli);
     }
+    if (c->n_markers) { /* its warp markers (d7b): [tick, frame] each */
+      ctui_buf_printf(b, ", \"markers\": [");
+      for (size_t i = 0; i < c->n_markers; i++) {
+        ctui_buf_printf(b, "%s[%" PRId64 ", %" PRId64 "]", i ? ", " : "",
+                        c->markers[i].tick, c->markers[i].frame);
+      }
+      ctui_buf_printf(b, "]");
+    }
     ctui_buf_printf(b, "}");
     return;
   }
@@ -746,6 +754,15 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
   const uint32_t bpm = ctui_json_uint(ctui_json_get(cv, "bpm_milli"), 0);
   c->bpm_milli = bpm >= 1000 && bpm <= 999000 ? bpm : 0;
   c->warp = c->bpm_milli && ctui_json_bool(ctui_json_get(cv, "warp"), 0);
+  const CTUI_JSON *mk = ctui_json_get(cv, "markers");
+  for (int i = 0; mk && mk->type == CTUI_JSON_ARRAY && i < mk->count; i++) {
+    const CTUI_JSON *m = &mk->items[i];
+    if (m->type == CTUI_JSON_ARRAY && m->count == 2) {
+      /* one out of order (a hand-edited file) is left out */
+      daw_clip_marker_add(c, ctui_json_llong(&m->items[0], 0),
+                          ctui_json_llong(&m->items[1], 0));
+    }
+  }
   c->offset = c->offset < 0 ? 0 : c->offset;
   c->fade_in = c->fade_in < 0 ? 0 : c->fade_in;
   c->fade_out = c->fade_out < 0 ? 0 : c->fade_out;

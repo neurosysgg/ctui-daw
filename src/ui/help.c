@@ -105,6 +105,9 @@ static const ITEM AUDIO[] = {
     {"↑ ↓  wheel", "Change it (shift: finer); warp: Re-Pitch on / off"},
     {"* /", "Its BPM doubled / halved"},
     {"Del", "Back to its default"},
+    {"double click  m", "A warp marker: at the click / the playhead"},
+    {"drag ▼  alt+← →", "Move a warp marker (16ths; shift: free)"},
+    {", .  right click", "Pick a marker; take one out (Del: the picked)"},
 };
 
 static const ITEM ARRANGE_TRACKS[] = {

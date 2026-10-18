@@ -120,6 +120,7 @@ typedef struct {
   double drag_norm0;
   long long click_ms;
   int click_slot;
+  int click_col; /* the last click's column (a clip's double click) */
   /* typing: a knob's value, its mapping's range, a preset's name, the
    * folder to save the project in */
   int typing;
@@ -214,6 +215,8 @@ typedef struct {
   enum { DETAIL_DEVICES, DETAIL_CLIP, DETAIL_LFO } detail;
   DAW_CLIP *roll_clip;
   int cv_sel; /* an audio clip's control picked (clip_view.c) */
+  /* its warp marker picked (-1 none), one being dragged (d7b) */
+  int cv_marker, cv_mdrag;
   DAW_ROLL_VIEW roll;
   DAW_ROLL_SEL rsel;
   int rpitch;
@@ -533,6 +536,9 @@ const unsigned char *daw_screen_track_rgb(int i);
 int daw_screen_track_ansi(int i);
 /* after an edit of the clips: the song again (the loop kept) */
 void daw_screen_clips_changed(SCREEN *s);
+/* a warp marker dragged in the clip view: the mouse's while it lasts */
+int daw_screen_clip_mdrag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                          int col);
 /* whether clip c can go onto track t: a MIDI clip a MIDI track, an
  * audio clip an audio track */
 int daw_screen_fits(const DAW_TRACK *t, const DAW_CLIP *c);

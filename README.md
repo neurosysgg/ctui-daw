@@ -137,7 +137,14 @@ or offline, and a command line:
   made whole beats long; a longer file stays at its own speed. The clip
   view's Warp (on / off) and BPM (↑ ↓, shift a hundredth; * and /
   double and halve it); splits, trims and copies keep a warped clip's
-  audio where it was.
+  audio where it was. **Warp markers** (d7b) pin beats of a warped clip
+  to frames of its file: between two the speed is what joins them,
+  before the first and past the last its BPM's -- one added changes
+  nothing until it's moved. In the clip view they're ▼ over the
+  waveform: a double click (or m, at the playhead) adds one, a drag
+  moves it (on 16ths; shift: free), alt+← → move the picked one (, and
+  . pick), Del or a right click takes it out; each an undo step, saved
+  with the project.
 - **`.dawproject` import** (`src/import/dawproject.c`, `zip.c`,
   `dawproject_file.c`; `src/engine/missing.c`): Bitwig's open
   interchange format -- what flp2bitwig's DawVert route makes of FL

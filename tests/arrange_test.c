@@ -722,6 +722,54 @@ static void test_audio_clips(void) {
                   "its halves, their fades off: the same bits as one");
   free(wb);
   free(wa);
+  daw_history_undo(c.h);
+
+  /* warp markers (d7b): one added changes nothing, moved the sound
+   * changes, undone it's back; split, the tail's shift with it */
+  w = au->clips[0];
+  float *m0 = render_all(c.p, &n0);
+  daw_edit_begin(c.h, "Add Warp Marker", 0);
+  int k = daw_arr_marker_add(c.h, c.p, w, BAR + BEAT);
+  int k2 = daw_arr_marker_add(c.h, c.p, w, BAR + 3 * BEAT);
+  daw_edit_end(c.h);
+  float *m1 = render_all(c.p, &n1);
+  DAW_TEST_ASSERT(k == 0 && k2 == 1 && w->n_markers == 2 &&
+                      w->markers[0].tick == BEAT &&
+                      w->markers[0].frame == 1000 + 2 * 24000 && m1 &&
+                      n0 == n1 && !memcmp(m0, m1, n0 * 2 * sizeof(float)),
+                  "markers added a beat and three in: pinned where they "
+                  "play, the same bits");
+  free(m1);
+  daw_edit_begin(c.h, "Move Warp Marker", 0);
+  const int64_t went = daw_arr_marker_move(c.h, c.p, w, 0, BAR + 4 * BEAT);
+  daw_edit_end(c.h);
+  const int64_t held = BAR + 3 * BEAT - 1;
+  m1 = render_all(c.p, &n1);
+  DAW_TEST_ASSERT(went == held && w->markers[0].frame == 1000 + 2 * 24000 &&
+                      m1 && memcmp(m0, m1, n0 * 2 * sizeof(float)),
+                  "moved past the next: held a tick before it, its frame "
+                  "kept, the sound changed");
+  free(m1);
+  daw_history_undo(c.h);
+  m1 = render_all(c.p, &n1);
+  DAW_TEST_ASSERT(w->markers[0].tick == BEAT && m1 &&
+                      !memcmp(m0, m1, n0 * 2 * sizeof(float)),
+                  "undone: where it was, the same bits");
+  free(m1);
+  daw_edit_begin(c.h, "Split", 0);
+  tail = daw_arr_split(c.h, c.p, au, w, BAR + 2 * BEAT);
+  daw_edit_end(c.h);
+  DAW_TEST_ASSERT(tail && tail->n_markers == 2 &&
+                      tail->markers[1].tick == BEAT &&
+                      tail->markers[1].frame == w->markers[1].frame,
+                  "split: the tail's markers where they were on the timeline");
+  daw_history_undo(c.h);
+  daw_edit_begin(c.h, "Delete Warp Marker", 0);
+  DAW_TEST_ASSERT(daw_arr_marker_delete(c.h, c.p, w, 1) && w->n_markers == 1 &&
+                      !daw_arr_marker_delete(c.h, c.p, w, 5),
+                  "a marker taken out; none past the last");
+  daw_edit_end(c.h);
+  free(m0);
   daw_clip_free(copy);
   daw_history_free(c.h);
   daw_project_free(c.p);

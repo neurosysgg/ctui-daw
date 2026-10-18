@@ -408,7 +408,22 @@ static void touch_clip(DAW_HISTORY *h, DAW_CLIP *c) {
     daw_edit_touch(h, &c->fade_in, 2 * sizeof(int64_t)); /* in, out */
     daw_edit_touch(h, &c->warp, sizeof c->warp);
     daw_edit_touch(h, &c->bpm_milli, sizeof c->bpm_milli);
+    daw_edit_touch_array(h, &c->markers, &c->n_markers, &c->cap_markers,
+                         sizeof(*c->markers));
   }
+}
+
+/* from's warp markers into to, their ticks shift earlier (to's own
+ * dropped first); 0 out of memory */
+static int copy_markers(DAW_CLIP *to, const DAW_CLIP *from, int64_t shift) {
+  to->n_markers = 0;
+  for (size_t i = 0; i < from->n_markers; i++) {
+    if (daw_clip_marker_add(to, from->markers[i].tick - shift,
+                            from->markers[i].frame) < 0) {
+      return 0;
+    }
+  }
+  return 1;
 }
 
 /* whether clip c can go onto track t: MIDI onto a MIDI track, audio
@@ -456,6 +471,7 @@ static void audio_from(const DAW_PROJECT *p, DAW_CLIP *to, const DAW_CLIP *from,
   to->warp = from->warp;
   to->bpm_milli = from->bpm_milli;
   to->offset = daw_clip_offset_at(from, &p->tempo, at);
+  copy_markers(to, from, at - from->start);
 }
 
 /* to holds from's insides from tick `at` of the timeline on (from's
@@ -512,6 +528,9 @@ static void shift_start(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
   }
   if (c->sample) {
     c->offset = daw_clip_offset_at(c, &p->tempo, tick);
+    for (size_t i = 0; i < c->n_markers; i++) {
+      c->markers[i].tick -= d; /* where they were on the timeline */
+    }
   }
   c->start = tick;
   c->length = end - tick;
@@ -679,7 +698,7 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c) {
   d->fade_out = c->fade_out;
   d->warp = c->warp;
   d->bpm_milli = c->bpm_milli;
-  if (!copy_notes(d, c, INT64_MIN, INT64_MAX, 0)) {
+  if (!copy_notes(d, c, INT64_MIN, INT64_MAX, 0) || !copy_markers(d, c, 0)) {
     daw_clip_free(d);
     return NULL;
   }
@@ -749,6 +768,60 @@ DAW_CLIP *daw_arr_new_audio_part(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
   }
   daw_arr_fit(h, p);
   return c;
+}
+
+/* --- warp markers (d7b) --------------------------------------------------- */
+
+/* c's offset kept as what its markers play at its start */
+static void marker_offset(const DAW_PROJECT *p, DAW_CLIP *c) {
+  c->offset = daw_clip_offset_at(c, &p->tempo, c->start);
+}
+
+int daw_arr_marker_add(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
+                       int64_t tick) {
+  if (!c->sample || !c->warp || !c->bpm_milli) {
+    return -1;
+  }
+  const int64_t frame = daw_clip_offset_at(c, &p->tempo, tick);
+  daw_edit_touch_array(h, &c->markers, &c->n_markers, &c->cap_markers,
+                       sizeof(*c->markers));
+  return daw_clip_marker_add(c, tick - c->start, frame);
+}
+
+int64_t daw_arr_marker_move(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
+                            size_t i, int64_t tick) {
+  if (i >= c->n_markers) {
+    return INT64_MIN;
+  }
+  int64_t u = tick - c->start;
+  /* between its neighbours, a tick off each */
+  if (i > 0 && u <= c->markers[i - 1].tick) {
+    u = c->markers[i - 1].tick + 1;
+  }
+  if (i + 1 < c->n_markers && u >= c->markers[i + 1].tick) {
+    u = c->markers[i + 1].tick - 1;
+  }
+  if (u != c->markers[i].tick) {
+    daw_edit_touch_array(h, &c->markers, &c->n_markers, &c->cap_markers,
+                         sizeof(*c->markers));
+    daw_edit_touch(h, &c->offset, sizeof c->offset);
+    c->markers[i].tick = u;
+    marker_offset(p, c);
+  }
+  return c->start + c->markers[i].tick;
+}
+
+int daw_arr_marker_delete(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
+                          size_t i) {
+  if (i >= c->n_markers) {
+    return 0;
+  }
+  daw_edit_touch_array(h, &c->markers, &c->n_markers, &c->cap_markers,
+                       sizeof(*c->markers));
+  daw_edit_touch(h, &c->offset, sizeof c->offset);
+  daw_clip_marker_remove(c, i);
+  marker_offset(p, c);
+  return 1;
 }
 
 int daw_arr_delete(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *c) {

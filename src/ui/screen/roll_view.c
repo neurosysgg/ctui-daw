@@ -48,6 +48,8 @@ void daw_screen_roll_open(SCREEN *s, DAW_CLIP *c) {
   }
   if (c != s->roll_clip) {
     s->roll_clip = c;
+    s->cv_marker = -1;
+    s->cv_mdrag = 0;
     daw_roll_view_init(&s->roll, c, grid_rows(s), grid_w(s));
     daw_roll_sel_fit(&s->rsel, c->n_notes);
     daw_roll_sel_clear(&s->rsel);

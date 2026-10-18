@@ -216,6 +216,19 @@ DAW_CLIP *daw_arr_new_audio_part(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
 /* c taken out */
 int daw_arr_delete(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *c);
 
+/* warp markers (d7b), on a warped audio clip, recorded: one added at
+ * tick of the timeline pinning what plays there (the sound unchanged) --
+ * its index, -1 if c isn't warped, one's there, or out of memory; marker
+ * i moved to tick (its frame kept: the stretches either side sped up or
+ * slowed), held between its neighbours -- the tick it went to; marker i
+ * taken out -- 0 if there's none. The offset follows them */
+int daw_arr_marker_add(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
+                       int64_t tick);
+int64_t daw_arr_marker_move(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
+                            size_t i, int64_t tick);
+int daw_arr_marker_delete(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
+                          size_t i);
+
 /* --- take lanes (d4d, Ableton 12's): inside a command ------------------ */
 
 /* a take lane at the end of t's, "Take N" (one past the highest N

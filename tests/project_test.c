@@ -340,6 +340,8 @@ static void test_audio(void) {
     c->fade_out = 2000;
     c->warp = 1;
     c->bpm_milli = 98500;
+    daw_clip_marker_add(c, 480, 20000);
+    daw_clip_marker_add(c, 1440, 50000);
   }
   daw_chain_add(&t->chain, "daw.eq8");
   p->length = DAW_PPQN * 4;
@@ -349,6 +351,7 @@ static void test_audio(void) {
   DAW_TEST_ASSERT(saved && a && strstr(a, "\"kind\": \"audio\"") &&
                       strstr(a, "\"offset\": 1234, \"gain\": -4.5") &&
                       strstr(a, "\"warp\": true, \"bpm_milli\": 98500") &&
+                      strstr(a, "\"markers\": [[480, 20000], [1440, 50000]]") &&
                       strstr(a, "\"sample\": \"samples/take-"),
                   "saved: an audio track, its clip, the converted copy "
                   "named in samples/ (%s)",
@@ -361,7 +364,9 @@ static void test_audio(void) {
       q && !warn[0] && q->tracks[0]->kind == DAW_TRACK_AUDIO && qc &&
           qc->sample && !strncmp(qc->sample->path, dir, strlen(dir)) &&
           qc->sample->total == s->total && qc->offset == 1234 && qc->warp &&
-          qc->bpm_milli == 98500 && qc->fade_out == 2000 && qc->sample->peaks,
+          qc->bpm_milli == 98500 && qc->fade_out == 2000 && qc->sample->peaks &&
+          qc->n_markers == 2 && qc->markers[1].tick == 1440 &&
+          qc->markers[1].frame == 50000,
       "loaded: the clip's sample from the folder's copy, its "
       "length and waveform");
   char *b = q ? text_of(q, dir) : NULL;

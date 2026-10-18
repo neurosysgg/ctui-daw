@@ -5,7 +5,8 @@
  * from a stop, and across a new plan (the player kept); its slots come
  * back when its plan goes. d7: a warped clip read at the song's tempo
  * through the varispeed sinc, the same bits streamed, exact across a
- * tempo change; the BPM a loop's length guesses. */
+ * tempo change; the BPM a loop's length guesses. d7b: warp markers --
+ * the speed between two what joins them, the BPM's past the last. */
 
 #define _DEFAULT_SOURCE
 
@@ -508,6 +509,48 @@ static void test_warp_loop(float *whole, size_t max) {
   daw_project_free(b);
 }
 
+static void test_markers(float *whole, size_t max) {
+  /* at the song's tempo, but beat 1 pinned two beats into the file: the
+   * first beat read at 2x, then on at the BPM's speed from there */
+  DAW_PROJECT *p = warped_song(0, 120000, 1);
+  DAW_CLIP *c = p->tracks[0]->clips[0];
+  DAW_TEST_ASSERT(daw_clip_marker_add(c, 0, 1000) == 0 &&
+                      daw_clip_marker_add(c, DAW_PPQN, 1000 + 2 * BEAT) == 1 &&
+                      daw_clip_marker_add(c, DAW_PPQN / 2, 999) < 0 &&
+                      daw_clip_marker_add(c, DAW_PPQN, 5) < 0,
+                  "markers kept in order; one crossing another refused");
+  render(p, NULL, whole, max);
+  const DAW_SAMPLE *s = p->samples[0];
+  UDSP_VSINC vs;
+  float *table = malloc(udsp_vsinc_floats(UDSP_VSINC_ZEROS) * sizeof(float));
+  udsp_vsinc_init(&vs, UDSP_VSINC_ZEROS, table);
+  float *mono = malloc(BEAT * sizeof(float));
+  udsp_vsinc_run(&vs, s->frames, 1, 0, s->frame_count, 1000, 0,
+                 2 * UDSP_VSINC_ONE, mono, 1, BEAT);
+  int fast = 1, plain = 1;
+  for (size_t i = 0; i < BEAT; i++) {
+    fast &= whole[2 * i] == mono[i];
+    plain &= whole[2 * (BEAT + i)] == s->frames[1000 + 2 * BEAT + i];
+  }
+  DAW_TEST_ASSERT(fast && plain,
+                  "the first beat the file at 2x through the sinc, the "
+                  "second the file as it is from the marker on");
+  const DAW_TEMPO_MAP *m = &p->tempo;
+  DAW_TEST_ASSERT(daw_clip_offset_at(c, m, DAW_PPQN / 2) == 1000 + BEAT &&
+                      daw_clip_tick_of(c, m, 1000 + BEAT) == DAW_PPQN / 2 &&
+                      daw_clip_offset_at(c, m, DAW_PPQN * 3 / 2) ==
+                          1000 + 2 * BEAT + BEAT / 2 &&
+                      daw_clip_tick_of(c, m, 1000 + 3 * BEAT) == DAW_PPQN * 2,
+                  "frames and ticks through the markers both ways");
+  daw_clip_marker_remove(c, 0);
+  DAW_TEST_ASSERT(c->n_markers == 1 && c->markers[0].tick == DAW_PPQN &&
+                      daw_clip_offset_at(c, m, 0) == 1000 + BEAT,
+                  "one left: the BPM's speed both sides of it");
+  free(table);
+  free(mono);
+  daw_project_free(p);
+}
+
 int main(void) {
   char dir[] = "/tmp/daw-clips-XXXXXX";
   if (!mkdtemp(dir)) {
@@ -535,6 +578,7 @@ int main(void) {
   test_loop(whole);
   test_warp(whole, max);
   test_warp_loop(whole, max);
+  test_markers(whole, max);
   DAW_TEST_ASSERT(daw_rt_violations == 0,
                   "the realtime side allocated and locked nothing (%d)",
                   (int)daw_rt_violations);

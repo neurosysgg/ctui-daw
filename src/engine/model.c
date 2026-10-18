@@ -147,6 +147,7 @@ void daw_clip_free(DAW_CLIP *c) {
     return;
   }
   free(c->notes);
+  free(c->markers);
   free(c);
 }
 
@@ -638,6 +639,32 @@ DAW_CLIP *daw_clip_add(DAW_TRACK *t, int64_t start, int64_t length) {
   c->length = length;
   t->clips[t->n_clips++] = c;
   return c;
+}
+
+int daw_clip_marker_add(DAW_CLIP *c, int64_t tick, int64_t frame) {
+  size_t at = 0;
+  while (at < c->n_markers && c->markers[at].tick < tick) {
+    at++;
+  }
+  if ((at < c->n_markers &&
+       (c->markers[at].tick == tick || c->markers[at].frame <= frame)) ||
+      (at > 0 && c->markers[at - 1].frame >= frame) ||
+      !grow(&c->markers, &c->cap_markers, c->n_markers, sizeof(*c->markers))) {
+    return -1;
+  }
+  memmove(c->markers + at + 1, c->markers + at,
+          (c->n_markers - at) * sizeof(*c->markers));
+  c->markers[at] = (DAW_WARP_MARKER){tick, frame};
+  c->n_markers++;
+  return (int)at;
+}
+
+void daw_clip_marker_remove(DAW_CLIP *c, size_t i) {
+  if (i < c->n_markers) {
+    memmove(c->markers + i, c->markers + i + 1,
+            (c->n_markers - i - 1) * sizeof(*c->markers));
+    c->n_markers--;
+  }
 }
 
 DAW_CLIP *daw_clip_add_audio(DAW_TRACK *t, int64_t start, int64_t length,

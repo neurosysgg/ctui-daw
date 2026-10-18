@@ -29,7 +29,8 @@
  *                           "sample": "samples/take.wav", "offset": 0,
  *                           "gain": -3.5, "fade_in": 192,  dB, frames
  *                           "fade_out": 192, "warp": true,  warped (d7):
- *                           "bpm_milli": 98000}]}],        its audio's tempo
+ *                           "bpm_milli": 98000,            its audio's tempo
+ *                           "markers": [[0, 0], ...]}]}],  [tick, frame]
  *    "master": {...},
  *    "learn": [{"kind": "cc" | "cc14" | "note", "channel": 0,
  *               "number": 74, "device": 12, "param": 9,

@@ -41,6 +41,13 @@ typedef struct {
 
 typedef struct DAW_SAMPLE DAW_SAMPLE;
 
+/* a warp marker (d7b): a beat of a warped clip (ticks from its start)
+ * pinned to a frame of its sample */
+typedef struct {
+  int64_t tick;
+  int64_t frame;
+} DAW_WARP_MARKER;
+
 /* A clip: notes on a MIDI track, a stretch of a sample on an audio
  * track (d3d). An audio clip plays at its own speed whatever the tempo
  * (Ableton's warp off): the sample's frame `offset` sounds at the
@@ -50,8 +57,11 @@ typedef struct DAW_SAMPLE DAW_SAMPLE;
  * follows the song's tempo instead: its audio's own tempo is bpm_milli,
  * so a beat of the song plays rate * 60000 / bpm_milli frames of the
  * sample, faster or slower and the pitch with it, from `offset` at the
- * clip's start. Its gain and fades shape it: linear fades in frames,
- * from either edge. */
+ * clip's start. Its warp markers (d7b), when it has any, pin beats of
+ * it to frames of the sample: between two the speed is what joins them,
+ * before the first and past the last its BPM's, from that marker (the
+ * offset then follows them). Its gain and fades shape it: linear fades
+ * in frames, from either edge. */
 typedef struct {
   int64_t start;  /* ticks on the timeline */
   int64_t length; /* ticks; notes past it are cut there */
@@ -64,6 +74,8 @@ typedef struct {
   int64_t fade_in, fade_out; /* frames */
   int warp;                  /* follows the song's tempo (d7) */
   uint32_t bpm_milli;        /* its audio's tempo, thousandths of a BPM */
+  DAW_WARP_MARKER *markers;  /* by tick and by frame, both rising */
+  size_t n_markers, cap_markers;
 } DAW_CLIP;
 
 /* the most return tracks (Ableton's A..L), and a drum rack's returns */
@@ -502,6 +514,11 @@ DAW_CLIP *daw_clip_add_audio(DAW_TRACK *t, int64_t start, int64_t length,
                              const DAW_SAMPLE *s, int64_t offset,
                              uint32_t rate);
 void daw_peaks_free(DAW_PEAKS *pk);
+/* a warp marker at tick (from c's start) pinning frame, kept in order:
+ * its index, -1 if it would cross another (a tick or a frame not
+ * between its neighbours') or out of memory */
+int daw_clip_marker_add(DAW_CLIP *c, int64_t tick, int64_t frame);
+void daw_clip_marker_remove(DAW_CLIP *c, size_t i);
 int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,
                   float velocity);
 

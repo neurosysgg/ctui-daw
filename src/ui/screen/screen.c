@@ -1435,6 +1435,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (s->nd.on) {
     return daw_screen_roll_drag(s, m, m->row - self->y, m->col - self->x);
   }
+  if (s->cv_mdrag) {
+    return daw_screen_clip_mdrag(s, m, m->row - self->y, m->col - self->x);
+  }
   if (s->cd.on) {
     return daw_screen_arranger_drag(s, m, m->row - self->y, m->col - self->x);
   }
@@ -1825,6 +1828,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
                    const char *driver, uint32_t quantum) {
   static SCREEN s;
   memset(&s, 0, sizeof s);
+  s.cv_marker = -1; /* no warp marker picked */
   s.p = p;
   snprintf(s.title, sizeof s.title, "%s", title);
   snprintf(s.dir, sizeof s.dir, "%s", dir ? dir : "");

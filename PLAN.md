@@ -5,18 +5,17 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 ## State (2026-10-18, session 28 = ctui-wm session 238)
 
-d6a-d6d committed (4031bc6 .. 39cff16): plugins found, scanned apart,
+d6 committed whole (4031bc6 .. cf7ec6a): plugins found, scanned apart,
 played through a helper per instance, in the DAW, their panel, their
-state, placeholders played once installed, their own editors. **d6e
-built, not committed**: live MIDI controllers to plugins through their
+state, placeholders played once installed, their own editors, and
+**d6e**: live MIDI controllers to plugins through their
 IMidiMapping (CCs, the wheel, pressure, bend; the stand-ins sent only
 as controllers move them, a bend centred on a normalized parameter);
 `ctui-daw plugins` lists what each maps.
 
 ## Next
 
-The user tries d6e live (a controller's wheel / bend / CCs on Surge or
-Dexed); with it d6 is whole. Then d7, warping: Re-Pitch only (ctui-wm's
+d7, warping: Re-Pitch only (ctui-wm's
 notes/daw.md "d6+: the calls", 6 -- speed and pitch together through the
 sinc resampler); its steps planned there first.
 

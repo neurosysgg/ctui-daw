@@ -34,7 +34,7 @@ Dexed find):
   quarter as loud, a bend at rest half, the controller told, the model
   untouched), vst3_test (63: the sine's 32 mappings), synth_test,
   bridge_test; all 31 suites, SAN, TSAN, clang, boundary, test-x;
-  screens as HEAD's.
+  screens as HEAD's. The user tried it live; committed (cf7ec6a). d6 whole.
 
 ## Session 28, later: d6d, the plugins' own editors
 

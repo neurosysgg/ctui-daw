@@ -5,11 +5,11 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 ## State (2026-10-18, session 28 = ctui-wm session 238)
 
-d6a-d6c3 committed (4031bc6, 36fd404, be80913, 4d5b56c, fca507a):
+d6a-d6c4 committed (4031bc6, 36fd404, be80913, 4d5b56c, fca507a, 8d3621a):
 plugins found, scanned apart, played through a helper per instance, in
 the DAW (the browser's Plugins place, added and adopted), their panel
 (Configure, the list, their own text), their state in projects and
-presets, crashes shown and restarted. **d6c4 built, not committed**:
+presets, crashes shown and restarted, and **d6c4**:
 placeholders whose VST3 is installed played -- a `.dawproject`'s with
 its `.vstpreset` state (`io/vstpreset.c`, fuzzed), ours with its
 `.vst3state` -- on every open and import, and when the scan behind
@@ -17,7 +17,7 @@ finds one while nothing's edited.
 
 ## Next
 
-The user tries d6c4 (d6c whole then); then **d6d**, the plugins'
+d6c whole. **d6d**, the plugins'
 own editors (ctui-wm's notes/daw.md "d6+: the calls", call 4: the
 helper's X11 window through XWayland, floating, the knob panel kept):
 IPlugView, IRunLoop, IPlugFrame's resize, performEdit back as

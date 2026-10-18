@@ -41,7 +41,8 @@ d6c3 committed (fca507a). d6c4:
   gain read back through adopt, a never-played device saved and loaded
   fresh, a real .dawproject imported and its Vst3Plugin played with its
   .vstpreset); all 31 suites, SAN, TSAN, clang, boundary; screens all
-  as HEAD's (plugins included); fuzz-dawproject a minute.
+  as HEAD's (plugins included); fuzz-dawproject a minute. The user tried
+  it; committed (8d3621a).
 
 ## Session 28 (2026-10-18) [ctui-wm 238]: d6c3, a plugin's state
 

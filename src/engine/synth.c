@@ -1262,7 +1262,8 @@ static uint32_t synth_tail(const void *st) {
   return (uint32_t)(s->p[SYN_AMP_R] * (float)s->rate / 1000.0f) + 1;
 }
 
-static int synth_midi_param(uint32_t controller) {
+static int synth_midi_param(const DAW_DEVICE_TYPE *t, uint32_t controller) {
+  (void)t;
   switch (controller) {
   case 1:
     return SYN_WHEEL;

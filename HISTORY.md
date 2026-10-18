@@ -4,6 +4,38 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 28, later: d6e, live controllers to plugins
+
+d6d committed (39cff16). d6e, the plugins live (ctui-wm's notes/daw.md
+"d6+: the calls": IMidiMapping for the controllers, what Surge, LSP and
+Dexed find):
+
+- **IMidiMapping as the type's** (device.h's `midi_param(t, controller)`
+  -- the type passed now, so a run-time one answers from its own table;
+  the synth's and sampler's unchanged): vst3dev.c keeps each
+  controller's parameter (channel 1's mappings first, then any
+  channel's), the DAW's live controllers come without a channel.
+- **The stand-ins sent** (bridge.h's `DAW_BRIDGE_CONTROLLER`): a
+  controller's stand-in is never sent from the model (its value there is
+  no patch's: what silenced Surge and Dexed in d6b) but is as a block's
+  own change -- daw_plan_controller's, a late block's kept ones.
+- **Bend onto a normalized parameter** (plan.c): -1..1 mapped onto the
+  parameter's range when it doesn't go below 0 -- a plugin's bend
+  stand-in rests at 0.5; the built-ins' -1..1 ones as before.
+- `ctui-daw plugins` lists each class's mapped controllers: Surge XT and
+  Dexed 128 CCs, the wheel, bend and pressure; LSP's effects none.
+  `--try` on the three: Surge 0.11 ms a 1024-frame block (0.38 at most),
+  Dexed and LSP's Compressor 0.03, nothing late; states 50 kB, 6 kB,
+  0.5 kB.
+- The test sine maps pitch bend to its CC 7 stand-in too, which is now
+  its volume (a bend at rest heard as half); its controller remembers
+  the stand-in's value.
+- **Checked**: plugins_test (49: the type's mapping, CC 7 at 0.25 a
+  quarter as loud, a bend at rest half, the controller told, the model
+  untouched), vst3_test (63: the sine's 32 mappings), synth_test,
+  bridge_test; all 31 suites, SAN, TSAN, clang, boundary, test-x;
+  screens as HEAD's.
+
 ## Session 28, later: d6d, the plugins' own editors
 
 d6c4 committed (8d3621a). The user's call stood (option 1 of three

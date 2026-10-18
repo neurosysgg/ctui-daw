@@ -83,9 +83,9 @@ static void test_types(void) {
   const DAW_BRIDGE_PLUGIN *sp = sine_t->plugin;
   DAW_TEST_ASSERT(sine_t->n_params == 3 && sp->ids[2] == 12 &&
                       (sine_t->params[2].flags & DAW_PARAM_HIDDEN) &&
-                      !sp->send[2] && sp->send[0],
+                      sp->send[2] == DAW_BRIDGE_CONTROLLER && sp->send[0],
                   "a controller's stand-in (IMidiMapping's CC 7): hidden, "
-                  "never sent");
+                  "sent only as a controller moves it");
   DAW_TEST_ASSERT(gain_t->n_inputs == 2 &&
                       gain_t->inputs[0].type == DAW_BUS_MAIN &&
                       gain_t->inputs[1].type == DAW_BUS_AUX &&

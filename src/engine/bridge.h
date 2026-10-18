@@ -32,6 +32,7 @@
 #define DAW_BRIDGE_NOTES 256    /* note events a block carries */
 #define DAW_BRIDGE_CHANGES 1024 /* parameter changes a block carries */
 #define DAW_BRIDGE_CHANNELS 8   /* a bus's channels the block holds */
+#define DAW_BRIDGE_CONTROLLER 2 /* DAW_BRIDGE_PLUGIN.send's: a stand-in */
 
 typedef enum {
   DAW_BRIDGE_STARTING, /* the helper loading the plugin */
@@ -93,7 +94,11 @@ typedef struct {
   /* VST3's stepCount for each: 0 continuous (the plain value is the
    * normalized one), n a list or a switch (the plain value k is k / n) */
   const int32_t *steps;
-  const uint8_t *send; /* 0: read-only, never sent */
+  /* 0: read-only, never sent; 1 sent; DAW_BRIDGE_CONTROLLER: a MIDI
+   * controller's stand-in (IMidiMapping's: JUCE's "MIDI CC" ones) --
+   * sent only as a block's own change (a live controller moved it),
+   * never from the model (its value there is no patch's) */
+  const uint8_t *send;
 } DAW_BRIDGE_PLUGIN;
 
 /* a bridged device's data (DAW_DEVICE.data, init's; the project's,

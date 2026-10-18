@@ -258,8 +258,9 @@ typedef struct DAW_DEVICE_TYPE {
   /* the parameter (an index) a MIDI controller moves -- 0-127 a CC,
    * DAW_CTL_PRESSURE, DAW_CTL_BEND -- or -1; NULL: none. The engine
    * turns live controllers into those parameters' changes, as a VST3
-   * host does through IMidiMapping */
-  int (*midi_param)(uint32_t controller);
+   * host does through IMidiMapping (t: this type -- a plugin's answers
+   * from its own table) */
+  int (*midi_param)(const struct DAW_DEVICE_TYPE *t, uint32_t controller);
   /* the UI side's, once the realtime side is done with the instance and
    * just before its state is freed: what it holds outside its state let
    * go (a sampler's streaming slots; VST3's terminate). NULL: nothing */

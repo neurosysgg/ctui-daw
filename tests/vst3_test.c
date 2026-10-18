@@ -195,10 +195,12 @@ static void check_test_bundle(const DAW_VST3_BUNDLE *b, const char *how) {
                       s->n_params == 3 && s->params[0].id == 10 &&
                       strcmp(s->params[0].title, "Level") == 0,
                   "%s: the sine, an instrument and its own controller", how);
-  DAW_TEST_ASSERT(s->n_midi == 16 && s->midi[0].channel == 0 &&
+  DAW_TEST_ASSERT(s->n_midi == 32 && s->midi[0].channel == 0 &&
                       s->midi[0].controller == 7 && s->midi[0].id == 12 &&
-                      s->midi[15].channel == 15 && g->n_midi == 0,
-                  "%s: its IMidiMapping's CC 7 on each channel", how);
+                      s->midi[1].controller == 129 && s->midi[1].id == 12 &&
+                      s->midi[31].channel == 15 && g->n_midi == 0,
+                  "%s: its IMidiMapping's CC 7 and bend on each channel (%u)",
+                  how, s->n_midi);
 }
 
 static void test_scan_here(void) {

@@ -27,7 +27,8 @@
  *   component" plugin): one voice of a sine, notes from its event bus,
  *   Level, Stall (hidden: a block it's set in takes 50 ms more -- a late
  *   block, once), and "MIDI CC 7", the parameter its IMidiMapping gives
- *   CC 7 on every channel, as JUCE's plugins have 2080 of.
+ *   CC 7 (and pitch bend) on every channel, as JUCE's plugins have 2080
+ *   of: its volume (1 until a change of it comes).
  *
  * The gain's controller has an editor (d6d): an X11 view drawing
  * nothing that, attached, asks its frame for the run loop, ticks a timer
@@ -891,7 +892,7 @@ typedef struct {
   struct Steinberg_Vst_IEditController ctl;
   struct Steinberg_Vst_IMidiMapping midi;
   uint32_t refs;
-  double rate, level;
+  double rate, level, volume, cc7_shown;
   int on, pitch;
   double phase, velocity;
 } SINE;
@@ -1011,6 +1012,10 @@ static Steinberg_tresult sp_process(void *s,
   if (lv >= 0) {
     n->level = lv;
   }
+  const double cc7 = last_value(d->inputParameterChanges, P_CC7);
+  if (cc7 >= 0) {
+    n->volume = cc7; /* CC 7 through its stand-in: the volume */
+  }
   if (last_value(d->inputParameterChanges, P_STALL) > 0.5) {
     usleep(50000);
   }
@@ -1037,7 +1042,7 @@ static Steinberg_tresult sp_process(void *s,
     }
     float y = 0;
     if (n->on && n->rate > 0) {
-      y = (float)(n->level * n->velocity * sin(n->phase));
+      y = (float)(n->level * n->volume * n->velocity * sin(n->phase));
       n->phase += 2 * M_PI * 440 * pow(2, (n->pitch - 69) / 12.0) / n->rate;
     }
     out[0][i] = out[1][i] = y;
@@ -1118,11 +1123,17 @@ static Steinberg_Vst_ParamValue same(void *s, Steinberg_Vst_ParamID id,
 }
 
 static Steinberg_Vst_ParamValue se_get(void *s, Steinberg_Vst_ParamID id) {
-  return id == P_LEVEL ? SELF(SINE, ctl, s)->level : 0;
+  return id == P_LEVEL ? SELF(SINE, ctl, s)->level
+         : id == P_CC7 ? SELF(SINE, ctl, s)->cc7_shown
+                       : 0;
 }
 
 static Steinberg_tresult se_set(void *s, Steinberg_Vst_ParamID id,
                                 Steinberg_Vst_ParamValue v) {
+  if (id == P_CC7) { /* the controller's view of it, as a host tells it */
+    SELF(SINE, ctl, s)->cc7_shown = v;
+    return Steinberg_kResultOk;
+  }
   if (id != P_LEVEL) {
     return Steinberg_kInvalidArgument;
   }
@@ -1161,7 +1172,10 @@ static Steinberg_tresult sm_assign(void *s, Steinberg_int32 bus,
                                    Steinberg_Vst_CtrlNumber cc,
                                    Steinberg_Vst_ParamID *id) {
   (void)s;
-  if (bus != 0 || channel < 0 || channel > 15 || cc != 7) {
+  /* CC 7, and pitch bend too (its middle heard as half: what a host's
+   * bend onto a normalized parameter must give) */
+  if (bus != 0 || channel < 0 || channel > 15 ||
+      (cc != 7 && cc != Steinberg_Vst_ControllerNumbers_kPitchBend)) {
     return Steinberg_kResultFalse;
   }
   *id = P_CC7;
@@ -1184,6 +1198,7 @@ static void *sine_new(void) {
     n->midi.lpVtbl = &sine_midi_vt;
     n->refs = 1;
     n->level = 0.5;
+    n->volume = 1;
   }
   return n ? &n->comp : NULL;
 }

@@ -71,7 +71,7 @@ void daw_bridge_set_param(void *st, uint32_t index, float value) {
   if (d->b && d->plugin && index < d->plugin->n_params && !d->keep &&
       (!d->b->known || d->b->value[index] != value)) {
     d->b->value[index] = value;
-    if (d->plugin->send[index]) {
+    if (d->plugin->send[index] == 1) { /* not a controller's stand-in */
       mark(d->b, index);
     }
   }

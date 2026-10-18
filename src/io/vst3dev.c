@@ -25,7 +25,14 @@ typedef struct {
    * its path ("Scene A / Osc 1") */
   char **groups;
   uint32_t n_groups;
+  /* IMidiMapping: each controller's parameter (0-127 CCs, pressure,
+   * bend), -1 none */
+  int32_t ctl[DAW_CTL_BEND + 1];
 } VTYPE;
+
+static int midi_param(const DAW_DEVICE_TYPE *t, uint32_t controller) {
+  return controller <= DAW_CTL_BEND ? ((const VTYPE *)t)->ctl[controller] : -1;
+}
 
 /* a unit's index among c's, -1 none */
 static int unit_at(const DAW_VST3_CLASS *c, int32_t id) {
@@ -167,11 +174,11 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
     v->steps[i] = q->steps > 0 ? q->steps : 0;
     v->send[i] = !(q->flags & DAW_VST3_READ_ONLY);
     /* a controller's stand-in (JUCE's "MIDI CC" ones): off the panel,
-     * never sent as a value */
+     * sent only as a live controller moves it */
     for (uint32_t k = 0; k < c->n_midi; k++) {
       if (c->midi[k].id == q->id) {
         p->flags = DAW_PARAM_HIDDEN;
-        v->send[i] = 0;
+        v->send[i] = DAW_BRIDGE_CONTROLLER;
         break;
       }
     }
@@ -198,6 +205,28 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
   /* none: the default (one main output) */
   t->outputs = t->n_outputs ? v->out : NULL;
   t->plugin = &v->pl;
+  /* the controllers' parameters: channel 1's mappings first, then any
+   * channel's for a controller channel 1 leaves out (the DAW's live
+   * controllers come without one) */
+  for (uint32_t k = 0; k <= DAW_CTL_BEND; k++) {
+    v->ctl[k] = -1;
+  }
+  for (int pass = 0; pass < 2; pass++) {
+    for (uint32_t k = 0; k < c->n_midi; k++) {
+      const DAW_VST3_MIDI *m = &c->midi[k];
+      if (m->controller > DAW_CTL_BEND || v->ctl[m->controller] >= 0 ||
+          (pass == 0 && m->channel != 0)) {
+        continue;
+      }
+      for (uint32_t i = 0; i < n; i++) {
+        if (v->ids[i] == m->id) {
+          v->ctl[m->controller] = (int32_t)i;
+          break;
+        }
+      }
+    }
+  }
+  t->midi_param = c->n_midi ? midi_param : NULL;
   t->groups = (const char *const *)v->groups;
   t->n_groups = v->n_groups;
   return t;

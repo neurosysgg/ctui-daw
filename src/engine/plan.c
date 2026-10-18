@@ -1354,12 +1354,18 @@ void daw_plan_controller(DAW_PLAN *pl, size_t track, uint32_t controller,
     const TARGET *t = &pl->targets[i];
     INST *in = &pl->inst[t->inst];
     int k = t->track == track && in->type->midi_param
-                ? in->type->midi_param(controller)
+                ? in->type->midi_param(in->type, controller)
                 : -1;
     /* an instrument behind several zones of one track: the same change */
     if (k >= 0 && (uint32_t)k < in->type->n_params) {
-      queue_param(pl, in, (uint32_t)k,
-                  daw_param_clamp(&in->type->params[k], value));
+      const DAW_PARAM_INFO *pi = &in->type->params[k];
+      float v = value;
+      /* a bend (-1..1) onto a parameter of 0..1 or so (a plugin's
+       * normalized one): its middle at rest */
+      if (controller == DAW_CTL_BEND && pi->min >= 0.0f) {
+        v = pi->min + (value + 1.0f) * 0.5f * (pi->max - pi->min);
+      }
+      queue_param(pl, in, (uint32_t)k, daw_param_clamp(pi, v));
     }
   }
 }

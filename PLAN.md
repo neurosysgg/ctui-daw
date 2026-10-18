@@ -7,19 +7,26 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 d6a-d6d committed (4031bc6 .. 39cff16): plugins found, scanned apart,
 played through a helper per instance, in the DAW, their panel, their
-state, placeholders played once installed, and **d6d**: the plugins' own
-editors -- the helper's X11 window
-through XWayland, floated at the plugin's size, its run loop served,
-resizes followed, the controller kept up with the DAW, edits coming
-back as knob moves (undo, automation recording), a preset it loads
-read back; `e` / ⧉, `plugins --editor`, `make test-x`.
+state, placeholders played once installed, their own editors. **d6e
+built, not committed**: live MIDI controllers to plugins through their
+IMidiMapping (CCs, the wheel, pressure, bend; the stand-ins sent only
+as controllers move them, a bend centred on a normalized parameter);
+`ctui-daw plugins` lists what each maps.
 
 ## Next
 
-**d6e**: live with Surge XT, LSP and Dexed -- IMidiMapping for the
-controllers, what they find (ctui-wm's notes/daw.md "d6+: the calls").
+The user tries d6e live (a controller's wheel / bend / CCs on Surge or
+Dexed); with it d6 is whole. Then d7, warping: Re-Pitch only (ctui-wm's
+notes/daw.md "d6+: the calls", 6 -- speed and pitch together through the
+sinc resampler); its steps planned there first.
 
 ## Open
+
+- Live controllers to plugins (d6e's leftovers): they go only to the
+  MIDI track's instruments (as the built-ins' do), on channel 1's
+  mappings, never from clips (clips hold notes; CC lanes would be
+  automation); sustain stays the DAW's (held notes), not sent; poly
+  pressure and VST3's note expressions not sent.
 
 - The plugins' editors (d6d's leftovers): no Wayland view yet (a
   plugin offering `WaylandSurfaceID` would be asked first: none here

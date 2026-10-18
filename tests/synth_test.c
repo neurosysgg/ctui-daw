@@ -183,9 +183,10 @@ static void test_bend(void) {
                   up);
   DAW_TEST_ASSERT(near(down, hz(68), 0.1), "half down: -1 (%.2f)", down);
   free(st);
-  DAW_TEST_ASSERT(T->midi_param(DAW_CTL_BEND) == SYN_BEND &&
-                      T->midi_param(DAW_CTL_PRESSURE) == SYN_PRESSURE &&
-                      T->midi_param(1) == SYN_WHEEL && T->midi_param(7) == -1,
+  DAW_TEST_ASSERT(T->midi_param(T, DAW_CTL_BEND) == SYN_BEND &&
+                      T->midi_param(T, DAW_CTL_PRESSURE) == SYN_PRESSURE &&
+                      T->midi_param(T, 1) == SYN_WHEEL &&
+                      T->midi_param(T, 7) == -1,
                   "bend, pressure and the mod wheel map to its parameters");
 }
 

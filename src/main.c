@@ -1016,9 +1016,25 @@ static int cmd_plugins(int argc, char **argv) {
         printf("  %s: %s\n", c->name, c->error);
         continue;
       }
-      printf("  %s (%s, %s) -- %s, %u parameters, %u in / %u out\n",
+      printf("  %s (%s, %s) -- %s, %u parameters, %u in / %u out",
              c->name, c->instrument ? "instrument" : "effect", c->vendor,
              c->sub, c->n_params, c->n_inputs, c->n_outputs);
+      /* its IMidiMapping (channel 1's): the controllers it takes */
+      uint32_t ccs = 0;
+      int wheel = 0, bend = 0, pressure = 0;
+      for (uint32_t m = 0; m < c->n_midi; m++) {
+        if (c->midi[m].channel == 0) {
+          ccs += c->midi[m].controller < 128;
+          wheel |= c->midi[m].controller == 1;
+          bend |= c->midi[m].controller == DAW_CTL_BEND;
+          pressure |= c->midi[m].controller == DAW_CTL_PRESSURE;
+        }
+      }
+      if (c->n_midi) {
+        printf("; MIDI: %u CCs%s%s%s", ccs, wheel ? ", the wheel" : "",
+               bend ? ", bend" : "", pressure ? ", pressure" : "");
+      }
+      printf("\n");
     }
   }
   fprintf(stderr, "%u bundles, %u scanned now%s%s\n", ok ? p.n : 0, scanned,

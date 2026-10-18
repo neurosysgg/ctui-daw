@@ -569,6 +569,72 @@ static void test_edits(void) {
   daw_project_free(p);
 }
 
+/* the peak of the next n blocks of 512 (playing from *pos) */
+static float blocks(DAW_PLAN *pl, const DAW_PROJECT *p, int64_t *pos, int n) {
+  static float out[512 * 2];
+  float peak = 0;
+  for (int b = 0; b < n; b++) {
+    DAW_TRANSPORT tr;
+    daw_transport_at(&tr, &p->tempo, p->rate, *pos, 1);
+    daw_plan_process(pl, out, 512, &tr);
+    *pos += 512;
+    for (size_t i = 0; i < 512 * 2; i++) {
+      peak = fabsf(out[i]) > peak ? fabsf(out[i]) : peak;
+    }
+  }
+  return peak;
+}
+
+/* d6e: live MIDI controllers to a plugin through its IMidiMapping -- the
+ * sine's CC 7 and pitch bend move its volume stand-in, never sent from
+ * the model, sent as a block's change; a bend at rest heard as half */
+static void test_controllers(void) {
+  const DAW_DEVICE_TYPE *t = daw_device_type(SINE);
+  if (!t) {
+    return;
+  }
+  DAW_TEST_ASSERT(t->midi_param && t->midi_param(t, 7) == 2 &&
+                      t->midi_param(t, DAW_CTL_BEND) == 2 &&
+                      t->midi_param(t, 1) == -1 &&
+                      !daw_device_type(GAIN)->midi_param,
+                  "its IMidiMapping as the type's: CC 7 and bend its "
+                  "stand-in, the wheel nothing; the gain none");
+  DAW_PROJECT *p = daw_project_new(48000);
+  p->length = 64 * DAW_PPQN;
+  DAW_TRACK *tr0 = daw_track_add(p, "s", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *d = daw_chain_add(&tr0->chain, SINE);
+  d->data = daw_bridge_data_add(p, NULL, 0);
+  DAW_HOST host = {0};
+  daw_plugins_bridge(&host, 1);
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build_host(p, NULL, &host, err, sizeof err);
+  daw_plugins_adopt(p, pl);
+  int64_t pos = 0;
+  daw_plan_start(pl);
+  const DAW_NOTE_EVENT on = {1, 69, 1.0f}; /* held through */
+  daw_plan_note(pl, 0, &on);
+  blocks(pl, p, &pos, 2);
+  const float full = blocks(pl, p, &pos, 4);
+  daw_plan_controller(pl, 0, 7, 0.25f);
+  const float quarter = blocks(pl, p, &pos, 4);
+  daw_plan_controller(pl, 0, DAW_CTL_BEND, 0.0f);
+  const float half = blocks(pl, p, &pos, 4);
+  DAW_TEST_ASSERT(full > 0.1f && fabsf(quarter / full - 0.25f) < 0.01f,
+                  "CC 7 at 0.25: a quarter as loud (%.3f of %.3f)", quarter,
+                  full);
+  DAW_TEST_ASSERT(fabsf(half / full - 0.5f) < 0.01f,
+                  "a bend at rest: its stand-in at 0.5, half as loud (%.3f)",
+                  half);
+  void *st = (void *)daw_plan_state(pl, d->id);
+  float plain[3] = {0};
+  DAW_TEST_ASSERT(
+      st && daw_vst3_bridge_get_params(daw_bridge_of(st), t, plain) &&
+          fabsf(plain[2] - 0.5f) < 1e-6f && d->params[2] == 0.0f,
+      "the controller told it (%g); the model's untouched", plain[2]);
+  daw_plan_free(pl);
+  daw_project_free(p);
+}
+
 int main(void) {
   if (!mkdtemp(dir)) {
     return 1;
@@ -584,6 +650,7 @@ int main(void) {
   test_resolve();
   test_dawproject();
   test_edits();
+  test_controllers();
   daw_plugins_fini();
   char cmd[600];
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);

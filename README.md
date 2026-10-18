@@ -44,8 +44,12 @@ or offline, and a command line:
   component and controller states) both ways; its values read back as
   it loads, so only what differs from its own patch is sent (the scan's
   defaults aren't one), and JUCE's 2080 "MIDI CC" stand-ins (from its
-  IMidiMapping) are never sent as values. `ctui-daw plugins --try NAME`
-  plays one offline: a note or a sweep, its times and levels.
+  IMidiMapping) are never sent as values -- only as live MIDI moves
+  them (d6e): the MIDI track's CCs, mod wheel, channel pressure and
+  pitch bend reach a plugin as its IMidiMapping says (a bend at rest the
+  middle of its 0..1 stand-in), as they reach the built-in synth and
+  sampler. `ctui-daw plugins` lists what each maps; `ctui-daw plugins
+  --try NAME` plays one offline: a note or a sweep, its times and levels.
 - **VST3 plugins in the DAW** (d6c1; `src/io/plugins.c`): the plugins
   known from the cache as ctui-daw starts (a project naming them
   loads), the rest scanned behind while the screen runs. The browser's

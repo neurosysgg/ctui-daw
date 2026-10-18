@@ -503,7 +503,8 @@ static void sampler_fini(void *st) {
   }
 }
 
-static int sampler_midi_param(uint32_t controller) {
+static int sampler_midi_param(const DAW_DEVICE_TYPE *t, uint32_t controller) {
+  (void)t;
   return controller == DAW_CTL_BEND ? SMP_BEND : -1;
 }
 

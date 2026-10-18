@@ -7,14 +7,16 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 d5 committed: the Mixer, returns and sends, automation, export (HISTORY.md
 sessions 17-21; c-µdsp b8a261e's dither vendored). d5 is whole.
-Refinements round 1 built (session 22): the knobs' right-click menu,
-the synth's matrix at 16 rows onto (nearly) any knob, its sources'
-views and drag, the modulation ring and the lane dot (ctui's knob ring).
+Refinements round 1 committed (session 22, 05334c7): the knobs'
+right-click menu, the synth's matrix at 16 rows onto (nearly) any knob,
+its sources' views and drag, the modulation ring and the lane dot
+(ctui's knob ring). The LFO editor built (session 23, not committed):
+drawn shapes ("custom") as 32 points a LFO, edited in the part under the
+Arrangement.
 
 ## Next
 
-More refinements if the user has them (an LFO editor from the
-automation lane's, next); then **d6+** (ctui-wm's notes/daw.md: the VST3
+More refinements if the user has them; then **d6+** (ctui-wm's notes/daw.md: the VST3
 bridge -- in-process vs isolated is its first call --, a JACK adapter if
 wanted, warping / stretch, MIDI out, more instruments): its calls first.
 
@@ -220,9 +222,14 @@ wanted, warping / stretch, MIDI out, more instruments): its calls first.
   recording (d4). The screen's MIDI path itself is checked on the
   private PipeWire through the driver (`make test-pw`), not the screen.
 
-- The matrix (refinements round 1): no LFO editor yet (the shapes are
-  the list's; an editor from the automation lane's is the user's
-  next); a view doesn't show where the LFO is (no playhead dot: the
+- The LFO editor (session 23): 32 points an LFO; one point selected at a
+  time (the cursor's: no rubber band, no copy / paste); no snapping of
+  values, a grid of sixteenths only (alt: free); no undo of the cursor;
+  the drawn shape can't be saved as a shape of its own (a preset of the
+  whole synth carries it); the random shape made points is fixed (its
+  seed), no per-cycle randomness in a drawn one; a drawn LFO's
+  retrigger and sync are the knobs' as for the others.
+- The matrix (refinements round 1): a view doesn't show where the LFO is (no playhead dot: the
   engine would publish its phase); one ring per knob, every row's sweep
   summed (Serum shows the selected source's); a source dragged onto
   another device's knob (or a mixer's) does nothing -- the matrix is the

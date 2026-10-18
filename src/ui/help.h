@@ -8,7 +8,7 @@
  * starts, the box's size. The keys are fixed (no keymap yet), so the
  * lines are static. */
 
-#define DAW_HELP_MAX 192
+#define DAW_HELP_MAX 256
 #define DAW_HELP_KEYS 24
 #define DAW_HELP_GAP 3 /* between the two columns */
 

@@ -82,8 +82,20 @@ enum {
   /* the matrix's rows 5-16, src / dst / amount each (appended: their ids
    * follow the others') */
   SYN_MOD5_SRC,
-  SYN_PARAMS = SYN_MOD5_SRC + 3 * 12,
+  /* each LFO's drawn shape (its "custom"): a count, then SYN_LFO_POINTS
+   * points of x, y, curve, sorted by x (device.h's DAW_MOD_MATRIX) */
+  SYN_LFO1_POINTS = SYN_MOD5_SRC + 3 * 12,
+  SYN_LFO2_POINTS = SYN_LFO1_POINTS + 1 + 3 * 32,
+  SYN_PARAMS = SYN_LFO2_POINTS + 1 + 3 * 32,
 };
+
+#define SYN_LFO_POINTS 32
+#define SYN_LFO_CUSTOM 6 /* the LFOs' shape list: drawn by points */
+
+/* a drawn LFO's value at t (0..1 of a cycle): the points' parameters
+ * from points (its count's index) in params; 0 with none. A segment's
+ * curve bends it as an automation lane's (a power up to 4), without libm */
+float daw_synth_points_at(const float *params, uint32_t points, double t);
 
 #define SYN_MOD_ROWS 16
 

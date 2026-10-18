@@ -166,6 +166,22 @@ static const ITEM MODULATION[] = {
     {"click  Enter", "A row's source / target: picked from its list"},
     {"drag ← →", "A row's amount (↑ ↓ too)"},
     {"right click", "A row's menu: invert, remove; a knob's: Modulate with"},
+    {"click a view  E", "An LFO's editor (E: the focused knob's LFO)"},
+};
+
+static const ITEM LFO_EDITOR[] = {
+    {"← →", "The cursor a sixteenth (alt: finer)"},
+    {"Enter", "A point at the cursor / the one there out"},
+    {"↑ ↓", "The point at the cursor up / down (shift: finer)"},
+    {"shift+← →", "... along"},
+    {"ctrl+↑ ↓", "The segment the cursor's in bent"},
+    {"Del", "The point at the cursor out"},
+    {"1 … 6", "Start from sine, triangle, saw up / down, square, random"},
+    {"click  drag", "A point made / moved (alt: off the grid)"},
+    {"alt+drag", "A segment bent"},
+    {"double click", "A point out"},
+    {"right click", "Start from a shape, clear, back"},
+    {"Esc  shift+Tab", "Back to the devices"},
 };
 
 static const ITEM TRACKS[] = {
@@ -240,6 +256,7 @@ static const SECTION SECTIONS[] = {
     SEC("The computer keyboard", KEYBOARD),
     SEC("Knobs (the devices)", KNOBS),
     SEC("Modulation (the synth's matrix)", MODULATION),
+    SEC("An LFO's editor", LFO_EDITOR),
     SEC("Tracks and devices", TRACKS),
     SEC("The browser", BROWSER),
     SEC("With the keyboard off", KEYS_OFF),

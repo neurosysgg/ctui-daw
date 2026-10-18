@@ -451,6 +451,7 @@ static void relayout(SCREEN *s, int rows, int cols) {
   if (s->focus >= s->lo.n_slots) {
     s->focus = s->lo.n_slots - 1;
   }
+  daw_screen_lfo_check(s);
   /* automation shown (d5c): the focused knob's lane is its track's */
   if (s->auto_mode && s->pane == PANE_DEVICES && s->focus >= 0 && t) {
     const DAW_UI_SLOT *sl = &s->lo.slot[s->focus];
@@ -574,7 +575,8 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
       char head[192], label[160];
       daw_mix_label(s->p, s->track, label, sizeof label);
       snprintf(head, sizeof head,
-               s->detail != DETAIL_CLIP               ? " %s "
+               s->detail == DETAIL_LFO                ? " %s: an LFO "
+               : s->detail != DETAIL_CLIP             ? " %s "
                : s->roll_clip && s->roll_clip->sample ? " %s: audio clip "
                                                       : " %s: notes ",
                label);
@@ -592,6 +594,8 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   }
   if (s->detail == DETAIL_CLIP) {
     daw_screen_roll_view(s, c);
+  } else if (s->detail == DETAIL_LFO) {
+    daw_screen_lfo_view(s, c);
   } else {
     daw_screen_chain_view(s, c);
   }
@@ -617,6 +621,9 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
       : s->detail == DETAIL_CLIP && s->roll_clip && s->roll_clip->sample
           ? "← → pick  ↑ ↓ change (shift: finer)  Del reset  shift+Tab "
             "devices  Esc back"
+      : s->detail == DETAIL_LFO
+          ? "← → cursor (alt: finer)  Enter a point in / out  ↑ ↓ its value  "
+            "shift+← → move it  ctrl+↑ ↓ bend  1-6 a shape  Esc devices"
       : s->detail == DETAIL_CLIP
           ? "↑ ↓ ← → cursor  Enter a note  shift+arrows move  alt+← → length  "
             "ctrl+↑ ↓ velocity  ctrl+U quantize  shift+Tab devices  Esc back"
@@ -1140,7 +1147,7 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (k->type == CTUI_KEY_BACKTAB) {
     /* Ableton's shift+Tab: the clip's notes <-> the devices */
-    if (s->detail == DETAIL_CLIP) {
+    if (s->detail == DETAIL_CLIP || s->detail == DETAIL_LFO) {
       s->detail = DETAIL_DEVICES;
     } else if (daw_screen_clip(s) || s->roll_clip) {
       daw_screen_roll_open(s, daw_screen_clip(s) ? daw_screen_clip(s)
@@ -1159,6 +1166,10 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (s->pane == PANE_DEVICES && s->detail == DETAIL_CLIP &&
       daw_screen_roll_key(s, k)) {
+    return 1;
+  }
+  if (s->pane == PANE_DEVICES && s->detail == DETAIL_LFO &&
+      daw_screen_lfo_key(s, k)) {
     return 1;
   }
   switch (k->type) {
@@ -1265,6 +1276,7 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   case 'l':
   case 'r':
   case 'w':
+  case 'e':
   case '1':
   case '2':
   case '3':
@@ -1312,6 +1324,9 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   case 'w':
     daw_screen_begin_preset(s);
+    return 1;
+  case 'e':
+    daw_screen_lfo_open_focused(s);
     return 1;
   case '1':
   case '2':
@@ -1363,6 +1378,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (s->mdrag.on) {
     return daw_screen_mod_drag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->lfo.drag) {
+    return daw_screen_lfo_drag(s, m, m->row - self->y, m->col - self->x);
   }
   if (s->md.on) {
     return daw_screen_mixer_drag(s, m);
@@ -1467,6 +1485,12 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->sep_drag = 1;
     ctui_pointer_shape("ns-resize");
     return 1;
+  }
+  if (s->detail == DETAIL_LFO && r >= s->area_row &&
+      r < s->area_row + s->area_h && col >= s->area_col &&
+      col < s->area_col + s->area_w) {
+    s->msg[0] = '\0';
+    return daw_screen_lfo_mouse(s, m, r, col);
   }
   if (s->detail == DETAIL_CLIP && r >= s->area_row &&
       r < s->area_row + s->area_h && col >= s->area_col &&

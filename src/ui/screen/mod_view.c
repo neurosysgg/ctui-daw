@@ -281,6 +281,8 @@ int daw_screen_mod_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   const char *name = daw_ui_mod_view_name(d, s->mdrag.v);
   if (slot >= 0 && m->action == CTUI_MOUSE_RELEASE) {
     modulate(s, d, mx->sources[s->mdrag.v].src, s->lo.slot[slot].param);
+  } else if (!s->mdrag.moved && daw_ui_lfo_has(d, s->mdrag.v)) {
+    daw_screen_lfo_open(s, d, s->mdrag.v); /* a click: its editor */
   } else if (!s->mdrag.moved) {
     snprintf(s->msg, sizeof s->msg,
              "Drag %s onto a knob to modulate it (right-click a knob: "
@@ -530,6 +532,14 @@ void daw_screen_menu_key_open(SCREEN *s) {
 }
 
 static void menu_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
+  if (it->act == DAW_SCREEN_ACT_LFO_SHAPE) {
+    daw_screen_lfo_shape(s, it->arg);
+    return;
+  }
+  if (it->act == DAW_SCREEN_ACT_LFO_BACK) {
+    s->detail = DETAIL_DEVICES;
+    return;
+  }
   const int slot = menu_slot(s);
   if (slot < 0) {
     return;

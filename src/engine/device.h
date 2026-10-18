@@ -81,6 +81,9 @@ typedef enum {
 enum {
   DAW_PARAM_AUTOMATE = 1u << 0, /* automation and macros may move it */
   DAW_PARAM_HIDDEN = 1u << 1,   /* not on the device's panel */
+  /* not a knob on the panel -- drawn by an editor of its own (an LFO's
+   * points) -- but kept, saved and sent as any other */
+  DAW_PARAM_EDITOR = 1u << 2,
 };
 
 typedef struct {
@@ -216,8 +219,16 @@ typedef struct {
     int shape;      /* an LFO's shape parameter (-1: an envelope) */
     uint32_t first; /* the envelope's attack (decay, sustain, release
                      * follow), an LFO's shape again */
+    /* an LFO drawn by points (-1: none): its shape's value for them, and
+     * its points' parameters -- their count, then x (0..1 of a cycle),
+     * y (-1..1) and the curve to the next (-1..1) each, by x */
+    int custom, points;
   } sources[4];
   uint32_t n_sources;
+  uint32_t max_points;
+  /* a drawn LFO's value at t (0..1 of its cycle) from the parameters,
+   * as the device plays it */
+  float (*points_at)(const float *params, uint32_t points, double t);
 } DAW_MOD_MATRIX;
 
 typedef struct {

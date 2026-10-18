@@ -69,7 +69,10 @@
  *            sources' views and its matrix; LFO 1 dragged onto the
  *            cutoff (a row, the knob marked); the cutoff's right-click
  *            menu, its lane added (its dot); the menu again; the new
- *            row's target list */
+ *            row's target list
+ *   lfo      the same synth: LFO 1's editor (its view clicked), the sine
+ *            made points, one lowered, a segment bent, a point clicked
+ *            in; a square from its key, undone; back to the devices */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -344,6 +347,22 @@ static const CTUI_HARNESS_STEP modulation_steps[] = {
     /* the new row's target: its list (a click), grouped by the knobs' */
     K("\x1b[<0;144;28M\x1b[<0;144;28m"), D, K(CTUI_HK_ESC), BYE};
 
+#define CTRL_UP "\x1b[1;5A"
+
+static const CTUI_HARNESS_STEP lfo_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* the synth on a new track; LFO 1's view clicked: its editor, the
+     * sine dim */
+    K(CTRL_SHIFT_T), K("M"), K("a"), Q, K(CTUI_HK_ENTER), Q,
+    K("\x1b[<0;83;26M\x1b[<0;83;26m"), D,
+    /* Enter: the sine as points; at 1/4 its peak lowered, its segment
+     * bent; a point clicked in at 9/16, low */
+    K(CTUI_HK_ENTER), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT),
+    K(CTUI_HK_RIGHT), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTRL_UP), K(CTRL_UP), D, K("\x1b[<0;120;36M\x1b[<0;120;36m"), D,
+    /* 5: a square instead; undone; Esc: the devices, the view drawn */
+    K("5"), D, K("\x1a"), D, K(CTUI_HK_ESC), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -365,7 +384,8 @@ static const struct {
              {"drumret", drumret_steps, 0, 40, 110},
              {"automation", automation_steps, 1, 40, 110},
              {"export", export_steps, 1, 40, 110},
-             {"modulation", modulation_steps, 0, 40, 200}};
+             {"modulation", modulation_steps, 0, 40, 200},
+             {"lfo", lfo_steps, 0, 40, 200}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

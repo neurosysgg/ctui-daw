@@ -4,6 +4,42 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 23 (2026-10-17) [ctui-wm 236]: round 1 committed; the LFO editor
+
+The user tried round 1; committed (05334c7, ctui 9e50359). Then the LFO
+editor, on their calls (asked first): in the part under the
+Arrangement, the shape stored as parameters, a "custom" shape added to
+the list, a grid of sixteenths with alt for free:
+
+- **The engine** (`engine/synth.c`): each LFO's shape list gains
+  "custom" (7th: old projects keep theirs); 2 x (a count + 32 points of
+  x, y, curve) appended as parameters (ids 89-282), sorted by x, flagged
+  `DAW_PARAM_EDITOR` (off the knob grid, saved and sent as any other);
+  two groups "LFO n points". `daw_synth_points_at`: the segment over a
+  phase, the last running into the first a cycle on, two at one x a
+  jump, a curve bending it as an automation lane's power (through
+  c-µdsp's log2f / exp2f: no libm). Read at the control period in place
+  of c-µdsp's LFO value when the shape is custom; the matrix's
+  DAW_MOD_MATRIX names the points (`custom`, `points`, `points_at`).
+- **The logic** (`ui/lfoedit.c`): points inserted by x, moved between
+  their neighbours, bent, taken out; the list shapes as points (a
+  sine's quarters bent within 3 %, triangle, saws, square, random's
+  eight held steps); a list shape made points by the first edit.
+- **The editor** (`screen/lfo_view.c`, DETAIL_LFO): a click on an LFO's
+  view (a drag still modulates) or `e` on one of its knobs; its cycle
+  across, -1..1 up, the shape in braille over sixteenths, points marked,
+  the cursor on a ruler; Enter, ↑ ↓, shift+← →, ctrl+↑ ↓, Del, 1-6 a
+  shape to start from; click / drag a point (alt off the grid), alt+drag
+  bends, a double click takes one out, a right click its menu; Esc or
+  shift+Tab back. An edit's command touches the device's parameters and
+  sends only those that changed. The view in the panel draws the points.
+- **Checked**: synth_test (a square drawn by points the list's square bit
+  for bit; a curve's u^4; the hash unchanged), ui_test (the edits, the
+  near point and segment, the shapes, 32 at most, the help still fitting
+  two columns -- its line cap 192 -> 256); the screens case "lfo"; the
+  others as HEAD's but the LFO 2 shape knob's bar (a longer list); SAN=1,
+  TSAN=1, AVX2, clang, boundary.
+
 ## Session 22 (2026-10-17) [ctui-wm 236]: refinements, round 1
 
 Before d6, the user's first round of refinements (ctui-wm's

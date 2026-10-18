@@ -5,10 +5,11 @@
 
 #include "modmatrix.h"
 
-/* on the panel as a knob: not hidden, not a matrix's row */
+/* on the panel as a knob: not hidden, not an editor's, not a matrix's
+ * row */
 static int knob(const DAW_DEVICE *d, uint32_t i) {
   const DAW_MOD_MATRIX *m = d->type->matrix;
-  return !(d->type->params[i].flags & DAW_PARAM_HIDDEN) &&
+  return !(d->type->params[i].flags & (DAW_PARAM_HIDDEN | DAW_PARAM_EDITOR)) &&
          !(m && d->type->params[i].group == m->group);
 }
 

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "adsr.h"
+#include "dyn.h"
 #include "lfo.h"
 #include "osc.h"
 #include "pitch.h"
@@ -26,11 +27,13 @@ enum {
   G_LFO2,
   G_MATRIX,
   G_VOICE,
+  G_LFO1_PTS,
+  G_LFO2_PTS,
 };
 
-static const char *const GROUPS[] = {"Osc 1",  "Osc 2", "FM",    "Filter",
-                                     "Amp",    "Env 2", "LFO 1", "LFO 2",
-                                     "Matrix", "Voice"};
+static const char *const GROUPS[] = {
+    "Osc 1", "Osc 2", "FM",     "Filter", "Amp",          "Env 2",
+    "LFO 1", "LFO 2", "Matrix", "Voice",  "LFO 1 points", "LFO 2 points"};
 
 static const char *const WAVES[] = {"sine", "square", "saw", "triangle",
                                     "noise"};
@@ -38,8 +41,8 @@ static const char *const RATIOS[] = {"0.5", "1", "2", "3", "4",
                                      "5",   "6", "7", "8"};
 static const double RATIO[] = {0.5, 1, 2, 3, 4, 5, 6, 7, 8};
 static const char *const FILTERS[] = {"low", "band", "high", "notch"};
-static const char *const SHAPES[] = {"sine",   "triangle", "saw up",
-                                     "saw dn", "square",   "random"};
+static const char *const SHAPES[] = {"sine",   "triangle", "saw up", "saw dn",
+                                     "square", "random",   "custom"};
 /* a synced LFO's cycle */
 static const char *const DIVS[] = {"2 bars", "1 bar", "1/2",  "1/4",
                                    "1/8",    "1/16",  "1/32", "1/4T",
@@ -62,6 +65,7 @@ static const char *const MODES[] = {"poly", "mono", "legato"};
 #define LIN DAW_SCALE_LINEAR
 #define LOG DAW_SCALE_LOG
 #define LIST DAW_SCALE_LIST
+#define E DAW_PARAM_EDITOR
 #define DST_MAX (SYN_DSTS - 1)
 
 /* rows 5-16 of the matrix: off, onto pitch, nothing */
@@ -99,13 +103,13 @@ static const DAW_PARAM_INFO PARAMS[SYN_PARAMS] = {
     {20, "env2 decay", "ms", 1, 10000, 400, LOG, NULL, A, G_ENV2, "decay"},
     {21, "env2 sustain", "", 0, 1, 0, LIN, NULL, A, G_ENV2, "sustain"},
     {22, "env2 release", "ms", 1, 10000, 300, LOG, NULL, A, G_ENV2, "release"},
-    {23, "lfo1 shape", "", 0, 5, 0, LIST, SHAPES, A, G_LFO1, "shape"},
+    {23, "lfo1 shape", "", 0, 6, 0, LIST, SHAPES, A, G_LFO1, "shape"},
     {24, "lfo1 rate", "Hz", 0.05f, 40, 4, LOG, NULL, A, G_LFO1, "rate"},
     {25, "lfo1 sync", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_LFO1, "sync"},
     {26, "lfo1 div", "", 0, 11, 3, LIST, DIVS, A, G_LFO1, "div"},
     {27, "lfo1 retrig", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_LFO1,
      "retrig"},
-    {28, "lfo2 shape", "", 0, 5, 1, LIST, SHAPES, A, G_LFO2, "shape"},
+    {28, "lfo2 shape", "", 0, 6, 1, LIST, SHAPES, A, G_LFO2, "shape"},
     {29, "lfo2 rate", "Hz", 0.05f, 40, 0.5f, LOG, NULL, A, G_LFO2, "rate"},
     {30, "lfo2 sync", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_LFO2, "sync"},
     {31, "lfo2 div", "", 0, 11, 1, LIST, DIVS, A, G_LFO2, "div"},
@@ -147,6 +151,203 @@ static const DAW_PARAM_INFO PARAMS[SYN_PARAMS] = {
     MOD_ROW(80, 14),
     MOD_ROW(83, 15),
     MOD_ROW(86, 16),
+    /* the LFOs' points (their editor's, not knobs) */
+    {89, "lfo1 points", "", 0, SYN_LFO_POINTS, 0, DAW_SCALE_INT, NULL, E,
+     G_LFO1_PTS, NULL},
+    {90, "lfo1 p1 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {91, "lfo1 p1 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {92, "lfo1 p1 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {93, "lfo1 p2 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {94, "lfo1 p2 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {95, "lfo1 p2 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {96, "lfo1 p3 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {97, "lfo1 p3 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {98, "lfo1 p3 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {99, "lfo1 p4 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {100, "lfo1 p4 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {101, "lfo1 p4 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {102, "lfo1 p5 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {103, "lfo1 p5 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {104, "lfo1 p5 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {105, "lfo1 p6 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {106, "lfo1 p6 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {107, "lfo1 p6 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {108, "lfo1 p7 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {109, "lfo1 p7 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {110, "lfo1 p7 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {111, "lfo1 p8 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {112, "lfo1 p8 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {113, "lfo1 p8 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {114, "lfo1 p9 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {115, "lfo1 p9 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {116, "lfo1 p9 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {117, "lfo1 p10 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {118, "lfo1 p10 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {119, "lfo1 p10 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {120, "lfo1 p11 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {121, "lfo1 p11 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {122, "lfo1 p11 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {123, "lfo1 p12 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {124, "lfo1 p12 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {125, "lfo1 p12 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {126, "lfo1 p13 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {127, "lfo1 p13 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {128, "lfo1 p13 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {129, "lfo1 p14 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {130, "lfo1 p14 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {131, "lfo1 p14 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {132, "lfo1 p15 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {133, "lfo1 p15 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {134, "lfo1 p15 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {135, "lfo1 p16 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {136, "lfo1 p16 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {137, "lfo1 p16 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {138, "lfo1 p17 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {139, "lfo1 p17 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {140, "lfo1 p17 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {141, "lfo1 p18 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {142, "lfo1 p18 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {143, "lfo1 p18 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {144, "lfo1 p19 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {145, "lfo1 p19 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {146, "lfo1 p19 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {147, "lfo1 p20 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {148, "lfo1 p20 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {149, "lfo1 p20 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {150, "lfo1 p21 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {151, "lfo1 p21 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {152, "lfo1 p21 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {153, "lfo1 p22 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {154, "lfo1 p22 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {155, "lfo1 p22 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {156, "lfo1 p23 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {157, "lfo1 p23 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {158, "lfo1 p23 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {159, "lfo1 p24 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {160, "lfo1 p24 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {161, "lfo1 p24 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {162, "lfo1 p25 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {163, "lfo1 p25 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {164, "lfo1 p25 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {165, "lfo1 p26 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {166, "lfo1 p26 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {167, "lfo1 p26 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {168, "lfo1 p27 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {169, "lfo1 p27 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {170, "lfo1 p27 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {171, "lfo1 p28 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {172, "lfo1 p28 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {173, "lfo1 p28 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {174, "lfo1 p29 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {175, "lfo1 p29 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {176, "lfo1 p29 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {177, "lfo1 p30 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {178, "lfo1 p30 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {179, "lfo1 p30 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {180, "lfo1 p31 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {181, "lfo1 p31 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {182, "lfo1 p31 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {183, "lfo1 p32 x", "", 0, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {184, "lfo1 p32 y", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {185, "lfo1 p32 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO1_PTS, NULL},
+    {186, "lfo2 points", "", 0, SYN_LFO_POINTS, 0, DAW_SCALE_INT, NULL, E,
+     G_LFO2_PTS, NULL},
+    {187, "lfo2 p1 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {188, "lfo2 p1 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {189, "lfo2 p1 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {190, "lfo2 p2 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {191, "lfo2 p2 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {192, "lfo2 p2 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {193, "lfo2 p3 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {194, "lfo2 p3 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {195, "lfo2 p3 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {196, "lfo2 p4 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {197, "lfo2 p4 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {198, "lfo2 p4 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {199, "lfo2 p5 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {200, "lfo2 p5 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {201, "lfo2 p5 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {202, "lfo2 p6 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {203, "lfo2 p6 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {204, "lfo2 p6 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {205, "lfo2 p7 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {206, "lfo2 p7 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {207, "lfo2 p7 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {208, "lfo2 p8 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {209, "lfo2 p8 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {210, "lfo2 p8 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {211, "lfo2 p9 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {212, "lfo2 p9 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {213, "lfo2 p9 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {214, "lfo2 p10 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {215, "lfo2 p10 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {216, "lfo2 p10 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {217, "lfo2 p11 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {218, "lfo2 p11 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {219, "lfo2 p11 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {220, "lfo2 p12 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {221, "lfo2 p12 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {222, "lfo2 p12 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {223, "lfo2 p13 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {224, "lfo2 p13 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {225, "lfo2 p13 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {226, "lfo2 p14 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {227, "lfo2 p14 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {228, "lfo2 p14 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {229, "lfo2 p15 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {230, "lfo2 p15 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {231, "lfo2 p15 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {232, "lfo2 p16 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {233, "lfo2 p16 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {234, "lfo2 p16 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {235, "lfo2 p17 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {236, "lfo2 p17 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {237, "lfo2 p17 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {238, "lfo2 p18 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {239, "lfo2 p18 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {240, "lfo2 p18 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {241, "lfo2 p19 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {242, "lfo2 p19 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {243, "lfo2 p19 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {244, "lfo2 p20 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {245, "lfo2 p20 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {246, "lfo2 p20 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {247, "lfo2 p21 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {248, "lfo2 p21 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {249, "lfo2 p21 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {250, "lfo2 p22 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {251, "lfo2 p22 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {252, "lfo2 p22 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {253, "lfo2 p23 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {254, "lfo2 p23 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {255, "lfo2 p23 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {256, "lfo2 p24 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {257, "lfo2 p24 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {258, "lfo2 p24 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {259, "lfo2 p25 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {260, "lfo2 p25 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {261, "lfo2 p25 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {262, "lfo2 p26 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {263, "lfo2 p26 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {264, "lfo2 p26 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {265, "lfo2 p27 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {266, "lfo2 p27 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {267, "lfo2 p27 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {268, "lfo2 p28 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {269, "lfo2 p28 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {270, "lfo2 p28 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {271, "lfo2 p29 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {272, "lfo2 p29 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {273, "lfo2 p29 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {274, "lfo2 p30 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {275, "lfo2 p30 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {276, "lfo2 p30 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {277, "lfo2 p31 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {278, "lfo2 p31 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {279, "lfo2 p31 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {280, "lfo2 p32 x", "", 0, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {281, "lfo2 p32 y", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
+    {282, "lfo2 p32 curve", "", -1, 1, 0, LIN, NULL, E, G_LFO2_PTS, NULL},
 };
 
 /* the ones that glide when they move (the rest are lists, switches and
@@ -245,6 +446,42 @@ double daw_synth_dst_travel(int dst) {
   default:
     return dst >= 0 && dst < SYN_DSTS ? 1.0 : 0.0;
   }
+}
+
+/* how far along (0..1) a segment's value is at u (0..1) for curve c:
+ * daw_env_shape's power bend, through c-µdsp's log2 / exp2 */
+static float bend(float u, float c) {
+  if (c == 0.0f || u <= 0.0f || u >= 1.0f) {
+    return u < 0.0f ? 0.0f : (u > 1.0f ? 1.0f : u);
+  }
+  const float k = 1.0f + 3.0f * (c < 0.0f ? -c : c);
+  return c > 0.0f ? udsp_exp2f(k * udsp_log2f(u))
+                  : 1.0f - udsp_exp2f(k * udsp_log2f(1.0f - u));
+}
+
+float daw_synth_points_at(const float *params, uint32_t points, double t) {
+  int n = (int)params[points];
+  n = n > SYN_LFO_POINTS ? SYN_LFO_POINTS : n;
+  if (n <= 0) {
+    return 0.0f;
+  }
+  const float *p = params + points + 1; /* x, y, curve each */
+  /* the last point at or before t; before the first, the last a cycle
+   * back -- the segment from it to the next (past the last: the first a
+   * cycle on) */
+  int i = -1;
+  for (int k = 0; k < n && p[3 * k] <= t; k++) {
+    i = k;
+  }
+  const int a = i < 0 ? n - 1 : i, b = i + 1 < n ? i + 1 : 0;
+  const double x0 = i < 0 ? p[3 * a] - 1.0 : p[3 * a];
+  const double x1 = i + 1 < n ? p[3 * b] : p[0] + 1.0;
+  const float y0 = p[3 * a + 1], y1 = p[3 * b + 1];
+  if (x1 <= x0) {
+    return y1; /* a jump */
+  }
+  const float u = (float)((t - x0) / (x1 - x0));
+  return y0 + (y1 - y0) * bend(u, p[3 * a + 2]);
 }
 
 int daw_synth_src_bipolar(int src) {
@@ -667,6 +904,13 @@ static void control(SYNTH *s) {
   s->g = (GLOBAL_MOD){{udsp_lfo_value(&s->lfo[0]), udsp_lfo_value(&s->lfo[1])},
                       val(s, SYN_WHEEL),
                       val(s, SYN_PRESSURE)};
+  for (int k = 0; k < 2; k++) {
+    if ((int)s->p[k ? SYN_LFO2_SHAPE : SYN_LFO1_SHAPE] == SYN_LFO_CUSTOM) {
+      s->g.lfo[k] =
+          daw_synth_points_at(s->p, k ? SYN_LFO2_POINTS : SYN_LFO1_POINTS,
+                              s->lfo[k].phase * (1.0 / 4294967296.0));
+    }
+  }
   ramp_to(&s->level[0], val(s, SYN_OSC1_LEVEL), 0);
   ramp_to(&s->level[1], val(s, SYN_OSC2_LEVEL), 0);
   ramp_to(&s->volume, db_gain(val(s, SYN_VOLUME)), 0);
@@ -878,8 +1122,9 @@ static void synth_set(void *st, uint32_t i, float x) {
     }
     break;
   case SYN_LFO1_SHAPE:
-  case SYN_LFO2_SHAPE:
-    s->lfo[i == SYN_LFO2_SHAPE].shape = (UDSP_LFO_SHAPE)(int)x;
+  case SYN_LFO2_SHAPE: /* drawn: its points read in control() instead */
+    s->lfo[i == SYN_LFO2_SHAPE].shape =
+        (int)x < UDSP_LFO_SHAPES ? (UDSP_LFO_SHAPE)(int)x : UDSP_LFO_SINE;
     break;
   case SYN_LFO1_RATE:
   case SYN_LFO1_SYNC:
@@ -1054,10 +1299,14 @@ static const DAW_MOD_MATRIX MATRIX = {
     .dst_param = daw_synth_dst_param,
     .travel = daw_synth_dst_travel,
     .bipolar = daw_synth_src_bipolar,
-    .sources = {{G_ENV2, SYN_SRC_ENV2, -1, SYN_ENV2_A},
-                {G_LFO1, SYN_SRC_LFO1, SYN_LFO1_SHAPE, SYN_LFO1_SHAPE},
-                {G_LFO2, SYN_SRC_LFO2, SYN_LFO2_SHAPE, SYN_LFO2_SHAPE}},
+    .sources = {{G_ENV2, SYN_SRC_ENV2, -1, SYN_ENV2_A, -1, -1},
+                {G_LFO1, SYN_SRC_LFO1, SYN_LFO1_SHAPE, SYN_LFO1_SHAPE,
+                 SYN_LFO_CUSTOM, SYN_LFO1_POINTS},
+                {G_LFO2, SYN_SRC_LFO2, SYN_LFO2_SHAPE, SYN_LFO2_SHAPE,
+                 SYN_LFO_CUSTOM, SYN_LFO2_POINTS}},
     .n_sources = 3,
+    .max_points = SYN_LFO_POINTS,
+    .points_at = daw_synth_points_at,
 };
 
 const DAW_DEVICE_TYPE daw_synth_type = {

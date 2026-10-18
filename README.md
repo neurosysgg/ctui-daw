@@ -184,7 +184,9 @@ or offline, and a command line:
   times, the LFOs' rates, volume, the rows' own amounts). On the panel,
   Serum's way: the LFOs' and Env 2's shapes drawn in their groups, a
   drag from one onto a knob a row onto it, the rows a table after the
-  knobs, a modulated knob ringed with its sweep. Pitch bend, the mod wheel and pressure
+  knobs, a modulated knob ringed with its sweep; an LFO's own shape drawn
+  by points (up to 32, curved segments) in an editor under the
+  Arrangement. Pitch bend, the mod wheel and pressure
   come from MIDI as its parameters (VST3's way); its DSP is c-µdsp's.
   The same bits at any block size and on every build.
 - **The model** (`src/engine/model.h`): tracks in arranger order, group

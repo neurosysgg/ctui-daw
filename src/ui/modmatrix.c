@@ -3,6 +3,7 @@
 #include <math.h>
 
 #include "lfo.h"
+#include "lfoedit.h"
 
 static const DAW_MOD_MATRIX *mx(const DAW_DEVICE *d) {
   return d ? d->type->matrix : NULL;
@@ -124,6 +125,12 @@ int daw_ui_mod_range(const DAW_DEVICE *d, uint32_t param, double norm,
 void daw_ui_mod_shape(const DAW_DEVICE *d, int v, float *out, int n) {
   const DAW_MOD_MATRIX *m = mx(d);
   if (!m || v < 0 || v >= (int)m->n_sources || n <= 0) {
+    return;
+  }
+  if (daw_ui_lfo_custom(d, v)) {
+    for (int i = 0; i < n; i++) {
+      out[i] = daw_ui_lfo_at(d, v, (i + 0.5) / n); /* drawn by points */
+    }
     return;
   }
   if (m->sources[v].shape >= 0) {

@@ -478,6 +478,52 @@ static void test_matrix_rows(void) {
                   "the knobs a destination stands for");
 }
 
+/* a drawn LFO ("custom"): a square drawn by four points plays as the
+ * list's square does; a curve bends a segment as the editor draws it */
+static void test_lfo_points(void) {
+  const float sq[] = {SINE, SYN_LFO1_SHAPE, 4, SYN_MOD1_AMT, 0.5f, -1};
+  float drawn[64];
+  memcpy(drawn, sq, sizeof sq);
+  int at = (int)(sizeof sq / sizeof *sq) - 1;
+  static const float PTS[4][2] = {{0, 1}, {0.5f, 1}, {0.5f, -1}, {1, -1}};
+  drawn[at++] = SYN_LFO1_SHAPE;
+  drawn[at++] = SYN_LFO_CUSTOM;
+  drawn[at++] = SYN_LFO1_POINTS;
+  drawn[at++] = 4;
+  for (int i = 0; i < 4; i++) {
+    drawn[at++] = (float)(SYN_LFO1_POINTS + 1 + 3 * i);
+    drawn[at++] = PTS[i][0];
+    drawn[at++] = (float)(SYN_LFO1_POINTS + 2 + 3 * i);
+    drawn[at++] = PTS[i][1];
+  }
+  drawn[at] = -1;
+  static float ref[2 * 48000];
+  EV note[] = {{0, 69, 1.0f, 0}};
+  void *st = synth(sq);
+  play(st, ref, 48000, note, 1, 256);
+  free(st);
+  st = synth(drawn);
+  play(st, g_x, 48000, note, 1, 256);
+  free(st);
+  DAW_TEST_ASSERT(memcmp(ref, g_x, sizeof ref) == 0 && rms(g_x, 0, 48000) > 0.1,
+                  "a square drawn by points: the list's square, bit for bit");
+  float p[SYN_PARAMS] = {0};
+  p[SYN_LFO1_POINTS] = 2;
+  p[SYN_LFO1_POINTS + 1] = 0.0f;
+  p[SYN_LFO1_POINTS + 2] = -1.0f;
+  p[SYN_LFO1_POINTS + 3] = 1.0f; /* bent late */
+  p[SYN_LFO1_POINTS + 4] = 0.5f;
+  p[SYN_LFO1_POINTS + 5] = 1.0f;
+  const float mid = daw_synth_points_at(p, SYN_LFO1_POINTS, 0.25);
+  const float back = daw_synth_points_at(p, SYN_LFO1_POINTS, 0.75);
+  DAW_TEST_ASSERT(fabsf(mid - (-1.0f + 2.0f * 0.0625f)) < 1e-4f &&
+                      fabsf(back) < 1e-6f &&
+                      daw_synth_points_at(p, SYN_LFO2_POINTS, 0.3) == 0.0f,
+                  "a curve of 1: u^4 (%.4f); the last into the first a cycle "
+                  "on (%.4f); none: 0",
+                  mid, back);
+}
+
 /* everything moving -- poly notes at odd frames, FM, glide, an LFO, a
  * filter envelope, knobs turned -- the same bits in any blocks */
 static void test_block_sizes(void) {
@@ -560,8 +606,8 @@ static void test_engine_controllers(void) {
 int main(void) {
   T = daw_device_type("daw.synth");
   g_x = calloc(2 * (size_t)LEN, sizeof(float));
-  DAW_TEST_ASSERT(T && T->n_groups == 10 && T->n_params == SYN_PARAMS,
-                  "daw.synth is a built-in, its parameters in ten groups");
+  DAW_TEST_ASSERT(T && T->n_groups == 12 && T->n_params == SYN_PARAMS,
+                  "daw.synth is a built-in, its parameters in twelve groups");
   int ids = 1;
   for (uint32_t i = 0; i < T->n_params; i++) {
     ids &= T->params[i].id == i + 1 && T->params[i].group < T->n_groups &&
@@ -576,6 +622,7 @@ int main(void) {
   test_filter();
   test_lfo_sync();
   test_matrix_rows();
+  test_lfo_points();
   test_block_sizes();
   test_engine_controllers();
   int before = atomic_load(&daw_rt_violations);

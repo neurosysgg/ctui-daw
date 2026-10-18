@@ -47,6 +47,7 @@
 #include "ui/inputs.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
+#include "ui/lfoedit.h"
 #include "ui/mapping.h"
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
@@ -65,7 +66,10 @@
 #define DOUBLE_MS 400
 #define DRAG_PX 200 /* a knob's whole travel, dragged */
 #define UNDO_STEPS 500
-#define DAW_SCREEN_LANES 256 /* the tracks the Arrangement shows */
+#define DAW_SCREEN_LANES 256      /* the tracks the Arrangement shows */
+#define DAW_SCREEN_LFO_PARAMS 512 /* a device's, the LFO editor's diffs */
+/* the menu's actions the LFO editor's (lfo_view.c; mod_view.c's below) */
+enum { DAW_SCREEN_ACT_LFO_SHAPE = 100, DAW_SCREEN_ACT_LFO_BACK };
 
 typedef struct {
   uint8_t pitch;
@@ -195,7 +199,7 @@ typedef struct {
    * piano roll, d3c: shift+Tab) -- the clip, its view, the notes
    * selected, the cursor (a pitch, a tick from the clip's start), a
    * note's drag (how, the note pressed, where from, how far) */
-  enum { DETAIL_DEVICES, DETAIL_CLIP } detail;
+  enum { DETAIL_DEVICES, DETAIL_CLIP, DETAIL_LFO } detail;
   DAW_CLIP *roll_clip;
   int cv_sel; /* an audio clip's control picked (clip_view.c) */
   DAW_ROLL_VIEW roll;
@@ -279,6 +283,18 @@ typedef struct {
   CTUI_POPMENU_ITEM menu_items[24], menu_sub[3][64];
   char menu_text[160][64];
   int n_menu_text;
+  /* the LFO editor (lfo_view.c, the part's DETAIL_LFO): its device (by
+   * id) and source view, the cursor (0..1 of the cycle), a point dragged
+   * (1) or a segment bent (2) -- which, the curve and row it started at;
+   * the parameters before an edit (what changed is sent live) */
+  struct {
+    uint32_t dev;
+    int v;
+    double cursor;
+    int drag, point, y0;
+    float c0;
+  } lfo;
+  float lfo_old[DAW_SCREEN_LFO_PARAMS];
   /* a matrix's source dragged onto a knob (Serum's): its panel and view,
    * where the pointer is (screen cells), moved yet, the knob under it
    * that takes it (-1 none) */
@@ -409,6 +425,24 @@ int daw_screen_area_cell(const SCREEN *s, int r, int col, int *sr, int *sc);
 void daw_screen_area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
                           const char *str, int width, const CTUI_CELL *st,
                           int centre);
+
+/* --- lfo_view.c: an LFO's editor in the part --------------------------- */
+/* d's source view v (an LFO drawn by points) in the part; each frame its
+ * device still there (else the devices again) */
+void daw_screen_lfo_open(SCREEN *s, const DAW_DEVICE *d, int v);
+void daw_screen_lfo_check(SCREEN *s);
+/* 'e': the editor of the LFO whose knob has the focus */
+void daw_screen_lfo_open_focused(SCREEN *s);
+void daw_screen_lfo_view(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_lfo_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* a press or the wheel over the part (the screen's r, col); a drag's on */
+int daw_screen_lfo_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                         int col);
+int daw_screen_lfo_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                        int col);
+/* its points from a list shape (sine .. random; -1 none), a command */
+void daw_screen_lfo_shape(SCREEN *s, int shape);
+void daw_screen_lfo_menu(SCREEN *s, int row, int col);
 
 /* --- mod_view.c: a device's modulation matrix, the knobs' menu ---------- */
 /* the sources' views and the matrix's headings; a matrix row's part */

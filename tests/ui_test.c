@@ -21,6 +21,7 @@
 #include "ui/inputs.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
+#include "ui/lfoedit.h"
 #include "ui/mapping.h"
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
@@ -285,6 +286,73 @@ static void test_mod_matrix(void) {
   daw_project_free(p);
 }
 
+/* an LFO's drawn shape (lfoedit.h): made from its list shape on the first
+ * edit, points kept sorted and between their neighbours, the cursor's
+ * point and segment, the list shapes as points */
+static void test_lfo_edit(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.synth");
+  const int v = 1; /* LFO 1 */
+  DAW_TEST_ASSERT(daw_ui_lfo_has(d, v) && !daw_ui_lfo_has(d, 0) &&
+                      !daw_ui_lfo_custom(d, v) && daw_ui_lfo_n(d, v) == 0 &&
+                      daw_ui_lfo_max(d) == SYN_LFO_POINTS,
+                  "the LFOs have points, Env 2 none; a sine at first");
+  DAW_TEST_ASSERT(fabsf(daw_ui_lfo_at(d, v, 0.25) - 1.0f) < 1e-3f,
+                  "drawn as its list shape: the sine's peak at 1/4");
+  DAW_TEST_ASSERT(daw_ui_lfo_make_custom(d, v) && daw_ui_lfo_custom(d, v) &&
+                      daw_ui_lfo_n(d, v) == 4 && !daw_ui_lfo_make_custom(d, v),
+                  "made custom: the sine as four points, once");
+  int close = 1;
+  for (int k = 0; k < 32; k++) {
+    const double x = (k + 0.5) / 32;
+    close &=
+        fabs(daw_ui_lfo_at(d, v, x) - sin(2 * 3.14159265358979 * x)) < 0.05;
+  }
+  DAW_TEST_ASSERT(close, "its points within 0.05 of the sine");
+  const int i = daw_ui_lfo_insert(d, v, 0.375f, 0.5f);
+  float x, y, c;
+  daw_ui_lfo_point(d, v, i, &x, &y, &c);
+  DAW_TEST_ASSERT(i == 2 && daw_ui_lfo_n(d, v) == 5 && x == 0.375f &&
+                      y == 0.5f && c == 0.0f,
+                  "inserted by x: between 1/4 and 1/2");
+  daw_ui_lfo_move(d, v, i, 0.9f, 2.0f);
+  daw_ui_lfo_point(d, v, i, &x, &y, &c);
+  DAW_TEST_ASSERT(x == 0.5f && y == 1.0f,
+                  "moved: kept at its neighbour (1/2) and in range");
+  DAW_TEST_ASSERT(daw_ui_lfo_near(d, v, 0.26, 1.0 / 32) == 1 &&
+                      daw_ui_lfo_near(d, v, 0.15, 1.0 / 32) < 0 &&
+                      daw_ui_lfo_segment(d, v, 0.3) == 1 &&
+                      daw_ui_lfo_segment(d, v, 0.0) == 0,
+                  "the point near the cursor, the segment it's in");
+  daw_ui_lfo_curve(d, v, 1, 3.0f);
+  daw_ui_lfo_point(d, v, 1, &x, &y, &c);
+  DAW_TEST_ASSERT(c == 1.0f, "a curve clamped to 1");
+  daw_ui_lfo_remove(d, v, 2);
+  DAW_TEST_ASSERT(daw_ui_lfo_n(d, v) == 4, "removed: four again");
+  daw_ui_lfo_from_shape(d, v, 4); /* square */
+  DAW_TEST_ASSERT(daw_ui_lfo_n(d, v) == 4 && daw_ui_lfo_at(d, v, 0.2) == 1.0f &&
+                      daw_ui_lfo_at(d, v, 0.7) == -1.0f,
+                  "a square's points: up, then down");
+  daw_ui_lfo_from_shape(d, v, 5); /* random */
+  DAW_TEST_ASSERT(daw_ui_lfo_n(d, v) == 16 &&
+                      daw_ui_lfo_at(d, v, 0.01) == daw_ui_lfo_at(d, v, 0.12),
+                  "random: eight held steps");
+  for (int k = 0; k < SYN_LFO_POINTS + 2; k++) {
+    daw_ui_lfo_insert(d, v, 0.5f, 0.0f);
+  }
+  DAW_TEST_ASSERT(daw_ui_lfo_n(d, v) == SYN_LFO_POINTS &&
+                      daw_ui_lfo_insert(d, v, 0.1f, 0.0f) < 0,
+                  "32 at most");
+  daw_ui_lfo_clear(d, v);
+  DAW_TEST_ASSERT(daw_ui_lfo_n(d, v) == 0 && daw_ui_lfo_at(d, v, 0.3) == 0.0f,
+                  "cleared: flat");
+  DAW_TEST_ASSERT(daw_ui_lfo_snap(0.27, 16) == 0.25 &&
+                      daw_ui_lfo_snap(1.2, 16) == 1.0,
+                  "snapped to sixteenths, kept in the cycle");
+  daw_project_free(p);
+}
+
 /* a device naming its groups (the synth): each from a column of its own,
  * a matrix's sources' views first in theirs, its rows a table after the
  * knobs (named last), the knobs' short names */
@@ -297,7 +365,8 @@ static void test_groups(void) {
   const DAW_UI_PANEL *pn = &lo.panel[0];
   const DAW_DEVICE_TYPE *ty = d->type;
   static const uint32_t ORDER[] = {0, 1, 2, 3, 4, 5, 6, 7, 9};
-  int ok = pn->n_groups == (int)ty->n_groups, cols = 0;
+  /* (the LFOs' points are their editor's: no group on the panel) */
+  int ok = pn->n_groups == (int)ty->n_groups - 2, cols = 0;
   for (int g = 0; ok && g < 9; g++) {
     ok &= pn->groups[g].group == ORDER[g] &&
           pn->groups[g].col == 1 + cols * DAW_UI_SLOT_W &&
@@ -387,7 +456,7 @@ static void test_help(void) {
   /* a tall window: one column, all of it */
   DAW_HELP_BOX b;
   const char *hint = "[↑ ↓] scroll   [? Esc] close";
-  daw_help_place(l, n, hint, 200, 200, &b);
+  daw_help_place(l, n, hint, 200, 400, &b);
   DAW_TEST_ASSERT(b.split == n && b.total == daw_help_rows(l, 0, n) &&
                       b.rows == b.total && b.h == b.total + DAW_HELP_CHROME &&
                       b.w == b.col_w + 4,
@@ -1104,6 +1173,7 @@ int main(void) {
   test_layout();
   test_groups();
   test_mod_matrix();
+  test_lfo_edit();
   test_mixer();
   test_knob_moves();
   test_help();

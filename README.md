@@ -294,6 +294,19 @@ or offline, and a command line:
   Arrangement. Pitch bend, the mod wheel and pressure
   come from MIDI as its parameters (VST3's way); its DSP is c-µdsp's.
   The same bits at any block size and on every build.
+- **FM** (`daw.fm`, `src/engine/fm.c`; d8, after Ableton's Operator):
+  four operators A-D through eleven algorithms (from D > C > B > A to
+  all four side by side), each a wave -- a sine, saws and squares of 3
+  .. 64 harmonics as band-limited tables (c-µdsp's `wtab.c`: nothing
+  folds back high up) and their digital ones, a triangle, 4- and 8-bit
+  sines, noise, a user wave of 64 partials -- at a ratio (0.5, 1 .. 48,
+  fine in thousandths) or a fixed frequency, its level by velocity and
+  key, its own feedback, its phase (retriggered or free); each its own
+  envelope (c-µdsp's `openv.c`: initial, peak, sustain levels, slopes,
+  none / loop / beat / sync / trigger); 16 voices or one (mono, legato),
+  glide, spread (two detuned copies left and right), transpose, time
+  (every envelope x0.1 .. x10). The same bits at any block size and on
+  every build; ~4 % of a core at 16 voices of four operators.
 - **The model** (`src/engine/model.h`): tracks in arranger order, group
   tracks that sum their children (nesting), a device chain per track
   with a mixer (volume, pan, mute, solo), racks holding parallel chains
@@ -564,6 +577,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   device.h      the device ABI (instruments, effects; racks)
   devices.c     the built-in devices over c-µdsp
   synth.c       daw.synth, the polyphonic synth
+  fm.c          daw.fm, the FM synth (Operator's shape)
   eq8.c         daw.eq8, EQ Eight
   dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb

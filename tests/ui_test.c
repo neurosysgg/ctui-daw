@@ -884,9 +884,11 @@ static void test_editing(void) {
   DAW_TEST_ASSERT(daw_project_find(p, comp, &at, &owner) && at == 1,
                   "the compressor found at its new index");
   n = daw_ui_instruments(t, DAW_UI_PICK_MAX);
-  DAW_TEST_ASSERT(n == 3 && !strcmp(t[0]->id, "daw.synth") &&
-                      !strcmp(t[2]->id, DAW_DRUM_RACK),
-                  "an empty track's instruments: the synth, the two racks");
+  DAW_TEST_ASSERT(n == 4 && !strcmp(t[0]->id, "daw.synth") &&
+                      !strcmp(t[1]->id, "daw.fm") &&
+                      !strcmp(t[3]->id, DAW_DRUM_RACK),
+                  "an empty track's instruments: the synth, FM, the two "
+                  "racks");
   DAW_TEST_ASSERT(!daw_ui_has_instrument(&a->chain) &&
                       !daw_ui_has_instrument(&b->chain),
                   "no devices, effects only: no instrument");

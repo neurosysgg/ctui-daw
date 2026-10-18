@@ -72,7 +72,9 @@
  *            row's target list
  *   lfo      the same synth: LFO 1's editor (its view clicked), the sine
  *            made points, one lowered, a segment bent, a point clicked
- *            in; a square from its key, undone; back to the devices */
+ *            in; a square from its key, undone; back to the devices
+ *   fm       the starter project, FM on a new track (the picker's
+ *            second): its panel; the algorithm stepped up, undone */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -303,9 +305,9 @@ static const CTUI_HARNESS_STEP returns_steps[] = {
 
 static const CTUI_HARNESS_STEP drumret_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
-    /* a new MIDI track, a drum rack on it (the picker's third) */
+    /* a new MIDI track, a drum rack on it (the picker's fourth) */
     K(CTRL_SHIFT_T), K("M"), K("a"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
-    K(CTUI_HK_ENTER), D,
+    K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     /* the devices: two returns (ctrl+alt+T), the first shown; its Pre */
     K(F6), K(CTRL_ALT_T), K(CTRL_ALT_T), D, K("\x1b[<0;4;33M\x1b[<0;4;33m"), D,
     K("\x1b[<0;26;33M\x1b[<0;26;33m"), D,
@@ -340,6 +342,13 @@ static const CTUI_HARNESS_STEP export_steps[] = {
     /* exported (into ~/Music/ctui-daw/Exports) */
     K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
     CTUI_HS_UNTIL("Exported"), D, BYE};
+
+static const CTUI_HARNESS_STEP fm_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* a new track, FM on it: its panel */
+    K(CTRL_SHIFT_T), K("M"), K("a"), Q, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    /* the devices: the algorithm stepped up, undone */
+    K(F6), K(CTUI_HK_UP), D, K("\x1a"), D, BYE};
 
 static const CTUI_HARNESS_STEP modulation_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
@@ -414,7 +423,8 @@ static const struct {
              {"export", export_steps, 1, 40, 110},
              {"modulation", modulation_steps, 0, 40, 200},
              {"lfo", lfo_steps, 0, 40, 200},
-             {"plugins", plugins_steps, 0, 34, 110}};
+             {"plugins", plugins_steps, 0, 34, 110},
+             {"fm", fm_steps, 0, 40, 200}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

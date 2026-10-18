@@ -16,6 +16,7 @@
 #include "dynamics.h"
 #include "effects.h"
 #include "eq8.h"
+#include "fm.h"
 #include "missing.h"
 #include "model.h"
 #include "sampler_device.h"
@@ -521,26 +522,13 @@ static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
                                             .params = RACK_PARAMS};
 
 static const DAW_DEVICE_TYPE *const TYPES[] = {
-    &VOICE_TYPE,
-    &GAIN_TYPE,
-    &SVF_TYPE,
-    &DELAY_TYPE,
-    &CLIP_TYPE,
-    &daw_synth_type,
-    &daw_sampler_type,
-    &daw_eq8_type,
-    &daw_compressor_type,
-    &daw_gate_type,
-    &daw_limiter_type,
-    &daw_delay_type,
-    &daw_chorus_type,
-    &daw_saturator_type,
-    &daw_reverb_type,
-    &INSTRUMENT_RACK,
-    &DRUM_RACK,
-    &EFFECT_RACK,
-    &daw_missing_type,
-    &daw_missing_instrument_type,
+    &VOICE_TYPE,          &GAIN_TYPE,        &SVF_TYPE,
+    &DELAY_TYPE,          &CLIP_TYPE,        &daw_synth_type,
+    &daw_fm_type,         &daw_sampler_type, &daw_eq8_type,
+    &daw_compressor_type, &daw_gate_type,    &daw_limiter_type,
+    &daw_delay_type,      &daw_chorus_type,  &daw_saturator_type,
+    &daw_reverb_type,     &INSTRUMENT_RACK,  &DRUM_RACK,
+    &EFFECT_RACK,         &daw_missing_type, &daw_missing_instrument_type,
 };
 
 /* the run-time types, the UI side's */

@@ -7,14 +7,14 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 d6a, d6b, d6c1 committed (4031bc6, 36fd404, be80913): plugins found,
 scanned apart, played through a helper per instance, in the DAW (the
-browser's Plugins place, added and adopted). **d6c2 built, not
-committed**: a plugin's panel -- Ableton's Configure (picked knobs, a
+browser's Plugins place, added and adopted). **d6c2 committed
+(4d5b56c)**: a plugin's panel -- Ableton's Configure (picked knobs, a
 small plugin's all by default), the parameter list (`c`: sections by
 unit, search, pick, values), the plugin's own text both ways.
 
 ## Next
 
-The user tries d6c2; then **d6c3**, state: a plugin device saved with
+**d6c3**, state: a plugin device saved with
 projects and presets (its state blob beside project.json, its picked
 knobs), set back on load (DAW_BRIDGE_DATA from the project), undo
 across a state change; a crashed plugin shown on its panel and

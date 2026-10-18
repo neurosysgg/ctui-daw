@@ -34,7 +34,7 @@ plus a list):
   bridge_test (38: "-6.0 dB", "On", "0" read back as x1); the screens
   case "plugins" opens the gain's list, finds Hang, takes it off the
   panel, steps the gain (the others as HEAD's); all 31 suites, SAN,
-  TSAN, clang, AVX2, boundary.
+  TSAN, clang, AVX2, boundary. The user tried it; committed (4d5b56c).
 
 ## Session 26 (2026-10-18) [ctui-wm 237]: d6c's calls; d6c1, plugins in the DAW
 

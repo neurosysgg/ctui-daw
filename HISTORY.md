@@ -4,6 +4,43 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 28, later: d7c, `.dawproject` warps
+
+d7b committed (d42ab26). d7c, `src/import/dawproject.c`'s `warps`:
+
+- **Warped clips**: a `<Warps>` with two warps or more in seconds of
+  its file is a warped clip -- its BPM from the first warp to the last
+  (ticks over frames); two: that BPM and the offset from the first (a
+  pair within 0.5 % of a steady tempo takes the tempo's BPM: speed 1,
+  a copy); more: the warps as warp markers too -- those in the clip
+  and the one either side of it, at most `DAW_CLIP_MARKERS_MAX`. The
+  clip is cut to the window and to where its file begins and ends
+  through that map (a clip on the stack, `daw_clip_tick_of`).
+- **What stays as before**: one warp, or warps in beats of content,
+  places the file at its own speed from the first; a stretch faster
+  than a clip plays (8x) or slower than 1/64, or a BPM outside the clip
+  view's 20 .. 999, is placed so too and reported (DawVert's millions
+  of beats). A warp out of order (going back in either) is dropped and
+  reported.
+- **The report**: Re-Pitch here; an `algorithm` other than repitch
+  ("stretch", ...) reported as having kept pitch, none named reported
+  too.
+- **The model**: a clip holds at most `DAW_CLIP_MARKERS_MAX` (1024)
+  warp markers (`daw_clip_marker_add` refuses past it) -- their map is
+  a VLA where it's read, now bounded whatever a file says.
+- **The fuzzer** (`tools/fuzz/dawproject.c`) gets audio now: every file
+  silence an eighth of a second to a second long, an audio clip's
+  offset, markers (rising, at most the cap) and BPM checked; a seed
+  `warps.xml`. 4 min on 8 workers, nothing.
+- **Checked**: dawproject_test (70: two warps -- 240 BPM, cut at the
+  file's end, an odd one dropped; three -- markers from the clip's
+  start, speed between, the BPM's past; 1:1 within the tolerance -- the
+  tempo's BPM, the offset from a warp before the clip; the algorithms
+  reported), clips_test (32: the cap); all 31 suites, SAN, TSAN, AVX2,
+  clang, boundary. By hand: a .dawproject of a 440 Hz second warped
+  0.5x then 1x, its BPM 160 past: rendered 220 / 439 / 331 Hz. The
+  user tried it; committed (72010d6): d7 whole.
+
 ## Session 28, later: d7b, warp markers
 
 d7a committed (5188ec7; c-µdsp 05b404f vendored). d7b:

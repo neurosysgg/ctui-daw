@@ -9,17 +9,22 @@ d6 committed whole (VST3 plugins in the DAW). d7a committed (5188ec7,
 c-µdsp 05b404f): warping by a clip's tempo (Re-Pitch). d7b committed
 (d42ab26): warp markers -- a beat of a warped clip pinned to a frame
 of its file, the speed between two what joins them; added, dragged and
-deleted in the clip view (▼), each an undo step, saved.
+deleted in the clip view (▼), each an undo step, saved. d7c committed
+(72010d6): `.dawproject`'s `<Warps>` imported as warped clips --
+two warps their BPM, more warp markers too; the source's algorithm
+reported when it kept pitch.
 
 ## Next
 
-**d7c**: `.dawproject`'s `<Warps>` imported as
-warp markers (its BPM where there are two), the report saying when the
-source kept pitch. With it d7 is whole; then d8 (an FM synth after
-Operator, call 7).
+d7 whole. d8 (an FM synth after
+Operator, call 7): its calls first.
 
 ## Open
 
+- `.dawproject` warps (d7c's leftovers): played Re-Pitch whatever the
+  source's algorithm (reported); warps in beats of content still placed
+  at their first; a source's stretch past 8x or a BPM outside 20 ..
+  999 played unwarped; no export of our own `.dawproject`.
 - Warp markers (d7b's leftovers): no snapping to transients (16ths or
   free); no "warp from here" helpers (Ableton's straight / auto-warp);
   the markers drawn only in the clip view, not on the Arrangement's

@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, "build", "screens")
 WT = os.path.join(WORK, "wt")
 RUNNER = os.path.join(ROOT, "build", "bin", "screens")
-CASES = ["arrange", "devices", "roll", "starter", "browser", "audio", "import", "inputs", "record", "midirec", "takes", "mixer", "returns", "drumret", "automation", "export", "modulation", "lfo", "plugins"]
+CASES = ["arrange", "devices", "roll", "starter", "browser", "audio", "import", "inputs", "record", "midirec", "takes", "mixer", "returns", "drumret", "automation", "export", "modulation", "lfo", "plugins", "fm"]
 
 
 def git(*argv, cwd=ROOT, check=True):

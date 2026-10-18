@@ -3,25 +3,36 @@
  * carriers side by side, an operator off), feedback, the waves (a
  * band-limited saw high up against the digital one, a user wave's
  * partials), the levels by velocity, the envelopes (attack, trigger,
- * beat's repeats), voices, spread, and the same bits at any block size
- * -- the realtime side under rt_guard throughout. */
+ * beat's repeats), voices, spread; d8c's filter (cutoff, its envelope),
+ * pitch envelope (on the operators it's on), LFO and matrix, the
+ * factory presets (each builds and sounds); and the
+ * same bits at any block size -- the realtime side under rt_guard
+ * throughout. */
 
+#define _DEFAULT_SOURCE
+
+#include <dirent.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "daw_test.h"
 #include "engine/fm.h"
+#include "engine/model.h"
+#include "import/preset.h"
 #include "rt_guard.h"
 
 #define RATE 48000
-#define LEN (RATE * 2)
+#define LEN (RATE * 4)
 
 static const DAW_DEVICE_TYPE *T;
 
 /* test_block_sizes' render (FNV-1a of its floats): a change to fm.c's or
  * c-µdsp's arithmetic that moves it is a bug or says why */
 #define FM_RENDER_HASH 0xcfdc77bcbdc01aedull
+/* the same with d8c's filter, envelopes, LFO and matrix moving */
+#define FM_RENDER_HASH_D8C 0xc02b6a0033801d67ull
 
 #define OP(k, p) (float)daw_fm_param(k, p)
 
@@ -362,6 +373,157 @@ static void test_voices(void) {
                   l, r);
 }
 
+#define SAW A_WAVE(FM_WAVE_SAW3 + 6)
+#define A_WAVE(w) OP(0, FM_P_WAVE), (w)
+
+static void test_filter(void) {
+  /* a saw at 220 Hz, low-passed at 300: its fifth harmonic down */
+  const float open[] = {SAW, -1};
+  const float shut[] = {SAW, FM_FILTER_ON,  1, FM_CUTOFF, 300, FM_RES,
+                        0,   FM_FILTER_KEY, 0, -1};
+  EV ev[] = {{0, 57, 1.0f, 0}};
+  void *st = fm(open);
+  play(st, g_x, RATE / 4, ev, 1, 256);
+  free(st);
+  const double h5 = tone(g_x, 2400, RATE / 4, 1100.0);
+  st = fm(shut);
+  play(st, g_x, RATE / 4, ev, 1, 256);
+  free(st);
+  const double l5 = tone(g_x, 2400, RATE / 4, 1100.0);
+  DAW_TEST_ASSERT(h5 > 0.05 && l5 < h5 / 10.0,
+                  "low-passed at 300 Hz: 1100 Hz %.4f -> %.5f", h5, l5);
+
+  /* its envelope: four octaves up at the start, closing over 100 ms */
+  const float env[] = {SAW, FM_FILTER_ON,
+                       1,   FM_CUTOFF,
+                       300, FM_FILTER_KEY,
+                       0,   FM_FILTER_ENV,
+                       48,  FM_FENV + FM_E_DECAY,
+                       100, FM_FENV + FM_E_SUSTAIN,
+                       0,   -1};
+  st = fm(env);
+  play(st, g_x, RATE / 2, ev, 1, 256);
+  free(st);
+  const double early = tone(g_x, 0, 1200, 1100.0),
+               late = tone(g_x, RATE / 4, RATE / 2, 1100.0);
+  DAW_TEST_ASSERT(early > 4.0 * late,
+                  "the filter's envelope: bright, then shut (%.4f, %.5f)",
+                  early, late);
+}
+
+static void test_pitch_env(void) {
+  /* held at its sustain of 100 %: an octave up, on A */
+  const float up[] = {FM_PENV_AMOUNT, 12, FM_PENV + FM_E_SUSTAIN, 100, -1};
+  const float off_a[] = {
+      FM_PENV_AMOUNT, 12, FM_PENV + FM_E_SUSTAIN, 100, FM_PENV_A, 0, -1};
+  const double f = held_freq(up, 69), g = held_freq(off_a, 69);
+  DAW_TEST_ASSERT(near(f, 880.0, 0.5) && near(g, 440.0, 0.1),
+                  "the pitch envelope: an octave up on A (%.2f), not with A "
+                  "off (%.2f)",
+                  f, g);
+}
+
+static void test_lfo_matrix(void) {
+  /* a square LFO at 2 Hz onto pitch by half (12 semitones): 880, then 220 */
+  const float set[] = {FM_LFO_SHAPE,
+                       4,
+                       FM_LFO_RATE,
+                       2,
+                       FM_MOD1_SRC,
+                       FM_SRC_LFO,
+                       FM_MOD1_SRC + 1,
+                       FM_DST_PITCH,
+                       FM_MOD1_SRC + 2,
+                       0.5f,
+                       -1};
+  void *st = fm(set);
+  EV ev[] = {{0, 69, 1.0f, 0}};
+  play(st, g_x, RATE / 2, ev, 1, 256);
+  free(st);
+  const double a = freq(g_x, 0, 1200, 10800), b = freq(g_x, 0, 13200, 22800);
+  DAW_TEST_ASSERT((near(a, 880.0, 1) && near(b, 220.0, 1)) ||
+                      (near(a, 220.0, 1) && near(b, 880.0, 1)),
+                  "a square LFO on pitch: %.1f then %.1f", a, b);
+
+  /* velocity onto A's level by -1/2: full velocity 30 dB down */
+  const float vel[] = {FM_MOD1_SRC,
+                       FM_SRC_VELOCITY,
+                       FM_MOD1_SRC + 1,
+                       FM_DST_LEVEL_A,
+                       FM_MOD1_SRC + 2,
+                       -0.5f,
+                       -1};
+  st = fm(vel);
+  play(st, g_x, RATE / 4, ev, 1, 256);
+  free(st);
+  const float p = peak(g_x, 4800, RATE / 4);
+  DAW_TEST_ASSERT(fabsf(p - 0.0316f) < 1e-3f,
+                  "velocity onto A's level: -30 dB (%.4f)", p);
+  const DAW_MOD_MATRIX *m = T->matrix;
+  DAW_TEST_ASSERT(m->dst_of(FM_CUTOFF) == FM_DST_CUTOFF &&
+                      m->dst_param(FM_DST_LEVEL_A + 2) ==
+                          (int)daw_fm_param(2, FM_P_LEVEL) &&
+                      m->dst_param(FM_DST_PITCH) == -1 && m->n_sources == 3,
+                  "the destinations as knobs; three sources drawn");
+}
+
+/* presets/daw.fm: each builds onto a track and sounds -- a chord held,
+ * released: heard, finite, under +12 dB, silent after its release */
+static void test_factory(void) {
+  DIR *dir = opendir("../presets/daw.fm");
+  DAW_TEST_ASSERT(dir != NULL, "the factory presets' folder");
+  if (!dir) {
+    return;
+  }
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  int n = 0, ok = 1;
+  char bad[256] = "";
+  struct dirent *de;
+  while ((de = readdir(dir)) != NULL) {
+    const size_t len = strlen(de->d_name);
+    if (len < 5 || strcmp(de->d_name + len - 5, ".json") != 0) {
+      continue;
+    }
+    char path[512], err[256], type[64];
+    snprintf(path, sizeof path, "../presets/daw.fm/%s", de->d_name);
+    char *text = daw_preset_read(path, err, sizeof err);
+    DAW_DEVICE *d = text && daw_preset_type(text, type, sizeof type) &&
+                            !strcmp(type, "daw.fm")
+                        ? daw_preset_build(p, &t->chain, t->chain.n_devices,
+                                           text, 0, err, sizeof err)
+                        : NULL;
+    free(text);
+    int good = d != NULL;
+    if (d) {
+      DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, NULL};
+      void *st = calloc(1, T->size(&su));
+      T->init(st, &su, NULL);
+      for (uint32_t i = 0; i < T->n_params; i++) {
+        T->set_param(st, i, d->params[i]);
+      }
+      EV ev[] = {{0, 48, 0.8f, 0},        {0, 55, 0.8f, 0},
+                 {0, 64, 0.8f, 0},        {RATE / 2, 48, 0.0f, 0},
+                 {RATE / 2, 55, 0.0f, 0}, {RATE / 2, 64, 0.0f, 0}};
+      play(st, g_x, LEN, ev, 6, 512);
+      const float pk = peak(g_x, 0, RATE / 2);
+      good = pk > 0.01f && pk < 4.0f && daw_fm_voices(st, NULL) == 0;
+      free(st);
+    }
+    if (!good && !bad[0]) {
+      snprintf(bad, sizeof bad, "%s", de->d_name);
+    }
+    ok &= good;
+    n++;
+  }
+  closedir(dir);
+  daw_project_free(p);
+  DAW_TEST_ASSERT(n >= 7 && ok,
+                  "%d factory presets, each heard and done "
+                  "(%s)",
+                  n, bad[0] ? bad : "all");
+}
+
 /* everything moving -- notes at odd frames, two modulators, feedback, a
  * table, spread, glide, a looping envelope, knobs turned -- the same
  * bits in any blocks */
@@ -421,13 +583,82 @@ static void test_block_sizes(void) {
   }
   DAW_TEST_ASSERT(h == FM_RENDER_HASH, "the render's hash: %016llx",
                   (unsigned long long)h);
+
+  /* and with d8c's: the filter and its envelope looping, the pitch
+   * envelope, an LFO synced, rows onto cutoff, B's level and a row */
+  const float more[] = {OP(1, FM_P_LEVEL),
+                        -6,
+                        FM_FILTER_ON,
+                        1,
+                        FM_CUTOFF,
+                        800,
+                        FM_RES,
+                        0.6f,
+                        FM_FILTER_ENV,
+                        24,
+                        FM_FENV + FM_E_LOOP,
+                        FM_LOOP_LOOP,
+                        FM_FENV + FM_E_DECAY,
+                        40,
+                        FM_PENV_AMOUNT,
+                        -7,
+                        FM_PENV + FM_E_INITIAL,
+                        100,
+                        FM_PENV + FM_E_DECAY,
+                        80,
+                        FM_LFO_SYNC,
+                        1,
+                        FM_LFO_DIV,
+                        5,
+                        FM_MOD1_SRC,
+                        FM_SRC_LFO,
+                        FM_MOD1_SRC + 1,
+                        FM_DST_CUTOFF,
+                        FM_MOD1_SRC + 2,
+                        0.3f,
+                        FM_MOD1_SRC + 3,
+                        FM_SRC_FENV,
+                        FM_MOD1_SRC + 4,
+                        FM_DST_LEVEL_A + 1,
+                        FM_MOD1_SRC + 5,
+                        0.2f,
+                        FM_MOD1_SRC + 6,
+                        FM_SRC_KEY,
+                        FM_MOD1_SRC + 7,
+                        FM_DST_AMT1,
+                        FM_MOD1_SRC + 8,
+                        0.5f,
+                        FM_SPREAD,
+                        20,
+                        -1};
+  g_play = 1;
+  for (size_t b2 = 0; b2 < 4; b2++) {
+    void *st = fm(more);
+    play(st, b2 ? g_x : ref, 16384, ev, 10, BLOCKS[b2]);
+    if (b2) {
+      same &= memcmp(g_x, ref, sizeof ref) == 0;
+    }
+    free(st);
+  }
+  g_play = 0;
+  h = 0xcbf29ce484222325ull;
+  for (size_t i = 0; i < sizeof ref; i++) {
+    h = (h ^ b[i]) * 0x100000001b3ull;
+  }
+  DAW_TEST_ASSERT(same && peak(ref, 0, 16384) > 0.05f &&
+                      h == FM_RENDER_HASH_D8C,
+                  "d8c's moving too: the same bits in any blocks, the "
+                  "hash %016llx",
+                  (unsigned long long)h);
 }
 
 int main(void) {
   T = daw_device_type("daw.fm");
   g_x = calloc(2 * (size_t)LEN, sizeof(float));
-  DAW_TEST_ASSERT(T && T->n_params == FM_PARAMS && T->n_groups == 13,
-                  "daw.fm is a built-in, its parameters in thirteen groups");
+  DAW_TEST_ASSERT(T && T->n_params == FM_PARAMS && T->n_groups == 18 &&
+                      T->matrix && T->matrix->rows == FM_MOD_ROWS,
+                  "daw.fm is a built-in, its parameters in eighteen groups, "
+                  "a matrix of eight rows");
   if (!T) {
     return daw_test_summary();
   }
@@ -445,6 +676,10 @@ int main(void) {
   test_velocity();
   test_envelopes();
   test_voices();
+  test_filter();
+  test_pitch_env();
+  test_lfo_matrix();
+  test_factory();
   test_block_sizes();
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == 0,
                   "no allocation or lock on the realtime side");

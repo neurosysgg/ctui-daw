@@ -47,6 +47,10 @@ int daw_preset_type(const char *text, char *type, size_t cap);
  * ~/.local/share/ctui-daw/presets; 0 without either */
 int daw_preset_dir(char *out, size_t cap);
 
+/* the factory presets' folder (d8c: FM's sounds): $CTUI_DAW_FACTORY,
+ * else presets/ beside the binary; 0 when there's none */
+int daw_preset_factory_dir(char *out, size_t cap);
+
 /* d saved as dir/<type>/<name>.json (the folders made), its path in
  * path; 0 with the reason in err */
 int daw_preset_save(const DAW_DEVICE *d, const char *dir, const char *name,

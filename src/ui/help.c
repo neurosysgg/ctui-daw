@@ -164,8 +164,9 @@ static const ITEM KNOBS[] = {
 };
 
 static const ITEM MODULATION[] = {
-    {"drag ✥", "A source (an LFO, Env 2) onto a knob: a row of the matrix "
-               "onto it"},
+    {"drag ✥",
+     "A source (an LFO, an envelope) onto a knob: a row of the matrix "
+     "onto it"},
     {"~  the ring", "The knob is modulated (the look: the sweep around it)"},
     {"click  Enter", "A row's source / target: picked from its list"},
     {"drag ← →", "A row's amount (↑ ↓ too)"},
@@ -262,7 +263,7 @@ static const SECTION SECTIONS[] = {
     SEC("Audio clips", AUDIO),
     SEC("The computer keyboard", KEYBOARD),
     SEC("Knobs (the devices)", KNOBS),
-    SEC("Modulation (the synth's matrix)", MODULATION),
+    SEC("Modulation (the synth's and FM's matrices)", MODULATION),
     SEC("An LFO's editor", LFO_EDITOR),
     SEC("Tracks and devices", TRACKS),
     SEC("The browser", BROWSER),

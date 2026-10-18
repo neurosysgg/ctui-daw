@@ -26,12 +26,20 @@ band-limited tables and FM operator (`wtab.c`) and Operator's envelope
 
 ## Next
 
-**d8c** --
-the voice's filter, the LFO, the pitch envelope, the matrix, presets --
-and **d8d** -- the panel's groups, the FM view (the algorithm drawn, an
+The user tries d8c (built, not committed: FM's filter, pitch envelope,
+LFO, matrix, factory presets -- the browser's Factory place); then
+**d8d** -- the panel's groups, the FM view (the algorithm drawn, an
 operator's envelope and partials edited).
 
 ## Open
+
+- FM (d8's leftovers so far): the operators' tables read in scalar code
+  (~4 % of a core at 16 voices; vector lanes across voices would cut
+  it); a table's level from the unmodulated pitch (deep FM still folds
+  some back, as Operator's does); the pitch envelope and the matrix at
+  the control rate (32 frames); Operator's other filter types (ladder,
+  morph, the 24 dB ones) not there; the LFO's own envelope (fade-in)
+  not there; factory presets only FM's.
 
 - `.dawproject` warps (d7c's leftovers): played Re-Pitch whatever the
   source's algorithm (reported); warps in beats of content still placed

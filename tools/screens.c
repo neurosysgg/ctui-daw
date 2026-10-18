@@ -348,7 +348,9 @@ static const CTUI_HARNESS_STEP fm_steps[] = {
     /* a new track, FM on it: its panel */
     K(CTRL_SHIFT_T), K("M"), K("a"), Q, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     /* the devices: the algorithm stepped up, undone */
-    K(F6), K(CTUI_HK_UP), D, K("\x1a"), D, BYE};
+    K(F6), K(CTUI_HK_UP), D, K("\x1a"), D,
+    /* the last knob (back from the first): the matrix, the sources */
+    K(CTUI_HK_LEFT), D, BYE};
 
 static const CTUI_HARNESS_STEP modulation_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,

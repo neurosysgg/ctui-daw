@@ -1854,6 +1854,9 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   if (daw_preset_dir(presets, sizeof presets)) {
     daw_browser_add_place(&s.br, "Presets", presets); /* once there's one */
   }
+  if (daw_preset_factory_dir(presets, sizeof presets)) {
+    daw_browser_add_place(&s.br, "Factory", presets);
+  }
   char err[256];
   s.e = daw_engine_new(p->rate);
   /* streaming: the slots, the reader's thread (samples past their heads) */

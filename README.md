@@ -213,7 +213,9 @@ or offline, and a command line:
   under `~/.local/share/ctui-daw/presets/<type>/` -- `w` saves the
   focused knob's device (a rack's own knob: the rack), the browser's
   Presets loads one onto a device of its type, after the focused one
-  (an effect) or onto a track of its own (an instrument). A sampler's
+  (an effect) or onto a track of its own (an instrument); the
+  browser's Factory place has the ones that come with ctui-daw
+  (`presets/` beside the binary, or `$CTUI_DAW_FACTORY`). A sampler's
   SFZ, folder or file is loaded again by its path; a plugin's state is
   in the file (base64).
 - **The effects** (`src/engine/eq8.c`, `dynamics.c`, `effects.c`;
@@ -305,8 +307,18 @@ or offline, and a command line:
   envelope (c-µdsp's `openv.c`: initial, peak, sustain levels, slopes,
   none / loop / beat / sync / trigger); 16 voices or one (mono, legato),
   glide, spread (two detuned copies left and right), transpose, time
-  (every envelope x0.1 .. x10). The same bits at any block size and on
-  every build; ~4 % of a core at 16 voices of four operators.
+  (every envelope x0.1 .. x10). Over the voice (d8c): the synth's filter
+  (low, band, high, notch) with an envelope of Operator's shape, key and
+  velocity; a pitch envelope on the operators it's switched on for; an
+  LFO per voice (retriggered, or joining a free-running one; synced to
+  the tempo or not); an eight-row matrix as the synth's (the LFO, both
+  envelopes, velocity, key, wheel, pressure onto pitch, the levels,
+  feedback, cutoff, resonance, the envelopes' amounts, the LFO's rate,
+  volume, the rows' amounts; dragged from their drawn sources onto the
+  knobs). Seven factory presets (`presets/daw.fm/`: an electric piano,
+  a bell, a bass, brass, a pad, a pluck, a kick). The same bits at any
+  block size and on every build; ~4 % of a core at 16 voices of four
+  operators.
 - **The model** (`src/engine/model.h`): tracks in arranger order, group
   tracks that sum their children (nesting), a device chain per track
   with a mixer (volume, pan, mute, solo), racks holding parallel chains

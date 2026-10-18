@@ -12,13 +12,19 @@
  * feedback, and its own envelope (c-µdsp's UDSP_OPENV: levels, slopes,
  * hold / loop / beat / sync / trigger). The algorithm says which
  * operators modulate which (by phase, as FM synths do) and which are
- * heard. Up to 16 voices with stealing, or one (mono, legato) with
- * glide; spread plays each note twice, detuned, left and right.
+ * heard, through the voice's filter (the synth's ZDF, its own
+ * envelope). A pitch envelope moves the operators it's on, an LFO per
+ * voice, and an eight-row matrix (the synth's, Serum's) sends the LFO,
+ * the two envelopes, velocity, key, the wheel and pressure onto pitch,
+ * the levels, feedback, the filter and the rest (d8c). Up to 16 voices
+ * with stealing, or one (mono, legato) with glide; spread plays each
+ * note twice, detuned, left and right.
  *
  * Control rate as the synth's (synth.h): every FM_CR frames counted from
  * the instance's start a voice's pitches and levels are worked out
  * again, the levels ramping across the period, the envelopes per frame:
- * the same bits at any block size. */
+ * the same bits at any block size. The filter's cutoff, the pitch
+ * envelope and the matrix move at the control rate too. */
 
 #define FM_VOICES 16
 #define FM_CR 32
@@ -54,6 +60,28 @@ enum {
   FM_P_COUNT,
 };
 
+/* the filter's and the pitch envelope's parameters, from their first
+ * (FM_FENV, FM_PENV): attack, decay, sustain and release first (what a
+ * matrix source draws), Operator's rest after */
+enum {
+  FM_E_ATTACK,
+  FM_E_DECAY,
+  FM_E_SUSTAIN,
+  FM_E_RELEASE,
+  FM_E_INITIAL,
+  FM_E_PEAK,
+  FM_E_END,
+  FM_E_A_SLOPE,
+  FM_E_D_SLOPE,
+  FM_E_R_SLOPE,
+  FM_E_LOOP,
+  FM_E_LOOP_TIME,
+  FM_E_REPEAT,
+  FM_E_COUNT,
+};
+
+#define FM_MOD_ROWS 8
+
 /* the parameters, by index */
 enum {
   FM_ALGORITHM,
@@ -71,7 +99,25 @@ enum {
   FM_OP1,      /* operator A's first; B, C and D follow */
   /* each operator's user wave: FM_PARTIALS amplitudes (their editor's) */
   FM_PARTIALS1 = FM_OP1 + FM_OPS * FM_P_COUNT,
-  FM_PARAMS = FM_PARTIALS1 + FM_OPS * FM_PARTIALS,
+  /* d8c's, appended */
+  FM_FILTER_ON = FM_PARTIALS1 + FM_OPS * FM_PARTIALS,
+  FM_FILTER_MODE,
+  FM_CUTOFF,
+  FM_RES,
+  FM_FILTER_ENV, /* semitones at the envelope's 1 */
+  FM_FILTER_KEY,
+  FM_FILTER_VEL,                  /* semitones at full velocity */
+  FM_FENV,                        /* the filter's envelope: FM_E_* */
+  FM_PENV = FM_FENV + FM_E_COUNT, /* the pitch envelope's (levels -1..1) */
+  FM_PENV_AMOUNT = FM_PENV + FM_E_COUNT, /* semitones at its 1 */
+  FM_PENV_A, /* .. D: whether it moves that operator */
+  FM_LFO_SHAPE = FM_PENV_A + FM_OPS,
+  FM_LFO_RATE,
+  FM_LFO_SYNC,
+  FM_LFO_DIV,
+  FM_LFO_RETRIG,
+  FM_MOD1_SRC, /* the matrix: source, destination, amount a row */
+  FM_PARAMS = FM_MOD1_SRC + 3 * FM_MOD_ROWS,
 };
 
 static inline uint32_t daw_fm_param(int op, int p) {
@@ -106,6 +152,36 @@ enum {
   FM_LOOP_TRIGGER
 };
 enum { FM_MODE_POLY, FM_MODE_MONO, FM_MODE_LEGATO };
+
+/* the matrix's sources (FM_MODn_SRC's list) ... */
+enum {
+  FM_SRC_OFF,
+  FM_SRC_LFO,
+  FM_SRC_FENV,
+  FM_SRC_PENV,
+  FM_SRC_VELOCITY,
+  FM_SRC_KEY, /* the note from C4, -1..1 over five octaves */
+  FM_SRC_WHEEL,
+  FM_SRC_PRESSURE,
+  FM_SRCS,
+};
+
+/* ... and what they move, at amount 1: pitch +-24 semitones, the cutoff
+ * +-60; the rest a knob each by its whole travel (the LFO's rate
+ * geometric); a row's amount by its travel too */
+enum {
+  FM_DST_PITCH,
+  FM_DST_LEVEL_A,                              /* .. D */
+  FM_DST_FEEDBACK_A = FM_DST_LEVEL_A + FM_OPS, /* .. D */
+  FM_DST_CUTOFF = FM_DST_FEEDBACK_A + FM_OPS,
+  FM_DST_RES,
+  FM_DST_FILTER_ENV,
+  FM_DST_PENV,
+  FM_DST_LFO_RATE,
+  FM_DST_VOLUME,
+  FM_DST_AMT1,
+  FM_DSTS = FM_DST_AMT1 + FM_MOD_ROWS,
+};
 
 /* algorithm a (0 .. 10): which operators modulate each (a bit per
  * operator, A the lowest) into mods[FM_OPS], and which are heard -- an

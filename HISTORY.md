@@ -4,6 +4,45 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 29, later: d8c -- FM's filter, envelopes, LFO, matrix, presets
+
+d8a, d8b committed (6fa0c60; c-µdsp 6d4fdbf vendored). d8c, appended
+to `daw.fm` (ids 600-703; projects with d8b's FM load as they were):
+
+- **The filter**: the synth's ZDF (low, band, high, notch), a side each
+  under spread, off by default; its cutoff moved by its envelope (in
+  semitones), key and velocity and the matrix, set at the control rate.
+  Its envelope and the **pitch envelope** are Operator's (c-µdsp's
+  openv; the pitch one's levels -1..1), with the operators' loop modes;
+  attack, decay, sustain, release first so the matrix's drawing reads
+  them (modmatrix.c now draws sustain along its knob's range: the
+  synth's 0..1 unchanged). The pitch envelope moves the operators whose
+  switch is on (A-D).
+- **The LFO**: per voice, the synth's shapes, a rate or a division of
+  the tempo; retriggered at a note, or joining a free-running one (and
+  that one starting on the grid where the transport starts or jumps).
+- **The matrix**: eight rows of the synth's kind (`DAW_MOD_MATRIX`): the
+  LFO, the two envelopes, velocity, key, wheel, pressure onto pitch, the
+  four levels and feedbacks, cutoff, resonance, the two envelope
+  amounts, the LFO's rate, volume (the heard operators') and the rows'
+  amounts; the three sources drawn in their groups to drag from.
+- **A voice ends at a period's start** (its heard operators done): a
+  filter rings on to there, so the render is the same at any block size
+  (it was cut where a block ended; d8b's bits unchanged).
+- **Factory presets**: `presets/daw.fm/` -- E-Piano, Bell, FM Bass,
+  Brass, Pad, Pluck, Kick -- found beside the binary (or
+  `$CTUI_DAW_FACTORY`) as the browser's Factory place
+  (`daw_preset_factory_dir`).
+- **Checked**: fm_test (31: a low-pass at 300 Hz, its envelope opening
+  then shut; the pitch envelope on A and not with A off; a square LFO on
+  pitch through the matrix, velocity onto A's level; the destinations as
+  knobs; every factory preset builds and sounds, then ends; d8b's hash
+  unchanged and d8c's pinned, the same on gcc, AVX2, clang), all suites,
+  SAN, TSAN, boundary; screens as HEAD's but the browser's Factory
+  place, the fm case's new step (d8c's groups: Filter, F env and P env
+  drawn, LFO, the Matrix) and the plugins case's load readout. The
+  presets rendered to WAVs to listen to (a phrase, then a chord).
+
 ## Session 29: d8's calls; d8a, d8b -- FM after Operator
 
 d7c committed (72010d6): d7 whole. d8's calls (ctui-wm's notes/daw.md

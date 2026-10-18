@@ -2,11 +2,13 @@
 
 #include <string.h>
 
+#include "lfo.h"
 #include "openv.h"
 #include "osc.h"
 #include "pitch.h"
 #include "smooth.h"
 #include "wtab.h"
+#include "zdf.h"
 
 #include "cr.h"
 
@@ -18,14 +20,19 @@ enum {
   G_OSC,                  /* A, B, C, D: the operators' oscillators */
   G_ENV = G_OSC + FM_OPS, /* their envelopes */
   G_VOICE = G_ENV + FM_OPS,
-  G_PARTS, /* their user waves' partials (the editor's) */
-  G_COUNT = G_PARTS + FM_OPS,
+  G_PARTS,                     /* their user waves' partials (the editor's) */
+  G_FILTER = G_PARTS + FM_OPS, /* d8c's */
+  G_FENV,
+  G_PENV,
+  G_LFO,
+  G_MATRIX,
+  G_COUNT,
 };
 
 static const char *const GROUPS[G_COUNT] = {
-    "A",          "B",          "C",         "D",     "A env",
-    "B env",      "C env",      "D env",     "Voice", "A partials",
-    "B partials", "C partials", "D partials"};
+    "A",          "B",      "C",     "D",          "A env",      "B env",
+    "C env",      "D env",  "Voice", "A partials", "B partials", "C partials",
+    "D partials", "Filter", "F env", "P env",      "LFO",        "Matrix"};
 
 static const char *const ALGOS[FM_ALGORITHMS] = {"1", "2", "3", "4",  "5", "6",
                                                  "7", "8", "9", "10", "11"};
@@ -48,6 +55,23 @@ static const char *const REPEATS[] = {"1/32",  "1/16T",  "1/16",  "1/8T",
                                       "1 bar", "2 bars", "4 bars"};
 static const double REPEAT_BEATS[] = {
     0.125, 1.0 / 6, 0.25, 1.0 / 3, 0.5, 2.0 / 3, 1, 2, 4, 8, 16};
+static const char *const FILTERS[] = {"low", "band", "high", "notch"};
+/* c-µdsp's LFO shapes, in its order (what a matrix source draws) */
+static const char *const LFO_SHAPES[] = {"sine",   "triangle", "saw up",
+                                         "saw dn", "square",   "random"};
+/* a synced LFO's cycle (the synth's) */
+static const char *const DIVS[] = {"2 bars", "1 bar", "1/2",  "1/4",
+                                   "1/8",    "1/16",  "1/32", "1/4T",
+                                   "1/8T",   "1/16T", "1/4.", "1/8."};
+static const double DIV_BEATS[] = {8,     4,       2,       1,       0.5, 0.25,
+                                   0.125, 2.0 / 3, 1.0 / 3, 1.0 / 6, 1.5, 0.75};
+static const char *const SRCS[FM_SRCS] = {"off", "lfo", "f env", "p env",
+                                          "vel", "key", "wheel", "pressure"};
+static const char *const DSTS[FM_DSTS] = {
+    "pitch",  "A level",  "B level", "C level", "D level", "A fdbk",
+    "B fdbk", "C fdbk",   "D fdbk",  "cutoff",  "res",     "filt env",
+    "p env",  "lfo rate", "volume",  "amt 1",   "amt 2",   "amt 3",
+    "amt 4",  "amt 5",    "amt 6",   "amt 7",   "amt 8"};
 
 #define A DAW_PARAM_AUTOMATE
 #define H DAW_PARAM_HIDDEN
@@ -440,6 +464,82 @@ static const DAW_PARAM_INFO PARAMS[FM_PARAMS] = {
     {553, "d partial 62", "", 0, 1, 0, LIN, NULL, E, G_PARTS + 3, NULL},
     {554, "d partial 63", "", 0, 1, 0, LIN, NULL, E, G_PARTS + 3, NULL},
     {555, "d partial 64", "", 0, 1, 0, LIN, NULL, E, G_PARTS + 3, NULL},
+    /* d8c: the filter, its envelope, the pitch envelope, the LFO, the
+     * matrix */
+    {600, "filter", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_FILTER, "on"},
+    {601, "filter mode", "", 0, 3, 0, LIST, FILTERS, A, G_FILTER, "mode"},
+    {602, "cutoff", "Hz", 20, 20000, 2000, LOG, NULL, A, G_FILTER, NULL},
+    {603, "res", "", 0, 1, 0.2f, LIN, NULL, A, G_FILTER, NULL},
+    {604, "filter env", "st", -72, 72, 0, LIN, NULL, A, G_FILTER, "env"},
+    {605, "filter key", "", 0, 1, 0.5f, LIN, NULL, A, G_FILTER, "key"},
+    {606, "filter vel", "st", 0, 48, 0, LIN, NULL, A, G_FILTER, "vel"},
+    {620, "fenv attack", "ms", 0.1f, 20000, 0.1f, LOG, NULL, A, G_FENV,
+     "attack"},
+    {621, "fenv decay", "ms", 1, 20000, 600, LOG, NULL, A, G_FENV, "decay"},
+    {622, "fenv sustain", "%", 0, 100, 0, LIN, NULL, A, G_FENV, "sustain"},
+    {623, "fenv release", "ms", 1, 20000, 50, LOG, NULL, A, G_FENV, "release"},
+    {624, "fenv initial", "%", 0, 100, 0, LIN, NULL, A, G_FENV, "init"},
+    {625, "fenv peak", "%", 0, 100, 100, LIN, NULL, A, G_FENV, "peak"},
+    {626, "fenv end", "%", 0, 100, 0, LIN, NULL, A, G_FENV, "end"},
+    {627, "fenv attack slope", "", -1, 1, 0, LIN, NULL, A, G_FENV, "a slope"},
+    {628, "fenv decay slope", "", -1, 1, 0, LIN, NULL, A, G_FENV, "d slope"},
+    {629, "fenv release slope", "", -1, 1, 0, LIN, NULL, A, G_FENV, "r slope"},
+    {630, "fenv loop", "", 0, 4, 0, LIST, LOOPS, A, G_FENV, "loop"},
+    {631, "fenv loop time", "ms", 1, 20000, 100, LOG, NULL, A, G_FENV,
+     "loop t"},
+    {632, "fenv repeat", "", 0, N(REPEATS) - 1, 6, LIST, REPEATS, A, G_FENV,
+     "repeat"},
+    {640, "penv attack", "ms", 0.1f, 20000, 0.1f, LOG, NULL, A, G_PENV,
+     "attack"},
+    {641, "penv decay", "ms", 1, 20000, 600, LOG, NULL, A, G_PENV, "decay"},
+    {642, "penv sustain", "%", -100, 100, 0, LIN, NULL, A, G_PENV, "sustain"},
+    {643, "penv release", "ms", 1, 20000, 50, LOG, NULL, A, G_PENV, "release"},
+    {644, "penv initial", "%", -100, 100, 0, LIN, NULL, A, G_PENV, "init"},
+    {645, "penv peak", "%", -100, 100, 100, LIN, NULL, A, G_PENV, "peak"},
+    {646, "penv end", "%", -100, 100, 0, LIN, NULL, A, G_PENV, "end"},
+    {647, "penv attack slope", "", -1, 1, 0, LIN, NULL, A, G_PENV, "a slope"},
+    {648, "penv decay slope", "", -1, 1, 0, LIN, NULL, A, G_PENV, "d slope"},
+    {649, "penv release slope", "", -1, 1, 0, LIN, NULL, A, G_PENV, "r slope"},
+    {650, "penv loop", "", 0, 4, 0, LIST, LOOPS, A, G_PENV, "loop"},
+    {651, "penv loop time", "ms", 1, 20000, 100, LOG, NULL, A, G_PENV,
+     "loop t"},
+    {652, "penv repeat", "", 0, N(REPEATS) - 1, 6, LIST, REPEATS, A, G_PENV,
+     "repeat"},
+    {660, "penv amount", "st", -48, 48, 0, LIN, NULL, A, G_PENV, "amount"},
+    {661, "penv a", "", 0, 1, 1, DAW_SCALE_TOGGLE, NULL, A, G_PENV, "to A"},
+    {662, "penv b", "", 0, 1, 1, DAW_SCALE_TOGGLE, NULL, A, G_PENV, "to B"},
+    {663, "penv c", "", 0, 1, 1, DAW_SCALE_TOGGLE, NULL, A, G_PENV, "to C"},
+    {664, "penv d", "", 0, 1, 1, DAW_SCALE_TOGGLE, NULL, A, G_PENV, "to D"},
+    {670, "lfo shape", "", 0, 5, 0, LIST, LFO_SHAPES, A, G_LFO, "shape"},
+    {671, "lfo rate", "Hz", 0.05f, 40, 4, LOG, NULL, A, G_LFO, "rate"},
+    {672, "lfo sync", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_LFO, "sync"},
+    {673, "lfo div", "", 0, 11, 3, LIST, DIVS, A, G_LFO, "div"},
+    {674, "lfo retrig", "", 0, 1, 1, DAW_SCALE_TOGGLE, NULL, A, G_LFO,
+     "retrig"},
+    {680, "mod1 src", "", 0, FM_SRCS - 1, 0, LIST, SRCS, A, G_MATRIX, "src 1"},
+    {681, "mod1 dst", "", 0, FM_DSTS - 1, 0, LIST, DSTS, A, G_MATRIX, "dst 1"},
+    {682, "mod1 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 1"},
+    {683, "mod2 src", "", 0, FM_SRCS - 1, 0, LIST, SRCS, A, G_MATRIX, "src 2"},
+    {684, "mod2 dst", "", 0, FM_DSTS - 1, 0, LIST, DSTS, A, G_MATRIX, "dst 2"},
+    {685, "mod2 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 2"},
+    {686, "mod3 src", "", 0, FM_SRCS - 1, 0, LIST, SRCS, A, G_MATRIX, "src 3"},
+    {687, "mod3 dst", "", 0, FM_DSTS - 1, 0, LIST, DSTS, A, G_MATRIX, "dst 3"},
+    {688, "mod3 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 3"},
+    {689, "mod4 src", "", 0, FM_SRCS - 1, 0, LIST, SRCS, A, G_MATRIX, "src 4"},
+    {690, "mod4 dst", "", 0, FM_DSTS - 1, 0, LIST, DSTS, A, G_MATRIX, "dst 4"},
+    {691, "mod4 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 4"},
+    {692, "mod5 src", "", 0, FM_SRCS - 1, 0, LIST, SRCS, A, G_MATRIX, "src 5"},
+    {693, "mod5 dst", "", 0, FM_DSTS - 1, 0, LIST, DSTS, A, G_MATRIX, "dst 5"},
+    {694, "mod5 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 5"},
+    {695, "mod6 src", "", 0, FM_SRCS - 1, 0, LIST, SRCS, A, G_MATRIX, "src 6"},
+    {696, "mod6 dst", "", 0, FM_DSTS - 1, 0, LIST, DSTS, A, G_MATRIX, "dst 6"},
+    {697, "mod6 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 6"},
+    {698, "mod7 src", "", 0, FM_SRCS - 1, 0, LIST, SRCS, A, G_MATRIX, "src 7"},
+    {699, "mod7 dst", "", 0, FM_DSTS - 1, 0, LIST, DSTS, A, G_MATRIX, "dst 7"},
+    {700, "mod7 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 7"},
+    {701, "mod8 src", "", 0, FM_SRCS - 1, 0, LIST, SRCS, A, G_MATRIX, "src 8"},
+    {702, "mod8 dst", "", 0, FM_DSTS - 1, 0, LIST, DSTS, A, G_MATRIX, "dst 8"},
+    {703, "mod8 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 8"},
 };
 
 /* the ones that glide when they move */
@@ -448,7 +548,86 @@ static int smoothed(uint32_t i) {
     const int p = (int)(i - FM_OP1) % FM_P_COUNT;
     return p == FM_P_LEVEL || p == FM_P_FEEDBACK;
   }
-  return i == FM_VOLUME || i == FM_WHEEL || i == FM_PRESSURE || i == FM_BEND;
+  if (i >= FM_MOD1_SRC) {
+    return (i - FM_MOD1_SRC) % 3 == 2; /* the rows' amounts */
+  }
+  switch (i) {
+  case FM_VOLUME:
+  case FM_WHEEL:
+  case FM_PRESSURE:
+  case FM_BEND:
+  case FM_CUTOFF:
+  case FM_RES:
+  case FM_FILTER_ENV:
+  case FM_FILTER_KEY:
+  case FM_PENV_AMOUNT:
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+/* --- the matrix's destinations ------------------------------------------ */
+
+static uint32_t mod_row(int r) { return (uint32_t)(FM_MOD1_SRC + 3 * r); }
+
+static int dst_param(int dst) {
+  if (dst < 0 || dst >= FM_DSTS) {
+    return -1;
+  }
+  if (dst >= FM_DST_AMT1) {
+    return (int)mod_row(dst - FM_DST_AMT1) + 2;
+  }
+  if (dst >= FM_DST_LEVEL_A && dst < FM_DST_LEVEL_A + FM_OPS) {
+    return (int)daw_fm_param(dst - FM_DST_LEVEL_A, FM_P_LEVEL);
+  }
+  if (dst >= FM_DST_FEEDBACK_A && dst < FM_DST_FEEDBACK_A + FM_OPS) {
+    return (int)daw_fm_param(dst - FM_DST_FEEDBACK_A, FM_P_FEEDBACK);
+  }
+  switch (dst) {
+  case FM_DST_CUTOFF:
+    return FM_CUTOFF;
+  case FM_DST_RES:
+    return FM_RES;
+  case FM_DST_FILTER_ENV:
+    return FM_FILTER_ENV;
+  case FM_DST_PENV:
+    return FM_PENV_AMOUNT;
+  case FM_DST_LFO_RATE:
+    return FM_LFO_RATE;
+  case FM_DST_VOLUME:
+    return FM_VOLUME;
+  default:
+    return -1; /* pitch */
+  }
+}
+
+static int dst_of(uint32_t param) {
+  for (int d = 0; d < FM_DSTS; d++) {
+    if (dst_param(d) == (int)param) {
+      return d;
+    }
+  }
+  return -1;
+}
+
+/* log2(max / min) of the cutoff's and the LFO rate's knobs */
+#define OCT_CUTOFF 9.965784284662087 /* 20 .. 20000 Hz */
+#define OCT_RATE 9.643856189774724   /* 0.05 .. 40 Hz */
+
+static double dst_travel(int dst) {
+  switch (dst) {
+  case FM_DST_PITCH:
+    return 0.0;
+  case FM_DST_CUTOFF:
+    return 60.0 / 12.0 / OCT_CUTOFF;
+  default:
+    return dst >= 0 && dst < FM_DSTS ? 1.0 : 0.0;
+  }
+}
+
+static int src_bipolar(int src) {
+  return src == FM_SRC_LFO || src == FM_SRC_PENV || src == FM_SRC_KEY;
 }
 
 /* --- the algorithms ------------------------------------------------------ */
@@ -581,6 +760,10 @@ typedef struct {
   uint32_t rng[2][FM_OPS];   /* noise */
   uint64_t since, since_ctl; /* frames since its note started; at the
                               * period's start (beat's repeats) */
+  UDSP_OPENV fenv, penv;     /* the filter's and the pitch envelope */
+  UDSP_ZDF filter[2];        /* a side each */
+  UDSP_LFO lfo;
+  float lfo_now; /* its value this period */
 } FM_VOICE;
 
 typedef struct {
@@ -607,6 +790,14 @@ typedef struct {
   UDSP_WTAB user[FM_OPS];
   float amp[FM_OPS][FM_CR], out[FM_OPS][FM_CR], pm[FM_CR];
   float side[2][FM_CR];
+  float voice[FM_CR], scratch[FM_CR]; /* a side of a voice to filter; the
+                                       * envelopes read at periods */
+  UDSP_LFO
+      free_lfo; /* the LFO free running: a voice not retriggered joins it */
+  uint32_t lfo_inc;
+  uint64_t mask; /* the destinations rows with a source move */
+  int64_t next_frame;
+  int was_playing;
 } FM;
 
 static float val(const FM *s, uint32_t i) {
@@ -665,12 +856,64 @@ static void shape_of(const FM *s, int k, UDSP_OPENV_SHAPE *sh) {
                                                      : UDSP_OPENV_HOLD};
 }
 
+/* the filter's or the pitch envelope's (from its first, FM_FENV or
+ * FM_PENV) */
+static void env_shape_of(const FM *s, uint32_t e, UDSP_OPENV_SHAPE *sh) {
+  const float t = (float)udsp_exp2(s->p[FM_TIME] / 100.0 * LOG2_10);
+  const float *p = &s->p[e];
+  const int loop = (int)p[FM_E_LOOP];
+  *sh = (UDSP_OPENV_SHAPE){p[FM_E_INITIAL] / 100.0f,
+                           p[FM_E_PEAK] / 100.0f,
+                           p[FM_E_SUSTAIN] / 100.0f,
+                           p[FM_E_END] / 100.0f,
+                           p[FM_E_ATTACK] * t,
+                           p[FM_E_DECAY] * t,
+                           p[FM_E_RELEASE] * t,
+                           p[FM_E_LOOP_TIME] * t,
+                           p[FM_E_A_SLOPE],
+                           p[FM_E_D_SLOPE],
+                           p[FM_E_R_SLOPE],
+                           loop == FM_LOOP_LOOP      ? UDSP_OPENV_LOOP
+                           : loop == FM_LOOP_TRIGGER ? UDSP_OPENV_TRIGGER
+                                                     : UDSP_OPENV_HOLD};
+}
+
 static void voice_shapes(FM *s, FM_VOICE *v) {
+  UDSP_OPENV_SHAPE sh;
   for (int k = 0; k < FM_OPS; k++) {
-    UDSP_OPENV_SHAPE sh;
     shape_of(s, k, &sh);
     udsp_openv_set(&v->env[k], &sh);
   }
+  env_shape_of(s, FM_FENV, &sh);
+  udsp_openv_set(&v->fenv, &sh);
+  env_shape_of(s, FM_PENV, &sh);
+  udsp_openv_set(&v->penv, &sh);
+}
+
+#define BIT(d) ((uint64_t)1 << (d))
+#define AMT_BITS (((BIT(FM_MOD_ROWS) - 1)) << FM_DST_AMT1)
+
+/* which destinations the rows with a source move */
+static uint64_t mask_of(const FM *s) {
+  uint64_t m = 0;
+  for (int r = 0; r < FM_MOD_ROWS; r++) {
+    const uint32_t b = mod_row(r);
+    const int d = (int)s->p[b + 1];
+    if ((int)s->p[b] != FM_SRC_OFF && d >= 0 && d < FM_DSTS) {
+      m |= BIT(d);
+    }
+  }
+  return m;
+}
+
+/* the LFO's increment: its rate, or its division at the tempo */
+static uint32_t lfo_inc(const FM *s) {
+  double hz = s->p[FM_LFO_RATE];
+  if (s->p[FM_LFO_SYNC] >= 0.5f) {
+    const double bpm = s->tr && s->tr->bpm > 0.0 ? s->tr->bpm : 120.0;
+    hz = bpm / 60.0 / DIV_BEATS[(int)s->p[FM_LFO_DIV]];
+  }
+  return udsp_osc_inc_hz(hz, s->rate);
 }
 
 static size_t fm_size(const DAW_SETUP *s) {
@@ -701,7 +944,15 @@ static void fm_init(void *st, const DAW_SETUP *setup, const void *data) {
       v->rng[0][k] = 0x9e3779b9u + (uint32_t)(i * 8 + k);
       v->rng[1][k] = 0x7f4a7c15u + (uint32_t)(i * 8 + k);
     }
+    UDSP_OPENV_SHAPE sh;
+    env_shape_of(s, FM_FENV, &sh);
+    udsp_openv_init(&v->fenv, &sh, s->rate);
+    env_shape_of(s, FM_PENV, &sh);
+    udsp_openv_init(&v->penv, &sh, s->rate);
+    udsp_lfo_init(&v->lfo, UDSP_LFO_SINE, 0x1234567u + (uint32_t)i);
   }
+  udsp_lfo_init(&s->free_lfo, UDSP_LFO_SINE, 0x89abcdeu);
+  s->lfo_inc = s->free_lfo.inc = lfo_inc(s);
   for (int k = 0; k < FM_OPS; k++) {
     set_wave(s, k);
   }
@@ -722,22 +973,113 @@ static double song_beat(const FM *s) {
  * period starting now */
 static void repeats(FM *s, FM_VOICE *v, double beat) {
   const double bpm = s->tr && s->tr->bpm > 0.0 ? s->tr->bpm : 120.0;
-  for (int k = 0; k < FM_OPS; k++) {
-    const float *p = &s->p[daw_fm_param(k, 0)];
-    const int loop = (int)p[FM_P_LOOP];
-    const double each = REPEAT_BEATS[(int)p[FM_P_REPEAT]];
+  for (int k = 0; k < FM_OPS + 2; k++) {
+    /* the operators' envelopes, then the filter's and the pitch one */
+    UDSP_OPENV *e = k < FM_OPS ? &v->env[k] : k == FM_OPS ? &v->fenv : &v->penv;
+    const int loop = (int)s->p[k < FM_OPS    ? daw_fm_param(k, FM_P_LOOP)
+                               : k == FM_OPS ? FM_FENV + FM_E_LOOP
+                                             : FM_PENV + FM_E_LOOP];
+    const int rep = (int)s->p[k < FM_OPS    ? daw_fm_param(k, FM_P_REPEAT)
+                              : k == FM_OPS ? FM_FENV + FM_E_REPEAT
+                                            : FM_PENV + FM_E_REPEAT];
+    const double each = REPEAT_BEATS[rep];
     if (loop == FM_LOOP_BEAT) {
       const double frames = each * 60.0 / bpm * s->rate;
       if ((uint64_t)((double)v->since / frames) >
           (uint64_t)((double)v->since_ctl / frames)) {
-        udsp_openv_restart(&v->env[k]);
+        udsp_openv_restart(e);
       }
     } else if (loop == FM_LOOP_SYNC && beat >= 0.0 && s->have_beat &&
                (int64_t)(beat / each) > (int64_t)(s->beat_ctl / each)) {
-      udsp_openv_restart(&v->env[k]);
+      udsp_openv_restart(e);
     }
   }
   v->since_ctl = v->since;
+}
+
+/* a voice whose heard operators are done: freed at a period's start (a
+ * filter rings on to it, wherever the blocks are cut) */
+static void voice_done(FM *s, FM_VOICE *v) {
+  uint32_t mods[FM_OPS];
+  const uint32_t heard = daw_fm_algorithm((int)s->p[FM_ALGORITHM], mods);
+  for (int o = 0; o < FM_OPS; o++) {
+    if ((heard & (1u << o)) && !udsp_openv_idle(&v->env[o])) {
+      return;
+    }
+  }
+  v->note = -1;
+  v->held = 0;
+}
+
+/* a source's value for a voice; 0 (and *on 0) for none */
+static float source(const FM *s, const FM_VOICE *v, int src, int *on) {
+  *on = 1;
+  switch (src) {
+  case FM_SRC_LFO:
+    return v->lfo_now;
+  case FM_SRC_FENV:
+    return v->fenv.value;
+  case FM_SRC_PENV:
+    return v->penv.value;
+  case FM_SRC_VELOCITY:
+    return v->velocity;
+  case FM_SRC_KEY:
+    return clampf((float)(v->pitch - 60.0) / 60.0f, -1.0f, 1.0f);
+  case FM_SRC_WHEEL:
+    return val(s, FM_WHEEL);
+  case FM_SRC_PRESSURE:
+    return val(s, FM_PRESSURE);
+  default:
+    *on = 0;
+    return 0.0f;
+  }
+}
+
+/* the matrix's sum for each destination, for a voice: the rows onto
+ * other rows' amounts first (by the amounts as set), then the rest (the
+ * synth's way) */
+static void matrix(const FM *s, const FM_VOICE *v, float dst[FM_DSTS]) {
+  for (int d = 0; d < FM_DSTS; d++) {
+    dst[d] = 0.0f;
+  }
+  if (!s->mask) {
+    return;
+  }
+  float amt[FM_MOD_ROWS];
+  for (int r = 0; r < FM_MOD_ROWS; r++) {
+    amt[r] = val(s, mod_row(r) + 2);
+  }
+  if (s->mask & AMT_BITS) {
+    for (int r = 0; r < FM_MOD_ROWS; r++) {
+      const uint32_t b = mod_row(r);
+      const int d = (int)s->p[b + 1];
+      int on;
+      const float x = source(s, v, (int)s->p[b], &on);
+      if (on && d >= FM_DST_AMT1) {
+        dst[d] += val(s, b + 2) * x;
+      }
+    }
+    for (int k = 0; k < FM_MOD_ROWS; k++) {
+      if (s->mask & BIT(FM_DST_AMT1 + k)) {
+        amt[k] = clampf(amt[k] + 2.0f * dst[FM_DST_AMT1 + k], -1.0f, 1.0f);
+      }
+    }
+  }
+  for (int r = 0; r < FM_MOD_ROWS; r++) {
+    const uint32_t b = mod_row(r);
+    const int d = (int)s->p[b + 1];
+    int on;
+    const float x = source(s, v, (int)s->p[b], &on);
+    if (on && d < FM_DST_AMT1) {
+      dst[d] += amt[r] * x;
+    }
+  }
+}
+
+/* knob i's value v moved x of its travel, kept in its range */
+static float mod_lin(uint32_t i, float v, float x) {
+  return clampf(v + x * (PARAMS[i].max - PARAMS[i].min), PARAMS[i].min,
+                PARAMS[i].max);
 }
 
 /* a voice's pitches and levels for the rest of the period, from frame
@@ -751,33 +1093,91 @@ static void voice_control(FM *s, FM_VOICE *v, uint32_t pos) {
     v->glide_left = v->glide_left > k ? v->glide_left - k : 0;
   }
   v->cur = pitch;
+  float dst[FM_DSTS];
+  matrix(s, v, dst);
+  const uint64_t m = s->mask;
   pitch += s->p[FM_TRANSPOSE] + (double)val(s, FM_BEND) * s->p[FM_BEND_RANGE];
+  if (m & BIT(FM_DST_PITCH)) {
+    pitch += 24.0 * dst[FM_DST_PITCH];
+  }
+  /* the pitch envelope, on the operators it moves */
+  const float pamt =
+      m & BIT(FM_DST_PENV)
+          ? mod_lin(FM_PENV_AMOUNT, val(s, FM_PENV_AMOUNT), dst[FM_DST_PENV])
+          : val(s, FM_PENV_AMOUNT);
+  const double pe = (double)pamt * v->penv.value;
   const double spread = s->p[FM_SPREAD] / 100.0 * SPREAD_CENTS / 100.0;
+  uint32_t mods[FM_OPS];
+  const uint32_t heard = daw_fm_algorithm((int)s->p[FM_ALGORITHM], mods);
+  const float vol =
+      m & BIT(FM_DST_VOLUME)
+          ? db_gain(mod_lin(FM_VOLUME, val(s, FM_VOLUME), dst[FM_DST_VOLUME]) -
+                    val(s, FM_VOLUME))
+          : 1.0f;
   for (int k = 0; k < FM_OPS; k++) {
     const float *p = &s->p[daw_fm_param(k, 0)];
+    const double opitch =
+        pe != 0.0 && s->p[FM_PENV_A + k] >= 0.5f ? pitch + pe : pitch;
+    const float fb =
+        m & BIT(FM_DST_FEEDBACK_A + k)
+            ? mod_lin(daw_fm_param(k, FM_P_FEEDBACK),
+                      op_val(s, k, FM_P_FEEDBACK), dst[FM_DST_FEEDBACK_A + k])
+            : op_val(s, k, FM_P_FEEDBACK);
     for (int side = 0; side < 2; side++) {
       const double det = spread == 0.0 ? 0.0 : side ? spread : -spread;
       double inc;
       if (p[FM_P_FIXED] >= 0.5f) {
         inc = (double)udsp_osc_inc_hz(p[FM_P_FREQ], s->rate) *
-              udsp_exp2(det / 12.0);
+              udsp_exp2((det + (opitch - pitch)) / 12.0);
       } else {
         const int c = (int)p[FM_P_COARSE];
         const double ratio = (c ? c : 0.5) * (1.0 + p[FM_P_FINE] / 1000.0);
-        inc = (double)udsp_note_inc(pitch + det, s->rate) * ratio;
+        inc = (double)udsp_note_inc(opitch + det, s->rate) * ratio;
       }
       UDSP_FMOP *o = &v->op[side][k];
       o->inc = inc < 4294967295.0 ? (uint32_t)inc : 0xffffffffu;
-      o->feedback = op_val(s, k, FM_P_FEEDBACK) / 100.0f * FB_TURNS;
+      o->feedback = fb / 100.0f * FB_TURNS;
     }
-    const float lv = op_val(s, k, FM_P_LEVEL);
+    const float lv =
+        m & BIT(FM_DST_LEVEL_A + k)
+            ? mod_lin(daw_fm_param(k, FM_P_LEVEL), op_val(s, k, FM_P_LEVEL),
+                      dst[FM_DST_LEVEL_A + k])
+            : op_val(s, k, FM_P_LEVEL);
     float g = lv <= LEVEL_OFF ? 0.0f : db_gain(lv);
     g *= clampf(1.0f + p[FM_P_VEL] / 100.0f * (v->velocity - 1.0f), 0.0f, 2.0f);
     if (p[FM_P_KEY] != 0.0f) { /* 6 dB an octave at 100 % */
       g *= db_gain(p[FM_P_KEY] / 100.0f * (float)(v->cur - 60.0) * 0.5f);
     }
+    if (heard & (1u << k)) {
+      g *= vol; /* the volume the matrix moves: the carriers' */
+    }
     ramp_to(&v->gain[k], g, pos);
   }
+  if (s->p[FM_FILTER_ON] >= 0.5f) {
+    /* its envelope, key, velocity and the matrix in semitones */
+    const float famt = m & BIT(FM_DST_FILTER_ENV)
+                           ? mod_lin(FM_FILTER_ENV, val(s, FM_FILTER_ENV),
+                                     dst[FM_DST_FILTER_ENV])
+                           : val(s, FM_FILTER_ENV);
+    const double semis =
+        (double)famt * v->fenv.value + val(s, FM_FILTER_KEY) * (v->cur - 60.0) +
+        s->p[FM_FILTER_VEL] * v->velocity + 60.0 * dst[FM_DST_CUTOFF];
+    const float cutoff = (float)(val(s, FM_CUTOFF) * udsp_exp2(semis / 12.0));
+    const float res = clampf(val(s, FM_RES) + dst[FM_DST_RES], 0.0f, 1.0f);
+    for (int side = 0; side < 2; side++) {
+      udsp_zdf_set(&v->filter[side], cutoff, res,
+                   (UDSP_ZDF_MODE)(int)s->p[FM_FILTER_MODE], s->rate);
+    }
+  }
+  /* the voice's LFO: the free one's rate, moved by the matrix */
+  double inc = s->lfo_inc;
+  if (m & BIT(FM_DST_LFO_RATE)) {
+    inc *= udsp_exp2(dst[FM_DST_LFO_RATE] * OCT_RATE);
+    const double lo = udsp_osc_inc_hz(PARAMS[FM_LFO_RATE].min, s->rate),
+                 hi = udsp_osc_inc_hz(PARAMS[FM_LFO_RATE].max, s->rate);
+    inc = inc < lo ? lo : (inc > hi ? hi : inc);
+  }
+  v->lfo.inc = (uint32_t)inc;
 }
 
 /* a period's start: the values the last one ended on, then the new ones */
@@ -808,13 +1208,20 @@ static void control(FM *s) {
   }
   ramp_to(&s->volume, db_gain(val(s, FM_VOLUME)), 0);
   const double beat = song_beat(s);
+  udsp_lfo_advance(&s->free_lfo, FM_CR);
+  s->lfo_inc = s->free_lfo.inc = lfo_inc(s);
   for (int i = 0; i < FM_VOICES; i++) {
     FM_VOICE *v = &s->v[i];
+    if (v->note >= 0) {
+      voice_done(s, v);
+    }
     if (v->note >= 0) {
       for (int k = 0; k < FM_OPS; k++) {
         ramp_next(&v->gain[k]);
       }
       repeats(s, v, beat);
+      udsp_lfo_advance(&v->lfo, FM_CR);
+      v->lfo_now = udsp_lfo_value(&v->lfo);
       voice_control(s, v, 0);
     }
   }
@@ -829,6 +1236,8 @@ static void voice_off(FM_VOICE *v) {
   for (int k = 0; k < FM_OPS; k++) {
     udsp_openv_gate(&v->env[k], 0);
   }
+  udsp_openv_gate(&v->fenv, 0);
+  udsp_openv_gate(&v->penv, 0);
 }
 
 static void all_off(FM *s) {
@@ -867,6 +1276,15 @@ static void voice_go(FM *s, FM_VOICE *v, int note, float velocity, int gate,
       ramp_set(&v->gain[k], 0.0f, s->pos);
     }
   }
+  if (fresh) {
+    udsp_zdf_reset(&v->filter[0]);
+    udsp_zdf_reset(&v->filter[1]);
+  }
+  if (gate) { /* the LFO from its start, or joining the free one */
+    udsp_lfo_reset(&v->lfo,
+                   s->p[FM_LFO_RETRIG] >= 0.5f ? 0 : s->free_lfo.phase);
+    v->lfo_now = udsp_lfo_value(&v->lfo);
+  }
   const uint32_t frames = (uint32_t)(s->p[FM_GLIDE] * (float)s->rate / 1000.0f);
   if (glide && frames && s->have_last) {
     v->glide_from = fresh ? s->last_pitch : v->cur;
@@ -884,6 +1302,8 @@ static void voice_go(FM *s, FM_VOICE *v, int note, float velocity, int gate,
     for (int k = 0; k < FM_OPS; k++) {
       udsp_openv_gate(&v->env[k], 1);
     }
+    udsp_openv_gate(&v->fenv, 1);
+    udsp_openv_gate(&v->penv, 1);
   }
   s->last_pitch = note;
   s->have_last = 1;
@@ -987,7 +1407,7 @@ static void fm_set(void *st, uint32_t i, float x) {
       udsp_smooth_init(&s->sm[i], x, s->sm[i].frames);
     }
   }
-  if (i >= FM_PARTIALS1) {
+  if (i >= FM_PARTIALS1 && i < FM_FILTER_ON) {
     const int k = (int)(i - FM_PARTIALS1) / FM_PARTIALS;
     if (s->live) {
       s->user_dirty |= 1u << k; /* rebuilt at the period */
@@ -996,11 +1416,22 @@ static void fm_set(void *st, uint32_t i, float x) {
     }
     return;
   }
-  if (i == FM_TIME) {
+  if (i >= FM_MOD1_SRC) {
+    s->mask = mask_of(s);
+  } else if (i == FM_LFO_SHAPE) {
+    const UDSP_LFO_SHAPE sh =
+        (int)x < UDSP_LFO_SHAPES ? (UDSP_LFO_SHAPE)(int)x : UDSP_LFO_SINE;
+    s->free_lfo.shape = sh;
+    for (int v = 0; v < FM_VOICES; v++) {
+      s->v[v].lfo.shape = sh;
+    }
+  } else if (i >= FM_FENV && i < FM_PENV + FM_E_COUNT) {
+    s->env_dirty = 1;
+  } else if (i == FM_TIME) {
     s->env_dirty = 1;
   } else if (i == FM_MODE && (int)x != was) {
     all_off(s);
-  } else if (i >= FM_OP1) {
+  } else if (i >= FM_OP1 && i < FM_PARTIALS1) {
     const int k = (int)(i - FM_OP1) / FM_P_COUNT;
     const int p = (int)(i - FM_OP1) % FM_P_COUNT;
     if (p == FM_P_WAVE) {
@@ -1080,21 +1511,22 @@ static void voice_render(FM *s, FM_VOICE *v, uint32_t pos, uint32_t k) {
       }
     }
   }
-  if (s->p[FM_SPREAD] > 0.0f) {
-    voice_side(s, v, 0, live, mods, heard, s->side[0], k);
-    voice_side(s, v, 1, live, mods, heard, s->side[1], k);
-  } else {
-    voice_side(s, v, 0, live, mods, heard, s->side[0], k);
+  udsp_openv_render(&v->fenv, s->scratch, k); /* read at the periods */
+  udsp_openv_render(&v->penv, s->scratch, k);
+  const int sides = s->p[FM_SPREAD] > 0.0f ? 2 : 1;
+  for (int side = 0; side < sides; side++) {
+    if (s->p[FM_FILTER_ON] >= 0.5f) {
+      memset(s->voice, 0, k * sizeof(float));
+      voice_side(s, v, side, live, mods, heard, s->voice, k);
+      udsp_zdf_mono(&v->filter[side], s->voice, k);
+      for (uint32_t i = 0; i < k; i++) {
+        s->side[side][i] += s->voice[i];
+      }
+    } else { /* straight in: the bits d8b's were */
+      voice_side(s, v, side, live, mods, heard, s->side[side], k);
+    }
   }
   v->since += k;
-  int sounding = 0;
-  for (int o = 0; o < FM_OPS; o++) {
-    sounding |= (heard & (1u << o)) && !udsp_openv_idle(&v->env[o]);
-  }
-  if (!sounding) {
-    v->note = -1;
-    v->held = 0;
-  }
 }
 
 static void fm_render(void *st, float *io, uint32_t frames) {
@@ -1131,6 +1563,17 @@ static void fm_process(void *st, const DAW_PROCESS *p) {
   s->live = 1;
   s->tr = p->transport;
   s->in_block = 0;
+  /* a synced LFO starts on the grid where the transport starts or jumps
+   * (in between it runs on: the same bits at any block size) */
+  const int playing = s->tr && s->tr->playing;
+  if (s->p[FM_LFO_SYNC] >= 0.5f && playing &&
+      (!s->was_playing || s->tr->frame != s->next_frame)) {
+    const double cycles = s->tr->beat / DIV_BEATS[(int)s->p[FM_LFO_DIV]];
+    s->free_lfo.phase =
+        (uint32_t)((cycles - (double)(int64_t)cycles) * 4294967296.0);
+  }
+  s->was_playing = playing;
+  s->next_frame = s->tr ? s->tr->frame + p->frames : 0;
   daw_process_split(st, p, &SPLIT);
 }
 
@@ -1174,6 +1617,20 @@ uint32_t daw_fm_voices(const void *st, int *notes) {
   return n;
 }
 
+static const DAW_MOD_MATRIX MATRIX = {
+    .group = G_MATRIX,
+    .rows = FM_MOD_ROWS,
+    .row = mod_row,
+    .dst_of = dst_of,
+    .dst_param = dst_param,
+    .travel = dst_travel,
+    .bipolar = src_bipolar,
+    .sources = {{G_LFO, FM_SRC_LFO, FM_LFO_SHAPE, FM_LFO_SHAPE, -1, -1},
+                {G_FENV, FM_SRC_FENV, -1, FM_FENV, -1, -1},
+                {G_PENV, FM_SRC_PENV, -1, FM_PENV, -1, -1}},
+    .n_sources = 3,
+};
+
 const DAW_DEVICE_TYPE daw_fm_type = {
     .id = "daw.fm",
     .name = "FM",
@@ -1188,4 +1645,5 @@ const DAW_DEVICE_TYPE daw_fm_type = {
     .groups = GROUPS,
     .n_groups = G_COUNT,
     .midi_param = fm_midi_param,
+    .matrix = &MATRIX,
 };

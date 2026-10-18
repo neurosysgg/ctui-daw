@@ -161,7 +161,8 @@ void daw_ui_mod_shape(const DAW_DEVICE *d, int v, float *out, int n) {
   }
   const double hold = 0.2 * (w[0] + w[1] + w[2]) / 0.8;
   const double total = w[0] + w[1] + hold + w[2];
-  const float sus = d->params[a + 2];
+  /* along its range: the synth's 0..1, FM's percentages */
+  const float sus = (float)daw_param_to_norm(&pi[a + 2], d->params[a + 2]);
   for (int i = 0; i < n; i++) {
     double t = (i + 0.5) / n * total;
     float y;

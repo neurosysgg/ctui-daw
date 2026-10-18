@@ -1,0 +1,379 @@
+/* d6a: VST3 bundles found, scanned in a process of their own and cached
+ * -- against the suites' own plugin (tests/vst3/plugin.c) and its
+ * crashing / hanging variants; the helper's host objects (strings, ids,
+ * the memory stream, messages) on their own. */
+
+#define _GNU_SOURCE
+
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "daw_test.h"
+#include "io/vst3_bundle.h"
+#include "io/vst3scan.h"
+#include "vst3/host.h"
+#include "vst3/scan.h"
+#include "json/json.h"
+
+#define ARCH_SO(name) "/Contents/x86_64-linux/" name ".so"
+#define TEST_BUNDLE VST3_TEST "/ctui-daw-test.vst3"
+#define CRASH_BUNDLE VST3_TEST "/ctui-daw-crash.vst3"
+#define HANG_BUNDLE VST3_TEST "/ctui-daw-hang.vst3"
+
+static char dir[] = "/tmp/ctui-daw-vst3-XXXXXX";
+
+static void test_strings(void) {
+  /* "é€😀" and back, through UTF-16's surrogates */
+  const char *s = "e\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80";
+  Steinberg_char16 w[16];
+  daw_vst3_utf16(s, w, 16);
+  DAW_TEST_ASSERT((uint16_t)w[1] == 0xe9 && (uint16_t)w[2] == 0x20ac &&
+                      (uint16_t)w[3] == 0xd83d && (uint16_t)w[4] == 0xde00 &&
+                      w[5] == 0,
+                  "UTF-8 to UTF-16: a pair for a character past the BMP");
+  char back[32];
+  daw_vst3_utf8(w, 16, back, sizeof back);
+  DAW_TEST_ASSERT(strcmp(back, s) == 0, "and back the same bytes");
+  Steinberg_char16 lone[] = {'a', (Steinberg_char16)0xd800, 'b', 0};
+  daw_vst3_utf8(lone, 4, back, sizeof back);
+  DAW_TEST_ASSERT(strcmp(back, "a\xef\xbf\xbd"
+                               "b") == 0,
+                  "a lone surrogate: U+FFFD");
+  daw_vst3_utf8(w, 16, back, 3);
+  DAW_TEST_ASSERT(strcmp(back, "e") == 0,
+                  "cut at a whole character (no half of é)");
+  Steinberg_char16 small[3];
+  daw_vst3_utf16("abcdef", small, 3);
+  DAW_TEST_ASSERT(small[0] == 'a' && small[1] == 'b' && small[2] == 0,
+                  "UTF-16 cut to its room, 0-terminated");
+  daw_vst3_utf16("\xff", small, 3);
+  DAW_TEST_ASSERT((uint16_t)small[0] == 0xfffd && small[1] == 0,
+                  "a bad byte: U+FFFD");
+
+  Steinberg_TUID id, back_id;
+  for (int i = 0; i < 16; i++) {
+    id[i] = (char)(i * 17);
+  }
+  char hex[33];
+  daw_vst3_tuid_hex(id, hex);
+  DAW_TEST_ASSERT(strcmp(hex, "00112233445566778899AABBCCDDEEFF") == 0,
+                  "a class id as hex: its bytes in order (%s)", hex);
+  DAW_TEST_ASSERT(daw_vst3_tuid_parse(hex, back_id) &&
+                      daw_vst3_tuid_eq(id, back_id),
+                  "and back");
+  DAW_TEST_ASSERT(
+      !daw_vst3_tuid_parse("0011", back_id) &&
+          !daw_vst3_tuid_parse("0G112233445566778899AABBCCDDEEFF", back_id),
+      "short or not hex: no id");
+}
+
+static void test_stream(void) {
+  DAW_VST3_STREAM s;
+  daw_vst3_stream_init(&s, NULL, 0);
+  struct Steinberg_IBStream *b = daw_vst3_stream(&s);
+  int32_t n = 0;
+  char hello[] = "hello";
+  b->lpVtbl->write(b, hello, 5, &n);
+  int64_t at = 0;
+  b->lpVtbl->seek(b, 8, Steinberg_IBStream_IStreamSeekMode_kIBSeekSet, &at);
+  b->lpVtbl->write(b, hello, 2, &n);
+  DAW_TEST_ASSERT(s.len == 10 && s.data[5] == 0 && s.data[7] == 0 &&
+                      memcmp(s.data + 8, "he", 2) == 0,
+                  "a write past the end: zeroes between");
+  b->lpVtbl->seek(b, -10, Steinberg_IBStream_IStreamSeekMode_kIBSeekEnd, &at);
+  char got[16] = {0};
+  b->lpVtbl->read(b, got, 16, &n);
+  DAW_TEST_ASSERT(at == 0 && n == 10 && memcmp(got, "hello", 5) == 0,
+                  "read back from the start, as much as there is (%d)", n);
+  DAW_TEST_ASSERT(b->lpVtbl->seek(b, -1,
+                                  Steinberg_IBStream_IStreamSeekMode_kIBSeekSet,
+                                  &at) != Steinberg_kResultOk,
+                  "no seeking before the start");
+  void *q = daw_vst3_query(&s, Steinberg_IBStream_iid);
+  DAW_TEST_ASSERT(q == &s && s.refs == 2, "the stream is an IBStream");
+  daw_vst3_release(q);
+  daw_vst3_stream_free(&s);
+
+  /* a message as a plugin asks the host for one */
+  struct Steinberg_Vst_IHostApplication *app =
+      daw_vst3_query(daw_vst3_host_app(), Steinberg_Vst_IHostApplication_iid);
+  Steinberg_TUID cid, iid;
+  memcpy(cid, Steinberg_Vst_IMessage_iid, 16);
+  memcpy(iid, Steinberg_Vst_IMessage_iid, 16);
+  struct Steinberg_Vst_IMessage *m = NULL;
+  DAW_TEST_ASSERT(app &&
+                      app->lpVtbl->createInstance(app, cid, iid, (void **)&m) ==
+                          Steinberg_kResultOk &&
+                      m,
+                  "the host makes a message");
+  if (!m) {
+    return;
+  }
+  m->lpVtbl->setMessageID(m, "id");
+  struct Steinberg_Vst_IAttributeList *a = m->lpVtbl->getAttributes(m);
+  a->lpVtbl->setInt(a, "i", -7);
+  a->lpVtbl->setFloat(a, "f", 0.25);
+  Steinberg_char16 w[8], wb[8];
+  daw_vst3_utf16("abc", w, 8);
+  a->lpVtbl->setString(a, "s", w);
+  a->lpVtbl->setBinary(a, "b", "xyz", 3);
+  a->lpVtbl->setInt(a, "i", 9); /* replaced */
+  Steinberg_int64 i = 0;
+  double f = 0;
+  const void *bin = NULL;
+  uint32_t size = 0;
+  DAW_TEST_ASSERT(
+      strcmp(m->lpVtbl->getMessageID(m), "id") == 0 &&
+          a->lpVtbl->getInt(a, "i", &i) == Steinberg_kResultOk && i == 9 &&
+          a->lpVtbl->getFloat(a, "f", &f) == Steinberg_kResultOk && f == 0.25 &&
+          a->lpVtbl->getString(a, "s", wb, sizeof wb) == Steinberg_kResultOk &&
+          wb[0] == 'a' && wb[3] == 0 &&
+          a->lpVtbl->getBinary(a, "b", &bin, &size) == Steinberg_kResultOk &&
+          size == 3 && memcmp(bin, "xyz", 3) == 0,
+      "its attributes: int, float, string, binary, as set");
+  DAW_TEST_ASSERT(a->lpVtbl->getFloat(a, "i", &f) != Steinberg_kResultOk &&
+                      a->lpVtbl->getInt(a, "none", &i) != Steinberg_kResultOk,
+                  "another type or no such attribute: false");
+  daw_vst3_utf16("abcdef", w, 8);
+  a->lpVtbl->setString(a, "s", w);
+  DAW_TEST_ASSERT(a->lpVtbl->getString(a, "s", wb, 3 * sizeof(*wb)) ==
+                          Steinberg_kResultOk &&
+                      wb[0] == 'a' && wb[1] == 'b' && wb[2] == 0,
+                  "a string read into less room: cut, 0-terminated");
+  m->lpVtbl->release(m);
+  daw_vst3_release(app);
+}
+
+static const DAW_VST3_PARAM *param(const DAW_VST3_CLASS *c, const char *t) {
+  for (uint32_t i = 0; c && i < c->n_params; i++) {
+    if (strcmp(c->params[i].title, t) == 0) {
+      return &c->params[i];
+    }
+  }
+  return NULL;
+}
+
+/* the test plugin's two classes, as a scan gives them */
+static void check_test_bundle(const DAW_VST3_BUNDLE *b, const char *how) {
+  DAW_TEST_ASSERT(!b->error && b->n_classes == 2 &&
+                      strcmp(b->vendor, "ctui-daw tests") == 0,
+                  "%s: its two audio classes (not the controller)", how);
+  if (b->n_classes != 2) {
+    return;
+  }
+  const DAW_VST3_CLASS *g = &b->classes[0], *s = &b->classes[1];
+  DAW_TEST_ASSERT(strcmp(g->name, "ctui-daw Test Gain") == 0 &&
+                      strcmp(g->cid, "C7D1A0E16A2B4C3D9E8F706152433A01") == 0 &&
+                      strcmp(g->version, "1.0.0") == 0 && !g->instrument,
+                  "%s: the gain, an effect, its id (%s)", how, g->cid);
+  DAW_TEST_ASSERT(g->n_inputs == 2 && !g->inputs[0].aux &&
+                      g->inputs[0].active && g->inputs[0].channels == 2 &&
+                      strcmp(g->inputs[1].name, "Sidechain") == 0 &&
+                      g->inputs[1].aux && !g->inputs[1].active &&
+                      g->n_outputs == 1 && g->events == 0,
+                  "%s: its buses -- main in, a sidechain off, main out", how);
+  const DAW_VST3_PARAM *gain = param(g, "Gain"), *by = param(g, "Bypass"),
+                       *linked = param(g, "Linked");
+  DAW_TEST_ASSERT(g->n_params == 5 && gain && gain->id == 0 &&
+                      strcmp(gain->units, "dB") == 0 &&
+                      strcmp(gain->short_title, "Gn") == 0 &&
+                      gain->def == 0.5 && gain->steps == 0 &&
+                      (gain->flags & DAW_VST3_CAN_AUTOMATE),
+                  "%s: Gain from its own controller", how);
+  DAW_TEST_ASSERT(by && by->steps == 1 && (by->flags & DAW_VST3_BYPASS),
+                  "%s: Bypass, a switch, flagged", how);
+  DAW_TEST_ASSERT(linked && linked->def == 1.0 &&
+                      (linked->flags & DAW_VST3_HIDDEN),
+                  "%s: the controller got the component's state and its "
+                  "message (the host made it; Linked %g)",
+                  how, linked ? linked->def : -1);
+  DAW_TEST_ASSERT(strcmp(s->name, "ctui-daw Test Sine") == 0 && s->instrument &&
+                      s->events == 1 && s->n_inputs == 0 && s->n_outputs == 1 &&
+                      s->n_params == 1 && s->params[0].id == 10 &&
+                      strcmp(s->params[0].title, "Level") == 0,
+                  "%s: the sine, an instrument and its own controller", how);
+}
+
+static void test_scan_here(void) {
+  CTUI_BUF b = {0};
+  int ok = daw_vst3_scan(TEST_BUNDLE, &b, NULL, NULL);
+  DAW_VST3_BUNDLE bundle;
+  char err[256] = "";
+  DAW_TEST_ASSERT(
+      ok && b.s && daw_vst3_parse_scan(b.s, &bundle, err, sizeof err),
+      "the test bundle scanned in this process, read back (%s)", err);
+  if (ok) {
+    check_test_bundle(&bundle, "in process");
+    daw_vst3_bundle_free(&bundle);
+  }
+  free(b.s);
+  b = (CTUI_BUF){0};
+  ok = daw_vst3_scan(VST3_TEST "/none.vst3", &b, NULL, NULL);
+  DAW_TEST_ASSERT(!ok && b.s &&
+                      daw_vst3_parse_scan(b.s, &bundle, err, sizeof err) &&
+                      bundle.error && !bundle.n_classes,
+                  "no bundle there: a scan saying why (%s)",
+                  bundle.error ? bundle.error : "");
+  daw_vst3_bundle_free(&bundle);
+  free(b.s);
+  DAW_TEST_ASSERT(!daw_vst3_parse_scan("{\"ctui-daw-vst3\": \"x\"}", &bundle,
+                                       err, sizeof err) &&
+                      !daw_vst3_parse_scan("[", &bundle, err, sizeof err),
+                  "not a scan: refused");
+}
+
+static void test_find(void) {
+  char so[4096];
+  DAW_TEST_ASSERT(daw_vst3_bundle_so(TEST_BUNDLE, so, sizeof so) &&
+                      strcmp(so, TEST_BUNDLE ARCH_SO("ctui-daw-test")) == 0,
+                  "a bundle's module for this machine (%s)", so);
+  DAW_TEST_ASSERT(daw_vst3_bundle_so(TEST_BUNDLE "/", so, sizeof so),
+                  "a trailing slash too");
+  DAW_TEST_ASSERT(!daw_vst3_bundle_so(VST3_TEST "/none.vst3", so, sizeof so),
+                  "none there: 0");
+  const char *dirs[] = {VST3_TEST, NULL};
+  char **found = daw_vst3_find(dirs);
+  DAW_TEST_ASSERT(found && found[0] && found[1] && found[2] && !found[3] &&
+                      strcmp(found[0], CRASH_BUNDLE) == 0 &&
+                      strcmp(found[2], TEST_BUNDLE) == 0,
+                  "the bundles in a folder, sorted");
+  daw_vst3_list_free(found);
+  const char *top[] = {VST3_TEST "/..", NULL};
+  found = daw_vst3_find(top);
+  int n = 0;
+  while (found && found[n]) {
+    n++;
+  }
+  DAW_TEST_ASSERT(n == 3, "found in the folders under one (%d)", n);
+  daw_vst3_list_free(found);
+
+  setenv("VST3_PATH", "/a:/b", 1);
+  char **paths = daw_vst3_search_paths();
+  DAW_TEST_ASSERT(paths && strcmp(paths[0], "/a") == 0 &&
+                      strcmp(paths[1], "/b") == 0 && !paths[2],
+                  "$VST3_PATH's folders");
+  daw_vst3_list_free(paths);
+  unsetenv("VST3_PATH");
+  setenv("HOME", "/home/x", 1);
+  paths = daw_vst3_search_paths();
+  DAW_TEST_ASSERT(paths && strcmp(paths[0], "/home/x/.vst3") == 0 &&
+                      strcmp(paths[1], "/usr/lib/vst3") == 0 &&
+                      strcmp(paths[2], "/usr/local/lib/vst3") == 0,
+                  "else the SDK's three");
+  daw_vst3_list_free(paths);
+}
+
+static const DAW_VST3_BUNDLE *bundle_at(const DAW_VST3_PLUGINS *p,
+                                        const char *path) {
+  for (uint32_t i = 0; i < p->n; i++) {
+    if (strcmp(p->bundles[i].path, path) == 0) {
+      return &p->bundles[i];
+    }
+  }
+  return NULL;
+}
+
+static void test_scan_child(void) {
+  char cache[512];
+  snprintf(cache, sizeof cache, "%s/cache/ctui-daw/vst3.json", dir);
+  const char *bundles[] = {TEST_BUNDLE, CRASH_BUNDLE, HANG_BUNDLE,
+                           VST3_TEST "/none.vst3", NULL};
+  DAW_VST3_SCAN_OPTS o = {VST3_HELPER, cache, 500};
+  DAW_VST3_PLUGINS p;
+  uint32_t scanned = 0;
+  DAW_TEST_ASSERT(daw_vst3_scan_bundles(&p, bundles, &o, &scanned) &&
+                      p.n == 4 && scanned == 3,
+                  "four bundles, three scanned by the helper (%u)", scanned);
+  const DAW_VST3_BUNDLE *t = bundle_at(&p, TEST_BUNDLE),
+                        *c = bundle_at(&p, CRASH_BUNDLE),
+                        *h = bundle_at(&p, HANG_BUNDLE),
+                        *none = bundle_at(&p, VST3_TEST "/none.vst3");
+  if (t) {
+    check_test_bundle(t, "the helper's");
+  }
+  DAW_TEST_ASSERT(c && c->error && strstr(c->error, "crashed") && !c->n_classes,
+                  "a plugin aborting as it's made: its scan says it crashed "
+                  "(%s)",
+                  c && c->error ? c->error : "");
+  DAW_TEST_ASSERT(h && h->error && strstr(h->error, "timed out"),
+                  "one hanging: timed out, killed (%s)",
+                  h && h->error ? h->error : "");
+  DAW_TEST_ASSERT(none && none->error, "none there: an error (%s)",
+                  none && none->error ? none->error : "");
+  const DAW_VST3_BUNDLE *at = NULL;
+  const DAW_VST3_CLASS *sine =
+      daw_vst3_class(&p, "C7D1A0E16A2B4C3D9E8F706152433A03", &at);
+  DAW_TEST_ASSERT(sine && at == t && sine->instrument,
+                  "a class found by its id, with its bundle");
+  daw_vst3_plugins_free(&p);
+  struct stat st;
+  DAW_TEST_ASSERT(stat(cache, &st) == 0 && st.st_size > 0,
+                  "the cache written, its folders made");
+
+  DAW_TEST_ASSERT(daw_vst3_scan_bundles(&p, bundles, &o, &scanned) &&
+                      p.n == 4 && scanned == 0,
+                  "again: all from the cache, failures too (%u scanned)",
+                  scanned);
+  t = bundle_at(&p, TEST_BUNDLE);
+  c = bundle_at(&p, CRASH_BUNDLE);
+  if (t) {
+    check_test_bundle(t, "the cache's");
+  }
+  DAW_TEST_ASSERT(c && c->error && strstr(c->error, "crashed"),
+                  "the crash remembered");
+  daw_vst3_plugins_free(&p);
+
+  /* a module changed: scanned again, the rest as they were */
+  const char *so = TEST_BUNDLE ARCH_SO("ctui-daw-test");
+  struct timespec times[2] = {{0, UTIME_OMIT}, {12345, 0}};
+  struct stat before;
+  stat(so, &before);
+  utimensat(AT_FDCWD, so, times, 0);
+  DAW_TEST_ASSERT(daw_vst3_scan_bundles(&p, bundles, &o, &scanned) &&
+                      scanned == 1 && bundle_at(&p, TEST_BUNDLE) &&
+                      !bundle_at(&p, TEST_BUNDLE)->error,
+                  "a module changed: only it scanned again (%u)", scanned);
+  daw_vst3_plugins_free(&p);
+  times[1] = before.st_mtim;
+  utimensat(AT_FDCWD, so, times, 0);
+
+  DAW_VST3_SCAN_OPTS bad = {VST3_TEST "/no-helper", NULL, 500};
+  DAW_TEST_ASSERT(daw_vst3_scan_bundles(&p, bundles, &bad, &scanned) &&
+                      bundle_at(&p, TEST_BUNDLE) &&
+                      strstr(bundle_at(&p, TEST_BUNDLE)->error, "couldn't"),
+                  "no helper: each bundle says so, nothing cached (%s)",
+                  bundle_at(&p, TEST_BUNDLE) ? bundle_at(&p, TEST_BUNDLE)->error
+                                             : "");
+  daw_vst3_plugins_free(&p);
+
+  setenv("CTUI_DAW_VST3", "/x/helper", 1);
+  char path[512];
+  DAW_TEST_ASSERT(daw_vst3_helper_path(path, sizeof path) &&
+                      strcmp(path, "/x/helper") == 0,
+                  "$CTUI_DAW_VST3 names the helper");
+  unsetenv("CTUI_DAW_VST3");
+  setenv("XDG_CACHE_HOME", "/c", 1);
+  DAW_TEST_ASSERT(daw_vst3_cache_path(path, sizeof path) &&
+                      strcmp(path, "/c/ctui-daw/vst3.json") == 0,
+                  "the cache under $XDG_CACHE_HOME");
+}
+
+int main(void) {
+  if (!mkdtemp(dir)) {
+    return 1;
+  }
+  test_strings();
+  test_stream();
+  test_scan_here();
+  test_find();
+  test_scan_child();
+  char cmd[600];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+  if (system(cmd) != 0) {
+    return 1;
+  }
+  return daw_test_summary();
+}

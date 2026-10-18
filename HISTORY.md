@@ -4,6 +4,53 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 24 (2026-10-18) [ctui-wm 237]: the LFO editor committed; d6's calls; d6a
+
+The user tried the LFO editor; committed (e481ac1). Then d6+'s calls
+(ctui-wm's notes/daw.md "d6+: the calls"): the VST3 bridge, then
+Re-Pitch warping, then an FM synth; plugins isolated, a process per
+instance; Steinberg's generated C API; editors in d6; the user installed
+Surge XT, LSP and Dexed. d6a, the plugins found:
+
+- **`vendor/vst3_c_api`** (v3.8.1_build_84, 93a116f): one header, BSD-3
+  style since 3.8. Included with -isystem (its `#if _WIN32` trips
+  -Wundef); `make boundary` keeps it inside src/vst3/.
+- **The helper** (`ctui-daw-vst3`, src/vst3/): host.c -- UTF-16 both
+  ways (pairs, U+FFFD for strays, cut at a whole character), class ids
+  as hex, IBStream over memory, IMessage / IAttributeList (int, float,
+  string, binary), IHostApplication making them; module.c -- a bundle's
+  module (Contents/<arch>-linux/NAME.so, or the only .so),
+  ModuleEntry / ModuleExit (C++'s bool: one byte), the factory (2 for
+  the class info, 3 given the host context), an instance as the SDK's
+  PlugProvider makes one (the component initialized, its controller --
+  a class of its own, initialized, or the component itself --,
+  connected both ways, given the component's state); scan.c -- every
+  "Audio Module Class" made once: its audio buses, event inputs,
+  parameters, units, as JSON, a class at a time. Its stdout is kept for
+  the JSON (a plugin printing goes to stderr).
+- **The suites' plugin** (tests/vst3/plugin.c, C on the C API): Test
+  Gain (a controller of its own, the two connected: a message made
+  through the host travels from the component to the controller; a
+  sidechain; Gain, Bypass, Crash, Hang, and Linked -- its default
+  says the controller got the component's state and the message) and
+  Test Sine (its own controller, one voice); built crashing and hanging
+  at initialize too, as bundles under build/test/vst3/.
+- **The DAW's side** (src/io/vst3_bundle.c, vst3scan.c): bundles found
+  under ~/.vst3, /usr/lib/vst3, /usr/local/lib/vst3 or $VST3_PATH
+  (into vendor folders), each scanned by the helper (posix_spawn, its
+  stderr dropped) and killed after 20 s without output -- a crash and a
+  timeout an error of the bundle's -- cached by the module's mtime and
+  size as text (nanoseconds are past what a JSON double holds exactly:
+  the first try missed every time). `ctui-daw plugins [--rescan]`.
+- **Measured**: Dexed 1 class / 2238 parameters in 0.02 s, Surge XT 2855
+  in 0.08 s (3 outputs, a sidechain in), Surge XT Effects 14, LSP 198
+  classes in 17.3 s (the reason for a silence timeout, not a whole
+  one); all four 17.6 s, then 0.2 s from the 7 MB cache.
+- **Checked**: vst3_test (60: strings, the stream, messages, the scan
+  in process and in the helper, the crash, the hang, the cache and a
+  changed module); all suites, SAN=1 (the helper's own run leak-free),
+  TSAN=1, clang, boundary.
+
 ## Session 23 (2026-10-17) [ctui-wm 236]: round 1 committed; the LFO editor
 
 The user tried round 1; committed (05334c7, ctui 9e50359). Then the LFO

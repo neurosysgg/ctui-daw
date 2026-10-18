@@ -3,24 +3,35 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## State (2026-10-17, session 22 = ctui-wm session 236)
+## State (2026-10-18, session 24 = ctui-wm session 237)
 
-d5 committed: the Mixer, returns and sends, automation, export (HISTORY.md
-sessions 17-21; c-µdsp b8a261e's dither vendored). d5 is whole.
-Refinements round 1 committed (session 22, 05334c7): the knobs'
-right-click menu, the synth's matrix at 16 rows onto (nearly) any knob,
-its sources' views and drag, the modulation ring and the lane dot
-(ctui's knob ring). The LFO editor built (session 23, e481ac1):
-drawn shapes ("custom") as 32 points a LFO, edited in the part under the
-Arrangement.
+d5 and refinements round 1 committed; the LFO editor committed (e481ac1).
+d6+'s calls asked (ctui-wm's notes/daw.md "d6+: the calls"): the VST3
+bridge first (isolated, a helper process per instance, Steinberg's C
+API, editors in d6), then Re-Pitch warping (d7), then an FM synth after
+Operator (d8). **d6a built, not committed**: `vendor/vst3_c_api`, the
+helper `ctui-daw-vst3` (host objects, modules, `scan`), the suites'
+VST3 (tests/vst3/plugin.c), the scans run as children with a silence
+timeout and cached (src/io/vst3scan.c), `ctui-daw plugins`.
 
 ## Next
 
-More refinements if the user has them; then **d6+** (ctui-wm's notes/daw.md: the VST3
-bridge -- in-process vs isolated is its first call --, a JACK adapter if
-wanted, warping / stretch, MIDI out, more instruments): its calls first.
+The user tries d6a (`ctui-daw plugins`); then **d6b**, the bridge: a
+shared block per instance and its futexes, the helper hosting one
+instance (setupProcessing, buses, events, parameter queues, the
+process context), the run-time device type (`vst3.<cid>`), the
+deadline and a crashed / late device; render tests against the test
+plugin. Then d6c (the DAW: browser, panel, state, latency), d6d
+(editors), d6e (Surge, LSP, Dexed live).
 
 ## Open
+
+- VST3 (d6a's leftovers): bundles scanned one after another (LSP's 198
+  classes ~17 s the first time, 0.2 s from the cache); the cache holds
+  the bundles of the last scan only; a scan doesn't ask a class's
+  latency or tail (setupProcessing comes with hosting, d6b); no
+  IPlugInterfaceSupport, IComponentHandler2 / 3 or IUnitHandler on the
+  host's side yet; Windows bundles (yabridge) out of scope.
 
 - Export (d5d's leftovers): no MP3 / Opus / AAC (rust-bridge.md's
   encoders, later); stems are every track or none (no picking); the

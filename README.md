@@ -19,6 +19,16 @@ the effects (d2f), the sampler and the drum rack (d2e) beside the synth
 (d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
 or offline, and a command line:
 
+- **VST3 plugins, found** (d6a; `src/vst3/`, `src/io/vst3scan.c`):
+  `ctui-daw-vst3`, the process a plugin lives in apart from the DAW,
+  hosts VST3 over Steinberg's C API (`vendor/vst3_c_api`; no C++).
+  `ctui-daw plugins [--rescan]` lists what's under ~/.vst3,
+  /usr/lib/vst3, /usr/local/lib/vst3 (or $VST3_PATH): each bundle
+  scanned by the helper in a process of its own -- every class made once
+  for its buses, parameters and units -- so a plugin crashing or hanging
+  at load fails only its own scan (killed after 20 s without a word);
+  the results, failures too, cached in `~/.cache/ctui-daw/vst3.json`
+  until the module changes. Hosting them in a chain is d6b-d6c.
 - **The Arrangement** (`src/ui/arrange.c`, `src/ui/screen/arranger.c`),
   Ableton's: the tracks down (headers with meters, mute / solo, groups
   folding), time across (a ruler in bars and beats, an adaptive grid
@@ -420,8 +430,10 @@ master's peaks.
 ## Build
 
 ```sh
-git submodule update --init      # vendor/ctui, vendor/c-µdsp
-make -j$(nproc)                  # ./ctui-daw
+git submodule update --init      # vendor/ctui, vendor/c-µdsp, vendor/vst3_c_api
+make -j$(nproc)                  # ./ctui-daw, ./ctui-daw-vst3 (the plugins'
+                                 # process: found beside ctui-daw, or
+                                 # $CTUI_DAW_VST3)
 make test [T=NAME]               # tests/*_test.c, from tests/ (their data)
 make SAN=1 test                  # ASan + UBSan (build-san/; tools/lsan.supp)
 make TSAN=1 test                 # ThreadSanitizer (build-tsan/)
@@ -430,7 +442,8 @@ make test-pw                     # the PipeWire driver's cases, on a PipeWire
 make BUILD=build-v3 ARCH=-march=x86-64-v3 test   # the vector paths at AVX2
 make UDSP_DIR=../c-µdsp test     # against the c-µdsp checkout
 make boundary                    # src/engine/ includes no I/O, no ctui;
-                                 # src/ui/'s logic no ctui (src/ui/screen/ does)
+                                 # src/ui/'s logic no ctui (src/ui/screen/ does);
+                                 # only src/vst3/ includes VST3
 make format                      # clang-format our sources
 make screens                     # build/bin/screens: the screens as text
 tools/screens.py [--rev REV] [CASE...]  # ... REV's build (HEAD) vs the
@@ -482,7 +495,9 @@ src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               in a WAVE), wav.c (libsndfile's writer); drivers:
               driver.c (+ null), pw.c (PipeWire: the duplex node, its
               links); streamer.c (streaming's reader), recorder.c
-              (recording's writer), latency.c (the round trip measured)
+              (recording's writer), latency.c (the round trip measured);
+              vst3_bundle.c (VST3 bundles found, their modules),
+              vst3scan.c (scans run in the helper, cached)
 src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               (the computer keyboard), layout.c (a chain's panels and
               knobs), arrange.c (the Arrangement: the view, lanes, grid,
@@ -498,13 +513,21 @@ src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               input_view.c (the inputs: the header row, the picker),
               record_view.c (the record button, takes placed);
               screen_internal.h
+src/vst3/     ctui-daw-vst3, the plugins' process (the only code that
+              includes VST3 or loads a plugin): host.c (the host's
+              objects: IHostApplication, IBStream, IMessage,
+              IAttributeList; UTF-16, class ids), module.c (a module
+              loaded, an instance made and connected), scan.c, main.c
 src/main.c    the command line
-tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens)
+tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens),
+              vst3/plugin.c (the suites' VST3: a gain, a sine; its
+              crashing and hanging builds)
 tools/        screens.c / screens.py (the screens on ctui's pty harness),
               utrk_golden.py, pw-private.sh (+ .conf), lsan.supp, fuzz/
               (libFuzzer on the SFZ parser, make fuzz-sfz, and on the
               .dawproject import, make fuzz-dawproject)
-vendor/       ctui, c-µdsp (submodules); minimp3 (CC0, via ctui-mus)
+vendor/       ctui, c-µdsp, vst3_c_api (Steinberg's, v3.8.1: BSD-3
+              style) (submodules); minimp3 (CC0, via ctui-mus)
 ```
 
 MIT (LICENSE).

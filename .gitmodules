@@ -4,3 +4,6 @@
 [submodule "vendor/c-µdsp"]
 	path = vendor/c-µdsp
 	url = ../c-µdsp
+[submodule "vendor/vst3_c_api"]
+	path = vendor/vst3_c_api
+	url = https://github.com/steinbergmedia/vst3_c_api.git

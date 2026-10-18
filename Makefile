@@ -1,6 +1,8 @@
 CC = cc
 UDSP_DIR = vendor/c-µdsp
 CTUI_DIR = vendor/ctui
+# Steinberg's generated C API of VST3 (the helper and the test plugin only)
+VST3_DIR = vendor/vst3_c_api
 
 # -ffp-contract=off: no fused multiply-adds, so a render is the same bits
 # on every build (gcc contracts in GNU mode, clang by default) -- what
@@ -71,11 +73,30 @@ SCREEN_CFLAGS = -I$(CTUI_DIR)/src
 
 TESTS = $(patsubst tests/%.c,%,$(wildcard tests/*_test.c))
 
-all: ctui-daw
+# ctui-daw-vst3, the process a VST3 plugin lives in (src/vst3/: the only
+# code that includes the VST3 header or loads a plugin), over ctui's JSON
+VST3_SRC = $(filter-out src/vst3/main.c,$(wildcard src/vst3/*.c))
+VST3_OBJ = $(call obj,$(VST3_SRC))
+VST3_CFLAGS = -isystem $(VST3_DIR) $(SCREEN_CFLAGS)
+HELPER_OBJ = $(BUILD)/obj/src/vst3/main.o $(VST3_OBJ) \
+  $(BUILD)/obj/src/io/vst3_bundle.o
+
+all: ctui-daw ctui-daw-vst3
 
 ctui-daw: $(BUILD)/obj/src/main.o $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
   $(UDSP_OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
+
+ctui-daw-vst3: $(HELPER_OBJ) $(CTUI_LIB)
+	$(CC) $(CFLAGS) -o $@ $^ -ldl
+# the suites' own, built as theirs (SAN, TSAN)
+$(BUILD)/bin/ctui-daw-vst3: $(HELPER_OBJ) $(CTUI_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $^ -ldl
+
+$(BUILD)/obj/src/vst3/%.o: src/vst3/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(VST3_CFLAGS) -MMD -MP -c -o $@ $<
 
 $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
 	@mkdir -p $(dir $@)
@@ -87,6 +108,11 @@ JSON_OBJ = $(call obj,src/import/preset.c src/import/devjson.c \
   src/import/project.c src/import/zip.c src/import/dawproject.c \
   src/import/dawproject_file.c)
 $(JSON_OBJ): $(BUILD)/obj/src/import/%.o: src/import/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
+
+# the VST3 scans and their cache, in ctui's JSON too
+$(BUILD)/obj/src/io/vst3scan.o: src/io/vst3scan.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
@@ -120,6 +146,28 @@ $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c $(LIB_OBJ) \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Itests -o $@ $< tests/rt_guard.c $(LIB_OBJ) $(UDSP_OBJ) \
 	  $(CTUI_LIB) $(RT_WRAP) $(LIBS)
+# the suites' VST3 plugin (tests/vst3/plugin.c) as bundles: itself, and
+# one crashing and one hanging as they're scanned
+VST3_ARCH = $(shell uname -m)-linux
+VST3_TEST = $(BUILD)/test/vst3
+VST3_BUNDLES = $(foreach b,test crash hang,\
+  $(VST3_TEST)/ctui-daw-$(b).vst3/Contents/$(VST3_ARCH)/ctui-daw-$(b).so)
+$(VST3_TEST)/ctui-daw-test.vst3/%.so: VARIANT =
+$(VST3_TEST)/ctui-daw-crash.vst3/%.so: VARIANT = -DDAW_TEST_PLUGIN_CRASH
+$(VST3_TEST)/ctui-daw-hang.vst3/%.so: VARIANT = -DDAW_TEST_PLUGIN_HANG
+$(VST3_BUNDLES): tests/vst3/plugin.c
+	@mkdir -p $(dir $@)
+	$(CC) -std=c11 -Wall -Wextra -O2 -g -fPIC -shared $(VARIANT) \
+	  -isystem $(VST3_DIR) -o $@ $< -lm
+$(BUILD)/test/vst3_test: tests/vst3_test.c tests/daw_test.h tests/rt_guard.c \
+  $(LIB_OBJ) $(VST3_OBJ) $(UDSP_OBJ) $(CTUI_LIB) $(VST3_BUNDLES) \
+  $(BUILD)/bin/ctui-daw-vst3
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(VST3_CFLAGS) -Itests -DVST3_TEST='"../$(VST3_TEST)"' \
+	  -DVST3_HELPER='"../$(BUILD)/bin/ctui-daw-vst3"' -o $@ $< \
+	  tests/rt_guard.c $(LIB_OBJ) $(VST3_OBJ) $(UDSP_OBJ) $(CTUI_LIB) \
+	  $(RT_WRAP) $(LIBS) -ldl
+
 # its zips are made with ctui's deflate
 $(BUILD)/test/dawproject_test: CFLAGS += $(SCREEN_CFLAGS)
 
@@ -145,10 +193,13 @@ boundary:
 	  || { echo "src/engine/ includes I/O or ctui"; exit 1; }
 	@! grep -nE '#include *[<"](ctui|core/|look/|widgets/)' src/ui/*.[ch] \
 	  || { echo "src/ui/ (the screen's logic) includes ctui"; exit 1; }
+	@! grep -lE '#include *[<"](vst3_c_api|vst3/)' src/*.c src/engine/*.[ch] \
+	  src/import/*.[ch] src/io/*.[ch] src/ui/*.[ch] src/ui/screen/*.[ch] \
+	  || { echo "only src/vst3/ (the helper) may include VST3"; exit 1; }
 
 format:
 	clang-format -i src/*.c src/engine/*.[ch] src/import/*.[ch] src/io/*.[ch] \
-	  src/ui/*.[ch] src/ui/screen/*.[ch] \
+	  src/ui/*.[ch] src/ui/screen/*.[ch] src/vst3/*.[ch] tests/vst3/*.c \
 	  src/import/utrk/fx_names.c tests/*.[ch] tools/screens.c
 
 # libFuzzer on the SFZ parser (clang): run tools/fuzz/sfz-fuzz on a
@@ -184,7 +235,7 @@ test-pw: $(addprefix $(BUILD)/test/,$(TESTS))
 	tools/pw-private.sh $(MAKE) test T=driver
 
 clean:
-	rm -rf build build-san build-tsan ctui-daw
+	rm -rf build build-san build-tsan ctui-daw ctui-daw-vst3
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 

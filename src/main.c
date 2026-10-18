@@ -27,6 +27,8 @@
 #include "io/driver.h"
 #include "io/export.h"
 #include "io/latency.h"
+#include "io/vst3_bundle.h"
+#include "io/vst3scan.h"
 #include "io/wav.h"
 #include "ui/screen/screen.h"
 
@@ -44,6 +46,7 @@ static void usage(void) {
         "       ctui-daw save SONG FOLDER\n"
         "       ctui-daw import FILE.dawproject FOLDER\n"
         "       ctui-daw map FILE.sfz|FOLDER\n"
+        "       ctui-daw plugins [--rescan]  (the VST3 plugins there are)\n"
         "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
         "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
         "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
@@ -765,7 +768,60 @@ static int cmd_export(int argc, char **argv) {
   return r < 0 ? 1 : 0;
 }
 
+/* the VST3 plugins found, each bundle scanned by the helper unless the
+ * cache has it as it is (--rescan: none from the cache) */
+static int cmd_plugins(int argc, char **argv) {
+  int rescan = argc == 1 && strcmp(argv[0], "--rescan") == 0;
+  if (argc > 1 || (argc == 1 && !rescan)) {
+    usage();
+    return 2;
+  }
+  char helper[4096], cache[4096];
+  if (!daw_vst3_helper_path(helper, sizeof helper)) {
+    fprintf(stderr, "ctui-daw: no ctui-daw-vst3 beside ctui-daw "
+                    "($CTUI_DAW_VST3 names another)\n");
+    return 1;
+  }
+  DAW_VST3_SCAN_OPTS o = {helper, NULL, 0};
+  if (daw_vst3_cache_path(cache, sizeof cache)) {
+    o.cache = cache;
+    if (rescan) {
+      unlink(cache);
+    }
+  }
+  char **dirs = daw_vst3_search_paths();
+  char **bundles = daw_vst3_find((const char *const *)dirs);
+  DAW_VST3_PLUGINS p;
+  uint32_t scanned = 0;
+  int ok = daw_vst3_scan_bundles(&p, (const char *const *)bundles, &o,
+                                 &scanned);
+  for (uint32_t i = 0; ok && i < p.n; i++) {
+    const DAW_VST3_BUNDLE *b = &p.bundles[i];
+    printf("%s%s%s\n", b->path, b->error ? ": " : "",
+           b->error ? b->error : "");
+    for (uint32_t k = 0; k < b->n_classes; k++) {
+      const DAW_VST3_CLASS *c = &b->classes[k];
+      if (c->error) {
+        printf("  %s: %s\n", c->name, c->error);
+        continue;
+      }
+      printf("  %s (%s, %s) -- %s, %u parameters, %u in / %u out\n",
+             c->name, c->instrument ? "instrument" : "effect", c->vendor,
+             c->sub, c->n_params, c->n_inputs, c->n_outputs);
+    }
+  }
+  fprintf(stderr, "%u bundles, %u scanned now%s%s\n", ok ? p.n : 0, scanned,
+          o.cache ? ", the rest from " : "", o.cache ? o.cache : "");
+  daw_vst3_plugins_free(&p);
+  daw_vst3_list_free(bundles);
+  daw_vst3_list_free(dirs);
+  return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
+  if (argc >= 2 && strcmp(argv[1], "plugins") == 0) {
+    return cmd_plugins(argc - 2, argv + 2);
+  }
   if (argc >= 2 &&
       (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
     usage();

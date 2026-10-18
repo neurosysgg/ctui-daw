@@ -5,10 +5,10 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 ## State (2026-10-18, session 28 = ctui-wm session 238)
 
-d6a-d6c4 committed (4031bc6 .. 8d3621a): plugins found, scanned apart,
+d6a-d6d committed (4031bc6 .. 39cff16): plugins found, scanned apart,
 played through a helper per instance, in the DAW, their panel, their
-state, placeholders played once installed. **d6d built, not
-committed**: the plugins' own editors -- the helper's X11 window
+state, placeholders played once installed, and **d6d**: the plugins' own
+editors -- the helper's X11 window
 through XWayland, floated at the plugin's size, its run loop served,
 resizes followed, the controller kept up with the DAW, edits coming
 back as knob moves (undo, automation recording), a preset it loads
@@ -16,8 +16,7 @@ read back; `e` / ⧉, `plugins --editor`, `make test-x`.
 
 ## Next
 
-The user tries d6d live (`e` on Surge / Dexed / LSP on their desktop);
-then **d6e**: live with Surge XT, LSP and Dexed -- IMidiMapping for the
+**d6e**: live with Surge XT, LSP and Dexed -- IMidiMapping for the
 controllers, what they find (ctui-wm's notes/daw.md "d6+: the calls").
 
 ## Open

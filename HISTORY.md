@@ -67,6 +67,7 @@ server, both left for later). VST3 3.8's header has a
   end. A run before x-private.sh had scratch config dirs left
   ~/.config/lsp-plugins/ behind (LSP's greeting marked seen); its
   removal was the user's to do.
+- The user tried it with Surge live; committed (39cff16).
 
 ## Session 28, later: d6c4, placeholders played
 

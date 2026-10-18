@@ -13,6 +13,7 @@
 #include "engine/model.h"
 #include "engine/plan.h"
 #include "engine/stream.h"
+#include "vst3host.h"
 #include "vst3scan.h"
 
 /* the helper found, the cache's types added (none: 0 -- no helper, or
@@ -77,6 +78,29 @@ typedef enum {
  * not asked) */
 DAW_PLUGIN_STATUS daw_plugins_status(const DAW_DEVICE *d, const DAW_PLAN *pl,
                                      uint32_t *latency);
+
+/* d's own editor (d6d) shown in a window titled title, or closed; 0
+ * with why in err (not running, no editor, no display) */
+int daw_plugins_editor(const DAW_DEVICE *d, const DAW_PLAN *pl, int show,
+                       const char *title, char *err, size_t cap);
+/* whether it's shown */
+int daw_plugins_editor_shown(const DAW_DEVICE *d, const DAW_PLAN *pl);
+/* what the plan's helpers told unasked (vst3host.h's events), each to
+ * fn with its device's id; the UI's tick. The number */
+int daw_plugins_events(const DAW_PLAN *pl,
+                       void (*fn)(void *user, uint32_t device,
+                                  const DAW_VST3_EVENT *ev),
+                       void *user);
+
+/* the plugin's parameter id at normalized value norm as d's parameter
+ * *index at its plain value *plain; 0 if d's type has no such id */
+int daw_plugins_param(const DAW_DEVICE *d, uint32_t id, double norm,
+                      uint32_t *index, float *plain);
+/* d's values read back from its instance into its model (a preset the
+ * plugin loaded itself: VST3's kParamValuesChanged), the plan's copies
+ * with them, its state kept; 0 if it didn't answer. The caller makes
+ * the undo step */
+int daw_plugins_reread(DAW_DEVICE *d, const DAW_PLAN *pl);
 
 /* d played by a new instance from the state it last gave (its data a
  * copy, so the next plan won't keep the old one): a crashed or hung

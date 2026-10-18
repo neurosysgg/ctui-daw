@@ -1349,8 +1349,12 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   case 'w':
     daw_screen_begin_preset(s);
     return 1;
-  case 'e':
-    daw_screen_lfo_open_focused(s);
+  case 'e': /* a plugin's own editor, else an LFO's */
+    if (daw_screen_focused(s) && daw_screen_focused(s)->type->plugin) {
+      daw_screen_plugin_editor(s, daw_screen_focused(s));
+    } else {
+      daw_screen_lfo_open_focused(s);
+    }
     return 1;
   case '1':
   case '2':
@@ -1596,10 +1600,19 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       s->lo.panel[hit.panel].dev && s->lo.panel[hit.panel].dev->type->plugin) {
     DAW_DEVICE *d = s->lo.panel[hit.panel].dev;
     char st[96];
-    if (ar == s->lo.panel[hit.panel].row &&
-        daw_screen_plugin_status(s, d, st, sizeof st) > DAW_PLUGIN_RUNNING) {
-      daw_screen_plugin_restart(s, d); /* its top edge: "crashed" */
-      return 1;
+    const DAW_UI_PANEL *pp = &s->lo.panel[hit.panel];
+    if (ar == pp->row) {
+      const DAW_PLUGIN_STATUS ps =
+          daw_screen_plugin_status(s, d, st, sizeof st);
+      if (ps > DAW_PLUGIN_RUNNING) {
+        daw_screen_plugin_restart(s, d); /* its top edge: "crashed" */
+        return 1;
+      }
+      if (ps == DAW_PLUGIN_RUNNING && ac >= pp->col + pp->w - 4 &&
+          ac <= pp->col + pp->w - 2) {
+        daw_screen_plugin_editor(s, d); /* its ⧉ */
+        return 1;
+      }
     }
     /* a plugin's panel, off its knobs: its parameters */
     daw_screen_params_open(s, d);
@@ -1712,6 +1725,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (daw_plugins_poll()) {
     daw_screen_plugins(s); /* the scan behind finished */
   }
+  daw_screen_plugin_events(s);
   daw_engine_collect(s->e);
   daw_engine_state(s->e, &s->st);
   long long t = daw_screen_now_ms();

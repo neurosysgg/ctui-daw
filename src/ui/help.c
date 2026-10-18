@@ -167,6 +167,7 @@ static const ITEM MODULATION[] = {
     {"drag ← →", "A row's amount (↑ ↓ too)"},
     {"right click", "A row's menu: invert, remove; a knob's: Modulate with"},
     {"click a view  E", "An LFO's editor (E: the focused knob's LFO)"},
+    {"E  click ⧉", "A plugin's own editor: its window shown / closed"},
 };
 
 static const ITEM LFO_EDITOR[] = {

@@ -496,8 +496,7 @@ void daw_screen_auto_moved(SCREEN *s, DAW_TRACK *t, DAW_AUTO_KIND kind,
   }
 }
 
-/* the track whose chain holds the device with id, NULL none */
-static DAW_TRACK *track_of(const SCREEN *s, uint32_t id) {
+DAW_TRACK *daw_screen_device_track(const SCREEN *s, uint32_t id) {
   for (size_t i = 0; i < s->p->n_tracks; i++) {
     DAW_TRACK *t = s->p->tracks[i];
     for (size_t k = 0; k < t->chain.n_devices; k++) {
@@ -521,8 +520,8 @@ void daw_screen_auto_learned(void *user, DAW_DEVICE *d, uint32_t index,
     daw_edit_begin(s->h, "Record automation",
                    ((uint64_t)d->id << 32 | index) << 1 | 1);
   }
-  daw_screen_auto_moved(s, track_of(s, d->id), DAW_AUTO_DEVICE, d->id, index,
-                        v);
+  daw_screen_auto_moved(s, daw_screen_device_track(s, d->id), DAW_AUTO_DEVICE,
+                        d->id, index, v);
   if (writing) {
     daw_screen_done(s);
   }

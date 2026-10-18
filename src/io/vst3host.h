@@ -58,6 +58,26 @@ int daw_vst3_bridge_text(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
 int daw_vst3_bridge_parse(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
                           uint32_t index, const char *text, float *plain);
 
+/* the plugin's own editor (d6d): shown in a window of the helper's,
+ * titled title, or closed. Its size and X window when shown; 0 with why
+ * in err (no editor, no X11 view, no display). The UI side's */
+int daw_vst3_bridge_editor(DAW_BRIDGE *b, int show, const char *title, int *w,
+                           int *h, uint32_t *window, char *err, size_t cap);
+/* whether it's shown (its window closed by the user: not, once the
+ * event's read) */
+int daw_vst3_bridge_editor_shown(const DAW_BRIDGE *b);
+
+/* what the helper told unasked (vst3proto.h's DAW_VST3_EV_*): its kind,
+ * a parameter's id and normalized value where it has them */
+typedef struct {
+  uint32_t kind;
+  uint32_t id;
+  double value;
+} DAW_VST3_EVENT;
+/* those that came, oldest first, into out (at most max; their number):
+ * the UI's tick reads them */
+int daw_vst3_bridge_events(DAW_BRIDGE *b, DAW_VST3_EVENT *out, int max);
+
 /* the helper's pid (a test's: kill it), -1 none */
 int daw_vst3_bridge_pid(const DAW_BRIDGE *b);
 

@@ -52,6 +52,8 @@ static void usage(void) {
         "       ctui-daw import FILE.dawproject FOLDER\n"
         "       ctui-daw map FILE.sfz|FOLDER\n"
         "       ctui-daw plugins [--rescan]  (the VST3 plugins there are)\n"
+        "       ctui-daw plugins --editor NAME|CID [SECONDS]  (its own\n"
+        "                        editor, until its window's closed)\n"
         "       ctui-daw plugins --try NAME|CID  (one played offline: a note\n"
         "                       or a test signal, its times and levels)\n"
         "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
@@ -892,13 +894,76 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
   return 0;
 }
 
+/* a class's own editor in its window (d6d) until it's closed or secs
+ * have gone, its size and what its helper told */
+static int editor_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
+                         const char *helper, double secs_max) {
+  DAW_DEVICE_TYPE *t = daw_vst3_type_new(b, c);
+  if (!t) {
+    fprintf(stderr, "ctui-daw: %s: %s\n", c->name,
+            c->error ? c->error : "out of memory");
+    return 1;
+  }
+  DAW_VST3_HOST vh = {.offline = 1};
+  snprintf(vh.helper, sizeof vh.helper, "%s", helper);
+  DAW_HOST host = {.bridge_open = daw_vst3_bridge_open,
+                   .bridge_close = daw_vst3_bridge_close,
+                   .bridge_user = &vh};
+  DAW_SETUP su = {48000, DAW_MAX_BLOCK, &host, t};
+  void *st = calloc(1, t->size(&su));
+  t->init(st, &su, NULL);
+  DAW_BRIDGE *br = daw_bridge_of(st);
+  char err[256];
+  int w = 0, h = 0, r = 1;
+  uint32_t win = 0;
+  double t0 = secs();
+  if (!br) {
+    fprintf(stderr, "ctui-daw: %s: %s\n", c->name, vh.error);
+  } else if (!daw_vst3_bridge_editor(br, 1, c->name, &w, &h, &win, err,
+                                     sizeof err)) {
+    fprintf(stderr, "ctui-daw: %s: no editor: %s\n", c->name, err);
+  } else {
+    printf("%s: its editor shown in %.0f ms, %d x %d (X window 0x%x)\n",
+           c->name, (secs() - t0) * 1e3, w, h, win);
+    fflush(stdout);
+    r = 0;
+    while (secs() - t0 < secs_max && daw_vst3_bridge_editor_shown(br)) {
+      DAW_VST3_EVENT ev[16];
+      int n = daw_vst3_bridge_events(br, ev, 16);
+      for (int k = 0; k < n; k++) {
+        printf("  told: %u (id %u, %g)\n", ev[k].kind, ev[k].id, ev[k].value);
+      }
+      if (br->dead || daw_vst3_bridge_pid(br) <= 0) {
+        break;
+      }
+      nanosleep(&(struct timespec){0, 50000000}, NULL);
+    }
+    printf("  %s after %.1f s\n",
+           daw_vst3_bridge_editor_shown(br) ? "closed" : "closed by its window",
+           secs() - t0);
+  }
+  t->fini(st);
+  free(st);
+  daw_vst3_type_free(t);
+  return r;
+}
+
 /* the VST3 plugins found, each bundle scanned by the helper unless the
- * cache has it as it is (--rescan: none from the cache); --try one */
+ * cache has it as it is (--rescan: none from the cache); --try one,
+ * --editor one's editor */
 static int cmd_plugins(int argc, char **argv) {
   int rescan = argc == 1 && strcmp(argv[0], "--rescan") == 0;
   const char *try = argc == 2 && strcmp(argv[0], "--try") == 0 ? argv[1]
                                                                 : NULL;
-  if ((argc == 1 && !rescan) || (argc == 2 && !try) || argc > 2) {
+  const char *edit =
+      (argc == 2 || argc == 3) && strcmp(argv[0], "--editor") == 0 ? argv[1]
+                                                                   : NULL;
+  const double edit_secs = argc == 3 && edit ? atof(argv[2]) : 600;
+  if (edit) {
+    try = edit;
+  }
+  if ((argc == 1 && !rescan) || (argc == 2 && !try) ||
+      (argc == 3 && !edit) || argc > 3) {
     usage();
     return 2;
   }
@@ -928,7 +993,8 @@ static int cmd_plugins(int argc, char **argv) {
         const DAW_VST3_CLASS *c = &p.bundles[i].classes[k];
         if (strcmp(c->cid, try) == 0 || strcasecmp(c->name, try) == 0) {
           found = 1;
-          r = try_plugin(&p.bundles[i], c, helper);
+          r = edit ? editor_plugin(&p.bundles[i], c, helper, edit_secs)
+                   : try_plugin(&p.bundles[i], c, helper);
         }
       }
     }

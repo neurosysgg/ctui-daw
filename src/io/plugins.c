@@ -3,6 +3,7 @@
 #include "plugins.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -438,4 +439,77 @@ int daw_plugins_resolve(DAW_PROJECT *p, char *report, size_t cap) {
     n += resolve_chain(p, &p->tracks[i]->chain, report, cap);
   }
   return n;
+}
+
+/* --- editors -------------------------------------------------------------- */
+
+static DAW_BRIDGE *running(const DAW_DEVICE *d, const DAW_PLAN *pl) {
+  void *st = d->type->plugin && pl ? (void *)daw_plan_state(pl, d->id) : NULL;
+  DAW_BRIDGE *b = st ? daw_bridge_of(st) : NULL;
+  return b && !dead(b) ? b : NULL;
+}
+
+int daw_plugins_editor(const DAW_DEVICE *d, const DAW_PLAN *pl, int show,
+                       const char *title, char *err, size_t cap) {
+  DAW_BRIDGE *b = running(d, pl);
+  if (!b) {
+    snprintf(err, cap, "it isn't running");
+    return 0;
+  }
+  return daw_vst3_bridge_editor(b, show, title, NULL, NULL, NULL, err, cap);
+}
+
+int daw_plugins_editor_shown(const DAW_DEVICE *d, const DAW_PLAN *pl) {
+  DAW_BRIDGE *b = running(d, pl);
+  return b && daw_vst3_bridge_editor_shown(b);
+}
+
+int daw_plugins_events(const DAW_PLAN *pl,
+                       void (*fn)(void *user, uint32_t device,
+                                  const DAW_VST3_EVENT *ev),
+                       void *user) {
+  int total = 0;
+  for (size_t i = 0; pl && i < daw_plan_instances(pl); i++) {
+    uint32_t id;
+    const DAW_DEVICE_TYPE *t;
+    const void *data;
+    void *st = daw_plan_instance(pl, i, &id, &t, &data);
+    DAW_BRIDGE *b = t->plugin ? daw_bridge_of(st) : NULL;
+    DAW_VST3_EVENT ev[32];
+    int n;
+    while (b && !dead(b) && (n = daw_vst3_bridge_events(b, ev, 32)) > 0) {
+      for (int k = 0; k < n; k++) {
+        fn(user, id, &ev[k]);
+      }
+      total += n;
+    }
+  }
+  return total;
+}
+
+int daw_plugins_param(const DAW_DEVICE *d, uint32_t id, double norm,
+                      uint32_t *index, float *plain) {
+  const DAW_BRIDGE_PLUGIN *pl = d->type->plugin;
+  for (uint32_t i = 0; pl && i < pl->n_params; i++) {
+    if (pl->ids[i] == id) {
+      norm = norm < 0 ? 0 : norm > 1 ? 1 : norm;
+      *index = i;
+      *plain = pl->steps[i] > 0 ? (float)floor(norm * pl->steps[i] + 0.5)
+                                : (float)norm;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int daw_plugins_reread(DAW_DEVICE *d, const DAW_PLAN *pl) {
+  DAW_BRIDGE *b = running(d, pl);
+  if (!b || !daw_vst3_bridge_get_params(b, d->type, d->params)) {
+    return 0;
+  }
+  for (uint32_t i = 0; i < d->type->n_params; i++) {
+    daw_plan_shadow((DAW_PLAN *)pl, d->id, i, d->params[i]);
+  }
+  keep(b, (DAW_BRIDGE_DATA *)d->data);
+  return 1;
 }

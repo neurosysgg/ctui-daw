@@ -5,25 +5,33 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
 ## State (2026-10-18, session 28 = ctui-wm session 238)
 
-d6a-d6c4 committed (4031bc6, 36fd404, be80913, 4d5b56c, fca507a, 8d3621a):
-plugins found, scanned apart, played through a helper per instance, in
-the DAW (the browser's Plugins place, added and adopted), their panel
-(Configure, the list, their own text), their state in projects and
-presets, crashes shown and restarted, and **d6c4**:
-placeholders whose VST3 is installed played -- a `.dawproject`'s with
-its `.vstpreset` state (`io/vstpreset.c`, fuzzed), ours with its
-`.vst3state` -- on every open and import, and when the scan behind
-finds one while nothing's edited.
+d6a-d6c4 committed (4031bc6 .. 8d3621a): plugins found, scanned apart,
+played through a helper per instance, in the DAW, their panel, their
+state, placeholders played once installed. **d6d built, not
+committed**: the plugins' own editors -- the helper's X11 window
+through XWayland, floated at the plugin's size, its run loop served,
+resizes followed, the controller kept up with the DAW, edits coming
+back as knob moves (undo, automation recording), a preset it loads
+read back; `e` / ⧉, `plugins --editor`, `make test-x`.
 
 ## Next
 
-d6c whole. **d6d**, the plugins'
-own editors (ctui-wm's notes/daw.md "d6+: the calls", call 4: the
-helper's X11 window through XWayland, floating, the knob panel kept):
-IPlugView, IRunLoop, IPlugFrame's resize, performEdit back as
-parameter moves (knobs, automation recording, undo).
+The user tries d6d live (`e` on Surge / Dexed / LSP on their desktop);
+then **d6e**: live with Surge XT, LSP and Dexed -- IMidiMapping for the
+controllers, what they find (ctui-wm's notes/daw.md "d6+: the calls").
 
 ## Open
+
+- The plugins' editors (d6d's leftovers): no Wayland view yet (a
+  plugin offering `WaylandSurfaceID` would be asked first: none here
+  does), no editor inside the terminal (a hidden X server's pixels in
+  kitty: weighed, left); a window's edges don't resize it (fixed hints,
+  for the WMs to float it; a plugin's own zoom does); under sway a shown
+  window doesn't follow a plugin's resize (ctui-wm's WM does); the ⧉
+  shows on a plugin without an editor too (asked only when pressed);
+  kLatencyChanged and kIoChanged restarts aren't acted on (the latency
+  is read once, at start); a knob drag faked in a headless run didn't
+  take in Dexed (its click did) -- to see live.
 
 - Placeholders played (d6c4's leftovers): CLAP / VST2 / AU stay
   placeholders (only VST3 is hosted); a `.dawproject`'s plugin

@@ -3,7 +3,12 @@
  * and the helper's host mode): its run-time type, blocks with their
  * parameters and notes at their offsets, its state both ways, inside a
  * plan's render (the same bits as without it, where it's unity), and
- * what a crash, a hang, a kill and a plugin that won't load leave. */
+ * what a crash, a hang, a kill and a plugin that won't load leave. d6d:
+ * the controller kept up with the DAW's changes, and the plugin's editor
+ * -- refused without a display, and with DAW_TEST_X (tools/x-private.sh:
+ * an X server of its own, never the desktop's) shown in a window of the
+ * helper's, its size the plugin's, its timer run, closed by the window's
+ * close button and by the DAW. */
 
 #define _GNU_SOURCE
 
@@ -13,6 +18,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <xcb/xcb.h>
 
 #include "daw_test.h"
 #include "engine/bridge.h"
@@ -21,6 +27,7 @@
 #include "engine/stream.h"
 #include "io/vst3dev.h"
 #include "io/vst3host.h"
+#include "io/vst3proto.h"
 #include "io/vst3scan.h"
 #include "rt_guard.h"
 
@@ -504,6 +511,190 @@ static void test_realtime(void) {
   drop(sine_t, st);
 }
 
+/* the controller told what the DAW sent the processor: its values (what
+ * get_params reads, what an editor shows) follow */
+static void test_controller(void) {
+  if (!gain_t) {
+    return;
+  }
+  void *st = inst(gain_t, &offline, NULL, 1);
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  static float io[FRAMES * 2];
+  DAW_PARAM_AT pa = {0, 0, 0.8f};
+  run(gain_t, st, io, FRAMES, &pa, 1, NULL, 0);
+  float plain[5] = {0};
+  DAW_TEST_ASSERT(b && daw_vst3_bridge_get_params(b, gain_t, plain) &&
+                      fabsf(plain[0] - 0.8f) < 1e-6f,
+                  "a change the DAW sent: the controller has it (%g)",
+                  plain[0]);
+  drop(gain_t, st);
+}
+
+/* the editor where there's no display: refused, said why */
+static void test_no_display(void) {
+  if (!gain_t || getenv("DAW_TEST_X")) {
+    return;
+  }
+  char *was = getenv("DISPLAY") ? strdup(getenv("DISPLAY")) : NULL;
+  setenv("DISPLAY", ":9876", 1); /* never the desktop's */
+  void *st = inst(gain_t, &offline, NULL, 1);
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  char err[256];
+  DAW_TEST_ASSERT(b &&
+                      !daw_vst3_bridge_editor(b, 1, "t", NULL, NULL, NULL, err,
+                                              sizeof err) &&
+                      strstr(err, "no X display") &&
+                      !daw_vst3_bridge_editor_shown(b),
+                  "no display: refused (%s)", err);
+  drop(gain_t, st);
+  if (was) {
+    setenv("DISPLAY", was, 1);
+    free(was);
+  } else {
+    unsetenv("DISPLAY");
+  }
+}
+
+static xcb_atom_t atom(xcb_connection_t *x, const char *name) {
+  xcb_intern_atom_reply_t *r = xcb_intern_atom_reply(
+      x, xcb_intern_atom(x, 0, (uint16_t)strlen(name), name), NULL);
+  xcb_atom_t a = r ? r->atom : XCB_ATOM_NONE;
+  free(r);
+  return a;
+}
+
+/* the events until one of kind came, 3 s at most */
+static int wait_event(DAW_BRIDGE *b, uint32_t kind) {
+  for (int i = 0; i < 300; i++) {
+    DAW_VST3_EVENT ev[16];
+    int n = daw_vst3_bridge_events(b, ev, 16);
+    for (int k = 0; k < n; k++) {
+      if (ev[k].kind == kind) {
+        return 1;
+      }
+    }
+    nanosleep(&(struct timespec){0, 10000000}, NULL);
+  }
+  return 0;
+}
+
+static void test_editor(void) {
+  if (!gain_t || !getenv("DAW_TEST_X")) {
+    return;
+  }
+  void *st = inst(gain_t, &offline, NULL, 1);
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  char err[256];
+  int w = 0, h = 0;
+  uint32_t win = 0;
+  DAW_TEST_ASSERT(b &&
+                      daw_vst3_bridge_editor(b, 1, "Gain - Test", &w, &h, &win,
+                                             err, sizeof err) &&
+                      daw_vst3_bridge_editor_shown(b),
+                  "its editor shown (%s)", err);
+  DAW_TEST_ASSERT(w == 320 && h == 200 && win,
+                  "its size the plugin's resize (%d x %d)", w, h);
+  xcb_connection_t *x = xcb_connect(NULL, NULL);
+  /* a mapped window's resize goes through the window manager: a moment */
+  xcb_get_geometry_reply_t *g = NULL;
+  for (int i = 0; win && i < 100; i++) {
+    free(g);
+    g = xcb_get_geometry_reply(x, xcb_get_geometry(x, win), NULL);
+    if (g && g->width == 320 && g->height == 200) {
+      break;
+    }
+    nanosleep(&(struct timespec){0, 10000000}, NULL);
+  }
+  xcb_get_property_reply_t *cls =
+      win ? xcb_get_property_reply(x,
+                                   xcb_get_property(x, 0, win,
+                                                    XCB_ATOM_WM_CLASS,
+                                                    XCB_ATOM_STRING, 0, 64),
+                                   NULL)
+          : NULL;
+  DAW_TEST_ASSERT(g && g->width == 320 && g->height == 200 && cls &&
+                      xcb_get_property_value_length(cls) > 13 &&
+                      !memcmp(xcb_get_property_value(cls), "ctui-daw-vst3", 13),
+                  "the window on the display: 320 x 200, ctui-daw-vst3's "
+                  "(%d x %d, class %d)",
+                  g ? g->width : -1, g ? g->height : -1,
+                  cls ? xcb_get_property_value_length(cls) : -1);
+  free(cls);
+  /* its timer's fifth tick: a gesture on its Gain, told as one (the
+   * steps coalesced into the latest); the fifteenth a preset of its own */
+  int begun = 0, ended = 0, restart = 0;
+  double last = -1;
+  for (int i = 0; i < 100 && !restart; i++) {
+    DAW_VST3_EVENT ev[16];
+    int n = daw_vst3_bridge_events(b, ev, 16);
+    for (int k = 0; k < n; k++) {
+      begun += ev[k].kind == DAW_VST3_EV_BEGIN && ev[k].id == 0;
+      ended += ev[k].kind == DAW_VST3_EV_END && begun;
+      last = ev[k].kind == DAW_VST3_EV_PERFORM && ev[k].id == 0 ? ev[k].value
+                                                                : last;
+      restart |= ev[k].kind == DAW_VST3_EV_RESTART && (ev[k].id & 4);
+    }
+    nanosleep(&(struct timespec){0, 10000000}, NULL);
+  }
+  DAW_TEST_ASSERT(begun == 1 && ended == 1 && fabs(last - 0.35) < 1e-9,
+                  "an edit in its editor told: begun, 0.35, ended (%d %d %g)",
+                  begun, ended, last);
+  DAW_TEST_ASSERT(restart, "a preset it loaded told: its values changed");
+  /* its timer's tenth tick resizes it, shown: the window follows (not
+   * under sway, which keeps a shown window's size: x-private.sh) */
+  const int follows =
+      strcmp(getenv("DAW_TEST_X_WM") ? getenv("DAW_TEST_X_WM") : "", "sway") !=
+      0;
+  for (int i = 0; follows && win && i < 150; i++) {
+    free(g);
+    g = xcb_get_geometry_reply(x, xcb_get_geometry(x, win), NULL);
+    if (g && g->width == 360 && g->height == 240) {
+      break;
+    }
+    nanosleep(&(struct timespec){0, 10000000}, NULL);
+  }
+  DAW_TEST_ASSERT(!follows || (g && g->width == 360 && g->height == 240),
+                  "resized by the plugin once shown: the window follows "
+                  "(%d x %d)",
+                  g ? g->width : -1, g ? g->height : -1);
+  free(g);
+  g = NULL;
+  float plain[5];
+  DAW_TEST_ASSERT(daw_vst3_bridge_get_params(b, gain_t, plain),
+                  "requests answered while it's shown");
+
+  /* the window's close button */
+  xcb_client_message_event_t m = {0};
+  m.response_type = XCB_CLIENT_MESSAGE;
+  m.format = 32;
+  m.window = win;
+  m.type = atom(x, "WM_PROTOCOLS");
+  m.data.data32[0] = atom(x, "WM_DELETE_WINDOW");
+  xcb_send_event(x, 0, win, XCB_EVENT_MASK_NO_EVENT, (const char *)&m);
+  xcb_flush(x);
+  DAW_TEST_ASSERT(wait_event(b, DAW_VST3_EV_CLOSED) &&
+                      !daw_vst3_bridge_editor_shown(b),
+                  "closed by its close button: the DAW told");
+  DAW_TEST_ASSERT(daw_vst3_bridge_editor(b, 1, "again", NULL, NULL, &win, err,
+                                         sizeof err) &&
+                      daw_vst3_bridge_editor(b, 0, NULL, NULL, NULL, NULL, err,
+                                             sizeof err) &&
+                      !daw_vst3_bridge_editor_shown(b),
+                  "shown again, closed by the DAW");
+  xcb_disconnect(x);
+  drop(gain_t, st);
+
+  /* the sine has none */
+  st = inst(sine_t, &offline, NULL, 1);
+  b = daw_bridge_of(st);
+  DAW_TEST_ASSERT(b &&
+                      !daw_vst3_bridge_editor(b, 1, "s", NULL, NULL, NULL, err,
+                                              sizeof err) &&
+                      strstr(err, "no editor"),
+                  "a plugin without an editor: said so (%s)", err);
+  drop(sine_t, st);
+}
+
 int main(void) {
   hosts();
   test_types();
@@ -512,6 +703,9 @@ int main(void) {
   test_render();
   test_failures();
   test_realtime();
+  test_controller();
+  test_no_display();
+  test_editor();
   if (gain_t) {
     daw_device_type_remove(gain_t);
   }

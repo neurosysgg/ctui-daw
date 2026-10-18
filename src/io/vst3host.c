@@ -29,7 +29,8 @@ extern char **environ;
 #define OFFLINE_LIMIT_NS 30000000000LL /* a block offline, at most */
 #define SLICE_NS 20000000LL            /* a wait's sleep, at most */
 
-#define TEXT_W 48 /* a value's text kept, at most */
+#define TEXT_W 48  /* a value's text kept, at most */
+#define EVENTS 256 /* the helper's unasked messages kept between reads */
 
 typedef struct {
   DAW_BRIDGE b; /* first: a DAW_BRIDGE * is one of these */
@@ -42,6 +43,11 @@ typedef struct {
   float *text_v;
   char (*text)[TEXT_W];
   uint32_t n_text;
+  /* the helper's unasked messages a request's wait read (d6d), and
+   * whether its editor is shown */
+  DAW_VST3_EVENT events[EVENTS];
+  uint32_t n_events;
+  int editor;
 } HOSTED;
 
 static int64_t now_ns(void) {
@@ -278,13 +284,110 @@ void daw_vst3_bridge_close(void *user, DAW_BRIDGE *b) {
   }
 }
 
-/* a request and its reply, 10 s at most */
+/* an unasked message of the helper's kept (the oldest dropped when
+ * there's no room); 0 if it isn't one */
+static int event(HOSTED *h, uint32_t kind, const void *d, uint32_t len) {
+  if (kind < DAW_VST3_EV_CLOSED) {
+    return 0;
+  }
+  DAW_VST3_EVENT e = {kind, 0, 0};
+  if (len >= 4) {
+    memcpy(&e.id, d, 4);
+  }
+  if (len >= 12) {
+    memcpy(&e.value, (const char *)d + 4, 8);
+  }
+  if (kind == DAW_VST3_EV_CLOSED) {
+    h->editor = 0;
+  }
+  if (h->n_events == EVENTS) {
+    memmove(h->events, h->events + 1, (EVENTS - 1) * sizeof(*h->events));
+    h->n_events--;
+  }
+  h->events[h->n_events++] = e;
+  return 1;
+}
+
+/* a request and its reply, 10 s at most; the helper's unasked messages
+ * before it kept */
 static int ask(HOSTED *h, uint32_t kind, const void *d, size_t len,
                void **reply, uint32_t *rlen) {
   uint32_t k;
-  return h->sock >= 0 && len <= DAW_VST3_MSG_MAX &&
-         daw_vst3_send(h->sock, kind, d, (uint32_t)len, NULL, 0) &&
-         daw_vst3_recv(h->sock, &k, reply, rlen, 10000) && k == DAW_VST3_REPLY;
+  if (h->sock < 0 || len > DAW_VST3_MSG_MAX ||
+      !daw_vst3_send(h->sock, kind, d, (uint32_t)len, NULL, 0)) {
+    return 0;
+  }
+  while (daw_vst3_recv(h->sock, &k, reply, rlen, 10000)) {
+    if (k == DAW_VST3_REPLY) {
+      return 1;
+    }
+    event(h, k, *reply, *rlen);
+    free(*reply);
+    *reply = NULL;
+  }
+  return 0;
+}
+
+int daw_vst3_bridge_editor(DAW_BRIDGE *b, int show, const char *title, int *w,
+                           int *h, uint32_t *window, char *err, size_t cap) {
+  HOSTED *x = (HOSTED *)b;
+  size_t tl = show && title ? strlen(title) : 0;
+  uint8_t *q = malloc(4 + tl + 1);
+  void *r = NULL;
+  uint32_t n = 0, a[4] = {0, 0, 0, 0}, on = show != 0;
+  if (err && cap) {
+    err[0] = 0;
+  }
+  if (!q) {
+    return 0;
+  }
+  memcpy(q, &on, 4);
+  memcpy(q + 4, title ? title : "", tl + 1);
+  int ok = ask(x, DAW_VST3_SHOW_EDITOR, q, 4 + tl + 1, &r, &n) && n >= sizeof a;
+  free(q);
+  if (ok) {
+    memcpy(a, r, sizeof a);
+    ok = a[0] == 1;
+    if (!ok && err && cap) {
+      snprintf(err, cap, "%.*s", (int)(n - sizeof a), (char *)r + sizeof a);
+    }
+  } else if (err && cap) {
+    snprintf(err, cap, "its helper didn't answer");
+  }
+  free(r);
+  x->editor = ok && show;
+  if (w) {
+    *w = (int)a[1];
+  }
+  if (h) {
+    *h = (int)a[2];
+  }
+  if (window) {
+    *window = a[3];
+  }
+  return ok;
+}
+
+int daw_vst3_bridge_editor_shown(const DAW_BRIDGE *b) {
+  return ((const HOSTED *)b)->editor;
+}
+
+int daw_vst3_bridge_events(DAW_BRIDGE *b, DAW_VST3_EVENT *out, int max) {
+  HOSTED *h = (HOSTED *)b;
+  /* what's waiting on the socket, without waiting */
+  uint32_t k, len;
+  void *d;
+  while (h->sock >= 0 && daw_vst3_recv(h->sock, &k, &d, &len, 0)) {
+    if (!event(h, k, d, len)) {
+      /* a reply nobody waits for (a request that timed out): dropped */
+    }
+    free(d);
+  }
+  int n = (int)h->n_events < max ? (int)h->n_events : max;
+  memcpy(out, h->events, (size_t)n * sizeof(*out));
+  memmove(h->events, h->events + n, (h->n_events - (uint32_t)n) * sizeof(*out));
+  h->n_events -= (uint32_t)n;
+  return n;
 }
 
 int daw_vst3_bridge_get_state(DAW_BRIDGE *b, void **blob, size_t *len) {

@@ -4,6 +4,70 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 28, later: d6d, the plugins' own editors
+
+d6c4 committed (8d3621a). The user's call stood (option 1 of three
+weighed: X11 through XWayland, floating; Wayland-first when a plugin
+offers it, and an editor drawn inside the terminal through a hidden X
+server, both left for later). VST3 3.8's header has a
+`WaylandSurfaceID` window type; Surge XT, Dexed and LSP name only
+`X11EmbedWindowID`.
+
+- **The helper** (`src/vst3/editor.c`, hosting.c): the controller's
+  "editor" view attached to an xcb window of the helper's -- created
+  unmapped, the view attached, then mapped: a plugin resizes as it's
+  attached, and sway keeps a mapped window's first size -- WM_CLASS
+  ctui-daw-vst3, a dialog, size hints fixed at the plugin's size (also
+  for a resizable view: ctui-wm's river WM floats a fixed window at its
+  own size and centres it, tiles any other), WM_DELETE_WINDOW. The
+  editor is the plugin's IPlugFrame (resizeView: the window and hints
+  follow, onSize) and Linux IRunLoop (fds and timers). The main loop
+  polls the socket, a wake pipe, the X connection and the plugin's fds,
+  its timers' next as the timeout (30 ms with an editor open).
+- **The controller kept up**: the process thread records the DAW's
+  changes and the processor's own (each queue's last point) in a
+  lock-free table by id (open addressing, atomics, made at start); the
+  main thread hands what changed to setParamNormalized -- each tick with
+  an editor open, before every request otherwise -- skipping the ids in
+  a gesture (they'd lag the hand). get_params now reads what the DAW
+  set (before, the controller kept its load-time values).
+- **Edits back**: the component handler queues begin / perform / end /
+  restart under a lock (a plugin may report from a thread of its own;
+  a drag's performs coalesce into the latest), a pipe wakes the loop,
+  which sends them unasked (DAW_VST3_EV_BEGIN..RESTART). The DAW's
+  requests queue unasked messages met while waiting for their reply;
+  `daw_vst3_bridge_events` drains, the screen's tick reads them all
+  (`daw_plugins_events`): a perform goes through daw_screen_device_param
+  (the model, the lane -- now the device's own track's, not the
+  selected one's --, the engine), begin / end bound one undo step,
+  kParamValuesChanged re-reads the values (`daw_plugins_reread`, an
+  undo step "Plugin preset", the state kept), the window closed is a
+  message.
+- **The screen**: `e` on a plugin's knob (the LFO editor otherwise) or a
+  click on the ⧉ in its panel's top edge (lit while shown, the latency
+  before it) toggles the editor, titled "plugin - track".
+  `ctui-daw plugins --editor NAME [SECONDS]`.
+- **Tests on an X server of their own**: `tools/x-private.sh` (a
+  headless river running ctui-wm's WM when ../ctui-wm is built, else
+  sway; pixman; scratch runtime, config and data dirs), `make test-x`.
+  The test plugin's gain has an editor (resizes on attach and again
+  once shown, ticks a timer, makes a gesture, loads a "preset").
+  bridge_test (40; 49 under X: the window's size, class and later
+  resize, requests answered while shown, a gesture told coalesced, the
+  preset told, its close button, shown again and closed by the DAW, a
+  plugin without one, no display refused), plugins_test (45: an id as
+  a knob's value, a switch's step, values read back). All 31 suites,
+  SAN and TSAN (with test-x too), clang, boundary; screens as HEAD's
+  but the ⧉ in "plugins".
+- **Live, headless**: Surge XT (1141 x 711), Dexed (866 x 674) and LSP
+  Compressor Stereo (944 x 548, its first-run greeting a second window)
+  drew in full, floated by ctui-wm's WM in its frame. A click on Dexed's
+  Monophonic through ctui-wm's tools/vptr (a compositor pointer: XTEST
+  through XWayland reaches only hover) came back as begin / perform 1 /
+  end. A run before x-private.sh had scratch config dirs left
+  ~/.config/lsp-plugins/ behind (LSP's greeting marked seen); its
+  removal was the user's to do.
+
 ## Session 28, later: d6c4, placeholders played
 
 d6c3 committed (fca507a). d6c4:

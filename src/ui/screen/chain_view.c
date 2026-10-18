@@ -41,8 +41,8 @@ void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param,
   const int moved = daw_ui_param_move(s->p, d, param, v);
   /* moved by hand (d5c): recorded into its lane, or the lane overridden */
   if (moved > 0) {
-    daw_screen_auto_moved(s, daw_screen_track(s), DAW_AUTO_DEVICE, d->id, param,
-                          d->params[param]);
+    daw_screen_auto_moved(s, daw_screen_device_track(s, d->id), DAW_AUTO_DEVICE,
+                          d->id, param, d->params[param]);
   }
   daw_screen_done(s);
   switch (moved) {
@@ -183,10 +183,20 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
     char st[96];
     const DAW_PLUGIN_STATUS ps =
         daw_screen_plugin_status(s, p->dev, st, sizeof st);
-    const int w = ctui_utf8_width(st);
-    if (w && w < p->w - 6) {
-      area_text(s, c, r0, c1 - w, st, w,
-                ps == DAW_PLUGIN_RUNNING ? &s->dim : &s->warn, 0);
+    /* running: " 5.3 ms ⧉ ┐" -- its own editor's mark, lit while shown
+     * (a click there, or e, toggles it) */
+    const int run = ps == DAW_PLUGIN_RUNNING && p->w > 10;
+    const int w = ctui_utf8_width(st), end = run ? c1 - 3 : c1;
+    if (w && w < p->w - 9) {
+      area_text(s, c, r0, end - w, st, w, run ? &s->dim : &s->warn, 0);
+    }
+    if (run) {
+      area_put(s, c, r0, c1 - 3, " ", &s->frame);
+      area_put(s, c, r0, c1 - 2, "⧉",
+               daw_plugins_editor_shown(p->dev, daw_engine_plan(s->e))
+                   ? &s->accent
+                   : &s->dim);
+      area_put(s, c, r0, c1 - 1, " ", &s->frame);
     }
   }
   /* a plugin with no knobs picked: where they come from */

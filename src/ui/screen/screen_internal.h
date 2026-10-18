@@ -410,6 +410,10 @@ int daw_screen_params_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                             int col, int rows, int cols);
 /* the plugin 'c' opens: the focused one, else the selected track's first */
 DAW_DEVICE *daw_screen_params_target(SCREEN *s);
+/* d's own editor shown or closed ('e', its panel's ⧉) */
+void daw_screen_plugin_editor(SCREEN *s, DAW_DEVICE *d);
+/* the helpers' news, the tick's: an editor's window closed */
+void daw_screen_plugin_events(SCREEN *s);
 /* d's plugin started again from its last state (crashed, hung: 'C', a
  * click on its panel's "crashed") */
 void daw_screen_plugin_restart(SCREEN *s, DAW_DEVICE *d);
@@ -632,6 +636,9 @@ void daw_screen_auto_arm(SCREEN *s);
 /* once a frame: a stretch written to ends after a pause or the
  * recording's end */
 void daw_screen_auto_tick(SCREEN *s);
+/* the track whose chain holds the device with id (in a rack too), NULL
+ * none (the master's) */
+DAW_TRACK *daw_screen_device_track(const SCREEN *s, uint32_t id);
 /* a learned controller moved d's parameter index (daw_ui_learned's) */
 void daw_screen_auto_learned(void *user, DAW_DEVICE *d, uint32_t index,
                              float v);

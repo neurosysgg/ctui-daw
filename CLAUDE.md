@@ -96,7 +96,11 @@ tools/fuzz/seeds/vstpreset/); a change
 to rendering also under AVX2 and clang (above); a change to the
 PipeWire driver `make test-pw` (a PipeWire of its own:
 never the desktop's -- `ctui-daw play` against the real one makes
-sound, and is the user's to run). A new device
+sound, and is the user's to run); a change to the plugins' editors
+(src/vst3/editor.c, the helper's main loop) `make test-x` (an X server
+of its own: never the desktop's display -- a plugin's window is opened
+by hand only under tools/x-private.sh, its config dirs scratch: LSP
+writes its settings on first open). A new device
 gets known-value assertions in c-µdsp for its DSP and a render test
 here; a new importer a golden or a round trip. A change to the screen
 gets `tools/screens.py` (its cases' dumps against HEAD's build: "same"

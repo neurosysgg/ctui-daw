@@ -66,6 +66,21 @@ or offline, and a command line:
   it off, ← → move its value. Values are shown and typed in the
   plugin's own words ("-6.0 dB", "On"), asked over its socket once a
   value.
+- **A plugin's own editor** (d6d; `src/vst3/editor.c`): `e` on a
+  plugin's knob, or a click on the ⧉ at its panel's top edge (lit while
+  it's shown), opens the plugin's own window -- an X11 one of its
+  helper's, through XWayland (the only kind the plugins here draw into),
+  floated at the plugin's size (fixed size hints: ctui-wm's WM and sway
+  float such a window), resized when the plugin resizes itself; `e`
+  again or the window's close button closes it. The helper serves the
+  plugin's GUI run loop (VST3's IRunLoop: its fds and timers) beside the
+  DAW's requests, and keeps its controller told what the DAW sends the
+  processor, so the editor shows the DAW's knob moves and automation.
+  What's moved in the editor comes back as the knob would have: the
+  model, an undo step a gesture, the automation recorded while armed;
+  a preset the plugin loads itself is read back into the model (one
+  undo step). `ctui-daw plugins --editor NAME [SECONDS]` opens one on
+  its own (what its helper tells printed).
 - **A plugin's state** (d6c3; `src/io/plugins.c`): saved with the
   project (its bytes in NAME/plugins/, a file named by them; files no
   longer named go at the next save) and inline in a preset, set back
@@ -493,6 +508,10 @@ make SAN=1 test                  # ASan + UBSan (build-san/; tools/lsan.supp)
 make TSAN=1 test                 # ThreadSanitizer (build-tsan/)
 make test-pw                     # the PipeWire driver's cases, on a PipeWire
                                  # of their own (tools/pw-private.sh)
+make test-x                      # the plugins' editors, on an X server of
+                                 # their own (tools/x-private.sh: river with
+                                 # ctui-wm's WM if ../ctui-wm is built, else
+                                 # sway; headless)
 make BUILD=build-v3 ARCH=-march=x86-64-v3 test   # the vector paths at AVX2
 make UDSP_DIR=../c-µdsp test     # against the c-µdsp checkout
 make boundary                    # src/engine/ includes no I/O, no ctui;
@@ -591,7 +610,8 @@ tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens),
               vst3/plugin.c (the suites' VST3: a gain, a sine; its
               crashing and hanging builds)
 tools/        screens.c / screens.py (the screens on ctui's pty harness),
-              utrk_golden.py, pw-private.sh (+ .conf), lsan.supp, fuzz/
+              utrk_golden.py, pw-private.sh (+ .conf), x-private.sh,
+              lsan.supp, fuzz/
               (libFuzzer on the SFZ parser, make fuzz-sfz, on the
               .dawproject import, make fuzz-dawproject, and on the
               .vstpreset reader, make fuzz-vstpreset)

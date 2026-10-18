@@ -8,6 +8,8 @@
 
 #include "screen_internal.h"
 
+#include "io/vst3proto.h" /* the helpers' events' kinds */
+
 #define BOX_W 72
 #define MARK_W 2 /* "● " */
 #define BAR_W 10
@@ -51,6 +53,76 @@ void daw_screen_plugin_restart(SCREEN *s, DAW_DEVICE *d) {
            daw_device_title(d, title, sizeof title), daw_plugins_error(0));
 }
 
+void daw_screen_plugin_editor(SCREEN *s, DAW_DEVICE *d) {
+  char title[300], name[400], err[256];
+  if (!d || !d->type->plugin) {
+    snprintf(s->msg, sizeof s->msg, "No plugin here.");
+    return;
+  }
+  const DAW_PLAN *pl = daw_engine_plan(s->e);
+  const int show = !daw_plugins_editor_shown(d, pl);
+  daw_device_title(d, title, sizeof title);
+  const DAW_TRACK *t = daw_screen_track(s);
+  snprintf(name, sizeof name, "%s%s%s", title, t ? " - " : "",
+           t ? t->name : "");
+  if (!daw_plugins_editor(d, pl, show, name, err, sizeof err)) {
+    snprintf(s->msg, sizeof s->msg, "%.200s: no editor: %.300s", title, err);
+  } else if (show) {
+    snprintf(s->msg, sizeof s->msg, "%.200s's editor open (e closes it).",
+             title);
+  }
+}
+
+/* a preset the plugin loaded itself: its values into the model, an undo
+ * step (its hidden state isn't: an undo sends the values back alone) */
+static void plugin_reread(SCREEN *s, DAW_DEVICE *d) {
+  daw_edit_begin(s->h, "Plugin preset", 0);
+  daw_edit_touch_params(s->h, d);
+  if (!daw_plugins_reread(d, daw_engine_plan(s->e))) {
+    daw_edit_cancel(s->h);
+    return;
+  }
+  daw_screen_done(s);
+}
+
+static void plugin_event(void *user, uint32_t device,
+                         const DAW_VST3_EVENT *ev) {
+  SCREEN *s = user;
+  DAW_DEVICE *d = daw_project_device(s->p, device);
+  char title[300];
+  uint32_t index;
+  float plain;
+  if (!d) {
+    return;
+  }
+  switch (ev->kind) {
+  case DAW_VST3_EV_CLOSED:
+    snprintf(s->msg, sizeof s->msg, "%.200s's editor closed.",
+             daw_device_title(d, title, sizeof title));
+    break;
+  case DAW_VST3_EV_BEGIN: /* a gesture in its editor: one undo step */
+  case DAW_VST3_EV_END:
+    s->gesture++;
+    break;
+  case DAW_VST3_EV_PERFORM: /* as a knob turned: the model, the lane, undo */
+    if (daw_plugins_param(d, ev->id, ev->value, &index, &plain)) {
+      daw_screen_device_param(s, d, index, plain);
+    }
+    break;
+  case DAW_VST3_EV_RESTART:
+    if (ev->id & (1u << 2)) { /* kParamValuesChanged */
+      plugin_reread(s, d);
+    }
+    break;
+  default:
+    break;
+  }
+}
+
+void daw_screen_plugin_events(SCREEN *s) {
+  daw_plugins_events(daw_engine_plan(s->e), plugin_event, s);
+}
+
 DAW_PLUGIN_STATUS daw_screen_plugin_status(SCREEN *s, const DAW_DEVICE *d,
                                            char *buf, size_t cap) {
   uint32_t lat;
@@ -62,7 +134,7 @@ DAW_PLUGIN_STATUS daw_screen_plugin_status(SCREEN *s, const DAW_DEVICE *d,
   } else if (st == DAW_PLUGIN_FAILED) {
     snprintf(buf, cap, " ✕ didn't load · C retries ");
   } else if (st == DAW_PLUGIN_RUNNING && lat) {
-    snprintf(buf, cap, " %.1f ms ", lat * 1000.0 / s->p->rate);
+    snprintf(buf, cap, " %.1f ms", lat * 1000.0 / s->p->rate);
   }
   return st;
 }

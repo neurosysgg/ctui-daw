@@ -29,6 +29,13 @@
  *   block, once), and "MIDI CC 7", the parameter its IMidiMapping gives
  *   CC 7 on every channel, as JUCE's plugins have 2080 of.
  *
+ * The gain's controller has an editor (d6d): an X11 view drawing
+ * nothing that, attached, asks its frame for the run loop, ticks a timer
+ * on it and resizes itself to 320 x 200 (its first size 200 x 100);
+ * ticking, it moves its Gain as a hand would (tick 5), resizes itself
+ * to 360 x 240 (10) and loads a "preset" (15: the values changed);
+ * what a host's window, run loop and resizeView are tested with.
+ *
  * DAW_TEST_PLUGIN_CRASH / _HANG build a variant whose component aborts /
  * hangs in initialize(): what a scan must survive. */
 
@@ -630,7 +637,192 @@ static Steinberg_tresult ec_handler(void *s,
   return Steinberg_kResultOk;
 }
 
+/* --- the gain's editor ---------------------------------------------------- */
+
+typedef struct {
+  struct Steinberg_IPlugView view;
+  struct Steinberg_Linux_ITimerHandler timer;
+  uint32_t refs;
+  GAINCTL *ctl;
+  struct Steinberg_IPlugFrame *frame;
+  struct Steinberg_Linux_IRunLoop *loop;
+  int w, h, ticks;
+} VIEW;
+
+static Steinberg_tresult view_qi(VIEW *v, const Steinberg_TUID iid,
+                                 void **obj) {
+  if (EQ(iid, Steinberg_FUnknown_iid) || EQ(iid, Steinberg_IPlugView_iid)) {
+    *obj = &v->view;
+  } else if (EQ(iid, Steinberg_Linux_ITimerHandler_iid)) {
+    *obj = &v->timer;
+  } else {
+    *obj = NULL;
+    return Steinberg_kNoInterface;
+  }
+  v->refs++;
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_uint32 view_release(VIEW *v) {
+  if (--v->refs) {
+    return v->refs;
+  }
+  ctl_release(v->ctl);
+  free(v);
+  return 0;
+}
+
+static Steinberg_tresult pv_qi(void *s, const Steinberg_TUID iid, void **o) {
+  return view_qi(SELF(VIEW, view, s), iid, o);
+}
+static Steinberg_uint32 pv_ref(void *s) { return ++SELF(VIEW, view, s)->refs; }
+static Steinberg_uint32 pv_rel(void *s) {
+  return view_release(SELF(VIEW, view, s));
+}
+
+static Steinberg_tresult pv_platform(void *s, Steinberg_FIDString type) {
+  (void)s;
+  return type && !strcmp(type, Steinberg_kPlatformTypeX11EmbedWindowID)
+             ? Steinberg_kResultOk
+             : Steinberg_kResultFalse;
+}
+
+static Steinberg_tresult pv_attached(void *s, void *parent,
+                                     Steinberg_FIDString type) {
+  VIEW *v = SELF(VIEW, view, s);
+  if (!parent || pv_platform(s, type) != Steinberg_kResultOk || !v->frame) {
+    return Steinberg_kResultFalse;
+  }
+  void *loop = NULL;
+  if (v->frame->lpVtbl->queryInterface(v->frame, Steinberg_Linux_IRunLoop_iid,
+                                       &loop) == Steinberg_kResultOk) {
+    v->loop = loop;
+    v->loop->lpVtbl->registerTimer(v->loop, &v->timer, 20);
+  }
+  struct Steinberg_ViewRect r = {0, 0, 320, 200};
+  return v->frame->lpVtbl->resizeView(v->frame, &v->view, &r);
+}
+
+static Steinberg_tresult pv_removed(void *s) {
+  VIEW *v = SELF(VIEW, view, s);
+  if (v->loop) {
+    v->loop->lpVtbl->unregisterTimer(v->loop, &v->timer);
+    v->loop->lpVtbl->release(v->loop);
+    v->loop = NULL;
+  }
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_tresult pv_wheel(void *s, float d) {
+  (void)s;
+  (void)d;
+  return Steinberg_kResultFalse;
+}
+
+static Steinberg_tresult pv_key(void *s, Steinberg_char16 k, Steinberg_int16 c,
+                                Steinberg_int16 m) {
+  (void)s;
+  (void)k;
+  (void)c;
+  (void)m;
+  return Steinberg_kResultFalse;
+}
+
+static Steinberg_tresult pv_size(void *s, struct Steinberg_ViewRect *r) {
+  VIEW *v = SELF(VIEW, view, s);
+  *r = (struct Steinberg_ViewRect){0, 0, v->w, v->h};
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_tresult pv_on_size(void *s, struct Steinberg_ViewRect *r) {
+  VIEW *v = SELF(VIEW, view, s);
+  v->w = r->right - r->left;
+  v->h = r->bottom - r->top;
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_tresult pv_focus(void *s, Steinberg_TBool on) {
+  (void)s;
+  (void)on;
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_tresult pv_frame(void *s, struct Steinberg_IPlugFrame *f) {
+  SELF(VIEW, view, s)->frame = f;
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_tresult pv_no(void *s) {
+  (void)s;
+  return Steinberg_kResultFalse;
+}
+
+static Steinberg_tresult pv_constrain(void *s, struct Steinberg_ViewRect *r) {
+  (void)s;
+  (void)r;
+  return Steinberg_kResultOk;
+}
+
+static struct Steinberg_IPlugViewVtbl view_vt = {
+    pv_qi,      pv_ref,   pv_rel,   pv_platform, pv_attached,
+    pv_removed, pv_wheel, pv_key,   pv_key,      pv_size,
+    pv_on_size, pv_focus, pv_frame, pv_no,       pv_constrain};
+
+static Steinberg_tresult tm_qi(void *s, const Steinberg_TUID iid, void **o) {
+  return view_qi(SELF(VIEW, timer, s), iid, o);
+}
+static Steinberg_uint32 tm_ref(void *s) { return ++SELF(VIEW, timer, s)->refs; }
+static Steinberg_uint32 tm_rel(void *s) {
+  return view_release(SELF(VIEW, timer, s));
+}
+
+/* a while after it's shown: a hand on its Gain (a gesture: begun, two
+ * steps, ended), it resizes itself (a plugin's zoom), then a preset of
+ * its own loaded (Gain at 0.1: the values changed) */
+static void tm_tick(void *s) {
+  VIEW *v = SELF(VIEW, timer, s);
+  struct Steinberg_Vst_IComponentHandler *h = v->ctl->handler;
+  ++v->ticks;
+  if (v->ticks == 5 && h) {
+    h->lpVtbl->beginEdit(h, P_GAIN);
+    v->ctl->value[P_GAIN] = 0.3;
+    h->lpVtbl->performEdit(h, P_GAIN, 0.3);
+    v->ctl->value[P_GAIN] = 0.35;
+    h->lpVtbl->performEdit(h, P_GAIN, 0.35);
+    h->lpVtbl->endEdit(h, P_GAIN);
+  }
+  if (v->ticks == 10 && v->frame) {
+    struct Steinberg_ViewRect r = {0, 0, 360, 240};
+    v->frame->lpVtbl->resizeView(v->frame, &v->view, &r);
+  }
+  if (v->ticks == 15 && h) {
+    v->ctl->value[P_GAIN] = 0.1;
+    h->lpVtbl->restartComponent(h,
+                                Steinberg_Vst_RestartFlags_kParamValuesChanged);
+  }
+}
+
+static struct Steinberg_Linux_ITimerHandlerVtbl timer_vt = {tm_qi, tm_ref,
+                                                            tm_rel, tm_tick};
+
 static struct Steinberg_IPlugView *ec_view(void *s, Steinberg_FIDString n) {
+  GAINCTL *c = SELF(GAINCTL, ctl, s);
+  VIEW *v = n && !strcmp(n, "editor") ? calloc(1, sizeof(*v)) : NULL;
+  if (!v) {
+    return NULL;
+  }
+  v->view.lpVtbl = &view_vt;
+  v->timer.lpVtbl = &timer_vt;
+  v->refs = 1;
+  v->ctl = c;
+  c->refs++;
+  v->w = 200;
+  v->h = 100;
+  return &v->view;
+}
+
+/* the sine has no editor */
+static struct Steinberg_IPlugView *no_view(void *s, Steinberg_FIDString n) {
   (void)s;
   (void)n;
   return NULL;
@@ -953,7 +1145,7 @@ static Steinberg_tresult se_init(void *s, struct Steinberg_FUnknown *ctx) {
 static struct Steinberg_Vst_IEditControllerVtbl sine_ctl_vt = {
     se_qi,    se_ref,   se_rel,   se_init, ok0,          ec_state,
     ec_state, ec_state, se_count, se_info, se_to_string, se_from_string,
-    same,     same,     se_get,   se_set,  se_handler,   ec_view,
+    same,     same,     se_get,   se_set,  se_handler,   no_view,
 };
 
 static Steinberg_tresult sm_qi(void *s, const Steinberg_TUID iid, void **o) {

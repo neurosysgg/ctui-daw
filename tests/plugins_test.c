@@ -531,6 +531,44 @@ static void test_dawproject(void) {
   daw_project_free(p);
 }
 
+/* d6d: an editor's edit by the plugin's id as a knob's value; the values
+ * read back after a preset of the plugin's own */
+static void test_edits(void) {
+  if (!daw_device_type(GAIN)) {
+    return;
+  }
+  DAW_HOST host = {0};
+  daw_plugins_bridge(&host, 1);
+  DAW_PLAN *pl;
+  DAW_DEVICE *d;
+  DAW_PROJECT *p = gain_project(&host, &pl, &d);
+  uint32_t index = 99;
+  float plain = -1;
+  DAW_TEST_ASSERT(daw_plugins_param(d, 0, 0.35, &index, &plain) && index == 0 &&
+                      fabsf(plain - 0.35f) < 1e-6f,
+                  "the plugin's Gain at 0.35: knob 0 at 0.35");
+  DAW_TEST_ASSERT(daw_plugins_param(d, 1, 0.9, &index, &plain) && index == 1 &&
+                      plain == 1.0f,
+                  "a switch's normalized value as its step");
+  DAW_TEST_ASSERT(!daw_plugins_param(d, 777, 0.5, &index, &plain),
+                  "an id it hasn't: none");
+  /* the plugin's value moved under the model (the DAW's change in a
+   * block, as a preset would): read back */
+  void *st = (void *)daw_plan_state(pl, d->id);
+  static float io[512 * 2];
+  DAW_PARAM_AT pa = {0, 0, 0.7f};
+  DAW_PROCESS pr = {io, 512, NULL, 0, &pa, 1, NULL, NULL, 0, NULL, 0};
+  DAW_TRANSPORT tr = {48000, 1, 0, 0.0, 120.0, 4, 0, 0, 0, 0};
+  pr.transport = &tr;
+  d->type->process(st, &pr);
+  d->params[0] = 0.2f;
+  DAW_TEST_ASSERT(daw_plugins_reread(d, pl) &&
+                      fabsf(d->params[0] - 0.7f) < 1e-6f,
+                  "its values read back into the model (%g)", d->params[0]);
+  daw_plan_free(pl);
+  daw_project_free(p);
+}
+
 int main(void) {
   if (!mkdtemp(dir)) {
     return 1;
@@ -545,6 +583,7 @@ int main(void) {
   test_vstpreset();
   test_resolve();
   test_dawproject();
+  test_edits();
   daw_plugins_fini();
   char cmd[600];
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);

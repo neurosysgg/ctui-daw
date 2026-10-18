@@ -2,6 +2,9 @@
 
 #include "hosting.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
@@ -18,11 +21,24 @@
 #include <xmmintrin.h>
 #endif
 
+#include "editor.h"
 #include "engine/bridge.h"
 #include "io/futex.h"
 #include "io/vst3proto.h"
 #include "lists.h"
 #include "module.h"
+
+/* a parameter's latest value for the controller (d6d): the processor's
+ * changes, as the process thread saw them, handed to the controller on
+ * the main thread -- so the editor shows what the DAW set. Open
+ * addressing by id + 1, made before processing starts */
+typedef struct {
+  uint32_t key; /* id + 1, 0 empty */
+  _Atomic uint64_t bits;
+  _Atomic uint32_t dirty;
+} SYNC;
+
+#define EDIT_TICK_MS 30 /* the controller told what changed, an editor open */
 
 typedef struct {
   DAW_BRIDGE_SHM *shm;
@@ -34,9 +50,166 @@ typedef struct {
   float *out_ptr[DAW_MAX_BUSES][DAW_BRIDGE_CHANNELS];
   struct Steinberg_Vst_ProcessContext ctx;
   int32_t n_in, n_out; /* the plugin's audio buses (all are activated) */
+  SYNC *sync;
+  uint32_t n_sync; /* a power of two */
+  DAW_VST3_EDITOR *editor;
 } HOST;
 
-/* --- the component handler: edits from the controller (d6d's) ----------- */
+/* --- the controller kept up ----------------------------------------------- */
+
+static int in_gesture(uint32_t id); /* the controller's edits' (below) */
+
+static SYNC *sync_find(const HOST *h, uint32_t id) {
+  const uint32_t mask = h->n_sync - 1;
+  for (uint32_t i = (id * 2654435761u) & mask, n = 0;
+       h->n_sync && n < h->n_sync; i = (i + 1) & mask, n++) {
+    if (h->sync[i].key == id + 1) {
+      return &h->sync[i];
+    }
+    if (!h->sync[i].key) {
+      return NULL;
+    }
+  }
+  return NULL;
+}
+
+/* the controller's parameters as slots (none: no controller) */
+static int sync_init(HOST *h) {
+  struct Steinberg_Vst_IEditController *c = h->in.ctl;
+  int32_t n = c ? c->lpVtbl->getParameterCount(c) : 0;
+  uint32_t cap = 16;
+  while (n > 0 && cap < (uint32_t)n * 2) {
+    cap *= 2;
+  }
+  h->sync = calloc(cap, sizeof(*h->sync));
+  if (!h->sync) {
+    return 0;
+  }
+  h->n_sync = cap;
+  for (int32_t i = 0; i < n; i++) {
+    struct Steinberg_Vst_ParameterInfo pi;
+    memset(&pi, 0, sizeof pi);
+    if (c->lpVtbl->getParameterInfo(c, i, &pi) != Steinberg_kResultOk ||
+        sync_find(h, pi.id)) {
+      continue;
+    }
+    for (uint32_t k = (pi.id * 2654435761u) & (cap - 1);;
+         k = (k + 1) & (cap - 1)) {
+      if (!h->sync[k].key) {
+        h->sync[k].key = pi.id + 1;
+        break;
+      }
+    }
+  }
+  return 1;
+}
+
+/* the process thread's: a value seen (no lock, no syscall) */
+static void sync_put(HOST *h, uint32_t id, double v) {
+  SYNC *s = sync_find(h, id);
+  if (s) {
+    uint64_t bits;
+    memcpy(&bits, &v, sizeof bits);
+    atomic_store_explicit(&s->bits, bits, memory_order_relaxed);
+    atomic_store_explicit(&s->dirty, 1, memory_order_release);
+  }
+}
+
+/* the main thread's: what changed since, told to the controller */
+static void sync_controller(HOST *h) {
+  struct Steinberg_Vst_IEditController *c = h->in.ctl;
+  for (uint32_t i = 0; c && i < h->n_sync; i++) {
+    SYNC *s = &h->sync[i];
+    if (s->key &&
+        atomic_exchange_explicit(&s->dirty, 0, memory_order_acquire) &&
+        !in_gesture(s->key - 1)) {
+      uint64_t bits = atomic_load_explicit(&s->bits, memory_order_relaxed);
+      double v;
+      memcpy(&v, &bits, sizeof v);
+      c->lpVtbl->setParamNormalized(c, s->key - 1, v);
+    }
+  }
+}
+
+/* --- the component handler: edits from the controller (d6d) ------------- */
+
+/* what the controller reported, for the main loop to tell the DAW: a
+ * plugin may report from a thread of its own, so a queue under a lock,
+ * a pipe waking the loop. One instance a process: the handler's state
+ * is the process's */
+typedef struct {
+  uint32_t kind, id;
+  double value;
+} EDIT;
+
+#define EDITS 1024
+#define GESTURES 64
+
+static struct {
+  pthread_mutex_t lock;
+  EDIT q[EDITS];
+  uint32_t n;
+  int wake[2]; /* the pipe: written past an edit, read by the loop */
+  /* the parameters in a gesture now (the main loop's): their values not
+   * echoed back to the controller meanwhile, as they'd lag the hand */
+  uint32_t gesture[GESTURES];
+  uint32_t n_gesture;
+} edits = {.lock = PTHREAD_MUTEX_INITIALIZER, .wake = {-1, -1}};
+
+static void edit(uint32_t kind, uint32_t id, double v) {
+  pthread_mutex_lock(&edits.lock);
+  if (kind == DAW_VST3_EV_PERFORM && edits.n &&
+      edits.q[edits.n - 1].kind == kind && edits.q[edits.n - 1].id == id) {
+    edits.q[edits.n - 1].value = v; /* a drag's steps: the latest */
+  } else if (edits.n < EDITS) {
+    edits.q[edits.n++] = (EDIT){kind, id, v};
+  }
+  pthread_mutex_unlock(&edits.lock);
+  if (edits.wake[1] >= 0) {
+    ssize_t r = write(edits.wake[1], "", 1); /* full: already woken */
+    (void)r;
+  }
+}
+
+static int in_gesture(uint32_t id) {
+  for (uint32_t i = 0; i < edits.n_gesture; i++) {
+    if (edits.gesture[i] == id) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* the main loop's: what came told to the DAW, the gestures kept */
+static void edits_flush(int fd) {
+  char buf[256];
+  while (read(edits.wake[0], buf, sizeof buf) > 0) {
+  }
+  EDIT q[EDITS];
+  pthread_mutex_lock(&edits.lock);
+  uint32_t n = edits.n;
+  memcpy(q, edits.q, n * sizeof(*q));
+  edits.n = 0;
+  pthread_mutex_unlock(&edits.lock);
+  for (uint32_t i = 0; i < n; i++) {
+    uint8_t m[12];
+    memcpy(m, &q[i].id, 4);
+    memcpy(m + 4, &q[i].value, 8);
+    daw_vst3_send(fd, q[i].kind, m, q[i].kind == DAW_VST3_EV_PERFORM ? 12 : 4,
+                  NULL, 0);
+    if (q[i].kind == DAW_VST3_EV_BEGIN && !in_gesture(q[i].id) &&
+        edits.n_gesture < GESTURES) {
+      edits.gesture[edits.n_gesture++] = q[i].id;
+    } else if (q[i].kind == DAW_VST3_EV_END) {
+      for (uint32_t k = 0; k < edits.n_gesture; k++) {
+        if (edits.gesture[k] == q[i].id) {
+          edits.gesture[k] = edits.gesture[--edits.n_gesture];
+          break;
+        }
+      }
+    }
+  }
+}
 
 static Steinberg_tresult h_qi(void *self, const Steinberg_TUID iid,
                               void **obj) {
@@ -54,28 +227,33 @@ static Steinberg_uint32 h_ref(void *self) {
   return 1;
 }
 
-static Steinberg_tresult h_edit(void *self, Steinberg_Vst_ParamID id) {
+static Steinberg_tresult h_begin(void *self, Steinberg_Vst_ParamID id) {
   (void)self;
-  (void)id;
+  edit(DAW_VST3_EV_BEGIN, id, 0);
   return Steinberg_kResultOk;
 }
 
 static Steinberg_tresult h_perform(void *self, Steinberg_Vst_ParamID id,
                                    Steinberg_Vst_ParamValue v) {
   (void)self;
-  (void)id;
-  (void)v;
+  edit(DAW_VST3_EV_PERFORM, id, v < 0 ? 0 : v > 1 ? 1 : v);
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_tresult h_end(void *self, Steinberg_Vst_ParamID id) {
+  (void)self;
+  edit(DAW_VST3_EV_END, id, 0);
   return Steinberg_kResultOk;
 }
 
 static Steinberg_tresult h_restart(void *self, Steinberg_int32 flags) {
   (void)self;
-  (void)flags;
+  edit(DAW_VST3_EV_RESTART, (uint32_t)flags, 0);
   return Steinberg_kResultOk;
 }
 
 static struct Steinberg_Vst_IComponentHandlerVtbl handler_vt = {
-    h_qi, h_ref, h_ref, h_edit, h_perform, h_edit, h_restart,
+    h_qi, h_ref, h_ref, h_begin, h_perform, h_end, h_restart,
 };
 static struct Steinberg_Vst_IComponentHandler handler = {&handler_vt};
 
@@ -282,6 +460,19 @@ static void process(HOST *h) {
   for (int32_t i = 0; i < h->n_out; i++) {
     s->out_silence[i] = h->outs[i].silenceFlags;
   }
+  /* what the controller hasn't seen: the DAW's changes, the processor's
+   * own (each queue's last point) */
+  const uint32_t nc =
+      s->n_changes <= DAW_BRIDGE_CHANGES ? s->n_changes : DAW_BRIDGE_CHANGES;
+  for (uint32_t i = 0; i < nc; i++) {
+    sync_put(h, s->changes[i].id, s->changes[i].value);
+  }
+  for (int32_t q = 0; q < h->out_changes.n; q++) {
+    const DAW_VST3_QUEUE *o = &h->out_changes.q[q];
+    if (o->n > 0) {
+      sync_put(h, o->id, o->value[o->n - 1]);
+    }
+  }
 }
 
 static void *process_thread(void *arg) {
@@ -421,12 +612,36 @@ static void parse(HOST *h, int fd, const uint8_t *d, uint32_t len) {
   daw_vst3_send(fd, DAW_VST3_REPLY, &v, ok ? sizeof v : 0, NULL, 0);
 }
 
-static void serve(HOST *h, int fd) {
-  uint32_t kind, len;
-  void *data;
-  while (atomic_load_explicit(&h->shm->state, memory_order_acquire) !=
-             DAW_BRIDGE_QUIT &&
-         daw_vst3_recv(fd, &kind, &data, &len, -1)) {
+/* the editor shown (u32 1, the title) or closed (u32 0) */
+static void editor(HOST *h, int fd, const uint8_t *d, uint32_t len) {
+  uint32_t open = 0;
+  char err[256] = "";
+  if (len >= 4) {
+    memcpy(&open, d, 4);
+  }
+  if (open && !h->editor) {
+    sync_controller(h); /* it opens on the values the DAW set */
+    h->editor = daw_vst3_editor_open(
+        h->in.ctl, len > 4 ? (const char *)d + 4 : "ctui-daw", err, sizeof err);
+  } else if (!open && h->editor) {
+    daw_vst3_editor_close(h->editor);
+    h->editor = NULL;
+  }
+  uint32_t r[4] = {open ? h->editor != NULL : 1, 0, 0, 0};
+  if (h->editor) {
+    int w, ht;
+    daw_vst3_editor_size(h->editor, &w, &ht);
+    r[1] = (uint32_t)w;
+    r[2] = (uint32_t)ht;
+    r[3] = daw_vst3_editor_window(h->editor);
+  }
+  daw_vst3_send(fd, DAW_VST3_REPLY, r, sizeof r, err, (uint32_t)strlen(err));
+}
+
+/* one request answered */
+static void request(HOST *h, int fd, uint32_t kind, void *data, uint32_t len) {
+  sync_controller(h); /* its values the processor's, before it's asked */
+  {
     if (kind == DAW_VST3_GET_STATE) {
       get_state(h, fd);
     } else if (kind == DAW_VST3_GET_PARAMS) {
@@ -438,12 +653,54 @@ static void serve(HOST *h, int fd) {
     } else if (kind == DAW_VST3_SET_STATE) {
       uint32_t ok = (uint32_t)set_state(h, data, len);
       daw_vst3_send(fd, DAW_VST3_REPLY, &ok, sizeof ok, NULL, 0);
+    } else if (kind == DAW_VST3_SHOW_EDITOR) {
+      editor(h, fd, data, len);
     } else {
       uint32_t no = 0;
       daw_vst3_send(fd, DAW_VST3_REPLY, &no, sizeof no, NULL, 0);
     }
-    free(data);
   }
+}
+
+/* the main loop: the DAW's requests, and with an editor open its window,
+ * the plugin's fds and timers, the controller kept up every tick -- until
+ * QUIT or the socket closes */
+static void serve(HOST *h, int fd) {
+  struct pollfd p[2 + 31];
+  while (atomic_load_explicit(&h->shm->state, memory_order_acquire) !=
+         DAW_BRIDGE_QUIT) {
+    int n = 2, timeout = -1;
+    p[0] = (struct pollfd){fd, POLLIN, 0};
+    p[1] = (struct pollfd){edits.wake[0], POLLIN, 0};
+    if (h->editor) {
+      timeout = EDIT_TICK_MS;
+      n += daw_vst3_editor_poll(h->editor, p + 2, 31, &timeout);
+    }
+    if (poll(p, (nfds_t)n, timeout) < 0 && errno != EINTR) {
+      break;
+    }
+    edits_flush(fd);
+    if (h->editor) {
+      sync_controller(h);
+      if (!daw_vst3_editor_dispatch(h->editor, p + 2, n - 2)) {
+        daw_vst3_editor_close(h->editor);
+        h->editor = NULL;
+        daw_vst3_send(fd, DAW_VST3_EV_CLOSED, NULL, 0, NULL, 0);
+      }
+      edits_flush(fd); /* what its timers and fds reported */
+    }
+    if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+      uint32_t kind, len;
+      void *data;
+      if (!daw_vst3_recv(fd, &kind, &data, &len, -1)) {
+        break;
+      }
+      request(h, fd, kind, data, len);
+      free(data);
+    }
+  }
+  daw_vst3_editor_close(h->editor);
+  h->editor = NULL;
 }
 
 int daw_vst3_host_main(const char *bundle, const char *cid, int shm_fd,
@@ -489,7 +746,8 @@ int daw_vst3_host_main(const char *bundle, const char *cid, int shm_fd,
     daw_vst3_module_close(&m);
     return 1;
   }
-  int ok = daw_vst3_events_init(&h.events, DAW_BRIDGE_NOTES) &&
+  int ok = pipe2(edits.wake, O_CLOEXEC | O_NONBLOCK) == 0 && sync_init(&h) &&
+           daw_vst3_events_init(&h.events, DAW_BRIDGE_NOTES) &&
            daw_vst3_events_init(&h.out_events, 1024) &&
            daw_vst3_changes_init(&h.changes, DAW_BRIDGE_CHANGES, 64) &&
            daw_vst3_changes_init(&h.out_changes, 256, 64);
@@ -520,5 +778,6 @@ int daw_vst3_host_main(const char *bundle, const char *cid, int shm_fd,
   daw_vst3_events_free(&h.out_events);
   daw_vst3_changes_free(&h.changes);
   daw_vst3_changes_free(&h.out_changes);
+  free(h.sync);
   return 0;
 }

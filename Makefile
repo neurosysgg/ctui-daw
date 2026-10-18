@@ -88,11 +88,11 @@ ctui-daw: $(BUILD)/obj/src/main.o $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
 
 ctui-daw-vst3: $(HELPER_OBJ) $(CTUI_LIB)
-	$(CC) $(CFLAGS) -o $@ $^ -ldl -pthread
+	$(CC) $(CFLAGS) -o $@ $^ -ldl -lxcb -pthread
 # the suites' own, built as theirs (SAN, TSAN)
 $(BUILD)/bin/ctui-daw-vst3: $(HELPER_OBJ) $(CTUI_LIB)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $^ -ldl -pthread
+	$(CC) $(CFLAGS) -o $@ $^ -ldl -lxcb -pthread
 
 $(BUILD)/obj/src/vst3/%.o: src/vst3/%.c
 	@mkdir -p $(dir $@)
@@ -169,7 +169,7 @@ $(VST3_SUITES): $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c \
 	$(CC) $(CFLAGS) $(VST3_CFLAGS) -Itests -DVST3_TEST='"../$(VST3_TEST)"' \
 	  -DVST3_HELPER='"../$(BUILD)/bin/ctui-daw-vst3"' -o $@ $< \
 	  tests/rt_guard.c $(LIB_OBJ) $(VST3_OBJ) $(UDSP_OBJ) $(CTUI_LIB) \
-	  $(RT_WRAP) $(LIBS) -ldl
+	  $(RT_WRAP) $(LIBS) -ldl -lxcb
 
 # its zips are made with ctui's deflate (tests/zip_write.h)
 $(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test: \
@@ -242,6 +242,10 @@ $(BUILD)/bin/screens: tools/screens.c $(HARNESS_SRC) $(CTUI_LIB)
 	$(CC) -std=c11 -Wall -Wextra -O2 -g -I$(CTUI_DIR)/tools -I$(CTUI_DIR)/src \
 	  -o $@ tools/screens.c $(HARNESS_SRC) $(CTUI_LIB) -lm
 screens: $(BUILD)/bin/screens
+
+# the plugins' editors, on an X server of the suites' own
+test-x: $(addprefix $(BUILD)/test/,$(TESTS))
+	tools/x-private.sh $(MAKE) test T=bridge
 
 # the PipeWire cases, against a PipeWire of the test's own
 test-pw: $(addprefix $(BUILD)/test/,$(TESTS))

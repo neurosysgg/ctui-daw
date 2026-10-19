@@ -90,8 +90,10 @@ the plan, mute / solo / sends / chains / selector as gliding gains),
 d9b compensation (OP_DELAY where paths meet, events shifted, the
 total), d9c latency changing live and shown, d9d freeze / flatten /
 bounce (the user's GUI thoughts talked through before d9d is
-built). Next: d9d -- the user's look for freeze / bounce talked
-through first.
+built). d9d's look settled with the user (ctui-wm's notes/daw.md
+"d9d: the look": Ableton's menus, tint + lock + ❄, a cancellable
+progress box, bounce under the original, the tail shown and settable).
+Next: d9e freeze / unfreeze, then d9f flatten and bounce.
 
 ## Open
 

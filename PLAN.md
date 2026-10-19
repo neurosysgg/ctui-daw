@@ -34,7 +34,7 @@ partials painted.
 
 ## State, refinements round 2 (session 30 = ctui-wm session 240)
 
-**Built, not committed**: right-click menus and double clicks across
+**Committed** (f9a2bd5): right-click menus and double clicks across
 the Arrangement, the Mixer, the devices and the roll, "+" for tracks
 and devices; the grid per view (adaptive widths or fixed, triplets,
 snap: ctrl+1 .. 5, drawn); the tempo and meter editable (the
@@ -44,8 +44,8 @@ velocity drag (HISTORY.md "Session 30").
 
 ## Next
 
-The user tries round 2; committed. Then tempo automation (the user's
-"later": a lane for the tempo, ramps), and d9's calls: what comes after
+The user's next idea (queued for session 31); tempo automation (the
+user's "later": a lane for the tempo, ramps), and d9's calls: what comes after
 the FM synth (ctui-wm's notes/daw.md).
 
 ## Open

@@ -80,6 +80,8 @@ refinements (ctui-wm's notes/daw.md "Refinements, round 2"):
   in the new signature import within a minute (fixed, its regression in
   dawproject_test), then 3 minutes clean (443k runs).
 
+The user tried it; committed (f9a2bd5).
+
 ## Session 29, later: d8d -- FM's panel pictures and its view
 
 d8c committed (a704e17). d8d (Operator's display, call 4):

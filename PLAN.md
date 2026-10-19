@@ -25,11 +25,17 @@ band-limited tables and FM operator (`wtab.c`) and Operator's envelope
 (`src/engine/fm.c`). **d8c committed** (a704e17): FM's filter and its
 envelope, the pitch envelope, a per-voice LFO, an eight-row matrix,
 factory presets (`presets/daw.fm/`, the browser's Factory place).
+**d8d built, not committed**: FM's panel draws the algorithm, each
+operator's wave and envelope in their groups (a type's `pictures`);
+FM's view (`src/ui/fmedit.c`, `src/ui/screen/fm_view.c`): the
+algorithm as boxes and lines, an operator (or the filter's / pitch
+envelope) picked in it, its envelope dragged by its corners, its 64
+partials painted.
 
 ## Next
 
-**d8d** -- the panel's groups, the FM view (the algorithm drawn, an
-operator's envelope and partials edited).
+The user tries d8d; committed, d8 is whole. Then d9's calls: what
+comes after the FM synth (ctui-wm's notes/daw.md).
 
 ## Open
 
@@ -39,7 +45,12 @@ operator's envelope and partials edited).
   some back, as Operator's does); the pitch envelope and the matrix at
   the control rate (32 frames); Operator's other filter types (ladder,
   morph, the 24 dB ones) not there; the LFO's own envelope (fade-in)
-  not there; factory presets only FM's.
+  not there; factory presets only FM's. The view (d8d): an envelope's
+  time dragged in steps of a column on its log scale (~1.5x a column
+  at 200 cells; the keys and the knobs finer); the loop modes not drawn
+  (named); the user wave amplitudes alone (a triangle made the user
+  wave loses its phases); the times drawn as the knobs say, not scaled
+  by Voice's time.
 
 - `.dawproject` warps (d7c's leftovers): played Re-Pitch whatever the
   source's algorithm (reported); warps in beats of content still placed

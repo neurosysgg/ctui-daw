@@ -74,7 +74,11 @@
  *            made points, one lowered, a segment bent, a point clicked
  *            in; a square from its key, undone; back to the devices
  *   fm       the starter project, FM on a new track (the picker's
- *            second): its panel; the algorithm stepped up, undone */
+ *            second): its panel, its pictures; the algorithm stepped up,
+ *            undone; its view (e): A's envelope, a corner dragged; B
+ *            clicked, its partials (the user wave made by an edit), the
+ *            next algorithm, the filter's envelope, a corner's time; back
+ *            to the panel */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -350,7 +354,17 @@ static const CTUI_HARNESS_STEP fm_steps[] = {
     /* the devices: the algorithm stepped up, undone */
     K(F6), K(CTUI_HK_UP), D, K("\x1a"), D,
     /* the last knob (back from the first): the matrix, the sources */
-    K(CTUI_HK_LEFT), D, BYE};
+    K(CTUI_HK_LEFT), D,
+    /* e on the first knob again: FM's view (d8d), A picked; its decay's
+     * corner dragged down and back (a lower sustain, a shorter decay) */
+    K(CTUI_HK_RIGHT), K("e"), D, DRAG(46, 26, 40, 31), D,
+    /* B clicked; its partials (Tab), the second raised: the sine made the
+     * user wave */
+    K("\x1b[<0;11;30M\x1b[<0;11;30m"), K(CTUI_HK_TAB), K(CTUI_HK_RIGHT),
+    K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), D,
+    /* the next algorithm; the filter's envelope (5), its decay's time up */
+    K(CTUI_HK_PGDN), K("5"), K(CTUI_HK_RIGHT), K("\x1b[1;2C"), K("\x1b[1;2C"),
+    D, K(CTUI_HK_ESC), D, BYE};
 
 static const CTUI_HARNESS_STEP modulation_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,

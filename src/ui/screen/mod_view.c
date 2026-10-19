@@ -89,7 +89,11 @@ void daw_screen_mod_views(SCREEN *s, CTUI_COMPOSITOR *c) {
   for (int i = 0; i < s->lo.n_panels; i++) {
     const DAW_UI_PANEL *p = &s->lo.panel[i];
     for (int k = 0; k < p->n_views; k++) {
-      view(s, c, i, k);
+      if (p->views[k].pic >= 0) {
+        daw_screen_picture(s, c, i, k);
+      } else {
+        view(s, c, i, k);
+      }
     }
     if (p->dev && p->dev->type->matrix) {
       for (int k = 0; k < p->mod_cols; k++) {
@@ -283,6 +287,8 @@ int daw_screen_mod_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     modulate(s, d, mx->sources[s->mdrag.v].src, s->lo.slot[slot].param);
   } else if (!s->mdrag.moved && daw_ui_lfo_has(d, s->mdrag.v)) {
     daw_screen_lfo_open(s, d, s->mdrag.v); /* a click: its editor */
+  } else if (!s->mdrag.moved && daw_ui_fm_source_target(d, s->mdrag.v) >= 0) {
+    daw_screen_fm_open(s, d, daw_ui_fm_source_target(d, s->mdrag.v), 0);
   } else if (!s->mdrag.moved) {
     snprintf(s->msg, sizeof s->msg,
              "Drag %s onto a knob to modulate it (right-click a knob: "
@@ -538,6 +544,10 @@ static void menu_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
   }
   if (it->act == DAW_SCREEN_ACT_LFO_BACK) {
     s->detail = DETAIL_DEVICES;
+    return;
+  }
+  if (it->act >= DAW_SCREEN_ACT_FM_ALGO && it->act <= DAW_SCREEN_ACT_FM_BACK) {
+    daw_screen_fm_act(s, it->act, it->arg);
     return;
   }
   const int slot = menu_slot(s);

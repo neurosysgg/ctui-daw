@@ -36,7 +36,7 @@
 #define DAW_UI_MOD_DST_W 9
 #define DAW_UI_MOD_AMT_X 22
 #define DAW_UI_MOD_AMT_W 10
-#define DAW_UI_VIEWS 4
+#define DAW_UI_VIEWS 16
 
 typedef struct {
   DAW_DEVICE *dev; /* NULL: the chain's mixer (mixer) */
@@ -60,9 +60,10 @@ typedef struct {
   } groups[DAW_UI_GROUPS];
   int n_groups;
   /* a matrix's sources drawn in their groups (a knob slot's cells each,
-   * the group's first): device.h's sources[v], where */
+   * the group's first): device.h's sources[v], where -- or (pic >= 0, v
+   * -1) the type's pictures[pic] */
   struct {
-    int v, row, col;
+    int v, pic, row, col;
   } views[DAW_UI_VIEWS];
   int n_views;
   /* its table: the heading's row, the first column's left, the columns */
@@ -160,6 +161,7 @@ typedef enum {
   DAW_UI_HIT_RETURN,     /* index: a drum rack's return, under its pads */
   DAW_UI_HIT_RETURN_PRE, /* index: the same, its Pre / Post at its end */
   DAW_UI_HIT_SOURCE,     /* index: a matrix's source view (sources[v]) */
+  DAW_UI_HIT_PICTURE,    /* index: the type's pictures[index] */
 } DAW_UI_HIT_KIND;
 
 typedef struct {

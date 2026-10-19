@@ -55,6 +55,16 @@ static int visible(const DAW_DEVICE *d) {
   return n;
 }
 
+/* the picture group g draws (its pictures[] index), -1 none */
+static int picture_of(const DAW_DEVICE *d, uint32_t g) {
+  for (uint32_t k = 0; k < d->type->n_pictures; k++) {
+    if (d->type->pictures[k].group == g) {
+      return (int)k;
+    }
+  }
+  return -1;
+}
+
 /* the matrix source group g stands for (its sources[] index), -1 none */
 static int source_of(const DAW_DEVICE *d, uint32_t g) {
   const DAW_MOD_MATRIX *m = d->type->matrix;
@@ -149,8 +159,10 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
         p->groups[p->n_groups++].col = col + (k / rows) * DAW_UI_SLOT_W;
       }
       const int v = source_of(d, group);
-      if (v >= 0 && p->n_views < DAW_UI_VIEWS) {
+      const int pic = v < 0 ? picture_of(d, group) : -1;
+      if ((v >= 0 || pic >= 0) && p->n_views < DAW_UI_VIEWS) {
         p->views[p->n_views].v = v;
+        p->views[p->n_views].pic = pic;
         p->views[p->n_views].row = row + (k % rows) * DAW_UI_SLOT_H;
         p->views[p->n_views++].col = col + (k / rows) * DAW_UI_SLOT_W;
         k++;
@@ -400,7 +412,9 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
     for (int v = 0; v < p->n_views; v++) {
       if (row >= p->views[v].row && row < p->views[v].row + DAW_UI_SLOT_H &&
           col >= p->views[v].col && col < p->views[v].col + DAW_UI_SLOT_W) {
-        return (DAW_UI_HIT){DAW_UI_HIT_SOURCE, i, p->views[v].v};
+        return p->views[v].pic >= 0
+                   ? (DAW_UI_HIT){DAW_UI_HIT_PICTURE, i, p->views[v].pic}
+                   : (DAW_UI_HIT){DAW_UI_HIT_SOURCE, i, p->views[v].v};
       }
     }
   }

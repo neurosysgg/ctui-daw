@@ -23,6 +23,7 @@
 #include "json/json.h"
 
 #include "analyze.h"
+#include "engine/clips.h"
 #include "engine/control.h"
 #include "engine/edit.h"
 #include "engine/engine.h"
@@ -38,7 +39,6 @@
 #include "io/audio.h"
 #include "io/driver.h"
 #include "io/export.h"
-#include "engine/clips.h"
 #include "io/plugins.h"
 #include "io/recorder.h"
 #include "io/streamer.h"
@@ -47,6 +47,7 @@
 #include "ui/arrange.h"
 #include "ui/browser.h"
 #include "ui/envelope.h"
+#include "ui/fmedit.h"
 #include "ui/help.h"
 #include "ui/inputs.h"
 #include "ui/keys.h"
@@ -72,9 +73,17 @@
 #define DRAG_PX 200 /* a knob's whole travel, dragged */
 #define UNDO_STEPS 500
 #define DAW_SCREEN_LANES 256      /* the tracks the Arrangement shows */
-#define DAW_SCREEN_LFO_PARAMS 512 /* a device's, the LFO editor's diffs */
-/* the menu's actions the LFO editor's (lfo_view.c; mod_view.c's below) */
+#define DAW_SCREEN_PARAMS_OLD 512 /* a device's, an editor's diffs */
+/* the menu's actions the LFO editor's (lfo_view.c) and FM's view's
+ * (fm_view.c); mod_view.c's below */
 enum { DAW_SCREEN_ACT_LFO_SHAPE = 100, DAW_SCREEN_ACT_LFO_BACK };
+enum {
+  DAW_SCREEN_ACT_FM_ALGO = 110, /* arg: the algorithm */
+  DAW_SCREEN_ACT_FM_PICK,       /* arg: the target */
+  DAW_SCREEN_ACT_FM_USER,
+  DAW_SCREEN_ACT_FM_CLEAR,
+  DAW_SCREEN_ACT_FM_BACK,
+};
 
 typedef struct {
   uint8_t pitch;
@@ -212,7 +221,7 @@ typedef struct {
    * piano roll, d3c: shift+Tab) -- the clip, its view, the notes
    * selected, the cursor (a pitch, a tick from the clip's start), a
    * note's drag (how, the note pressed, where from, how far) */
-  enum { DETAIL_DEVICES, DETAIL_CLIP, DETAIL_LFO } detail;
+  enum { DETAIL_DEVICES, DETAIL_CLIP, DETAIL_LFO, DETAIL_FM } detail;
   DAW_CLIP *roll_clip;
   int cv_sel; /* an audio clip's control picked (clip_view.c) */
   /* its warp marker picked (-1 none), one being dragged (d7b) */
@@ -309,7 +318,20 @@ typedef struct {
     int drag, point, y0;
     float c0;
   } lfo;
-  float lfo_old[DAW_SCREEN_LFO_PARAMS];
+  /* FM's view (fm_view.c, the part's DETAIL_FM, d8d): its device (by
+   * id), what's picked (fmedit.h's targets), the part the keys move (0
+   * the envelope, 1 the partials), the corner and the partial at the
+   * cursor; a drag -- a corner (1), a segment bent (2), partials painted
+   * (3) -- the row, slope, partial and amplitude it was at */
+  struct {
+    uint32_t dev;
+    int target, part, corner, partial;
+    int drag, y0, h0;
+    float c0, a0;
+  } fm;
+  /* a device's parameters before an editor's edit (what changed is sent
+   * live) */
+  float params_old[DAW_SCREEN_PARAMS_OLD];
   /* a matrix's source dragged onto a knob (Serum's): its panel and view,
    * where the pointer is (screen cells), moved yet, the knob under it
    * that takes it (-1 none) */
@@ -491,6 +513,33 @@ int daw_screen_lfo_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 /* its points from a list shape (sine .. random; -1 none), a command */
 void daw_screen_lfo_shape(SCREEN *s, int shape);
 void daw_screen_lfo_menu(SCREEN *s, int row, int col);
+/* an editor's edit of d's parameters: a command (merge: a drag's moves
+ * joined), the parameters kept; done, what changed sent live */
+void daw_screen_params_begin(SCREEN *s, DAW_DEVICE *d, const char *label,
+                             uint64_t merge);
+void daw_screen_params_end(SCREEN *s, DAW_DEVICE *d);
+
+/* --- fm_view.c: FM's own view in the part (d8d) ------------------------- */
+/* d's view, target picked (fmedit.h's; -1 the one it had), part the keys
+ * move; each frame its device still there (else the devices again) */
+void daw_screen_fm_open(SCREEN *s, const DAW_DEVICE *d, int target, int part);
+void daw_screen_fm_check(SCREEN *s);
+/* 'e' on one of FM's knobs: its view, what the knob is part of picked */
+void daw_screen_fm_open_focused(SCREEN *s);
+void daw_screen_fm_view(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_fm_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* a press or the wheel over the part (the screen's r, col); a drag's on */
+int daw_screen_fm_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                        int col);
+int daw_screen_fm_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                       int col);
+void daw_screen_fm_menu(SCREEN *s, int row, int col);
+/* one of its menu's actions (DAW_SCREEN_ACT_FM_*) */
+void daw_screen_fm_act(SCREEN *s, int act, int arg);
+/* a type's picture on its panel (layout.h's views[k], pic >= 0), and its
+ * click: the view, what it shows picked */
+void daw_screen_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_picture_open(SCREEN *s, int panel, int pic);
 
 /* --- mod_view.c: a device's modulation matrix, the knobs' menu ---------- */
 /* the sources' views and the matrix's headings; a matrix row's part */

@@ -4,6 +4,41 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 29, later: d8d -- FM's panel pictures and its view
+
+d8c committed (a704e17). d8d (Operator's display, call 4):
+
+- **The panel's pictures**: a type may name pictures for its groups
+  (device.h's `DAW_PICTURE`: an algorithm, a wave, an envelope), drawn
+  in the group's first knob slot as a matrix's source is (layout.h's
+  views, `pic`; a hit `DAW_UI_HIT_PICTURE`). FM's: the algorithm in
+  Voice (two lines, "B+(D→C) / →A"), each operator's wave (a cycle,
+  braille) and envelope in theirs; a click opens the view on it. A
+  click on the matrix's F env / P env opens it on those.
+- **The view** (`DETAIL_FM`, the part's, as the LFO editor): the
+  algorithm drawn as boxes and lines (`fmedit.c`: positions per
+  algorithm, the lines from direction bits, the carriers joined to
+  "out"), a box or [Filter] / [Pitch] picked by a click or 1-6, the
+  wheel or PgUp / PgDn the algorithm; the picked one's envelope across
+  the middle -- the attack, decay and release each as wide as its
+  time's place on a log scale (0.1 ms .. 20 s), the sustain held a
+  fifth -- its corners dragged (time and level), alt+drag a segment
+  bent, the keys too; an operator's 64 partials right (two a braille
+  cell when narrow), painted: a wave other than the user one drawn dim
+  from its recipe, the first edit making it the user wave from there.
+  Every edit a command (undo), what changed sent live; the editors'
+  shared begin / end (`daw_screen_params_begin/end`, the LFO editor's
+  too). Its right-click menu: the algorithm, what's shown, the user
+  wave, clear. `e` on one of FM's knobs opens it on what the knob is
+  part of. The help (`?`) has its keys.
+- **Checked**: ui_test (432: algorithms drawn as text, every line a
+  level, boxes hit; an envelope's corners on the scale, dragged,
+  clamped, trigger mode; partials from saw 16's recipe, made the user
+  wave, a line painted; FM's nine pictures and a picture's hit), all
+  suites, SAN, TSAN, boundary, clang; screens as HEAD's but the fm
+  case (the pictures; its new steps: the view by e, a corner dragged,
+  B clicked, its partials, the next algorithm, the filter's envelope).
+
 ## Session 29, later: d8c -- FM's filter, envelopes, LFO, matrix, presets
 
 d8a, d8b committed (6fa0c60; c-µdsp 6d4fdbf vendored). d8c, appended

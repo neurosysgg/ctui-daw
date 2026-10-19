@@ -234,6 +234,22 @@ typedef struct {
   float (*points_at)(const float *params, uint32_t points, double t);
 } DAW_MOD_MATRIX;
 
+/* a picture one of a type's groups draws on the panel, in its first knob
+ * slot's cells as a matrix's source is (none in the same group), opening
+ * the type's own view when clicked: what it draws, of what (the screen
+ * knows the kinds; daw.fm's, d8d) */
+typedef enum {
+  DAW_PICTURE_ALGORITHM, /* which operators modulate which */
+  DAW_PICTURE_WAVE,      /* an operator's wave, a cycle */
+  DAW_PICTURE_ENVELOPE,  /* an envelope's shape */
+} DAW_PICTURE_KIND;
+
+typedef struct {
+  uint32_t group;
+  DAW_PICTURE_KIND kind;
+  int target; /* the type's: an operator, an envelope */
+} DAW_PICTURE;
+
 typedef struct DAW_DEVICE_TYPE {
   const char *id;   /* stable, what a project names: "udsp.svf" */
   const char *name; /* shown */
@@ -277,6 +293,9 @@ typedef struct DAW_DEVICE_TYPE {
   /* a run-time type's own: the plugin it bridges (bridge.h's
    * DAW_BRIDGE_PLUGIN); NULL for the built-ins */
   const void *plugin;
+  /* its groups' pictures (above), NULL none */
+  const DAW_PICTURE *pictures;
+  uint32_t n_pictures;
 } DAW_DEVICE_TYPE;
 
 /* a type's buses, its own or the default ones above */

@@ -1631,6 +1631,17 @@ static const DAW_MOD_MATRIX MATRIX = {
     .n_sources = 3,
 };
 
+/* the panel's pictures (d8d): the algorithm in Voice, each operator's
+ * wave and envelope in theirs (the filter's and the pitch envelope are
+ * the matrix's sources: drawn as those) */
+static const DAW_PICTURE PICTURES[] = {
+    {G_VOICE, DAW_PICTURE_ALGORITHM, 0},  {G_OSC + 0, DAW_PICTURE_WAVE, 0},
+    {G_ENV + 0, DAW_PICTURE_ENVELOPE, 0}, {G_OSC + 1, DAW_PICTURE_WAVE, 1},
+    {G_ENV + 1, DAW_PICTURE_ENVELOPE, 1}, {G_OSC + 2, DAW_PICTURE_WAVE, 2},
+    {G_ENV + 2, DAW_PICTURE_ENVELOPE, 2}, {G_OSC + 3, DAW_PICTURE_WAVE, 3},
+    {G_ENV + 3, DAW_PICTURE_ENVELOPE, 3},
+};
+
 const DAW_DEVICE_TYPE daw_fm_type = {
     .id = "daw.fm",
     .name = "FM",
@@ -1646,4 +1657,6 @@ const DAW_DEVICE_TYPE daw_fm_type = {
     .n_groups = G_COUNT,
     .midi_param = fm_midi_param,
     .matrix = &MATRIX,
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
 };

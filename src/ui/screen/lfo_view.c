@@ -194,30 +194,37 @@ void daw_screen_lfo_view(SCREEN *s, CTUI_COMPOSITOR *c) {
 
 /* --- edits --------------------------------------------------------------- */
 
-/* a command on the device's parameters (merge: a drag's moves joined),
- * its shape made the drawn one first: whether that changed it */
-static int begin(SCREEN *s, DAW_DEVICE *d, const char *label, uint64_t merge) {
+void daw_screen_params_begin(SCREEN *s, DAW_DEVICE *d, const char *label,
+                             uint64_t merge) {
   daw_edit_begin(s->h, label, merge);
   daw_edit_touch_params(s->h, d);
-  const uint32_t n = d->type->n_params < DAW_SCREEN_LFO_PARAMS
+  const uint32_t n = d->type->n_params < DAW_SCREEN_PARAMS_OLD
                          ? d->type->n_params
-                         : DAW_SCREEN_LFO_PARAMS;
-  memcpy(s->lfo_old, d->params, n * sizeof(float));
-  return daw_ui_lfo_make_custom(d, s->lfo.v);
+                         : DAW_SCREEN_PARAMS_OLD;
+  memcpy(s->params_old, d->params, n * sizeof(float));
 }
 
-/* done: what changed sent live */
-static void end(SCREEN *s, DAW_DEVICE *d) {
+void daw_screen_params_end(SCREEN *s, DAW_DEVICE *d) {
   daw_screen_done(s);
-  const uint32_t n = d->type->n_params < DAW_SCREEN_LFO_PARAMS
+  const uint32_t n = d->type->n_params < DAW_SCREEN_PARAMS_OLD
                          ? d->type->n_params
-                         : DAW_SCREEN_LFO_PARAMS;
+                         : DAW_SCREEN_PARAMS_OLD;
   for (uint32_t i = 0; i < n; i++) {
-    if (d->params[i] != s->lfo_old[i]) {
+    if (d->params[i] != s->params_old[i]) {
       daw_engine_param(s->e, d->id, i, d->params[i]);
     }
   }
 }
+
+/* a command on the device's parameters, its shape made the drawn one
+ * first: whether that changed it */
+static int begin(SCREEN *s, DAW_DEVICE *d, const char *label, uint64_t merge) {
+  daw_screen_params_begin(s, d, label, merge);
+  return daw_ui_lfo_make_custom(d, s->lfo.v);
+}
+
+/* done: what changed sent live */
+static void end(SCREEN *s, DAW_DEVICE *d) { daw_screen_params_end(s, d); }
 
 static uint64_t drag_key(const SCREEN *s, const DAW_DEVICE *d) {
   return (d->id * 0x9e3779b97f4a7c15u) ^ (s->gesture << 1) ^ 0x4c464f00u ^ 1;

@@ -13,10 +13,12 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
+#include "engine/fm.h"
 #include "engine/model.h"
 #include "engine/synth.h"
 #include "ui/browser.h"
 #include "ui/envelope.h"
+#include "ui/fmedit.h"
 #include "ui/help.h"
 #include "ui/inputs.h"
 #include "ui/keys.h"
@@ -351,6 +353,173 @@ static void test_lfo_edit(void) {
   DAW_TEST_ASSERT(daw_ui_lfo_snap(0.27, 16) == 0.25 &&
                       daw_ui_lfo_snap(1.2, 16) == 1.0,
                   "snapped to sixteenths, kept in the cycle");
+  daw_project_free(p);
+}
+
+/* FM's view (d8d, fmedit.c): the algorithms drawn, boxes hit; an
+ * envelope's corners on its log scale, dragged; partials from a wave's
+ * recipe, painted; its panel's pictures in their groups */
+static void test_fm_view(void) {
+  DAW_UI_FM_ALGO g;
+  char row[128];
+  daw_ui_fm_algo(2, &g); /* B + (D > C) > A */
+  static const char *const A3[] = {"        [D]    ", "         │     ",
+                                   "    [B] [C]    ", "     └─┬─┘     ",
+                                   "      [A]      ", "       │       ",
+                                   "      out      "};
+  int ok = g.h == 7;
+  for (int r = 0; ok && r < g.h; r++) {
+    daw_ui_fm_algo_row(&g, r, row, sizeof row);
+    ok &= !strcmp(row, A3[r]);
+  }
+  DAW_TEST_ASSERT(ok, "algorithm 3 drawn: D over C, B and C into A, out");
+  DAW_TEST_ASSERT(daw_ui_fm_algo_at(&g, 2, 4) == 1 &&
+                      daw_ui_fm_algo_at(&g, 0, 10) == 3 &&
+                      daw_ui_fm_algo_at(&g, 1, 9) == -1 &&
+                      daw_ui_fm_algo_at(&g, 9, 0) == -1,
+                  "a box hit across its brackets, a line not");
+  daw_ui_fm_algo(5, &g); /* D > A, B and C */
+  daw_ui_fm_algo_row(&g, 1, row, sizeof row);
+  DAW_TEST_ASSERT(!strcmp(row, "   ┌───┼───┐   "), "D into three: %s", row);
+  /* every modulator a level over what it modulates, the carriers last */
+  int levels_ok = 1;
+  for (int a = 0; a < FM_ALGORITHMS; a++) {
+    uint32_t mods[FM_OPS];
+    const uint32_t out = daw_fm_algorithm(a, mods);
+    daw_ui_fm_algo(a, &g);
+    for (int c = 0; c < FM_OPS; c++) {
+      for (int m = 0; m < FM_OPS; m++) {
+        levels_ok &=
+            !(mods[c] & (1u << m)) || (g.box_row[m] == g.box_row[c] - 2 &&
+                                       abs(g.box_col[m] - g.box_col[c]) <= 6);
+      }
+      levels_ok &= !(out & (1u << c)) || g.box_row[c] == g.h - 3;
+    }
+  }
+  DAW_TEST_ASSERT(levels_ok, "every algorithm's lines a level each");
+
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bell", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.fm");
+  DAW_TEST_ASSERT(daw_ui_fm_is(d) && daw_ui_fm_target_of(d, FM_ALGORITHM) < 0 &&
+                      daw_ui_fm_target_of(d, daw_fm_param(2, FM_P_DECAY)) ==
+                          2 &&
+                      daw_ui_fm_target_of(d, daw_fm_partial(3, 9)) == 3 &&
+                      daw_ui_fm_target_of(d, FM_CUTOFF) == DAW_UI_FM_FENV &&
+                      daw_ui_fm_target_of(d, FM_PENV_A + 1) == DAW_UI_FM_PENV,
+                  "a knob's target: its operator's, the envelopes'");
+  DAW_TEST_ASSERT(daw_ui_fm_source_target(d, 0) < 0 &&
+                      daw_ui_fm_source_target(d, 1) == DAW_UI_FM_FENV &&
+                      daw_ui_fm_source_target(d, 2) == DAW_UI_FM_PENV,
+                  "the matrix's envelopes stand for theirs, the LFO not");
+
+  /* A's envelope across 61 columns: 12 held, 16 a segment at most */
+  const uint32_t at = daw_fm_param(0, FM_P_ATTACK),
+                 dc = daw_fm_param(0, FM_P_DECAY);
+  d->params[at] = 0.1f;
+  d->params[dc] = 20000.0f;
+  DAW_UI_FM_SHAPE sh;
+  daw_ui_fm_shape(d, 0, 61, &sh);
+  DAW_TEST_ASSERT(sh.seg == 16.0 && sh.x[DAW_UI_FM_PEAK] < 1e-6 &&
+                      fabs(sh.x[DAW_UI_FM_SUSTAIN] - 16.0) < 1e-6 &&
+                      fabs(sh.x[DAW_UI_FM_HELD] - 28.0) < 1e-6 &&
+                      sh.level[DAW_UI_FM_PEAK] == 1.0 &&
+                      sh.level[DAW_UI_FM_END] == 0.0,
+                  "the shortest attack none wide, the longest decay a whole "
+                  "segment, the hold after");
+  d->params[daw_fm_param(0, FM_P_SUSTAIN)] = 50.0f;
+  daw_ui_fm_shape(d, 0, 61, &sh);
+  DAW_TEST_ASSERT(fabs(daw_ui_fm_shape_at(d, 0, &sh, 8.0) - 0.75) < 1e-6 &&
+                      daw_ui_fm_shape_at(d, 0, &sh, 20.0) == 0.5,
+                  "a line halfway down the decay, then held");
+  d->params[daw_fm_param(0, FM_P_D_SLOPE)] = 1.0f;
+  DAW_TEST_ASSERT(daw_ui_fm_shape_at(d, 0, &sh, 8.0) > 0.94,
+                  "a late slope: still near the peak halfway");
+  DAW_TEST_ASSERT(daw_ui_fm_corner_near(&sh, 15.4, 1.5) == DAW_UI_FM_SUSTAIN &&
+                      daw_ui_fm_corner_near(&sh, 0.2, 1.5) == DAW_UI_FM_PEAK &&
+                      daw_ui_fm_corner_near(&sh, 22.0, 1.5) < 0,
+                  "the corner near a column (of two at one, the later)");
+  DAW_TEST_ASSERT(daw_ui_fm_slope_at(0, &sh, 3.0) ==
+                          (int)daw_fm_param(0, FM_P_D_SLOPE) &&
+                      daw_ui_fm_slope_at(0, &sh, 20.0) < 0,
+                  "a segment's slope under a column, the hold none");
+  daw_ui_fm_corner_set(d, 0, &sh, DAW_UI_FM_SUSTAIN, 8.0, 0.25);
+  DAW_TEST_ASSERT(fabsf(d->params[dc] - 44.72136f) < 0.01f &&
+                      d->params[daw_fm_param(0, FM_P_SUSTAIN)] == 25.0f,
+                  "dragged halfway: the decay the scale's middle, 44.7 ms; the "
+                  "sustain a quarter (%g)",
+                  (double)d->params[dc]);
+  daw_ui_fm_corner_set(d, 0, &sh, DAW_UI_FM_PEAK, -3.0, 2.0);
+  DAW_TEST_ASSERT(d->params[at] == 0.1f &&
+                      d->params[daw_fm_param(0, FM_P_PEAK)] == 100.0f,
+                  "dragged past the edges: clamped");
+  DAW_TEST_ASSERT(daw_ui_fm_corner_level(0, DAW_UI_FM_END) < 0 &&
+                      daw_ui_fm_corner_level(DAW_UI_FM_PENV, DAW_UI_FM_END) ==
+                          FM_PENV + FM_E_END,
+                  "an operator ends at 0, the pitch envelope at its end");
+  daw_ui_fm_shape(d, DAW_UI_FM_PENV, 61, &sh);
+  DAW_TEST_ASSERT(sh.level[DAW_UI_FM_START] == 0.5 &&
+                      sh.level[DAW_UI_FM_PEAK] == 1.0,
+                  "the pitch envelope's 0 the middle");
+  d->params[daw_fm_param(0, FM_P_LOOP)] = FM_LOOP_TRIGGER;
+  daw_ui_fm_shape(d, 0, 61, &sh);
+  DAW_TEST_ASSERT(sh.x[DAW_UI_FM_HELD] == sh.x[DAW_UI_FM_SUSTAIN],
+                  "trigger: nothing held");
+
+  /* B's partials: a saw of 16's recipe, made the user wave, painted */
+  d->params[daw_fm_param(1, FM_P_WAVE)] = FM_WAVE_SAW3 + 4;
+  DAW_TEST_ASSERT(!daw_ui_fm_user(d, 1) &&
+                      daw_ui_fm_partial(d, 1, 4) == 0.25f &&
+                      daw_ui_fm_partial(d, 1, 17) == 0.0f,
+                  "saw 16's partials: 1/h to the 16th");
+  DAW_TEST_ASSERT(daw_ui_fm_make_user(d, 1) && daw_ui_fm_user(d, 1) &&
+                      d->params[daw_fm_partial(1, 4)] == 0.25f &&
+                      !daw_ui_fm_make_user(d, 1),
+                  "made the user wave: the recipe its partials, once");
+  daw_ui_fm_partial_line(d, 1, 40, 1.0f, 20, 0.0f);
+  DAW_TEST_ASSERT(d->params[daw_fm_partial(1, 20)] == 0.0f &&
+                      d->params[daw_fm_partial(1, 30)] == 0.5f &&
+                      d->params[daw_fm_partial(1, 40)] == 1.0f,
+                  "a drag's line, either way");
+  daw_ui_fm_partial_set(d, 1, 64, 3.0f);
+  daw_ui_fm_partial_set(d, 1, 65, 1.0f);
+  DAW_TEST_ASSERT(d->params[daw_fm_partial(1, 64)] == 1.0f,
+                  "clamped; past the 64th nothing");
+  daw_ui_fm_partials_clear(d, 1);
+  float w[32], peak = 0.0f;
+  daw_ui_fm_wave(d, 1, w, 32);
+  for (int i = 0; i < 32; i++) {
+    peak = fabsf(w[i]) > peak ? fabsf(w[i]) : peak;
+  }
+  DAW_TEST_ASSERT(daw_ui_fm_partial(d, 1, 1) == 1.0f &&
+                      daw_ui_fm_partial(d, 1, 2) == 0.0f &&
+                      fabsf(w[8] - 1.0f) < 1e-3f && fabsf(peak - 1.0f) < 1e-3f,
+                  "cleared: a sine, its picture's peak at a quarter");
+  d->params[daw_fm_param(2, FM_P_WAVE)] = FM_WAVE_NOISE;
+  daw_ui_fm_partial_set(d, 2, 3, 0.5f);
+  DAW_TEST_ASSERT(daw_ui_fm_partial(d, 2, 3) == 0.5f &&
+                      daw_ui_fm_make_user(d, 2) &&
+                      d->params[daw_fm_partial(2, 3)] == 0.5f,
+                  "noise: the user wave's own partials, kept");
+
+  /* the panel: the algorithm in Voice, waves and envelopes in theirs,
+   * the matrix's envelopes as sources */
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  int pics = 0, srcs = 0, voice = -1;
+  for (int k = 0; k < pn->n_views; k++) {
+    pics += pn->views[k].pic >= 0;
+    srcs += pn->views[k].pic < 0 && pn->views[k].v >= 0;
+    voice = pn->views[k].pic == 0 ? k : voice;
+  }
+  DAW_TEST_ASSERT(pics == 9 && srcs == 3 && voice >= 0 &&
+                      d->type->pictures[0].kind == DAW_PICTURE_ALGORITHM,
+                  "nine pictures and the three sources (%d, %d)", pics, srcs);
+  const DAW_UI_HIT h =
+      daw_ui_hit(&lo, pn->views[voice].row + 1, pn->views[voice].col + 2);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_PICTURE && h.index == 0,
+                  "a picture hit as one");
   daw_project_free(p);
 }
 
@@ -1350,6 +1519,7 @@ int main(void) {
   test_keys();
   test_layout();
   test_groups();
+  test_fm_view();
   test_mod_matrix();
   test_lfo_edit();
   test_mixer();

@@ -316,8 +316,13 @@ or offline, and a command line:
   feedback, cutoff, resonance, the envelopes' amounts, the LFO's rate,
   volume, the rows' amounts; dragged from their drawn sources onto the
   knobs). Seven factory presets (`presets/daw.fm/`: an electric piano,
-  a bell, a bass, brass, a pad, a pluck, a kick). The same bits at any
-  block size and on every build; ~4 % of a core at 16 voices of four
+  a bell, a bass, brass, a pad, a pluck, a kick). Its panel draws the
+  algorithm, each operator's wave and envelope in their groups (d8d);
+  a click (or E on a knob) opens its view: the algorithm as boxes and
+  lines, an operator picked in it, its envelope dragged by its corners
+  (alt: a segment bent), its 64 partials painted -- the filter's and
+  the pitch envelope picked the same way. The same bits at any block
+  size and on every build; ~4 % of a core at 16 voices of four
   operators.
 - **The model** (`src/engine/model.h`): tracks in arranger order, group
   tracks that sum their children (nesting), a device chain per track
@@ -641,13 +646,15 @@ src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               help.c, inputs.c (the driver's patch from the
               tracks, the input picker's choices), record.c (a take's
               capture from the armed tracks, its clips and notes placed,
-              its take lanes, step input)
+              its take lanes, step input), fmedit.c (FM's view: the
+              algorithms drawn, envelopes' corners, partials)
 src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               the mouse handed out, undo, saving), arranger.c,
               roll_view.c, clip_view.c, chain_view.c, browser_view.c,
               input_view.c (the inputs: the header row, the picker),
               record_view.c (the record button, takes placed),
-              param_view.c (a plugin's parameters);
+              param_view.c (a plugin's parameters), fm_view.c (FM's
+              view, its panel's pictures);
               screen_internal.h
 src/vst3/     ctui-daw-vst3, the plugins' process (the only code that
               includes VST3 or loads a plugin): host.c (the host's

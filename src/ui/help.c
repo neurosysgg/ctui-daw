@@ -190,6 +190,23 @@ static const ITEM LFO_EDITOR[] = {
     {"Esc  shift+Tab", "Back to the devices"},
 };
 
+static const ITEM FM_VIEW[] = {
+    {"click a picture  E", "FM's view (E: what the focused knob is part of)"},
+    {"click a box  1 … 6", "Pick operator A-D, the filter's or the pitch "
+                           "envelope"},
+    {"PgUp PgDn  wheel", "The algorithm (the wheel over it)"},
+    {"Tab", "The envelope / the partials (an operator's)"},
+    {"← →", "The envelope's corner / the partial at the cursor"},
+    {"↑ ↓", "Its level (alt: finer)"},
+    {"shift+← →", "The corner's time (alt: finer)"},
+    {"ctrl+↑ ↓", "The segment to the corner bent"},
+    {"drag a corner", "Its time and level (alt+drag a segment: bent)"},
+    {"click  drag", "Partials painted (a wave other than the user one "
+                    "becomes it)"},
+    {"right click", "The algorithm, what's shown, the user wave, clear"},
+    {"Esc  shift+Tab", "Back to the devices"},
+};
+
 static const ITEM TRACKS[] = {
     {"[ ]", "Previous / next track"},
     {"click", "A track, its M / S"},
@@ -265,6 +282,7 @@ static const SECTION SECTIONS[] = {
     SEC("Knobs (the devices)", KNOBS),
     SEC("Modulation (the synth's and FM's matrices)", MODULATION),
     SEC("An LFO's editor", LFO_EDITOR),
+    SEC("FM's view", FM_VIEW),
     SEC("Tracks and devices", TRACKS),
     SEC("The browser", BROWSER),
     SEC("With the keyboard off", KEYS_OFF),

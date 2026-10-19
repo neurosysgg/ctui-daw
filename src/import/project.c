@@ -492,8 +492,9 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
                   "  \"rate\": %" PRIu32 ",\n  \"length\": %" PRId64 ",\n"
                   "  \"tempo\": [",
                   FORMAT, VERSION, p->rate, p->length);
-  for (size_t i = 0; i < p->tempo.n; i++) {
-    const DAW_TEMPO_SEG *s = &p->tempo.segs[i];
+  /* the points: a ramp's steps are the map's own */
+  for (const DAW_TEMPO_SEG *s = p->tempo.segs, *next; s; s = next) {
+    next = daw_tempo_map_next(&p->tempo, s);
     indent(&b, 2);
     ctui_buf_printf(&b,
                     "{\"tick\": %" PRId64 ", \"num\": \"%" PRIu64
@@ -502,7 +503,10 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
     if (s->beat_unit && s->beat_unit != 4) {
       ctui_buf_printf(&b, ", \"unit\": %" PRIu32, s->beat_unit);
     }
-    ctui_buf_printf(&b, "}%s", i + 1 < p->tempo.n ? "," : "");
+    if (s->ramp) {
+      ctui_buf_printf(&b, ", \"ramp\": true");
+    }
+    ctui_buf_printf(&b, "}%s", next ? "," : "");
   }
   ctui_buf_printf(&b, "\n  ],");
   if (p->n_markers) {
@@ -541,6 +545,9 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
                       g[k]->snap ? "true" : "false", k ? "" : ", ");
     }
     ctui_buf_printf(&b, "},");
+  }
+  if (p->tempo_lane) {
+    ctui_buf_printf(&b, "\n  \"tempo_lane\": true,");
   }
   ctui_buf_printf(&b, "\n  \"tracks\": [");
   for (size_t i = 0; i < p->n_tracks; i++) {
@@ -751,6 +758,11 @@ static int read_tempo(READER *r, const CTUI_JSON *v) {
       daw_tempo_map_fini(&p->tempo);
       p->tempo = m;
     } else if (!daw_tempo_map_set_meter(&p->tempo, tick, t, beats, unit)) {
+      fail(r, "%s", "out of memory");
+      return 0;
+    }
+    if (ctui_json_bool(ctui_json_get(s, "ramp"), 0) &&
+        !daw_tempo_map_set_ramp(&p->tempo, tick, 1)) {
       fail(r, "%s", "out of memory");
       return 0;
     }
@@ -1042,7 +1054,8 @@ static int read_learn(READER *r, const CTUI_JSON *v) {
   return 1;
 }
 
-/* the song's key and the views' grids: what isn't one is left as new */
+/* the song's key, the views' grids, the tempo lane: what isn't one is
+ * left as new */
 static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
   const CTUI_JSON *k = ctui_json_get(root, "key");
   if (k) {
@@ -1074,6 +1087,7 @@ static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
     g[i]->triplet = ctui_json_bool(ctui_json_get(v, "triplet"), 0);
     g[i]->snap = ctui_json_bool(ctui_json_get(v, "snap"), 1);
   }
+  p->tempo_lane = ctui_json_bool(ctui_json_get(root, "tempo_lane"), 0);
 }
 
 DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,

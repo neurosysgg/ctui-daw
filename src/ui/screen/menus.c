@@ -170,10 +170,11 @@ static void grid_act(SCREEN *s, int act, int arg) {
 
 /* --- the tempo and meter ------------------------------------------------ */
 
-/* the segment the transport shows (the playhead's) */
+/* the point the playhead is in (a ramp's own in its steps): what the
+ * transport's edits change */
 static const DAW_TEMPO_SEG *playing_seg(const SCREEN *s) {
   const DAW_TEMPO_MAP *m = &s->p->tempo;
-  return daw_tempo_map_at(m, daw_tempo_map_tick(m, s->st.frame));
+  return daw_tempo_map_point(m, daw_tempo_map_tick(m, s->st.frame));
 }
 
 static int64_t bar_at(const SCREEN *s, int64_t tick) {
@@ -191,9 +192,13 @@ static int64_t bar_start(const SCREEN *s, int64_t tick) {
 int daw_screen_tempo_set(SCREEN *s, int64_t tick, uint32_t bpm_milli,
                          uint32_t beats, uint32_t unit, uint64_t merge) {
   DAW_TEMPO_MAP *m = &s->p->tempo;
-  const DAW_TEMPO_SEG was = *daw_tempo_map_at(m, tick);
+  const DAW_TEMPO_SEG was = *daw_tempo_map_point(m, tick);
+  /* a point made inside a ramp ramps on, from the line's tempo there */
+  const int split = was.tick != tick && was.ramp;
   const DAW_TEMPO rate =
-      bpm_milli ? daw_tempo_bpm(bpm_milli, s->p->rate) : was.rate;
+      bpm_milli ? daw_tempo_bpm(bpm_milli, s->p->rate)
+      : split   ? daw_tempo_bpm(daw_ui_tempo_bpm_at(s->p, tick), s->p->rate)
+                : was.rate;
   const uint32_t b = beats ? beats : was.beats_per_bar;
   const uint32_t u = beats ? unit : was.beat_unit;
   if (was.tick == tick && was.rate.num == rate.num &&
@@ -208,7 +213,8 @@ int daw_screen_tempo_set(SCREEN *s, int64_t tick, uint32_t bpm_milli,
                      : "Set tempo",
                  merge);
   daw_edit_touch_array(s->h, &m->segs, &m->n, &m->cap, sizeof *m->segs);
-  const int ok = daw_tempo_map_set_meter(m, tick, rate, b, u);
+  const int ok = daw_tempo_map_set_meter(m, tick, rate, b, u) &&
+                 (!split || daw_tempo_map_set_ramp(m, tick, 1));
   daw_screen_done(s);
   if (!ok) {
     snprintf(s->msg, sizeof s->msg, "Out of memory.");
@@ -237,7 +243,7 @@ static void tempo_text(const SCREEN *s, const DAW_TEMPO_SEG *g, char *buf,
 
 void daw_screen_tempo_prompt(SCREEN *s, int64_t at) {
   const DAW_TEMPO_SEG *g =
-      at >= 0 ? daw_tempo_map_at(&s->p->tempo, at) : playing_seg(s);
+      at >= 0 ? daw_tempo_map_point(&s->p->tempo, at) : playing_seg(s);
   tempo_text(s, g, s->text_in, sizeof s->text_in);
   s->typing = 1;
   s->typing_for = at >= 0 ? TYPE_TEMPO_AT : TYPE_TEMPO;
@@ -258,14 +264,14 @@ void daw_screen_tempo_typed(SCREEN *s) {
       s->typing_for == TYPE_TEMPO_AT ? s->tempo_at : playing_seg(s)->tick;
   daw_screen_tempo_set(s, at, got & 1 ? bpm : 0, got & 2 ? beats : 0, unit, 0);
   char now[48];
-  tempo_text(s, daw_tempo_map_at(&s->p->tempo, at), now, sizeof now);
+  tempo_text(s, daw_tempo_map_point(&s->p->tempo, at), now, sizeof now);
   snprintf(s->msg, sizeof s->msg, "%s from bar %lld (ctrl+Z takes it back).",
            now, (long long)bar_at(s, at));
 }
 
-/* the BPM the segment from tick plays, in thousandths */
+/* the BPM the point from tick is, in thousandths */
 static uint32_t bpm_of(const SCREEN *s, int64_t tick) {
-  return daw_tempo_bpm_milli(daw_tempo_map_at(&s->p->tempo, tick)->rate,
+  return daw_tempo_bpm_milli(daw_tempo_map_point(&s->p->tempo, tick)->rate,
                              s->p->rate);
 }
 
@@ -305,6 +311,19 @@ void daw_screen_tempo_menu(SCREEN *s, int row, int col) {
         .act = DAW_SCREEN_ACT_TEMPO_DROP,
         .arg = (int)i};
   }
+  if (daw_tempo_map_next(m, g)) {
+    const int gi = (int)i;
+    it[n++] = (CTUI_POPMENU_ITEM){.label = g->ramp ? "&Step at the next change"
+                                                   : "&Ramp to the next change",
+                                  .act = DAW_SCREEN_ACT_TEMPO_RAMP,
+                                  .arg = gi * 2 + !g->ramp};
+  }
+  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  it[n++] =
+      (CTUI_POPMENU_ITEM){.label = s->p->tempo_lane ? "&Hide the tempo lane"
+                                                    : "&Show the tempo lane",
+                          .keys = "Alt+T",
+                          .act = DAW_SCREEN_ACT_TEMPO_LANE};
   daw_screen_menu_show(s, n, row, col);
 }
 
@@ -329,7 +348,7 @@ void daw_screen_ruler_menu(SCREEN *s, int64_t tick, int row, int col) {
       .act = DAW_SCREEN_ACT_TEMPO_AT};
   const DAW_TEMPO_MAP *m = &s->p->tempo;
   for (size_t i = 1; i < m->n; i++) {
-    if (m->segs[i].tick >= at &&
+    if (!m->segs[i].step && m->segs[i].tick >= at &&
         m->segs[i].tick < at + daw_arr_bar_ticks(s->p, at)) {
       char now[48];
       tempo_text(s, &m->segs[i], now, sizeof now);
@@ -342,6 +361,11 @@ void daw_screen_ruler_menu(SCREEN *s, int64_t tick, int row, int col) {
   it[n++] = (CTUI_POPMENU_ITEM){.label = "Tempo &and meter (the playhead's)...",
                                 .keys = "T",
                                 .act = DAW_SCREEN_ACT_TEMPO_TYPE};
+  it[n++] =
+      (CTUI_POPMENU_ITEM){.label = s->p->tempo_lane ? "&Hide the tempo lane"
+                                                    : "&Show the tempo lane",
+                          .keys = "Alt+T",
+                          .act = DAW_SCREEN_ACT_TEMPO_LANE};
   it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
   const int k = daw_screen_grid_items(s, 0, s->menu_sub[4]);
   it[n++] = (CTUI_POPMENU_ITEM){
@@ -376,6 +400,17 @@ static void tempo_act(SCREEN *s, int act, int arg) {
     daw_screen_clips_changed(s);
     return;
   }
+  case DAW_SCREEN_ACT_TEMPO_RAMP: {
+    const DAW_TEMPO_MAP *m = &s->p->tempo;
+    const size_t i = (size_t)(arg / 2);
+    if (arg >= 0 && i < m->n && !m->segs[i].step) {
+      daw_screen_tempo_ramp(s, m->segs[i].tick, arg & 1);
+    }
+    return;
+  }
+  case DAW_SCREEN_ACT_TEMPO_LANE:
+    daw_screen_tempo_lane_toggle(s);
+    return;
   case DAW_SCREEN_ACT_LOOP_BAR:
     s->loop[0] = s->menu_tick;
     s->loop[1] = s->menu_tick + daw_arr_bar_ticks(s->p, s->menu_tick);

@@ -85,7 +85,11 @@
  *            tempo typed, its meter wheeled; the grid fixed, triplets,
  *            its menu; the key's menu: A minor, locked; the clip's notes:
  *            an empty cell's menu, a note added, draw mode's note, up a
- *            degree, its velocity dragged; + Audio; the devices' + */
+ *            degree, its velocity dragged; + Audio; the devices' +
+ *   tempo    the starter project: the tempo lane (alt+T); a point made
+ *            high at bar 3, one low further on; the first ramped (its
+ *            menu); the second dragged up; the ruler's labels; the high
+ *            one taken out (a double click), undone; hidden again */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -408,6 +412,20 @@ static const CTUI_HARNESS_STEP menus_steps[] = {
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), CLICK(0, 10, 8), D, CLICK(0, 3, 25), D,
     K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, BYE};
 
+/* the tempo lane: points made, ramped, dragged, taken out */
+static const CTUI_HARNESS_STEP tempo_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q, K("\x1bt"), D,
+    /* a point high at col 60, one low at col 90 */
+    CLICK(0, 60, 4), D, CLICK(0, 90, 6), D,
+    /* the first point's menu: a ramp to the next */
+    CLICK(2, 28, 5), D, K("r"), D,
+    /* the low point dragged up a row */
+    DRAG(90, 6, 90, 5), D,
+    /* the high one out (a double click), undone */
+    CLICK(0, 60, 4), CLICK(0, 60, 4), D, K("\x1a"), D,
+    /* hidden */
+    K("\x1bt"), D, BYE};
+
 static const CTUI_HARNESS_STEP modulation_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a new track, the synth on it: its views, its matrix */
@@ -483,7 +501,8 @@ static const struct {
              {"lfo", lfo_steps, 0, 40, 200},
              {"plugins", plugins_steps, 0, 34, 110},
              {"fm", fm_steps, 0, 40, 200},
-             {"menus", menus_steps, 0, 34, 120}};
+             {"menus", menus_steps, 0, 34, 120},
+             {"tempo", tempo_steps, 0, 34, 120}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

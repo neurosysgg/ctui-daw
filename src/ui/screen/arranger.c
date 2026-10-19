@@ -552,8 +552,8 @@ static void ruler(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play) {
   }
   /* tempo and meter changes: where each starts, what it is */
   const DAW_TEMPO_MAP *tm = &s->p->tempo;
-  for (size_t i = 1; i < tm->n; i++) {
-    const DAW_TEMPO_SEG *g = &tm->segs[i], *was = g - 1;
+  for (const DAW_TEMPO_SEG *was = tm->segs, *g;
+       was && (g = daw_tempo_map_next(tm, was)); was = g) {
     const int t0 = daw_arr_tick_col(v, g->tick);
     if (t0 < 0 || t0 >= s->tl_w) {
       continue;
@@ -582,6 +582,7 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   const DAW_ARR_VIEW *v = &s->view;
   const int64_t play = daw_tempo_map_tick(&s->p->tempo, s->st.frame);
   ruler(s, c, play);
+  daw_screen_tempo_lane_view(s, c, play);
   const int rows = s->lane_rows, w = s->tl_w;
   if (rows <= 0 || w <= 0) {
     return;
@@ -1219,6 +1220,10 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     daw_screen_auto_toggle(s); /* Ableton's automation mode */
     return 1;
   }
+  if (k->type == CTUI_KEY_CHAR && k->ch == 't' && alt && !ctrl) {
+    daw_screen_tempo_lane_toggle(s);
+    return 1;
+  }
   if (s->auto_mode && daw_screen_auto_key(s, k)) {
     return 1;
   }
@@ -1475,7 +1480,8 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   /* the lanes as the project is now (a key in the same batch may have
    * changed the tracks since the last frame) */
   s->n_lanes = daw_arr_lanes(s->p, v->lane_h, s->lanes, DAW_SCREEN_LANES);
-  if (daw_screen_auto_mouse(s, m, r, col)) {
+  if (daw_screen_tempo_lane_mouse(s, m, r, col) ||
+      daw_screen_auto_mouse(s, m, r, col)) {
     return 1;
   }
   const int tc = col - s->tl_col;

@@ -447,6 +447,13 @@ static void relayout(SCREEN *s, int rows, int cols) {
   s->ruler_row = 2;
   s->lane_row = 3;
   s->lane_rows = arr - 2 < 0 ? 0 : arr - 2;
+  /* the tempo lane under the ruler, while a lane's rows are left */
+  s->tempo_row = -1;
+  if (s->p->tempo_lane && !s->mixer && s->lane_rows >= DAW_UI_TEMPO_ROWS + 2) {
+    s->tempo_row = s->lane_row;
+    s->lane_row += DAW_UI_TEMPO_ROWS;
+    s->lane_rows -= DAW_UI_TEMPO_ROWS;
+  }
   s->tl_col = x + TRACKS_W + 1;
   s->tl_w = cols - s->tl_col < 0 ? 0 : cols - s->tl_col;
   s->sep_row = 2 + arr;
@@ -1491,8 +1498,8 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       return 1;
     }
   }
-  if (m->action == CTUI_MOUSE_PRESS && s->ad.on) {
-    s->ad.on = 0; /* its release never came: the edit ends here */
+  if (m->action == CTUI_MOUSE_PRESS && (s->ad.on || s->tl.on)) {
+    s->ad.on = s->tl.on = 0; /* its release never came: the edit ends */
     daw_screen_done(s);
   }
   if (m->action == CTUI_MOUSE_PRESS &&
@@ -1514,6 +1521,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (s->ad.on) {
     return daw_screen_auto_drag(s, m, m->row - self->y);
+  }
+  if (s->tl.on) {
+    return daw_screen_tempo_lane_drag(s, m);
   }
   if (s->sep_drag) {
     if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {

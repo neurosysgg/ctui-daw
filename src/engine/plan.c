@@ -1394,9 +1394,10 @@ void daw_transport_at(DAW_TRANSPORT *t, const DAW_TEMPO_MAP *m, uint32_t rate,
                        : 0.0;
   t->beats_per_bar = s->beats_per_bar;
   t->beat_unit = s->beat_unit ? s->beat_unit : 4;
-  const int64_t bar = daw_tempo_seg_bar(s);
-  const int64_t rel = tick - s->tick;
-  t->bar_beat = (double)(s->tick + (rel < 0 ? 0 : rel / bar * bar)) / DAW_PPQN;
+  const DAW_TEMPO_SEG *pt = daw_tempo_map_point(m, tick); /* bars' start */
+  const int64_t bar = daw_tempo_seg_bar(pt);
+  const int64_t rel = tick - pt->tick;
+  t->bar_beat = (double)(pt->tick + (rel < 0 ? 0 : rel / bar * bar)) / DAW_PPQN;
   t->looping = 0;
   t->loop_start = t->loop_end = 0;
   t->recording = 0;

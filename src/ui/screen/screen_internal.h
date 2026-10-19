@@ -59,6 +59,7 @@
 #include "ui/paramlist.h"
 #include "ui/record.h"
 #include "ui/roll.h"
+#include "ui/tempolane.h"
 
 /* the rows the screen gives each part */
 #define TRACKS_W 26  /* the track list's columns, its separator after */
@@ -96,6 +97,8 @@ enum {
   DAW_SCREEN_ACT_TEMPO_SCALE, /* arg: 2 doubled, -2 halved */
   DAW_SCREEN_ACT_TEMPO_AT,    /* a change at the menu's bar: its prompt */
   DAW_SCREEN_ACT_TEMPO_DROP,  /* arg: the segment */
+  DAW_SCREEN_ACT_TEMPO_RAMP,  /* arg: the point * 2 + 1 ramps, + 0 steps */
+  DAW_SCREEN_ACT_TEMPO_LANE,  /* the tempo lane shown / hidden */
   DAW_SCREEN_ACT_LOOP_BAR,
   DAW_SCREEN_ACT_LOOP_OFF,
   DAW_SCREEN_ACT_KEY_ROOT,  /* arg: 0 .. 11 */
@@ -436,6 +439,14 @@ typedef struct {
     int64_t tick;
     uint32_t bpm0;
   } td;
+  /* the tempo lane (tempo_view.c): its first row (-1 not shown), a point
+   * dragged in it -- where it is, the BPM range kept while it moves */
+  int tempo_row;
+  struct {
+    int on;
+    int64_t tick;
+    uint32_t lo, hi;
+  } tl;
   int64_t menu_tick;
   int menu_view;
 
@@ -749,6 +760,19 @@ int daw_screen_clip_mdrag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 /* whether clip c can go onto track t: a MIDI clip a MIDI track, an
  * audio clip an audio track */
 int daw_screen_fits(const DAW_TRACK *t, const DAW_CLIP *c);
+/* --- tempo_view.c: the tempo lane under the ruler -------------------- */
+/* drawn (play: the playhead's tick); a press or the wheel at the screen's
+ * (r, col) on its rows (1 taken); a point's drag going on: its motion
+ * and its release */
+void daw_screen_tempo_lane_view(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play);
+int daw_screen_tempo_lane_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                                int r, int col);
+int daw_screen_tempo_lane_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* shown / hidden (alt+T, the menus) */
+void daw_screen_tempo_lane_toggle(SCREEN *s);
+/* the point at tick ramps to the next one / steps: an undo step */
+void daw_screen_tempo_ramp(SCREEN *s, int64_t tick, int on);
+
 /* the lanes from the project, the view kept in range (each frame) */
 void daw_screen_arranger_layout(SCREEN *s);
 void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c);

@@ -248,7 +248,8 @@ int64_t daw_arr_snap(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
                      int dir) {
   tick = tick < 0 ? 0 : tick;
   const DAW_TEMPO_MAP *m = &p->tempo;
-  const DAW_TEMPO_SEG *s = daw_tempo_map_at(m, tick);
+  const DAW_TEMPO_SEG *s = daw_tempo_map_point(m, tick);
+  const DAW_TEMPO_SEG *next = daw_tempo_map_next(m, s);
   const int64_t bar = daw_tempo_seg_bar(s);
   const int64_t unit = g.bars ? (int64_t)g.bars * bar : g.ticks;
   if (unit <= 0 || bar <= 0) {
@@ -264,8 +265,8 @@ int64_t daw_arr_snap(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
   const int64_t lo = base + (tick - base) / unit * unit;
   int64_t hi = lo + unit;
   hi = hi > limit ? limit : hi;
-  if (s + 1 < m->segs + m->n && hi > s[1].tick) {
-    hi = s[1].tick; /* a segment starts a bar: a line */
+  if (next && hi > next->tick) {
+    hi = next->tick; /* a point starts a bar: a line */
   }
   if (dir < 0 || tick == lo) {
     return lo;
@@ -413,7 +414,7 @@ void daw_arr_ruler(const DAW_PROJECT *p, const DAW_ARR_VIEW *v, int cols,
     }
     if (by_bar) {
       /* on to the next bar's start: the segment's, or the next one's */
-      const DAW_TEMPO_SEG *s = daw_tempo_map_at(&p->tempo, t);
+      const DAW_TEMPO_SEG *s = daw_tempo_map_point(&p->tempo, t);
       const int64_t bar = daw_tempo_seg_bar(s);
       int64_t nt = s->tick + ((t - s->tick) / bar + 1) * bar;
       t = daw_tempo_map_beat(&p->tempo, nt, &is_bar);

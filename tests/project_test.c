@@ -171,6 +171,8 @@ static DAW_PROJECT *everything(const char *wav) {
   DAW_PROJECT *p = daw_project_new(RATE);
   daw_tempo_map_set_meter(&p->tempo, 4 * 4 * DAW_PPQN,
                           daw_tempo_bpm(90500, RATE), 7, 8);
+  daw_tempo_map_set_ramp(&p->tempo, 0, 1);
+  p->tempo_lane = 1;
   p->length = 12 * 4 * DAW_PPQN;
   DAW_TRACK *grp = daw_track_add(p, "Drums \"bus\"", DAW_TRACK_GROUP, -1);
   DAW_TRACK *kick = daw_track_add(p, "Kick", DAW_TRACK_MIDI, 0);
@@ -221,11 +223,15 @@ static void test_everything(void) {
                   "groups, clips, notes, the tempo map, racks, a macro, a "
                   "sidechain, a learned controller: the same text back");
   DAW_TEST_ASSERT(
-      q && q->tempo.n == 2 && q->tempo.segs[1].beats_per_bar == 7 &&
-          q->tempo.segs[1].beat_unit == 8 && q->tempo.segs[0].beat_unit == 4 &&
-          q->tracks[1]->parent == 0 && q->tracks[0]->kind == DAW_TRACK_GROUP &&
+      q && q->tempo.n == p->tempo.n && q->tempo.segs[0].ramp && q->tempo_lane &&
+          daw_tempo_map_next(&q->tempo, q->tempo.segs) ==
+              &q->tempo.segs[q->tempo.n - 1] &&
+          q->tempo.segs[q->tempo.n - 1].beats_per_bar == 7 &&
+          q->tempo.segs[q->tempo.n - 1].beat_unit == 8 &&
+          q->tempo.segs[0].beat_unit == 4 && q->tracks[1]->parent == 0 &&
+          q->tracks[0]->kind == DAW_TRACK_GROUP &&
           !strcmp(q->tracks[0]->name, "Drums \"bus\""),
-      "the tempo's second segment in 7/8, the kick in its group");
+      "the tempo ramping to its second point, in 7/8; the kick in its group");
   DAW_DEVICE *comp = q ? q->tracks[2]->chain.devices[1] : NULL;
   DAW_TEST_ASSERT(comp && comp->input[1].track == q->tracks[1]->id &&
                       comp->input[1].tap == DAW_TAP_POST_MIXER && comp->bypass,

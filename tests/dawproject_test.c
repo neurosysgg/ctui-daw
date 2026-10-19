@@ -361,6 +361,33 @@ static void test_meter(void) {
                   "a signature out of every range: 4/4");
   free(report);
   daw_project_free(p);
+  /* a linear tempo point ramps to the next; a meter change inside the
+   * ramp is a point of it, at the line's tempo there */
+  static const char *RAMP =
+      "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/>"
+      "</Transport><Structure/><Arrangement><Lanes timeUnit=\"beats\"/>"
+      "<TempoAutomation unit=\"bpm\"><RealPoint time=\"0\" value=\"120\" "
+      "interpolation=\"linear\"/><RealPoint time=\"16\" value=\"60\" "
+      "interpolation=\"hold\"/></TempoAutomation>"
+      "<TimeSignatureAutomation><TimeSignaturePoint time=\"8\" "
+      "numerator=\"3\" denominator=\"4\"/></TimeSignatureAutomation>"
+      "</Arrangement></Project>";
+  report = NULL;
+  p = daw_dawproject_parse(RAMP, strlen(RAMP), RATE, &FAKE, &report, err,
+                           sizeof err);
+  const DAW_TEMPO_SEG *a = p ? p->tempo.segs : NULL;
+  const DAW_TEMPO_SEG *b = a ? daw_tempo_map_next(&p->tempo, a) : NULL;
+  const DAW_TEMPO_SEG *c = b ? daw_tempo_map_next(&p->tempo, b) : NULL;
+  DAW_TEST_ASSERT(c && a->ramp && b->ramp && !c->ramp &&
+                      b->tick == 8 * DAW_PPQN && b->beats_per_bar == 3 &&
+                      daw_tempo_bpm_milli(b->rate, RATE) == 90000 &&
+                      daw_tempo_bpm_milli(c->rate, RATE) == 60000 &&
+                      !daw_tempo_map_next(&p->tempo, c) &&
+                      p->tempo.n == 3 + 16 * DAW_PPQN / DAW_TEMPO_STEP &&
+                      (!report || !strstr(report, "ramp")),
+                  "120 -> 60 linear: ramps; the 3/4 inside one at 90");
+  free(report);
+  daw_project_free(p);
 }
 
 static void test_dawvert(void) {

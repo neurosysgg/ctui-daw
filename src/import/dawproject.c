@@ -348,6 +348,7 @@ typedef struct {
   double bpm;     /* 0: unchanged */
   uint32_t beats; /* 0: unchanged */
   uint32_t unit;
+  int ramp; /* linear to the next tempo point */
 } TEMPO_EVENT;
 
 /* num/den as a meter: itself when a segment can have it (6/8 stays 6/8),
@@ -422,13 +423,12 @@ static void tempo(CTX *c, int project, int arrangement) {
       continue;
     }
     MAP m = map_unit(c, node(c, pts), (MAP){0, 0, 0});
-    int ramps = 0;
     FOR_CHILDREN(c, pts, i) {
       const NODE *pt = node(c, i);
-      TEMPO_EVENT e = {0, 0, 0, 0};
+      TEMPO_EVENT e = {0, 0, 0, 0, 0};
       if (k == 0 && is(pt, "RealPoint")) {
         e.bpm = bpm_value(pt);
-        ramps += attr_is(pt, "interpolation", "linear");
+        e.ramp = attr_is(pt, "interpolation", "linear");
       } else if (k == 1 && is(pt, "TimeSignaturePoint")) {
         e.beats = bar_beats(c, attr_num(pt, "numerator", 4),
                             attr_num(pt, "denominator", 4), &e.unit);
@@ -446,12 +446,30 @@ static void tempo(CTX *c, int project, int arrangement) {
       }
       ev[n++] = e;
     }
-    if (ramps) {
-      report(c, "tempo ramps: stepped at their points");
-    }
   }
   if (n > 1) {
     qsort(ev, n, sizeof *ev, by_tick);
+  }
+  /* a meter change inside a ramp is a point of it: the line's tempo
+   * there, ramping on to the next tempo point */
+  for (size_t i = 0, last = SIZE_MAX; i < n; i++) {
+    if (ev[i].bpm) {
+      last = i;
+      continue;
+    }
+    if (last == SIZE_MAX || !ev[last].ramp) {
+      continue;
+    }
+    size_t j = i + 1;
+    while (j < n && !ev[j].bpm) {
+      j++;
+    }
+    if (j < n && ev[j].tick > ev[last].tick) {
+      const double x = (double)(ev[i].tick - ev[last].tick) /
+                       (double)(ev[j].tick - ev[last].tick);
+      ev[i].bpm = ev[last].bpm + (ev[j].bpm - ev[last].bpm) * x;
+      ev[i].ramp = 1;
+    }
   }
   for (size_t i = 0; i < n; i++) {
     bpm = ev[i].bpm ? ev[i].bpm : bpm;
@@ -460,7 +478,8 @@ static void tempo(CTX *c, int project, int arrangement) {
       unit = ev[i].unit;
     }
     if (!daw_tempo_map_set_meter(&c->p->tempo, ev[i].tick, rate_of(c, bpm),
-                                 beats, unit)) {
+                                 beats, unit) ||
+        (ev[i].ramp && !daw_tempo_map_set_ramp(&c->p->tempo, ev[i].tick, 1))) {
       c->failed = 1;
     }
   }

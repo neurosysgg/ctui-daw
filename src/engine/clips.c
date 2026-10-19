@@ -237,7 +237,7 @@ int64_t daw_clip_sample_end(const DAW_CLIP *c, const DAW_TEMPO_MAP *m) {
 }
 
 /* clip c's regions [cs, ce) on m -- one per tempo segment and stretch
- * of its map -- into r (at most m->n * WSEG_MAX(c)); their number */
+ * of its map -- into r (at most most_regions(c, m)); their number */
 static size_t warp_regions(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
                            int64_t cs, int64_t ce, DAW_AUDIO_REGION *r) {
   WSEG ws[WSEG_MAX(c)];
@@ -253,7 +253,9 @@ static size_t warp_regions(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
     const int64_t wf1 = w->hi == INT64_MAX
                             ? INT64_MAX
                             : daw_tempo_map_frame(m, c->start + w->hi);
-    for (size_t i = 0; i < m->n; i++) {
+    /* only the segments under the clip (a ramp's are many) */
+    const size_t from = (size_t)(daw_tempo_map_at(m, c->start) - m->segs);
+    for (size_t i = from; i < m->n && m->segs[i].frame < ce; i++) {
       const DAW_TEMPO_SEG *s = &m->segs[i];
       const int64_t seg_end = i + 1 < m->n ? m->segs[i + 1].frame : INT64_MAX;
       int64_t f0 = cs > s->frame ? cs : s->frame;
@@ -306,6 +308,16 @@ static size_t warp_regions(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
   return k;
 }
 
+/* a warped clip's regions at most: the tempo segments under it and its
+ * stretches -- two cuts of one line make at most that many pieces (a
+ * ramp's steps are segments: thousands, not the whole map's per clip) */
+static size_t most_regions(const DAW_CLIP *c, const DAW_TEMPO_MAP *m) {
+  const int64_t end = c->start + (c->length > 0 ? c->length : 1) - 1;
+  const size_t segs =
+      (size_t)(daw_tempo_map_at(m, end) - daw_tempo_map_at(m, c->start)) + 1;
+  return segs + WSEG_MAX(c);
+}
+
 int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
                       int64_t song_end, DAW_AUDIO_REGION **out, size_t *n) {
   *out = NULL;
@@ -313,7 +325,7 @@ int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
   size_t k = 0;
   for (size_t i = 0; i < t->n_clips; i++) {
     const DAW_CLIP *c = t->clips[i];
-    k += c->sample ? (warped(c) ? m->n * WSEG_MAX(c) : 1) : 0;
+    k += c->sample ? (warped(c) ? most_regions(c, m) : 1) : 0;
   }
   if (!k) {
     return 1;

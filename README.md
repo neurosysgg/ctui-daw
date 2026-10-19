@@ -159,7 +159,8 @@ or offline, and a command line:
   Studio projects, what Bitwig, Studio One and Cubase export -- read
   once into a project (the native format stays project.json). The
   tracks (nested ones as groups, the master), their volume, pan, mute
-  and solo, the tempo and signature and their changes (stepped),
+  and solo, the tempo and signature and their changes (linear points
+  ramps, a meter change inside a ramp a point of it),
   markers (on the ruler), MIDI clips (nested clips flattened into the
   outer one's window, loops unrolled), audio clips (placed by their
   playStart, gain, fades; converted as d3d's are; their warps -- d7c --
@@ -348,10 +349,14 @@ or offline, and a command line:
   model (stable ids, linear / log / list scales, a knob's 0..1, text
   both ways, groups and short names for the panel); devices glide their
   own parameters; MIDI controllers map to parameters (IMidiMapping).
-- **Time**: a tempo map (steps, a meter per segment: 3/4, 6/8, 7/16 --
+- **Time**: a tempo map (points, a meter per point: 3/4, 6/8, 7/16 --
   the metronome counting the meter's beats) over the same exact
-  rationals; the tempo dragged, wheeled or typed on the transport, a
-  change from any bar (the ruler's menu), every one an undo step.
+  rationals; a point steps or ramps to the next one (linear in BPM,
+  played as exact steps every 128th note, each its middle's tempo:
+  every tick still one exact frame, a ramp within a frame of the
+  curve); the tempo dragged, wheeled or typed on the transport, a
+  change from any bar (the ruler's menu), the tempo lane, every one an
+  undo step.
 - **The song's key** (`src/engine/scale.c`, Ableton 12's): a root and
   a scale (15 of them); the piano roll shades what's out of it and,
   locked, keeps the cursor, moves (by degrees) and new notes in it;
@@ -481,6 +486,15 @@ The transport: a click on the tempo types it with the meter ("128",
 click types it; a right click doubles / halves it or makes a change
 from the cursor's bar (the ruler shows them, ♩). A click on the key
 picks the song's root and scale and locks the piano roll to it.
+
+The tempo lane (alt+T, or the ruler's and the tempo's menus; saved
+with the project): under the ruler, the tempo as a line over the
+points' range -- a ramp a slope, a step a jump, the points ◆ -- its
+header the tempo at the playhead (the cursor's while stopped). A click
+makes a point at the line's height there (on the grid; alt: off it)
+and drags it (shift: hundredths of a BPM), a double click takes one
+out, a right click ramps a point to the next one or steps, or types a
+tempo and meter there. A point made inside a ramp ramps on.
 
 The Mixer (Tab): a strip per track in the Arrangement's order (a
 folded group's tracks left out), the master's at the right -- the
@@ -628,7 +642,7 @@ and libopusfile (the decoders), and libpipewire.
 
 ```
 src/engine/   the engine: headless, no I/O, no ctui (make boundary)
-  tempo.c       ticks <-> frames, exact; the tempo map, meters
+  tempo.c       ticks <-> frames, exact; the tempo map, meters, ramps
   scale.c       keys and scales (the song's key)
   model.c       the project as edited (the UI side's)
   edit.c        undo: commands of reversible steps
@@ -689,7 +703,9 @@ src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               tracks, the input picker's choices), record.c (a take's
               capture from the armed tracks, its clips and notes placed,
               its take lanes, step input), fmedit.c (FM's view: the
-              algorithms drawn, envelopes' corners, partials)
+              algorithms drawn, envelopes' corners, partials),
+              tempolane.c (the tempo lane: its range, line, points'
+              edits)
 src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               the mouse handed out, undo, saving), menus.c (the grid's,
               tempo's and key's menus, the transport's mouse),
@@ -698,7 +714,8 @@ src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               input_view.c (the inputs: the header row, the picker),
               record_view.c (the record button, takes placed),
               param_view.c (a plugin's parameters), fm_view.c (FM's
-              view, its panel's pictures);
+              view, its panel's pictures), tempo_view.c (the tempo
+              lane);
               screen_internal.h
 src/vst3/     ctui-daw-vst3, the plugins' process (the only code that
               includes VST3 or loads a plugin): host.c (the host's

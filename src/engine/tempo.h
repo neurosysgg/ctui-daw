@@ -17,7 +17,17 @@
  * A song's tempo is a map of such rates (DAW_TEMPO_MAP): segments, each
  * a rational from its start tick, its start frame where the segment
  * before it reaches that tick. One segment at 0 is the d0 tempo, frame
- * for frame. Tempo steps only; ramps later. */
+ * for frame.
+ *
+ * A point -- a segment someone made: the project's, the transport's, an
+ * import's -- can ramp: the tempo goes linearly in BPM over the ticks
+ * to the next point's. A ramp plays as exact steps every
+ * DAW_TEMPO_STEP ticks (a 128th note; longer past DAW_TEMPO_RAMP_STEPS
+ * of them; the first half a step in), each a segment of the map with
+ * `step` set, its rate the line's at its middle: every tick is still one exact
+ * frame, and what looks frames up needs to know nothing about ramps. What walks
+ * the points (the ruler, the menus, a file) skips the steps; the map remakes
+ * them after each change. */
 
 #include <stddef.h>
 
@@ -43,7 +53,12 @@ typedef struct {
   uint32_t beats_per_bar; /* the meter's numerator: beats a bar */
   uint32_t beat_unit;     /* its denominator (1 .. 32, a power of two): a
                              beat is a 1/beat_unit note -- 3/4, 6/8 */
+  uint32_t ramp;          /* a point: ramps to the next point's tempo */
+  uint32_t step;          /* not a point: one of a ramp's steps */
 } DAW_TEMPO_SEG;
+
+#define DAW_TEMPO_STEP 30         /* a ramp's step, ticks: a 128th note */
+#define DAW_TEMPO_RAMP_STEPS 4096 /* at most so many steps a ramp */
 
 /* a beat of s and a bar of it, in ticks (a 4 beat_unit: DAW_PPQN a beat) */
 static inline int64_t daw_tempo_seg_beat(const DAW_TEMPO_SEG *s) {
@@ -69,19 +84,30 @@ int daw_tempo_map_init(DAW_TEMPO_MAP *m, DAW_TEMPO t);
 void daw_tempo_map_fini(DAW_TEMPO_MAP *m);
 int daw_tempo_map_copy(DAW_TEMPO_MAP *dst, const DAW_TEMPO_MAP *src);
 
-/* a segment from tick on (replacing one starting there; the later ones'
- * frames follow), in beats_per_bar/4 or beats_per_bar/beat_unit; 0 for a
- * tick < 0, no tempo, a meter that isn't one, or out of memory */
+/* a point from tick on (replacing one starting there, its ramp kept; the
+ * later ones' frames follow), in beats_per_bar/4 or
+ * beats_per_bar/beat_unit; 0 for a tick < 0, no tempo, a meter that
+ * isn't one, or out of memory */
 int daw_tempo_map_set(DAW_TEMPO_MAP *m, int64_t tick, DAW_TEMPO t,
                       uint32_t beats_per_bar);
 int daw_tempo_map_set_meter(DAW_TEMPO_MAP *m, int64_t tick, DAW_TEMPO t,
                             uint32_t beats_per_bar, uint32_t beat_unit);
-/* segment i (not the first) taken out, the one before it going on in its
- * place; 0 if there's none */
+/* point segs[i] (not the first, not a step) taken out, the one before it
+ * going on in its place; 0 if there's none */
 int daw_tempo_map_remove(DAW_TEMPO_MAP *m, size_t i);
+/* whether the point at tick ramps to the next one; 0 if no point starts
+ * there, or out of memory (the ramp then stays a step) */
+int daw_tempo_map_set_ramp(DAW_TEMPO_MAP *m, int64_t tick, int on);
 
-/* the segment tick is in (the first for a tick before 0) */
+/* the segment tick is in (the first for a tick before 0): its rate is
+ * the tempo there, a ramp's step's too */
 const DAW_TEMPO_SEG *daw_tempo_map_at(const DAW_TEMPO_MAP *m, int64_t tick);
+/* the point tick is in (a ramp's own for its steps): where its bars
+ * start */
+const DAW_TEMPO_SEG *daw_tempo_map_point(const DAW_TEMPO_MAP *m, int64_t tick);
+/* the point after s (a point or a step), NULL past the last */
+const DAW_TEMPO_SEG *daw_tempo_map_next(const DAW_TEMPO_MAP *m,
+                                        const DAW_TEMPO_SEG *s);
 
 int64_t daw_tempo_map_frame(const DAW_TEMPO_MAP *m, int64_t tick);
 

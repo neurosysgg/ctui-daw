@@ -84,6 +84,14 @@ static const ITEM AUTOMATION[] = {
                         "write their lanes"},
 };
 
+static const ITEM TEMPO_LANE[] = {
+    {"alt+T  menus", "The tempo lane under the ruler on / off"},
+    {"click  drag", "A tempo point made / moved (alt: off the grid; shift: "
+                    "hundredths)"},
+    {"double click", "A point out (the first stays)"},
+    {"right click", "Ramp to the next point or step; a tempo / meter there"},
+};
+
 static const ITEM MIXER[] = {
     {"Tab", "The Mixer / the Arrangement"},
     {"← →", "Previous / next strip (past the last: the master)"},
@@ -305,6 +313,7 @@ static const SECTION SECTIONS[] = {
     SEC("The Arrangement's tracks", ARRANGE_TRACKS),
     SEC("The Mixer", MIXER),
     SEC("Automation", AUTOMATION),
+    SEC("Tempo lane", TEMPO_LANE),
     SEC("Inputs (audio tracks)", RECORD),
     SEC("A clip's notes (the piano roll)", ROLL),
     SEC("Audio clips", AUDIO),

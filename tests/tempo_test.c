@@ -2,6 +2,8 @@
 
 #include "engine/tempo.h"
 
+#include <math.h>
+
 static void test_bpm(void) {
   DAW_TEMPO t = daw_tempo_bpm(120000, 48000);
   DAW_TEST_ASSERT(daw_tempo_frame(t, DAW_PPQN) == 24000,
@@ -136,8 +138,82 @@ static void test_meter(void) {
   daw_tempo_map_fini(&m);
 }
 
+static size_t points(const DAW_TEMPO_MAP *m) {
+  size_t n = 0;
+  for (const DAW_TEMPO_SEG *s = m->segs; s; s = daw_tempo_map_next(m, s)) {
+    n++;
+  }
+  return n;
+}
+
+static void test_ramp(void) {
+  DAW_TEMPO_MAP m;
+  const DAW_TEMPO t120 = daw_tempo_bpm(120000, 48000);
+  const DAW_TEMPO t60 = daw_tempo_bpm(60000, 48000);
+  const int64_t end = 16 * DAW_PPQN; /* 4 bars */
+  daw_tempo_map_init(&m, t120);
+  daw_tempo_map_set(&m, end, t60, 4);
+  const int64_t steady = daw_tempo_map_frame(&m, end);
+  DAW_TEST_ASSERT(!daw_tempo_map_set_ramp(&m, 5, 1) &&
+                      daw_tempo_map_set_ramp(&m, 0, 1),
+                  "a ramp starts at a point");
+  DAW_TEST_ASSERT(m.n == 2 + end / DAW_TEMPO_STEP && points(&m) == 2,
+                  "120 -> 60 over 4 bars: a step every 128th, two points");
+  /* linear in BPM: 16 beats take 60 * 16 / (60 - 120) * ln(60 / 120) s
+   * = 16 ln 2 = 11.09 s; each step plays its middle's tempo */
+  const double want = 48000.0 * 16 * 0.6931471805599453;
+  const int64_t got = daw_tempo_map_frame(&m, end);
+  DAW_TEST_ASSERT(fabs((double)got - want) < want * 1e-5 && got > steady / 2,
+                  "the ramp's length within a frame or so of the curve's");
+  DAW_TEST_ASSERT(got == 532336, "and the same frames every time");
+  int mono = 1, inv = 1;
+  for (int64_t k = 0; k <= end + 100; k += 7) {
+    mono &= daw_tempo_map_frame(&m, k + 7) > daw_tempo_map_frame(&m, k);
+    const int64_t f = daw_tempo_map_frame(&m, k);
+    inv &= daw_tempo_map_tick(&m, f) <= k &&
+           daw_tempo_map_frame(&m, daw_tempo_map_tick(&m, f)) == f;
+  }
+  DAW_TEST_ASSERT(mono && inv, "frames rise through the ramp, ticks back");
+  DAW_TEST_ASSERT(
+      daw_tempo_bpm_milli(daw_tempo_map_at(&m, end / 2)->rate, 48000) == 90000,
+      "halfway: 90 BPM");
+  int64_t b, bt, r;
+  daw_tempo_map_bbt(&m, end, &b, &bt, &r);
+  int bar;
+  DAW_TEST_ASSERT(b == 5 && bt == 1 && r == 0 &&
+                      daw_tempo_map_beat(&m, DAW_PPQN + 1, &bar) ==
+                          2 * DAW_PPQN &&
+                      !bar && daw_tempo_map_point(&m, 5000) == m.segs &&
+                      daw_tempo_map_next(&m, m.segs)->tick == end,
+                  "the steps start no bars: bar 5 where the ramp ends");
+  /* a point inside the ramp splits it; replacing one keeps its ramp */
+  daw_tempo_map_set(&m, end / 2, t60, 4);
+  DAW_TEST_ASSERT(points(&m) == 3 && m.n == 3 + end / 2 / DAW_TEMPO_STEP,
+                  "a point inside: the ramp ends there (flat after it)");
+  daw_tempo_map_set_meter(&m, 0, t120, 4, 4);
+  DAW_TEST_ASSERT(m.segs[0].ramp && m.n > 3,
+                  "a point set again keeps its ramp");
+  DAW_TEST_ASSERT(!daw_tempo_map_remove(&m, 1),
+                  "a step isn't a point to remove");
+  const size_t mid = (size_t)(daw_tempo_map_next(&m, m.segs) - m.segs);
+  DAW_TEST_ASSERT(daw_tempo_map_remove(&m, mid) && points(&m) == 2 &&
+                      m.n == 2 + end / DAW_TEMPO_STEP,
+                  "removed: the ramp runs to the next point again");
+  DAW_TEST_ASSERT(daw_tempo_map_set_ramp(&m, 0, 0) && m.n == 2,
+                  "no ramp: no steps");
+  /* a long ramp's steps get longer */
+  daw_tempo_map_set(&m, end, t120, 4);
+  daw_tempo_map_set(&m, 1000000 * (int64_t)DAW_PPQN, t60, 4);
+  daw_tempo_map_set_ramp(&m, end, 1);
+  DAW_TEST_ASSERT(points(&m) == 3 && m.n <= 3 + DAW_TEMPO_RAMP_STEPS &&
+                      m.n > 3 + DAW_TEMPO_RAMP_STEPS - 2,
+                  "a million beats of ramp: still at most 4096 steps");
+  daw_tempo_map_fini(&m);
+}
+
 int main(void) {
   test_bpm();
+  test_ramp();
   test_meter();
   test_no_drift();
   test_inverse();

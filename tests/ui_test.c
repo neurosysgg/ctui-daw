@@ -28,6 +28,7 @@
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
 #include "ui/paramlist.h"
+#include "ui/tempolane.h"
 
 static void test_keys(void) {
   DAW_KEYS k;
@@ -1462,6 +1463,61 @@ static void test_env_lanes(void) {
   daw_project_free(p);
 }
 
+/* the tempo lane: its range and line, points made, moved, ramped and
+ * taken out, each undone whole */
+static void test_tempo_lane(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  uint32_t lo, hi;
+  daw_ui_tempo_range(p, &lo, &hi);
+  DAW_TEST_ASSERT(lo == 110000 && hi == 130000 &&
+                      daw_ui_tempo_dot(130000, lo, hi, 3) == 0 &&
+                      daw_ui_tempo_dot(110000, lo, hi, 3) == 11 &&
+                      daw_ui_tempo_y_bpm(0.5, lo, hi, 0) == 120000 &&
+                      daw_ui_tempo_y_bpm(0.26, lo, hi, 1) == 124800,
+                  "one point at 120: 110 .. 130 shown, 12 dots");
+  DAW_HISTORY *h = daw_history_new(p, 100);
+  const int64_t bar = 4 * DAW_PPQN;
+  daw_edit_begin(h, "Add", 0);
+  int ok = daw_ui_tempo_add(h, p, 4 * bar, 60000);
+  ok &= daw_ui_tempo_ramp(h, p, 0, 1);
+  daw_edit_end(h);
+  daw_ui_tempo_range(p, &lo, &hi);
+  DAW_TEST_ASSERT(ok && p->tempo.n > 2 && lo == 54000 && hi == 126000 &&
+                      daw_ui_tempo_bpm_at(p, 2 * bar) == 90000 &&
+                      daw_ui_tempo_bpm_at(p, 5 * bar) == 60000 &&
+                      daw_ui_tempo_point_at(&p->tempo, 4 * bar - 50, 100) ==
+                          &p->tempo.segs[p->tempo.n - 1] &&
+                      !daw_ui_tempo_point_at(&p->tempo, 2 * bar, 100),
+                  "120 ramping to 60 at bar 5: 90 halfway; its steps aren't "
+                  "points");
+  daw_edit_begin(h, "Move", 0);
+  const int64_t at = daw_ui_tempo_move(h, p, 4 * bar, -5, 80000);
+  const int64_t first = daw_ui_tempo_move(h, p, 0, bar, 100000);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(at == 1 && first == 0 && p->tempo.segs[0].ramp &&
+                      daw_ui_tempo_bpm_at(p, 0) == 100000 &&
+                      daw_ui_tempo_bpm_at(p, 1) == 80000,
+                  "moved: never onto the first point, which stays at 0, its "
+                  "ramp kept");
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(daw_ui_tempo_bpm_at(p, 2 * bar) == 90000 &&
+                      daw_tempo_map_next(&p->tempo, p->tempo.segs)->tick ==
+                          4 * bar,
+                  "undone: the ramp as it was");
+  daw_edit_begin(h, "Remove", 0);
+  ok = !daw_ui_tempo_remove(h, p, 0) && daw_ui_tempo_remove(h, p, 4 * bar);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(ok && p->tempo.n == 1 &&
+                      daw_ui_tempo_bpm_at(p, bar) == 120000,
+                  "the first point stays; the second goes, the ramp flat");
+  daw_history_undo(h);
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(p->tempo.n == 1 && !p->tempo.segs[0].ramp,
+                  "two undos: one point, no ramp");
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
 /* d5c3: a stretch recorded over a lane, back to the old line after it,
  * thinned; one into an empty lane; the playhead back starts another */
 static void test_env_record(void) {
@@ -1536,5 +1592,6 @@ int main(void) {
   test_editing();
   test_pads();
   test_mapping();
+  test_tempo_lane();
   return daw_test_summary();
 }

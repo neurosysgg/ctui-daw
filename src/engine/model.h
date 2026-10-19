@@ -393,6 +393,7 @@ typedef struct {
    * (0 none), and whether the piano roll keeps notes in it */
   int key_root, key_scale, key_lock;
   DAW_GRIDSET grid_arrange, grid_roll;
+  int tempo_lane; /* the Arrangement's tempo lane shown (saved, no undo) */
   int64_t length; /* ticks: where the song ends (notes are cut there) */
   DAW_TRACK **tracks;
   size_t n_tracks;

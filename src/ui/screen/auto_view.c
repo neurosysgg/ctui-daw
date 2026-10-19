@@ -144,6 +144,16 @@ void daw_screen_auto_header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0,
 
 /* --- edits --------------------------------------------------------------- */
 
+/* t's lane shown, NULL (and said why) when it's a frozen track's
+ * device's (d9e: in its file, locked; its mixer's lanes are live) */
+static DAW_ENVELOPE *editable(SCREEN *s, DAW_TRACK *t) {
+  DAW_ENVELOPE *e = daw_ui_env_shown(t);
+  if (e && e->kind != DAW_AUTO_MIXER && daw_screen_frozen(s, t)) {
+    return NULL;
+  }
+  return e;
+}
+
 /* the selected track's lane, NULL when its own lane isn't the one
  * selected (a take lane) */
 static DAW_ENVELOPE *lane_env(SCREEN *s, DAW_TRACK **out) {
@@ -154,7 +164,7 @@ static DAW_ENVELOPE *lane_env(SCREEN *s, DAW_TRACK **out) {
   if (out) {
     *out = t;
   }
-  return daw_ui_env_shown(t);
+  return editable(s, t);
 }
 
 /* an edit done: one command, the song again (the lanes are the plan's) */
@@ -333,9 +343,9 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   }
   const int i = s->lanes[k].track;
   DAW_TRACK *t = s->p->tracks[i];
-  DAW_ENVELOPE *e = daw_ui_env_shown(t);
+  DAW_ENVELOPE *e = editable(s, t);
   if (!e) {
-    return 0;
+    return t->frozen != NULL; /* locked: the click taken */
   }
   s->anchor = -1;
   daw_screen_select_track(s, i);

@@ -430,6 +430,12 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   } else if (t->arm) {
     ctui_buf_printf(b, " \"arm\": true,");
   }
+  if (t->frozen) { /* d9e: its file collected, its length */
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"frozen\": {\"sample\": ");
+    ctui_json_quote(b, collect(w, t->frozen->path));
+    ctui_buf_printf(b, ", \"frames\": %" PRId64 "},", t->frozen_frames);
+  }
   indent(b, in + 1);
   ctui_buf_printf(b, "\"chain\": ");
   daw_devjson_chain(&w->j, b, &t->chain, in + 1);
@@ -551,6 +557,10 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
   }
   if (p->reduced_latency) {
     ctui_buf_printf(&b, "\n  \"reduced_latency_monitoring\": true,");
+  }
+  if (p->freeze_tail_ms) {
+    ctui_buf_printf(&b, "\n  \"freeze_tail_ms\": %" PRIu32 ",",
+                    p->freeze_tail_ms);
   }
   ctui_buf_printf(&b, "\n  \"tracks\": [");
   for (size_t i = 0; i < p->n_tracks; i++) {
@@ -773,6 +783,30 @@ static int read_tempo(READER *r, const CTUI_JSON *v) {
   return 1;
 }
 
+/* a frozen track's file (d9e): missing, the track's thawed (a line in
+ * warn); 0 never (the reader's way) */
+static int read_frozen(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
+  const char *written = ctui_json_str(ctui_json_get(v, "sample"), "");
+  const int64_t frames = ctui_json_llong(ctui_json_get(v, "frames"), 0);
+  if (!written[0] || frames <= 0) {
+    return 1;
+  }
+  char buf[4096], cache[4096], why[512];
+  const char *path = path_in(&r->j, written, buf, sizeof buf);
+  if (!daw_clip_cache_dir(cache, sizeof cache)) {
+    snprintf(cache, sizeof cache, "%s", r->dir ? r->dir : ".");
+  }
+  DAW_SAMPLE *s =
+      daw_clip_sample(r->j.p, path, cache, r->j.head, why, sizeof why);
+  if (!s) {
+    warn_line(r, "%s isn't frozen any more: %s\n", t->name, why);
+    return 1;
+  }
+  t->frozen = s;
+  t->frozen_frames = frames;
+  return 1;
+}
+
 /* an audio clip (its sample: a missing one is a line in warn, the clip
  * left out); 0 out of memory */
 static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
@@ -968,6 +1002,10 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
       fail(r, "%s", "out of memory");
       return 0;
     }
+    if ((t->kind == DAW_TRACK_AUDIO || t->kind == DAW_TRACK_MIDI) &&
+        !read_frozen(r, t, ctui_json_get(tv, "frozen"))) {
+      return 0;
+    }
     const CTUI_JSON *chain = ctui_json_get(tv, "chain");
     if ((chain && !daw_devjson_chain_fields(&r->j, &t->chain, chain, 0)) ||
         !read_clips(r, t, ctui_json_get(tv, "clips"))) {
@@ -1093,6 +1131,8 @@ static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
   p->tempo_lane = ctui_json_bool(ctui_json_get(root, "tempo_lane"), 0);
   p->reduced_latency =
       ctui_json_bool(ctui_json_get(root, "reduced_latency_monitoring"), 0);
+  const uint32_t tail = ctui_json_uint(ctui_json_get(root, "freeze_tail_ms"), 0);
+  p->freeze_tail_ms = tail <= 600000 ? tail : 0;
 }
 
 DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,

@@ -101,6 +101,15 @@ static void header_menu(SCREEN *s, int row, int col) {
                                   .act = DAW_SCREEN_ACT_ARR,
                                   .arg = DAW_SCREEN_ARR_INPUT};
   }
+  if (plays) { /* d9e, Ableton's */
+    it[n++] = (CTUI_POPMENU_ITEM){
+        .label = t->frozen ? "Un&freeze track" : "&Freeze track",
+        .act = DAW_SCREEN_ACT_ARR,
+        .arg = DAW_SCREEN_ARR_FREEZE};
+    const int k = daw_screen_freeze_tail_items(s, s->menu_sub[5]);
+    it[n++] = (CTUI_POPMENU_ITEM){
+        .label = "Free&ze tail", .sub = s->menu_sub[5], .sub_count = k};
+  }
   /* the project's (d9c), beside what monitoring is */
   it[n++] = (CTUI_POPMENU_ITEM){
       .label = "Reduced &latency when monitoring",
@@ -114,7 +123,11 @@ static void header_menu(SCREEN *s, int row, int col) {
                                 .arg = DAW_SCREEN_ARR_DEVICES};
   /* a device onto it, as the picker ('a') offers them */
   s->mfor.dev = NULL;
-  daw_screen_open_picker(s);
+  if (t->frozen) {
+    s->pick_n = 0; /* its devices locked (d9e) */
+  } else {
+    daw_screen_open_picker(s);
+  }
   s->picking = 0;
   CTUI_POPMENU_ITEM *sub = s->menu_sub[3];
   int k = 0;

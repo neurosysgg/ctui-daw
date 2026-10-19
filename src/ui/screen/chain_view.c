@@ -115,6 +115,13 @@ static void area_put(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
   }
 }
 
+/* a device drawn off: bypassed, or its track frozen (d9e: greyed, its
+ * knobs locked) */
+static int dev_off(SCREEN *s, const DAW_DEVICE *d) {
+  const DAW_TRACK *t = daw_screen_track(s);
+  return d->bypass || (t && t->frozen);
+}
+
 /* a string over width cells of the area, cut at its right edge */
 static void area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
                       const char *str, int width, const CTUI_CELL *st,
@@ -162,8 +169,8 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
               p->mixer->mute ? &s->dim : &s->text, 0);
     return;
   }
-  area_put(s, c, r0, c0 + 1, p->dev->bypass ? "○" : "●",
-           p->dev->bypass ? &s->dim : &s->accent);
+  area_put(s, c, r0, c0 + 1, dev_off(s, p->dev) ? "○" : "●",
+           dev_off(s, p->dev) ? &s->dim : &s->accent);
   char name[400], title[300];
   const char *dn = daw_device_title(p->dev, title, sizeof title);
   const DAW_ROUTE *r = daw_ui_route(p->dev, NULL);
@@ -175,7 +182,7 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
     snprintf(name, sizeof name, " %s ", dn);
   }
   area_text(s, c, r0, c0 + 2, name, p->w - 3,
-            p->dev->bypass ? &s->dim : &s->text, 0);
+            dev_off(s, p->dev) ? &s->dim : &s->text, 0);
   const int name_w = ctui_utf8_width(name);
   /* a plugin's latency, or that it crashed, at the top edge's end */
   if (p->dev->type->plugin) {
@@ -221,7 +228,7 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
     if (k < p->dev->type->n_groups) {
       snprintf(name, sizeof name, " %s ", p->dev->type->groups[k]);
       area_text(s, c, r1, p->groups[g].col, name, p->groups[g].w - 1,
-                p->dev->bypass ? &s->dim : &s->text, 0);
+                dev_off(s, p->dev) ? &s->dim : &s->text, 0);
     }
   }
 }
@@ -410,7 +417,7 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
   DAW_DEVICE *d;
   const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, i, &d);
   int focus = i == s->focus;
-  int off = d ? d->bypass : s->lo.panel[sl->panel].mixer->mute;
+  int off = d ? dev_off(s, d) : s->lo.panel[sl->panel].mixer->mute;
   if (sl->kind != DAW_UI_SLOT_KNOB) {
     daw_screen_mod_part(s, c, i);
     return;
@@ -656,6 +663,11 @@ int daw_screen_default_name(const DAW_TRACK *t) {
 
 void daw_screen_open_picker(SCREEN *s) {
   DAW_TRACK *t = daw_screen_track(s);
+  if (daw_screen_frozen(s, t)) {
+    s->picking = 0;
+    s->pick_n = 0;
+    return; /* its devices locked (d9e) */
+  }
   s->pick_inst = 0;
   if (t && t->kind == DAW_TRACK_MIDI && !daw_ui_has_instrument(&t->chain)) {
     s->pick_inst = daw_ui_instruments(s->pick, DAW_UI_PICK_MAX);

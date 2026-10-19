@@ -282,6 +282,7 @@ struct DAW_PLAN {
    * index), NULL none */
   float *const *stems;
   size_t n_stems;
+  int stems_raw; /* before the fader, heard or not (a freeze's: d9e) */
   DELAY *delays; /* delay compensation's (d9b) */
   size_t n_delays, cap_delays;
   int64_t latency; /* the master's, against the timeline */
@@ -875,22 +876,41 @@ static const ZONE ALL = {0, 127, 0.0f, 1.0f, -1, 0, 0, 0};
 static void build_children(BUILD *b, int group, uint32_t buf);
 
 /* an audio track's clips into buf, prev's player carrying on */
+/* a frozen track's file (d9e) as its one region, from the song's first
+ * frame, at its own speed */
+static int frozen_region(const DAW_TRACK *t, DAW_AUDIO_REGION **out,
+                         size_t *n) {
+  *out = malloc(sizeof(DAW_AUDIO_REGION));
+  *n = *out ? 1 : 0;
+  if (*out) {
+    **out = (DAW_AUDIO_REGION){.start = 0,
+                               .end = t->frozen_frames,
+                               .sample = t->frozen,
+                               .step = DAW_CLIP_STEP_ONE,
+                               .gain = 1.0f,
+                               .clip_end = t->frozen_frames};
+  }
+  return *out != NULL;
+}
+
 static void build_audio(BUILD *b, int i, uint32_t buf) {
   DAW_PLAN *pl = b->pl;
   const DAW_TRACK *t = b->p->tracks[i];
   AUDIO a = {.track_id = t->id,
              .track = (uint32_t)i,
-             .monitor = t->monitor,
-             .arm = t->arm};
+             .monitor = t->frozen ? DAW_MONITOR_OFF : t->monitor,
+             .arm = t->arm && !t->frozen};
   for (int c = 0; c < 2; c++) {
-    a.slot[c] =
-        t->input.source && t->slot[c] >= 0 && t->slot[c] < DAW_PLAN_INPUTS
-            ? t->slot[c]
-            : -1;
+    a.slot[c] = !t->frozen && t->input.source && t->slot[c] >= 0 &&
+                        t->slot[c] < DAW_PLAN_INPUTS
+                    ? t->slot[c]
+                    : -1;
   }
-  if (!daw_clips_regions(t, &b->p->tempo,
-                         daw_tempo_map_frame(&b->p->tempo, b->p->length),
-                         &a.regions, &a.n) ||
+  if (!(t->frozen ? frozen_region(t, &a.regions, &a.n)
+                  : daw_clips_regions(
+                        t, &b->p->tempo,
+                        daw_tempo_map_frame(&b->p->tempo, b->p->length),
+                        &a.regions, &a.n)) ||
       !grow(&pl->audio, &pl->cap_audio, pl->n_audio, sizeof(AUDIO))) {
     free(a.regions);
     fail(b, "out of memory");
@@ -927,12 +947,14 @@ static void build_track(BUILD *b, int i, uint32_t buf) {
   } else if (t->kind == DAW_TRACK_RETURN) {
     emit(b,
          (OP){.kind = OP_COPY, .dst = buf, .src = b->ret_in[i - b->first_ret]});
-  } else if (t->kind == DAW_TRACK_AUDIO) {
+  } else if (t->kind == DAW_TRACK_AUDIO || t->frozen) {
     build_audio(b, i, buf);
   } else {
     emit(b, (OP){.kind = OP_CLEAR, .dst = buf});
   }
-  build_chain(b, &t->chain, buf, (uint32_t)i, ALL);
+  if (!t->frozen) { /* frozen (d9e): its devices out, its file in */
+    build_chain(b, &t->chain, buf, (uint32_t)i, ALL);
+  }
 }
 
 /* track i's sends from tb (its devices' output) into the returns: before
@@ -1523,7 +1545,9 @@ static void automation(BUILD *b) {
     for (size_t k = 0; k < t->n_envs && !b->failed; k++) {
       const DAW_ENVELOPE *e = t->envs[k];
       const DAW_PARAM_INFO *info = daw_env_info(p, t, e, NULL);
-      if (!e->n_points || e->off || !info) {
+      /* a frozen track's devices' lanes are in its file (d9e) */
+      if (!e->n_points || e->off || !info ||
+          (t->frozen && e->kind != DAW_AUTO_MIXER)) {
         continue;
       }
       if (!grow(&pl->autos, &pl->cap_autos, pl->n_autos, sizeof(AUTO))) {
@@ -2166,6 +2190,8 @@ void daw_plan_stems(DAW_PLAN *pl, float *const *stems, size_t n) {
   pl->n_stems = stems ? n : 0;
 }
 
+void daw_plan_stems_raw(DAW_PLAN *pl, int raw) { pl->stems_raw = raw; }
+
 int daw_plan_send(DAW_PLAN *pl, uint32_t track_id, uint32_t k, float gain) {
   GAIN *g = gain_find(pl, track_id, 0, 0, 1 + k);
   if (!g) {
@@ -2303,6 +2329,12 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
         memcpy(pl->stem_buf, src, n * sizeof(float));
         delay_run(&pl->delays[op->delay - 1], pl->stem_buf, frames);
         src = pl->stem_buf;
+      }
+      if (to && pl->stems_raw) { /* a freeze's: what its devices gave */
+        for (size_t k = 0; k < n; k++) {
+          to[k] += src[k];
+        }
+        break;
       }
       if (!to || (!ramp && gl == 0.0f && gr == 0.0f)) {
         break;

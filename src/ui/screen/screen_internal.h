@@ -39,6 +39,7 @@
 #include "io/audio.h"
 #include "io/driver.h"
 #include "io/export.h"
+#include "io/freeze.h"
 #include "io/plugins.h"
 #include "io/recorder.h"
 #include "io/streamer.h"
@@ -109,6 +110,7 @@ enum {
   DAW_SCREEN_ACT_ROLL,      /* arg: roll_view.c's DAW_SCREEN_ROLL_* */
   DAW_SCREEN_ACT_DEV,       /* arg: DAW_SCREEN_DEV_* */
   DAW_SCREEN_ACT_DEV_ADD,   /* arg: the picker's index */
+  DAW_SCREEN_ACT_FREEZE_TAIL, /* arg: the ms, 0 auto (d9e) */
 };
 /* what the Arrangement's menus do (daw_screen_arranger_act) */
 enum {
@@ -134,6 +136,7 @@ enum {
   DAW_SCREEN_ARR_TAKES,
   DAW_SCREEN_ARR_INPUT,
   DAW_SCREEN_ARR_REDUCED, /* Reduced Latency When Monitoring (d9c) */
+  DAW_SCREEN_ARR_FREEZE,  /* frozen or not (d9e) */
   DAW_SCREEN_ARR_DEVICES,
   DAW_SCREEN_ARR_BROWSE,
 };
@@ -383,6 +386,17 @@ typedef struct {
     DAW_STREAMER *streamer;
     DAW_HOST host;
   } ex;
+
+  /* a freeze rendering (d9e): its track, its file, its own streamer as
+   * the export's */
+  struct {
+    DAW_FREEZE *f;
+    uint32_t track_id;
+    char path[4096];
+    DAW_STREAMS *streams;
+    DAW_STREAMER *streamer;
+    DAW_HOST host;
+  } fz;
 
   /* the right-click menu (mod_view.c): what it's about -- a knob's
    * device (NULL a mixer's) and parameter, a matrix part's row -- its
@@ -858,6 +872,23 @@ void daw_screen_monitor_next(SCREEN *s, int i);
 /* the project's Reduced Latency When Monitoring (d9c) switched: saved,
  * not an undo step, as arming */
 void daw_screen_reduced_toggle(SCREEN *s);
+
+/* --- freeze_view.c (d9e) --- */
+/* track i frozen (its render started, a box showing it) or unfrozen */
+void daw_screen_freeze_toggle(SCREEN *s, int i);
+/* the render's slice a frame, done: the track frozen */
+void daw_screen_freeze_tick(SCREEN *s);
+void daw_screen_freeze_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+/* while it renders: Esc cancels, nothing else */
+void daw_screen_freeze_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* 1 (and says so) if t is frozen: what would edit its clips or devices
+ * stops there (Ableton's lock) */
+int daw_screen_frozen(SCREEN *s, const DAW_TRACK *t);
+/* the devices pane's key on a frozen track: 1 if it was stopped there
+ * (its mixer's knobs, moving, playing still work) */
+int daw_screen_frozen_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* the freeze tail's items (DAW_SCREEN_ACT_FREEZE_TAIL), into sub */
+int daw_screen_freeze_tail_items(SCREEN *s, CTUI_POPMENU_ITEM *sub);
 void daw_screen_input_default(SCREEN *s, DAW_TRACK *t);
 void daw_screen_open_inputs(SCREEN *s, int i);
 void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);

@@ -1138,7 +1138,7 @@ static void test_reduced_latency(void) {
   const int64_t l_off = live_latency(p, &off);
   p->reduced_latency = 1;
   const int64_t l_on = live_latency(p, &on);
-  size_t offline;
+  size_t offline = 0;
   DAW_TEST_ASSERT(l_off == LATE_N && off == 2 && l_on == LATE_N && on == 1 &&
                       latency_of(p, &offline) == LATE_N && offline == 2,
                   "an armed track beside a late one: delayed to it, but not "

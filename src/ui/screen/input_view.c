@@ -93,6 +93,9 @@ void daw_screen_arm(SCREEN *s, int i, int several) {
              t->kind == DAW_TRACK_GROUP ? "group" : "return track");
     return;
   }
+  if (!t->arm && daw_screen_frozen(s, t)) {
+    return; /* a frozen track takes no input (d9e) */
+  }
   const int arm = !t->arm;
   for (size_t k = 0; arm && !several && k < s->p->n_tracks; k++) {
     s->p->tracks[k]->arm = 0;

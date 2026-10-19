@@ -388,6 +388,9 @@ void daw_screen_plugins(SCREEN *s) {
 void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   char err[512];
   size_t len = strlen(path);
+  if (daw_screen_frozen(s, daw_screen_track(s))) {
+    return; /* its devices and clips locked (d9e) */
+  }
   if (!strncmp(path, DAW_BROWSER_PLUGINS, strlen(DAW_BROWSER_PLUGINS))) {
     const DAW_BROWSER_ENTRY *e = s->br.n ? &s->br.e[s->br.cursor] : NULL;
     if (e && e->kind == DAW_BROWSER_PLUGIN) {

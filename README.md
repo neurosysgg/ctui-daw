@@ -359,6 +359,14 @@ or offline, and a command line:
   track, or an audio track on In, isn't delayed to the others live.
   Each device's latency shows on its panel's edge, each track's and the
   song's on the Mixer.
+  Freezing (Ableton's; a track header's menu): Freeze track renders what
+  its devices give -- before its fader, heard or not -- from the song's
+  first frame with its tail (Freeze tail: until it's quiet or as long as
+  its devices say, or 1 .. 16 s) in a box that Esc cancels; frozen, it
+  plays that file instead of its devices (out of the plan: no CPU), its
+  clips icy and locked, its devices greyed and locked, ❄ on its header
+  and strip, its fader, pan, sends, mute and solo live. Unfreeze track
+  thaws it; both are undo steps, the file saved with the project.
 - **Time**: 960 ticks a beat, the tempo an exact rational (no drift at
   any length); notes start on their exact frame whatever the block size.
 - **Devices** (`src/engine/device.h`): an ABI shaped after VST3's

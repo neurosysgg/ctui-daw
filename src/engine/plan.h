@@ -99,6 +99,10 @@ int daw_plan_chain_send(DAW_PLAN *pl, uint32_t rack_id, uint32_t index,
  * returns not in it -- added into stems[i] (n of them; NULL ones and
  * NULL stems: none); the caller zeroes them and moves them along */
 void daw_plan_stems(DAW_PLAN *pl, float *const *stems, size_t n);
+/* raw (d9e: a freeze's): a stem is what its track's devices gave --
+ * before its fader and pan, heard or not (mute, solo) -- still delayed
+ * to the master's latency */
+void daw_plan_stems_raw(DAW_PLAN *pl, int raw);
 /* realtime: a live MIDI event through the project's learned controllers
  * (control.h), their targets' changes queued -- a rack's macro fanned
  * out to its mappings; 1 if one took it (the track's instruments

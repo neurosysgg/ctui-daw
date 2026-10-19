@@ -721,6 +721,7 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   if (s->ex.on) {
     daw_screen_export_view(s, c, rows, cols);
   }
+  daw_screen_freeze_view(s, c, rows, cols);
   if (s->plist_on) {
     daw_screen_params_view(s, c, rows, cols);
   }
@@ -1132,6 +1133,10 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_export_key(s, k);
     return 1;
   }
+  if (s->fz.f) {
+    daw_screen_freeze_key(s, k);
+    return 1;
+  }
   if (k->type == CTUI_KEY_CHAR && k->ch == 0x05 && (k->mods & CTUI_MOD_SHIFT)) {
     daw_screen_export_open(s); /* ctrl+shift+E: Export Audio */
     return 1;
@@ -1239,6 +1244,10 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   }
   if (s->pane == PANE_ARRANGE && daw_screen_arranger_key(s, k)) {
+    return 1;
+  }
+  /* a frozen track's devices and notes locked (d9e) */
+  if (s->pane == PANE_DEVICES && daw_screen_frozen_key(s, k)) {
     return 1;
   }
   if (s->pane == PANE_DEVICES && s->detail == DETAIL_CLIP &&
@@ -1467,6 +1476,27 @@ static int on_release(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   return 0;
 }
 
+/* a press or the wheel on a frozen track's devices or notes (d9e):
+ * stopped, said why -- its own mixer's panel still answers */
+static int frozen_area(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                       int col) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t || !t->frozen ||
+      (m->action != CTUI_MOUSE_PRESS && m->action != CTUI_MOUSE_SCROLL_UP &&
+       m->action != CTUI_MOUSE_SCROLL_DOWN)) {
+    return 0;
+  }
+  if (s->detail == DETAIL_DEVICES) {
+    const DAW_UI_HIT hit =
+        daw_ui_hit(&s->lo, r - s->area_row, col - s->area_col + s->scroll);
+    if (hit.panel >= 0 && !s->lo.panel[hit.panel].dev &&
+        s->lo.panel[hit.panel].mixer == &t->chain.mixer) {
+      return 0;
+    }
+  }
+  return daw_screen_frozen(s, t);
+}
+
 static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   CTUI_MOUSE_EVENT_DATA *m = ev->event_data;
@@ -1560,8 +1590,8 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
                             self->w);
     return 1;
   }
-  if (s->ex.on) {
-    return 1; /* the export's keys only */
+  if (s->ex.on || s->fz.f) {
+    return 1; /* the export's or the freeze's keys only */
   }
   if (s->picking) {
     daw_screen_picker_mouse(s, m, self->h, self->w);
@@ -1608,6 +1638,11 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->sep_drag = 1;
     ctui_pointer_shape("ns-resize");
     return 1;
+  }
+  if (r >= s->area_row && r < s->area_row + s->area_h &&
+      col >= s->area_col && col < s->area_col + s->area_w &&
+      frozen_area(s, m, r, col)) {
+    return 1; /* a frozen track's devices and notes locked (d9e) */
   }
   if (s->detail == DETAIL_LFO && r >= s->area_row &&
       r < s->area_row + s->area_h && col >= s->area_col &&
@@ -1894,6 +1929,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   daw_screen_auto_tick(s);
   daw_screen_export_tick(s);
+  daw_screen_freeze_tick(s);
   if (t - s->midi_names_ms >= 1000) {
     daw_driver_midi_inputs(s->d, s->midi_names, sizeof s->midi_names);
     s->midi_names_ms = t;

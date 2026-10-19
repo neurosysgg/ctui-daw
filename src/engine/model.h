@@ -334,6 +334,13 @@ typedef struct DAW_TRACK {
   /* its automation lanes (d5c): its devices' parameters, its mixer's */
   DAW_ENVELOPE **envs;
   size_t n_envs;
+  /* frozen (d9e, Ableton's): what its devices gave before its fader,
+   * rendered from the song's first frame into a sample (the project's),
+   * frozen_frames of it -- the tail's too -- played instead of its clips
+   * and devices (out of the plan), its mixer and sends as before; NULL
+   * not frozen. A MIDI or audio track's only. */
+  DAW_SAMPLE *frozen;
+  int64_t frozen_frames;
 } DAW_TRACK;
 
 /* A MIDI controller learned onto a parameter (MIDI learn; control.h):
@@ -398,6 +405,10 @@ typedef struct {
    * a monitored track isn't delayed to the others live (plan.c's
    * compensate; saved, no undo) */
   int reduced_latency;
+  /* a freeze's tail (d9e): 0 auto -- until it's silent or as long as
+   * its devices say, whichever's first -- else this many ms (saved, no
+   * undo) */
+  uint32_t freeze_tail_ms;
   int64_t length; /* ticks: where the song ends (notes are cut there) */
   DAW_TRACK **tracks;
   size_t n_tracks;

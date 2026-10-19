@@ -93,7 +93,10 @@
  *   latency  the fixture (d9c): a limiter on sine, its 3 ms under its
  *            panel; its lookahead wheeled to 6 ms (the plan built again
  *            for it); the Mixer's row and total; a strip's menu,
- *            Reduced latency when monitoring turned on */
+ *            Reduced latency when monitoring turned on
+ *   freeze   the fixture (d9e): sine frozen from its header's menu, ❄
+ *            and its clip icy, its devices greyed and a knob refused,
+ *            the Mixer's ❄, its menu's Unfreeze and tail; unfrozen */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -433,6 +436,21 @@ static const CTUI_HARNESS_STEP latency_steps[] = {
      * on */
     K(CTUI_HK_ESC), K(CTUI_HK_TAB), D, CLICK(2, 3, 5), D, K("l"), D, BYE};
 
+/* d9e: a track frozen from its header's menu -- the box, then ❄ and its
+ * clips icy, its devices greyed and locked, the Mixer's ❄, the menu's
+ * Unfreeze and tail; unfrozen */
+static const CTUI_HARNESS_STEP freeze_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
+    /* sine's header menu: Freeze track */
+    CLICK(2, 3, 4), D, K("f"), CTUI_HS_UNTIL("frozen (its tail"), D,
+    /* its devices: greyed; a knob stepped: locked */
+    K(F6), K(CTUI_HK_RIGHT), K(CTUI_HK_UP), D, K(CTUI_HK_ESC),
+    /* the Mixer's strip; its menu: Unfreeze, the tail's choices */
+    K(CTUI_HK_TAB), D, K(CTUI_HK_TAB), CLICK(2, 3, 4), D, K("z"), D,
+    K(CTUI_HK_ESC), K(CTUI_HK_ESC),
+    /* unfrozen */
+    CLICK(2, 3, 4), K("f"), D, BYE};
+
 /* the tempo lane: points made, ramped, dragged, taken out */
 static const CTUI_HARNESS_STEP tempo_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q, K("\x1bt"), D,
@@ -524,7 +542,8 @@ static const struct {
              {"fm", fm_steps, 0, 40, 200},
              {"menus", menus_steps, 0, 34, 120},
              {"tempo", tempo_steps, 0, 34, 120},
-             {"latency", latency_steps, 1, 40, 110}};
+             {"latency", latency_steps, 1, 40, 110},
+             {"freeze", freeze_steps, 1, 40, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

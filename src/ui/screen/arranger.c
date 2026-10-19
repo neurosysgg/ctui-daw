@@ -59,10 +59,15 @@ typedef struct {
   CTUI_CELL title, body, title_sel, body_sel, mark;
 } CLIP_STYLE;
 
+/* a frozen track's clips (d9e, Ableton's): icy */
+static const unsigned char ICE[3] = {0xa8, 0xd8, 0xf0};
+
 static CLIP_STYLE clip_style(const SCREEN *s, int i) {
   CLIP_STYLE cs;
+  const int ice = i >= 0 && (size_t)i < s->p->n_tracks && s->p->tracks[i]->frozen;
   if (!s->look_on) {
-    const int c = ANSI[(size_t)i % (sizeof ANSI / sizeof *ANSI)];
+    const int c =
+        ice ? CTUI_COLOR_CYAN : ANSI[(size_t)i % (sizeof ANSI / sizeof *ANSI)];
     cs.title = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = c};
     cs.body = (CTUI_CELL){.fg = c, .bg = CTUI_COLOR_BLACK};
     cs.title_sel = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = CTUI_COLOR_WHITE};
@@ -72,7 +77,7 @@ static CLIP_STYLE clip_style(const SCREEN *s, int i) {
   }
   static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
   static const unsigned char WHITE[3] = {0xf4, 0xf4, 0xf4};
-  const unsigned char *col = PALETTE[(size_t)i % N_PALETTE];
+  const unsigned char *col = ice ? ICE : PALETTE[(size_t)i % N_PALETTE];
   unsigned char dark[3], lit[3], lit_dark[3];
   daw_screen_mix(dark, col, BLACK, 72);
   daw_screen_mix(lit, col, WHITE, 55);
@@ -480,8 +485,9 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
   const int ind = s->lanes[lane_k].depth * 2;
   char label[128], name[144];
   daw_mix_label(s->p, i, label, sizeof label);
-  snprintf(name, sizeof name, "%s%s",
-           t->kind == DAW_TRACK_GROUP ? (t->folded ? "▸ " : "▾ ") : "", label);
+  snprintf(name, sizeof name, "%s%s%s",
+           t->kind == DAW_TRACK_GROUP ? (t->folded ? "▸ " : "▾ ") : "",
+           t->frozen ? "❄ " : "", label);
   daw_screen_put_cut(s, c, row, x + 1 + ind, name, TRACKS_W - 13 - ind, st);
   /* armed, the meter shows what comes in (Ableton's) */
   daw_screen_meter(s, c, row, x + TRACKS_W - 11,
@@ -742,7 +748,8 @@ static void move_clip(SCREEN *s, DAW_TRACK *t, DAW_CLIP *c, DAW_TRACK *to,
     snprintf(s->msg, sizeof s->msg, "No clip at the cursor.");
     return;
   }
-  if (!daw_screen_fits(to, c)) {
+  if (!daw_screen_fits(to, c) || daw_screen_frozen(s, t) ||
+      daw_screen_frozen(s, to)) {
     return;
   }
   const int64_t off = s->cursor - c->start;
@@ -788,6 +795,9 @@ static void split(SCREEN *s) {
                : "No clip at the cursor.");
     return;
   }
+  if (daw_screen_frozen(s, daw_screen_track(s))) {
+    return;
+  }
   daw_screen_edit(s, "Split clip");
   DAW_CLIP *tail = daw_arr_split(s->h, s->p, daw_screen_track(s), c, s->cursor);
   if (!tail) {
@@ -802,6 +812,9 @@ static void duplicate(SCREEN *s) {
   DAW_CLIP *c = daw_screen_clip(s);
   if (!c) {
     snprintf(s->msg, sizeof s->msg, "No clip at the cursor.");
+    return;
+  }
+  if (daw_screen_frozen(s, daw_screen_track(s))) {
     return;
   }
   const int64_t off = s->cursor - c->start;
@@ -823,6 +836,9 @@ static void new_clip(SCREEN *s) {
   if (!t || t->kind != DAW_TRACK_MIDI) {
     snprintf(s->msg, sizeof s->msg,
              "Select a MIDI track (ctrl+shift+T makes one).");
+    return;
+  }
+  if (daw_screen_frozen(s, t)) {
     return;
   }
   const int64_t at = daw_arr_snap(s->p, grid(s), s->cursor, -1);
@@ -849,7 +865,7 @@ static void copy_clip(SCREEN *s, int cut) {
   }
   daw_clip_free(s->board);
   s->board = d;
-  if (cut) {
+  if (cut && !daw_screen_frozen(s, daw_screen_track(s))) {
     daw_screen_edit(s, "Cut clip");
     daw_arr_delete(s->h, daw_screen_track(s), c);
     daw_screen_done(s);
@@ -868,6 +884,9 @@ static void paste(SCREEN *s) {
                                 : "Select a MIDI track.");
     return;
   }
+  if (daw_screen_frozen(s, t)) {
+    return;
+  }
   const int64_t at = daw_arr_snap(s->p, grid(s), s->cursor, -1);
   daw_screen_edit(s, "Paste clip");
   DAW_CLIP *c = daw_arr_paste(s->h, s->p, t, s->board, at);
@@ -882,7 +901,7 @@ static void paste(SCREEN *s) {
 
 static void delete_clip(SCREEN *s) {
   DAW_CLIP *c = daw_screen_clip(s);
-  if (!c) {
+  if (!c || daw_screen_frozen(s, daw_screen_track(s))) {
     return;
   }
   daw_screen_edit(s, "Delete clip");
@@ -897,7 +916,8 @@ static void delete_clip(SCREEN *s) {
 static void comp(SCREEN *s, int track, int take, int64_t a, int64_t b) {
   DAW_TRACK *t =
       track >= 0 && track < (int)s->p->n_tracks ? s->p->tracks[track] : NULL;
-  if (!t || take < 0 || (size_t)take >= t->n_takes || b <= a) {
+  if (!t || take < 0 || (size_t)take >= t->n_takes || b <= a ||
+      daw_screen_frozen(s, t)) {
     return;
   }
   daw_screen_edit(s, "Comp");
@@ -932,7 +952,7 @@ static void comp_key(SCREEN *s, int step) {
 static void delete_take(SCREEN *s, int lane) {
   DAW_TRACK *t = daw_screen_track(s);
   DAW_TRACK *l = sel_take(s);
-  if (!t || !l) {
+  if (!t || !l || daw_screen_frozen(s, t)) {
     return;
   }
   if (lane) {
@@ -1194,6 +1214,9 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
     return;
   case DAW_SCREEN_ARR_REDUCED:
     daw_screen_reduced_toggle(s);
+    return;
+  case DAW_SCREEN_ARR_FREEZE:
+    daw_screen_freeze_toggle(s, s->track);
     return;
   case DAW_SCREEN_ARR_DEVICES:
     s->detail = DETAIL_DEVICES;
@@ -1711,6 +1734,10 @@ int daw_screen_arranger_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   DAW_CLIP *c = s->cd.clip;
   if (daw_arr_clip_index(t, c) < 0) {
     return 1; /* gone meanwhile */
+  }
+  if (daw_screen_frozen(s, t) ||
+      daw_screen_frozen(s, s->p->tracks[s->cd.to_track])) {
+    return 1; /* locked (d9e) */
   }
   switch (s->cd.kind) {
   case DAW_ARR_HIT_CLIP_START:

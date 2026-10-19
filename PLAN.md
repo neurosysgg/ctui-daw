@@ -95,7 +95,25 @@ built). d9d's look settled with the user (ctui-wm's notes/daw.md
 progress box, bounce under the original, the tail shown and settable).
 Next: d9e freeze / unfreeze, then d9f flatten and bounce.
 
+## State, d9e (session 35 = ctui-wm session 244)
+
+**d9e committed (confirmed by the user)**: Freeze /
+Unfreeze track and Freeze tail in a track header's menu; the render in
+a cancellable box; a frozen track plays its file, its devices out of the
+plan, its clips icy and locked, its devices greyed and locked, ❄
+(HISTORY.md "Session 35"). Next: d9f -- flatten and bounce.
+
 ## Open
+
+- Freeze (d9e's leftovers): the file is in frames from the song's start
+  -- a tempo change afterwards leaves it where it was (not refrozen,
+  not refused), silence before the first clip is in it too; the whole
+  song always (a range with bounce's, later); a group isn't offered (its
+  tracks are); the browser refuses every load while a frozen track is
+  selected (one making a new track too); the auto tail's quiet is fixed
+  (-100 dBFS for 100 ms); frozen files never pruned (an unfreeze keeps
+  its file for the undo; unsaved ones pile up in
+  $XDG_DATA_HOME/ctui-daw/frozen); its panels show ○ as bypassed ones do.
 
 - Latency changing (d9c's leftovers): an export doesn't build its plan
   again (a lookahead automated or a plugin's restart mid-render stays

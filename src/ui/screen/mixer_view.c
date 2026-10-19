@@ -171,9 +171,9 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
     }
     char label[160], name[176];
     daw_mix_label(s->p, i, label, sizeof label);
-    snprintf(name, sizeof name, "%s%s",
+    snprintf(name, sizeof name, "%s%s%s",
              t && t->kind == DAW_TRACK_GROUP ? (t->folded ? "▸ " : "▾ ") : "",
-             label);
+             t && t->frozen ? "❄ " : "", label);
     daw_screen_fill(s, c, row0 + v->name_row, x, w, " ", &head);
     daw_screen_put_cut(s, c, row0 + v->name_row, x, name, w, &head);
   }

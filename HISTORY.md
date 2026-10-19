@@ -4,6 +4,61 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 35 (2026-10-19) [ctui-wm 244]: d9d's look, d9e freeze / unfreeze
+
+d9d's look talked through with the user first (ctui-wm's notes/daw.md
+"d9d: the look": Ableton's way throughout -- the track header's menu,
+the tint and lock with ❄, a cancellable progress box, bounce under the
+original, the tail shown and settable). d9e:
+
+- **The render** (`io/freeze.c`): the song rendered as an export is
+  (sidechains, latencies, plugins offline), the track's stem taken raw
+  (`daw_plan_stems_raw`: before its fader and pan, heard or not, still
+  delayed to the master's latency) into a 32-bit float WAV at the
+  project's rate, in steps. Its tail: the project's `freeze_tail_ms`
+  fixed, or auto -- until it's quiet (-100 dBFS for 100 ms past the
+  song's end, the file's frames ending where the quiet began) or as long
+  as its devices' summed `tail()` says (a rack's chains summed too:
+  never short), whichever's first; a device ringing on for good
+  (DAW_TAIL_FOREVER) leaves it to the quiet, a minute at most.
+- **Frozen** (`DAW_TRACK.frozen`, `frozen_frames`; a MIDI or audio
+  track's): the plan builds it as an audio source -- one region of its
+  file from frame 0 at its own speed -- and leaves its chain out (no
+  instances, no latency, no device lanes; its notes reach nothing); its
+  mixer, sends, mute and solo as before, its input off. Saved as
+  `"frozen": {"sample", "frames"}` (the file collected into samples/;
+  a missing one thaws it, a line in the warnings); `"freeze_tail_ms"`.
+- **The screen** (`ui/screen/freeze_view.c`): Freeze track / Unfreeze
+  track and Freeze tail (Auto, 1 .. 16 s) in a MIDI or audio track's
+  header menu (the Mixer's strips' too; no keys, as Ableton has none).
+  The render in a box (its bar, the tail as it comes, Esc cancels:
+  nothing changed, the file removed), 25 ms a frame; done, the file
+  loaded as the project's sample and the track frozen -- an undo step,
+  its arm off -- the file in the project's samples/frozen (or
+  $XDG_DATA_HOME/ctui-daw/frozen until a save). Unfreeze an undo step
+  too (the file kept for it). The look: its clips icy (#a8d8f0, cyan
+  without the look), ❄ before its name on the header and the Mixer's
+  strip, its device panels drawn off (greyed, ○). The lock
+  (`daw_screen_frozen`, "X is frozen: unfreeze it first (its menu)"):
+  the Arrangement's clip edits (move, trim, split, duplicate, new, cut,
+  paste, delete, comps, take deletions), the devices pane's keys and
+  mouse but its own mixer's (and moving, playing, the help), the roll's
+  edits (its notes still shown), the picker, the browser's loads while
+  it's selected, arming, its device lanes (its mixer's lanes live).
+- **Tests**: freeze_test -- a lead through a delay and a late device
+  with a send to a return, frozen: the song the same bits, its three
+  instances and its latency out of the plan; muted, its file still what
+  its devices gave, the song the same; auto tails (a voice cut where
+  it's quiet, HUM never quiet held to its figure, ringing on for good a
+  minute), a fixed 250 ms; cancelled after a step, its file gone; a bad
+  track refused; saved and loaded (the file in the project's samples/,
+  the tail setting). Screens: a `freeze` case (the menu, the frozen
+  track's ❄ and icy clip, a knob refused, the Mixer's ❄, the menu's
+  Unfreeze and tail list, unfrozen); `latency` differs by the menu's two
+  new items, the rest the same. SAN, TSAN, AVX2, clang (and a clang
+  warning in session 34's plan_test fixed). The user tried it and confirmed:
+  committed.
+
 ## Session 34 (2026-10-19) [ctui-wm 244]: d9c, latency changing live and shown
 
 - **Seen** (`engine/plan.c`): after each device's process its type's

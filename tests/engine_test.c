@@ -99,12 +99,14 @@ static void test_plan_keeps(void) {
   daw_device_set(delay, "feedback", 0.1f);
   p->tracks[0]->chain.mixer.mute = 1;
   DAW_PLAN *c = daw_plan_build(p, b, err, sizeof(err));
-  DAW_TEST_ASSERT(c && daw_plan_kept(c) == 0 && daw_plan_instances(c) == 0,
-                  "a muted track's devices aren't in the plan");
+  DAW_TEST_ASSERT(c && daw_plan_kept(c) == 2 && daw_plan_instances(c) == 2,
+                  "a muted track's devices stay in the plan, kept (d9a)");
   p->tracks[0]->chain.mixer.mute = 0;
-  DAW_PLAN *d = daw_plan_build(p, b, err, sizeof(err));
-  DAW_TEST_ASSERT(d && daw_plan_kept(d) == 2,
-                  "a later plan still finds b's instances (c took none)");
+  DAW_PLAN *d = daw_plan_build(p, c, err, sizeof(err));
+  DAW_TEST_ASSERT(d && daw_plan_kept(d) == 2 &&
+                      daw_plan_state(d, delay->id) ==
+                          daw_plan_state(a, delay->id),
+                  "unmuted: the same instances still");
   /* free in the order the realtime side hands them back */
   daw_plan_free(a);
   daw_plan_free(b);
@@ -293,14 +295,59 @@ static void test_edit_while_playing(void) {
                   "after an edit the delay still repeats the old note "
                   "(%.3f)",
                   (double)block_peak(buf, 4800));
-  /* a new instance would be silent: mute and unmute rebuild it */
+  /* a muted song and an unmuted one keep the instance (d9a) */
   p->tracks[0]->chain.mixer.mute = 1;
   daw_engine_install(e, p, err, sizeof(err));
   p->tracks[0]->chain.mixer.mute = 0;
   daw_engine_install(e, p, err, sizeof(err));
   process(e, buf, 4800);
-  DAW_TEST_ASSERT(state(e).generation == 4 && block_peak(buf, 4800) == 0.0f,
-                  "a device rebuilt (muted, unmuted) starts empty");
+  DAW_TEST_ASSERT(state(e).generation == 4 && block_peak(buf, 4800) > 0.05f,
+                  "muted and unmuted by new songs: the delay still repeats");
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
+/* d9a: mute and solo while it plays -- no new song; a glide to silence,
+ * not a step; the delay's tail ringing on underneath, heard again */
+#define GLIDE (RATE / 50) /* plan.c's GLIDE_MS */
+static void test_live_mute(void) {
+  DAW_DEVICE *delay;
+  DAW_PROJECT *p = delay_project(&delay);
+  daw_device_set(delay, "mix", 1.0f);
+  daw_device_set(delay, "feedback", 0.9f);
+  daw_device_set(delay, "time", 50.0f);
+  DAW_TRACK *b = daw_track_add(p, "b", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&b->chain, "utrk.voice");
+  b->chain.mixer.volume = 0.0f; /* in the tree, never heard */
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  static float buf[BEAT * 2];
+  daw_engine_install(e, p, err, sizeof(err));
+  daw_engine_play(e);
+  process(e, buf, BEAT); /* the note's over, its repeats go on */
+  const uint32_t gen = state(e).generation;
+  const uint32_t id = p->tracks[0]->id;
+  daw_engine_track(e, id, 1, 0);
+  process(e, buf, 4800);
+  DAW_TEST_ASSERT(block_peak(buf, 32) > 0.05f &&
+                      block_peak(buf + GLIDE * 2, 4800 - GLIDE) == 0.0f,
+                  "muted live: it glides out (%.3f in the first frames), "
+                  "then silence",
+                  (double)block_peak(buf, 32));
+  daw_engine_track(e, id, 0, 0);
+  process(e, buf, 4800);
+  DAW_TEST_ASSERT(block_peak(buf, 4) < 0.05f &&
+                      block_peak(buf + GLIDE * 2, 4800 - GLIDE) > 0.05f,
+                  "unmuted: it glides in, the tail rang on meanwhile");
+  daw_engine_track(e, b->id, 0, 1);
+  process(e, buf, 4800);
+  DAW_TEST_ASSERT(block_peak(buf + GLIDE * 2, 4800 - GLIDE) == 0.0f,
+                  "another track soloed: this one out");
+  daw_engine_track(e, b->id, 0, 0);
+  process(e, buf, 4800);
+  DAW_TEST_ASSERT(block_peak(buf + GLIDE * 2, 4800 - GLIDE) > 0.05f &&
+                      state(e).generation == gen,
+                  "unsoloed: back; no new song all along");
   daw_engine_free(e);
   daw_project_free(p);
 }
@@ -609,6 +656,7 @@ int main(void) {
   test_golden("fixture-hot");
   test_transport();
   test_edit_while_playing();
+  test_live_mute();
   test_metronome();
   test_tempo_swap_keeps_beat();
   test_threads();

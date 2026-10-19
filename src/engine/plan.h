@@ -28,8 +28,9 @@
  * a delay's tail and a sounding voice survive an edit. prev frees only
  * what no later plan took. Mute and solo (Ableton's: a soloed track's groups
  * and its own children play; a chain's solo among its rack's chains) and the
- * rack selector are applied when building: what isn't heard isn't in the plan.
- * The plan doesn't keep the project. */
+ * rack selector are gains (d9a): what isn't heard is still in the plan,
+ * still processed, at gain 0 -- so they change while it plays, gliding,
+ * its tails ringing on. The plan doesn't keep the project. */
 
 typedef struct DAW_PLAN DAW_PLAN;
 
@@ -62,18 +63,32 @@ void daw_plan_controller(DAW_PLAN *pl, size_t track, uint32_t controller,
 /* realtime: a parameter's new plain value (clamped) for a device (its
  * id), at the start of the next process; 0 if it isn't in the plan. A
  * rack's macro moves what it's mapped to (control.h), its selector
- * only its value (the selector is applied when a plan is built) */
+ * which chains are heard (d9a: their gains gliding) */
 int daw_plan_param(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
                    float value);
 /* realtime: a track's fader and pan (its id; 0 the master's) moved
  * while it plays (d5a), its gains gliding there from the next process;
- * 0 if it isn't in the plan (muted, not soloed: its next plan has it
- * from the model) */
+ * 0 if it isn't in the plan */
 int daw_plan_mixer(DAW_PLAN *pl, uint32_t track_id, float volume, float pan);
 /* realtime: a track's send k (d5b; a linear gain) moved while it plays,
- * gliding there; 0 if the plan has no such send (it was off when the
- * plan was built: a new one is needed) */
+ * gliding there, from off too (d9a); 0 if the plan has no such send (a
+ * return's into one before it) */
 int daw_plan_send(DAW_PLAN *pl, uint32_t track_id, uint32_t k, float gain);
+/* realtime (d9a): a track's mute and solo (its id), what's heard worked
+ * out again over the tree, the faders and the sends taken before them
+ * gliding to 0 or back; 0 if it isn't in the plan */
+int daw_plan_track(DAW_PLAN *pl, uint32_t track_id, int mute, int solo);
+/* realtime (d9a): a rack's chain (the rack's id, daw_rack_inner's index:
+ * its chains, then a drum rack's returns) -- its fader, pan, mute and
+ * solo, its rack's other chains following a solo -- and its send k */
+typedef struct {
+  float volume, pan;
+  int mute, solo;
+} DAW_PLAN_CHAIN;
+int daw_plan_chain(DAW_PLAN *pl, uint32_t rack_id, uint32_t index,
+                   const DAW_PLAN_CHAIN *c);
+int daw_plan_chain_send(DAW_PLAN *pl, uint32_t rack_id, uint32_t index,
+                        uint32_t k, float gain);
 /* the stems (d5d): from the next process on, track i's output -- after
  * its fader and pan, as its group or the master gets it, its sends'
  * returns not in it -- added into stems[i] (n of them; NULL ones and
@@ -113,8 +128,8 @@ void daw_transport_at(DAW_TRANSPORT *t, const DAW_TEMPO_MAP *m, uint32_t rate,
 /* Meters: 0 the master's, 1 + i track i's (after its fader and pan),
  * each DAW_METER_VALUES floats summed over the processes since the last
  * daw_plan_meters_reset(): the largest |sample| left and right, the sum
- * of squares left and right. A track that isn't in the plan (muted, not
- * soloed) stays 0. */
+ * of squares left and right. A track that isn't heard (muted, not
+ * soloed) reads 0: its fader's gain is. */
 enum { DAW_METER_PEAK_L, DAW_METER_PEAK_R, DAW_METER_SQ_L, DAW_METER_SQ_R };
 #define DAW_METER_VALUES 4
 const float *daw_plan_meters(const DAW_PLAN *pl, size_t *n);

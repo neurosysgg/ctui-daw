@@ -57,6 +57,9 @@ typedef enum {
   CMD_RECORD,
   CMD_MIXER,
   CMD_SEND,
+  CMD_TRACK,
+  CMD_CHAIN,
+  CMD_CHAIN_SEND,
 } CMD_KIND;
 
 typedef struct {
@@ -64,10 +67,13 @@ typedef struct {
   int on;
   SONG *song;
   int64_t a, b;      /* CMD_LOCATE's tick, CMD_LOOP's range */
-  uint32_t track_id; /* CMD_NOTE's, CMD_MIXER's; CMD_PARAM's device id */
-  uint32_t index;    /* CMD_PARAM's; CMD_SEND's return */
-  float value;       /* CMD_PARAM's; CMD_MIXER's volume */
-  float pan;         /* CMD_MIXER's */
+  uint32_t track_id; /* CMD_NOTE's, CMD_MIXER's; CMD_PARAM's device id;
+                      * CMD_CHAIN's and CMD_CHAIN_SEND's rack id */
+  uint32_t index;    /* CMD_PARAM's; CMD_SEND's return; a chain's */
+  uint32_t k;        /* CMD_CHAIN_SEND's return */
+  float value;       /* CMD_PARAM's; CMD_MIXER's and CMD_CHAIN's volume */
+  float pan;         /* CMD_MIXER's, CMD_CHAIN's */
+  int solo;          /* CMD_TRACK's and CMD_CHAIN's (on: mute) */
   DAW_NOTE_EVENT ev;
   DAW_PREVIEW *preview;
   DAW_CAPTURE *capture;
@@ -338,6 +344,32 @@ int daw_engine_send(DAW_ENGINE *e, uint32_t track_id, uint32_t k, float gain) {
   return send(
       e,
       (CMD){.kind = CMD_SEND, .track_id = track_id, .index = k, .value = gain});
+}
+
+int daw_engine_track(DAW_ENGINE *e, uint32_t track_id, int mute, int solo) {
+  return send(
+      e,
+      (CMD){.kind = CMD_TRACK, .track_id = track_id, .on = mute, .solo = solo});
+}
+
+int daw_engine_chain(DAW_ENGINE *e, uint32_t rack_id, uint32_t index,
+                     const DAW_MIXER *m) {
+  return send(e, (CMD){.kind = CMD_CHAIN,
+                       .track_id = rack_id,
+                       .index = index,
+                       .value = m->volume,
+                       .pan = m->pan,
+                       .on = m->mute,
+                       .solo = m->solo});
+}
+
+int daw_engine_chain_send(DAW_ENGINE *e, uint32_t rack_id, uint32_t index,
+                          uint32_t k, float gain) {
+  return send(e, (CMD){.kind = CMD_CHAIN_SEND,
+                       .track_id = rack_id,
+                       .index = index,
+                       .k = k,
+                       .value = gain});
 }
 
 int daw_engine_state(DAW_ENGINE *e, DAW_ENGINE_STATE *st) {
@@ -672,6 +704,23 @@ static void commands(DAW_ENGINE *e) {
     case CMD_SEND:
       if (e->song) {
         daw_plan_send(e->song->plan, c->track_id, c->index, c->value);
+      }
+      break;
+    case CMD_TRACK:
+      if (e->song) {
+        daw_plan_track(e->song->plan, c->track_id, c->on, c->solo);
+      }
+      break;
+    case CMD_CHAIN:
+      if (e->song) {
+        const DAW_PLAN_CHAIN ch = {c->value, c->pan, c->on, c->solo};
+        daw_plan_chain(e->song->plan, c->track_id, c->index, &ch);
+      }
+      break;
+    case CMD_CHAIN_SEND:
+      if (e->song) {
+        daw_plan_chain_send(e->song->plan, c->track_id, c->index, c->k,
+                            c->value);
       }
       break;
     case CMD_NOTE: {

@@ -340,7 +340,11 @@ or offline, and a command line:
 - **The plan** (`src/engine/plan.h`): the model compiled into a flat
   list of buffer operations and note routes, all memory allocated up
   front; rendering it allocates nothing and recurses nowhere (the
-  realtime thread's from d1). Mute and solo the Ableton way.
+  realtime thread's from d1). Mute and solo the Ableton way, and live:
+  what isn't heard (muted, not soloed, outside its rack's selector) is
+  still processed at gain 0, gliding out and back in 20 ms with its
+  tails ringing on; sends turned on from off, a rack chain's fader, pan,
+  mute and solo, and the selector move without a new song.
 - **Time**: 960 ticks a beat, the tempo an exact rational (no drift at
   any length); notes start on their exact frame whatever the block size.
 - **Devices** (`src/engine/device.h`): an ABI shaped after VST3's

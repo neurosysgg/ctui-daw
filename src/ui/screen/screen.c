@@ -801,7 +801,9 @@ static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
 }
 
 /* a mixer's mute or solo ("mute") flipped: "Mute", "Unmute" */
-void daw_screen_toggle(int *flag, SCREEN *s, const char *what) {
+void daw_screen_mute(SCREEN *s, DAW_MIXER *m, int solo) {
+  int *flag = solo ? &m->solo : &m->mute;
+  const char *what = solo ? "solo" : "mute";
   char label[64];
   snprintf(label, sizeof label, "%s%s", *flag ? "Un" : "", what);
   if (!*flag) {
@@ -811,7 +813,7 @@ void daw_screen_toggle(int *flag, SCREEN *s, const char *what) {
   daw_edit_touch(s->h, flag, sizeof *flag);
   *flag = !*flag;
   daw_screen_done(s);
-  daw_screen_reinstall(s);
+  daw_screen_mixer_live(s, m, DAW_SCREEN_LIVE_HEARD);
 }
 
 /* the place a key has on a US layout, lower case: what notes go by */
@@ -1435,12 +1437,12 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   case 'm':
     if (t) {
-      daw_screen_toggle(&t->chain.mixer.mute, s, "mute");
+      daw_screen_mute(s, &t->chain.mixer, 0);
     }
     return 1;
   case 's':
     if (t) {
-      daw_screen_toggle(&t->chain.mixer.solo, s, "solo");
+      daw_screen_mute(s, &t->chain.mixer, 1);
     }
     return 1;
   default:
@@ -1794,12 +1796,12 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->focus = -1;
     return 1;
   case DAW_UI_HIT_MUTE:
-    daw_screen_toggle(
-        &s->lo.panel[hit.panel].dev->chains[hit.index]->mixer.mute, s, "mute");
+    daw_screen_mute(s, &s->lo.panel[hit.panel].dev->chains[hit.index]->mixer,
+                    0);
     return 1;
   case DAW_UI_HIT_SOLO:
-    daw_screen_toggle(
-        &s->lo.panel[hit.panel].dev->chains[hit.index]->mixer.solo, s, "solo");
+    daw_screen_mute(s, &s->lo.panel[hit.panel].dev->chains[hit.index]->mixer,
+                    1);
     return 1;
   case DAW_UI_HIT_RETURN_PRE: {
     DAW_CHAIN *ch = s->lo.panel[hit.panel].dev->returns[hit.index];
@@ -1853,13 +1855,12 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   long long t = daw_screen_now_ms();
   DAW_MIDI_EVENT seen[64];
   size_t n;
-  int rebuild = 0;
   while ((n = daw_engine_midi_seen(s->e, seen, 64)) > 0) {
     for (size_t i = 0; i < n; i++) {
       const DAW_MIDI_EVENT *ev = &seen[i];
       /* what the realtime side's learned controllers did, in the model;
        * then, learning, the focused knob takes it */
-      rebuild |= daw_ui_learned(s->p, ev, daw_screen_auto_learned, s);
+      daw_ui_learned(s->p, ev, daw_screen_auto_learned, s);
       if (s->learning && !s->typing) {
         daw_screen_learn_event(s, ev);
       }
@@ -1885,9 +1886,6 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
         }
       }
     }
-  }
-  if (rebuild) {
-    daw_screen_reinstall(s); /* a selector moved */
   }
   daw_screen_auto_tick(s);
   daw_screen_export_tick(s);

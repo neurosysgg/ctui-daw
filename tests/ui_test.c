@@ -1147,10 +1147,9 @@ static void test_mapping(void) {
                ? i
                : s_m1;
   }
-  DAW_TEST_ASSERT(daw_ui_slot_move(p, &lo, s_m1, 100.0f) == 2 &&
+  DAW_TEST_ASSERT(daw_ui_slot_move(p, &lo, s_m1, 100.0f) == 1 &&
                       inner->params[DAW_RACK_SELECTOR] == 100.0f,
-                  "a macro on its rack's selector: moved, the song built "
-                  "again");
+                  "a macro on its rack's selector: moved, live (d9a)");
   DAW_TEST_ASSERT(daw_ui_macro_key(p, eq, out, 2, msg, sizeof msg) == 2 &&
                       daw_ui_mapping(p, eq, out, &n, name, sizeof name) ==
                           DAW_UI_MAP_NONE,
@@ -1162,15 +1161,15 @@ static void test_mapping(void) {
                   "the selector's on Macro 1: not learned");
   daw_ui_macro_key(p, inner, DAW_RACK_SELECTOR, 0, msg, sizeof msg);
   daw_learn_set(p, inner, DAW_RACK_SELECTOR, &sel, NULL);
+  daw_ui_learned(p, &cc, NULL, NULL);
+  const int cutoff = lone->params[cut] == 20000.0f;
+  daw_ui_learned(p, &sel, NULL, NULL);
   DAW_TEST_ASSERT(daw_ui_mapping(p, lone, cut, &n, name, sizeof name) ==
                           DAW_UI_MAP_LEARNED &&
-                      !strcmp(name, "CC 74") &&
-                      !daw_ui_learned(p, &cc, NULL, NULL) &&
-                      lone->params[cut] == 20000.0f &&
-                      daw_ui_learned(p, &sel, NULL, NULL) &&
+                      !strcmp(name, "CC 74") && cutoff &&
                       inner->params[DAW_RACK_SELECTOR] == 0.0f,
                   "learned: tagged \"%s\"; CC 74 moves the cutoff in the "
-                  "model, CC 75 the selector (built again)",
+                  "model, CC 75 the selector",
                   name);
   daw_project_free(p);
 }

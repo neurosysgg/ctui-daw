@@ -46,11 +46,9 @@ void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param,
   }
   daw_screen_done(s);
   switch (moved) {
-  case 1: /* a rack's macro fans out on the realtime side */
+  case 1: /* a rack's macro fans out on the realtime side, its selector
+           * moves its chains' gains (d9a) */
     daw_engine_param(s->e, d->id, param, d->params[param]);
-    break;
-  case 2:
-    daw_screen_reinstall(s); /* a rack's selector: applied at build */
     break;
   case -1: {
     int n = 0;

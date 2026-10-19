@@ -57,6 +57,14 @@ tempo lane under the ruler (alt+T: points made, dragged, taken out,
 ramped from a right click), `"ramp"` and `"tempo_lane"` saved,
 `.dawproject`'s linear points as ramps (HISTORY.md "Session 32").
 
+## State, d9a (session 33 = ctui-wm session 243)
+
+d9's calls settled (ctui-wm's notes/daw.md "d9: the calls"). **d9a
+committed (confirmed by the user)**: the live mixer -- nothing
+heard or not leaves the plan; mute, solo, the selector, a chain's
+mixer and sends from off move gains, gliding 20 ms, no new song
+(HISTORY.md "Session 33").
+
 ## Next
 
 d9's calls settled (ctui-wm session 243; its notes/daw.md "d9: the
@@ -67,7 +75,7 @@ the plan, mute / solo / sends / chains / selector as gliding gains),
 d9b compensation (OP_DELAY where paths meet, events shifted, the
 total), d9c latency changing live and shown, d9d freeze / flatten /
 bounce (the user's GUI thoughts talked through before d9d is
-built). Next: d9a.
+built). Next: d9b.
 
 ## Open
 
@@ -211,17 +219,22 @@ built). Next: d9a.
   volume / pan can't be automated; the line has the lane's dots (8 per
   two rows) for its height.
 
+- The live mixer (d9a's leftovers): an undo or redo of a mute, a solo
+  or a fader builds a song (its gains jump, no glide: the new plan
+  starts where the model is); a muted track, chain or one outside the
+  selector costs its devices' CPU (the user's call), and a muted
+  sampler streams on; the selector fades whole chains in and out
+  (Ableton's fade ranges between zones aren't there), an instrument
+  rack's out-of-zone chain still gets its notes; the master has no
+  mute.
 - The Mixer (d5a's leftovers): the fader's travel is linear in dB
   (-60..+6: 0 dB sits high, no Ableton taper); no dB scale beside the
-  meters; mute and solo still build a new song (a click on a playing
-  track); the master's strip is reached by keys past the last track
-  (it isn't a track: no devices shown for it); a rack chain's volume
-  and pan still build a song; a group's strip doesn't show its tracks
-  as nested beyond the fold; no input / output routing on the strips.
-- Returns and sends (d5b's leftovers): a send turned on from off builds
-  a new song (only one already on moves live); a drum rack's pads'
-  sends and its returns' levels aren't live (rack chains aren't); a
-  return's sends reach only the returns after it (Ableton allows any,
+  meters; the master's strip is reached by keys past the last track
+  (it isn't a track: no devices shown for it); a group's strip doesn't
+  show its tracks as nested beyond the fold; no input / output routing
+  on the strips.
+- Returns and sends (d5b's leftovers): a return's sends reach only the
+  returns after it (Ableton allows any,
   off by default); Pre / Post is per return, not per send (a
   .dawproject's mix reported); the Mixer's strips show as many sends as
   fit (no scrolling through them); the rack's returns can't be renamed
@@ -303,10 +316,8 @@ built). Next: d9a.
 - Macros and learn (d2g's leftovers): 8 macros (16 later); their names
   are fixed ("Macro 1"), not renameable; a rack always shows its nine
   knobs (Ableton folds them away); no "map mode" overview listing a
-  rack's mappings (only the tags and `r` per knob); a macro on a
-  selector rebuilds the song (no live crossfade between chains); the
-  chain mixers' volume / pan can't be mapped (they aren't live
-  parameters yet); a learned controller isn't shown while
+  rack's mappings (only the tags and `r` per knob); the chain mixers'
+  volume / pan can't be mapped (they aren't parameters); a learned controller isn't shown while
   it moves (no "last touched"); no takeover modes (a controller's
   jump on its first move: Ableton's pickup / value scaling).
 - Presets: utrk.voice's sample isn't saved in a preset (a project
@@ -425,10 +436,6 @@ built). Next: d9a.
   and pan aren't shown (M / S are); the fader is linear in dB (a
   console's taper later); notes go to the selected track only, a switch
   ends the held ones.
-- A mixer's volume / pan (and a rack's selector) change by a new song:
-  no glide, so a fader drag steps (a zipper on a loud tone). A mixer
-  command in the engine, smoothed like the devices' parameters, would
-  take them live.
 
 - The piano roll (d3c's leftovers): no rubber band (shift+click adds
   one at a time, ctrl+A all), no CC / pitch-bend lanes (with

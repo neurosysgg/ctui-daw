@@ -145,14 +145,6 @@ int daw_ui_range_set(DAW_PROJECT *p, const DAW_DEVICE *d, uint32_t param,
   return 1;
 }
 
-static void selector_moved(void *user, DAW_DEVICE *d, uint32_t index,
-                           float value) {
-  (void)value;
-  if (d->type->role == DAW_ROLE_RACK && index == DAW_RACK_SELECTOR) {
-    *(int *)user = 1;
-  }
-}
-
 int daw_ui_slot_move(DAW_PROJECT *p, const DAW_UI_LAYOUT *lo, int i, float v) {
   const DAW_UI_SLOT *s = &lo->slot[i];
   DAW_DEVICE *d = lo->panel[s->panel].dev;
@@ -170,15 +162,14 @@ int daw_ui_param_move(DAW_PROJECT *p, DAW_DEVICE *d, uint32_t param, float v) {
   if (v == d->params[param]) {
     return 0;
   }
-  int rebuild = 0;
-  daw_control_move(p, d, param, v, selector_moved, &rebuild);
-  return rebuild ? 2 : 1;
+  daw_control_move(p, d, param, v, NULL, NULL);
+  return 1;
 }
 
-/* a learned controller's moves: the selector's watched, the first --
- * the controller's own target -- told on (d5c3) */
+/* a learned controller's moves: the first -- the controller's own
+ * target -- told on (d5c3) */
 typedef struct {
-  int rebuild, told;
+  int told;
   DAW_MOVED fn;
   void *user;
 } LEARNED;
@@ -186,16 +177,14 @@ typedef struct {
 static void learned_moved(void *user, DAW_DEVICE *d, uint32_t index,
                           float value) {
   LEARNED *l = user;
-  selector_moved(&l->rebuild, d, index, value);
   if (l->fn && !l->told) {
     l->told = 1;
     l->fn(l->user, d, index, value);
   }
 }
 
-int daw_ui_learned(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev, DAW_MOVED moved,
-                   void *user) {
-  LEARNED l = {0, 0, moved, user};
+void daw_ui_learned(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev, DAW_MOVED moved,
+                    void *user) {
+  LEARNED l = {0, moved, user};
   daw_learn_apply(p, ev, learned_moved, &l);
-  return l.rebuild;
 }

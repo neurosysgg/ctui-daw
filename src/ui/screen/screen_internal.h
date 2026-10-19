@@ -530,7 +530,13 @@ void daw_screen_route(SCREEN *s);
 void daw_screen_meter(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                       DAW_METER m);
 /* a mixer's mute or solo flipped ("mute"), a command */
-void daw_screen_toggle(int *flag, SCREEN *s, const char *what);
+/* m's mute (solo 0) or solo toggled, an undo step, heard live (d9a) */
+void daw_screen_mute(SCREEN *s, DAW_MIXER *m, int solo);
+/* m's change -- a track's, the master's or a rack chain's -- taken live
+ * (d9a): its fader and pan, its mute and solo, or its send k (k >= 0);
+ * one the engine can't take builds the song again */
+enum { DAW_SCREEN_LIVE_FADER = -1, DAW_SCREEN_LIVE_HEARD = -2 };
+void daw_screen_mixer_live(SCREEN *s, DAW_MIXER *m, int k);
 /* a note heard on the selected track, its off NOTE_MS later */
 void daw_screen_preview(SCREEN *s, uint8_t pitch);
 /* the transport started (from the cursor, or where it stopped) */

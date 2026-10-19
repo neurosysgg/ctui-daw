@@ -491,6 +491,10 @@ DAW_CLIP *daw_clip_detach(DAW_TRACK *t, size_t at);
 int daw_clip_attach(DAW_TRACK *t, size_t at, DAW_CLIP *c);
 /* a device by id anywhere in the project; NULL if none */
 DAW_DEVICE *daw_project_device(DAW_PROJECT *p, uint32_t id);
+/* the rack whose chain (or return) has mixer m, its daw_rack_inner index
+ * in *index; NULL: m is a track's or the master's */
+DAW_DEVICE *daw_project_chain_rack(DAW_PROJECT *p, const DAW_MIXER *m,
+                                   size_t *index);
 /* whether the device with id is inside rack (in a chain of it, at any
  * depth) */
 int daw_rack_holds(const DAW_DEVICE *rack, uint32_t id);

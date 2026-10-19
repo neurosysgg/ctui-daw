@@ -580,6 +580,139 @@ static void test_live_send(void) {
   daw_project_free(p);
 }
 
+/* d9a: what's heard, changed while it plays -- a track's mute and solo,
+ * a rack's selector, a chain's mute, solo and fader, sends turned on
+ * from off -- through the plan: no new one, a glide from frame AT, and
+ * from AT + GLIDE on the very bits of a song built with the change */
+#define AT 1500
+#define GLIDE (48000 / 50) /* plan.c's GLIDE_MS */
+
+typedef struct {
+  int kind; /* 0 a track, 1 a chain, 2 the selector, 3 a send, 4 a chain's */
+  uint32_t id, index, k;
+  DAW_PLAN_CHAIN c;
+  int mute, solo;
+  float v;
+} CHANGE;
+
+static int live_render(DAW_PROJECT *p, OUT *o, const CHANGE *c) {
+  DAW_RENDER r;
+  char err[256];
+  memset(o, 0, sizeof(*o));
+  if (!daw_render_open(&r, p, 0, err, sizeof(err))) {
+    printf("  render: %s\n", err);
+    return 0;
+  }
+  daw_render_next(&r, o->s, AT);
+  const int before = daw_rt_violations;
+  daw_rt_guarded = 1;
+  int ok = 0;
+  switch (c->kind) {
+  case 0:
+    ok = daw_plan_track(r.plan, c->id, c->mute, c->solo);
+    break;
+  case 1:
+    ok = daw_plan_chain(r.plan, c->id, c->index, &c->c);
+    break;
+  case 2:
+    ok = daw_plan_param(r.plan, c->id, DAW_RACK_SELECTOR, c->v);
+    break;
+  case 3:
+    ok = daw_plan_send(r.plan, c->id, c->k, c->v);
+    break;
+  default:
+    ok = daw_plan_chain_send(r.plan, c->id, c->index, c->k, c->v);
+    break;
+  }
+  daw_render_next(&r, o->s + AT * 2, FRAMES - AT);
+  daw_rt_guarded = 0;
+  daw_render_close(&r);
+  return ok && daw_rt_violations == before;
+}
+
+/* got and want the same from AT + GLIDE, not at AT (a glide, no jump) */
+static int glided(void) {
+  const size_t from = (size_t)(AT + GLIDE) * 2;
+  return memcmp(got.s + from, want.s + from,
+                sizeof(got.s) - from * sizeof(float)) == 0 &&
+         memcmp(got.s, want.s, (size_t)AT * 2 * sizeof(float)) != 0;
+}
+
+static void test_live_heard(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *a = midi(p, "a", 0, 60, 1.0f);
+  DAW_TRACK *b = midi(p, "b", -1, 60, 1.0f);
+  a->chain.mixer.volume = 0.5f;
+  b->chain.mixer.volume = 0.5f;
+  (void)g;
+  alone(&want, 60, 0.5f);
+  int ok = live_render(p, &got, &(CHANGE){.kind = 0, .id = b->id, .mute = 1});
+  DAW_TEST_ASSERT(ok && glided(), "b muted live: a alone, after a glide");
+  ok = live_render(p, &got, &(CHANGE){.kind = 0, .id = a->id, .solo = 1});
+  DAW_TEST_ASSERT(ok && glided(), "a soloed live in its group: b out");
+  b->chain.mixer.mute = 1;
+  alone(&want, 60, 1.0f);
+  ok = live_render(p, &got, &(CHANGE){.kind = 0, .id = b->id});
+  DAW_TEST_ASSERT(ok && glided(), "b unmuted live: both again");
+  daw_project_free(p);
+
+  p = project();
+  DAW_DEVICE *r = rack_track(p, DAW_INSTRUMENT_RACK, 60, 1.0f, NULL);
+  DAW_CHAIN *ca = daw_rack_add_chain(r, "a");
+  DAW_CHAIN *cb = daw_rack_add_chain(r, "b");
+  voice(ca);
+  voice(cb);
+  ca->sel_hi = 63.0f;
+  cb->sel_lo = 64.0f;
+  cb->mixer.volume = 0.5f;
+  alone(&want, 60, 0.5f);
+  ok = live_render(p, &got, &(CHANGE){.kind = 2, .id = r->id, .v = 100.0f});
+  DAW_TEST_ASSERT(ok && glided(), "the selector moved live to 100: chain b");
+  ca->sel_hi = 127.0f;
+  cb->sel_lo = 0.0f;
+  ca->mixer.volume = 0.5f;
+  ok = live_render(
+      p, &got,
+      &(CHANGE){.kind = 1, .id = r->id, .index = 1, .c = {0.5f, 0.0f, 1, 0}});
+  DAW_TEST_ASSERT(ok && glided(), "chain b muted live: a's half alone");
+  ok = live_render(
+      p, &got,
+      &(CHANGE){.kind = 1, .id = r->id, .index = 0, .c = {0.5f, 0.0f, 0, 1}});
+  DAW_TEST_ASSERT(ok && glided(), "chain a soloed live: b out");
+  alone(&want, 60, 0.75f);
+  ok = live_render(
+      p, &got,
+      &(CHANGE){.kind = 1, .id = r->id, .index = 0, .c = {0.25f, 0.0f, 0, 0}});
+  DAW_TEST_ASSERT(ok && glided(), "chain a's fader to 0.25 live: 0.75");
+  daw_project_free(p);
+
+  /* sends turned on from off: a track's, a rack chain's */
+  p = project();
+  DAW_TRACK *t = midi(p, "a", -1, 60, 1.0f);
+  t->chain.mixer.volume = 0.5f;
+  daw_track_add(p, "A", DAW_TRACK_RETURN, -1);
+  alone(&want, 60, 0.75f);
+  ok = live_render(p, &got,
+                   &(CHANGE){.kind = 3, .id = t->id, .k = 0, .v = 0.5f});
+  DAW_TEST_ASSERT(ok && glided(), "a send turned on from off live: 0.75");
+  daw_project_free(p);
+  p = project();
+  DAW_TRACK *rt;
+  r = rack_track(p, DAW_EFFECT_RACK, 60, 1.0f, &rt);
+  DAW_DEVICE *v = voice(&rt->chain);
+  rt->chain.devices[0] = v;
+  rt->chain.devices[1] = r;
+  DAW_CHAIN *dry = daw_rack_add_chain(r, "dry");
+  dry->mixer.volume = 0.5f;
+  daw_rack_add_return(r, "verb");
+  ok = live_render(
+      p, &got,
+      &(CHANGE){.kind = 4, .id = r->id, .index = 0, .k = 0, .v = 0.5f});
+  DAW_TEST_ASSERT(ok && glided(), "a chain's send on from off live: 0.75");
+  daw_project_free(p);
+}
+
 /* d5c: automation lanes -- a fader's from the first frame, a ramp down,
  * a device's parameter, a lane overridden -- on the realtime side's
  * rules */
@@ -698,8 +831,8 @@ static void test_stems(void) {
   memset(st, 0x7f, sizeof st); /* zeroed by the render */
   DAW_RENDER r;
   char err[256];
-  DAW_TEST_ASSERT(daw_render_open(&r, p, 0, err, sizeof err),
-                  "opened (%s)", err);
+  DAW_TEST_ASSERT(daw_render_open(&r, p, 0, err, sizeof err), "opened (%s)",
+                  err);
   memset(&got, 0, sizeof got);
   const size_t n = daw_render_next_stems(&r, got.s, stems, 3, FRAMES);
   daw_render_close(&r);
@@ -738,6 +871,7 @@ int main(void) {
   test_live_fader();
   test_returns();
   test_live_send();
+  test_live_heard();
   test_envelopes();
   test_automation();
   test_stems();

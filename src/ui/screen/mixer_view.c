@@ -46,7 +46,6 @@ void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
   daw_edit_begin(s->h, label, key | 1);
   daw_edit_touch(s->h, m, sizeof *m);
   const int k = what - DAW_SCREEN_MIX_SEND;
-  const float was = k >= 0 ? m->send[k] : 0.0f;
   if (k >= 0) {
     m->send[k] = daw_ui_db_gain(v);
   } else if (what == DAW_UI_MIXER_VOLUME) {
@@ -62,6 +61,10 @@ void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
     }
   }
   daw_screen_done(s);
+  daw_screen_mixer_live(s, m, k >= 0 ? k : DAW_SCREEN_LIVE_FADER);
+}
+
+void daw_screen_mixer_live(SCREEN *s, DAW_MIXER *m, int k) {
   uint32_t id = UINT32_MAX;
   if (m == &s->p->master.mixer) {
     id = 0;
@@ -71,13 +74,25 @@ void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
       id = s->p->tracks[i]->id;
     }
   }
-  if (id == UINT32_MAX || (k >= 0 && was <= 0.0f)) {
-    /* a rack chain's: applied at build; a send turned on: one more op */
-    daw_screen_reinstall(s);
+  size_t at;
+  const DAW_DEVICE *rack =
+      id == UINT32_MAX ? daw_project_chain_rack(s->p, m, &at) : NULL;
+  int ok;
+  if (rack) {
+    ok = k >= 0 ? daw_engine_chain_send(s->e, rack->id, (uint32_t)at,
+                                        (uint32_t)k, m->send[k])
+                : daw_engine_chain(s->e, rack->id, (uint32_t)at, m);
+  } else if (id == UINT32_MAX || (id == 0 && k == DAW_SCREEN_LIVE_HEARD)) {
+    ok = 0; /* the master's mute: none to take */
+  } else if (k == DAW_SCREEN_LIVE_HEARD) {
+    ok = daw_engine_track(s->e, id, m->mute, m->solo);
   } else if (k >= 0) {
-    daw_engine_send(s->e, id, (uint32_t)k, m->send[k]);
+    ok = daw_engine_send(s->e, id, (uint32_t)k, m->send[k]);
   } else {
-    daw_engine_mixer(s->e, id, m->volume, m->pan);
+    ok = daw_engine_mixer(s->e, id, m->volume, m->pan);
+  }
+  if (!ok) {
+    daw_screen_reinstall(s); /* a full ring: the model's way */
   }
 }
 
@@ -575,10 +590,10 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     t->folded = !t->folded; /* the view's: no undo step */
     break;
   case DAW_MIX_HIT_MUTE:
-    daw_screen_toggle(&t->chain.mixer.mute, s, "mute");
+    daw_screen_mute(s, &t->chain.mixer, 0);
     break;
   case DAW_MIX_HIT_SOLO:
-    daw_screen_toggle(&t->chain.mixer.solo, s, "solo");
+    daw_screen_mute(s, &t->chain.mixer, 1);
     break;
   case DAW_MIX_HIT_ARM:
     daw_screen_arm(s, h.track, (m->mods & CTUI_MOD_CTRL) != 0);

@@ -49,7 +49,7 @@ int daw_ui_range_set(DAW_PROJECT *p, const DAW_DEVICE *d, uint32_t param,
 /* slot i turned to v through the mappings (control.h's daw_control_move:
  * a rack's macro moves what it's mapped to): 0 unchanged, 1 a device's
  * parameter (daw_engine_param takes it live -- a macro fanning out
- * there), 2 the song must be built again (a mixer's, a selector moved),
+ * there, a selector too: d9a), 2 a mixer's (layout.h's daw_ui_slot_set),
  * -1 refused: a macro moves this knob */
 int daw_ui_slot_move(DAW_PROJECT *p, const DAW_UI_LAYOUT *lo, int i, float v);
 /* the same for parameter param of device d, wherever it's shown (a
@@ -57,10 +57,10 @@ int daw_ui_slot_move(DAW_PROJECT *p, const DAW_UI_LAYOUT *lo, int i, float v);
 int daw_ui_param_move(DAW_PROJECT *p, DAW_DEVICE *d, uint32_t param, float v);
 
 /* a seen MIDI event through the learned controllers into the model, as
- * the realtime side played it: 1 if the song must be built again (a
- * selector moved). moved (NULL none) is told the controller's own
- * target, once (d5c3: recorded, or its lane overridden). */
-int daw_ui_learned(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev, DAW_MOVED moved,
-                   void *user);
+ * the realtime side played it. moved (NULL none) is told the
+ * controller's own target, once (d5c3: recorded, or its lane
+ * overridden). */
+void daw_ui_learned(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev, DAW_MOVED moved,
+                    void *user);
 
 #endif

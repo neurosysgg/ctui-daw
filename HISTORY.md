@@ -4,6 +4,49 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 33 (2026-10-19) [ctui-wm 243]: d9's calls, d9a the live mixer
+
+d9's calls (ctui-wm's notes/daw.md "d9: the calls"): delay
+compensation over the whole graph, mute and solo as gains, Ableton's
+"Reduced Latency When Monitoring" off by default, freeze and bounce at
+d9's end (the user's look for them talked through first). d9a first:
+with nothing left out of the plan, the paths d9b aligns stop changing
+with every click on M.
+
+- **The plan** (`engine/plan.c`): every track, chain, return and send
+  is built whether it's heard or not. A live gain (`GAIN`) is keyed by
+  a track or by a rack and its chain's daw_rack_inner index; a fader
+  and a send taken before it follow `on`, which mute, solo and the
+  selector set, gliding there in GLIDE_MS (20 ms). What's heard is the
+  plan's own copy (`HEARD` by track, `CHAIN_HEARD` by chain), worked
+  out on the realtime side by Ableton's rules over the tree in two
+  passes (children after their group: one up for "something below is
+  soloed", one down for "a group above is") -- no recursion; the
+  builder runs the same code. A rack's chains at gain 0 (muted, a
+  sibling soloed, outside the selector) still process; the selector
+  moved (a knob, a macro, a learned controller, a lane) fades chains in
+  and out through `rack_move`. An OP_MIX / OP_STEM whose gains are
+  settled at 0 is skipped: a send off, a track muted cost nothing past
+  their own devices, and the renders keep their bits (every golden and
+  plan_test the same).
+- **The engine**: `daw_engine_track` (mute, solo), `daw_engine_chain`
+  (a chain's volume, pan, mute, solo), `daw_engine_chain_send`;
+  `daw_engine_send` from off too. `daw_project_chain_rack` finds a
+  chain's rack from its mixer.
+- **The screen**: M / S on tracks (keys, headers, menus, the Mixer) and
+  on chains go live (`daw_screen_mute`, `daw_screen_mixer_live`); a
+  chain's fader, pan and sends, a send turned on, the selector (and
+  `daw_ui_learned`'s) no longer build a song. Only a full command ring
+  falls back to one.
+- **Tests**: plan_test's live ones (a track muted, soloed in a group,
+  unmuted; the selector moved; a chain muted, soloed, its fader; sends
+  on from off, a track's and a chain's), each changed at frame 1500
+  and, after the glide, the very bits of a song built with the change,
+  not before it; engine_test's: a mute glides out (no step), the
+  delay's tail rings on under it and comes back, a solo elsewhere, no
+  new song all along; a muted plan keeps its instances. ui_test: the
+  selector live. The user tried it and confirmed: committed.
+
 ## Session 32 (2026-10-19) [ctui-wm 242]: tempo automation
 
 The user's calls (ctui-wm's notes/daw.md "Tempo automation"): ramps as

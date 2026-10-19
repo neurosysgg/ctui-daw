@@ -508,6 +508,35 @@ DAW_DEVICE *daw_project_device(DAW_PROJECT *p, uint32_t id) {
   return by_id_in(&p->master, id);
 }
 
+static DAW_DEVICE *mixer_in(DAW_CHAIN *c, const DAW_MIXER *m, size_t *index) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    DAW_DEVICE *d = c->devices[i];
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      DAW_CHAIN *in = daw_rack_inner(d, k);
+      if (&in->mixer == m) {
+        *index = k;
+        return d;
+      }
+      DAW_DEVICE *r = mixer_in(in, m, index);
+      if (r) {
+        return r;
+      }
+    }
+  }
+  return NULL;
+}
+
+DAW_DEVICE *daw_project_chain_rack(DAW_PROJECT *p, const DAW_MIXER *m,
+                                   size_t *index) {
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    DAW_DEVICE *d = mixer_in(&p->tracks[i]->chain, m, index);
+    if (d) {
+      return d;
+    }
+  }
+  return mixer_in(&p->master, m, index);
+}
+
 int daw_rack_holds(const DAW_DEVICE *rack, uint32_t id) {
   for (size_t k = 0; k < daw_rack_inner_n(rack); k++) {
     if (by_id_in(daw_rack_inner(rack, k), id)) {

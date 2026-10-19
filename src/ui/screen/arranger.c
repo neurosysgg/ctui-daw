@@ -1178,9 +1178,7 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
   case DAW_SCREEN_ARR_MUTE:
   case DAW_SCREEN_ARR_SOLO:
     if (t) {
-      daw_screen_toggle(act == DAW_SCREEN_ARR_MUTE ? &t->chain.mixer.mute
-                                                   : &t->chain.mixer.solo,
-                        s, act == DAW_SCREEN_ARR_MUTE ? "mute" : "solo");
+      daw_screen_mute(s, &t->chain.mixer, act == DAW_SCREEN_ARR_SOLO);
     }
     return;
   case DAW_SCREEN_ARR_FOLD:
@@ -1459,9 +1457,9 @@ static void header_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
     return;
   }
   if (x == TRACKS_W - 4) {
-    daw_screen_toggle(&t->chain.mixer.mute, s, "mute");
+    daw_screen_mute(s, &t->chain.mixer, 0);
   } else if (x == TRACKS_W - 2) {
-    daw_screen_toggle(&t->chain.mixer.solo, s, "solo");
+    daw_screen_mute(s, &t->chain.mixer, 1);
   } else if (t->kind == DAW_TRACK_GROUP && (x == tri || x == tri + 1)) {
     fold(s, i);
   } else {

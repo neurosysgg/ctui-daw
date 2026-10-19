@@ -4,6 +4,64 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 34 (2026-10-19) [ctui-wm 244]: d9c, latency changing live and shown
+
+- **Seen** (`engine/plan.c`): after each device's process its type's
+  `latency()` is asked again; a figure other than the one the plan was
+  built on is kept (the instance's `now`) and the plan says so
+  (`daw_plan_latency_moved`). The screen's tick builds the song again
+  then; a kept instance's latency is its `now`, so the next plan aligns
+  to what it says now (a pending parameter still to land: another
+  rebuild after it). Nothing allocated: a call and two relaxed atomics.
+- **Delays resized** (`delay_make`, `daw_plan_start`): a delay by the
+  same key at another length takes prev's frames -- what went in last,
+  as many as both hold -- copied in when the new plan starts (realtime;
+  prev's ring still alive: it's freed only once handed back). Grown,
+  the rest is silence; shrunk, seamless.
+- **The bridge** (`vst3/hosting.c`): restartComponent's kLatencyChanged
+  sets a flag; the helper's main loop restarts the processing as VST3
+  asks (setProcessing off, setActive off / on, getLatencySamples and
+  getTailSamples, setProcessing on) under a lock the process thread
+  takes around each block (priority inheriting: a block coming meanwhile
+  is late, its events kept -- the bridge's deadline as for any late
+  block), then publishes the figures (the shm's latency and tail atomic
+  now; DAW_BRIDGE_VERSION 2). The engine side sees them as any device's.
+- **Reduced latency when monitoring** (the user's call 3, Ableton's
+  option, off by default; `"reduced_latency_monitoring"` in
+  project.json, not an undo step): in plans the engine builds
+  (`daw_plan_build_live`; renders align every track) a monitored track
+  -- an audio track on In or on Auto armed, a MIDI track armed -- isn't
+  delayed where it meets the rest, nor the rest for it: a sum of only
+  such tracks is "early" until a track that's aligned joins it. Its
+  stem is still delayed to the song's latency. Takes land as before
+  (the song's latency is what the performer hears it by).
+- **Shown**: a device's latency (its `now`) on its panel's top edge
+  beside the name, or on the bottom edge when the name leaves no room
+  and the panel has no groups (the Limiter's); a plugin's as before.
+  The Mixer: a row under the buttons while any track has latency (a
+  track's own path's -- `daw_plan_track_latency`, before it's aligned --
+  the master's the song's), the total on its header with "· monitored
+  tracks early" while the option's on. The option in a track header's
+  menu (the Mixer's strips' too): "Reduced latency when monitoring".
+- **Tests**: tests/late_device.h's LATER (LATE_N late while its
+  parameter's on, its ring written all along); plan_test: switched live
+  -- seen, the device's figure, the plan built again aligned once the
+  new delay is full; a delay grown from LATE_N to 2 LATE_N aligned
+  LATE_N after the swap (the carried frames), shrunk back aligned from
+  the swap's frame; the option: an armed track not delayed to a late
+  one (offline it is), an armed late track not delaying the rest, a
+  MIDI track on In unarmed aligned, an audio track on In in a group, on
+  Auto unarmed aligned. engine_test: daw_engine_param's switch seen,
+  the song built again LATE_N late, settled. bridge_test: the suites'
+  sine's hidden Late asks a restart from its process(), the helper
+  restarts it, 64 frames said, a note heard after, 0 again
+  (tests/vst3/plugin.c: the sine keeps its handler, its latency taken up
+  at setActive). project_test: the option round trip. ui_test: the
+  Mixer's latency row. Screens: a `latency` case (a limiter on the
+  fixture's sine, its lookahead wheeled 3 -> 6 ms, the Mixer, the
+  option turned on); the others the same. SAN, TSAN, AVX2, clang.
+  The user tried it and confirmed: committed.
+
 ## Session 33 (2026-10-19) [ctui-wm 243]: d9's calls, d9a the live mixer
 
 d9's calls (ctui-wm's notes/daw.md "d9: the calls"): delay

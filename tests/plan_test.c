@@ -981,7 +981,7 @@ static void test_stems(void) {
   DAW_PROJECT *p = project();
   DAW_TRACK *a = midi(p, "a", -1, 60, 1.0f);
   DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
-  DAW_TRACK *b = midi(p, "b", 1, 64, 1.0f);
+  midi(p, "b", 1, 64, 1.0f);
   a->chain.mixer.volume = 0.5f;
   g->chain.mixer.volume = 0.5f;
   static float st[4][FRAMES * 2];
@@ -1015,6 +1015,173 @@ static void test_stems(void) {
   daw_project_free(p);
 }
 
+/* --- latency moving (d9c) -------------------------------------------------
+ * A LATER switched while it plays (as daw_engine_param does): the plan
+ * says its latency moved, the one built from it at SWAP aligns again,
+ * its resized delays carrying what they held. */
+
+#define SWAP 3000
+
+/* p rendered, LATER d switched to on at AT, the plan built again at
+ * SWAP: into got; the new plan's latency, and how much later than the
+ * render opened with (what got is late by, from the swap on); 0 if the
+ * switch wasn't seen (moved, the device's figure) or the new plan still
+ * says moved */
+static int switched(DAW_PROJECT *p, DAW_DEVICE *d, int on, int64_t *after,
+                    int64_t *by) {
+  DAW_RENDER r;
+  char err[256];
+  memset(&got, 0, sizeof got);
+  *after = -1;
+  if (!daw_render_open(&r, p, 0, err, sizeof err)) {
+    printf("  render: %s\n", err);
+    return 0;
+  }
+  daw_render_next(&r, got.s, AT);
+  const int before = daw_rt_violations;
+  daw_rt_guarded = 1;
+  int ok = daw_plan_param(r.plan, d->id, 0, on ? 1.0f : 0.0f) &&
+           !daw_plan_latency_moved(r.plan);
+  daw_render_next(&r, got.s + AT * 2, SWAP - AT);
+  daw_rt_guarded = 0;
+  ok = ok && daw_plan_latency_moved(r.plan) &&
+       daw_plan_device_latency(r.plan, d->id) == (on ? LATE_N : 0);
+  d->params[0] = on ? 1.0f : 0.0f;
+  DAW_PLAN *next = daw_plan_build(p, r.plan, err, sizeof err);
+  if (!next) {
+    daw_render_close(&r);
+    return 0;
+  }
+  ok = ok && !daw_plan_latency_moved(next);
+  *after = daw_plan_latency(next);
+  *by = *after - r.lat;
+  daw_rt_guarded = 1;
+  daw_plan_start(next);
+  daw_rt_guarded = 0;
+  daw_plan_free(r.plan);
+  r.plan = next;
+  daw_rt_guarded = 1;
+  daw_render_next(&r, got.s + SWAP * 2, FRAMES - SWAP);
+  daw_rt_guarded = 0;
+  daw_render_close(&r);
+  return ok && daw_rt_violations == before;
+}
+
+/* got from frame `from` on the same as want `by` frames later */
+static int late_by(int64_t by, int64_t from) {
+  for (int64_t f = from; f < FRAMES && f - by < FRAMES; f++) {
+    if (memcmp(got.s + f * 2, want.s + (f - by) * 2, 2 * sizeof(float))) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static void test_latency_moves(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *a = midi(p, "a", -1, 60, 1.0f);
+  DAW_TRACK *b = midi(p, "b", -1, 60, 1.0f);
+  a->chain.mixer.volume = 0.5f;
+  b->chain.mixer.volume = 0.5f;
+  DAW_DEVICE *d = later(&a->chain);
+  alone(&want, 60, 1.0f);
+  int64_t after, by;
+  int ok = switched(p, d, 1, &after, &by);
+  DAW_TEST_ASSERT(ok && after == LATE_N && by == LATE_N &&
+                      late_by(by, SWAP + LATE_N) &&
+                      !late_by(by, SWAP + LATE_N - 1),
+                  "a lookahead switched on live: seen, the plan built again "
+                  "LATE_N late and aligned once b's new delay is full "
+                  "(%lld)",
+                  (long long)after);
+  daw_project_free(p);
+
+  /* a delay resized: what it held carried over */
+  p = project();
+  a = midi(p, "a", -1, 60, 1.0f);
+  b = midi(p, "b", -1, 60, 1.0f);
+  a->chain.mixer.volume = 0.5f;
+  b->chain.mixer.volume = 0.5f;
+  late(&a->chain);
+  d = later(&a->chain);
+  ok = switched(p, d, 1, &after, &by);
+  DAW_TEST_ASSERT(ok && after == 2 * LATE_N && by == LATE_N &&
+                      late_by(by, SWAP + LATE_N),
+                  "b's delay grown from LATE_N to 2 LATE_N: its LATE_N "
+                  "frames kept, aligned LATE_N after the swap (not 2 "
+                  "LATE_N)");
+  ok = switched(p, d, 0, &after, &by);
+  DAW_TEST_ASSERT(ok && after == LATE_N && by == -LATE_N && late_by(by, SWAP),
+                  "shrunk back to LATE_N: aligned from the swap's frame, "
+                  "nothing silent");
+  daw_project_free(p);
+}
+
+/* Reduced Latency When Monitoring (d9c): a live plan's monitored track
+ * isn't delayed to the rest, nor the rest to it; offline it is */
+static int64_t live_latency(const DAW_PROJECT *p, size_t *delays) {
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build_live(p, NULL, NULL, err, sizeof err);
+  const int64_t l = pl ? daw_plan_latency(pl) : -1;
+  *delays = pl ? daw_plan_delays(pl) : 0;
+  daw_plan_free(pl);
+  return l;
+}
+
+static void test_reduced_latency(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *a = midi(p, "a", -1, 60, 1.0f);
+  DAW_TRACK *b = midi(p, "b", -1, 60, 1.0f);
+  late(&b->chain);
+  a->arm = 1;
+  size_t off, on;
+  const int64_t l_off = live_latency(p, &off);
+  p->reduced_latency = 1;
+  const int64_t l_on = live_latency(p, &on);
+  size_t offline;
+  DAW_TEST_ASSERT(l_off == LATE_N && off == 2 && l_on == LATE_N && on == 1 &&
+                      latency_of(p, &offline) == LATE_N && offline == 2,
+                  "an armed track beside a late one: delayed to it, but not "
+                  "with the option on (its stem still is); offline always "
+                  "(%zu, %zu, %zu delays)",
+                  off, on, offline);
+  daw_project_free(p);
+  p = project();
+  a = midi(p, "a", -1, 60, 1.0f);
+  midi(p, "b", -1, 60, 1.0f);
+  late(&a->chain);
+  a->arm = 1;
+  p->reduced_latency = 1;
+  DAW_TEST_ASSERT(live_latency(p, &on) == 0 && on == 0 &&
+                      latency_of(p, &offline) == LATE_N && offline == 2,
+                  "the armed track late itself: the rest not delayed for it, "
+                  "the song not late (%zu delays)",
+                  on);
+  a->arm = 0;
+  a->monitor = DAW_MONITOR_IN;
+  DAW_TEST_ASSERT(live_latency(p, &on) == LATE_N && on == 2,
+                  "a MIDI track on In, unarmed: not monitored, aligned");
+  daw_project_free(p);
+
+  /* an audio track on In, in a group with a late sibling */
+  p = project();
+  DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *in = daw_track_add(p, "in", DAW_TRACK_AUDIO, 0);
+  midi(p, "late", 0, 60, 1.0f);
+  late(&p->tracks[2]->chain);
+  in->monitor = DAW_MONITOR_IN;
+  p->reduced_latency = 1;
+  (void)g;
+  DAW_TEST_ASSERT(live_latency(p, &on) == LATE_N && on == 1,
+                  "an audio track on In inside a group: not delayed to its "
+                  "late sibling (its stem is: %zu delays)",
+                  on);
+  in->monitor = DAW_MONITOR_AUTO;
+  DAW_TEST_ASSERT(live_latency(p, &on) == LATE_N && on == 2,
+                  "on Auto unarmed: aligned");
+  daw_project_free(p);
+}
+
 int main(void) {
   test_empty();
   test_groups_nest();
@@ -1031,6 +1198,8 @@ int main(void) {
   test_live_send();
   test_live_heard();
   test_compensation();
+  test_latency_moves();
+  test_reduced_latency();
   test_envelopes();
   test_automation();
   test_stems();

@@ -173,6 +173,7 @@ static DAW_PROJECT *everything(const char *wav) {
                           daw_tempo_bpm(90500, RATE), 7, 8);
   daw_tempo_map_set_ramp(&p->tempo, 0, 1);
   p->tempo_lane = 1;
+  p->reduced_latency = 1;
   p->length = 12 * 4 * DAW_PPQN;
   DAW_TRACK *grp = daw_track_add(p, "Drums \"bus\"", DAW_TRACK_GROUP, -1);
   DAW_TRACK *kick = daw_track_add(p, "Kick", DAW_TRACK_MIDI, 0);
@@ -224,6 +225,7 @@ static void test_everything(void) {
                   "sidechain, a learned controller: the same text back");
   DAW_TEST_ASSERT(
       q && q->tempo.n == p->tempo.n && q->tempo.segs[0].ramp && q->tempo_lane &&
+          q->reduced_latency &&
           daw_tempo_map_next(&q->tempo, q->tempo.segs) ==
               &q->tempo.segs[q->tempo.n - 1] &&
           q->tempo.segs[q->tempo.n - 1].beats_per_bar == 7 &&

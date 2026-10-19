@@ -1192,6 +1192,9 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
   case DAW_SCREEN_ARR_INPUT:
     daw_screen_open_inputs(s, s->track);
     return;
+  case DAW_SCREEN_ARR_REDUCED:
+    daw_screen_reduced_toggle(s);
+    return;
   case DAW_SCREEN_ARR_DEVICES:
     s->detail = DETAIL_DEVICES;
     s->pane = PANE_DEVICES;

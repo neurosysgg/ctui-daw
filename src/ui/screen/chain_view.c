@@ -176,6 +176,7 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   }
   area_text(s, c, r0, c0 + 2, name, p->w - 3,
             p->dev->bypass ? &s->dim : &s->text, 0);
+  const int name_w = ctui_utf8_width(name);
   /* a plugin's latency, or that it crashed, at the top edge's end */
   if (p->dev->type->plugin) {
     char st[96];
@@ -195,6 +196,18 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
                    ? &s->accent
                    : &s->dim);
       area_put(s, c, r0, c1 - 1, " ", &s->frame);
+    }
+  } else if (p->w > 10) {
+    /* a built-in's latency (d9c: a lookahead), there too */
+    const uint32_t lat =
+        daw_plan_device_latency(daw_engine_plan(s->e), p->dev->id);
+    char st[32];
+    daw_screen_ms_text(s, lat, st, sizeof st);
+    const int w = ctui_utf8_width(st);
+    if (lat && c0 + 2 + name_w <= c1 - w) { /* beside the name */
+      area_text(s, c, r0, c1 - w, st, w, &s->dim, 0);
+    } else if (lat && !p->n_groups && w <= p->w - 2) { /* or under it */
+      area_text(s, c, r1, c1 - w, st, w, &s->dim, 0);
     }
   }
   /* a plugin with no knobs picked: where they come from */

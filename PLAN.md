@@ -71,6 +71,15 @@ engine shows the heard playhead, sounds the click with the music and
 places takes the latency later; lanes read at their target's input
 latency (HISTORY.md "Session 33").
 
+## State, d9c (session 34 = ctui-wm session 244)
+
+**d9c committed (confirmed by the user)**: a latency
+changing while it plays is seen on the realtime side and the song built
+again for it, its delays resized keeping what they hold; a plugin's
+kLatencyChanged restarts its processing in the helper; Reduced latency
+when monitoring (off by default, a track header's menu); latencies shown
+on the devices' edges and the Mixer (HISTORY.md "Session 34").
+
 ## Next
 
 d9's calls settled (ctui-wm session 243; its notes/daw.md "d9: the
@@ -81,10 +90,21 @@ the plan, mute / solo / sends / chains / selector as gliding gains),
 d9b compensation (OP_DELAY where paths meet, events shifted, the
 total), d9c latency changing live and shown, d9d freeze / flatten /
 bounce (the user's GUI thoughts talked through before d9d is
-built). Next: d9c, in a new session (then d9d: the user's look for
-freeze / bounce talked through first).
+built). Next: d9d -- the user's look for freeze / bounce talked
+through first.
 
 ## Open
+
+- Latency changing (d9c's leftovers): an export doesn't build its plan
+  again (a lookahead automated or a plugin's restart mid-render stays
+  misaligned from there); a rebuild after a move is a jump in time (a
+  grown delay silent for the part it didn't hold); a rack's panel shows
+  no latency (its longest chain's); the Mixer's figures are the plan's
+  (a tick behind the device's own); the live-played MIDI track that's
+  only selected (auto-arm) isn't "monitored" for the option (an armed
+  one is); a restart's block waits in the helper (late: the bridge's
+  deadline); kIoChanged still not acted on, the tail read again but not
+  used yet (d9d).
 
 - Tempo automation (session 32's leftovers): ramps linear in BPM only
   (no curves); not recorded (the transport's moves while recording
@@ -151,8 +171,7 @@ freeze / bounce talked through first).
   for the WMs to float it; a plugin's own zoom does); under sway a shown
   window doesn't follow a plugin's resize (ctui-wm's WM does); the ⧉
   shows on a plugin without an editor too (asked only when pressed);
-  kLatencyChanged and kIoChanged restarts aren't acted on (the latency
-  is read once, at start); a knob drag faked in a headless run didn't
+  kIoChanged restarts aren't acted on (kLatencyChanged is: d9c); a knob drag faked in a headless run didn't
   take in Dexed (its click did) -- to see live.
 
 - Placeholders played (d6c4's leftovers): CLAP / VST2 / AU stay
@@ -192,7 +211,8 @@ freeze / bounce talked through first).
   without it; buses past DAW_MAX_BUSES or channels past 8 refuse the
   plugin; a mono bus gets the mean of the stereo one; no
   setBusArrangements renegotiation once it plays; IComponentHandler's
-  restartComponent ignored (latency changes); process context without
+  restartComponent acted on for parameter values and latency only;
+  process context without
   the cycle, chords or the system time.
 - VST3 (d6a's leftovers): bundles scanned one after another (LSP's 198
   classes ~17 s the first time, 0.2 s from the cache); the cache holds

@@ -8,7 +8,8 @@
  * to keep the selected one in view; the return tracks' (d5b) and the
  * master's at the right edge, apart. A strip, top to bottom: the name,
  * the pan knob and its value, a send a row (A, B, ...), M S ● (a
- * return's Pre / Post in the arm's place), the fader beside the meters
+ * return's Pre / Post in the arm's place), the latency while there's any
+ * (d9c: what its fader's input is late by), the fader beside the meters
  * (left, right), the held peak, the volume. No drawing: the screen draws it,
  * the suites check it. Coordinates are cells of the view, from its top left. */
 
@@ -35,6 +36,9 @@ typedef struct {
   int name_row, pan_row, pan_text_row, button_row, fader_row, fader_h, peak_row,
       vol_row;
   int send_row, n_sends;
+  /* the latency's row under the buttons (d9c; -1 none): wanted by the
+   * caller while the plan has any, taken from a fader of more than three */
+  int lat_wanted, lat_row;
 } DAW_MIX_VIEW;
 
 /* the strips for w x h cells, the selected track (its index) in view */

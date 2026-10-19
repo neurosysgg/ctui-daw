@@ -259,7 +259,7 @@ int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
   }
   s->score = daw_score_build(p, err, errlen);
   if (s->score) {
-    s->plan = daw_plan_build_host(p, e->latest ? e->latest->plan : NULL,
+    s->plan = daw_plan_build_live(p, e->latest ? e->latest->plan : NULL,
                                   e->host, err, errlen);
   }
   s->held = calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->held));

@@ -1851,6 +1851,11 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   daw_screen_plugin_events(s);
   daw_engine_collect(s->e);
+  /* a device's latency moved while it played (d9c): the plan's delays
+   * made again for it */
+  if (daw_plan_latency_moved(daw_engine_plan(s->e))) {
+    daw_screen_reinstall(s);
+  }
   daw_engine_state(s->e, &s->st);
   long long t = daw_screen_now_ms();
   DAW_MIDI_EVENT seen[64];

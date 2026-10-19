@@ -81,7 +81,7 @@ static void test_types(void) {
           (p[4].flags & DAW_PARAM_HIDDEN),
       "the plugin's parameters: ids, scales, flags");
   const DAW_BRIDGE_PLUGIN *sp = sine_t->plugin;
-  DAW_TEST_ASSERT(sine_t->n_params == 4 && sp->ids[2] == 12 &&
+  DAW_TEST_ASSERT(sine_t->n_params == 5 && sp->ids[2] == 12 &&
                       (sine_t->params[2].flags & DAW_PARAM_HIDDEN) &&
                       sp->send[2] == DAW_BRIDGE_CONTROLLER && sp->send[0],
                   "a controller's stand-in (IMidiMapping's CC 7): hidden, "
@@ -539,7 +539,7 @@ static void test_run_loop(void) {
   }
   void *st = inst(sine_t, &offline, NULL, 1);
   DAW_BRIDGE *b = daw_bridge_of(st);
-  float plain[4] = {0};
+  float plain[5] = {0};
   int ok = 0;
   for (int i = 0; b && !ok && i < 200; i++) {
     ok = daw_vst3_bridge_get_params(b, sine_t, plain) && plain[3] == 1.0f;
@@ -551,6 +551,45 @@ static void test_run_loop(void) {
                   "the host context's run loop: the plugin's timer ticked, "
                   "no editor open (Ticks %g)",
                   plain[3]);
+  drop(sine_t, st);
+}
+
+/* d9c: the plugin's latency changed (restartComponent's kLatencyChanged,
+ * asked from its process()): the helper restarts its processing, the
+ * device's figure follows, and it plays on */
+static int latency_is(void *st, uint32_t want) {
+  for (int i = 0; i < 200; i++) {
+    if (daw_bridge_latency(st) == want) {
+      return 1;
+    }
+    nanosleep(&(struct timespec){0, 5000000}, NULL);
+  }
+  return 0;
+}
+
+static void test_latency_restart(void) {
+  if (!sine_t) {
+    return;
+  }
+  void *st = inst(sine_t, &live, NULL, 1);
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  float io[FRAMES * 2];
+  DAW_PARAM_AT late = {0, 4, 1.0f};
+  DAW_NOTE_AT on = {0, {1, 69, 1.0f}};
+  const int zero = b && daw_bridge_latency(st) == 0;
+  run(sine_t, st, io, FRAMES, &late, 1, NULL, 0);
+  const int moved = latency_is(st, 64);
+  run(sine_t, st, io, FRAMES, NULL, 0, &on, 1);
+  run(sine_t, st, io, FRAMES, NULL, 0, NULL, 0);
+  int heard = 0;
+  for (uint32_t i = 0; i < FRAMES * 2; i++) {
+    heard |= io[i] != 0;
+  }
+  late.value = 0.0f;
+  run(sine_t, st, io, FRAMES, &late, 1, NULL, 0);
+  DAW_TEST_ASSERT(zero && moved && heard && latency_is(st, 0) && !b->dead,
+                  "Late on: the restart done, 64 frames said, a note "
+                  "heard after it; off: 0 again");
   drop(sine_t, st);
 }
 
@@ -729,6 +768,7 @@ int main(void) {
   test_realtime();
   test_controller();
   test_run_loop();
+  test_latency_restart();
   test_no_display();
   test_editor();
   if (gain_t) {

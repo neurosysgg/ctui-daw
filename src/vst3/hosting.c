@@ -54,6 +54,9 @@ typedef struct {
   SYNC *sync;
   uint32_t n_sync; /* a power of two */
   DAW_VST3_EDITOR *editor;
+  /* held by the process thread around a block, by the main thread
+   * while it restarts the processing (d9c: a latency change) */
+  pthread_mutex_t proc;
 } HOST;
 
 /* --- the controller kept up ----------------------------------------------- */
@@ -155,6 +158,8 @@ static struct {
    * echoed back to the controller meanwhile, as they'd lag the hand */
   uint32_t gesture[GESTURES];
   uint32_t n_gesture;
+  /* a restart asked for (kLatencyChanged): the main loop's to do */
+  _Atomic uint32_t relatch;
 } edits = {.lock = PTHREAD_MUTEX_INITIALIZER, .wake = {-1, -1}};
 
 static void edit(uint32_t kind, uint32_t id, double v) {
@@ -249,6 +254,9 @@ static Steinberg_tresult h_end(void *self, Steinberg_Vst_ParamID id) {
 
 static Steinberg_tresult h_restart(void *self, Steinberg_int32 flags) {
   (void)self;
+  if (flags & Steinberg_Vst_RestartFlags_kLatencyChanged) {
+    atomic_store_explicit(&edits.relatch, 1, memory_order_release);
+  }
   edit(DAW_VST3_EV_RESTART, (uint32_t)flags, 0);
   return Steinberg_kResultOk;
 }
@@ -378,8 +386,10 @@ static int start(HOST *h, char *err, size_t cap) {
     snprintf(err, cap, "it wouldn't activate");
     return 0;
   }
-  h->shm->latency = p->lpVtbl->getLatencySamples(p);
-  h->shm->tail = p->lpVtbl->getTailSamples(p);
+  atomic_store_explicit(&h->shm->latency, p->lpVtbl->getLatencySamples(p),
+                        memory_order_relaxed);
+  atomic_store_explicit(&h->shm->tail, p->lpVtbl->getTailSamples(p),
+                        memory_order_relaxed);
   /* kNotImplemented is all right: setProcessing is optional for some */
   p->lpVtbl->setProcessing(p, 1);
   return 1;
@@ -480,6 +490,26 @@ static void process(HOST *h) {
   }
 }
 
+/* the plugin's latency changed (restartComponent's kLatencyChanged): its
+ * processing restarted, as VST3 asks -- deactivated, activated -- and
+ * the figure read again, for the DAW's plan to align to (d9c). A block
+ * coming meanwhile waits (late: the bridge's deadline, its events kept);
+ * the figures are told once it can go on. */
+static void relatch(HOST *h) {
+  struct Steinberg_Vst_IComponent *c = h->in.comp;
+  struct Steinberg_Vst_IAudioProcessor *p = h->in.proc;
+  pthread_mutex_lock(&h->proc);
+  p->lpVtbl->setProcessing(p, 0);
+  c->lpVtbl->setActive(c, 0);
+  c->lpVtbl->setActive(c, 1);
+  const uint32_t latency = p->lpVtbl->getLatencySamples(p);
+  const uint32_t tail = p->lpVtbl->getTailSamples(p);
+  p->lpVtbl->setProcessing(p, 1);
+  pthread_mutex_unlock(&h->proc);
+  atomic_store_explicit(&h->shm->tail, tail, memory_order_relaxed);
+  atomic_store_explicit(&h->shm->latency, latency, memory_order_release);
+}
+
 static void *process_thread(void *arg) {
   HOST *h = arg;
   DAW_BRIDGE_SHM *s = h->shm;
@@ -499,7 +529,9 @@ static void *process_thread(void *arg) {
       daw_futex_wait(&s->request, seen, NULL);
       continue;
     }
+    pthread_mutex_lock(&h->proc); /* a restart's: the block late */
     process(h);
+    pthread_mutex_unlock(&h->proc);
     seen = r;
     atomic_store_explicit(&s->done, r, memory_order_release);
     daw_futex_wake(&s->done);
@@ -687,6 +719,9 @@ static void serve(HOST *h, int fd) {
       break;
     }
     edits_flush(fd);
+    if (atomic_exchange_explicit(&edits.relatch, 0, memory_order_acq_rel)) {
+      relatch(h);
+    }
     if (h->editor) {
       sync_controller(h);
       if (!daw_vst3_editor_dispatch(h->editor)) {
@@ -725,6 +760,12 @@ int daw_vst3_host_main(const char *bundle, const char *cid, int shm_fd,
   }
   HOST h;
   memset(&h, 0, sizeof h);
+  /* the process thread (SCHED_FIFO) waits on it behind the main one */
+  pthread_mutexattr_t ma;
+  pthread_mutexattr_init(&ma);
+  pthread_mutexattr_setprotocol(&ma, PTHREAD_PRIO_INHERIT);
+  pthread_mutex_init(&h.proc, &ma);
+  pthread_mutexattr_destroy(&ma);
   h.shm = mmap(NULL, (size_t)st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED,
                shm_fd, 0);
   if (h.shm == MAP_FAILED) {

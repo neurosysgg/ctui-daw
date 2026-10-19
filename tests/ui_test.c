@@ -1306,6 +1306,20 @@ static void test_mix_view(void) {
   DAW_TEST_ASSERT(v.pan_row < 0 && v.button_row == 1 && v.fader_row == 2 &&
                       v.fader_h == 4,
                   "short: no pan, the fader still there");
+  /* d9c: the latency's row while there's any, from the fader */
+  v.lat_wanted = 1;
+  daw_mix_layout(&v, p, 30 * DAW_MIX_STRIP_W, 20, 0);
+  h = daw_mix_hit(&v, p, 5, x1 + DAW_MIX_FADER_COL);
+  DAW_TEST_ASSERT(v.lat_row == 5 && v.fader_row == 6 && v.fader_h == 12 &&
+                      h.kind == DAW_MIX_HIT_STRIP,
+                  "the latency under the buttons, the fader a row shorter");
+  daw_mix_layout(&v, p, 30 * DAW_MIX_STRIP_W, 8, 0);
+  DAW_TEST_ASSERT(v.lat_row == 2 && v.fader_h == 3,
+                  "short: the fader keeps three (%d, %d)", v.lat_row,
+                  v.fader_h);
+  daw_mix_layout(&v, p, 30 * DAW_MIX_STRIP_W, 7, 0);
+  DAW_TEST_ASSERT(v.lat_row < 0, "shorter: no latency row");
+  v.lat_wanted = 0;
 
   DAW_MIX_HOLD hold = {0};
   daw_mix_hold(&hold, 0.5f, 1000);

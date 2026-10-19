@@ -134,9 +134,16 @@ DAW_PLUGIN_STATUS daw_screen_plugin_status(SCREEN *s, const DAW_DEVICE *d,
   } else if (st == DAW_PLUGIN_FAILED) {
     snprintf(buf, cap, " ✕ didn't load · C retries ");
   } else if (st == DAW_PLUGIN_RUNNING && lat) {
-    snprintf(buf, cap, " %.1f ms", lat * 1000.0 / s->p->rate);
+    daw_screen_ms_text(s, lat, buf, cap);
+    buf[strlen(buf) - 1] = 0; /* the editor's mark after it */
   }
   return st;
+}
+
+void daw_screen_ms_text(const SCREEN *s, int64_t frames, char *buf,
+                        size_t cap) {
+  const double ms = (double)frames * 1000.0 / s->p->rate;
+  snprintf(buf, cap, ms < 100 ? " %.1f ms " : " %.0f ms ", ms);
 }
 
 void daw_screen_params_open(SCREEN *s, DAW_DEVICE *d) {

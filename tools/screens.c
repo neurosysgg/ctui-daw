@@ -89,7 +89,11 @@
  *   tempo    the starter project: the tempo lane (alt+T); a point made
  *            high at bar 3, one low further on; the first ramped (its
  *            menu); the second dragged up; the ruler's labels; the high
- *            one taken out (a double click), undone; hidden again */
+ *            one taken out (a double click), undone; hidden again
+ *   latency  the fixture (d9c): a limiter on sine, its 3 ms under its
+ *            panel; its lookahead wheeled to 6 ms (the plan built again
+ *            for it); the Mixer's row and total; a strip's menu,
+ *            Reduced latency when monitoring turned on */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -412,6 +416,23 @@ static const CTUI_HARNESS_STEP menus_steps[] = {
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), CLICK(0, 10, 8), D, CLICK(0, 3, 25), D,
     K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, BYE};
 
+/* d9c: latency shown -- a limiter's on its title, the Mixer's row and
+ * total; the track menu's Reduced latency when monitoring */
+static const CTUI_HARNESS_STEP latency_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
+    /* a limiter on the first track (the picker's ninth effect, its
+     * second picked first) */
+    K(F6), K("a"),
+    K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
+          CTUI_HK_DOWN CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER), D,
+    /* its lookahead up to 6 ms (the wheel) while it plays: built again
+     * for it */
+    K("\x1b[<64;33;26M"), CTUI_HS_WAIT(300), D,
+    /* the Mixer: its row, the song's total; a strip's menu, the option
+     * on */
+    K(CTUI_HK_ESC), K(CTUI_HK_TAB), D, CLICK(2, 3, 5), D, K("l"), D, BYE};
+
 /* the tempo lane: points made, ramped, dragged, taken out */
 static const CTUI_HARNESS_STEP tempo_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q, K("\x1bt"), D,
@@ -502,7 +523,8 @@ static const struct {
              {"plugins", plugins_steps, 0, 34, 110},
              {"fm", fm_steps, 0, 40, 200},
              {"menus", menus_steps, 0, 34, 120},
-             {"tempo", tempo_steps, 0, 34, 120}};
+             {"tempo", tempo_steps, 0, 34, 120},
+             {"latency", latency_steps, 1, 40, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

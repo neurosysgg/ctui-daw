@@ -626,7 +626,7 @@ static void test_controllers(void) {
                   "a bend at rest: its stand-in at 0.5, half as loud (%.3f)",
                   half);
   void *st = (void *)daw_plan_state(pl, d->id);
-  float plain[4] = {0}; /* the sine's parameters */
+  float plain[5] = {0}; /* the sine's parameters */
   DAW_TEST_ASSERT(
       st && daw_vst3_bridge_get_params(daw_bridge_of(st), t, plain) &&
           fabsf(plain[2] - 0.5f) < 1e-6f && d->params[2] == 0.0f,

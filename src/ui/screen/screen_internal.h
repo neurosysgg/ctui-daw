@@ -133,6 +133,7 @@ enum {
   DAW_SCREEN_ARR_FOLD,
   DAW_SCREEN_ARR_TAKES,
   DAW_SCREEN_ARR_INPUT,
+  DAW_SCREEN_ARR_REDUCED, /* Reduced Latency When Monitoring (d9c) */
   DAW_SCREEN_ARR_DEVICES,
   DAW_SCREEN_ARR_BROWSE,
 };
@@ -557,6 +558,8 @@ DAW_DEVICE *daw_screen_params_target(SCREEN *s);
 void daw_screen_plugin_editor(SCREEN *s, DAW_DEVICE *d);
 /* the helpers' news, the tick's: an editor's window closed */
 void daw_screen_plugin_events(SCREEN *s);
+/* a latency (frames) as " 3.0 ms " (d9c): the device titles', the Mixer's */
+void daw_screen_ms_text(const SCREEN *s, int64_t frames, char *buf, size_t cap);
 /* d's plugin started again from its last state (crashed, hung: 'C', a
  * click on its panel's "crashed") */
 void daw_screen_plugin_restart(SCREEN *s, DAW_DEVICE *d);
@@ -852,6 +855,9 @@ void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
                           const DAW_TRACK *t, const CTUI_CELL *st);
 void daw_screen_arm(SCREEN *s, int i, int several);
 void daw_screen_monitor_next(SCREEN *s, int i);
+/* the project's Reduced Latency When Monitoring (d9c) switched: saved,
+ * not an undo step, as arming */
+void daw_screen_reduced_toggle(SCREEN *s);
 void daw_screen_input_default(SCREEN *s, DAW_TRACK *t);
 void daw_screen_open_inputs(SCREEN *s, int i);
 void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);

@@ -44,6 +44,11 @@ struct DAW_HOST;
 DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
                               const struct DAW_HOST *host, char *err,
                               size_t errlen);
+/* the same as the engine plays it: the project's Reduced Latency When
+ * Monitoring applies (d9c; an offline render's plan aligns every track) */
+DAW_PLAN *daw_plan_build_live(const DAW_PROJECT *p, DAW_PLAN *prev,
+                              const struct DAW_HOST *host, char *err,
+                              size_t errlen);
 void daw_plan_free(DAW_PLAN *pl);
 
 /* realtime: the kept instances' changed parameters into their queues,
@@ -154,6 +159,16 @@ void daw_plan_inputs(DAW_PLAN *pl, const float *const *in);
  * a device's automation read as late as its input is. 0 without a
  * latent device. */
 int64_t daw_plan_latency(const DAW_PLAN *pl);
+/* the UI's (d9c): an instance's latency moved while it played (a
+ * lookahead switched, a plugin's restart) -- the plan's delays no longer
+ * fit: build it again (the next takes the figures as they are now) */
+int daw_plan_latency_moved(DAW_PLAN *pl);
+/* a device's latency as its instance last said (frames; 0 not in it) */
+uint32_t daw_plan_device_latency(DAW_PLAN *pl, uint32_t device_id);
+/* a track's latency (frames; the plan's figure): what its own path
+ * makes its fader's input late by -- its devices', a group's
+ * children's -- before it's aligned to the rest */
+int64_t daw_plan_track_latency(const DAW_PLAN *pl, uint32_t track_id);
 /* the delays it put in (the tests) */
 size_t daw_plan_delays(const DAW_PLAN *pl);
 

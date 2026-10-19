@@ -426,6 +426,44 @@ static void test_live_latency(void) {
   daw_project_free(p);
 }
 
+/* d9c: a lookahead switched while it plays (daw_engine_param): the
+ * plan says its latency moved; the song built again, as the screen does
+ * then, plays that much later, and nothing moved any more */
+static void test_latency_moved(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 2 * DAW_PPQN;
+  DAW_TRACK *t = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&t->chain, "utrk.voice");
+  DAW_DEVICE *d = later(&t->chain);
+  daw_track_add(p, "b", DAW_TRACK_MIDI, -1);
+  char err[128];
+  static float buf[1024 * 2];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_play(e);
+  process(e, buf, 256);
+  const int still = !daw_plan_latency_moved(daw_engine_plan(e));
+  const int before = atomic_load(&daw_rt_violations);
+  daw_engine_param(e, d->id, 0, 1.0f);
+  d->params[0] = 1.0f;
+  process(e, buf, 256);
+  const int moved =
+      daw_plan_latency_moved(daw_engine_plan(e)) &&
+      daw_plan_device_latency(daw_engine_plan(e), d->id) == LATE_N &&
+      state(e).latency == 0;
+  daw_engine_install(e, p, err, sizeof err);
+  process(e, buf, 256);
+  DAW_TEST_ASSERT(still && moved && state(e).latency == LATE_N &&
+                      !daw_plan_latency_moved(daw_engine_plan(e)) &&
+                      daw_plan_track_latency(daw_engine_plan(e), t->id) ==
+                          LATE_N &&
+                      atomic_load(&daw_rt_violations) == before,
+                  "switched live: seen, built again LATE_N late (the "
+                  "track's figure too), settled");
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
 static void test_metronome(void) {
   DAW_PROJECT *p = daw_project_new(RATE);
   p->length = 64 * DAW_PPQN;
@@ -732,6 +770,7 @@ int main(void) {
   test_edit_while_playing();
   test_live_mute();
   test_live_latency();
+  test_latency_moved();
   test_metronome();
   test_tempo_swap_keeps_beat();
   test_threads();

@@ -62,6 +62,11 @@ void daw_mix_layout(DAW_MIX_VIEW *v, const DAW_PROJECT *p, int w, int h,
   v->peak_row = h > 4 ? h - 2 : -1;
   v->fader_row = v->button_row + 1;
   v->fader_h = (v->peak_row >= 0 ? v->peak_row : h) - v->fader_row;
+  v->lat_row = -1;
+  if (v->lat_wanted && v->button_row >= 0 && v->fader_h > 3) {
+    v->lat_row = v->fader_row++;
+    v->fader_h--;
+  }
   if (v->fader_h < 1) {
     v->fader_row = -1;
     v->fader_h = 0;

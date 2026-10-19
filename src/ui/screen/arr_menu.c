@@ -101,6 +101,12 @@ static void header_menu(SCREEN *s, int row, int col) {
                                   .act = DAW_SCREEN_ACT_ARR,
                                   .arg = DAW_SCREEN_ARR_INPUT};
   }
+  /* the project's (d9c), beside what monitoring is */
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = "Reduced &latency when monitoring",
+      .act = DAW_SCREEN_ACT_ARR,
+      .arg = DAW_SCREEN_ARR_REDUCED,
+      .flags = s->p->reduced_latency ? CTUI_POPMENU_CHECKED : 0};
   it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
   it[n++] = (CTUI_POPMENU_ITEM){.label = "Show its de&vices",
                                 .keys = "F6",

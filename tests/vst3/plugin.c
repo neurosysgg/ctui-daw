@@ -31,7 +31,10 @@
  *   of: its volume (1 until a change of it comes). Initialized, it ticks
  *   a timer on the host context's run loop (setHostContext's IRunLoop,
  *   as Serum 2 does everything); Ticks, hidden and read-only, is on
- *   once it has ticked three times.
+ *   once it has ticked three times. Late (hidden: d9c), switched on
+ *   or off, asks the host for a restart (kLatencyChanged) from its
+ *   process(), and once reactivated it says it's 64 frames late (only
+ *   says: the figures are what's tested).
  *
  * The gain's controller has an editor (d6d): an X11 view drawing
  * nothing that, attached, asks its frame for the run loop, ticks a timer
@@ -60,6 +63,8 @@ enum { P_GAIN, P_BYPASS, P_CRASH, P_HANG, P_LINKED, N_GAIN_PARAMS };
 #define P_STALL 11
 #define P_CC7 12 /* CC 7's stand-in, JUCE's way (IMidiMapping) */
 #define P_TICKS 13
+#define P_LATE 14
+#define SINE_LATE 64 /* the frames it says Late is */
 
 static struct Steinberg_FUnknown *host_context;
 
@@ -897,10 +902,12 @@ typedef struct {
   struct Steinberg_Vst_IMidiMapping midi;
   struct Steinberg_Linux_ITimerHandler timer;
   struct Steinberg_Linux_IRunLoop *loop; /* the host context's */
+  struct Steinberg_Vst_IComponentHandler *handler;
   uint32_t refs;
   double rate, level, volume, cc7_shown;
   int on, pitch, ticks;
   double phase, velocity;
+  int late, latency; /* Late as processed; the frames it says, as active */
 } SINE;
 
 static Steinberg_tresult sine_qi(SINE *n, const Steinberg_TUID iid,
@@ -1015,10 +1022,20 @@ static Steinberg_tresult sc_get_state(void *s, struct Steinberg_IBStream *st) {
              : Steinberg_kResultFalse;
 }
 
+/* activated: Late's figure taken up (VST3's way: a latency changes
+ * between setActive(false) and setActive(true)) */
+static Steinberg_tresult sc_set_active(void *s, Steinberg_TBool on) {
+  SINE *n = SELF(SINE, comp, s);
+  if (on) {
+    n->latency = n->late ? SINE_LATE : 0;
+  }
+  return Steinberg_kResultOk;
+}
+
 static struct Steinberg_Vst_IComponentVtbl sine_comp_vt = {
     sc_qi,           sc_ref,        sc_rel,       sc_init,      sc_term,
     sc_no_ctl,       gc_io_mode,    sc_bus_count, sc_bus_info,  gc_routing,
-    gc_activate_bus, gc_set_active, sc_set_state, sc_get_state,
+    gc_activate_bus, sc_set_active, sc_set_state, sc_get_state,
 };
 
 static Steinberg_tresult sp_qi(void *s, const Steinberg_TUID iid, void **o) {
@@ -1053,6 +1070,14 @@ static Steinberg_tresult sp_process(void *s,
   if (last_value(d->inputParameterChanges, P_STALL) > 0.5) {
     usleep(50000);
   }
+  const double late = last_value(d->inputParameterChanges, P_LATE);
+  if (late >= 0 && (late >= 0.5) != n->late) {
+    n->late = late >= 0.5;
+    if (n->handler) { /* from here, as some plugins do */
+      n->handler->lpVtbl->restartComponent(
+          n->handler, Steinberg_Vst_RestartFlags_kLatencyChanged);
+    }
+  }
   if (d->numSamples <= 0 || d->numOutputs < 1) {
     return Steinberg_kResultOk;
   }
@@ -1085,9 +1110,13 @@ static Steinberg_tresult sp_process(void *s,
   return Steinberg_kResultOk;
 }
 
+static Steinberg_uint32 sp_latency(void *s) {
+  return (Steinberg_uint32)SELF(SINE, proc, s)->latency;
+}
+
 static struct Steinberg_Vst_IAudioProcessorVtbl sine_proc_vt = {
     sp_qi,           sp_ref,     sp_rel,       arrangements,
-    get_arrangement, can_size,   zero_samples, sp_setup,
+    get_arrangement, can_size,   sp_latency,   sp_setup,
     set_processing,  sp_process, zero_samples,
 };
 
@@ -1101,16 +1130,23 @@ static Steinberg_uint32 se_rel(void *s) {
 
 static Steinberg_int32 se_count(void *s) {
   (void)s;
-  return 4;
+  return 5;
 }
 
 static Steinberg_tresult se_info(void *s, Steinberg_int32 i,
                                  struct Steinberg_Vst_ParameterInfo *p) {
   (void)s;
-  if (i < 0 || i > 3) {
+  if (i < 0 || i > 4) {
     return Steinberg_kInvalidArgument;
   }
   memset(p, 0, sizeof(*p));
+  if (i == 4) {
+    p->id = P_LATE;
+    str16(p->title, "Late", 128);
+    p->stepCount = 1;
+    p->flags = Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden;
+    return Steinberg_kResultOk;
+  }
   if (i == 3) {
     p->id = P_TICKS;
     str16(p->title, "Ticks", 128);
@@ -1187,8 +1223,7 @@ static Steinberg_tresult se_set(void *s, Steinberg_Vst_ParamID id,
 
 static Steinberg_tresult se_handler(void *s,
                                     struct Steinberg_Vst_IComponentHandler *h) {
-  (void)s;
-  (void)h;
+  SELF(SINE, ctl, s)->handler = h;
   return Steinberg_kResultOk;
 }
 

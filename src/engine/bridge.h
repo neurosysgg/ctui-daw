@@ -28,7 +28,7 @@
 #include "device.h"
 
 #define DAW_BRIDGE_MAGIC 0x33545356u /* "VST3" */
-#define DAW_BRIDGE_VERSION 1
+#define DAW_BRIDGE_VERSION 2
 #define DAW_BRIDGE_NOTES 256    /* note events a block carries */
 #define DAW_BRIDGE_CHANGES 1024 /* parameter changes a block carries */
 #define DAW_BRIDGE_CHANNELS 8   /* a bus's channels the block holds */
@@ -58,7 +58,8 @@ typedef struct {
   _Atomic uint32_t state;
   uint32_t n_in, n_out; /* audio buses (DAW_MAX_BUSES at most) */
   uint32_t in_ch[DAW_MAX_BUSES], out_ch[DAW_MAX_BUSES]; /* channels */
-  uint32_t latency, tail; /* frames (tail: DAW_TAIL_FOREVER) */
+  /* frames (tail: DAW_TAIL_FOREVER); again after a restart (d9c) */
+  _Atomic uint32_t latency, tail;
   char error[256];
   /* the handoff: seq numbers, futex words */
   _Atomic uint32_t request, done;

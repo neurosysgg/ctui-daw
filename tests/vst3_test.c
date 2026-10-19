@@ -194,7 +194,7 @@ static void check_test_bundle(const DAW_VST3_BUNDLE *b, const char *how) {
                   how, linked ? linked->def : -1);
   DAW_TEST_ASSERT(strcmp(s->name, "ctui-daw Test Sine") == 0 && s->instrument &&
                       s->events == 1 && s->n_inputs == 0 && s->n_outputs == 1 &&
-                      s->n_params == 4 && s->params[0].id == 10 &&
+                      s->n_params == 5 && s->params[0].id == 10 &&
                       strcmp(s->params[0].title, "Level") == 0,
                   "%s: the sine, an instrument and its own controller", how);
   DAW_TEST_ASSERT(s->n_midi == 32 && s->midi[0].channel == 0 &&

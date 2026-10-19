@@ -549,6 +549,9 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
   if (p->tempo_lane) {
     ctui_buf_printf(&b, "\n  \"tempo_lane\": true,");
   }
+  if (p->reduced_latency) {
+    ctui_buf_printf(&b, "\n  \"reduced_latency_monitoring\": true,");
+  }
   ctui_buf_printf(&b, "\n  \"tracks\": [");
   for (size_t i = 0; i < p->n_tracks; i++) {
     indent(&b, 2);
@@ -1088,6 +1091,8 @@ static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
     g[i]->snap = ctui_json_bool(ctui_json_get(v, "snap"), 1);
   }
   p->tempo_lane = ctui_json_bool(ctui_json_get(root, "tempo_lane"), 0);
+  p->reduced_latency =
+      ctui_json_bool(ctui_json_get(root, "reduced_latency_monitoring"), 0);
 }
 
 DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,

@@ -1,6 +1,7 @@
 #include "plan.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,6 +54,10 @@ typedef struct {
   DELAY_ST *st;
   uint32_t from; /* borrowed: its index in prev */
   int borrowed, given;
+  /* prev's by the same key at another length (d9c: a latency moved):
+   * what it holds copied in by daw_plan_start, then NULL */
+  const DELAY_ST *seed;
+  uint32_t seed_n;
 } DELAY;
 
 /* a key: what an op is (a device by its id, a track's way out or send k,
@@ -107,6 +112,7 @@ typedef struct {
   int parent;
   uint8_t ret, mute, solo, below, above, on;
   int64_t lat; /* what its fader's input is late by (d9b) */
+  int64_t own; /* of that, its own path's: before it's aligned (d9c) */
 } HEARD;
 
 typedef struct {
@@ -151,10 +157,14 @@ typedef struct {
   uint32_t from;    /* borrowed: its index in prev */
   int borrowed;     /* while building: still prev's */
   int given;        /* a later plan took it: not ours to free */
-  /* the frames of delay it adds (its own figure, read when it's made);
-   * and what its main input is late by in the plan (d9b) */
+  /* the frames of delay it adds (its own figure, read when it's made
+   * -- a kept instance's as it last said); and what its main input is
+   * late by in the plan (d9b) */
   uint32_t latency;
   int64_t in_lat;
+  /* the realtime side's: its figure after its last process (d9c), the
+   * next build's for a kept instance */
+  _Atomic uint32_t now;
   /* its buses: each input's buffer (BUF_MAIN: the op's dst, in place),
    * filled in as it processes */
   uint32_t in_buf[DAW_MAX_BUSES];
@@ -275,6 +285,9 @@ struct DAW_PLAN {
   DELAY *delays; /* delay compensation's (d9b) */
   size_t n_delays, cap_delays;
   int64_t latency; /* the master's, against the timeline */
+  /* the realtime side's: an instance's latency moved since the build
+   * (d9c) -- the plan's delays no longer fit it */
+  _Atomic uint32_t moved;
   float *stem_buf; /* a delayed stem's frames: DAW_MAX_BLOCK * 2 */
   AUTO *autos;     /* the automation lanes (d5c) */
   size_t n_autos, cap_autos;
@@ -303,6 +316,7 @@ typedef struct {
   size_t errlen;
   DAW_PLAN *prev;
   const struct DAW_HOST *host;
+  int live;      /* the engine's: Reduced Latency When Monitoring applies */
   uint32_t pads; /* chains numbered for the choke groups */
   /* sidechains, by track index: the taps devices read (1 << DAW_TAP_*),
    * the buffers holding them (BUF_NONE: none), whether the track's been
@@ -680,7 +694,10 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
     pl->inst[idx].from = (uint32_t)(old - b->prev->inst);
     old->given = 1; /* for this build's other lookups; undone on failure */
     pl->n_kept++;
-    pl->inst[idx].latency = old->latency;
+    pl->inst[idx].latency =
+        atomic_load_explicit(&old->now, memory_order_relaxed);
+    atomic_store_explicit(&pl->inst[idx].now, pl->inst[idx].latency,
+                          memory_order_relaxed);
     for (uint32_t i = 0; i < t->n_params; i++) {
       if (old->shadow[i] != params[i] && !pending(b, idx, i, params[i])) {
         fail(b, "out of memory");
@@ -693,6 +710,8 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
     t->set_param(st, i, params[i]);
   }
   pl->inst[idx].latency = t->latency ? t->latency(st) : 0;
+  atomic_store_explicit(&pl->inst[idx].now, pl->inst[idx].latency,
+                        memory_order_relaxed);
   return idx;
 }
 
@@ -1126,13 +1145,21 @@ static uint32_t delay_make(BUILD *b, uint64_t k, uint32_t n) {
   DELAY d = {.key = k, .n = n};
   for (size_t i = 0; b->prev && i < b->prev->n_delays; i++) {
     DELAY *o = &b->prev->delays[i];
-    if (o->key == k && o->n == n && !o->given) {
+    if (o->key != k || o->given) {
+      continue;
+    }
+    if (o->n == n) {
       d.st = o->st;
       d.borrowed = 1;
       d.from = (uint32_t)i;
+      d.seed = NULL;
       o->given = 1; /* undone on failure */
       break;
     }
+    /* resized (d9c): a new ring, prev's frames copied in at the start
+     * (prev is freed only after the realtime side let it go) */
+    d.seed = o->st;
+    d.seed_n = o->n;
   }
   if (!d.st) {
     d.st = calloc(1, sizeof(DELAY_ST) + (size_t)n * 2 * sizeof(float));
@@ -1157,6 +1184,28 @@ static void delay_put(BUILD *b, int64_t *lat, uint32_t buf, int64_t by,
   lat[buf] += n;
 }
 
+/* Reduced Latency When Monitoring (d9c, Ableton's; the project's
+ * option, live plans only): a monitored track -- an audio track on In,
+ * or on Auto armed; a MIDI track armed -- isn't delayed where it meets
+ * the rest, and the rest isn't delayed for it: heard early. */
+static int monitored(const DAW_TRACK *t) {
+  if (t->kind == DAW_TRACK_AUDIO) {
+    return t->monitor == DAW_MONITOR_IN ||
+           (t->monitor == DAW_MONITOR_AUTO && t->arm);
+  }
+  return t->kind == DAW_TRACK_MIDI && t->arm;
+}
+
+/* an op's source is a monitored track's way out or send */
+static int exempt(const BUILD *b, uint64_t k) {
+  if (!b->live || !b->p->reduced_latency ||
+      (k >> 60 != K_OUT && k >> 60 != K_SEND)) {
+    return 0;
+  }
+  const int t = track_by_id(b->p, key_id(k));
+  return t >= 0 && monitored(b->p->tracks[t]);
+}
+
 /* buffers x and y meeting: the earlier delayed to the later (none held
  * yet: it goes with the other) */
 static void meet(BUILD *b, int64_t *lat, uint32_t x, uint32_t y, uint64_t kx,
@@ -1174,9 +1223,13 @@ static void meet(BUILD *b, int64_t *lat, uint32_t x, uint32_t y, uint64_t kx,
 static void compensate(BUILD *b) {
   DAW_PLAN *pl = b->pl;
   int64_t *lat = malloc((pl->n_bufs ? pl->n_bufs : 1) * sizeof(int64_t));
+  /* a sum of monitored tracks' alone so far (exempt: early) */
+  uint8_t *early = calloc(pl->n_bufs ? pl->n_bufs : 1, 1);
   OP *ops = pl->ops;
   const size_t n = pl->n_ops;
-  if (!lat) {
+  if (!lat || !early) {
+    free(lat);
+    free(early);
     fail(b, "out of memory");
     return;
   }
@@ -1191,12 +1244,15 @@ static void compensate(BUILD *b) {
     switch (o.kind) {
     case OP_CLEAR:
       lat[o.dst] = LAT_NONE;
+      early[o.dst] = 0;
       break;
     case OP_COPY:
       lat[o.dst] = lat[o.src];
+      early[o.dst] = early[o.src];
       break;
     case OP_AUDIO:
       lat[o.dst] = 0;
+      early[o.dst] = 0;
       break;
     case OP_DEVICE: {
       INST *in = &pl->inst[o.inst];
@@ -1215,10 +1271,14 @@ static void compensate(BUILD *b) {
       lat[o.dst] = in->in_lat + in->latency;
       break;
     }
-    case OP_MIX:
-      if (lat[o.dst] == LAT_NONE) {
+    case OP_MIX: {
+      const int ex = early[o.src] || exempt(b, o.key);
+      const int64_t own = lat[o.src] == LAT_NONE ? 0 : lat[o.src];
+      if (lat[o.dst] == LAT_NONE || (early[o.dst] && !ex)) {
+        /* the first in, or the first not early: the sum's latency */
         lat[o.dst] = lat[o.src];
-      } else {
+        early[o.dst] = (uint8_t)ex;
+      } else if (!ex && !early[o.dst]) {
         meet(b, lat, o.src, o.dst, o.key | role,
              o.key | (uint64_t)ROLE_DST << 56);
       }
@@ -1226,9 +1286,11 @@ static void compensate(BUILD *b) {
         const int t = track_by_id(b->p, key_id(o.key));
         if (t >= 0) {
           pl->heard[t].lat = lat[o.src] == LAT_NONE ? 0 : lat[o.src];
+          pl->heard[t].own = own;
         }
       }
       break;
+    }
     case OP_STEM:
       /* its delay set once the master's is known */
       o.delay = lat[o.src] == LAT_NONE ? 0 : (uint32_t)lat[o.src];
@@ -1242,6 +1304,7 @@ static void compensate(BUILD *b) {
   const int64_t total = lat[pl->master] == LAT_NONE ? 0 : lat[pl->master];
   free(ops);
   free(lat);
+  free(early);
   if (b->failed) {
     return;
   }
@@ -1506,16 +1569,33 @@ DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, DAW_PLAN *prev, char *err,
   return daw_plan_build_host(p, prev, NULL, err, errlen);
 }
 
+static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
+                       const struct DAW_HOST *host, int live, char *err,
+                       size_t errlen);
+
 DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
                               const struct DAW_HOST *host, char *err,
                               size_t errlen) {
+  return build(p, prev, host, 0, err, errlen);
+}
+
+DAW_PLAN *daw_plan_build_live(const DAW_PROJECT *p, DAW_PLAN *prev,
+                              const struct DAW_HOST *host, char *err,
+                              size_t errlen) {
+  return build(p, prev, host, 1, err, errlen);
+}
+
+static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
+                       const struct DAW_HOST *host, int live, char *err,
+                       size_t errlen) {
   DAW_PLAN *pl = calloc(1, sizeof(*pl));
   BUILD b = {.p = p,
              .pl = pl,
              .err = err,
              .errlen = errlen,
              .prev = prev,
-             .host = host};
+             .host = host,
+             .live = live};
   if (!pl) {
     if (errlen) {
       snprintf(err, errlen, "out of memory");
@@ -1664,12 +1744,33 @@ static void queue_param(DAW_PLAN *pl, INST *in, uint32_t index, float v) {
   in->params[in->n_params++] = (DAW_PARAM_AT){0, index, v};
 }
 
+/* a resized delay's ring from the one before it (d9c): what went into
+ * that one last, as many frames as both hold, comes out of this one in
+ * its order, after silence for the rest (calloc's) */
+static void delay_seed(DELAY *d) {
+  const DELAY_ST *o = d->seed;
+  const uint32_t m = d->n < d->seed_n ? d->n : d->seed_n;
+  for (uint32_t k = 1; k <= m; k++) {
+    const uint32_t from = (o->pos + d->seed_n - k) % d->seed_n;
+    float *to = d->st->ring + (size_t)(d->n - k) * 2;
+    to[0] = o->ring[(size_t)from * 2];
+    to[1] = o->ring[(size_t)from * 2 + 1];
+  }
+  d->st->pos = 0;
+  d->seed = NULL;
+}
+
 void daw_plan_start(DAW_PLAN *pl) {
   for (size_t i = 0; i < pl->n_pending; i++) {
     const PENDING *q = &pl->pending[i];
     queue_param(pl, &pl->inst[q->inst], q->param, q->v);
   }
   pl->n_pending = 0;
+  for (size_t i = 0; i < pl->n_delays; i++) {
+    if (pl->delays[i].seed) {
+      delay_seed(&pl->delays[i]);
+    }
+  }
 }
 
 /* a rack's parameter set, and what its macro moves: through the work
@@ -2093,6 +2194,24 @@ static void delay_run(DELAY *d, float *buf, uint32_t frames) {
 
 int64_t daw_plan_latency(const DAW_PLAN *pl) { return pl->latency; }
 
+int daw_plan_latency_moved(DAW_PLAN *pl) {
+  return pl && atomic_load_explicit(&pl->moved, memory_order_relaxed);
+}
+
+uint32_t daw_plan_device_latency(DAW_PLAN *pl, uint32_t device_id) {
+  INST *in = pl ? find(pl, device_id) : NULL;
+  return in ? atomic_load_explicit(&in->now, memory_order_relaxed) : 0;
+}
+
+int64_t daw_plan_track_latency(const DAW_PLAN *pl, uint32_t track_id) {
+  for (size_t i = 0; pl && i < pl->n_heard; i++) {
+    if (pl->heard[i].id == track_id) {
+      return pl->heard[i].own;
+    }
+  }
+  return 0;
+}
+
 size_t daw_plan_delays(const DAW_PLAN *pl) { return pl->n_delays; }
 
 void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
@@ -2139,6 +2258,15 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
                               in->n_in,   in->out,      in->n_out};
       in->type->process(in->st, &pr);
       in->n_notes = in->n_params = 0;
+      /* its latency moved (a lookahead switched, a plugin's restart):
+       * the UI builds the plan again (d9c) */
+      if (in->type->latency) {
+        const uint32_t l = in->type->latency(in->st);
+        if (l != atomic_load_explicit(&in->now, memory_order_relaxed)) {
+          atomic_store_explicit(&in->now, l, memory_order_relaxed);
+          atomic_store_explicit(&pl->moved, 1, memory_order_relaxed);
+        }
+      }
       break;
     }
     case OP_MIX:

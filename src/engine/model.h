@@ -394,6 +394,10 @@ typedef struct {
   int key_root, key_scale, key_lock;
   DAW_GRIDSET grid_arrange, grid_roll;
   int tempo_lane; /* the Arrangement's tempo lane shown (saved, no undo) */
+  /* Reduced Latency When Monitoring (d9c, Ableton's; off by default):
+   * a monitored track isn't delayed to the others live (plan.c's
+   * compensate; saved, no undo) */
+  int reduced_latency;
   int64_t length; /* ticks: where the song ends (notes are cut there) */
   DAW_TRACK **tracks;
   size_t n_tracks;

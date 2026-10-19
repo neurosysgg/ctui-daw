@@ -121,6 +121,17 @@ void daw_screen_monitor_next(SCREEN *s, int i) {
   daw_screen_reinstall(s);
 }
 
+void daw_screen_reduced_toggle(SCREEN *s) {
+  s->p->reduced_latency = !s->p->reduced_latency;
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg, "%s",
+           s->p->reduced_latency
+               ? "Reduced latency when monitoring: armed tracks (audio on "
+                 "In too) heard early, not delayed to the others."
+               : "Reduced latency when monitoring off: every track "
+                 "delayed to the latest.");
+}
+
 /* a new audio track's input: the default source's (made inside the
  * edit that adds it) */
 void daw_screen_input_default(SCREEN *s, DAW_TRACK *t) {

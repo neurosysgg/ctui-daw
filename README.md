@@ -351,6 +351,14 @@ or offline, and a command line:
   chains -- the earlier one is delayed to it, the delay lines kept
   across edits; an export starts on the song's first frame, the
   playhead shows what's heard, the click and recorded takes line up.
+  A latency changing while it plays -- a lookahead switched, a plugin's
+  restart (VST3's kLatencyChanged: the helper restarts its processing)
+  -- builds the song again for it, the delay lines resized keeping what
+  they hold. Reduced latency when monitoring (Ableton's option, off by
+  default; a track header's menu, saved with the project): an armed
+  track, or an audio track on In, isn't delayed to the others live.
+  Each device's latency shows on its panel's edge, each track's and the
+  song's on the Mixer.
 - **Time**: 960 ticks a beat, the tempo an exact rational (no drift at
   any length); notes start on their exact frame whatever the block size.
 - **Devices** (`src/engine/device.h`): an ABI shaped after VST3's

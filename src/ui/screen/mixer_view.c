@@ -131,6 +131,16 @@ static void meter(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col, int rows,
   }
 }
 
+/* track i's latency (-1 the master's: the song's), the plan's figure */
+static int64_t strip_latency(SCREEN *s, int i) {
+  const DAW_PLAN *pl = daw_engine_plan(s->e);
+  if (!pl) {
+    return 0;
+  }
+  return i < 0 ? daw_plan_latency(pl)
+               : daw_plan_track_latency(pl, s->p->tracks[i]->id);
+}
+
 static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
   const DAW_MIX_VIEW *v = &s->mix;
   const DAW_MIX_STRIP *sp = &v->strip[k];
@@ -227,6 +237,15 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
                      t->arm ? &s->warn : &s->dim);
     }
   }
+  /* what its fader's input is late by (d9c); the master's, the song's */
+  if (v->lat_row >= 0) {
+    const int64_t lat = strip_latency(s, i);
+    char ms[32];
+    daw_screen_ms_text(s, lat, ms, sizeof ms);
+    if (lat > 0) {
+      daw_screen_put_mid(s, c, row0 + v->lat_row, x, ms + 1, w, &s->dim);
+    }
+  }
   if (v->fader_h > 0) {
     const int r = row0 + v->fader_row, h = v->fader_h;
     const double norm = daw_param_to_norm(info(DAW_UI_MIXER_VOLUME),
@@ -301,6 +320,22 @@ void daw_screen_mixer_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   daw_screen_put(s, c, s->ruler_row, x + 1, "Mixer",
                  s->pane == PANE_ARRANGE ? &s->accent : &s->dim);
   daw_screen_put(s, c, s->ruler_row, x + 8, "Tab: the Arrangement", &s->dim);
+  /* the latency (d9c): the song's, and whether monitoring skips it */
+  int64_t any = strip_latency(s, -1);
+  for (size_t i = 0; !any && i < s->p->n_tracks; i++) {
+    any = strip_latency(s, (int)i);
+  }
+  if (any || s->p->reduced_latency) {
+    char ms[32], line[96];
+    daw_screen_ms_text(s, strip_latency(s, -1), ms, sizeof ms);
+    snprintf(line, sizeof line, "Latency%s%s", ms,
+             s->p->reduced_latency ? "· monitored tracks early" : "");
+    const int room = w - 31 - DAW_MIX_STRIP_W - 5; /* the ◀ ▶ after it */
+    if (room > 0) {
+      daw_screen_put_cut(s, c, s->ruler_row, x + 31, line, room, &s->dim);
+    }
+  }
+  s->mix.lat_wanted = any != 0;
   daw_mix_layout(&s->mix, s->p, w, h, s->track);
   hold(s);
   for (int k = 0; k < s->mix.n; k++) {

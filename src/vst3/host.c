@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "runloop.h"
+
 /* --- strings and ids ------------------------------------------------------ */
 
 static size_t put8(uint32_t c, char *out, size_t at, size_t cap) {
@@ -553,11 +555,17 @@ struct Steinberg_Vst_IMessage *daw_vst3_message_new(void) {
 
 /* --- the host application ------------------------------------------------- */
 
+/* the run loop too: the host context's (setHostContext), what a plugin
+ * runs on outside an editor (Serum 2 won't run without it) */
 static Steinberg_tresult app_query(void *self, const Steinberg_TUID iid,
                                    void **obj) {
   if (daw_vst3_tuid_eq(iid, Steinberg_FUnknown_iid) ||
       daw_vst3_tuid_eq(iid, Steinberg_Vst_IHostApplication_iid)) {
     *obj = self;
+    return Steinberg_kResultOk;
+  }
+  if (daw_vst3_tuid_eq(iid, Steinberg_Linux_IRunLoop_iid)) {
+    *obj = daw_vst3_loop();
     return Steinberg_kResultOk;
   }
   *obj = NULL;

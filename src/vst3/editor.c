@@ -5,57 +5,37 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <xcb/xcb.h>
 
-#define MAX_FDS 16
-#define MAX_TIMERS 32
+#include "runloop.h"
+
 #define DEFAULT_W 400 /* a view that won't say its size */
 #define DEFAULT_H 300
 
-typedef struct {
-  struct Steinberg_Linux_IEventHandler *h;
-  int fd;
-} FD;
-
-typedef struct {
-  struct Steinberg_Linux_ITimerHandler *h;
-  int64_t ms, next;
-} TIMER;
-
 struct DAW_VST3_EDITOR {
   struct Steinberg_IPlugFrame frame; /* first: the frame is the editor */
-  struct Steinberg_Linux_IRunLoop loop;
+  DAW_VST3_LOOP *loop; /* the process's, what's registered through it ours */
   struct Steinberg_IPlugView *view;
   xcb_connection_t *x;
   xcb_window_t win;
   xcb_atom_t protocols, delete_window, hints_type;
   int w, h, resizable, closed;
-  FD fds[MAX_FDS];
-  int n_fds;
-  TIMER timers[MAX_TIMERS];
-  int n_timers;
 };
 
 #define SELF(type, member, p)                                                  \
   ((type *)(void *)((char *)(p) - offsetof(type, member)))
 
-static int64_t now_ms(void) {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
-
 /* --- the frame and its run loop ------------------------------------------ */
 
-/* both interfaces from either: the run loop is asked of the frame */
-static Steinberg_tresult qi(DAW_VST3_EDITOR *e, const Steinberg_TUID iid,
-                            void **obj) {
+/* the run loop is asked of the frame (its loop answers as the frame for
+ * the rest) */
+static Steinberg_tresult f_qi(void *s, const Steinberg_TUID iid, void **obj) {
+  DAW_VST3_EDITOR *e = SELF(DAW_VST3_EDITOR, frame, s);
   if (daw_vst3_tuid_eq(iid, Steinberg_FUnknown_iid) ||
       daw_vst3_tuid_eq(iid, Steinberg_IPlugFrame_iid)) {
     *obj = &e->frame;
   } else if (daw_vst3_tuid_eq(iid, Steinberg_Linux_IRunLoop_iid)) {
-    *obj = &e->loop;
+    *obj = daw_vst3_loop_iface(e->loop);
   } else {
     *obj = NULL;
     return Steinberg_kNoInterface;
@@ -63,18 +43,10 @@ static Steinberg_tresult qi(DAW_VST3_EDITOR *e, const Steinberg_TUID iid,
   return Steinberg_kResultOk;
 }
 
-/* the editor owns both; their counts aren't what frees it */
+/* the editor owns it; its count isn't what frees it */
 static Steinberg_uint32 one(void *self) {
   (void)self;
   return 1;
-}
-
-static Steinberg_tresult f_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return qi(SELF(DAW_VST3_EDITOR, frame, s), iid, o);
-}
-
-static Steinberg_tresult l_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return qi(SELF(DAW_VST3_EDITOR, loop, s), iid, o);
 }
 
 /* the size hints: fixed at the plugin's size, even for a view that
@@ -112,66 +84,6 @@ static Steinberg_tresult f_resize(void *s, struct Steinberg_IPlugView *view,
 }
 
 static struct Steinberg_IPlugFrameVtbl frame_vt = {f_qi, one, one, f_resize};
-
-static Steinberg_tresult l_handler(void *s,
-                                   struct Steinberg_Linux_IEventHandler *h,
-                                   Steinberg_Linux_FileDescriptor fd) {
-  DAW_VST3_EDITOR *e = SELF(DAW_VST3_EDITOR, loop, s);
-  if (!h || fd < 0 || e->n_fds == MAX_FDS) {
-    return Steinberg_kInvalidArgument;
-  }
-  h->lpVtbl->addRef(h);
-  e->fds[e->n_fds++] = (FD){h, fd};
-  return Steinberg_kResultOk;
-}
-
-static Steinberg_tresult l_unhandler(void *s,
-                                     struct Steinberg_Linux_IEventHandler *h) {
-  DAW_VST3_EDITOR *e = SELF(DAW_VST3_EDITOR, loop, s);
-  int found = 0;
-  for (int i = 0; i < e->n_fds;) {
-    if (e->fds[i].h == h) {
-      h->lpVtbl->release(h);
-      e->fds[i] = e->fds[--e->n_fds];
-      found = 1;
-    } else {
-      i++;
-    }
-  }
-  return found ? Steinberg_kResultOk : Steinberg_kInvalidArgument;
-}
-
-static Steinberg_tresult l_timer(void *s,
-                                 struct Steinberg_Linux_ITimerHandler *h,
-                                 Steinberg_Linux_TimerInterval ms) {
-  DAW_VST3_EDITOR *e = SELF(DAW_VST3_EDITOR, loop, s);
-  if (!h || e->n_timers == MAX_TIMERS) {
-    return Steinberg_kInvalidArgument;
-  }
-  h->lpVtbl->addRef(h);
-  const int64_t every = ms ? (int64_t)ms : 1;
-  e->timers[e->n_timers++] = (TIMER){h, every, now_ms() + every};
-  return Steinberg_kResultOk;
-}
-
-static Steinberg_tresult l_untimer(void *s,
-                                   struct Steinberg_Linux_ITimerHandler *h) {
-  DAW_VST3_EDITOR *e = SELF(DAW_VST3_EDITOR, loop, s);
-  int found = 0;
-  for (int i = 0; i < e->n_timers;) {
-    if (e->timers[i].h == h) {
-      h->lpVtbl->release(h);
-      e->timers[i] = e->timers[--e->n_timers];
-      found = 1;
-    } else {
-      i++;
-    }
-  }
-  return found ? Steinberg_kResultOk : Steinberg_kInvalidArgument;
-}
-
-static struct Steinberg_Linux_IRunLoopVtbl loop_vt = {
-    l_qi, one, one, l_handler, l_unhandler, l_timer, l_untimer};
 
 /* --- the window ----------------------------------------------------------- */
 
@@ -251,7 +163,13 @@ DAW_VST3_EDITOR *daw_vst3_editor_open(struct Steinberg_Vst_IEditController *ctl,
     return NULL;
   }
   e->frame.lpVtbl = &frame_vt;
-  e->loop.lpVtbl = &loop_vt;
+  e->loop = daw_vst3_loop_new((struct Steinberg_FUnknown *)&e->frame);
+  if (!e->loop) {
+    snprintf(err, cap, "out of memory");
+    view->lpVtbl->release(view);
+    free(e);
+    return NULL;
+  }
   e->view = view;
   struct Steinberg_ViewRect r = {0, 0, 0, 0};
   view->lpVtbl->getSize(view, &r);
@@ -261,6 +179,7 @@ DAW_VST3_EDITOR *daw_vst3_editor_open(struct Steinberg_Vst_IEditController *ctl,
   if (!window(e, title, err, cap)) {
     xcb_disconnect(e->x);
     view->lpVtbl->release(view);
+    daw_vst3_loop_free(e->loop);
     free(e);
     return NULL;
   }
@@ -292,13 +211,8 @@ void daw_vst3_editor_close(DAW_VST3_EDITOR *e) {
     e->view->lpVtbl->setFrame(e->view, NULL);
     e->view->lpVtbl->release(e->view);
   }
-  /* what the plugin didn't unregister itself */
-  for (int i = 0; i < e->n_fds; i++) {
-    e->fds[i].h->lpVtbl->release(e->fds[i].h);
-  }
-  for (int i = 0; i < e->n_timers; i++) {
-    e->timers[i].h->lpVtbl->release(e->timers[i].h);
-  }
+  /* what the plugin didn't unregister itself through the frame */
+  daw_vst3_loop_free(e->loop);
   if (e->x) {
     if (e->win) {
       xcb_destroy_window(e->x, e->win);
@@ -316,24 +230,8 @@ void daw_vst3_editor_size(const DAW_VST3_EDITOR *e, int *w, int *h) {
   *h = e->h;
 }
 
-int daw_vst3_editor_poll(DAW_VST3_EDITOR *e, struct pollfd *p, int max,
-                         int *timeout) {
-  int n = 0;
-  if (n < max) {
-    p[n++] = (struct pollfd){xcb_get_file_descriptor(e->x), POLLIN, 0};
-  }
-  for (int i = 0; i < e->n_fds && n < max; i++) {
-    p[n++] = (struct pollfd){e->fds[i].fd, POLLIN, 0};
-  }
-  const int64_t now = now_ms();
-  for (int i = 0; i < e->n_timers; i++) {
-    int64_t wait = e->timers[i].next - now;
-    wait = wait < 0 ? 0 : wait;
-    if (*timeout < 0 || wait < *timeout) {
-      *timeout = (int)wait;
-    }
-  }
-  return n;
+int daw_vst3_editor_fd(const DAW_VST3_EDITOR *e) {
+  return xcb_get_file_descriptor(e->x);
 }
 
 /* the window's events: its close button, a resize the user made */
@@ -364,30 +262,8 @@ static void x_events(DAW_VST3_EDITOR *e) {
   }
 }
 
-int daw_vst3_editor_dispatch(DAW_VST3_EDITOR *e, const struct pollfd *p,
-                             int n) {
+int daw_vst3_editor_dispatch(DAW_VST3_EDITOR *e) {
   x_events(e);
-  /* the plugin's fds: by fd, as one may unregister another meanwhile */
-  for (int k = 1; k < n; k++) {
-    if (!(p[k].revents & (POLLIN | POLLHUP | POLLERR))) {
-      continue;
-    }
-    for (int i = 0; i < e->n_fds; i++) {
-      if (e->fds[i].fd == p[k].fd) {
-        e->fds[i].h->lpVtbl->onFDIsSet(e->fds[i].h, p[k].fd);
-        break;
-      }
-    }
-  }
-  const int64_t now = now_ms();
-  for (int i = 0; i < e->n_timers; i++) {
-    TIMER *t = &e->timers[i];
-    if (t->next <= now) {
-      struct Steinberg_Linux_ITimerHandler *h = t->h;
-      t->next = now + t->ms;
-      h->lpVtbl->onTimer(h); /* it may unregister: i's another one then */
-    }
-  }
   xcb_flush(e->x);
   return !e->closed;
 }

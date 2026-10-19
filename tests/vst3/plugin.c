@@ -28,7 +28,10 @@
  *   Level, Stall (hidden: a block it's set in takes 50 ms more -- a late
  *   block, once), and "MIDI CC 7", the parameter its IMidiMapping gives
  *   CC 7 (and pitch bend) on every channel, as JUCE's plugins have 2080
- *   of: its volume (1 until a change of it comes).
+ *   of: its volume (1 until a change of it comes). Initialized, it ticks
+ *   a timer on the host context's run loop (setHostContext's IRunLoop,
+ *   as Serum 2 does everything); Ticks, hidden and read-only, is on
+ *   once it has ticked three times.
  *
  * The gain's controller has an editor (d6d): an X11 view drawing
  * nothing that, attached, asks its frame for the run loop, ticks a timer
@@ -56,6 +59,7 @@ enum { P_GAIN, P_BYPASS, P_CRASH, P_HANG, P_LINKED, N_GAIN_PARAMS };
 #define P_LEVEL 10 /* the sine's parameters' ids */
 #define P_STALL 11
 #define P_CC7 12 /* CC 7's stand-in, JUCE's way (IMidiMapping) */
+#define P_TICKS 13
 
 static struct Steinberg_FUnknown *host_context;
 
@@ -891,9 +895,11 @@ typedef struct {
   struct Steinberg_Vst_IAudioProcessor proc;
   struct Steinberg_Vst_IEditController ctl;
   struct Steinberg_Vst_IMidiMapping midi;
+  struct Steinberg_Linux_ITimerHandler timer;
+  struct Steinberg_Linux_IRunLoop *loop; /* the host context's */
   uint32_t refs;
   double rate, level, volume, cc7_shown;
-  int on, pitch;
+  int on, pitch, ticks;
   double phase, velocity;
 } SINE;
 
@@ -908,6 +914,8 @@ static Steinberg_tresult sine_qi(SINE *n, const Steinberg_TUID iid,
     *obj = &n->ctl;
   } else if (EQ(iid, Steinberg_Vst_IMidiMapping_iid)) {
     *obj = &n->midi;
+  } else if (EQ(iid, Steinberg_Linux_ITimerHandler_iid)) {
+    *obj = &n->timer;
   } else {
     *obj = NULL;
     return Steinberg_kNoInterface;
@@ -930,6 +938,32 @@ static Steinberg_tresult sc_qi(void *s, const Steinberg_TUID iid, void **o) {
 static Steinberg_uint32 sc_ref(void *s) { return ++SELF(SINE, comp, s)->refs; }
 static Steinberg_uint32 sc_rel(void *s) {
   return sine_release(SELF(SINE, comp, s));
+}
+
+/* the run loop from the host's context, a timer on it (it holds us
+ * until terminate() takes it off) */
+static Steinberg_tresult sc_init(void *s, struct Steinberg_FUnknown *ctx) {
+  SINE *n = SELF(SINE, comp, s);
+  before_initialize();
+  void *loop = NULL;
+  if (!n->loop && host_context &&
+      host_context->lpVtbl->queryInterface(host_context,
+                                           Steinberg_Linux_IRunLoop_iid,
+                                           &loop) == Steinberg_kResultOk) {
+    n->loop = loop;
+    n->loop->lpVtbl->registerTimer(n->loop, &n->timer, 10);
+  }
+  return ctx ? Steinberg_kResultOk : Steinberg_kInvalidArgument;
+}
+
+static Steinberg_tresult sc_term(void *s) {
+  SINE *n = SELF(SINE, comp, s);
+  if (n->loop) {
+    n->loop->lpVtbl->unregisterTimer(n->loop, &n->timer);
+    n->loop->lpVtbl->release(n->loop);
+    n->loop = NULL;
+  }
+  return Steinberg_kResultOk;
 }
 
 static Steinberg_tresult sc_no_ctl(void *s, Steinberg_TUID cid) {
@@ -982,7 +1016,7 @@ static Steinberg_tresult sc_get_state(void *s, struct Steinberg_IBStream *st) {
 }
 
 static struct Steinberg_Vst_IComponentVtbl sine_comp_vt = {
-    sc_qi,           sc_ref,        sc_rel,       gc_init,      ok0,
+    sc_qi,           sc_ref,        sc_rel,       sc_init,      sc_term,
     sc_no_ctl,       gc_io_mode,    sc_bus_count, sc_bus_info,  gc_routing,
     gc_activate_bus, gc_set_active, sc_set_state, sc_get_state,
 };
@@ -1067,16 +1101,24 @@ static Steinberg_uint32 se_rel(void *s) {
 
 static Steinberg_int32 se_count(void *s) {
   (void)s;
-  return 3;
+  return 4;
 }
 
 static Steinberg_tresult se_info(void *s, Steinberg_int32 i,
                                  struct Steinberg_Vst_ParameterInfo *p) {
   (void)s;
-  if (i < 0 || i > 2) {
+  if (i < 0 || i > 3) {
     return Steinberg_kInvalidArgument;
   }
   memset(p, 0, sizeof(*p));
+  if (i == 3) {
+    p->id = P_TICKS;
+    str16(p->title, "Ticks", 128);
+    p->stepCount = 1;
+    p->flags = Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden |
+               Steinberg_Vst_ParameterInfo_ParameterFlags_kIsReadOnly;
+    return Steinberg_kResultOk;
+  }
   if (i == 2) {
     p->id = P_CC7;
     str16(p->title, "MIDI CC 7", 128);
@@ -1123,9 +1165,11 @@ static Steinberg_Vst_ParamValue same(void *s, Steinberg_Vst_ParamID id,
 }
 
 static Steinberg_Vst_ParamValue se_get(void *s, Steinberg_Vst_ParamID id) {
-  return id == P_LEVEL ? SELF(SINE, ctl, s)->level
-         : id == P_CC7 ? SELF(SINE, ctl, s)->cc7_shown
-                       : 0;
+  const SINE *n = SELF(SINE, ctl, s);
+  return id == P_LEVEL   ? n->level
+         : id == P_CC7   ? n->cc7_shown
+         : id == P_TICKS ? n->ticks >= 3
+                         : 0;
 }
 
 static Steinberg_tresult se_set(void *s, Steinberg_Vst_ParamID id,
@@ -1189,6 +1233,18 @@ static struct Steinberg_Vst_IMidiMappingVtbl sine_midi_vt = {
     sm_assign,
 };
 
+static Steinberg_tresult st_qi(void *s, const Steinberg_TUID iid, void **o) {
+  return sine_qi(SELF(SINE, timer, s), iid, o);
+}
+static Steinberg_uint32 st_ref(void *s) { return ++SELF(SINE, timer, s)->refs; }
+static Steinberg_uint32 st_rel(void *s) {
+  return sine_release(SELF(SINE, timer, s));
+}
+static void st_tick(void *s) { SELF(SINE, timer, s)->ticks++; }
+
+static struct Steinberg_Linux_ITimerHandlerVtbl sine_timer_vt = {
+    st_qi, st_ref, st_rel, st_tick};
+
 static void *sine_new(void) {
   SINE *n = calloc(1, sizeof(*n));
   if (n) {
@@ -1196,6 +1252,7 @@ static void *sine_new(void) {
     n->proc.lpVtbl = &sine_proc_vt;
     n->ctl.lpVtbl = &sine_ctl_vt;
     n->midi.lpVtbl = &sine_midi_vt;
+    n->timer.lpVtbl = &sine_timer_vt;
     n->refs = 1;
     n->level = 0.5;
     n->volume = 1;

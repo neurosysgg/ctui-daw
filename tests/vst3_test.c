@@ -9,12 +9,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "daw_test.h"
 #include "io/vst3_bundle.h"
 #include "io/vst3scan.h"
 #include "vst3/host.h"
+#include "vst3/runloop.h"
 #include "vst3/scan.h"
 #include "json/json.h"
 
@@ -192,7 +194,7 @@ static void check_test_bundle(const DAW_VST3_BUNDLE *b, const char *how) {
                   how, linked ? linked->def : -1);
   DAW_TEST_ASSERT(strcmp(s->name, "ctui-daw Test Sine") == 0 && s->instrument &&
                       s->events == 1 && s->n_inputs == 0 && s->n_outputs == 1 &&
-                      s->n_params == 3 && s->params[0].id == 10 &&
+                      s->n_params == 4 && s->params[0].id == 10 &&
                       strcmp(s->params[0].title, "Level") == 0,
                   "%s: the sine, an instrument and its own controller", how);
   DAW_TEST_ASSERT(s->n_midi == 32 && s->midi[0].channel == 0 &&
@@ -201,6 +203,85 @@ static void check_test_bundle(const DAW_VST3_BUNDLE *b, const char *how) {
                       s->midi[31].channel == 15 && g->n_midi == 0,
                   "%s: its IMidiMapping's CC 7 and bend on each channel (%u)",
                   how, s->n_midi);
+}
+
+/* a timer handler counting its ticks and its references */
+typedef struct {
+  struct Steinberg_Linux_ITimerHandler h;
+  int ticks, refs;
+  struct Steinberg_Linux_IRunLoop *loop; /* set: unregisters itself */
+} TICKER;
+
+static Steinberg_tresult tk_qi(void *s, const Steinberg_TUID iid, void **o) {
+  (void)s;
+  (void)iid;
+  *o = NULL;
+  return Steinberg_kNoInterface;
+}
+static Steinberg_uint32 tk_ref(void *s) {
+  return (uint32_t)++((TICKER *)s)->refs;
+}
+static Steinberg_uint32 tk_rel(void *s) {
+  return (uint32_t)--((TICKER *)s)->refs;
+}
+static void tk_tick(void *s) {
+  TICKER *t = s;
+  t->ticks++;
+  if (t->loop) {
+    t->loop->lpVtbl->unregisterTimer(t->loop, &t->h);
+  }
+}
+static struct Steinberg_Linux_ITimerHandlerVtbl ticker_vt = {tk_qi, tk_ref,
+                                                             tk_rel, tk_tick};
+
+/* the run loop: the host context's (setHostContext's IRunLoop), an
+ * editor's over the same tables, served by poll and dispatch */
+static void test_run_loop(void) {
+  struct Steinberg_FUnknown *app = daw_vst3_host_app();
+  void *got = NULL;
+  DAW_TEST_ASSERT(app->lpVtbl->queryInterface(app, Steinberg_Linux_IRunLoop_iid,
+                                              &got) == Steinberg_kResultOk &&
+                      got == daw_vst3_loop(),
+                  "the host's context has the run loop");
+  struct Steinberg_Linux_IRunLoop *l = daw_vst3_loop();
+  TICKER a = {{&ticker_vt}, 0, 0, NULL}, b = {{&ticker_vt}, 0, 0, NULL};
+  l->lpVtbl->registerTimer(l, &a.h, 0);
+  b.loop = l; /* unregisters itself as it ticks */
+  l->lpVtbl->registerTimer(l, &b.h, 0);
+  int timeout = -1;
+  struct pollfd p[4];
+  int n = daw_vst3_loop_poll(p, 4, &timeout);
+  DAW_TEST_ASSERT(n == 0 && timeout >= 0 && timeout <= 1 && a.refs == 1 &&
+                      daw_vst3_loop_timers() == 2,
+                  "two timers held, the wait lowered to theirs (%d)", timeout);
+  nanosleep(&(struct timespec){0, 2000000}, NULL);
+  daw_vst3_loop_dispatch(p, n);
+  DAW_TEST_ASSERT(a.ticks == 1 && b.ticks == 1 && b.refs == 0 &&
+                      daw_vst3_loop_timers() == 1,
+                  "both told; one unregistered itself in its tick, let go");
+  /* an editor's: asked for anything else it answers as its frame;
+   * what's left through it goes with it, the context's stays */
+  DAW_VST3_LOOP *ed = daw_vst3_loop_new(app);
+  struct Steinberg_Linux_IRunLoop *el = ed ? daw_vst3_loop_iface(ed) : NULL;
+  TICKER c = {{&ticker_vt}, 0, 0, NULL};
+  got = NULL;
+  DAW_TEST_ASSERT(
+      el &&
+          el->lpVtbl->queryInterface(el, Steinberg_Vst_IHostApplication_iid,
+                                     &got) == Steinberg_kResultOk &&
+          got == app,
+      "an editor's loop answers as its frame for the rest");
+  if (el) {
+    el->lpVtbl->registerTimer(el, &c.h, 5);
+  }
+  daw_vst3_loop_free(ed);
+  DAW_TEST_ASSERT(c.refs == 0 && a.refs == 1 && daw_vst3_loop_timers() == 1,
+                  "the editor's gone: its leftover let go, the context's kept");
+  daw_vst3_loop_reset();
+  DAW_TEST_ASSERT(a.refs == 0 && !daw_vst3_loop_timers() &&
+                      l->lpVtbl->unregisterTimer(l, &a.h) ==
+                          Steinberg_kInvalidArgument,
+                  "reset: everything let go (before a module's unloaded)");
 }
 
 static void test_scan_here(void) {
@@ -373,6 +454,7 @@ int main(void) {
   }
   test_strings();
   test_stream();
+  test_run_loop();
   test_scan_here();
   test_find();
   test_scan_child();

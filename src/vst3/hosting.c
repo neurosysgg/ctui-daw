@@ -27,6 +27,7 @@
 #include "io/vst3proto.h"
 #include "lists.h"
 #include "module.h"
+#include "runloop.h"
 
 /* a parameter's latest value for the controller (d6d): the processor's
  * changes, as the process thread saw them, handed to the controller on
@@ -666,11 +667,11 @@ static void request(HOST *h, int fd, uint32_t kind, void *data, uint32_t len) {
   }
 }
 
-/* the main loop: the DAW's requests, and with an editor open its window,
- * the plugin's fds and timers, the controller kept up every tick -- until
- * QUIT or the socket closes */
+/* the main loop: the DAW's requests, the plugin's fds and timers (its
+ * run loop's, an editor open or not), with an editor open its window and
+ * the controller kept up every tick -- until QUIT or the socket closes */
 static void serve(HOST *h, int fd) {
-  struct pollfd p[2 + 31];
+  struct pollfd p[3 + 64];
   while (atomic_load_explicit(&h->shm->state, memory_order_acquire) !=
          DAW_BRIDGE_QUIT) {
     int n = 2, timeout = -1;
@@ -678,21 +679,24 @@ static void serve(HOST *h, int fd) {
     p[1] = (struct pollfd){edits.wake[0], POLLIN, 0};
     if (h->editor) {
       timeout = EDIT_TICK_MS;
-      n += daw_vst3_editor_poll(h->editor, p + 2, 31, &timeout);
+      p[n++] = (struct pollfd){daw_vst3_editor_fd(h->editor), POLLIN, 0};
     }
+    const int loop = n;
+    n += daw_vst3_loop_poll(p + n, (int)(sizeof p / sizeof p[0]) - n, &timeout);
     if (poll(p, (nfds_t)n, timeout) < 0 && errno != EINTR) {
       break;
     }
     edits_flush(fd);
     if (h->editor) {
       sync_controller(h);
-      if (!daw_vst3_editor_dispatch(h->editor, p + 2, n - 2)) {
+      if (!daw_vst3_editor_dispatch(h->editor)) {
         daw_vst3_editor_close(h->editor);
         h->editor = NULL;
         daw_vst3_send(fd, DAW_VST3_EV_CLOSED, NULL, 0, NULL, 0);
       }
-      edits_flush(fd); /* what its timers and fds reported */
     }
+    daw_vst3_loop_dispatch(p + loop, n - loop);
+    edits_flush(fd); /* what its timers and fds reported */
     if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) {
       uint32_t kind, len;
       void *data;

@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "io/vst3_bundle.h"
+#include "runloop.h"
 
 int daw_vst3_module_open(DAW_VST3_MODULE *m, const char *bundle, char *err,
                          size_t cap) {
@@ -49,6 +50,7 @@ int daw_vst3_module_open(DAW_VST3_MODULE *m, const char *bundle, char *err,
 }
 
 void daw_vst3_module_close(DAW_VST3_MODULE *m) {
+  daw_vst3_loop_reset(); /* its handlers, while their code's there */
   daw_vst3_release(m->factory2);
   daw_vst3_release(m->factory);
   m->factory = NULL;

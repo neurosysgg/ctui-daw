@@ -81,7 +81,7 @@ static void test_types(void) {
           (p[4].flags & DAW_PARAM_HIDDEN),
       "the plugin's parameters: ids, scales, flags");
   const DAW_BRIDGE_PLUGIN *sp = sine_t->plugin;
-  DAW_TEST_ASSERT(sine_t->n_params == 3 && sp->ids[2] == 12 &&
+  DAW_TEST_ASSERT(sine_t->n_params == 4 && sp->ids[2] == 12 &&
                       (sine_t->params[2].flags & DAW_PARAM_HIDDEN) &&
                       sp->send[2] == DAW_BRIDGE_CONTROLLER && sp->send[0],
                   "a controller's stand-in (IMidiMapping's CC 7): hidden, "
@@ -530,6 +530,30 @@ static void test_controller(void) {
   drop(gain_t, st);
 }
 
+/* the run loop on the host's context (setHostContext's IRunLoop, what
+ * Serum 2 runs everything on): served by the helper, no editor open --
+ * the sine's timer ticks, its Ticks says so */
+static void test_run_loop(void) {
+  if (!sine_t) {
+    return;
+  }
+  void *st = inst(sine_t, &offline, NULL, 1);
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  float plain[4] = {0};
+  int ok = 0;
+  for (int i = 0; b && !ok && i < 200; i++) {
+    ok = daw_vst3_bridge_get_params(b, sine_t, plain) && plain[3] == 1.0f;
+    if (!ok) {
+      nanosleep(&(struct timespec){0, 5000000}, NULL);
+    }
+  }
+  DAW_TEST_ASSERT(ok && !daw_vst3_bridge_editor_shown(b),
+                  "the host context's run loop: the plugin's timer ticked, "
+                  "no editor open (Ticks %g)",
+                  plain[3]);
+  drop(sine_t, st);
+}
+
 /* the editor where there's no display: refused, said why */
 static void test_no_display(void) {
   if (!gain_t || getenv("DAW_TEST_X")) {
@@ -704,6 +728,7 @@ int main(void) {
   test_failures();
   test_realtime();
   test_controller();
+  test_run_loop();
   test_no_display();
   test_editor();
   if (gain_t) {

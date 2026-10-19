@@ -77,9 +77,13 @@ or offline, and a command line:
   floated at the plugin's size (fixed size hints: ctui-wm's WM and sway
   float such a window), resized when the plugin resizes itself; `e`
   again or the window's close button closes it. The helper serves the
-  plugin's GUI run loop (VST3's IRunLoop: its fds and timers) beside the
-  DAW's requests, and keeps its controller told what the DAW sends the
-  processor, so the editor shows the DAW's knob moves and automation.
+  plugin's run loop (VST3's IRunLoop: its fds and timers; `src/vst3/
+  runloop.c`) beside the DAW's requests, an editor open or not -- one a
+  process, found on the editor's frame and on the host's context
+  (IPluginFactory3::setHostContext: Serum 2 runs everything on that
+  one, its window too) -- and keeps its controller told what the DAW
+  sends the processor, so the editor shows the DAW's knob moves and
+  automation.
   What's moved in the editor comes back as the knob would have: the
   model, an undo step a gesture, the automation recorded while armed;
   a preset the plugin loads itself is read back into the model (one

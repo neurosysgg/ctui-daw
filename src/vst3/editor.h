@@ -8,11 +8,10 @@
  * plugin embedding its own in it), the window given the plugin's size
  * (fixed, a dialog for the window manager: floated at its own size)
  * and the plugin's IPlugFrame -- resizeView -- with VST3's Linux run loop
- * on it (IRunLoop: the fds and timers the plugin's GUI runs on, served
- * from the helper's main loop). The helper's main thread's, as the
- * controller is. */
+ * on it (IRunLoop, runloop.h: the process's, served from the helper's
+ * main loop; what the editor's plugin left registered through the frame
+ * goes with it). The helper's main thread's, as the controller is. */
 
-#include <poll.h>
 #include <stdint.h>
 
 #include "host.h"
@@ -30,13 +29,10 @@ void daw_vst3_editor_close(DAW_VST3_EDITOR *e);
 uint32_t daw_vst3_editor_window(const DAW_VST3_EDITOR *e);
 void daw_vst3_editor_size(const DAW_VST3_EDITOR *e, int *w, int *h);
 
-/* what to wait on: the fds into p (at most max; their number), and
- * *timeout (ms) lowered to the next timer's */
-int daw_vst3_editor_poll(DAW_VST3_EDITOR *e, struct pollfd *p, int max,
-                         int *timeout);
-/* after the wait (p, n as poll gave them back): the window's events, the
- * plugin's fds that are ready and timers that are due. 0 once the window
- * was closed (its close button: the caller closes the editor) */
-int daw_vst3_editor_dispatch(DAW_VST3_EDITOR *e, const struct pollfd *p, int n);
+/* its window's connection: what to wait on */
+int daw_vst3_editor_fd(const DAW_VST3_EDITOR *e);
+/* after the wait: the window's events. 0 once the window was closed (its
+ * close button: the caller closes the editor) */
+int daw_vst3_editor_dispatch(DAW_VST3_EDITOR *e);
 
 #endif

@@ -1016,8 +1016,12 @@ static int cmd_plugins(int argc, char **argv) {
         printf("  %s: %s\n", c->name, c->error);
         continue;
       }
-      printf("  %s (%s, %s) -- %s, %u parameters, %u in / %u out",
-             c->name, c->instrument ? "instrument" : "effect", c->vendor,
+      /* a class without a vendor of its own has the factory's (Serum 2) */
+      printf("  %s (%s, %s) -- %s, %u parameters, %u in / %u out", c->name,
+             c->instrument ? "instrument" : "effect",
+             c->vendor && *c->vendor ? c->vendor
+             : b->vendor             ? b->vendor
+                                     : "",
              c->sub, c->n_params, c->n_inputs, c->n_outputs);
       /* its IMidiMapping (channel 1's): the controllers it takes */
       uint32_t ccs = 0;

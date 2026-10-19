@@ -39,6 +39,8 @@ d8c committed (a704e17). d8d (Operator's display, call 4):
   case (the pictures; its new steps: the view by e, a corner dragged,
   B clicked, its partials, the next algorithm, the filter's envelope).
 
+The user tried it; committed (5408b1d): d8 whole.
+
 ## Session 29, later: d8c -- FM's filter, envelopes, LFO, matrix, presets
 
 d8a, d8b committed (6fa0c60; c-µdsp 6d4fdbf vendored). d8c, appended

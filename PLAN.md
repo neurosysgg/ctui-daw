@@ -25,7 +25,7 @@ band-limited tables and FM operator (`wtab.c`) and Operator's envelope
 (`src/engine/fm.c`). **d8c committed** (a704e17): FM's filter and its
 envelope, the pitch envelope, a per-voice LFO, an eight-row matrix,
 factory presets (`presets/daw.fm/`, the browser's Factory place).
-**d8d built, not committed**: FM's panel draws the algorithm, each
+**d8d committed** (5408b1d; d8 whole): FM's panel draws the algorithm, each
 operator's wave and envelope in their groups (a type's `pictures`);
 FM's view (`src/ui/fmedit.c`, `src/ui/screen/fm_view.c`): the
 algorithm as boxes and lines, an operator (or the filter's / pitch
@@ -34,8 +34,10 @@ partials painted.
 
 ## Next
 
-The user tries d8d; committed, d8 is whole. Then d9's calls: what
-comes after the FM synth (ctui-wm's notes/daw.md).
+Refinements, round 2 (the user's asks, session 30): mouse actions and
+right-click menus, grids with snap, the tempo and meter editable, the
+piano roll's key lock. Then d9's calls: what comes after the FM synth
+(ctui-wm's notes/daw.md).
 
 ## Open
 

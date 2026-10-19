@@ -59,8 +59,15 @@ ramped from a right click), `"ramp"` and `"tempo_lane"` saved,
 
 ## Next
 
-d9's calls: what comes after the FM synth (ctui-wm's notes/daw.md),
-in a new session.
+d9's calls settled (ctui-wm session 243; its notes/daw.md "d9: the
+calls"): delay compensation over the whole graph, mute / solo as
+gains, "Reduced Latency When Monitoring" off by default, freeze and
+bounce at d9's end. Steps: d9a the live mixer (nothing left out of
+the plan, mute / solo / sends / chains / selector as gliding gains),
+d9b compensation (OP_DELAY where paths meet, events shifted, the
+total), d9c latency changing live and shown, d9d freeze / flatten /
+bounce (the user's GUI thoughts talked through before d9d is
+built). Next: d9a.
 
 ## Open
 

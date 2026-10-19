@@ -4,6 +4,9 @@
 
 #include <string.h>
 
+/* what a pre-roll renders and drops */
+static float drop[DAW_MAX_BLOCK * 2];
+
 int daw_render_open(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
                     char *err, size_t errlen) {
   return daw_render_open_host(r, p, tail_ms, NULL, err, errlen);
@@ -26,6 +29,15 @@ int daw_render_open_host(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
   r->song_end = r->score->end;
   r->rate = p->rate;
   r->end = r->song_end + (int64_t)tail_ms * p->rate / 1000;
+  /* the plan's latency (d9b): its first frames came from before the
+   * song, rendered and dropped */
+  r->lat = daw_plan_latency(r->plan);
+  r->pos = -r->lat;
+  const int64_t end = r->end;
+  r->end = 0;
+  while (daw_render_next(r, drop, DAW_MAX_BLOCK) > 0) {
+  }
+  r->end = end;
   return 1;
 }
 
@@ -40,7 +52,6 @@ size_t daw_render_next(DAW_RENDER *r, float *out, size_t max) {
 }
 
 void daw_render_range(DAW_RENDER *r, int64_t start, int64_t end) {
-  static float drop[DAW_MAX_BLOCK * 2];
   const int64_t last = end < r->end ? end : r->end;
   /* the pre-roll rendered and dropped */
   r->end = start < last ? start : last;
@@ -56,13 +67,15 @@ size_t daw_render_next_stems(DAW_RENDER *r, float *out, float *const *stems,
   float *at[DAW_RENDER_STEMS];
   n = n < DAW_RENDER_STEMS ? n : DAW_RENDER_STEMS;
   while (done < max && r->pos < r->end) {
-    while (r->next < s->n_events && s->events[r->next].frame <= r->pos) {
+    /* the frame going in: the output's plus the latency */
+    const int64_t in = r->pos + r->lat;
+    while (r->next < s->n_events && s->events[r->next].frame <= in) {
       const DAW_EVENT *e = &s->events[r->next++];
       daw_plan_note(r->plan, e->track, &e->ev);
     }
     int64_t seg = r->end - r->pos;
-    if (r->next < s->n_events && s->events[r->next].frame - r->pos < seg) {
-      seg = s->events[r->next].frame - r->pos;
+    if (r->next < s->n_events && s->events[r->next].frame - in < seg) {
+      seg = s->events[r->next].frame - in;
     }
     if ((int64_t)(max - done) < seg) {
       seg = (int64_t)(max - done);
@@ -71,7 +84,7 @@ size_t daw_render_next_stems(DAW_RENDER *r, float *out, float *const *stems,
       seg = DAW_MAX_BLOCK;
     }
     DAW_TRANSPORT tr;
-    daw_transport_at(&tr, &s->tempo, r->rate, r->pos, 1);
+    daw_transport_at(&tr, &s->tempo, r->rate, in, 1);
     if (r->host && r->host->pump) {
       /* the clips' slots for this block claimed, then filled */
       daw_plan_cue(r->plan, &tr);

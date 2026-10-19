@@ -13,7 +13,8 @@
  * at every event of the score, so a note starts on its exact frame
  * whatever the block size. The realtime engine (engine.c) plays the
  * same plan and score the same way; tests/engine_test.c checks the two
- * give the same bits. */
+ * give the same bits. A plan with latency (d9b) is rendered that far
+ * ahead, its first frames dropped: frame 0 out is the song's frame 0. */
 
 /* the most stems a render gives (the meters' tracks) */
 #define DAW_RENDER_STEMS 256
@@ -23,7 +24,8 @@ typedef struct {
   DAW_SCORE *score;
   size_t next;
   uint32_t rate;
-  int64_t pos, song_end, end; /* frames */
+  int64_t pos, song_end, end; /* frames, the output's */
+  int64_t lat; /* the plan's latency: what goes in is lat ahead of pos */
   const struct DAW_HOST *host;
 } DAW_RENDER;
 

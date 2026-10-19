@@ -10,10 +10,12 @@
 
 #include "engine/engine.h"
 #include "engine/plan.h"
+#include "engine/render.h"
 #include "engine/ring.h"
 #include "import/utrk.h"
 #include "io/driver.h"
 #include "io/wav.h"
+#include "late_device.h"
 #include "rt_guard.h"
 
 /* The realtime engine: the ring, plans kept across edits, the transport,
@@ -352,6 +354,78 @@ static void test_live_mute(void) {
   daw_project_free(p);
 }
 
+/* d9b: a song with a late track played live -- what comes out is the
+ * render's (which drops the latency's first frames) LATE_N frames
+ * later, bit for bit, the song built again every few cycles (the delay
+ * lines kept, nothing lost); the playhead shown is what's heard; the
+ * metronome's click with the music */
+static void test_live_latency(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 2 * DAW_PPQN;
+  for (int i = 0; i < 2; i++) {
+    DAW_TRACK *t = daw_track_add(p, i ? "late" : "a", DAW_TRACK_MIDI, -1);
+    daw_chain_add(&t->chain, "utrk.voice");
+    if (i) {
+      late(&t->chain);
+    }
+    t->chain.mixer.volume = 0.5f;
+    DAW_CLIP *c = daw_clip_add(t, 0, p->length);
+    daw_clip_note(c, 0, DAW_PPQN / 2, 69, 1.0f);
+  }
+  enum { TOTAL = 12000 };
+  static float want[TOTAL * 2], got[(TOTAL + LATE_N) * 2];
+  DAW_RENDER r;
+  char err[128];
+  daw_render_open(&r, p, 0, err, sizeof err);
+  daw_render_next(&r, want, TOTAL);
+  daw_render_close(&r);
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_play(e);
+  const int before = atomic_load(&daw_rt_violations);
+  int shown = 1, cycle = 0;
+  for (size_t done = 0; done < TOTAL + LATE_N; cycle++) {
+    const uint32_t k =
+        TOTAL + LATE_N - done < 256 ? (uint32_t)(TOTAL + LATE_N - done) : 256;
+    if (cycle % 3 == 2) {
+      daw_engine_install(e, p, err, sizeof err);
+    }
+    process(e, got + done * 2, k);
+    done += k;
+    const int64_t heard = (int64_t)done - LATE_N;
+    shown &=
+        state(e).frame == (heard < 0 ? 0 : heard) && state(e).latency == LATE_N;
+  }
+  DAW_TEST_ASSERT(block_peak(want, TOTAL) > 0.1f &&
+                      !memcmp(got + LATE_N * 2, want, sizeof want) &&
+                      block_peak(got, LATE_N) == 0.0f,
+                  "played live: the render's frames LATE_N later, bit for "
+                  "bit, built again every third cycle");
+  DAW_TEST_ASSERT(shown, "the playhead: what's heard (LATE_N back), never "
+                         "before the start");
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "the delays allocated and locked nothing");
+  daw_engine_free(e);
+  /* the metronome alone: its first click at LATE_N, with the music */
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    p->tracks[i]->chain.mixer.mute = 1;
+  }
+  e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_metronome(e, 1);
+  daw_engine_play(e);
+  process(e, got, 1024);
+  size_t first = 0;
+  while (first < 1024 && got[2 * first] == 0.0f) {
+    first++;
+  }
+  /* a sine from phase 0: its first frame is 0 */
+  DAW_TEST_ASSERT(first == LATE_N + 1, "the first click at frame %zu - 1",
+                  first);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
 static void test_metronome(void) {
   DAW_PROJECT *p = daw_project_new(RATE);
   p->length = 64 * DAW_PPQN;
@@ -657,6 +731,7 @@ int main(void) {
   test_transport();
   test_edit_while_playing();
   test_live_mute();
+  test_live_latency();
   test_metronome();
   test_tempo_swap_keeps_beat();
   test_threads();

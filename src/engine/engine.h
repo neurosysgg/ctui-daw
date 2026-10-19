@@ -40,7 +40,8 @@ typedef struct DAW_ENGINE DAW_ENGINE;
 #define DAW_ENGINE_INPUTS 16
 
 typedef struct {
-  int64_t frame;       /* the playhead */
+  int64_t frame;       /* the playhead: rolling, the frame heard */
+  int64_t latency;     /* the song's (plan.h's daw_plan_latency, d9b) */
   int64_t song_end;    /* frames; 0 without a song */
   uint32_t generation; /* the song playing: daw_engine_install's count */
   uint32_t playing, looping, metronome;

@@ -42,15 +42,17 @@ static int begin_take(SCREEN *s) {
   DAW_DRIVER_INFO info;
   daw_driver_info(s->d, &info);
   const int64_t off = llround(s->rec_offset_ms * s->p->rate / 1000.0);
+  /* what's played reaches the speakers the plan's latency late too (d9b) */
+  const int64_t out = (int64_t)info.out_latency + s->st.latency;
   int64_t lat[DAW_CAPTURE_LANES], most = 0;
   for (int k = 0; k < DAW_CAPTURE_LANES; k++) {
-    lat[k] = (int64_t)info.out_latency + info.in_latency[k] + off;
+    lat[k] = out + info.in_latency[k] + off;
     most = lat[k] > most ? lat[k] : most;
   }
   uint32_t armed;
   const uint32_t midi = daw_screen_midi_rec(s);
   DAW_CAPTURE *c = daw_ui_capture(s->p, lat, (uint32_t)most + info.quantum,
-                                  midi, (int64_t)info.out_latency, &armed);
+                                  midi, out, &armed);
   if (!c && !armed && !midi && s->auto_arm) {
     /* nothing to take: the automation alone recorded (d5c3) */
     snprintf(s->msg, sizeof s->msg, "Recording automation (no track armed).");

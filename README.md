@@ -345,6 +345,12 @@ or offline, and a command line:
   still processed at gain 0, gliding out and back in 20 ms with its
   tails ringing on; sends turned on from off, a rack chain's fader, pan,
   mute and solo, and the selector move without a new song.
+  Latency is compensated over the whole graph (Ableton's): where a
+  device's latency (a lookahead, a plugin's) makes one path later than
+  another -- tracks into groups, sends and returns, sidechains, a rack's
+  chains -- the earlier one is delayed to it, the delay lines kept
+  across edits; an export starts on the song's first frame, the
+  playhead shows what's heard, the click and recorded takes line up.
 - **Time**: 960 ticks a beat, the tempo an exact rational (no drift at
   any length); notes start on their exact frame whatever the block size.
 - **Devices** (`src/engine/device.h`): an ABI shaped after VST3's

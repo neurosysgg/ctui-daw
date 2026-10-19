@@ -7,6 +7,7 @@
 #include "engine/automation.h"
 #include "engine/plan.h"
 #include "engine/render.h"
+#include "late_device.h"
 #include "rt_guard.h"
 
 /* The tree: groups, mute and solo, racks with zones and the selector,
@@ -713,6 +714,163 @@ static void test_live_heard(void) {
   daw_project_free(p);
 }
 
+/* --- delay compensation (d9b) ---------------------------------------------
+ * Every path aligned through tests/late_device.h's LATE -- tracks,
+ * groups, returns, sidechains, a rack's chains -- and the render's first
+ * frames the song's first. */
+
+static int64_t latency_of(const DAW_PROJECT *p, size_t *delays) {
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  const int64_t l = pl ? daw_plan_latency(pl) : -1;
+  *delays = pl ? daw_plan_delays(pl) : 0;
+  daw_plan_free(pl);
+  return l;
+}
+
+static void test_compensation(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *a = midi(p, "a", -1, 60, 1.0f);
+  DAW_TRACK *b = midi(p, "b", -1, 60, 1.0f);
+  a->chain.mixer.volume = 0.5f;
+  b->chain.mixer.volume = 0.5f;
+  size_t delays;
+  DAW_TEST_ASSERT(latency_of(p, &delays) == 0 && delays == 0,
+                  "nothing latent: no latency, no delays");
+  late(&b->chain);
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(latency_of(p, &delays) == LATE_N && delays == 2 &&
+                      same(&got, &want),
+                  "a track LATE_N late: the other delayed to it (and its "
+                  "stem), the render from the song's frame 0 -- the voice "
+                  "alone, bit for bit (%zu delays)",
+                  delays);
+  /* the stems: each delayed to the master, summing to it */
+  static float st[2][FRAMES * 2];
+  float *stems[2] = {st[0], st[1]};
+  DAW_RENDER r;
+  char err[256];
+  daw_render_open(&r, p, 0, err, sizeof err);
+  daw_render_next_stems(&r, got.s, stems, 2, FRAMES);
+  daw_render_close(&r);
+  alone(&want, 60, 0.5f);
+  DAW_TEST_ASSERT(!memcmp(st[0], want.s, sizeof want.s) &&
+                      !memcmp(st[1], want.s, sizeof want.s),
+                  "both stems the voice at 0.5 on the timeline");
+  daw_project_free(p);
+
+  /* a group's device; a track outside it */
+  p = project();
+  DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  a = midi(p, "a", 0, 60, 1.0f);
+  b = midi(p, "b", -1, 60, 1.0f);
+  a->chain.mixer.volume = 0.5f;
+  b->chain.mixer.volume = 0.5f;
+  late(&g->chain);
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want), "a group LATE_N late: aligned");
+  late(&a->chain);
+  render(p, &got);
+  DAW_TEST_ASSERT(latency_of(p, &delays) == 2 * LATE_N && same(&got, &want),
+                  "a late track in a late group: 2 * LATE_N, aligned");
+  daw_project_free(p);
+
+  /* a return late, the track's dry path delayed to it */
+  p = project();
+  a = midi(p, "a", -1, 60, 1.0f);
+  a->chain.mixer.volume = 0.5f;
+  a->chain.mixer.send[0] = 0.5f;
+  DAW_TRACK *ra = daw_track_add(p, "A", DAW_TRACK_RETURN, -1);
+  late(&ra->chain);
+  render(p, &got);
+  alone(&want, 60, 0.75f);
+  DAW_TEST_ASSERT(same(&got, &want), "a late return: 0.5 + 0.25, aligned");
+  daw_project_free(p);
+
+  /* a sidechain: its source on time, the device keyed late on its own
+   * track (and the other way) */
+  p = project();
+  b = daw_track_add(p, "b", DAW_TRACK_MIDI, -1);
+  a = midi(p, "a", -1, 60, 1.0f);
+  late(&b->chain);
+  keyed(&b->chain, &KEYZ, a, DAW_TAP_POST_FX);
+  render(p, &got);
+  alone(&want, 60, 2.0f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "keyed after a late device: its key delayed to it");
+  daw_project_free(p);
+  p = project();
+  b = daw_track_add(p, "b", DAW_TRACK_MIDI, -1);
+  a = midi(p, "a", -1, 60, 1.0f);
+  late(&a->chain);
+  keyed(&b->chain, &KEYZ, a, DAW_TAP_POST_FX);
+  render(p, &got);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "keyed from a late track: the keyed one waits for it");
+  daw_project_free(p);
+
+  /* a rack's chains: one late, one not */
+  p = project();
+  DAW_TRACK *rt;
+  DAW_DEVICE *rk = rack_track(p, DAW_EFFECT_RACK, 60, 1.0f, &rt);
+  DAW_DEVICE *v = voice(&rt->chain);
+  rt->chain.devices[0] = v;
+  rt->chain.devices[1] = rk;
+  DAW_CHAIN *dry = daw_rack_add_chain(rk, "dry");
+  DAW_CHAIN *wet = daw_rack_add_chain(rk, "wet");
+  dry->mixer.volume = 0.5f;
+  wet->mixer.volume = 0.5f;
+  late(wet);
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want), "a rack's late chain: the dry aligned");
+  daw_project_free(p);
+
+  /* a real one: the limiter's lookahead (3 ms: 144 frames), the voice
+   * under its ceiling -- a delay and nothing else */
+  p = project();
+  a = midi(p, "a", -1, 60, 1.0f);
+  b = midi(p, "b", -1, 60, 1.0f);
+  a->chain.mixer.volume = 0.125f;
+  b->chain.mixer.volume = 0.125f;
+  DAW_DEVICE *lim = daw_chain_add(&b->chain, "daw.limiter");
+  daw_device_set(lim, "ceiling", 0.0f);
+  render(p, &got);
+  alone(&want, 60, 0.25f);
+  DAW_TEST_ASSERT(latency_of(p, &delays) == 144 && same(&got, &want),
+                  "a limiter's lookahead compensated (%lld frames)",
+                  (long long)latency_of(p, &delays));
+  daw_project_free(p);
+
+  /* a fader's lane on a late track: read LATE_N back, so it moves the
+   * frames it was drawn on -- the same output as without the delay */
+  for (int with = 0; with < 2; with++) {
+    p = project();
+    a = midi(p, "a", -1, 60, 1.0f);
+    if (with) {
+      late(&a->chain);
+    }
+    DAW_ENVELOPE *vol = daw_env_get(a, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+    const float zero =
+        (float)daw_param_to_norm(&daw_mixer_params[DAW_MIXER_VOLUME], 0.0f);
+    const float minus6 =
+        (float)daw_param_to_norm(&daw_mixer_params[DAW_MIXER_VOLUME], -6.0206f);
+    /* a drop at frame 2100: lanes are read once a block, and the
+     * blocks' starts (1024 apart from 0) differ from the latency's
+     * there (from 100) -- read at the frame going in, it'd land a
+     * block early */
+    daw_env_insert(vol, 0, zero);
+    daw_env_insert(vol, BEAT * 2100 / 24000, zero);
+    daw_env_insert(vol, BEAT * 2100 / 24000 + 1, minus6);
+    render(p, with ? &got : &want);
+    daw_project_free(p);
+  }
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "a lane on a late track: the drop where it's drawn");
+}
+
 /* d5c: automation lanes -- a fader's from the first frame, a ramp down,
  * a device's parameter, a lane overridden -- on the realtime side's
  * rules */
@@ -872,6 +1030,7 @@ int main(void) {
   test_returns();
   test_live_send();
   test_live_heard();
+  test_compensation();
   test_envelopes();
   test_automation();
   test_stems();

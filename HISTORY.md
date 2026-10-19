@@ -47,6 +47,40 @@ with every click on M.
   new song all along; a muted plan keeps its instances. ui_test: the
   selector live. The user tried it and confirmed: committed.
 
+d9b, delay compensation, the user's call 1 (the whole graph):
+
+- **The pass** (`engine/plan.c`, `compensate`): after the build, the
+  ops walked once as a process runs them, each buffer's latency
+  followed -- a device adds its own (read when it's made; a kept
+  instance keeps its figure) to its main input's; where two meet (a
+  sum, a device's sidechain beside its main input) the earlier is
+  delayed in place to the later (`OP_DELAY`); a silent device input
+  takes its key's latency. The master's is the plan's
+  (`daw_plan_latency`); each stem gets a delay of its own up to it,
+  run every block so an export's stems line up from the first frame.
+- **Kept across edits**: ops that can need a delay carry a key (a
+  device's id; a track's way out, send k; a rack's chain i, its send
+  k; a stem), and a delay is found again by its key, role and length in
+  the plan before, its ring handed over as an instance is -- a rebuild
+  doesn't empty it (the engine test fails without it).
+- **Around it**: the render goes the latency ahead and drops the first
+  frames (output frame 0 is the song's); the engine publishes the heard
+  playhead (pos - latency, not before where it started or jumped) and
+  the latency, sounds the click its beat plus the latency, and a take's
+  lanes and MIDI are placed the latency later. Automation lanes are
+  read as late as their target's input (a fader's: its track's way
+  out), so a move lands where it's drawn.
+- **Tests**: plan_test with tests/late_device.h's LATE (a pure 100-frame
+  delay saying so) -- two tracks, a late group, a late track in a late
+  group, a late return, sidechains both ways, a rack's late chain -- all
+  the voice alone, bit for bit; the stems; a lane on a late track the
+  same output as without the delay (a test that fails without the
+  shift); the limiter's lookahead (144 frames) compensated. engine_test:
+  played live with the song built again every third cycle, the
+  render's bits LATE_N frames later; the playhead heard; the first
+  click at LATE_N; nothing allocated. SAN, TSAN, AVX2, clang; screens
+  the same. The user tried it and confirmed: committed.
+
 ## Session 32 (2026-10-19) [ctui-wm 242]: tempo automation
 
 The user's calls (ctui-wm's notes/daw.md "Tempo automation"): ramps as

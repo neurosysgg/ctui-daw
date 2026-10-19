@@ -97,7 +97,10 @@ struct DAW_ENGINE {
 
   /* the realtime side's */
   SONG *song;
-  int64_t pos; /* frames */
+  int64_t pos; /* frames: what goes into the plan */
+  /* the song's plan's latency (d9b): what's heard is pos - latency, not
+   * before heard_from (where the playhead last started or jumped) */
+  int64_t latency, heard_from;
   size_t next; /* the score's next event */
   int playing, looping, metronome;
   int64_t loop_tick[2], loop_frame[2];
@@ -594,6 +597,7 @@ static int track_index(const SONG *s, uint32_t id, size_t *t) {
 static void switch_song(DAW_ENGINE *e, SONG *s) {
   SONG *old = e->song;
   daw_plan_start(s->plan);
+  e->latency = daw_plan_latency(s->plan);
   if (old) {
     for (size_t t = 0; t < old->score->n_tracks; t++) {
       size_t nt;
@@ -640,6 +644,7 @@ static void commands(DAW_ENGINE *e) {
     case CMD_PLAY:
       if (!e->playing) {
         count_in(e, (uint32_t)c->a);
+        e->heard_from = e->pos;
       }
       e->playing = 1;
       seek(e);
@@ -662,6 +667,7 @@ static void commands(DAW_ENGINE *e) {
       if (e->song) {
         e->pos = daw_tempo_map_frame(&e->song->score->tempo, c->a);
       }
+      e->heard_from = e->pos;
       seek(e);
       if (e->cap && e->cap_state == CAP_RUN) {
         cap_mark(e);
@@ -812,8 +818,8 @@ static int64_t segment(const DAW_ENGINE *e, int64_t left) {
     int64_t d = e->loop_frame[1] - e->pos;
     seg = d < seg ? d : seg;
   }
-  if (e->metronome && e->next_click > e->pos) {
-    int64_t d = e->next_click - e->pos;
+  if (e->metronome && e->next_click + e->latency > e->pos) {
+    int64_t d = e->next_click + e->latency - e->pos;
     seg = d < seg ? d : seg;
   }
   return seg;
@@ -857,8 +863,15 @@ static void meters(DAW_ENGINE *e, uint32_t frames) {
 }
 
 static void publish(DAW_ENGINE *e) {
+  /* rolling, the playhead is what's heard */
+  int64_t heard = e->pos;
+  if (e->playing && !e->count_len) {
+    heard = e->pos - e->latency;
+    heard = heard < e->heard_from ? e->heard_from : heard;
+  }
   DAW_ENGINE_STATE st = {
-      .frame = e->pos,
+      .frame = heard,
+      .latency = e->latency,
       .song_end = e->song ? e->song->score->end : 0,
       .generation = e->song ? e->song->generation : 0,
       .playing = (uint32_t)e->playing,
@@ -1013,12 +1026,16 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
         const DAW_EVENT *ev = &sc->events[e->next++];
         note(s, ev->track, &ev->ev);
       }
-      if (e->metronome && e->pos == e->next_click) {
+      /* a beat's click sounds with the music: the latency after it
+       * (d9b) */
+      if (e->metronome && e->pos >= e->next_click + e->latency) {
         int bar;
         const DAW_TEMPO_MAP *m = &sc->tempo;
-        daw_tempo_map_beat(m, daw_tempo_map_tick(m, e->pos), &bar);
+        daw_tempo_map_beat(m, daw_tempo_map_tick(m, e->next_click), &bar);
         click_start(e, bar);
-        int64_t after = daw_tempo_map_tick(m, e->pos + 1);
+        const int64_t heard = e->pos - e->latency;
+        int64_t after = daw_tempo_map_tick(
+            m, (heard > e->next_click ? heard : e->next_click) + 1);
         e->next_click =
             daw_tempo_map_frame(m, daw_tempo_map_beat(m, after, &bar));
       }
@@ -1079,6 +1096,7 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
           rec_cut(e);
         }
         e->pos = e->loop_frame[0];
+        e->heard_from = e->pos;
         seek(e);
         if (e->cap && e->cap_state == CAP_RUN) {
           cap_mark(e); /* the next pass */

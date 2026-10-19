@@ -63,7 +63,13 @@ d9's calls settled (ctui-wm's notes/daw.md "d9: the calls"). **d9a
 committed (confirmed by the user)**: the live mixer -- nothing
 heard or not leaves the plan; mute, solo, the selector, a chain's
 mixer and sends from off move gains, gliding 20 ms, no new song
-(HISTORY.md "Session 33").
+(HISTORY.md "Session 33"). **d9b committed (confirmed by the
+user)**: delay compensation over the whole graph -- a pass over the
+plan's ops delays the earlier path where two meet, the delay lines kept
+from plan to plan; the render drops the latency's first frames, the
+engine shows the heard playhead, sounds the click with the music and
+places takes the latency later; lanes read at their target's input
+latency (HISTORY.md "Session 33").
 
 ## Next
 
@@ -75,7 +81,8 @@ the plan, mute / solo / sends / chains / selector as gliding gains),
 d9b compensation (OP_DELAY where paths meet, events shifted, the
 total), d9c latency changing live and shown, d9d freeze / flatten /
 bounce (the user's GUI thoughts talked through before d9d is
-built). Next: d9b.
+built). Next: d9c, in a new session (then d9d: the user's look for
+freeze / bounce talked through first).
 
 ## Open
 
@@ -155,8 +162,7 @@ built). Next: d9b.
   (`daw_vstpreset_make` is there for it); an imported `.vstpreset`
   stays in the project's plugins/ once its plugin's played (only
   `.vst3state` files are pruned).
-- A plugin's state (d6c3's leftovers): latency is shown, not
-  compensated (no PDC in the plan yet); a crashed plugin restarts from
+- A plugin's state (d6c3's leftovers): a crashed plugin restarts from
   the state it last gave (taken at a save, a preset, an export, a
   removal -- what changed only inside it since is lost: d6d's editor
   makes that matter); a preset of a plugin not installed is refused; the
@@ -219,6 +225,19 @@ built). Next: d9b.
   volume / pan can't be automated; the line has the lane's dots (8 per
   two rows) for its height.
 
+- Delay compensation (d9b's leftovers): a device's latency is read when
+  its song is built -- a lookahead switched or a plugin's latency
+  changing live isn't followed until the next song (d9c), and a kept
+  instance keeps its first figure; nothing shows the latency yet (d9c);
+  a monitored input is always compensated (d9c's option); notes aren't
+  shifted (an instrument after a latent device hears them early: none
+  of ours sits there); the count-in's clicks aren't delayed (its last
+  bar the latency early against the music); lanes are read once a block
+  as before (at their target's input latency: a rack's macro lanes not
+  shifted, a send's by its track's fader); the meters show each track
+  as late as it is (not aligned to the master); a stem earlier than the
+  master runs its delay every block, exported or not; delays past 2^20
+  frames are cut there.
 - The live mixer (d9a's leftovers): an undo or redo of a mute, a solo
   or a fader builds a song (its gains jump, no glide: the new plan
   starts where the model is); a muted track, chain or one outside the
@@ -332,8 +351,8 @@ built). Next: d9b.
   drawn; EQ Eight is stereo only (no L / R, M / S), no adaptive Q, a band
   switched on or off steps; the compressor's ratio top shows "100.00"
   for infinity, no auto makeup or release, no expander; changing a
-  lookahead clears its delay (a click) and nothing compensates latency
-  yet (PDC); the delay has no modulation, freeze or fade / jump modes,
+  lookahead clears its delay (a click), and the plan's compensation
+  follows it only at the next song built (d9c); the delay has no modulation, freeze or fade / jump modes,
   its filter jumps; the saturator doesn't oversample (a hard drive
   aliases); the reverb has no early reflections, freeze or plate (the
   user's "later"), costs 73 ns a frame, and its size steps a period at
@@ -450,8 +469,8 @@ built). Next: d9b.
   importer still makes one clip per lane for the whole song.
 - utracker's automation (per-pattern breakpoints) isn't imported; it
   comes with automation lanes (d5).
-- Latency and tail are reported but nothing uses them yet (PDC;
-  stopping a silent tail, freeze).
+- Tails are reported but nothing uses them yet (stopping a silent
+  tail, freeze: d9d).
 - The delay's maximum (2 s) is fixed by its type's `size()`.
 - Events reach devices at offset 0 only (the engine cuts its blocks at
   notes); the offsets are there for MIDI in (d2c) and automation (d5).

@@ -21,6 +21,7 @@ typedef enum {
   OP_METER,  /* meters[inst] takes src * (gl, gr) */
   OP_AUDIO,  /* dst = audio[inst]'s clips (clips.h) */
   OP_STEM,   /* stems[inst] += src * (gl, gr), when a stem's wanted (d5d) */
+  OP_DELAY,  /* dst delayed through delays[inst] (d9b) */
 } OP_KIND;
 
 /* OP_MIX's, OP_SCALE's and OP_METER's gains: (gl, gr), or a fader's
@@ -32,7 +33,46 @@ typedef struct {
   uint32_t inst; /* OP_DEVICE's instance, OP_METER's meter */
   float gl, gr;
   uint32_t gain, gain2; /* 1 + a GAIN's index; 0: gl, gr / none */
+  /* what it is, kept from plan to plan (KEY): the delays put on its
+   * buffers are found again by it; OP_STEM's delay (1 + its index) */
+  uint64_t key;
+  uint32_t delay;
 } OP;
+
+/* Delay compensation (d9b): a delay line in a buffer's way, n frames,
+ * its state (where it is, the frames in it) handed from plan to plan as
+ * an instance's is, by its key -- an edit doesn't empty it */
+typedef struct {
+  uint32_t pos;
+  float ring[]; /* n stereo frames */
+} DELAY_ST;
+
+typedef struct {
+  uint64_t key;
+  uint32_t n;
+  DELAY_ST *st;
+  uint32_t from; /* borrowed: its index in prev */
+  int borrowed, given;
+} DELAY;
+
+/* a key: what an op is (a device by its id, a track's way out or send k,
+ * a rack's chain i or its send k, a stem), and which of its buffers a
+ * delay is on (the role) */
+enum { K_DEVICE = 1, K_OUT, K_SEND, K_CHAIN, K_CHAIN_SEND, K_STEM };
+enum { ROLE_SRC = 1, ROLE_DST, ROLE_AUX };
+
+static uint64_t key(uint32_t kind, uint32_t id, uint32_t a, uint32_t b) {
+  return (uint64_t)kind << 60 | (uint64_t)id << 24 |
+         (uint64_t)(a & 0xffffu) << 8 | (b & 0xffu);
+}
+
+static uint32_t key_id(uint64_t k) { return (uint32_t)(k >> 24); }
+
+/* a buffer's latency while the passes are worked out: nothing in it yet
+ * (silence goes with any) */
+#define LAT_NONE (-1)
+/* the longest delay put in (frames): past it a path stays early */
+#define DELAY_MAX (1u << 20)
 
 /* a track's or the master's fader and pan, live (d5a): the gains its
  * ops take, gliding GLIDE_MS to a value set while it plays; while they
@@ -66,6 +106,7 @@ typedef struct {
   uint32_t id;
   int parent;
   uint8_t ret, mute, solo, below, above, on;
+  int64_t lat; /* what its fader's input is late by (d9b) */
 } HEARD;
 
 typedef struct {
@@ -82,6 +123,8 @@ typedef struct {
   int mixer;
   uint32_t device, param;
   uint32_t gain; /* the mixer's: 1 + its GAIN */
+  int64_t shift; /* read this many frames back: what it moves hears the
+                  * plan's past (d9b) */
   const DAW_PARAM_INFO *info;
   int64_t *frame;
   float *value, *curve;
@@ -108,6 +151,10 @@ typedef struct {
   uint32_t from;    /* borrowed: its index in prev */
   int borrowed;     /* while building: still prev's */
   int given;        /* a later plan took it: not ours to free */
+  /* the frames of delay it adds (its own figure, read when it's made);
+   * and what its main input is late by in the plan (d9b) */
+  uint32_t latency;
+  int64_t in_lat;
   /* its buses: each input's buffer (BUF_MAIN: the op's dst, in place),
    * filled in as it processes */
   uint32_t in_buf[DAW_MAX_BUSES];
@@ -225,7 +272,11 @@ struct DAW_PLAN {
    * index), NULL none */
   float *const *stems;
   size_t n_stems;
-  AUTO *autos; /* the automation lanes (d5c) */
+  DELAY *delays; /* delay compensation's (d9b) */
+  size_t n_delays, cap_delays;
+  int64_t latency; /* the master's, against the timeline */
+  float *stem_buf; /* a delayed stem's frames: DAW_MAX_BLOCK * 2 */
+  AUTO *autos;     /* the automation lanes (d5c) */
   size_t n_autos, cap_autos;
   float *ramps;
   float *ramp2; /* two gliding gains' products: DAW_MAX_BLOCK * 2 */
@@ -629,6 +680,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
     pl->inst[idx].from = (uint32_t)(old - b->prev->inst);
     old->given = 1; /* for this build's other lookups; undone on failure */
     pl->n_kept++;
+    pl->inst[idx].latency = old->latency;
     for (uint32_t i = 0; i < t->n_params; i++) {
       if (old->shadow[i] != params[i] && !pending(b, idx, i, params[i])) {
         fail(b, "out of memory");
@@ -640,6 +692,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   for (uint32_t i = 0; i < t->n_params; i++) {
     t->set_param(st, i, params[i]);
   }
+  pl->inst[idx].latency = t->latency ? t->latency(st) : 0;
   return idx;
 }
 
@@ -735,9 +788,14 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
                    .dst = rin[k],
                    .src = cb,
                    .gain = chain_gain(b, d, i, 1 + (uint32_t)k, pre, on),
-                   .gain2 = pre ? 0 : fader});
+                   .gain2 = pre ? 0 : fader,
+                   .key = key(K_CHAIN_SEND, d->id, (uint32_t)i, (uint32_t)k)});
     }
-    emit(b, (OP){.kind = OP_MIX, .dst = buf, .src = cb, .gain = fader});
+    emit(b, (OP){.kind = OP_MIX,
+                 .dst = buf,
+                 .src = cb,
+                 .gain = fader,
+                 .key = key(K_CHAIN, d->id, (uint32_t)i, 0)});
     buf_give(b);
   }
   /* the returns after every chain, into the rack's output */
@@ -745,11 +803,12 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
     const DAW_CHAIN *r = d->returns[k];
     build_chain(b, r, rin[k], track, z);
     const size_t at = d->n_chains + k;
-    emit(b, (OP){.kind = OP_MIX,
-                 .dst = buf,
-                 .src = rin[k],
-                 .gain =
-                     chain_gain(b, d, at, 0, 0, b->pl->chains[heard + at].on)});
+    emit(b,
+         (OP){.kind = OP_MIX,
+              .dst = buf,
+              .src = rin[k],
+              .gain = chain_gain(b, d, at, 0, 0, b->pl->chains[heard + at].on),
+              .key = key(K_CHAIN, d->id, (uint32_t)at, 0)});
   }
   for (size_t k = 0; k < n_ret; k++) {
     buf_give(b);
@@ -785,7 +844,10 @@ static void build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
           (TARGET){track,    inst,   z.key_lo, z.key_hi, z.vel_lo,
                    z.vel_hi, z.play, z.rack,   z.choke,  z.pad};
     }
-    emit(b, (OP){.kind = OP_DEVICE, .dst = buf, .inst = inst});
+    emit(b, (OP){.kind = OP_DEVICE,
+                 .dst = buf,
+                 .inst = inst,
+                 .key = key(K_DEVICE, d->id, 0, 0)});
   }
 }
 
@@ -868,7 +930,8 @@ static void track_sends(BUILD *b, int i, uint32_t tb) {
               .dst = b->ret_in[k],
               .src = tb,
               .gain = gain_of(b, t->id, 1 + (uint32_t)k, &t->chain.mixer, pre),
-              .gain2 = pre ? 0 : gain_of(b, t->id, 0, &t->chain.mixer, 0)});
+              .gain2 = pre ? 0 : gain_of(b, t->id, 0, &t->chain.mixer, 0),
+              .key = key(K_SEND, t->id, (uint32_t)k, 0)});
   }
 }
 
@@ -891,8 +954,16 @@ static void build_children(BUILD *b, int group, uint32_t buf) {
     const uint32_t g = gain_of(b, t->id, 0, &t->chain.mixer, 0);
     emit(b,
          (OP){.kind = OP_METER, .src = tb, .inst = 1 + (uint32_t)i, .gain = g});
-    emit(b, (OP){.kind = OP_STEM, .src = tb, .inst = (uint32_t)i, .gain = g});
-    emit(b, (OP){.kind = OP_MIX, .dst = buf, .src = tb, .gain = g});
+    emit(b, (OP){.kind = OP_STEM,
+                 .src = tb,
+                 .inst = (uint32_t)i,
+                 .gain = g,
+                 .key = key(K_STEM, t->id, 0, 0)});
+    emit(b, (OP){.kind = OP_MIX,
+                 .dst = buf,
+                 .src = tb,
+                 .gain = g,
+                 .key = key(K_OUT, t->id, 0, 0)});
     if (!ahead) {
       buf_give(b);
     }
@@ -1031,6 +1102,164 @@ static int sidechains(BUILD *b) {
   }
   b->depth = b->pl->n_bufs = next;
   return !b->failed;
+}
+
+/* --- delay compensation (d9b) ----------------------------------------------
+ * Each buffer's latency followed through the ops in order, as a process
+ * runs them: a device adds its own to its main input's; where two meet
+ * -- a sum, a device's sidechain beside its main input -- the earlier
+ * is delayed in place to the later (Ableton's whole graph: tracks,
+ * groups, sends and returns, sidechains, a rack's chains). What the
+ * master ends on is the plan's latency; each stem is delayed to it on
+ * its own, and each device remembers its input's (its lanes are read
+ * that far back). Every process runs the same ops: the latencies are
+ * the build's. */
+
+/* a delay of n frames by key k: its index (b->failed: none), its state
+ * prev's if prev had one by that key and length */
+static uint32_t delay_make(BUILD *b, uint64_t k, uint32_t n) {
+  DAW_PLAN *pl = b->pl;
+  if (!grow(&pl->delays, &pl->cap_delays, pl->n_delays, sizeof(DELAY))) {
+    fail(b, "out of memory");
+    return 0;
+  }
+  DELAY d = {.key = k, .n = n};
+  for (size_t i = 0; b->prev && i < b->prev->n_delays; i++) {
+    DELAY *o = &b->prev->delays[i];
+    if (o->key == k && o->n == n && !o->given) {
+      d.st = o->st;
+      d.borrowed = 1;
+      d.from = (uint32_t)i;
+      o->given = 1; /* undone on failure */
+      break;
+    }
+  }
+  if (!d.st) {
+    d.st = calloc(1, sizeof(DELAY_ST) + (size_t)n * 2 * sizeof(float));
+    if (!d.st) {
+      fail(b, "out of memory");
+      return 0;
+    }
+  }
+  pl->delays[pl->n_delays] = d;
+  return (uint32_t)pl->n_delays++;
+}
+
+/* buffer buf late by `by` more frames: a delay in its way, now */
+static void delay_put(BUILD *b, int64_t *lat, uint32_t buf, int64_t by,
+                      uint64_t k) {
+  const uint32_t n = by > DELAY_MAX ? DELAY_MAX : (uint32_t)by;
+  const uint32_t d = delay_make(b, k, n);
+  if (b->failed) {
+    return;
+  }
+  emit(b, (OP){.kind = OP_DELAY, .dst = buf, .inst = d});
+  lat[buf] += n;
+}
+
+/* buffers x and y meeting: the earlier delayed to the later (none held
+ * yet: it goes with the other) */
+static void meet(BUILD *b, int64_t *lat, uint32_t x, uint32_t y, uint64_t kx,
+                 uint64_t ky) {
+  if (lat[x] == LAT_NONE || lat[y] == LAT_NONE || lat[x] == lat[y]) {
+    return;
+  }
+  if (lat[x] < lat[y]) {
+    delay_put(b, lat, x, lat[y] - lat[x], kx);
+  } else {
+    delay_put(b, lat, y, lat[x] - lat[y], ky);
+  }
+}
+
+static void compensate(BUILD *b) {
+  DAW_PLAN *pl = b->pl;
+  int64_t *lat = malloc((pl->n_bufs ? pl->n_bufs : 1) * sizeof(int64_t));
+  OP *ops = pl->ops;
+  const size_t n = pl->n_ops;
+  if (!lat) {
+    fail(b, "out of memory");
+    return;
+  }
+  for (uint32_t i = 0; i < pl->n_bufs; i++) {
+    lat[i] = LAT_NONE;
+  }
+  pl->ops = NULL;
+  pl->n_ops = pl->cap_ops = 0;
+  for (size_t i = 0; i < n && !b->failed; i++) {
+    OP o = ops[i];
+    const uint64_t role = (uint64_t)ROLE_SRC << 56;
+    switch (o.kind) {
+    case OP_CLEAR:
+      lat[o.dst] = LAT_NONE;
+      break;
+    case OP_COPY:
+      lat[o.dst] = lat[o.src];
+      break;
+    case OP_AUDIO:
+      lat[o.dst] = 0;
+      break;
+    case OP_DEVICE: {
+      INST *in = &pl->inst[o.inst];
+      for (uint32_t k = 0; k < in->n_in; k++) {
+        const uint32_t aux = in->in_buf[k];
+        if (aux == BUF_MAIN || aux == b->zero) {
+          continue;
+        }
+        if (lat[o.dst] == LAT_NONE) {
+          lat[o.dst] = lat[aux]; /* silent: as late as what keys it */
+        }
+        meet(b, lat, aux, o.dst, o.key | (uint64_t)(ROLE_AUX + k) << 56,
+             o.key | (uint64_t)ROLE_DST << 56);
+      }
+      in->in_lat = lat[o.dst] == LAT_NONE ? 0 : lat[o.dst];
+      lat[o.dst] = in->in_lat + in->latency;
+      break;
+    }
+    case OP_MIX:
+      if (lat[o.dst] == LAT_NONE) {
+        lat[o.dst] = lat[o.src];
+      } else {
+        meet(b, lat, o.src, o.dst, o.key | role,
+             o.key | (uint64_t)ROLE_DST << 56);
+      }
+      if (o.key >> 60 == K_OUT) {
+        const int t = track_by_id(b->p, key_id(o.key));
+        if (t >= 0) {
+          pl->heard[t].lat = lat[o.src] == LAT_NONE ? 0 : lat[o.src];
+        }
+      }
+      break;
+    case OP_STEM:
+      /* its delay set once the master's is known */
+      o.delay = lat[o.src] == LAT_NONE ? 0 : (uint32_t)lat[o.src];
+      break;
+    default:
+      break;
+    }
+    emit(b, o);
+  }
+  /* the master's latency: every stem delayed to it */
+  const int64_t total = lat[pl->master] == LAT_NONE ? 0 : lat[pl->master];
+  free(ops);
+  free(lat);
+  if (b->failed) {
+    return;
+  }
+  pl->latency = total;
+  for (size_t i = 0; i < pl->n_ops && !b->failed; i++) {
+    OP *o = &pl->ops[i];
+    if (o->kind != OP_STEM) {
+      continue;
+    }
+    const int64_t by = total - (int64_t)o->delay;
+    o->delay = 0;
+    if (by > 0) {
+      const uint32_t d =
+          delay_make(b, o->key, by > DELAY_MAX ? DELAY_MAX : (uint32_t)by);
+      o = &pl->ops[i];
+      o->delay = b->failed ? 0 : 1 + d;
+    }
+  }
 }
 
 /* the tracks' mute and solo copied for the realtime side, worked out */
@@ -1248,6 +1477,13 @@ static void automation(BUILD *b) {
         const uint32_t which =
             e->param < DAW_MIXER_SEND ? 0 : 1 + (e->param - DAW_MIXER_SEND);
         a->gain = gain_of(b, t->id, which, &t->chain.mixer, 0);
+        a->shift = pl->heard[i].lat;
+      } else {
+        for (size_t m = 0; m < pl->n_inst; m++) {
+          if (pl->inst[m].id == e->device) {
+            a->shift = pl->inst[m].in_lat;
+          }
+        }
       }
       a->frame = malloc(e->n_points * sizeof(*a->frame));
       a->value = malloc(e->n_points * sizeof(*a->value));
@@ -1304,6 +1540,7 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
                   .dst = master,
                   .gain = gain_of(&b, 0, 0, &p->master.mixer, 0)});
     emit(&b, (OP){.kind = OP_METER, .src = master, .gl = 1.0f, .gr = 1.0f});
+    compensate(&b);
   }
   automation(&b);
   if (!b.failed) {
@@ -1314,11 +1551,12 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
     pl->in_meters = calloc(pl->n_in_meters * 2 + 1, sizeof(float));
     pl->ramps = malloc((pl->n_gains + 1) * DAW_MAX_BLOCK * 2 * sizeof(float));
     pl->ramp2 = malloc(DAW_MAX_BLOCK * 2 * sizeof(float));
+    pl->stem_buf = malloc(DAW_MAX_BLOCK * 2 * sizeof(float));
     for (size_t i = 0; pl->ramps && i < pl->n_gains; i++) {
       pl->gains[i].ramp = pl->ramps + i * DAW_MAX_BLOCK * 2;
     }
     if (!pl->bufs || !pl->meters || !pl->in_meters || !pl->ramps ||
-        !pl->ramp2 || !finish(pl) || !controls(p, pl)) {
+        !pl->ramp2 || !pl->stem_buf || !finish(pl) || !controls(p, pl)) {
       fail(&b, "out of memory");
     }
   }
@@ -1333,6 +1571,12 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
     if (pl->audio[i].borrowed) {
       prev->audio[pl->audio[i].from].given = !b.failed;
       pl->audio[i].borrowed = b.failed;
+    }
+  }
+  for (size_t i = 0; i < pl->n_delays; i++) {
+    if (pl->delays[i].borrowed) {
+      prev->delays[pl->delays[i].from].given = !b.failed;
+      pl->delays[i].borrowed = b.failed;
     }
   }
   free(b.tapped);
@@ -1368,6 +1612,13 @@ void daw_plan_free(DAW_PLAN *pl) {
     free(pl->audio[i].regions);
   }
   free(pl->audio);
+  for (size_t i = 0; i < pl->n_delays; i++) {
+    if (!pl->delays[i].borrowed && !pl->delays[i].given) {
+      free(pl->delays[i].st);
+    }
+  }
+  free(pl->delays);
+  free(pl->stem_buf);
   free(pl->racks);
   free(pl->maps);
   free(pl->learn);
@@ -1684,7 +1935,7 @@ static void automate(DAW_PLAN *pl, int64_t frame) {
   for (size_t i = 0; i < pl->n_autos; i++) {
     AUTO *a = &pl->autos[i];
     const double n =
-        daw_env_at_frames(a->frame, a->value, a->curve, a->n, frame);
+        daw_env_at_frames(a->frame, a->value, a->curve, a->n, frame - a->shift);
     const float v = daw_param_from_norm(a->info, n);
     if (n < 0.0 || (a->given && v == a->last)) {
       continue;
@@ -1824,6 +2075,26 @@ int daw_plan_send(DAW_PLAN *pl, uint32_t track_id, uint32_t k, float gain) {
   return 1;
 }
 
+/* buf's frames through d in place: each comes out d->n frames later */
+static void delay_run(DELAY *d, float *buf, uint32_t frames) {
+  DELAY_ST *st = d->st;
+  uint32_t pos = st->pos;
+  for (uint32_t k = 0; k < frames; k++) {
+    float *r = st->ring + (size_t)pos * 2;
+    const float l = buf[2 * k], rr = buf[2 * k + 1];
+    buf[2 * k] = r[0];
+    buf[2 * k + 1] = r[1];
+    r[0] = l;
+    r[1] = rr;
+    pos = pos + 1 == d->n ? 0 : pos + 1;
+  }
+  st->pos = pos;
+}
+
+int64_t daw_plan_latency(const DAW_PLAN *pl) { return pl->latency; }
+
+size_t daw_plan_delays(const DAW_PLAN *pl) { return pl->n_delays; }
+
 void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
                       const DAW_TRANSPORT *transport) {
   const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
@@ -1896,8 +2167,15 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
       meter(pl->meters + (size_t)op->inst * DAW_METER_VALUES, src, n, gl, gr);
       break;
     case OP_STEM: {
-      /* what the track gives its group or the master, into its stem */
+      /* what the track gives its group or the master, into its stem --
+       * delayed to the master's latency (d9b), its delay run whether a
+       * stem's wanted or not */
       float *to = op->inst < pl->n_stems ? pl->stems[op->inst] : NULL;
+      if (op->delay) {
+        memcpy(pl->stem_buf, src, n * sizeof(float));
+        delay_run(&pl->delays[op->delay - 1], pl->stem_buf, frames);
+        src = pl->stem_buf;
+      }
       if (!to || (!ramp && gl == 0.0f && gr == 0.0f)) {
         break;
       }
@@ -1911,6 +2189,9 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
       }
       break;
     }
+    case OP_DELAY:
+      delay_run(&pl->delays[op->inst], dst, frames);
+      break;
     case OP_AUDIO: {
       /* the clips go on underneath a monitored input (their streaming
        * kept up, ready when it stops being heard) */

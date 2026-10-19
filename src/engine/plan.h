@@ -147,6 +147,16 @@ const float *daw_plan_input_meters(const DAW_PLAN *pl, size_t *n);
 /* realtime: in NULL, all silent */
 void daw_plan_inputs(DAW_PLAN *pl, const float *const *in);
 
+/* Delay compensation (d9b): every path delayed to the longest where
+ * they meet, so the master is this many frames late against the
+ * timeline (its first frames are what came before it: the render drops
+ * them, the engine shows the playhead that far back); stems the same;
+ * a device's automation read as late as its input is. 0 without a
+ * latent device. */
+int64_t daw_plan_latency(const DAW_PLAN *pl);
+/* the delays it put in (the tests) */
+size_t daw_plan_delays(const DAW_PLAN *pl);
+
 /* for the tests and `ctui-daw tree` */
 size_t daw_plan_ops(const DAW_PLAN *pl);
 size_t daw_plan_buffers(const DAW_PLAN *pl);

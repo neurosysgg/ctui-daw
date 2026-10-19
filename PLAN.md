@@ -42,11 +42,18 @@ transport, changes from a bar on the ruler), meters with a
 denominator; the song's key and the roll locked to it, draw mode, a
 velocity drag (HISTORY.md "Session 30").
 
+## State, Serum 2 (session 31 = ctui-wm session 241)
+
+**Committed** (39e6051): the host context's run loop (setHostContext's
+IRunLoop, one a helper process, served with or without an editor):
+Xfer's Serum 2 Linux beta loads, plays, and its editor works --
+authorized from inside ctui-daw (HISTORY.md "Session 31").
+
 ## Next
 
-The user's next idea (queued for session 31); tempo automation (the
-user's "later": a lane for the tempo, ramps), and d9's calls: what comes after
-the FM synth (ctui-wm's notes/daw.md).
+Tempo automation (the user's "later": a lane for the tempo, ramps),
+and d9's calls: what comes after the FM synth (ctui-wm's
+notes/daw.md).
 
 ## Open
 

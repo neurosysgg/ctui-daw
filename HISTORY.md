@@ -4,6 +4,42 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 31 (2026-10-19) [ctui-wm 241]: Serum 2
+
+The user installed Xfer's Serum 2 Linux beta (2.1.5, VST3 3.7.12,
+/usr/lib/vst3) and asked for recon on its host requirements (ctui-wm's
+notes/daw.md "Serum 2"). AVX2, glibc >= 2.38, X11 and zenity were
+there; it scanned (two classes, 2623 parameters each, 2080 MIDI
+stand-ins) and played (`plugins --try`: 112 ms to load, 0.1 ms a
+1024-frame block). But every instance printed "cannot function because
+no global IRunLoop was provided to IPluginFactory3::setHostContext()".
+
+- **Found**: Serum asks the host context for IRunLoop and puts
+  everything there -- per instance a 16 ms timer, with its editor open
+  four more (16, 100, 300 ms) and its X connection's fd -- never the
+  frame's. Ours lived on an open editor's frame only: the window drew
+  once and took no input.
+- **The run loop** (`src/vst3/runloop.c`): one a helper process, its
+  tables shared by the host context's (`daw_vst3_loop`, answered by
+  the host application's queryInterface) and an editor's frame's (a
+  `DAW_VST3_LOOP` of its own: asked for anything else it answers as
+  the frame; freed with the editor, what was registered through it
+  goes too). The helper's main loop serves it always (the editor's
+  part is only its window now); `daw_vst3_module_close` lets every
+  handler go before ModuleExit and dlclose. Dispatch takes what's due
+  first and holds it, so a handler may (un)register any other.
+- **Tests**: the suites' sine registers a 10 ms timer on the context's
+  loop as it's initialized (taken off in terminate); Ticks (id 13,
+  hidden, read-only) is on after three ticks -- bridge_test waits for
+  it with no editor open. vst3_test: the context's IRunLoop, the wait
+  lowered, a handler unregistering itself in its tick, an editor's loop
+  answering as its frame and dropping its leftovers, reset.
+- `ctui-daw plugins` takes the factory's vendor where a class has none
+  (Serum's are empty; the browser already did).
+- **Live** (a headless sway first): the editor took clicks (its
+  authorization page went on). The user authorized Serum in ctui-daw
+  themselves and played it: everything works. Committed (39e6051).
+
 ## Session 30 (2026-10-19) [ctui-wm 240]: refinements, round 2
 
 d8d committed (5408b1d): d8 whole. The user's second round of

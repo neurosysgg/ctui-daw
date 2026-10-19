@@ -96,7 +96,9 @@
  *            Reduced latency when monitoring turned on
  *   freeze   the fixture (d9e): sine frozen from its header's menu, ❄
  *            and its clip icy, its devices greyed and a knob refused,
- *            the Mixer's ❄, its menu's Unfreeze and tail; unfrozen */
+ *            the Mixer's ❄, its menu's Unfreeze and tail; unfrozen
+ *   bounce   the fixture (d9f): sine frozen, flattened from its menu (an
+ *            audio track of its file), undone; bounced to a new track */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -451,6 +453,18 @@ static const CTUI_HARNESS_STEP freeze_steps[] = {
     /* unfrozen */
     CLICK(2, 3, 4), K("f"), D, BYE};
 
+/* d9f: sine frozen, flattened (an audio track of its file), undone;
+ * bounced to a new track under it */
+static const CTUI_HARNESS_STEP bounce_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
+    CLICK(2, 3, 4), K("f"), CTUI_HS_UNTIL("frozen (its tail"), Q,
+    /* its menu: Flatten */
+    CLICK(2, 3, 4), D, K("t"), D,
+    /* undone: frozen again */
+    K("\x1a"), D,
+    /* Bounce to new track */
+    CLICK(2, 3, 4), K("b"), CTUI_HS_UNTIL("bounced to"), D, BYE};
+
 /* the tempo lane: points made, ramped, dragged, taken out */
 static const CTUI_HARNESS_STEP tempo_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q, K("\x1bt"), D,
@@ -543,7 +557,8 @@ static const struct {
              {"menus", menus_steps, 0, 34, 120},
              {"tempo", tempo_steps, 0, 34, 120},
              {"latency", latency_steps, 1, 40, 110},
-             {"freeze", freeze_steps, 1, 40, 110}};
+             {"freeze", freeze_steps, 1, 40, 110},
+             {"bounce", bounce_steps, 1, 40, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

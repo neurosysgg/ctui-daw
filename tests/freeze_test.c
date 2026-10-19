@@ -5,7 +5,9 @@
  * not (its latency, its sends, its fader after it), a muted track's too;
  * the tail fixed, cut where it's quiet, held to the devices' figure, a
  * minute at most; an unfinished freeze's file gone; the project's
- * fields round trip */
+ * fields round trip. d9f: flattened, the same bits again and undone;
+ * bounced (a track, a group), the original muted and the song the same;
+ * the file cut into pieces at the clips' runs */
 
 #include <math.h>
 #include <stdio.h>
@@ -15,6 +17,7 @@
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/edit.h"
 #include "engine/plan.h"
 #include "engine/render.h"
 #include "import/audio_clip.h"
@@ -22,6 +25,7 @@
 #include "io/freeze.h"
 #include "io/wav.h"
 #include "late_device.h"
+#include "ui/arrange.h"
 
 #define RATE 48000
 #define BEAT DAW_PPQN
@@ -281,6 +285,148 @@ static void test_project(void) {
   daw_project_free(p);
 }
 
+/* the first n frames of two renders the same */
+static int same_head(const float *a, const float *b, size_t n) {
+  return a && b && !memcmp(a, b, n * 2 * sizeof(float));
+}
+
+static void test_flatten(void) {
+  DAW_PROJECT *p = song();
+  p->freeze_tail_ms = 1000;
+  float *want, *got;
+  const size_t n = render(p, 1000, &want);
+  int64_t frames, tail;
+  freeze(p, 0, "flat.wav", &frames, &tail);
+  thaw_in(p, 0, "flat.wav", frames);
+  DAW_HISTORY *h = daw_history_new(p, 100);
+  daw_edit_begin(h, "Flatten", 0);
+  const int ok = daw_arr_flatten(h, p, 0);
+  daw_edit_end(h);
+  const DAW_TRACK *t = p->tracks[0];
+  DAW_TEST_ASSERT(ok && t->kind == DAW_TRACK_AUDIO && !t->chain.n_devices &&
+                      t->n_clips == 1 && !t->frozen &&
+                      t->clips[0]->sample && !t->clips[0]->fade_in,
+                  "flattened: an audio track of its file, no devices, thawed "
+                  "(%zu clips)",
+                  t->n_clips);
+  render(p, 1000, &got);
+  DAW_TEST_ASSERT(same_head(want, got, n),
+                  "flattened: the song the same bits (its tail a clip now)");
+  free(got);
+  daw_history_undo(h);
+  render(p, 1000, &got);
+  DAW_TEST_ASSERT(p->tracks[0]->kind == DAW_TRACK_MIDI &&
+                      p->tracks[0]->chain.n_devices == 3 &&
+                      p->tracks[0]->frozen && same_head(want, got, n),
+                  "undone: frozen again, its devices back, the same bits");
+  free(got);
+  free(want);
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
+static void test_bounce(void) {
+  /* a track: the bounce under it, the original muted -- the same song */
+  DAW_PROJECT *p = song_late(0);
+  p->tracks[0]->chain.mixer.send[0] = 0; /* a bounce has no sends */
+  p->freeze_tail_ms = 1000;
+  float *want, *got;
+  const size_t n = render(p, 1000, &want);
+  int64_t frames, tail;
+  freeze(p, 0, "bounce.wav", &frames, &tail);
+  char path[256], err[256];
+  snprintf(path, sizeof path, "%s/bounce.wav", dir);
+  DAW_SAMPLE *smp = daw_clip_sample(p, path, dir, 0, err, sizeof err);
+  DAW_HISTORY *h = daw_history_new(p, 100);
+  daw_edit_begin(h, "Bounce", 0);
+  const int at = smp ? daw_arr_bounce(h, p, 0, smp, frames) : -1;
+  daw_edit_end(h);
+  const DAW_TRACK *b = at >= 0 ? p->tracks[at] : NULL;
+  DAW_TEST_ASSERT(at == 1 && b && b->kind == DAW_TRACK_AUDIO &&
+                      !strcmp(b->name, "lead bounce") &&
+                      b->chain.mixer.volume == 0.5f &&
+                      b->chain.mixer.pan == -0.25f && b->n_clips == 1 &&
+                      p->tracks[0]->chain.n_devices == 2,
+                  "bounced: an audio track under it, its volume and pan, "
+                  "the original as it was");
+  p->tracks[0]->chain.mixer.mute = 1;
+  render(p, 1000, &got);
+  DAW_TEST_ASSERT(same_head(want, got, n),
+                  "the original muted: the song the same bits");
+  free(got);
+  free(want);
+  daw_history_free(h);
+  daw_project_free(p);
+
+  /* a group: its tracks through their faders, before its own */
+  p = daw_project_new(RATE);
+  p->length = 4 * BEAT;
+  DAW_TRACK *g = daw_track_add(p, "drums", DAW_TRACK_GROUP, -1);
+  g->chain.mixer.volume = 0.5f;
+  DAW_TRACK *x = daw_track_add(p, "x", DAW_TRACK_MIDI, 0);
+  daw_chain_add(&x->chain, "utrk.voice");
+  daw_clip_note(daw_clip_add(x, 0, BEAT), 0, BEAT, 60, 1.0f);
+  x->chain.mixer.volume = 0.5f;
+  DAW_TRACK *y = daw_track_add(p, "y", DAW_TRACK_MIDI, 0);
+  daw_chain_add(&y->chain, "utrk.voice");
+  daw_clip_note(daw_clip_add(y, 2 * BEAT, BEAT), 0, BEAT, 67, 1.0f);
+  midi(p, "other", 48);
+  p->freeze_tail_ms = 500;
+  const size_t m = render(p, 500, &want);
+  freeze(p, 0, "group.wav", &frames, &tail);
+  snprintf(path, sizeof path, "%s/group.wav", dir);
+  smp = daw_clip_sample(p, path, dir, 0, err, sizeof err);
+  h = daw_history_new(p, 100);
+  daw_edit_begin(h, "Bounce", 0);
+  const int gat = smp ? daw_arr_bounce(h, p, 0, smp, frames) : -1;
+  daw_edit_end(h);
+  b = gat >= 0 ? p->tracks[gat] : NULL;
+  DAW_TEST_ASSERT(gat == 3 && b && b->parent == -1 &&
+                      b->chain.mixer.volume == 0.5f && b->n_clips == 2,
+                  "a group bounced: after what's inside it, beside it, a "
+                  "piece for each of its tracks' clips (%zu)",
+                  b ? b->n_clips : 0);
+  g->chain.mixer.mute = 1;
+  render(p, 500, &got);
+  DAW_TEST_ASSERT(same_head(want, got, m),
+                  "the group muted: the song the same bits");
+  free(got);
+  free(want);
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
+static void test_parts(void) {
+  /* two clips apart: a piece each, the first into the gap only while
+   * it's loud; a clip overlapping the second joins it */
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 16 * BEAT;
+  DAW_TRACK *t = daw_track_add(p, "v", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&t->chain, "utrk.voice");
+  daw_clip_note(daw_clip_add(t, 0, 4 * BEAT), 0, BEAT, 60, 1.0f);
+  DAW_CLIP *c2 = daw_clip_add(t, 8 * BEAT, 2 * BEAT);
+  daw_clip_note(c2, 0, BEAT, 64, 1.0f);
+  DAW_CLIP *c3 = daw_clip_add(t, 9 * BEAT, 2 * BEAT);
+  daw_clip_note(c3, 0, BEAT, 67, 1.0f);
+  int64_t frames, tail;
+  freeze(p, 0, "parts.wav", &frames, &tail);
+  char path[256], err[256];
+  snprintf(path, sizeof path, "%s/parts.wav", dir);
+  const DAW_SAMPLE *s = daw_clip_sample(p, path, dir, 0, err, sizeof err);
+  DAW_ARR_PART parts[8];
+  const size_t n = s ? daw_arr_render_parts(p, 0, s, frames, parts, 8) : 0;
+  const int64_t f8 = daw_tempo_map_frame(&p->tempo, 8 * BEAT);
+  DAW_TEST_ASSERT(n == 2 && parts[0].start == 0 && parts[0].offset == 0 &&
+                      parts[0].length >= 4 * BEAT &&
+                      parts[0].length < 5 * BEAT &&
+                      parts[1].start == 8 * BEAT && parts[1].offset == f8 &&
+                      parts[1].length >= 3 * BEAT,
+                  "two runs: a piece each, the first a little into the gap "
+                  "(%lld ticks), the second the overlapping two",
+                  n ? (long long)parts[0].length : -1);
+  daw_project_free(p);
+}
+
 int main(void) {
   snprintf(dir, sizeof dir, "/tmp/daw-freeze-XXXXXX");
   if (!mkdtemp(dir)) {
@@ -290,6 +436,9 @@ int main(void) {
   test_tail();
   test_cancel();
   test_project();
+  test_flatten();
+  test_bounce();
+  test_parts();
   char cmd[128];
   snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
   if (system(cmd) != 0) {

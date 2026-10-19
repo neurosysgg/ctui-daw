@@ -367,6 +367,12 @@ or offline, and a command line:
   clips icy and locked, its devices greyed and locked, ❄ on its header
   and strip, its fader, pan, sends, mute and solo live. Unfreeze track
   thaws it; both are undo steps, the file saved with the project.
+  Flatten track (a frozen one's) makes it an audio track of its file,
+  its devices gone; Bounce to new track renders a track or a group the
+  same way onto a new audio track under it (its volume and pan, no
+  sends), the original left as it was. The file is laid out as clips on
+  the original clips' ticks -- a piece a run of them, into the gap after
+  it while it's loud -- to the frame what it played.
 - **Time**: 960 ticks a beat, the tempo an exact rational (no drift at
   any length); notes start on their exact frame whatever the block size.
 - **Devices** (`src/engine/device.h`): an ABI shaped after VST3's

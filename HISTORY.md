@@ -4,6 +4,40 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 36 (2026-10-19) [ctui-wm 244]: d9f flatten and bounce (d9 whole)
+
+- **The pieces** (`ui/arrange.c`'s `daw_arr_render_parts`): the clips the
+  track played (a group's tracks' for a group) sorted and joined into
+  runs where they overlap or touch; a piece a run, starting on its first
+  clip's tick with the file's frame there as its offset (so its frames
+  are the file's to the frame), ending past the run as long as the
+  waveform's peaks (level 0: 64 frames) stay above -100 dBFS -- rounded
+  up to a tick, never past the next run's start; no fades (back to back
+  where they meet). Nothing played: what's loud from the start.
+- **Flatten** (`daw_arr_flatten`, one undo step): a frozen track's take
+  lanes, clips and devices taken out, its kind audio, thawed, the pieces
+  its clips (`daw_arr_place_parts`; a tail piece past the song's end
+  grows the song, as any clip does); its mixer, sends and lanes kept.
+- **Bounce** (`daw_arr_bounce`): the renderer's file for any track or
+  group (io/freeze.c: a group's raw stem is its tracks through their
+  faders and its devices; its auto tail its devices' plus its longest
+  track's) on a new audio track under it -- after a group's tracks, in
+  its group -- "NAME bounce", the source's volume and pan copied (the
+  file's from before them; no sends), the original as it was. The
+  screen's render box does both (" BOUNCE ", Esc cancels); the files in
+  samples/bounced.
+- **The menus**: a frozen track's "Flatten track", "Bounce to new
+  track" on a MIDI, audio or group track's.
+- **Tests**: freeze_test -- flattened, the song the same bits (its tail
+  a clip now), undone back to frozen with its devices, the same bits; a
+  track bounced (under it, its volume and pan, the original muted: the
+  same bits), a group bounced (after its tracks, a piece per run, the
+  group muted: the same bits); two runs a piece each, the first a little
+  into the gap. Screens: a `bounce` case (frozen, flattened, undone,
+  bounced); `latency` and `freeze` differ by the menu's items. SAN,
+  TSAN, AVX2, clang. The user tried it and confirmed: committed. d9
+  whole.
+
 ## Session 35 (2026-10-19) [ctui-wm 244]: d9d's look, d9e freeze / unfreeze
 
 d9d's look talked through with the user first (ctui-wm's notes/daw.md

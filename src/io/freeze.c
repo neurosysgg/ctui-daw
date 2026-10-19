@@ -52,6 +52,28 @@ static int chain_tail(const DAW_PLAN *pl, const DAW_CHAIN *c, uint64_t *sum) {
   return 1;
 }
 
+/* track i's: its devices', a group's longest track's on top (d9f's
+ * bounce); 0 if one rings on for good */
+static int track_tail(const DAW_PROJECT *p, const DAW_PLAN *pl, size_t i,
+                      uint64_t *sum) {
+  if (!chain_tail(pl, &p->tracks[i]->chain, sum)) {
+    return 0;
+  }
+  uint64_t inner = 0;
+  for (size_t k = i + 1; k < p->n_tracks; k++) {
+    if (p->tracks[k]->parent != (int)i) {
+      continue;
+    }
+    uint64_t t = 0;
+    if (!track_tail(p, pl, k, &t)) {
+      return 0;
+    }
+    inner = t > inner ? t : inner;
+  }
+  *sum += inner;
+  return 1;
+}
+
 void daw_freeze_close(DAW_FREEZE *f) {
   if (!f) {
     return;
@@ -103,7 +125,7 @@ DAW_FREEZE *daw_freeze_open(const DAW_PROJECT *p, size_t i, const char *path,
   if (!f->fixed) {
     /* as long as its devices say, when they all say */
     uint64_t sum = 0;
-    if (chain_tail(f->r.plan, &p->tracks[i]->chain, &sum) &&
+    if (track_tail(p, f->r.plan, i, &sum) &&
         f->song_end + (int64_t)sum < f->limit) {
       f->limit = f->song_end + (int64_t)sum;
     }

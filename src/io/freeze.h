@@ -6,13 +6,16 @@
 
 #include "engine/model.h"
 
-/* Freezing a track (d9e, Ableton's): what its devices give -- before its
- * fader and pan, heard or not (mute, solo), its sends left out -- rendered
- * offline from the song's first frame into a 32-bit float WAV at the
- * project's rate, the whole song with its sidechains and latencies as an
- * export renders it, then its tail: the project's freeze_tail_ms of it,
+/* Freezing a track (d9e, Ableton's), bouncing one or a group (d9f): what
+ * its devices give -- before its fader and pan, heard or not (mute,
+ * solo), its sends left out -- rendered offline from the song's first
+ * frame into a 32-bit float WAV at the project's rate, the whole song
+ * with its sidechains and latencies as an export renders it, then its
+ * tail: the project's freeze_tail_ms of it,
  * or (0, auto) until it's silent (-100 dBFS for 100 ms) or as long as its
- * devices say they ring on, whichever's first -- a minute at most.
+ * devices say they ring on (a group's longest track's on top of its own),
+ * whichever's first -- a minute at most. A group's is its tracks summed
+ * through their faders and its devices, before its own fader.
  *
  * Done in steps (daw_freeze_step), so a screen can show its progress and
  * stay responsive, and cancel it (closed unfinished: the file removed). */

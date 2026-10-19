@@ -106,6 +106,18 @@ static void header_menu(SCREEN *s, int row, int col) {
         .label = t->frozen ? "Un&freeze track" : "&Freeze track",
         .act = DAW_SCREEN_ACT_ARR,
         .arg = DAW_SCREEN_ARR_FREEZE};
+    if (t->frozen) { /* d9f */
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "Fla&tten track",
+                                    .act = DAW_SCREEN_ACT_ARR,
+                                    .arg = DAW_SCREEN_ARR_FLATTEN};
+    }
+  }
+  if (plays || t->kind == DAW_TRACK_GROUP) {
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "&Bounce to new track",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_BOUNCE};
+  }
+  if (plays) {
     const int k = daw_screen_freeze_tail_items(s, s->menu_sub[5]);
     it[n++] = (CTUI_POPMENU_ITEM){
         .label = "Free&ze tail", .sub = s->menu_sub[5], .sub_count = k};

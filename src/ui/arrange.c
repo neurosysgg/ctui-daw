@@ -1188,3 +1188,188 @@ int daw_arr_return_new(DAW_HISTORY *h, DAW_PROJECT *p) {
   const size_t at = p->n_tracks - 1;
   return daw_edit_track_added(h, at) ? (int)at : -1;
 }
+
+/* --- flatten and bounce (d9f) --------------------------------------------- */
+
+#define PART_QUIET 1e-5f
+#define PARTS_MAX 4096
+
+typedef struct {
+  int64_t a, b; /* ticks */
+} SPAN;
+
+static int span_cmp(const void *x, const void *y) {
+  const SPAN *a = x, *b = y;
+  return a->a < b->a ? -1 : a->a > b->a;
+}
+
+/* the frame past the last loud one in [from, to) by s's peaks (to when
+ * it has none: kept whole), from when it's all quiet */
+static int64_t last_loud(const DAW_SAMPLE *s, int64_t from, int64_t to) {
+  if (!s->peaks || !s->peaks->v[0]) {
+    return to;
+  }
+  const float *v = s->peaks->v[0];
+  const int64_t n = (int64_t)s->peaks->n[0];
+  int64_t k = (to + DAW_PEAK_BASE - 1) / DAW_PEAK_BASE;
+  const int64_t k0 = from / DAW_PEAK_BASE;
+  k = k > n ? n : k;
+  while (k > k0) {
+    k--;
+    if (v[2 * k] <= -PART_QUIET || v[2 * k + 1] >= PART_QUIET) {
+      const int64_t end = (k + 1) * DAW_PEAK_BASE;
+      return end < to ? end : to;
+    }
+  }
+  return from;
+}
+
+/* the first tick at or after frame f */
+static int64_t tick_up(const DAW_TEMPO_MAP *m, int64_t f) {
+  int64_t t = daw_tempo_map_tick(m, f);
+  while (daw_tempo_map_frame(m, t) < f) {
+    t++;
+  }
+  return t;
+}
+
+size_t daw_arr_render_parts(const DAW_PROJECT *p, int i, const DAW_SAMPLE *s,
+                            int64_t frames, DAW_ARR_PART *out, size_t cap) {
+  const DAW_TEMPO_MAP *m = &p->tempo;
+  const int last = daw_arr_subtree_end(p, i);
+  size_t n = 0, room = 16;
+  SPAN *sp = malloc(room * sizeof *sp);
+  for (int k = i; sp && k <= last; k++) {
+    const DAW_TRACK *t = p->tracks[k];
+    for (size_t c = 0; sp && c < t->n_clips; c++) {
+      if (n == room) {
+        SPAN *g = realloc(sp, (room *= 2) * sizeof *sp);
+        if (!g) {
+          free(sp);
+          sp = NULL;
+          break;
+        }
+        sp = g;
+      }
+      sp[n++] = (SPAN){t->clips[c]->start, daw_clip_end(t->clips[c])};
+    }
+  }
+  if (!sp) {
+    return 0;
+  }
+  qsort(sp, n, sizeof *sp, span_cmp);
+  size_t runs = 0;
+  for (size_t k = 0; k < n; k++) { /* runs: overlapping or touching */
+    if (runs && sp[k].a <= sp[runs - 1].b) {
+      sp[runs - 1].b = sp[k].b > sp[runs - 1].b ? sp[k].b : sp[runs - 1].b;
+    } else {
+      sp[runs++] = sp[k];
+    }
+  }
+  if (!runs) { /* nothing played: what's loud in it, from the start */
+    const int64_t e = last_loud(s, 0, frames);
+    if (e > 0 && cap) {
+      out[0] = (DAW_ARR_PART){0, tick_up(m, e), 0};
+      free(sp);
+      return 1;
+    }
+  }
+  size_t got = 0;
+  for (size_t k = 0; k < runs && got < cap; k++) {
+    const int64_t a = sp[k].a < 0 ? 0 : sp[k].a;
+    const int64_t fa = daw_tempo_map_frame(m, a);
+    const int64_t fb = daw_tempo_map_frame(m, sp[k].b);
+    if (fa >= frames) {
+      break;
+    }
+    const int64_t limit =
+        k + 1 < runs ? daw_tempo_map_frame(m, sp[k + 1].a) : frames;
+    int64_t fe = last_loud(s, fb < limit ? fb : limit, limit);
+    fe = fe > fb ? fe : fb;
+    fe = fe < frames ? fe : frames;
+    int64_t te = tick_up(m, fe);
+    if (k + 1 < runs && te > sp[k + 1].a) {
+      te = sp[k + 1].a;
+    }
+    if (te > a) {
+      out[got++] = (DAW_ARR_PART){a, te - a, fa};
+    }
+  }
+  free(sp);
+  return got;
+}
+
+int daw_arr_place_parts(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                        const DAW_SAMPLE *s, const DAW_ARR_PART *parts,
+                        size_t n) {
+  for (size_t k = 0; k < n; k++) {
+    DAW_CLIP *c = daw_arr_new_audio_part(h, p, t, parts[k].start,
+                                         parts[k].length, s, parts[k].offset);
+    if (!c) {
+      return 0;
+    }
+    c->fade_in = c->fade_out = 0; /* the file's frames back to back */
+  }
+  return 1;
+}
+
+int daw_arr_flatten(DAW_HISTORY *h, DAW_PROJECT *p, int i) {
+  DAW_TRACK *t = i >= 0 && (size_t)i < p->n_tracks ? p->tracks[i] : NULL;
+  if (!t || !t->frozen) {
+    return 0;
+  }
+  DAW_ARR_PART *parts = malloc(PARTS_MAX * sizeof *parts);
+  if (!parts) {
+    return 0;
+  }
+  const DAW_SAMPLE *s = t->frozen;
+  const size_t n =
+      daw_arr_render_parts(p, i, s, t->frozen_frames, parts, PARTS_MAX);
+  int ok = 1;
+  while (ok && t->n_takes) {
+    ok = daw_edit_take_remove(h, t, t->n_takes - 1);
+  }
+  while (ok && t->n_clips) {
+    ok = daw_edit_clip_remove(h, t, t->n_clips - 1);
+  }
+  while (ok && t->chain.n_devices) {
+    ok = daw_edit_remove(h, &t->chain, t->chain.n_devices - 1);
+  }
+  if (ok) {
+    daw_edit_touch(h, &t->kind, sizeof t->kind);
+    daw_edit_touch(h, &t->frozen, sizeof t->frozen);
+    daw_edit_touch(h, &t->frozen_frames, sizeof t->frozen_frames);
+    t->kind = DAW_TRACK_AUDIO;
+    t->frozen = NULL;
+    t->frozen_frames = 0;
+    ok = daw_arr_place_parts(h, p, t, s, parts, n);
+  }
+  free(parts);
+  return ok;
+}
+
+int daw_arr_bounce(DAW_HISTORY *h, DAW_PROJECT *p, int i, const DAW_SAMPLE *s,
+                   int64_t frames) {
+  if (i < 0 || (size_t)i >= p->n_tracks) {
+    return -1;
+  }
+  DAW_ARR_PART *parts = malloc(PARTS_MAX * sizeof *parts);
+  if (!parts) {
+    return -1;
+  }
+  const size_t n = daw_arr_render_parts(p, i, s, frames, parts, PARTS_MAX);
+  const DAW_TRACK *src = p->tracks[i];
+  char name[300];
+  snprintf(name, sizeof name, "%s bounce", src->name);
+  const DAW_MIXER mix = src->chain.mixer;
+  const int at = daw_arr_track_new(h, p, i, DAW_TRACK_AUDIO);
+  DAW_TRACK *t = at >= 0 ? p->tracks[at] : NULL;
+  int ok = t && daw_edit_name(h, &t->name, name);
+  if (ok) {
+    t->chain.mixer.volume = mix.volume;
+    t->chain.mixer.pan = mix.pan;
+    ok = daw_arr_place_parts(h, p, t, s, parts, n);
+  }
+  free(parts);
+  return ok ? at : -1;
+}

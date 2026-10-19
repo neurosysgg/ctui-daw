@@ -137,6 +137,8 @@ enum {
   DAW_SCREEN_ARR_INPUT,
   DAW_SCREEN_ARR_REDUCED, /* Reduced Latency When Monitoring (d9c) */
   DAW_SCREEN_ARR_FREEZE,  /* frozen or not (d9e) */
+  DAW_SCREEN_ARR_FLATTEN, /* d9f */
+  DAW_SCREEN_ARR_BOUNCE,
   DAW_SCREEN_ARR_DEVICES,
   DAW_SCREEN_ARR_BROWSE,
 };
@@ -391,6 +393,7 @@ typedef struct {
    * the export's */
   struct {
     DAW_FREEZE *f;
+    int bounce; /* d9f: to a new track, not frozen */
     uint32_t track_id;
     char path[4096];
     DAW_STREAMS *streams;
@@ -876,6 +879,11 @@ void daw_screen_reduced_toggle(SCREEN *s);
 /* --- freeze_view.c (d9e) --- */
 /* track i frozen (its render started, a box showing it) or unfrozen */
 void daw_screen_freeze_toggle(SCREEN *s, int i);
+/* d9f: frozen track i flattened (its file its clips, its devices gone);
+ * track or group i bounced to a new audio track under it (its render
+ * started, the box showing it) */
+void daw_screen_flatten(SCREEN *s, int i);
+void daw_screen_bounce(SCREEN *s, int i);
 /* the render's slice a frame, done: the track frozen */
 void daw_screen_freeze_tick(SCREEN *s);
 void daw_screen_freeze_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);

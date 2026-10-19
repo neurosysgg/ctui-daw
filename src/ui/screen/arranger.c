@@ -1218,6 +1218,12 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
   case DAW_SCREEN_ARR_FREEZE:
     daw_screen_freeze_toggle(s, s->track);
     return;
+  case DAW_SCREEN_ARR_FLATTEN:
+    daw_screen_flatten(s, s->track);
+    return;
+  case DAW_SCREEN_ARR_BOUNCE:
+    daw_screen_bounce(s, s->track);
+    return;
   case DAW_SCREEN_ARR_DEVICES:
     s->detail = DETAIL_DEVICES;
     s->pane = PANE_DEVICES;

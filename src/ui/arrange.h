@@ -312,4 +312,39 @@ int daw_arr_return_new(DAW_HISTORY *h, DAW_PROJECT *p);
  * an empty group) */
 int daw_arr_subtree_end(const DAW_PROJECT *p, int i);
 
+/* --- flatten and bounce (d9f, Ableton's) ----------------------------------
+ * A track rendered from the song's first frame (io/freeze.h's file: a
+ * freeze's, a bounce's) laid out as audio clips: a piece for each run of
+ * the clips it played (overlapping or touching ones together) -- on its
+ * own clips' ticks, so each piece's frames are the file's there to the
+ * frame -- into the gap after it as long as the file isn't quiet there
+ * (its waveform's peaks: -100 dBFS), never past the next run's start;
+ * no fades (the pieces are the file's frames, back to back where they
+ * meet). Clips of a group's tracks count as the group's. */
+
+typedef struct {
+  int64_t start, length; /* ticks */
+  int64_t offset;        /* the file's frame at start */
+} DAW_ARR_PART;
+
+/* the pieces of track i's file s (frames of it), at most cap into out:
+ * how many (cap or fewer) */
+size_t daw_arr_render_parts(const DAW_PROJECT *p, int i, const DAW_SAMPLE *s,
+                            int64_t frames, DAW_ARR_PART *out, size_t cap);
+/* the pieces as audio clips of t (an audio track); 0 out of memory */
+int daw_arr_place_parts(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                        const DAW_SAMPLE *s, const DAW_ARR_PART *parts,
+                        size_t n);
+/* frozen track i flattened (Ableton's): its take lanes, clips and
+ * devices out, an audio track now, its file's pieces its clips, thawed
+ * -- its mixer, sends and mixer lanes kept; 0 not frozen or out of
+ * memory */
+int daw_arr_flatten(DAW_HISTORY *h, DAW_PROJECT *p, int i);
+/* track (or group) i's file s, frames of it, bounced: a new audio track
+ * under it (after what's inside a group, in its group), "NAME bounce",
+ * its volume and pan (the file is from before them; no sends), the
+ * pieces its clips: its index, -1 out of memory */
+int daw_arr_bounce(DAW_HISTORY *h, DAW_PROJECT *p, int i, const DAW_SAMPLE *s,
+                   int64_t frames);
+
 #endif

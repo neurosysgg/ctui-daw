@@ -5,7 +5,10 @@
  * box with its progress, Esc cancelling; done, the file is its sample
  * and the track is frozen -- an undo step -- its clips and devices out
  * of the plan and locked (daw_screen_frozen), its mixer and sends still
- * live. Unfreeze Track thaws it (the file stays, for an undo). */
+ * live. Unfreeze Track thaws it (the file stays, for an undo). Flatten
+ * (d9f) makes a frozen track's file its clips (ui/arrange.h's
+ * daw_arr_flatten); Bounce to New Track renders a track or a group the
+ * same way, in the same box, onto a new audio track under it. */
 
 #include <sys/stat.h>
 
@@ -14,22 +17,24 @@
 #include "import/files.h"
 #include "io/plugins.h"
 
-/* where frozen files go: the project's samples/frozen once it's saved,
- * else $XDG_DATA_HOME/ctui-daw/frozen (a save collects them), as takes */
-static int freeze_dir(const SCREEN *s, char *buf, size_t cap) {
+/* where frozen (bounced) files go: the project's samples/frozen
+ * (/bounced) once it's saved, else $XDG_DATA_HOME/ctui-daw/frozen (a save
+ * collects them), as takes */
+static int freeze_dir(const SCREEN *s, const char *sub, char *buf,
+                      size_t cap) {
   const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
-  int n = s->dir[0]       ? snprintf(buf, cap, "%s/samples/frozen", s->dir)
-          : xdg && xdg[0] ? snprintf(buf, cap, "%s/ctui-daw/frozen", xdg)
+  int n = s->dir[0]       ? snprintf(buf, cap, "%s/samples/%s", s->dir, sub)
+          : xdg && xdg[0] ? snprintf(buf, cap, "%s/ctui-daw/%s", xdg, sub)
           : home && home[0]
-              ? snprintf(buf, cap, "%s/.local/share/ctui-daw/frozen", home)
+              ? snprintf(buf, cap, "%s/.local/share/ctui-daw/%s", home, sub)
               : -1;
   return n > 0 && (size_t)n < cap;
 }
 
-/* "Freeze NAME-N.wav" in dir, the first N not there ("/" and control
+/* "WHAT NAME-N.wav" in dir, the first N not there ("/" and control
  * characters as "-") */
-static int freeze_path(const char *dir, const char *name, char *buf,
-                       size_t cap) {
+static int freeze_path(const char *dir, const char *what, const char *name,
+                       char *buf, size_t cap) {
   char clean[128];
   snprintf(clean, sizeof clean, "%s", name);
   for (char *c = clean; *c; c++) {
@@ -39,7 +44,7 @@ static int freeze_path(const char *dir, const char *name, char *buf,
   }
   for (int n = 1; n < 10000; n++) {
     struct stat st;
-    int len = snprintf(buf, cap, "%s/Freeze %s-%d.wav", dir, clean, n);
+    int len = snprintf(buf, cap, "%s/%s %s-%d.wav", dir, what, clean, n);
     if (len <= 0 || (size_t)len >= cap) {
       return 0;
     }
@@ -82,25 +87,19 @@ static void unfreeze(SCREEN *s, DAW_TRACK *t) {
            t->name);
 }
 
-void daw_screen_freeze_toggle(SCREEN *s, int i) {
-  DAW_TRACK *t = i >= 0 && (size_t)i < s->p->n_tracks ? s->p->tracks[i] : NULL;
-  if (!t || s->fz.f) {
-    return;
-  }
-  if (t->frozen) {
-    unfreeze(s, t);
-    return;
-  }
-  if (t->kind != DAW_TRACK_MIDI && t->kind != DAW_TRACK_AUDIO) {
-    snprintf(s->msg, sizeof s->msg, "Only a MIDI or audio track freezes.");
-    return;
-  }
+/* track i's render started, for a freeze or a bounce */
+static void render(SCREEN *s, int i, int bounce) {
+  DAW_TRACK *t = s->p->tracks[i];
   char dir[4096];
-  if (!freeze_dir(s, dir, sizeof dir) || !daw_file_mkdirs(dir) ||
-      !freeze_path(dir, t->name, s->fz.path, sizeof s->fz.path)) {
-    snprintf(s->msg, sizeof s->msg, "Freeze: no folder for its file.");
+  if (!freeze_dir(s, bounce ? "bounced" : "frozen", dir, sizeof dir) ||
+      !daw_file_mkdirs(dir) ||
+      !freeze_path(dir, bounce ? "Bounce" : "Freeze", t->name, s->fz.path,
+                   sizeof s->fz.path)) {
+    snprintf(s->msg, sizeof s->msg, "%s: no folder for its file.",
+             bounce ? "Bounce" : "Freeze");
     return;
   }
+  s->fz.bounce = bounce;
   s->fz.streams = daw_streams_new();
   s->fz.streamer = s->fz.streams ? daw_streamer_new(s->fz.streams) : NULL;
   s->fz.host = (DAW_HOST){.streams = s->fz.streams,
@@ -115,8 +114,61 @@ void daw_screen_freeze_toggle(SCREEN *s, int i) {
                             sizeof err);
   if (!s->fz.f) {
     stop(s);
-    snprintf(s->msg, sizeof s->msg, "Freeze: %.600s", err);
+    snprintf(s->msg, sizeof s->msg, "%s: %.600s", bounce ? "Bounce" : "Freeze",
+             err);
   }
+}
+
+void daw_screen_freeze_toggle(SCREEN *s, int i) {
+  DAW_TRACK *t = i >= 0 && (size_t)i < s->p->n_tracks ? s->p->tracks[i] : NULL;
+  if (!t || s->fz.f) {
+    return;
+  }
+  if (t->frozen) {
+    unfreeze(s, t);
+    return;
+  }
+  if (t->kind != DAW_TRACK_MIDI && t->kind != DAW_TRACK_AUDIO) {
+    snprintf(s->msg, sizeof s->msg, "Only a MIDI or audio track freezes.");
+    return;
+  }
+  render(s, i, 0);
+}
+
+void daw_screen_bounce(SCREEN *s, int i) {
+  DAW_TRACK *t = i >= 0 && (size_t)i < s->p->n_tracks ? s->p->tracks[i] : NULL;
+  if (!t || s->fz.f) {
+    return;
+  }
+  if (t->kind == DAW_TRACK_RETURN) {
+    snprintf(s->msg, sizeof s->msg, "A return track doesn't bounce.");
+    return;
+  }
+  render(s, i, 1);
+}
+
+void daw_screen_flatten(SCREEN *s, int i) {
+  DAW_TRACK *t = i >= 0 && (size_t)i < s->p->n_tracks ? s->p->tracks[i] : NULL;
+  if (!t || !t->frozen) {
+    snprintf(s->msg, sizeof s->msg, "Freeze it first: flatten makes a "
+                                    "frozen track's file its clips.");
+    return;
+  }
+  char label[96];
+  snprintf(label, sizeof label, "Flatten %.60s", t->name);
+  daw_screen_edit(s, label);
+  if (!daw_arr_flatten(s->h, s->p, i)) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Flatten: out of memory.");
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_clips_changed(s);
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg,
+           "%.200s flattened: an audio track of %zu clip%s, its devices "
+           "gone (ctrl+Z brings them back).",
+           t->name, t->n_clips, t->n_clips == 1 ? "" : "s");
 }
 
 /* the file the track's: an undo step, the song again */
@@ -148,6 +200,39 @@ static void frozen(SCREEN *s, DAW_TRACK *t, int64_t frames, int64_t tail) {
            t->name, (double)tail / s->p->rate);
 }
 
+/* d9f: the file on a new track under t, an undo step */
+static void bounced(SCREEN *s, DAW_TRACK *t, int64_t frames) {
+  char cache[4096], err[512], label[96];
+  if (!daw_clip_cache_dir(cache, sizeof cache)) {
+    cache[0] = '\0';
+  }
+  DAW_SAMPLE *smp = daw_clip_sample(s->p, s->fz.path, cache, DAW_SAMPLE_HEAD,
+                                    err, sizeof err);
+  if (!smp) {
+    remove(s->fz.path);
+    snprintf(s->msg, sizeof s->msg, "Bounce: %.600s", err);
+    return;
+  }
+  snprintf(label, sizeof label, "Bounce %.60s", t->name);
+  daw_screen_edit(s, label);
+  const int at = daw_arr_bounce(s->h, s->p, daw_track_index(s->p, t), smp,
+                                frames);
+  if (at < 0) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Bounce: out of memory.");
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_clips_changed(s);
+  daw_screen_reinstall(s);
+  daw_screen_select_track(s, at);
+  s->reveal = 1;
+  snprintf(s->msg, sizeof s->msg,
+           "%.150s bounced to %.200s (its volume and pan, no sends; the "
+           "original left as it was).",
+           t->name, s->p->tracks[at]->name);
+}
+
 void daw_screen_freeze_tick(SCREEN *s) {
   if (!s->fz.f) {
     return;
@@ -168,17 +253,24 @@ void daw_screen_freeze_tick(SCREEN *s) {
   DAW_TRACK *t = track_by_id(s, s->fz.track_id);
   if (r < 0 || !t) {
     remove(s->fz.path);
-    snprintf(s->msg, sizeof s->msg, "Freeze failed: %.600s",
+    snprintf(s->msg, sizeof s->msg, "%s failed: %.600s",
+             s->fz.bounce ? "Bounce" : "Freeze",
              r < 0 ? err : "its track's gone");
     return;
   }
-  frozen(s, t, frames, tail);
+  if (s->fz.bounce) {
+    bounced(s, t, frames);
+  } else {
+    frozen(s, t, frames, tail);
+  }
 }
 
 void daw_screen_freeze_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   if (k->type == CTUI_KEY_ESC) {
+    const int bounce = s->fz.bounce;
     stop(s);
-    snprintf(s->msg, sizeof s->msg, "Freeze cancelled: nothing changed.");
+    snprintf(s->msg, sizeof s->msg, "%s cancelled: nothing changed.",
+             bounce ? "Bounce" : "Freeze");
   }
 }
 
@@ -205,10 +297,12 @@ void daw_screen_freeze_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
   daw_screen_put(s, c, y0, x0 + w - 1, "┐", &s->accent);
   daw_screen_put(s, c, y1, x0, "└", &s->accent);
   daw_screen_put(s, c, y1, x0 + w - 1, "┘", &s->accent);
-  daw_screen_put(s, c, y0, x0 + 2, " FREEZE ", &s->accent);
+  daw_screen_put(s, c, y0, x0 + 2, s->fz.bounce ? " BOUNCE " : " FREEZE ",
+                 &s->accent);
   const DAW_TRACK *t = track_by_id(s, s->fz.track_id);
   char line[256];
-  snprintf(line, sizeof line, "❄ %s", t ? t->name : "");
+  snprintf(line, sizeof line, "%s%s", s->fz.bounce ? "" : "❄ ",
+           t ? t->name : "");
   daw_screen_put_cut(s, c, y0 + 1, x0 + 2, line, w - 4, &s->text);
   const double at = daw_freeze_progress(s->fz.f);
   char bar[512], pct[16];
@@ -226,8 +320,10 @@ void daw_screen_freeze_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
              s->p->freeze_tail_ms ? "fixed" : "until it's quiet");
   }
   daw_screen_put_cut(s, c, y0 + 3, x0 + 2, line, w - 4, &s->dim);
-  daw_screen_put_cut(s, c, y1 - 1, x0 + 2, "Freezing…  Esc cancels", w - 4,
-                     &s->dim);
+  daw_screen_put_cut(s, c, y1 - 1, x0 + 2,
+                     s->fz.bounce ? "Bouncing…  Esc cancels"
+                                  : "Freezing…  Esc cancels",
+                     w - 4, &s->dim);
 }
 
 /* --- the lock -------------------------------------------------------------- */

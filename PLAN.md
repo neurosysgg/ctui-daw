@@ -101,7 +101,17 @@ Next: d9e freeze / unfreeze, then d9f flatten and bounce.
 Unfreeze track and Freeze tail in a track header's menu; the render in
 a cancellable box; a frozen track plays its file, its devices out of the
 plan, its clips icy and locked, its devices greyed and locked, ❄
-(HISTORY.md "Session 35"). Next: d9f -- flatten and bounce.
+(HISTORY.md "Session 35").
+
+## State, d9f (session 36 = ctui-wm session 244)
+
+**d9f committed (confirmed by the user)**: Flatten track
+(a frozen one: an audio track of its file, its devices gone) and Bounce
+to new track (a track or a group onto a new audio track under it), the
+file laid out as clips on the original clips' ticks (HISTORY.md "Session
+36"). d9 whole. Next session: the user's wishlist for d10+ (left from
+d9's calls too: a session view, an editing round 3, MIDI CC lanes /
+clip envelopes).
 
 ## Open
 
@@ -114,6 +124,13 @@ plan, its clips icy and locked, its devices greyed and locked, ❄
   (-100 dBFS for 100 ms); frozen files never pruned (an unfreeze keeps
   its file for the undo; unsaved ones pile up in
   $XDG_DATA_HOME/ctui-daw/frozen); its panels show ○ as bypassed ones do.
+- Flatten / bounce (d9f's leftovers): the whole song (a range: the
+  refinements round); a bounce copies volume and pan only (its sends,
+  its mute / solo, its lanes not); a flattened track's device lanes stay
+  (their devices gone: dropped at the next save); a piece's end is the
+  peaks' 64-frame step (rounded up to a tick); audio before a run's
+  first clip (a pre-delay, a sound with no notes) isn't kept; no
+  "Bounce Track in Place" (Live 12.2's) or "Paste Bounced Audio".
 
 - Latency changing (d9c's leftovers): an export doesn't build its plan
   again (a lookahead automated or a plugin's restart mid-render stays

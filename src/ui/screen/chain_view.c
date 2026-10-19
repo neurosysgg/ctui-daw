@@ -522,6 +522,11 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   for (int i = 0; i < s->lo.n_slots; i++) {
     slot(s, c, i);
   }
+  if (s->lo.plus_col >= 0) {
+    /* a device added there (a click: the picker; a right click: a menu) */
+    const int r = s->lo.h > 2 ? s->lo.h / 2 : 1;
+    area_text(s, c, r, s->lo.plus_col, "[+]", DAW_UI_PLUS_W, &s->dim, 0);
+  }
 
   if (s->scroll > 0) {
     daw_screen_put(s, c, s->area_row + s->area_h / 2, s->area_col, "◀",
@@ -650,12 +655,10 @@ void daw_screen_open_picker(SCREEN *s) {
   s->picking = s->pick_n > 0;
 }
 
-/* the picked type after the focused device, in its chain (a rack's
- * shown one too), else at the end of the track's; an instrument at the
- * head of the track's (it has none), naming a new track after it */
-static void add_effect(SCREEN *s, const DAW_DEVICE_TYPE *type, int instrument) {
+void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
+                           int instrument, DAW_DEVICE *after) {
   DAW_TRACK *t = daw_screen_track(s);
-  DAW_DEVICE *f = instrument ? NULL : daw_screen_focused(s);
+  DAW_DEVICE *f = instrument ? NULL : after;
   DAW_CHAIN *c = t ? &t->chain : NULL;
   size_t at = c && !instrument ? c->n_devices : 0;
   int owner;
@@ -677,6 +680,187 @@ static void add_effect(SCREEN *s, const DAW_DEVICE_TYPE *type, int instrument) {
   }
   s->focus_dev = d->id;
   daw_screen_reinstall(s);
+}
+
+/* the picked type after the focused device, in its chain (a rack's
+ * shown one too), else at the end of the track's; an instrument at the
+ * head of the track's (it has none), naming a new track after it */
+static void add_effect(SCREEN *s, const DAW_DEVICE_TYPE *type, int instrument) {
+  daw_screen_add_device(s, type, instrument, daw_screen_focused(s));
+}
+
+/* --- the devices' menus ----------------------------------------------------
+ */
+
+/* the picker's types as a submenu into sub (the menu's device: after
+ * it); how many */
+static int add_items(SCREEN *s, CTUI_POPMENU_ITEM *sub) {
+  const int was = s->picking;
+  daw_screen_open_picker(s);
+  s->picking = was;
+  int k = 0;
+  for (int i = 0; i < s->pick_n && k < 64; i++) {
+    sub[k++] = (CTUI_POPMENU_ITEM){
+        .label = s->pick[i]->name, .act = DAW_SCREEN_ACT_DEV_ADD, .arg = i};
+  }
+  return k;
+}
+
+void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
+  s->n_menu_text = 0;
+  s->mfor.dev = dev;
+  s->mfor.mixer = NULL;
+  CTUI_POPMENU_ITEM *it = s->menu_items, *sub = s->menu_sub[3];
+  int n = 0;
+  if (dev) {
+    it[n++] =
+        (CTUI_POPMENU_ITEM){.label = dev->bypass ? "Turn &on" : "Turn &off",
+                            .keys = "b",
+                            .act = DAW_SCREEN_ACT_DEV,
+                            .arg = DAW_SCREEN_DEV_BYPASS};
+    if (dev->type->plugin) {
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "Open its &editor",
+                                    .keys = "e",
+                                    .act = DAW_SCREEN_ACT_DEV,
+                                    .arg = DAW_SCREEN_DEV_EDIT};
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "&Configure its knobs...",
+                                    .keys = "c",
+                                    .act = DAW_SCREEN_ACT_DEV,
+                                    .arg = DAW_SCREEN_DEV_CONFIGURE};
+    } else if (daw_ui_fm_is(dev)) {
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "Open the FM &view",
+                                    .keys = "e",
+                                    .act = DAW_SCREEN_ACT_DEV,
+                                    .arg = DAW_SCREEN_DEV_EDIT};
+    } else if (dev->type->matrix) {
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "Open an LFO's &editor",
+                                    .keys = "e",
+                                    .act = DAW_SCREEN_ACT_DEV,
+                                    .arg = DAW_SCREEN_DEV_EDIT};
+    }
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "&Group into a rack",
+                                  .keys = "g",
+                                  .act = DAW_SCREEN_ACT_DEV,
+                                  .arg = DAW_SCREEN_DEV_GROUP};
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "Save a &preset...",
+                                  .keys = "w",
+                                  .act = DAW_SCREEN_ACT_DEV,
+                                  .arg = DAW_SCREEN_DEV_PRESET};
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "&Delete",
+                                  .keys = "x",
+                                  .act = DAW_SCREEN_ACT_DEV,
+                                  .arg = DAW_SCREEN_DEV_REMOVE};
+    it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  }
+  const int k = add_items(s, sub);
+  if (k) {
+    it[n++] = (CTUI_POPMENU_ITEM){.label = dev ? "&Add after it"
+                                           : s->pick_inst
+                                               ? "&Add an instrument or effect"
+                                               : "&Add an effect",
+                                  .keys = "a",
+                                  .sub = sub,
+                                  .sub_count = k};
+  }
+  it[n++] = (CTUI_POPMENU_ITEM){.label = "&Browse presets, samples, plugins...",
+                                .keys = "Ctrl+B",
+                                .act = DAW_SCREEN_ACT_ARR,
+                                .arg = DAW_SCREEN_ARR_BROWSE};
+  daw_screen_menu_show(s, n, row, col);
+}
+
+void daw_screen_add_menu(SCREEN *s, int row, int col) {
+  s->n_menu_text = 0;
+  s->mfor.dev = NULL; /* at the track's end */
+  s->mfor.mixer = NULL;
+  const int n = add_items(s, s->menu_items);
+  if (!n) {
+    snprintf(s->msg, sizeof s->msg, "No track to put a device on.");
+  }
+  daw_screen_menu_show(s, n, row, col);
+}
+
+/* the picker's box (picker_view's), the mouse: the wheel moves the cursor,
+ * a click adds what's under it, one outside closes it */
+void daw_screen_picker_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                             int rows, int cols) {
+  int w = 28, h = s->pick_n + 4;
+  w = w > cols ? cols : w;
+  h = h > rows ? rows : h;
+  const int y0 = (rows - h) / 2, x0 = (cols - w) / 2;
+  if (m->action == CTUI_MOUSE_SCROLL_UP ||
+      m->action == CTUI_MOUSE_SCROLL_DOWN) {
+    const int d = m->action == CTUI_MOUSE_SCROLL_UP ? -1 : 1;
+    s->pick_sel = (s->pick_sel + d + s->pick_n) % s->pick_n;
+    return;
+  }
+  if (m->action != CTUI_MOUSE_PRESS) {
+    return;
+  }
+  const int i = m->row - y0 - 1;
+  if (m->col < x0 || m->col >= x0 + w || m->row < y0 || m->row >= y0 + h) {
+    s->picking = 0;
+  } else if (i >= 0 && i < s->pick_n && i < h - 3) {
+    s->picking = 0;
+    s->pick_sel = i;
+    add_effect(s, s->pick[i], i < s->pick_inst);
+  }
+}
+
+void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act) {
+  size_t at;
+  int owner;
+  if (dev && !daw_project_find(s->p, dev, &at, &owner)) {
+    return; /* gone meanwhile */
+  }
+  /* the device's first knob focused: what the keys' versions act on */
+  for (int i = 0; dev && i < s->lo.n_slots; i++) {
+    if (s->lo.panel[s->lo.slot[i].panel].dev == dev) {
+      s->focus = i;
+      break;
+    }
+  }
+  switch (act) {
+  case DAW_SCREEN_DEV_BYPASS:
+    if (dev) {
+      daw_screen_bypass(s, dev);
+    }
+    return;
+  case DAW_SCREEN_DEV_REMOVE:
+    if (dev) {
+      DAW_CHAIN *c = daw_project_find(s->p, dev, &at, &owner);
+      char label[96];
+      snprintf(label, sizeof label, "Remove %s", dev->type->name);
+      daw_screen_edit(s, label);
+      daw_edit_remove(s->h, c, at);
+      daw_screen_done(s);
+      daw_screen_reinstall(s);
+    }
+    return;
+  case DAW_SCREEN_DEV_GROUP:
+    daw_screen_group_focused(s);
+    return;
+  case DAW_SCREEN_DEV_PRESET:
+    daw_screen_begin_preset(s);
+    return;
+  case DAW_SCREEN_DEV_CONFIGURE:
+    daw_screen_params_open(s, dev);
+    return;
+  case DAW_SCREEN_DEV_EDIT:
+    if (dev && dev->type->plugin) {
+      daw_screen_plugin_editor(s, dev);
+    } else if (daw_ui_fm_is(dev)) {
+      daw_screen_fm_open(s, dev, -1, 0);
+    } else {
+      daw_screen_lfo_open_focused(s);
+    }
+    return;
+  case DAW_SCREEN_DEV_PICKER:
+    daw_screen_open_picker(s);
+    return;
+  default:
+    return;
+  }
 }
 
 void daw_screen_remove_focused(SCREEN *s) {

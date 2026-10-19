@@ -78,7 +78,14 @@
  *            undone; its view (e): A's envelope, a corner dragged; B
  *            clicked, its partials (the user wave made by an edit), the
  *            next algorithm, the filter's envelope, a corner's time; back
- *            to the panel */
+ *            to the panel
+ *   menus    the starter project (refinements round 2): an empty lane's
+ *            menu (a clip), a double click's clip, a clip's menu; the
+ *            ruler's menu: 100 BPM in 3/4 from bar 3; the transport's
+ *            tempo typed, its meter wheeled; the grid fixed, triplets,
+ *            its menu; the key's menu: A minor, locked; the clip's notes:
+ *            an empty cell's menu, a note added, draw mode's note, up a
+ *            degree, its velocity dragged; + Audio; the devices' + */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -366,6 +373,41 @@ static const CTUI_HARNESS_STEP fm_steps[] = {
     K(CTUI_HK_PGDN), K("5"), K(CTUI_HK_RIGHT), K("\x1b[1;2C"), K("\x1b[1;2C"),
     D, K(CTUI_HK_ESC), D, BYE};
 
+/* a press and release of button b at (c, r), 1-based */
+#define CLICK(b, c, r) K("\x1b[<" #b ";" #c ";" #r "M\x1b[<" #b ";" #c ";" #r "m")
+#define BACK7 "\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f"
+
+/* refinements round 2: the mouse's menus, the tempo, the grid, the key */
+static const CTUI_HARNESS_STEP menus_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* an empty lane's menu (bar 2 of Synth): a MIDI clip inserted */
+    CLICK(2, 44, 5), D, K("c"), D,
+    /* a double click on bar 4's empty lane: another clip */
+    CLICK(0, 76, 5), CLICK(0, 76, 5), D,
+    /* the first clip's menu */
+    CLICK(2, 47, 5), D, K(CTUI_HK_ESC),
+    /* the ruler's menu at bar 3: 100 BPM in 3/4 from there */
+    CLICK(2, 60, 3), D, K("t"), D, K(BACK7 "100 3/4" CTUI_HK_ENTER), D,
+    /* the transport's tempo clicked: 140 typed; the meter wheeled down */
+    CLICK(0, 10, 1), K(BACK7 "140" CTUI_HK_ENTER), D,
+    K("\x1b[<65;20;1M"), D,
+    /* the grid fixed (ctrl+5), triplets (ctrl+3); the ruler's grid menu */
+    K("\x1b[53;5u"), K("\x1b[51;5u"), D, CLICK(0, 24, 3), D, K(CTUI_HK_ESC),
+    /* the key's menu (the transport's): A minor (its scales' list), locked */
+    CLICK(0, 36, 1), D, K("r"), D, K(CTUI_HK_END), K(CTUI_HK_UP),
+    K(CTUI_HK_UP), K(CTUI_HK_ENTER), CLICK(0, 36, 1), K("s"), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), D, K(CTUI_HK_ENTER), CLICK(0, 36, 1), K("l"), D,
+    /* the first clip's notes (a double click): the rows out of key; an
+     * empty cell's menu, a note added there (A3) */
+    CLICK(0, 47, 5), CLICK(0, 47, 5), D, CLICK(2, 12, 22), D, K("a"), D,
+    /* draw mode (b): a note drawn on G3 a beat long; up a degree (A3:
+     * the key's); its velocity dragged down */
+    K("b"), DRAG(20, 24, 31, 24), D, K("\x1b[1;2A"), D,
+    K("\x1b[<0;20;31M"), K("\x1b[<32;20;33M"), K("\x1b[<0;20;33m"), D,
+    /* the Arrangement: + Audio; the devices' + : a menu of what to add */
+    K(CTUI_HK_ESC), K(CTUI_HK_ESC), CLICK(0, 10, 8), D, CLICK(0, 3, 25), D,
+    K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, BYE};
+
 static const CTUI_HARNESS_STEP modulation_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a new track, the synth on it: its views, its matrix */
@@ -440,7 +482,8 @@ static const struct {
              {"modulation", modulation_steps, 0, 40, 200},
              {"lfo", lfo_steps, 0, 40, 200},
              {"plugins", plugins_steps, 0, 34, 110},
-             {"fm", fm_steps, 0, 40, 200}};
+             {"fm", fm_steps, 0, 40, 200},
+             {"menus", menus_steps, 0, 34, 120}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

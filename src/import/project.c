@@ -13,6 +13,7 @@
 #include "audio_clip.h"
 #include "devjson.h"
 #include "engine/automation.h"
+#include "engine/scale.h"
 #include "files.h"
 #include "io/wav.h"
 
@@ -496,9 +497,12 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
     indent(&b, 2);
     ctui_buf_printf(&b,
                     "{\"tick\": %" PRId64 ", \"num\": \"%" PRIu64
-                    "\", \"den\": \"%" PRIu64 "\", \"beats\": %" PRIu32 "}%s",
-                    s->tick, s->rate.num, s->rate.den, s->beats_per_bar,
-                    i + 1 < p->tempo.n ? "," : "");
+                    "\", \"den\": \"%" PRIu64 "\", \"beats\": %" PRIu32,
+                    s->tick, s->rate.num, s->rate.den, s->beats_per_bar);
+    if (s->beat_unit && s->beat_unit != 4) {
+      ctui_buf_printf(&b, ", \"unit\": %" PRIu32, s->beat_unit);
+    }
+    ctui_buf_printf(&b, "}%s", i + 1 < p->tempo.n ? "," : "");
   }
   ctui_buf_printf(&b, "\n  ],");
   if (p->n_markers) {
@@ -511,6 +515,32 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
       ctui_buf_printf(&b, "}%s", i + 1 < p->n_markers ? "," : "");
     }
     ctui_buf_printf(&b, "\n  ],");
+  }
+  if (p->key_scale || p->key_lock) {
+    ctui_buf_printf(
+        &b,
+        "\n  \"key\": {\"root\": \"%s\", \"scale\": \"%s\", "
+        "\"lock\": %s},",
+        daw_key_name(p->key_root),
+        daw_scales[p->key_scale > 0 && p->key_scale < DAW_SCALES ? p->key_scale
+                                                                 : 0]
+            .name,
+        p->key_lock ? "true" : "false");
+  }
+  const DAW_GRIDSET def = {0, 2, 0, 1};
+  if (memcmp(&p->grid_arrange, &def, sizeof def) ||
+      memcmp(&p->grid_roll, &def, sizeof def)) {
+    const DAW_GRIDSET *g[2] = {&p->grid_arrange, &p->grid_roll};
+    ctui_buf_printf(&b, "\n  \"grids\": {");
+    for (int k = 0; k < 2; k++) {
+      ctui_buf_printf(&b,
+                      "\"%s\": {\"fixed\": %d, \"width\": %d, \"triplet\": "
+                      "%s, \"snap\": %s}%s",
+                      k ? "roll" : "arrange", g[k]->fixed, g[k]->width,
+                      g[k]->triplet ? "true" : "false",
+                      g[k]->snap ? "true" : "false", k ? "" : ", ");
+    }
+    ctui_buf_printf(&b, "},");
   }
   ctui_buf_printf(&b, "\n  \"tracks\": [");
   for (size_t i = 0; i < p->n_tracks; i++) {
@@ -704,7 +734,9 @@ static int read_tempo(READER *r, const CTUI_JSON *v) {
         strtoull(ctui_json_str(ctui_json_get(s, "den"), "0"), NULL, 10)};
     int64_t tick = ctui_json_llong(ctui_json_get(s, "tick"), -1);
     uint32_t beats = ctui_json_uint(ctui_json_get(s, "beats"), 4);
-    if (!t.num || !t.den || tick < 0 || (i == 0) != (tick == 0) || !beats) {
+    uint32_t unit = ctui_json_uint(ctui_json_get(s, "unit"), 4);
+    if (!t.num || !t.den || tick < 0 || (i == 0) != (tick == 0) ||
+        !daw_tempo_meter_ok(beats, unit)) {
       fail(r, "the tempo map: %s", "a segment that isn't one");
       return 0;
     }
@@ -715,9 +747,10 @@ static int read_tempo(READER *r, const CTUI_JSON *v) {
         return 0;
       }
       m.segs[0].beats_per_bar = beats;
+      m.segs[0].beat_unit = unit;
       daw_tempo_map_fini(&p->tempo);
       p->tempo = m;
-    } else if (!daw_tempo_map_set(&p->tempo, tick, t, beats)) {
+    } else if (!daw_tempo_map_set_meter(&p->tempo, tick, t, beats, unit)) {
       fail(r, "%s", "out of memory");
       return 0;
     }
@@ -1009,6 +1042,40 @@ static int read_learn(READER *r, const CTUI_JSON *v) {
   return 1;
 }
 
+/* the song's key and the views' grids: what isn't one is left as new */
+static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
+  const CTUI_JSON *k = ctui_json_get(root, "key");
+  if (k) {
+    const char *rn = ctui_json_str(ctui_json_get(k, "root"), "C");
+    for (int i = 0; i < 12; i++) {
+      if (!strcmp(rn, daw_key_name(i))) {
+        p->key_root = i;
+      }
+    }
+    const int sc = daw_scale_find(ctui_json_str(ctui_json_get(k, "scale"), ""));
+    p->key_scale = sc > 0 ? sc : 0;
+    p->key_lock = ctui_json_bool(ctui_json_get(k, "lock"), 0);
+  }
+  const CTUI_JSON *gs = ctui_json_get(root, "grids");
+  DAW_GRIDSET *g[2] = {&p->grid_arrange, &p->grid_roll};
+  for (int i = 0; gs && i < 2; i++) {
+    const CTUI_JSON *v = ctui_json_get(gs, i ? "roll" : "arrange");
+    if (!v) {
+      continue;
+    }
+    const int f = ctui_json_int(ctui_json_get(v, "fixed"), 0);
+    const int w = ctui_json_int(ctui_json_get(v, "width"), 2);
+    /* 8 .. 1 bars, 1/2 .. 1/32 (ui/arrange.h's daw_arr_fixed) */
+    const int a = f < 0 ? -f : f;
+    const int known =
+        (a & (a - 1)) == 0 && (f < 0 ? a <= 8 : a <= 32 && a != 1);
+    g[i]->fixed = known ? f : 0;
+    g[i]->width = w >= 0 && w < 5 ? w : 2;
+    g[i]->triplet = ctui_json_bool(ctui_json_get(v, "triplet"), 0);
+    g[i]->snap = ctui_json_bool(ctui_json_get(v, "snap"), 1);
+  }
+}
+
 DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,
                                char *err, size_t errlen, char *warn,
                                size_t warnlen) {
@@ -1063,6 +1130,7 @@ DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,
   }
   if (ok) {
     read_inputs(&r);
+    read_view(p, root);
   }
   free(r.devices);
   free(r.tracks);

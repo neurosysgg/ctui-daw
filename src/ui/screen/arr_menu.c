@@ -1,0 +1,311 @@
+#define _POSIX_C_SOURCE 200809L
+
+/* The Arrangement's menus (refinements round 2): a right click on a clip,
+ * an empty part of a lane, a track's header (a Mixer's strip), past the
+ * last lane; the "+ MIDI  + Audio  + Return" row after the lanes. What
+ * they do is arranger.c's (daw_screen_arranger_act); the grid's and the
+ * ruler's are menus.c's. */
+
+#include "screen_internal.h"
+
+/* the items inserting tracks, from it */
+static int track_items(CTUI_POPMENU_ITEM *it, int n) {
+  it[n++] = (CTUI_POPMENU_ITEM){.label = "Insert &MIDI track",
+                                .keys = "Ctrl+Shift+T",
+                                .act = DAW_SCREEN_ACT_ARR,
+                                .arg = DAW_SCREEN_ARR_MIDI_TRACK};
+  it[n++] = (CTUI_POPMENU_ITEM){.label = "Insert &audio track",
+                                .keys = "Ctrl+T",
+                                .act = DAW_SCREEN_ACT_ARR,
+                                .arg = DAW_SCREEN_ARR_AUDIO_TRACK};
+  it[n++] = (CTUI_POPMENU_ITEM){.label = "Insert &return track",
+                                .keys = "Ctrl+Alt+T",
+                                .act = DAW_SCREEN_ACT_ARR,
+                                .arg = DAW_SCREEN_ARR_RETURN};
+  return n;
+}
+
+static int grid_item(SCREEN *s, CTUI_POPMENU_ITEM *it, int n) {
+  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  const int k = daw_screen_grid_items(s, 0, s->menu_sub[4]);
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = "&Grid", .sub = s->menu_sub[4], .sub_count = k};
+  return n;
+}
+
+/* a track's header: inserting, the track's own switches, its devices */
+static void header_menu(SCREEN *s, int row, int col) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t) {
+    return;
+  }
+  CTUI_POPMENU_ITEM *it = s->menu_items;
+  int n = track_items(it, 0);
+  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  it[n++] = (CTUI_POPMENU_ITEM){.label = "Re&name",
+                                .keys = "Ctrl+R",
+                                .act = DAW_SCREEN_ACT_ARR,
+                                .arg = DAW_SCREEN_ARR_RENAME};
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
+  it[n++] = (CTUI_POPMENU_ITEM){.label = last > first ? "&Group the tracks"
+                                                      : "&Group the track",
+                                .keys = "Ctrl+G",
+                                .act = DAW_SCREEN_ACT_ARR,
+                                .arg = DAW_SCREEN_ARR_GROUP};
+  it[n++] = (CTUI_POPMENU_ITEM){.label = last > first ? "&Delete the tracks"
+                                                      : "&Delete the track",
+                                .keys = "Ctrl+Del",
+                                .act = DAW_SCREEN_ACT_ARR,
+                                .arg = DAW_SCREEN_ARR_DELETE_TRACKS};
+  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  const int plays = t->kind == DAW_TRACK_MIDI || t->kind == DAW_TRACK_AUDIO;
+  if (plays) {
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "Ar&m for recording",
+                                  .keys = "Ctrl+Shift+R",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_ARM,
+                                  .flags = t->arm ? CTUI_POPMENU_CHECKED : 0};
+  }
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = "M&ute",
+      .keys = "m",
+      .act = DAW_SCREEN_ACT_ARR,
+      .arg = DAW_SCREEN_ARR_MUTE,
+      .flags = t->chain.mixer.mute ? CTUI_POPMENU_CHECKED : 0};
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = "&Solo",
+      .keys = "s",
+      .act = DAW_SCREEN_ACT_ARR,
+      .arg = DAW_SCREEN_ARR_SOLO,
+      .flags = t->chain.mixer.solo ? CTUI_POPMENU_CHECKED : 0};
+  if (t->kind == DAW_TRACK_GROUP) {
+    it[n++] =
+        (CTUI_POPMENU_ITEM){.label = "&Fold",
+                            .keys = "Enter",
+                            .act = DAW_SCREEN_ACT_ARR,
+                            .arg = DAW_SCREEN_ARR_FOLD,
+                            .flags = t->folded ? CTUI_POPMENU_CHECKED : 0};
+  }
+  if (t->n_takes) {
+    it[n++] =
+        (CTUI_POPMENU_ITEM){.label = "Show the ta&ke lanes",
+                            .keys = "Ctrl+Alt+U",
+                            .act = DAW_SCREEN_ACT_ARR,
+                            .arg = DAW_SCREEN_ARR_TAKES,
+                            .flags = t->takes_shown ? CTUI_POPMENU_CHECKED : 0};
+  }
+  if (plays) {
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "&Input...",
+                                  .keys = "Ctrl+Shift+I",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_INPUT};
+  }
+  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  it[n++] = (CTUI_POPMENU_ITEM){.label = "Show its de&vices",
+                                .keys = "F6",
+                                .act = DAW_SCREEN_ACT_ARR,
+                                .arg = DAW_SCREEN_ARR_DEVICES};
+  /* a device onto it, as the picker ('a') offers them */
+  s->mfor.dev = NULL;
+  daw_screen_open_picker(s);
+  s->picking = 0;
+  CTUI_POPMENU_ITEM *sub = s->menu_sub[3];
+  int k = 0;
+  for (int i = 0; i < s->pick_n && k < 64; i++) {
+    sub[k++] = (CTUI_POPMENU_ITEM){
+        .label = s->pick[i]->name, .act = DAW_SCREEN_ACT_DEV_ADD, .arg = i};
+  }
+  if (k) {
+    it[n++] = (CTUI_POPMENU_ITEM){.label = s->pick_inst
+                                               ? "&Add an instrument or effect"
+                                               : "&Add an effect",
+                                  .keys = "a",
+                                  .sub = sub,
+                                  .sub_count = k};
+  }
+  daw_screen_menu_show(s, n, row, col);
+}
+
+/* a clip's, or a lane's empty part's (the cursor already there) */
+static void lane_menu(SCREEN *s, int row, int col) {
+  DAW_TRACK *t = daw_screen_track(s);
+  DAW_CLIP *c = daw_screen_clip(s);
+  CTUI_POPMENU_ITEM *it = s->menu_items;
+  int n = 0;
+  const unsigned none = c ? 0 : CTUI_POPMENU_OFF;
+  if (c) {
+    it[n++] = (CTUI_POPMENU_ITEM){.label = c->sample ? "&Open the clip"
+                                                     : "&Open the notes",
+                                  .keys = "Enter",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_OPEN};
+    it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "Cu&t",
+                                  .keys = "Ctrl+X",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_CUT};
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "&Copy",
+                                  .keys = "Ctrl+C",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_COPY};
+  } else if (t && t->kind == DAW_TRACK_MIDI) {
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "Insert a MIDI &clip",
+                                  .keys = "Ctrl+Shift+M",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_NEW_CLIP};
+  } else if (t && t->kind == DAW_TRACK_AUDIO) {
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "&Load an audio file here...",
+                                  .keys = "Ctrl+B",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_BROWSE};
+  }
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = "&Paste",
+      .keys = "Ctrl+V",
+      .act = DAW_SCREEN_ACT_ARR,
+      .arg = DAW_SCREEN_ARR_PASTE,
+      .flags =
+          s->board && t && daw_screen_fits(t, s->board) ? 0 : CTUI_POPMENU_OFF};
+  if (c) {
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "&Duplicate",
+                                  .keys = "Ctrl+D",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_DUPLICATE};
+    it[n++] = (CTUI_POPMENU_ITEM){
+        .label = "&Split here",
+        .keys = "Ctrl+E",
+        .act = DAW_SCREEN_ACT_ARR,
+        .arg = DAW_SCREEN_ARR_SPLIT,
+        .flags = s->cursor > c->start ? 0 : CTUI_POPMENU_OFF};
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "D&elete",
+                                  .keys = "Del",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_DELETE,
+                                  .flags = none};
+    it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "&Loop the clip",
+                                  .keys = "Ctrl+L",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_LOOP};
+  } else {
+    it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+    n = track_items(it, n);
+  }
+  n = grid_item(s, it, n);
+  daw_screen_menu_show(s, n, row, col);
+}
+
+/* past the last lane: tracks to insert */
+static void empty_menu(SCREEN *s, int row, int col) {
+  CTUI_POPMENU_ITEM *it = s->menu_items;
+  int n = track_items(it, 0);
+  n = grid_item(s, it, n);
+  daw_screen_menu_show(s, n, row, col);
+}
+
+void daw_screen_track_menu(SCREEN *s, int row, int col) {
+  s->n_menu_text = 0;
+  if (s->p->n_tracks) {
+    header_menu(s, row, col);
+  } else {
+    empty_menu(s, row, col);
+  }
+}
+
+void daw_screen_tracks_menu(SCREEN *s, int row, int col) {
+  s->n_menu_text = 0;
+  empty_menu(s, row, col);
+}
+
+/* the row after the last lane, when it's in view: "+ MIDI  + Audio  +
+ * Return" in the headers' column (-1 none) */
+static int plus_row(const SCREEN *s) {
+  const int r = s->lane_row + s->n_lanes * s->view.lane_h - s->view.top;
+  return r >= s->lane_row && r < s->lane_row + s->lane_rows ? r : -1;
+}
+
+static const struct {
+  const char *text;
+  int act;
+} PLUS[] = {{"+ MIDI", DAW_SCREEN_ARR_MIDI_TRACK},
+            {"+ Audio", DAW_SCREEN_ARR_AUDIO_TRACK},
+            {"+ Return", DAW_SCREEN_ARR_RETURN}};
+
+void daw_screen_arranger_plus(SCREEN *s, CTUI_COMPOSITOR *c) {
+  const int r = plus_row(s);
+  if (r < 0) {
+    return;
+  }
+  int x = daw_screen_left(s) + 1;
+  for (size_t i = 0; i < sizeof PLUS / sizeof *PLUS; i++) {
+    daw_screen_put(s, c, r, x, PLUS[i].text, &s->dim);
+    x += ctui_utf8_width(PLUS[i].text) + 1;
+  }
+}
+
+int daw_screen_arranger_plus_click(SCREEN *s, int r, int col) {
+  if (r != plus_row(s)) {
+    return 0;
+  }
+  int x = col - daw_screen_left(s) - 1;
+  for (size_t i = 0; i < sizeof PLUS / sizeof *PLUS; i++) {
+    const int w = ctui_utf8_width(PLUS[i].text);
+    if (x >= 0 && x < w) {
+      daw_screen_arranger_act(s, PLUS[i].act);
+      return 1;
+    }
+    x -= w + 1;
+  }
+  return 1;
+}
+
+void daw_screen_arranger_menu(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                              int col) {
+  const DAW_ARR_VIEW *v = &s->view;
+  const int tc = col - s->tl_col;
+  s->n_menu_text = 0;
+  s->menu_view = 0;
+  if (r == s->ruler_row) {
+    daw_screen_ruler_menu(s, tc >= 0 ? daw_arr_col_tick(v, tc) : s->cursor,
+                          m->row, m->col);
+    return;
+  }
+  const int k = daw_screen_arr_lane_at(s, r);
+  if (k < 0) {
+    empty_menu(s, m->row, m->col);
+    return;
+  }
+  const int i = s->lanes[k].track;
+  if (s->lanes[k].take >= 0) {
+    return; /* a take lane: its keys (Enter comps, Del) */
+  }
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
+  if (i < first || i > last) {
+    s->anchor = -1; /* outside the tracks selected: this one alone */
+  }
+  if (i != s->track) {
+    daw_screen_select_track(s, i);
+  }
+  s->lane_take = -1;
+  if (tc < 0) {
+    header_menu(s, m->row, m->col);
+    return;
+  }
+  const DAW_ARR_HIT h =
+      daw_arr_hit(s->p, v, s->lanes, s->n_lanes, r - s->lane_row, tc);
+  const int64_t at =
+      daw_screen_snaps(s, 0, m->mods)
+          ? daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), h.tick, 0)
+          : h.tick;
+  if (h.clip >= 0) {
+    const DAW_CLIP *c = s->p->tracks[h.track]->clips[h.clip];
+    s->cursor = at < c->start           ? c->start
+                : at >= daw_clip_end(c) ? h.tick
+                                        : at; /* inside it: Split there */
+  } else {
+    s->cursor = daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), h.tick, -1);
+  }
+  lane_menu(s, m->row, m->col);
+}

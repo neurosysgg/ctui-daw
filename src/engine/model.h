@@ -374,9 +374,25 @@ typedef struct {
   char *name;
 } DAW_MARKER;
 
+/* a view's grid (ui/arrange.h's, Ableton's): adaptive, its lines at
+ * least a width's columns apart (0 narrowest .. 4 widest), or fixed (> 0
+ * a 1/fixed note, < 0 -fixed bars); triplets; snapping. The project keeps
+ * the Arrangement's and the piano roll's as it keeps the folds (saved,
+ * not undo steps). */
+typedef struct {
+  int fixed;
+  int width;
+  int triplet;
+  int snap;
+} DAW_GRIDSET;
+
 typedef struct {
   uint32_t rate;
   DAW_TEMPO_MAP tempo;
+  /* the song's key (engine/scale.h): its root (0 C .. 11 B), its scale
+   * (0 none), and whether the piano roll keeps notes in it */
+  int key_root, key_scale, key_lock;
+  DAW_GRIDSET grid_arrange, grid_roll;
   int64_t length; /* ticks: where the song ends (notes are cut there) */
   DAW_TRACK **tracks;
   size_t n_tracks;

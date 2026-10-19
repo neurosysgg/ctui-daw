@@ -135,6 +135,10 @@ typedef struct {
   /* recording (VST3's kRecording): an armed track on Auto hears its
    * input while playing */
   uint32_t recording;
+  /* the meter's denominator (beats_per_bar / beat_unit) and where the bar
+   * the block starts in began, in quarter notes (VST3's barPositionMusic) */
+  uint32_t beat_unit;
+  double bar_beat;
 } DAW_TRANSPORT;
 
 /* --- buses ------------------------------------------------------------- */

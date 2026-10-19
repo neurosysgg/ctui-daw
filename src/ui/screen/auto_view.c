@@ -380,7 +380,9 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     s->ad.curve = 0;
     if (at < 0) {
       const DAW_ARR_GRID g = daw_arr_grid(s->p, v);
-      const int64_t tick = daw_arr_snap(s->p, g, tick0 + v->zoom / 2, 0);
+      const int64_t tick = daw_screen_snaps(s, 0, m->mods)
+                               ? daw_arr_snap(s->p, g, tick0 + v->zoom / 2, 0)
+                               : tick0 + v->zoom / 2;
       const int dot = pointer_dot(m, lane_top);
       at = daw_ui_env_add(s->h, e, tick, (float)daw_ui_env_dot_value(dot, h));
       if (at < 0) {
@@ -426,7 +428,7 @@ int daw_screen_auto_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
     } else {
       const int x = m->col - s->tl_col;
       int64_t tick = daw_arr_col_tick(v, x) + v->zoom / 2;
-      if (!(m->mods & CTUI_MOD_ALT)) {
+      if (daw_screen_snaps(s, 0, m->mods)) {
         tick = daw_arr_snap(s->p, daw_arr_grid(s->p, v), tick, 0);
       }
       const int dot = pointer_dot(m, lane_top);

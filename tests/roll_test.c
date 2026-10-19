@@ -265,8 +265,68 @@ static void test_edits(void) {
   daw_project_free(k.p);
 }
 
+static void test_key(void) {
+  const int major = daw_scale_find("major"), minor = daw_scale_find("Minor");
+  DAW_TEST_ASSERT(major == 1 && minor == 2 && daw_scale_find("nope") < 0 &&
+                      !strcmp(daw_key_name(9), "A") &&
+                      !strcmp(daw_key_name(-1), "B"),
+                  "scales by name (any case), roots' names");
+  DAW_TEST_ASSERT(daw_scale_in(0, major, 64) && !daw_scale_in(0, major, 61) &&
+                      daw_scale_in(9, minor, 60) &&
+                      !daw_scale_in(9, minor, 61) && daw_scale_in(0, 0, 61),
+                  "C major has E, not C#; A minor C; no scale has all");
+  DAW_TEST_ASSERT(daw_scale_snap(0, major, 61, 0) == 60 &&
+                      daw_scale_snap(0, major, 61, 1) == 62 &&
+                      daw_scale_snap(0, major, 66, 0) == 65 &&
+                      daw_scale_snap(0, major, 64, -1) == 64 &&
+                      daw_scale_snap(1, major, 127, 1) == -1,
+                  "snapped into C major: C# down to C (a tie), up to D");
+  DAW_TEST_ASSERT(daw_scale_step(0, major, 60, 2) == 64 &&
+                      daw_scale_step(0, major, 64, 1) == 65 &&
+                      daw_scale_step(0, major, 61, 1) == 62 &&
+                      daw_scale_step(0, major, 61, -1) == 60 &&
+                      daw_scale_step(0, major, 60, -7) == 48 &&
+                      daw_scale_step(0, major, 127, 1) == -1,
+                  "degrees: C up two is E, E up one F, C# a step to D or C, "
+                  "down an octave is 7");
+
+  CHECK k = {project(), NULL, NULL};
+  k.h = daw_history_new(k.p, 100);
+  DAW_CLIP *c = k.p->tracks[0]->clips[0];
+  DAW_ROLL_SEL s = {0};
+  daw_roll_sel_fit(&s, c->n_notes);
+  memset(s.on, 1, c->n_notes);
+  start(&k, "Transpose notes");
+  DAW_TEST_ASSERT(daw_roll_move_key(k.h, c, &s, 0, 1, 0, major) &&
+                      !strcmp(notes(c, &s), "*62@0+960 *65@960+1920 "
+                                            "*69@2880+960"),
+                  "C, E, G a degree up in C major: D, F, A (%s)", notes(c, &s));
+  check(&k, "a transpose in key");
+  start(&k, "Transpose notes");
+  DAW_TEST_ASSERT(!daw_roll_move_key(k.h, c, &s, 0, 60, 0, major),
+                  "past 127: nothing moves");
+  daw_edit_end(k.h);
+  free(k.before);
+
+  /* C#, F# in D major stay; G# goes to G (a tie: below) */
+  s.on[0] = s.on[1] = s.on[2] = 0;
+  c->notes[0].pitch = 61;
+  c->notes[1].pitch = 66;
+  c->notes[2].pitch = 68;
+  s.on[0] = s.on[1] = s.on[2] = 1;
+  start(&k, "Fit to key");
+  DAW_TEST_ASSERT(daw_roll_fit_key(k.h, c, &s, 2, major) == 1 &&
+                      c->notes[2].pitch == 67 && c->notes[0].pitch == 61,
+                  "fit to D major: only G# moves, to G");
+  check(&k, "notes fitted to a key");
+  daw_roll_sel_free(&s);
+  daw_history_free(k.h);
+  daw_project_free(k.p);
+}
+
 int main(void) {
   test_view();
+  test_key();
   test_hit();
   test_edits();
   return daw_test_summary();

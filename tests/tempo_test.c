@@ -94,8 +94,51 @@ static void test_map(void) {
   daw_tempo_map_fini(&m);
 }
 
+static void test_meter(void) {
+  DAW_TEMPO_MAP m;
+  DAW_TEMPO t120 = daw_tempo_bpm(120000, 48000);
+  daw_tempo_map_init(&m, t120);
+  DAW_TEST_ASSERT(m.segs[0].beats_per_bar == 4 && m.segs[0].beat_unit == 4 &&
+                      daw_tempo_seg_bar(&m.segs[0]) == 4 * DAW_PPQN,
+                  "a new map is 4/4");
+  DAW_TEST_ASSERT(daw_tempo_map_set_meter(&m, 0, t120, 6, 8) &&
+                      daw_tempo_seg_beat(&m.segs[0]) == DAW_PPQN / 2 &&
+                      daw_tempo_seg_bar(&m.segs[0]) == 3 * DAW_PPQN,
+                  "6/8: an eighth a beat, three quarters a bar");
+  int bar;
+  DAW_TEST_ASSERT(daw_tempo_map_beat(&m, 1, &bar) == DAW_PPQN / 2 && !bar &&
+                      daw_tempo_map_beat(&m, 5 * DAW_PPQN / 2 + 1, &bar) ==
+                          3 * DAW_PPQN &&
+                      bar,
+                  "6/8's beats are eighths, its 7th starts bar 2");
+  int64_t b, bt, r;
+  daw_tempo_map_bbt(&m, 3 * DAW_PPQN + DAW_PPQN / 2 + 7, &b, &bt, &r);
+  DAW_TEST_ASSERT(b == 2 && bt == 2 && r == 7,
+                  "6/8: 3.5 quarters + 7 is 2.2 +7");
+  /* 5/4 from bar 3 (6 quarters in), then removed */
+  DAW_TEST_ASSERT(daw_tempo_map_set_meter(&m, 6 * DAW_PPQN, t120, 5, 4) &&
+                      m.n == 2,
+                  "5/4 from bar 3");
+  daw_tempo_map_bbt(&m, 11 * DAW_PPQN, &b, &bt, &r);
+  DAW_TEST_ASSERT(b == 4 && bt == 1, "bar 4 a 5/4 bar after bar 3");
+  DAW_TEST_ASSERT(!daw_tempo_map_remove(&m, 0) && daw_tempo_map_remove(&m, 1) &&
+                      m.n == 1 && !daw_tempo_map_remove(&m, 1),
+                  "the first segment stays; a later one goes");
+  DAW_TEST_ASSERT(!daw_tempo_map_set_meter(&m, 0, t120, 3, 3) &&
+                      !daw_tempo_map_set_meter(&m, 0, t120, 0, 4) &&
+                      !daw_tempo_map_set_meter(&m, 0, t120, 4, 64) &&
+                      daw_tempo_meter_ok(7, 16) && daw_tempo_meter_ok(1, 1),
+                  "a meter's denominator a power of two to 32, 1..64 beats");
+  DAW_TEST_ASSERT(daw_tempo_bpm_milli(t120, 48000) == 120000 &&
+                      daw_tempo_bpm_milli(daw_tempo_bpm(97531, 44100), 44100) ==
+                          97531,
+                  "the BPM back from a rate");
+  daw_tempo_map_fini(&m);
+}
+
 int main(void) {
   test_bpm();
+  test_meter();
   test_no_drift();
   test_inverse();
   test_map();

@@ -29,14 +29,25 @@
 #define DAW_ARR_ZOOM_DEF (DAW_PPQN / 4) /* a beat four columns */
 #define DAW_ARR_LANE_MAX 4              /* rows a lane */
 
+/* how a view's grid is set (Ableton's: the Arrangement and the piano roll
+ * each have their own) -- adaptive, its lines following the zoom at least
+ * so many columns apart (narrowest .. widest), or fixed at a note value
+ * or a number of bars whatever the zoom; triplets (2/3 of a step: Ableton
+ * names them 1/3, 1/6, 1/12, ...); and whether drags and clicks snap to
+ * it (alt does the other) */
+#define DAW_ARR_WIDTHS 5 /* narrowest, narrow, medium, wide, widest */
+typedef DAW_GRIDSET DAW_ARR_GRIDSET; /* model.h's: the project keeps them */
+
 typedef struct {
   int64_t zoom; /* ticks a column */
   int64_t left; /* the tick at the timeline's first column */
   int top;      /* rows of lanes scrolled off the top */
   int lane_h;   /* rows a lane, 1..DAW_ARR_LANE_MAX */
+  DAW_ARR_GRIDSET grid;
 } DAW_ARR_VIEW;
 
-/* the start of the song in view, a beat four columns, lanes two rows */
+/* the start of the song in view, a beat four columns, lanes two rows; the
+ * grid adaptive (medium), snapping */
 void daw_arr_view_init(DAW_ARR_VIEW *v);
 
 /* the tick at column col's left edge, and the column tick is in (floor:
@@ -83,10 +94,12 @@ int daw_arr_shown(const DAW_PROJECT *p, int i);
 
 /* --- the grid ------------------------------------------------------------ */
 
-/* the grid's step, adapted to the zoom (Ableton's adaptive grid): the
- * finest of a 32nd, 16th, 8th, beat, 1, 2, 4, 8, 16, 32 or 64 bars at
- * least DAW_ARR_GRID_COLS columns wide. bars > 0: that many bars (their
- * length is the tempo segment's), else ticks. */
+/* the grid's step. Adaptive (Ableton's adaptive grid): the finest of a
+ * 32nd, 16th, 8th, beat, 1, 2, 4, 8, 16, 32 or 64 bars (triplets: a 32nd
+ * triplet .. a half's, then the bars) at least the width's columns
+ * (daw_arr_grid_cols; medium: DAW_ARR_GRID_COLS) wide; fixed: its value.
+ * bars > 0: that many bars (their length is the tempo segment's), else
+ * ticks. */
 #define DAW_ARR_GRID_COLS 3
 typedef struct {
   int64_t ticks;
@@ -94,12 +107,30 @@ typedef struct {
 } DAW_ARR_GRID;
 
 DAW_ARR_GRID daw_arr_grid(const DAW_PROJECT *p, const DAW_ARR_VIEW *v);
-/* "1/16", "1 Bar", "4 Bars" */
+int daw_arr_grid_cols(int width);
+/* "1/16", "1/12" (an 8th triplet), "1 Bar", "4 Bars" */
 void daw_arr_grid_name(DAW_ARR_GRID g, char *buf, size_t len);
+/* a width's name: "Narrowest" .. "Widest" */
+const char *daw_arr_width_name(int width);
+/* the fixed values in Ableton's order (8 Bars .. 1/32: a DAW_ARR_GRIDSET's
+ * fixed), how many */
+#define DAW_ARR_FIXED_N 9
+extern const int daw_arr_fixed[DAW_ARR_FIXED_N];
+/* the view's grid set one step narrower (dir < 0) or wider: adaptive its
+ * width, fixed its value (ctrl+1 / ctrl+2, Ableton's) */
+void daw_arr_grid_narrow(DAW_ARR_GRIDSET *g, int dir);
+/* the grid's step at tick in ticks (a bar's length where it is) */
+int64_t daw_arr_grid_len(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick);
+/* lines (cols entries) over the view's cols columns: 2 where a bar starts
+ * in the column, 1 where another line of g does, else 0 */
+void daw_arr_grid_lines(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
+                        DAW_ARR_GRID g, int cols, uint8_t *lines);
 
 /* tick on the grid: dir 0 the nearest line, -1 the line at or before it,
- * 1 the line at or after it. A tempo segment's start is always a line
- * (it starts a bar). Never before 0. */
+ * 1 the line at or after it. Steps shorter than a bar start again at each
+ * bar (a 3/4 bar's halves: 2 beats, then 1), longer ones at the tempo
+ * segment's start; a segment's start is always a line (it starts a bar).
+ * Never before 0. */
 int64_t daw_arr_snap(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
                      int dir);
 /* the line strictly before / after tick (dir -1 / 1): a cursor's step */
@@ -107,6 +138,14 @@ int64_t daw_arr_step(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
                      int dir);
 /* the length of the bar tick is in */
 int64_t daw_arr_bar_ticks(const DAW_PROJECT *p, int64_t tick);
+
+/* a tempo and / or a meter typed ("128", "6/8", "97.5 3/4", either
+ * order): 1 set a tempo (*bpm_milli, 20 .. 999 BPM), 2 a meter (*beats /
+ * *unit, a segment's: tempo.h), 3 both; 0 nothing or not one */
+#define DAW_ARR_BPM_MIN 20000
+#define DAW_ARR_BPM_MAX 999000
+int daw_arr_tempo_parse(const char *text, uint32_t *bpm_milli, uint32_t *beats,
+                        uint32_t *unit);
 
 /* the ruler over cols columns as text, cols cells (UTF-8 into buf): a
  * bar's number at its column -- every bar, or every 2nd, 4th, ... when

@@ -347,9 +347,19 @@ typedef struct {
   int64_t tick;
   double bpm;     /* 0: unchanged */
   uint32_t beats; /* 0: unchanged */
+  uint32_t unit;
 } TEMPO_EVENT;
 
-static uint32_t bar_beats(CTX *c, double num, double den) {
+/* num/den as a meter: itself when a segment can have it (6/8 stays 6/8),
+ * else a bar of as many quarters */
+static uint32_t bar_beats(CTX *c, double num, double den, uint32_t *unit) {
+  *unit = 4;
+  if (num == floor(num) && den == floor(den) && num >= 1 && num <= 64 &&
+      den >= 1 && den <= 32 &&
+      daw_tempo_meter_ok((uint32_t)num, (uint32_t)den)) {
+    *unit = (uint32_t)den;
+    return (uint32_t)num;
+  }
   if (den <= 0) {
     report(c, "a time signature over %g: taken as /4", den);
     den = 4;
@@ -384,7 +394,7 @@ static DAW_TEMPO rate_of(const CTX *c, double bpm) {
  * project's tempo map (stepped) */
 static void tempo(CTX *c, int project, int arrangement) {
   double bpm = 120;
-  uint32_t beats = 4;
+  uint32_t beats = 4, unit = 4;
   int tr = child(c, project, "Transport");
   if (tr >= 0) {
     int t = child(c, tr, "Tempo");
@@ -394,10 +404,10 @@ static void tempo(CTX *c, int project, int arrangement) {
     int s = child(c, tr, "TimeSignature");
     if (s >= 0) {
       beats = bar_beats(c, attr_num(node(c, s), "numerator", 4),
-                        attr_num(node(c, s), "denominator", 4));
+                        attr_num(node(c, s), "denominator", 4), &unit);
     }
   }
-  if (!daw_tempo_map_set(&c->p->tempo, 0, rate_of(c, bpm), beats)) {
+  if (!daw_tempo_map_set_meter(&c->p->tempo, 0, rate_of(c, bpm), beats, unit)) {
     c->failed = 1;
   }
   if (arrangement < 0) {
@@ -415,13 +425,13 @@ static void tempo(CTX *c, int project, int arrangement) {
     int ramps = 0;
     FOR_CHILDREN(c, pts, i) {
       const NODE *pt = node(c, i);
-      TEMPO_EVENT e = {0, 0, 0};
+      TEMPO_EVENT e = {0, 0, 0, 0};
       if (k == 0 && is(pt, "RealPoint")) {
         e.bpm = bpm_value(pt);
         ramps += attr_is(pt, "interpolation", "linear");
       } else if (k == 1 && is(pt, "TimeSignaturePoint")) {
         e.beats = bar_beats(c, attr_num(pt, "numerator", 4),
-                            attr_num(pt, "denominator", 4));
+                            attr_num(pt, "denominator", 4), &e.unit);
       } else {
         continue;
       }
@@ -445,8 +455,12 @@ static void tempo(CTX *c, int project, int arrangement) {
   }
   for (size_t i = 0; i < n; i++) {
     bpm = ev[i].bpm ? ev[i].bpm : bpm;
-    beats = ev[i].beats ? ev[i].beats : beats;
-    if (!daw_tempo_map_set(&c->p->tempo, ev[i].tick, rate_of(c, bpm), beats)) {
+    if (ev[i].beats) {
+      beats = ev[i].beats;
+      unit = ev[i].unit;
+    }
+    if (!daw_tempo_map_set_meter(&c->p->tempo, ev[i].tick, rate_of(c, bpm),
+                                 beats, unit)) {
       c->failed = 1;
     }
   }

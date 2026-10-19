@@ -538,6 +538,9 @@ void daw_screen_menu_key_open(SCREEN *s) {
 }
 
 static void menu_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
+  if (daw_screen_menus_do(s, it)) {
+    return;
+  }
   if (it->act == DAW_SCREEN_ACT_LFO_SHAPE) {
     daw_screen_lfo_shape(s, it->arg);
     return;

@@ -100,12 +100,17 @@ typedef struct {
   DAW_UI_SLOT slot[DAW_UI_SLOTS];
   int n_slots;
   int w, h; /* the whole chain's cells */
+  /* a "+" after the devices (before the mixer: DAW_UI_PLUS_W columns, its
+   * middle row the "+"), -1 none */
+  int plus_col;
 } DAW_UI_LAYOUT;
+#define DAW_UI_PLUS_W 3
 
 /* which of rack's chains is shown (an index, clamped by the layout) */
 typedef int (*DAW_UI_SHOWN)(void *user, const DAW_DEVICE *rack);
 
-/* with_mixer: the chain's own mixer after its devices, a panel of a
+/* with_mixer: a "+" after the devices (adding one), then the chain's own
+ * mixer, a panel of a
  * volume fader (DAW_UI_MIXER_VOLUME), a pan knob (DAW_UI_MIXER_PAN) and
  * a knob for each of its sends send_lo .. send_hi - 1 (d5b; a track's
  * to the project's returns). A drum rack's pad or return shown gets one
@@ -162,6 +167,7 @@ typedef enum {
   DAW_UI_HIT_RETURN_PRE, /* index: the same, its Pre / Post at its end */
   DAW_UI_HIT_SOURCE,     /* index: a matrix's source view (sources[v]) */
   DAW_UI_HIT_PICTURE,    /* index: the type's pictures[index] */
+  DAW_UI_HIT_PLUS,       /* the "+" after the devices */
 } DAW_UI_HIT_KIND;
 
 typedef struct {

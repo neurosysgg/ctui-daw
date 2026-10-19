@@ -558,7 +558,7 @@ static void test_edits(void) {
   static float io[512 * 2];
   DAW_PARAM_AT pa = {0, 0, 0.7f};
   DAW_PROCESS pr = {io, 512, NULL, 0, &pa, 1, NULL, NULL, 0, NULL, 0};
-  DAW_TRANSPORT tr = {48000, 1, 0, 0.0, 120.0, 4, 0, 0, 0, 0};
+  DAW_TRANSPORT tr = {48000, 1, 0, 0.0, 120.0, 4, 0, 0, 0, 0, 4, 0.0};
   pr.transport = &tr;
   d->type->process(st, &pr);
   d->params[0] = 0.2f;

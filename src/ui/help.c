@@ -17,6 +17,23 @@ static const ITEM TRANSPORT[] = {
     {"shift+Space", "Play on from where it stopped"},
     {"click ▶ ● ♩", "Play / stop, record, the metronome"},
     {"click the ruler", "The playhead (and the cursor) there"},
+    {"T  click the BPM", "Type the tempo and / or meter (\"128\", \"6/8\")"},
+    {"drag  wheel the BPM",
+     "The tempo (a BPM a column / step; shift: a tenth)"},
+    {"wheel the meter", "Its beats a bar; a click types it"},
+    {"right click the BPM", "Double / halve; a change from the cursor's bar"},
+    {"right click the ruler", "Loop a bar; a tempo / meter change from it (♩)"},
+    {"click the key", "The song's key: root, scale, the roll locked to it"},
+};
+
+static const ITEM GRID[] = {
+    {"ctrl+1 ctrl+2", "The grid narrower / wider (adaptive: its width, fixed: "
+                      "its value)"},
+    {"ctrl+3", "Triplets on / off (1/3, 1/6, 1/12 ...)"},
+    {"ctrl+4", "Snap to the grid on / off (alt while dragging: the other)"},
+    {"ctrl+5", "Fixed at what it shows / adaptive again"},
+    {"click its name  menus", "The grid's menu: widths, 8 Bars .. 1/32, "
+                              "triplets, snap"},
 };
 
 static const ITEM ARRANGE[] = {
@@ -40,6 +57,11 @@ static const ITEM ARRANGE[] = {
     {"wheel", "Scroll the lanes (shift: along)"},
     {"ctrl+F", "Follow the playhead on / off"},
     {"Tab", "The Mixer in its place / back"},
+    {"right click", "A clip's, a lane's, a header's menu (a strip's too)"},
+    {"double click a lane", "A MIDI clip there, a bar long (an audio track: "
+                            "the browser)"},
+    {"double click below", "A new MIDI track (+ MIDI / Audio / Return too)"},
+    {"double click a name", "Rename the track"},
 };
 
 static const ITEM AUTOMATION[] = {
@@ -96,6 +118,12 @@ static const ITEM ROLL[] = {
     {"PgUp PgDn  wheel", "An octave / three rows up or down"},
     {"Esc", "None selected; again: the Arrangement"},
     {"(armed, stopped)", "Step input: notes played go in at the cursor"},
+    {"right click", "Its menu: add, delete, transpose, velocity, the key, "
+                    "the grid"},
+    {"b  ✎", "Draw mode: a press draws a note (drag: longer), on one: out"},
+    {"drag a velocity", "Its row: the note's velocity (the selection's too)"},
+    {"(a key locked)", "Rows out of it dark; the cursor, moves, new notes "
+                       "stay in it"},
 };
 
 static const ITEM AUDIO[] = {
@@ -234,6 +262,7 @@ static const ITEM KEYS_OFF[] = {
     {"O", "Metronome on / off"},
     {"B", "The knob's device on / off"},
     {"A", "Add an effect after the knob's device"},
+    {"click [+]  right click", "Add a device; a device's menu"},
     {"C", "A plugin's parameters: knobs picked, values"},
     {"shift+C", "The plugin started again (crashed, hung)"},
     {"X", "Remove the knob's device"},
@@ -272,6 +301,7 @@ static const ITEM WINDOW[] = {
 static const SECTION SECTIONS[] = {
     SEC("Transport", TRANSPORT),
     SEC("The Arrangement", ARRANGE),
+    SEC("The grid (the Arrangement's, the roll's)", GRID),
     SEC("The Arrangement's tracks", ARRANGE_TRACKS),
     SEC("The Mixer", MIXER),
     SEC("Automation", AUTOMATION),

@@ -4,6 +4,82 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 30 (2026-10-19) [ctui-wm 240]: refinements, round 2
+
+d8d committed (5408b1d): d8 whole. The user's second round of
+refinements (ctui-wm's notes/daw.md "Refinements, round 2"):
+
+- **The meter** (`engine/tempo.c`): a tempo segment's meter is
+  beats_per_bar / beat_unit (1 .. 64 of a 1 .. 32nd note: 3/4, 6/8,
+  7/16); its beats are the unit's (the ruler's dots, the bars, the
+  metronome and the count-in count them), the tempo stays quarter
+  notes (Ableton's). VST3's process context gets the denominator and
+  the bar's start. Saved as `"unit"` (absent: 4); a `.dawproject`'s
+  signature kept as it is when a segment can have it (7/3 still a bar
+  of quarters, reported). `daw_tempo_map_remove`, `daw_tempo_bpm_milli`.
+- **The tempo and meter editable** (`screen/menus.c`): the transport's
+  BPM dragged across (a BPM a column, shift a tenth), wheeled or
+  clicked to type ("128", "6/8", "97.5 3/4": `daw_arr_tempo_parse`; T
+  too) -- the playhead's segment; the meter wheeled or typed; a right
+  click doubles / halves it or makes a change from the cursor's bar.
+  The ruler's menu: loop the bar, a tempo / meter change from it,
+  remove one there; changes drawn on the ruler (♩100 3/4). Every edit
+  an undo step (a drag's one), the song installed again (the engine
+  keeps the playhead's tick across it).
+- **The grid** (`ui/arrange.c`, Ableton's): each view's (the
+  Arrangement's, the roll's) adaptive at a width (narrowest .. widest:
+  1, 2, 3, 6, 12 columns) or fixed (8 Bars .. 1/32), triplets (named as
+  Ableton does: 1/3, 1/6, 1/12, 1/24, 1/48), snapping on / off (alt
+  the other way); ctrl+1 .. 5, its menu (a click on its name, every
+  right-click menu's Grid). Steps shorter than a bar start again at
+  each bar (3/4's halves: 2 beats then 1). Its lines drawn in the lanes
+  and the roll (bars ┊, the grid's ╎ fainter) while two columns apart.
+  Kept with the project (`"grids"`, as the folds: not undo steps).
+- **The song's key** (`engine/scale.c`, Ableton 12's scale awareness,
+  project-wide): a root and one of 15 scales; the roll shades the rows
+  out of it (instead of the black keys) and dots its keys, names its
+  roots; locked, the cursor's up / down, shift+up / down and a note's
+  vertical drag move by degrees (`daw_roll_move_key`: a note out of
+  key takes its first step into it), new notes (Enter, a double click,
+  the menu, draw mode) land in it; "Fit notes to the key"
+  (`daw_roll_fit_key`). Picked from the transport's key (a click) or
+  the roll's menu; undo steps; saved (`"key"`).
+- **The mouse** -- right-click menus: a clip's (open, cut, copy,
+  paste, duplicate, split there, delete, loop), an empty lane's (a MIDI
+  clip there, paste, an audio file, new tracks), a header's and a Mixer
+  strip's (new tracks, rename, group, delete, arm, mute, solo, fold,
+  take lanes, input, devices, a device added), below the lanes (new
+  tracks), the ruler's, the devices' (a panel's: on / off, its editor,
+  configure, group, preset, delete, add after it; the empty part's:
+  add, browse), the roll's (add, delete, duplicate, transpose,
+  velocity, quantize, select, draw mode, the key, the grid). Double
+  clicks: an empty MIDI lane a clip a bar long (an audio lane the
+  browser, a group folds), below the lanes a MIDI track, a name renames.
+  "+ MIDI + Audio + Return" after the last lane; "[+]" between the
+  devices and the mixer (`DAW_UI_HIT_PLUS`: a menu of what to add; a
+  double click on the empty part too); the effect picker takes the
+  mouse. The roll: draw mode (b, ✎), the velocities' row dragged. The
+  menus' actions are the keys' own (`daw_screen_arranger_act`,
+  `daw_screen_roll_act`, `daw_screen_device_act`); arranger.c's menus
+  moved to arr_menu.c (arranger.c 2029 -> 1727 lines).
+- **Checked**: tempo_test (30: 6/8's beats and bars, 5/4 after it,
+  a segment removed, meters refused, the BPM back), arrange_test (155:
+  triplets' names and steps, widths, fixed values, 3/4's halves, the
+  lines, the typed tempo), roll_test (50: scales, snapping, degrees, a
+  transpose and a fit in key, undone and redone), project_test (51:
+  7/8 saved, the key and grids round-tripped, bad ones as new),
+  dawproject_test (72: 6/8 kept, 7/3 and a signature past every range
+  as quarters), ui_test (469: the "+" and its hit); all suites, SAN,
+  TSAN, clang, AVX2, boundary. The screens' new case "menus" (each menu,
+  the double clicks, the ruler's tempo change, the transport typed and
+  wheeled, the grid's keys and menu, the key's menu, the roll's menu,
+  draw mode, a degree up, a velocity dragged, + Audio, the devices' +);
+  the other cases as HEAD's but for what's meant (the grid's lines, the
+  key's place on the transport, "+" rows, the mixer four columns on,
+  the help). `make fuzz-dawproject` found an out-of-range numerator cast
+  in the new signature import within a minute (fixed, its regression in
+  dawproject_test), then 3 minutes clean (443k runs).
+
 ## Session 29, later: d8d -- FM's panel pictures and its view
 
 d8c committed (a704e17). d8d (Operator's display, call 4):

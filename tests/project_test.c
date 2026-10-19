@@ -16,6 +16,7 @@
 #include "engine/automation.h"
 #include "engine/control.h"
 #include "engine/render.h"
+#include "engine/scale.h"
 #include "import/audio_clip.h"
 #include "import/folder.h"
 #include "import/project.h"
@@ -168,7 +169,8 @@ static void test_folder(void) {
 /* everything the model has, once */
 static DAW_PROJECT *everything(const char *wav) {
   DAW_PROJECT *p = daw_project_new(RATE);
-  daw_tempo_map_set(&p->tempo, 4 * 4 * DAW_PPQN, daw_tempo_bpm(90500, RATE), 3);
+  daw_tempo_map_set_meter(&p->tempo, 4 * 4 * DAW_PPQN,
+                          daw_tempo_bpm(90500, RATE), 7, 8);
   p->length = 12 * 4 * DAW_PPQN;
   DAW_TRACK *grp = daw_track_add(p, "Drums \"bus\"", DAW_TRACK_GROUP, -1);
   DAW_TRACK *kick = daw_track_add(p, "Kick", DAW_TRACK_MIDI, 0);
@@ -218,11 +220,12 @@ static void test_everything(void) {
   DAW_TEST_ASSERT(a && b && !strcmp(a, b),
                   "groups, clips, notes, the tempo map, racks, a macro, a "
                   "sidechain, a learned controller: the same text back");
-  DAW_TEST_ASSERT(q && q->tempo.n == 2 && q->tempo.segs[1].beats_per_bar == 3 &&
-                      q->tracks[1]->parent == 0 &&
-                      q->tracks[0]->kind == DAW_TRACK_GROUP &&
-                      !strcmp(q->tracks[0]->name, "Drums \"bus\""),
-                  "the tempo's second segment in 3/4, the kick in its group");
+  DAW_TEST_ASSERT(
+      q && q->tempo.n == 2 && q->tempo.segs[1].beats_per_bar == 7 &&
+          q->tempo.segs[1].beat_unit == 8 && q->tempo.segs[0].beat_unit == 4 &&
+          q->tracks[1]->parent == 0 && q->tracks[0]->kind == DAW_TRACK_GROUP &&
+          !strcmp(q->tracks[0]->name, "Drums \"bus\""),
+      "the tempo's second segment in 7/8, the kick in its group");
   DAW_DEVICE *comp = q ? q->tracks[2]->chain.devices[1] : NULL;
   DAW_TEST_ASSERT(comp && comp->input[1].track == q->tracks[1]->id &&
                       comp->input[1].tap == DAW_TAP_POST_MIXER && comp->bypass,
@@ -547,7 +550,53 @@ static void test_automation(void) {
   daw_project_free(q);
 }
 
+/* the song's key and the views' grids (refinements round 2): saved only
+ * when set, read back; a bad one left as new */
+static void test_view(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  char *plain = text_of(p, NULL);
+  DAW_TEST_ASSERT(plain && !strstr(plain, "\"key\"") && !strstr(plain, "grids"),
+                  "a new project's text has neither");
+  p->key_root = 9;
+  p->key_scale = daw_scale_find("Dorian");
+  p->key_lock = 1;
+  p->grid_roll = (DAW_GRIDSET){-2, 2, 1, 0};
+  char *t = text_of(p, NULL);
+  DAW_PROJECT *q = t ? parse(t, NULL, NULL, 0) : NULL;
+  DAW_TEST_ASSERT(
+      q && q->key_root == 9 && q->key_scale == p->key_scale && q->key_lock &&
+          q->grid_roll.fixed == -2 && q->grid_roll.triplet &&
+          !q->grid_roll.snap && q->grid_arrange.width == 2 &&
+          q->grid_arrange.snap,
+      "A Dorian, locked; the roll's grid fixed at 2 bars, triplets, "
+      "no snap");
+  char *t2 = q ? text_of(q, NULL) : NULL;
+  DAW_TEST_ASSERT(t2 && !strcmp(t, t2), "the same text back");
+  daw_project_free(q);
+  /* a grid that isn't one, a scale nobody knows: as new */
+  char *bad = t ? malloc(strlen(t) + 16) : NULL;
+  if (bad) {
+    strcpy(bad, t);
+    char *f = strstr(bad, "\"fixed\": -2");
+    char *k = strstr(bad, "Dorian");
+    if (f && k) {
+      memcpy(f, "\"fixed\": -3", 11);
+      memcpy(k, "Dorkan", 6);
+    }
+    q = parse(bad, NULL, NULL, 0);
+    DAW_TEST_ASSERT(q && q->grid_roll.fixed == 0 && q->key_scale == 0,
+                    "-3 bars: adaptive; an unknown scale: none");
+    daw_project_free(q);
+  }
+  free(bad);
+  free(t);
+  free(t2);
+  free(plain);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_view();
   test_automation();
   test_returns();
   test_inputs();

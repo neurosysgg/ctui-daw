@@ -337,10 +337,35 @@ static void transport(SCREEN *s, CTUI_COMPOSITOR *c, int cols) {
     daw_screen_put(s, c, 0, col, "↺", &s->warn);
     col += 2;
   }
-  snprintf(buf, sizeof buf, "%.2f BPM %u/4  %lld.%lld.%03lld", tr.bpm,
-           tr.beats_per_bar, (long long)bar, (long long)beat, (long long)rest);
+  /* the tempo, the meter (each dragged, wheeled or typed), the position,
+   * the song's key */
+  snprintf(buf, sizeof buf, "%.2f BPM", tr.bpm);
+  s->bpm_col = col;
+  s->bpm_w = ctui_utf8_width(buf);
+  daw_screen_put(s, c, 0, col, buf, s->td.on ? &s->accent : &s->text);
+  col += s->bpm_w + 1;
+  snprintf(buf, sizeof buf, "%u/%u", tr.beats_per_bar, tr.beat_unit);
+  s->meter_col = col;
+  s->meter_w = ctui_utf8_width(buf);
+  daw_screen_put(s, c, 0, col, buf, &s->text);
+  col += s->meter_w + 2;
+  snprintf(buf, sizeof buf, "%lld.%lld.%03lld", (long long)bar, (long long)beat,
+           (long long)rest);
   daw_screen_put(s, c, 0, col, buf, &s->text);
   col += ctui_utf8_width(buf) + 3;
+  if (s->p->key_scale > 0 && s->p->key_scale < DAW_SCALES) {
+    snprintf(buf, sizeof buf, "%s %s%s", daw_key_name(s->p->key_root),
+             daw_scales[s->p->key_scale].name, s->p->key_lock ? " ⚿" : "");
+  } else {
+    snprintf(buf, sizeof buf, "No key");
+  }
+  s->key_col = col;
+  s->key_w = ctui_utf8_width(buf);
+  daw_screen_put(s, c, 0, col, buf,
+                 s->p->key_lock    ? &s->accent
+                 : s->p->key_scale ? &s->text
+                                   : &s->dim);
+  col += s->key_w + 3;
   int rw = daw_screen_record_bar(s, c, col);
   col += rw ? rw + 1 : 0;
   if (s->keys_on) {
@@ -443,6 +468,7 @@ static void relayout(SCREEN *s, int rows, int cols) {
   } else {
     s->lo.n_panels = s->lo.n_slots = 0;
     s->lo.w = s->lo.h = 0;
+    s->lo.plus_col = -1;
   }
   if (s->focus_dev) {
     for (int i = 0; i < s->lo.n_slots; i++) {
@@ -648,22 +674,31 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                    : "shift+M keys on  space play  ctrl+B browser  Esc "
                      "arrangement  ? help";
   if (s->typing && s->typing_for != TYPE_VALUE) {
-    static const char *const ASK[] = {[TYPE_RANGE] = "Range (min .. max)",
-                                      [TYPE_PRESET] = "Preset name",
-                                      [TYPE_SAVE] = "Save the project in",
-                                      [TYPE_RENAME] = "Track name",
-                                      [TYPE_MIXER] = "Volume (dB)"};
+    static const char *const ASK[] = {
+        [TYPE_RANGE] = "Range (min .. max)", [TYPE_PRESET] = "Preset name",
+        [TYPE_SAVE] = "Save the project in", [TYPE_RENAME] = "Track name",
+        [TYPE_MIXER] = "Volume (dB)",        [TYPE_TEMPO] = "Tempo and meter",
+        [TYPE_TEMPO_AT] = "Tempo / meter"};
     const char *ask = ASK[s->typing_for];
     if (s->typing_for == TYPE_MIXER) {
       ask = s->mix_ctl >= DAW_SCREEN_MIX_SEND ? "Send (dB)"
             : s->mix_ctl == DAW_UI_MIXER_PAN  ? "Pan (-1 .. 1)"
                                               : ask;
     }
-    snprintf(prompt, sizeof prompt, "%s: %s▏  Enter %s  Esc cancel", ask,
-             s->text_in,
-             s->typing_for == TYPE_RANGE || s->typing_for == TYPE_MIXER ? "set"
-             : s->typing_for == TYPE_RENAME ? "rename"
-                                            : "save");
+    char at[64];
+    if (s->typing_for == TYPE_TEMPO_AT) {
+      int64_t bar, beat, rest;
+      daw_tempo_map_bbt(&s->p->tempo, s->tempo_at, &bar, &beat, &rest);
+      snprintf(at, sizeof at, "Tempo / meter from bar %lld", (long long)bar);
+      ask = at;
+    }
+    snprintf(
+        prompt, sizeof prompt, "%s: %s▏  Enter %s  Esc cancel", ask, s->text_in,
+        s->typing_for == TYPE_RANGE || s->typing_for == TYPE_MIXER ||
+                s->typing_for == TYPE_TEMPO || s->typing_for == TYPE_TEMPO_AT
+            ? "set"
+        : s->typing_for == TYPE_RENAME ? "rename"
+                                       : "save");
   }
   daw_screen_put_cut(s, c, rows - 1, 1, s->msg[0] ? s->msg : help, cols - 2,
                      s->msg[0] ? &s->warn
@@ -732,6 +767,9 @@ static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     }
   } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_MIXER) {
     daw_screen_mixer_typed(s);
+  } else if (k->type == CTUI_KEY_ENTER &&
+             (s->typing_for == TYPE_TEMPO || s->typing_for == TYPE_TEMPO_AT)) {
+    daw_screen_tempo_typed(s);
   } else if (k->type == CTUI_KEY_ENTER) {
     float v;
     DAW_DEVICE *d;
@@ -951,6 +989,8 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   s->loop[0] = s->loop[1] = 0;
   s->pane = PANE_ARRANGE;
   daw_arr_view_init(&s->view);
+  s->view.grid = p->grid_arrange; /* the views' grids, as saved */
+  s->roll.time.grid = p->grid_roll;
   s->sel_id = p->n_tracks ? p->tracks[0]->id : 0;
   daw_screen_route(s);
   return 1;
@@ -1270,6 +1310,9 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       daw_screen_play(s, !fine); /* shift: on from where it stopped */
     }
     return 1;
+  case 'T': /* the tempo and meter, typed */
+    daw_screen_tempo_prompt(s, -1);
+    return 1;
   case 'M':
     s->keys_on = !s->keys_on;
     if (!s->keys_on) {
@@ -1421,6 +1464,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (daw_screen_menu_mouse(s, m)) {
     return 1;
   }
+  if (s->td.on) {
+    return daw_screen_tempo_drag(s, m);
+  }
   if (s->mdrag.on) {
     return daw_screen_mod_drag(s, m, m->row - self->y, m->col - self->x);
   }
@@ -1449,11 +1495,16 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->ad.on = 0; /* its release never came: the edit ends here */
     daw_screen_done(s);
   }
-  if (m->action == CTUI_MOUSE_PRESS && (s->cd.on || s->sep_drag || s->nd.on)) {
-    s->cd.on = s->sep_drag = s->nd.on = 0; /* its release never came */
+  if (m->action == CTUI_MOUSE_PRESS &&
+      (s->cd.on || s->sep_drag || s->nd.on || s->vd.on)) {
+    /* its release never came */
+    s->cd.on = s->sep_drag = s->nd.on = s->vd.on = 0;
   }
   if (s->nd.on) {
     return daw_screen_roll_drag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->vd.on) {
+    return daw_screen_roll_vel_drag(s, m, m->row - self->y);
   }
   if (s->cv_mdrag) {
     return daw_screen_clip_mdrag(s, m, m->row - self->y, m->col - self->x);
@@ -1500,13 +1551,17 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (s->ex.on) {
     return 1; /* the export's keys only */
   }
+  if (s->picking) {
+    daw_screen_picker_mouse(s, m, self->h, self->w);
+    return 1;
+  }
   if (m->action == CTUI_MOUSE_PRESS) {
     s->typing = 0; /* a click anywhere ends a prompt (it named a target) */
   }
   int r = m->row - self->y, col = m->col - self->x;
   /* the browser: the wheel moves its cursor, a click picks an entry, a
    * second on it opens or loads it */
-  if (s->br_on && col < BROWSER_W) {
+  if (s->br_on && col < BROWSER_W && r >= 2) { /* under the transport */
     int n = daw_screen_browser_rows(self->h);
     if (m->action == CTUI_MOUSE_SCROLL_UP ||
         m->action == CTUI_MOUSE_SCROLL_DOWN) {
@@ -1561,6 +1616,10 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return daw_screen_roll_mouse(s, m, r, col);
   }
   const int acol = col;
+  if (r == 0 && daw_screen_transport_mouse(s, m, acol)) {
+    s->msg[0] = '\0';
+    return 1;
+  }
   int ar = r - s->area_row, ac = acol - s->area_col + s->scroll;
   int in_area = ar >= 0 && ar < s->area_h && acol >= s->area_col &&
                 acol < s->area_col + s->area_w;
@@ -1586,6 +1645,15 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->msg[0] = '\0';
     s->pane = PANE_DEVICES;
     daw_screen_menu_open(s, hit.index, m->row, m->col); /* a right click */
+    return 1;
+  }
+  if (m->action == CTUI_MOUSE_PRESS && m->button == 2 && in_area &&
+      s->detail == DETAIL_DEVICES) {
+    /* a panel's menu (a mixer's: the chain's), or the empty part's */
+    s->msg[0] = '\0';
+    s->pane = PANE_DEVICES;
+    daw_screen_device_menu(
+        s, hit.panel >= 0 ? s->lo.panel[hit.panel].dev : NULL, m->row, m->col);
     return 1;
   }
   if (m->action != CTUI_MOUSE_PRESS || m->button != 0) {
@@ -1624,6 +1692,18 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (in_area) {
     s->pane = PANE_DEVICES;
+    const long long now = daw_screen_now_ms();
+    if (hit.kind == DAW_UI_HIT_PLUS ||
+        (hit.kind == DAW_UI_HIT_NONE && s->click_slot == -7 &&
+         now - s->click_ms < DOUBLE_MS)) {
+      s->click_ms = 0;
+      daw_screen_add_menu(s, m->row, m->col); /* the +, a double click */
+      return 1;
+    }
+    if (hit.kind == DAW_UI_HIT_NONE) {
+      s->click_slot = -7;
+      s->click_ms = now;
+    }
   }
   if (hit.kind == DAW_UI_HIT_PANEL && hit.panel >= 0 &&
       s->lo.panel[hit.panel].dev && s->lo.panel[hit.panel].dev->type->plugin) {
@@ -1873,6 +1953,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   s.chain_h = -1;
   s.follow = 1;
   daw_arr_view_init(&s.view);
+  s.view.grid = s.p->grid_arrange;
+  s.roll.time.grid = s.p->grid_roll;
   daw_keys_init(&s.keys);
   s.keys_on = 1;
   s.help_n = daw_help_lines(s.help_lines, DAW_HELP_MAX);

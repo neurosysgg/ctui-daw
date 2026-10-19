@@ -410,6 +410,10 @@ static void context(HOST *h) {
       bar--; /* before the start: floor, not toward 0 */
     }
     x->barPositionMusic = (double)bar * x->timeSigNumerator;
+    if (t->beat_unit) { /* the engine's: the meter's own bar */
+      x->timeSigDenominator = (Steinberg_int32)t->beat_unit;
+      x->barPositionMusic = t->bar_beat;
+    }
   }
   if (t->playing) {
     x->state |= Steinberg_Vst_ProcessContext_StatesAndFlags_kPlaying;

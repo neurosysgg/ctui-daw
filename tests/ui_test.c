@@ -166,8 +166,13 @@ static void test_mixer(void) {
   daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 1, 0, 0);
   const DAW_UI_PANEL *m = &lo.panel[1];
   DAW_TEST_ASSERT(lo.n_panels == 2 && !m->dev && m->mixer == &t->chain.mixer &&
-                      m->col == lo.panel[0].w + 1 && lo.w == m->col + m->w,
-                  "the mixer after the devices");
+                      lo.plus_col == lo.panel[0].w + 1 &&
+                      m->col == lo.plus_col + DAW_UI_PLUS_W + 1 &&
+                      lo.w == m->col + m->w,
+                  "a + after the devices, then the mixer");
+  DAW_TEST_ASSERT(daw_ui_hit(&lo, 1, lo.plus_col + 1).kind == DAW_UI_HIT_PLUS &&
+                      daw_ui_hit(&lo, 1, m->col - 1).kind != DAW_UI_HIT_PLUS,
+                  "the + hit");
   DAW_TEST_ASSERT(lo.n_slots == 5 && lo.slot[3].h == 2 * DAW_UI_SLOT_H &&
                       lo.slot[4].h == DAW_UI_SLOT_H &&
                       daw_ui_slot_info(&lo, 3) ==

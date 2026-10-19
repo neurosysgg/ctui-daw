@@ -84,6 +84,81 @@ enum {
   DAW_SCREEN_ACT_FM_CLEAR,
   DAW_SCREEN_ACT_FM_BACK,
 };
+/* menus.c's (refinements round 2): the grid (arg: view * 64 + what),
+ * the tempo and the key, the Arrangement's clips, lanes and tracks, the
+ * piano roll's notes, the devices */
+enum {
+  DAW_SCREEN_ACT_GRID_WIDTH = 200, /* what: the width */
+  DAW_SCREEN_ACT_GRID_FIXED,       /* what: daw_arr_fixed's index */
+  DAW_SCREEN_ACT_GRID_TRIPLET,
+  DAW_SCREEN_ACT_GRID_SNAP,
+  DAW_SCREEN_ACT_TEMPO_TYPE,  /* the transport's prompt */
+  DAW_SCREEN_ACT_TEMPO_SCALE, /* arg: 2 doubled, -2 halved */
+  DAW_SCREEN_ACT_TEMPO_AT,    /* a change at the menu's bar: its prompt */
+  DAW_SCREEN_ACT_TEMPO_DROP,  /* arg: the segment */
+  DAW_SCREEN_ACT_LOOP_BAR,
+  DAW_SCREEN_ACT_LOOP_OFF,
+  DAW_SCREEN_ACT_KEY_ROOT,  /* arg: 0 .. 11 */
+  DAW_SCREEN_ACT_KEY_SCALE, /* arg: daw_scales' index */
+  DAW_SCREEN_ACT_KEY_LOCK,
+  DAW_SCREEN_ACT_KEY_FIT,
+  DAW_SCREEN_ACT_ARR = 240, /* arg: arranger.c's DAW_SCREEN_ARR_* */
+  DAW_SCREEN_ACT_ROLL,      /* arg: roll_view.c's DAW_SCREEN_ROLL_* */
+  DAW_SCREEN_ACT_DEV,       /* arg: DAW_SCREEN_DEV_* */
+  DAW_SCREEN_ACT_DEV_ADD,   /* arg: the picker's index */
+};
+/* what the Arrangement's menus do (daw_screen_arranger_act) */
+enum {
+  DAW_SCREEN_ARR_OPEN,
+  DAW_SCREEN_ARR_CUT,
+  DAW_SCREEN_ARR_COPY,
+  DAW_SCREEN_ARR_PASTE,
+  DAW_SCREEN_ARR_DUPLICATE,
+  DAW_SCREEN_ARR_SPLIT,
+  DAW_SCREEN_ARR_DELETE,
+  DAW_SCREEN_ARR_LOOP,
+  DAW_SCREEN_ARR_NEW_CLIP,
+  DAW_SCREEN_ARR_MIDI_TRACK,
+  DAW_SCREEN_ARR_AUDIO_TRACK,
+  DAW_SCREEN_ARR_RETURN,
+  DAW_SCREEN_ARR_GROUP,
+  DAW_SCREEN_ARR_DELETE_TRACKS,
+  DAW_SCREEN_ARR_RENAME,
+  DAW_SCREEN_ARR_ARM,
+  DAW_SCREEN_ARR_MUTE,
+  DAW_SCREEN_ARR_SOLO,
+  DAW_SCREEN_ARR_FOLD,
+  DAW_SCREEN_ARR_TAKES,
+  DAW_SCREEN_ARR_INPUT,
+  DAW_SCREEN_ARR_DEVICES,
+  DAW_SCREEN_ARR_BROWSE,
+};
+/* the piano roll's (daw_screen_roll_act) */
+enum {
+  DAW_SCREEN_ROLL_ADD,
+  DAW_SCREEN_ROLL_DELETE,
+  DAW_SCREEN_ROLL_DUPLICATE,
+  DAW_SCREEN_ROLL_QUANTIZE,
+  DAW_SCREEN_ROLL_ALL,
+  DAW_SCREEN_ROLL_NONE,
+  DAW_SCREEN_ROLL_UP, /* a semitone, or a degree locked */
+  DAW_SCREEN_ROLL_DOWN,
+  DAW_SCREEN_ROLL_OCT_UP,
+  DAW_SCREEN_ROLL_OCT_DOWN,
+  DAW_SCREEN_ROLL_DRAW,
+  DAW_SCREEN_ROLL_FIT,       /* out of key into it (the selected, else all) */
+  DAW_SCREEN_ROLL_VEL = 100, /* + the velocity in 1/8ths (1 .. 8) */
+};
+/* a device's (daw_screen_device_act) */
+enum {
+  DAW_SCREEN_DEV_BYPASS,
+  DAW_SCREEN_DEV_REMOVE,
+  DAW_SCREEN_DEV_GROUP,
+  DAW_SCREEN_DEV_PRESET,
+  DAW_SCREEN_DEV_EDIT,
+  DAW_SCREEN_DEV_CONFIGURE,
+  DAW_SCREEN_DEV_PICKER,
+};
 
 typedef struct {
   uint8_t pitch;
@@ -139,8 +214,11 @@ typedef struct {
     TYPE_PRESET,
     TYPE_SAVE,
     TYPE_RENAME,
-    TYPE_MIXER /* the Mixer's strip with the keys: its volume */
+    TYPE_MIXER,   /* the Mixer's strip with the keys: its volume */
+    TYPE_TEMPO,   /* the tempo and meter where the playhead is ("128 3/4") */
+    TYPE_TEMPO_AT /* a change from the bar at tempo_at */
   } typing_for;
+  int64_t tempo_at;
   char text_in[1024];
   /* MIDI learn ('l'): the focused knob takes the next controller */
   int learning;
@@ -233,8 +311,17 @@ typedef struct {
   DAW_UI_STEP step; /* step input's keys held (roll_view.c) */
   struct {
     int on, kind, note, moved, dp, row0;
+    int steps; /* dp as degrees of the key, locked */
     int64_t tick0, dt;
   } nd;
+  /* the roll's draw mode (b, Ableton's B: a press draws a note, a press
+   * on one takes it out); a velocity dragged in its row -- the note, where
+   * from (px or rows), its velocity then */
+  int roll_draw;
+  struct {
+    int on, note, px, y0;
+    float v0;
+  } vd;
   int64_t loop[2];
   /* where it is: the ruler's row, the lanes' first row and their rows,
    * the timeline's first column and width; the separator's row over the
@@ -304,7 +391,7 @@ typedef struct {
     uint32_t param;
     int row;
   } mfor;
-  CTUI_POPMENU_ITEM menu_items[24], menu_sub[3][64];
+  CTUI_POPMENU_ITEM menu_items[32], menu_sub[8][64];
   char menu_text[160][64];
   int n_menu_text;
   /* the LFO editor (lfo_view.c, the part's DETAIL_LFO): its device (by
@@ -338,6 +425,19 @@ typedef struct {
   struct {
     int on, panel, v, row, col, moved, slot;
   } mdrag;
+
+  /* the transport bar's tempo, meter and key (where drawn: a click's), a
+   * tempo dragged -- the segment's tick, where from, its BPM then; the
+   * menus' context -- the tick and view (0 the Arrangement, 1 the roll)
+   * a right click was on */
+  int bpm_col, bpm_w, meter_col, meter_w, key_col, key_w;
+  struct {
+    int on, moved, x0;
+    int64_t tick;
+    uint32_t bpm0;
+  } td;
+  int64_t menu_tick;
+  int menu_view;
 
   DAW_ENGINE_STATE st;
   char msg[640];
@@ -472,6 +572,18 @@ void daw_screen_route_next(SCREEN *s, int tap);
 void daw_screen_picker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 /* 'a': the effects; the instruments first on a track without one */
 void daw_screen_open_picker(SCREEN *s);
+/* type after device `after` in its chain (NULL: the track's end); an
+ * instrument at the head of the track's */
+void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
+                           int instrument, DAW_DEVICE *after);
+/* the devices' menus: a panel's (dev), or the empty part's (dev NULL) */
+void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col);
+void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act);
+/* the types to add, a menu at (row, col): at the track's end */
+void daw_screen_add_menu(SCREEN *s, int row, int col);
+/* the picker's box (a): the mouse */
+void daw_screen_picker_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                             int rows, int cols);
 /* whether t's name is the one a new track got ("3 MIDI"): what a device
  * loaded onto it renames */
 int daw_screen_default_name(const DAW_TRACK *t);
@@ -541,6 +653,47 @@ void daw_screen_fm_act(SCREEN *s, int act, int arg);
 void daw_screen_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 void daw_screen_picture_open(SCREEN *s, int panel, int pic);
 
+/* --- menus.c: the right-click menus (refinements round 2), the grid, the
+ * tempo and meter, the song's key ----------------------------------- */
+
+/* the grid's items for view (0 the Arrangement, 1 the roll) into sub
+ * (64 room): how many */
+int daw_screen_grid_items(SCREEN *s, int view, CTUI_POPMENU_ITEM *sub);
+/* the key's items (its root and scale as submenus, lock, fit) into sub;
+ * how many */
+int daw_screen_key_items(SCREEN *s, CTUI_POPMENU_ITEM *sub, int fit);
+/* view's grid set (ctrl+1 narrower, ctrl+2 wider, ctrl+3 triplets,
+ * ctrl+4 snap, ctrl+5 fixed <-> adaptive): 1 when k is one of those */
+int daw_screen_grid_key(SCREEN *s, int view, const CTUI_KEYPRESS_EVENT_DATA *k);
+DAW_ARR_GRIDSET *daw_screen_gridset(SCREEN *s, int view);
+/* whether a drag lands on the grid (snap on, alt the other way) */
+int daw_screen_snaps(SCREEN *s, int view, unsigned mods);
+/* the tempo segment from tick (one made there if none starts there) set
+ * to bpm (thousandths; 0 kept) and the meter (beats 0: kept), an undo
+ * step (merged while merge is the same, 0 none); 0 if nothing changed */
+int daw_screen_tempo_set(SCREEN *s, int64_t tick, uint32_t bpm_milli,
+                         uint32_t beats, uint32_t unit, uint64_t merge);
+/* the tempo / meter prompt (T, a click on the transport's tempo): where
+ * the playhead is, or from bar `at` (at >= 0) */
+void daw_screen_tempo_prompt(SCREEN *s, int64_t at);
+void daw_screen_tempo_typed(SCREEN *s);
+/* the transport bar's tempo, meter and key: a press, the wheel, a
+ * right click (1 if it took it); a tempo drag's moves and release */
+int daw_screen_transport_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                               int col);
+int daw_screen_tempo_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* the menus at the screen's (row, col): the ruler's at tick, the tempo's,
+ * the key's */
+void daw_screen_ruler_menu(SCREEN *s, int64_t tick, int row, int col);
+void daw_screen_tempo_menu(SCREEN *s, int row, int col);
+void daw_screen_key_menu(SCREEN *s, int row, int col);
+/* a menu item of these: 1 if it was one */
+int daw_screen_menus_do(SCREEN *s, const CTUI_POPMENU_ITEM *it);
+/* the menu opened with n of s->menu_items at (row, col) */
+void daw_screen_menu_show(SCREEN *s, int n, int row, int col);
+/* a label kept while the menu is open (printf) */
+const char *daw_screen_menu_text(SCREEN *s, const char *fmt, ...);
+
 /* --- mod_view.c: a device's modulation matrix, the knobs' menu ---------- */
 /* the sources' views and the matrix's headings; a matrix row's part */
 void daw_screen_mod_views(SCREEN *s, CTUI_COMPOSITOR *c);
@@ -583,6 +736,11 @@ void daw_screen_mix(unsigned char out[3], const unsigned char a[3],
                     const unsigned char b[3], int pct_b);
 const unsigned char *daw_screen_track_rgb(int i);
 int daw_screen_track_ansi(int i);
+/* the lines a view's lanes draw (2 a bar, 1 the grid's), and the
+ * grid's style */
+void daw_screen_grid_lines(SCREEN *s, const DAW_ARR_VIEW *v, DAW_ARR_GRID g,
+                           int cols, uint8_t *lines);
+CTUI_CELL daw_screen_fine_line(const SCREEN *s);
 /* after an edit of the clips: the song again (the loop kept) */
 void daw_screen_clips_changed(SCREEN *s);
 /* a warp marker dragged in the clip view: the mouse's while it lasts */
@@ -600,6 +758,24 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
  * rows: 1 taken; a clip's drag going on: its motion and its release */
 int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                               int col);
+/* the tracks selected (first..last), the lane at the screen's row r (-1
+ * none) */
+void daw_screen_arr_range(const SCREEN *s, int *first, int *last);
+int daw_screen_arr_lane_at(const SCREEN *s, int r);
+/* --- arr_menu.c: the Arrangement's menus ---------------------------------- */
+/* the "+ MIDI  + Audio  + Return" row after the last lane; a press on it
+ * (1 if it was on the row) */
+void daw_screen_arranger_plus(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_arranger_plus_click(SCREEN *s, int r, int col);
+/* a right click's: the menu of what's under it, selecting it first */
+void daw_screen_arranger_menu(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                              int col);
+/* the selected track's menu (a header's right click: the Mixer's strips
+ * too), the menu inserting tracks (an empty part's) */
+void daw_screen_track_menu(SCREEN *s, int row, int col);
+void daw_screen_tracks_menu(SCREEN *s, int row, int col);
+/* one of the Arrangement's menu actions (DAW_SCREEN_ARR_*) */
+void daw_screen_arranger_act(SCREEN *s, int act);
 int daw_screen_arranger_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                              int col);
 /* the clip under the cursor on the selected track, NULL none */
@@ -631,6 +807,9 @@ void daw_screen_step_note(SCREEN *s, int on, uint8_t pitch, float velocity);
  * drag going on */
 int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col);
+/* one of the roll's menu actions (DAW_SCREEN_ROLL_*) */
+void daw_screen_roll_act(SCREEN *s, int act);
+int daw_screen_roll_vel_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r);
 int daw_screen_roll_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                          int col);
 

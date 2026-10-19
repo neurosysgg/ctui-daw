@@ -101,15 +101,19 @@ or offline, and a command line:
   (or a click there) starts it again from the state it last gave.
 - **The Arrangement** (`src/ui/arrange.c`, `src/ui/screen/arranger.c`),
   Ableton's: the tracks down (headers with meters, mute / solo, groups
-  folding), time across (a ruler in bars and beats, an adaptive grid
-  from 1/32 to 64 bars), clips on the lanes in their track's colour,
+  folding), time across (a ruler in bars and beats, a grid --
+  adaptive, narrowest to widest, or fixed from 8 bars to 1/32, triplets
+  (1/3 .. 1/48), snapping or not; the roll has its own -- its lines
+  drawn), clips on the lanes in their track's colour,
   their notes drawn as dots, the playhead (followed), the cursor (the
   insert marker: play starts there), the loop; the selected track's
   devices under it. Clips move (onto other tracks too), trim from
   either edge (a window on their notes: trimmed notes come back),
   split, duplicate, appear and go; what a clip lands on is cut back,
   split or replaced, never overlapped. Tracks are added, grouped,
-  renamed, deleted; every edit an undo step.
+  renamed, deleted; every edit an undo step. Right-click menus on
+  clips, lanes, headers, the ruler, the devices and the roll's notes;
+  double clicks make clips and tracks, "+" adds tracks and devices.
 - **Audio clips** (`src/engine/clips.c`, `src/import/audio_clip.c`,
   `src/ui/screen/clip_view.c`), Ableton's with warping off: audio tracks
   (ctrl+T; ctrl+shift+T a MIDI one) hold clips of a sample that play at
@@ -340,8 +344,14 @@ or offline, and a command line:
   model (stable ids, linear / log / list scales, a knob's 0..1, text
   both ways, groups and short names for the panel); devices glide their
   own parameters; MIDI controllers map to parameters (IMidiMapping).
-- **Time**: a tempo map (steps, a meter per segment) over the same
-  exact rationals.
+- **Time**: a tempo map (steps, a meter per segment: 3/4, 6/8, 7/16 --
+  the metronome counting the meter's beats) over the same exact
+  rationals; the tempo dragged, wheeled or typed on the transport, a
+  change from any bar (the ruler's menu), every one an undo step.
+- **The song's key** (`src/engine/scale.c`, Ableton 12's): a root and
+  a scale (15 of them); the piano roll shades what's out of it and,
+  locked, keeps the cursor, moves (by degrees) and new notes in it;
+  notes fitted to it.
 - **The offline render** (`src/engine/render.h`): start to end plus a
   tail, faster than realtime (two minutes of the fixture in 38 ms).
 - **The realtime engine** (`src/engine/engine.h`): a song (plan + score)
@@ -444,11 +454,29 @@ Del deletes it, ctrl+L loops it; ctrl+T a new audio track, ctrl+shift+T
 a MIDI one, ctrl+G groups the
 tracks selected, Enter folds a group, ctrl+R renames, ctrl+Del deletes;
 `-` `=` zoom, alt+`-` / alt+`=` the lanes' height, ctrl+F follows the
-playhead. The mouse: drag a clip (alt: off the grid) or its edges,
-click the ruler to put the playhead there, shift+click a range of
-tracks, ▾ folds, the wheel scrolls (shift: along, ctrl: zoom), the line
-over the devices drags. `a` on an empty track offers an instrument,
-and the browser loads onto it.
+playhead; ctrl+1 / ctrl+2 the grid narrower / wider, ctrl+3 triplets,
+ctrl+4 snapping, ctrl+5 fixed / adaptive (Ableton's; the roll's its
+own). The mouse: drag a clip (alt: the grid's snapping the other way)
+or its edges, click the ruler to put the playhead there, shift+click a
+range of tracks, ▾ folds, the wheel scrolls (shift: along, ctrl: zoom),
+the line over the devices drags. A right click opens what's under it:
+a clip's menu (open, cut, copy, paste, duplicate, split there, delete,
+loop), an empty lane's (a MIDI clip there, paste, an audio file, new
+tracks), a header's (new tracks, rename, group, delete, arm, mute,
+solo, fold, take lanes, input, a device added), the ruler's (loop the
+bar, a tempo / meter change from it, the grid); each has the grid's
+submenu. A double click on an empty lane makes a MIDI clip there (an
+audio track's opens the browser), below the lanes a MIDI track, on a
+name renames it; the "+ MIDI + Audio + Return" row after the lanes adds
+one. `a` on an empty track offers an instrument, and the browser loads
+onto it.
+
+The transport: a click on the tempo types it with the meter ("128",
+"6/8", "97.5 3/4"; T too), a drag across it moves it a BPM a column
+(shift: a tenth), the wheel a BPM; the wheel on the meter its beats, a
+click types it; a right click doubles / halves it or makes a change
+from the cursor's bar (the ruler shows them, ♩). A click on the key
+picks the song's root and scale and locks the piano roll to it.
 
 The Mixer (Tab): a strip per track in the Arrangement's order (a
 folded group's tracks left out), the master's at the right -- the
@@ -519,7 +547,15 @@ ctrl+D duplicates, ctrl+U quantizes, Del deletes, Esc deselects and
 then goes back to the Arrangement. The mouse: drag a note (alt: off
 the grid), its first column trims it, its last resizes it, shift+click
 adds to the selection, a double click makes or deletes one, the
-keyboard plays, the wheel scrolls (shift: along, ctrl: zoom).
+keyboard plays, the wheel scrolls (shift: along, ctrl: zoom). b (or
+the menu) is draw mode (Ableton's B, ✎ in the corner): a press draws a
+note, dragged longer, a press on one takes it out. A drag in the
+velocities' row sets a note's velocity (the selection's with it). A
+right click: add, delete, duplicate, transpose, velocity, quantize,
+select, draw mode, the key, the grid (also a click on its name). With
+the song's key set the rows out of it are dark and its notes' keys
+dotted; locked, up / down and shift+up / down move by degrees of it,
+new notes land in it.
 
 The screen, in kitty (its key releases end held notes; other
 terminals get 300 ms notes): the keys play notes Ableton's way, by
@@ -588,7 +624,8 @@ and libopusfile (the decoders), and libpipewire.
 
 ```
 src/engine/   the engine: headless, no I/O, no ctui (make boundary)
-  tempo.c       ticks <-> frames, exact; the tempo map
+  tempo.c       ticks <-> frames, exact; the tempo map, meters
+  scale.c       keys and scales (the song's key)
   model.c       the project as edited (the UI side's)
   edit.c        undo: commands of reversible steps
   device.h      the device ABI (instruments, effects; racks)
@@ -640,8 +677,9 @@ src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
 src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               (the computer keyboard), layout.c (a chain's panels and
               knobs), arrange.c (the Arrangement: the view, lanes, grid,
-              ruler, hits, the clips' and tracks' edits), roll.c (the
-              piano roll: its view, hits, the notes' edits), mapping.c,
+              ruler, hits, the clips' and tracks' edits, a typed tempo),
+              roll.c (the piano roll: its view, hits, the notes' edits,
+              in a key too), mapping.c,
               paramlist.c (a plugin's parameters as a list), browser.c,
               help.c, inputs.c (the driver's patch from the
               tracks, the input picker's choices), record.c (a take's
@@ -649,7 +687,9 @@ src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               its take lanes, step input), fmedit.c (FM's view: the
               algorithms drawn, envelopes' corners, partials)
 src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
-              the mouse handed out, undo, saving), arranger.c,
+              the mouse handed out, undo, saving), menus.c (the grid's,
+              tempo's and key's menus, the transport's mouse),
+              arranger.c, arr_menu.c (the Arrangement's menus),
               roll_view.c, clip_view.c, chain_view.c, browser_view.c,
               input_view.c (the inputs: the header row, the picker),
               record_view.c (the record button, takes placed),

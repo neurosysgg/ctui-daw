@@ -341,8 +341,10 @@ void daw_ui_layout(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int knob_rows,
   lo->n_panels = lo->n_slots = 0;
   knob_rows = knob_rows < 1 ? 1 : knob_rows;
   lo->w = chain(lo, c, 0, 0, 0, knob_rows, shown, user, &lo->h);
+  lo->plus_col = -1;
   if (with_mixer) {
-    int col = lo->w ? lo->w + 1 : 0;
+    lo->plus_col = lo->w ? lo->w + 1 : 0;
+    int col = lo->plus_col + DAW_UI_PLUS_W + 1;
     mixer(lo, &c->mixer, 0, col, 0, knob_rows, send_lo, send_hi);
     lo->w = col + lo->panel[lo->n_panels - 1].w;
     lo->h = lo->h > lo->panel[lo->n_panels - 1].h
@@ -400,6 +402,10 @@ static int inside(const DAW_UI_PANEL *p, int row, int col) {
 
 DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
   DAW_UI_HIT hit = {DAW_UI_HIT_NONE, -1, -1};
+  if (lo->plus_col >= 0 && col >= lo->plus_col &&
+      col < lo->plus_col + DAW_UI_PLUS_W && row >= 0 && row < lo->h) {
+    return (DAW_UI_HIT){DAW_UI_HIT_PLUS, -1, -1};
+  }
   for (int i = 0; i < lo->n_slots; i++) {
     const DAW_UI_SLOT *s = &lo->slot[i];
     if (row >= s->row && row < s->row + s->h && col >= s->col &&

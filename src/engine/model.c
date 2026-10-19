@@ -119,6 +119,7 @@ DAW_PROJECT *daw_project_new(uint32_t rate) {
     return NULL;
   }
   chain_init(&p->master, "Master");
+  p->grid_arrange = p->grid_roll = (DAW_GRIDSET){0, 2, 0, 1};
   return p;
 }
 

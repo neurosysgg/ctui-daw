@@ -32,14 +32,38 @@ algorithm as boxes and lines, an operator (or the filter's / pitch
 envelope) picked in it, its envelope dragged by its corners, its 64
 partials painted.
 
+## State, refinements round 2 (session 30 = ctui-wm session 240)
+
+**Built, not committed**: right-click menus and double clicks across
+the Arrangement, the Mixer, the devices and the roll, "+" for tracks
+and devices; the grid per view (adaptive widths or fixed, triplets,
+snap: ctrl+1 .. 5, drawn); the tempo and meter editable (the
+transport, changes from a bar on the ruler), meters with a
+denominator; the song's key and the roll locked to it, draw mode, a
+velocity drag (HISTORY.md "Session 30").
+
 ## Next
 
-Refinements, round 2 (the user's asks, session 30): mouse actions and
-right-click menus, grids with snap, the tempo and meter editable, the
-piano roll's key lock. Then d9's calls: what comes after the FM synth
-(ctui-wm's notes/daw.md).
+The user tries round 2; committed. Then tempo automation (the user's
+"later": a lane for the tempo, ramps), and d9's calls: what comes after
+the FM synth (ctui-wm's notes/daw.md).
 
 ## Open
+
+- Round 2 (refinements): the tempo is steps (no ramps, no automation
+  lane yet: the user's next); the transport's tempo is the playhead's
+  segment's; a meter changed before a later change leaves that one
+  where it was (a short bar before it); an unwarped audio clip keeps
+  its length in ticks at a new tempo (its sound at its own speed: cut
+  or silence after); a tempo drag installs the song again each column;
+  no tap tempo. The grid: not an undo step; bars aren't tripled; the
+  lanes draw its lines only two columns apart and more. The key:
+  project-wide (Ableton 12 has a clip's too), no fold to the scale, notes
+  played (step input, recording) aren't moved into it. The mouse: still
+  no rubber band (roll, Arrangement) or time selection, no drag on an
+  empty lane making a clip, devices not reordered by dragging, no clip
+  names or colours, a take lane has no menu; draw mode draws at the
+  keyboard's velocity.
 
 - FM (d8's leftovers so far): the operators' tables read in scalar code
   (~4 % of a core at 16 voices; vector lanes across voices would cut
@@ -377,14 +401,12 @@ piano roll's key lock. Then d9's calls: what comes after the FM synth
   take them live.
 
 - The piano roll (d3c's leftovers): no rubber band (shift+click adds
-  one at a time, ctrl+A all), no draw mode (Ableton's B: a drag drawing
-  notes), no velocity drag in its row (ctrl+up / down steps it), no CC /
-  pitch-bend lanes (with automation, d5), no fold to the keys in use or
-  scale highlighting, one clip at a time, no step input from the
-  keyboard or MIDI (recording is d4), no copy / paste of notes (the
-  clips' clipboard only), the clip's length not set from it (its end
-  trims in the Arrangement); a pitch a row, so an octave and a bit in
-  view at the default height (the line over it drags taller).
+  one at a time, ctrl+A all), no CC / pitch-bend lanes (with
+  automation, d5), no fold to the keys in use (or to the song's scale),
+  one clip at a time, no copy / paste of notes (the clips' clipboard
+  only), the clip's length not set from it (its end trims in the
+  Arrangement); a pitch a row, so an octave and a bit in view at the
+  default height (the line over it drags taller).
 - Clip semantics (d3b): a note crossing its clip's end is cut there
   (Ableton's rule); trimmed notes stay in the clip, hidden (a start
   before 0 or past its length); a split partitions them. The `.utrk`

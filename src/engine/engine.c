@@ -535,7 +535,8 @@ static void count_in(DAW_ENGINE *e, uint32_t bars) {
   }
   DAW_TRANSPORT tr;
   daw_transport_at(&tr, &e->song->score->tempo, e->rate, e->pos, 0);
-  e->count_beat = (int64_t)llround(e->rate * 60.0 / tr.bpm);
+  e->count_beat = (int64_t)llround(e->rate * 60.0 / tr.bpm * 4.0 /
+                                   (tr.beat_unit ? tr.beat_unit : 4));
   e->count_bar = tr.beats_per_bar ? tr.beats_per_bar : 4;
   e->count_len = (int64_t)bars * e->count_bar * e->count_beat;
   e->count_at = 0;

@@ -250,7 +250,121 @@ static void test_grid(void) {
                       daw_arr_bar_ticks(p, 7000) == 3 * BEAT,
                   "bars across a segment: its start is a line, 3/4 bars "
                   "after it");
+  g = (DAW_ARR_GRID){2 * BEAT, 0};
+  DAW_TEST_ASSERT(daw_arr_snap(p, g, 8 * BEAT + 10, 1) == 9 * BEAT &&
+                      daw_arr_snap(p, g, 9 * BEAT + 10, -1) == 9 * BEAT &&
+                      daw_arr_snap(p, g, 10 * BEAT + 500, 0) == 11 * BEAT,
+                  "halves in 3/4: two beats, then one to the bar's line");
   daw_project_free(p);
+}
+
+static void test_grid_set(void) {
+  DAW_PROJECT *p = project();
+  DAW_ARR_VIEW v;
+  daw_arr_view_init(&v);
+  char name[32];
+  DAW_TEST_ASSERT(!v.grid.fixed && v.grid.width == 2 && v.grid.snap &&
+                      !v.grid.triplet &&
+                      daw_arr_grid_cols(v.grid.width) == DAW_ARR_GRID_COLS,
+                  "a view's grid: adaptive, medium, snapping");
+  v.grid.triplet = 1;
+  DAW_ARR_GRID g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(g.ticks == BEAT * 4 / 3 && !strcmp(name, "1/3"),
+                  "triplets, a beat four columns: a quarter triplet's under "
+                  "three, a half's (\"%s\")",
+                  name);
+  v.zoom = 30;
+  g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(g.ticks == BEAT / 6 && !strcmp(name, "1/24"),
+                  "zoomed in: a 16th triplet (\"%s\")", name);
+  v.zoom = BEAT / 4;
+  v.grid.triplet = 0;
+  daw_arr_grid_narrow(&v.grid, -1);
+  g = daw_arr_grid(p, &v);
+  DAW_TEST_ASSERT(v.grid.width == 1 && g.ticks == BEAT / 2,
+                  "narrower: 8ths two columns apart");
+  daw_arr_grid_narrow(&v.grid, 1);
+  daw_arr_grid_narrow(&v.grid, 1);
+  daw_arr_grid_narrow(&v.grid, 1);
+  daw_arr_grid_narrow(&v.grid, 1);
+  g = daw_arr_grid(p, &v);
+  DAW_TEST_ASSERT(v.grid.width == DAW_ARR_WIDTHS - 1 && g.bars == 1 &&
+                      !strcmp(daw_arr_width_name(v.grid.width), "Widest"),
+                  "widest: 12 columns at least, a bar");
+
+  v.grid.fixed = 16;
+  v.zoom = BAR; /* fixed: whatever the zoom */
+  g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(g.ticks == BEAT / 4 && !strcmp(name, "1/16"), "fixed 1/16");
+  v.grid.triplet = 1;
+  g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(g.ticks == BEAT / 6 && !strcmp(name, "1/24"),
+                  "fixed 1/16, triplets: 1/24");
+  v.grid.triplet = 0;
+  v.grid.fixed = 2;
+  g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(g.ticks == 2 * BEAT && !strcmp(name, "1/2"), "fixed 1/2");
+  v.grid.triplet = 1;
+  g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(!strcmp(name, "1/3"), "a half's triplet is Ableton's 1/3");
+  v.grid.triplet = 0;
+  daw_arr_grid_narrow(&v.grid, -1);
+  DAW_TEST_ASSERT(v.grid.fixed == 4, "narrower from 1/2: 1/4");
+  v.grid.fixed = -1;
+  daw_arr_grid_narrow(&v.grid, 1);
+  daw_arr_grid_narrow(&v.grid, 1);
+  daw_arr_grid_narrow(&v.grid, 1);
+  daw_arr_grid_narrow(&v.grid, 1);
+  g = daw_arr_grid(p, &v);
+  daw_arr_grid_name(g, name, sizeof name);
+  DAW_TEST_ASSERT(v.grid.fixed == -8 && g.bars == 8 && g.ticks == 8 * BAR &&
+                      !strcmp(name, "8 Bars") &&
+                      daw_arr_grid_len(p, g, 0) == 8 * BAR,
+                  "wider from a bar: 2, 4, 8 bars, no further");
+
+  /* the lines: a beat four columns, 8ths fixed */
+  daw_arr_view_init(&v);
+  v.grid.fixed = 8;
+  g = daw_arr_grid(p, &v);
+  uint8_t lines[40];
+  daw_arr_grid_lines(p, &v, g, 40, lines);
+  DAW_TEST_ASSERT(lines[0] == 2 && lines[1] == 0 && lines[2] == 1 &&
+                      lines[4] == 1 && lines[16] == 2 && lines[18] == 1,
+                  "bars 2, 8ths 1, between 0");
+  v.left = BEAT / 8; /* a line inside a column still marks it */
+  daw_arr_grid_lines(p, &v, g, 40, lines);
+  DAW_TEST_ASSERT(lines[0] == 0 && lines[1] == 1 && lines[15] == 2,
+                  "lines inside a column mark it");
+  daw_project_free(p);
+}
+
+static void test_tempo_parse(void) {
+  uint32_t bpm = 0, b = 0, u = 0;
+  DAW_TEST_ASSERT(
+      daw_arr_tempo_parse("128", &bpm, &b, &u) == 1 && bpm == 128000, "128");
+  DAW_TEST_ASSERT(daw_arr_tempo_parse(" 6/8 ", &bpm, &b, &u) == 2 && b == 6 &&
+                      u == 8,
+                  "6/8");
+  DAW_TEST_ASSERT(daw_arr_tempo_parse("3/4 97.5", &bpm, &b, &u) == 3 &&
+                      bpm == 97500 && b == 3 && u == 4,
+                  "a meter and a tempo, either order");
+  DAW_TEST_ASSERT(daw_arr_tempo_parse("140bpm, 7/16", &bpm, &b, &u) == 3 &&
+                      bpm == 140000 && b == 7 && u == 16,
+                  "\"bpm\" and a comma");
+  DAW_TEST_ASSERT(!daw_arr_tempo_parse("19", &bpm, &b, &u) &&
+                      !daw_arr_tempo_parse("1000", &bpm, &b, &u) &&
+                      !daw_arr_tempo_parse("3/5", &bpm, &b, &u) &&
+                      !daw_arr_tempo_parse("2.5/4", &bpm, &b, &u) &&
+                      !daw_arr_tempo_parse("120 130", &bpm, &b, &u) &&
+                      !daw_arr_tempo_parse("fast", &bpm, &b, &u) &&
+                      !daw_arr_tempo_parse("", &bpm, &b, &u),
+                  "no tempo past 20 .. 999, no 3/5, no two tempos, no words");
 }
 
 static void test_ruler(void) {
@@ -942,6 +1056,8 @@ int main(void) {
   test_view();
   test_lanes();
   test_grid();
+  test_grid_set();
+  test_tempo_parse();
   test_ruler();
   test_hit();
   test_clips();

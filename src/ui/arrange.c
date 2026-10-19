@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "engine/clips.h"
 
@@ -13,6 +14,7 @@ void daw_arr_view_init(DAW_ARR_VIEW *v) {
   v->left = 0;
   v->top = 0;
   v->lane_h = 2;
+  v->grid = (DAW_ARR_GRIDSET){.fixed = 0, .width = 2, .triplet = 0, .snap = 1};
 }
 
 int64_t daw_arr_col_tick(const DAW_ARR_VIEW *v, int col) {
@@ -158,17 +160,66 @@ int daw_arr_step_track(const DAW_PROJECT *p, int i, int dir) {
 /* --- the grid ------------------------------------------------------------ */
 
 int64_t daw_arr_bar_ticks(const DAW_PROJECT *p, int64_t tick) {
-  const DAW_TEMPO_SEG *s = daw_tempo_map_at(&p->tempo, tick);
-  return (int64_t)s->beats_per_bar * DAW_PPQN;
+  return daw_tempo_seg_bar(daw_tempo_map_at(&p->tempo, tick));
+}
+
+const int daw_arr_fixed[DAW_ARR_FIXED_N] = {-8, -4, -2, -1, 2, 4, 8, 16, 32};
+
+int daw_arr_grid_cols(int width) {
+  static const int COLS[DAW_ARR_WIDTHS] = {1, 2, DAW_ARR_GRID_COLS, 6, 12};
+  width =
+      width < 0 ? 0 : (width >= DAW_ARR_WIDTHS ? DAW_ARR_WIDTHS - 1 : width);
+  return COLS[width];
+}
+
+const char *daw_arr_width_name(int width) {
+  static const char *const NAME[DAW_ARR_WIDTHS] = {"Narrowest", "Narrow",
+                                                   "Medium", "Wide", "Widest"};
+  width =
+      width < 0 ? 0 : (width >= DAW_ARR_WIDTHS ? DAW_ARR_WIDTHS - 1 : width);
+  return NAME[width];
+}
+
+void daw_arr_grid_narrow(DAW_ARR_GRIDSET *g, int dir) {
+  if (!g->fixed) {
+    g->width += dir < 0 ? -1 : 1;
+    g->width = g->width < 0                 ? 0
+               : g->width >= DAW_ARR_WIDTHS ? DAW_ARR_WIDTHS - 1
+                                            : g->width;
+    return;
+  }
+  int i = 0;
+  while (i < DAW_ARR_FIXED_N - 1 && daw_arr_fixed[i] != g->fixed) {
+    i++;
+  }
+  /* narrower: finer, on in the list */
+  i += dir < 0 ? 1 : -1;
+  i = i < 0 ? 0 : (i >= DAW_ARR_FIXED_N ? DAW_ARR_FIXED_N - 1 : i);
+  g->fixed = daw_arr_fixed[i];
 }
 
 DAW_ARR_GRID daw_arr_grid(const DAW_PROJECT *p, const DAW_ARR_VIEW *v) {
+  const DAW_ARR_GRIDSET *gs = &v->grid;
+  const int64_t whole = DAW_PPQN * 4;
+  if (gs->fixed > 0) {
+    const int64_t t = whole / gs->fixed;
+    return (DAW_ARR_GRID){gs->triplet ? t * 2 / 3 : t, 0};
+  }
+  if (gs->fixed < 0) {
+    return (DAW_ARR_GRID){daw_arr_bar_ticks(p, v->left) * -gs->fixed,
+                          -gs->fixed};
+  }
   static const int64_t SUB[] = {DAW_PPQN / 8, DAW_PPQN / 4, DAW_PPQN / 2,
                                 DAW_PPQN};
-  const int64_t need = (int64_t)DAW_ARR_GRID_COLS * v->zoom;
-  for (size_t i = 0; i < sizeof SUB / sizeof *SUB; i++) {
-    if (SUB[i] >= need) {
-      return (DAW_ARR_GRID){SUB[i], 0};
+  static const int64_t TRI[] = {DAW_PPQN / 12, DAW_PPQN / 6, DAW_PPQN / 3,
+                                DAW_PPQN * 2 / 3, DAW_PPQN * 4 / 3};
+  const int64_t *sub = gs->triplet ? TRI : SUB;
+  const size_t n =
+      gs->triplet ? sizeof TRI / sizeof *TRI : sizeof SUB / sizeof *SUB;
+  const int64_t need = (int64_t)daw_arr_grid_cols(gs->width) * v->zoom;
+  for (size_t i = 0; i < n; i++) {
+    if (sub[i] >= need) {
+      return (DAW_ARR_GRID){sub[i], 0};
     }
   }
   const int64_t bar = daw_arr_bar_ticks(p, v->left);
@@ -182,9 +233,15 @@ DAW_ARR_GRID daw_arr_grid(const DAW_PROJECT *p, const DAW_ARR_VIEW *v) {
 void daw_arr_grid_name(DAW_ARR_GRID g, char *buf, size_t len) {
   if (g.bars) {
     snprintf(buf, len, "%d Bar%s", g.bars, g.bars > 1 ? "s" : "");
-  } else {
+  } else if (g.ticks > 0 && (DAW_PPQN * 4) % g.ticks == 0) {
     snprintf(buf, len, "1/%lld", (long long)(DAW_PPQN * 4 / g.ticks));
+  } else {
+    snprintf(buf, len, "%lld ticks", (long long)g.ticks);
   }
+}
+
+int64_t daw_arr_grid_len(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick) {
+  return g.bars ? (int64_t)g.bars * daw_arr_bar_ticks(p, tick) : g.ticks;
 }
 
 int64_t daw_arr_snap(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
@@ -192,14 +249,21 @@ int64_t daw_arr_snap(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
   tick = tick < 0 ? 0 : tick;
   const DAW_TEMPO_MAP *m = &p->tempo;
   const DAW_TEMPO_SEG *s = daw_tempo_map_at(m, tick);
-  const int64_t unit =
-      g.bars ? (int64_t)g.bars * s->beats_per_bar * DAW_PPQN : g.ticks;
-  if (unit <= 0) {
+  const int64_t bar = daw_tempo_seg_bar(s);
+  const int64_t unit = g.bars ? (int64_t)g.bars * bar : g.ticks;
+  if (unit <= 0 || bar <= 0) {
     return tick;
   }
-  const int64_t base = tick < s->tick ? 0 : s->tick;
+  int64_t base = tick < s->tick ? 0 : s->tick;
+  int64_t limit = INT64_MAX;
+  if (unit < bar) {
+    /* a step inside a bar: they start again at each bar's line */
+    base += (tick - base) / bar * bar;
+    limit = base + bar;
+  }
   const int64_t lo = base + (tick - base) / unit * unit;
   int64_t hi = lo + unit;
+  hi = hi > limit ? limit : hi;
   if (s + 1 < m->segs + m->n && hi > s[1].tick) {
     hi = s[1].tick; /* a segment starts a bar: a line */
   }
@@ -218,6 +282,71 @@ int64_t daw_arr_step(const DAW_PROJECT *p, DAW_ARR_GRID g, int64_t tick,
     return tick <= 0 ? 0 : daw_arr_snap(p, g, tick - 1, -1);
   }
   return daw_arr_snap(p, g, tick + 1, 1);
+}
+
+void daw_arr_grid_lines(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
+                        DAW_ARR_GRID g, int cols, uint8_t *lines) {
+  const DAW_ARR_GRID bar = {daw_arr_bar_ticks(p, v->left), 1};
+  for (int c = 0; c < cols; c++) {
+    const int64_t a = daw_arr_col_tick(v, c), b = a + v->zoom;
+    lines[c] = 0;
+    if (b <= 0) {
+      continue;
+    }
+    if (daw_arr_snap(p, bar, a, 1) < b) {
+      lines[c] = 2;
+    } else if (daw_arr_snap(p, g, a, 1) < b) {
+      lines[c] = 1;
+    }
+  }
+}
+
+int daw_arr_tempo_parse(const char *text, uint32_t *bpm_milli, uint32_t *beats,
+                        uint32_t *unit) {
+  int got = 0;
+  const char *q = text;
+  for (;;) {
+    while (*q == ' ' || *q == '\t' || *q == ',') {
+      q++;
+    }
+    if (!*q) {
+      return got;
+    }
+    char *end;
+    const double v = strtod(q, &end);
+    if (end == q) {
+      return 0;
+    }
+    if (*end == '/') {
+      char *e2;
+      const long d = strtol(end + 1, &e2, 10);
+      if (e2 == end + 1 || (got & 2) || v != (double)(long)v || v < 1 ||
+          v > 64 || d < 1 || !daw_tempo_meter_ok((uint32_t)v, (uint32_t)d)) {
+        return 0;
+      }
+      *beats = (uint32_t)v;
+      *unit = (uint32_t)d;
+      got |= 2;
+      q = e2;
+    } else {
+      if (got & 1) {
+        return 0;
+      }
+      const double m = v * 1000.0 + 0.5;
+      if (!(m >= DAW_ARR_BPM_MIN && m < DAW_ARR_BPM_MAX + 1)) {
+        return 0;
+      }
+      *bpm_milli = (uint32_t)m;
+      got |= 1;
+      q = end;
+      if (q[0] == 'b' || q[0] == 'B') { /* "128bpm" */
+        q += strncasecmp(q, "bpm", 3) == 0 ? 3 : 0;
+      }
+    }
+    if (*q && *q != ' ' && *q != '\t' && *q != ',') {
+      return 0;
+    }
+  }
 }
 
 static int digits(int64_t n) {
@@ -253,12 +382,14 @@ void daw_arr_ruler(const DAW_PROJECT *p, const DAW_ARR_VIEW *v, int cols,
     memset(lines, 0, (size_t)cols);
   }
   const int64_t every = label_every(p, v, cols);
-  const int dots = DAW_PPQN / v->zoom >= 3;
+  const int64_t beat_len =
+      daw_tempo_seg_beat(daw_tempo_map_at(&p->tempo, v->left));
+  const int dots = beat_len / v->zoom >= 3;
   const int64_t end = daw_arr_col_tick(v, cols);
   int free_from = 0; /* the first cell a label or dot may use */
   int is_bar;
   /* beat by beat while they're a column or more apart, else bar by bar */
-  const int by_bar = DAW_PPQN < v->zoom;
+  const int by_bar = beat_len < v->zoom;
   int64_t t = daw_tempo_map_beat(&p->tempo, v->left, &is_bar);
   for (int guard = 0; t < end && guard < 1 << 16; guard++) {
     const int col = daw_arr_tick_col(v, t);
@@ -283,7 +414,7 @@ void daw_arr_ruler(const DAW_PROJECT *p, const DAW_ARR_VIEW *v, int cols,
     if (by_bar) {
       /* on to the next bar's start: the segment's, or the next one's */
       const DAW_TEMPO_SEG *s = daw_tempo_map_at(&p->tempo, t);
-      const int64_t bar = (int64_t)s->beats_per_bar * DAW_PPQN;
+      const int64_t bar = daw_tempo_seg_bar(s);
       int64_t nt = s->tick + ((t - s->tick) / bar + 1) * bar;
       t = daw_tempo_map_beat(&p->tempo, nt, &is_bar);
       is_bar = 1;

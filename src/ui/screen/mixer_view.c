@@ -554,6 +554,16 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     }
     return 1;
   }
+  if (m->action == CTUI_MOUSE_PRESS && m->button == 2) {
+    /* a strip's track's menu (the Arrangement's header's), else tracks */
+    if (h.kind != DAW_MIX_HIT_NONE && h.track >= 0) {
+      pick(s, h.track);
+      daw_screen_track_menu(s, m->row, m->col);
+    } else {
+      daw_screen_tracks_menu(s, m->row, m->col);
+    }
+    return 1;
+  }
   if (m->action != CTUI_MOUSE_PRESS || m->button != 0 ||
       h.kind == DAW_MIX_HIT_NONE) {
     return m->action == CTUI_MOUSE_PRESS;

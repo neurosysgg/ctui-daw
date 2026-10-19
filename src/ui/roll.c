@@ -282,6 +282,64 @@ int daw_roll_move(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel, int64_t dt,
   return resolve(c, sel);
 }
 
+int daw_roll_move_key(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel,
+                      int64_t dt, int steps, int root, int scale) {
+  if (!steps) {
+    return daw_roll_move(h, c, sel, dt, 0);
+  }
+  if (!daw_roll_sel_fit(sel, c->n_notes) || !daw_roll_sel_count(sel)) {
+    return 0;
+  }
+  int64_t first = INT64_MAX;
+  for (size_t i = 0; i < c->n_notes; i++) {
+    if (sel->on[i]) {
+      first = c->notes[i].start < first ? c->notes[i].start : first;
+      if (daw_scale_step(root, scale, c->notes[i].pitch, steps) < 0) {
+        steps = 0; /* one would leave 0..127: the block stays */
+      }
+    }
+  }
+  const int64_t floor = first < 0 ? first : 0;
+  dt = first + dt < floor ? floor - first : dt;
+  if (!dt && !steps) {
+    return 0;
+  }
+  touch(h, c);
+  for (size_t i = 0; i < c->n_notes; i++) {
+    if (sel->on[i]) {
+      DAW_NOTE *n = &c->notes[i];
+      n->start += dt;
+      if (steps) {
+        n->pitch = (uint8_t)daw_scale_step(root, scale, n->pitch, steps);
+      }
+    }
+  }
+  return resolve(c, sel);
+}
+
+int daw_roll_fit_key(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel, int root,
+                     int scale) {
+  if (!daw_roll_sel_fit(sel, c->n_notes)) {
+    return 0;
+  }
+  int moved = 0;
+  for (size_t i = 0; i < c->n_notes; i++) {
+    const int p = c->notes[i].pitch;
+    if (sel->on[i] && !daw_scale_in(root, scale, p)) {
+      if (!moved) {
+        touch(h, c);
+      }
+      const int to = daw_scale_snap(root, scale, p, 0);
+      c->notes[i].pitch = (uint8_t)(to >= 0 ? to : p);
+      moved++;
+    }
+  }
+  if (moved) {
+    resolve(c, sel);
+  }
+  return moved;
+}
+
 int daw_roll_resize(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel, int64_t d,
                     int64_t min) {
   min = min < 1 ? 1 : min;

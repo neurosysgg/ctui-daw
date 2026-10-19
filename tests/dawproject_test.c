@@ -331,6 +331,38 @@ static const char *DAWVERT =
     "contentTime=\"0.6\"/></Warps></Lanes></Clip></Clips></Clip></Clips>"
     "</Lanes></Lanes></Arrangement></Project>";
 
+static void test_meter(void) {
+  static const char *DOC =
+      "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/>"
+      "<TimeSignature numerator=\"6\" denominator=\"8\"/></Transport>"
+      "<Structure/><Arrangement><Lanes timeUnit=\"beats\"/>"
+      "<TimeSignatureAutomation><TimeSignaturePoint time=\"6\" "
+      "numerator=\"7\" denominator=\"3\"/></TimeSignatureAutomation>"
+      "</Arrangement></Project>";
+  char err[256], *report = NULL;
+  DAW_PROJECT *p = daw_dawproject_parse(DOC, strlen(DOC), RATE, &FAKE, &report,
+                                        err, sizeof err);
+  DAW_TEST_ASSERT(p && p->tempo.n == 2 && p->tempo.segs[0].beats_per_bar == 6 &&
+                      p->tempo.segs[0].beat_unit == 8 &&
+                      p->tempo.segs[1].beat_unit == 4,
+                  "6/8 kept; 7/3 isn't a meter: a bar of its quarters");
+  free(report);
+  daw_project_free(p);
+  /* the fuzzer's: a numerator past any unsigned (UB under SAN=1 once) */
+  static const char *HUGE =
+      "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/>"
+      "<TimeSignature numerator=\"6.66667e62\" denominator=\"1e40\"/>"
+      "</Transport><Structure/></Project>";
+  report = NULL;
+  p = daw_dawproject_parse(HUGE, strlen(HUGE), RATE, &FAKE, &report, err,
+                           sizeof err);
+  DAW_TEST_ASSERT(p && p->tempo.segs[0].beats_per_bar == 4 &&
+                      p->tempo.segs[0].beat_unit == 4,
+                  "a signature out of every range: 4/4");
+  free(report);
+  daw_project_free(p);
+}
+
 static void test_dawvert(void) {
   char err[256], *report = NULL;
   DAW_PROJECT *p = daw_dawproject_parse(DAWVERT, strlen(DAWVERT), RATE, &FAKE,
@@ -761,6 +793,7 @@ int main(void) {
   }
   test_full();
   test_dawvert();
+  test_meter();
   test_warps();
   test_odd();
   test_zip();

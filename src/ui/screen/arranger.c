@@ -100,8 +100,42 @@ static DAW_ARR_GRID grid(const SCREEN *s) {
   return daw_arr_grid(s->p, &s->view);
 }
 
+/* the lines a view's lanes show (arrange.h's: 2 a bar, 1 the grid's) --
+ * the grid's only while they're two columns apart, the bars only while
+ * they are (else the ruler's numbered ones) */
+void daw_screen_grid_lines(SCREEN *s, const DAW_ARR_VIEW *v, DAW_ARR_GRID g,
+                           int cols, uint8_t *lines) {
+  if (daw_arr_bar_ticks(s->p, v->left) < 2 * v->zoom) {
+    char dummy[4096];
+    daw_arr_ruler(s->p, v, cols, dummy, sizeof dummy, lines);
+    for (int x = 0; x < cols; x++) {
+      lines[x] = lines[x] ? 2 : 0;
+    }
+    return;
+  }
+  daw_arr_grid_lines(s->p, v, g, cols, lines);
+  if (daw_arr_grid_len(s->p, g, v->left) < 2 * v->zoom) {
+    for (int x = 0; x < cols; x++) {
+      lines[x] = lines[x] == 2 ? 2 : 0;
+    }
+  }
+}
+
+/* the grid's lines between the bars': fainter than the frame */
+CTUI_CELL daw_screen_fine_line(const SCREEN *s) {
+  if (!s->look_on) {
+    return s->frame;
+  }
+  CTUI_CELL c = s->frame;
+  c.color_mode = CTUI_COLOR_MODE_RGB_FG;
+  c.fg_r = c.fg_g = 0x3c;
+  c.fg_b = 0x46;
+  c.attr = 0;
+  return c;
+}
+
 /* the tracks selected, first..last */
-static void range(const SCREEN *s, int *first, int *last) {
+void daw_screen_arr_range(const SCREEN *s, int *first, int *last) {
   int a =
       s->anchor >= 0 && s->anchor < (int)s->p->n_tracks ? s->anchor : s->track;
   *first = a < s->track ? a : s->track;
@@ -411,7 +445,7 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
   const int i = s->lanes[lane_k].track;
   const DAW_TRACK *t = s->p->tracks[i];
   int first, last;
-  range(s, &first, &last);
+  daw_screen_arr_range(s, &first, &last);
   const int take = s->lanes[lane_k].take;
   const int sel = take >= 0 ? i == s->track && take == s->lane_take
                             : (i == s->track && s->lane_take < 0) ||
@@ -516,6 +550,28 @@ static void ruler(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play) {
       daw_screen_put_cut(s, c, row, s->tl_col + m0, label, room, &s->accent);
     }
   }
+  /* tempo and meter changes: where each starts, what it is */
+  const DAW_TEMPO_MAP *tm = &s->p->tempo;
+  for (size_t i = 1; i < tm->n; i++) {
+    const DAW_TEMPO_SEG *g = &tm->segs[i], *was = g - 1;
+    const int t0 = daw_arr_tick_col(v, g->tick);
+    if (t0 < 0 || t0 >= s->tl_w) {
+      continue;
+    }
+    char label[48];
+    int n = 0;
+    if (g->rate.num != was->rate.num || g->rate.den != was->rate.den) {
+      n += snprintf(label + n, sizeof label - (size_t)n, "♩%.0f",
+                    daw_tempo_bpm_milli(g->rate, s->p->rate) / 1000.0);
+    }
+    if (g->beats_per_bar != was->beats_per_bar ||
+        g->beat_unit != was->beat_unit) {
+      snprintf(label + n, sizeof label - (size_t)n, "%s%u/%u", n ? " " : "",
+               g->beats_per_bar, g->beat_unit);
+    }
+    daw_screen_put_cut(s, c, row, s->tl_col + t0, label[0] ? label : "♩",
+                       s->tl_w - t0, &s->accent);
+  }
   const int ph = daw_arr_tick_col(v, play);
   if (ph >= 0 && ph < s->tl_w) {
     daw_screen_put(s, c, row, s->tl_col + ph, "▼", &s->accent);
@@ -530,17 +586,19 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   if (rows <= 0 || w <= 0) {
     return;
   }
+  const DAW_ARR_GRID step = grid(s);
   GCELL *grid = calloc((size_t)rows * (size_t)w, sizeof *grid);
   if (!grid) {
     return;
   }
   uint8_t lines[1024] = {0};
-  char dummy[4096];
-  daw_arr_ruler(s->p, v, w < 1024 ? w : 1024, dummy, sizeof dummy, lines);
+  daw_screen_grid_lines(s, v, step, w < 1024 ? w : 1024, lines);
+  const CTUI_CELL fine = daw_screen_fine_line(s);
   for (int r = 0; r < rows; r++) {
     for (int x = 0; x < w; x++) {
-      daw_screen_glyph(&grid[r * w + x], x < 1024 && lines[x] ? "┊" : " ",
-                       &s->frame);
+      const int l = x < 1024 ? lines[x] : 0;
+      daw_screen_glyph(&grid[r * w + x], l == 2 ? "┊" : (l ? "╎" : " "),
+                       l == 1 ? &fine : &s->frame);
     }
   }
   for (int k = 0; k < s->n_lanes; k++) {
@@ -607,7 +665,8 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
       GCELL *g = &grid[y * w + cc];
       if (s->pane == PANE_ARRANGE) {
         g->st = s->sel;
-      } else if (!strcmp(g->g, " ") || !strcmp(g->g, "┊")) {
+      } else if (!strcmp(g->g, " ") || !strcmp(g->g, "┊") ||
+                 !strcmp(g->g, "╎")) {
         daw_screen_glyph(g, "▏", &s->accent);
       }
     }
@@ -648,6 +707,7 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   if (s->n_lanes * v->lane_h - v->top > rows) {
     daw_screen_put(s, c, s->lane_row + rows - 1, x, "▼", &s->accent);
   }
+  daw_screen_arranger_plus(s, c);
   const int mrow = s->lane_row + rows;
   daw_screen_put(s, c, mrow, daw_screen_left(s) + 1, "Master", &s->dim);
   daw_screen_meter(s, c, mrow, daw_screen_left(s) + TRACKS_W - 11,
@@ -915,7 +975,7 @@ static void takes_toggle(SCREEN *s) {
  * disarmed when the selected one is armed */
 static void arm_selected(SCREEN *s) {
   int first, last;
-  range(s, &first, &last);
+  daw_screen_arr_range(s, &first, &last);
   if (first < 0 || s->track < 0) {
     return;
   }
@@ -980,7 +1040,7 @@ static void new_track(SCREEN *s, DAW_TRACK_KIND kind) {
 
 static void group(SCREEN *s) {
   int first, last;
-  range(s, &first, &last);
+  daw_screen_arr_range(s, &first, &last);
   daw_screen_edit(s, "Group tracks");
   int g = daw_arr_group(s->h, s->p, first, last);
   if (g < 0) {
@@ -998,7 +1058,7 @@ static void group(SCREEN *s) {
 
 static void delete_tracks(SCREEN *s) {
   int first, last;
-  range(s, &first, &last);
+  daw_screen_arr_range(s, &first, &last);
   if (!s->p->n_tracks) {
     return;
   }
@@ -1058,6 +1118,95 @@ static void begin_rename(SCREEN *s) {
   s->typing_for = TYPE_RENAME;
 }
 
+/* --- the menus' actions -----------------------------------------------------
+ */
+
+void daw_screen_arranger_act(SCREEN *s, int act) {
+  DAW_TRACK *t = daw_screen_track(s);
+  switch (act) {
+  case DAW_SCREEN_ARR_OPEN:
+    if (daw_screen_clip(s)) {
+      daw_screen_roll_open(s, daw_screen_clip(s));
+    }
+    return;
+  case DAW_SCREEN_ARR_CUT:
+  case DAW_SCREEN_ARR_COPY:
+    copy_clip(s, act == DAW_SCREEN_ARR_CUT);
+    return;
+  case DAW_SCREEN_ARR_PASTE:
+    paste(s);
+    return;
+  case DAW_SCREEN_ARR_DUPLICATE:
+    duplicate(s);
+    return;
+  case DAW_SCREEN_ARR_SPLIT:
+    split(s);
+    return;
+  case DAW_SCREEN_ARR_DELETE:
+    delete_clip(s);
+    return;
+  case DAW_SCREEN_ARR_LOOP:
+    s->looping = 0;
+    loop_toggle(s);
+    return;
+  case DAW_SCREEN_ARR_NEW_CLIP:
+    new_clip(s);
+    return;
+  case DAW_SCREEN_ARR_MIDI_TRACK:
+  case DAW_SCREEN_ARR_AUDIO_TRACK:
+    new_track(s, act == DAW_SCREEN_ARR_MIDI_TRACK ? DAW_TRACK_MIDI
+                                                  : DAW_TRACK_AUDIO);
+    return;
+  case DAW_SCREEN_ARR_RETURN:
+    new_return(s);
+    return;
+  case DAW_SCREEN_ARR_GROUP:
+    group(s);
+    return;
+  case DAW_SCREEN_ARR_DELETE_TRACKS:
+    delete_tracks(s);
+    return;
+  case DAW_SCREEN_ARR_RENAME:
+    begin_rename(s);
+    return;
+  case DAW_SCREEN_ARR_ARM:
+    if (t) {
+      daw_screen_arm(s, s->track, 0);
+    }
+    return;
+  case DAW_SCREEN_ARR_MUTE:
+  case DAW_SCREEN_ARR_SOLO:
+    if (t) {
+      daw_screen_toggle(act == DAW_SCREEN_ARR_MUTE ? &t->chain.mixer.mute
+                                                   : &t->chain.mixer.solo,
+                        s, act == DAW_SCREEN_ARR_MUTE ? "mute" : "solo");
+    }
+    return;
+  case DAW_SCREEN_ARR_FOLD:
+    if (t) {
+      fold(s, s->track);
+    }
+    return;
+  case DAW_SCREEN_ARR_TAKES:
+    takes_toggle(s);
+    return;
+  case DAW_SCREEN_ARR_INPUT:
+    daw_screen_open_inputs(s, s->track);
+    return;
+  case DAW_SCREEN_ARR_DEVICES:
+    s->detail = DETAIL_DEVICES;
+    s->pane = PANE_DEVICES;
+    return;
+  case DAW_SCREEN_ARR_BROWSE:
+    s->br_on = s->br_focus = 1;
+    snprintf(s->msg, sizeof s->msg,
+             "Enter on an audio file puts it on the track at the cursor.");
+    return;
+  default:
+    return;
+  }
+}
+
 /* --- keys --------------------------------------------------------------- */
 
 int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
@@ -1071,6 +1220,9 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     return 1;
   }
   if (s->auto_mode && daw_screen_auto_key(s, k)) {
+    return 1;
+  }
+  if (daw_screen_grid_key(s, 0, k)) {
     return 1;
   }
   switch (k->type) {
@@ -1259,7 +1411,7 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
 /* --- the mouse ---------------------------------------------------------- */
 
 /* the lane at the screen's row r, -1 none */
-static int lane_at(const SCREEN *s, int r) {
+int daw_screen_arr_lane_at(const SCREEN *s, int r) {
   if (r < s->lane_row || r >= s->lane_row + s->lane_rows) {
     return -1;
   }
@@ -1340,25 +1492,65 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     }
     return 1;
   }
+  if (m->action == CTUI_MOUSE_PRESS && m->button == 2) {
+    s->pane = PANE_ARRANGE;
+    daw_screen_arranger_menu(s, m, r, col);
+    return 1;
+  }
   if (m->action != CTUI_MOUSE_PRESS || m->button != 0) {
     return 0;
   }
   s->pane = PANE_ARRANGE;
-  /* the ruler: the playhead (and the cursor) there */
+  const long long now = daw_screen_now_ms();
+  const int snaps = daw_screen_snaps(s, 0, m->mods);
+  /* the ruler: the playhead (and the cursor) there; its header's grid
+   * name: the grid's menu */
   if (r == s->ruler_row) {
     if (tc >= 0) {
-      int64_t at = daw_arr_snap(s->p, grid(s), daw_arr_col_tick(v, tc), 0);
+      const int64_t t0 = daw_arr_col_tick(v, tc);
+      int64_t at = snaps ? daw_arr_snap(s->p, grid(s), t0, 0) : t0;
       s->cursor = at;
       daw_engine_locate(s->e, at);
+    } else if (col >= daw_screen_left(s) + 13) {
+      s->n_menu_text = 0;
+      const int n = daw_screen_grid_items(s, 0, s->menu_items);
+      daw_screen_menu_show(s, n, m->row + 1, m->col);
     }
     return 1;
   }
-  const int k = lane_at(s, r);
+  if (daw_screen_arranger_plus_click(s, r, col)) {
+    return 1;
+  }
+  const int k = daw_screen_arr_lane_at(s, r);
   if (k < 0) {
+    /* below the lanes: a double click makes a MIDI track */
+    if (s->click_slot == -5 && now - s->click_ms < DOUBLE_MS) {
+      s->click_ms = 0;
+      daw_screen_arranger_act(s, DAW_SCREEN_ARR_MIDI_TRACK);
+    } else {
+      s->click_slot = -5;
+      s->click_ms = now;
+    }
     return 1;
   }
   if (tc < 0) {
+    /* a double click on a name: renamed (Ableton's) */
+    const int x = col - daw_screen_left(s);
+    const int on_name = (r - s->lane_row + v->top) % v->lane_h == 0 &&
+                        x > 2 + s->lanes[k].depth * 2 && x < TRACKS_W - 12;
+    const int again = on_name && s->click_slot == -6 &&
+                      now - s->click_ms < DOUBLE_MS &&
+                      s->lanes[k].track == s->track && s->lanes[k].take < 0;
     header_click(s, m, k, r, col);
+    if (again) {
+      s->click_ms = 0;
+      if (s->p->tracks[s->track]->kind != DAW_TRACK_GROUP) {
+        begin_rename(s);
+      }
+    } else {
+      s->click_slot = -6;
+      s->click_ms = now;
+    }
     return 1;
   }
   DAW_ARR_HIT h =
@@ -1368,7 +1560,7 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     daw_screen_select_track(s, h.track);
   }
   s->lane_take = h.take;
-  int64_t at = daw_arr_snap(s->p, grid(s), h.tick, -1);
+  int64_t at = snaps ? daw_arr_snap(s->p, grid(s), h.tick, -1) : h.tick;
   if (h.take >= 0) {
     /* a take lane: a click comps its clip there, a drag the range */
     const DAW_TRACK *l = daw_arr_lane_track(s->p, &s->lanes[h.lane]);
@@ -1386,13 +1578,27 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   }
   s->cd.take = -1;
   if (h.clip < 0) {
+    /* an empty lane: a double click makes a clip there (a MIDI track's,
+     * a bar from the grid line), offers the browser (an audio track's),
+     * folds (a group's) */
+    const DAW_TRACK *t = s->p->tracks[h.track];
+    const int again = s->click_slot == -3 && now - s->click_ms < DOUBLE_MS &&
+                      s->cd.clip == NULL && s->cursor == at;
     s->cursor = at;
+    s->cd.clip = NULL;
+    s->click_slot = -3;
+    s->click_ms = again ? 0 : now;
+    if (again) {
+      daw_screen_arranger_act(
+          s, t->kind == DAW_TRACK_MIDI    ? DAW_SCREEN_ARR_NEW_CLIP
+             : t->kind == DAW_TRACK_AUDIO ? DAW_SCREEN_ARR_BROWSE
+                                          : DAW_SCREEN_ARR_FOLD);
+    }
     return 1;
   }
   DAW_CLIP *c = s->p->tracks[h.track]->clips[h.clip];
   s->cursor = at < c->start ? c->start : at;
   /* a double click: its notes */
-  const long long now = daw_screen_now_ms();
   if (s->click_slot == -3 && now - s->click_ms < DOUBLE_MS && s->cd.clip == c) {
     s->click_ms = 0;
     daw_screen_roll_open(s, c);
@@ -1423,7 +1629,7 @@ static void drag_target(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   const DAW_ARR_VIEW *v = &s->view;
   const int64_t tick = daw_arr_col_tick(v, col - s->tl_col);
   const int64_t d = tick - s->cd.tick0, len = s->cd.end0 - s->cd.start0;
-  const int free = (m->mods & CTUI_MOD_ALT) != 0; /* alt: off the grid */
+  const int free = !daw_screen_snaps(s, 0, m->mods); /* alt: the other way */
   const DAW_ARR_GRID g = grid(s);
   if (s->cd.take >= 0) {
     /* a comp's range: the grid lines around the press and the pointer */
@@ -1452,7 +1658,7 @@ static void drag_target(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     a = free ? a + d : daw_arr_snap(s->p, g, a + d, 0);
     a = a < 0 ? 0 : a;
     b = a + len;
-    const int k = lane_at(s, r);
+    const int k = daw_screen_arr_lane_at(s, r);
     if (k >= 0 && s->lanes[k].take < 0 &&
         daw_screen_fits(s->p->tracks[s->lanes[k].track], s->cd.clip)) {
       s->cd.to_track = s->lanes[k].track;

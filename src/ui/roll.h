@@ -6,6 +6,7 @@
 
 #include "engine/edit.h"
 #include "engine/model.h"
+#include "engine/scale.h"
 #include "ui/arrange.h"
 
 /* The piano roll (d3c; Ableton's MIDI note editor): a clip's notes,
@@ -96,6 +97,16 @@ int daw_roll_remove(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel);
  * note already before it goes no further); 0 if nothing moved */
 int daw_roll_move(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel, int64_t dt,
                   int dp);
+/* the same in a key (engine/scale.h's, a locked roll's): each selected
+ * note steps degrees of root's scale up (> 0) or down -- one out of key
+ * takes its first step to the next pitch in key -- none past 0..127 (the
+ * block's steps are then none); 0 if nothing moved */
+int daw_roll_move_key(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel,
+                      int64_t dt, int steps, int root, int scale);
+/* the notes selected out of key onto the nearest pitch in it (Ableton's
+ * Fit to Scale; below on a tie): how many moved */
+int daw_roll_fit_key(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel, int root,
+                     int scale);
 /* their ends moved by d (each at least min long), their starts by d
  * (their ends where they were) */
 int daw_roll_resize(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel, int64_t d,

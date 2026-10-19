@@ -42,12 +42,27 @@ int64_t daw_tempo_tick(DAW_TEMPO t, int64_t frame) {
   return tick;
 }
 
+int daw_tempo_meter_ok(uint32_t n, uint32_t d) {
+  return n >= 1 && n <= 64 && d >= 1 && d <= 32 && (d & (d - 1)) == 0;
+}
+
+uint32_t daw_tempo_bpm_milli(DAW_TEMPO t, uint32_t rate) {
+  if (!t.num || !t.den) {
+    return 0;
+  }
+  /* bpm = rate * 60 / (frames a beat) = rate * 60 * den / (num * PPQN) */
+  const __int128 a = (__int128)rate * 60000 * t.den;
+  const __int128 b = (__int128)t.num * DAW_PPQN;
+  const __int128 q = (a + b / 2) / b;
+  return q > UINT32_MAX ? UINT32_MAX : (uint32_t)q;
+}
+
 int daw_tempo_map_init(DAW_TEMPO_MAP *m, DAW_TEMPO t) {
   m->segs = malloc(4 * sizeof(*m->segs));
   m->n = m->segs ? 1 : 0;
   m->cap = m->segs ? 4 : 0;
   if (m->segs) {
-    m->segs[0] = (DAW_TEMPO_SEG){0, 0, t, 4};
+    m->segs[0] = (DAW_TEMPO_SEG){0, 0, t, 4, 4};
   }
   return m->segs != NULL;
 }
@@ -79,7 +94,13 @@ static void reframe(DAW_TEMPO_MAP *m) {
 
 int daw_tempo_map_set(DAW_TEMPO_MAP *m, int64_t tick, DAW_TEMPO t,
                       uint32_t beats_per_bar) {
-  if (tick < 0 || t.num == 0 || t.den == 0 || beats_per_bar == 0) {
+  return daw_tempo_map_set_meter(m, tick, t, beats_per_bar, 4);
+}
+
+int daw_tempo_map_set_meter(DAW_TEMPO_MAP *m, int64_t tick, DAW_TEMPO t,
+                            uint32_t beats_per_bar, uint32_t beat_unit) {
+  if (tick < 0 || t.num == 0 || t.den == 0 ||
+      !daw_tempo_meter_ok(beats_per_bar, beat_unit)) {
     return 0;
   }
   size_t i = 0;
@@ -99,7 +120,17 @@ int daw_tempo_map_set(DAW_TEMPO_MAP *m, int64_t tick, DAW_TEMPO t,
     memmove(&m->segs[i + 1], &m->segs[i], (m->n - i) * sizeof(*m->segs));
     m->n++;
   }
-  m->segs[i] = (DAW_TEMPO_SEG){tick, 0, t, beats_per_bar};
+  m->segs[i] = (DAW_TEMPO_SEG){tick, 0, t, beats_per_bar, beat_unit};
+  reframe(m);
+  return 1;
+}
+
+int daw_tempo_map_remove(DAW_TEMPO_MAP *m, size_t i) {
+  if (i == 0 || i >= m->n) {
+    return 0;
+  }
+  memmove(&m->segs[i], &m->segs[i + 1], (m->n - i - 1) * sizeof(*m->segs));
+  m->n--;
   reframe(m);
   return 1;
 }
@@ -143,9 +174,10 @@ int64_t daw_tempo_map_tick(const DAW_TEMPO_MAP *m, int64_t frame) {
 
 int64_t daw_tempo_map_beat(const DAW_TEMPO_MAP *m, int64_t tick, int *bar) {
   const DAW_TEMPO_SEG *s = daw_tempo_map_at(m, tick);
+  const int64_t len = daw_tempo_seg_beat(s);
   int64_t rel = tick - s->tick;
-  int64_t beat = rel <= 0 ? 0 : (rel + DAW_PPQN - 1) / DAW_PPQN;
-  int64_t at = s->tick + beat * DAW_PPQN;
+  int64_t beat = rel <= 0 ? 0 : (rel + len - 1) / len;
+  int64_t at = s->tick + beat * len;
   if (s + 1 < m->segs + m->n && at >= s[1].tick) {
     *bar = 1;
     return s[1].tick;
@@ -160,13 +192,13 @@ void daw_tempo_map_bbt(const DAW_TEMPO_MAP *m, int64_t tick, int64_t *bar,
   tick = tick < 0 ? 0 : tick;
   size_t i = 0;
   for (; i + 1 < m->n && m->segs[i + 1].tick <= tick; i++) {
-    int64_t beats =
-        (m->segs[i + 1].tick - m->segs[i].tick + DAW_PPQN - 1) / DAW_PPQN;
-    bars += (beats + m->segs[i].beats_per_bar - 1) / m->segs[i].beats_per_bar;
+    const int64_t len = daw_tempo_seg_bar(&m->segs[i]);
+    bars += (m->segs[i + 1].tick - m->segs[i].tick + len - 1) / len;
   }
   const DAW_TEMPO_SEG *s = &m->segs[i];
+  const int64_t len = daw_tempo_seg_beat(s);
   int64_t rel = tick - s->tick;
-  *bar = bars + rel / DAW_PPQN / s->beats_per_bar + 1;
-  *beat = rel / DAW_PPQN % s->beats_per_bar + 1;
-  *rest = rel % DAW_PPQN;
+  *bar = bars + rel / len / s->beats_per_bar + 1;
+  *beat = rel / len % s->beats_per_bar + 1;
+  *rest = rel % len;
 }

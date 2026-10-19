@@ -1752,12 +1752,11 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       s->click_ms = now;
     }
   }
-  if (hit.kind == DAW_UI_HIT_PANEL && hit.panel >= 0 &&
-      s->lo.panel[hit.panel].dev && s->lo.panel[hit.panel].dev->type->plugin) {
+  if (hit.kind == DAW_UI_HIT_TITLE || hit.kind == DAW_UI_HIT_GROUP) {
     DAW_DEVICE *d = s->lo.panel[hit.panel].dev;
-    char st[96];
     const DAW_UI_PANEL *pp = &s->lo.panel[hit.panel];
-    if (ar == pp->row) {
+    if (hit.kind == DAW_UI_HIT_TITLE && d->type->plugin && !pp->folded) {
+      char st[96];
       const DAW_PLUGIN_STATUS ps =
           daw_screen_plugin_status(s, d, st, sizeof st);
       if (ps > DAW_PLUGIN_RUNNING) {
@@ -1770,8 +1769,25 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
         return 1;
       }
     }
+    /* a double click on the title, or on a group's name: folded (d10a) */
+    const int code = hit.kind == DAW_UI_HIT_TITLE ? -8 : -9;
+    const long long now = daw_screen_now_ms();
+    if (s->click_slot == code && s->click_dev == d->id &&
+        s->click_group == hit.index && now - s->click_ms < DOUBLE_MS) {
+      s->click_ms = 0;
+      daw_screen_fold(s, d, hit.kind == DAW_UI_HIT_TITLE ? -1 : hit.index);
+      return 1;
+    }
+    s->click_slot = code;
+    s->click_dev = d->id;
+    s->click_group = hit.index;
+    s->click_ms = now;
+    return 1;
+  }
+  if (hit.kind == DAW_UI_HIT_PANEL && hit.panel >= 0 &&
+      s->lo.panel[hit.panel].dev && s->lo.panel[hit.panel].dev->type->plugin) {
     /* a plugin's panel, off its knobs: its parameters */
-    daw_screen_params_open(s, d);
+    daw_screen_params_open(s, s->lo.panel[hit.panel].dev);
     return 1;
   }
   switch (hit.kind) {

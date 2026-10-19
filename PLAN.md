@@ -80,6 +80,15 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, d10a (session 37 = ctui-wm session 245)
+
+The user's d10+ wishlist written down and ordered (ctui-wm's
+notes/daw.md "d10+: the wishlist"): folding, Disperser, an OTT-like
+compressor, a Multipass-like split on racks, MIDI effects, a convolver.
+**d10a committed (confirmed by the user)**: folding devices and their
+sections (HISTORY.md "Session 37"). Next: d10b the Disperser, d10c the
+OTT-like compressor (its calls asked when there).
+
 ## Next
 
 d9's calls settled (ctui-wm session 243; its notes/daw.md "d9: the

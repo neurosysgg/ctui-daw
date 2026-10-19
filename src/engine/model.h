@@ -254,6 +254,11 @@ typedef struct {
   uint32_t *shown;
   size_t n_shown;
   int configured;
+  /* the panel folded to its title (Ableton's), and its type's groups
+   * folded to their names (a bit each, 1u << group); the view's: saved,
+   * not an undo step */
+  int folded;
+  uint32_t folded_groups;
 } DAW_DEVICE;
 
 struct DAW_CHAIN {
@@ -533,6 +538,10 @@ int daw_device_route(DAW_DEVICE *d, uint32_t bus, const DAW_TRACK *from,
 
 /* by name; 0 if the device has none */
 int daw_device_set(DAW_DEVICE *d, const char *param, float v);
+
+/* d's groups folded as its type starts them (DAW_DEVICE_TYPE.folded),
+ * from its parameters now; what daw_chain_add does */
+void daw_device_fold_default(DAW_DEVICE *d);
 
 /* parameter i's place among d's picked knobs, -1 not there; picked (at
  * the end) or not -- d configured from then on. 0 out of memory */

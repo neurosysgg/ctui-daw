@@ -37,11 +37,15 @@
 #define DAW_UI_MOD_AMT_X 22
 #define DAW_UI_MOD_AMT_W 10
 #define DAW_UI_VIEWS 16
+/* a folded panel (DAW_DEVICE.folded) or group: a column this wide, its
+ * name upright down the middle (Ableton's folded device) */
+#define DAW_UI_FOLD_W 3
 
 typedef struct {
   DAW_DEVICE *dev; /* NULL: the chain's mixer (mixer) */
   DAW_MIXER *mixer;
-  int depth; /* racks it is inside */
+  int depth;  /* racks it is inside */
+  int folded; /* to its title: DAW_UI_FOLD_W wide, no knobs, no chain */
   int row, col, w, h;
   /* a rack's: the chain shown (its index), NULL for a device or a rack
    * without chains; its own part's columns (frame, list, knobs) */
@@ -53,10 +57,12 @@ typedef struct {
   int pad_lo, pad_rows;
   /* a device whose type names groups (VST3's units): where each starts
    * (its first column, the panel's bottom border naming it) and its
-   * columns; every group starts a column of its own */
+   * columns; every group starts a column of its own -- a folded one
+   * (DAW_DEVICE.folded_groups) DAW_UI_FOLD_W wide, without its knobs */
   struct {
     uint32_t group;
     int col, w;
+    int folded;
   } groups[DAW_UI_GROUPS];
   int n_groups;
   /* a matrix's sources drawn in their groups (a knob slot's cells each,
@@ -168,6 +174,10 @@ typedef enum {
   DAW_UI_HIT_SOURCE,     /* index: a matrix's source view (sources[v]) */
   DAW_UI_HIT_PICTURE,    /* index: the type's pictures[index] */
   DAW_UI_HIT_PLUS,       /* the "+" after the devices */
+  DAW_UI_HIT_TITLE,      /* a device's top edge past its switch, or all of a
+                          * folded one: what folds it */
+  DAW_UI_HIT_GROUP,      /* index: the type's group, by its name in the bottom
+                          * edge or anywhere on its folded column */
 } DAW_UI_HIT_KIND;
 
 typedef struct {

@@ -1642,6 +1642,41 @@ static const DAW_PICTURE PICTURES[] = {
     {G_ENV + 3, DAW_PICTURE_ENVELOPE, 3},
 };
 
+/* a matrix row takes its modulation from source src */
+static int src_used(const float *p, int src) {
+  for (int r = 0; r < FM_MOD_ROWS; r++) {
+    if ((int)p[mod_row(r)] == src) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* what a new instance starts folded (the user's call, session 245): the
+ * sections its sound leaves unused -- a silent operator and its
+ * envelope, the filter while off, the envelopes and the LFO nothing
+ * takes */
+static uint32_t fm_folded(const float *p) {
+  uint32_t f = 0;
+  for (int k = 0; k < FM_OPS; k++) {
+    if (p[daw_fm_param(k, FM_P_LEVEL)] <=
+        PARAMS[daw_fm_param(k, FM_P_LEVEL)].min) {
+      f |= 1u << (G_OSC + k) | 1u << (G_ENV + k);
+    }
+  }
+  if (p[FM_FILTER_ON] < 0.5f) {
+    f |= 1u << G_FILTER;
+    f |= src_used(p, FM_SRC_FENV) ? 0 : 1u << G_FENV;
+  }
+  if (p[FM_PENV_AMOUNT] == 0.0f && !src_used(p, FM_SRC_PENV)) {
+    f |= 1u << G_PENV;
+  }
+  if (!src_used(p, FM_SRC_LFO)) {
+    f |= 1u << G_LFO;
+  }
+  return f;
+}
+
 const DAW_DEVICE_TYPE daw_fm_type = {
     .id = "daw.fm",
     .name = "FM",
@@ -1659,4 +1694,5 @@ const DAW_DEVICE_TYPE daw_fm_type = {
     .matrix = &MATRIX,
     .pictures = PICTURES,
     .n_pictures = N(PICTURES),
+    .folded = fm_folded,
 };

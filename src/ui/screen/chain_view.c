@@ -149,6 +149,20 @@ void daw_screen_area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
   area_text(s, c, r, col, str, width, st, centre);
 }
 
+/* str upright from (r0, col) down to r1 (a codepoint a row: names are
+ * narrow), a "▸" first -- what unfolds it */
+static void upright(SCREEN *s, CTUI_COMPOSITOR *c, int r0, int r1, int col,
+                    const char *str, const CTUI_CELL *st) {
+  area_put(s, c, r0, col, "▸", &s->accent);
+  for (int r = r0 + 1; r <= r1 && *str; r++) {
+    uint32_t cp;
+    char g[8];
+    str += ctui_utf8_decode(str, &cp);
+    g[ctui_utf8_encode(cp, g)] = '\0';
+    area_put(s, c, r, col, g, st);
+  }
+}
+
 static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   const CTUI_CELL *f = &s->frame;
   int r0 = p->row, r1 = p->row + p->h - 1, c0 = p->col, c1 = p->col + p->w - 1;
@@ -173,6 +187,11 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
            dev_off(s, p->dev) ? &s->dim : &s->accent);
   char name[400], title[300];
   const char *dn = daw_device_title(p->dev, title, sizeof title);
+  if (p->folded) { /* its name upright (d10a) */
+    upright(s, c, r0 + 1, r1 - 1, c0 + 1, dn,
+            dev_off(s, p->dev) ? &s->dim : &s->text);
+    return;
+  }
   const DAW_ROUTE *r = daw_ui_route(p->dev, NULL);
   const DAW_TRACK *from = r ? daw_ui_track_by_id(s->p, r->track) : NULL;
   if (from) {
@@ -219,13 +238,18 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   }
   /* a plugin with no knobs picked: where they come from */
   uint32_t knob;
-  if (p->dev->type->plugin && !daw_ui_plugin_knobs(p->dev, &knob, 1)) {
+  if (p->dev->type->plugin && !daw_ui_plugin_knobs(p->dev, &knob, 1) &&
+      p->h > 3) {
     area_text(s, c, r0 + 2, c0 + 2, "c  parameters", p->w - 4, &s->dim, 0);
   }
-  /* the groups' names in the bottom border, under their columns */
+  /* the groups' names in the bottom border, under their columns; a
+   * folded one's upright in its column */
   for (int g = 0; g < p->n_groups; g++) {
     uint32_t k = p->groups[g].group;
-    if (k < p->dev->type->n_groups) {
+    if (k < p->dev->type->n_groups && p->groups[g].folded) {
+      upright(s, c, r0 + 1, r1 - 1, p->groups[g].col + 1,
+              p->dev->type->groups[k], dev_off(s, p->dev) ? &s->dim : &s->text);
+    } else if (k < p->dev->type->n_groups) {
       snprintf(name, sizeof name, " %s ", p->dev->type->groups[k]);
       area_text(s, c, r1, p->groups[g].col, name, p->groups[g].w - 1,
                 dev_off(s, p->dev) ? &s->dim : &s->text, 0);
@@ -529,6 +553,9 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   }
   for (int i = 0; i < s->lo.n_panels; i++) {
     frame(s, c, &s->lo.panel[i]);
+    if (s->lo.panel[i].folded) {
+      continue;
+    }
     if (s->lo.panel[i].pad_rows) {
       pads(s, c, &s->lo.panel[i]);
     } else if (s->lo.panel[i].dev &&
@@ -729,6 +756,40 @@ static int add_items(SCREEN *s, CTUI_POPMENU_ITEM *sub) {
   return k;
 }
 
+/* d's groups as a submenu (checked: folded), each once, in their order
+ * on the panel's layout -- those with knobs; how many */
+static int section_items(const DAW_DEVICE *d, CTUI_POPMENU_ITEM *sub) {
+  int n = 0;
+  uint32_t seen = 0;
+  for (uint32_t i = 0; d->type->groups && i < d->type->n_params && n < 32;
+       i++) {
+    const DAW_PARAM_INFO *pi = &d->type->params[i];
+    const uint32_t g = pi->group;
+    if (g >= d->type->n_groups || g >= 32 || (seen & (1u << g)) ||
+        (pi->flags & (DAW_PARAM_HIDDEN | DAW_PARAM_EDITOR))) {
+      continue;
+    }
+    seen |= 1u << g;
+    sub[n++] = (CTUI_POPMENU_ITEM){
+        .label = d->type->groups[g],
+        .act = DAW_SCREEN_ACT_DEV,
+        .arg = DAW_SCREEN_DEV_SECTION + (int)g,
+        .flags = d->folded_groups & (1u << g) ? CTUI_POPMENU_CHECKED : 0};
+  }
+  return n > 1 ? n : 0;
+}
+
+void daw_screen_fold(SCREEN *s, DAW_DEVICE *d, int group) {
+  if (group < 0) {
+    d->folded = !d->folded; /* the view's: no undo step (Ableton's) */
+  } else if (group < 32) {
+    d->folded_groups ^= 1u << group;
+  }
+  /* the focus on its first knob left, none folded away */
+  s->focus = -1;
+  s->focus_dev = d->folded ? 0 : d->id;
+}
+
 void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
   s->n_menu_text = 0;
   s->mfor.dev = dev;
@@ -760,6 +821,16 @@ void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
                                     .keys = "e",
                                     .act = DAW_SCREEN_ACT_DEV,
                                     .arg = DAW_SCREEN_DEV_EDIT};
+    }
+    it[n++] =
+        (CTUI_POPMENU_ITEM){.label = "&Fold",
+                            .act = DAW_SCREEN_ACT_DEV,
+                            .arg = DAW_SCREEN_DEV_FOLD,
+                            .flags = dev->folded ? CTUI_POPMENU_CHECKED : 0};
+    const int k = section_items(dev, s->menu_sub[2]);
+    if (k && !dev->folded) {
+      it[n++] = (CTUI_POPMENU_ITEM){
+          .label = "Fold &sections", .sub = s->menu_sub[2], .sub_count = k};
     }
     it[n++] = (CTUI_POPMENU_ITEM){.label = "&Group into a rack",
                                   .keys = "g",
@@ -881,7 +952,15 @@ void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act) {
   case DAW_SCREEN_DEV_PICKER:
     daw_screen_open_picker(s);
     return;
+  case DAW_SCREEN_DEV_FOLD:
+    if (dev) {
+      daw_screen_fold(s, dev, -1);
+    }
+    return;
   default:
+    if (dev && act >= DAW_SCREEN_DEV_SECTION) {
+      daw_screen_fold(s, dev, act - DAW_SCREEN_DEV_SECTION);
+    }
     return;
   }
 }

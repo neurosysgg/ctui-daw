@@ -88,6 +88,16 @@ static int title_w(const DAW_DEVICE *d) {
 static int table(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
                  int col, int rows) {
   DAW_UI_PANEL *p = &lo->panel[panel];
+  const uint32_t g = d->type->matrix->group;
+  if (g < 32 && (d->folded_groups & (1u << g))) {
+    if (p->n_groups < DAW_UI_GROUPS) {
+      p->groups[p->n_groups].group = g;
+      p->groups[p->n_groups].col = col;
+      p->groups[p->n_groups].folded = 1;
+      p->groups[p->n_groups++].w = DAW_UI_FOLD_W;
+    }
+    return DAW_UI_FOLD_W;
+  }
   int shown[32];
   const int n = daw_ui_mod_shown(d, shown, 32);
   const int fit = rows * DAW_UI_SLOT_H - 1 > 0 ? rows * DAW_UI_SLOT_H - 1 : 1;
@@ -144,47 +154,60 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
     const int cols = n ? (n + rows - 1) / rows : 3;
     return cols * DAW_UI_SLOT_W;
   }
-  int k = 0, named = d->type->groups && d->type->n_groups;
+  const int named = d->type->groups && d->type->n_groups;
+  /* x: the cells the groups before the current one take; gw its width,
+   * gi its entry (-1: no room for it); k its slots so far (a view counts
+   * as one) */
+  int x = 0, gw = 0, gi = -1, k = 0, fold = 0, started = 0;
   uint32_t group = 0;
   for (uint32_t i = 0; i < d->type->n_params; i++) {
     const DAW_PARAM_INFO *pi = &d->type->params[i];
     if (!knob(d, i)) {
       continue;
     }
-    if (named && (k == 0 || pi->group != group)) {
-      k = (k + rows - 1) / rows * rows;
+    if (named && (!started || pi->group != group)) {
+      x += gw;
+      k = 0;
+      started = 1;
       group = pi->group;
-      if (p->n_groups < DAW_UI_GROUPS) {
-        p->groups[p->n_groups].group = group;
-        p->groups[p->n_groups++].col = col + (k / rows) * DAW_UI_SLOT_W;
+      gi = p->n_groups < DAW_UI_GROUPS ? p->n_groups++ : -1;
+      /* (no room to name it: never folded) */
+      fold = gi >= 0 && group < 32 && (d->folded_groups & (1u << group));
+      gw = fold ? DAW_UI_FOLD_W : DAW_UI_SLOT_W;
+      if (gi >= 0) {
+        p->groups[gi].group = group;
+        p->groups[gi].col = col + x;
+        p->groups[gi].folded = fold;
+        p->groups[gi].w = gw;
       }
       const int v = source_of(d, group);
       const int pic = v < 0 ? picture_of(d, group) : -1;
-      if ((v >= 0 || pic >= 0) && p->n_views < DAW_UI_VIEWS) {
+      if (!fold && (v >= 0 || pic >= 0) && p->n_views < DAW_UI_VIEWS) {
         p->views[p->n_views].v = v;
         p->views[p->n_views].pic = pic;
-        p->views[p->n_views].row = row + (k % rows) * DAW_UI_SLOT_H;
-        p->views[p->n_views++].col = col + (k / rows) * DAW_UI_SLOT_W;
+        p->views[p->n_views].row = row;
+        p->views[p->n_views++].col = col + x;
         k++;
       }
+    }
+    if (fold) {
+      continue;
     }
     if (lo->n_slots < DAW_UI_SLOTS) {
       DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
       *s = (DAW_UI_SLOT){.panel = panel};
       s->param = i;
       s->row = row + (k % rows) * DAW_UI_SLOT_H;
-      s->col = col + (k / rows) * DAW_UI_SLOT_W;
+      s->col = col + x + (k / rows) * DAW_UI_SLOT_W;
       s->h = DAW_UI_SLOT_H;
     }
     k++;
+    gw = (k + rows - 1) / rows * DAW_UI_SLOT_W;
+    if (gi >= 0) {
+      p->groups[gi].w = gw;
+    }
   }
-  int cols = (k + rows - 1) / rows;
-  for (int g = 0; g < p->n_groups; g++) {
-    int end =
-        g + 1 < p->n_groups ? p->groups[g + 1].col : col + cols * DAW_UI_SLOT_W;
-    p->groups[g].w = end - p->groups[g].col;
-  }
-  int w = cols * DAW_UI_SLOT_W;
+  int w = x + gw;
   if (d->type->matrix) {
     w += table(lo, panel, d, row, col + w, rows);
   }
@@ -217,6 +240,14 @@ static int panel(DAW_UI_LAYOUT *lo, DAW_DEVICE *d, int row, int col, int depth,
   p->row = row;
   p->col = col;
   p->chain = -1;
+  if (d->folded) {
+    /* its title upright: no knobs, a rack's list and chain not shown */
+    p->folded = 1;
+    p->w = p->own_w = DAW_UI_FOLD_W;
+    p->h = 2 + rows * DAW_UI_SLOT_H;
+    *h = p->h;
+    return p->w;
+  }
   int n = visible(d), knob_rows = n < rows ? (n ? n : 1) : rows;
   if (d->type->role != DAW_ROLE_RACK) {
     p->w = 2 + slots(lo, at, d, row + 1, col + 1, knob_rows);
@@ -435,6 +466,16 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
     }
     if (row == p->row && col >= p->col + 1 && col <= p->col + 2) {
       return (DAW_UI_HIT){DAW_UI_HIT_POWER, i, -1};
+    }
+    if (row == p->row || p->folded) {
+      return (DAW_UI_HIT){DAW_UI_HIT_TITLE, i, -1};
+    }
+    for (int g = 0; g < p->n_groups; g++) {
+      const int at = col - p->groups[g].col;
+      if (at >= 0 && at < p->groups[g].w &&
+          (row == p->row + p->h - 1 || (p->groups[g].folded && row > p->row))) {
+        return (DAW_UI_HIT){DAW_UI_HIT_GROUP, i, (int)p->groups[g].group};
+      }
     }
     int k = row - p->row - 1, x = col - p->col - 1;
     if (p->pad_rows && k >= 0 && k < p->pad_rows * DAW_UI_PAD_H && x >= 0 &&

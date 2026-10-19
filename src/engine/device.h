@@ -300,6 +300,10 @@ typedef struct DAW_DEVICE_TYPE {
   /* its groups' pictures (above), NULL none */
   const DAW_PICTURE *pictures;
   uint32_t n_pictures;
+  /* the groups a new instance starts folded on the panel (a bit each, by
+   * group: 1u << g), from its parameters -- what they leave unused (FM's
+   * silent operators); NULL none */
+  uint32_t (*folded)(const float *params);
 } DAW_DEVICE_TYPE;
 
 /* a type's buses, its own or the default ones above */

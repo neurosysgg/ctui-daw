@@ -287,8 +287,13 @@ DAW_DEVICE *daw_chain_add(DAW_CHAIN *c, const char *id) {
   for (uint32_t i = 0; i < type->n_params; i++) {
     params[i] = type->params[i].def;
   }
+  daw_device_fold_default(d);
   c->devices[c->n_devices++] = d;
   return d;
+}
+
+void daw_device_fold_default(DAW_DEVICE *d) {
+  d->folded_groups = d->type->folded ? d->type->folded(d->params) : 0;
 }
 
 DAW_DEVICE *daw_chain_insert(DAW_CHAIN *c, size_t at, const char *id) {

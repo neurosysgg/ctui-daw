@@ -78,7 +78,8 @@
  *            undone; its view (e): A's envelope, a corner dragged; B
  *            clicked, its partials (the user wave made by an edit), the
  *            next algorithm, the filter's envelope, a corner's time; back
- *            to the panel
+ *            to the panel (its unused sections folded: d10a); B's column
+ *            double-clicked open, the device folded to its title and back
  *   menus    the starter project (refinements round 2): an empty lane's
  *            menu (a clip), a double click's clip, a clip's menu; the
  *            ruler's menu: 100 BPM in 3/4 from bar 3; the transport's
@@ -384,7 +385,12 @@ static const CTUI_HARNESS_STEP fm_steps[] = {
     K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), D,
     /* the next algorithm; the filter's envelope (5), its decay's time up */
     K(CTUI_HK_PGDN), K("5"), K(CTUI_HK_RIGHT), K("\x1b[1;2C"), K("\x1b[1;2C"),
-    D, K(CTUI_HK_ESC), D, BYE};
+    D, K(CTUI_HK_ESC), D,
+    /* folding (d10a): B's folded column double-clicked open; the title
+     * double-clicked, FM folded to it; again, back */
+    K("\x1b[<0;108;27M\x1b[<0;108;27m\x1b[<0;108;27M\x1b[<0;108;27m"), D,
+    K("\x1b[<0;10;24M\x1b[<0;10;24m\x1b[<0;10;24M\x1b[<0;10;24m"), D,
+    K("\x1b[<0;3;30M\x1b[<0;3;30m\x1b[<0;3;30M\x1b[<0;3;30m"), D, BYE};
 
 /* a press and release of button b at (c, r), 1-based */
 #define CLICK(b, c, r) K("\x1b[<" #b ";" #c ";" #r "M\x1b[<" #b ";" #c ";" #r "m")

@@ -271,6 +271,9 @@ static const ITEM KEYS_OFF[] = {
     {"B", "The knob's device on / off"},
     {"A", "Add an effect after the knob's device"},
     {"click [+]  right click", "Add a device; a device's menu"},
+    {"double click a title", "Fold / unfold the device (its menu: Fold)"},
+    {"double click a section", "Fold / unfold it: its name under its knobs, "
+                               "or its ▸ column"},
     {"C", "A plugin's parameters: knobs picked, values"},
     {"shift+C", "The plugin started again (crashed, hung)"},
     {"X", "Remove the knob's device"},

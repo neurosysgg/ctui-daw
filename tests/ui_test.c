@@ -509,7 +509,8 @@ static void test_fm_view(void) {
                   "noise: the user wave's own partials, kept");
 
   /* the panel: the algorithm in Voice, waves and envelopes in theirs,
-   * the matrix's envelopes as sources */
+   * the matrix's envelopes as sources (every section open) */
+  d->folded_groups = 0;
   DAW_UI_LAYOUT lo;
   daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
   const DAW_UI_PANEL *pn = &lo.panel[0];
@@ -526,6 +527,89 @@ static void test_fm_view(void) {
       daw_ui_hit(&lo, pn->views[voice].row + 1, pn->views[voice].col + 2);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_PICTURE && h.index == 0,
                   "a picture hit as one");
+  daw_project_free(p);
+}
+
+/* folding (d10a): FM starts with its unused sections folded; a folded
+ * group a narrow column without its knobs, hit by its name; a folded
+ * device a column of its title, a rack's chain not laid out */
+static void test_folding(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.fm");
+  const char *const *G = d->type->groups;
+  uint32_t want = 0;
+  for (uint32_t g = 0; g < d->type->n_groups; g++) {
+    static const char *const FOLDED[] = {"B",     "C",     "D",      "B env",
+                                         "C env", "D env", "Filter", "F env",
+                                         "P env", "LFO"};
+    for (size_t k = 0; k < sizeof FOLDED / sizeof *FOLDED; k++) {
+      want |= !strcmp(G[g], FOLDED[k]) ? 1u << g : 0;
+    }
+  }
+  DAW_TEST_ASSERT(
+      d->folded_groups == want && !d->folded,
+      "a new FM: B, C, D, their envelopes, the filter, F env, P env "
+      "and the LFO folded (%#x, %#x)",
+      d->folded_groups, want);
+
+  DAW_UI_LAYOUT lo;
+  d->folded_groups = 0;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  const int open_w = lo.panel[0].w, open_slots = lo.n_slots;
+  int bw = 0;
+  for (int g = 0; g < lo.panel[0].n_groups; g++) {
+    bw = lo.panel[0].groups[g].group == 1 ? lo.panel[0].groups[g].w : bw;
+  }
+  d->folded_groups = 1u << 1; /* B */
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  int b = -1, b_knobs = 0;
+  for (int g = 0; g < pn->n_groups; g++) {
+    b = pn->groups[g].group == 1 ? g : b;
+  }
+  for (int i = 0; i < lo.n_slots; i++) {
+    b_knobs += d->type->params[lo.slot[i].param].group == 1;
+  }
+  DAW_TEST_ASSERT(b >= 0 && pn->groups[b].folded &&
+                      pn->groups[b].w == DAW_UI_FOLD_W && b_knobs == 0 &&
+                      pn->w == open_w - bw + DAW_UI_FOLD_W &&
+                      lo.n_slots < open_slots,
+                  "B folded: a column of %d, none of its knobs, the panel %d "
+                  "narrower",
+                  DAW_UI_FOLD_W, bw - DAW_UI_FOLD_W);
+  DAW_UI_HIT h = daw_ui_hit(&lo, pn->row + 3, pn->groups[b].col + 1);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_GROUP && h.index == 1,
+                  "its column: the group's hit");
+  h = daw_ui_hit(&lo, pn->row + pn->h - 1, pn->groups[0].col + 1);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_GROUP &&
+                      h.index == (int)pn->groups[0].group,
+                  "an open one's name in the bottom edge: its hit");
+  h = daw_ui_hit(&lo, pn->row, pn->col + 6);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_TITLE, "the top edge: the title");
+  h = daw_ui_hit(&lo, pn->row, pn->col + 1);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_POWER, "its switch still the switch");
+
+  d->folded = 1;
+  DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
+  DAW_CHAIN *ch = daw_rack_add_chain(rack, "One");
+  daw_chain_add(ch, "daw.delay");
+  rack->folded = 1;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  DAW_TEST_ASSERT(lo.n_panels == 2 && lo.n_slots == 0 && lo.panel[0].folded &&
+                      lo.panel[0].w == DAW_UI_FOLD_W &&
+                      lo.panel[0].h == 2 + 3 * DAW_UI_SLOT_H &&
+                      lo.panel[1].folded &&
+                      lo.panel[1].col == DAW_UI_FOLD_W + 1,
+                  "both folded: two columns of their titles, no knobs, the "
+                  "rack's chain not laid out");
+  h = daw_ui_hit(&lo, 5, 1);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_TITLE && h.panel == 0,
+                  "a folded one: its title all down");
+  rack->folded = 0;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  DAW_TEST_ASSERT(lo.n_panels == 3 && lo.n_slots > 0,
+                  "unfolded: its chain back");
   daw_project_free(p);
 }
 
@@ -1593,6 +1677,7 @@ int main(void) {
   test_keys();
   test_layout();
   test_groups();
+  test_folding();
   test_fm_view();
   test_mod_matrix();
   test_lfo_edit();

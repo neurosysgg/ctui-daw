@@ -160,6 +160,26 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     indent(b, in + 1);
     ctui_buf_printf(b, "\"bypass\": true");
   }
+  if (d->folded) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"folded\": true");
+  }
+  /* its groups folded, by name; written empty too for a type that starts
+   * some folded (absent: as the type starts them) */
+  if (t->groups && (d->folded_groups || t->folded)) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"folded_groups\": [");
+    int any = 0;
+    for (uint32_t g = 0; g < t->n_groups && g < 32; g++) {
+      if (d->folded_groups & (1u << g)) {
+        ctui_buf_printf(b, "%s", any++ ? ", " : "");
+        ctui_json_quote(b, t->groups[g]);
+      }
+    }
+    ctui_buf_add(b, "]", 1);
+  }
   if (j->extra) {
     j->extra(j, b, d, in);
   }
@@ -567,6 +587,23 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
       d->params[idx] =
           daw_param_clamp(&t->params[idx], (float)ps->items[i].number);
     }
+  }
+  d->folded = ctui_json_bool(ctui_json_get(v, "folded"), 0);
+  const CTUI_JSON *fg = ctui_json_get(v, "folded_groups");
+  if (fg && fg->type == CTUI_JSON_ARRAY) {
+    d->folded_groups = 0;
+    for (int i = 0; i < fg->count; i++) {
+      const char *name = ctui_json_str(&fg->items[i], NULL);
+      for (uint32_t g = 0; name && t->groups && g < t->n_groups && g < 32;
+           g++) {
+        if (!strcmp(t->groups[g], name)) {
+          d->folded_groups |= 1u << g;
+          break;
+        }
+      }
+    }
+  } else {
+    daw_device_fold_default(d); /* from its parameters as read */
   }
   const CTUI_JSON *sh = ctui_json_get(v, "shown");
   if (sh && sh->type == CTUI_JSON_ARRAY) {

@@ -304,8 +304,50 @@ static void test_files(void) {
   DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
 }
 
+/* folding (d10a): a folded device and its folded groups saved by name
+ * and read back; a file without them gets what the type starts folded
+ * (FM's unused sections), one with them as it says, even empty */
+static void test_folds(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *fm = daw_chain_add(&t->chain, "daw.fm");
+  const uint32_t first = fm->folded_groups;
+  fm->folded = 1;
+  fm->folded_groups = 1u << 1 | 1u << 8; /* B, Voice */
+  DAW_DEVICE *got = reload(p, fm, &t->chain);
+  DAW_TEST_ASSERT(got && got->folded &&
+                      got->folded_groups == (1u << 1 | 1u << 8),
+                  "folded, B and Voice folded: read back");
+  fm->folded = 0;
+  fm->folded_groups = 0;
+  got = reload(p, fm, &t->chain);
+  DAW_TEST_ASSERT(got && !got->folded && got->folded_groups == 0,
+                  "every section open: written empty, read back open");
+  char err[256];
+  got = daw_preset_build(
+      p, &t->chain, t->chain.n_devices,
+      "{\"ctui-daw\": \"preset\", \"device\": {\"type\": \"daw.fm\"}}", 0, err,
+      sizeof err);
+  DAW_TEST_ASSERT(got && !got->folded && got->folded_groups == first && first,
+                  "none said: the type's start (%#x)", first);
+  got = daw_preset_build(p, &t->chain, t->chain.n_devices,
+                         "{\"ctui-daw\": \"preset\", \"device\": "
+                         "{\"type\": \"daw.fm\", \"params\": {\"145\": 0}}}",
+                         0, err, sizeof err);
+  DAW_TEST_ASSERT(got && !(got->folded_groups & (1u << 1)) &&
+                      (got->folded_groups & (1u << 2)),
+                  "B at 0 dB: B open, C still folded");
+  DAW_DEVICE *eq = daw_chain_add(&t->chain, "daw.eq8");
+  char *text = daw_preset_text(eq);
+  DAW_TEST_ASSERT(text && !strstr(text, "fold"),
+                  "a device with nothing folded and no start: no fields");
+  free(text);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_device();
+  test_folds();
   test_rack();
   test_kit();
   test_refused();

@@ -4,6 +4,42 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 37 (2026-10-19) [ctui-wm 245]: d10a folding
+
+- **The calls** (ctui-wm's notes/daw.md "d10+: the wishlist"): Ableton's
+  fold, not an undo step (saved, as a group's fold is), the mouse only
+  (no key), FM's unused sections folded when it's made.
+- **The model**: a device's `folded` and `folded_groups` (a bit a type's
+  group); a type's `folded(params)` slot (device.h, appended) says what
+  a new instance starts folded -- `daw_device_fold_default`, from
+  `daw_chain_add`. FM's: an operator at its least level and its
+  envelope, the filter while off, F env (off, and no matrix row takes
+  it), P env (no amount, no row), the LFO (no row).
+- **Saved** (devjson, projects and presets alike): `"folded": true`,
+  `"folded_groups"` by the groups' names -- written empty too for a type
+  with a start; absent, the type's start from the parameters read (old
+  projects' FM panels come up folded once).
+- **The layout** (`ui/layout.c`): a folded device a DAW_UI_FOLD_W (3)
+  column as tall as the knobs (a rack's list and chain not laid out); a
+  folded group the same inside its panel, no knobs, no view; the groups
+  laid out from a running column now (a width each, not a slot count).
+  Hits: DAW_UI_HIT_TITLE (the top edge past the switch, a folded one
+  whole) and DAW_UI_HIT_GROUP (a name in the bottom edge, a folded
+  column).
+- **The screen**: ▸ and the name upright down a folded column; a double
+  click on a title or a section's name folds it (a plugin's top edge no
+  longer opens its parameters, its body still does); the device menu's
+  Fold (checked) and Fold sections (a submenu, checked: folded); two
+  lines in `?`.
+- **Tests**: ui_test's folding (FM's start, a group's column and
+  width, the hits, two folded devices and a rack's chain); preset_test's
+  folds (read back by name, written empty, absent: the start, B raised:
+  open). Screens: `fm` differs by the folded strip and three new steps
+  (B unfolded, the device folded and back); the rest same. SAN, TSAN.
+  The user tried it and confirmed: committed.
+- **Left**: a frozen track's area takes no clicks, folding too; the
+  upright names have no separators (ten of FM's in a dense strip).
+
 ## Session 36 (2026-10-19) [ctui-wm 244]: d9f flatten and bounce (d9 whole)
 
 - **The pieces** (`ui/arrange.c`'s `daw_arr_render_parts`): the clips the

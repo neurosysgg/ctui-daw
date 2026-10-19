@@ -167,6 +167,8 @@ enum {
   DAW_SCREEN_DEV_EDIT,
   DAW_SCREEN_DEV_CONFIGURE,
   DAW_SCREEN_DEV_PICKER,
+  DAW_SCREEN_DEV_FOLD,
+  DAW_SCREEN_DEV_SECTION = 64, /* + the type's group: folded or not */
 };
 
 typedef struct {
@@ -213,6 +215,10 @@ typedef struct {
   double drag_norm0;
   long long click_ms;
   int click_slot;
+  /* a device's title (-8 in click_slot) or one of its groups' names (-9)
+   * clicked last: which (a double click folds it) */
+  uint32_t click_dev;
+  int click_group;
   int click_col; /* the last click's column (a clip's double click) */
   /* typing: a knob's value, its mapping's range, a preset's name, the
    * folder to save the project in */
@@ -613,6 +619,9 @@ void daw_screen_open_picker(SCREEN *s);
  * instrument at the head of the track's */
 void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
                            int instrument, DAW_DEVICE *after);
+/* d folded to its title (group -1) or its group folded, or back: the
+ * view's, no undo step */
+void daw_screen_fold(SCREEN *s, DAW_DEVICE *d, int group);
 /* the devices' menus: a panel's (dev), or the empty part's (dev NULL) */
 void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col);
 void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act);

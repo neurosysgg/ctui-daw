@@ -49,17 +49,33 @@ IRunLoop, one a helper process, served with or without an editor):
 Xfer's Serum 2 Linux beta loads, plays, and its editor works --
 authorized from inside ctui-daw (HISTORY.md "Session 31").
 
+## State, tempo automation (session 32 = ctui-wm session 242)
+
+**Committed** (7114793; confirmed by the user): tempo ramps (exact
+steps every 128th, each its middle's tempo, the fraction carried), the
+tempo lane under the ruler (alt+T: points made, dragged, taken out,
+ramped from a right click), `"ramp"` and `"tempo_lane"` saved,
+`.dawproject`'s linear points as ramps (HISTORY.md "Session 32").
+
 ## Next
 
-Tempo automation (the user's "later": a lane for the tempo, ramps),
-and d9's calls: what comes after the FM synth (ctui-wm's
-notes/daw.md).
+d9's calls: what comes after the FM synth (ctui-wm's notes/daw.md),
+in a new session.
 
 ## Open
 
-- Round 2 (refinements): the tempo is steps (no ramps, no automation
-  lane yet: the user's next); the transport's tempo is the playhead's
-  segment's; a meter changed before a later change leaves that one
+- Tempo automation (session 32's leftovers): ramps linear in BPM only
+  (no curves); not recorded (the transport's moves while recording
+  write nothing: the user's "drawn only for now"); a ramp ends at the
+  next point, a meter change too (an import's or the lane's made inside
+  one ramps on, one set from the ruler on a later bar of a ramp too);
+  the lane's height fixed (three rows), its range the points' (no zoom
+  of its own), no keys of its own (the mouse and the menus), no
+  selection of several points, no copy / paste; a drag installs the
+  song again each move; a warped clip under a ramp gets a region a
+  step (4096 at most a ramp).
+- Round 2 (refinements): the transport's tempo is the playhead's
+  point's; a meter changed before a later change leaves that one
   where it was (a short bar before it); an unwarped audio clip keeps
   its length in ticks at a new tempo (its sound at its own speed: cut
   or silence after); a tempo drag installs the song again each column;

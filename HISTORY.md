@@ -4,6 +4,57 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 32 (2026-10-19) [ctui-wm 242]: tempo automation
+
+The user's calls (ctui-wm's notes/daw.md "Tempo automation"): ramps as
+fine exact steps, a global lane under the ruler, drawn only (no
+recording yet).
+
+- **Ramps** (`engine/tempo.c`): a point (`DAW_TEMPO_SEG.ramp`) goes
+  linearly in BPM over the ticks to the next point's tempo. The map
+  fills it with steps (`step` set, not points): every DAW_TEMPO_STEP
+  ticks (a 128th; longer past 4096 a ramp), the first half a step in,
+  each the line's tempo at its middle, the rate exact in integers
+  (`between`: q * an * bn / ((q - p) * ad * bn + p * bd * an), cut to
+  64 bits). Through a ramp the frames carry their fraction (32 bits),
+  so the steps' floors don't add up: 120 -> 60 over 4 bars is 532336
+  frames, the curve's 16 ln 2 s 532337.03 (each step's floor alone lost
+  260; its start's tempo instead of its middle's 0.12 %). Maps without
+  ramps keep their bits. The map remakes the steps after each change;
+  what walks the points skips them (`daw_tempo_map_point`, `_next`):
+  bars, beats and the snap start at points only, the transport's
+  bar_beat too; a point set again keeps its ramp
+  (`daw_tempo_map_set_ramp`).
+- **Clips**: a warped clip's regions were allocated `m->n * WSEG_MAX`
+  each -- with a ramp's thousands of steps megabytes a clip; now the
+  segments under it plus its stretches, the loop only over those.
+- **Files**: a point's `"ramp": true` in project.json (the steps never
+  written), the lane shown as `"tempo_lane"`; `.dawproject`'s linear
+  RealPoints ramps (no "stepped" report now), a meter change inside one
+  a point of it at the line's tempo there, ramping on.
+- **The lane** (`ui/tempolane.c`, `screen/tempo_view.c`): alt+T, the
+  ruler's and the tempo's menus; three rows under the ruler, the line
+  in braille over the points' range (a tenth more each way, 20 BPM at
+  least), ◆ points, its header the tempo at the playhead / cursor and
+  the range's ends. A click makes a point at the pointer's height (the
+  grid's, alt off) and drags it (whole BPMs, shift hundredths; the
+  range held still meanwhile; never past a neighbour, the first stays
+  at 0); a double click on the same point takes it out; a right click:
+  ramp or step to the next point, a tempo / meter there, the lane
+  hidden. A point made inside a ramp ramps on (the lane, the ruler's
+  changes, the prompt). The transport's edits act on the playhead's
+  point, its BPM shows the step playing.
+- **Tests**: tempo_test (the ramp's length within a frame of the
+  curve, pinned; frames rising and back through it; 90 BPM halfway; no
+  bars from steps; splits, keeps, removals; a long ramp's 4096 steps),
+  project_test (the round trip with a ramp and the lane), dawproject
+  (linear points, a meter inside a ramp), ui_test (the lane's range,
+  line, adds / moves / ramps / removals undone). Screens: a `tempo`
+  case (made, ramped, dragged, a double click, undone, hidden); the
+  others the same but `menus` (the new item). SAN, TSAN, AVX2, clang;
+  4 min of fuzz-dawproject (a ramps seed). The user tried it and
+  confirmed: committed (7114793).
+
 ## Session 31 (2026-10-19) [ctui-wm 241]: Serum 2
 
 The user installed Xfer's Serum 2 Linux beta (2.1.5, VST3 3.7.12,

@@ -48,6 +48,16 @@ void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param,
   switch (moved) {
   case 1: /* a rack's macro fans out on the realtime side, its selector
            * moves its chains' gains (d9a) */
+    if (pi->flags & DAW_PARAM_REBUILD) {
+      /* a new instance (a convolver's response made again): once the
+       * drag ends, not every step of it */
+      if (s->drag) {
+        s->rebuild = 1;
+      } else {
+        daw_screen_reinstall(s);
+      }
+      break;
+    }
     daw_engine_param(s->e, d->id, param, d->params[param]);
     break;
   case -1: {

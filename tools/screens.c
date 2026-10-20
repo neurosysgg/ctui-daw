@@ -104,7 +104,11 @@
  *            audio track of its file), undone; bounced to a new track
  *   midifx   the fixture (d11): an Arpeggiator and a Chord from the
  *            picker, ahead of the instrument; the Arpeggiator's style
- *            stepped */
+ *            stepped
+ *   convolver  the fixture (d12): a Convolver from the picker; its
+ *            picture clicked, the browser at ~/Documents/ctui-daw/
+ *            Impulses (written at start), Halls' Large Hall TS loaded
+ *            onto it, undone */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -207,6 +211,19 @@ static const CTUI_HARNESS_STEP split_steps[] = {
     CLICK(2, 30, 26), K("h"), D,
     /* Split, Mid / Side */
     CLICK(2, 30, 26), K("t"), K("m"), D, BYE};
+
+/* d12: a Convolver (the picker's fourth from its end), no response yet;
+ * its picture clicked: the browser at the Impulses (the factory set
+ * written at start), Halls' Large Hall loaded onto it */
+static const CTUI_HARNESS_STEP convolver_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"),
+    K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP), D, K(CTUI_HK_ENTER), D,
+    /* the picture: the browser there; Factory, Halls, Large Hall */
+    CLICK(0, 23, 26), D, K(CTUI_HK_ENTER),
+    K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    K(CTUI_HK_DOWN CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    /* undone: no response again */
+    K(CTUI_HK_ESC), K("\x1a"), D, BYE};
 
 /* d11: the Arpeggiator (the picker's first) ahead of the instrument, a
  * Chord after it; the Arpeggiator's style stepped (Down, the wheel) */
@@ -621,6 +638,7 @@ static const struct {
              {"bands", bands_steps, 1, 40, 200},
              {"split", split_steps, 1, 40, 200},
              {"midifx", midifx_steps, 1, 40, 200},
+             {"convolver", convolver_steps, 1, 40, 200},
              {"midirack", midirack_steps, 1, 40, 200}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 

@@ -15,6 +15,7 @@
 #include "engine/bridge.h"
 #include "engine/stream.h"
 #include "engine/engine.h"
+#include "engine/irgen.h"
 #include "engine/model.h"
 #include "engine/plan.h"
 #include "engine/render.h"
@@ -22,6 +23,7 @@
 #include "import/dawproject.h"
 #include "import/files.h"
 #include "import/folder.h"
+#include "import/impulses.h"
 #include "import/project.h"
 #include "import/sample_load.h"
 #include "import/sfz.h"
@@ -58,6 +60,8 @@ static void usage(void) {
         "                       or a test signal, its times and levels)\n"
         "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
         "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
+        "       ctui-daw impulses  (the factory impulse responses, where\n"
+        "                        missing: ~/Documents/ctui-daw/Impulses)\n"
         "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
         "                        [--quantum N]  (clicks out, back in: the\n"
         "                        round trip vs the reported latency)\n"
@@ -813,7 +817,7 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
                    .bridge_close = daw_vst3_bridge_close,
                    .bridge_user = &vh};
   const uint32_t rate = 48000, block = 1024, blocks = 2 * rate / block;
-  DAW_SETUP su = {rate, DAW_MAX_BLOCK, &host, t};
+  DAW_SETUP su = {rate, DAW_MAX_BLOCK, &host, t, NULL};
   void *st = calloc(1, t->size(&su));
   double t0 = secs();
   t->init(st, &su, NULL);
@@ -910,7 +914,7 @@ static int editor_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
   DAW_HOST host = {.bridge_open = daw_vst3_bridge_open,
                    .bridge_close = daw_vst3_bridge_close,
                    .bridge_user = &vh};
-  DAW_SETUP su = {48000, DAW_MAX_BLOCK, &host, t};
+  DAW_SETUP su = {48000, DAW_MAX_BLOCK, &host, t, NULL};
   void *st = calloc(1, t->size(&su));
   t->init(st, &su, NULL);
   DAW_BRIDGE *br = daw_bridge_of(st);
@@ -1061,6 +1065,21 @@ static int run(int argc, char **argv) {
   }
   if (argc >= 4 && strcmp(argv[1], "export") == 0) {
     return cmd_export(argc - 2, argv + 2);
+  }
+  if (argc == 2 && strcmp(argv[1], "impulses") == 0) {
+    char dir[4096], err[512];
+    if (!daw_impulses_dir(dir, sizeof dir)) {
+      fprintf(stderr, "ctui-daw: no home to put them in\n");
+      return 1;
+    }
+    int n = daw_impulses_make(dir, err, sizeof err);
+    if (n < 0) {
+      fprintf(stderr, "ctui-daw: %s\n", err);
+      return 1;
+    }
+    printf("%s: %d written, %zu in the factory set\n", dir, n,
+           daw_irgen_count());
+    return 0;
   }
   if (argc >= 2 && strcmp(argv[1], "latency") == 0) {
     return cmd_latency(argc - 2, argv + 2);

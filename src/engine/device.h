@@ -92,6 +92,12 @@ enum {
   /* not a knob on the panel -- drawn by an editor of its own (an LFO's
    * points) -- but kept, saved and sent as any other */
   DAW_PARAM_EDITOR = 1u << 2,
+  /* what the type's prepare() works from (a convolver's response: its
+   * size, start, end): a new value makes a new instance, the song built
+   * again (a knob's at the drag's end), never a change through process()
+   * -- so never automated either (VST3 has no such thing: a plugin
+   * recomputes on its own threads) */
+  DAW_PARAM_REBUILD = 1u << 3,
 };
 
 typedef struct {
@@ -229,6 +235,9 @@ typedef struct {
   /* the type being made (a run-time type's init reads its plugin);
    * NULL from a caller that doesn't say (a test) */
   const struct DAW_DEVICE_TYPE *type;
+  /* what init() will be given (a sample): what a size() may depend on
+   * (a convolver's response's length) */
+  const void *data;
 } DAW_SETUP;
 
 /* a device's own modulation matrix (the synth's: Serum's, Phase
@@ -273,6 +282,7 @@ typedef enum {
   DAW_PICTURE_ALGORITHM, /* which operators modulate which */
   DAW_PICTURE_WAVE,      /* an operator's wave, a cycle */
   DAW_PICTURE_ENVELOPE,  /* an envelope's shape */
+  DAW_PICTURE_SAMPLE,    /* its sample's level (a convolver's response) */
 } DAW_PICTURE_KIND;
 
 typedef struct {
@@ -331,6 +341,10 @@ typedef struct DAW_DEVICE_TYPE {
    * group: 1u << g), from its parameters -- what they leave unused (FM's
    * silent operators); NULL none */
   uint32_t (*folded)(const float *params);
+  /* the UI side's, after init() and every set_param(), before the
+   * instance plays: the work its DAW_PARAM_REBUILD parameters shape (a
+   * convolver's response transformed); NULL nothing */
+  void (*prepare)(void *st);
 } DAW_DEVICE_TYPE;
 
 /* a type's buses, its own or the default ones above */

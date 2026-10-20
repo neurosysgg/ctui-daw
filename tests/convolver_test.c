@@ -1,0 +1,463 @@
+/* daw.convolver (d12): a unit impulse's response is the input a block
+ * late (the latency it reports), the dry delayed with it; stereo and
+ * true stereo's channels each where they go; the same bits at any block
+ * size; the response's knobs -- size, the file's rate, start, reverse,
+ * decay, attack -- and the predelay moving its impulse where they say; a
+ * file's loudness normalised away; in a plan, its latency reported and
+ * a response's knob making a new instance where a live one keeps it; the
+ * factory set written (once), a true-stereo one read with its four
+ * channels, saved into a project's folder and read back, a missing one
+ * kept as it was; the panel's picture of it -- the realtime side under
+ * rt_guard throughout. */
+
+#define _POSIX_C_SOURCE 200809L
+
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "daw_test.h"
+#include "engine/convolver.h"
+#include "engine/irgen.h"
+#include "engine/model.h"
+#include "engine/plan.h"
+#include "import/impulses.h"
+#include "import/project.h"
+#include "import/sample_load.h"
+#include "rt_guard.h"
+#include "ui/irview.h"
+
+#define RATE 48000
+#define LEN 8192
+
+static float g_x[2 * LEN], g_y[2 * LEN];
+
+/* a response of frames frames, channels channels, at rate: a unit
+ * impulse at at[k] in channel k (-1: none), scaled by amp */
+static DAW_SAMPLE *ir_of(uint32_t frames, uint32_t channels, uint32_t rate,
+                         const int *at, float amp) {
+  DAW_SAMPLE *s = calloc(1, sizeof(*s));
+  s->frames = calloc((size_t)frames * channels, sizeof(float));
+  s->frame_count = frames;
+  s->channels = channels;
+  s->rate = rate;
+  for (uint32_t k = 0; k < channels; k++) {
+    if (at[k] >= 0) {
+      s->frames[(size_t)at[k] * channels + k] = amp;
+    }
+  }
+  return s;
+}
+
+static void ir_free(DAW_SAMPLE *s) {
+  free(s->frames);
+  free(s);
+}
+
+static const DAW_DEVICE_TYPE *T = &daw_convolver_type;
+
+/* an instance on ir at its defaults, wet only, then the overrides
+ * (index, value pairs ending at -1), prepared */
+static void *inst(const DAW_SAMPLE *ir, const float *set) {
+  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, T, ir};
+  void *st = calloc(1, T->size(&su));
+  T->init(st, &su, ir);
+  for (uint32_t i = 0; i < T->n_params; i++) {
+    T->set_param(st, i, T->params[i].def);
+  }
+  T->set_param(st, CONV_MIX, 100.0f);
+  for (int i = 0; set && set[i] >= 0.0f; i += 2) {
+    T->set_param(st, (uint32_t)set[i], set[i + 1]);
+  }
+  T->prepare(st);
+  return st;
+}
+
+static DAW_TRANSPORT g_tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0,
+                             0,    0, 4, 0.0, NULL,  0, 0};
+
+static void run(void *st, float *io, uint32_t frames, uint32_t block) {
+  for (uint32_t at = 0; at < frames; at += block) {
+    uint32_t k = frames - at < block ? frames - at : block;
+    float *x = io + 2 * (size_t)at;
+    DAW_BUS in[1] = {{x, 2, 1, 0}}, out[1] = {{x, 2, 1, 0}};
+    DAW_PROCESS p = {x, k, NULL, 0, NULL, 0, &g_tr, in, 1, out, 1, NULL};
+    daw_rt_guarded = 1;
+    T->process(st, &p);
+    daw_rt_guarded = 0;
+  }
+}
+
+static void noise(float *x, uint32_t frames, uint32_t seed) {
+  for (uint32_t i = 0; i < 2 * frames; i++) {
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    x[i] = (float)(int32_t)seed * (0.5f / 2147483648.0f);
+  }
+}
+
+/* channel ch's largest |value|'s frame */
+static int peak_at(const float *y, uint32_t frames, int ch) {
+  int at = 0;
+  for (uint32_t i = 1; i < frames; i++) {
+    at = fabsf(y[2 * i + ch]) > fabsf(y[2 * at + ch]) ? (int)i : at;
+  }
+  return at;
+}
+
+/* the worst |a[i] - b[i - shift]| over channel ch (b zero before 0) */
+static float shifted(const float *a, const float *b, uint32_t frames, int shift,
+                     int ch) {
+  float worst = 0.0f;
+  for (uint32_t i = 0; i < frames; i++) {
+    float want = (int)i >= shift ? b[2 * (i - shift) + ch] : 0.0f;
+    float e = fabsf(a[2 * i + ch] - want);
+    worst = e > worst ? e : worst;
+  }
+  return worst;
+}
+
+static void test_impulse(void) {
+  /* a mono impulse, loud: normalised to one, the input a block late */
+  DAW_SAMPLE *ir = ir_of(100, 1, RATE, (int[]){0}, 4.0f);
+  void *st = inst(ir, NULL);
+  uint32_t layout;
+  DAW_TEST_ASSERT(daw_convolver_frames(st, &layout) == 100 && layout == 1,
+                  "a mono response of 100 frames");
+  DAW_TEST_ASSERT(T->latency(st) == CONV_BLOCK, "its latency a block");
+  noise(g_x, LEN, 7);
+  memcpy(g_y, g_x, sizeof g_x);
+  run(st, g_y, LEN, 256);
+  float e = fmaxf(shifted(g_y, g_x, LEN, CONV_BLOCK, 0),
+                  shifted(g_y, g_x, LEN, CONV_BLOCK, 1));
+  DAW_TEST_ASSERT(e < 1e-5f, "an impulse: the input a block late (%g)",
+                  (double)e);
+  free(st);
+  /* dry only: the input a block late, to the bit */
+  st = inst(ir, (const float[]){CONV_MIX, 0, -1});
+  memcpy(g_y, g_x, sizeof g_x);
+  run(st, g_y, LEN, 300);
+  DAW_TEST_ASSERT(shifted(g_y, g_x, LEN, CONV_BLOCK, 0) == 0.0f &&
+                      shifted(g_y, g_x, LEN, CONV_BLOCK, 1) == 0.0f,
+                  "dry: the input a block late, the same bits");
+  free(st);
+  ir_free(ir);
+}
+
+static void test_stereo(void) {
+  /* stereo: the right side's impulse 10 frames later */
+  DAW_SAMPLE *ir = ir_of(64, 2, RATE, (int[]){0, 10}, 1.0f);
+  void *st = inst(ir, NULL);
+  noise(g_x, LEN, 3);
+  memcpy(g_y, g_x, sizeof g_x);
+  run(st, g_y, LEN, 512);
+  float l = shifted(g_y, g_x, LEN, CONV_BLOCK, 0);
+  float r = shifted(g_y, g_x, LEN, CONV_BLOCK + 10, 1);
+  DAW_TEST_ASSERT(l < 1e-5f && r < 1e-5f,
+                  "stereo: each side its own response (%g, %g)", (double)l,
+                  (double)r);
+  free(st);
+  ir_free(ir);
+  /* true stereo: only left to right, 5 frames late -- the left side
+   * silent, the right the left input */
+  ir = ir_of(64, 4, RATE, (int[]){-1, 5, -1, -1}, 1.0f);
+  st = inst(ir, NULL);
+  uint32_t layout;
+  daw_convolver_frames(st, &layout);
+  memcpy(g_y, g_x, sizeof g_x);
+  run(st, g_y, LEN, 1024);
+  float quiet = 0.0f;
+  for (uint32_t i = 0; i < LEN; i++) {
+    quiet = fmaxf(quiet, fabsf(g_y[2 * i]));
+  }
+  float cross = 0.0f;
+  for (uint32_t i = CONV_BLOCK + 5; i < LEN; i++) {
+    cross = fmaxf(cross, fabsf(g_y[2 * i + 1] - g_x[2 * (i - CONV_BLOCK - 5)]));
+  }
+  DAW_TEST_ASSERT(layout == 4 && quiet < 1e-6f && cross < 1e-5f,
+                  "true stereo: left in to right out only (%g, %g)",
+                  (double)quiet, (double)cross);
+  free(st);
+  ir_free(ir);
+}
+
+/* a long response, its knobs live: the same bits however it's cut */
+static void test_blocks(void) {
+  DAW_SAMPLE *ir = ir_of(RATE / 4, 2, 44100, (int[]){0, 0}, 1.0f);
+  noise(ir->frames, ir->frame_count, 11);
+  static float ref[2 * LEN];
+  static const uint32_t BLOCKS[] = {1024, 333, 64, 1};
+  int same = 1;
+  for (size_t b = 0; b < sizeof BLOCKS / sizeof *BLOCKS; b++) {
+    void *st = inst(ir, (const float[]){CONV_PREDELAY, 3, CONV_WIDTH, 150,
+                                        CONV_LOW_CUT, 200, CONV_MIX, 50, -1});
+    noise(g_y, LEN, 5);
+    run(st, g_y, LEN, BLOCKS[b]);
+    if (b == 0) {
+      memcpy(ref, g_y, sizeof ref);
+    } else {
+      same = same && !memcmp(ref, g_y, sizeof ref);
+    }
+    free(st);
+  }
+  /* its hash: the same in every build (-march=x86-64-v3, clang, scalar) */
+  uint64_t h = 0xcbf29ce484222325ull;
+  const unsigned char *b8 = (const unsigned char *)ref;
+  for (size_t i = 0; i < sizeof ref; i++) {
+    h = (h ^ b8[i]) * 0x100000001b3ull;
+  }
+  DAW_TEST_ASSERT(same,
+                  "blocks of 1024, 333, 64 and 1: the same bits (%016llx)",
+                  (unsigned long long)h);
+  ir_free(ir);
+}
+
+/* where a 1000-frame response's impulse (at 100) lands in the output,
+ * past the latency, with the knobs set */
+static int lands(uint32_t rate, const float *set) {
+  DAW_SAMPLE *ir = ir_of(1000, 1, rate, (int[]){100}, 1.0f);
+  void *st = inst(ir, set);
+  memset(g_y, 0, sizeof g_y);
+  g_y[0] = g_y[1] = 1.0f;
+  run(st, g_y, LEN, 256);
+  free(st);
+  ir_free(ir);
+  return peak_at(g_y, LEN, 0) - CONV_BLOCK;
+}
+
+static void test_shape(void) {
+  DAW_TEST_ASSERT(lands(RATE, NULL) == 100, "at its own place (%d)",
+                  lands(RATE, NULL));
+  int at = lands(RATE, (const float[]){CONV_SIZE, 200, -1});
+  DAW_TEST_ASSERT(at == 200, "size 200 %%: twice as far (%d)", at);
+  at = lands(24000, NULL);
+  DAW_TEST_ASSERT(at == 200, "a file at 24 kHz read at 48 (%d)", at);
+  at = lands(RATE, (const float[]){CONV_START, 5, -1});
+  DAW_TEST_ASSERT(at == 50, "start at 5 %%: 50 frames cut (%d)", at);
+  at = lands(RATE, (const float[]){CONV_REVERSE, 1, -1});
+  DAW_TEST_ASSERT(at == 899, "reversed: from the end (%d)", at);
+  at = lands(RATE, (const float[]){CONV_PREDELAY, 10, -1});
+  DAW_TEST_ASSERT(at == 580, "10 ms of predelay: 480 frames later (%d)", at);
+  at = lands(RATE, (const float[]){CONV_END, 5, -1});
+  DAW_TEST_ASSERT(at < 0, "an end before it: the impulse gone (%d)", at);
+}
+
+/* the tail's share of a noise response's energy, decay and attack set */
+static double tail_share(const float *set) {
+  DAW_SAMPLE *ir = ir_of(RATE, 1, RATE, (int[]){-1}, 1.0f);
+  for (uint32_t i = 0; i < RATE; i++) {
+    ir->frames[i] = (float)((i * 2654435761u >> 16) & 0xff) / 128.0f - 1.0f;
+  }
+  void *st = inst(ir, set);
+  static float y[2 * 2 * RATE];
+  memset(y, 0, sizeof y);
+  y[0] = y[1] = 1.0f;
+  run(st, y, 2 * RATE, 1024);
+  double head = 0.0, tail = 0.0, first = 0.0;
+  for (uint32_t i = CONV_BLOCK; i < CONV_BLOCK + RATE; i++) {
+    double v = (double)y[2 * i] * y[2 * i];
+    *(i < CONV_BLOCK + RATE / 2 ? &head : &tail) += v;
+    first += i < CONV_BLOCK + 480 ? v : 0.0;
+  }
+  free(st);
+  ir_free(ir);
+  return set && set[0] == CONV_ATTACK ? first / (head + tail)
+                                      : tail / (head + tail);
+}
+
+static void test_envelope(void) {
+  double full = tail_share(NULL),
+         half = tail_share((const float[]){CONV_DECAY, 50, -1});
+  DAW_TEST_ASSERT(full > 0.45 && half < 0.01,
+                  "decay 50 %%: the second half ~30 dB down (%.3f, %.5f)", full,
+                  half);
+  double att = tail_share((const float[]){CONV_ATTACK, 100, -1});
+  DAW_TEST_ASSERT(att < 0.001, "a 100 ms attack: its first 10 ms quiet (%.5f)",
+                  att);
+}
+
+/* noise through a noise response at two levels: the same loudness */
+static void test_normalised(void) {
+  double rms[2];
+  for (int k = 0; k < 2; k++) {
+    DAW_SAMPLE *ir = ir_of(2000, 1, RATE, (int[]){-1}, 1.0f);
+    noise(ir->frames, 1000, 9); /* 2000 mono frames */
+    for (uint32_t i = 0; i < 2000; i++) {
+      ir->frames[i] *= k ? 0.01f : 3.0f;
+    }
+    void *st = inst(ir, NULL);
+    noise(g_y, LEN, 21);
+    run(st, g_y, LEN, 512);
+    double s = 0.0;
+    for (uint32_t i = 4096; i < LEN; i++) {
+      s += (double)g_y[2 * i] * g_y[2 * i];
+    }
+    rms[k] = sqrt(s / (LEN - 4096));
+    free(st);
+    ir_free(ir);
+  }
+  noise(g_x, LEN, 21);
+  double in = 0.0;
+  for (uint32_t i = 4096; i < LEN; i++) {
+    in += (double)g_x[2 * i] * g_x[2 * i];
+  }
+  in = sqrt(in / (LEN - 4096));
+  DAW_TEST_ASSERT(
+      fabs(rms[0] / rms[1] - 1.0) < 1e-4 && fabs(rms[0] / in - 1.0) < 0.15,
+      "x3 and x0.01 the same loudness, about the input's (%.4f %.4f "
+      "%.4f)",
+      rms[0], rms[1], in);
+}
+
+/* no response (none given, or an empty file): the wet silent */
+static void test_none(void) {
+  void *st = inst(NULL, NULL);
+  noise(g_y, LEN, 1);
+  run(st, g_y, LEN, 512);
+  float m = 0.0f;
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    m = fmaxf(m, fabsf(g_y[i]));
+  }
+  DAW_TEST_ASSERT(m == 0.0f && daw_convolver_frames(st, NULL) == 0,
+                  "no response: silence wet");
+  free(st);
+}
+
+/* in a plan: its latency, a response's knob a new instance, a live knob
+ * the same one */
+static void test_plan(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "audio", DAW_TRACK_AUDIO, -1);
+  DAW_SAMPLE *ir = ir_of(5000, 2, RATE, (int[]){0, 0}, 1.0f);
+  DAW_SAMPLE *s =
+      daw_sample_add(p, "ir.wav", ir->frames, ir->frame_count, RATE, 2);
+  free(ir);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.convolver");
+  d->data = s;
+  char err[256];
+  DAW_PLAN *a = daw_plan_build(p, NULL, err, sizeof err);
+  DAW_TEST_ASSERT(a && daw_plan_device_latency(a, d->id) == CONV_BLOCK,
+                  "a plan: its latency a block");
+  d->params[CONV_MIX] = 80.0f;
+  DAW_PLAN *b = daw_plan_build(p, a, err, sizeof err);
+  DAW_TEST_ASSERT(b && daw_plan_kept(b) == 1, "dry / wet moved: kept");
+  d->params[CONV_SIZE] = 150.0f;
+  DAW_PLAN *c = daw_plan_build(p, b, err, sizeof err);
+  DAW_TEST_ASSERT(c && daw_plan_kept(c) == 0, "size moved: a new instance");
+  /* in the order the realtime side hands them back */
+  daw_plan_free(a);
+  daw_plan_free(b);
+  daw_plan_free(c);
+  daw_project_free(p);
+}
+
+/* the factory set into a scratch folder, a file of it on a convolver in
+ * a project saved and read back; then the file gone */
+static void test_files(void) {
+  char tmp[] = "/tmp/daw-conv-XXXXXX";
+  if (!mkdtemp(tmp)) {
+    return;
+  }
+  char dir[512], err[512], warn[1024] = "", path[1024], song[600];
+  snprintf(dir, sizeof dir, "%s/Impulses", tmp);
+  int made = daw_impulses_make(dir, err, sizeof err);
+  int again = daw_impulses_make(dir, err, sizeof err);
+  DAW_TEST_ASSERT(made == (int)daw_irgen_count() && again == 0,
+                  "the factory set written, then nothing (%d, %d)", made,
+                  again);
+  snprintf(path, sizeof path, "%s/Factory/Halls/Large Hall TS.flac", dir);
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_SAMPLE *ir = daw_sample_load_ir(p, path, err, sizeof err);
+  DAW_TEST_ASSERT(ir && ir->channels == 4 && ir->rate == RATE &&
+                      ir->frame_count == RATE * 9 / 2 &&
+                      daw_sample_load_ir(p, path, err, sizeof err) == ir,
+                  "true stereo read with its four channels, once");
+  DAW_TRACK *t = daw_track_add(p, "audio", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.convolver");
+  d->data = ir;
+  d->params[CONV_SIZE] = 80.0f;
+  snprintf(song, sizeof song, "%s/Song", tmp);
+  int saved = daw_project_save(p, song, err, sizeof err);
+  snprintf(song, sizeof song, "%s/Song", tmp);
+  DAW_PROJECT *q =
+      saved ? daw_project_load(song, 0, err, sizeof err, warn, sizeof warn)
+            : NULL;
+  const DAW_DEVICE *e = q ? q->tracks[0]->chain.devices[0] : NULL;
+  const DAW_SAMPLE *back = e ? e->data : NULL;
+  char want[700];
+  snprintf(want, sizeof want, "%s/Song/samples/Large Hall TS.flac", tmp);
+  DAW_TEST_ASSERT(back && back->channels == 4 && !strcmp(back->path, want) &&
+                      e->params[CONV_SIZE] == 80.0f,
+                  "saved into the project's samples and read back (%s)",
+                  back ? back->path : err);
+  /* the copy gone: a line in warn, the device silent, its path kept */
+  remove(want);
+  warn[0] = '\0';
+  DAW_PROJECT *r =
+      daw_project_load(song, 0, err, sizeof err, warn, sizeof warn);
+  const DAW_DEVICE *f = r ? r->tracks[0]->chain.devices[0] : NULL;
+  const DAW_SAMPLE *gone = f ? f->data : NULL;
+  char *text = r ? daw_project_text(r, NULL, err, sizeof err) : NULL;
+  DAW_TEST_ASSERT(gone && !gone->frame_count && warn[0] && text &&
+                      strstr(text, "samples/Large Hall TS.flac"),
+                  "missing: warned, kept as it was (%s)", warn);
+  free(text);
+  daw_project_free(r);
+  daw_project_free(q);
+  daw_project_free(p);
+  char cmd[600];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
+  DAW_TEST_ASSERT(system(cmd) == 0, "the scratch folder removed");
+}
+
+/* the panel's picture: an impulse at the start, at the end reversed */
+static void test_picture(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "audio", DAW_TRACK_AUDIO, -1);
+  DAW_SAMPLE *ir = ir_of(1000, 1, RATE, (int[]){0}, 0.5f);
+  DAW_SAMPLE *s = daw_sample_add(p, "/x/Plate.wav", ir->frames, 1000, RATE, 1);
+  free(ir);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.convolver");
+  float y[16];
+  char name[64], what[32];
+  daw_ui_ir_name(d, name, sizeof name);
+  daw_ui_ir_what(d, what, sizeof what);
+  DAW_TEST_ASSERT(!daw_ui_ir_levels(d, y, 16) && !strcmp(name, "No IR"),
+                  "none: no picture, \"No IR\"");
+  d->data = s;
+  daw_ui_ir_name(d, name, sizeof name);
+  daw_ui_ir_what(d, what, sizeof what);
+  int ok = daw_ui_ir_levels(d, y, 16);
+  DAW_TEST_ASSERT(ok && y[0] == 1.0f && y[15] == 0.0f &&
+                      !strcmp(name, "Plate") && !strcmp(what, "0.0s mono"),
+                  "the impulse at the start, its loudest (%s, %s)", name, what);
+  d->params[CONV_REVERSE] = 1.0f;
+  d->params[CONV_SIZE] = 200.0f;
+  ok = daw_ui_ir_levels(d, y, 16);
+  daw_ui_ir_what(d, what, sizeof what);
+  DAW_TEST_ASSERT(ok && y[0] == 0.0f && y[15] == 1.0f &&
+                      !strcmp(what, "0.0s mono"),
+                  "reversed: at the end (%s)", what);
+  daw_project_free(p);
+}
+
+int main(void) {
+  printf("convolver_test\n");
+  int before = atomic_load(&daw_rt_violations);
+  test_impulse();
+  test_stereo();
+  test_blocks();
+  test_shape();
+  test_envelope();
+  test_normalised();
+  test_none();
+  test_plan();
+  test_files();
+  test_picture();
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "nothing allocated or locked on the realtime side");
+  return daw_test_summary();
+}

@@ -162,6 +162,20 @@ static const char *collect(WRITER *w, const char *src) {
   return collect_in(w, src, SAMPLES);
 }
 
+/* a device's sample (a convolver's response) into the project's folder,
+ * as a sampler's file is; one that didn't load (no frames) as it was */
+static const char *sample_out(DAW_DEVJSON *j, const DAW_SAMPLE *smp, char *buf,
+                              size_t cap) {
+  WRITER *w = j->user;
+  (void)buf;
+  (void)cap;
+  if (smp->frame_count) {
+    return collect(w, smp->path);
+  }
+  const char *in = below(w->dir, smp->path);
+  return in ? in : smp->path;
+}
+
 static const char *path_out(DAW_DEVJSON *j, const DAW_KEYMAP *k, char *buf,
                             size_t cap) {
   WRITER *w = j->user;
@@ -490,6 +504,7 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
   WRITER w = {.p = p, .dir = dir, .err = err, .errlen = errlen};
   w.j.extra = extra;
   w.j.path_out = path_out;
+  w.j.sample_out = sample_out;
   w.j.state_out = state_out;
   w.j.user = &w;
   CTUI_BUF b = {0};

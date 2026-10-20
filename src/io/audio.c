@@ -19,8 +19,9 @@ int daw_audio_is_audio(const char *path) {
   return mus_format_is_recognized(path);
 }
 
-DAW_AUDIO_FILE *daw_audio_open(const char *path, DAW_AUDIO_INFO *info,
-                               char *err, size_t errlen) {
+/* every channel the file has (all), else its first two */
+static DAW_AUDIO_FILE *open_file(const char *path, DAW_AUDIO_INFO *info,
+                                 int all, char *err, size_t errlen) {
   DAW_AUDIO_FILE *f = calloc(1, sizeof(*f));
   if (!f) {
     snprintf(err, errlen, "%s: out of memory", path);
@@ -35,7 +36,7 @@ DAW_AUDIO_FILE *daw_audio_open(const char *path, DAW_AUDIO_INFO *info,
     return NULL;
   }
   f->ch_in = (uint32_t)fmt.channels;
-  f->ch_out = f->ch_in > 2 ? 2 : f->ch_in;
+  f->ch_out = f->ch_in > 2 && !all ? 2 : f->ch_in;
   f->scratch = malloc((size_t)CHUNK * f->ch_in * sizeof(float));
   if (!f->scratch || fmt.sample_rate <= 0 || f->ch_in < 1) {
     snprintf(err, errlen, "%s: %s", path,
@@ -58,6 +59,11 @@ DAW_AUDIO_FILE *daw_audio_open(const char *path, DAW_AUDIO_INFO *info,
     snprintf(info->codec, sizeof info->codec, "%s", ti.codec);
   }
   return f;
+}
+
+DAW_AUDIO_FILE *daw_audio_open(const char *path, DAW_AUDIO_INFO *info,
+                               char *err, size_t errlen) {
+  return open_file(path, info, 0, err, errlen);
 }
 
 void daw_audio_close(DAW_AUDIO_FILE *f) {
@@ -95,11 +101,11 @@ int daw_audio_seek(DAW_AUDIO_FILE *f, uint64_t frame) {
   return f->dec.seek && f->dec.seek(f->dec.state, frame) == 0;
 }
 
-int daw_audio_load(const char *path, uint64_t max, float **frames, uint64_t *n,
-                   int *complete, DAW_AUDIO_INFO *info, char *err,
-                   size_t errlen) {
+static int load(const char *path, uint64_t max, int all_channels,
+                float **frames, uint64_t *n, int *complete,
+                DAW_AUDIO_INFO *info, char *err, size_t errlen) {
   DAW_AUDIO_INFO in;
-  DAW_AUDIO_FILE *f = daw_audio_open(path, &in, err, errlen);
+  DAW_AUDIO_FILE *f = open_file(path, &in, all_channels, err, errlen);
   if (!f) {
     return 0;
   }
@@ -156,4 +162,15 @@ int daw_audio_load(const char *path, uint64_t max, float **frames, uint64_t *n,
     *info = in;
   }
   return 1;
+}
+
+int daw_audio_load(const char *path, uint64_t max, float **frames, uint64_t *n,
+                   int *complete, DAW_AUDIO_INFO *info, char *err,
+                   size_t errlen) {
+  return load(path, max, 0, frames, n, complete, info, err, errlen);
+}
+
+int daw_audio_load_all(const char *path, float **frames, uint64_t *n,
+                       DAW_AUDIO_INFO *info, char *err, size_t errlen) {
+  return load(path, 0, 1, frames, n, NULL, info, err, errlen);
 }

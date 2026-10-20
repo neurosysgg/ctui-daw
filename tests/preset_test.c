@@ -390,7 +390,7 @@ static void test_ott(void) {
   const DAW_DEVICE_TYPE *T = &daw_multiband_type;
   double gain[2];
   for (int k = 0; k < 2; k++) {
-    DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, NULL};
+    DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, NULL, NULL};
     void *st = calloc(1, T->size(&su));
     T->init(st, &su, NULL);
     for (uint32_t i = 0; i < T->n_params; i++) {

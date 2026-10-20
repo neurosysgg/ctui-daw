@@ -126,6 +126,9 @@ struct DAW_SAMPLE {
   uint64_t total;
   /* the waveform (a clip's sample: the UI's, made at load), NULL none */
   DAW_PEAKS *peaks;
+  /* read with every channel the file has (a convolver's response, d12),
+   * not a sampler's first two */
+  int all_channels;
 };
 
 /* A sampler's map (daw.sampler, the d2e sampler): regions, each a

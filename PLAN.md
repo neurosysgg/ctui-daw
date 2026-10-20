@@ -80,6 +80,16 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, d12a (session 42 = ctui-wm session 248)
+
+d12's calls settled (ctui-wm's notes/daw.md "d12: the calls"). **d12a
+committed (confirmed by the user)**: the Convolver -- uniform
+partitions, a block of latency, mono / stereo / true stereo, the
+response's knobs, the factory Impulses generated into
+~/Documents/ctui-daw/Impulses (c-µdsp 050c1ef: conv.c and the inverse
+FFT; HISTORY.md "Session 42"). Next: d12b the zero-latency head; then
+rack modulators, the clip generators, Hybrid Reverb.
+
 ## State, d11b (session 41 = ctui-wm session 247)
 
 **d11b committed (confirmed by the user)**: the MIDI Effect Rack --

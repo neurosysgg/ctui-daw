@@ -18,4 +18,10 @@
 DAW_SAMPLE *daw_sample_load(DAW_PROJECT *p, const char *path, uint64_t head,
                             char *err, size_t errlen);
 
+/* path's sample read whole with every channel (a convolver's response:
+ * true stereo's four, d12) -- one already read so, else read now; NULL
+ * with the reason in err */
+DAW_SAMPLE *daw_sample_load_ir(DAW_PROJECT *p, const char *path, char *err,
+                               size_t errlen);
+
 #endif

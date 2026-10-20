@@ -394,6 +394,68 @@ void daw_screen_plugins(SCREEN *s) {
   s->n_plugin_info = n;
 }
 
+/* an impulse response (d12): onto the focused Convolver, in its place
+ * (an undo step), or -- a file under the Impulses folder -- a new one
+ * after the focused device, else at the track's end; 0 if it's neither */
+static int load_impulse(SCREEN *s, const char *path) {
+  DAW_DEVICE *f = daw_screen_focused(s);
+  const int onto = f && f->type == &daw_convolver_type;
+  char dir[4096];
+  const size_t dl = daw_impulses_dir(dir, sizeof dir) ? strlen(dir) : 0;
+  const int under = dl && !strncmp(path, dir, dl) && path[dl] == '/';
+  DAW_TRACK *tr = daw_screen_track(s);
+  if (!onto && !(under && (f || tr))) {
+    return 0;
+  }
+  char err[512];
+  DAW_SAMPLE *smp = daw_sample_load_ir(s->p, path, err, sizeof err);
+  if (!smp) {
+    snprintf(s->msg, sizeof s->msg, "%s", err);
+    return 1;
+  }
+  char label[320];
+  snprintf(label, sizeof label, "Load %s", base_name(path));
+  daw_screen_edit(s, label);
+  DAW_DEVICE *d = f;
+  if (onto) {
+    daw_edit_touch(s->h, &f->data, sizeof f->data);
+    f->data = smp;
+  } else {
+    /* an audio effect: after the focused one, at the end past MIDI ones */
+    size_t at = 0;
+    int owner;
+    DAW_CHAIN *c = NULL;
+    if (f && !daw_type_midi(f->type)) {
+      c = daw_project_find(s->p, f, &at, &owner);
+      at++;
+    } else if (tr) {
+      c = &tr->chain;
+      at = c->n_devices;
+    }
+    d = c ? daw_chain_insert(c, at, daw_convolver_type.id) : NULL;
+    if (d) {
+      d->data = smp;
+    }
+    if (!d || !daw_edit_inserted(s->h, c, at)) {
+      daw_edit_cancel(s->h);
+      snprintf(s->msg, sizeof s->msg, "out of memory");
+      return 1;
+    }
+  }
+  daw_screen_done(s);
+  s->focus_dev = d->id;
+  daw_screen_reinstall(s);
+  static const char *const LAYOUT[] = {"", "mono", "stereo", "stereo",
+                                       "true stereo"};
+  const uint32_t ch = smp->channels;
+  snprintf(s->msg, sizeof s->msg, "%s: %.2f s, %s", base_name(path),
+           smp->rate ? (double)smp->frame_count / smp->rate : 0.0,
+           ch <= 4   ? LAYOUT[ch]
+           : ch <= 8 ? "its first two channels"
+                     : "too many channels");
+  return 1;
+}
+
 void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   char err[512];
   size_t len = strlen(path);
@@ -460,7 +522,7 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     }
     return;
   }
-  if (load_clip(s, path) || load_pad(s, path)) {
+  if (load_impulse(s, path) || load_clip(s, path) || load_pad(s, path)) {
     return;
   }
   DAW_KEYMAP *k =

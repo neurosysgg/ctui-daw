@@ -22,6 +22,10 @@ struct DAW_DEVJSON {
    * own */
   const char *(*path_out)(DAW_DEVJSON *j, const DAW_KEYMAP *k, char *buf,
                           size_t cap);
+  /* the path a device's sample (a convolver's response) is written as
+   * (into buf); NULL for its own */
+  const char *(*sample_out)(DAW_DEVJSON *j, const DAW_SAMPLE *s, char *buf,
+                            size_t cap);
   /* a plugin's state (d6c3) put in a file of its own, the path it's
    * written as (into buf); NULL, or no hook: the state inline, as
    * base64 ("state64": a preset's) */
@@ -34,9 +38,9 @@ struct DAW_DEVJSON {
   uint64_t head;
   char *err;
   size_t errlen;
-  /* a keymap that won't load: with warn, a line there and the device
-   * built on an empty one (its source kept, saved again as it was);
-   * without, the device fails */
+  /* a keymap or a sample that won't load: with warn, a line there and
+   * the device built on an empty one (its path kept, saved again as it
+   * was); without, the device fails */
   char *warn;
   size_t warnlen;
   /* a written path as the one to load (into buf) */

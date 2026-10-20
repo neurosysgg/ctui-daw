@@ -39,7 +39,7 @@ static DAW_SAMPLE *sample(uint32_t n, uint32_t rate, double hz, float level) {
 }
 
 static void *sampler(const DAW_KEYMAP *k, const float *set) {
-  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, NULL};
+  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, NULL, NULL};
   void *st = calloc(1, T->size(&su));
   T->init(st, &su, k);
   for (uint32_t i = 0; i < T->n_params; i++) {

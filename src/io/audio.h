@@ -13,7 +13,7 @@
 
 typedef struct {
   uint32_t rate;
-  uint32_t channels;    /* 1 or 2: what reads give */
+  uint32_t channels;    /* 1 or 2: what reads give (load_all: every one) */
   uint32_t channels_in; /* the file's */
   /* WAV's "smpl" chunk: the note that plays it unpitched (has_root) and
    * its first loop [loop_start, loop_end) in frames (has_loop) */
@@ -47,5 +47,9 @@ int daw_audio_seek(DAW_AUDIO_FILE *f, uint64_t frame);
 int daw_audio_load(const char *path, uint64_t max, float **frames, uint64_t *n,
                    int *complete, DAW_AUDIO_INFO *info, char *err,
                    size_t errlen);
+/* the whole file with every channel it has (info.channels the file's):
+ * a convolver's response, true stereo's four (d12) */
+int daw_audio_load_all(const char *path, float **frames, uint64_t *n,
+                       DAW_AUDIO_INFO *info, char *err, size_t errlen);
 
 #endif

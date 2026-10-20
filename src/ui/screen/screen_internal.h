@@ -25,6 +25,7 @@
 #include "analyze.h"
 #include "engine/clips.h"
 #include "engine/control.h"
+#include "engine/convolver.h"
 #include "engine/edit.h"
 #include "engine/engine.h"
 #include "engine/plan.h"
@@ -32,6 +33,7 @@
 #include "import/audio_clip.h"
 #include "import/dawproject.h"
 #include "import/folder.h"
+#include "import/impulses.h"
 #include "import/preset.h"
 #include "import/project.h"
 #include "import/sample_load.h"
@@ -187,6 +189,9 @@ typedef struct {
    * gesture lasts (a new one: a drag, another knob) */
   DAW_HISTORY *h;
   uint64_t gesture;
+  /* a DAW_PARAM_REBUILD knob dragged: the song built again when the drag
+   * ends */
+  int rebuild;
   /* the project's folder (ctrl+S saves there; empty: not saved yet), its
    * name; a quit asked once with unsaved changes */
   char dir[4096];
@@ -782,6 +787,11 @@ int daw_screen_menu_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 int daw_screen_menu_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
 void daw_screen_menu_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
 void daw_screen_menu_style(SCREEN *s);
+
+/* --- conv_view.c (d12) -------------------------------------------------- */
+void daw_screen_ir_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+/* the browser at the Impulses folder, d's response picked in it */
+void daw_screen_ir_browse(SCREEN *s, const DAW_DEVICE *d);
 
 /* --- browser_view.c ---------------------------------------------------- */
 int daw_screen_browser_rows(int rows);

@@ -248,6 +248,28 @@ or offline, and a command line:
   Linkwitz-Riley bands, each pulled down above a threshold and up below
   another; amount, time, an OTT factory preset). Every knob glides; the
   same bits at any block size and on every build.
+- **The Convolver** (`src/engine/convolver.c`; d12; Ableton's Hybrid
+  Reverb's convolution half, Kilohearts' Convolver): a signal through
+  an impulse response (WAV / FLAC: mono, stereo, or four channels as
+  true stereo -- LL, LR, RL, RR), c-µdsp's partitioned convolution at a
+  block of latency (10.7 ms at 48 kHz, reported: delay compensation
+  lines it up). The response's knobs -- size (stretched, resampled from
+  the file's rate at once), start, end, attack, decay, reverse --
+  make it again when a drag ends (a new instance: not automatable); a
+  file's loudness is normalised away. Live: predelay (gliding), the
+  wet's width, low / high cut (off at their ends), gain, dry / wet.
+  Its picture on the panel draws the response as kept; clicked, the
+  browser opens at the Impulses folder. A response is loaded onto a
+  focused Convolver from the browser (an undo step), and a file under
+  Impulses opened makes a Convolver after the focused device; saved
+  into the project's `samples/` as a sampler's file is.
+- **Impulses** (`src/engine/irgen.c`, `src/import/impulses.c`): Serum
+  2's way, `~/Documents/ctui-daw/Impulses` (`$CTUI_DAW_IMPULSES`
+  instead) -- `Factory/` generated at the first start (rooms, halls and
+  a true-stereo one, a cathedral, plates, a spring, guitar and bass
+  cabinets, a gated one, a flutter tunnel: 17 FLACs, 4.8 MB, the same
+  samples everywhere; none overwritten), `User/` yours; the browser's
+  Impulses place. `ctui-daw impulses` writes the missing ones.
 - **MIDI effects** (`src/engine/arp.c`, `midifx.c`; d11), Ableton's
   seven: the Arpeggiator (18 styles, synced to the tempo map's ticks or
   free, gate, hold, offset, repeats, retrigger on a note or a beat,
@@ -496,6 +518,7 @@ ctui-daw import FILE.dawproject FOLDER   # the same, its report as import.txt
 ctui-daw play SONG [--driver pipewire|null] [--quantum N]
                    [--loop BAR-BAR] [--metronome] [--seconds S]
 ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D] [--quantum N]
+ctui-daw impulses                # the factory impulse responses, where missing
 ```
 
 `latency` plays 8 clicks out of the default sink and listens on an
@@ -712,6 +735,8 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb,
                 daw.disperser
+  convolver.c   daw.convolver, an impulse response's reverb / cab (d12)
+  irgen.c       the factory impulse responses, generated
   multiband.c   daw.multiband, Multiband Dynamics (OTT a preset)
   arp.c         daw.arpeggiator (d11)
   midifx.c      the other MIDI effects: chord, note length, pitch,
@@ -738,6 +763,7 @@ src/import/   files in and out: project.c (the project folder),
               share it), files.c; utrk.c (µOS's tracker), utrk/ (its
               song.c, lifted); sfz.c (SFZ), folder.c (a folder of
               samples by name, a kit, YIN's roots), sample_load.c,
+              impulses.c (the Impulses folder, its factory set written),
               audio_clip.c (a file as a clip's sample: converted,
               its waveform); dawproject.c (.dawproject's project.xml
               into a project), dawproject_file.c (its zip's files),
@@ -767,7 +793,8 @@ src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               tracks, the input picker's choices), record.c (a take's
               capture from the armed tracks, its clips and notes placed,
               its take lanes, step input), fmedit.c (FM's view: the
-              algorithms drawn, envelopes' corners, partials),
+              algorithms drawn, envelopes' corners, partials), irview.c
+              (a convolver's response as its picture draws it),
               tempolane.c (the tempo lane: its range, line, points'
               edits)
 src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
@@ -778,7 +805,8 @@ src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
               input_view.c (the inputs: the header row, the picker),
               record_view.c (the record button, takes placed),
               param_view.c (a plugin's parameters), fm_view.c (FM's
-              view, its panel's pictures), tempo_view.c (the tempo
+              view, its panel's pictures), conv_view.c (a convolver's
+              picture, the Impulses opened), tempo_view.c (the tempo
               lane);
               screen_internal.h
 src/vst3/     ctui-daw-vst3, the plugins' process (the only code that

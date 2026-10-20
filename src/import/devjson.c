@@ -8,6 +8,7 @@
 
 #include "engine/control.h"
 #include "folder.h"
+#include "sample_load.h"
 #include "sfz.h"
 
 /* racks in racks a file may nest (a broken or hostile one can't recurse
@@ -23,6 +24,12 @@ static const char *const SOURCES[] = {
 
 static int is_sampler(const DAW_DEVICE_TYPE *t) {
   return !strcmp(t->id, "daw.sampler");
+}
+
+/* a device whose data is one sample read whole: the convolver's
+ * response (utrk.voice's sample is the project's own, project.c) */
+static int takes_sample(const DAW_DEVICE_TYPE *t) {
+  return !strcmp(t->id, "daw.convolver");
 }
 
 static const char B64[] =
@@ -263,6 +270,16 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     ctui_json_quote(b, k->name);
     ctui_buf_add(b, "}", 1);
   }
+  const DAW_SAMPLE *smp = takes_sample(t) ? d->data : NULL;
+  if (smp && smp->path) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"sample\": ");
+    char buf[4096];
+    const char *path =
+        j->sample_out ? j->sample_out(j, smp, buf, sizeof buf) : NULL;
+    ctui_json_quote(b, path ? path : smp->path);
+  }
   if (t->role == DAW_ROLE_RACK && d->split > DAW_RACK_WHOLE &&
       d->split < (int)(sizeof SPLITS / sizeof *SPLITS)) {
     ctui_buf_printf(b, ",");
@@ -402,6 +419,27 @@ static const DAW_KEYMAP *keymap(DAW_DEVJSON *r, const CTUI_JSON *v) {
     break;
   }
   return k;
+}
+
+/* a device's sample read whole; one that won't read, with r->warn: an
+ * empty one keeping its path (the device silent, saved again as it
+ * was), the reason a line there */
+static const DAW_SAMPLE *sample(DAW_DEVJSON *r, const char *path) {
+  char buf[4096];
+  if (r->path_in) {
+    path = r->path_in(r, path, buf, sizeof buf);
+  }
+  const DAW_SAMPLE *s = daw_sample_load_ir(r->p, path, r->err, r->errlen);
+  if (s || !r->warn) {
+    return s;
+  }
+  size_t used = strlen(r->warn);
+  snprintf(r->warn + used, r->warnlen - used, "%s\n", r->err);
+  s = daw_sample_add(r->p, path, NULL, 0, 0, 0);
+  if (!s) {
+    fail(r, path, "out of memory");
+  }
+  return s;
 }
 
 /* a keymap that didn't load (r->err says why): an empty one keeping its
@@ -642,6 +680,10 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
     if (!d->data && !(r->warn && (d->data = placeholder(r, km)))) {
       return NULL;
     }
+  }
+  const char *sp = ctui_json_str(ctui_json_get(v, "sample"), "");
+  if (sp[0] && takes_sample(t) && !(d->data = sample(r, sp))) {
+    return NULL;
   }
   if (r->built && !r->built(r, d, v)) {
     return NULL;

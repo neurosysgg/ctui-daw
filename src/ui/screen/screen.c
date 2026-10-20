@@ -878,7 +878,7 @@ void daw_screen_play(SCREEN *s, int from_cursor) {
 }
 
 static void restored(SCREEN *s) {
-  s->drag = 0;
+  s->drag = s->rebuild = 0;
   s->typing = 0;
   s->gesture++;
   all_notes_off(s);
@@ -985,7 +985,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   s->detail = DETAIL_DEVICES;
   s->roll_clip = NULL;
   daw_roll_sel_free(&s->rsel);
-  s->cd.on = s->nd.on = s->drag = 0;
+  s->cd.on = s->nd.on = s->drag = s->rebuild = 0;
   s->typing = s->learning = s->picking = s->in_picking = 0;
   s->n_shown = 0;
   s->focus = -1;
@@ -1527,6 +1527,10 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       s->drag = 0;
       s->gesture++;
       ctui_pointer_shape("default");
+      if (s->rebuild) {
+        s->rebuild = 0;
+        daw_screen_reinstall(s);
+      }
       return 1;
     }
   }
@@ -2034,6 +2038,13 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     daw_browser_add_place(&s.br, "Factory", presets);
   }
   char err[256];
+  /* impulse responses: the factory set written the first time (d12) */
+  if (daw_impulses_dir(presets, sizeof presets)) {
+    if (daw_impulses_make(presets, err, sizeof err) < 0) {
+      snprintf(s.msg, sizeof s.msg, "Impulses: %s", err);
+    }
+    daw_browser_add_place(&s.br, "Impulses", presets);
+  }
   s.e = daw_engine_new(p->rate);
   /* streaming: the slots, the reader's thread (samples past their heads) */
   s.streams = daw_streams_new();

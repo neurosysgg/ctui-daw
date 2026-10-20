@@ -4,6 +4,81 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 42 (2026-10-20) [ctui-wm 248]: d12a the Convolver
+
+- **The calls** (ctui-wm's notes/daw.md "d12: the calls"): uniform
+  partitions first, their latency reported, the zero-latency head next
+  (d12b); mono, stereo and true-stereo responses; the factory ones
+  generated, written as files where the user adds theirs (Serum 2's
+  way: `~/Documents/ctui-daw/Impulses/{Factory,User}`); a Convolver
+  now, Hybrid Reverb later.
+- **c-µdsp** (050c1ef, vendored):
+  fft.c's `udsp_fft_real_inverse` (the real FFT's untangling undone, the
+  complex transform with re and im swapped; unnormalized), `conv.c`
+  (uniformly partitioned convolution, overlap-save: a response's
+  partitions' spectra, an input's line of spectra, a multiply-add per
+  input into an output's accumulator, its inverse a block); conv_test
+  (against the direct sum, a delay, two inputs into one), ulp's
+  `fft_real_inverse` (5.33 ULPs, tolerance 8) and `conv` (the same bits
+  in every non-FMA build), bench's `conv512` / `conv256` (a 4 s
+  response: ~84 ns a frame per input-output pair at AVX2, twice that at
+  256).
+- **The ABI** (device.h): DAW_SETUP.data (what init() will get: size()
+  depends on the response's length), DAW_PARAM_REBUILD (a value the
+  type's work is shaped by: a new value, a new instance, never through
+  process(), never automated), a type's `prepare` (the UI side's, after
+  init and the parameters, before it plays). plan.c: prev_inst keeps
+  no instance whose REBUILD parameter changed; prepare runs after the
+  set_params.
+- **daw.convolver** (`src/engine/convolver.c`): the response made in
+  prepare -- start / end cut, reversed, size and the file's rate in one
+  varispeed sinc pass, attack and decay (an exponential, 100 % none),
+  normalised (noise as loud out as in; the louder output of true
+  stereo's two) -- then c-µdsp's convolution, CONV_BLOCK (512) frames of
+  latency, the dry delayed with it; true stereo's LL, LR, RL, RR. Live:
+  predelay (a gliding line ahead), width, low / high cut (off at their
+  ends), gain, dry / wet. State: size() bytes over the response's
+  longest (200 % size), capped at 30 s.
+- **Files**: `daw_audio_load_all` (every channel: the reader kept the
+  first two, a sampler's), `daw_sample_load_ir` (whole, all channels,
+  a DAW_SAMPLE flagged so); devjson's `"sample"` for the convolver
+  (presets carry it), the project's `sample_out` hook collecting it
+  into `samples/`; one that won't read: a line in warn, an empty
+  sample keeping its path (saved again as it was).
+- **Impulses** (`src/engine/irgen.c`, `src/import/impulses.c`): 17
+  factory responses generated -- rooms, halls (one true stereo), a
+  cathedral (early reflections, then noise decaying per band through
+  c-µdsp's crossover, tilted down, warmed), plates, a spring (an echo
+  train through 96 allpasses twice), cabinets (an impulse through a
+  speaker's bells and cuts), gated, a flutter tunnel -- FLAC 24 bits
+  48 kHz, 4.8 MB, written at the screen's start where missing (~0.7 s
+  the first time), never overwritten; `ctui-daw impulses`; the
+  browser's Impulses place.
+- **The screen**: a REBUILD knob builds the song again when its drag
+  ends (`s->rebuild`), at once by the keys; a file loaded from the
+  browser goes onto a focused Convolver (an undo step), or -- one under
+  Impulses -- makes a Convolver after the focused device
+  (`load_impulse`); its picture (a new DAW_PICTURE_SAMPLE: name, the
+  response's level as kept over 60 dB, length and layout;
+  `src/ui/irview.c`, `src/ui/screen/conv_view.c`) opens the browser at
+  the Impulses, the response picked.
+- **Tests**: convolver_test (30: an impulse a block late, dry the same
+  bits; stereo, true stereo; the same bits at 1024 / 333 / 64 / 1 and
+  in the plain, AVX2, clang and scalar builds -- 22c708757734a41e;
+  size, a 24 kHz file, start, reverse, predelay, end; decay, attack;
+  normalised; none; in a plan, latency and kept / new instances; the
+  factory set written once, true stereo read with four channels, saved
+  and read back, missing kept; the picture). Screens: `convolver` new;
+  devices, starter, bands, midirack, menus differ by the picker's and
+  the + menu's lists, browser by the Impulses place; plugins fails on
+  both sides (as at b85a16e). SAN, TSAN, v3, clang clean.
+- **Left**: d12b, the zero-latency head; a response's knob cuts what
+  rang (a new instance; a crossfade from the old one later); true
+  stereo from two stereo files; Hybrid Reverb (the convolution beside
+  the FDN) later.
+- The user tried it and confirmed (their own IRs beside the factory
+  ones: Kilohearts' and Serum 2's, 416 FLACs in User/): committed.
+
 ## Session 41 (2026-10-20) [ctui-wm 247]: d11b the MIDI Effect Rack
 
 - **The rack** (`daw.midi_rack`, devices.c; `daw_type_midi` names it

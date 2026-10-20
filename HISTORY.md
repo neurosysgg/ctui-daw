@@ -4,6 +4,61 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 40 (2026-10-20) [ctui-wm 247]: d11a MIDI effects
+
+- **The calls** (ctui-wm's notes/daw.md "d11: the calls"): all seven of
+  Ableton's MIDI effects; chains first (a MIDI Effect Rack a later step
+  on the rack code); Live 12's clip generators later.
+- **The ABI** (device.h): DAW_ROLE_MIDI -- notes in, notes out, io NULL,
+  no buses; DAW_PROCESS.notes_out (a DAW_NOTES: `daw_notes_put` keeps
+  them by offset); DAW_TRANSPORT gains the tempo map (what a step is
+  placed on) and the song's key (the plan's, from the project). The
+  positional initializers in the tests and main.c take the new fields.
+- **The plan**: a MIDI effect is a node (TARGET's shape) instead of an
+  op: what reaches it through the zones before it, `from` whose notes
+  (0 the track's, k + 1 node k's). A stage before the ops runs the nodes
+  in order, their notes delivered at their offsets to what hears them
+  (MIDI effects, then instruments); after a node a chain's zones start
+  again, a drum pad's choke kept. `queue_note` takes an offset and keeps
+  the queue sorted. A node gone from one plan to the next (removed,
+  bypassed) chokes the instruments on its track at daw_plan_start --
+  the notes it held would never end.
+- **The devices** (`arp.c`, `midifx.c`): the Arpeggiator -- the steps on
+  the tempo map's ticks while playing and synced (the frame a clip's note
+  on that tick has: block sizes and the engine vs the render agree),
+  else its own clock from the pattern's first step (re-anchored on a new
+  rate or when the song stops); the first step with the first key; 18
+  styles; hold (a new chord replaces the held one), offset, repeats,
+  retrigger (note, beat every 1/16 .. 8/1), transposed passes (Shift or
+  Scale), a velocity decay to a target. Chord (strum on a queue of later
+  notes, cancelled if the key's up first), Note Length (Note On / Note
+  Off with a decay), Pitch / Random / Scale (an input's on becomes a
+  pitch, its off goes there; Block drops both), Velocity (curve, ranges,
+  Clip / Gate / Fixed, release velocities). An output pitch two inputs
+  reach sounds until the last lets go; an off never seen goes on.
+- **The screen**: the picker on a MIDI track lists instruments (none
+  yet), the MIDI effects, the audio effects (Ableton's browser order);
+  a MIDI effect goes after a focused one, else ahead of the instrument of
+  the focused device's chain if it plays notes, else of the track's
+  (`daw_screen_midi_place`; `daw_ui_takes_notes`, `daw_ui_midi_end`);
+  an instrument goes after the MIDI effects at the head. A preset of one
+  loads the same way. The picker scrolls (▲ ▼ on its border) -- 27
+  entries no longer fit a 30-row screen. The song's key changed builds
+  the plan again.
+- **Tests**: midifx_test (51: every device alone over blocks; the plan's
+  Arpeggiator rendered at 1024 / 300 frames and played by the engine at
+  333, the same events, the stage under rt_guard; a rack chain's zone
+  before its Pitch; the Arpeggiator removed mid-note, its instrument
+  choked; saved and read back); ui_test's placement. Screens: `midifx`
+  new; `devices` and `latency` step past the MIDI effects to the same
+  effects as before; `devices`, `bands`, `starter` differ by the
+  picker's list only.
+- **Left**: the Arpeggiator's groove (swing) and Live 12's MPE-ish
+  bits; Note Length's key scale; Scale's 12-key map grid (a scale and a
+  snap direction instead); the rate and free knobs both shown whatever
+  sync says; MIDI Effect Racks; the clip generators.
+- The user tried it and confirmed: committed.
+
 ## Session 39 (2026-10-20) [ctui-wm 246]: d10d an effect rack's split
 
 - **The calls** (ctui-wm's notes/daw.md "d10d: the calls"): the split on

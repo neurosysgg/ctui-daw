@@ -48,7 +48,8 @@ static float g_x[2 * RATE];
 
 /* frames of the plan into g_x from at, notes on at the start */
 static void run(DAW_PLAN *pl, uint32_t at, uint32_t frames) {
-  DAW_TRANSPORT tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0, 0, 0, 4, 0.0};
+  DAW_TRANSPORT tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0,
+                      0,    0, 4, 0.0, NULL,  0, 0};
   for (uint32_t done = 0; done < frames; done += 256) {
     uint32_t k = frames - done < 256 ? frames - done : 256;
     daw_rt_guarded = 1;

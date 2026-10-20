@@ -122,12 +122,13 @@ static void drop(const DAW_DEVICE_TYPE *t, void *st) {
   free(st);
 }
 
-static DAW_TRANSPORT tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0, 0, 0, 4, 0.0};
+static DAW_TRANSPORT tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0,
+                           0,    0, 4, 0.0, NULL,  0, 0};
 
 static void run(const DAW_DEVICE_TYPE *t, void *st, float *io, uint32_t n,
                 const DAW_PARAM_AT *params, uint32_t np,
                 const DAW_NOTE_AT *notes, uint32_t nn) {
-  DAW_PROCESS p = {io, n, notes, nn, params, np, &tr, NULL, 0, NULL, 0};
+  DAW_PROCESS p = {io, n, notes, nn, params, np, &tr, NULL, 0, NULL, 0, NULL};
   t->process(st, &p);
 }
 

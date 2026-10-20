@@ -48,7 +48,8 @@ typedef struct {
   float value;
 } CHANGE;
 
-static DAW_TRANSPORT g_tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0, 0, 0, 4, 0.0};
+static DAW_TRANSPORT g_tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0,
+                             0,    0, 4, 0.0, NULL,  0, 0};
 
 /* io (stereo, in place) in blocks of block, the changes at their frames,
  * under rt_guard; aux (NULL: unrouted) on the sidechain bus */
@@ -67,7 +68,7 @@ static void run_aux(const DAW_DEVICE_TYPE *t, void *st, float *io, float *aux,
     DAW_BUS in[2] = {{x, 2, 1, 0},
                      {aux ? aux + 2 * (size_t)at : NULL, 2, aux != NULL, 0}};
     DAW_BUS out[1] = {{x, 2, 1, 0}};
-    DAW_PROCESS p = {x, k, NULL, 0, params, np, &g_tr, in, 2, out, 1};
+    DAW_PROCESS p = {x, k, NULL, 0, params, np, &g_tr, in, 2, out, 1, NULL};
     daw_rt_guarded = 1;
     t->process(st, &p);
     daw_rt_guarded = 0;

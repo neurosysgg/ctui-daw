@@ -597,11 +597,27 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
 }
 
 /* the effect picker: a box of the types, the cursor's lit */
+/* the picker's rows of entries in a box h high, its first shown kept so
+ * the cursor is among them */
+static int pick_rows(SCREEN *s, int h) {
+  const int vis = h - 3 > 1 ? h - 3 : 1;
+  if (s->pick_sel < s->pick_top) {
+    s->pick_top = s->pick_sel;
+  } else if (s->pick_sel >= s->pick_top + vis) {
+    s->pick_top = s->pick_sel - vis + 1;
+  }
+  if (s->pick_top > s->pick_n - vis) {
+    s->pick_top = s->pick_n - vis > 0 ? s->pick_n - vis : 0;
+  }
+  return vis;
+}
+
 void daw_screen_picker_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   int w = 28, h = s->pick_n + 4;
   w = w > cols ? cols : w;
   h = h > rows ? rows : h;
   int y0 = (rows - h) / 2, x0 = (cols - w) / 2, y1 = y0 + h - 1;
+  const int vis = pick_rows(s, h);
   for (int y = y0; y <= y1; y++) {
     daw_screen_fill(s, c, y, x0, w, " ", &s->text);
   }
@@ -618,11 +634,19 @@ void daw_screen_picker_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   daw_screen_put_cut(s, c, y0, x0 + 2,
                      s->pick_inst ? " ADD A DEVICE " : " ADD AN EFFECT ", w - 4,
                      &s->accent);
-  for (int i = 0; i < s->pick_n && y0 + 1 + i < y1 - 1; i++) {
+  for (int r = 0; r < vis && s->pick_top + r < s->pick_n; r++) {
+    const int i = s->pick_top + r;
     const CTUI_CELL *st = i == s->pick_sel ? &s->sel : &s->text;
-    daw_screen_fill(s, c, y0 + 1 + i, x0 + 1, w - 2, " ", st);
-    daw_screen_put_cut(s, c, y0 + 1 + i, x0 + 2, s->pick[i]->name, w - 4,
+    daw_screen_fill(s, c, y0 + 1 + r, x0 + 1, w - 2, " ", st);
+    daw_screen_put_cut(s, c, y0 + 1 + r, x0 + 2, s->pick[i]->name, w - 4,
                        i < s->pick_inst && i != s->pick_sel ? &s->accent : st);
+  }
+  /* more above or below: an arrow on the border */
+  if (s->pick_top > 0) {
+    daw_screen_put(s, c, y0, x0 + w - 3, "▲", &s->accent);
+  }
+  if (s->pick_top + vis < s->pick_n) {
+    daw_screen_put(s, c, y1, x0 + w - 3, "▼", &s->accent);
   }
   daw_screen_put_cut(s, c, y1 - 1, x0 + 2, "Enter add  Esc close", w - 4,
                      &s->dim);
@@ -712,22 +736,51 @@ void daw_screen_open_picker(SCREEN *s) {
   if (t && t->kind == DAW_TRACK_MIDI && !daw_ui_has_instrument(&t->chain)) {
     s->pick_inst = daw_ui_instruments(s->pick, DAW_UI_PICK_MAX);
   }
-  s->pick_n = s->pick_inst + daw_ui_effects(s->pick + s->pick_inst,
-                                            DAW_UI_PICK_MAX - s->pick_inst);
+  s->pick_n = s->pick_inst;
+  if (t && t->kind == DAW_TRACK_MIDI) { /* then its MIDI effects (d11) */
+    s->pick_n +=
+        daw_ui_midi_effects(s->pick + s->pick_n, DAW_UI_PICK_MAX - s->pick_n);
+  }
+  s->pick_n += daw_ui_effects(s->pick + s->pick_n, DAW_UI_PICK_MAX - s->pick_n);
   s->pick_sel = s->pick_inst ? 0 : (s->pick_sel < s->pick_n ? s->pick_sel : 0);
+  s->pick_top = 0;
   s->picking = s->pick_n > 0;
+}
+
+DAW_CHAIN *daw_screen_midi_place(SCREEN *s, DAW_TRACK *t, DAW_DEVICE *f,
+                                 size_t *at) {
+  int owner;
+  DAW_CHAIN *c = f ? daw_project_find(s->p, f, at, &owner) : NULL;
+  if (c && f->type->role == DAW_ROLE_MIDI) {
+    ++*at;
+    return c;
+  }
+  if (!c || !daw_ui_takes_notes(s->p, c)) {
+    c = t && t->kind == DAW_TRACK_MIDI ? &t->chain : NULL;
+  }
+  *at = c ? daw_ui_midi_end(c) : 0;
+  return c;
 }
 
 void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
                            int instrument, DAW_DEVICE *after) {
   DAW_TRACK *t = daw_screen_track(s);
-  DAW_DEVICE *f = instrument ? NULL : after;
+  const int midi = type->role == DAW_ROLE_MIDI;
+  DAW_DEVICE *f = instrument || midi ? NULL : after;
   DAW_CHAIN *c = t ? &t->chain : NULL;
-  size_t at = c && !instrument ? c->n_devices : 0;
+  /* an instrument after the MIDI effects at the head */
+  size_t at = !c ? 0 : instrument ? daw_ui_midi_end(c) : c->n_devices;
   int owner;
   if (f) {
     c = daw_project_find(s->p, f, &at, &owner);
     at++;
+  }
+  if (midi) {
+    c = daw_screen_midi_place(s, t, after, &at);
+    if (!c) {
+      snprintf(s->msg, sizeof s->msg, "MIDI effects go on a MIDI track.");
+      return;
+    }
   }
   char label[96];
   snprintf(label, sizeof label, "Add %s", type->name);
@@ -998,10 +1051,10 @@ void daw_screen_picker_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
   if (m->action != CTUI_MOUSE_PRESS) {
     return;
   }
-  const int i = m->row - y0 - 1;
+  const int r = m->row - y0 - 1, i = s->pick_top + r;
   if (m->col < x0 || m->col >= x0 + w || m->row < y0 || m->row >= y0 + h) {
     s->picking = 0;
-  } else if (i >= 0 && i < s->pick_n && i < h - 3) {
+  } else if (r >= 0 && r < pick_rows(s, h) && i < s->pick_n) {
     s->picking = 0;
     s->pick_sel = i;
     add_effect(s, s->pick[i], i < s->pick_inst);

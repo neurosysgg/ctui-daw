@@ -67,7 +67,8 @@ static void play(void *st, float *out, uint32_t frames, const EV *ev, int n,
                  uint32_t block) {
   DAW_NOTE_AT notes[64];
   DAW_PARAM_AT params[64];
-  DAW_TRANSPORT tr = {RATE, 0, 0, 0.0, 120.0, 4, 0, 0, 0, 0, 4, 0.0};
+  DAW_TRANSPORT tr = {RATE, 0, 0, 0.0, 120.0, 4, 0, 0,
+                      0,    0, 4, 0.0, NULL,  0, 0};
   int next = 0;
   for (uint32_t at = 0; at < frames;) {
     uint32_t k = frames - at < block ? frames - at : block;
@@ -82,8 +83,18 @@ static void play(void *st, float *out, uint32_t frames, const EV *ev, int n,
         params[np++] = (DAW_PARAM_AT){off, ev[next].param, ev[next].value};
       }
     }
-    DAW_PROCESS p = {
-        out + 2 * (size_t)at, k, notes, nn, params, np, &tr, NULL, 0, NULL, 0};
+    DAW_PROCESS p = {out + 2 * (size_t)at,
+                     k,
+                     notes,
+                     nn,
+                     params,
+                     np,
+                     &tr,
+                     NULL,
+                     0,
+                     NULL,
+                     0,
+                     NULL};
     daw_rt_guarded = 1;
     T->process(st, &p);
     daw_rt_guarded = 0;

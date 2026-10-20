@@ -298,6 +298,7 @@ typedef struct {
   /* the effect picker ('a'): open, its types, the one under the cursor;
    * a device whose first knob takes the focus at the next layout */
   int picking, pick_sel, pick_n, pick_inst; /* instruments first: these */
+  int pick_top; /* the picker's first row shown (it scrolls) */
   const DAW_DEVICE_TYPE *pick[DAW_UI_PICK_MAX];
   uint32_t focus_dev;
 
@@ -619,9 +620,15 @@ void daw_screen_picker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 /* 'a': the effects; the instruments first on a track without one */
 void daw_screen_open_picker(SCREEN *s);
 /* type after device `after` in its chain (NULL: the track's end); an
- * instrument at the head of the track's */
+ * instrument at the head of the track's (after its MIDI effects), a MIDI
+ * effect where daw_screen_midi_place says */
 void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
                            int instrument, DAW_DEVICE *after);
+/* where a MIDI effect goes (d11): after f if it's one, else ahead of the
+ * instrument in f's chain if that plays notes, else in t's (a MIDI
+ * track's); the chain and *at, NULL nowhere */
+DAW_CHAIN *daw_screen_midi_place(SCREEN *s, DAW_TRACK *t, DAW_DEVICE *f,
+                                 size_t *at);
 /* d folded to its title (group -1) or its group folded, or back: the
  * view's, no undo step */
 void daw_screen_fold(SCREEN *s, DAW_DEVICE *d, int group);

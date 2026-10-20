@@ -248,6 +248,18 @@ or offline, and a command line:
   Linkwitz-Riley bands, each pulled down above a threshold and up below
   another; amount, time, an OTT factory preset). Every knob glides; the
   same bits at any block size and on every build.
+- **MIDI effects** (`src/engine/arp.c`, `midifx.c`; d11), Ableton's
+  seven: the Arpeggiator (18 styles, synced to the tempo map's ticks or
+  free, gate, hold, offset, repeats, retrigger on a note or a beat,
+  transposed steps in semitones or the song's scale, a velocity decay),
+  Chord (six shifts, their velocities, strum with tension and
+  crescendo), Note Length (a time or a division, from the note on or the
+  note off), Pitch (in the song's scale too; a range blocked, folded or
+  limited), Random, Scale (the song's key or one picked) and Velocity
+  (drive, compand, ranges, clip / gate / fixed). They go ahead of a MIDI
+  track's instrument (and a rack chain's, its zones first); the plan
+  runs them first each block, their notes on to what follows at their
+  frames. A note's off follows its on whatever moved in between.
 - **Sidechains**: devices declare buses (VST3's main / aux, device.h);
   the compressor's and the gate's aux input takes another track's audio,
   after its devices (heard or not: a muted ghost kick keys) or after its
@@ -688,7 +700,8 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   scale.c       keys and scales (the song's key)
   model.c       the project as edited (the UI side's)
   edit.c        undo: commands of reversible steps
-  device.h      the device ABI (instruments, effects; racks)
+  device.h      the device ABI (instruments, effects, MIDI effects;
+                racks)
   devices.c     the built-in devices over c-µdsp
   synth.c       daw.synth, the polyphonic synth
   fm.c          daw.fm, the FM synth (Operator's shape)
@@ -697,6 +710,9 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb,
                 daw.disperser
   multiband.c   daw.multiband, Multiband Dynamics (OTT a preset)
+  arp.c         daw.arpeggiator (d11)
+  midifx.c      the other MIDI effects: chord, note length, pitch,
+                random, scale, velocity; what they share
   bands.c       an effect rack's split into bands (the plan's, d10d)
   fx.h          what the effects share: glides, the control period
   plan.c        the model compiled for rendering (instances kept)

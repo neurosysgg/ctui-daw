@@ -848,7 +848,8 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
          back ? "read back and sent" : "not read back");
   static float io[DAW_MAX_BLOCK * 2];
   double worst = 0, sum = 0, peak = 0, sq = 0;
-  DAW_TRANSPORT tr = {rate, 1, 0, 0.0, 120.0, 4, 0, 0, 0, 0, 4, 0.0};
+  DAW_TRANSPORT tr = {rate, 1, 0, 0.0, 120.0, 4, 0, 0,
+                      0,    0, 4, 0.0, NULL,  0, 0};
   double phase = 0;
   for (uint32_t k = 0; k < blocks; k++) {
     DAW_NOTE_AT n[1] = {{0, {k == 0 ? 1 : 0, 60, 0.8f}}};
@@ -863,7 +864,7 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
     }
     tr.frame = (int64_t)k * block;
     tr.beat = tr.frame * 2.0 / rate;
-    DAW_PROCESS p = {io, block, n, nn, NULL, 0, &tr, NULL, 0, NULL, 0};
+    DAW_PROCESS p = {io, block, n, nn, NULL, 0, &tr, NULL, 0, NULL, 0, NULL};
     double b0 = secs();
     t->process(st, &p);
     double took = secs() - b0;

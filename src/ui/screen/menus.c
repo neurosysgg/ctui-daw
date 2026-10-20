@@ -574,6 +574,9 @@ static void key_act(SCREEN *s, int act, int arg) {
     p->key_lock = 0; /* no key: nothing to lock to */
   }
   daw_screen_done(s);
+  if (act != DAW_SCREEN_ACT_KEY_LOCK) {
+    daw_screen_reinstall(s); /* the MIDI effects read it (d11) */
+  }
   if (!p->key_scale) {
     snprintf(s->msg, sizeof s->msg, "No key: every pitch alike.");
   } else {

@@ -589,11 +589,41 @@ int daw_ui_instruments(const DAW_DEVICE_TYPE **out, int cap) {
   return n;
 }
 
+int daw_ui_midi_effects(const DAW_DEVICE_TYPE **out, int cap) {
+  int n = 0;
+  for (size_t i = 0; daw_device_type_at(i) && n < cap; i++) {
+    if (daw_device_type_at(i)->role == DAW_ROLE_MIDI) {
+      out[n++] = daw_device_type_at(i);
+    }
+  }
+  return n;
+}
+
+size_t daw_ui_midi_end(const DAW_CHAIN *c) {
+  size_t i = 0;
+  while (i < c->n_devices && c->devices[i]->type->role == DAW_ROLE_MIDI) {
+    i++;
+  }
+  return i;
+}
+
+int daw_ui_takes_notes(DAW_PROJECT *p, DAW_CHAIN *c) {
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    if (&p->tracks[i]->chain == c) {
+      return p->tracks[i]->kind == DAW_TRACK_MIDI;
+    }
+  }
+  size_t k;
+  const DAW_DEVICE *rack = daw_project_chain_rack(p, &c->mixer, &k);
+  return rack && k < rack->n_chains && strcmp(rack->type->id, DAW_EFFECT_RACK);
+}
+
 int daw_ui_has_instrument(const DAW_CHAIN *c) {
-  if (!c->n_devices) {
+  const size_t at = daw_ui_midi_end(c);
+  if (at >= c->n_devices) {
     return 0;
   }
-  const DAW_DEVICE_TYPE *t = c->devices[0]->type;
+  const DAW_DEVICE_TYPE *t = c->devices[at]->type;
   return t->role == DAW_ROLE_INSTRUMENT ||
          !strcmp(t->id, DAW_INSTRUMENT_RACK) || !strcmp(t->id, DAW_DRUM_RACK);
 }

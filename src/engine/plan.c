@@ -210,7 +210,10 @@ typedef struct {
 /* an instrument a track's notes reach, through the zones on the way:
  * the note it gets (a drum pad's play note, -1 the one played), and the
  * choke group it's in (its rack's id, the group, its pad: a note on in
- * one pad of a group chokes the group's other pads) */
+ * one pad of a group chokes the group's other pads); and whose notes
+ * those are (d11): 0 the track's own, k + 1 the MIDI effect nodes[k]
+ * gives -- a MIDI effect is a node the same way, its zones the ones
+ * between it and what it hears */
 typedef struct {
   uint32_t track;
   uint32_t inst;
@@ -218,6 +221,8 @@ typedef struct {
   float vel_lo, vel_hi;
   int play;
   uint32_t rack, choke, pad;
+  uint32_t from;
+  uint32_t track_id; /* the track's (0 the master's) */
 } TARGET;
 
 /* Macros and learned controllers (control.h), compiled. Racks aren't
@@ -259,6 +264,16 @@ struct DAW_PLAN {
   size_t n_inst, cap_inst;
   TARGET *targets; /* by track */
   size_t n_targets, cap_targets;
+  /* the MIDI effects (d11), each after the one it hears, run first each
+   * process; what one gives, before it's handed on (NOTE_QUEUE) */
+  TARGET *nodes;
+  size_t n_nodes, cap_nodes;
+  DAW_NOTE_AT *node_out;
+  int key_root, key_scale; /* the song's key, in the transport */
+  /* the instruments a MIDI effect gone since prev fed (the notes it held
+   * would never end): stopped at daw_plan_start, instances by index */
+  uint32_t *panic;
+  size_t n_panic;
   float *bufs; /* n_bufs of DAW_MAX_BLOCK stereo frames */
   uint32_t n_bufs;
   uint32_t master;  /* the buffer the master ends in */
@@ -349,6 +364,7 @@ typedef struct {
   float vel_lo, vel_hi;
   int play;                  /* the note played on inside, -1 as taken */
   uint32_t rack, choke, pad; /* TARGET's */
+  uint32_t from;             /* TARGET's: whose notes come in */
 } ZONE;
 
 static int grow(void *arr, size_t *cap, size_t n, size_t elem) {
@@ -918,16 +934,44 @@ static void build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
     if (b->failed) {
       return;
     }
+    DAW_PLAN *pl = b->pl;
+    const TARGET t = {.track = track,
+                      .inst = inst,
+                      .key_lo = z.key_lo,
+                      .key_hi = z.key_hi,
+                      .vel_lo = z.vel_lo,
+                      .vel_hi = z.vel_hi,
+                      .play = z.play,
+                      .rack = z.rack,
+                      .choke = z.choke,
+                      .pad = z.pad,
+                      .from = z.from,
+                      .track_id =
+                          track < b->p->n_tracks ? b->p->tracks[track]->id : 0};
+    if (d->type->role == DAW_ROLE_MIDI) {
+      /* a MIDI effect (d11): no op, the stage runs it; what's after it
+       * in the chain hears it, through the zones still to come only */
+      if (!grow(&pl->nodes, &pl->cap_nodes, pl->n_nodes, sizeof(TARGET))) {
+        fail(b, "out of memory");
+        return;
+      }
+      pl->nodes[pl->n_nodes++] = t;
+      z = (ZONE){.key_hi = 127,
+                 .vel_hi = 1.0f,
+                 .play = -1,
+                 .rack = z.rack,
+                 .choke = z.choke,
+                 .pad = z.pad,
+                 .from = (uint32_t)pl->n_nodes};
+      continue;
+    }
     if (d->type->role == DAW_ROLE_INSTRUMENT) {
-      DAW_PLAN *pl = b->pl;
       if (!grow(&pl->targets, &pl->cap_targets, pl->n_targets,
                 sizeof(TARGET))) {
         fail(b, "out of memory");
         return;
       }
-      pl->targets[pl->n_targets++] =
-          (TARGET){track,    inst,   z.key_lo, z.key_hi, z.vel_lo,
-                   z.vel_hi, z.play, z.rack,   z.choke,  z.pad};
+      pl->targets[pl->n_targets++] = t;
     }
     emit(b, (OP){.kind = OP_DEVICE,
                  .dst = buf,
@@ -936,7 +980,7 @@ static void build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
   }
 }
 
-static const ZONE ALL = {0, 127, 0.0f, 1.0f, -1, 0, 0, 0};
+static const ZONE ALL = {0, 127, 0.0f, 1.0f, -1, 0, 0, 0, 0};
 
 static void build_children(BUILD *b, int group, uint32_t buf);
 
@@ -1447,6 +1491,36 @@ static int check_tree(const DAW_PROJECT *p, BUILD *b) {
   return 1;
 }
 
+/* prev's MIDI effects not in pl: the instruments on their tracks into
+ * pl's panic (d11) */
+static int panic(DAW_PLAN *pl, const DAW_PLAN *prev) {
+  for (size_t j = 0; prev && j < prev->n_nodes; j++) {
+    const uint32_t id = prev->inst[prev->nodes[j].inst].id;
+    int kept = 0;
+    for (size_t k = 0; k < pl->n_nodes && !kept; k++) {
+      kept = pl->inst[pl->nodes[k].inst].id == id;
+    }
+    for (size_t i = 0; !kept && i < pl->n_targets; i++) {
+      if (pl->targets[i].track_id != prev->nodes[j].track_id) {
+        continue;
+      }
+      size_t at = 0;
+      while (at < pl->n_panic && pl->panic[at] != pl->targets[i].inst) {
+        at++;
+      }
+      if (at == pl->n_panic) {
+        uint32_t *g = realloc(pl->panic, (pl->n_panic + 1) * sizeof(*g));
+        if (!g) {
+          return 0;
+        }
+        pl->panic = g;
+        pl->panic[pl->n_panic++] = pl->targets[i].inst;
+      }
+    }
+  }
+  return 1;
+}
+
 /* the instances by id (find), and their event queues */
 static int finish(DAW_PLAN *pl) {
   size_t n = pl->n_inst ? pl->n_inst : 1, params = 0;
@@ -1457,8 +1531,9 @@ static int finish(DAW_PLAN *pl) {
   }
   pl->by_id = malloc(n * sizeof(uint32_t));
   pl->note_q = malloc(n * NOTE_QUEUE * sizeof(DAW_NOTE_AT));
+  pl->node_out = malloc(NOTE_QUEUE * sizeof(DAW_NOTE_AT));
   pl->param_q = malloc((params ? params : 1) * sizeof(DAW_PARAM_AT));
-  if (!pl->by_id || !pl->note_q || !pl->param_q) {
+  if (!pl->by_id || !pl->note_q || !pl->param_q || !pl->node_out) {
     return 0;
   }
   DAW_PARAM_AT *pq = pl->param_q;
@@ -1703,6 +1778,8 @@ static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
     }
     uint32_t master = buf_take(&b);
     pl->master = master;
+    pl->key_root = p->key_root;
+    pl->key_scale = p->key_scale;
     build_children(&b, -1, master);
     build_chain(&b, &p->master, master, UINT32_MAX, ALL);
     /* at 1 the same bits: the fader's live */
@@ -1726,7 +1803,8 @@ static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
       pl->gains[i].ramp = pl->ramps + i * DAW_MAX_BLOCK * 2;
     }
     if (!pl->bufs || !pl->meters || !pl->in_meters || !pl->ramps ||
-        !pl->ramp2 || !pl->stem_buf || !finish(pl) || !controls(p, pl)) {
+        !pl->ramp2 || !pl->stem_buf || !finish(pl) || !controls(p, pl) ||
+        !panic(pl, prev)) {
       fail(&b, "out of memory");
     }
   }
@@ -1810,6 +1888,9 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->ramps);
   free(pl->ramp2);
   free(pl->targets);
+  free(pl->nodes);
+  free(pl->node_out);
+  free(pl->panic);
   free(pl->bufs);
   free(pl->pending);
   free(pl->meters);
@@ -1850,12 +1931,19 @@ static void delay_seed(DELAY *d) {
   d->seed = NULL;
 }
 
+static void queue_note(DAW_PLAN *pl, uint32_t inst, uint32_t offset,
+                       DAW_NOTE_EVENT ev);
+
 void daw_plan_start(DAW_PLAN *pl) {
   for (size_t i = 0; i < pl->n_pending; i++) {
     const PENDING *q = &pl->pending[i];
     queue_param(pl, &pl->inst[q->inst], q->param, q->v);
   }
   pl->n_pending = 0;
+  for (size_t i = 0; i < pl->n_panic; i++) {
+    queue_note(pl, pl->panic[i], 0, (DAW_NOTE_EVENT){DAW_NOTE_CHOKE, 0, 0.0f});
+  }
+  pl->n_panic = 0;
   for (size_t i = 0; i < pl->n_delays; i++) {
     if (pl->delays[i].seed) {
       delay_seed(&pl->delays[i]);
@@ -2007,6 +2095,8 @@ void daw_transport_at(DAW_TRANSPORT *t, const DAW_TEMPO_MAP *m, uint32_t rate,
   t->looping = 0;
   t->loop_start = t->loop_end = 0;
   t->recording = 0;
+  t->tempo = m;
+  t->key_root = t->key_scale = 0;
 }
 
 static void meter(float *m, const float *src, size_t n, float gl, float gr) {
@@ -2076,45 +2166,91 @@ void daw_plan_meters_reset(DAW_PLAN *pl) {
   memset(pl->in_meters, 0, pl->n_in_meters * 2 * sizeof(float));
 }
 
-static void queue_note(DAW_PLAN *pl, uint32_t inst, DAW_NOTE_EVENT ev) {
+/* ev at offset into an instance's queue, after those at or before it (a
+ * MIDI effect's notes come in later in the block than the live ones) */
+static void queue_note(DAW_PLAN *pl, uint32_t inst, uint32_t offset,
+                       DAW_NOTE_EVENT ev) {
   INST *in = &pl->inst[inst];
   if (in->n_notes == NOTE_QUEUE) {
     pl->dropped++;
     return;
   }
-  in->notes[in->n_notes++] = (DAW_NOTE_AT){0, ev};
+  uint32_t k = in->n_notes++;
+  while (k > 0 && in->notes[k - 1].offset > offset) {
+    in->notes[k] = in->notes[k - 1];
+    k--;
+  }
+  in->notes[k] = (DAW_NOTE_AT){offset, ev};
 }
 
 /* a note on in t's pad: the other pads of its choke group stopped */
-static void choke(DAW_PLAN *pl, const TARGET *t) {
+static void choke(DAW_PLAN *pl, const TARGET *t, uint32_t offset) {
   for (size_t i = 0; i < pl->n_targets; i++) {
     const TARGET *u = &pl->targets[i];
     if (u->track == t->track && u->rack == t->rack && u->choke == t->choke &&
         u->pad != t->pad) {
-      queue_note(pl, u->inst, (DAW_NOTE_EVENT){DAW_NOTE_CHOKE, 0, 0.0f});
+      queue_note(pl, u->inst, offset,
+                 (DAW_NOTE_EVENT){DAW_NOTE_CHOKE, 0, 0.0f});
+    }
+  }
+}
+
+/* ev at offset to what hears `from` on track (TARGET's: 0 the track's own
+ * notes, k + 1 the MIDI effect nodes[k]'s) -- MIDI effects, then
+ * instruments -- through their zones */
+static void deliver(DAW_PLAN *pl, size_t track, uint32_t from, uint32_t offset,
+                    const DAW_NOTE_EVENT *ev) {
+  for (int node = 1; node >= 0; node--) {
+    const TARGET *list = node ? pl->nodes : pl->targets;
+    const size_t n = node ? pl->n_nodes : pl->n_targets;
+    for (size_t i = 0; i < n; i++) {
+      const TARGET *t = &list[i];
+      if (t->track != track || t->from != from || ev->pitch < t->key_lo ||
+          ev->pitch > t->key_hi) {
+        continue;
+      }
+      /* an off goes wherever its key could have gone: the voice knows
+       * whether it holds that note */
+      if (ev->on && (ev->velocity < t->vel_lo || ev->velocity > t->vel_hi)) {
+        continue;
+      }
+      if (!node && ev->on == 1 && t->choke) {
+        choke(pl, t, offset);
+      }
+      DAW_NOTE_EVENT e = *ev;
+      if (t->play >= 0) {
+        e.pitch = (uint8_t)t->play;
+      }
+      queue_note(pl, t->inst, offset, e);
     }
   }
 }
 
 void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev) {
-  for (size_t i = 0; i < pl->n_targets; i++) {
-    const TARGET *t = &pl->targets[i];
-    if (t->track != track || ev->pitch < t->key_lo || ev->pitch > t->key_hi) {
-      continue;
+  deliver(pl, track, 0, 0, ev);
+}
+
+/* the MIDI effects (d11), in order: each one's notes in, what it gives
+ * handed on at its offsets to what hears it -- before any audio, so the
+ * instruments have them this process */
+static void midi_stage(DAW_PLAN *pl, uint32_t frames,
+                       const DAW_TRANSPORT *transport) {
+  for (size_t k = 0; k < pl->n_nodes; k++) {
+    const size_t track = pl->nodes[k].track;
+    INST *in = &pl->inst[pl->nodes[k].inst];
+    DAW_NOTES out = {pl->node_out, 0, NOTE_QUEUE};
+    const DAW_PROCESS pr = {.frames = frames,
+                            .notes = in->notes,
+                            .n_notes = in->n_notes,
+                            .params = in->params,
+                            .n_params = in->n_params,
+                            .transport = transport,
+                            .notes_out = &out};
+    in->type->process(in->st, &pr);
+    in->n_notes = in->n_params = 0;
+    for (uint32_t j = 0; j < out.n; j++) {
+      deliver(pl, track, (uint32_t)k + 1, out.at[j].offset, &out.at[j].ev);
     }
-    /* an off goes wherever its key could have gone: the voice knows
-     * whether it holds that note */
-    if (ev->on && (ev->velocity < t->vel_lo || ev->velocity > t->vel_hi)) {
-      continue;
-    }
-    if (ev->on == 1 && t->choke) {
-      choke(pl, t);
-    }
-    DAW_NOTE_EVENT e = *ev;
-    if (t->play >= 0) {
-      e.pitch = (uint8_t)t->play;
-    }
-    queue_note(pl, t->inst, e);
   }
 }
 
@@ -2326,7 +2462,7 @@ static void run(DAW_PLAN *pl, INST *in, float *io, uint32_t frames,
   }
   const DAW_PROCESS pr = {io,         frames,       in->notes, in->n_notes,
                           in->params, in->n_params, transport, in->in,
-                          in->n_in,   in->out,      in->n_out};
+                          in->n_in,   in->out,      in->n_out, NULL};
   in->type->process(in->st, &pr);
   in->n_notes = in->n_params = 0;
   /* its latency moved (a lookahead switched, a plugin's restart): the UI
@@ -2370,11 +2506,17 @@ static void split(DAW_PLAN *pl, const OP *op, float *dst, const float *src,
 }
 
 void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
-                      const DAW_TRANSPORT *transport) {
+                      const DAW_TRANSPORT *given) {
   const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
   const size_t n = (size_t)frames * 2;
+  /* the song's key is the plan's (the project's) */
+  DAW_TRANSPORT tr = *given;
+  tr.key_root = pl->key_root;
+  tr.key_scale = pl->key_scale;
+  const DAW_TRANSPORT *transport = &tr;
   automate(pl, transport->frame);
   glide(pl, frames);
+  midi_stage(pl, frames, transport);
   for (size_t i = 0; i < pl->n_ops; i++) {
     const OP *op = &pl->ops[i];
     float *dst = pl->bufs + op->dst * stride;

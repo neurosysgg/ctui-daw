@@ -74,7 +74,7 @@ int daw_tempo_meter_ok(uint32_t n, uint32_t d);
  * of daw_tempo_bpm (an imported song's own rate comes out near it) */
 uint32_t daw_tempo_bpm_milli(DAW_TEMPO t, uint32_t rate);
 
-typedef struct {
+typedef struct DAW_TEMPO_MAP {
   DAW_TEMPO_SEG *segs; /* by tick */
   size_t n, cap;
 } DAW_TEMPO_MAP;

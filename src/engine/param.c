@@ -170,3 +170,17 @@ void daw_process_split(void *st, const DAW_PROCESS *p, const DAW_SPLIT *s) {
     pos = end;
   }
 }
+
+int daw_notes_put(DAW_NOTES *out, uint32_t offset, DAW_NOTE_EVENT ev) {
+  if (!out || out->n == out->cap) {
+    return 0;
+  }
+  uint32_t k = out->n;
+  while (k > 0 && out->at[k - 1].offset > offset) {
+    out->at[k] = out->at[k - 1];
+    k--;
+  }
+  out->at[k] = (DAW_NOTE_AT){offset, ev};
+  out->n++;
+  return 1;
+}

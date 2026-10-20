@@ -101,7 +101,10 @@
  *            and its clip icy, its devices greyed and a knob refused,
  *            the Mixer's ❄, its menu's Unfreeze and tail; unfrozen
  *   bounce   the fixture (d9f): sine frozen, flattened from its menu (an
- *            audio track of its file), undone; bounced to a new track */
+ *            audio track of its file), undone; bounced to a new track
+ *   midifx   the fixture (d11): an Arpeggiator and a Chord from the
+ *            picker, ahead of the instrument; the Arpeggiator's style
+ *            stepped */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -177,8 +180,11 @@ static const CTUI_HARNESS_STEP devices_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q,
     /* the devices take the keys: the first knob, stepped up twice */
     K(F6), D, K(CTUI_HK_RIGHT), K(CTUI_HK_UP), K(CTUI_HK_UP), D,
-    /* the keyboard off; the picker; its second effect added, undone */
-    K("M"), K("a"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K("\x1a"), D,
+    /* the keyboard off; the picker; its second audio effect (past the
+     * seven MIDI effects) added, undone */
+    K("M"), K("a"), D, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K("\x1a"), D,
     /* the help; back to the Arrangement */
     K("?"), D, K(CTUI_HK_ESC), Q, K(CTUI_HK_ESC), D, BYE};
 
@@ -201,6 +207,14 @@ static const CTUI_HARNESS_STEP split_steps[] = {
     CLICK(2, 30, 26), K("h"), D,
     /* Split, Mid / Side */
     CLICK(2, 30, 26), K("t"), K("m"), D, BYE};
+
+/* d11: the Arpeggiator (the picker's first) ahead of the instrument, a
+ * Chord after it; the Arpeggiator's style stepped (Down, the wheel) */
+static const CTUI_HARNESS_STEP midifx_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_ENTER),
+    D, K("a"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    /* the wheel on its style: Down */
+    K("\x1b[<64;5;25M"), D, BYE};
 
 /* after a note heard (a preview's 300 ms): its key no longer lit */
 #define DH CTUI_HS_WAIT(400), D
@@ -453,9 +467,11 @@ static const CTUI_HARNESS_STEP menus_steps[] = {
  * total; the track menu's Reduced latency when monitoring */
 static const CTUI_HARNESS_STEP latency_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
-    /* a limiter on the first track (the picker's ninth effect, its
-     * second picked first) */
+    /* a limiter on the first track (the picker's ninth effect, past the
+     * seven MIDI effects, its second picked first) */
     K(F6), K("a"),
+    K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
+          CTUI_HK_DOWN CTUI_HK_DOWN),
     K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
           CTUI_HK_DOWN CTUI_HK_DOWN),
     K(CTUI_HK_ENTER), D,
@@ -588,7 +604,8 @@ static const struct {
              {"freeze", freeze_steps, 1, 40, 110},
              {"bounce", bounce_steps, 1, 40, 110},
              {"bands", bands_steps, 1, 40, 200},
-             {"split", split_steps, 1, 40, 200}};
+             {"split", split_steps, 1, 40, 200},
+             {"midifx", midifx_steps, 1, 40, 200}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

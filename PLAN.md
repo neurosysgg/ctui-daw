@@ -80,6 +80,14 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, d11a (session 40 = ctui-wm session 247)
+
+d11's calls settled (ctui-wm's notes/daw.md "d11: the calls"). **d11a
+committed (confirmed by the user)**: the MIDI effects -- a role, the
+plan's stage, the seven devices, the picker's placement (HISTORY.md
+"Session 40"). Next: a MIDI Effect Rack, the convolver, rack
+modulators, the clip generators.
+
 ## State, d10d (session 39 = ctui-wm session 246)
 
 **d10d committed (confirmed by the user)**: an Audio Effect

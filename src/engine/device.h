@@ -59,7 +59,14 @@
  *
  * Racks are devices too (role DAW_ROLE_RACK) without a vtable: the plan
  * builder (plan.c) turns a rack's chains into buffer copies, the
- * chains' devices and a sum. */
+ * chains' devices and a sum.
+ *
+ * MIDI effects (role DAW_ROLE_MIDI, d11; Ableton's, VST3's event
+ * outputs): notes in, notes out, no audio -- io is NULL, no buses. They
+ * sit ahead of an instrument in its chain, and the plan runs them first
+ * each block, in the chain's order, their notes_out handed on to what's
+ * after them (another MIDI effect, the instrument, a rack's zones) at
+ * their offsets. */
 
 #define DAW_MAX_BLOCK 1024 /* frames per process() call, at most */
 
@@ -67,6 +74,7 @@ typedef enum {
   DAW_ROLE_INSTRUMENT, /* notes in, a block out (overwritten) */
   DAW_ROLE_EFFECT,     /* a block in place */
   DAW_ROLE_RACK,       /* parallel chains: plan.c */
+  DAW_ROLE_MIDI,       /* notes in, notes out (d11) */
 } DAW_ROLE;
 
 /* how a parameter's range maps to a knob's travel (0..1) */
@@ -139,6 +147,12 @@ typedef struct {
    * the block starts in began, in quarter notes (VST3's barPositionMusic) */
   uint32_t beat_unit;
   double bar_beat;
+  /* the tempo map frame and beat come from (tempo.h; NULL: none, a
+   * test's) -- what a MIDI effect places its steps on, to the frame a
+   * clip's note on the same tick has -- and the song's key (scale.h: its
+   * root, its scale, 0 none) */
+  const struct DAW_TEMPO_MAP *tempo;
+  int key_root, key_scale;
 } DAW_TRANSPORT;
 
 /* --- buses ------------------------------------------------------------- */
@@ -170,6 +184,17 @@ typedef struct {
   uint64_t silence; /* a bit per channel known silent (VST3's flags) */
 } DAW_BUS;
 
+/* a MIDI effect's notes out for a block (VST3's outputEvents): at most
+ * cap, by offset (daw_notes_put keeps them so) */
+typedef struct {
+  DAW_NOTE_AT *at;
+  uint32_t n, cap;
+} DAW_NOTES;
+
+/* ev at offset into out, after any at the same offset; 0 when it's full
+ * (the plan counts it dropped) */
+int daw_notes_put(DAW_NOTES *out, uint32_t offset, DAW_NOTE_EVENT ev);
+
 typedef struct {
   float *io; /* frames interleaved stereo frames: in place, or written */
   uint32_t frames;
@@ -184,6 +209,8 @@ typedef struct {
   uint32_t n_inputs;
   DAW_BUS *outputs;
   uint32_t n_outputs;
+  /* a MIDI effect's notes out (NULL for the rest) */
+  DAW_NOTES *notes_out;
 } DAW_PROCESS;
 
 /* input bus i if it's there and routed, else NULL: what a device with a

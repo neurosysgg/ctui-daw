@@ -17,9 +17,10 @@
 #include "effects.h"
 #include "eq8.h"
 #include "fm.h"
+#include "midifx.h"
 #include "missing.h"
-#include "multiband.h"
 #include "model.h"
+#include "multiband.h"
 #include "sampler_device.h"
 #include "synth.h"
 
@@ -532,8 +533,10 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_compressor_type, &daw_gate_type,      &daw_limiter_type,
     &daw_delay_type,      &daw_chorus_type,    &daw_saturator_type,
     &daw_reverb_type,     &daw_disperser_type, &daw_multiband_type,
-    &INSTRUMENT_RACK,     &DRUM_RACK,          &EFFECT_RACK,
-    &daw_missing_type,    &daw_missing_instrument_type,
+    &daw_arp_type,        &daw_chord_type,     &daw_note_length_type,
+    &daw_pitch_type,      &daw_random_type,    &daw_scale_fx_type,
+    &daw_velocity_type,   &INSTRUMENT_RACK,    &DRUM_RACK,
+    &EFFECT_RACK,         &daw_missing_type,   &daw_missing_instrument_type,
 };
 
 /* the run-time types, the UI side's */
@@ -608,7 +611,7 @@ const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *t, uint32_t *n) {
     *n = t->n_outputs;
     return t->outputs;
   }
-  *n = t->role != DAW_ROLE_RACK;
+  *n = t->role != DAW_ROLE_RACK && t->role != DAW_ROLE_MIDI;
   return &MAIN_BUS;
 }
 

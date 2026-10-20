@@ -60,6 +60,7 @@
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
 #include "ui/paramlist.h"
+#include "ui/rackmod.h"
 #include "ui/record.h"
 #include "ui/roll.h"
 #include "ui/tempolane.h"
@@ -239,7 +240,8 @@ typedef struct {
     TYPE_RENAME,
     TYPE_MIXER,   /* the Mixer's strip with the keys: its volume */
     TYPE_TEMPO,   /* the tempo and meter where the playhead is ("128 3/4") */
-    TYPE_TEMPO_AT /* a change from the bar at tempo_at */
+    TYPE_TEMPO_AT, /* a change from the bar at tempo_at */
+    TYPE_DEPTH     /* a rack modulator's route's depth (mroute, d13b) */
   } typing_for;
   int64_t tempo_at;
   char text_in[1024];
@@ -426,7 +428,16 @@ typedef struct {
     DAW_MIXER *mixer;
     uint32_t param;
     int row;
+    /* the racks whose modulators can move it, innermost first (d13b) */
+    DAW_DEVICE *racks[4];
+    int n_racks;
   } mfor;
+  /* a rack modulator's route whose depth is typed (d13b): the rack's id,
+   * the modulator, the target's id and parameter */
+  struct {
+    uint32_t rack, dev, param;
+    int k;
+  } mroute;
   CTUI_POPMENU_ITEM menu_items[32], menu_sub[8][64];
   char menu_text[160][64];
   int n_menu_text;
@@ -778,6 +789,12 @@ int daw_screen_mod_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                         int col);
 int daw_screen_mod_target(const SCREEN *s, int i);
 void daw_screen_mod_ghost(SCREEN *s, CTUI_COMPOSITOR *c);
+/* a rack's modulator's menu (its kind, taking it out) at the screen's
+ * (row, col); add: the "+ Mod" cell's (LFO, random) for modulator k */
+void daw_screen_rack_mod_menu(SCREEN *s, int panel, int k, int add, int row,
+                              int col);
+/* the depth typed for mroute's route (Enter) */
+void daw_screen_depth_typed(SCREEN *s);
 /* slot's menu at the screen's (row, col) -- a right click's, a matrix
  * part's list on a click -- or the focused one's by key, under it */
 void daw_screen_menu_open(SCREEN *s, int slot, int row, int col);

@@ -85,11 +85,83 @@ static void view(SCREEN *s, CTUI_COMPOSITOR *c, int pi, int k) {
   daw_screen_area_text(s, c, row + 3, col, what, W, held ? st : &s->dim, 1);
 }
 
+/* a rack's modulator's view (d13b), the synth's LFO's way: its name and
+ * the handle, its shape, its kind's under it; or the "+ Mod" cell adding
+ * one */
+static void rack_view(SCREEN *s, CTUI_COMPOSITOR *c, int pi, int k) {
+  const DAW_UI_PANEL *p = &s->lo.panel[pi];
+  const int m = p->views[k].mod - 1, row = p->views[k].row,
+            col = p->views[k].col;
+  const DAW_DEVICE *d = p->dev;
+  const int off = d->bypass;
+  if (p->views[k].add) {
+    daw_screen_area_text(s, c, row, col, "+ Mod", DAW_UI_SLOT_W - 1, &s->dim,
+                         0);
+    daw_screen_area_text(s, c, row + 1, col, "LFO,", DAW_UI_SLOT_W - 1,
+                         &s->dim, 0);
+    daw_screen_area_text(s, c, row + 2, col, "random", DAW_UI_SLOT_W - 1,
+                         &s->dim, 0);
+    return;
+  }
+  const int held = s->mdrag.on && s->mdrag.panel == pi && s->mdrag.v == -1 - m;
+  const CTUI_CELL *st = held ? &s->sel : (off ? &s->dim : &s->text);
+  const CTUI_CELL *ink = held ? st : (off ? &s->dim : &s->accent);
+  if (held) {
+    for (int r = 0; r < DAW_UI_SLOT_H; r++) {
+      for (int x = 0; x < DAW_UI_SLOT_W - 1; x++) {
+        daw_screen_area_text(s, c, row + r, col + x, " ", 1, st, 0);
+      }
+    }
+  }
+  char name[32];
+  daw_ui_rack_mod_name(d, m, name, sizeof name);
+  daw_screen_area_text(s, c, row, col, name, DAW_UI_SLOT_W - 2, st, 0);
+  daw_screen_area_text(s, c, row, col + DAW_UI_SLOT_W - 2, "✥", 1, ink, 0);
+  enum { W = DAW_UI_SLOT_W - 1, DOTS = 2 * W, H = 8 };
+  float y[DOTS];
+  daw_ui_rack_mod_shape(d, m, y, DOTS);
+  const int uni = d->params[DAW_RACK_MOD(m, DAW_MOD_UNIPOLAR)] >= 0.5f;
+  unsigned char bits[W * 2];
+  memset(bits, 0, sizeof bits);
+  int prev = -1;
+  for (int x = 0; x < DOTS; x++) {
+    const double u = uni ? 1.0 - y[x] : (1.0 - y[x]) / 2.0;
+    int dy = (int)lround(u * (H - 1));
+    dy = dy < 0 ? 0 : (dy > H - 1 ? H - 1 : dy);
+    const int lo = prev < 0 ? dy : (prev < dy ? prev + 1 : dy);
+    const int hi = prev < 0 ? dy : (prev > dy ? prev - 1 : dy);
+    for (int q = lo; q <= hi; q++) {
+      daw_screen_dot(bits, W, x, q);
+    }
+    prev = dy;
+  }
+  for (int r = 0; r < 2; r++) {
+    for (int x = 0; x < W; x++) {
+      char u[4];
+      daw_screen_braille(u, bits[r * W + x]);
+      daw_screen_area_text(s, c, row + 1 + r, col + x,
+                           bits[r * W + x] ? u : " ", 1, ink, 0);
+    }
+  }
+  char what[32];
+  const uint32_t at = daw_ui_rack_mod_kind(d, m) == DAW_MOD_LFO
+                          ? DAW_RACK_MOD(m, DAW_MOD_SHAPE)
+                          : DAW_RACK_MOD(m, DAW_MOD_SMOOTH);
+  if (at == DAW_RACK_MOD(m, DAW_MOD_SHAPE)) {
+    daw_param_text(&d->type->params[at], d->params[at], what, sizeof what);
+  } else {
+    snprintf(what, sizeof what, "%s", d->params[at] > 0.0f ? "glide" : "S&H");
+  }
+  daw_screen_area_text(s, c, row + 3, col, what, W, held ? st : &s->dim, 1);
+}
+
 void daw_screen_mod_views(SCREEN *s, CTUI_COMPOSITOR *c) {
   for (int i = 0; i < s->lo.n_panels; i++) {
     const DAW_UI_PANEL *p = &s->lo.panel[i];
     for (int k = 0; k < p->n_views; k++) {
-      if (p->views[k].pic >= 0) {
+      if (p->views[k].mod) {
+        rack_view(s, c, i, k);
+      } else if (p->views[k].pic >= 0) {
         daw_screen_picture(s, c, i, k);
       } else {
         view(s, c, i, k);
@@ -182,7 +254,11 @@ void daw_screen_knob_sweep(SCREEN *s, int i, double norm, int *lo, int *hi) {
   const DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
   double a, b;
   *lo = *hi = 0;
-  if (d && d->type->matrix && daw_ui_mod_range(d, sl->param, norm, &a, &b)) {
+  if (sl->kind != DAW_UI_SLOT_KNOB || !d) {
+    return;
+  }
+  if ((d->type->matrix && daw_ui_mod_range(d, sl->param, norm, &a, &b)) ||
+      daw_ui_mod_sweep(s->p, d, sl->param, norm, &a, &b)) { /* a rack's */
     *lo = (int)lround(a * 1000);
     *hi = (int)lround(b * 1000);
   }
@@ -191,16 +267,59 @@ void daw_screen_knob_sweep(SCREEN *s, int i, double norm, int *lo, int *hi) {
 /* --- the drag: a source onto a knob ----------------------------------------
  */
 
-/* knob slot i can take panel pi's sources */
-static int takes(const SCREEN *s, int i, int pi) {
+/* knob slot i can take panel pi's source v -- a matrix's, or (v < 0) a
+ * rack's modulator -1 - v (d13b): a knob inside the rack, or its own */
+static int takes(const SCREEN *s, int i, int pi, int v) {
   const DAW_UI_SLOT *sl = &s->lo.slot[i];
-  const DAW_DEVICE *d = s->lo.panel[pi].dev;
-  return sl->kind == DAW_UI_SLOT_KNOB && d && s->lo.panel[sl->panel].dev == d &&
-         d->type->matrix->dst_of(sl->param) >= 0;
+  DAW_DEVICE *d = s->lo.panel[pi].dev;
+  DAW_DEVICE *to = s->lo.panel[sl->panel].dev;
+  if (sl->kind != DAW_UI_SLOT_KNOB || !d || !to) {
+    return 0;
+  }
+  if (v < 0) {
+    return daw_ui_mod_reaches(s->p, d, to, sl->param);
+  }
+  return to == d && d->type->matrix->dst_of(sl->param) >= 0;
 }
 
 int daw_screen_mod_target(const SCREEN *s, int i) {
-  return s->mdrag.on && takes(s, i, s->mdrag.panel);
+  return s->mdrag.on && takes(s, i, s->mdrag.panel, s->mdrag.v);
+}
+
+/* what's dragged: a matrix's source view's name, a rack modulator's */
+static const char *drag_name(const SCREEN *s, char *buf, size_t len) {
+  const DAW_DEVICE *d = s->lo.panel[s->mdrag.panel].dev;
+  if (s->mdrag.v < 0) {
+    return daw_ui_rack_mod_name(d, -1 - s->mdrag.v, buf, len);
+  }
+  return daw_ui_mod_view_name(d, s->mdrag.v);
+}
+
+/* the rack's modulator k onto d's knob param, a command (d13b): a new
+ * route at the default depth, the song built again */
+static void rack_route(SCREEN *s, DAW_DEVICE *rack, int k, DAW_DEVICE *d,
+                       uint32_t param) {
+  char name[32];
+  daw_ui_rack_mod_name(rack, k, name, sizeof name);
+  const char *knob = daw_ui_label(&d->type->params[param]);
+  const DAW_MOD_ROUTE *had = daw_mod_route_of(rack, (uint32_t)k, d->id, param);
+  if (had) {
+    snprintf(s->msg, sizeof s->msg, "%s already moves %s (%+.0f %%).", name,
+             knob, (double)had->depth * 100.0);
+    return;
+  }
+  daw_screen_edit(s, "Add modulation");
+  daw_edit_touch_mappings(s->h);
+  const int r = daw_ui_mod_route(s->p, rack, k, d, param, DAW_UI_MOD_DEPTH);
+  daw_screen_done(s);
+  if (!r) {
+    snprintf(s->msg, sizeof s->msg, "%s can't move %s.", name, knob);
+    return;
+  }
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg,
+           "%s → %s at %+.0f %% (right-click the knob: its depth).", name,
+           knob, (double)DAW_UI_MOD_DEPTH * 100.0);
 }
 
 /* the rows' parameters that moved sent live (a row's three) */
@@ -263,10 +382,10 @@ int daw_screen_mod_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                  col < s->area_col + s->area_w;
   const DAW_UI_HIT hit =
       in ? daw_ui_hit(&s->lo, ar, ac) : (DAW_UI_HIT){DAW_UI_HIT_NONE, -1, -1};
-  const int slot =
-      hit.kind == DAW_UI_HIT_SLOT && takes(s, hit.index, s->mdrag.panel)
-          ? hit.index
-          : -1;
+  const int slot = hit.kind == DAW_UI_HIT_SLOT &&
+                           takes(s, hit.index, s->mdrag.panel, s->mdrag.v)
+                       ? hit.index
+                       : -1;
   if (m->action == CTUI_MOUSE_MOTION) {
     s->mdrag.moved |= r != s->mdrag.row || col != s->mdrag.col;
     s->mdrag.row = r;
@@ -281,6 +400,16 @@ int daw_screen_mod_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   s->mdrag.on = 0;
   ctui_pointer_shape("default");
   DAW_DEVICE *d = s->lo.panel[s->mdrag.panel].dev;
+  if (s->mdrag.v < 0) { /* a rack's modulator (d13b) */
+    const int k = -1 - s->mdrag.v;
+    if (slot >= 0 && m->action == CTUI_MOUSE_RELEASE) {
+      rack_route(s, d, k, s->lo.panel[s->lo.slot[slot].panel].dev,
+                 s->lo.slot[slot].param);
+    } else if (!s->mdrag.moved) { /* a click: its menu */
+      daw_screen_rack_mod_menu(s, s->mdrag.panel, k, 0, r + 1, col);
+    }
+    return 1;
+  }
   const DAW_MOD_MATRIX *mx = d->type->matrix;
   const char *name = daw_ui_mod_view_name(d, s->mdrag.v);
   if (slot >= 0 && m->action == CTUI_MOUSE_RELEASE) {
@@ -302,9 +431,8 @@ void daw_screen_mod_ghost(SCREEN *s, CTUI_COMPOSITOR *c) {
   if (!s->mdrag.on || !s->mdrag.moved) {
     return;
   }
-  const DAW_DEVICE *d = s->lo.panel[s->mdrag.panel].dev;
-  char g[64];
-  snprintf(g, sizeof g, " ✥ %s ", daw_ui_mod_view_name(d, s->mdrag.v));
+  char g[64], name[32];
+  snprintf(g, sizeof g, " ✥ %s ", drag_name(s, name, sizeof name));
   daw_screen_put(s, c, s->mdrag.row, s->mdrag.col + 1, g,
                  s->mdrag.slot >= 0 ? &s->sel : &s->accent);
 }
@@ -322,6 +450,15 @@ enum {
   ACT_MOD_DROP, /* arg: a row */
   ACT_SET,      /* arg: the parameter's value (a list's) */
   ACT_AMT_FLIP,
+  /* a rack's modulators (d13b): arg a rack (mfor.racks) * 8 + a
+   * modulator, or a kind */
+  ACT_RMOD_WITH,
+  ACT_RMOD_NEW,   /* arg: a rack: an LFO added, onto the knob */
+  ACT_RMOD_DEPTH, /* the route's depth typed */
+  ACT_RMOD_FLIP,
+  ACT_RMOD_DROP,
+  ACT_RMOD_KIND, /* arg: a kind; mfor.dev the rack, mfor.row the modulator */
+  ACT_RMOD_REMOVE,
 };
 
 static const char *text_of(SCREEN *s, const char *fmt, const char *a,
@@ -434,6 +571,178 @@ static int target_items(SCREEN *s, const DAW_DEVICE *d, uint32_t param) {
   return n;
 }
 
+/* the racks' modulators onto d's knob param (d13b): those in use to pick
+ * (ticked where routed; an LFO added onto it when there are none), then
+ * each route on it -- its depth typed, inverted, taken out; matrix: the
+ * device's own "Modulate with" is there already. Items from it[n]; the
+ * count after. */
+static int rack_items(SCREEN *s, DAW_DEVICE *d, uint32_t param,
+                      CTUI_POPMENU_ITEM *it, int n, int matrix) {
+  s->mfor.n_racks = daw_ui_mod_racks(s->p, d, param, s->mfor.racks, 4);
+  int reach = 0;
+  for (int ri = 0; ri < s->mfor.n_racks; ri++) {
+    reach |= daw_ui_mod_reaches(s->p, s->mfor.racks[ri], d, param);
+  }
+  if (!reach || n > 24) {
+    return n;
+  }
+  CTUI_POPMENU_ITEM *sub = s->menu_sub[3];
+  int k = 0;
+  for (int ri = 0; ri < s->mfor.n_racks; ri++) {
+    DAW_DEVICE *r = s->mfor.racks[ri];
+    if (!daw_ui_mod_reaches(s->p, r, d, param)) {
+      continue;
+    }
+    int any = 0;
+    for (int m = 0; m < DAW_RACK_MODS && k < 60; m++) {
+      if (daw_ui_rack_mod_kind(r, m) == DAW_MOD_OFF) {
+        continue;
+      }
+      char name[32];
+      daw_ui_rack_mod_name(r, m, name, sizeof name);
+      any = 1;
+      sub[k++] = (CTUI_POPMENU_ITEM){
+          .label = s->mfor.n_racks > 1
+                       ? text_of(s, "%s (%s)", name, r->type->name)
+                       : text_of(s, "%s", name, NULL),
+          .act = ACT_RMOD_WITH,
+          .arg = ri * DAW_RACK_MODS + m,
+          .flags = daw_mod_route_of(r, (uint32_t)m, d->id, param)
+                       ? CTUI_POPMENU_CHECKED
+                       : 0};
+    }
+    if (!any && daw_ui_rack_mod_free(r) >= 0 && k < 60) {
+      sub[k++] = (CTUI_POPMENU_ITEM){
+          .label = text_of(s, "New LFO in %s", r->type->name, NULL),
+          .act = ACT_RMOD_NEW,
+          .arg = ri};
+    }
+  }
+  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = matrix ? "&Rack modulators" : "Modulate &with",
+      .sub = sub,
+      .sub_count = k};
+  /* the routes on it, a submenu each */
+  int used = 4;
+  for (int ri = 0; ri < s->mfor.n_racks && used < 8; ri++) {
+    DAW_DEVICE *r = s->mfor.racks[ri];
+    for (size_t j = 0; j < r->n_routes && used < 8 && n < 30; j++) {
+      const DAW_MOD_ROUTE *rt = &r->routes[j];
+      if (rt->device != d->id || rt->param != param) {
+        continue;
+      }
+      char name[32];
+      daw_ui_rack_mod_name(r, (int)rt->mod, name, sizeof name);
+      CTUI_POPMENU_ITEM *rs = s->menu_sub[used++];
+      const int arg = ri * DAW_RACK_MODS + (int)rt->mod;
+      rs[0] = (CTUI_POPMENU_ITEM){
+          .label = "Set &depth…", .act = ACT_RMOD_DEPTH, .arg = arg};
+      rs[1] = (CTUI_POPMENU_ITEM){
+          .label = "&Invert", .act = ACT_RMOD_FLIP, .arg = arg};
+      rs[2] = (CTUI_POPMENU_ITEM){
+          .label = "&Remove", .act = ACT_RMOD_DROP, .arg = arg};
+      char depth[16];
+      snprintf(depth, sizeof depth, "%+.0f %%", (double)rt->depth * 100.0);
+      it[n++] = (CTUI_POPMENU_ITEM){.label = text_of(s, "%s: %s", name, depth),
+                                    .sub = rs,
+                                    .sub_count = 3};
+    }
+  }
+  return n;
+}
+
+void daw_screen_rack_mod_menu(SCREEN *s, int panel, int k, int add, int row,
+                              int col) {
+  DAW_DEVICE *rack = s->lo.panel[panel].dev;
+  s->mfor.dev = rack;
+  s->mfor.mixer = NULL;
+  s->mfor.row = k;
+  s->n_menu_text = 0;
+  CTUI_POPMENU_ITEM *it = s->menu_items;
+  const int kind = daw_ui_rack_mod_kind(rack, k);
+  int n = 0;
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = add ? "Add an &LFO" : "&LFO",
+      .act = ACT_RMOD_KIND,
+      .arg = DAW_MOD_LFO,
+      .flags = add ? 0
+                   : CTUI_POPMENU_RADIO |
+                         (kind == DAW_MOD_LFO ? CTUI_POPMENU_CHECKED : 0)};
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = add ? "Add a &random one" : "&Random",
+      .act = ACT_RMOD_KIND,
+      .arg = DAW_MOD_RANDOM,
+      .flags = add ? 0
+                   : CTUI_POPMENU_RADIO |
+                         (kind == DAW_MOD_RANDOM ? CTUI_POPMENU_CHECKED : 0)};
+  if (!add) {
+    char name[32];
+    daw_ui_rack_mod_name(rack, k, name, sizeof name);
+    it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+    it[n++] = (CTUI_POPMENU_ITEM){
+        .label = text_of(s, "Re&move %s", name, NULL), .act = ACT_RMOD_REMOVE};
+  }
+  s->menu.style = &s->menu_style;
+  ctui_popmenu_open(&s->menu, s->menu_items, n, row, col, s->w.h, s->w.w);
+}
+
+/* a rack's modulator in use as kind, or (0) taken out with its routes */
+static void rack_mod_set(SCREEN *s, DAW_DEVICE *rack, int k, int kind) {
+  char name[32];
+  daw_screen_edit(s, kind == DAW_MOD_OFF ? "Remove modulator"
+                     : daw_ui_rack_mod_kind(rack, k) == DAW_MOD_OFF
+                         ? "Add modulator"
+                         : "Change modulator");
+  daw_edit_touch_params(s->h, rack);
+  daw_edit_touch_mappings(s->h);
+  const int done = kind == DAW_MOD_OFF ? daw_ui_rack_mod_remove(rack, k)
+                                       : daw_ui_rack_mod_add(rack, k, kind);
+  daw_screen_done(s);
+  if (done) {
+    daw_screen_reinstall(s);
+    if (kind != DAW_MOD_OFF) {
+      snprintf(s->msg, sizeof s->msg,
+               "%s: drag its ✥ onto a knob to modulate it.",
+               daw_ui_rack_mod_name(rack, k, name, sizeof name));
+    }
+  }
+}
+
+/* the menu's route (arg: a rack * 8 + a modulator): NULL gone */
+static DAW_MOD_ROUTE *menu_route(SCREEN *s, int arg, DAW_DEVICE **rack) {
+  const int ri = arg / DAW_RACK_MODS, k = arg % DAW_RACK_MODS;
+  if (ri >= s->mfor.n_racks || !s->mfor.dev) {
+    return NULL;
+  }
+  *rack = s->mfor.racks[ri];
+  return daw_mod_route_of(*rack, (uint32_t)k, s->mfor.dev->id, s->mfor.param);
+}
+
+void daw_screen_depth_typed(SCREEN *s) {
+  DAW_DEVICE *rack = daw_project_device(s->p, s->mroute.rack);
+  DAW_MOD_ROUTE *r =
+      rack ? daw_mod_route_of(rack, (uint32_t)s->mroute.k, s->mroute.dev,
+                              s->mroute.param)
+           : NULL;
+  float depth;
+  if (!r) {
+    s->typing = 0;
+    return;
+  }
+  if (!daw_ui_depth_parse(s->text_in, &depth)) {
+    snprintf(s->msg, sizeof s->msg, "Not a depth: %.64s (-100 .. 100 %%)",
+             s->text_in);
+    return;
+  }
+  s->typing = 0;
+  daw_screen_edit(s, "Modulation depth");
+  daw_edit_touch_mappings(s->h);
+  r->depth = depth;
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+}
+
 void daw_screen_menu_open(SCREEN *s, int slot, int row, int col) {
   const DAW_UI_SLOT *sl = &s->lo.slot[slot];
   const DAW_UI_PANEL *p = &s->lo.panel[sl->panel];
@@ -513,6 +822,9 @@ void daw_screen_menu_open(SCREEN *s, int slot, int row, int col) {
             .arg = rows[j]};
       }
     }
+    if (d && sl->kind == DAW_UI_SLOT_KNOB) {
+      n = rack_items(s, d, sl->param, it, n, m != NULL);
+    }
   }
   if (!n) {
     return;
@@ -551,6 +863,13 @@ static void menu_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
   }
   if (it->act >= DAW_SCREEN_ACT_FM_ALGO && it->act <= DAW_SCREEN_ACT_FM_BACK) {
     daw_screen_fm_act(s, it->act, it->arg);
+    return;
+  }
+  if (it->act == ACT_RMOD_KIND || it->act == ACT_RMOD_REMOVE) {
+    if (s->mfor.dev) {
+      rack_mod_set(s, s->mfor.dev, s->mfor.row,
+                   it->act == ACT_RMOD_KIND ? it->arg : DAW_MOD_OFF);
+    }
     return;
   }
   const int slot = menu_slot(s);
@@ -627,6 +946,70 @@ static void menu_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
       modulate(s, d, it->arg, s->mfor.param);
     }
     return;
+  case ACT_RMOD_WITH:
+    if (d && it->arg / DAW_RACK_MODS < s->mfor.n_racks) {
+      DAW_DEVICE *rack = s->mfor.racks[it->arg / DAW_RACK_MODS];
+      const int k = it->arg % DAW_RACK_MODS;
+      if (daw_mod_route_of(rack, (uint32_t)k, d->id, s->mfor.param)) {
+        daw_screen_edit(s, "Remove modulation"); /* ticked: off it */
+        daw_edit_touch_mappings(s->h);
+        daw_mod_unroute(rack, (uint32_t)k, d->id, s->mfor.param);
+        daw_screen_done(s);
+        daw_screen_reinstall(s);
+      } else {
+        rack_route(s, rack, k, d, s->mfor.param);
+      }
+    }
+    return;
+  case ACT_RMOD_NEW:
+    if (d && it->arg < s->mfor.n_racks) {
+      DAW_DEVICE *rack = s->mfor.racks[it->arg];
+      const int k = daw_ui_rack_mod_free(rack);
+      if (k >= 0) {
+        daw_screen_edit(s, "Add modulation");
+        daw_edit_touch_params(s->h, rack);
+        daw_edit_touch_mappings(s->h);
+        daw_ui_rack_mod_add(rack, k, DAW_MOD_LFO);
+        daw_ui_mod_route(s->p, rack, k, d, s->mfor.param, DAW_UI_MOD_DEPTH);
+        daw_screen_done(s);
+        daw_screen_reinstall(s);
+        char name[32];
+        snprintf(s->msg, sizeof s->msg, "%s → %s at %+.0f %%.",
+                 daw_ui_rack_mod_name(rack, k, name, sizeof name),
+                 daw_ui_label(pi), (double)DAW_UI_MOD_DEPTH * 100.0);
+      }
+    }
+    return;
+  case ACT_RMOD_DEPTH:
+  case ACT_RMOD_FLIP:
+  case ACT_RMOD_DROP: {
+    DAW_DEVICE *rack;
+    DAW_MOD_ROUTE *r = menu_route(s, it->arg, &rack);
+    if (!r) {
+      return;
+    }
+    if (it->act == ACT_RMOD_DEPTH) {
+      s->mroute.rack = rack->id;
+      s->mroute.k = (int)r->mod;
+      s->mroute.dev = r->device;
+      s->mroute.param = r->param;
+      snprintf(s->text_in, sizeof s->text_in, "%+.0f", (double)r->depth * 100);
+      s->typing = 1;
+      s->typing_for = TYPE_DEPTH;
+      return;
+    }
+    daw_screen_edit(s, it->act == ACT_RMOD_FLIP ? "Invert modulation"
+                                                : "Remove modulation");
+    daw_edit_touch_mappings(s->h);
+    if (it->act == ACT_RMOD_FLIP) {
+      r->depth = -r->depth;
+    } else {
+      daw_mod_unroute(rack, r->mod, r->device, r->param);
+    }
+    daw_screen_done(s);
+    daw_screen_reinstall(s);
+    return;
+  }
   case ACT_MOD_DROP:
     if (d) {
       daw_screen_edit(s, "Remove modulation");

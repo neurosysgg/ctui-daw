@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "modmatrix.h"
+#include "rackmod.h"
 
 /* on the panel as a knob: not hidden, not an editor's, not a matrix's
  * row */
@@ -13,6 +14,9 @@ static int knob(const DAW_DEVICE *d, uint32_t i) {
     /* an effect rack's split points: those between its bands (d10d) */
     return d->split == DAW_RACK_BANDS &&
            i - DAW_RACK_SPLIT(0) + 1 < daw_rack_parts(d);
+  }
+  if (d->type->role == DAW_ROLE_RACK && daw_rack_mod_of(i) >= 0) {
+    return daw_ui_rack_mod_knob(d, i); /* a modulator in use's (d13b) */
   }
   return !(d->type->params[i].flags & (DAW_PARAM_HIDDEN | DAW_PARAM_EDITOR)) &&
          !(m && d->type->params[i].group == m->group);
@@ -187,9 +191,15 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
       }
       const int v = source_of(d, group);
       const int pic = v < 0 ? picture_of(d, group) : -1;
-      if (!fold && (v >= 0 || pic >= 0) && p->n_views < DAW_UI_VIEWS) {
+      /* a rack's modulator's group (1 + its index) starts with its view */
+      const int mod = d->type->role == DAW_ROLE_RACK && group >= 1 &&
+                              group <= DAW_RACK_MODS
+                          ? (int)group
+                          : 0;
+      if (!fold && (v >= 0 || pic >= 0 || mod) && p->n_views < DAW_UI_VIEWS) {
         p->views[p->n_views].v = v;
         p->views[p->n_views].pic = pic;
+        p->views[p->n_views].mod = mod;
         p->views[p->n_views].row = row;
         p->views[p->n_views++].col = col + x;
         k++;
@@ -215,6 +225,17 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
   int w = x + gw;
   if (d->type->matrix) {
     w += table(lo, panel, d, row, col + w, rows);
+  }
+  /* a rack with a modulator to spare: the cell adding it (d13b) */
+  const int free = daw_ui_rack_mod_free(d);
+  if (free >= 0 && p->n_views < DAW_UI_VIEWS) {
+    p->views[p->n_views].v = -1;
+    p->views[p->n_views].pic = -1;
+    p->views[p->n_views].row = row;
+    p->views[p->n_views].col = col + w;
+    p->views[p->n_views].mod = 1 + free;
+    p->views[p->n_views++].add = 1;
+    w += DAW_UI_SLOT_W;
   }
   return w;
 }
@@ -454,6 +475,11 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
     for (int v = 0; v < p->n_views; v++) {
       if (row >= p->views[v].row && row < p->views[v].row + DAW_UI_SLOT_H &&
           col >= p->views[v].col && col < p->views[v].col + DAW_UI_SLOT_W) {
+        if (p->views[v].mod) {
+          return (DAW_UI_HIT){p->views[v].add ? DAW_UI_HIT_MOD_ADD
+                                              : DAW_UI_HIT_MODULATOR,
+                              i, p->views[v].mod - 1};
+        }
         return p->views[v].pic >= 0
                    ? (DAW_UI_HIT){DAW_UI_HIT_PICTURE, i, p->views[v].pic}
                    : (DAW_UI_HIT){DAW_UI_HIT_SOURCE, i, p->views[v].v};

@@ -211,6 +211,15 @@ static const ITEM MODULATION[] = {
     {"E  click ⧉", "A plugin's own editor: its window shown / closed"},
 };
 
+static const ITEM RACK_MODS[] = {
+    {"click + Mod", "A rack's modulator: an LFO or a random one (eight)"},
+    {"drag ✥", "It onto a knob inside the rack or one of its macros: a "
+               "route (+25 %)"},
+    {"click its view", "Its kind (LFO, random), or take it out"},
+    {"right click a knob", "Modulate with; a route's depth typed, inverted, "
+                           "removed"},
+};
+
 static const ITEM LFO_EDITOR[] = {
     {"← →", "The cursor a sixteenth (alt: finer)"},
     {"Enter", "A point at the cursor / the one there out"},
@@ -324,6 +333,7 @@ static const SECTION SECTIONS[] = {
     SEC("The computer keyboard", KEYBOARD),
     SEC("Knobs (the devices)", KNOBS),
     SEC("Modulation (the synth's and FM's matrices)", MODULATION),
+    SEC("Rack modulators", RACK_MODS),
     SEC("An LFO's editor", LFO_EDITOR),
     SEC("FM's view", FM_VIEW),
     SEC("Tracks and devices", TRACKS),

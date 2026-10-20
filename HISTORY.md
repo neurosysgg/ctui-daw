@@ -4,6 +4,42 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 45 (2026-10-20) [ctui-wm 250]: d13b, the modulators on the screen
+
+- The user looked for the modulators on the screen after d13a (engine
+  only) and found nothing to set up: the strip comes first, the note
+  envelope after.
+- **The strip** (`ui/rackmod.c`, layout.c, `screen/mod_view.c`): the
+  racks' types have groups now -- Macros, Mod 1 .. 8 -- so a modulator
+  in use is a column of its own: its view (its name, the ✥ handle, its
+  shape in braille, its shape's or S&H / glide's name under it), then
+  its kind's knobs (an LFO's shape, rate or division, sync, phase,
+  unipolar; a random one's rate or division, sync, smooth, unipolar),
+  named by the bottom border ("LFO 1"; a rack with no modulator shows no
+  group names, as before). After them a "+ Mod" cell while one is free:
+  a click, Add an LFO / Add a random one. A modulator's group folds as
+  any section does.
+- **Routes**: its view dragged onto a knob inside the rack or one of the
+  rack's own (a macro, the selector, a split point, another modulator's
+  knob) makes a route at +25 % (the synth's gesture: the knobs that take
+  it lit, a ghost under the pointer); a click on the view: its kind or
+  Remove (its routes with it). A knob's menu: Modulate with (the racks
+  around it, innermost first -- their modulators in use, ticked where
+  routed; "New LFO in ..." when a rack has none), and each route on it
+  (Set depth... typed in %, Invert, Remove). A modulated knob's ring is
+  the routes' sweep (the look's; `~` without it). Every edit an undo
+  step, the song built again.
+- **Tests**: ui_test's rack modulators (the add cell, an LFO's fields
+  and group, random and synced ones', who reaches what, routes, sweeps
+  bipolar and unipolar, depths typed, a saw's view, removed); the drum
+  rack's width +1 slot (the "+ Mod" cell). Screens: a new case
+  `rackmod` (+ Mod, an LFO, dragged onto Macro 1, the knob's menu);
+  `drumret`, `menus`, `split`, `midirack` differ only by the cell.
+  make test, SAN, clang, boundary clean.
+- The user tried it and confirmed: committed. Left for later (the
+  user's call): a live dot of the modulated value on the knob, alt+drag
+  of a route's depth.
+
 ## Session 44 (2026-10-20) [ctui-wm 250]: d13a rack modulators, the engine
 
 - **The calls** (the user's, ctui-wm's notes/daw.md "d13: the calls"):

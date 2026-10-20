@@ -67,9 +67,12 @@ typedef struct {
   int n_groups;
   /* a matrix's sources drawn in their groups (a knob slot's cells each,
    * the group's first): device.h's sources[v], where -- or (pic >= 0, v
-   * -1) the type's pictures[pic] */
+   * -1) the type's pictures[pic], or (mod > 0, d13b) a rack's modulator
+   * mod - 1 in its group, or (add) the cell after them adding modulator
+   * mod - 1 (a rack's first not in use) */
   struct {
     int v, pic, row, col;
+    int mod, add;
   } views[DAW_UI_VIEWS];
   int n_views;
   /* its table: the heading's row, the first column's left, the columns */
@@ -178,6 +181,8 @@ typedef enum {
                           * folded one: what folds it */
   DAW_UI_HIT_GROUP,      /* index: the type's group, by its name in the bottom
                           * edge or anywhere on its folded column */
+  DAW_UI_HIT_MODULATOR,  /* index: a rack's modulator, by its view (d13b) */
+  DAW_UI_HIT_MOD_ADD,    /* index: the modulator its "+ Mod" adds */
 } DAW_UI_HIT_KIND;
 
 typedef struct {

@@ -15,6 +15,7 @@
 #include "engine/control.h"
 #include "engine/fm.h"
 #include "engine/model.h"
+#include "engine/modulator.h"
 #include "engine/synth.h"
 #include "ui/browser.h"
 #include "ui/envelope.h"
@@ -28,6 +29,7 @@
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
 #include "ui/paramlist.h"
+#include "ui/rackmod.h"
 #include "ui/tempolane.h"
 
 static void test_keys(void) {
@@ -792,9 +794,10 @@ static void test_pads(void) {
   const DAW_UI_PANEL *pp = &lo.panel[0];
   DAW_TEST_ASSERT(pp->pad_lo == 36 && pp->pad_rows == 4 &&
                       pp->own_w ==
-                          1 + DAW_UI_PADS_X * DAW_UI_PAD_W + 5 * DAW_UI_SLOT_W,
+                          1 + DAW_UI_PADS_X * DAW_UI_PAD_W + 6 * DAW_UI_SLOT_W,
                   "a drum rack: a 4x4 grid from 36 in place of the list, its "
-                  "selector and macros beside it (9 knobs in two rows)");
+                  "selector and macros beside it (9 knobs in two rows), then "
+                  "the cell adding a modulator");
   DAW_UI_HIT h = daw_ui_hit(&lo, 1 + 3 * DAW_UI_PAD_H, 1);
   DAW_UI_HIT h2 = daw_ui_hit(&lo, 1, 1 + 3 * DAW_UI_PAD_W + 2);
   DAW_UI_HIT h3 =
@@ -1740,6 +1743,120 @@ static void test_env_record(void) {
   daw_project_free(p);
 }
 
+/* d13b: a rack's modulators on its panel -- the cell adding one, a
+ * modulator in use a column of its view and its kind's knobs, the racks
+ * a knob's modulators come from, a route's sweep, its depth typed, one
+ * taken out */
+static int mod_knobs(const DAW_UI_LAYOUT *lo, const DAW_DEVICE *rack, int k,
+                     uint32_t *fields) {
+  int n = 0;
+  for (int i = 0; i < lo->n_slots; i++) {
+    const uint32_t pr = lo->slot[i].param;
+    if (lo->panel[lo->slot[i].panel].dev == rack && daw_rack_mod_of(pr) == k) {
+      fields[n++] = pr - DAW_RACK_MOD(k, 0);
+    }
+  }
+  return n;
+}
+
+static int view_hit(const DAW_UI_LAYOUT *lo, DAW_UI_HIT_KIND kind, int index) {
+  for (int v = 0; v < lo->panel[0].n_views; v++) {
+    const DAW_UI_HIT h =
+        daw_ui_hit(lo, lo->panel[0].views[v].row, lo->panel[0].views[v].col);
+    if (h.kind == kind && h.index == index) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void test_rack_mods(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
+  DAW_DEVICE *clip = daw_chain_add(daw_rack_add_chain(rack, "c"), "udsp.clip");
+  DAW_TRACK *t2 = daw_track_add(p, "Other", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *out = daw_chain_add(&t2->chain, "udsp.clip");
+  static DAW_UI_LAYOUT lo;
+  uint32_t f[DAW_MOD_FIELDS];
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  DAW_TEST_ASSERT(view_hit(&lo, DAW_UI_HIT_MOD_ADD, 0) &&
+                      mod_knobs(&lo, rack, 0, f) == 0 && lo.panel[0].n_groups == 1,
+                  "no modulator: the cell adding the first, no knobs, the "
+                  "macros the one group");
+  DAW_TEST_ASSERT(daw_ui_rack_mod_add(rack, 0, DAW_MOD_LFO) &&
+                      !daw_ui_rack_mod_add(rack, 0, DAW_MOD_LFO),
+                  "an LFO added (again: nothing to do)");
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  int n = mod_knobs(&lo, rack, 0, f);
+  DAW_TEST_ASSERT(view_hit(&lo, DAW_UI_HIT_MODULATOR, 0) &&
+                      view_hit(&lo, DAW_UI_HIT_MOD_ADD, 1) && n == 5 &&
+                      f[0] == DAW_MOD_SHAPE && f[1] == DAW_MOD_RATE &&
+                      f[2] == DAW_MOD_SYNC && f[3] == DAW_MOD_PHASE &&
+                      f[4] == DAW_MOD_UNIPOLAR && lo.panel[0].n_groups == 2,
+                  "an LFO: its view, shape rate sync phase unipolar in a "
+                  "group of its own; the next one's cell after it");
+  rack->params[DAW_RACK_MOD(0, DAW_MOD_SYNC)] = 1.0f;
+  daw_ui_rack_mod_add(rack, 0, DAW_MOD_RANDOM);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  n = mod_knobs(&lo, rack, 0, f);
+  char name[32];
+  DAW_TEST_ASSERT(n == 4 && f[0] == DAW_MOD_SYNC && f[1] == DAW_MOD_DIV &&
+                      f[2] == DAW_MOD_SMOOTH && f[3] == DAW_MOD_UNIPOLAR &&
+                      !strcmp(daw_ui_rack_mod_name(rack, 0, name, sizeof name),
+                              "Random 1"),
+                  "made random, synced (its fields kept): sync, the "
+                  "division, smooth, unipolar; \"Random 1\"");
+  /* who can move what */
+  DAW_DEVICE *racks[4];
+  DAW_TEST_ASSERT(daw_ui_mod_racks(p, clip, 0, racks, 4) == 1 &&
+                      racks[0] == rack &&
+                      daw_ui_mod_racks(p, rack, DAW_RACK_MACRO(2), racks, 4) ==
+                          1 &&
+                      daw_ui_mod_racks(p, out, 0, racks, 4) == 0,
+                  "the racks reaching a knob: its rack; the rack's own macro "
+                  "its own; none outside");
+  DAW_TEST_ASSERT(daw_ui_mod_reaches(p, rack, clip, 0) &&
+                      daw_ui_mod_reaches(p, rack, rack, DAW_RACK_MACRO(0)) &&
+                      !daw_ui_mod_reaches(p, rack, out, 0) &&
+                      !daw_ui_mod_reaches(p, rack, rack,
+                                          DAW_RACK_MOD(1, DAW_MOD_KIND)),
+                  "a knob inside, the rack's macro; not outside, not a kind");
+  /* a route, its sweep */
+  const double norm = daw_param_to_norm(&clip->type->params[0], clip->params[0]);
+  double lo_n = 0, hi_n = 0;
+  DAW_TEST_ASSERT(!daw_ui_mod_sweep(p, clip, 0, norm, &lo_n, &hi_n) &&
+                      daw_ui_mod_route(p, rack, 0, clip, 0, 0.25f) == 1 &&
+                      daw_ui_mod_route(p, rack, 0, clip, 0, 0.25f) == 2 &&
+                      !daw_ui_mod_route(p, rack, 0, out, 0, 0.25f),
+                  "routed (again: its depth); not outside");
+  daw_ui_mod_sweep(p, clip, 0, norm, &lo_n, &hi_n);
+  const int bi = fabs(lo_n - (norm - 0.25)) < 1e-9 && fabs(hi_n - (norm + 0.25)) < 1e-9;
+  rack->params[DAW_RACK_MOD(0, DAW_MOD_UNIPOLAR)] = 1.0f;
+  daw_ui_mod_sweep(p, clip, 0, norm, &lo_n, &hi_n);
+  const int uni = lo_n == norm && fabs(hi_n - (norm + 0.25)) < 1e-9;
+  DAW_TEST_ASSERT(bi && uni, "its sweep: a quarter either way, unipolar up");
+  float d = 0;
+  DAW_TEST_ASSERT(daw_ui_depth_parse("+25 %", &d) && d == 0.25f &&
+                      daw_ui_depth_parse("-40%", &d) && d == -0.4f &&
+                      daw_ui_depth_parse("250", &d) && d == 1.0f &&
+                      !daw_ui_depth_parse("deep", &d) &&
+                      !daw_ui_depth_parse("10 dB", &d),
+                  "depths typed: +25 %%, -40%%, 250 (clamped); not words");
+  float y[16];
+  daw_ui_rack_mod_add(rack, 1, DAW_MOD_LFO);
+  rack->params[DAW_RACK_MOD(1, DAW_MOD_SHAPE)] = 2; /* saw up */
+  daw_ui_rack_mod_shape(rack, 1, y, 16);
+  DAW_TEST_ASSERT(y[0] == -1.0f && fabsf(y[15] - 0.875f) < 1e-6f,
+                  "a saw's view over a turn: -1 up to 7/8 (%g .. %g)", y[0],
+                  y[15]);
+  DAW_TEST_ASSERT(daw_ui_rack_mod_remove(rack, 0) && rack->n_routes == 0 &&
+                      !daw_ui_mod_sweep(p, clip, 0, norm, &lo_n, &hi_n) &&
+                      daw_ui_rack_mod_free(rack) == 0,
+                  "taken out: its routes gone, its slot the next free one");
+  daw_project_free(p);
+}
+
 int main(void) {
   test_env_record();
   test_env_lanes();
@@ -1752,6 +1869,7 @@ int main(void) {
   test_groups();
   test_folding();
   test_split_knobs();
+  test_rack_mods();
   test_fm_view();
   test_mod_matrix();
   test_lfo_edit();

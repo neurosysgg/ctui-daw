@@ -685,7 +685,7 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
         [TYPE_RANGE] = "Range (min .. max)", [TYPE_PRESET] = "Preset name",
         [TYPE_SAVE] = "Save the project in", [TYPE_RENAME] = "Track name",
         [TYPE_MIXER] = "Volume (dB)",        [TYPE_TEMPO] = "Tempo and meter",
-        [TYPE_TEMPO_AT] = "Tempo / meter"};
+        [TYPE_TEMPO_AT] = "Tempo / meter",   [TYPE_DEPTH] = "Depth (%)"};
     const char *ask = ASK[s->typing_for];
     if (s->typing_for == TYPE_MIXER) {
       ask = s->mix_ctl >= DAW_SCREEN_MIX_SEND ? "Send (dB)"
@@ -702,7 +702,8 @@ static void render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     snprintf(
         prompt, sizeof prompt, "%s: %s▏  Enter %s  Esc cancel", ask, s->text_in,
         s->typing_for == TYPE_RANGE || s->typing_for == TYPE_MIXER ||
-                s->typing_for == TYPE_TEMPO || s->typing_for == TYPE_TEMPO_AT
+                s->typing_for == TYPE_TEMPO ||
+                s->typing_for == TYPE_TEMPO_AT || s->typing_for == TYPE_DEPTH
             ? "set"
         : s->typing_for == TYPE_RENAME ? "rename"
                                        : "save");
@@ -773,6 +774,8 @@ static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       daw_edit_name(s->h, &t->name, s->text_in);
       daw_screen_done(s);
     }
+  } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_DEPTH) {
+    daw_screen_depth_typed(s);
   } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_MIXER) {
     daw_screen_mixer_typed(s);
   } else if (k->type == CTUI_KEY_ENTER &&
@@ -1692,6 +1695,14 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 0;
   }
   if (m->action == CTUI_MOUSE_PRESS && m->button == 2 &&
+      (hit.kind == DAW_UI_HIT_MODULATOR || hit.kind == DAW_UI_HIT_MOD_ADD)) {
+    s->msg[0] = '\0';
+    s->pane = PANE_DEVICES; /* a rack's modulator's menu (d13b) */
+    daw_screen_rack_mod_menu(s, hit.panel, hit.index,
+                             hit.kind == DAW_UI_HIT_MOD_ADD, m->row, m->col);
+    return 1;
+  }
+  if (m->action == CTUI_MOUSE_PRESS && m->button == 2 &&
       hit.kind == DAW_UI_HIT_SLOT) {
     s->msg[0] = '\0';
     s->pane = PANE_DEVICES;
@@ -1842,6 +1853,12 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   case DAW_UI_HIT_SOURCE:
     daw_screen_mod_drag_start(s, hit.panel, hit.index, r, col);
+    return 1;
+  case DAW_UI_HIT_MODULATOR: /* a rack's (d13b): dragged, or its menu */
+    daw_screen_mod_drag_start(s, hit.panel, -1 - hit.index, r, col);
+    return 1;
+  case DAW_UI_HIT_MOD_ADD:
+    daw_screen_rack_mod_menu(s, hit.panel, hit.index, 1, r + 1, col);
     return 1;
   case DAW_UI_HIT_PICTURE:
     daw_screen_picture_open(s, hit.panel, hit.index);

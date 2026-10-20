@@ -254,13 +254,21 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   }
   /* the groups' names in the bottom border, under their columns; a
    * folded one's upright in its column */
-  for (int g = 0; g < p->n_groups; g++) {
+  /* a rack's (d13b): none while its macros are all it has, a modulator's
+   * by its name ("LFO 1") */
+  const int rack = p->dev->type->role == DAW_ROLE_RACK;
+  for (int g = 0; g < p->n_groups && (!rack || p->n_groups > 1); g++) {
     uint32_t k = p->groups[g].group;
+    char gname[32];
+    const char *gn = k < p->dev->type->n_groups ? p->dev->type->groups[k] : "";
+    if (rack && k >= 1) {
+      gn = daw_ui_rack_mod_name(p->dev, (int)k - 1, gname, sizeof gname);
+    }
     if (k < p->dev->type->n_groups && p->groups[g].folded) {
-      upright(s, c, r0 + 1, r1 - 1, p->groups[g].col + 1,
-              p->dev->type->groups[k], dev_off(s, p->dev) ? &s->dim : &s->text);
+      upright(s, c, r0 + 1, r1 - 1, p->groups[g].col + 1, gn,
+              dev_off(s, p->dev) ? &s->dim : &s->text);
     } else if (k < p->dev->type->n_groups) {
-      snprintf(name, sizeof name, " %s ", p->dev->type->groups[k]);
+      snprintf(name, sizeof name, " %s ", gn);
       area_text(s, c, r1, p->groups[g].col, name, p->groups[g].w - 1,
                 dev_off(s, p->dev) ? &s->dim : &s->text, 0);
     }

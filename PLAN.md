@@ -80,6 +80,17 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, d13b screen (session 45 = ctui-wm session 250)
+
+**The strip committed (the user tried it and confirmed)**: a rack's
+modulators on its panel -- "+ Mod", a column each (view + knobs), the
+view dragged onto a knob for a route, the knob's menu for depth /
+invert / remove, the rings. HISTORY.md "Session 45". Next: the
+note-triggered envelope (an instrument rack's notes, an effect rack's
+MIDI sidechain). Open: no alt+drag of a route's depth on the knob (the
+menu types it); no live dot of the modulated value on the knob
+(`daw_plan_modulated` is there for it).
+
 ## State, d13a (session 44 = ctui-wm session 250)
 
 **d13a committed (the user found nothing changed, as meant)**: rack

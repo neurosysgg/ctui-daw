@@ -212,6 +212,20 @@ static const CTUI_HARNESS_STEP split_steps[] = {
     /* Split, Mid / Side */
     CLICK(2, 30, 26), K("t"), K("m"), D, BYE};
 
+/* d13b: an Audio Effect Rack's modulators: the "+ Mod" cell (an LFO
+ * added), its view dragged onto a knob inside (a route: the knob's ring),
+ * the knob's menu (Modulate with, the route's depth) */
+static const CTUI_HARNESS_STEP rackmod_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"),
+    K("a"), K(CTUI_HK_UP), K(CTUI_HK_ENTER), D,
+    /* "+ Mod": Add an LFO */
+    CLICK(0, 61, 25), D, K("l"), D,
+    /* its view dragged onto Macro 1 */
+    K("\x1b[<0;61;25M"), K("\x1b[<32;50;28M"), K("\x1b[<32;38;30M"), D,
+    K("\x1b[<0;38;30m"), D,
+    /* the knob's menu: the route's submenu */
+    CLICK(2, 38, 30), D, K(CTUI_HK_ESC), D, BYE};
+
 /* d12: a Convolver (the picker's fourth from its end), no response yet;
  * its picture clicked: the browser at the Impulses (the factory set
  * written at start), Halls' Large Hall loaded onto it */
@@ -639,7 +653,8 @@ static const struct {
              {"split", split_steps, 1, 40, 200},
              {"midifx", midifx_steps, 1, 40, 200},
              {"convolver", convolver_steps, 1, 40, 200},
-             {"midirack", midirack_steps, 1, 40, 200}};
+             {"midirack", midirack_steps, 1, 40, 200},
+             {"rackmod", rackmod_steps, 1, 40, 200}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

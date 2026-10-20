@@ -489,29 +489,33 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
   {10 + (k), "split " #k, "Hz", 20.0f, 20000.0f, 1000.0f, DAW_SCALE_LOG, NULL, \
    DAW_PARAM_HIDDEN, 0, NULL}
 /* the modulators after them (d13: model.h's DAW_RACK_MOD), ids 100 + 16
- * per modulator (room for fields appended later); drawn by the rack's
- * strip, not as knobs. Its kind isn't automated (a slot in use or not). */
+ * per modulator (room for fields appended later), a group each after the
+ * macros' (the rack's strip: layout.c shows a modulator in use); its kind
+ * isn't automated (a slot in use or not) */
 #define MA (DAW_PARAM_AUTOMATE | DAW_PARAM_EDITOR)
 #define MODULATOR(k)                                                           \
   {84 + 16 * (k), "mod " #k " kind", "", 0.0f, DAW_MOD_KINDS_N - 1, 0.0f,      \
-   DAW_SCALE_LIST, DAW_MOD_KIND_LABELS, DAW_PARAM_EDITOR, 0, "Kind"},          \
+   DAW_SCALE_LIST, DAW_MOD_KIND_LABELS, DAW_PARAM_EDITOR, k, "Kind"},          \
       {85 + 16 * (k), "mod " #k " shape", "", 0.0f, DAW_MOD_SHAPES_N - 1,      \
-       0.0f, DAW_SCALE_LIST, DAW_MOD_SHAPE_LABELS, MA, 0, "Shape"},            \
+       0.0f, DAW_SCALE_LIST, DAW_MOD_SHAPE_LABELS, MA, k, "Shape"},            \
       {86 + 16 * (k), "mod " #k " rate", "Hz", 0.01f, 40.0f, 1.0f,             \
-       DAW_SCALE_LOG, NULL, MA, 0, "Rate"},                                    \
+       DAW_SCALE_LOG, NULL, MA, k, "Rate"},                                    \
       {87 + 16 * (k), "mod " #k " sync", "", 0.0f, 1.0f, 0.0f,                 \
-       DAW_SCALE_TOGGLE, NULL, MA, 0, "Sync"},                                 \
+       DAW_SCALE_TOGGLE, NULL, MA, k, "Sync"},                                 \
       {88 + 16 * (k), "mod " #k " div", "", 0.0f, DAW_MOD_DIVS_N - 1, 3.0f,    \
-       DAW_SCALE_LIST, DAW_MOD_DIV_LABELS, MA, 0, "Div"},                      \
+       DAW_SCALE_LIST, DAW_MOD_DIV_LABELS, MA, k, "Div"},                      \
       {89 + 16 * (k), "mod " #k " phase", "\xc2\xb0", 0.0f, 360.0f, 0.0f,      \
-       DAW_SCALE_LINEAR, NULL, MA, 0, "Phase"},                                \
+       DAW_SCALE_LINEAR, NULL, MA, k, "Phase"},                                \
       {90 + 16 * (k), "mod " #k " smooth", "%", 0.0f, 100.0f, 0.0f,            \
-       DAW_SCALE_LINEAR, NULL, MA, 0, "Smooth"},                               \
+       DAW_SCALE_LINEAR, NULL, MA, k, "Smooth"},                               \
       {91 + 16 * (k), "mod " #k " unipolar", "", 0.0f, 1.0f, 0.0f,             \
-       DAW_SCALE_TOGGLE, NULL, MA, 0, "Unipol"}
+       DAW_SCALE_TOGGLE, NULL, MA, k, "Unipol"}
 #define MODULATORS                                                             \
   MODULATOR(1), MODULATOR(2), MODULATOR(3), MODULATOR(4), MODULATOR(5),        \
       MODULATOR(6), MODULATOR(7), MODULATOR(8)
+static const char *const RACK_GROUPS[] = {"Macros", "Mod 1", "Mod 2",
+                                          "Mod 3",  "Mod 4", "Mod 5",
+                                          "Mod 6",  "Mod 7", "Mod 8"};
 static const DAW_PARAM_INFO RACK_PARAMS[] = {
     RACK_COMMON, NO_SPLIT(1), NO_SPLIT(2), NO_SPLIT(3), NO_SPLIT(4),
     MODULATORS};
@@ -551,23 +555,27 @@ static const DAW_DEVICE_TYPE INSTRUMENT_RACK = {.id = DAW_INSTRUMENT_RACK,
                                                 .name = "Instrument Rack",
                                                 .role = DAW_ROLE_RACK,
                                                 .n_params = N(RACK_PARAMS),
-                                                .params = RACK_PARAMS};
+                                                .params = RACK_PARAMS,
+    .groups = RACK_GROUPS, .n_groups = N(RACK_GROUPS)};
 static const DAW_DEVICE_TYPE DRUM_RACK = {.id = DAW_DRUM_RACK,
                                           .name = "Drum Rack",
                                           .role = DAW_ROLE_RACK,
                                           .n_params = N(RACK_PARAMS),
-                                          .params = RACK_PARAMS};
+                                          .params = RACK_PARAMS,
+    .groups = RACK_GROUPS, .n_groups = N(RACK_GROUPS)};
 static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
                                             .name = "Audio Effect Rack",
                                             .role = DAW_ROLE_RACK,
                                             .n_params = N(EFFECT_RACK_PARAMS),
-                                            .params = EFFECT_RACK_PARAMS};
+                                            .params = EFFECT_RACK_PARAMS,
+    .groups = RACK_GROUPS, .n_groups = N(RACK_GROUPS)};
 
 static const DAW_DEVICE_TYPE MIDI_RACK = {.id = DAW_MIDI_RACK,
                                           .name = "MIDI Effect Rack",
                                           .role = DAW_ROLE_RACK,
                                           .n_params = N(RACK_PARAMS),
-                                          .params = RACK_PARAMS};
+                                          .params = RACK_PARAMS,
+    .groups = RACK_GROUPS, .n_groups = N(RACK_GROUPS)};
 
 static const DAW_DEVICE_TYPE *const TYPES[] = {
     &VOICE_TYPE,

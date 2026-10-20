@@ -4,6 +4,30 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 38 (2026-10-20) [ctui-wm 246]: d10b the Disperser, d10c Multiband Dynamics
+
+- **c-µdsp** (aa11832, vendored): `xover.c` (a Linkwitz-Riley
+  crossover, up to five bands at 24 dB an octave, summing flat in
+  level), `disperse.c` (up to 128 SVF allpasses in series, the amount
+  fractional, the spread a van der Corput fan) and dyn.c's `UDSP_UDCOMP`
+  (down above one threshold, up below another, the boost capped, none
+  under a floor); their tests, ulp and bench kernels.
+- **daw.disperser** (effects.c): amount (0 .. 128 stages, glides),
+  frequency, pinch, spread (octaves), dry / wet; Kilohearts' Disperser.
+- **daw.multiband** (`src/engine/multiband.c`): Ableton's Multiband
+  Dynamics -- three bands at two glided splits, each its in gain, above
+  / below thresholds and ratios, attack, release, out gain; the amount
+  scales every ratio's effect, the time every attack and release, peak
+  or RMS, an output. Sections Global, Low, Mid, High. OTT a factory
+  preset (`presets/daw.multiband/OTT.json`).
+- **Tests**: fx_test (the disperser's level kept and a click smeared
+  late, its tail; multiband flat at its defaults, the middle band's
+  curve, amount 0 untouched, both in a row the same bits at blocks of
+  1024 / 333 / 7, nothing allocated on the realtime side); preset_test's
+  OTT (every parameter known and in range; quiet noise lifted, loud
+  noise held). Screens: a new case `bands` (both added from the picker,
+  their panels). The user tried them and confirmed: committed.
+
 ## Session 37 (2026-10-19) [ctui-wm 245]: d10a folding
 
 - **The calls** (ctui-wm's notes/daw.md "d10+: the wishlist"): Ableton's

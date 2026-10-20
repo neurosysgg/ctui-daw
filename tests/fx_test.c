@@ -15,6 +15,7 @@
 #include "engine/dynamics.h"
 #include "engine/effects.h"
 #include "engine/eq8.h"
+#include "engine/multiband.h"
 #include "rt_guard.h"
 
 #define RATE 48000
@@ -584,6 +585,124 @@ static void test_time_blocks(void) {
                   (unsigned long long)h[0]);
 }
 
+/* --- daw.disperser, daw.multiband (d10b, d10c) ------------------------ */
+
+#define BANDS_RENDER_HASH 0x6084cb10b0b3f67aull
+
+/* the disperser: a sine's level kept at full wet; a click smeared (its
+ * energy's centre late, more with more stages); half wet a mix */
+static void test_disperser(void) {
+  const DAW_DEVICE_TYPE *t = &daw_disperser_type;
+  const float set[] = {DIS_AMOUNT, 64, DIS_PINCH, 3, -1};
+  void *st = inst(t, set);
+  sine(g_x, LEN, 700.0, 0.25f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  const double lv = db(level(g_x, LEN / 2, LEN) / 0.25);
+  DAW_TEST_ASSERT(fabs(lv) < 0.01, "64 stages: a sine's level kept (%.4f dB)",
+                  lv);
+  double centre[2];
+  for (int k = 0; k < 2; k++) {
+    const float s2[] = {DIS_AMOUNT, k ? 64.0f : 16.0f, DIS_PINCH, 3, -1};
+    st = inst(t, s2);
+    memset(g_x, 0, sizeof g_x);
+    g_x[0] = g_x[1] = 1.0f;
+    run(t, st, g_x, LEN, NULL, 0, 512);
+    drop(t, st);
+    double e = 0.0, m = 0.0;
+    for (uint32_t i = 0; i < LEN; i++) {
+      e += (double)g_x[2 * i] * g_x[2 * i];
+      m += (double)i * g_x[2 * i] * g_x[2 * i];
+    }
+    centre[k] = m / e;
+  }
+  DAW_TEST_ASSERT(centre[0] > 20.0 && fabs(centre[1] / centre[0] - 4.0) < 0.2,
+                  "a click smeared: its centre %.0f frames late at 16 stages, "
+                  "%.0f at 64",
+                  centre[0], centre[1]);
+  st = inst(t, set);
+  const DAW_DEVICE_TYPE *tt = t;
+  DAW_TEST_ASSERT(tt->tail(st) > (uint32_t)centre[1],
+                  "its tail (%u) past the smear's centre", tt->tail(st));
+  drop(t, st);
+}
+
+/* a band set to pull a steady level: above -20 at 4:1, below -40 at 4:1 */
+static double mb_gain(int band, double hz, float amp) {
+  const DAW_DEVICE_TYPE *t = &daw_multiband_type;
+  const float set[] = {(float)daw_mb_param(band, MB_ABOVE), -20,
+                       (float)daw_mb_param(band, MB_ABOVE_RATIO), 4,
+                       (float)daw_mb_param(band, MB_BELOW), -40,
+                       (float)daw_mb_param(band, MB_BELOW_RATIO), 4,
+                       MB_DETECTOR, 1,
+                       -1};
+  void *st = inst(t, set);
+  sine(g_x, LEN, hz, amp);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  return db(level(g_x, LEN / 2, LEN) / amp);
+}
+
+static void test_multiband(void) {
+  /* at its defaults: nothing but the crossover's phase -- flat */
+  double worst = 0.0;
+  const double HZ[] = {50, 120, 600, 2500, 9000};
+  for (int k = 0; k < 5; k++) {
+    void *st = inst(&daw_multiband_type, NULL);
+    sine(g_x, LEN, HZ[k], 0.25f);
+    run(&daw_multiband_type, st, g_x, LEN, NULL, 0, 512);
+    drop(&daw_multiband_type, st);
+    const double d = fabs(db(level(g_x, LEN / 2, LEN) / 0.25));
+    worst = d > worst ? d : worst;
+  }
+  DAW_TEST_ASSERT(worst < 0.01, "its defaults: flat (%.4f dB at worst)", worst);
+  /* 600 Hz, the middle band set: -10 dBFS pulled down (RMS -13: 7 over
+   * at 4:1, -5.25), -50 pulled up (-53 RMS: 13 under, +9.75); the low
+   * band set instead: the middle nearly untouched (the sine's leak into
+   * the low band, ~-45 dB under, is lifted by its upward ratio) */
+  const double down = mb_gain(1, 600.0, from_db(-10)),
+               up = mb_gain(1, 600.0, from_db(-50)),
+               other = mb_gain(0, 600.0, from_db(-10));
+  DAW_TEST_ASSERT(fabs(down + 5.25) < 0.3 && fabs(up - 9.75) < 0.3 &&
+                      fabs(other) < 0.3,
+                  "the middle: -10 dBFS %.2f dB, -50 %+.2f dB; the low band "
+                  "set, the middle %.2f",
+                  down, up, other);
+  /* amount 0: no effect whatever the ratios */
+  const float none[] = {(float)daw_mb_param(1, MB_ABOVE), -40,
+                        (float)daw_mb_param(1, MB_ABOVE_RATIO), 100,
+                        MB_AMOUNT, 0, -1};
+  void *st = inst(&daw_multiband_type, none);
+  sine(g_x, LEN, 600.0, 0.25f);
+  run(&daw_multiband_type, st, g_x, LEN, NULL, 0, 512);
+  drop(&daw_multiband_type, st);
+  DAW_TEST_ASSERT(fabs(db(level(g_x, LEN / 2, LEN) / 0.25)) < 0.01,
+                  "amount 0: untouched");
+}
+
+static void test_bands_blocks(void) {
+  const DAW_DEVICE_TYPE *ts[2] = {&daw_disperser_type, &daw_multiband_type};
+  const CHANGE ch[2][3] = {
+      {{2000, DIS_FREQ, 300}, {9000, DIS_AMOUNT, 90}, {15000, DIS_SPREAD, 3}},
+      {{3000, MB_LOW_SPLIT, 300}, {8000, MB_BAND0 + MB_BAND_N + MB_ABOVE, -30},
+       {16000, MB_BAND0 + 2 * MB_BAND_N + MB_OUT, 6}}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    noise(g_x, LEN, 21);
+    for (int d = 0; d < 2; d++) {
+      void *st = inst(ts[d], NULL);
+      run(ts[d], st, g_x, LEN, ch[d], 3, blocks[k]);
+      drop(ts[d], st);
+    }
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "both in a row, blocks of 1024, 333 and 7: the same bits");
+  DAW_TEST_ASSERT(h[0] == BANDS_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 int main(void) {
   printf("fx_test\n");
   int before = atomic_load(&daw_rt_violations);
@@ -599,6 +718,9 @@ int main(void) {
   test_chorus_and_saturator();
   test_reverb();
   test_time_blocks();
+  test_disperser();
+  test_multiband();
+  test_bands_blocks();
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "the realtime side allocated and locked nothing");
   return daw_test_summary();

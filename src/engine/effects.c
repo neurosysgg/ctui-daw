@@ -3,6 +3,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "disperse.h"
+#include "dyn.h"
 #include "eq.h"
 #include "fdn.h"
 #include "line.h"
@@ -556,4 +558,134 @@ const DAW_DEVICE_TYPE daw_reverb_type = {
     .tail = rev_tail,
     .groups = REV_GROUPS,
     .n_groups = N(REV_GROUPS),
+};
+
+/* --- daw.disperser (d10b) ----------------------------------------------- */
+
+static const DAW_PARAM_INFO DIS_INFO[DIS_PARAMS] = {
+    {1, "amount", "", 0, UDSP_DISPERSE_MAX, 32, LIN, NULL, A, 0, NULL},
+    {2, "frequency", "Hz", 20, 20000, 1000, LOG, NULL, A, 0, "freq"},
+    {3, "pinch", "", 0.25f, 20, 1, LOG, NULL, A, 0, NULL},
+    {4, "spread", "oct", 0, 6, 0, LIN, NULL, A, 0, NULL},
+    {5, "dry/wet", "%", 0, 100, 100, LIN, NULL, A, 0, "mix"},
+};
+
+typedef struct {
+  uint32_t rate, pos;
+  int live;
+  /* the amount, the frequency (as octaves: a glide even across them),
+   * the pinch, the spread, the mix */
+  UDSP_SMOOTH amount, oct, pinch, spread, mix;
+  UDSP_DISPERSE d;
+  float dry[2 * DAW_MAX_BLOCK];
+} DIS;
+
+static size_t dis_size(const DAW_SETUP *s) {
+  (void)s;
+  return sizeof(DIS);
+}
+
+/* Hz as octaves over 1 kHz (dyn.h's log2: no libm), so the frequency
+ * glides evenly to the ear */
+static float dis_oct(float hz) { return udsp_log2f(hz * 0.001f); }
+
+static void dis_init(void *st, const DAW_SETUP *s, const void *data) {
+  (void)data;
+  DIS *d = st;
+  const uint32_t f = daw_fx_smooth_frames(s->rate);
+  d->rate = s->rate;
+  udsp_smooth_init(&d->amount, 32.0f, f);
+  udsp_smooth_init(&d->oct, 0.0f, f);
+  udsp_smooth_init(&d->pinch, 1.0f, f);
+  udsp_smooth_init(&d->spread, 0.0f, f);
+  udsp_smooth_init(&d->mix, 1.0f, f);
+  udsp_disperse_reset(&d->d);
+}
+
+static void dis_tune(DIS *d) {
+  udsp_disperse_set(&d->d, d->amount.value,
+                    1000.0f * (float)udsp_exp2(d->oct.value), d->pinch.value,
+                    d->spread.value, d->rate);
+}
+
+static void dis_set(void *st, uint32_t i, float x) {
+  DIS *d = st;
+  switch (i) {
+  case DIS_AMOUNT:
+    daw_fx_glide(&d->amount, x, d->live);
+    break;
+  case DIS_FREQ:
+    daw_fx_glide(&d->oct, dis_oct(x), d->live);
+    break;
+  case DIS_PINCH:
+    daw_fx_glide(&d->pinch, x, d->live);
+    break;
+  case DIS_SPREAD:
+    daw_fx_glide(&d->spread, x, d->live);
+    break;
+  default:
+    daw_fx_glide(&d->mix, x * 0.01f, d->live);
+    return;
+  }
+  dis_tune(d);
+}
+
+static int dis_settled(const DIS *d) {
+  return udsp_smooth_settled(&d->amount) && udsp_smooth_settled(&d->oct) &&
+         udsp_smooth_settled(&d->pinch) && udsp_smooth_settled(&d->spread);
+}
+
+static void dis_render(void *st, float *io, uint32_t frames) {
+  DIS *d = st;
+  while (frames) {
+    if (d->pos == 0 && !dis_settled(d)) {
+      udsp_smooth_skip(&d->amount, DAW_FX_STEP);
+      udsp_smooth_skip(&d->oct, DAW_FX_STEP);
+      udsp_smooth_skip(&d->pinch, DAW_FX_STEP);
+      udsp_smooth_skip(&d->spread, DAW_FX_STEP);
+      dis_tune(d);
+    }
+    const uint32_t k = daw_fx_chunk(d->pos, frames);
+    memcpy(d->dry, io, 2 * k * sizeof(float));
+    udsp_disperse_stereo(&d->d, io, k);
+    for (uint32_t i = 0; i < k; i++) {
+      const float m = udsp_smooth_next(&d->mix);
+      io[2 * i] = d->dry[2 * i] * (1.0f - m) + io[2 * i] * m;
+      io[2 * i + 1] = d->dry[2 * i + 1] * (1.0f - m) + io[2 * i + 1] * m;
+    }
+    io += 2 * k;
+    frames -= k;
+    d->pos = (d->pos + k) % DAW_FX_STEP;
+  }
+}
+
+static const DAW_SPLIT DIS_SPLIT = {dis_set, NULL, dis_render};
+
+static void dis_process(void *st, const DAW_PROCESS *p) {
+  ((DIS *)st)->live = 1;
+  daw_process_split(st, p, &DIS_SPLIT);
+}
+
+/* the smear's length: each stage delays its frequency by 2 Q / (pi f)
+ * at most, the lowest stage's the longest; twice that for its ring */
+static uint32_t dis_tail(const void *st) {
+  const DIS *d = st;
+  const float lo = 1000.0f * (float)udsp_exp2(d->oct.target -
+                                              0.5f * d->spread.target);
+  const double s = 2.0 * d->amount.target * 2.0 * d->pinch.target /
+                   (3.141592653589793 * (lo < 10.0f ? 10.0f : lo));
+  return (uint32_t)(s * d->rate) + 1;
+}
+
+const DAW_DEVICE_TYPE daw_disperser_type = {
+    .id = "daw.disperser",
+    .name = "Disperser",
+    .role = DAW_ROLE_EFFECT,
+    .n_params = DIS_PARAMS,
+    .params = DIS_INFO,
+    .size = dis_size,
+    .init = dis_init,
+    .set_param = dis_set,
+    .process = dis_process,
+    .tail = dis_tail,
 };

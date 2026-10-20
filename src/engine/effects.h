@@ -17,6 +17,9 @@
  *   oversampling yet: a hard drive aliases.
  * - daw.reverb: the FDN with its predelay, size, decay, damping,
  *   diffusion, modulation and width; low and high cut on the wet.
+ * - daw.disperser (d10b, Kilohearts' Disperser): c-µdsp's chain of
+ *   allpasses -- the amount its stages, the frequency, the pinch (their
+ *   Q), the spread (octaves fanned around it) -- and dry / wet.
  *
  * Every gain, mix and frequency glides; the delay's times glide on their
  * own (the tape), the reverb's size and decay a period at a time. */
@@ -68,5 +71,9 @@ extern const DAW_DEVICE_TYPE daw_delay_type;
 extern const DAW_DEVICE_TYPE daw_chorus_type;
 extern const DAW_DEVICE_TYPE daw_saturator_type;
 extern const DAW_DEVICE_TYPE daw_reverb_type;
+
+enum { DIS_AMOUNT, DIS_FREQ, DIS_PINCH, DIS_SPREAD, DIS_MIX, DIS_PARAMS };
+
+extern const DAW_DEVICE_TYPE daw_disperser_type;
 
 #endif

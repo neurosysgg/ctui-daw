@@ -21,6 +21,8 @@
  *            a clip copied and pasted twice
  *   devices  the same song's devices: a knob stepped, the effect picker,
  *            an effect added and undone, the help
+ *   bands    the same song: Multiband Dynamics and the Disperser added
+ *            from the picker (d10b, d10c), their panels
  *   roll     the same song's first clip in the piano roll: a note made,
  *            moved, transposed, lengthened; all duplicated, quantized,
  *            deleted; the devices and back; a note by a double click,
@@ -177,6 +179,13 @@ static const CTUI_HARNESS_STEP devices_steps[] = {
     K("M"), K("a"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K("\x1a"), D,
     /* the help; back to the Arrangement */
     K("?"), D, K(CTUI_HK_ESC), Q, K(CTUI_HK_ESC), D, BYE};
+
+/* d10b, d10c: the Multiband Dynamics (the picker's last effect but the
+ * rack) and the Disperser after it, their panels */
+static const CTUI_HARNESS_STEP bands_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"),
+    K("a"), K(CTUI_HK_UP), K(CTUI_HK_UP), D, K(CTUI_HK_ENTER), D,
+    K("a"), K(CTUI_HK_UP), K(CTUI_HK_ENTER), D, BYE};
 
 /* after a note heard (a preview's 300 ms): its key no longer lit */
 #define DH CTUI_HS_WAIT(400), D
@@ -564,7 +573,8 @@ static const struct {
              {"tempo", tempo_steps, 0, 34, 120},
              {"latency", latency_steps, 1, 40, 110},
              {"freeze", freeze_steps, 1, 40, 110},
-             {"bounce", bounce_steps, 1, 40, 110}};
+             {"bounce", bounce_steps, 1, 40, 110},
+             {"bands", bands_steps, 1, 40, 200}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

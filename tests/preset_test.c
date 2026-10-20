@@ -6,6 +6,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -13,6 +14,7 @@
 #include "daw_test.h"
 #include "engine/control.h"
 #include "import/folder.h"
+#include "engine/multiband.h"
 #include "import/preset.h"
 #include "wav_fixture.h"
 
@@ -345,9 +347,90 @@ static void test_folds(void) {
   daw_project_free(p);
 }
 
+/* presets/daw.multiband/OTT.json (d10c): builds, every parameter it
+ * names known and in range (none clamped); it lifts a quiet noise and
+ * holds a loud one under where it came in (+12 dB at most) */
+static void test_ott(void) {
+  char err[256], type[64];
+  char *text = daw_preset_read("../presets/daw.multiband/OTT.json", err,
+                               sizeof err);
+  DAW_TEST_ASSERT(text && daw_preset_type(text, type, sizeof type) &&
+                      !strcmp(type, "daw.multiband"),
+                  "OTT: a daw.multiband preset");
+  if (!text) {
+    return;
+  }
+  /* its params' lines, "id": value (the file's one per line) */
+  int known = 0, in_range = 1, lines = 0;
+  for (const char *l = strstr(text, "\"params\""); l && (l = strchr(l, '\n'));
+       l++) {
+    unsigned id;
+    float v;
+    if (sscanf(l, " \"%u\": %f", &id, &v) != 2) {
+      continue;
+    }
+    lines++;
+    const int idx = daw_param_by_id(&daw_multiband_type, id);
+    known += idx >= 0;
+    in_range &= idx >= 0 &&
+                daw_param_clamp(&daw_multiband_type.params[idx], v) == v;
+  }
+  known = lines > 20 && known == lines;
+  DAW_TEST_ASSERT(known && in_range, "every parameter known, none clamped");
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d =
+      daw_preset_build(p, &t->chain, 0, text, 0, err, sizeof err);
+  free(text);
+  DAW_TEST_ASSERT(d != NULL, "built (%s)", d ? "ok" : err);
+  if (!d) {
+    daw_project_free(p);
+    return;
+  }
+  const DAW_DEVICE_TYPE *T = &daw_multiband_type;
+  double gain[2];
+  for (int k = 0; k < 2; k++) {
+    DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, NULL};
+    void *st = calloc(1, T->size(&su));
+    T->init(st, &su, NULL);
+    for (uint32_t i = 0; i < T->n_params; i++) {
+      T->set_param(st, i, d->params[i]);
+    }
+    static float x[2 * RATE];
+    uint32_t seed = 5;
+    const float amp = k ? 0.5f : 0.005f;
+    double in = 0.0, out = 0.0;
+    for (int i = 0; i < 2 * RATE; i++) {
+      seed ^= seed << 13;
+      seed ^= seed >> 17;
+      seed ^= seed << 5;
+      x[i] = amp * (float)(int32_t)seed / 2147483648.0f;
+      in += i >= RATE ? (double)x[i] * x[i] : 0.0;
+    }
+    for (int at = 0; at < RATE; at += 512) {
+      const uint32_t k = RATE - at < 512 ? (uint32_t)(RATE - at) : 512;
+      DAW_BUS bi = {x + 2 * at, 2, 1, 0}, bo = {x + 2 * at, 2, 1, 0};
+      DAW_PROCESS pr = {x + 2 * at, k, NULL, 0, NULL, 0, NULL, &bi, 1,
+                        &bo,        1};
+      T->process(st, &pr);
+    }
+    for (int i = RATE; i < 2 * RATE; i++) {
+      out += (double)x[i] * x[i];
+    }
+    gain[k] = 10.0 * log10(out / in);
+    free(st);
+  }
+  DAW_TEST_ASSERT(gain[0] > 15.0 && gain[1] < 12.0 && gain[1] > -12.0 &&
+                      isfinite(gain[1]),
+                  "noise at -46 dBFS lifted %+.1f dB, at -6 %+.1f dB", gain[0],
+                  gain[1]);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_device();
   test_folds();
+  test_ott();
   test_rack();
   test_kit();
   test_refused();

@@ -80,6 +80,14 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, d10b-c (session 38 = ctui-wm session 246)
+
+**d10b and d10c committed (confirmed by the user)**: the Disperser and
+Multiband Dynamics with OTT as its preset, over c-µdsp's crossover,
+allpass chain and up / down compressor (HISTORY.md "Session 38"). Left
+from the wishlist: d10d a band split on racks (Multipass-like, on the
+same crossover), MIDI effects, a convolver.
+
 ## State, d10a (session 37 = ctui-wm session 245)
 
 The user's d10+ wishlist written down and ordered (ctui-wm's

@@ -236,8 +236,11 @@ or offline, and a command line:
   feedback; times glide like tape), Chorus (chorus, ensemble, vibrato),
   Saturator (soft, hard, fold, tube) and Reverb (an 8-line FDN:
   predelay, size, decay, damping, diffusion, modulation, width, low and
-  high cut). Every knob glides; the same bits at any block size and on
-  every build.
+  high cut); Kilohearts' Disperser (up to 128 allpasses: amount,
+  frequency, pinch, spread, dry / wet) and Multiband Dynamics (three
+  Linkwitz-Riley bands, each pulled down above a threshold and up below
+  another; amount, time, an OTT factory preset). Every knob glides; the
+  same bits at any block size and on every build.
 - **Sidechains**: devices declare buses (VST3's main / aux, device.h);
   the compressor's and the gate's aux input takes another track's audio,
   after its devices (heard or not: a muted ghost kick keys) or after its
@@ -684,7 +687,9 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   fm.c          daw.fm, the FM synth (Operator's shape)
   eq8.c         daw.eq8, EQ Eight
   dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
-  effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb
+  effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb,
+                daw.disperser
+  multiband.c   daw.multiband, Multiband Dynamics (OTT a preset)
   fx.h          what the effects share: glides, the control period
   plan.c        the model compiled for rendering (instances kept)
   clips.c       audio tracks' clips as they play: regions, streaming

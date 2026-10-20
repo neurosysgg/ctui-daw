@@ -1197,12 +1197,13 @@ static void test_editing(void) {
                   "a synth, a drum rack at the head: one");
   /* d11: the MIDI effects, where one goes */
   n = daw_ui_midi_effects(t, DAW_UI_PICK_MAX);
-  int midi = n == 7;
-  for (int i = 0; i < n; i++) {
+  int midi = n == 8 && !strcmp(t[7]->id, DAW_MIDI_RACK);
+  for (int i = 0; i < 7 && midi; i++) {
     midi &= t[i]->role == DAW_ROLE_MIDI;
   }
   DAW_TEST_ASSERT(midi && !strcmp(t[0]->id, "daw.arpeggiator"),
-                  "seven MIDI effects, the Arpeggiator first");
+                  "seven MIDI effects, the Arpeggiator first, then the MIDI "
+                  "Effect Rack");
   daw_chain_insert(&a->chain, 0, "daw.arpeggiator");
   DAW_TEST_ASSERT(daw_ui_has_instrument(&a->chain) &&
                       daw_ui_midi_end(&a->chain) == 1 &&
@@ -1220,6 +1221,14 @@ static void test_editing(void) {
                       !daw_ui_takes_notes(p, &p->master),
                   "notes into a MIDI track's chain and an instrument rack's; "
                   "not an effect rack's, an audio track's, the master's");
+  DAW_DEVICE *mr = daw_chain_insert(&a->chain, 1, DAW_MIDI_RACK);
+  DAW_CHAIN *mc = daw_rack_add_chain(mr, "m");
+  DAW_TEST_ASSERT(daw_ui_midi_end(&a->chain) == 2 &&
+                      daw_ui_has_instrument(&a->chain) &&
+                      daw_ui_takes_notes(p, mc) && daw_ui_midi_chain(p, mc) &&
+                      !daw_ui_midi_chain(p, ic),
+                  "a MIDI Effect Rack after the Arpeggiator: both ahead of "
+                  "the synth; its chain takes MIDI effects only");
   daw_project_free(p);
 }
 

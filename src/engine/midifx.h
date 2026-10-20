@@ -37,6 +37,9 @@ extern const DAW_DEVICE_TYPE daw_pitch_type;
 extern const DAW_DEVICE_TYPE daw_random_type;
 extern const DAW_DEVICE_TYPE daw_scale_fx_type;
 extern const DAW_DEVICE_TYPE daw_velocity_type;
+/* not offered: the plan's own, where a MIDI Effect Rack's chains meet --
+ * every note in goes out as it came */
+extern const DAW_DEVICE_TYPE daw_notes_type;
 
 /* --- shared (midifx.c) -------------------------------------------------- */
 

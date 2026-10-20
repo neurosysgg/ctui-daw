@@ -11,6 +11,7 @@
 #include "clips.h"
 #include "control.h"
 #include "gain.h"
+#include "midifx.h"
 #include "smooth.h"
 #include "stream.h"
 
@@ -48,6 +49,8 @@ typedef struct {
  * with the top bit set, so the same rack finds it again plan to plan,
  * never a device's */
 #define BANDS_ID(rack) ((rack) | 0x80000000u)
+/* a MIDI Effect Rack's merge (d11b, midifx.h's daw.notes) the same way */
+#define MERGE_ID(rack) ((rack) | 0x40000000u)
 
 /* Delay compensation (d9b): a delay line in a buffer's way, n frames,
  * its state (where it is, the frames in it) handed from plan to plan as
@@ -223,6 +226,9 @@ typedef struct {
   uint32_t rack, choke, pad;
   uint32_t from;
   uint32_t track_id; /* the track's (0 the master's) */
+  /* a MIDI Effect Rack chain's way out (d11b): 1 + its CHAIN_HEARD,
+   * whose `on` lets note ons through; 0 always */
+  uint32_t gate;
 } TARGET;
 
 /* Macros and learned controllers (control.h), compiled. Racks aren't
@@ -268,6 +274,10 @@ struct DAW_PLAN {
    * process; what one gives, before it's handed on (NOTE_QUEUE) */
   TARGET *nodes;
   size_t n_nodes, cap_nodes;
+  /* more ways into a node than its own (d11b: a MIDI Effect Rack's
+   * chains into its merge) */
+  TARGET *links;
+  size_t n_links, cap_links;
   DAW_NOTE_AT *node_out;
   int key_root, key_scale; /* the song's key, in the transport */
   /* the instruments a MIDI effect gone since prev fed (the notes it held
@@ -792,7 +802,7 @@ static ZONE zone_meet(BUILD *b, const DAW_DEVICE *rack, ZONE z,
   return z;
 }
 
-static void build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
+static ZONE build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
                         uint32_t track, ZONE z);
 
 /* an effect rack's band split (d10d): an instance of daw.bands, told the
@@ -919,11 +929,78 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
   }
 }
 
-static void build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
+static TARGET target_of(BUILD *b, uint32_t track, uint32_t inst, ZONE z) {
+  return (TARGET){.track = track,
+                  .inst = inst,
+                  .key_lo = z.key_lo,
+                  .key_hi = z.key_hi,
+                  .vel_lo = z.vel_lo,
+                  .vel_hi = z.vel_hi,
+                  .play = z.play,
+                  .rack = z.rack,
+                  .choke = z.choke,
+                  .pad = z.pad,
+                  .from = z.from,
+                  .track_id =
+                      track < b->p->n_tracks ? b->p->tracks[track]->id : 0};
+}
+
+/* what follows a MIDI effect node: every note it gives, the zones still to
+ * come only */
+static ZONE after_node(const DAW_PLAN *pl, ZONE z) {
+  return (ZONE){.key_hi = 127,
+                .vel_hi = 1.0f,
+                .play = -1,
+                .rack = z.rack,
+                .choke = z.choke,
+                .pad = z.pad,
+                .from = (uint32_t)pl->n_nodes};
+}
+
+static int put_target(BUILD *b, TARGET **arr, size_t *n, size_t *cap,
+                      TARGET t) {
+  if (!grow(arr, cap, *n, sizeof(TARGET))) {
+    fail(b, "out of memory");
+    return 0;
+  }
+  (*arr)[(*n)++] = t;
+  return 1;
+}
+
+/* a MIDI Effect Rack (d11b): each chain's MIDI effects after its zones,
+ * what every chain gives -- an empty one what it takes -- into a merge
+ * that what follows the rack hears; a chain not heard (muted, another
+ * soloed, the selector) lets no note on out, its offs still */
+static ZONE build_midi_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
+                            uint32_t track, ZONE z) {
+  DAW_PLAN *pl = b->pl;
+  float none = 0.0f;
+  const DAW_DEVICE m = {
+      .id = MERGE_ID(d->id), .type = &daw_notes_type, .params = &none};
+  const uint32_t merge = instantiate(b, &m);
+  const size_t heard = chains_add(b, d);
+  for (size_t i = 0; i < d->n_chains && !b->failed; i++) {
+    const DAW_CHAIN *c = d->chains[i];
+    TARGET t = target_of(b, track, merge,
+                         build_chain(b, c, buf, track, zone_meet(b, d, z, c)));
+    t.gate = (uint32_t)(heard + i) + 1;
+    put_target(b, &pl->links, &pl->n_links, &pl->cap_links, t);
+  }
+  TARGET t = target_of(b, track, merge, z);
+  t.from = UINT32_MAX; /* only its links reach it */
+  put_target(b, &pl->nodes, &pl->n_nodes, &pl->cap_nodes, t);
+  return after_node(pl, z);
+}
+
+static ZONE build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
                         uint32_t track, ZONE z) {
   for (size_t i = 0; i < c->n_devices && !b->failed; i++) {
     const DAW_DEVICE *d = c->devices[i];
     if (d->bypass) {
+      continue;
+    }
+    if (!strcmp(d->type->id, DAW_MIDI_RACK)) {
+      z = build_midi_rack(b, d, buf, track, z);
       continue;
     }
     if (d->type->role == DAW_ROLE_RACK) {
@@ -932,52 +1009,29 @@ static void build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
     }
     uint32_t inst = instantiate(b, d);
     if (b->failed) {
-      return;
+      return z;
     }
     DAW_PLAN *pl = b->pl;
-    const TARGET t = {.track = track,
-                      .inst = inst,
-                      .key_lo = z.key_lo,
-                      .key_hi = z.key_hi,
-                      .vel_lo = z.vel_lo,
-                      .vel_hi = z.vel_hi,
-                      .play = z.play,
-                      .rack = z.rack,
-                      .choke = z.choke,
-                      .pad = z.pad,
-                      .from = z.from,
-                      .track_id =
-                          track < b->p->n_tracks ? b->p->tracks[track]->id : 0};
+    const TARGET t = target_of(b, track, inst, z);
     if (d->type->role == DAW_ROLE_MIDI) {
       /* a MIDI effect (d11): no op, the stage runs it; what's after it
        * in the chain hears it, through the zones still to come only */
-      if (!grow(&pl->nodes, &pl->cap_nodes, pl->n_nodes, sizeof(TARGET))) {
-        fail(b, "out of memory");
-        return;
+      if (!put_target(b, &pl->nodes, &pl->n_nodes, &pl->cap_nodes, t)) {
+        return z;
       }
-      pl->nodes[pl->n_nodes++] = t;
-      z = (ZONE){.key_hi = 127,
-                 .vel_hi = 1.0f,
-                 .play = -1,
-                 .rack = z.rack,
-                 .choke = z.choke,
-                 .pad = z.pad,
-                 .from = (uint32_t)pl->n_nodes};
+      z = after_node(pl, z);
       continue;
     }
-    if (d->type->role == DAW_ROLE_INSTRUMENT) {
-      if (!grow(&pl->targets, &pl->cap_targets, pl->n_targets,
-                sizeof(TARGET))) {
-        fail(b, "out of memory");
-        return;
-      }
-      pl->targets[pl->n_targets++] = t;
+    if (d->type->role == DAW_ROLE_INSTRUMENT &&
+        !put_target(b, &pl->targets, &pl->n_targets, &pl->cap_targets, t)) {
+      return z;
     }
     emit(b, (OP){.kind = OP_DEVICE,
                  .dst = buf,
                  .inst = inst,
                  .key = key(K_DEVICE, d->id, 0, 0)});
   }
+  return z;
 }
 
 static const ZONE ALL = {0, 127, 0.0f, 1.0f, -1, 0, 0, 0, 0};
@@ -1889,6 +1943,7 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->ramp2);
   free(pl->targets);
   free(pl->nodes);
+  free(pl->links);
   free(pl->node_out);
   free(pl->panic);
   free(pl->bufs);
@@ -2200,14 +2255,20 @@ static void choke(DAW_PLAN *pl, const TARGET *t, uint32_t offset) {
  * instruments -- through their zones */
 static void deliver(DAW_PLAN *pl, size_t track, uint32_t from, uint32_t offset,
                     const DAW_NOTE_EVENT *ev) {
-  for (int node = 1; node >= 0; node--) {
-    const TARGET *list = node ? pl->nodes : pl->targets;
-    const size_t n = node ? pl->n_nodes : pl->n_targets;
+  for (int k = 0; k < 3; k++) {
+    const int node = k < 2; /* the nodes, their links, the instruments */
+    const TARGET *list = k == 0 ? pl->nodes : k == 1 ? pl->links : pl->targets;
+    const size_t n = k == 0   ? pl->n_nodes
+                     : k == 1 ? pl->n_links
+                              : pl->n_targets;
     for (size_t i = 0; i < n; i++) {
       const TARGET *t = &list[i];
       if (t->track != track || t->from != from || ev->pitch < t->key_lo ||
           ev->pitch > t->key_hi) {
         continue;
+      }
+      if (ev->on && t->gate && !pl->chains[t->gate - 1].on) {
+        continue; /* a MIDI rack's chain not heard: no note ons out */
       }
       /* an off goes wherever its key could have gone: the voice knows
        * whether it holds that note */

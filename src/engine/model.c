@@ -470,8 +470,9 @@ DAW_DEVICE *daw_chain_group(DAW_CHAIN *c, size_t at) {
       role == DAW_ROLE_INSTRUMENT ||
       (role == DAW_ROLE_RACK && strcmp(d->type->id, DAW_EFFECT_RACK));
   /* the rack made at the chain's end, then moved into d's place */
-  DAW_DEVICE *rack =
-      daw_chain_add(c, inst ? DAW_INSTRUMENT_RACK : DAW_EFFECT_RACK);
+  DAW_DEVICE *rack = daw_chain_add(c, daw_type_midi(d->type) ? DAW_MIDI_RACK
+                                      : inst ? DAW_INSTRUMENT_RACK
+                                             : DAW_EFFECT_RACK);
   if (!rack) {
     return NULL;
   }

@@ -216,6 +216,21 @@ static const CTUI_HARNESS_STEP midifx_steps[] = {
     /* the wheel on its style: Down */
     K("\x1b[<64;5;25M"), D, BYE};
 
+/* d11b: a MIDI Effect Rack (the picker's eighth), a chain added from its
+ * menu, an Arpeggiator into it (the rack focused, its chain empty) */
+static const CTUI_HARNESS_STEP midirack_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"),
+    K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
+          CTUI_HK_DOWN CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER), D,
+    /* its menu: Add a chain */
+    CLICK(2, 10, 24), D, K("h"), D,
+    /* the selector focused, a: the Arpeggiator into the empty chain */
+    K(CTUI_HK_RIGHT), K("a"),
+    K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP
+          CTUI_HK_UP),
+    D, K(CTUI_HK_ENTER), D, BYE};
+
 /* after a note heard (a preview's 300 ms): its key no longer lit */
 #define DH CTUI_HS_WAIT(400), D
 
@@ -605,7 +620,8 @@ static const struct {
              {"bounce", bounce_steps, 1, 40, 110},
              {"bands", bands_steps, 1, 40, 200},
              {"split", split_steps, 1, 40, 200},
-             {"midifx", midifx_steps, 1, 40, 200}};
+             {"midifx", midifx_steps, 1, 40, 200},
+             {"midirack", midirack_steps, 1, 40, 200}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

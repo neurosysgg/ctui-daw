@@ -619,9 +619,11 @@ void daw_screen_route_next(SCREEN *s, int tap);
 void daw_screen_picker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 /* 'a': the effects; the instruments first on a track without one */
 void daw_screen_open_picker(SCREEN *s);
-/* type after device `after` in its chain (NULL: the track's end); an
- * instrument at the head of the track's (after its MIDI effects), a MIDI
- * effect where daw_screen_midi_place says */
+/* type after device `after` in its chain (NULL: the track's end) -- into
+ * the shown chain of a rack `after` is when it's empty --; an instrument
+ * at the head of the track's (after its MIDI effects), a MIDI effect where
+ * daw_screen_midi_place says; never an audio device into a MIDI Effect
+ * Rack's chain */
 void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
                            int instrument, DAW_DEVICE *after);
 /* where a MIDI effect goes (d11): after f if it's one, else ahead of the

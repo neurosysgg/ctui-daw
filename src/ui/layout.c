@@ -596,12 +596,15 @@ int daw_ui_midi_effects(const DAW_DEVICE_TYPE **out, int cap) {
       out[n++] = daw_device_type_at(i);
     }
   }
+  if (n < cap) {
+    out[n++] = daw_device_type(DAW_MIDI_RACK);
+  }
   return n;
 }
 
 size_t daw_ui_midi_end(const DAW_CHAIN *c) {
   size_t i = 0;
-  while (i < c->n_devices && c->devices[i]->type->role == DAW_ROLE_MIDI) {
+  while (i < c->n_devices && daw_type_midi(c->devices[i]->type)) {
     i++;
   }
   return i;
@@ -616,6 +619,12 @@ int daw_ui_takes_notes(DAW_PROJECT *p, DAW_CHAIN *c) {
   size_t k;
   const DAW_DEVICE *rack = daw_project_chain_rack(p, &c->mixer, &k);
   return rack && k < rack->n_chains && strcmp(rack->type->id, DAW_EFFECT_RACK);
+}
+
+int daw_ui_midi_chain(DAW_PROJECT *p, DAW_CHAIN *c) {
+  size_t k;
+  const DAW_DEVICE *rack = daw_project_chain_rack(p, &c->mixer, &k);
+  return rack && !strcmp(rack->type->id, DAW_MIDI_RACK);
 }
 
 int daw_ui_has_instrument(const DAW_CHAIN *c) {

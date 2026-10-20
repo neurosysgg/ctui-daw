@@ -716,6 +716,103 @@ static void test_plan_rack(void) {
   daw_project_free(p);
 }
 
+/* a MIDI Effect Rack (d11b): a chain transposing, an empty one passing,
+ * their notes merged into the log; a chain muted live (its ons gone, an
+ * off still through), the selector, a zone; grouped from a MIDI effect */
+static void test_midi_rack(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 4 * DAW_PPQN;
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *r = daw_chain_add(&t->chain, DAW_MIDI_RACK);
+  DAW_CHAIN *up = daw_rack_add_chain(r, "up");
+  daw_device_set(daw_chain_add(up, "daw.pitch"), "pitch", 12);
+  daw_rack_add_chain(r, "dry");
+  log_device(&t->chain);
+  char err[128];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  DAW_TEMPO_MAP m;
+  daw_tempo_map_init(&m, daw_tempo_bpm(120000, RATE));
+  DAW_TRANSPORT tr;
+  float buf[256 * 2];
+  int64_t at = 0;
+#define BLOCK()                                                                \
+  do {                                                                         \
+    daw_transport_at(&tr, &m, RATE, at, 1);                                    \
+    daw_plan_process(pl, buf, 256, &tr);                                       \
+    at += 256;                                                                 \
+  } while (0)
+  n_logged = 0;
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 60, 0.5f});
+  BLOCK();
+  int got[8];
+  const int both =
+      ons(logged, n_logged, got, 8) == 2 &&
+      ((got[0] == 72 && got[1] == 60) || (got[0] == 60 && got[1] == 72));
+  DAW_TEST_ASSERT(pl && both,
+                  "a MIDI Effect Rack: the transposing chain's 72 and the "
+                  "empty chain's 60, merged into the instrument");
+  const DAW_PLAN_CHAIN mute = {1.0f, 0.0f, 1, 0};
+  daw_plan_chain(pl, r->id, 0, &mute);
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){0, 60, 0.0f});
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 62, 0.5f});
+  n_logged = 0;
+  BLOCK();
+  int offs72 = 0, on74 = 0, on62 = 0;
+  for (size_t i = 0; i < n_logged; i++) {
+    offs72 += logged[i].ev.on == 0 && logged[i].ev.pitch == 72;
+    on74 += logged[i].ev.on == 1 && logged[i].ev.pitch == 74;
+    on62 += logged[i].ev.on == 1 && logged[i].ev.pitch == 62;
+  }
+  DAW_TEST_ASSERT(offs72 == 1 && on74 == 0 && on62 == 1,
+                  "its first chain muted while it plays: no 74, the held "
+                  "72 still let go");
+  daw_plan_free(pl);
+  /* the selector: chain 1 answers 64..127 only */
+  r->chains[1]->sel_lo = 64;
+  r->params[DAW_RACK_SELECTOR] = 0;
+  r->chains[0]->key_lo = 0;
+  r->chains[0]->key_hi = 59;
+  pl = daw_plan_build(p, NULL, err, sizeof err);
+  n_logged = 0;
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 50, 0.5f});
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 60, 0.5f});
+  BLOCK();
+  const int zoned = ons(logged, n_logged, got, 8) == 1 && got[0] == 62;
+  daw_plan_param(pl, r->id, DAW_RACK_SELECTOR, 100);
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 61, 0.5f});
+  n_logged = 0;
+  BLOCK();
+  const int sel = ons(logged, n_logged, got, 8) == 1 && got[0] == 61;
+  DAW_TEST_ASSERT(zoned && sel,
+                  "the zones: 50 up an octave (chain 1 keys 0..59), 60 "
+                  "nowhere (chain 2 off the selector); the selector at 100: "
+                  "61 through chain 2 alone");
+#undef BLOCK
+  daw_plan_free(pl);
+  daw_tempo_map_fini(&m);
+  daw_chain_insert(&t->chain, 1, "daw.arpeggiator");
+  DAW_DEVICE *g = daw_chain_group(&t->chain, 1);
+  DAW_TEST_ASSERT(g && !strcmp(g->type->id, DAW_MIDI_RACK) &&
+                      g->n_chains == 1 &&
+                      g->chains[0]->devices[0]->type == &daw_arp_type,
+                  "an Arpeggiator grouped (ctrl+G): into a MIDI Effect Rack");
+  daw_chain_remove(&t->chain, 2); /* the log: not a type a project names */
+  char *text = daw_project_text(p, NULL, err, sizeof err);
+  char warn[256];
+  DAW_PROJECT *q = text ? daw_project_parse(text, NULL, 0, err, sizeof err,
+                                            warn, sizeof warn)
+                        : NULL;
+  DAW_TEST_ASSERT(
+      q && q->tracks[0]->chain.n_devices == 2 &&
+          !strcmp(q->tracks[0]->chain.devices[0]->type->id, DAW_MIDI_RACK) &&
+          q->tracks[0]->chain.devices[0]->n_chains == 2 &&
+          q->tracks[0]->chain.devices[0]->chains[0]->key_hi == 59,
+      "saved and read back: the rack, its chains, a zone");
+  free(text);
+  daw_project_free(q);
+  daw_project_free(p);
+}
+
 static void test_plan_gone(void) {
   DAW_PROJECT *p = arp_project();
   char err[128];
@@ -786,6 +883,7 @@ int main(void) {
   test_plan_arp();
   test_plan_rack();
   test_plan_gone();
+  test_midi_rack();
   test_saved();
   return daw_test_summary();
 }

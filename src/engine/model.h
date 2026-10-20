@@ -488,8 +488,9 @@ DAW_DEVICE *daw_chain_insert(DAW_CHAIN *c, size_t at, const char *id);
  * mappings onto it go with daw_project_prune */
 void daw_chain_remove(DAW_CHAIN *c, size_t at);
 /* the device at index at put into a rack of its own (Ableton's ctrl+G:
- * an instrument rack around an instrument or an instrument rack, an
- * effect rack around the rest) in its place, in a chain named after
+ * an instrument rack around an instrument or an instrument rack, a MIDI
+ * Effect Rack around a MIDI effect or one, an effect rack around the
+ * rest) in its place, in a chain named after
  * it; the rack, or NULL out of memory. The device keeps its id (a plan
  * keeps its instance). */
 DAW_DEVICE *daw_chain_group(DAW_CHAIN *c, size_t at);

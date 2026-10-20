@@ -204,7 +204,8 @@ int daw_ui_effects(const DAW_DEVICE_TYPE **out, int cap);
 /* the instruments a track without one can take at its head (the
  * synth, the instrument rack, the drum rack: what needs no file) */
 int daw_ui_instruments(const DAW_DEVICE_TYPE **out, int cap);
-/* the MIDI effects (d11), in the registry's order: how many into out */
+/* the MIDI effects (d11), in the registry's order, then the MIDI Effect
+ * Rack: how many into out */
 int daw_ui_midi_effects(const DAW_DEVICE_TYPE **out, int cap);
 /* where a MIDI effect goes in c: past the ones at its head, before its
  * instrument */
@@ -212,6 +213,8 @@ size_t daw_ui_midi_end(const DAW_CHAIN *c);
 /* whether chain c plays notes: a MIDI track's, an instrument or drum
  * rack's chain (not its returns) -- what MIDI effects can go into */
 int daw_ui_takes_notes(DAW_PROJECT *p, DAW_CHAIN *c);
+/* whether c is a MIDI Effect Rack's chain: MIDI effects only (d11b) */
+int daw_ui_midi_chain(DAW_PROJECT *p, DAW_CHAIN *c);
 /* whether chain c starts with an instrument (or an instrument rack),
  * past its MIDI effects */
 int daw_ui_has_instrument(const DAW_CHAIN *c);

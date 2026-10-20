@@ -751,7 +751,7 @@ DAW_CHAIN *daw_screen_midi_place(SCREEN *s, DAW_TRACK *t, DAW_DEVICE *f,
                                  size_t *at) {
   int owner;
   DAW_CHAIN *c = f ? daw_project_find(s->p, f, at, &owner) : NULL;
-  if (c && f->type->role == DAW_ROLE_MIDI) {
+  if (c && daw_type_midi(f->type)) {
     ++*at;
     return c;
   }
@@ -762,10 +762,22 @@ DAW_CHAIN *daw_screen_midi_place(SCREEN *s, DAW_TRACK *t, DAW_DEVICE *f,
   return c;
 }
 
+/* rack's shown chain when it's empty (where `a` on the rack adds), NULL */
+static DAW_CHAIN *shown_empty(SCREEN *s, const DAW_DEVICE *rack) {
+  if (!rack || rack->type->role != DAW_ROLE_RACK) {
+    return NULL;
+  }
+  const int k = daw_screen_shown_chain(s, rack);
+  DAW_CHAIN *c = k >= 0 && (size_t)k < daw_rack_inner_n(rack)
+                     ? daw_rack_inner(rack, (size_t)k)
+                     : NULL;
+  return c && !c->n_devices ? c : NULL;
+}
+
 void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
                            int instrument, DAW_DEVICE *after) {
   DAW_TRACK *t = daw_screen_track(s);
-  const int midi = type->role == DAW_ROLE_MIDI;
+  const int midi = daw_type_midi(type);
   DAW_DEVICE *f = instrument || midi ? NULL : after;
   DAW_CHAIN *c = t ? &t->chain : NULL;
   /* an instrument after the MIDI effects at the head */
@@ -774,13 +786,25 @@ void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
   if (f) {
     c = daw_project_find(s->p, f, &at, &owner);
     at++;
+    if (c && daw_ui_midi_chain(s->p, c)) { /* MIDI effects only there */
+      c = t ? &t->chain : NULL;
+      at = c ? c->n_devices : 0;
+    }
   }
+  DAW_CHAIN *empty = instrument ? NULL : shown_empty(s, after);
   if (midi) {
     c = daw_screen_midi_place(s, t, after, &at);
+    if (empty && daw_ui_takes_notes(s->p, empty)) {
+      c = empty;
+      at = 0;
+    }
     if (!c) {
       snprintf(s->msg, sizeof s->msg, "MIDI effects go on a MIDI track.");
       return;
     }
+  } else if (empty && !daw_ui_midi_chain(s->p, empty)) {
+    c = empty; /* the rack's shown chain, empty: into it */
+    at = 0;
   }
   char label[96];
   snprintf(label, sizeof label, "Add %s", type->name);

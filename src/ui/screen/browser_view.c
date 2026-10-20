@@ -136,7 +136,7 @@ static void load_preset(SCREEN *s, const char *path) {
     if (d && daw_edit_inserted(s->h, c, at)) {
       daw_edit_remove(s->h, c, at + 1); /* the one it replaces */
     }
-  } else if (t->role == DAW_ROLE_MIDI) { /* d11 */
+  } else if (daw_type_midi(t)) { /* d11 */
     DAW_CHAIN *c = daw_screen_midi_place(s, tr, f, &at);
     d = c ? daw_preset_build(s->p, c, at, text, DAW_SAMPLE_HEAD, err,
                              sizeof err)

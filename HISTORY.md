@@ -4,6 +4,34 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 41 (2026-10-20) [ctui-wm 247]: d11b the MIDI Effect Rack
+
+- **The rack** (`daw.midi_rack`, devices.c; `daw_type_midi` names it
+  and the MIDI effects as what goes ahead of an instrument): the rack's
+  parameters (selector, macros) as the others'; ctrl+G on a MIDI effect
+  makes one.
+- **The plan**: build_chain returns the zone at its end. A MIDI rack's
+  chains build after their zones; each chain's end is a *link* (TARGET's
+  shape, a list of its own beside the nodes) into a merge -- a
+  pass-through node (midifx.c's hidden `daw.notes`, id the rack's with
+  bit 30, kept plan to plan) appended after the chains' nodes, so the
+  stage runs it once they're done; what follows the rack hears the
+  merge. An empty chain's link is its zone: it passes what it takes. A
+  link carries its chain's CHAIN_HEARD: a chain muted, another soloed or
+  off the selector lets no note on out (live, as the audio racks'
+  gains), its offs still.
+- **The screen**: the picker's MIDI effects end with the rack; a MIDI
+  effect after a focused MIDI rack, the rack's chains MIDI effects only
+  (an audio device picked there goes to the track's end). With a rack
+  focused and its shown chain empty, `a` adds into that chain -- any
+  rack: until now an added chain couldn't be filled on the screen.
+- **Tests**: midifx_test's rack (both chains merged, a chain muted
+  live with a note held, a zone, the selector, grouped from an
+  Arpeggiator, saved and read back); ui_test's MIDI rack placement.
+  Screens: `midirack` new (the rack, a chain from its menu, an
+  Arpeggiator into it).
+- The user tried it and confirmed: committed. d11 whole.
+
 ## Session 40 (2026-10-20) [ctui-wm 247]: d11a MIDI effects
 
 - **The calls** (ctui-wm's notes/daw.md "d11: the calls"): all seven of

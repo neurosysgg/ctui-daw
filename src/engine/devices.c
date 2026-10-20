@@ -526,17 +526,44 @@ static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
                                             .n_params = N(EFFECT_RACK_PARAMS),
                                             .params = EFFECT_RACK_PARAMS};
 
+static const DAW_DEVICE_TYPE MIDI_RACK = {.id = DAW_MIDI_RACK,
+                                          .name = "MIDI Effect Rack",
+                                          .role = DAW_ROLE_RACK,
+                                          .n_params = N(RACK_PARAMS),
+                                          .params = RACK_PARAMS};
+
 static const DAW_DEVICE_TYPE *const TYPES[] = {
-    &VOICE_TYPE,          &GAIN_TYPE,          &SVF_TYPE,
-    &DELAY_TYPE,          &CLIP_TYPE,          &daw_synth_type,
-    &daw_fm_type,         &daw_sampler_type,   &daw_eq8_type,
-    &daw_compressor_type, &daw_gate_type,      &daw_limiter_type,
-    &daw_delay_type,      &daw_chorus_type,    &daw_saturator_type,
-    &daw_reverb_type,     &daw_disperser_type, &daw_multiband_type,
-    &daw_arp_type,        &daw_chord_type,     &daw_note_length_type,
-    &daw_pitch_type,      &daw_random_type,    &daw_scale_fx_type,
-    &daw_velocity_type,   &INSTRUMENT_RACK,    &DRUM_RACK,
-    &EFFECT_RACK,         &daw_missing_type,   &daw_missing_instrument_type,
+    &VOICE_TYPE,
+    &GAIN_TYPE,
+    &SVF_TYPE,
+    &DELAY_TYPE,
+    &CLIP_TYPE,
+    &daw_synth_type,
+    &daw_fm_type,
+    &daw_sampler_type,
+    &daw_eq8_type,
+    &daw_compressor_type,
+    &daw_gate_type,
+    &daw_limiter_type,
+    &daw_delay_type,
+    &daw_chorus_type,
+    &daw_saturator_type,
+    &daw_reverb_type,
+    &daw_disperser_type,
+    &daw_multiband_type,
+    &daw_arp_type,
+    &daw_chord_type,
+    &daw_note_length_type,
+    &daw_pitch_type,
+    &daw_random_type,
+    &daw_scale_fx_type,
+    &daw_velocity_type,
+    &INSTRUMENT_RACK,
+    &DRUM_RACK,
+    &EFFECT_RACK,
+    &MIDI_RACK,
+    &daw_missing_type,
+    &daw_missing_instrument_type,
 };
 
 /* the run-time types, the UI side's */
@@ -613,6 +640,10 @@ const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *t, uint32_t *n) {
   }
   *n = t->role != DAW_ROLE_RACK && t->role != DAW_ROLE_MIDI;
   return &MAIN_BUS;
+}
+
+int daw_type_midi(const DAW_DEVICE_TYPE *t) {
+  return t->role == DAW_ROLE_MIDI || t == &MIDI_RACK;
 }
 
 const DAW_DEVICE_TYPE *daw_device_type_at(size_t i) {

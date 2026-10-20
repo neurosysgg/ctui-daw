@@ -363,6 +363,13 @@ const DAW_DEVICE_TYPE *daw_device_runtime_at(size_t i);
 #define DAW_INSTRUMENT_RACK "daw.instrument_rack"
 #define DAW_EFFECT_RACK "daw.effect_rack"
 #define DAW_DRUM_RACK "daw.drum_rack"
+/* a MIDI Effect Rack (d11b): its chains' MIDI effects in parallel, what
+ * each gives merged into what follows it (an empty chain passes what it
+ * takes) */
+#define DAW_MIDI_RACK "daw.midi_rack"
+/* whether t goes ahead of an instrument: a MIDI effect, a MIDI Effect
+ * Rack (devices.c) */
+int daw_type_midi(const DAW_DEVICE_TYPE *t);
 /* a rack's parameter 0: the chain selector (0..127) its chains' zones
  * answer */
 #define DAW_RACK_SELECTOR 0

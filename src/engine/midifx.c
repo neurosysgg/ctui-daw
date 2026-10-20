@@ -902,3 +902,35 @@ const DAW_DEVICE_TYPE daw_velocity_type = {
     .groups = VE_GROUPS,
     .n_groups = N(VE_GROUPS),
 };
+
+/* --- daw.notes: the plan's merge ------------------------------------------ */
+
+static size_t notes_size(const DAW_SETUP *s) {
+  (void)s;
+  return 1;
+}
+
+static void notes_init(void *st, const DAW_SETUP *s, const void *data) {
+  (void)st, (void)s, (void)data;
+}
+
+static void notes_set(void *st, uint32_t i, float x) {
+  (void)st, (void)i, (void)x;
+}
+
+static void notes_process(void *st, const DAW_PROCESS *p) {
+  (void)st;
+  for (uint32_t i = 0; i < p->n_notes; i++) {
+    daw_notes_put(p->notes_out, p->notes[i].offset, p->notes[i].ev);
+  }
+}
+
+const DAW_DEVICE_TYPE daw_notes_type = {
+    .id = "daw.notes",
+    .name = "Notes",
+    .role = DAW_ROLE_MIDI,
+    .size = notes_size,
+    .init = notes_init,
+    .set_param = notes_set,
+    .process = notes_process,
+};

@@ -259,7 +259,10 @@ or offline, and a command line:
   (drive, compand, ranges, clip / gate / fixed). They go ahead of a MIDI
   track's instrument (and a rack chain's, its zones first); the plan
   runs them first each block, their notes on to what follows at their
-  frames. A note's off follows its on whatever moved in between.
+  frames. A note's off follows its on whatever moved in between. A MIDI
+  Effect Rack runs chains of them side by side (zones, the selector,
+  macros, mute and solo), every chain's notes merged into what follows;
+  an empty chain passes what it takes.
 - **Sidechains**: devices declare buses (VST3's main / aux, device.h);
   the compressor's and the gate's aux input takes another track's audio,
   after its devices (heard or not: a muted ghost kick keys) or after its

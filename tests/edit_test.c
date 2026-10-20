@@ -282,6 +282,35 @@ static void test_structure(void) {
   daw_project_free(c.p);
 }
 
+/* d10d: an effect rack's split set, a chain taken out, each undone */
+static void test_split(void) {
+  CHECK c = {project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_TRACK *a = c.p->tracks[0];
+  DAW_DEVICE *rack = daw_chain_add(&a->chain, DAW_EFFECT_RACK);
+  daw_chain_add(daw_rack_add_chain(rack, "one"), "daw.chorus");
+  daw_rack_add_chain(rack, "two");
+
+  start(&c);
+  daw_edit_begin(c.h, "Split mid / side", 0);
+  daw_edit_touch(c.h, &rack->split, sizeof rack->split);
+  rack->split = DAW_RACK_MID_SIDE;
+  daw_edit_end(c.h);
+  check(&c, "a rack split");
+
+  start(&c);
+  daw_edit_begin(c.h, "Delete a chain", 0);
+  const int took = daw_edit_chain_remove(c.h, rack, 0);
+  daw_edit_end(c.h);
+  DAW_TEST_ASSERT(took && rack->n_chains == 1 &&
+                      !strcmp(rack->chains[0]->name, "two") &&
+                      !daw_edit_chain_remove(c.h, rack, 1),
+                  "a chain taken out (none past them)");
+  check(&c, "a chain taken out, then back with its devices");
+  daw_history_free(c.h);
+  daw_project_free(c.p);
+}
+
 static void test_history(void) {
   DAW_PROJECT *p = project();
   DAW_HISTORY *h = daw_history_new(p, 3);
@@ -339,6 +368,7 @@ static void test_history(void) {
 int main(void) {
   test_data();
   test_structure();
+  test_split();
   test_history();
   return daw_test_summary();
 }

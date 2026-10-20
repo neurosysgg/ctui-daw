@@ -89,7 +89,7 @@ void daw_control_move(DAW_PROJECT *p, DAW_DEVICE *d, uint32_t index, float v,
     const DAW_MACRO_MAP mp = d->maps[m];
     DAW_DEVICE *to = mp.device == d->id ? d : daw_project_device(p, mp.device);
     if (mp.macro != macro || !to || mp.param >= to->type->n_params ||
-        (to == d && mp.param != DAW_RACK_SELECTOR)) {
+        (to == d && !daw_rack_own(mp.param))) {
       continue;
     }
     daw_control_move(
@@ -166,7 +166,7 @@ static int automatable(const DAW_DEVICE *d, uint32_t param) {
 
 DAW_MACRO_MAP *daw_macro_map(DAW_PROJECT *p, DAW_DEVICE *rack, uint32_t macro,
                              const DAW_DEVICE *target, uint32_t param) {
-  const int own = target == rack && param == DAW_RACK_SELECTOR;
+  const int own = target == rack && daw_rack_own(param);
   if (rack->type->role != DAW_ROLE_RACK || macro >= DAW_MACROS ||
       !automatable(target, param) ||
       (!own && !daw_rack_holds(rack, target->id))) {

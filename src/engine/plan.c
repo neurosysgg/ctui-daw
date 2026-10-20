@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "automation.h"
+#include "bands.h"
 #include "clips.h"
 #include "control.h"
 #include "gain.h"
@@ -23,6 +24,8 @@ typedef enum {
   OP_AUDIO,  /* dst = audio[inst]'s clips (clips.h) */
   OP_STEM,   /* stems[inst] += src * (gl, gr), when a stem's wanted (d5d) */
   OP_DELAY,  /* dst delayed through delays[inst] (d9b) */
+  OP_SPLIT,  /* dst = part `part` of src by `split` (d10d): a band (inst
+              * the bands' instance, run at part 0), mid, side, left, right */
 } OP_KIND;
 
 /* OP_MIX's, OP_SCALE's and OP_METER's gains: (gl, gr), or a fader's
@@ -38,7 +41,13 @@ typedef struct {
    * buffers are found again by it; OP_STEM's delay (1 + its index) */
   uint64_t key;
   uint32_t delay;
+  uint8_t split, part; /* OP_SPLIT's: DAW_RACK_SPLIT_MODE, the chain's */
 } OP;
+
+/* an effect rack's band split's instance (bands.h): its id the rack's
+ * with the top bit set, so the same rack finds it again plan to plan,
+ * never a device's */
+#define BANDS_ID(rack) ((rack) | 0x80000000u)
 
 /* Delay compensation (d9b): a delay line in a buffer's way, n frames,
  * its state (where it is, the frames in it) handed from plan to plan as
@@ -219,7 +228,7 @@ typedef struct {
 typedef struct {
   uint32_t id;
   const DAW_DEVICE_TYPE *type;
-  float live[DAW_RACK_MACRO(DAW_MACROS)];
+  float live[DAW_RACK_PARAMS];
   uint32_t map0, n_maps;
 } RACK;
 
@@ -770,15 +779,68 @@ static ZONE zone_meet(BUILD *b, const DAW_DEVICE *rack, ZONE z,
 static void build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
                         uint32_t track, ZONE z);
 
+/* an effect rack's band split (d10d): an instance of daw.bands, told the
+ * rack's split points and how many bands */
+static uint32_t bands_of(BUILD *b, const DAW_DEVICE *rack, size_t parts) {
+  float v[DAW_BANDS_N + 1];
+  for (uint32_t k = 0; k < DAW_BANDS_N; k++) {
+    v[k] = rack->params[DAW_RACK_SPLIT(k)];
+  }
+  v[DAW_BANDS_N] = (float)parts;
+  const DAW_DEVICE d = {
+      .id = BANDS_ID(rack->id), .type = &daw_bands_type, .params = v};
+  return instantiate(b, &d);
+}
+
+/* chain i's part of an effect rack's split into cb, from in (a copy of
+ * what came in) */
+static void split_in(BUILD *b, const DAW_DEVICE *d, size_t i, size_t parts,
+                     uint32_t bands, uint32_t cb, uint32_t in) {
+  const int mode = parts > 1 ? d->split : DAW_RACK_WHOLE;
+  if (mode == DAW_RACK_WHOLE) {
+    emit(b, (OP){.kind = OP_COPY, .dst = cb, .src = in});
+  } else if (i >= parts) {
+    emit(b, (OP){.kind = OP_CLEAR, .dst = cb}); /* no part of it */
+  } else {
+    emit(b, (OP){.kind = OP_SPLIT,
+                 .dst = cb,
+                 .src = in,
+                 .inst = bands,
+                 .split = (uint8_t)mode,
+                 .part = (uint8_t)i});
+  }
+}
+
+/* what chain i of a mid / side or left / right split gives back, as its
+ * part: the side's right turned over, a side's own channel alone */
+static void split_out(BUILD *b, const DAW_DEVICE *d, size_t i, size_t parts,
+                      uint32_t cb) {
+  if (parts < 2 || i >= parts) {
+    return;
+  }
+  if (d->split == DAW_RACK_MID_SIDE && i == 1) {
+    emit(b, (OP){.kind = OP_SCALE, .dst = cb, .gl = 1.0f, .gr = -1.0f});
+  } else if (d->split == DAW_RACK_LEFT_RIGHT) {
+    emit(b, (OP){.kind = OP_SCALE,
+                 .dst = cb,
+                 .gl = i == 0 ? 1.0f : 0.0f,
+                 .gr = i == 0 ? 0.0f : 1.0f});
+  }
+}
+
 static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
                        uint32_t track, ZONE z) {
   const int instrument = strcmp(d->type->id, DAW_INSTRUMENT_RACK) == 0 ||
                          strcmp(d->type->id, DAW_DRUM_RACK) == 0;
   /* an effect rack's chains each take a copy of what came in */
-  uint32_t in = 0;
+  uint32_t in = 0, bands = 0;
+  const size_t parts = instrument ? 0 : daw_rack_parts(d);
   if (!instrument) {
     in = buf_take(b);
     emit(b, (OP){.kind = OP_COPY, .dst = in, .src = buf});
+    if (d->split == DAW_RACK_BANDS && parts > 1) {
+      bands = bands_of(b, d, parts);
+    }
   }
   emit(b, (OP){.kind = OP_CLEAR, .dst = buf});
   /* its returns' inputs (a drum rack's, d5b), its chains' sends summed */
@@ -798,9 +860,12 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
     if (instrument) {
       emit(b, (OP){.kind = OP_CLEAR, .dst = cb});
     } else {
-      emit(b, (OP){.kind = OP_COPY, .dst = cb, .src = in});
+      split_in(b, d, i, parts, bands, cb, in);
     }
     build_chain(b, c, cb, track, zone_meet(b, d, z, c));
+    if (!instrument) {
+      split_out(b, d, i, parts, cb);
+    }
     const uint32_t fader = chain_gain(b, d, i, 0, 0, on);
     for (size_t k = 0; k < n_ret; k++) {
       const int pre = d->returns[k]->pre;
@@ -1269,6 +1334,7 @@ static void compensate(BUILD *b) {
       early[o.dst] = 0;
       break;
     case OP_COPY:
+    case OP_SPLIT:
       lat[o.dst] = lat[o.src];
       early[o.dst] = early[o.src];
       break;
@@ -1432,9 +1498,9 @@ static int racks_in(const DAW_CHAIN *c, RACK_AT **out, size_t *n, size_t *cap) {
       ra->r.id = d->id;
       ra->r.type = d->type;
       ra->d = d;
-      const uint32_t np = d->type->n_params < DAW_RACK_MACRO(DAW_MACROS)
+      const uint32_t np = d->type->n_params < DAW_RACK_PARAMS
                               ? d->type->n_params
-                              : DAW_RACK_MACRO(DAW_MACROS);
+                              : DAW_RACK_PARAMS;
       memcpy(ra->r.live, d->params, np * sizeof(float));
     }
     for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
@@ -1471,7 +1537,7 @@ static int target(const DAW_PLAN *pl, uint32_t id, uint32_t param, uint32_t *at,
     return 1;
   }
   RACK *r = find_rack(pl, id);
-  if (r && param < r->type->n_params && param < DAW_RACK_MACRO(DAW_MACROS)) {
+  if (r && param < r->type->n_params && param < DAW_RACK_PARAMS) {
     *at = (uint32_t)(r - pl->racks);
     *to_rack = 1;
     *info = &r->type->params[param];
@@ -1809,6 +1875,13 @@ static void rack_move(DAW_PLAN *pl, uint32_t rack, uint32_t index, float v) {
     r->live[w.index] = w.v;
     if (w.index < DAW_RACK_MACRO(0)) {
       chains_heard(pl, r->id, w.v); /* the selector (d9a) */
+      continue;
+    }
+    if (w.index >= DAW_RACK_SPLIT(0)) { /* a split point: its bands' */
+      INST *in = find(pl, BANDS_ID(r->id));
+      if (in) {
+        queue_param(pl, in, w.index - DAW_RACK_SPLIT(0), w.v);
+      }
       continue;
     }
     const uint32_t macro = w.index - DAW_RACK_MACRO(0);
@@ -2240,6 +2313,62 @@ int64_t daw_plan_track_latency(const DAW_PLAN *pl, uint32_t track_id) {
 
 size_t daw_plan_delays(const DAW_PLAN *pl) { return pl->n_delays; }
 
+/* an instance's process over io, its buses' buffers put in */
+static void run(DAW_PLAN *pl, INST *in, float *io, uint32_t frames,
+                const DAW_TRANSPORT *transport) {
+  const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
+  for (uint32_t k = 0; k < in->n_in; k++) {
+    const uint32_t b = in->in_buf[k];
+    in->in[k].data = b == BUF_MAIN ? io : pl->bufs + b * stride;
+  }
+  for (uint32_t k = 0; k < in->n_out; k++) {
+    in->out[k].data = k == 0 ? io : pl->bufs + pl->discard * stride;
+  }
+  const DAW_PROCESS pr = {io,         frames,       in->notes, in->n_notes,
+                          in->params, in->n_params, transport, in->in,
+                          in->n_in,   in->out,      in->n_out};
+  in->type->process(in->st, &pr);
+  in->n_notes = in->n_params = 0;
+  /* its latency moved (a lookahead switched, a plugin's restart): the UI
+   * builds the plan again (d9c) */
+  if (in->type->latency) {
+    const uint32_t l = in->type->latency(in->st);
+    if (l != atomic_load_explicit(&in->now, memory_order_relaxed)) {
+      atomic_store_explicit(&in->now, l, memory_order_relaxed);
+      atomic_store_explicit(&pl->moved, 1, memory_order_relaxed);
+    }
+  }
+}
+
+/* an effect rack's chain's part of its input (d10d): a band (the split
+ * run once, at the first), the mid or the side in both channels, the
+ * left or the right in both */
+static void split(DAW_PLAN *pl, const OP *op, float *dst, const float *src,
+                  uint32_t frames, const DAW_TRANSPORT *transport) {
+  const size_t n = (size_t)frames * 2;
+  switch (op->split) {
+  case DAW_RACK_BANDS: {
+    INST *in = &pl->inst[op->inst];
+    if (op->part == 0) { /* daw.bands reads io, leaving it */
+      run(pl, in, (float *)src, frames, transport);
+    }
+    memcpy(dst, daw_bands_out(in->st, op->part), n * sizeof(float));
+    break;
+  }
+  case DAW_RACK_MID_SIDE:
+    for (size_t k = 0; k < n; k += 2) {
+      const float l = src[k], r = src[k + 1];
+      dst[k] = dst[k + 1] = 0.5f * (op->part ? l - r : l + r);
+    }
+    break;
+  default: /* DAW_RACK_LEFT_RIGHT */
+    for (size_t k = 0; k < n; k += 2) {
+      dst[k] = dst[k + 1] = src[k + op->part];
+    }
+    break;
+  }
+}
+
 void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
                       const DAW_TRANSPORT *transport) {
   const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
@@ -2270,31 +2399,12 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
     case OP_COPY:
       memcpy(dst, src, n * sizeof(float));
       break;
-    case OP_DEVICE: {
-      INST *in = &pl->inst[op->inst];
-      for (uint32_t k = 0; k < in->n_in; k++) {
-        const uint32_t b = in->in_buf[k];
-        in->in[k].data = b == BUF_MAIN ? dst : pl->bufs + b * stride;
-      }
-      for (uint32_t k = 0; k < in->n_out; k++) {
-        in->out[k].data = k == 0 ? dst : pl->bufs + pl->discard * stride;
-      }
-      const DAW_PROCESS pr = {dst,        frames,       in->notes, in->n_notes,
-                              in->params, in->n_params, transport, in->in,
-                              in->n_in,   in->out,      in->n_out};
-      in->type->process(in->st, &pr);
-      in->n_notes = in->n_params = 0;
-      /* its latency moved (a lookahead switched, a plugin's restart):
-       * the UI builds the plan again (d9c) */
-      if (in->type->latency) {
-        const uint32_t l = in->type->latency(in->st);
-        if (l != atomic_load_explicit(&in->now, memory_order_relaxed)) {
-          atomic_store_explicit(&in->now, l, memory_order_relaxed);
-          atomic_store_explicit(&pl->moved, 1, memory_order_relaxed);
-        }
-      }
+    case OP_DEVICE:
+      run(pl, &pl->inst[op->inst], dst, frames, transport);
       break;
-    }
+    case OP_SPLIT:
+      split(pl, op, dst, src, frames, transport);
+      break;
     case OP_MIX:
       if (!ramp && gl == 0.0f && gr == 0.0f) {
         break; /* a send off, a track not heard (d9a): nothing to add */

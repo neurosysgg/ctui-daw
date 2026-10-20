@@ -4,6 +4,44 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 39 (2026-10-20) [ctui-wm 246]: d10d an effect rack's split
+
+- **The calls** (ctui-wm's notes/daw.md "d10d: the calls"): the split on
+  our racks, not a device; bands up to five, mid / side, left / right;
+  modulators later.
+- **The model**: a device's `split` (model.h's DAW_RACK_SPLIT_MODE; an
+  undo step, saved as `"split": "bands" | "mid_side" | "left_right"`,
+  absent whole); `daw_rack_parts` (the chains it feeds: all whole, five
+  bands at most, two mid / side and left / right; an effect rack's only).
+  The Audio Effect Rack's parameters gain four split points after the
+  macros (DAW_RACK_SPLIT(k), ids 10-13, 120 Hz / 2.5k / 6k / 12k,
+  automatable); a rack's own macros may move them (`daw_rack_own`).
+- **The plan**: OP_SPLIT -- a band from `daw.bands` (`bands.c`: c-µdsp's
+  crossover into buffers of its own, the split points gliding, held
+  ascending; an instance per rack, id the rack's with the top bit, kept
+  from plan to plan), run at the first band and copied out at each; mid
+  / side and left / right per frame, each part in both channels. On the
+  way out an OP_SCALE: the side's right turned over, left / right's own
+  channel alone. The chains past the parts get silence. A split point
+  moved live forwards from the rack to its bands (rack_move). OP_DEVICE's
+  run factored out (`run`).
+- **The screen**: a rack's menu gains Add a chain / Delete the shown
+  chain (none for a drum rack: its pads) and, an effect rack's, Split
+  (Whole, Bands, Mid / Side, Left / Right; checked), which adds chains up
+  to its parts (three bands, two), named Band n / Mid, Side / Left,
+  Right; the split knobs shown only between bands; the chains past the
+  parts dim, the split named at the list's foot (◧). `daw_edit_chain_remove`.
+- **Tests**: split_test (mid / side back within 3e-8, a part muted the
+  other alone; left / right the same bits, a saturator on the left
+  leaving the right; the parts; three and five bands flat, the middle
+  muted -32 dB at 1k, split 2 moved; a split point moved live under
+  rt_guard; the bands kept on a rebuild; saved and read); edit_test's
+  split and a chain removed; ui_test's split knobs. Screens: `split` new,
+  the rest the same. SAN, TSAN, clang clean. The user tried it and
+  confirmed: committed.
+- **Left**: the split points as knobs only -- no spectrum to drag them
+  on yet; the chain names stay as made when the split changes.
+
 ## Session 38 (2026-10-20) [ctui-wm 246]: d10b the Disperser, d10c Multiband Dynamics
 
 - **c-µdsp** (aa11832, vendored): `xover.c` (a Linkwitz-Riley

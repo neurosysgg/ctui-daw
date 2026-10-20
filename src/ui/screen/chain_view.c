@@ -258,10 +258,23 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
 }
 
 static void rack_list(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
+  /* an effect rack's split (d10d): the chains past its parts dim, the
+   * split named at the list's foot */
+  static const char *const SPLITS[] = {NULL, "Bands", "Mid / Side",
+                                       "Left / Right"};
+  const size_t parts = daw_rack_parts(p->dev);
+  const int effect = !strcmp(p->dev->type->id, DAW_EFFECT_RACK);
+  const int foot = p->row + p->h - 2;
+  if (effect && p->dev->split > 0 && p->dev->split <= DAW_RACK_LEFT_RIGHT &&
+      foot > p->row + (int)p->dev->n_chains) {
+    char what[32];
+    snprintf(what, sizeof what, " ◧ %s", SPLITS[p->dev->split]);
+    area_text(s, c, foot, p->col + 1, what, DAW_UI_LIST_W, &s->dim, 0);
+  }
   for (size_t k = 0; k < p->dev->n_chains; k++) {
     const DAW_CHAIN *ch = p->dev->chains[k];
     int row = p->row + 1 + (int)k, col = p->col + 1, sel = (int)k == p->chain;
-    const CTUI_CELL *st = sel ? &s->sel : &s->text;
+    const CTUI_CELL *st = sel ? &s->sel : (k >= parts ? &s->dim : &s->text);
     if (sel) {
       for (int x = 0; x < DAW_UI_LIST_W; x++) {
         area_put(s, c, row, col + x, " ", st);
@@ -790,6 +803,83 @@ void daw_screen_fold(SCREEN *s, DAW_DEVICE *d, int group) {
   s->focus_dev = d->folded ? 0 : d->id;
 }
 
+/* a new chain's name: its part of the rack's split, else Chain n */
+static void part_name(const DAW_DEVICE *rack, size_t k, char *buf, size_t n) {
+  static const char *const PARTS[][2] = {
+      [DAW_RACK_MID_SIDE] = {"Mid", "Side"},
+      [DAW_RACK_LEFT_RIGHT] = {"Left", "Right"}};
+  const int effect = !strcmp(rack->type->id, DAW_EFFECT_RACK);
+  if (effect && rack->split == DAW_RACK_BANDS && k < DAW_RACK_BANDS_MAX) {
+    snprintf(buf, n, "Band %zu", k + 1);
+  } else if (effect && rack->split > DAW_RACK_BANDS && k < 2) {
+    snprintf(buf, n, "%s", PARTS[rack->split][k]);
+  } else {
+    snprintf(buf, n, "Chain %zu", k + 1);
+  }
+}
+
+static int add_chain(SCREEN *s, DAW_DEVICE *rack) {
+  char name[32];
+  part_name(rack, rack->n_chains, name, sizeof name);
+  return daw_rack_add_chain(rack, name) &&
+         daw_edit_chain_added(s->h, rack, rack->n_chains - 1);
+}
+
+void daw_screen_chain_add(SCREEN *s, DAW_DEVICE *rack) {
+  daw_screen_edit(s, "Add a chain");
+  const int ok = add_chain(s, rack);
+  daw_screen_done(s);
+  if (!ok) {
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  daw_screen_show_chain(s, rack, (int)rack->n_chains - 1);
+  daw_screen_reinstall(s);
+}
+
+void daw_screen_chain_remove(SCREEN *s, DAW_DEVICE *rack) {
+  const int k = daw_screen_shown_chain(s, rack);
+  if (k < 0 || k >= (int)rack->n_chains || rack->n_chains < 2) {
+    snprintf(s->msg, sizeof s->msg, "A rack keeps one chain at least.");
+    return;
+  }
+  daw_screen_edit(s, "Delete a chain");
+  daw_edit_chain_remove(s->h, rack, (size_t)k);
+  daw_screen_done(s);
+  daw_screen_show_chain(s, rack, k > 0 ? k - 1 : 0);
+  daw_screen_reinstall(s);
+}
+
+void daw_screen_split(SCREEN *s, DAW_DEVICE *rack, int mode) {
+  static const char *const LABELS[] = {
+      "No split", "Split into bands", "Split mid / side", "Split left / right"};
+  static const size_t WANT[] = {0, 3, 2, 2};
+  if (mode < 0 || mode > DAW_RACK_LEFT_RIGHT || mode == rack->split) {
+    return;
+  }
+  daw_screen_edit(s, LABELS[mode]);
+  daw_edit_touch(s->h, &rack->split, sizeof rack->split);
+  rack->split = mode;
+  while (rack->n_chains < WANT[mode] && add_chain(s, rack)) {
+  }
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+}
+
+/* an effect rack's splits as a submenu (checked: its own); how many */
+static int split_items(const DAW_DEVICE *d, CTUI_POPMENU_ITEM *sub) {
+  static const char *const NAMES[] = {"&Whole (no split)", "&Bands",
+                                      "&Mid / Side", "&Left / Right"};
+  for (int k = 0; k <= DAW_RACK_LEFT_RIGHT; k++) {
+    sub[k] =
+        (CTUI_POPMENU_ITEM){.label = NAMES[k],
+                            .act = DAW_SCREEN_ACT_DEV,
+                            .arg = DAW_SCREEN_DEV_SPLIT + k,
+                            .flags = d->split == k ? CTUI_POPMENU_CHECKED : 0};
+  }
+  return DAW_RACK_LEFT_RIGHT + 1;
+}
+
 void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
   s->n_menu_text = 0;
   s->mfor.dev = dev;
@@ -831,6 +921,23 @@ void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
     if (k && !dev->folded) {
       it[n++] = (CTUI_POPMENU_ITEM){
           .label = "Fold &sections", .sub = s->menu_sub[2], .sub_count = k};
+    }
+    if (dev->type->role == DAW_ROLE_RACK &&
+        strcmp(dev->type->id, DAW_DRUM_RACK) != 0) {
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "Add a c&hain",
+                                    .act = DAW_SCREEN_ACT_DEV,
+                                    .arg = DAW_SCREEN_DEV_CHAIN_ADD};
+      if (dev->n_chains > 1) {
+        it[n++] = (CTUI_POPMENU_ITEM){.label = "Delete the shown chai&n",
+                                      .act = DAW_SCREEN_ACT_DEV,
+                                      .arg = DAW_SCREEN_DEV_CHAIN_REMOVE};
+      }
+    }
+    if (!strcmp(dev->type->id, DAW_EFFECT_RACK)) {
+      it[n++] =
+          (CTUI_POPMENU_ITEM){.label = "Spli&t",
+                              .sub = s->menu_sub[4],
+                              .sub_count = split_items(dev, s->menu_sub[4])};
     }
     it[n++] = (CTUI_POPMENU_ITEM){.label = "&Group into a rack",
                                   .keys = "g",
@@ -957,8 +1064,20 @@ void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act) {
       daw_screen_fold(s, dev, -1);
     }
     return;
+  case DAW_SCREEN_DEV_CHAIN_ADD:
+    if (dev) {
+      daw_screen_chain_add(s, dev);
+    }
+    return;
+  case DAW_SCREEN_DEV_CHAIN_REMOVE:
+    if (dev) {
+      daw_screen_chain_remove(s, dev);
+    }
+    return;
   default:
-    if (dev && act >= DAW_SCREEN_DEV_SECTION) {
+    if (dev && act >= DAW_SCREEN_DEV_SPLIT) {
+      daw_screen_split(s, dev, act - DAW_SCREEN_DEV_SPLIT);
+    } else if (dev && act >= DAW_SCREEN_DEV_SECTION) {
       daw_screen_fold(s, dev, act - DAW_SCREEN_DEV_SECTION);
     }
     return;

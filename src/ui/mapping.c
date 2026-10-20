@@ -26,7 +26,7 @@ static DAW_DEVICE *rack_of(DAW_CHAIN *c, uint32_t id, DAW_DEVICE *around,
 }
 
 DAW_DEVICE *daw_ui_map_rack(DAW_PROJECT *p, DAW_DEVICE *d, uint32_t param) {
-  if (d->type->role == DAW_ROLE_RACK && param == DAW_RACK_SELECTOR) {
+  if (d->type->role == DAW_ROLE_RACK && daw_rack_own(param)) {
     return d;
   }
   int found = 0;

@@ -223,6 +223,31 @@ typedef struct {
 /* rack parameter index of macro k (0 .. DAW_MACROS - 1) */
 #define DAW_RACK_MACRO(k) (1u + (uint32_t)(k))
 
+/* An effect rack's split (d10d, Kilohearts' Multipass): what each of its
+ * chains takes of the rack's input. Whole: all of it (Ableton's racks);
+ * bands: chain k band k of a Linkwitz-Riley crossover (c-µdsp's xover.h,
+ * flat in level), as many bands as chains up to DAW_RACK_BANDS, split at
+ * the rack's parameters DAW_RACK_SPLIT(0 ..), automatable; mid / side:
+ * chain 0 the mid in both channels, chain 1 the side, decoded back as
+ * they come out (mid + side left, mid - side right); left / right: chain
+ * 0 the left in both channels, chain 1 the right, each giving back its
+ * own channel. The chains past those get nothing. */
+typedef enum {
+  DAW_RACK_WHOLE,
+  DAW_RACK_BANDS,
+  DAW_RACK_MID_SIDE,
+  DAW_RACK_LEFT_RIGHT,
+} DAW_RACK_SPLIT_MODE;
+#define DAW_RACK_BANDS_MAX 5
+/* an effect rack's parameter index of split point k (0 .. MAX - 2) */
+#define DAW_RACK_SPLIT(k) (DAW_RACK_MACRO(DAW_MACROS) + (uint32_t)(k))
+#define DAW_RACK_PARAMS DAW_RACK_SPLIT(DAW_RACK_BANDS_MAX - 1)
+/* a rack's own parameters its own macros may move: the selector, the
+ * split points */
+static inline int daw_rack_own(uint32_t param) {
+  return param == DAW_RACK_SELECTOR || param >= DAW_RACK_SPLIT(0);
+}
+
 typedef struct {
   uint32_t macro;  /* 0 .. DAW_MACROS - 1 */
   uint32_t device; /* the target's id, somewhere inside the rack */
@@ -259,6 +284,8 @@ typedef struct {
    * not an undo step */
   int folded;
   uint32_t folded_groups;
+  /* an effect rack's split (DAW_RACK_SPLIT_MODE; an undo step, saved) */
+  int split;
 } DAW_DEVICE;
 
 struct DAW_CHAIN {
@@ -518,6 +545,11 @@ DAW_DEVICE *daw_project_chain_rack(DAW_PROJECT *p, const DAW_MIXER *m,
 /* whether the device with id is inside rack (in a chain of it, at any
  * depth) */
 int daw_rack_holds(const DAW_DEVICE *rack, uint32_t id);
+
+/* how many of a rack's chains its split feeds (the first ones): all of
+ * them whole, a band each up to DAW_RACK_BANDS_MAX, 2 mid / side or left
+ * / right */
+size_t daw_rack_parts(const DAW_DEVICE *rack);
 /* the mappings and learned controllers whose target is gone, dropped */
 void daw_project_prune(DAW_PROJECT *p);
 /* the chain holding d anywhere in the project (a track's, a rack's, the

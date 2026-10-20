@@ -502,6 +502,19 @@ int daw_edit_chain_added(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at) {
   return 1;
 }
 
+int daw_edit_chain_remove(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at) {
+  if (at >= rack->n_chains || !h->open) {
+    return 0;
+  }
+  DAW_CHAIN *c = rack->chains[at];
+  if (!structure(h, STEP_CHAIN, 0, rack, at, c)) {
+    return 0;
+  }
+  daw_rack_detach_chain(rack, at);
+  daw_project_prune(h->p);
+  return 1;
+}
+
 int daw_edit_return_added(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at) {
   if (at >= rack->n_returns) {
     return 0;

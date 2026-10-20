@@ -168,7 +168,10 @@ enum {
   DAW_SCREEN_DEV_CONFIGURE,
   DAW_SCREEN_DEV_PICKER,
   DAW_SCREEN_DEV_FOLD,
+  DAW_SCREEN_DEV_CHAIN_ADD,    /* a rack's: an empty chain at its end */
+  DAW_SCREEN_DEV_CHAIN_REMOVE, /* the chain it shows taken out */
   DAW_SCREEN_DEV_SECTION = 64, /* + the type's group: folded or not */
+  DAW_SCREEN_DEV_SPLIT = 128,  /* + an effect rack's DAW_RACK_SPLIT_MODE */
 };
 
 typedef struct {
@@ -622,6 +625,12 @@ void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
 /* d folded to its title (group -1) or its group folded, or back: the
  * view's, no undo step */
 void daw_screen_fold(SCREEN *s, DAW_DEVICE *d, int group);
+/* a rack's chains (d10d): one added at its end, named for the part of
+ * the rack's split it takes, and shown; the shown one taken out; an
+ * effect rack's split set (chains added up to what it splits into) */
+void daw_screen_chain_add(SCREEN *s, DAW_DEVICE *rack);
+void daw_screen_chain_remove(SCREEN *s, DAW_DEVICE *rack);
+void daw_screen_split(SCREEN *s, DAW_DEVICE *rack, int mode);
 /* the devices' menus: a panel's (dev), or the empty part's (dev NULL) */
 void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col);
 void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act);

@@ -613,6 +613,45 @@ static void test_folding(void) {
   daw_project_free(p);
 }
 
+/* d10d: an effect rack's split points are knobs only while it splits
+ * into bands, one between each two */
+static int split_knobs(const DAW_UI_LAYOUT *lo, const DAW_DEVICE *rack) {
+  int n = 0;
+  for (int i = 0; i < lo->n_slots; i++) {
+    n += lo->panel[lo->slot[i].panel].dev == rack &&
+         lo->slot[i].param >= DAW_RACK_SPLIT(0);
+  }
+  return n;
+}
+
+static void test_split_knobs(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
+  for (int k = 0; k < 3; k++) {
+    daw_rack_add_chain(rack, "c");
+  }
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  const int whole = split_knobs(&lo, rack);
+  rack->split = DAW_RACK_BANDS;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  const int three = split_knobs(&lo, rack);
+  for (int k = 0; k < 3; k++) {
+    daw_rack_add_chain(rack, "c");
+  }
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  const int six = split_knobs(&lo, rack);
+  rack->split = DAW_RACK_MID_SIDE;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  const int ms = split_knobs(&lo, rack);
+  DAW_TEST_ASSERT(whole == 0 && three == 2 && six == 4 && ms == 0,
+                  "split knobs: none whole, two for three bands, four for "
+                  "six chains (five bands), none mid / side (%d %d %d %d)",
+                  whole, three, six, ms);
+  daw_project_free(p);
+}
+
 /* a device naming its groups (the synth): each from a column of its own,
  * a matrix's sources' views first in theirs, its rows a table after the
  * knobs (named last), the knobs' short names */
@@ -1678,6 +1717,7 @@ int main(void) {
   test_layout();
   test_groups();
   test_folding();
+  test_split_knobs();
   test_fm_view();
   test_mod_matrix();
   test_lfo_edit();

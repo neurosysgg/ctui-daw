@@ -212,6 +212,13 @@ or offline, and a command line:
   off): `g` puts the focused knob's device into a rack of its own, `1`
   to `8` the knob onto that macro (again: off it; tagged `M3`), `r`
   types the range. A macro's change fans out on the realtime side.
+- **Splits** (d10d, Kilohearts' Multipass on our racks): an Audio
+  Effect Rack's menu (Split) gives its chains each a part of what comes
+  in -- Bands (a chain a band, up to five, Linkwitz-Riley crossovers
+  summing flat; the split points knobs, automatable, a macro's), Mid /
+  Side (each part in both channels, decoded on the way out) or Left /
+  Right; the chains past the parts get nothing. A rack's menu adds and
+  deletes chains.
 - **MIDI learn**: `l`, then a controller -- a CC (a 14-bit pair n / n +
   32 too) or a note (it toggles between min and max) -- onto the
   focused knob, Tab to the next; `Del` forgets it. A learned controller
@@ -690,6 +697,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb,
                 daw.disperser
   multiband.c   daw.multiband, Multiband Dynamics (OTT a preset)
+  bands.c       an effect rack's split into bands (the plan's, d10d)
   fx.h          what the effects share: glides, the control period
   plan.c        the model compiled for rendering (instances kept)
   clips.c       audio tracks' clips as they play: regions, streaming

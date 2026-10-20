@@ -115,6 +115,8 @@
 #include <unistd.h>
 
 #define K(lit) CTUI_HS_KEYS(lit)
+/* a press and release of button b at (c, r), 1-based */
+#define CLICK(b, c, r) K("\x1b[<" #b ";" #c ";" #r "M\x1b[<" #b ";" #c ";" #r "m")
 /* after a key: the app's redraw done */
 #define Q CTUI_HS_QUIET
 #define D Q, CTUI_HS_DUMP
@@ -186,6 +188,19 @@ static const CTUI_HARNESS_STEP bands_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"),
     K("a"), K(CTUI_HK_UP), K(CTUI_HK_UP), D, K(CTUI_HK_ENTER), D,
     K("a"), K(CTUI_HK_UP), K(CTUI_HK_ENTER), D, BYE};
+
+/* d10d: an Audio Effect Rack (the picker's last), split into bands from
+ * its menu (three chains made), a chain added (four bands, a third
+ * split knob), mid / side (the last two chains dim) */
+static const CTUI_HARNESS_STEP split_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"),
+    K("a"), K(CTUI_HK_UP), K(CTUI_HK_ENTER), D,
+    /* its menu: Split, Bands */
+    CLICK(2, 30, 26), D, K("t"), D, K("b"), D,
+    /* Add a chain: a fourth band */
+    CLICK(2, 30, 26), K("h"), D,
+    /* Split, Mid / Side */
+    CLICK(2, 30, 26), K("t"), K("m"), D, BYE};
 
 /* after a note heard (a preview's 300 ms): its key no longer lit */
 #define DH CTUI_HS_WAIT(400), D
@@ -401,8 +416,6 @@ static const CTUI_HARNESS_STEP fm_steps[] = {
     K("\x1b[<0;10;24M\x1b[<0;10;24m\x1b[<0;10;24M\x1b[<0;10;24m"), D,
     K("\x1b[<0;3;30M\x1b[<0;3;30m\x1b[<0;3;30M\x1b[<0;3;30m"), D, BYE};
 
-/* a press and release of button b at (c, r), 1-based */
-#define CLICK(b, c, r) K("\x1b[<" #b ";" #c ";" #r "M\x1b[<" #b ";" #c ";" #r "m")
 #define BACK7 "\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f"
 
 /* refinements round 2: the mouse's menus, the tempo, the grid, the key */
@@ -574,7 +587,8 @@ static const struct {
              {"latency", latency_steps, 1, 40, 110},
              {"freeze", freeze_steps, 1, 40, 110},
              {"bounce", bounce_steps, 1, 40, 110},
-             {"bands", bands_steps, 1, 40, 200}};
+             {"bands", bands_steps, 1, 40, 200},
+             {"split", split_steps, 1, 40, 200}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

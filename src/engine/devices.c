@@ -471,17 +471,20 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
       DAW_PARAM_AUTOMATE,                                                      \
       0,                                                                       \
       "Macro " #k}
-static const DAW_PARAM_INFO RACK_PARAMS[] = {
-    {1, "selector", "", 0.0f, 127.0f, 0.0f, DAW_SCALE_INT, NULL,
-     DAW_PARAM_AUTOMATE, 0, NULL},
-    MACRO(1),
-    MACRO(2),
-    MACRO(3),
-    MACRO(4),
-    MACRO(5),
-    MACRO(6),
-    MACRO(7),
-    MACRO(8),
+#define RACK_COMMON                                                            \
+  {1, "selector", "", 0.0f, 127.0f, 0.0f, DAW_SCALE_INT, NULL,                 \
+   DAW_PARAM_AUTOMATE, 0, NULL},                                               \
+      MACRO(1), MACRO(2), MACRO(3), MACRO(4), MACRO(5), MACRO(6), MACRO(7),     \
+      MACRO(8)
+static const DAW_PARAM_INFO RACK_PARAMS[] = {RACK_COMMON};
+/* an effect rack's split points after them (d10d: model.h's
+ * DAW_RACK_SPLIT), shown only while it splits into bands */
+#define SPLIT(k, hz)                                                           \
+  {10 + (k), "split " #k, "Hz", 20.0f, 20000.0f, hz, DAW_SCALE_LOG, NULL,     \
+   DAW_PARAM_AUTOMATE, 0, "Split " #k}
+static const DAW_PARAM_INFO EFFECT_RACK_PARAMS[] = {
+    RACK_COMMON,         SPLIT(1, 120.0f),   SPLIT(2, 2500.0f),
+    SPLIT(3, 6000.0f),   SPLIT(4, 12000.0f),
 };
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
@@ -519,8 +522,8 @@ static const DAW_DEVICE_TYPE DRUM_RACK = {.id = DAW_DRUM_RACK,
 static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
                                             .name = "Audio Effect Rack",
                                             .role = DAW_ROLE_RACK,
-                                            .n_params = N(RACK_PARAMS),
-                                            .params = RACK_PARAMS};
+                                            .n_params = N(EFFECT_RACK_PARAMS),
+                                            .params = EFFECT_RACK_PARAMS};
 
 static const DAW_DEVICE_TYPE *const TYPES[] = {
     &VOICE_TYPE,          &GAIN_TYPE,          &SVF_TYPE,

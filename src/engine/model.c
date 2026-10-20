@@ -551,6 +551,22 @@ int daw_rack_holds(const DAW_DEVICE *rack, uint32_t id) {
   return 0;
 }
 
+size_t daw_rack_parts(const DAW_DEVICE *rack) {
+  const size_t n = rack->n_chains;
+  if (strcmp(rack->type->id, DAW_EFFECT_RACK) != 0) {
+    return n; /* nothing coming in to split */
+  }
+  switch (rack->split) {
+  case DAW_RACK_BANDS:
+    return n < DAW_RACK_BANDS_MAX ? n : DAW_RACK_BANDS_MAX;
+  case DAW_RACK_MID_SIDE:
+  case DAW_RACK_LEFT_RIGHT:
+    return n < 2 ? n : 2;
+  default:
+    return n;
+  }
+}
+
 /* a rack's mappings onto devices no longer inside it dropped, in every
  * rack of chain c */
 static void prune_chain(DAW_CHAIN *c) {

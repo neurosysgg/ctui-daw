@@ -148,6 +148,10 @@ void daw_devjson_chain(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_CHAIN *c,
   ctui_buf_add(b, "}", 1);
 }
 
+/* an effect rack's split (d10d), by model.h's DAW_RACK_SPLIT_MODE */
+static const char *const SPLITS[] = {"whole", "bands", "mid_side",
+                                     "left_right"};
+
 void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
                         int in) {
   const DAW_DEVICE_TYPE *t = d->type;
@@ -258,6 +262,13 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     ctui_buf_printf(b, ", \"name\": ");
     ctui_json_quote(b, k->name);
     ctui_buf_add(b, "}", 1);
+  }
+  if (t->role == DAW_ROLE_RACK && d->split > DAW_RACK_WHOLE &&
+      d->split < (int)(sizeof SPLITS / sizeof *SPLITS)) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"split\": ");
+    ctui_json_quote(b, SPLITS[d->split]);
   }
   if (t->role == DAW_ROLE_RACK) {
     ctui_buf_printf(b, ",");
@@ -589,6 +600,12 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
     }
   }
   d->folded = ctui_json_bool(ctui_json_get(v, "folded"), 0);
+  const char *split = ctui_json_str(ctui_json_get(v, "split"), "");
+  for (int k = 0;
+       t->role == DAW_ROLE_RACK && k < (int)(sizeof SPLITS / sizeof *SPLITS);
+       k++) {
+    d->split = strcmp(split, SPLITS[k]) ? d->split : k;
+  }
   const CTUI_JSON *fg = ctui_json_get(v, "folded_groups");
   if (fg && fg->type == CTUI_JSON_ARRAY) {
     d->folded_groups = 0;

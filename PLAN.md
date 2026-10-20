@@ -80,6 +80,13 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, d10d (session 39 = ctui-wm session 246)
+
+**d10d committed (confirmed by the user)**: an Audio Effect
+Rack's split -- bands (up to five), mid / side, left / right -- from its
+menu, the split points knobs (HISTORY.md "Session 39"). Next: MIDI effects (a new
+session; their calls first), the convolver, rack modulators.
+
 ## State, d10b-c (session 38 = ctui-wm session 246)
 
 **d10b and d10c committed (confirmed by the user)**: the Disperser and

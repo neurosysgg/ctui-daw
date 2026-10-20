@@ -37,7 +37,7 @@ typedef struct {
 #define OFF(f, p) {(f), {0, (p), 0.0f}}
 
 static void *make(const DAW_DEVICE_TYPE *t) {
-  const DAW_SETUP s = {RATE, DAW_MAX_BLOCK, NULL, t, NULL};
+  const DAW_SETUP s = {RATE, DAW_MAX_BLOCK, NULL, t, NULL, NULL};
   void *st = calloc(1, t->size(&s));
   t->init(st, &s, NULL);
   for (uint32_t i = 0; i < t->n_params; i++) {

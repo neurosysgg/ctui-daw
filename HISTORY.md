@@ -4,6 +4,53 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 43 (2026-10-20) [ctui-wm 249]: d12b no latency; stretch and pitch
+
+- **The calls** (the user's): the zero-latency head (d12b, as planned);
+  a stretch like Kilohearts' Convolver's -- theirs resamples, length and
+  pitch together, which d12a's `size` already was -- so `size` became
+  `stretch` with a wider range, and a separate `pitch` that keeps the
+  length.
+- **c-µdsp** (89d148c, vendored): conv.c's `udsp_conv_head` /
+  `udsp_conv_direct` (a response's first taps direct, the vector lanes
+  across outputs: each output's taps summed in one order on every
+  build); `stretch.c`, a phase vocoder's offline time stretch (Hann
+  frames ~21 ms -- 1024 at 44.1 / 48 kHz --, a quarter's hop, identity
+  phase locking; atan2 / sin / cos as its own series, no libm, so the
+  same bits on every libc). Tests: conv_test's direct head in odd
+  pieces against the sum; stretch_test (a sine x0.5 .. x3.7 keeps 440
+  Hz and its level, a decaying noise x2 its envelope twice as long
+  within 0.9 dB, strides). bench's `conv_head64`.
+- **No latency**: the head's 64 taps direct, a stage of 64-frame
+  partitions over [64, 512), one of 512 from 512 on -- each stage's
+  partitions start at its own block, so its latency is the frames ahead
+  of them. All three run on frame counts, so the same bits however the
+  host cuts its blocks; the dry is no longer delayed (dry only: the
+  input's bits). `latency()` gone (0). A 4 s response: 293 ns a frame
+  stereo vs d12a's 268 (+10 %), true stereo 543 vs 517 (plain -O2).
+- **Stretch and pitch**: `size` (id 2) renamed `stretch`, 25-400 %;
+  `pitch` (id 13) -24..+24 st, REBUILD. A pitch: the span stretched by
+  its ratio (the phase vocoder, per channel, a buffer malloc'd for the
+  while -- prepare is the UI side's), then the one varispeed pass reads
+  it that much faster; the length comes from the span and stretch
+  alone, so a pitch never moves it. ~125 ms of prepare for a 4 s stereo
+  response. Past the vsinc's widest kernel (speed 4: a 96 kHz file at
+  25 % stretch, or +24 st with stretch down) it aliases a little.
+- **DAW_SETUP.params** (device.h): the parameters an instance is made
+  with, so a size() can depend on its REBUILD ones (NULL: the largest).
+  The convolver sizes for its span and stretch, not the widest range: a
+  1 s true-stereo response at 100 % is 3.3 MB, 12.6 MB at 400 %.
+- **Tests**: convolver_test 39 (the impulse at once, dry the same bits;
+  a dense 3000-tap response against the direct sum across the stages'
+  seams, 2.8e-7; a 1 kHz burst: +12 st 2 kHz, -7 a fifth down, stretch
+  200 % 500 Hz twice as long, 200 % and +12 1 kHz twice as long; stretch
+  400 / 25 %; sized by stretch and span; pitch saved and read back; the
+  block-size hash with a pitch in it 1391ba839ef97b2b in the plain,
+  AVX2, clang and UDSP_SCALAR builds). The whole suite 1734, SAN 1825,
+  TSAN's convolver clean. Screens: `convolver` differs as meant (no
+  "10.7 ms", stretch and pitch on the panel), `devices` the same.
+- The user tried it and confirmed: committed.
+
 ## Session 42 (2026-10-20) [ctui-wm 248]: d12a the Convolver
 
 - **The calls** (ctui-wm's notes/daw.md "d12: the calls"): uniform

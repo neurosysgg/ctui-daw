@@ -707,7 +707,8 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   const DAW_DEVICE_TYPE *t = d->type;
   const uint32_t idx = (uint32_t)pl->n_inst;
   INST *old = prev_inst(b, d);
-  const DAW_SETUP setup = {b->p->rate, DAW_MAX_BLOCK, b->host, t, d->data};
+  const DAW_SETUP setup = {b->p->rate, DAW_MAX_BLOCK, b->host,
+                           t,          d->data,       d->params};
   float *params = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
   float *live = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
   void *st = old ? old->st : calloc(1, t->size(&setup));

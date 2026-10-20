@@ -817,7 +817,7 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
                    .bridge_close = daw_vst3_bridge_close,
                    .bridge_user = &vh};
   const uint32_t rate = 48000, block = 1024, blocks = 2 * rate / block;
-  DAW_SETUP su = {rate, DAW_MAX_BLOCK, &host, t, NULL};
+  DAW_SETUP su = {rate, DAW_MAX_BLOCK, &host, t, NULL, NULL};
   void *st = calloc(1, t->size(&su));
   double t0 = secs();
   t->init(st, &su, NULL);
@@ -914,7 +914,7 @@ static int editor_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
   DAW_HOST host = {.bridge_open = daw_vst3_bridge_open,
                    .bridge_close = daw_vst3_bridge_close,
                    .bridge_user = &vh};
-  DAW_SETUP su = {48000, DAW_MAX_BLOCK, &host, t, NULL};
+  DAW_SETUP su = {48000, DAW_MAX_BLOCK, &host, t, NULL, NULL};
   void *st = calloc(1, t->size(&su));
   t->init(st, &su, NULL);
   DAW_BRIDGE *br = daw_bridge_of(st);

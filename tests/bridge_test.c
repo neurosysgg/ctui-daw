@@ -108,7 +108,7 @@ static void test_types(void) {
 /* an instance on a host, its parameters at their defaults */
 static void *inst(const DAW_DEVICE_TYPE *t, const DAW_HOST *h, const void *data,
                   int set) {
-  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, h, t, NULL};
+  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, h, t, NULL, NULL};
   void *st = calloc(1, t->size(&su));
   t->init(st, &su, data);
   for (uint32_t i = 0; set && i < t->n_params; i++) {

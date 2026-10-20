@@ -251,10 +251,13 @@ or offline, and a command line:
 - **The Convolver** (`src/engine/convolver.c`; d12; Ableton's Hybrid
   Reverb's convolution half, Kilohearts' Convolver): a signal through
   an impulse response (WAV / FLAC: mono, stereo, or four channels as
-  true stereo -- LL, LR, RL, RR), c-µdsp's partitioned convolution at a
-  block of latency (10.7 ms at 48 kHz, reported: delay compensation
-  lines it up). The response's knobs -- size (stretched, resampled from
-  the file's rate at once), start, end, attack, decay, reverse --
+  true stereo -- LL, LR, RL, RR), with no latency: its first 64 taps
+  direct, then c-µdsp's partitioned convolution in partitions of 64 up
+  to 512 and of 512 after (d12b). The response's knobs -- stretch
+  (longer and lower or shorter and higher, Kilohearts' Stretch: one
+  resampling from the file's rate, 25-400 %), pitch (+-24 semitones,
+  its length kept: c-µdsp's phase vocoder first), start, end, attack,
+  decay, reverse --
   make it again when a drag ends (a new instance: not automatable); a
   file's loudness is normalised away. Live: predelay (gliding), the
   wet's width, low / high cut (off at their ends), gain, dry / wet.

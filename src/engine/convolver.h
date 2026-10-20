@@ -10,14 +10,19 @@
  *
  * The response as heard is made from the file on the UI side (prepare,
  * the DAW_PARAM_REBUILD knobs): start and end cut it, reverse turns it
- * round, size stretches it (resampled by c-µdsp's varispeed sinc from
- * the file's rate to the project's at once: a bigger room, lower), an
- * attack fades it in and decay shortens its tail (an exponential, 100 %
- * none), and it's normalised to one loudness whatever the file's
- * (noise through it comes out as loud as it went in). Then c-µdsp's
- * uniformly partitioned convolution: one block of CONV_BLOCK frames of
- * latency, reported (the plan's delay compensation lines it up), the
- * dry delayed with it.
+ * round, stretch makes it longer or shorter (resampled by c-µdsp's
+ * varispeed sinc from the file's rate to the project's at once: a bigger
+ * room, lower -- Kilohearts' Stretch), pitch moves it up or down keeping
+ * its length (c-µdsp's phase vocoder first), an attack fades it in and
+ * decay shortens its tail (an exponential, 100 % none), and it's
+ * normalised to one loudness whatever the file's (noise through it comes
+ * out as loud as it went in).
+ *
+ * No latency (d12b): the response's first CONV_HEAD frames convolved
+ * directly, the rest by c-µdsp's partitioned convolution in two stages
+ * -- partitions of CONV_HEAD up to CONV_BLOCK, of CONV_BLOCK after -- each
+ * stage's latency the frames ahead of its partitions. The same bits
+ * however the host cuts its blocks.
  *
  * Its channels: a mono file convolves both sides with the one response,
  * a stereo one each side with its own, a four-channel one is true stereo
@@ -28,13 +33,16 @@
  * Live (automatable): the predelay ahead of the convolution (gliding,
  * as a tape's), the wet's width, low and high cut and gain, dry / wet. */
 
+/* the taps heard directly, the small stage's block; the big stage's */
+#define CONV_HEAD 64
 #define CONV_BLOCK 512
-/* the longest response kept, after size: longer files are cut */
+/* the longest response kept, after stretch: longer files are cut */
 #define CONV_MAX_SECONDS 30
 
 enum {
   CONV_PREDELAY,
-  CONV_SIZE,
+  CONV_STRETCH,
+  CONV_PITCH,
   CONV_START,
   CONV_END,
   CONV_ATTACK,

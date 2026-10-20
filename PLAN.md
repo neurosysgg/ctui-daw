@@ -80,6 +80,16 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, d12b (session 43 = ctui-wm session 249)
+
+**d12b committed (confirmed by the user; 9992f35, c-µdsp 89d148c)**: the
+Convolver without latency -- 64 taps direct, partitions of 64 up to
+512, of 512 after; `size` became **stretch** (25-400 %, Kilohearts'
+Stretch: longer and lower) and **pitch** joined it (+-24 st, the
+length kept: c-µdsp's phase vocoder, `stretch.c`); an instance sized
+from its parameters (DAW_SETUP.params). HISTORY.md "Session 43".
+Next: rack modulators, the clip generators, Hybrid Reverb.
+
 ## State, d12a (session 42 = ctui-wm session 248)
 
 d12's calls settled (ctui-wm's notes/daw.md "d12: the calls"). **d12a

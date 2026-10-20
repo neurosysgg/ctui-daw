@@ -24,7 +24,7 @@
 /* an instance of t at its defaults, then the overrides (index, value
  * pairs, ending at -1) set the UI side's way, before it plays */
 static void *inst(const DAW_DEVICE_TYPE *t, const float *set) {
-  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, NULL, NULL};
+  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, NULL, NULL, NULL};
   void *st = calloc(1, t->size(&su));
   t->init(st, &su, NULL);
   for (uint32_t i = 0; i < t->n_params; i++) {

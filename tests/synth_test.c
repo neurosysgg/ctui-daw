@@ -26,7 +26,7 @@ static const DAW_DEVICE_TYPE *T;
 /* an instance at its defaults, with the overrides (index, value pairs,
  * ending at -1) set the UI side's way, before it plays */
 static void *synth(const float *set) {
-  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, NULL, NULL};
+  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, NULL, NULL, NULL};
   void *st = calloc(1, T->size(&su));
   T->init(st, &su, NULL);
   for (uint32_t i = 0; i < T->n_params; i++) {

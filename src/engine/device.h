@@ -238,6 +238,10 @@ typedef struct {
   /* what init() will be given (a sample): what a size() may depend on
    * (a convolver's response's length) */
   const void *data;
+  /* the parameters it's made with (its DAW_PARAM_REBUILD ones fixed for
+   * the instance): what else a size() may depend on (a convolver's
+   * stretch); NULL from a caller that doesn't say (the largest then) */
+  const float *params;
 } DAW_SETUP;
 
 /* a device's own modulation matrix (the synth's: Serum's, Phase

@@ -389,6 +389,8 @@ static void touch_racks(DAW_HISTORY *h, DAW_CHAIN *c) {
     if (d->type->role == DAW_ROLE_RACK) {
       daw_edit_touch_array(h, &d->maps, &d->n_maps, &d->cap_maps,
                            sizeof(*d->maps));
+      daw_edit_touch_array(h, &d->routes, &d->n_routes, &d->cap_routes,
+                           sizeof(*d->routes));
     }
     for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
       touch_racks(h, daw_rack_inner(d, k));

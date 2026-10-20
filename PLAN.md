@@ -80,6 +80,21 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, d13a (session 44 = ctui-wm session 250)
+
+**d13a committed (the user found nothing changed, as meant)**: rack
+modulators' engine -- eight a rack as its parameters (LFO, random;
+synced or free), routes onto anything a macro reaches and the rack's
+own macros, a tick every 32 frames with each change at its offset,
+kept across rebuilds; saved, undone, pruned. HISTORY.md "Session 44".
+Nothing on the screen yet. Next: d13b -- the note-triggered envelope
+(an instrument rack's notes, an effect rack's MIDI sidechain) and the
+strip on the rack's panel (a drag onto a knob making a route, its
+depth, the rings: `daw_plan_modulated`). Open: the LFO's drawn shape
+(the synth's points editor) not offered yet (its 97 parameters a
+modulator); no retrigger by a note until d13b; `make format` reflows
+the tree under clang-format 23.
+
 ## State, d12b (session 43 = ctui-wm session 249)
 
 **d12b committed (confirmed by the user; 9992f35, c-µdsp 89d148c)**: the

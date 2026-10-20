@@ -9,7 +9,7 @@
  * row */
 static int knob(const DAW_DEVICE *d, uint32_t i) {
   const DAW_MOD_MATRIX *m = d->type->matrix;
-  if (d->type->role == DAW_ROLE_RACK && i >= DAW_RACK_SPLIT(0)) {
+  if (d->type->role == DAW_ROLE_RACK && daw_rack_split_param(i)) {
     /* an effect rack's split points: those between its bands (d10d) */
     return d->split == DAW_RACK_BANDS &&
            i - DAW_RACK_SPLIT(0) + 1 < daw_rack_parts(d);

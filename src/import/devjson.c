@@ -159,6 +159,35 @@ void daw_devjson_chain(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_CHAIN *c,
 static const char *const SPLITS[] = {"whole", "bands", "mid_side",
                                      "left_right"};
 
+/* a mapping's or a route's target inside rack d: head ("{\"macro\": 1, "),
+ * its path ([] the rack itself) and its parameter by id, the object left
+ * open; 0 (nothing written) when it's gone */
+static int target_out(CTUI_BUF *b, const DAW_DEVICE *d, uint32_t id,
+                      uint32_t param, const char *head, int n_out, int in) {
+  int path[2 * MAX_DEPTH + 2];
+  int n = id == d->id ? 0 : path_to(d, id, path, 2 * MAX_DEPTH + 2);
+  const DAW_DEVICE *to = NULL;
+  if (n == 0) {
+    to = d;
+  } else if (n > 0) {
+    to = d;
+    for (int i = 0; i < n; i += 2) {
+      to = daw_rack_inner(to, (size_t)path[i])->devices[path[i + 1]];
+    }
+  }
+  if (!to || param >= to->type->n_params) {
+    return 0;
+  }
+  ctui_buf_printf(b, "%s", n_out ? "," : "");
+  indent(b, in + 2);
+  ctui_buf_printf(b, "%s\"device\": [", head);
+  for (int i = 0; i < n; i++) {
+    ctui_buf_printf(b, "%s%d", i ? ", " : "", path[i]);
+  }
+  ctui_buf_printf(b, "], \"param\": %u", to->type->params[param].id);
+  return 1;
+}
+
 void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
                         int in) {
   const DAW_DEVICE_TYPE *t = d->type;
@@ -235,7 +264,11 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
   ctui_buf_printf(b, "\"params\": {");
   int first = 1;
   for (uint32_t i = 0; i < t->n_params; i++) {
-    if (t->params[i].flags & DAW_PARAM_HIDDEN) {
+    /* a rack's modulators (d13) only where they're set: 64 lines of
+     * defaults in every rack otherwise */
+    if ((t->params[i].flags & DAW_PARAM_HIDDEN) ||
+        (t->role == DAW_ROLE_RACK && daw_rack_mod_of(i) >= 0 &&
+         d->params[i] == t->params[i].def)) {
       continue;
     }
     ctui_buf_printf(b, "%s", first ? "" : ",");
@@ -320,30 +353,13 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     int n_out = 0;
     for (size_t m = 0; m < d->n_maps; m++) {
       const DAW_MACRO_MAP *mp = &d->maps[m];
-      int path[2 * MAX_DEPTH + 2];
-      int n = mp->device == d->id
-                  ? 0
-                  : path_to(d, mp->device, path, 2 * MAX_DEPTH + 2);
-      const DAW_DEVICE *to = NULL;
-      if (n == 0) {
-        to = d;
-      } else if (n > 0) {
-        to = d;
-        for (int i = 0; i < n; i += 2) {
-          to = to->chains[path[i]]->devices[path[i + 1]];
-        }
-      }
-      if (!to || mp->param >= to->type->n_params) {
+      char head[32];
+      snprintf(head, sizeof head, "{\"macro\": %u, ", mp->macro + 1);
+      if (!target_out(b, d, mp->device, mp->param, head, n_out, in)) {
         continue; /* gone: nothing to write */
       }
-      ctui_buf_printf(b, "%s", n_out++ ? "," : "");
-      indent(b, in + 2);
-      ctui_buf_printf(b, "{\"macro\": %u, \"device\": [", mp->macro + 1);
-      for (int i = 0; i < n; i++) {
-        ctui_buf_printf(b, "%s%d", i ? ", " : "", path[i]);
-      }
-      ctui_buf_printf(
-          b, "], \"param\": %u, \"min\": ", to->type->params[mp->param].id);
+      n_out++;
+      ctui_buf_printf(b, ", \"min\": ");
       daw_devjson_number(b, mp->min);
       ctui_buf_printf(b, ", \"max\": ");
       daw_devjson_number(b, mp->max);
@@ -353,6 +369,28 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
       indent(b, in + 1);
     }
     ctui_buf_add(b, "]", 1);
+    if (d->n_routes) { /* its modulators' routes (d13) */
+      ctui_buf_printf(b, ",");
+      indent(b, in + 1);
+      ctui_buf_printf(b, "\"modulation\": [");
+      n_out = 0;
+      for (size_t m = 0; m < d->n_routes; m++) {
+        const DAW_MOD_ROUTE *r = &d->routes[m];
+        char head[32];
+        snprintf(head, sizeof head, "{\"mod\": %u, ", r->mod + 1);
+        if (!target_out(b, d, r->device, r->param, head, n_out, in)) {
+          continue;
+        }
+        n_out++;
+        ctui_buf_printf(b, ", \"depth\": ");
+        daw_devjson_number(b, r->depth);
+        ctui_buf_add(b, "}", 1);
+      }
+      if (n_out) {
+        indent(b, in + 1);
+      }
+      ctui_buf_add(b, "]", 1);
+    }
   }
   indent(b, in);
   ctui_buf_add(b, "}", 1);
@@ -735,6 +773,23 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
       const DAW_PARAM_INFO *pi = &to->type->params[idx];
       m->min = daw_param_clamp(pi, num_or(ctui_json_get(mv, "min"), pi->min));
       m->max = daw_param_clamp(pi, num_or(ctui_json_get(mv, "max"), pi->max));
+    }
+  }
+  const CTUI_JSON *mods = ctui_json_get(v, "modulation");
+  for (int i = 0; t->role == DAW_ROLE_RACK && mods &&
+                  mods->type == CTUI_JSON_ARRAY && i < mods->count;
+       i++) {
+    const CTUI_JSON *mv = &mods->items[i];
+    int mod = ctui_json_int(ctui_json_get(mv, "mod"), 0) - 1;
+    DAW_DEVICE *to = walk(d, ctui_json_get(mv, "device"));
+    int idx = to ? daw_param_by_id(
+                       to->type, ctui_json_uint(ctui_json_get(mv, "param"), 0))
+                 : -1;
+    if (idx >= 0 && mod >= 0 &&
+        !daw_mod_route(d, (uint32_t)mod, to, (uint32_t)idx,
+                       num_or(ctui_json_get(mv, "depth"), 0.0f)) &&
+        r->warn) { /* a broken route: skipped */
+      warn_add(r, "a modulator's route that doesn't fit: left out");
     }
   }
   return d;

@@ -76,6 +76,7 @@ static void device_free(DAW_DEVICE *d) {
   }
   free(d->returns);
   free(d->maps);
+  free(d->routes);
   free(d->shown);
   free(d->params);
   free(d);
@@ -568,23 +569,41 @@ size_t daw_rack_parts(const DAW_DEVICE *rack) {
   }
 }
 
-/* a rack's mappings onto devices no longer inside it dropped, in every
- * rack of chain c */
+/* what a rack's mapping or (route) modulator's route onto (id, param)
+ * reaches: a device inside it, or the rack itself for one of its own
+ * parameters; NULL gone */
+static const DAW_DEVICE *rack_target(DAW_DEVICE *rack, uint32_t id,
+                                     uint32_t param, int route) {
+  const int own = route ? daw_rack_own_mod(param) : daw_rack_own(param);
+  DAW_DEVICE *t = id == rack->id && own ? rack : NULL;
+  for (size_t k = 0; k < daw_rack_inner_n(rack) && !t; k++) {
+    t = by_id_in(daw_rack_inner(rack, k), id);
+  }
+  return t && param < t->type->n_params ? t : NULL;
+}
+
+/* a rack's mappings and routes onto devices no longer inside it dropped,
+ * in every rack of chain c */
 static void prune_chain(DAW_CHAIN *c) {
   for (size_t i = 0; i < c->n_devices; i++) {
     DAW_DEVICE *d = c->devices[i];
     size_t n = 0;
     for (size_t m = 0; m < d->n_maps; m++) {
       const DAW_MACRO_MAP *mp = &d->maps[m];
-      DAW_DEVICE *t = NULL;
-      for (size_t k = 0; k < daw_rack_inner_n(d) && !t; k++) {
-        t = by_id_in(daw_rack_inner(d, k), mp->device);
-      }
-      if (t && mp->param < t->type->n_params) {
+      const DAW_DEVICE *t = rack_target(d, mp->device, mp->param, 0);
+      if (t) {
         d->maps[n++] = *mp;
       }
     }
     d->n_maps = n;
+    n = 0;
+    for (size_t m = 0; m < d->n_routes; m++) {
+      const DAW_MOD_ROUTE *r = &d->routes[m];
+      if (r->mod < DAW_RACK_MODS && rack_target(d, r->device, r->param, 1)) {
+        d->routes[n++] = *r;
+      }
+    }
+    d->n_routes = n;
     for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
       prune_chain(daw_rack_inner(d, k));
     }

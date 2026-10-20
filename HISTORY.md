@@ -4,6 +4,73 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 44 (2026-10-20) [ctui-wm 250]: d13a rack modulators, the engine
+
+- **The calls** (the user's, ctui-wm's notes/daw.md "d13: the calls"):
+  modulators on racks (what a macro reaches), an LFO, a note-triggered
+  envelope and random / sample-and-hold, monophonic, up to eight a
+  rack in a strip on its panel, a drag making a route with a bipolar
+  depth. d13a is the engine with the LFO and random; d13b the note
+  envelope (a MIDI sidechain on an effect rack) and the screen.
+- **The model** (model.h): a modulator is eight of its rack's
+  parameters after the split points (kind -- off, LFO, random --,
+  shape, rate, sync, division, phase, smooth, unipolar; ids 100 + 16
+  per modulator), so automation, macros, learn, undo and saving take
+  them as any other; every rack holds the split points now (hidden on
+  all but the effect rack) so the indices are the same in all four
+  (DAW_RACK_MOD, DAW_RACK_ALL). DAW_MOD_ROUTE on the rack (modulator,
+  target by id and index, depth); control.h's `daw_mod_route` /
+  `_route_of` / `_unroute` / `_routes_on` -- a target inside the rack or
+  the rack's own parameters (its macros too: a modulator never loops
+  back through them), automatable, not REBUILD.
+- **The arithmetic** (`engine/modulator.c`): c-µdsp's LFO shapes on a
+  32-bit phase, a random value from xorshift each turn (from the last
+  step's value over the smooth's part of the turn), a synced one put on
+  the grid where the transport starts or jumps (the synth's rule).
+- **The plan**: a modulated parameter (MODT) keeps a base -- what its
+  knob, lane, macro or learned controller set, intercepted in
+  `queue_param` (now `set_at` / `put_at`, with an offset) and
+  `rack_move` -- and its routes; a tick every 32 frames on a clock kept
+  from plan to plan computes base's travel plus the routes, given at
+  the tick's offset in the block when it changed. The racks' params go
+  first, outer racks' first: a modulated macro fans out at that offset
+  onto what it maps (a mapped parameter that's modulated too takes it
+  as its base). A rack's modulator state (DAW_MODS) and the clock are
+  borrowed from the plan before by id, as an instance is: a rebuild
+  mid-song gives the same bits. The queues grow by a block's ticks for
+  what modulation reaches; a kept instance it reached gets every value
+  again (a route removed would leave it at its last modulated value).
+  `daw_plan_value` is still the base; `daw_plan_modulated` the value
+  with modulation (for d13b's rings). ~8 ns a frame for 16 routes onto
+  16 devices (0.04 % of a core at 48 kHz), ~12 for 32.
+- **Saved**: a rack's `"modulation"` list (modulator, the target's path
+  and parameter id, depth); modulators' fields only where they differ
+  from their defaults (64 more lines of defaults in every rack
+  otherwise).
+- **Fixed on the way**: `daw_project_prune` dropped a macro mapped onto
+  its own rack's selector or split point whenever any device was
+  removed (it only looked inside the rack); the writer walked a
+  mapping's path through `chains[]` only, past them for a device in a
+  drum rack's return (its path's indices are chains then returns).
+- **Tests**: modulator_test 27 (a saw and a square tick by tick, phase,
+  unipolar, off; random held, seeded, gliding; synced from half a beat
+  in, running on, a jump onto the beat; through a plan a square LFO on
+  the tick's frame, the same bits in blocks of 1, 37, 100, 333 and 1024
+  -- 26948875d6b7c783 in the plain, AVX2 and clang builds --, no
+  allocation or lock, depth -1 clamped; the base moved under it; a
+  macro modulated, a modulator's rate modulated; rebuilt half way the
+  same bits; a route removed: back to the knob's; refusals, saved and
+  read back -- a drum rack's return too --, undone, pruned with the
+  rack's own kept). split_test's "past the split points" index moved to
+  DAW_RACK_ALL. make test, SAN, TSAN, AVX2, clang, boundary clean;
+  screens the same as HEAD (`plugins`' wait fails on both sides, as in
+  session 41).
+- `make format` with clang-format 23 (installed 2026-10-18) reflows
+  struct initializers across the tree (20 files I hadn't touched):
+  those reverted, the new code kept in the tree's layout.
+- The user tried it (nothing on the screen yet: everything as before):
+  committed.
+
 ## Session 43 (2026-10-20) [ctui-wm 249]: d12b no latency; stretch and pitch
 
 - **The calls** (the user's): the zero-latency head (d12b, as planned);

@@ -7,7 +7,8 @@
 #include "midi.h"
 #include "model.h"
 
-/* Macros and MIDI learn (d2g): what moves which parameter, as pure
+/* Macros, modulators' routes (d13) and MIDI learn (d2g): what moves
+ * which parameter, as pure
  * functions both sides share. The plan (plan.c) compiles a project's
  * mappings into tables the realtime side runs; the UI side moves the
  * model with the same functions, from the same events, so the values it
@@ -53,6 +54,28 @@ DAW_MACRO_MAP *daw_macro_map(DAW_PROJECT *p, DAW_DEVICE *rack, uint32_t macro,
                              const DAW_DEVICE *target, uint32_t param);
 /* the parameter's macro mapping gone; 0 if it had none */
 int daw_macro_unmap(DAW_PROJECT *p, uint32_t id, uint32_t param);
+
+/* A rack's modulators' routes (d13). Modulator mod of rack onto target's
+ * parameter at depth (-1..1, clamped): target inside rack, or rack
+ * itself for one of its own parameters (daw_rack_own); a route already
+ * there takes the new depth. NULL when the parameter can't be automated
+ * (or makes a new instance: DAW_PARAM_REBUILD), isn't reached, or out of
+ * memory. */
+DAW_MOD_ROUTE *daw_mod_route(DAW_DEVICE *rack, uint32_t mod,
+                             const DAW_DEVICE *target, uint32_t param,
+                             float depth);
+/* modulator mod's route onto the device with id's parameter; NULL none */
+DAW_MOD_ROUTE *daw_mod_route_of(DAW_DEVICE *rack, uint32_t mod, uint32_t id,
+                                uint32_t param);
+/* that route gone; 0 if there was none */
+int daw_mod_unroute(DAW_DEVICE *rack, uint32_t mod, uint32_t id,
+                    uint32_t param);
+/* every route onto the device with id's parameter, from any rack around
+ * it (its own's too), each told to fn with its rack; how many */
+typedef void (*DAW_ROUTE_FN)(void *user, DAW_DEVICE *rack,
+                             const DAW_MOD_ROUTE *r);
+size_t daw_mod_routes_on(DAW_PROJECT *p, uint32_t id, uint32_t param,
+                         DAW_ROUTE_FN fn, void *user);
 
 /* the learned controller on the device with id's parameter; NULL none */
 DAW_LEARN *daw_learn_of(DAW_PROJECT *p, uint32_t id, uint32_t param);

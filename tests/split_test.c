@@ -283,9 +283,8 @@ static void test_live(void) {
   for (int i = 0; i < 2048; i++) {
     before += (double)out[i] * out[i];
   }
-  const int took =
-      daw_plan_param(pl, r->id, DAW_RACK_SPLIT(1), 500.0f) &&
-      !daw_plan_param(pl, r->id, DAW_RACK_SPLIT(DAW_RACK_BANDS_MAX), 1.0f);
+  const int took = daw_plan_param(pl, r->id, DAW_RACK_SPLIT(1), 500.0f) &&
+                   !daw_plan_param(pl, r->id, DAW_RACK_ALL, 1.0f);
   for (int b = 0; b < 8; b++) {
     daw_plan_process(pl, out, 1024, &tr);
   }

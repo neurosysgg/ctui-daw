@@ -245,11 +245,66 @@ typedef enum {
 /* an effect rack's parameter index of split point k (0 .. MAX - 2) */
 #define DAW_RACK_SPLIT(k) (DAW_RACK_MACRO(DAW_MACROS) + (uint32_t)(k))
 #define DAW_RACK_PARAMS DAW_RACK_SPLIT(DAW_RACK_BANDS_MAX - 1)
-/* a rack's own parameters its own macros may move: the selector, the
- * split points */
+static inline int daw_rack_split_param(uint32_t param) {
+  return param >= DAW_RACK_SPLIT(0) && param < DAW_RACK_PARAMS;
+}
+
+/* A rack's modulators (d13, Kilohearts' Multipass): DAW_RACK_MODS of
+ * them, each a set of the rack's parameters after the split points (the
+ * other racks hold those points too, hidden, so every rack's indices are
+ * the same). One value each for the whole rack (monophonic), worked out
+ * every DAW_MOD_CR frames (engine/modulator.h), moving what its routes
+ * reach (DAW_MOD_ROUTE): a parameter inside the rack, or the rack's own
+ * -- a macro, the selector, a split point, another modulator's. Off is
+ * a slot not in use. */
+#define DAW_RACK_MODS 8
+typedef enum {
+  DAW_MOD_KIND,     /* DAW_MOD_KINDS: off, LFO, random */
+  DAW_MOD_SHAPE,    /* an LFO's (DAW_MOD_SHAPES) */
+  DAW_MOD_RATE,     /* Hz, unsynced */
+  DAW_MOD_SYNC,     /* to the tempo: a division's cycle */
+  DAW_MOD_DIV,      /* the division (DAW_MOD_DIVS) */
+  DAW_MOD_PHASE,    /* degrees added to an LFO's */
+  DAW_MOD_SMOOTH,   /* random: % of a step gliding to the next value */
+  DAW_MOD_UNIPOLAR, /* 0..1 out, not -1..1 */
+  DAW_MOD_FIELDS,
+} DAW_MOD_FIELD;
+enum { DAW_MOD_OFF, DAW_MOD_LFO, DAW_MOD_RANDOM, DAW_MOD_KINDS_N };
+/* rack parameter index of modulator k's field f */
+#define DAW_RACK_MOD(k, f)                                                     \
+  (DAW_RACK_PARAMS + (uint32_t)(k) * DAW_MOD_FIELDS + (uint32_t)(f))
+/* every rack's parameters */
+#define DAW_RACK_ALL DAW_RACK_MOD(DAW_RACK_MODS, 0)
+/* the modulator whose field param is, -1 none */
+static inline int daw_rack_mod_of(uint32_t param) {
+  return param >= DAW_RACK_PARAMS && param < DAW_RACK_ALL
+             ? (int)((param - DAW_RACK_PARAMS) / DAW_MOD_FIELDS)
+             : -1;
+}
+
+/* a rack's own parameters its own macros and modulators may move: the
+ * selector, the split points, the modulators' */
 static inline int daw_rack_own(uint32_t param) {
   return param == DAW_RACK_SELECTOR || param >= DAW_RACK_SPLIT(0);
 }
+
+/* a rack's own parameters its modulators may move: those and its macros
+ * (a modulator never loops back through them) */
+static inline int daw_rack_own_mod(uint32_t param) {
+  return param < DAW_RACK_ALL;
+}
+
+/* a modulator's route (d13): its value, times depth, added to the
+ * target's travel (daw_param_to_norm, 0..1, clamped there) on top of
+ * where the knob, its lane or its macro put it. One route per modulator
+ * and target; a target may have several, from any modulator of its
+ * racks (theirs summed). */
+typedef struct {
+  uint32_t mod;    /* 0 .. DAW_RACK_MODS - 1 */
+  uint32_t device; /* the target's id: inside the rack, or the rack */
+  uint32_t param;  /* its index into its type's params */
+  float depth;     /* -1..1 of the target's travel */
+} DAW_MOD_ROUTE;
 
 typedef struct {
   uint32_t macro;  /* 0 .. DAW_MACROS - 1 */
@@ -276,6 +331,8 @@ typedef struct {
   size_t n_returns;
   DAW_MACRO_MAP *maps; /* a rack's macros' mappings */
   size_t n_maps, cap_maps;
+  DAW_MOD_ROUTE *routes; /* a rack's modulators' routes (d13) */
+  size_t n_routes, cap_routes;
   /* a plugin's knobs (Ableton's Configure, d6c2): the parameters picked
    * for its panel, in the order picked; while configured is 0, the
    * default (src/ui/layout.c: all of them for a small plugin) */
@@ -554,7 +611,8 @@ int daw_rack_holds(const DAW_DEVICE *rack, uint32_t id);
  * them whole, a band each up to DAW_RACK_BANDS_MAX, 2 mid / side or left
  * / right */
 size_t daw_rack_parts(const DAW_DEVICE *rack);
-/* the mappings and learned controllers whose target is gone, dropped */
+/* the mappings, modulators' routes and learned controllers whose target
+ * is gone, dropped */
 void daw_project_prune(DAW_PROJECT *p);
 /* the chain holding d anywhere in the project (a track's, a rack's, the
  * master's), d's index in it, and the track it's on (-1 the master);

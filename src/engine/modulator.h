@@ -1,0 +1,57 @@
+#ifndef DAW_MODULATOR_H
+#define DAW_MODULATOR_H
+
+#include <stdint.h>
+
+#include "device.h"
+#include "model.h"
+
+/* A rack's modulators (d13; model.h's DAW_RACK_MOD has their fields), the
+ * realtime side's arithmetic: pure, no allocation. Each is worked out on
+ * a tick every DAW_MOD_CR frames, counted from the plan's first process
+ * (plan.c's clock, kept from plan to plan) whichever blocks it's played
+ * in -- so a render is the same bits at any block size. An LFO is c-µdsp's
+ * shapes on a 32-bit phase, a random one a new xorshift value every turn
+ * (held, or gliding there over its smooth's part of the turn). A synced
+ * one goes on the tempo's grid where the transport starts or jumps, and
+ * runs on from there, as the synth's LFOs do. */
+
+#define DAW_MOD_CR 32
+
+#define DAW_MOD_SHAPES_N 5
+#define DAW_MOD_DIVS_N 12
+extern const char *const DAW_MOD_KIND_LABELS[];  /* DAW_MOD_KINDS_N */
+extern const char *const DAW_MOD_SHAPE_LABELS[]; /* DAW_MOD_SHAPES_N */
+extern const char *const DAW_MOD_DIV_LABELS[];   /* DAW_MOD_DIVS_N */
+
+typedef struct {
+  uint32_t phase; /* at the last tick; a turn is 2^32 */
+  uint32_t rng;   /* never 0 */
+  float from, to; /* random: the turn's start and the value it goes to */
+  float value;    /* the last tick's: -1..1, 0..1 unipolar; 0 off */
+  uint8_t started;
+} DAW_MOD_STATE;
+
+typedef struct {
+  DAW_MOD_STATE m[DAW_RACK_MODS];
+  uint8_t was_playing;
+  int64_t next_frame; /* where the transport's next block should start */
+} DAW_MODS;
+
+/* each modulator at its start, its random values from seed on */
+void daw_mods_init(DAW_MODS *s, uint32_t seed);
+
+/* realtime: a block's start (params: the rack's, DAW_RACK_ALL of them);
+ * its first tick `ahead` frames into it. A synced modulator put where the
+ * tempo's grid says when the transport starts or jumps. */
+void daw_mods_block(DAW_MODS *s, const float *params, const DAW_TRANSPORT *tr,
+                    uint32_t frames, uint32_t ahead);
+
+/* realtime: a tick -- each modulator a period on (the first where it is)
+ * and its value; bpm the tempo now (a synced one's rate) */
+void daw_mods_tick(DAW_MODS *s, const float *params, double bpm, uint32_t rate);
+
+/* an LFO's or a random one's turns a second at params (synced: at bpm) */
+double daw_mod_hz(const float *params, int k, double bpm);
+
+#endif

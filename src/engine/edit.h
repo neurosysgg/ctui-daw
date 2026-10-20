@@ -56,8 +56,8 @@ void daw_edit_touch_params(DAW_HISTORY *h, DAW_DEVICE *d);
  * when there is no such field: exactly *n room) */
 void daw_edit_touch_array(DAW_HISTORY *h, void *items, size_t *n, size_t *cap,
                           size_t elem);
-/* every rack's macro mappings and the learned controllers: what
- * daw_project_prune and the mapping calls change */
+/* every rack's macro mappings and modulators' routes, and the learned
+ * controllers: what daw_project_prune and the mapping calls change */
 void daw_edit_touch_mappings(DAW_HISTORY *h);
 /* a string field (a chain's name) set to a copy of s (NULL: to NULL); 0
  * out of memory */

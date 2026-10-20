@@ -212,6 +212,16 @@ or offline, and a command line:
   off): `g` puts the focused knob's device into a rack of its own, `1`
   to `8` the knob onto that macro (again: off it; tagged `M3`), `r`
   types the range. A macro's change fans out on the realtime side.
+- **Modulators** (d13, Kilohearts' Multipass on our racks): every rack
+  has eight (`src/engine/modulator.c`) -- an LFO (sine, triangle, saws,
+  square; free in Hz or synced to a division, phase, unipolar) or a
+  random one (a new value every turn, held or gliding) -- one value for
+  the whole rack, worked out every 32 frames. A route adds a
+  modulator's value times its depth (-1..1 of the knob's travel) to a
+  knob inside the rack, or to the rack's own (a macro, the selector, a
+  split point, another modulator's rate); the knob, its lane or its
+  macro still set where it sits. Saved with the rack. d13a: the engine
+  only (the screen's strip is d13b).
 - **Splits** (d10d, Kilohearts' Multipass on our racks): an Audio
   Effect Rack's menu (Split) gives its chains each a part of what comes
   in -- Bands (a chain a band, up to five, Linkwitz-Riley crossovers

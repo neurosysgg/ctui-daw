@@ -189,6 +189,94 @@ DAW_MACRO_MAP *daw_macro_map(DAW_PROJECT *p, DAW_DEVICE *rack, uint32_t macro,
   return m;
 }
 
+DAW_MOD_ROUTE *daw_mod_route_of(DAW_DEVICE *rack, uint32_t mod, uint32_t id,
+                                uint32_t param) {
+  for (size_t m = 0; m < rack->n_routes; m++) {
+    DAW_MOD_ROUTE *r = &rack->routes[m];
+    if (r->mod == mod && r->device == id && r->param == param) {
+      return r;
+    }
+  }
+  return NULL;
+}
+
+DAW_MOD_ROUTE *daw_mod_route(DAW_DEVICE *rack, uint32_t mod,
+                             const DAW_DEVICE *target, uint32_t param,
+                             float depth) {
+  const int own = target == rack && daw_rack_own_mod(param);
+  if (rack->type->role != DAW_ROLE_RACK || mod >= DAW_RACK_MODS ||
+      !automatable(target, param) ||
+      (target->type->params[param].flags & DAW_PARAM_REBUILD) ||
+      (!own && !daw_rack_holds(rack, target->id))) {
+    return NULL;
+  }
+  depth = depth < -1.0f ? -1.0f : depth > 1.0f ? 1.0f : depth;
+  DAW_MOD_ROUTE *r = daw_mod_route_of(rack, mod, target->id, param);
+  if (r) {
+    r->depth = depth;
+    return r;
+  }
+  if (rack->n_routes == rack->cap_routes) {
+    size_t cap = rack->cap_routes ? rack->cap_routes * 2 : 4;
+    DAW_MOD_ROUTE *n = realloc(rack->routes, cap * sizeof(*n));
+    if (!n) {
+      return NULL;
+    }
+    rack->routes = n;
+    rack->cap_routes = cap;
+  }
+  r = &rack->routes[rack->n_routes++];
+  *r = (DAW_MOD_ROUTE){mod, target->id, param, depth};
+  return r;
+}
+
+int daw_mod_unroute(DAW_DEVICE *rack, uint32_t mod, uint32_t id,
+                    uint32_t param) {
+  DAW_MOD_ROUTE *r = daw_mod_route_of(rack, mod, id, param);
+  if (!r) {
+    return 0;
+  }
+  const size_t at = (size_t)(r - rack->routes);
+  memmove(r, r + 1, (rack->n_routes - at - 1) * sizeof(*r));
+  rack->n_routes--;
+  return 1;
+}
+
+typedef struct {
+  uint32_t id, param;
+  DAW_ROUTE_FN fn;
+  void *user;
+  size_t n;
+} ROUTES_ON;
+
+static void routes_in(DAW_CHAIN *c, ROUTES_ON *q) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    DAW_DEVICE *d = c->devices[i];
+    for (size_t m = 0; d->type->role == DAW_ROLE_RACK && m < d->n_routes; m++) {
+      const DAW_MOD_ROUTE *r = &d->routes[m];
+      if (r->device == q->id && r->param == q->param) {
+        q->n++;
+        if (q->fn) {
+          q->fn(q->user, d, r);
+        }
+      }
+    }
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      routes_in(daw_rack_inner(d, k), q);
+    }
+  }
+}
+
+size_t daw_mod_routes_on(DAW_PROJECT *p, uint32_t id, uint32_t param,
+                         DAW_ROUTE_FN fn, void *user) {
+  ROUTES_ON q = {id, param, fn, user, 0};
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    routes_in(&p->tracks[i]->chain, &q);
+  }
+  routes_in(&p->master, &q);
+  return q.n;
+}
+
 DAW_LEARN *daw_learn_of(DAW_PROJECT *p, uint32_t id, uint32_t param) {
   for (size_t i = 0; i < p->n_learn; i++) {
     if (p->learn[i].device == id && p->learn[i].param == param) {

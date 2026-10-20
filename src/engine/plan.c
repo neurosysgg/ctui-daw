@@ -12,6 +12,7 @@
 #include "control.h"
 #include "gain.h"
 #include "midifx.h"
+#include "modulator.h"
 #include "smooth.h"
 #include "stream.h"
 
@@ -182,6 +183,12 @@ typedef struct {
   uint32_t in_buf[DAW_MAX_BUSES];
   uint32_t n_in, n_out;
   DAW_BUS in[DAW_MAX_BUSES], out[DAW_MAX_BUSES];
+  /* its modulated parameters (d13): 1 + a MODT's index each, 0 not
+   * modulated; NULL none is. Reached: modulation may give it values (its
+   * own, a modulated macro's or split point's) -- a plan keeping it gives
+   * it every value again (a route gone would leave it where it was) */
+  uint32_t *modt;
+  int reached;
 } INST;
 
 /* an input bus's buffer that is the op's own (io), and "no buffer" */
@@ -235,12 +242,23 @@ typedef struct {
  * instances: each has its values here, the realtime side's (a note's
  * toggle flips from them), and its mappings, a range of maps[]. A
  * target is an instance or a rack (a macro on an inner rack's macro, or
- * on its own rack's selector), by index. */
+ * on its own rack's selector), by index.
+ *
+ * Its modulators (d13): their state (modulator.h), kept from plan to
+ * plan by the rack's id as an instance's is; `now` what its parameters
+ * are with modulation (what they move, what its modulators read), `live`
+ * without (the knob's, a lane's, a macro's). */
 typedef struct {
   uint32_t id;
   const DAW_DEVICE_TYPE *type;
-  float live[DAW_RACK_PARAMS];
+  float live[DAW_RACK_ALL];
+  float now[DAW_RACK_ALL];
   uint32_t map0, n_maps;
+  uint32_t depth; /* racks around it */
+  uint32_t *modt; /* DAW_RACK_ALL: INST's */
+  DAW_MODS *mods; /* NULL: no routes, nothing ticks */
+  uint32_t from;  /* borrowed: its index in prev */
+  int borrowed, given;
 } RACK;
 
 typedef struct {
@@ -262,6 +280,33 @@ typedef struct {
   uint32_t rack, index;
   float v;
 } WORK;
+
+/* A modulated parameter (d13): an instance's or a rack's (as MAP's
+ * target), where it is without modulation (base: what's set, moved as
+ * ever -- its knob, its lane, its macro), the value it was last given,
+ * and its routes, a range of modr[]. Each tick it's the base's travel
+ * plus the routes' modulators times their depths, given when that
+ * changed. The racks' come first, outer racks' before inner ones' (a
+ * macro moved before what it maps is). */
+typedef struct {
+  uint32_t target, param;
+  int to_rack;
+  const DAW_PARAM_INFO *info;
+  float base, sent;
+  int dirty; /* the base moved since it was given (or never given) */
+  uint32_t r0, n_r;
+} MODT;
+
+typedef struct {
+  uint32_t rack, mod;
+  float depth;
+} MODR;
+
+/* the modulators' clock (d13): frames to the next tick from the next
+ * process's start, kept from plan to plan as a delay's state is */
+typedef struct {
+  uint32_t until;
+} MOD_CLOCK;
 
 struct DAW_PLAN {
   OP *ops;
@@ -303,7 +348,14 @@ struct DAW_PLAN {
   size_t n_maps;
   LEARN *learn;
   size_t n_learn;
-  WORK *work; /* n_maps + 1: every macro's fan-out at once fits */
+  WORK *work;  /* n_maps + 1: every macro's fan-out at once fits */
+  MODT *modts; /* d13 */
+  size_t n_modts;
+  MODR *modr;
+  size_t n_modr;
+  MOD_CLOCK *clock; /* NULL: nothing modulated */
+  uint32_t clock_from;
+  int clock_borrowed, clock_given;
   AUDIO *audio;
   size_t n_audio, cap_audio;
   GAIN *gains;
@@ -742,7 +794,8 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
     atomic_store_explicit(&pl->inst[idx].now, pl->inst[idx].latency,
                           memory_order_relaxed);
     for (uint32_t i = 0; i < t->n_params; i++) {
-      if (old->shadow[i] != params[i] && !pending(b, idx, i, params[i])) {
+      if ((old->reached || old->shadow[i] != params[i]) &&
+          !pending(b, idx, i, params[i])) {
         fail(b, "out of memory");
       }
     }
@@ -1586,26 +1639,41 @@ static int panic(DAW_PLAN *pl, const DAW_PLAN *prev) {
 }
 
 /* the instances by id (find), and their event queues */
-static int finish(DAW_PLAN *pl) {
-  size_t n = pl->n_inst ? pl->n_inst : 1, params = 0;
+/* the instances' parameter queues, param_cap each, in one block (again
+ * once modulation's ticks are counted in: controls) */
+static int queues(DAW_PLAN *pl) {
+  size_t params = 0;
   for (size_t i = 0; i < pl->n_inst; i++) {
-    uint32_t np = pl->inst[i].type->n_params;
-    pl->inst[i].param_cap = np > PARAM_QUEUE_MIN ? np : PARAM_QUEUE_MIN;
     params += pl->inst[i].param_cap;
   }
-  pl->by_id = malloc(n * sizeof(uint32_t));
-  pl->note_q = malloc(n * NOTE_QUEUE * sizeof(DAW_NOTE_AT));
-  pl->node_out = malloc(NOTE_QUEUE * sizeof(DAW_NOTE_AT));
+  free(pl->param_q);
   pl->param_q = malloc((params ? params : 1) * sizeof(DAW_PARAM_AT));
-  if (!pl->by_id || !pl->note_q || !pl->param_q || !pl->node_out) {
+  if (!pl->param_q) {
     return 0;
   }
   DAW_PARAM_AT *pq = pl->param_q;
   for (size_t i = 0; i < pl->n_inst; i++) {
-    pl->by_id[i] = (uint32_t)i;
-    pl->inst[i].notes = pl->note_q + i * NOTE_QUEUE;
     pl->inst[i].params = pq;
     pq += pl->inst[i].param_cap;
+  }
+  return 1;
+}
+
+static int finish(DAW_PLAN *pl) {
+  size_t n = pl->n_inst ? pl->n_inst : 1;
+  for (size_t i = 0; i < pl->n_inst; i++) {
+    uint32_t np = pl->inst[i].type->n_params;
+    pl->inst[i].param_cap = np > PARAM_QUEUE_MIN ? np : PARAM_QUEUE_MIN;
+  }
+  pl->by_id = malloc(n * sizeof(uint32_t));
+  pl->note_q = malloc(n * NOTE_QUEUE * sizeof(DAW_NOTE_AT));
+  pl->node_out = malloc(NOTE_QUEUE * sizeof(DAW_NOTE_AT));
+  if (!pl->by_id || !pl->note_q || !queues(pl) || !pl->node_out) {
+    return 0;
+  }
+  for (size_t i = 0; i < pl->n_inst; i++) {
+    pl->by_id[i] = (uint32_t)i;
+    pl->inst[i].notes = pl->note_q + i * NOTE_QUEUE;
   }
   sort_plan = pl;
   qsort(pl->by_id, pl->n_inst, sizeof(uint32_t), by_id);
@@ -1624,8 +1692,10 @@ static int rack_cmp(const void *a, const void *b) {
   return x < y ? -1 : x > y;
 }
 
-/* every rack in chain c (heard or not: its macros still have values) */
-static int racks_in(const DAW_CHAIN *c, RACK_AT **out, size_t *n, size_t *cap) {
+/* every rack in chain c (heard or not: its macros still have values),
+ * depth racks around it */
+static int racks_in(const DAW_CHAIN *c, RACK_AT **out, size_t *n, size_t *cap,
+                    uint32_t depth) {
   for (size_t i = 0; i < c->n_devices; i++) {
     const DAW_DEVICE *d = c->devices[i];
     if (d->type->role == DAW_ROLE_RACK) {
@@ -1636,14 +1706,16 @@ static int racks_in(const DAW_CHAIN *c, RACK_AT **out, size_t *n, size_t *cap) {
       memset(ra, 0, sizeof(*ra));
       ra->r.id = d->id;
       ra->r.type = d->type;
+      ra->r.depth = depth;
       ra->d = d;
-      const uint32_t np = d->type->n_params < DAW_RACK_PARAMS
-                              ? d->type->n_params
-                              : DAW_RACK_PARAMS;
+      const uint32_t np =
+          d->type->n_params < DAW_RACK_ALL ? d->type->n_params : DAW_RACK_ALL;
       memcpy(ra->r.live, d->params, np * sizeof(float));
+      memcpy(ra->r.now, d->params, np * sizeof(float));
     }
     for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
-      if (!racks_in(daw_rack_inner(d, k), out, n, cap)) {
+      if (!racks_in(daw_rack_inner(d, k), out, n, cap,
+                    depth + (d->type->role == DAW_ROLE_RACK))) {
         return 0;
       }
     }
@@ -1676,7 +1748,7 @@ static int target(const DAW_PLAN *pl, uint32_t id, uint32_t param, uint32_t *at,
     return 1;
   }
   RACK *r = find_rack(pl, id);
-  if (r && param < r->type->n_params && param < DAW_RACK_PARAMS) {
+  if (r && param < r->type->n_params && param < DAW_RACK_ALL) {
     *at = (uint32_t)(r - pl->racks);
     *to_rack = 1;
     *info = &r->type->params[param];
@@ -1685,14 +1757,171 @@ static int target(const DAW_PLAN *pl, uint32_t id, uint32_t param, uint32_t *at,
   return 0;
 }
 
-static int controls(const DAW_PROJECT *p, DAW_PLAN *pl) {
+/* --- modulators (d13) ------------------------------------------------- */
+
+/* a route compiled, before its parameter's MODT is made: sorted so the
+ * racks' parameters come first, outer racks' first, then the instances';
+ * a parameter's routes together, in the project's order */
+typedef struct {
+  int to_rack;
+  uint32_t depth; /* a rack target's */
+  uint32_t target, param;
+  const DAW_PARAM_INFO *info;
+  MODR r;
+  uint32_t seq;
+} ROUTE_AT;
+
+static int route_cmp(const void *a, const void *b) {
+  const ROUTE_AT *x = a, *y = b;
+  if (x->to_rack != y->to_rack) {
+    return x->to_rack ? -1 : 1;
+  }
+  if (x->depth != y->depth) {
+    return x->depth < y->depth ? -1 : 1;
+  }
+  if (x->target != y->target) {
+    return x->target < y->target ? -1 : 1;
+  }
+  if (x->param != y->param) {
+    return x->param < y->param ? -1 : 1;
+  }
+  return x->seq < y->seq ? -1 : x->seq > y->seq;
+}
+
+/* the ticks a block holds at most: what a modulated parameter may queue */
+#define MOD_TICKS (DAW_MAX_BLOCK / DAW_MOD_CR + 1)
+
+static uint32_t **modt_of(DAW_PLAN *pl, const ROUTE_AT *e, uint32_t *n) {
+  if (e->to_rack) {
+    *n = DAW_RACK_ALL;
+    return &pl->racks[e->target].modt;
+  }
+  *n = pl->inst[e->target].type->n_params;
+  return &pl->inst[e->target].modt;
+}
+
+/* the racks' routes into modts[] and modr[], each modulated parameter
+ * marked on its target; the racks with routes given their modulators'
+ * state (prev's, by the rack's id) and the plan a clock; the instances'
+ * queues grown for what a block's ticks may give them */
+static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl,
+                      DAW_PLAN *prev) {
+  size_t routes = 0;
+  for (size_t i = 0; i < n; i++) {
+    routes += ra[i].d->n_routes;
+  }
+  if (!routes) {
+    return 1;
+  }
+  ROUTE_AT *at = malloc(routes * sizeof(*at));
+  pl->modts = malloc(routes * sizeof(MODT));
+  pl->modr = malloc(routes * sizeof(MODR));
+  if (!at || !pl->modts || !pl->modr) {
+    free(at);
+    return 0;
+  }
+  size_t m = 0;
+  for (size_t i = 0; i < n; i++) {
+    const DAW_DEVICE *d = ra[i].d;
+    for (size_t k = 0; k < d->n_routes; k++) {
+      const DAW_MOD_ROUTE *r = &d->routes[k];
+      ROUTE_AT e = {.r = {(uint32_t)i, r->mod, r->depth}, .seq = (uint32_t)m};
+      if (r->mod < DAW_RACK_MODS &&
+          target(pl, r->device, r->param, &e.target, &e.to_rack, &e.info) &&
+          !(e.info->flags & DAW_PARAM_REBUILD)) {
+        e.param = r->param;
+        e.depth = e.to_rack ? pl->racks[e.target].depth : 0;
+        at[m++] = e;
+      }
+    }
+  }
+  qsort(at, m, sizeof(*at), route_cmp);
+  int ok = 1;
+  for (size_t k = 0; k < m && ok; k++) {
+    const ROUTE_AT *e = &at[k];
+    const ROUTE_AT *before = k ? &at[k - 1] : NULL;
+    if (!before || before->to_rack != e->to_rack ||
+        before->target != e->target || before->param != e->param) {
+      uint32_t np;
+      uint32_t **modt = modt_of(pl, e, &np);
+      if (!*modt && !(*modt = calloc(np, sizeof(uint32_t)))) {
+        ok = 0;
+        break;
+      }
+      const float base = e->to_rack ? pl->racks[e->target].live[e->param]
+                                    : pl->inst[e->target].live[e->param];
+      pl->modts[pl->n_modts] = (MODT){.target = e->target,
+                                      .param = e->param,
+                                      .to_rack = e->to_rack,
+                                      .info = e->info,
+                                      .base = base,
+                                      .sent = base,
+                                      .dirty = 1,
+                                      .r0 = (uint32_t)pl->n_modr};
+      (*modt)[e->param] = (uint32_t)++pl->n_modts;
+    }
+    pl->modr[pl->n_modr++] = e->r;
+    pl->modts[pl->n_modts - 1].n_r++;
+    RACK *r = &pl->racks[e->r.rack];
+    if (!r->mods) {
+      RACK *old = prev ? find_rack(prev, r->id) : NULL;
+      if (old && old->mods && !old->given) {
+        r->mods = old->mods;
+        r->borrowed = 1;
+        r->from = (uint32_t)(old - prev->racks);
+        old->given = 1; /* undone on failure */
+      } else if ((r->mods = malloc(sizeof(DAW_MODS)))) {
+        daw_mods_init(r->mods, r->id);
+      } else {
+        ok = 0;
+      }
+    }
+  }
+  free(at);
+  if (ok && !pl->clock) {
+    if (prev && prev->clock && !prev->clock_given) {
+      pl->clock = prev->clock;
+      pl->clock_borrowed = 1;
+      prev->clock_given = 1;
+    } else {
+      ok = (pl->clock = calloc(1, sizeof(MOD_CLOCK))) != NULL;
+    }
+  }
+  /* a block's ticks into the queues: a modulated parameter's, and --
+   * once a rack's parameter is modulated (a macro: its fan-out each
+   * tick) -- every mapped one's */
+  int racks_moved = 0;
+  for (size_t k = 0; k < pl->n_modts; k++) {
+    racks_moved |= pl->modts[k].to_rack;
+    if (!pl->modts[k].to_rack) {
+      pl->inst[pl->modts[k].target].param_cap += MOD_TICKS;
+      pl->inst[pl->modts[k].target].reached = 1;
+    }
+  }
+  for (size_t k = 0; racks_moved && k < pl->n_maps; k++) {
+    if (!pl->maps[k].to_rack) {
+      pl->inst[pl->maps[k].target].param_cap += MOD_TICKS;
+      pl->inst[pl->maps[k].target].reached = 1;
+    }
+  }
+  for (size_t k = 0; k < pl->n_racks && racks_moved; k++) {
+    INST *in = find(pl, BANDS_ID(pl->racks[k].id));
+    if (in) { /* its split points */
+      in->param_cap += MOD_TICKS * (DAW_RACK_BANDS_MAX - 1);
+      in->reached = 1;
+    }
+  }
+  return ok && queues(pl);
+}
+
+static int controls(const DAW_PROJECT *p, DAW_PLAN *pl, DAW_PLAN *prev) {
   RACK_AT *ra = NULL;
   size_t n = 0, cap = 0;
   int ok = 1;
   for (size_t i = 0; i < p->n_tracks && ok; i++) {
-    ok = racks_in(&p->tracks[i]->chain, &ra, &n, &cap);
+    ok = racks_in(&p->tracks[i]->chain, &ra, &n, &cap, 0);
   }
-  ok = ok && racks_in(&p->master, &ra, &n, &cap);
+  ok = ok && racks_in(&p->master, &ra, &n, &cap, 0);
   size_t maps = 0;
   for (size_t i = 0; ok && i < n; i++) {
     maps += ra[i].d->n_maps;
@@ -1721,6 +1950,7 @@ static int controls(const DAW_PROJECT *p, DAW_PLAN *pl) {
     }
     r->n_maps = (uint32_t)pl->n_maps - r->map0;
   }
+  ok = ok && modulation(ra, n, pl, prev);
   free(ra);
   if (ok && p->n_learn) {
     pl->learn = malloc(p->n_learn * sizeof(LEARN));
@@ -1867,7 +2097,7 @@ static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
       pl->gains[i].ramp = pl->ramps + i * DAW_MAX_BLOCK * 2;
     }
     if (!pl->bufs || !pl->meters || !pl->in_meters || !pl->ramps ||
-        !pl->ramp2 || !pl->stem_buf || !finish(pl) || !controls(p, pl) ||
+        !pl->ramp2 || !pl->stem_buf || !finish(pl) || !controls(p, pl, prev) ||
         !panic(pl, prev)) {
       fail(&b, "out of memory");
     }
@@ -1890,6 +2120,16 @@ static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
       prev->delays[pl->delays[i].from].given = !b.failed;
       pl->delays[i].borrowed = b.failed;
     }
+  }
+  for (size_t i = 0; i < pl->n_racks; i++) {
+    if (pl->racks[i].borrowed) {
+      prev->racks[pl->racks[i].from].given = !b.failed;
+      pl->racks[i].borrowed = b.failed;
+    }
+  }
+  if (pl->clock_borrowed) {
+    prev->clock_given = !b.failed;
+    pl->clock_borrowed = b.failed;
   }
   free(b.tapped);
   free(b.state);
@@ -1916,6 +2156,7 @@ void daw_plan_free(DAW_PLAN *pl) {
     }
     free(pl->inst[i].shadow);
     free(pl->inst[i].live);
+    free(pl->inst[i].modt);
   }
   for (size_t i = 0; i < pl->n_audio; i++) {
     if (!pl->audio[i].borrowed && !pl->audio[i].given) {
@@ -1931,6 +2172,17 @@ void daw_plan_free(DAW_PLAN *pl) {
   }
   free(pl->delays);
   free(pl->stem_buf);
+  for (size_t i = 0; i < pl->n_racks; i++) {
+    if (!pl->racks[i].borrowed && !pl->racks[i].given) {
+      free(pl->racks[i].mods);
+    }
+    free(pl->racks[i].modt);
+  }
+  if (!pl->clock_borrowed && !pl->clock_given) {
+    free(pl->clock);
+  }
+  free(pl->modts);
+  free(pl->modr);
   free(pl->racks);
   free(pl->maps);
   free(pl->learn);
@@ -1963,11 +2215,13 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl);
 }
 
-/* a change for the instance's next block, at its start; a later change
- * to the same parameter replaces the one queued */
-static void queue_param(DAW_PLAN *pl, INST *in, uint32_t index, float v) {
-  in->live[index] = v;
-  for (uint32_t i = 0; i < in->n_params; i++) {
+/* a change into the instance's queue for its next block, at offset; a
+ * later change to the same parameter at the same offset replaces the one
+ * queued. They come in time order: those at the block's start, then
+ * modulation's ticks (d13), so the queue stays sorted by offset. */
+static void put_at(DAW_PLAN *pl, INST *in, uint32_t index, float v,
+                   uint32_t offset) {
+  for (uint32_t i = in->n_params; i-- > 0 && in->params[i].offset == offset;) {
     if (in->params[i].index == index) {
       in->params[i].value = v;
       return;
@@ -1977,7 +2231,27 @@ static void queue_param(DAW_PLAN *pl, INST *in, uint32_t index, float v) {
     pl->dropped++;
     return;
   }
-  in->params[in->n_params++] = (DAW_PARAM_AT){0, index, v};
+  in->params[in->n_params++] = (DAW_PARAM_AT){offset, index, v};
+}
+
+/* a parameter set (a knob, a lane, a macro, a learned controller): queued
+ * at offset, or -- modulated -- its base, given with its modulation at
+ * the next tick */
+static void set_at(DAW_PLAN *pl, INST *in, uint32_t index, float v,
+                   uint32_t offset) {
+  in->live[index] = v;
+  if (in->modt && in->modt[index]) {
+    MODT *t = &pl->modts[in->modt[index] - 1];
+    t->base = v;
+    t->dirty = 1;
+    return;
+  }
+  put_at(pl, in, index, v, offset);
+}
+
+/* the same at the block's start */
+static void queue_param(DAW_PLAN *pl, INST *in, uint32_t index, float v) {
+  set_at(pl, in, index, v, 0);
 }
 
 /* a resized delay's ring from the one before it (d9c): what went into
@@ -2016,26 +2290,42 @@ void daw_plan_start(DAW_PLAN *pl) {
   }
 }
 
-/* a rack's parameter set, and what its macro moves: through the work
- * list, breadth by breadth, never recursing (a macro's targets are
- * deeper racks, so it ends; a list too short drops and counts) */
-static void rack_move(DAW_PLAN *pl, uint32_t rack, uint32_t index, float v) {
+/* a rack's parameter set at offset, and what its macro moves: through
+ * the work list, breadth by breadth, never recursing (a macro's targets
+ * are deeper racks, so it ends; a list too short drops and counts). A
+ * modulated one (d13) is its base, given with its modulation at the next
+ * tick -- unless it's that being given (modulated: the first one). */
+static void rack_move(DAW_PLAN *pl, uint32_t rack, uint32_t index, float v,
+                      uint32_t offset, int modulated) {
   size_t n = 0;
   pl->work[n++] = (WORK){rack, index, v};
   while (n) {
     const WORK w = pl->work[--n];
     RACK *r = &pl->racks[w.rack];
-    r->live[w.index] = w.v;
+    if (!modulated) {
+      r->live[w.index] = w.v;
+      if (r->modt && r->modt[w.index]) {
+        MODT *t = &pl->modts[r->modt[w.index] - 1];
+        t->base = w.v;
+        t->dirty = 1;
+        continue;
+      }
+    }
+    modulated = 0;
+    r->now[w.index] = w.v;
     if (w.index < DAW_RACK_MACRO(0)) {
       chains_heard(pl, r->id, w.v); /* the selector (d9a) */
       continue;
     }
-    if (w.index >= DAW_RACK_SPLIT(0)) { /* a split point: its bands' */
+    if (daw_rack_split_param(w.index)) { /* a split point: its bands' */
       INST *in = find(pl, BANDS_ID(r->id));
       if (in) {
-        queue_param(pl, in, w.index - DAW_RACK_SPLIT(0), w.v);
+        set_at(pl, in, w.index - DAW_RACK_SPLIT(0), w.v, offset);
       }
       continue;
+    }
+    if (w.index >= DAW_RACK_PARAMS) {
+      continue; /* a modulator's: read at its ticks */
     }
     const uint32_t macro = w.index - DAW_RACK_MACRO(0);
     for (uint32_t m = r->map0; m < r->map0 + r->n_maps; m++) {
@@ -2045,7 +2335,7 @@ static void rack_move(DAW_PLAN *pl, uint32_t rack, uint32_t index, float v) {
       }
       const float to = daw_map_value(mp->info, mp->min, mp->max, w.v / 127.0);
       if (!mp->to_rack) {
-        queue_param(pl, &pl->inst[mp->target], mp->param, to);
+        set_at(pl, &pl->inst[mp->target], mp->param, to, offset);
       } else if (n < pl->n_maps + 1) {
         pl->work[n++] = (WORK){mp->target, mp->param, to};
       } else {
@@ -2065,7 +2355,7 @@ int daw_plan_param(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
   }
   value = daw_param_clamp(info, value);
   if (to_rack) {
-    rack_move(pl, at, index, value);
+    rack_move(pl, at, index, value, 0, 0);
   } else {
     queue_param(pl, &pl->inst[at], index, value);
   }
@@ -2087,12 +2377,29 @@ int daw_plan_learn(DAW_PLAN *pl, const DAW_MIDI_EVENT *ev) {
       continue;
     }
     if (c->to_rack) {
-      rack_move(pl, c->target, c->l.param, v);
+      rack_move(pl, c->target, c->l.param, v, 0, 0);
     } else {
       queue_param(pl, &pl->inst[c->target], c->l.param, v);
     }
   }
   return took;
+}
+
+int daw_plan_modulated(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+                       float *out) {
+  uint32_t at;
+  int to_rack;
+  const DAW_PARAM_INFO *info;
+  if (!target(pl, device_id, index, &at, &to_rack, &info)) {
+    return 0;
+  }
+  const uint32_t *modt = to_rack ? pl->racks[at].modt : pl->inst[at].modt;
+  if (modt && modt[index]) {
+    *out = pl->modts[modt[index] - 1].sent;
+    return 2;
+  }
+  *out = to_rack ? pl->racks[at].live[index] : pl->inst[at].live[index];
+  return 1;
 }
 
 int daw_plan_value(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
@@ -2364,6 +2671,60 @@ static void automate(DAW_PLAN *pl, int64_t frame) {
   }
 }
 
+/* a modulators' tick (d13) at offset: each rack's modulators a period
+ * on, then every modulated parameter's value given where it moved --
+ * the racks' first (a macro fanning out at offset onto what it maps,
+ * modulated or not), then the instances' */
+static void mod_tick(DAW_PLAN *pl, uint32_t offset,
+                     const DAW_TRANSPORT *transport) {
+  for (size_t i = 0; i < pl->n_racks; i++) {
+    RACK *r = &pl->racks[i];
+    if (r->mods) {
+      daw_mods_tick(r->mods, r->now, transport->bpm, transport->rate);
+    }
+  }
+  for (size_t k = 0; k < pl->n_modts; k++) {
+    MODT *t = &pl->modts[k];
+    double n = daw_param_to_norm(t->info, t->base);
+    for (uint32_t j = t->r0; j < t->r0 + t->n_r; j++) {
+      const MODR *m = &pl->modr[j];
+      n += (double)m->depth * pl->racks[m->rack].mods->m[m->mod].value;
+    }
+    n = n < 0.0 ? 0.0 : n > 1.0 ? 1.0 : n;
+    const float v = daw_param_clamp(t->info, daw_param_from_norm(t->info, n));
+    if (!t->dirty && v == t->sent) {
+      continue;
+    }
+    t->sent = v;
+    t->dirty = 0;
+    if (t->to_rack) {
+      rack_move(pl, t->target, t->param, v, offset, 1);
+    } else {
+      put_at(pl, &pl->inst[t->target], t->param, v, offset);
+    }
+  }
+}
+
+/* the modulators' ticks in this process's frames (d13), on the clock
+ * kept from plan to plan */
+static void modulate(DAW_PLAN *pl, uint32_t frames,
+                     const DAW_TRANSPORT *transport) {
+  if (!pl->clock) {
+    return;
+  }
+  uint32_t pos = pl->clock->until;
+  for (size_t i = 0; i < pl->n_racks; i++) {
+    RACK *r = &pl->racks[i];
+    if (r->mods) {
+      daw_mods_block(r->mods, r->now, transport, frames, pos);
+    }
+  }
+  for (; pos < frames; pos += DAW_MOD_CR) {
+    mod_tick(pl, pos, transport);
+  }
+  pl->clock->until = pos - frames;
+}
+
 static void glide(DAW_PLAN *pl, uint32_t frames) {
   for (size_t i = 0; i < pl->n_gains; i++) {
     GAIN *g = &pl->gains[i];
@@ -2586,6 +2947,7 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
   tr.key_scale = pl->key_scale;
   const DAW_TRANSPORT *transport = &tr;
   automate(pl, transport->frame);
+  modulate(pl, frames, transport);
   glide(pl, frames);
   midi_stage(pl, frames, transport);
   for (size_t i = 0; i < pl->n_ops; i++) {

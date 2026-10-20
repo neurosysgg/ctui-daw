@@ -21,6 +21,7 @@
 #include "midifx.h"
 #include "missing.h"
 #include "model.h"
+#include "modulator.h"
 #include "multiband.h"
 #include "sampler_device.h"
 #include "synth.h"
@@ -478,16 +479,51 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
    DAW_PARAM_AUTOMATE, 0, NULL},                                               \
       MACRO(1), MACRO(2), MACRO(3), MACRO(4), MACRO(5), MACRO(6), MACRO(7),     \
       MACRO(8)
-static const DAW_PARAM_INFO RACK_PARAMS[] = {RACK_COMMON};
 /* an effect rack's split points after them (d10d: model.h's
- * DAW_RACK_SPLIT), shown only while it splits into bands */
+ * DAW_RACK_SPLIT), shown only while it splits into bands; the other
+ * racks hold them hidden (the modulators' indices the same in all) */
 #define SPLIT(k, hz)                                                           \
   {10 + (k), "split " #k, "Hz", 20.0f, 20000.0f, hz, DAW_SCALE_LOG, NULL,     \
    DAW_PARAM_AUTOMATE, 0, "Split " #k}
+#define NO_SPLIT(k)                                                            \
+  {10 + (k), "split " #k, "Hz", 20.0f, 20000.0f, 1000.0f, DAW_SCALE_LOG, NULL, \
+   DAW_PARAM_HIDDEN, 0, NULL}
+/* the modulators after them (d13: model.h's DAW_RACK_MOD), ids 100 + 16
+ * per modulator (room for fields appended later); drawn by the rack's
+ * strip, not as knobs. Its kind isn't automated (a slot in use or not). */
+#define MA (DAW_PARAM_AUTOMATE | DAW_PARAM_EDITOR)
+#define MODULATOR(k)                                                           \
+  {84 + 16 * (k), "mod " #k " kind", "", 0.0f, DAW_MOD_KINDS_N - 1, 0.0f,      \
+   DAW_SCALE_LIST, DAW_MOD_KIND_LABELS, DAW_PARAM_EDITOR, 0, "Kind"},          \
+      {85 + 16 * (k), "mod " #k " shape", "", 0.0f, DAW_MOD_SHAPES_N - 1,      \
+       0.0f, DAW_SCALE_LIST, DAW_MOD_SHAPE_LABELS, MA, 0, "Shape"},            \
+      {86 + 16 * (k), "mod " #k " rate", "Hz", 0.01f, 40.0f, 1.0f,             \
+       DAW_SCALE_LOG, NULL, MA, 0, "Rate"},                                    \
+      {87 + 16 * (k), "mod " #k " sync", "", 0.0f, 1.0f, 0.0f,                 \
+       DAW_SCALE_TOGGLE, NULL, MA, 0, "Sync"},                                 \
+      {88 + 16 * (k), "mod " #k " div", "", 0.0f, DAW_MOD_DIVS_N - 1, 3.0f,    \
+       DAW_SCALE_LIST, DAW_MOD_DIV_LABELS, MA, 0, "Div"},                      \
+      {89 + 16 * (k), "mod " #k " phase", "\xc2\xb0", 0.0f, 360.0f, 0.0f,      \
+       DAW_SCALE_LINEAR, NULL, MA, 0, "Phase"},                                \
+      {90 + 16 * (k), "mod " #k " smooth", "%", 0.0f, 100.0f, 0.0f,            \
+       DAW_SCALE_LINEAR, NULL, MA, 0, "Smooth"},                               \
+      {91 + 16 * (k), "mod " #k " unipolar", "", 0.0f, 1.0f, 0.0f,             \
+       DAW_SCALE_TOGGLE, NULL, MA, 0, "Unipol"}
+#define MODULATORS                                                             \
+  MODULATOR(1), MODULATOR(2), MODULATOR(3), MODULATOR(4), MODULATOR(5),        \
+      MODULATOR(6), MODULATOR(7), MODULATOR(8)
+static const DAW_PARAM_INFO RACK_PARAMS[] = {
+    RACK_COMMON, NO_SPLIT(1), NO_SPLIT(2), NO_SPLIT(3), NO_SPLIT(4),
+    MODULATORS};
 static const DAW_PARAM_INFO EFFECT_RACK_PARAMS[] = {
     RACK_COMMON,         SPLIT(1, 120.0f),   SPLIT(2, 2500.0f),
-    SPLIT(3, 6000.0f),   SPLIT(4, 12000.0f),
+    SPLIT(3, 6000.0f),   SPLIT(4, 12000.0f), MODULATORS,
 };
+_Static_assert(sizeof RACK_PARAMS / sizeof *RACK_PARAMS == DAW_RACK_ALL,
+               "a rack's parameters: model.h's layout");
+_Static_assert(sizeof EFFECT_RACK_PARAMS / sizeof *EFFECT_RACK_PARAMS ==
+                   DAW_RACK_ALL,
+               "an effect rack's parameters: model.h's layout");
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
 

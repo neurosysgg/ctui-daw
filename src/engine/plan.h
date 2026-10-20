@@ -113,6 +113,13 @@ int daw_plan_learn(DAW_PLAN *pl, const DAW_MIDI_EVENT *ev);
 int daw_plan_value(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
                    float *out);
 
+/* the value the realtime side last gave a parameter with its modulation
+ * (d13): 2 when it's modulated (*out its base plus its routes' at the
+ * last tick, its base before the first), 1 not (*out daw_plan_value's),
+ * 0 not in the plan */
+int daw_plan_modulated(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+                       float *out);
+
 /* the UI side's: the value the instance now has, so the next plan built
  * from this one doesn't queue it again */
 void daw_plan_shadow(DAW_PLAN *pl, uint32_t device_id, uint32_t index,

@@ -175,6 +175,9 @@ enum {
   DAW_SCREEN_DEV_CHAIN_REMOVE, /* the chain it shows taken out */
   DAW_SCREEN_DEV_SECTION = 64, /* + the type's group: folded or not */
   DAW_SCREEN_DEV_SPLIT = 128,  /* + an effect rack's DAW_RACK_SPLIT_MODE */
+  /* + 0: an effect rack's modulators hear its own track; + 1 + i: track
+   * i's notes (d13b) */
+  DAW_SCREEN_DEV_NOTES = 1024,
 };
 
 typedef struct {

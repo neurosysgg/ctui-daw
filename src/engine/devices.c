@@ -509,7 +509,17 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
       {90 + 16 * (k), "mod " #k " smooth", "%", 0.0f, 100.0f, 0.0f,            \
        DAW_SCALE_LINEAR, NULL, MA, k, "Smooth"},                               \
       {91 + 16 * (k), "mod " #k " unipolar", "", 0.0f, 1.0f, 0.0f,             \
-       DAW_SCALE_TOGGLE, NULL, MA, k, "Unipol"}
+       DAW_SCALE_TOGGLE, NULL, MA, k, "Unipol"},                               \
+      {92 + 16 * (k), "mod " #k " attack", "ms", 0.1f, 10000.0f, 10.0f,        \
+       DAW_SCALE_LOG, NULL, MA, k, "Attack"},                                  \
+      {93 + 16 * (k), "mod " #k " decay", "ms", 1.0f, 10000.0f, 300.0f,        \
+       DAW_SCALE_LOG, NULL, MA, k, "Decay"},                                   \
+      {94 + 16 * (k), "mod " #k " sustain", "%", 0.0f, 100.0f, 50.0f,          \
+       DAW_SCALE_LINEAR, NULL, MA, k, "Sustain"},                              \
+      {95 + 16 * (k), "mod " #k " release", "ms", 1.0f, 20000.0f, 500.0f,      \
+       DAW_SCALE_LOG, NULL, MA, k, "Release"},                                 \
+      {96 + 16 * (k), "mod " #k " retrig", "", 0.0f, 1.0f, 0.0f,               \
+       DAW_SCALE_TOGGLE, NULL, MA, k, "Retrig"}
 #define MODULATORS                                                             \
   MODULATOR(1), MODULATOR(2), MODULATOR(3), MODULATOR(4), MODULATOR(5),        \
       MODULATOR(6), MODULATOR(7), MODULATOR(8)

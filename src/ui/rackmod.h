@@ -15,20 +15,27 @@
 
 /* whether rack parameter i (a modulator's field) is a knob: its
  * modulator in use and the field its kind's -- shape and phase an LFO's,
- * smooth a random one's, the rate unsynced or the division synced, sync
- * and unipolar both's; never the kind (its view's menu) */
+ * smooth a random one's, the rate unsynced or the division synced, sync,
+ * unipolar and retrigger both's; an envelope's attack, decay, sustain,
+ * release; never the kind (its view's menu) */
 int daw_ui_rack_mod_knob(const DAW_DEVICE *rack, uint32_t i);
 /* modulator k's kind (DAW_MOD_OFF: not in use) */
 int daw_ui_rack_mod_kind(const DAW_DEVICE *rack, int k);
 /* the first modulator not in use, -1 all eight are */
 int daw_ui_rack_mod_free(const DAW_DEVICE *rack);
-/* "LFO 1", "Random 3" */
+/* "LFO 1", "Random 3", "Env 2" */
 const char *daw_ui_rack_mod_name(const DAW_DEVICE *rack, int k, char *buf,
                                  size_t len);
 /* modulator k's shape over a turn into y[0 .. n) (-1..1; unipolar 0..1):
  * an LFO's as it plays (its phase), a random one's eight made-up steps
- * gliding as its smooth says */
+ * gliding as its smooth says, an envelope's segments (its times on a
+ * log scale, the sustain held a fifth) */
 void daw_ui_rack_mod_shape(const DAW_DEVICE *rack, int k, float *y, int n);
+
+/* the tracks an effect rack's modulators can hear notes from (d13b):
+ * the MIDI tracks, rack's own excepted, their ids into out; how many */
+int daw_ui_notes_sources(DAW_PROJECT *p, const DAW_DEVICE *rack,
+                         uint32_t *out, int cap);
 
 /* the racks whose modulators may move d's parameter, innermost first: d
  * itself when it's a rack (its own parameters, its macros), then the

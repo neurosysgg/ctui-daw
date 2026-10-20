@@ -259,7 +259,7 @@ static inline int daw_rack_split_param(uint32_t param) {
  * a slot not in use. */
 #define DAW_RACK_MODS 8
 typedef enum {
-  DAW_MOD_KIND,     /* DAW_MOD_KINDS: off, LFO, random */
+  DAW_MOD_KIND,     /* DAW_MOD_KINDS: off, LFO, random, envelope */
   DAW_MOD_SHAPE,    /* an LFO's (DAW_MOD_SHAPES) */
   DAW_MOD_RATE,     /* Hz, unsynced */
   DAW_MOD_SYNC,     /* to the tempo: a division's cycle */
@@ -267,9 +267,17 @@ typedef enum {
   DAW_MOD_PHASE,    /* degrees added to an LFO's */
   DAW_MOD_SMOOTH,   /* random: % of a step gliding to the next value */
   DAW_MOD_UNIPOLAR, /* 0..1 out, not -1..1 */
+  /* an envelope's (d13b): ms, ms, %, ms -- 0..1 out, started by every
+   * note on the rack hears, released once none is held */
+  DAW_MOD_ATTACK,
+  DAW_MOD_DECAY,
+  DAW_MOD_SUSTAIN,
+  DAW_MOD_RELEASE,
+  DAW_MOD_RETRIG, /* an LFO's or a random one's: back to its phase at a
+                   * note on */
   DAW_MOD_FIELDS,
 } DAW_MOD_FIELD;
-enum { DAW_MOD_OFF, DAW_MOD_LFO, DAW_MOD_RANDOM, DAW_MOD_KINDS_N };
+enum { DAW_MOD_OFF, DAW_MOD_LFO, DAW_MOD_RANDOM, DAW_MOD_ENV, DAW_MOD_KINDS_N };
 /* rack parameter index of modulator k's field f */
 #define DAW_RACK_MOD(k, f)                                                     \
   (DAW_RACK_PARAMS + (uint32_t)(k) * DAW_MOD_FIELDS + (uint32_t)(f))
@@ -346,6 +354,11 @@ typedef struct {
   uint32_t folded_groups;
   /* an effect rack's split (DAW_RACK_SPLIT_MODE; an undo step, saved) */
   int split;
+  /* the notes a rack's modulators hear (d13b, an envelope's, a note's
+   * retrigger): an instrument or MIDI rack's own, an effect rack's its
+   * track's -- or this track's (by id: a MIDI sidechain; 0 none, gone:
+   * its own) */
+  uint32_t notes_from;
 } DAW_DEVICE;
 
 struct DAW_CHAIN {

@@ -25,7 +25,12 @@ int daw_ui_rack_mod_knob(const DAW_DEVICE *rack, uint32_t i) {
     return 0;
   }
   const int sync = rack->params[DAW_RACK_MOD(k, DAW_MOD_SYNC)] >= 0.5f;
-  switch ((DAW_MOD_FIELD)(i - DAW_RACK_MOD(k, 0))) {
+  const DAW_MOD_FIELD f = (DAW_MOD_FIELD)(i - DAW_RACK_MOD(k, 0));
+  if (kind == DAW_MOD_ENV) { /* d13b: its four */
+    return f == DAW_MOD_ATTACK || f == DAW_MOD_DECAY || f == DAW_MOD_SUSTAIN ||
+           f == DAW_MOD_RELEASE;
+  }
+  switch (f) {
   case DAW_MOD_SHAPE:
   case DAW_MOD_PHASE:
     return kind == DAW_MOD_LFO;
@@ -37,6 +42,7 @@ int daw_ui_rack_mod_knob(const DAW_DEVICE *rack, uint32_t i) {
     return sync;
   case DAW_MOD_SYNC:
   case DAW_MOD_UNIPOLAR:
+  case DAW_MOD_RETRIG:
     return 1;
   default:
     return 0;
@@ -59,6 +65,7 @@ const char *daw_ui_rack_mod_name(const DAW_DEVICE *rack, int k, char *buf,
   snprintf(buf, len, "%s %d",
            kind == DAW_MOD_LFO      ? "LFO"
            : kind == DAW_MOD_RANDOM ? "Random"
+           : kind == DAW_MOD_ENV    ? "Env"
                                     : "Mod",
            k + 1);
   return buf;
@@ -67,7 +74,14 @@ const char *daw_ui_rack_mod_name(const DAW_DEVICE *rack, int k, char *buf,
 void daw_ui_rack_mod_shape(const DAW_DEVICE *rack, int k, float *y, int n) {
   const int kind = daw_ui_rack_mod_kind(rack, k);
   const float *f = rack->params + DAW_RACK_MOD(k < 0 ? 0 : k, 0);
-  const int uni = kind != DAW_MOD_OFF && f[DAW_MOD_UNIPOLAR] >= 0.5f;
+  const int uni = kind == DAW_MOD_ENV ||
+                  (kind != DAW_MOD_OFF && f[DAW_MOD_UNIPOLAR] >= 0.5f);
+  /* an envelope's: its four on a log time scale, the sustain held for a
+   * fifth of the width (0..1 already) */
+  const double ta = log1p(f[DAW_MOD_ATTACK]), td = log1p(f[DAW_MOD_DECAY]),
+               tr = log1p(f[DAW_MOD_RELEASE]), sum = ta + td + tr;
+  const double hold = 0.2, scale = (1.0 - hold) / (sum > 0.0 ? sum : 1.0);
+  const float sus = f[DAW_MOD_SUSTAIN] * 0.01f;
   /* a random one's steps: the same every time it's drawn */
   static const float STEPS[] = {0.6f, -0.3f, 0.9f, -0.8f,
                                 0.1f, -0.5f, 0.4f, -0.1f};
@@ -82,6 +96,12 @@ void daw_ui_rack_mod_shape(const DAW_DEVICE *rack, int k, float *y, int n) {
                           .phase = (uint32_t)(turn * 4294967295.0),
                           .rng = 1};
       v = udsp_lfo_value(&l);
+    } else if (kind == DAW_MOD_ENV) {
+      const double a = ta * scale, dd = a + td * scale, h = dd + hold;
+      v = t < a    ? (float)(t / a)
+          : t < dd ? 1.0f - (1.0f - sus) * (float)((t - a) / (dd - a))
+          : t < h  ? sus
+                   : sus * (float)(1.0 - (t - h) / (1.0 - h));
     } else if (kind == DAW_MOD_RANDOM) {
       const double at = t * 8.0;
       int s = (int)at;
@@ -93,6 +113,19 @@ void daw_ui_rack_mod_shape(const DAW_DEVICE *rack, int k, float *y, int n) {
     }
     y[x] = uni ? (v + 1.0f) * 0.5f : v;
   }
+}
+
+int daw_ui_notes_sources(DAW_PROJECT *p, const DAW_DEVICE *rack,
+                         uint32_t *out, int cap) {
+  size_t at;
+  int own = -1, n = 0;
+  daw_project_find(p, rack, &at, &own);
+  for (size_t i = 0; i < p->n_tracks && n < cap; i++) {
+    if (p->tracks[i]->kind == DAW_TRACK_MIDI && (int)i != own) {
+      out[n++] = p->tracks[i]->id;
+    }
+  }
+  return n;
 }
 
 int daw_ui_mod_racks(DAW_PROJECT *p, DAW_DEVICE *d, uint32_t param,
@@ -139,7 +172,8 @@ static void sweep_one(void *user, DAW_DEVICE *rack, const DAW_MOD_ROUTE *r) {
     return;
   }
   const double dp = r->depth;
-  if (rack->params[DAW_RACK_MOD(k, DAW_MOD_UNIPOLAR)] >= 0.5f) {
+  if (daw_ui_rack_mod_kind(rack, k) == DAW_MOD_ENV ||
+      rack->params[DAW_RACK_MOD(k, DAW_MOD_UNIPOLAR)] >= 0.5f) {
     w->lo += dp < 0.0 ? dp : 0.0;
     w->hi += dp > 0.0 ? dp : 0.0;
   } else {

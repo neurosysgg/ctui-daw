@@ -1790,23 +1790,34 @@ static void test_rack_mods(void) {
   daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
   int n = mod_knobs(&lo, rack, 0, f);
   DAW_TEST_ASSERT(view_hit(&lo, DAW_UI_HIT_MODULATOR, 0) &&
-                      view_hit(&lo, DAW_UI_HIT_MOD_ADD, 1) && n == 5 &&
+                      view_hit(&lo, DAW_UI_HIT_MOD_ADD, 1) && n == 6 &&
                       f[0] == DAW_MOD_SHAPE && f[1] == DAW_MOD_RATE &&
                       f[2] == DAW_MOD_SYNC && f[3] == DAW_MOD_PHASE &&
-                      f[4] == DAW_MOD_UNIPOLAR && lo.panel[0].n_groups == 2,
-                  "an LFO: its view, shape rate sync phase unipolar in a "
-                  "group of its own; the next one's cell after it");
+                      f[4] == DAW_MOD_UNIPOLAR && f[5] == DAW_MOD_RETRIG &&
+                      lo.panel[0].n_groups == 2,
+                  "an LFO: its view, shape rate sync phase unipolar retrig "
+                  "in a group of its own; the next one's cell after it");
   rack->params[DAW_RACK_MOD(0, DAW_MOD_SYNC)] = 1.0f;
   daw_ui_rack_mod_add(rack, 0, DAW_MOD_RANDOM);
   daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
   n = mod_knobs(&lo, rack, 0, f);
   char name[32];
-  DAW_TEST_ASSERT(n == 4 && f[0] == DAW_MOD_SYNC && f[1] == DAW_MOD_DIV &&
+  DAW_TEST_ASSERT(n == 5 && f[0] == DAW_MOD_SYNC && f[1] == DAW_MOD_DIV &&
                       f[2] == DAW_MOD_SMOOTH && f[3] == DAW_MOD_UNIPOLAR &&
+                      f[4] == DAW_MOD_RETRIG &&
                       !strcmp(daw_ui_rack_mod_name(rack, 0, name, sizeof name),
                               "Random 1"),
                   "made random, synced (its fields kept): sync, the "
-                  "division, smooth, unipolar; \"Random 1\"");
+                  "division, smooth, unipolar, retrig; \"Random 1\"");
+  daw_ui_rack_mod_add(rack, 0, DAW_MOD_ENV);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  n = mod_knobs(&lo, rack, 0, f);
+  DAW_TEST_ASSERT(n == 4 && f[0] == DAW_MOD_ATTACK && f[1] == DAW_MOD_DECAY &&
+                      f[2] == DAW_MOD_SUSTAIN && f[3] == DAW_MOD_RELEASE &&
+                      !strcmp(daw_ui_rack_mod_name(rack, 0, name, sizeof name),
+                              "Env 1"),
+                  "an envelope: attack, decay, sustain, release; \"Env 1\"");
+  daw_ui_rack_mod_add(rack, 0, DAW_MOD_RANDOM);
   /* who can move what */
   DAW_DEVICE *racks[4];
   DAW_TEST_ASSERT(daw_ui_mod_racks(p, clip, 0, racks, 4) == 1 &&

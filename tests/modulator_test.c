@@ -9,6 +9,7 @@
 #include "engine/modulator.h"
 #include "engine/plan.h"
 #include "import/preset.h"
+#include "import/project.h"
 #include "rt_guard.h"
 
 /* A rack's modulators (d13a): the LFO's and the random one's values tick
@@ -419,6 +420,141 @@ static void test_unrouted(void) {
   daw_project_free(p);
 }
 
+/* --- envelopes (d13b) -------------------------------------------------- */
+
+static void test_envelope(void) {
+  float pr[DAW_RACK_ALL], v[600];
+  DAW_MODS s;
+  params_of(pr, DAW_MOD_ENV, 0);
+  /* a tick is 1/1500 s: attack 10 ms 15 ticks, decay 300 ms to 50 % 450 */
+  daw_mods_init(&s, 1);
+  ticks(&s, pr, v, 3);
+  const int idle = v[0] == 0.0f && v[2] == 0.0f;
+  daw_mods_note(&s, pr, 1);
+  ticks(&s, pr, v, 15);
+  const int up = fabsf(v[0] - 1.0f / 15.0f) < 1e-5f && v[14] == 1.0f;
+  ticks(&s, pr, v, 460);
+  const int held = v[459] == 0.5f && v[0] < 1.0f && v[0] > 0.99f;
+  daw_mods_note(&s, pr, 1); /* a second note: from where it is */
+  daw_mods_note(&s, pr, 0);
+  ticks(&s, pr, v, 2);
+  const int again = v[0] > 0.5f && v[1] > v[0];
+  ticks(&s, pr, v, 200);
+  daw_mods_note(&s, pr, 0); /* the last off: released, 500 ms = 750 ticks */
+  ticks(&s, pr, v, 200);
+  const int falling = v[199] < v[0] && v[199] > 0.0f;
+  float rest[600];
+  ticks(&s, pr, rest, 600);
+  DAW_TEST_ASSERT(idle && up && held && again && falling &&
+                      rest[599] == 0.0f && s.m[0].stage == DAW_ENV_IDLE,
+                  "an envelope: 0 idle, up in 10 ms, down to its sustain, "
+                  "started again by a note from where it is, held while one "
+                  "is, released to 0 after the last");
+  /* an LFO's retrigger: back to its phase at the note's tick */
+  params_of(pr, DAW_MOD_LFO, 2); /* saw up */
+  pr[DAW_RACK_MOD(0, DAW_MOD_RETRIG)] = 1.0f;
+  daw_mods_init(&s, 1);
+  ticks(&s, pr, v, 7);
+  daw_mods_note(&s, pr, 1);
+  ticks(&s, pr, v + 7, 2);
+  DAW_TEST_ASSERT(v[6] > -0.3f && v[7] == -1.0f && v[8] == -1.0f + 0.125f,
+                  "an LFO retriggered: -1 at the note's tick, on from there");
+}
+
+/* a MIDI track (notes only: no instrument), PROBE's level in an effect
+ * rack moved by an envelope at depth 1; *rack, *probe */
+static DAW_PROJECT *env_project(DAW_DEVICE **rack, DAW_DEVICE **probe,
+                                int audio) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 8 * DAW_PPQN;
+  daw_track_add(p, "keys", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *t =
+      audio ? daw_track_add(p, "bus", DAW_TRACK_AUDIO, -1) : p->tracks[0];
+  DAW_DEVICE *r = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
+  DAW_DEVICE *d = probe_add(daw_rack_add_chain(r, "c"));
+  d->params[0] = 0.0f;
+  r->params[DAW_RACK_MOD(0, DAW_MOD_KIND)] = DAW_MOD_ENV;
+  r->params[DAW_RACK_MOD(0, DAW_MOD_SUSTAIN)] = 100.0f;
+  r->params[DAW_RACK_MOD(0, DAW_MOD_RELEASE)] = 20.0f;
+  daw_mod_route(r, 0, d, 0, 1.0f);
+  *rack = r;
+  *probe = d;
+  return p;
+}
+
+/* frames [0, FRAMES) of p, a note on track at frame 0, off at 2400 (its
+ * envelope's 20 ms release long done at the end); out_a's frame at */
+static float env_level(DAW_PROJECT *p, size_t track, size_t at) {
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  if (!pl) {
+    printf("  build: %s\n", err);
+    return -1.0f;
+  }
+  daw_plan_start(pl);
+  const DAW_NOTE_EVENT on = {1, 60, 0.8f}, off = {0, 60, 0.0f};
+  daw_rt_guarded = 1;
+  daw_plan_note(pl, track, &on);
+  play(pl, p, out_a, 0, 2400, 256);
+  daw_plan_note(pl, track, &off);
+  play(pl, p, out_a, 2400, FRAMES, 256);
+  daw_rt_guarded = 0;
+  daw_plan_free(pl);
+  return out_a[2 * at];
+}
+
+static void test_env_plan(void) {
+  DAW_DEVICE *r, *d;
+  daw_rt_violations = 0;
+  DAW_PROJECT *p = env_project(&r, &d, 0);
+  const float before = env_level(p, 0, 0), held = env_level(p, 0, 2399),
+              gone = env_level(p, 0, FRAMES - 1);
+  DAW_TEST_ASSERT(before > 0.0f && before < 0.1f && held == 1.0f &&
+                      gone == 0.0f,
+                  "its track's note: the envelope up from the note's tick, "
+                  "held, released (%g, %g, %g)",
+                  before, held, gone);
+  daw_project_free(p);
+  /* on an audio track: deaf, then the MIDI track's notes (a sidechain) */
+  p = env_project(&r, &d, 1);
+  const float deaf = env_level(p, 0, 2399);
+  r->notes_from = p->tracks[0]->id;
+  const float side = env_level(p, 0, 2399);
+  DAW_TEST_ASSERT(deaf == 0.0f && side == 1.0f,
+                  "an audio track's rack: no notes of its own; the MIDI "
+                  "track's as its sidechain (%g, %g)",
+                  deaf, side);
+  /* saved with the project, read back by the new track ids */
+  r->params[DAW_RACK_MOD(0, DAW_MOD_KIND)] = DAW_MOD_ENV;
+  d->type = daw_device_type("udsp.clip"); /* a type the file knows */
+  char err[256];
+  char *text = daw_project_text(p, NULL, err, sizeof err);
+  DAW_PROJECT *back =
+      text ? daw_project_parse(text, NULL, 0, err, sizeof err, NULL, 0) : NULL;
+  const DAW_DEVICE *br =
+      back && back->n_tracks == 2 && back->tracks[1]->chain.n_devices
+          ? back->tracks[1]->chain.devices[0]
+          : NULL;
+  DAW_TEST_ASSERT(text && strstr(text, "\"notes_from\"") && br &&
+                      br->notes_from == back->tracks[0]->id && br->n_routes == 1,
+                  "its notes' track saved and read back (%s)",
+                  br ? "" : err);
+  free(text);
+  daw_project_free(back);
+  d->type = &PROBE;
+  daw_project_free(p);
+  /* behind a MIDI effect: what it gives (a transpose: the same note on) */
+  p = env_project(&r, &d, 0);
+  daw_chain_insert(&p->tracks[0]->chain, 0, "daw.pitch");
+  const float behind = env_level(p, 0, 2399);
+  DAW_TEST_ASSERT(behind == 1.0f,
+                  "behind a MIDI effect: its notes reach the envelope (%g)",
+                  behind);
+  DAW_TEST_ASSERT(daw_rt_violations == 0, "no allocation or lock (%d)",
+                  daw_rt_violations);
+  daw_project_free(p);
+}
+
 /* --- the model --------------------------------------------------------- */
 
 static void test_routes(void) {
@@ -512,6 +648,8 @@ int main(void) {
   test_base();
   test_macro();
   test_rebuild();
+  test_envelope();
+  test_env_plan();
   test_unrouted();
   test_routes();
   return daw_test_summary();

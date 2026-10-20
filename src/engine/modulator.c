@@ -3,7 +3,8 @@
 #include "lfo.h"
 #include "osc.h"
 
-const char *const DAW_MOD_KIND_LABELS[] = {"off", "lfo", "random"};
+const char *const DAW_MOD_KIND_LABELS[] = {"off", "lfo", "random",
+                                           "envelope"};
 _Static_assert(sizeof DAW_MOD_KIND_LABELS / sizeof *DAW_MOD_KIND_LABELS ==
                    DAW_MOD_KINDS_N,
                "a label per kind");
@@ -66,7 +67,8 @@ void daw_mods_block(DAW_MODS *s, const float *params, const DAW_TRANSPORT *tr,
   for (int k = 0; k < DAW_RACK_MODS; k++) {
     const float *f = fields(params, k);
     DAW_MOD_STATE *m = &s->m[k];
-    if ((int)f[DAW_MOD_KIND] == DAW_MOD_OFF || f[DAW_MOD_SYNC] < 0.5f) {
+    const int kind = (int)f[DAW_MOD_KIND];
+    if (kind == DAW_MOD_OFF || kind == DAW_MOD_ENV || f[DAW_MOD_SYNC] < 0.5f) {
       continue;
     }
     const double cycles = tr->beat / DIV_BEATS[div_of(f)];
@@ -80,6 +82,66 @@ void daw_mods_block(DAW_MODS *s, const float *params, const DAW_TRANSPORT *tr,
     const int64_t back = m->started ? (int64_t)ahead - DAW_MOD_CR : ahead;
     m->phase = (uint32_t)(at + back * inc);
   }
+}
+
+void daw_mods_note(DAW_MODS *s, const float *params, int on) {
+  if (on) {
+    s->held++;
+  } else if (s->held) {
+    s->held--;
+  }
+  for (int k = 0; k < DAW_RACK_MODS; k++) {
+    const float *f = fields(params, k);
+    DAW_MOD_STATE *m = &s->m[k];
+    const int kind = (int)f[DAW_MOD_KIND];
+    if (kind == DAW_MOD_ENV) {
+      if (on) {
+        m->stage = DAW_ENV_ATTACK;
+      } else if (!s->held && m->stage != DAW_ENV_IDLE) {
+        m->stage = DAW_ENV_RELEASE;
+        m->rel = m->env;
+      }
+    } else if (on && (kind == DAW_MOD_LFO || kind == DAW_MOD_RANDOM) &&
+               f[DAW_MOD_RETRIG] >= 0.5f) {
+      m->phase = 0;
+      m->started = 0; /* the tick it's at doesn't step it on */
+    }
+  }
+}
+
+/* an envelope a tick on: its stage's segment, dt seconds */
+static float envelope(DAW_MOD_STATE *m, const float *f, float dt) {
+  const float sus = f[DAW_MOD_SUSTAIN] * 0.01f;
+  switch (m->stage) {
+  case DAW_ENV_ATTACK:
+    m->env += dt * 1000.0f / f[DAW_MOD_ATTACK];
+    if (m->env >= 1.0f) {
+      m->env = 1.0f;
+      m->stage = DAW_ENV_DECAY;
+    }
+    break;
+  case DAW_ENV_DECAY:
+    m->env -= (1.0f - sus) * dt * 1000.0f / f[DAW_MOD_DECAY];
+    if (m->env <= sus) {
+      m->env = sus;
+      m->stage = DAW_ENV_SUSTAIN;
+    }
+    break;
+  case DAW_ENV_SUSTAIN:
+    m->env = sus;
+    break;
+  case DAW_ENV_RELEASE:
+    m->env -= m->rel * dt * 1000.0f / f[DAW_MOD_RELEASE];
+    if (m->env <= 0.0f) {
+      m->env = 0.0f;
+      m->stage = DAW_ENV_IDLE;
+    }
+    break;
+  default:
+    m->env = 0.0f;
+    break;
+  }
+  return m->env;
 }
 
 static float lfo(const DAW_MOD_STATE *m, const float *f) {
@@ -107,6 +169,10 @@ void daw_mods_tick(DAW_MODS *s, const float *params, double bpm,
     const float *f = fields(params, k);
     DAW_MOD_STATE *m = &s->m[k];
     const int kind = (int)f[DAW_MOD_KIND];
+    if (kind == DAW_MOD_ENV) {
+      m->value = envelope(m, f, (float)DAW_MOD_CR / (float)rate);
+      continue;
+    }
     if (kind != DAW_MOD_LFO && kind != DAW_MOD_RANDOM) {
       m->value = 0.0f;
       continue;

@@ -975,6 +975,31 @@ static int split_items(const DAW_DEVICE *d, CTUI_POPMENU_ITEM *sub) {
   return DAW_RACK_LEFT_RIGHT + 1;
 }
 
+/* where an effect rack's modulators hear notes from (d13b): its track,
+ * or a MIDI track's -- a submenu in menu_sub[5]; how many */
+static int notes_items(SCREEN *s, const DAW_DEVICE *d) {
+  CTUI_POPMENU_ITEM *sub = s->menu_sub[5];
+  uint32_t ids[32];
+  const int n = daw_ui_notes_sources(s->p, d, ids, 32);
+  const DAW_TRACK *on =
+      d->notes_from ? daw_ui_track_by_id(s->p, d->notes_from) : NULL;
+  int k = 0;
+  sub[k++] = (CTUI_POPMENU_ITEM){
+      .label = "&Its own track",
+      .act = DAW_SCREEN_ACT_DEV,
+      .arg = DAW_SCREEN_DEV_NOTES,
+      .flags = CTUI_POPMENU_RADIO | (on ? 0 : CTUI_POPMENU_CHECKED)};
+  for (int i = 0; i < n && k < 33; i++) {
+    const DAW_TRACK *t = daw_ui_track_by_id(s->p, ids[i]);
+    sub[k++] = (CTUI_POPMENU_ITEM){
+        .label = daw_screen_menu_text(s, "%s", t->name),
+        .act = DAW_SCREEN_ACT_DEV,
+        .arg = DAW_SCREEN_DEV_NOTES + 1 + daw_track_index(s->p, t),
+        .flags = CTUI_POPMENU_RADIO | (t == on ? CTUI_POPMENU_CHECKED : 0)};
+  }
+  return k;
+}
+
 void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
   s->n_menu_text = 0;
   s->mfor.dev = dev;
@@ -1033,6 +1058,9 @@ void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
           (CTUI_POPMENU_ITEM){.label = "Spli&t",
                               .sub = s->menu_sub[4],
                               .sub_count = split_items(dev, s->menu_sub[4])};
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "Modulators' &notes from",
+                                    .sub = s->menu_sub[5],
+                                    .sub_count = notes_items(s, dev)};
     }
     it[n++] = (CTUI_POPMENU_ITEM){.label = "&Group into a rack",
                                   .keys = "g",
@@ -1170,7 +1198,18 @@ void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act) {
     }
     return;
   default:
-    if (dev && act >= DAW_SCREEN_DEV_SPLIT) {
+    if (dev && act >= DAW_SCREEN_DEV_NOTES) {
+      const int i = act - DAW_SCREEN_DEV_NOTES - 1;
+      const uint32_t id =
+          i >= 0 && i < (int)s->p->n_tracks ? s->p->tracks[i]->id : 0;
+      if (id != dev->notes_from) {
+        daw_screen_edit(s, "Modulators' notes");
+        daw_edit_touch(s->h, &dev->notes_from, sizeof dev->notes_from);
+        dev->notes_from = id;
+        daw_screen_done(s);
+        daw_screen_reinstall(s);
+      }
+    } else if (dev && act >= DAW_SCREEN_DEV_SPLIT) {
       daw_screen_split(s, dev, act - DAW_SCREEN_DEV_SPLIT);
     } else if (dev && act >= DAW_SCREEN_DEV_SECTION) {
       daw_screen_fold(s, dev, act - DAW_SCREEN_DEV_SECTION);

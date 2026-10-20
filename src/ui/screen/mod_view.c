@@ -144,10 +144,14 @@ static void rack_view(SCREEN *s, CTUI_COMPOSITOR *c, int pi, int k) {
     }
   }
   char what[32];
-  const uint32_t at = daw_ui_rack_mod_kind(d, m) == DAW_MOD_LFO
-                          ? DAW_RACK_MOD(m, DAW_MOD_SHAPE)
-                          : DAW_RACK_MOD(m, DAW_MOD_SMOOTH);
-  if (at == DAW_RACK_MOD(m, DAW_MOD_SHAPE)) {
+  const int kind = daw_ui_rack_mod_kind(d, m);
+  const uint32_t at = kind == DAW_MOD_LFO ? DAW_RACK_MOD(m, DAW_MOD_SHAPE)
+                                          : DAW_RACK_MOD(m, DAW_MOD_SMOOTH);
+  const DAW_TRACK *from =
+      d->notes_from ? daw_ui_track_by_id(s->p, d->notes_from) : NULL;
+  if (kind == DAW_MOD_ENV) { /* d13b: where its notes come from */
+    snprintf(what, sizeof what, from ? "← %s" : "ADSR", from ? from->name : "");
+  } else if (at == DAW_RACK_MOD(m, DAW_MOD_SHAPE)) {
     daw_param_text(&d->type->params[at], d->params[at], what, sizeof what);
   } else {
     snprintf(what, sizeof what, "%s", d->params[at] > 0.0f ? "glide" : "S&H");
@@ -676,6 +680,13 @@ void daw_screen_rack_mod_menu(SCREEN *s, int panel, int k, int add, int row,
       .flags = add ? 0
                    : CTUI_POPMENU_RADIO |
                          (kind == DAW_MOD_RANDOM ? CTUI_POPMENU_CHECKED : 0)};
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = add ? "Add an &envelope" : "&Envelope",
+      .act = ACT_RMOD_KIND,
+      .arg = DAW_MOD_ENV,
+      .flags = add ? 0
+                   : CTUI_POPMENU_RADIO |
+                         (kind == DAW_MOD_ENV ? CTUI_POPMENU_CHECKED : 0)};
   if (!add) {
     char name[32];
     daw_ui_rack_mod_name(rack, k, name, sizeof name);

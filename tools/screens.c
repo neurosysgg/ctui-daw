@@ -214,7 +214,8 @@ static const CTUI_HARNESS_STEP split_steps[] = {
 
 /* d13b: an Audio Effect Rack's modulators: the "+ Mod" cell (an LFO
  * added), its view dragged onto a knob inside (a route: the knob's ring),
- * the knob's menu (Modulate with, the route's depth) */
+ * the knob's menu (Modulate with, the route's depth); an envelope added,
+ * the rack's menu (where its modulators' notes come from) */
 static const CTUI_HARNESS_STEP rackmod_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"),
     K("a"), K(CTUI_HK_UP), K(CTUI_HK_ENTER), D,
@@ -224,7 +225,10 @@ static const CTUI_HARNESS_STEP rackmod_steps[] = {
     K("\x1b[<0;61;25M"), K("\x1b[<32;50;28M"), K("\x1b[<32;38;30M"), D,
     K("\x1b[<0;38;30m"), D,
     /* the knob's menu: the route's submenu */
-    CLICK(2, 38, 30), D, K(CTUI_HK_ESC), D, BYE};
+    CLICK(2, 38, 30), D, K(CTUI_HK_ESC), D,
+    /* the next "+ Mod": an envelope; the rack's menu, its notes from */
+    CLICK(0, 85, 25), D, K("e"), D, CLICK(2, 30, 24), D, K("n"), D,
+    K(CTUI_HK_ESC), K(CTUI_HK_ESC), D, BYE};
 
 /* d12: a Convolver (the picker's fourth from its end), no response yet;
  * its picture clicked: the browser at the Impulses (the factory set

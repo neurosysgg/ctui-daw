@@ -212,12 +212,16 @@ static const ITEM MODULATION[] = {
 };
 
 static const ITEM RACK_MODS[] = {
-    {"click + Mod", "A rack's modulator: an LFO or a random one (eight)"},
+    {"click + Mod", "A rack's modulator: an LFO, a random one, an envelope "
+                    "(eight)"},
     {"drag ✥", "It onto a knob inside the rack or one of its macros: a "
                "route (+25 %)"},
     {"click its view", "Its kind (LFO, random), or take it out"},
     {"right click a knob", "Modulate with; a route's depth typed, inverted, "
                            "removed"},
+    {"an envelope", "Started by the rack's notes (an effect rack's menu: "
+                    "from a track)"},
+    {"Retrig", "An LFO or a random one back to its phase at a note"},
 };
 
 static const ITEM LFO_EDITOR[] = {

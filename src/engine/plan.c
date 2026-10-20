@@ -259,6 +259,10 @@ typedef struct {
   DAW_MODS *mods; /* NULL: no routes, nothing ticks */
   uint32_t from;  /* borrowed: its index in prev */
   int borrowed, given;
+  /* the notes its ear heard (d13b), for the ticks at or after their
+   * offsets (NOTE_QUEUE; NULL: no ear) */
+  DAW_NOTE_AT *heard;
+  uint32_t n_heard;
 } RACK;
 
 typedef struct {
@@ -301,6 +305,18 @@ typedef struct {
   uint32_t rack, mod;
   float depth;
 } MODR;
+
+/* A rack's modulators' ear (d13b): the notes its envelopes and its
+ * retriggers hear -- a track's (by index) from whose node (TARGET's
+ * from), through the zones on the way -- for its rack (by id; its index
+ * once the racks are made, -1 none: no routes) */
+typedef struct {
+  uint32_t track, from;
+  uint8_t key_lo, key_hi;
+  float vel_lo, vel_hi;
+  uint32_t rack_id;
+  int rack;
+} EAR;
 
 /* the modulators' clock (d13): frames to the next tick from the next
  * process's start, kept from plan to plan as a delay's state is */
@@ -354,6 +370,8 @@ struct DAW_PLAN {
   MODR *modr;
   size_t n_modr;
   MOD_CLOCK *clock; /* NULL: nothing modulated */
+  EAR *ears;
+  size_t n_ears, cap_ears;
   uint32_t clock_from;
   int clock_borrowed, clock_given;
   AUDIO *audio;
@@ -917,10 +935,58 @@ static void split_out(BUILD *b, const DAW_DEVICE *d, size_t i, size_t parts,
   }
 }
 
+/* whether a rack's modulators hear notes: an envelope, a retrigger */
+static int hears(const DAW_DEVICE *d) {
+  for (int k = 0; k < DAW_RACK_MODS && d->type->n_params >= DAW_RACK_ALL;
+       k++) {
+    const int kind = (int)d->params[DAW_RACK_MOD(k, DAW_MOD_KIND)];
+    if (kind == DAW_MOD_ENV ||
+        ((kind == DAW_MOD_LFO || kind == DAW_MOD_RANDOM) &&
+         d->params[DAW_RACK_MOD(k, DAW_MOD_RETRIG)] >= 0.5f)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* rack d's ear (d13b): the notes reaching it on track (z: whose, through
+ * which zones) -- an effect rack's from another track when it names one
+ * (a MIDI sidechain) */
+static void ear(BUILD *b, const DAW_DEVICE *d, uint32_t track, ZONE z) {
+  DAW_PLAN *pl = b->pl;
+  if (!hears(d)) {
+    return;
+  }
+  EAR e = {.track = track,
+           .from = z.from,
+           .key_lo = z.key_lo,
+           .key_hi = z.key_hi,
+           .vel_lo = z.vel_lo,
+           .vel_hi = z.vel_hi,
+           .rack_id = d->id,
+           .rack = -1};
+  const int side = !strcmp(d->type->id, DAW_EFFECT_RACK) && d->notes_from
+                       ? track_by_id(b->p, d->notes_from)
+                       : -1;
+  if (side >= 0) {
+    e = (EAR){.track = (uint32_t)side,
+              .key_hi = 127,
+              .vel_hi = 1.0f,
+              .rack_id = d->id,
+              .rack = -1};
+  }
+  if (!grow(&pl->ears, &pl->cap_ears, pl->n_ears, sizeof(EAR))) {
+    fail(b, "out of memory");
+    return;
+  }
+  pl->ears[pl->n_ears++] = e;
+}
+
 static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
                        uint32_t track, ZONE z) {
   const int instrument = strcmp(d->type->id, DAW_INSTRUMENT_RACK) == 0 ||
                          strcmp(d->type->id, DAW_DRUM_RACK) == 0;
+  ear(b, d, track, z);
   /* an effect rack's chains each take a copy of what came in */
   uint32_t in = 0, bands = 0;
   const size_t parts = instrument ? 0 : daw_rack_parts(d);
@@ -1037,6 +1103,7 @@ static int put_target(BUILD *b, TARGET **arr, size_t *n, size_t *cap,
 static ZONE build_midi_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
                             uint32_t track, ZONE z) {
   DAW_PLAN *pl = b->pl;
+  ear(b, d, track, z);
   float none = 0.0f;
   const DAW_DEVICE m = {
       .id = MERGE_ID(d->id), .type = &daw_notes_type, .params = &none};
@@ -1951,6 +2018,16 @@ static int controls(const DAW_PROJECT *p, DAW_PLAN *pl, DAW_PLAN *prev) {
     r->n_maps = (uint32_t)pl->n_maps - r->map0;
   }
   ok = ok && modulation(ra, n, pl, prev);
+  for (size_t k = 0; ok && k < pl->n_ears; k++) { /* d13b */
+    RACK *r = find_rack(pl, pl->ears[k].rack_id);
+    if (r && r->mods) {
+      pl->ears[k].rack = (int)(r - pl->racks);
+      if (!r->heard &&
+          !(r->heard = malloc(NOTE_QUEUE * sizeof(DAW_NOTE_AT)))) {
+        ok = 0;
+      }
+    }
+  }
   free(ra);
   if (ok && p->n_learn) {
     pl->learn = malloc(p->n_learn * sizeof(LEARN));
@@ -2177,7 +2254,9 @@ void daw_plan_free(DAW_PLAN *pl) {
       free(pl->racks[i].mods);
     }
     free(pl->racks[i].modt);
+    free(pl->racks[i].heard);
   }
+  free(pl->ears);
   if (!pl->clock_borrowed && !pl->clock_given) {
     free(pl->clock);
   }
@@ -2221,6 +2300,9 @@ void daw_plan_free(DAW_PLAN *pl) {
  * modulation's ticks (d13), so the queue stays sorted by offset. */
 static void put_at(DAW_PLAN *pl, INST *in, uint32_t index, float v,
                    uint32_t offset) {
+  /* a MIDI effect's: it's run before the ticks (the notes its envelopes
+   * hear come from it) -- its change a block late, at its start */
+  offset = in->type->role == DAW_ROLE_MIDI ? 0 : offset;
   for (uint32_t i = in->n_params; i-- > 0 && in->params[i].offset == offset;) {
     if (in->params[i].index == index) {
       in->params[i].value = v;
@@ -2602,6 +2684,20 @@ static void deliver(DAW_PLAN *pl, size_t track, uint32_t from, uint32_t offset,
       queue_note(pl, t->inst, offset, e);
     }
   }
+  for (size_t i = 0; ev->on != DAW_NOTE_CHOKE && i < pl->n_ears; i++) {
+    const EAR *e = &pl->ears[i];
+    if (e->rack < 0 || e->track != track || e->from != from ||
+        ev->pitch < e->key_lo || ev->pitch > e->key_hi ||
+        (ev->on && (ev->velocity < e->vel_lo || ev->velocity > e->vel_hi))) {
+      continue;
+    }
+    RACK *r = &pl->racks[e->rack];
+    if (r->n_heard == NOTE_QUEUE) {
+      pl->dropped++;
+      continue;
+    }
+    r->heard[r->n_heard++] = (DAW_NOTE_AT){offset, *ev};
+  }
 }
 
 void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev) {
@@ -2679,9 +2775,20 @@ static void mod_tick(DAW_PLAN *pl, uint32_t offset,
                      const DAW_TRANSPORT *transport) {
   for (size_t i = 0; i < pl->n_racks; i++) {
     RACK *r = &pl->racks[i];
-    if (r->mods) {
-      daw_mods_tick(r->mods, r->now, transport->bpm, transport->rate);
+    if (!r->mods) {
+      continue;
     }
+    /* the notes it heard by now, in the order heard (d13b) */
+    uint32_t left = 0;
+    for (uint32_t j = 0; j < r->n_heard; j++) {
+      if (r->heard[j].offset <= offset) {
+        daw_mods_note(r->mods, r->now, r->heard[j].ev.on);
+      } else {
+        r->heard[left++] = r->heard[j];
+      }
+    }
+    r->n_heard = left;
+    daw_mods_tick(r->mods, r->now, transport->bpm, transport->rate);
   }
   for (size_t k = 0; k < pl->n_modts; k++) {
     MODT *t = &pl->modts[k];
@@ -2723,6 +2830,14 @@ static void modulate(DAW_PLAN *pl, uint32_t frames,
     mod_tick(pl, pos, transport);
   }
   pl->clock->until = pos - frames;
+  /* the notes past the last tick: the next process's first */
+  for (size_t i = 0; i < pl->n_racks; i++) {
+    RACK *r = &pl->racks[i];
+    for (uint32_t j = 0; r->heard && j < r->n_heard; j++) {
+      r->heard[j].offset =
+          r->heard[j].offset > frames ? r->heard[j].offset - frames : 0;
+    }
+  }
 }
 
 static void glide(DAW_PLAN *pl, uint32_t frames) {
@@ -2947,9 +3062,10 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
   tr.key_scale = pl->key_scale;
   const DAW_TRANSPORT *transport = &tr;
   automate(pl, transport->frame);
+  midi_stage(pl, frames, transport);
+  /* after the MIDI effects: the notes they give reach the envelopes */
   modulate(pl, frames, transport);
   glide(pl, frames);
-  midi_stage(pl, frames, transport);
   for (size_t i = 0; i < pl->n_ops; i++) {
     const OP *op = &pl->ops[i];
     float *dst = pl->bufs + op->dst * stride;

@@ -307,6 +307,13 @@ static void extra(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d, int in) {
   if (any) {
     ctui_buf_printf(b, "]");
   }
+  /* a rack's modulators' notes from another track (d13b) */
+  const uint32_t nf = d->notes_from ? file_track(w, d->notes_from) : 0;
+  if (nf) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"notes_from\": %" PRIu32, nf);
+  }
 }
 
 static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
@@ -617,6 +624,7 @@ typedef struct {
 typedef struct {
   DAW_DEVICE *d;
   const CTUI_JSON *inputs;
+  uint32_t notes_from; /* the file's track id, 0 none (d13b) */
 } PENDING_INPUTS;
 
 typedef struct {
@@ -728,12 +736,14 @@ static int built(DAW_DEVJSON *j, DAW_DEVICE *d, const CTUI_JSON *v) {
     d->data = pl;
   }
   const CTUI_JSON *inputs = ctui_json_get(v, "inputs");
-  if (inputs && inputs->type == CTUI_JSON_ARRAY) {
+  const uint32_t nf = ctui_json_uint(ctui_json_get(v, "notes_from"), 0);
+  if ((inputs && inputs->type == CTUI_JSON_ARRAY) || nf) {
     if (!grow(&r->inputs, &r->cap_inputs, r->n_inputs, sizeof(*r->inputs))) {
       snprintf(j->err, j->errlen, "out of memory");
       return 0;
     }
-    r->inputs[r->n_inputs++] = (PENDING_INPUTS){d, inputs};
+    r->inputs[r->n_inputs++] = (PENDING_INPUTS){
+        d, inputs && inputs->type == CTUI_JSON_ARRAY ? inputs : NULL, nf};
   }
   return 1;
 }
@@ -1055,7 +1065,12 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
 static void read_inputs(READER *r) {
   for (size_t i = 0; i < r->n_inputs; i++) {
     const CTUI_JSON *in = r->inputs[i].inputs;
-    for (int k = 0; k < in->count; k++) {
+    const DAW_TRACK *nt =
+        r->inputs[i].notes_from
+            ? map_find(r->tracks, r->n_tracks, r->inputs[i].notes_from)
+            : NULL;
+    r->inputs[i].d->notes_from = nt ? nt->id : 0;
+    for (int k = 0; in && k < in->count; k++) {
       const CTUI_JSON *e = &in->items[k];
       const DAW_TRACK *t = map_find(
           r->tracks, r->n_tracks, ctui_json_uint(ctui_json_get(e, "track"), 0));

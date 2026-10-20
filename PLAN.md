@@ -80,6 +80,17 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, d13b envelopes (session 46 = ctui-wm session 250)
+
+**Envelopes committed (the user tried them and confirmed): d13 whole**: a modulator
+kind of its own (ADSR, started by the notes a rack hears), Retrig on
+LFOs and random ones, an effect rack's notes from another MIDI track
+(its menu). HISTORY.md "Session 46". d13 whole once committed. Later
+(the user's call): a live dot of the modulated value on a knob, alt+drag
+of a route's depth; open: an envelope's curves (linear only), the LFO's
+drawn shape for rack modulators, a modulated MIDI effect's knob a block
+late.
+
 ## State, d13b screen (session 45 = ctui-wm session 250)
 
 **The strip committed (the user tried it and confirmed)**: a rack's

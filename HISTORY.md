@@ -4,6 +4,44 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 46 (2026-10-20) [ctui-wm 250]: d13b, envelopes
+
+- **The kind**: `envelope` (kind 3) with attack (0.1 ms-10 s), decay,
+  sustain (%), release -- fields appended (ids 108-111 + 16 per
+  modulator), and `retrig` (112): an LFO or a random one back to its
+  phase at a note on. An envelope is linear segments at the tick's
+  rate, 0..1: every note on the rack hears restarts the attack from
+  where it is (no jump), the last note off releases from where it is;
+  the held count lives in the modulators' state, so a rebuild keeps it.
+- **What a rack hears** (plan.c's EAR): an instrument, drum or MIDI
+  rack the notes reaching it (its zones on the way, whose node: behind a
+  MIDI effect, what that gives); an effect rack its track's at that
+  point -- or (`notes_from`, a MIDI sidechain) another track's, picked
+  in its menu (Modulators' notes from: its own track, the MIDI tracks),
+  saved with the project by the file's track ids (presets don't carry
+  it). Heard notes queue on the rack and apply at the first tick at or
+  after their offset; only racks with an envelope or a retrigger listen.
+- **Order**: the modulators now tick after the MIDI effects ran, so an
+  arpeggiator's notes start envelopes in the same block; a MIDI
+  effect's own modulated knob takes its change at the next block's
+  start (put_at's offset 0 for them).
+- **The screen**: the kind menu and "+ Mod" have the envelope; its
+  column shows attack, decay, sustain, release, its view the ADSR (log
+  times, the sustain a fifth) and "ADSR" or "← Track" under it; LFOs and
+  random ones got a Retrig knob; its routes sweep one way (0..1). Help:
+  two lines.
+- **Tests**: modulator_test 34 (the envelope tick by tick -- idle, a 10
+  ms attack, the decay to its sustain, a second note from where it is,
+  held, released; an LFO retriggered; through a plan: its track's note,
+  an audio track's rack deaf then a MIDI track's as its sidechain,
+  notes_from saved and read back, behind daw.pitch; no allocation or
+  lock), ui_test (an envelope's four knobs, "Env 1"; Retrig on LFO and
+  random). The d13a hash unchanged (26948875d6b7c783, plain, AVX2,
+  clang). Screens: `rackmod` adds an envelope and opens the rack's menu;
+  `split` differs by the menu's new item. make test, SAN, TSAN, AVX2,
+  clang, boundary clean.
+- The user tried them and confirmed: committed, d13 whole.
+
 ## Session 45 (2026-10-20) [ctui-wm 250]: d13b, the modulators on the screen
 
 - The user looked for the modulators on the screen after d13a (engine

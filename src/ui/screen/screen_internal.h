@@ -64,6 +64,7 @@
 #include "ui/record.h"
 #include "ui/roll.h"
 #include "ui/tempolane.h"
+#include "ui/timeedit.h"
 
 /* the rows the screen gives each part */
 #define TRACKS_W 26  /* the track list's columns, its separator after */
@@ -151,6 +152,12 @@ enum {
   DAW_SCREEN_ARR_RANGE_DELETE,
   DAW_SCREEN_ARR_RANGE_PASTE,
   DAW_SCREEN_ARR_RANGE_CLIP,
+  /* ... over the song's time, every track (Ableton's) */
+  DAW_SCREEN_ARR_TIME_DELETE,
+  DAW_SCREEN_ARR_TIME_INSERT,
+  DAW_SCREEN_ARR_TIME_CUT,
+  DAW_SCREEN_ARR_TIME_PASTE,
+  DAW_SCREEN_ARR_TIME_DUPLICATE,
 };
 /* the piano roll's (daw_screen_roll_act) */
 enum {
@@ -189,12 +196,14 @@ enum {
 
 /* a track's stretch of a time selection copied (range_view.c): which
  * track (from the first selected; the ruler's: its index), its kind,
- * its clips (starts from the selection's) */
+ * its clips (starts from the selection's), its lanes' stretches */
 typedef struct {
   int track;
   DAW_TRACK_KIND kind;
   DAW_CLIP **clips;
   size_t n;
+  DAW_TIME_ENV *envs;
+  size_t n_envs;
 } RANGE_ROW;
 
 typedef struct {
@@ -344,9 +353,10 @@ typedef struct {
   /* a time selection (range_view.c, ctrl+drag): [a, b) on tracks
    * first..last, or every track (all: the ruler's); its drag -- from
    * tick0 (col0) on lane k0, the modifiers but ctrl (alt: off the grid);
-   * the range copied last (rows, all, its length: rb.n 0 none; the clip's
-   * board and it are never both kept); a file from the browser for the
-   * selection (an audio track's: fill) */
+   * the range copied last (rows, all, its length, the tempo's stretch
+   * when all: rb.n 0 none; the clip's board and it are never both
+   * kept); a file from the browser for the selection (an audio track's:
+   * fill) */
   struct {
     int on, drag, moved, all, first, last, k0, col0;
     unsigned mods;
@@ -356,6 +366,7 @@ typedef struct {
     RANGE_ROW *row;
     int n, all;
     int64_t length;
+    DAW_TIME_TEMPO tempo;
   } rb;
   struct {
     int on;
@@ -411,8 +422,10 @@ typedef struct {
    * DAW_UI_MIXER_* param; where from, the travel's px) */
   int mixer, mix_master;
   /* the control on the strip with the keys that ↑ ↓ move: a DAW_UI_MIXER_*
-   * param, or DAW_SCREEN_MIX_SEND + k (d5b) */
-  int mix_ctl;
+   * param, or DAW_SCREEN_MIX_SEND + k (d5b); held: a click or alt+↑ ↓
+   * took it, the wheel turns it (over it only; elsewhere the strips
+   * scroll), a click off it or Esc lets go */
+  int mix_ctl, mix_held;
   DAW_MIX_VIEW mix;
   DAW_MIX_HOLD holds[DAW_MIX_STRIPS][2];
   struct {
@@ -926,8 +939,10 @@ int daw_screen_range_ruler(const SCREEN *s, int col, CTUI_CELL *st);
 int daw_screen_range_ruler_items(SCREEN *s, CTUI_POPMENU_ITEM *it,
                                  int64_t tick);
 void daw_screen_range_lane_menu(SCREEN *s, int row, int col);
-/* one of DAW_SCREEN_ARR_RANGE_*; its keys while there's one (1 taken) */
+/* one of DAW_SCREEN_ARR_RANGE_* or _TIME_*; its keys while there's one
+ * (1 taken) */
 void daw_screen_range_act(SCREEN *s, int act);
+void daw_screen_range_time(SCREEN *s, int act);
 int daw_screen_range_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 /* the browser's file for the selection on track t: where it goes (1),
  * then the clip made, cut to the selection's end (inside its command) */

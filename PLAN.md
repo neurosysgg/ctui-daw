@@ -80,15 +80,25 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, the time's edits (session 48 = ctui-wm session 252)
+
+**Committed (the user tried it and confirmed)**: session 47's three open
+items -- a range's clipboard carries its tracks' automation (the
+ruler's the tempo too), cut and delete clear the lanes there; Delete
+Time, Insert Silence, Cut / Paste / Duplicate Time over every track
+(`src/ui/timeedit.c`); the Mixer's faders, pans and sends take the
+wheel only once clicked (HISTORY.md "Session 48"). Open: a curved
+segment cut by an edge keeps its curve over what's left (a slightly
+different bend); a tempo point off a bar line restarts its bars (the
+tempo map's rule, the tempo lane's too); the loop brace isn't an undo
+step.
+
 ## State, knobs and a time selection (session 47 = ctui-wm session 251)
 
-**Committed (the user tried it and confirmed)**: the wheel turns only a
-focused knob, a click off the knobs or Esc lets go; a time selection
-(ctrl+drag on the lanes, or the ruler for every track), its menus,
-keys and clipboard (HISTORY.md "Session 47"). Open: automation and the
-tempo lane aren't copied with a range (Ableton's do with every track);
-no Delete / Insert Time (the gap stays); the Mixer's faders still take
-the wheel wherever it passes.
+**Committed (5efcdba; the user tried it and confirmed)**: the wheel
+turns only a focused knob, a click off the knobs or Esc lets go; a time
+selection (ctrl+drag on the lanes, or the ruler for every track), its
+menus, keys and clipboard (HISTORY.md "Session 47").
 
 ## State, d13b envelopes (session 46 = ctui-wm session 250)
 

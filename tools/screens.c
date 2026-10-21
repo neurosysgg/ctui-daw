@@ -112,11 +112,15 @@
  *   wheel    the fixture's devices: the wheel over the pan knob (not
  *            focused: nothing), the knob clicked and wheeled (a step), a
  *            click off the knobs (none focused), the wheel again
- *            (nothing); Esc
+ *            (nothing); Esc; the same over the Mixer's first fader
  *   range    the fixture's time selection: ctrl+drag over two tracks,
  *            its menu, copied, pasted two bars on; ctrl+drag on the
  *            ruler (every track), its menu, deleted, undone; an empty
- *            stretch of a lane, a MIDI clip its size from its menu */
+ *            stretch of a lane, a MIDI clip its size from its menu
+ *   time     the fixture's time over every track: a bar of silence
+ *            put in at bar 1 (ctrl+I), deleted (ctrl+shift+Del); bar 1
+ *            duplicated after it, undone; copied, pasted with its time
+ *            at bar 4 */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -143,6 +147,10 @@
 #define CTRL_SHIFT_R "\x1b[114:82;6u"
 #define CTRL_SHIFT_O "\x1b[111:79;6u"
 #define CTRL_SHIFT_I "\x1b[105:73;6u"
+#define CTRL_SHIFT_D "\x1b[100:68;6u"
+#define CTRL_SHIFT_V "\x1b[118:86;6u"
+#define CTRL_SHIFT_DEL "\x1b[3;6~"
+#define CTRL_I "\x1b[105;5u"
 #define F9 "\x1b[20~"
 #define SHIFT_F9 "\x1b[20;2~"
 #define CTRL_F9 "\x1b[20;5~"
@@ -493,7 +501,12 @@ static const CTUI_HARNESS_STEP wheel_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), D,
     K("\x1b[<64;35;16M"), D, CLICK(0, 35, 16), K("\x1b[<64;35;16M"), D,
     CLICK(0, 60, 20), K("\x1b[<64;35;16M"), D, CLICK(0, 35, 16),
-    K(CTUI_HK_ESC), D, BYE};
+    K(CTUI_HK_ESC), D,
+    /* the Mixer's: the wheel over the first fader (not held: nothing),
+     * the fader clicked and wheeled (a step), a click off the strips,
+     * the wheel again (nothing) */
+    K(CTUI_HK_TAB), K("\x1b[<64;3;8M"), D, CLICK(0, 3, 8),
+    K("\x1b[<64;3;8M"), D, CLICK(0, 50, 8), K("\x1b[<64;3;8M"), D, BYE};
 
 /* a ctrl+drag from (c0, r0) to (c1, r1): a time selection */
 #define CTRL_DRAG(c0, r0, c1, r1)                                              \
@@ -512,6 +525,18 @@ static const CTUI_HARNESS_STEP range_steps[] = {
     CTRL_DRAG(28, 3, 35, 3), CLICK(2, 30, 3), D, K("e"), D, K("\x1a"), D,
     /* tri's empty bar 4: a MIDI clip its size from its menu */
     CTRL_DRAG(76, 8, 91, 8), CLICK(2, 80, 8), D, K("h"), D, BYE};
+
+/* the time's edits over every track: silence put in, deleted; a bar
+ * duplicated, undone; copied and pasted with its time */
+static const CTUI_HARNESS_STEP time_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q,
+    /* the ruler's bar 1: a bar of silence there (the song a bar on),
+     * then that bar deleted (back) */
+    CTRL_DRAG(28, 3, 43, 3), D, K(CTRL_I), D, K(CTRL_SHIFT_DEL), D,
+    /* bar 1 duplicated after it (what's after a bar on); undone */
+    CTRL_DRAG(28, 3, 43, 3), K(CTRL_SHIFT_D), D, K("\x1a"), D,
+    /* copied; the cursor at bar 4, pasted with its time */
+    K("\x03"), CLICK(0, 76, 4), K(CTRL_SHIFT_V), D, BYE};
 
 #define BACK7 "\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f"
 
@@ -693,7 +718,8 @@ static const struct {
              {"midirack", midirack_steps, 1, 40, 200},
              {"rackmod", rackmod_steps, 1, 40, 200},
              {"wheel", wheel_steps, 1, 30, 110},
-             {"range", range_steps, 1, 30, 110}};
+             {"range", range_steps, 1, 30, 110},
+             {"time", time_steps, 1, 30, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

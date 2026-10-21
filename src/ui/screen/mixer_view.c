@@ -422,6 +422,7 @@ static void pick_ctl(SCREEN *s, int dir) {
   if (what >= 0 && what <= last) {
     s->mix_ctl = what;
   }
+  s->mix_held = 1;
   show_ctl(s);
 }
 
@@ -441,6 +442,12 @@ int daw_screen_mixer_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   switch (k->type) {
   case CTUI_KEY_TAB:
     s->mixer = 0;
+    return 1;
+  case CTUI_KEY_ESC:
+    if (!s->mix_held) {
+      return 0;
+    }
+    s->mix_held = 0; /* the control let go */
     return 1;
   case CTUI_KEY_LEFT:
   case CTUI_KEY_RIGHT: {
@@ -586,12 +593,15 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       m->action == CTUI_MOUSE_SCROLL_UP || m->action == CTUI_MOUSE_SCROLL_DOWN;
   if (wheel) {
     const int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;
-    if (h.kind == DAW_MIX_HIT_FADER || h.kind == DAW_MIX_HIT_PAN ||
-        h.kind == DAW_MIX_HIT_SEND) {
-      const int what = h.kind == DAW_MIX_HIT_PAN ? DAW_UI_MIXER_PAN
-                       : h.kind == DAW_MIX_HIT_SEND
-                           ? DAW_SCREEN_MIX_SEND + h.send
-                           : DAW_UI_MIXER_VOLUME;
+    const int what = h.kind == DAW_MIX_HIT_PAN ? DAW_UI_MIXER_PAN
+                     : h.kind == DAW_MIX_HIT_SEND
+                         ? DAW_SCREEN_MIX_SEND + h.send
+                         : DAW_UI_MIXER_VOLUME;
+    if ((h.kind == DAW_MIX_HIT_FADER || h.kind == DAW_MIX_HIT_PAN ||
+         h.kind == DAW_MIX_HIT_SEND) &&
+        s->mix_held && h.track == keyed(s) && what == ctl(s)) {
+      /* only the control held (a click): passing over the others the
+       * strips scroll on */
       DAW_MIXER *mx = mixer_of(s, h.track);
       daw_screen_mixer_set(s, mx, what,
                            daw_ui_step(info(what), value(mx, what), dir,
@@ -613,6 +623,11 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       daw_screen_tracks_menu(s, m->row, m->col);
     }
     return 1;
+  }
+  if (m->action == CTUI_MOUSE_PRESS && m->button == 0) {
+    /* held while pressed on one, else let go */
+    s->mix_held = h.kind == DAW_MIX_HIT_FADER || h.kind == DAW_MIX_HIT_PAN ||
+                  h.kind == DAW_MIX_HIT_SEND;
   }
   if (m->action != CTUI_MOUSE_PRESS || m->button != 0 ||
       h.kind == DAW_MIX_HIT_NONE) {

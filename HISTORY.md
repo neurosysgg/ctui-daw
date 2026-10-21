@@ -4,6 +4,58 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 48 (2026-10-21) [ctui-wm 252]: the time's edits; the Mixer's wheel
+
+Session 47's open items, the user's pick: the automation and the tempo
+with a range, Delete / Insert Time, the Mixer's faders and the wheel.
+
+- **The Mixer** (`screen/mixer_view.c`): a fader, a pan or a send takes
+  the wheel only once held -- a click on it, or alt+↑ ↓ picking it --
+  and only on its own strip; elsewhere the strips scroll. A click off
+  it, or Esc, lets go (`mix_held`). Help: the Mixer's lines.
+- **The automation with a range** (`src/ui/timeedit.c`): copying takes
+  every lane with points of the tracks it's on -- its value at the
+  start, the points inside, its value at the end -- groups' and
+  returns' too. A paste lays each onto the same lane of the track it
+  goes onto (made if there's none: the mixer's always, a device's only
+  when the device is that track's), over [at, at + length]: a point
+  either side keeps the line outside as it was, a jump where they
+  differ (an empty lane's: its knob's value). Cut and Delete leave a
+  straight line across the stretch from its value at a to the one at b.
+- **The tempo with the ruler's range**: copied, the points inside and
+  the tempo at its start (a ramp's value there, ramping on); pasted, the
+  tempo there the copy's, the meters staying the ruler's (a point there
+  changing the meter kept, the copied tempo on it), the tempo after the
+  stretch as before. A point that would change nothing (the same tempo
+  and meter, no ramps, its bars where they were) isn't made.
+- **Time** (Ableton's): Delete Time (ctrl+shift+Del) takes [a, b) out
+  of every track -- clips (take lanes' too) cut there, what starts
+  after moving back; the lanes their line before a, then from b on;
+  the tempo the same; markers in it to a, after it back; the song
+  shorter --; Insert Silence (ctrl+I) puts the selection's length in at
+  its start (a clip over it split, the lanes and the tempo held at
+  their values there, a ramp's resumed after); Cut Time (ctrl+shift+X),
+  Paste Time (ctrl+shift+V: the clipboard with as much time put in at
+  the cursor first), Duplicate Time (ctrl+shift+D: after the
+  selection). A frozen track anywhere refuses them (its render would be
+  left behind). The loop brace and the cursor move with the time; a
+  loop deleted whole is off. In both menus of a selection.
+- **Kept as is**: a curved segment cut by an edge keeps its curve over
+  what's left of it; a ramp into a pasted stretch ends at its tempo; a
+  tempo point restarts its bars (tempo.h), so an edge off a bar line
+  makes a short bar there -- the tempo lane's rule already.
+- **Tests**: `tests/timeedit_test.c` 41 (lanes copied, pasted onto
+  their own track and another -- a lane made, a device not its left
+  out --, cleared; the tempo pasted, over a meter change, with no point
+  needed, a ramp's middle copied; Delete Time over clips, a take, a
+  lane, the tempo, a marker, the length; Insert Silence the same, at
+  the start, inside a ramp; each undone / redone to the byte). Screens:
+  `wheel` the Mixer's fader (unheld: nothing; clicked: a step; a click
+  off: nothing), `time` new (silence at bar 1, deleted; bar 1
+  duplicated, undone; pasted with its time at bar 4), `range` its menu's
+  new items; the rest the same (`convolver`'s load % aside -- timing, at
+  HEAD too). make test, SAN, TSAN clean.
+
 ## Session 47 (2026-10-20) [ctui-wm 251]: knobs and the wheel; a time selection
 
 The user's asks, in no particular order: the wheel caught knobs on its

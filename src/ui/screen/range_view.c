@@ -6,9 +6,12 @@
  * track; a lane's: the same over the tracks selected, and a clip the
  * selection's size there), its keys (ctrl+C / X / V, Del, ctrl+L, Esc)
  * and its clipboard -- each track's stretch kept (ui/arrange.h's
- * daw_arr_range_copy), pasted back over as long a span: what was there
- * and the selection's silence replaced. Cut and delete leave the gap
- * (Ableton's; nothing after moves). */
+ * daw_arr_range_copy), its automation's (ui/timeedit.h's; the ruler's
+ * the tempo's too), pasted back over as long a span: what was there and
+ * the selection's silence replaced. Cut and delete leave the gap
+ * (Ableton's; nothing after moves). The time's edits (Ableton's again:
+ * delete, insert silence, cut, paste, duplicate) take every track
+ * along, whatever is selected: what's after moves. */
 
 #include "screen_internal.h"
 
@@ -193,10 +196,12 @@ int daw_screen_range_ruler(const SCREEN *s, int col, CTUI_CELL *st) {
 static void board_free(SCREEN *s) {
   for (int i = 0; i < s->rb.n; i++) {
     daw_arr_range_free(s->rb.row[i].clips, s->rb.row[i].n);
+    daw_time_env_free(s->rb.row[i].envs, s->rb.row[i].n_envs);
   }
   free(s->rb.row);
   s->rb.row = NULL;
   s->rb.n = 0;
+  daw_time_tempo_free(&s->rb.tempo);
 }
 
 void daw_screen_range_board_free(SCREEN *s) { board_free(s); }
@@ -213,14 +218,54 @@ static int any_frozen(SCREEN *s) {
   return 0;
 }
 
-/* the selection's stretches onto the clipboard (the clip's one goes) */
+/* the same over every track: time moved under a frozen one would leave
+ * its render behind */
+static int song_frozen(SCREEN *s) {
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    if (daw_screen_frozen(s, s->p->tracks[i])) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* whether a track has automation to copy */
+static int has_lanes(const DAW_TRACK *t) {
+  for (size_t i = 0; i < t->n_envs; i++) {
+    if (t->envs[i]->n_points) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* whether the selection takes something of track i: its clips, its
+ * lanes */
+static int copied(const SCREEN *s, int i) {
+  const DAW_TRACK *t = s->p->tracks[i];
+  return in_scope(s, i) && (plays(t) || has_lanes(t));
+}
+
+static void rows_free(RANGE_ROW *row, int n) {
+  for (int j = 0; j < n; j++) {
+    daw_arr_range_free(row[j].clips, row[j].n);
+    daw_time_env_free(row[j].envs, row[j].n_envs);
+  }
+  free(row);
+}
+
+/* the selection's stretches onto the clipboard -- the clips, the lanes,
+ * the ruler's the tempo too (the clip's one goes) */
 static int copy(SCREEN *s) {
   int n = 0;
   for (int i = 0; i < (int)s->p->n_tracks; i++) {
-    n += in_scope(s, i) && plays(s->p->tracks[i]);
+    n += copied(s, i);
   }
   RANGE_ROW *row = n ? calloc((size_t)n, sizeof *row) : NULL;
-  if (!n || !row) {
+  DAW_TIME_TEMPO tempo = {0};
+  if (!n || !row ||
+      (s->rs.all && !daw_time_tempo_copy(s->p, s->rs.a, s->rs.b, &tempo))) {
+    free(row);
     snprintf(s->msg, sizeof s->msg, "%s",
              n ? "Out of memory." : "No MIDI or audio track selected.");
     return 0;
@@ -228,17 +273,17 @@ static int copy(SCREEN *s) {
   int k = 0;
   for (int i = 0; i < (int)s->p->n_tracks; i++) {
     const DAW_TRACK *t = s->p->tracks[i];
-    if (!in_scope(s, i) || !plays(t)) {
+    if (!copied(s, i)) {
       continue;
     }
     row[k].track = s->rs.all ? i : i - s->rs.first;
     row[k].kind = t->kind;
-    if (!daw_arr_range_copy(s->p, t, s->rs.a, s->rs.b, &row[k].clips,
-                            &row[k].n)) {
-      for (int j = 0; j < k; j++) {
-        daw_arr_range_free(row[j].clips, row[j].n);
-      }
-      free(row);
+    if ((plays(t) && !daw_arr_range_copy(s->p, t, s->rs.a, s->rs.b,
+                                         &row[k].clips, &row[k].n)) ||
+        !daw_time_env_copy(t, s->rs.a, s->rs.b, &row[k].envs,
+                           &row[k].n_envs)) {
+      rows_free(row, k + 1);
+      daw_time_tempo_free(&tempo);
       snprintf(s->msg, sizeof s->msg, "Out of memory.");
       return 0;
     }
@@ -251,16 +296,19 @@ static int copy(SCREEN *s) {
   s->rb.n = n;
   s->rb.all = s->rs.all;
   s->rb.length = s->rs.b - s->rs.a;
+  s->rb.tempo = tempo;
   return 1;
 }
 
-/* the selection cleared on its tracks: the gap left */
+/* the selection cleared on its tracks -- the clips, the lanes a line
+ * across it: the gap left */
 static void clear(SCREEN *s, const char *label) {
   daw_screen_edit(s, label);
   for (int i = 0; i < (int)s->p->n_tracks; i++) {
     DAW_TRACK *t = s->p->tracks[i];
-    if (in_scope(s, i) && plays(t) &&
-        !daw_arr_clear(s->h, s->p, t, s->rs.a, s->rs.b, NULL)) {
+    if (in_scope(s, i) &&
+        ((plays(t) && !daw_arr_clear(s->h, s->p, t, s->rs.a, s->rs.b, NULL)) ||
+         !daw_time_env_clear(s->h, t, s->rs.a, s->rs.b))) {
       daw_edit_cancel(s->h);
       snprintf(s->msg, sizeof s->msg, "Out of memory.");
       return;
@@ -270,47 +318,67 @@ static void clear(SCREEN *s, const char *label) {
   daw_screen_clips_changed(s);
 }
 
-/* ctrl+V with a range copied: at the cursor's grid line, onto the same
- * tracks (the ruler's: every one), else from the selected track down;
- * a track of the other kind left alone. Selected afterwards, the cursor
- * past it (pasting again lays them end to end). */
-static void paste(SCREEN *s) {
-  const int64_t at = daw_arr_snap(
-      s->p, daw_arr_grid(s->p, &s->view), s->cursor, -1);
-  const int n = (int)s->p->n_tracks;
-  int first = n, last = -1;
-  for (int k = 0; k < s->rb.n; k++) {
-    const int i = s->rb.all ? s->rb.row[k].track : s->track + s->rb.row[k].track;
-    if (i >= 0 && i < n && s->p->tracks[i]->kind == s->rb.row[k].kind &&
-        daw_screen_frozen(s, s->p->tracks[i])) {
-      return;
-    }
-  }
-  daw_screen_edit(s, "Paste");
-  int skipped = 0;
+/* the track row k of the clipboard goes onto at the cursor: the same
+ * one (the ruler's), else so many from the selected one; -1 none (past
+ * the last, or of another kind) */
+static int row_track(const SCREEN *s, int k) {
+  const RANGE_ROW *row = &s->rb.row[k];
+  const int i = s->rb.all ? row->track : s->track + row->track;
+  return i >= 0 && i < (int)s->p->n_tracks &&
+                 s->p->tracks[i]->kind == row->kind
+             ? i
+             : -1;
+}
+
+/* the clipboard at at, inside a command: its rows (*first .. *last the
+ * tracks they went onto, *skipped those left out), the ruler's tempo; 0
+ * out of memory */
+static int paste_rows(SCREEN *s, int64_t at, int *first, int *last,
+                      int *skipped) {
+  *first = (int)s->p->n_tracks;
+  *last = -1;
+  *skipped = 0;
   for (int k = 0; k < s->rb.n; k++) {
     const RANGE_ROW *row = &s->rb.row[k];
-    const int i = s->rb.all ? row->track : s->track + row->track;
-    if (i < 0 || i >= n || s->p->tracks[i]->kind != row->kind) {
-      skipped += row->n > 0;
+    const int i = row_track(s, k);
+    if (i < 0) {
+      *skipped += row->n > 0 || row->n_envs > 0;
       continue;
     }
-    if (!daw_arr_range_paste(s->h, s->p, s->p->tracks[i], row->clips, row->n,
-                             s->rb.length, at)) {
-      daw_edit_cancel(s->h);
-      snprintf(s->msg, sizeof s->msg, "Out of memory.");
-      return;
+    DAW_TRACK *t = s->p->tracks[i];
+    if ((plays(t) && !daw_arr_range_paste(s->h, s->p, t, row->clips, row->n,
+                                          s->rb.length, at)) ||
+        !daw_time_env_paste(s->h, s->p, t, row->envs, row->n_envs,
+                            s->rb.length, at)) {
+      return 0;
     }
-    first = i < first ? i : first;
-    last = i > last ? i : last;
+    *first = i < *first ? i : *first;
+    *last = i > *last ? i : *last;
   }
-  if (last < 0) {
-    daw_edit_cancel(s->h);
-    snprintf(s->msg, sizeof s->msg,
-             "No track here takes it (MIDI onto MIDI, audio onto audio).");
-    return;
+  return !s->rb.all || !s->rb.tempo.n ||
+         daw_time_tempo_paste(s->h, s->p, &s->rb.tempo, s->rb.length, at);
+}
+
+/* whether a track the clipboard's clips would go onto is frozen (said) */
+static int paste_frozen(SCREEN *s) {
+  for (int k = 0; k < s->rb.n; k++) {
+    const int i = row_track(s, k);
+    if (i >= 0 && plays(s->p->tracks[i]) &&
+        daw_screen_frozen(s, s->p->tracks[i])) {
+      return 1;
+    }
   }
-  daw_screen_done(s);
+  return 0;
+}
+
+/* where a paste goes: the cursor's grid line */
+static int64_t paste_at(const SCREEN *s) {
+  return daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), s->cursor, -1);
+}
+
+/* the pasted stretch selected, the cursor past it (pasting again lays
+ * them end to end); a word on what was left out */
+static void pasted(SCREEN *s, int64_t at, int first, int last, int skipped) {
   s->rs.on = 1;
   s->rs.all = s->rb.all;
   s->rs.first = first;
@@ -324,6 +392,142 @@ static void paste(SCREEN *s) {
     snprintf(s->msg, sizeof s->msg,
              "%d track%s left out: no track of %s kind there.", skipped,
              skipped > 1 ? "s" : "", skipped > 1 ? "their" : "its");
+  }
+}
+
+/* ctrl+V with a range copied: at the cursor's grid line, onto the same
+ * tracks (the ruler's: every one), else from the selected track down;
+ * a track of the other kind left alone */
+static void paste(SCREEN *s) {
+  const int64_t at = paste_at(s);
+  if (paste_frozen(s)) {
+    return;
+  }
+  daw_screen_edit(s, "Paste");
+  int first, last, skipped;
+  if (!paste_rows(s, at, &first, &last, &skipped)) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  if (last < 0 && !(s->rb.all && s->rb.tempo.n)) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg,
+             "No track here takes it (MIDI onto MIDI, audio onto audio).");
+    return;
+  }
+  daw_screen_done(s);
+  pasted(s, at, first, last, skipped);
+}
+
+/* --- time: every track ---------------------------------------------------- */
+
+/* tick after [a, b) is taken out (d < 0: one in it to a) or d put in at
+ * a (b == a) */
+static int64_t moved(int64_t tick, int64_t a, int64_t b, int64_t d) {
+  if (d < 0 && tick >= a && tick < b) {
+    return a;
+  }
+  return tick >= b ? tick + d : tick;
+}
+
+/* the loop brace and the cursor where the time moved them; a loop
+ * deleted whole is off */
+static void time_moved(SCREEN *s, int64_t a, int64_t b, int64_t d) {
+  s->loop[0] = moved(s->loop[0], a, b, d);
+  s->loop[1] = moved(s->loop[1], a, b, d);
+  if (s->looping && s->loop[1] <= s->loop[0]) {
+    s->looping = 0;
+    daw_engine_loop(s->e, 0, s->loop[0], s->loop[1]);
+  }
+  s->cursor = moved(s->cursor, a, b, d);
+}
+
+/* the selection's time taken out of the song (Ableton's Delete Time) */
+static void delete_time(SCREEN *s, const char *label) {
+  const int64_t a = s->rs.a, b = s->rs.b;
+  daw_screen_edit(s, label);
+  if (!daw_time_delete(s->h, s->p, a, b)) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_range_clear(s);
+  time_moved(s, a, b, a - b);
+  s->cursor = a;
+  daw_screen_clips_changed(s);
+}
+
+/* the selection's length of silence at its start (Insert Silence): it
+ * stays selected, empty */
+static void insert_time(SCREEN *s) {
+  const int64_t a = s->rs.a, len = s->rs.b - s->rs.a;
+  daw_screen_edit(s, "Insert Silence");
+  if (!daw_time_insert(s->h, s->p, a, len)) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  daw_arr_fit(s->h, s->p);
+  daw_screen_done(s);
+  time_moved(s, a, a, len);
+  s->cursor = a;
+  daw_screen_clips_changed(s);
+}
+
+/* the clipboard at at with as much time put in first (Paste Time); what
+ * was there moves on after it */
+static void paste_time(SCREEN *s, int64_t at, const char *label) {
+  if (paste_frozen(s)) {
+    return;
+  }
+  daw_screen_edit(s, label);
+  int first, last, skipped;
+  if (!daw_time_insert(s->h, s->p, at, s->rb.length) ||
+      !paste_rows(s, at, &first, &last, &skipped)) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  daw_arr_fit(s->h, s->p);
+  daw_screen_done(s);
+  time_moved(s, at, at, s->rb.length);
+  if (last < 0) {
+    first = last = s->track; /* the time's in, nothing on it */
+  }
+  pasted(s, at, first, last, skipped);
+}
+
+void daw_screen_range_time(SCREEN *s, int act) {
+  if (act == DAW_SCREEN_ARR_TIME_PASTE) {
+    if (s->rb.n && !song_frozen(s)) {
+      paste_time(s, paste_at(s), "Paste Time");
+    }
+    return;
+  }
+  if (!s->rs.on || song_frozen(s)) {
+    return;
+  }
+  switch (act) {
+  case DAW_SCREEN_ARR_TIME_DELETE:
+    delete_time(s, "Delete Time");
+    return;
+  case DAW_SCREEN_ARR_TIME_INSERT:
+    insert_time(s);
+    return;
+  case DAW_SCREEN_ARR_TIME_CUT:
+    if (copy(s)) {
+      delete_time(s, "Cut Time");
+    }
+    return;
+  case DAW_SCREEN_ARR_TIME_DUPLICATE:
+    if (copy(s)) {
+      paste_time(s, s->rs.b, "Duplicate Time");
+    }
+    return;
+  default:
+    return;
   }
 }
 
@@ -378,6 +582,10 @@ void daw_screen_range_filled(SCREEN *s, DAW_TRACK *t, DAW_CLIP *c) {
 }
 
 void daw_screen_range_act(SCREEN *s, int act) {
+  if (act >= DAW_SCREEN_ARR_TIME_DELETE) {
+    daw_screen_range_time(s, act);
+    return;
+  }
   if (act == DAW_SCREEN_ARR_RANGE_PASTE) {
     if (s->rb.n) {
       paste(s);
@@ -427,6 +635,21 @@ static int item(CTUI_POPMENU_ITEM *it, int n, const char *label,
   return n;
 }
 
+/* the time's items (every track's): a selection's, a paste's */
+static int time_items(SCREEN *s, CTUI_POPMENU_ITEM *it, int n, int sel) {
+  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  if (sel) {
+    n = item(it, n, "Cut ti&me", "Ctrl+Shift+X", DAW_SCREEN_ARR_TIME_CUT, 0);
+    n = item(it, n, "Dupl&icate time", "Ctrl+Shift+D",
+             DAW_SCREEN_ARR_TIME_DUPLICATE, 0);
+    n = item(it, n, "Delete &time", "Ctrl+Shift+Del",
+             DAW_SCREEN_ARR_TIME_DELETE, 0);
+    n = item(it, n, "Insert &silence", "Ctrl+I", DAW_SCREEN_ARR_TIME_INSERT, 0);
+  }
+  return item(it, n, "Paste time", "Ctrl+Shift+V", DAW_SCREEN_ARR_TIME_PASTE,
+              s->rb.n ? 0 : CTUI_POPMENU_OFF);
+}
+
 int daw_screen_range_ruler_items(SCREEN *s, CTUI_POPMENU_ITEM *it,
                                  int64_t tick) {
   int n = 0;
@@ -438,9 +661,14 @@ int daw_screen_range_ruler_items(SCREEN *s, CTUI_POPMENU_ITEM *it,
     n = item(it, n, "C&ut", "Ctrl+X", DAW_SCREEN_ARR_RANGE_CUT, 0);
     n = item(it, n, "&Copy", "Ctrl+C", DAW_SCREEN_ARR_RANGE_COPY, 0);
     n = item(it, n, "D&elete", "Del", DAW_SCREEN_ARR_RANGE_DELETE, 0);
-  }
-  if (s->rb.n && s->rb.all) {
+    if (s->rb.n && s->rb.all) {
+      n = item(it, n, "&Paste", "Ctrl+V", DAW_SCREEN_ARR_RANGE_PASTE, 0);
+    }
+    n = time_items(s, it, n, 1);
+  } else if (s->rb.n && s->rb.all) {
     n = item(it, n, "&Paste", "Ctrl+V", DAW_SCREEN_ARR_RANGE_PASTE, 0);
+    n = item(it, n, "Paste time", "Ctrl+Shift+V", DAW_SCREEN_ARR_TIME_PASTE,
+             0);
   }
   if (n) {
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
@@ -468,26 +696,31 @@ void daw_screen_range_lane_menu(SCREEN *s, int row, int col) {
   }
   n = item(it, n, "Loop the selectio&n", "Ctrl+L", DAW_SCREEN_ARR_RANGE_LOOP,
            0);
+  n = time_items(s, it, n, 1);
   daw_screen_menu_show(s, n, row, col);
 }
 
 /* --- the keys ------------------------------------------------------------ */
 
 int daw_screen_range_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  const int shift = (k->mods & CTUI_MOD_SHIFT) != 0;
   if (k->type == CTUI_KEY_CHAR && k->ch == 0x16 && s->rb.n) {
-    paste(s); /* ctrl+V: the range copied last */
+    /* ctrl+V: the range copied last; ctrl+shift+V with its time */
+    daw_screen_range_act(s, shift ? DAW_SCREEN_ARR_TIME_PASTE
+                                  : DAW_SCREEN_ARR_RANGE_PASTE);
     return 1;
   }
   if (!s->rs.on) {
     return 0;
   }
-  const int shift = (k->mods & CTUI_MOD_SHIFT) != 0;
+  const int ctrl = (k->mods & CTUI_MOD_CTRL) != 0;
   if (k->type == CTUI_KEY_ESC) {
     daw_screen_range_clear(s);
     return 1;
   }
-  if (k->type == CTUI_KEY_DELETE && !(k->mods & CTUI_MOD_CTRL)) {
-    daw_screen_range_act(s, DAW_SCREEN_ARR_RANGE_DELETE);
+  if (k->type == CTUI_KEY_DELETE && (!ctrl || shift)) {
+    daw_screen_range_act(s, ctrl ? DAW_SCREEN_ARR_TIME_DELETE
+                                 : DAW_SCREEN_ARR_RANGE_DELETE);
     return 1;
   }
   if (k->type != CTUI_KEY_CHAR) {
@@ -496,17 +729,31 @@ int daw_screen_range_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   switch (k->ch) {
   case 0x7f:
   case 0x08:
-    if (k->mods & CTUI_MOD_CTRL) {
-      return 0;
+    if (ctrl && !shift) {
+      return 0; /* ctrl+Backspace: the tracks' */
     }
-    daw_screen_range_act(s, DAW_SCREEN_ARR_RANGE_DELETE);
+    daw_screen_range_act(s, ctrl ? DAW_SCREEN_ARR_TIME_DELETE
+                                 : DAW_SCREEN_ARR_RANGE_DELETE);
     return 1;
   case 0x03: /* ctrl+C */
     daw_screen_range_act(s, DAW_SCREEN_ARR_RANGE_COPY);
     return 1;
-  case 0x18: /* ctrl+X */
-    daw_screen_range_act(s, DAW_SCREEN_ARR_RANGE_CUT);
+  case 0x18: /* ctrl+X; ctrl+shift+X the time with it */
+    daw_screen_range_act(s, shift ? DAW_SCREEN_ARR_TIME_CUT
+                                  : DAW_SCREEN_ARR_RANGE_CUT);
     return 1;
+  case 0x04: /* ctrl+shift+D: the time duplicated (ctrl+D: the clip's) */
+    if (shift) {
+      daw_screen_range_act(s, DAW_SCREEN_ARR_TIME_DUPLICATE);
+      return 1;
+    }
+    return 0;
+  case 0x09: /* ctrl+I (ctrl+shift+I: the inputs) */
+    if (!shift) {
+      daw_screen_range_act(s, DAW_SCREEN_ARR_TIME_INSERT);
+      return 1;
+    }
+    return 0;
   case 0x0c: /* ctrl+L: looped, or off when it is */
     if (s->looping && s->loop[0] == s->rs.a && s->loop[1] == s->rs.b) {
       s->looping = 0;

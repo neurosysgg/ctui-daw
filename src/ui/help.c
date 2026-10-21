@@ -66,10 +66,15 @@ static const ITEM ARRANGE[] = {
                   "ruler: every track)"},
     {"ctrl+C ctrl+X ctrl+V",
      "The selection copied, cut, pasted at the cursor (over what's there)"},
+    {"(its automation)", "Copied with it, the ruler's with the tempo too"},
     {"Del  ctrl+L  Esc", "The selection deleted (the gap left), looped, "
                          "dropped"},
-    {"right click it", "Its menu: loop, cut, copy, delete; on a lane a clip "
-                       "its size"},
+    {"ctrl+shift+Del  ctrl+I",
+     "Its time deleted / as much silence put in (every track)"},
+    {"ctrl+shift+X V D", "Its time cut / pasted at the cursor / duplicated "
+                         "(what's after moves)"},
+    {"right click it", "Its menu: loop, cut, copy, delete, the time's; a "
+                       "clip its size"},
 };
 
 static const ITEM AUTOMATION[] = {
@@ -110,7 +115,10 @@ static const ITEM MIXER[] = {
     {"alt+↑ ↓", "Pick what ↑ ↓ move: the volume, the pan, a send"},
     {"Enter", "Type its value (dB; the pan -1 .. 1)"},
     {"Del  shift+Del", "It to its default (0 dB, a send off) / pan centred"},
-    {"drag  wheel", "A fader, a pan or a send (shift: finer)"},
+    {"drag", "A fader, a pan or a send (shift: finer)"},
+    {"wheel", "The one clicked (or alt+↑ ↓ picked; elsewhere: scroll the "
+              "strips)"},
+    {"click off it  Esc", "None held for the wheel"},
     {"shift+P  click", "A return's sends taken pre / post fader"},
     {"click M S ●", "Mute, solo, arm (ctrl: arm another too)"},
     {"click the peak", "Its number cleared (the loudest since)"},

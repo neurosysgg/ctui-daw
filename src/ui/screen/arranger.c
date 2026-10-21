@@ -1240,6 +1240,11 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
   case DAW_SCREEN_ARR_RANGE_DELETE:
   case DAW_SCREEN_ARR_RANGE_PASTE:
   case DAW_SCREEN_ARR_RANGE_CLIP:
+  case DAW_SCREEN_ARR_TIME_DELETE:
+  case DAW_SCREEN_ARR_TIME_INSERT:
+  case DAW_SCREEN_ARR_TIME_CUT:
+  case DAW_SCREEN_ARR_TIME_PASTE:
+  case DAW_SCREEN_ARR_TIME_DUPLICATE:
     daw_screen_range_act(s, act);
     return;
   case DAW_SCREEN_ARR_BROWSE:

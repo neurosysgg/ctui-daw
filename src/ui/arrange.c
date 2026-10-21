@@ -1013,6 +1013,80 @@ int daw_arr_comp(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
   return 1;
 }
 
+/* --- a time selection's clipboard ---------------------------------------- */
+
+void daw_arr_range_free(DAW_CLIP **clips, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    daw_clip_free(clips[i]);
+  }
+  free(clips);
+}
+
+int daw_arr_range_copy(const DAW_PROJECT *p, const DAW_TRACK *t, int64_t a,
+                       int64_t b, DAW_CLIP ***out, size_t *n) {
+  *out = NULL;
+  *n = 0;
+  if (b <= a || !t->n_clips) {
+    return 1;
+  }
+  DAW_CLIP **got = calloc(t->n_clips, sizeof *got);
+  if (!got) {
+    return 0;
+  }
+  size_t k = 0;
+  for (size_t i = 0; i < t->n_clips; i++) {
+    const DAW_CLIP *c = t->clips[i];
+    const int64_t cs = c->start, ce = daw_clip_end(c);
+    const int64_t x = a > cs ? a : cs, y = b < ce ? b : ce;
+    if (y <= x) {
+      continue;
+    }
+    /* comp's stretch, starting from a */
+    DAW_CLIP *d = calloc(1, sizeof *d);
+    got[k] = d;
+    if (!d) {
+      daw_arr_range_free(got, k);
+      return 0;
+    }
+    k++;
+    d->start = x - a;
+    d->length = y - x;
+    if (c->sample) {
+      audio_from(p, d, c, x);
+      d->fade_in = x > cs ? declick(p) : d->fade_in;
+      d->fade_out = y < ce ? declick(p) : d->fade_out;
+    } else if (!copy_notes(d, c, x == cs ? INT64_MIN : x - cs,
+                           y == ce ? INT64_MAX : y - cs, x - cs)) {
+      daw_arr_range_free(got, k);
+      return 0;
+    }
+  }
+  if (!k) {
+    free(got);
+    return 1;
+  }
+  *out = got;
+  *n = k;
+  return 1;
+}
+
+int daw_arr_range_paste(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                        DAW_CLIP *const *clips, size_t n, int64_t length,
+                        int64_t at) {
+  at = at < 0 ? 0 : at;
+  if (!daw_arr_clear(h, p, t, at, at + length, NULL)) {
+    return 0;
+  }
+  for (size_t i = 0; i < n; i++) {
+    if (fits(t, clips[i]) &&
+        !daw_arr_paste(h, p, t, clips[i], at + clips[i]->start)) {
+      return 0;
+    }
+  }
+  daw_arr_fit(h, p);
+  return 1;
+}
+
 /* whether n (of a clip starting at at) sounds at tick */
 static int sounds(const DAW_NOTE *n, int64_t at, int64_t tick) {
   return at + n->start <= tick && tick < at + n->start + n->length;

@@ -269,8 +269,9 @@ static int load_clip(SCREEN *s, const char *path) {
   if (dot && dot != name) {
     *dot = '\0';
   }
-  const int64_t at =
+  int64_t at =
       daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), s->cursor, -1);
+  const int fill = daw_screen_range_fill(s, t, &at); /* the selection's */
   char label[320];
   snprintf(label, sizeof label, "Insert %s", name);
   daw_screen_edit(s, label);
@@ -279,6 +280,9 @@ static int load_clip(SCREEN *s, const char *path) {
     daw_edit_cancel(s->h);
     snprintf(s->msg, sizeof s->msg, "Out of memory.");
     return 1;
+  }
+  if (fill) {
+    daw_screen_range_filled(s, t, c);
   }
   if (daw_screen_default_name(t)) {
     daw_edit_name(s->h, &t->name, name); /* named after its first clip */

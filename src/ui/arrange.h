@@ -290,6 +290,24 @@ int daw_arr_take_used(const DAW_PROJECT *p, const DAW_TRACK *t,
 /* the song's length out to every clip's end */
 void daw_arr_fit(DAW_HISTORY *h, DAW_PROJECT *p);
 
+/* --- a time selection (Ableton's, FL's): copy, cut, paste -------------- */
+
+/* the stretches of t's clips inside [a, b) copied out (the clipboard's):
+ * each a clip of its own, its start from a, cut where the range cuts it
+ * (comp's way: a declick on a cut audio edge, the notes starting inside)
+ * -- *out (NULL for none) and *n, freed with daw_arr_range_free; 0 out of
+ * memory (nothing kept) */
+int daw_arr_range_copy(const DAW_PROJECT *p, const DAW_TRACK *t, int64_t a,
+                       int64_t b, DAW_CLIP ***out, size_t *n);
+void daw_arr_range_free(DAW_CLIP **clips, size_t n);
+/* a range's clips onto t from tick at, inside a command: [at, at +
+ * length) cleared first (what was copied, its silence too), each clip a
+ * copy at at + its start -- those of the other kind left out. 0 out of
+ * memory. */
+int daw_arr_range_paste(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                        DAW_CLIP *const *clips, size_t n, int64_t length,
+                        int64_t at);
+
 /* --- the tracks' edits: inside a command ------------------------------- */
 
 /* a MIDI or an audio track after track `after` (-1: at the start), in

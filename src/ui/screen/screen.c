@@ -896,6 +896,8 @@ static void restored(SCREEN *s) {
   }
   s->anchor = -1;
   s->cd.on = s->nd.on = 0;
+  daw_screen_range_clear(s);
+  s->fill.on = 0;
   daw_roll_sel_clear(&s->rsel); /* the flags are by position */
   s->sel_id = s->p->n_tracks ? s->p->tracks[s->track]->id : 0;
   daw_screen_route(s);
@@ -985,6 +987,9 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   /* nothing points into the old project any more */
   daw_clip_free(s->board);
   s->board = NULL;
+  daw_screen_range_board_free(s);
+  daw_screen_range_clear(s);
+  s->fill.on = 0;
   s->detail = DETAIL_DEVICES;
   s->roll_clip = NULL;
   daw_roll_sel_free(&s->rsel);
@@ -1311,6 +1316,7 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       s->learning = 0;
       return 1;
     }
+    s->focus = -1; /* the knob let go */
     s->pane = PANE_ARRANGE; /* back to the Arrangement */
     return 1;
   case CTUI_KEY_CHAR:
@@ -1542,9 +1548,11 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_done(s);
   }
   if (m->action == CTUI_MOUSE_PRESS &&
-      (s->cd.on || s->sep_drag || s->nd.on || s->vd.on)) {
+      (s->cd.on || s->sep_drag || s->nd.on || s->vd.on || s->rs.drag)) {
     /* its release never came */
     s->cd.on = s->sep_drag = s->nd.on = s->vd.on = 0;
+    s->rs.on = s->rs.drag && s->rs.moved;
+    s->rs.drag = 0;
   }
   if (s->nd.on) {
     return daw_screen_roll_drag(s, m, m->row - self->y, m->col - self->x);
@@ -1557,6 +1565,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (s->cd.on) {
     return daw_screen_arranger_drag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->rs.drag) {
+    return daw_screen_range_drag(s, m, m->row - self->y, m->col - self->x);
   }
   if (s->ad.on) {
     return daw_screen_auto_drag(s, m, m->row - self->y);
@@ -1682,8 +1693,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
       m->action == CTUI_MOUSE_SCROLL_DOWN) {
     int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;
-    if (hit.kind == DAW_UI_HIT_SLOT) {
-      s->focus = hit.index;
+    if (hit.kind == DAW_UI_HIT_SLOT && hit.index == s->focus) {
+      /* only the knob focused (a click): passing over the others the
+       * wheel scrolls on */
       daw_screen_step_focus(s, dir, (m->mods & CTUI_MOD_SHIFT) != 0, 0);
       return 1;
     }
@@ -1765,6 +1777,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     if (hit.kind == DAW_UI_HIT_NONE) {
       s->click_slot = -7;
       s->click_ms = now;
+    }
+    if (hit.kind == DAW_UI_HIT_NONE || hit.kind == DAW_UI_HIT_PANEL) {
+      s->focus = -1; /* off the knobs: none focused */
     }
   }
   if (hit.kind == DAW_UI_HIT_TITLE || hit.kind == DAW_UI_HIT_GROUP) {
@@ -2148,6 +2163,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
 
   all_notes_off(&s);
   daw_clip_free(s.board);
+  daw_screen_range_board_free(&s);
   daw_roll_sel_free(&s.rsel);
   ctui_app_free(&s.app);
   ctui_screen_free(screen);

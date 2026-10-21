@@ -1007,6 +1007,88 @@ static void test_takes(void) {
   daw_project_free(c.p);
 }
 
+/* a time selection: its stretches copied out, pasted elsewhere (what
+ * was there and the selection's silence cleared), the other kind left
+ * out; deleted (cleared); an audio clip's cut edges declicked */
+static void test_range(void) {
+  CHECK c = {project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_TRACK *a = c.p->tracks[0], *b = c.p->tracks[5];
+  const int64_t r0 = BAR + BEAT, r1 = 3 * BAR, len = r1 - r0;
+
+  DAW_CLIP **pa, **pb;
+  size_t na, nb;
+  DAW_TEST_ASSERT(daw_arr_range_copy(c.p, a, r0, r1, &pa, &na) && na == 1 &&
+                      pa[0]->start == 0 && pa[0]->length == 3 * BEAT &&
+                      pa[0]->n_notes == 2 && pa[0]->notes[0].start == 0 &&
+                      pa[0]->notes[0].pitch == 62 &&
+                      pa[0]->notes[1].start == 2 * BEAT,
+                  "A's clip from its second beat: one piece at the range's "
+                  "start, the notes starting inside");
+  DAW_TEST_ASSERT(daw_arr_range_copy(c.p, b, r0, r1, &pb, &nb) && nb == 1 &&
+                      pb[0]->length == len && pb[0]->n_notes == 1 &&
+                      pb[0]->notes[0].start == 3 * BEAT &&
+                      pb[0]->notes[0].pitch == 50,
+                  "B's long clip: the range's stretch, its bar-3 note");
+  DAW_CLIP **none;
+  size_t nn;
+  DAW_TEST_ASSERT(daw_arr_range_copy(c.p, a, 3 * BAR, 4 * BAR, &none, &nn) &&
+                      !none && !nn,
+                  "an empty stretch: nothing");
+
+  start(&c, "Paste");
+  DAW_TEST_ASSERT(daw_arr_range_paste(c.h, c.p, a, pa, na, len, 3 * BAR),
+                  "pasted");
+  DAW_TEST_ASSERT(!strcmp(clips(a), "3840+3840[60@0 62@960 64@2880] "
+                                    "11520+2880[62@0 64@1920]"),
+                  "A's piece at bar 4 (%s)", clips(a));
+  check(&c, "a range pasted");
+
+  start(&c, "Paste");
+  daw_arr_range_paste(c.h, c.p, b, pa, na, len, BAR);
+  DAW_TEST_ASSERT(!strcmp(clips(b), "0+3840[48@0] 3840+2880[62@0 64@1920] "
+                                    "10560+4800[51@960]"),
+                  "over B: the selection's span cleared, the piece in it "
+                  "(%s)",
+                  clips(b));
+  check(&c, "a range pasted over a clip");
+  daw_history_undo(c.h);
+
+  start(&c, "Delete");
+  daw_arr_clear(c.h, c.p, b, r0, r1, NULL);
+  DAW_TEST_ASSERT(!strcmp(clips(b), "0+4800[48@0 49@3840] 11520+3840[51@0]"),
+                  "the range deleted from B: its two ends left (%s)",
+                  clips(b));
+  check(&c, "a range deleted");
+  daw_arr_range_free(pa, na);
+  daw_arr_range_free(pb, nb);
+  daw_history_free(c.h);
+  daw_project_free(c.p);
+
+  c = (CHECK){audio_project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_TRACK *au = c.p->tracks[0], *au2 = c.p->tracks[1], *m = c.p->tracks[2];
+  const int64_t click = RATE * DAW_CLIP_FADE_MS / 1000;
+  DAW_CLIP **pc;
+  size_t nc;
+  DAW_TEST_ASSERT(daw_arr_range_copy(c.p, au, BAR + BEAT, BAR + 2 * BEAT, &pc,
+                                     &nc) &&
+                      nc == 1 && pc[0]->offset == 1000 + 24000 &&
+                      pc[0]->fade_in == click && pc[0]->fade_out == click &&
+                      pc[0]->length == BEAT,
+                  "the clip's second beat: from frame 25000, declicked");
+  start(&c, "Paste");
+  daw_arr_range_paste(c.h, c.p, au2, pc, nc, BEAT, 0);
+  daw_arr_range_paste(c.h, c.p, m, pc, nc, BEAT, 0);
+  DAW_TEST_ASSERT(au2->n_clips == 1 && au2->clips[0]->offset == 25000 &&
+                      au2->clips[0]->start == 0 && !m->n_clips,
+                  "onto the other audio track; the MIDI track left alone");
+  check(&c, "audio pasted");
+  daw_arr_range_free(pc, nc);
+  daw_history_free(c.h);
+  daw_project_free(c.p);
+}
+
 /* d5b: return tracks made and deleted (the sends after one moving
  * down), kept after every other track */
 static void test_returns(void) {
@@ -1061,6 +1143,7 @@ int main(void) {
   test_ruler();
   test_hit();
   test_clips();
+  test_range();
   test_tracks();
   return daw_test_summary();
 }

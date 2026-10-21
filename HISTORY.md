@@ -4,6 +4,53 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 47 (2026-10-20) [ctui-wm 251]: knobs and the wheel; a time selection
+
+The user's asks, in no particular order: the wheel caught knobs on its
+own (scrolling past a rack turned what it passed, and focused it), no
+way to let go of a knob; ctrl+drag in the Arrangement for a range, the
+ruler's right click (loop, copy, cut, delete over every track), a
+lane's (copy, cut, delete; a clip the selection's size), FL / Ableton's
+copy, cut, paste.
+
+- **Knobs**: the wheel turns only the focused knob (a click, the keys);
+  over the others the devices scroll on. A click off the knobs (an empty
+  part, a panel's) leaves none focused; Esc does too, as it goes back to
+  the Arrangement. Help: the knobs' lines.
+- **The selection** (`screen/range_view.c`): ctrl+drag on the lanes,
+  [a, b) on the grid lines around the press and the pointer (alt: off
+  the grid), on the tracks dragged across (folded ones left out); on the
+  ruler, every track (a band on the ruler too). A plain click, Esc or an
+  undo drops it. Drawn as a band of the accent dimmed over the lanes,
+  what's there still showing.
+- **Its edits** (ui/arrange.c's `daw_arr_range_copy` / `_paste`):
+  copied, each track's stretch is its own clip from a (comp's cut: a
+  declick on an audio edge, the notes starting inside); pasted at the
+  cursor's grid line, [at, at + length) cleared first (the selection's
+  silence too), onto the same tracks (the ruler's) or from the selected
+  track down (MIDI onto MIDI, audio onto audio; others left out, said),
+  the pasted span selected, the cursor after it. Cut and Delete clear
+  it and leave the gap (Ableton's; no ripple). The clip clipboard and
+  the range's: the last copied wins.
+- **Menus**: the ruler's right click inside it (the selection then
+  every track's): Loop the selection, Cut, Copy, Delete, Paste (a range
+  copied from the ruler), then its old items; a lane's inside it: Cut,
+  Copy, Delete, Paste, Create a MIDI clip here (empty, its size) or, on
+  an audio track, Create an audio clip here... (the browser; the file
+  put at its start, cut to its end), Loop the selection. Keys while it's
+  there: ctrl+C / X / V, Del, ctrl+L (looped / off), ctrl+shift+M (the
+  clip), Esc.
+- **Tests**: arrange_test 168 (a range copied out of A and B -- the
+  piece, its notes --, an empty stretch, pasted along A and over B,
+  deleted, undone / redone to the byte; an audio stretch declicked and
+  pasted onto the other audio track, the MIDI one left alone). Screens:
+  `wheel` (pan unfocused: nothing; clicked: a step; a click off; Esc),
+  `range` (two tracks copied and pasted, the ruler's deleted and undone,
+  a clip in tri's empty bar); `midifx` and `latency` click their knob
+  before wheeling it (same dumps); `automation`, `freeze`, `latency`
+  differ only by the knob's highlight gone after Esc. make test, SAN,
+  TSAN clean.
+
 ## Session 46 (2026-10-20) [ctui-wm 250]: d13b, envelopes
 
 - **The kind**: `envelope` (kind 3) with attack (0.1 ms-10 s), decay,

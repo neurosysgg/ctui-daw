@@ -144,6 +144,13 @@ enum {
   DAW_SCREEN_ARR_BOUNCE,
   DAW_SCREEN_ARR_DEVICES,
   DAW_SCREEN_ARR_BROWSE,
+  /* the time selection's (range_view.c) */
+  DAW_SCREEN_ARR_RANGE_LOOP,
+  DAW_SCREEN_ARR_RANGE_COPY,
+  DAW_SCREEN_ARR_RANGE_CUT,
+  DAW_SCREEN_ARR_RANGE_DELETE,
+  DAW_SCREEN_ARR_RANGE_PASTE,
+  DAW_SCREEN_ARR_RANGE_CLIP,
 };
 /* the piano roll's (daw_screen_roll_act) */
 enum {
@@ -179,6 +186,16 @@ enum {
    * i's notes (d13b) */
   DAW_SCREEN_DEV_NOTES = 1024,
 };
+
+/* a track's stretch of a time selection copied (range_view.c): which
+ * track (from the first selected; the ruler's: its index), its kind,
+ * its clips (starts from the selection's) */
+typedef struct {
+  int track;
+  DAW_TRACK_KIND kind;
+  DAW_CLIP **clips;
+  size_t n;
+} RANGE_ROW;
 
 typedef struct {
   uint8_t pitch;
@@ -324,6 +341,27 @@ typedef struct {
   enum { PANE_ARRANGE, PANE_DEVICES } pane;
   int follow, looping, reveal;
   DAW_CLIP *board; /* the clipboard: a clip copied (ctrl+C, ctrl+X) */
+  /* a time selection (range_view.c, ctrl+drag): [a, b) on tracks
+   * first..last, or every track (all: the ruler's); its drag -- from
+   * tick0 (col0) on lane k0, the modifiers but ctrl (alt: off the grid);
+   * the range copied last (rows, all, its length: rb.n 0 none; the clip's
+   * board and it are never both kept); a file from the browser for the
+   * selection (an audio track's: fill) */
+  struct {
+    int on, drag, moved, all, first, last, k0, col0;
+    unsigned mods;
+    int64_t a, b, tick0;
+  } rs;
+  struct {
+    RANGE_ROW *row;
+    int n, all;
+    int64_t length;
+  } rb;
+  struct {
+    int on;
+    uint32_t track;
+    int64_t a, b;
+  } fill;
   /* the part under the Arrangement: the devices, or a clip's notes (the
    * piano roll, d3c: shift+Tab) -- the clip, its view, the notes
    * selected, the cursor (a pitch, a tick from the clip's start), a
@@ -869,6 +907,34 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
  * none) */
 void daw_screen_arr_range(const SCREEN *s, int *first, int *last);
 int daw_screen_arr_lane_at(const SCREEN *s, int r);
+/* --- range_view.c: the time selection ----------------------------------- */
+/* a ctrl+press on the lanes or the ruler starting one (1 taken); its
+ * drag's motion and release; dropped (Esc, a click, an undo) */
+int daw_screen_range_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                           int col);
+int daw_screen_range_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                          int col);
+void daw_screen_range_clear(SCREEN *s);
+/* whether tick of track (-1: any) is in the selection */
+int daw_screen_range_has(const SCREEN *s, int track, int64_t tick);
+/* drawn: over the lanes' grid (rows of it); a ruler's column (its style
+ * changed: 1) */
+void daw_screen_range_lanes(const SCREEN *s, GCELL *grid, int rows);
+int daw_screen_range_ruler(const SCREEN *s, int col, CTUI_CELL *st);
+/* the ruler's menu's first items (tick: the click's; the selection then
+ * every track's), how many; a lane's menu inside the selection */
+int daw_screen_range_ruler_items(SCREEN *s, CTUI_POPMENU_ITEM *it,
+                                 int64_t tick);
+void daw_screen_range_lane_menu(SCREEN *s, int row, int col);
+/* one of DAW_SCREEN_ARR_RANGE_*; its keys while there's one (1 taken) */
+void daw_screen_range_act(SCREEN *s, int act);
+int daw_screen_range_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* the browser's file for the selection on track t: where it goes (1),
+ * then the clip made, cut to the selection's end (inside its command) */
+int daw_screen_range_fill(SCREEN *s, DAW_TRACK *t, int64_t *at);
+void daw_screen_range_filled(SCREEN *s, DAW_TRACK *t, DAW_CLIP *c);
+void daw_screen_range_board_free(SCREEN *s);
+
 /* --- arr_menu.c: the Arrangement's menus ---------------------------------- */
 /* the "+ MIDI  + Audio  + Return" row after the last lane; a press on it
  * (1 if it was on the row) */

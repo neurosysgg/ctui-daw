@@ -62,6 +62,14 @@ static const ITEM ARRANGE[] = {
                             "the browser)"},
     {"double click below", "A new MIDI track (+ MIDI / Audio / Return too)"},
     {"double click a name", "Rename the track"},
+    {"ctrl+drag", "A time selection on the tracks dragged over (on the "
+                  "ruler: every track)"},
+    {"ctrl+C ctrl+X ctrl+V",
+     "The selection copied, cut, pasted at the cursor (over what's there)"},
+    {"Del  ctrl+L  Esc", "The selection deleted (the gap left), looped, "
+                         "dropped"},
+    {"right click it", "Its menu: loop, cut, copy, delete; on a lane a clip "
+                       "its size"},
 };
 
 static const ITEM AUTOMATION[] = {
@@ -193,7 +201,9 @@ static const ITEM KNOBS[] = {
     {"Del", "Back to its default"},
     {"drag", "Turn it (shift: finer)"},
     {"double click", "Back to its default"},
-    {"wheel", "Step it (elsewhere: scroll the devices)"},
+    {"wheel", "Step the knob focused (elsewhere: scroll the devices)"},
+    {"click off the knobs", "No knob focused"},
+    {"Esc", "No knob focused, the Arrangement takes the keys"},
     {"right click  shift+F10", "Its menu: the default, its automation lane, "
                                "its modulation"},
     {"●", "It has an automation lane (grey: overridden)"},

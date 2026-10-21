@@ -80,6 +80,16 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, knobs and a time selection (session 47 = ctui-wm session 251)
+
+**Committed (the user tried it and confirmed)**: the wheel turns only a
+focused knob, a click off the knobs or Esc lets go; a time selection
+(ctrl+drag on the lanes, or the ruler for every track), its menus,
+keys and clipboard (HISTORY.md "Session 47"). Open: automation and the
+tempo lane aren't copied with a range (Ableton's do with every track);
+no Delete / Insert Time (the gap stays); the Mixer's faders still take
+the wheel wherever it passes.
+
 ## State, d13b envelopes (session 46 = ctui-wm session 250)
 
 **Envelopes committed (the user tried them and confirmed): d13 whole**: a modulator

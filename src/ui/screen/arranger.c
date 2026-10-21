@@ -538,6 +538,10 @@ static void ruler(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play) {
         s->looping && t + v->zoom > s->loop[0] && t < s->loop[1];
     const CTUI_CELL *st =
         in_loop ? &s->sel : (g[0] == ' ' || n > 1 ? &s->dim : &s->text);
+    CTUI_CELL band = *st;
+    if (!in_loop && daw_screen_range_ruler(s, col, &band)) {
+      st = &band; /* the time selection's, over every track */
+    }
     daw_screen_put(s, c, row, s->tl_col + col, g, st);
   }
   /* markers over the bars: a diamond and the name, up to the next one */
@@ -634,6 +638,7 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
       }
     }
   }
+  daw_screen_range_lanes(s, grid, rows);
   /* a take being recorded: its tracks' lanes red from where the pass
    * began to the playhead, a title row over them */
   if (s->st.recording) {
@@ -863,6 +868,7 @@ static void copy_clip(SCREEN *s, int cut) {
              c ? "Out of memory." : "No clip at the cursor.");
     return;
   }
+  daw_screen_range_board_free(s);
   daw_clip_free(s->board);
   s->board = d;
   if (cut && !daw_screen_frozen(s, daw_screen_track(s))) {
@@ -1228,7 +1234,16 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
     s->detail = DETAIL_DEVICES;
     s->pane = PANE_DEVICES;
     return;
+  case DAW_SCREEN_ARR_RANGE_LOOP:
+  case DAW_SCREEN_ARR_RANGE_COPY:
+  case DAW_SCREEN_ARR_RANGE_CUT:
+  case DAW_SCREEN_ARR_RANGE_DELETE:
+  case DAW_SCREEN_ARR_RANGE_PASTE:
+  case DAW_SCREEN_ARR_RANGE_CLIP:
+    daw_screen_range_act(s, act);
+    return;
   case DAW_SCREEN_ARR_BROWSE:
+    s->fill.on = 0;
     s->br_on = s->br_focus = 1;
     snprintf(s->msg, sizeof s->msg,
              "Enter on an audio file puts it on the track at the cursor.");
@@ -1259,6 +1274,9 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   }
   if (daw_screen_grid_key(s, 0, k)) {
     return 1;
+  }
+  if (daw_screen_range_key(s, k)) {
+    return 1; /* the time selection's */
   }
   switch (k->type) {
   case CTUI_KEY_UP:
@@ -1536,6 +1554,10 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (m->action != CTUI_MOUSE_PRESS || m->button != 0) {
     return 0;
   }
+  if (daw_screen_range_press(s, m, r, col)) {
+    return 1; /* ctrl: a time selection dragged */
+  }
+  daw_screen_range_clear(s);
   s->pane = PANE_ARRANGE;
   const long long now = daw_screen_now_ms();
   const int snaps = daw_screen_snaps(s, 0, m->mods);

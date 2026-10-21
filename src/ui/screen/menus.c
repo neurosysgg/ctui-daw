@@ -334,7 +334,7 @@ void daw_screen_ruler_menu(SCREEN *s, int64_t tick, int row, int col) {
   s->menu_tick = at;
   s->menu_view = 0;
   CTUI_POPMENU_ITEM *it = s->menu_items;
-  int n = 0;
+  int n = daw_screen_range_ruler_items(s, it, tick);
   it[n++] = (CTUI_POPMENU_ITEM){
       .label = daw_screen_menu_text(s, "&Loop bar %lld", bar),
       .act = DAW_SCREEN_ACT_LOOP_BAR};

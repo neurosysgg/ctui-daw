@@ -108,7 +108,15 @@
  *   convolver  the fixture (d12): a Convolver from the picker; its
  *            picture clicked, the browser at ~/Documents/ctui-daw/
  *            Impulses (written at start), Halls' Large Hall TS loaded
- *            onto it, undone */
+ *            onto it, undone
+ *   wheel    the fixture's devices: the wheel over the pan knob (not
+ *            focused: nothing), the knob clicked and wheeled (a step), a
+ *            click off the knobs (none focused), the wheel again
+ *            (nothing); Esc
+ *   range    the fixture's time selection: ctrl+drag over two tracks,
+ *            its menu, copied, pasted two bars on; ctrl+drag on the
+ *            ruler (every track), its menu, deleted, undone; an empty
+ *            stretch of a lane, a MIDI clip its size from its menu */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -248,8 +256,8 @@ static const CTUI_HARNESS_STEP convolver_steps[] = {
 static const CTUI_HARNESS_STEP midifx_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_ENTER),
     D, K("a"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
-    /* the wheel on its style: Down */
-    K("\x1b[<64;5;25M"), D, BYE};
+    /* its style focused (a click), the wheel on it: Down */
+    CLICK(0, 5, 25), K("\x1b[<64;5;25M"), D, BYE};
 
 /* d11b: a MIDI Effect Rack (the picker's eighth), a chain added from its
  * menu, an Arpeggiator into it (the rack focused, its chain empty) */
@@ -480,6 +488,31 @@ static const CTUI_HARNESS_STEP fm_steps[] = {
     K("\x1b[<0;10;24M\x1b[<0;10;24m\x1b[<0;10;24M\x1b[<0;10;24m"), D,
     K("\x1b[<0;3;30M\x1b[<0;3;30m\x1b[<0;3;30M\x1b[<0;3;30m"), D, BYE};
 
+/* the wheel over knobs: only the focused one turns */
+static const CTUI_HARNESS_STEP wheel_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), D,
+    K("\x1b[<64;35;16M"), D, CLICK(0, 35, 16), K("\x1b[<64;35;16M"), D,
+    CLICK(0, 60, 20), K("\x1b[<64;35;16M"), D, CLICK(0, 35, 16),
+    K(CTUI_HK_ESC), D, BYE};
+
+/* a ctrl+drag from (c0, r0) to (c1, r1): a time selection */
+#define CTRL_DRAG(c0, r0, c1, r1)                                              \
+  K("\x1b[<16;" #c0 ";" #r0 "M"), K("\x1b[<48;" #c1 ";" #r1 "M"),             \
+      K("\x1b[<16;" #c1 ";" #r1 "m")
+
+/* a time selection: copied and pasted, the ruler's deleted, a clip */
+static const CTUI_HARNESS_STEP range_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q,
+    /* sine and kick from beat 2 to bar 2; its menu: copied */
+    CTRL_DRAG(32, 4, 44, 6), D, CLICK(2, 36, 6), D, K("c"),
+    /* the cursor at bar 3 on sine (a click: the selection dropped),
+     * pasted: both tracks there, selected */
+    CLICK(0, 60, 4), D, K("\x16"), D,
+    /* the ruler's bar 1 beats 1-2 over every track; its menu, deleted */
+    CTRL_DRAG(28, 3, 35, 3), CLICK(2, 30, 3), D, K("e"), D, K("\x1a"), D,
+    /* tri's empty bar 4: a MIDI clip its size from its menu */
+    CTRL_DRAG(76, 8, 91, 8), CLICK(2, 80, 8), D, K("h"), D, BYE};
+
 #define BACK7 "\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f"
 
 /* refinements round 2: the mouse's menus, the tempo, the grid, the key */
@@ -525,9 +558,9 @@ static const CTUI_HARNESS_STEP latency_steps[] = {
     K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
           CTUI_HK_DOWN CTUI_HK_DOWN),
     K(CTUI_HK_ENTER), D,
-    /* its lookahead up to 6 ms (the wheel) while it plays: built again
-     * for it */
-    K("\x1b[<64;33;26M"), CTUI_HS_WAIT(300), D,
+    /* its lookahead focused (a click), up to 6 ms (the wheel) while it
+     * plays: built again for it */
+    CLICK(0, 33, 26), K("\x1b[<64;33;26M"), CTUI_HS_WAIT(300), D,
     /* the Mixer: its row, the song's total; a strip's menu, the option
      * on */
     K(CTUI_HK_ESC), K(CTUI_HK_TAB), D, CLICK(2, 3, 5), D, K("l"), D, BYE};
@@ -658,7 +691,9 @@ static const struct {
              {"midifx", midifx_steps, 1, 40, 200},
              {"convolver", convolver_steps, 1, 40, 200},
              {"midirack", midirack_steps, 1, 40, 200},
-             {"rackmod", rackmod_steps, 1, 40, 200}};
+             {"rackmod", rackmod_steps, 1, 40, 200},
+             {"wheel", wheel_steps, 1, 30, 110},
+             {"range", range_steps, 1, 30, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

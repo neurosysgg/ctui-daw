@@ -330,6 +330,11 @@ void daw_screen_arranger_menu(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       daw_screen_snaps(s, 0, m->mods)
           ? daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), h.tick, 0)
           : h.tick;
+  if (daw_screen_range_has(s, h.track, h.tick)) {
+    daw_screen_range_lane_menu(s, m->row, m->col); /* the selection's */
+    return;
+  }
+  daw_screen_range_clear(s);
   if (h.clip >= 0) {
     const DAW_CLIP *c = s->p->tracks[h.track]->clips[h.clip];
     s->cursor = at < c->start           ? c->start

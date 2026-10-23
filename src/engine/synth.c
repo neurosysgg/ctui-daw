@@ -564,7 +564,9 @@ typedef struct {
   int64_t next_frame;      /* where the next block starts if none is skipped */
   int was_playing;
   float mono[DAW_MAX_BLOCK];
-  float b1[SYNTH_CR], b2[SYNTH_CR], bm[SYNTH_CR], be[SYNTH_CR];
+  /* each voice's period before its filter: the filters run side by side */
+  float vb[SYNTH_VOICES][SYNTH_CR];
+  float b2[SYNTH_CR], bm[SYNTH_CR], be[SYNTH_CR];
 } SYNTH;
 
 static float val(const SYNTH *s, uint32_t i) { return s->sm[i].value; }
@@ -1186,9 +1188,10 @@ static void synth_set(void *st, uint32_t i, float x) {
 /* --- rendering --------------------------------------------------------- */
 
 /* k frames of voice v, from frame pos of the period, added to out */
-static void voice_render(SYNTH *s, SYN_VOICE *v, float *out, uint32_t pos,
+/* a voice's period up to its filter, into b1 */
+static void voice_source(SYNTH *s, SYN_VOICE *v, float *b1, uint32_t pos,
                          uint32_t k) {
-  udsp_adsr_render(&v->env2, s->be, k); /* read at the periods' starts */
+  udsp_adsr_skip(&v->env2, k); /* only read at the periods' starts */
 
   /* osc 1, phase-modulated while FM is (or is ramping) on */
   if (v->fm.base != 0.0f || v->fm.step != 0.0f) {
@@ -1196,9 +1199,9 @@ static void voice_render(SYNTH *s, SYN_VOICE *v, float *out, uint32_t pos,
     for (uint32_t i = 0; i < k; i++) {
       s->bm[i] *= ramp_at(&v->fm, pos + i);
     }
-    udsp_osc_render_pm(&v->o1, s->bm, s->b1, k);
+    udsp_osc_render_pm(&v->o1, s->bm, b1, k);
   } else {
-    udsp_osc_render(&v->o1, s->b1, k);
+    udsp_osc_render(&v->o1, b1, k);
   }
 
   /* the mix, the levels ramped */
@@ -1209,31 +1212,34 @@ static void voice_render(SYNTH *s, SYN_VOICE *v, float *out, uint32_t pos,
     if (ramp_live(l2) || ramp_live(o2)) {
       udsp_osc_render(&v->o2, s->b2, k);
       for (uint32_t i = 0; i < k; i++) {
-        s->b1[i] = s->b1[i] * (ramp_at(l1, pos + i) + ramp_at(o1, pos + i)) +
+        b1[i] = b1[i] * (ramp_at(l1, pos + i) + ramp_at(o1, pos + i)) +
                    s->b2[i] * (ramp_at(l2, pos + i) + ramp_at(o2, pos + i));
       }
     } else {
       for (uint32_t i = 0; i < k; i++) {
-        s->b1[i] *= ramp_at(l1, pos + i) + ramp_at(o1, pos + i);
+        b1[i] *= ramp_at(l1, pos + i) + ramp_at(o1, pos + i);
       }
     }
   } else if (l2->base != 0.0f || l2->step != 0.0f) {
     udsp_osc_render(&v->o2, s->b2, k);
     for (uint32_t i = 0; i < k; i++) {
-      s->b1[i] =
-          s->b1[i] * ramp_at(l1, pos + i) + s->b2[i] * ramp_at(l2, pos + i);
+      b1[i] =
+          b1[i] * ramp_at(l1, pos + i) + s->b2[i] * ramp_at(l2, pos + i);
     }
   } else {
     for (uint32_t i = 0; i < k; i++) {
-      s->b1[i] *= ramp_at(l1, pos + i);
+      b1[i] *= ramp_at(l1, pos + i);
     }
   }
 
-  udsp_zdf_mono(&v->filter, s->b1, k);
+}
 
+/* and after it, the amp, into out */
+static void voice_amp(SYNTH *s, SYN_VOICE *v, const float *b1, float *out,
+                      uint32_t pos, uint32_t k) {
   udsp_adsr_render(&v->amp, s->be, k);
   for (uint32_t i = 0; i < k; i++) {
-    out[i] += s->b1[i] * s->be[i] * ramp_at(&v->gain, pos + i);
+    out[i] += b1[i] * s->be[i] * ramp_at(&v->gain, pos + i);
   }
   if (udsp_adsr_idle(&v->amp)) {
     v->note = -1;
@@ -1251,10 +1257,22 @@ static void synth_render(void *st, float *io, uint32_t frames) {
     const uint32_t k = frames - at < left ? frames - at : left;
     float *mono = s->mono + at;
     memset(mono, 0, k * sizeof(float));
+    UDSP_ZDF *f[SYNTH_VOICES];
+    float *x[SYNTH_VOICES];
+    int on[SYNTH_VOICES];
+    size_t n = 0;
     for (int i = 0; i < SYNTH_VOICES; i++) {
       if (s->v[i].note >= 0) {
-        voice_render(s, &s->v[i], mono, s->pos, k);
+        voice_source(s, &s->v[i], s->vb[i], s->pos, k);
+        f[n] = &s->v[i].filter;
+        x[n] = s->vb[i];
+        on[n++] = i;
       }
+    }
+    /* the voices' filters side by side: their chains overlap */
+    udsp_zdf_monos(f, x, n, k);
+    for (size_t j = 0; j < n; j++) {
+      voice_amp(s, &s->v[on[j]], s->vb[on[j]], mono, s->pos, k);
     }
     for (uint32_t i = 0; i < k; i++) {
       const float x = mono[i] * ramp_at(&s->volume, s->pos + i);

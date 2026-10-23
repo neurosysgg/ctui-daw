@@ -63,7 +63,7 @@ typedef struct {
   UDSP_SMOOTH split[2]; /* octaves over 1 kHz: an even glide */
   UDSP_UDCOMP c[MB_BANDS];
   UDSP_SMOOTH in[MB_BANDS], out[MB_BANDS], output; /* gains */
-  float band[MB_BANDS][2 * DAW_MAX_BLOCK], gain[DAW_MAX_BLOCK];
+  float band[MB_BANDS][2 * DAW_MAX_BLOCK], gain[MB_BANDS][DAW_MAX_BLOCK];
 } MB;
 
 static size_t mb_size(const DAW_SETUP *s) {
@@ -174,9 +174,16 @@ static void mb_render(void *st, float *io, uint32_t frames) {
         x[2 * i] *= g;
         x[2 * i + 1] *= g;
       }
-      udsp_udcomp_gain(&m->c[b], x, m->gain, k);
+    }
+    /* the bands' compressors side by side: their chains overlap */
+    UDSP_UDCOMP *c[MB_BANDS] = {&m->c[0], &m->c[1], &m->c[2]};
+    const float *key[MB_BANDS] = {m->band[0], m->band[1], m->band[2]};
+    float *gain[MB_BANDS] = {m->gain[0], m->gain[1], m->gain[2]};
+    udsp_udcomp_gains(c, key, gain, MB_BANDS, k);
+    for (int b = 0; b < MB_BANDS; b++) {
+      const float *x = m->band[b];
       for (uint32_t i = 0; i < k; i++) {
-        const float g = m->gain[i] * udsp_smooth_next(&m->out[b]);
+        const float g = m->gain[b][i] * udsp_smooth_next(&m->out[b]);
         io[2 * i] += x[2 * i] * g;
         io[2 * i + 1] += x[2 * i + 1] * g;
       }

@@ -682,8 +682,10 @@ static void drums(GEN *s, GROUPS *gr) {
     DAW_CLIP *c = bar_clip(t, bar, 1);
     for (int st16 = 0; st16 < 16; st16++) {
       if (chance(0.35)) {
-        note(c, st16 * STEP, STEP, 36 + (int)(rnd() * 4),
-             (float)rnd_in(0.4, 1));
+        /* drawn one at a time: arguments' order is the compiler's (the
+         * velocity first, as gcc did, keeps the projects as they were) */
+        const float vel = (float)rnd_in(0.4, 1);
+        note(c, st16 * STEP, STEP, 36 + (int)(rnd() * 4), vel);
       }
     }
   }

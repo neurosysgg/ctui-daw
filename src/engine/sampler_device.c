@@ -69,6 +69,7 @@ typedef struct {
   uint64_t pos; /* Q32, in the sample's frames */
   double semis; /* from its root: key tracking, transpose, tune */
   uint64_t step;
+  double step_of; /* the semitones step is of (NaN: none yet) */
   int slot;     /* its streaming slot past the head, -1 none */
   float gl, gr; /* volume, pan, velocity */
   UDSP_ADSR amp;
@@ -83,6 +84,7 @@ typedef struct {
   float p[SMP_PARAMS];
   UDSP_SMOOTH sm[SMP_PARAMS];
   SVOICE v[SAMPLER_VOICES];
+  uint64_t playing; /* bit i: v[i] has a region */
   uint32_t clock;
   uint32_t rng;
   uint8_t velocity[128];        /* each key's last note on: release triggers */
@@ -90,6 +92,7 @@ typedef struct {
   uint32_t pos;                 /* into the control period */
   int started;
   DAW_CR_RAMP volume;
+  DAW_MEMO volume_db;
   float mix[DAW_MAX_BLOCK * 2];
   float window[WINDOW * 2];
   float out[SAMPLER_CR * 2], ch[2][SAMPLER_CR], env[SAMPLER_CR];
@@ -113,6 +116,15 @@ static float draw(SAMPLER *s) {
   return (float)(x >> 8) * (1.0f / 16777216.0f);
 }
 
+/* the volume knob's gain: mostly what it was the period before */
+static float volume_gain(SAMPLER *s) {
+  const float db = val(s, SMP_VOLUME);
+  if (!daw_memo_hit(&s->volume_db, db)) {
+    s->volume_db.y = db_gain(db);
+  }
+  return (float)s->volume_db.y;
+}
+
 static size_t sampler_size(const DAW_SETUP *s) {
   (void)s;
   return sizeof(SAMPLER);
@@ -132,6 +144,7 @@ static void sampler_init(void *st, const DAW_SETUP *setup, const void *data) {
     s->v[i].slot = -1;
   }
   s->rng = 0x2545f491u;
+  daw_memo_clear(&s->volume_db);
   const uint32_t frames = s->rate * SMOOTH_MS / 1000;
   for (uint32_t i = 0; i < SMP_PARAMS; i++) {
     s->p[i] = PARAMS[i].def;
@@ -147,7 +160,10 @@ static void voice_control(SAMPLER *s, SVOICE *v) {
   const double semis = v->semis + s->p[SMP_TRANSPOSE] +
                        val(s, SMP_FINE) / 100.0 +
                        (double)val(s, SMP_BEND) * s->p[SMP_BEND_RANGE];
-  v->step = udsp_sampler_step_q32(semis, smp->rate, s->rate);
+  if (semis != v->step_of) {
+    v->step = udsp_sampler_step_q32(semis, smp->rate, s->rate);
+    v->step_of = semis;
+  }
   const int mode = (int)s->p[SMP_FILTER_MODE];
   if (mode != SMP_FILTER_OFF) {
     for (int c = 0; c < 2; c++) {
@@ -165,22 +181,21 @@ static void control(SAMPLER *s) {
       }
       udsp_smooth_skip(&s->sm[p], SAMPLER_CR);
       if (p == SMP_SUSTAIN) {
-        for (int i = 0; i < SAMPLER_VOICES; i++) {
-          s->v[i].amp.sustain = s->sm[p].value;
+        /* a voice started later takes it from voice_envelope() */
+        for (uint64_t m = s->playing; m; m &= m - 1) {
+          s->v[__builtin_ctzll(m)].amp.sustain = s->sm[p].value;
         }
       }
     }
     daw_cr_next(&s->volume, SAMPLER_CR);
   } else {
-    daw_cr_set(&s->volume, db_gain(val(s, SMP_VOLUME)), 0);
+    daw_cr_set(&s->volume, volume_gain(s), 0);
     s->started = 1;
   }
   s->pos = 0;
-  daw_cr_to(&s->volume, db_gain(val(s, SMP_VOLUME)), 0, SAMPLER_CR);
-  for (int i = 0; i < SAMPLER_VOICES; i++) {
-    if (s->v[i].r) {
-      voice_control(s, &s->v[i]);
-    }
+  daw_cr_to(&s->volume, volume_gain(s), 0, SAMPLER_CR);
+  for (uint64_t m = s->playing; m; m &= m - 1) {
+    voice_control(s, &s->v[__builtin_ctzll(m)]);
   }
 }
 
@@ -215,6 +230,7 @@ static void voice_free(SAMPLER *s, SVOICE *v) {
     v->slot = -1;
   }
   v->r = NULL;
+  s->playing &= ~(1ull << (v - s->v));
 }
 
 /* a voice for a new note: a free one, the quietest released one, else
@@ -273,6 +289,8 @@ static void voice_start(SAMPLER *s, const DAW_REGION *r, int note, int vel) {
     v->slot = daw_stream_claim(s->streams, r->sample, r->sample->frame_count);
   }
   v->r = r;
+  s->playing |= 1ull << (v - s->v);
+  v->step_of = NAN;
   v->note = note;
   v->held = r->trigger == DAW_TRIGGER_ATTACK;
   v->age = ++s->clock;
@@ -386,8 +404,11 @@ static void fill(SAMPLER *s, const SVOICE *v, int64_t first, uint64_t count,
   const uint64_t end = voice_end(s, v), head = smp->frame_count;
   const int loop = looping(v);
   const uint64_t len = r->loop_end - r->loop_start;
+  const int64_t have = (int64_t)(end < head ? end : head);
   uint64_t k = 0;
-  for (; k < count; k++) {
+  /* a run at a time: frames before the start, in memory, past the end
+   * (or the head), each up to where the next kind begins */
+  while (k < count) {
     int64_t i = first + (int64_t)k;
     if (loop && i >= (int64_t)r->loop_end) {
       i = (int64_t)(r->loop_start + ((uint64_t)i - r->loop_start) % len);
@@ -395,12 +416,22 @@ static void fill(SAMPLER *s, const SVOICE *v, int64_t first, uint64_t count,
     if (i >= (int64_t)head && v->slot >= 0 && !loop) {
       break; /* the rest from the ring */
     }
-    float *dst = w + k * ch;
-    if (i < 0 || (uint64_t)i >= end || (uint64_t)i >= head) {
-      memset(dst, 0, ch * sizeof(float));
-    } else {
-      memcpy(dst, smp->frames + (uint64_t)i * ch, ch * sizeof(float));
+    int64_t stop = i < 0 ? 0 : (i < have ? have : INT64_MAX);
+    if (loop && i < (int64_t)r->loop_end && (int64_t)r->loop_end < stop) {
+      stop = (int64_t)r->loop_end;
     }
+    if (i >= have && v->slot >= 0 && !loop && i < (int64_t)head) {
+      stop = (int64_t)head;
+    }
+    const uint64_t n =
+        (uint64_t)(stop - i) < count - k ? (uint64_t)(stop - i) : count - k;
+    float *dst = w + k * ch;
+    if (i < 0 || i >= have) {
+      memset(dst, 0, n * ch * sizeof(float));
+    } else {
+      memcpy(dst, smp->frames + (uint64_t)i * ch, n * ch * sizeof(float));
+    }
+    k += n;
   }
   if (k < count) {
     const uint64_t from = (uint64_t)(first + (int64_t)k);
@@ -466,12 +497,18 @@ static void sampler_render(void *st, float *io, uint32_t frames) {
     }
     const uint32_t left = SAMPLER_CR - s->pos;
     const uint32_t k = frames - at < left ? frames - at : left;
+    if (!s->playing) {
+      /* what the mix times the volume would be: +0 */
+      memset(io + 2 * at, 0, 2 * k * sizeof(float));
+      s->pos += k;
+      at += k;
+      continue;
+    }
     float *mix = s->mix + 2 * at;
     memset(mix, 0, 2 * k * sizeof(float));
-    for (int i = 0; i < SAMPLER_VOICES; i++) {
-      if (s->v[i].r) {
-        voice_render(s, &s->v[i], mix, k);
-      }
+    /* lowest first, the order the mix adds them in */
+    for (uint64_t m = s->playing; m; m &= m - 1) {
+      voice_render(s, &s->v[__builtin_ctzll(m)], mix, k);
     }
     for (uint32_t i = 0; i < k; i++) {
       const float g = daw_cr_at(&s->volume, s->pos + i);

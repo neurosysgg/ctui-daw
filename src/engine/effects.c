@@ -286,42 +286,92 @@ static void cho_set(void *st, uint32_t i, float x) {
   }
 }
 
-/* a voice's delay at phase turns: the base, plus the depth's sweep */
-static inline float cho_at(float base, float depth, float turns) {
-  turns -= (float)(int)turns;
-  return base + depth * 0.5f * (1.0f + udsp_osc_sine(turns));
-}
+#define CHO_RUN 64 /* frames: the sweep's delays a run at a time */
 
-static void cho_render(void *st, float *io, uint32_t frames) {
-  CHO *c = st;
+/* n frames (up to CHO_RUN): every voice's delays for the run first, then
+ * its reads through them -- the run's at once where they all reach back
+ * before it (delays from 1 ms: all but the shortest runs at low rates),
+ * else a frame at a time, each read before the frame's push */
+static void cho_run(CHO *c, float *io, uint32_t n) {
   const int voices = c->mode == 1 ? 3 : (c->mode == 2 ? 1 : 2);
   const float share = 1.0f / (float)voices;
-  for (uint32_t i = 0; i < frames; i++) {
-    const float depth = udsp_smooth_next(&c->depth);
-    const float base = udsp_smooth_next(&c->delay) + 2.0f;
-    const float fb = udsp_smooth_next(&c->fb), m = udsp_smooth_next(&c->mix);
-    const float t = (float)c->phase * (1.0f / 4294967296.0f);
+  float depth[CHO_RUN], base[CHO_RUN], fb[CHO_RUN], mix[CHO_RUN];
+  float t[CHO_RUN], d[3][2][CHO_RUN];
+  udsp_smooth_render(&c->depth, depth, n);
+  udsp_smooth_render(&c->delay, base, n);
+  udsp_smooth_render(&c->fb, fb, n);
+  udsp_smooth_render(&c->mix, mix, n);
+  for (uint32_t i = 0; i < n; i++) {
+    base[i] += 2.0f;
+    t[i] = (float)(c->phase + i * c->inc) * (1.0f / 4294967296.0f);
+  }
+  c->phase += n * c->inc;
+  float lo = base[0];
+  for (int v = 0; v < voices; v++) {
+    /* the voices spread around the turn; two of them half a turn
+     * apart, so one rises while the other falls */
+    for (int ch = 0; ch < 2; ch++) {
+      float *dv = d[v][ch];
+      for (uint32_t i = 0; i < n; i++) {
+        float tv = t[i] + (float)v * share;
+        if (ch) {
+          tv += c->width;
+        }
+        dv[i] = tv - (float)(int)tv;
+      }
+      udsp_osc_sines(dv, dv, n);
+      for (uint32_t i = 0; i < n; i++) {
+        dv[i] = base[i] + depth[i] * 0.5f * (1.0f + dv[i]);
+        lo = dv[i] < lo ? dv[i] : lo;
+      }
+    }
+  }
+  const int ahead = lo >= (float)(n + 1);
+  if (ahead) {
+    for (int v = 0; v < voices; v++) {
+      udsp_line_reads(&c->line[0], d[v][0], d[v][0], n);
+      udsp_line_reads(&c->line[1], d[v][1], d[v][1], n);
+    }
+  }
+  float push[2][CHO_RUN];
+  for (uint32_t i = 0; i < n; i++) {
     float y[2] = {0.0f, 0.0f};
     for (int v = 0; v < voices; v++) {
-      /* the voices spread around the turn; two of them half a turn
-       * apart, so one rises while the other falls */
-      const float tv = t + (float)v * share;
-      y[0] += udsp_line_read(&c->line[0], cho_at(base, depth, tv));
-      y[1] += udsp_line_read(&c->line[1], cho_at(base, depth, tv + c->width));
+      for (int ch = 0; ch < 2; ch++) {
+        y[ch] +=
+            ahead ? d[v][ch][i] : udsp_line_read(&c->line[ch], d[v][ch][i]);
+      }
     }
     y[0] *= share;
     y[1] *= share;
-    c->phase += c->inc;
     const float l = io[2 * i], r = io[2 * i + 1];
-    udsp_line_push(&c->line[0], l + fb * y[0]);
-    udsp_line_push(&c->line[1], r + fb * y[1]);
+    push[0][i] = l + fb[i] * y[0];
+    push[1][i] = r + fb[i] * y[1];
+    if (!ahead) {
+      udsp_line_push(&c->line[0], push[0][i]);
+      udsp_line_push(&c->line[1], push[1][i]);
+    }
     if (c->mode == 2) {
       io[2 * i] = y[0];
       io[2 * i + 1] = y[1];
     } else {
+      const float m = mix[i];
       io[2 * i] = l * (1.0f - m) + y[0] * m;
       io[2 * i + 1] = r * (1.0f - m) + y[1] * m;
     }
+  }
+  if (ahead) {
+    udsp_line_write(&c->line[0], push[0], n);
+    udsp_line_write(&c->line[1], push[1], n);
+  }
+}
+
+static void cho_render(void *st, float *io, uint32_t frames) {
+  while (frames) {
+    const uint32_t n = frames < CHO_RUN ? frames : CHO_RUN;
+    cho_run(st, io, n);
+    io += 2 * n;
+    frames -= n;
   }
 }
 

@@ -1,6 +1,7 @@
 #ifndef DAW_CR_H
 #define DAW_CR_H
 
+#include <math.h>
 #include <stdint.h>
 
 /* A gain ramping over a control period of `period` frames, anchored where
@@ -37,6 +38,28 @@ static inline void daw_cr_set(DAW_CR_RAMP *r, float value, uint32_t pos) {
 
 static inline float daw_cr_at(const DAW_CR_RAMP *r, uint32_t j) {
   return r->base + r->step * (float)(j - r->at + 1);
+}
+
+/* A function's last argument and its value: a control period's exp2s
+ * (a few hundred cycles each) are mostly of what they were the period
+ * before -- a note held, a knob still. daw_memo_hit() says whether x is
+ * the argument y is of; if not, x is taken and the caller sets y. */
+typedef struct {
+  double x, y;
+} DAW_MEMO;
+
+/* nothing yet: NaN equals no argument */
+static inline void daw_memo_clear(DAW_MEMO *m) {
+  m->x = NAN;
+  m->y = 0.0;
+}
+
+static inline int daw_memo_hit(DAW_MEMO *m, double x) {
+  if (x == m->x) {
+    return 1;
+  }
+  m->x = x;
+  return 0;
 }
 
 #endif

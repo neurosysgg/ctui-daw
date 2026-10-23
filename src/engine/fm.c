@@ -764,13 +764,22 @@ typedef struct {
   UDSP_ZDF filter[2];        /* a side each */
   UDSP_LFO lfo;
   float lfo_now; /* its value this period */
+  /* voice_control()'s exp2s: the increments' (a side each; a ratio's
+   * note, a fixed one's offset), the levels' and key's gains, the
+   * cutoff's; the filter's settings */
+  DAW_MEMO inc[2][FM_OPS], fixed[2][FM_OPS], level[FM_OPS], key[FM_OPS];
+  DAW_MEMO cutoff;
+  float cutoff_was, res_was;
+  int mode_was;
 } FM_VOICE;
 
 typedef struct {
   uint32_t rate;
   int live;
-  float p[FM_PARAMS];        /* the plain values, as set */
-  UDSP_SMOOTH sm[FM_PARAMS]; /* the gliding ones' values now */
+  float p[FM_PARAMS]; /* the plain values, as set */
+  /* every knob's value now: the gliding ones' moving, the rest p[] */
+  UDSP_SMOOTH sm[FM_PARAMS];
+  uint64_t gliding[(FM_PARAMS + 63) / 64]; /* sm[]'s not settled */
   FM_VOICE v[FM_VOICES];
   uint32_t clock;
   double last_pitch;
@@ -800,9 +809,7 @@ typedef struct {
   int was_playing;
 } FM;
 
-static float val(const FM *s, uint32_t i) {
-  return smoothed(i) ? s->sm[i].value : s->p[i];
-}
+static float val(const FM *s, uint32_t i) { return s->sm[i].value; }
 
 static float op_val(const FM *s, int k, int p) {
   return val(s, daw_fm_param(k, p));
@@ -815,6 +822,13 @@ static float clampf(float x, float lo, float hi) {
 /* dB to a gain, without libm */
 static float db_gain(float db) {
   return (float)udsp_exp2(db * (LOG2_10 / 20.0));
+}
+
+static float db_gain_memo(DAW_MEMO *m, float db) {
+  if (!daw_memo_hit(m, db)) {
+    m->y = db_gain(db);
+  }
+  return (float)m->y;
 }
 
 static int wave_of(const FM *s, int k) {
@@ -937,6 +951,16 @@ static void fm_init(void *st, const DAW_SETUP *setup, const void *data) {
   for (int i = 0; i < FM_VOICES; i++) {
     FM_VOICE *v = &s->v[i];
     v->note = -1;
+    for (int k = 0; k < FM_OPS; k++) {
+      daw_memo_clear(&v->inc[0][k]);
+      daw_memo_clear(&v->inc[1][k]);
+      daw_memo_clear(&v->fixed[0][k]);
+      daw_memo_clear(&v->fixed[1][k]);
+      daw_memo_clear(&v->level[k]);
+      daw_memo_clear(&v->key[k]);
+    }
+    daw_memo_clear(&v->cutoff);
+    v->cutoff_was = v->res_was = NAN;
     for (int k = 0; k < FM_OPS; k++) {
       UDSP_OPENV_SHAPE sh;
       shape_of(s, k, &sh);
@@ -1127,12 +1151,20 @@ static void voice_control(FM *s, FM_VOICE *v, uint32_t pos) {
       const double det = spread == 0.0 ? 0.0 : side ? spread : -spread;
       double inc;
       if (p[FM_P_FIXED] >= 0.5f) {
-        inc = (double)udsp_osc_inc_hz(p[FM_P_FREQ], s->rate) *
-              udsp_exp2((det + (opitch - pitch)) / 12.0);
+        DAW_MEMO *mi = &v->fixed[side][k];
+        const double x = (det + (opitch - pitch)) / 12.0;
+        if (!daw_memo_hit(mi, x)) {
+          mi->y = udsp_exp2(x);
+        }
+        inc = (double)udsp_osc_inc_hz(p[FM_P_FREQ], s->rate) * mi->y;
       } else {
         const int c = (int)p[FM_P_COARSE];
         const double ratio = (c ? c : 0.5) * (1.0 + p[FM_P_FINE] / 1000.0);
-        inc = (double)udsp_note_inc(opitch + det, s->rate) * ratio;
+        DAW_MEMO *mi = &v->inc[side][k];
+        if (!daw_memo_hit(mi, opitch + det)) {
+          mi->y = (double)udsp_note_inc(opitch + det, s->rate);
+        }
+        inc = mi->y * ratio;
       }
       UDSP_FMOP *o = &v->op[side][k];
       o->inc = inc < 4294967295.0 ? (uint32_t)inc : 0xffffffffu;
@@ -1143,10 +1175,11 @@ static void voice_control(FM *s, FM_VOICE *v, uint32_t pos) {
             ? mod_lin(daw_fm_param(k, FM_P_LEVEL), op_val(s, k, FM_P_LEVEL),
                       dst[FM_DST_LEVEL_A + k])
             : op_val(s, k, FM_P_LEVEL);
-    float g = lv <= LEVEL_OFF ? 0.0f : db_gain(lv);
+    float g = lv <= LEVEL_OFF ? 0.0f : db_gain_memo(&v->level[k], lv);
     g *= clampf(1.0f + p[FM_P_VEL] / 100.0f * (v->velocity - 1.0f), 0.0f, 2.0f);
     if (p[FM_P_KEY] != 0.0f) { /* 6 dB an octave at 100 % */
-      g *= db_gain(p[FM_P_KEY] / 100.0f * (float)(v->cur - 60.0) * 0.5f);
+      g *= db_gain_memo(&v->key[k],
+                        p[FM_P_KEY] / 100.0f * (float)(v->cur - 60.0) * 0.5f);
     }
     if (heard & (1u << k)) {
       g *= vol; /* the volume the matrix moves: the carriers' */
@@ -1162,11 +1195,20 @@ static void voice_control(FM *s, FM_VOICE *v, uint32_t pos) {
     const double semis =
         (double)famt * v->fenv.value + val(s, FM_FILTER_KEY) * (v->cur - 60.0) +
         s->p[FM_FILTER_VEL] * v->velocity + 60.0 * dst[FM_DST_CUTOFF];
-    const float cutoff = (float)(val(s, FM_CUTOFF) * udsp_exp2(semis / 12.0));
+    if (!daw_memo_hit(&v->cutoff, semis / 12.0)) {
+      v->cutoff.y = udsp_exp2(semis / 12.0);
+    }
+    const float cutoff = (float)(val(s, FM_CUTOFF) * v->cutoff.y);
     const float res = clampf(val(s, FM_RES) + dst[FM_DST_RES], 0.0f, 1.0f);
-    for (int side = 0; side < 2; side++) {
-      udsp_zdf_set(&v->filter[side], cutoff, res,
-                   (UDSP_ZDF_MODE)(int)s->p[FM_FILTER_MODE], s->rate);
+    const int mode = (int)s->p[FM_FILTER_MODE];
+    if (cutoff != v->cutoff_was || res != v->res_was || mode != v->mode_was) {
+      for (int side = 0; side < 2; side++) {
+        udsp_zdf_set(&v->filter[side], cutoff, res, (UDSP_ZDF_MODE)mode,
+                     s->rate);
+      }
+      v->cutoff_was = cutoff;
+      v->res_was = res;
+      v->mode_was = mode;
     }
   }
   /* the voice's LFO: the free one's rate, moved by the matrix */
@@ -1183,9 +1225,13 @@ static void voice_control(FM *s, FM_VOICE *v, uint32_t pos) {
 /* a period's start: the values the last one ended on, then the new ones */
 static void control(FM *s) {
   if (s->started) {
-    for (uint32_t p = 0; p < FM_PARAMS; p++) {
-      if (!udsp_smooth_settled(&s->sm[p])) {
+    for (uint32_t w = 0; w < N(s->gliding); w++) {
+      for (uint64_t bits = s->gliding[w]; bits; bits &= bits - 1) {
+        const uint32_t p = 64 * w + (uint32_t)__builtin_ctzll(bits);
         udsp_smooth_skip(&s->sm[p], FM_CR);
+        if (udsp_smooth_settled(&s->sm[p])) {
+          s->gliding[w] &= ~((uint64_t)1 << (p % 64));
+        }
       }
     }
     ramp_next(&s->volume);
@@ -1400,12 +1446,13 @@ static void fm_set(void *st, uint32_t i, float x) {
   FM *s = st;
   const int was = (int)s->p[FM_MODE];
   s->p[i] = x;
-  if (smoothed(i)) {
-    if (s->live) {
-      udsp_smooth_to(&s->sm[i], x);
-    } else {
-      udsp_smooth_init(&s->sm[i], x, s->sm[i].frames);
+  if (smoothed(i) && s->live) {
+    udsp_smooth_to(&s->sm[i], x);
+    if (!udsp_smooth_settled(&s->sm[i])) {
+      s->gliding[i / 64] |= (uint64_t)1 << (i % 64);
     }
+  } else {
+    udsp_smooth_init(&s->sm[i], x, s->sm[i].frames);
   }
   if (i >= FM_PARTIALS1 && i < FM_FILTER_ON) {
     const int k = (int)(i - FM_PARTIALS1) / FM_PARTIALS;

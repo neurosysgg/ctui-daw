@@ -80,7 +80,7 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
-## State, measuring (sessions 51-52 = ctui-wm 256-257)
+## State, measuring (sessions 51-53 = ctui-wm 256-258)
 
 Real-sized made-up projects (`tools/genproj.c`), the bench (`make
 bench`, `tools/dawbench.c`, its render hash) and the plan's clock (`make
@@ -91,8 +91,17 @@ then a vendor bump). Then the user's two calls: automation every control period 
 block-size independent), effects asleep in silence live (`daw_plan_sleep`,
 -90 dBFS; an `idle` slot). Watched: an upward compressor (OTT) after a
 sleeping effect lifts its -90 dB step (~-55 dB at worst; kept as is, the
-user's call -- ctui-wm's notes/daw.md "The engine's speed: two calls"). Next, by cost: Multiband (10 %),
-the synth (12 %), the chorus (7.6 %: its voices x channels in lanes).
+user's call -- ctui-wm's notes/daw.md "The engine's speed: two calls").
+Session 53: the synth's and FM's control code (a gliding bitset, the
+matrix's active rows, exp2 memos), Multiband (c-µdsp's crossover
+wavefront, whole blocks), the chorus (runs of reads), the reverb's taps:
+16.8 -> 14.5 % of a core, the same bits (HISTORY.md "Session 53";
+c-µdsp ee8dca4 vendored). Next (ctui-wm's notes/self-improving.md "s7,
+next session"): why clang's renders differ from gcc's (before this
+too); the compressors' recurrences side by side (Multiband's three
+bands, the 23 Compressors: c-µdsp dyn.c); the synth's audio half
+(oscillators, envelopes, the cutoff's exp2 while env 2 moves); the
+sampler (7 %); then the reverb, the convolver, the audio clips.
 
 ## State, speed (session 50 = ctui-wm session 255)
 

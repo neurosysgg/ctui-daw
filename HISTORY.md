@@ -4,6 +4,45 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 53 (2026-10-23) [ctui-wm 258]: the synth, Multiband, the chorus
+
+s7's next leads (ctui-wm's notes/self-improving.md "s7, the next
+leads"), built against `../c-µdsp` (its crossover wavefront, line reads
+and sines, uncommitted there). Every change the same bits: the render
+hashes at 256 unchanged on gcc -O2 and -v3 (64f24f4c83fd502e /
+bc78a8942420bffa / eed332661c8b2374) and on clang (a4e43941a3470737 /
+db021117b9f3cac8 / 9031d885510e4ee5 -- HEAD's own under clang: they
+differ from gcc's, and did before this session; to look into).
+Dubstep's PROFILE=1 ms:
+
+- **The synth** (synth.c) 192 -> 141: control() looked at all of its
+  282 knobs' smoothers every period; now a bitset of the gliding ones
+  (`gliding`, set as a glide starts, cleared as it settles), every
+  knob's value in its smoother (`val` one load: the steady ones' as
+  set). The matrix runs over the rows with a source (`rows`, kept by
+  mask_of) instead of all 16. The oscillators' increments and the
+  filter's coefficients only when their inputs move (cr.h's new
+  `DAW_MEMO`: an exp2 is a chain of eleven double divisions).
+- **FM** (fm.c) 91 -> 57: the same gliding bitset (427 knobs); memos on its
+  operators' increments (a side each, ratio and fixed apart), their
+  levels' and key's gains, the cutoff, the filter's coefficients.
+- **Multiband** (multiband.c) 164 -> 113: c-µdsp's three-band crossover
+  as one wavefront (3.8x on the kernel), and a whole block at once when
+  the splits don't glide (eq8's rule).
+- **The chorus** (effects.c) 123 -> 85: a run of 64 frames at a time --
+  every voice's delays first (c-µdsp `udsp_osc_sines` for the sweep),
+  then its reads all at once (`udsp_line_reads`) where every delay
+  reaches back before the run (from 1 ms: all but the shortest at low
+  rates), else a frame at a time as before; the pushes after.
+- **The reverb** 140 -> 114: c-µdsp's FDN reads a load a lane
+  (`udsp_vtaps`).
+- The three projects 16.8 / 16.6 / 17.3 -> 14.5 / 14.5 / 14.9 % of a
+  core at 256 (gcc -O2), 12.8-13.3 % -v3, 13.7-14.4 % clang (16.1-16.6
+  before); dubstep's block median 886 -> 769 us. Suites: 38 on gcc,
+  SAN=1, TSAN=1, -v3, clang.
+- Tried and dropped: the synth's voices' filters side by side in c-µdsp
+  lanes -- no faster (most synths here have a voice or two sounding).
+
 ## Session 52 (2026-10-23) [ctui-wm 257]: the first leads, the same bits
 
 s7's leads 1-3 (ctui-wm's notes/self-improving.md "s7, the leads

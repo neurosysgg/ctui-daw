@@ -160,7 +160,10 @@ static void mb_render(void *st, float *io, uint32_t frames) {
       udsp_smooth_skip(&m->split[1], DAW_FX_STEP);
       mb_split(m);
     }
-    const uint32_t k = daw_fx_chunk(m->pos, frames);
+    /* the splits settled, the rest at once: the same bits */
+    const int settled =
+        udsp_smooth_settled(&m->split[0]) && udsp_smooth_settled(&m->split[1]);
+    const uint32_t k = settled ? frames : daw_fx_chunk(m->pos, frames);
     float *out[MB_BANDS] = {m->band[0], m->band[1], m->band[2]};
     udsp_xover_split(&m->x, io, out, k);
     memset(io, 0, 2 * k * sizeof(float));

@@ -857,10 +857,9 @@ static void test_compensation(void) {
         (float)daw_param_to_norm(&daw_mixer_params[DAW_MIXER_VOLUME], 0.0f);
     const float minus6 =
         (float)daw_param_to_norm(&daw_mixer_params[DAW_MIXER_VOLUME], -6.0206f);
-    /* a drop at frame 2100: lanes are read once a block, and the
-     * blocks' starts (1024 apart from 0) differ from the latency's
-     * there (from 100) -- read at the frame going in, it'd land a
-     * block early */
+    /* a drop at frame 2100: lanes are read every control period of
+     * their own timeline -- on the plan's frames, 100 late, it'd land
+     * 4 frames off (the periods 32 apart from 0, not from 100) */
     daw_env_insert(vol, 0, zero);
     daw_env_insert(vol, BEAT * 2100 / 24000, zero);
     daw_env_insert(vol, BEAT * 2100 / 24000 + 1, minus6);
@@ -913,7 +912,9 @@ static void test_automation(void) {
   const float mid = run(pl, p, end / 2, out, 1024);
   const float last = run(pl, p, end + 4800, out, 1024);
   daw_rt_guarded = 0;
-  DAW_TEST_ASSERT(a > 0.49f && mid < a && mid > 0.0f && last == 0.0f,
+  /* the first block's end already on its way down: read every 32 */
+  DAW_TEST_ASSERT(a > 0.48f && a < 0.4999f && mid < a && mid > 0.0f &&
+                      last == 0.0f,
                   "down the ramp: %g, %g halfway, silent past it", a, mid);
   daw_plan_free(pl);
 
@@ -945,6 +946,154 @@ static void test_automation(void) {
   DAW_TEST_ASSERT(daw_rt_violations == 0, "no allocation or lock (%d)",
                   daw_rt_violations);
   daw_plan_free(pl);
+  daw_project_free(p);
+}
+
+static void render_in(DAW_PROJECT *p, OUT *o, size_t block) {
+  DAW_RENDER r;
+  char err[256];
+  memset(o, 0, sizeof(*o));
+  if (!daw_render_open(&r, p, 0, err, sizeof(err))) {
+    printf("  render: %s\n", err);
+    return;
+  }
+  for (size_t at = 0; at < FRAMES;) {
+    const size_t n = daw_render_next(&r, o->s + at * 2,
+                                     FRAMES - at < block ? FRAMES - at : block);
+    if (!n) {
+      break;
+    }
+    at += n;
+  }
+  daw_render_close(&r);
+}
+
+/* the lanes read every control period of their own timeline: a device's
+ * ramp, a fader's and a pan's on a late track -- the same bits in blocks
+ * of 6000, 100 and 7 */
+static void test_automation_blocks(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *a = midi(p, "a", -1, 60, 1.0f);
+  DAW_TRACK *b = midi(p, "b", -1, 67, 1.0f);
+  late(&b->chain);
+  DAW_DEVICE *g = daw_chain_add(&a->chain, "utrk.gain");
+  DAW_ENVELOPE *lv = daw_env_get(a, DAW_AUTO_DEVICE, g->id, 0);
+  daw_env_insert(lv, 0, 0.5f);
+  daw_env_insert(lv, BEAT / 8, 0.1f);
+  DAW_ENVELOPE *vol = daw_env_get(b, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  daw_env_insert(vol, 0, 0.8f);
+  daw_env_insert(vol, BEAT / 16, 0.3f);
+  DAW_ENVELOPE *pan = daw_env_get(b, DAW_AUTO_MIXER, 0, DAW_MIXER_PAN);
+  daw_env_insert(pan, BEAT / 32, 0.1f);
+  daw_env_insert(pan, BEAT / 10, 0.9f);
+  render_in(p, &want, FRAMES);
+  render_in(p, &got, 100);
+  render_in(p, &other, 7);
+  DAW_TEST_ASSERT(!silent(&want) && same(&got, &want) && same(&other, &want),
+                  "lanes on a device, a fader, a late track's pan: blocks of "
+                  "6000, 100 and 7 the same bits");
+  daw_project_free(p);
+}
+
+/* COUNT: passes its input through, counting its process() calls (its
+ * one parameter does nothing) */
+static int g_count;
+static const DAW_PARAM_INFO COUNT_INFO[] = {
+    {.id = 0, .name = "x", .unit = "", .max = 1, .scale = DAW_SCALE_LINEAR},
+};
+static size_t count_size(const DAW_SETUP *s) {
+  (void)s;
+  return 1;
+}
+static void count_init(void *st, const DAW_SETUP *s, const void *data) {
+  (void)st, (void)s, (void)data;
+}
+static void count_set(void *st, uint32_t i, float v) {
+  (void)st, (void)i, (void)v;
+}
+static void count_process(void *st, const DAW_PROCESS *p) {
+  (void)st, (void)p;
+  g_count++;
+}
+static const DAW_DEVICE_TYPE COUNT = {.id = "test.count",
+                                      .name = "Count",
+                                      .role = DAW_ROLE_EFFECT,
+                                      .n_params = 1,
+                                      .params = COUNT_INFO,
+                                      .size = count_size,
+                                      .init = count_init,
+                                      .set_param = count_set,
+                                      .process = count_process};
+
+static int zeros(const float *x, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    if (x[i] != 0.0f) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* daw_plan_sleep: an effect after a voice's note asleep once the voice
+ * has been silent a second (it says no tail), silence out; a parameter
+ * wakes it a block, a note's sound for good; a plan without it never
+ * sleeps */
+static void test_sleep(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *t = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  voice(&t->chain);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "udsp.clip");
+  d->type = &COUNT;
+  char err[256];
+  static float out[1024 * 2];
+  for (int asleep = 0; asleep < 2; asleep++) {
+    DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+    if (asleep) {
+      daw_plan_sleep(pl, DAW_PLAN_SLEEP_DB);
+    }
+    daw_plan_start(pl);
+    daw_rt_guarded = 1;
+    const DAW_NOTE_EVENT on = {1, 60, 1.0f}, off = {0, 60, 0.0f};
+    int64_t f = 0;
+    g_count = 0;
+    daw_plan_note(pl, 0, &on);
+    for (int k = 0; k < 4; k++, f += 1024) {
+      run(pl, p, f, out, 1024);
+    }
+    daw_plan_note(pl, 0, &off);
+    /* the release, then a second and more of silence */
+    for (int k = 0; k < 100; k++, f += 1024) {
+      run(pl, p, f, out, 1024);
+    }
+    const int ran = g_count;
+    run(pl, p, f, out, 1024);
+    f += 1024;
+    const int quiet = g_count == ran && zeros(out, 2048);
+    daw_plan_param(pl, d->id, 0, 0.5f);
+    run(pl, p, f, out, 1024);
+    f += 1024;
+    run(pl, p, f, out, 1024);
+    f += 1024;
+    const int param_once = g_count == ran + 1;
+    daw_plan_note(pl, 0, &on);
+    run(pl, p, f, out, 1024);
+    f += 1024;
+    run(pl, p, f, out, 1024);
+    const int woke = g_count == ran + 3 && !zeros(out, 2048);
+    daw_rt_guarded = 0;
+    if (asleep) {
+      DAW_TEST_ASSERT(ran < 104 && quiet && param_once && woke,
+                      "asleep in silence (%d of 104 blocks run), a "
+                      "parameter wakes it a block, a note for good",
+                      ran);
+    } else {
+      DAW_TEST_ASSERT(ran == 104 && g_count == 109,
+                      "without daw_plan_sleep every block runs (%d)", ran);
+    }
+    daw_plan_free(pl);
+  }
+  DAW_TEST_ASSERT(daw_rt_violations == 0, "no allocation or lock (%d)",
+                  daw_rt_violations);
   daw_project_free(p);
 }
 
@@ -1202,6 +1351,8 @@ int main(void) {
   test_reduced_latency();
   test_envelopes();
   test_automation();
+  test_automation_blocks();
+  test_sleep();
   test_stems();
   return daw_test_summary();
 }

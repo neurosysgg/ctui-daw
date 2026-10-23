@@ -144,6 +144,19 @@ static int band_flat(const EQ8 *e, const BAND *d) {
          !band_moving(e, d) && d->f.ramp == 0;
 }
 
+/* nothing gliding or ramping: the periods' updates would change nothing */
+static int eq8_quiet(const EQ8 *e) {
+  if (!udsp_smooth_settled(&e->scale) || !udsp_smooth_settled(&e->out)) {
+    return 0;
+  }
+  for (int b = 0; b < EQ8_BANDS; b++) {
+    if (band_moving(e, &e->band[b]) || e->band[b].f.ramp) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 static void eq8_render(void *st, float *io, uint32_t frames) {
   EQ8 *e = st;
   while (frames) {
@@ -172,13 +185,17 @@ static void eq8_render(void *st, float *io, uint32_t frames) {
         }
       }
     }
-    const uint32_t k = daw_fx_chunk(e->pos, frames);
+    /* settled, the rest at once: the same bits as a period at a time */
+    const uint32_t k = eq8_quiet(e) ? frames : daw_fx_chunk(e->pos, frames);
+    UDSP_EQ_BAND *on[EQ8_BANDS];
+    int n = 0;
     for (int b = 0; b < EQ8_BANDS; b++) {
       BAND *d = &e->band[b];
       if (d->on && !band_flat(e, d)) {
-        udsp_eq_stereo(&d->f, io, k);
+        on[n++] = &d->f;
       }
     }
+    udsp_eq_chain(on, n, io, k);
     uint32_t i = 0;
     for (; i < k && !udsp_smooth_settled(&e->out); i++) {
       const float g = udsp_smooth_next(&e->out);
@@ -190,7 +207,7 @@ static void eq8_render(void *st, float *io, uint32_t frames) {
     }
     io += 2 * k;
     frames -= k;
-    e->pos = (e->pos + k) % DAW_FX_STEP;
+    e->pos = (uint32_t)((e->pos + k) % DAW_FX_STEP);
   }
 }
 
@@ -199,6 +216,11 @@ static const DAW_SPLIT SPLIT = {eq8_set, NULL, eq8_render};
 static void eq8_process(void *st, const DAW_PROCESS *p) {
   ((EQ8 *)st)->live = 1;
   daw_process_split(st, p, &SPLIT);
+}
+
+static void eq8_idle(void *st, uint32_t frames) {
+  EQ8 *e = st;
+  e->pos = (uint32_t)((e->pos + frames) % DAW_FX_STEP);
 }
 
 /* a high Q at a low frequency rings for a while: Q / (pi f) seconds to
@@ -234,6 +256,7 @@ const DAW_DEVICE_TYPE daw_eq8_type = {
     .set_param = eq8_set,
     .process = eq8_process,
     .tail = eq8_tail,
+    .idle = eq8_idle,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
 };

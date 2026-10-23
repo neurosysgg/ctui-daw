@@ -46,6 +46,14 @@ CFLAGS += -fsanitize=thread -fno-omit-frame-pointer
 BUILD = build-tsan
 endif
 
+# `make PROFILE=1`: the plan's own clock compiled in (engine/profile.h:
+# every instance's process() and the plan's steps timed), objects of
+# their own; `make PROFILE=1 bench` shows where a block's time goes
+ifneq ($(PROFILE),)
+CFLAGS += -DDAW_PROFILE
+BUILD = build-prof
+endif
+
 # the engine (headless: no I/O, no ctui -- `make boundary`), the
 # importers, the I/O, c-µdsp's DSP
 ENGINE_SRC = $(wildcard src/engine/*.c)
@@ -243,6 +251,25 @@ $(BUILD)/bin/screens: tools/screens.c $(HARNESS_SRC) $(CTUI_LIB)
 	  -o $@ tools/screens.c $(HARNESS_SRC) $(CTUI_LIB) -lm
 screens: $(BUILD)/bin/screens
 
+# real-sized projects made up for measuring the engine (tools/genproj.c):
+# `$(BUILD)/bin/genproj DIR [dubstep|house|dnb]`
+$(BUILD)/bin/genproj: tools/genproj.c $(LIB_OBJ) $(UDSP_OBJ) $(CTUI_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $< $(LIB_OBJ) $(UDSP_OBJ) $(CTUI_LIB) $(LIBS)
+# a project's render timed a quantum at a time (tools/dawbench.c):
+# `$(BUILD)/bin/dawbench PROJECT... [--block N] [--runs N]`
+$(BUILD)/bin/dawbench: tools/dawbench.c $(LIB_OBJ) $(UDSP_OBJ) $(CTUI_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $< $(LIB_OBJ) $(UDSP_OBJ) $(CTUI_LIB) $(LIBS)
+genproj: $(BUILD)/bin/genproj $(BUILD)/bin/dawbench
+# the baseline: the three made-up projects made again (the same bytes)
+# and rendered a quantum at a time (BLOCK, default 256)
+BENCH_DIR = $(BUILD)/bench
+bench: genproj
+	$(BUILD)/bin/genproj $(BENCH_DIR) >/dev/null
+	$(BUILD)/bin/dawbench $(BENCH_DIR)/dubstep $(BENCH_DIR)/house \
+	  $(BENCH_DIR)/dnb --block $(or $(BLOCK),256)
+
 # the plugins' editors, on an X server of the suites' own
 test-x: $(addprefix $(BUILD)/test/,$(TESTS))
 	tools/x-private.sh $(MAKE) test T=bridge
@@ -256,4 +283,5 @@ clean:
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
-.PHONY: fuzz-dawproject all test test-pw boundary format clean fuzz-sfz screens
+.PHONY: fuzz-dawproject all test test-pw boundary format clean fuzz-sfz screens \
+	genproj bench

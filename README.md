@@ -731,6 +731,15 @@ tools/screens.py [--rev REV] [CASE...]  # ... REV's build (HEAD) vs the
                                  # checkout's, diffed (arrange, devices,
                                  # roll, starter, browser)
 tools/utrk_golden.py             # regenerate the goldens (numpy)
+make bench [BLOCK=N]             # three made-up real-sized projects
+                                 # (tools/genproj.c: 48 tracks, automation,
+                                 # racks; build/bench/) rendered a quantum
+                                 # at a time (tools/dawbench.c): % of a
+                                 # core, the blocks' median / p99 / worst
+make PROFILE=1 bench             # the same with the plan's clock
+                                 # (src/engine/profile.h; build-prof/):
+                                 # where the time goes, by device type,
+                                 # plan step, track and instance
 ```
 
 Needs a C11 compiler, libsndfile (the WAV out), libFLAC, libvorbisfile
@@ -762,6 +771,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   bands.c       an effect rack's split into bands (the plan's, d10d)
   fx.h          what the effects share: glides, the control period
   plan.c        the model compiled for rendering (instances kept)
+  profile.c     the plan's clock (-DDAW_PROFILE: make PROFILE=1)
   clips.c       audio tracks' clips as they play: regions, streaming
                 slots claimed ahead
   score.c       the notes stamped with their frames
@@ -839,7 +849,9 @@ src/main.c    the command line
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens),
               vst3/plugin.c (the suites' VST3: a gain, a sine; its
               crashing and hanging builds)
-tools/        screens.c / screens.py (the screens on ctui's pty harness),
+tools/        genproj.c (made-up real-sized projects), dawbench.c (a
+              render timed a quantum at a time; make bench),
+              screens.c / screens.py (the screens on ctui's pty harness),
               utrk_golden.py, pw-private.sh (+ .conf), x-private.sh,
               lsan.supp, fuzz/
               (libFuzzer on the SFZ parser, make fuzz-sfz, on the

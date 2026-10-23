@@ -313,6 +313,11 @@ typedef struct DAW_DEVICE_TYPE {
    * stops (DAW_TAIL_FOREVER: a looping sampler); NULL is 0 */
   uint32_t (*latency)(const void *st);
   uint32_t (*tail)(const void *st);
+  /* realtime: frames gone by while it slept (plan.h's daw_plan_sleep),
+   * not run -- its clocks moved on as if it had run on silence (an LFO's
+   * phase, its control period's place), so it wakes in time with the
+   * song; NULL: nothing keeps time */
+  void (*idle)(void *st, uint32_t frames);
   /* the panel's sections, named, by DAW_PARAM_INFO.group; NULL: one */
   const char *const *groups;
   uint32_t n_groups;

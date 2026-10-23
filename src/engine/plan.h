@@ -7,6 +7,7 @@
 #include "device.h"
 #include "midi.h"
 #include "model.h"
+#include "profile.h"
 
 /* A project compiled for rendering: the tree of groups, tracks, chains
  * and racks flattened into a list of buffer operations (clear, copy, a
@@ -64,6 +65,15 @@ void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev);
  * at the start of the next process */
 void daw_plan_controller(DAW_PLAN *pl, size_t track, uint32_t controller,
                          float value);
+
+/* the UI side's, before the plan plays (the engine's plans; a render's
+ * stay awake: offline, every bit computed): an effect whose inputs stay
+ * under db dBFS for its tail (plus its latency; a second when it says
+ * no tail) with its output under it too goes to sleep -- not run,
+ * silence out -- until an input reaches db or something is queued for
+ * it (a parameter, a note). db >= 0: never. */
+#define DAW_PLAN_SLEEP_DB (-90.0f)
+void daw_plan_sleep(DAW_PLAN *pl, float db);
 
 /* realtime: a parameter's new plain value (clamped) for a device (its
  * id), at the start of the next process; 0 if it isn't in the plan. A
@@ -206,5 +216,12 @@ const void *daw_plan_state(const DAW_PLAN *pl, uint32_t device_id);
  * before its instance goes: io/plugins.h's daw_plugins_keep) */
 void *daw_plan_instance(const DAW_PLAN *pl, size_t i, uint32_t *device_id,
                         const DAW_DEVICE_TYPE **type, const void **data);
+
+/* -DDAW_PROFILE builds (profile.h): the time the plan's steps and buffer
+ * ops took since it was built, into phases (DAW_PROF_PHASES of them), and
+ * instance i's (daw_plan_instances(), daw_plan_instance's order); 1, or
+ * 0 with zeros in a plain build. Read once the realtime side is done. */
+int daw_plan_profile(const DAW_PLAN *pl, DAW_PROF_COUNT *phases);
+int daw_plan_profile_inst(const DAW_PLAN *pl, size_t i, DAW_PROF_COUNT *c);
 
 #endif

@@ -4,6 +4,94 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 52 (2026-10-23) [ctui-wm 257]: the first leads, the same bits
+
+s7's leads 1-3 (ctui-wm's notes/self-improving.md "s7, the leads
+taken"), built against `../c-µdsp` (`make UDSP_DIR=../c-µdsp`; its eq
+chain, FDN and vsinc in lanes, uncommitted there).
+
+- **dawbench** prints an FNV-1a hash of each render (`--dump F` writes its
+  floats): the check that a change kept the bits. Blocks of 256:
+  dubstep 264649dcd5bfba34, house 1dbb8c8ac87c4cd5, dnb fb10ba72b01a5053,
+  unchanged by everything below on gcc -O2 and -march=x86-64-v3.
+- **EQ Eight** (eq8.c): its bands on through `udsp_eq_chain` (one
+  wavefront over all their sections), and a whole block at once when
+  nothing glides or ramps (the period's updates would change nothing).
+  630 -> 220 ms of dubstep's render.
+- **Reverb** (effects.c): the same whole-block rule (size and decay
+  settled); its low and high cut on the wet as one chain. 236 -> 136 ms
+  (most of it c-µdsp's FDN in lanes).
+- The warped clips 134 -> 81 ms (c-µdsp's vsinc).
+- The three projects: 22.3 / 22.2 / 23.2 -> 16.5 / 16.4 / 17.0 % of a
+  core at 256 (gcc -O2), 14.9-15.5 % with -march=x86-64-v3; the block
+  median 1.19 -> 0.87 ms. Suites: 1973 on gcc, -v3, clang, SAN=1.
+- Found: **automation is sampled at each block's first frame**
+  (plan.c `automate`), so a render differs by block size (128 vs 256:
+  from frame 234, up to 0.07). With it off, blocks of 100, 128 and 256
+  give the same bits: it's the only cause. And effects see all-zero
+  input for ~11 % of the render (71 ms of it zero out too).
+- The user's calls on both (ctui-wm's notes/daw.md "The engine's speed:
+  two calls"):
+  - **Automation every control period** (plan.c `automate`): each lane
+    read every DAW_FX_STEP of its own timeline (its `shift` back) and at
+    a block's start after a jump; a device's value queued at its offset
+    (`put_at` now inserts in offset order: lanes come before the
+    modulators' ticks), a fader's, pan's or send's move a GAIN_EV that
+    `glide` renders its ramp up to. The queues get room for a lane's
+    move every period. Renders the same bits at blocks of 100 / 128 /
+    256 / 1024 (hashes now 64f24f4c83fd502e / bc78a8942420bffa /
+    eed332661c8b2374); plan_test's `test_automation_blocks` (6000 / 100
+    / 7). Two cases' expectations moved: a ramp now followed inside a
+    block; a late track's lane read on its own grid.
+  - **Sleep** (`daw_plan_sleep`, plan.h; the engine's plans at
+    DAW_PLAN_SLEEP_DB, -90; renders never): an effect on its chain's
+    path whose inputs (its sidechains too) stay under the threshold for
+    its tail plus its latency (a second with no `tail`) and whose output
+    is under too isn't run, silence out; an input over wakes it, a
+    queued parameter or note for a block. Not a band split's (`run`'s
+    `may_sleep`). A new device slot, `idle(st, frames)`: the chorus's
+    sweep, the reverb's FDN modulation (c-µdsp `udsp_fdn_idle`), EQ
+    Eight / Multiband / reverb / disperser's period place -- before
+    them the live output strayed from the render by -14.7 dB (the
+    reverb), after within -85 dB. `dawbench --sleep DB`: 16.5 -> 15.8 %
+    of a core. `test_sleep` (a counting effect, guarded). Suites: 1977
+    on gcc, -v3, clang, SAN=1.
+
+## Session 51 (2026-10-23) [ctui-wm 256]: real-sized projects, a bench, the plan's clock
+
+Before optimizing the engine, baselines on what a real project costs
+(ctui-wm's notes/self-improving.md "s7" has the numbers and the leads).
+
+- **`tools/genproj.c`** (`make genproj`; `build/bin/genproj DIR
+  [dubstep|house|dnb] [--bars N] [--seed S]`): three made-up songs built
+  through the model and saved as project folders -- 48 tracks in five
+  groups and four returns, 26 automation lanes, racks with macros and
+  modulators, sidechains keyed by the kick, OTT, EQ Eight nearly
+  everywhere, a drum rack with a return, MIDI effects, warped and
+  streamed audio clips. The one shots, loops and a hall's response are
+  synthesised into its samples/ (kept in place by the save: below the
+  folder already). A fixed seed: the same bytes every run, the same
+  render bytes. Every stem checked to make sound.
+- **`tools/dawbench.c`** (`make bench [BLOCK=N]`: the three made again in
+  build/bench/ and timed): loaded whole, rendered a quantum at a time
+  (`daw_render_next` with the quantum: the realtime thread's blocks),
+  each block timed, best of `--runs`. 22-23 % of a core at 256; the
+  worst block 1.7-1.9 ms of a 5.33 ms deadline.
+- **The plan's clock** (`src/engine/profile.[ch]`; `make PROFILE=1`,
+  objects in build-prof/): with `-DDAW_PROFILE` daw_plan_process times
+  every instance's process() (the MIDI effects' in midi_stage too) and
+  its steps (automation, MIDI, modulators, glides) and buffer ops by
+  kind (a band split's instance not counted twice), CLOCK_MONOTONIC in
+  ns; `daw_plan_profile` / `daw_plan_profile_inst` read them (plan.h;
+  zeros in a plain build). dawbench prints them by device type and plan
+  step, by track and by instance. 1.7-3 % overhead. The clock is in
+  profile.c with its own `_POSIX_C_SOURCE`: in profile.h it compiled
+  only by grace of pkg-config's `-D_REENTRANT` on glibc.
+- Found (dubstep): EQ Eight 28.9 % of the render (52 instances), the
+  reverbs 10.8 %, the synth 8.9 %, Multiband 7.3 %, the audio clips 6.2
+  %, the chorus 5.7 %; the plan's own buffer ops ~5 %, automation and
+  modulators 0.1 % each, outside the plan 1.4 %.
+
 ## Session 50 (2026-10-23) [ctui-wm 255]: c-µdsp's second speed pass; the convolver's third stage
 
 c-µdsp 80fbdd4 vendored (its bench/README.md "The second pass", picked

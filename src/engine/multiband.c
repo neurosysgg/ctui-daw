@@ -196,6 +196,11 @@ static void mb_process(void *st, const DAW_PROCESS *p) {
   daw_process_split(st, p, &SPLIT);
 }
 
+static void mb_idle(void *st, uint32_t frames) {
+  MB *m = st;
+  m->pos = (uint32_t)((m->pos + frames) % DAW_FX_STEP);
+}
+
 const DAW_DEVICE_TYPE daw_multiband_type = {
     .id = "daw.multiband",
     .name = "Multiband Dynamics",
@@ -206,6 +211,7 @@ const DAW_DEVICE_TYPE daw_multiband_type = {
     .init = mb_init,
     .set_param = mb_set,
     .process = mb_process,
+    .idle = mb_idle,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
 };

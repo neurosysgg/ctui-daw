@@ -332,6 +332,12 @@ static void cho_process(void *st, const DAW_PROCESS *p) {
   daw_process_split(st, p, &CHO_SPLIT);
 }
 
+/* the sweep on (its glides settled long before it sleeps) */
+static void cho_idle(void *st, uint32_t frames) {
+  CHO *c = st;
+  c->phase += c->inc * frames;
+}
+
 const DAW_DEVICE_TYPE daw_chorus_type = {
     .id = "daw.chorus",
     .name = "Chorus",
@@ -342,6 +348,7 @@ const DAW_DEVICE_TYPE daw_chorus_type = {
     .init = cho_init,
     .set_param = cho_set,
     .process = cho_process,
+    .idle = cho_idle,
 };
 
 /* --- daw.saturator ------------------------------------------------------ */
@@ -516,10 +523,14 @@ static void rev_render(void *st, float *io, uint32_t frames) {
       udsp_smooth_skip(&r->decay, DAW_FX_STEP);
       rev_tune(r);
     }
-    const uint32_t k = daw_fx_chunk(r->pos, frames);
+    /* settled, the rest at once: the same bits as a period at a time */
+    const uint32_t k =
+        udsp_smooth_settled(&r->size) && udsp_smooth_settled(&r->decay)
+            ? frames
+            : daw_fx_chunk(r->pos, frames);
     udsp_fdn_stereo(&r->f, io, r->wet, k);
-    udsp_eq_stereo(&r->lo, r->wet, k);
-    udsp_eq_stereo(&r->hi, r->wet, k);
+    UDSP_EQ_BAND *const cuts[2] = {&r->lo, &r->hi};
+    udsp_eq_chain(cuts, 2, r->wet, k);
     for (uint32_t i = 0; i < k; i++) {
       const float m = udsp_smooth_next(&r->mix);
       io[2 * i] = io[2 * i] * (1.0f - m) + r->wet[2 * i] * m;
@@ -527,7 +538,7 @@ static void rev_render(void *st, float *io, uint32_t frames) {
     }
     io += 2 * k;
     frames -= k;
-    r->pos = (r->pos + k) % DAW_FX_STEP;
+    r->pos = (uint32_t)((r->pos + k) % DAW_FX_STEP);
   }
 }
 
@@ -545,6 +556,12 @@ static uint32_t rev_tail(const void *st) {
                     (float)r->rate);
 }
 
+static void rev_idle(void *st, uint32_t frames) {
+  REV *r = st;
+  udsp_fdn_idle(&r->f, frames);
+  r->pos = (uint32_t)((r->pos + frames) % DAW_FX_STEP);
+}
+
 const DAW_DEVICE_TYPE daw_reverb_type = {
     .id = "daw.reverb",
     .name = "Reverb",
@@ -556,6 +573,7 @@ const DAW_DEVICE_TYPE daw_reverb_type = {
     .set_param = rev_set,
     .process = rev_process,
     .tail = rev_tail,
+    .idle = rev_idle,
     .groups = REV_GROUPS,
     .n_groups = N(REV_GROUPS),
 };
@@ -677,6 +695,11 @@ static uint32_t dis_tail(const void *st) {
   return (uint32_t)(s * d->rate) + 1;
 }
 
+static void dis_idle(void *st, uint32_t frames) {
+  DIS *d = st;
+  d->pos = (uint32_t)((d->pos + frames) % DAW_FX_STEP);
+}
+
 const DAW_DEVICE_TYPE daw_disperser_type = {
     .id = "daw.disperser",
     .name = "Disperser",
@@ -688,4 +711,5 @@ const DAW_DEVICE_TYPE daw_disperser_type = {
     .set_param = dis_set,
     .process = dis_process,
     .tail = dis_tail,
+    .idle = dis_idle,
 };

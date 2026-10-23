@@ -80,6 +80,20 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, measuring (sessions 51-52 = ctui-wm 256-257)
+
+Real-sized made-up projects (`tools/genproj.c`), the bench (`make
+bench`, `tools/dawbench.c`, its render hash) and the plan's clock (`make
+PROFILE=1`, `src/engine/profile.h`): HISTORY.md "Session 51". Session
+52: EQ Eight, the reverbs and the warped clips (22.3 -> 16.5 % of a
+core, the same bits; needs c-µdsp's uncommitted eq chain / FDN / vsinc,
+then a vendor bump). Then the user's two calls: automation every control period (renders
+block-size independent), effects asleep in silence live (`daw_plan_sleep`,
+-90 dBFS; an `idle` slot). Watched: an upward compressor (OTT) after a
+sleeping effect lifts its -90 dB step (~-55 dB at worst; kept as is, the
+user's call -- ctui-wm's notes/daw.md "The engine's speed: two calls"). Next, by cost: Multiband (10 %),
+the synth (12 %), the chorus (7.6 %: its voices x channels in lanes).
+
 ## State, speed (session 50 = ctui-wm session 255)
 
 c-µdsp 80fbdd4 vendored (1.3-9x on its kernels, the same bits but the

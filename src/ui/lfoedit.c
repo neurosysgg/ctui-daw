@@ -4,7 +4,7 @@
 
 #include "engine/modulator.h"
 #include "engine/synth.h"
-#include "lfo.h"
+#include "synth/lfo.h"
 #include "rackmod.h"
 
 /* an LFO drawn by points: its shape parameter and the shape's value for

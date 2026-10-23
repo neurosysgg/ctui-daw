@@ -2,13 +2,13 @@
 
 #include <string.h>
 
-#include "lfo.h"
-#include "openv.h"
-#include "osc.h"
-#include "pitch.h"
-#include "smooth.h"
-#include "wtab.h"
-#include "zdf.h"
+#include "synth/lfo.h"
+#include "synth/openv.h"
+#include "synth/osc.h"
+#include "synth/pitch.h"
+#include "synth/smooth.h"
+#include "synth/wtab.h"
+#include "fx/zdf.h"
 
 #include "cr.h"
 

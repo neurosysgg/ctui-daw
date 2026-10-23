@@ -16,7 +16,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 
-#include "dyn.h"
+#include "fx/dyn.h"
 
 enum { CV_GAIN, CV_FADE_IN, CV_FADE_OUT, CV_WARP, CV_BPM, CV_N };
 

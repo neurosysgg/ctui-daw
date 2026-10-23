@@ -2,8 +2,8 @@
 
 #include <string.h>
 
-#include "eq.h"
-#include "gain.h"
+#include "fx/eq.h"
+#include "fx/gain.h"
 
 #include "fx.h"
 

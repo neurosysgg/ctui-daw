@@ -6,11 +6,11 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "dither.h"
+#include "offline/dither.h"
 #include "engine/render.h"
 #include "io/wav.h"
-#include "r128.h"
-#include "sinc.h"
+#include "analysis/r128.h"
+#include "offline/sinc.h"
 
 /* frames a step renders at most, the outputs the resampler makes at a
  * time */

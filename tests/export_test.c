@@ -16,7 +16,7 @@
 #include "engine/render.h"
 #include "io/export.h"
 #include "io/wav.h"
-#include "r128.h"
+#include "analysis/r128.h"
 
 #define BEAT DAW_PPQN
 

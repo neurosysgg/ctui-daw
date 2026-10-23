@@ -8,7 +8,7 @@
 #include "engine/control.h"
 #include "engine/modulator.h"
 #include "engine/synth.h"
-#include "lfo.h"
+#include "synth/lfo.h"
 
 int daw_ui_rack_mod_kind(const DAW_DEVICE *rack, int k) {
   if (rack->type->role != DAW_ROLE_RACK || k < 0 || k >= DAW_RACK_MODS ||

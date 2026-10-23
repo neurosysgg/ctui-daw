@@ -2,8 +2,8 @@
 
 #include <string.h>
 
-#include "dyn.h"
-#include "eq.h"
+#include "fx/dyn.h"
+#include "fx/eq.h"
 
 #include "fx.h"
 

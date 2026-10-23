@@ -25,7 +25,7 @@
 #include "import/sample_load.h"
 #include "io/streamer.h"
 #include "rt_guard.h"
-#include "sinc.h"
+#include "offline/sinc.h"
 #include "wav_fixture.h"
 
 #define RATE 48000

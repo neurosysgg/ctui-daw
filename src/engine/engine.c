@@ -6,12 +6,12 @@
 #include <string.h>
 
 #include "capture.h"
-#include "gain.h"
-#include "osc.h"
+#include "fx/gain.h"
+#include "synth/osc.h"
 #include "plan.h"
-#include "ramp.h"
+#include "synth/ramp.h"
 #include "ring.h"
-#include "sampler.h"
+#include "synth/sampler.h"
 #include "score.h"
 #include "seqlock.h"
 

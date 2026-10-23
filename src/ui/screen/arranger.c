@@ -9,7 +9,7 @@
 
 #include "screen_internal.h"
 
-#include "dyn.h"
+#include "fx/dyn.h"
 
 /* a clip's colour by its track (Ableton gives tracks theirs) */
 static const unsigned char PALETTE[][3] = {

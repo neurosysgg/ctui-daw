@@ -3,14 +3,14 @@
 #include <math.h>
 #include <string.h>
 
-#include "disperse.h"
-#include "dyn.h"
-#include "eq.h"
-#include "fdn.h"
-#include "line.h"
-#include "osc.h"
-#include "pitch.h"
-#include "shape.h"
+#include "fx/disperse.h"
+#include "fx/dyn.h"
+#include "fx/eq.h"
+#include "fx/fdn.h"
+#include "fx/line.h"
+#include "synth/osc.h"
+#include "synth/pitch.h"
+#include "fx/shape.h"
 
 #include "fx.h"
 

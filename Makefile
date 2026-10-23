@@ -51,7 +51,7 @@ endif
 ENGINE_SRC = $(wildcard src/engine/*.c)
 IMPORT_SRC = $(wildcard src/import/*.c src/import/utrk/*.c)
 IO_SRC = $(wildcard src/io/*.c src/io/decode/*.c)
-UDSP_SRC = $(wildcard $(UDSP_DIR)/src/*.c)
+UDSP_SRC = $(wildcard $(UDSP_DIR)/src/*/*.c)
 # the screen's logic (keys, layout: no ctui, in the suites) and the
 # screen itself (ctui: only the binary links it)
 UI_SRC = $(wildcard src/ui/*.c)

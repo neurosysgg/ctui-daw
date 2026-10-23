@@ -10,10 +10,10 @@
 #include "bands.h"
 #include "clips.h"
 #include "control.h"
-#include "gain.h"
+#include "fx/gain.h"
 #include "midifx.h"
 #include "modulator.h"
-#include "smooth.h"
+#include "synth/smooth.h"
 #include "stream.h"
 
 typedef enum {

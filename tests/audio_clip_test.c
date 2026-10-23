@@ -15,7 +15,7 @@
 #include "daw_test.h"
 #include "import/audio_clip.h"
 #include "io/wav.h"
-#include "sinc.h"
+#include "offline/sinc.h"
 #include "wav_fixture.h"
 
 #define RATE 48000

@@ -2,8 +2,8 @@
 
 #include <string.h>
 
-#include "dyn.h"
-#include "xover.h"
+#include "fx/dyn.h"
+#include "fx/xover.h"
 
 #include "fx.h"
 

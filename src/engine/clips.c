@@ -3,8 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "dyn.h"
-#include "sinc.h"
+#include "fx/dyn.h"
+#include "offline/sinc.h"
 
 /* slots a track holds at most: what plays, what comes next, the loop's
  * start */

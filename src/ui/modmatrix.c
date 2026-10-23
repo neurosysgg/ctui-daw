@@ -2,7 +2,7 @@
 
 #include <math.h>
 
-#include "lfo.h"
+#include "synth/lfo.h"
 #include "lfoedit.h"
 
 static const DAW_MOD_MATRIX *mx(const DAW_DEVICE *d) {

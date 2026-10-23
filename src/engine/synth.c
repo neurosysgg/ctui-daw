@@ -2,13 +2,13 @@
 
 #include <string.h>
 
-#include "adsr.h"
-#include "dyn.h"
-#include "lfo.h"
-#include "osc.h"
-#include "pitch.h"
-#include "smooth.h"
-#include "zdf.h"
+#include "synth/adsr.h"
+#include "fx/dyn.h"
+#include "synth/lfo.h"
+#include "synth/osc.h"
+#include "synth/pitch.h"
+#include "synth/smooth.h"
+#include "fx/zdf.h"
 
 #include "cr.h"
 

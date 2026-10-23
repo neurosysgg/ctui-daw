@@ -2,12 +2,12 @@
 
 #include <string.h>
 
-#include "adsr.h"
-#include "gain.h"
-#include "pitch.h"
-#include "sampler.h"
-#include "smooth.h"
-#include "zdf.h"
+#include "synth/adsr.h"
+#include "fx/gain.h"
+#include "synth/pitch.h"
+#include "synth/sampler.h"
+#include "synth/smooth.h"
+#include "fx/zdf.h"
 
 #include "cr.h"
 #include "model.h"

@@ -5,8 +5,8 @@
 #include <string.h>
 
 #include "engine/fm.h"
-#include "osc.h"
-#include "wtab.h"
+#include "synth/osc.h"
+#include "synth/wtab.h"
 
 int daw_ui_fm_is(const DAW_DEVICE *d) { return d && d->type == &daw_fm_type; }
 

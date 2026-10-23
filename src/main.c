@@ -11,7 +11,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "analyze.h"
+#include "analysis/analyze.h"
 #include "engine/bridge.h"
 #include "engine/stream.h"
 #include "engine/engine.h"

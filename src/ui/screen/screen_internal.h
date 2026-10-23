@@ -22,7 +22,7 @@
 #include "widgets/popmenu.h"
 #include "json/json.h"
 
-#include "analyze.h"
+#include "analysis/analyze.h"
 #include "engine/clips.h"
 #include "engine/control.h"
 #include "engine/convolver.h"

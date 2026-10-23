@@ -9,7 +9,7 @@
 #include <string.h>
 #include <strings.h>
 
-#include "yin.h"
+#include "analysis/yin.h"
 
 #include "io/audio.h"
 #include "sample_load.h"

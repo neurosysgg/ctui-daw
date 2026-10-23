@@ -1,8 +1,8 @@
 #include "modulator.h"
 
-#include "dyn.h"
-#include "lfo.h"
-#include "osc.h"
+#include "fx/dyn.h"
+#include "synth/lfo.h"
+#include "synth/osc.h"
 #include "synth.h"
 
 const char *const DAW_MOD_KIND_LABELS[] = {"off", "lfo", "random",

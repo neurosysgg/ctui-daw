@@ -12,7 +12,7 @@
 #include "io/audio.h"
 #include "io/wav.h"
 #include "sample_load.h"
-#include "sinc.h"
+#include "offline/sinc.h"
 
 /* --- the waveform ------------------------------------------------------- */
 

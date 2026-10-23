@@ -3,10 +3,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "disperse.h"
-#include "eq.h"
-#include "pitch.h"
-#include "xover.h"
+#include "fx/disperse.h"
+#include "fx/eq.h"
+#include "synth/pitch.h"
+#include "fx/xover.h"
 
 #define N(a) (sizeof(a) / sizeof((a)[0]))
 

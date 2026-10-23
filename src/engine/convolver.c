@@ -4,14 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "conv.h"
-#include "eq.h"
-#include "fft.h"
-#include "line.h"
-#include "pitch.h"
-#include "sinc.h"
-#include "smooth.h"
-#include "stretch.h"
+#include "fx/conv.h"
+#include "fx/eq.h"
+#include "base/fft.h"
+#include "fx/line.h"
+#include "synth/pitch.h"
+#include "offline/sinc.h"
+#include "synth/smooth.h"
+#include "offline/stretch.h"
 
 #include "fx.h"
 #include "model.h"

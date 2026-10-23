@@ -2,16 +2,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "delay.h"
+#include "fx/delay.h"
 #include "device.h"
-#include "gain.h"
-#include "osc.h"
-#include "pitch.h"
-#include "ramp.h"
-#include "sampler.h"
-#include "shape.h"
-#include "smooth.h"
-#include "svf.h"
+#include "fx/gain.h"
+#include "synth/osc.h"
+#include "synth/pitch.h"
+#include "synth/ramp.h"
+#include "synth/sampler.h"
+#include "fx/shape.h"
+#include "synth/smooth.h"
+#include "fx/svf.h"
 
 #include "convolver.h"
 #include "dynamics.h"

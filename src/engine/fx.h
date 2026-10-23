@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-#include "pitch.h"
-#include "smooth.h"
+#include "synth/pitch.h"
+#include "synth/smooth.h"
 
 /* What the effects (d2f: eq8.c, dyn.c, ...) share: their parameters'
  * glide, and a control period counted from the instance's start, not a

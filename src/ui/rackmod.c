@@ -7,6 +7,7 @@
 
 #include "engine/control.h"
 #include "engine/modulator.h"
+#include "engine/synth.h"
 #include "lfo.h"
 
 int daw_ui_rack_mod_kind(const DAW_DEVICE *rack, int k) {
@@ -26,9 +27,10 @@ int daw_ui_rack_mod_knob(const DAW_DEVICE *rack, uint32_t i) {
   }
   const int sync = rack->params[DAW_RACK_MOD(k, DAW_MOD_SYNC)] >= 0.5f;
   const DAW_MOD_FIELD f = (DAW_MOD_FIELD)(i - DAW_RACK_MOD(k, 0));
-  if (kind == DAW_MOD_ENV) { /* d13b: its four */
+  if (kind == DAW_MOD_ENV) { /* d13b: its four, their slopes */
     return f == DAW_MOD_ATTACK || f == DAW_MOD_DECAY || f == DAW_MOD_SUSTAIN ||
-           f == DAW_MOD_RELEASE;
+           f == DAW_MOD_RELEASE || f == DAW_MOD_A_SLOPE ||
+           f == DAW_MOD_D_SLOPE || f == DAW_MOD_R_SLOPE;
   }
   switch (f) {
   case DAW_MOD_SHAPE:
@@ -92,16 +94,24 @@ void daw_ui_rack_mod_shape(const DAW_DEVICE *rack, int k, float *y, int n) {
       int shape = (int)f[DAW_MOD_SHAPE];
       shape = shape < 0 || shape >= DAW_MOD_SHAPES_N ? 0 : shape;
       const double turn = fmod(t + f[DAW_MOD_PHASE] / 360.0, 1.0);
+      if (shape == DAW_MOD_DRAWN) {
+        v = daw_synth_points_at(f, DAW_MOD_POINTS, turn);
+        y[x] = f[DAW_MOD_UNIPOLAR] >= 0.5f ? (v + 1.0f) * 0.5f : v;
+        continue;
+      }
       const UDSP_LFO l = {.shape = (UDSP_LFO_SHAPE)shape,
                           .phase = (uint32_t)(turn * 4294967295.0),
                           .rng = 1};
       v = udsp_lfo_value(&l);
     } else if (kind == DAW_MOD_ENV) {
       const double a = ta * scale, dd = a + td * scale, h = dd + hold;
-      v = t < a    ? (float)(t / a)
-          : t < dd ? 1.0f - (1.0f - sus) * (float)((t - a) / (dd - a))
-          : t < h  ? sus
-                   : sus * (float)(1.0 - (t - h) / (1.0 - h));
+      v = t < a ? daw_mod_bend((float)(t / a), f[DAW_MOD_A_SLOPE])
+          : t < dd
+              ? 1.0f - (1.0f - sus) * daw_mod_bend((float)((t - a) / (dd - a)),
+                                                   f[DAW_MOD_D_SLOPE])
+          : t < h ? sus
+                  : sus * (1.0f - daw_mod_bend((float)((t - h) / (1.0 - h)),
+                                               f[DAW_MOD_R_SLOPE]));
     } else if (kind == DAW_MOD_RANDOM) {
       const double at = t * 8.0;
       int s = (int)at;
@@ -219,6 +229,39 @@ int daw_ui_depth_parse(const char *text, float *depth) {
   *depth = (float)(v / 100.0);
   *depth = *depth < -1.0f ? -1.0f : *depth > 1.0f ? 1.0f : *depth;
   return 1;
+}
+
+DAW_MOD_ROUTE *daw_ui_mod_route_on(DAW_PROJECT *p, DAW_DEVICE *d,
+                                   uint32_t param, uint32_t prefer, int k,
+                                   DAW_DEVICE **rack) {
+  DAW_DEVICE *racks[8];
+  const int n = daw_ui_mod_racks(p, d, param, racks, 8);
+  for (int i = 0; i < n && prefer && k >= 0; i++) {
+    DAW_MOD_ROUTE *r =
+        racks[i]->id == prefer
+            ? daw_mod_route_of(racks[i], (uint32_t)k, d->id, param)
+            : NULL;
+    if (r) {
+      *rack = racks[i];
+      return r;
+    }
+  }
+  for (int i = 0; i < n; i++) {
+    for (size_t j = 0; j < racks[i]->n_routes; j++) {
+      DAW_MOD_ROUTE *r = &racks[i]->routes[j];
+      if (r->device == d->id && r->param == param) {
+        *rack = racks[i];
+        return r;
+      }
+    }
+  }
+  return NULL;
+}
+
+float daw_ui_depth_drag(float depth0, int dy, int px, int fine) {
+  double v = depth0 - (double)dy / (px > 0 ? px : 1) / (fine ? 10.0 : 1.0);
+  v = v < -1.0 ? -1.0 : v > 1.0 ? 1.0 : v;
+  return (float)v;
 }
 
 int daw_ui_rack_mod_add(DAW_DEVICE *rack, int k, int kind) {

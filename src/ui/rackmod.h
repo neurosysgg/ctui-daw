@@ -17,7 +17,7 @@
  * modulator in use and the field its kind's -- shape and phase an LFO's,
  * smooth a random one's, the rate unsynced or the division synced, sync,
  * unipolar and retrigger both's; an envelope's attack, decay, sustain,
- * release; never the kind (its view's menu) */
+ * release and their slopes; never the kind (its view's menu) */
 int daw_ui_rack_mod_knob(const DAW_DEVICE *rack, uint32_t i);
 /* modulator k's kind (DAW_MOD_OFF: not in use) */
 int daw_ui_rack_mod_kind(const DAW_DEVICE *rack, int k);
@@ -57,6 +57,16 @@ int daw_ui_mod_sweep(DAW_PROJECT *p, const DAW_DEVICE *d, uint32_t param,
 #define DAW_UI_MOD_DEPTH 0.25f
 int daw_ui_mod_route(DAW_PROJECT *p, DAW_DEVICE *rack, int k, DAW_DEVICE *d,
                      uint32_t param, float depth);
+/* the route an alt+drag on d's knob param moves: rack prefer's (an id)
+ * modulator k's when that's one on it (the one last picked from its
+ * menu), else the innermost rack's first; NULL none (*rack its rack) */
+DAW_MOD_ROUTE *daw_ui_mod_route_on(DAW_PROJECT *p, DAW_DEVICE *d,
+                                   uint32_t param, uint32_t prefer, int k,
+                                   DAW_DEVICE **rack);
+/* a depth dragged dy px down from depth0 (up deepens it), px a depth of
+ * 1's (a knob's whole travel), fine a tenth as far; clamped -1..1 */
+float daw_ui_depth_drag(float depth0, int dy, int px, int fine);
+
 /* "+25 %" -> 0.25 (the sign optional, "%" too); 0 if it isn't one */
 int daw_ui_depth_parse(const char *text, float *depth);
 

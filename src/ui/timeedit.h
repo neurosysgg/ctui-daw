@@ -76,14 +76,21 @@ int daw_time_tempo_paste(DAW_HISTORY *h, DAW_PROJECT *p,
 
 /* --- time ---------------------------------------------------------------- */
 
+/* the curve whose bend over a segment is curve's over [u0, u1] of it
+ * (0..1): what a cut leaves of a segment -- curve itself where that's
+ * exact (from a bend up's start, to a bend down's end), else the one
+ * through the piece's ends and middle */
+float daw_time_sub_curve(float curve, double u0, double u1);
+
 /* [a, b) taken out of the song, on every track: what starts after it
  * moves back to a -- clips (a take lane's too), the automation, the
- * tempo, the markers -- what was in it gone (a marker there to a), the
- * song shorter by it.
+ * tempo, the markers, the loop brace -- what was in it gone (a marker
+ * there to a, a loop inside it off), the song shorter by it.
  * Inside a command; 0 out of memory. */
 int daw_time_delete(DAW_HISTORY *h, DAW_PROJECT *p, int64_t a, int64_t b);
 /* length ticks of silence put in at at, on every track: a clip over at
- * split there, what starts from at on moved later, the automation and
+ * split there, what starts from at on moved later (the loop brace's ends
+ * too), the automation and
  * the tempo held at their values at at across it. Inside a command; 0
  * out of memory. */
 int daw_time_insert(DAW_HISTORY *h, DAW_PROJECT *p, int64_t at,

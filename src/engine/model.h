@@ -268,15 +268,27 @@ typedef enum {
   DAW_MOD_SMOOTH,   /* random: % of a step gliding to the next value */
   DAW_MOD_UNIPOLAR, /* 0..1 out, not -1..1 */
   /* an envelope's (d13b): ms, ms, %, ms -- 0..1 out, started by every
-   * note on the rack hears, released once none is held */
+   * note on the rack hears, released once none is held; each segment
+   * bent by its slope (-1..1, 0 a line; towards 1 late, towards -1
+   * early: FM's), after it (the panel's columns: a stage over its slope;
+   * the ids say what's saved, not this order) */
   DAW_MOD_ATTACK,
+  DAW_MOD_A_SLOPE,
   DAW_MOD_DECAY,
+  DAW_MOD_D_SLOPE,
   DAW_MOD_SUSTAIN,
   DAW_MOD_RELEASE,
+  DAW_MOD_R_SLOPE,
   DAW_MOD_RETRIG, /* an LFO's or a random one's: back to its phase at a
                    * note on */
-  DAW_MOD_FIELDS,
+  /* an LFO's drawn shape (its shape DAW_MOD_DRAWN): a count, then
+   * DAW_MOD_MAX_POINTS points of x (0..1 of a cycle), y (-1..1) and the
+   * curve to the next, sorted by x -- the synth's LFOs' (synth.h's
+   * daw_synth_points_at plays them); the editor's, not knobs */
+  DAW_MOD_POINTS,
+  DAW_MOD_FIELDS = DAW_MOD_POINTS + 1 + 3 * 32,
 } DAW_MOD_FIELD;
+#define DAW_MOD_MAX_POINTS 32
 enum { DAW_MOD_OFF, DAW_MOD_LFO, DAW_MOD_RANDOM, DAW_MOD_ENV, DAW_MOD_KINDS_N };
 /* rack parameter index of modulator k's field f */
 #define DAW_RACK_MOD(k, f)                                                     \
@@ -506,6 +518,10 @@ typedef struct {
   int key_root, key_scale, key_lock;
   DAW_GRIDSET grid_arrange, grid_roll;
   int tempo_lane; /* the Arrangement's tempo lane shown (saved, no undo) */
+  /* the loop brace, [loop[0], loop[1]) in ticks, and whether playback
+   * loops over it (saved, an undo step) */
+  int64_t loop[2];
+  int looping;
   /* Reduced Latency When Monitoring (d9c, Ableton's; off by default):
    * a monitored track isn't delayed to the others live (plan.c's
    * compensate; saved, no undo) */

@@ -535,7 +535,7 @@ static void ruler(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play) {
     q += n;
     const int64_t t = daw_arr_col_tick(v, col);
     const int in_loop =
-        s->looping && t + v->zoom > s->loop[0] && t < s->loop[1];
+        s->p->looping && t + v->zoom > s->p->loop[0] && t < s->p->loop[1];
     const CTUI_CELL *st =
         in_loop ? &s->sel : (g[0] == ' ' || n > 1 ? &s->dim : &s->text);
     CTUI_CELL band = *st;
@@ -741,8 +741,8 @@ static void cursor_to(SCREEN *s, int64_t tick) {
 /* after an edit of the clips: the song again, the cursor kept */
 void daw_screen_clips_changed(SCREEN *s) {
   daw_screen_reinstall(s);
-  if (s->looping) {
-    daw_engine_loop(s->e, 1, s->loop[0], s->loop[1]);
+  if (s->p->looping) {
+    daw_engine_loop(s->e, 1, s->p->loop[0], s->p->loop[1]);
   }
 }
 
@@ -1117,22 +1117,19 @@ static void fold(SCREEN *s, int i) {
 }
 
 /* ctrl+L: the loop over the clip at the cursor (else its bar), or off */
-static void loop_toggle(SCREEN *s) {
-  if (s->looping) {
-    s->looping = 0;
-  } else {
-    DAW_CLIP *c = daw_screen_clip(s);
-    if (c) {
-      s->loop[0] = c->start;
-      s->loop[1] = daw_clip_end(c);
-    } else {
-      DAW_ARR_GRID bar = {daw_arr_bar_ticks(s->p, s->cursor), 1};
-      s->loop[0] = daw_arr_snap(s->p, bar, s->cursor, -1);
-      s->loop[1] = s->loop[0] + bar.ticks;
-    }
-    s->looping = 1;
+static void loop_toggle(SCREEN *s, int again) {
+  if (s->p->looping && !again) {
+    daw_screen_loop_set(s, 0, s->p->loop[0], s->p->loop[1]);
+    return;
   }
-  daw_engine_loop(s->e, s->looping, s->loop[0], s->loop[1]);
+  DAW_CLIP *c = daw_screen_clip(s);
+  if (c) {
+    daw_screen_loop_set(s, 1, c->start, daw_clip_end(c));
+  } else {
+    DAW_ARR_GRID bar = {daw_arr_bar_ticks(s->p, s->cursor), 1};
+    const int64_t a = daw_arr_snap(s->p, bar, s->cursor, -1);
+    daw_screen_loop_set(s, 1, a, a + bar.ticks);
+  }
 }
 
 static void begin_rename(SCREEN *s) {
@@ -1173,8 +1170,7 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
     delete_clip(s);
     return;
   case DAW_SCREEN_ARR_LOOP:
-    s->looping = 0;
-    loop_toggle(s);
+    loop_toggle(s, 1);
     return;
   case DAW_SCREEN_ARR_NEW_CLIP:
     new_clip(s);
@@ -1431,7 +1427,7 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     }
     return 1;
   case 0x0c: /* ctrl+L */
-    loop_toggle(s);
+    loop_toggle(s, 0);
     return 1;
   case 0x15: /* ctrl+alt+U: the take lanes */
     if (alt) {

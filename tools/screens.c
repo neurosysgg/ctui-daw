@@ -230,11 +230,12 @@ static const CTUI_HARNESS_STEP split_steps[] = {
 
 /* d13b: an Audio Effect Rack's modulators: the "+ Mod" cell (an LFO
  * added), its view dragged onto a knob inside (a route: the knob's ring),
- * the knob's menu (Modulate with, the route's depth); an envelope added,
- * the rack's menu (where its modulators' notes come from) */
+ * the knob's menu (Modulate with, the route's depth); its shape drawn
+ * (the LFO editor); an envelope added (its slopes), the rack's menu
+ * (where its modulators' notes come from) */
 static const CTUI_HARNESS_STEP rackmod_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"),
-    K("a"), K(CTUI_HK_UP), K(CTUI_HK_ENTER), D,
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_UP),
+    K(CTUI_HK_ENTER), D,
     /* "+ Mod": Add an LFO */
     CLICK(0, 61, 25), D, K("l"), D,
     /* its view dragged onto Macro 1 */
@@ -242,6 +243,9 @@ static const CTUI_HARNESS_STEP rackmod_steps[] = {
     K("\x1b[<0;38;30m"), D,
     /* the knob's menu: the route's submenu */
     CLICK(2, 38, 30), D, K(CTUI_HK_ESC), D,
+    /* its view's menu: Draw its shape -- the LFO editor, a saw up as
+     * points (3), back */
+    CLICK(0, 61, 25), D, K("d"), D, K("3"), D, K(CTUI_HK_ESC), D,
     /* the next "+ Mod": an envelope; the rack's menu, its notes from */
     CLICK(0, 85, 25), D, K("e"), D, CLICK(2, 30, 24), D, K("n"), D,
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), D, BYE};

@@ -15,6 +15,7 @@
 #include "daw_test.h"
 #include "engine/automation.h"
 #include "engine/control.h"
+#include "engine/modulator.h"
 #include "engine/render.h"
 #include "engine/scale.h"
 #include "import/audio_clip.h"
@@ -192,6 +193,20 @@ static DAW_PROJECT *everything(const char *wav) {
   daw_device_route(comp, 1, kick, DAW_TAP_POST_MIXER);
   comp->bypass = 1;
   daw_macro_map(p, rack, 2, syn, (uint32_t)daw_param_index(syn->type, "res"));
+  /* its modulators (d13): an LFO drawn by points onto the cutoff, an
+   * envelope's slopes */
+  rack->params[DAW_RACK_MOD(0, DAW_MOD_KIND)] = DAW_MOD_LFO;
+  rack->params[DAW_RACK_MOD(0, DAW_MOD_SHAPE)] = DAW_MOD_DRAWN;
+  const float pts[] = {3,    0.0f, -1.0f, 0.5f,  0.25f,
+                       1.0f, 0.0f, 0.5f,  -0.5f, -0.25f};
+  memcpy(&rack->params[DAW_RACK_MOD(0, DAW_MOD_POINTS)], pts, sizeof pts);
+  daw_mod_route(rack, 0, syn, (uint32_t)daw_param_index(syn->type, "cutoff"),
+                0.3f);
+  rack->params[DAW_RACK_MOD(1, DAW_MOD_KIND)] = DAW_MOD_ENV;
+  rack->params[DAW_RACK_MOD(1, DAW_MOD_D_SLOPE)] = -0.75f;
+  p->loop[0] = 4 * DAW_PPQN;
+  p->loop[1] = 12 * DAW_PPQN;
+  p->looping = 1;
   daw_chain_add(&p->master, "daw.limiter");
   DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 3, 74, 0.5f};
   DAW_LEARN *l = daw_learn_set(
@@ -248,6 +263,16 @@ static void test_everything(void) {
                                    NULL),
                   "CC 74 on channel 4 learned onto the new synth's cutoff, its "
                   "resonance on a macro");
+  const DAW_DEVICE *qr = q ? q->tracks[2]->chain.devices[0] : NULL;
+  DAW_TEST_ASSERT(qr && qr->n_routes == 1 &&
+                      qr->params[DAW_RACK_MOD(0, DAW_MOD_POINTS)] == 3.0f &&
+                      qr->params[DAW_RACK_MOD(0, DAW_MOD_POINTS) + 9] ==
+                          -0.25f &&
+                      qr->params[DAW_RACK_MOD(1, DAW_MOD_D_SLOPE)] == -0.75f,
+                  "the rack's drawn LFO's points, its envelope's slope");
+  DAW_TEST_ASSERT(q && q->loop[0] == 4 * DAW_PPQN &&
+                      q->loop[1] == 12 * DAW_PPQN && q->looping,
+                  "the loop brace, on");
   DAW_TEST_ASSERT(q && same_render(p, q), "and it renders the same bits");
   free(b);
   daw_project_free(q);

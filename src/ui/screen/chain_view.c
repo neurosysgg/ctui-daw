@@ -543,6 +543,9 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
       ctl.flags = flags;
       ctl.mod_lo = mod_lo;
       ctl.mod_hi = mod_hi;
+      if (daw_screen_knob_now(s, i, &ctl.mod_at)) {
+        ctl.flags |= CTUI_LOOK_CTL_MOD_AT;
+      }
       drawn = daw_screen_drawn_put(s, c, kr, kc, &ctl, KNOB_COLS, KNOB_ROWS);
     }
   }
@@ -1463,6 +1466,10 @@ void daw_screen_save_preset(SCREEN *s, const char *name) {
 }
 
 void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
+  if (s->drag_depth) {
+    daw_screen_depth_drag(s, m);
+    return;
+  }
   const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->drag_slot, NULL);
   int dy;
   int cw = 0, ch = 0;   /* none when the terminal gives no pixel size */

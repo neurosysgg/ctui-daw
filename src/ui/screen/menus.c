@@ -341,7 +341,7 @@ void daw_screen_ruler_menu(SCREEN *s, int64_t tick, int row, int col) {
   it[n++] = (CTUI_POPMENU_ITEM){.label = "Loop &off",
                                 .keys = "Ctrl+L",
                                 .act = DAW_SCREEN_ACT_LOOP_OFF,
-                                .flags = s->looping ? 0 : CTUI_POPMENU_OFF};
+                                .flags = s->p->looping ? 0 : CTUI_POPMENU_OFF};
   it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
   it[n++] = (CTUI_POPMENU_ITEM){
       .label = daw_screen_menu_text(s, "&Tempo / meter from bar %lld...", bar),
@@ -412,14 +412,11 @@ static void tempo_act(SCREEN *s, int act, int arg) {
     daw_screen_tempo_lane_toggle(s);
     return;
   case DAW_SCREEN_ACT_LOOP_BAR:
-    s->loop[0] = s->menu_tick;
-    s->loop[1] = s->menu_tick + daw_arr_bar_ticks(s->p, s->menu_tick);
-    s->looping = 1;
-    daw_engine_loop(s->e, 1, s->loop[0], s->loop[1]);
+    daw_screen_loop_set(s, 1, s->menu_tick,
+                        s->menu_tick + daw_arr_bar_ticks(s->p, s->menu_tick));
     return;
   default: /* DAW_SCREEN_ACT_LOOP_OFF */
-    s->looping = 0;
-    daw_engine_loop(s->e, 0, s->loop[0], s->loop[1]);
+    daw_screen_loop_set(s, 0, s->p->loop[0], s->p->loop[1]);
     return;
   }
 }

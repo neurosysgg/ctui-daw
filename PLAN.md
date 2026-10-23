@@ -80,6 +80,16 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, polish (session 49 = ctui-wm session 253)
+
+**Committed (the user tried it)**: the live dot on a modulated knob
+(ctui 7f068ea's knob dot, vendored), alt+drag of a route's
+depth, envelope slopes, a rack LFO drawn by points (the LFO editor),
+the loop brace in the project (saved, an undo step), cut curves fitted
+(HISTORY.md "Session 49"). Open: a modulated MIDI effect's knob a block
+late; no dot on the synth matrix's knobs; a tempo point off a bar line
+restarts its bars (the tempo map's rule).
+
 ## State, the time's edits (session 48 = ctui-wm session 252)
 
 **Committed (the user tried it and confirmed)**: session 47's three open
@@ -87,11 +97,9 @@ items -- a range's clipboard carries its tracks' automation (the
 ruler's the tempo too), cut and delete clear the lanes there; Delete
 Time, Insert Silence, Cut / Paste / Duplicate Time over every track
 (`src/ui/timeedit.c`); the Mixer's faders, pans and sends take the
-wheel only once clicked (HISTORY.md "Session 48"). Open: a curved
-segment cut by an edge keeps its curve over what's left (a slightly
-different bend); a tempo point off a bar line restarts its bars (the
-tempo map's rule, the tempo lane's too); the loop brace isn't an undo
-step.
+wheel only once clicked (HISTORY.md "Session 48"). Open: a tempo
+point off a bar line restarts its bars (the tempo map's rule, the tempo
+lane's too). (The curved cut and the loop brace: session 49.)
 
 ## State, knobs and a time selection (session 47 = ctui-wm session 251)
 
@@ -109,7 +117,7 @@ LFOs and random ones, an effect rack's notes from another MIDI track
 (the user's call): a live dot of the modulated value on a knob, alt+drag
 of a route's depth; open: an envelope's curves (linear only), the LFO's
 drawn shape for rack modulators, a modulated MIDI effect's knob a block
-late.
+late. (All but the last: session 49.)
 
 ## State, d13b screen (session 45 = ctui-wm session 250)
 
@@ -548,8 +556,8 @@ clip envelopes).
   sets them all); the song's end isn't marked on the ruler, the length
   only grows (deleting the last clip leaves it); a clip dragged moves at
   the column's resolution (zoom in for finer), a press on a narrow clip
-  can't trim its start; the loop, the follow and the folds aren't undo
-  steps (the folds are saved, the loop isn't); no scrollbars (the wheel,
+  can't trim its start; the follow and the folds aren't undo steps (the
+  folds are saved; the loop is both since session 49); no scrollbars (the wheel,
   the arrows); the lanes are drawn whole each frame (a few thousand
   cells, no kitty images yet).
 - The project file and undo (d3a's leftovers): no autosave or crash

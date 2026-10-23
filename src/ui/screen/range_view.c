@@ -431,15 +431,10 @@ static int64_t moved(int64_t tick, int64_t a, int64_t b, int64_t d) {
   return tick >= b ? tick + d : tick;
 }
 
-/* the loop brace and the cursor where the time moved them; a loop
- * deleted whole is off */
+/* the cursor where the time moved it; the loop brace (moved in the
+ * command) played */
 static void time_moved(SCREEN *s, int64_t a, int64_t b, int64_t d) {
-  s->loop[0] = moved(s->loop[0], a, b, d);
-  s->loop[1] = moved(s->loop[1], a, b, d);
-  if (s->looping && s->loop[1] <= s->loop[0]) {
-    s->looping = 0;
-    daw_engine_loop(s->e, 0, s->loop[0], s->loop[1]);
-  }
+  daw_engine_loop(s->e, s->p->looping, s->p->loop[0], s->p->loop[1]);
   s->cursor = moved(s->cursor, a, b, d);
 }
 
@@ -597,10 +592,7 @@ void daw_screen_range_act(SCREEN *s, int act) {
   }
   switch (act) {
   case DAW_SCREEN_ARR_RANGE_LOOP:
-    s->loop[0] = s->rs.a;
-    s->loop[1] = s->rs.b;
-    s->looping = 1;
-    daw_engine_loop(s->e, 1, s->loop[0], s->loop[1]);
+    daw_screen_loop_set(s, 1, s->rs.a, s->rs.b);
     return;
   case DAW_SCREEN_ARR_RANGE_COPY:
     copy(s);
@@ -755,9 +747,8 @@ int daw_screen_range_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     }
     return 0;
   case 0x0c: /* ctrl+L: looped, or off when it is */
-    if (s->looping && s->loop[0] == s->rs.a && s->loop[1] == s->rs.b) {
-      s->looping = 0;
-      daw_engine_loop(s->e, 0, s->loop[0], s->loop[1]);
+    if (s->p->looping && s->p->loop[0] == s->rs.a && s->p->loop[1] == s->rs.b) {
+      daw_screen_loop_set(s, 0, s->p->loop[0], s->p->loop[1]);
     } else {
       daw_screen_range_act(s, DAW_SCREEN_ARR_RANGE_LOOP);
     }

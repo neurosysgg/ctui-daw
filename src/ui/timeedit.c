@@ -4,6 +4,7 @@
 #include "envelope.h"
 #include "tempolane.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -30,14 +31,53 @@ static double left_of(const DAW_ENVELOPE *e, int64_t tick) {
   return p[i - 1].value + (p[i].value - p[i - 1].value) * s;
 }
 
-/* the curve of the segment the line is on from tick (0: past the last
- * point, or before the first) */
-static float curve_at(const DAW_ENVELOPE *e, int64_t tick) {
+/* the curve whose bend over a whole segment is curve's over [u0, u1] of
+ * it: curve itself where the power's self-similar (a bend up from the
+ * start, a bend down to the end), else the one through the piece's
+ * middle (its ends are the points') -- what a cut leaves of a segment */
+float daw_time_sub_curve(float curve, double u0, double u1) {
+  u0 = u0 < 0.0 ? 0.0 : u0;
+  u1 = u1 > 1.0 ? 1.0 : u1;
+  if (curve == 0.0f || u1 <= u0 || (curve > 0.0f && u0 == 0.0) ||
+      (curve < 0.0f && u1 == 1.0)) {
+    return curve;
+  }
+  const double s0 = daw_env_shape(u0, curve), s1 = daw_env_shape(u1, curve);
+  if (s1 - s0 < 1e-12) {
+    return 0.0f;
+  }
+  const double m = (daw_env_shape((u0 + u1) / 2.0, curve) - s0) / (s1 - s0);
+  /* daw_env_shape's at the middle: 0.5^k up, 1 - 0.5^k down, k 1..4 */
+  double c = 0.0;
+  if (m > 0.0 && m < 0.5) {
+    c = (log(m) / log(0.5) - 1.0) / 3.0;
+  } else if (m > 0.5 && m < 1.0) {
+    c = -(log(1.0 - m) / log(0.5) - 1.0) / 3.0;
+  }
+  return (float)(c < -1.0 ? -1.0 : c > 1.0 ? 1.0 : c);
+}
+
+/* the curve the line goes on with from x0 to x1 (x1 past the segment x0
+ * is in: to its end) -- the segment's, fitted to the piece; 0 past the
+ * last point, or before the first */
+static float piece(const DAW_ENVELOPE *e, int64_t x0, int64_t x1) {
   size_t i = e->n_points;
-  while (i > 0 && e->points[i - 1].tick > tick) {
+  while (i > 0 && e->points[i - 1].tick > x0) {
     i--;
   }
-  return i > 0 && i < e->n_points ? e->points[i - 1].curve : 0.0f;
+  if (i == 0 || i >= e->n_points) {
+    return 0.0f;
+  }
+  const DAW_AUTO_POINT *a = &e->points[i - 1], *b = &e->points[i];
+  const double len = (double)(b->tick - a->tick);
+  return len > 0.0 ? daw_time_sub_curve(a->curve, (double)(x0 - a->tick) / len,
+                                        (double)(x1 - a->tick) / len)
+                   : a->curve;
+}
+
+/* the curve the line goes on with from tick to the next point */
+static float curve_at(const DAW_ENVELOPE *e, int64_t tick) {
+  return piece(e, tick, INT64_MAX);
 }
 
 /* whether a point lies in [a, b] */
@@ -72,6 +112,14 @@ static void push(POINTS *q, int64_t tick, double value, float curve) {
     q->cap = cap;
   }
   q->p[q->n++] = (DAW_AUTO_POINT){tick, (float)value, curve};
+}
+
+/* the last point pushed (e's point i - 1) ending at x now: its segment's
+ * bend fitted to the piece up to x, when x cuts it */
+static void cut_last(POINTS *q, const DAW_ENVELOPE *e, size_t i, int64_t x) {
+  if (q->n && i > 0 && i < e->n_points && e->points[i].tick > x) {
+    q->p[q->n - 1].curve = piece(e, e->points[i - 1].tick, x);
+  }
 }
 
 /* the last point pushed bent to curve (it goes on as the segment after
@@ -123,6 +171,7 @@ static int splice(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t from, int64_t to,
   for (; i < e->n_points && e->points[i].tick < from; i++) {
     push(&q, e->points[i].tick, e->points[i].value, e->points[i].curve);
   }
+  cut_last(&q, e, i, from);
   if (!n_mid || mid[0].tick != 0 || (float)l != mid[0].value) {
     push(&q, from, l, 0.0f);
   }
@@ -175,12 +224,16 @@ int daw_time_env_copy(const DAW_TRACK *t, int64_t a, int64_t b,
       continue;
     }
     POINTS q = {0};
-    push(&q, 0, daw_env_at(e, a), curve_at(e, a));
-    for (size_t j = 0; j < e->n_points; j++) {
+    push(&q, 0, daw_env_at(e, a), piece(e, a, b));
+    size_t j = 0;
+    for (; j < e->n_points && e->points[j].tick < b; j++) {
       const DAW_AUTO_POINT *pt = &e->points[j];
-      if (pt->tick > a && pt->tick < b) {
+      if (pt->tick > a) {
         push(&q, pt->tick - a, pt->value, pt->curve);
       }
+    }
+    if (j > 0 && e->points[j - 1].tick > a) {
+      cut_last(&q, e, j, b);
     }
     push(&q, b - a, left_of(e, b), 0.0f);
     if (q.oom) {
@@ -480,6 +533,7 @@ static int env_delete(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t a, int64_t b) {
   for (; i < e->n_points && e->points[i].tick < a; i++) {
     push(&q, e->points[i].tick, e->points[i].value, e->points[i].curve);
   }
+  cut_last(&q, e, i, a);
   if (before) {
     push(&q, a, l, c);
   }
@@ -511,6 +565,7 @@ static int env_insert(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t at,
   for (; i < e->n_points && e->points[i].tick < at; i++) {
     push(&q, e->points[i].tick, e->points[i].value, e->points[i].curve);
   }
+  cut_last(&q, e, i, at);
   if (before) {
     push(&q, at, l, 0.0f);
     push(&q, at + length, l, c);
@@ -606,6 +661,24 @@ static void shift_markers(DAW_HISTORY *h, DAW_PROJECT *p, int64_t a,
   }
 }
 
+/* the loop brace the same way, its ends each (one in [a, b) to a); a loop
+ * taken out whole is off */
+static void shift_loop(DAW_HISTORY *h, DAW_PROJECT *p, int64_t a, int64_t b,
+                       int64_t d) {
+  daw_edit_touch(h, p->loop, sizeof p->loop);
+  daw_edit_touch(h, &p->looping, sizeof p->looping);
+  for (int k = 0; k < 2; k++) {
+    if (d < 0 && p->loop[k] >= a && p->loop[k] < b) {
+      p->loop[k] = a;
+    } else if (p->loop[k] >= b) {
+      p->loop[k] += d;
+    }
+  }
+  if (p->loop[1] <= p->loop[0]) {
+    p->looping = 0;
+  }
+}
+
 /* every lane of t (a take's has none) */
 static int envs_each(DAW_HISTORY *h, DAW_TRACK *t, int64_t a, int64_t b,
                      int del) {
@@ -640,6 +713,7 @@ int daw_time_delete(DAW_HISTORY *h, DAW_PROJECT *p, int64_t a, int64_t b) {
     return 0;
   }
   shift_markers(h, p, a, b, a - b);
+  shift_loop(h, p, a, b, a - b);
   if (p->length > a) {
     daw_edit_touch(h, &p->length, sizeof p->length);
     p->length -= (p->length < b ? p->length : b) - a;
@@ -675,6 +749,7 @@ int daw_time_insert(DAW_HISTORY *h, DAW_PROJECT *p, int64_t at,
     return 0;
   }
   shift_markers(h, p, at, at, length);
+  shift_loop(h, p, at, at, length);
   if (p->length > at) {
     daw_edit_touch(h, &p->length, sizeof p->length);
     p->length += length;

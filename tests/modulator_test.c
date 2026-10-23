@@ -189,6 +189,18 @@ static void test_lfo(void) {
   ticks(&s, pr, v, 8);
   DAW_TEST_ASSERT(v[0] == 1.0f && v[4] == 0.0f, "unipolar: 1 and 0 (%g, %g)",
                   v[0], v[4]);
+  /* drawn (its points, the synth's way): up from -1 to 1 by half a
+   * cycle, down again to the cycle's end */
+  params_of(pr, DAW_MOD_LFO, DAW_MOD_DRAWN);
+  const float pts[] = {2, 0.0f, -1.0f, 0.0f, 0.5f, 1.0f, 0.0f};
+  memcpy(&pr[DAW_RACK_MOD(0, DAW_MOD_POINTS)], pts, sizeof pts);
+  daw_mods_init(&s, 1);
+  ticks(&s, pr, v, 16);
+  DAW_TEST_ASSERT(v[0] == -1.0f && v[4] == 0.0f && v[8] == 1.0f &&
+                      v[12] == 0.0f,
+                  "drawn: its points -- -1, 0, 1, 0 a quarter apart (%g %g "
+                  "%g %g)",
+                  v[0], v[4], v[8], v[12]);
   pr[DAW_RACK_MOD(0, DAW_MOD_KIND)] = DAW_MOD_OFF;
   ticks(&s, pr, v, 1);
   DAW_TEST_ASSERT(v[0] == 0.0f, "off: 0");
@@ -331,6 +343,20 @@ static void test_base(void) {
   float tone;
   DAW_TEST_ASSERT(daw_plan_modulated(pl, d->id, 1, &tone) == 1 && tone == 0.0f,
                   "the tone isn't modulated: 1, its value");
+  float shown = -1.0f, value = -2.0f, phase = -1.0f;
+  DAW_TEST_ASSERT(daw_plan_mod_now(pl, d->id, 0, &shown) == 1 && shown == now &&
+                      daw_plan_mod_now(pl, d->id, 1, &tone) == 0,
+                  "the screen's copy: the modulated value (%g), none for the "
+                  "tone",
+                  shown);
+  DAW_TEST_ASSERT(
+      daw_plan_rack_mod(pl, r->id, 0, &value, &phase) == 1 && value >= -1.0f &&
+          value <= 1.0f && phase >= 0.0f && phase < 1.0f &&
+          daw_plan_rack_mod(pl, r->id, DAW_RACK_MODS, &value, &phase) == 0 &&
+          daw_plan_rack_mod(pl, d->id, 0, &value, &phase) == 0,
+      "a modulator's value and phase (%g, %g); none past the "
+      "eighth or off a rack",
+      value, phase);
   daw_plan_free(pl);
   daw_project_free(p);
 }
@@ -450,6 +476,45 @@ static void test_envelope(void) {
                   "an envelope: 0 idle, up in 10 ms, down to its sustain, "
                   "started again by a note from where it is, held while one "
                   "is, released to 0 after the last");
+  /* slopes: FM's curve -- late (1) and early (-1) attacks, a late decay,
+   * an early release; a note mid-attack goes on from where it is */
+  DAW_TEST_ASSERT(daw_mod_bend(0.5f, 0.0f) == 0.5f &&
+                      fabsf(daw_mod_bend(0.5f, 1.0f) - 7.0f / 63.0f) < 1e-6f &&
+                      daw_mod_bend(0.0f, -1.0f) == 0.0f &&
+                      daw_mod_bend(1.0f, -1.0f) == 1.0f,
+                  "the curve: a line at 0, (2^3 - 1) / (2^6 - 1) halfway at 1");
+  params_of(pr, DAW_MOD_ENV, 0);
+  pr[DAW_RACK_MOD(0, DAW_MOD_A_SLOPE)] = 1.0f;
+  daw_mods_init(&s, 1);
+  daw_mods_note(&s, pr, 1);
+  ticks(&s, pr, v, 15);
+  const int late = v[6] < 0.15f && v[14] == 1.0f;
+  pr[DAW_RACK_MOD(0, DAW_MOD_A_SLOPE)] = -1.0f;
+  pr[DAW_RACK_MOD(0, DAW_MOD_D_SLOPE)] = 1.0f;
+  daw_mods_init(&s, 1);
+  daw_mods_note(&s, pr, 1);
+  ticks(&s, pr, v, 15 + 225);
+  const int early = v[6] > 0.85f && v[14] == 1.0f;
+  /* the decay halfway in time: still near the top (late) */
+  const int decay_late = v[14 + 225] > 0.9f;
+  ticks(&s, pr, v, 300);
+  const int sustained = v[299] == 0.5f;
+  pr[DAW_RACK_MOD(0, DAW_MOD_R_SLOPE)] = -1.0f;
+  daw_mods_note(&s, pr, 0);
+  ticks(&s, pr, v, 375); /* half the release: an early one most of the way */
+  const int released = v[374] < 0.1f && v[374] > 0.0f;
+  pr[DAW_RACK_MOD(0, DAW_MOD_A_SLOPE)] = 1.0f;
+  daw_mods_init(&s, 1);
+  daw_mods_note(&s, pr, 1);
+  ticks(&s, pr, v, 12);
+  daw_mods_note(&s, pr, 1); /* again, mid-attack */
+  ticks(&s, pr, v + 12, 2);
+  DAW_TEST_ASSERT(late && early && decay_late && sustained && released &&
+                      v[12] >= v[11] && v[13] > v[12] && v[13] - v[12] < 0.2f,
+                  "slopes: a late attack low halfway, an early one high; a "
+                  "late decay, an early release; again mid-attack from where "
+                  "it is (%g %g %g)",
+                  v[11], v[12], v[13]);
   /* an LFO's retrigger: back to its phase at the note's tick */
   params_of(pr, DAW_MOD_LFO, 2); /* saw up */
   pr[DAW_RACK_MOD(0, DAW_MOD_RETRIG)] = 1.0f;

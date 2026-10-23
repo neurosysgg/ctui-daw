@@ -7,10 +7,12 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "daw_test.h"
+#include "engine/automation.h"
 #include "engine/edit.h"
 #include "engine/plan.h"
 #include "import/project.h"
@@ -356,7 +358,87 @@ static void test_insert(void) {
   daw_project_free(c.p);
 }
 
+/* the loop brace (the project's, saved): moved by the time's edits in
+ * their command, off when it's taken out whole */
+static void test_loop(void) {
+  CHECK c = {project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  c.p->loop[0] = BAR + BEAT;
+  c.p->loop[1] = 3 * BAR;
+  c.p->looping = 1;
+  start(&c, "Delete Time");
+  daw_time_delete(c.h, c.p, BAR, 2 * BAR);
+  DAW_TEST_ASSERT(c.p->loop[0] == BAR && c.p->loop[1] == 2 * BAR &&
+                      c.p->looping,
+                  "a loop's start in the deleted bar: at the cut, its end a "
+                  "bar back");
+  check(&c, "the loop with the time deleted");
+  daw_history_undo(c.h);
+  start(&c, "Delete Time");
+  daw_time_delete(c.h, c.p, BAR, 3 * BAR);
+  DAW_TEST_ASSERT(c.p->loop[0] == BAR && c.p->loop[1] == BAR && !c.p->looping,
+                  "taken out whole: off");
+  check(&c, "the loop deleted with its time");
+  daw_history_undo(c.h);
+  start(&c, "Insert Silence");
+  daw_time_insert(c.h, c.p, BAR, BAR);
+  DAW_TEST_ASSERT(c.p->loop[0] == 2 * BAR + BEAT && c.p->loop[1] == 4 * BAR &&
+                      c.p->looping,
+                  "silence before it: the loop a bar later");
+  check(&c, "the loop with silence inserted");
+  daw_history_free(c.h);
+  daw_project_free(c.p);
+}
+
+/* a curved segment cut by a range's edge: what's left of it on the line
+ * it was (each piece's bend fitted; exact where the power's
+ * self-similar) */
+static void test_curve_cut(void) {
+  DAW_TEST_ASSERT(daw_time_sub_curve(0.5f, 0.0, 0.3) == 0.5f &&
+                      daw_time_sub_curve(-0.5f, 0.3, 1.0) == -0.5f &&
+                      daw_time_sub_curve(0.0f, 0.2, 0.6) == 0.0f,
+                  "a bend up's start, a bend down's end: the same curve");
+  const float rest = daw_time_sub_curve(0.5f, 0.5, 1.0);
+  DAW_TEST_ASSERT(rest > 0.0f && rest < 0.5f, "a bend up's end: gentler (%g)",
+                  (double)rest);
+  for (int sign = -1; sign <= 1; sign += 2) {
+    CHECK c = {project(), NULL, NULL};
+    c.h = daw_history_new(c.p, 100);
+    DAW_ENVELOPE *v = volume(c.p->tracks[0]);
+    v->points[0].curve = 0.8f * (float)sign;
+    DAW_ENVELOPE old = *v;
+    DAW_AUTO_POINT keep[2];
+    memcpy(keep, v->points, sizeof keep);
+    old.points = keep;
+    start(&c, "Delete Time");
+    daw_time_delete(c.h, c.p, BAR / 2, BAR);
+    double left = 0.0, right = 0.0;
+    for (int64_t t = 0; t < BAR / 2; t += BEAT / 4) {
+      const double d = fabs(daw_env_at(v, t) - daw_env_at(&old, t));
+      left = d > left ? d : left;
+    }
+    for (int64_t t = BAR / 2; t < 3 * BAR / 2; t += BEAT / 4) {
+      const double d = fabs(daw_env_at(v, t) - daw_env_at(&old, t + BAR / 2));
+      right = d > right ? d : right;
+    }
+    const double exact = sign > 0 ? left : right,
+                 fitted = sign > 0 ? right : left;
+    /* (the curve kept as it was: 0.13 off on the bent-up's second
+     * piece; one power's best there 0.0119) */
+    DAW_TEST_ASSERT(exact < 1e-6 && fitted < 0.015,
+                    "bent %s, half a bar cut: the %s piece exact, the other "
+                    "within 0.015 of a 0.6 rise (%g, %g)",
+                    sign > 0 ? "up" : "down", sign > 0 ? "first" : "second",
+                    exact, fitted);
+    check(&c, "a curved segment cut");
+    daw_history_free(c.h);
+    daw_project_free(c.p);
+  }
+}
+
 int main(void) {
+  test_curve_cut();
+  test_loop();
   test_env_range();
   test_tempo_range();
   test_delete();

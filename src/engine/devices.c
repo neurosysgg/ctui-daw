@@ -489,10 +489,31 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
   {10 + (k), "split " #k, "Hz", 20.0f, 20000.0f, 1000.0f, DAW_SCALE_LOG, NULL, \
    DAW_PARAM_HIDDEN, 0, NULL}
 /* the modulators after them (d13: model.h's DAW_RACK_MOD), ids 100 + 16
- * per modulator (room for fields appended later), a group each after the
+ * per modulator (the envelope's slopes took the last of that room: more
+ * fields want ids of their own past 228), a group each after the
  * macros' (the rack's strip: layout.c shows a modulator in use); its kind
  * isn't automated (a slot in use or not) */
 #define MA (DAW_PARAM_AUTOMATE | DAW_PARAM_EDITOR)
+/* an LFO's drawn shape's points (model.h's DAW_MOD_POINTS): ids 1000 +
+ * 100 per modulator, the count's first, then x, y, curve each */
+#define MOD_POINT(k, i)                                                        \
+  {1000 + 100 * (k) + 3 * (i) - 2, "mod " #k " p" #i " x", "", 0.0f, 1.0f,     \
+   0.0f, DAW_SCALE_LINEAR, NULL, DAW_PARAM_EDITOR, k, NULL},                   \
+      {1000 + 100 * (k) + 3 * (i) - 1, "mod " #k " p" #i " y", "", -1.0f,      \
+       1.0f, 0.0f, DAW_SCALE_LINEAR, NULL, DAW_PARAM_EDITOR, k, NULL},         \
+      {1000 + 100 * (k) + 3 * (i), "mod " #k " p" #i " curve", "", -1.0f,      \
+       1.0f, 0.0f, DAW_SCALE_LINEAR, NULL, DAW_PARAM_EDITOR, k, NULL}
+#define MOD_POINTS(k)                                                          \
+  {1000 + 100 * (k), "mod " #k " points", "", 0.0f, DAW_MOD_MAX_POINTS, 0.0f,  \
+   DAW_SCALE_INT, NULL, DAW_PARAM_EDITOR, k, NULL},                            \
+      MOD_POINT(k, 1), MOD_POINT(k, 2), MOD_POINT(k, 3), MOD_POINT(k, 4),      \
+      MOD_POINT(k, 5), MOD_POINT(k, 6), MOD_POINT(k, 7), MOD_POINT(k, 8),      \
+      MOD_POINT(k, 9), MOD_POINT(k, 10), MOD_POINT(k, 11), MOD_POINT(k, 12),   \
+      MOD_POINT(k, 13), MOD_POINT(k, 14), MOD_POINT(k, 15), MOD_POINT(k, 16),  \
+      MOD_POINT(k, 17), MOD_POINT(k, 18), MOD_POINT(k, 19), MOD_POINT(k, 20),  \
+      MOD_POINT(k, 21), MOD_POINT(k, 22), MOD_POINT(k, 23), MOD_POINT(k, 24),  \
+      MOD_POINT(k, 25), MOD_POINT(k, 26), MOD_POINT(k, 27), MOD_POINT(k, 28),  \
+      MOD_POINT(k, 29), MOD_POINT(k, 30), MOD_POINT(k, 31), MOD_POINT(k, 32)
 #define MODULATOR(k)                                                           \
   {84 + 16 * (k), "mod " #k " kind", "", 0.0f, DAW_MOD_KINDS_N - 1, 0.0f,      \
    DAW_SCALE_LIST, DAW_MOD_KIND_LABELS, DAW_PARAM_EDITOR, k, "Kind"},          \
@@ -512,14 +533,21 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
        DAW_SCALE_TOGGLE, NULL, MA, k, "Unipol"},                               \
       {92 + 16 * (k), "mod " #k " attack", "ms", 0.1f, 10000.0f, 10.0f,        \
        DAW_SCALE_LOG, NULL, MA, k, "Attack"},                                  \
+      {97 + 16 * (k), "mod " #k " attack slope", "", -1.0f, 1.0f, 0.0f,        \
+       DAW_SCALE_LINEAR, NULL, MA, k, "A slope"},                              \
       {93 + 16 * (k), "mod " #k " decay", "ms", 1.0f, 10000.0f, 300.0f,        \
        DAW_SCALE_LOG, NULL, MA, k, "Decay"},                                   \
+      {98 + 16 * (k), "mod " #k " decay slope", "", -1.0f, 1.0f, 0.0f,         \
+       DAW_SCALE_LINEAR, NULL, MA, k, "D slope"},                              \
       {94 + 16 * (k), "mod " #k " sustain", "%", 0.0f, 100.0f, 50.0f,          \
        DAW_SCALE_LINEAR, NULL, MA, k, "Sustain"},                              \
       {95 + 16 * (k), "mod " #k " release", "ms", 1.0f, 20000.0f, 500.0f,      \
        DAW_SCALE_LOG, NULL, MA, k, "Release"},                                 \
+      {99 + 16 * (k), "mod " #k " release slope", "", -1.0f, 1.0f, 0.0f,       \
+       DAW_SCALE_LINEAR, NULL, MA, k, "R slope"},                              \
       {96 + 16 * (k), "mod " #k " retrig", "", 0.0f, 1.0f, 0.0f,               \
-       DAW_SCALE_TOGGLE, NULL, MA, k, "Retrig"}
+       DAW_SCALE_TOGGLE, NULL, MA, k, "Retrig"},                               \
+      MOD_POINTS(k)
 #define MODULATORS                                                             \
   MODULATOR(1), MODULATOR(2), MODULATOR(3), MODULATOR(4), MODULATOR(5),        \
       MODULATOR(6), MODULATOR(7), MODULATOR(8)

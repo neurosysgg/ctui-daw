@@ -9,6 +9,17 @@
 #include "screen_internal.h"
 
 #include "ui/lfoedit.h"
+#include "ui/rackmod.h"
+
+/* what the editor's LFO is called: a matrix's source view's name, a
+ * rack's modulator's ("LFO 2") */
+static const char *name_of(const DAW_DEVICE *d, int v) {
+  static char buf[32];
+  if (d->type->role == DAW_ROLE_RACK) {
+    return daw_ui_rack_mod_name(d, v, buf, sizeof buf);
+  }
+  return daw_ui_mod_view_name(d, v);
+}
 
 /* the device the editor shows (the selected track's, by id), NULL gone */
 static DAW_DEVICE *dev(const SCREEN *s) {
@@ -36,13 +47,21 @@ void daw_screen_lfo_open(SCREEN *s, const DAW_DEVICE *d, int v) {
   snprintf(s->msg, sizeof s->msg,
            "%s: click or Enter a point, drag it (alt: off the grid), "
            "alt+drag bends; 1-6 a shape to start from; Esc back.",
-           daw_ui_mod_view_name(d, v));
+           name_of(d, v));
 }
 
 void daw_screen_lfo_open_focused(SCREEN *s) {
   DAW_DEVICE *d = daw_screen_focused(s);
   const DAW_MOD_MATRIX *m = d ? d->type->matrix : NULL;
-  const uint32_t g = m ? d->type->params[s->lo.slot[s->focus].param].group : 0;
+  const uint32_t param = d && s->focus >= 0 ? s->lo.slot[s->focus].param : 0;
+  /* a rack's modulator (d13): the one whose knob it is, an LFO */
+  const int k =
+      d && d->type->role == DAW_ROLE_RACK ? daw_rack_mod_of(param) : -1;
+  if (k >= 0 && daw_ui_lfo_has(d, k)) {
+    daw_screen_lfo_open(s, d, k);
+    return;
+  }
+  const uint32_t g = m ? d->type->params[param].group : 0;
   for (uint32_t v = 0; m && v < m->n_sources; v++) {
     if (m->sources[v].group == g && daw_ui_lfo_has(d, (int)v)) {
       daw_screen_lfo_open(s, d, (int)v);
@@ -119,18 +138,18 @@ void daw_screen_lfo_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   const int n = daw_ui_lfo_n(d, v), sel = at_cursor(s, d);
   /* the heading: what it is, its points, the cursor's value */
   char head[256], shape[32];
-  const DAW_MOD_MATRIX *m = d->type->matrix;
-  daw_param_text(&d->type->params[m->sources[v].shape],
-                 d->params[m->sources[v].shape], shape, sizeof shape);
+  const uint32_t sp = daw_ui_lfo_shape(d, v);
+  daw_param_text(&d->type->params[sp], d->params[sp], shape, sizeof shape);
   if (custom) {
     snprintf(head, sizeof head,
              "%s  drawn: %d of %d points  grid 1/%d  at %.3f: %+.2f",
-             daw_ui_mod_view_name(d, v), n, daw_ui_lfo_max(d), DAW_UI_LFO_GRID,
+             name_of(d, v), n, daw_ui_lfo_max(d), DAW_UI_LFO_GRID,
              s->lfo.cursor, (double)daw_ui_lfo_at(d, v, s->lfo.cursor));
   } else {
-    snprintf(head, sizeof head,
-             "%s  %s (an edit draws it as points: custom)  grid 1/%d",
-             daw_ui_mod_view_name(d, v), shape, DAW_UI_LFO_GRID);
+    snprintf(
+        head, sizeof head, "%s  %s (an edit draws it as points: %s)  grid 1/%d",
+        name_of(d, v), shape,
+        d->type->role == DAW_ROLE_RACK ? "drawn" : "custom", DAW_UI_LFO_GRID);
   }
   daw_screen_fill(s, c, s->area_row, s->area_col, s->area_w, " ", &s->text);
   daw_screen_put_cut(s, c, s->area_row, s->area_col + 1, head, s->area_w - 2,

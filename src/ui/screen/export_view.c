@@ -42,7 +42,7 @@ static const uint32_t TAILS[] = {0, 1000, 2000, 4000};
 static int choices(const SCREEN *s, int row) {
   switch (row) {
   case ROW_RANGE:
-    return s->loop[1] > s->loop[0] ? 2 : 1;
+    return s->p->loop[1] > s->p->loop[0] ? 2 : 1;
   case ROW_FILE:
     return N(FILES);
   case ROW_BITS:
@@ -122,9 +122,9 @@ static void start(SCREEN *s) {
   const int nm = s->ex.pick[ROW_NORM];
   set.norm = nm == 0 ? DAW_NORM_OFF : nm <= 2 ? DAW_NORM_PEAK : DAW_NORM_LUFS;
   set.target = TARGET[nm];
-  if (s->ex.pick[ROW_RANGE] && s->loop[1] > s->loop[0]) {
-    set.from = s->loop[0];
-    set.to = s->loop[1];
+  if (s->ex.pick[ROW_RANGE] && s->p->loop[1] > s->p->loop[0]) {
+    set.from = s->p->loop[0];
+    set.to = s->p->loop[1];
   }
   /* its folder made */
   char dir[4096];
@@ -190,8 +190,8 @@ static void value(const SCREEN *s, int row, char *buf, size_t cap) {
   case ROW_RANGE:
     if (k) {
       int64_t b0, b1, beat, rest;
-      daw_tempo_map_bbt(&s->p->tempo, s->loop[0], &b0, &beat, &rest);
-      daw_tempo_map_bbt(&s->p->tempo, s->loop[1], &b1, &beat, &rest);
+      daw_tempo_map_bbt(&s->p->tempo, s->p->loop[0], &b0, &beat, &rest);
+      daw_tempo_map_bbt(&s->p->tempo, s->p->loop[1], &b1, &beat, &rest);
       snprintf(buf, cap, "The loop (bars %lld to %lld)", (long long)b0,
                (long long)b1);
     } else {

@@ -300,8 +300,8 @@ void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
 static void notes_changed(SCREEN *s) {
   daw_roll_sel_fit(&s->rsel, s->roll_clip->n_notes);
   daw_screen_reinstall(s);
-  if (s->looping) {
-    daw_engine_loop(s->e, 1, s->loop[0], s->loop[1]);
+  if (s->p->looping) {
+    daw_engine_loop(s->e, 1, s->p->loop[0], s->p->loop[1]);
   }
 }
 

@@ -220,8 +220,12 @@ or offline, and a command line:
   modulator's value times its depth (-1..1 of the knob's travel) to a
   knob inside the rack, or to the rack's own (a macro, the selector, a
   split point, another modulator's rate); the knob, its lane or its
-  macro still set where it sits. Saved with the rack. d13a: the engine
-  only (the screen's strip is d13b).
+  macro still set where it sits. Saved with the rack. On the screen
+  (d13b) a strip on the rack's panel: "+ Mod", the view's ✥ dragged onto
+  a knob, the knob's menu for depths, alt+drag on the knob a depth, the
+  dot on its ring where the modulators have it now. An envelope (ADSR,
+  each segment's slope) started by the rack's notes; an LFO's shape
+  drawn by points in the LFO editor (its view's menu, or E).
 - **Splits** (d10d, Kilohearts' Multipass on our racks): an Audio
   Effect Rack's menu (Split) gives its chains each a part of what comes
   in -- Bands (a chain a band, up to five, Linkwitz-Riley crossovers

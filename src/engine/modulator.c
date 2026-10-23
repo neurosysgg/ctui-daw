@@ -1,16 +1,26 @@
 #include "modulator.h"
 
+#include "dyn.h"
 #include "lfo.h"
 #include "osc.h"
+#include "synth.h"
 
 const char *const DAW_MOD_KIND_LABELS[] = {"off", "lfo", "random",
                                            "envelope"};
 _Static_assert(sizeof DAW_MOD_KIND_LABELS / sizeof *DAW_MOD_KIND_LABELS ==
                    DAW_MOD_KINDS_N,
                "a label per kind");
-/* c-µdsp's first five, in its order (its random is the random kind) */
-const char *const DAW_MOD_SHAPE_LABELS[] = {"sine", "triangle", "saw up",
-                                            "saw dn", "square"};
+/* c-µdsp's first five, in its order (its random is the random kind), then
+ * the points drawn */
+const char *const DAW_MOD_SHAPE_LABELS[] = {"sine",   "triangle", "saw up",
+                                            "saw dn", "square",   "drawn"};
+_Static_assert(sizeof DAW_MOD_SHAPE_LABELS / sizeof *DAW_MOD_SHAPE_LABELS ==
+                   DAW_MOD_SHAPES_N,
+               "a label per shape");
+_Static_assert(DAW_MOD_MAX_POINTS == SYN_LFO_POINTS &&
+                   DAW_MOD_FIELDS ==
+                       DAW_MOD_POINTS + 1 + 3 * DAW_MOD_MAX_POINTS,
+               "the synth's points: its count, x, y, curve each");
 /* a synced cycle: the synth's divisions */
 const char *const DAW_MOD_DIV_LABELS[] = {"2 bars", "1 bar", "1/2",  "1/4",
                                           "1/8",    "1/16",  "1/32", "1/4T",
@@ -84,6 +94,33 @@ void daw_mods_block(DAW_MODS *s, const float *params, const DAW_TRANSPORT *tr,
   }
 }
 
+#define SLOPE_RANGE 6.0f /* c-µdsp's openv.h's: 2^6 between the ends */
+
+/* x (0..1 of a segment) bent by slope: (2^kx - 1) / (2^k - 1), k the
+ * slope's range -- x itself at 0 */
+float daw_mod_bend(float x, float slope) {
+  const float k = (slope < -1.0f  ? -1.0f
+                   : slope > 1.0f ? 1.0f
+                                  : slope) *
+                  SLOPE_RANGE;
+  if (k == 0.0f || x <= 0.0f || x >= 1.0f) {
+    return x <= 0.0f ? 0.0f : x >= 1.0f ? 1.0f : x;
+  }
+  return (udsp_exp2f(k * x) - 1.0f) / (udsp_exp2f(k) - 1.0f);
+}
+
+/* where along a segment bent by slope it is at y: bend's inverse */
+static float unbend(float y, float slope) {
+  const float k = (slope < -1.0f  ? -1.0f
+                   : slope > 1.0f ? 1.0f
+                                  : slope) *
+                  SLOPE_RANGE;
+  if (k == 0.0f || y <= 0.0f || y >= 1.0f) {
+    return y <= 0.0f ? 0.0f : y >= 1.0f ? 1.0f : y;
+  }
+  return udsp_log2f(1.0f + y * (udsp_exp2f(k) - 1.0f)) / k;
+}
+
 void daw_mods_note(DAW_MODS *s, const float *params, int on) {
   if (on) {
     s->held++;
@@ -97,9 +134,10 @@ void daw_mods_note(DAW_MODS *s, const float *params, int on) {
     if (kind == DAW_MOD_ENV) {
       if (on) {
         m->stage = DAW_ENV_ATTACK;
+        m->lin = unbend(m->env, f[DAW_MOD_A_SLOPE]);
       } else if (!s->held && m->stage != DAW_ENV_IDLE) {
         m->stage = DAW_ENV_RELEASE;
-        m->rel = m->env;
+        m->rel = m->lin = m->env;
       }
     } else if (on && (kind == DAW_MOD_LFO || kind == DAW_MOD_RANDOM) &&
                f[DAW_MOD_RETRIG] >= 0.5f) {
@@ -109,36 +147,47 @@ void daw_mods_note(DAW_MODS *s, const float *params, int on) {
   }
 }
 
-/* an envelope a tick on: its stage's segment, dt seconds */
+/* an envelope a tick on: its stage's segment, dt seconds -- lin along it
+ * as a line would go, the level from it through the stage's slope */
 static float envelope(DAW_MOD_STATE *m, const float *f, float dt) {
   const float sus = f[DAW_MOD_SUSTAIN] * 0.01f;
   switch (m->stage) {
   case DAW_ENV_ATTACK:
-    m->env += dt * 1000.0f / f[DAW_MOD_ATTACK];
-    if (m->env >= 1.0f) {
-      m->env = 1.0f;
+    m->lin += dt * 1000.0f / f[DAW_MOD_ATTACK];
+    if (m->lin >= 1.0f) {
+      m->lin = 1.0f;
       m->stage = DAW_ENV_DECAY;
     }
+    m->env = daw_mod_bend(m->lin, f[DAW_MOD_A_SLOPE]);
     break;
   case DAW_ENV_DECAY:
-    m->env -= (1.0f - sus) * dt * 1000.0f / f[DAW_MOD_DECAY];
-    if (m->env <= sus) {
-      m->env = sus;
+    m->lin -= (1.0f - sus) * dt * 1000.0f / f[DAW_MOD_DECAY];
+    if (m->lin <= sus) {
+      m->lin = sus;
       m->stage = DAW_ENV_SUSTAIN;
     }
+    m->env =
+        f[DAW_MOD_D_SLOPE] == 0.0f || sus >= 1.0f
+            ? m->lin
+            : 1.0f - (1.0f - sus) * daw_mod_bend((1.0f - m->lin) / (1.0f - sus),
+                                                 f[DAW_MOD_D_SLOPE]);
     break;
   case DAW_ENV_SUSTAIN:
-    m->env = sus;
+    m->env = m->lin = sus;
     break;
   case DAW_ENV_RELEASE:
-    m->env -= m->rel * dt * 1000.0f / f[DAW_MOD_RELEASE];
-    if (m->env <= 0.0f) {
-      m->env = 0.0f;
+    m->lin -= m->rel * dt * 1000.0f / f[DAW_MOD_RELEASE];
+    if (m->lin <= 0.0f) {
+      m->lin = 0.0f;
       m->stage = DAW_ENV_IDLE;
     }
+    m->env = f[DAW_MOD_R_SLOPE] == 0.0f || m->rel <= 0.0f
+                 ? m->lin
+                 : m->rel * (1.0f - daw_mod_bend(1.0f - m->lin / m->rel,
+                                                 f[DAW_MOD_R_SLOPE]));
     break;
   default:
-    m->env = 0.0f;
+    m->env = m->lin = 0.0f;
     break;
   }
   return m->env;
@@ -148,6 +197,10 @@ static float lfo(const DAW_MOD_STATE *m, const float *f) {
   int shape = (int)f[DAW_MOD_SHAPE];
   shape = shape < 0 || shape >= DAW_MOD_SHAPES_N ? 0 : shape;
   const uint32_t off = (uint32_t)(int64_t)(f[DAW_MOD_PHASE] / 360.0f * TURN);
+  if (shape == DAW_MOD_DRAWN) {
+    return daw_synth_points_at(f, DAW_MOD_POINTS,
+                               (double)(uint32_t)(m->phase + off) / TURN);
+  }
   const UDSP_LFO l = {
       .shape = (UDSP_LFO_SHAPE)shape, .phase = m->phase + off, .rng = 1};
   return udsp_lfo_value(&l);

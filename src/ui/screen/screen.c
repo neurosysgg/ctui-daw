@@ -191,6 +191,18 @@ void daw_screen_done(SCREEN *s) {
   }
 }
 
+void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b) {
+  DAW_PROJECT *p = s->p;
+  daw_screen_edit(s, on ? "Loop" : "Loop off");
+  daw_edit_touch(s->h, p->loop, sizeof p->loop);
+  daw_edit_touch(s->h, &p->looping, sizeof p->looping);
+  p->loop[0] = a;
+  p->loop[1] = b;
+  p->looping = on;
+  daw_screen_done(s);
+  daw_engine_loop(s->e, on, a, b);
+}
+
 /* a note on the track the notes play (its off to the track its on went
  * to: the route changes only with every note off) */
 static void note(SCREEN *s, int on, uint8_t pitch) {
@@ -904,6 +916,7 @@ static void restored(SCREEN *s) {
   s->focus = -1;
   s->n_shown = 0;
   daw_screen_reinstall(s);
+  daw_engine_loop(s->e, s->p->looping, s->p->loop[0], s->p->loop[1]);
 }
 
 static void undo(SCREEN *s, int redo) {
@@ -968,7 +981,6 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   s->retired = r;
   all_notes_off(s);
   daw_engine_stop(s->e);
-  daw_engine_loop(s->e, 0, 0, 0);
   daw_screen_record_stop(s); /* its take finds no tracks: dropped */
   if (!daw_engine_install(s->e, p, err, sizeof err)) {
     daw_history_free(h);
@@ -981,6 +993,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   s->h = h;
   s->p = p;
   daw_screen_reinstall(s); /* again: its inputs patched */
+  daw_engine_loop(s->e, p->looping, p->loop[0], p->loop[1]); /* its own */
   snprintf(s->title, sizeof s->title, "%s", title);
   snprintf(s->dir, sizeof s->dir, "%s", dir ? dir : "");
   s->quit_asked = 0;
@@ -1003,8 +1016,6 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   s->lane_take = -1;
   s->anchor = -1;
   s->cursor = 0;
-  s->looping = 0;
-  s->loop[0] = s->loop[1] = 0;
   s->pane = PANE_ARRANGE;
   daw_arr_view_init(&s->view);
   s->view.grid = p->grid_arrange; /* the views' grids, as saved */
@@ -1534,6 +1545,7 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     }
     if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
       s->drag = 0;
+      s->drag_depth = 0;
       s->gesture++;
       ctui_pointer_shape("default");
       if (s->rebuild) {
@@ -1837,6 +1849,9 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       daw_screen_menu_open(s, hit.index, sr + 1, sc);
       return 1;
     }
+    if ((m->mods & CTUI_MOD_ALT) && daw_screen_depth_drag_start(s, m)) {
+      return 1; /* a route's depth (d13b) */
+    }
     if (hit.index == s->click_slot && t - s->click_ms < DOUBLE_MS) {
       daw_screen_set_param(s, hit.index,
                            pi->def); /* a double click: the default */
@@ -2105,6 +2120,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     daw_project_free(p);
     return 1;
   }
+  daw_engine_loop(s.e, p->looping, p->loop[0], p->loop[1]); /* as saved */
   s.lane_take = -1;
   if (p->n_tracks) {
     s.sel_id = p->tracks[0]->id;

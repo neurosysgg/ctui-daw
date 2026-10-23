@@ -149,7 +149,7 @@ void daw_screen_punch(SCREEN *s) {
   s->punch = !s->punch;
   snprintf(s->msg, sizeof s->msg, "%s",
            !s->punch ? "Punch off: takes as long as they're recorded."
-           : s->loop[1] > s->loop[0]
+           : s->p->loop[1] > s->p->loop[0]
                ? "Punch on: only what's inside the loop brace is kept."
                : "Punch on: set the loop brace (ctrl+L) for its range.");
 }
@@ -162,7 +162,8 @@ static void place(SCREEN *s, DAW_TAKE *t) {
   if (!daw_clip_cache_dir(cache, sizeof cache)) {
     cache[0] = '\0';
   }
-  const int64_t *punch = s->punch && s->loop[1] > s->loop[0] ? s->loop : NULL;
+  const int64_t *punch =
+      s->punch && s->p->loop[1] > s->p->loop[0] ? s->p->loop : NULL;
   int clips = 0, tracks = 0, failed = 0;
   uint64_t lost = 0;
   int64_t span[2] = {INT64_MAX, INT64_MIN};

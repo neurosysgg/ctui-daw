@@ -4,7 +4,8 @@
 #include "engine/model.h"
 
 /* An LFO's drawn shape (device.h's DAW_MOD_MATRIX sources[v] with
- * points: the synth's "custom"), edited as an automation lane is -- points
+ * points: the synth's "custom"; or a rack's modulator v, an LFO, d13:
+ * its shape "drawn"), edited as an automation lane is -- points
  * across one cycle (x 0..1), each a value (-1..1) and the curve of the
  * segment after it, the last's running into the first a cycle on; two at
  * one x a jump. The points are the device's parameters, kept sorted by x.
@@ -19,6 +20,8 @@ int daw_ui_lfo_has(const DAW_DEVICE *d, int v);
 /* it plays its points now (its shape the drawn one) */
 int daw_ui_lfo_custom(const DAW_DEVICE *d, int v);
 int daw_ui_lfo_n(const DAW_DEVICE *d, int v);
+/* its shape parameter (the list, the drawn one in it) */
+uint32_t daw_ui_lfo_shape(const DAW_DEVICE *d, int v);
 int daw_ui_lfo_max(const DAW_DEVICE *d);
 /* point i's x, y and curve */
 void daw_ui_lfo_point(const DAW_DEVICE *d, int v, int i, float *x, float *y,

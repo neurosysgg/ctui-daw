@@ -297,6 +297,39 @@ static void test_mod_matrix(void) {
   daw_project_free(p);
 }
 
+/* a rack's modulator drawn by points (d13): an LFO only, made "drawn"
+ * from its list shape on the first edit, as the synth's */
+static void test_lfo_edit_rack(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *r = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
+  daw_ui_rack_mod_add(r, 1, DAW_MOD_RANDOM);
+  DAW_TEST_ASSERT(!daw_ui_lfo_has(r, 0) && !daw_ui_lfo_has(r, 1) &&
+                      daw_ui_lfo_max(r) == DAW_MOD_MAX_POINTS,
+                  "a rack: none drawn while no LFO (off, random)");
+  daw_ui_rack_mod_add(r, 1, DAW_MOD_LFO);
+  r->params[DAW_RACK_MOD(1, DAW_MOD_SHAPE)] = 2; /* saw up */
+  DAW_TEST_ASSERT(daw_ui_lfo_has(r, 1) && !daw_ui_lfo_custom(r, 1) &&
+                      daw_ui_lfo_shape(r, 1) ==
+                          DAW_RACK_MOD(1, DAW_MOD_SHAPE) &&
+                      daw_ui_lfo_at(r, 1, 0.5) == 0.0f,
+                  "an LFO: its list shape (a saw: 0 halfway)");
+  float x, y, c;
+  DAW_TEST_ASSERT(
+      daw_ui_lfo_make_custom(r, 1) &&
+          r->params[DAW_RACK_MOD(1, DAW_MOD_SHAPE)] == DAW_MOD_DRAWN &&
+          daw_ui_lfo_n(r, 1) == 2 && daw_ui_lfo_insert(r, 1, 0.25f, 1.0f) == 1,
+      "made drawn: the saw's two points, one more inserted");
+  daw_ui_lfo_point(r, 1, 1, &x, &y, &c);
+  float shape[8];
+  daw_ui_rack_mod_shape(r, 1, shape, 8);
+  DAW_TEST_ASSERT(x == 0.25f && y == 1.0f &&
+                      r->params[DAW_RACK_MOD(1, DAW_MOD_POINTS)] == 3.0f &&
+                      daw_ui_lfo_at(r, 1, 0.25) == 1.0f && shape[2] == 1.0f,
+                  "its points the rack's parameters; the view draws them");
+  daw_project_free(p);
+}
+
 /* an LFO's drawn shape (lfoedit.h): made from its list shape on the first
  * edit, points kept sorted and between their neighbours, the cursor's
  * point and segment, the list shapes as points */
@@ -1812,11 +1845,14 @@ static void test_rack_mods(void) {
   daw_ui_rack_mod_add(rack, 0, DAW_MOD_ENV);
   daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
   n = mod_knobs(&lo, rack, 0, f);
-  DAW_TEST_ASSERT(n == 4 && f[0] == DAW_MOD_ATTACK && f[1] == DAW_MOD_DECAY &&
-                      f[2] == DAW_MOD_SUSTAIN && f[3] == DAW_MOD_RELEASE &&
-                      !strcmp(daw_ui_rack_mod_name(rack, 0, name, sizeof name),
-                              "Env 1"),
-                  "an envelope: attack, decay, sustain, release; \"Env 1\"");
+  DAW_TEST_ASSERT(
+      n == 7 && f[0] == DAW_MOD_ATTACK && f[1] == DAW_MOD_A_SLOPE &&
+          f[2] == DAW_MOD_DECAY && f[3] == DAW_MOD_D_SLOPE &&
+          f[4] == DAW_MOD_SUSTAIN && f[5] == DAW_MOD_RELEASE &&
+          f[6] == DAW_MOD_R_SLOPE &&
+          !strcmp(daw_ui_rack_mod_name(rack, 0, name, sizeof name), "Env 1"),
+      "an envelope: attack, decay, sustain, release, a slope "
+      "after each segment; \"Env 1\"");
   daw_ui_rack_mod_add(rack, 0, DAW_MOD_RANDOM);
   /* who can move what */
   DAW_DEVICE *racks[4];
@@ -1858,6 +1894,25 @@ static void test_rack_mods(void) {
   daw_ui_rack_mod_add(rack, 1, DAW_MOD_LFO);
   rack->params[DAW_RACK_MOD(1, DAW_MOD_SHAPE)] = 2; /* saw up */
   daw_ui_rack_mod_shape(rack, 1, y, 16);
+  /* alt+drag's route: the one picked last, else the first */
+  DAW_DEVICE *by = NULL;
+  daw_ui_mod_route(p, rack, 1, clip, 0, -0.5f);
+  const DAW_MOD_ROUTE *first = daw_ui_mod_route_on(p, clip, 0, 0, -1, &by);
+  const DAW_MOD_ROUTE *picked =
+      daw_ui_mod_route_on(p, clip, 0, rack->id, 1, &by);
+  const DAW_MOD_ROUTE *gone = daw_ui_mod_route_on(p, clip, 0, rack->id, 3, &by);
+  DAW_TEST_ASSERT(first && first->mod == 0 && picked && picked->mod == 1 &&
+                      by == rack && gone == first &&
+                      !daw_ui_mod_route_on(p, clip, 1, 0, -1, &by),
+                  "alt+drag's route: modulator 1's first, 2's when picked, "
+                  "the first for one not on it; none on an unrouted knob");
+  DAW_TEST_ASSERT(daw_ui_depth_drag(0.25f, -100, 200, 0) == 0.75f &&
+                      fabsf(daw_ui_depth_drag(0.25f, 100, 200, 1) - 0.2f) <
+                          1e-6f &&
+                      daw_ui_depth_drag(0.9f, -100, 200, 0) == 1.0f &&
+                      daw_ui_depth_drag(-0.9f, 100, 200, 0) == -1.0f,
+                  "a depth dragged: up deeper, shift a tenth, clamped");
+  daw_mod_unroute(rack, 1, clip->id, 0);
   DAW_TEST_ASSERT(y[0] == -1.0f && fabsf(y[15] - 0.875f) < 1e-6f,
                   "a saw's view over a turn: -1 up to 7/8 (%g .. %g)", y[0],
                   y[15]);
@@ -1884,6 +1939,7 @@ int main(void) {
   test_fm_view();
   test_mod_matrix();
   test_lfo_edit();
+  test_lfo_edit_rack();
   test_mixer();
   test_knob_moves();
   test_help();

@@ -4,6 +4,71 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 49 (2026-10-23) [ctui-wm 253]: d13's leftovers; the loop in the project; cut curves
+
+The open polish from sessions 45-48, the user's "the remaining polish
+items": the live dot and alt+drag (their "later"), envelope curves, a
+rack LFO's drawn shape, the loop brace as an undo step, a cut curve's
+bend. The user tried it; committed with ctui 7f068ea (the knob's dot)
+vendored.
+
+- **The live dot** (ctui's `CTUI_LOOK_CTL_MOD_AT` / `mod_at`, its own
+  commit there): a knob a rack's modulators move shows where they have
+  it now, a dot across its ring. The plan publishes, once a process,
+  each modulated parameter's value and each rack's modulators' value
+  and phase as float bits in atomics (`pl->shown`), read from any thread
+  by `daw_plan_mod_now` / `daw_plan_rack_mod`; the screen reads them per
+  frame (`daw_screen_knob_now`). A rack LFO's view lights the column
+  its phase is at. The synth's matrix (per voice) has no dot.
+- **alt+drag a knob**: a route's depth, up deeper (a knob's whole
+  travel 100 %, shift a tenth), one undo step, the song built again
+  each move as the tempo drag's. The route: the one picked last in the
+  knob's menu, else the innermost rack's first (`daw_ui_mod_route_on`,
+  `daw_ui_depth_drag`).
+- **Envelope slopes**: A / D / R slope (-1..1) on the rack envelope,
+  FM's curve ((2^kx - 1) / (2^k - 1), k = slope * 6; `daw_mod_bend`),
+  ids 97-99 + 16 per modulator (the last of that room). The envelope
+  keeps its line's progress (`lin`, the old level arithmetic) and bends
+  it per stage, so slope 0 is the same bits as before; a note
+  mid-attack goes on from the curve's point at its level (the inverse).
+  The fields reordered so the panel's columns read Attack / A slope,
+  Decay / D slope / Sustain, Release / R slope (indices are internal:
+  projects save ids). The view draws the bends.
+- **A rack LFO drawn by points**: a sixth shape, "drawn", playing 32
+  points per modulator (rack parameters of the editor's, ids 1000 + 100
+  per modulator: `DAW_MOD_POINTS`, saved only when set) through the
+  synth's `daw_synth_points_at`. `lfoedit.c` takes a rack's modulator
+  as a source beside a matrix's (`SOURCE`), so the synth's LFO editor
+  edits it: its view's menu "Draw its shape…", or E on one of its
+  knobs. `DAW_SCREEN_PARAMS_OLD` 512 -> 1024 (a rack's 917).
+- **The loop brace in the project** (`p->loop`, `p->looping`): saved
+  (`"loop": {start, end, on}`), every change an undo step
+  (`daw_screen_loop_set`), played again after an undo / redo and at a
+  project's open; the time's edits move it inside their command
+  (`timeedit.c`'s `shift_loop`; a loop taken out whole is off).
+- **A cut curve** (`daw_time_sub_curve`): a segment cut by a range's
+  edge (delete, insert, paste, copy) gets each piece's bend fitted --
+  exact where the power's self-similar (a bend up's start, a bend
+  down's end), else the curve through the piece's middle: on a bent-up
+  0.6 rise cut halfway 0.013 off where keeping the curve was 0.13 (one
+  power's best: 0.012).
+- **Left open**: a modulated MIDI effect's knob a block late (the
+  modulators tick after the MIDI effects so an arpeggiator's notes
+  start envelopes in the same block; both at once wants the MIDI effects
+  run in tick-sized pieces); a tempo point off a bar line restarts its
+  bars (the tempo map's rule); no dot on the synth matrix's knobs.
+- **Tests**: modulator_test 40 (the screen's copy, a drawn LFO, slopes),
+  ui_test (alt+drag's route and depth, envelope knobs, a rack's LFO
+  edited by points), timeedit_test 38 (the loop moved / off / undone,
+  cut curves), project_test (a drawn LFO's points, slopes, the loop
+  round trip). Screens: `rackmod` its LFO drawn in the editor, the
+  envelope's slopes; every other case the same as HEAD (`plugins`
+  fails the same wait on both sides: its plugin's "3 parameters" never
+  shows here -- the environment, not this). `tools/screens.py --ctui
+  DIR` builds both sides against a ctui checkout. make test, SAN, TSAN,
+  clang, x86-64-v3 clean; ctui's look_test and ctui-mus's compat check
+  clean.
+
 ## Session 48 (2026-10-21) [ctui-wm 252]: the time's edits; the Mixer's wheel
 
 Session 47's open items, the user's pick: the automation and the tempo

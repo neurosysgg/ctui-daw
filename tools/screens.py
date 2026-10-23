@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ctui-daw's screens before and after a change, side by side.
 
-  tools/screens.py [--rev REV] [CASE...]
+  tools/screens.py [--rev REV] [--ctui DIR] [CASE...]
 
 Runs build/bin/screens (tools/screens.c: a sandbox, the text tier, the
 null driver, a scripted key run on vendor/ctui's pty harness) once per
@@ -12,7 +12,9 @@ of its own, build/screens/wt/, kept between runs so only what changed
 recompiles) and the checkout's (built first). A refactor that should
 change nothing shows "same" for every case; what differs is printed as
 a diff. Both sides run the checkout's runner. The outputs stay in
-build/screens/out/{old,new}/CASE.txt and CASE.style. Taken from
+build/screens/out/{old,new}/CASE.txt and CASE.style. --ctui DIR builds
+both sides against a ctui checkout instead of vendor/ctui (a ctui change
+tried before its submodule's bumped), in build-ctui/ of each. Taken from
 ctui-mus's (itself ctui-wm's).
 """
 import argparse
@@ -27,6 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, "build", "screens")
 WT = os.path.join(WORK, "wt")
 RUNNER = os.path.join(ROOT, "build", "bin", "screens")
+MAKE_VARS = []  # --ctui's
 CASES = ["arrange", "devices", "roll", "starter", "browser", "audio", "import", "inputs", "record", "midirec", "takes", "mixer", "returns", "drumret", "automation", "export", "modulation", "lfo", "plugins", "fm", "menus", "tempo", "latency", "freeze", "bounce", "bands", "split", "midifx", "midirack", "convolver", "rackmod", "wheel", "range", "time"]
 
 
@@ -67,8 +70,8 @@ def worktree(rev):
 def build(where, label, *more):
     t0 = time.monotonic()
     # the plugins' helper too: the "plugins" case finds it beside ctui-daw
-    p = subprocess.run(["make", "-s", f"-j{os.cpu_count()}", "ctui-daw",
-                        "ctui-daw-vst3", *more],
+    p = subprocess.run(["make", "-s", f"-j{os.cpu_count()}", *MAKE_VARS,
+                        "ctui-daw", "ctui-daw-vst3", *more],
                        cwd=where, capture_output=True, text=True,
                        check=False)
     if p.returncode != 0:
@@ -101,7 +104,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("cases", nargs="*", metavar="CASE")
     ap.add_argument("--rev", default="HEAD")
+    ap.add_argument("--ctui", metavar="DIR")
     args = ap.parse_args()
+    global RUNNER
+    if args.ctui:
+        MAKE_VARS.extend([f"CTUI_DIR={os.path.abspath(args.ctui)}",
+                          "BUILD=build-ctui"])
+        RUNNER = os.path.join(ROOT, "build-ctui", "bin", "screens")
     for c in args.cases:
         if c not in CASES:
             sys.exit(f"no case {c} (cases: {' '.join(CASES)})")

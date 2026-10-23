@@ -577,6 +577,12 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
   if (p->tempo_lane) {
     ctui_buf_printf(&b, "\n  \"tempo_lane\": true,");
   }
+  if (p->loop[1] > p->loop[0]) {
+    ctui_buf_printf(&b,
+                    "\n  \"loop\": {\"start\": %" PRId64 ", \"end\": %" PRId64
+                    ", \"on\": %s},",
+                    p->loop[0], p->loop[1], p->looping ? "true" : "false");
+  }
   if (p->reduced_latency) {
     ctui_buf_printf(&b, "\n  \"reduced_latency_monitoring\": true,");
   }
@@ -1159,6 +1165,14 @@ static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
     g[i]->snap = ctui_json_bool(ctui_json_get(v, "snap"), 1);
   }
   p->tempo_lane = ctui_json_bool(ctui_json_get(root, "tempo_lane"), 0);
+  const CTUI_JSON *loop = ctui_json_get(root, "loop");
+  const int64_t a = ctui_json_llong(ctui_json_get(loop, "start"), 0),
+                e = ctui_json_llong(ctui_json_get(loop, "end"), 0);
+  if (a >= 0 && e > a) {
+    p->loop[0] = a;
+    p->loop[1] = e;
+    p->looping = ctui_json_bool(ctui_json_get(loop, "on"), 0);
+  }
   p->reduced_latency =
       ctui_json_bool(ctui_json_get(root, "reduced_latency_monitoring"), 0);
   const uint32_t tail = ctui_json_uint(ctui_json_get(root, "freeze_tail_ms"), 0);

@@ -120,6 +120,16 @@ int daw_plan_value(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
 int daw_plan_modulated(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
                        float *out);
 
+/* any thread's (the screen's live dot, d13): a modulated parameter's value
+ * at the last process (1), 0 when it isn't modulated or in the plan */
+int daw_plan_mod_now(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+                     float *out);
+/* any thread's: rack's modulator k's value (-1..1, unipolar 0..1) and its
+ * phase (0..1 of a turn) at the last process; 0 when nothing of the rack
+ * ticks (no routes) */
+int daw_plan_rack_mod(const DAW_PLAN *pl, uint32_t rack_id, int k, float *value,
+                      float *phase);
+
 /* the UI side's: the value the instance now has, so the next plan built
  * from this one doesn't queue it again */
 void daw_plan_shadow(DAW_PLAN *pl, uint32_t device_id, uint32_t index,

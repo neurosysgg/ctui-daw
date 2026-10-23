@@ -15,15 +15,18 @@
  * (held, or gliding there over its smooth's part of the turn). A synced
  * one goes on the tempo's grid where the transport starts or jumps, and
  * runs on from there, as the synth's LFOs do. An envelope (d13b) is
- * linear segments at the tick's rate: attack to 1 from where it is,
- * decay to the sustain, held there, released to 0 once no note is held;
- * every note on the rack hears starts it again (from where it is: no
- * jump), and an LFO or a random one with its retrigger goes back to its
+ * segments at the tick's rate: attack to 1 from where it is, decay to
+ * the sustain, held there, released to 0 once no note is held; each
+ * bent by its slope (FM's curve: 0 a line, the same bits as before the
+ * slopes). Every note on the rack hears starts it again (from where it
+ * is: no jump -- a bent attack from the point of its curve at that
+ * level), and an LFO or a random one with its retrigger goes back to its
  * phase. */
 
 #define DAW_MOD_CR 32
 
-#define DAW_MOD_SHAPES_N 5
+#define DAW_MOD_SHAPES_N 6
+#define DAW_MOD_DRAWN 5 /* the shape list's last: drawn by its points */
 #define DAW_MOD_DIVS_N 12
 extern const char *const DAW_MOD_KIND_LABELS[];  /* DAW_MOD_KINDS_N */
 extern const char *const DAW_MOD_SHAPE_LABELS[]; /* DAW_MOD_SHAPES_N */
@@ -41,6 +44,9 @@ typedef struct {
   uint8_t stage;  /* an envelope's (DAW_ENV_*) */
   float env;      /* its level, 0..1 */
   float rel;      /* the level its release started from */
+  /* how far along its segment, as the level a line would be at (a slope
+   * of 0: env itself) */
+  float lin;
 } DAW_MOD_STATE;
 
 typedef struct {
@@ -67,6 +73,10 @@ void daw_mods_tick(DAW_MODS *s, const float *params, double bpm, uint32_t rate);
  * at: the envelopes started or released, the retriggered ones' phases
  * back */
 void daw_mods_note(DAW_MODS *s, const float *params, int on);
+
+/* x (0..1 along an envelope's segment) bent by slope (-1..1): FM's curve,
+ * x itself at 0 */
+float daw_mod_bend(float x, float slope);
 
 /* an LFO's or a random one's turns a second at params (synced: at bpm) */
 double daw_mod_hz(const float *params, int k, double bpm);

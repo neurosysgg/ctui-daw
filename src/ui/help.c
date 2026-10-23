@@ -237,6 +237,10 @@ static const ITEM RACK_MODS[] = {
     {"click its view", "Its kind (LFO, random), or take it out"},
     {"right click a knob", "Modulate with; a route's depth typed, inverted, "
                            "removed"},
+    {"alt+drag a knob", "A route's depth (its menu's last; shift: finer)"},
+    {"Draw its shape  E", "An LFO's points in the LFO editor (its view's "
+                          "menu; E on its knob)"},
+    {"the dot on a ring", "Where the modulators have the knob now"},
     {"an envelope", "Started by the rack's notes (an effect rack's menu: "
                     "from a track)"},
     {"Retrig", "An LFO or a random one back to its phase at a note"},

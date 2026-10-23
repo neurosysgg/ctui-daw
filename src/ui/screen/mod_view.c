@@ -135,16 +135,27 @@ static void rack_view(SCREEN *s, CTUI_COMPOSITOR *c, int pi, int k) {
     }
     prev = dy;
   }
+  /* a playing LFO's place in its turn (the plan's): its column lit */
+  const int kind = daw_ui_rack_mod_kind(d, m);
+  float now, phase;
+  int lit = -1;
+  if (kind == DAW_MOD_LFO && !held &&
+      daw_plan_rack_mod(daw_engine_plan(s->e), d->id, m, &now, &phase)) {
+    const double t =
+        fmod(phase + d->params[DAW_RACK_MOD(m, DAW_MOD_PHASE)] / 360.0, 1.0);
+    lit = (int)(t * W);
+    lit = lit < 0 ? 0 : lit >= W ? W - 1 : lit;
+  }
   for (int r = 0; r < 2; r++) {
     for (int x = 0; x < W; x++) {
       char u[4];
       daw_screen_braille(u, bits[r * W + x]);
       daw_screen_area_text(s, c, row + 1 + r, col + x,
-                           bits[r * W + x] ? u : " ", 1, ink, 0);
+                           bits[r * W + x] ? u : " ", 1,
+                           x == lit ? &s->warn : ink, 0);
     }
   }
   char what[32];
-  const int kind = daw_ui_rack_mod_kind(d, m);
   const uint32_t at = kind == DAW_MOD_LFO ? DAW_RACK_MOD(m, DAW_MOD_SHAPE)
                                           : DAW_RACK_MOD(m, DAW_MOD_SMOOTH);
   const DAW_TRACK *from =
@@ -266,6 +277,18 @@ void daw_screen_knob_sweep(SCREEN *s, int i, double norm, int *lo, int *hi) {
     *lo = (int)lround(a * 1000);
     *hi = (int)lround(b * 1000);
   }
+}
+
+int daw_screen_knob_now(SCREEN *s, int i, int *at) {
+  const DAW_UI_SLOT *sl = &s->lo.slot[i];
+  const DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
+  float v;
+  if (sl->kind != DAW_UI_SLOT_KNOB || !d ||
+      !daw_plan_mod_now(daw_engine_plan(s->e), d->id, sl->param, &v)) {
+    return 0;
+  }
+  *at = (int)lround(daw_param_to_norm(&d->type->params[sl->param], v) * 1000);
+  return 1;
 }
 
 /* --- the drag: a source onto a knob ----------------------------------------
@@ -463,6 +486,7 @@ enum {
   ACT_RMOD_DROP,
   ACT_RMOD_KIND, /* arg: a kind; mfor.dev the rack, mfor.row the modulator */
   ACT_RMOD_REMOVE,
+  ACT_RMOD_DRAW, /* mfor.dev the rack, mfor.row the modulator: its editor */
 };
 
 static const char *text_of(SCREEN *s, const char *fmt, const char *a,
@@ -690,6 +714,11 @@ void daw_screen_rack_mod_menu(SCREEN *s, int panel, int k, int add, int row,
   if (!add) {
     char name[32];
     daw_ui_rack_mod_name(rack, k, name, sizeof name);
+    if (kind == DAW_MOD_LFO) { /* its points (the synth's LFO editor) */
+      it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "&Draw its shape…",
+                                    .act = ACT_RMOD_DRAW};
+    }
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     it[n++] = (CTUI_POPMENU_ITEM){
         .label = text_of(s, "Re&move %s", name, NULL), .act = ACT_RMOD_REMOVE};
@@ -728,6 +757,74 @@ static DAW_MOD_ROUTE *menu_route(SCREEN *s, int arg, DAW_DEVICE **rack) {
   }
   *rack = s->mfor.racks[ri];
   return daw_mod_route_of(*rack, (uint32_t)k, s->mfor.dev->id, s->mfor.param);
+}
+
+int daw_screen_depth_drag_start(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
+  const DAW_UI_SLOT *sl = &s->lo.slot[s->focus];
+  DAW_DEVICE *d = s->lo.panel[sl->panel].dev, *rack;
+  const DAW_MOD_ROUTE *r =
+      sl->kind == DAW_UI_SLOT_KNOB && d
+          ? daw_ui_mod_route_on(s->p, d, sl->param,
+                                s->mroute.dev == d->id &&
+                                        s->mroute.param == sl->param
+                                    ? s->mroute.rack
+                                    : 0,
+                                s->mroute.k, &rack)
+          : NULL;
+  if (!r) {
+    return 0;
+  }
+  s->mroute.rack = rack->id;
+  s->mroute.k = (int)r->mod;
+  s->mroute.dev = d->id;
+  s->mroute.param = sl->param;
+  s->drag = 1;
+  s->drag_depth = 1;
+  s->gesture++; /* a drag of its own: one undo */
+  s->drag_slot = s->focus;
+  s->drag_px = m->py >= 0;
+  s->drag_y0 = s->drag_px ? m->py : m->row;
+  s->drag_across = 0;
+  s->drag_fine = (m->mods & CTUI_MOD_SHIFT) != 0;
+  s->depth0 = r->depth;
+  ctui_pointer_shape("ns-resize");
+  char name[32];
+  daw_ui_rack_mod_name(rack, (int)r->mod, name, sizeof name);
+  snprintf(s->msg, sizeof s->msg, "%s → %s: %+.0f %%", name,
+           daw_ui_label(&d->type->params[sl->param]), (double)r->depth * 100);
+  return 1;
+}
+
+void daw_screen_depth_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
+  DAW_DEVICE *rack = daw_project_device(s->p, s->mroute.rack);
+  DAW_DEVICE *d = daw_project_device(s->p, s->mroute.dev);
+  DAW_MOD_ROUTE *r = rack && d ? daw_mod_route_of(rack, (uint32_t)s->mroute.k,
+                                                  d->id, s->mroute.param)
+                               : NULL;
+  if (!r) {
+    return;
+  }
+  int dy, cw = 0, ch = 0;
+  if (s->drag_px && m->py >= 0) {
+    dy = m->py - s->drag_y0;
+  } else {
+    ctui_cell_px(&cw, &ch);
+    dy = (m->row - s->drag_y0) * (ch > 0 ? ch : 10);
+  }
+  const float depth = daw_ui_depth_drag(s->depth0, dy, DRAG_PX, s->drag_fine);
+  if (depth != r->depth) {
+    daw_edit_begin(s->h, "Modulation depth",
+                   ((uint64_t)(uintptr_t)r << 1) ^ (s->gesture << 1) ^ 1);
+    daw_edit_touch_mappings(s->h);
+    r->depth = depth;
+    daw_screen_done(s);
+    daw_screen_reinstall(s);
+  }
+  char name[32];
+  daw_ui_rack_mod_name(rack, s->mroute.k, name, sizeof name);
+  snprintf(s->msg, sizeof s->msg, "%s → %s: %+.0f %%", name,
+           daw_ui_label(&d->type->params[s->mroute.param]),
+           (double)r->depth * 100);
 }
 
 void daw_screen_depth_typed(SCREEN *s) {
@@ -874,6 +971,12 @@ static void menu_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
   }
   if (it->act >= DAW_SCREEN_ACT_FM_ALGO && it->act <= DAW_SCREEN_ACT_FM_BACK) {
     daw_screen_fm_act(s, it->act, it->arg);
+    return;
+  }
+  if (it->act == ACT_RMOD_DRAW) {
+    if (s->mfor.dev) {
+      daw_screen_lfo_open(s, s->mfor.dev, s->mfor.row);
+    }
     return;
   }
   if (it->act == ACT_RMOD_KIND || it->act == ACT_RMOD_REMOVE) {

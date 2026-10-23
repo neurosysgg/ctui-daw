@@ -79,7 +79,7 @@
 #define DRAG_PX 200 /* a knob's whole travel, dragged */
 #define UNDO_STEPS 500
 #define DAW_SCREEN_LANES 256      /* the tracks the Arrangement shows */
-#define DAW_SCREEN_PARAMS_OLD 512 /* a device's, an editor's diffs */
+#define DAW_SCREEN_PARAMS_OLD 1024 /* a device's, an editor's diffs */
 /* the menu's actions the LFO editor's (lfo_view.c) and FM's view's
  * (fm_view.c); mod_view.c's below */
 enum { DAW_SCREEN_ACT_LFO_SHAPE = 100, DAW_SCREEN_ACT_LFO_BACK };
@@ -250,6 +250,10 @@ typedef struct {
 
   /* a knob dragged up / down (a matrix row's amount: across, from x0) */
   int drag, drag_slot, drag_y0, drag_px, drag_fine, drag_across, drag_x0;
+  /* alt held: the depth of mroute's route dragged instead (d13b), from
+   * depth0 */
+  int drag_depth;
+  float depth0;
   double drag_norm0;
   long long click_ms;
   int click_slot;
@@ -341,14 +345,14 @@ typedef struct {
   /* the Arrangement (d3b): the view, the lanes shown, the cursor (the
    * insert marker on the selected track: what's under it is the clip
    * selected), the other end of the tracks selected (-1: the one), which
-   * part has the keys, the playhead followed, the loop */
+   * part has the keys, the playhead followed (the loop's the project's) */
   DAW_ARR_VIEW view;
   DAW_ARR_LANE lanes[DAW_SCREEN_LANES];
   int n_lanes;
   int64_t cursor;
   int anchor;
   enum { PANE_ARRANGE, PANE_DEVICES } pane;
-  int follow, looping, reveal;
+  int follow, reveal;
   DAW_CLIP *board; /* the clipboard: a clip copied (ctrl+C, ctrl+X) */
   /* a time selection (range_view.c, ctrl+drag): [a, b) on tracks
    * first..last, or every track (all: the ruler's); its drag -- from
@@ -400,7 +404,6 @@ typedef struct {
     int on, note, px, y0;
     float v0;
   } vd;
-  int64_t loop[2];
   /* where it is: the ruler's row, the lanes' first row and their rows,
    * the timeline's first column and width; the separator's row over the
    * devices, their rows (-1: as many as three rows of knobs take) */
@@ -610,6 +613,8 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
  * report beside, import.txt) and opened */
 void daw_screen_import(SCREEN *s, const char *path);
 void daw_screen_edit(SCREEN *s, const char *label);
+/* the loop brace at [a, b) and looping or not: an undo step, played */
+void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b);
 void daw_screen_done(SCREEN *s);
 void daw_screen_activity(SCREEN *s);
 void daw_screen_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
@@ -835,6 +840,9 @@ void daw_screen_mod_part(SCREEN *s, CTUI_COMPOSITOR *c, int i);
 /* the sweep knob slot i's rows give it around norm (0..1000, lo == hi
  * none); the lane moving it (with points), NULL none */
 void daw_screen_knob_sweep(SCREEN *s, int i, double norm, int *lo, int *hi);
+/* where a rack's modulators have knob slot i now (0..1000, the playing
+ * plan's): 1, or 0 none (not modulated, not playing yet) */
+int daw_screen_knob_now(SCREEN *s, int i, int *at);
 const DAW_ENVELOPE *daw_screen_slot_env(SCREEN *s, int slot);
 /* a source's view pressed: dragged then; its motion and release (r, col
  * the screen's); whether slot i takes the source dragged (lit) */
@@ -847,6 +855,11 @@ void daw_screen_mod_ghost(SCREEN *s, CTUI_COMPOSITOR *c);
  * (row, col); add: the "+ Mod" cell's (LFO, random) for modulator k */
 void daw_screen_rack_mod_menu(SCREEN *s, int panel, int k, int add, int row,
                               int col);
+/* alt+press on the focused knob slot: its route's depth dragged (the
+ * one picked from its menu last, else its innermost rack's first) --
+ * 0 when no route is on it; the drag's moves, one undo step */
+int daw_screen_depth_drag_start(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+void daw_screen_depth_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
 /* the depth typed for mroute's route (Enter) */
 void daw_screen_depth_typed(SCREEN *s);
 /* slot's menu at the screen's (row, col) -- a right click's, a matrix

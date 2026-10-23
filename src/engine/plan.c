@@ -30,6 +30,19 @@ typedef enum {
               * the bands' instance, run at part 0), mid, side, left, right */
 } OP_KIND;
 
+/* a float as bits and back: the screen's atomics (d13) */
+static uint32_t bits_of(float f) {
+  uint32_t u;
+  memcpy(&u, &f, sizeof u);
+  return u;
+}
+
+static float float_of(uint32_t u) {
+  float f;
+  memcpy(&f, &u, sizeof f);
+  return f;
+}
+
 /* OP_MIX's, OP_SCALE's and OP_METER's gains: (gl, gr), or a fader's
  * live ones (GAIN, by index) -- times a second's (a post-fader send: the
  * send's and the fader's) */
@@ -369,6 +382,10 @@ struct DAW_PLAN {
   size_t n_modts;
   MODR *modr;
   size_t n_modr;
+  /* what the screen reads (d13, the knobs' live dots): each modt's sent,
+   * then each rack's modulators' value and phase (0..1 of a turn), as
+   * float bits -- written once a process, read from any thread */
+  _Atomic uint32_t *shown;
   MOD_CLOCK *clock; /* NULL: nothing modulated */
   EAR *ears;
   size_t n_ears, cap_ears;
@@ -1945,6 +1962,13 @@ static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl,
     }
   }
   free(at);
+  if (ok) {
+    ok = (pl->shown = calloc(pl->n_modts + 2 * DAW_RACK_MODS * pl->n_racks,
+                             sizeof(*pl->shown))) != NULL;
+    for (size_t k = 0; ok && k < pl->n_modts; k++) {
+      atomic_init(&pl->shown[k], bits_of(pl->modts[k].sent));
+    }
+  }
   if (ok && !pl->clock) {
     if (prev && prev->clock && !prev->clock_given) {
       pl->clock = prev->clock;
@@ -2262,6 +2286,7 @@ void daw_plan_free(DAW_PLAN *pl) {
   }
   free(pl->modts);
   free(pl->modr);
+  free((void *)pl->shown);
   free(pl->racks);
   free(pl->maps);
   free(pl->learn);
@@ -2481,6 +2506,40 @@ int daw_plan_modulated(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
     return 2;
   }
   *out = to_rack ? pl->racks[at].live[index] : pl->inst[at].live[index];
+  return 1;
+}
+
+int daw_plan_mod_now(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+                     float *out) {
+  uint32_t at;
+  int to_rack;
+  const DAW_PARAM_INFO *info;
+  if (!pl || !pl->shown ||
+      !target(pl, device_id, index, &at, &to_rack, &info)) {
+    return 0;
+  }
+  const uint32_t *modt = to_rack ? pl->racks[at].modt : pl->inst[at].modt;
+  if (!modt || !modt[index]) {
+    return 0;
+  }
+  *out = float_of(
+      atomic_load_explicit(&pl->shown[modt[index] - 1], memory_order_relaxed));
+  return 1;
+}
+
+int daw_plan_rack_mod(const DAW_PLAN *pl, uint32_t rack_id, int k, float *value,
+                      float *phase) {
+  const RACK *r = pl && pl->shown && k >= 0 && k < DAW_RACK_MODS
+                      ? find_rack(pl, rack_id)
+                      : NULL;
+  if (!r || !r->mods) {
+    return 0;
+  }
+  const _Atomic uint32_t *at =
+      pl->shown + pl->n_modts +
+      2 * (DAW_RACK_MODS * (size_t)(r - pl->racks) + (size_t)k);
+  *value = float_of(atomic_load_explicit(&at[0], memory_order_relaxed));
+  *phase = float_of(atomic_load_explicit(&at[1], memory_order_relaxed));
   return 1;
 }
 
@@ -2812,6 +2871,26 @@ static void mod_tick(DAW_PLAN *pl, uint32_t offset,
   }
 }
 
+/* what the screen reads of them, once a process: each modulated
+ * parameter's value, each rack's modulators' */
+static void publish(DAW_PLAN *pl) {
+  for (size_t k = 0; k < pl->n_modts; k++) {
+    atomic_store_explicit(&pl->shown[k], bits_of(pl->modts[k].sent),
+                          memory_order_relaxed);
+  }
+  _Atomic uint32_t *r0 = pl->shown + pl->n_modts;
+  for (size_t i = 0; i < pl->n_racks; i++) {
+    const DAW_MODS *m = pl->racks[i].mods;
+    for (int k = 0; m && k < DAW_RACK_MODS; k++) {
+      _Atomic uint32_t *at = r0 + 2 * (DAW_RACK_MODS * i + (size_t)k);
+      atomic_store_explicit(at, bits_of(m->m[k].value), memory_order_relaxed);
+      atomic_store_explicit(
+          at + 1, bits_of((float)((double)m->m[k].phase / 4294967296.0)),
+          memory_order_relaxed);
+    }
+  }
+}
+
 /* the modulators' ticks in this process's frames (d13), on the clock
  * kept from plan to plan */
 static void modulate(DAW_PLAN *pl, uint32_t frames,
@@ -2838,6 +2917,7 @@ static void modulate(DAW_PLAN *pl, uint32_t frames,
           r->heard[j].offset > frames ? r->heard[j].offset - frames : 0;
     }
   }
+  publish(pl);
 }
 
 static void glide(DAW_PLAN *pl, uint32_t frames) {

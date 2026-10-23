@@ -80,6 +80,14 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, speed (session 50 = ctui-wm session 255)
+
+c-µdsp 80fbdd4 vendored (1.3-9x on its kernels, the same bits but the
+import's sinc) and the convolver's third stage (a long tail ~1/3 the
+CPU): HISTORY.md "Session 50". Later: FM feedback across voices (an
+operator of every voice in one c-µdsp call); the VST3 scan at a
+render's start.
+
 ## State, polish (session 49 = ctui-wm session 253)
 
 **Committed (the user tried it)**: the live dot on a modulated knob

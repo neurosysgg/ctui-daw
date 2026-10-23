@@ -191,10 +191,10 @@ static void test_stereo(void) {
   ir_free(ir);
 }
 
-/* a dense response of 3000 frames against the sum done directly: the
- * head, both stages and their seams, from the first frame on */
-static void test_against_direct(void) {
-  enum { H = 3000, N = 6000 };
+/* a dense response of H frames against the sum done directly: the head,
+ * the stages and their seams, from the first frame on (3000 taps end in
+ * the middle stage, 7000 reach the big one, from 4096) */
+static void against_direct(int H, int N) {
   DAW_SAMPLE *ir = ir_of(H, 1, RATE, (int[]){-1}, 1.0f);
   noise(ir->frames, H / 2, 17); /* H mono frames */
   void *st = inst(ir, NULL);
@@ -216,11 +216,16 @@ static void test_against_direct(void) {
     worst = e > worst ? e : worst;
   }
   DAW_TEST_ASSERT(worst < 1e-5,
-                  "3000 taps from the first frame: the direct "
+                  "%d taps from the first frame: the direct "
                   "sum's (worst %g)",
-                  worst);
+                  H, worst);
   free(st);
   ir_free(ir);
+}
+
+static void test_against_direct(void) {
+  against_direct(3000, 6000);
+  against_direct(7000, LEN);
 }
 
 /* a 1 kHz burst's response (0.25 s) to an impulse with stretch and

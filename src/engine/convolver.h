@@ -19,10 +19,13 @@
  * out as loud as it went in).
  *
  * No latency (d12b): the response's first CONV_HEAD frames convolved
- * directly, the rest by c-µdsp's partitioned convolution in two stages
- * -- partitions of CONV_HEAD up to CONV_BLOCK, of CONV_BLOCK after -- each
- * stage's latency the frames ahead of its partitions. The same bits
- * however the host cuts its blocks.
+ * directly, the rest by c-µdsp's partitioned convolution in three stages
+ * -- partitions of CONV_HEAD up to CONV_MID, of CONV_MID up to
+ * CONV_BLOCK, of CONV_BLOCK after -- each stage's latency the frames
+ * ahead of its partitions. A stage's multiply-adds a frame go with its
+ * partitions, not its block: the long tail in big ones costs ~1/8 of
+ * small ones (session 255). The same bits however the host cuts its
+ * blocks.
  *
  * Its channels: a mono file convolves both sides with the one response,
  * a stereo one each side with its own, a four-channel one is true stereo
@@ -33,9 +36,11 @@
  * Live (automatable): the predelay ahead of the convolution (gliding,
  * as a tape's), the wet's width, low and high cut and gain, dry / wet. */
 
-/* the taps heard directly, the small stage's block; the big stage's */
+/* the taps heard directly, the small stage's block; the middle one's;
+ * the big one's (every stage's block divides it) */
 #define CONV_HEAD 64
-#define CONV_BLOCK 512
+#define CONV_MID 512
+#define CONV_BLOCK 4096
 /* the longest response kept, after stretch: longer files are cut */
 #define CONV_MAX_SECONDS 30
 

@@ -267,7 +267,8 @@ or offline, and a command line:
   an impulse response (WAV / FLAC: mono, stereo, or four channels as
   true stereo -- LL, LR, RL, RR), with no latency: its first 64 taps
   direct, then c-µdsp's partitioned convolution in partitions of 64 up
-  to 512 and of 512 after (d12b). The response's knobs -- stretch
+  to 512, of 512 up to 4096 and of 4096 after (d12b; the third stage
+  since session 50: a long tail ~1/3 the CPU). The response's knobs -- stretch
   (longer and lower or shorter and higher, Kilohearts' Stretch: one
   resampling from the file's rate, 25-400 %), pitch (+-24 semitones,
   its length kept: c-µdsp's phase vocoder first), start, end, attack,

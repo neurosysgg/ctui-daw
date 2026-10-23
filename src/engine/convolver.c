@@ -24,7 +24,7 @@
 
 #define B CONV_BLOCK
 #define HEAD CONV_HEAD
-#define STAGES 2
+#define STAGES 3
 #define STRETCH_MAX_PCT 400
 #define PREDELAY_MAX_MS 250
 #define MAX_CHANNELS 8
@@ -32,7 +32,7 @@
 /* the partitioned stages after the head: each one's partitions start at
  * its own block's offset (the frames ahead of them cover its latency) and
  * run to the next one's, the last to the response's end */
-static const uint32_t BLOCK[STAGES] = {HEAD, B};
+static const uint32_t BLOCK[STAGES] = {HEAD, CONV_MID, B};
 
 enum { G_IMPULSE, G_OUT };
 static const char *const GROUPS[] = {"Impulse", "Output"};

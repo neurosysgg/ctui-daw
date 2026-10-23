@@ -4,6 +4,36 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 50 (2026-10-23) [ctui-wm 255]: c-µdsp's second speed pass; the convolver's third stage
+
+c-µdsp 80fbdd4 vendored (its bench/README.md "The second pass", picked
+by this repo's render under callgrind): the FM operator from a table
+without feedback 5x, the compressors and the gate 2-3.3x, the operator
+envelope 2.5x, EQ Eight's bands and the crossover 1.6-1.8x, the
+disperser 2.5x (6.5x with AVX2), the varispeed sinc 1.6x, the import's
+sinc 1.9x. The same bits as before (the µOS goldens, a project's render
+byte for byte) but the import's sinc: its sum is sixteen lanes now, the
+same on every build, so a file converted again differs from an earlier
+conversion by roundings -- deliberate, the user's call.
+
+- **The convolver in three stages** (`BLOCK[] = {64, 512, 4096}`,
+  CONV_MID 512, CONV_BLOCK 4096): the 512 stage covers 512 .. 4096
+  only, partitions of 4096 the rest. A stage's multiply-adds a frame go
+  with its partitions (the response over the block, times the block
+  over the block), so the tail costs ~1/8 of what it did. A 4 s
+  response at 48 kHz, blocks of 256 (a scratch harness on the suite's
+  helpers): mono / stereo 1.4 -> 0.46 % of a core, true stereo 2.7 ->
+  0.71 %, the worst block 370 -> 271 / 811 -> 404 us. Tried: {64, 256,
+  2048} (1.0 % true stereo), {64, 512, 8192} (0.66 %, worst 463 us),
+  four stages (worst 824-1271 us): this one balances both. The direct
+  sum's test reaches the big stage now (7000 taps, worst 2.4e-7).
+- Not here yet (ctui-wm's notes/self-improving.md "s6"): the FM synth's
+  feedback operators are a chain of ~70 cycles a sample; rendering an
+  operator of several voices (or both sides) at once, with c-µdsp
+  taking several `UDSP_FMOP` in one call, is the lever left.
+- Seen: `ctui-daw render` spends ~77 % of its instructions in the VST3
+  scan cache before rendering (~10 ms of a 45 ms run).
+
 ## Session 49 (2026-10-23) [ctui-wm 253]: d13's leftovers; the loop in the project; cut curves
 
 The open polish from sessions 45-48, the user's "the remaining polish

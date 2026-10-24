@@ -1,0 +1,72 @@
+#ifndef DAW_FLP_H
+#define DAW_FLP_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "engine/model.h"
+
+/* FL Studio's project (.flp), or FL's zipped package of one with its
+ * samples, imported into a project once (fl1; the user's calls,
+ * ctui-wm's notes/flp.md): no export, the native format stays
+ * project.json.
+ *
+ * What comes across: the tempo and time signature (and the playlist's
+ * signature changes), its markers, a track per channel of the channel
+ * rack -- the patterns placed on the first arrangement's playlist split
+ * into a MIDI clip per channel on its track, a layer's notes on each of
+ * its channels --, an audio clip channel's clips (offset, fades, gain;
+ * their audio converted to the project's rate) on an audio track, and
+ * the instruments: a sampler channel's sample on our sampler (to its end
+ * whatever the note's length, as FL plays it, unless it loops or its
+ * volume envelope is on), a VST3 as a placeholder holding its state as
+ * a .vstpreset -- played if it's installed here (daw_plugins_resolve) --,
+ * every other plugin (a VST2, FL's own) a placeholder keeping its state.
+ *
+ * What doesn't -- the mixer, automation, muted playlist items, the other
+ * arrangements, slides and per-note pan / fine pitch / mod X and Y,
+ * stretched or reversed audio clips (played at their own speed), the
+ * channels' volume, pan and envelopes -- is counted in the report, a
+ * line each, so nothing goes quietly. */
+
+/* the files the project names: FL's paths (Windows ones) for them */
+typedef struct {
+  /* an audio clip's sample in p (at p's rate); NULL with the reason in
+   * err */
+  DAW_SAMPLE *(*clip)(void *user, DAW_PROJECT *p, const char *path, char *err,
+                      size_t errlen);
+  /* a sampler channel's sample as a keymap of one region in p, played
+   * one shot or not; NULL with the reason in err */
+  DAW_KEYMAP *(*keymap)(void *user, DAW_PROJECT *p, const char *path,
+                        int one_shot, char *err, size_t errlen);
+  /* a plugin's state (len bytes) kept as a file called name: its path
+   * (malloc'd), NULL if it couldn't be */
+  char *(*state)(void *user, const char *name, const void *data, size_t len);
+  void *user;
+} DAW_FLP_FILES;
+
+/* an .flp's bytes (n of them) as a new project at rate; what didn't come
+ * across in *report (malloc'd lines, "" for nothing). NULL with the
+ * reason in err: not an FL project, out of memory. files NULL: no audio,
+ * samples nor states (the fuzzer's). */
+DAW_PROJECT *daw_flp_parse(const void *data, size_t n, uint32_t rate,
+                           const DAW_FLP_FILES *files, char **report, char *err,
+                           size_t errlen);
+
+/* the .flp, or the zip holding one, at path as a new project at rate:
+ * its samples and states written under work (made; the same file's
+ * again reuses them), the audio clips' converted into cache
+ * (audio_clip.h), samples' heads of head frames. NULL with the reason in
+ * err. */
+DAW_PROJECT *daw_flp_import(const char *path, uint32_t rate, const char *work,
+                            const char *cache, uint64_t head, char **report,
+                            char *err, size_t errlen);
+
+/* whether path names an FL project: an .flp, or a .zip with one in it */
+int daw_flp_is(const char *path);
+
+/* where daw_flp_import writes path's files (files.h's
+ * daw_file_work_dir); 0 when it doesn't fit or path can't be stat'ed */
+int daw_flp_work_dir(const char *path, char *buf, size_t cap);
+
+#endif

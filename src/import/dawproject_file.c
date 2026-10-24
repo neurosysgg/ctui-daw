@@ -1,4 +1,4 @@
-#define _DEFAULT_SOURCE /* st_mtim, strdup */
+#define _DEFAULT_SOURCE /* strdup */
 
 /* daw_dawproject_import: the zip's members behind dawproject.c's file
  * hooks -- extracted under the work folder once, the audio converted
@@ -32,32 +32,7 @@ int daw_dawproject_is(const char *path) {
 }
 
 int daw_dawproject_work_dir(const char *path, char *buf, size_t cap) {
-  struct stat st;
-  const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
-  if (stat(path, &st) != 0 || (!(xdg && *xdg) && !(home && *home))) {
-    return 0;
-  }
-  uint64_t h = 1469598103934665603ull;
-  for (const char *c = path; *c; c++) {
-    h = (h ^ (unsigned char)*c) * 1099511628211ull;
-  }
-  const uint64_t more[3] = {(uint64_t)st.st_size, (uint64_t)st.st_mtim.tv_sec,
-                            (uint64_t)st.st_mtim.tv_nsec};
-  for (int i = 0; i < 3; i++) {
-    for (int k = 0; k < 8; k++) {
-      h = (h ^ ((more[i] >> (8 * k)) & 0xff)) * 1099511628211ull;
-    }
-  }
-  const char *name = strrchr(path, '/');
-  name = name ? name + 1 : path;
-  int stem = (int)strlen(name) - (int)strlen(".dawproject");
-  stem = stem > 0 && daw_dawproject_is(name) ? stem : (int)strlen(name);
-  int n = xdg && *xdg
-              ? snprintf(buf, cap, "%s/ctui-daw/dawproject/%.*s-%016llx", xdg,
-                         stem, name, (unsigned long long)h)
-              : snprintf(buf, cap, "%s/.cache/ctui-daw/dawproject/%.*s-%016llx",
-                         home, stem, name, (unsigned long long)h);
-  return n > 0 && (size_t)n < cap;
+  return daw_file_work_dir(path, "dawproject", ".dawproject", buf, cap);
 }
 
 /* a member's name safe to put under the work folder: relative, no ".."

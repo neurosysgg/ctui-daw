@@ -1,0 +1,637 @@
+/* The .flp's events read into a document (flp_internal.h's FLP_DOC):
+ * FLhd, then FLdt's stream -- an id byte, then by its range a byte, a
+ * u16, a u32 or a LEB128 length and that many bytes. State is
+ * positional: event 64 starts a channel, 65 a pattern, 99 an
+ * arrangement, 236 a mixer insert, and what follows is the last one's.
+ * The layouts: ctui-wm's notes/flp.md. */
+
+#include "flp_internal.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+/* --- bytes ------------------------------------------------------------ */
+
+static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+
+static uint32_t u32(const uint8_t *p) {
+  return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
+         (uint32_t)p[3] << 24;
+}
+
+static float f32(const uint8_t *p) {
+  uint32_t v = u32(p);
+  float f;
+  memcpy(&f, &v, sizeof f);
+  return f;
+}
+
+/* --- the document's state ---------------------------------------------- */
+
+int daw_flp_grow(void *arr, size_t *cap, size_t n, size_t elem) {
+  if (n < *cap) {
+    return 1;
+  }
+  size_t c = *cap ? *cap * 2 : 8;
+  void *g = realloc(*(void **)arr, c * elem);
+  if (!g) {
+    return 0;
+  }
+  *(void **)arr = g;
+  *cap = c;
+  return 1;
+}
+
+/* a line of the report; the same line again counts up */
+void daw_flp_report(FLP_DOC *doc, const char *fmt, ...) {
+  char line[512];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(line, sizeof line, fmt, ap);
+  va_end(ap);
+  for (size_t i = 0; i < doc->n_lines; i++) {
+    if (strcmp(doc->lines[i].text, line) == 0) {
+      doc->lines[i].n++;
+      return;
+    }
+  }
+  char *d = malloc(strlen(line) + 1);
+  if (!d || !daw_flp_grow(&doc->lines, &doc->cap_lines, doc->n_lines,
+                          sizeof *doc->lines)) {
+    free(d);
+    doc->failed = 1;
+    return;
+  }
+  strcpy(d, line);
+  doc->lines[doc->n_lines++] = (FLP_LINE){d, 1};
+}
+
+void daw_flp_doc_free(FLP_DOC *doc) {
+  free(doc->version);
+  for (size_t i = 0; i < doc->n_ch; i++) {
+    free(doc->ch[i].name);
+    free(doc->ch[i].sample);
+    free(doc->ch[i].plugin);
+    free(doc->ch[i].layer);
+  }
+  free(doc->ch);
+  for (size_t i = 0; i < doc->n_pat; i++) {
+    free(doc->pat[i].name);
+    free(doc->pat[i].notes);
+  }
+  free(doc->pat);
+  free(doc->items);
+  for (size_t i = 0; i < doc->n_markers; i++) {
+    free(doc->markers[i].name);
+  }
+  free(doc->markers);
+  for (size_t i = 0; i < doc->n_lines; i++) {
+    free(doc->lines[i].text);
+  }
+  free(doc->lines);
+}
+
+FLP_CHANNEL *daw_flp_channel(const FLP_DOC *doc, int num) {
+  for (size_t i = 0; i < doc->n_ch; i++) {
+    if (doc->ch[i].num == num) {
+      return &doc->ch[i];
+    }
+  }
+  return NULL;
+}
+
+void daw_flp_cid(const uint8_t *g, char out[33]) {
+  /* Windows' GUID in memory: a u32 and two u16s little-endian, then 8
+   * bytes; VST3's id is the bytes in reading order */
+  const uint8_t b[16] = {g[3], g[2], g[1],  g[0],  g[5],  g[4],  g[7],  g[6],
+                         g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]};
+  for (int i = 0; i < 16; i++) {
+    snprintf(out + 2 * i, 3, "%02X", b[i]);
+  }
+}
+
+/* --- text ---------------------------------------------------------------- */
+
+static void put_utf8(char *o, size_t *k, uint32_t c) {
+  if (c < 0x80) {
+    o[(*k)++] = (char)c;
+  } else if (c < 0x800) {
+    o[(*k)++] = (char)(0xc0 | c >> 6);
+    o[(*k)++] = (char)(0x80 | (c & 0x3f));
+  } else if (c < 0x10000) {
+    o[(*k)++] = (char)(0xe0 | c >> 12);
+    o[(*k)++] = (char)(0x80 | (c >> 6 & 0x3f));
+    o[(*k)++] = (char)(0x80 | (c & 0x3f));
+  } else {
+    o[(*k)++] = (char)(0xf0 | c >> 18);
+    o[(*k)++] = (char)(0x80 | (c >> 12 & 0x3f));
+    o[(*k)++] = (char)(0x80 | (c >> 6 & 0x3f));
+    o[(*k)++] = (char)(0x80 | (c & 0x3f));
+  }
+}
+
+/* the length of a valid UTF-8 sequence at p (n left), 0 if it isn't one */
+static size_t utf8_len(const uint8_t *p, size_t n) {
+  size_t len = p[0] < 0x80             ? 1
+               : (p[0] & 0xe0) == 0xc0 ? 2
+               : (p[0] & 0xf0) == 0xe0 ? 3
+               : (p[0] & 0xf8) == 0xf0 ? 4
+                                       : 0;
+  if (!len || len > n || (len == 2 && p[0] < 0xc2)) {
+    return 0;
+  }
+  for (size_t i = 1; i < len; i++) {
+    if ((p[i] & 0xc0) != 0x80) {
+      return 0;
+    }
+  }
+  return len;
+}
+
+/* an event's text as UTF-8 (malloc'd; NULL out of memory): UTF-16LE from
+ * FL 11 on, before it bytes -- UTF-8 where they're valid, else Latin-1.
+ * Up to the first NUL, control characters dropped. */
+static char *text(FLP_DOC *doc, const uint8_t *p, size_t n) {
+  int wide = doc->major >= 11 && n % 2 == 0;
+  char *o = malloc(n * 2 + 1); /* a UTF-16 unit is at most 3, a pair 4 */
+  if (!o) {
+    doc->failed = 1;
+    return NULL;
+  }
+  size_t k = 0;
+  if (wide) {
+    for (size_t i = 0; i + 1 < n; i += 2) {
+      uint32_t c = u16(p + i);
+      if (c == 0) {
+        break;
+      }
+      if (c >= 0xd800 && c < 0xdc00 && i + 3 < n) {
+        uint32_t lo = u16(p + i + 2);
+        if (lo >= 0xdc00 && lo < 0xe000) {
+          c = 0x10000 + ((c - 0xd800) << 10) + (lo - 0xdc00);
+          i += 2;
+        } else {
+          c = 0xfffd;
+        }
+      } else if (c >= 0xd800 && c < 0xe000) {
+        c = 0xfffd;
+      }
+      if (c >= 0x20) {
+        put_utf8(o, &k, c);
+      }
+    }
+  } else {
+    for (size_t i = 0; i < n && p[i];) {
+      size_t len = utf8_len(p + i, n - i);
+      if (len) {
+        if (p[i] >= 0x20) {
+          memcpy(o + k, p + i, len);
+          k += len;
+        }
+        i += len;
+      } else {
+        put_utf8(o, &k, p[i++]);
+      }
+    }
+  }
+  o[k] = '\0';
+  return o;
+}
+
+static void set_text(FLP_DOC *doc, char **dst, const uint8_t *p, size_t n) {
+  char *t = text(doc, p, n);
+  if (t) {
+    free(*dst);
+    *dst = t;
+  }
+}
+
+/* --- the parts ------------------------------------------------------------ */
+
+static FLP_CHANNEL *channel_start(FLP_DOC *doc, int num) {
+  FLP_CHANNEL *c = daw_flp_channel(doc, num);
+  if (c) {
+    return c;
+  }
+  if (doc->n_ch == FLP_MAX_CHANNELS ||
+      !daw_flp_grow(&doc->ch, &doc->cap_ch, doc->n_ch, sizeof *doc->ch)) {
+    doc->failed = doc->n_ch < FLP_MAX_CHANNELS;
+    return NULL;
+  }
+  c = &doc->ch[doc->n_ch++];
+  *c = (FLP_CHANNEL){.num = num, .type = -1, .enabled = 1, .root = 60};
+  return c;
+}
+
+static FLP_PATTERN *pattern_start(FLP_DOC *doc, int num) {
+  for (size_t i = 0; i < doc->n_pat; i++) {
+    if (doc->pat[i].num == num) {
+      return &doc->pat[i];
+    }
+  }
+  if (!daw_flp_grow(&doc->pat, &doc->cap_pat, doc->n_pat, sizeof *doc->pat)) {
+    doc->failed = 1;
+    return NULL;
+  }
+  FLP_PATTERN *p = &doc->pat[doc->n_pat++];
+  *p = (FLP_PATTERN){.num = num};
+  return p;
+}
+
+/* a pattern's notes: 24 bytes each (FL 12 on), 20 before */
+static void notes(FLP_DOC *doc, FLP_PATTERN *pat, const uint8_t *p, size_t n) {
+  size_t rs = n % 24 == 0 ? 24 : n % 20 == 0 ? 20 : 0;
+  if (!rs) {
+    daw_flp_report(doc,
+                   "a pattern's notes of an unknown size (%zu bytes): "
+                   "left out",
+                   n);
+    return;
+  }
+  for (size_t at = 0; at + rs <= n; at += rs) {
+    if (doc->n_notes == FLP_MAX_NOTES) {
+      daw_flp_report(doc, "more than %u notes: the rest left out",
+                     FLP_MAX_NOTES);
+      return;
+    }
+    const uint8_t *r = p + at;
+    FLP_NOTE e = {.pos = u32(r),
+                  .flags = u16(r + 4),
+                  .chan = u16(r + 6),
+                  .len = u32(r + 8)};
+    if (rs == 24) {
+      e.key = u16(r + 12);
+      e.fine = r[16];
+      e.rel = r[18];
+      e.pan = r[20];
+      e.vel = r[21];
+      e.mod_x = r[22];
+      e.mod_y = r[23];
+    } else {
+      e.key = r[12];
+      e.fine = r[13];
+      e.rel = 64;
+      e.pan = r[16];
+      e.vel = r[17];
+      e.mod_x = r[18];
+      e.mod_y = r[19];
+    }
+    if (!daw_flp_grow(&pat->notes, &pat->cap_notes, pat->n_notes,
+                      sizeof *pat->notes)) {
+      doc->failed = 1;
+      return;
+    }
+    pat->notes[pat->n_notes++] = e;
+    doc->n_notes++;
+  }
+}
+
+/* the playlist's items: 32 bytes (old), 60 (FL 20.99 on), 80 (FL 25.2
+ * on), 88 (FL 26.1 on) -- the size the one where every item says the
+ * pattern base */
+static size_t item_size(const uint8_t *p, size_t n) {
+  static const size_t sizes[] = {88, 80, 60, 32};
+  for (int s = 0; s < 4; s++) {
+    size_t rs = sizes[s];
+    if (n % rs) {
+      continue;
+    }
+    size_t k = 0;
+    while (k < n && u16(p + k + 4) == FLP_PATTERN_BASE) {
+      k += rs;
+    }
+    if (k == n) {
+      return rs;
+    }
+  }
+  return 0;
+}
+
+static void items(FLP_DOC *doc, const uint8_t *p, size_t n) {
+  size_t rs = item_size(p, n);
+  if (!rs) {
+    if (n) {
+      daw_flp_report(doc,
+                     "playlist items of an unknown size (%zu bytes): "
+                     "left out",
+                     n);
+    }
+    return;
+  }
+  if (doc->arrangement != 0) {
+    doc->other_items += n / rs;
+    return;
+  }
+  for (size_t at = 0; at + rs <= n; at += rs) {
+    if (doc->n_items == FLP_MAX_ITEMS) {
+      daw_flp_report(doc, "more than %u playlist items: the rest left out",
+                     FLP_MAX_ITEMS);
+      return;
+    }
+    const uint8_t *r = p + at;
+    FLP_ITEM it = {.pos = u32(r),
+                   .item = u16(r + 6),
+                   .len = u32(r + 8),
+                   .track = u32(r + 12),
+                   .flags = u16(r + 18),
+                   .start = u32(r + 24),
+                   .end = u32(r + 28),
+                   .volume = 1};
+    if (rs >= 60) {
+      it.more = 1;
+      it.fade_in = f32(r + 36);
+      it.fade_out = f32(r + 44);
+      it.volume = f32(r + 52);
+    }
+    if (!daw_flp_grow(&doc->items, &doc->cap_items, doc->n_items,
+                      sizeof *doc->items)) {
+      doc->failed = 1;
+      return;
+    }
+    doc->items[doc->n_items++] = it;
+  }
+}
+
+static FLP_MARKER *marker_add(FLP_DOC *doc, uint32_t v) {
+  if (!daw_flp_grow(&doc->markers, &doc->cap_markers, doc->n_markers,
+                    sizeof *doc->markers)) {
+    doc->failed = 1;
+    return NULL;
+  }
+  FLP_MARKER *m = &doc->markers[doc->n_markers++];
+  *m = (FLP_MARKER){
+      .pos = v & 0xffffff, .type = (int)(v >> 24), .num = 4, .den = 4};
+  return m;
+}
+
+/* --- the events ------------------------------------------------------------
+ */
+
+typedef struct {
+  FLP_CHANNEL *ch;  /* the channel events go to (NULL none) */
+  FLP_PATTERN *pat; /* the pattern's */
+  FLP_MARKER *mark; /* the last marker (NULL: not the first arrangement's) */
+  int first_arr;    /* the first arrangement's number (-1 none yet) */
+} STATE;
+
+/* a channel's event (one with ch set, before the mixer) */
+static void channel_event(FLP_DOC *doc, FLP_CHANNEL *c, int id,
+                          const uint8_t *p, size_t n, uint32_t v) {
+  switch (id) {
+  case 0:
+    c->enabled = v != 0;
+    break;
+  case 21:
+    c->type = (int)v;
+    break;
+  case 70:
+    c->fx_flags = v;
+    break;
+  case 94:
+    if (daw_flp_grow(&c->layer, &c->cap_layer, c->n_layer, sizeof *c->layer)) {
+      c->layer[c->n_layer++] = (int)v;
+    } else {
+      doc->failed = 1;
+    }
+    break;
+  case 135:
+    c->root = v < 128 ? (int)v : 60;
+    break;
+  case 143:
+    c->sample_flags = v;
+    break;
+  case 196:
+    set_text(doc, &c->sample, p, n);
+    break;
+  case 201:
+    set_text(doc, &c->plugin, p, n);
+    break;
+  case 203:
+    set_text(doc, &c->name, p, n);
+    break;
+  case 213:
+    c->state = p;
+    c->state_len = n;
+    break;
+  case 215: /* the params block: its stretching (time, pitch, multiplier,
+             * mode) */
+    if (n >= 112) {
+      c->stretched = u32(p + 96) || u32(p + 100) || u32(p + 104);
+      c->time_float = doc->major >= 25;
+      c->time = c->time_float ? f32(p + 96) : (float)u32(p + 96);
+      c->pitch = (int32_t)u32(p + 100);
+      c->mult = (int32_t)u32(p + 104);
+      c->mode = (int32_t)u32(p + 108);
+    }
+    break;
+  case 218: /* envelopes in order: panning, volume, ... */
+    if (++c->n_env == 2 && n >= 8) {
+      c->vol_env = u32(p + 4) != 0;
+    }
+    break;
+  default:
+    break;
+  }
+}
+
+static void event(FLP_DOC *doc, STATE *s, int id, const uint8_t *p, size_t n,
+                  uint32_t v) {
+  if (id == 236) {
+    doc->mixer = 1;
+    s->ch = NULL;
+    return;
+  }
+  switch (id) {
+  case 199:
+    if (!doc->version) {
+      doc->version = text(doc, p, n);
+      doc->major = doc->version ? atoi(doc->version) : 0;
+    }
+    return;
+  case 156:
+    doc->tempo = v / 1000.0;
+    return;
+  case 66:
+    doc->tempo_coarse = (int)v;
+    return;
+  case 93:
+    doc->tempo_fine = (int)v;
+    return;
+  case 17:
+    doc->num = (int)v;
+    return;
+  case 18:
+    doc->den = (int)v;
+    return;
+  case 64:
+    s->ch = doc->mixer ? NULL : channel_start(doc, (int)v);
+    return;
+  case 65:
+    s->pat = pattern_start(doc, (int)v);
+    return;
+  case 224:
+    if (s->pat) {
+      notes(doc, s->pat, p, n);
+    }
+    return;
+  case 193:
+    if (s->pat) {
+      set_text(doc, &s->pat->name, p, n);
+    }
+    return;
+  case 99:
+    doc->n_arrangements++;
+    if (s->first_arr < 0) {
+      s->first_arr = (int)v;
+    }
+    doc->arrangement = (int)v == s->first_arr ? 0 : 1;
+    s->mark = NULL;
+    return;
+  case 233:
+    items(doc, p, n);
+    return;
+  case 148: /* a marker: the first arrangement's (not a pattern's) */
+    s->mark = doc->arrangement == 0 ? marker_add(doc, v) : NULL;
+    return;
+  case 205:
+    if (s->mark) {
+      set_text(doc, &s->mark->name, p, n);
+    }
+    return;
+  case 33:
+    if (s->mark) {
+      s->mark->num = (int)v;
+    }
+    return;
+  case 34:
+    if (s->mark) {
+      s->mark->den = (int)v;
+    }
+    return;
+  default:
+    break;
+  }
+  if (s->ch && !doc->mixer) {
+    channel_event(doc, s->ch, id, p, n, v);
+  }
+}
+
+int daw_flp_read(FLP_DOC *doc, const uint8_t *b, size_t n, char *err,
+                 size_t errlen) {
+  doc->arrangement = -1;
+  doc->num = doc->den = 4;
+  if (n < 14 || memcmp(b, "FLhd", 4) != 0 || u32(b + 4) < 6) {
+    snprintf(err, errlen, "not an FL Studio project (no FLhd)");
+    return 0;
+  }
+  doc->ppq = u16(b + 12);
+  if (doc->ppq < 1) {
+    snprintf(err, errlen, "an FL Studio project of %d ticks a beat", doc->ppq);
+    return 0;
+  }
+  /* the chunks after the header: FLdt the events, others skipped */
+  size_t at = 8 + (size_t)u32(b + 4);
+  while (at + 8 <= n && memcmp(b + at, "FLdt", 4) != 0) {
+    at += 8 + (size_t)u32(b + at + 4);
+  }
+  if (at + 8 > n) {
+    snprintf(err, errlen, "an FL Studio project with no events (no FLdt)");
+    return 0;
+  }
+  size_t end = at + 8 + (size_t)u32(b + at + 4);
+  if (end > n || end < at) {
+    daw_flp_report(doc, "the file ends early: read as far as it goes");
+    end = n;
+  }
+  STATE s = {.first_arr = -1};
+  size_t p = at + 8;
+  while (p < end && !doc->failed) {
+    int id = b[p++];
+    size_t len;
+    if (id < 64) {
+      len = 1;
+    } else if (id < 128) {
+      len = 2;
+    } else if (id < 192) {
+      /* FL 25.2 on writes 172 near the top with 3 bytes, not 4: read as
+       * 4, the rest slips a byte (ctui-wm's notes/flp.md) */
+      len = id == 172 ? 3 : 4;
+    } else {
+      len = 0;
+      for (int shift = 0;; shift += 7) {
+        if (p >= end || shift > 28) {
+          daw_flp_report(doc, "the file ends early: read as far as it goes");
+          p = end;
+          break;
+        }
+        uint8_t c = b[p++];
+        len |= (size_t)(c & 0x7f) << shift;
+        if (c < 0x80) {
+          break;
+        }
+      }
+    }
+    if (len > end - p) {
+      if (p < end) {
+        daw_flp_report(doc, "the file ends early: read as far as it goes");
+      }
+      break;
+    }
+    uint32_t v = 0;
+    if (id < 192) {
+      for (size_t k = 0; k < len; k++) {
+        v |= (uint32_t)b[p + k] << (8 * k);
+      }
+    }
+    event(doc, &s, id, b + p, len, v);
+    p += len;
+  }
+  if (doc->failed) {
+    snprintf(err, errlen, "out of memory");
+    return 0;
+  }
+  return 1;
+}
+
+/* --- the whole ---------------------------------------------------------- */
+
+static char *report_text(const FLP_DOC *doc) {
+  size_t len = 1;
+  for (size_t i = 0; i < doc->n_lines; i++) {
+    len += strlen(doc->lines[i].text) + 16;
+  }
+  char *t = malloc(len), *o = t;
+  if (!t) {
+    return NULL;
+  }
+  *o = '\0';
+  for (size_t i = 0; i < doc->n_lines; i++) {
+    const FLP_LINE *l = &doc->lines[i];
+    o += l->n > 1 ? sprintf(o, "%s (%ux)\n", l->text, l->n)
+                  : sprintf(o, "%s\n", l->text);
+  }
+  return t;
+}
+
+DAW_PROJECT *daw_flp_parse(const void *data, size_t n, uint32_t rate,
+                           const DAW_FLP_FILES *files, char **report, char *err,
+                           size_t errlen) {
+  *report = NULL;
+  FLP_DOC doc = {0};
+  DAW_PROJECT *p = NULL;
+  if (daw_flp_read(&doc, data, n, err, errlen)) {
+    p = daw_flp_build(&doc, rate, files);
+    char *text = p ? report_text(&doc) : NULL;
+    if (!text) {
+      daw_project_free(p);
+      p = NULL;
+      snprintf(err, errlen, "out of memory");
+    }
+    *report = text;
+  }
+  daw_flp_doc_free(&doc);
+  return p;
+}

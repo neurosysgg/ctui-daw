@@ -231,9 +231,10 @@ $(VST3_SUITES): $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c \
 	  $(RT_WRAP) $(LIBS) -ldl -lxcb
 
 # its zips are made with ctui's deflate (tests/zip_write.h)
-$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test: \
+$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test $(BUILD)/test/flp_test: \
   CFLAGS += $(SCREEN_CFLAGS)
-$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test: tests/zip_write.h
+$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test $(BUILD)/test/flp_test: \
+  tests/zip_write.h
 
 # ctui as an archive for the suites: the presets' JSON (src/import/
 # preset.c) pulls in only what it needs

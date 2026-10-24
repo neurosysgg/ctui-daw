@@ -33,6 +33,7 @@
 #include "engine/stream.h"
 #include "import/audio_clip.h"
 #include "import/dawproject.h"
+#include "import/flp.h"
 #include "import/folder.h"
 #include "import/impulses.h"
 #include "import/preset.h"
@@ -620,7 +621,7 @@ void daw_screen_reinstall(SCREEN *s);
 /* what the loader still has collected before going on (a save, an
  * export, a freeze: every sample whole first; u1) */
 void daw_screen_loads_wait(SCREEN *s);
-/* the loader's key of a .dawproject imported behind (u1f) */
+/* the loader's key of a project imported behind (u1f) */
 #define IMPORT_KEY 1
 /* the browser's Plugins place given what's known now (at start, when the
  * scan behind finishes) */
@@ -630,8 +631,9 @@ void daw_screen_plugins(SCREEN *s);
  * msg) if it can't be installed. */
 int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
                             const char *dir);
-/* a .dawproject imported into a new folder under ~/Music/ctui-daw (its
- * report beside, import.txt) and opened */
+/* a .dawproject or an FL Studio project (.flp, FL's zip) imported into
+ * a new folder under ~/Music/ctui-daw (its report beside, import.txt)
+ * and opened */
 void daw_screen_import(SCREEN *s, const char *path);
 void daw_screen_edit(SCREEN *s, const char *label);
 /* the loop brace at [a, b) and looping or not: an undo step, played */

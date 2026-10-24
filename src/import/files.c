@@ -3,9 +3,11 @@
 #include "files.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 char *daw_file_bytes(const char *path, size_t max, size_t *len,
@@ -136,4 +138,35 @@ int daw_file_same(const char *a, const char *b) {
     fclose(fb);
   }
   return same;
+}
+
+int daw_file_work_dir(const char *path, const char *kind, const char *ext,
+                      char *buf, size_t cap) {
+  struct stat st;
+  const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
+  if (stat(path, &st) != 0 || (!(xdg && *xdg) && !(home && *home))) {
+    return 0;
+  }
+  uint64_t h = 1469598103934665603ull;
+  for (const char *c = path; *c; c++) {
+    h = (h ^ (unsigned char)*c) * 1099511628211ull;
+  }
+  const uint64_t more[3] = {(uint64_t)st.st_size, (uint64_t)st.st_mtim.tv_sec,
+                            (uint64_t)st.st_mtim.tv_nsec};
+  for (int i = 0; i < 3; i++) {
+    for (int k = 0; k < 8; k++) {
+      h = (h ^ ((more[i] >> (8 * k)) & 0xff)) * 1099511628211ull;
+    }
+  }
+  const char *name = strrchr(path, '/');
+  name = name ? name + 1 : path;
+  int stem = (int)strlen(name), e = (int)strlen(ext);
+  if (stem > e && strcasecmp(name + stem - e, ext) == 0) {
+    stem -= e;
+  }
+  int n = xdg && *xdg ? snprintf(buf, cap, "%s/ctui-daw/%s/%.*s-%016llx", xdg,
+                                 kind, stem, name, (unsigned long long)h)
+                      : snprintf(buf, cap, "%s/.cache/ctui-daw/%s/%.*s-%016llx",
+                                 home, kind, stem, name, (unsigned long long)h);
+  return n > 0 && (size_t)n < cap;
 }

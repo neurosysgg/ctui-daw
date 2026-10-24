@@ -24,6 +24,7 @@
 #include "import/audio_clip.h"
 #include "import/dawproject.h"
 #include "import/files.h"
+#include "import/flp.h"
 #include "import/folder.h"
 #include "import/impulses.h"
 #include "import/project.h"
@@ -56,7 +57,7 @@ static void usage(void) {
         "                       [--tail-ms N] [--threads N]\n"
         "       ctui-daw tree SONG\n"
         "       ctui-daw save SONG FOLDER\n"
-        "       ctui-daw import FILE.dawproject FOLDER\n"
+        "       ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER\n"
         "       ctui-daw map FILE.sfz|FOLDER\n"
         "       ctui-daw plugins [--rescan]  (the VST3 plugins there are)\n"
         "       ctui-daw plugins --editor NAME|CID [SECONDS]  (its own\n"
@@ -71,8 +72,8 @@ static void usage(void) {
         "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
         "                        [--quantum N]  (clicks out, back in: the\n"
         "                        round trip vs the reported latency)\n"
-        "SONG: a project's folder (or its project.json), a .dawproject or a\n"
-        "      .utrk\n",
+        "SONG: a project's folder (or its project.json), a .dawproject, an\n"
+        "      FL Studio project (.flp, or FL's zipped package) or a .utrk\n",
         stderr);
 }
 
@@ -86,20 +87,24 @@ static DAW_POOL *render_pool(int asked) {
   return n > 1 ? daw_pool_new(n) : NULL;
 }
 
-/* the last .dawproject's report (save writes it as import.txt) */
+/* the last import's report (save writes it as import.txt) */
 static char *import_report;
 
-/* a .dawproject brought in (its report on stderr) */
-static DAW_PROJECT *dawproject(const char *path, uint64_t head, char *err,
-                               size_t errlen) {
+/* a .dawproject or an FL Studio project brought in (its report on
+ * stderr) */
+static DAW_PROJECT *imported(const char *path, int flp, uint64_t head,
+                             char *err, size_t errlen) {
   char work[4096], cache[4096], *report = NULL;
-  if (!daw_dawproject_work_dir(path, work, sizeof work) ||
+  if (!(flp ? daw_flp_work_dir(path, work, sizeof work)
+            : daw_dawproject_work_dir(path, work, sizeof work)) ||
       !daw_clip_cache_dir(cache, sizeof cache)) {
     snprintf(err, errlen, "%s: no cache folder for it", path);
     return NULL;
   }
-  DAW_PROJECT *p = daw_dawproject_import(path, 48000, work, cache, head,
-                                         &report, err, errlen);
+  DAW_PROJECT *p =
+      flp ? daw_flp_import(path, 48000, work, cache, head, &report, err, errlen)
+          : daw_dawproject_import(path, 48000, work, cache, head, &report, err,
+                                  errlen);
   if (report && report[0]) {
     fprintf(stderr, "%s: what didn't come across:\n%s", path, report);
   }
@@ -108,15 +113,16 @@ static DAW_PROJECT *dawproject(const char *path, uint64_t head, char *err,
   return p;
 }
 
-/* a project's folder, a .dawproject or a .utrk; samples' heads of head
- * frames (0: whole) */
+/* a project's folder, a .dawproject, an FL project or a .utrk; samples'
+ * heads of head frames (0: whole) */
 static DAW_PROJECT *load_head(const char *path, uint64_t head) {
   char err[512], warn[2048] = "", dir[4096];
   DAW_PROJECT *p =
       daw_project_is(path, dir, sizeof dir)
           ? daw_project_load(path, head, err, sizeof err, warn, sizeof warn)
-      : daw_dawproject_is(path)
-          ? dawproject(path, head, err, sizeof err)
+      : daw_dawproject_is(path) ? imported(path, 0, head, err, sizeof err)
+      : daw_flp_is(path)
+          ? imported(path, 1, head, err, sizeof err)
           : daw_utrk_import(path, err, sizeof(err), warn, sizeof(warn));
   if (!p) {
     fprintf(stderr, "ctui-daw: %s\n", err);
@@ -1229,9 +1235,9 @@ static int run(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "map") == 0) {
     return cmd_map(argv[2]);
   }
-  if (argc == 4 &&
-      (strcmp(argv[1], "save") == 0 ||
-       (strcmp(argv[1], "import") == 0 && daw_dawproject_is(argv[2])))) {
+  if (argc == 4 && (strcmp(argv[1], "save") == 0 ||
+                    (strcmp(argv[1], "import") == 0 &&
+                     (daw_dawproject_is(argv[2]) || daw_flp_is(argv[2]))))) {
     return cmd_save(argv[2], argv[3]);
   }
   if (argc >= 2 &&

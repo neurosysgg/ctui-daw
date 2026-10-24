@@ -4,6 +4,52 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 61 (2026-10-24) [ctui-wm 270]: fl1, FL Studio projects imported
+
+ctui-wm's `notes/flp.md`: the user's question (how close to 1:1 an FL
+Studio converter gets), their 1251 FLPs measured, the user's calls, fl1.
+
+- **The reader** (`src/import/flp.c`): FLhd, the chunks up to FLdt, the
+  events into a document (`flp_internal.h`'s FLP_DOC): channels up to
+  the first mixer insert (type, name, sample, root key, sample and
+  effect flags, the plugin's name and state, the volume envelope's on,
+  the stretch, a layer's children), patterns (24-byte notes, 20 before
+  FL 12), the first arrangement's playlist items (32, 60, 80 or 88
+  bytes: the one where every item has the pattern base), its markers.
+  FL 25.2+'s event 172 is 3 bytes (all 272 such files; DawVert's reader
+  slips there and loses the tempo). Text UTF-16 from FL 11, bytes
+  before (UTF-8 kept, Latin-1 converted). Limits: 16 M notes, 4 M
+  items, 4096 channels; a short file read as far as it goes.
+- **The project** (`flp_build.c`): the tempo (156, else 66 + 93/1000,
+  else FL's 140), the signature and its markers' changes, the other
+  markers; a track per channel in the rack's order, none for a layer,
+  an automation clip or an audio clip channel never on the playlist; a
+  pattern item -> a clip per channel with notes in its window (the
+  start offset), a layer's notes on its channels, length 0 a step,
+  velocity /128; an audio item from its start offset (f32 ms), fades
+  (ms), gain, a stretched one warped (FL 25+: the sample spans time /
+  192 beats x 2^(mult / 10000) -> its BPM; re-pitched); the sampler
+  (folder.c's single keymap, FL's root key; one shot unless it loops or
+  its volume envelope's on; a loop over the whole sample when it has
+  no loop points); a VST3 a placeholder whose state is a .vstpreset
+  made of the wrapper's records 3 and 2 (the class id from COM order),
+  a VST2's state kept as .fst, FL's own as .flstate. Ticks x10 (PPQ 96),
+  clamped at 2^40; overlapping clips reported.
+- **Files** (`flp_file.c`): the zip's .flp (the one named as the zip,
+  else the first), samples by file name in it (extracted under
+  ~/.cache/ctui-daw/flp/NAME-HASH: files.c's `daw_file_work_dir`, now
+  .dawproject's too), else beside the .flp. `daw_flp_is`: an .flp, or a
+  zip holding one.
+- **Ways in**: `ctui-daw import X.flp|X.zip FOLDER`, any SONG, the
+  browser (▣ on an .flp or a zip with one; the import job takes either).
+- **Checked**: tests/flp_test.c (104), `tools/fuzz.py flp` (seeds:
+  `FLP_SEEDS=DIR build/test/flp_test`), `tools/flp_census.py --check
+  build-fuzz/bin/fuzz-flp` over the user's corpus. On the user's
+  projects: who_are_u_idea_2 (FL 26.1) 80 tracks, its 21 Serum 2s with
+  their patches; mcdonalds (FL 25.2) against FL's own render: the intro
+  0 ms apart and within 0.7 dB a bar, the drop within 1.5 dB with Serum
+  2 playing its FL patches, no mixer yet.
+
 ## Session 60 (2026-10-24) [ctui-wm 269]: u1e, the plugins' requests in flight
 
 ctui-wm's `notes/daw-threads.md` u1e: a plugin's state at a save and its

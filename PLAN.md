@@ -80,6 +80,16 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, FL Studio import (session 61 = ctui-wm 270)
+
+fl1 built (ctui-wm's notes/flp.md; HISTORY.md "Session 61"): an .flp
+or FL's zip read from its events into a project -- a track per channel,
+patterns as clips, audio clips (FL 25's stretch as warping), the
+sampler, VST3s with their FL state as a .vstpreset, the rest
+placeholders; `ctui-daw import`, SONG, the browser. Next: fl2, the mixer
+(its calls first): inserts as groups / returns, routing and send
+levels, the slots' VST3s, the channels' volume and pan.
+
 ## State, quality (session 59 = ctui-wm 268)
 
 ctui-wm's gates ported (HISTORY.md "Session 59"): `make check` (SAN,
@@ -351,6 +361,17 @@ d9's calls too: a session view, an editing round 3, MIDI CC lanes /
 clip envelopes).
 
 ## Open
+
+- FL Studio import (fl1's leftovers; notes/flp.md "Steps"): the mixer
+  and the channels' volume / pan (fl2), automation clips and pattern
+  automation (fl3), FL's own devices -- Parametric EQ 2 first -- and
+  FPC / Slicex, the channel's arp / swing / envelopes (fl4); slides and
+  per-note pan / fine pitch / mod X Y left out; an audio clip's pitch
+  and reverse left out, the stretch modes that keep pitch played
+  re-pitched (which modes keep it: one knob in the VM), an older file's
+  integer stretch time not read; samples looked for only in the zip and
+  beside the .flp (not the user's packs); the import on the loader's
+  thread but whole (no progress).
 
 - Freeze (d9e's leftovers): the file is in frames from the song's start
   -- a tempo change afterwards leaves it where it was (not refrozen,

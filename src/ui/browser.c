@@ -9,6 +9,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include "import/flp.h"
 #include "io/audio.h"
 
 static int is_dir(const char *path) {
@@ -214,7 +215,9 @@ int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select) {
         add(b, de->d_name, DAW_BROWSER_SFZ);
       } else if (has_ext(de->d_name, ".json")) {
         add(b, de->d_name, DAW_BROWSER_PRESET);
-      } else if (has_ext(de->d_name, ".dawproject")) {
+      } else if (has_ext(de->d_name, ".dawproject") ||
+                 has_ext(de->d_name, ".flp") ||
+                 (has_ext(de->d_name, ".zip") && daw_flp_is(full))) {
         add(b, de->d_name, DAW_BROWSER_PROJECT);
       } else if (daw_audio_is_audio(de->d_name)) {
         add(b, de->d_name, DAW_BROWSER_AUDIO);

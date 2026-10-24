@@ -178,6 +178,30 @@ or offline, and a command line:
   beside the project. From the browser (Enter on a `.dawproject`: a new
   folder under ~/Music/ctui-daw, opened) or `ctui-daw import`; every
   other command takes one as SONG too.
+- **FL Studio import** (fl1; `src/import/flp.c`, `flp_build.c`,
+  `flp_file.c`; ctui-wm's notes/flp.md): an .flp, or FL's zipped
+  package of one with its samples, read straight from its events --
+  FL 25.2's three-byte event 172 and FL 26.1's 88-byte playlist items
+  included -- into a project. The tempo and signature (and the
+  playlist's signature changes), markers, a track per channel of the
+  channel rack: the patterns placed on the first arrangement's playlist
+  split into a MIDI clip per channel (windowed by an item's start
+  offset; a layer's notes on each of its channels), an audio clip
+  channel's clips on an audio track (from their offset in the sample,
+  fades, gain; a stretched one a warped clip, its speed FL's), the
+  instruments: a sampler channel's sample on the sampler (one shot, as
+  FL plays it, unless it loops or its volume envelope is on; its root
+  key), a VST3 a placeholder holding its FL state as a .vstpreset --
+  played when it's installed here (Serum 2 comes back with its patch)
+  --, a VST2 or one of FL's own a placeholder keeping its state. The
+  samples found by their file name in the zip, else beside the .flp.
+  What doesn't come across yet -- the mixer, automation, muted playlist
+  clips, the other arrangements, slides and per-note pan / fine pitch /
+  mod X Y, an audio clip's pitch and reverse, a stretch that keeps pitch
+  (played re-pitched) -- is a line of import.txt. The same ways in as a
+  `.dawproject`'s (the browser's Enter on an .flp or a zip holding one,
+  `ctui-daw import`, SONG); `tools/flp_census.py` counts what a folder
+  of projects holds (`--check`: the import under ASan on each).
 - **The piano roll** (`src/ui/roll.c`, `src/ui/screen/roll_view.c`): a
   clip's notes under the Arrangement in place of the devices (Enter or a
   double click on the clip; shift+Tab switches, as Ableton's detail
@@ -532,7 +556,7 @@ ctui-daw [SONG] [--driver pipewire|null] [--quantum N]   # the screen
 ctui-daw render SONG OUT.wav [--tail-ms N] [--float] [--threads N]
 ctui-daw tree SONG               # the tracks, chains and plan
 ctui-daw save SONG FOLDER        # as a project (a .utrk converted)
-ctui-daw import FILE.dawproject FOLDER   # the same, its report as import.txt
+ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER   # the same, its report as import.txt
 ctui-daw play SONG [--driver pipewire|null] [--quantum N]
                    [--loop BAR-BAR] [--metronome] [--seconds S]
                    [--threads N] [--stats]
@@ -560,8 +584,8 @@ project was left on, at its quantum, is where it starts next time
 `play --threads N` keeps N all along; `--stats` prints the cycles'
 processing times when it ends.
 
-SONG is a project's folder (or its project.json), a `.dawproject` or a
-`.utrk`.
+SONG is a project's folder (or its project.json), a `.dawproject`, an
+FL Studio project (`.flp`, or FL's zipped package) or a `.utrk`.
 
 The screen has two parts with the keys: the Arrangement -- or the
 Mixer in its place, Tab between them (Ableton's) -- (Esc, or a click
@@ -833,7 +857,10 @@ src/import/   files in and out: project.c (the project folder),
               whole), dawproject_tracks.c (devices, tracks),
               dawproject_clips.c (clips), dawproject_internal.h,
               dawproject_file.c (its zip's files),
-              zip.c (a zip read: zip64, stored / deflated)
+              zip.c (a zip read: zip64, stored / deflated); flp.c (an
+              FL Studio project's events into a document), flp_build.c
+              (the document into a project), flp_file.c (its zip's or
+              folder's files), flp_internal.h
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis
               in a WAVE), wav.c (libsndfile's writer); drivers:
@@ -903,7 +930,8 @@ tools/        genproj.c (made-up real-sized projects), dawbench.c (a
               lsan.supp, run_tests.sh (the suites side by side),
               lint.py + lint-baseline.txt (make lint), coverage.py,
               fuzz.py + fuzz/ (libFuzzer on the SFZ parser, the
-              .dawproject import and the .vstpreset reader; seeds/)
+              .dawproject and FL Studio imports and the .vstpreset
+              reader; seeds/), flp_census.py (what FL projects hold)
 vendor/       ctui, c-µdsp, vst3_c_api (Steinberg's, v3.8.1: BSD-3
               style) (submodules); minimp3 (CC0, via ctui-mus)
 ```

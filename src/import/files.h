@@ -32,4 +32,11 @@ int daw_file_copy(const char *src, const char *dst, char *err, size_t errlen);
 /* whether two files hold the same bytes */
 int daw_file_same(const char *a, const char *b);
 
+/* $XDG_CACHE_HOME/ctui-daw/KIND/NAME-HASH (else ~/.cache/...): where an
+ * importer extracts path's files, NAME its file name less ext, HASH of
+ * its path, size and time (the same file's again: the same folder); 0
+ * when it doesn't fit or path can't be stat'ed */
+int daw_file_work_dir(const char *path, const char *kind, const char *ext,
+                      char *buf, size_t cap);
+
 #endif

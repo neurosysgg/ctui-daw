@@ -799,7 +799,7 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     load_preset(s, path);
     return;
   }
-  if (daw_dawproject_is(path)) {
+  if (daw_dawproject_is(path) || daw_flp_is(path)) {
     daw_screen_import(s, path);
     return;
   }

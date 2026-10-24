@@ -165,13 +165,15 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   return 1;
 }
 
-/* a .dawproject imported behind (u1f): converted, saved into a folder
+/* a .dawproject or an FL Studio project imported behind (u1f, fl1):
+ * converted, saved into a folder
  * of its own and loaded on the loader's thread -- the song playing on
  * meanwhile -- then swapped in; Esc cancels it */
 typedef struct {
   DAW_JOB job;
   char path[4096], work[4096], cache[4096];
   uint32_t rate;
+  int flp; /* an FL Studio project's (flp.h), else a .dawproject's */
   char name[256], dir[4096];
   DAW_PROJECT *p; /* the one loaded */
   size_t lines;   /* what didn't come across */
@@ -203,8 +205,10 @@ static void import_run(DAW_JOB *j) {
   IMPORT_JOB *m = (IMPORT_JOB *)j;
   char err[512], *report = NULL;
   DAW_PROJECT *p =
-      daw_dawproject_import(m->path, m->rate, m->work, m->cache,
-                            DAW_SAMPLE_HEAD, &report, err, sizeof err);
+      m->flp ? daw_flp_import(m->path, m->rate, m->work, m->cache,
+                              DAW_SAMPLE_HEAD, &report, err, sizeof err)
+             : daw_dawproject_import(m->path, m->rate, m->work, m->cache,
+                                     DAW_SAMPLE_HEAD, &report, err, sizeof err);
   if (!p) {
     snprintf(m->err, sizeof m->err, "Not imported: %.600s", err);
     return;
@@ -217,8 +221,9 @@ static void import_run(DAW_JOB *j) {
   /* a new folder named after the file, numbered past those there */
   const char *base = strrchr(m->path, '/');
   base = base ? base + 1 : m->path;
+  const char *dot = strrchr(base, '.');
   snprintf(m->name, sizeof m->name, "%.*s",
-           (int)(strlen(base) - strlen(".dawproject")), base);
+           (int)(dot && dot != base ? dot - base : (int)strlen(base)), base);
   struct stat st;
   for (int n = 1;; n++) {
     char typed[300];
@@ -292,7 +297,9 @@ void daw_screen_import(SCREEN *s, const char *path) {
     snprintf(s->msg, sizeof s->msg, "Out of memory.");
     return;
   }
-  if (!daw_dawproject_work_dir(path, m->work, sizeof m->work) ||
+  m->flp = !daw_dawproject_is(path);
+  if (!(m->flp ? daw_flp_work_dir(path, m->work, sizeof m->work)
+               : daw_dawproject_work_dir(path, m->work, sizeof m->work)) ||
       !daw_clip_cache_dir(m->cache, sizeof m->cache)) {
     free(m);
     snprintf(s->msg, sizeof s->msg, "No cache folder to import into.");

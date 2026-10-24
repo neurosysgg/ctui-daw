@@ -8,9 +8,9 @@
 #include "fx/eq.h"
 #include "fx/fdn.h"
 #include "fx/line.h"
+#include "fx/shape.h"
 #include "synth/osc.h"
 #include "synth/pitch.h"
-#include "fx/shape.h"
 
 #include "fx.h"
 
@@ -33,6 +33,9 @@ static const double DIV_BEATS[] = {0.125, 1.0 / 6, 0.25, 0.375, 1.0 / 3, 0.5,
 #define DLY_MAX_S 4
 /* a moving time's glide, ms (the pole's time constant) */
 #define DLY_GLIDE_MS 60
+/* frames a chunk at most: its reads, the band and the pushes each at
+ * once */
+#define DLY_CHUNK 256
 
 enum { G_TIME, G_FEEDBACK, G_DLY_OUT };
 static const char *const DLY_GROUPS[] = {"Time", "Feedback", "Out"};
@@ -63,6 +66,9 @@ typedef struct {
   UDSP_SMOOTH fb, mix;   /* fractions */
   UDSP_EQ_BAND lo, hi;   /* the feedback's band */
   UDSP_LINE line[2];
+  /* a chunk's times, reads (then the band's, interleaved) and pushes */
+  float dt[2][DLY_CHUNK], y[2][DLY_CHUNK], yb[2 * DLY_CHUNK],
+      push[2][DLY_CHUNK];
   float mem[]; /* the lines' */
 } DLY;
 
@@ -142,32 +148,67 @@ static void dly_set(void *st, uint32_t i, float x) {
   }
 }
 
+/* A chunk at a time: the times first (their glide doesn't hear the
+ * line), the chunk as long as they're all longer than it -- then nothing
+ * it reads is among its own pushes -- the reads, the band and the pushes
+ * each at once. The same operations in the same order as a frame at a
+ * time, so the same bits. */
 static void dly_render(void *st, float *io, uint32_t frames) {
   DLY *d = st;
   const int filter = d->p[DLY_FILTER] >= 0.5f;
   const int pp = d->p[DLY_PINGPONG] >= 0.5f;
-  for (uint32_t i = 0; i < frames; i++) {
-    float y[2];
+  while (frames) {
+    const uint32_t want = frames < DLY_CHUNK ? frames : DLY_CHUNK;
     for (int c = 0; c < 2; c++) {
-      d->d[c] += (d->target[c] - d->d[c]) * d->glide;
-      y[c] = udsp_line_read(&d->line[c], d->d[c]);
+      float t = d->d[c];
+      for (uint32_t i = 0; i < want; i++) {
+        t += (d->target[c] - t) * d->glide;
+        d->dt[c][i] = t;
+      }
+    }
+    /* the longest start whose times are all longer than it (>= k + 1);
+     * the times are >= 2, so a frame always fits */
+    uint32_t k = 1;
+    float lo = d->dt[0][0] < d->dt[1][0] ? d->dt[0][0] : d->dt[1][0];
+    while (k < want) {
+      const float a = d->dt[0][k] < d->dt[1][k] ? d->dt[0][k] : d->dt[1][k];
+      lo = a < lo ? a : lo;
+      if (lo < (float)k + 2.0f) {
+        break;
+      }
+      k++;
+    }
+    for (int c = 0; c < 2; c++) {
+      d->d[c] = d->dt[c][k - 1];
+      udsp_line_reads(&d->line[c], d->dt[c], d->y[c], k);
+    }
+    for (uint32_t i = 0; i < k; i++) {
+      d->yb[2 * i] = d->y[0][i];
+      d->yb[2 * i + 1] = d->y[1][i];
     }
     if (filter) {
-      udsp_eq_stereo(&d->lo, y, 1);
-      udsp_eq_stereo(&d->hi, y, 1);
+      UDSP_EQ_BAND *const band[2] = {&d->lo, &d->hi};
+      udsp_eq_chain(band, 2, d->yb, k);
     }
-    const float fb = udsp_smooth_next(&d->fb), m = udsp_smooth_next(&d->mix);
-    const float l = io[2 * i], r = io[2 * i + 1];
-    if (pp) {
-      /* the input into the left, each side's repeats into the other */
-      udsp_line_push(&d->line[0], 0.5f * (l + r) + fb * y[1]);
-      udsp_line_push(&d->line[1], fb * y[0]);
-    } else {
-      udsp_line_push(&d->line[0], l + fb * y[0]);
-      udsp_line_push(&d->line[1], r + fb * y[1]);
+    for (uint32_t i = 0; i < k; i++) {
+      const float fb = udsp_smooth_next(&d->fb), m = udsp_smooth_next(&d->mix);
+      const float l = io[2 * i], r = io[2 * i + 1];
+      const float y0 = d->yb[2 * i], y1 = d->yb[2 * i + 1];
+      if (pp) {
+        /* the input into the left, each side's repeats into the other */
+        d->push[0][i] = 0.5f * (l + r) + fb * y1;
+        d->push[1][i] = fb * y0;
+      } else {
+        d->push[0][i] = l + fb * y0;
+        d->push[1][i] = r + fb * y1;
+      }
+      io[2 * i] = l * (1.0f - m) + y0 * m;
+      io[2 * i + 1] = r * (1.0f - m) + y1 * m;
     }
-    io[2 * i] = l * (1.0f - m) + y[0] * m;
-    io[2 * i + 1] = r * (1.0f - m) + y[1] * m;
+    udsp_line_write(&d->line[0], d->push[0], k);
+    udsp_line_write(&d->line[1], d->push[1], k);
+    io += 2 * k;
+    frames -= k;
   }
 }
 
@@ -740,8 +781,8 @@ static void dis_process(void *st, const DAW_PROCESS *p) {
  * at most, the lowest stage's the longest; twice that for its ring */
 static uint32_t dis_tail(const void *st) {
   const DIS *d = st;
-  const float lo = 1000.0f * (float)udsp_exp2(d->oct.target -
-                                              0.5f * d->spread.target);
+  const float lo =
+      1000.0f * (float)udsp_exp2(d->oct.target - 0.5f * d->spread.target);
   const double s = 2.0 * d->amount.target * 2.0 * d->pinch.target /
                    (3.141592653589793 * (lo < 10.0f ? 10.0f : lo));
   return (uint32_t)(s * d->rate) + 1;

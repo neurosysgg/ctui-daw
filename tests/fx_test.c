@@ -586,6 +586,38 @@ static void test_time_blocks(void) {
                   (unsigned long long)h[0]);
 }
 
+/* the delay shorter than its chunks (1 ms, 48 frames, gliding to 4 and
+ * back), ping-pong, the band on and moving: a chunk shortened to the
+ * shortest time, the bits of a frame at a time (the hash: before chunks,
+ * session 263) */
+#define SHORT_DELAY_HASH 0xbe620ea089fecd51ull
+
+static void test_delay_short(void) {
+  const DAW_DEVICE_TYPE *t = &daw_delay_type;
+  const CHANGE ch[] = {{3000, DLY_MS_L, 4},
+                       {5000, DLY_FREQ, 4000},
+                       {9000, DLY_MS_L, 1},
+                       {9500, DLY_PINGPONG, 0},
+                       {12000, DLY_MS_R, 1.5f}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    noise(g_x, LEN, 5);
+    void *st =
+        inst(t, (const float[]){DLY_SYNC, 0, DLY_MS_L, 1, DLY_MS_R, 2, DLY_LINK,
+                                0, DLY_PINGPONG, 1, DLY_FEEDBACK, 80,
+                                DLY_FILTER, 1, DLY_MIX, 70, -1});
+    run(t, st, g_x, LEN, ch, 5, blocks[k]);
+    drop(t, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "shorter than a chunk, gliding: blocks of 1024, 333 and 7 "
+                  "the same bits");
+  DAW_TEST_ASSERT(h[0] == SHORT_DELAY_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 /* --- daw.disperser, daw.multiband (d10b, d10c) ------------------------ */
 
 #define BANDS_RENDER_HASH 0x6084cb10b0b3f67aull
@@ -631,11 +663,16 @@ static void test_disperser(void) {
 /* a band set to pull a steady level: above -20 at 4:1, below -40 at 4:1 */
 static double mb_gain(int band, double hz, float amp) {
   const DAW_DEVICE_TYPE *t = &daw_multiband_type;
-  const float set[] = {(float)daw_mb_param(band, MB_ABOVE), -20,
-                       (float)daw_mb_param(band, MB_ABOVE_RATIO), 4,
-                       (float)daw_mb_param(band, MB_BELOW), -40,
-                       (float)daw_mb_param(band, MB_BELOW_RATIO), 4,
-                       MB_DETECTOR, 1,
+  const float set[] = {(float)daw_mb_param(band, MB_ABOVE),
+                       -20,
+                       (float)daw_mb_param(band, MB_ABOVE_RATIO),
+                       4,
+                       (float)daw_mb_param(band, MB_BELOW),
+                       -40,
+                       (float)daw_mb_param(band, MB_BELOW_RATIO),
+                       4,
+                       MB_DETECTOR,
+                       1,
                        -1};
   void *st = inst(t, set);
   sine(g_x, LEN, hz, amp);
@@ -670,9 +707,13 @@ static void test_multiband(void) {
                   "set, the middle %.2f",
                   down, up, other);
   /* amount 0: no effect whatever the ratios */
-  const float none[] = {(float)daw_mb_param(1, MB_ABOVE), -40,
-                        (float)daw_mb_param(1, MB_ABOVE_RATIO), 100,
-                        MB_AMOUNT, 0, -1};
+  const float none[] = {(float)daw_mb_param(1, MB_ABOVE),
+                        -40,
+                        (float)daw_mb_param(1, MB_ABOVE_RATIO),
+                        100,
+                        MB_AMOUNT,
+                        0,
+                        -1};
   void *st = inst(&daw_multiband_type, none);
   sine(g_x, LEN, 600.0, 0.25f);
   run(&daw_multiband_type, st, g_x, LEN, NULL, 0, 512);
@@ -685,7 +726,8 @@ static void test_bands_blocks(void) {
   const DAW_DEVICE_TYPE *ts[2] = {&daw_disperser_type, &daw_multiband_type};
   const CHANGE ch[2][3] = {
       {{2000, DIS_FREQ, 300}, {9000, DIS_AMOUNT, 90}, {15000, DIS_SPREAD, 3}},
-      {{3000, MB_LOW_SPLIT, 300}, {8000, MB_BAND0 + MB_BAND_N + MB_ABOVE, -30},
+      {{3000, MB_LOW_SPLIT, 300},
+       {8000, MB_BAND0 + MB_BAND_N + MB_ABOVE, -30},
        {16000, MB_BAND0 + 2 * MB_BAND_N + MB_OUT, 6}}};
   uint64_t h[3];
   const uint32_t blocks[3] = {1024, 333, 7};
@@ -716,6 +758,7 @@ int main(void) {
   test_lookahead();
   test_dyn_blocks();
   test_delay();
+  test_delay_short();
   test_chorus_and_saturator();
   test_reverb();
   test_time_blocks();

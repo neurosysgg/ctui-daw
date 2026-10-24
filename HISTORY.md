@@ -29,6 +29,19 @@ projects' 32 stages under gcc -v3 have no remainder -- and keeps the
 render hashes in gcc -v3, SSE2 and clang (which match gcc's). Suites
 on v3, SAN, TSAN, SSE2 and clang against ../c-µdsp.
 
+Then item 3's delay (6.8 % of dubstep, not looked at before): a frame at
+a time it called udsp_eq_stereo twice for one frame and read each line
+once. Now a chunk (256 frames at most) at a time: the times first
+(their glide doesn't hear the line), the chunk cut to the longest start
+whose times are all longer than it (nothing it reads is among its own
+pushes), then both lines' reads at once (udsp_line_reads, the chorus's),
+the band as one udsp_eq_chain, the pushes written at once. The same
+bits: fx_test's new short case (1 ms gliding to 4 and back -- chunks of
+under 48 frames --, ping-pong, the band moving) pinned to the frame at
+a time's hash, blocks of 1024, 333 and 7; the render hashes in gcc -v3,
+SSE2 and clang. Dubstep, PROFILE=1: the delay 69.5 -> 39.7 ms, the
+project 10.7 -> 10.4 % of a core.
+
 ## Session 53 (2026-10-23) [ctui-wm 258]: the synth, Multiband, the chorus
 
 s7's next leads (ctui-wm's notes/self-improving.md "s7, the next

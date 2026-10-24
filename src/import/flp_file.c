@@ -31,6 +31,10 @@ typedef struct {
   const char *work, *cache;
   char folder[4096]; /* the file's own */
   uint64_t head;
+  /* the states kept so far, by name: a name given again gets a number
+   * (two snap-ins of one kind, two plugins of one name) */
+  char **kept;
+  size_t n_kept;
 } FILES;
 
 static int has_ext(const char *path, const char *ext) {
@@ -165,12 +169,42 @@ static DAW_SAMPLE *impulse(void *user, DAW_PROJECT *p, const char *path,
   return daw_sample_load_ir(p, full, err, errlen);
 }
 
+/* whether f kept a state called name already */
+static int kept(const FILES *f, const char *name) {
+  for (size_t i = 0; i < f->n_kept; i++) {
+    if (strcmp(f->kept[i], name) == 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* name, or the first of "stem 2.ext", "stem 3.ext", ... not kept yet,
+ * into out */
+static void unique(const FILES *f, const char *name, char *out, size_t cap) {
+  snprintf(out, cap, "%s", name);
+  const char *dot = strrchr(name, '.');
+  const int stem = dot && dot != name ? (int)(dot - name) : (int)strlen(name);
+  for (unsigned k = 2; kept(f, out) && k < 100000; k++) {
+    snprintf(out, cap, "%.*s %u%s", stem, name, k, name + stem);
+  }
+}
+
 static char *state(void *user, const char *name, const void *data, size_t len) {
   FILES *f = user;
-  char dir[4200], path[8400], err[256];
+  char dir[4200], path[8400], err[256], file[600];
+  unique(f, name, file, sizeof file);
+  char *own = strdup(file);
+  char **more = own ? realloc(f->kept, (f->n_kept + 1) * sizeof *more) : NULL;
+  if (!more) {
+    free(own);
+    return NULL;
+  }
+  f->kept = more;
+  f->kept[f->n_kept++] = own;
   snprintf(dir, sizeof dir, "%s/states", f->work);
   if (!daw_file_mkdirs(dir) ||
-      snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path ||
+      snprintf(path, sizeof path, "%s/%s", dir, file) >= (int)sizeof path ||
       !daw_file_write(path, data, len, err, sizeof err)) {
     return NULL;
   }
@@ -213,6 +247,10 @@ DAW_PROJECT *daw_flp_import(const char *path, uint32_t rate, const char *work,
     p = daw_flp_parse(data, n, rate, &files, report, err, errlen);
   }
   free(data);
+  for (size_t i = 0; i < f.n_kept; i++) {
+    free(f.kept[i]);
+  }
+  free(f.kept);
   if (f.zipped) {
     daw_zip_close(&f.zip);
   }

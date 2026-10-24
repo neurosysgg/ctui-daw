@@ -227,8 +227,15 @@ or offline, and a command line:
   Convolver made ours (the disperser; the limiter with Utilities for its
   gains; the saturator; the convolver on the impulse from the user's
   Kilohearts folder -- Impulses/User/Kilohearts, by its factory path --
-  or the sample its state carries), a module that's off bypassed; the
-  rest placeholders, reported. mda Overdrive (a VST2, its parameters as
+  or the sample its state carries), Gain a Utility, a module that's off
+  bypassed; Multipass and Snap Heap as racks of ours (v4a: a Multipass'
+  five bands a rack split at its frequencies, its lane 6 before them and
+  7 after; a Snap Heap's lanes in series, those its routing links side by
+  side; a lane's gain / pan its chain's, its mix a Dry / Wet rack, its
+  container's master and a nested one's proxy the same round it), a
+  snap-in we've no device for a placeholder inside (its model kept as a
+  .json); the rest placeholders, reported. States kept twice under one
+  name are numbered ("Kilohearts Dynamics 2.json"). mda Overdrive (a VST2, its parameters as
   FL's wrapper keeps them) as the saturator on its root curve, mda's
   drive its dry/wet, an output past +12 dB in a Utility after it.
   The samples found by their file

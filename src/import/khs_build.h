@@ -21,9 +21,34 @@
  *   its trims the start and end, size the stretch, the pre-delay, fades
  *   (shares of the trimmed impulse) the attack and the fade out,
  *   reverse, feedback (baked into the response: daw.convolver's), tone
- *   (its tilt, in that loop too; -1..1 as -100..100 %), mix. An impulse not
- * there: nothing made, the file named in the report (the user's call: no
- * stand-in impulse).
+ *   (its tilt, in that loop too; -1..1 as -100..100 %), mix. An impulse
+ *   not there: nothing made, the file named in the report (the user's
+ *   call: no stand-in impulse);
+ * - Gain -> daw.utility at its gain.
+ *
+ * The containers (v4a) as racks, one device each: an outer effect rack
+ * whose chain holds the container -- at its master's gain, beside an
+ * empty Dry chain while its mix is under 1 --, its snap-ins through the
+ * makers above, a container nested made the same way inside its proxy's
+ * gain and mix (another rack round it, the same way), a snap-in we've no
+ * device for a placeholder (daw.missing: a "kilohearts" plugin by its
+ * type id, its model kept as a .json file), the rest real (the user's
+ * call):
+ *
+ * - Multipass: lanes 1-5 its bands -- a rack split into them at its four
+ *   split frequencies --, lane 6 before them and lane 7 after (what its
+ *   "Input Gain" macros say: up in 6, down in 7);
+ * - Snap Heap (micropass): its lanes in series, routing_k linking lane k
+ *   with k + 1 into a rack of chains side by side, summed (Kilohearts'
+ *   manual).
+ *
+ * A lane as a rack's chain: its gain and pan the chain's, its mix through
+ * a Dry / Wet rack inside, off muting it, solo soloing it, mute
+ * bypassing its snap-ins and its mixing (the manual: the audio passes
+ * through). A lane in series: the same round it in a rack where it isn't
+ * at unity, its devices straight in where it is; off there, reported and
+ * passed through (the manual says nothing passes -- a lane left off in
+ * series would silence the rest). Their macros and modulators are v4b.
  *
  * A module off (its defaults' enabled) is made bypassed. */
 
@@ -51,6 +76,10 @@ typedef struct {
                          int factory, char *err, size_t errlen);
   char *(*keep)(void *files, const char *name, const void *data, size_t len);
   void *files;
+  /* a container's: its snap-ins made ours and left placeholders (nested
+   * ones' counted), how deep it is, and what made says of it */
+  int ours, placeholders, depth;
+  char said[128];
 } DAW_KHS_BUILD;
 
 /* model as ours at the end of ch: the one device added (a rack holding

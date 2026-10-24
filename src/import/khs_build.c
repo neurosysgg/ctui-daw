@@ -2,6 +2,7 @@
 
 #include "engine/device.h"
 #include "khs.h"
+#include "json/buf.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -286,16 +287,292 @@ static DAW_DEVICE *convolver(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   return d;
 }
 
+static DAW_DEVICE *gain(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
+  DAW_DEVICE *u = utility(b, ch, db(daw_khs_num(m, "gain", 1)));
+  b->made = "our Utility";
+  return u;
+}
+
+/* --- the containers (v4a) -------------------------------------------------
+ */
+
+/* the lanes a container has at most (Kilohearts' 7), a Multipass' bands
+ * among them, and how deep containers nest before the rest is left
+ * placeholders (the user's projects: 3; ctui's JSON reads about 9) */
+#define LANES 7
+#define BANDS 5
+#define DEPTH 6
+
+/* where devices mixed at mix with what came in, at gain and pan, go: ch
+ * itself at unity (unless forced), else a rack's chain named name (gain
+ * * mix) beside an empty Dry one (gain * (1 - mix)) while mix is under 1
+ * -- *wrap the rack; NULL out of memory */
+static DAW_CHAIN *mixed(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const char *name,
+                        double mix, double g, double pan, int force,
+                        DAW_DEVICE **wrap) {
+  *wrap = NULL;
+  mix = clamp(mix, 0, 1);
+  g = g > 0 ? g : 0;
+  pan = clamp(pan, -1, 1);
+  if (!force && mix == 1 && g == 1 && pan == 0) {
+    return ch;
+  }
+  DAW_DEVICE *r = add(b, ch, DAW_EFFECT_RACK);
+  DAW_CHAIN *w = r ? daw_rack_add_chain(r, name) : NULL;
+  DAW_CHAIN *d = w && mix < 1 ? daw_rack_add_chain(r, "Dry") : w;
+  if (!d) {
+    b->failed = 1;
+    return NULL;
+  }
+  w->mixer.volume = (float)(g * mix);
+  w->mixer.pan = (float)pan;
+  if (d != w) {
+    d->mixer.volume = (float)(g * (1 - mix));
+    d->mixer.pan = (float)pan;
+  }
+  *wrap = r;
+  return w;
+}
+
+/* a snap-in we've no device for (or whose couldn't be made): a
+ * placeholder, its model kept as a file */
+static DAW_DEVICE *placeholder(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                               const CTUI_JSON *m, const char *type_id) {
+  const char *type = daw_khs_str(m, "$type", "");
+  const DAW_KHS_MODULE *mod = daw_khs_module(type);
+  const char *name = mod ? mod->name : type[0] ? type : "an unknown snap-in";
+  const char *a = strchr("AEIOU", name[0]) && name[0] ? "an" : "a";
+  if (daw_khs_buildable(type)) {
+    report(b, "%s %s inside: a placeholder", a, name);
+  } else {
+    report(b, "%s %s inside: none of our devices for it yet, a placeholder", a,
+           name);
+  }
+  DAW_PLUGIN *pl = b->p ? daw_plugin_add(b->p, "kilohearts", name, "Kilohearts",
+                                         type_id ? type_id : type)
+                        : NULL;
+  DAW_DEVICE *d = pl ? add(b, ch, "daw.missing") : NULL;
+  if (!d) {
+    b->failed = 1;
+    return NULL;
+  }
+  d->data = pl;
+  if (b->keep && m) {
+    CTUI_BUF buf = {0};
+    ctui_json_write(&buf, m);
+    char file[200];
+    snprintf(file, sizeof file, "Kilohearts %s.json", name);
+    pl->state = buf.s ? b->keep(b->files, file, buf.s, buf.len) : NULL;
+    free(buf.s);
+  }
+  b->placeholders++;
+  return d;
+}
+
+/* lane's snap-in i at the end of ch -- a container nested inside its
+ * proxy's mix and gain --, bypassed with bypass; NULL none */
+static DAW_DEVICE *snapin(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                          const CTUI_JSON *lane, size_t i, int bypass) {
+  const CTUI_JSON *proxy, *m = daw_khs_snapin(lane, i, &proxy);
+  const char *type_id =
+      daw_khs_str(daw_khs_snapin_entry(lane, i), "type_id", NULL);
+  if (!m) {
+    report(b, "a snap-in unreadable: left out");
+    return NULL;
+  }
+  DAW_DEVICE *wrap = NULL;
+  DAW_CHAIN *c = proxy ? mixed(b, ch, "Snap-in", daw_khs_num(proxy, "mix", 1),
+                               daw_khs_num(proxy, "gain", 1), 0, 0, &wrap)
+                       : ch;
+  if (!c) {
+    return NULL;
+  }
+  const DAW_KHS_MODULE *mod = daw_khs_module(daw_khs_str(m, "$type", ""));
+  const int box = mod && mod->kind == DAW_KHS_CONTAINER;
+  DAW_DEVICE *d = NULL;
+  if (mod && mod->kind != DAW_KHS_INSTRUMENT && (!box || b->depth < DEPTH)) {
+    b->depth++;
+    d = daw_khs_build(b, c, m);
+    b->depth--;
+  } else if (box) {
+    report(b, "containers nested past %d deep: the rest placeholders", DEPTH);
+  }
+  if (d) {
+    b->ours += !box;
+  } else if (!b->failed) {
+    d = placeholder(b, c, m, type_id);
+  }
+  if (d && bypass) {
+    d->bypass = 1;
+  }
+  return wrap ? wrap : d;
+}
+
+static void snapins(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *lane,
+                    int bypass) {
+  for (size_t i = 0; i < daw_khs_snapins(lane) && !b->failed; i++) {
+    snapin(b, ch, lane, i, bypass);
+  }
+}
+
+/* lane into c, a rack's chain: its gain and pan c's, its mix through a
+ * Dry / Wet rack in it; off muting c, solo soloing it; muted, its
+ * snap-ins bypassed and its mixing too */
+static void lane_chain(DAW_KHS_BUILD *b, DAW_CHAIN *c, const CTUI_JSON *lane) {
+  const int mute = daw_khs_bool(lane, "mute", 0);
+  c->mixer.mute = !daw_khs_bool(lane, "enabled", 1);
+  c->mixer.solo = daw_khs_bool(lane, "solo", 0);
+  DAW_CHAIN *in = c;
+  if (!mute) {
+    const double g = daw_khs_num(lane, "gain", 1);
+    c->mixer.volume = (float)(g > 0 ? g : 0);
+    c->mixer.pan = (float)clamp(daw_khs_num(lane, "pan", 0), -1, 1);
+    DAW_DEVICE *wrap;
+    in = mixed(b, c, "Wet", daw_khs_num(lane, "mix", 1), 1, 0, 0, &wrap);
+  }
+  if (in) {
+    snapins(b, in, lane, mute);
+  }
+}
+
+/* lane in series at the end of ch: round a rack where it isn't at unity */
+static void lane_serial(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                        const CTUI_JSON *lane) {
+  const int off = !daw_khs_bool(lane, "enabled", 1);
+  if (off && daw_khs_snapins(lane)) {
+    report(b, "a lane off in series: passed through");
+  }
+  if (daw_khs_bool(lane, "solo", 0)) {
+    report(b, "a lane soloed in series: heard as the rest");
+  }
+  if (off || daw_khs_bool(lane, "mute", 0)) {
+    snapins(b, ch, lane, 1);
+    return;
+  }
+  DAW_DEVICE *wrap;
+  DAW_CHAIN *in = mixed(b, ch, "Lane", daw_khs_num(lane, "mix", 1),
+                        daw_khs_num(lane, "gain", 1),
+                        daw_khs_num(lane, "pan", 0), 0, &wrap);
+  if (in) {
+    snapins(b, in, lane, 0);
+  }
+}
+
+/* a container's outer rack (*rack) at the end of ch: the chain its lanes
+ * go into, at its master's gain and mix; NULL out of memory */
+static DAW_CHAIN *outer(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m,
+                        const char *name, DAW_DEVICE **rack) {
+  const CTUI_JSON *master = ctui_json_get(m, "master");
+  size_t n = daw_khs_lanes(m);
+  if (n > LANES) {
+    report(b, "%zu lanes: those past %d left out", n, LANES);
+  }
+  return mixed(b, ch, name, daw_khs_num(master, "mix", 1),
+               daw_khs_num(master, "gain", 1), 0, 1, rack);
+}
+
+static void said(DAW_KHS_BUILD *b, const char *what, int ours0, int held0) {
+  const int ours = b->ours - ours0, held = b->placeholders - held0;
+  snprintf(b->said, sizeof b->said, "our rack, %s: %d snap-in%s ours%s", what,
+           ours, ours == 1 ? "" : "s",
+           held ? held == 1 ? ", 1 placeholder" : ", placeholders" : "");
+  if (held > 1) {
+    snprintf(b->said + strlen(b->said), sizeof b->said - strlen(b->said),
+             " (%d)", held);
+  }
+  b->made = b->said;
+}
+
+static DAW_DEVICE *multipass(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                             const CTUI_JSON *m) {
+  const int ours0 = b->ours, held0 = b->placeholders;
+  DAW_DEVICE *rack;
+  DAW_CHAIN *c = outer(b, ch, m, "Multipass", &rack);
+  const size_t n = daw_khs_lanes(m);
+  if (!c) {
+    return NULL;
+  }
+  if (n > BANDS) {
+    lane_serial(b, c, daw_khs_lane(m, BANDS));
+  }
+  DAW_DEVICE *bands = add(b, c, DAW_EFFECT_RACK);
+  if (!bands) {
+    return NULL;
+  }
+  bands->split = DAW_RACK_BANDS;
+  double lo = 20;
+  for (int k = 0; k < BANDS - 1; k++) {
+    char key[32];
+    snprintf(key, sizeof key, "split_%d_frequency", k + 1);
+    /* each above the one before: ours split in order */
+    lo = clamp(daw_khs_num(m, key, lo), lo, 20000);
+    bands->params[DAW_RACK_SPLIT(k)] = (float)lo;
+  }
+  for (size_t k = 0; k < n && k < BANDS && !b->failed; k++) {
+    char name[16];
+    snprintf(name, sizeof name, "Band %zu", k + 1);
+    DAW_CHAIN *band = daw_rack_add_chain(bands, name);
+    if (!band) {
+      b->failed = 1;
+      return NULL;
+    }
+    lane_chain(b, band, daw_khs_lane(m, k));
+  }
+  if (n > BANDS + 1) {
+    lane_serial(b, c, daw_khs_lane(m, BANDS + 1));
+  }
+  said(b, "its bands", ours0, held0);
+  return b->failed ? NULL : rack;
+}
+
+static DAW_DEVICE *snap_heap(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                             const CTUI_JSON *m) {
+  const int ours0 = b->ours, held0 = b->placeholders;
+  DAW_DEVICE *rack;
+  DAW_CHAIN *c = outer(b, ch, m, "Snap Heap", &rack);
+  size_t n = daw_khs_lanes(m);
+  n = n < LANES ? n : LANES;
+  for (size_t l = 0; c && l < n && !b->failed;) {
+    /* routing_k links lane k (1-based) with lane k + 1 */
+    size_t g = l;
+    for (;;) {
+      char key[16];
+      snprintf(key, sizeof key, "routing_%zu", g + 1);
+      if (g + 1 >= n || !daw_khs_bool(m, key, 0)) {
+        break;
+      }
+      g++;
+    }
+    if (g == l) {
+      lane_serial(b, c, daw_khs_lane(m, l));
+    } else {
+      DAW_DEVICE *par = add(b, c, DAW_EFFECT_RACK);
+      for (size_t k = l; par && k <= g && !b->failed; k++) {
+        char name[16];
+        snprintf(name, sizeof name, "Lane %zu", k + 1);
+        DAW_CHAIN *lane = daw_rack_add_chain(par, name);
+        if (!lane) {
+          b->failed = 1;
+          break;
+        }
+        lane_chain(b, lane, daw_khs_lane(m, k));
+      }
+    }
+    l = g + 1;
+  }
+  said(b, "its lanes", ours0, held0);
+  return c && !b->failed ? rack : NULL;
+}
+
 typedef struct {
   const char *type;
   DAW_DEVICE *(*make)(DAW_KHS_BUILD *, DAW_CHAIN *, const CTUI_JSON *);
 } MAKER;
 
 static const MAKER MAKERS[] = {
-    {"disperser", disperser},
-    {"limiter", limiter},
-    {"distortion", distortion},
-    {"convolver", convolver},
+    {"disperser", disperser}, {"limiter", limiter}, {"distortion", distortion},
+    {"convolver", convolver}, {"gain", gain},       {"multipass", multipass},
+    {"micropass", snap_heap},
 };
 
 static const MAKER *maker(const char *type) {

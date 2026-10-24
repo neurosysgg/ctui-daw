@@ -75,5 +75,8 @@ const CTUI_JSON *daw_khs_lane(const CTUI_JSON *model, size_t i);
 size_t daw_khs_snapins(const CTUI_JSON *lane);
 const CTUI_JSON *daw_khs_snapin(const CTUI_JSON *lane, size_t i,
                                 const CTUI_JSON **proxy);
+/* the i-th snap-in itself ({type_id, instance_id, state}), NULL past
+ * them */
+const CTUI_JSON *daw_khs_snapin_entry(const CTUI_JSON *lane, size_t i);
 
 #endif

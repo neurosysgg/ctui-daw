@@ -211,6 +211,11 @@ size_t daw_khs_snapins(const CTUI_JSON *lane) {
   return a ? (size_t)a->count : 0;
 }
 
+const CTUI_JSON *daw_khs_snapin_entry(const CTUI_JSON *lane, size_t i) {
+  const CTUI_JSON *a = snapins(lane);
+  return a && i < (size_t)a->count ? &a->items[i] : NULL;
+}
+
 /* a state's model, NULL none */
 static const CTUI_JSON *model_of(const CTUI_JSON *state) {
   const CTUI_JSON *m = ctui_json_get(state, "model");

@@ -337,6 +337,7 @@ static int near(double a, double b) { return fabs(a - b) < 1e-3; }
 /* json's model built at the end of a fresh track's chain: the device
  * made (NULL none), *made what was said; the track's chain in *ch */
 static DAW_PROJECT *proj;
+static char made_buf[160];
 static DAW_DEVICE *made_of(const char *json, DAW_CHAIN **ch,
                            const char **made) {
   daw_project_free(proj);
@@ -349,9 +350,10 @@ static DAW_DEVICE *made_of(const char *json, DAW_CHAIN **ch,
   if (!t || !daw_khs_parse(&k, json, err, sizeof err)) {
     return NULL;
   }
-  DAW_KHS_BUILD b = {.name = "Plug", .report = collect};
+  DAW_KHS_BUILD b = {.name = "Plug", .report = collect, .p = proj};
   DAW_DEVICE *d = daw_khs_build(&b, *ch, k.model);
-  *made = b.made ? b.made : "";
+  snprintf(made_buf, sizeof made_buf, "%s", b.made ? b.made : "");
+  *made = made_buf;
   daw_khs_free(&k);
   return b.failed ? NULL : d;
 }
@@ -645,11 +647,61 @@ static void test_convolver(void) {
   proj = NULL;
 }
 
+/* --- the containers (v4a) ------------------------------------------------ */
+
+/* a lane: gain, pan, mix, mute, enabled, its snap-ins (a JSON list's
+ * insides) */
+#define LANE(g, pan, mix, mute, on, ins)                                       \
+  "{\"gain\": \"" g "\", \"pan\": \"" pan "\", \"mix\": \"" mix                \
+  "\", \"mute\": \"" mute "\", \"solo\": \"false\", \"enabled\": \"" on        \
+  "\", \"snapins\": {\"snapins\": [" ins "]}}"
+#define PLAIN(ins) LANE("1", "0", "1", "false", "true", ins)
+#define SNAP(model) "{\"type_id\": \"kxxx\", \"state\": {\"model\": " model "}}"
+#define DISPERSER "{\"$type\": \"disperser\", \"order\": \"4\"}"
+#define GAIN(g) "{\"$type\": \"gain\", \"gain\": \"" g "\"}"
+#define DYNAMICS "{\"$type\": \"dynamics\", \"low_ratio\": \"6\"}"
+
+#define MULTIPASS                                                                                              \
+  "{\"model\": {\"$type\": \"multipass\", \"split_1_frequency\": "                                             \
+  "\"100\", \"split_2_frequency\": \"500\", \"split_3_frequency\": "                                           \
+  "\"2000\", \"split_4_frequency\": \"8000\", \"master\": {\"gain\": "                                         \
+  "\"1\", \"mix\": \"0.25\"}, \"lanes\": [" LANE("0.5", "0", "1", "false", "true", SNAP(DISPERSER)) ", " LANE( \
+      "1", "0", "1", "true", "true",                                                                           \
+      SNAP(                                                                                                    \
+          DISPERSER)) ", " PLAIN(SNAP(DYNAMICS)) ", " PLAIN("") ", " PLAIN(SNAP(GAIN("2"))) ", " PLAIN(SNAP(GAIN("0.5"))) ", " PLAIN(SNAP("{\"$type\": \"limiter\"}")) "]}}"
+#define SNAP_HEAP                                                                                                                                            \
+  "{\"model\": {\"$type\": \"micropass\", \"routing_1\": \"true\", "                                                                                         \
+  "\"routing_2\": \"false\", \"routing_3\": \"true\", \"routing_4\": "                                                                                       \
+  "\"false\", \"routing_5\": \"false\", \"routing_6\": \"false\", "                                                                                          \
+  "\"lanes\": [" LANE("0.5", "-0.5", "1", "false", "true", SNAP(DISPERSER)) ", " PLAIN("") ", " LANE(                                                        \
+      "1", "0", "0.5", "false", "true",                                                                                                                      \
+      SNAP(                                                                                                                                                  \
+          "{\"$"                                                                                                                                             \
+          "type\""                                                                                                                                           \
+          ": "                                                                                                                                               \
+          "\"dist"                                                                                                                                           \
+          "ortion"                                                                                                                                           \
+          "\"}")) ", " LANE("1", "0", "1", "false", "false",                                                                                                 \
+                            SNAP(GAIN(                                                                                                                       \
+                                "2"))) ", " LANE("2", "0", "1", "false",                                                                                     \
+                                                 "true",                                                                                                     \
+                                                 "") ", " LANE("1", "0", "1",                                                                                \
+                                                               "false",                                                                                      \
+                                                               "false",                                                                                      \
+                                                               SNAP(                                                                                         \
+                                                                   DISPERSER)) ", " PLAIN("{\"type_id\": \"kmup\", \"state\": {\"main\": {\"model\": "       \
+                                                                                          "{\"$type\": \"multipass\", \"lanes\": [" PLAIN(                   \
+                                                                                              SNAP(                                                          \
+                                                                                                  DISPERSER)) "]}}, \"proxy\": {\"model\": {\"$type\": "     \
+                                                                                                              "\"host_proxy\", \"mix\": \"0.3\", \"gain\": " \
+                                                                                                              "\"1\"}}}}") "]}}"
+
 /* the fuzzer's seeds (tools/fuzz/seeds/khs/): KHS_SEEDS=DIR writes them */
 static void seeds(const char *to) {
-  static const char *const json[] = {LIMITER, HEAP};
-  static const char *const names[] = {"made-limiter", "made-heap"};
-  for (int i = 0; i < 2; i++) {
+  static const char *const json[] = {LIMITER, HEAP, MULTIPASS, SNAP_HEAP};
+  static const char *const names[] = {"made-limiter", "made-heap",
+                                      "made-multipass", "made-snap-heap"};
+  for (int i = 0; i < 4; i++) {
     size_t n = 0;
     uint8_t *s = json_state(json[i], i, &n);
     char path[600];
@@ -661,6 +713,127 @@ static void seeds(const char *to) {
     }
     free(s);
   }
+}
+
+/* chain c's device i, NULL none */
+static DAW_DEVICE *dev(const DAW_CHAIN *c, size_t i) {
+  return c && i < c->n_devices ? c->devices[i] : NULL;
+}
+
+/* rack r's chain i, NULL none */
+static DAW_CHAIN *chain(const DAW_DEVICE *r, size_t i) {
+  return r && i < r->n_chains ? r->chains[i] : NULL;
+}
+
+static int vol(const DAW_CHAIN *c, double v) {
+  return c && fabs(c->mixer.volume - v) < 1e-5;
+}
+
+/* a Multipass: its pre lane (6), its five bands split where it says --
+ * a band's gain its chain's, one muted its snap-ins bypassed, a Dynamics
+ * a placeholder holding its model --, its post lane (7); its master's mix
+ * a Dry chain beside */
+static void test_multipass(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(MULTIPASS, &ch, &made);
+  const DAW_CHAIN *wet = chain(d, 0), *dry = chain(d, 1);
+  const DAW_DEVICE *pre = dev(wet, 0), *bands = dev(wet, 1),
+                   *post = dev(wet, 2);
+  DAW_TEST_ASSERT(is(d, DAW_EFFECT_RACK) && ch->n_devices == 1 &&
+                      d->n_chains == 2 && vol(wet, 0.25) && vol(dry, 0.75) &&
+                      dry->n_devices == 0 && is(pre, "daw.utility") &&
+                      near(pv(pre, "gain"), -6.0206) &&
+                      is(post, "daw.limiter") && wet->n_devices == 3,
+                  "a Multipass: our rack, its master's mix a Dry chain "
+                  "beside, lane 6 before the bands, lane 7 after");
+  int splits = bands && bands->split == DAW_RACK_BANDS && bands->n_chains == 5;
+  static const float at[] = {100, 500, 2000, 8000};
+  for (int k = 0; splits && k < 4; k++) {
+    splits = bands->params[DAW_RACK_SPLIT(k)] == at[k];
+  }
+  DAW_TEST_ASSERT(splits, "its five bands split at its four frequencies");
+  const DAW_CHAIN *b1 = chain(bands, 0), *b2 = chain(bands, 1),
+                  *b3 = chain(bands, 2), *b4 = chain(bands, 3);
+  const DAW_DEVICE *ph = dev(b3, 0);
+  const DAW_PLUGIN *pl = is(ph, "daw.missing") ? ph->data : NULL;
+  DAW_TEST_ASSERT(
+      vol(b1, 0.5) && is(dev(b1, 0), "daw.disperser") && !dev(b1, 0)->bypass &&
+          vol(b2, 1) && dev(b2, 0) && dev(b2, 0)->bypass && pl &&
+          !strcmp(pl->format, "kilohearts") && !strcmp(pl->id, "kxxx") &&
+          !strcmp(pl->name, "Dynamics") && b4->n_devices == 0,
+      "a band's gain its chain's, a muted one's snap-ins "
+      "bypassed, a Dynamics a placeholder, an empty band empty");
+  DAW_TEST_ASSERT(
+      !strcmp(made, "our rack, its bands: 5 snap-ins ours, 1 placeholder") &&
+          strstr(lines, "a Dynamics inside: none of our devices for it yet"),
+      "said: %s", made);
+}
+
+/* a Snap Heap: its lanes in series, routing_k linking lanes side by side;
+ * a lane's gain and pan its chain's, its mix a Dry / Wet rack, off its
+ * chain muted; in series a lane at gain round a rack, one off passed
+ * through (reported); a Multipass nested inside its proxy's mix */
+static void test_snap_heap(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(SNAP_HEAP, &ch, &made);
+  const DAW_CHAIN *c = chain(d, 0);
+  const DAW_DEVICE *p12 = dev(c, 0), *p34 = dev(c, 1), *l5 = dev(c, 2),
+                   *l6 = dev(c, 3), *l7 = dev(c, 4);
+  DAW_TEST_ASSERT(is(d, DAW_EFFECT_RACK) && d->n_chains == 1 && vol(c, 1) &&
+                      c->n_devices == 5,
+                  "a Snap Heap: our rack, its lanes in its one chain");
+  const DAW_CHAIN *l1 = chain(p12, 0), *l2 = chain(p12, 1);
+  DAW_TEST_ASSERT(is(p12, DAW_EFFECT_RACK) && p12->n_chains == 2 &&
+                      vol(l1, 0.5) && fabsf(l1->mixer.pan + 0.5f) < 1e-6f &&
+                      is(dev(l1, 0), "daw.disperser") && l2->n_devices == 0,
+                  "lanes 1 and 2 linked: side by side, lane 1 at its gain "
+                  "and pan, lane 2 empty (what came in)");
+  const DAW_CHAIN *l3 = chain(p34, 0), *l4 = chain(p34, 1);
+  const DAW_DEVICE *dw = dev(l3, 0);
+  DAW_TEST_ASSERT(is(p34, DAW_EFFECT_RACK) && is(dw, DAW_EFFECT_RACK) &&
+                      vol(chain(dw, 0), 0.5) && vol(chain(dw, 1), 0.5) &&
+                      is(dev(chain(dw, 0), 0), "daw.saturator") &&
+                      l4->mixer.mute && is(dev(l4, 0), "daw.utility"),
+                  "lane 3's mix a Dry / Wet rack, lane 4 off: muted");
+  DAW_TEST_ASSERT(is(l5, DAW_EFFECT_RACK) && vol(chain(l5, 0), 2) &&
+                      is(l6, "daw.disperser") && l6->bypass &&
+                      strstr(lines, "a lane off in series: passed through"),
+                  "in series: lane 5's gain round a rack, lane 6 off passed "
+                  "through and reported");
+  const DAW_CHAIN *pw = chain(l7, 0);
+  const DAW_DEVICE *mp = dev(pw, 0);
+  DAW_TEST_ASSERT(
+      is(l7, DAW_EFFECT_RACK) && vol(pw, 0.3) && vol(chain(l7, 1), 0.7) &&
+          is(mp, DAW_EFFECT_RACK) &&
+          is(dev(chain(dev(chain(mp, 0), 0), 0), 0), "daw.disperser"),
+      "a Multipass nested: inside its proxy's mix, ours");
+  DAW_TEST_ASSERT(!strcmp(made, "our rack, its lanes: 5 snap-ins ours"),
+                  "said: %s", made);
+}
+
+/* containers nested past the cap: the rest placeholders, reported (as
+ * deep as ctui's JSON reads) */
+static void test_nested(void) {
+  char json[8192] = "";
+  const int deep = 9;
+  for (int i = 0; i < deep; i++) {
+    strcat(json, i ? "{\"type_id\": \"kmic\", \"state\": {\"model\": "
+                   : "{\"model\": ");
+    strcat(json, "{\"$type\": \"micropass\", \"lanes\": [{\"snapins\": "
+                 "{\"snapins\": [");
+  }
+  /* the innermost empty: past it ctui's JSON nests too deep to read */
+  for (int i = deep - 1; i >= 0; i--) {
+    strcat(json, i ? "]}}]}}}" : "]}}]}}");
+  }
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(json, &ch, &made);
+  DAW_TEST_ASSERT(is(d, DAW_EFFECT_RACK) &&
+                      strstr(lines, "containers nested past 6 deep"),
+                  "nested past 6 deep: the rest a placeholder (%s)", made);
 }
 
 int main(void) {
@@ -680,6 +853,9 @@ int main(void) {
     test_limiter();
     test_distortion();
     test_convolver();
+    test_multipass();
+    test_snap_heap();
+    test_nested();
   }
   char cmd[600];
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);

@@ -1272,9 +1272,11 @@ static void test_khs(void) {
   DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
   static const char *const want[] = {
       "Disperser (Kilohearts' Disperser): our disperser",
-      "Snap Heap (Kilohearts' Snap Heap): none of our devices for it yet",
-      "Snap Heap (Kilohearts): an unknown snap-in (nonesuch)",
-      "Snap Heap (Kilohearts): an unknown snap-in (unreadable)",
+      "Snap Heap (Kilohearts' Snap Heap): our rack, its lanes: 0 snap-ins "
+      "ours, 1 placeholder",
+      "Snap Heap (Kilohearts): a nonesuch inside: none of our devices for it "
+      "yet, a placeholder",
+      "Snap Heap (Kilohearts): a snap-in unreadable: left out",
       "kHs Limiter (Kilohearts): its state unreadable (an older",
   };
   for (size_t i = 0; i < sizeof want / sizeof *want; i++) {
@@ -1296,11 +1298,24 @@ static void test_khs(void) {
                       pv(cv, "feedback") == 50,
                   "a Kilohearts Convolver: ours, on the impulse the files' "
                   "hook read by its factory path");
+  /* the Snap Heap a rack: its lane's nonesuch a placeholder holding its
+   * model, the Multipass nested after it a rack too */
   t = p ? track_named(p, "Snap Heap") : NULL;
-  pl = t && t->chain.n_devices ? t->chain.devices[0]->data : NULL;
-  DAW_TEST_ASSERT(pl && !strcmp(pl->format, "vst3") && pl->state,
-                  "a module we've no device for: still a placeholder, its "
-                  "state kept");
+  const DAW_DEVICE *sh =
+      t && t->chain.n_devices == 1 ? t->chain.devices[0] : NULL;
+  const DAW_CHAIN *in = sh && sh->n_chains == 1 ? sh->chains[0] : NULL;
+  pl = in && in->n_devices == 2 &&
+               !strcmp(in->devices[0]->type->id, "daw.missing")
+           ? in->devices[0]->data
+           : NULL;
+  DAW_TEST_ASSERT(sh && !strcmp(sh->type->id, DAW_EFFECT_RACK) && pl &&
+                      !strcmp(pl->format, "kilohearts") &&
+                      !strcmp(pl->id, "nonesuch") && pl->state &&
+                      strstr(pl->state, "nonesuch.json") &&
+                      !strcmp(in->devices[1]->type->id, DAW_EFFECT_RACK),
+                  "a Snap Heap: our rack, a snap-in we've no device for a "
+                  "placeholder inside, its model kept (%s)",
+                  pl && pl->state ? pl->state : "none");
   daw_project_free(p);
   free(report);
   free(f);
@@ -1762,6 +1777,52 @@ static void seeds(const char *to) {
   }
 }
 
+/* states kept through the import's files (flp_file.c): two snap-ins of
+ * one kind in a Snap Heap, two placeholders, each its own file */
+static void test_khs_files(void) {
+  size_t hn = 0;
+  uint8_t *heap = khs_state(
+      "{\"model\": {\"$type\": \"micropass\", \"lanes\": [{\"snapins\": "
+      "{\"snapins\": [{\"state\": {\"model\": {\"$type\": \"dynamics\", "
+      "\"low_ratio\": \"2\"}}}, {\"state\": {\"model\": {\"$type\": "
+      "\"dynamics\", \"low_ratio\": \"3\"}}}]}}]}}",
+      &hn);
+  BUF e = {0};
+  static const char ver[] = "24.1.0";
+  ev_data(&e, 199, ver, sizeof ver);
+  khs_channel(&e, 0, "Snap Heap", "Kilohearts", heap, hn);
+  size_t n;
+  unsigned char *f = heap ? flp_of(&e, &n) : NULL;
+  char flp[512], work[512], cache[512], err[256], *report = NULL;
+  snprintf(flp, sizeof flp, "%s/heap.flp", dir);
+  snprintf(work, sizeof work, "%s/work-heap", dir);
+  snprintf(cache, sizeof cache, "%s/cache-heap", dir);
+  FILE *o = f ? fopen(flp, "wb") : NULL;
+  if (o) {
+    fwrite(f, 1, n, o);
+    fclose(o);
+  }
+  DAW_PROJECT *p =
+      o ? daw_flp_import(flp, RATE, work, cache, 0, &report, err, sizeof err)
+        : NULL;
+  const DAW_TRACK *t = p ? track_named(p, "Snap Heap") : NULL;
+  const DAW_DEVICE *sh = t && t->chain.n_devices ? t->chain.devices[0] : NULL;
+  const DAW_CHAIN *in = sh && sh->n_chains ? sh->chains[0] : NULL;
+  const DAW_PLUGIN *a = in && in->n_devices == 2 ? in->devices[0]->data : NULL,
+                   *b = a ? in->devices[1]->data : NULL;
+  DAW_TEST_ASSERT(a && b && a->state && b->state &&
+                      strstr(a->state, "Kilohearts Dynamics.json") &&
+                      strstr(b->state, "Kilohearts Dynamics 2.json"),
+                  "two snap-ins of one kind: a state file each (%s, %s)",
+                  a && a->state ? a->state : "none",
+                  b && b->state ? b->state : "none");
+  daw_project_free(p);
+  free(report);
+  free(f);
+  free(e.b);
+  free(heap);
+}
+
 int main(void) {
   if (getenv("FLP_SEEDS")) {
     seeds(getenv("FLP_SEEDS"));
@@ -1782,6 +1843,7 @@ int main(void) {
   test_older();
   test_odd();
   test_import();
+  test_khs_files();
   char cmd[600];
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
   if (system(cmd) != 0) {

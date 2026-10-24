@@ -2,9 +2,9 @@
  * v2, v3): its VST3 component state read (khs.c) and made one of our
  * devices where we have one (khs_build.c) -- remembered as made ours, so
  * its automation (by Kilohearts' VST3 indices, unknown) is reported, not
- * laid on the wrong parameter; else what it holds reported (the module,
- * a Multipass' / Snap Heap's unknown snap-ins, nested ones through) and
- * it stays a placeholder, its state kept. */
+ * laid on the wrong parameter -- a Multipass or Snap Heap a rack of ours
+ * (v4a), what's inside we've no device for placeholders in it --; else
+ * the module reported, and it stays a placeholder, its state kept. */
 
 #include "flp_internal.h"
 
@@ -13,25 +13,6 @@
 
 #include <stdio.h>
 #include <string.h>
-
-/* a container's snap-ins we don't know, reported under name */
-static void unknown_inside(FLP_BUILD *b, const char *name,
-                           const CTUI_JSON *model) {
-  for (size_t l = 0; l < daw_khs_lanes(model); l++) {
-    const CTUI_JSON *lane = daw_khs_lane(model, l);
-    for (size_t i = 0; i < daw_khs_snapins(lane); i++) {
-      const CTUI_JSON *proxy, *m = daw_khs_snapin(lane, i, &proxy);
-      const char *type = m ? daw_khs_str(m, "$type", "") : "";
-      const DAW_KHS_MODULE *mod = daw_khs_module(type);
-      if (!mod) {
-        daw_flp_report(b->doc, "%s (Kilohearts): an unknown snap-in (%s)", name,
-                       type[0] ? type : "unreadable");
-      } else if (mod->kind == DAW_KHS_CONTAINER) {
-        unknown_inside(b, name, m);
-      }
-    }
-  }
-}
 
 static void to_report(void *user, const char *line) {
   daw_flp_report(user, "%s", line);
@@ -61,17 +42,15 @@ int daw_flp_khs(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
   const DAW_KHS_MODULE *mod = daw_khs_module(k.type);
   const DAW_FLP_FILES *f = b->files;
   const int files = f && f->impulse && f->state;
-  DAW_KHS_BUILD kb = {name,
-                      to_report,
-                      b->doc,
-                      0,
-                      NULL,
-                      b->p,
-                      &k,
-                      files ? impulse : NULL,
-                      files ? keep : NULL,
-                      (void *)f};
-  DAW_DEVICE *d = mod && mod->kind == DAW_KHS_EFFECT
+  DAW_KHS_BUILD kb = {.name = name,
+                      .report = to_report,
+                      .user = b->doc,
+                      .p = b->p,
+                      .state = &k,
+                      .impulse = files ? impulse : NULL,
+                      .keep = files ? keep : NULL,
+                      .files = (void *)f};
+  DAW_DEVICE *d = mod && mod->kind != DAW_KHS_INSTRUMENT
                       ? daw_khs_build(&kb, ch, k.model)
                       : NULL;
   if (kb.failed) {
@@ -88,9 +67,6 @@ int daw_flp_khs(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
     daw_flp_report(b->doc, "%s (Kilohearts' %s): a placeholder", name,
                    mod->name);
   } else {
-    if (mod->kind == DAW_KHS_CONTAINER) {
-      unknown_inside(b, name, k.model);
-    }
     daw_flp_report(b->doc,
                    "%s (Kilohearts' %s): none of our devices for it yet: a "
                    "placeholder",

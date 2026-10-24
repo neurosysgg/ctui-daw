@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 68 (2026-10-24) [ctui-wm 275]: the Convolver's tone
+## Session 68 (2026-10-24) [ctui-wm 275]: the Convolver's tone; v4a, the containers
 
 ctui-wm's `notes/vst-replace.md`: the last of Kilohearts' Convolver.
 
@@ -29,6 +29,43 @@ ctui-wm's `notes/vst-replace.md`: the last of Kilohearts' Convolver.
   -44 %, nothing reported); the screens (only the convolver case: the
   new knob); `make check` (bridge_test's text empty once under SAN, then
   clean); the FL corpus under ASan; khs and flp corpora replayed.
+
+v4a, ctui-wm's `notes/vst-replace.md` "v4" (the corpus' containers
+looked at and the user's calls there):
+
+- **Built** (`khs_build.c`): Multipass and Snap Heap made ours, one
+  device each -- an outer rack whose chain holds the container at its
+  master's gain beside a Dry chain while its mix is under 1. Multipass:
+  lane 6 (its pre lane: "Input Gain" macros raise it and lower lane 7),
+  a rack split into its five bands at its four frequencies, lane 7.
+  Snap Heap: its lanes in series, routing_k linking lanes side by side
+  in a rack (Kilohearts' manual). A lane in a rack's chain: gain / pan
+  the chain's, mix a Dry / Wet rack in it, off muted, solo soloed, mute
+  its snap-ins bypassed; in series round a rack only where it isn't at
+  unity, off there passed through and reported. A nested container
+  inside its proxy's gain and mix; nesting capped at 6 (the corpus: 3;
+  ctui's JSON reads ~9). Gain -> daw.utility. A snap-in we've no device
+  for (or whose couldn't be made): daw.missing holding a "kilohearts"
+  plugin by its type id, its model kept as a .json. `daw_khs_snapin_entry`
+  (khs.c) for the type id; flp_khs.c builds containers, its
+  unknown_inside gone (the builder reports).
+- **Fixed**: the FL import's state hook (`flp_file.c`) overwrote a name
+  kept twice (22 Dynamics placeholders in one file); now numbered within
+  an import.
+- **Measured** (every project, 1181 imported, none failing): all 472
+  containers ours (243 Multipass, 229 Snap Heap); inside 3656 snap-ins
+  ours, 11074 placeholders -- Dynamics 5016, Reverser 1233, Delay 1050,
+  Filter 912, Chorus / Stereo 684, Ensemble / Reverb 639, Carve EQ 456,
+  Phaser 411, 3-Band EQ 230, Frequency Shifter 226, Transient Shaper
+  221; two lanes off in series. mcdonalds' project renders.
+- **Checked**: khs_test (a Multipass: pre / bands / post, splits, a
+  band's gain, mute, a placeholder; a Snap Heap: two linked pairs, a
+  lane's mix, off, a serial lane at gain, one off, a nested Multipass in
+  its proxy's mix; the nesting cap), flp_test (the Snap Heap a rack with
+  a placeholder inside; two snap-ins of one kind a file each through
+  `daw_flp_import`); new khs seeds (made-multipass, made-snap-heap);
+  `make check`; fuzz khs and flp 3 min each, every corpus replayed; the
+  FL corpus under ASan.
 
 ## Session 67 (2026-10-24) [ctui-wm 274]: the Convolvers again; mda Overdrive
 

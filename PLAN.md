@@ -92,13 +92,14 @@ render on a physical core each (config.json's `"threads"`, `--threads
 N`), 3.7x at 256 on 8 threads, the same bits. Next: p3 (live: the
 realtime thread's process on the pool).
 
-Open, the user's call: **the modulators' seed** -- a rack's random
+Open, for later: **the modulators' seed** -- a rack's random
 modulation is seeded by its device id, and ids come from model.c's
 process-wide counter at load, so a project loaded a second time in one
 process (reopened, a second song in dawbench) renders differently.
-Seeding from something the project keeps (an id given per project, or
-the rack's place in the tree) changes renders that use random
-modulators: a deliberate change (CLAUDE.md "Bits").
+The user's call (session 55): seed from **the rack's place in the tree**
+(track, chain, position: stable across reloads, no ids), later, not
+now -- a deliberate change of renders that use random modulators
+(CLAUDE.md "Bits"), its commit saying so.
 
 ## State, measuring (sessions 51-54 = ctui-wm 256-263)
 

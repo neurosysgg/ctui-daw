@@ -713,7 +713,9 @@ static void dis_render(void *st, float *io, uint32_t frames) {
       udsp_smooth_skip(&d->spread, DAW_FX_STEP);
       dis_tune(d);
     }
-    const uint32_t k = daw_fx_chunk(d->pos, frames);
+    /* settled, the rest at once: the same bits as a period at a time
+     * (c-µdsp's wavefront pays its head and tail once a call) */
+    const uint32_t k = dis_settled(d) ? frames : daw_fx_chunk(d->pos, frames);
     memcpy(d->dry, io, 2 * k * sizeof(float));
     udsp_disperse_stereo(&d->d, io, k);
     for (uint32_t i = 0; i < k; i++) {

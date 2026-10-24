@@ -88,7 +88,8 @@ static void bands_render(void *st, float *io, uint32_t frames) {
       }
       bands_xover(b);
     }
-    const uint32_t n = daw_fx_chunk(b->pos, frames);
+    /* settled, the rest at once: the same bits as a period at a time */
+    const uint32_t n = settled(b) ? frames : daw_fx_chunk(b->pos, frames);
     float *out[DAW_RACK_BANDS_MAX];
     for (int k = 0; k < DAW_RACK_BANDS_MAX; k++) {
       out[k] = b->band[k] + (size_t)b->at * 2;

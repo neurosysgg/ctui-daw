@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 54 (2026-10-24) [ctui-wm 263]: x86-64-v3 by default
+## Session 54 (2026-10-24) [ctui-wm 263]: x86-64-v3 by default; the Disperser's blocks
 
 (ctui-wm 259-262's s7 work, c-µdsp's kernels vendored, is logged in
 ctui-wm's HISTORY.md.) The user's call: the build is x86-64-v3 (AVX2)
@@ -16,6 +16,18 @@ illegal instruction mid-render; musl doesn't check. The same bits
 bench` at 256, pinned, alternated twice: 12.3 / 12.5 / 12.5 -> 10.3 /
 10.6 / 10.5 % of a core, the blocks' p99 ~975 -> ~815 us. Suites on
 v3, SAN, TSAN, SSE2 and clang.
+
+Then s7's item 2, the Disperser: it called c-µdsp a control period (32
+frames) at a time even with its knobs settled, so each call paid the
+wavefront's head and tail (15 steps at AVX around 32 frames). Settled,
+it now takes the rest of the block at once, as EQ Eight, Multiband and
+the reverb do; the rack's band split (bands.c) the same. The same bits
+(the state carries across calls). Dubstep, PROFILE=1: the Disperser 29
+-> 19-20 ms, the band split 3.9 -> 2.8. c-µdsp's side (its remainder as
+a padded wavefront, udsp_vsplat's -0) moves nothing here -- the
+projects' 32 stages under gcc -v3 have no remainder -- and keeps the
+render hashes in gcc -v3, SSE2 and clang (which match gcc's). Suites
+on v3, SAN, TSAN, SSE2 and clang against ../c-µdsp.
 
 ## Session 53 (2026-10-23) [ctui-wm 258]: the synth, Multiband, the chorus
 

@@ -25,7 +25,10 @@
  * costliest path first, any other picked up --handoff NS later (default
  * 500). What's outside the ops (the steps before them, the render's own)
  * stays on one thread. Prints the blocks as the bench does, per thread
- * count, and the critical path (endless threads, no hand-off). */
+ * count, and the critical path (endless threads, no hand-off).
+ *
+ * --shuffle SEED renders with the ops in another order their
+ * dependencies allow (daw_plan_shuffle, p1): the hash must not move. */
 
 #define _POSIX_C_SOURCE 200809L
 #include <stdint.h>
@@ -72,6 +75,7 @@ static float g_sleep_db = 0.0f; /* --sleep's; 0 off */
 typedef struct GRAPH GRAPH;
 static GRAPH *g_graph; /* --graph's run: the plan on paper */
 static double g_handoff = 500;
+static uint64_t g_shuffle; /* --shuffle's seed; 0 the ops in order */
 static void graph_open(GRAPH *g, DAW_PLAN *pl, double handoff);
 static void graph_block(GRAPH *g, double d);
 static void graph_hook(void *user, const uint64_t *op_ns, uint64_t serial_ns);
@@ -88,6 +92,10 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
   }
   *open_us = now_us() - t0;
   daw_plan_sleep(rd.plan, g_sleep_db);
+  if (g_shuffle && !daw_plan_shuffle(rd.plan, g_shuffle)) {
+    fprintf(stderr, "dawbench: out of memory\n");
+    return 0;
+  }
   if (g_graph) {
     graph_open(g_graph, rd.plan, g_handoff);
     daw_plan_profile_hook(rd.plan, graph_hook, g_graph);
@@ -287,7 +295,7 @@ struct GRAPH {
   /* per block, per thread count (us) */
   double *blocks[G_THREADS], *one; /* one: measured, less the hook */
   size_t n_blocks, cap_blocks;
-  size_t edges, max_width;
+  size_t edges, max_width, n_bufs;
   unsigned char *on_path;
   const char **op_kind; /* daw_plan_op's, kept: the plan's gone by print */
   uint32_t *op_dev;
@@ -308,6 +316,7 @@ static void graph_open(GRAPH *g, DAW_PLAN *pl, double handoff) {
   g->pl = pl;
   g->handoff = handoff;
   const size_t n = g->n_ops = daw_plan_ops(pl);
+  g->n_bufs = daw_plan_buffers(pl);
   g->task_of = xcalloc(n, sizeof(uint32_t));
   g->op_kind = xcalloc(n, sizeof(char *));
   g->op_dev = xcalloc(n, sizeof(uint32_t));
@@ -591,8 +600,8 @@ static void graph_print(GRAPH *g, const DAW_PROJECT *p, double audio_s,
     one += g->one[i];
   }
   printf("\n  on paper (--graph): %zu ops in %zu tasks, %zu waits, the widest "
-         "level %zu; %.2f processes a block; hand-off %.0f ns\n",
-         g->n_ops, g->n_tasks, g->edges, g->max_width,
+         "level %zu, %zu buffers; %.2f processes a block; hand-off %.0f ns\n",
+         g->n_ops, g->n_tasks, g->edges, g->max_width, g->n_bufs,
          (double)g->calls / (double)(g->n_blocks ? g->n_blocks : 1),
          g->handoff);
   printf("  %-12s %9s %7s %8s %8s %8s %8s\n", "threads", "render ms", "% core",
@@ -657,6 +666,8 @@ int main(int argc, char **argv) {
       tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
     } else if (!strcmp(argv[i], "--sleep") && i + 1 < argc) {
       g_sleep_db = strtof(argv[++i], NULL);
+    } else if (!strcmp(argv[i], "--shuffle") && i + 1 < argc) {
+      g_shuffle = strtoull(argv[++i], NULL, 0);
     } else if (!strcmp(argv[i], "--graph")) {
       graph = 1;
     } else if (!strcmp(argv[i], "--handoff") && i + 1 < argc) {
@@ -673,7 +684,7 @@ int main(int argc, char **argv) {
   if (!n_paths || block < 1 || block > DAW_MAX_BLOCK * 8 || runs < 1) {
     fprintf(stderr, "usage: dawbench PROJECT... [--block N] [--runs N] "
                     "[--tail-ms N] [--dump F] [--sleep DB] [--graph] "
-                    "[--handoff NS]\n");
+                    "[--handoff NS] [--shuffle SEED]\n");
     return 2;
   }
   printf("%-10s %8s %8s %8s %9s %7s %8s %8s %8s %8s  %s\n", "project",

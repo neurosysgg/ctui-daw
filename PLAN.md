@@ -85,8 +85,9 @@ on the devices' edges and the Mixer (HISTORY.md "Session 34").
 The engine on several cores: ctui-wm's `notes/daw-threads.md`. p0 built
 (the plan's dependencies, `dawbench --graph`; HISTORY.md "Session 55"):
 3.5-4x at most on genproj's songs, the returns waiting for every track
-the path to shorten. Next: p1 (every buffer its own, still one thread,
-the same bits), then p2 (the threads, the export first).
+the path to shorten. p1 built: every buffer its own, the dependencies
+with write-after-read, `daw_plan_shuffle` (any order they allow: the
+same bits). Next: p2 (the threads, the export first).
 
 ## State, measuring (sessions 51-54 = ctui-wm 256-263)
 

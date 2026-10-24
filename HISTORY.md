@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 55 (2026-10-24) [ctui-wm 264]: several cores, p0 on paper
+## Session 55 (2026-10-24) [ctui-wm 264]: several cores, p0 on paper, p1
 
 The user's idea: the engine on several cores, tracks that don't depend
 on each other at once, a group once its children are done. The study:
@@ -26,6 +26,18 @@ ctui-wm's `notes/daw-threads.md` (p0-p5, u1); p0 built, no threads yet.
   at every note event (1.01-1.06 processes a block on genproj's songs).
 - The render hashes unchanged (dubstep 64f24f4c83fd502e). Suites on v3,
   SAN, SSE2 and clang; `make boundary`.
+
+Then p1 (the same session): every buffer its own, still one thread.
+`buf_take` a new buffer each time (genproj's songs: 68, 0.56 MB; the
+bench unchanged, 10.0-10.1 % of a core, the same hashes). The
+dependencies now with write-after-read too (a rack copies its input out,
+then clears that buffer: p0 had missed it), exact for the buffers as
+they are. `daw_plan_shuffle`: the ops in a random order their
+dependencies allow; plan_test's test_shuffle (16 orders, the same bits;
+it fails without the write-after-read waits) and `dawbench --shuffle
+SEED` (genproj's three songs, their hashes under four seeds). What the
+ops share besides buffers listed for p2 (the scratch, the streamer's
+claim). Suites on v3, SAN, TSAN, SSE2 and clang; `make boundary`.
 
 ## Session 54 (2026-10-24) [ctui-wm 263]: x86-64-v3 by default; the Disperser's blocks
 

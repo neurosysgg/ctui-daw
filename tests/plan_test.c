@@ -259,8 +259,9 @@ static void test_racks_nest(void) {
   char err[64];
   DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof(err));
   DAW_TEST_ASSERT(
-      pl && daw_plan_instances(pl) == 2 && daw_plan_buffers(pl) == 4,
-      "two voices; master, track, outer chain, inner chain buffers");
+      pl && daw_plan_instances(pl) == 2 && daw_plan_buffers(pl) == 5,
+      "two voices; master, track, outer chain, inner chains' buffers (each "
+      "its own: notes/daw-threads.md p1)");
   daw_plan_free(pl);
   daw_project_free(p);
 }
@@ -1409,6 +1410,81 @@ static void test_deps(void) {
   daw_project_free(p);
 }
 
+/* p1: the ops in any order their dependencies allow give the same bits
+ * -- groups, a rack in parallel and one split into bands, sends into two
+ * returns, a sidechain, delays (state carried block to block) */
+static void render_shuffled(DAW_PROJECT *p, OUT *o, uint64_t seed) {
+  DAW_RENDER r;
+  char err[256];
+  memset(o, 0, sizeof(*o));
+  if (!daw_render_open(&r, p, 0, err, sizeof(err))) {
+    printf("  render: %s\n", err);
+    return;
+  }
+  if (seed && !daw_plan_shuffle(r.plan, seed)) {
+    printf("  shuffle: out of memory\n");
+  }
+  for (size_t done = 0; done < FRAMES;) {
+    const size_t n = daw_render_next(&r, o->s + done * 2,
+                                     FRAMES - done < 256 ? FRAMES - done : 256);
+    if (!n) {
+      break;
+    }
+    done += n;
+  }
+  daw_render_close(&r);
+}
+
+static void test_shuffle(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *a = midi(p, "a", 0, 60, 1.0f);
+  DAW_TRACK *b = midi(p, "b", 0, 64, 0.8f);
+  DAW_TRACK *c = midi(p, "c", -1, 67, 0.6f);
+  DAW_TRACK *k = daw_track_add(p, "k", DAW_TRACK_MIDI, -1);
+  daw_track_add(p, "R1", DAW_TRACK_RETURN, -1);
+  daw_track_add(p, "R2", DAW_TRACK_RETURN, -1);
+  DAW_TRACK *r1 = p->tracks[daw_project_first_return(p)];
+  DAW_TRACK *r2 = p->tracks[daw_project_first_return(p) + 1];
+  daw_chain_add(&a->chain, "daw.saturator");
+  daw_chain_add(&b->chain, "daw.delay");
+  DAW_DEVICE *par = daw_chain_add(&g->chain, DAW_EFFECT_RACK);
+  daw_chain_add(daw_rack_add_chain(par, "x"), "daw.delay");
+  daw_chain_add(daw_rack_add_chain(par, "y"), "daw.saturator");
+  DAW_DEVICE *bands = daw_chain_add(&c->chain, DAW_EFFECT_RACK);
+  bands->split = DAW_RACK_BANDS;
+  daw_chain_add(daw_rack_add_chain(bands, "lo"), "daw.saturator");
+  daw_chain_add(daw_rack_add_chain(bands, "hi"), "daw.delay");
+  keyed(&k->chain, &KEYED, b, DAW_TAP_POST_FX);
+  daw_chain_add(&r1->chain, "daw.delay");
+  daw_chain_add(&r2->chain, "daw.saturator");
+  daw_chain_add(&p->master, "daw.saturator");
+  a->chain.mixer.send[0] = 0.5f;
+  c->chain.mixer.send[1] = 0.25f;
+  g->chain.mixer.send[0] = 0.125f;
+  render_shuffled(p, &want, 0);
+  DAW_TEST_ASSERT(!silent(&want), "it plays");
+  int all = 1, moved = 0;
+  for (uint64_t seed = 1; seed <= 16; seed++) {
+    render_shuffled(p, &got, seed * 0x9e3779b97f4a7c15u);
+    all &= same(&got, &want);
+  }
+  DAW_TEST_ASSERT(all, "16 orders the dependencies allow: the same bits");
+  char err[128];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof(err));
+  DAW_PLAN *sh = daw_plan_build(p, NULL, err, sizeof(err));
+  if (pl && sh && daw_plan_shuffle(sh, 7)) {
+    for (size_t i = 0; i < daw_plan_ops(pl); i++) {
+      uint32_t x, y;
+      moved |= strcmp(daw_plan_op(pl, i, &x), daw_plan_op(sh, i, &y)) || x != y;
+    }
+  }
+  DAW_TEST_ASSERT(moved, "a shuffle does move the ops");
+  daw_plan_free(pl);
+  daw_plan_free(sh);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_empty();
   test_groups_nest();
@@ -1433,5 +1509,6 @@ int main(void) {
   test_sleep();
   test_stems();
   test_deps();
+  test_shuffle();
   return daw_test_summary();
 }

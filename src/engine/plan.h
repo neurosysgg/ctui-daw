@@ -228,6 +228,11 @@ int daw_plan_profile_inst(const DAW_PLAN *pl, size_t i, DAW_PROF_COUNT *c);
  * the ops before it writing what it reads, every buffer its own (ctui-wm's
  * notes/daw-threads.md p0); *n of them */
 const uint32_t *daw_plan_op_deps(const DAW_PLAN *pl, size_t i, size_t *n);
+/* the UI side's, before the plan plays (the suites', dawbench's
+ * --shuffle): its ops put in another order their dependencies allow,
+ * picked by seed -- a render after is the same bits, or a dependency is
+ * missing. 0 out of memory. */
+int daw_plan_shuffle(DAW_PLAN *pl, uint64_t seed);
 /* op i's kind ("device", "mix", ...) and its instance's device id (0
  * none): what a tool shows of it */
 const char *daw_plan_op(const DAW_PLAN *pl, size_t i, uint32_t *device_id);

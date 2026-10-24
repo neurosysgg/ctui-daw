@@ -21,7 +21,11 @@
  * irfb: the loop through the response and the predelay it's built with,
  * its gain the knob over the response's loudest frequency, so under 100 %
  * it always rings out (to -90 dB, CONV_MAX_SECONDS at most); a true
- * stereo response is fed back channel by channel -- and it's normalised
+ * stereo response is fed back channel by channel --, tone tilts it
+ * darker or brighter before that (Kilohearts' Convolver's: two shelves
+ * round TONE_HZ, +-TONE_DB at the ends, so inside the loop: a resonator's
+ * highs or lows ring out sooner; the curve a guess until FL's render) --
+ * and it's normalised
  * to one loudness whatever the file's (noise through it comes out as
  * loud as it went in).
  *
@@ -62,6 +66,7 @@ enum {
   CONV_FADE_OUT,
   CONV_REVERSE,
   CONV_FEEDBACK,
+  CONV_TONE,
   CONV_WIDTH,
   CONV_LOW_CUT,
   CONV_HIGH_CUT,

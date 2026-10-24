@@ -29,6 +29,12 @@
 #define STRETCH_MAX_PCT 400
 #define PREDELAY_MAX_MS 250
 #define MAX_CHANNELS 8
+/* tone's two shelves: where they meet, and their gain at +-100 % */
+#define TONE_HZ 1000.0f
+#define TONE_DB 6.0f
+/* and the frames they ring on past the response (a 1 kHz shelf's -90 dB
+ * is ~3 ms) */
+#define TONE_TAIL_MS 10
 
 /* the partitioned stages after the head: each one's partitions start at
  * its own block's offset (the frames ahead of them cover its latency) and
@@ -51,6 +57,7 @@ static const DAW_PARAM_INFO INFO[CONV_PARAMS] = {
     {15, "fade out", "%", 0, 100, 0, LIN, NULL, R, G_IMPULSE, "fade"},
     {7, "reverse", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, R, G_IMPULSE, "rev"},
     {14, "feedback", "%", -100, 100, 0, LIN, NULL, R, G_IMPULSE, "fb"},
+    {16, "tone", "%", -100, 100, 0, LIN, NULL, R, G_IMPULSE, NULL},
     {8, "width", "%", 0, 200, 100, LIN, NULL, A, G_OUT, NULL},
     {9, "low cut", "Hz", 20, 2000, 20, LOG, NULL, A, G_OUT, "lo cut"},
     {10, "high cut", "Hz", 1000, 20000, 20000, LOG, NULL, A, G_OUT, "hi cut"},
@@ -148,7 +155,10 @@ static size_t frames_max(const DAW_SAMPLE *s, uint32_t rate, const float *p) {
   double n = (double)(b - a) * rate / s->rate * st / 100.0;
   const double cap = (double)rate * CONV_MAX_SECONDS;
   /* a pitch's stretch rounds its frames: a few more read */
-  const size_t len = (size_t)(n < cap ? n : cap) + 16;
+  size_t len = (size_t)(n < cap ? n : cap) + 16;
+  if (!p || p[CONV_TONE] != 0.0f) {
+    len += (size_t)rate * TONE_TAIL_MS / 1000;
+  }
   if (p && p[CONV_FEEDBACK] == 0.0f) {
     return len;
   }
@@ -354,6 +364,44 @@ static void shape(CONV *c, uint32_t n) {
   }
 }
 
+/* tone: the responses (n frames) tilted, a low shelf down and a high
+ * one up round TONE_HZ (or the other way), two channels at a time
+ * through the EQ's stereo pass, with their ringing after; its frames
+ * now */
+static uint32_t tilt(CONV *c, uint32_t n) {
+  const float db = c->p[CONV_TONE] * 0.01f * TONE_DB;
+  if (db == 0.0f) {
+    return n;
+  }
+  const uint32_t ch = c->channels;
+  size_t to = n + (size_t)c->rate * TONE_TAIL_MS / 1000;
+  to = to < c->frames_max ? to : c->frames_max;
+  memset(c->resp + (size_t)n * ch, 0, (to - n) * ch * sizeof(float));
+  n = (uint32_t)to;
+  UDSP_EQ_BAND lo, hi;
+  UDSP_EQ_BAND *const bands[2] = {&lo, &hi};
+  for (uint32_t k = 0; k < c->layout; k += 2) {
+    const uint32_t k2 = k + 1 < c->layout ? k + 1 : k;
+    udsp_eq_set(&lo, UDSP_EQ_LOW_SHELF, TONE_HZ, 0.71f, -db, c->rate);
+    udsp_eq_set(&hi, UDSP_EQ_HIGH_SHELF, TONE_HZ, 0.71f, db, c->rate);
+    udsp_eq_reset(&lo);
+    udsp_eq_reset(&hi);
+    for (uint32_t at = 0; at < n; at += HEAD) {
+      const uint32_t m = n - at < HEAD ? n - at : HEAD;
+      for (uint32_t i = 0; i < m; i++) {
+        c->tmp[2 * i] = c->resp[(at + i) * ch + k];
+        c->tmp[2 * i + 1] = c->resp[(at + i) * ch + k2];
+      }
+      udsp_eq_chain(bands, 2, c->tmp, m);
+      for (uint32_t i = 0; i < m; i++) {
+        c->resp[(at + i) * ch + k] = c->tmp[2 * i];
+        c->resp[(at + i) * ch + k2] = c->tmp[2 * i + 1];
+      }
+    }
+  }
+  return n;
+}
+
 /* the response (n frames) fed back through itself and the predelay
  * (c-µdsp's irfb, each channel alone), its loop gain the knob over the
  * loudest |H| of them; its frames now (n where there's none, or no
@@ -427,6 +475,7 @@ static void conv_prepare(void *st) {
   c->n_routes = c->layout == 4 ? 4 : 2;
   uint32_t n = resample(c);
   shape(c, n);
+  n = tilt(c, n);
   n = feed_back(c, n);
   normalise(c, n);
   c->frames = n;

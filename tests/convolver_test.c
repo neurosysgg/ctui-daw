@@ -5,11 +5,11 @@
  * pitch and stretch moving a burst's frequency and length; an instance
  * sized by its stretch; the response's knobs -- stretch, the file's
  * rate, start, reverse,
- * decay, attack -- and the predelay moving its impulse where they say; a
- * file's loudness normalised away; in a plan, its latency reported and
- * a response's knob making a new instance where a live one keeps it; the
- * factory set written (once), a true-stereo one read with its four
- * channels, saved into a project's folder and read back, a missing one
+ * decay, attack, tone (inside feedback's loop) -- and the predelay moving its
+ * impulse where they say; a file's loudness normalised away; in a plan, its
+ * latency reported and a response's knob making a new instance where a live one
+ * keeps it; the factory set written (once), a true-stereo one read with its
+ * four channels, saved into a project's folder and read back, a missing one
  * kept as it was; the panel's picture of it -- the realtime side under
  * rt_guard throughout. */
 
@@ -368,6 +368,48 @@ static void test_feedback(void) {
   ir_free(ir);
 }
 
+/* channel 0's level in dB at hz over frames frames (a DFT's bin) */
+static double level_db(const float *y, uint32_t frames, double hz) {
+  double re = 0.0, im = 0.0;
+  for (uint32_t i = 0; i < frames; i++) {
+    const double w = 2.0 * M_PI * hz * i / RATE;
+    re += y[2 * i] * cos(w);
+    im -= y[2 * i] * sin(w);
+  }
+  return 10.0 * log10(re * re + im * im + 1e-30);
+}
+
+/* tone: a unit response tilted -- 10 kHz over 200 Hz +-12 dB at
+ * +-100 % -- and, with feedback, the tilt inside the loop: a comb's
+ * teeth (every 200 Hz, a 5 ms predelay) apart by much more than that */
+static void test_tone(void) {
+  DAW_SAMPLE *ir = ir_of(1, 1, RATE, (int[]){0}, 1.0f);
+  double tilt[2], looped[2];
+  for (int j = 0; j < 2; j++) {
+    const float tone = j ? -100.0f : 100.0f;
+    for (int fb = 0; fb < 2; fb++) {
+      void *st =
+          inst(ir, (const float[]){CONV_TONE, tone, CONV_FEEDBACK,
+                                   fb ? 90.0f : 0.0f, CONV_PREDELAY, 5, -1});
+      memset(g_y, 0, sizeof g_y);
+      g_y[0] = g_y[1] = 1.0f;
+      run(st, g_y, LEN, 256);
+      /* from the predelay's 240 frames on: the response */
+      const double d = level_db(g_y + 2 * 240, LEN - 240, 10000.0) -
+                       level_db(g_y + 2 * 240, LEN - 240, 200.0);
+      *(fb ? &looped[j] : &tilt[j]) = d;
+      free(st);
+    }
+  }
+  DAW_TEST_ASSERT(
+      tilt[0] > 11.0 && tilt[0] < 13.0 && tilt[1] < -11.0 && tilt[1] > -13.0,
+      "tone +-100 %%: 10 kHz over 200 Hz %+.1f / %+.1f dB", tilt[0], tilt[1]);
+  DAW_TEST_ASSERT(looped[0] > tilt[0] + 6.0 && looped[1] < tilt[1] - 6.0,
+                  "tone in the feedback's loop: %+.1f / %+.1f dB", looped[0],
+                  looped[1]);
+  ir_free(ir);
+}
+
 /* a long response, its knobs live: the same bits however it's cut */
 static void test_blocks(void) {
   DAW_SAMPLE *ir = ir_of(RATE / 4, 2, 44100, (int[]){0, 0}, 1.0f);
@@ -647,6 +689,7 @@ int main(void) {
   test_size();
   test_feedback();
   test_fade_out();
+  test_tone();
   test_shape();
   test_envelope();
   test_normalised();

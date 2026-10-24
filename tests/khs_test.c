@@ -584,15 +584,15 @@ static void test_convolver(void) {
           !strcmp(asked, "Impulse Responses/Spaces Artificial/Metallic.flac"),
       "the factory's impulse by its path under Kilohearts' content");
   /* heard: 20 % of 1 s, stretched to half: 100 ms; half of it faded in */
-  DAW_TEST_ASSERT(d && near(pv(d, "start"), 10) && near(pv(d, "end"), 30) &&
-                      near(pv(d, "stretch"), 50) && near(pv(d, "attack"), 50) &&
-                      near(pv(d, "fade out"), 62) &&
-                      near(pv(d, "feedback"), 74.4) &&
-                      near(pv(d, "predelay"), 2.5) &&
-                      near(pv(d, "dry/wet"), 50) && pv(d, "reverse") == 1,
-                  "its trims, size, fades (shares of what's heard), "
-                  "feedback, pre-delay, mix, reverse");
-  DAW_TEST_ASSERT(strstr(lines, "tone: left out") != NULL, "its tone reported");
+  DAW_TEST_ASSERT(
+      d && near(pv(d, "start"), 10) && near(pv(d, "end"), 30) &&
+          near(pv(d, "stretch"), 50) && near(pv(d, "attack"), 50) &&
+          near(pv(d, "fade out"), 62) && near(pv(d, "feedback"), 74.4) &&
+          near(pv(d, "predelay"), 2.5) && near(pv(d, "tone"), -44) &&
+          near(pv(d, "dry/wet"), 50) && pv(d, "reverse") == 1,
+      "its trims, size, fades (shares of what's heard), "
+      "feedback, tone, pre-delay, mix, reverse");
+  DAW_TEST_ASSERT(!strstr(lines, "tone"), "its tone not reported");
   d = conv_of(NULL, 0,
               "{\"model\": {\"$type\": \"convolver\", \"sample\": {\"data\": "
               "{\"path\": [\"factory\", \"Grains\", \"Missing.flac\"]}}}}",

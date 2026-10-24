@@ -281,9 +281,7 @@ static DAW_DEVICE *convolver(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   }
   set(d, "predelay", clamp(pre_ms, 0, 250));
   set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
-  if (daw_khs_num(m, "tone", 0) != 0) {
-    report(b, "a Convolver's tone: left out");
-  }
+  set(d, "tone", clamp(daw_khs_num(m, "tone", 0), -1, 1) * 100);
   b->made = "our convolver";
   return d;
 }

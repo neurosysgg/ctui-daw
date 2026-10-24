@@ -20,9 +20,10 @@
  *   sample its state's zip carries (kept as a file beside the project):
  *   its trims the start and end, size the stretch, the pre-delay, fades
  *   (shares of the trimmed impulse) the attack and the fade out,
- *   reverse, feedback (baked into the response: daw.convolver's), mix.
- *   Its tone is reported. An impulse not there: nothing made, the file
- *   named in the report (the user's call: no stand-in impulse).
+ *   reverse, feedback (baked into the response: daw.convolver's), tone
+ *   (its tilt, in that loop too; -1..1 as -100..100 %), mix. An impulse not
+ * there: nothing made, the file named in the report (the user's call: no
+ * stand-in impulse).
  *
  * A module off (its defaults' enabled) is made bypassed. */
 

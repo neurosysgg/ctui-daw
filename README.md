@@ -343,7 +343,10 @@ or offline, and a command line:
   feedback (+-100 %: what comes out sent back in through the predelay
   -- Kilohearts' resonators --, baked into the response by c-µdsp's
   irfb, its gain over the response's loudest frequency so it always
-  rings out; to -90 dB, 30 s at most) --
+  rings out; to -90 dB, 30 s at most), tone (+-100 %: a tilt, two
+  shelves round 1 kHz at +-6 dB, before the feedback so inside its loop
+  -- Kilohearts' Convolver's Tone; its curve a guess until FL's render)
+  --
   make it again when a drag ends (a new instance: not automatable); a
   file's loudness is normalised away. Live: predelay (gliding), the
   wet's width, low / high cut (off at their ends), gain, dry / wet.

@@ -4,6 +4,32 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 68 (2026-10-24) [ctui-wm 275]: the Convolver's tone
+
+ctui-wm's `notes/vst-replace.md`: the last of Kilohearts' Convolver.
+
+- **Measured** (the corpus' states, a scratch probe over every
+  state.json): 774 Convolvers, nested ones counted; tone set in 766, -1
+  to 1 (-0.44 in 229, 0.205 in 116, -1 in 111, 0.99 in 94, 0.353 in 87,
+  1 in 52), nearly always beside feedback 0.5-0.89. Kilohearts' manual:
+  "adjusts the brightness of processed output" -- no curve given; its
+  feedback "feeds the processed output back", so tone sits in the loop.
+- **The user's call**: an in-loop tilt, baked like the feedback, its
+  curve a guess to calibrate against FL's render later.
+- **Built**: daw.convolver's `tone` (id 16, +-100 %, a rebuild knob in
+  the Impulse group): a low shelf down and a high shelf up round 1 kHz
+  (+-6 dB at the ends, q 0.71; c-µdsp's EQ, two channels at a time),
+  after the shape and before irfb, so the loop's gain is taken over the
+  tilted response; the response grows by 10 ms for the shelves' ringing
+  (`size()` counts it). `khs_build.c` maps tone -1..1 to it, no longer
+  reported.
+- **Checked**: convolver_test (10 kHz over 200 Hz +12.0 / -12.0 dB at
+  +-100 %; with feedback 90 % through 5 ms, the comb's teeth +27.9 /
+  -22.8: the tilt compounding round the loop), khs_test (tone -0.44 as
+  -44 %, nothing reported); the screens (only the convolver case: the
+  new knob); `make check` (bridge_test's text empty once under SAN, then
+  clean); the FL corpus under ASan; khs and flp corpora replayed.
+
 ## Session 67 (2026-10-24) [ctui-wm 274]: the Convolvers again; mda Overdrive
 
 ctui-wm's `notes/vst-replace.md` step 1: the corpus run again with the

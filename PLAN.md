@@ -110,8 +110,12 @@ instances in the FL 24+ corpus). v3b built: the convolver's feedback
 (baked, c-µdsp's irfb) and fade out, Kilohearts' Convolver onto it (187
 of 193; the user's Grains folder copied in: all of them, session 67).
 mda Overdrive made ours (session 67): the saturator on c-µdsp's root
-curve, a Utility for its +20 dB. Next: the Convolver's tone; then v4,
-the containers.
+curve, a Utility for its +20 dB. The Convolver's tone (session 68): the
+convolver's own tilt, inside the feedback's loop (the user's call; its
+curve a guess, FL's render to calibrate it). Next: v4, the containers.
+bridge_test's plugin text came back empty once under `make check`'s
+SAN run (passed alone 5 times, then the whole check again): a reply's
+wait under load, worth a look if it shows again.
 
 ## State, quality (session 59 = ctui-wm 268)
 

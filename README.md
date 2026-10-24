@@ -227,7 +227,8 @@ or offline, and a command line:
   Convolver made ours (the disperser; the limiter with Utilities for its
   gains; the saturator; the convolver on the impulse from the user's
   Kilohearts folder -- Impulses/User/Kilohearts, by its factory path --
-  or the sample its state carries), Gain a Utility, a module that's off
+  or the sample its state carries), Gain a Utility, Dynamics our
+  Dynamics (its slopes as ratios), a module that's off
   bypassed; Multipass and Snap Heap as racks of ours (v4a: a Multipass'
   five bands a rack split at its frequencies, its lane 6 before them and
   7 after; a Snap Heap's lanes in series, those its routing links side by
@@ -236,7 +237,7 @@ or offline, and a command line:
   gain; their macros our rack's, each modulation of a snap-in a mapping
   over its knob's travel), a snap-in we've no device for a placeholder
   inside (its model kept as a .json); the rest placeholders, reported. States kept twice under one
-  name are numbered ("Kilohearts Dynamics 2.json"). mda Overdrive (a VST2, its parameters as
+  name are numbered ("Kilohearts Reverser 2.json"). mda Overdrive (a VST2, its parameters as
   FL's wrapper keeps them) as the saturator on its root curve, mda's
   drive its dry/wet, an output past +12 dB in a Utility after it.
   The samples found by their file
@@ -335,7 +336,11 @@ or offline, and a command line:
   high cut); Kilohearts' Disperser (up to 128 allpasses: amount,
   frequency, pinch, spread, dry / wet) and Multiband Dynamics (three
   Linkwitz-Riley bands, each pulled down above a threshold and up below
-  another; amount, time, an OTT factory preset); Utility (`utility.c`,
+  another; amount, time, an OTT factory preset) and Dynamics
+  (`updown.c`, v4c, Kilohearts': one band pulled down above its high
+  threshold, up -- or expanded down, a ratio under 1 -- below its low
+  one, a soft knee round both; in / out gain, attack, release, peak or
+  RMS, mix); Utility (`utility.c`,
   v1, Ableton's: the input's channels -- left, stereo, right, swapped
   --, either side's phase, a DC filter; width 0-400 % or mid / side,
   mono, bass mono below a frequency through a Linkwitz-Riley crossover;
@@ -881,6 +886,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   convolver.c   daw.convolver, an impulse response's reverb / cab (d12)
   irgen.c       the factory impulse responses, generated
   multiband.c   daw.multiband, Multiband Dynamics (OTT a preset)
+  updown.c      daw.dynamics, Kilohearts' Dynamics (v4c)
   arp.c         daw.arpeggiator (d11)
   midifx.c      the other MIDI effects: chord, note length, pitch,
                 random, scale, velocity; what they share

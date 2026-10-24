@@ -1783,9 +1783,9 @@ static void test_khs_files(void) {
   size_t hn = 0;
   uint8_t *heap = khs_state(
       "{\"model\": {\"$type\": \"micropass\", \"lanes\": [{\"snapins\": "
-      "{\"snapins\": [{\"state\": {\"model\": {\"$type\": \"dynamics\", "
-      "\"low_ratio\": \"2\"}}}, {\"state\": {\"model\": {\"$type\": "
-      "\"dynamics\", \"low_ratio\": \"3\"}}}]}}]}}",
+      "{\"snapins\": [{\"state\": {\"model\": {\"$type\": \"reverser\", "
+      "\"mix\": \"0.5\"}}}, {\"state\": {\"model\": {\"$type\": "
+      "\"reverser\", \"mix\": \"0.25\"}}}]}}]}}",
       &hn);
   BUF e = {0};
   static const char ver[] = "24.1.0";
@@ -1811,8 +1811,8 @@ static void test_khs_files(void) {
   const DAW_PLUGIN *a = in && in->n_devices == 2 ? in->devices[0]->data : NULL,
                    *b = a ? in->devices[1]->data : NULL;
   DAW_TEST_ASSERT(a && b && a->state && b->state &&
-                      strstr(a->state, "Kilohearts Dynamics.json") &&
-                      strstr(b->state, "Kilohearts Dynamics 2.json"),
+                      strstr(a->state, "Kilohearts Reverser.json") &&
+                      strstr(b->state, "Kilohearts Reverser 2.json"),
                   "two snap-ins of one kind: a state file each (%s, %s)",
                   a && a->state ? a->state : "none",
                   b && b->state ? b->state : "none");

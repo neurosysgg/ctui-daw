@@ -4,6 +4,48 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 69 (2026-10-24) [ctui-wm 276]: v4c, Kilohearts' Dynamics
+
+ctui-wm's `notes/vst-replace.md` "v4c".
+
+- **Measured** (the corpus' states, a scratch probe over every
+  state.json): 17 distinct Dynamics setups, 8726 instances -- ratios
+  stored as slopes (high 0.0333 = 30:1; low 0.106-1 upward, 6.3-20.8 an
+  expansion), attack / release 0.2 nearly everywhere (1 / 1 with a knee
+  of 2.5 the defaults, it looks like), in / out gain within +-12 dB.
+  The macros on its knobs say how they travel: the high ratio's "Comp"
+  sweeps 1:1 .. ~30:1 over 0.81-0.83 of the knob in two designers'
+  containers -- a slope of (1 - n)^2, to the third decimal; out gain's
+  "Tone" / "Mids" pairs put it at +-24 dB.
+- **c-µdsp** (`udsp_udcomp_set_slopes`): the up / down compressor by its
+  slopes either side of 1 (expansion below, its cut held at -120 dB;
+  upward above, capped) and a soft knee round each threshold;
+  `udsp_udcomp_set` the same bits as before (plain, AVX2, scalar), the
+  knee-free case on its own vector loop (1-4 % over before).
+- **Built**: `daw.dynamics` (`src/engine/updown.c`): in gain, low
+  threshold / ratio (0.01..100, under 1 an expansion; the top
+  infinity), high threshold / ratio (1..100), knee, attack, release,
+  peak / RMS, out gain, mix -- the dry the input as it came; boosts to
+  +30 dB, none under -80. In the picker after the Limiter.
+  `khs_build.c`: Kilohearts' Dynamics onto it (slopes 1 / s, attack and
+  release read as ms -- a guess; RMS), its ten knobs in the macro table
+  with the scales above (LOG for the times, HI_RATIO / LO_RATIO for the
+  ratios), so the containers' macros map them.
+- **Measured** (every project, 1181 imported, the same 664 not projects
+  and 3 failing as before): Dynamics placeholders 5016 -> 0, their
+  macros (attack / release / knee / mix 5016 each, ratios 2280, out gain
+  1824, low threshold 912) mapped, none held at our ranges; inside the
+  containers 3656 -> 8672 snap-ins ours, 11074 -> 6058 placeholders.
+- **Checked**: fx_test (the defaults untouched; 4:1 above -5.24, 1:4
+  below -39.0, upward +9.76 / infinity +13.0, in / out gains, half
+  wet, the knee; blocks of 1024 / 333 / 7 the same bits, its hash in
+  every build), khs_test (a Dynamics' values, an expansion, infinity, a
+  gain held; Comp / Attack / a low ratio's macro mapped -- their ends
+  and values), the placeholder cases now a Reverser; a made-dynamics
+  khs seed; `make check`; fuzz khs and flp 3 min each, every corpus
+  replayed; the FL corpus under ASan; the screens (the picker's new
+  row only).
+
 ## Session 68 (2026-10-24) [ctui-wm 275]: the Convolver's tone; v4a, the containers
 
 ctui-wm's `notes/vst-replace.md`: the last of Kilohearts' Convolver.

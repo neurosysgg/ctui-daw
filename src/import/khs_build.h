@@ -24,7 +24,11 @@
  *   (its tilt, in that loop too; -1..1 as -100..100 %), mix. An impulse
  *   not there: nothing made, the file named in the report (the user's
  *   call: no stand-in impulse);
- * - Gain -> daw.utility at its gain.
+ * - Gain -> daw.utility at its gain;
+ * - Dynamics -> daw.dynamics (v4c, Kilohearts' own): its slopes as our
+ *   ratios (1 / s either side; a slope of 0 infinity), its gains,
+ *   thresholds, knee, mix; attack and release as ms (a guess) through
+ *   an RMS detector.
  *
  * The containers (v4a) as racks, one device each: an outer effect rack
  * whose chain holds the container -- at its master's gain, beside an

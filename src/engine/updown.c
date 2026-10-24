@@ -1,0 +1,128 @@
+#include "updown.h"
+
+#include "fx/dyn.h"
+
+#include "fx.h"
+
+#define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
+
+#define A DAW_PARAM_AUTOMATE
+#define LIN DAW_SCALE_LINEAR
+#define LOG DAW_SCALE_LOG
+#define LIST DAW_SCALE_LIST
+
+#define UD_UP_MAX 30.0f
+#define UD_FLOOR (-80.0f)
+
+enum { G_DYN, G_OUT };
+static const char *const GROUPS[] = {"Dynamics", "Out"};
+static const char *const DETECTORS[] = {"peak", "rms"};
+
+static const DAW_PARAM_INFO INFO[UD_PARAMS] = {
+    {1, "in gain", "dB", -24, 24, 0, LIN, NULL, A, G_DYN, "in"},
+    {2, "low threshold", "dB", -80, 0, -40, LIN, NULL, A, G_DYN, "low"},
+    {3, "low ratio", "", 0.01f, DAW_UPDOWN_RATIO_MAX, 1, LOG, NULL, A, G_DYN,
+     "ratio"},
+    {4, "high threshold", "dB", -80, 0, -20, LIN, NULL, A, G_DYN, "high"},
+    {5, "high ratio", "", 1, DAW_UPDOWN_RATIO_MAX, 1, LOG, NULL, A, G_DYN,
+     "ratio"},
+    {6, "knee", "dB", 0, 24, 2.5f, LIN, NULL, A, G_DYN, NULL},
+    {7, "attack", "ms", 0.1f, 1000, 1, LOG, NULL, A, G_DYN, NULL},
+    {8, "release", "ms", 0.1f, 3000, 1, LOG, NULL, A, G_DYN, NULL},
+    {9, "detector", "", 0, 1, 1, LIST, DETECTORS, A, G_DYN, "detect"},
+    {10, "out gain", "dB", -24, 24, 0, LIN, NULL, A, G_OUT, "out"},
+    {11, "mix", "%", 0, 100, 100, LIN, NULL, A, G_OUT, NULL},
+};
+
+typedef struct {
+  uint32_t rate;
+  int live;
+  float p[UD_PARAMS];
+  UDSP_UDCOMP c;
+  UDSP_SMOOTH in, out, mix; /* gains, a fraction */
+  float key[2 * DAW_MAX_BLOCK], in_g[DAW_MAX_BLOCK], gain[DAW_MAX_BLOCK];
+} UD;
+
+static size_t ud_size(const DAW_SETUP *s) {
+  (void)s;
+  return sizeof(UD);
+}
+
+/* a ratio as its slope beyond the threshold: 1 / r, the top's 0 */
+static float slope(float r) {
+  return r >= DAW_UPDOWN_RATIO_MAX ? 0.0f : 1.0f / r;
+}
+
+static void ud_tune(UD *u) {
+  const float *p = u->p;
+  udsp_udcomp_set_slopes(&u->c, p[UD_HIGH], slope(p[UD_HIGH_RATIO]), p[UD_LOW],
+                         slope(p[UD_LOW_RATIO]), p[UD_KNEE], UD_UP_MAX,
+                         UD_FLOOR, p[UD_ATTACK], p[UD_RELEASE],
+                         p[UD_DETECTOR] >= 0.5f, u->rate);
+}
+
+static void ud_set(void *st, uint32_t i, float v) {
+  UD *u = st;
+  u->p[i] = v;
+  if (i == UD_IN) {
+    daw_fx_glide(&u->in, daw_fx_db(v), u->live);
+  } else if (i == UD_OUT) {
+    daw_fx_glide(&u->out, daw_fx_db(v), u->live);
+  } else if (i == UD_MIX) {
+    daw_fx_glide(&u->mix, v * 0.01f, u->live);
+  } else {
+    ud_tune(u);
+  }
+}
+
+static void ud_init(void *st, const DAW_SETUP *s, const void *data) {
+  (void)data;
+  UD *u = st;
+  const uint32_t f = daw_fx_smooth_frames(s->rate);
+  u->rate = s->rate;
+  udsp_udcomp_reset(&u->c);
+  udsp_smooth_init(&u->in, 1.0f, f);
+  udsp_smooth_init(&u->out, 1.0f, f);
+  udsp_smooth_init(&u->mix, 1.0f, f);
+}
+
+/* the detector hears the input at its gain; the dry is the input as it
+ * came */
+static void ud_render(void *st, float *io, uint32_t frames) {
+  UD *u = st;
+  for (uint32_t i = 0; i < frames; i++) {
+    const float g = udsp_smooth_next(&u->in);
+    u->in_g[i] = g;
+    u->key[2 * i] = io[2 * i] * g;
+    u->key[2 * i + 1] = io[2 * i + 1] * g;
+  }
+  udsp_udcomp_gain(&u->c, u->key, u->gain, frames);
+  for (uint32_t i = 0; i < frames; i++) {
+    const float m = udsp_smooth_next(&u->mix);
+    const float g = u->in_g[i] * u->gain[i] * udsp_smooth_next(&u->out);
+    const float y = (1.0f - m) + m * g;
+    io[2 * i] *= y;
+    io[2 * i + 1] *= y;
+  }
+}
+
+static const DAW_SPLIT SPLIT = {ud_set, NULL, ud_render};
+
+static void ud_process(void *st, const DAW_PROCESS *p) {
+  ((UD *)st)->live = 1;
+  daw_process_split(st, p, &SPLIT);
+}
+
+const DAW_DEVICE_TYPE daw_updown_type = {
+    .id = "daw.dynamics",
+    .name = "Dynamics",
+    .role = DAW_ROLE_EFFECT,
+    .n_params = UD_PARAMS,
+    .params = INFO,
+    .size = ud_size,
+    .init = ud_init,
+    .set_param = ud_set,
+    .process = ud_process,
+    .groups = GROUPS,
+    .n_groups = N(GROUPS),
+};

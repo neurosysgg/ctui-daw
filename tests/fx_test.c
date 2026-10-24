@@ -16,6 +16,7 @@
 #include "engine/effects.h"
 #include "engine/eq8.h"
 #include "engine/multiband.h"
+#include "engine/updown.h"
 #include "engine/utility.h"
 #include "rt_guard.h"
 
@@ -735,6 +736,88 @@ static void test_multiband(void) {
                   "amount 0: untouched");
 }
 
+/* --- daw.dynamics (v4c) ---------------------------------------------- */
+
+#define UPDOWN_RENDER_HASH 0x62091c318dd1cb92ull
+
+/* a sine of amp at 600 Hz through daw.dynamics set by its (index,
+ * value) pairs (RMS, no knee unless they say), its level after vs before
+ * (dB) */
+static double ud_gain_n(const float *set, size_t n, float amp) {
+  const DAW_DEVICE_TYPE *t = &daw_updown_type;
+  void *st = inst(t, (const float[]){UD_KNEE, 0, UD_DETECTOR, 1, -1});
+  for (size_t i = 0; i + 1 < n; i += 2) {
+    t->set_param(st, (uint32_t)set[i], set[i + 1]);
+  }
+  sine(g_x, LEN, 600.0, amp);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  return db(level(g_x, LEN / 2, LEN) / amp);
+}
+#define UD_GAIN(amp, ...)                                                      \
+  ud_gain_n((const float[]){__VA_ARGS__},                                      \
+            sizeof((const float[]){__VA_ARGS__}) / sizeof(float), amp)
+
+static void test_updown(void) {
+  DAW_TEST_ASSERT(fabs(UD_GAIN(0.25f, UD_IN, 0)) < 1e-4,
+                  "its defaults: untouched");
+  /* above -20 at 4:1, below -40 at 1:4 (expanding): -10 dBFS (RMS -13, 7
+   * over) -5.25, -50 (RMS -53, 13 under, slope 4) -39 */
+  const float both[] = {UD_HIGH, -20,          UD_HIGH_RATIO, 4, UD_LOW,
+                        -40,     UD_LOW_RATIO, 0.25f,         -1};
+  const double down = ud_gain_n(both, sizeof both / sizeof *both, from_db(-10)),
+               exp = ud_gain_n(both, sizeof both / sizeof *both, from_db(-50)),
+               mid = ud_gain_n(both, sizeof both / sizeof *both, from_db(-27));
+  DAW_TEST_ASSERT(
+      fabs(down + 5.25) < 0.05 && fabs(exp + 39.0) < 0.1 && fabs(mid) < 0.01,
+      "-10 dBFS %.2f dB, -50 %.2f dB, -27 between %.3f", down, exp, mid);
+  /* upward below at 4:1: -50 lifted 9.75; at the top (infinity) held at
+   * -40 -- +13, the floor of -80 never reached */
+  const double up = UD_GAIN(from_db(-50), UD_LOW, -40, UD_LOW_RATIO, 4);
+  const double held =
+      UD_GAIN(from_db(-50), UD_LOW, -40, UD_LOW_RATIO, DAW_UPDOWN_RATIO_MAX);
+  DAW_TEST_ASSERT(fabs(up - 9.75) < 0.05 && fabs(held - 13.0) < 0.05,
+                  "upward: %+.2f dB at 4:1, %+.2f at infinity", up, held);
+  /* in +6 into the 4:1 above: -16 dBFS keys as -10 (-5.25), out -3 */
+  const double gains = UD_GAIN(from_db(-16), UD_HIGH, -20, UD_HIGH_RATIO, 4,
+                               UD_IN, 6, UD_OUT, -3);
+  DAW_TEST_ASSERT(fabs(gains - (6 - 5.25 - 3)) < 0.05, "in +6, out -3: %.2f dB",
+                  gains);
+  /* half wet: the dry (the input as it came) with the wet */
+  const double half =
+      UD_GAIN(from_db(-10), UD_HIGH, -20, UD_HIGH_RATIO, 4, UD_MIX, 50);
+  const double want = db(0.5 + 0.5 * from_db(-5.25));
+  DAW_TEST_ASSERT(fabs(half - want) < 0.05, "half wet: %.2f dB (%.2f)", half,
+                  want);
+  /* a 10 dB knee at -20, infinity above: a level at the threshold a
+   * quarter of the line's 5 dB down */
+  const double knee = UD_GAIN(from_db(-17), UD_HIGH, -20, UD_HIGH_RATIO,
+                              DAW_UPDOWN_RATIO_MAX, UD_KNEE, 10);
+  DAW_TEST_ASSERT(fabs(knee + 1.25) < 0.05, "the knee: %.2f dB", knee);
+}
+
+static void test_updown_blocks(void) {
+  const DAW_DEVICE_TYPE *t = &daw_updown_type;
+  const float set[] = {
+      UD_HIGH, -24,       UD_HIGH_RATIO, 8,          UD_LOW, -36, UD_LOW_RATIO,
+      3,       UD_ATTACK, 0.5f,          UD_RELEASE, 40,     -1};
+  const CHANGE ch[3] = {
+      {3000, UD_IN, 4}, {8000, UD_LOW_RATIO, 0.3f}, {16000, UD_MIX, 60}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    noise(g_x, LEN, 23);
+    void *st = inst(t, set);
+    run(t, st, g_x, LEN, ch, 3, blocks[k]);
+    drop(t, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "blocks of 1024, 333 and 7: the same bits");
+  DAW_TEST_ASSERT(h[0] == UPDOWN_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 static void test_bands_blocks(void) {
   const DAW_DEVICE_TYPE *ts[2] = {&daw_disperser_type, &daw_multiband_type};
   const CHANGE ch[2][3] = {
@@ -929,6 +1012,8 @@ int main(void) {
   test_disperser();
   test_multiband();
   test_bands_blocks();
+  test_updown();
+  test_updown_blocks();
   test_utility();
   test_utility_blocks();
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,

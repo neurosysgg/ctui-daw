@@ -2,6 +2,7 @@
 
 #include "engine/control.h"
 #include "engine/device.h"
+#include "engine/updown.h"
 #include "khs.h"
 #include "json/buf.h"
 
@@ -294,6 +295,56 @@ static DAW_DEVICE *gain(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   return u;
 }
 
+/* Dynamics' ratios are stored as slopes beyond each threshold (dB out a
+ * dB in): ours as ratios -- above 1 / s, below 1 / s too (under 1: an
+ * expansion) --, a slope of about 0 our knob's top, infinity */
+static double high_ratio(double s) {
+  return s <= 1.0 / DAW_UPDOWN_RATIO_MAX
+             ? DAW_UPDOWN_RATIO_MAX
+             : clamp(1 / s, 1, DAW_UPDOWN_RATIO_MAX);
+}
+
+static double low_ratio(double s) {
+  return s <= 1.0 / DAW_UPDOWN_RATIO_MAX
+             ? DAW_UPDOWN_RATIO_MAX
+             : clamp(1 / s, 1.0 / DAW_UPDOWN_RATIO_MAX, DAW_UPDOWN_RATIO_MAX);
+}
+
+/* a value of a Dynamics' set into our lo..hi, what's past reported */
+static void held(DAW_KHS_BUILD *b, DAW_DEVICE *d, const char *name, double v,
+                 double lo, double hi, const char *unit) {
+  if (v < lo || v > hi) {
+    report(b, "a Dynamics' %s of %g%s: held to our %g .. %g", name, v, unit, lo,
+           hi);
+  }
+  set(d, name, clamp(v, lo, hi));
+}
+
+/* attack and release taken as ms (a guess: Kilohearts' other times are
+ * seconds, but Dynamics' sit at 0.2 .. 3, its defaults 1 -- the FL VM to
+ * settle); RMS (Kilohearts has no detector to choose) */
+static DAW_DEVICE *dynamics(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                            const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.dynamics");
+  if (!d) {
+    return NULL;
+  }
+  held(b, d, "in gain", daw_khs_num(m, "in_gain", 0), -24, 24, " dB");
+  held(b, d, "out gain", daw_khs_num(m, "out_gain", 0), -24, 24, " dB");
+  held(b, d, "low threshold", daw_khs_num(m, "low_threshold", -40), -80, 0,
+       " dB");
+  held(b, d, "high threshold", daw_khs_num(m, "high_threshold", -20), -80, 0,
+       " dB");
+  set(d, "low ratio", low_ratio(daw_khs_num(m, "low_ratio", 1)));
+  set(d, "high ratio", high_ratio(daw_khs_num(m, "high_ratio", 1)));
+  held(b, d, "knee", daw_khs_num(m, "knee", 0), 0, 24, " dB");
+  held(b, d, "attack", daw_khs_num(m, "attack", 1), 0.1, 1000, " ms");
+  held(b, d, "release", daw_khs_num(m, "release", 1), 0.1, 3000, " ms");
+  set(d, "mix", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
+  b->made = "our Dynamics";
+  return d;
+}
+
 /* --- the containers (v4a) -------------------------------------------------
  */
 
@@ -402,20 +453,69 @@ static DAW_DEVICE *device_in(DAW_DEVICE *d, const char *id) {
 }
 
 /* how Kilohearts' knob for a parameter travels (guessed past mix and the
- * macros: the FL VM to settle) and what ours takes of it */
-enum { LIN, DB };
+ * macros: the FL VM to settle) and what ours takes of it -- LIN: lo..hi
+ * in its unit; DB: a gain, in dB; LOG: lo..hi evenly in octaves; HI_RATIO
+ * a slope (1 - n)^2, 1:1 at 0 and infinity at 1 (the corpus' "Comp"
+ * macros sweep 1:1 .. 30:1 over 0.81 of it, as this says); LO_RATIO the
+ * same either side of the middle: up to infinity over it, an
+ * expansion's 1 / (2n)^2 under it */
+enum { LIN, DB, LOG, HI_RATIO, LO_RATIO };
 typedef struct {
   const char *type, *param; /* Kilohearts' module and parameter */
   const char *dev, *ours;   /* our device and its parameter */
-  int scale;                /* LIN: lo..hi in its unit; DB: a gain, in dB */
-  double lo, hi, times;     /* ours = its value * times (DB: in dB) */
+  int scale;
+  double lo, hi, times; /* ours = its value * times (DB: in dB) */
 } KNOB;
 
 static const KNOB KNOBS[] = {
     {"gain", "gain", "daw.utility", "gain", DB, -36, 36, 1},
     {"distortion", "mix", "daw.saturator", "dry/wet", LIN, 0, 1, 100},
     {"convolver", "mix", "daw.convolver", "dry/wet", LIN, 0, 1, 100},
+    {"dynamics", "in_gain", "daw.dynamics", "in gain", LIN, -24, 24, 1},
+    {"dynamics", "out_gain", "daw.dynamics", "out gain", LIN, -24, 24, 1},
+    {"dynamics", "low_threshold", "daw.dynamics", "low threshold", LIN, -60, 0,
+     1},
+    {"dynamics", "high_threshold", "daw.dynamics", "high threshold", LIN, -60,
+     0, 1},
+    {"dynamics", "low_ratio", "daw.dynamics", "low ratio", LO_RATIO, 0, 1, 1},
+    {"dynamics", "high_ratio", "daw.dynamics", "high ratio", HI_RATIO, 0, 1, 1},
+    {"dynamics", "knee", "daw.dynamics", "knee", LIN, 0, 24, 1},
+    {"dynamics", "attack", "daw.dynamics", "attack", LOG, 0.1, 1000, 1},
+    {"dynamics", "release", "daw.dynamics", "release", LOG, 0.1, 1000, 1},
+    {"dynamics", "mix", "daw.dynamics", "mix", LIN, 0, 1, 100},
 };
+
+/* where Kilohearts' knob sits (0..1) at its stored value v */
+static double knob_pos(const KNOB *k, double v) {
+  switch (k->scale) {
+  case DB:
+    return (db(v) - k->lo) / (k->hi - k->lo);
+  case LOG:
+    return log(clamp(v, k->lo, k->hi) / k->lo) / log(k->hi / k->lo);
+  case HI_RATIO:
+    return 1 - sqrt(clamp(v, 0, 1));
+  case LO_RATIO:
+    return v <= 1 ? 1 - 0.5 * sqrt(v > 0 ? v : 0) : 0.5 / sqrt(v);
+  default:
+    return (v - k->lo) / (k->hi - k->lo);
+  }
+}
+
+/* ours at the knob's n */
+static double knob_ours(const KNOB *k, double n) {
+  switch (k->scale) {
+  case LOG:
+    return k->lo * pow(k->hi / k->lo, n) * k->times;
+  case HI_RATIO:
+    return high_ratio((1 - n) * (1 - n));
+  case LO_RATIO:
+    return low_ratio(n >= 0.5 ? (2 - 2 * n) * (2 - 2 * n)
+                     : n > 0  ? 1 / (4 * n * n)
+                              : 1e9);
+  default: /* LIN, DB */
+    return (k->lo + n * (k->hi - k->lo)) * k->times;
+  }
+}
 
 /* a modulated knob resolved: our device and parameter, its knob's
  * travel, and where it sits */
@@ -468,11 +568,7 @@ static int resolve(const MADE *t, const char *path, TARGET *out) {
 
 /* where the knob is, its travel moved by delta (0..1, clamped), as ours */
 static float ours_at(const TARGET *t, double delta) {
-  const KNOB *k = &t->k;
-  const double base = k->scale == DB ? db(t->base) : t->base;
-  double n = (base - k->lo) / (k->hi - k->lo) + delta;
-  n = clamp(n, 0, 1);
-  return (float)((k->lo + n * (k->hi - k->lo)) * k->times);
+  return (float)knob_ours(&t->k, clamp(knob_pos(&t->k, t->base) + delta, 0, 1));
 }
 
 /* a macro's source at its 0 and its 1 (Kilohearts' range modes:
@@ -871,8 +967,13 @@ typedef struct {
 } MAKER;
 
 static const MAKER MAKERS[] = {
-    {"disperser", disperser}, {"limiter", limiter}, {"distortion", distortion},
-    {"convolver", convolver}, {"gain", gain},       {"multipass", multipass},
+    {"disperser", disperser},
+    {"limiter", limiter},
+    {"distortion", distortion},
+    {"convolver", convolver},
+    {"gain", gain},
+    {"dynamics", dynamics},
+    {"multipass", multipass},
     {"micropass", snap_heap},
 };
 

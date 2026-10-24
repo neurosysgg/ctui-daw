@@ -16,7 +16,9 @@
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/control.h"
 #include "engine/model.h"
+#include "engine/updown.h"
 #include "import/khs.h"
 #include "import/khs_build.h"
 #include "import/zip.h"
@@ -659,7 +661,7 @@ static void test_convolver(void) {
 #define SNAP(model) "{\"type_id\": \"kxxx\", \"state\": {\"model\": " model "}}"
 #define DISPERSER "{\"$type\": \"disperser\", \"order\": \"4\"}"
 #define GAIN(g) "{\"$type\": \"gain\", \"gain\": \"" g "\"}"
-#define DYNAMICS "{\"$type\": \"dynamics\", \"low_ratio\": \"6\"}"
+#define REVERSER "{\"$type\": \"reverser\"}"
 
 #define MULTIPASS                                                                                              \
   "{\"model\": {\"$type\": \"multipass\", \"split_1_frequency\": "                                             \
@@ -668,7 +670,7 @@ static void test_convolver(void) {
   "\"1\", \"mix\": \"0.25\"}, \"lanes\": [" LANE("0.5", "0", "1", "false", "true", SNAP(DISPERSER)) ", " LANE( \
       "1", "0", "1", "true", "true",                                                                           \
       SNAP(                                                                                                    \
-          DISPERSER)) ", " PLAIN(SNAP(DYNAMICS)) ", " PLAIN("") ", " PLAIN(SNAP(GAIN("2"))) ", " PLAIN(SNAP(GAIN("0.5"))) ", " PLAIN(SNAP("{\"$type\": \"limiter\"}")) "]}}"
+          DISPERSER)) ", " PLAIN(SNAP(REVERSER)) ", " PLAIN("") ", " PLAIN(SNAP(GAIN("2"))) ", " PLAIN(SNAP(GAIN("0.5"))) ", " PLAIN(SNAP("{\"$type\": \"limiter\"}")) "]}}"
 #define SNAP_HEAP                                                                                                                                            \
   "{\"model\": {\"$type\": \"micropass\", \"routing_1\": \"true\", "                                                                                         \
   "\"routing_2\": \"false\", \"routing_3\": \"true\", \"routing_4\": "                                                                                       \
@@ -730,7 +732,7 @@ static int vol(const DAW_CHAIN *c, double v) {
 }
 
 /* a Multipass: its pre lane (6), its five bands split where it says --
- * a band's gain its chain's, one muted its snap-ins bypassed, a Dynamics
+ * a band's gain its chain's, one muted its snap-ins bypassed, a Reverser
  * a placeholder holding its model --, its post lane (7); its master's mix
  * the rack's own dry / wet */
 static void test_multipass(void) {
@@ -762,12 +764,12 @@ static void test_multipass(void) {
       vol(b1, 0.5) && is(dev(b1, 0), "daw.disperser") && !dev(b1, 0)->bypass &&
           vol(b2, 1) && dev(b2, 0) && dev(b2, 0)->bypass && pl &&
           !strcmp(pl->format, "kilohearts") && !strcmp(pl->id, "kxxx") &&
-          !strcmp(pl->name, "Dynamics") && b4->n_devices == 0,
+          !strcmp(pl->name, "Reverser") && b4->n_devices == 0,
       "a band's gain its chain's, a muted one's snap-ins "
-      "bypassed, a Dynamics a placeholder, an empty band empty");
+      "bypassed, a Reverser a placeholder, an empty band empty");
   DAW_TEST_ASSERT(
       !strcmp(made, "our rack, its bands: 5 snap-ins ours, 1 placeholder") &&
-          strstr(lines, "a Dynamics inside: none of our devices for it yet"),
+          strstr(lines, "a Reverser inside: none of our devices for it yet"),
       "said: %s", made);
 }
 
@@ -984,6 +986,99 @@ static void test_macros(void) {
       "reported; the slot past numModulations left");
 }
 
+/* a Dynamics: its slopes as our ratios (1 / s; under 1 below an
+ * expansion; 0 infinity), the rest in its units, what's past ours held
+ * and reported */
+static void test_dynamics(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      "{\"model\": {\"$type\": \"dynamics\", \"in_gain\": \"0.72\", "
+      "\"out_gain\": \"-5\", \"low_threshold\": \"-45\", \"low_ratio\": "
+      "\"0.1\", \"high_threshold\": \"-34.5\", \"high_ratio\": "
+      "\"0.033333335\", \"knee\": \"2.5\", \"attack\": \"0.2\", "
+      "\"release\": \"3.11\", \"mix\": \"0.5\"}}",
+      &ch, &made);
+  DAW_TEST_ASSERT(
+      is(d, "daw.dynamics") && near(pv(d, "in gain"), 0.72) &&
+          near(pv(d, "out gain"), -5) && near(pv(d, "low threshold"), -45) &&
+          near(pv(d, "low ratio"), 10) &&
+          near(pv(d, "high threshold"), -34.5) &&
+          fabs(pv(d, "high ratio") - 30) < 1e-3 && near(pv(d, "knee"), 2.5) &&
+          near(pv(d, "attack"), 0.2) && near(pv(d, "release"), 3.11) &&
+          near(pv(d, "mix"), 50) && !strcmp(made, "our Dynamics"),
+      "a Dynamics ours: 10:1 upward below, 30:1 above (%g, %g)",
+      d ? (double)pv(d, "low ratio") : -1.0,
+      d ? (double)pv(d, "high ratio") : -1.0);
+  d = made_of("{\"model\": {\"$type\": \"dynamics\", \"low_ratio\": \"20\", "
+              "\"high_ratio\": \"0\", \"in_gain\": \"30\"}}",
+              &ch, &made);
+  DAW_TEST_ASSERT(
+      is(d, "daw.dynamics") && near(pv(d, "low ratio"), 0.05) &&
+          pv(d, "high ratio") == DAW_UPDOWN_RATIO_MAX &&
+          near(pv(d, "in gain"), 24) &&
+          strstr(lines, "a Dynamics' in gain of 30 dB: held to our -24 .. 24"),
+      "slope 20 below: 1:20; 0 above: infinity; +30 dB in held, reported");
+}
+
+/* a Dynamics' knobs under a container's macros: an inverted one at 1 on
+ * its high ratio (Comp: 1:1 at 0, its own 28.7:1 at 1), a unipolar one
+ * at 0 on its attack (its 0.2 ms to the knob's top), one at 0.5 on its
+ * low ratio (1:1 to infinity: half way along ours, 10:1) */
+static void test_dynamics_macros(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      "{\"model\": {\"$type\": \"micropass\", \"macros\": [{\"value\": "
+      "\"1\", \"range_mode\": \"inverted\"}, {\"value\": \"0\"}, "
+      "{\"value\": \"0.5\"}], \"globals\": {\"numModulations\": \"3\", "
+      "\"modulations\": [" MOD(
+          "1", "\"high_ratio\"", "0",
+          "-0.8124608") ", " MOD("1", "\"attack\"", "1",
+                                 "1") ", " MOD("1",
+                                               "\"low_"
+                                               "ratio\"",
+                                               "2",
+                                               "0.5") "]}"
+                                                      ", "
+                                                      "\"l"
+                                                      "an"
+                                                      "es"
+                                                      "\":"
+                                                      " [" PLAIN(
+                                                          "{\"instance_id\": "
+                                                          "\"1\", \"state\": "
+                                                          "{\"model\": "
+                                                          "{\"$type\": "
+                                                          "\"dynamics\", "
+                                                          "\"high_ratio\": "
+                                                          "\"0.034856144\", "
+                                                          "\"attack\": "
+                                                          "\"0.2\", "
+                                                          "\"low_ratio\": "
+                                                          "\"1\"}}}") "]}}",
+      &ch, &made);
+  const DAW_DEVICE *dy = dev(chain(d, 0), 0);
+  DAW_DEVICE *rack = NULL;
+  const int hr = dy ? daw_param_index(dy->type, "high ratio") : -1;
+  const DAW_MACRO_MAP *m =
+      hr >= 0 ? daw_macro_of(proj, dy->id, (uint32_t)hr, &rack) : NULL;
+  DAW_TEST_ASSERT(is(dy, "daw.dynamics") && m && rack == d &&
+                      fabs(m->min - 1.00168) < 1e-3 &&
+                      fabs(m->max - 1 / 0.034856144) < 1e-2 &&
+                      fabs(pv(dy, "high ratio") - 1 / 0.034856144) < 1e-2,
+                  "Comp on the high ratio: %g .. %g, at 1 %g", m ? m->min : -1,
+                  m ? m->max : -1, dy ? (double)pv(dy, "high ratio") : -1.0);
+  const int at = dy ? daw_param_index(dy->type, "attack") : -1;
+  m = at >= 0 ? daw_macro_of(proj, dy->id, (uint32_t)at, &rack) : NULL;
+  DAW_TEST_ASSERT(m && near(m->min, 0.2) && near(m->max, 1000) &&
+                      near(pv(dy, "attack"), 0.2),
+                  "the attack: 0.2 .. 1000 ms, at 0 its 0.2");
+  DAW_TEST_ASSERT(fabs(pv(dy, "low ratio") - 10) < 1e-2,
+                  "the low ratio half way to infinity: %g",
+                  dy ? (double)pv(dy, "low ratio") : -1.0);
+}
+
 /* containers nested past the cap: the rest placeholders, reported (as
  * deep as ctui's JSON reads) */
 static void test_nested(void) {
@@ -1027,6 +1122,8 @@ int main(void) {
     test_multipass();
     test_snap_heap();
     test_macros();
+    test_dynamics();
+    test_dynamics_macros();
     test_nested();
   }
   char cmd[600];

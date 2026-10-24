@@ -10,6 +10,7 @@
 
 #include "engine/engine.h"
 #include "engine/plan.h"
+#include "engine/pool.h"
 #include "engine/render.h"
 #include "engine/ring.h"
 #include "import/utrk.h"
@@ -40,10 +41,17 @@ static int16_t *read_pcm(const char *path, size_t *n) {
   return pcm;
 }
 
-/* the realtime side, guarded */
+/* the pool the songs play on (NULL: the one thread), and every how many
+ * cycles its count changes (0: never; 4, 1, 2, 3 in turn) */
+static DAW_POOL *live_pool;
+static int live_switch;
+
+/* the realtime side, guarded -- every thread with a pool */
 static void process(DAW_ENGINE *e, float *out, uint32_t frames) {
   daw_rt_guarded = 1;
+  atomic_store(&daw_rt_guard_all, live_pool != NULL);
   daw_engine_process(e, out, frames);
+  atomic_store(&daw_rt_guard_all, 0);
   daw_rt_guarded = 0;
 }
 
@@ -123,6 +131,7 @@ static int16_t *play_song(DAW_PROJECT *p, size_t total, uint32_t block,
                           int swap) {
   char err[128];
   DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_set_pool(e, live_pool);
   if (!daw_engine_install(e, p, err, sizeof(err))) {
     printf("  install: %s\n", err);
     daw_engine_free(e);
@@ -136,6 +145,10 @@ static int16_t *play_song(DAW_PROJECT *p, size_t total, uint32_t block,
     uint32_t k = total - done < block ? (uint32_t)(total - done) : block;
     if (swap && cycle % swap == swap - 1) {
       daw_engine_install(e, p, err, sizeof(err));
+    }
+    if (live_switch && cycle % live_switch == 0) {
+      static const unsigned counts[] = {4, 1, 2, 3};
+      daw_engine_threads(e, counts[cycle / live_switch % 4], 0);
     }
     process(e, buf, k);
     daw_pcm16(buf, pcm + done * 2, (size_t)k * 2);
@@ -172,8 +185,90 @@ static void test_golden(const char *name) {
   free(got);
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "%s: the realtime side never allocated or locked", name);
+  /* on a live pool's threads (p3): woken at each cycle, resting after */
+  live_pool = daw_pool_new_with(4, &(DAW_POOL_OPTS){.spin_ns = 50000});
+  got = play_song(p, total, 256, 0);
+  DAW_TEST_ASSERT(got && memcmp(got, want, nw * 2) == 0,
+                  "%s: on four threads, every sample the reference's", name);
+  free(got);
+  got = play_song(p, total, 333, 7);
+  DAW_TEST_ASSERT(got && memcmp(got, want, nw * 2) == 0,
+                  "%s: four threads, installed again every 7th cycle", name);
+  free(got);
+  live_switch = 3; /* the adaptive count's moves, made often */
+  got = play_song(p, total, 256, 5);
+  DAW_TEST_ASSERT(got && memcmp(got, want, nw * 2) == 0,
+                  "%s: 4, 1, 2, 3 threads in turn every 3rd cycle, every "
+                  "sample still",
+                  name);
+  free(got);
+  live_switch = 0;
+  daw_pool_free(live_pool);
+  live_pool = NULL;
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "%s: nothing allocated or locked on any of them", name);
   free(want);
   daw_project_free(p);
+}
+
+static void sleep_ms(int ms);
+
+/* a live pool's hooks (p3; the driver's daw_driver_pool): its threads
+ * made by create, start run on each before the pool's handed out */
+static atomic_int made, started;
+
+static int count_create(void *user, pthread_t *t, void *(*fn)(void *),
+                        void *arg) {
+  (void)user;
+  atomic_fetch_add(&made, 1);
+  return pthread_create(t, NULL, fn, arg);
+}
+
+static void count_start(void *user, unsigned i) {
+  atomic_fetch_add((atomic_int *)user, (int)i); /* 1 + 2 + 3 */
+  atomic_fetch_add(&started, 1);
+}
+
+/* every thread in, the caller waiting for them (a second at most): a
+ * worker coming late finds the job over and skips it */
+static void count_job(void *arg, unsigned i) {
+  atomic_fetch_add((atomic_int *)arg, (int)i + 1);
+  for (int k = 0;
+       i == 0 && atomic_load((atomic_int *)arg) != 1 + 2 + 3 + 4 && k < 1000000;
+       k++) {
+    daw_pool_pause();
+  }
+}
+
+static void test_live_pool(void) {
+  atomic_int workers = 0;
+  DAW_POOL *pool = daw_pool_new_with(
+      4, &(DAW_POOL_OPTS){count_create, count_start, &workers, 10000});
+  DAW_TEST_ASSERT(pool && atomic_load(&made) == 3 &&
+                      atomic_load(&started) == 3 &&
+                      atomic_load(&workers) == 1 + 2 + 3,
+                  "three workers made by the hook, each started before "
+                  "the pool's handed out");
+  atomic_int sum = 0;
+  int seen = 0;
+  for (int rep = 0; pool && rep < 50; rep++) {
+    daw_pool_wake(pool);
+    atomic_store(&sum, 0);
+    const unsigned n = daw_pool_run(pool, count_job, &sum);
+    if (n != 4 || atomic_load(&sum) != 1 + 2 + 3 + 4) {
+      break;
+    }
+    daw_pool_rest(pool);
+    if (rep % 10 == 0) {
+      sleep_ms(1); /* asleep in between: woken again */
+    }
+    seen = rep + 1;
+  }
+  DAW_TEST_ASSERT(seen == 50, "50 jobs woken and rested, all four in each (%d)",
+                  seen);
+  daw_pool_free(pool);
+  daw_pool_wake(NULL);
+  daw_pool_rest(NULL);
 }
 
 static void test_guard_works(void) {
@@ -571,6 +666,12 @@ static void test_threads(void) {
   if (!d) {
     return;
   }
+  /* the songs on the driver's pool (p3): null's workers, none realtime */
+  unsigned realtime = 9;
+  DAW_POOL *pool = daw_driver_pool(d, 4, &realtime);
+  DAW_TEST_ASSERT(pool && daw_pool_threads(pool) == 4 && realtime == 0,
+                  "the null driver's pool: four threads, none realtime");
+  daw_engine_set_pool(rt.e, pool);
   daw_driver_active(d, 1);
   daw_engine_play(rt.e);
   daw_engine_metronome(rt.e, 1);
@@ -606,6 +707,7 @@ static void test_threads(void) {
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "nothing allocated or locked on its thread");
   daw_engine_free(rt.e);
+  daw_pool_free(pool);
   daw_project_free(p);
 }
 
@@ -774,6 +876,7 @@ int main(void) {
   test_metronome();
   test_tempo_swap_keeps_beat();
   test_threads();
+  test_live_pool();
   test_preview();
   test_inputs();
   return daw_test_summary();

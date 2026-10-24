@@ -535,6 +535,7 @@ ctui-daw save SONG FOLDER        # as a project (a .utrk converted)
 ctui-daw import FILE.dawproject FOLDER   # the same, its report as import.txt
 ctui-daw play SONG [--driver pipewire|null] [--quantum N]
                    [--loop BAR-BAR] [--metronome] [--seconds S]
+                   [--threads N] [--stats]
 ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D] [--quantum N]
 ctui-daw impulses                # the factory impulse responses, where missing
 ```
@@ -550,7 +551,14 @@ A render, an export, a freeze and a bounce run their tracks on several
 threads at once -- one per physical core by default, the same bits as
 on one (ctui-wm's notes/daw-threads.md): config.json's `"threads"` (0
 or missing: a core each, 1: one thread) or `--threads N` on the command
-line. Playing live is still one thread.
+line. Playing live takes as many as the song needs, up to the same
+count: one while every cycle stays under half its period, all of them
+(realtime, as PipeWire's own thread) from the first cycle that doesn't,
+one tried again once a window of playing shows it would fit. The count a
+project was left on, at its quantum, is where it starts next time
+(`~/.cache/ctui-daw/live/`, a file per project folder; only a hint).
+`play --threads N` keeps N all along; `--stats` prints the cycles'
+processing times when it ends.
 
 SONG is a project's folder (or its project.json), a `.dawproject` or a
 `.utrk`.

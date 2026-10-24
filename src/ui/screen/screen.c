@@ -12,6 +12,7 @@
 
 #include "import/files.h"
 #include "io/cpu.h"
+#include "io/livehint.h"
 
 static void save_project(SCREEN *s, const char *folder);
 
@@ -967,6 +968,26 @@ static void save_project(SCREEN *s, const char *folder) {
   snprintf(s->msg, sizeof s->msg, "Saved %.600s/project.json", dir);
 }
 
+/* the live pool's count worked out as the project plays, from the one
+ * it ran on when it was left (p3: the folder's hint; none, one) */
+static void live_start(SCREEN *s) {
+  if (!s->live) {
+    return;
+  }
+  const unsigned hint =
+      s->dir[0] ? daw_live_hint(s->dir, s->quantum, daw_pool_threads(s->live))
+                : 0;
+  daw_engine_threads(s->e, hint ? hint : 1, 1);
+}
+
+/* the project left: the count it ran on, its hint for next time */
+static void live_end(SCREEN *s) {
+  DAW_ENGINE_STATE st;
+  if (s->live && s->dir[0] && daw_engine_state(s->e, &st) && st.threads) {
+    daw_live_hint_save(s->dir, s->quantum, st.threads);
+  }
+}
+
 int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
                             const char *dir) {
   char err[256];
@@ -980,6 +1001,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
     return 0;
   }
   s->retired = r;
+  live_end(s);
   all_notes_off(s);
   daw_engine_stop(s->e);
   daw_screen_record_stop(s); /* its take finds no tracks: dropped */
@@ -997,6 +1019,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   daw_engine_loop(s->e, p->looping, p->loop[0], p->loop[1]); /* its own */
   snprintf(s->title, sizeof s->title, "%s", title);
   snprintf(s->dir, sizeof s->dir, "%s", dir ? dir : "");
+  live_start(s);
   s->quit_asked = 0;
   /* nothing points into the old project any more */
   daw_clip_free(s->board);
@@ -2047,6 +2070,7 @@ static void run_end(SCREEN *s) {
   daw_streamer_free(s->streamer);
   daw_streams_free(s->streams);
   daw_pool_free(s->pool); /* no render on it any more */
+  daw_pool_free(s->live); /* the engine's gone */
   daw_browser_free(&s->br);
   free(s->plugin_info);
 }
@@ -2131,6 +2155,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     s.sel_id = p->tracks[0]->id;
     daw_screen_route(&s);
   }
+  s.quantum = quantum;
   DAW_DRIVER_CONFIG cfg = {"ctui-daw", p->rate, quantum, on_cycle, s.e, 1};
   s.d = daw_driver_open(driver, &cfg, err, sizeof err);
   if (!s.d) {
@@ -2141,8 +2166,12 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     daw_project_free(p);
     return 1;
   }
+  /* the songs' ops on threads from the next install (p3) */
+  s.live = daw_driver_pool(s.d, threads, NULL);
+  daw_engine_set_pool(s.e, s.live);
+  live_start(&s);
   daw_screen_sources(&s);
-  daw_screen_reinstall(&s); /* the tracks' inputs patched */
+  daw_screen_reinstall(&s); /* the tracks' inputs patched, on the pool */
   CTUI_GFX_MODE gfx = CTUI_GFX_TRUECOLOR;
   if (ctui_init(E_WRN | E_ERR, &gfx) != 0) {
     daw_driver_close(s.d);
@@ -2182,6 +2211,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_screen_activity(&s);
   ctui_app_run(&s.app, screen, 0);
 
+  live_end(&s);
   all_notes_off(&s);
   daw_clip_free(s.board);
   daw_screen_range_board_free(&s);

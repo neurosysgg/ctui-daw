@@ -4,6 +4,9 @@
 #include <pipewire/filter.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/latency-utils.h>
+#include <spa/support/thread.h>
+
+#include <pthread.h>
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -734,6 +737,45 @@ static void pw_patch(void *d, const DAW_DRIVER_PATCH *patch, size_t n) {
   pw_thread_loop_unlock(p->loop);
 }
 
+/* a live pool's worker (driver.h): made by module-rt's thread utils
+ * (the context's), which make realtime only threads they made -- by
+ * their thread id, which rtkit takes, recorded as the thread starts --
+ * at its default priority, the data loop's (rtkit when the process may
+ * not set it itself). Joined with pthread_join: the record goes with the
+ * context. */
+static struct spa_thread_utils *utils(PW *p) {
+  return pw_context_get_object(p->context, SPA_TYPE_INTERFACE_ThreadUtils);
+}
+
+static int pw_thread(void *v, pthread_t *t, void *(*fn)(void *), void *arg) {
+  PW *p = v;
+  pw_thread_loop_lock(p->loop);
+  struct spa_thread_utils *u = utils(p);
+  struct spa_thread *st = u ? spa_thread_utils_create(u, NULL, fn, arg) : NULL;
+  pw_thread_loop_unlock(p->loop);
+  if (!u) {
+    return pthread_create(t, NULL, fn, arg);
+  }
+  if (!st) {
+    return -1;
+  }
+  *t = (pthread_t)st;
+  return 0;
+}
+
+/* asked only: module-rt asks rtkit from a thread of its own, and its
+ * answer is 0 also when rtkit refuses (its burst limit: 25 requests in
+ * 20 s a user) -- driver.c reads what the thread became */
+static void pw_realtime(void *v, pthread_t t) {
+  PW *p = v;
+  pw_thread_loop_lock(p->loop);
+  struct spa_thread_utils *u = utils(p);
+  if (u) {
+    spa_thread_utils_acquire_rt(u, (struct spa_thread *)t, -1);
+  }
+  pw_thread_loop_unlock(p->loop);
+}
+
 const DAW_DRIVER_KIND daw_driver_pipewire = {
-    pw_open,        pw_close,   pw_active, pw_info,
-    pw_midi_inputs, pw_sources, pw_patch};
+    pw_open,    pw_close, pw_active, pw_info,    pw_midi_inputs,
+    pw_sources, pw_patch, pw_thread, pw_realtime};

@@ -4,6 +4,66 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 56 (2026-10-24) [ctui-wm 265]: p3, live on the pool -- realtime workers, an adaptive count, a hint
+
+ctui-wm's `notes/daw-threads.md` p3. The realtime thread's process on
+the pool, its workers realtime; the user's call on how many: adaptive,
+with the last count a project ran on kept as a hint read at its load.
+
+- **The pool** (`engine/pool.[ch]`): `daw_pool_new_with` (`DAW_POOL_OPTS`:
+  a hook making the workers' threads, one run on each before it returns,
+  the spin); `daw_pool_wake` (the cycle's start: workers spinning by the
+  time the ops start), `daw_pool_rest` (its end: asleep now, not after
+  their spin -- 8 threads at 64 frames 90 -> 44 % of a core);
+  `daw_pool_use` / `daw_pool_using` (the threads taking jobs, the rest
+  parked on a futex of their own; one: the plan's plain loop); a nap
+  every 50 ms awake (RLIMIT_RTTIME: rtkit's 200 ms kill a realtime
+  thread that never blocks); `daw_pool_tid`.
+- **The driver** (`io/driver.[ch]`, pw.c): `daw_driver_pool` -- its
+  workers made by module-rt's thread utils (it makes realtime only the
+  threads it made: -ESRCH otherwise; rtkit takes the thread id it
+  records), asked for realtime once running, the answer read back by
+  `daw_driver_is_realtime` (the kernel's, by tid: module-rt says 0 also
+  when rtkit refuses -- its burst limit, 25 requests in 20 s a user --,
+  it asks from a thread of its own, glibc's pthread_getschedparam
+  answers from a cache; musl's sched_getscheduler is a stub, so the
+  system call). FTZ on each worker. RR 20 here, as the data loop.
+- **The engine**: `daw_engine_set_pool` (songs installed after run on
+  it), `daw_engine_threads(e, n, adapt)` (a command: the RT side's own
+  pool pointer with it -- TSAN found the publish reading the UI's),
+  `DAW_ENGINE_STATE.threads`. Each cycle's one-thread estimate: its time,
+  the pool's part replaced by the threads' summed work
+  (`daw_plan_cost`: a clock read where a thread starts and stops waiting
+  for a task, not per task).
+- **Adaptive** (`engine/adapt.[ch]`, the user's call): one thread until a
+  cycle passes 0.5 of its period, then every thread at once; on the
+  pool, a window (5 s playing) with no cycle past 0.8 tries one again; a
+  try back up before its wait doubles the wait (to 80 s), one that held
+  resets it. Stopped, nothing counts. Why a try: on 8 threads the
+  estimate's median read 0.25 against one thread's 0.12 (dubstep and
+  house, 64 frames) -- the work spread over cores costs more -- so it
+  bounds one thread, it can't measure it.
+- **The hint** (`io/livehint.[ch]`): `~/.cache/ctui-daw/live/<FNV of the
+  real path>.json`, `{"project", "quantum", "threads"}`, saved when the
+  project is left (quit, another opened; play's end), read at its load;
+  another project's, another quantum's, out of range, broken: not taken.
+- **play**: `--threads N` (fixed), `--stats` (cycle times by the us,
+  CPU), the count in the status line and each change printed.
+- Measured (tools/pw-private.sh, three genproj songs, 10 s each, fixed
+  counts; ctui-wm's notes/daw-threads.md has the table): no xruns
+  anywhere; 64 frames p50 153-158 -> 67-85 us, p99 327-394 -> 245-300 at
+  4-8 threads, 12 -> 23-26 % of a core at 4, 43-46 at 8; 256 frames p50
+  615-667 -> 177-254, p99 1044-1126 -> 604-645. Adaptive: genproj's
+  songs at 64 and 256 stay on one (12-13 %); at 32 frames on 8.
+- Tests: engine_test plays the goldens on a live pool, also with the
+  count moved every 3rd cycle (4, 1, 2, 3: every sample the
+  reference's); the pool's hooks, wake and rest; the null driver's
+  pool; driver_test (test-pw): a pool's realtime workers the ones the
+  kernel schedules so; threads_test (new): adapt's arithmetic, the
+  hint's file. Suites on v3, SAN, TSAN, SSE2 and clang; test-pw; TSAN
+  over a live run (null driver, 8 threads). screens.py: the same
+  (rackmod flaky once; plugins fails at HEAD too).
+
 ## Session 55 (2026-10-24) [ctui-wm 264]: several cores -- p0 on paper, p1, p2 the threads
 
 The user's idea: the engine on several cores, tracks that don't depend

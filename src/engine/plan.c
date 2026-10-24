@@ -392,6 +392,12 @@ struct DAW_PLAN {
   uint32_t gen;
   SCRATCH *scratch;
   unsigned n_scratch;
+  /* each thread's time in tasks, the last job (its own slot), and what
+   * the processes on the pool took since daw_plan_cost: their wall time
+   * on the caller, the threads' summed work -- the engine's one-thread
+   * estimate (p3) */
+  uint64_t *busy;
+  uint64_t cost_wall, cost_work;
   uint32_t run_frames;
   const DAW_TRANSPORT *run_tr;
   INST *inst;
@@ -2398,7 +2404,9 @@ static void scratch_free(DAW_PLAN *pl) {
     free(pl->scratch[k].discard);
   }
   free(pl->scratch);
+  free(pl->busy);
   pl->scratch = NULL;
+  pl->busy = NULL;
   pl->n_scratch = 0;
 }
 
@@ -2420,7 +2428,8 @@ static int pool_state(DAW_PLAN *pl) {
   }
   scratch_free(pl);
   pl->scratch = calloc(threads, sizeof(SCRATCH));
-  if (!pl->scratch) {
+  pl->busy = calloc(threads, sizeof(*pl->busy));
+  if (!pl->scratch || !pl->busy) {
     return 0;
   }
   pl->n_scratch = threads;
@@ -2461,6 +2470,16 @@ int daw_plan_pool(DAW_PLAN *pl, DAW_POOL *pool) {
   }
   return 1;
 #endif
+}
+
+void daw_plan_wake(DAW_PLAN *pl) { daw_pool_wake(pl->pool); }
+
+void daw_plan_rest(DAW_PLAN *pl) { daw_pool_rest(pl->pool); }
+
+void daw_plan_cost(DAW_PLAN *pl, uint64_t *wall, uint64_t *work) {
+  *wall = pl->cost_wall;
+  *work = pl->cost_work;
+  pl->cost_wall = pl->cost_work = 0;
 }
 
 /* the ops as tasks (p2; the plan's comment on task_at): made with the
@@ -4041,16 +4060,28 @@ static void tasks_run(void *arg, unsigned thread) {
   DAW_PLAN *pl = arg;
   const SCRATCH *sc = &pl->scratch[thread];
   int64_t next = -1;
+  /* its work: the time here less the waits for a task (a clock read
+   * where it starts and ends waiting, not per task) */
+  const uint64_t in = daw_pool_now();
+  uint64_t idle = 0, idle_from = 0;
   for (;;) {
     const int64_t t = next >= 0 ? next : pop(pl);
     next = -1;
     if (t < 0) {
+      if (!idle_from) {
+        idle_from = daw_pool_now();
+      }
       if (atomic_load_explicit(&pl->done, memory_order_acquire) ==
           pl->n_tasks) {
+        pl->busy[thread] = idle_from - in - idle;
         return;
       }
       daw_pool_pause();
       continue;
+    }
+    if (idle_from) {
+      idle += daw_pool_now() - idle_from;
+      idle_from = 0;
     }
     for (uint32_t k = pl->task_at[t]; k < pl->task_at[t + 1]; k++) {
       op_run(pl, sc, pl->task_ops[k], pl->run_frames, pl->run_tr);
@@ -4101,7 +4132,16 @@ static void process_pool(DAW_PLAN *pl, uint32_t frames,
       push(pl, t);
     }
   }
+  const unsigned threads = daw_pool_using(pl->pool);
+  for (unsigned k = 0; k < threads; k++) {
+    pl->busy[k] = 0; /* a worker that came too late: none */
+  }
+  const uint64_t t0 = daw_pool_now();
   daw_pool_run(pl->pool, tasks_run, pl);
+  pl->cost_wall += daw_pool_now() - t0;
+  for (unsigned k = 0; k < threads; k++) {
+    pl->cost_work += pl->busy[k];
+  }
 }
 
 void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
@@ -4136,7 +4176,7 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
   modulate(pl, frames, transport);
   glide(pl, frames);
 #endif
-  if (pl->pool) {
+  if (pl->pool && daw_pool_using(pl->pool) > 1) {
     process_pool(pl, frames, transport);
   } else {
     const SCRATCH sc = {pl->ramp2, pl->stem_buf,

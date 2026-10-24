@@ -2,12 +2,17 @@
 
 #include "driver.h"
 
+#include "engine/pool.h"
+
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <time.h>
+#include <unistd.h>
 #if defined(__SSE__) || defined(__x86_64__)
 #include <xmmintrin.h>
 #endif
@@ -84,6 +89,59 @@ void daw_driver_rt_thread(void) {
   __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
   __asm__ volatile("msr fpcr, %0" ::"r"(fpcr | (1ull << 24))); /* FZ */
 #endif
+}
+
+/* a live pool's spin after a job or the cycle's wake (ns): the cycle's
+ * serial part and the gaps between its blocks, not the time between
+ * cycles -- the realtime thread wakes them at each one's start */
+#define LIVE_SPIN_NS 100000
+
+static int thread(void *user, pthread_t *t, void *(*fn)(void *), void *arg) {
+  DAW_DRIVER *d = user;
+  return d->kind->thread(d->impl, t, fn, arg);
+}
+
+static void start(void *user, unsigned i) {
+  (void)user;
+  (void)i;
+  daw_driver_rt_thread();
+}
+
+int daw_driver_is_realtime(int tid) {
+  /* the system call: musl's sched_getscheduler is a stub */
+  const long policy = syscall(SYS_sched_getscheduler, tid);
+  return policy >= 0 && ((policy & ~SCHED_RESET_ON_FORK) == SCHED_FIFO ||
+                         (policy & ~SCHED_RESET_ON_FORK) == SCHED_RR);
+}
+
+DAW_POOL *daw_driver_pool(DAW_DRIVER *d, unsigned threads, unsigned *realtime) {
+  DAW_POOL *pool =
+      threads > 1
+          ? daw_pool_new_with(threads,
+                              &(DAW_POOL_OPTS){d->kind->thread ? thread : NULL,
+                                               start, d, LIVE_SPIN_NS})
+          : NULL;
+  /* every worker's running now (its thread id known) */
+  for (unsigned i = 1; pool && d->kind->realtime && i < threads; i++) {
+    d->kind->realtime(d->impl, daw_pool_thread(pool, i));
+  }
+  /* what they became, once the answers came (half a second at most) */
+  unsigned rt = 0;
+  for (int k = 0; pool && d->kind->realtime && k < 50; k++) {
+    rt = 0;
+    for (unsigned i = 1; i < threads; i++) {
+      rt += (unsigned)daw_driver_is_realtime(daw_pool_tid(pool, i));
+    }
+    if (rt == threads - 1) {
+      break;
+    }
+    const struct timespec ts = {0, 10000000};
+    nanosleep(&ts, NULL);
+  }
+  if (realtime) {
+    *realtime = rt;
+  }
+  return pool;
 }
 
 /* --- null: cycles on the clock, the output dropped --------------------- */
@@ -197,6 +255,6 @@ static void null_patch(void *d, const DAW_DRIVER_PATCH *patch, size_t n) {
   (void)n;
 }
 
-const DAW_DRIVER_KIND daw_driver_null = {null_open, null_close, null_active,
-                                         null_info, NULL,       null_sources,
-                                         null_patch};
+const DAW_DRIVER_KIND daw_driver_null = {null_open,  null_close, null_active,
+                                         null_info,  NULL,       null_sources,
+                                         null_patch, NULL,       NULL};

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/resource.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -33,6 +34,7 @@
 #include "io/driver.h"
 #include "io/export.h"
 #include "io/latency.h"
+#include "io/livehint.h"
 #include "io/plugins.h"
 #include "io/vst3_bundle.h"
 #include "io/vst3dev.h"
@@ -63,6 +65,7 @@ static void usage(void) {
         "                       or a test signal, its times and levels)\n"
         "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
         "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
+        "                     [--threads N] [--stats]\n"
         "       ctui-daw impulses  (the factory impulse responses, where\n"
         "                        missing: ~/Documents/ctui-daw/Impulses)\n"
         "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
@@ -335,11 +338,54 @@ static int cmd_render(int argc, char **argv) {
 
 /* --- play: the engine live, the transport from the keyboard ---------- */
 
+/* play --stats: each cycle's processing time at the quantum asked for,
+ * by the microsecond (the realtime thread's; read once it stopped) */
+#define STATS_US 20000
+static struct {
+  uint32_t quantum; /* 0: off */
+  uint32_t us[STATS_US + 1];
+  uint64_t cycles;
+} stats;
+
+static uint64_t ns_now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
 static void on_cycle(void *user, float *out, uint32_t frames,
                      const DAW_DRIVER_CYCLE *c) {
   DAW_ENGINE *e = user;
   daw_engine_report(e, c->load, c->xruns);
+  if (frames != stats.quantum) {
+    daw_engine_process(e, out, frames);
+    return;
+  }
+  const uint64_t t0 = ns_now();
   daw_engine_process(e, out, frames);
+  const uint64_t us = (ns_now() - t0) / 1000;
+  stats.us[us < STATS_US ? us : STATS_US]++;
+  stats.cycles++;
+}
+
+/* the cycle a fraction q of them took at most (us) */
+static uint32_t stats_at(double q) {
+  const uint64_t want = (uint64_t)ceil(q * (double)stats.cycles);
+  uint64_t seen = 0;
+  for (uint32_t us = 0; us <= STATS_US; us++) {
+    seen += stats.us[us];
+    if (seen >= want && seen) {
+      return us;
+    }
+  }
+  return STATS_US;
+}
+
+static double cpu_s(void) {
+  struct rusage ru;
+  getrusage(RUSAGE_SELF, &ru);
+  return (double)ru.ru_utime.tv_sec + (double)ru.ru_stime.tv_sec +
+         (double)(ru.ru_utime.tv_usec + ru.ru_stime.tv_usec) / 1e6;
 }
 
 static volatile sig_atomic_t quit;
@@ -403,22 +449,26 @@ static void status(const DAW_PROJECT *p, const DAW_ENGINE_STATE *st,
   daw_tempo_map_bbt(&p->tempo, tick, &bar, &beat, &rest);
   double s = (double)st->frame / p->rate;
   fprintf(stderr,
-          "%s%s %3lld.%lld.%03lld  %2d:%06.3f  %s%s q %u  load %3.0f%%  "
+          "%s%s %3lld.%lld.%03lld  %2d:%06.3f  %s%s q %u x%u  load %3.0f%%  "
           "xruns %u  L %5.1f R %5.1f dB%s",
           tty ? "\r" : "", st->playing ? ">" : "#", (long long)bar,
           (long long)beat, (long long)rest, (int)(s / 60), fmod(s, 60.0),
           st->looping ? "loop " : "", st->metronome ? "click " : "",
-          di->quantum, (double)st->load * 100.0, st->xruns,
+          di->quantum, st->threads, (double)st->load * 100.0, st->xruns,
           (double)db(m.peak[0]), (double)db(m.peak[1]), tty ? " \x1b[K" : "\n");
 }
 
 static int cmd_play(int argc, char **argv) {
   const char *driver = "pipewire";
   uint32_t quantum = 256;
-  int loop_from = 0, loop_to = 0, metronome = 0;
+  int loop_from = 0, loop_to = 0, metronome = 0, threads = -1, want_stats = 0;
   double seconds = 0;
   for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
+    if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
+      threads = atoi(argv[++i]);
+    } else if (strcmp(argv[i], "--stats") == 0) {
+      want_stats = 1;
+    } else if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
       driver = argv[++i];
     } else if (strcmp(argv[i], "--quantum") == 0 && i + 1 < argc) {
       quantum = (uint32_t)strtoul(argv[++i], NULL, 10);
@@ -455,6 +505,7 @@ static int cmd_play(int argc, char **argv) {
     daw_project_free(p);
     return 1;
   }
+  stats.quantum = want_stats ? quantum : 0;
   DAW_DRIVER_CONFIG cfg = {"ctui-daw", p->rate, quantum, on_cycle, e, 0};
   DAW_DRIVER *d = daw_driver_open(driver, &cfg, err, sizeof(err));
   if (!d) {
@@ -463,6 +514,36 @@ static int cmd_play(int argc, char **argv) {
     daw_project_free(p);
     return 1;
   }
+  /* the ops on threads (ctui-wm's notes/daw-threads.md p3): --threads
+   * N all along, else up to config.json's "threads" (0 a physical core
+   * each) as the song needs them, from the count it last ran on (the
+   * hint, a project folder's by the folder); the song built again to run
+   * on them */
+  unsigned rt = 0;
+  const int set =
+      threads >= 0 ? threads : (int)daw_screen_config_number("threads", 0.0);
+  DAW_POOL *pool = daw_driver_pool(d, daw_cpu_threads(set), &rt);
+  char folder[4096];
+  const char *song =
+      daw_project_is(argv[0], folder, sizeof folder) ? folder : argv[0];
+  unsigned hinted = 0;
+  if (pool) {
+    daw_engine_set_pool(e, pool);
+    hinted =
+        threads >= 0 ? 0 : daw_live_hint(song, quantum, daw_pool_threads(pool));
+    daw_engine_threads(e,
+                       threads >= 0 ? daw_pool_threads(pool)
+                       : hinted     ? hinted
+                                    : 1,
+                       threads < 0);
+    if (!daw_engine_install(e, p, err, sizeof(err))) {
+      fprintf(stderr, "ctui-daw: %s\n", err);
+    }
+    fprintf(stderr, "%u threads%s, %u workers realtime\n",
+            daw_pool_threads(pool), threads >= 0 ? "" : " at most", rt);
+  }
+
+  const double cpu0 = cpu_s();
   int looping = loop_to > loop_from && loop_from >= 1;
   int64_t loop[2] = {0, p->length};
   if (looping) {
@@ -496,7 +577,12 @@ static int cmd_play(int argc, char **argv) {
       poll(NULL, 0, 50);
     }
     daw_engine_collect(e);
+    const uint32_t threads_was = st.threads;
     daw_engine_state(e, &st);
+    if (pool && st.threads != threads_was) {
+      fprintf(stderr, "%son %u threads at %.1f s\n", tty ? "\r\x1b[K" : "",
+              st.threads, (double)st.frame / p->rate);
+    }
     int64_t tick = daw_tempo_map_tick(&p->tempo, st.frame);
     switch (key) {
     case ' ':
@@ -549,9 +635,28 @@ static int cmd_play(int argc, char **argv) {
     fputc('\n', stderr);
   }
   tty_restore();
+  if (pool && threads < 0 && st.threads) {
+    daw_live_hint_save(song, quantum, st.threads); /* where it starts next */
+  }
   daw_engine_stop(e);
+  struct timespec t1;
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  const double wall =
+      (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
+  const double cpu = cpu_s() - cpu0;
+  DAW_DRIVER_INFO di;
+  daw_driver_info(d, &di);
   daw_driver_close(d);
+  if (stats.quantum && stats.cycles) {
+    fprintf(stderr,
+            "%llu cycles of %u frames (%.0f us)  xruns %u  cpu %.1f%%\n"
+            "cycle us: p50 %u  p99 %u  p99.9 %u  max %u\n",
+            (unsigned long long)stats.cycles, stats.quantum,
+            1e6 * stats.quantum / p->rate, di.xruns, 100.0 * cpu / wall,
+            stats_at(0.5), stats_at(0.99), stats_at(0.999), stats_at(1.0));
+  }
   daw_engine_free(e);
+  daw_pool_free(pool);
   daw_project_free(p);
   return 0;
 }

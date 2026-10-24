@@ -89,8 +89,19 @@ the path to shorten. p1 built: every buffer its own, the dependencies
 with write-after-read, `daw_plan_shuffle` (any order they allow: the
 same bits). p2 built: the pool (`src/engine/pool.h`), export / freeze /
 render on a physical core each (config.json's `"threads"`, `--threads
-N`), 3.7x at 256 on 8 threads, the same bits. Next: p3 (live: the
-realtime thread's process on the pool).
+N`), 3.7x at 256 on 8 threads, the same bits. p3 built (session 56):
+live on the pool, its workers realtime as PipeWire's thread (rtkit),
+the count adaptive (`engine/adapt.h`: one until a cycle passes half its
+period, a try at one once it'd fit, backing off), a project's last count
+its hint at load (`io/livehint.h`, `~/.cache/ctui-daw/live/`). Next:
+p4 (the VST3 round trips overlapped), p5 (fewer splits), u1 (the UI
+thread's stalls) -- the user's pick.
+
+Open from p3: the screen doesn't show the count (the state carries it:
+`DAW_ENGINE_STATE.threads`); a `.dawproject` / `.utrk` opened as such
+has no folder, so no hint; the estimate on the pool reads about twice
+one thread's (why the step down is a try, not a reading); 16 threads
+(SMT siblings) not tried live.
 
 Open, for later: **the modulators' seed** -- a rack's random
 modulation is seeded by its device id, and ids come from model.c's

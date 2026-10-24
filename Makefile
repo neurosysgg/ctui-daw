@@ -132,8 +132,10 @@ $(JSON_OBJ): $(BUILD)/obj/src/import/%.o: src/import/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
-# the VST3 scans and their cache, in ctui's JSON too
-$(BUILD)/obj/src/io/vst3scan.o: src/io/vst3scan.c
+# the VST3 scans and their cache, the live pool's hint, in ctui's JSON
+# too
+$(BUILD)/obj/src/io/vst3scan.o $(BUILD)/obj/src/io/livehint.o: \
+  $(BUILD)/obj/src/io/%.o: src/io/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 

@@ -51,6 +51,7 @@ typedef struct {
   int64_t rec_from;
   uint32_t xruns; /* the driver's count */
   float load;     /* the last cycle's processing time over its length */
+  uint32_t threads; /* the songs' ops run on (the pool's in use; p3) */
 } DAW_ENGINE_STATE;
 
 typedef struct {
@@ -69,6 +70,18 @@ void daw_engine_free(DAW_ENGINE *e);
  * It outlives the engine. */
 struct DAW_HOST;
 void daw_engine_set_host(DAW_ENGINE *e, const struct DAW_HOST *host);
+/* the threads the next songs' ops run on (pool.h: a live pool, its
+ * workers realtime as the driver's thread -- ctui-wm's
+ * notes/daw-threads.md p3), before their install; NULL the realtime
+ * thread alone. It outlives the engine. */
+struct DAW_POOL;
+void daw_engine_set_pool(DAW_ENGINE *e, struct DAW_POOL *pool);
+/* the pool's threads in use from the next cycle (1 .. its count: a
+ * project's last, its hint), and whether the realtime side works the
+ * count out as it plays from there (adapt.h: one until a cycle's one-
+ * thread estimate gets near the deadline); after daw_engine_set_pool.
+ * 0 when the command ring is full. */
+int daw_engine_threads(DAW_ENGINE *e, unsigned threads, int adapt);
 /* the plan of the last song installed (the UI side's: its instances'
  * states, daw_plan_state; its shadow values), NULL before the first */
 struct DAW_PLAN *daw_engine_plan(DAW_ENGINE *e);

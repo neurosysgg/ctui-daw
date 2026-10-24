@@ -2,11 +2,13 @@
 
 #include "daw_test.h"
 
+#include <sched.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#include "engine/pool.h"
 #include "io/driver.h"
 #include "rt_guard.h"
 
@@ -122,7 +124,39 @@ static void test_pipewire(void) {
   daw_driver_active(d, 0);
   DAW_TEST_ASSERT(wait_quantum(d, 1024, &info),
                   "idle again: the 1024 given back (%u)", info.quantum);
+  /* a live pool's workers (p3): made by module-rt, realtime as the data
+   * thread where the system lets it (rtkit) */
+  unsigned rt = 9;
+  DAW_POOL *pool = daw_driver_pool(d, 3, &rt);
+  unsigned policy_rt = 0;
+  for (unsigned i = 1; pool && i < 3; i++) {
+    char path[64], line[512];
+    snprintf(path, sizeof path, "/proc/self/task/%d/stat",
+             daw_pool_tid(pool, i));
+    FILE *f = fopen(path, "r");
+    /* the 41st field, past the name's ')': the policy */
+    const char *at =
+        f && fgets(line, sizeof line, f) ? strrchr(line, ')') : NULL;
+    int field = 2;
+    for (; at && *at && field < 41; at++) {
+      field += *at == ' ';
+    }
+    const int policy = at ? atoi(at) : 0;
+    policy_rt += policy == SCHED_FIFO || policy == SCHED_RR;
+    if (f) {
+      fclose(f);
+    }
+  }
+  DAW_TEST_ASSERT(pool && rt <= 2 && rt == policy_rt,
+                  "a pool of three: its %u realtime workers are the ones "
+                  "scheduled so",
+                  rt);
+  if (!rt) {
+    printf("  (no realtime for the workers: no rtkit, no rlimit, or "
+           "rtkit's burst limit reached)\n");
+  }
   daw_driver_close(d);
+  daw_pool_free(pool); /* joined after the context's gone */
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "nothing allocated or locked in our cycle");
 }

@@ -332,6 +332,10 @@ typedef struct {
    * (config.json's "threads": 0 or missing a physical core each, 1
    * none; ctui-wm's notes/daw-threads.md p2), NULL one */
   DAW_POOL *pool;
+  /* the live songs' threads (the same count at most, as many as the song
+   * needs; the driver's: realtime as its thread -- p3), NULL one */
+  DAW_POOL *live;
+  uint32_t quantum; /* the driver's while active, as asked */
   /* a plugin's parameters (d6c2: 'c'): open, the device's id, the list */
   int plist_on;
   uint32_t plist_dev;

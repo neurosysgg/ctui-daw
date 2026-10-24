@@ -1,6 +1,7 @@
 #ifndef DAW_DRIVER_H
 #define DAW_DRIVER_H
 
+#include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -114,6 +115,19 @@ void daw_driver_patch(DAW_DRIVER *d, const DAW_DRIVER_PATCH *patch, size_t n);
 
 /* the realtime thread's: denormals flushed to zero (pw.c, here) */
 void daw_driver_rt_thread(void);
+/* a live pool for the engine (daw_engine_set_pool; ctui-wm's
+ * notes/daw-threads.md p3): threads in all, the driver's own among
+ * them, every worker made by the driver and realtime at its thread's
+ * priority where the system gives it (PipeWire's module-rt: directly or
+ * through rtkit), denormals flushed -- *realtime of them got it (NULL:
+ * not told).
+ * NULL for threads < 2 or out of memory. Freed (daw_pool_free) once the
+ * engine's done with it, after daw_driver_close. */
+struct DAW_POOL;
+struct DAW_POOL *daw_driver_pool(DAW_DRIVER *d, unsigned threads,
+                                 unsigned *realtime);
+/* thread tid (a kernel thread id) scheduled realtime (FIFO, RR) now */
+int daw_driver_is_realtime(int tid);
 
 /* the drivers' own (driver.c dispatches) */
 typedef struct {
@@ -125,6 +139,11 @@ typedef struct {
   /* NULL: no audio inputs */
   size_t (*sources)(void *d, DAW_DRIVER_SOURCE *out, size_t max);
   void (*patch)(void *d, const DAW_DRIVER_PATCH *patch, size_t n);
+  /* a thread of the driver's making (a live pool's workers), asked to
+   * be made realtime once it runs (whether it is: its policy, a moment
+   * later); NULL: pthread_create's, never */
+  int (*thread)(void *d, pthread_t *t, void *(*fn)(void *), void *arg);
+  void (*realtime)(void *d, pthread_t t);
 } DAW_DRIVER_KIND;
 
 extern const DAW_DRIVER_KIND daw_driver_null;

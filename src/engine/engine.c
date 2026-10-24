@@ -5,10 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "adapt.h"
 #include "capture.h"
 #include "fx/gain.h"
 #include "synth/osc.h"
 #include "plan.h"
+#include "pool.h"
 #include "synth/ramp.h"
 #include "ring.h"
 #include "synth/sampler.h"
@@ -60,6 +62,7 @@ typedef enum {
   CMD_TRACK,
   CMD_CHAIN,
   CMD_CHAIN_SEND,
+  CMD_THREADS,
 } CMD_KIND;
 
 typedef struct {
@@ -77,6 +80,7 @@ typedef struct {
   DAW_NOTE_EVENT ev;
   DAW_PREVIEW *preview;
   DAW_CAPTURE *capture;
+  struct DAW_POOL *pool; /* CMD_THREADS' */
 } CMD;
 
 struct DAW_ENGINE {
@@ -92,11 +96,17 @@ struct DAW_ENGINE {
 
   /* the UI side's */
   const struct DAW_HOST *host; /* the instances' services: streaming */
+  struct DAW_POOL *pool;       /* the plans' threads */
   SONG *latest; /* the last song installed (prev for the next plan) */
   uint32_t generation;
 
   /* the realtime side's */
   SONG *song;
+  /* the pool's count worked out as it plays (CMD_THREADS: the pool
+   * with it, the UI side's own pointer being the UI's) */
+  struct DAW_POOL *rt_pool;
+  DAW_ADAPT adapt;
+  int adapting;
   int64_t pos; /* frames: what goes into the plan */
   /* the song's plan's latency (d9b): what's heard is pos - latency, not
    * before heard_from (where the playhead last started or jumped) */
@@ -192,6 +202,10 @@ void daw_engine_set_host(DAW_ENGINE *e, const struct DAW_HOST *host) {
   e->host = host;
 }
 
+void daw_engine_set_pool(DAW_ENGINE *e, struct DAW_POOL *pool) {
+  e->pool = pool;
+}
+
 void daw_engine_free(DAW_ENGINE *e) {
   if (!e) {
     return;
@@ -263,6 +277,8 @@ int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
                                   e->host, err, errlen);
     if (s->plan) {
       daw_plan_sleep(s->plan, DAW_PLAN_SLEEP_DB);
+      /* out of memory for the pool's state: on the one thread */
+      (void)daw_plan_pool(s->plan, e->pool);
     }
   }
   s->held = calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->held));
@@ -299,6 +315,13 @@ int daw_engine_loop(DAW_ENGINE *e, int on, int64_t start, int64_t end) {
   return send(
       e,
       (CMD){.kind = CMD_LOOP, .on = on && end > start, .a = start, .b = end});
+}
+
+int daw_engine_threads(DAW_ENGINE *e, unsigned threads, int adapt) {
+  return send(e, (CMD){.kind = CMD_THREADS,
+                       .index = threads,
+                       .on = adapt,
+                       .pool = e->pool});
 }
 
 int daw_engine_metronome(DAW_ENGINE *e, int on) {
@@ -700,6 +723,12 @@ static void commands(DAW_ENGINE *e) {
       e->metronome = c->on;
       seek(e);
       break;
+    case CMD_THREADS:
+      e->rt_pool = c->pool;
+      daw_pool_use(e->rt_pool, c->index);
+      e->adapting = c->on && e->rt_pool;
+      daw_adapt_init(&e->adapt, e->rate);
+      break;
     case CMD_PARAM:
       if (e->song) {
         daw_plan_param(e->song->plan, c->track_id, c->index, c->value);
@@ -889,6 +918,7 @@ static void publish(DAW_ENGINE *e) {
       .rec_from = e->rec_from,
       .xruns = e->xruns,
       .load = e->load,
+      .threads = daw_pool_using(e->rt_pool),
   };
   daw_seqlock_write(&e->state, &st);
 }
@@ -1003,6 +1033,11 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
     return;
   }
   commands(e);
+  const uint64_t t_in = e->adapting ? daw_pool_now() : 0;
+  if (e->song) {
+    /* the workers spinning by the time the ops start */
+    daw_plan_wake(e->song->plan);
+  }
   for (uint32_t i = 0; i < e->n_live; i++) {
     if (e->live[i].offset >= frames) {
       e->live[i].offset = frames - 1; /* still in order: the last ones */
@@ -1106,6 +1141,23 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
           rec_resume(e);
         }
       }
+    }
+  }
+  if (e->song) {
+    daw_plan_rest(e->song->plan); /* nothing more for them this cycle */
+  }
+  if (e->adapting && e->song) {
+    /* the cycle on one thread: its time, the pool's part as its work */
+    uint64_t wall, work;
+    daw_plan_cost(e->song->plan, &wall, &work);
+    const double est = (double)(daw_pool_now() - t_in - wall + work);
+    const double period = (double)frames * 1e9 / e->rate;
+    const unsigned using = daw_pool_using(e->rt_pool);
+    const unsigned next =
+        daw_adapt_cycle(&e->adapt, est / period, frames, e->playing, using,
+                        daw_pool_threads(e->rt_pool));
+    if (next != using) {
+      daw_pool_use(e->rt_pool, next);
     }
   }
   e->n_live = e->next_live = 0;

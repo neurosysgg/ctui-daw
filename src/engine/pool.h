@@ -9,24 +9,69 @@
  * sleep on a futex; nothing is allocated or locked while a job runs.
  * A job asked while another runs runs on the caller alone. */
 
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <time.h>
 
 typedef struct DAW_POOL DAW_POOL;
 
 /* threads in all, the caller among them (1: no workers); NULL out of
  * memory or a thread that won't start. Free once nothing runs on it. */
 DAW_POOL *daw_pool_new(unsigned threads);
+
+/* A live pool's (p3; the driver's daw_driver_pool): the workers' threads
+ * made by create (0 made; NULL pthread_create) -- joined with
+ * pthread_join --, start(user, i) called on worker i's own thread before
+ * daw_pool_new_with returns (denormals flushed); spin_ns the spin after a
+ * job or a wake (0: daw_pool_new's 200 us). */
+typedef struct {
+  int (*create)(void *user, pthread_t *t, void *(*fn)(void *), void *arg);
+  void (*start)(void *user, unsigned i);
+  void *user;
+  uint32_t spin_ns;
+} DAW_POOL_OPTS;
+DAW_POOL *daw_pool_new_with(unsigned threads, const DAW_POOL_OPTS *o);
 void daw_pool_free(DAW_POOL *pool);
 /* its threads, the caller's among them (1 for NULL) */
 unsigned daw_pool_threads(const DAW_POOL *pool);
 
-/* fn(arg, i) on thread i, 0 the caller's, the others as they wake; how
- * many threads it ran on (1: alone, the pool busy or NULL). fn returns
+/* fn(arg, i) on thread i, 0 the caller's, the others in use as they
+ * wake; how many threads it ran on (1: alone, the pool busy, one in use
+ * or NULL). fn returns
  * when there's nothing left for it: a worker that comes late finds that
  * at once. */
 unsigned daw_pool_run(DAW_POOL *pool, void (*fn)(void *arg, unsigned i),
                       void *arg);
+
+/* how many of its threads take jobs from now on (1 .. threads; the
+ * live pool's, adaptive: engine.h's daw_engine_threads), the rest
+ * parked on a futex; a job runs on the caller alone below 2. Realtime-
+ * safe (a futex wake when it grows); NULL nothing. */
+void daw_pool_use(DAW_POOL *pool, unsigned threads);
+/* the threads in use (1 for NULL) */
+unsigned daw_pool_using(const DAW_POOL *pool);
+
+/* the clock the pool and the plan's cost read (ns) */
+static inline uint64_t daw_pool_now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+/* worker i's thread (1 .. threads - 1), and its kernel id (what the
+ * scheduler knows it by: glibc's pthread_getschedparam answers from a
+ * cache, blind to rtkit's change) */
+pthread_t daw_pool_thread(const DAW_POOL *pool, unsigned i);
+int daw_pool_tid(const DAW_POOL *pool, unsigned i);
+
+/* the workers asleep woken to spin for a job to come (a cycle's start,
+ * ahead of its ops): a futex wake when one sleeps, nothing otherwise.
+ * Realtime-safe; NULL nothing. */
+void daw_pool_wake(DAW_POOL *pool);
+/* no job coming soon (a cycle's end): the workers spinning go to sleep
+ * now instead of after their spin. Realtime-safe; NULL nothing. */
+void daw_pool_rest(DAW_POOL *pool);
 
 /* a spin's pause (the CPU's hint) */
 static inline void daw_pool_pause(void) {

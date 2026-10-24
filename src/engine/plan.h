@@ -235,6 +235,17 @@ const uint32_t *daw_plan_op_deps(const DAW_PLAN *pl, size_t i, size_t *n);
  * one (the clock's counters are one thread's). */
 struct DAW_POOL;
 int daw_plan_pool(DAW_PLAN *pl, struct DAW_POOL *pool);
+/* realtime: its pool's workers woken to spin, ahead of the ops (a
+ * cycle's start: pool.h's daw_pool_wake); nothing without one */
+void daw_plan_wake(DAW_PLAN *pl);
+/* realtime: its ops done for the cycle -- the workers asleep now
+ * (daw_pool_rest) */
+void daw_plan_rest(DAW_PLAN *pl);
+/* realtime: what its processes on the pool took since the last call
+ * (ns): their wall time on the caller, and the threads' summed work in
+ * them -- the same ops on one thread would take about the work (p3's
+ * adaptive count); 0, 0 when none ran there */
+void daw_plan_cost(DAW_PLAN *pl, uint64_t *wall, uint64_t *work);
 /* the UI side's, before the plan plays (the suites', dawbench's
  * --shuffle): its ops put in another order their dependencies allow,
  * picked by seed -- a render after is the same bits, or a dependency is

@@ -531,6 +531,18 @@ static void test_chorus_and_saturator(void) {
   DAW_TEST_ASSERT(fabs(mean) < 0.005, "tube: its offset filtered out (%.4f)",
                   mean);
   drop(sat, st);
+  /* root at 0 dB, half wet (an mda Overdrive at a drive of 0.5) */
+  st = inst(sat, (const float[]){SAT_DRIVE, 0, SAT_CURVE, 4, SAT_MIX, 50, -1});
+  sine(g_x, LEN, 1000, 0.25f);
+  run(sat, st, g_x, LEN, NULL, 0, 256);
+  top = 0.0f;
+  for (uint32_t i = LEN / 2; i < LEN; i++) {
+    top = fabsf(g_x[2 * i]) > top ? fabsf(g_x[2 * i]) : top;
+  }
+  DAW_TEST_ASSERT(fabsf(top - 0.375f) < 0.005f,
+                  "root half wet: 0.25 -> (0.25 + sqrt 0.25) / 2 (%.4f)",
+                  (double)top);
+  drop(sat, st);
 }
 
 static void test_reverb(void) {

@@ -17,7 +17,10 @@
  * hold most (1000 a linear 1.0 in the limiter, 128 one in the levels,
  * 192 a beat in the delay's time) -- guesses until FL itself pins them,
  * reported. FL's automation value is taken as 0..1 of a parameter's raw
- * range (DawVert's dataset's minimum and maximum). */
+ * range (DawVert's dataset's minimum and maximum).
+ *
+ * A VST2 made ours the same way (ctui-wm's notes/vst-replace.md): mda
+ * Overdrive -> our saturator on c-µdsp's root curve. */
 
 #include "flp_internal.h"
 
@@ -25,6 +28,7 @@
 #include "engine/device.h"
 #include "engine/utility.h"
 #include "fx/eq.h"
+#include "fx/shape.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -42,6 +46,7 @@ enum {
   FX_COMPRESSOR,
   FX_SOFT_CLIPPER,
   FX_LEVEL, /* Balance, Stereo Enhancer: a Utility */
+  FX_MDA_OVERDRIVE,
 };
 
 static int32_t s32(const uint8_t *p, size_t n, size_t k) {
@@ -332,6 +337,80 @@ static DAW_DEVICE *level_pan(FLP_BUILD *b, DAW_CHAIN *ch, double vol,
   return d;
 }
 
+/* --- VST2s ---------------------------------------------------------------- */
+
+/* past this an mda Overdrive's output goes into a Utility (the
+ * saturator's own output's top) */
+#define SAT_OUT_TOP 12.0
+
+static double mda_drive(double v) { return 100 * v; }
+static double mda_out_db(double v) { return 40 * v - 20; }
+
+/* mda Overdrive (Paul Kellett's; the code in drobilla's mda.lv2): y =
+ * lowpass(x + drive (sign(x) sqrt|x| - x)) 10^(2 output - 1) -- our
+ * saturator on the root curve at a drive of 0 dB, mda's drive its
+ * dry/wet, the output 40 output - 20 dB its own; past its +12 the whole
+ * of it in a Utility after (a rack round the two, the slot's one
+ * device). Muffle, a one-pole low pass (10^(-1.6 muffle) its
+ * coefficient), has no counterpart: reported. FL's wrapper keeps the
+ * parameters (record 53) as -9, a byte (4 or 5), -2, 12 zeros, their
+ * count, the floats, then the programs -- FL 12 to 25 alike. */
+static DAW_DEVICE *mda_overdrive(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
+                                 size_t n) {
+  float v[3];
+  if (n < 37 || s32(p, n, 0) != -9 || s32(p + 5, n - 5, 0) != -2 ||
+      s32(p + 21, n - 21, 0) != 3) {
+    daw_flp_report(b->doc, "mda Overdrive: its parameters unreadable (an "
+                           "unknown layout): a placeholder");
+    return NULL;
+  }
+  memcpy(v, p + 25, sizeof v);
+  for (int i = 0; i < 3; i++) {
+    v[i] = isfinite(v[i]) ? fminf(fmaxf(v[i], 0), 1) : 0;
+  }
+  const double out = mda_out_db(v[2]);
+  const int several = out > SAT_OUT_TOP;
+  DAW_DEVICE *rack = NULL;
+  DAW_CHAIN *c = ch;
+  if (several) {
+    rack = add(b, ch, DAW_EFFECT_RACK);
+    c = rack ? daw_rack_add_chain(rack, "mda Overdrive") : NULL;
+    if (rack && !c) {
+      daw_flp_failed(b);
+    }
+  }
+  DAW_DEVICE *d = c ? add(b, c, "daw.saturator") : NULL;
+  DAW_DEVICE *u = d && several ? add(b, c, "daw.utility") : NULL;
+  if (!d || (several && !u)) {
+    return NULL;
+  }
+  set(d, "curve", UDSP_SHAPE_ROOT);
+  set(d, "drive", 0);
+  set(d, "dry/wet", mda_drive(v[0]));
+  set(d, "output", several ? 0 : out);
+  if (u) {
+    set(u, "gain", out);
+  }
+  daw_flp_report(b->doc, "mda Overdrive (VST2): our saturator%s",
+                 several ? ", its output in a Utility after it" : "");
+  if (v[1] > 0) {
+    daw_flp_report(b->doc, "mda Overdrive: its muffle (a low pass): left out");
+  }
+  return several ? rack : d;
+}
+
+int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
+                 size_t n) {
+  DAW_DEVICE *top = NULL;
+  if (!strcmp(id, "Oadm")) {
+    top = mda_overdrive(b, ch, p ? p : (const uint8_t *)"", p ? n : 0);
+  }
+  if (top) {
+    daw_flp_native(b, top, FX_MDA_OVERDRIVE);
+  }
+  return top != NULL;
+}
+
 /* --- the whole ------------------------------------------------------------ */
 
 void daw_flp_native(FLP_BUILD *b, DAW_DEVICE *top, int kind) {
@@ -485,6 +564,18 @@ int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
     if (index < 2) {
       name = index ? "gain" : "balance";
       plain = index ? lv_gain : lv_pan;
+    }
+    break;
+  case FX_MDA_OVERDRIVE: /* 0 drive, 1 muffle (not ours), 2 output */
+    if (index == 0) {
+      name = "dry/wet";
+      plain = mda_drive;
+    } else if (index == 2) {
+      /* the Utility's gain past the saturator's top, else its output */
+      DAW_CHAIN *c = top != d ? daw_rack_inner(top, 0) : NULL;
+      d = c && c->n_devices > 1 ? c->devices[1] : d;
+      name = d && !strcmp(d->type->id, "daw.saturator") ? "output" : "gain";
+      plain = mda_out_db;
     }
     break;
   case FX_COMPRESSOR: {

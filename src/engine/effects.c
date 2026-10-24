@@ -444,7 +444,9 @@ const DAW_DEVICE_TYPE daw_chorus_type = {
 
 /* --- daw.saturator ------------------------------------------------------ */
 
-static const char *const CURVES[] = {"soft", "hard", "fold", "tube"};
+static const char *const CURVES[] = {"soft", "hard", "fold", "tube", "root"};
+_Static_assert(sizeof CURVES / sizeof *CURVES == UDSP_SHAPES,
+               "a name per c-µdsp shape");
 
 static const DAW_PARAM_INFO SAT_INFO[SAT_PARAMS] = {
     {1, "drive", "dB", 0, 36, 6, LIN, NULL, A, 0, NULL},

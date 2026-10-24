@@ -4,6 +4,37 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 67 (2026-10-24) [ctui-wm 274]: the Convolvers again; mda Overdrive
+
+ctui-wm's `notes/vst-replace.md` step 1: the corpus run again with the
+user's Kilohearts Grains folder in, and mda Overdrive after its look.
+
+- **Measured**: every project imported (1845 .flp / .zip): no
+  Kilohearts Convolver left a placeholder -- the 6 on
+  Grains/Percussion/Cowbell.flac ours now.
+- **Looked**: mda Overdrive's code (drobilla's mda.lv2, Paul Kellett's
+  original): y = lowpass(x + drive (sign(x) sqrt|x| - x)) 10^(2 out - 1);
+  the output's display 40 out - 20 dB. All 588 of the corpus' at 1.0:
+  +20 dB really (drive 0.38 in 446, 0.55 in 133; muffle 0 in 579). FL's
+  wrapper keeps the parameters as -9, a byte (4 or 5), -2, 12 zeros,
+  their count, the floats, a program -- FL 12 to 25 alike.
+- **Built**: c-µdsp's root curve (4ae7b93: sign(x) sqrt|x|, mda's own
+  expression; the saturator's fifth, a static assert keeping the names
+  in step); `flp_fx.c`'s `daw_flp_vst2` (a VST2 by its id; `Oadm` mda
+  Overdrive): our saturator on root at 0 dB drive, mda's drive its
+  dry/wet, the output its own up to +12 dB, past that all of it in a
+  Utility after (the two in a rack: the slot's one device, its bypass);
+  muffle (a one-pole low pass) reported; automation of drive onto the
+  dry/wet, of the output onto whichever holds it.
+- **Measured**: the 449 mda Overdrives in the projects imported, all
+  placeholders before, all ours (8 report their muffle).
+- **Checked**: c-µdsp's shape_test (root's values, its zeros' signs,
+  shape_mix's bits over every curve), `make check` and SAN there;
+  fx_test (root half wet: 0.375 from 0.25), flp_test 177 (the rack at
+  +20, the saturator alone at +4, muffle reported, both automations; its
+  song a new flp seed, vst2.flp); `tools/fuzz.py flp` 3 min, every corpus
+  replayed; the FL corpus under ASan; `make check`.
+
 ## Session 66 (2026-10-24) [ctui-wm 273]: v2, the Kilohearts reader; v3a, v3b
 
 ctui-wm's `notes/vst-replace.md` step 1, v2: Kilohearts' plugin states

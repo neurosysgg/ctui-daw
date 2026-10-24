@@ -228,7 +228,9 @@ or offline, and a command line:
   gains; the saturator; the convolver on the impulse from the user's
   Kilohearts folder -- Impulses/User/Kilohearts, by its factory path --
   or the sample its state carries), a module that's off bypassed; the
-  rest placeholders, reported.
+  rest placeholders, reported. mda Overdrive (a VST2, its parameters as
+  FL's wrapper keeps them) as the saturator on its root curve, mda's
+  drive its dry/wet, an output past +12 dB in a Utility after it.
   The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
@@ -315,7 +317,7 @@ or offline, and a command line:
   floor), Limiter (a lookahead brickwall: nothing past the ceiling),
   Delay (synced or ms, linked or not, ping-pong, a band in the
   feedback; times glide like tape), Chorus (chorus, ensemble, vibrato),
-  Saturator (soft, hard, fold, tube) and Reverb (an 8-line FDN:
+  Saturator (soft, hard, fold, tube, root -- mda Overdrive's) and Reverb (an 8-line FDN:
   predelay, size, decay, damping, diffusion, modulation, width, low and
   high cut); Kilohearts' Disperser (up to 128 allpasses: amount,
   frequency, pinch, spread, dry / wet) and Multiband Dynamics (three

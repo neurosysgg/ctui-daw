@@ -183,6 +183,9 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
   if (w.rec[51] && w.len[51] >= 4) {
     snprintf(id, sizeof id, "%.4s", (const char *)w.rec[51]);
   }
+  if (!instrument && daw_flp_vst2(b, ch, id, w.rec[53], w.len[53])) {
+    return;
+  }
   placeholder(b, ch, instrument, "vst2", name, vendor, id,
               w.rec[53] ? keep(b, prefix, name, ".fst", w.rec[53], w.len[53])
                         : NULL);

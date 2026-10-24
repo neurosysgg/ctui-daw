@@ -108,8 +108,10 @@ Kilohearts plugins read and reported. v3a built (session 66,
 `khs_build.c`): Disperser, kHs Limiter, kHs Distortion made ours (3326
 instances in the FL 24+ corpus). v3b built: the convolver's feedback
 (baked, c-µdsp's irfb) and fade out, Kilohearts' Convolver onto it (187
-of 193). Next: mda Overdrive after a look (its output +20 dB in all 588?),
-the Convolver's tone; then v4, the containers.
+of 193; the user's Grains folder copied in: all of them, session 67).
+mda Overdrive made ours (session 67): the saturator on c-µdsp's root
+curve, a Utility for its +20 dB. Next: the Convolver's tone; then v4,
+the containers.
 
 ## State, quality (session 59 = ctui-wm 268)
 

@@ -23,6 +23,7 @@
 #include "engine/model.h"
 #include "engine/utility.h"
 #include "fx/eq.h"
+#include "fx/shape.h"
 #include "import/flp.h"
 #include "import/project.h"
 #include "io/vstpreset.h"
@@ -1396,6 +1397,142 @@ static void test_khs_slots(void) {
   free(lim);
 }
 
+/* mda Overdrive's wrapper (event 213's bytes): a VST2 by its id, its
+ * parameters as FL keeps them (-9, a byte, -2, 12 zeros, their count,
+ * the floats, a program) */
+static void mda_wrapper(BUF *w, float drive, float muffle, float out) {
+  BUF st = {0};
+  put_u(&st, 0xfffffff7u, 4);
+  put_u(&st, 5, 1);
+  put_u(&st, 0xfffffffeu, 4);
+  put_u(&st, 0, 8);
+  put_u(&st, 0, 4);
+  put_u(&st, 3, 4);
+  put_f(&st, drive);
+  put_f(&st, muffle);
+  put_f(&st, out);
+  put_u(&st, 1, 4);
+  static const char prog[28] = "Soft Overdrive";
+  put(&st, prog, sizeof prog);
+  put_u(w, 10, 4);
+  rec(w, 51, "Oadm", 4);
+  rec(w, 54, "mda Overdrive", 13);
+  rec(w, 53, st.b, st.n);
+  free(st.b);
+}
+
+static int param_named(const DAW_DEVICE *d, const char *name) {
+  for (uint32_t i = 0; d && i < d->type->n_params; i++) {
+    if (!strcmp(d->type->params[i].name, name)) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+/* bus FX's two slots an mda Overdrive each (output +20 dB; +4 dB with
+ * some muffle), the first's output and the second's drive automated */
+static unsigned char *mda_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "25.2.5.5319";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  for (int c = 0; c < 2; c++) { /* two: insert 1 stays a bus */
+    ev(&e, 64, (uint32_t)c);
+    ev(&e, 21, 0);
+    ev_wide(&e, 203, c ? "Snare" : "Kick");
+    ev_wide(&e, 196, "C:\\kick.wav");
+    ev(&e, 104, 1);
+  }
+  static const APT ramp[] = {{0, 0, 0, 0}, {4, 1, 0, 0}};
+  const uint32_t ins1 = (uint32_t)(0x7000 + 64) << 16;
+  auto_clip(&e, 2, ramp, 2);
+  remote(&e, 2, ins1 | 0x8000 | 2); /* slot 0: its output */
+  auto_clip(&e, 3, ramp, 2);
+  remote(&e, 3, (ins1 + (1u << 16)) | 0x8000); /* slot 1: its drive */
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 2, 384, 0, 0xffffffffu, 0, 1);
+  item(&it, 88, 0, 3, 384, 0, 0xffffffffu, 0, 2);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  for (int k = 0; k < 2; k++) {
+    BUF w = {0};
+    mda_wrapper(&w, k ? 0.55f : 0.38f, k ? 0.1f : 0, k ? 0.6f : 1);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_data(&e, 213, w.b, w.n);
+    ev(&e, 98, (uint32_t)k);
+    free(w.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+/* mda Overdrive (a VST2) made ours: our saturator on the root curve,
+ * mda's drive its dry/wet; an output past the saturator's +12 dB in a
+ * Utility after it, the two in a rack; muffle reported; automation of
+ * the output onto the Utility, of the drive onto the dry/wet */
+static void test_mda(void) {
+  size_t n = 0;
+  unsigned char *f = mda_song(&n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p =
+      f ? daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err) : NULL;
+  const DAW_TRACK *fx = p ? track_named(p, "FX") : NULL;
+  DAW_DEVICE *rack =
+                 fx && fx->chain.n_devices == 2 ? fx->chain.devices[0] : NULL,
+             *one = rack ? fx->chain.devices[1] : NULL;
+  DAW_CHAIN *c =
+      rack && daw_rack_inner_n(rack) == 1 ? daw_rack_inner(rack, 0) : NULL;
+  DAW_DEVICE *sat = c && c->n_devices == 2 ? c->devices[0] : NULL,
+             *u = sat ? c->devices[1] : NULL;
+  DAW_TEST_ASSERT(rack && !strcmp(rack->type->id, DAW_EFFECT_RACK) && sat &&
+                      !strcmp(sat->type->id, "daw.saturator") &&
+                      pv(sat, "curve") == UDSP_SHAPE_ROOT &&
+                      pv(sat, "drive") == 0 && pv(sat, "output") == 0 &&
+                      fabsf(pv(sat, "dry/wet") - 38) < 1e-3f &&
+                      !strcmp(u->type->id, "daw.utility") &&
+                      fabsf(pv(u, "gain") - 20) < 1e-4f,
+                  "output 1.0 (+20 dB): a rack of our saturator on the root "
+                  "curve (mda's drive its dry/wet) and a Utility at +20");
+  DAW_TEST_ASSERT(one && !strcmp(one->type->id, "daw.saturator") &&
+                      fabsf(pv(one, "output") - 4) < 1e-4f &&
+                      fabsf(pv(one, "dry/wet") - 55) < 1e-3f,
+                  "output 0.6 (+4 dB): the saturator alone, its own output");
+  DAW_TEST_ASSERT(report &&
+                      strstr(report, "mda Overdrive (VST2): our "
+                                     "saturator, its output in a "
+                                     "Utility") &&
+                      strstr(report, "its muffle (a low pass): left out"),
+                  "reported: the Utility, the muffle");
+  const int ug = param_named(u, "gain"), mix = param_named(one, "dry/wet");
+  const DAW_ENVELOPE *eo =
+      u && ug >= 0 ? daw_env_find(fx, DAW_AUTO_DEVICE, u->id, (uint32_t)ug)
+                   : NULL;
+  const DAW_ENVELOPE *ed =
+      one && mix >= 0
+          ? daw_env_find(fx, DAW_AUTO_DEVICE, one->id, (uint32_t)mix)
+          : NULL;
+  DAW_TEST_ASSERT(eo &&
+                      fabs(daw_env_at(eo, 0) -
+                           daw_param_to_norm(&u->type->params[ug], -20)) < 1e-4,
+                  "the output's automation on the Utility's gain (-20 dB at "
+                  "0)");
+  DAW_TEST_ASSERT(ed && fabs(daw_env_at(ed, 0)) < 1e-4,
+                  "the drive's automation on the saturator's dry/wet");
+  daw_project_free(p);
+  free(report);
+  free(f);
+}
+
 /* an older file: text as bytes, the tempo in two events, 32-byte items */
 static void test_older(void) {
   BUF e = {0};
@@ -1609,9 +1746,9 @@ static void seeds(const char *to) {
     free(f);
   }
   size_t n;
-  unsigned char *(*const extra[])(size_t *) = {auto_song, fx_song};
-  static const char *const names[] = {"automation", "effects"};
-  for (int i = 0; i < 2; i++) {
+  unsigned char *(*const extra[])(size_t *) = {auto_song, fx_song, mda_song};
+  static const char *const names[] = {"automation", "effects", "vst2"};
+  for (int i = 0; i < 3; i++) {
     n = 0;
     unsigned char *f = extra[i](&n);
     char path[600];
@@ -1641,6 +1778,7 @@ int main(void) {
   test_vstpreset();
   test_khs();
   test_khs_slots();
+  test_mda();
   test_older();
   test_odd();
   test_import();

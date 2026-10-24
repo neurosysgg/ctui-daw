@@ -292,6 +292,10 @@ void daw_flp_sampler(FLP_BUILD *b, DAW_TRACK *t, const FLP_CHANNEL *c);
  * isn't one */
 int daw_flp_fx(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
                size_t n);
+/* a VST2 by its id (record 51's four bytes; its parameters p, n bytes)
+ * as ours at the end of ch: 1 made, 0 not one of those */
+int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
+                 size_t n);
 /* a device made ours remembered as kind (flp_fx.c's, or FLP_NATIVE_KHS);
  * what top was made as, 0 not one of those */
 void daw_flp_native(FLP_BUILD *b, DAW_DEVICE *top, int kind);

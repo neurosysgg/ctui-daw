@@ -4,6 +4,29 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 55 (2026-10-24) [ctui-wm 264]: several cores, p0 on paper
+
+The user's idea: the engine on several cores, tracks that don't depend
+on each other at once, a group once its children are done. The study:
+ctui-wm's `notes/daw-threads.md` (p0-p5, u1); p0 built, no threads yet.
+
+- **`daw_plan_op_deps`** (plan.h; plan.c's `deps()`, at the build): what
+  each op would wait for on other threads -- the last op before it to
+  write what it reads (a buffer, an instance's state, a meter, a stem, an
+  audio track's player), as if every buffer were its own. `daw_plan_op`
+  names an op. plan_test's test_deps (103 assertions).
+- **`daw_plan_profile_hook`** (PROFILE=1): each op's time per process.
+- **`dawbench --graph [--handoff NS]`**: the blocks again on paper on 2,
+  4, 8 threads and the critical path, and what that path is made of.
+- Found: 3.5-4.0x at most (8 threads 3.3-3.8x), the worst block at 64
+  frames 640-805 -> 499-561 us. The returns' reverbs are on the critical
+  path: every track's sends are in the plan, off or not, so a return
+  waits for every track; off sends not waited for (an experiment, not
+  kept) lift it to 4.5-4.8x, the worst block to 312-382 us. Blocks split
+  at every note event (1.01-1.06 processes a block on genproj's songs).
+- The render hashes unchanged (dubstep 64f24f4c83fd502e). Suites on v3,
+  SAN, SSE2 and clang; `make boundary`.
+
 ## Session 54 (2026-10-24) [ctui-wm 263]: x86-64-v3 by default; the Disperser's blocks
 
 (ctui-wm 259-262's s7 work, c-µdsp's kernels vendored, is logged in

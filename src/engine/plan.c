@@ -359,6 +359,9 @@ typedef struct {
 struct DAW_PLAN {
   OP *ops;
   size_t n_ops, cap_ops;
+  /* what op i waits for on other threads (ctui-wm's notes/daw-threads.md
+   * p0): deps[dep_at[i] .. dep_at[i + 1]], ops before it */
+  uint32_t *dep_at, *deps;
   INST *inst;
   size_t n_inst, cap_inst;
   TARGET *targets; /* by track */
@@ -451,6 +454,11 @@ struct DAW_PLAN {
    * split's instance runs inside its op: not counted twice) */
   DAW_PROF_COUNT prof[DAW_PROF_PHASES];
   uint64_t prof_inner;
+  /* each op's time this process, the steps' before them, and who's told
+   * at its end (daw_plan_profile_hook) */
+  uint64_t *prof_op, prof_serial;
+  DAW_PLAN_PROF_HOOK hook;
+  void *hook_user;
 #endif
 };
 
@@ -2200,6 +2208,144 @@ DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, DAW_PLAN *prev, char *err,
   return daw_plan_build_host(p, prev, NULL, err, errlen);
 }
 
+/* --- the ops' dependencies (ctui-wm's notes/daw-threads.md p0) ---------
+ * What each op would wait for if the ops ran on several threads: the
+ * last op before it to write each thing it reads -- a buffer, an
+ * instance's state (a band split's parts read its first's), a meter, a
+ * stem, an audio track's player. As if every buffer were its own (p1):
+ * an op writing one whole (a clear, a copy, the clips, a split's part)
+ * waits for nothing on it. The discard, the zero buffer and the stems'
+ * scratch don't count (per thread then, or never written). */
+
+typedef struct {
+  uint32_t *last; /* by thing: the op that wrote it last, UINT32_MAX none */
+  uint32_t buf0, inst0, meter0, stem0, audio0, n;
+  uint32_t *deps;
+  size_t n_deps, cap_deps;
+  int failed;
+} DEPS;
+
+static void dep_on(DEPS *d, size_t from, uint32_t thing) {
+  if (thing >= d->n || d->last[thing] == UINT32_MAX) {
+    return;
+  }
+  const uint32_t op = d->last[thing];
+  for (size_t k = from; k < d->n_deps; k++) {
+    if (d->deps[k] == op) {
+      return;
+    }
+  }
+  if (!grow(&d->deps, &d->cap_deps, d->n_deps, sizeof(uint32_t))) {
+    d->failed = 1;
+    return;
+  }
+  d->deps[d->n_deps++] = op;
+}
+
+static uint32_t buf_thing(const DAW_PLAN *pl, const DEPS *d, uint32_t buf) {
+  return buf < pl->n_bufs && buf != pl->discard ? d->buf0 + buf : UINT32_MAX;
+}
+
+static int deps(DAW_PLAN *pl) {
+  uint32_t stems = 0;
+  for (size_t i = 0; i < pl->n_ops; i++) {
+    if (pl->ops[i].kind == OP_STEM && pl->ops[i].inst + 1 > stems) {
+      stems = pl->ops[i].inst + 1;
+    }
+  }
+  DEPS d = {.buf0 = 0, .inst0 = pl->n_bufs};
+  d.meter0 = d.inst0 + (uint32_t)pl->n_inst;
+  d.stem0 = d.meter0 + (uint32_t)pl->n_meters;
+  d.audio0 = d.stem0 + stems;
+  d.n = d.audio0 + (uint32_t)pl->n_audio;
+  d.last = malloc((d.n ? d.n : 1) * sizeof(uint32_t));
+  pl->dep_at = malloc((pl->n_ops + 1) * sizeof(uint32_t));
+  if (!d.last || !pl->dep_at) {
+    free(d.last);
+    return 0;
+  }
+  memset(d.last, 0xff, d.n * sizeof(uint32_t));
+  for (size_t i = 0; i < pl->n_ops && !d.failed; i++) {
+    const OP *op = &pl->ops[i];
+    const size_t from = d.n_deps;
+    pl->dep_at[i] = (uint32_t)from;
+    /* what it reads (itself first, read and written), what it writes */
+    uint32_t w[2] = {UINT32_MAX, UINT32_MAX};
+    switch (op->kind) {
+    case OP_CLEAR:
+      w[0] = buf_thing(pl, &d, op->dst);
+      break;
+    case OP_COPY:
+      dep_on(&d, from, buf_thing(pl, &d, op->src));
+      w[0] = buf_thing(pl, &d, op->dst);
+      break;
+    case OP_DEVICE: {
+      const INST *in = &pl->inst[op->inst];
+      dep_on(&d, from, buf_thing(pl, &d, op->dst));
+      for (uint32_t k = 0; k < in->n_in; k++) {
+        if (in->in_buf[k] != BUF_MAIN) {
+          dep_on(&d, from, buf_thing(pl, &d, in->in_buf[k]));
+        }
+      }
+      dep_on(&d, from, d.inst0 + op->inst);
+      w[0] = buf_thing(pl, &d, op->dst);
+      w[1] = d.inst0 + op->inst;
+      break;
+    }
+    case OP_SPLIT:
+      dep_on(&d, from, buf_thing(pl, &d, op->src));
+      if (op->split == DAW_RACK_BANDS) {
+        dep_on(&d, from, d.inst0 + op->inst);
+        if (op->part == 0) {
+          w[1] = d.inst0 + op->inst;
+        }
+      }
+      w[0] = buf_thing(pl, &d, op->dst);
+      break;
+    case OP_MIX:
+      dep_on(&d, from, buf_thing(pl, &d, op->src));
+      dep_on(&d, from, buf_thing(pl, &d, op->dst));
+      w[0] = buf_thing(pl, &d, op->dst);
+      break;
+    case OP_SCALE:
+    case OP_DELAY:
+      dep_on(&d, from, buf_thing(pl, &d, op->dst));
+      w[0] = buf_thing(pl, &d, op->dst);
+      break;
+    case OP_METER:
+      dep_on(&d, from, buf_thing(pl, &d, op->src));
+      dep_on(&d, from, d.meter0 + op->inst);
+      w[0] = d.meter0 + op->inst;
+      break;
+    case OP_STEM:
+      dep_on(&d, from, buf_thing(pl, &d, op->src));
+      dep_on(&d, from, d.stem0 + op->inst);
+      w[0] = d.stem0 + op->inst;
+      break;
+    case OP_AUDIO:
+      dep_on(&d, from, d.audio0 + op->inst);
+      w[0] = buf_thing(pl, &d, op->dst);
+      w[1] = d.audio0 + op->inst;
+      break;
+    }
+    for (int k = 0; k < 2; k++) {
+      if (w[k] < d.n) {
+        d.last[w[k]] = (uint32_t)i;
+      }
+    }
+  }
+  pl->dep_at[pl->n_ops] = (uint32_t)d.n_deps;
+  pl->deps = d.deps;
+  free(d.last);
+#ifdef DAW_PROFILE
+  pl->prof_op = calloc(pl->n_ops ? pl->n_ops : 1, sizeof(uint64_t));
+  if (!pl->prof_op) {
+    return 0;
+  }
+#endif
+  return !d.failed;
+}
+
 static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
                        const struct DAW_HOST *host, int live, char *err,
                        size_t errlen);
@@ -2270,7 +2416,7 @@ static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
     }
     if (!pl->bufs || !pl->meters || !pl->in_meters || !pl->ramps ||
         !pl->ramp2 || !pl->stem_buf || !finish(pl) || !controls(p, pl, prev) ||
-        !panic(pl, prev)) {
+        !panic(pl, prev) || !deps(pl)) {
       fail(&b, "out of memory");
     }
   }
@@ -2367,6 +2513,11 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->note_q);
   free(pl->param_q);
   free(pl->ops);
+  free(pl->dep_at);
+  free(pl->deps);
+#ifdef DAW_PROFILE
+  free(pl->prof_op);
+#endif
   free(pl->gains);
   free(pl->heard);
   free(pl->chains);
@@ -3401,7 +3552,8 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
   tr.key_scale = pl->key_scale;
   const DAW_TRANSPORT *transport = &tr;
 #ifdef DAW_PROFILE
-  uint64_t t0 = daw_prof_now();
+  const uint64_t t_start = daw_prof_now();
+  uint64_t t0 = t_start;
   automate(pl, transport->frame, frames);
   daw_prof_add(&pl->prof[DAW_PROF_AUTOMATE], t0);
   t0 = daw_prof_now();
@@ -3414,6 +3566,7 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
   t0 = daw_prof_now();
   glide(pl, frames);
   daw_prof_add(&pl->prof[DAW_PROF_GLIDE], t0);
+  pl->prof_serial = daw_prof_now() - t_start;
 #else
   automate(pl, transport->frame, frames);
   midi_stage(pl, frames, transport);
@@ -3522,14 +3675,53 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
     }
     }
 #ifdef DAW_PROFILE
+    const uint64_t op_t1 = daw_prof_now();
+    pl->prof_op[i] = op_t1 - op_t0;
     if (op->kind != OP_DEVICE) {
       DAW_PROF_COUNT *c = &pl->prof[PROF_OF[op->kind]];
-      c->ns += daw_prof_now() - op_t0 - pl->prof_inner;
+      c->ns += op_t1 - op_t0 - pl->prof_inner;
       c->calls++;
     }
 #endif
   }
   memcpy(out, pl->bufs + pl->master * stride, n * sizeof(float));
+#ifdef DAW_PROFILE
+  if (pl->hook) {
+    pl->hook(pl->hook_user, pl->prof_op, pl->prof_serial);
+  }
+#endif
+}
+
+const uint32_t *daw_plan_op_deps(const DAW_PLAN *pl, size_t i, size_t *n) {
+  *n = pl->dep_at[i + 1] - pl->dep_at[i];
+  return pl->deps + pl->dep_at[i];
+}
+
+const char *daw_plan_op(const DAW_PLAN *pl, size_t i, uint32_t *device_id) {
+  static const char *const names[] = {
+      [OP_CLEAR] = "clear", [OP_COPY] = "copy",   [OP_DEVICE] = "device",
+      [OP_MIX] = "mix",     [OP_SCALE] = "scale", [OP_METER] = "meter",
+      [OP_AUDIO] = "audio", [OP_STEM] = "stem",   [OP_DELAY] = "delay",
+      [OP_SPLIT] = "split"};
+  const OP *op = &pl->ops[i];
+  *device_id = op->kind == OP_DEVICE ||
+                       (op->kind == OP_SPLIT && op->split == DAW_RACK_BANDS)
+                   ? pl->inst[op->inst].id
+                   : 0;
+  return names[op->kind];
+}
+
+int daw_plan_profile_hook(DAW_PLAN *pl, DAW_PLAN_PROF_HOOK hook, void *user) {
+#ifdef DAW_PROFILE
+  pl->hook = hook;
+  pl->hook_user = user;
+  return 1;
+#else
+  (void)pl;
+  (void)hook;
+  (void)user;
+  return 0;
+#endif
 }
 
 size_t daw_plan_ops(const DAW_PLAN *pl) { return pl->n_ops; }

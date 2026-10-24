@@ -80,6 +80,14 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, threads (session 55 = ctui-wm 264)
+
+The engine on several cores: ctui-wm's `notes/daw-threads.md`. p0 built
+(the plan's dependencies, `dawbench --graph`; HISTORY.md "Session 55"):
+3.5-4x at most on genproj's songs, the returns waiting for every track
+the path to shorten. Next: p1 (every buffer its own, still one thread,
+the same bits), then p2 (the threads, the export first).
+
 ## State, measuring (sessions 51-54 = ctui-wm 256-263)
 
 Real-sized made-up projects (`tools/genproj.c`), the bench (`make

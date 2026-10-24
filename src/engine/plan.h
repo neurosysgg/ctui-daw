@@ -224,4 +224,19 @@ void *daw_plan_instance(const DAW_PLAN *pl, size_t i, uint32_t *device_id,
 int daw_plan_profile(const DAW_PLAN *pl, DAW_PROF_COUNT *phases);
 int daw_plan_profile_inst(const DAW_PLAN *pl, size_t i, DAW_PROF_COUNT *c);
 
+/* what op i (0 .. daw_plan_ops() - 1) would wait for on other threads:
+ * the ops before it writing what it reads, every buffer its own (ctui-wm's
+ * notes/daw-threads.md p0); *n of them */
+const uint32_t *daw_plan_op_deps(const DAW_PLAN *pl, size_t i, size_t *n);
+/* op i's kind ("device", "mix", ...) and its instance's device id (0
+ * none): what a tool shows of it */
+const char *daw_plan_op(const DAW_PLAN *pl, size_t i, uint32_t *device_id);
+/* -DDAW_PROFILE: hook told at the end of every process, on its thread,
+ * each op's time in it (ns, daw_plan_ops() of them) and the steps'
+ * before the ops (automation, MIDI, modulators, glides); NULL stops it.
+ * 1, or 0 in a plain build (never told). */
+typedef void (*DAW_PLAN_PROF_HOOK)(void *user, const uint64_t *op_ns,
+                                   uint64_t serial_ns);
+int daw_plan_profile_hook(DAW_PLAN *pl, DAW_PLAN_PROF_HOOK hook, void *user);
+
 #endif

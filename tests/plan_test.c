@@ -1331,6 +1331,84 @@ static void test_reduced_latency(void) {
   daw_project_free(p);
 }
 
+/* ctui-wm's notes/daw-threads.md p0: what each op would wait for on
+ * other threads -- sibling tracks nothing of each other, their group
+ * both, a keyed device its key, a return every track */
+static int op_of(const DAW_PLAN *pl, uint32_t device_id) {
+  for (size_t i = 0; i < daw_plan_ops(pl); i++) {
+    uint32_t id;
+    if (!strcmp(daw_plan_op(pl, i, &id), "device") && id == device_id) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+/* op j is among what op i waits for, through any number of others */
+static int waits(const DAW_PLAN *pl, int i, int j) {
+  if (i < 0 || j < 0) {
+    return 0;
+  }
+  size_t n;
+  const uint32_t *d = daw_plan_op_deps(pl, (size_t)i, &n);
+  for (size_t k = 0; k < n; k++) {
+    if (d[k] < (uint32_t)i && ((int)d[k] == j || waits(pl, (int)d[k], j))) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void test_deps(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *a = midi(p, "a", 0, 60, 1.0f);
+  DAW_TRACK *b = midi(p, "b", 0, 60, 1.0f);
+  DAW_TRACK *c = daw_track_add(p, "c", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *r = daw_track_add(p, "R", DAW_TRACK_RETURN, -1);
+  const uint32_t va = a->chain.devices[0]->id, vb = b->chain.devices[0]->id;
+  const uint32_t ga = daw_chain_add(&g->chain, "daw.saturator")->id;
+  const uint32_t kc = keyed(&c->chain, &KEYED, b, DAW_TAP_POST_FX)->id;
+  const uint32_t rr = daw_chain_add(&r->chain, "daw.saturator")->id;
+  const uint32_t mm = daw_chain_add(&p->master, "daw.saturator")->id;
+  a->chain.mixer.send[0] = 0.5f;
+  char err[128] = "";
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof(err));
+  DAW_TEST_ASSERT(pl != NULL, "built: %s", err);
+  if (!pl) {
+    daw_project_free(p);
+    return;
+  }
+  int ok = 1;
+  for (size_t i = 0; i < daw_plan_ops(pl); i++) {
+    size_t n;
+    const uint32_t *d = daw_plan_op_deps(pl, i, &n);
+    for (size_t k = 0; k < n; k++) {
+      ok &= d[k] < i;
+    }
+  }
+  DAW_TEST_ASSERT(ok, "every op waits only for ops before it");
+  const int oa = op_of(pl, va), ob = op_of(pl, vb), og = op_of(pl, ga);
+  const int oc = op_of(pl, kc), orr = op_of(pl, rr), om = op_of(pl, mm);
+  DAW_TEST_ASSERT(oa >= 0 && ob >= 0 && og >= 0 && oc >= 0 && orr >= 0 &&
+                      om >= 0,
+                  "every device has its op");
+  DAW_TEST_ASSERT(!waits(pl, ob, oa) && !waits(pl, oa, ob),
+                  "sibling tracks wait for nothing of each other");
+  DAW_TEST_ASSERT(waits(pl, og, oa) && waits(pl, og, ob),
+                  "their group waits for both");
+  DAW_TEST_ASSERT(waits(pl, oc, ob) && !waits(pl, oc, oa),
+                  "a keyed device waits for its key, not its key's sibling");
+  /* every track's sends are in the plan, off or not (they glide in) */
+  DAW_TEST_ASSERT(waits(pl, orr, oa) && waits(pl, orr, og) &&
+                      waits(pl, orr, oc),
+                  "a return waits for every track, its sends off or not");
+  DAW_TEST_ASSERT(waits(pl, om, og) && waits(pl, om, oc) && waits(pl, om, orr),
+                  "the master waits for everything under it");
+  daw_plan_free(pl);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_empty();
   test_groups_nest();
@@ -1354,5 +1432,6 @@ int main(void) {
   test_automation_blocks();
   test_sleep();
   test_stems();
+  test_deps();
   return daw_test_summary();
 }

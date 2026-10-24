@@ -494,9 +494,17 @@ static void sat_set(void *st, uint32_t i, float x) {
   }
 }
 
+static int sat_settled(const SAT *t) {
+  return udsp_smooth_settled(&t->drive) && udsp_smooth_settled(&t->out) &&
+         udsp_smooth_settled(&t->mix);
+}
+
 static void sat_render(void *st, float *io, uint32_t frames) {
   SAT *t = st;
-  for (uint32_t i = 0; i < frames; i++) {
+  uint32_t i = 0;
+  /* gliding a frame at a time; settled, the rest at once in c-µdsp's
+   * lanes (the same bits) */
+  for (; i < frames && !sat_settled(t); i++) {
     const float g = udsp_smooth_next(&t->drive), o = udsp_smooth_next(&t->out);
     const float m = udsp_smooth_next(&t->mix);
     for (int c = 0; c < 2; c++) {
@@ -504,6 +512,10 @@ static void sat_render(void *st, float *io, uint32_t frames) {
       const float w = udsp_shape1(t->curve, x * g);
       io[2 * i + c] = (x * (1.0f - m) + w * m) * o;
     }
+  }
+  if (i < frames) {
+    udsp_shape_mix(io + 2 * i, 2 * (size_t)(frames - i), t->curve,
+                   t->drive.value, t->mix.value, t->out.value);
   }
   udsp_eq_stereo(&t->dc, io, frames);
 }

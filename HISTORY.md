@@ -42,6 +42,14 @@ a time's hash, blocks of 1024, 333 and 7; the render hashes in gcc -v3,
 SSE2 and clang. Dubstep, PROFILE=1: the delay 69.5 -> 39.7 ms, the
 project 10.7 -> 10.4 % of a core.
 
+Then the Saturator (5.6 %): a sample at a time through udsp_shape1 (a
+call and a switch each). Once its three knobs settle, the rest of the
+block goes to c-µdsp's new udsp_shape_mix (the curves in vector lanes,
+the same bits); gliding, a frame at a time as before. 56.5 -> 22.4 ms,
+dubstep 10.4 -> 10.0 % of a core; the render hashes unchanged at blocks
+of 64, 256 and 1024, in gcc -v3, SSE2 and clang (the projects pick all
+four curves).
+
 ## Session 53 (2026-10-23) [ctui-wm 258]: the synth, Multiband, the chorus
 
 s7's next leads (ctui-wm's notes/self-improving.md "s7, the next

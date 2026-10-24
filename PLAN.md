@@ -106,7 +106,8 @@ since in ctui-wm 259-262 (its HISTORY.md). Session 54: x86-64-v3 the
 default build (SSE2 `make ARCH=`): 12.3-12.5 -> 10.3-10.6 % of a core,
 the same bits (HISTORY.md "Session 54"); the Disperser and the band
 split a whole block once settled (29 -> 19 ms); the delay a chunk at a
-time (69.5 -> 39.7 ms). Next: ctui-wm's
+time (69.5 -> 39.7 ms); the Saturator's settled blocks in c-µdsp's lanes
+(56.5 -> 22.4 ms). Next: ctui-wm's
 notes/self-improving.md "s7, next session".
 
 ## State, speed (session 50 = ctui-wm session 255)

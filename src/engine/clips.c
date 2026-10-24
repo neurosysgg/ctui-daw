@@ -529,7 +529,8 @@ void daw_clips_cue(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r, size_t n,
   }
 }
 
-/* --- playing ---------------------------------------------------------------- */
+/* --- playing ----------------------------------------------------------------
+ */
 
 /* frames [f, f + len) of a sample into dst: the head's from memory, the
  * rest from its slot (claimed now if nothing was ahead: silence until
@@ -612,9 +613,8 @@ static float gain_at(const DAW_AUDIO_REGION *g, int64_t t) {
   return v;
 }
 
-void daw_clips_process(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r,
-                       size_t n, float *out, uint32_t frames,
-                       const DAW_TRANSPORT *tr) {
+void daw_clips_process(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r, size_t n,
+                       float *out, uint32_t frames, const DAW_TRANSPORT *tr) {
   memset(out, 0, (size_t)frames * 2 * sizeof(float));
   daw_clips_cue(pl, r, n, tr);
   if (!tr->playing) {

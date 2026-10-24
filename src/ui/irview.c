@@ -49,7 +49,8 @@ static double kept(const DAW_DEVICE *d, const DAW_SAMPLE *s, double *from,
   if (*to <= *from) {
     *to = *from + 1.0 / s->frame_count;
   }
-  return (*to - *from) * s->frame_count / s->rate * d->params[CONV_STRETCH] * 0.01;
+  return (*to - *from) * s->frame_count / s->rate * d->params[CONV_STRETCH] *
+         0.01;
 }
 
 int daw_ui_ir_levels(const DAW_DEVICE *d, float *y, int dots) {

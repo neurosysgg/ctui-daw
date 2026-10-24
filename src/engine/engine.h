@@ -49,8 +49,8 @@ typedef struct {
    * where the take's pass began on the timeline (frames) */
   uint32_t recording, counting;
   int64_t rec_from;
-  uint32_t xruns; /* the driver's count */
-  float load;     /* the last cycle's processing time over its length */
+  uint32_t xruns;   /* the driver's count */
+  float load;       /* the last cycle's processing time over its length */
   uint32_t threads; /* the songs' ops run on (the pool's in use; p3) */
 } DAW_ENGINE_STATE;
 

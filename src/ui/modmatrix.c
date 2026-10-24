@@ -2,8 +2,8 @@
 
 #include <math.h>
 
-#include "synth/lfo.h"
 #include "lfoedit.h"
+#include "synth/lfo.h"
 
 static const DAW_MOD_MATRIX *mx(const DAW_DEVICE *d) {
   return d ? d->type->matrix : NULL;

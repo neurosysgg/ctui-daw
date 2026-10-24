@@ -32,8 +32,13 @@ extern const char *const DAW_MOD_KIND_LABELS[];  /* DAW_MOD_KINDS_N */
 extern const char *const DAW_MOD_SHAPE_LABELS[]; /* DAW_MOD_SHAPES_N */
 extern const char *const DAW_MOD_DIV_LABELS[];   /* DAW_MOD_DIVS_N */
 
-enum { DAW_ENV_IDLE, DAW_ENV_ATTACK, DAW_ENV_DECAY, DAW_ENV_SUSTAIN,
-       DAW_ENV_RELEASE };
+enum {
+  DAW_ENV_IDLE,
+  DAW_ENV_ATTACK,
+  DAW_ENV_DECAY,
+  DAW_ENV_SUSTAIN,
+  DAW_ENV_RELEASE
+};
 
 typedef struct {
   uint32_t phase; /* at the last tick; a turn is 2^32 */
@@ -41,9 +46,9 @@ typedef struct {
   float from, to; /* random: the turn's start and the value it goes to */
   float value;    /* the last tick's: -1..1, 0..1 unipolar; 0 off */
   uint8_t started;
-  uint8_t stage;  /* an envelope's (DAW_ENV_*) */
-  float env;      /* its level, 0..1 */
-  float rel;      /* the level its release started from */
+  uint8_t stage; /* an envelope's (DAW_ENV_*) */
+  float env;     /* its level, 0..1 */
+  float rel;     /* the level its release started from */
   /* how far along its segment, as the level a line would be at (a slope
    * of 0: env itself) */
   float lin;

@@ -24,8 +24,8 @@
 #include "engine/stream.h"
 #include "import/sample_load.h"
 #include "io/streamer.h"
-#include "rt_guard.h"
 #include "offline/sinc.h"
+#include "rt_guard.h"
 #include "wav_fixture.h"
 
 #define RATE 48000
@@ -68,7 +68,8 @@ static int claimed(const DAW_STREAMS *s) {
   return n;
 }
 
-/* --- in memory -------------------------------------------------------------- */
+/* --- in memory --------------------------------------------------------------
+ */
 
 static void test_memory(void) {
   DAW_PROJECT *p = daw_project_new(RATE);
@@ -80,8 +81,7 @@ static void test_memory(void) {
   DAW_SAMPLE *s = daw_sample_add(p, "mem", x, RATE, RATE, 2);
   s->total = RATE;
   DAW_TRACK *t = daw_track_add(p, "audio", DAW_TRACK_AUDIO, -1);
-  DAW_CLIP *c =
-      daw_clip_add_audio(t, DAW_PPQN, DAW_PPQN * 2, s, 1000, RATE);
+  DAW_CLIP *c = daw_clip_add_audio(t, DAW_PPQN, DAW_PPQN * 2, s, 1000, RATE);
   DAW_TEST_ASSERT(c && c->sample == s && c->gain == 0.0f &&
                       c->fade_in == RATE * DAW_CLIP_FADE_MS / 1000 &&
                       c->fade_out == c->fade_in,
@@ -172,8 +172,7 @@ static void test_offline(float *whole, size_t max) {
   DAW_PROJECT *a = song(0);
   size_t na = render(a, NULL, whole, max);
   DAW_PROJECT *b = song(HEAD);
-  DAW_TEST_ASSERT(b->samples[0]->streamed &&
-                      b->samples[0]->frame_count == HEAD,
+  DAW_TEST_ASSERT(b->samples[0]->streamed && b->samples[0]->frame_count == HEAD,
                   "a head of %d: streamed past it", HEAD);
   DAW_STREAMS *s = daw_streams_new();
   DAW_STREAMER *r = daw_streamer_new(s);
@@ -187,10 +186,9 @@ static void test_offline(float *whole, size_t max) {
   DAW_TEST_ASSERT(na == nb && na == 6 * BEAT && e > 100.0 &&
                       !memcmp(whole, streamed, na * 2 * sizeof(float)),
                   "offline, pumped: the same bits as whole (%zu frames)", na);
-  DAW_TEST_ASSERT(atomic_load(&s->underruns) == 0 &&
-                      atomic_load(&s->refused) == 0,
-                  "no underrun (%u), no slot refused",
-                  atomic_load(&s->underruns));
+  DAW_TEST_ASSERT(
+      atomic_load(&s->underruns) == 0 && atomic_load(&s->refused) == 0,
+      "no underrun (%u), no slot refused", atomic_load(&s->underruns));
   daw_streamer_pump(r);
   DAW_TEST_ASSERT(all_free(s), "the render closed: every slot free again");
 

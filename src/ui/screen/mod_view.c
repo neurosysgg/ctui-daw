@@ -97,8 +97,8 @@ static void rack_view(SCREEN *s, CTUI_COMPOSITOR *c, int pi, int k) {
   if (p->views[k].add) {
     daw_screen_area_text(s, c, row, col, "+ Mod", DAW_UI_SLOT_W - 1, &s->dim,
                          0);
-    daw_screen_area_text(s, c, row + 1, col, "LFO,", DAW_UI_SLOT_W - 1,
-                         &s->dim, 0);
+    daw_screen_area_text(s, c, row + 1, col, "LFO,", DAW_UI_SLOT_W - 1, &s->dim,
+                         0);
     daw_screen_area_text(s, c, row + 2, col, "random", DAW_UI_SLOT_W - 1,
                          &s->dim, 0);
     return;
@@ -345,8 +345,8 @@ static void rack_route(SCREEN *s, DAW_DEVICE *rack, int k, DAW_DEVICE *d,
   }
   daw_screen_reinstall(s);
   snprintf(s->msg, sizeof s->msg,
-           "%s → %s at %+.0f %% (right-click the knob: its depth).", name,
-           knob, (double)DAW_UI_MOD_DEPTH * 100.0);
+           "%s → %s at %+.0f %% (right-click the knob: its depth).", name, knob,
+           (double)DAW_UI_MOD_DEPTH * 100.0);
 }
 
 /* the rows' parameters that moved sent live (a row's three) */
@@ -647,10 +647,10 @@ static int rack_items(SCREEN *s, DAW_DEVICE *d, uint32_t param,
     }
   }
   it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-  it[n++] = (CTUI_POPMENU_ITEM){
-      .label = matrix ? "&Rack modulators" : "Modulate &with",
-      .sub = sub,
-      .sub_count = k};
+  it[n++] = (CTUI_POPMENU_ITEM){.label = matrix ? "&Rack modulators"
+                                                : "Modulate &with",
+                                .sub = sub,
+                                .sub_count = k};
   /* the routes on it, a submenu each */
   int used = 4;
   for (int ri = 0; ri < s->mfor.n_racks && used < 8; ri++) {
@@ -720,8 +720,8 @@ void daw_screen_rack_mod_menu(SCREEN *s, int panel, int k, int add, int row,
                                     .act = ACT_RMOD_DRAW};
     }
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-    it[n++] = (CTUI_POPMENU_ITEM){
-        .label = text_of(s, "Re&move %s", name, NULL), .act = ACT_RMOD_REMOVE};
+    it[n++] = (CTUI_POPMENU_ITEM){.label = text_of(s, "Re&move %s", name, NULL),
+                                  .act = ACT_RMOD_REMOVE};
   }
   s->menu.style = &s->menu_style;
   ctui_popmenu_open(&s->menu, s->menu_items, n, row, col, s->w.h, s->w.w);
@@ -829,10 +829,9 @@ void daw_screen_depth_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
 
 void daw_screen_depth_typed(SCREEN *s) {
   DAW_DEVICE *rack = daw_project_device(s->p, s->mroute.rack);
-  DAW_MOD_ROUTE *r =
-      rack ? daw_mod_route_of(rack, (uint32_t)s->mroute.k, s->mroute.dev,
-                              s->mroute.param)
-           : NULL;
+  DAW_MOD_ROUTE *r = rack ? daw_mod_route_of(rack, (uint32_t)s->mroute.k,
+                                             s->mroute.dev, s->mroute.param)
+                          : NULL;
   float depth;
   if (!r) {
     s->typing = 0;

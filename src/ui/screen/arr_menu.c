@@ -102,10 +102,10 @@ static void header_menu(SCREEN *s, int row, int col) {
                                   .arg = DAW_SCREEN_ARR_INPUT};
   }
   if (plays) { /* d9e, Ableton's */
-    it[n++] = (CTUI_POPMENU_ITEM){
-        .label = t->frozen ? "Un&freeze track" : "&Freeze track",
-        .act = DAW_SCREEN_ACT_ARR,
-        .arg = DAW_SCREEN_ARR_FREEZE};
+    it[n++] = (CTUI_POPMENU_ITEM){.label = t->frozen ? "Un&freeze track"
+                                                     : "&Freeze track",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_FREEZE};
     if (t->frozen) { /* d9f */
       it[n++] = (CTUI_POPMENU_ITEM){.label = "Fla&tten track",
                                     .act = DAW_SCREEN_ACT_ARR,

@@ -23,9 +23,8 @@
  * its waveform made if it had none), else read or converted into cache
  * (made if missing) and loaded with a head of head frames (0: whole).
  * NULL with the reason in err. */
-DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path,
-                            const char *cache, uint64_t head, char *err,
-                            size_t errlen);
+DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path, const char *cache,
+                            uint64_t head, char *err, size_t errlen);
 
 /* --- loaded behind (u1b: ctui-wm's notes/daw-threads.md u1) ------------
  * daw_clip_sample in three: the UI's placeholder at once, the reading on

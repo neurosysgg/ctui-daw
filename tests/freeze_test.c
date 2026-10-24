@@ -137,8 +137,7 @@ static int freeze(DAW_PROJECT *p, size_t i, const char *name, int64_t *frames,
 }
 
 /* the file at dir/name as track i's frozen sample */
-static int thaw_in(DAW_PROJECT *p, size_t i, const char *name,
-                   int64_t frames) {
+static int thaw_in(DAW_PROJECT *p, size_t i, const char *name, int64_t frames) {
   char path[256], err[512];
   snprintf(path, sizeof path, "%s/%s", dir, name);
   DAW_SAMPLE *s = daw_clip_sample(p, path, dir, 0, err, sizeof err);
@@ -174,12 +173,11 @@ static void test_same(void) {
   DAW_TEST_ASSERT(m == n && want && got && !memcmp(want, got, n * 2 * 4),
                   "the song frozen: the same bits -- its latency, its fader "
                   "and pan, its send to the return after the file");
-  DAW_TEST_ASSERT(before && after &&
-                      daw_plan_instances(after) ==
-                          daw_plan_instances(before) - 3 &&
-                      daw_plan_latency(after) == 0 &&
-                      daw_plan_latency(before) == LATE_N,
-                  "its three devices out of the plan, their latency too");
+  DAW_TEST_ASSERT(
+      before && after &&
+          daw_plan_instances(after) == daw_plan_instances(before) - 3 &&
+          daw_plan_latency(after) == 0 && daw_plan_latency(before) == LATE_N,
+      "its three devices out of the plan, their latency too");
   daw_plan_free(before);
   daw_plan_free(after);
   free(want);
@@ -218,10 +216,9 @@ static void test_tail(void) {
   midi(p, "v", 60);
   int64_t frames, tail;
   int ok = freeze(p, 0, "v.wav", &frames, &tail);
-  DAW_TEST_ASSERT(ok && tail >= 0 && tail < RATE / 2 &&
-                      frames == song_end(p) + tail,
-                  "auto: a voice's tail cut where it's quiet (%lld)",
-                  (long long)tail);
+  DAW_TEST_ASSERT(
+      ok && tail >= 0 && tail < RATE / 2 && frames == song_end(p) + tail,
+      "auto: a voice's tail cut where it's quiet (%lld)", (long long)tail);
   /* never quiet: the devices' figure */
   DAW_DEVICE *h = daw_chain_add(&p->tracks[0]->chain, "udsp.clip");
   h->type = &HUM;
@@ -304,8 +301,8 @@ static void test_flatten(void) {
   daw_edit_end(h);
   const DAW_TRACK *t = p->tracks[0];
   DAW_TEST_ASSERT(ok && t->kind == DAW_TRACK_AUDIO && !t->chain.n_devices &&
-                      t->n_clips == 1 && !t->frozen &&
-                      t->clips[0]->sample && !t->clips[0]->fade_in,
+                      t->n_clips == 1 && !t->frozen && t->clips[0]->sample &&
+                      !t->clips[0]->fade_in,
                   "flattened: an audio track of its file, no devices, thawed "
                   "(%zu clips)",
                   t->n_clips);

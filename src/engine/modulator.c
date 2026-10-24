@@ -1,12 +1,11 @@
 #include "modulator.h"
 
 #include "fx/dyn.h"
+#include "synth.h"
 #include "synth/lfo.h"
 #include "synth/osc.h"
-#include "synth.h"
 
-const char *const DAW_MOD_KIND_LABELS[] = {"off", "lfo", "random",
-                                           "envelope"};
+const char *const DAW_MOD_KIND_LABELS[] = {"off", "lfo", "random", "envelope"};
 _Static_assert(sizeof DAW_MOD_KIND_LABELS / sizeof *DAW_MOD_KIND_LABELS ==
                    DAW_MOD_KINDS_N,
                "a label per kind");

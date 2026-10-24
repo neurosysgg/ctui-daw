@@ -13,8 +13,8 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
-#include "import/folder.h"
 #include "engine/multiband.h"
+#include "import/folder.h"
 #include "import/preset.h"
 #include "wav_fixture.h"
 
@@ -352,8 +352,8 @@ static void test_folds(void) {
  * holds a loud one under where it came in (+12 dB at most) */
 static void test_ott(void) {
   char err[256], type[64];
-  char *text = daw_preset_read("../presets/daw.multiband/OTT.json", err,
-                               sizeof err);
+  char *text =
+      daw_preset_read("../presets/daw.multiband/OTT.json", err, sizeof err);
   DAW_TEST_ASSERT(text && daw_preset_type(text, type, sizeof type) &&
                       !strcmp(type, "daw.multiband"),
                   "OTT: a daw.multiband preset");
@@ -372,15 +372,14 @@ static void test_ott(void) {
     lines++;
     const int idx = daw_param_by_id(&daw_multiband_type, id);
     known += idx >= 0;
-    in_range &= idx >= 0 &&
-                daw_param_clamp(&daw_multiband_type.params[idx], v) == v;
+    in_range &=
+        idx >= 0 && daw_param_clamp(&daw_multiband_type.params[idx], v) == v;
   }
   known = lines > 20 && known == lines;
   DAW_TEST_ASSERT(known && in_range, "every parameter known, none clamped");
   DAW_PROJECT *p = daw_project_new(RATE);
   DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_AUDIO, -1);
-  DAW_DEVICE *d =
-      daw_preset_build(p, &t->chain, 0, text, 0, err, sizeof err);
+  DAW_DEVICE *d = daw_preset_build(p, &t->chain, 0, text, 0, err, sizeof err);
   free(text);
   DAW_TEST_ASSERT(d != NULL, "built (%s)", d ? "ok" : err);
   if (!d) {
@@ -420,10 +419,9 @@ static void test_ott(void) {
     gain[k] = 10.0 * log10(out / in);
     free(st);
   }
-  DAW_TEST_ASSERT(gain[0] > 15.0 && gain[1] < 12.0 && gain[1] > -12.0 &&
-                      isfinite(gain[1]),
-                  "noise at -46 dBFS lifted %+.1f dB, at -6 %+.1f dB", gain[0],
-                  gain[1]);
+  DAW_TEST_ASSERT(
+      gain[0] > 15.0 && gain[1] < 12.0 && gain[1] > -12.0 && isfinite(gain[1]),
+      "noise at -46 dBFS lifted %+.1f dB, at -6 %+.1f dB", gain[0], gain[1]);
   daw_project_free(p);
 }
 

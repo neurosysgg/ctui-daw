@@ -1178,7 +1178,8 @@ static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
   }
   p->reduced_latency =
       ctui_json_bool(ctui_json_get(root, "reduced_latency_monitoring"), 0);
-  const uint32_t tail = ctui_json_uint(ctui_json_get(root, "freeze_tail_ms"), 0);
+  const uint32_t tail =
+      ctui_json_uint(ctui_json_get(root, "freeze_tail_ms"), 0);
   p->freeze_tail_ms = tail <= 600000 ? tail : 0;
 }
 

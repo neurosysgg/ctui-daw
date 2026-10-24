@@ -282,10 +282,15 @@ boundary:
 	  done; \
 	done
 
+# ctui's style (.clang-format): `make format` rewrites our sources in
+# place, lint fails on one that isn't (the lifted code keeps its own:
+# src/import/utrk/'s µOS files, src/io/decode/'s ctui-mus decoders)
+FMT_SRC = $(wildcard src/*.c src/engine/*.[ch] src/import/*.[ch] \
+  src/io/*.[ch] src/ui/*.[ch] src/ui/screen/*.[ch] src/vst3/*.[ch] \
+  src/import/utrk/fx_names.c tests/*.[ch] tests/vst3/*.c tools/*.c \
+  tools/fuzz/*.c)
 format:
-	clang-format -i src/*.c src/engine/*.[ch] src/import/*.[ch] src/io/*.[ch] \
-	  src/ui/*.[ch] src/ui/screen/*.[ch] src/vst3/*.[ch] tests/vst3/*.c \
-	  src/import/utrk/fx_names.c tests/*.[ch] tools/screens.c
+	clang-format -i $(FMT_SRC)
 
 # the fuzzers: each harness (tools/fuzz/NAME.c) linked with the whole
 # library -- the engine, the importers, the I/O, ctui -- so a parser is
@@ -368,6 +373,9 @@ build/lint/compile_commands.json: Makefile tools/lint.py $(wildcard src src/*/ s
 
 lint: build/lint/compile_commands.json
 	tools/lint.py
+	@if command -v clang-format >/dev/null; then \
+	  clang-format --dry-run -Werror $(FMT_SRC) && echo "clang-format: clean"; \
+	else echo "clang-format: not installed, skipped"; fi
 	@if command -v ruff >/dev/null; then \
 	  ruff check --quiet $(PY_SRC) && echo "ruff: clean"; \
 	else echo "ruff: not installed, skipped"; fi

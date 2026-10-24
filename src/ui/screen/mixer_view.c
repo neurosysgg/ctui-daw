@@ -593,10 +593,9 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       m->action == CTUI_MOUSE_SCROLL_UP || m->action == CTUI_MOUSE_SCROLL_DOWN;
   if (wheel) {
     const int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;
-    const int what = h.kind == DAW_MIX_HIT_PAN ? DAW_UI_MIXER_PAN
-                     : h.kind == DAW_MIX_HIT_SEND
-                         ? DAW_SCREEN_MIX_SEND + h.send
-                         : DAW_UI_MIXER_VOLUME;
+    const int what = h.kind == DAW_MIX_HIT_PAN    ? DAW_UI_MIXER_PAN
+                     : h.kind == DAW_MIX_HIT_SEND ? DAW_SCREEN_MIX_SEND + h.send
+                                                  : DAW_UI_MIXER_VOLUME;
     if ((h.kind == DAW_MIX_HIT_FADER || h.kind == DAW_MIX_HIT_PAN ||
          h.kind == DAW_MIX_HIT_SEND) &&
         s->mix_held && h.track == keyed(s) && what == ctl(s)) {

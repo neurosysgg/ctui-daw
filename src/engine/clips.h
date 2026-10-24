@@ -87,8 +87,7 @@ void daw_clips_cue(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r, size_t n,
 /* realtime: frames of the regions at the transport into out
  * (interleaved stereo, overwritten; silence stopped), the slots for
  * what comes next claimed */
-void daw_clips_process(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r,
-                       size_t n, float *out, uint32_t frames,
-                       const DAW_TRANSPORT *tr);
+void daw_clips_process(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r, size_t n,
+                       float *out, uint32_t frames, const DAW_TRANSPORT *tr);
 
 #endif

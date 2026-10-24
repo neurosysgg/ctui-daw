@@ -2,13 +2,13 @@
 
 #include <string.h>
 
-#include "synth/adsr.h"
 #include "fx/dyn.h"
+#include "fx/zdf.h"
+#include "synth/adsr.h"
 #include "synth/lfo.h"
 #include "synth/osc.h"
 #include "synth/pitch.h"
 #include "synth/smooth.h"
-#include "fx/zdf.h"
 
 #include "cr.h"
 
@@ -1213,7 +1213,7 @@ static void voice_source(SYNTH *s, SYN_VOICE *v, float *b1, uint32_t pos,
       udsp_osc_render(&v->o2, s->b2, k);
       for (uint32_t i = 0; i < k; i++) {
         b1[i] = b1[i] * (ramp_at(l1, pos + i) + ramp_at(o1, pos + i)) +
-                   s->b2[i] * (ramp_at(l2, pos + i) + ramp_at(o2, pos + i));
+                s->b2[i] * (ramp_at(l2, pos + i) + ramp_at(o2, pos + i));
       }
     } else {
       for (uint32_t i = 0; i < k; i++) {
@@ -1223,15 +1223,13 @@ static void voice_source(SYNTH *s, SYN_VOICE *v, float *b1, uint32_t pos,
   } else if (l2->base != 0.0f || l2->step != 0.0f) {
     udsp_osc_render(&v->o2, s->b2, k);
     for (uint32_t i = 0; i < k; i++) {
-      b1[i] =
-          b1[i] * ramp_at(l1, pos + i) + s->b2[i] * ramp_at(l2, pos + i);
+      b1[i] = b1[i] * ramp_at(l1, pos + i) + s->b2[i] * ramp_at(l2, pos + i);
     }
   } else {
     for (uint32_t i = 0; i < k; i++) {
       b1[i] *= ramp_at(l1, pos + i);
     }
   }
-
 }
 
 /* and after it, the amp, into out */

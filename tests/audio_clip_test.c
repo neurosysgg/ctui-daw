@@ -38,8 +38,8 @@ static float *reference(const char *path, uint64_t *n, uint32_t *ch) {
     return NULL;
   }
   UDSP_SINC s;
-  float *table = malloc(udsp_sinc_floats(rate, RATE, UDSP_SINC_ZEROS) *
-                        sizeof(float));
+  float *table =
+      malloc(udsp_sinc_floats(rate, RATE, UDSP_SINC_ZEROS) * sizeof(float));
   udsp_sinc_init(&s, rate, RATE, UDSP_SINC_ZEROS, table);
   *n = udsp_sinc_length(&s, frames);
   float *plane = malloc(frames * sizeof(float));

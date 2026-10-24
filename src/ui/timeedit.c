@@ -26,8 +26,8 @@ static double left_of(const DAW_ENVELOPE *e, int64_t tick) {
     return p[n - 1].value;
   }
   const double len = (double)(p[i].tick - p[i - 1].tick);
-  const double s = daw_env_shape((double)(tick - p[i - 1].tick) / len,
-                                 p[i - 1].curve);
+  const double s =
+      daw_env_shape((double)(tick - p[i - 1].tick) / len, p[i - 1].curve);
   return p[i - 1].value + (p[i].value - p[i - 1].value) * s;
 }
 
@@ -454,8 +454,7 @@ static void push_copied(TEMPOS *q, const DAW_PROJECT *p,
 }
 
 int daw_time_tempo_paste(DAW_HISTORY *h, DAW_PROJECT *p,
-                         const DAW_TIME_TEMPO *t, int64_t length,
-                         int64_t at) {
+                         const DAW_TIME_TEMPO *t, int64_t length, int64_t at) {
   if (!t->n || length <= 0) {
     return 1;
   }
@@ -509,8 +508,7 @@ int daw_time_tempo_paste(DAW_HISTORY *h, DAW_PROJECT *p,
 /* --- time ---------------------------------------------------------------- */
 
 /* t's clips starting at or after from moved by d */
-static void shift_clips(DAW_HISTORY *h, DAW_TRACK *t, int64_t from,
-                        int64_t d) {
+static void shift_clips(DAW_HISTORY *h, DAW_TRACK *t, int64_t from, int64_t d) {
   for (size_t i = 0; i < t->n_clips; i++) {
     DAW_CLIP *c = t->clips[i];
     if (c->start >= from) {
@@ -584,8 +582,7 @@ static int env_insert(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t at,
 }
 
 /* the tempo with [a, b) taken out: from a on as it was from b */
-static int tempo_delete(DAW_HISTORY *h, DAW_PROJECT *p, int64_t a,
-                        int64_t b) {
+static int tempo_delete(DAW_HISTORY *h, DAW_PROJECT *p, int64_t a, int64_t b) {
   TEMPOS old = {0}, q = {0};
   if (!points_of(&p->tempo, &old)) {
     free(old.p);
@@ -647,8 +644,8 @@ static int tempo_insert(DAW_HISTORY *h, DAW_PROJECT *p, int64_t at,
 
 /* the song's markers with [a, b) taken out (d < 0: those in it to a,
  * their names kept) or d put in at a */
-static void shift_markers(DAW_HISTORY *h, DAW_PROJECT *p, int64_t a,
-                          int64_t b, int64_t d) {
+static void shift_markers(DAW_HISTORY *h, DAW_PROJECT *p, int64_t a, int64_t b,
+                          int64_t d) {
   daw_edit_touch_array(h, &p->markers, &p->n_markers, &p->cap_markers,
                        sizeof *p->markers);
   for (size_t i = 0; i < p->n_markers; i++) {

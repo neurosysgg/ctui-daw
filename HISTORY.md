@@ -66,9 +66,11 @@ port (itself ctui-wm's), adapted:
   every screens case "same". `make boundary` checks an X_internal.h is
   only included from its directory.
 
-Left: `make format` under clang-format 23 still reformats 67 files
-nobody touched -- a formatting-only commit, then `clang-format
---dry-run` in lint (ctui-wm's), is the user's call; not ported:
+Then, the user's call: a formatting-only commit (`make format` under
+clang-format 23: 46 files, includes sorted, tables realigned; the same
+bits, every screen the same) and `clang-format --dry-run` in lint
+(ctui-wm's; `make format`'s list now tools/*.c and the fuzzers too).
+Not ported:
 musl-check, deps.py (make boundary covers the layering), valgrind.
 
 ## Session 58 (2026-10-24) [ctui-wm 267]: p5, fewer splits

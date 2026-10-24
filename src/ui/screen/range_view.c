@@ -280,8 +280,7 @@ static int copy(SCREEN *s) {
     row[k].kind = t->kind;
     if ((plays(t) && !daw_arr_range_copy(s->p, t, s->rs.a, s->rs.b,
                                          &row[k].clips, &row[k].n)) ||
-        !daw_time_env_copy(t, s->rs.a, s->rs.b, &row[k].envs,
-                           &row[k].n_envs)) {
+        !daw_time_env_copy(t, s->rs.a, s->rs.b, &row[k].envs, &row[k].n_envs)) {
       rows_free(row, k + 1);
       daw_time_tempo_free(&tempo);
       snprintf(s->msg, sizeof s->msg, "Out of memory.");
@@ -324,8 +323,7 @@ static void clear(SCREEN *s, const char *label) {
 static int row_track(const SCREEN *s, int k) {
   const RANGE_ROW *row = &s->rb.row[k];
   const int i = s->rb.all ? row->track : s->track + row->track;
-  return i >= 0 && i < (int)s->p->n_tracks &&
-                 s->p->tracks[i]->kind == row->kind
+  return i >= 0 && i < (int)s->p->n_tracks && s->p->tracks[i]->kind == row->kind
              ? i
              : -1;
 }
@@ -348,8 +346,8 @@ static int paste_rows(SCREEN *s, int64_t at, int *first, int *last,
     DAW_TRACK *t = s->p->tracks[i];
     if ((plays(t) && !daw_arr_range_paste(s->h, s->p, t, row->clips, row->n,
                                           s->rb.length, at)) ||
-        !daw_time_env_paste(s->h, s->p, t, row->envs, row->n_envs,
-                            s->rb.length, at)) {
+        !daw_time_env_paste(s->h, s->p, t, row->envs, row->n_envs, s->rb.length,
+                            at)) {
       return 0;
     }
     *first = i < *first ? i : *first;
@@ -569,8 +567,7 @@ int daw_screen_range_fill(SCREEN *s, DAW_TRACK *t, int64_t *at) {
 }
 
 void daw_screen_range_filled(SCREEN *s, DAW_TRACK *t, DAW_CLIP *c) {
-  if (s->fill.on && t->id == s->fill.track &&
-      daw_clip_end(c) > s->fill.b) {
+  if (s->fill.on && t->id == s->fill.track && daw_clip_end(c) > s->fill.b) {
     daw_arr_trim_end(s->h, s->p, t, c, s->fill.b);
   }
   s->fill.on = 0;
@@ -647,8 +644,8 @@ int daw_screen_range_ruler_items(SCREEN *s, CTUI_POPMENU_ITEM *it,
   int n = 0;
   if (daw_screen_range_has(s, -1, tick)) {
     s->rs.all = 1; /* the ruler's: over every track */
-    n = item(it, n, "Loop the selectio&n", "Ctrl+L",
-             DAW_SCREEN_ARR_RANGE_LOOP, 0);
+    n = item(it, n, "Loop the selectio&n", "Ctrl+L", DAW_SCREEN_ARR_RANGE_LOOP,
+             0);
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     n = item(it, n, "C&ut", "Ctrl+X", DAW_SCREEN_ARR_RANGE_CUT, 0);
     n = item(it, n, "&Copy", "Ctrl+C", DAW_SCREEN_ARR_RANGE_COPY, 0);
@@ -659,8 +656,7 @@ int daw_screen_range_ruler_items(SCREEN *s, CTUI_POPMENU_ITEM *it,
     n = time_items(s, it, n, 1);
   } else if (s->rb.n && s->rb.all) {
     n = item(it, n, "&Paste", "Ctrl+V", DAW_SCREEN_ARR_RANGE_PASTE, 0);
-    n = item(it, n, "Paste time", "Ctrl+Shift+V", DAW_SCREEN_ARR_TIME_PASTE,
-             0);
+    n = item(it, n, "Paste time", "Ctrl+Shift+V", DAW_SCREEN_ARR_TIME_PASTE, 0);
   }
   if (n) {
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};

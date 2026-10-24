@@ -24,24 +24,41 @@ static const char *const DETECTORS[] = {"peak", "rms"};
 
 /* a band's eight, its ids from 100 + 20 a band */
 #define BAND(b, g)                                                             \
-  {100 + 20 * (b), "in " #g, "dB", -24, 24, 0, LIN, NULL, A, G_LOW + (b),      \
-   "in"},                                                                      \
-      {101 + 20 * (b), "above " #g, "dB", -60, 0, 0, LIN, NULL, A, G_LOW + (b), \
-       "above"},                                                               \
-      {102 + 20 * (b), "above ratio " #g, "", 1, 100, 1, LOG, NULL, A,          \
-       G_LOW + (b), "ratio"},                                                  \
-      {103 + 20 * (b), "below " #g, "dB", -80, 0, -80, LIN, NULL, A,            \
-       G_LOW + (b), "below"},                                                  \
-      {104 + 20 * (b), "below ratio " #g, "", 1, 100, 1, LOG, NULL, A,          \
-       G_LOW + (b), "ratio"},                                                  \
-      {105 + 20 * (b), "attack " #g, "ms", 0.1f, 300, 10, LOG, NULL, A,         \
-       G_LOW + (b), "attack"},                                                 \
-      {106 + 20 * (b), "release " #g, "ms", 1, 3000, 100, LOG, NULL, A,         \
-       G_LOW + (b), "release"},                                                \
   {                                                                            \
-    107 + 20 * (b), "out " #g, "dB", -24, 24, 0, LIN, NULL, A, G_LOW + (b),    \
-        "out"                                                                  \
-  }
+      100 + 20 * (b), "in " #g, "dB",        -24, 24, 0, LIN,                  \
+      NULL,           A,        G_LOW + (b), "in"},                            \
+      {101 + 20 * (b), "above " #g, "dB",        -60,    0, 0, LIN,            \
+       NULL,           A,           G_LOW + (b), "above"},                     \
+      {102 + 20 * (b),                                                         \
+       "above ratio " #g,                                                      \
+       "",                                                                     \
+       1,                                                                      \
+       100,                                                                    \
+       1,                                                                      \
+       LOG,                                                                    \
+       NULL,                                                                   \
+       A,                                                                      \
+       G_LOW + (b),                                                            \
+       "ratio"},                                                               \
+      {103 + 20 * (b), "below " #g, "dB",        -80,    0, -80, LIN,          \
+       NULL,           A,           G_LOW + (b), "below"},                     \
+      {104 + 20 * (b),                                                         \
+       "below ratio " #g,                                                      \
+       "",                                                                     \
+       1,                                                                      \
+       100,                                                                    \
+       1,                                                                      \
+       LOG,                                                                    \
+       NULL,                                                                   \
+       A,                                                                      \
+       G_LOW + (b),                                                            \
+       "ratio"},                                                               \
+      {105 + 20 * (b), "attack " #g, "ms", 0.1f, 300, 10, LOG, NULL, A,        \
+       G_LOW + (b),    "attack"},                                              \
+      {106 + 20 * (b), "release " #g, "ms", 1, 3000, 100, LOG, NULL, A,        \
+       G_LOW + (b),    "release"},                                             \
+      {107 + 20 * (b), "out " #g, "dB",        -24,  24, 0, LIN,               \
+       NULL,           A,         G_LOW + (b), "out"}
 
 static const DAW_PARAM_INFO INFO[MB_PARAMS] = {
     {1, "amount", "%", 0, 100, 100, LIN, NULL, A, G_GLOBAL, NULL},

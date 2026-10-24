@@ -12,8 +12,8 @@
 #include "files.h"
 #include "io/audio.h"
 #include "io/wav.h"
-#include "sample_load.h"
 #include "offline/sinc.h"
+#include "sample_load.h"
 
 /* --- the waveform ------------------------------------------------------- */
 
@@ -212,8 +212,7 @@ static int convert(const char *path, const char *out, uint32_t rate,
   enum { OUT = 4096 };
   /* the input a block reads, and a chunk read on top of it */
   const size_t cap = (size_t)OUT * s.down / s.up + s.taps + 2 + 2 * CHUNK;
-  float *buf[2] = {malloc(cap * sizeof(float)),
-                   malloc(cap * sizeof(float))};
+  float *buf[2] = {malloc(cap * sizeof(float)), malloc(cap * sizeof(float))};
   float *raw = malloc((size_t)CHUNK * ch * sizeof(float));
   float *res[2] = {malloc(OUT * sizeof(float)), malloc(OUT * sizeof(float))};
   float *mix = malloc((size_t)OUT * ch * sizeof(float));
@@ -325,9 +324,8 @@ static DAW_SAMPLE *in_project(DAW_PROJECT *p, const char *path) {
   return NULL;
 }
 
-DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path,
-                            const char *cache, uint64_t head, char *err,
-                            size_t errlen) {
+DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path, const char *cache,
+                            uint64_t head, char *err, size_t errlen) {
   DAW_AUDIO_INFO in;
   DAW_AUDIO_FILE *f = daw_audio_open(path, &in, err, errlen);
   if (!f) {

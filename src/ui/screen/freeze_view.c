@@ -12,16 +12,15 @@
 
 #include <sys/stat.h>
 
-#include "screen_internal.h"
 #include "import/audio_clip.h"
 #include "import/files.h"
 #include "io/plugins.h"
+#include "screen_internal.h"
 
 /* where frozen (bounced) files go: the project's samples/frozen
  * (/bounced) once it's saved, else $XDG_DATA_HOME/ctui-daw/frozen (a save
  * collects them), as takes */
-static int freeze_dir(const SCREEN *s, const char *sub, char *buf,
-                      size_t cap) {
+static int freeze_dir(const SCREEN *s, const char *sub, char *buf, size_t cap) {
   const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
   int n = s->dir[0]       ? snprintf(buf, cap, "%s/samples/%s", s->dir, sub)
           : xdg && xdg[0] ? snprintf(buf, cap, "%s/ctui-daw/%s", xdg, sub)
@@ -152,8 +151,9 @@ void daw_screen_bounce(SCREEN *s, int i) {
 void daw_screen_flatten(SCREEN *s, int i) {
   DAW_TRACK *t = i >= 0 && (size_t)i < s->p->n_tracks ? s->p->tracks[i] : NULL;
   if (!t || !t->frozen) {
-    snprintf(s->msg, sizeof s->msg, "Freeze it first: flatten makes a "
-                                    "frozen track's file its clips.");
+    snprintf(s->msg, sizeof s->msg,
+             "Freeze it first: flatten makes a "
+             "frozen track's file its clips.");
     return;
   }
   char label[96];
@@ -217,8 +217,8 @@ static void bounced(SCREEN *s, DAW_TRACK *t, int64_t frames) {
   }
   snprintf(label, sizeof label, "Bounce %.60s", t->name);
   daw_screen_edit(s, label);
-  const int at = daw_arr_bounce(s->h, s->p, daw_track_index(s->p, t), smp,
-                                frames);
+  const int at =
+      daw_arr_bounce(s->h, s->p, daw_track_index(s->p, t), smp, frames);
   if (at < 0) {
     daw_edit_cancel(s->h);
     snprintf(s->msg, sizeof s->msg, "Bounce: out of memory.");
@@ -276,8 +276,7 @@ void daw_screen_freeze_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   }
 }
 
-void daw_screen_freeze_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
-                            int cols) {
+void daw_screen_freeze_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   if (!s->fz.f) {
     return;
   }
@@ -314,8 +313,7 @@ void daw_screen_freeze_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
   daw_screen_put(s, c, y0 + 2, x0 + w - 8, pct, &s->text);
   const int64_t tail = daw_freeze_tail(s->fz.f);
   if (tail > 0) {
-    snprintf(line, sizeof line, "the tail: %.1f s%s",
-             (double)tail / s->p->rate,
+    snprintf(line, sizeof line, "the tail: %.1f s%s", (double)tail / s->p->rate,
              s->p->freeze_tail_ms ? "" : " (until it's quiet)");
   } else {
     snprintf(line, sizeof line, "the song, then its tail: %s",
@@ -328,7 +326,8 @@ void daw_screen_freeze_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
                      w - 4, &s->dim);
 }
 
-/* --- the lock -------------------------------------------------------------- */
+/* --- the lock --------------------------------------------------------------
+ */
 
 int daw_screen_frozen(SCREEN *s, const DAW_TRACK *t) {
   if (!t || !t->frozen) {
@@ -377,7 +376,8 @@ int daw_screen_frozen_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
         (s->keys_on && !(k->mods & (CTUI_MOD_CTRL | CTUI_MOD_ALT)))) {
       return 0;
     }
-    if (k->ch < 0x20 && (k->mods & CTUI_MOD_CTRL) && !(k->mods & CTUI_MOD_ALT)) {
+    if (k->ch < 0x20 && (k->mods & CTUI_MOD_CTRL) &&
+        !(k->mods & CTUI_MOD_ALT)) {
       return 0; /* ctrl+S, ctrl+Z, ... the project's, not the devices' */
     }
     return daw_screen_frozen(s, t);
@@ -386,7 +386,8 @@ int daw_screen_frozen_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   }
 }
 
-/* --- the tail's setting ---------------------------------------------------- */
+/* --- the tail's setting ----------------------------------------------------
+ */
 
 int daw_screen_freeze_tail_items(SCREEN *s, CTUI_POPMENU_ITEM *sub) {
   static const struct {
@@ -404,10 +405,9 @@ int daw_screen_freeze_tail_items(SCREEN *s, CTUI_POPMENU_ITEM *sub) {
         .label = TAILS[i].label,
         .act = DAW_SCREEN_ACT_FREEZE_TAIL,
         .arg = TAILS[i].ms,
-        .flags = CTUI_POPMENU_RADIO |
-                 ((int)s->p->freeze_tail_ms == TAILS[i].ms
-                      ? CTUI_POPMENU_CHECKED
-                      : 0)};
+        .flags = CTUI_POPMENU_RADIO | ((int)s->p->freeze_tail_ms == TAILS[i].ms
+                                           ? CTUI_POPMENU_CHECKED
+                                           : 0)};
   }
   return n;
 }

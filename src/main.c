@@ -855,8 +855,8 @@ static int cmd_export(int argc, char **argv) {
   DAW_EXPORT_SET set;
   daw_export_defaults(&set, argv[1]);
   const char *dot = strrchr(argv[1], '.');
-  set.file = dot && !strcasecmp(dot, ".flac") ? DAW_EXPORT_FLAC
-                                              : DAW_EXPORT_WAV;
+  set.file =
+      dot && !strcasecmp(dot, ".flac") ? DAW_EXPORT_FLAC : DAW_EXPORT_WAV;
   int from_bar = 0, to_bar = 0, threads = -1;
   for (int i = 2; i < argc; i++) {
     if (!strcmp(argv[i], "--range") && i + 1 < argc &&
@@ -965,8 +965,8 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
     t->set_param(st, i, plain[i]);
   }
   free(plain);
-  printf("%s: loaded in %.0f ms; %u in / %u out buses (", c->name,
-         load * 1e3, br->shm->n_in, br->shm->n_out);
+  printf("%s: loaded in %.0f ms; %u in / %u out buses (", c->name, load * 1e3,
+         br->shm->n_in, br->shm->n_out);
   for (uint32_t k = 0; k < br->shm->n_in; k++) {
     printf("%s%u", k ? " " : "in ", br->shm->in_ch[k]);
   }
@@ -974,8 +974,8 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
     printf("%s%u", k ? " " : (br->shm->n_in ? ", out " : "out "),
            br->shm->out_ch[k]);
   }
-  printf(" channels), latency %u, tail %u; %u parameters %s\n",
-         t->latency(st), t->tail(st), t->n_params,
+  printf(" channels), latency %u, tail %u; %u parameters %s\n", t->latency(st),
+         t->tail(st), t->n_params,
          back ? "read back and sent" : "not read back");
   static float io[DAW_MAX_BLOCK * 2];
   double worst = 0, sum = 0, peak = 0, sq = 0;
@@ -984,8 +984,8 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
   double phase = 0;
   for (uint32_t k = 0; k < blocks; k++) {
     DAW_NOTE_AT n[1] = {{0, {k == 0 ? 1 : 0, 60, 0.8f}}};
-    uint32_t nn = t->role == DAW_ROLE_INSTRUMENT &&
-                  (k == 0 || k == rate / block);
+    uint32_t nn =
+        t->role == DAW_ROLE_INSTRUMENT && (k == 0 || k == rate / block);
     for (uint32_t i = 0; i < block; i++) {
       /* a sweep 100 Hz .. 10 kHz over the two seconds */
       double f = 100 * pow(100, (double)(k * block + i) / (blocks * block));
@@ -1085,8 +1085,7 @@ static int editor_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
  * --editor one's editor */
 static int cmd_plugins(int argc, char **argv) {
   int rescan = argc == 1 && strcmp(argv[0], "--rescan") == 0;
-  const char *try = argc == 2 && strcmp(argv[0], "--try") == 0 ? argv[1]
-                                                                : NULL;
+  const char *try = argc == 2 && strcmp(argv[0], "--try") == 0 ? argv[1] : NULL;
   const char *edit =
       (argc == 2 || argc == 3) && strcmp(argv[0], "--editor") == 0 ? argv[1]
                                                                    : NULL;
@@ -1094,8 +1093,8 @@ static int cmd_plugins(int argc, char **argv) {
   if (edit) {
     try = edit;
   }
-  if ((argc == 1 && !rescan) || (argc == 2 && !try) ||
-      (argc == 3 && !edit) || argc > 3) {
+  if ((argc == 1 && !rescan) || (argc == 2 && !try) || (argc == 3 && !edit) ||
+      argc > 3) {
     usage();
     return 2;
   }
@@ -1116,8 +1115,8 @@ static int cmd_plugins(int argc, char **argv) {
   char **bundles = daw_vst3_find((const char *const *)dirs);
   DAW_VST3_PLUGINS p;
   uint32_t scanned = 0;
-  int ok = daw_vst3_scan_bundles(&p, (const char *const *)bundles, &o,
-                                 &scanned);
+  int ok =
+      daw_vst3_scan_bundles(&p, (const char *const *)bundles, &o, &scanned);
   if (try) {
     int r = 1, found = 0;
     for (uint32_t i = 0; ok && i < p.n && !found; i++) {
@@ -1140,8 +1139,7 @@ static int cmd_plugins(int argc, char **argv) {
   }
   for (uint32_t i = 0; ok && i < p.n; i++) {
     const DAW_VST3_BUNDLE *b = &p.bundles[i];
-    printf("%s%s%s\n", b->path, b->error ? ": " : "",
-           b->error ? b->error : "");
+    printf("%s%s%s\n", b->path, b->error ? ": " : "", b->error ? b->error : "");
     for (uint32_t k = 0; k < b->n_classes; k++) {
       const DAW_VST3_CLASS *c = &b->classes[k];
       if (c->error) {

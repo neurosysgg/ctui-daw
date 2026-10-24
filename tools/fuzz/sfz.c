@@ -25,8 +25,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                     sizeof err)) {
     for (size_t i = 0; i < s.n_regions; i++) {
       const DAW_REGION *r = &s.regions[i].r;
-      if (r->lokey > 127 || r->hikey > 127 || r->lovel < 1 ||
-          r->hivel > 127 || r->root > 127 || !s.regions[i].sample) {
+      if (r->lokey > 127 || r->hikey > 127 || r->lovel < 1 || r->hivel > 127 ||
+          r->root > 127 || !s.regions[i].sample) {
         abort();
       }
     }

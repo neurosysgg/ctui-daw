@@ -95,7 +95,9 @@ the suites side by side (tools/run_tests.sh; `T=NAME` narrows,
 -Wshadow and -Wmissing-prototypes, its analyzer, clang-tidy, cppcheck,
 against tools/lint-baseline.txt -- only new findings fail; fix them, or
 add them to the baseline under a comment saying why they stay (never
-`--update` alone); then ruff and shellcheck on the tools' scripts.
+`--update` alone); then clang-format's check (`make format` fixes it;
+the lifted utrk/ and decode/ keep their own style), ruff and shellcheck
+on the tools' scripts.
 `make compile_commands.json` is clangd's database.
 
 A change to a parser of outside input -- the SFZ parser, the

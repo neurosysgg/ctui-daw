@@ -1820,7 +1820,8 @@ static void test_rack_mods(void) {
   uint32_t f[DAW_MOD_FIELDS];
   daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
   DAW_TEST_ASSERT(view_hit(&lo, DAW_UI_HIT_MOD_ADD, 0) &&
-                      mod_knobs(&lo, rack, 0, f) == 0 && lo.panel[0].n_groups == 1,
+                      mod_knobs(&lo, rack, 0, f) == 0 &&
+                      lo.panel[0].n_groups == 1,
                   "no modulator: the cell adding the first, no knobs, the "
                   "macros the one group");
   DAW_TEST_ASSERT(daw_ui_rack_mod_add(rack, 0, DAW_MOD_LFO) &&
@@ -1841,13 +1842,13 @@ static void test_rack_mods(void) {
   daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
   n = mod_knobs(&lo, rack, 0, f);
   char name[32];
-  DAW_TEST_ASSERT(n == 5 && f[0] == DAW_MOD_SYNC && f[1] == DAW_MOD_DIV &&
-                      f[2] == DAW_MOD_SMOOTH && f[3] == DAW_MOD_UNIPOLAR &&
-                      f[4] == DAW_MOD_RETRIG &&
-                      !strcmp(daw_ui_rack_mod_name(rack, 0, name, sizeof name),
-                              "Random 1"),
-                  "made random, synced (its fields kept): sync, the "
-                  "division, smooth, unipolar, retrig; \"Random 1\"");
+  DAW_TEST_ASSERT(
+      n == 5 && f[0] == DAW_MOD_SYNC && f[1] == DAW_MOD_DIV &&
+          f[2] == DAW_MOD_SMOOTH && f[3] == DAW_MOD_UNIPOLAR &&
+          f[4] == DAW_MOD_RETRIG &&
+          !strcmp(daw_ui_rack_mod_name(rack, 0, name, sizeof name), "Random 1"),
+      "made random, synced (its fields kept): sync, the "
+      "division, smooth, unipolar, retrig; \"Random 1\"");
   daw_ui_rack_mod_add(rack, 0, DAW_MOD_ENV);
   daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
   n = mod_knobs(&lo, rack, 0, f);
@@ -1862,21 +1863,21 @@ static void test_rack_mods(void) {
   daw_ui_rack_mod_add(rack, 0, DAW_MOD_RANDOM);
   /* who can move what */
   DAW_DEVICE *racks[4];
-  DAW_TEST_ASSERT(daw_ui_mod_racks(p, clip, 0, racks, 4) == 1 &&
-                      racks[0] == rack &&
-                      daw_ui_mod_racks(p, rack, DAW_RACK_MACRO(2), racks, 4) ==
-                          1 &&
-                      daw_ui_mod_racks(p, out, 0, racks, 4) == 0,
-                  "the racks reaching a knob: its rack; the rack's own macro "
-                  "its own; none outside");
-  DAW_TEST_ASSERT(daw_ui_mod_reaches(p, rack, clip, 0) &&
-                      daw_ui_mod_reaches(p, rack, rack, DAW_RACK_MACRO(0)) &&
-                      !daw_ui_mod_reaches(p, rack, out, 0) &&
-                      !daw_ui_mod_reaches(p, rack, rack,
-                                          DAW_RACK_MOD(1, DAW_MOD_KIND)),
-                  "a knob inside, the rack's macro; not outside, not a kind");
+  DAW_TEST_ASSERT(
+      daw_ui_mod_racks(p, clip, 0, racks, 4) == 1 && racks[0] == rack &&
+          daw_ui_mod_racks(p, rack, DAW_RACK_MACRO(2), racks, 4) == 1 &&
+          daw_ui_mod_racks(p, out, 0, racks, 4) == 0,
+      "the racks reaching a knob: its rack; the rack's own macro "
+      "its own; none outside");
+  DAW_TEST_ASSERT(
+      daw_ui_mod_reaches(p, rack, clip, 0) &&
+          daw_ui_mod_reaches(p, rack, rack, DAW_RACK_MACRO(0)) &&
+          !daw_ui_mod_reaches(p, rack, out, 0) &&
+          !daw_ui_mod_reaches(p, rack, rack, DAW_RACK_MOD(1, DAW_MOD_KIND)),
+      "a knob inside, the rack's macro; not outside, not a kind");
   /* a route, its sweep */
-  const double norm = daw_param_to_norm(&clip->type->params[0], clip->params[0]);
+  const double norm =
+      daw_param_to_norm(&clip->type->params[0], clip->params[0]);
   double lo_n = 0, hi_n = 0;
   DAW_TEST_ASSERT(!daw_ui_mod_sweep(p, clip, 0, norm, &lo_n, &hi_n) &&
                       daw_ui_mod_route(p, rack, 0, clip, 0, 0.25f) == 1 &&
@@ -1884,7 +1885,8 @@ static void test_rack_mods(void) {
                       !daw_ui_mod_route(p, rack, 0, out, 0, 0.25f),
                   "routed (again: its depth); not outside");
   daw_ui_mod_sweep(p, clip, 0, norm, &lo_n, &hi_n);
-  const int bi = fabs(lo_n - (norm - 0.25)) < 1e-9 && fabs(hi_n - (norm + 0.25)) < 1e-9;
+  const int bi =
+      fabs(lo_n - (norm - 0.25)) < 1e-9 && fabs(hi_n - (norm + 0.25)) < 1e-9;
   rack->params[DAW_RACK_MOD(0, DAW_MOD_UNIPOLAR)] = 1.0f;
   daw_ui_mod_sweep(p, clip, 0, norm, &lo_n, &hi_n);
   const int uni = lo_n == norm && fabs(hi_n - (norm + 0.25)) < 1e-9;

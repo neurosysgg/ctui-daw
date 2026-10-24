@@ -8,14 +8,14 @@
 #include "adapt.h"
 #include "capture.h"
 #include "fx/gain.h"
-#include "synth/osc.h"
 #include "plan.h"
 #include "pool.h"
-#include "synth/ramp.h"
 #include "ring.h"
-#include "synth/sampler.h"
 #include "score.h"
 #include "seqlock.h"
+#include "synth/osc.h"
+#include "synth/ramp.h"
+#include "synth/sampler.h"
 
 #define CMD_RING 256
 #define GARBAGE_RING 64

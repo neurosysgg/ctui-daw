@@ -64,8 +64,8 @@ static void value_text(const SCREEN *s, const DAW_CLIP *c, int k, char *buf,
 
 /* the controls' row: each name and value, its first and last column into
  * at (for the mouse) */
-static void controls(SCREEN *s, CTUI_COMPOSITOR *cc, const DAW_CLIP *c,
-                     int row, int at[CV_N][2]) {
+static void controls(SCREEN *s, CTUI_COMPOSITOR *cc, const DAW_CLIP *c, int row,
+                     int at[CV_N][2]) {
   int x = s->area_col + 1;
   for (int k = 0; k < CV_N; k++) {
     char v[32], cell[64];
@@ -245,7 +245,8 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
     const float e = envelope(c, t0, n);
     lo = lo * e < -1.0f ? -1.0f : lo * e;
     hi = hi * e > 1.0f ? 1.0f : hi * e;
-    const int y0 = (int)lroundf(mid - hi * mid), y1 = (int)lroundf(mid - lo * mid);
+    const int y0 = (int)lroundf(mid - hi * mid),
+              y1 = (int)lroundf(mid - lo * mid);
     for (int y = y0; y <= y1; y++) {
       static const unsigned L[4] = {0x01, 0x02, 0x04, 0x40};
       static const unsigned R[4] = {0x08, 0x10, 0x20, 0x80};
@@ -253,13 +254,10 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
           (unsigned char)((x & 1) ? R[y % 4] : L[y % 4]);
     }
   }
-  const CTUI_CELL st = s->look_on
-                           ? daw_screen_rgb(daw_screen_track_rgb(s->track),
-                                            (const unsigned char[3]){0x18,
-                                                                     0x18,
-                                                                     0x1c},
-                                            0)
-                           : s->text;
+  const CTUI_CELL st =
+      s->look_on ? daw_screen_rgb(daw_screen_track_rgb(s->track),
+                                  (const unsigned char[3]){0x18, 0x18, 0x1c}, 0)
+                 : s->text;
   for (int r = 0; r < h; r++) {
     for (int x = 0; x < w; x++) {
       const unsigned b = bits[r * w + x];
@@ -480,7 +478,8 @@ int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   for (int k = 0; k < CV_N && r == s->area_row + s->area_h - 1; k++) {
     under = col >= at[k][0] && col <= at[k][1] ? k : under;
   }
-  if (m->action == CTUI_MOUSE_SCROLL_UP || m->action == CTUI_MOUSE_SCROLL_DOWN) {
+  if (m->action == CTUI_MOUSE_SCROLL_UP ||
+      m->action == CTUI_MOUSE_SCROLL_DOWN) {
     if (under >= 0 && under != s->cv_sel) {
       s->cv_sel = under;
       s->gesture++;

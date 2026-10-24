@@ -5,8 +5,8 @@
 
 #include "fx/disperse.h"
 #include "fx/eq.h"
-#include "synth/pitch.h"
 #include "fx/xover.h"
+#include "synth/pitch.h"
 
 #define N(a) (sizeof(a) / sizeof((a)[0]))
 

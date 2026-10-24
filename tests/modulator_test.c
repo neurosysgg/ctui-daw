@@ -471,8 +471,8 @@ static void test_envelope(void) {
   const int falling = v[199] < v[0] && v[199] > 0.0f;
   float rest[600];
   ticks(&s, pr, rest, 600);
-  DAW_TEST_ASSERT(idle && up && held && again && falling &&
-                      rest[599] == 0.0f && s.m[0].stage == DAW_ENV_IDLE,
+  DAW_TEST_ASSERT(idle && up && held && again && falling && rest[599] == 0.0f &&
+                      s.m[0].stage == DAW_ENV_IDLE,
                   "an envelope: 0 idle, up in 10 ms, down to its sustain, "
                   "started again by a note from where it is, held while one "
                   "is, released to 0 after the last");
@@ -601,9 +601,9 @@ static void test_env_plan(void) {
           ? back->tracks[1]->chain.devices[0]
           : NULL;
   DAW_TEST_ASSERT(text && strstr(text, "\"notes_from\"") && br &&
-                      br->notes_from == back->tracks[0]->id && br->n_routes == 1,
-                  "its notes' track saved and read back (%s)",
-                  br ? "" : err);
+                      br->notes_from == back->tracks[0]->id &&
+                      br->n_routes == 1,
+                  "its notes' track saved and read back (%s)", br ? "" : err);
   free(text);
   daw_project_free(back);
   d->type = &PROBE;

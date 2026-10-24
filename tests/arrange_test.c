@@ -1065,8 +1065,7 @@ static void test_range(void) {
   start(&c, "Delete");
   daw_arr_clear(c.h, c.p, b, r0, r1, NULL);
   DAW_TEST_ASSERT(!strcmp(clips(b), "0+4800[48@0 49@3840] 11520+3840[51@0]"),
-                  "the range deleted from B: its two ends left (%s)",
-                  clips(b));
+                  "the range deleted from B: its two ends left (%s)", clips(b));
   check(&c, "a range deleted");
   daw_arr_range_free(pa, na);
   daw_arr_range_free(pb, nb);
@@ -1079,12 +1078,11 @@ static void test_range(void) {
   const int64_t click = RATE * DAW_CLIP_FADE_MS / 1000;
   DAW_CLIP **pc;
   size_t nc;
-  DAW_TEST_ASSERT(daw_arr_range_copy(c.p, au, BAR + BEAT, BAR + 2 * BEAT, &pc,
-                                     &nc) &&
-                      nc == 1 && pc[0]->offset == 1000 + 24000 &&
-                      pc[0]->fade_in == click && pc[0]->fade_out == click &&
-                      pc[0]->length == BEAT,
-                  "the clip's second beat: from frame 25000, declicked");
+  DAW_TEST_ASSERT(
+      daw_arr_range_copy(c.p, au, BAR + BEAT, BAR + 2 * BEAT, &pc, &nc) &&
+          nc == 1 && pc[0]->offset == 1000 + 24000 && pc[0]->fade_in == click &&
+          pc[0]->fade_out == click && pc[0]->length == BEAT,
+      "the clip's second beat: from frame 25000, declicked");
   start(&c, "Paste");
   daw_arr_range_paste(c.h, c.p, au2, pc, nc, BEAT, 0);
   daw_arr_range_paste(c.h, c.p, m, pc, nc, BEAT, 0);

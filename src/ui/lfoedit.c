@@ -4,8 +4,8 @@
 
 #include "engine/modulator.h"
 #include "engine/synth.h"
-#include "synth/lfo.h"
 #include "rackmod.h"
+#include "synth/lfo.h"
 
 /* an LFO drawn by points: its shape parameter and the shape's value for
  * them, its points' parameters (the count's, then x, y, curve each), how

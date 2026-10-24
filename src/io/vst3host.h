@@ -29,7 +29,7 @@ typedef struct {
    * its input, an instrument silence) until daw_vst3_bridge_settle
    * finds it loaded */
   int behind;
-  unsigned quit_ms;  /* its helper ending once told to; 0: 2 s */
+  unsigned quit_ms; /* its helper ending once told to; 0: 2 s */
   /* the last open's failure */
   char error[256];
 } DAW_VST3_HOST;

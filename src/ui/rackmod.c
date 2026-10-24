@@ -52,8 +52,7 @@ int daw_ui_rack_mod_knob(const DAW_DEVICE *rack, uint32_t i) {
 }
 
 int daw_ui_rack_mod_free(const DAW_DEVICE *rack) {
-  for (int k = 0; rack->type->role == DAW_ROLE_RACK && k < DAW_RACK_MODS;
-       k++) {
+  for (int k = 0; rack->type->role == DAW_ROLE_RACK && k < DAW_RACK_MODS; k++) {
     if (daw_ui_rack_mod_kind(rack, k) == DAW_MOD_OFF) {
       return k;
     }
@@ -125,8 +124,8 @@ void daw_ui_rack_mod_shape(const DAW_DEVICE *rack, int k, float *y, int n) {
   }
 }
 
-int daw_ui_notes_sources(DAW_PROJECT *p, const DAW_DEVICE *rack,
-                         uint32_t *out, int cap) {
+int daw_ui_notes_sources(DAW_PROJECT *p, const DAW_DEVICE *rack, uint32_t *out,
+                         int cap) {
   size_t at;
   int own = -1, n = 0;
   daw_project_find(p, rack, &at, &own);
@@ -273,7 +272,8 @@ int daw_ui_rack_mod_add(DAW_DEVICE *rack, int k, int kind) {
   }
   const int was = daw_ui_rack_mod_kind(rack, k);
   for (uint32_t f = 0; was == DAW_MOD_OFF && f < DAW_MOD_FIELDS; f++) {
-    rack->params[DAW_RACK_MOD(k, f)] = rack->type->params[DAW_RACK_MOD(k, f)].def;
+    rack->params[DAW_RACK_MOD(k, f)] =
+        rack->type->params[DAW_RACK_MOD(k, f)].def;
   }
   rack->params[DAW_RACK_MOD(k, DAW_MOD_KIND)] = (float)kind;
   return 1;

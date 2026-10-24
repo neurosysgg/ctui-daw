@@ -135,7 +135,8 @@
 
 #define K(lit) CTUI_HS_KEYS(lit)
 /* a press and release of button b at (c, r), 1-based */
-#define CLICK(b, c, r) K("\x1b[<" #b ";" #c ";" #r "M\x1b[<" #b ";" #c ";" #r "m")
+#define CLICK(b, c, r)                                                         \
+  K("\x1b[<" #b ";" #c ";" #r "M\x1b[<" #b ";" #c ";" #r "m")
 /* after a key: the app's redraw done */
 #define Q CTUI_HS_QUIET
 #define D Q, CTUI_HS_DUMP
@@ -210,17 +211,28 @@ static const CTUI_HARNESS_STEP devices_steps[] = {
 
 /* d10b, d10c: the Multiband Dynamics (the picker's last effect but the
  * rack) and the Disperser after it, their panels */
-static const CTUI_HARNESS_STEP bands_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"),
-    K("a"), K(CTUI_HK_UP), K(CTUI_HK_UP), D, K(CTUI_HK_ENTER), D,
-    K("a"), K(CTUI_HK_UP), K(CTUI_HK_ENTER), D, BYE};
+static const CTUI_HARNESS_STEP bands_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
+                                                Q,
+                                                K(F6),
+                                                K("M"),
+                                                K("a"),
+                                                K(CTUI_HK_UP),
+                                                K(CTUI_HK_UP),
+                                                D,
+                                                K(CTUI_HK_ENTER),
+                                                D,
+                                                K("a"),
+                                                K(CTUI_HK_UP),
+                                                K(CTUI_HK_ENTER),
+                                                D,
+                                                BYE};
 
 /* d10d: an Audio Effect Rack (the picker's last), split into bands from
  * its menu (three chains made), a chain added (four bands, a third
  * split knob), mid / side (the last two chains dim) */
 static const CTUI_HARNESS_STEP split_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"),
-    K("a"), K(CTUI_HK_UP), K(CTUI_HK_ENTER), D,
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_UP),
+    K(CTUI_HK_ENTER), D,
     /* its menu: Split, Bands */
     CLICK(2, 30, 26), D, K("t"), D, K("b"), D,
     /* Add a chain: a fourth band */
@@ -502,19 +514,18 @@ static const CTUI_HARNESS_STEP fm_steps[] = {
 
 /* the wheel over knobs: only the focused one turns */
 static const CTUI_HARNESS_STEP wheel_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), D,
-    K("\x1b[<64;35;16M"), D, CLICK(0, 35, 16), K("\x1b[<64;35;16M"), D,
-    CLICK(0, 60, 20), K("\x1b[<64;35;16M"), D, CLICK(0, 35, 16),
-    K(CTUI_HK_ESC), D,
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), D, K("\x1b[<64;35;16M"), D,
+    CLICK(0, 35, 16), K("\x1b[<64;35;16M"), D, CLICK(0, 60, 20),
+    K("\x1b[<64;35;16M"), D, CLICK(0, 35, 16), K(CTUI_HK_ESC), D,
     /* the Mixer's: the wheel over the first fader (not held: nothing),
      * the fader clicked and wheeled (a step), a click off the strips,
      * the wheel again (nothing) */
-    K(CTUI_HK_TAB), K("\x1b[<64;3;8M"), D, CLICK(0, 3, 8),
-    K("\x1b[<64;3;8M"), D, CLICK(0, 50, 8), K("\x1b[<64;3;8M"), D, BYE};
+    K(CTUI_HK_TAB), K("\x1b[<64;3;8M"), D, CLICK(0, 3, 8), K("\x1b[<64;3;8M"),
+    D, CLICK(0, 50, 8), K("\x1b[<64;3;8M"), D, BYE};
 
 /* a ctrl+drag from (c0, r0) to (c1, r1): a time selection */
 #define CTRL_DRAG(c0, r0, c1, r1)                                              \
-  K("\x1b[<16;" #c0 ";" #r0 "M"), K("\x1b[<48;" #c1 ";" #r1 "M"),             \
+  K("\x1b[<16;" #c0 ";" #r0 "M"), K("\x1b[<48;" #c1 ";" #r1 "M"),              \
       K("\x1b[<16;" #c1 ";" #r1 "m")
 
 /* a time selection: copied and pasted, the ruler's deleted, a clip */
@@ -556,21 +567,20 @@ static const CTUI_HARNESS_STEP menus_steps[] = {
     /* the ruler's menu at bar 3: 100 BPM in 3/4 from there */
     CLICK(2, 60, 3), D, K("t"), D, K(BACK7 "100 3/4" CTUI_HK_ENTER), D,
     /* the transport's tempo clicked: 140 typed; the meter wheeled down */
-    CLICK(0, 10, 1), K(BACK7 "140" CTUI_HK_ENTER), D,
-    K("\x1b[<65;20;1M"), D,
+    CLICK(0, 10, 1), K(BACK7 "140" CTUI_HK_ENTER), D, K("\x1b[<65;20;1M"), D,
     /* the grid fixed (ctrl+5), triplets (ctrl+3); the ruler's grid menu */
     K("\x1b[53;5u"), K("\x1b[51;5u"), D, CLICK(0, 24, 3), D, K(CTUI_HK_ESC),
     /* the key's menu (the transport's): A minor (its scales' list), locked */
-    CLICK(0, 36, 1), D, K("r"), D, K(CTUI_HK_END), K(CTUI_HK_UP),
-    K(CTUI_HK_UP), K(CTUI_HK_ENTER), CLICK(0, 36, 1), K("s"), K(CTUI_HK_DOWN),
-    K(CTUI_HK_DOWN), D, K(CTUI_HK_ENTER), CLICK(0, 36, 1), K("l"), D,
+    CLICK(0, 36, 1), D, K("r"), D, K(CTUI_HK_END), K(CTUI_HK_UP), K(CTUI_HK_UP),
+    K(CTUI_HK_ENTER), CLICK(0, 36, 1), K("s"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    D, K(CTUI_HK_ENTER), CLICK(0, 36, 1), K("l"), D,
     /* the first clip's notes (a double click): the rows out of key; an
      * empty cell's menu, a note added there (A3) */
     CLICK(0, 47, 5), CLICK(0, 47, 5), D, CLICK(2, 12, 22), D, K("a"), D,
     /* draw mode (b): a note drawn on G3 a beat long; up a degree (A3:
      * the key's); its velocity dragged down */
-    K("b"), DRAG(20, 24, 31, 24), D, K("\x1b[1;2A"), D,
-    K("\x1b[<0;20;31M"), K("\x1b[<32;20;33M"), K("\x1b[<0;20;33m"), D,
+    K("b"), DRAG(20, 24, 31, 24), D, K("\x1b[1;2A"), D, K("\x1b[<0;20;31M"),
+    K("\x1b[<32;20;33M"), K("\x1b[<0;20;33m"), D,
     /* the Arrangement: + Audio; the devices' + : a menu of what to add */
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), CLICK(0, 10, 8), D, CLICK(0, 3, 25), D,
     K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, BYE};
@@ -612,8 +622,8 @@ static const CTUI_HARNESS_STEP freeze_steps[] = {
 /* d9f: sine frozen, flattened (an audio track of its file), undone;
  * bounced to a new track under it */
 static const CTUI_HARNESS_STEP bounce_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
-    CLICK(2, 3, 4), K("f"), CTUI_HS_UNTIL("frozen (its tail"), Q,
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"), CLICK(2, 3, 4), K("f"),
+    CTUI_HS_UNTIL("frozen (its tail"), Q,
     /* its menu: Flatten */
     CLICK(2, 3, 4), D, K("t"), D,
     /* undone: frozen again */
@@ -944,8 +954,8 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
   snprintf(runtime, sizeof runtime, "XDG_RUNTIME_DIR=%s", sb);
   /* the plugins: the sandbox's own folder, never the system's */
   snprintf(vst3, sizeof vst3, "VST3_PATH=%s/vst3", sb);
-  const char *const env[] = {home, runtime, vst3, "TERM=xterm-256color",
-                             "COLORTERM=truecolor", NULL};
+  const char *const env[] = {
+      home, runtime, vst3, "TERM=xterm-256color", "COLORTERM=truecolor", NULL};
   static const char *const unset[] = {"KITTY_WINDOW_ID",
                                       "PIPEWIRE_REMOTE",
                                       "PIPEWIRE_RUNTIME_DIR",

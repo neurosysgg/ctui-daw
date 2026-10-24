@@ -12,11 +12,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "analysis/r128.h"
 #include "daw_test.h"
 #include "engine/render.h"
 #include "io/export.h"
 #include "io/wav.h"
-#include "analysis/r128.h"
 
 #define BEAT DAW_PPQN
 

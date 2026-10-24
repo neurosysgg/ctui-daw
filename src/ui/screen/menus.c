@@ -603,11 +603,11 @@ int daw_screen_menus_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
     daw_screen_device_act(s, s->mfor.dev, it->arg);
   } else if (act == DAW_SCREEN_ACT_FREEZE_TAIL) {
     s->p->freeze_tail_ms = it->arg > 0 ? (uint32_t)it->arg : 0;
-    snprintf(s->msg, sizeof s->msg, it->arg > 0
-                                        ? "Freezing renders %.0f s of tail."
-                                        : "Freezing renders the tail until "
-                                          "it's quiet (or as long as its "
-                                          "devices say).",
+    snprintf(s->msg, sizeof s->msg,
+             it->arg > 0 ? "Freezing renders %.0f s of tail."
+                         : "Freezing renders the tail until "
+                           "it's quiet (or as long as its "
+                           "devices say).",
              it->arg / 1000.0);
   } else if (act == DAW_SCREEN_ACT_DEV_ADD) {
     if (it->arg >= 0 && it->arg < s->pick_n) {

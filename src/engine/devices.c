@@ -2,16 +2,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "fx/delay.h"
 #include "device.h"
+#include "fx/delay.h"
 #include "fx/gain.h"
+#include "fx/shape.h"
+#include "fx/svf.h"
 #include "synth/osc.h"
 #include "synth/pitch.h"
 #include "synth/ramp.h"
 #include "synth/sampler.h"
-#include "fx/shape.h"
 #include "synth/smooth.h"
-#include "fx/svf.h"
 
 #include "convolver.h"
 #include "dynamics.h"
@@ -475,19 +475,21 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
       0,                                                                       \
       "Macro " #k}
 #define RACK_COMMON                                                            \
-  {1, "selector", "", 0.0f, 127.0f, 0.0f, DAW_SCALE_INT, NULL,                 \
-   DAW_PARAM_AUTOMATE, 0, NULL},                                               \
-      MACRO(1), MACRO(2), MACRO(3), MACRO(4), MACRO(5), MACRO(6), MACRO(7),     \
+  {1,    "selector",         "", 0.0f, 127.0f, 0.0f, DAW_SCALE_INT,            \
+   NULL, DAW_PARAM_AUTOMATE, 0,  NULL},                                        \
+      MACRO(1), MACRO(2), MACRO(3), MACRO(4), MACRO(5), MACRO(6), MACRO(7),    \
       MACRO(8)
 /* an effect rack's split points after them (d10d: model.h's
  * DAW_RACK_SPLIT), shown only while it splits into bands; the other
  * racks hold them hidden (the modulators' indices the same in all) */
 #define SPLIT(k, hz)                                                           \
-  {10 + (k), "split " #k, "Hz", 20.0f, 20000.0f, hz, DAW_SCALE_LOG, NULL,     \
-   DAW_PARAM_AUTOMATE, 0, "Split " #k}
+  {                                                                            \
+      10 + (k),           "split " #k, "Hz",          20.0f,                   \
+      20000.0f,           hz,          DAW_SCALE_LOG, NULL,                    \
+      DAW_PARAM_AUTOMATE, 0,           "Split " #k}
 #define NO_SPLIT(k)                                                            \
-  {10 + (k), "split " #k, "Hz", 20.0f, 20000.0f, 1000.0f, DAW_SCALE_LOG, NULL, \
-   DAW_PARAM_HIDDEN, 0, NULL}
+  {10 + (k), "split " #k,      "Hz", 20.0f, 20000.0f, 1000.0f, DAW_SCALE_LOG,  \
+   NULL,     DAW_PARAM_HIDDEN, 0,    NULL}
 /* the modulators after them (d13: model.h's DAW_RACK_MOD), ids 100 + 16
  * per modulator (the envelope's slopes took the last of that room: more
  * fields want ids of their own past 228), a group each after the
@@ -497,15 +499,44 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
 /* an LFO's drawn shape's points (model.h's DAW_MOD_POINTS): ids 1000 +
  * 100 per modulator, the count's first, then x, y, curve each */
 #define MOD_POINT(k, i)                                                        \
-  {1000 + 100 * (k) + 3 * (i) - 2, "mod " #k " p" #i " x", "", 0.0f, 1.0f,     \
-   0.0f, DAW_SCALE_LINEAR, NULL, DAW_PARAM_EDITOR, k, NULL},                   \
-      {1000 + 100 * (k) + 3 * (i) - 1, "mod " #k " p" #i " y", "", -1.0f,      \
-       1.0f, 0.0f, DAW_SCALE_LINEAR, NULL, DAW_PARAM_EDITOR, k, NULL},         \
-      {1000 + 100 * (k) + 3 * (i), "mod " #k " p" #i " curve", "", -1.0f,      \
-       1.0f, 0.0f, DAW_SCALE_LINEAR, NULL, DAW_PARAM_EDITOR, k, NULL}
+  {1000 + 100 * (k) + 3 * (i) - 2,                                             \
+   "mod " #k " p" #i " x",                                                     \
+   "",                                                                         \
+   0.0f,                                                                       \
+   1.0f,                                                                       \
+   0.0f,                                                                       \
+   DAW_SCALE_LINEAR,                                                           \
+   NULL,                                                                       \
+   DAW_PARAM_EDITOR,                                                           \
+   k,                                                                          \
+   NULL},                                                                      \
+      {1000 + 100 * (k) + 3 * (i) - 1,                                         \
+       "mod " #k " p" #i " y",                                                 \
+       "",                                                                     \
+       -1.0f,                                                                  \
+       1.0f,                                                                   \
+       0.0f,                                                                   \
+       DAW_SCALE_LINEAR,                                                       \
+       NULL,                                                                   \
+       DAW_PARAM_EDITOR,                                                       \
+       k,                                                                      \
+       NULL},                                                                  \
+  {                                                                            \
+    1000 + 100 * (k) + 3 * (i), "mod " #k " p" #i " curve", "", -1.0f, 1.0f,   \
+        0.0f, DAW_SCALE_LINEAR, NULL, DAW_PARAM_EDITOR, k, NULL                \
+  }
 #define MOD_POINTS(k)                                                          \
-  {1000 + 100 * (k), "mod " #k " points", "", 0.0f, DAW_MOD_MAX_POINTS, 0.0f,  \
-   DAW_SCALE_INT, NULL, DAW_PARAM_EDITOR, k, NULL},                            \
+  {1000 + 100 * (k),                                                           \
+   "mod " #k " points",                                                        \
+   "",                                                                         \
+   0.0f,                                                                       \
+   DAW_MOD_MAX_POINTS,                                                         \
+   0.0f,                                                                       \
+   DAW_SCALE_INT,                                                              \
+   NULL,                                                                       \
+   DAW_PARAM_EDITOR,                                                           \
+   k,                                                                          \
+   NULL},                                                                      \
       MOD_POINT(k, 1), MOD_POINT(k, 2), MOD_POINT(k, 3), MOD_POINT(k, 4),      \
       MOD_POINT(k, 5), MOD_POINT(k, 6), MOD_POINT(k, 7), MOD_POINT(k, 8),      \
       MOD_POINT(k, 9), MOD_POINT(k, 10), MOD_POINT(k, 11), MOD_POINT(k, 12),   \
@@ -515,38 +546,78 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
       MOD_POINT(k, 25), MOD_POINT(k, 26), MOD_POINT(k, 27), MOD_POINT(k, 28),  \
       MOD_POINT(k, 29), MOD_POINT(k, 30), MOD_POINT(k, 31), MOD_POINT(k, 32)
 #define MODULATOR(k)                                                           \
-  {84 + 16 * (k), "mod " #k " kind", "", 0.0f, DAW_MOD_KINDS_N - 1, 0.0f,      \
-   DAW_SCALE_LIST, DAW_MOD_KIND_LABELS, DAW_PARAM_EDITOR, k, "Kind"},          \
-      {85 + 16 * (k), "mod " #k " shape", "", 0.0f, DAW_MOD_SHAPES_N - 1,      \
-       0.0f, DAW_SCALE_LIST, DAW_MOD_SHAPE_LABELS, MA, k, "Shape"},            \
-      {86 + 16 * (k), "mod " #k " rate", "Hz", 0.01f, 40.0f, 1.0f,             \
-       DAW_SCALE_LOG, NULL, MA, k, "Rate"},                                    \
-      {87 + 16 * (k), "mod " #k " sync", "", 0.0f, 1.0f, 0.0f,                 \
-       DAW_SCALE_TOGGLE, NULL, MA, k, "Sync"},                                 \
-      {88 + 16 * (k), "mod " #k " div", "", 0.0f, DAW_MOD_DIVS_N - 1, 3.0f,    \
-       DAW_SCALE_LIST, DAW_MOD_DIV_LABELS, MA, k, "Div"},                      \
-      {89 + 16 * (k), "mod " #k " phase", "\xc2\xb0", 0.0f, 360.0f, 0.0f,      \
-       DAW_SCALE_LINEAR, NULL, MA, k, "Phase"},                                \
-      {90 + 16 * (k), "mod " #k " smooth", "%", 0.0f, 100.0f, 0.0f,            \
-       DAW_SCALE_LINEAR, NULL, MA, k, "Smooth"},                               \
-      {91 + 16 * (k), "mod " #k " unipolar", "", 0.0f, 1.0f, 0.0f,             \
-       DAW_SCALE_TOGGLE, NULL, MA, k, "Unipol"},                               \
-      {92 + 16 * (k), "mod " #k " attack", "ms", 0.1f, 10000.0f, 10.0f,        \
-       DAW_SCALE_LOG, NULL, MA, k, "Attack"},                                  \
-      {97 + 16 * (k), "mod " #k " attack slope", "", -1.0f, 1.0f, 0.0f,        \
-       DAW_SCALE_LINEAR, NULL, MA, k, "A slope"},                              \
-      {93 + 16 * (k), "mod " #k " decay", "ms", 1.0f, 10000.0f, 300.0f,        \
-       DAW_SCALE_LOG, NULL, MA, k, "Decay"},                                   \
-      {98 + 16 * (k), "mod " #k " decay slope", "", -1.0f, 1.0f, 0.0f,         \
-       DAW_SCALE_LINEAR, NULL, MA, k, "D slope"},                              \
-      {94 + 16 * (k), "mod " #k " sustain", "%", 0.0f, 100.0f, 50.0f,          \
-       DAW_SCALE_LINEAR, NULL, MA, k, "Sustain"},                              \
-      {95 + 16 * (k), "mod " #k " release", "ms", 1.0f, 20000.0f, 500.0f,      \
-       DAW_SCALE_LOG, NULL, MA, k, "Release"},                                 \
-      {99 + 16 * (k), "mod " #k " release slope", "", -1.0f, 1.0f, 0.0f,       \
-       DAW_SCALE_LINEAR, NULL, MA, k, "R slope"},                              \
-      {96 + 16 * (k), "mod " #k " retrig", "", 0.0f, 1.0f, 0.0f,               \
-       DAW_SCALE_TOGGLE, NULL, MA, k, "Retrig"},                               \
+  {84 + 16 * (k),                                                              \
+   "mod " #k " kind",                                                          \
+   "",                                                                         \
+   0.0f,                                                                       \
+   DAW_MOD_KINDS_N - 1,                                                        \
+   0.0f,                                                                       \
+   DAW_SCALE_LIST,                                                             \
+   DAW_MOD_KIND_LABELS,                                                        \
+   DAW_PARAM_EDITOR,                                                           \
+   k,                                                                          \
+   "Kind"},                                                                    \
+      {85 + 16 * (k),                                                          \
+       "mod " #k " shape",                                                     \
+       "",                                                                     \
+       0.0f,                                                                   \
+       DAW_MOD_SHAPES_N - 1,                                                   \
+       0.0f,                                                                   \
+       DAW_SCALE_LIST,                                                         \
+       DAW_MOD_SHAPE_LABELS,                                                   \
+       MA,                                                                     \
+       k,                                                                      \
+       "Shape"},                                                               \
+      {86 + 16 * (k), "mod " #k " rate", "Hz", 0.01f, 40.0f,                   \
+       1.0f,          DAW_SCALE_LOG,     NULL, MA,    k,                       \
+       "Rate"},                                                                \
+      {87 + 16 * (k), "mod " #k " sync", "",   0.0f, 1.0f,                     \
+       0.0f,          DAW_SCALE_TOGGLE,  NULL, MA,   k,                        \
+       "Sync"},                                                                \
+      {88 + 16 * (k),                                                          \
+       "mod " #k " div",                                                       \
+       "",                                                                     \
+       0.0f,                                                                   \
+       DAW_MOD_DIVS_N - 1,                                                     \
+       3.0f,                                                                   \
+       DAW_SCALE_LIST,                                                         \
+       DAW_MOD_DIV_LABELS,                                                     \
+       MA,                                                                     \
+       k,                                                                      \
+       "Div"},                                                                 \
+      {89 + 16 * (k), "mod " #k " phase", "\xc2\xb0", 0.0f, 360.0f,            \
+       0.0f,          DAW_SCALE_LINEAR,   NULL,       MA,   k,                 \
+       "Phase"},                                                               \
+      {90 + 16 * (k), "mod " #k " smooth", "%",  0.0f, 100.0f,                 \
+       0.0f,          DAW_SCALE_LINEAR,    NULL, MA,   k,                      \
+       "Smooth"},                                                              \
+      {91 + 16 * (k), "mod " #k " unipolar", "",   0.0f, 1.0f,                 \
+       0.0f,          DAW_SCALE_TOGGLE,      NULL, MA,   k,                    \
+       "Unipol"},                                                              \
+      {92 + 16 * (k), "mod " #k " attack", "ms", 0.1f, 10000.0f,               \
+       10.0f,         DAW_SCALE_LOG,       NULL, MA,   k,                      \
+       "Attack"},                                                              \
+      {97 + 16 * (k), "mod " #k " attack slope", "",   -1.0f, 1.0f,            \
+       0.0f,          DAW_SCALE_LINEAR,          NULL, MA,    k,               \
+       "A slope"},                                                             \
+      {93 + 16 * (k), "mod " #k " decay", "ms", 1.0f, 10000.0f,                \
+       300.0f,        DAW_SCALE_LOG,      NULL, MA,   k,                       \
+       "Decay"},                                                               \
+      {98 + 16 * (k), "mod " #k " decay slope", "",   -1.0f, 1.0f,             \
+       0.0f,          DAW_SCALE_LINEAR,         NULL, MA,    k,                \
+       "D slope"},                                                             \
+      {94 + 16 * (k), "mod " #k " sustain", "%",  0.0f, 100.0f,                \
+       50.0f,         DAW_SCALE_LINEAR,     NULL, MA,   k,                     \
+       "Sustain"},                                                             \
+      {95 + 16 * (k), "mod " #k " release", "ms", 1.0f, 20000.0f,              \
+       500.0f,        DAW_SCALE_LOG,        NULL, MA,   k,                     \
+       "Release"},                                                             \
+      {99 + 16 * (k), "mod " #k " release slope", "",   -1.0f, 1.0f,           \
+       0.0f,          DAW_SCALE_LINEAR,           NULL, MA,    k,              \
+       "R slope"},                                                             \
+      {96 + 16 * (k), "mod " #k " retrig", "",   0.0f, 1.0f,                   \
+       0.0f,          DAW_SCALE_TOGGLE,    NULL, MA,   k,                      \
+       "Retrig"},                                                              \
       MOD_POINTS(k)
 #define MODULATORS                                                             \
   MODULATOR(1), MODULATOR(2), MODULATOR(3), MODULATOR(4), MODULATOR(5),        \
@@ -554,12 +625,12 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
 static const char *const RACK_GROUPS[] = {"Macros", "Mod 1", "Mod 2",
                                           "Mod 3",  "Mod 4", "Mod 5",
                                           "Mod 6",  "Mod 7", "Mod 8"};
-static const DAW_PARAM_INFO RACK_PARAMS[] = {
-    RACK_COMMON, NO_SPLIT(1), NO_SPLIT(2), NO_SPLIT(3), NO_SPLIT(4),
-    MODULATORS};
+static const DAW_PARAM_INFO RACK_PARAMS[] = {RACK_COMMON, NO_SPLIT(1),
+                                             NO_SPLIT(2), NO_SPLIT(3),
+                                             NO_SPLIT(4), MODULATORS};
 static const DAW_PARAM_INFO EFFECT_RACK_PARAMS[] = {
-    RACK_COMMON,         SPLIT(1, 120.0f),   SPLIT(2, 2500.0f),
-    SPLIT(3, 6000.0f),   SPLIT(4, 12000.0f), MODULATORS,
+    RACK_COMMON,       SPLIT(1, 120.0f),   SPLIT(2, 2500.0f),
+    SPLIT(3, 6000.0f), SPLIT(4, 12000.0f), MODULATORS,
 };
 _Static_assert(sizeof RACK_PARAMS / sizeof *RACK_PARAMS == DAW_RACK_ALL,
                "a rack's parameters: model.h's layout");
@@ -594,60 +665,48 @@ static const DAW_DEVICE_TYPE INSTRUMENT_RACK = {.id = DAW_INSTRUMENT_RACK,
                                                 .role = DAW_ROLE_RACK,
                                                 .n_params = N(RACK_PARAMS),
                                                 .params = RACK_PARAMS,
-    .groups = RACK_GROUPS, .n_groups = N(RACK_GROUPS)};
+                                                .groups = RACK_GROUPS,
+                                                .n_groups = N(RACK_GROUPS)};
 static const DAW_DEVICE_TYPE DRUM_RACK = {.id = DAW_DRUM_RACK,
                                           .name = "Drum Rack",
                                           .role = DAW_ROLE_RACK,
                                           .n_params = N(RACK_PARAMS),
                                           .params = RACK_PARAMS,
-    .groups = RACK_GROUPS, .n_groups = N(RACK_GROUPS)};
+                                          .groups = RACK_GROUPS,
+                                          .n_groups = N(RACK_GROUPS)};
 static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
                                             .name = "Audio Effect Rack",
                                             .role = DAW_ROLE_RACK,
                                             .n_params = N(EFFECT_RACK_PARAMS),
                                             .params = EFFECT_RACK_PARAMS,
-    .groups = RACK_GROUPS, .n_groups = N(RACK_GROUPS)};
+                                            .groups = RACK_GROUPS,
+                                            .n_groups = N(RACK_GROUPS)};
 
 static const DAW_DEVICE_TYPE MIDI_RACK = {.id = DAW_MIDI_RACK,
                                           .name = "MIDI Effect Rack",
                                           .role = DAW_ROLE_RACK,
                                           .n_params = N(RACK_PARAMS),
                                           .params = RACK_PARAMS,
-    .groups = RACK_GROUPS, .n_groups = N(RACK_GROUPS)};
+                                          .groups = RACK_GROUPS,
+                                          .n_groups = N(RACK_GROUPS)};
 
 static const DAW_DEVICE_TYPE *const TYPES[] = {
-    &VOICE_TYPE,
-    &GAIN_TYPE,
-    &SVF_TYPE,
-    &DELAY_TYPE,
-    &CLIP_TYPE,
-    &daw_synth_type,
-    &daw_fm_type,
-    &daw_sampler_type,
-    &daw_eq8_type,
-    &daw_compressor_type,
-    &daw_gate_type,
-    &daw_limiter_type,
-    &daw_delay_type,
-    &daw_chorus_type,
-    &daw_saturator_type,
-    &daw_reverb_type,
-    &daw_convolver_type,
-    &daw_disperser_type,
-    &daw_multiband_type,
-    &daw_arp_type,
-    &daw_chord_type,
-    &daw_note_length_type,
-    &daw_pitch_type,
-    &daw_random_type,
-    &daw_scale_fx_type,
-    &daw_velocity_type,
-    &INSTRUMENT_RACK,
-    &DRUM_RACK,
-    &EFFECT_RACK,
-    &MIDI_RACK,
-    &daw_missing_type,
-    &daw_missing_instrument_type,
+    &VOICE_TYPE,         &GAIN_TYPE,
+    &SVF_TYPE,           &DELAY_TYPE,
+    &CLIP_TYPE,          &daw_synth_type,
+    &daw_fm_type,        &daw_sampler_type,
+    &daw_eq8_type,       &daw_compressor_type,
+    &daw_gate_type,      &daw_limiter_type,
+    &daw_delay_type,     &daw_chorus_type,
+    &daw_saturator_type, &daw_reverb_type,
+    &daw_convolver_type, &daw_disperser_type,
+    &daw_multiband_type, &daw_arp_type,
+    &daw_chord_type,     &daw_note_length_type,
+    &daw_pitch_type,     &daw_random_type,
+    &daw_scale_fx_type,  &daw_velocity_type,
+    &INSTRUMENT_RACK,    &DRUM_RACK,
+    &EFFECT_RACK,        &MIDI_RACK,
+    &daw_missing_type,   &daw_missing_instrument_type,
 };
 
 /* the run-time types, the UI side's */

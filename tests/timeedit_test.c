@@ -191,11 +191,11 @@ static void test_env_range(void) {
   start(&c, "Paste");
   DAW_TEST_ASSERT(daw_time_env_paste(c.h, c.p, a, e, n, 2 * BAR, 3 * BAR),
                   "pasted onto A");
-  DAW_TEST_ASSERT(!strcmp(lane(volume(a)),
-                          "0:20 7680:80 11520:80|50 15360:80 19200:80"),
-                  "A's volume: 0.8 held up to bar 4, the stretch, 0.8 on "
-                  "(%s)",
-                  lane(volume(a)));
+  DAW_TEST_ASSERT(
+      !strcmp(lane(volume(a)), "0:20 7680:80 11520:80|50 15360:80 19200:80"),
+      "A's volume: 0.8 held up to bar 4, the stretch, 0.8 on "
+      "(%s)",
+      lane(volume(a)));
   check(&c, "lanes pasted");
 
   /* onto B: its volume made, its knob's value either side; A's synth
@@ -215,11 +215,11 @@ static void test_env_range(void) {
 
   start(&c, "Delete");
   DAW_TEST_ASSERT(daw_time_env_clear(c.h, a, BAR, 3 * BAR), "cleared");
-  DAW_TEST_ASSERT(!strcmp(lane(volume(a)),
-                          "0:20 3840:50 11520:80|50 15360:80 19200:80"),
-                  "A's volume (the paste's): a line from bar 2's value to "
-                  "bar 4's (%s)",
-                  lane(volume(a)));
+  DAW_TEST_ASSERT(
+      !strcmp(lane(volume(a)), "0:20 3840:50 11520:80|50 15360:80 19200:80"),
+      "A's volume (the paste's): a line from bar 2's value to "
+      "bar 4's (%s)",
+      lane(volume(a)));
   check(&c, "lanes cleared");
 
   DAW_TEST_ASSERT(daw_time_env_copy(a, 6 * BAR, 7 * BAR, &e, &n) && n == 2 &&
@@ -249,8 +249,7 @@ static void test_tempo_range(void) {
   daw_tempo_map_set(&c.p->tempo, 5 * BAR, daw_tempo_bpm(140000, RATE), 3);
   start(&c, "Paste");
   daw_time_tempo_paste(c.h, c.p, &t, 2 * BAR, 4 * BAR);
-  DAW_TEST_ASSERT(!strcmp(tempos(c.p),
-                          "120@0 140@7680 120@15360 140@19200/3"),
+  DAW_TEST_ASSERT(!strcmp(tempos(c.p), "120@0 140@7680 120@15360 140@19200/3"),
                   "bar 6's 3/4 kept, 140 there the copy's (%s)", tempos(c.p));
   check(&c, "a tempo pasted over a meter");
   daw_time_tempo_free(&t);
@@ -327,8 +326,7 @@ static void test_insert(void) {
                   "A's clip a bar later (%s)", clips(a));
   DAW_TEST_ASSERT(!strcmp(clips(b), "0+3840[48@0] 7680+11520[49@0 50@3840 "
                                     "51@7680]"),
-                  "B's clip split there, its rest a bar later (%s)",
-                  clips(b));
+                  "B's clip split there, its rest a bar later (%s)", clips(b));
   DAW_TEST_ASSERT(!strcmp(lane(volume(a)), "0:20 3840:50 7680:50 11520:80"),
                   "A's volume held at 0.5 across it (%s)", lane(volume(a)));
   DAW_TEST_ASSERT(!strcmp(tempos(c.p), "120@0 140@11520"),

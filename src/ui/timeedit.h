@@ -93,7 +93,6 @@ int daw_time_delete(DAW_HISTORY *h, DAW_PROJECT *p, int64_t a, int64_t b);
  * too), the automation and
  * the tempo held at their values at at across it. Inside a command; 0
  * out of memory. */
-int daw_time_insert(DAW_HISTORY *h, DAW_PROJECT *p, int64_t at,
-                    int64_t length);
+int daw_time_insert(DAW_HISTORY *h, DAW_PROJECT *p, int64_t at, int64_t length);
 
 #endif

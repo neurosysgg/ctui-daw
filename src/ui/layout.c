@@ -192,10 +192,10 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
       const int v = source_of(d, group);
       const int pic = v < 0 ? picture_of(d, group) : -1;
       /* a rack's modulator's group (1 + its index) starts with its view */
-      const int mod = d->type->role == DAW_ROLE_RACK && group >= 1 &&
-                              group <= DAW_RACK_MODS
-                          ? (int)group
-                          : 0;
+      const int mod =
+          d->type->role == DAW_ROLE_RACK && group >= 1 && group <= DAW_RACK_MODS
+              ? (int)group
+              : 0;
       if (!fold && (v >= 0 || pic >= 0 || mod) && p->n_views < DAW_UI_VIEWS) {
         p->views[p->n_views].v = v;
         p->views[p->n_views].pic = pic;

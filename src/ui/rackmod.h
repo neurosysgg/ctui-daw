@@ -34,8 +34,8 @@ void daw_ui_rack_mod_shape(const DAW_DEVICE *rack, int k, float *y, int n);
 
 /* the tracks an effect rack's modulators can hear notes from (d13b):
  * the MIDI tracks, rack's own excepted, their ids into out; how many */
-int daw_ui_notes_sources(DAW_PROJECT *p, const DAW_DEVICE *rack,
-                         uint32_t *out, int cap);
+int daw_ui_notes_sources(DAW_PROJECT *p, const DAW_DEVICE *rack, uint32_t *out,
+                         int cap);
 
 /* the racks whose modulators may move d's parameter, innermost first: d
  * itself when it's a rack (its own parameters, its macros), then the

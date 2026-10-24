@@ -566,8 +566,7 @@ static int load_clip(SCREEN *s, const char *path) {
   if (!smp) {
     return 1;
   }
-  int64_t at =
-      daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), s->cursor, -1);
+  int64_t at = daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), s->cursor, -1);
   const int fill = daw_screen_range_fill(s, t, &at); /* the selection's */
   char label[320];
   snprintf(label, sizeof label, "Insert %s", name);

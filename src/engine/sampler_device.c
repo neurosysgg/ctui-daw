@@ -2,12 +2,12 @@
 
 #include <string.h>
 
-#include "synth/adsr.h"
 #include "fx/gain.h"
+#include "fx/zdf.h"
+#include "synth/adsr.h"
 #include "synth/pitch.h"
 #include "synth/sampler.h"
 #include "synth/smooth.h"
-#include "fx/zdf.h"
 
 #include "cr.h"
 #include "model.h"
@@ -70,8 +70,8 @@ typedef struct {
   double semis; /* from its root: key tracking, transpose, tune */
   uint64_t step;
   double step_of; /* the semitones step is of (NaN: none yet) */
-  int slot;     /* its streaming slot past the head, -1 none */
-  float gl, gr; /* volume, pan, velocity */
+  int slot;       /* its streaming slot past the head, -1 none */
+  float gl, gr;   /* volume, pan, velocity */
   UDSP_ADSR amp;
   UDSP_ZDF filter[2];
 } SVOICE;

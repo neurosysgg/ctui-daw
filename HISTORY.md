@@ -4,6 +4,57 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 57 (2026-10-24) [ctui-wm 266]: p4, the plugins' round trips overlapped
+
+ctui-wm's `notes/daw-threads.md` p4. A bridged plugin's block was a
+round trip on its thread, one plugin after another (~15 us each for a
+cheap one, mostly the two futex wake-ups); now a task waiting on its
+helper parks and its thread takes other work.
+
+- **device.h**: `start` / `ready` / `finish`, appended (NULL for the
+  built-ins): process in two for a device whose work runs elsewhere.
+  bridge.c's `daw_bridge_start` hands the block off (0: done whole --
+  no helper, a late answer still out), `daw_bridge_ready` reads `done`,
+  `daw_bridge_finish` waits and reads the outputs; process is the two.
+  vst3dev.c's types have them.
+- **plan.c**: `run` split into `run_begin` / `run_end` (the buses, the
+  sleep, the latency read back). `task_on` runs a task's ops from one of
+  them, parking at a device with `start` (a PARK slot per plugin per
+  thread, made by pool_state); `unpark` goes on with a parked task whose
+  answer came, or waits for the oldest. `tasks_run`: answers first, then
+  the queue, then the oldest parked. A plan with plugins runs on tasks
+  on one thread too (pool_state without a pool; `n_async`).
+- **The bell** (`daw_pool_sleep` / `daw_pool_ring`, pool.c's futex): in
+  such a plan a thread with nothing to take spins 5 us then sleeps,
+  rung by a push and the last task's end. Before it, idle workers held
+  the cores the helpers needed; live on 8 threads a song with plugins
+  was killed in its first cycles (RLIMIT_RTTIME: realtime workers
+  spinning inside a cycle past 200 ms -- the pool's nap is between
+  jobs; HEAD did it, found measuring this).
+- **The estimate**: a parked task's answer waited for is idle in
+  `daw_plan_cost` (8 threads summed the same helpers' time 8 times: the
+  count stuck on 8 for a song one thread plays at 18 %).
+- **dawbench --plugins**: the cache's plugins through their helpers,
+  offline, as `render` has them.
+- Measured: genproj's house with an LSP Compressor Stereo on each of its
+  43 tracks. Offline at 256 frames, one thread: p50 1210 -> 649 us (545
+  without the plugins), p99 1935 -> 1114; 8 threads p99 3148 -> 1044,
+  max 6075 -> 3186; the same hash. Live (pw-private, 10 s): 256 frames
+  one thread p50 1266 -> 765, p99 1914 -> 1241; 64 frames 519 -> 228,
+  935 -> 494; 8 threads, killed before, now p99 719 (256) and 517 (64);
+  adaptive back to one thread at 10 s at 64 frames. No xruns.
+- Tests: bridge_test's overlap -- six tracks of a voice and two test
+  gains (x0.5, x2: exact) the same bits as without them on no pool and
+  2, 4, 8 threads, nothing allocated or locked on any thread; four sines
+  stalled 50 ms in one block: 50 ms on one thread (200 without p4).
+  Suites on v3, SAN, TSAN, SSE2, clang; test-pw.
+- Not done: the helpers realtime (rtkit's defaults: 15 processes, 25
+  threads a user, 10 taken -- 43 helpers can't all be); a thread waits
+  for its parked tasks oldest first; a block's deadline counts from its
+  finish; heavier plugins not measured. `make format` with clang-format
+  23 reformats ~50 files nobody touched: left alone (only the lines
+  changed here formatted, clang-format-diff).
+
 ## Session 56 (2026-10-24) [ctui-wm 265]: p3, live on the pool -- realtime workers, an adaptive count, a hint
 
 ctui-wm's `notes/daw-threads.md` p3. The realtime thread's process on

@@ -205,6 +205,10 @@ void daw_pool_rest(DAW_POOL *p) {
   }
 }
 
+void daw_pool_sleep(_Atomic uint32_t *w, uint32_t old) { futex_wait(w, old); }
+
+void daw_pool_ring(_Atomic uint32_t *w) { futex_wake_all(w); }
+
 unsigned daw_pool_threads(const DAW_POOL *p) { return p ? p->n : 1; }
 
 unsigned daw_pool_run(DAW_POOL *p, void (*fn)(void *arg, unsigned i),

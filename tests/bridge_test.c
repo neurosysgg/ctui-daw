@@ -23,6 +23,7 @@
 #include "daw_test.h"
 #include "engine/bridge.h"
 #include "engine/plan.h"
+#include "engine/pool.h"
 #include "engine/render.h"
 #include "engine/stream.h"
 #include "io/vst3dev.h"
@@ -379,6 +380,120 @@ static void test_render(void) {
   DAW_TEST_ASSERT(before && during,
                   "an instrument in a track: silent until its note, then "
                   "sounding");
+}
+
+/* p4 (ctui-wm's notes/daw-threads.md): the plugins' round trips
+ * overlapped -- a task reaching a plugin parks while its helper works, its
+ * thread taking other tasks meanwhile, on one thread as on a pool. Six
+ * tracks of a voice and two gains, x0.5 then x2 (exact: the track as
+ * without them; a task parked twice in a row), rendered without a pool
+ * and on 2, 4 and 8 threads: the same bits; nothing allocated or locked
+ * on any thread; four sines each stalled 50 ms in the same block, on one
+ * thread: the stalls overlapped */
+#define OTRACKS 6
+
+static DAW_PROJECT *gains_song(int plugins) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 4 * DAW_PPQN;
+  for (int k = 0; k < OTRACKS; k++) {
+    DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+    DAW_DEVICE *v = daw_chain_add(&t->chain, "utrk.voice");
+    daw_device_set(v, "wave", (float)(k % 3));
+    for (int g = 0; plugins && g < 2; g++) {
+      DAW_DEVICE *d = daw_chain_add(&t->chain, "vst3." GAIN_CID);
+      if (d) {
+        d->params[0] = g ? 1.0f : 0.25f;
+      }
+    }
+    DAW_CLIP *c = daw_clip_add(t, 0, p->length);
+    daw_clip_note(c, 0, 2 * DAW_PPQN, 45 + 7 * k, 1.0f);
+  }
+  return p;
+}
+
+static void render_on(DAW_PROJECT *p, DAW_POOL *pool, float *out) {
+  DAW_HOST h = offline;
+  h.pool = pool;
+  DAW_RENDER r;
+  char err[256];
+  memset(out, 0, RFRAMES * 2 * sizeof(float));
+  if (!daw_render_open_host(&r, p, 0, &h, err, sizeof err)) {
+    printf("  render: %s\n", err);
+    return;
+  }
+  for (size_t done = 0; done < RFRAMES;) {
+    atomic_store(&daw_rt_guard_all, 1);
+    const size_t n = daw_render_next(&r, out + done * 2, 256);
+    atomic_store(&daw_rt_guard_all, 0);
+    if (!n) {
+      break;
+    }
+    done += n;
+  }
+  daw_render_close(&r);
+}
+
+static void test_overlap(void) {
+  if (!gain_t || !sine_t || !daw_device_type(gain_t->id)) {
+    return;
+  }
+  static float want[RFRAMES * 2], got[RFRAMES * 2];
+  DAW_PROJECT *p = gains_song(0);
+  render_on(p, NULL, want);
+  daw_project_free(p);
+  p = gains_song(1);
+  atomic_store(&daw_rt_violations, 0);
+  render_on(p, NULL, got);
+  int loud = 0;
+  for (size_t i = 0; i < RFRAMES * 2; i++) {
+    loud |= want[i] != 0;
+  }
+  DAW_TEST_ASSERT(loud && memcmp(want, got, sizeof want) == 0,
+                  "%d plugins on one thread, overlapped: the tracks as "
+                  "without them",
+                  OTRACKS * 2);
+  int same = 1;
+  for (unsigned n = 2; n <= 8; n *= 2) {
+    DAW_POOL *pool = daw_pool_new(n);
+    for (int rep = 0; pool && rep < 3; rep++) {
+      render_on(p, pool, got);
+      same &= memcmp(want, got, sizeof want) == 0;
+    }
+    same &= pool != NULL;
+    daw_pool_free(pool);
+  }
+  daw_project_free(p);
+  DAW_TEST_ASSERT(same, "on 2, 4 and 8 threads, three renders each: the "
+                        "same bits");
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == 0,
+                  "nothing allocated or locked on any thread (%d)",
+                  atomic_load(&daw_rt_violations));
+
+  p = daw_project_new(RATE);
+  p->length = 4 * DAW_PPQN;
+  for (int k = 0; k < 4; k++) {
+    DAW_TRACK *t = daw_track_add(p, "s", DAW_TRACK_MIDI, -1);
+    DAW_DEVICE *d = daw_chain_add(&t->chain, "vst3." SINE_CID);
+    if (d) {
+      d->params[1] = 1.0f; /* Stall: the first block 50 ms late */
+    }
+  }
+  DAW_RENDER r;
+  char err[256];
+  double ms = -1;
+  if (daw_render_open_host(&r, p, 0, &offline, err, sizeof err)) {
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    daw_render_next(&r, got, 256);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+    daw_render_close(&r);
+  }
+  daw_project_free(p);
+  DAW_TEST_ASSERT(ms >= 50 && ms < 150,
+                  "four plugins stalled 50 ms in a block, on one thread: "
+                  "%.0f ms, not 200",
+                  ms);
 }
 
 static void test_failures(void) {
@@ -765,6 +880,7 @@ int main(void) {
   test_gain();
   test_sine();
   test_render();
+  test_overlap();
   test_failures();
   test_realtime();
   test_controller();

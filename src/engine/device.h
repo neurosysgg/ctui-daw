@@ -354,6 +354,16 @@ typedef struct DAW_DEVICE_TYPE {
    * instance plays: the work its DAW_PARAM_REBUILD parameters shape (a
    * convolver's response transformed); NULL nothing */
   void (*prepare)(void *st);
+  /* a device whose work runs elsewhere (a bridged plugin: its helper;
+   * ctui-wm's notes/daw-threads.md p4), process() in two halves so its
+   * thread takes other work meanwhile: start() up to the block handed
+   * off -- 1 handed off, 0 done whole as process() would be (nothing to
+   * finish) --, ready() whether the answer is there (no waiting), finish()
+   * the rest (waiting for it if it isn't, as process() would). The same
+   * p to both; realtime, like process(). NULL: process() alone */
+  int (*start)(void *st, const DAW_PROCESS *p);
+  int (*ready)(const void *st);
+  void (*finish)(void *st, const DAW_PROCESS *p);
 } DAW_DEVICE_TYPE;
 
 /* a type's buses, its own or the default ones above */

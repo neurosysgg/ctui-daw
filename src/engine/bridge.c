@@ -242,12 +242,14 @@ static void keep(DEV *d, const DAW_PROCESS *p) {
   }
 }
 
-void daw_bridge_process(void *st, const DAW_PROCESS *p) {
+/* the block handed off: 0 when it's done already (no helper, a late
+ * answer still out: the fallback) */
+int daw_bridge_start(void *st, const DAW_PROCESS *p) {
   DEV *d = st;
   DAW_BRIDGE *b = d->b;
   if (!b || atomic_load_explicit(&b->dead, memory_order_relaxed)) {
     fallback(d, p);
-    return;
+    return 0;
   }
   DAW_BRIDGE_SHM *s = b->shm;
   if (d->waiting) {
@@ -261,7 +263,7 @@ void daw_bridge_process(void *st, const DAW_PROCESS *p) {
       }
       keep(d, p);
       fallback(d, p);
-      return;
+      return 0;
     }
     d->waiting = 0;
   }
@@ -291,6 +293,18 @@ void daw_bridge_process(void *st, const DAW_PROCESS *p) {
   d->seq++;
   atomic_store_explicit(&s->request, d->seq, memory_order_release);
   b->ops->wake(b);
+  return 1;
+}
+
+int daw_bridge_ready(const void *st) {
+  const DEV *d = st;
+  return atomic_load_explicit(&d->b->shm->done, memory_order_acquire) == d->seq;
+}
+
+void daw_bridge_finish(void *st, const DAW_PROCESS *p) {
+  DEV *d = st;
+  DAW_BRIDGE *b = d->b;
+  DAW_BRIDGE_SHM *s = b->shm;
   const int r = b->ops->wait(b, d->seq);
   if (r <= 0) {
     if (r < 0) {
@@ -303,6 +317,7 @@ void daw_bridge_process(void *st, const DAW_PROCESS *p) {
     return;
   }
   atomic_fetch_add_explicit(&b->blocks, 1, memory_order_relaxed);
+  const uint32_t frames = p->frames < s->max_block ? p->frames : s->max_block;
   for (uint32_t k = 0; k < p->n_outputs || (k == 0 && !p->outputs); k++) {
     float *dst = k == 0 ? p->io : p->outputs[k].data;
     if (!dst) {
@@ -316,6 +331,12 @@ void daw_bridge_process(void *st, const DAW_PROCESS *p) {
     if (p->outputs && k < p->n_outputs) {
       p->outputs[k].silence = 0;
     }
+  }
+}
+
+void daw_bridge_process(void *st, const DAW_PROCESS *p) {
+  if (daw_bridge_start(st, p)) {
+    daw_bridge_finish(st, p);
   }
 }
 

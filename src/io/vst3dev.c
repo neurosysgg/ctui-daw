@@ -195,6 +195,9 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
   t->init = daw_bridge_init;
   t->set_param = daw_bridge_set_param;
   t->process = daw_bridge_process;
+  t->start = daw_bridge_start;
+  t->ready = daw_bridge_ready;
+  t->finish = daw_bridge_finish;
   t->latency = daw_bridge_latency;
   t->tail = daw_bridge_tail;
   t->fini = daw_bridge_fini;

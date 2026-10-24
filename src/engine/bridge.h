@@ -152,6 +152,10 @@ size_t daw_bridge_size(const DAW_SETUP *s);
 void daw_bridge_init(void *st, const DAW_SETUP *s, const void *data);
 void daw_bridge_set_param(void *st, uint32_t index, float value);
 void daw_bridge_process(void *st, const DAW_PROCESS *p);
+/* process in two (device.h's start / ready / finish; p4) */
+int daw_bridge_start(void *st, const DAW_PROCESS *p);
+int daw_bridge_ready(const void *st);
+void daw_bridge_finish(void *st, const DAW_PROCESS *p);
 uint32_t daw_bridge_latency(const void *st);
 uint32_t daw_bridge_tail(const void *st);
 void daw_bridge_fini(void *st);

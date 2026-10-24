@@ -93,9 +93,18 @@ N`), 3.7x at 256 on 8 threads, the same bits. p3 built (session 56):
 live on the pool, its workers realtime as PipeWire's thread (rtkit),
 the count adaptive (`engine/adapt.h`: one until a cycle passes half its
 period, a try at one once it'd fit, backing off), a project's last count
-its hint at load (`io/livehint.h`, `~/.cache/ctui-daw/live/`). Next:
-p4 (the VST3 round trips overlapped), p5 (fewer splits), u1 (the UI
-thread's stalls) -- the user's pick.
+its hint at load (`io/livehint.h`, `~/.cache/ctui-daw/live/`). p4 built
+(session 57): a task waiting on a plugin's helper parks, its thread
+taking other work (device.h's `start` / `ready` / `finish`), one thread
+too; idle threads sleep on the plan's bell instead of spinning (live on
+8 threads a song with plugins was killed by RLIMIT_RTTIME before). Next:
+p5 (fewer splits), then u1 (the UI thread's stalls) -- the user's order.
+
+Open from p4: the helpers aren't realtime (rtkit's defaults allow 15
+processes / 25 threads a user); a thread waits for its parked tasks
+oldest first; a block's deadline counts from its finish, not its
+hand-off; Surge / Serum not measured; `make format` under clang-format
+23 reformats ~50 untouched files (the tree's format is older's).
 
 Open from p3: the screen doesn't show the count (the state carries it:
 `DAW_ENGINE_STATE.threads`); a `.dawproject` / `.utrk` opened as such
@@ -432,9 +441,9 @@ clip envelopes).
   placeholder (until the next open after the scan); types
   of a bundle that changed keep their old parameters until the next
   run; the Plugins place shows no failures (`ctui-daw plugins` does).
-- The bridge (d6b's leftovers): plugins processed one after another on
-  the realtime thread, each a round trip (~20 us for a cheap one,
-  measured by --try); the controller isn't told the changes the
+- The bridge (d6b's leftovers): each block a round trip (~15-20 us for
+  a cheap one, measured by --try), overlapped across tracks since p4
+  but not within a chain; the controller isn't told the changes the
   processor gets (VST3 wants the host to keep it in step: d6d, with the
   editor's edits coming back); outputParameterChanges and output events
   dropped; a crash is found dead some blocks late live (systemd-coredump

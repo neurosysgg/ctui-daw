@@ -73,6 +73,12 @@ void daw_pool_wake(DAW_POOL *pool);
  * now instead of after their spin. Realtime-safe; NULL nothing. */
 void daw_pool_rest(DAW_POOL *pool);
 
+/* a word to sleep on until it moves (a futex: p4's idle threads, the
+ * plan's queue): asleep while *w is old, woken by daw_pool_ring (every
+ * sleeper). Realtime-safe: a syscall, nothing allocated or locked */
+void daw_pool_sleep(_Atomic uint32_t *w, uint32_t old);
+void daw_pool_ring(_Atomic uint32_t *w);
+
 /* a spin's pause (the CPU's hint) */
 static inline void daw_pool_pause(void) {
 #if defined(__x86_64__) || defined(__i386__)

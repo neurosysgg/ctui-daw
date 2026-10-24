@@ -70,6 +70,16 @@ typedef struct {
   float *ramp2, *stem_buf, *discard;
 } SCRATCH;
 
+/* a task waiting on a device that runs elsewhere (p4: a plugin's helper):
+ * its op parked at task_ops[at], the block it was handed, what its
+ * process() does after (run_end) */
+typedef struct {
+  uint32_t task, at;
+  DAW_PROCESS pr;
+  float peak;
+  int sleeps;
+} PARK;
+
 /* an effect rack's band split's instance (bands.h): its id the rack's
  * with the top bit set, so the same rack finds it again plan to plan,
  * never a device's */
@@ -392,6 +402,17 @@ struct DAW_PLAN {
   uint32_t gen;
   SCRATCH *scratch;
   unsigned n_scratch;
+  /* the instances that run elsewhere (their type's start: p4) -- the
+   * ops on tasks then, one thread too -- and each thread's parked tasks:
+   * parks[thread * n_async ..], n_park[thread] of them */
+  uint32_t n_async;
+  PARK *parks;
+  uint32_t *n_park;
+  /* with them, a thread with nothing to take sleeps on the bell (rung by
+   * a push and the last task's end) instead of spinning: the helpers
+   * want the cores, and a realtime thread spinning RLIMIT_RTTIME's 200
+   * ms is killed */
+  _Atomic uint32_t bell, idlers;
   /* each thread's time in tasks, the last job (its own slot), and what
    * the processes on the pool took since daw_plan_cost: their wall time
    * on the caller, the threads' summed work -- the engine's one-thread
@@ -2405,9 +2426,21 @@ static void scratch_free(DAW_PLAN *pl) {
   }
   free(pl->scratch);
   free(pl->busy);
+  free(pl->parks);
+  free(pl->n_park);
   pl->scratch = NULL;
   pl->busy = NULL;
+  pl->parks = NULL;
+  pl->n_park = NULL;
   pl->n_scratch = 0;
+}
+
+static uint32_t async_count(const DAW_PLAN *pl) {
+  uint32_t n = 0;
+  for (size_t i = 0; i < pl->n_inst; i++) {
+    n += pl->inst[i].type->start != NULL;
+  }
+  return n;
 }
 
 static int pool_state(DAW_PLAN *pl) {
@@ -2423,13 +2456,17 @@ static int pool_state(DAW_PLAN *pl) {
     return 0;
   }
   const unsigned threads = daw_pool_threads(pl->pool);
-  if (pl->n_scratch == threads) {
+  const uint32_t n_async = async_count(pl);
+  if (pl->n_scratch == threads && pl->n_async == n_async) {
     return 1;
   }
   scratch_free(pl);
+  pl->n_async = n_async;
   pl->scratch = calloc(threads, sizeof(SCRATCH));
   pl->busy = calloc(threads, sizeof(*pl->busy));
-  if (!pl->scratch || !pl->busy) {
+  pl->parks = calloc((size_t)threads * (n_async ? n_async : 1), sizeof(PARK));
+  pl->n_park = calloc(threads, sizeof(*pl->n_park));
+  if (!pl->scratch || !pl->busy || !pl->parks || !pl->n_park) {
     return 0;
   }
   pl->n_scratch = threads;
@@ -2461,7 +2498,8 @@ int daw_plan_pool(DAW_PLAN *pl, DAW_POOL *pool) {
 #else
   if (!pool || daw_pool_threads(pool) < 2) {
     pl->pool = NULL;
-    return 1;
+    /* its plugins' round trips overlapped on one thread still (p4) */
+    return !async_count(pl) || pool_state(pl);
   }
   pl->pool = pool;
   if (!pool_state(pl)) {
@@ -2623,8 +2661,9 @@ static int tasks(DAW_PLAN *pl) {
     tasks_free(pl);
     return 0;
   }
-  /* a pool's run state follows the tasks (a shuffle makes them again) */
-  return !pl->pool || pool_state(pl);
+  /* a pool's run state follows the tasks (a shuffle makes them again);
+   * a plan with plugins has it on one thread too (p4) */
+  return (!pl->pool && !async_count(pl)) || pool_state(pl);
 }
 
 static int deps(DAW_PLAN *pl) {
@@ -3779,44 +3818,40 @@ static void maybe_sleep(const DAW_PLAN *pl, INST *in, float peak,
   }
 }
 
-/* an instance's process over io, its buses' buffers put in; one that
- * may sleep (daw_plan_sleep: an effect on its chain's path, not a band
- * split's, whose bands are its state) skipped while asleep */
-static void run(DAW_PLAN *pl, const SCRATCH *sc, INST *in, float *io,
-                uint32_t frames, const DAW_TRANSPORT *transport,
-                int may_sleep) {
+/* an instance's process up to its type's own: its buses, asleep or not;
+ * 0 when it stays asleep (nothing to run) */
+static int run_begin(DAW_PLAN *pl, const SCRATCH *sc, INST *in, float *io,
+                     uint32_t frames, const DAW_TRANSPORT *transport,
+                     int may_sleep, PARK *pk) {
   const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
   for (uint32_t k = 0; k < in->n_in; k++) {
     const uint32_t b = in->in_buf[k];
     in->in[k].data = b == BUF_MAIN ? io : pl->bufs + b * stride;
   }
-  const int sleeps =
+  pk->sleeps =
       may_sleep && pl->sleep > 0.0f && in->type->role == DAW_ROLE_EFFECT;
-  const float peak = sleeps ? inputs_peak(in, io, frames) : 0.0f;
-  if (sleeps && in->asleep && stays_asleep(pl, in, peak)) {
+  pk->peak = pk->sleeps ? inputs_peak(in, io, frames) : 0.0f;
+  if (pk->sleeps && in->asleep && stays_asleep(pl, in, pk->peak)) {
     if (in->type->idle) {
       in->type->idle(in->st, frames);
     }
     memset(io, 0, (size_t)frames * 2 * sizeof(float));
-    return;
+    return 0;
   }
   for (uint32_t k = 0; k < in->n_out; k++) {
     in->out[k].data = k == 0 ? io : sc->discard;
   }
-  const DAW_PROCESS pr = {io,         frames,       in->notes, in->n_notes,
-                          in->params, in->n_params, transport, in->in,
-                          in->n_in,   in->out,      in->n_out, NULL};
-#ifdef DAW_PROFILE
-  const uint64_t t0 = daw_prof_now();
-  in->type->process(in->st, &pr);
-  pl->prof_inner = daw_prof_now() - t0;
-  in->prof.ns += pl->prof_inner;
-  in->prof.calls++;
-#else
-  in->type->process(in->st, &pr);
-#endif
-  if (sleeps) {
-    maybe_sleep(pl, in, peak, io, frames, transport->rate);
+  pk->pr = (DAW_PROCESS){io,         frames,       in->notes, in->n_notes,
+                         in->params, in->n_params, transport, in->in,
+                         in->n_in,   in->out,      in->n_out, NULL};
+  return 1;
+}
+
+/* and after it */
+static void run_end(DAW_PLAN *pl, INST *in, const PARK *pk) {
+  if (pk->sleeps) {
+    maybe_sleep(pl, in, pk->peak, pk->pr.io, pk->pr.frames,
+                pk->pr.transport->rate);
   }
   in->n_notes = in->n_params = 0;
   /* its latency moved (a lookahead switched, a plugin's restart): the UI
@@ -3828,6 +3863,28 @@ static void run(DAW_PLAN *pl, const SCRATCH *sc, INST *in, float *io,
       atomic_store_explicit(&pl->moved, 1, memory_order_relaxed);
     }
   }
+}
+
+/* an instance's process over io, its buses' buffers put in; one that
+ * may sleep (daw_plan_sleep: an effect on its chain's path, not a band
+ * split's, whose bands are its state) skipped while asleep */
+static void run(DAW_PLAN *pl, const SCRATCH *sc, INST *in, float *io,
+                uint32_t frames, const DAW_TRANSPORT *transport,
+                int may_sleep) {
+  PARK pk;
+  if (!run_begin(pl, sc, in, io, frames, transport, may_sleep, &pk)) {
+    return;
+  }
+#ifdef DAW_PROFILE
+  const uint64_t t0 = daw_prof_now();
+  in->type->process(in->st, &pk.pr);
+  pl->prof_inner = daw_prof_now() - t0;
+  in->prof.ns += pl->prof_inner;
+  in->prof.calls++;
+#else
+  in->type->process(in->st, &pk.pr);
+#endif
+  run_end(pl, in, &pk);
 }
 
 /* an effect rack's chain's part of its input (d10d): a band (the split
@@ -4033,11 +4090,34 @@ static int mix_silent(const DAW_PLAN *pl, const OP *op) {
  * queue: a ticket each (tail), taken in order (head), a slot holding the
  * process's gen with the task so a taker knows it's been written. */
 
+/* the threads asleep on the bell woken (p4): Dekker's pair with
+ * idle_sleep's, seq_cst */
+static void ring(DAW_PLAN *pl) {
+  if (pl->n_async) {
+    atomic_fetch_add(&pl->bell, 1);
+    if (atomic_load(&pl->idlers)) {
+      daw_pool_ring(&pl->bell);
+    }
+  }
+}
+
 static void push(DAW_PLAN *pl, uint32_t t) {
   const uint32_t at =
       atomic_fetch_add_explicit(&pl->tail, 1, memory_order_relaxed);
   atomic_store_explicit(&pl->slots[at], (uint64_t)pl->gen << 32 | t,
                         memory_order_release);
+  ring(pl);
+}
+
+/* nothing to take for a while: asleep until a push or the end */
+static void idle_sleep(DAW_PLAN *pl) {
+  const uint32_t b = atomic_load(&pl->bell);
+  atomic_fetch_add(&pl->idlers, 1);
+  if (atomic_load(&pl->head) == atomic_load(&pl->tail) &&
+      atomic_load(&pl->done) != pl->n_tasks) {
+    daw_pool_sleep(&pl->bell, b);
+  }
+  atomic_fetch_sub(&pl->idlers, 1);
 }
 
 static int64_t pop(DAW_PLAN *pl) {
@@ -4056,17 +4136,129 @@ static int64_t pop(DAW_PLAN *pl) {
   return -1;
 }
 
+/* task t's ops from task_ops[from]: -2 when one's parked (a device that
+ * runs elsewhere handed its block off, p4: its thread takes other work
+ * until the answer), else the costliest task it made ready (-1 none) --
+ * the rest queued */
+static int64_t task_on(DAW_PLAN *pl, unsigned thread, uint32_t t,
+                       uint32_t from) {
+  const SCRATCH *sc = &pl->scratch[thread];
+  for (uint32_t k = from; k < pl->task_at[t + 1]; k++) {
+    const uint32_t i = pl->task_ops[k];
+    const OP *op = &pl->ops[i];
+    INST *in =
+        op->kind == OP_DEVICE && pl->n_async ? &pl->inst[op->inst] : NULL;
+    if (!in || !in->type->start) {
+      op_run(pl, sc, i, pl->run_frames, pl->run_tr);
+      continue;
+    }
+    PARK *pk = &pl->parks[(size_t)thread * pl->n_async + pl->n_park[thread]];
+    if (!run_begin(pl, sc, in, pl->bufs + op->dst * (size_t)DAW_MAX_BLOCK * 2,
+                   pl->run_frames, pl->run_tr, 1, pk)) {
+      continue;
+    }
+    if (in->type->start(in->st, &pk->pr)) {
+      pk->task = t;
+      pk->at = k;
+      pl->n_park[thread]++;
+      return -2;
+    }
+    run_end(pl, in, pk);
+  }
+  int64_t next = -1;
+  for (uint32_t e = pl->tout_at[t]; e < pl->tout_at[t + 1]; e++) {
+    const uint32_t o = pl->touts[e];
+    if (pl->freed[e] ||
+        atomic_fetch_sub_explicit(&pl->left[o], 1, memory_order_acq_rel) != 1) {
+      continue;
+    }
+    if (next < 0) {
+      next = o;
+    } else if (pl->tprio[o] > pl->tprio[next]) {
+      push(pl, (uint32_t)next);
+      next = o;
+    } else {
+      push(pl, o);
+    }
+  }
+  if (atomic_fetch_add_explicit(&pl->done, 1, memory_order_release) + 1 ==
+      pl->n_tasks) {
+    ring(pl); /* the threads asleep go home */
+  }
+  return next;
+}
+
+/* a parked task of this thread's on: the first whose answer is there,
+ * or (waited non-NULL) the oldest, waited for -- the wait's time added
+ * to *waited; -3 when none was ready */
+static int64_t unpark(DAW_PLAN *pl, unsigned thread, uint64_t *waited) {
+  const int wait = waited != NULL;
+  PARK *parks = &pl->parks[(size_t)thread * pl->n_async];
+  const uint32_t n = pl->n_park[thread];
+  uint32_t k = 0;
+  if (!wait) {
+    while (k < n) {
+      const INST *in = &pl->inst[pl->ops[pl->task_ops[parks[k].at]].inst];
+      if (in->type->ready(in->st)) {
+        break;
+      }
+      k++;
+    }
+    if (k == n) {
+      return -3;
+    }
+  }
+  const PARK pk = parks[k];
+  memmove(&parks[k], &parks[k + 1], (n - k - 1) * sizeof(PARK));
+  pl->n_park[thread] = n - 1;
+  INST *in = &pl->inst[pl->ops[pl->task_ops[pk.at]].inst];
+  const uint64_t t0 = wait ? daw_pool_now() : 0;
+  in->type->finish(in->st, &pk.pr);
+  if (wait) {
+    *waited += daw_pool_now() - t0;
+  }
+  run_end(pl, in, &pk);
+  return task_on(pl, thread, pk.task, pk.at + 1);
+}
+
+/* a thread with nothing to take in a plan with plugins: spun this long
+ * (ns), then asleep on the bell (p4) */
+#define IDLE_SPIN_NS 5000
+
 static void tasks_run(void *arg, unsigned thread) {
   DAW_PLAN *pl = arg;
-  const SCRATCH *sc = &pl->scratch[thread];
   int64_t next = -1;
   /* its work: the time here less the waits for a task (a clock read
-   * where it starts and ends waiting, not per task) */
+   * where it starts and ends waiting, not per task) and for a parked
+   * one's answer -- the plugin's time, which one thread overlaps as well
+   * (the engine's one-thread estimate: daw_plan_cost) */
   const uint64_t in = daw_pool_now();
   uint64_t idle = 0, idle_from = 0;
+  pl->n_park[thread] = 0;
   for (;;) {
-    const int64_t t = next >= 0 ? next : pop(pl);
+    /* an answer come first (its task holds the path it's on), then the
+     * queue; nothing there, the oldest parked waited for */
+    int64_t t = next;
     next = -1;
+    if (t < 0 && pl->n_park[thread]) {
+      t = unpark(pl, thread, NULL);
+      if (t != -3) {
+        next = t;
+        continue;
+      }
+      t = -1;
+    }
+    if (t < 0) {
+      t = pop(pl);
+    }
+    if (t < 0 && pl->n_park[thread]) {
+      if (idle_from) {
+        idle += daw_pool_now() - idle_from;
+        idle_from = 0;
+      }
+      next = unpark(pl, thread, &idle);
+      continue;
+    }
     if (t < 0) {
       if (!idle_from) {
         idle_from = daw_pool_now();
@@ -4077,31 +4269,16 @@ static void tasks_run(void *arg, unsigned thread) {
         return;
       }
       daw_pool_pause();
+      if (pl->n_async && daw_pool_now() - idle_from > IDLE_SPIN_NS) {
+        idle_sleep(pl);
+      }
       continue;
     }
     if (idle_from) {
       idle += daw_pool_now() - idle_from;
       idle_from = 0;
     }
-    for (uint32_t k = pl->task_at[t]; k < pl->task_at[t + 1]; k++) {
-      op_run(pl, sc, pl->task_ops[k], pl->run_frames, pl->run_tr);
-    }
-    for (uint32_t e = pl->tout_at[t]; e < pl->tout_at[t + 1]; e++) {
-      const uint32_t o = pl->touts[e];
-      if (pl->freed[e] || atomic_fetch_sub_explicit(
-                              &pl->left[o], 1, memory_order_acq_rel) != 1) {
-        continue;
-      }
-      if (next < 0) {
-        next = o;
-      } else if (pl->tprio[o] > pl->tprio[next]) {
-        push(pl, (uint32_t)next);
-        next = o;
-      } else {
-        push(pl, o);
-      }
-    }
-    atomic_fetch_add_explicit(&pl->done, 1, memory_order_release);
+    next = task_on(pl, thread, (uint32_t)t, pl->task_at[t]);
   }
 }
 
@@ -4176,7 +4353,14 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
   modulate(pl, frames, transport);
   glide(pl, frames);
 #endif
-  if (pl->pool && daw_pool_using(pl->pool) > 1) {
+#ifdef DAW_PROFILE
+  const int on_tasks = 0; /* profiled: the ops in order */
+#else
+  /* on threads, or plugins' round trips overlapped (p4) */
+  const int on_tasks =
+      (pl->pool && daw_pool_using(pl->pool) > 1) || pl->n_async;
+#endif
+  if (on_tasks) {
     process_pool(pl, frames, transport);
   } else {
     const SCRATCH sc = {pl->ramp2, pl->stem_buf,

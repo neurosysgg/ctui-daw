@@ -1,7 +1,8 @@
 /* dawbench: a project's render timed the way the realtime thread plays
  * it (session 51) -- a block of the driver's quantum at a time, each
  * timed -- for measuring the engine. Samples are read whole (no
- * streaming), no plugins: the engine and c-µdsp alone.
+ * streaming), no plugins (--plugins: them too): the engine and c-µdsp
+ * alone.
  *
  *   dawbench PROJECT... [--block N] [--runs N] [--tail-ms N] [--dump F]
  *            [--sleep DB]
@@ -30,7 +31,12 @@
  * --shuffle SEED renders with the ops in another order their
  * dependencies allow (daw_plan_shuffle, p1): the hash must not move.
  * --threads N renders on a pool of N threads (pool.h, p2; a plain
- * build: PROFILE=1 keeps the ops on one): the hash must not move. */
+ * build: PROFILE=1 keeps the ops on one): the hash must not move.
+ *
+ * --plugins plays the VST3 plugins a project names (the cache's, through
+ * their helpers offline, as `ctui-daw render` does; p4): the plan's time
+ * then has their round trips in it. Without it they're placeholders,
+ * silent and free. */
 
 #define _POSIX_C_SOURCE 200809L
 #include <stdint.h>
@@ -44,6 +50,7 @@
 #include "engine/render.h"
 #include "engine/stream.h"
 #include "import/project.h"
+#include "io/plugins.h"
 
 static double now_us(void) {
   struct timespec ts;
@@ -81,6 +88,7 @@ static GRAPH *g_graph; /* --graph's run: the plan on paper */
 static double g_handoff = 500;
 static uint64_t g_shuffle; /* --shuffle's seed; 0 the ops in order */
 static DAW_POOL *g_pool;   /* --threads's, NULL one */
+static int g_plugins;      /* --plugins's */
 static void graph_open(GRAPH *g, DAW_PLAN *pl, double handoff);
 static void graph_block(GRAPH *g, double d);
 static void graph_hook(void *user, const uint64_t *op_ns, uint64_t serial_ns);
@@ -91,7 +99,10 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
   char err[512];
   DAW_RENDER rd;
   const double t0 = now_us();
-  const DAW_HOST host = {.pool = g_pool};
+  DAW_HOST host = {.pool = g_pool};
+  if (g_plugins) {
+    daw_plugins_bridge(&host, 1);
+  }
   if (!daw_render_open_host(&rd, p, tail_ms, &host, err, sizeof err)) {
     fprintf(stderr, "dawbench: %s\n", err);
     return 0;
@@ -682,6 +693,8 @@ int main(int argc, char **argv) {
       g_shuffle = strtoull(argv[++i], NULL, 0);
     } else if (!strcmp(argv[i], "--graph")) {
       graph = 1;
+    } else if (!strcmp(argv[i], "--plugins")) {
+      g_plugins = 1;
     } else if (!strcmp(argv[i], "--handoff") && i + 1 < argc) {
       g_handoff = strtod(argv[++i], NULL);
     } else if (!strcmp(argv[i], "--dump") && i + 1 < argc) {
@@ -696,8 +709,13 @@ int main(int argc, char **argv) {
   if (!n_paths || block < 1 || block > DAW_MAX_BLOCK * 8 || runs < 1) {
     fprintf(stderr, "usage: dawbench PROJECT... [--block N] [--runs N] "
                     "[--tail-ms N] [--dump F] [--sleep DB] [--graph] "
-                    "[--handoff NS] [--shuffle SEED] [--threads N]\n");
+                    "[--handoff NS] [--shuffle SEED] [--threads N] "
+                    "[--plugins]\n");
     return 2;
+  }
+  if (g_plugins && !daw_plugins_init()) {
+    fprintf(stderr, "dawbench: no plugins (ctui-daw-vst3, its cache)\n");
+    return 1;
   }
   printf("%-10s %8s %8s %8s %9s %7s %8s %8s %8s %8s  %s\n", "project",
          "load ms", "plan ms", "audio s", "render ms", "% core", "blk med",
@@ -714,6 +732,11 @@ int main(int argc, char **argv) {
     }
     if (warn[0]) {
       fprintf(stderr, "dawbench: %s: %s", paths[k], warn);
+    }
+    if (g_plugins) {
+      char report[2048] = "";
+      daw_plugins_resolve(p, report, sizeof report);
+      fprintf(stderr, "%s", report);
     }
     RUN best = {0}, cur = {0};
     double open_us = 0, best_open = 1e30;
@@ -769,6 +792,9 @@ int main(int argc, char **argv) {
     free(best.inst);
     free(cur.inst);
     daw_project_free(p);
+  }
+  if (g_plugins) {
+    daw_plugins_fini();
   }
   return 0;
 }

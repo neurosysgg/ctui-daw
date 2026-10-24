@@ -4,6 +4,39 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 64 (2026-10-24) [ctui-wm 271]: fl4a, FL's own effects
+
+ctui-wm's `notes/flp.md` "fl4": the corpus (Parametric EQ 2 18005,
+Limiter 5631, Reeverb 2 3037, Delay 2 1725; FPC / Slicex / the arp few),
+DawVert's layouts and its dataset's ranges and automation indices, the
+user's calls (the big four and the small ones, EQ Eight to +-18 dB, a
+band-pass shape, a dry / wet rack).
+
+- **c-µdsp** (97539b3, the submodule bumped): `UDSP_EQ_BAND_PASS`,
+  appended.
+- **EQ Eight**: the band pass a ninth shape (its name list asserted
+  against c-µdsp's count), gains +-18 dB.
+- **`flp_fx.c`**: `daw_flp_fx` makes a slot's Fruity plugin ours when
+  its state is long enough -- Parametric EQ 2, Limiter (both modes),
+  Reeverb 2, Delay 2 (dry / wet racks), Compressor, Soft Clipper,
+  Balance, Stereo Enhancer -- scales DawVert's or read off the
+  projects' defaults (ctui-wm's notes say which), a report line each
+  saying what's guessed; `daw_flp_fx_param` maps FL's automation index
+  onto the parameter (FL's 0..1 of the raw range, then our scale), a
+  Balance's level and pan onto the track's volume and pan.
+  `flp_devices.c` asks it before a placeholder; `flp_auto.c`'s plugin
+  lanes go through it (`CONV_PLAIN`, `CONV_GAIN`).
+- **On the way**: a sampled segment's samples closer than a tick are
+  one (short segments made jumps of their own).
+- **Checked**: tests/flp_test.c 156 (a group of eight slots, each
+  effect's values and its automation), the fuzzer's new seed, the corpus
+  under ASan, `make check`, fuzz flp 300 s, every corpus replayed;
+  screens the same but import's EQ Eight bars (the wider gain, nine
+  shapes). On
+  mcdonalds against FL's render: the drop within 0.4 dB a bar (1.4
+  before), the intro 10 dB down (14), bar 5 and the tail behind
+  Effector and Kilohearts' placeholders.
+
 ## Session 63 (2026-10-24) [ctui-wm 271]: fl3, FL's automation
 
 ctui-wm's `notes/flp.md` "fl3": the corpus measured for automation

@@ -178,7 +178,7 @@ or offline, and a command line:
   beside the project. From the browser (Enter on a `.dawproject`: a new
   folder under ~/Music/ctui-daw, opened) or `ctui-daw import`; every
   other command takes one as SONG too.
-- **FL Studio import** (fl1-fl3; `src/import/flp.c`, `flp_build.c`,
+- **FL Studio import** (fl1-fl4; `src/import/flp.c`, `flp_build.c`,
   `flp_file.c`; ctui-wm's notes/flp.md): an .flp, or FL's zipped
   package of one with its samples, read straight from its events --
   FL 25.2's three-byte event 172 and FL 26.1's 88-byte playlist items
@@ -211,8 +211,15 @@ or offline, and a command line:
   bends, a hold a jump, the rest sampled and thinned; FL's tension
   formula guessed), the value held between clips; the tempo's clips onto
   the tempo map (60 + 120 x the value, ramps); a pattern's recorded
-  values as steps. The samples found by their file name in the zip, else
-  beside the .flp. What doesn't come across yet -- the master's
+  values as steps. FL's own effects (fl4, `flp_fx.c`; DawVert's layouts,
+  scales from it or the projects' defaults): Parametric EQ 2 as EQ Eight
+  (a band pass and +-18 dB for it), Limiter as the limiter -- or the
+  compressor in its compressor mode --, Reeverb 2 and Delay 2 as the
+  reverb and the delay wholly wet in a rack at FL's separate dry and wet
+  levels, Compressor, Soft Clipper (the saturator), Balance and Stereo
+  Enhancer (a rack chain's level and pan; automated, the track's); their
+  automation by FL's index onto ours. The samples found by their file
+  name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), a slot's on / mix automated, the mixer's
   EQ and stereo separation, muted playlist clips, the other arrangements, slides and per-note pan / fine pitch /
   mod X Y, an audio clip's pitch and reverse, a stretch that keeps pitch
@@ -292,7 +299,7 @@ or offline, and a command line:
   in the file (base64).
 - **The effects** (`src/engine/eq8.c`, `dynamics.c`, `effects.c`;
   their DSP c-µdsp's), Ableton's: EQ Eight (eight bands: cuts at 12 and
-  48 dB, shelves, bell, notch; scale, output), Compressor (soft knee,
+  48 dB, shelves, bell, notch, band pass; +-18 dB; scale, output), Compressor (soft knee,
   peak or RMS, makeup, dry / wet, lookahead), Gate (return, hold,
   floor), Limiter (a lookahead brickwall: nothing past the ceiling),
   Delay (synced or ms, linked or not, ping-pong, a band in the
@@ -881,6 +888,7 @@ src/import/   files in and out: project.c (the project folder),
               flp_mixer.c (the tracks: channels, inserts as groups /
               returns), flp_devices.c (plugins, the sampler),
               flp_auto.c (automation onto lanes, the tempo's),
+              flp_fx.c (FL's own effects as ours),
               flp_file.c (its zip's or folder's files), flp_internal.h
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis

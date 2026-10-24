@@ -80,7 +80,7 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
-## State, FL Studio import (sessions 61-63 = ctui-wm 270-271)
+## State, FL Studio import (sessions 61-64 = ctui-wm 270-271)
 
 fl1 built (ctui-wm's notes/flp.md; HISTORY.md "Session 61"): an .flp
 or FL's zip read from its events into a project -- a track per channel,
@@ -90,10 +90,14 @@ placeholders; `ctui-daw import`, SONG, the browser. fl2 built (session
 62): the mixer as groups, flattened inserts and returns, the slots,
 levels, sends, sidechains (FL's curves guessed). fl3 built (session
 63): automation clips and patterns' values onto lanes, placeholders'
-lanes by FL's index, the tempo's clips onto the tempo map. Next: the
-VM checks (the curves, the tension, which segment a point's shape
-belongs to, FL's index of a VST3's parameter), then fl4 -- FL's own
-devices (its calls first).
+lanes by FL's index, the tempo's clips onto the tempo map. fl4a built
+(session 64): FL's own effects -- Parametric EQ 2, Limiter, Reeverb 2,
+Delay 2, Compressor, Soft Clipper, Balance, Stereo Enhancer -- made
+ours, their automation by FL's index; EQ Eight widened to +-18 dB with
+a band pass (c-µdsp). Next: the user's VM project as late as possible
+(the curves, tension, shapes, a VST3's index, fl4's scales), then
+what's left of fl4 (Effector / Waveshaper / Maximus need the VM's
+layouts; FPC, Slicex, the arp: few).
 
 ## State, quality (session 59 = ctui-wm 268)
 
@@ -379,7 +383,15 @@ clip envelopes).
   automation (no lanes on the master), a slot's on / mix automated (no
   parameter for a rack chain's level), the main pitch, the channel's
   envelopes / arp / pitch / mod X Y, a plugin's values in a pattern
-  (their units); FL's own devices -- Parametric EQ 2 first -- and
+  (their units); FL's own effects (fl4a's leftovers): the scales read
+  off defaults (the limiter's 1000 = 1.0, its times / 100 ms; Delay 2's
+  192 a beat, its feedback cut; Reeverb 2's size and predelay; EQ 2's
+  widths -> Q and slopes; the soft clipper) for the VM, the limiter's
+  ratio / knee / saturation and its sidechain set not decoded, a dry /
+  wet rack's levels automated (a chain's level isn't a parameter: a
+  gain device would carry them, and fl3's slot mix and the master's
+  automation), Effector / Waveshaper / Maximus / Chorus / Phaser /
+  Fast Dist placeholders, and
   FPC / Slicex, the channel's arp / swing / envelopes (fl4); slides and
   per-note pan / fine pitch / mod X Y left out; an audio clip's pitch
   and reverse left out, the stretch modes that keep pitch played

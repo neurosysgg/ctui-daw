@@ -13,9 +13,11 @@ static const char *const GROUPS[] = {"1", "2", "3", "4",  "5",
                                      "6", "7", "8", "Out"};
 
 /* c-µdsp's UDSP_EQ_SHAPE, in its order */
-static const char *const SHAPES[] = {"cut 48",  "cut 12", "low shelf",
-                                     "bell",    "notch",  "high shelf",
-                                     "hcut 12", "hcut 48"};
+static const char *const SHAPES[] = {"cut 48",  "cut 12",  "low shelf",
+                                     "bell",    "notch",   "high shelf",
+                                     "hcut 12", "hcut 48", "band pass"};
+_Static_assert(sizeof SHAPES / sizeof *SHAPES == UDSP_EQ_SHAPES,
+               "a name for each of c-udsp's shapes");
 
 #define A DAW_PARAM_AUTOMATE
 
@@ -29,7 +31,7 @@ static const char *const SHAPES[] = {"cut 48",  "cut 12", "low shelf",
       {3 + 5 * (b), "band" #n " freq", "Hz", 10, 22000,                        \
        hz,          DAW_SCALE_LOG,     NULL, A,  b,                            \
        "freq"},                                                                \
-      {4 + 5 * (b), "band" #n " gain", "dB", -15, 15,                          \
+      {4 + 5 * (b), "band" #n " gain", "dB", -18, 18,                          \
        0,           DAW_SCALE_LINEAR,  NULL, A,   b,                           \
        "gain"},                                                                \
       {5 + 5 * (b),   "band" #n " q", "", 0.1f, 18, 0.71f,                     \

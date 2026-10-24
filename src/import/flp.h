@@ -7,7 +7,7 @@
 #include "engine/model.h"
 
 /* FL Studio's project (.flp), or FL's zipped package of one with its
- * samples, imported into a project once (fl1-fl3; the user's calls,
+ * samples, imported into a project once (fl1-fl4; the user's calls,
  * ctui-wm's notes/flp.md): no export, the native format stays
  * project.json.
  *
@@ -28,7 +28,10 @@
  * automation clips placed on the playlist and the patterns' recorded
  * values onto the tracks' lanes -- a channel's volume and pan, a
  * fader, a send, a plugin's parameter (a placeholder's by FL's index) --
- * and the tempo onto the tempo map.
+ * and the tempo onto the tempo map. FL's own effects (fl4, flp_fx.c):
+ * Parametric EQ 2, Limiter, Reeverb 2, Delay 2, Compressor, Soft
+ * Clipper, Balance, Stereo Enhancer made ours, their automation by FL's
+ * index onto ours; the rest of FL's own placeholders.
  *
  * What doesn't -- the master's automation, the mixer's EQ, muted
  * playlist items, the other arrangements, slides and per-note pan / fine

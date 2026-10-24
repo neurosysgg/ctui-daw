@@ -475,6 +475,7 @@ DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
   free(b.tried);
   free(b.inst);
   free(b.placed);
+  free(b.natives);
   if (doc->failed) {
     daw_project_free(b.p);
     return NULL;

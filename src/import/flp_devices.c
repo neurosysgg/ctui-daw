@@ -134,8 +134,12 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
                     const char *prefix, int instrument) {
   internal = internal ? internal : "";
   if (strcasecmp(internal, "Fruity Wrapper") != 0) {
-    /* FL's own: its state kept for a later look, nothing plays it */
+    /* FL's own: one of ours where there's one (an effect), else its
+     * state kept for a later look, nothing playing it */
     const char *name = internal[0] ? internal : display;
+    if (!instrument && daw_flp_fx(b, ch, name, state, len)) {
+      return;
+    }
     placeholder(b, ch, instrument, "builtin", name, "Image-Line", name,
                 keep(b, prefix, name, ".flstate", state, len));
     daw_flp_report(b->doc, "%s (FL's own): a placeholder", name);

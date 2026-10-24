@@ -233,8 +233,27 @@ typedef struct {
   int ramp;
 } FLP_TEMPO;
 
+/* a slot's FL plugin made one of ours (flp_fx.c): what the slot holds
+ * (a rack, or the device) and what it was */
+typedef struct {
+  DAW_DEVICE *top;
+  int kind;
+} FLP_NATIVE;
+
+/* where an FL plugin's parameter went: the device, its parameter, FL's
+ * 0..1 as its value -- or (mixer DAW_MIXER_VOLUME / PAN, else -1) the
+ * track's own volume or pan, chain's level or pan (a rack's) taken out of
+ * it first; plain then a linear gain (the volume's) */
+typedef struct {
+  DAW_DEVICE *dev;
+  uint32_t param;
+  double (*plain)(double v);
+  int mixer;
+  DAW_CHAIN *chain;
+} FLP_FXPARAM;
+
 /* what building a project from a document carries (flp_build.c,
- * flp_devices.c, flp_mixer.c, flp_auto.c) */
+ * flp_devices.c, flp_mixer.c, flp_auto.c, flp_fx.c) */
 typedef struct {
   FLP_DOC *doc;
   DAW_PROJECT *p;
@@ -247,6 +266,8 @@ typedef struct {
   char *tried;
   DAW_DEVICE **inst;  /* each channel's instrument (its index), NULL none */
   FLP_PLACED *placed; /* each insert's (doc->n_ins; NULL no mixer) */
+  FLP_NATIVE *natives;
+  size_t n_natives, cap_natives;
   int64_t end;
   /* counted, a report line each */
   size_t muted, slides, orphans, fine, pan, mods;
@@ -265,6 +286,15 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
                     const uint8_t *state, size_t len, const char *display,
                     const char *prefix, int instrument);
 void daw_flp_sampler(FLP_BUILD *b, DAW_TRACK *t, const FLP_CHANNEL *c);
+
+/* flp_fx.c: FL's own effect name (its state p, n bytes) as ours at the
+ * end of ch: 1 made, 0 not one of those (left to a placeholder); FL's
+ * automation index of one made as our parameter: 1 mapped, 0 not, -1 top
+ * isn't one */
+int daw_flp_fx(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
+               size_t n);
+int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
+                     FLP_FXPARAM *out);
 
 /* flp_auto.c: the tempo's automation as changes by tick (malloc'd, n of
  * them; NULL none or out of memory -- doc->failed says); the automation

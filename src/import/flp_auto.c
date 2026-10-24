@@ -120,6 +120,8 @@ typedef enum {
   CONV_PAN,      /* -1..1 */
   CONV_SEND,     /* a route's level into a return's send */
   CONV_TEMPO,    /* BPM */
+  CONV_PLAIN,    /* one of ours from FL's plugin: plain(), then its scale */
+  CONV_GAIN,     /* a linear gain from plain(), in dB plus the offset */
 } CONV;
 
 typedef struct {
@@ -127,12 +129,15 @@ typedef struct {
   DAW_ENVELOPE *e;
   CONV conv;
   double offset; /* dB added (a folded fader's other parts) */
+  /* CONV_PLAIN's: FL's 0..1 as the parameter's value, its info */
+  double (*plain)(double v);
+  const DAW_PARAM_INFO *info;
 } LANE;
 
 /* a track's volume lane and which of FL's parts moves it */
 typedef struct {
   const DAW_TRACK *t;
-  int part; /* 1 the channel's knob, 2 the fader, 3 the route */
+  int part; /* 1 the channel's knob, 2 the fader, 3 the route, 4 a Balance */
 } OWNER;
 
 typedef struct {
@@ -165,11 +170,17 @@ static float lane_value(AUTO *a, const LANE *l, double v) {
   case CONV_SEND:
     db = gain_db(daw_flp_fader((int32_t)lround(fmax(v, 0) * 16000)));
     break;
+  case CONV_GAIN:
+    db = gain_db(l->plain(fmin(fmax(v, 0), 1)));
+    break;
   case CONV_PAN:
     return (float)daw_param_to_norm(&daw_mixer_params[DAW_MIXER_PAN],
                                     (float)(fmin(fmax(v, 0), 1) * 2 - 1));
   case CONV_TEMPO:
     return (float)(TEMPO_LOW + TEMPO_SPAN * v);
+  case CONV_PLAIN:
+    return (float)daw_param_to_norm(l->info,
+                                    (float)l->plain(fmin(fmax(v, 0), 1)));
   default:
     return (float)fmin(fmax(v, 0), 1);
   }
@@ -260,6 +271,7 @@ static int flat_insert(const FLP_BUILD *b, int ch) {
 static int make_lane(AUTO *a, LANE *l, DAW_TRACK *t, DAW_AUTO_KIND kind,
                      uint32_t device, uint32_t param, CONV conv,
                      double offset) {
+  *l = (LANE){0};
   l->t = t;
   l->conv = conv;
   l->offset = offset;
@@ -320,12 +332,45 @@ static int chan_lane(AUTO *a, const TARGET *tg, LANE *l) {
                    off);
 }
 
-/* a plugin's parameter: on its device by FL's index */
+/* a plugin's parameter: on its device by FL's index -- one of FL's own
+ * made ours (flp_fx.c) on the parameter it became */
 static int plugin_lane(AUTO *a, DAW_TRACK *t, DAW_DEVICE *dev, uint32_t param,
                        LANE *l) {
   if (!t || !dev) {
     left_out(a, "a plugin's parameter where no plugin was made");
     return 0;
+  }
+  FLP_FXPARAM fx;
+  const int native = daw_flp_fx_param(a->b, dev, param, &fx);
+  if (native == 0) {
+    left_out(a, "one of FL's own effects' parameters not mapped onto ours");
+    return 0;
+  }
+  if (native > 0 && fx.mixer == DAW_MIXER_PAN) {
+    fx.chain->mixer.pan = 0;
+    return make_lane(a, l, t, DAW_AUTO_MIXER, 0, DAW_MIXER_PAN, CONV_PAN, 0);
+  }
+  if (native > 0 && fx.mixer == DAW_MIXER_VOLUME) {
+    if (!own_volume(a, t, 4)) {
+      return 0;
+    }
+    /* its static level out of the rack, the track's static one the offset */
+    fx.chain->mixer.volume = 1;
+    if (!make_lane(a, l, t, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME, CONV_GAIN,
+                   gain_db(t->chain.mixer.volume))) {
+      return 0;
+    }
+    l->plain = fx.plain;
+    return 1;
+  }
+  if (native > 0) {
+    if (!make_lane(a, l, t, DAW_AUTO_DEVICE, fx.dev->id, fx.param, CONV_PLAIN,
+                   0)) {
+      return 0;
+    }
+    l->plain = fx.plain;
+    l->info = &fx.dev->type->params[fx.param];
+    return 1;
   }
   return make_lane(a, l, t, DAW_AUTO_DEVICE, dev->id, param, CONV_NORM, 0);
 }
@@ -565,6 +610,11 @@ static void window(AUTO *a, const LANE *l, const FLP_APOINT *p, size_t n,
     }
     for (int i = 1; i <= SAMPLES; i++) {
       const double x = s0 + (s1 - s0) * i / SAMPLES;
+      /* a short segment's samples closer than a tick: one there (a jump
+       * is only FL's own) */
+      if (i < SAMPLES && a->n && a->pt[a->n - 1].tick == TICK(x)) {
+        continue;
+      }
       push(a, TICK(x), lane_value(a, l, value_at(p, n, x)), 0);
     }
   }

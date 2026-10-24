@@ -4,11 +4,12 @@
 #include "device.h"
 
 /* daw.eq8: a parametric EQ of eight bands, Ableton's EQ Eight (the
- * user's call, d2f). Each band is on or off, one of eight shapes (cuts
- * at 12 and 48 dB an octave, shelves, a bell, a notch), a frequency, a
- * gain and a Q; globally a scale on every band's gain (-100 % turns a
- * boost into the same cut) and an output gain. c-µdsp's eq.c does the
- * filtering; frequency, gain, Q, scale and output glide. Stereo only
+ * user's call, d2f). Each band is on or off, one of nine shapes (cuts
+ * at 12 and 48 dB an octave, shelves, a bell, a notch, a band pass --
+ * FL's Parametric EQ 2's, fl4), a frequency, a gain (+-18 dB: FL's
+ * range, past Ableton's 15) and a Q; globally a scale on every band's gain
+ * (-100 % turns a boost into the same cut) and an output gain. c-µdsp's eq.c
+ * does the filtering; frequency, gain, Q, scale and output glide. Stereo only
  * (no L/R or M/S modes yet). */
 
 #define EQ8_BANDS 8

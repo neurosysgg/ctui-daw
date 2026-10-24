@@ -21,6 +21,7 @@
 #include "engine/automation.h"
 #include "engine/device.h"
 #include "engine/model.h"
+#include "fx/eq.h"
 #include "import/flp.h"
 #include "import/project.h"
 #include "io/vstpreset.h"
@@ -855,6 +856,210 @@ static void test_automation(void) {
   free(report);
 }
 
+/* --- FL's own effects (fl4) ---------------------------------------------- */
+
+/* a state of n ints (then bytes zeroed up to len) */
+static void ints(BUF *o, const int32_t *v, size_t n, size_t len) {
+  for (size_t k = 0; k < n; k++) {
+    put_u(o, (uint32_t)v[k], 4);
+  }
+  while (o->n < len) {
+    put_u(o, 0, 1);
+  }
+}
+
+/* insert 1 "FX" fed by channel 0 (a sampler) and a second channel, so a
+ * group: its slots Parametric EQ 2, Limiter (both modes), Reeverb 2,
+ * Delay 2, Compressor, Soft Clipper, Balance; automation on the EQ's band
+ * 1 gain, the reverb's decay, the balance's level */
+static unsigned char *fx_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "25.2.5.5319";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  for (int c = 0; c < 2; c++) {
+    ev(&e, 64, (uint32_t)c);
+    ev(&e, 21, 0);
+    ev_wide(&e, 203, c ? "Snare" : "Kick");
+    ev_wide(&e, 196, "C:\\kick.wav");
+    ev(&e, 104, 1);
+  }
+  static const APT ramp[] = {{0, 0, 0, 0}, {4, 1, 0, 0}};
+  auto_clip(&e, 2, ramp, 2);
+  const uint32_t ins1 = (uint32_t)(0x7000 + 64) << 16;
+  remote(&e, 2, ins1 | 0x8000); /* slot 0 (the EQ): band 1 gain */
+  remote(&e, 2, (ins1 + (3u << 16)) | 0x8005); /* slot 3 (Reeverb 2): decay */
+  remote(&e, 2, (ins1 + (7u << 16)) | 0x8001); /* slot 7 (Balance): level */
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 2, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  static const char *const names[] = {
+      "Fruity Parametric EQ 2", "Fruity Limiter", "Fruity Limiter",
+      "Fruity Reeverb 2",       "Fruity Delay 2", "Fruity Compressor",
+      "Fruity Soft Clipper",    "Fruity Balance"};
+  for (int k = 0; k < 8; k++) {
+    BUF st = {0};
+    if (k == 0) {
+      /* version; gains; freqs; widths; types; orders; level */
+      const int32_t v[37] = {
+          8, 600, 0,     1800,  0,     0,     0, 0, 32768, 32768, 0,   32768, 0,
+          0, 0,   16384, 16384, 16384, 32768, 0, 0, 0,     6,     2,   5,     3,
+          0, 0,   0,     0,     0,     0,     3, 0, 0,     0,     -300};
+      ints(&st, v, 37, 309);
+    } else if (k == 1 || k == 2) {
+      int32_t v[37] = {6, 1122, 1000, 980, 1115, 3,    5000,
+                       3, 2882, 500,  0,   0,    1000, 20000};
+      ints(&st, v, 37, 168);
+      st.b[152] = (unsigned char)(k == 2); /* the mode */
+    } else if (k == 3) {
+      const int32_t v[16] = {10001, 75,  40, 0,   50, 100, 15,  40,
+                             100,   500, 0,  128, 64, 64,  684, 0};
+      ints(&st, v, 16, 66);
+    } else if (k == 4) {
+      const int32_t v[8] = {0, 128, 128, 64, 144, 0, 2, 128};
+      ints(&st, v, 8, 32);
+    } else if (k == 5) {
+      const int32_t v[7] = {2, -200, 40, 30, 100, 200, 1};
+      ints(&st, v, 7, 28);
+    } else if (k == 6) {
+      const int32_t v[2] = {127, 128};
+      ints(&st, v, 2, 8);
+    } else {
+      const int32_t v[2] = {-64, 128};
+      ints(&st, v, 2, 8);
+    }
+    ev_wide(&e, 201, names[k]);
+    ev_data(&e, 213, st.b, st.n);
+    ev(&e, 98, (uint32_t)k);
+    free(st.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+static float pv(const DAW_DEVICE *d, const char *name) {
+  for (uint32_t i = 0; d && i < d->type->n_params; i++) {
+    if (!strcmp(d->type->params[i].name, name)) {
+      return d->params[i];
+    }
+  }
+  return NAN;
+}
+
+static void test_fx(void) {
+  printf("-- FL's own effects\n");
+  size_t n;
+  unsigned char *f = fx_song(&n);
+  char err[256] = "", *report = NULL;
+  DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
+  free(f);
+  DAW_TRACK *g = p ? track_named(p, "FX") : NULL;
+  DAW_TEST_ASSERT(g && g->kind == DAW_TRACK_GROUP && g->chain.n_devices == 8,
+                  "the insert a group, its eight slots ours (%s)", err);
+  if (!g || g->chain.n_devices != 8) {
+    daw_project_free(p);
+    free(report);
+    return;
+  }
+  DAW_DEVICE **dv = g->chain.devices;
+  const DAW_DEVICE *eq = dv[0];
+  DAW_TEST_ASSERT(!strcmp(eq->type->id, "daw.eq8") &&
+                      pv(eq, "band1 shape") == UDSP_EQ_BELL &&
+                      fabsf(pv(eq, "band1 gain") - 6) < 1e-4f &&
+                      fabsf(pv(eq, "band1 freq") - 632.456f) < 0.01f &&
+                      fabsf(pv(eq, "band1 q") - 1 / (0.26f * 3)) < 1e-3f,
+                  "EQ 2's peak: a bell, its gain, 20 x 1000^0.5 Hz, its Q "
+                  "from its width");
+  DAW_TEST_ASSERT(pv(eq, "band2 shape") == UDSP_EQ_BAND_PASS &&
+                      pv(eq, "band3 shape") == UDSP_EQ_LOW_SHELF &&
+                      fabsf(pv(eq, "band3 gain") - 18) < 1e-4f &&
+                      pv(eq, "band4 shape") == UDSP_EQ_LOW_CUT_48 &&
+                      pv(eq, "band5 on") == 0 && pv(eq, "band8 on") == 0 &&
+                      fabsf(pv(eq, "output") + 3) < 1e-4f,
+                  "a band pass, a shelf at +18 dB, a steep high pass, the "
+                  "bands off off, its level");
+  DAW_TEST_ASSERT(!strcmp(dv[1]->type->id, "daw.limiter") &&
+                      fabsf(pv(dv[1], "gain") - 20 * log10f(1.122f)) < 1e-3f &&
+                      fabsf(pv(dv[1], "ceiling") - 20 * log10f(0.98f)) <
+                          1e-3f &&
+                      fabsf(pv(dv[1], "release") - 50) < 1e-4f,
+                  "the limiter: its gain and ceiling linear (1000 = 0 dB)");
+  DAW_TEST_ASSERT(
+      !strcmp(dv[2]->type->id, "daw.compressor") &&
+          fabsf(pv(dv[2], "threshold") - 20 * log10f(0.5f)) < 1e-3f &&
+          fabsf(pv(dv[2], "makeup") - 20 * log10f(1.122f)) < 1e-3f &&
+          fabsf(pv(dv[2], "release") - 200) < 1e-4f,
+      "the limiter in its compressor mode: our compressor");
+  const DAW_DEVICE *rv =
+      daw_rack_inner_n(dv[3]) == 2 && daw_rack_inner(dv[3], 0)->n_devices
+          ? daw_rack_inner(dv[3], 0)->devices[0]
+          : NULL;
+  DAW_TEST_ASSERT(
+      rv && !strcmp(rv->type->id, "daw.reverb") &&
+          fabsf(daw_rack_inner(dv[3], 0)->mixer.volume - 0.5f) < 1e-6f &&
+          fabsf(daw_rack_inner(dv[3], 1)->mixer.volume - 1) < 1e-6f &&
+          pv(rv, "dry/wet") == 100 && fabsf(pv(rv, "decay") - 1.5f) < 1e-5f &&
+          fabsf(pv(rv, "damping") - 4000) < 1e-2f,
+      "Reeverb 2: wholly wet in a rack at FL's wet (50 %%), dry "
+      "beside; its decay, damping");
+  const DAW_DEVICE *dl =
+      daw_rack_inner_n(dv[4]) == 2 && daw_rack_inner(dv[4], 0)->n_devices
+          ? daw_rack_inner(dv[4], 0)->devices[0]
+          : NULL;
+  DAW_TEST_ASSERT(dl && !strcmp(dl->type->id, "daw.delay") &&
+                      pv(dl, "sync") == 1 && pv(dl, "div left") == 6 &&
+                      fabsf(pv(dl, "feedback") - 50) < 1e-4f &&
+                      pv(dl, "ping pong") == 1 && pv(dl, "filter") == 0,
+                  "Delay 2: 144 a dotted eighth (synced), its feedback, ping "
+                  "pong, no cut");
+  DAW_TEST_ASSERT(!strcmp(dv[5]->type->id, "daw.compressor") &&
+                      fabsf(pv(dv[5], "threshold") + 20) < 1e-4f &&
+                      fabsf(pv(dv[5], "ratio") - 4) < 1e-4f &&
+                      fabsf(pv(dv[5], "attack") - 10) < 1e-4f &&
+                      fabsf(pv(dv[5], "knee") - 6) < 1e-4f,
+                  "the compressor (DawVert's scales)");
+  DAW_TEST_ASSERT(!strcmp(dv[6]->type->id, "daw.saturator") &&
+                      daw_rack_inner_n(dv[7]) == 1 &&
+                      fabsf(daw_rack_inner(dv[7], 0)->mixer.pan + 0.5f) < 1e-6f,
+                  "the soft clipper a saturator; Balance a rack's chain, "
+                  "its pan");
+  /* automation by FL's index onto ours */
+  const DAW_ENVELOPE *eg = daw_env_find(g, DAW_AUTO_DEVICE, eq->id, 3);
+  DAW_TEST_ASSERT(eg &&
+                      fabs(daw_env_at(eg, 0) -
+                           daw_param_to_norm(&eq->type->params[3], -18)) <
+                          1e-4 &&
+                      fabs(daw_env_at(eg, 1920) -
+                           daw_param_to_norm(&eq->type->params[3], 0)) < 1e-3,
+                  "EQ 2's band 1 gain automated: EQ Eight's (-18 .. 18 dB)");
+  const DAW_ENVELOPE *ed =
+      rv ? daw_env_find(g, DAW_AUTO_DEVICE, rv->id, 2) : NULL;
+  DAW_TEST_ASSERT(ed &&
+                      fabs(daw_env_at(ed, 3840) -
+                           daw_param_to_norm(&rv->type->params[2], 20)) < 1e-3,
+                  "Reeverb 2's decay automated: our reverb's, inside its "
+                  "rack");
+  const DAW_ENVELOPE *bv = daw_env_find(g, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  DAW_TEST_ASSERT(bv && daw_rack_inner(dv[7], 0)->mixer.volume == 1 &&
+                      fabs(daw_env_at(bv, 3840) -
+                           daw_param_to_norm(&daw_mixer_params[0],
+                                             20 * log10f(1.25f))) < 1e-3,
+                  "Balance's level automated: the track's volume (320 / 256 "
+                  "at the top), its rack's level out");
+  daw_project_free(p);
+  free(report);
+}
+
 /* the .vstpreset made of the wrapper's state: its class id, the
  * component's and the controller's states */
 static void test_vstpreset(void) {
@@ -1127,15 +1332,20 @@ static void seeds(const char *to) {
     free(f);
   }
   size_t n;
-  unsigned char *f = auto_song(&n);
-  char path[600];
-  snprintf(path, sizeof path, "%s/automation.flp", to);
-  FILE *o = fopen(path, "wb");
-  if (o) {
-    fwrite(f, 1, n, o);
-    fclose(o);
+  unsigned char *(*const extra[])(size_t *) = {auto_song, fx_song};
+  static const char *const names[] = {"automation", "effects"};
+  for (int i = 0; i < 2; i++) {
+    n = 0;
+    unsigned char *f = extra[i](&n);
+    char path[600];
+    snprintf(path, sizeof path, "%s/%s.flp", to, names[i]);
+    FILE *o = fopen(path, "wb");
+    if (o) {
+      fwrite(f, 1, n, o);
+      fclose(o);
+    }
+    free(f);
   }
-  free(f);
 }
 
 int main(void) {
@@ -1150,6 +1360,7 @@ int main(void) {
   test_full(80);
   test_full(88);
   test_automation();
+  test_fx();
   test_vstpreset();
   test_older();
   test_odd();

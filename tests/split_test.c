@@ -284,7 +284,7 @@ static void test_live(void) {
     before += (double)out[i] * out[i];
   }
   const int took = daw_plan_param(pl, r->id, DAW_RACK_SPLIT(1), 500.0f) &&
-                   !daw_plan_param(pl, r->id, DAW_RACK_ALL, 1.0f);
+                   !daw_plan_param(pl, r->id, DAW_RACK_ALL_FX, 1.0f);
   for (int b = 0; b < 8; b++) {
     daw_plan_process(pl, out, 1024, &tr);
   }
@@ -301,9 +301,10 @@ static void test_live(void) {
                   daw_rt_violations);
   r->params[DAW_RACK_SPLIT(1)] = 500.0f;
   DAW_PLAN *next = daw_plan_build(p, pl, err, sizeof err);
-  DAW_TEST_ASSERT(next && daw_plan_kept(next) == 2,
-                  "built again: the tone and the bands kept (%zu)",
-                  next ? daw_plan_kept(next) : 0);
+  DAW_TEST_ASSERT(
+      next && daw_plan_kept(next) == 3,
+      "built again: the tone, the bands and the rack's mix kept (%zu)",
+      next ? daw_plan_kept(next) : 0);
   daw_plan_free(pl);
   daw_plan_free(next);
   daw_project_free(p);

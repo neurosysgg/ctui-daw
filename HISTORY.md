@@ -67,6 +67,28 @@ looked at and the user's calls there):
   `make check`; fuzz khs and flp 3 min each, every corpus replayed; the
   FL corpus under ASan.
 
+v4b's first part (the user's call: effect racks get a dry / wet and a
+gain of their own, for the macros Kilohearts' containers move):
+
+- **Built**: model.h's `DAW_RACK_MIX` / `DAW_RACK_GAIN` after the
+  modulators (effect racks only, ids 2000 / 2001, `DAW_RACK_ALL_FX`; the
+  rack's own, so its macros and modulators reach them; a Mix group on its
+  panel). `src/engine/rackmix.c`, daw.rackmix: made by the plan for every
+  effect rack as daw.bands is for a split (`MIX_ID`), its main input the
+  chains' sum, its aux input the rack's input copy -- the latency pass
+  aligns it as it does a sidechain --; out = gain (mix wet + (1 - mix)
+  dry), gliding; at its defaults, settled, io untouched.
+  `daw_plan_rack_move` forwards the two knobs to it; the plan's rack
+  arrays grew to `DAW_RACK_ALL_FX`.
+- **Checked**: rackmix_test (the same bits at the defaults; a
+  phase-turned chain gone at 50 %, a quarter at 25 % and -6 dB; the dry
+  aligned behind a compressor's lookahead; an outer macro moving an inner
+  rack's dry / wet; saved and read back); split / modulator / ui tests
+  (a kept plan keeps the mix instance; "no such parameter" now past
+  DAW_RACK_ALL_FX; the panel's groups); the rackmod screens case's "+
+  Mod" clicks a group further right; mcdonalds' import rendered the same
+  bits as before; `make check`.
+
 ## Session 67 (2026-10-24) [ctui-wm 274]: the Convolvers again; mda Overdrive
 
 ctui-wm's `notes/vst-replace.md` step 1: the corpus run again with the

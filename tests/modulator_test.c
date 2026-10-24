@@ -437,7 +437,8 @@ static void test_unrouted(void) {
     daw_plan_start(next);
     play(next, p, out_a, 1024, 2048, 1024);
   }
-  DAW_TEST_ASSERT(next && daw_plan_kept(next) == 1 &&
+  /* kept: the device and the rack's mix */
+  DAW_TEST_ASSERT(next && daw_plan_kept(next) == 2 &&
                       out_a[2 * 1023] == 0.75f && out_a[2 * 1024] == 0.5f,
                   "unrouted: kept, back at its own 0.5 (%g -> %g)",
                   out_a[2 * 1023], out_a[2 * 1024]);
@@ -631,7 +632,7 @@ static void test_routes(void) {
       !daw_mod_route(r, 0, out, 0, 0.5f) && !daw_mod_route(r, 0, d, 2, 0.5f) &&
           !daw_mod_route(r, 0, r, DAW_RACK_MOD(1, DAW_MOD_KIND), 0.5f) &&
           !daw_mod_route(r, DAW_RACK_MODS, d, 0, 0.5f) &&
-          !daw_mod_route(r, 0, r, DAW_RACK_ALL, 0.5f),
+          !daw_mod_route(r, 0, r, DAW_RACK_ALL_FX, 0.5f),
       "refused: outside the rack, a rebuilding parameter, a "
       "modulator's kind, no such modulator, no such parameter");
   DAW_MOD_ROUTE *a = daw_mod_route(r, 0, d, 0, 0.5f);

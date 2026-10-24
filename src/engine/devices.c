@@ -629,14 +629,27 @@ static const char *const RACK_GROUPS[] = {"Macros", "Mod 1", "Mod 2",
 static const DAW_PARAM_INFO RACK_PARAMS[] = {RACK_COMMON, NO_SPLIT(1),
                                              NO_SPLIT(2), NO_SPLIT(3),
                                              NO_SPLIT(4), MODULATORS};
+/* an effect rack's dry / wet and gain after the modulators (v4b:
+ * model.h's DAW_RACK_MIX, DAW_RACK_GAIN), in a group of their own */
+static const char *const EFFECT_RACK_GROUPS[] = {
+    "Macros", "Mod 1", "Mod 2", "Mod 3", "Mod 4",
+    "Mod 5",  "Mod 6", "Mod 7", "Mod 8", "Mix"};
 static const DAW_PARAM_INFO EFFECT_RACK_PARAMS[] = {
-    RACK_COMMON,       SPLIT(1, 120.0f),   SPLIT(2, 2500.0f),
-    SPLIT(3, 6000.0f), SPLIT(4, 12000.0f), MODULATORS,
+    RACK_COMMON,
+    SPLIT(1, 120.0f),
+    SPLIT(2, 2500.0f),
+    SPLIT(3, 6000.0f),
+    SPLIT(4, 12000.0f),
+    MODULATORS,
+    {2000, "dry/wet", "%", 0.0f, 100.0f, 100.0f, DAW_SCALE_LINEAR, NULL,
+     DAW_PARAM_AUTOMATE, 9, "Dry/Wet"},
+    {2001, "gain", "dB", -70.0f, 24.0f, 0.0f, DAW_SCALE_LINEAR, NULL,
+     DAW_PARAM_AUTOMATE, 9, "Gain"},
 };
 _Static_assert(sizeof RACK_PARAMS / sizeof *RACK_PARAMS == DAW_RACK_ALL,
                "a rack's parameters: model.h's layout");
 _Static_assert(sizeof EFFECT_RACK_PARAMS / sizeof *EFFECT_RACK_PARAMS ==
-                   DAW_RACK_ALL,
+                   DAW_RACK_ALL_FX,
                "an effect rack's parameters: model.h's layout");
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
@@ -680,8 +693,8 @@ static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
                                             .role = DAW_ROLE_RACK,
                                             .n_params = N(EFFECT_RACK_PARAMS),
                                             .params = EFFECT_RACK_PARAMS,
-                                            .groups = RACK_GROUPS,
-                                            .n_groups = N(RACK_GROUPS)};
+                                            .groups = EFFECT_RACK_GROUPS,
+                                            .n_groups = N(EFFECT_RACK_GROUPS)};
 
 static const DAW_DEVICE_TYPE MIDI_RACK = {.id = DAW_MIDI_RACK,
                                           .name = "MIDI Effect Rack",

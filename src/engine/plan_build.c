@@ -462,6 +462,32 @@ static uint32_t bands_of(BUILD *b, const DAW_DEVICE *rack, size_t parts) {
   return instantiate(b, &d);
 }
 
+/* an effect rack's dry / wet and gain (v4b): daw.rackmix over what its
+ * chains summed into buf, in (a copy of what came in) its dry input --
+ * aligned with the wet by the latency pass, as a sidechain is */
+static void mix_of(BUILD *b, const DAW_DEVICE *rack, uint32_t buf,
+                   uint32_t in) {
+  float v[RACKMIX_PARAMS];
+  for (uint32_t k = 0; k < RACKMIX_PARAMS; k++) {
+    v[k] = rack->type->n_params >= DAW_RACK_ALL_FX
+               ? rack->params[DAW_RACK_MIX + k]
+               : daw_rackmix_type.params[k].def;
+  }
+  const DAW_DEVICE d = {
+      .id = MIX_ID(rack->id), .type = &daw_rackmix_type, .params = v};
+  const uint32_t inst = instantiate(b, &d);
+  if (b->failed) {
+    return;
+  }
+  INST *m = &b->pl->inst[inst];
+  m->in_buf[1] = in;
+  m->in[1].active = 1;
+  daw_plan_emit(b, (OP){.kind = OP_DEVICE,
+                        .dst = buf,
+                        .inst = inst,
+                        .key = key(K_DEVICE, d.id, 0, 0)});
+}
+
 /* chain i's part of an effect rack's split into cb, from in (a copy of
  * what came in) */
 static void split_in(BUILD *b, const DAW_DEVICE *d, size_t i, size_t parts,
@@ -612,6 +638,9 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
                           .gain = chain_gain(b, d, at, 0, 0,
                                              b->pl->chains[heard + at].on),
                           .key = key(K_CHAIN, d->id, (uint32_t)at, 0)});
+  }
+  if (!instrument && !b->failed) {
+    mix_of(b, d, buf, in);
   }
 }
 

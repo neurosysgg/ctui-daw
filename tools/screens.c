@@ -248,8 +248,8 @@ static const CTUI_HARNESS_STEP split_steps[] = {
 static const CTUI_HARNESS_STEP rackmod_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_UP),
     K(CTUI_HK_ENTER), D,
-    /* "+ Mod": Add an LFO */
-    CLICK(0, 61, 25), D, K("l"), D,
+    /* "+ Mod" (after the rack's Mix): Add an LFO -- before the Mix */
+    CLICK(0, 69, 25), D, K("l"), D,
     /* its view dragged onto Macro 1 */
     K("\x1b[<0;61;25M"), K("\x1b[<32;50;28M"), K("\x1b[<32;38;30M"), D,
     K("\x1b[<0;38;30m"), D,
@@ -259,7 +259,7 @@ static const CTUI_HARNESS_STEP rackmod_steps[] = {
      * points (3), back */
     CLICK(0, 61, 25), D, K("d"), D, K("3"), D, K(CTUI_HK_ESC), D,
     /* the next "+ Mod": an envelope; the rack's menu, its notes from */
-    CLICK(0, 85, 25), D, K("e"), D, CLICK(2, 30, 24), D, K("n"), D,
+    CLICK(0, 93, 25), D, K("e"), D, CLICK(2, 30, 24), D, K("n"), D,
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), D, BYE};
 
 /* d12: a Convolver (the picker's fourth from its end), no response yet;

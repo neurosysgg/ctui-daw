@@ -28,8 +28,9 @@ static int racks_in(const DAW_CHAIN *c, RACK_AT **out, size_t *n, size_t *cap,
       ra->r.type = d->type;
       ra->r.depth = depth;
       ra->d = d;
-      const uint32_t np =
-          d->type->n_params < DAW_RACK_ALL ? d->type->n_params : DAW_RACK_ALL;
+      const uint32_t np = d->type->n_params < DAW_RACK_ALL_FX
+                              ? d->type->n_params
+                              : DAW_RACK_ALL_FX;
       memcpy(ra->r.live, d->params, np * sizeof(float));
       memcpy(ra->r.now, d->params, np * sizeof(float));
     }
@@ -68,7 +69,7 @@ static int target(const DAW_PLAN *pl, uint32_t id, uint32_t param, uint32_t *at,
     return 1;
   }
   RACK *r = daw_plan_find_rack(pl, id);
-  if (r && param < r->type->n_params && param < DAW_RACK_ALL) {
+  if (r && param < r->type->n_params && param < DAW_RACK_ALL_FX) {
     *at = (uint32_t)(r - pl->racks);
     *to_rack = 1;
     *info = &r->type->params[param];
@@ -113,7 +114,7 @@ static int route_cmp(const void *a, const void *b) {
 
 static uint32_t **modt_of(DAW_PLAN *pl, const ROUTE_AT *e, uint32_t *n) {
   if (e->to_rack) {
-    *n = DAW_RACK_ALL;
+    *n = DAW_RACK_ALL_FX;
     return &pl->racks[e->target].modt;
   }
   *n = pl->inst[e->target].type->n_params;
@@ -237,6 +238,11 @@ static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl,
       in->param_cap += MOD_TICKS * (DAW_RACK_BANDS_MAX - 1);
       in->reached = 1;
     }
+    in = daw_plan_find(pl, MIX_ID(pl->racks[k].id));
+    if (in) { /* its dry / wet and gain */
+      in->param_cap += MOD_TICKS * RACKMIX_PARAMS;
+      in->reached = 1;
+    }
   }
   /* room for a lane's move every control period of a block (automate):
    * on its device, or on what its rack's macro maps */
@@ -254,8 +260,9 @@ static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl,
       continue;
     }
     const RACK *r = &pl->racks[to];
-    if (daw_rack_split_param(a->param)) {
-      INST *in = daw_plan_find(pl, BANDS_ID(r->id));
+    if (daw_rack_split_param(a->param) || a->param >= DAW_RACK_ALL) {
+      INST *in = daw_plan_find(
+          pl, daw_rack_split_param(a->param) ? BANDS_ID(r->id) : MIX_ID(r->id));
       if (in) {
         in->param_cap += moves;
       }
@@ -475,6 +482,13 @@ void daw_plan_rack_move(DAW_PLAN *pl, uint32_t rack, uint32_t index, float v,
       INST *in = daw_plan_find(pl, BANDS_ID(r->id));
       if (in) {
         daw_plan_set_at(pl, in, w.index - DAW_RACK_SPLIT(0), w.v, offset);
+      }
+      continue;
+    }
+    if (w.index >= DAW_RACK_ALL) { /* its dry / wet or gain: its mix's */
+      INST *in = daw_plan_find(pl, MIX_ID(r->id));
+      if (in) {
+        daw_plan_set_at(pl, in, w.index - DAW_RACK_MIX, w.v, offset);
       }
       continue;
     }

@@ -115,11 +115,12 @@ convolver's own tilt, inside the feedback's loop (the user's call; its
 curve a guess, FL's render to calibrate it). v4's calls in (ctui-wm's
 notes/vst-replace.md "v4"); v4a built (session 68): Multipass and Snap
 Heap as racks of ours -- all 472 in the corpus; inside, 3656 snap-ins
-ours, 11074 placeholders (Dynamics 5016). Next: v4b, the containers'
-macros and modulations live on our racks (Kilohearts' knob ranges
-guessed; the proxy / master mixes they drive want a parameter a macro
-can reach -- the chains' volumes aren't), then v4c daw.dynamics, v4d the
-other inner modules.
+ours, 11074 placeholders (Dynamics 5016). Effect racks' own dry / wet and
+gain built (v4b's first part, the user's call; daw.rackmix). Next: the
+rest of v4b -- the containers' masters, proxies and lanes' mixes onto
+those knobs, their macros and modulations onto our racks' (Kilohearts'
+knob ranges guessed) --, then v4c daw.dynamics, v4d the other inner
+modules.
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

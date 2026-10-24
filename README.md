@@ -302,6 +302,11 @@ or offline, and a command line:
   Side (each part in both channels, decoded on the way out) or Left /
   Right; the chains past the parts get nothing. A rack's menu adds and
   deletes chains.
+- **Dry / wet and gain** (Kilohearts' containers; ctui-wm's
+  notes/vst-replace.md v4b): an Audio Effect Rack's Mix group -- its
+  chains' sum against what came in (the dry delayed to meet chains with
+  latency) and a gain after, both automatable, a macro's or a
+  modulator's to move; at 100 % and 0 dB the same bits as before.
 - **MIDI learn**: `l`, then a controller -- a CC (a 14-bit pair n / n +
   32 too) or a note (it toggles between min and max) -- onto the
   focused knob, Tab to the next; `Del` forgets it. A learned controller

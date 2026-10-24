@@ -302,6 +302,14 @@ enum { DAW_MOD_OFF, DAW_MOD_LFO, DAW_MOD_RANDOM, DAW_MOD_ENV, DAW_MOD_KINDS_N };
   (DAW_RACK_PARAMS + (uint32_t)(k) * DAW_MOD_FIELDS + (uint32_t)(f))
 /* every rack's parameters */
 #define DAW_RACK_ALL DAW_RACK_MOD(DAW_RACK_MODS, 0)
+/* an effect rack's own dry / wet (% of its chains' sum, the rest what
+ * came in) and output gain (dB) after them (Kilohearts' containers have
+ * both: ctui-wm's notes/vst-replace.md v4b); the other racks haven't
+ * them. Automatable, a macro's or a modulator's to move as the split
+ * points are. */
+#define DAW_RACK_MIX DAW_RACK_ALL
+#define DAW_RACK_GAIN (DAW_RACK_ALL + 1)
+#define DAW_RACK_ALL_FX (DAW_RACK_ALL + 2)
 /* the modulator whose field param is, -1 none */
 static inline int daw_rack_mod_of(uint32_t param) {
   return param >= DAW_RACK_PARAMS && param < DAW_RACK_ALL
@@ -318,7 +326,7 @@ static inline int daw_rack_own(uint32_t param) {
 /* a rack's own parameters its modulators may move: those and its macros
  * (a modulator never loops back through them) */
 static inline int daw_rack_own_mod(uint32_t param) {
-  return param < DAW_RACK_ALL;
+  return param < DAW_RACK_ALL_FX;
 }
 
 /* a modulator's route (d13): its value, times depth, added to the

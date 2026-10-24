@@ -13,6 +13,7 @@
 #include "modulator.h"
 #include "pool.h"
 #include "profile.h"
+#include "rackmix.h"
 #include "sampler_device.h"
 #include "stream.h"
 #include "synth/smooth.h"
@@ -90,6 +91,8 @@ typedef struct {
 #define BANDS_ID(rack) ((rack) | 0x80000000u)
 /* a MIDI Effect Rack's merge (d11b, midifx.h's daw.notes) the same way */
 #define MERGE_ID(rack) ((rack) | 0x40000000u)
+/* an effect rack's dry / wet and gain (v4b, rackmix.h's daw.rackmix) */
+#define MIX_ID(rack) ((rack) | 0x20000000u)
 
 /* Delay compensation (d9b): a delay line in a buffer's way, n frames,
  * its state (where it is, the frames in it) handed from plan to plan as
@@ -305,11 +308,11 @@ typedef struct {
 typedef struct {
   uint32_t id;
   const DAW_DEVICE_TYPE *type;
-  float live[DAW_RACK_ALL];
-  float now[DAW_RACK_ALL];
+  float live[DAW_RACK_ALL_FX];
+  float now[DAW_RACK_ALL_FX];
   uint32_t map0, n_maps;
   uint32_t depth; /* racks around it */
-  uint32_t *modt; /* DAW_RACK_ALL: INST's */
+  uint32_t *modt; /* DAW_RACK_ALL_FX: INST's */
   DAW_MODS *mods; /* NULL: no routes, nothing ticks */
   uint32_t from;  /* borrowed: its index in prev */
   int borrowed, given;

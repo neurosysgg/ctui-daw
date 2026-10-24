@@ -255,13 +255,13 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   /* the groups' names in the bottom border, under their columns; a
    * folded one's upright in its column */
   /* a rack's (d13b): none while its macros are all it has, a modulator's
-   * by its name ("LFO 1") */
+   * by its name ("LFO 1"); an effect rack's Mix (v4b) as it's called */
   const int rack = p->dev->type->role == DAW_ROLE_RACK;
   for (int g = 0; g < p->n_groups && (!rack || p->n_groups > 1); g++) {
     uint32_t k = p->groups[g].group;
     char gname[32];
     const char *gn = k < p->dev->type->n_groups ? p->dev->type->groups[k] : "";
-    if (rack && k >= 1) {
+    if (rack && k >= 1 && k <= DAW_RACK_MODS) {
       gn = daw_ui_rack_mod_name(p->dev, (int)k - 1, gname, sizeof gname);
     }
     if (k < p->dev->type->n_groups && p->groups[g].folded) {

@@ -656,7 +656,7 @@ static int split_knobs(const DAW_UI_LAYOUT *lo, const DAW_DEVICE *rack) {
   int n = 0;
   for (int i = 0; i < lo->n_slots; i++) {
     n += lo->panel[lo->slot[i].panel].dev == rack &&
-         lo->slot[i].param >= DAW_RACK_SPLIT(0);
+         daw_rack_split_param(lo->slot[i].param);
   }
   return n;
 }
@@ -1821,9 +1821,9 @@ static void test_rack_mods(void) {
   daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
   DAW_TEST_ASSERT(view_hit(&lo, DAW_UI_HIT_MOD_ADD, 0) &&
                       mod_knobs(&lo, rack, 0, f) == 0 &&
-                      lo.panel[0].n_groups == 1,
+                      lo.panel[0].n_groups == 2,
                   "no modulator: the cell adding the first, no knobs, the "
-                  "macros the one group");
+                  "macros and the output (dry / wet, gain) the groups");
   DAW_TEST_ASSERT(daw_ui_rack_mod_add(rack, 0, DAW_MOD_LFO) &&
                       !daw_ui_rack_mod_add(rack, 0, DAW_MOD_LFO),
                   "an LFO added (again: nothing to do)");
@@ -1834,7 +1834,7 @@ static void test_rack_mods(void) {
                       f[0] == DAW_MOD_SHAPE && f[1] == DAW_MOD_RATE &&
                       f[2] == DAW_MOD_SYNC && f[3] == DAW_MOD_PHASE &&
                       f[4] == DAW_MOD_UNIPOLAR && f[5] == DAW_MOD_RETRIG &&
-                      lo.panel[0].n_groups == 2,
+                      lo.panel[0].n_groups == 3,
                   "an LFO: its view, shape rate sync phase unipolar retrig "
                   "in a group of its own; the next one's cell after it");
   rack->params[DAW_RACK_MOD(0, DAW_MOD_SYNC)] = 1.0f;

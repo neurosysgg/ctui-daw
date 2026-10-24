@@ -27,7 +27,8 @@ only ever grows otherwise. Taken from ctui-mus's (itself ctui-wm's).
 
 The harnesses: sfz (an SFZ file, its #includes and #defines),
 dawproject (a .dawproject: project.xml and the zip's directory),
-vstpreset (a .vstpreset's chunks), flp (an FL Studio project's events).
+vstpreset (a .vstpreset's chunks), flp (an FL Studio project's events),
+khs (a Kilohearts plugin's state: its zip, state.json, the snap-ins).
 """
 import argparse
 import glob

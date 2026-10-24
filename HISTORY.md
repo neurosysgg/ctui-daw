@@ -4,6 +4,39 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 66 (2026-10-24) [ctui-wm 273]: v2, the Kilohearts reader
+
+ctui-wm's `notes/vst-replace.md` step 1, v2: Kilohearts' plugin states
+read, the ground v3 (their modules as our devices) and v4 (Multipass,
+Snap Heap) build on.
+
+- **Built** (`src/import/khs.c`): the VST3 component state's `u32 1,
+  u32 length`, its zip read from memory (`zip.c`'s `daw_zip_open_mem`:
+  the file's reads and the bytes' one `read_at`), `state.json` through
+  ctui's JSON (`daw_khs_read`, `daw_khs_parse` the text alone). Values
+  as Kilohearts writes them -- strings -- and as JSON's own
+  (`daw_khs_num` / `_bool` / `_str`, a fallback for junk, infinities);
+  the module's on switch (`defaults.enabled`). The module table by the
+  model's `$type` (35: name, effect / container / instrument), the same
+  key a container's snap-ins carry; a container's lanes and snap-ins, a
+  nested one's model through `main` with its `proxy` beside.
+- **FL** (`flp_khs.c`, `flp_devices.c`): a VST3 by "Kilohearts" has its
+  state read first, reported (the module, a container's unknown
+  snap-ins, an unreadable state's reason); still a placeholder keeping
+  its .vstpreset -- `daw_flp_khs` returns 1 once v3 makes one ours.
+- **Measured** (the corpus, a scratch driver over khs.c under ASan):
+  8766 distinct Kilohearts states, 8760 read, no module or snap-in
+  unknown; 6 (one project) an older binary layout, refused with that
+  reason. Inside the containers Dynamics leads (5390 instances), then
+  Gain, Reverser, Delay, Filter (ctui-wm's notes/vst-replace.md "v2:
+  built").
+- **Checked**: tests/khs_test.c (35), tests/flp_test.c 166 (Kilohearts
+  plugins reported, another vendor's same bytes not, the .vstpreset
+  kept); `tools/fuzz.py khs` (a state, or state.json's text alone past
+  the zip's CRC; made seeds and six of the user's), 2 minutes, every
+  corpus replayed; the FL corpus under ASan (`flp_census.py --check`);
+  `make check`.
+
 ## Session 65 (2026-10-24) [ctui-wm 272]: v1, the Utility
 
 ctui-wm's `notes/vst-replace.md` step 1, v1: a gain device first, the

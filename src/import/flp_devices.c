@@ -1,8 +1,9 @@
 /* An FL project's devices: a plugin -- a channel's instrument or a mixer
  * slot's effect -- as a placeholder, a VST3's FL state kept as a
  * .vstpreset (played when it's installed here), a VST2's and FL's own
- * kept as they were; a sampler channel's sample on our sampler (fl1, fl2;
- * ctui-wm's notes/flp.md). */
+ * kept as they were -- a Kilohearts one's state read first (flp_khs.c);
+ * a sampler channel's sample on our sampler (fl1, fl2; ctui-wm's
+ * notes/flp.md). */
 
 #include "flp_internal.h"
 
@@ -91,16 +92,14 @@ static void placeholder(FLP_BUILD *b, DAW_CHAIN *ch, int instrument,
   d->data = pl;
 }
 
-/* a VST3's state (the wrapper's record 53: records again, 3 the
+/* a VST3's state (s: the wrapper's record 53 read as records, 3 the
  * component's, 2 the controller's) as a .vstpreset kept beside */
 static char *vst3_state(FLP_BUILD *b, const char *prefix, const char *name,
-                        const char *cid, const RECORDS *w) {
-  RECORDS s;
-  records(w->rec[53], w->len[53], &s);
-  if (!s.rec[3]) {
+                        const char *cid, const RECORDS *s) {
+  if (!s->rec[3]) {
     return NULL;
   }
-  const size_t comp = s.len[3], cont = s.rec[2] ? s.len[2] : 0;
+  const size_t comp = s->len[3], cont = s->rec[2] ? s->len[2] : 0;
   if (comp > UINT32_MAX || cont > UINT32_MAX) {
     return NULL;
   }
@@ -113,9 +112,9 @@ static char *vst3_state(FLP_BUILD *b, const char *prefix, const char *name,
     blob[k] = (uint8_t)(comp >> (8 * k));
     blob[4 + comp + (size_t)k] = (uint8_t)(cont >> (8 * k));
   }
-  memcpy(blob + 4, s.rec[3], comp);
+  memcpy(blob + 4, s->rec[3], comp);
   if (cont) {
-    memcpy(blob + 8 + comp, s.rec[2], cont);
+    memcpy(blob + 8 + comp, s->rec[2], cont);
   }
   size_t plen;
   void *preset = daw_vstpreset_make(cid, blob, 8 + comp + cont, &plen);
@@ -160,7 +159,14 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
   if (vst3) {
     char cid[33];
     daw_flp_cid(w.rec[52], cid);
-    char *st = w.rec[53] ? vst3_state(b, prefix, name, cid, &w) : NULL;
+    RECORDS s;
+    records(w.rec[53] ? w.rec[53] : (const uint8_t *)"",
+            w.rec[53] ? w.len[53] : 0, &s);
+    if (s.rec[3] && strcasecmp(vendor, "Kilohearts") == 0 &&
+        daw_flp_khs(b, ch, name, s.rec[3], s.len[3])) {
+      return;
+    }
+    char *st = w.rec[53] ? vst3_state(b, prefix, name, cid, &s) : NULL;
     if (w.rec[53] && !st && b->files && b->files->state) {
       daw_flp_report(b->doc,
                      "%s: its state wouldn't keep (it starts from "

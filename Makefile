@@ -161,9 +161,10 @@ $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
 # the importers over ctui's JSON, XML and inflate: presets, the project
-# file, .dawproject (a zip)
+# file, .dawproject (a zip), Kilohearts' states (a zip of JSON)
 JSON_OBJ = $(call obj,src/import/preset.c src/import/devjson.c \
-  src/import/project.c src/import/zip.c $(wildcard src/import/dawproject*.c))
+  src/import/project.c src/import/zip.c $(wildcard src/import/dawproject*.c) \
+  src/import/khs.c src/import/flp_khs.c)
 $(JSON_OBJ): $(BUILD)/obj/src/import/%.o: src/import/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
@@ -231,9 +232,11 @@ $(VST3_SUITES): $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c \
 	  $(RT_WRAP) $(LIBS) -ldl -lxcb
 
 # its zips are made with ctui's deflate (tests/zip_write.h)
-$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test $(BUILD)/test/flp_test: \
+$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test $(BUILD)/test/flp_test \
+  $(BUILD)/test/khs_test: \
   CFLAGS += $(SCREEN_CFLAGS)
-$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test $(BUILD)/test/flp_test: \
+$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test $(BUILD)/test/flp_test \
+  $(BUILD)/test/khs_test: \
   tests/zip_write.h
 
 # ctui as an archive for the suites: the presets' JSON (src/import/

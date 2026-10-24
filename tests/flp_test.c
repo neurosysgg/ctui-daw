@@ -1165,6 +1165,110 @@ static void test_vstpreset(void) {
   free(w.b);
 }
 
+static char *file_bytes(const char *path, size_t *n);
+
+/* a Kilohearts component state: 1, the zip's length, a zip holding
+ * state.json (json); malloc'd, *len long */
+static uint8_t *khs_state(const char *json, size_t *len) {
+  char path[600];
+  snprintf(path, sizeof path, "%s/khs.zip", dir);
+  const MEMBER m = {"state.json", (const unsigned char *)json, strlen(json), 1};
+  size_t z = 0;
+  char *zip = zip_write(path, &m, 1, 0, "") ? file_bytes(path, &z) : NULL;
+  uint8_t *out = zip ? malloc(z + 8) : NULL;
+  if (out) {
+    const uint32_t v[2] = {1, (uint32_t)z};
+    for (int k = 0; k < 8; k++) {
+      out[k] = (uint8_t)(v[k / 4] >> (8 * (k % 4)));
+    }
+    memcpy(out + 8, zip, z);
+    *len = z + 8;
+  }
+  free(zip);
+  return out;
+}
+
+/* channel num, a VST3 by vendor named name, its component state st */
+static void khs_channel(BUF *e, int num, const char *name, const char *vendor,
+                        const void *st, size_t n) {
+  BUF s = {0}, w = {0};
+  ev(e, 64, (uint32_t)num);
+  ev(e, 21, 2);
+  ev_wide(e, 201, "Fruity Wrapper");
+  ev_wide(e, 203, name);
+  put_u(&s, 1, 4);
+  rec(&s, 3, st, n);
+  put_u(&w, 10, 4);
+  static const unsigned char guid[16] = {9, 8, 7, 6, 5, 4, 3, 2,
+                                         1, 2, 3, 4, 5, 6, 7, 8};
+  rec(&w, 54, name, strlen(name));
+  rec(&w, 56, vendor, strlen(vendor));
+  rec(&w, 52, guid, 16);
+  rec(&w, 53, s.b, s.n);
+  ev_data(e, 213, w.b, w.n);
+  free(s.b);
+  free(w.b);
+}
+
+/* Kilohearts' plugins (v2): their states read and reported -- the module,
+ * a Snap Heap's unknown snap-in, a broken state's reason -- still
+ * placeholders with their .vstpreset kept; another vendor's the same
+ * bytes left alone */
+static void test_khs(void) {
+  size_t dn = 0, hn = 0;
+  uint8_t *dsp = khs_state(
+      "{\"model\": {\"$type\": \"disperser\", \"order\": \"14\"}}", &dn);
+  uint8_t *heap = khs_state(
+      "{\"model\": {\"$type\": \"micropass\", \"lanes\": [{\"snapins\": "
+      "{\"snapins\": [{\"state\": {\"model\": {\"$type\": \"nonesuch\"}}},"
+      " {\"state\": {\"main\": {\"model\": {\"$type\": \"multipass\","
+      " \"lanes\": [{\"snapins\": {\"snapins\": [{\"type_id\": "
+      "\"kzzz\"}]}}]}}}}]}}]}}",
+      &hn);
+  if (!dsp || !heap) {
+    DAW_TEST_ASSERT(0, "Kilohearts states made");
+    free(dsp);
+    free(heap);
+    return;
+  }
+  BUF e = {0};
+  static const char ver[] = "24.1.0";
+  ev_data(&e, 199, ver, sizeof ver);
+  khs_channel(&e, 0, "Disperser", "Kilohearts", dsp, dn);
+  khs_channel(&e, 1, "Snap Heap", "Kilohearts", heap, hn);
+  khs_channel(&e, 2, "kHs Limiter", "Kilohearts", "\1\0\0\0\4\0\0\0junk", 12);
+  khs_channel(&e, 3, "Lookalike", "Someone", dsp, dn);
+  size_t n;
+  unsigned char *f = flp_of(&e, &n);
+  char err[256], *report = NULL;
+  kept_len = 0;
+  DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
+  static const char *const want[] = {
+      "Disperser (Kilohearts' Disperser): its state read",
+      "Snap Heap (Kilohearts' Snap Heap): its state read",
+      "Snap Heap (Kilohearts): an unknown snap-in (nonesuch)",
+      "Snap Heap (Kilohearts): an unknown snap-in (unreadable)",
+      "kHs Limiter (Kilohearts): its state unreadable (an older",
+  };
+  for (size_t i = 0; i < sizeof want / sizeof *want; i++) {
+    DAW_TEST_ASSERT(report && strstr(report, want[i]), "reported: %s", want[i]);
+  }
+  DAW_TEST_ASSERT(report && !strstr(report, "Lookalike (Kilohearts"),
+                  "another vendor's plugin: not read as Kilohearts'");
+  const DAW_TRACK *t = p ? track_named(p, "Disperser") : NULL;
+  const DAW_PLUGIN *pl =
+      t && t->chain.n_devices ? t->chain.devices[0]->data : NULL;
+  DAW_TEST_ASSERT(pl && !strcmp(pl->format, "vst3") && pl->state &&
+                      strstr(pl->state, ".vstpreset"),
+                  "still a placeholder, its .vstpreset kept");
+  daw_project_free(p);
+  free(report);
+  free(f);
+  free(e.b);
+  free(dsp);
+  free(heap);
+}
+
 /* an older file: text as bytes, the tempo in two events, 32-byte items */
 static void test_older(void) {
   BUF e = {0};
@@ -1408,6 +1512,7 @@ int main(void) {
   test_automation();
   test_fx();
   test_vstpreset();
+  test_khs();
   test_older();
   test_odd();
   test_import();

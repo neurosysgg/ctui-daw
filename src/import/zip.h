@@ -7,8 +7,9 @@
 /* A zip file read (d3e: a .dawproject is one -- project.xml,
  * metadata.xml, audio/, plugins/): its members from the central
  * directory (zip64 too), each read into memory or extracted to a file,
- * stored or deflated (ctui's inflate), its CRC-32 checked. Nothing
- * written into it, no encryption, no spanning. */
+ * stored or deflated (ctui's inflate), its CRC-32 checked; a file, or
+ * bytes in memory (a Kilohearts plugin's state, v2). Nothing written
+ * into it, no encryption, no spanning. */
 
 typedef struct {
   char *name;      /* as stored ('/' between folders) */
@@ -20,7 +21,8 @@ typedef struct {
 } DAW_ZIP_ENTRY;
 
 typedef struct {
-  int fd;
+  int fd;                   /* -1: in memory */
+  const unsigned char *mem; /* the bytes, size long (NULL: a file) */
   uint64_t size;
   DAW_ZIP_ENTRY *e;
   size_t n;
@@ -28,6 +30,9 @@ typedef struct {
 
 /* path's directory into z; 0 with the reason in err */
 int daw_zip_open(DAW_ZIP *z, const char *path, char *err, size_t errlen);
+/* the same over n bytes at data, which outlive z (not copied) */
+int daw_zip_open_mem(DAW_ZIP *z, const void *data, size_t n, char *err,
+                     size_t errlen);
 void daw_zip_close(DAW_ZIP *z);
 
 /* the member called name, or NULL */

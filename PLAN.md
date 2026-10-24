@@ -101,8 +101,12 @@ layouts; FPC, Slicex, the arp: few).
 
 v1 built (session 65; ctui-wm's notes/vst-replace.md): `daw.utility`,
 Ableton's Utility; FL's Balance / Stereo Enhancer as one, an automated
-slot's on / mix through two of them. Next: v2, the Kilohearts reader
-(the zip's state.json, a module table), then v3's direct ones.
+slot's on / mix through two of them. v2 built (session 66): the
+Kilohearts reader (`src/import/khs.c`: the zip in memory, state.json,
+the modules by their model's type, a container's snap-ins); FL's
+Kilohearts plugins read and reported, still placeholders. Next: v3, the
+direct ones onto our devices (Disperser, Limiter, Distortion,
+Convolver; mda Overdrive).
 
 ## State, quality (session 59 = ctui-wm 268)
 

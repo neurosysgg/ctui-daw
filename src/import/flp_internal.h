@@ -295,6 +295,12 @@ int daw_flp_fx(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
 int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
                      FLP_FXPARAM *out);
 
+/* flp_khs.c: a Kilohearts plugin's VST3 component state (p, n bytes)
+ * read and reported: 1 made into ours at the end of ch, 0 not (left to a
+ * placeholder; v2 makes none) */
+int daw_flp_khs(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
+                size_t n);
+
 /* flp_auto.c: the tempo's automation as changes by tick (malloc'd, n of
  * them; NULL none or out of memory -- doc->failed says); the automation
  * clips and patterns' values onto the tracks' lanes, the tracks made */

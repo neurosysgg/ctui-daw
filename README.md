@@ -220,7 +220,11 @@ or offline, and a command line:
   reverb and the delay wholly wet in a rack at FL's separate dry and wet
   levels, Compressor, Soft Clipper (the saturator), Balance and Stereo
   Enhancer (a Utility: its gain and balance); their automation by FL's
-  index onto ours. The samples found by their file
+  index onto ours. Kilohearts' plugins (ctui-wm's notes/vst-replace.md
+  v2, `khs.c`): their state's zip and state.json read -- the module by
+  its model's type, a Multipass' / Snap Heap's lanes and snap-ins, nested
+  ones through -- and reported; still placeholders until v3 maps them.
+  The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
   EQ and stereo separation, muted playlist clips, the other arrangements, slides and per-note pan / fine pitch /
@@ -890,13 +894,16 @@ src/import/   files in and out: project.c (the project folder),
               whole), dawproject_tracks.c (devices, tracks),
               dawproject_clips.c (clips), dawproject_internal.h,
               dawproject_file.c (its zip's files),
-              zip.c (a zip read: zip64, stored / deflated); flp.c (an
+              zip.c (a zip read, a file's or in memory: zip64,
+              stored / deflated); flp.c (an
               FL Studio project's events into a document), flp_build.c
               (the document into a project: time, the playlist),
               flp_mixer.c (the tracks: channels, inserts as groups /
               returns), flp_devices.c (plugins, the sampler),
               flp_auto.c (automation onto lanes, the tempo's),
-              flp_fx.c (FL's own effects as ours),
+              flp_fx.c (FL's own effects as ours), flp_khs.c
+              (Kilohearts' plugins), khs.c (their states: the zip,
+              state.json, the modules, a container's snap-ins),
               flp_file.c (its zip's or folder's files), flp_internal.h
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis
@@ -967,8 +974,8 @@ tools/        genproj.c (made-up real-sized projects), dawbench.c (a
               lsan.supp, run_tests.sh (the suites side by side),
               lint.py + lint-baseline.txt (make lint), coverage.py,
               fuzz.py + fuzz/ (libFuzzer on the SFZ parser, the
-              .dawproject and FL Studio imports and the .vstpreset
-              reader; seeds/), flp_census.py (what FL projects hold)
+              .dawproject and FL Studio imports, the .vstpreset
+              reader and Kilohearts' states; seeds/), flp_census.py (what FL projects hold)
 vendor/       ctui, c-µdsp, vst3_c_api (Steinberg's, v3.8.1: BSD-3
               style) (submodules); minimp3 (CC0, via ctui-mus)
 ```

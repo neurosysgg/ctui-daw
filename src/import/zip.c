@@ -205,10 +205,18 @@ fail:
   return 0;
 }
 
-static int read_at(int fd, void *buf, size_t n, uint64_t at) {
+/* n bytes at offset at, from the file or the bytes in memory */
+static int read_at(const DAW_ZIP *z, void *buf, size_t n, uint64_t at) {
+  if (z->mem) {
+    if (at > z->size || n > z->size - at) {
+      return 0;
+    }
+    memcpy(buf, z->mem + at, n);
+    return 1;
+  }
   unsigned char *p = buf;
   while (n) {
-    ssize_t r = pread(fd, p, n, (off_t)at);
+    ssize_t r = pread(z->fd, p, n, (off_t)at);
     if (r < 0 && errno == EINTR) {
       continue;
     }
@@ -220,6 +228,39 @@ static int read_at(int fd, void *buf, size_t n, uint64_t at) {
     at += (uint64_t)r;
   }
   return 1;
+}
+
+/* z's directory read from its end (z->size bytes); 0 with err, z closed */
+static int directory(DAW_ZIP *z, char *err, size_t errlen) {
+  /* the tail: the end record and its comment, and room for zip64's
+   * record (56) and locator (20) before it */
+  size_t tail_len = z->size < TAIL_MAX + 76 ? (size_t)z->size : TAIL_MAX + 76;
+  uint64_t tail_at = z->size - tail_len, cd_at, cd_len;
+  unsigned char *tail = malloc(tail_len ? tail_len : 1), *cd = NULL;
+  int ok =
+      tail && read_at(z, tail, tail_len, tail_at) &&
+      daw_zip_locate(tail, tail_len, tail_at, &cd_at, &cd_len, err, errlen);
+  if (!tail) {
+    snprintf(err, errlen, "out of memory");
+  }
+  if (ok && (cd_len > CD_MAX || cd_at > z->size || cd_len > z->size - cd_at)) {
+    snprintf(err, errlen, "a zip directory out of place");
+    ok = 0;
+  }
+  if (ok) {
+    cd = malloc(cd_len ? (size_t)cd_len : 1);
+    ok = cd && read_at(z, cd, (size_t)cd_len, cd_at) &&
+         daw_zip_directory(z, cd, (size_t)cd_len, err, errlen);
+    if (!cd) {
+      snprintf(err, errlen, "out of memory");
+    }
+  }
+  free(tail);
+  free(cd);
+  if (!ok) {
+    daw_zip_close(z);
+  }
+  return ok;
 }
 
 int daw_zip_open(DAW_ZIP *z, const char *path, char *err, size_t errlen) {
@@ -235,35 +276,16 @@ int daw_zip_open(DAW_ZIP *z, const char *path, char *err, size_t errlen) {
     return 0;
   }
   z->size = (uint64_t)st.st_size;
-  /* the tail: the end record and its comment, and room for zip64's
-   * record (56) and locator (20) before it */
-  size_t tail_len = z->size < TAIL_MAX + 76 ? (size_t)z->size : TAIL_MAX + 76;
-  uint64_t tail_at = z->size - tail_len, cd_at, cd_len;
-  unsigned char *tail = malloc(tail_len ? tail_len : 1), *cd = NULL;
-  int ok =
-      tail && read_at(z->fd, tail, tail_len, tail_at) &&
-      daw_zip_locate(tail, tail_len, tail_at, &cd_at, &cd_len, err, errlen);
-  if (!tail) {
-    snprintf(err, errlen, "out of memory");
-  }
-  if (ok && (cd_len > CD_MAX || cd_at > z->size || cd_len > z->size - cd_at)) {
-    snprintf(err, errlen, "a zip directory out of place");
-    ok = 0;
-  }
-  if (ok) {
-    cd = malloc(cd_len ? (size_t)cd_len : 1);
-    ok = cd && read_at(z->fd, cd, (size_t)cd_len, cd_at) &&
-         daw_zip_directory(z, cd, (size_t)cd_len, err, errlen);
-    if (!cd) {
-      snprintf(err, errlen, "out of memory");
-    }
-  }
-  free(tail);
-  free(cd);
-  if (!ok) {
-    daw_zip_close(z);
-  }
-  return ok;
+  return directory(z, err, errlen);
+}
+
+int daw_zip_open_mem(DAW_ZIP *z, const void *data, size_t n, char *err,
+                     size_t errlen) {
+  memset(z, 0, sizeof *z);
+  z->fd = -1;
+  z->mem = data;
+  z->size = n;
+  return directory(z, err, errlen);
 }
 
 void daw_zip_close(DAW_ZIP *z) {
@@ -294,7 +316,7 @@ static int data_at(const DAW_ZIP *z, const DAW_ZIP_ENTRY *e, uint64_t *at,
                    char *err, size_t errlen) {
   unsigned char h[30];
   if (e->local > z->size || z->size - e->local < 30 ||
-      !read_at(z->fd, h, 30, e->local) || le32(h) != LOC_SIG) {
+      !read_at(z, h, 30, e->local) || le32(h) != LOC_SIG) {
     snprintf(err, errlen, "%s: a broken local header", e->name);
     return 0;
   }
@@ -327,15 +349,15 @@ static int member(const DAW_ZIP *z, const DAW_ZIP_ENTRY *e, unsigned char *out,
     return 0;
   }
   if (e->method == 0) {
-    if (!read_at(z->fd, out, (size_t)e->usize, at)) {
+    if (!read_at(z, out, (size_t)e->usize, at)) {
       snprintf(err, errlen, "%s: a short read", e->name);
       return 0;
     }
   } else {
     unsigned char *in = malloc(e->csize ? (size_t)e->csize : 1);
     const char *why =
-        !in                                         ? "out of memory"
-        : !read_at(z->fd, in, (size_t)e->csize, at) ? "a short read"
+        !in                                     ? "out of memory"
+        : !read_at(z, in, (size_t)e->csize, at) ? "a short read"
         : ctui_inflate_raw(in, (size_t)e->csize, out, (size_t)e->usize) != 0
             ? "a broken deflate stream"
             : NULL;
@@ -403,8 +425,10 @@ int daw_zip_extract(const DAW_ZIP *z, const DAW_ZIP_ENTRY *e, const char *path,
     for (uint64_t done = 0; ok && done < e->usize;) {
       size_t k =
           e->usize - done < COPY_CHUNK ? (size_t)(e->usize - done) : COPY_CHUNK;
-      ok = read_at(z->fd, buf, k, at + done) && fwrite(buf, 1, k, f) == k;
-      crc = daw_crc32(crc, buf, k);
+      ok = read_at(z, buf, k, at + done) && fwrite(buf, 1, k, f) == k;
+      if (ok) {
+        crc = daw_crc32(crc, buf, k);
+      }
       done += k;
     }
     free(buf);

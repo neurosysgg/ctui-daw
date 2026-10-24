@@ -15,9 +15,10 @@
 #include "fx/gain.h"
 #include "midifx.h"
 #include "modulator.h"
+#include "pool.h"
 #include "profile.h"
-#include "synth/smooth.h"
 #include "stream.h"
+#include "synth/smooth.h"
 
 typedef enum {
   OP_CLEAR,  /* dst = 0 */
@@ -61,6 +62,13 @@ typedef struct {
   uint32_t delay;
   uint8_t split, part; /* OP_SPLIT's: DAW_RACK_SPLIT_MODE, the chain's */
 } OP;
+
+/* what an op writes besides its buffers, per thread (p2): two gliding
+ * gains' product, a delayed stem's frames, the devices' unrouted
+ * outputs (NULL: none needed) */
+typedef struct {
+  float *ramp2, *stem_buf, *discard;
+} SCRATCH;
 
 /* an effect rack's band split's instance (bands.h): its id the rack's
  * with the top bit set, so the same rack finds it again plan to plan,
@@ -362,6 +370,30 @@ struct DAW_PLAN {
   /* what op i waits for on other threads (ctui-wm's notes/daw-threads.md
    * p0): deps[dep_at[i] .. dep_at[i + 1]], ops before it */
   uint32_t *dep_at, *deps;
+  /* an OP_MIX's source's last writer (1 + it), when only its source makes
+   * it wait for that op: a silent mix needn't (p2) */
+  uint32_t *mix_src;
+  /* the ops as tasks (p2: a run of ops, each waiting only for the one
+   * before, the only one waiting for that): task t's ops task_ops
+   * [task_at[t] .. task_at[t + 1]], its waits, who waits for it
+   * (touts[tout_at[t] ..]), and when an edge needn't be waited: the
+   * mix (1 + its op) whose silence frees it, 0 never; its priority, the
+   * longest path from it (a device 8, another op 1) */
+  uint32_t n_tasks;
+  uint32_t *task_at, *task_ops, *tdeps, *tout_at, *touts, *drop_op, *tprio;
+  /* a pool's run of a process (daw_plan_pool): each task's waits left,
+   * the ready ones' queue (gen << 32 | task), the edges this process
+   * frees, the threads' scratch */
+  DAW_POOL *pool;
+  _Atomic uint32_t *left;
+  _Atomic uint64_t *slots;
+  uint8_t *freed;
+  _Atomic uint32_t head, tail, done;
+  uint32_t gen;
+  SCRATCH *scratch;
+  unsigned n_scratch;
+  uint32_t run_frames;
+  const DAW_TRANSPORT *run_tr;
   INST *inst;
   size_t n_inst, cap_inst;
   TARGET *targets; /* by track */
@@ -2357,6 +2389,225 @@ static void deps_op(DEPS *d, uint32_t i, const USES *u) {
   }
 }
 
+/* a pool's run state (p2): each task's waits left, the queue, the edges
+ * freed, the threads' scratch -- thread 0's the plan's own */
+static void scratch_free(DAW_PLAN *pl) {
+  for (unsigned k = 1; k < pl->n_scratch; k++) {
+    free(pl->scratch[k].ramp2);
+    free(pl->scratch[k].stem_buf);
+    free(pl->scratch[k].discard);
+  }
+  free(pl->scratch);
+  pl->scratch = NULL;
+  pl->n_scratch = 0;
+}
+
+static int pool_state(DAW_PLAN *pl) {
+  const size_t nt = pl->n_tasks ? pl->n_tasks : 1;
+  const size_t ne = pl->tout_at[pl->n_tasks] + 1;
+  free(pl->left);
+  free(pl->slots);
+  free(pl->freed);
+  pl->left = malloc(nt * sizeof(*pl->left));
+  pl->slots = calloc(nt, sizeof(*pl->slots));
+  pl->freed = calloc(ne, 1);
+  if (!pl->left || !pl->slots || !pl->freed) {
+    return 0;
+  }
+  const unsigned threads = daw_pool_threads(pl->pool);
+  if (pl->n_scratch == threads) {
+    return 1;
+  }
+  scratch_free(pl);
+  pl->scratch = calloc(threads, sizeof(SCRATCH));
+  if (!pl->scratch) {
+    return 0;
+  }
+  pl->n_scratch = threads;
+  const size_t block = (size_t)DAW_MAX_BLOCK * 2 * sizeof(float);
+  pl->scratch[0] =
+      (SCRATCH){pl->ramp2, pl->stem_buf,
+                pl->discard == BUF_NONE
+                    ? NULL
+                    : pl->bufs + (size_t)pl->discard * DAW_MAX_BLOCK * 2};
+  for (unsigned k = 1; k < threads; k++) {
+    SCRATCH *sc = &pl->scratch[k];
+    sc->ramp2 = malloc(block);
+    sc->stem_buf = malloc(block);
+    sc->discard = pl->discard == BUF_NONE ? NULL : malloc(block);
+    if (!sc->ramp2 || !sc->stem_buf ||
+        (pl->discard != BUF_NONE && !sc->discard)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+int daw_plan_pool(DAW_PLAN *pl, DAW_POOL *pool) {
+#ifdef DAW_PROFILE
+  /* the clock's counters are one thread's: profiled, the ops in order */
+  (void)pl;
+  (void)pool;
+  return 1;
+#else
+  if (!pool || daw_pool_threads(pool) < 2) {
+    pl->pool = NULL;
+    return 1;
+  }
+  pl->pool = pool;
+  if (!pool_state(pl)) {
+    pl->pool = NULL;
+    return 0;
+  }
+  return 1;
+#endif
+}
+
+/* the ops as tasks (p2; the plan's comment on task_at): made with the
+ * dependencies, again after a shuffle. Task ids follow their first ops,
+ * so a task waits only for lower ones. */
+static void tasks_free(DAW_PLAN *pl) {
+  free(pl->task_at);
+  free(pl->task_ops);
+  free(pl->tdeps);
+  free(pl->tout_at);
+  free(pl->touts);
+  free(pl->drop_op);
+  free(pl->tprio);
+  free(pl->left);
+  free(pl->slots);
+  free(pl->freed);
+  pl->task_at = pl->task_ops = pl->tdeps = pl->tout_at = pl->touts =
+      pl->drop_op = pl->tprio = NULL;
+  pl->left = NULL;
+  pl->slots = NULL;
+  pl->freed = NULL;
+  pl->n_tasks = 0;
+}
+
+static int tasks(DAW_PLAN *pl) {
+  tasks_free(pl);
+  const size_t n = pl->n_ops, n1 = n ? n : 1;
+  uint32_t *n_out = calloc(n1, sizeof(uint32_t));
+  uint32_t *task_of = malloc(n1 * sizeof(uint32_t));
+  uint32_t *first = malloc(n1 * sizeof(uint32_t));
+  int ok = n_out && task_of && first;
+  for (size_t i = 0; ok && i < n; i++) {
+    for (uint32_t k = pl->dep_at[i]; k < pl->dep_at[i + 1]; k++) {
+      n_out[pl->deps[k]]++;
+    }
+  }
+  uint32_t nt = 0;
+  for (size_t i = 0; ok && i < n; i++) {
+    const uint32_t nd = pl->dep_at[i + 1] - pl->dep_at[i];
+    const uint32_t d = nd == 1 ? pl->deps[pl->dep_at[i]] : 0;
+    if (nd == 1 && n_out[d] == 1) {
+      task_of[i] = task_of[d];
+    } else {
+      first[nt] = (uint32_t)i;
+      task_of[i] = nt++;
+    }
+  }
+  /* each task's ops in order; its waits (its first op's, by task),
+   * then who waits for it */
+  pl->n_tasks = nt;
+  const size_t nt1 = nt ? nt : 1;
+  pl->task_at = calloc(nt1 + 1, sizeof(uint32_t));
+  pl->task_ops = malloc(n1 * sizeof(uint32_t));
+  pl->tdeps = calloc(nt1, sizeof(uint32_t));
+  pl->tout_at = calloc(nt1 + 1, sizeof(uint32_t));
+  pl->tprio = calloc(nt1, sizeof(uint32_t));
+  uint32_t *fill = calloc(nt1 + 1, sizeof(uint32_t));
+  uint32_t *from = malloc((pl->dep_at[n] + 1) * sizeof(uint32_t));
+  ok = ok && pl->task_at && pl->task_ops && pl->tdeps && pl->tout_at &&
+       pl->tprio && fill && from;
+  for (size_t i = 0; ok && i < n; i++) {
+    pl->task_at[task_of[i] + 1]++;
+  }
+  for (uint32_t t = 0; ok && t < nt; t++) {
+    pl->task_at[t + 1] += pl->task_at[t];
+  }
+  for (size_t i = 0; ok && i < n; i++) {
+    const uint32_t t = task_of[i];
+    pl->task_ops[pl->task_at[t] + fill[t]++] = (uint32_t)i;
+  }
+  /* the edges: from[] the waited task of each of a task's waits */
+  size_t n_e = 0;
+  uint32_t *e_at = calloc(nt1 + 1, sizeof(uint32_t));
+  ok = ok && e_at;
+  for (uint32_t t = 0; ok && t < nt; t++) {
+    e_at[t] = (uint32_t)n_e;
+    const uint32_t i = first[t];
+    for (uint32_t k = pl->dep_at[i]; k < pl->dep_at[i + 1]; k++) {
+      const uint32_t f = task_of[pl->deps[k]];
+      int seen = 0;
+      for (size_t q = e_at[t]; q < n_e; q++) {
+        seen |= from[q] == f;
+      }
+      if (!seen) {
+        from[n_e++] = f;
+        pl->tout_at[f + 1]++;
+      }
+    }
+    pl->tdeps[t] = (uint32_t)(n_e - e_at[t]);
+  }
+  if (ok) {
+    e_at[nt] = (uint32_t)n_e;
+  }
+  pl->touts = malloc((n_e + 1) * sizeof(uint32_t));
+  pl->drop_op = calloc(n_e + 1, sizeof(uint32_t));
+  ok = ok && pl->touts && pl->drop_op;
+  for (uint32_t t = 0; ok && t < nt; t++) {
+    pl->tout_at[t + 1] += pl->tout_at[t];
+    fill[t] = 0;
+  }
+  for (uint32_t t = 0; ok && t < nt; t++) {
+    /* a mix starting t, waiting for f only through its source: the edge
+     * f -> t freed while it's silent -- unless another of its waits is
+     * in f too */
+    const uint32_t i = first[t];
+    const uint32_t ms = pl->mix_src[i];
+    uint32_t mf = UINT32_MAX;
+    if (ms) {
+      mf = task_of[ms - 1];
+      for (uint32_t k = pl->dep_at[i]; k < pl->dep_at[i + 1]; k++) {
+        if (pl->deps[k] != ms - 1 && task_of[pl->deps[k]] == mf) {
+          mf = UINT32_MAX;
+        }
+      }
+    }
+    for (uint32_t q = e_at[t]; q < e_at[t + 1]; q++) {
+      const uint32_t f = from[q];
+      const uint32_t e = pl->tout_at[f] + fill[f]++;
+      pl->touts[e] = t;
+      pl->drop_op[e] = f == mf ? i + 1 : 0;
+    }
+  }
+  /* the priorities, from the last task back */
+  for (uint32_t t = nt; ok && t-- > 0;) {
+    uint32_t w = 0, m = 0;
+    for (uint32_t k = pl->task_at[t]; k < pl->task_at[t + 1]; k++) {
+      w += pl->ops[pl->task_ops[k]].kind == OP_DEVICE ? 8 : 1;
+    }
+    for (uint32_t e = pl->tout_at[t]; e < pl->tout_at[t + 1]; e++) {
+      m = pl->tprio[pl->touts[e]] > m ? pl->tprio[pl->touts[e]] : m;
+    }
+    pl->tprio[t] = w + m;
+  }
+  free(e_at);
+  free(fill);
+  free(from);
+  free(first);
+  free(task_of);
+  free(n_out);
+  if (!ok) {
+    tasks_free(pl);
+    return 0;
+  }
+  /* a pool's run state follows the tasks (a shuffle makes them again) */
+  return !pl->pool || pool_state(pl);
+}
+
 static int deps(DAW_PLAN *pl) {
   uint32_t stems = 0;
   for (size_t i = 0; i < pl->n_ops; i++) {
@@ -2374,9 +2625,11 @@ static int deps(DAW_PLAN *pl) {
   d.readers = malloc(things * sizeof(uint32_t));
   free(pl->dep_at);
   free(pl->deps);
+  free(pl->mix_src);
   pl->deps = NULL;
   pl->dep_at = malloc((pl->n_ops + 1) * sizeof(uint32_t));
-  if (!d.last || !d.readers || !pl->dep_at) {
+  pl->mix_src = calloc(pl->n_ops ? pl->n_ops : 1, sizeof(uint32_t));
+  if (!d.last || !d.readers || !pl->dep_at || !pl->mix_src) {
     free(d.last);
     free(d.readers);
     return 0;
@@ -2386,7 +2639,19 @@ static int deps(DAW_PLAN *pl) {
   for (size_t i = 0; i < pl->n_ops && !d.failed; i++) {
     USES u;
     pl->dep_at[i] = (uint32_t)d.n_deps;
-    uses_of(pl, &d, &pl->ops[i], &u);
+    const OP *op = &pl->ops[i];
+    uses_of(pl, &d, op, &u);
+    const uint32_t src = buf_thing(pl, &d, op->src);
+    const uint32_t dst = buf_thing(pl, &d, op->dst);
+    if (op->kind == OP_MIX && src < d.n && dst < d.n &&
+        d.last[src] != UINT32_MAX && d.last[src] != d.last[dst]) {
+      /* the source's writer, unless it's waited for as the dst's too */
+      int also = 0;
+      for (uint32_t r = d.readers[dst]; r != UINT32_MAX; r = d.rd[r].next) {
+        also |= d.rd[r].op == d.last[src];
+      }
+      pl->mix_src[i] = also ? 0 : d.last[src] + 1;
+    }
     deps_op(&d, (uint32_t)i, &u);
   }
   pl->dep_at[pl->n_ops] = (uint32_t)d.n_deps;
@@ -2394,6 +2659,9 @@ static int deps(DAW_PLAN *pl) {
   free(d.last);
   free(d.readers);
   free(d.rd);
+  if (d.failed || !tasks(pl)) {
+    return 0;
+  }
 #ifdef DAW_PROFILE
   free(pl->prof_op);
   pl->prof_op = calloc(pl->n_ops ? pl->n_ops : 1, sizeof(uint64_t));
@@ -2573,6 +2841,9 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->ops);
   free(pl->dep_at);
   free(pl->deps);
+  free(pl->mix_src);
+  tasks_free(pl);
+  scratch_free(pl);
 #ifdef DAW_PROFILE
   free(pl->prof_op);
 #endif
@@ -3302,7 +3573,7 @@ static float gain_at(const GAIN *g, int right, uint32_t k) {
 
 /* the gains an op takes frame by frame while one of its own glides (two:
  * their products, in ramp2), else NULL */
-static const float *op_ramp(DAW_PLAN *pl, const GAIN *g, const GAIN *g2,
+static const float *op_ramp(const SCRATCH *sc, const GAIN *g, const GAIN *g2,
                             uint32_t frames) {
   if (!(g && g->moving) && !(g2 && g2->moving)) {
     return NULL;
@@ -3312,11 +3583,11 @@ static const float *op_ramp(DAW_PLAN *pl, const GAIN *g, const GAIN *g2,
   }
   for (int ch = 0; ch < 2; ch++) {
     for (uint32_t k = 0; k < frames; k++) {
-      pl->ramp2[ch * DAW_MAX_BLOCK + k] =
+      sc->ramp2[ch * DAW_MAX_BLOCK + k] =
           gain_at(g, ch, k) * gain_at(g2, ch, k);
     }
   }
-  return pl->ramp2;
+  return sc->ramp2;
 }
 
 /* dst (+)= src through gains frame by frame (ramp: left, then right at
@@ -3492,8 +3763,9 @@ static void maybe_sleep(const DAW_PLAN *pl, INST *in, float peak,
 /* an instance's process over io, its buses' buffers put in; one that
  * may sleep (daw_plan_sleep: an effect on its chain's path, not a band
  * split's, whose bands are its state) skipped while asleep */
-static void run(DAW_PLAN *pl, INST *in, float *io, uint32_t frames,
-                const DAW_TRANSPORT *transport, int may_sleep) {
+static void run(DAW_PLAN *pl, const SCRATCH *sc, INST *in, float *io,
+                uint32_t frames, const DAW_TRANSPORT *transport,
+                int may_sleep) {
   const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
   for (uint32_t k = 0; k < in->n_in; k++) {
     const uint32_t b = in->in_buf[k];
@@ -3510,7 +3782,7 @@ static void run(DAW_PLAN *pl, INST *in, float *io, uint32_t frames,
     return;
   }
   for (uint32_t k = 0; k < in->n_out; k++) {
-    in->out[k].data = k == 0 ? io : pl->bufs + pl->discard * stride;
+    in->out[k].data = k == 0 ? io : sc->discard;
   }
   const DAW_PROCESS pr = {io,         frames,       in->notes, in->n_notes,
                           in->params, in->n_params, transport, in->in,
@@ -3542,14 +3814,15 @@ static void run(DAW_PLAN *pl, INST *in, float *io, uint32_t frames,
 /* an effect rack's chain's part of its input (d10d): a band (the split
  * run once, at the first), the mid or the side in both channels, the
  * left or the right in both */
-static void split(DAW_PLAN *pl, const OP *op, float *dst, const float *src,
-                  uint32_t frames, const DAW_TRANSPORT *transport) {
+static void split(DAW_PLAN *pl, const SCRATCH *sc, const OP *op, float *dst,
+                  const float *src, uint32_t frames,
+                  const DAW_TRANSPORT *transport) {
   const size_t n = (size_t)frames * 2;
   switch (op->split) {
   case DAW_RACK_BANDS: {
     INST *in = &pl->inst[op->inst];
     if (op->part == 0) { /* daw.bands reads io, leaving it */
-      run(pl, in, (float *)src, frames, transport, 0);
+      run(pl, sc, in, (float *)src, frames, transport, 0);
     }
     memcpy(dst, daw_bands_out(in->st, op->part), n * sizeof(float));
     break;
@@ -3600,6 +3873,237 @@ int daw_plan_profile_inst(const DAW_PLAN *pl, size_t i, DAW_PROF_COUNT *c) {
 #endif
 }
 
+/* op i, on the thread whose scratch sc is */
+static void op_run(DAW_PLAN *pl, const SCRATCH *sc, size_t i, uint32_t frames,
+                   const DAW_TRANSPORT *transport) {
+  const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
+  const size_t n = (size_t)frames * 2;
+  const OP *op = &pl->ops[i];
+#ifdef DAW_PROFILE
+  const uint64_t op_t0 = daw_prof_now();
+  pl->prof_inner = 0;
+#endif
+  float *dst = pl->bufs + op->dst * stride;
+  const float *src = pl->bufs + op->src * stride;
+  const GAIN *g = op->gain ? &pl->gains[op->gain - 1] : NULL;
+  const GAIN *g2 = op->gain2 ? &pl->gains[op->gain2 - 1] : NULL;
+  /* a fader's gains as they are now (gliding: where this process ends;
+   * the send's too) */
+  float gl = g ? g->l.value : op->gl, gr = g ? g->r.value : op->gr;
+  if (g2) {
+    gl *= g2->l.value;
+    gr *= g2->r.value;
+  }
+  const float *ramp =
+      op->kind == OP_MIX || op->kind == OP_SCALE || op->kind == OP_STEM
+          ? op_ramp(sc, g, g2, frames)
+          : NULL;
+  switch (op->kind) {
+  case OP_CLEAR:
+    memset(dst, 0, n * sizeof(float));
+    break;
+  case OP_COPY:
+    memcpy(dst, src, n * sizeof(float));
+    break;
+  case OP_DEVICE:
+    run(pl, sc, &pl->inst[op->inst], dst, frames, transport, 1);
+    break;
+  case OP_SPLIT:
+    split(pl, sc, op, dst, src, frames, transport);
+    break;
+  case OP_MIX:
+    if (!ramp && gl == 0.0f && gr == 0.0f) {
+      /* a send off, a track not heard (d9a): nothing to add -- mix_silent
+       * says the same before the ops (p2) */
+      break;
+    }
+    if (ramp) {
+      ramp_gains(dst, src, frames, ramp, 1);
+    } else if (gl == gr) {
+      udsp_mix_add(dst, src, n, gl);
+    } else {
+      for (size_t k = 0; k < n; k += 2) {
+        dst[k] += src[k] * gl;
+        dst[k + 1] += src[k + 1] * gr;
+      }
+    }
+    break;
+  case OP_SCALE:
+    if (ramp) {
+      ramp_gains(dst, dst, frames, ramp, 0);
+    } else {
+      udsp_gain_stereo(dst, frames, gl, gr);
+    }
+    break;
+  case OP_METER:
+    meter(pl->meters + (size_t)op->inst * DAW_METER_VALUES, src, n, gl, gr);
+    break;
+  case OP_STEM: {
+    /* what the track gives its group or the master, into its stem --
+     * delayed to the master's latency (d9b), its delay run whether a
+     * stem's wanted or not */
+    float *to = op->inst < pl->n_stems ? pl->stems[op->inst] : NULL;
+    if (op->delay) {
+      memcpy(sc->stem_buf, src, n * sizeof(float));
+      delay_run(&pl->delays[op->delay - 1], sc->stem_buf, frames);
+      src = sc->stem_buf;
+    }
+    if (to && pl->stems_raw) { /* a freeze's: what its devices gave */
+      for (size_t k = 0; k < n; k++) {
+        to[k] += src[k];
+      }
+      break;
+    }
+    if (!to || (!ramp && gl == 0.0f && gr == 0.0f)) {
+      break;
+    }
+    if (ramp) {
+      ramp_gains(to, src, frames, ramp, 1);
+    } else {
+      for (size_t k = 0; k < n; k += 2) {
+        to[k] += src[k] * gl;
+        to[k + 1] += src[k + 1] * gr;
+      }
+    }
+    break;
+  }
+  case OP_DELAY:
+    delay_run(&pl->delays[op->inst], dst, frames);
+    break;
+  case OP_AUDIO: {
+    /* the clips go on underneath a monitored input (their streaming
+     * kept up, ready when it stops being heard) */
+    const AUDIO *a = &pl->audio[op->inst];
+    daw_clips_process(a->st, a->regions, a->n, dst, frames, transport);
+    audio_input(pl, a, dst, frames, transport);
+    break;
+  }
+  }
+#ifdef DAW_PROFILE
+  const uint64_t op_t1 = daw_prof_now();
+  pl->prof_op[i] = op_t1 - op_t0;
+  if (op->kind != OP_DEVICE) {
+    DAW_PROF_COUNT *c = &pl->prof[PROF_OF[op->kind]];
+    c->ns += op_t1 - op_t0 - pl->prof_inner;
+    c->calls++;
+  }
+#endif
+}
+
+/* an OP_MIX adding nothing this process: its gains at 0, none gliding
+ * (op_run's own test, made before the ops: what it's freed of waiting
+ * for its source by) */
+static int mix_silent(const DAW_PLAN *pl, const OP *op) {
+  const GAIN *g = op->gain ? &pl->gains[op->gain - 1] : NULL;
+  const GAIN *g2 = op->gain2 ? &pl->gains[op->gain2 - 1] : NULL;
+  if ((g && g->moving) || (g2 && g2->moving)) {
+    return 0;
+  }
+  float gl = g ? g->l.value : op->gl, gr = g ? g->r.value : op->gr;
+  if (g2) {
+    gl *= g2->l.value;
+    gr *= g2->r.value;
+  }
+  return gl == 0.0f && gr == 0.0f;
+}
+
+/* --- the ops on a pool's threads (p2) ------------------------------------
+ * Each task's waits counted down as the tasks it waits for end; the one
+ * that ends a task goes on with the costliest it made ready (no queue,
+ * its buffers warm) and queues the others, which any thread takes. The
+ * queue: a ticket each (tail), taken in order (head), a slot holding the
+ * process's gen with the task so a taker knows it's been written. */
+
+static void push(DAW_PLAN *pl, uint32_t t) {
+  const uint32_t at =
+      atomic_fetch_add_explicit(&pl->tail, 1, memory_order_relaxed);
+  atomic_store_explicit(&pl->slots[at], (uint64_t)pl->gen << 32 | t,
+                        memory_order_release);
+}
+
+static int64_t pop(DAW_PLAN *pl) {
+  uint32_t h = atomic_load_explicit(&pl->head, memory_order_relaxed);
+  while (h < atomic_load_explicit(&pl->tail, memory_order_relaxed)) {
+    if (atomic_compare_exchange_weak_explicit(
+            &pl->head, &h, h + 1, memory_order_relaxed, memory_order_relaxed)) {
+      uint64_t v;
+      while (((v = atomic_load_explicit(&pl->slots[h], memory_order_acquire)) >>
+              32) != pl->gen) {
+        daw_pool_pause(); /* its ticket's taken, the task not written yet */
+      }
+      return (int64_t)(uint32_t)v;
+    }
+  }
+  return -1;
+}
+
+static void tasks_run(void *arg, unsigned thread) {
+  DAW_PLAN *pl = arg;
+  const SCRATCH *sc = &pl->scratch[thread];
+  int64_t next = -1;
+  for (;;) {
+    const int64_t t = next >= 0 ? next : pop(pl);
+    next = -1;
+    if (t < 0) {
+      if (atomic_load_explicit(&pl->done, memory_order_acquire) ==
+          pl->n_tasks) {
+        return;
+      }
+      daw_pool_pause();
+      continue;
+    }
+    for (uint32_t k = pl->task_at[t]; k < pl->task_at[t + 1]; k++) {
+      op_run(pl, sc, pl->task_ops[k], pl->run_frames, pl->run_tr);
+    }
+    for (uint32_t e = pl->tout_at[t]; e < pl->tout_at[t + 1]; e++) {
+      const uint32_t o = pl->touts[e];
+      if (pl->freed[e] || atomic_fetch_sub_explicit(
+                              &pl->left[o], 1, memory_order_acq_rel) != 1) {
+        continue;
+      }
+      if (next < 0) {
+        next = o;
+      } else if (pl->tprio[o] > pl->tprio[next]) {
+        push(pl, (uint32_t)next);
+        next = o;
+      } else {
+        push(pl, o);
+      }
+    }
+    atomic_fetch_add_explicit(&pl->done, 1, memory_order_release);
+  }
+}
+
+static void process_pool(DAW_PLAN *pl, uint32_t frames,
+                         const DAW_TRANSPORT *transport) {
+  pl->gen++;
+  pl->run_frames = frames;
+  pl->run_tr = transport;
+  for (uint32_t t = 0; t < pl->n_tasks; t++) {
+    atomic_store_explicit(&pl->left[t], pl->tdeps[t], memory_order_relaxed);
+  }
+  /* a silent mix doesn't wait for its source (nor is it told) */
+  for (uint32_t t = 0; t < pl->n_tasks; t++) {
+    for (uint32_t e = pl->tout_at[t]; e < pl->tout_at[t + 1]; e++) {
+      pl->freed[e] =
+          pl->drop_op[e] && mix_silent(pl, &pl->ops[pl->drop_op[e] - 1]);
+      if (pl->freed[e]) {
+        atomic_fetch_sub_explicit(&pl->left[pl->touts[e]], 1,
+                                  memory_order_relaxed);
+      }
+    }
+  }
+  atomic_store_explicit(&pl->head, 0, memory_order_relaxed);
+  atomic_store_explicit(&pl->tail, 0, memory_order_relaxed);
+  atomic_store_explicit(&pl->done, 0, memory_order_relaxed);
+  for (uint32_t t = 0; t < pl->n_tasks; t++) {
+    if (!atomic_load_explicit(&pl->left[t], memory_order_relaxed)) {
+      push(pl, t);
+    }
+  }
+  daw_pool_run(pl->pool, tasks_run, pl);
+}
+
 void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
                       const DAW_TRANSPORT *given) {
   const size_t stride = (size_t)DAW_MAX_BLOCK * 2;
@@ -3632,115 +4136,16 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
   modulate(pl, frames, transport);
   glide(pl, frames);
 #endif
-  for (size_t i = 0; i < pl->n_ops; i++) {
-    const OP *op = &pl->ops[i];
-#ifdef DAW_PROFILE
-    const uint64_t op_t0 = daw_prof_now();
-    pl->prof_inner = 0;
-#endif
-    float *dst = pl->bufs + op->dst * stride;
-    const float *src = pl->bufs + op->src * stride;
-    const GAIN *g = op->gain ? &pl->gains[op->gain - 1] : NULL;
-    const GAIN *g2 = op->gain2 ? &pl->gains[op->gain2 - 1] : NULL;
-    /* a fader's gains as they are now (gliding: where this process ends;
-     * the send's too) */
-    float gl = g ? g->l.value : op->gl, gr = g ? g->r.value : op->gr;
-    if (g2) {
-      gl *= g2->l.value;
-      gr *= g2->r.value;
+  if (pl->pool) {
+    process_pool(pl, frames, transport);
+  } else {
+    const SCRATCH sc = {pl->ramp2, pl->stem_buf,
+                        pl->discard == BUF_NONE
+                            ? NULL
+                            : pl->bufs + (size_t)pl->discard * stride};
+    for (size_t i = 0; i < pl->n_ops; i++) {
+      op_run(pl, &sc, i, frames, transport);
     }
-    const float *ramp =
-        op->kind == OP_MIX || op->kind == OP_SCALE || op->kind == OP_STEM
-            ? op_ramp(pl, g, g2, frames)
-            : NULL;
-    switch (op->kind) {
-    case OP_CLEAR:
-      memset(dst, 0, n * sizeof(float));
-      break;
-    case OP_COPY:
-      memcpy(dst, src, n * sizeof(float));
-      break;
-    case OP_DEVICE:
-      run(pl, &pl->inst[op->inst], dst, frames, transport, 1);
-      break;
-    case OP_SPLIT:
-      split(pl, op, dst, src, frames, transport);
-      break;
-    case OP_MIX:
-      if (!ramp && gl == 0.0f && gr == 0.0f) {
-        break; /* a send off, a track not heard (d9a): nothing to add */
-      }
-      if (ramp) {
-        ramp_gains(dst, src, frames, ramp, 1);
-      } else if (gl == gr) {
-        udsp_mix_add(dst, src, n, gl);
-      } else {
-        for (size_t k = 0; k < n; k += 2) {
-          dst[k] += src[k] * gl;
-          dst[k + 1] += src[k + 1] * gr;
-        }
-      }
-      break;
-    case OP_SCALE:
-      if (ramp) {
-        ramp_gains(dst, dst, frames, ramp, 0);
-      } else {
-        udsp_gain_stereo(dst, frames, gl, gr);
-      }
-      break;
-    case OP_METER:
-      meter(pl->meters + (size_t)op->inst * DAW_METER_VALUES, src, n, gl, gr);
-      break;
-    case OP_STEM: {
-      /* what the track gives its group or the master, into its stem --
-       * delayed to the master's latency (d9b), its delay run whether a
-       * stem's wanted or not */
-      float *to = op->inst < pl->n_stems ? pl->stems[op->inst] : NULL;
-      if (op->delay) {
-        memcpy(pl->stem_buf, src, n * sizeof(float));
-        delay_run(&pl->delays[op->delay - 1], pl->stem_buf, frames);
-        src = pl->stem_buf;
-      }
-      if (to && pl->stems_raw) { /* a freeze's: what its devices gave */
-        for (size_t k = 0; k < n; k++) {
-          to[k] += src[k];
-        }
-        break;
-      }
-      if (!to || (!ramp && gl == 0.0f && gr == 0.0f)) {
-        break;
-      }
-      if (ramp) {
-        ramp_gains(to, src, frames, ramp, 1);
-      } else {
-        for (size_t k = 0; k < n; k += 2) {
-          to[k] += src[k] * gl;
-          to[k + 1] += src[k + 1] * gr;
-        }
-      }
-      break;
-    }
-    case OP_DELAY:
-      delay_run(&pl->delays[op->inst], dst, frames);
-      break;
-    case OP_AUDIO: {
-      /* the clips go on underneath a monitored input (their streaming
-       * kept up, ready when it stops being heard) */
-      const AUDIO *a = &pl->audio[op->inst];
-      daw_clips_process(a->st, a->regions, a->n, dst, frames, transport);
-      audio_input(pl, a, dst, frames, transport);
-      break;
-    }
-    }
-#ifdef DAW_PROFILE
-    const uint64_t op_t1 = daw_prof_now();
-    pl->prof_op[i] = op_t1 - op_t0;
-    if (op->kind != OP_DEVICE) {
-      DAW_PROF_COUNT *c = &pl->prof[PROF_OF[op->kind]];
-      c->ns += op_t1 - op_t0 - pl->prof_inner;
-      c->calls++;
-    }
-#endif
   }
   memcpy(out, pl->bufs + pl->master * stride, n * sizeof(float));
 #ifdef DAW_PROFILE

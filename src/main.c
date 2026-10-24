@@ -13,12 +13,13 @@
 
 #include "analysis/analyze.h"
 #include "engine/bridge.h"
-#include "engine/stream.h"
 #include "engine/engine.h"
 #include "engine/irgen.h"
 #include "engine/model.h"
 #include "engine/plan.h"
+#include "engine/pool.h"
 #include "engine/render.h"
+#include "engine/stream.h"
 #include "import/audio_clip.h"
 #include "import/dawproject.h"
 #include "import/files.h"
@@ -28,6 +29,7 @@
 #include "import/sample_load.h"
 #include "import/sfz.h"
 #include "import/utrk.h"
+#include "io/cpu.h"
 #include "io/driver.h"
 #include "io/export.h"
 #include "io/latency.h"
@@ -45,10 +47,11 @@
 static void usage(void) {
   fputs("usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
         "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"
+        "                       [--threads N]\n"
         "       ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR]\n"
         "                       [--bits 16|24|32] [--rate HZ] [--no-dither]\n"
         "                       [--peak DBFS | --lufs LUFS] [--stems]\n"
-        "                       [--tail-ms N]\n"
+        "                       [--tail-ms N] [--threads N]\n"
         "       ctui-daw tree SONG\n"
         "       ctui-daw save SONG FOLDER\n"
         "       ctui-daw import FILE.dawproject FOLDER\n"
@@ -68,6 +71,16 @@ static void usage(void) {
         "SONG: a project's folder (or its project.json), a .dawproject or a\n"
         "      .utrk\n",
         stderr);
+}
+
+/* a render's threads (ctui-wm's notes/daw-threads.md p2): --threads N,
+ * else config.json's "threads", 0 (either) a physical core each; NULL
+ * for one */
+static DAW_POOL *render_pool(int asked) {
+  const int set =
+      asked >= 0 ? asked : (int)daw_screen_config_number("threads", 0.0);
+  const unsigned n = daw_cpu_threads(set);
+  return n > 1 ? daw_pool_new(n) : NULL;
 }
 
 /* the last .dawproject's report (save writes it as import.txt) */
@@ -267,9 +280,12 @@ static int cmd_render(int argc, char **argv) {
   }
   uint32_t tail_ms = 1000;
   DAW_WAV_FORMAT fmt = DAW_WAV_PCM16;
+  int threads = -1;
   for (int i = 2; i < argc; i++) {
     if (strcmp(argv[i], "--tail-ms") == 0 && i + 1 < argc) {
       tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+    } else if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
+      threads = atoi(argv[++i]);
     } else if (strcmp(argv[i], "--float") == 0) {
       fmt = DAW_WAV_FLOAT;
     } else {
@@ -283,10 +299,11 @@ static int cmd_render(int argc, char **argv) {
   }
   char err[512];
   DAW_RENDER r;
-  DAW_HOST host = {0};
+  DAW_HOST host = {.pool = render_pool(threads)};
   daw_plugins_bridge(&host, 1);
   if (!daw_render_open_host(&r, p, tail_ms, &host, err, sizeof(err))) {
     fprintf(stderr, "ctui-daw: %s\n", err);
+    daw_pool_free(host.pool);
     daw_project_free(p);
     return 1;
   }
@@ -294,6 +311,7 @@ static int cmd_render(int argc, char **argv) {
   if (!w) {
     fprintf(stderr, "ctui-daw: %s\n", err);
     daw_render_close(&r);
+    daw_pool_free(host.pool);
     daw_project_free(p);
     return 1;
   }
@@ -305,6 +323,7 @@ static int cmd_render(int argc, char **argv) {
   }
   int ok = daw_wav_close(w);
   daw_render_close(&r);
+  daw_pool_free(host.pool);
   if (!ok) {
     fprintf(stderr, "ctui-daw: %s: write failed\n", argv[1]);
   } else {
@@ -733,7 +752,7 @@ static int cmd_export(int argc, char **argv) {
   const char *dot = strrchr(argv[1], '.');
   set.file = dot && !strcasecmp(dot, ".flac") ? DAW_EXPORT_FLAC
                                               : DAW_EXPORT_WAV;
-  int from_bar = 0, to_bar = 0;
+  int from_bar = 0, to_bar = 0, threads = -1;
   for (int i = 2; i < argc; i++) {
     if (!strcmp(argv[i], "--range") && i + 1 < argc &&
         sscanf(argv[i + 1], "%d-%d", &from_bar, &to_bar) == 2) {
@@ -754,6 +773,8 @@ static int cmd_export(int argc, char **argv) {
       set.stems = 1;
     } else if (!strcmp(argv[i], "--tail-ms") && i + 1 < argc) {
       set.tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+    } else if (!strcmp(argv[i], "--threads") && i + 1 < argc) {
+      threads = atoi(argv[++i]);
     } else {
       usage();
       return 2;
@@ -768,7 +789,7 @@ static int cmd_export(int argc, char **argv) {
     set.to = bar_tick(p, to_bar);
   }
   char err[512];
-  DAW_HOST host = {0};
+  DAW_HOST host = {.pool = render_pool(threads)};
   daw_plugins_bridge(&host, 1);
   DAW_EXPORT *x = daw_export_open(p, &set, &host, err, sizeof err);
   int r = x ? 1 : -1;
@@ -790,6 +811,7 @@ static int cmd_export(int argc, char **argv) {
     }
   }
   daw_export_close(x);
+  daw_pool_free(host.pool);
   daw_project_free(p);
   return r < 0 ? 1 : 0;
 }

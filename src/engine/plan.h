@@ -228,6 +228,13 @@ int daw_plan_profile_inst(const DAW_PLAN *pl, size_t i, DAW_PROF_COUNT *c);
  * the ops before it writing what it reads, every buffer its own (ctui-wm's
  * notes/daw-threads.md p0); *n of them */
 const uint32_t *daw_plan_op_deps(const DAW_PLAN *pl, size_t i, size_t *n);
+/* the UI side's, before the plan plays: its ops run on pool's threads
+ * from now on (ctui-wm's notes/daw-threads.md p2; the same bits as on
+ * one), NULL back on the caller's alone; a pool used by one plan at a
+ * time. 0 out of memory (then on one). A PROFILE=1 build keeps them on
+ * one (the clock's counters are one thread's). */
+struct DAW_POOL;
+int daw_plan_pool(DAW_PLAN *pl, struct DAW_POOL *pool);
 /* the UI side's, before the plan plays (the suites', dawbench's
  * --shuffle): its ops put in another order their dependencies allow,
  * picked by seed -- a render after is the same bits, or a dependency is

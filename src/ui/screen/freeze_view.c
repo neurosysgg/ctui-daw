@@ -104,7 +104,8 @@ static void render(SCREEN *s, int i, int bounce) {
   s->fz.streamer = s->fz.streams ? daw_streamer_new(s->fz.streams) : NULL;
   s->fz.host = (DAW_HOST){.streams = s->fz.streams,
                           .pump = s->fz.streamer ? daw_streamer_pump_cb : NULL,
-                          .pump_user = s->fz.streamer};
+                          .pump_user = s->fz.streamer,
+                          .pool = s->pool};
   daw_plugins_bridge(&s->fz.host, 1); /* plugins offline: every block */
   /* their instances start from the states the live ones have now */
   daw_plugins_keep(s->p, daw_engine_plan(s->e), 1);

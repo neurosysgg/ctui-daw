@@ -28,7 +28,9 @@
  * count, and the critical path (endless threads, no hand-off).
  *
  * --shuffle SEED renders with the ops in another order their
- * dependencies allow (daw_plan_shuffle, p1): the hash must not move. */
+ * dependencies allow (daw_plan_shuffle, p1): the hash must not move.
+ * --threads N renders on a pool of N threads (pool.h, p2; a plain
+ * build: PROFILE=1 keeps the ops on one): the hash must not move. */
 
 #define _POSIX_C_SOURCE 200809L
 #include <stdint.h>
@@ -38,7 +40,9 @@
 #include <time.h>
 
 #include "engine/plan.h"
+#include "engine/pool.h"
 #include "engine/render.h"
+#include "engine/stream.h"
 #include "import/project.h"
 
 static double now_us(void) {
@@ -76,6 +80,7 @@ typedef struct GRAPH GRAPH;
 static GRAPH *g_graph; /* --graph's run: the plan on paper */
 static double g_handoff = 500;
 static uint64_t g_shuffle; /* --shuffle's seed; 0 the ops in order */
+static DAW_POOL *g_pool;   /* --threads's, NULL one */
 static void graph_open(GRAPH *g, DAW_PLAN *pl, double handoff);
 static void graph_block(GRAPH *g, double d);
 static void graph_hook(void *user, const uint64_t *op_ns, uint64_t serial_ns);
@@ -86,7 +91,8 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
   char err[512];
   DAW_RENDER rd;
   const double t0 = now_us();
-  if (!daw_render_open(&rd, p, tail_ms, err, sizeof err)) {
+  const DAW_HOST host = {.pool = g_pool};
+  if (!daw_render_open_host(&rd, p, tail_ms, &host, err, sizeof err)) {
     fprintf(stderr, "dawbench: %s\n", err);
     return 0;
   }
@@ -666,6 +672,12 @@ int main(int argc, char **argv) {
       tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
     } else if (!strcmp(argv[i], "--sleep") && i + 1 < argc) {
       g_sleep_db = strtof(argv[++i], NULL);
+    } else if (!strcmp(argv[i], "--threads") && i + 1 < argc) {
+      const unsigned n = (unsigned)strtoul(argv[++i], NULL, 10);
+      if (n > 1 && !(g_pool = daw_pool_new(n))) {
+        fprintf(stderr, "dawbench: no pool of %u threads\n", n);
+        return 1;
+      }
     } else if (!strcmp(argv[i], "--shuffle") && i + 1 < argc) {
       g_shuffle = strtoull(argv[++i], NULL, 0);
     } else if (!strcmp(argv[i], "--graph")) {
@@ -684,7 +696,7 @@ int main(int argc, char **argv) {
   if (!n_paths || block < 1 || block > DAW_MAX_BLOCK * 8 || runs < 1) {
     fprintf(stderr, "usage: dawbench PROJECT... [--block N] [--runs N] "
                     "[--tail-ms N] [--dump F] [--sleep DB] [--graph] "
-                    "[--handoff NS] [--shuffle SEED]\n");
+                    "[--handoff NS] [--shuffle SEED] [--threads N]\n");
     return 2;
   }
   printf("%-10s %8s %8s %8s %9s %7s %8s %8s %8s %8s  %s\n", "project",

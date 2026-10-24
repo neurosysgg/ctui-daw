@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 
 #include "import/files.h"
+#include "io/cpu.h"
 
 static void save_project(SCREEN *s, const char *folder);
 
@@ -2045,6 +2046,7 @@ static void run_end(SCREEN *s) {
   daw_recorder_free(s->recorder); /* what's in flight kept on disk */
   daw_streamer_free(s->streamer);
   daw_streams_free(s->streams);
+  daw_pool_free(s->pool); /* no render on it any more */
   daw_browser_free(&s->br);
   free(s->plugin_info);
 }
@@ -2102,6 +2104,9 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     s.recorder = NULL;
   }
   s.rec_offset_ms = daw_screen_config_number("record_offset_ms", 0.0);
+  const unsigned threads =
+      daw_cpu_threads((int)daw_screen_config_number("threads", 0.0));
+  s.pool = threads > 1 ? daw_pool_new(threads) : NULL;
   if (s.streamer && daw_streamer_start(s.streamer)) {
     s.host.streams = s.streams;
   }

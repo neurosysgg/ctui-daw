@@ -5,6 +5,7 @@
 
 _Thread_local volatile int daw_rt_guarded;
 atomic_int daw_rt_violations;
+atomic_int daw_rt_guard_all;
 
 void *__real_malloc(size_t n);
 void *__real_calloc(size_t n, size_t size);
@@ -23,7 +24,8 @@ int __wrap_posix_memalign(void **p, size_t align, size_t n);
 int __wrap_pthread_mutex_lock(pthread_mutex_t *m);
 
 static void check(void) {
-  if (daw_rt_guarded) {
+  if (daw_rt_guarded ||
+      atomic_load_explicit(&daw_rt_guard_all, memory_order_relaxed)) {
     atomic_fetch_add(&daw_rt_violations, 1);
   }
 }

@@ -16,4 +16,7 @@
 int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
                    const char *driver, uint32_t quantum);
 
+/* a number from ctui-daw's config.json, fallback when it isn't there */
+double daw_screen_config_number(const char *key, double fallback);
+
 #endif

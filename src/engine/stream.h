@@ -15,8 +15,10 @@
  * no I/O, no locks: the voice (realtime) and the reader each own their
  * side of every field.
  *
- *   FREE      the voice may claim it: sets sample, start, the counts,
- *             then CLAIMED (release)
+ *   FREE      the voice may claim it: takes it (TAKING, a compare-and-
+ *             swap: voices on several threads claim at once), sets
+ *             sample, start, the counts, then CLAIMED (release); the
+ *             reader leaves a TAKING slot alone
  *   CLAIMED   the reader opens the file at start and fills the ring,
  *             written (release) after the frames; the voice reads below
  *             written and raises read (release) as it goes past frames
@@ -32,7 +34,7 @@
 #define DAW_STREAM_SLOTS 64
 #define DAW_STREAM_RING 32768 /* frames a slot holds ahead */
 
-enum { DAW_SLOT_FREE, DAW_SLOT_CLAIMED, DAW_SLOT_RELEASED };
+enum { DAW_SLOT_FREE, DAW_SLOT_CLAIMED, DAW_SLOT_RELEASED, DAW_SLOT_TAKING };
 
 typedef struct {
   _Atomic uint32_t state;
@@ -87,6 +89,9 @@ typedef struct DAW_HOST {
                                     const void *data);
   void (*bridge_close)(void *user, struct DAW_BRIDGE *b);
   void *bridge_user;
+  /* threads an offline render's ops run on (pool.h; ctui-wm's
+   * notes/daw-threads.md p2), NULL one; one render at a time on it */
+  struct DAW_POOL *pool;
 } DAW_HOST;
 
 #endif

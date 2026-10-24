@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 55 (2026-10-24) [ctui-wm 264]: several cores, p0 on paper, p1
+## Session 55 (2026-10-24) [ctui-wm 264]: several cores -- p0 on paper, p1, p2 the threads
 
 The user's idea: the engine on several cores, tracks that don't depend
 on each other at once, a group once its children are done. The study:
@@ -38,6 +38,32 @@ it fails without the write-after-read waits) and `dawbench --shuffle
 SEED` (genproj's three songs, their hashes under four seeds). What the
 ops share besides buffers listed for p2 (the scratch, the streamer's
 claim). Suites on v3, SAN, TSAN, SSE2 and clang; `make boundary`.
+
+Then p2, the threads (the user's calls: a physical core each, the
+export on threads by default, off sends' waits freed now).
+`src/engine/pool.[ch]`: a pool run from one thread at a time, the
+caller among its threads, workers spinning 200 us then on a futex.
+plan.c: the ops as tasks (made with the dependencies), a process on a
+pool through a ready queue, a thread going on with the costliest task
+it made ready; a silent mix doesn't wait for its source (`mix_silent`,
+the edges marked at the build); the scratch per thread; the streamer's
+claim a compare-and-swap (TAKING). `DAW_HOST.pool`, attached at
+`daw_render_open_host`: export, freeze, bounce, `render` / `export
+--threads N`, config.json's `"threads"` (0 a core each, 1 none),
+`src/io/cpu.[ch]` for the physical cores; live untouched (p3).
+`dawbench --threads N`. 256 frames: 9.9-10.3 -> 2.7-2.8 % of a core on
+8 threads (3.7x), the worst block 0.99-1.14 -> 0.52-0.58 ms; 16 threads
+(the siblings too) a 10 ms worst block -- a worker the desktop takes the
+CPU from holds the block up. `render` 1.25 -> 0.57 s, `export --stems`
+2.2 -> 1.55 s, the same bytes. plan_test's test_threads (2, 4, 8
+threads, moves while it renders, rt_guard's `daw_rt_guard_all`); TSAN
+over two genproj songs on 8 threads. Suites on v3, SAN, TSAN, SSE2 and
+clang.
+
+Found, not the threads': a project loaded twice in a process renders
+differently the second time -- the modulators' randoms are seeded by the
+rack's id, ids from model.c's process-wide counter (HEAD the same; the
+bench's hashes are those of its own order). PLAN.md.
 
 ## Session 54 (2026-10-24) [ctui-wm 263]: x86-64-v3 by default; the Disperser's blocks
 

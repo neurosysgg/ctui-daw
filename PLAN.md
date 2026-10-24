@@ -87,7 +87,18 @@ The engine on several cores: ctui-wm's `notes/daw-threads.md`. p0 built
 3.5-4x at most on genproj's songs, the returns waiting for every track
 the path to shorten. p1 built: every buffer its own, the dependencies
 with write-after-read, `daw_plan_shuffle` (any order they allow: the
-same bits). Next: p2 (the threads, the export first).
+same bits). p2 built: the pool (`src/engine/pool.h`), export / freeze /
+render on a physical core each (config.json's `"threads"`, `--threads
+N`), 3.7x at 256 on 8 threads, the same bits. Next: p3 (live: the
+realtime thread's process on the pool).
+
+Open, the user's call: **the modulators' seed** -- a rack's random
+modulation is seeded by its device id, and ids come from model.c's
+process-wide counter at load, so a project loaded a second time in one
+process (reopened, a second song in dawbench) renders differently.
+Seeding from something the project keeps (an id given per project, or
+the rack's place in the tree) changes renders that use random
+modulators: a deliberate change (CLAUDE.md "Bits").
 
 ## State, measuring (sessions 51-54 = ctui-wm 256-263)
 

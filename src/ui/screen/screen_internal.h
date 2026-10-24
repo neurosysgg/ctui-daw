@@ -29,6 +29,7 @@
 #include "engine/edit.h"
 #include "engine/engine.h"
 #include "engine/plan.h"
+#include "engine/pool.h"
 #include "engine/stream.h"
 #include "import/audio_clip.h"
 #include "import/dawproject.h"
@@ -327,6 +328,10 @@ typedef struct {
   DAW_STREAMS *streams;
   DAW_STREAMER *streamer;
   DAW_HOST host;
+  /* the threads an export's, a freeze's or a bounce's ops run on
+   * (config.json's "threads": 0 or missing a physical core each, 1
+   * none; ctui-wm's notes/daw-threads.md p2), NULL one */
+  DAW_POOL *pool;
   /* a plugin's parameters (d6c2: 'c'): open, the device's id, the list */
   int plist_on;
   uint32_t plist_dev;
@@ -596,7 +601,6 @@ static inline int daw_screen_left(const SCREEN *s) {
 /* --- screen.c ---------------------------------------------------------- */
 long long daw_screen_now_ms(void);
 CTUI_JSON *daw_screen_read_json(const char *path);
-double daw_screen_config_number(const char *key, double fallback);
 DAW_TRACK *daw_screen_track(SCREEN *s);
 int daw_screen_shown_chain(void *user, const DAW_DEVICE *rack);
 void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain);

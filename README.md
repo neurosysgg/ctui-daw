@@ -529,7 +529,7 @@ or offline, and a command line:
 
 ```sh
 ctui-daw [SONG] [--driver pipewire|null] [--quantum N]   # the screen
-ctui-daw render SONG OUT.wav [--tail-ms N] [--float]
+ctui-daw render SONG OUT.wav [--tail-ms N] [--float] [--threads N]
 ctui-daw tree SONG               # the tracks, chains and plan
 ctui-daw save SONG FOLDER        # as a project (a .utrk converted)
 ctui-daw import FILE.dawproject FOLDER   # the same, its report as import.txt
@@ -545,6 +545,12 @@ cable the interface's output into it, or hold a mic to the speaker --,
 then prints the round trip it heard, the latency the graph reports and
 the difference: the `record_offset_ms` to put in config.json. It makes
 sound.
+
+A render, an export, a freeze and a bounce run their tracks on several
+threads at once -- one per physical core by default, the same bits as
+on one (ctui-wm's notes/daw-threads.md): config.json's `"threads"` (0
+or missing: a core each, 1: one thread) or `--threads N` on the command
+line. Playing live is still one thread.
 
 SONG is a project's folder (or its project.json), a `.dawproject` or a
 `.utrk`.
@@ -645,7 +651,7 @@ a loudness (LUFS, never past 0 dBFS) or not, with stems -- every
 track, group and return a file beside it, all from the same start. On
 the command line: `ctui-daw export SONG OUT.wav|.flac [--range
 BAR-BAR] [--bits 16|24|32] [--rate HZ] [--no-dither] [--peak DB |
---lufs L] [--stems] [--tail-ms N]`.
+--lufs L] [--stems] [--tail-ms N] [--threads N]`.
 
 An audio clip opened (Enter on it, or a double click): left / right
 picks its gain, fade in or fade out, up / down (shift: finer) or the

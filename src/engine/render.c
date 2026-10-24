@@ -2,6 +2,7 @@
 
 #include "stream.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* what a pre-roll renders and drops */
@@ -23,6 +24,11 @@ int daw_render_open_host(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
   }
   r->plan = daw_plan_build_host(p, NULL, host, err, errlen);
   if (!r->plan) {
+    daw_render_close(r);
+    return 0;
+  }
+  if (host && host->pool && !daw_plan_pool(r->plan, host->pool)) {
+    snprintf(err, errlen, "out of memory");
     daw_render_close(r);
     return 0;
   }

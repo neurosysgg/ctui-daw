@@ -6,7 +6,9 @@
 
 #include "engine/automation.h"
 #include "engine/plan.h"
+#include "engine/pool.h"
 #include "engine/render.h"
+#include "engine/stream.h"
 #include "late_device.h"
 #include "rt_guard.h"
 
@@ -1435,7 +1437,9 @@ static void render_shuffled(DAW_PROJECT *p, OUT *o, uint64_t seed) {
   daw_render_close(&r);
 }
 
-static void test_shuffle(void) {
+/* groups, a rack in parallel and one split into bands, sends into two
+ * returns (one track's at 0: b's), a sidechain, delays */
+static DAW_PROJECT *busy_project(void) {
   DAW_PROJECT *p = project();
   DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
   DAW_TRACK *a = midi(p, "a", 0, 60, 1.0f);
@@ -1462,6 +1466,11 @@ static void test_shuffle(void) {
   a->chain.mixer.send[0] = 0.5f;
   c->chain.mixer.send[1] = 0.25f;
   g->chain.mixer.send[0] = 0.125f;
+  return p;
+}
+
+static void test_shuffle(void) {
+  DAW_PROJECT *p = busy_project();
   render_shuffled(p, &want, 0);
   DAW_TEST_ASSERT(!silent(&want), "it plays");
   int all = 1, moved = 0;
@@ -1482,6 +1491,82 @@ static void test_shuffle(void) {
   DAW_TEST_ASSERT(moved, "a shuffle does move the ops");
   daw_plan_free(pl);
   daw_plan_free(sh);
+  daw_project_free(p);
+}
+
+/* p2: the ops on a pool's threads, the same bits as on one -- the
+ * blocks as they come, a silent send's wait freed, then a send turned
+ * up, a track muted and soloed while it renders; nothing allocated on any
+ * thread meanwhile */
+static void render_moving(DAW_PROJECT *p, OUT *o, DAW_POOL *pool) {
+  DAW_RENDER r;
+  DAW_HOST host = {.pool = pool};
+  char err[256];
+  memset(o, 0, sizeof(*o));
+  if (!daw_render_open_host(&r, p, 0, &host, err, sizeof(err))) {
+    printf("  render: %s\n", err);
+    return;
+  }
+  const uint32_t b = p->tracks[2]->id, c = p->tracks[3]->id;
+  size_t done = 0;
+  for (int k = 0; done < FRAMES; k++) {
+    if (k == 4) {
+      daw_plan_send(r.plan, b, 0, 0.7f);
+    } else if (k == 9) {
+      daw_plan_track(r.plan, c, 1, 0);
+    } else if (k == 14) {
+      daw_plan_track(r.plan, c, 0, 1);
+    }
+    atomic_store(&daw_rt_guard_all, 1);
+    const size_t n = daw_render_next(&r, o->s + done * 2,
+                                     FRAMES - done < 256 ? FRAMES - done : 256);
+    atomic_store(&daw_rt_guard_all, 0);
+    if (!n) {
+      break;
+    }
+    done += n;
+  }
+  daw_render_close(&r);
+}
+
+static void test_threads(void) {
+  DAW_PROJECT *p = busy_project();
+  render_shuffled(p, &want, 0);
+  render_moving(p, &other, NULL);
+  int still = 1, moving = 1;
+  for (unsigned n = 2; n <= 8; n *= 2) {
+    DAW_POOL *pool = daw_pool_new(n);
+    DAW_TEST_ASSERT(pool && daw_pool_threads(pool) == n, "%u threads", n);
+    for (int rep = 0; pool && rep < 4; rep++) {
+      DAW_RENDER r;
+      DAW_HOST host = {.pool = pool};
+      char err[256];
+      memset(&got, 0, sizeof(got));
+      if (daw_render_open_host(&r, p, 0, &host, err, sizeof(err))) {
+        for (size_t done = 0; done < FRAMES;) {
+          atomic_store(&daw_rt_guard_all, 1);
+          const size_t k = daw_render_next(
+              &r, got.s + done * 2, FRAMES - done < 256 ? FRAMES - done : 256);
+          atomic_store(&daw_rt_guard_all, 0);
+          if (!k) {
+            break;
+          }
+          done += k;
+        }
+        daw_render_close(&r);
+      }
+      still &= same(&got, &want);
+      render_moving(p, &got, pool);
+      moving &= same(&got, &other);
+    }
+    daw_pool_free(pool);
+  }
+  DAW_TEST_ASSERT(!same(&want, &other), "the moves move it");
+  DAW_TEST_ASSERT(still, "2, 4, 8 threads, four renders each: the same bits");
+  DAW_TEST_ASSERT(moving, "and with a send, a mute and a solo moved meanwhile");
+  DAW_TEST_ASSERT(daw_rt_violations == 0,
+                  "no allocation or lock on any thread (%d)",
+                  daw_rt_violations);
   daw_project_free(p);
 }
 
@@ -1510,5 +1595,6 @@ int main(void) {
   test_stems();
   test_deps();
   test_shuffle();
+  test_threads();
   return daw_test_summary();
 }

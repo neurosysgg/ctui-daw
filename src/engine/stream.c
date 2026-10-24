@@ -30,8 +30,12 @@ void daw_streams_free(DAW_STREAMS *s) {
 int daw_stream_claim(DAW_STREAMS *s, const DAW_SAMPLE *smp, uint64_t start) {
   for (int i = 0; i < DAW_STREAM_SLOTS; i++) {
     DAW_STREAM_SLOT *sl = &s->slot[i];
-    if (atomic_load_explicit(&sl->state, memory_order_acquire) !=
-        DAW_SLOT_FREE) {
+    /* taken first (the plan's threads claim at once: p2), filled, then
+     * the reader's */
+    uint32_t free_ = DAW_SLOT_FREE;
+    if (!atomic_compare_exchange_strong_explicit(
+            &sl->state, &free_, DAW_SLOT_TAKING, memory_order_acquire,
+            memory_order_relaxed)) {
       continue;
     }
     sl->sample = smp;

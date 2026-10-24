@@ -138,7 +138,8 @@ static void start(SCREEN *s) {
   s->ex.streamer = s->ex.streams ? daw_streamer_new(s->ex.streams) : NULL;
   s->ex.host = (DAW_HOST){.streams = s->ex.streams,
                           .pump = s->ex.streamer ? daw_streamer_pump_cb : NULL,
-                          .pump_user = s->ex.streamer};
+                          .pump_user = s->ex.streamer,
+                          .pool = s->pool};
   daw_plugins_bridge(&s->ex.host, 1); /* plugins offline: every block */
   /* their instances start from the states the live ones have now */
   daw_plugins_keep(s->p, daw_engine_plan(s->e), 1);

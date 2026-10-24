@@ -13,5 +13,7 @@ extern _Thread_local volatile int daw_rt_guarded; /* volatile: a store
                                                    * around a malloc isn't
                                                    * dropped */
 extern atomic_int daw_rt_violations;
+/* every thread's calls counted while set (a pool's workers, p2) */
+extern atomic_int daw_rt_guard_all;
 
 #endif

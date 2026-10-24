@@ -9,7 +9,9 @@
  * - daw.delay: left and right times in divisions of the beat (synced)
  *   or ms, linked or not, ping-pong, feedback through a band of its own
  *   (low and high cut around a frequency); a time that moves glides
- *   there, the repeats bending in pitch as a tape's would.
+ *   there, the repeats bending in pitch as a tape's would; the wet
+ *   ducked under the input (Kilohearts' Delay: a compressor's gain keyed
+ *   by it, as much of it as duck says) and panned.
  * - daw.chorus: two voices (chorus), three (ensemble) or one, wet only
  *   (vibrato), each a delay swept by a sine; feedback, width.
  * - daw.saturator: a drive into one of shape.c's curves, an output gain,
@@ -37,8 +39,18 @@ enum {
   DLY_FREQ,
   DLY_WIDTH,
   DLY_MIX,
+  DLY_DUCK,
+  DLY_PAN,
   DLY_PARAMS
 };
+
+/* daw.delay's divisions of the beat ("div left" / "div right"; the
+ * Reverser's too): their names, how many beats one lasts, the one
+ * lasting beats beats (-1 none does) */
+#define DAW_DELAY_DIVS 12
+extern const char *const daw_delay_divs[DAW_DELAY_DIVS];
+double daw_delay_beats(int div);
+int daw_delay_division(double beats);
 
 enum {
   CHO_MODE,

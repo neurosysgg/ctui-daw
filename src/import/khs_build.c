@@ -2,7 +2,16 @@
 
 #include "engine/control.h"
 #include "engine/device.h"
+#include "engine/effects.h"
+#include "engine/eq3.h"
+#include "engine/eq8.h"
+#include "engine/phaser.h"
+#include "engine/pitchshift.h"
+#include "engine/reverser.h"
+#include "engine/shifter.h"
+#include "engine/transient.h"
 #include "engine/updown.h"
+#include "engine/utility.h"
 #include "khs.h"
 #include "json/buf.h"
 
@@ -25,6 +34,8 @@ __attribute__((format(printf, 2, 3))) static void report(DAW_KHS_BUILD *b,
   snprintf(line, sizeof line, "%s (Kilohearts): %s", b->name, what);
   b->report(b->user, line);
 }
+
+#define PI 3.14159265358979323846
 
 static double clamp(double x, double lo, double hi) {
   return x < lo ? lo : x > hi ? hi : x;
@@ -345,6 +356,472 @@ static DAW_DEVICE *dynamics(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   return d;
 }
 
+/* --- v4d: onto what exists ------------------------------------------------
+ */
+
+/* EQ Eight's shapes (c-µdsp's UDSP_EQ_SHAPE order) */
+enum { CUT12 = 1, LOW_SHELF, BELL, NOTCH, HIGH_SHELF, HCUT12, BAND_PASS = 8 };
+
+static void band(DAW_DEVICE *d, int k, int on, int shape, double hz,
+                 double gain, double q) {
+  char name[32];
+  snprintf(name, sizeof name, "band%d on", k + 1);
+  set(d, name, on);
+  if (!on) {
+    return;
+  }
+  snprintf(name, sizeof name, "band%d shape", k + 1);
+  set(d, name, shape);
+  snprintf(name, sizeof name, "band%d freq", k + 1);
+  set(d, name, clamp(hz, 10, 22000));
+  snprintf(name, sizeof name, "band%d gain", k + 1);
+  set(d, name, clamp(gain, -18, 18));
+  snprintf(name, sizeof name, "band%d q", k + 1);
+  set(d, name, clamp(q, 0.1, 18));
+}
+
+/* Kilohearts' Filter as EQ Eight: a cut's slope n as n of our 12 dB
+ * bands at the frequency -- the Butterworth's stages for 2n poles, the
+ * most resonant one at q's share over 0.707 (n 1: q itself; slope as 12
+ * dB a step is a guess) --, a peak, notch, band pass or shelf one band */
+static DAW_DEVICE *filter(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
+  static const struct {
+    const char *type;
+    int shape, cut;
+  } TYPES[] = {{"low_pass", HCUT12, 1},
+               {"high_pass", CUT12, 1},
+               {"peak", BELL, 0},
+               {"notch", NOTCH, 0},
+               {"band_pass", BAND_PASS, 0},
+               {"low_shelf", LOW_SHELF, 0},
+               {"high_shelf", HIGH_SHELF, 0}};
+  const char *type = daw_khs_str(m, "type", "low_pass");
+  size_t t = 0;
+  while (t < sizeof TYPES / sizeof *TYPES && strcmp(type, TYPES[t].type)) {
+    t++;
+  }
+  if (t == sizeof TYPES / sizeof *TYPES) {
+    report(b, "a Filter's %s: none of EQ Eight's shapes", type);
+    return NULL;
+  }
+  DAW_DEVICE *d = add(b, ch, "daw.eq8");
+  if (!d) {
+    return NULL;
+  }
+  const double hz = daw_khs_num(m, "cutoff", 1000),
+               q = daw_khs_num(m, "q", 0.707), gain = daw_khs_num(m, "gain", 0);
+  int n = (int)clamp(daw_khs_num(m, "slope", 1), 1, 8);
+  if (!TYPES[t].cut && n > 1) {
+    report(b, "a Filter's slope of %d on a %s: one band", n, type);
+    n = 1;
+  }
+  if (gain < -18 || gain > 18) {
+    report(b, "a Filter's gain of %.1f dB: held to EQ Eight's 18", gain);
+  }
+  for (int k = 0; k < EQ8_BANDS; k++) {
+    double qk = q;
+    if (k < n && n > 1) {
+      /* stage k + 1 of 2n poles; the last the most resonant */
+      qk = 1 / (2 * cos((2 * k + 1) * PI / (4 * n)));
+      if (k == n - 1) {
+        qk *= q * 1.4142135623730951;
+      }
+    }
+    band(d, k, k < n, TYPES[t].shape, hz, gain, qk);
+  }
+  b->made = n > 1 ? "our EQ Eight, a band a stage" : "our EQ Eight";
+  return d;
+}
+
+/* a Kilohearts time's division: numerator over denominator_N (a 't' a
+ * triplet's, a 'd' a dotted one's), in beats; 0 unreadable */
+static double beats_of(const CTUI_JSON *m) {
+  const char *den = daw_khs_str(m, "delay_denominator", "denominator_16");
+  char *end;
+  const double n = daw_khs_num(m, "delay_numerator", 1);
+  if (strncmp(den, "denominator_", 12)) {
+    return 0;
+  }
+  const double d = strtod(den + 12, &end);
+  if (d <= 0) {
+    return 0;
+  }
+  const double f = *end == 't' ? 2.0 / 3 : *end == 'd' ? 1.5 : 1;
+  return n * 4 / d * f;
+}
+
+/* Kilohearts' Delay: synced its division, else its time; the tone left
+ * out (ours filters with a band of its own) */
+static DAW_DEVICE *delay(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.delay");
+  if (!d) {
+    return NULL;
+  }
+  int sync = !strcmp(daw_khs_str(m, "sync_mode", "sync"), "sync");
+  if (sync) {
+    const double beats = beats_of(m);
+    const int div = daw_delay_division(beats);
+    if (div < 0) {
+      report(b, "a Delay's division (%g beats): none of ours, its ms time",
+             beats);
+      sync = 0;
+    } else {
+      set(d, "div left", div);
+      set(d, "div right", div);
+    }
+  }
+  const double ms = daw_khs_num(m, "delay_time", 0.25) * 1000;
+  if (!sync && (ms < 1 || ms > 2000)) {
+    report(b, "a Delay's time of %.0f ms: held to our 1 .. 2000", ms);
+  }
+  set(d, "sync", sync);
+  set(d, "time left", clamp(ms, 1, 2000));
+  set(d, "time right", clamp(ms, 1, 2000));
+  set(d, "link", 1);
+  set(d, "ping pong", daw_khs_bool(m, "ping_pong", 0));
+  const double fb = daw_khs_num(m, "feedback", 0) * 100;
+  if (fb > 95) {
+    report(b, "a Delay's feedback of %.0f %%: held to our 95", fb);
+  }
+  set(d, "feedback", clamp(fb, 0, 95));
+  set(d, "filter", 0);
+  set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
+  set(d, "duck", clamp(daw_khs_num(m, "duck", 0), 0, 1) * 100);
+  set(d, "pan", clamp(daw_khs_num(m, "pan", 0), -1, 1));
+  if (daw_khs_num(m, "tone", 0) != 0) {
+    report(b, "a Delay's tone: left out");
+  }
+  b->made = "our delay";
+  return d;
+}
+
+/* a time in seconds as our chorus' ms, what's past lo..hi reported */
+static double chorus_ms(DAW_KHS_BUILD *b, const char *what, double s, double lo,
+                        double hi) {
+  const double ms = s * 1000;
+  if (ms < lo - 1e-9 || ms > hi + 1e-9) {
+    report(b, "a Chorus' %s of %.2f ms: held to our %g .. %g", what, ms, lo,
+           hi);
+  }
+  return clamp(ms, lo, hi);
+}
+
+/* Kilohearts' Chorus: one voice a side, or its multi-tap as our ensemble */
+static DAW_DEVICE *chorus(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.chorus");
+  if (!d) {
+    return NULL;
+  }
+  set(d, "mode", daw_khs_bool(m, "multiTap", 0) ? 1 : 0);
+  set(d, "rate", clamp(daw_khs_num(m, "rate", 0.8), 0.05, 10));
+  set(d, "depth", chorus_ms(b, "depth", daw_khs_num(m, "depth", 0.002), 0, 10));
+  set(d, "delay", chorus_ms(b, "delay", daw_khs_num(m, "delay", 0.007), 1, 30));
+  set(d, "feedback", 0);
+  set(d, "width", clamp(daw_khs_num(m, "spread", 1), 0, 1) * 100);
+  set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
+  b->made = "our chorus";
+  return d;
+}
+
+/* the deepest sweep the Ensemble's detune becomes, ms (the chorus'
+ * depth's top), and the slowest */
+#define ENSEMBLE_MS 10.0
+#define ENSEMBLE_HZ 0.5
+
+/* Kilohearts' Ensemble as our chorus' ensemble (three voices, not its
+ * 6 or 16): its detune read as semitones (a guess) -- a delay swept by a
+ * sine of depth d at f bends the pitch by 2 pi f d at most, so the sweep
+ * that bends that far at 0.5 Hz, faster once it'd pass 10 ms */
+static DAW_DEVICE *ensemble(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                            const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.chorus");
+  if (!d) {
+    return NULL;
+  }
+  const double st = clamp(daw_khs_num(m, "detune", 0.1), 0, 12);
+  const double bend = pow(2, st / 12) - 1;
+  const double hz = fmax(ENSEMBLE_HZ, bend / (2 * PI * ENSEMBLE_MS / 1000));
+  set(d, "mode", 1);
+  set(d, "rate", clamp(hz, 0.05, 10));
+  set(d, "depth", clamp(bend / (2 * PI * hz) * 1000, 0, ENSEMBLE_MS));
+  set(d, "feedback", 0);
+  set(d, "width", clamp(daw_khs_num(m, "spread", 1), 0, 1) * 100);
+  set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
+  report(b, "an Ensemble's %d voices as our ensemble's three",
+         (int)daw_khs_num(m, "voices", 4));
+  b->made = "our chorus' ensemble";
+  return d;
+}
+
+/* Kilohearts' Reverb: its decay and size; damping read as a share of the
+ * damping's travel (0 none, 100 our 500 Hz -- a guess), early
+ * reflections ours */
+static DAW_DEVICE *reverb(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.reverb");
+  if (!d) {
+    return NULL;
+  }
+  const double decay = daw_khs_num(m, "decay", 2),
+               size = daw_khs_num(m, "size", 1) * 100,
+               damp = clamp(daw_khs_num(m, "damping", 0), 0, 100) / 100;
+  if (decay < 0.2 || decay > 60 || size < 20 || size > 200) {
+    report(b, "a Reverb's decay %.2f s, size %.0f %%: held to ours", decay,
+           size);
+  }
+  set(d, "predelay", 0);
+  set(d, "decay", clamp(decay, 0.2, 60));
+  set(d, "size", clamp(size, 20, 200));
+  set(d, "damping", 20000 * pow(500.0 / 20000, damp));
+  set(d, "width", clamp(daw_khs_num(m, "width", 1), 0, 1) * 100);
+  set(d, "low cut", 20);
+  set(d, "high cut", 20000);
+  set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
+  if (daw_khs_num(m, "early", 0.25) != 0.25) {
+    report(b, "a Reverb's early reflections at %.2f: ours as they are",
+           daw_khs_num(m, "early", 0.25));
+  }
+  b->made = "our reverb";
+  return d;
+}
+
+/* Kilohearts' Stereo: the mid's and the side's gains and a pan -- the
+ * Utility's width the side over the mid at the mid's gain; no mid, the
+ * side alone at its own */
+static DAW_DEVICE *stereo(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
+  const double mid = fmax(daw_khs_num(m, "mid", 1), 0),
+               side = fmax(daw_khs_num(m, "width", 1), 0);
+  DAW_DEVICE *u = add(b, ch, "daw.utility");
+  if (!u) {
+    return NULL;
+  }
+  if (mid > 1e-6) {
+    const double w = side / mid * 100;
+    if (w > 400) {
+      report(b, "a Stereo's width of %.0f %%: held to the Utility's 400", w);
+    }
+    set(u, "width mode", 0);
+    set(u, "width", clamp(w, 0, 400));
+    set(u, "gain", clamp(db(mid), DAW_UTILITY_FLOOR_DB, 35));
+  } else if (side > 1e-6) {
+    set(u, "width mode", 1);
+    set(u, "mid/side", 100);
+    set(u, "gain", clamp(db(side), DAW_UTILITY_FLOOR_DB, 35));
+  } else {
+    set(u, "mute", 1);
+  }
+  set(u, "balance", clamp(daw_khs_num(m, "pan", 0), -1, 1));
+  b->made = "our Utility";
+  return u;
+}
+
+/* --- v4d2: the 3-Band EQ -------------------------------------------------
+ */
+
+/* Kilohearts' 3-Band EQ as daw.eq3, Ableton's EQ Three: its splits and
+ * gains (dB) */
+static DAW_DEVICE *three_band(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                              const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.eq3");
+  if (!d) {
+    return NULL;
+  }
+  static const char *const GAINS[][2] = {
+      {"low_gain", "low"}, {"mid_gain", "mid"}, {"high_gain", "high"}};
+  for (size_t i = 0; i < 3; i++) {
+    const double g = daw_khs_num(m, GAINS[i][0], 0);
+    if (g > DAW_EQ3_TOP_DB) {
+      report(b, "a 3-Band EQ's %s gain of %.1f dB: held to our %.0f",
+             GAINS[i][1], g, DAW_EQ3_TOP_DB);
+    }
+    set(d, GAINS[i][1], clamp(g, DAW_EQ3_FLOOR_DB, DAW_EQ3_TOP_DB));
+  }
+  const double lo = daw_khs_num(m, "low_split", 250),
+               hi = daw_khs_num(m, "high_split", 2500);
+  if (lo < 30 || lo > 5000 || hi < 200 || hi > 18000) {
+    report(b, "a 3-Band EQ's splits %.0f / %.0f Hz: held to ours", lo, hi);
+  }
+  set(d, "freq low", clamp(lo, 30, 5000));
+  set(d, "freq high", clamp(hi, 200, 18000));
+  b->made = "our EQ Three";
+  return d;
+}
+
+/* --- v4d3: the Phaser and the Flanger -------------------------------------
+ */
+
+/* Kilohearts' Phaser on our Phaser-Flanger: its order our notches, depth
+ * the sweep's share of our five octaves either way, spread the right
+ * side's lead (all of it half a turn) -- the scales are guesses */
+static DAW_DEVICE *phaser(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.phaser");
+  if (!d) {
+    return NULL;
+  }
+  const double order = daw_khs_num(m, "order", 4);
+  if (order < 1 || order > DAW_PHASER_NOTCHES) {
+    report(b, "a Phaser's order of %g: held to our 1 .. %d", order,
+           DAW_PHASER_NOTCHES);
+  }
+  set(d, "mode", 0);
+  set(d, "notches", clamp(order, 1, DAW_PHASER_NOTCHES));
+  set(d, "freq", clamp(daw_khs_num(m, "cutoff", 800), 20, 18000));
+  set(d, "amount", clamp(daw_khs_num(m, "depth", 0.5), 0, 1) * 100);
+  set(d, "rate", clamp(daw_khs_num(m, "rate", 0.5), 0.01, 20));
+  set(d, "phase", clamp(daw_khs_num(m, "spread", 0), 0, 1) * 180);
+  set(d, "feedback", 0);
+  set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
+  b->made = "our Phaser-Flanger";
+  return d;
+}
+
+/* Kilohearts' Flanger on it: its delay our time, its depth and rate the
+ * LFO's, spread the right side's lead; barberpole its scroll -- read as
+ * 0..1 still at the middle (0.5, every one of the corpus' near it), our
+ * +-2 Hz at the ends: a guess */
+static DAW_DEVICE *flanger(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                           const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.phaser");
+  if (!d) {
+    return NULL;
+  }
+  const double ms = daw_khs_num(m, "delay", 0.002) * 1000,
+               depth = daw_khs_num(m, "mod_depth", 0.002) * 1000;
+  if (ms < 0.1 || ms > 20 || depth > 10) {
+    report(b, "a Flanger's delay %.2f ms, depth %.2f ms: held to ours", ms,
+           depth);
+  }
+  set(d, "mode", 1);
+  set(d, "time", clamp(ms, 0.1, 20));
+  set(d, "depth", clamp(depth, 0, 10));
+  set(d, "rate", clamp(daw_khs_num(m, "mod_rate", 0.5), 0.01, 20));
+  set(d, "phase", clamp(daw_khs_num(m, "spread", 0), 0, 1) * 180);
+  set(d, "feedback", clamp(daw_khs_num(m, "feedback", 0), -0.95, 0.95) * 100);
+  set(d, "barberpole", daw_khs_bool(m, "barberpole", 0));
+  set(d, "scroll", clamp((daw_khs_num(m, "scroll", 0.5) - 0.5) * 4, -2, 2));
+  set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
+  if (daw_khs_num(m, "phase", 0) != 0) {
+    report(b, "a Flanger's phase: left out");
+  }
+  b->made = "our Phaser-Flanger";
+  return d;
+}
+
+/* --- v4d4: the Reverser ---------------------------------------------------
+ */
+
+/* Kilohearts' Reverser as ours: synced its division (none of ours: its
+ * ms), its crossfade the share of the slice faded, its mix */
+static DAW_DEVICE *reverser(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                            const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.reverser");
+  if (!d) {
+    return NULL;
+  }
+  int sync = !strcmp(daw_khs_str(m, "sync_mode", "sync"), "sync");
+  if (sync) {
+    const double beats = beats_of(m);
+    const int div = daw_delay_division(beats);
+    if (div < 0) {
+      report(b, "a Reverser's division (%g beats): none of ours, its ms time",
+             beats);
+      sync = 0;
+    } else {
+      set(d, "division", div);
+    }
+  }
+  const double ms = daw_khs_num(m, "delay_time", 0.25) * 1000;
+  if (!sync && (ms < 10 || ms > 1000 * DAW_REVERSER_MAX_S)) {
+    report(b, "a Reverser's time of %.0f ms: held to our 10 .. %d", ms,
+           1000 * DAW_REVERSER_MAX_S);
+  }
+  set(d, "sync", sync);
+  set(d, "time", clamp(ms, 10, 1000 * DAW_REVERSER_MAX_S));
+  set(d, "crossfade", clamp(daw_khs_num(m, "crossfade", 0.3), 0, 1) * 100);
+  set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
+  b->made = "our Reverser";
+  return d;
+}
+
+/* --- v4d5: the Frequency Shifter ------------------------------------------
+ */
+
+static DAW_DEVICE *freq_shifter(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                                const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.shifter");
+  if (!d) {
+    return NULL;
+  }
+  const double hz = daw_khs_num(m, "shift", 0);
+  if (fabs(hz) > DAW_SHIFTER_MAX_HZ) {
+    report(b, "a Frequency Shifter's %.0f Hz: held to our %.0f", hz,
+           DAW_SHIFTER_MAX_HZ);
+  }
+  set(d, "mode", 0);
+  set(d, "shift", clamp(hz, -DAW_SHIFTER_MAX_HZ, DAW_SHIFTER_MAX_HZ));
+  set(d, "wide", 0);
+  set(d, "dry/wet", 100);
+  b->made = "our Shifter";
+  return d;
+}
+
+/* --- v4d6: the Transient Shaper -------------------------------------------
+ */
+
+/* Kilohearts' Transient Shaper as ours: attack and sustain -1..1 our
+ * +-100 %, speed our speed, pump our pump (its scales guesses), clip; its
+ * sidechain reported (ours hears its own input) */
+static DAW_DEVICE *transient(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                             const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.transient");
+  if (!d) {
+    return NULL;
+  }
+  const double speed = daw_khs_num(m, "speed", 1);
+  if (speed < 0.25 || speed > 4) {
+    report(b, "a Transient Shaper's speed of %g: held to our 0.25 .. 4", speed);
+  }
+  set(d, "attack", clamp(daw_khs_num(m, "attack", 0), -1, 1) * 100);
+  set(d, "sustain", clamp(daw_khs_num(m, "sustain", 0), -1, 1) * 100);
+  set(d, "speed", clamp(speed, 0.25, 4));
+  set(d, "pump", clamp(daw_khs_num(m, "pump", 0), 0, 1) * 100);
+  set(d, "clip", daw_khs_bool(m, "clip", 0));
+  set(d, "output", 0);
+  set(d, "dry/wet", 100);
+  const char *sc = daw_khs_str(ctui_json_get(m, "sidechain"), "id", "none");
+  if (strcmp(sc, "none")) {
+    report(b, "a Transient Shaper's sidechain (%s): its own input heard", sc);
+  }
+  b->made = "our Transient Shaper";
+  return d;
+}
+
+/* --- v4d7: the Pitch Shifter ----------------------------------------------
+ */
+
+/* Kilohearts' Pitch Shifter as ours: its pitch, grain size, jitter, mix;
+ * its correlated grains as plain ones (reported), its latency mode ours */
+static DAW_DEVICE *pitch_shifter(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                                 const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.pitchshift");
+  if (!d) {
+    return NULL;
+  }
+  const double st = daw_khs_num(m, "pitch", 0),
+               ms = daw_khs_num(m, "grain_size", 0.05) * 1000;
+  if (st < -24 || st > 24 || ms < 5 || ms > DAW_PITCHSHIFT_MAX_MS) {
+    report(b, "a Pitch Shifter's %g st, a %.0f ms grain: held to ours", st, ms);
+  }
+  set(d, "pitch", clamp(st, -24, 24));
+  set(d, "grain", clamp(ms, 5, DAW_PITCHSHIFT_MAX_MS));
+  set(d, "jitter", clamp(daw_khs_num(m, "jitter", 0), 0, 1) * 100);
+  set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
+  if (!strcmp(daw_khs_str(m, "algorithm", ""), "correlated")) {
+    report(b, "a Pitch Shifter's correlated grains: plain ones");
+  }
+  b->made = "our Pitch Shifter";
+  return d;
+}
+
 /* --- the containers (v4a) -------------------------------------------------
  */
 
@@ -483,6 +960,33 @@ static const KNOB KNOBS[] = {
     {"dynamics", "attack", "daw.dynamics", "attack", LOG, 0.1, 1000, 1},
     {"dynamics", "release", "daw.dynamics", "release", LOG, 0.1, 1000, 1},
     {"dynamics", "mix", "daw.dynamics", "mix", LIN, 0, 1, 100},
+    {"filter", "cutoff", "daw.eq8", "band1 freq", LOG, 20, 20000, 1},
+    {"filter", "gain", "daw.eq8", "band1 gain", LIN, -18, 18, 1},
+    {"delay", "delay_time", "daw.delay", "time left", LOG, 0.001, 2, 1000},
+    {"delay", "feedback", "daw.delay", "feedback", LIN, 0, 1, 100},
+    {"delay", "duck", "daw.delay", "duck", LIN, 0, 1, 100},
+    {"delay", "pan", "daw.delay", "pan", LIN, -1, 1, 1},
+    {"delay", "mix", "daw.delay", "dry/wet", LIN, 0, 1, 100},
+    {"chorus", "mix", "daw.chorus", "dry/wet", LIN, 0, 1, 100},
+    {"unison", "mix", "daw.chorus", "dry/wet", LIN, 0, 1, 100},
+    {"reverb", "decay", "daw.reverb", "decay", LOG, 0.1, 30, 1},
+    {"reverb", "mix", "daw.reverb", "dry/wet", LIN, 0, 1, 100},
+    {"quick_eq", "low_gain", "daw.eq3", "low", LIN, -24, 24, 1},
+    {"quick_eq", "mid_gain", "daw.eq3", "mid", LIN, -24, 24, 1},
+    {"quick_eq", "high_gain", "daw.eq3", "high", LIN, -24, 24, 1},
+    {"phaser", "mix", "daw.phaser", "dry/wet", LIN, 0, 1, 100},
+    {"phaser", "cutoff", "daw.phaser", "freq", LOG, 20, 18000, 1},
+    {"phaser", "depth", "daw.phaser", "amount", LIN, 0, 1, 100},
+    {"flanger", "mix", "daw.phaser", "dry/wet", LIN, 0, 1, 100},
+    {"reverser", "mix", "daw.reverser", "dry/wet", LIN, 0, 1, 100},
+    {"reverser", "crossfade", "daw.reverser", "crossfade", LIN, 0, 1, 100},
+    {"frequency_shifter", "shift", "daw.shifter", "shift", LIN, -5000, 5000, 1},
+    {"transient_shaper", "attack", "daw.transient", "attack", LIN, -1, 1, 100},
+    {"transient_shaper", "sustain", "daw.transient", "sustain", LIN, -1, 1,
+     100},
+    {"transient_shaper", "pump", "daw.transient", "pump", LIN, 0, 1, 100},
+    {"pitch_shift", "pitch", "daw.pitchshift", "pitch", LIN, -24, 24, 1},
+    {"pitch_shift", "mix", "daw.pitchshift", "dry/wet", LIN, 0, 1, 100},
 };
 
 /* where Kilohearts' knob sits (0..1) at its stored value v */
@@ -973,6 +1477,19 @@ static const MAKER MAKERS[] = {
     {"convolver", convolver},
     {"gain", gain},
     {"dynamics", dynamics},
+    {"filter", filter},
+    {"delay", delay},
+    {"chorus", chorus},
+    {"unison", ensemble},
+    {"reverb", reverb},
+    {"stereo", stereo},
+    {"quick_eq", three_band},
+    {"phaser", phaser},
+    {"flanger", flanger},
+    {"reverser", reverser},
+    {"frequency_shifter", freq_shifter},
+    {"transient_shaper", transient},
+    {"pitch_shift", pitch_shifter},
     {"multipass", multipass},
     {"micropass", snap_heap},
 };

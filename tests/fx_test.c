@@ -14,8 +14,14 @@
 #include "daw_test.h"
 #include "engine/dynamics.h"
 #include "engine/effects.h"
+#include "engine/eq3.h"
 #include "engine/eq8.h"
 #include "engine/multiband.h"
+#include "engine/phaser.h"
+#include "engine/pitchshift.h"
+#include "engine/reverser.h"
+#include "engine/shifter.h"
+#include "engine/transient.h"
 #include "engine/updown.h"
 #include "engine/utility.h"
 #include "rt_guard.h"
@@ -632,6 +638,525 @@ static void test_delay_short(void) {
                   (unsigned long long)h[0]);
 }
 
+/* the duck: under a 50 ms burst a 20 ms echo is pulled down, a 300 ms
+ * one comes back (nearly: the release's last dB); the pan on the wet only, the
+ * dry kept; moving both, any block size the same bits */
+#define DUCK_DELAY_HASH 0x989fcac68f4bf074ull
+
+static void test_delay_duck(void) {
+  const DAW_DEVICE_TYPE *t = &daw_delay_type;
+  const uint32_t burst = RATE / 20, echo = 3 * RATE / 10;
+  double under[2], after[2];
+  for (int k = 0; k < 2; k++) {
+    void *st = inst(t, (const float[]){DLY_SYNC, 0, DLY_MS_L, 300, DLY_FEEDBACK,
+                                       0, DLY_FILTER, 0, DLY_MIX, 100, DLY_DUCK,
+                                       k ? 100.0f : 0.0f, -1});
+    memset(g_x, 0, sizeof g_x);
+    sine(g_x, burst, 300, 0.3f);
+    run(t, st, g_x, LEN, NULL, 0, 256);
+    drop(t, st);
+    /* a 300 ms echo of a 50 ms burst, a 50 ms echo under the same burst */
+    after[k] = level(g_x, echo + 480, echo + burst);
+    under[k] = 0.0;
+    if (k == 1) {
+      st = inst(t, (const float[]){DLY_SYNC, 0, DLY_MS_L, 20, DLY_FEEDBACK, 0,
+                                   DLY_FILTER, 0, DLY_MIX, 100, DLY_DUCK, 100,
+                                   -1});
+      memset(g_x, 0, sizeof g_x);
+      sine(g_x, burst, 300, 0.3f);
+      run(t, st, g_x, LEN, NULL, 0, 256);
+      drop(t, st);
+      under[1] = level(g_x, RATE / 50 + 480, burst);
+    }
+  }
+  DAW_TEST_ASSERT(db(under[1] / 0.3) < -25, "ducked under the input: %.1f dB",
+                  db(under[1] / 0.3));
+  DAW_TEST_ASSERT(fabs(db(after[0] / 0.3)) < 0.1 &&
+                      db(after[1] / after[0]) > -4,
+                  "the echo past the input back (%.2f dB of the plain one)",
+                  db(after[1] / after[0]));
+
+  void *st =
+      inst(t, (const float[]){DLY_SYNC, 0, DLY_MS_L, 100, DLY_FEEDBACK, 0,
+                              DLY_FILTER, 0, DLY_MIX, 50, DLY_PAN, 1, -1});
+  impulse(g_x, LEN);
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  drop(t, st);
+  DAW_TEST_ASSERT(g_x[0] == 0.5f && g_x[1] == 0.5f &&
+                      fabsf(g_x[2 * 4800]) < 1e-6f && g_x[2 * 4800 + 1] == 0.5f,
+                  "panned right: the wet's left gone, the dry as it was");
+
+  const CHANGE ch[] = {{3000, DLY_DUCK, 60},
+                       {7000, DLY_PAN, -0.5f},
+                       {11000, DLY_DUCK, 0},
+                       {15000, DLY_PAN, 0}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    noise(g_x, LEN, 7);
+    for (uint32_t i = 0; i < LEN; i += 4000) {
+      for (uint32_t j = i; j < i + 2000 && j < LEN; j++) {
+        g_x[2 * j] = g_x[2 * j + 1] = 0.0f; /* gaps for it to come back */
+      }
+    }
+    st = inst(t, (const float[]){DLY_SYNC, 0, DLY_MS_L, 30, DLY_FEEDBACK, 60,
+                                 DLY_MIX, 50, DLY_DUCK, 100, -1});
+    run(t, st, g_x, LEN, ch, 4, blocks[k]);
+    drop(t, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "ducked and panned, moving: blocks of 1024, 333 and 7 the "
+                  "same bits");
+  DAW_TEST_ASSERT(h[0] == DUCK_DELAY_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
+/* --- daw.eq3 (v4d2) ---------------------------------------------------- */
+
+#define EQ3_RENDER_HASH 0x30a690256ad73fecull
+
+/* a band's sine at the bands' gains, its level after (dB) */
+static double eq3_level(const float *set, double hz) {
+  const DAW_DEVICE_TYPE *t = &daw_eq3_type;
+  void *st = inst(t, set);
+  sine(g_x, LEN, hz, 0.25f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  return db(level(g_x, LEN / 2, LEN) / 0.25);
+}
+
+static void test_eq3(void) {
+  const float flat[] = {-1};
+  const double f[3] = {eq3_level(flat, 60), eq3_level(flat, 1000),
+                       eq3_level(flat, 9000)};
+  DAW_TEST_ASSERT(fabs(f[0]) < 0.01 && fabs(f[1]) < 0.01 && fabs(f[2]) < 0.01,
+                  "flat: 60 Hz, 1 kHz, 9 kHz kept (%.4f %.4f %.4f dB)", f[0],
+                  f[1], f[2]);
+  const float set[] = {EQ3_LOW, -12, EQ3_HIGH, 6, -1};
+  const double g[3] = {eq3_level(set, 40), eq3_level(set, 1000),
+                       eq3_level(set, 14000)};
+  DAW_TEST_ASSERT(fabs(g[0] + 12) < 0.3 && fabs(g[1]) < 0.3 &&
+                      fabs(g[2] - 6) < 0.3,
+                  "low -12, high +6: 40 Hz %.2f, 1 kHz %.2f, 14 kHz %.2f dB",
+                  g[0], g[1], g[2]);
+  const float kill[] = {EQ3_MID_ON, 0, -1};
+  const float floor_[] = {EQ3_MID, DAW_EQ3_FLOOR_DB, -1};
+  const double k = eq3_level(kill, 1000), fl = eq3_level(floor_, 1000);
+  /* 24 dB an octave: 1 kHz between splits at 250 and 2500 Hz leaks
+   * through the low and the high band's slopes */
+  DAW_TEST_ASSERT(k < -25 && fl < -25 && fabs(eq3_level(kill, 60)) < 0.3,
+                  "the mid killed or at its floor: 1 kHz down to the slopes' "
+                  "leak (%.1f, %.1f dB), 60 Hz kept",
+                  k, fl);
+  const float split[] = {EQ3_FREQ_LOW, 2000, EQ3_LOW, -24, -1};
+  DAW_TEST_ASSERT(eq3_level(split, 500) < -20,
+                  "the low split at 2 kHz: 500 Hz in the low band");
+
+  const DAW_DEVICE_TYPE *t = &daw_eq3_type;
+  const CHANGE ch[] = {{3000, EQ3_FREQ_LOW, 800},  {6000, EQ3_HIGH, -9},
+                       {9000, EQ3_LOW_ON, 0},      {12000, EQ3_FREQ_HIGH, 400},
+                       {15000, EQ3_FREQ_LOW, 120}, {18000, EQ3_LOW_ON, 1}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    void *st = inst(t, flat);
+    noise(g_x, LEN, 9);
+    run(t, st, g_x, LEN, ch, 6, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == EQ3_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
+/* --- daw.phaser (v4d3) ------------------------------------------------- */
+
+#define PHASER_RENDER_HASH 0xc97a7575524027cdull
+
+static double ph_level(const float *set, double hz) {
+  const DAW_DEVICE_TYPE *t = &daw_phaser_type;
+  void *st = inst(t, set);
+  sine(g_x, LEN, hz, 0.25f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  return db(level(g_x, LEN / 2, LEN) / 0.25);
+}
+
+/* still (no sweep): a notch at the phaser's frequency, the flanger's
+ * comb at 1 / (2 time); dry/wet 0 the input's bits; the barberpole's
+ * taps fading in and out, no step */
+static void test_phaser(void) {
+  const float ph[] = {PH_NOTCHES, 1, PH_FREQ, 800, PH_AMOUNT, 0, -1};
+  const double at = ph_level(ph, 800), off = ph_level(ph, 60);
+  DAW_TEST_ASSERT(at < -40 && off > -0.5,
+                  "a phaser's notch at 800 Hz still: %.1f dB, 60 Hz %.2f", at,
+                  off);
+  /* four stages turn 800 Hz a whole turn: in phase there, its notches
+   * either side (where they're -180 and -540 degrees) */
+  const float ph2[] = {PH_NOTCHES, 2, PH_FREQ, 800, PH_AMOUNT, 0, -1};
+  const double mid = ph_level(ph2, 800);
+  DAW_TEST_ASSERT(fabs(mid) < 0.01 && ph_level(ph2, 800 * 0.4142) < -40,
+                  "two notches: 800 Hz kept (%.3f dB), one at 331 Hz", mid);
+  const float fl[] = {PH_MODE, 1, PH_TIME, 1, PH_DEPTH, 0, -1};
+  const double comb = ph_level(fl, 500), peak = ph_level(fl, 1000);
+  DAW_TEST_ASSERT(comb < -40 && fabs(peak) < 0.1,
+                  "a flanger at 1 ms still: 500 Hz %.1f dB, 1 kHz %.2f", comb,
+                  peak);
+  const DAW_DEVICE_TYPE *t = &daw_phaser_type;
+  void *st = inst(t, (const float[]){PH_MIX, 0, -1});
+  noise(g_x, LEN, 3);
+  memcpy(g_k, g_x, sizeof(float) * 2 * LEN);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  DAW_TEST_ASSERT(!memcmp(g_x, g_k, sizeof(float) * 2 * LEN),
+                  "dry/wet 0: the input's bits");
+  st = inst(t, (const float[]){PH_MODE, 1, PH_BARBERPOLE, 1, PH_TIME, 5,
+                               PH_DEPTH, 0, PH_SCROLL, 2, -1});
+  sine(g_x, LEN, 300, 0.5f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  float worst = 0.0f;
+  for (uint32_t i = 1; i < LEN; i++) {
+    const float d = fabsf(g_x[2 * i] - g_x[2 * i - 2]);
+    worst = d > worst ? d : worst;
+  }
+  /* 300 Hz at 0.5 moves 0.0196 a frame at most */
+  DAW_TEST_ASSERT(worst < 0.025f,
+                  "a barberpole scrolling at 2 Hz: no step (%.4f a frame)",
+                  worst);
+
+  const CHANGE ch[] = {{3000, PH_FEEDBACK, 70}, {6000, PH_AMOUNT, 90},
+                       {9000, PH_MODE, 1},      {12000, PH_BARBERPOLE, 1},
+                       {15000, PH_SCROLL, -1},  {18000, PH_PHASE, 90}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    st = inst(t, (const float[]){PH_RATE, 3, PH_NOTCHES, 6, -1});
+    noise(g_x, LEN, 11);
+    run(t, st, g_x, LEN, ch, 6, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == PHASER_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
+/* --- daw.reverser (v4d4) ----------------------------------------------- */
+
+#define REVERSER_RENDER_HASH 0xf99c76865c24ea11ull
+
+static void ramp(float *x, uint32_t frames) {
+  for (uint32_t i = 0; i < frames; i++) {
+    x[2 * i] = x[2 * i + 1] = (float)i / (float)frames;
+  }
+}
+
+/* a rising ramp comes out falling: each slice the one before it,
+ * backwards (exactly, between the fades); synced to the tempo; a sine
+ * across the turns without a step; dry/wet 0 the input's bits */
+static void test_reverser(void) {
+  const DAW_DEVICE_TYPE *t = &daw_reverser_type;
+  void *st =
+      inst(t, (const float[]){RVS_SYNC, 0, RVS_TIME, 100, RVS_FADE, 0, -1});
+  ramp(g_x, LEN);
+  memcpy(g_k, g_x, sizeof(float) * 2 * LEN);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  int exact = 1;
+  for (uint32_t n = 200; n < 4600; n++) {
+    exact &= g_x[2 * (2 * 4800 + n)] == g_k[2 * (2 * 4800 - 1 - n)];
+  }
+  DAW_TEST_ASSERT(exact &&
+                      g_x[2 * (2 * 4800 + 1000)] < g_x[2 * (2 * 4800 + 200)],
+                  "100 ms slices: the third the second backwards, exactly");
+  st = inst(t, (const float[]){RVS_DIV, 2, -1});
+  ramp(g_x, LEN);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  DAW_TEST_ASSERT(g_x[2 * (6000 + 3000)] == g_k[2 * 2999],
+                  "a synced 1/16 at 120: 6000 frames a slice");
+  st = inst(t, (const float[]){RVS_SYNC, 0, RVS_TIME, 50, RVS_FADE, 30, -1});
+  sine(g_x, LEN, 200, 0.5f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  float worst = 0.0f;
+  for (uint32_t i = 1; i < LEN; i++) {
+    const float d = fabsf(g_x[2 * i] - g_x[2 * i - 2]);
+    worst = d > worst ? d : worst;
+  }
+  /* 200 Hz at 0.5 moves 0.0131 a frame at most */
+  DAW_TEST_ASSERT(worst < 0.02f, "a sine across the slices: no step (%.4f)",
+                  worst);
+  st = inst(t, (const float[]){RVS_MIX, 0, -1});
+  noise(g_x, LEN, 4);
+  memcpy(g_k, g_x, sizeof(float) * 2 * LEN);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  DAW_TEST_ASSERT(!memcmp(g_x, g_k, sizeof(float) * 2 * LEN),
+                  "dry/wet 0: the input's bits");
+
+  const CHANGE ch[] = {{3000, RVS_FADE, 80},
+                       {7000, RVS_SYNC, 0},
+                       {9000, RVS_TIME, 20},
+                       {15000, RVS_MIX, 40},
+                       {19000, RVS_SYNC, 1}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    st = inst(t, (const float[]){RVS_DIV, 0, -1});
+    noise(g_x, LEN, 12);
+    run(t, st, g_x, LEN, ch, 5, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == REVERSER_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
+/* --- daw.shifter (v4d5) ------------------------------------------------ */
+
+#define SHIFTER_RENDER_HASH 0xef90665cd47db7c9ull
+
+/* channel ch's amplitude at hz over [from, to): a Hann-windowed DFT bin */
+static double tone(const float *x, int ch, uint32_t from, uint32_t to,
+                   double hz) {
+  double re = 0.0, im = 0.0, wsum = 0.0;
+  for (uint32_t i = from; i < to; i++) {
+    const double w =
+        0.5 - 0.5 * cos(2.0 * 3.141592653589793 * (i - from) / (to - from));
+    const double a = 2.0 * 3.141592653589793 * hz * i / RATE;
+    re += w * x[2 * i + ch] * cos(a);
+    im += w * x[2 * i + ch] * sin(a);
+    wsum += w;
+  }
+  return 2.0 * sqrt(re * re + im * im) / wsum;
+}
+
+static void shifted(const float *set) {
+  const DAW_DEVICE_TYPE *t = &daw_shifter_type;
+  void *st = inst(t, set);
+  sine(g_x, LEN, 1000, 0.25f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+}
+
+/* 1 kHz moved 300 Hz up, down, both ways (ring), the right side the
+ * other way (wide) */
+static void test_shifter(void) {
+  shifted((const float[]){SH_SHIFT, 300, -1});
+  const double up = db(tone(g_x, 0, LEN / 2, LEN, 1300) / 0.25),
+               mirror = db(tone(g_x, 0, LEN / 2, LEN, 700) / 0.25),
+               left = db(tone(g_x, 0, LEN / 2, LEN, 1000) / 0.25);
+  DAW_TEST_ASSERT(fabs(up) < 0.1 && mirror < -40 && left < -40,
+                  "+300 Hz: 1300 Hz %.2f dB, 700 Hz %.1f, 1 kHz %.1f", up,
+                  mirror, left);
+  shifted((const float[]){SH_SHIFT, -300, -1});
+  const double down = db(tone(g_x, 0, LEN / 2, LEN, 700) / 0.25);
+  DAW_TEST_ASSERT(fabs(down) < 0.1 &&
+                      db(tone(g_x, 0, LEN / 2, LEN, 1300) / 0.25) < -40,
+                  "-300 Hz: 700 Hz %.2f dB", down);
+  shifted((const float[]){SH_MODE, 1, SH_SHIFT, 300, -1});
+  const double a = db(tone(g_x, 0, LEN / 2, LEN, 700) / 0.25),
+               b = db(tone(g_x, 0, LEN / 2, LEN, 1300) / 0.25);
+  DAW_TEST_ASSERT(fabs(a + 6.02) < 0.1 && fabs(b + 6.02) < 0.1,
+                  "ring: both sidebands at -6 dB (%.2f, %.2f)", a, b);
+  shifted((const float[]){SH_SHIFT, 300, SH_WIDE, 1, -1});
+  DAW_TEST_ASSERT(fabs(db(tone(g_x, 0, LEN / 2, LEN, 1300) / 0.25)) < 0.1 &&
+                      fabs(db(tone(g_x, 1, LEN / 2, LEN, 700) / 0.25)) < 0.1,
+                  "wide: the left up, the right down");
+
+  const DAW_DEVICE_TYPE *t = &daw_shifter_type;
+  const CHANGE ch[] = {{3000, SH_SHIFT, -40},
+                       {7000, SH_WIDE, 1},
+                       {11000, SH_MODE, 1},
+                       {15000, SH_MIX, 30}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    void *st = inst(t, (const float[]){SH_SHIFT, 1131, -1});
+    noise(g_x, LEN, 13);
+    run(t, st, g_x, LEN, ch, 4, blocks[k]);
+    drop(t, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == SHIFTER_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
+/* --- daw.transient (v4d6) ---------------------------------------------- */
+
+#define TRANSIENT_RENDER_HASH 0x6e67e93e7e60f135ull
+
+/* 100 ms of silence, then a 220 Hz sine: held (half life 0), or a
+ * pluck halving every 30 ms */
+static void pluck_or_held(float *x, uint32_t frames, double half) {
+  memset(x, 0, (size_t)frames * 2 * sizeof(float));
+  const uint32_t start = RATE / 10;
+  for (uint32_t i = start; i < frames; i++) {
+    const double t = (double)(i - start) / RATE;
+    x[2 * i] = x[2 * i + 1] =
+        (float)(0.5 * (half > 0 ? pow(0.5, t / half) : 1.0) *
+                sin(2 * 3.141592653589793 * 220 * t));
+  }
+}
+
+static void pluck(float *x, uint32_t frames) { pluck_or_held(x, frames, 0.03); }
+
+static double g_half = 0.03;
+
+static void shaped(const float *set) {
+  const DAW_DEVICE_TYPE *t = &daw_transient_type;
+  void *st = inst(t, set);
+  pluck_or_held(g_x, LEN, g_half);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+}
+
+/* the onset (its first 5 ms) and the tail (100 .. 150 ms on) against the
+ * plain input's, dB */
+static void onset_tail(double *on, double *tail) {
+  const uint32_t at = RATE / 10;
+  pluck_or_held(g_k, LEN, g_half);
+  *on = db(level(g_x, at, at + RATE / 200) / level(g_k, at, at + RATE / 200));
+  *tail = db(level(g_x, at + RATE / 10, at + RATE * 3 / 20) /
+             level(g_k, at + RATE / 10, at + RATE * 3 / 20));
+}
+
+static void test_transient(void) {
+  const DAW_DEVICE_TYPE *t = &daw_transient_type;
+  void *st = inst(t, (const float[]){-1});
+  noise(g_x, LEN, 6);
+  memcpy(g_k, g_x, sizeof(float) * 2 * LEN);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  DAW_TEST_ASSERT(!memcmp(g_x, g_k, sizeof(float) * 2 * LEN),
+                  "at its defaults: the input's bits");
+  /* a held tone: once it's steady the followers meet, nothing changed */
+  double on, tail;
+  g_half = 0;
+  shaped((const float[]){TS_ATTACK, 100, -1});
+  onset_tail(&on, &tail);
+  g_half = 0.03;
+  /* the steady part's 0.2 dB: the averaged level's ripple */
+  DAW_TEST_ASSERT(on > 6 && fabs(tail) < 0.3,
+                  "attack +100 on a held tone: the onset up %.1f dB, the "
+                  "steady part %.2f",
+                  on, tail);
+  shaped((const float[]){TS_ATTACK, -100, -1});
+  onset_tail(&on, &tail);
+  DAW_TEST_ASSERT(on < -6, "attack -100: the onset down %.1f dB", on);
+  shaped((const float[]){TS_SUSTAIN, 100, -1});
+  double on2, tail2;
+  onset_tail(&on2, &tail2);
+  shaped((const float[]){TS_SUSTAIN, 100, TS_PUMP, 100, -1});
+  double on3, tail3;
+  onset_tail(&on3, &tail3);
+  DAW_TEST_ASSERT(tail2 > 3 && fabs(on2) < 1 && tail3 > tail2 + 1.5,
+                  "sustain +100: the tail up %.1f dB (pump 100: %.1f), the "
+                  "onset %.2f",
+                  tail2, tail3, on2);
+  shaped((const float[]){TS_SUSTAIN, -100, -1});
+  onset_tail(&on, &tail);
+  DAW_TEST_ASSERT(tail < -3, "sustain -100: the tail down %.1f dB", tail);
+  st = inst(t, (const float[]){TS_CLIP, 1, -1});
+  sine(g_x, LEN, 300, 2.0f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  float top = 0.0f;
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    top = fabsf(g_x[i]) > top ? fabsf(g_x[i]) : top;
+  }
+  /* the soft curve at 2: 62 / 63 */
+  DAW_TEST_ASSERT(top <= 1.0f && top > 0.98f, "clip: +6 dB held under 1 (%.4f)",
+                  top);
+
+  const CHANGE ch[] = {{3000, TS_ATTACK, 80},  {6000, TS_SUSTAIN, -60},
+                       {9000, TS_SPEED, 2.5f}, {12000, TS_PUMP, 50},
+                       {15000, TS_CLIP, 1},    {18000, TS_MIX, 60}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    st = inst(t, (const float[]){TS_OUTPUT, 3, -1});
+    pluck(g_x, LEN);
+    run(t, st, g_x, LEN, ch, 6, blocks[k]);
+    drop(t, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == TRANSIENT_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
+/* --- daw.pitchshift (v4d7) --------------------------------------------- */
+
+#define PITCHSHIFT_RENDER_HASH 0x42953d915e499bc4ull
+
+static void pitched(const float *set) {
+  const DAW_DEVICE_TYPE *t = &daw_pitchshift_type;
+  void *st = inst(t, set);
+  sine(g_x, LEN, 440, 0.25f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+}
+
+/* 440 Hz an octave down and up; at 0 semitones half a grain late */
+static void test_pitchshift(void) {
+  pitched((const float[]){PS_PITCH, -12, -1});
+  const double down = db(tone(g_x, 0, LEN / 2, LEN, 220) / 0.25),
+               was = db(tone(g_x, 0, LEN / 2, LEN, 440) / 0.25);
+  DAW_TEST_ASSERT(down > -3 && was < -20, "-12: 220 Hz at %.2f dB, 440 Hz %.1f",
+                  down, was);
+  pitched((const float[]){PS_PITCH, 12, -1});
+  const double up = db(tone(g_x, 0, LEN / 2, LEN, 880) / 0.25);
+  DAW_TEST_ASSERT(up > -3 && db(tone(g_x, 0, LEN / 2, LEN, 440) / 0.25) < -20,
+                  "+12: 880 Hz at %.2f dB", up);
+  const DAW_DEVICE_TYPE *t = &daw_pitchshift_type;
+  void *st = inst(t, (const float[]){PS_GRAIN, 50, -1});
+  noise(g_x, LEN, 8);
+  memcpy(g_k, g_x, sizeof(float) * 2 * LEN);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  float worst = 0.0f;
+  for (uint32_t i = 1202; i < LEN; i++) {
+    const float e = fabsf(g_x[2 * i] - g_k[2 * (i - 1202)]);
+    worst = e > worst ? e : worst;
+  }
+  /* the fade at its top: c-µdsp's sine a few ulps under 1 */
+  DAW_TEST_ASSERT(worst < 1e-5f,
+                  "0 semitones: the input 1202 frames late (half of 50 ms "
+                  "and 2; %.2g off)",
+                  worst);
+
+  const CHANGE ch[] = {{3000, PS_PITCH, -12},
+                       {7000, PS_JITTER, 40},
+                       {11000, PS_GRAIN, 20},
+                       {15000, PS_PITCH, 7},
+                       {19000, PS_MIX, 25}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    st = inst(t, (const float[]){PS_PITCH, -2, -1});
+    noise(g_x, LEN, 14);
+    run(t, st, g_x, LEN, ch, 5, blocks[k]);
+    drop(t, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == PITCHSHIFT_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 /* --- daw.disperser, daw.multiband (d10b, d10c) ------------------------ */
 
 #define BANDS_RENDER_HASH 0x6084cb10b0b3f67aull
@@ -1006,6 +1531,13 @@ int main(void) {
   test_dyn_blocks();
   test_delay();
   test_delay_short();
+  test_delay_duck();
+  test_eq3();
+  test_phaser();
+  test_reverser();
+  test_shifter();
+  test_transient();
+  test_pitchshift();
   test_chorus_and_saturator();
   test_reverb();
   test_time_blocks();

@@ -7,6 +7,7 @@
 #include "fx/dyn.h"
 #include "fx/eq.h"
 #include "fx/fdn.h"
+#include "fx/gain.h"
 #include "fx/line.h"
 #include "fx/shape.h"
 #include "synth/osc.h"
@@ -24,11 +25,28 @@
 
 /* --- daw.delay ---------------------------------------------------------- */
 
-static const char *const DIVS[] = {"1/32", "1/16T", "1/16", "1/16.",
-                                   "1/8T", "1/8",   "1/8.", "1/4T",
-                                   "1/4",  "1/4.",  "1/2",  "1 bar"};
-static const double DIV_BEATS[] = {0.125, 1.0 / 6, 0.25, 0.375, 1.0 / 3, 0.5,
-                                   0.75,  2.0 / 3, 1.0,  1.5,   2.0,     4.0};
+const char *const daw_delay_divs[DAW_DELAY_DIVS] = {
+    "1/32", "1/16T", "1/16", "1/16.", "1/8T", "1/8",
+    "1/8.", "1/4T",  "1/4",  "1/4.",  "1/2",  "1 bar"};
+#define DIVS daw_delay_divs
+static const double DIV_BEATS[DAW_DELAY_DIVS] = {
+    0.125, 1.0 / 6, 0.25, 0.375, 1.0 / 3, 0.5,
+    0.75,  2.0 / 3, 1.0,  1.5,   2.0,     4.0};
+
+double daw_delay_beats(int div) {
+  return DIV_BEATS[div < 0                 ? 0
+                   : div >= DAW_DELAY_DIVS ? DAW_DELAY_DIVS - 1
+                                           : div];
+}
+int daw_delay_division(double beats) {
+  for (int i = 0; i < (int)N(DIV_BEATS); i++) {
+    if (fabs(DIV_BEATS[i] - beats) < 1e-9) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 /* the longest time: a bar at 60 BPM */
 #define DLY_MAX_S 4
 /* a moving time's glide, ms (the pole's time constant) */
@@ -54,7 +72,17 @@ static const DAW_PARAM_INFO DLY_INFO[DLY_PARAMS] = {
      "freq"},
     {11, "filter width", "oct", 0.5f, 9, 4, LIN, NULL, A, G_FEEDBACK, "width"},
     {12, "dry/wet", "%", 0, 100, 50, LIN, NULL, A, G_DLY_OUT, "mix"},
+    {13, "duck", "%", 0, 100, 0, LIN, NULL, A, G_DLY_OUT, NULL},
+    {14, "pan", "", -1, 1, 0, LIN, NULL, A, G_DLY_OUT, NULL},
 };
+
+/* the duck's compressor: the wet pulled down to where the input stays
+ * under its threshold -- an input at -10 dB takes it 30 dB down, gone in
+ * a mix -- coming back over its release once the input stops */
+#define DLY_DUCK_DB -40.0f
+#define DLY_DUCK_KNEE 12.0f
+#define DLY_DUCK_ATTACK 2.0f
+#define DLY_DUCK_RELEASE 100.0f
 
 typedef struct {
   uint32_t rate;
@@ -64,11 +92,14 @@ typedef struct {
   float d[2], target[2]; /* the times, frames: now and where they go */
   float glide;           /* their pole */
   UDSP_SMOOTH fb, mix;   /* fractions */
+  UDSP_SMOOTH duck;      /* a fraction */
+  UDSP_SMOOTH gl, gr;    /* the wet's pan */
+  UDSP_COMP comp;        /* the duck's */
   UDSP_EQ_BAND lo, hi;   /* the feedback's band */
   UDSP_LINE line[2];
   /* a chunk's times, reads (then the band's, interleaved) and pushes */
   float dt[2][DLY_CHUNK], y[2][DLY_CHUNK], yb[2 * DLY_CHUNK],
-      push[2][DLY_CHUNK];
+      push[2][DLY_CHUNK], gain[DLY_CHUNK];
   float mem[]; /* the lines' */
 } DLY;
 
@@ -94,6 +125,12 @@ static void dly_init(void *st, const DAW_SETUP *s, const void *data) {
   udsp_line_init(&d->line[1], d->mem + n, n);
   udsp_smooth_init(&d->fb, 0.4f, daw_fx_smooth_frames(s->rate));
   udsp_smooth_init(&d->mix, 0.5f, daw_fx_smooth_frames(s->rate));
+  udsp_smooth_init(&d->duck, 0.0f, daw_fx_smooth_frames(s->rate));
+  udsp_smooth_init(&d->gl, 1.0f, daw_fx_smooth_frames(s->rate));
+  udsp_smooth_init(&d->gr, 1.0f, daw_fx_smooth_frames(s->rate));
+  udsp_comp_set(&d->comp, DLY_DUCK_DB, 1e9f, DLY_DUCK_KNEE, DLY_DUCK_ATTACK,
+                DLY_DUCK_RELEASE, 0, s->rate);
+  udsp_comp_reset(&d->comp);
   udsp_eq_reset(&d->lo);
   udsp_eq_reset(&d->hi);
 }
@@ -135,6 +172,16 @@ static void dly_set(void *st, uint32_t i, float x) {
   case DLY_MIX:
     daw_fx_glide(&d->mix, x * 0.01f, d->live);
     break;
+  case DLY_DUCK:
+    daw_fx_glide(&d->duck, x * 0.01f, d->live);
+    break;
+  case DLY_PAN: {
+    float l, r;
+    udsp_pan_gains(x, UDSP_PAN_BALANCE, &l, &r);
+    daw_fx_glide(&d->gl, l, d->live);
+    daw_fx_glide(&d->gr, r, d->live);
+    break;
+  }
   case DLY_FILTER:
   case DLY_FREQ:
   case DLY_WIDTH:
@@ -190,6 +237,20 @@ static void dly_render(void *st, float *io, uint32_t frames) {
       UDSP_EQ_BAND *const band[2] = {&d->lo, &d->hi};
       udsp_eq_chain(band, 2, d->yb, k);
     }
+    /* the duck's detector listens only while it's in use: turned up, it
+     * starts from rest (its attack a couple of ms) */
+    const int ducking = !udsp_smooth_settled(&d->duck) || d->duck.value != 0.0f;
+    const int shaped = ducking || !udsp_smooth_settled(&d->gl) ||
+                       !udsp_smooth_settled(&d->gr) || d->gl.value != 1.0f ||
+                       d->gr.value != 1.0f;
+    if (ducking) {
+      udsp_comp_gain(&d->comp, io, d->gain, k);
+    } else {
+      udsp_comp_reset(&d->comp);
+      for (uint32_t i = 0; i < k; i++) {
+        d->gain[i] = 1.0f;
+      }
+    }
     for (uint32_t i = 0; i < k; i++) {
       const float fb = udsp_smooth_next(&d->fb), m = udsp_smooth_next(&d->mix);
       const float l = io[2 * i], r = io[2 * i + 1];
@@ -202,8 +263,16 @@ static void dly_render(void *st, float *io, uint32_t frames) {
         d->push[0][i] = l + fb * y0;
         d->push[1][i] = r + fb * y1;
       }
-      io[2 * i] = l * (1.0f - m) + y0 * m;
-      io[2 * i + 1] = r * (1.0f - m) + y1 * m;
+      /* the duck and the pan on what's heard, not on the repeats */
+      float o0 = y0, o1 = y1;
+      if (shaped) {
+        const float u = udsp_smooth_next(&d->duck);
+        const float w = 1.0f - u + u * d->gain[i];
+        o0 *= w * udsp_smooth_next(&d->gl);
+        o1 *= w * udsp_smooth_next(&d->gr);
+      }
+      io[2 * i] = l * (1.0f - m) + o0 * m;
+      io[2 * i + 1] = r * (1.0f - m) + o1 * m;
     }
     udsp_line_write(&d->line[0], d->push[0], k);
     udsp_line_write(&d->line[1], d->push[1], k);

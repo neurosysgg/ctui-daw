@@ -4,6 +4,58 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 70 (2026-10-25) [ctui-wm 277]: v4d, the inner modules
+
+ctui-wm's `notes/vst-replace.md` "v4d".
+
+- **Measured** (every snap-in model in the corpus, Phase Plant's own
+  objects left out: 83 distinct, 14251 instances; a few templates
+  copied): Filter, Delay (880 duck fully, LFOs pan 880), Chorus,
+  Ensemble, Reverb, Stereo, 3-Band EQ, Reverser, Phaser, Flanger
+  (barberpole), Frequency Shifter, Transient Shaper, Pitch Shifter
+  (granular, "correlated"), Carve EQ.
+- **The user's calls**: the delay's duck and pan; a new EQ Three; a new
+  Phaser-Flanger; Reverser, Frequency Shifter, Transient Shaper and a
+  Pitch Shifter as devices; Carve EQ not now.
+- **Built** (v4d1-v4d7): daw.delay's `duck` (a compressor keyed by the
+  input on the heard wet, not the repeats) and `pan` (ids 13, 14; the
+  same bits at 0); `eq3.c` (EQ Three over c-µdsp's crossover, gains
+  -70..+24 dB -- Kilohearts' guessed range inside ours --, kills),
+  `phaser.c` (phaser: first-order allpass pairs swept in octaves, tan
+  from c-µdsp's sines; flanger: a swept delay or a barberpole -- two
+  taps rising half a turn apart, sin^2 fades), `reverser.c` (grains of
+  a slice and a fade, smoothstep crossfades; synced by the delay's
+  divisions, now exported), `shifter.c` (Niemitalo's Hilbert pair -- the
+  first chain late, 49 dB of the other sideband gone at 1 kHz --; ring,
+  wide), `transient.c` (two pairs of followers on |x| averaged over 10
+  ms, gain = attack x onset gap + sustain x tail gap, +-24 dB; speed,
+  pump, clip), `pitchshift.c` (two taps sweeping a grain at 2^(st/12)
+  - 1 frames a frame, sin^2 fades, seeded jitter). The import
+  (`khs_build.c`): Filter -> EQ Eight (slope n as n 12 dB bands, the
+  Butterworth's Qs, q on the last), Delay (2/16 our 1/8, ...), Chorus
+  (multi-tap our ensemble), Ensemble (detune read as semitones: the
+  sweep that bends so far), Reverb (damping a share, a guess), Stereo
+  (the Utility: width = side / mid at the mid's gain), 3-Band EQ,
+  Phaser (order our notches), Flanger (scroll 0..1 still at 0.5, a
+  guess), Reverser, Frequency Shifter, Transient Shaper, Pitch Shifter;
+  their knobs in the macro table (scales past mix guessed). The
+  placeholder tests now use a Resonator.
+- **Measured** (every project, 1181 imported, the same 661 / 3 as
+  before): placeholders inside the containers 6058 -> 459 (Carve EQ
+  456, Comb Filter 2, Formant Filter 1); top-level ours now: Transient
+  Shaper 1272, Pitch Shifter 344, Frequency Shifter 213, Phaser 208,
+  Flanger 208. Reported most: a Delay's tone (822), an Ensemble's voices
+  (641), a Reverb's early reflections (230), a Pitch Shifter's
+  correlated grains (358).
+- **Checked**: fx_test (each device: what it does to a sine / ramp /
+  pluck, dry/wet 0 the input's bits, any block size the same bits, a
+  hash each), khs_test (each module's mapping, what's held and
+  reported, the delay's pan and a Filter's cutoff under macros, the
+  3-Band EQ's), a made-inner khs seed; the screens: the picker's new
+  rows (taller, a ▼), and the latency case back on a Limiter (since
+  some earlier insertion it had added a Gate); `make check`; fuzz khs
+  and flp 3 min each, every corpus replayed; the FL corpus under ASan.
+
 ## Session 69 (2026-10-24) [ctui-wm 276]: v4c, Kilohearts' Dynamics
 
 ctui-wm's `notes/vst-replace.md` "v4c".

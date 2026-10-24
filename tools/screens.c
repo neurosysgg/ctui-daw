@@ -592,13 +592,13 @@ static const CTUI_HARNESS_STEP menus_steps[] = {
  * total; the track menu's Reduced latency when monitoring */
 static const CTUI_HARNESS_STEP latency_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
-    /* a limiter on the first track (the picker's ninth effect, past the
-     * seven MIDI effects, its second picked first) */
+    /* a limiter on the first track (sixteen down the picker: past the
+     * MIDI effects, EQ Eight, EQ Three, the Compressor and the Gate) */
     K(F6), K("a"),
     K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
-          CTUI_HK_DOWN CTUI_HK_DOWN),
+          CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN),
     K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
-          CTUI_HK_DOWN CTUI_HK_DOWN),
+          CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN),
     K(CTUI_HK_ENTER), D,
     /* its lookahead focused (a click), up to 6 ms (the wheel) while it
      * plays: built again for it */

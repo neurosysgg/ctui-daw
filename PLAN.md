@@ -124,8 +124,14 @@ Kilohearts' Dynamics over c-µdsp's up / down compressor by its slopes
 (expansion too) and a knee; the import makes all 5016 of the corpus'
 ours, their macros mapped (the high ratio's knob (1 - n)^2 from the
 corpus, the rest guessed; attack and release read as ms -- the FL VM
-to say). Next: v4d the other inner modules (Reverser 1233, Delay 1050,
-Filter 912, Chorus / Stereo 684, ...).
+to say). v4d built (session 70, the user's calls): the delay's duck and
+pan; Filter, Delay, Chorus, Ensemble, Reverb, Stereo onto what exists;
+new daw.eq3 (EQ Three), daw.phaser (Phaser-Flanger), daw.reverser,
+daw.shifter, daw.transient, daw.pitchshift and their Kilohearts
+modules: inside the containers 6058 -> 459 placeholders (Carve EQ 456
+left: not now, the user's call), top-level Transient Shaper / Pitch
+Shifter / Frequency Shifter / Phaser / Flanger ours (2245). Their knobs'
+scales past mix are guesses -- the FL VM to settle with the rest.
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

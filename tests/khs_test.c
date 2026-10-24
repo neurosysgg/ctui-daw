@@ -494,7 +494,7 @@ static void test_distortion(void) {
   DAW_TEST_ASSERT(is(d, "daw.saturator") && pv(d, "drive") == 36 &&
                       strstr(lines, "held to our 36"),
                   "a drive past ours: held, reported");
-  d = made_of("{\"model\": {\"$type\": \"phaser\"}}", &ch, &made);
+  d = made_of("{\"model\": {\"$type\": \"resonator\"}}", &ch, &made);
   DAW_TEST_ASSERT(!d && ch && ch->n_devices == 0 && !lines[0],
                   "a module we've no device for: nothing made, nothing said");
   daw_project_free(proj);
@@ -657,11 +657,18 @@ static void test_convolver(void) {
   "{\"gain\": \"" g "\", \"pan\": \"" pan "\", \"mix\": \"" mix                \
   "\", \"mute\": \"" mute "\", \"solo\": \"false\", \"enabled\": \"" on        \
   "\", \"snapins\": {\"snapins\": [" ins "]}}"
+#define MOD(module, path, k, amount)                                           \
+  "{\"target\": {\"module\": \"" module "\", \"path\": {\"entries\": [" path   \
+  "]}}, \"source\": {\"path\": {\"entries\": [\"macros\", \"" k                \
+  "\", \"modulation_source\"]}}, \"amount\": \"" amount                        \
+  "\", \"enabled\": \"true\"}"
+#define MACRO(v, mode)                                                         \
+  "{\"name\": \"M\", \"value\": \"" v "\", \"range_mode\": \"" mode "\"}"
 #define PLAIN(ins) LANE("1", "0", "1", "false", "true", ins)
 #define SNAP(model) "{\"type_id\": \"kxxx\", \"state\": {\"model\": " model "}}"
 #define DISPERSER "{\"$type\": \"disperser\", \"order\": \"4\"}"
 #define GAIN(g) "{\"$type\": \"gain\", \"gain\": \"" g "\"}"
-#define REVERSER "{\"$type\": \"reverser\"}"
+#define RESONATOR "{\"$type\": \"resonator\"}"
 
 #define MULTIPASS                                                                                              \
   "{\"model\": {\"$type\": \"multipass\", \"split_1_frequency\": "                                             \
@@ -670,7 +677,7 @@ static void test_convolver(void) {
   "\"1\", \"mix\": \"0.25\"}, \"lanes\": [" LANE("0.5", "0", "1", "false", "true", SNAP(DISPERSER)) ", " LANE( \
       "1", "0", "1", "true", "true",                                                                           \
       SNAP(                                                                                                    \
-          DISPERSER)) ", " PLAIN(SNAP(REVERSER)) ", " PLAIN("") ", " PLAIN(SNAP(GAIN("2"))) ", " PLAIN(SNAP(GAIN("0.5"))) ", " PLAIN(SNAP("{\"$type\": \"limiter\"}")) "]}}"
+          DISPERSER)) ", " PLAIN(SNAP(RESONATOR)) ", " PLAIN("") ", " PLAIN(SNAP(GAIN("2"))) ", " PLAIN(SNAP(GAIN("0.5"))) ", " PLAIN(SNAP("{\"$type\": \"limiter\"}")) "]}}"
 #define SNAP_HEAP                                                                                                                                            \
   "{\"model\": {\"$type\": \"micropass\", \"routing_1\": \"true\", "                                                                                         \
   "\"routing_2\": \"false\", \"routing_3\": \"true\", \"routing_4\": "                                                                                       \
@@ -699,11 +706,48 @@ static void test_convolver(void) {
                                                                                                               "\"1\"}}}}") "]}}"
 
 /* the fuzzer's seeds (tools/fuzz/seeds/khs/): KHS_SEEDS=DIR writes them */
+/* v4d's modules in one Snap Heap, a macro on each of three */
+static const char INNER[] =
+    "{\"model\": {\"$type\": \"micropass\", \"macros\": [{\"value\": \""
+    "0.7\", \"range_mode\": \"bipolar\"}], \"globals\": {\"numModulatio"
+    "ns\": \"3\", \"modulations\": [{\"target\": {\"module\": \"1\", \""
+    "path\": {\"entries\": [\"cutoff\"]}}, \"source\": {\"path\": {\"en"
+    "tries\": [\"macros\", \"0\", \"modulation_source\"]}}, \"amount\":"
+    " \"0.3\", \"enabled\": \"true\"}, {\"target\": {\"module\": \"2\","
+    " \"path\": {\"entries\": [\"pan\"]}}, \"source\": {\"path\": {\"en"
+    "tries\": [\"macros\", \"0\", \"modulation_source\"]}}, \"amount\":"
+    " \"-0.5\", \"enabled\": \"true\"}, {\"target\": {\"module\": \"9\""
+    ", \"path\": {\"entries\": [\"attack\"]}}, \"source\": {\"path\": {"
+    "\"entries\": [\"macros\", \"0\", \"modulation_source\"]}}, \"amoun"
+    "t\": \"0.4\", \"enabled\": \"true\"}]}, \"lanes\": [{\"gain\": \"1"
+    "\", \"pan\": \"0\", \"mix\": \"1\", \"mute\": \"false\", \"solo\":"
+    " \"false\", \"enabled\": \"true\", \"snapins\": {\"snapins\": [{\""
+    "instance_id\": \"1\", \"state\": {\"model\": {\"$type\": \"filter"
+    "\", \"type\": \"high_pass\", \"slope\": \"2\"}}}, {\"instance_id\""
+    ": \"2\", \"state\": {\"model\": {\"$type\": \"delay\", \"duck\": "
+    "\"1\"}}}, {\"instance_id\": \"3\", \"state\": {\"model\": {\"$type"
+    "\": \"chorus\"}}}, {\"instance_id\": \"4\", \"state\": {\"model\":"
+    " {\"$type\": \"unison\", \"detune\": \"1\"}}}, {\"instance_id\": "
+    "\"5\", \"state\": {\"model\": {\"$type\": \"reverb\"}}}, {\"instan"
+    "ce_id\": \"6\", \"state\": {\"model\": {\"$type\": \"stereo\", \"m"
+    "id\": \"0\"}}}, {\"instance_id\": \"7\", \"state\": {\"model\": {"
+    "\"$type\": \"quick_eq\"}}}, {\"instance_id\": \"8\", \"state\": {"
+    "\"model\": {\"$type\": \"flanger\", \"barberpole\": \"true\"}}}, {"
+    "\"instance_id\": \"9\", \"state\": {\"model\": {\"$type\": \"trans"
+    "ient_shaper\"}}}, {\"instance_id\": \"10\", \"state\": {\"model\":"
+    " {\"$type\": \"reverser\"}}}, {\"instance_id\": \"11\", \"state\":"
+    " {\"model\": {\"$type\": \"frequency_shifter\"}}}, {\"instance_id"
+    "\": \"12\", \"state\": {\"model\": {\"$type\": \"pitch_shift\"}}},"
+    " {\"instance_id\": \"13\", \"state\": {\"model\": {\"$type\": \"ph"
+    "aser\"}}}]}}]}}";
+
 static void seeds(const char *to) {
-  static const char *const json[] = {LIMITER, HEAP, MULTIPASS, SNAP_HEAP};
+  static const char *const json[] = {LIMITER, HEAP, MULTIPASS, SNAP_HEAP,
+                                     INNER};
   static const char *const names[] = {"made-limiter", "made-heap",
-                                      "made-multipass", "made-snap-heap"};
-  for (int i = 0; i < 4; i++) {
+                                      "made-multipass", "made-snap-heap",
+                                      "made-inner"};
+  for (int i = 0; i < 5; i++) {
     size_t n = 0;
     uint8_t *s = json_state(json[i], i, &n);
     char path[600];
@@ -732,7 +776,7 @@ static int vol(const DAW_CHAIN *c, double v) {
 }
 
 /* a Multipass: its pre lane (6), its five bands split where it says --
- * a band's gain its chain's, one muted its snap-ins bypassed, a Reverser
+ * a band's gain its chain's, one muted its snap-ins bypassed, a Resonator
  * a placeholder holding its model --, its post lane (7); its master's mix
  * the rack's own dry / wet */
 static void test_multipass(void) {
@@ -764,12 +808,12 @@ static void test_multipass(void) {
       vol(b1, 0.5) && is(dev(b1, 0), "daw.disperser") && !dev(b1, 0)->bypass &&
           vol(b2, 1) && dev(b2, 0) && dev(b2, 0)->bypass && pl &&
           !strcmp(pl->format, "kilohearts") && !strcmp(pl->id, "kxxx") &&
-          !strcmp(pl->name, "Reverser") && b4->n_devices == 0,
+          !strcmp(pl->name, "Resonator") && b4->n_devices == 0,
       "a band's gain its chain's, a muted one's snap-ins "
-      "bypassed, a Reverser a placeholder, an empty band empty");
+      "bypassed, a Resonator a placeholder, an empty band empty");
   DAW_TEST_ASSERT(
       !strcmp(made, "our rack, its bands: 5 snap-ins ours, 1 placeholder") &&
-          strstr(lines, "a Reverser inside: none of our devices for it yet"),
+          strstr(lines, "a Resonator inside: none of our devices for it yet"),
       "said: %s", made);
 }
 
@@ -819,14 +863,6 @@ static void test_snap_heap(void) {
 }
 
 /* a modulation: target module and path, its source macro, its amount */
-#define MOD(module, path, k, amount)                                           \
-  "{\"target\": {\"module\": \"" module "\", \"path\": {\"entries\": [" path   \
-  "]}}, \"source\": {\"path\": {\"entries\": [\"macros\", \"" k                \
-  "\", \"modulation_source\"]}}, \"amount\": \"" amount                        \
-  "\", \"enabled\": \"true\"}"
-#define MACRO(v, mode)                                                         \
-  "{\"name\": \"M\", \"value\": \"" v "\", \"range_mode\": \"" mode "\"}"
-
 /* a Snap Heap's macros onto ours: a unipolar one on a Distortion's mix
  * (0 + 1 at 0.5: 50 %), a bipolar one on a Gain (0 dB +-0.2 of a guessed
  * -36..+36 dB: at 0.25, -7.2 dB), an inverted one on a nested Multipass'
@@ -1079,6 +1115,524 @@ static void test_dynamics_macros(void) {
                   dy ? (double)pv(dy, "low ratio") : -1.0);
 }
 
+/* v4d1: the inner modules onto what exists, from the corpus' states */
+#define M(body) "{\"model\": {" body "}}"
+
+static void test_filter(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(M("\"$type\": \"filter\", \"cutoff\": \"679.3036\", "
+                            "\"gain\": \"6\", \"q\": \"0.6827568\", \"slope\": "
+                            "\"2\", \"type\": \"high_pass\""),
+                          &ch, &made);
+  DAW_TEST_ASSERT(
+      is(d, "daw.eq8") && pv(d, "band1 on") == 1 && pv(d, "band1 shape") == 1 &&
+          pv(d, "band2 on") == 1 && pv(d, "band2 shape") == 1 &&
+          pv(d, "band3 on") == 0 && pv(d, "band8 on") == 0 &&
+          near(pv(d, "band1 freq"), 679.3036) &&
+          near(pv(d, "band2 freq"), 679.3036) &&
+          fabs(pv(d, "band1 q") - 0.541196) < 1e-4 &&
+          fabs(pv(d, "band2 q") - 1.306563 * 0.6827568 * 1.4142136) < 1e-4 &&
+          !strcmp(made, "our EQ Eight, a band a stage") && !lines[0],
+      "a high pass of slope 2: two 12 dB cuts, the Butterworth's "
+      "Qs, the second at q's share (%g, %g)",
+      d ? (double)pv(d, "band1 q") : -1.0, d ? (double)pv(d, "band2 q") : -1.0);
+  d = made_of(M("\"$type\": \"filter\", \"cutoff\": \"3298.5625\", \"gain\": "
+                "\"-6.5351167\", \"q\": \"1.5225943\", \"slope\": \"3\", "
+                "\"type\": \"peak\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(
+      is(d, "daw.eq8") && pv(d, "band1 shape") == 3 &&
+          near(pv(d, "band1 gain"), -6.5351167) &&
+          near(pv(d, "band1 q"), 1.5225943) && pv(d, "band2 on") == 0 &&
+          strstr(lines, "a Filter's slope of 3 on a peak: one band"),
+      "a peak: one bell at its gain and q, a slope reported");
+  d = made_of(M("\"$type\": \"filter\", \"cutoff\": \"4862.9\", \"q\": "
+                "\"0.33\", \"type\": \"low_pass\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.eq8") && pv(d, "band1 shape") == 6 &&
+                      near(pv(d, "band1 q"), 0.33) && pv(d, "band2 on") == 0,
+                  "a low pass of slope 1: one 12 dB high cut at q");
+  d = made_of(M("\"$type\": \"filter\", \"type\": \"comb\""), &ch, &made);
+  DAW_TEST_ASSERT(!d && ch->n_devices == 0 &&
+                      strstr(lines, "a Filter's comb: none of EQ Eight's"),
+                  "a type we lack: nothing made, reported");
+}
+
+static void test_delay(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      M("\"$type\": \"delay\", \"delay_denominator\": \"denominator_16\", "
+        "\"delay_numerator\": \"2\", \"delay_time\": \"0.2\", \"duck\": "
+        "\"1\", \"feedback\": \"0.5\", \"mix\": \"0.2904762\", \"pan\": "
+        "\"-0.25\", \"ping_pong\": \"true\", \"sync_mode\": \"sync\", "
+        "\"tone\": \"0.42095268\""),
+      &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.delay") && pv(d, "sync") == 1 &&
+                      pv(d, "div left") == 5 && pv(d, "div right") == 5 &&
+                      pv(d, "link") == 1 && pv(d, "ping pong") == 1 &&
+                      near(pv(d, "feedback"), 50) && pv(d, "filter") == 0 &&
+                      near(pv(d, "dry/wet"), 29.04762) &&
+                      near(pv(d, "duck"), 100) && near(pv(d, "pan"), -0.25) &&
+                      !strcmp(made, "our delay") &&
+                      strstr(lines, "a Delay's tone: left out"),
+                  "2/16 synced: our 1/8, ping-pong, ducked, panned; the tone "
+                  "reported");
+  d = made_of(M("\"$type\": \"delay\", \"delay_denominator\": "
+                "\"denominator_8t\", \"delay_numerator\": \"1\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.delay") && pv(d, "div left") == 4 && !lines[0],
+                  "1/8t: our 1/8T");
+  d = made_of(
+      M("\"$type\": \"delay\", \"delay_time\": \"0.01\", \"sync_mode\": "
+        "\"ms\""),
+      &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.delay") && pv(d, "sync") == 0 &&
+                      near(pv(d, "time left"), 10) &&
+                      near(pv(d, "time right"), 10),
+                  "in ms: 10 ms both sides");
+  d = made_of(M("\"$type\": \"delay\", \"delay_denominator\": "
+                "\"denominator_16\", \"delay_numerator\": \"5\", "
+                "\"delay_time\": \"0.3\", \"feedback\": \"1\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.delay") && pv(d, "sync") == 0 &&
+                      near(pv(d, "time left"), 300) &&
+                      near(pv(d, "feedback"), 95) &&
+                      strstr(lines, "division (1.25 beats): none of ours") &&
+                      strstr(lines, "feedback of 100 %: held to our 95"),
+                  "5/16: none of our divisions, its ms; feedback held");
+}
+
+static void test_chorus_reverb(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      M("\"$type\": \"chorus\", \"delay\": \"0.0012553268\", \"depth\": "
+        "\"0.0010629073\", \"mix\": \"1\", \"multiTap\": \"true\", \"rate\": "
+        "\"2.6035788\", \"spread\": \"0.5313012\""),
+      &ch, &made);
+  DAW_TEST_ASSERT(
+      is(d, "daw.chorus") && pv(d, "mode") == 1 &&
+          near(pv(d, "rate"), 2.6035788) && near(pv(d, "depth"), 1.0629073) &&
+          near(pv(d, "delay"), 1.2553268) && near(pv(d, "width"), 53.13012) &&
+          near(pv(d, "dry/wet"), 100) && !lines[0],
+      "a multi-tap Chorus: our ensemble, its times in ms");
+  d = made_of(M("\"$type\": \"chorus\", \"delay\": \"0.00077798305\", "
+                "\"multiTap\": \"false\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.chorus") && pv(d, "mode") == 0 &&
+                      near(pv(d, "delay"), 1) &&
+                      strstr(lines, "delay of 0.78 ms: held to our 1 .. 30"),
+                  "a 0.78 ms delay held to our 1, reported");
+  d = made_of(M("\"$type\": \"unison\", \"detune\": \"1\", \"mix\": "
+                "\"0.25\", \"spread\": \"1\", \"voices\": \"16\""),
+              &ch, &made);
+  const double bend = pow(2, 1 / 12.0) - 1, hz = bend / (2 * 3.14159265 * 0.01);
+  DAW_TEST_ASSERT(is(d, "daw.chorus") && pv(d, "mode") == 1 &&
+                      fabs(pv(d, "rate") - hz) < 1e-3 &&
+                      near(pv(d, "depth"), 10) && near(pv(d, "dry/wet"), 25) &&
+                      strstr(lines, "16 voices as our ensemble's three"),
+                  "an Ensemble a semitone wide: our ensemble at 10 ms, %.3f "
+                  "Hz",
+                  d ? (double)pv(d, "rate") : -1.0);
+  d = made_of(M("\"$type\": \"unison\", \"detune\": \"0.089047626\""), &ch,
+              &made);
+  const double b2 = pow(2, 0.089047626 / 12) - 1;
+  DAW_TEST_ASSERT(is(d, "daw.chorus") && near(pv(d, "rate"), 0.5) &&
+                      near(pv(d, "depth"), b2 / (2 * 3.14159265 * 0.5) * 1000),
+                  "9 cents: at 0.5 Hz, %.3f ms",
+                  d ? (double)pv(d, "depth") : -1);
+  d = made_of(M("\"$type\": \"reverb\", \"damping\": \"24\", \"decay\": "
+                "\"2.0565355\", \"early\": \"0.25\", \"mix\": \"0.13983631\", "
+                "\"size\": \"0.93159235\", \"width\": \"1\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.reverb") && near(pv(d, "decay"), 2.0565355) &&
+                      near(pv(d, "size"), 93.159235) &&
+                      fabs(pv(d, "damping") - 20000 * pow(0.025, 0.24)) < 0.1 &&
+                      pv(d, "low cut") == 20 && pv(d, "high cut") == 20000 &&
+                      pv(d, "predelay") == 0 &&
+                      near(pv(d, "dry/wet"), 13.983631) && !lines[0],
+                  "a Reverb: decay, size, damping (%.0f Hz), mix",
+                  d ? (double)pv(d, "damping") : -1.0);
+}
+
+static void test_stereo(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      M("\"$type\": \"stereo\", \"mid\": \"0\", \"pan\": \"0\", \"width\": "
+        "\"6\""),
+      &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.utility") && pv(d, "width mode") == 1 &&
+                      pv(d, "mid/side") == 100 &&
+                      fabs(pv(d, "gain") - 20 * log10(6)) < 1e-3,
+                  "no mid, a side of 6: the side alone, +15.6 dB");
+  d = made_of(M("\"$type\": \"stereo\", \"mid\": \"0.5\", \"width\": \"1\", "
+                "\"pan\": \"0.3\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.utility") && pv(d, "width mode") == 0 &&
+                      near(pv(d, "width"), 200) &&
+                      fabs(pv(d, "gain") + 6.0206) < 1e-3 &&
+                      near(pv(d, "balance"), 0.3),
+                  "a mid of 0.5, a side of 1: 200 %% wide at -6 dB, panned");
+  d = made_of(M("\"$type\": \"stereo\", \"mid\": \"1\", \"width\": \"0\""), &ch,
+              &made);
+  DAW_TEST_ASSERT(is(d, "daw.utility") && pv(d, "width") == 0 &&
+                      pv(d, "gain") == 0 && pv(d, "mute") == 0,
+                  "mid alone: 0 %% wide");
+  d = made_of(M("\"$type\": \"stereo\", \"mid\": \"0\", \"width\": \"0\""), &ch,
+              &made);
+  DAW_TEST_ASSERT(is(d, "daw.utility") && pv(d, "mute") == 1, "neither: muted");
+}
+
+/* v4d2: a 3-Band EQ as our EQ Three; Bright on its high gain (bipolar,
+ * a third of the knob: +-24 dB, a guess, so +-16) */
+static void test_three_band(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      M("\"$type\": \"quick_eq\", \"high_gain\": \"2.4276276\", "
+        "\"high_split\": \"1678.9203\", \"low_gain\": \"0\", \"low_split\": "
+        "\"220\", \"mid_gain\": \"-2.9509802\""),
+      &ch, &made);
+  DAW_TEST_ASSERT(
+      is(d, "daw.eq3") && near(pv(d, "low"), 0) &&
+          near(pv(d, "mid"), -2.9509802) && near(pv(d, "high"), 2.4276276) &&
+          near(pv(d, "freq low"), 220) && near(pv(d, "freq high"), 1678.9203) &&
+          !strcmp(made, "our EQ Three") && !lines[0],
+      "a 3-Band EQ: its splits and gains");
+  d = made_of(M("\"$type\": \"quick_eq\", \"high_gain\": \"30\", "
+                "\"low_split\": \"10\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.eq3") && near(pv(d, "high"), 24) &&
+                      near(pv(d, "freq low"), 30) &&
+                      strstr(lines, "high gain of 30.0 dB: held to our 24") &&
+                      strstr(lines, "splits 10 / 2500 Hz: held to ours"),
+                  "past our ranges: held, reported");
+  d = made_of(
+      "{\"model\": {\"$type\": \"micropass\", \"macros\": [" MACRO(
+          "0.9",
+          "bipolar") "], \"globals\": {\"numModulations\": \"1\", "
+                     "\"modulations\": [" MOD(
+                         "1", "\"high_gain\"", "0",
+                         "0.33289492") "]}, "
+                                       "\"lanes\": "
+                                       "[" PLAIN(
+                                           "{"
+                                           "\"instance_id\": \"1\", \"state\": "
+                                           "{\"model\": {\"$type\": "
+                                           "\"quick_eq\", \"high_gain\": "
+                                           "\"0\"}}}") "]}}",
+      &ch, &made);
+  const DAW_DEVICE *eq = dev(chain(d, 0), 0);
+  DAW_DEVICE *rack = NULL;
+  const int hg = eq ? daw_param_index(eq->type, "high") : -1;
+  const DAW_MACRO_MAP *m =
+      hg >= 0 ? daw_macro_of(proj, eq->id, (uint32_t)hg, &rack) : NULL;
+  DAW_TEST_ASSERT(
+      is(eq, "daw.eq3") && m && fabs(m->min + 0.33289492 * 48) < 1e-3 &&
+          fabs(m->max - 0.33289492 * 48) < 1e-3 &&
+          fabs(pv(eq, "high") - 0.8 * 0.33289492 * 48) < 1e-3,
+      "Bright on the high gain: -16 .. +16 dB, at 0.9 +12.8 (%g .. "
+      "%g, %g)",
+      m ? m->min : -1.0, m ? m->max : -1.0, eq ? (double)pv(eq, "high") : -1.0);
+}
+
+/* v4d3: the Phaser and the Flanger on our Phaser-Flanger */
+static void test_phaser_flanger(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d =
+      made_of(M("\"$type\": \"phaser\", \"cutoff\": \"161.01772\", \"depth\": "
+                "\"0.7311111\", \"mix\": \"1\", \"order\": \"5\", \"rate\": "
+                "\"0.58115196\", \"spread\": \"0.5677779\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.phaser") && pv(d, "mode") == 0 &&
+                      pv(d, "notches") == 5 && near(pv(d, "freq"), 161.01772) &&
+                      near(pv(d, "amount"), 73.11111) &&
+                      near(pv(d, "rate"), 0.58115196) &&
+                      near(pv(d, "phase"), 0.5677779 * 180) &&
+                      near(pv(d, "dry/wet"), 100) &&
+                      !strcmp(made, "our Phaser-Flanger") && !lines[0],
+                  "a Phaser: its order our notches, depth the sweep");
+  d = made_of(M("\"$type\": \"flanger\", \"barberpole\": \"true\", \"delay\": "
+                "\"0.000921392\", \"feedback\": \"0.4\", \"mix\": \"1\", "
+                "\"mod_depth\": \"0\", \"mod_rate\": \"0.16402082\", "
+                "\"phase\": \"0\", \"scroll\": \"0.6\", \"spread\": "
+                "\"0.5666666\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.phaser") && pv(d, "mode") == 1 &&
+                      near(pv(d, "time"), 0.921392) && pv(d, "depth") == 0 &&
+                      pv(d, "barberpole") == 1 && near(pv(d, "scroll"), 0.4) &&
+                      near(pv(d, "feedback"), 40) &&
+                      near(pv(d, "rate"), 0.16402082) && !lines[0],
+                  "a barberpole Flanger: its delay our time, its scroll 0.4 "
+                  "Hz up");
+  d = made_of(M("\"$type\": \"flanger\", \"delay\": \"0.05\", \"phase\": "
+                "\"0.3\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.phaser") && near(pv(d, "time"), 20) &&
+                      strstr(lines, "delay 50.00 ms, depth 2.00 ms: held") &&
+                      strstr(lines, "a Flanger's phase: left out"),
+                  "a 50 ms flanger held to our 20, its phase reported");
+}
+
+/* v4d4: the Reverser as ours */
+static void test_reverser(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      M("\"$type\": \"reverser\", \"crossfade\": \"0.47222224\", "
+        "\"delay_denominator\": \"denominator_16\", \"delay_numerator\": "
+        "\"2\", \"delay_time\": \"0.2\", \"mix\": \"0.17762142\", "
+        "\"sync_mode\": \"sync\""),
+      &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.reverser") && pv(d, "sync") == 1 &&
+                      pv(d, "division") == 5 &&
+                      near(pv(d, "crossfade"), 47.222224) &&
+                      near(pv(d, "dry/wet"), 17.762142) &&
+                      !strcmp(made, "our Reverser") && !lines[0],
+                  "a synced Reverser: 2/16 our 1/8, its crossfade and mix");
+  d = made_of(M("\"$type\": \"reverser\", \"delay_time\": \"0.11317555\", "
+                "\"sync_mode\": \"ms\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.reverser") && pv(d, "sync") == 0 &&
+                      near(pv(d, "time"), 113.17555),
+                  "in ms: 113 ms");
+  d = made_of(M("\"$type\": \"reverser\", \"delay_numerator\": \"7\", "
+                "\"delay_time\": \"5\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.reverser") && pv(d, "sync") == 0 &&
+                      near(pv(d, "time"), 2000) &&
+                      strstr(lines, "division (1.75 beats): none of ours") &&
+                      strstr(lines, "time of 5000 ms: held to our 10 .. 2000"),
+                  "7/16: its ms, held to our 2 s");
+}
+
+/* v4d5: the Frequency Shifter as our Shifter */
+static void test_freq_shifter(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d =
+      made_of(M("\"$type\": \"frequency_shifter\", \"shift\": \"-1131.3733\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.shifter") && pv(d, "mode") == 0 &&
+                      near(pv(d, "shift"), -1131.3733) &&
+                      pv(d, "dry/wet") == 100 && !strcmp(made, "our Shifter") &&
+                      !lines[0],
+                  "a Frequency Shifter: 1131 Hz down");
+  d = made_of(M("\"$type\": \"frequency_shifter\", \"shift\": \"9000\""), &ch,
+              &made);
+  DAW_TEST_ASSERT(is(d, "daw.shifter") && near(pv(d, "shift"), 5000) &&
+                      strstr(lines, "9000 Hz: held to our 5000"),
+                  "9 kHz up: held to our 5000, reported");
+}
+
+/* v4d6: the Transient Shaper as ours */
+static void test_transient(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      M("\"$type\": \"transient_shaper\", \"attack\": \"-0.4644401\", "
+        "\"clip\": \"true\", \"pump\": \"0.7866668\", \"sidechain\": "
+        "{\"$type\": \"input_slot\", \"id\": \"none\", \"name\": \"Off\"}, "
+        "\"speed\": \"1.3552765\", \"sustain\": \"-1\""),
+      &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.transient") && near(pv(d, "attack"), -46.44401) &&
+                      near(pv(d, "sustain"), -100) &&
+                      near(pv(d, "speed"), 1.3552765) &&
+                      near(pv(d, "pump"), 78.66668) && pv(d, "clip") == 1 &&
+                      !strcmp(made, "our Transient Shaper") && !lines[0],
+                  "a Transient Shaper: its attack, sustain, speed, pump, clip");
+  d = made_of(M("\"$type\": \"transient_shaper\", \"speed\": \"9\", "
+                "\"sidechain\": {\"id\": \"main\"}"),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.transient") && near(pv(d, "speed"), 4) &&
+                      strstr(lines, "speed of 9: held to our 0.25 .. 4") &&
+                      strstr(lines, "sidechain (main): its own input heard"),
+                  "a speed past ours held, a sidechain reported");
+}
+
+/* v4d7: the Pitch Shifter as ours */
+static void test_pitch_shifter(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      M("\"$type\": \"pitch_shift\", \"algorithm\": \"correlated\", "
+        "\"grain_size\": \"0.020000003\", \"jitter\": \"0.033999953\", "
+        "\"latency_mode\": \"high\", \"mix\": \"0.16866323\", \"pitch\": "
+        "\"-12\""),
+      &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.pitchshift") && near(pv(d, "pitch"), -12) &&
+                      near(pv(d, "grain"), 20) &&
+                      near(pv(d, "jitter"), 3.3999953) &&
+                      near(pv(d, "dry/wet"), 16.866323) &&
+                      !strcmp(made, "our Pitch Shifter") &&
+                      strstr(lines, "correlated grains: plain ones"),
+                  "a Pitch Shifter an octave down: its grain, jitter, mix");
+  d = made_of(M("\"$type\": \"pitch_shift\", \"pitch\": \"36\", "
+                "\"grain_size\": \"1\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.pitchshift") && near(pv(d, "pitch"), 24) &&
+                      near(pv(d, "grain"), 200) &&
+                      strstr(lines, "36 st, a 1000 ms grain: held to ours"),
+                  "past ours: held, reported");
+}
+
+/* the macros on them: a bipolar one at 1 pulling a Delay's pan left by
+ * half its knob (-1 .. 1: all the way),
+ * one at 0.6 on a Filter's cutoff (20 Hz .. 20 kHz in octaves) */
+static void test_inner_macros(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE
+  *d = made_of(
+      "{\"model\": {\"$type\": \"micropass\", \"macros\": "
+      "[" MACRO("1", "bipolar") ", " MACRO(
+          "0.6", "unipolar") "], \"globals\": "
+                             "{\"numModulations\": "
+                             "\"2\", "
+                             "\"modulations\": [" MOD(
+                                 "1", "\"pan\"", "0",
+                                 "-0.5") ", " MOD("2", "\"cutoff\"", "1",
+                                                  "0.5") "]}, "
+                                                         "\"lanes\": "
+                                                         "[" PLAIN("{"
+                                                                   "\""
+                                                                   "in"
+                                                                   "st"
+                                                                   "an"
+                                                                   "ce"
+                                                                   "_i"
+                                                                   "d"
+                                                                   "\""
+                                                                   ": "
+                                                                   "\""
+                                                                   "1"
+                                                                   "\""
+                                                                   ", "
+                                                                   "\""
+                                                                   "st"
+                                                                   "at"
+                                                                   "e"
+                                                                   "\""
+                                                                   ": "
+                                                                   "{"
+                                                                   "\""
+                                                                   "mo"
+                                                                   "de"
+                                                                   "l"
+                                                                   "\""
+                                                                   ": "
+                                                                   "{"
+                                                                   "\""
+                                                                   "$t"
+                                                                   "yp"
+                                                                   "e"
+                                                                   "\""
+                                                                   ": "
+                                                                   "\""
+                                                                   "de"
+                                                                   "la"
+                                                                   "y"
+                                                                   "\""
+                                                                   ", "
+                                                                   "\""
+                                                                   "pa"
+                                                                   "n"
+                                                                   "\""
+                                                                   ": "
+                                                                   "\""
+                                                                   "0"
+                                                                   "\""
+                                                                   "}}"
+                                                                   "},"
+                                                                   " {"
+                                                                   "\""
+                                                                   "in"
+                                                                   "st"
+                                                                   "an"
+                                                                   "ce"
+                                                                   "_i"
+                                                                   "d"
+                                                                   "\""
+                                                                   ": "
+                                                                   "\""
+                                                                   "2"
+                                                                   "\""
+                                                                   ", "
+                                                                   "\""
+                                                                   "st"
+                                                                   "at"
+                                                                   "e"
+                                                                   "\""
+                                                                   ": "
+                                                                   "{"
+                                                                   "\""
+                                                                   "mo"
+                                                                   "de"
+                                                                   "l"
+                                                                   "\""
+                                                                   ": "
+                                                                   "{"
+                                                                   "\""
+                                                                   "$t"
+                                                                   "yp"
+                                                                   "e"
+                                                                   "\""
+                                                                   ": "
+                                                                   "\""
+                                                                   "fi"
+                                                                   "lt"
+                                                                   "er"
+                                                                   "\""
+                                                                   ", "
+                                                                   "\""
+                                                                   "cu"
+                                                                   "to"
+                                                                   "ff"
+                                                                   "\""
+                                                                   ": "
+                                                                   "\""
+                                                                   "20"
+                                                                   "0"
+                                                                   "\""
+                                                                   ", "
+                                                                   "\""
+                                                                   "ty"
+                                                                   "pe"
+                                                                   "\""
+                                                                   ": "
+                                                                   "\""
+                                                                   "lo"
+                                                                   "w_"
+                                                                   "pa"
+                                                                   "ss"
+                                                                   "\""
+                                                                   "}}"
+                                                                   "}") "]}}",
+      &ch, &made);
+  const DAW_DEVICE *dl = dev(chain(d, 0), 0), *eq = dev(chain(d, 0), 1);
+  DAW_DEVICE *rack = NULL;
+  const int pan = dl ? daw_param_index(dl->type, "pan") : -1;
+  const DAW_MACRO_MAP *m =
+      pan >= 0 ? daw_macro_of(proj, dl->id, (uint32_t)pan, &rack) : NULL;
+  DAW_TEST_ASSERT(is(dl, "daw.delay") && m && rack == d && near(m->min, 1) &&
+                      near(m->max, -1) && near(pv(dl, "pan"), -1),
+                  "Ping-Pong on the Delay's pan: half its knob each way, 1 .. "
+                  "-1, at 1 -1");
+  const int f = eq ? daw_param_index(eq->type, "band1 freq") : -1;
+  m = f >= 0 ? daw_macro_of(proj, eq->id, (uint32_t)f, &rack) : NULL;
+  const double n0 = log(10.0) / log(1000.0);
+  DAW_TEST_ASSERT(is(eq, "daw.eq8") && m && near(m->min, 200) &&
+                      fabs(m->max - 20 * pow(1000, n0 + 0.5)) < 0.5 &&
+                      fabs(pv(eq, "band1 freq") - 20 * pow(1000, n0 + 0.3)) <
+                          0.5,
+                  "Hi Cut on the Filter's cutoff: 200 Hz .. %.0f, at 0.6 %.0f",
+                  m ? m->max : -1.0, eq ? (double)pv(eq, "band1 freq") : -1.0);
+}
+
 /* containers nested past the cap: the rest placeholders, reported (as
  * deep as ctui's JSON reads) */
 static void test_nested(void) {
@@ -1124,6 +1678,17 @@ int main(void) {
     test_macros();
     test_dynamics();
     test_dynamics_macros();
+    test_filter();
+    test_delay();
+    test_chorus_reverb();
+    test_stereo();
+    test_inner_macros();
+    test_three_band();
+    test_phaser_flanger();
+    test_reverser();
+    test_freq_shifter();
+    test_transient();
+    test_pitch_shifter();
     test_nested();
   }
   char cmd[600];

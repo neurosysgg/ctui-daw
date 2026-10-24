@@ -218,11 +218,14 @@ void daw_flp_cid(const uint8_t *guid, char out[33]);
 /* where an insert went (flp_mixer.c), for its automation (flp_auto.c):
  * its track (a group, a return, or its flattened channel's; NULL none),
  * the insert it sits in, its return's order (-1 not one), its one
- * channel when flattened (-1 not), each slot's device (NULL none) */
+ * channel when flattened (-1 not), each slot's device (NULL none) and,
+ * a slot whose on switch or mix is automated, the Utilities after it in
+ * its rack's wet chain and in its dry one (NULL none) */
 typedef struct {
   DAW_TRACK *track;
   int parent, ret, flat;
   DAW_DEVICE *slot[FLP_SLOTS];
+  DAW_DEVICE *wet[FLP_SLOTS], *dry[FLP_SLOTS];
 } FLP_PLACED;
 
 /* a tempo's change from its automation (flp_auto.c): ramping on to the
@@ -241,15 +244,11 @@ typedef struct {
 } FLP_NATIVE;
 
 /* where an FL plugin's parameter went: the device, its parameter, FL's
- * 0..1 as its value -- or (mixer DAW_MIXER_VOLUME / PAN, else -1) the
- * track's own volume or pan, chain's level or pan (a rack's) taken out of
- * it first; plain then a linear gain (the volume's) */
+ * 0..1 as its value */
 typedef struct {
   DAW_DEVICE *dev;
   uint32_t param;
   double (*plain)(double v);
-  int mixer;
-  DAW_CHAIN *chain;
 } FLP_FXPARAM;
 
 /* what building a project from a document carries (flp_build.c,
@@ -301,6 +300,9 @@ int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
  * clips and patterns' values onto the tracks' lanes, the tracks made */
 FLP_TEMPO *daw_flp_tempo_auto(FLP_BUILD *b, size_t *n);
 void daw_flp_automation(FLP_BUILD *b);
+/* whether a placed automation clip moves insert ins's slot's on switch
+ * (bit 0) or its mix (bit 1) */
+int daw_flp_slot_automated(const FLP_BUILD *b, int ins, int slot);
 /* FL's ticks as ours */
 int64_t daw_flp_tick(const FLP_BUILD *b, uint64_t t);
 

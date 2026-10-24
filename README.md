@@ -199,7 +199,8 @@ or offline, and a command line:
   channel's track, a bus only ever routed to beside somewhere else a
   return fed by sends; the slots its chain (placeholders as above, a
   slot off bypassed, a mix below 100 % an Audio Effect Rack of wet and
-  dry), the master's on the master; faders, pans, mute and solo, route
+  dry -- one whose on switch or mix is automated too, a Utility in each
+  chain carrying its level), the master's on the master; faders, pans, mute and solo, route
   levels, sends, a sidechain-only route keying the target's first
   effect (FL's curves guessed: 0 dB at 80 %, +5.6 dB at the top).
   Automation (fl3): each automation clip placed on the playlist lays its
@@ -207,7 +208,8 @@ or offline, and a command line:
   lane each) -- a channel's volume and pan, a fader (a flattened one the
   track's volume, the channel's level added in dB), a send, a plugin's
   parameter (a placeholder's by FL's index, moved onto the plugin when it
-  loads) --, its shapes through extra points (a single curve one of our
+  loads), a slot's on switch or mix (its Utilities' gains, a lane each)
+  --, its shapes through extra points (a single curve one of our
   bends, a hold a jump, the rest sampled and thinned; FL's tension
   formula guessed), the value held between clips; the tempo's clips onto
   the tempo map (60 + 120 x the value, ramps); a pattern's recorded
@@ -217,10 +219,10 @@ or offline, and a command line:
   compressor in its compressor mode --, Reeverb 2 and Delay 2 as the
   reverb and the delay wholly wet in a rack at FL's separate dry and wet
   levels, Compressor, Soft Clipper (the saturator), Balance and Stereo
-  Enhancer (a rack chain's level and pan; automated, the track's); their
-  automation by FL's index onto ours. The samples found by their file
+  Enhancer (a Utility: its gain and balance); their automation by FL's
+  index onto ours. The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
-  automation (no lanes there), a slot's on / mix automated, the mixer's
+  automation (no lanes there), the mixer's
   EQ and stereo separation, muted playlist clips, the other arrangements, slides and per-note pan / fine pitch /
   mod X Y, an audio clip's pitch and reverse, a stretch that keeps pitch
   (played re-pitched) -- is a line of import.txt. The same ways in as a
@@ -309,8 +311,13 @@ or offline, and a command line:
   high cut); Kilohearts' Disperser (up to 128 allpasses: amount,
   frequency, pinch, spread, dry / wet) and Multiband Dynamics (three
   Linkwitz-Riley bands, each pulled down above a threshold and up below
-  another; amount, time, an OTT factory preset). Every knob glides; the
-  same bits at any block size and on every build.
+  another; amount, time, an OTT factory preset); Utility (`utility.c`,
+  v1, Ableton's: the input's channels -- left, stereo, right, swapped
+  --, either side's phase, a DC filter; width 0-400 % or mid / side,
+  mono, bass mono below a frequency through a Linkwitz-Riley crossover;
+  gain to +35 dB, -70 its silence, balance, mute; the switches
+  crossfaded). Every knob glides; the same bits at any block size and
+  on every build.
 - **The Convolver** (`src/engine/convolver.c`; d12; Ableton's Hybrid
   Reverb's convolution half, Kilohearts' Convolver): a signal through
   an impulse response (WAV / FLAC: mono, stereo, or four channels as
@@ -839,6 +846,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb,
                 daw.disperser
+  utility.c     daw.utility, Ableton's Utility (v1)
   convolver.c   daw.convolver, an impulse response's reverb / cab (d12)
   irgen.c       the factory impulse responses, generated
   multiband.c   daw.multiband, Multiband Dynamics (OTT a preset)

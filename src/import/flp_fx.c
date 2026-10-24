@@ -10,7 +10,7 @@
  *   effect wholly wet in one chain at FL's wet level, an empty one at its
  *   dry (FL's levels are apart, our mix is one knob);
  * - Compressor -> our compressor; Soft Clipper -> our saturator;
- *   Balance and Stereo Enhancer -> a rack's one chain (its level, pan).
+ *   Balance and Stereo Enhancer -> a Utility (its gain, balance).
  *
  * The layouts are DawVert's (read as documentation); the scales its
  * where it has them, else read off the defaults the user's projects
@@ -23,6 +23,7 @@
 
 #include "engine/automation.h"
 #include "engine/device.h"
+#include "engine/utility.h"
 #include "fx/eq.h"
 
 #include <math.h>
@@ -40,7 +41,7 @@ enum {
   FX_DELAY2,
   FX_COMPRESSOR,
   FX_SOFT_CLIPPER,
-  FX_LEVEL, /* Balance, Stereo Enhancer: a rack's one chain */
+  FX_LEVEL, /* Balance, Stereo Enhancer: a Utility */
 };
 
 static int32_t s32(const uint8_t *p, size_t n, size_t k) {
@@ -313,19 +314,22 @@ static DAW_DEVICE *soft_clipper(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
   return d;
 }
 
+/* a linear gain as a Utility's (its floor silence, +35 its top) */
+static double utility_db(double g) {
+  return fmin(fmax(gain_db(g), DAW_UTILITY_FLOOR_DB), 35);
+}
+
 /* Balance (pan, volume /256) and Stereo Enhancer (pan, volume /256,
- * separation...): a rack's one chain */
+ * separation...): a Utility */
 static DAW_DEVICE *level_pan(FLP_BUILD *b, DAW_CHAIN *ch, double vol,
                              double pan) {
-  DAW_DEVICE *rack = add(b, ch, DAW_EFFECT_RACK);
-  DAW_CHAIN *c = rack ? daw_rack_add_chain(rack, "Level") : NULL;
-  if (!c) {
-    daw_flp_failed(b);
+  DAW_DEVICE *d = add(b, ch, "daw.utility");
+  if (!d) {
     return NULL;
   }
-  c->mixer.volume = (float)fmax(vol, 0);
-  c->mixer.pan = (float)fmin(fmax(pan, -1), 1);
-  return rack;
+  set(d, "gain", utility_db(vol));
+  set(d, "balance", fmin(fmax(pan, -1), 1));
+  return d;
 }
 
 /* --- the whole ------------------------------------------------------------ */
@@ -415,7 +419,8 @@ static double cp_ratio(double v) { return 30 * v; }
 static double cp_makeup(double v) { return 30 * v; }
 static double cp_attack(double v) { return 400 * v; }
 static double cp_release(double v) { return 4000 * v; }
-static double lv_gain(double v) { return 320 * v / 256; }
+static double lv_gain(double v) { return utility_db(320 * v / 256); }
+static double lv_pan(double v) { return 2 * v - 1; }
 
 /* the top device's inner effect (a dry / wet rack's wet chain's) */
 static DAW_DEVICE *inner(DAW_DEVICE *top) {
@@ -434,15 +439,6 @@ int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
   }
   if (!kind) {
     return -1;
-  }
-  if (kind == FX_LEVEL) { /* 0 its pan, 1 its level: the track's */
-    if (index > 1) {
-      return 0;
-    }
-    *out = (FLP_FXPARAM){NULL, 0, index ? lv_gain : NULL,
-                         index ? DAW_MIXER_VOLUME : DAW_MIXER_PAN,
-                         daw_rack_inner(top, 0)};
-    return 1;
   }
   DAW_DEVICE *d = inner(top);
   const char *name = NULL;
@@ -476,6 +472,12 @@ int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
       plain = dl_feedback;
     }
     break;
+  case FX_LEVEL: /* 0 its pan, 1 its level */
+    if (index < 2) {
+      name = index ? "gain" : "balance";
+      plain = index ? lv_gain : lv_pan;
+    }
+    break;
   case FX_COMPRESSOR: {
     static const char *const NAMES[] = {"threshold", "ratio", "makeup",
                                         "attack", "release"};
@@ -494,6 +496,6 @@ int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
   if (k < 0) {
     return 0;
   }
-  *out = (FLP_FXPARAM){d, (uint32_t)k, plain, -1, NULL};
+  *out = (FLP_FXPARAM){d, (uint32_t)k, plain};
   return 1;
 }

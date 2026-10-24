@@ -14,7 +14,10 @@
  *   effects after the channel's instrument on the channel's track, its
  *   fader folded into the track's;
  * - a slot's mix below 100 % is a rack: the plugin in one chain at the
- *   wet level, an empty one at the dry; a slot off is bypassed;
+ *   wet level, an empty one at the dry; a slot off is bypassed -- one
+ *   whose on switch or mix is automated a rack too, its levels each a
+ *   Utility's gain (the plugin's after it in the wet chain, the dry
+ *   chain's alone) for the lanes to move;
  * - a route at level 0 (FL's sidechain-only) keys the target's first
  *   effect.
  *
@@ -24,6 +27,7 @@
 #include "flp_internal.h"
 
 #include "engine/device.h"
+#include "engine/utility.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -298,6 +302,30 @@ static void graph(MIX *m) {
 /* --- an insert's effects and levels ------------------------------------------
  */
 
+/* a gain as a Utility's: its floor silence */
+static double utility_db(double g) {
+  return g > 0 ? fmin(fmax(20 * log10(g), DAW_UTILITY_FLOOR_DB), 35)
+               : DAW_UTILITY_FLOOR_DB;
+}
+
+/* an automated slot's levels: a Utility at the end of its wet chain, one
+ * in its dry chain, at what the slot's mix and on switch make them */
+static int slot_levels(MIX *m, int i, int k, DAW_CHAIN *wet, DAW_CHAIN *dry,
+                       double mix, int on) {
+  DAW_DEVICE *uw = daw_chain_add(wet, "daw.utility");
+  DAW_DEVICE *ud = uw ? daw_chain_add(dry, "daw.utility") : NULL;
+  if (!ud) {
+    daw_flp_failed(m->b);
+    return 0;
+  }
+  mix = fmin(fmax(mix, 0), 1);
+  daw_device_set(uw, "gain", (float)utility_db(on ? mix : 0));
+  daw_device_set(ud, "gain", (float)utility_db(on ? 1 - mix : 1));
+  m->b->placed[i].wet[k] = uw;
+  m->b->placed[i].dry[k] = ud;
+  return 1;
+}
+
 static void effects(MIX *m, int i, DAW_CHAIN *ch) {
   FLP_BUILD *b = m->b;
   const FLP_INSERT *in = &m->d->ins[i];
@@ -310,10 +338,19 @@ static void effects(MIX *m, int i, DAW_CHAIN *ch) {
     char prefix[32];
     snprintf(prefix, sizeof prefix, "mixer %03d-%d", i, k + 1);
     const char *display = s->name ? s->name : s->plugin ? s->plugin : "?";
-    DAW_CHAIN *into = ch;
+    DAW_CHAIN *into = ch, *dry_chain = NULL;
     DAW_DEVICE *rack = NULL;
     const double mix = s->mix == FLP_UNSET ? 1 : s->mix / 12800.0;
-    if (mix < 1) {
+    const int moved = i > 0 && b->placed && daw_flp_slot_automated(b, i, k);
+    if (moved) {
+      rack = daw_chain_add(ch, DAW_EFFECT_RACK);
+      into = rack ? daw_rack_add_chain(rack, "Wet") : NULL;
+      dry_chain = into ? daw_rack_add_chain(rack, "Dry") : NULL;
+      if (!dry_chain) {
+        daw_flp_failed(b);
+        return;
+      }
+    } else if (mix < 1) {
       rack = daw_chain_add(ch, DAW_EFFECT_RACK);
       DAW_CHAIN *wet = rack ? daw_rack_add_chain(rack, "Wet") : NULL;
       DAW_CHAIN *dry = wet ? daw_rack_add_chain(rack, "Dry") : NULL;
@@ -328,15 +365,21 @@ static void effects(MIX *m, int i, DAW_CHAIN *ch) {
     const size_t before = into->n_devices;
     daw_flp_plugin(b, into, s->plugin, s->state, s->state_len, display, prefix,
                    0);
-    if (into->n_devices == before) {
+    const size_t added = into->n_devices - before;
+    /* the levels even with nothing made: an empty wet chain at unity
+     * beside the dry would double the signal */
+    if (moved && !slot_levels(m, i, k, into, dry_chain, mix, s->on != 0)) {
+      return;
+    }
+    if (!added) {
       continue;
     }
-    DAW_DEVICE *dev = into->devices[into->n_devices - 1];
+    DAW_DEVICE *dev = into->devices[before + added - 1];
     DAW_DEVICE *top = rack ? rack : dev;
     if (b->placed) {
       b->placed[i].slot[k] = dev;
     }
-    top->bypass = !fx_on || s->on == 0;
+    top->bypass = !fx_on || (s->on == 0 && !moved);
     if (!m->node[i].first) {
       m->node[i].first = dev;
     }

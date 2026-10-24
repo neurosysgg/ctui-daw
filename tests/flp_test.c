@@ -21,6 +21,7 @@
 #include "engine/automation.h"
 #include "engine/device.h"
 #include "engine/model.h"
+#include "engine/utility.h"
 #include "fx/eq.h"
 #include "import/flp.h"
 #include "import/project.h"
@@ -871,7 +872,8 @@ static void ints(BUF *o, const int32_t *v, size_t n, size_t len) {
 /* insert 1 "FX" fed by channel 0 (a sampler) and a second channel, so a
  * group: its slots Parametric EQ 2, Limiter (both modes), Reeverb 2,
  * Delay 2, Compressor, Soft Clipper, Balance; automation on the EQ's band
- * 1 gain, the reverb's decay, the balance's level */
+ * 1 gain, the reverb's decay, the balance's level, the compressor's slot's
+ * mix and the soft clipper's slot's on switch */
 static unsigned char *fx_song(size_t *n) {
   BUF e = {0};
   static const char ver[] = "25.2.5.5319";
@@ -890,6 +892,8 @@ static unsigned char *fx_song(size_t *n) {
   remote(&e, 2, ins1 | 0x8000); /* slot 0 (the EQ): band 1 gain */
   remote(&e, 2, (ins1 + (3u << 16)) | 0x8005); /* slot 3 (Reeverb 2): decay */
   remote(&e, 2, (ins1 + (7u << 16)) | 0x8001); /* slot 7 (Balance): level */
+  remote(&e, 2, (ins1 + (5u << 16)) | 0x1f01); /* slot 5's mix */
+  remote(&e, 2, (ins1 + (6u << 16)) | 0x1f00); /* slot 6's on switch */
   ev(&e, 99, 0);
   BUF it = {0};
   item(&it, 88, 0, 2, 384, 0, 0xffffffffu, 0, 1);
@@ -1022,17 +1026,37 @@ static void test_fx(void) {
                       pv(dl, "ping pong") == 1 && pv(dl, "filter") == 0,
                   "Delay 2: 144 a dotted eighth (synced), its feedback, ping "
                   "pong, no cut");
-  DAW_TEST_ASSERT(!strcmp(dv[5]->type->id, "daw.compressor") &&
-                      fabsf(pv(dv[5], "threshold") + 20) < 1e-4f &&
-                      fabsf(pv(dv[5], "ratio") - 4) < 1e-4f &&
-                      fabsf(pv(dv[5], "attack") - 10) < 1e-4f &&
-                      fabsf(pv(dv[5], "knee") - 6) < 1e-4f,
-                  "the compressor (DawVert's scales)");
-  DAW_TEST_ASSERT(!strcmp(dv[6]->type->id, "daw.saturator") &&
-                      daw_rack_inner_n(dv[7]) == 1 &&
-                      fabsf(daw_rack_inner(dv[7], 0)->mixer.pan + 0.5f) < 1e-6f,
-                  "the soft clipper a saturator; Balance a rack's chain, "
-                  "its pan");
+  /* the compressor's and the soft clipper's slots automated: racks, a
+   * Utility after each in the wet chain, one alone in the dry */
+  const DAW_DEVICE *cp = NULL, *sc = NULL, *uw[2] = {NULL}, *ud[2] = {NULL};
+  for (int k = 0; k < 2; k++) {
+    const DAW_DEVICE *r = dv[5 + k];
+    const DAW_CHAIN *w = daw_rack_inner_n(r) == 2 ? daw_rack_inner(r, 0) : NULL;
+    const DAW_CHAIN *dr = w ? daw_rack_inner(r, 1) : NULL;
+    if (w && w->n_devices == 2 && dr->n_devices == 1 &&
+        !strcmp(w->devices[1]->type->id, "daw.utility") &&
+        !strcmp(dr->devices[0]->type->id, "daw.utility") && !r->bypass) {
+      *(k ? &sc : &cp) = w->devices[0];
+      uw[k] = w->devices[1];
+      ud[k] = dr->devices[0];
+    }
+  }
+  DAW_TEST_ASSERT(cp && !strcmp(cp->type->id, "daw.compressor") &&
+                      fabsf(pv(cp, "threshold") + 20) < 1e-4f &&
+                      fabsf(pv(cp, "ratio") - 4) < 1e-4f &&
+                      fabsf(pv(cp, "attack") - 10) < 1e-4f &&
+                      fabsf(pv(cp, "knee") - 6) < 1e-4f,
+                  "the compressor (DawVert's scales), in its slot's rack");
+  DAW_TEST_ASSERT(
+      sc && !strcmp(sc->type->id, "daw.saturator") && pv(uw[0], "gain") == 0 &&
+          pv(ud[0], "gain") == DAW_UTILITY_FLOOR_DB && pv(uw[1], "gain") == 0 &&
+          pv(ud[1], "gain") == DAW_UTILITY_FLOOR_DB,
+      "the soft clipper a saturator, in its rack; the slots' "
+      "Utilities at their mix (100 %%): wet 0 dB, dry silent");
+  DAW_TEST_ASSERT(!strcmp(dv[7]->type->id, "daw.utility") &&
+                      pv(dv[7], "balance") == -0.5f &&
+                      fabsf(pv(dv[7], "gain") - 20 * log10f(0.5f)) < 1e-4f,
+                  "Balance a Utility: its gain, its balance");
   /* automation by FL's index onto ours */
   const DAW_ENVELOPE *eg = daw_env_find(g, DAW_AUTO_DEVICE, eq->id, 3);
   DAW_TEST_ASSERT(eg &&
@@ -1049,13 +1073,35 @@ static void test_fx(void) {
                            daw_param_to_norm(&rv->type->params[2], 20)) < 1e-3,
                   "Reeverb 2's decay automated: our reverb's, inside its "
                   "rack");
-  const DAW_ENVELOPE *bv = daw_env_find(g, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
-  DAW_TEST_ASSERT(bv && daw_rack_inner(dv[7], 0)->mixer.volume == 1 &&
-                      fabs(daw_env_at(bv, 3840) -
-                           daw_param_to_norm(&daw_mixer_params[0],
-                                             20 * log10f(1.25f))) < 1e-3,
-                  "Balance's level automated: the track's volume (320 / 256 "
-                  "at the top), its rack's level out");
+  const DAW_PARAM_INFO *gi = &daw_utility_type.params[UT_GAIN];
+  const DAW_ENVELOPE *bv = daw_env_find(g, DAW_AUTO_DEVICE, dv[7]->id, UT_GAIN);
+  DAW_TEST_ASSERT(
+      bv && !daw_env_find(g, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME) &&
+          fabs(daw_env_at(bv, 0) - daw_param_to_norm(gi, -70)) < 1e-4 &&
+          fabs(daw_env_at(bv, 3840) -
+               daw_param_to_norm(gi, 20 * log10f(1.25f))) < 1e-3,
+      "Balance's level automated: its Utility's gain (320 / 256 at the "
+      "top), the track's volume left alone");
+#define AT(e, tick, db)                                                        \
+  ((e) && fabs(daw_env_at((e), (tick)) - daw_param_to_norm(gi, (db))) < 2e-3)
+  const DAW_ENVELOPE *mw =
+      uw[0] ? daw_env_find(g, DAW_AUTO_DEVICE, uw[0]->id, UT_GAIN) : NULL;
+  const DAW_ENVELOPE *md =
+      ud[0] ? daw_env_find(g, DAW_AUTO_DEVICE, ud[0]->id, UT_GAIN) : NULL;
+  const float half = 20 * log10f(0.5f);
+  DAW_TEST_ASSERT(AT(mw, 0, -70) && AT(mw, 1920, half) && AT(mw, 3840, 0) &&
+                      AT(md, 0, 0) && AT(md, 1920, half) && AT(md, 3840, -70),
+                  "a slot's mix automated: its wet Utility's gain rising, "
+                  "its dry one's falling");
+  const DAW_ENVELOPE *ow =
+      uw[1] ? daw_env_find(g, DAW_AUTO_DEVICE, uw[1]->id, UT_GAIN) : NULL;
+  const DAW_ENVELOPE *od =
+      ud[1] ? daw_env_find(g, DAW_AUTO_DEVICE, ud[1]->id, UT_GAIN) : NULL;
+  DAW_TEST_ASSERT(AT(ow, 0, -70) && AT(od, 0, 0) && AT(ow, 3840, 0) &&
+                      AT(od, 3840, -70),
+                  "a slot's on switch automated: off the dry alone, on the "
+                  "wet at its mix");
+#undef AT
   daw_project_free(p);
   free(report);
 }

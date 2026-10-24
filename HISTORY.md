@@ -4,6 +4,43 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 65 (2026-10-24) [ctui-wm 272]: v1, the Utility
+
+ctui-wm's `notes/vst-replace.md` step 1, v1: a gain device first, the
+building block the plugin replacements and FL's levels need. The
+user's calls: Ableton's whole set; later, a Multipass / Snap Heap's
+unknown module a placeholder inside its rack, a Convolver's missing
+impulse a placeholder with a report.
+
+- **Built** (`src/engine/utility.c`, `daw.utility`): the input's
+  channels (left, stereo, right, swapped), either side's phase, a DC
+  filter (the saturator's 10 Hz cut); width 0-400 % or mid / side, mono,
+  bass mono (c-µdsp's Linkwitz-Riley crossover: the low band's mid on
+  both sides); gain -70 (silence) .. +35 dB, balance (the mixer's law),
+  mute. Every stage glides, the switches as 20 ms crossfades; channels,
+  phase, width and output are each a matrix whose identity is exact, so
+  a settled Utility at its defaults skips its work and leaves the input's
+  bits. In the effect picker (one row more: the screens' only change).
+- **Found on the way**: bass mono as the side minus its low-passed self
+  leaves the lows in -- the low pass turns their phase (40 Hz on the
+  left came out -1.6 / -6.1 dB); the crossover's split, the low band
+  summed, gives -6.0 / -6.0.
+- **FL** (`flp_fx.c`, `flp_mixer.c`, `flp_auto.c`): Balance and Stereo
+  Enhancer a Utility (gain, balance), their automation onto its
+  parameters -- no longer the track's volume, so it no longer fights a
+  fader's lane. A slot whose on switch or mix is automated (a placed,
+  unmuted clip) is a dry / wet rack, a Utility after the plugin in the
+  wet chain and one alone in the dry: its lanes move their gains, one
+  FL target making two lanes (`lane_of` returns how many); on and mix
+  both automated, the first kept (reported). The master's slots stay as
+  they were (no lanes on the master).
+- **Checked**: tests/fx_test.c (the stages against their matrices, bass
+  mono below and above, the DC, a mute and a phase flip automated
+  without a step, blocks of 1024 / 333 / 7 the same bits, the hash; the
+  same under `make ARCH=` and clang), tests/flp_test.c 159 (the Balance
+  a Utility and its lane, a slot's mix and on switch as two lanes each),
+  `make check`, the screens (the picker's row), the corpus under ASan.
+
 ## Session 64 (2026-10-24) [ctui-wm 271]: fl4a, FL's own effects
 
 ctui-wm's `notes/flp.md` "fl4": the corpus (Parametric EQ 2 18005,

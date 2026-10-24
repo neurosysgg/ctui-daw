@@ -25,6 +25,7 @@
 #include "multiband.h"
 #include "sampler_device.h"
 #include "synth.h"
+#include "utility.h"
 
 /* The built-in devices: c-µdsp's blocks behind the device ABI. The
  * tracker ones (utrk.*) do what µOS's utracker does, to the bit: a
@@ -691,22 +692,39 @@ static const DAW_DEVICE_TYPE MIDI_RACK = {.id = DAW_MIDI_RACK,
                                           .n_groups = N(RACK_GROUPS)};
 
 static const DAW_DEVICE_TYPE *const TYPES[] = {
-    &VOICE_TYPE,         &GAIN_TYPE,
-    &SVF_TYPE,           &DELAY_TYPE,
-    &CLIP_TYPE,          &daw_synth_type,
-    &daw_fm_type,        &daw_sampler_type,
-    &daw_eq8_type,       &daw_compressor_type,
-    &daw_gate_type,      &daw_limiter_type,
-    &daw_delay_type,     &daw_chorus_type,
-    &daw_saturator_type, &daw_reverb_type,
-    &daw_convolver_type, &daw_disperser_type,
-    &daw_multiband_type, &daw_arp_type,
-    &daw_chord_type,     &daw_note_length_type,
-    &daw_pitch_type,     &daw_random_type,
-    &daw_scale_fx_type,  &daw_velocity_type,
-    &INSTRUMENT_RACK,    &DRUM_RACK,
-    &EFFECT_RACK,        &MIDI_RACK,
-    &daw_missing_type,   &daw_missing_instrument_type,
+    &VOICE_TYPE,
+    &GAIN_TYPE,
+    &SVF_TYPE,
+    &DELAY_TYPE,
+    &CLIP_TYPE,
+    &daw_synth_type,
+    &daw_fm_type,
+    &daw_sampler_type,
+    &daw_eq8_type,
+    &daw_compressor_type,
+    &daw_gate_type,
+    &daw_limiter_type,
+    &daw_delay_type,
+    &daw_chorus_type,
+    &daw_saturator_type,
+    &daw_reverb_type,
+    &daw_convolver_type,
+    &daw_disperser_type,
+    &daw_multiband_type,
+    &daw_utility_type,
+    &daw_arp_type,
+    &daw_chord_type,
+    &daw_note_length_type,
+    &daw_pitch_type,
+    &daw_random_type,
+    &daw_scale_fx_type,
+    &daw_velocity_type,
+    &INSTRUMENT_RACK,
+    &DRUM_RACK,
+    &EFFECT_RACK,
+    &MIDI_RACK,
+    &daw_missing_type,
+    &daw_missing_instrument_type,
 };
 
 /* the run-time types, the UI side's */

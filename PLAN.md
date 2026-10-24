@@ -99,6 +99,11 @@ a band pass (c-µdsp). Next: the user's VM project as late as possible
 what's left of fl4 (Effector / Waveshaper / Maximus need the VM's
 layouts; FPC, Slicex, the arp: few).
 
+v1 built (session 65; ctui-wm's notes/vst-replace.md): `daw.utility`,
+Ableton's Utility; FL's Balance / Stereo Enhancer as one, an automated
+slot's on / mix through two of them. Next: v2, the Kilohearts reader
+(the zip's state.json, a module table), then v3's direct ones.
+
 ## State, quality (session 59 = ctui-wm 268)
 
 ctui-wm's gates ported (HISTORY.md "Session 59"): `make check` (SAN,
@@ -380,17 +385,18 @@ clip envelopes).
   shape on the segment ending at its point assumed, smooth taken as a
   cosine, stairs / pulse / wave drawn straight, FL's index of a VST3's
   parameter taken as the plugin's (all for the VM), the master's
-  automation (no lanes on the master), a slot's on / mix automated (no
-  parameter for a rack chain's level), the main pitch, the channel's
+  automation (no lanes on the master: the Utility can't carry it
+  without them), the main pitch, the channel's
   envelopes / arp / pitch / mod X Y, a plugin's values in a pattern
   (their units); FL's own effects (fl4a's leftovers): the scales read
   off defaults (the limiter's 1000 = 1.0, its times / 100 ms; Delay 2's
   192 a beat, its feedback cut; Reeverb 2's size and predelay; EQ 2's
   widths -> Q and slopes; the soft clipper) for the VM, the limiter's
-  ratio / knee / saturation and its sidechain set not decoded, a dry /
-  wet rack's levels automated (a chain's level isn't a parameter: a
-  gain device would carry them, and fl3's slot mix and the master's
-  automation), Effector / Waveshaper / Maximus / Chorus / Phaser /
+  ratio / knee / saturation and its sidechain set not decoded,
+  Reeverb 2's and Delay 2's dry / wet levels automated (FL's indices of
+  them not known; a Utility in each chain would carry them, as a slot's
+  do since v1), the Stereo Enhancer's separation (onto the Utility's
+  width once its scale is known), Effector / Waveshaper / Maximus / Chorus / Phaser /
   Fast Dist placeholders, and
   FPC / Slicex, the channel's arp / swing / envelopes (fl4); slides and
   per-note pan / fine pitch / mod X Y left out; an audio clip's pitch

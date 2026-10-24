@@ -15,17 +15,19 @@
  *   index (inert until the plugin's there: model.h's lanes);
  * - a fader folded into a flattened track's (fl2) moves the track's
  *   volume, the other part's level added in dB;
+ * - a mixer slot's on switch or mix moves the Utilities flp_mixer.c put
+ *   in its rack (v1): a lane on the wet one's gain, one on the dry's;
  * - the tempo onto the tempo map (60 + 120 x the value, BPM; ramps);
  * - a pattern's recorded values (223) as steps at every placement.
  *
  * The master has no lanes here: its automation is reported, as are the
- * main pitch, a slot's on / mix, the channel's envelopes and what isn't
- * decoded. */
+ * main pitch, the channel's envelopes and what isn't decoded. */
 
 #include "flp_internal.h"
 
 #include "engine/automation.h"
 #include "engine/device.h"
+#include "engine/utility.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -121,7 +123,7 @@ typedef enum {
   CONV_SEND,     /* a route's level into a return's send */
   CONV_TEMPO,    /* BPM */
   CONV_PLAIN,    /* one of ours from FL's plugin: plain(), then its scale */
-  CONV_GAIN,     /* a linear gain from plain(), in dB plus the offset */
+  CONV_SLOT,     /* a slot's on switch or mix as a Utility's gain */
 } CONV;
 
 typedef struct {
@@ -129,15 +131,25 @@ typedef struct {
   DAW_ENVELOPE *e;
   CONV conv;
   double offset; /* dB added (a folded fader's other parts) */
-  /* CONV_PLAIN's: FL's 0..1 as the parameter's value, its info */
+  /* CONV_PLAIN's: FL's 0..1 as the parameter's value, its info (and
+   * CONV_SLOT's: the Utility's gain) */
   double (*plain)(double v);
   const DAW_PARAM_INFO *info;
+  /* CONV_SLOT's: the on switch (0) or the mix (1), the dry chain's
+   * Utility (1) or the wet one's, the slot's mix as set */
+  int part, dry;
+  double mix;
 } LANE;
 
-/* a track's volume lane and which of FL's parts moves it */
+/* the lanes a target makes at most (a slot's: wet and dry) */
+#define LANES 2
+
+/* what moves a lane several of FL's parts may: a track's volume (1 the
+ * channel's knob, 2 the fader, 3 the route) or a slot's levels (its on
+ * switch 0, its mix 1) */
 typedef struct {
-  const DAW_TRACK *t;
-  int part; /* 1 the channel's knob, 2 the fader, 3 the route, 4 a Balance */
+  const void *key;
+  int part;
 } OWNER;
 
 typedef struct {
@@ -170,9 +182,6 @@ static float lane_value(AUTO *a, const LANE *l, double v) {
   case CONV_SEND:
     db = gain_db(daw_flp_fader((int32_t)lround(fmax(v, 0) * 16000)));
     break;
-  case CONV_GAIN:
-    db = gain_db(l->plain(fmin(fmax(v, 0), 1)));
-    break;
   case CONV_PAN:
     return (float)daw_param_to_norm(&daw_mixer_params[DAW_MIXER_PAN],
                                     (float)(fmin(fmax(v, 0), 1) * 2 - 1));
@@ -181,6 +190,18 @@ static float lane_value(AUTO *a, const LANE *l, double v) {
   case CONV_PLAIN:
     return (float)daw_param_to_norm(l->info,
                                     (float)l->plain(fmin(fmax(v, 0), 1)));
+  case CONV_SLOT: {
+    v = fmin(fmax(v, 0), 1);
+    const int on = v >= 0.5;
+    const double g = l->part  ? (l->dry ? 1 - v : v)
+                     : l->dry ? (on ? 1 - l->mix : 1)
+                              : (on ? l->mix : 0);
+    db = gain_db(g);
+    return (float)daw_param_to_norm(
+        l->info,
+        (float)(isfinite(db) ? fmin(fmax(db, l->info->min), l->info->max)
+                             : l->info->min));
+  }
   default:
     return (float)fmin(fmax(v, 0), 1);
   }
@@ -214,15 +235,13 @@ static float static_value(const LANE *l) {
       pi, (float)(isfinite(db) ? fmin(fmax(db, pi->min), pi->max) : pi->min));
 }
 
-/* whether part may move t's volume lane: the first part asking does */
-static int own_volume(AUTO *a, const DAW_TRACK *t, int part) {
+/* whether part may move what key's lanes move: the first part asking
+ * does (0: another did first, clash its report's line) */
+static int own(AUTO *a, const void *key, int part, const char *clash) {
   for (size_t i = 0; i < a->n_own; i++) {
-    if (a->own[i].t == t) {
+    if (a->own[i].key == key) {
       if (a->own[i].part != part) {
-        daw_flp_report(a->d,
-                       "%s: its channel's volume, its fader or its route "
-                       "automated together: the first kept",
-                       t->name);
+        daw_flp_report(a->d, "%s", clash);
         return 0;
       }
       return 1;
@@ -232,8 +251,18 @@ static int own_volume(AUTO *a, const DAW_TRACK *t, int part) {
     daw_flp_failed(a->b);
     return 0;
   }
-  a->own[a->n_own++] = (OWNER){t, part};
+  a->own[a->n_own++] = (OWNER){key, part};
   return 1;
+}
+
+/* whether part may move t's volume lane */
+static int own_volume(AUTO *a, const DAW_TRACK *t, int part) {
+  char clash[160];
+  snprintf(clash, sizeof clash,
+           "%s: its channel's volume, its fader or its route automated "
+           "together: the first kept",
+           t->name);
+  return own(a, t, part, clash);
 }
 
 /* the channel's index whose number is num, -1 none */
@@ -346,23 +375,6 @@ static int plugin_lane(AUTO *a, DAW_TRACK *t, DAW_DEVICE *dev, uint32_t param,
     left_out(a, "one of FL's own effects' parameters not mapped onto ours");
     return 0;
   }
-  if (native > 0 && fx.mixer == DAW_MIXER_PAN) {
-    fx.chain->mixer.pan = 0;
-    return make_lane(a, l, t, DAW_AUTO_MIXER, 0, DAW_MIXER_PAN, CONV_PAN, 0);
-  }
-  if (native > 0 && fx.mixer == DAW_MIXER_VOLUME) {
-    if (!own_volume(a, t, 4)) {
-      return 0;
-    }
-    /* its static level out of the rack, the track's static one the offset */
-    fx.chain->mixer.volume = 1;
-    if (!make_lane(a, l, t, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME, CONV_GAIN,
-                   gain_db(t->chain.mixer.volume))) {
-      return 0;
-    }
-    l->plain = fx.plain;
-    return 1;
-  }
   if (native > 0) {
     if (!make_lane(a, l, t, DAW_AUTO_DEVICE, fx.dev->id, fx.param, CONV_PLAIN,
                    0)) {
@@ -375,6 +387,45 @@ static int plugin_lane(AUTO *a, DAW_TRACK *t, DAW_DEVICE *dev, uint32_t param,
   return make_lane(a, l, t, DAW_AUTO_DEVICE, dev->id, param, CONV_NORM, 0);
 }
 
+/* a slot's on switch or mix: its Utilities' gains (lanes made, 0 none) */
+static int slot_lanes(AUTO *a, const TARGET *tg, LANE *l) {
+  const int i = tg->num, k = tg->slot;
+  const FLP_PLACED *pl = &a->b->placed[i];
+  DAW_DEVICE *uw = k < FLP_SLOTS ? pl->wet[k] : NULL;
+  DAW_DEVICE *ud = k < FLP_SLOTS ? pl->dry[k] : NULL;
+  if (tg->param > 1 || !uw || !ud) {
+    left_out(a, tg->param == 0   ? "a mixer slot's on switch"
+                : tg->param == 1 ? "a mixer slot's mix"
+                                 : "a mixer slot's control not decoded here");
+    return 0;
+  }
+  char clash[160];
+  snprintf(clash, sizeof clash,
+           "%s: a slot's on switch and its mix automated together: the "
+           "first kept",
+           pl->track->name);
+  const int part = tg->param == 1;
+  if (!own(a, uw, part, clash)) {
+    return 0;
+  }
+  const int32_t raw = a->d->ins[i].slot[k].mix;
+  const double mix = raw == FLP_UNSET ? 1 : fmin(fmax(raw / 12800.0, 0), 1);
+  for (int w = 0; w < 2; w++) {
+    DAW_DEVICE *u = w ? ud : uw;
+    const int gi = daw_param_index(u->type, "gain");
+    if (gi < 0 || !make_lane(a, &l[w], pl->track, DAW_AUTO_DEVICE, u->id,
+                             (uint32_t)gi, CONV_SLOT, 0)) {
+      return 0;
+    }
+    l[w].info = &u->type->params[gi];
+    l[w].part = part;
+    l[w].dry = w;
+    l[w].mix = mix;
+  }
+  return 2;
+}
+
+/* insert i's lanes (made, 0 none) */
 static int ins_lane(AUTO *a, const TARGET *tg, LANE *l) {
   FLP_BUILD *b = a->b;
   FLP_DOC *d = a->d;
@@ -398,9 +449,7 @@ static int ins_lane(AUTO *a, const TARGET *tg, LANE *l) {
     return plugin_lane(a, t, tg->slot < FLP_SLOTS ? pl->slot[tg->slot] : NULL,
                        tg->param, l);
   case T_INS_SLOT:
-    left_out(a, tg->param == 0 ? "a mixer slot's on switch"
-                               : "a mixer slot's mix");
-    return 0;
+    return slot_lanes(a, tg, l);
   case T_INS_ROUTE: {
     const int r = (int)tg->param;
     if (r < d->n_ins && b->placed[r].ret >= 0) {
@@ -439,7 +488,8 @@ static int ins_lane(AUTO *a, const TARGET *tg, LANE *l) {
   return 0;
 }
 
-/* the lane target id moves; 0 none (reported) */
+/* the lanes target id moves (l: LANES of them): how many, 0 none
+ * (reported) */
 static int lane_of(AUTO *a, uint32_t id, LANE *l) {
   const TARGET tg = decode(id);
   FLP_BUILD *b = a->b;
@@ -798,7 +848,7 @@ static int pauto_cmp(const void *x, const void *y) {
 typedef struct {
   uint32_t target;
   int ok;
-  LANE l;
+  LANE l[LANES];
 } CACHED;
 
 static void pattern_values(AUTO *a, const FLP_ITEM **items, size_t n_items) {
@@ -840,9 +890,13 @@ static void pattern_values(AUTO *a, const FLP_ITEM **items, size_t n_items) {
         if (tg.kind == T_MAIN && tg.param == 5) {
           left_out(a, "the tempo in a pattern");
           c->ok = 0;
+        } else if (tg.kind == T_INS_SLOT) {
+          left_out(a, "a mixer slot's value in a pattern (its units "
+                      "unknown)");
+          c->ok = 0;
         } else {
-          c->ok = lane_of(a, v->target, &c->l);
-          if (c->ok && raw_value(&c->l, v->target, 0) < 0) {
+          c->ok = lane_of(a, v->target, c->l) == 1;
+          if (c->ok && raw_value(&c->l[0], v->target, 0) < 0) {
             left_out(a, "a plugin's parameter in a pattern (its units "
                         "unknown)");
             c->ok = 0;
@@ -850,8 +904,8 @@ static void pattern_values(AUTO *a, const FLP_ITEM **items, size_t n_items) {
         }
       }
       if (c->ok) {
-        step(a, &c->l, daw_flp_tick(b, (uint64_t)it->pos + (v->pos - so)),
-             lane_value(a, &c->l, raw_value(&c->l, v->target, v->value)));
+        step(a, &c->l[0], daw_flp_tick(b, (uint64_t)it->pos + (v->pos - so)),
+             lane_value(a, &c->l[0], raw_value(&c->l[0], v->target, v->value)));
       }
     }
   }
@@ -859,6 +913,27 @@ static void pattern_values(AUTO *a, const FLP_ITEM **items, size_t n_items) {
 }
 
 /* --- the whole -------------------------------------------------------- */
+
+int daw_flp_slot_automated(const FLP_BUILD *b, int ins, int slot) {
+  const FLP_DOC *d = b->doc;
+  int bits = 0;
+  for (size_t r = 0; r < d->n_remotes; r++) {
+    const TARGET tg = decode(d->remotes[r].target);
+    const FLP_CHANNEL *ch = daw_flp_channel(d, d->remotes[r].chan);
+    if (tg.kind != T_INS_SLOT || tg.num != ins || tg.slot != slot ||
+        tg.param > 1 || !ch || ch->type != FLP_AUTOMATION || !ch->n_points) {
+      continue;
+    }
+    for (size_t i = 0; i < d->n_items; i++) {
+      if (d->items[i].item == ch->num && d->items[i].len &&
+          !(d->items[i].flags & FLP_ITEM_MUTED)) {
+        bits |= 1 << tg.param;
+        break;
+      }
+    }
+  }
+  return bits;
+}
 
 void daw_flp_automation(FLP_BUILD *b) {
   FLP_DOC *d = b->doc;
@@ -896,12 +971,12 @@ void daw_flp_automation(FLP_BUILD *b) {
       tempo++; /* the tempo map's, made before the tracks */
       continue;
     }
-    LANE l;
-    if (!lane_of(&a, d->remotes[r].target, &l)) {
-      continue;
+    LANE l[LANES];
+    const int n = lane_of(&a, d->remotes[r].target, l);
+    for (int k = 0; k < n; k++) {
+      clip_items(&a, &l[k], ch, items, n_items);
     }
-    clip_items(&a, &l, ch, items, n_items);
-    placed++;
+    placed += n > 0;
   }
   pattern_values(&a, items, n_items);
   /* the lanes that came of it (FL lists a target more than once) */

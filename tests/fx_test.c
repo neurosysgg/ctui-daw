@@ -3,8 +3,8 @@
  * size; the dynamics -- the compressor's curve, makeup and mix, a
  * sidechain on its aux bus, listen, lookahead's latency; the gate; the
  * limiter's ceiling; the delay's repeats (ms, synced, ping-pong), the
- * chorus, the saturator's curves, the reverb's tail -- the realtime side
- * under rt_guard throughout. */
+ * chorus, the saturator's curves, the reverb's tail; the Utility's
+ * stages (v1) -- the realtime side under rt_guard throughout. */
 
 #include <math.h>
 #include <stdint.h>
@@ -16,6 +16,7 @@
 #include "engine/effects.h"
 #include "engine/eq8.h"
 #include "engine/multiband.h"
+#include "engine/utility.h"
 #include "rt_guard.h"
 
 #define RATE 48000
@@ -746,6 +747,157 @@ static void test_bands_blocks(void) {
                   (unsigned long long)h[0]);
 }
 
+/* --- daw.utility (v1) --------------------------------------------------- */
+
+#define UTILITY_RENDER_HASH 0x245fd0b9d1e8a7beull
+
+/* channel c's level over [from, to), as a sine's amplitude */
+static double level_ch(const float *x, int c, uint32_t from, uint32_t to) {
+  double s = 0.0;
+  for (uint32_t i = from; i < to; i++) {
+    s += (double)x[2 * i + c] * x[2 * i + c];
+  }
+  return sqrt(2.0 * s / (to - from));
+}
+
+/* g_x (noise) through a Utility set so, into g_x; g_y keeps the input */
+static void ut_noise(const float *set) {
+  noise(g_x, LEN, 9);
+  memcpy(g_y, g_x, sizeof g_x);
+  void *st = inst(&daw_utility_type, set);
+  run(&daw_utility_type, st, g_x, LEN, NULL, 0, 512);
+  drop(&daw_utility_type, st);
+}
+
+/* the largest |out - (cl l + cr r)| on channel c: a stage's matrix */
+static double ut_off(int c, float cl, float cr) {
+  double worst = 0.0;
+  for (uint32_t i = 0; i < LEN; i++) {
+    const double want = cl * g_y[2 * i] + cr * g_y[2 * i + 1];
+    const double d = fabs(g_x[2 * i + c] - want);
+    worst = d > worst ? d : worst;
+  }
+  return worst;
+}
+
+static void test_utility(void) {
+  ut_noise(NULL);
+  DAW_TEST_ASSERT(memcmp(g_x, g_y, sizeof g_x) == 0,
+                  "its defaults: the input to the bit");
+  /* the input's channels and phase */
+  ut_noise((const float[]){UT_CHANNEL, UT_LEFT, -1});
+  DAW_TEST_ASSERT(ut_off(0, 1, 0) == 0 && ut_off(1, 1, 0) == 0,
+                  "left: the left on both");
+  ut_noise((const float[]){UT_CHANNEL, UT_RIGHT, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0, 1) == 0 && ut_off(1, 0, 1) == 0,
+                  "right: the right on both");
+  ut_noise((const float[]){UT_CHANNEL, UT_SWAP, UT_PHASE_L, 1, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0, -1) == 0 && ut_off(1, 1, 0) == 0,
+                  "swapped, the left's phase turned: -right, left");
+  /* the width */
+  ut_noise((const float[]){UT_WIDTH, 0, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0.5f, 0.5f) < 1e-7 && ut_off(1, 0.5f, 0.5f) < 1e-7,
+                  "width 0: the mid on both");
+  ut_noise((const float[]){UT_MONO, 1, UT_WIDTH, 300, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0.5f, 0.5f) < 1e-7 && ut_off(1, 0.5f, 0.5f) < 1e-7,
+                  "mono, whatever the width");
+  ut_noise((const float[]){UT_WIDTH, 200, -1});
+  DAW_TEST_ASSERT(ut_off(0, 1.5f, -0.5f) < 1e-6 &&
+                      ut_off(1, -0.5f, 1.5f) < 1e-6,
+                  "width 200 %%: the side doubled");
+  ut_noise((const float[]){UT_WIDTH_MODE, 1, UT_MID_SIDE, 100, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0.5f, -0.5f) < 1e-7 &&
+                      ut_off(1, -0.5f, 0.5f) < 1e-7,
+                  "mid / side at 100: the side alone");
+  ut_noise((const float[]){UT_WIDTH_MODE, 1, UT_MID_SIDE, -50, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0.75f, 0.25f) < 1e-7 &&
+                      ut_off(1, 0.25f, 0.75f) < 1e-7,
+                  "mid / side at -50: the side halved");
+  /* the output */
+  ut_noise((const float[]){UT_GAIN, -6, -1});
+  const float g6 = from_db(-6);
+  DAW_TEST_ASSERT(ut_off(0, g6, 0) < 1e-6 && ut_off(1, 0, g6) < 1e-6,
+                  "gain -6 dB");
+  ut_noise((const float[]){UT_BALANCE, 1, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0, 0) < 1e-7 && ut_off(1, 0, 1) < 1e-6,
+                  "balance right: the left gone, the right unity");
+  ut_noise((const float[]){UT_GAIN, DAW_UTILITY_FLOOR_DB, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0, 0) == 0 && ut_off(1, 0, 0) == 0,
+                  "the gain's floor: silence");
+  ut_noise((const float[]){UT_MUTE, 1, UT_GAIN, 12, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0, 0) == 0 && ut_off(1, 0, 0) == 0, "muted");
+  /* bass mono: a sine on the left alone -- below the frequency both
+   * sides carry half of it, above it stays on the left */
+  double lo[2] = {0, 0}, hi[2] = {0, 0};
+  for (int k = 0; k < 2; k++) {
+    void *st = inst(&daw_utility_type, (const float[]){UT_BASS_MONO, 1, -1});
+    sine(g_x, LEN, k ? 3000.0 : 40.0, 0.25f);
+    for (uint32_t i = 0; i < LEN; i++) {
+      g_x[2 * i + 1] = 0.0f;
+    }
+    run(&daw_utility_type, st, g_x, LEN, NULL, 0, 512);
+    drop(&daw_utility_type, st);
+    double *d = k ? hi : lo;
+    d[0] = db(level_ch(g_x, 0, LEN / 2, LEN) / 0.25);
+    d[1] = db(level_ch(g_x, 1, LEN / 2, LEN) / 0.25);
+  }
+  DAW_TEST_ASSERT(fabs(lo[0] + 6.02) < 0.3 && fabs(lo[1] + 6.02) < 0.3,
+                  "bass mono, 40 Hz on the left: %.2f / %.2f dB", lo[0], lo[1]);
+  DAW_TEST_ASSERT(fabs(hi[0]) < 0.1 && hi[1] < -40.0,
+                  "bass mono, 3 kHz on the left: %.2f / %.2f dB", hi[0], hi[1]);
+  /* the DC filter: an offset gone */
+  void *st = inst(&daw_utility_type, (const float[]){UT_DC, 1, -1});
+  sine(g_x, LEN, 1000.0, 0.25f);
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    g_x[i] += 0.5f;
+  }
+  run(&daw_utility_type, st, g_x, LEN, NULL, 0, 512);
+  drop(&daw_utility_type, st);
+  double mean = 0.0;
+  uint32_t frames = 0;
+  for (uint32_t i = LEN / 2; i < LEN; i++, frames++) {
+    mean += g_x[2 * i];
+  }
+  mean /= frames;
+  DAW_TEST_ASSERT(fabs(mean) < 1e-3, "dc: the offset gone (%.5f left)", mean);
+  /* a mute and a phase flip automated glide: no step larger than the
+   * sine's own */
+  const CHANGE flips[2] = {{10000, UT_MUTE, 1}, {20000, UT_PHASE_L, 1}};
+  st = inst(&daw_utility_type, NULL);
+  sine(g_x, LEN, 100.0, 0.5f);
+  run(&daw_utility_type, st, g_x, LEN, flips, 2, 512);
+  drop(&daw_utility_type, st);
+  double step = 0.0;
+  for (uint32_t i = 1; i < LEN; i++) {
+    const double d = fabs(g_x[2 * i] - g_x[2 * i - 2]);
+    step = d > step ? d : step;
+  }
+  const double own = 0.5 * 2.0 * 3.141592653589793 * 100.0 / RATE;
+  DAW_TEST_ASSERT(step < 1.1 * own,
+                  "muted while playing: steps %.5f, the "
+                  "sine's %.5f",
+                  step, own);
+}
+
+static void test_utility_blocks(void) {
+  const CHANGE ch[6] = {{1500, UT_WIDTH, 250},     {4000, UT_BASS_MONO, 1},
+                        {6000, UT_BASS_FREQ, 400}, {9000, UT_CHANNEL, UT_SWAP},
+                        {12000, UT_DC, 1},         {15000, UT_GAIN, -12}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    noise(g_x, LEN, 33);
+    void *st = inst(&daw_utility_type, NULL);
+    run(&daw_utility_type, st, g_x, LEN, ch, 6, blocks[k]);
+    drop(&daw_utility_type, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "blocks of 1024, 333 and 7: the same bits");
+  DAW_TEST_ASSERT(h[0] == UTILITY_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 int main(void) {
   printf("fx_test\n");
   int before = atomic_load(&daw_rt_violations);
@@ -765,6 +917,8 @@ int main(void) {
   test_disperser();
   test_multiband();
   test_bands_blocks();
+  test_utility();
+  test_utility_blocks();
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "the realtime side allocated and locked nothing");
   return daw_test_summary();

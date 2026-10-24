@@ -1,0 +1,52 @@
+#ifndef DAW_UTILITY_H
+#define DAW_UTILITY_H
+
+#include "device.h"
+
+/* daw.utility (v1, Ableton's Utility): a stereo signal's plumbing, every
+ * part of it automatable --
+ *
+ * - the input: which channels (left on both, stereo, right on both,
+ *   swapped), either side's phase turned over, the DC filtered out (a
+ *   low cut at 10 Hz, the saturator's);
+ * - the width: the side scaled 0..400 % (0 mono), or in mid / side mode
+ *   one knob from mid alone (-100) through both (0) to side alone (100);
+ *   mono outright; bass mono -- below a frequency the signal on both
+ *   sides alike (c-µdsp's Linkwitz-Riley crossover: the low band's mid
+ *   on both, the high band kept; the whole through its allpass, as any
+ *   crossover's);
+ * - the output: a gain (-70 dB is silence, Ableton's -inf; up to +35),
+ *   the balance (the mixer's law: the centre unity both sides), mute.
+ *
+ * Everything glides (fx.h's 20 ms) -- the switches too, as crossfades,
+ * so a mute or a phase flip automated doesn't click. The channels, phase
+ * and width make one 2x2 matrix in effect, but each stage keeps its own
+ * coefficients gliding, so a move between two settings is the stages'
+ * moves, not a straight line between the matrices. */
+
+enum {
+  UT_CHANNEL,
+  UT_PHASE_L,
+  UT_PHASE_R,
+  UT_DC,
+  UT_WIDTH_MODE,
+  UT_WIDTH,
+  UT_MID_SIDE,
+  UT_MONO,
+  UT_BASS_MONO,
+  UT_BASS_FREQ,
+  UT_GAIN,
+  UT_BALANCE,
+  UT_MUTE,
+  UT_PARAMS
+};
+
+/* UT_CHANNEL's values */
+enum { UT_LEFT, UT_STEREO, UT_RIGHT, UT_SWAP };
+
+/* UT_GAIN at its floor: silence */
+#define DAW_UTILITY_FLOOR_DB -70.0f
+
+extern const DAW_DEVICE_TYPE daw_utility_type;
+
+#endif

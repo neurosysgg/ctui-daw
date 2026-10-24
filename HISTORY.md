@@ -4,6 +4,19 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 54 (2026-10-24) [ctui-wm 263]: x86-64-v3 by default
+
+(ctui-wm 259-262's s7 work, c-µdsp's kernels vendored, is logged in
+ctui-wm's HISTORY.md.) The user's call: the build is x86-64-v3 (AVX2)
+by default, the SSE2 one `make ARCH=` (objects in build*-sse2/). The
+binaries are linked `-z x86-64-v3`, so glibc's loader refuses them on an
+older CPU ("CPU ISA level is lower than required") instead of an
+illegal instruction mid-render; musl doesn't check. The same bits
+(-ffp-contract=off; the goldens and the render hashes in both). `make
+bench` at 256, pinned, alternated twice: 12.3 / 12.5 / 12.5 -> 10.3 /
+10.6 / 10.5 % of a core, the blocks' p99 ~975 -> ~815 us. Suites on
+v3, SAN, TSAN, SSE2 and clang.
+
 ## Session 53 (2026-10-23) [ctui-wm 258]: the synth, Multiband, the chorus
 
 s7's next leads (ctui-wm's notes/self-improving.md "s7, the next

@@ -710,7 +710,9 @@ master's peaks.
 git submodule update --init      # vendor/ctui, vendor/c-µdsp, vendor/vst3_c_api
 make -j$(nproc)                  # ./ctui-daw, ./ctui-daw-vst3 (the plugins'
                                  # process: found beside ctui-daw, or
-                                 # $CTUI_DAW_VST3)
+                                 # $CTUI_DAW_VST3); for x86-64-v3 (AVX2),
+                                 # glibc refuses it on an older CPU
+make ARCH= -j$(nproc)            # the portable build (SSE2, build-sse2/)
 make test [T=NAME]               # tests/*_test.c, from tests/ (their data)
 make SAN=1 test                  # ASan + UBSan (build-san/; tools/lsan.supp)
 make TSAN=1 test                 # ThreadSanitizer (build-tsan/)
@@ -720,7 +722,7 @@ make test-x                      # the plugins' editors, on an X server of
                                  # their own (tools/x-private.sh: river with
                                  # ctui-wm's WM if ../ctui-wm is built, else
                                  # sway; headless)
-make BUILD=build-v3 ARCH=-march=x86-64-v3 test   # the vector paths at AVX2
+make ARCH= test                  # the SSE2 paths (build-sse2/)
 make UDSP_DIR=../c-µdsp test     # against the c-µdsp checkout
 make boundary                    # src/engine/ includes no I/O, no ctui;
                                  # src/ui/'s logic no ctui (src/ui/screen/ does);

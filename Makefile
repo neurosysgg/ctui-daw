@@ -24,10 +24,20 @@ DECODE_CFLAGS := $(shell pkg-config --cflags flac opusfile vorbisfile) \
   -Ivendor/minimp3
 DECODE_LIBS := $(shell pkg-config --libs flac opusfile vorbisfile)
 CFLAGS += $(SNDFILE_CFLAGS) $(PW_CFLAGS) $(DECODE_CFLAGS) -pthread
-LIBS = $(SNDFILE_LIBS) $(PW_LIBS) $(DECODE_LIBS) -lm -pthread
+LIBS = $(SNDFILE_LIBS) $(PW_LIBS) $(DECODE_LIBS) -lm -pthread $(ARCH_LDFLAGS)
 
-# ARCH=-march=x86-64-v3 (with BUILD=build-v3): the vector paths at AVX2
+# ARCH: x86-64-v3 by default (AVX2: Haswell, Zen and later), c-µdsp's
+# vector paths at their widest -- the same bits as SSE2 (-ffp-contract
+# =off), ~15 % less of a core. -z x86-64-v3 marks the binaries, so
+# glibc's loader refuses them on an older CPU ("CPU ISA level is lower
+# than required") instead of an illegal instruction mid-render (musl
+# doesn't check). `make ARCH=`: the portable SSE2 build, in build*-sse2;
+# any other ARCH takes a BUILD of its own
+ARCH ?= -march=x86-64-v3
 CFLAGS += $(ARCH)
+ifeq ($(strip $(ARCH)),-march=x86-64-v3)
+ARCH_LDFLAGS = -Wl,-z,x86-64-v3
+endif
 
 # `make SAN=1 test`: ASan + UBSan, objects of their own
 BUILD = build
@@ -52,6 +62,9 @@ endif
 ifneq ($(PROFILE),)
 CFLAGS += -DDAW_PROFILE
 BUILD = build-prof
+endif
+ifeq ($(strip $(ARCH)),)
+BUILD := $(BUILD)-sse2
 endif
 
 # the engine (headless: no I/O, no ctui -- `make boundary`), the
@@ -96,11 +109,11 @@ ctui-daw: $(BUILD)/obj/src/main.o $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
 
 ctui-daw-vst3: $(HELPER_OBJ) $(CTUI_LIB)
-	$(CC) $(CFLAGS) -o $@ $^ -ldl -lxcb -pthread
+	$(CC) $(CFLAGS) -o $@ $^ -ldl -lxcb -pthread $(ARCH_LDFLAGS)
 # the suites' own, built as theirs (SAN, TSAN)
 $(BUILD)/bin/ctui-daw-vst3: $(HELPER_OBJ) $(CTUI_LIB)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $^ -ldl -lxcb -pthread
+	$(CC) $(CFLAGS) -o $@ $^ -ldl -lxcb -pthread $(ARCH_LDFLAGS)
 
 $(BUILD)/obj/src/vst3/%.o: src/vst3/%.c
 	@mkdir -p $(dir $@)

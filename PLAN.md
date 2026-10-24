@@ -80,7 +80,7 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
-## State, measuring (sessions 51-53 = ctui-wm 256-258)
+## State, measuring (sessions 51-54 = ctui-wm 256-263)
 
 Real-sized made-up projects (`tools/genproj.c`), the bench (`make
 bench`, `tools/dawbench.c`, its render hash) and the plan's clock (`make
@@ -101,7 +101,11 @@ next session"): why clang's renders differ from gcc's (before this
 too); the compressors' recurrences side by side (Multiband's three
 bands, the 23 Compressors: c-µdsp dyn.c); the synth's audio half
 (oscillators, envelopes, the cutoff's exp2 while env 2 moves); the
-sampler (7 %); then the reverb, the convolver, the audio clips.
+sampler (7 %); then the reverb, the convolver, the audio clips. Done
+since in ctui-wm 259-262 (its HISTORY.md). Session 54: x86-64-v3 the
+default build (SSE2 `make ARCH=`): 12.3-12.5 -> 10.3-10.6 % of a core,
+the same bits (HISTORY.md "Session 54"). Next: ctui-wm's
+notes/self-improving.md "s7, next session".
 
 ## State, speed (session 50 = ctui-wm session 255)
 

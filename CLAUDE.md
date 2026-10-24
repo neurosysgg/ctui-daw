@@ -56,8 +56,9 @@ compiler and target. Golden renders are compared sample for sample, no
 tolerance (`tests/utrk_test.c`). A change to the engine's or c-µdsp's
 arithmetic that moves a golden is either a bug or a deliberate change
 -- the latter says so in its commit and regenerates the golden with the
-reason. Check renders under `make BUILD=build-v3 ARCH=-march=x86-64-v3
-test` and `CC=clang` too: the vector paths must give the scalar bits.
+reason. Check renders under `make ARCH= test` (the default build is
+x86-64-v3, AVX2; this one SSE2, in build-sse2/) and `CC=clang
+BUILD=build-clang` too: the vector paths must give the scalar bits.
 
 ## Submodules
 
@@ -93,7 +94,7 @@ the .dawproject import (dawproject.c, zip.c) the same of `make
 fuzz-dawproject` (seeds in tools/fuzz/seeds/dawproject/), the
 .vstpreset reader (io/vstpreset.c) of `make fuzz-vstpreset` (seeds in
 tools/fuzz/seeds/vstpreset/); a change
-to rendering also under AVX2 and clang (above); a change to the
+to rendering also under SSE2 and clang (above); a change to the
 PipeWire driver `make test-pw` (a PipeWire of its own:
 never the desktop's -- `ctui-daw play` against the real one makes
 sound, and is the user's to run); a change to the plugins' editors

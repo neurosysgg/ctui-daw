@@ -14,6 +14,11 @@
  * knob turns) and the curve of the segment after it. Before the first
  * point the lane holds the first's value, after the last the last's.
  *
+ * A lane on a placeholder (missing.h; an import's: fl3) holds the
+ * parameter's index in the plugin's list: inert -- no info for it -- and
+ * saved by that index until the plugin loads (daw_plugins_resolve moves
+ * it onto the plugin).
+ *
  * A hand move of an automated parameter turns its lane off (Ableton's
  * override) until it's put back on; an empty lane moves nothing. Lanes
  * aren't made or dropped as undo steps (a lane is the view's until it

@@ -375,8 +375,8 @@ static void clips(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
 }
 
 /* its automation lanes with points (d5c): a device's parameter (the
- * file's ids) or its mixer's, overridden, shown, the points [tick, value
- * 0..1, curve] */
+ * file's ids; a placeholder's by its index) or its mixer's, overridden,
+ * shown, the points [tick, value 0..1, curve] */
 static void automation(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   static const char *const MIXER[] = {"volume", "pan", "send"};
   int n = 0;
@@ -384,8 +384,14 @@ static void automation(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
     const DAW_ENVELOPE *e = t->envs[i];
     DAW_DEVICE *d;
     const DAW_PARAM_INFO *pi = daw_env_info(w->p, t, e, &d);
+    /* a placeholder's (an import's, its plugin not here yet): by the
+     * parameter's index, kept for when it loads */
+    if (!pi && e->kind == DAW_AUTO_DEVICE) {
+      d = daw_project_device((DAW_PROJECT *)w->p, e->device);
+      d = d && daw_device_missing(d) ? d : NULL;
+    }
     const uint32_t fid = d ? file_device(w, d->id) : 0;
-    if (!e->n_points || !pi || (e->kind == DAW_AUTO_DEVICE && !fid)) {
+    if (!e->n_points || (!pi && !d) || (e->kind == DAW_AUTO_DEVICE && !fid)) {
       continue; /* empty, or its device gone */
     }
     ctui_buf_printf(b, ",");
@@ -400,9 +406,12 @@ static void automation(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
       if (k == DAW_MIXER_SEND) {
         ctui_buf_printf(b, ", \"send\": %" PRIu32, e->param - DAW_MIXER_SEND);
       }
-    } else {
+    } else if (pi) {
       ctui_buf_printf(b, "{\"device\": %" PRIu32 ", \"param\": %" PRIu32, fid,
                       pi->id);
+    } else {
+      ctui_buf_printf(b, "{\"device\": %" PRIu32 ", \"index\": %" PRIu32, fid,
+                      e->param);
     }
     ctui_buf_printf(b, "%s%s, \"points\": [", e->off ? ", \"off\": true" : "",
                     e->shown ? ", \"shown\": true" : "");
@@ -968,10 +977,13 @@ static int read_automation(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
       const DAW_DEVICE *d =
           map_find(r->devices, r->n_devices,
                    ctui_json_uint(ctui_json_get(ev, "device"), 0));
+      const CTUI_JSON *index = ctui_json_get(ev, "index");
       const int idx =
-          d ? daw_param_by_id(d->type,
-                              ctui_json_uint(ctui_json_get(ev, "param"), 0))
-            : -1;
+          !d ? -1
+          : index && daw_device_missing(d)
+              ? (int)ctui_json_uint(index, UINT32_MAX)
+              : daw_param_by_id(d->type,
+                                ctui_json_uint(ctui_json_get(ev, "param"), 0));
       device = d ? d->id : 0;
       param = idx >= 0 ? (uint32_t)idx : UINT32_MAX;
     }

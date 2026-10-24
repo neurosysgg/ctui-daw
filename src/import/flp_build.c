@@ -7,6 +7,7 @@
 #include "engine/tempo.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +24,8 @@ static int64_t tick(const FLP_BUILD *b, uint64_t t) {
   const int64_t k = (int64_t)((t * DAW_PPQN + ppq / 2) / ppq);
   return k < TICK_LIMIT ? k : TICK_LIMIT;
 }
+
+int64_t daw_flp_tick(const FLP_BUILD *b, uint64_t t) { return tick(b, t); }
 
 void daw_flp_failed(FLP_BUILD *b) { b->doc->failed = 1; }
 
@@ -50,6 +53,29 @@ static uint32_t meter(FLP_BUILD *b, int num, int den, uint32_t *unit) {
   return 4;
 }
 
+/* a change of the tempo map: a tempo (bpm > 0, ramping on or not), a
+ * meter (beats > 0), or both */
+typedef struct {
+  int64_t tick;
+  double bpm;
+  int ramp;
+  uint32_t beats, unit;
+} CHANGE;
+
+static int change_cmp(const void *x, const void *y) {
+  const CHANGE *a = x, *b = y;
+  return a->tick < b->tick ? -1 : a->tick > b->tick;
+}
+
+static double bpm_ok(FLP_BUILD *b, double bpm) {
+  if (bpm < 10 || bpm > 999 || !isfinite(bpm)) {
+    daw_flp_report(b->doc, "a tempo of %g BPM: taken as %g", bpm,
+                   bpm < 10 ? 10.0 : 999.0);
+    return bpm < 10 || !isfinite(bpm) ? 10 : 999;
+  }
+  return bpm;
+}
+
 static void tempo(FLP_BUILD *b) {
   FLP_DOC *d = b->doc;
   double bpm = d->tempo > 0          ? d->tempo
@@ -63,25 +89,87 @@ static void tempo(FLP_BUILD *b) {
     daw_flp_report(d, "a tempo of %g BPM: taken as %g", bpm, DEFAULT_BPM);
     bpm = DEFAULT_BPM;
   }
-  const DAW_TEMPO t = daw_tempo_bpm((uint32_t)llround(bpm * 1000), b->p->rate);
   uint32_t unit, beats = meter(b, d->num, d->den, &unit);
-  if (!daw_tempo_map_set_meter(&b->p->tempo, 0, t, beats, unit)) {
+  if (!daw_tempo_map_set_meter(
+          &b->p->tempo, 0,
+          daw_tempo_bpm((uint32_t)llround(bpm * 1000), b->p->rate), beats,
+          unit)) {
     daw_flp_failed(b);
+  }
+  /* the signature's changes and the tempo's automation, by tick */
+  size_t n_auto = 0, n = 0;
+  FLP_TEMPO *ta = daw_flp_tempo_auto(b, &n_auto);
+  CHANGE *ev = malloc((d->n_markers + n_auto + 1) * sizeof *ev);
+  if (!ev) {
+    free(ta);
+    daw_flp_failed(b);
+    return;
   }
   for (size_t i = 0; i < d->n_markers; i++) {
     const FLP_MARKER *m = &d->markers[i];
     const int64_t at = tick(b, m->pos);
     if (m->type == 8) {
-      beats = meter(b, m->num, m->den, &unit);
-      if (!daw_tempo_map_set_meter(&b->p->tempo, at, t, beats, unit)) {
-        daw_flp_failed(b);
-      }
-      continue;
-    }
-    if (!daw_marker_add(b->p, at, m->name ? m->name : "")) {
+      CHANGE c = {.tick = at};
+      c.beats = meter(b, m->num, m->den, &c.unit);
+      ev[n++] = c;
+    } else if (!daw_marker_add(b->p, at, m->name ? m->name : "")) {
       daw_flp_failed(b);
     }
   }
+  for (size_t i = 0; i < n_auto; i++) {
+    ev[n++] = (CHANGE){
+        .tick = ta[i].tick, .bpm = bpm_ok(b, ta[i].bpm), .ramp = ta[i].ramp};
+  }
+  free(ta);
+  if (n > 1) {
+    qsort(ev, n, sizeof *ev, change_cmp);
+  }
+  /* a meter's change inside a ramp is a point of it: the line's tempo
+   * there, ramping on (the .dawproject import's way) */
+  for (size_t i = 0, last = SIZE_MAX; i < n; i++) {
+    if (ev[i].bpm > 0) {
+      last = i;
+      continue;
+    }
+    if (last == SIZE_MAX || !ev[last].ramp) {
+      continue;
+    }
+    size_t j = i + 1;
+    while (j < n && ev[j].bpm <= 0) {
+      j++;
+    }
+    if (j < n && ev[j].tick > ev[last].tick) {
+      const double x = (double)(ev[i].tick - ev[last].tick) /
+                       (double)(ev[j].tick - ev[last].tick);
+      ev[i].bpm = ev[last].bpm + (ev[j].bpm - ev[last].bpm) * x;
+      ev[i].ramp = 1;
+    }
+  }
+  int ramping = 0;
+  for (size_t i = 0; i < n && !d->failed; i++) {
+    /* a tempo that changes nothing (a clip holding the song's own) no
+     * point */
+    if (ev[i].bpm > 0 && !ev[i].beats && !ev[i].ramp && !ramping &&
+        fabs(ev[i].bpm - bpm) < 1e-9) {
+      continue;
+    }
+    if (ev[i].bpm > 0) {
+      bpm = ev[i].bpm;
+      ramping = ev[i].ramp;
+    }
+    if (ev[i].beats) {
+      beats = ev[i].beats;
+      unit = ev[i].unit;
+    }
+    const DAW_TEMPO t =
+        daw_tempo_bpm((uint32_t)llround(bpm * 1000), b->p->rate);
+    if (!daw_tempo_map_set_meter(&b->p->tempo, ev[i].tick, t, beats, unit) ||
+        (ev[i].bpm > 0 &&
+         !daw_tempo_map_set_ramp(&b->p->tempo, ev[i].tick, ev[i].ramp))) {
+      daw_flp_failed(b);
+    }
+  }
+  free(ev);
 }
 
 /* --- the playlist ------------------------------------------------------------
@@ -281,7 +369,7 @@ static void playlist(FLP_BUILD *b) {
     if (!c) {
       b->orphans++;
     } else if (c->type == FLP_AUTOMATION) {
-      b->autos++;
+      continue; /* its lanes: flp_auto.c */
     } else if (c->type == FLP_AUDIO) {
       audio_item(b, (size_t)(c - d->ch), it);
     } else {
@@ -335,14 +423,6 @@ static void counted(FLP_BUILD *b) {
                    d->n_arrangements - 1, d->n_arrangements == 2 ? "" : "s",
                    d->other_items);
   }
-  size_t autos = 0;
-  for (size_t i = 0; i < d->n_ch; i++) {
-    autos += d->ch[i].type == FLP_AUTOMATION;
-  }
-  if (autos) {
-    daw_flp_report(d, "%zu automation clip%s (%zu placed): not imported yet",
-                   autos, autos == 1 ? "" : "s", b->autos);
-  }
   if (b->slides) {
     daw_flp_report(d, "%zu slide notes: left out", b->slides);
   }
@@ -373,12 +453,15 @@ DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
   b.touched = calloc(n, sizeof *b.touched);
   b.sample = calloc(n, sizeof *b.sample);
   b.tried = calloc(n, 1);
-  if (!b.p || !b.track || !b.open || !b.touched || !b.sample || !b.tried) {
+  b.inst = calloc(n, sizeof *b.inst);
+  if (!b.p || !b.track || !b.open || !b.touched || !b.sample || !b.tried ||
+      !b.inst) {
     daw_flp_failed(&b);
   } else {
     tempo(&b);
     daw_flp_tracks(&b);
     playlist(&b);
+    daw_flp_automation(&b);
     overlaps(&b);
     counted(&b);
     if (b.end > b.p->length) {
@@ -390,6 +473,8 @@ DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
   free(b.touched);
   free(b.sample);
   free(b.tried);
+  free(b.inst);
+  free(b.placed);
   if (doc->failed) {
     daw_project_free(b.p);
     return NULL;

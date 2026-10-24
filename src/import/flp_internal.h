@@ -58,12 +58,47 @@ typedef struct {
   uint8_t mod_x, mod_y; /* 128: none */
 } FLP_NOTE;
 
+/* a value a pattern recorded (223): at pos (the file's ticks, from its
+ * start) the target took value, in the control's own units */
+typedef struct {
+  uint32_t pos;
+  uint32_t target;
+  int32_t value;
+} FLP_PAUTO;
+
 typedef struct {
   int num;
   char *name;
   FLP_NOTE *notes;
   size_t n_notes, cap_notes;
+  FLP_PAUTO *autos;
+  size_t n_autos, cap_autos;
 } FLP_PATTERN;
+
+/* an automation clip's point (234): its time in beats from the clip's
+ * start (the file's are from the point before), its value (0..1 of the
+ * control's travel; a tempo's past 1), the segment's to it -- its shape
+ * (FLP_SHAPE_*) and tension -1..1 */
+typedef struct {
+  double beat, value;
+  float tension;
+  uint16_t type;
+} FLP_APOINT;
+/* a point's shapes (FL's names; 2 and 10 the common ones after 0) */
+enum {
+  FLP_SHAPE_SINGLE = 0,
+  FLP_SHAPE_DOUBLE = 1,
+  FLP_SHAPE_HOLD = 2,
+  FLP_SHAPE_STAIRS = 3,
+  FLP_SHAPE_SMOOTH = 10,
+};
+
+/* what an automation clip moves (227: the clip's channel, the target's
+ * id -- ctui-wm's notes/flp.md decodes them) */
+typedef struct {
+  int chan;
+  uint32_t target;
+} FLP_REMOTE;
 
 typedef struct {
   int num;                      /* event 64's */
@@ -88,6 +123,8 @@ typedef struct {
   size_t n_layer, cap_layer;
   int insert;          /* the mixer insert it feeds (104, older 22) */
   int32_t volume, pan; /* 219: 0..12800 (FLP_UNSET none), pan 6400 centre */
+  FLP_APOINT *points;  /* an automation clip's (234) */
+  size_t n_points;
 } FLP_CHANNEL;
 
 /* a plugin in a mixer slot */
@@ -153,11 +190,13 @@ typedef struct {
   int arrangement;    /* the one being read: -1 none, 0 the first */
   size_t other_items; /* on the other arrangements */
   int n_arrangements;
-  int mixer;        /* past the first mixer insert: channels' events end */
-  FLP_INSERT *ins;  /* FLP_MAX_INSERTS of them (NULL: no mixer) */
-  int n_ins;        /* stored */
-  char *ins_name;   /* the next insert's (its 204 comes before its 236) */
-  FLP_SLOT pending; /* a slot's plugin before its index (98) */
+  int mixer;           /* past the first mixer insert: channels' events end */
+  FLP_INSERT *ins;     /* FLP_MAX_INSERTS of them (NULL: no mixer) */
+  int n_ins;           /* stored */
+  char *ins_name;      /* the next insert's (its 204 comes before its 236) */
+  FLP_SLOT pending;    /* a slot's plugin before its index (98) */
+  FLP_REMOTE *remotes; /* the automation clips' targets */
+  size_t n_remotes, cap_remotes;
   FLP_LINE *lines;
   size_t n_lines, cap_lines;
   int failed; /* out of memory */
@@ -176,8 +215,26 @@ FLP_CHANNEL *daw_flp_channel(const FLP_DOC *doc, int num);
 /* a COM-ordered (Windows') 16-byte class id as VST3's 32 hex digits */
 void daw_flp_cid(const uint8_t *guid, char out[33]);
 
+/* where an insert went (flp_mixer.c), for its automation (flp_auto.c):
+ * its track (a group, a return, or its flattened channel's; NULL none),
+ * the insert it sits in, its return's order (-1 not one), its one
+ * channel when flattened (-1 not), each slot's device (NULL none) */
+typedef struct {
+  DAW_TRACK *track;
+  int parent, ret, flat;
+  DAW_DEVICE *slot[FLP_SLOTS];
+} FLP_PLACED;
+
+/* a tempo's change from its automation (flp_auto.c): ramping on to the
+ * next one, or a step */
+typedef struct {
+  int64_t tick;
+  double bpm;
+  int ramp;
+} FLP_TEMPO;
+
 /* what building a project from a document carries (flp_build.c,
- * flp_devices.c, flp_mixer.c) */
+ * flp_devices.c, flp_mixer.c, flp_auto.c) */
 typedef struct {
   FLP_DOC *doc;
   DAW_PROJECT *p;
@@ -188,9 +245,11 @@ typedef struct {
   size_t n_touched;
   DAW_SAMPLE **sample; /* an audio clip channel's, read once */
   char *tried;
+  DAW_DEVICE **inst;  /* each channel's instrument (its index), NULL none */
+  FLP_PLACED *placed; /* each insert's (doc->n_ins; NULL no mixer) */
   int64_t end;
   /* counted, a report line each */
-  size_t muted, slides, orphans, fine, pan, mods, autos;
+  size_t muted, slides, orphans, fine, pan, mods;
 } FLP_BUILD;
 
 /* flp_build.c: doc into a new project at rate (NULL out of memory) */
@@ -207,11 +266,21 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
                     const char *prefix, int instrument);
 void daw_flp_sampler(FLP_BUILD *b, DAW_TRACK *t, const FLP_CHANNEL *c);
 
+/* flp_auto.c: the tempo's automation as changes by tick (malloc'd, n of
+ * them; NULL none or out of memory -- doc->failed says); the automation
+ * clips and patterns' values onto the tracks' lanes, the tracks made */
+FLP_TEMPO *daw_flp_tempo_auto(FLP_BUILD *b, size_t *n);
+void daw_flp_automation(FLP_BUILD *b);
+/* FL's ticks as ours */
+int64_t daw_flp_tick(const FLP_BUILD *b, uint64_t t);
+
 /* flp_mixer.c: the tracks -- the channels' and the mixer's inserts as
  * groups, returns, flattened channels; their effects, levels, sends and
  * sidechains */
 void daw_flp_tracks(FLP_BUILD *b);
-/* FL's fader value (12800 0 dB, 16000 the top) as a linear gain */
+/* FL's fader value (12800 0 dB, 16000 the top) as a linear gain; a
+ * channel's volume knob (12800 = 100 %) */
 double daw_flp_fader(int32_t v);
+double daw_flp_channel_gain(int32_t v);
 
 #endif

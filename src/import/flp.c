@@ -7,6 +7,7 @@
 
 #include "flp_internal.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,13 @@ static float f32(const uint8_t *p) {
   float f;
   memcpy(&f, &v, sizeof f);
   return f;
+}
+
+static double f64(const uint8_t *p) {
+  const uint64_t v = (uint64_t)u32(p) | (uint64_t)u32(p + 4) << 32;
+  double d;
+  memcpy(&d, &v, sizeof d);
+  return d;
 }
 
 /* --- the document's state ---------------------------------------------- */
@@ -76,13 +84,16 @@ void daw_flp_doc_free(FLP_DOC *doc) {
     free(doc->ch[i].sample);
     free(doc->ch[i].plugin);
     free(doc->ch[i].layer);
+    free(doc->ch[i].points);
   }
   free(doc->ch);
   for (size_t i = 0; i < doc->n_pat; i++) {
     free(doc->pat[i].name);
     free(doc->pat[i].notes);
+    free(doc->pat[i].autos);
   }
   free(doc->pat);
+  free(doc->remotes);
   free(doc->items);
   for (size_t i = 0; i < doc->n_markers; i++) {
     free(doc->markers[i].name);
@@ -372,6 +383,81 @@ static void items(FLP_DOC *doc, const uint8_t *p, size_t n) {
   }
 }
 
+/* an automation clip's points (234): a 21-byte header ending in their
+ * count, then 24 bytes each -- the beats from the point before (f64), the
+ * value (f64), the tension (f32), the shape (u16), two bytes more -- then
+ * a footer. Times past what a project holds, or not numbers, end it. */
+static void points(FLP_DOC *doc, FLP_CHANNEL *c, const uint8_t *p, size_t n) {
+  if (n < 21) {
+    return;
+  }
+  size_t count = u32(p + 17);
+  if (count > (n - 21) / 24) {
+    daw_flp_report(doc, "an automation clip's points cut short: read as far "
+                        "as they go");
+    count = (n - 21) / 24;
+  }
+  FLP_APOINT *pts = count ? malloc(count * sizeof *pts) : NULL;
+  if (count && !pts) {
+    doc->failed = 1;
+    return;
+  }
+  double at = 0;
+  size_t k = 0;
+  for (; k < count; k++) {
+    const uint8_t *r = p + 21 + k * 24;
+    const double d = f64(r), v = f64(r + 8);
+    const float t = f32(r + 16);
+    if (!isfinite(d) || d < 0 || at + d > 1e9 || !isfinite(v)) {
+      daw_flp_report(doc, "an automation clip's points out of range: read as "
+                          "far as they go");
+      break;
+    }
+    at += d;
+    pts[k] = (FLP_APOINT){.beat = at,
+                          .value = v,
+                          .tension = isfinite(t) ? t : 0,
+                          .type = u16(r + 20)};
+  }
+  free(c->points);
+  c->points = pts;
+  c->n_points = k;
+}
+
+/* 227: what a clip moves -- 2 bytes, the clip's channel (u32), 2 bytes,
+ * the target (u32), flags and smoothing */
+static void remote(FLP_DOC *doc, const uint8_t *p, size_t n) {
+  if (n < 12) {
+    return;
+  }
+  if (!daw_flp_grow(&doc->remotes, &doc->cap_remotes, doc->n_remotes,
+                    sizeof *doc->remotes)) {
+    doc->failed = 1;
+    return;
+  }
+  doc->remotes[doc->n_remotes++] =
+      (FLP_REMOTE){.chan = (int)(u32(p + 2) & 0xffff), .target = u32(p + 8)};
+}
+
+/* 223: a pattern's recorded values, 12 bytes each (the position in
+ * ticks, the target, the value) */
+static void pattern_autos(FLP_DOC *doc, FLP_PATTERN *pat, const uint8_t *p,
+                          size_t n) {
+  for (size_t at = 0; at + 12 <= n; at += 12) {
+    if (pat->n_autos == FLP_MAX_ITEMS) {
+      return;
+    }
+    if (!daw_flp_grow(&pat->autos, &pat->cap_autos, pat->n_autos,
+                      sizeof *pat->autos)) {
+      doc->failed = 1;
+      return;
+    }
+    pat->autos[pat->n_autos++] = (FLP_PAUTO){.pos = u32(p + at),
+                                             .target = u32(p + at + 4),
+                                             .value = (int32_t)u32(p + at + 8)};
+  }
+}
+
 static FLP_MARKER *marker_add(FLP_DOC *doc, uint32_t v) {
   if (!daw_flp_grow(&doc->markers, &doc->cap_markers, doc->n_markers,
                     sizeof *doc->markers)) {
@@ -606,6 +692,9 @@ static void channel_event(FLP_DOC *doc, FLP_CHANNEL *c, int id,
       c->mode = (int32_t)u32(p + 108);
     }
     break;
+  case 234:
+    points(doc, c, p, n);
+    break;
   case 218: /* envelopes in order: panning, volume, ... */
     if (++c->n_env == 2 && n >= 8) {
       c->vol_env = u32(p + 4) != 0;
@@ -670,6 +759,14 @@ static void event(FLP_DOC *doc, STATE *s, int id, const uint8_t *p, size_t n,
     if (s->pat) {
       set_text(doc, &s->pat->name, p, n);
     }
+    return;
+  case 223:
+    if (s->pat) {
+      pattern_autos(doc, s->pat, p, n);
+    }
+    return;
+  case 227:
+    remote(doc, p, n);
     return;
   case 99:
     doc->n_arrangements++;

@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/automation.h"
 #include "engine/device.h"
 #include "engine/model.h"
 #include "import/flp.h"
@@ -580,7 +581,7 @@ static void test_full(size_t rs) {
   const char *want[] = {
       "1 muted playlist clip: left out",
       "1 other arrangement (1 clips): only the first imported",
-      "1 automation clip (1 placed): not imported yet",
+      "1 automation clip (1 on the playlist): 0 lanes",
       "1 slide notes: left out",
       "1 notes or clips of a channel not in the rack: left out",
       "1 notes' fine pitch: left out",
@@ -601,6 +602,255 @@ static void test_full(size_t rs) {
                   "the mixer's events not taken for a channel's: the "
                   "master's slot on the master");
   test_mixer(p);
+  daw_project_free(p);
+  free(report);
+}
+
+/* --- automation (fl3) ------------------------------------------------- */
+
+/* an automation clip's points (234): FL's header, then each its beats
+ * from the one before, value, tension and shape */
+typedef struct {
+  double beats, value;
+  float tension;
+  uint16_t type;
+} APT;
+
+static void auto_clip(BUF *e, int chan, const APT *p, size_t n) {
+  ev(e, 64, (uint32_t)chan);
+  ev(e, 21, 5);
+  BUF b = {0};
+  put_u(&b, 1, 4);
+  put_u(&b, 64, 4);
+  put_u(&b, 1024, 4);
+  put_u(&b, 0, 1);
+  put_u(&b, 3, 4);
+  put_u(&b, n, 4);
+  for (size_t k = 0; k < n; k++) {
+    uint64_t v;
+    memcpy(&v, &p[k].beats, 8);
+    put_u(&b, v, 8);
+    memcpy(&v, &p[k].value, 8);
+    put_u(&b, v, 8);
+    put_f(&b, p[k].tension);
+    put_u(&b, p[k].type, 2);
+    put_u(&b, 0, 2);
+  }
+  put_u(&b, 0, 8); /* a footer */
+  put_u(&b, 0, 8);
+  ev_data(e, 234, b.b, b.n);
+  free(b.b);
+}
+
+/* a remote control (227): clip channel chan moves target */
+static void remote(BUF *e, int chan, uint32_t target) {
+  BUF b = {0};
+  put_u(&b, 0, 2);
+  put_u(&b, (uint32_t)chan, 4);
+  put_u(&b, 0, 2);
+  put_u(&b, target, 4);
+  put_u(&b, 8, 4);
+  put_u(&b, 469, 4);
+  ev_data(e, 227, b.b, b.n);
+  free(b.b);
+}
+
+static uint32_t f32_bits(float f) {
+  uint32_t v;
+  memcpy(&v, &f, 4);
+  return v;
+}
+
+/* Kick (a sampler at 50 %) alone in insert 1 (flattened), Bass (a VST3)
+ * on the master; clips: a ramp moving Bass's parameter 7 and its volume,
+ * placed whole and windowed; a hold on insert 1's fader; the tempo 150
+ * -> 180; the main volume and the master's fader; a curved ramp on Bass's
+ * parameter 3; a pattern recording Bass's volume */
+static unsigned char *auto_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "25.2.5.5319";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 150000);
+  BUF pa = {0};
+  put_u(&pa, 0, 4);
+  put_u(&pa, 0x00010000, 4); /* channel 1's volume */
+  put_u(&pa, 12800, 4);
+  put_u(&pa, 96, 4);
+  put_u(&pa, 0x00010000, 4);
+  put_u(&pa, 6400, 4);
+  ev(&e, 65, 1);
+  ev_data(&e, 223, pa.b, pa.n);
+  free(pa.b);
+  ev(&e, 64, 0);
+  ev(&e, 21, 0);
+  ev_wide(&e, 203, "Kick");
+  ev_wide(&e, 196, "C:\\kick.wav");
+  ev(&e, 104, 1);
+  unsigned char basic[24] = {0};
+  basic[4] = 6400 & 0xff, basic[5] = 6400 >> 8; /* volume 50 % */
+  ev_data(&e, 219, basic, sizeof basic);
+  ev(&e, 64, 1);
+  ev(&e, 21, 2);
+  ev(&e, 104, 0);
+  ev_wide(&e, 201, "Fruity Wrapper");
+  BUF w = {0};
+  put_u(&w, 10, 4);
+  static const unsigned char guid[16] = {1, 2,  3,  4,  5,  6,  7,  8,
+                                         9, 10, 11, 12, 13, 14, 15, 16};
+  rec(&w, 54, "Synth", 5);
+  rec(&w, 52, guid, 16);
+  ev_wide(&e, 203, "Bass");
+  ev_data(&e, 213, w.b, w.n);
+  free(w.b);
+  static const APT ramp[] = {{0, 0, 0, 0}, {4, 1, 0, 0}};
+  static const APT hold[] = {{0, 0.25, 0, 0}, {2, 0.75, 0, 2}};
+  static const APT tempo[] = {{0, 0.75, 0, 0}, {4, 1, 0, 0}};
+  static const APT one[] = {{0, 0.5, 0, 0}};
+  static const APT bend[] = {{0, 0, 0, 0}, {4, 1, -0.5f, 0}};
+  auto_clip(&e, 2, ramp, 2);
+  auto_clip(&e, 3, hold, 2);
+  auto_clip(&e, 4, tempo, 2);
+  auto_clip(&e, 5, one, 1);
+  auto_clip(&e, 6, bend, 2);
+  remote(&e, 2, 0x00018007); /* Bass's plugin, parameter 7 */
+  remote(&e, 2, 0x00010000); /* Bass's volume */
+  remote(&e, 3, ((uint32_t)(0x7000 + 64) << 16) | 0x1fc0); /* insert 1 */
+  remote(&e, 4, 0x40000005);                               /* the tempo */
+  remote(&e, 5, 0x40000000);                               /* the main volume */
+  remote(&e, 5, (uint32_t)0x7000 << 16 | 0x1fc0);          /* the master's */
+  remote(&e, 6, 0x00018003);
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 2, 384, 0, 0xffffffffu, 0, 1);
+  item(&it, 88, 1536, 2, 192, 0, f32_bits(2), 0, 1); /* beats 2..4 */
+  item(&it, 88, 0, 3, 384, 0, 0xbf800000u, 0, 1);
+  item(&it, 88, 384, 4, 384, 0, 0xffffffffu, 0, 1);
+  item(&it, 88, 0, 5, 96, 0, 0xffffffffu, 0, 1);
+  item(&it, 88, 0, 6, 384, 0, 0xffffffffu, 0, 1);
+  item(&it, 88, 768, 20481, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  static const int to_master[] = {0};
+  insert(&e, "KICK", 0x0c, NULL, to_master, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+static double vol_norm(double db) {
+  return daw_param_to_norm(&daw_mixer_params[DAW_MIXER_VOLUME],
+                           (float)(db < -60 ? -60 : db));
+}
+
+/* FL's fader at x (0..1 of 16000) in dB, as the import's guess */
+static double fader_db(double x) {
+  return 20 * (5.6 / 20 / log10(16000 / 12800.0)) * log10(x * 16000 / 12800);
+}
+
+static void test_automation(void) {
+  printf("-- automation\n");
+  size_t n;
+  unsigned char *f = auto_song(&n);
+  char err[256] = "", *report = NULL;
+  DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
+  free(f);
+  DAW_TEST_ASSERT(p && report, "parsed (%s)", err);
+  if (!p) {
+    return;
+  }
+  DAW_TRACK *bass = track_named(p, "Bass"), *kick = track_named(p, "Kick");
+  const DAW_DEVICE *inst =
+      bass && bass->chain.n_devices ? bass->chain.devices[0] : NULL;
+  if (!bass || !kick || !inst) {
+    DAW_TEST_ASSERT(0, "the tracks there");
+    daw_project_free(p);
+    free(report);
+    return;
+  }
+  const DAW_ENVELOPE *e7 = daw_env_find(bass, DAW_AUTO_DEVICE, inst->id, 7);
+  DAW_TEST_ASSERT(e7 && e7->n_points >= 2 && e7->points[0].tick == 0 &&
+                      e7->points[0].value == 0 &&
+                      fabs(daw_env_at(e7, 1920) - 0.5) < 1e-6 &&
+                      fabs(daw_env_at(e7, 3840) - 1) < 1e-6,
+                  "a plugin's parameter: a lane on its placeholder by FL's "
+                  "index, the ramp straight");
+  DAW_TEST_ASSERT(e7 && fabs(daw_env_at(e7, 15360) - 0.5) < 1e-6 &&
+                      fabs(daw_env_at(e7, 15360 + 960) - 0.75) < 1e-6 &&
+                      fabs(daw_env_at(e7, 15359) - 1) < 1e-6 &&
+                      fabs(daw_env_at(e7, 40000) - 1) < 1e-6,
+                  "placed again windowed (beats 2..4): held before it, a "
+                  "jump into its window");
+  const DAW_ENVELOPE *bv =
+      daw_env_find(bass, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  DAW_TEST_ASSERT(bv && daw_env_at(bv, 0) < 1e-6 &&
+                      fabs(daw_env_at(bv, 1920) - vol_norm(20 * log10(0.25))) <
+                          0.003 &&
+                      fabs(daw_env_at(bv, 3840) - vol_norm(0)) < 1e-4,
+                  "the same clip's second target: the channel's volume (50 "
+                  "%% squared at its middle), sampled within the "
+                  "tolerance");
+  DAW_TEST_ASSERT(bv && bv->n_points < 40, "the samples thinned (%zu points)",
+                  bv ? bv->n_points : 0);
+  DAW_TEST_ASSERT(
+      bv && fabs(daw_env_at(bv, 7680) - vol_norm(0)) < 1e-4 &&
+          fabs(daw_env_at(bv, 7680 + 900) - vol_norm(0)) < 1e-4 &&
+          fabs(daw_env_at(bv, 7680 + 960) - vol_norm(20 * log10(0.25))) < 1e-4,
+      "a pattern's recorded volume: steps where it's placed");
+  const DAW_ENVELOPE *kv =
+      daw_env_find(kick, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  const double chan_db = 20 * log10(0.25);
+  DAW_TEST_ASSERT(kv &&
+                      fabs(daw_env_at(kv, 1000) -
+                           vol_norm(fader_db(0.25) + chan_db)) < 1e-4 &&
+                      fabs(daw_env_at(kv, 1919) -
+                           vol_norm(fader_db(0.25) + chan_db)) < 1e-4 &&
+                      fabs(daw_env_at(kv, 1920) -
+                           vol_norm(fader_db(0.75) + chan_db)) < 1e-4,
+                  "a flattened insert's fader: the track's volume, its "
+                  "channel's level added; a hold a jump");
+  const DAW_ENVELOPE *e3 = daw_env_find(bass, DAW_AUTO_DEVICE, inst->id, 3);
+  DAW_TEST_ASSERT(e3 && e3->n_points == 2 &&
+                      fabsf(e3->points[0].curve - 0.5f) < 1e-6f &&
+                      e3->points[1].tick == 3840,
+                  "a single curve: one of our bends");
+  const DAW_TEMPO_SEG *t0 = daw_tempo_map_point(&p->tempo, 3840),
+                      *t1 = daw_tempo_map_point(&p->tempo, 7680);
+  DAW_TEST_ASSERT(daw_tempo_bpm_milli(p->tempo.segs[0].rate, RATE) == 150000 &&
+                      t0 && t0->tick == 3840 && t0->ramp &&
+                      daw_tempo_bpm_milli(t0->rate, RATE) == 150000 && t1 &&
+                      t1->tick == 7680 && !t1->ramp &&
+                      daw_tempo_bpm_milli(t1->rate, RATE) == 180000,
+                  "the tempo's clip: 60 + 120 x its value, a ramp");
+  const char *want[] = {
+      "automation of the main volume (no lanes on the master): left out",
+      "automation of the master (no lanes on the master): left out",
+      "5 automation clips (5 on the playlist): 5 lanes",
+      "automation curves: FL's tension guessed",
+  };
+  for (size_t i = 0; i < sizeof want / sizeof *want; i++) {
+    DAW_TEST_ASSERT(report && strstr(report, want[i]) != NULL, "reported: %s",
+                    want[i]);
+  }
+  /* saved and loaded back: the placeholder's lanes by their index */
+  char proj[512];
+  snprintf(proj, sizeof proj, "%s/auto", dir);
+  DAW_TEST_ASSERT(daw_project_save(p, proj, err, sizeof err), "saved (%s)",
+                  err);
+  char warn[512] = "";
+  DAW_PROJECT *q =
+      daw_project_load(proj, 0, err, sizeof err, warn, sizeof warn);
+  DAW_TRACK *qb = q ? track_named(q, "Bass") : NULL;
+  const DAW_DEVICE *qi =
+      qb && qb->chain.n_devices ? qb->chain.devices[0] : NULL;
+  const DAW_ENVELOPE *q7 =
+      qi ? daw_env_find(qb, DAW_AUTO_DEVICE, qi->id, 7) : NULL;
+  DAW_TEST_ASSERT(q7 && e7 && q7->n_points == e7->n_points &&
+                      fabs(daw_env_at(q7, 15360 + 960) - 0.75) < 1e-6,
+                  "loaded back: a placeholder's lane by its index (%s)", err);
+  daw_project_free(q);
   daw_project_free(p);
   free(report);
 }
@@ -876,6 +1126,16 @@ static void seeds(const char *to) {
     }
     free(f);
   }
+  size_t n;
+  unsigned char *f = auto_song(&n);
+  char path[600];
+  snprintf(path, sizeof path, "%s/automation.flp", to);
+  FILE *o = fopen(path, "wb");
+  if (o) {
+    fwrite(f, 1, n, o);
+    fclose(o);
+  }
+  free(f);
 }
 
 int main(void) {
@@ -889,6 +1149,7 @@ int main(void) {
   test_full(60);
   test_full(80);
   test_full(88);
+  test_automation();
   test_vstpreset();
   test_older();
   test_odd();

@@ -80,7 +80,7 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
-## State, FL Studio import (session 61 = ctui-wm 270)
+## State, FL Studio import (sessions 61-63 = ctui-wm 270-271)
 
 fl1 built (ctui-wm's notes/flp.md; HISTORY.md "Session 61"): an .flp
 or FL's zip read from its events into a project -- a track per channel,
@@ -88,8 +88,12 @@ patterns as clips, audio clips (FL 25's stretch as warping), the
 sampler, VST3s with their FL state as a .vstpreset, the rest
 placeholders; `ctui-daw import`, SONG, the browser. fl2 built (session
 62): the mixer as groups, flattened inserts and returns, the slots,
-levels, sends, sidechains (FL's curves guessed). Next: fl3, automation
-(its calls first).
+levels, sends, sidechains (FL's curves guessed). fl3 built (session
+63): automation clips and patterns' values onto lanes, placeholders'
+lanes by FL's index, the tempo's clips onto the tempo map. Next: the
+VM checks (the curves, the tension, which segment a point's shape
+belongs to, FL's index of a VST3's parameter), then fl4 -- FL's own
+devices (its calls first).
 
 ## State, quality (session 59 = ctui-wm 268)
 
@@ -368,8 +372,14 @@ clip envelopes).
   them), the mixer's own EQ and stereo separation, polarity / swap, a
   second route that isn't a send, a return sending to an earlier one,
   MIDI Out channels' notes not reaching a slot's plugin; automation
-  clips and pattern
-  automation (fl3), FL's own devices -- Parametric EQ 2 first -- and
+  (fl3's leftovers): FL's tension formula guessed (a power bend), the
+  shape on the segment ending at its point assumed, smooth taken as a
+  cosine, stairs / pulse / wave drawn straight, FL's index of a VST3's
+  parameter taken as the plugin's (all for the VM), the master's
+  automation (no lanes on the master), a slot's on / mix automated (no
+  parameter for a rack chain's level), the main pitch, the channel's
+  envelopes / arp / pitch / mod X Y, a plugin's values in a pattern
+  (their units); FL's own devices -- Parametric EQ 2 first -- and
   FPC / Slicex, the channel's arp / swing / envelopes (fl4); slides and
   per-note pan / fine pitch / mod X Y left out; an audio clip's pitch
   and reverse left out, the stretch modes that keep pitch played

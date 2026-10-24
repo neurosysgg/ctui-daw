@@ -7,7 +7,7 @@
 #include "engine/model.h"
 
 /* FL Studio's project (.flp), or FL's zipped package of one with its
- * samples, imported into a project once (fl1; the user's calls,
+ * samples, imported into a project once (fl1-fl3; the user's calls,
  * ctui-wm's notes/flp.md): no export, the native format stays
  * project.json.
  *
@@ -22,11 +22,18 @@
  * volume envelope is on), a VST3 as a placeholder holding its state as
  * a .vstpreset -- played if it's installed here (daw_plugins_resolve) --,
  * every other plugin (a VST2, FL's own) a placeholder keeping its state.
+ * The mixer (fl2, flp_mixer.c): inserts as group tracks, one fed by a
+ * single channel flattened onto it, send buses as returns; the slots,
+ * faders, pans, sends and sidechains. Automation (fl3, flp_auto.c): the
+ * automation clips placed on the playlist and the patterns' recorded
+ * values onto the tracks' lanes -- a channel's volume and pan, a
+ * fader, a send, a plugin's parameter (a placeholder's by FL's index) --
+ * and the tempo onto the tempo map.
  *
- * What doesn't -- the mixer, automation, muted playlist items, the other
- * arrangements, slides and per-note pan / fine pitch / mod X and Y,
- * stretched or reversed audio clips (played at their own speed), the
- * channels' volume, pan and envelopes -- is counted in the report, a
+ * What doesn't -- the master's automation, the mixer's EQ, muted
+ * playlist items, the other arrangements, slides and per-note pan / fine
+ * pitch / mod X and Y, reversed audio clips, the channels' envelopes --
+ * is counted in the report, a
  * line each, so nothing goes quietly. */
 
 /* the files the project names: FL's paths (Windows ones) for them */

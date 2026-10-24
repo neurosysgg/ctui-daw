@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/automation.h"
 #include "engine/edit.h"
 #include "engine/plan.h"
 #include "engine/render.h"
@@ -427,6 +428,9 @@ static void test_resolve(void) {
   ph->data = pl;
   ph->bypass = 1;
   ph->input[1] = (DAW_ROUTE){side->id, DAW_TAP_POST_FX};
+  /* a lane on it by the parameter's index (an .flp's, fl3) */
+  DAW_ENVELOPE *lane = daw_env_get(t, DAW_AUTO_DEVICE, ph->id, 0);
+  daw_env_insert(lane, 0, 0.5f);
   /* one not installed, one in a rack, one whose state won't read */
   DAW_PLUGIN *gone = daw_plugin_add(p, "vst3", "Nowhere", "",
                                     "00000000000000000000000000000BAD");
@@ -448,6 +452,10 @@ static void test_resolve(void) {
                       !strcmp(rc->devices[0]->type->id, GAIN),
                   "in place, its bypass and sidechain kept; the one not "
                   "here still a placeholder; the rack's too");
+  DAW_TEST_ASSERT(lane->device == d->id && lane->param == 0 &&
+                      daw_env_info(p, t, lane, NULL),
+                  "its lane moved onto the plugin, its parameter by the "
+                  "index");
   DAW_TEST_ASSERT(strstr(report, "Test Gain: its state won't read"),
                   "a state that won't read reported (%s)", report);
   const DAW_BRIDGE_DATA *bd = d->data;

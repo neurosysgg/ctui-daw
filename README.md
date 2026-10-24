@@ -178,7 +178,7 @@ or offline, and a command line:
   beside the project. From the browser (Enter on a `.dawproject`: a new
   folder under ~/Music/ctui-daw, opened) or `ctui-daw import`; every
   other command takes one as SONG too.
-- **FL Studio import** (fl1; `src/import/flp.c`, `flp_build.c`,
+- **FL Studio import** (fl1-fl3; `src/import/flp.c`, `flp_build.c`,
   `flp_file.c`; ctui-wm's notes/flp.md): an .flp, or FL's zipped
   package of one with its samples, read straight from its events --
   FL 25.2's three-byte event 172 and FL 26.1's 88-byte playlist items
@@ -201,10 +201,20 @@ or offline, and a command line:
   slot off bypassed, a mix below 100 % an Audio Effect Rack of wet and
   dry), the master's on the master; faders, pans, mute and solo, route
   levels, sends, a sidechain-only route keying the target's first
-  effect (FL's curves guessed: 0 dB at 80 %, +5.6 dB at the top). The
-  samples found by their file name in the zip, else beside the .flp.
-  What doesn't come across yet -- the mixer's EQ and stereo
-  separation, automation, muted playlist clips, the other arrangements, slides and per-note pan / fine pitch /
+  effect (FL's curves guessed: 0 dB at 80 %, +5.6 dB at the top).
+  Automation (fl3): each automation clip placed on the playlist lays its
+  window of points onto the lanes of what it moves (several targets, a
+  lane each) -- a channel's volume and pan, a fader (a flattened one the
+  track's volume, the channel's level added in dB), a send, a plugin's
+  parameter (a placeholder's by FL's index, moved onto the plugin when it
+  loads) --, its shapes through extra points (a single curve one of our
+  bends, a hold a jump, the rest sampled and thinned; FL's tension
+  formula guessed), the value held between clips; the tempo's clips onto
+  the tempo map (60 + 120 x the value, ramps); a pattern's recorded
+  values as steps. The samples found by their file name in the zip, else
+  beside the .flp. What doesn't come across yet -- the master's
+  automation (no lanes there), a slot's on / mix automated, the mixer's
+  EQ and stereo separation, muted playlist clips, the other arrangements, slides and per-note pan / fine pitch /
   mod X Y, an audio clip's pitch and reverse, a stretch that keeps pitch
   (played re-pitched) -- is a line of import.txt. The same ways in as a
   `.dawproject`'s (the browser's Enter on an .flp or a zip holding one,
@@ -870,6 +880,7 @@ src/import/   files in and out: project.c (the project folder),
               (the document into a project: time, the playlist),
               flp_mixer.c (the tracks: channels, inserts as groups /
               returns), flp_devices.c (plugins, the sampler),
+              flp_auto.c (automation onto lanes, the tempo's),
               flp_file.c (its zip's or folder's files), flp_internal.h
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis

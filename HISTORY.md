@@ -4,6 +4,65 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 63 (2026-10-24) [ctui-wm 271]: fl3, FL's automation
+
+ctui-wm's `notes/flp.md` "fl3": the corpus measured for automation
+(21982 targets in 812 files: plugin parameters first, then slots,
+volumes, faders, the main pitch / volume; tempo 64), the user's calls
+(shapes exact through extra points, plugin lanes kept on placeholders,
+a folded fader's lane offset in dB, pattern automation onto lanes).
+
+- **Found first**: a point's time is beats from the point before
+  (DawVert sums them); an automation item's start / end offsets are
+  f32 beats (-1 none) in FL 12, 20 and 25 alike; 227 comes before the
+  clips' 234 (the channel by number); FL's tempo automation is 60 +
+  120 x the value in BPM, values past 1 included (1.1667 = 200 BPM,
+  checked against the projects' init values); FL repeats a remote
+  control (mcdonalds: one target listed eight times); 223's values are
+  the control's own units (12800 / 16000 scales; a plugin's and a
+  slot's partly f32 bits).
+- **Read** (`flp.c`): 234 (the points, absolute beats), 227 (the
+  remotes), 223 (a pattern's values).
+- **Built** (`flp_auto.c`): the targets decoded -- a channel's own
+  (volume, pan; the rest named and reported), its plugin's, an
+  insert's in both encodings (fader, pan, slot, route, plugin), main
+  (tempo; volume, pitch, swing reported); a lane each, the value
+  converted (a fader's and a channel knob's dB as fl2's curves, plus a
+  folded part's static dB, clipped at +6 and counted), each placed item
+  its window of the points, the value held before it a jump into it.
+  Shapes: a straight or single-curve segment one of our points when the
+  conversion is linear (a bend: our curve = -tension, a guess), a double
+  curve two, a hold a jump, the rest sampled 32 a segment and thinned to
+  0.002 of the travel (0.05 BPM for the tempo). The tempo's events
+  merged with the signature's changes as the .dawproject import does
+  (`flp_build.c`), a no-op one skipped. `flp_mixer.c` keeps where each
+  insert, slot device and instrument went (`FLP_PLACED`, `inst`).
+- **The model**: a lane on a placeholder keeps the parameter's index
+  (inert, as before); `project.c` saves it as `"index"` and reads it
+  back on a placeholder; `daw_plugins_resolve` moves a placeholder's
+  lanes onto the plugin (they'd have been dropped on save, and lost
+  their device on resolve).
+- **Left** (reported): the master's automation (no lanes on the
+  master), a slot's on / mix (a rack chain's level isn't a parameter),
+  the main pitch, the channel's envelopes / arp / pitch / mod X Y, a
+  plugin's values in a pattern. For the VM: the tension formula, which
+  segment a point's shape belongs to (the one ending at it, assumed:
+  a clip's last point carries a tension in 45 % of the corpus' clips,
+  its first in 9 %), smooth /
+  stairs / pulse / wave, FL's index of a VST3's parameter (taken as the
+  plugin's own: the scan filters none).
+- **Checked**: tests/flp_test.c 144 (a song of clips: a ramp on a
+  plugin's parameter and a channel's volume, placed whole and windowed;
+  a hold on a flattened insert's fader; the tempo; the master's and
+  the main volume reported; a single curve one bend; a pattern's steps;
+  a save and load keeping a placeholder's lane), plugins_test (a lane
+  moved on resolve), the corpus under ASan (1248 files), `make check`,
+  `tools/fuzz.py flp` 300 s and every corpus replayed clean.
+  On the user's projects: Chaos 13 lanes (its tempo clip among
+  them, holding the song's tempo); who_are_u_idea_2 11 lanes,
+  3981 points, 7.8 s as before; mcdonalds' 27 clips aren't on its
+  playlist (reported as such).
+
 ## Session 62 (2026-10-24) [ctui-wm 270]: fl2, FL's mixer
 
 ctui-wm's `notes/flp.md` "fl2": the user's calls (groups + returns, a

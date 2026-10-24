@@ -2,6 +2,8 @@
 
 #include "plugins.h"
 
+#include "engine/automation.h"
+
 #include <ctype.h>
 #include <math.h>
 #include <pthread.h>
@@ -504,6 +506,15 @@ static int resolve_at(DAW_PROJECT *p, DAW_CHAIN *c, size_t at, char *report,
   d->data = bd;
   d->bypass = old->bypass;
   memcpy(d->input, old->input, sizeof d->input);
+  /* its lanes (by the parameter's index, an import's) onto the plugin */
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    for (size_t k = 0; k < p->tracks[i]->n_envs; k++) {
+      DAW_ENVELOPE *e = p->tracks[i]->envs[k];
+      if (e->kind == DAW_AUTO_DEVICE && e->device == old->id) {
+        e->device = d->id;
+      }
+    }
+  }
   daw_chain_remove(c, at + 1);
   return n + 1;
 }

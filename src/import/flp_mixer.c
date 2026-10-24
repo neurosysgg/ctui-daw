@@ -46,7 +46,7 @@ double daw_flp_fader(int32_t v) {
 
 /* a channel's volume knob (12800 = 100 %, FL's default 78 %): a square
  * law, provisional too */
-static double channel_gain(int32_t v) {
+double daw_flp_channel_gain(int32_t v) {
   if (v == FLP_UNSET) {
     return 1;
   }
@@ -132,7 +132,7 @@ static DAW_TRACK *channel_track(FLP_BUILD *b, size_t i, int parent) {
   }
   b->track[i] = t;
   t->chain.mixer.mute = !c->enabled;
-  t->chain.mixer.volume = (float)channel_gain(c->volume);
+  t->chain.mixer.volume = (float)daw_flp_channel_gain(c->volume);
   t->chain.mixer.pan = pan_of(c->pan, 6400, 6400);
   char prefix[16];
   snprintf(prefix, sizeof prefix, "%03d", c->num + 1);
@@ -141,6 +141,9 @@ static DAW_TRACK *channel_track(FLP_BUILD *b, size_t i, int parent) {
   } else if (c->type == FLP_PLUGIN) {
     daw_flp_plugin(b, &t->chain, c->plugin, c->state, c->state_len, name,
                    prefix, 1);
+    if (t->chain.n_devices) {
+      b->inst[i] = t->chain.devices[t->chain.n_devices - 1];
+    }
   } else if (c->type != FLP_AUDIO) {
     daw_flp_report(d,
                    "%s: a channel of a kind unknown here (%d): no "
@@ -330,6 +333,9 @@ static void effects(MIX *m, int i, DAW_CHAIN *ch) {
     }
     DAW_DEVICE *dev = into->devices[into->n_devices - 1];
     DAW_DEVICE *top = rack ? rack : dev;
+    if (b->placed) {
+      b->placed[i].slot[k] = dev;
+    }
     top->bypass = !fx_on || s->on == 0;
     if (!m->node[i].first) {
       m->node[i].first = dev;
@@ -467,7 +473,8 @@ void daw_flp_tracks(FLP_BUILD *b) {
   MIX m = {.b = b, .d = d, .n = d->ins ? d->n_ins : 0};
   m.node = calloc(m.n ? (size_t)m.n : 1, sizeof *m.node);
   m.ch_ins = calloc(d->n_ch ? d->n_ch : 1, sizeof *m.ch_ins);
-  if (!m.node || !m.ch_ins) {
+  b->placed = m.n ? calloc((size_t)m.n, sizeof *b->placed) : NULL;
+  if (!m.node || !m.ch_ins || (m.n && !b->placed)) {
     daw_flp_failed(b);
     free(m.node);
     free(m.ch_ins);
@@ -528,6 +535,14 @@ void daw_flp_tracks(FLP_BUILD *b) {
       }
     }
     wires(&m);
+    for (int i = 0; b->placed && i < m.n; i++) {
+      const NODE *nd = &m.node[i];
+      FLP_PLACED *pl = &b->placed[i];
+      pl->track = nd->track;
+      pl->parent = nd->parent;
+      pl->ret = nd->ret;
+      pl->flat = nd->flat ? nd->only_ch : -1;
+    }
     daw_flp_report(d, "the mixer's faders and the channels' volume: FL's "
                       "curves guessed (0 dB at 80 %%, +5.6 dB at the top)");
   }

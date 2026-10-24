@@ -1,12 +1,15 @@
 /* A Kilohearts plugin in an FL project (ctui-wm's notes/vst-replace.md
- * v2): its VST3 component state read (khs.c) and what it holds reported
- * -- the module, and inside a Multipass / Snap Heap every snap-in, nested
- * containers through. Nothing is made of it yet (v3 maps the modules
- * onto our devices): the plugin stays a placeholder, its state kept. */
+ * v2, v3): its VST3 component state read (khs.c) and made one of our
+ * devices where we have one (khs_build.c) -- remembered as made ours, so
+ * its automation (by Kilohearts' VST3 indices, unknown) is reported, not
+ * laid on the wrong parameter; else what it holds reported (the module,
+ * a Multipass' / Snap Heap's unknown snap-ins, nested ones through) and
+ * it stays a placeholder, its state kept. */
 
 #include "flp_internal.h"
 
 #include "khs.h"
+#include "khs_build.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -30,9 +33,12 @@ static void unknown_inside(FLP_BUILD *b, const char *name,
   }
 }
 
+static void to_report(void *user, const char *line) {
+  daw_flp_report(user, "%s", line);
+}
+
 int daw_flp_khs(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
                 size_t n) {
-  (void)ch;
   DAW_KHS k;
   char err[256];
   if (!daw_khs_read(&k, p, n, err, sizeof err)) {
@@ -41,7 +47,18 @@ int daw_flp_khs(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
     return 0;
   }
   const DAW_KHS_MODULE *mod = daw_khs_module(k.type);
-  if (!mod) {
+  DAW_KHS_BUILD kb = {name, to_report, b->doc, 0, NULL};
+  DAW_DEVICE *d = mod && mod->kind == DAW_KHS_EFFECT
+                      ? daw_khs_build(&kb, ch, k.model)
+                      : NULL;
+  if (kb.failed) {
+    daw_flp_failed(b);
+  }
+  if (d) {
+    daw_flp_native(b, d, FLP_NATIVE_KHS);
+    daw_flp_report(b->doc, "%s (Kilohearts' %s): %s", name, mod->name,
+                   kb.made ? kb.made : d->type->name);
+  } else if (!mod) {
     daw_flp_report(b->doc, "%s (Kilohearts): an unknown module (%s)", name,
                    k.type[0] ? k.type : "no type");
   } else {
@@ -49,10 +66,10 @@ int daw_flp_khs(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
       unknown_inside(b, name, k.model);
     }
     daw_flp_report(b->doc,
-                   "%s (Kilohearts' %s): its state read, none of our devices "
-                   "for it yet",
+                   "%s (Kilohearts' %s): none of our devices for it yet: a "
+                   "placeholder",
                    name, mod->name);
   }
   daw_khs_free(&k);
-  return 0;
+  return d != NULL;
 }

@@ -1188,25 +1188,33 @@ static uint8_t *khs_state(const char *json, size_t *len) {
   return out;
 }
 
+/* a wrapped VST3 (event 213's bytes) named name by vendor, its component
+ * state st */
+static void wrapper(BUF *w, const char *name, const char *vendor,
+                    const void *st, size_t n) {
+  BUF s = {0};
+  put_u(&s, 1, 4);
+  rec(&s, 3, st, n);
+  put_u(w, 10, 4);
+  static const unsigned char guid[16] = {9, 8, 7, 6, 5, 4, 3, 2,
+                                         1, 2, 3, 4, 5, 6, 7, 8};
+  rec(w, 54, name, strlen(name));
+  rec(w, 56, vendor, strlen(vendor));
+  rec(w, 52, guid, 16);
+  rec(w, 53, s.b, s.n);
+  free(s.b);
+}
+
 /* channel num, a VST3 by vendor named name, its component state st */
 static void khs_channel(BUF *e, int num, const char *name, const char *vendor,
                         const void *st, size_t n) {
-  BUF s = {0}, w = {0};
+  BUF w = {0};
   ev(e, 64, (uint32_t)num);
   ev(e, 21, 2);
   ev_wide(e, 201, "Fruity Wrapper");
   ev_wide(e, 203, name);
-  put_u(&s, 1, 4);
-  rec(&s, 3, st, n);
-  put_u(&w, 10, 4);
-  static const unsigned char guid[16] = {9, 8, 7, 6, 5, 4, 3, 2,
-                                         1, 2, 3, 4, 5, 6, 7, 8};
-  rec(&w, 54, name, strlen(name));
-  rec(&w, 56, vendor, strlen(vendor));
-  rec(&w, 52, guid, 16);
-  rec(&w, 53, s.b, s.n);
+  wrapper(&w, name, vendor, st, n);
   ev_data(e, 213, w.b, w.n);
-  free(s.b);
   free(w.b);
 }
 
@@ -1244,8 +1252,8 @@ static void test_khs(void) {
   kept_len = 0;
   DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
   static const char *const want[] = {
-      "Disperser (Kilohearts' Disperser): its state read",
-      "Snap Heap (Kilohearts' Snap Heap): its state read",
+      "Disperser (Kilohearts' Disperser): our disperser",
+      "Snap Heap (Kilohearts' Snap Heap): none of our devices for it yet",
       "Snap Heap (Kilohearts): an unknown snap-in (nonesuch)",
       "Snap Heap (Kilohearts): an unknown snap-in (unreadable)",
       "kHs Limiter (Kilohearts): its state unreadable (an older",
@@ -1255,18 +1263,110 @@ static void test_khs(void) {
   }
   DAW_TEST_ASSERT(report && !strstr(report, "Lookalike (Kilohearts"),
                   "another vendor's plugin: not read as Kilohearts'");
-  const DAW_TRACK *t = p ? track_named(p, "Disperser") : NULL;
+  const DAW_TRACK *t = p ? track_named(p, "Lookalike") : NULL;
   const DAW_PLUGIN *pl =
       t && t->chain.n_devices ? t->chain.devices[0]->data : NULL;
   DAW_TEST_ASSERT(pl && !strcmp(pl->format, "vst3") && pl->state &&
                       strstr(pl->state, ".vstpreset"),
-                  "still a placeholder, its .vstpreset kept");
+                  "another vendor's: a placeholder, its .vstpreset kept");
+  t = p ? track_named(p, "Snap Heap") : NULL;
+  pl = t && t->chain.n_devices ? t->chain.devices[0]->data : NULL;
+  DAW_TEST_ASSERT(pl && !strcmp(pl->format, "vst3") && pl->state,
+                  "a module we've no device for: still a placeholder, its "
+                  "state kept");
   daw_project_free(p);
   free(report);
   free(f);
   free(e.b);
   free(dsp);
   free(heap);
+}
+
+/* Kilohearts' modules in an insert's slots (v3): a Distortion that's off
+ * stays bypassed, a Limiter ours; automation on a made one reported */
+static void test_khs_slots(void) {
+  size_t dn = 0, ln = 0;
+  uint8_t *dist = khs_state(
+      "{\"model\": {\"$type\": \"distortion\", \"type\": \"overdrive\", "
+      "\"drive\": \"2\", \"defaults\": {\"enabled\": \"false\"}}}",
+      &dn);
+  uint8_t *lim = khs_state("{\"model\": {\"$type\": \"limiter\", "
+                           "\"pre_gain\": \"2\", \"release\": \"0.05\"}}",
+                           &ln);
+  if (!dist || !lim) {
+    DAW_TEST_ASSERT(0, "Kilohearts states made");
+    free(dist);
+    free(lim);
+    return;
+  }
+  BUF e = {0};
+  static const char ver[] = "25.2.5.5319";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  for (int c = 0; c < 2; c++) {
+    ev(&e, 64, (uint32_t)c);
+    ev(&e, 21, 0);
+    ev_wide(&e, 203, c ? "Snare" : "Kick");
+    ev_wide(&e, 196, "C:\\kick.wav");
+    ev(&e, 104, 1);
+  }
+  static const APT ramp[] = {{0, 0, 0, 0}, {4, 1, 0, 0}};
+  auto_clip(&e, 2, ramp, 2);
+  const uint32_t ins1 = (uint32_t)(0x7000 + 64) << 16;
+  remote(&e, 2, ins1 | 0x8000); /* slot 0 (the Distortion): its first */
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 2, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  for (int k = 0; k < 2; k++) {
+    BUF w = {0};
+    wrapper(&w, k ? "kHs Limiter" : "kHs Distortion", "Kilohearts",
+            k ? lim : dist, k ? ln : dn);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_data(&e, 213, w.b, w.n);
+    ev(&e, 98, (uint32_t)k);
+    free(w.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  size_t n;
+  unsigned char *f = flp_of(&e, &n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
+  const DAW_TRACK *fx = p ? track_named(p, "FX") : NULL;
+  const DAW_DEVICE *sat = fx && fx->chain.n_devices == 2 ? fx->chain.devices[0]
+                                                         : NULL,
+                   *li = sat ? fx->chain.devices[1] : NULL;
+  DAW_TEST_ASSERT(sat && !strcmp(sat->type->id, "daw.saturator") &&
+                      sat->bypass && pv(sat, "curve") == 3 &&
+                      fabsf(pv(sat, "drive") - 20 * log10f(2)) < 1e-4f,
+                  "a Kilohearts Distortion that's off: our saturator, "
+                  "bypassed");
+  DAW_TEST_ASSERT(li && !strcmp(li->type->id, "daw.limiter") && !li->bypass &&
+                      fabsf(pv(li, "gain") - 20 * log10f(2)) < 1e-4f &&
+                      fabsf(pv(li, "release") - 50) < 1e-3f,
+                  "a kHs Limiter: ours, on");
+  DAW_TEST_ASSERT(report && strstr(report, "a Kilohearts plugin made ours: "
+                                           "its parameters' automation"),
+                  "its automation (Kilohearts' indices unknown): reported, "
+                  "not laid on our parameters");
+  int lanes = 0;
+  for (size_t k = 0; fx && k < fx->n_envs; k++) {
+    lanes += fx->envs[k]->kind == DAW_AUTO_DEVICE;
+  }
+  DAW_TEST_ASSERT(fx && !lanes, "no lane on the made device");
+  daw_project_free(p);
+  free(report);
+  free(f);
+  free(e.b);
+  free(dist);
+  free(lim);
 }
 
 /* an older file: text as bytes, the tempo in two events, 32-byte items */
@@ -1513,6 +1613,7 @@ int main(void) {
   test_fx();
   test_vstpreset();
   test_khs();
+  test_khs_slots();
   test_older();
   test_odd();
   test_import();

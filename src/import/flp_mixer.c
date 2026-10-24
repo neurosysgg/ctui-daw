@@ -379,7 +379,10 @@ static void effects(MIX *m, int i, DAW_CHAIN *ch) {
     if (b->placed) {
       b->placed[i].slot[k] = dev;
     }
-    top->bypass = !fx_on || (s->on == 0 && !moved);
+    /* a device made off already (a Kilohearts module's own switch) stays
+     * so */
+    top->bypass =
+        (top == dev && dev->bypass) || !fx_on || (s->on == 0 && !moved);
     if (!m->node[i].first) {
       m->node[i].first = dev;
     }

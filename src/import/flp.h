@@ -31,7 +31,8 @@
  * and the tempo onto the tempo map. FL's own effects (fl4, flp_fx.c):
  * Parametric EQ 2, Limiter, Reeverb 2, Delay 2, Compressor, Soft
  * Clipper, Balance, Stereo Enhancer made ours, their automation by FL's
- * index onto ours; the rest of FL's own placeholders.
+ * index onto ours; the rest of FL's own placeholders. Kilohearts'
+ * Disperser, Limiter and Distortion as ours (khs_build.c).
  *
  * What doesn't -- the master's automation, the mixer's EQ, muted
  * playlist items, the other arrangements, slides and per-note pan / fine

@@ -8,6 +8,7 @@
 
 #define _DEFAULT_SOURCE
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +16,9 @@
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/model.h"
 #include "import/khs.h"
+#include "import/khs_build.h"
 #include "import/zip.h"
 #include "zip_write.h"
 
@@ -310,6 +313,190 @@ static void test_zip_mem(void) {
   free(s);
 }
 
+/* --- made ours (v3) ------------------------------------------------------ */
+
+static char lines[4096];
+
+static void collect(void *user, const char *line) {
+  (void)user;
+  const size_t n = strlen(lines);
+  snprintf(lines + n, sizeof lines - n, "%s\n", line);
+}
+
+static float pv(const DAW_DEVICE *d, const char *name) {
+  for (uint32_t i = 0; d && i < d->type->n_params; i++) {
+    if (!strcmp(d->type->params[i].name, name)) {
+      return d->params[i];
+    }
+  }
+  return NAN;
+}
+
+static int near(double a, double b) { return fabs(a - b) < 1e-3; }
+
+/* json's model built at the end of a fresh track's chain: the device
+ * made (NULL none), *made what was said; the track's chain in *ch */
+static DAW_PROJECT *proj;
+static DAW_DEVICE *made_of(const char *json, DAW_CHAIN **ch,
+                           const char **made) {
+  daw_project_free(proj);
+  proj = daw_project_new(48000);
+  DAW_TRACK *t = proj ? daw_track_add(proj, "t", DAW_TRACK_AUDIO, -1) : NULL;
+  DAW_KHS k;
+  char err[256];
+  lines[0] = '\0';
+  *ch = t ? &t->chain : NULL;
+  if (!t || !daw_khs_parse(&k, json, err, sizeof err)) {
+    return NULL;
+  }
+  DAW_KHS_BUILD b = {"Plug", collect, NULL, 0, NULL};
+  DAW_DEVICE *d = daw_khs_build(&b, *ch, k.model);
+  *made = b.made ? b.made : "";
+  daw_khs_free(&k);
+  return b.failed ? NULL : d;
+}
+
+/* rack's one chain's device i, NULL none */
+static DAW_DEVICE *in_rack(const DAW_DEVICE *rack, size_t i) {
+  const DAW_CHAIN *c =
+      rack && daw_rack_inner_n(rack) == 1 ? daw_rack_inner(rack, 0) : NULL;
+  return c && i < c->n_devices ? c->devices[i] : NULL;
+}
+
+static int is(const DAW_DEVICE *d, const char *id) {
+  return d && !strcmp(d->type->id, id);
+}
+
+static void test_disperser(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of("{\"model\": {\"$type\": \"disperser\", \"order\": "
+                          "\"17\", \"cutoff\": \"734.0818\", \"q\": "
+                          "\"0.95241135\"}}",
+                          &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.disperser") && ch->n_devices == 1 &&
+                      pv(d, "amount") == 17 &&
+                      near(pv(d, "frequency"), 734.0818) &&
+                      near(pv(d, "pinch"), 0.95241135) &&
+                      pv(d, "spread") == 0 && pv(d, "dry/wet") == 100 &&
+                      !d->bypass && !strcmp(made, "our disperser") && !lines[0],
+                  "Disperser: its order the stages, cutoff the frequency, q "
+                  "the pinch, nothing reported");
+  d = made_of("{\"model\": {\"$type\": \"disperser\", \"order\": \"500\", "
+              "\"cutoff\": \"5\", \"q\": \"99\", \"defaults\": {\"enabled\": "
+              "\"false\"}}}",
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.disperser") && pv(d, "amount") == 128 &&
+                      pv(d, "frequency") == 20 && pv(d, "pinch") == 20 &&
+                      d->bypass,
+                  "past our ranges: held to them; off: bypassed");
+}
+
+static void test_limiter(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of("{\"model\": {\"$type\": \"limiter\", \"pre_gain\": "
+                          "\"1\", \"post_gain\": \"1\", \"threshold\": "
+                          "\"1\", \"release\": \"0.023\"}}",
+                          &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.limiter") && ch->n_devices == 1 &&
+                      pv(d, "gain") == 0 && pv(d, "ceiling") == 0 &&
+                      near(pv(d, "release"), 23) &&
+                      !strcmp(made, "our limiter"),
+                  "Limiter at unity: ours alone, a 0 dB ceiling, its "
+                  "release in ms");
+  /* lim(x * 2.6097, 0.93325) = 0.93325 * lim(x * 2.6097 / 0.93325, 1) */
+  d = made_of("{\"model\": {\"$type\": \"limiter\", \"pre_gain\": "
+              "\"2.6097436\", \"threshold\": \"0.93325436\", \"release\": "
+              "\"0.0005\"}}",
+              &ch, &made);
+  const DAW_DEVICE *l = in_rack(d, 0), *u = in_rack(d, 1);
+  DAW_TEST_ASSERT(
+      is(d, DAW_EFFECT_RACK) && ch->n_devices == 1 && is(l, "daw.limiter") &&
+          near(pv(l, "gain"), 20 * log10(2.6097436 / 0.93325436)) &&
+          pv(l, "release") == 1 && is(u, "daw.utility") &&
+          near(pv(u, "gain"), 20 * log10(0.93325436)) && !in_rack(d, 2) &&
+          !strcmp(made, "our limiter, a Utility after it"),
+      "a threshold under 0 dB: our gain pre / threshold, a "
+      "Utility after at the threshold, in one rack; the "
+      "release held to 1 ms");
+  d = made_of("{\"model\": {\"$type\": \"limiter\", \"pre_gain\": "
+              "\"0.4026\", \"threshold\": \"1.7782794\", \"post_gain\": "
+              "\"0.44668362\"}}",
+              &ch, &made);
+  const DAW_DEVICE *u1 = in_rack(d, 0), *u2 = in_rack(d, 2);
+  l = in_rack(d, 1);
+  DAW_TEST_ASSERT(
+      is(u1, "daw.utility") &&
+          near(pv(u1, "gain"), 20 * log10(0.4026 / 1.7782794)) &&
+          is(l, "daw.limiter") && pv(l, "gain") == 0 && is(u2, "daw.utility") &&
+          near(pv(u2, "gain"), 20 * log10(1.7782794 * 0.44668362)) &&
+          !strcmp(made, "our limiter between two Utilities"),
+      "pre under the threshold: a Utility before (ours can't cut), "
+      "threshold x post after");
+  d = made_of("{\"model\": {\"$type\": \"limiter\", \"threshold\": \"0\"}}",
+              &ch, &made);
+  DAW_TEST_ASSERT(!d && ch && ch->n_devices == 0 &&
+                      strstr(lines, "out of range"),
+                  "a threshold of 0: nothing made, reported");
+}
+
+static void test_distortion(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of("{\"model\": {\"$type\": \"distortion\", \"type\": "
+                          "\"saturate\", \"drive\": \"10\", \"mix\": "
+                          "\"0.5\", \"bias\": \"0\", \"spread\": \"0\", "
+                          "\"dynamics\": \"0\", \"dc_filter\": \"true\"}}",
+                          &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.saturator") && near(pv(d, "drive"), 20) &&
+                      pv(d, "curve") == 0 && pv(d, "output") == 0 &&
+                      near(pv(d, "dry/wet"), 50) && !lines[0] &&
+                      !strcmp(made, "our saturator"),
+                  "Distortion: saturate the soft curve, its drive in dB, its "
+                  "mix; nothing reported");
+  static const char *const types[][2] = {
+      {"overdrive", "3"}, {"hardclip", "1"}, {"foldback", "2"}};
+  for (int i = 0; i < 3; i++) {
+    char json[200];
+    snprintf(json, sizeof json,
+             "{\"model\": {\"$type\": \"distortion\", \"type\": \"%s\"}}",
+             types[i][0]);
+    d = made_of(json, &ch, &made);
+    DAW_TEST_ASSERT(is(d, "daw.saturator") &&
+                        pv(d, "curve") == (float)atoi(types[i][1]),
+                    "%s: curve %s", types[i][0], types[i][1]);
+  }
+  d = made_of("{\"model\": {\"$type\": \"distortion\", \"type\": \"sine\", "
+              "\"drive\": \"0.5\", \"bias\": \"-1\", \"spread\": \"0.2\", "
+              "\"dynamics\": \"1\", \"dc_filter\": \"false\"}}",
+              &ch, &made);
+  const DAW_DEVICE *u = in_rack(d, 0), *s = in_rack(d, 1);
+  DAW_TEST_ASSERT(is(d, DAW_EFFECT_RACK) && is(u, "daw.utility") &&
+                      near(pv(u, "gain"), 20 * log10(0.5)) &&
+                      is(s, "daw.saturator") && pv(s, "drive") == 0 &&
+                      pv(s, "curve") == 0 &&
+                      !strcmp(made, "our saturator, a Utility before it"),
+                  "a drive under 0 dB: a Utility before, our drive 0; an "
+                  "unknown type the soft curve");
+  static const char *const said[] = {"sine: the soft curve", "bias: left out",
+                                     "spread: left out", "dynamics: left out",
+                                     "DC filter off"};
+  for (size_t i = 0; i < sizeof said / sizeof *said; i++) {
+    DAW_TEST_ASSERT(strstr(lines, said[i]) != NULL, "reported: %s", said[i]);
+  }
+  d = made_of("{\"model\": {\"$type\": \"distortion\", \"drive\": \"1000\"}}",
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.saturator") && pv(d, "drive") == 36 &&
+                      strstr(lines, "held to our 36"),
+                  "a drive past ours: held, reported");
+  d = made_of("{\"model\": {\"$type\": \"phaser\"}}", &ch, &made);
+  DAW_TEST_ASSERT(!d && ch && ch->n_devices == 0 && !lines[0],
+                  "a module we've no device for: nothing made, nothing said");
+  daw_project_free(proj);
+  proj = NULL;
+}
+
 /* the fuzzer's seeds (tools/fuzz/seeds/khs/): KHS_SEEDS=DIR writes them */
 static void seeds(const char *to) {
   static const char *const json[] = {LIMITER, HEAP};
@@ -341,6 +528,9 @@ int main(void) {
     test_refused();
     test_truncated();
     test_zip_mem();
+    test_disperser();
+    test_limiter();
+    test_distortion();
   }
   char cmd[600];
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);

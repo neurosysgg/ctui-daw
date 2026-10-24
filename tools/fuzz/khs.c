@@ -1,22 +1,32 @@
 /* libFuzzer on Kilohearts' plugin states (src/import/khs.c): an FL
  * project's VST3 component state from outside -- the header, the zip in
  * memory, state.json, a container's lanes and snap-ins walked to the
- * bottom. An input starting with '{' is state.json's text itself (the
- * zip's CRC keeps a mutated one from ever reaching the JSON); anything
- * else a whole component state. `tools/fuzz.py khs` builds and runs it
- * (seeds in tools/fuzz/seeds/khs/: `KHS_SEEDS=DIR build/test/khs_test`
- * writes the made ones, the rest are the user's states, small ones). */
+ * bottom, each module made ours where we have one (khs_build.c). An input
+ * starting with '{' is state.json's text itself (the zip's CRC keeps a mutated
+ * one from ever reaching the JSON); anything else a whole component state.
+ * `tools/fuzz.py khs` builds and runs it (seeds in tools/fuzz/seeds/khs/:
+ * `KHS_SEEDS=DIR build/test/khs_test` writes the made ones, the rest are the
+ * user's states, small ones). */
 
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "engine/model.h"
 #include "import/khs.h"
+#include "import/khs_build.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
-/* every value a builder would read, every snap-in, nested ones through */
+static DAW_CHAIN *chain;
+
+/* every value a builder would read, every snap-in, nested ones through;
+ * each built at the end of chain */
 static double walk(const CTUI_JSON *model) {
+  DAW_KHS_BUILD b = {"fuzz", NULL, NULL, 0, NULL};
+  if (chain) {
+    daw_khs_build(&b, chain, model);
+  }
   const char *type = daw_khs_str(model, "$type", "");
   const DAW_KHS_MODULE *mod = daw_khs_module(type);
   double sum = daw_khs_num(model, "mix", 0) + daw_khs_bool(model, "on", 0) +
@@ -59,8 +69,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
     return 0;
   }
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = p ? daw_track_add(p, "fuzz", DAW_TRACK_AUDIO, -1) : NULL;
+  chain = t ? &t->chain : NULL;
   volatile double sink = walk(k.model);
   (void)sink;
+  chain = NULL;
+  daw_project_free(p);
   daw_khs_free(&k);
   return 0;
 }

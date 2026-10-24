@@ -334,7 +334,7 @@ static DAW_DEVICE *level_pan(FLP_BUILD *b, DAW_CHAIN *ch, double vol,
 
 /* --- the whole ------------------------------------------------------------ */
 
-static void remember(FLP_BUILD *b, DAW_DEVICE *top, int kind) {
+void daw_flp_native(FLP_BUILD *b, DAW_DEVICE *top, int kind) {
   if (!daw_flp_grow(&b->natives, &b->cap_natives, b->n_natives,
                     sizeof *b->natives)) {
     daw_flp_failed(b);
@@ -387,7 +387,7 @@ int daw_flp_fx(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
     }
   }
   if (top && kind) {
-    remember(b, top, kind);
+    daw_flp_native(b, top, kind);
   }
   return top != NULL;
 }
@@ -431,14 +431,23 @@ static DAW_DEVICE *inner(DAW_DEVICE *top) {
   return top;
 }
 
+int daw_flp_native_kind(const FLP_BUILD *b, const DAW_DEVICE *top) {
+  for (size_t i = 0; i < b->n_natives; i++) {
+    if (b->natives[i].top == top) {
+      return b->natives[i].kind;
+    }
+  }
+  return 0;
+}
+
 int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
                      FLP_FXPARAM *out) {
-  int kind = 0;
-  for (size_t i = 0; i < b->n_natives && !kind; i++) {
-    kind = b->natives[i].top == top ? b->natives[i].kind : 0;
-  }
+  const int kind = daw_flp_native_kind(b, top);
   if (!kind) {
     return -1;
+  }
+  if (kind == FLP_NATIVE_KHS) {
+    return 0; /* Kilohearts' VST3 parameters' order isn't known */
   }
   DAW_DEVICE *d = inner(top);
   const char *name = NULL;

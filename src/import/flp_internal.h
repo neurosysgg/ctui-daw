@@ -292,6 +292,11 @@ void daw_flp_sampler(FLP_BUILD *b, DAW_TRACK *t, const FLP_CHANNEL *c);
  * isn't one */
 int daw_flp_fx(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
                size_t n);
+/* a device made ours remembered as kind (flp_fx.c's, or FLP_NATIVE_KHS);
+ * what top was made as, 0 not one of those */
+void daw_flp_native(FLP_BUILD *b, DAW_DEVICE *top, int kind);
+int daw_flp_native_kind(const FLP_BUILD *b, const DAW_DEVICE *top);
+#define FLP_NATIVE_KHS 100
 int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
                      FLP_FXPARAM *out);
 

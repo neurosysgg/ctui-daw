@@ -221,9 +221,12 @@ or offline, and a command line:
   levels, Compressor, Soft Clipper (the saturator), Balance and Stereo
   Enhancer (a Utility: its gain and balance); their automation by FL's
   index onto ours. Kilohearts' plugins (ctui-wm's notes/vst-replace.md
-  v2, `khs.c`): their state's zip and state.json read -- the module by
-  its model's type, a Multipass' / Snap Heap's lanes and snap-ins, nested
-  ones through -- and reported; still placeholders until v3 maps them.
+  v2-v3, `khs.c`, `khs_build.c`): their state's zip and state.json read --
+  the module by its model's type, a Multipass' / Snap Heap's lanes and
+  snap-ins, nested ones through --, Disperser, Limiter and Distortion
+  made ours (the disperser; the limiter with Utilities for its gains;
+  the saturator), a module that's off bypassed; the rest placeholders,
+  reported.
   The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
@@ -904,6 +907,7 @@ src/import/   files in and out: project.c (the project folder),
               flp_fx.c (FL's own effects as ours), flp_khs.c
               (Kilohearts' plugins), khs.c (their states: the zip,
               state.json, the modules, a container's snap-ins),
+              khs_build.c (their modules as our devices),
               flp_file.c (its zip's or folder's files), flp_internal.h
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis

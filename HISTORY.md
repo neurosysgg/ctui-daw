@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 66 (2026-10-24) [ctui-wm 273]: v2, the Kilohearts reader
+## Session 66 (2026-10-24) [ctui-wm 273]: v2, the Kilohearts reader; v3a
 
 ctui-wm's `notes/vst-replace.md` step 1, v2: Kilohearts' plugin states
 read, the ground v3 (their modules as our devices) and v4 (Multipass,
@@ -36,6 +36,29 @@ Snap Heap) build on.
   the zip's CRC; made seeds and six of the user's), 2 minutes, every
   corpus replayed; the FL corpus under ASan (`flp_census.py --check`);
   `make check`.
+- **v3a, built** (`src/import/khs_build.c`): Kilohearts' modules made
+  ours, whoever read the state -- Disperser as the disperser (d10b's is
+  Kilohearts'), kHs Limiter as the limiter at a 0 dB ceiling (lim(x pre,
+  thr) post = thr post lim(x pre / thr, 1): ours at pre / thr, a Utility
+  after at thr post, one before for what's under 0 dB), kHs Distortion as
+  the saturator (saturate soft, overdrive tube, hard clip hard, foldback
+  fold; its drive in dB, under 0 through a Utility; bias / spread /
+  dynamics / the DC filter off reported). One device a module (a rack
+  when several: the mixer takes the last one added as the slot's); a
+  module that's off bypassed, `flp_mixer.c` keeping it so. FL: a made one
+  remembered (`daw_flp_native`, FLP_NATIVE_KHS), its automation -- by
+  Kilohearts' VST3 indices, unknown -- reported instead of laid on our
+  parameters.
+- **Measured**: the 508 FL 24+ projects, 3326 Kilohearts instances now
+  ours (Disperser 1296, Limiter 1279, Distortion 751), none automated.
+  The Convolver waits (v3b): its common setups are a sliver of Metallic
+  with feedback -- a resonator -- so ours needs feedback first (ctui-wm's
+  notes/vst-replace.md "v3a: built").
+- **Checked**: khs_test 53 (each mapping, the Limiter's identity in its
+  three shapes, the ranges held, the reports), flp_test 171 (a Distortion
+  that's off stays bypassed in a slot, a Limiter ours, automation on a
+  made one reported, no lane laid), the khs fuzzer building what it reads
+  (3 minutes), the FL corpus under ASan, `make check`.
 
 ## Session 65 (2026-10-24) [ctui-wm 272]: v1, the Utility
 

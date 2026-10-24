@@ -104,9 +104,11 @@ Ableton's Utility; FL's Balance / Stereo Enhancer as one, an automated
 slot's on / mix through two of them. v2 built (session 66): the
 Kilohearts reader (`src/import/khs.c`: the zip in memory, state.json,
 the modules by their model's type, a container's snap-ins); FL's
-Kilohearts plugins read and reported, still placeholders. Next: v3, the
-direct ones onto our devices (Disperser, Limiter, Distortion,
-Convolver; mda Overdrive).
+Kilohearts plugins read and reported. v3a built (session 66,
+`khs_build.c`): Disperser, kHs Limiter, kHs Distortion made ours (3326
+instances in the FL 24+ corpus). Next: v3b -- the convolver's feedback
+(Kilohearts' Metallic resonators need it), then the Kilohearts Convolver
+onto it; mda Overdrive after a look; then v4, the containers.
 
 ## State, quality (session 59 = ctui-wm 268)
 

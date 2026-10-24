@@ -4,6 +4,42 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 60 (2026-10-24) [ctui-wm 269]: u1e, the plugins' requests in flight
+
+ctui-wm's `notes/daw-threads.md` u1e: a plugin's state at a save and its
+parameters' texts, the UI thread's last waits on a helper.
+
+- **Measured first** (`ctui-daw plugins --try` prints them now): a
+  state 0.08 ms (Dexed, 6 kB), 0.8 (Serum 2), 1.6 (Surge XT, 50 kB); a
+  text ~20 us each. Small. What mattered: a helper hung but not gone
+  had every request wait its 10 s on the UI thread -- every text drawn
+  one -- and a reply that came after its request gave up was taken as
+  the next request's.
+- **vst3host.c, requests in flight**: a ring of what each reply's for
+  (`ASKED`: a waiting caller, one given up on, a text, a state asked
+  ahead); the helper answers in order on its own main thread, so a
+  reply is the oldest's. `ask()` sends and reads replies until its own,
+  putting the others where they go; given up, its entry's marked
+  dropped. The oldest request past 250 ms (`STUCK_NS`): asks fail at
+  once, texts aren't waited for, until the helper catches up.
+- **Texts**: asked unless known or on the way (a newer value asked
+  while an older one's out), waited for 2 ms (`TEXT_WAIT_MS`: a quick
+  plugin's comes in the frame that asks); the last text for the
+  parameter meanwhile (a drag's, a step behind) unless the helper's
+  stuck; a late one kept when the tick's `daw_vst3_bridge_events`
+  reads it.
+- **States**: `daw_vst3_bridge_state_ask` / `_state_take` (by a
+  deadline, `daw_vst3_deadline`); `get_state` is the two. A save's
+  `daw_plugins_keep` asks every instance first, then takes each by one
+  10 s deadline. Ten Surge XTs 13.4 -> 2.7 ms, eight Dexeds 0.6 -> 0.14,
+  four Serum 2s 1.1 -> 0.3 (a scratch bench over the bridge).
+- Tests (bridge_test's test_inflight): two states side by side; a
+  helper SIGSTOPped -- the last text at once (2 ms), a parameter with
+  none: the caller's own, a state not come by a 30 ms deadline dropped,
+  then past 250 ms no stale text and asks failing at once; SIGCONT --
+  the late text kept for its value, a state and a text each their own
+  reply. `make check` (SAN, TSAN, SSE2, clang, plain, lint).
+
 ## Session 59 (2026-10-24) [ctui-wm 268]: a code quality pass -- ctui-wm's gates, the big files split
 
 The user's call: before the noted DAW items, what ctui-wm does that

@@ -87,8 +87,8 @@ TSAN, SSE2, clang, plain, lint), `make lint` + its baseline, the suites
 side by side, tools/fuzz.py, `make COV=1 coverage`; the files past ~1400
 lines split (plan.c into six, screen.c into five, arranger.c, fm.c,
 dawproject.c, chain_view.c, arrange.c). Formatting committed apart,
-lint checks it since. Next: the noted DAW items (u1e, folder loads, v2), the user's
-order.
+lint checks it since. Next: the noted DAW items (folder loads, v2), the user's
+order; u1e built in session 60.
 
 ## State, threads (session 55 = ctui-wm 264)
 
@@ -119,9 +119,12 @@ plan plays them meanwhile), plugins not waited for (silent / through
 until their helper's up, settled from the tick), a .dawproject import
 converted and loaded behind, swapped in. Next: ctui-wm's PLAN.md.
 
-Open from u1: u1e -- a plugin's state is still asked on the UI thread
-at a save (a round trip each), its texts per value (not before it's
-loaded); a folder's load (instrument or kit) still on the UI thread (a
+u1e built (session 60): the control channel's requests in flight
+(vst3host.c's queue), a text never waited for past 2 ms, a hung helper
+one wait, a save's states asked side by side (HISTORY.md "Session 60").
+
+Open from u1: a save still waits for the states (the slowest's time,
+10 s at most for all); a folder's load (instrument or kit) still on the UI thread (a
 kit's drum rack is shaped by its names); a lossy clip's length is the
 decoder's guess until read (the clip keeps it); a file that won't read
 leaves its silent placeholder (the reason shown); a save, export or
@@ -455,16 +458,17 @@ clip envelopes).
 - A plugin's state (d6c3's leftovers): a crashed plugin restarts from
   the state it last gave (taken at a save, a preset, an export, a
   removal -- what changed only inside it since is lost: d6d's editor
-  makes that matter); a preset of a plugin not installed is refused; the
-  state's asked on the UI thread (a big one's slow to save).
+  makes that matter); a preset of a plugin not installed is refused; a
+  save waits for the states (asked side by side since u1e: the slowest's
+  time).
 - A plugin's panel (d6c2's leftovers): picking knobs isn't an undo
   step; the list has no drag on a value (← → and
   typing on the panel's knob only), no reordering of the picked knobs,
   no "touch a control in the editor to pick it" (d6d); automation
   lanes' values and the knob menu's texts are still the type's, not the
-  plugin's words; the text's asked on the UI thread (a slow
-  controller's slow to draw); a dead or unloaded plugin's text falls
-  back to the bare value.
+  plugin's words; a slow controller's text comes a tick or more
+  late (u1e: waited for 2 ms, the last one shown meanwhile); a dead,
+  unloaded or hung plugin's text falls back to the bare value.
 - Plugins in the DAW (d6c1's leftovers): a
   project naming a plugin the cache doesn't know yet loads it as a
   placeholder (until the next open after the scan); types

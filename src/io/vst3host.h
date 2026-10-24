@@ -49,6 +49,17 @@ int daw_vst3_bridge_settle(DAW_BRIDGE *b);
  * one; the UI side's. 0 if the helper didn't answer (or refused) */
 int daw_vst3_bridge_get_state(DAW_BRIDGE *b, void **blob, size_t *len);
 int daw_vst3_bridge_set_state(DAW_BRIDGE *b, const void *blob, size_t len);
+/* the state in two halves (u1e): asked now, taken later -- a save asks
+ * every plugin first, then takes each, their helpers working side by
+ * side. Ask: 0 if it can't be (loading, gone, not answering what it was
+ * asked before). Take: the reply waited for until deadline
+ * (daw_vst3_deadline's), the malloc'd blob into *blob; 0 if it didn't
+ * come by then (dropped when it does) or wasn't one */
+int daw_vst3_bridge_state_ask(DAW_BRIDGE *b);
+int daw_vst3_bridge_state_take(DAW_BRIDGE *b, int64_t deadline, void **blob,
+                               size_t *len);
+/* ms from now, as the take's deadline */
+int64_t daw_vst3_deadline(unsigned ms);
 
 /* the plugin's parameters as its controller has them now -- after it
  * loaded, after a state -- as plain values into plain (the type's
@@ -61,8 +72,10 @@ int daw_vst3_bridge_get_params(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
 
 /* parameter index's plain value as the plugin writes it, its unit after
  * unless the text has it ("-6.0 dB"), into buf; asked once a value (kept
- * per parameter). 0 if the plugin didn't say: the caller's own text then.
- * The UI side's */
+ * per parameter). Never waited for past a moment (u1e): a reply that's
+ * slower is kept when it comes (the tick's daw_vst3_bridge_events reads
+ * it), the parameter's last text given meanwhile. 0 if the plugin didn't
+ * say, or hasn't yet: the caller's own text then. The UI side's */
 int daw_vst3_bridge_text(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
                          uint32_t index, float plain, char *buf, size_t cap);
 /* a text as the plugin reads it, into *plain; 0 if it isn't one */

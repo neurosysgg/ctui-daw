@@ -333,6 +333,84 @@ static void test_behind(void) {
   drop(gain_t, st);
 }
 
+/* u1e: the control channel's requests in flight -- a helper that stops
+ * answering (SIGSTOP: not gone, not answering) costs a text a moment,
+ * the last text standing in, then nothing; its late replies, once it
+ * goes on, kept where they're for; states asked of two side by side, a
+ * late one dropped, not taken for the next ask's */
+static void test_inflight(void) {
+  if (!gain_t) {
+    return;
+  }
+  void *st = inst(gain_t, &offline, NULL, 0);
+  void *st2 = inst(gain_t, &offline, NULL, 0);
+  DAW_BRIDGE *b = daw_bridge_of(st), *b2 = daw_bridge_of(st2);
+  char t[64] = "";
+  DAW_TEST_ASSERT(b && b2 &&
+                      daw_vst3_bridge_text(b, gain_t, 0, 0.25f, t, sizeof t) &&
+                      !strcmp(t, "-6.0 dB"),
+                  "a quick plugin's text in the frame that asks (\"%s\")", t);
+  if (!b || !b2) {
+    drop(gain_t, st);
+    drop(gain_t, st2);
+    return;
+  }
+  /* both asked, then both taken: by the slowest's time, not the sum */
+  void *s1 = NULL, *s2 = NULL;
+  size_t l1 = 0, l2 = 0;
+  DAW_TEST_ASSERT(
+      daw_vst3_bridge_state_ask(b) && daw_vst3_bridge_state_ask(b2) &&
+          daw_vst3_bridge_state_take(b, daw_vst3_deadline(5000), &s1, &l1) &&
+          daw_vst3_bridge_state_take(b2, daw_vst3_deadline(5000), &s2, &l2) &&
+          l1 == 24 && l2 == 24,
+      "two states asked side by side, each taken (%zu, %zu bytes)", l1, l2);
+  free(s1);
+  free(s2);
+
+  kill(daw_vst3_bridge_pid(b), SIGSTOP);
+  double t0 = secs();
+  t[0] = 0;
+  int r = daw_vst3_bridge_text(b, gain_t, 0, 0.5f, t, sizeof t);
+  DAW_TEST_ASSERT(r && !strcmp(t, "-6.0 dB") && secs() - t0 < 0.05,
+                  "not answering: the last text while its own is on the way, "
+                  "at once (\"%s\", %.1f ms)",
+                  t, (secs() - t0) * 1e3);
+  t0 = secs();
+  r = daw_vst3_bridge_text(b, gain_t, 1, 1.0f, t, sizeof t);
+  DAW_TEST_ASSERT(!r && secs() - t0 < 0.05,
+                  "a parameter with no text yet: none (the caller's own)");
+  DAW_TEST_ASSERT(
+      daw_vst3_bridge_state_ask(b) &&
+          !daw_vst3_bridge_state_take(b, daw_vst3_deadline(30), &s1, &l1),
+      "a state not come by its deadline: none, dropped");
+  usleep(300000); /* past STUCK_NS */
+  t0 = secs();
+  r = daw_vst3_bridge_text(b, gain_t, 0, 0.5f, t, sizeof t);
+  const int asked = daw_vst3_bridge_get_state(b, &s1, &l1);
+  DAW_TEST_ASSERT(!r && !asked && secs() - t0 < 0.05,
+                  "stuck past a moment: no stale text, asks fail at once "
+                  "(%.1f ms)",
+                  (secs() - t0) * 1e3);
+  kill(daw_vst3_bridge_pid(b), SIGCONT);
+  DAW_VST3_EVENT ev[4];
+  for (int i = 0;
+       i < 200 && !daw_vst3_bridge_text(b, gain_t, 0, 0.5f, t, sizeof t); i++) {
+    daw_vst3_bridge_events(b, ev, 4); /* the tick's: replies read */
+    usleep(1000);
+  }
+  DAW_TEST_ASSERT(!strcmp(t, "0.0 dB"),
+                  "going on: the late text kept for its value (\"%s\")", t);
+  DAW_TEST_ASSERT(daw_vst3_bridge_get_state(b, &s1, &l1) && l1 == 24 &&
+                      daw_vst3_bridge_text(b, gain_t, 1, 1.0f, t, sizeof t) &&
+                      !strcmp(t, "On"),
+                  "and asks answered again, each its own reply (%zu bytes, "
+                  "\"%s\")",
+                  l1, t);
+  free(s1);
+  drop(gain_t, st);
+  drop(gain_t, st2);
+}
+
 static void test_sine(void) {
   if (!sine_t) {
     return;
@@ -972,6 +1050,7 @@ int main(void) {
   test_types();
   test_gain();
   test_behind();
+  test_inflight();
   test_sine();
   test_render();
   test_overlap();

@@ -239,12 +239,16 @@ static int dead(DAW_BRIDGE *b) {
   return atomic_load(&b->dead) || (b->ops->gone && b->ops->gone(b));
 }
 
-/* b's state into bd, unless its helper's gone; 1 taken */
-static int keep(DAW_BRIDGE *b, DAW_BRIDGE_DATA *bd) {
+/* b's state asked, unless its helper's gone; 1 asked */
+static int keep_ask(DAW_BRIDGE *b, const DAW_BRIDGE_DATA *bd) {
+  return b && !dead(b) && !bd->fresh && daw_vst3_bridge_state_ask(b);
+}
+
+/* the state asked taken into bd, by deadline; 1 taken */
+static int keep_take(DAW_BRIDGE *b, DAW_BRIDGE_DATA *bd, int64_t deadline) {
   void *blob = NULL;
   size_t len = 0;
-  if (!b || dead(b) || bd->fresh ||
-      !daw_vst3_bridge_get_state(b, &blob, &len)) {
+  if (!daw_vst3_bridge_state_take(b, deadline, &blob, &len)) {
     return 0;
   }
   free(bd->state);
@@ -253,22 +257,47 @@ static int keep(DAW_BRIDGE *b, DAW_BRIDGE_DATA *bd) {
   return 1;
 }
 
+/* b's state into bd, unless its helper's gone; 1 taken */
+static int keep(DAW_BRIDGE *b, DAW_BRIDGE_DATA *bd) {
+  return keep_ask(b, bd) && keep_take(b, bd, daw_vst3_deadline(10000));
+}
+
+/* instance i of pl's bridge and data, if it's one whose state is kept */
+static DAW_BRIDGE *kept(DAW_PROJECT *p, const DAW_PLAN *pl, size_t i, int all,
+                        DAW_BRIDGE_DATA **bd) {
+  uint32_t id;
+  const DAW_DEVICE_TYPE *t;
+  const void *data;
+  void *st = daw_plan_instance(pl, i, &id, &t, &data);
+  if (!t->plugin || !data) {
+    return NULL;
+  }
+  const DAW_DEVICE *d = daw_project_device(p, id);
+  *bd = (DAW_BRIDGE_DATA *)data;
+  return all || !d || d->data != data || d->type != t ? daw_bridge_of(st)
+                                                      : NULL;
+}
+
 int daw_plugins_keep(DAW_PROJECT *p, const DAW_PLAN *pl, int all) {
-  int n = 0;
-  for (size_t i = 0; pl && i < daw_plan_instances(pl); i++) {
-    uint32_t id;
-    const DAW_DEVICE_TYPE *t;
-    const void *data;
-    void *st = daw_plan_instance(pl, i, &id, &t, &data);
-    if (!t->plugin || !data) {
-      continue;
-    }
-    const DAW_DEVICE *d = daw_project_device(p, id);
-    if (all || !d || d->data != data || d->type != t) {
-      n += keep(daw_bridge_of(st), (DAW_BRIDGE_DATA *)data);
+  const size_t n = pl ? daw_plan_instances(pl) : 0;
+  DAW_BRIDGE_DATA *bd;
+  /* all asked first, then each taken: the helpers answer side by side,
+   * the wait the slowest's (u1e), 10 s at most for all */
+  char *asked = n ? calloc(n, 1) : NULL;
+  for (size_t i = 0; asked && i < n; i++) {
+    DAW_BRIDGE *b = kept(p, pl, i, all, &bd);
+    asked[i] = (char)(b && keep_ask(b, bd));
+  }
+  const int64_t end = daw_vst3_deadline(10000);
+  int taken = 0;
+  for (size_t i = 0; i < n; i++) {
+    DAW_BRIDGE *b = kept(p, pl, i, all, &bd);
+    if (b && (asked ? asked[i] : keep_ask(b, bd))) {
+      taken += keep_take(b, bd, end);
     }
   }
-  return n;
+  free(asked);
+  return taken;
 }
 
 int daw_plugins_keep_device(DAW_DEVICE *d, const DAW_PLAN *pl) {

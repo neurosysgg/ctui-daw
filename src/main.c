@@ -1016,10 +1016,21 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
          sq > 0 ? 10 * log10(sq / (blocks * block * 2)) : -INFINITY);
   void *blob = NULL;
   size_t len = 0;
+  double s0 = secs();
   if (daw_vst3_bridge_get_state(br, &blob, &len)) {
-    printf("  its state: %zu bytes\n", len);
+    printf("  its state: %zu bytes in %.2f ms\n", len, (secs() - s0) * 1e3);
   }
   free(blob);
+  /* every parameter's text once (the panel's, the lanes'): one round
+   * trip each */
+  char text[64];
+  s0 = secs();
+  for (uint32_t i = 0; i < t->n_params; i++) {
+    daw_vst3_bridge_text(br, t, i, 0.5f, text, sizeof text);
+  }
+  if (t->n_params) {
+    printf("  its texts: %.3f ms each\n", (secs() - s0) * 1e3 / t->n_params);
+  }
   t->fini(st);
   free(st);
   daw_vst3_type_free(t);

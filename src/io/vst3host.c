@@ -29,8 +29,31 @@ extern char **environ;
 #define OFFLINE_LIMIT_NS 30000000000LL /* a block offline, at most */
 #define SLICE_NS 20000000LL            /* a wait's sleep, at most */
 
-#define TEXT_W 48  /* a value's text kept, at most */
-#define EVENTS 256 /* the helper's unasked messages kept between reads */
+#define TEXT_W 48    /* a value's text kept, at most */
+#define EVENTS 256   /* the helper's unasked messages kept between reads */
+#define INFLIGHT 64  /* requests asked whose replies haven't come, at most */
+#define ASK_MS 10000 /* a request waited for, at most */
+/* a text's reply waited for in the frame that asks (a quick plugin's
+ * comes in it), at most */
+#define TEXT_WAIT_MS 2
+/* the oldest request in flight this long: the helper isn't answering --
+ * asks fail at once, texts aren't waited for, until it catches up */
+#define STUCK_NS 250000000LL
+
+/* a request in flight (u1e): what its reply is for */
+typedef enum {
+  ASK_WAIT,    /* a caller waits for it (ask) */
+  ASK_DROPPED, /* its caller gave up: the reply goes nowhere */
+  ASK_TEXT,    /* a parameter's text, kept when it comes */
+  ASK_STATE,   /* the state asked ahead, taken later */
+} ASK_KIND;
+
+typedef struct {
+  ASK_KIND kind;
+  uint32_t index; /* a text's parameter and the value it's for */
+  float plain;
+  int64_t at; /* asked then */
+} ASKED;
 
 typedef struct {
   DAW_BRIDGE b; /* first: a DAW_BRIDGE * is one of these */
@@ -39,10 +62,19 @@ typedef struct {
   pid_t pid;
   int pidfd;
   int sock;
-  /* each parameter's last text and the value it's for (NaN: none) */
-  float *text_v;
+  /* each parameter's last text and the value it's for (NaN: none), the
+   * value of the one in flight (NaN: none) */
+  float *text_v, *ask_v;
   char (*text)[TEXT_W];
   uint32_t n_text;
+  /* the requests in flight, oldest first (a ring): the helper answers in
+   * order, so a reply is the oldest's (u1e) */
+  ASKED asked[INFLIGHT];
+  uint32_t head, n_asked;
+  /* the state asked ahead: 1 in flight, 2 come (in got) */
+  int got_state;
+  void *got;
+  uint32_t got_len;
   /* the helper's unasked messages a request's wait read (d6d), and
    * whether its editor is shown */
   DAW_VST3_EVENT events[EVENTS];
@@ -159,7 +191,9 @@ static void destroy(HOSTED *h) {
     munmap(h->b.shm, h->size);
   }
   free(h->text_v);
+  free(h->ask_v);
   free(h->text);
+  free(h->got);
   free(h->state);
   free(h->b.value);
   free(h->b.dirty);
@@ -375,23 +409,119 @@ static int event(HOSTED *h, uint32_t kind, const void *d, uint32_t len) {
   return 1;
 }
 
-/* a request and its reply, 10 s at most; the helper's unasked messages
- * before it kept */
-static int ask(HOSTED *h, uint32_t kind, const void *d, size_t len,
-               void **reply, uint32_t *rlen) {
-  uint32_t k;
+/* --- requests in flight (u1e) ------------------------------------------- */
+
+/* whether the helper's taking too long with what it was asked */
+static int stuck(const HOSTED *h) {
+  return h->n_asked && now_ns() - h->asked[h->head].at > STUCK_NS;
+}
+
+/* a request sent, what its reply's for queued; 0 if it can't be (not
+ * loaded, gone, too many in flight) */
+static int send_ask(HOSTED *h, ASK_KIND kind, uint32_t index, float plain,
+                    uint32_t msg, const void *d, size_t len) {
   if (!h->up || h->sock < 0 || len > DAW_VST3_MSG_MAX ||
-      !daw_vst3_send(h->sock, kind, d, (uint32_t)len, NULL, 0)) {
+      h->n_asked == INFLIGHT ||
+      !daw_vst3_send(h->sock, msg, d, (uint32_t)len, NULL, 0)) {
     return 0;
   }
-  while (daw_vst3_recv(h->sock, &k, reply, rlen, 10000)) {
-    if (k == DAW_VST3_REPLY) {
+  h->asked[(h->head + h->n_asked++) % INFLIGHT] =
+      (ASKED){kind, index, plain, now_ns()};
+  return 1;
+}
+
+/* the last request of kind still in flight given up on: its reply, when
+ * it comes, goes nowhere */
+static void drop_ask(HOSTED *h, ASK_KIND kind) {
+  for (uint32_t k = h->n_asked; k-- > 0;) {
+    ASKED *a = &h->asked[(h->head + k) % INFLIGHT];
+    if (a->kind == kind) {
+      a->kind = ASK_DROPPED;
+      return;
+    }
+  }
+}
+
+/* ms to deadline (ns), rounded up; 0 past it */
+static int left_ms(int64_t deadline) {
+  const int64_t left = deadline - now_ns();
+  return left <= 0 ? 0 : (int)((left + 999999) / 1000000);
+}
+
+/* the next reply by deadline (ns; 0: only what's come), the helper's
+ * unasked messages before it kept: what it was for (the oldest in
+ * flight, taken off) into who, its bytes (malloc'd) into data. 0 if none
+ * came */
+static int next_reply(HOSTED *h, int64_t deadline, ASKED *who, void **data,
+                      uint32_t *len) {
+  uint32_t k;
+  while (h->sock >= 0 &&
+         daw_vst3_recv(h->sock, &k, data, len, left_ms(deadline))) {
+    if (k == DAW_VST3_REPLY && h->n_asked) {
+      *who = h->asked[h->head];
+      h->head = (h->head + 1) % INFLIGHT;
+      h->n_asked--;
       return 1;
     }
-    event(h, k, *reply, *rlen);
-    free(*reply);
+    event(h, k, *data, *len); /* or a reply nothing asked: dropped */
+    free(*data);
+    *data = NULL;
+  }
+  return 0;
+}
+
+/* a reply nobody waits for put where it goes (data's then its) */
+static void answered(HOSTED *h, const ASKED *a, void *data, uint32_t len) {
+  if (a->kind == ASK_TEXT && a->index < h->n_text) {
+    const uint32_t i = a->index;
+    const char *unit = h->type->params[i].unit;
+    if (len && unit && unit[0] && !strstr(data, unit)) {
+      snprintf(h->text[i], TEXT_W, "%.*s %s", (int)(TEXT_W - 8), (char *)data,
+               unit);
+    } else {
+      snprintf(h->text[i], TEXT_W, "%s", len ? (char *)data : "");
+    }
+    h->text_v[i] = a->plain;
+    if (h->ask_v[i] == a->plain) {
+      h->ask_v[i] = NAN;
+    }
+  } else if (a->kind == ASK_STATE && h->got_state == 1) {
+    h->got = data;
+    h->got_len = len;
+    h->got_state = 2;
+    return;
+  }
+  free(data);
+}
+
+/* every reply that's come, put where it goes, waiting for none */
+static void drain(HOSTED *h) {
+  ASKED a;
+  void *d;
+  uint32_t len;
+  while (next_reply(h, 0, &a, &d, &len)) {
+    answered(h, &a, d, len);
+  }
+}
+
+/* a request and its reply, 10 s at most -- none if the helper's stuck
+ * with what it was asked before */
+static int ask(HOSTED *h, uint32_t kind, const void *d, size_t len,
+               void **reply, uint32_t *rlen) {
+  *reply = NULL;
+  if (stuck(h) || !send_ask(h, ASK_WAIT, 0, 0, kind, d, len)) {
+    return 0;
+  }
+  const int64_t end = now_ns() + (int64_t)ASK_MS * 1000000;
+  ASKED a;
+  while (next_reply(h, end, &a, reply, rlen)) {
+    if (a.kind == ASK_WAIT) {
+      return 1;
+    }
+    answered(h, &a, *reply, *rlen);
     *reply = NULL;
   }
+  drop_ask(h, ASK_WAIT);
   return 0;
 }
 
@@ -441,15 +571,7 @@ int daw_vst3_bridge_editor_shown(const DAW_BRIDGE *b) {
 
 int daw_vst3_bridge_events(DAW_BRIDGE *b, DAW_VST3_EVENT *out, int max) {
   HOSTED *h = (HOSTED *)b;
-  /* what's waiting on the socket, without waiting */
-  uint32_t k, len;
-  void *d;
-  while (h->sock >= 0 && daw_vst3_recv(h->sock, &k, &d, &len, 0)) {
-    if (!event(h, k, d, len)) {
-      /* a reply nobody waits for (a request that timed out): dropped */
-    }
-    free(d);
-  }
+  drain(h); /* what's waiting on the socket, without waiting */
   int n = (int)h->n_events < max ? (int)h->n_events : max;
   memcpy(out, h->events, (size_t)n * sizeof(*out));
   memmove(h->events, h->events + n, (h->n_events - (uint32_t)n) * sizeof(*out));
@@ -457,17 +579,56 @@ int daw_vst3_bridge_events(DAW_BRIDGE *b, DAW_VST3_EVENT *out, int max) {
   return n;
 }
 
-int daw_vst3_bridge_get_state(DAW_BRIDGE *b, void **blob, size_t *len) {
-  uint32_t n = 0;
-  *blob = NULL;
-  *len = 0;
-  if (!ask((HOSTED *)b, DAW_VST3_GET_STATE, NULL, 0, blob, &n) || n < 8) {
-    free(*blob);
-    *blob = NULL;
+int daw_vst3_bridge_state_ask(DAW_BRIDGE *b) {
+  HOSTED *h = (HOSTED *)b;
+  if (h->got_state == 1) {
+    return 1;
+  }
+  free(h->got); /* come and never taken: asked again, for now's */
+  h->got = NULL;
+  h->got_state = 0;
+  if (stuck(h) || !send_ask(h, ASK_STATE, 0, 0, DAW_VST3_GET_STATE, NULL, 0)) {
     return 0;
   }
-  *len = n;
+  h->got_state = 1;
   return 1;
+}
+
+int daw_vst3_bridge_state_take(DAW_BRIDGE *b, int64_t deadline, void **blob,
+                               size_t *len) {
+  HOSTED *h = (HOSTED *)b;
+  ASKED a;
+  void *d;
+  uint32_t n;
+  *blob = NULL;
+  *len = 0;
+  while (h->got_state == 1 && next_reply(h, deadline, &a, &d, &n)) {
+    answered(h, &a, d, n);
+  }
+  if (h->got_state == 1) {
+    drop_ask(h, ASK_STATE); /* too late: dropped when it comes */
+  }
+  const int ok = h->got_state == 2 && h->got_len >= 8;
+  if (ok) {
+    *blob = h->got;
+    *len = h->got_len;
+  } else {
+    free(h->got);
+  }
+  h->got = NULL;
+  h->got_state = 0;
+  return ok;
+}
+
+int64_t daw_vst3_deadline(unsigned ms) {
+  return now_ns() + (int64_t)ms * 1000000;
+}
+
+int daw_vst3_bridge_get_state(DAW_BRIDGE *b, void **blob, size_t *len) {
+  *blob = NULL;
+  *len = 0;
+  return daw_vst3_bridge_state_ask(b) &&
+         daw_vst3_bridge_state_take(b, daw_vst3_deadline(ASK_MS), blob, len);
 }
 
 int daw_vst3_bridge_set_state(DAW_BRIDGE *b, const void *blob, size_t len) {
@@ -527,40 +688,45 @@ int daw_vst3_bridge_text(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
   }
   if (!h->text) {
     h->text_v = malloc(pl->n_params * sizeof(*h->text_v));
+    h->ask_v = malloc(pl->n_params * sizeof(*h->ask_v));
     h->text = calloc(pl->n_params, sizeof(*h->text));
-    if (!h->text_v || !h->text) {
+    if (!h->text_v || !h->ask_v || !h->text) {
       free(h->text_v);
+      free(h->ask_v);
       free(h->text);
-      h->text_v = NULL;
+      h->text_v = h->ask_v = NULL;
       h->text = NULL;
       return 0;
     }
     for (uint32_t i = 0; i < pl->n_params; i++) {
-      h->text_v[i] = NAN;
+      h->text_v[i] = h->ask_v[i] = NAN;
     }
     h->n_text = pl->n_params;
   }
-  if (h->text_v[index] != plain) {
+  drain(h);
+  /* asked unless it's known or on its way; never waited for past a
+   * moment (u1e): a slow controller's text comes on a later frame */
+  if (h->text_v[index] != plain && h->ask_v[index] != plain && !stuck(h)) {
     uint8_t q[12];
     const double v = to_norm(pl, index, plain);
     memcpy(q, &pl->ids[index], 4);
     memcpy(q + 4, &v, 8);
-    void *r = NULL;
-    uint32_t n = 0;
-    h->text[index][0] = 0;
-    if (ask(h, DAW_VST3_TEXT, q, sizeof q, &r, &n) && n) {
-      const char *unit = t->params[index].unit;
-      if (unit && unit[0] && !strstr(r, unit)) {
-        snprintf(h->text[index], TEXT_W, "%.*s %s", (int)(TEXT_W - 8),
-                 (char *)r, unit);
-      } else {
-        snprintf(h->text[index], TEXT_W, "%s", (char *)r);
-      }
+    if (send_ask(h, ASK_TEXT, index, plain, DAW_VST3_TEXT, q, sizeof q)) {
+      h->ask_v[index] = plain;
     }
-    free(r);
-    h->text_v[index] = plain;
   }
-  if (!h->text[index][0]) {
+  const int64_t end = now_ns() + TEXT_WAIT_MS * 1000000LL;
+  ASKED a;
+  void *d;
+  uint32_t n;
+  while (h->text_v[index] != plain && h->ask_v[index] == plain && !stuck(h) &&
+         next_reply(h, end, &a, &d, &n)) {
+    answered(h, &a, d, n);
+  }
+  /* the text for plain; or, its own on the way, the last one it gave (a
+   * drag's: one frame behind) -- not a stuck helper's */
+  const int now = h->text_v[index] == plain;
+  if (!h->text[index][0] || (!now && (h->ask_v[index] != plain || stuck(h)))) {
     return 0;
   }
   snprintf(buf, cap, "%s", h->text[index]);

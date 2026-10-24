@@ -349,7 +349,7 @@ static DAW_DEVICE *made_of(const char *json, DAW_CHAIN **ch,
   if (!t || !daw_khs_parse(&k, json, err, sizeof err)) {
     return NULL;
   }
-  DAW_KHS_BUILD b = {"Plug", collect, NULL, 0, NULL};
+  DAW_KHS_BUILD b = {.name = "Plug", .report = collect};
   DAW_DEVICE *d = daw_khs_build(&b, *ch, k.model);
   *made = b.made ? b.made : "";
   daw_khs_free(&k);
@@ -497,6 +497,154 @@ static void test_distortion(void) {
   proj = NULL;
 }
 
+/* --- the Convolver (v3b) -------------------------------------------------- */
+
+static char asked[600], kept_name[600];
+static int asked_factory = -1;
+static size_t kept_len;
+
+/* an impulse: one second at 48 kHz (none for a path with "Missing") */
+static DAW_SAMPLE *fake_impulse(void *files, DAW_PROJECT *p, const char *path,
+                                int factory, char *err, size_t errlen) {
+  (void)files;
+  snprintf(asked, sizeof asked, "%s", path);
+  asked_factory = factory;
+  if (strstr(path, "Missing")) {
+    snprintf(err, errlen, "no such file");
+    return NULL;
+  }
+  float *x = calloc(48000, sizeof(float));
+  x[0] = 1.0f;
+  DAW_SAMPLE *smp = x ? daw_sample_add(p, path, x, 48000, 48000, 1) : NULL;
+  if (smp) {
+    smp->total = 48000;
+  }
+  return smp;
+}
+
+static char *fake_keep(void *files, const char *name, const void *data,
+                       size_t len) {
+  (void)files;
+  (void)data;
+  snprintf(kept_name, sizeof kept_name, "%s", name);
+  kept_len = len;
+  char *path = malloc(strlen(name) + 8);
+  if (path) {
+    sprintf(path, "/kept/%s", name);
+  }
+  return path;
+}
+
+/* state's model (n bytes: a component state; 0: json's text) built with
+ * the hooks (or none) on a fresh track */
+static DAW_DEVICE *conv_of(const uint8_t *state, size_t n, const char *json,
+                           int hooks, DAW_CHAIN **ch) {
+  daw_project_free(proj);
+  proj = daw_project_new(48000);
+  DAW_TRACK *t = proj ? daw_track_add(proj, "t", DAW_TRACK_AUDIO, -1) : NULL;
+  DAW_KHS k;
+  char err[256];
+  lines[0] = asked[0] = kept_name[0] = '\0';
+  asked_factory = -1;
+  *ch = t ? &t->chain : NULL;
+  const int ok = state ? daw_khs_read(&k, state, n, err, sizeof err)
+                       : daw_khs_parse(&k, json, err, sizeof err);
+  if (!t || !ok) {
+    return NULL;
+  }
+  DAW_KHS_BUILD b = {.name = "Plug",
+                     .report = collect,
+                     .p = proj,
+                     .state = &k,
+                     .impulse = hooks ? fake_impulse : NULL,
+                     .keep = hooks ? fake_keep : NULL};
+  DAW_DEVICE *d = daw_khs_build(&b, *ch, k.model);
+  daw_khs_free(&k);
+  return b.failed ? NULL : d;
+}
+
+#define METALLIC                                                               \
+  "\"sample\": {\"data\": {\"$type\": \"sample_reference\", \"path\": "        \
+  "[\"factory\", \"Impulse Responses\", \"Spaces Artificial\", "               \
+  "\"Metallic.flac\"]}}"
+
+static void test_convolver(void) {
+  DAW_CHAIN *ch;
+  DAW_DEVICE *d = conv_of(
+      NULL, 0,
+      "{\"model\": {\"$type\": \"convolver\", \"tone\": \"-0.44\", \"mix\": "
+      "\"0.5\", \"size\": \"0.5\", \"feedback\": \"0.744\", \"pre_delay\": "
+      "{\"time\": \"0.0025\", \"sync_mode\": \"time\"}, \"trim_start\": "
+      "\"0.1\", \"trim_end\": \"0.3\", \"fade_in\": \"0.5\", \"fade_out\": "
+      "\"0.62\", \"reverse\": \"true\", " METALLIC "}}",
+      1, &ch);
+  const DAW_SAMPLE *smp = d ? d->data : NULL;
+  DAW_TEST_ASSERT(
+      is(d, "daw.convolver") && smp && asked_factory == 1 &&
+          !strcmp(asked, "Impulse Responses/Spaces Artificial/Metallic.flac"),
+      "the factory's impulse by its path under Kilohearts' content");
+  /* heard: 20 % of 1 s, stretched to half: 100 ms; half of it faded in */
+  DAW_TEST_ASSERT(d && near(pv(d, "start"), 10) && near(pv(d, "end"), 30) &&
+                      near(pv(d, "stretch"), 50) && near(pv(d, "attack"), 50) &&
+                      near(pv(d, "fade out"), 62) &&
+                      near(pv(d, "feedback"), 74.4) &&
+                      near(pv(d, "predelay"), 2.5) &&
+                      near(pv(d, "dry/wet"), 50) && pv(d, "reverse") == 1,
+                  "its trims, size, fades (shares of what's heard), "
+                  "feedback, pre-delay, mix, reverse");
+  DAW_TEST_ASSERT(strstr(lines, "tone: left out") != NULL, "its tone reported");
+  d = conv_of(NULL, 0,
+              "{\"model\": {\"$type\": \"convolver\", \"sample\": {\"data\": "
+              "{\"path\": [\"factory\", \"Grains\", \"Missing.flac\"]}}}}",
+              1, &ch);
+  DAW_TEST_ASSERT(!d && ch && ch->n_devices == 0 &&
+                      strstr(lines, "not found (factory/Grains/Missing.flac)"),
+                  "an impulse not there: nothing made, the file named");
+  d = conv_of(NULL, 0,
+              "{\"model\": {\"$type\": \"convolver\", \"sample\": {\"data\": "
+              "{\"path\": [\"factory\", \"..\", \"x.flac\"]}}}}",
+              1, &ch);
+  DAW_TEST_ASSERT(!d && asked_factory == -1 && strstr(lines, "unreadable"),
+                  "a path climbing out: refused before the hook");
+  d = conv_of(NULL, 0, "{\"model\": {\"$type\": \"convolver\", " METALLIC "}}",
+              0, &ch);
+  DAW_TEST_ASSERT(!d && ch && ch->n_devices == 0 && !lines[0],
+                  "no hooks to read an impulse: nothing made, nothing said");
+  d = conv_of(
+      NULL, 0,
+      "{\"model\": {\"$type\": \"convolver\", \"size\": \"0.1\", "
+      "\"pre_delay\": {\"time\": \"1\", \"sync_mode\": \"sync\"}, " METALLIC
+      "}}",
+      1, &ch);
+  DAW_TEST_ASSERT(
+      d && near(pv(d, "stretch"), 25) && near(pv(d, "predelay"), 250) &&
+          strstr(lines, "held to our 25") && strstr(lines, "held to our 250") &&
+          strstr(lines, "synced"),
+      "past our ranges held, a synced pre-delay: reported");
+  /* its own sample: the member kept as a file, then read from there */
+  static const char own[] =
+      "{\"model\": {\"$type\": \"convolver\", \"sample\": {\"data\": "
+      "{\"$type\": \"sample_reference\", \"resource\": {\"path\": "
+      "\"sample.flac\"}}}}}";
+  const MEMBER m[2] = {
+      {"state.json", (const unsigned char *)own, sizeof own - 1, 1},
+      {"sample.flac", (const unsigned char *)"fLaC1234", 8, 0}};
+  size_t n = 0;
+  uint8_t *st = state_of(m, 2, &n);
+  d = st ? conv_of(st, n, NULL, 1, &ch) : NULL;
+  DAW_TEST_ASSERT(is(d, "daw.convolver") &&
+                      !strcmp(kept_name, "Plug sample.flac") && kept_len == 8 &&
+                      asked_factory == 0 &&
+                      !strcmp(asked, "/kept/Plug sample.flac"),
+                  "its own sample: kept beside, read from there");
+  free(st);
+  d = conv_of(NULL, 0, own, 1, &ch);
+  DAW_TEST_ASSERT(!d && strstr(lines, "own impulse (sample.flac)"),
+                  "its own sample with no zip at hand: reported");
+  daw_project_free(proj);
+  proj = NULL;
+}
+
 /* the fuzzer's seeds (tools/fuzz/seeds/khs/): KHS_SEEDS=DIR writes them */
 static void seeds(const char *to) {
   static const char *const json[] = {LIMITER, HEAP};
@@ -531,6 +679,7 @@ int main(void) {
     test_disperser();
     test_limiter();
     test_distortion();
+    test_convolver();
   }
   char cmd[600];
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);

@@ -106,9 +106,10 @@ Kilohearts reader (`src/import/khs.c`: the zip in memory, state.json,
 the modules by their model's type, a container's snap-ins); FL's
 Kilohearts plugins read and reported. v3a built (session 66,
 `khs_build.c`): Disperser, kHs Limiter, kHs Distortion made ours (3326
-instances in the FL 24+ corpus). Next: v3b -- the convolver's feedback
-(Kilohearts' Metallic resonators need it), then the Kilohearts Convolver
-onto it; mda Overdrive after a look; then v4, the containers.
+instances in the FL 24+ corpus). v3b built: the convolver's feedback
+(baked, c-µdsp's irfb) and fade out, Kilohearts' Convolver onto it (187
+of 193). Next: mda Overdrive after a look (its output +20 dB in all 588?),
+the Convolver's tone; then v4, the containers.
 
 ## State, quality (session 59 = ctui-wm 268)
 

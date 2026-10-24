@@ -54,6 +54,10 @@ int daw_khs_read(DAW_KHS *k, const uint8_t *p, size_t n, char *err,
   }
   const int ok = daw_khs_parse(k, text, err, errlen);
   free(text);
+  if (ok) {
+    k->zip = p + 8;
+    k->zip_len = len;
+  }
   return ok;
 }
 
@@ -74,6 +78,25 @@ int daw_khs_parse(DAW_KHS *k, const char *text, char *err, size_t errlen) {
   k->model = m;
   k->type = daw_khs_str(m, "$type", "");
   return 1;
+}
+
+char *daw_khs_member(const DAW_KHS *k, const char *name, uint64_t max,
+                     size_t *n, char *err, size_t errlen) {
+  DAW_ZIP z;
+  if (!k->zip) {
+    snprintf(err, errlen, "%s: no zip to take it from", name);
+    return NULL;
+  }
+  if (!daw_zip_open_mem(&z, k->zip, k->zip_len, err, errlen)) {
+    return NULL;
+  }
+  const DAW_ZIP_ENTRY *e = daw_zip_find(&z, name);
+  char *out = e ? daw_zip_read(&z, e, max, n, err, errlen) : NULL;
+  if (!e) {
+    snprintf(err, errlen, "%s: not in the state's zip", name);
+  }
+  daw_zip_close(&z);
+  return out;
 }
 
 void daw_khs_free(DAW_KHS *k) {

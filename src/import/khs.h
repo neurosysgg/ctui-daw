@@ -21,6 +21,10 @@ typedef struct {
   CTUI_JSON *root;        /* state.json */
   const CTUI_JSON *model; /* root's model (an object) */
   const char *type;       /* its $type ("" none) */
+  /* the state's zip, in the bytes daw_khs_read was given (NULL from
+   * daw_khs_parse): its other members, a sample a Convolver carries */
+  const uint8_t *zip;
+  size_t zip_len;
 } DAW_KHS;
 
 /* a component state's n bytes at p read into k; 0 with the reason in err
@@ -31,6 +35,10 @@ int daw_khs_read(DAW_KHS *k, const uint8_t *p, size_t n, char *err,
  * its zip; 0 with err */
 int daw_khs_parse(DAW_KHS *k, const char *text, char *err, size_t errlen);
 void daw_khs_free(DAW_KHS *k);
+/* the state's zip's member name (malloc'd, *n bytes) if at most max;
+ * NULL with err (none there, or no zip: a state parsed from its text) */
+char *daw_khs_member(const DAW_KHS *k, const char *name, uint64_t max,
+                     size_t *n, char *err, size_t errlen);
 
 /* a member of object o as a number / switch / word: Kilohearts writes
  * them as strings ("0.5", "true"), a JSON number or bool taken too;

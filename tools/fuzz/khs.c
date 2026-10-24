@@ -9,6 +9,7 @@
  * user's states, small ones). */
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,11 +20,37 @@
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
 static DAW_CHAIN *chain;
+static DAW_PROJECT *proj;
+static const DAW_KHS *state;
+
+/* the files' hooks: nothing read, nothing kept (a Convolver's impulse
+ * path and its zip's member taken apart all the same) */
+static DAW_SAMPLE *no_impulse(void *files, DAW_PROJECT *p, const char *path,
+                              int factory, char *err, size_t errlen) {
+  (void)files;
+  (void)p;
+  (void)factory;
+  snprintf(err, errlen, "%.32s: not read here", path);
+  return NULL;
+}
+
+static char *no_keep(void *files, const char *name, const void *data,
+                     size_t len) {
+  (void)files;
+  (void)name;
+  (void)data;
+  (void)len;
+  return NULL;
+}
 
 /* every value a builder would read, every snap-in, nested ones through;
  * each built at the end of chain */
 static double walk(const CTUI_JSON *model) {
-  DAW_KHS_BUILD b = {"fuzz", NULL, NULL, 0, NULL};
+  DAW_KHS_BUILD b = {.name = "fuzz",
+                     .p = proj,
+                     .state = state,
+                     .impulse = no_impulse,
+                     .keep = no_keep};
   if (chain) {
     daw_khs_build(&b, chain, model);
   }
@@ -72,9 +99,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   DAW_PROJECT *p = daw_project_new(48000);
   DAW_TRACK *t = p ? daw_track_add(p, "fuzz", DAW_TRACK_AUDIO, -1) : NULL;
   chain = t ? &t->chain : NULL;
+  proj = p;
+  state = &k;
   volatile double sink = walk(k.model);
   (void)sink;
   chain = NULL;
+  proj = NULL;
+  state = NULL;
   daw_project_free(p);
   daw_khs_free(&k);
   return 0;

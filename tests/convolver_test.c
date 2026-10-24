@@ -294,9 +294,77 @@ static void test_size(void) {
   const size_t half = T->size(&su);
   su.params = NULL;
   const size_t none = T->size(&su);
-  DAW_TEST_ASSERT(big > 3 * def && half < def && none == big,
-                  "sized by stretch and span (%zu, %zu, %zu, %zu)", def, big,
-                  half, none);
+  DAW_TEST_ASSERT(big > 3 * def && half < def && none >= big,
+                  "sized by stretch and span, without its knobs the largest "
+                  "(%zu, %zu, %zu, %zu)",
+                  def, big, half, none);
+  ir_free(ir);
+}
+
+/* fade out: a flat response's last half down to nothing in a line */
+static void test_fade_out(void) {
+  DAW_SAMPLE *ir = ir_of(100, 1, RATE, (int[]){-1}, 1.0f);
+  for (uint32_t i = 0; i < 100; i++) {
+    ir->frames[i] = 1.0f;
+  }
+  void *st = inst(ir, (const float[]){CONV_FADE_OUT, 50, -1});
+  memset(g_y, 0, sizeof g_y);
+  g_y[0] = g_y[1] = 1.0f;
+  run(st, g_y, 256, 256);
+  const float a = g_y[0];
+  DAW_TEST_ASSERT(a > 0 && fabsf(g_y[2 * 49] - a) < 1e-6f &&
+                      fabsf(g_y[2 * 50] - a) < 1e-6f &&
+                      fabsf(g_y[2 * 75] - 0.5f * a) < 1e-6f &&
+                      fabsf(g_y[2 * 99] - 0.02f * a) < 1e-6f &&
+                      fabsf(g_y[2 * 100]) < 1e-6f,
+                  "fade out 50 %%: flat to the middle, then a line to 0");
+  free(st);
+  ir_free(ir);
+}
+
+/* feedback: a one-frame response fed back through a 1 ms predelay rings
+ * as a comb -- a tap every 48 frames, each 0.9 the last (-0.9: the sign
+ * turning) -- for as long as it takes to fall 90 dB; full feedback to
+ * the cap */
+static void test_feedback(void) {
+  DAW_SAMPLE *ir = ir_of(1, 1, RATE, (int[]){0}, 1.0f);
+  for (int sign = 1; sign >= -1; sign -= 2) {
+    void *st = inst(ir, (const float[]){CONV_FEEDBACK, 90.0f * (float)sign,
+                                        CONV_PREDELAY, 1, -1});
+    const uint32_t n = daw_convolver_frames(st, NULL);
+    memset(g_y, 0, sizeof g_y);
+    g_y[0] = g_y[1] = 1.0f;
+    run(st, g_y, LEN, 256);
+    /* the wet: the response after the predelay, normalised (1 - 0.81) */
+    const double first = sqrt(1.0 - 0.81);
+    int comb = 1;
+    for (uint32_t i = 0; i < 20 * 48; i++) {
+      const uint32_t k = i / 48;
+      const double want =
+          i % 48 == 0 && k ? first * pow(0.9 * sign, (double)(k - 1)) : 0.0;
+      comb &= fabs(g_y[2 * i] - want) < 1e-5 && g_y[2 * i] == g_y[2 * i + 1];
+    }
+    DAW_TEST_ASSERT(n == 1 + 99 * 49 && comb,
+                    "feedback %+d %%: a comb every 48 frames, each %+.1f the "
+                    "last, %u frames (-90 dB)",
+                    90 * sign, 0.9 * sign, n);
+    free(st);
+  }
+  float p[CONV_PARAMS];
+  for (uint32_t i = 0; i < T->n_params; i++) {
+    p[i] = T->params[i].def;
+  }
+  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, T, ir, p};
+  const size_t none = T->size(&su);
+  p[CONV_FEEDBACK] = 50.0f;
+  const size_t some = T->size(&su);
+  void *st =
+      inst(ir, (const float[]){CONV_FEEDBACK, 100, CONV_PREDELAY, 250, -1});
+  const uint32_t full = daw_convolver_frames(st, NULL);
+  DAW_TEST_ASSERT(some > none && full >= CONV_MAX_SECONDS * RATE,
+                  "sized for its feedback; 100 %% to the cap (%u frames)",
+                  full);
+  free(st);
   ir_free(ir);
 }
 
@@ -577,6 +645,8 @@ int main(void) {
   test_blocks();
   test_pitch();
   test_size();
+  test_feedback();
+  test_fade_out();
   test_shape();
   test_envelope();
   test_normalised();

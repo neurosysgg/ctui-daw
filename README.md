@@ -223,10 +223,12 @@ or offline, and a command line:
   index onto ours. Kilohearts' plugins (ctui-wm's notes/vst-replace.md
   v2-v3, `khs.c`, `khs_build.c`): their state's zip and state.json read --
   the module by its model's type, a Multipass' / Snap Heap's lanes and
-  snap-ins, nested ones through --, Disperser, Limiter and Distortion
-  made ours (the disperser; the limiter with Utilities for its gains;
-  the saturator), a module that's off bypassed; the rest placeholders,
-  reported.
+  snap-ins, nested ones through --, Disperser, Limiter, Distortion and
+  Convolver made ours (the disperser; the limiter with Utilities for its
+  gains; the saturator; the convolver on the impulse from the user's
+  Kilohearts folder -- Impulses/User/Kilohearts, by its factory path --
+  or the sample its state carries), a module that's off bypassed; the
+  rest placeholders, reported.
   The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
@@ -335,7 +337,11 @@ or offline, and a command line:
   (longer and lower or shorter and higher, Kilohearts' Stretch: one
   resampling from the file's rate, 25-400 %), pitch (+-24 semitones,
   its length kept: c-µdsp's phase vocoder first), start, end, attack,
-  decay, reverse --
+  decay, fade out (the last share down to nothing, a line), reverse,
+  feedback (+-100 %: what comes out sent back in through the predelay
+  -- Kilohearts' resonators --, baked into the response by c-µdsp's
+  irfb, its gain over the response's loudest frequency so it always
+  rings out; to -90 dB, 30 s at most) --
   make it again when a drag ends (a new instance: not automatable); a
   file's loudness is normalised away. Live: predelay (gliding), the
   wet's width, low / high cut (off at their ends), gain, dry / wet.

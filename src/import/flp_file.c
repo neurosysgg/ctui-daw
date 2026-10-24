@@ -11,6 +11,8 @@
 #include "audio_clip.h"
 #include "files.h"
 #include "folder.h"
+#include "impulses.h"
+#include "sample_load.h"
 #include "zip.h"
 
 #include <errno.h>
@@ -147,6 +149,22 @@ static DAW_KEYMAP *keymap(void *user, DAW_PROJECT *p, const char *path,
   return daw_folder_single(p, local, f->head, one_shot, err, errlen);
 }
 
+static DAW_SAMPLE *impulse(void *user, DAW_PROJECT *p, const char *path,
+                           int factory, char *err, size_t errlen) {
+  (void)user;
+  char dir[4096], full[8400];
+  if (!factory) {
+    return daw_sample_load_ir(p, path, err, errlen);
+  }
+  if (!daw_impulses_dir(dir, sizeof dir) ||
+      snprintf(full, sizeof full, "%s/User/Kilohearts/%s", dir, path) >=
+          (int)sizeof full) {
+    snprintf(err, errlen, "no Impulses folder");
+    return NULL;
+  }
+  return daw_sample_load_ir(p, full, err, errlen);
+}
+
 static char *state(void *user, const char *name, const void *data, size_t len) {
   FILES *f = user;
   char dir[4200], path[8400], err[256];
@@ -191,7 +209,7 @@ DAW_PROJECT *daw_flp_import(const char *path, uint32_t rate, const char *work,
   if (data && !daw_file_mkdirs(work)) {
     snprintf(err, errlen, "%s: %s", work, strerror(errno));
   } else if (data) {
-    DAW_FLP_FILES files = {clip, keymap, state, &f};
+    DAW_FLP_FILES files = {clip, keymap, state, &f, impulse};
     p = daw_flp_parse(data, n, rate, &files, report, err, errlen);
   }
   free(data);

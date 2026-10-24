@@ -410,7 +410,18 @@ static char *fake_state(void *user, const char *name, const void *data,
   return s;
 }
 
-static const DAW_FLP_FILES FAKE = {fake_clip, fake_keymap, fake_state, NULL};
+/* an impulse: the clip's fake under the asked path (factory ones only) */
+static DAW_SAMPLE *fake_impulse(void *user, DAW_PROJECT *p, const char *path,
+                                int factory, char *err, size_t errlen) {
+  if (!factory) {
+    snprintf(err, errlen, "not a factory one");
+    return NULL;
+  }
+  return fake_clip(user, p, path, err, errlen);
+}
+
+static const DAW_FLP_FILES FAKE = {fake_clip, fake_keymap, fake_state, NULL,
+                                   fake_impulse};
 
 static DAW_TRACK *track_named(const DAW_PROJECT *p, const char *name) {
   for (size_t i = 0; i < p->n_tracks; i++) {
@@ -1226,6 +1237,12 @@ static void test_khs(void) {
   size_t dn = 0, hn = 0;
   uint8_t *dsp = khs_state(
       "{\"model\": {\"$type\": \"disperser\", \"order\": \"14\"}}", &dn);
+  size_t cn = 0;
+  uint8_t *conv =
+      khs_state("{\"model\": {\"$type\": \"convolver\", \"feedback\": \"0.5\", "
+                "\"sample\": {\"data\": {\"path\": [\"factory\", \"Impulse "
+                "Responses\", \"Metallic.flac\"]}}}}",
+                &cn);
   uint8_t *heap = khs_state(
       "{\"model\": {\"$type\": \"micropass\", \"lanes\": [{\"snapins\": "
       "{\"snapins\": [{\"state\": {\"model\": {\"$type\": \"nonesuch\"}}},"
@@ -1246,6 +1263,7 @@ static void test_khs(void) {
   khs_channel(&e, 1, "Snap Heap", "Kilohearts", heap, hn);
   khs_channel(&e, 2, "kHs Limiter", "Kilohearts", "\1\0\0\0\4\0\0\0junk", 12);
   khs_channel(&e, 3, "Lookalike", "Someone", dsp, dn);
+  khs_channel(&e, 4, "kHs Convolver", "Kilohearts", conv, cn);
   size_t n;
   unsigned char *f = flp_of(&e, &n);
   char err[256], *report = NULL;
@@ -1269,6 +1287,14 @@ static void test_khs(void) {
   DAW_TEST_ASSERT(pl && !strcmp(pl->format, "vst3") && pl->state &&
                       strstr(pl->state, ".vstpreset"),
                   "another vendor's: a placeholder, its .vstpreset kept");
+  t = p ? track_named(p, "kHs Convolver") : NULL;
+  const DAW_DEVICE *cv = t && t->chain.n_devices ? t->chain.devices[0] : NULL;
+  const DAW_SAMPLE *ir = cv ? cv->data : NULL;
+  DAW_TEST_ASSERT(cv && !strcmp(cv->type->id, "daw.convolver") && ir &&
+                      !strcmp(ir->path, "Impulse Responses/Metallic.flac") &&
+                      pv(cv, "feedback") == 50,
+                  "a Kilohearts Convolver: ours, on the impulse the files' "
+                  "hook read by its factory path");
   t = p ? track_named(p, "Snap Heap") : NULL;
   pl = t && t->chain.n_devices ? t->chain.devices[0]->data : NULL;
   DAW_TEST_ASSERT(pl && !strcmp(pl->format, "vst3") && pl->state,
@@ -1280,6 +1306,7 @@ static void test_khs(void) {
   free(e.b);
   free(dsp);
   free(heap);
+  free(conv);
 }
 
 /* Kilohearts' modules in an insert's slots (v3): a Distortion that's off

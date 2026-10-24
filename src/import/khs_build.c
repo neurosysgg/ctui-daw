@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 __attribute__((format(printf, 2, 3))) static void report(DAW_KHS_BUILD *b,
@@ -174,25 +175,148 @@ static DAW_DEVICE *distortion(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   return under ? rack : s;
 }
 
-DAW_DEVICE *daw_khs_build(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
-                          const CTUI_JSON *model) {
-  static const struct {
-    const char *type;
-    DAW_DEVICE *(*make)(DAW_KHS_BUILD *, DAW_CHAIN *, const CTUI_JSON *);
-  } MAKERS[] = {
-      {"disperser", disperser},
-      {"limiter", limiter},
-      {"distortion", distortion},
-  };
-  const char *type = daw_khs_str(model, "$type", "");
-  for (size_t i = 0; i < sizeof MAKERS / sizeof *MAKERS; i++) {
-    if (!strcmp(type, MAKERS[i].type)) {
-      DAW_DEVICE *d = MAKERS[i].make(b, ch, model);
-      if (d && !daw_khs_enabled(model)) {
-        d->bypass = 1;
+/* a Convolver's impulse: the factory's by its path (["factory", ...]),
+ * or the member its zip carries (resource.path), kept beside; NULL
+ * reported */
+static DAW_SAMPLE *impulse(DAW_KHS_BUILD *b, const CTUI_JSON *m) {
+  const CTUI_JSON *data = ctui_json_get(ctui_json_get(m, "sample"), "data");
+  const CTUI_JSON *path = ctui_json_get(data, "path");
+  const char *member =
+      daw_khs_str(ctui_json_get(data, "resource"), "path", NULL);
+  char rel[1024] = "", err[300] = "";
+  if (path && path->type == CTUI_JSON_ARRAY && path->count > 1 &&
+      !strcmp(ctui_json_str(&path->items[0], ""), "factory")) {
+    size_t at = 0;
+    for (int i = 1; i < path->count && at < sizeof rel; i++) {
+      const char *part = ctui_json_str(&path->items[i], "");
+      if (!part[0] || strchr(part, '/') || !strcmp(part, "..")) {
+        report(b, "a Convolver's impulse path unreadable: left a placeholder");
+        return NULL;
       }
-      return d;
+      at += (size_t)snprintf(rel + at, sizeof rel - at, "%s%s",
+                             i > 1 ? "/" : "", part);
+    }
+    if (at >= sizeof rel) {
+      report(b, "a Convolver's impulse path too long: left a placeholder");
+      return NULL;
+    }
+    DAW_SAMPLE *s = b->impulse(b->files, b->p, rel, 1, err, sizeof err);
+    if (!s) {
+      report(b,
+             "a Convolver's impulse not found (factory/%s): left a "
+             "placeholder",
+             rel);
+    }
+    return s;
+  }
+  if (member && member[0]) {
+    size_t n = 0;
+    char *bytes = b->state ? daw_khs_member(b->state, member, 256u << 20, &n,
+                                            err, sizeof err)
+                           : NULL;
+    char name[600];
+    snprintf(name, sizeof name, "%s %s", b->name, member);
+    for (char *c = name; *c; c++) {
+      *c = *c == '/' || (unsigned char)*c < 0x20 ? '_' : *c;
+    }
+    char *file = bytes ? b->keep(b->files, name, bytes, n) : NULL;
+    free(bytes);
+    DAW_SAMPLE *s =
+        file ? b->impulse(b->files, b->p, file, 0, err, sizeof err) : NULL;
+    free(file);
+    if (!s) {
+      report(b, "a Convolver's own impulse (%s): %s: left a placeholder",
+             member, err[0] ? err : "not kept");
+    }
+    return s;
+  }
+  report(b, "a Convolver without an impulse: left a placeholder");
+  return NULL;
+}
+
+static DAW_DEVICE *convolver(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                             const CTUI_JSON *m) {
+  if (!b->impulse || !b->keep || !b->p) {
+    return NULL;
+  }
+  DAW_SAMPLE *s = impulse(b, m);
+  if (!s) {
+    return NULL;
+  }
+  DAW_DEVICE *d = add(b, ch, "daw.convolver");
+  if (!d) {
+    return NULL;
+  }
+  d->data = s;
+  const double a = clamp(daw_khs_num(m, "trim_start", 0), 0, 1),
+               e = clamp(daw_khs_num(m, "trim_end", 1), 0, 1),
+               size = daw_khs_num(m, "size", 1);
+  set(d, "start", a * 100);
+  set(d, "end", e * 100);
+  if (size * 100 < 25 || size * 100 > 400) {
+    report(b, "a Convolver's size of %.0f %%: held to our 25 .. 400 %%",
+           size * 100);
+  }
+  set(d, "stretch", clamp(size * 100, 25, 400));
+  /* the fades: shares of the trimmed impulse as it's heard */
+  const double span_ms = s->rate
+                             ? (e > a ? e - a : 0) * (double)s->frame_count /
+                                   s->rate * clamp(size, 0.25, 4) * 1000
+                             : 0;
+  const double fade_in = clamp(daw_khs_num(m, "fade_in", 0), 0, 1) * span_ms;
+  if (fade_in > 1000) {
+    report(b, "a Convolver's fade in of %.0f ms: held to our 1000", fade_in);
+  }
+  set(d, "attack", clamp(fade_in, 0, 1000));
+  set(d, "fade out", clamp(daw_khs_num(m, "fade_out", 0), 0, 1) * 100);
+  set(d, "reverse", daw_khs_bool(m, "reverse", 0));
+  set(d, "feedback", clamp(daw_khs_num(m, "feedback", 0), -1, 1) * 100);
+  const CTUI_JSON *pre = ctui_json_get(m, "pre_delay");
+  if (strcmp(daw_khs_str(pre, "sync_mode", "time"), "time") != 0) {
+    report(b, "a Convolver's pre-delay synced: its time taken");
+  }
+  const double pre_ms = daw_khs_num(pre, "time", 0) * 1000;
+  if (pre_ms > 250) {
+    report(b, "a Convolver's pre-delay of %.0f ms: held to our 250", pre_ms);
+  }
+  set(d, "predelay", clamp(pre_ms, 0, 250));
+  set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
+  if (daw_khs_num(m, "tone", 0) != 0) {
+    report(b, "a Convolver's tone: left out");
+  }
+  b->made = "our convolver";
+  return d;
+}
+
+typedef struct {
+  const char *type;
+  DAW_DEVICE *(*make)(DAW_KHS_BUILD *, DAW_CHAIN *, const CTUI_JSON *);
+} MAKER;
+
+static const MAKER MAKERS[] = {
+    {"disperser", disperser},
+    {"limiter", limiter},
+    {"distortion", distortion},
+    {"convolver", convolver},
+};
+
+static const MAKER *maker(const char *type) {
+  for (size_t i = 0; type && i < sizeof MAKERS / sizeof *MAKERS; i++) {
+    if (!strcmp(type, MAKERS[i].type)) {
+      return &MAKERS[i];
     }
   }
   return NULL;
+}
+
+int daw_khs_buildable(const char *type) { return maker(type) != NULL; }
+
+DAW_DEVICE *daw_khs_build(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                          const CTUI_JSON *model) {
+  const MAKER *mk = maker(daw_khs_str(model, "$type", ""));
+  DAW_DEVICE *d = mk ? mk->make(b, ch, model) : NULL;
+  if (d && !daw_khs_enabled(model)) {
+    d->bypass = 1;
+  }
+  return d;
 }

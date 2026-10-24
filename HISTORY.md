@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 66 (2026-10-24) [ctui-wm 273]: v2, the Kilohearts reader; v3a
+## Session 66 (2026-10-24) [ctui-wm 273]: v2, the Kilohearts reader; v3a, v3b
 
 ctui-wm's `notes/vst-replace.md` step 1, v2: Kilohearts' plugin states
 read, the ground v3 (their modules as our devices) and v4 (Multipass,
@@ -59,6 +59,40 @@ Snap Heap) build on.
   that's off stays bypassed in a slot, a Limiter ours, automation on a
   made one reported, no lane laid), the khs fuzzer building what it reads
   (3 minutes), the FL corpus under ASan, `make check`.
+- **v3b, built** (two power cuts on the way; the trees remade clean
+  each time): the convolver's **feedback** -- the user's call: baked
+  into the response, not a live loop. c-µdsp's `udsp_irfb` (fc8d120):
+  H / (1 - g e^(-iwd) H) over one real transform twice the frames kept,
+  the delay's rotation from the FFT's own twiddle table. The loop runs
+  through the response and the predelay it's built with, its gain the
+  knob over the loudest |H| (stable below 100 %; 100 % held at 0.999), to
+  -90 dB or 30 s; `size()` counts it. A true stereo response is fed back
+  a channel at a time. And a **fade out** (the last share down to 0, a
+  line). Then Kilohearts' Convolver onto it (`khs_build.c`): the impulse
+  by its factory path from the user's Kilohearts folder
+  (Impulses/User/Kilohearts; DAW_FLP_FILES' new `impulse` hook) or the
+  sample its state's zip carries (`daw_khs_member`, kept beside); trims
+  as start / end, size as stretch, fades as shares of the slice heard,
+  pre-delay, reverse, feedback, mix; tone reported; an impulse not there
+  a placeholder naming it (`daw_khs_buildable`: "a placeholder", not
+  "none of ours").
+- **Found**: the trims and fades are positions / shares (untouched ones
+  are trim_end 1, fades 0); the common Metallic setups a 4-40 ms slice
+  with feedback 0.64-0.89 -- with it, 9 ms of click becomes ~3/4 s of
+  ringing at a pitch (a scratch render). The screens' convolver case had
+  been picking the Disperser since v1 added a row to the picker (fixed:
+  five up).
+- **Measured**: the FL 24+ corpus' Kilohearts Convolvers 187 of 193 ours,
+  the 6 left Grains/Percussion/Cowbell.flac (not an impulse; named);
+  tone the only thing left out (186).
+- **Checked**: c-µdsp's irfb_test (the loop simulated in time: 6e-8),
+  `make check` there; convolver_test 44 (a comb from one tap at +-90 %,
+  its frames, size, the cap; fade out's line), khs_test 62 (the factory
+  path asked, every value, fades as shares, a missing file, `..` refused,
+  no hooks, its own sample kept then read), flp_test 172 (through FL's
+  hook); the khs fuzzer through the Convolver's paths (3 min); the FL
+  corpus under ASan; `make check`; the screens (only the convolver case,
+  which shows the Convolver again).
 
 ## Session 65 (2026-10-24) [ctui-wm 272]: v1, the Utility
 

@@ -267,7 +267,10 @@ static const CTUI_HARNESS_STEP rackmod_steps[] = {
  * written at start), Halls' Large Hall loaded onto it */
 static const CTUI_HARNESS_STEP convolver_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"),
-    K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP), D, K(CTUI_HK_ENTER), D,
+    /* the picker's fifth from the bottom (rack, Utility, multiband,
+     * Disperser above it) */
+    K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP), D,
+    K(CTUI_HK_ENTER), D,
     /* the picture: the browser there; Factory, Halls, Large Hall */
     CLICK(0, 23, 26), D, K(CTUI_HK_ENTER),
     K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,

@@ -32,7 +32,7 @@
  * Parametric EQ 2, Limiter, Reeverb 2, Delay 2, Compressor, Soft
  * Clipper, Balance, Stereo Enhancer made ours, their automation by FL's
  * index onto ours; the rest of FL's own placeholders. Kilohearts'
- * Disperser, Limiter and Distortion as ours (khs_build.c).
+ * Disperser, Limiter, Distortion and Convolver as ours (khs_build.c).
  *
  * What doesn't -- the master's automation, the mixer's EQ, muted
  * playlist items, the other arrangements, slides and per-note pan / fine
@@ -54,6 +54,12 @@ typedef struct {
    * (malloc'd), NULL if it couldn't be */
   char *(*state)(void *user, const char *name, const void *data, size_t len);
   void *user;
+  /* an impulse response read whole into p (a Kilohearts Convolver's): a
+   * path in Kilohearts' factory content ("Impulse Responses/...", factory
+   * 1: the user's copy under the Impulses folder's User/Kilohearts) or a
+   * file's (0: one state() kept); NULL with the reason in err */
+  DAW_SAMPLE *(*impulse)(void *user, DAW_PROJECT *p, const char *path,
+                         int factory, char *err, size_t errlen);
 } DAW_FLP_FILES;
 
 /* an .flp's bytes (n of them) as a new project at rate; what didn't come

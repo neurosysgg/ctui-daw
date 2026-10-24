@@ -13,10 +13,17 @@
  * round, stretch makes it longer or shorter (resampled by c-µdsp's
  * varispeed sinc from the file's rate to the project's at once: a bigger
  * room, lower -- Kilohearts' Stretch), pitch moves it up or down keeping
- * its length (c-µdsp's phase vocoder first), an attack fades it in and
- * decay shortens its tail (an exponential, 100 % none), and it's
- * normalised to one loudness whatever the file's (noise through it comes
- * out as loud as it went in).
+ * its length (c-µdsp's phase vocoder first), an attack fades it in,
+ * decay shortens its tail (an exponential, 100 % none), fade out takes
+ * the last part of it down to nothing (a line; Kilohearts'), feedback sends
+ * what comes out back in (Kilohearts' Convolver's: a short slice of a
+ * response rings as a resonator) -- baked into the response, c-µdsp's
+ * irfb: the loop through the response and the predelay it's built with,
+ * its gain the knob over the response's loudest frequency, so under 100 %
+ * it always rings out (to -90 dB, CONV_MAX_SECONDS at most); a true
+ * stereo response is fed back channel by channel -- and it's normalised
+ * to one loudness whatever the file's (noise through it comes out as
+ * loud as it went in).
  *
  * No latency (d12b): the response's first CONV_HEAD frames convolved
  * directly, the rest by c-µdsp's partitioned convolution in three stages
@@ -52,7 +59,9 @@ enum {
   CONV_END,
   CONV_ATTACK,
   CONV_DECAY,
+  CONV_FADE_OUT,
   CONV_REVERSE,
+  CONV_FEEDBACK,
   CONV_WIDTH,
   CONV_LOW_CUT,
   CONV_HIGH_CUT,

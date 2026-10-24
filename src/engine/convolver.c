@@ -8,6 +8,7 @@
 #include "fx/conv.h"
 #include "fx/eq.h"
 #include "fx/line.h"
+#include "offline/irfb.h"
 #include "offline/sinc.h"
 #include "offline/stretch.h"
 #include "synth/pitch.h"
@@ -47,7 +48,9 @@ static const DAW_PARAM_INFO INFO[CONV_PARAMS] = {
     {4, "end", "%", 0, 100, 100, LIN, NULL, R, G_IMPULSE, NULL},
     {5, "attack", "ms", 0, 1000, 0, LIN, NULL, R, G_IMPULSE, NULL},
     {6, "decay", "%", 1, 100, 100, LIN, NULL, R, G_IMPULSE, NULL},
+    {15, "fade out", "%", 0, 100, 0, LIN, NULL, R, G_IMPULSE, "fade"},
     {7, "reverse", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, R, G_IMPULSE, "rev"},
+    {14, "feedback", "%", -100, 100, 0, LIN, NULL, R, G_IMPULSE, "fb"},
     {8, "width", "%", 0, 200, 100, LIN, NULL, A, G_OUT, NULL},
     {9, "low cut", "Hz", 20, 2000, 20, LOG, NULL, A, G_OUT, "lo cut"},
     {10, "high cut", "Hz", 1000, 20000, 20000, LOG, NULL, A, G_OUT, "hi cut"},
@@ -119,8 +122,21 @@ static void span(const DAW_SAMPLE *s, const float *p, uint64_t *a,
   }
 }
 
+/* the feedback's loop gain at the response's peak (p's; a hair under 1,
+ * so it always rings out) and the frames round the loop besides the
+ * response (the predelay) */
+static float fb_gain(const float *p) {
+  const float g = p[CONV_FEEDBACK] * 0.01f;
+  return g > 0.999f ? 0.999f : g < -0.999f ? -0.999f : g;
+}
+
+static size_t fb_delay(const float *p, uint32_t rate) {
+  return (size_t)(p[CONV_PREDELAY] * 0.001 * rate + 0.5);
+}
+
 /* the frames a response can be at most at rate: the file's span,
- * stretched (by p's stretch, without p the largest), capped */
+ * stretched (by p's stretch, without p the largest), fed back (by p's
+ * feedback through p's predelay, without p to the cap), capped */
 static size_t frames_max(const DAW_SAMPLE *s, uint32_t rate, const float *p) {
   if (!s || !s->frame_count || !s->rate || !s->channels ||
       s->channels > MAX_CHANNELS) {
@@ -132,7 +148,13 @@ static size_t frames_max(const DAW_SAMPLE *s, uint32_t rate, const float *p) {
   double n = (double)(b - a) * rate / s->rate * st / 100.0;
   const double cap = (double)rate * CONV_MAX_SECONDS;
   /* a pitch's stretch rounds its frames: a few more read */
-  return (size_t)(n < cap ? n : cap) + 16;
+  const size_t len = (size_t)(n < cap ? n : cap) + 16;
+  if (p && p[CONV_FEEDBACK] == 0.0f) {
+    return len;
+  }
+  return p ? udsp_irfb_frames(len, fb_delay(p, rate), fb_gain(p),
+                              (size_t)cap + 16)
+           : (size_t)cap + 16;
 }
 
 /* a stage's share of a response of frames frames: its partitions */
@@ -320,13 +342,56 @@ static void shape(CONV *c, uint32_t n) {
   const double per =
       d < 1.0 ? -(60.0 / 6.020599913279624) / n * (1.0 / d - 1.0) : 0.0;
   const double att = c->p[CONV_ATTACK] * 0.001 * c->rate;
-  for (uint32_t i = 0; (per != 0.0 || att >= 1.0) && i < n; i++) {
+  /* fade out: the last share of it down to 0 at its end, a line */
+  const double fo = c->p[CONV_FADE_OUT] * 0.01 * n, fo_at = n - fo;
+  for (uint32_t i = 0; (per != 0.0 || att >= 1.0 || fo >= 1.0) && i < n; i++) {
     double g = per != 0.0 ? udsp_exp2(per * i) : 1.0;
     g *= i < att ? i / att : 1.0;
+    g *= fo >= 1.0 && i >= fo_at ? (n - i) / fo : 1.0;
     for (uint32_t k = 0; k < ch; k++) {
       c->resp[i * ch + k] *= (float)g;
     }
   }
+}
+
+/* the response (n frames) fed back through itself and the predelay
+ * (c-µdsp's irfb, each channel alone), its loop gain the knob over the
+ * loudest |H| of them; its frames now (n where there's none, or no
+ * memory for the transform) */
+static uint32_t feed_back(CONV *c, uint32_t n) {
+  const float r = fb_gain(c->p);
+  if (r == 0.0f) {
+    return n;
+  }
+  const size_t d = fb_delay(c->p, c->rate);
+  size_t m = udsp_irfb_frames(n, d, r, c->frames_max);
+  const size_t fft = udsp_irfb_size(m);
+  /* the UI side's (prepare): the transform's buffers for the while */
+  float *table = malloc(UDSP_FFT_TABLE_FLOATS(fft) * sizeof(float));
+  float *scratch =
+      table ? malloc(UDSP_IRFB_SCRATCH(fft) * sizeof(float)) : NULL;
+  if (!scratch) {
+    free(table);
+    return n;
+  }
+  udsp_fft_table(table, fft);
+  const uint32_t ch = c->channels;
+  float peak = 0.0f;
+  for (uint32_t k = 0; k < c->layout; k++) {
+    const float pk = udsp_irfb_peak(c->resp + k, n, ch, fft, table, scratch);
+    peak = pk > peak ? pk : peak;
+  }
+  if (peak > 0.0f) {
+    for (uint32_t k = 0; k < c->layout; k++) {
+      udsp_irfb(c->resp + k, n, ch, r / peak, d, c->resp + k, m, ch, fft, table,
+                scratch);
+    }
+  } else {
+    m = n;
+  }
+  free(table);
+  free(scratch);
+  return (uint32_t)m;
 }
 
 /* the responses' channels: which output each feeds (true stereo's
@@ -360,8 +425,9 @@ static void conv_prepare(void *st) {
   }
   c->routes = c->layout == 1 ? MONO : c->layout == 2 ? STEREO : TRUE_STEREO;
   c->n_routes = c->layout == 4 ? 4 : 2;
-  const uint32_t n = resample(c);
+  uint32_t n = resample(c);
   shape(c, n);
+  n = feed_back(c, n);
   normalise(c, n);
   c->frames = n;
   for (uint32_t k = 0; k < c->layout; k++) {

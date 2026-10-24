@@ -57,8 +57,15 @@ void daw_plan_free(DAW_PLAN *pl);
 void daw_plan_start(DAW_PLAN *pl);
 
 /* realtime: a note for track (the project's index), at the start of the
- * next process (the render cuts its blocks at notes) */
+ * next process */
 void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev);
+/* the same at offset frames into it (p5: a played part's notes at their
+ * frames inside one process, not a process ending at each); in order of
+ * offset, after any at the same one. At most DAW_PLAN_NOTES_AT a process
+ * (each instance's queue holds a few more: a MIDI effect's) */
+#define DAW_PLAN_NOTES_AT 64
+void daw_plan_note_at(DAW_PLAN *pl, size_t track, uint32_t offset,
+                      const DAW_NOTE_EVENT *ev);
 
 /* realtime: a MIDI controller (device.h's numbering) for track's
  * instruments, as the parameter change each one maps it to (midi_param),

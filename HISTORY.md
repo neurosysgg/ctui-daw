@@ -4,6 +4,47 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 58 (2026-10-24) [ctui-wm 267]: p5, fewer splits
+
+ctui-wm's `notes/daw-threads.md` p5. The render and the engine cut a
+block at every note of the score -- a process each side of it, on the
+pool a fork and a join; the devices take notes at offsets already
+(daw_process_split, the MIDI effects' walks, the bridge), the
+modulators and automation run on grids of their own.
+
+- **plan.h**: `daw_plan_note_at` (a note at an offset of the next
+  process; `deliver` had the offset), `DAW_PLAN_NOTES_AT` 64 a process
+  (each instance's queue holds 128: room for a MIDI effect's).
+- **score.h**: `daw_score_take` -- what a process of up to N frames takes
+  from the score, cut short past `most` (never between two notes on the
+  same frame). render.c and engine.c deliver those at their offsets;
+  `segment()` no longer stops at the next note (the loop's end, the
+  metronome, the count-in and live MIDI in still cut).
+- **arp.c, a bug found by it**: after a key (an off, a change) at offset
+  x, the next step was looked for from the last step on, not from x --
+  a key just after a step of the map, in a block that began before it,
+  played that step (at the block's start, before the key). Score keys
+  came at offset 0 until now, so only an automated rate change could
+  show it. Now `t` is at least x.
+- **genproj --humanize TICKS**: each note's start moved up to TICKS
+  either way (its own numbers: the default songs the same bytes), a
+  played part's frames. genproj's own songs gain little: their notes
+  share a few frames (1892 -> 1796 processes for 1794 blocks at 256).
+- Measured, `--humanize 20`, the same hashes as HEAD at 64 and 256 on 1
+  and 8 threads (each project loaded in the same order: the modulators'
+  seed, PLAN.md). Offline at 256, 8 threads: p50 ~143 -> ~132 us, p99
+  425-440 -> 369-385; one thread ~5 % less. Live (pw-private, house, 10
+  s), 8 threads: 256 frames p50 185 -> 167, p99 626 -> 573, 30.8 ->
+  26.4 % of a core; 64 frames 69 -> 61, 310 -> 286, 44.8 -> 38.4 %; one
+  thread the same (no fork to save). No xruns.
+- Tests (midifx_test): a key at 6014 in a block from 5120 starts the
+  arp at the key (fails without the fix); every MIDI effect at 70
+  made-up settings and keys off the grid, blocks of 256 and 97 the same
+  notes as blocks of one; the render and the engine: 280 events at
+  their frames, a process a block (none cut at a note), 100 notes a
+  tick apart cut past 64 in blocks of 1024, the engine guarded. Suites
+  on v3, SAN, TSAN, SSE2, clang; boundary; test-pw.
+
 ## Session 57 (2026-10-24) [ctui-wm 266]: p4, the plugins' round trips overlapped
 
 ctui-wm's `notes/daw-threads.md` p4. A bridged plugin's block was a

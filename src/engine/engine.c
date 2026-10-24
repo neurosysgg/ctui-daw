@@ -440,11 +440,17 @@ DAW_METER daw_engine_meter(DAW_ENGINE *e, size_t i) {
 
 /* --- the realtime side ------------------------------------------------ */
 
-static void note(SONG *s, uint32_t track, const DAW_NOTE_EVENT *ev) {
+/* at offset frames into the next process */
+static void note_at(SONG *s, uint32_t track, uint32_t offset,
+                    const DAW_NOTE_EVENT *ev) {
   uint64_t *h = &s->held[track][ev->pitch >> 6];
   const uint64_t bit = 1ull << (ev->pitch & 63);
   *h = ev->on ? *h | bit : *h & ~bit;
-  daw_plan_note(s->plan, track, ev);
+  daw_plan_note_at(s->plan, track, offset, ev);
+}
+
+static void note(SONG *s, uint32_t track, const DAW_NOTE_EVENT *ev) {
+  note_at(s, track, 0, ev);
 }
 
 /* every held note off: a stop, a jump */
@@ -842,10 +848,6 @@ static int64_t segment(const DAW_ENGINE *e, int64_t left) {
   if (!e->playing || !s) {
     return seg;
   }
-  if (e->next < s->score->n_events) {
-    int64_t d = s->score->events[e->next].frame - e->pos;
-    seg = d < seg ? d : seg;
-  }
   if (e->looping && e->pos < e->loop_frame[1]) {
     int64_t d = e->loop_frame[1] - e->pos;
     seg = d < seg ? d : seg;
@@ -1060,10 +1062,6 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
     }
     if (rolling && s) {
       const DAW_SCORE *sc = s->score;
-      while (e->next < sc->n_events && sc->events[e->next].frame <= e->pos) {
-        const DAW_EVENT *ev = &sc->events[e->next++];
-        note(s, ev->track, &ev->ev);
-      }
       /* a beat's click sounds with the music: the latency after it
        * (d9b) */
       if (e->metronome && e->pos >= e->next_click + e->latency) {
@@ -1078,10 +1076,24 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
             daw_tempo_map_frame(m, daw_tempo_map_beat(m, after, &bar));
       }
     }
-    uint32_t seg = (uint32_t)segment(e, frames - done);
-    if (e->next_live < e->n_live && e->live[e->next_live].offset - done < seg) {
-      seg = e->live[e->next_live].offset - done;
+    int64_t span = segment(e, frames - done);
+    if (e->next_live < e->n_live &&
+        e->live[e->next_live].offset - done < span) {
+      span = e->live[e->next_live].offset - done;
     }
+    if (rolling && s) {
+      /* the notes inside it at their frames (p5) */
+      const DAW_SCORE *sc = s->score;
+      const size_t to =
+          daw_score_take(sc, e->next, e->pos, &span, DAW_PLAN_NOTES_AT);
+      for (; e->next < to; e->next++) {
+        const DAW_EVENT *ev = &sc->events[e->next];
+        note_at(s, ev->track,
+                ev->frame > e->pos ? (uint32_t)(ev->frame - e->pos) : 0,
+                &ev->ev);
+      }
+    }
+    const uint32_t seg = (uint32_t)span;
     float *o = out + (size_t)done * 2;
     const float *in[DAW_ENGINE_INPUTS];
     for (int k = 0; k < DAW_ENGINE_INPUTS; k++) {

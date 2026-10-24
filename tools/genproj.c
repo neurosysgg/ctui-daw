@@ -8,9 +8,12 @@
  * project is the same bytes on every run.
  *
  *   genproj OUTDIR [dubstep|house|dnb ...] [--bars N] [--seed S]
+ *           [--humanize TICKS]
  *
  * writes OUTDIR/GENRE/ (project.json, samples/: the one shots, loops and
- * the impulse response it synthesises first). */
+ * the impulse response it synthesises first). --humanize moves each
+ * note's start up to TICKS either way, as a played part has them (drawn
+ * apart from the song's own numbers: the same song otherwise). */
 
 #define _DEFAULT_SOURCE /* M_PI */
 #include <errno.h>
@@ -124,9 +127,17 @@ static DAW_CLIP *bar_clip(DAW_TRACK *t, int bar, int bars) {
   return must(daw_clip_add(t, (int64_t)bar * BAR, (int64_t)bars * BAR), "clip");
 }
 
+static int humanize;      /* --humanize's ticks; 0 on the grid */
+static uint64_t hrng = 1; /* its own numbers */
+
 static void note(DAW_CLIP *c, int64_t at, int64_t len, int pitch, float vel) {
   if (pitch < 0 || pitch > 127 || at >= c->length) {
     return;
+  }
+  if (humanize) {
+    hrng = hrng * 6364136223846793005ull + 1442695040888963407ull;
+    at += (int64_t)(hrng >> 33) % (2 * humanize + 1) - humanize;
+    at = at < 0 ? 0 : at >= c->length ? c->length - 1 : at;
   }
   if (at + len > c->length) {
     len = c->length - at;
@@ -1192,9 +1203,9 @@ static void build(GEN *s) {
 }
 
 static void usage(void) {
-  fprintf(
-      stderr,
-      "usage: genproj OUTDIR [dubstep|house|dnb ...] [--bars N] [--seed S]\n");
+  fprintf(stderr,
+          "usage: genproj OUTDIR [dubstep|house|dnb ...] [--bars N] [--seed S] "
+          "[--humanize TICKS]\n");
   exit(2);
 }
 
@@ -1211,6 +1222,9 @@ int main(int argc, char **argv) {
       bars = atoi(argv[++i]);
     } else if (!strcmp(argv[i], "--seed") && i + 1 < argc) {
       seed = strtoull(argv[++i], NULL, 10);
+    } else if (!strcmp(argv[i], "--humanize") && i + 1 < argc) {
+      humanize = atoi(argv[++i]);
+      humanize = humanize < 0 ? 0 : humanize;
     } else if (argv[i][0] != '-' && n_pick < 8) {
       pick[n_pick++] = argv[i];
     } else {

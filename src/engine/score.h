@@ -38,4 +38,12 @@ void daw_score_free(DAW_SCORE *s);
 /* the first event at or after frame (n_events: none) */
 size_t daw_score_find(const DAW_SCORE *s, int64_t frame);
 
+/* what a process of up to *frames frames from frame `from` takes, from
+ * events[next] on (p5: its notes at their offsets inside it): the index
+ * past them; *frames cut short where more than `most` would be taken --
+ * never between two on the same frame. Any before `from` are at its
+ * start. */
+size_t daw_score_take(const DAW_SCORE *s, size_t next, int64_t from,
+                      int64_t *frames, size_t most);
+
 #endif

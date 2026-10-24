@@ -112,3 +112,16 @@ size_t daw_score_find(const DAW_SCORE *s, int64_t frame) {
   }
   return lo;
 }
+
+size_t daw_score_take(const DAW_SCORE *s, size_t next, int64_t from,
+                      int64_t *frames, size_t most) {
+  const size_t first = next;
+  for (; next < s->n_events && s->events[next].frame < from + *frames; next++) {
+    const int64_t at = s->events[next].frame;
+    if (next - first >= most && at > from && at != s->events[next - 1].frame) {
+      *frames = at - from;
+      break;
+    }
+  }
+  return next;
+}

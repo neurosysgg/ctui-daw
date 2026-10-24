@@ -579,6 +579,9 @@ static void arp_process(void *st, const DAW_PROCESS *p) {
     if (x >= p->frames) {
       break;
     }
+    if (x_off == x || x_par == x || x_in == x) {
+      t = x > t ? x : t; /* a step after it, never before */
+    }
     if (x_off == x) {
       arp_offs(a, x, p->notes_out);
     } else if (x_par == x) {

@@ -3386,6 +3386,11 @@ void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev) {
   deliver(pl, track, 0, 0, ev);
 }
 
+void daw_plan_note_at(DAW_PLAN *pl, size_t track, uint32_t offset,
+                      const DAW_NOTE_EVENT *ev) {
+  deliver(pl, track, 0, offset, ev);
+}
+
 /* the MIDI effects (d11), in order: each one's notes in, what it gives
  * handed on at its offsets to what hears it -- before any audio, so the
  * instruments have them this process */

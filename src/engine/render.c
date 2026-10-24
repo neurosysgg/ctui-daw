@@ -75,19 +75,19 @@ size_t daw_render_next_stems(DAW_RENDER *r, float *out, float *const *stems,
   while (done < max && r->pos < r->end) {
     /* the frame going in: the output's plus the latency */
     const int64_t in = r->pos + r->lat;
-    while (r->next < s->n_events && s->events[r->next].frame <= in) {
-      const DAW_EVENT *e = &s->events[r->next++];
-      daw_plan_note(r->plan, e->track, &e->ev);
-    }
     int64_t seg = r->end - r->pos;
-    if (r->next < s->n_events && s->events[r->next].frame - in < seg) {
-      seg = s->events[r->next].frame - in;
-    }
     if ((int64_t)(max - done) < seg) {
       seg = (int64_t)(max - done);
     }
     if (seg > DAW_MAX_BLOCK) {
       seg = DAW_MAX_BLOCK;
+    }
+    /* the notes inside it at their frames (p5) */
+    const size_t to = daw_score_take(s, r->next, in, &seg, DAW_PLAN_NOTES_AT);
+    for (; r->next < to; r->next++) {
+      const DAW_EVENT *e = &s->events[r->next];
+      daw_plan_note_at(r->plan, e->track,
+                       e->frame > in ? (uint32_t)(e->frame - in) : 0, &e->ev);
     }
     DAW_TRANSPORT tr;
     daw_transport_at(&tr, &s->tempo, r->rate, in, 1);

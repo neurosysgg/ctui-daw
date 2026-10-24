@@ -97,8 +97,15 @@ its hint at load (`io/livehint.h`, `~/.cache/ctui-daw/live/`). p4 built
 (session 57): a task waiting on a plugin's helper parks, its thread
 taking other work (device.h's `start` / `ready` / `finish`), one thread
 too; idle threads sleep on the plan's bell instead of spinning (live on
-8 threads a song with plugins was killed by RLIMIT_RTTIME before). Next:
-p5 (fewer splits), then u1 (the UI thread's stalls) -- the user's order.
+8 threads a song with plugins was killed by RLIMIT_RTTIME before). p5
+built (session 58): a part's notes at their frames inside one process
+(`daw_plan_note_at`, score.h's `daw_score_take`, at most 64 a process),
+the render and the engine no longer cutting a block at each -- the same
+bits; the Arpeggiator's step search after a key inside a block fixed on
+the way. Next: u1 (the UI thread's stalls).
+
+Open from p5: live MIDI in (the driver's events) still cuts the cycle
+at each; the metronome's clicks and the loop's end do too (rare).
 
 Open from p4: the helpers aren't realtime (rtkit's defaults allow 15
 processes / 25 threads a user); a thread waits for its parked tasks

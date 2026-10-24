@@ -582,6 +582,99 @@ static void test_velocity(void) {
   free(st);
 }
 
+/* --- notes inside a block (p5) ------------------------------------------- */
+
+static void test_arp_key_inside(void) {
+  /* a key just after a step of the map, in a block that began before
+   * that step: the pattern starts at the key, not at the step it missed */
+  const DAW_DEVICE_TYPE *t = &daw_arp_type;
+  const EV in[] = {ON(6014, 60, 0.8f), OFF(20000, 60)};
+  EV a[64], b[64];
+  void *st = make(t);
+  const size_t na = drive(t, st, in, 2, 24000, 1024, 1, a, 64);
+  free(st);
+  st = make(t);
+  const size_t nb = drive(t, st, in, 2, 24000, 1, 1, b, 64);
+  free(st);
+  if (!same(a, na, b, nb)) {
+    show("1024", a, na);
+    show("1", b, nb);
+  }
+  DAW_TEST_ASSERT(same(a, na, b, nb) && na > 0 && a[0].frame == 6014,
+                  "a key at 6014 in a block from 5120 (a 16th at 6000): its "
+                  "first step at the key, blocks of 1024 as of 1");
+}
+
+/* a draw in [0, n) */
+static int draw(uint64_t *rng, int n) {
+  *rng = *rng * 6364136223846793005ull + 1442695040888963407ull;
+  return (int)((*rng >> 33) % (uint64_t)n);
+}
+
+/* every MIDI effect, at made-up settings, given a few keys off the grid:
+ * the same notes out in blocks of 256 or 97 as in blocks of one frame,
+ * where every key comes at a block's start */
+static void test_any_offsets(void) {
+  static const DAW_DEVICE_TYPE *const TYPES[] = {
+      &daw_arp_type,     &daw_chord_type,  &daw_note_length_type,
+      &daw_pitch_type,   &daw_random_type, &daw_scale_fx_type,
+      &daw_velocity_type};
+  const size_t n_types = sizeof TYPES / sizeof *TYPES;
+  uint64_t rng = 7;
+  int bad = -1;
+  for (int trial = 0; trial < 70 * (int)n_types && bad < 0; trial++) {
+    const DAW_DEVICE_TYPE *t = TYPES[(size_t)trial % n_types];
+    EV in[8];
+    size_t ni = 0;
+    for (int k = 1 + draw(&rng, 4); k > 0; k--) {
+      const int64_t beat = draw(&rng, 4) * 3000;
+      const int64_t on = beat + draw(&rng, 61);
+      const uint8_t pitch = (uint8_t)(48 + draw(&rng, 24));
+      in[ni++] = (EV)ON(on, pitch, 0.8f);
+      in[ni++] = (EV)OFF(on + 2000 + draw(&rng, 9000), pitch);
+    }
+    for (size_t i = 1; i < ni; i++) { /* by frame */
+      for (size_t j = i; j > 0 && in[j - 1].frame > in[j].frame; j--) {
+        const EV x = in[j];
+        in[j] = in[j - 1];
+        in[j - 1] = x;
+      }
+    }
+    float v[64];
+    for (uint32_t i = 0; i < t->n_params && i < 64; i++) {
+      const DAW_PARAM_INFO *pi = &t->params[i];
+      v[i] =
+          daw_param_clamp(pi, pi->min + (pi->max - pi->min) *
+                                            (float)draw(&rng, 1001) / 1000.0f);
+    }
+    static EV want[1024], got[1024];
+    size_t n_want = 0;
+    for (int b = 0; b < 3; b++) {
+      void *st = make(t);
+      for (uint32_t i = 0; i < t->n_params && i < 64; i++) {
+        t->set_param(st, i, v[i]);
+      }
+      static const uint32_t BLOCKS[] = {1, 256, 97};
+      const size_t n =
+          drive(t, st, in, ni, 24000, BLOCKS[b], 1, b ? got : want, 1024);
+      free(st);
+      if (b == 0) {
+        n_want = n;
+      } else if (!same(want, n_want, got, n)) {
+        bad = trial;
+        printf("  %s, blocks of %u:\n", t->id, BLOCKS[b]);
+        show("1", want, n_want);
+        show("now", got, n);
+      }
+    }
+  }
+  DAW_TEST_ASSERT(bad < 0,
+                  "every MIDI effect (70 made-up settings and keys each): "
+                  "blocks of 256 and 97 the same notes as blocks of 1 "
+                  "(trial %d)",
+                  bad);
+}
+
 /* --- in the plan ---------------------------------------------------------- */
 
 /* an instrument logging what it gets, at the timeline's frame */
@@ -601,8 +694,11 @@ static void log_set(void *st, uint32_t i, float v) {
   (void)st, (void)i, (void)v;
 }
 
+static size_t n_procs; /* its process() calls */
+
 static void log_process(void *st, const DAW_PROCESS *p) {
   (void)st;
+  n_procs++;
   for (uint32_t i = 0; i < p->n_notes && n_logged < 4096; i++) {
     logged[n_logged++] =
         (EV){p->transport->frame + p->notes[i].offset, p->notes[i].ev};
@@ -691,6 +787,70 @@ static void test_plan_arp(void) {
                   "events");
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "the MIDI stage never allocated or locked");
+  daw_project_free(p);
+}
+
+/* p5: a part's notes at their frames inside one process, not a process
+ * ending at each -- the render's and the engine's; past 64 of them in
+ * one, a cut where the next frame starts */
+static void test_plan_inside(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 4 * DAW_PPQN;
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  log_device(&t->chain);
+  DAW_CLIP *c = daw_clip_add(t, 0, 4 * DAW_PPQN);
+  /* a played part: 40 notes off the grid (a tick is 12.5 frames) */
+  for (int k = 0; k < 40; k++) {
+    daw_clip_note(c, 3 + k * 37 + (k % 3), 20, (uint8_t)(48 + k % 24), 0.8f);
+  }
+  /* then 100 at a tick each: more than 64 in a block of 1024 */
+  for (int k = 0; k < 100; k++) {
+    daw_clip_note(c, 2 * DAW_PPQN + k, 1, (uint8_t)(40 + k % 60), 0.8f);
+  }
+  static EV want[4096], got[4096];
+  /* blocks of 1 frame: every note at a process's start */
+  const size_t n_want = render_log(p, 1, want);
+  n_procs = 0;
+  const size_t n = render_log(p, 256, got);
+  const size_t total = (size_t)(4 * 24000);
+  DAW_TEST_ASSERT(same(want, n_want, got, n) && n == 280,
+                  "rendered in blocks of 256: each note at its frame (%zu of "
+                  "280)",
+                  n);
+  DAW_TEST_ASSERT(n_procs == total / 256,
+                  "a process a block, none cut at a note (%zu for %zu)",
+                  n_procs, total / 256);
+  n_procs = 0;
+  const size_t n_big = render_log(p, DAW_MAX_BLOCK, got);
+  const size_t blocks = (total + DAW_MAX_BLOCK - 1) / DAW_MAX_BLOCK;
+  DAW_TEST_ASSERT(same(want, n_want, got, n_big) && n_procs > blocks &&
+                      n_procs <= blocks + 4,
+                  "blocks of %d: the same notes, the 100 a tick apart cut "
+                  "once or so past 64 (%zu processes)",
+                  DAW_MAX_BLOCK, n_procs);
+  /* the engine, its realtime side guarded */
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  n_logged = 0;
+  int ok = daw_engine_install(e, p, err, sizeof err);
+  daw_engine_play(e);
+  float buf[200 * 2];
+  const int before = atomic_load(&daw_rt_violations);
+  n_procs = 0;
+  for (int64_t f = 0; ok && f < (int64_t)total; f += 200) {
+    daw_rt_guarded = 1;
+    daw_engine_process(e, buf, 200);
+    daw_rt_guarded = 0;
+  }
+  const size_t engine_procs = n_procs;
+  daw_engine_free(e);
+  DAW_TEST_ASSERT(ok && same(want, n_want, logged, n_logged),
+                  "played by the engine, 200 frames a cycle: the same "
+                  "frames");
+  DAW_TEST_ASSERT(engine_procs == total / 200,
+                  "a process a cycle (%zu for %zu)", engine_procs, total / 200);
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "nothing allocated or locked");
   daw_project_free(p);
 }
 
@@ -880,7 +1040,10 @@ int main(void) {
   test_random();
   test_scale();
   test_velocity();
+  test_arp_key_inside();
+  test_any_offsets();
   test_plan_arp();
+  test_plan_inside();
   test_plan_rack();
   test_plan_gone();
   test_midi_rack();

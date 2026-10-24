@@ -86,6 +86,10 @@ static void test_memory(void) {
                       c->fade_in == RATE * DAW_CLIP_FADE_MS / 1000 &&
                       c->fade_out == c->fade_in,
                   "a new audio clip: 0 dB, %d ms fades", DAW_CLIP_FADE_MS);
+  if (!c) {
+    daw_project_free(p);
+    return;
+  }
   c->gain = -6.0206f;
   c->fade_in = 100;
   c->fade_out = 200;
@@ -568,6 +572,9 @@ int main(void) {
    * so a frame out of place shows */
   fx_wav(path, RATE, 3 * RATE, 220.0, 0.5, -1);
   FILE *f = fopen(path, "r+b");
+  if (!f) {
+    return 1;
+  }
   fseek(f, 44, SEEK_SET);
   for (int i = 0; i < 3 * RATE; i++) {
     double t = (double)i / RATE;

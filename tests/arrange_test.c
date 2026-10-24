@@ -55,10 +55,12 @@ static void check(CHECK *c, const char *what) {
   int changed = after && c->before && strcmp(after, c->before);
   const char *label = daw_history_undo(c->h);
   char *undone = text_of(c->p);
-  int ok_undo = label && undone && !strcmp(undone, c->before) && builds(c->p);
+  int ok_undo = label && undone && c->before && !strcmp(undone, c->before) &&
+                builds(c->p);
   const char *again = daw_history_redo(c->h);
   char *redone = text_of(c->p);
-  int ok_redo = again && redone && !strcmp(redone, after) && builds(c->p);
+  int ok_redo =
+      again && redone && after && !strcmp(redone, after) && builds(c->p);
   DAW_TEST_ASSERT(changed && ok_undo && ok_redo,
                   "%s: undone as it was, redone as it became", what);
   free(after);
@@ -736,7 +738,10 @@ static void test_audio_clips(void) {
   daw_edit_begin(c.h, "Split", 0);
   tail = daw_arr_split(c.h, c.p, au, w, BAR + BEAT + 7);
   daw_edit_end(c.h);
-  w->fade_out = tail->fade_in = 0;
+  w->fade_out = 0;
+  if (tail) {
+    tail->fade_in = 0;
+  }
   float *after = render_all(c.p, &n1);
   DAW_TEST_ASSERT(before && after && n0 == n1 &&
                       !memcmp(before, after, n0 * 2 * sizeof(float)),
@@ -829,7 +834,10 @@ static void test_audio_clips(void) {
                   "a warped clip split a beat in: its tail from two beats of "
                   "the sample on, warped alike (%lld)",
                   tail ? (long long)tail->offset : -1);
-  w->fade_out = tail->fade_in = 0;
+  w->fade_out = 0;
+  if (tail) {
+    tail->fade_in = 0;
+  }
   float *wa = render_all(c.p, &n1);
   DAW_TEST_ASSERT(wb && wa && n0 == n1 &&
                       !memcmp(wb, wa, n0 * 2 * sizeof(float)),

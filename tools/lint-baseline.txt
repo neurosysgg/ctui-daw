@@ -1,0 +1,121 @@
+# `make lint`'s triaged findings (tools/lint.py): one line per occurrence,
+# keyed without line numbers. Each group's comment says why it stays --
+# a false positive (and why), or a deliberate choice. New findings get
+# fixed, or land here with a reason, never silently via --update alone.
+# First triaged in session 59 (lint's port from ctui-mus / ctui-wm).
+# a contract the callers keep: they pass a non-NULL object (the realtime
+# side's plan, a track, an opened driver); the NULL path is an earlier
+# allocation the caller already checked
+src/engine/automation.c: Null pointer dereference: t [cppcheck:ctunullpointer]
+src/engine/plan_process.c: Null pointer dereference: pl [cppcheck:ctunullpointer]
+src/io/driver.c: Null pointer dereference: d [cppcheck:ctunullpointer]
+src/io/driver.c: Null pointer dereference: d [cppcheck:ctunullpointer]
+
+# the shared memory's audio area: floats at a 64-byte aligned offset past
+# the header, cast from its bytes
+src/engine/bridge.c: Casting between char * and float * which have an incompatible binary data representation. [cppcheck:invalidPointerCast]
+
+# n > 0 implies the array: a count and its allocation set together (a
+# bridge's outputs, the Warps of a clip counted first, a kit's pads, the
+# deps' readers set after rd grows, a plan's modulation targets written
+# before n_modts grows, realloc never to 0 in audio.c)
+src/engine/bridge.c: Dereference of null pointer [core.NullDereference]
+src/engine/bridge.c: Either the condition 'p->outputs' is redundant or there is possible null pointer dereference: p->outputs. [cppcheck:nullPointerRedundantCheck]
+src/engine/plan_control.c: 1st function call argument is an uninitialized value [core.CallAndMessage]
+src/engine/plan_control.c: Assigned value is uninitialized [core.uninitialized.Assign]
+src/engine/plan_deps.c: Dereference of null pointer [core.NullDereference]
+src/engine/plan_deps.c: Dereference of null pointer [core.NullDereference]
+src/import/dawproject_clips.c: Array access (from variable 'w') results in a null pointer dereference [core.NullDereference]
+src/import/folder.c: Null pointer passed to 1st parameter expecting 'nonnull' [core.NonNullParamChecker]
+src/io/audio.c: Attempt to release already released memory [unix.Malloc]
+
+# &s->field read as s == NULL: a smoothed parameter's slot is NULL only
+# for an id that isn't one, checked first
+src/engine/devices.c: Access to field 'mode' results in a dereference of a null pointer (loaded from variable 's') [core.NullDereference]
+src/engine/devices.c: Access to field 'rate' results in a dereference of a null pointer (loaded from variable 'd') [core.NullDereference]
+
+# a gain2 is only ever set on an op that has a gain; a plan that failed
+# to allocate one is thrown away, never run
+src/engine/plan_process.c: Access to field 'moving' results in a dereference of a null pointer (loaded from variable 'g') [core.NullDereference]
+
+# the spring IR's echo times add up in a double on purpose: an integer
+# counter (k * gap) would move the IR's bits; the loop ends on the gain
+src/engine/irgen.c: loop induction expression should not have floating-point type [bugprone-float-loop-counter,cert-flp30-c]
+
+# not a leak: stored in the context's or the view's arrays (dawproject's
+# ids and params, the browser's entries), freed through an embedded
+# first member (a VST3 device's &v->t, an import job's &m->job) or
+# owned by the loader
+src/import/dawproject_tracks.c: Memory leak: d [cppcheck:memleak]
+src/import/dawproject_tracks.c: Memory leak: d [cppcheck:memleak]
+src/io/vst3dev.c: Memory leak: v [cppcheck:memleak]
+src/io/vst3dev.c: Memory leak: v [cppcheck:memleak]
+src/ui/browser.c: Memory leak: d [cppcheck:memleak]
+src/ui/screen/screen_file.c: Memory leak: m [cppcheck:memleak]
+src/ui/screen/screen_file.c: Memory leak: m [cppcheck:memleak]
+
+# fread until it returns 0: a short read is followed by one more that
+# returns 0 and ends the loop (ferror checked after it where it matters)
+src/import/files.c: File position of the stream might be 'indeterminate' after a failed operation. Can cause undefined behavior [unix.Stream]
+src/import/files.c: Read function called when stream is in EOF state. Function has no effect [unix.Stream]
+src/import/utrk.c: File position of the stream might be 'indeterminate' after a failed operation. Can cause undefined behavior [unix.Stream]
+src/import/utrk.c: Read function called when stream is in EOF state. Function has no effect [unix.Stream]
+src/io/vst3scan.c: File position of the stream might be 'indeterminate' after a failed operation. Can cause undefined behavior [unix.Stream]
+src/io/vst3scan.c: Read function called when stream is in EOF state. Function has no effect [unix.Stream]
+
+# output arrays read only as far as the callee or the loop filled them
+src/import/folder.c: Uninitialized variable: layers [cppcheck:uninitvar]
+src/io/pw.c: Uninitialized variables: cp[p->patch[k].channel]->id.id, cp[p->patch[k].channel]->id.node, cp[p->patch[k].channel]->id.index, cp[p->patch[k].channel]->id.out [cppcheck:uninitvar]
+src/io/pw.c: Uninitialized variables: ports.id, ports.node, ports.index, ports.out [cppcheck:uninitvar]
+src/ui/screen/record_view.c: Uninitialized variable: pp [cppcheck:uninitvar]
+src/vst3/hosting.c: Uninitialized variable: a_in [cppcheck:legacyUninitvar]
+src/vst3/hosting.c: Uninitialized variable: a_out [cppcheck:legacyUninitvar]
+src/vst3/hosting.c: Uninitialized variable: id [cppcheck:uninitvar]
+src/vst3/hosting.c: Uninitialized variable: s [cppcheck:uninitvar]
+tools/dawbench.c: Uninitialized variable: g->n_blocks [cppcheck:uninitvar]
+
+# a path the screen rules out: no track, no chain (an instrument's d NULL
+# first); daw_ui_fm_is checks d; FOLD / MUTE hits only on a real track;
+# envs[] never holds NULL (inferred from an == e)
+src/ui/envelope.c: Access to field 'shown' results in a dereference of a null pointer [core.NullDereference]
+src/ui/screen/chain_view.c: Access to field 'name' results in a dereference of a null pointer (loaded from variable 't') [core.NullDereference]
+src/ui/screen/fm_view.c: Access to field 'id' results in a dereference of a null pointer (loaded from variable 'd') [core.NullDereference]
+src/ui/screen/mixer_view.c: Access to field 'folded' results in a dereference of a null pointer (loaded from variable 't') [core.NullDereference]
+
+# plugins.c reads a small file whole: rewind only after a good fseek /
+# ftell, errno never read
+src/io/plugins.c: Value of 'errno' was not checked and may be overwritten by function 'fclose' [unix.Errno]
+src/io/plugins.c: Value of 'errno' was not checked and may be overwritten by function 'malloc' [unix.Errno]
+src/io/plugins.c: function 'rewind' has no error detection; 'fseek' should be used instead [bugprone-unsafe-functions,cert-msc24-c,cert-msc33-c]
+
+# undo snapshots of a pointer field itself (daw_edit_touch(h, &t->frozen,
+# sizeof t->frozen)): the pointer's size is what's wanted
+src/ui/arrange_tracks.c: suspicious usage of 'sizeof()' on an expression of pointer type [bugprone-sizeof-expression]
+src/ui/screen/freeze_view.c: suspicious usage of 'sizeof()' on an expression of pointer type [bugprone-sizeof-expression]
+src/ui/screen/freeze_view.c: suspicious usage of 'sizeof()' on an expression of pointer type [bugprone-sizeof-expression]
+
+# text_of passes (fmt, a, b) for formats with one or two %s: an extra
+# argument is ignored (C11 7.21.6.1)
+src/ui/screen/mod_view.c: snprintf format string requires 1 parameter but 2 are given. [cppcheck:wrongPrintfScanfArgNum]
+
+# an FNV-1a hash over a float array's bytes: sizeof the array is the byte
+# count wanted
+tests/convolver_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
+tests/fm_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
+tests/fm_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
+tests/modulator_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
+tests/sampler_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
+tests/synth_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
+
+# LEN (RATE / 2) is even: LEN / 2 is exact
+tests/fx_test.c: result of integer division used in a floating point context; possible loss of precision [bugprone-integer-division]
+
+# log10f(0) is -inf (a pole, defined): the assert then FAILs, no UB
+tests/export_test.c: Invalid log10f() argument nr 1. The value is 0 but the valid values are '1.4013e-45:'. [cppcheck:invalidFunctionArg]
+
+# every parameter list passed to sampler() is (index, value) pairs ending
+# in -1: set[i + 1] is always set
+tests/sampler_test.c: 3rd function call argument is an uninitialized value [core.CallAndMessage]
+
+# dawbench's main() returning on an error: the process ends anyway
+tools/dawbench.c: Potential leak of memory pointed to by 'cur.inst' [unix.Malloc]

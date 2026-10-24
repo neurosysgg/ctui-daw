@@ -8,9 +8,7 @@
 #include <string.h>
 #include <strings.h>
 
-#ifndef DAW_SFZ_NO_LOAD /* the fuzzer: the parser alone */
 #include "sample_load.h"
-#endif
 
 /* #include: nested this deep, this many in all (a file including
  * itself twice a line would be 2^8 copies, ten times 10^8) */
@@ -601,8 +599,6 @@ void daw_sfz_free(DAW_SFZ *s) {
   s->n_regions = s->cap_regions = 0;
 }
 
-#ifndef DAW_SFZ_NO_LOAD
-
 /* --- the file into a keymap ---------------------------------------------- */
 
 static char *read_file(const char *path, size_t *len) {
@@ -726,5 +722,3 @@ DAW_KEYMAP *daw_sfz_load(DAW_PROJECT *p, const char *path, uint64_t head,
   }
   return k;
 }
-
-#endif

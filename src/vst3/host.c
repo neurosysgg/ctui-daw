@@ -414,6 +414,9 @@ static Steinberg_tresult attrs_get_float(void *self, const char *id,
 static Steinberg_tresult attrs_set_binary(void *self, const char *id,
                                           const void *data,
                                           Steinberg_uint32 size) {
+  if (size && !data) {
+    return Steinberg_kInvalidArgument; /* a plugin's bad call */
+  }
   ATTR *a = attr(self, id, 1);
   if (!a) {
     return Steinberg_kOutOfMemory;

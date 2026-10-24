@@ -172,7 +172,7 @@ void daw_screen_lfo_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   }
   /* the shape: two dots across a cell, joined down to the last */
   unsigned char bits[16384];
-  memset(bits, 0, (size_t)(g.w * g.h));
+  memset(bits, 0, (size_t)g.w * (size_t)g.h);
   int prev = -1;
   for (int x = 0; x < 2 * g.w; x++) {
     const int y = y_dot(&g, daw_ui_lfo_at(d, v, (double)x / (2 * g.w - 1)));

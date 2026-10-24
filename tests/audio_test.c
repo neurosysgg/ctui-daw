@@ -79,9 +79,11 @@ static char *write_riff(const char *name, BUF *body) {
   memcpy(h, "RIFF", 4);
   u32(h + 4, body->n + 4);
   memcpy(h + 8, "WAVE", 4);
-  fwrite(h, 1, 12, f);
-  fwrite(body->b, 1, body->n, f);
-  fclose(f);
+  if (f) {
+    fwrite(h, 1, 12, f);
+    fwrite(body->b, 1, body->n, f);
+    fclose(f);
+  }
   free(body->b);
   body->b = NULL;
   body->n = 0;
@@ -94,6 +96,10 @@ static void test_pcm(void) {
   fmt_chunk(&b, 1, 2, 22050, 16);
   smpl_chunk(&b, 57, 0x80000000ul, 100, 199);
   unsigned char *pcm = malloc(N * 4);
+  if (!pcm) {
+    free(b.b);
+    return;
+  }
   for (int i = 0; i < N; i++) {
     u16(pcm + i * 4, (unsigned)(int16_t)(i * 13 - 32768) & 0xffff);
     u16(pcm + i * 4 + 2, (unsigned)(int16_t)(32767 - i * 7) & 0xffff);
@@ -155,13 +161,17 @@ static void test_channels(void) {
   BUF b = {0};
   fmt_chunk(&b, 1, 4, 48000, 24);
   unsigned char *pcm = malloc(N * 12);
+  if (!pcm) {
+    free(b.b);
+    return;
+  }
   for (int i = 0; i < N; i++) {
     for (int c = 0; c < 4; c++) {
       long v = (i * 1000 + c * 250000) - 4000000;
       unsigned char *p = pcm + i * 12 + c * 3;
       p[0] = (unsigned char)v;
-      p[1] = (unsigned char)(v >> 8);
-      p[2] = (unsigned char)(v >> 16);
+      p[1] = (unsigned char)((unsigned long)v >> 8);
+      p[2] = (unsigned char)((unsigned long)v >> 16);
     }
   }
   chunk(&b, "data", pcm, N * 12);
@@ -187,14 +197,14 @@ static void test_channels(void) {
 
 static void test_vorbis_in_wav(void) {
   FILE *f = fopen("data/vorbis.ogg", "rb");
-  unsigned char ogg[1 << 16];
+  unsigned char ogg[1 << 16] = {0};
   size_t len = f ? fread(ogg, 1, sizeof ogg, f) : 0;
   if (f) {
     fclose(f);
   }
   DAW_TEST_ASSERT(len > 1000, "the Ogg fixture is there");
 
-  float *want;
+  float *want = NULL;
   uint64_t wn;
   DAW_AUDIO_INFO win;
   char err[256];

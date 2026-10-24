@@ -181,11 +181,11 @@ static void test_impulse(void) {
   float *frames;
   uint64_t n;
   DAW_AUDIO_INFO in;
-  if (daw_audio_load_all(ir, &frames, &n, &in, err, sizeof err)) {
+  if (r && daw_audio_load_all(ir, &frames, &n, &in, err, sizeof err)) {
     daw_sample_ir_fill(r, frames, n, in.rate, in.channels);
   }
   render(p, b);
-  DAW_TEST_ASSERT(!r->loading && !memcmp(a, b, sizeof a),
+  DAW_TEST_ASSERT(r && !r->loading && !memcmp(a, b, sizeof a),
                   "filled: the bits it renders loaded at once");
   daw_project_free(dry);
   daw_project_free(p);

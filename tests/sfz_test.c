@@ -181,6 +181,9 @@ static void test_load(void) {
   fx_wav(path, 44100, 4410, 440.0, 0.5, -1);
   snprintf(path, sizeof path, "%s/inst.sfz", dir);
   FILE *f = fopen(path, "w");
+  if (!f) {
+    return;
+  }
   fputs("<global> ampeg_attack=0.01 ampeg_sustain=50\n"
         "<region> sample=samples\\a.wav lokey=0 hikey=63 pitch_keycenter=a4\n"
         "<region> sample=samples/a.wav lokey=64 hikey=127\n"

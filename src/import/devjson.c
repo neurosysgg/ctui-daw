@@ -600,6 +600,9 @@ static void *unbase64(const char *s, size_t *len) {
 }
 
 static void warn_add(DAW_DEVJSON *r, const char *line) {
+  if (!r->warn) { /* the caller asked for none */
+    return;
+  }
   size_t used = strlen(r->warn);
   snprintf(r->warn + used, r->warnlen - used, "%s\n", line);
 }

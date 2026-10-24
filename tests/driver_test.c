@@ -80,8 +80,8 @@ static void test_null(void) {
 }
 
 static void test_no_pipewire(void) {
-  char *was =
-      getenv("PIPEWIRE_REMOTE") ? strdup(getenv("PIPEWIRE_REMOTE")) : NULL;
+  const char *env = getenv("PIPEWIRE_REMOTE");
+  char *was = env ? strdup(env) : NULL;
   setenv("PIPEWIRE_REMOTE", "daw-test-nobody-here", 1);
   SINK s = {0};
   char err[128] = "";

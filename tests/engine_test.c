@@ -167,6 +167,8 @@ static void test_golden(const char *name) {
   int16_t *want = read_pcm(path, &nw);
   if (!p || !want) {
     DAW_TEST_ASSERT(0, "%s loads", name);
+    daw_project_free(p);
+    free(want);
     return;
   }
   const size_t total = nw / 2;

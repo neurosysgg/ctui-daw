@@ -337,7 +337,7 @@ def render_reference(samples, loops=1, tail_ms=1000, gains=None,
         smp = samples.get(cfg.get("sample"))
 
         marks = sched[li] + [(total, None, None)]
-        for (start, note, vol), (nxt, _, _) in zip(marks, marks[1:]):
+        for (start, note, vol), (nxt, _, _) in zip(marks, marks[1:], strict=False):
             if note == "off":
                 target = 0.0
             elif note is not None:

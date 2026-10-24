@@ -86,27 +86,54 @@ test`.
 
 ## Testing
 
-`make test`, `make SAN=1 test` and `make TSAN=1 test` before calling
-anything done; a change to the SFZ parser gets a few minutes of `make
-fuzz-sfz` (tools/fuzz/sfz-fuzz on a corpus copied from
-tools/fuzz/seeds/sfz/, -timeout=2: a hang is a bug too), a change to
-the .dawproject import (dawproject.c, zip.c) the same of `make
-fuzz-dawproject` (seeds in tools/fuzz/seeds/dawproject/), the
-.vstpreset reader (io/vstpreset.c) of `make fuzz-vstpreset` (seeds in
-tools/fuzz/seeds/vstpreset/); a change
-to rendering also under SSE2 and clang (above); a change to the
-PipeWire driver `make test-pw` (a PipeWire of its own:
+`make check` before a commit of C: the suites under ASan+UBSan, under
+TSan, the SSE2 build's and clang's (the same bits, below), the plain
+build and its suites, then `make lint` (~75 s). `make test` alone runs
+the suites side by side (tools/run_tests.sh; `T=NAME` narrows,
+`TEST_JOBS=1` one at a time, outputs in build/test-out/). Lint
+(tools/lint.py, ctui-wm's and ctui-mus's): clang's warnings with
+-Wshadow and -Wmissing-prototypes, its analyzer, clang-tidy, cppcheck,
+against tools/lint-baseline.txt -- only new findings fail; fix them, or
+add them to the baseline under a comment saying why they stay (never
+`--update` alone); then ruff and shellcheck on the tools' scripts.
+`make compile_commands.json` is clangd's database.
+
+A change to a parser of outside input -- the SFZ parser, the
+.dawproject import (dawproject*.c, zip.c), the .vstpreset reader --
+gets a few minutes of `tools/fuzz.py NAME` (sfz, dawproject,
+vstpreset; `all`) and a `tools/fuzz.py all --replay` (every corpus
+input once). The harnesses are tools/fuzz/NAME.c, linked with the whole
+library (`make FUZZ=1`, build-fuzz/); the corpora and crashes live in
+~/.cache/ctui-daw/fuzz/, seeded from tools/fuzz/seeds/NAME/; a crash
+that was a real bug gets a regression test. `make COV=1 coverage [T=]
+[SCREENS=1]` shows what the suites reach, per module (HTML in
+build/cov/html/).
+
+A change to rendering also under SSE2 and clang (in `make check`); a
+change to the PipeWire driver `make test-pw` (a PipeWire of its own:
 never the desktop's -- `ctui-daw play` against the real one makes
-sound, and is the user's to run); a change to the plugins' editors
-(src/vst3/editor.c, the helper's main loop) `make test-x` (an X server
-of its own: never the desktop's display -- a plugin's window is opened
-by hand only under tools/x-private.sh, its config dirs scratch: LSP
-writes its settings on first open). A new device
-gets known-value assertions in c-µdsp for its DSP and a render test
-here; a new importer a golden or a round trip. A change to the screen
-gets `tools/screens.py` (its cases' dumps against HEAD's build: "same"
-for a refactor, the diff read for a change) and, for what's new on it,
-a step in tools/screens.c's cases.
+sound, and is the user's to run); a change to the plugins' editors or
+the helper (src/vst3/) `make test-x` (an X server of its own: never the
+desktop's display -- a plugin's window is opened by hand only under
+tools/x-private.sh, its config dirs scratch: LSP writes its settings on
+first open). A new device gets known-value assertions in c-µdsp for its
+DSP and a render test here; a new importer a golden or a round trip. A
+change to the screen gets `tools/screens.py` (its cases' dumps against
+HEAD's build: "same" for a refactor, the diff read for a change) and,
+for what's new on it, a step in tools/screens.c's cases; `make test`
+doesn't build src/ui/screen/ (`make` or `make check` does).
+
+## Files
+
+A file growing past ~1000-1200 lines gets split by concern, ctui-wm's
+way: a private `X_internal.h` beside it with the shared types and the
+functions the files share, prefixed by module (`daw_plan_*` in
+plan_internal.h, `daw_screen_*` in screen_internal.h, `daw_dp_*`,
+`daw_arr_*`, `daw_fm_*`), the rest static. An `X_internal.h` is
+included only from its own directory (`make boundary`). On the
+realtime side keep a per-sample helper in its caller's file (it
+inlines): plan_process.c holds a block's whole run for that reason.
+Tests aren't split (ctui-wm's aren't either).
 
 ## Workflow
 

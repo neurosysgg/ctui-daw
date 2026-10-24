@@ -201,16 +201,16 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
   /* the sends (d5b): the return's letter, a slider of its level; a
    * return's own and those before it left blank */
   const int own = t ? daw_return_order(s->p, i) : DAW_SENDS;
-  for (int k = 0; k < v->n_sends; k++) {
-    const int r = row0 + v->send_row + k;
-    if (k <= own) {
+  for (int snd = 0; snd < v->n_sends; snd++) {
+    const int r = row0 + v->send_row + snd;
+    if (snd <= own) {
       continue;
     }
-    const int on = sel && s->mix_ctl == DAW_SCREEN_MIX_SEND + k;
-    char letter[2] = {(char)('A' + k), 0};
+    const int on = sel && s->mix_ctl == DAW_SCREEN_MIX_SEND + snd;
+    char letter[2] = {(char)('A' + snd), 0};
     daw_screen_put(s, c, r, x, letter, on ? &s->sel : &s->dim);
     const double norm = daw_param_to_norm(
-        &daw_ui_send_param, shown(s, i, m, DAW_SCREEN_MIX_SEND + k));
+        &daw_ui_send_param, shown(s, i, m, DAW_SCREEN_MIX_SEND + snd));
     CTUI_LOOK_CONTROL sl = {.kind = CTUI_LOOK_CTL_SLIDER,
                             .value = (int)lround(norm * 1000),
                             .max = 1000,
@@ -219,7 +219,7 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
       char bar[64];
       daw_ui_bar(bar, sizeof bar, norm, w - 2);
       daw_screen_put(s, c, r, x + 2, bar,
-                     m->send[k] > 0 ? &s->accent : &s->dim);
+                     m->send[snd] > 0 ? &s->accent : &s->dim);
     }
   }
   if (v->button_row >= 0 && t) {
@@ -261,7 +261,7 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
     /* armed, the meters show what comes in (Ableton's) */
     const DAW_METER mt = t && t->arm && t->input.source
                              ? daw_engine_input_meter(s->e, (size_t)i)
-                             : daw_engine_meter(s->e, (size_t)(i + 1));
+                             : daw_engine_meter(s->e, (size_t)i + 1);
     for (int ch = 0; ch < 2; ch++) {
       meter(s, c, r, x + DAW_MIX_METER_COL + ch, h, mt.rms[ch],
             &s->holds[i + 1][ch]);
@@ -303,7 +303,7 @@ static void hold(SCREEN *s) {
     const uint32_t id = t ? t->id : 0;
     const DAW_METER mt = t && t->arm && t->input.source
                              ? daw_engine_input_meter(s->e, (size_t)i)
-                             : daw_engine_meter(s->e, (size_t)(i + 1));
+                             : daw_engine_meter(s->e, (size_t)i + 1);
     for (int ch = 0; ch < 2; ch++) {
       DAW_MIX_HOLD *h = &s->holds[i + 1][ch];
       if (h->id != id) {

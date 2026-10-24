@@ -80,7 +80,7 @@
 #define DOUBLE_MS 400
 #define DRAG_PX 200 /* a knob's whole travel, dragged */
 #define UNDO_STEPS 500
-#define DAW_SCREEN_LANES 256      /* the tracks the Arrangement shows */
+#define DAW_SCREEN_LANES 256       /* the tracks the Arrangement shows */
 #define DAW_SCREEN_PARAMS_OLD 1024 /* a device's, an editor's diffs */
 /* the menu's actions the LFO editor's (lfo_view.c) and FM's view's
  * (fm_view.c); mod_view.c's below */
@@ -112,10 +112,10 @@ enum {
   DAW_SCREEN_ACT_KEY_SCALE, /* arg: daw_scales' index */
   DAW_SCREEN_ACT_KEY_LOCK,
   DAW_SCREEN_ACT_KEY_FIT,
-  DAW_SCREEN_ACT_ARR = 240, /* arg: arranger.c's DAW_SCREEN_ARR_* */
-  DAW_SCREEN_ACT_ROLL,      /* arg: roll_view.c's DAW_SCREEN_ROLL_* */
-  DAW_SCREEN_ACT_DEV,       /* arg: DAW_SCREEN_DEV_* */
-  DAW_SCREEN_ACT_DEV_ADD,   /* arg: the picker's index */
+  DAW_SCREEN_ACT_ARR = 240,   /* arg: arranger.c's DAW_SCREEN_ARR_* */
+  DAW_SCREEN_ACT_ROLL,        /* arg: roll_view.c's DAW_SCREEN_ROLL_* */
+  DAW_SCREEN_ACT_DEV,         /* arg: DAW_SCREEN_DEV_* */
+  DAW_SCREEN_ACT_DEV_ADD,     /* arg: the picker's index */
   DAW_SCREEN_ACT_FREEZE_TAIL, /* arg: the ms, 0 auto (d9e) */
 };
 /* what the Arrangement's menus do (daw_screen_arranger_act) */
@@ -273,8 +273,8 @@ typedef struct {
     TYPE_PRESET,
     TYPE_SAVE,
     TYPE_RENAME,
-    TYPE_MIXER,   /* the Mixer's strip with the keys: its volume */
-    TYPE_TEMPO,   /* the tempo and meter where the playhead is ("128 3/4") */
+    TYPE_MIXER,    /* the Mixer's strip with the keys: its volume */
+    TYPE_TEMPO,    /* the tempo and meter where the playhead is ("128 3/4") */
     TYPE_TEMPO_AT, /* a change from the bar at tempo_at */
     TYPE_DEPTH     /* a rack modulator's route's depth (mroute, d13b) */
   } typing_for;
@@ -665,6 +665,23 @@ void daw_screen_mixer_live(SCREEN *s, DAW_MIXER *m, int k);
 void daw_screen_preview(SCREEN *s, uint8_t pitch);
 /* the transport started (from the cursor, or where it stopped) */
 void daw_screen_play(SCREEN *s, int from_cursor);
+/* screen.c, screen_frame.c, screen_keys.c, screen_mouse.c, screen_file.c:
+ * shared between them */
+void daw_screen_open_imported(SCREEN *s);
+void daw_screen_live_start(SCREEN *s);
+void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
+void daw_screen_layout_full(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
+int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev);
+int daw_screen_on_release(CTUI_WIDGET *self, CTUI_EVENT *ev);
+int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev);
+void daw_screen_live_end(SCREEN *s);
+void daw_screen_save_project(SCREEN *s, const char *folder);
+long long daw_screen_now_ms(void);
+void daw_screen_undo(SCREEN *s, int redo);
+void daw_screen_begin_save(SCREEN *s, int as);
+int daw_screen_quit(SCREEN *s);
+void daw_screen_note(SCREEN *s, int on, uint8_t pitch);
+void daw_screen_all_notes_off(SCREEN *s);
 
 /* --- chain_view.c ------------------------------------------------------ */
 void daw_screen_set_param(SCREEN *s, int slot, float v);
@@ -768,6 +785,10 @@ void daw_screen_area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
                           const char *str, int width, const CTUI_CELL *st,
                           int centre);
 
+/* chain_view.c and chain_menu.c: shared between the two */
+int daw_screen_pick_rows(SCREEN *s, int h);
+void daw_screen_add_effect(SCREEN *s, const DAW_DEVICE_TYPE *type,
+                           int instrument);
 /* --- lfo_view.c: an LFO's editor in the part --------------------------- */
 /* d's source view v (an LFO drawn by points) in the part; each frame its
  * device still there (else the devices again) */
@@ -928,6 +949,33 @@ int daw_screen_clip_mdrag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 /* whether clip c can go onto track t: a MIDI clip a MIDI track, an
  * audio clip an audio track */
 int daw_screen_fits(const DAW_TRACK *t, const DAW_CLIP *c);
+/* arranger.c, arr_edit.c, arr_keys.c: shared between the three */
+DAW_ARR_GRID daw_screen_grid(const SCREEN *s);
+DAW_CLIP *daw_screen_take_clip(SCREEN *s);
+DAW_TRACK *daw_screen_sel_take(SCREEN *s);
+DAW_CLIP *daw_screen_clip(SCREEN *s);
+int daw_screen_like_lane(SCREEN *s, const DAW_CLIP *c, int dir);
+void daw_screen_move_clip(SCREEN *s, DAW_TRACK *t, DAW_CLIP *c, DAW_TRACK *to,
+                          int64_t start);
+void daw_screen_cursor_to(SCREEN *s, int64_t tick);
+void daw_screen_comp_key(SCREEN *s, int step);
+void daw_screen_do_fold(SCREEN *s, int i);
+void daw_screen_delete_take(SCREEN *s, int lane);
+void daw_screen_delete_tracks(SCREEN *s);
+void daw_screen_delete_clip(SCREEN *s);
+void daw_screen_copy_clip(SCREEN *s, int cut);
+void daw_screen_paste(SCREEN *s);
+void daw_screen_duplicate(SCREEN *s);
+void daw_screen_do_split(SCREEN *s);
+void daw_screen_new_clip(SCREEN *s);
+void daw_screen_new_return(SCREEN *s);
+void daw_screen_new_track(SCREEN *s, DAW_TRACK_KIND kind);
+void daw_screen_group(SCREEN *s);
+void daw_screen_arm_selected(SCREEN *s);
+void daw_screen_begin_rename(SCREEN *s);
+void daw_screen_loop_toggle(SCREEN *s, int again);
+void daw_screen_takes_toggle(SCREEN *s);
+void daw_screen_comp(SCREEN *s, int track, int take, int64_t a, int64_t b);
 /* --- tempo_view.c: the tempo lane under the ruler -------------------- */
 /* drawn (play: the playhead's tick); a press or the wheel at the screen's
  * (r, col) on its rows (1 taken); a point's drag going on: its motion

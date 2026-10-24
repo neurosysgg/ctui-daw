@@ -214,11 +214,12 @@ int main(void) {
   snprintf(path, sizeof path, "%s/long.wav", dir);
   /* three seconds at 44.1 kHz that change all along (a chirp), so a
    * frame out of place shows */
-  FILE *f = fopen(path, "wb");
-  fclose(f);
   fx_wav(path, 44100, 3 * 44100, 220.0, 0.5, -1);
   /* the chirp: rewrite the data in place */
-  f = fopen(path, "r+b");
+  FILE *f = fopen(path, "r+b");
+  if (!f) {
+    return 1;
+  }
   fseek(f, 44, SEEK_SET);
   for (int i = 0; i < 3 * 44100; i++) {
     double t = i / 44100.0;

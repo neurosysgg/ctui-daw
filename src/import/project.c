@@ -662,6 +662,9 @@ static void *map_find(const IDMAP *m, size_t n, uint32_t file) {
 
 static void warn_line(READER *r, const char *fmt, const char *a,
                       const char *b) {
+  if (!r->j.warn) { /* the caller asked for none */
+    return;
+  }
   size_t used = strlen(r->j.warn);
   snprintf(r->j.warn + used, r->j.warnlen - used, fmt, a, b);
 }

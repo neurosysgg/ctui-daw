@@ -62,7 +62,7 @@ void daw_screen_auto_lane(SCREEN *s, GCELL *grid, int r0,
     return;
   }
   unsigned char bits[8192];
-  memset(bits, 0, (size_t)(w * h));
+  memset(bits, 0, (size_t)w * (size_t)h);
   /* two dots across a cell: the value at each half column's middle,
    * joined down to the last one so a steep line stays whole */
   int prev = -1;

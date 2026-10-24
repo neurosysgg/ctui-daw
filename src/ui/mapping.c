@@ -62,8 +62,8 @@ int daw_ui_macro_key(DAW_PROJECT *p, DAW_DEVICE *d, uint32_t param,
   /* a macro's first mapping: the macro turned to where the knob is, so
    * nothing jumps when it moves (its range the whole travel) */
   size_t on = 0;
-  for (size_t m = 0; m < rack->n_maps; m++) {
-    on += rack->maps[m].macro == macro;
+  for (size_t k = 0; k < rack->n_maps; k++) {
+    on += rack->maps[k].macro == macro;
   }
   if (on == 1) {
     rack->params[DAW_RACK_MACRO(macro)] =

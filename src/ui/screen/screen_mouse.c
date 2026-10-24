@@ -1,0 +1,456 @@
+#define _POSIX_C_SOURCE 200809L
+#include "import/files.h"
+#include "io/cpu.h"
+#include "io/livehint.h"
+#include "screen.h"
+#include "screen_internal.h"
+#include <poll.h>
+#include <sys/stat.h>
+
+/* a press or the wheel on a frozen track's devices or notes (d9e):
+ * stopped, said why -- its own mixer's panel still answers */
+static int frozen_area(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                       int col) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t || !t->frozen ||
+      (m->action != CTUI_MOUSE_PRESS && m->action != CTUI_MOUSE_SCROLL_UP &&
+       m->action != CTUI_MOUSE_SCROLL_DOWN)) {
+    return 0;
+  }
+  if (s->detail == DETAIL_DEVICES) {
+    const DAW_UI_HIT hit =
+        daw_ui_hit(&s->lo, r - s->area_row, col - s->area_col + s->scroll);
+    if (hit.panel >= 0 && !s->lo.panel[hit.panel].dev &&
+        s->lo.panel[hit.panel].mixer == &t->chain.mixer) {
+      return 0;
+    }
+  }
+  return daw_screen_frozen(s, t);
+}
+
+int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
+  SCREEN *s = self->widget_data;
+  CTUI_MOUSE_EVENT_DATA *m = ev->event_data;
+  if (daw_screen_menu_mouse(s, m)) {
+    return 1;
+  }
+  if (s->td.on) {
+    return daw_screen_tempo_drag(s, m);
+  }
+  if (s->mdrag.on) {
+    return daw_screen_mod_drag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->lfo.drag) {
+    return daw_screen_lfo_drag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->fm.drag) {
+    return daw_screen_fm_drag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->md.on) {
+    return daw_screen_mixer_drag(s, m);
+  }
+  if (s->drag) {
+    if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
+      daw_screen_drag_to(s, m);
+      return 1;
+    }
+    if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
+      s->drag = 0;
+      s->drag_depth = 0;
+      s->gesture++;
+      ctui_pointer_shape("default");
+      if (s->rebuild) {
+        s->rebuild = 0;
+        daw_screen_reinstall(s);
+      }
+      return 1;
+    }
+  }
+  if (m->action == CTUI_MOUSE_PRESS && (s->ad.on || s->tl.on)) {
+    s->ad.on = s->tl.on = 0; /* its release never came: the edit ends */
+    daw_screen_done(s);
+  }
+  if (m->action == CTUI_MOUSE_PRESS &&
+      (s->cd.on || s->sep_drag || s->nd.on || s->vd.on || s->rs.drag)) {
+    /* its release never came */
+    s->cd.on = s->sep_drag = s->nd.on = s->vd.on = 0;
+    s->rs.on = s->rs.drag && s->rs.moved;
+    s->rs.drag = 0;
+  }
+  if (s->nd.on) {
+    return daw_screen_roll_drag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->vd.on) {
+    return daw_screen_roll_vel_drag(s, m, m->row - self->y);
+  }
+  if (s->cv_mdrag) {
+    return daw_screen_clip_mdrag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->cd.on) {
+    return daw_screen_arranger_drag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->rs.drag) {
+    return daw_screen_range_drag(s, m, m->row - self->y, m->col - self->x);
+  }
+  if (s->ad.on) {
+    return daw_screen_auto_drag(s, m, m->row - self->y);
+  }
+  if (s->tl.on) {
+    return daw_screen_tempo_lane_drag(s, m);
+  }
+  if (s->sep_drag) {
+    if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
+      /* the line follows the pointer: the devices below it */
+      s->chain_h = self->h - 1 - PIANO_H - (m->row - self->y + 1);
+      s->chain_h = s->chain_h < 0 ? 0 : s->chain_h;
+    } else if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
+      s->sep_drag = 0;
+      ctui_pointer_shape("default");
+    }
+    return 1;
+  }
+  if (s->help) {
+    /* the wheel scrolls it, a click closes it; nothing reaches under it */
+    if (m->action == CTUI_MOUSE_SCROLL_UP ||
+        m->action == CTUI_MOUSE_SCROLL_DOWN) {
+      s->help_scroll =
+          daw_help_scroll(&s->help_box, s->help_scroll,
+                          m->action == CTUI_MOUSE_SCROLL_UP ? -3 : 3);
+    } else if (m->action == CTUI_MOUSE_PRESS) {
+      s->help = 0;
+    }
+    return 1;
+  }
+  if (s->plist_on &&
+      daw_screen_params_mouse(s, m, m->row - self->y, m->col - self->x, self->h,
+                              self->w)) {
+    return 1;
+  }
+  if (s->in_picking) {
+    daw_screen_inputs_mouse(s, m, m->row - self->y, m->col - self->x, self->h,
+                            self->w);
+    return 1;
+  }
+  if (s->ex.on || s->fz.f) {
+    return 1; /* the export's or the freeze's keys only */
+  }
+  if (s->picking) {
+    daw_screen_picker_mouse(s, m, self->h, self->w);
+    return 1;
+  }
+  if (m->action == CTUI_MOUSE_PRESS) {
+    s->typing = 0; /* a click anywhere ends a prompt (it named a target) */
+  }
+  int r = m->row - self->y, col = m->col - self->x;
+  /* the browser: the wheel moves its cursor, a click picks an entry, a
+   * second on it opens or loads it */
+  if (s->br_on && col < BROWSER_W && r >= 2) { /* under the transport */
+    int n = daw_screen_browser_rows(self->h);
+    if (m->action == CTUI_MOUSE_SCROLL_UP ||
+        m->action == CTUI_MOUSE_SCROLL_DOWN) {
+      daw_browser_move(&s->br, m->action == CTUI_MOUSE_SCROLL_UP ? -3 : 3, n);
+      return 1;
+    }
+    if (m->action == CTUI_MOUSE_PRESS && m->button == 0 && r >= 3 &&
+        r < 3 + n) {
+      int at = s->br.scroll + r - 3;
+      long long t = daw_screen_now_ms();
+      s->br_focus = 1;
+      if (at < (int)s->br.n) {
+        int again = at == s->br.cursor && t - s->click_ms < DOUBLE_MS;
+        daw_browser_move(&s->br, at - s->br.cursor, n);
+        s->click_ms = again ? 0 : t;
+        s->click_slot = -1;
+        char path[4096];
+        if (again && daw_browser_enter(&s->br, path, sizeof path) == 0) {
+          daw_screen_load_path(s, path, 0);
+        }
+      }
+      return 1;
+    }
+    return m->action == CTUI_MOUSE_PRESS;
+  }
+  if (r >= s->ruler_row && r < s->sep_row && col >= daw_screen_left(s)) {
+    s->msg[0] = '\0';
+    return s->mixer ? daw_screen_mixer_mouse(s, m, r, col)
+                    : daw_screen_arranger_mouse(s, m, r, col);
+  }
+  if (r == s->sep_row && m->action == CTUI_MOUSE_PRESS && m->button == 0) {
+    s->sep_drag = 1;
+    ctui_pointer_shape("ns-resize");
+    return 1;
+  }
+  if (r >= s->area_row && r < s->area_row + s->area_h && col >= s->area_col &&
+      col < s->area_col + s->area_w && frozen_area(s, m, r, col)) {
+    return 1; /* a frozen track's devices and notes locked (d9e) */
+  }
+  if (s->detail == DETAIL_LFO && r >= s->area_row &&
+      r < s->area_row + s->area_h && col >= s->area_col &&
+      col < s->area_col + s->area_w) {
+    s->msg[0] = '\0';
+    return daw_screen_lfo_mouse(s, m, r, col);
+  }
+  if (s->detail == DETAIL_FM && r >= s->area_row &&
+      r < s->area_row + s->area_h && col >= s->area_col &&
+      col < s->area_col + s->area_w) {
+    s->msg[0] = '\0';
+    return daw_screen_fm_mouse(s, m, r, col);
+  }
+  if (s->detail == DETAIL_CLIP && r >= s->area_row &&
+      r < s->area_row + s->area_h && col >= s->area_col &&
+      col < s->area_col + s->area_w) {
+    s->msg[0] = '\0';
+    return daw_screen_roll_mouse(s, m, r, col);
+  }
+  const int acol = col;
+  if (r == 0 && daw_screen_transport_mouse(s, m, acol)) {
+    s->msg[0] = '\0';
+    return 1;
+  }
+  int ar = r - s->area_row, ac = acol - s->area_col + s->scroll;
+  int in_area = ar >= 0 && ar < s->area_h && acol >= s->area_col &&
+                acol < s->area_col + s->area_w;
+  DAW_UI_HIT hit = in_area ? daw_ui_hit(&s->lo, ar, ac)
+                           : (DAW_UI_HIT){DAW_UI_HIT_NONE, -1, -1};
+  if (m->action == CTUI_MOUSE_SCROLL_UP ||
+      m->action == CTUI_MOUSE_SCROLL_DOWN) {
+    int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;
+    if (hit.kind == DAW_UI_HIT_SLOT && hit.index == s->focus) {
+      /* only the knob focused (a click): passing over the others the
+       * wheel scrolls on */
+      daw_screen_step_focus(s, dir, (m->mods & CTUI_MOD_SHIFT) != 0, 0);
+      return 1;
+    }
+    if (in_area) {
+      s->scroll -= dir * 4;
+      s->scroll = s->scroll < 0 ? 0 : s->scroll;
+      return 1;
+    }
+    return 0;
+  }
+  if (m->action == CTUI_MOUSE_PRESS && m->button == 2 &&
+      (hit.kind == DAW_UI_HIT_MODULATOR || hit.kind == DAW_UI_HIT_MOD_ADD)) {
+    s->msg[0] = '\0';
+    s->pane = PANE_DEVICES; /* a rack's modulator's menu (d13b) */
+    daw_screen_rack_mod_menu(s, hit.panel, hit.index,
+                             hit.kind == DAW_UI_HIT_MOD_ADD, m->row, m->col);
+    return 1;
+  }
+  if (m->action == CTUI_MOUSE_PRESS && m->button == 2 &&
+      hit.kind == DAW_UI_HIT_SLOT) {
+    s->msg[0] = '\0';
+    s->pane = PANE_DEVICES;
+    daw_screen_menu_open(s, hit.index, m->row, m->col); /* a right click */
+    return 1;
+  }
+  if (m->action == CTUI_MOUSE_PRESS && m->button == 2 && in_area &&
+      s->detail == DETAIL_DEVICES) {
+    /* a panel's menu (a mixer's: the chain's), or the empty part's */
+    s->msg[0] = '\0';
+    s->pane = PANE_DEVICES;
+    daw_screen_device_menu(
+        s, hit.panel >= 0 ? s->lo.panel[hit.panel].dev : NULL, m->row, m->col);
+    return 1;
+  }
+  if (m->action != CTUI_MOUSE_PRESS || m->button != 0) {
+    return 0;
+  }
+  s->msg[0] = '\0';
+  s->typing = 0;
+  /* the transport bar's ▶, ● and ♩ */
+  if (r == 0 && acol >= 1 && acol <= 2) {
+    if (s->st.playing) {
+      daw_engine_stop(s->e);
+      daw_screen_record_stop(s);
+    } else {
+      daw_screen_play(s, 1);
+    }
+    return 1;
+  }
+  if (r == 0 && acol >= 3 && acol <= 4) {
+    daw_screen_record(s);
+    return 1;
+  }
+  if (r == 0 && acol >= 5 && acol <= 6) {
+    daw_engine_metronome(s->e, !s->st.metronome);
+    return 1;
+  }
+  /* the bar's ∿ (Automation Arm) and ↺, each there only when lit */
+  const int arm_col = 7, back_col = s->auto_arm ? 9 : 7;
+  if (r == 0 && s->auto_arm && acol >= arm_col && acol <= arm_col + 1) {
+    daw_screen_auto_arm(s);
+    return 1;
+  }
+  if (r == 0 && acol >= back_col && acol <= back_col + 1 &&
+      daw_screen_auto_any_off(s)) {
+    daw_screen_auto_reenable(s);
+    return 1;
+  }
+  if (in_area) {
+    s->pane = PANE_DEVICES;
+    const long long now = daw_screen_now_ms();
+    if (hit.kind == DAW_UI_HIT_PLUS ||
+        (hit.kind == DAW_UI_HIT_NONE && s->click_slot == -7 &&
+         now - s->click_ms < DOUBLE_MS)) {
+      s->click_ms = 0;
+      daw_screen_add_menu(s, m->row, m->col); /* the +, a double click */
+      return 1;
+    }
+    if (hit.kind == DAW_UI_HIT_NONE) {
+      s->click_slot = -7;
+      s->click_ms = now;
+    }
+    if (hit.kind == DAW_UI_HIT_NONE || hit.kind == DAW_UI_HIT_PANEL) {
+      s->focus = -1; /* off the knobs: none focused */
+    }
+  }
+  if (hit.kind == DAW_UI_HIT_TITLE || hit.kind == DAW_UI_HIT_GROUP) {
+    DAW_DEVICE *d = s->lo.panel[hit.panel].dev;
+    const DAW_UI_PANEL *pp = &s->lo.panel[hit.panel];
+    if (hit.kind == DAW_UI_HIT_TITLE && d->type->plugin && !pp->folded) {
+      char st[96];
+      const DAW_PLUGIN_STATUS ps =
+          daw_screen_plugin_status(s, d, st, sizeof st);
+      if (ps == DAW_PLUGIN_FAILED || ps == DAW_PLUGIN_CRASHED) {
+        daw_screen_plugin_restart(s, d); /* its top edge: "crashed" */
+        return 1;
+      }
+      if (ps == DAW_PLUGIN_RUNNING && ac >= pp->col + pp->w - 4 &&
+          ac <= pp->col + pp->w - 2) {
+        daw_screen_plugin_editor(s, d); /* its ⧉ */
+        return 1;
+      }
+    }
+    /* a double click on the title, or on a group's name: folded (d10a) */
+    const int code = hit.kind == DAW_UI_HIT_TITLE ? -8 : -9;
+    const long long now = daw_screen_now_ms();
+    if (s->click_slot == code && s->click_dev == d->id &&
+        s->click_group == hit.index && now - s->click_ms < DOUBLE_MS) {
+      s->click_ms = 0;
+      daw_screen_fold(s, d, hit.kind == DAW_UI_HIT_TITLE ? -1 : hit.index);
+      return 1;
+    }
+    s->click_slot = code;
+    s->click_dev = d->id;
+    s->click_group = hit.index;
+    s->click_ms = now;
+    return 1;
+  }
+  if (hit.kind == DAW_UI_HIT_PANEL && hit.panel >= 0 &&
+      s->lo.panel[hit.panel].dev && s->lo.panel[hit.panel].dev->type->plugin) {
+    /* a plugin's panel, off its knobs: its parameters */
+    daw_screen_params_open(s, s->lo.panel[hit.panel].dev);
+    return 1;
+  }
+  switch (hit.kind) {
+  case DAW_UI_HIT_SLOT: {
+    long long t = daw_screen_now_ms();
+    DAW_DEVICE *d;
+    const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, hit.index, &d);
+    s->focus = hit.index;
+    const DAW_UI_SLOT *sl = &s->lo.slot[hit.index];
+    if (sl->kind == DAW_UI_SLOT_MOD_SRC || sl->kind == DAW_UI_SLOT_MOD_DST) {
+      /* a matrix row's source or target: picked from its list */
+      int sr, sc;
+      if (!daw_screen_area_cell(s, sl->row, sl->col, &sr, &sc)) {
+        sr = m->row;
+        sc = m->col;
+      }
+      daw_screen_menu_open(s, hit.index, sr + 1, sc);
+      return 1;
+    }
+    if ((m->mods & CTUI_MOD_ALT) && daw_screen_depth_drag_start(s, m)) {
+      return 1; /* a route's depth (d13b) */
+    }
+    if (hit.index == s->click_slot && t - s->click_ms < DOUBLE_MS) {
+      daw_screen_set_param(s, hit.index,
+                           pi->def); /* a double click: the default */
+      s->click_ms = 0;
+      return 1;
+    }
+    s->click_ms = t;
+    s->click_slot = hit.index;
+    if (pi->scale == DAW_SCALE_TOGGLE) {
+      daw_screen_set_param(s, hit.index,
+                           daw_screen_slot_value(s, hit.index) >= 0.5f ? 0.0f
+                                                                       : 1.0f);
+      return 1;
+    }
+    s->drag = 1;
+    s->gesture++; /* a drag of its own: one undo */
+    s->drag_slot = hit.index;
+    s->drag_px = m->py >= 0;
+    s->drag_y0 = s->drag_px ? m->py : m->row;
+    s->drag_across = sl->kind == DAW_UI_SLOT_MOD_AMT;
+    s->drag_x0 = s->drag_px ? m->px : m->col;
+    s->drag_fine = (m->mods & CTUI_MOD_SHIFT) != 0;
+    s->drag_norm0 = daw_param_to_norm(pi, daw_screen_slot_value(s, hit.index));
+    ctui_pointer_shape(s->drag_across ? "ew-resize" : "ns-resize");
+    return 1;
+  }
+  case DAW_UI_HIT_POWER:
+    daw_screen_bypass(s, s->lo.panel[hit.panel].dev);
+    return 1;
+  case DAW_UI_HIT_SOURCE:
+    daw_screen_mod_drag_start(s, hit.panel, hit.index, r, col);
+    return 1;
+  case DAW_UI_HIT_MODULATOR: /* a rack's (d13b): dragged, or its menu */
+    daw_screen_mod_drag_start(s, hit.panel, -1 - hit.index, r, col);
+    return 1;
+  case DAW_UI_HIT_MOD_ADD:
+    daw_screen_rack_mod_menu(s, hit.panel, hit.index, 1, r + 1, col);
+    return 1;
+  case DAW_UI_HIT_PICTURE:
+    daw_screen_picture_open(s, hit.panel, hit.index);
+    return 1;
+  case DAW_UI_HIT_CHAIN:
+    daw_screen_show_chain(s, s->lo.panel[hit.panel].dev, hit.index);
+    s->focus = -1;
+    return 1;
+  case DAW_UI_HIT_MUTE:
+    daw_screen_mute(s, &s->lo.panel[hit.panel].dev->chains[hit.index]->mixer,
+                    0);
+    return 1;
+  case DAW_UI_HIT_SOLO:
+    daw_screen_mute(s, &s->lo.panel[hit.panel].dev->chains[hit.index]->mixer,
+                    1);
+    return 1;
+  case DAW_UI_HIT_RETURN_PRE: {
+    DAW_CHAIN *ch = s->lo.panel[hit.panel].dev->returns[hit.index];
+    daw_screen_edit(s, ch->pre ? "Sends post fader" : "Sends pre fader");
+    daw_edit_touch(s->h, &ch->pre, sizeof ch->pre);
+    ch->pre = !ch->pre;
+    daw_screen_done(s);
+    daw_screen_reinstall(s);
+    return 1;
+  }
+  case DAW_UI_HIT_RETURN: {
+    DAW_DEVICE *rack = s->lo.panel[hit.panel].dev;
+    daw_screen_show_chain(s, rack, (int)rack->n_chains + hit.index);
+    s->focus = -1;
+    return 1;
+  }
+  case DAW_UI_HIT_PAD: {
+    /* a pad: shown and heard; an empty one picked for the next sample */
+    DAW_DEVICE *rack = s->lo.panel[hit.panel].dev;
+    int k = daw_ui_pad_chain(rack, hit.index);
+    char nn[8];
+    daw_keys_name(hit.index, nn, sizeof nn);
+    if (k < 0) {
+      s->pad_note = hit.index;
+      snprintf(s->msg, sizeof s->msg,
+               "pad %s: load a sample onto it from the browser (ctrl+B)", nn);
+      return 1;
+    }
+    s->pad_note = -1;
+    daw_screen_show_chain(s, rack, k);
+    s->focus = -1;
+    if (hit.index <= 127) {
+      daw_screen_preview(s, (uint8_t)hit.index);
+    }
+    return 1;
+  }
+  default:
+    return 0;
+  }
+}

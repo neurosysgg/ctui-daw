@@ -1,4 +1,30 @@
 CC = cc
+# `make COV=1 coverage`: the suites built with clang's source-based
+# coverage, objects and test binaries of their own (build-cov/), run, and
+# what they ran reported per directory (tools/coverage.py; HTML:
+# build/cov/html/). Continuous (%c): the counters live in the file from
+# the start, so a process killed at the end (a helper) counts too
+COV ?=
+ifneq ($(COV),)
+ifneq ($(SAN)$(TSAN),)
+$(error COV can't be combined with SAN or TSAN)
+endif
+CC = clang
+COV_CFLAGS = -fprofile-instr-generate -fcoverage-mapping -fprofile-continuous
+export LLVM_PROFILE_FILE = $(CURDIR)/build/cov/raw/%c%p-%m.profraw
+endif
+# `make FUZZ=1 fuzz` (or build-fuzz/bin/fuzz-NAME): tools/fuzz/NAME.c as
+# a libFuzzer binary (clang, ASan + UBSan), objects of their own
+# (build-fuzz/); tools/fuzz.py builds and runs them
+FUZZ ?=
+ifneq ($(FUZZ),)
+ifneq ($(SAN)$(TSAN)$(COV),)
+$(error FUZZ can't be combined with SAN, TSAN or COV)
+endif
+CC = clang
+FUZZ_CFLAGS = -fsanitize=fuzzer-no-link,address,undefined \
+  -fno-sanitize-recover=all -fno-omit-frame-pointer
+endif
 UDSP_DIR = vendor/c-µdsp
 CTUI_DIR = vendor/ctui
 # Steinberg's generated C API of VST3 (the helper and the test plugin only)
@@ -54,6 +80,9 @@ export LSAN_OPTIONS = suppressions=$(CURDIR)/tools/lsan.supp:print_suppressions=
 ifneq ($(TSAN),)
 CFLAGS += -fsanitize=thread -fno-omit-frame-pointer
 BUILD = build-tsan
+# TSan's _exit() flushes stdio: a forked child's exit would write its
+# parent's buffered lines again (tools/run_tests.sh)
+export TEST_WRAP = stdbuf -oL
 endif
 
 # `make PROFILE=1`: the plan's own clock compiled in (engine/profile.h:
@@ -62,6 +91,14 @@ endif
 ifneq ($(PROFILE),)
 CFLAGS += -DDAW_PROFILE
 BUILD = build-prof
+endif
+ifneq ($(COV),)
+CFLAGS += $(COV_CFLAGS)
+BUILD = build-cov
+endif
+ifneq ($(FUZZ),)
+CFLAGS += $(FUZZ_CFLAGS)
+BUILD = build-fuzz
 endif
 ifeq ($(strip $(ARCH)),)
 BUILD := $(BUILD)-sse2
@@ -126,8 +163,7 @@ $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
 # the importers over ctui's JSON, XML and inflate: presets, the project
 # file, .dawproject (a zip)
 JSON_OBJ = $(call obj,src/import/preset.c src/import/devjson.c \
-  src/import/project.c src/import/zip.c src/import/dawproject.c \
-  src/import/dawproject_file.c)
+  src/import/project.c src/import/zip.c $(wildcard src/import/dawproject*.c))
 $(JSON_OBJ): $(BUILD)/obj/src/import/%.o: src/import/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
@@ -205,17 +241,31 @@ $(CTUI_LIB): $(CTUI_OBJ)
 	rm -f $@
 	ar rcs $@ $^
 
-# T=NAME: only the suites whose name has NAME in it
-test: $(addprefix $(BUILD)/test/,$(TESTS))
-	@fail=0; for t in $(TESTS); do \
-	  case $$t in *$(T)*) ;; *) continue ;; esac; \
-	  if (cd tests && $(TEST_ENV) ../$(BUILD)/test/$$t) > $(BUILD)/test/$$t.out 2>&1; then \
-	    printf '%-24s %s\n' $$t "$$(tail -1 $(BUILD)/test/$$t.out)"; \
-	  else cat $(BUILD)/test/$$t.out; printf '%-24s FAILED\n' $$t; fail=1; fi; \
-	done; exit $$fail
+# T=NAME: only the suites whose name has NAME in it. Side by side, a line
+# each, a failed one's whole output (tools/run_tests.sh); every suite's
+# output in build/test-out/. TEST_JOBS=1: one after the other
+TEST_RUN = $(addprefix $(BUILD)/test/,$(if $(T),$(foreach t,$(TESTS),\
+  $(if $(findstring $(T),$(t)),$(t))),$(TESTS)))
+TEST_JOBS ?= $(shell nproc)
+test: boundary $(TEST_RUN)
+	@tools/run_tests.sh $(TEST_JOBS) $(TEST_RUN)
+
+# before a commit, in one word: the suites under ASan+UBSan, then under
+# TSan, then the SSE2 build's and clang's (the same bits as the default
+# x86-64-v3 gcc build: CLAUDE.md "Bits"), then the plain build and its
+# suites (so ./ctui-daw isn't left sanitized), then lint
+check:
+	$(MAKE) --no-print-directory -j$(shell nproc) SAN=1 TSAN= test
+	$(MAKE) --no-print-directory -j$(shell nproc) SAN= TSAN=1 test
+	$(MAKE) --no-print-directory -j$(shell nproc) SAN= TSAN= ARCH= test
+	$(MAKE) --no-print-directory -j$(shell nproc) SAN= TSAN= CC=clang \
+	  BUILD=build-clang test
+	$(MAKE) --no-print-directory -j$(shell nproc) SAN= TSAN= all test
+	$(MAKE) --no-print-directory SAN= TSAN= lint
 
 # the engine does no I/O and knows no screen (snprintf for its errors
-# is all it takes from stdio)
+# is all it takes from stdio); an X_internal.h (a split file's shared
+# state, CLAUDE.md "Files") is included only beside it
 boundary:
 	@! grep -nE '#include *[<"](sndfile|ctui|pipewire|spa/)' src/engine/*.[ch] \
 	  || { echo "src/engine/ includes I/O or ctui"; exit 1; }
@@ -224,38 +274,35 @@ boundary:
 	@! grep -lE '#include *[<"](vst3_c_api|vst3/)' src/*.c src/engine/*.[ch] \
 	  src/import/*.[ch] src/io/*.[ch] src/ui/*.[ch] src/ui/screen/*.[ch] \
 	  || { echo "only src/vst3/ (the helper) may include VST3"; exit 1; }
+	@for f in $$(grep -rlE '#include "[a-z_/]+_internal\.h"' src tests tools); do \
+	  for h in $$(grep -oE '[a-z_]+_internal\.h' $$f); do \
+	    [ -f $$(dirname $$f)/$$h ] || { echo "$$f: $$h is another \
+	directory's (a split file's shared state stays in its directory)"; \
+	    exit 1; }; \
+	  done; \
+	done
 
 format:
 	clang-format -i src/*.c src/engine/*.[ch] src/import/*.[ch] src/io/*.[ch] \
 	  src/ui/*.[ch] src/ui/screen/*.[ch] src/vst3/*.[ch] tests/vst3/*.c \
 	  src/import/utrk/fx_names.c tests/*.[ch] tools/screens.c
 
-# libFuzzer on the SFZ parser (clang): run tools/fuzz/sfz-fuzz on a
-# corpus copied from tools/fuzz/seeds/sfz/
-fuzz-sfz: tools/fuzz/sfz-fuzz
-tools/fuzz/sfz-fuzz: tools/fuzz/sfz.c src/import/sfz.c src/import/sfz.h
-	clang -std=c11 -g -O1 -Isrc -I$(UDSP_DIR)/src \
-	  -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-	  -DDAW_SFZ_NO_LOAD -o $@ tools/fuzz/sfz.c src/import/sfz.c
-
-# libFuzzer on the .vstpreset reader (clang): seeds in
-# tools/fuzz/seeds/vstpreset/
-fuzz-vstpreset: tools/fuzz/vstpreset-fuzz
-tools/fuzz/vstpreset-fuzz: tools/fuzz/vstpreset.c src/io/vstpreset.c \
-  src/io/vstpreset.h
-	clang -std=c11 -g -O1 -Isrc -fsanitize=fuzzer,address,undefined \
-	  -fno-sanitize-recover=all -o $@ tools/fuzz/vstpreset.c src/io/vstpreset.c
-
-# libFuzzer on the .dawproject import (clang): project.xml and the zip's
-# directory, the rest of the tree linked as built
-FUZZ_DP_SRC = tools/fuzz/dawproject.c src/import/dawproject.c \
-  src/import/zip.c $(CTUI_DIR)/src/json/xml.c
-FUZZ_DP_OBJ = $(filter-out %/dawproject.o %/zip.o,$(LIB_OBJ)) $(UDSP_OBJ)
-fuzz-dawproject: tools/fuzz/dawproject-fuzz
-tools/fuzz/dawproject-fuzz: $(FUZZ_DP_SRC) $(FUZZ_DP_OBJ) $(CTUI_LIB)
-	clang -std=c11 -g -O1 -Isrc -I$(UDSP_DIR)/src -I$(CTUI_DIR)/src \
-	  -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-	  -o $@ $(FUZZ_DP_SRC) $(FUZZ_DP_OBJ) $(CTUI_LIB) $(LIBS)
+# the fuzzers: each harness (tools/fuzz/NAME.c) linked with the whole
+# library -- the engine, the importers, the I/O, ctui -- so a parser is
+# fuzzed as the app builds it. tools/fuzz.py builds (FUZZ=1) and runs
+# them: the corpora and crashes live in ~/.cache/ctui-daw/fuzz/. The
+# harnesses also build in a plain build, for lint
+FUZZ_SRC = $(wildcard tools/fuzz/*.c)
+FUZZ_BIN = $(patsubst tools/fuzz/%.c,$(BUILD)/bin/fuzz-%,$(FUZZ_SRC))
+$(BUILD)/obj/tools/fuzz/%.o: tools/fuzz/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
+$(BUILD)/bin/fuzz-%: $(BUILD)/obj/tools/fuzz/%.o $(LIB_OBJ) $(UDSP_OBJ) \
+  $(CTUI_LIB)
+	@[ -n "$(FUZZ)" ] || { echo "fuzzers build with FUZZ=1"; exit 1; }
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -fsanitize=fuzzer -o $@ $^ $(LIBS)
+fuzz: $(FUZZ_BIN)
 
 # the screens as text (tools/screens.c, run by tools/screens.py) on
 # vendor/ctui's pty harness (its tools/harness/), linked with ctui only
@@ -293,10 +340,58 @@ test-x: $(addprefix $(BUILD)/test/,$(TESTS))
 test-pw: $(addprefix $(BUILD)/test/,$(TESTS))
 	tools/pw-private.sh $(MAKE) test T=driver
 
+# the suites' coverage (COV=1 above): T=NAME narrows the run (the report
+# then shows what those suites reach); `tools/coverage.py --help` for
+# more. The app itself is built (its objects are the report's map of
+# src/ui/screen/) but nothing here runs it: SCREENS=1 also plays the
+# screens (tools/screens.c) with the instrumented binary
+coverage: ctui-daw $(TEST_RUN) $(if $(SCREENS),$(BUILD)/bin/screens)
+	@[ -n "$(COV)" ] || { echo "coverage builds with COV=1"; exit 1; }
+	rm -rf build/cov/raw
+	$(if $(SCREENS),@mkdir -p build/cov/screens)
+	-@tools/run_tests.sh $(TEST_JOBS) $(TEST_RUN) | tail -n 1
+	$(if $(SCREENS),-$(BUILD)/bin/screens -o build/cov/screens ./ctui-daw)
+	tools/coverage.py --html $(TEST_RUN) $(BUILD)/bin/ctui-daw-vst3 ./ctui-daw
+
+# clang's warnings and static analyzer, clang-tidy and cppcheck over our
+# sources (not vendor/), against tools/lint-baseline.txt: only new
+# findings fail (tools/lint.py --help). Its compilation database is
+# build/lint/'s, made from this Makefile's own compile lines; `make
+# compile_commands.json` copies it to the top for clangd
+LINT_BIN = ctui-daw $(BUILD)/bin/ctui-daw-vst3 \
+  $(patsubst tools/fuzz/%.c,$(BUILD)/obj/tools/fuzz/%.o,$(FUZZ_SRC)) $(addprefix $(BUILD)/test/,$(TESTS)) \
+  $(BUILD)/bin/screens $(BUILD)/bin/genproj $(BUILD)/bin/dawbench
+build/lint/compile_commands.json: Makefile tools/lint.py $(wildcard src src/*/ src/*/*/ tests tests/vst3 tools tools/fuzz)
+	@mkdir -p $(dir $@)
+	$(MAKE) --no-print-directory -nB SAN= TSAN= PROFILE= $(LINT_BIN) | \
+	  tools/lint.py compdb --cc '$(CC)' > $@.tmp && mv $@.tmp $@
+
+lint: build/lint/compile_commands.json
+	tools/lint.py
+	@if command -v ruff >/dev/null; then \
+	  ruff check --quiet $(PY_SRC) && echo "ruff: clean"; \
+	else echo "ruff: not installed, skipped"; fi
+	@if command -v shellcheck >/dev/null; then \
+	  shellcheck -S warning $(SH_SRC) && echo "shellcheck: clean"; \
+	else echo "shellcheck: not installed, skipped"; fi
+
+# the tools' other languages, ctui-wm's way: Python (ruff, ruff.toml),
+# POSIX sh (shellcheck); each skipped when not installed
+SCRIPTS = $(filter-out %.c %.h %.md %.txt %.json %.supp %.conf,\
+  $(shell git ls-files -co --exclude-standard tools 2>/dev/null | grep -v /seeds/))
+# a script's language by its first line
+shebang = $(shell awk 'FNR == 1 && /^\#!$(1)/ { print FILENAME } { nextfile }' \
+  $(SCRIPTS) 2>/dev/null)
+PY_SRC = $(sort $(filter %.py,$(SCRIPTS)) $(call shebang,\/usr\/bin\/env python3))
+SH_SRC = $(call shebang,\/bin\/(ba)?sh)
+
+compile_commands.json: build/lint/compile_commands.json
+	cp $< $@
+
 clean:
-	rm -rf build build-san build-tsan ctui-daw ctui-daw-vst3
+	rm -rf build build-san build-tsan build-cov build-fuzz ctui-daw ctui-daw-vst3
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
-.PHONY: fuzz-dawproject all test test-pw boundary format clean fuzz-sfz screens \
+.PHONY: fuzz all test test-pw boundary format clean screens check lint coverage \
 	genproj bench

@@ -129,7 +129,7 @@ void daw_export_close(DAW_EXPORT *x) {
   if (!x) {
     return;
   }
-  for (size_t k = 0; k < x->n_out; k++) {
+  for (size_t k = 0; x->out && k < x->n_out; k++) {
     OUT *o = &x->out[k];
     if (o->w) {
       daw_wav_close(o->w);
@@ -145,7 +145,7 @@ void daw_export_close(DAW_EXPORT *x) {
   if (x->rendering) {
     daw_render_close(&x->r);
   }
-  for (size_t i = 0; i < x->n_stems; i++) {
+  for (size_t i = 0; x->stems && i < x->n_stems; i++) {
     free(x->stems[i]);
   }
   free(x->stems);

@@ -638,7 +638,9 @@ static int kit(DAW_PROJECT *p, ENTRY *e, int n, DAW_FOLDER *out) {
       out->pads[i].note = free_note(used);
     }
   }
-  qsort(out->pads, out->n_pads, sizeof(*out->pads), by_note);
+  if (out->n_pads) {
+    qsort(out->pads, out->n_pads, sizeof(*out->pads), by_note);
+  }
   free(set);
   free(done);
   return ok;

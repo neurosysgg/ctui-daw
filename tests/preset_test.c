@@ -408,9 +408,9 @@ static void test_ott(void) {
       in += i >= RATE ? (double)x[i] * x[i] : 0.0;
     }
     for (int at = 0; at < RATE; at += 512) {
-      const uint32_t k = RATE - at < 512 ? (uint32_t)(RATE - at) : 512;
+      const uint32_t nk = RATE - at < 512 ? (uint32_t)(RATE - at) : 512;
       DAW_BUS bi = {x + 2 * at, 2, 1, 0}, bo = {x + 2 * at, 2, 1, 0};
-      DAW_PROCESS pr = {x + 2 * at, k,   NULL, 0,   NULL, 0,
+      DAW_PROCESS pr = {x + 2 * at, nk,  NULL, 0,   NULL, 0,
                         NULL,       &bi, 1,    &bo, 1,    NULL};
       T->process(st, &pr);
     }

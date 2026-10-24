@@ -80,6 +80,17 @@ kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
+## State, quality (session 59 = ctui-wm 268)
+
+ctui-wm's gates ported (HISTORY.md "Session 59"): `make check` (SAN,
+TSAN, SSE2, clang, plain, lint), `make lint` + its baseline, the suites
+side by side, tools/fuzz.py, `make COV=1 coverage`; the files past ~1400
+lines split (plan.c into six, screen.c into five, arranger.c, fm.c,
+dawproject.c, chain_view.c, arrange.c). Waiting on the user: the
+formatting-only commit (clang-format 23 vs 67 files) and its check in
+lint. Next: the noted DAW items (u1e, folder loads, v2), the user's
+order.
+
 ## State, threads (session 55 = ctui-wm 264)
 
 The engine on several cores: ctui-wm's `notes/daw-threads.md`. p0 built

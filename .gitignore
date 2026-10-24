@@ -2,7 +2,4 @@
 /ctui-daw
 compile_commands.json
 ctui.log
-/tools/fuzz/sfz-fuzz
-/tools/fuzz/dawproject-fuzz
-/tools/fuzz/vstpreset-fuzz
 /ctui-daw-vst3

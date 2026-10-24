@@ -101,6 +101,10 @@ static void put(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch, const float *src,
                 uint32_t frames) {
   if (ch == 1) {
     float *m = daw_bridge_in(s, bus, 0);
+    if (!src) { /* an inactive bus: silence */
+      memset(m, 0, frames * sizeof(float));
+      return;
+    }
     for (uint32_t i = 0; i < frames; i++) {
       m[i] = (src[i * 2] + src[i * 2 + 1]) * 0.5f;
     }

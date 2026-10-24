@@ -4,6 +4,73 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 59 (2026-10-24) [ctui-wm 268]: a code quality pass -- ctui-wm's gates, the big files split
+
+The user's call: before the noted DAW items, what ctui-wm does that
+ctui-daw didn't, and the huge files split. Taken over from ctui-mus's
+port (itself ctui-wm's), adapted:
+
+- **The suites side by side** (tools/run_tests.sh; outputs in
+  build/test-out/, not $(BUILD)/test/ where the binaries live): 11.6 s
+  -> 3 s. It showed bridge_test's "helper gone while loading" racing:
+  under load the helper loaded before the kill. The test plugin now
+  holds initialize() back by $DAW_TEST_PLUGIN_SLOW ms, set for that
+  case only.
+- **`make check`**: SAN, TSAN, SSE2 (ARCH=), clang (build-clang), the
+  plain build, lint -- ~75 s on 16 threads.
+- **`make lint`** (tools/lint.py, ctui-mus's; -isystem kept in the
+  database for VST3's headers; bugprone-suspicious-memory-comparison
+  quiet: renders are compared bit for bit on purpose), ruff and
+  shellcheck. The first run: 176 findings, triaged by three agents
+  (engine / import, io / vst3 / ui / tools, tests) and checked: real
+  ones fixed -- bridge.c's mono input read a NULL inactive bus on the
+  realtime side; project.c's and devjson.c's warnings with warnlen 0
+  wrote through NULL; qsort of NULL in a kit; the VST3 host's
+  attrs_set_binary(NULL, n) crashed the helper; export_close walked NULL
+  arrays after a failed calloc; screen.c's retired list dangled when
+  undo's history failed to allocate; an uninitialised tempo label; %u
+  for an int; tests: a leak in engine_test, ui_test read views[-1] /
+  groups[-1] after a failed search, zip_write.h used memory a failed
+  deflate never wrote, and ~25 setups that would crash rather than
+  FAIL -- plus -Wshadow and widening casts. 61 left in
+  tools/lint-baseline.txt, each under its reason.
+- **tools/fuzz.py** (FUZZ=1, build-fuzz/; the harnesses linked with
+  the whole library, so DAW_SFZ_NO_LOAD is gone; corpora in
+  ~/.cache/ctui-daw/fuzz/): not libFuzzer's -fork mode -- clang
+  23.1.3's fork driver segfaults in itself now and then
+  (FuzzWithFork -> secondsSinceProcessStartUp), a two-branch toy target
+  too, so --jobs runs separate fuzzers on the shared corpus, restarted
+  after a crash until the time's up. ~6 minutes over the three: clean,
+  the corpora 18196 / 15320 / 198 inputs.
+- **`make COV=1 coverage`** (tools/coverage.py): the engine 90.5 % of
+  its lines, src/ui 89.9 %, src/import 82.3 %, src/io 63.5 %, the
+  screen 0 % without SCREENS=1.
+- **The screens' `plugins` case** had been failing since d9c (the test
+  sine grew to 5 parameters, the case waited for "3 parameters"): it
+  waits for each plugin's own line now.
+- **The big files split**, ctui-wm's way (CLAUDE.md "Files"): plan.c
+  4531 -> plan.c 459, plan_build.c 1082, plan_process.c 891 (a block's
+  whole run in one file: its per-sample helpers inline),
+  plan_control.c 640, plan_deps.c 561, plan_latency.c 338,
+  plan_internal.h; screen.c 2368 -> screen.c / _frame / _keys /
+  _mouse / _file (646 / 428 / 495 / 448 / 344); arranger.c 1797 ->
+  arranger.c / arr_edit.c / arr_keys.c; fm.c 1745 -> fm.c 1191 +
+  fm_params.c (its parameters described); dawproject.c 1710 -> the
+  document and time / _tracks / _clips; chain_view.c 1489 -> + 
+  chain_menu.c; arrange.c 1449 -> + arrange_audio.c, arrange_tracks.c.
+  Done mechanically: chunks cut at section headers, then the compiler's
+  "undeclared" errors told which statics another file needs -- each
+  renamed with its module's prefix at the exact positions, declared in
+  the internal header. The same bits (the goldens, dawbench's hashes),
+  the same speed (dawbench, HEAD vs split, interleaved: within noise),
+  every screens case "same". `make boundary` checks an X_internal.h is
+  only included from its directory.
+
+Left: `make format` under clang-format 23 still reformats 67 files
+nobody touched -- a formatting-only commit, then `clang-format
+--dry-run` in lint (ctui-wm's), is the user's call; not ported:
+musl-check, deps.py (make boundary covers the layering), valgrind.
+
 ## Session 58 (2026-10-24) [ctui-wm 267]: p5, fewer splits
 
 ctui-wm's `notes/daw-threads.md` p5. The render and the engine cut a

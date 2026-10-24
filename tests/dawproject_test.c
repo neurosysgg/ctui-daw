@@ -644,6 +644,7 @@ static void test_odd(void) {
 /* --- the zip ------------------------------------------------------------ */
 
 static char *file_bytes(const char *path, size_t *n) {
+  *n = 0;
   FILE *f = fopen(path, "rb");
   if (!f) {
     return NULL;
@@ -651,7 +652,11 @@ static char *file_bytes(const char *path, size_t *n) {
   fseek(f, 0, SEEK_END);
   long len = ftell(f);
   fseek(f, 0, SEEK_SET);
-  char *b = malloc((size_t)len + 1);
+  char *b = len < 0 ? NULL : malloc((size_t)len + 1);
+  if (!b) {
+    fclose(f);
+    return NULL;
+  }
   *n = fread(b, 1, (size_t)len, f);
   fclose(f);
   return b;

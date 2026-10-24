@@ -1,8 +1,7 @@
 #define _DEFAULT_SOURCE /* strdup */
 
 /* libFuzzer on the SFZ parser (src/import/sfz.c): text from outside.
- * `make fuzz-sfz` builds tools/fuzz/sfz-fuzz; run it with a corpus dir
- * (tools/fuzz/seeds/sfz/ to start) and -max_total_time=S. */
+ * `tools/fuzz.py sfz` builds and runs it (seeds in tools/fuzz/seeds/sfz/). */
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -16,6 +15,8 @@ static char *include(void *user, const char *path) {
   (void)path;
   return strdup("<region> sample=inc.wav key=c4\n#include \"x\"\n");
 }
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   DAW_SFZ s;

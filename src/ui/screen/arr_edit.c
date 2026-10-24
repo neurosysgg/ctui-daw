@@ -1,0 +1,532 @@
+#define _POSIX_C_SOURCE 200809L
+#include "fx/dyn.h"
+#include "screen_internal.h"
+
+/* --- edits -------------------------------------------------------------- */
+
+/* the cursor at tick, the view following it */
+int daw_screen_fits(const DAW_TRACK *t, const DAW_CLIP *c) {
+  return c->sample ? t->kind == DAW_TRACK_AUDIO : t->kind == DAW_TRACK_MIDI;
+}
+
+void daw_screen_cursor_to(SCREEN *s, int64_t tick) {
+  s->cursor = tick < 0 ? 0 : tick;
+  daw_arr_reveal(&s->view, s->cursor, s->tl_w, 4);
+}
+
+/* after an edit of the clips: the song again, the cursor kept */
+void daw_screen_clips_changed(SCREEN *s) {
+  daw_screen_reinstall(s);
+  if (s->p->looping) {
+    daw_engine_loop(s->e, 1, s->p->loop[0], s->p->loop[1]);
+  }
+}
+
+/* clip c of track t to start on track to (the cursor kept on it) */
+void daw_screen_move_clip(SCREEN *s, DAW_TRACK *t, DAW_CLIP *c, DAW_TRACK *to,
+                          int64_t start) {
+  if (!t || !c) {
+    snprintf(s->msg, sizeof s->msg, "No clip at the cursor.");
+    return;
+  }
+  if (!daw_screen_fits(to, c) || daw_screen_frozen(s, t) ||
+      daw_screen_frozen(s, to)) {
+    return;
+  }
+  const int64_t off = s->cursor - c->start;
+  start = start < 0 ? 0 : start;
+  daw_screen_edit(s, "Move clip");
+  DAW_CLIP *now = daw_arr_move(s->h, s->p, t, c, to, start);
+  if (!now) {
+    daw_edit_cancel(s->h); /* half done: back */
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  daw_screen_done(s);
+  const int ti = daw_track_index(s->p, to);
+  if (ti != s->track) {
+    daw_screen_select_track(s, ti);
+  }
+  daw_screen_cursor_to(s, now->start + off);
+  s->reveal = 1;
+  daw_screen_clips_changed(s);
+}
+
+/* the nearest track shown above / below the selected one that clip c
+ * can go onto (its kind), -1 */
+int daw_screen_like_lane(SCREEN *s, const DAW_CLIP *c, int dir) {
+  int i = s->track;
+  for (;;) {
+    int j = daw_arr_step_track(s->p, i, dir);
+    if (j == i) {
+      return -1;
+    }
+    if (daw_screen_fits(s->p->tracks[j], c)) {
+      return j;
+    }
+    i = j;
+  }
+}
+
+void daw_screen_do_split(SCREEN *s) {
+  DAW_CLIP *c = daw_screen_clip(s);
+  if (!c || s->cursor <= c->start) {
+    snprintf(s->msg, sizeof s->msg, "%s",
+             c ? "The cursor is at the clip's start."
+               : "No clip at the cursor.");
+    return;
+  }
+  if (daw_screen_frozen(s, daw_screen_track(s))) {
+    return;
+  }
+  daw_screen_edit(s, "Split clip");
+  DAW_CLIP *tail = daw_arr_split(s->h, s->p, daw_screen_track(s), c, s->cursor);
+  if (!tail) {
+    daw_edit_cancel(s->h);
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_clips_changed(s);
+}
+
+void daw_screen_duplicate(SCREEN *s) {
+  DAW_CLIP *c = daw_screen_clip(s);
+  if (!c) {
+    snprintf(s->msg, sizeof s->msg, "No clip at the cursor.");
+    return;
+  }
+  if (daw_screen_frozen(s, daw_screen_track(s))) {
+    return;
+  }
+  const int64_t off = s->cursor - c->start;
+  daw_screen_edit(s, "Duplicate clip");
+  DAW_CLIP *d = daw_arr_duplicate(s->h, s->p, daw_screen_track(s), c);
+  if (!d) {
+    daw_edit_cancel(s->h);
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_cursor_to(s, d->start + off); /* the copy selected */
+  daw_screen_clips_changed(s);
+}
+
+/* ctrl+shift+M: an empty clip a bar long from the grid line at the
+ * cursor */
+void daw_screen_new_clip(SCREEN *s) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t || t->kind != DAW_TRACK_MIDI) {
+    snprintf(s->msg, sizeof s->msg,
+             "Select a MIDI track (ctrl+shift+T makes one).");
+    return;
+  }
+  if (daw_screen_frozen(s, t)) {
+    return;
+  }
+  const int64_t at = daw_arr_snap(s->p, daw_screen_grid(s), s->cursor, -1);
+  daw_screen_edit(s, "Insert MIDI clip");
+  DAW_CLIP *c =
+      daw_arr_new_clip(s->h, s->p, t, at, daw_arr_bar_ticks(s->p, at));
+  if (!c) {
+    daw_edit_cancel(s->h);
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_cursor_to(s, at);
+  daw_screen_clips_changed(s);
+}
+
+/* ctrl+C, ctrl+X: the clip at the cursor onto the clipboard (cut: out) */
+void daw_screen_copy_clip(SCREEN *s, int cut) {
+  DAW_CLIP *c = daw_screen_clip(s);
+  DAW_CLIP *d = c ? daw_arr_clip_copy(c) : NULL;
+  if (!d) {
+    snprintf(s->msg, sizeof s->msg, "%s",
+             c ? "Out of memory." : "No clip at the cursor.");
+    return;
+  }
+  daw_screen_range_board_free(s);
+  daw_clip_free(s->board);
+  s->board = d;
+  if (cut && !daw_screen_frozen(s, daw_screen_track(s))) {
+    daw_screen_edit(s, "Cut clip");
+    daw_arr_delete(s->h, daw_screen_track(s), c);
+    daw_screen_done(s);
+    daw_screen_clips_changed(s);
+  }
+}
+
+/* ctrl+V: the clipboard's clip at the grid line at the cursor, the
+ * cursor after it (pasting again lays them end to end) */
+void daw_screen_paste(SCREEN *s) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!s->board || !t || !daw_screen_fits(t, s->board)) {
+    snprintf(s->msg, sizeof s->msg, "%s",
+             !s->board          ? "Nothing copied (ctrl+C)."
+             : s->board->sample ? "Select an audio track."
+                                : "Select a MIDI track.");
+    return;
+  }
+  if (daw_screen_frozen(s, t)) {
+    return;
+  }
+  const int64_t at = daw_arr_snap(s->p, daw_screen_grid(s), s->cursor, -1);
+  daw_screen_edit(s, "Paste clip");
+  DAW_CLIP *c = daw_arr_paste(s->h, s->p, t, s->board, at);
+  if (!c) {
+    daw_edit_cancel(s->h);
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_cursor_to(s, daw_clip_end(c));
+  daw_screen_clips_changed(s);
+}
+
+void daw_screen_delete_clip(SCREEN *s) {
+  DAW_CLIP *c = daw_screen_clip(s);
+  if (!c || daw_screen_frozen(s, daw_screen_track(s))) {
+    return;
+  }
+  daw_screen_edit(s, "Delete clip");
+  daw_arr_delete(s->h, daw_screen_track(s), c);
+  daw_screen_done(s);
+  daw_screen_clips_changed(s);
+}
+
+/* --- take lanes (d4d) --------------------------------------------------- */
+
+/* [a, b) of track's take lane `take` comped into it */
+void daw_screen_comp(SCREEN *s, int track, int take, int64_t a, int64_t b) {
+  DAW_TRACK *t =
+      track >= 0 && track < (int)s->p->n_tracks ? s->p->tracks[track] : NULL;
+  if (!t || take < 0 || (size_t)take >= t->n_takes || b <= a ||
+      daw_screen_frozen(s, t)) {
+    return;
+  }
+  daw_screen_edit(s, "Comp");
+  if (!daw_arr_comp(s->h, s->p, t, t->takes[take], a, b)) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+  }
+  daw_screen_done(s);
+  daw_screen_clips_changed(s);
+}
+
+/* Enter on a take lane: its clip at the cursor into the track; ctrl:
+ * the grid step there, the cursor on (a comp swiped by key) */
+void daw_screen_comp_key(SCREEN *s, int step) {
+  if (step) {
+    const int64_t a = daw_arr_snap(s->p, daw_screen_grid(s), s->cursor, -1);
+    const int64_t b = daw_arr_step(s->p, daw_screen_grid(s), a, 1);
+    daw_screen_comp(s, s->track, s->lane_take, a, b);
+    daw_screen_cursor_to(s, b);
+    return;
+  }
+  const DAW_CLIP *c = daw_screen_take_clip(s);
+  if (!c) {
+    snprintf(s->msg, sizeof s->msg,
+             "No take at the cursor (ctrl+Enter comps the grid step).");
+    return;
+  }
+  daw_screen_comp(s, s->track, s->lane_take, c->start, daw_clip_end(c));
+}
+
+/* Del on a take lane: its clip at the cursor; ctrl: the lane */
+void daw_screen_delete_take(SCREEN *s, int lane) {
+  DAW_TRACK *t = daw_screen_track(s);
+  DAW_TRACK *l = daw_screen_sel_take(s);
+  if (!t || !l || daw_screen_frozen(s, t)) {
+    return;
+  }
+  if (lane) {
+    char label[64];
+    snprintf(label, sizeof label, "Delete %.40s", l->name);
+    daw_screen_edit(s, label);
+    daw_arr_take_delete(s->h, t, (size_t)s->lane_take);
+    daw_screen_done(s);
+    s->lane_take = s->lane_take > 0 ? s->lane_take - 1 : t->n_takes ? 0 : -1;
+    if (!t->n_takes) {
+      t->takes_shown = 0;
+    }
+    return;
+  }
+  DAW_CLIP *c = daw_screen_take_clip(s);
+  if (c) {
+    daw_screen_edit(s, "Delete take clip");
+    daw_arr_delete(s->h, l, c);
+    daw_screen_done(s);
+  }
+}
+
+/* ctrl+alt+U (Ableton's): the selected track's take lanes shown or not */
+void daw_screen_takes_toggle(SCREEN *s) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t || !t->n_takes) {
+    snprintf(s->msg, sizeof s->msg,
+             "No take lanes: a loop recorded, or a take over clips, makes "
+             "them.");
+    return;
+  }
+  t->takes_shown = !t->takes_shown; /* the view's: saved, not undone */
+  if (!t->takes_shown) {
+    s->lane_take = -1;
+  }
+  s->reveal = 1;
+}
+
+/* ctrl+T an audio track, ctrl+shift+T a MIDI one (Ableton's) */
+/* ctrl+shift+R: the tracks selected armed (the others disarmed), or
+ * disarmed when the selected one is armed */
+void daw_screen_arm_selected(SCREEN *s) {
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
+  if (first < 0 || s->track < 0) {
+    return;
+  }
+  if (first == last || s->p->tracks[s->track]->arm) {
+    daw_screen_arm(s, s->track, 0);
+    return;
+  }
+  for (size_t k = 0; k < s->p->n_tracks; k++) {
+    s->p->tracks[k]->arm = 0;
+  }
+  for (int i = first; i <= last; i++) {
+    if (s->p->tracks[i]->kind == DAW_TRACK_MIDI ||
+        s->p->tracks[i]->kind == DAW_TRACK_AUDIO) {
+      daw_screen_arm(s, i, 1);
+    }
+  }
+}
+
+void daw_screen_new_return(SCREEN *s) {
+  daw_screen_edit(s, "Insert return track");
+  const int at = daw_arr_return_new(s->h, s->p);
+  if (at < 0) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "%d return tracks at most.", DAW_SENDS);
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+  s->anchor = -1;
+  daw_screen_select_track(s, at);
+  s->reveal = 1;
+  snprintf(s->msg, sizeof s->msg,
+           "%c %s: a adds an effect; the tracks' sends %c feed it (Tab: the "
+           "Mixer).",
+           'A' + daw_return_order(s->p, at), s->p->tracks[at]->name,
+           'A' + daw_return_order(s->p, at));
+}
+
+void daw_screen_new_track(SCREEN *s, DAW_TRACK_KIND kind) {
+  daw_screen_edit(s, kind == DAW_TRACK_AUDIO ? "Insert audio track"
+                                             : "Insert MIDI track");
+  int at = daw_arr_track_new(
+      s->h, s->p, s->p->n_tracks ? daw_arr_shown(s->p, s->track) : -1, kind);
+  if (at < 0) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  if (kind == DAW_TRACK_AUDIO) {
+    daw_screen_input_default(s, s->p->tracks[at]);
+  }
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+  s->anchor = -1;
+  daw_screen_select_track(s, at);
+  s->reveal = 1;
+  snprintf(s->msg, sizeof s->msg, "%s: %s", s->p->tracks[at]->name,
+           kind == DAW_TRACK_AUDIO
+               ? "ctrl+B, Enter on an audio file puts it here as a clip."
+               : "ctrl+B loads an instrument onto it, a adds one.");
+}
+
+void daw_screen_group(SCREEN *s) {
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
+  daw_screen_edit(s, "Group tracks");
+  int g = daw_arr_group(s->h, s->p, first, last);
+  if (g < 0) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg,
+             "Those tracks aren't in one daw_screen_group (shift+click picks a "
+             "range).");
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+  s->anchor = -1;
+  daw_screen_select_track(s, g);
+  s->reveal = 1;
+}
+
+void daw_screen_delete_tracks(SCREEN *s) {
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
+  if (!s->p->n_tracks) {
+    return;
+  }
+  daw_screen_edit(s, last > first ? "Delete tracks" : "Delete track");
+  int gone = daw_arr_track_delete(s->h, s->p, first, last);
+  daw_screen_done(s);
+  if (!gone) {
+    return;
+  }
+  s->anchor = -1;
+  int sel = first < (int)s->p->n_tracks ? first : (int)s->p->n_tracks - 1;
+  daw_screen_reinstall(s);
+  if (sel >= 0) {
+    daw_screen_select_track(s, daw_arr_shown(s->p, sel));
+  } else { /* none left */
+    s->track = 0;
+    s->sel_id = 0;
+    daw_screen_route(s);
+  }
+  snprintf(s->msg, sizeof s->msg, "%d track%s deleted (ctrl+Z brings %s back).",
+           gone, gone > 1 ? "s" : "", gone > 1 ? "them" : "it");
+}
+
+void daw_screen_do_fold(SCREEN *s, int i) {
+  DAW_TRACK *t = s->p->tracks[i];
+  if (t->kind == DAW_TRACK_GROUP) {
+    t->folded = !t->folded; /* the view's: no undo step */
+  }
+}
+
+/* ctrl+L: the loop over the clip at the cursor (else its bar), or off */
+void daw_screen_loop_toggle(SCREEN *s, int again) {
+  if (s->p->looping && !again) {
+    daw_screen_loop_set(s, 0, s->p->loop[0], s->p->loop[1]);
+    return;
+  }
+  DAW_CLIP *c = daw_screen_clip(s);
+  if (c) {
+    daw_screen_loop_set(s, 1, c->start, daw_clip_end(c));
+  } else {
+    DAW_ARR_GRID bar = {daw_arr_bar_ticks(s->p, s->cursor), 1};
+    const int64_t a = daw_arr_snap(s->p, bar, s->cursor, -1);
+    daw_screen_loop_set(s, 1, a, a + bar.ticks);
+  }
+}
+
+void daw_screen_begin_rename(SCREEN *s) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t) {
+    return;
+  }
+  snprintf(s->text_in, sizeof s->text_in, "%s", t->name);
+  s->typing = 1;
+  s->typing_for = TYPE_RENAME;
+}
+
+/* --- the menus' actions -----------------------------------------------------
+ */
+
+void daw_screen_arranger_act(SCREEN *s, int act) {
+  DAW_TRACK *t = daw_screen_track(s);
+  switch (act) {
+  case DAW_SCREEN_ARR_OPEN:
+    if (daw_screen_clip(s)) {
+      daw_screen_roll_open(s, daw_screen_clip(s));
+    }
+    return;
+  case DAW_SCREEN_ARR_CUT:
+  case DAW_SCREEN_ARR_COPY:
+    daw_screen_copy_clip(s, act == DAW_SCREEN_ARR_CUT);
+    return;
+  case DAW_SCREEN_ARR_PASTE:
+    daw_screen_paste(s);
+    return;
+  case DAW_SCREEN_ARR_DUPLICATE:
+    daw_screen_duplicate(s);
+    return;
+  case DAW_SCREEN_ARR_SPLIT:
+    daw_screen_do_split(s);
+    return;
+  case DAW_SCREEN_ARR_DELETE:
+    daw_screen_delete_clip(s);
+    return;
+  case DAW_SCREEN_ARR_LOOP:
+    daw_screen_loop_toggle(s, 1);
+    return;
+  case DAW_SCREEN_ARR_NEW_CLIP:
+    daw_screen_new_clip(s);
+    return;
+  case DAW_SCREEN_ARR_MIDI_TRACK:
+  case DAW_SCREEN_ARR_AUDIO_TRACK:
+    daw_screen_new_track(s, act == DAW_SCREEN_ARR_MIDI_TRACK ? DAW_TRACK_MIDI
+                                                             : DAW_TRACK_AUDIO);
+    return;
+  case DAW_SCREEN_ARR_RETURN:
+    daw_screen_new_return(s);
+    return;
+  case DAW_SCREEN_ARR_GROUP:
+    daw_screen_group(s);
+    return;
+  case DAW_SCREEN_ARR_DELETE_TRACKS:
+    daw_screen_delete_tracks(s);
+    return;
+  case DAW_SCREEN_ARR_RENAME:
+    daw_screen_begin_rename(s);
+    return;
+  case DAW_SCREEN_ARR_ARM:
+    if (t) {
+      daw_screen_arm(s, s->track, 0);
+    }
+    return;
+  case DAW_SCREEN_ARR_MUTE:
+  case DAW_SCREEN_ARR_SOLO:
+    if (t) {
+      daw_screen_mute(s, &t->chain.mixer, act == DAW_SCREEN_ARR_SOLO);
+    }
+    return;
+  case DAW_SCREEN_ARR_FOLD:
+    if (t) {
+      daw_screen_do_fold(s, s->track);
+    }
+    return;
+  case DAW_SCREEN_ARR_TAKES:
+    daw_screen_takes_toggle(s);
+    return;
+  case DAW_SCREEN_ARR_INPUT:
+    daw_screen_open_inputs(s, s->track);
+    return;
+  case DAW_SCREEN_ARR_REDUCED:
+    daw_screen_reduced_toggle(s);
+    return;
+  case DAW_SCREEN_ARR_FREEZE:
+    daw_screen_freeze_toggle(s, s->track);
+    return;
+  case DAW_SCREEN_ARR_FLATTEN:
+    daw_screen_flatten(s, s->track);
+    return;
+  case DAW_SCREEN_ARR_BOUNCE:
+    daw_screen_bounce(s, s->track);
+    return;
+  case DAW_SCREEN_ARR_DEVICES:
+    s->detail = DETAIL_DEVICES;
+    s->pane = PANE_DEVICES;
+    return;
+  case DAW_SCREEN_ARR_RANGE_LOOP:
+  case DAW_SCREEN_ARR_RANGE_COPY:
+  case DAW_SCREEN_ARR_RANGE_CUT:
+  case DAW_SCREEN_ARR_RANGE_DELETE:
+  case DAW_SCREEN_ARR_RANGE_PASTE:
+  case DAW_SCREEN_ARR_RANGE_CLIP:
+  case DAW_SCREEN_ARR_TIME_DELETE:
+  case DAW_SCREEN_ARR_TIME_INSERT:
+  case DAW_SCREEN_ARR_TIME_CUT:
+  case DAW_SCREEN_ARR_TIME_PASTE:
+  case DAW_SCREEN_ARR_TIME_DUPLICATE:
+    daw_screen_range_act(s, act);
+    return;
+  case DAW_SCREEN_ARR_BROWSE:
+    s->fill.on = 0;
+    s->br_on = s->br_focus = 1;
+    snprintf(s->msg, sizeof s->msg,
+             "Enter on an audio file puts it on the track at the cursor.");
+    return;
+  default:
+    return;
+  }
+}

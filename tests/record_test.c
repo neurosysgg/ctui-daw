@@ -421,7 +421,9 @@ static void test_ui_capture(void) {
                       strstr(path, "/1 Au-dio 1.wav"),
                   "a take's file: its track's name, 1 (%s)", path);
   FILE *f = fopen(path, "w");
-  fclose(f);
+  if (f) {
+    fclose(f);
+  }
   DAW_TEST_ASSERT(daw_ui_take_path(dir, "1 Au/dio", path, sizeof path) &&
                       strstr(path, "/1 Au-dio 2.wav"),
                   "then 2 (%s)", path);

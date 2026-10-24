@@ -727,7 +727,17 @@ make -j$(nproc)                  # ./ctui-daw, ./ctui-daw-vst3 (the plugins'
                                  # $CTUI_DAW_VST3); for x86-64-v3 (AVX2),
                                  # glibc refuses it on an older CPU
 make ARCH= -j$(nproc)            # the portable build (SSE2, build-sse2/)
-make test [T=NAME]               # tests/*_test.c, from tests/ (their data)
+make test [T=NAME]               # tests/*_test.c, from tests/ (their data),
+                                 # side by side (TEST_JOBS=1: one at a time)
+make check                       # before a commit: SAN, TSAN, SSE2, clang,
+                                 # the plain build's suites, lint (~75 s)
+make lint                        # clang warnings + analyzer, clang-tidy,
+                                 # cppcheck vs tools/lint-baseline.txt;
+                                 # ruff, shellcheck
+make COV=1 coverage [T=NAME]     # the suites' coverage per module
+                                 # (SCREENS=1: the screens too; build/cov/)
+tools/fuzz.py [NAME|all] --time S  # libFuzzer on the parsers (--replay,
+                                 # --merge, --repro FILE; ~/.cache/ctui-daw/fuzz)
 make SAN=1 test                  # ASan + UBSan (build-san/; tools/lsan.supp)
 make TSAN=1 test                 # ThreadSanitizer (build-tsan/)
 make test-pw                     # the PipeWire driver's cases, on a PipeWire
@@ -740,7 +750,8 @@ make ARCH= test                  # the SSE2 paths (build-sse2/)
 make UDSP_DIR=../c-µdsp test     # against the c-µdsp checkout
 make boundary                    # src/engine/ includes no I/O, no ctui;
                                  # src/ui/'s logic no ctui (src/ui/screen/ does);
-                                 # only src/vst3/ includes VST3
+                                 # only src/vst3/ includes VST3; an
+                                 # X_internal.h only from its directory
 make format                      # clang-format our sources
 make screens                     # build/bin/screens: the screens as text
 tools/screens.py [--rev REV] [CASE...]  # ... REV's build (HEAD) vs the
@@ -773,7 +784,8 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
                 racks)
   devices.c     the built-in devices over c-µdsp
   synth.c       daw.synth, the polyphonic synth
-  fm.c          daw.fm, the FM synth (Operator's shape)
+  fm.c          daw.fm, the FM synth (Operator's shape); fm_params.c
+                its parameters described; fm_internal.h
   eq8.c         daw.eq8, EQ Eight
   dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb,
@@ -786,7 +798,14 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
                 random, scale, velocity; what they share
   bands.c       an effect rack's split into bands (the plan's, d10d)
   fx.h          what the effects share: glides, the control period
-  plan.c        the model compiled for rendering (instances kept)
+  plan.c        the model compiled for rendering (instances kept): the
+                plan's life, notes, meters, the mixer's calls;
+                plan_build.c (the ops built: the tree walked, gains,
+                what's heard), plan_latency.c (sidechains, delay
+                compensation), plan_control.c (macros, learned
+                controllers, modulators, automation), plan_deps.c (the
+                ops' dependencies, tasks), plan_process.c (a block run:
+                one thread or the pool); plan_internal.h
   profile.c     the plan's clock (-DDAW_PROFILE: make PROFILE=1)
   clips.c       audio tracks' clips as they play: regions, streaming
                 slots claimed ahead
@@ -810,7 +829,10 @@ src/import/   files in and out: project.c (the project folder),
               impulses.c (the Impulses folder, its factory set written),
               audio_clip.c (a file as a clip's sample: converted,
               its waveform); dawproject.c (.dawproject's project.xml
-              into a project), dawproject_file.c (its zip's files),
+              into a project: the tree, time, tempo, markers, the
+              whole), dawproject_tracks.c (devices, tracks),
+              dawproject_clips.c (clips), dawproject_internal.h,
+              dawproject_file.c (its zip's files),
               zip.c (a zip read: zip64, stored / deflated)
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis
@@ -829,7 +851,10 @@ src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
 src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               (the computer keyboard), layout.c (a chain's panels and
               knobs), arrange.c (the Arrangement: the view, lanes, grid,
-              ruler, hits, the clips' and tracks' edits, a typed tempo),
+              ruler, hits, the clips' edits, a typed tempo;
+              arrange_audio.c: audio clips, warps, take lanes;
+              arrange_tracks.c: the clipboard, the tracks' edits,
+              flatten and bounce; arrange_internal.h),
               roll.c (the piano roll: its view, hits, the notes' edits,
               in a key too), mapping.c,
               paramlist.c (a plugin's parameters as a list), browser.c,
@@ -841,11 +866,17 @@ src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               (a convolver's response as its picture draws it),
               tempolane.c (the tempo lane: its range, line, points'
               edits)
-src/ui/screen/  the screen itself (ctui): screen.c (the frame, keys and
-              the mouse handed out, undo, saving), menus.c (the grid's,
+src/ui/screen/  the screen itself (ctui): screen.c (helpers, the run),
+              screen_frame.c (the frame: transport, piano strip, help,
+              layout), screen_keys.c, screen_mouse.c (the keys and the
+              mouse handed out), screen_file.c (undo, the project file,
+              imports), menus.c (the grid's,
               tempo's and key's menus, the transport's mouse),
-              arranger.c, arr_menu.c (the Arrangement's menus),
-              roll_view.c, clip_view.c, chain_view.c, browser_view.c,
+              arranger.c (the Arrangement drawn), arr_edit.c (its
+              edits, take lanes, menu actions), arr_keys.c (its keys,
+              the mouse), arr_menu.c (its menus),
+              roll_view.c, clip_view.c, chain_view.c (the chain's
+              knobs), chain_menu.c (the devices' menus), browser_view.c,
               input_view.c (the inputs: the header row, the picker),
               record_view.c (the record button, takes placed),
               param_view.c (a plugin's parameters), fm_view.c (FM's
@@ -869,10 +900,10 @@ tools/        genproj.c (made-up real-sized projects), dawbench.c (a
               render timed a quantum at a time; make bench),
               screens.c / screens.py (the screens on ctui's pty harness),
               utrk_golden.py, pw-private.sh (+ .conf), x-private.sh,
-              lsan.supp, fuzz/
-              (libFuzzer on the SFZ parser, make fuzz-sfz, on the
-              .dawproject import, make fuzz-dawproject, and on the
-              .vstpreset reader, make fuzz-vstpreset)
+              lsan.supp, run_tests.sh (the suites side by side),
+              lint.py + lint-baseline.txt (make lint), coverage.py,
+              fuzz.py + fuzz/ (libFuzzer on the SFZ parser, the
+              .dawproject import and the .vstpreset reader; seeds/)
 vendor/       ctui, c-µdsp, vst3_c_api (Steinberg's, v3.8.1: BSD-3
               style) (submodules); minimp3 (CC0, via ctui-mus)
 ```

@@ -227,7 +227,7 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
   if (w * h > (int)sizeof bits || n <= 0 || !smp->peaks) {
     return;
   }
-  memset(bits, 0, (size_t)(w * h));
+  memset(bits, 0, (size_t)w * (size_t)h);
   const float mid = (float)(dots_h - 1) * 0.5f;
   const DAW_TEMPO_MAP *m = &s->p->tempo;
   const int64_t cf = daw_tempo_map_frame(m, c->start);

@@ -78,7 +78,7 @@ void daw_screen_tempo_lane_view(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play) {
   /* the line: two dots across a cell, the tempo at each half column's
    * middle, joined down to the last so a jump stays whole */
   unsigned char bits[8192];
-  memset(bits, 0, (size_t)(w * rows));
+  memset(bits, 0, (size_t)w * (size_t)rows);
   int prev = -1;
   for (int i = 0; i < 2 * w; i++) {
     const int64_t tick =

@@ -558,8 +558,9 @@ static void test_fm_view(void) {
   DAW_TEST_ASSERT(pics == 9 && srcs == 3 && voice >= 0 &&
                       d->type->pictures[0].kind == DAW_PICTURE_ALGORITHM,
                   "nine pictures and the three sources (%d, %d)", pics, srcs);
+  const int vi = voice < 0 ? 0 : voice; /* a failed count: still in bounds */
   const DAW_UI_HIT h =
-      daw_ui_hit(&lo, pn->views[voice].row + 1, pn->views[voice].col + 2);
+      daw_ui_hit(&lo, pn->views[vi].row + 1, pn->views[vi].col + 2);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_PICTURE && h.index == 0,
                   "a picture hit as one");
   daw_project_free(p);
@@ -613,7 +614,8 @@ static void test_folding(void) {
                   "B folded: a column of %d, none of its knobs, the panel %d "
                   "narrower",
                   DAW_UI_FOLD_W, bw - DAW_UI_FOLD_W);
-  DAW_UI_HIT h = daw_ui_hit(&lo, pn->row + 3, pn->groups[b].col + 1);
+  DAW_UI_HIT h =
+      daw_ui_hit(&lo, pn->row + 3, pn->groups[b < 0 ? 0 : b].col + 1);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_GROUP && h.index == 1,
                   "its column: the group's hit");
   h = daw_ui_hit(&lo, pn->row + pn->h - 1, pn->groups[0].col + 1);
@@ -1178,7 +1180,7 @@ static void test_browser(void) {
 /* the effect picker's list, the sidechain's sources in turn, devices in
  * and out of a chain */
 static void test_editing(void) {
-  const DAW_DEVICE_TYPE *t[DAW_UI_PICK_MAX];
+  const DAW_DEVICE_TYPE *t[DAW_UI_PICK_MAX] = {0};
   int n = daw_ui_effects(t, DAW_UI_PICK_MAX);
   int eq = 0, rack = 0, inst = 0;
   for (int i = 0; i < n; i++) {
@@ -1616,6 +1618,10 @@ static void test_env_lanes(void) {
       v && v->kind == DAW_AUTO_MIXER && v->param == DAW_MIXER_VOLUME &&
           v->shown && !strcmp(buf, "Mixer: volume") && !strcmp(txt, "0.0 dB"),
       "shown first: the volume, at the fader's 0 dB (%s, %s)", buf, txt);
+  if (!v) {
+    daw_project_free(p);
+    return;
+  }
   DAW_ENVELOPE *lv = daw_env_get(t, DAW_AUTO_DEVICE, g->id, 0);
   daw_env_insert(lv, 0, 0.5f);
   DAW_ENVELOPE *pan = daw_ui_env_cycle(p, t, 1);
@@ -1623,8 +1629,8 @@ static void test_env_lanes(void) {
   DAW_ENVELOPE *back = daw_ui_env_cycle(p, t, 1);
   DAW_ENVELOPE *prev = daw_ui_env_cycle(p, t, -1);
   daw_ui_env_label(p, t, third, buf, sizeof buf);
-  DAW_TEST_ASSERT(pan->param == DAW_MIXER_PAN && third == lv && back == v &&
-                      prev == lv && lv->shown && !v->shown &&
+  DAW_TEST_ASSERT(pan && pan->param == DAW_MIXER_PAN && third == lv &&
+                      back == v && prev == lv && lv->shown && !v->shown &&
                       !strcmp(buf, "Tracker gain: level"),
                   "volume, pan, the gain's level (it has points), round; "
                   "back (%s)",

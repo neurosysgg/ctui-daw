@@ -49,8 +49,18 @@ static int zip_write(const char *path, const MEMBER *m, size_t n, int zip64,
     comp[i] = (unsigned char *)m[i].data;
     clen[i] = m[i].len;
     if (m[i].deflate) {
-      size_t z;
+      size_t z = 0;
       unsigned char *c = ctui_deflate_compress(m[i].data, m[i].len, &z);
+      if (!c || z < 6) { /* declined (too big, empty): no zip */
+        free(c);
+        for (size_t j = 0; j < i; j++) {
+          if (m[j].deflate) {
+            free(comp[j]);
+          }
+        }
+        free(buf);
+        return 0;
+      }
       comp[i] = malloc(z - 6);
       memcpy(comp[i], c + 2, z - 6); /* the raw stream: no zlib frame */
       clen[i] = z - 6;

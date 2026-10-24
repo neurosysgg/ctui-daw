@@ -80,8 +80,10 @@ static void test_macros_model(void) {
   DAW_MACRO_MAP *m = daw_macro_map(r.p, r.rack, 0, r.synth, r.cutoff);
   DAW_TEST_ASSERT(m && m->min == 20.0f && m->max == 20000.0f,
                   "a macro onto the synth's cutoff, its whole range");
-  m->min = 200.0f;
-  m->max = 2000.0f;
+  if (m) {
+    m->min = 200.0f;
+    m->max = 2000.0f;
+  }
   /* macro 2 of the outer rack onto macro 1 of the inner, that one onto
    * the EQ's output gain */
   DAW_TEST_ASSERT(daw_macro_map(r.p, r.rack, 1, r.inner, DAW_RACK_MACRO(0)) &&

@@ -49,10 +49,12 @@ static void check(CHECK *c, const char *what) {
   int changed = after && c->before && strcmp(after, c->before);
   const char *label = daw_history_undo(c->h);
   char *undone = text_of(c->p);
-  int ok_undo = label && undone && !strcmp(undone, c->before) && builds(c->p);
+  int ok_undo = label && undone && c->before && !strcmp(undone, c->before) &&
+                builds(c->p);
   const char *again = daw_history_redo(c->h);
   char *redone = text_of(c->p);
-  int ok_redo = again && redone && !strcmp(redone, after) && builds(c->p);
+  int ok_redo =
+      again && redone && after && !strcmp(redone, after) && builds(c->p);
   DAW_TEST_ASSERT(changed && ok_undo && ok_redo,
                   "%s: undone, as it was; redone, as it became (\"%s\")", what,
                   label ? label : "-");

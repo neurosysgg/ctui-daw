@@ -40,7 +40,7 @@
 
 /* what the node asks for while idle: the desktop's quantum, i.e.
  * nothing of its own */
-#define PW_IDLE_QUANTUM 1024
+#define PW_IDLE_QUANTUM 1024u
 #define PW_OPEN_WAIT_S 2
 /* the most frames a cycle may have (PipeWire's clock.max-quantum is
  * 8192); a longer one plays silence */

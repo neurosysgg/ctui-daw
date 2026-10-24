@@ -255,7 +255,7 @@ static void envelope(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_DEVICE *d,
   }
   /* the line: two dots a cell, joined down to the last */
   unsigned char bits[16384];
-  memset(bits, 0, (size_t)(b->w * b->h));
+  memset(bits, 0, (size_t)b->w * (size_t)b->h);
   int prev = -1;
   const int dots = 4 * b->h - 1;
   for (int x = 0; x < 2 * b->w; x++) {

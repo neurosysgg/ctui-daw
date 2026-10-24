@@ -906,10 +906,10 @@ void daw_screen_menu_open(SCREEN *s, int slot, int row, int col) {
       CTUI_POPMENU_ITEM *sub = s->menu_sub[2];
       int k = 0;
       for (int src = 1; src <= (int)si->max && k < 16; src++) {
-        char t[32];
-        daw_param_text(si, (float)src, t, sizeof t);
+        char txt[32];
+        daw_param_text(si, (float)src, txt, sizeof txt);
         sub[k++] =
-            (CTUI_POPMENU_ITEM){.label = text_of(s, "%s", t, NULL),
+            (CTUI_POPMENU_ITEM){.label = text_of(s, "%s", txt, NULL),
                                 .act = ACT_MOD_WITH,
                                 .arg = src,
                                 .flags = daw_ui_mod_find(d, src, sl->param) >= 0
@@ -922,10 +922,11 @@ void daw_screen_menu_open(SCREEN *s, int slot, int row, int col) {
       int rows[16];
       const int nr = daw_ui_mod_rows_on(d, sl->param, rows, 16);
       for (int j = 0; j < nr && n < 22; j++) {
-        char t[32];
-        daw_param_text(si, d->params[daw_ui_mod_src(d, rows[j])], t, sizeof t);
+        char txt[32];
+        daw_param_text(si, d->params[daw_ui_mod_src(d, rows[j])], txt,
+                       sizeof txt);
         it[n++] = (CTUI_POPMENU_ITEM){
-            .label = text_of(s, "Remove %s modulation", t, NULL),
+            .label = text_of(s, "Remove %s modulation", txt, NULL),
             .act = ACT_MOD_DROP,
             .arg = rows[j]};
       }

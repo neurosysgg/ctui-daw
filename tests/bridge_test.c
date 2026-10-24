@@ -309,8 +309,11 @@ static void test_behind(void) {
   }
   DAW_TEST_ASSERT(m == 0.0f, "an instrument loading: silence");
   drop(sine_t, st);
-  /* its helper gone before it loaded */
+  /* its helper gone before it loaded (held back in initialize(): killed
+   * by then whatever the machine's load) */
+  setenv("DAW_TEST_PLUGIN_SLOW", "2000", 1);
   st = inst(gain_t, &behind, NULL, 1);
+  unsetenv("DAW_TEST_PLUGIN_SLOW");
   b = daw_bridge_of(st);
   if (b) {
     kill(daw_vst3_bridge_pid(b), SIGKILL);

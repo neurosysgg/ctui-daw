@@ -523,7 +523,7 @@ static void test_returns(void) {
   DAW_TEST_ASSERT(
       q && q->n_tracks == 3 && q->tracks[1]->kind == DAW_TRACK_RETURN &&
           q->tracks[1]->chain.pre && !q->tracks[2]->chain.pre &&
-          q->tracks[1]->chain.mixer.send[1] == 0.5f &&
+          q->tracks[1]->chain.mixer.send[1] == 0.5f && qk &&
           qk->chain.mixer.send[0] == 0.0f && qk->chain.mixer.send[1] == 0.125f,
       "the returns back, pre, the sends");
   DAW_TEST_ASSERT(qd && qd->n_returns == 1 &&

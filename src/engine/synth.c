@@ -1275,9 +1275,9 @@ static void synth_render(void *st, float *io, uint32_t frames) {
       voice_amp(s, &s->v[on[j]], s->vb[on[j]], mono, s->pos, k);
     }
     for (uint32_t i = 0; i < k; i++) {
-      const float x = mono[i] * ramp_at(&s->volume, s->pos + i);
-      io[2 * (at + i)] = x;
-      io[2 * (at + i) + 1] = x;
+      const float y = mono[i] * ramp_at(&s->volume, s->pos + i);
+      io[2 * (at + i)] = y;
+      io[2 * (at + i) + 1] = y;
     }
     s->pos += k;
     at += k;

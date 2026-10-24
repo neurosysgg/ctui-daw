@@ -44,7 +44,9 @@
  * what a host's window, run loop and resizeView are tested with.
  *
  * DAW_TEST_PLUGIN_CRASH / _HANG build a variant whose component aborts /
- * hangs in initialize(): what a scan must survive. */
+ * hangs in initialize(): what a scan must survive. $DAW_TEST_PLUGIN_SLOW
+ * (milliseconds) holds any build's initialize() back that long: a load
+ * the suites can be sure is still going. */
 
 #define SELF(T, m, p) ((T *)((char *)(p) - offsetof(T, m)))
 #define EQ(a, b) (memcmp((a), (b), 16) == 0)
@@ -105,6 +107,10 @@ static void before_initialize(void) {
     pause();
   }
 #endif
+  const char *slow = getenv("DAW_TEST_PLUGIN_SLOW");
+  if (slow) {
+    usleep((useconds_t)atoi(slow) * 1000);
+  }
 }
 
 /* a stream's whole read; 0 if it came short */

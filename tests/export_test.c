@@ -240,7 +240,7 @@ static void test_rate_and_range(DAW_PROJECT *p) {
   set.tail_ms = 0;
   set.bits = 32;
   set.rate = 44100;
-  uint32_t n, rate;
+  uint32_t n = 0, rate = 0;
   float *a = run(p, &set, NULL) ? load(f, &n, &rate) : NULL;
   const uint32_t want = (uint32_t)((mix_n * 441 + 479) / 480);
   /* the level kept: its RMS within 1 % (not its peak: a naive saw's

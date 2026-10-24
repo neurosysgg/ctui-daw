@@ -538,7 +538,9 @@ static void test_returns(void) {
   alone(&want, 60, 0.75f);
   DAW_TEST_ASSERT(ret && same(&got, &want),
                   "a rack's return: 0.5 + 0.25 out of the rack");
-  ret->mixer.mute = 1;
+  if (ret) {
+    ret->mixer.mute = 1;
+  }
   render(p, &got);
   alone(&want, 60, 0.5f);
   DAW_TEST_ASSERT(same(&got, &want), "muted, the chain alone");

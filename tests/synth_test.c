@@ -616,6 +616,10 @@ int main(void) {
   g_x = calloc(2 * (size_t)LEN, sizeof(float));
   DAW_TEST_ASSERT(T && T->n_groups == 12 && T->n_params == SYN_PARAMS,
                   "daw.synth is a built-in, its parameters in twelve groups");
+  if (!T) {
+    free(g_x);
+    return daw_test_summary();
+  }
   int ids = 1;
   for (uint32_t i = 0; i < T->n_params; i++) {
     ids &= T->params[i].id == i + 1 && T->params[i].group < T->n_groups &&

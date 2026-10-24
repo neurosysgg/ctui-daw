@@ -2,10 +2,8 @@
  * files from outside. The first byte picks: even, the rest is a
  * project.xml (its audio files silence, an eighth of a second to a
  * second by their path's length; no states read); odd, a zip's end and
- * central
- * directory. `make fuzz-dawproject` builds tools/fuzz/dawproject-fuzz;
- * run it with a corpus dir (tools/fuzz/seeds/dawproject/ to start),
- * -timeout=2 and -max_total_time=S. */
+ * central directory. `tools/fuzz.py dawproject` builds and runs it
+ * (seeds in tools/fuzz/seeds/dawproject/). */
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -104,6 +102,8 @@ static void directory(const unsigned char *d, size_t n) {
     daw_zip_close(&z);
   }
 }
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   if (size == 0) {

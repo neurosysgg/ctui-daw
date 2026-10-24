@@ -77,9 +77,13 @@ typedef struct {
   char *(*keep)(void *files, const char *name, const void *data, size_t len);
   void *files;
   /* a container's: its snap-ins made ours and left placeholders (nested
-   * ones' counted), how deep it is, and what made says of it */
+   * ones' counted), how deep it is, and what made says of it; the proxy
+   * a nested one is built inside (taken by it), the snap-ins made so far
+   * (its modulations' targets: khs_build.c's) */
   int ours, placeholders, depth;
   char said[128];
+  const CTUI_JSON *proxy;
+  void *made_list;
 } DAW_KHS_BUILD;
 
 /* model as ours at the end of ch: the one device added (a rack holding

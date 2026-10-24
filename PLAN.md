@@ -116,11 +116,13 @@ curve a guess, FL's render to calibrate it). v4's calls in (ctui-wm's
 notes/vst-replace.md "v4"); v4a built (session 68): Multipass and Snap
 Heap as racks of ours -- all 472 in the corpus; inside, 3656 snap-ins
 ours, 11074 placeholders (Dynamics 5016). Effect racks' own dry / wet and
-gain built (v4b's first part, the user's call; daw.rackmix). Next: the
-rest of v4b -- the containers' masters, proxies and lanes' mixes onto
-those knobs, their macros and modulations onto our racks' (Kilohearts'
-knob ranges guessed) --, then v4c daw.dynamics, v4d the other inner
-modules.
+gain built (v4b's first part, the user's call; daw.rackmix). v4b's import
+built too: the containers' mixes on those knobs, their macros onto our
+racks' (Kilohearts' knob ranges guessed past mix and the macros; the
+modulators left, reported). Next: v4c daw.dynamics (c-µdsp's up / down
+compressor generalised: slopes either side of 1, a knee) and its
+knobs' mappings (5016 Dynamics' worth of macros waiting), then v4d the
+other inner modules.
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

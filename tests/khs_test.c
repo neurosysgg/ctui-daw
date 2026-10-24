@@ -732,21 +732,22 @@ static int vol(const DAW_CHAIN *c, double v) {
 /* a Multipass: its pre lane (6), its five bands split where it says --
  * a band's gain its chain's, one muted its snap-ins bypassed, a Dynamics
  * a placeholder holding its model --, its post lane (7); its master's mix
- * a Dry chain beside */
+ * the rack's own dry / wet */
 static void test_multipass(void) {
   DAW_CHAIN *ch;
   const char *made = "";
   DAW_DEVICE *d = made_of(MULTIPASS, &ch, &made);
-  const DAW_CHAIN *wet = chain(d, 0), *dry = chain(d, 1);
+  const DAW_CHAIN *wet = chain(d, 0);
   const DAW_DEVICE *pre = dev(wet, 0), *bands = dev(wet, 1),
                    *post = dev(wet, 2);
-  DAW_TEST_ASSERT(is(d, DAW_EFFECT_RACK) && ch->n_devices == 1 &&
-                      d->n_chains == 2 && vol(wet, 0.25) && vol(dry, 0.75) &&
-                      dry->n_devices == 0 && is(pre, "daw.utility") &&
-                      near(pv(pre, "gain"), -6.0206) &&
-                      is(post, "daw.limiter") && wet->n_devices == 3,
-                  "a Multipass: our rack, its master's mix a Dry chain "
-                  "beside, lane 6 before the bands, lane 7 after");
+  DAW_TEST_ASSERT(
+      is(d, DAW_EFFECT_RACK) && ch->n_devices == 1 && d->n_chains == 1 &&
+          vol(wet, 1) && d->params[DAW_RACK_MIX] == 25.0f &&
+          d->params[DAW_RACK_GAIN] == 0.0f && is(pre, "daw.utility") &&
+          near(pv(pre, "gain"), -6.0206) && is(post, "daw.limiter") &&
+          wet->n_devices == 3,
+      "a Multipass: our rack, its master's mix its dry / wet, "
+      "lane 6 before the bands, lane 7 after");
   int splits = bands && bands->split == DAW_RACK_BANDS && bands->n_chains == 5;
   static const float at[] = {100, 500, 2000, 8000};
   for (int k = 0; splits && k < 4; k++) {
@@ -771,9 +772,9 @@ static void test_multipass(void) {
 }
 
 /* a Snap Heap: its lanes in series, routing_k linking lanes side by side;
- * a lane's gain and pan its chain's, its mix a Dry / Wet rack, off its
+ * a lane's gain and pan its chain's, its mix a rack's dry / wet, off its
  * chain muted; in series a lane at gain round a rack, one off passed
- * through (reported); a Multipass nested inside its proxy's mix */
+ * through (reported); a Multipass nested at its proxy's mix */
 static void test_snap_heap(void) {
   DAW_CHAIN *ch;
   const char *made = "";
@@ -793,24 +794,194 @@ static void test_snap_heap(void) {
   const DAW_CHAIN *l3 = chain(p34, 0), *l4 = chain(p34, 1);
   const DAW_DEVICE *dw = dev(l3, 0);
   DAW_TEST_ASSERT(is(p34, DAW_EFFECT_RACK) && is(dw, DAW_EFFECT_RACK) &&
-                      vol(chain(dw, 0), 0.5) && vol(chain(dw, 1), 0.5) &&
+                      dw->n_chains == 1 && dw->params[DAW_RACK_MIX] == 50.0f &&
                       is(dev(chain(dw, 0), 0), "daw.saturator") &&
                       l4->mixer.mute && is(dev(l4, 0), "daw.utility"),
-                  "lane 3's mix a Dry / Wet rack, lane 4 off: muted");
-  DAW_TEST_ASSERT(is(l5, DAW_EFFECT_RACK) && vol(chain(l5, 0), 2) &&
+                  "lane 3's mix a rack's dry / wet, lane 4 off: muted");
+  DAW_TEST_ASSERT(is(l5, DAW_EFFECT_RACK) && vol(chain(l5, 0), 1) &&
+                      near(l5->params[DAW_RACK_GAIN], 6.0206) &&
                       is(l6, "daw.disperser") && l6->bypass &&
                       strstr(lines, "a lane off in series: passed through"),
                   "in series: lane 5's gain round a rack, lane 6 off passed "
                   "through and reported");
-  const DAW_CHAIN *pw = chain(l7, 0);
-  const DAW_DEVICE *mp = dev(pw, 0);
-  DAW_TEST_ASSERT(
-      is(l7, DAW_EFFECT_RACK) && vol(pw, 0.3) && vol(chain(l7, 1), 0.7) &&
-          is(mp, DAW_EFFECT_RACK) &&
-          is(dev(chain(dev(chain(mp, 0), 0), 0), 0), "daw.disperser"),
-      "a Multipass nested: inside its proxy's mix, ours");
+  /* the nested Multipass' own rack at its proxy's 30 % (its master the
+   * same knob, mirrored: taken once) */
+  const DAW_DEVICE *bands = dev(chain(l7, 0), 0);
+  DAW_TEST_ASSERT(is(l7, DAW_EFFECT_RACK) && l7->n_chains == 1 &&
+                      near(l7->params[DAW_RACK_MIX], 30) &&
+                      is(bands, DAW_EFFECT_RACK) &&
+                      is(dev(chain(bands, 0), 0), "daw.disperser"),
+                  "a Multipass nested: at its proxy's mix, ours");
   DAW_TEST_ASSERT(!strcmp(made, "our rack, its lanes: 5 snap-ins ours"),
                   "said: %s", made);
+}
+
+/* a modulation: target module and path, its source macro, its amount */
+#define MOD(module, path, k, amount)                                           \
+  "{\"target\": {\"module\": \"" module "\", \"path\": {\"entries\": [" path   \
+  "]}}, \"source\": {\"path\": {\"entries\": [\"macros\", \"" k                \
+  "\", \"modulation_source\"]}}, \"amount\": \"" amount                        \
+  "\", \"enabled\": \"true\"}"
+#define MACRO(v, mode)                                                         \
+  "{\"name\": \"M\", \"value\": \"" v "\", \"range_mode\": \"" mode "\"}"
+
+/* a Snap Heap's macros onto ours: a unipolar one on a Distortion's mix
+ * (0 + 1 at 0.5: 50 %), a bipolar one on a Gain (0 dB +-0.2 of a guessed
+ * -36..+36 dB: at 0.25, -7.2 dB), an inverted one on a nested Multipass'
+ * mix (at 0.25: 75 %), the first on the nested one's macro 2 (0.2 + 0.5
+ * at 0.5); one on another modulation's depth and a modulator's route
+ * reported, the empty slots past numModulations left */
+static void test_macros(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      "{\"model\": {\"$type\": \"micropass\", \"macros\": [" MACRO(
+          "0.5",
+          "unip"
+          "ola"
+          "r") ", " MACRO("0.25",
+                          "bipolar") ", " MACRO("0.25",
+                                                "inverted") "], "
+                                                            "\"modulators\": "
+                                                            "[{\"type\": "
+                                                            "\"lfo\"}], "
+                                                            "\"globals\": "
+                                                            "{\"numModulations"
+                                                            "\": \"6\", "
+                                                            "\"modulations\": "
+                                                            "[" MOD("1", "\"mix\"", "0", "1") ", " MOD("2", "\"gain\"", "1", "0.2") ", " MOD("3", "\"mix\"", "2", "1") ", " MOD(
+                                                                "3",
+                                                                "\"macro_"
+                                                                "modulation_"
+                                                                "sources\", "
+                                                                "\"1\", "
+                                                                "\"macro_"
+                                                                "value\"",
+                                                                "0",
+                                                                "0.5") ", "
+                                                                       "{\"targ"
+                                                                       "et\": "
+                                                                       "{\"modu"
+                                                                       "le\": "
+                                                                       "\"modul"
+                                                                       "ation\""
+                                                                       ", "
+                                                                       "\"index"
+                                                                       "\": "
+                                                                       "\"0\"},"
+                                                                       " "
+                                                                       "\"sourc"
+                                                                       "e\": "
+                                                                       "{\"path"
+                                                                       "\": "
+                                                                       "{\"entr"
+                                                                       "ies\": "
+                                                                       "[\"macr"
+                                                                       "os\", "
+                                                                       "\"1\"]}"
+                                                                       "}, "
+                                                                       "\"amoun"
+                                                                       "t\": "
+                                                                       "\"1\"},"
+                                                                       " "
+                                                                       "{\"targ"
+                                                                       "et\": "
+                                                                       "{\"modu"
+                                                                       "le\": "
+                                                                       "\"2\", "
+                                                                       "\"path"
+                                                                       "\": "
+                                                                       "{\"entr"
+                                                                       "ies\": "
+                                                                       "[\"gain"
+                                                                       "\"]}}, "
+                                                                       "\"sourc"
+                                                                       "e\": "
+                                                                       "{\"path"
+                                                                       "\": "
+                                                                       "{\"entr"
+                                                                       "ies\": "
+                                                                       "[\"modu"
+                                                                       "lators"
+                                                                       "\", "
+                                                                       "\"0\"]}"
+                                                                       "}, "
+                                                                       "\"amoun"
+                                                                       "t\": "
+                                                                       "\"1\"},"
+                                                                       " " MOD(
+                                                                           "1",
+                                                                           "\"m"
+                                                                           "ix"
+                                                                           "\"",
+                                                                           "1",
+                                                                           "1") "]}, "
+                                                                                "\"lanes\": "
+                                                                                "[" PLAIN(
+                                                                                    "{\"type_"
+                                                                                    "id\": "
+                                                                                    "\"kdis\", "
+                                                                                    "\"instance"
+                                                                                    "_id\": "
+                                                                                    "\"1\", "
+                                                                                    "\"state\":"
+                                                                                    " "
+                                                                                    "{\"model\""
+                                                                                    ": "
+                                                                                    "{\"$"
+                                                                                    "type\": "
+                                                                                    "\"distorti"
+                                                                                    "on\", "
+                                                                                    "\"mix\": "
+                                                                                    "\"0\"}}}, "
+                                                                                    "{\"type_"
+                                                                                    "id\": "
+                                                                                    "\"kgai\", "
+                                                                                    "\"instance"
+                                                                                    "_id\": "
+                                                                                    "\"2\", "
+                                                                                    "\"state\":"
+                                                                                    " "
+                                                                                    "{\"model\""
+                                                                                    ": " GAIN(
+                                                                                        "1") "}"
+                                                                                             "}"
+                                                                                             ","
+                                                                                             " "
+                                                                                             "{"
+                                                                                             "\"type_id\": \"kmup\", "
+                                                                                             "\"instance_id\": \"3\", \"state\": {\"main\": {\"model\": "
+                                                                                             "{"
+                                                                                             "\"$type\": \"multipass\", \"lanes\": []}}, \"proxy\": "
+                                                                                             "{"
+                                                                                             "\"model\": {\"mix\": \"0\", \"gain\": \"1\", "
+                                                                                             "\"macro_modulation_sources\": [{\"macro_value\": \"0\"}, "
+                                                                                             "{"
+                                                                                             "\"macro_value\": \"0.2\"}]}}}}") "]}}",
+      &ch, &made);
+  const DAW_CHAIN *c = chain(d, 0);
+  const DAW_DEVICE *sat = dev(c, 0), *gain = dev(c, 1), *inner = dev(c, 2);
+  DAW_TEST_ASSERT(is(sat, "daw.saturator") && near(pv(sat, "dry/wet"), 50) &&
+                      d->params[DAW_RACK_MACRO(0)] == 63.5f,
+                  "a unipolar macro on a Distortion's mix: 50 %% at 0.5 "
+                  "(%g)",
+                  sat ? (double)pv(sat, "dry/wet") : -1.0);
+  DAW_TEST_ASSERT(is(gain, "daw.utility") && near(pv(gain, "gain"), -7.2),
+                  "a bipolar one on a Gain: -7.2 dB at 0.25 (%g)",
+                  gain ? (double)pv(gain, "gain") : -1.0);
+  DAW_TEST_ASSERT(is(inner, DAW_EFFECT_RACK) &&
+                      near(inner->params[DAW_RACK_MIX], 75) &&
+                      near(inner->params[DAW_RACK_MACRO(1)], 0.45 * 127),
+                  "an inverted one on a nested Multipass' mix: 75 %% at "
+                  "0.25 (%g); the first on its macro 2 (%g)",
+                  inner ? (double)inner->params[DAW_RACK_MIX] : -1.0,
+                  inner ? (double)inner->params[DAW_RACK_MACRO(1)] : -1.0);
+  DAW_TEST_ASSERT(
+      strstr(lines, "a macro on another modulation's depth: left out") &&
+          strstr(lines, "a modulator's (lfo) route: left out") &&
+          !strstr(lines, "a second macro"),
+      "a macro on another modulation's depth and a modulator's route "
+      "reported; the slot past numModulations left");
 }
 
 /* containers nested past the cap: the rest placeholders, reported (as
@@ -855,6 +1026,7 @@ int main(void) {
     test_convolver();
     test_multipass();
     test_snap_heap();
+    test_macros();
     test_nested();
   }
   char cmd[600];

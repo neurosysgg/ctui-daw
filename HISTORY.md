@@ -89,6 +89,30 @@ gain of their own, for the macros Kilohearts' containers move):
   Mod" clicks a group further right; mcdonalds' import rendered the same
   bits as before; `make check`.
 
+v4b's import:
+
+- **Built** (`khs_build.c`): the containers' mixes on the racks' own
+  knobs -- a container's master its outer rack's dry / wet and gain, a
+  nested one's proxy instead (the two are one knob, mirrored: equal in
+  every one of the corpus'), a lane's mix a rack's dry / wet, a serial
+  lane's gain the rack's gain. Every snap-in recorded by its
+  instance_id; a container's `globals.modulations` (to numModulations)
+  from a macro onto a snap-in our macro's mapping: its ends Kilohearts'
+  base +- amount in the knob's travel (sources: unipolar v, bipolar 2v -
+  1, inverted 1 - v), clamped, in our units -- a container's mix (exact),
+  a nested one's macro value (exact), Gain's gain (-36..+36 dB guessed),
+  the saturator's and the convolver's mix; then the macros' values (a
+  nested one's its proxy's) through daw_control_move. Reported: a
+  modulator's route (LFO 816, utility remap 228, audio follower 228 by
+  instance), a macro on another modulation's depth (456), on a
+  placeholder's knob (Dynamics' 5016 each of attack / release / knee /
+  mix, ...), a second macro on a knob.
+- **Checked**: khs_test (the mixes on the racks' knobs; a unipolar macro
+  on a Distortion's mix, a bipolar one on a Gain, an inverted one on a
+  nested Multipass' mix, one on its macro, what's reported), the corpus
+  imported (1181, none failing), `make check`, fuzz khs and flp 3 min
+  each, every corpus replayed, the FL corpus under ASan.
+
 ## Session 67 (2026-10-24) [ctui-wm 274]: the Convolvers again; mda Overdrive
 
 ctui-wm's `notes/vst-replace.md` step 1: the corpus run again with the

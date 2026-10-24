@@ -4,6 +4,43 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 62 (2026-10-24) [ctui-wm 270]: fl2, FL's mixer
+
+ctui-wm's `notes/flp.md` "fl2": the user's calls (groups + returns, a
+one-channel insert flattened, a slot's mix a rack, the curves
+provisional).
+
+- **Found first** (on mcdonalds): an insert's name comes before its 236
+  (read the other way the routing makes no sense); FL 25 writes a
+  channel's insert as event 104, not 22 (why DawVert routes every
+  channel to the master); FL 2025's value targets are 0x7000 + insert *
+  64 + slot, the low half 0x1fXX a parameter (slot on / mix, volume,
+  pan, separation, EQ) or 0x20XX a route's level -- DawVert's
+  `unknown3`. FL 25 stores the inserts only up to the last one used.
+- **Read** (`flp.c`): FLP_INSERT (name, flags, ten slots, routing,
+  route levels, volume, pan, separation, EQ used), the channel's insert,
+  volume and pan; 216 / 225 in both encodings.
+- **Built** (`flp_mixer.c`; `flp_devices.c` split out of
+  `flp_build.c`, `FLP_BUILD` shared): what sounds; returns (no channel,
+  never a fed insert's only target; up to DAW_SENDS); each other
+  insert's place -- a bus before the master, whose route FL leaves on
+  (the other route reported); the tree in FL's order; flattened inserts;
+  the slots (bypass, the rack for a mix below 100 %), the master's on
+  the master; faders by a power curve through 12800 = 0 dB and 16000 =
+  +5.6 dB (route and send levels too), channels' volume knobs squared;
+  pans, mute, solo; sends; a level-0 route keying the target's first
+  effect.
+- **The model**: `daw_device_route` takes any bus past the main one on
+  a placeholder (kept for the plugin; the plan reads only a type's
+  buses) -- a project's load dropped a placeholder's sidechain before.
+- **Checked**: tests/flp_test.c 129 (the test song has a mixer now: a
+  group holding a channel and a flattened insert, a return, a
+  sidechain kept through a save and a load, a rack, a slot off, levels),
+  the fuzzer's tree invariants, the corpus under ASan. On the user's
+  projects the trees follow FL's routing; mcdonalds' drop within 1.4 dB
+  of FL's render, the intro and bar 5 down 14 / 36 dB behind FL's own
+  and Kilohearts' plugins (placeholders): not judgeable until they play.
+
 ## Session 61 (2026-10-24) [ctui-wm 270]: fl1, FL Studio projects imported
 
 ctui-wm's `notes/flp.md`: the user's question (how close to 1:1 an FL

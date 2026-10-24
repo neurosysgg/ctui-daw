@@ -662,7 +662,8 @@ DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *d, const char *name);
 DAW_CHAIN *daw_rack_add_pad(DAW_DEVICE *d, const char *name, uint8_t note);
 
 /* input bus `bus` of d fed from track `from` (NULL: none) at tap; 0 if d
- * has no such aux input */
+ * has no such aux input (a placeholder takes any bus past its main one:
+ * kept for the plugin it stands for) */
 int daw_device_route(DAW_DEVICE *d, uint32_t bus, const DAW_TRACK *from,
                      DAW_TAP tap);
 

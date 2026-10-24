@@ -33,6 +33,18 @@ enum {
 #define FLP_MAX_NOTES (16u << 20)
 #define FLP_MAX_ITEMS (4u << 20)
 #define FLP_MAX_CHANNELS 4096
+/* the mixer: inserts (FL's 125, the master, "current"; 256 room), a
+ * slot each of ten */
+#define FLP_MAX_INSERTS 256
+#define FLP_SLOTS 10
+/* an insert's flags (236's second u32) */
+#define FLP_INSERT_POLARITY 0x0001
+#define FLP_INSERT_SWAP 0x0002
+#define FLP_INSERT_FX_ON 0x0004
+#define FLP_INSERT_ENABLED 0x0008
+#define FLP_INSERT_SOLO 0x1000
+/* a value the file didn't give (an init value's i32: FL's default) */
+#define FLP_UNSET INT32_MIN
 
 typedef struct {
   uint32_t pos, len; /* the file's ticks, from the pattern's start */
@@ -74,7 +86,31 @@ typedef struct {
   int time_float;
   int *layer; /* a layer's channels (94), by number */
   size_t n_layer, cap_layer;
+  int insert;          /* the mixer insert it feeds (104, older 22) */
+  int32_t volume, pan; /* 219: 0..12800 (FLP_UNSET none), pan 6400 centre */
 } FLP_CHANNEL;
+
+/* a plugin in a mixer slot */
+typedef struct {
+  char *plugin, *name;  /* 201, 203 (NULL none) */
+  const uint8_t *state; /* 213, in the file's bytes */
+  size_t state_len;
+  int used;
+  int32_t on, mix; /* 225's (FLP_UNSET: on, 100 %); mix 12800 = 100 % */
+} FLP_SLOT;
+
+typedef struct {
+  int stored; /* its 236 seen */
+  char *name;
+  uint32_t flags;
+  FLP_SLOT slot[FLP_SLOTS];
+  /* 235: routed to each insert; 225: the route's level (FLP_UNSET 100 %,
+   * 0 a sidechain only) */
+  uint8_t route[FLP_MAX_INSERTS];
+  int32_t level[FLP_MAX_INSERTS];
+  int32_t volume, pan, separation; /* 225's (FLP_UNSET none) */
+  int eq;                          /* its EQ's levels not all 0 */
+} FLP_INSERT;
 
 typedef struct {
   uint32_t pos, len; /* the file's ticks */
@@ -117,7 +153,11 @@ typedef struct {
   int arrangement;    /* the one being read: -1 none, 0 the first */
   size_t other_items; /* on the other arrangements */
   int n_arrangements;
-  int mixer; /* past the first mixer insert: channels' events end */
+  int mixer;        /* past the first mixer insert: channels' events end */
+  FLP_INSERT *ins;  /* FLP_MAX_INSERTS of them (NULL: no mixer) */
+  int n_ins;        /* stored */
+  char *ins_name;   /* the next insert's (its 204 comes before its 236) */
+  FLP_SLOT pending; /* a slot's plugin before its index (98) */
   FLP_LINE *lines;
   size_t n_lines, cap_lines;
   int failed; /* out of memory */
@@ -136,8 +176,42 @@ FLP_CHANNEL *daw_flp_channel(const FLP_DOC *doc, int num);
 /* a COM-ordered (Windows') 16-byte class id as VST3's 32 hex digits */
 void daw_flp_cid(const uint8_t *guid, char out[33]);
 
+/* what building a project from a document carries (flp_build.c,
+ * flp_devices.c, flp_mixer.c) */
+typedef struct {
+  FLP_DOC *doc;
+  DAW_PROJECT *p;
+  const DAW_FLP_FILES *files;
+  DAW_TRACK **track; /* by the channel's index in doc->ch, NULL none */
+  DAW_CLIP **open;   /* the item being placed: its clip per channel */
+  size_t *touched;   /* the channels open has a clip for */
+  size_t n_touched;
+  DAW_SAMPLE **sample; /* an audio clip channel's, read once */
+  char *tried;
+  int64_t end;
+  /* counted, a report line each */
+  size_t muted, slides, orphans, fine, pan, mods, autos;
+} FLP_BUILD;
+
 /* flp_build.c: doc into a new project at rate (NULL out of memory) */
 DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
                            const DAW_FLP_FILES *files);
+void daw_flp_failed(FLP_BUILD *b);
+const char *daw_flp_base(const char *path);
+
+/* flp_devices.c: a channel's instrument; a plugin (an instrument, else
+ * an effect) at the end of chain ch, what it's called made from prefix
+ * (its state file's) and fallback; a sampler channel's sample */
+void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
+                    const uint8_t *state, size_t len, const char *display,
+                    const char *prefix, int instrument);
+void daw_flp_sampler(FLP_BUILD *b, DAW_TRACK *t, const FLP_CHANNEL *c);
+
+/* flp_mixer.c: the tracks -- the channels' and the mixer's inserts as
+ * groups, returns, flattened channels; their effects, levels, sends and
+ * sidechains */
+void daw_flp_tracks(FLP_BUILD *b);
+/* FL's fader value (12800 0 dB, 16000 the top) as a linear gain */
+double daw_flp_fader(int32_t v);
 
 #endif

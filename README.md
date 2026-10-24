@@ -194,9 +194,17 @@ or offline, and a command line:
   key), a VST3 a placeholder holding its FL state as a .vstpreset --
   played when it's installed here (Serum 2 comes back with its patch)
   --, a VST2 or one of FL's own a placeholder keeping its state. The
+  mixer (fl2): an insert a group track holding the channels and inserts
+  routed into it, one fed by a single channel flattened onto that
+  channel's track, a bus only ever routed to beside somewhere else a
+  return fed by sends; the slots its chain (placeholders as above, a
+  slot off bypassed, a mix below 100 % an Audio Effect Rack of wet and
+  dry), the master's on the master; faders, pans, mute and solo, route
+  levels, sends, a sidechain-only route keying the target's first
+  effect (FL's curves guessed: 0 dB at 80 %, +5.6 dB at the top). The
   samples found by their file name in the zip, else beside the .flp.
-  What doesn't come across yet -- the mixer, automation, muted playlist
-  clips, the other arrangements, slides and per-note pan / fine pitch /
+  What doesn't come across yet -- the mixer's EQ and stereo
+  separation, automation, muted playlist clips, the other arrangements, slides and per-note pan / fine pitch /
   mod X Y, an audio clip's pitch and reverse, a stretch that keeps pitch
   (played re-pitched) -- is a line of import.txt. The same ways in as a
   `.dawproject`'s (the browser's Enter on an .flp or a zip holding one,
@@ -859,8 +867,10 @@ src/import/   files in and out: project.c (the project folder),
               dawproject_file.c (its zip's files),
               zip.c (a zip read: zip64, stored / deflated); flp.c (an
               FL Studio project's events into a document), flp_build.c
-              (the document into a project), flp_file.c (its zip's or
-              folder's files), flp_internal.h
+              (the document into a project: time, the playlist),
+              flp_mixer.c (the tracks: channels, inserts as groups /
+              returns), flp_devices.c (plugins, the sampler),
+              flp_file.c (its zip's or folder's files), flp_internal.h
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis
               in a WAVE), wav.c (libsndfile's writer); drivers:

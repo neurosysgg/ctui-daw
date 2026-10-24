@@ -92,6 +92,17 @@ void daw_flp_doc_free(FLP_DOC *doc) {
     free(doc->lines[i].text);
   }
   free(doc->lines);
+  for (int i = 0; doc->ins && i < FLP_MAX_INSERTS; i++) {
+    free(doc->ins[i].name);
+    for (int k = 0; k < FLP_SLOTS; k++) {
+      free(doc->ins[i].slot[k].plugin);
+      free(doc->ins[i].slot[k].name);
+    }
+  }
+  free(doc->ins);
+  free(doc->ins_name);
+  free(doc->pending.plugin);
+  free(doc->pending.name);
 }
 
 FLP_CHANNEL *daw_flp_channel(const FLP_DOC *doc, int num) {
@@ -222,7 +233,13 @@ static FLP_CHANNEL *channel_start(FLP_DOC *doc, int num) {
     return NULL;
   }
   c = &doc->ch[doc->n_ch++];
-  *c = (FLP_CHANNEL){.num = num, .type = -1, .enabled = 1, .root = 60};
+  *c = (FLP_CHANNEL){.num = num,
+                     .type = -1,
+                     .enabled = 1,
+                     .root = 60,
+                     .insert = -1,
+                     .volume = FLP_UNSET,
+                     .pan = FLP_UNSET};
   return c;
 }
 
@@ -370,7 +387,157 @@ static FLP_MARKER *marker_add(FLP_DOC *doc, uint32_t v) {
 /* --- the events ------------------------------------------------------------
  */
 
+/* --- the mixer -------------------------------------------------------- */
+
+/* the inserts, made the first time they're wanted: every value unset */
+static FLP_INSERT *inserts(FLP_DOC *doc) {
+  if (!doc->ins) {
+    doc->ins = calloc(FLP_MAX_INSERTS, sizeof *doc->ins);
+    if (!doc->ins) {
+      doc->failed = 1;
+      return NULL;
+    }
+    for (int i = 0; i < FLP_MAX_INSERTS; i++) {
+      FLP_INSERT *in = &doc->ins[i];
+      in->volume = in->pan = in->separation = FLP_UNSET;
+      in->flags = FLP_INSERT_ENABLED | FLP_INSERT_FX_ON;
+      for (int k = 0; k < FLP_MAX_INSERTS; k++) {
+        in->level[k] = FLP_UNSET;
+      }
+      for (int k = 0; k < FLP_SLOTS; k++) {
+        in->slot[k].on = in->slot[k].mix = FLP_UNSET;
+      }
+    }
+  }
+  return doc->ins;
+}
+
+static void pending_clear(FLP_DOC *doc) {
+  free(doc->pending.plugin);
+  free(doc->pending.name);
+  doc->pending = (FLP_SLOT){0};
+}
+
+/* 216 / 225: the controls' initial values, 12 bytes each (a u32, the
+ * target, an i32). An insert's: FL 2025's targets (the high half 0x7000
+ * + insert * 64 + slot; the low half 0x1fXX a parameter, 0x20XX a route
+ * to insert XX), else the older ones (0x2000 + (insert + 128) * 64 +
+ * slot; the low byte's top two bits: a slot's, a route to 0-63, to
+ * 64-127, the insert's). A parameter: 0 a slot on, 1 its mix; 0xc0 the
+ * volume, 0xc1 pan, 0xc2 stereo separation, 0xd0-0xd2 the EQ's levels. */
+static void init_values(FLP_DOC *doc, const uint8_t *p, size_t n) {
+  for (size_t at = 0; at + 12 <= n; at += 12) {
+    const uint32_t loc = u32(p + at + 4), hi = loc >> 16, lo = loc & 0xffff;
+    const int32_t val = (int32_t)u32(p + at + 8);
+    int ins, slot, param = -1, route = -1;
+    if (hi >> 12 == 7) {
+      ins = (int)((hi & 0xfff) >> 6);
+      slot = (int)(hi & 0x3f);
+      if (lo >> 8 == 0x1f) {
+        param = (int)(lo & 0xff);
+      } else if (lo >> 8 == 0x20) {
+        route = (int)(lo & 0xff);
+      } else {
+        continue;
+      }
+    } else if (hi >> 13 == 1) {
+      ins = (int)(hi >> 6) - 128;
+      slot = (int)(hi & 0xf);
+      const int byte = (int)(lo & 0xff), grp = byte >> 6;
+      if (grp == 1 || grp == 2) {
+        route = (byte & 0x3f) + (grp == 2 ? 64 : 0);
+      } else {
+        param = byte;
+      }
+    } else {
+      continue;
+    }
+    if (ins < 0 || ins >= FLP_MAX_INSERTS || !inserts(doc)) {
+      continue;
+    }
+    FLP_INSERT *in = &doc->ins[ins];
+    if (route >= 0) {
+      in->level[route] = val;
+    } else if (param < 0xc0) {
+      if (slot < FLP_SLOTS && param == 0) {
+        in->slot[slot].on = val;
+      } else if (slot < FLP_SLOTS && param == 1) {
+        in->slot[slot].mix = val;
+      }
+    } else if (param == 0xc0) {
+      in->volume = val;
+    } else if (param == 0xc1) {
+      in->pan = val;
+    } else if (param == 0xc2) {
+      in->separation = val;
+    } else if (param >= 0xd0 && param <= 0xd2 && val != 0) {
+      in->eq = 1;
+    }
+  }
+}
+
+/* an event past the first insert (236): the inserts, their slots and
+ * routing */
+static void mixer_event(FLP_DOC *doc, int *cur, int id, const uint8_t *p,
+                        size_t n, uint32_t v) {
+  FLP_INSERT *in = *cur >= 0 && doc->ins ? &doc->ins[*cur] : NULL;
+  switch (id) {
+  case 236:
+    pending_clear(doc);
+    if (doc->n_ins == FLP_MAX_INSERTS || !inserts(doc)) {
+      *cur = -1;
+      break;
+    }
+    *cur = doc->n_ins++;
+    in = &doc->ins[*cur];
+    in->stored = 1;
+    free(in->name);
+    in->name = doc->ins_name; /* its name came before it */
+    doc->ins_name = NULL;
+    if (n >= 8) {
+      in->flags = u32(p + 4);
+    }
+    break;
+  case 204:
+    set_text(doc, &doc->ins_name, p, n);
+    break;
+  case 201:
+    pending_clear(doc);
+    set_text(doc, &doc->pending.plugin, p, n);
+    break;
+  case 203:
+    set_text(doc, &doc->pending.name, p, n);
+    break;
+  case 213:
+    doc->pending.state = p;
+    doc->pending.state_len = n;
+    break;
+  case 98: /* the slot the plugin before it is in */
+    if (in && doc->pending.plugin && v < FLP_SLOTS) {
+      FLP_SLOT *s = &in->slot[v];
+      free(s->plugin);
+      free(s->name);
+      const int32_t on = s->on, mix = s->mix;
+      *s = doc->pending;
+      s->on = on;
+      s->mix = mix;
+      s->used = 1;
+      doc->pending = (FLP_SLOT){0};
+    }
+    pending_clear(doc);
+    break;
+  case 235:
+    for (size_t k = 0; in && k < n && k < FLP_MAX_INSERTS; k++) {
+      in->route[k] = p[k] != 0;
+    }
+    break;
+  default:
+    break;
+  }
+}
+
 typedef struct {
+  int ins;          /* the insert mixer events go to (-1 none) */
   FLP_CHANNEL *ch;  /* the channel events go to (NULL none) */
   FLP_PATTERN *pat; /* the pattern's */
   FLP_MARKER *mark; /* the last marker (NULL: not the first arrangement's) */
@@ -387,8 +554,20 @@ static void channel_event(FLP_DOC *doc, FLP_CHANNEL *c, int id,
   case 21:
     c->type = (int)v;
     break;
+  case 22: /* its insert before FL 25 (104 since) */
+    c->insert = (int)v;
+    break;
+  case 104:
+    c->insert = (int)v;
+    break;
   case 70:
     c->fx_flags = v;
+    break;
+  case 219: /* pan, volume, pitch, ... */
+    if (n >= 8) {
+      c->pan = (int32_t)u32(p);
+      c->volume = (int32_t)u32(p + 4);
+    }
     break;
   case 94:
     if (daw_flp_grow(&c->layer, &c->cap_layer, c->n_layer, sizeof *c->layer)) {
@@ -442,7 +621,17 @@ static void event(FLP_DOC *doc, STATE *s, int id, const uint8_t *p, size_t n,
   if (id == 236) {
     doc->mixer = 1;
     s->ch = NULL;
+  }
+  if (id == 216 || id == 225) {
+    init_values(doc, p, n);
     return;
+  }
+  if (doc->mixer) {
+    mixer_event(doc, &s->ins, id, p, n, v);
+    if (id == 236 || id == 204 || id == 201 || id == 203 || id == 213 ||
+        id == 98 || id == 235) {
+      return;
+    }
   }
   switch (id) {
   case 199:
@@ -546,7 +735,7 @@ int daw_flp_read(FLP_DOC *doc, const uint8_t *b, size_t n, char *err,
     daw_flp_report(doc, "the file ends early: read as far as it goes");
     end = n;
   }
-  STATE s = {.first_arr = -1};
+  STATE s = {.ins = -1, .first_arr = -1};
   size_t p = at + 8;
   while (p < end && !doc->failed) {
     int id = b[p++];

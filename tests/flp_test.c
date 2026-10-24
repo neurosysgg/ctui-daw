@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/device.h"
 #include "engine/model.h"
 #include "import/flp.h"
 #include "import/project.h"
@@ -27,6 +28,7 @@
 
 #define RATE 48000
 #define PPQ 96
+#define FLP_TEST_SLOTS 10
 
 static char dir[] = "/tmp/daw-flp-XXXXXX";
 
@@ -158,6 +160,77 @@ static void rec(BUF *o, uint32_t id, const void *p, size_t n) {
 
 static float ms_of(float ms) { return ms; }
 
+/* an insert: its name before it (as FL writes it), its flags, its slots'
+ * plugins (NULL none) and its routing */
+static void insert(BUF *e, const char *name, uint32_t flags,
+                   const char *const *slots, const int *to, int n_to) {
+  if (name) {
+    ev_wide(e, 204, name);
+  }
+  unsigned char d[12] = {0};
+  d[4] = (unsigned char)flags;
+  d[5] = (unsigned char)(flags >> 8);
+  ev_data(e, 236, d, sizeof d);
+  for (int k = 0; k < FLP_TEST_SLOTS; k++) {
+    if (slots && slots[k]) {
+      ev_wide(e, 201, slots[k]);
+      ev_data(e, 212, "window", 6);
+      ev_data(e, 213, "fx", 2);
+    }
+    ev(e, 98, (uint32_t)k);
+  }
+  unsigned char route[8] = {0};
+  int len = 0;
+  for (int k = 0; k < n_to; k++) {
+    route[to[k]] = 1;
+    len = to[k] + 1 > len ? to[k] + 1 : len;
+  }
+  ev_data(e, 235, route, (size_t)len);
+}
+
+/* an initial value of FL 2025's: insert ins, slot, what */
+static void init(BUF *o, int ins, int slot, uint32_t what, int32_t v) {
+  put_u(o, 0, 4);
+  put_u(o, ((uint64_t)(0x7000 + ins * 64 + slot) << 16) | what, 4);
+  put_u(o, (uint32_t)v, 4);
+}
+
+/* the mixer: the master (a limiter named like a channel), DRUMS (3x Osc
+ * and KICK in it: a rack at 50 % then a delay that's off), KICK (the
+ * kick alone: flattened), BASS (to the master at a lower level, a send
+ * to VERB, a sidechain into DRUMS), VERB (sends only: a return), an
+ * insert nothing feeds */
+static void mixer(BUF *e) {
+  static const char *const drums[FLP_TEST_SLOTS] = {"Fruity Limiter",
+                                                    "Fruity Delay 2"};
+  static const char *const kick[FLP_TEST_SLOTS] = {"Fruity Parametric EQ 2"};
+  static const char *const verb[FLP_TEST_SLOTS] = {"Fruity Reeverb 2"};
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(e, 236, d, sizeof d);
+  ev_wide(e, 201, "Fruity Limiter");
+  ev_wide(e, 203, "Not a channel");
+  ev_data(e, 213, "lim", 3);
+  ev(e, 98, 0);
+  static const int to_master[] = {0}, to_drums[] = {1}, from_bass[] = {0, 1, 4};
+  insert(e, "DRUMS", 0x0c, drums, to_master, 1);
+  insert(e, "KICK", 0x0c, kick, to_drums, 1);
+  insert(e, "BASS", 0x0c, NULL, from_bass, 3);
+  insert(e, "VERB", 0x0c, verb, to_master, 1);
+  insert(e, "UNUSED", 0x0c, NULL, to_master, 1);
+  BUF v = {0};
+  init(&v, 1, 0, 0x1fc0, 16000);    /* DRUMS at the top */
+  init(&v, 1, 0, 0x1fc1, 3200);     /* half right */
+  init(&v, 1, 0, 0x1fc2, -24);      /* narrower */
+  init(&v, 1, 0, 0x1f01, 6400);     /* its limiter at 50 % */
+  init(&v, 1, 1, 0x1f00, 0);        /* its delay off */
+  init(&v, 3, 0, 0x2000 + 0, 9032); /* BASS into the master, lower */
+  init(&v, 3, 0, 0x2000 + 1, 0);    /* into DRUMS: a sidechain */
+  init(&v, 3, 0, 0x2000 + 4, 6400); /* its send to VERB */
+  ev_data(e, 225, v.b, v.n);
+  free(v.b);
+}
+
 /* the project the tests read: version, channels of every kind, two
  * patterns, the first arrangement's items of rs bytes, a second
  * arrangement, the mixer */
@@ -192,8 +265,14 @@ static unsigned char *song(size_t rs, size_t *n) {
   ev_wide(&e, 203, "Kick");
   ev_wide(&e, 196, "C:\\Users\\x\\Packs\\kick.wav");
   ev(&e, 135, 48);
+  ev(&e, 104, 2); /* into insert 2 */
+  unsigned char basic[24] = {0};
+  basic[0] = 9600 & 0xff, basic[1] = 9600 >> 8; /* pan: half right */
+  basic[4] = 6400 & 0xff, basic[5] = 6400 >> 8; /* volume: 50 % */
+  ev_data(&e, 219, basic, sizeof basic);
   ev(&e, 64, 1);
   ev(&e, 21, 2);
+  ev(&e, 104, 3);
   ev_wide(&e, 201, "Fruity Wrapper");
   BUF st = {0}, w = {0};
   put_u(&st, 1, 4);
@@ -219,6 +298,7 @@ static unsigned char *song(size_t rs, size_t *n) {
   ev_wide(&e, 201, "3x Osc");
   ev_data(&e, 213, "osc", 3);
   ev(&e, 0, 0); /* disabled */
+  ev(&e, 104, 1);
   ev(&e, 64, 3);
   ev(&e, 21, 3);
   ev_wide(&e, 203, "Layer");
@@ -228,6 +308,7 @@ static unsigned char *song(size_t rs, size_t *n) {
   ev(&e, 21, 4);
   ev_wide(&e, 203, "Loop");
   ev_wide(&e, 196, "C:\\tmp\\loop.wav");
+  ev(&e, 104, 0);
   unsigned char params[120] = {0};
   float t = 192 * 4; /* the sample spans 4 beats */
   memcpy(params + 96, &t, 4);
@@ -266,12 +347,7 @@ static unsigned char *song(size_t rs, size_t *n) {
   free(it2.b);
   ev(&e, 148, 96);
   ev_wide(&e, 205, "Other");
-  /* the mixer: its slots' events aren't the channels' */
-  ev_data(&e, 236, "insert", 6);
-  ev_wide(&e, 201, "Fruity Limiter");
-  ev_wide(&e, 203, "Not a channel");
-  ev_data(&e, 213, "lim", 3);
-  ev(&e, 98, 0);
+  mixer(&e);
   unsigned char *f = flp_of(&e, n);
   free(e.b);
   return f;
@@ -311,9 +387,17 @@ static DAW_KEYMAP *fake_keymap(void *user, DAW_PROJECT *p, const char *path,
 static unsigned char kept[4096];
 static size_t kept_len;
 
+/* 3x Osc's, apart */
+static unsigned char kept_osc[16];
+static size_t kept_osc_len;
+
 static char *fake_state(void *user, const char *name, const void *data,
                         size_t len) {
   (void)user;
+  if (strstr(name, "3x Osc") && len <= sizeof kept_osc) {
+    memcpy(kept_osc, data, len);
+    kept_osc_len = len;
+  }
   if (len <= sizeof kept) {
     memcpy(kept, data, len);
     kept_len = len;
@@ -343,6 +427,57 @@ static const DAW_NOTE *note_at(const DAW_CLIP *c, int64_t start) {
   return NULL;
 }
 
+/* the mixer as groups, a flattened insert, a return, a sidechain */
+static void test_mixer(const DAW_PROJECT *p) {
+  DAW_TRACK *drums = track_named(p, "DRUMS"), *kick = track_named(p, "Kick"),
+            *bass = track_named(p, "Bass"), *osc = track_named(p, "3x Osc"),
+            *verb = track_named(p, "VERB"), *loop = track_named(p, "Loop");
+  if (!drums || !kick || !bass || !osc || !verb || !loop) {
+    DAW_TEST_ASSERT(0, "the mixer's tracks there");
+    return;
+  }
+  const int gi = daw_track_index(p, drums);
+  const double top = pow(10, 5.6 / 20);
+  DAW_TEST_ASSERT(drums->kind == DAW_TRACK_GROUP && drums->parent == -1 &&
+                      osc->parent == gi && kick->parent == gi &&
+                      loop->parent == -1 && bass->parent == -1,
+                  "an insert a group: its channel and the insert routed "
+                  "into it inside");
+  DAW_TEST_ASSERT(fabs(drums->chain.mixer.volume - top) < 1e-3 &&
+                      fabsf(drums->chain.mixer.pan - 0.5f) < 1e-6f,
+                  "its fader at the top: +5.6 dB; its pan");
+  const DAW_DEVICE *rack =
+      drums->chain.n_devices == 2 ? drums->chain.devices[0] : NULL;
+  DAW_CHAIN *wet =
+      rack && daw_rack_inner_n(rack) == 2 ? daw_rack_inner(rack, 0) : NULL;
+  DAW_CHAIN *dry = wet ? daw_rack_inner(rack, 1) : NULL;
+  DAW_TEST_ASSERT(
+      rack && !strcmp(rack->type->id, DAW_EFFECT_RACK) && wet &&
+          wet->n_devices == 1 && fabsf(wet->mixer.volume - 0.5f) < 1e-6f &&
+          dry->n_devices == 0 && fabsf(dry->mixer.volume - 0.5f) < 1e-6f &&
+          drums->chain.devices[1]->bypass && !rack->bypass,
+      "a slot at 50 %%: a rack, wet and dry; a slot off "
+      "bypassed");
+  DAW_TEST_ASSERT(kick->chain.n_devices == 2 &&
+                      fabsf(kick->chain.mixer.volume - 0.25f) < 1e-6f &&
+                      fabsf(kick->chain.mixer.pan - 0.5f) < 1e-6f,
+                  "a one-channel insert flattened: its effect after the "
+                  "sampler, the channel's volume (50 %% squared) and pan");
+  DAW_TEST_ASSERT(fabs(bass->chain.mixer.volume -
+                       pow(9032 / 12800.0, 5.6 / 20 / log10(16000 / 12800.0))) <
+                      1e-4,
+                  "a route's level folded into the fader");
+  DAW_TEST_ASSERT(
+      verb->kind == DAW_TRACK_RETURN && verb->chain.n_devices == 1 &&
+          bass->chain.mixer.send[0] > 0.1f &&
+          bass->chain.mixer.send[0] < 0.5f && kick->chain.mixer.send[0] == 0,
+      "a bus fed only by sends: a return, the send's level");
+  const DAW_DEVICE *keyed = wet ? wet->devices[0] : NULL;
+  DAW_TEST_ASSERT(keyed && keyed->input[1].track == bass->id &&
+                      keyed->input[1].tap == DAW_TAP_POST_MIXER,
+                  "a sidechain-only route: into the target's first effect");
+}
+
 static void test_full(size_t rs) {
   printf("-- %zu-byte playlist items\n", rs);
   size_t n;
@@ -367,12 +502,17 @@ static void test_full(size_t rs) {
   DAW_TEST_ASSERT(p->n_markers == 1 && p->markers[0].tick == 1920 &&
                       !strcmp(p->markers[0].name, "Drop"),
                   "the first arrangement's marker, the second's not");
-  DAW_TEST_ASSERT(p->n_tracks == 4 && !strcmp(p->tracks[0]->name, "Kick") &&
-                      !strcmp(p->tracks[1]->name, "Bass") &&
-                      !strcmp(p->tracks[2]->name, "3x Osc") &&
-                      !strcmp(p->tracks[3]->name, "Loop"),
-                  "a track per channel, in the rack's order: no layer, no "
-                  "automation, no audio clip never placed (%zu)",
+  static const char *order[] = {"Loop", "DRUMS", "3x Osc",
+                                "Kick", "Bass",  "VERB"};
+  int in_order = p->n_tracks == 6;
+  for (size_t i = 0; in_order && i < 6; i++) {
+    in_order = !strcmp(p->tracks[i]->name, order[i]);
+  }
+  DAW_TEST_ASSERT(in_order,
+                  "the tracks: the master's channels, then its inserts' "
+                  "groups with theirs inside, the returns last; no layer, "
+                  "automation, audio clip never placed or insert nothing "
+                  "feeds (%zu)",
                   p->n_tracks);
   DAW_TRACK *kick = track_named(p, "Kick"), *bass = track_named(p, "Bass"),
             *osc = track_named(p, "3x Osc"), *loop = track_named(p, "Loop");
@@ -448,15 +588,19 @@ static void test_full(size_t rs) {
       "Layer: a layer -- its notes on its 2 channels",
       "Loop: a reversed audio clip: plays forwards",
       "3x Osc (FL's own): a placeholder",
-      "the mixer (its inserts",
+      "the mixer's faders and the channels' volume: FL's curves guessed",
+      "DRUMS: its stereo separation: left out",
       "audio clips stretched in FL's mode -2",
   };
   for (size_t i = 0; i < sizeof want / sizeof *want; i++) {
     DAW_TEST_ASSERT(strstr(report, want[i]) != NULL, "reported: %s", want[i]);
   }
-  DAW_TEST_ASSERT(!strstr(report, "Not a channel") &&
-                      !strstr(report, "Fruity Limiter"),
-                  "the mixer's events not taken for a channel's");
+  DAW_TEST_ASSERT(!track_named(p, "Not a channel") &&
+                      p->master.n_devices == 1 &&
+                      daw_device_missing(p->master.devices[0]),
+                  "the mixer's events not taken for a channel's: the "
+                  "master's slot on the master");
+  test_mixer(p);
   daw_project_free(p);
   free(report);
 }
@@ -466,14 +610,17 @@ static void test_full(size_t rs) {
 static void test_vstpreset(void) {
   size_t n;
   unsigned char *f = song(88, &n);
-  /* a project whose only state kept is the VST3's: no 3x Osc */
   char err[256], *report = NULL;
   DAW_FLP_FILES files = FAKE;
-  kept_len = 0;
+  kept_osc_len = 0;
   DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &files, &report, err, sizeof err);
   free(f);
-  /* the last state kept is 3x Osc's ("osc"); make the VST3's again */
-  DAW_TEST_ASSERT(p && kept_len == 3 && !memcmp(kept, "osc", 3),
+  DAW_TRACK *osc = p ? track_named(p, "3x Osc") : NULL;
+  const DAW_PLUGIN *op =
+      osc && osc->chain.n_devices ? osc->chain.devices[0]->data : NULL;
+  DAW_TEST_ASSERT(op && op->state &&
+                      !strcmp(op->state, "STATE:003 3x Osc.flstate") &&
+                      kept_osc_len == 3 && !memcmp(kept_osc, "osc", 3),
                   "FL's own plugin's state kept as it was");
   daw_project_free(p);
   free(report);
@@ -645,7 +792,7 @@ static void test_import(void) {
   DAW_TEST_ASSERT(p, "a zipped package imported (%s)", p ? "" : err);
   if (p) {
     DAW_TRACK *kick = track_named(p, "Kick"), *loop = track_named(p, "Loop");
-    DAW_TEST_ASSERT(kick && kick->chain.n_devices == 1 && p->n_keymaps == 1 &&
+    DAW_TEST_ASSERT(kick && kick->chain.n_devices == 2 && p->n_keymaps == 1 &&
                         p->keymaps[0]->regions[0].sample &&
                         p->keymaps[0]->regions[0].root == 48,
                     "the sampler's sample found in the zip by its name");
@@ -673,7 +820,16 @@ static void test_import(void) {
     DAW_TRACK *qb = q ? track_named(q, "Bass") : NULL;
     const DAW_PLUGIN *ql =
         qb && qb->chain.n_devices ? qb->chain.devices[0]->data : NULL;
-    DAW_TEST_ASSERT(q && q->n_tracks == 4 && ql && ql->state &&
+    DAW_TRACK *qd = q ? track_named(q, "DRUMS") : NULL;
+    const DAW_DEVICE *qr =
+        qd && qd->chain.n_devices ? qd->chain.devices[0] : NULL;
+    const DAW_DEVICE *qk =
+        qr && daw_rack_inner_n(qr) && daw_rack_inner(qr, 0)->n_devices
+            ? daw_rack_inner(qr, 0)->devices[0]
+            : NULL;
+    DAW_TEST_ASSERT(qk && qb && qk->input[1].track == qb->id,
+                    "loaded back: a placeholder's sidechain kept");
+    DAW_TEST_ASSERT(q && q->n_tracks == 6 && ql && ql->state &&
                         strstr(ql->state, ".vstpreset") &&
                         track_named(q, "Kick")->n_clips == 1,
                     "loaded back: tracks, clips, the plugin and its state");
@@ -686,8 +842,10 @@ static void test_import(void) {
   char flp[512];
   snprintf(flp, sizeof flp, "%s/song.flp", dir);
   FILE *o = fopen(flp, "wb");
-  fwrite(f, 1, flen, o);
-  fclose(o);
+  if (o) {
+    fwrite(f, 1, flen, o);
+    fclose(o);
+  }
   snprintf(wav, sizeof wav, "%s/loop.wav", dir);
   fx_wav(wav, 48000, 4800, 60, 0.5, -1);
   snprintf(work, sizeof work, "%s/work2", dir);

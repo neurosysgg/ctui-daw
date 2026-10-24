@@ -684,7 +684,10 @@ int daw_device_route(DAW_DEVICE *d, uint32_t bus, const DAW_TRACK *from,
                      DAW_TAP tap) {
   uint32_t n;
   const DAW_BUS_INFO *in = daw_device_inputs(d->type, &n);
-  if (bus >= n || in[bus].type != DAW_BUS_AUX) {
+  /* a placeholder keeps what its plugin was fed, for when it's played
+   * (the plan reads only the buses a type has) */
+  if (daw_device_missing(d) ? bus == 0 || bus >= DAW_MAX_BUSES
+                            : bus >= n || in[bus].type != DAW_BUS_AUX) {
     return 0;
   }
   d->input[bus] = (DAW_ROUTE){from ? from->id : 0, tap};

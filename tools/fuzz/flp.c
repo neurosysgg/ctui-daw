@@ -1,7 +1,8 @@
 /* libFuzzer on the FL Studio import (src/import/flp*.c): files from
  * outside -- the events, the patterns' notes, the playlist's items, the
- * plugin wrapper's records and a VST3's state in them. An audio clip's
- * sample is silence, an eighth of a second to a second by its path's
+ * plugin wrapper's records and a VST3's state in them, the mixer's
+ * inserts, routing and values (a tree of groups, returns at the end). An audio
+ * clip's sample is silence, an eighth of a second to a second by its path's
  * length, a sampler's a keymap of it; no states written. `tools/fuzz.py
  * flp` builds and runs it (seeds in tools/fuzz/seeds/flp/, written by
  * `FLP_SEEDS=DIR build/test/flp_test`). */
@@ -56,6 +57,17 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   }
   for (size_t i = 0; i < p->n_tracks; i++) {
     const DAW_TRACK *t = p->tracks[i];
+    if (t->parent >= (int)i ||
+        (t->parent >= 0 && p->tracks[t->parent]->kind != DAW_TRACK_GROUP) ||
+        (t->kind == DAW_TRACK_RETURN && t->parent != -1)) {
+      abort();
+    }
+    for (int k = 0; k < DAW_SENDS; k++) {
+      if (!(t->chain.mixer.send[k] >= 0) || !(t->chain.mixer.volume >= 0) ||
+          !(t->chain.mixer.pan >= -1 && t->chain.mixer.pan <= 1)) {
+        abort();
+      }
+    }
     for (size_t k = 0; k < t->n_clips; k++) {
       const DAW_CLIP *c = t->clips[k];
       if (c->length <= 0 || c->start < 0 ||

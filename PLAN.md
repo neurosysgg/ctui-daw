@@ -86,9 +86,10 @@ fl1 built (ctui-wm's notes/flp.md; HISTORY.md "Session 61"): an .flp
 or FL's zip read from its events into a project -- a track per channel,
 patterns as clips, audio clips (FL 25's stretch as warping), the
 sampler, VST3s with their FL state as a .vstpreset, the rest
-placeholders; `ctui-daw import`, SONG, the browser. Next: fl2, the mixer
-(its calls first): inserts as groups / returns, routing and send
-levels, the slots' VST3s, the channels' volume and pan.
+placeholders; `ctui-daw import`, SONG, the browser. fl2 built (session
+62): the mixer as groups, flattened inserts and returns, the slots,
+levels, sends, sidechains (FL's curves guessed). Next: fl3, automation
+(its calls first).
 
 ## State, quality (session 59 = ctui-wm 268)
 
@@ -362,8 +363,12 @@ clip envelopes).
 
 ## Open
 
-- FL Studio import (fl1's leftovers; notes/flp.md "Steps"): the mixer
-  and the channels' volume / pan (fl2), automation clips and pattern
+- FL Studio import (fl1's and fl2's leftovers; notes/flp.md "Steps"):
+  FL's fader / knob curves guessed (a test project from the VM pins
+  them), the mixer's own EQ and stereo separation, polarity / swap, a
+  second route that isn't a send, a return sending to an earlier one,
+  MIDI Out channels' notes not reaching a slot's plugin; automation
+  clips and pattern
   automation (fl3), FL's own devices -- Parametric EQ 2 first -- and
   FPC / Slicex, the channel's arp / swing / envelopes (fl4); slides and
   per-note pan / fine pitch / mod X Y left out; an audio clip's pitch

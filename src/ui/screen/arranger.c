@@ -415,8 +415,14 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
           daw_screen_glyph(&grid[r0 * s->tl_w + x], " ",
                            lit ? &cs.title_sel : &cs.title);
         }
-        /* the track's name from its start, if that's in view */
+        /* the track's name from its start, if that's in view; a sample
+         * still read behind says so (u1b) */
+        char title[320];
         const char *name = t->name;
+        if (c->sample && c->sample->loading) {
+          snprintf(title, sizeof title, "%s (loading)", t->name);
+          name = title;
+        }
         int x = first + 1;
         for (const char *q = name; *q && x <= c1;) {
           int n = 1;

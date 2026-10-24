@@ -74,7 +74,8 @@ DAW_CLIP_PLAYER *daw_clip_player_new(DAW_STREAMS *streams);
 void daw_clip_player_free(DAW_CLIP_PLAYER *pl);
 
 /* track t's clips as regions (malloc'd, by start; none: NULL, 0) on the
- * tempo map m, cut at the song's end (frames); 0 out of memory */
+ * tempo map m, cut at the song's end (frames) -- a sample still loading
+ * left out (u1b); 0 out of memory */
 int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
                       int64_t song_end, DAW_AUDIO_REGION **out, size_t *n);
 

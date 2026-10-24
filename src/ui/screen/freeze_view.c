@@ -100,6 +100,7 @@ static void render(SCREEN *s, int i, int bounce) {
     return;
   }
   s->fz.bounce = bounce;
+  daw_screen_loads_wait(s); /* what's read behind, whole first */
   s->fz.streams = daw_streams_new();
   s->fz.streamer = s->fz.streams ? daw_streamer_new(s->fz.streams) : NULL;
   s->fz.host = (DAW_HOST){.streams = s->fz.streams,

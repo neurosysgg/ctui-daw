@@ -141,6 +141,7 @@ struct DAW_BRIDGE {
   uint32_t *dirty_list;
   uint32_t n_dirty;
   /* the realtime side's */
+  _Atomic uint32_t ready;  /* loaded: blocks go to it (0: as unanswered) */
   _Atomic uint32_t dead;   /* the helper's gone: silent for good */
   _Atomic uint32_t late;   /* blocks it missed */
   _Atomic uint32_t blocks; /* blocks it answered */

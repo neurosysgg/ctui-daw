@@ -8,6 +8,7 @@
 
 #include "screen_internal.h"
 
+#include <poll.h>
 #include <sys/stat.h>
 
 #include "import/files.h"
@@ -953,6 +954,7 @@ static void save_project(SCREEN *s, const char *folder) {
     return;
   }
   s->typing = 0;
+  daw_screen_loads_wait(s); /* what's read behind, whole first */
   daw_plugins_keep(s->p, daw_engine_plan(s->e), 1); /* their states now */
   if (!daw_project_save(s->p, dir, err, sizeof err)) {
     snprintf(s->msg, sizeof s->msg, "Not saved: %s", err);
@@ -1049,72 +1051,155 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   return 1;
 }
 
-void daw_screen_import(SCREEN *s, const char *path) {
-  char work[4096], cache[4096], err[512], *report = NULL;
-  if (!daw_dawproject_work_dir(path, work, sizeof work) ||
-      !daw_clip_cache_dir(cache, sizeof cache)) {
-    snprintf(s->msg, sizeof s->msg, "No cache folder to import into.");
+/* a .dawproject imported behind (u1f): converted, saved into a folder
+ * of its own and loaded on the loader's thread -- the song playing on
+ * meanwhile -- then swapped in; Esc cancels it */
+typedef struct {
+  DAW_JOB job;
+  char path[4096], work[4096], cache[4096];
+  uint32_t rate;
+  char name[256], dir[4096];
+  DAW_PROJECT *p; /* the one loaded */
+  size_t lines;   /* what didn't come across */
+  int saved;
+  char err[640];
+} IMPORT_JOB;
+
+/* the project an import loaded, swapped in */
+static void open_imported(SCREEN *s) {
+  DAW_PROJECT *p = s->opened;
+  s->opened = NULL;
+  if (!p) {
     return;
   }
-  DAW_PROJECT *p = daw_dawproject_import(
-      path, s->p->rate, work, cache, DAW_SAMPLE_HEAD, &report, err, sizeof err);
+  daw_plugins_resolve(p, NULL, 0); /* its VST3s, those installed */
+  if (daw_screen_open_project(s, p, s->opened_name, s->opened_dir)) {
+    if (s->opened_lines) {
+      snprintf(s->msg, sizeof s->msg,
+               "Imported into %.400s: %zu thing%s didn't come across "
+               "(import.txt there)",
+               s->opened_dir, s->opened_lines, s->opened_lines == 1 ? "" : "s");
+    } else {
+      snprintf(s->msg, sizeof s->msg, "Imported into %.500s", s->opened_dir);
+    }
+  }
+}
+
+static void import_run(DAW_JOB *j) {
+  IMPORT_JOB *m = (IMPORT_JOB *)j;
+  char err[512], *report = NULL;
+  DAW_PROJECT *p =
+      daw_dawproject_import(m->path, m->rate, m->work, m->cache,
+                            DAW_SAMPLE_HEAD, &report, err, sizeof err);
   if (!p) {
-    snprintf(s->msg, sizeof s->msg, "Not imported: %.600s", err);
+    snprintf(m->err, sizeof m->err, "Not imported: %.600s", err);
+    return;
+  }
+  if (atomic_load(&j->cancelled)) {
+    daw_project_free(p);
+    free(report);
     return;
   }
   /* a new folder named after the file, numbered past those there */
-  const char *base = strrchr(path, '/');
-  base = base ? base + 1 : path;
-  char name[256], dir[4096];
-  snprintf(name, sizeof name, "%.*s",
+  const char *base = strrchr(m->path, '/');
+  base = base ? base + 1 : m->path;
+  snprintf(m->name, sizeof m->name, "%.*s",
            (int)(strlen(base) - strlen(".dawproject")), base);
   struct stat st;
   for (int n = 1;; n++) {
     char typed[300];
     if (n == 1) {
-      snprintf(typed, sizeof typed, "%s", name);
+      snprintf(typed, sizeof typed, "%s", m->name);
     } else {
-      snprintf(typed, sizeof typed, "%s-%d", name, n);
+      snprintf(typed, sizeof typed, "%s-%d", m->name, n);
     }
-    folder_of(typed, dir, sizeof dir);
-    if (stat(dir, &st) != 0) {
+    folder_of(typed, m->dir, sizeof m->dir);
+    if (stat(m->dir, &st) != 0) {
       break;
     }
   }
-  int ok = daw_project_save(p, dir, err, sizeof err);
+  m->saved = daw_project_save(p, m->dir, err, sizeof err);
   daw_project_free(p);
-  if (ok && report && report[0]) {
+  if (m->saved && report && report[0]) {
     char file[4200];
-    snprintf(file, sizeof file, "%s/import.txt", dir);
+    snprintf(file, sizeof file, "%s/import.txt", m->dir);
     daw_file_put(file, report, err, sizeof err);
   }
-  size_t lines = 0;
   for (const char *c = report; c && *c; c++) {
-    lines += *c == '\n';
+    m->lines += *c == '\n';
   }
   free(report);
-  if (!ok) {
-    snprintf(s->msg, sizeof s->msg, "Not imported: %.600s", err);
+  if (!m->saved) {
+    snprintf(m->err, sizeof m->err, "Not imported: %.600s", err);
     return;
+  }
+  if (atomic_load(&j->cancelled)) {
+    return; /* the folder's there; not opened */
   }
   char warn[1024] = "";
-  p = daw_project_load(dir, DAW_SAMPLE_HEAD, err, sizeof err, warn,
-                       sizeof warn);
-  if (!p) {
-    snprintf(s->msg, sizeof s->msg, "Imported, not opened: %.500s", err);
+  m->p = daw_project_load(m->dir, DAW_SAMPLE_HEAD, err, sizeof err, warn,
+                          sizeof warn);
+  if (!m->p) {
+    snprintf(m->err, sizeof m->err, "Imported, not opened: %.500s", err);
+  }
+}
+
+static void import_apply(DAW_JOB *j, void *ui) {
+  IMPORT_JOB *m = (IMPORT_JOB *)j;
+  SCREEN *s = ui;
+  if (!m->p) {
+    snprintf(s->msg, sizeof s->msg, "%s", m->err);
     return;
   }
-  daw_plugins_resolve(p, NULL, 0); /* its VST3s, those installed */
-  if (daw_screen_open_project(s, p, name, dir)) {
-    if (lines) {
-      snprintf(s->msg, sizeof s->msg,
-               "Imported into %.400s: %zu thing%s didn't come across "
-               "(import.txt there)",
-               dir, lines, lines == 1 ? "" : "s");
-    } else {
-      snprintf(s->msg, sizeof s->msg, "Imported into %.500s", dir);
-    }
+  DAW_PROJECT *p = m->p;
+  m->p = NULL;                 /* the screen's, or freed by it */
+  daw_project_free(s->opened); /* an earlier one held: this one instead */
+  s->opened = p;
+  snprintf(s->opened_name, sizeof s->opened_name, "%s", m->name);
+  snprintf(s->opened_dir, sizeof s->opened_dir, "%s", m->dir);
+  s->opened_lines = m->lines;
+  if (!s->in_wait) {
+    open_imported(s);
   }
+}
+
+static void import_free(DAW_JOB *j) {
+  daw_project_free(((IMPORT_JOB *)j)->p);
+  free(j);
+}
+
+void daw_screen_import(SCREEN *s, const char *path) {
+  if (daw_loader_has(s->loader, IMPORT_KEY)) {
+    snprintf(s->msg, sizeof s->msg, "Already importing one (Esc stops it).");
+    return;
+  }
+  IMPORT_JOB *m = calloc(1, sizeof(*m));
+  if (!m) {
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  if (!daw_dawproject_work_dir(path, m->work, sizeof m->work) ||
+      !daw_clip_cache_dir(m->cache, sizeof m->cache)) {
+    free(m);
+    snprintf(s->msg, sizeof s->msg, "No cache folder to import into.");
+    return;
+  }
+  snprintf(m->path, sizeof m->path, "%s", path);
+  m->rate = s->p->rate;
+  m->job.run = import_run;
+  m->job.apply = import_apply;
+  m->job.free = import_free;
+  m->job.key = IMPORT_KEY;
+  if (!s->loader) { /* none: at once, as it was */
+    import_run(&m->job);
+    import_apply(&m->job, s);
+    import_free(&m->job);
+    return;
+  }
+  daw_loader_post(s->loader, &m->job);
+  const char *base = strrchr(path, '/');
+  snprintf(s->msg, sizeof s->msg, "Importing %.500s (Esc stops it)",
+           base ? base + 1 : path);
 }
 
 /* ctrl+S: into its folder; the first time (or ctrl+shift+S) the folder
@@ -1158,6 +1243,11 @@ static int on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   CTUI_KEYPRESS_EVENT_DATA *k = ev->event_data;
   s->msg[0] = '\0';
   if (daw_screen_menu_key(s, k)) {
+    return 1;
+  }
+  if (k->type == CTUI_KEY_ESC && daw_loader_has(s->loader, IMPORT_KEY)) {
+    daw_loader_cancel(s->loader, IMPORT_KEY); /* u1f */
+    snprintf(s->msg, sizeof s->msg, "Import stopped.");
     return 1;
   }
   if (s->help) {
@@ -1825,7 +1915,7 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       char st[96];
       const DAW_PLUGIN_STATUS ps =
           daw_screen_plugin_status(s, d, st, sizeof st);
-      if (ps > DAW_PLUGIN_RUNNING) {
+      if (ps == DAW_PLUGIN_FAILED || ps == DAW_PLUGIN_CRASHED) {
         daw_screen_plugin_restart(s, d); /* its top edge: "crashed" */
         return 1;
       }
@@ -1969,13 +2059,51 @@ static int on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
 }
 
+void daw_screen_loads_wait(SCREEN *s) {
+  /* not for an import: it's another project (held if it comes) */
+  s->in_wait = 1;
+  while (daw_loader_pending(s->loader, NULL) >
+         (size_t)daw_loader_has(s->loader, IMPORT_KEY)) {
+    struct pollfd fd = {daw_loader_fd(s->loader), POLLIN, 0};
+    if (poll(&fd, 1, 100) == 1) {
+      daw_loader_collect(s->loader, s);
+    }
+  }
+  s->in_wait = 0;
+}
+
+/* a job the loader finished: its result into the model (u1) */
+static int on_loaded(CTUI_WIDGET *self, CTUI_EVENT *ev) {
+  SCREEN *s = self->widget_data;
+  (void)ev;
+  daw_loader_collect(s->loader, s);
+  return 1;
+}
+
 static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   (void)ev;
-  if (daw_plugins_poll()) {
-    daw_screen_plugins(s); /* the scan behind finished */
+  open_imported(s); /* one held through a save's wait (u1f) */
+  /* the scan behind finished: its types in -- not while a project's
+   * loaded behind, which looks them up (u1f) */
+  if (!daw_loader_has(s->loader, IMPORT_KEY) && daw_plugins_poll()) {
+    daw_screen_plugins(s);
   }
   daw_screen_plugin_events(s);
+  /* plugins loading behind (u1d): those up now adopted (their values
+   * into the model) */
+  const DAW_DEVICE *up;
+  int loading, failed;
+  const DAW_PLAN *plan = daw_engine_plan(s->e);
+  if (daw_plugins_settle(s->p, plan, &up, &loading, &failed)) {
+    daw_plugins_adopt(s->p, plan);
+    char title[128];
+    snprintf(s->msg, sizeof s->msg, "%s: %u parameters%s",
+             daw_device_title(up, title, sizeof title), up->type->n_params,
+             loading ? ", others still loading" : "");
+  } else if (failed) {
+    snprintf(s->msg, sizeof s->msg, "%s", daw_plugins_error(0));
+  }
   daw_engine_collect(s->e);
   /* a device's latency moved while it played (d9c): the plan's delays
    * made again for it */
@@ -2066,6 +2194,8 @@ _Static_assert(DAW_DRIVER_INPUTS == DAW_ENGINE_INPUTS &&
  * stopped, the slots, the browser freed -- before the project (the
  * reader reads its samples' files) */
 static void run_end(SCREEN *s) {
+  daw_loader_free(s->loader); /* what's still loading dropped */
+  daw_project_free(s->opened);
   daw_recorder_free(s->recorder); /* what's in flight kept on disk */
   daw_streamer_free(s->streamer);
   daw_streams_free(s->streams);
@@ -2127,6 +2257,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     daw_recorder_free(s.recorder);
     s.recorder = NULL;
   }
+  s.loader = daw_loader_new();
   s.rec_offset_ms = daw_screen_config_number("record_offset_ms", 0.0);
   const unsigned threads =
       daw_cpu_threads((int)daw_screen_config_number("threads", 0.0));
@@ -2205,6 +2336,9 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   ctui_event_register("input", CTUI_KEYRELEASE_EVENT, &s.w, on_release);
   ctui_event_register("input", CTUI_MOUSE_EVENT, &s.w, on_mouse);
   ctui_timer_register(33, &s.w, on_tick);
+  if (s.loader) {
+    ctui_io_watch(daw_loader_fd(s.loader), CTUI_IO_READ, &s.w, on_loaded);
+  }
   ctui_mouse_enable(CTUI_MOUSE_TRACK_DRAG);
   ctui_mouse_pixels_enable();
   ctui_kitty_keys_enable_events();

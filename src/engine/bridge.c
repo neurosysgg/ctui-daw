@@ -247,8 +247,9 @@ static void keep(DEV *d, const DAW_PROCESS *p) {
 int daw_bridge_start(void *st, const DAW_PROCESS *p) {
   DEV *d = st;
   DAW_BRIDGE *b = d->b;
-  if (!b || atomic_load_explicit(&b->dead, memory_order_relaxed)) {
-    fallback(d, p);
+  if (!b || !atomic_load_explicit(&b->ready, memory_order_acquire) ||
+      atomic_load_explicit(&b->dead, memory_order_relaxed)) {
+    fallback(d, p); /* still loading (u1d), or gone */
     return 0;
   }
   DAW_BRIDGE_SHM *s = b->shm;

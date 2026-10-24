@@ -72,7 +72,17 @@ typedef enum {
   DAW_PLUGIN_RUNNING, /* its helper answering */
   DAW_PLUGIN_FAILED,  /* it didn't load (daw_plugins_error says why) */
   DAW_PLUGIN_CRASHED, /* its helper's gone: silent until restarted */
+  DAW_PLUGIN_LOADING, /* its helper still loading it (u1d): unheard */
 } DAW_PLUGIN_STATUS;
+
+/* the live plugins pl's instances still load behind (u1d) looked at:
+ * those loaded since the last look settled (their state and values in)
+ * -- how many, the last of them in *last; those still loading counted
+ * in *loading, those that failed since in *failed (daw_plugins_error
+ * says why). The UI's tick; adopt after it (their values into the
+ * model) */
+int daw_plugins_settle(const DAW_PROJECT *p, const DAW_PLAN *pl,
+                       const DAW_DEVICE **last, int *loading, int *failed);
 
 /* how d's instance in pl is, and the latency it reports (frames; NULL
  * not asked) */

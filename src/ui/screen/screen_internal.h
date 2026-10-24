@@ -43,6 +43,7 @@
 #include "io/driver.h"
 #include "io/export.h"
 #include "io/freeze.h"
+#include "io/loader.h"
 #include "io/plugins.h"
 #include "io/recorder.h"
 #include "io/streamer.h"
@@ -312,6 +313,13 @@ typedef struct {
   int rec, count_in, punch;
   double rec_offset_ms;
   DAW_RECORDER *recorder;
+  DAW_LOADER *loader; /* the slow work off this thread (u1) */
+  /* an import done while a save waited for the loads (u1f): opened at
+   * the next tick */
+  int in_wait;
+  DAW_PROJECT *opened;
+  char opened_name[256], opened_dir[4096];
+  size_t opened_lines;
   DAW_TAKE *take;
 
   /* the keys' help ('?'): shown over everything while help is set */
@@ -609,6 +617,11 @@ DAW_TRACK *daw_screen_track(SCREEN *s);
 int daw_screen_shown_chain(void *user, const DAW_DEVICE *rack);
 void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain);
 void daw_screen_reinstall(SCREEN *s);
+/* what the loader still has collected before going on (a save, an
+ * export, a freeze: every sample whole first; u1) */
+void daw_screen_loads_wait(SCREEN *s);
+/* the loader's key of a .dawproject imported behind (u1f) */
+#define IMPORT_KEY 1
 /* the browser's Plugins place given what's known now (at start, when the
  * scan behind finishes) */
 void daw_screen_plugins(SCREEN *s);

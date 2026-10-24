@@ -102,7 +102,20 @@ built (session 58): a part's notes at their frames inside one process
 (`daw_plan_note_at`, score.h's `daw_score_take`, at most 64 a process),
 the render and the engine no longer cutting a block at each -- the same
 bits; the Arpeggiator's step search after a key inside a block fixed on
-the way. Next: u1 (the UI thread's stalls).
+the way. u1 built (session 58, u1a-d and u1f): the screen's slow loads
+on a loader thread (`src/io/loader.h`) -- audio clips, SFZs / single
+samples / pads, impulse responses as placeholders filled in place (no
+plan plays them meanwhile), plugins not waited for (silent / through
+until their helper's up, settled from the tick), a .dawproject import
+converted and loaded behind, swapped in. Next: ctui-wm's PLAN.md.
+
+Open from u1: u1e -- a plugin's state is still asked on the UI thread
+at a save (a round trip each), its texts per value (not before it's
+loaded); a folder's load (instrument or kit) still on the UI thread (a
+kit's drum rack is shaped by its names); a lossy clip's length is the
+decoder's guess until read (the clip keeps it); a file that won't read
+leaves its silent placeholder (the reason shown); a save, export or
+freeze waits for the loads in flight.
 
 Open from p5: live MIDI in (the driver's events) still cuts the cycle
 at each; the metronome's clicks and the loop's end do too (rare).
@@ -442,8 +455,7 @@ clip envelopes).
   plugin's words; the text's asked on the UI thread (a slow
   controller's slow to draw); a dead or unloaded plugin's text falls
   back to the bare value.
-- Plugins in the DAW (d6c1's leftovers): a plugin loads on the UI
-  thread (the screen waits: Surge ~70 ms, heavier ones longer); a
+- Plugins in the DAW (d6c1's leftovers): a
   project naming a plugin the cache doesn't know yet loads it as a
   placeholder (until the next open after the scan); types
   of a bundle that changed keep their old parameters until the next
@@ -581,15 +593,14 @@ clip envelopes).
   once; the session view (scenes, clip slots) is dropped; return tracks
   inside a group become audio tracks (sends: d5b); a deflated
   audio member is inflated whole in memory (the ones seen are stored);
-  the import runs on the UI thread; a project opened from the browser
+  a project opened from the browser
   keeps the one it replaced in memory until the screen ends (the
   realtime side may still hold a plan of it). DawVert's faults
   (flp2bitwig's to fix): the tempo written 120 (the riddim's is 135),
   the signature over 0, a negative playStart, the note tracks all routed
   to the master; an older FL file crashes it on a 24-byte note.
 
-- Audio clips (d3d's leftovers): the import runs on the UI thread (a
-  10-minute file converts in ~2.5 s, the screen still meanwhile); the
+- Audio clips (d3d's leftovers): the
   waveform is counted again at every load (a pass through the file: no
   peaks file beside it, Ableton's .asd); a clip whose sample is missing
   on load is left out (a warning) and so lost on the next save; a
@@ -656,8 +667,9 @@ clip envelopes).
   the history isn't saved with the project, and there's no list of it
   on the screen.
 
-- The sampler and its loads (d2e's leftovers): loading runs on the UI
-  thread (a piano ~0.2 s; a big library would stall the screen); what's
+- The sampler and its loads (d2e's leftovers): a folder's (an
+  instrument, a kit) still loads on the UI thread (u1: SFZs and single
+  files don't); what's
   loaded stays in the project until it's freed (a pad's replaced sample
   too: freeing it once the engine hands back the songs using it wants a
   generation count); one envelope per sampler (an SFZ's per-region

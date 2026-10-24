@@ -24,6 +24,11 @@ typedef struct {
    * block goes without it (1: all of it) */
   double deadline;
   unsigned start_ms; /* loading a plugin, at most; 0: 30 s */
+  /* live, the screen's (u1d): an open doesn't wait for its helper to
+   * load -- the instance plays as one that doesn't answer (an effect
+   * its input, an instrument silence) until daw_vst3_bridge_settle
+   * finds it loaded */
+  int behind;
   unsigned quit_ms;  /* its helper ending once told to; 0: 2 s */
   /* the last open's failure */
   char error[256];
@@ -33,6 +38,12 @@ typedef struct {
 DAW_BRIDGE *daw_vst3_bridge_open(void *user, const DAW_SETUP *s,
                                  const void *data);
 void daw_vst3_bridge_close(void *user, DAW_BRIDGE *b);
+/* a bridge opened behind: 1 once its helper's loaded and the state and
+ * the parameters are in (it plays from then on), 0 while it's still
+ * loading, -1 if it won't (silent for good, why in its host's error).
+ * The UI side's, asked until it isn't 0; nothing else asks its helper
+ * before then (the calls below fail at once) */
+int daw_vst3_bridge_settle(DAW_BRIDGE *b);
 
 /* the instance's state as vst3proto.h's blob (malloc'd), or set from
  * one; the UI side's. 0 if the helper didn't answer (or refused) */

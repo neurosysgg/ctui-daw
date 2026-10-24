@@ -4,11 +4,13 @@
 
 #include <stdio.h>
 
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
 /* the next track or device id: the model is the UI thread's alone */
-static uint32_t next_id = 1;
+/* atomic: a project's loaded on the loader's thread too (u1f) */
+static _Atomic uint32_t next_id = 1;
 
 static char *dup(const char *s) {
   size_t n = strlen(s ? s : "") + 1;
@@ -241,7 +243,7 @@ DAW_TRACK *daw_track_add(DAW_PROJECT *p, const char *name, DAW_TRACK_KIND kind,
   if (!t) {
     return NULL;
   }
-  t->id = next_id++;
+  t->id = atomic_fetch_add(&next_id, 1);
   t->name = dup(name);
   t->kind = kind;
   t->parent = parent < 0 ? -1 : parent;
@@ -282,7 +284,7 @@ DAW_DEVICE *daw_chain_add(DAW_CHAIN *c, const char *id) {
     free(params);
     return NULL;
   }
-  d->id = next_id++;
+  d->id = atomic_fetch_add(&next_id, 1);
   d->type = type;
   d->params = params;
   for (uint32_t i = 0; i < type->n_params; i++) {
@@ -435,7 +437,7 @@ DAW_TRACK *daw_take_add(DAW_TRACK *t, const char *name) {
     free(l);
     return NULL;
   }
-  l->id = next_id++;
+  l->id = atomic_fetch_add(&next_id, 1);
   l->name = dup(name);
   l->kind = t->kind;
   l->parent = -1;
@@ -788,6 +790,66 @@ DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,
   s->channels = channels;
   p->samples[p->n_samples++] = s;
   return s;
+}
+
+/* p's own whole sample of s's path and kind, NULL none */
+static DAW_SAMPLE *same_sample(const DAW_PROJECT *p, const DAW_SAMPLE *s) {
+  for (size_t i = 0; i < p->n_samples; i++) {
+    DAW_SAMPLE *o = p->samples[i];
+    if (o->path && s->path && !o->loading &&
+        o->all_channels == s->all_channels && !strcmp(o->path, s->path)) {
+      return o;
+    }
+  }
+  return NULL;
+}
+
+int daw_keymap_take(DAW_PROJECT *p, DAW_KEYMAP *into, DAW_PROJECT *from,
+                    DAW_KEYMAP *k) {
+  DAW_SAMPLE **grown = realloc(
+      p->samples, (p->n_samples + from->n_samples + 1) * sizeof(*p->samples));
+  if (!grown) {
+    return 0;
+  }
+  p->samples = grown;
+  size_t left = 0;
+  for (size_t i = 0; i < from->n_samples; i++) {
+    DAW_SAMPLE *s = from->samples[i];
+    int used = 0;
+    for (size_t r = 0; r < k->n_regions && !used; r++) {
+      used = k->regions[r].sample == s;
+    }
+    DAW_SAMPLE *own = used ? same_sample(p, s) : NULL;
+    if (own) {
+      for (size_t r = 0; r < k->n_regions; r++) {
+        if (k->regions[r].sample == s) {
+          k->regions[r].sample = own;
+        }
+      }
+    }
+    if (used && !own) {
+      p->samples[p->n_samples++] = s; /* p's now */
+    } else {
+      from->samples[left++] = s; /* freed with from */
+    }
+  }
+  from->n_samples = left;
+  free(into->regions);
+  into->regions = k->regions;
+  into->n_regions = k->n_regions;
+  into->cap_regions = k->cap_regions;
+  k->regions = NULL;
+  k->n_regions = k->cap_regions = 0;
+  into->attack = k->attack;
+  into->decay = k->decay;
+  into->sustain = k->sustain;
+  into->release = k->release;
+  into->source = k->source;
+  free(into->path);
+  into->path = k->path;
+  k->path = NULL;
+  into->loading = 0;
+  return 1;
 }
 
 DAW_PLUGIN *daw_plugin_add(DAW_PROJECT *p, const char *format, const char *name,

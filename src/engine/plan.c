@@ -11,12 +11,14 @@
 #include "bands.h"
 #include "clips.h"
 #include "control.h"
+#include "convolver.h"
 #include "fx.h"
 #include "fx/gain.h"
 #include "midifx.h"
 #include "modulator.h"
 #include "pool.h"
 #include "profile.h"
+#include "sampler_device.h"
 #include "stream.h"
 #include "synth/smooth.h"
 
@@ -806,11 +808,26 @@ static INST *find(const DAW_PLAN *pl, uint32_t id) {
   return &pl->inst[pl->by_id[lo]];
 }
 
+/* what an instance of d is given of its data: nothing while it's a
+ * placeholder the loader still reads (u1c: a sampler's keymap, a
+ * convolver's response) -- filled in place, then a new instance */
+static const void *data_of(const DAW_DEVICE *d) {
+  if (d->data && d->type == &daw_sampler_type &&
+      ((const DAW_KEYMAP *)d->data)->loading) {
+    return NULL;
+  }
+  if (d->data && d->type == &daw_convolver_type &&
+      ((const DAW_SAMPLE *)d->data)->loading) {
+    return NULL;
+  }
+  return d->data;
+}
+
 /* prev's instance of d, if it can carry on as d's: the same type and
  * sample, not taken by another plan */
 static INST *prev_inst(BUILD *b, const DAW_DEVICE *d) {
   INST *in = b->prev ? find(b->prev, d->id) : NULL;
-  if (!in || in->type != d->type || in->data != d->data || in->given) {
+  if (!in || in->type != d->type || in->data != data_of(d) || in->given) {
     return NULL;
   }
   for (uint32_t i = 0; i < d->type->n_params; i++) {
@@ -885,8 +902,9 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   const DAW_DEVICE_TYPE *t = d->type;
   const uint32_t idx = (uint32_t)pl->n_inst;
   INST *old = prev_inst(b, d);
+  const void *data = data_of(d);
   const DAW_SETUP setup = {b->p->rate, DAW_MAX_BLOCK, b->host,
-                           t,          d->data,       d->params};
+                           t,          data,          d->params};
   float *params = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
   float *live = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
   void *st = old ? old->st : calloc(1, t->size(&setup));
@@ -905,7 +923,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   pl->inst[idx] = (INST){.type = t,
                          .st = st,
                          .id = d->id,
-                         .data = d->data,
+                         .data = data,
                          .shadow = params,
                          .live = live};
   pl->n_inst++;
@@ -927,7 +945,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
     }
     return idx;
   }
-  t->init(st, &setup, d->data);
+  t->init(st, &setup, data);
   for (uint32_t i = 0; i < t->n_params; i++) {
     t->set_param(st, i, params[i]);
   }

@@ -5,15 +5,20 @@
 
 #define _DEFAULT_SOURCE
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <math.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/clips.h"
 #include "import/audio_clip.h"
+#include "import/sample_load.h"
+#include "io/loader.h"
 #include "io/wav.h"
 #include "offline/sinc.h"
 #include "wav_fixture.h"
@@ -179,6 +184,125 @@ static void test_convert(void) {
   daw_project_free(p);
 }
 
+/* --- behind (u1b) -------------------------------------------------------- */
+
+typedef struct {
+  DAW_JOB job;
+  DAW_CLIP_LOAD *load;
+  int applied;
+} JOB;
+
+static void job_run(DAW_JOB *j) {
+  daw_clip_load_run(((JOB *)j)->load, &j->cancelled, &j->progress);
+}
+
+static void job_apply(DAW_JOB *j, void *ui) {
+  ((JOB *)j)->applied = daw_clip_load_apply(((JOB *)j)->load);
+  *(int *)ui = ((JOB *)j)->applied;
+}
+
+static void job_free(DAW_JOB *j) {
+  daw_clip_load_free(((JOB *)j)->load);
+  free(j);
+}
+
+/* regions a track with one clip of s would give a plan */
+static size_t regions(DAW_PROJECT *p, DAW_SAMPLE *s) {
+  DAW_TRACK *t = daw_track_add(p, "a", DAW_TRACK_AUDIO, -1);
+  DAW_CLIP *c = daw_clip_add(t, 0, 4 * DAW_PPQN);
+  c->sample = s;
+  DAW_AUDIO_REGION *r;
+  size_t n = 0;
+  daw_clips_regions(t, &p->tempo, 10 * RATE, &r, &n);
+  free(r);
+  return n;
+}
+
+/* files in the cache whose name ends in end */
+static int in_cache(const char *end) {
+  DIR *d = opendir(cache);
+  int n = 0;
+  struct dirent *e;
+  while (d && (e = readdir(d))) {
+    size_t a = strlen(e->d_name), b = strlen(end);
+    n += a >= b && !strcmp(e->d_name + a - b, end);
+  }
+  if (d) {
+    closedir(d);
+  }
+  return n;
+}
+
+static void test_behind(void) {
+  char path[300], err[256];
+  snprintf(path, sizeof path, "%s/behind.wav", dir);
+  fx_wav(path, 44100, 3 * 44100 + 5, 220.0, 0.5, -1);
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_CLIP_LOAD *load, *again;
+  DAW_SAMPLE *s = daw_clip_placeholder(p, path, cache, DAW_SAMPLE_HEAD, &load,
+                                       err, sizeof err);
+  const uint64_t want = (uint64_t)ceil((3 * 44100 + 5) * 48000.0 / 44100);
+  DAW_TEST_ASSERT(s && load && s->loading && !s->frames && s->total == want &&
+                      p->n_samples == 1,
+                  "a placeholder at once: loading, no frames, its length "
+                  "at 48 kHz from the header (%llu)",
+                  s ? (unsigned long long)s->total : 0ull);
+  DAW_TEST_ASSERT(daw_clip_placeholder(p, path, cache, DAW_SAMPLE_HEAD, &again,
+                                       err, sizeof err) == s &&
+                      !again && p->n_samples == 1,
+                  "asked again while it loads: the same one, no second job");
+  DAW_TEST_ASSERT(regions(p, s) == 0,
+                  "a plan built meanwhile plays none of it");
+  /* read on the loader's thread, applied on this one */
+  DAW_LOADER *l = daw_loader_new();
+  JOB *j = calloc(1, sizeof(*j));
+  j->job.run = job_run;
+  j->job.apply = job_apply;
+  j->job.free = job_free;
+  j->load = load;
+  daw_loader_post(l, &j->job);
+  int ok = 0;
+  struct pollfd fd = {daw_loader_fd(l), POLLIN, 0};
+  for (int i = 0; i < 50 && daw_loader_pending(l, NULL); i++) {
+    if (poll(&fd, 1, 100) == 1) {
+      daw_loader_collect(l, &ok);
+    }
+  }
+  DAW_PROJECT *q = daw_project_new(RATE);
+  DAW_SAMPLE *r =
+      daw_clip_sample(q, path, cache, DAW_SAMPLE_HEAD, err, sizeof err);
+  int same = ok && r && !s->loading && s->total == r->total &&
+             s->frame_count == r->frame_count && s->streamed == r->streamed &&
+             s->channels == r->channels &&
+             !memcmp(s->frames, r->frames,
+                     (size_t)r->frame_count * r->channels * sizeof(float)) &&
+             s->peaks && s->peaks->n[0] == r->peaks->n[0] &&
+             !memcmp(s->peaks->v[0], r->peaks->v[0],
+                     2 * s->peaks->n[0] * sizeof(float));
+  DAW_TEST_ASSERT(same, "read behind and filled in: what the import at once "
+                        "gives (frames, length, waveform)");
+  DAW_TEST_ASSERT(regions(p, s) == 1, "then a plan plays it");
+  daw_project_free(q);
+  /* a conversion cancelled half way: nothing left in the cache */
+  char other[300];
+  snprintf(other, sizeof other, "%s/cancel.wav", dir);
+  fx_wav(other, 44100, 20 * 44100, 330.0, 0.5, -1);
+  const int before = in_cache(".wav");
+  DAW_SAMPLE *c = daw_clip_placeholder(p, other, cache, DAW_SAMPLE_HEAD, &load,
+                                       err, sizeof err);
+  _Atomic int stop = 1;
+  const int ran = c && load && daw_clip_load_run(load, &stop, NULL);
+  DAW_TEST_ASSERT(c && load && !ran &&
+                      strstr(daw_clip_load_error(load), "cancelled") &&
+                      !daw_clip_load_apply(load) && c->loading,
+                  "cancelled: it says so, and the placeholder stays silent");
+  DAW_TEST_ASSERT(in_cache(".wav") == before && in_cache(".tmp") == 0,
+                  "no copy and no half-written one in the cache");
+  daw_clip_load_free(load);
+  daw_loader_free(l);
+  daw_project_free(p);
+}
+
 int main(void) {
   if (!mkdtemp(dir)) {
     return 1;
@@ -186,6 +310,7 @@ int main(void) {
   snprintf(cache, sizeof cache, "%s/cache/resampled", dir);
   test_same_rate();
   test_convert();
+  test_behind();
   char cmd[600];
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
   if (system(cmd) != 0) {

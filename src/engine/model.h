@@ -129,6 +129,10 @@ struct DAW_SAMPLE {
   /* read with every channel the file has (a convolver's response, d12),
    * not a sampler's first two */
   int all_channels;
+  /* a placeholder while the loader reads it (u1: path, rate, channels
+   * and total known, no frames): no plan plays it -- it's filled in
+   * place on the UI thread, then the song installed again */
+  int loading;
 };
 
 /* A sampler's map (daw.sampler, the d2e sampler): regions, each a
@@ -196,6 +200,9 @@ typedef struct {
   /* the envelope the file asks for (SFZ's ampeg_*, seconds and 0..1),
    * a sampler's knobs set from it on load; < 0 where it says nothing */
   float attack, decay, sustain, release;
+  /* a placeholder while the loader reads it (u1c): no regions yet, no
+   * instance given it -- filled on the UI thread (daw_keymap_take) */
+  int loading;
 } DAW_KEYMAP;
 
 typedef struct DAW_CHAIN DAW_CHAIN;
@@ -720,6 +727,13 @@ DAW_KEYMAP *daw_keymap_add(DAW_PROJECT *p, const char *name);
 /* where k came from (path copied); 0 out of memory */
 int daw_keymap_source(DAW_KEYMAP *k, DAW_KEYMAP_SOURCE source,
                       const char *path);
+/* what k (from's: a scratch project a loader's thread filled) holds,
+ * moved into into (p's placeholder, u1c): its regions, envelope and
+ * source; each sample they play moved into p -- or p's own whole one of
+ * the same path instead -- and into's loading 0. 0 out of memory
+ * (nothing moved) */
+int daw_keymap_take(DAW_PROJECT *p, DAW_KEYMAP *into, DAW_PROJECT *from,
+                    DAW_KEYMAP *k);
 /* a region at the end, at the defaults (every key and velocity, root
  * C3 = 60, no loop, a semitone a key, full velocity tracking, always);
  * NULL out of memory or at DAW_KEYMAP_MAX */

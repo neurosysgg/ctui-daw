@@ -2,6 +2,7 @@
 
 #include "audio_clip.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -137,9 +138,31 @@ int daw_clip_cache_path(const char *path, const char *cache, uint32_t rate,
 
 #define CHUNK 8192
 
+/* a read on the loader's thread (u1b): stopped when cancelled, its
+ * progress against the frames expected; NULL fields none */
+typedef struct {
+  _Atomic int *cancel;
+  _Atomic uint32_t *progress;
+  uint64_t expect, done; /* input frames */
+} CTL;
+
+/* n more frames read; 0 once cancelled */
+static int ctl_step(CTL *c, size_t n) {
+  if (!c) {
+    return 1;
+  }
+  c->done += n;
+  if (c->progress && c->expect) {
+    const uint64_t k = c->done * 1000 / c->expect;
+    atomic_store(c->progress, (uint32_t)(k < 999 ? k : 999));
+  }
+  return !c->cancel || !atomic_load(c->cancel);
+}
+
 /* the whole file read for its length and waveform; 0 with the reason in
  * err */
-static int scan(const char *path, PEAK_BUILD *b, char *err, size_t errlen) {
+static int scan(const char *path, PEAK_BUILD *b, CTL *ctl, char *err,
+                size_t errlen) {
   DAW_AUDIO_INFO in;
   DAW_AUDIO_FILE *f = daw_audio_open(path, &in, err, errlen);
   if (!f) {
@@ -148,14 +171,19 @@ static int scan(const char *path, PEAK_BUILD *b, char *err, size_t errlen) {
   float *x = malloc((size_t)CHUNK * in.channels * sizeof(float));
   int ok = x != NULL;
   size_t got;
-  while (ok && (got = daw_audio_read(f, x, CHUNK)) > 0) {
+  int going = 1;
+  while (ok && going && (got = daw_audio_read(f, x, CHUNK)) > 0) {
     ok = peaks_add(b, x, got, in.channels);
+    going = ctl_step(ctl, got);
   }
   free(x);
   daw_audio_close(f);
   ok = ok && peaks_finish(b);
   if (!ok) {
     snprintf(err, errlen, "%s: out of memory", path);
+  } else if (!going) {
+    snprintf(err, errlen, "%s: cancelled", path);
+    ok = 0;
   }
   return ok;
 }
@@ -164,7 +192,7 @@ static int scan(const char *path, PEAK_BUILD *b, char *err, size_t errlen) {
  * frames each output block reads, kept per channel) as a float WAV,
  * counted into b on the way; 0 with the reason in err */
 static int convert(const char *path, const char *out, uint32_t rate,
-                   PEAK_BUILD *b, char *err, size_t errlen) {
+                   PEAK_BUILD *b, CTL *ctl, char *err, size_t errlen) {
   DAW_AUDIO_INFO in;
   DAW_AUDIO_FILE *f = daw_audio_open(path, &in, err, errlen);
   if (!f) {
@@ -230,6 +258,11 @@ static int convert(const char *path, const char *out, uint32_t rate,
       }
       have += got;
       eof = got < room;
+      if (!ctl_step(ctl, got)) {
+        snprintf(err, errlen, "%s: cancelled", path);
+        ok = 0;
+        break;
+      }
     }
     if (!ok) {
       break;
@@ -322,13 +355,14 @@ DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path,
   struct stat st;
   int ok;
   if (use == path || stat(use, &st) == 0) {
-    ok = scan(use, &b, err, errlen); /* at the rate, or converted before */
+    ok =
+        scan(use, &b, NULL, err, errlen); /* at the rate, or converted before */
   } else {
     ok = daw_file_mkdirs(cache);
     if (!ok) {
       snprintf(err, errlen, "%s: can't make it", cache);
     } else {
-      ok = convert(path, use, p->rate, &b, err, errlen);
+      ok = convert(path, use, p->rate, &b, NULL, err, errlen);
     }
   }
   if (ok && !s) {
@@ -343,4 +377,183 @@ DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path,
   s->peaks = b.pk;
   s->total = b.total;
   return s;
+}
+
+/* --- loaded behind (u1b) -------------------------------------------------- */
+
+struct DAW_CLIP_LOAD {
+  DAW_SAMPLE *ph; /* the placeholder (the UI's) */
+  char *path, *use, *cache;
+  uint32_t rate; /* the project's */
+  uint64_t head;
+  int convert; /* use is a copy to make, if it isn't there */
+  /* run()'s */
+  DAW_SAMPLE got; /* frames, frame_count, streamed, root, loop */
+  PEAK_BUILD b;
+  int ok;
+  char err[512];
+};
+
+static char *dup_str(const char *s) {
+  size_t n = strlen(s) + 1;
+  char *d = malloc(n);
+  if (d) {
+    memcpy(d, s, n);
+  }
+  return d;
+}
+
+DAW_SAMPLE *daw_clip_placeholder(DAW_PROJECT *p, const char *path,
+                                 const char *cache, uint64_t head,
+                                 DAW_CLIP_LOAD **job, char *err,
+                                 size_t errlen) {
+  *job = NULL;
+  DAW_AUDIO_INFO in;
+  DAW_AUDIO_FILE *f = daw_audio_open(path, &in, err, errlen);
+  if (!f) {
+    return NULL;
+  }
+  daw_audio_close(f);
+  char conv[4096];
+  const char *use = path;
+  if (in.rate != p->rate) {
+    if (!daw_clip_cache_path(path, cache, p->rate, conv, sizeof conv)) {
+      snprintf(err, errlen, "%s: can't name its copy in %s", path, cache);
+      return NULL;
+    }
+    use = conv;
+  }
+  DAW_SAMPLE *s = in_project(p, use);
+  if (s && (s->loading || (s->peaks && s->total))) {
+    return s; /* read already, or being read */
+  }
+  /* the length the header gives (exact for PCM), at p's rate */
+  uint64_t frames = (uint64_t)(in.seconds * in.rate + 0.5);
+  if (in.rate != p->rate && in.rate) {
+    /* udsp_sinc_length's, without its table: up / down the rates over
+     * their gcd */
+    uint32_t a = in.rate, b = p->rate;
+    while (b) {
+      const uint32_t r = a % b;
+      a = b;
+      b = r;
+    }
+    const UDSP_SINC sc = {.up = p->rate / a, .down = in.rate / a};
+    frames = udsp_sinc_length(&sc, frames);
+  }
+  DAW_CLIP_LOAD *j = calloc(1, sizeof(*j));
+  if (j) {
+    j->path = dup_str(path);
+    j->use = dup_str(use);
+    j->cache = dup_str(cache);
+    j->b.pk = calloc(1, sizeof(DAW_PEAKS));
+  }
+  if (!j || !j->path || !j->use || !j->cache || !j->b.pk || !frames) {
+    snprintf(err, errlen, frames ? "out of memory" : "%s: no length", path);
+    daw_clip_load_free(j);
+    return NULL;
+  }
+  j->rate = p->rate;
+  j->head = head;
+  j->convert = use != path;
+  if (!s) {
+    s = daw_sample_add(p, use, NULL, 0, p->rate, in.channels);
+    if (!s) {
+      snprintf(err, errlen, "out of memory");
+      daw_clip_load_free(j);
+      return NULL;
+    }
+  }
+  s->loading = 1;
+  s->total = frames;
+  j->ph = s;
+  *job = j;
+  return s;
+}
+
+int daw_clip_load_run(DAW_CLIP_LOAD *j, _Atomic int *cancel,
+                      _Atomic uint32_t *progress) {
+  DAW_AUDIO_INFO in;
+  DAW_AUDIO_FILE *f = daw_audio_open(j->path, &in, j->err, sizeof j->err);
+  if (!f) {
+    return 0;
+  }
+  daw_audio_close(f);
+  CTL ctl = {cancel, progress, (uint64_t)(in.seconds * in.rate + 0.5), 0};
+  struct stat st;
+  int ok;
+  if (!j->convert || stat(j->use, &st) == 0) {
+    ok = scan(j->use, &j->b, &ctl, j->err, sizeof j->err);
+  } else if (!daw_file_mkdirs(j->cache)) {
+    snprintf(j->err, sizeof j->err, "%s: can't make it", j->cache);
+    ok = 0;
+  } else {
+    ok = convert(j->path, j->use, j->rate, &j->b, &ctl, j->err, sizeof j->err);
+  }
+  float *frames = NULL;
+  uint64_t n = 0;
+  int complete = 0;
+  if (ok) {
+    ok = daw_audio_load(j->use, j->head, &frames, &n, &complete, &in, j->err,
+                        sizeof j->err);
+  }
+  if (ok && !complete && in.has_loop && in.loop_end > in.loop_start) {
+    free(frames); /* a loop goes round in memory: the whole of it */
+    frames = NULL;
+    ok = daw_audio_load(j->use, 0, &frames, &n, &complete, &in, j->err,
+                        sizeof j->err);
+  }
+  if (ok) {
+    j->got.frames = frames;
+    j->got.frame_count = n > UINT32_MAX ? UINT32_MAX : (uint32_t)n;
+    j->got.channels = in.channels;
+    j->got.streamed = !complete;
+    j->got.has_root = in.has_root;
+    j->got.root = in.root_note;
+    j->got.has_loop = in.has_loop && in.loop_end > in.loop_start;
+    j->got.loop_start = in.loop_start;
+    j->got.loop_end = in.loop_end;
+  }
+  j->ok = ok;
+  return ok;
+}
+
+int daw_clip_load_apply(DAW_CLIP_LOAD *j) {
+  DAW_SAMPLE *s = j->ph;
+  if (!j->ok) {
+    return 0; /* left loading: silent */
+  }
+  free(s->frames);
+  s->frames = j->got.frames;
+  j->got.frames = NULL;
+  s->frame_count = j->got.frame_count;
+  s->channels = j->got.channels;
+  s->streamed = j->got.streamed;
+  s->has_root = j->got.has_root;
+  s->root = j->got.root;
+  s->has_loop = j->got.has_loop;
+  s->loop_start = j->got.loop_start;
+  s->loop_end = j->got.loop_end;
+  daw_peaks_free(s->peaks);
+  s->peaks = j->b.pk;
+  j->b.pk = NULL;
+  s->total = j->b.total;
+  s->loading = 0;
+  return 1;
+}
+
+DAW_SAMPLE *daw_clip_load_sample(const DAW_CLIP_LOAD *j) { return j->ph; }
+
+const char *daw_clip_load_error(const DAW_CLIP_LOAD *j) { return j->err; }
+
+void daw_clip_load_free(DAW_CLIP_LOAD *j) {
+  if (!j) {
+    return;
+  }
+  free(j->got.frames);
+  daw_peaks_free(j->b.pk);
+  free(j->path);
+  free(j->use);
+  free(j->cache);
+  free(j);
 }

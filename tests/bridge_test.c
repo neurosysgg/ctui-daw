@@ -14,6 +14,7 @@
 
 #include <math.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -37,6 +38,12 @@
 #define GAIN_CID "C7D1A0E16A2B4C3D9E8F706152433A01"
 #define SINE_CID "C7D1A0E16A2B4C3D9E8F706152433A03"
 #define FRAMES 256
+
+static double secs(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
 
 static DAW_VST3_PLUGINS plugins;
 static DAW_DEVICE_TYPE *gain_t, *sine_t;
@@ -238,6 +245,89 @@ static void test_gain(void) {
     drop(gain_t, st);
   }
   free(blob);
+}
+
+/* u1d: a live host that doesn't wait for a plugin to load -- the
+ * instance answers as one that doesn't (an effect's input, an
+ * instrument's silence) until it's settled, then plays what the device
+ * asked for meanwhile; a helper gone while loading fails once */
+static void test_behind(void) {
+  if (!gain_t || !sine_t) {
+    return;
+  }
+  DAW_VST3_HOST behind_host = live_host;
+  behind_host.behind = 1;
+  behind_host.deadline = 400.0; /* its first blocks waited for */
+  DAW_HOST behind = live;
+  behind.bridge_user = &behind_host;
+  void *st = inst(gain_t, &behind, NULL, 0);
+  gain_t->set_param(st, 0, 0.25f); /* x0.5, asked while it loads */
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  DAW_TEST_ASSERT(b && daw_vst3_bridge_pid(b) > 0 && !atomic_load(&b->ready),
+                  "opened behind: its helper started, not waited for");
+  if (!b) {
+    drop(gain_t, st);
+    return;
+  }
+  float io[FRAMES * 2], in[FRAMES * 2];
+  ramp(io, FRAMES);
+  memcpy(in, io, sizeof io);
+  void *blob = NULL;
+  size_t len = 0;
+  const double t0 = secs();
+  const int asked = daw_vst3_bridge_get_state(b, &blob, &len);
+  DAW_TEST_ASSERT(!asked && secs() - t0 < 0.1,
+                  "asked while loading: no answer, at once");
+  run(gain_t, st, io, FRAMES, NULL, 0, NULL, 0);
+  DAW_TEST_ASSERT(!memcmp(io, in, sizeof io) && b->blocks == 0,
+                  "loading: the effect's input as it came, nothing sent");
+  int r = 0;
+  for (int i = 0; i < 5000 && !(r = daw_vst3_bridge_settle(b)); i++) {
+    usleep(1000);
+  }
+  DAW_TEST_ASSERT(r == 1 && atomic_load(&b->ready) && b->known &&
+                      b->n_dirty == 1,
+                  "settled: loaded, its values read back, the one the "
+                  "device asked for still to send");
+  memcpy(io, in, sizeof io);
+  run(gain_t, st, io, FRAMES, NULL, 0, NULL, 0);
+  int half = 1;
+  for (uint32_t i = 0; i < FRAMES * 2; i++) {
+    half &= io[i] == in[i] * 0.5f;
+  }
+  DAW_TEST_ASSERT(half && b->blocks == 1,
+                  "then played, at the gain asked for while it loaded");
+  drop(gain_t, st);
+  /* an instrument: silent while it loads */
+  st = inst(sine_t, &behind, NULL, 1);
+  DAW_NOTE_AT on = {0, {1, 69, 0.8f}};
+  ramp(io, FRAMES);
+  run(sine_t, st, io, FRAMES, NULL, 0, &on, 1);
+  float m = 0.0f;
+  for (uint32_t i = 0; i < FRAMES * 2; i++) {
+    m = fabsf(io[i]) > m ? fabsf(io[i]) : m;
+  }
+  DAW_TEST_ASSERT(m == 0.0f, "an instrument loading: silence");
+  drop(sine_t, st);
+  /* its helper gone before it loaded */
+  st = inst(gain_t, &behind, NULL, 1);
+  b = daw_bridge_of(st);
+  if (b) {
+    kill(daw_vst3_bridge_pid(b), SIGKILL);
+    r = 0;
+    for (int i = 0; i < 5000 && !(r = daw_vst3_bridge_settle(b)); i++) {
+      usleep(1000);
+    }
+    memcpy(io, in, sizeof io);
+    run(gain_t, st, io, FRAMES, NULL, 0, NULL, 0);
+    DAW_TEST_ASSERT(
+        r == -1 && atomic_load(&b->dead) && daw_vst3_bridge_settle(b) == -1 &&
+            !memcmp(io, in, sizeof io) && strstr(behind_host.error, "ended"),
+        "its helper gone while loading: failed for good (%s), "
+        "the input through",
+        behind_host.error);
+  }
+  drop(gain_t, st);
 }
 
 static void test_sine(void) {
@@ -878,6 +968,7 @@ int main(void) {
   hosts();
   test_types();
   test_gain();
+  test_behind();
   test_sine();
   test_render();
   test_overlap();

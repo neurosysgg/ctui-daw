@@ -45,6 +45,63 @@ modulators and automation run on grids of their own.
   tick apart cut past 64 in blocks of 1024, the engine guarded. Suites
   on v3, SAN, TSAN, SSE2, clang; boundary; test-pw.
 
+### Session 58, then: u1, the UI thread's stalls
+
+ctui-wm's `notes/daw-threads.md` u1. Measured first: a plan's rebuild
+per edit is 0.3 ms (instances kept; dawbench's 53 ms is the first
+build), a new built-in instance at most ~5 ms (the FM) -- the build
+stays. What stalled: Surge XT's load (148 ms cold, inside the build, one
+after another), an audio clip's import (a 10-minute 44.1 kHz file 1.8 s),
+SFZs / samples / responses, a .dawproject import. The user's calls: a
+placeholder at once, a plugin silent until ready, the old project
+playing until the new one's swapped in.
+
+- **u1a, `src/io/loader.[ch]`**: one thread; a job's run() there, its
+  apply() on the UI thread when collected (an eventfd ctui's loop
+  watches); keys to cancel by; progress. loader_test (order, cancel
+  queued / running / done, freed with jobs left).
+- **u1b, audio clips**: `daw_clip_placeholder` / `_load_run` /
+  `_load_apply` (audio_clip.h): a sample marked `loading` (its length
+  the header's at the project's rate: the sinc's formula without its
+  table), no plan plays it (`daw_clips_regions` skips it), filled in
+  place once read -- its pointer the same, so the history's snapshots
+  stay right. The clip's title says "(loading)". The UI's part 0.05 ms
+  of the 1.8 s.
+- **u1c, samplers and convolvers**: a keymap or response `loading`
+  likewise; the plan gives its instance NULL meanwhile (`data_of`), so
+  the filled one makes a new instance (the keep rule compares data).
+  `daw_keymap_take` (model.h) moves a scratch project's keymap and
+  samples in (the project's own whole sample of a path reused);
+  `daw_sample_ir_placeholder` / `_fill`. SFZs, single samples and pads
+  through it; a file's envelope onto the knobs left at their defaults.
+  `daw_sample_load` skips placeholders.
+- **u1d, plugins**: `DAW_VST3_HOST.behind` (the live host's): the
+  helper spawned, not waited for; `daw_vst3_bridge_settle` (the tick's,
+  via `daw_plugins_settle`) gives it its state and reads its values
+  once READY, keeping what the device asked meanwhile where it differs,
+  then `DAW_BRIDGE.ready` -- before it the block falls back (an effect
+  its input, an instrument silence). Asks before READY fail at once (no
+  10 s wait), texts aren't kept then. `DAW_PLUGIN_LOADING`, "loading…"
+  on the panel. Five Surges: the UI's install 395 -> 0.7 ms, all up 79
+  ms later; five Dexeds 66.5 -> 4.3 ms. Offline (render, export, --try)
+  still waits.
+- **u1f, a .dawproject import**: converted, saved, loaded on the
+  loader's thread, swapped in at apply (Esc stops it; a plugin rescan's
+  result waits meanwhile -- the load reads the types; `next_id` atomic).
+  A save / export / freeze waits for the loads (`daw_screen_loads_wait`),
+  an import done meanwhile held to the next tick.
+- Tests: loader_test; audio_clip_test's behind (placeholder, no region
+  meanwhile, the same frames / waveform as at once, a cancelled
+  conversion leaves no copy); behind_test (new: a sampler / convolver
+  on a placeholder silent / dry, then the same bits as loaded at once;
+  an engine's instance made again; a sample reused); bridge_test's
+  behind (the input through, a value asked while loading sent, an
+  instrument silent, a helper killed while loading). Suites on v3, SAN,
+  TSAN, SSE2, clang; boundary; test-pw, test-x; screens.py the same
+  (the import case through the loader; plugins' load % noise).
+- Not done (PLAN.md): u1e (a plugin's state at a save, its texts), a
+  folder's load.
+
 ## Session 57 (2026-10-24) [ctui-wm 266]: p4, the plugins' round trips overlapped
 
 ctui-wm's `notes/daw-threads.md` p4. A bridged plugin's block was a

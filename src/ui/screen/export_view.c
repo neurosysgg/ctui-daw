@@ -134,6 +134,7 @@ static void start(SCREEN *s) {
     *slash = '\0';
     daw_file_mkdirs(dir);
   }
+  daw_screen_loads_wait(s); /* what's read behind, whole first */
   s->ex.streams = daw_streams_new();
   s->ex.streamer = s->ex.streams ? daw_streamer_new(s->ex.streams) : NULL;
   s->ex.host = (DAW_HOST){.streams = s->ex.streams,

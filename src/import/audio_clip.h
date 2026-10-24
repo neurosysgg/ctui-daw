@@ -27,6 +27,33 @@ DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path,
                             const char *cache, uint64_t head, char *err,
                             size_t errlen);
 
+/* --- loaded behind (u1b: ctui-wm's notes/daw-threads.md u1) ------------
+ * daw_clip_sample in three: the UI's placeholder at once, the reading on
+ * the loader's thread (it touches only the job), the result into the
+ * placeholder back on the UI's. */
+typedef struct DAW_CLIP_LOAD DAW_CLIP_LOAD;
+
+/* the UI's: p's sample for path as daw_clip_sample gives it, not read
+ * yet -- one already in p, whole or being read (*job NULL), or a
+ * placeholder added to p (DAW_SAMPLE.loading: no frames, its total the
+ * header's at p's rate -- exact for PCM, the decoder's guess else) and
+ * in *job what reads it. NULL with the reason in err. */
+DAW_SAMPLE *daw_clip_placeholder(DAW_PROJECT *p, const char *path,
+                                 const char *cache, uint64_t head,
+                                 DAW_CLIP_LOAD **job, char *err, size_t errlen);
+/* the loader's thread: the file converted (or scanned) for its waveform
+ * and length, its head read -- into the job only; cancel looked at
+ * between pieces, progress 0..1000 (either NULL). 0 with the reason in
+ * daw_clip_load_error */
+int daw_clip_load_run(DAW_CLIP_LOAD *j, _Atomic int *cancel,
+                      _Atomic uint32_t *progress);
+/* the UI's, after run: what it read moved into the placeholder (loading
+ * 0, its total the file's own); 0 if run failed (still loading: silent) */
+int daw_clip_load_apply(DAW_CLIP_LOAD *j);
+DAW_SAMPLE *daw_clip_load_sample(const DAW_CLIP_LOAD *j);
+const char *daw_clip_load_error(const DAW_CLIP_LOAD *j);
+void daw_clip_load_free(DAW_CLIP_LOAD *j);
+
 /* $XDG_CACHE_HOME/ctui-daw/resampled (else ~/.cache/...) into buf; 0
  * when neither is set or it doesn't fit */
 int daw_clip_cache_dir(char *buf, size_t cap);

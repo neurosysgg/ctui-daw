@@ -48,6 +48,14 @@ typedef struct {
   DAW_VST3_EVENT events[EVENTS];
   uint32_t n_events;
   int editor;
+  /* loading (u1d): the UI side's view of the helper -- up once it said
+   * READY (asks wait for an answer only then), failed for good; its
+   * type, the state to give it (a copy) and the time it has */
+  int up, failed;
+  const DAW_DEVICE_TYPE *type;
+  void *state;
+  size_t state_len;
+  int64_t end;
 } HOSTED;
 
 static int64_t now_ns(void) {
@@ -152,6 +160,7 @@ static void destroy(HOSTED *h) {
   }
   free(h->text_v);
   free(h->text);
+  free(h->state);
   free(h->b.value);
   free(h->b.dirty);
   free(h->b.dirty_list);
@@ -236,45 +245,103 @@ DAW_BRIDGE *daw_vst3_bridge_open(void *user, const DAW_SETUP *s,
     return NULL;
   }
   h->pidfd = (int)syscall(SYS_pidfd_open, h->pid, 0);
-  /* loading: until READY or FAILED, the helper ending, or the limit */
-  const int64_t end =
+  h->type = s->type;
+  h->end =
       now_ns() + (int64_t)(host->start_ms ? host->start_ms : 30000) * 1000000;
-  uint32_t st;
-  while ((st = atomic_load_explicit(&shm->state, memory_order_acquire)) ==
-         DAW_BRIDGE_STARTING) {
-    if (gone(h) || now_ns() >= end) {
-      break;
-    }
-    struct timespec ts = {0, SLICE_NS};
-    daw_futex_wait(&shm->state, DAW_BRIDGE_STARTING, &ts);
-  }
-  if (st != DAW_BRIDGE_READY) {
-    snprintf(host->error, sizeof host->error, "%.100s: %.140s", pl->bundle,
-             st == DAW_BRIDGE_FAILED ? shm->error
-             : gone(h)               ? "its helper ended loading it"
-                                     : "it took too long to load");
-    destroy(h);
-    return NULL;
-  }
   const uint32_t n = pl->n_params ? pl->n_params : 1;
   h->b.ops = &OPS;
   h->b.value = calloc(n, sizeof(float));
   h->b.dirty = calloc(n, 1);
   h->b.dirty_list = calloc(n, sizeof(uint32_t));
-  if (!h->b.value || !h->b.dirty || !h->b.dirty_list) {
+  const DAW_BRIDGE_DATA *bd = data;
+  if (bd && bd->state && bd->state_len && (h->state = malloc(bd->state_len))) {
+    memcpy(h->state, bd->state, bd->state_len);
+    h->state_len = bd->state_len;
+  }
+  if (!h->b.value || !h->b.dirty || !h->b.dirty_list ||
+      (bd && bd->state && bd->state_len && !h->state)) {
     destroy(h);
     return NULL;
   }
-  const DAW_BRIDGE_DATA *bd = data;
-  if (bd && bd->state && bd->state_len &&
-      !daw_vst3_bridge_set_state(&h->b, bd->state, bd->state_len)) {
-    snprintf(host->error, sizeof host->error, "%.200s: its state wasn't taken",
-             pl->bundle);
+  if (host->behind) {
+    return &h->b; /* settled from the UI's tick (u1d) */
   }
-  /* what the plugin has now, its patch or the state's: the parameters
-   * the device then sets are sent only where they differ */
-  h->b.known = daw_vst3_bridge_get_params(&h->b, s->type, h->b.value);
+  /* loading: until READY or FAILED, the helper ending, or the limit */
+  while (atomic_load_explicit(&shm->state, memory_order_acquire) ==
+             DAW_BRIDGE_STARTING &&
+         !gone(h) && now_ns() < h->end) {
+    struct timespec ts = {0, SLICE_NS};
+    daw_futex_wait(&shm->state, DAW_BRIDGE_STARTING, &ts);
+  }
+  if (daw_vst3_bridge_settle(&h->b) != 1) {
+    destroy(h);
+    return NULL;
+  }
   return &h->b;
+}
+
+int daw_vst3_bridge_settle(DAW_BRIDGE *b) {
+  HOSTED *h = (HOSTED *)b;
+  if (atomic_load_explicit(&b->ready, memory_order_relaxed)) {
+    return 1;
+  }
+  if (h->failed) {
+    return -1;
+  }
+  DAW_BRIDGE_SHM *shm = b->shm;
+  const DAW_BRIDGE_PLUGIN *pl = h->type->plugin;
+  const uint32_t st = atomic_load_explicit(&shm->state, memory_order_acquire);
+  const int out = st == DAW_BRIDGE_STARTING && (gone(h) || now_ns() >= h->end);
+  if (st == DAW_BRIDGE_STARTING && !out) {
+    return 0;
+  }
+  if (st != DAW_BRIDGE_READY) {
+    snprintf(h->host->error, sizeof h->host->error, "%.100s: %.140s",
+             pl->bundle,
+             st == DAW_BRIDGE_FAILED ? shm->error
+             : gone(h)               ? "its helper ended loading it"
+                                     : "it took too long to load");
+    h->failed = 1;
+    atomic_store_explicit(&b->dead, 1, memory_order_relaxed);
+    return -1;
+  }
+  h->up = 1;
+  if (h->state && !daw_vst3_bridge_set_state(b, h->state, h->state_len)) {
+    snprintf(h->host->error, sizeof h->host->error,
+             "%.200s: its state wasn't taken", pl->bundle);
+  }
+  free(h->state);
+  h->state = NULL;
+  /* what the plugin has now, its patch or the state's: what the device
+   * asked for meanwhile (set_param, all marked: nothing was known) is
+   * sent only where it differs */
+  const uint32_t n = pl->n_params;
+  float *now = n ? malloc(n * sizeof(float)) : NULL;
+  if (now) {
+    memcpy(now, b->value, n * sizeof(float));
+  }
+  if (now && daw_vst3_bridge_get_params(b, h->type, now)) {
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < b->n_dirty; i++) {
+      const uint32_t x = b->dirty_list[i];
+      if (b->value[x] != now[x]) {
+        b->dirty_list[k++] = x;
+      } else {
+        b->dirty[x] = 0;
+      }
+    }
+    b->n_dirty = k;
+    for (uint32_t i = 0; i < n; i++) {
+      if (!b->dirty[i]) {
+        b->value[i] = now[i];
+      }
+    }
+    b->known = 1;
+  }
+  free(now);
+  /* the realtime side's from here */
+  atomic_store_explicit(&b->ready, 1, memory_order_release);
+  return 1;
 }
 
 void daw_vst3_bridge_close(void *user, DAW_BRIDGE *b) {
@@ -313,7 +380,7 @@ static int event(HOSTED *h, uint32_t kind, const void *d, uint32_t len) {
 static int ask(HOSTED *h, uint32_t kind, const void *d, size_t len,
                void **reply, uint32_t *rlen) {
   uint32_t k;
-  if (h->sock < 0 || len > DAW_VST3_MSG_MAX ||
+  if (!h->up || h->sock < 0 || len > DAW_VST3_MSG_MAX ||
       !daw_vst3_send(h->sock, kind, d, (uint32_t)len, NULL, 0)) {
     return 0;
   }
@@ -455,8 +522,8 @@ int daw_vst3_bridge_text(DAW_BRIDGE *b, const DAW_DEVICE_TYPE *t,
                          uint32_t index, float plain, char *buf, size_t cap) {
   HOSTED *h = (HOSTED *)b;
   const DAW_BRIDGE_PLUGIN *pl = t->plugin;
-  if (!pl || index >= pl->n_params || !cap) {
-    return 0;
+  if (!pl || index >= pl->n_params || !cap || !h->up) {
+    return 0; /* not loaded yet (u1d): nothing to keep */
   }
   if (!h->text) {
     h->text_v = malloc(pl->n_params * sizeof(*h->text_v));

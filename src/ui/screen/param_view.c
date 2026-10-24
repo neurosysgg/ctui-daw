@@ -133,6 +133,8 @@ DAW_PLUGIN_STATUS daw_screen_plugin_status(SCREEN *s, const DAW_DEVICE *d,
     snprintf(buf, cap, " ✕ crashed · C restarts ");
   } else if (st == DAW_PLUGIN_FAILED) {
     snprintf(buf, cap, " ✕ didn't load · C retries ");
+  } else if (st == DAW_PLUGIN_LOADING) {
+    snprintf(buf, cap, " loading… ");
   } else if (st == DAW_PLUGIN_RUNNING && lat) {
     daw_screen_ms_text(s, lat, buf, cap);
     buf[strlen(buf) - 1] = 0; /* the editor's mark after it */

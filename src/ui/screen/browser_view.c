@@ -5,6 +5,11 @@
 
 #include "screen_internal.h"
 
+#include <errno.h>
+#include <unistd.h>
+
+#include "engine/sampler_device.h"
+
 /* the browser's rows of entries (row 3 to the one over the help row) */
 int daw_screen_browser_rows(int rows) { return rows - 4 > 1 ? rows - 4 : 1; }
 
@@ -191,6 +196,228 @@ static DAW_DEVICE *drum_rack(SCREEN *s) {
   return NULL;
 }
 
+/* --- a sampler's instrument read behind (u1c) ---------------------------- */
+
+enum { MAP_SFZ, MAP_SINGLE, MAP_PAD };
+
+typedef struct {
+  DAW_JOB job;
+  DAW_PROJECT *p;   /* whose placeholder it is */
+  DAW_KEYMAP *into; /* it */
+  int kind;         /* MAP_* */
+  uint32_t rate;
+  char path[4096];
+  DAW_PROJECT *q; /* the loader's thread's own: what it read */
+  DAW_KEYMAP *k;  /* in q */
+  size_t missing;
+  char err[512];
+} MAP_JOB;
+
+static void map_run(DAW_JOB *j) {
+  MAP_JOB *m = (MAP_JOB *)j;
+  m->q = daw_project_new(m->rate);
+  if (!m->q) {
+    snprintf(m->err, sizeof m->err, "out of memory");
+  } else if (m->kind == MAP_SFZ) {
+    m->k = daw_sfz_load(m->q, m->path, DAW_SAMPLE_HEAD, &m->missing, m->err,
+                        sizeof m->err);
+  } else {
+    m->k = daw_folder_single(m->q, m->path, DAW_SAMPLE_HEAD, m->kind == MAP_PAD,
+                             m->err, sizeof m->err);
+  }
+}
+
+/* the file's envelope (SFZ's ampeg_*) onto the samplers playing k, on
+ * the knobs not moved from their defaults meanwhile */
+static void envelope_onto(DAW_CHAIN *c, const DAW_KEYMAP *k) {
+  static const char *const KNOB[] = {"attack", "decay", "sustain", "release"};
+  const float v[] = {k->attack * 1000.0f, k->decay * 1000.0f, k->sustain,
+                     k->release * 1000.0f};
+  const float asked[] = {k->attack, k->decay, k->sustain, k->release};
+  for (size_t i = 0; i < c->n_devices; i++) {
+    DAW_DEVICE *d = c->devices[i];
+    for (size_t r = 0; r < daw_rack_inner_n(d); r++) {
+      envelope_onto(daw_rack_inner(d, r), k);
+    }
+    if (d->data != k || d->type != &daw_sampler_type) {
+      continue;
+    }
+    for (int e = 0; e < 4; e++) {
+      const int at = daw_param_index(d->type, KNOB[e]);
+      if (asked[e] >= 0.0f && at >= 0 &&
+          d->params[at] == d->type->params[at].def) {
+        d->params[at] = daw_param_clamp(&d->type->params[at], v[e]);
+      }
+    }
+  }
+}
+
+static void map_apply(DAW_JOB *j, void *ui) {
+  MAP_JOB *m = (MAP_JOB *)j;
+  SCREEN *s = ui;
+  if (m->p != s->p) {
+    return; /* another project opened meanwhile */
+  }
+  if (!m->k) {
+    snprintf(s->msg, sizeof s->msg, "%s", m->err);
+    return; /* left silent */
+  }
+  if (!daw_keymap_take(s->p, m->into, m->q, m->k)) {
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  for (size_t t = 0; t < s->p->n_tracks; t++) {
+    envelope_onto(&s->p->tracks[t]->chain, m->into);
+  }
+  daw_screen_reinstall(s);
+  const DAW_KEYMAP *k = m->into;
+  if (m->kind == MAP_SFZ) {
+    snprintf(s->msg, sizeof s->msg, "%s: %zu regions%s", k->name, k->n_regions,
+             m->missing ? ", some samples missing" : "");
+  } else if (m->kind == MAP_SINGLE && k->n_regions) {
+    char root[8];
+    daw_keys_name(k->regions[0].root, root, sizeof root);
+    snprintf(s->msg, sizeof s->msg, "%s: rooted on %s", k->name, root);
+  } else {
+    snprintf(s->msg, sizeof s->msg, "%s on its pad", k->name);
+  }
+}
+
+static void map_free(DAW_JOB *j) {
+  MAP_JOB *m = (MAP_JOB *)j;
+  daw_project_free(m->q);
+  free(m);
+}
+
+/* path's keymap for a sampler: read now with no loader, else a
+ * placeholder (named after the file, loading) the loader fills; NULL
+ * with the reason shown */
+static DAW_KEYMAP *map_of(SCREEN *s, const char *path, int kind) {
+  char err[512];
+  DAW_KEYMAP *k = NULL;
+  if (!s->loader) {
+    size_t missing = 0;
+    k = kind == MAP_SFZ ? daw_sfz_load(s->p, path, DAW_SAMPLE_HEAD, &missing,
+                                       err, sizeof err)
+                        : daw_folder_single(s->p, path, DAW_SAMPLE_HEAD,
+                                            kind == MAP_PAD, err, sizeof err);
+    if (!k) {
+      snprintf(s->msg, sizeof s->msg, "%s", err);
+    }
+    return k;
+  }
+  if (access(path, R_OK) != 0) {
+    snprintf(s->msg, sizeof s->msg, "%s: %s", path, strerror(errno));
+    return NULL;
+  }
+  char name[256];
+  snprintf(name, sizeof name, "%s", base_name(path));
+  char *dot = strrchr(name, '.');
+  if (dot && dot != name) {
+    *dot = '\0';
+  }
+  MAP_JOB *m = calloc(1, sizeof(*m));
+  k = m ? daw_keymap_add(s->p, name) : NULL;
+  if (!k) {
+    free(m);
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return NULL;
+  }
+  k->loading = 1;
+  m->job.run = map_run;
+  m->job.apply = map_apply;
+  m->job.free = map_free;
+  m->p = s->p;
+  m->into = k;
+  m->kind = kind;
+  m->rate = s->p->rate;
+  snprintf(m->path, sizeof m->path, "%s", path);
+  daw_loader_post(s->loader, &m->job);
+  return k;
+}
+
+/* --- an impulse response read behind (u1c) ------------------------------- */
+
+typedef struct {
+  DAW_JOB job;
+  DAW_PROJECT *p;
+  DAW_SAMPLE *into;
+  float *frames;
+  uint64_t n;
+  DAW_AUDIO_INFO in;
+  int ok;
+  char err[512];
+} IR_JOB;
+
+static void ir_run(DAW_JOB *j) {
+  IR_JOB *r = (IR_JOB *)j;
+  r->ok = daw_audio_load_all(r->into->path, &r->frames, &r->n, &r->in, r->err,
+                             sizeof r->err);
+}
+
+static const char *const IR_LAYOUT[] = {"", "mono", "stereo", "stereo",
+                                        "true stereo"};
+
+static void ir_say(SCREEN *s, const DAW_SAMPLE *smp, const char *path) {
+  const uint32_t ch = smp->channels;
+  snprintf(s->msg, sizeof s->msg, "%s: %.2f s, %s%s", base_name(path),
+           smp->rate ? (double)smp->total / smp->rate : 0.0,
+           ch <= 4   ? IR_LAYOUT[ch]
+           : ch <= 8 ? "its first two channels"
+                     : "too many channels",
+           smp->loading ? ", loading" : "");
+}
+
+static void ir_apply(DAW_JOB *j, void *ui) {
+  IR_JOB *r = (IR_JOB *)j;
+  SCREEN *s = ui;
+  if (r->p != s->p) {
+    return;
+  }
+  if (!r->ok) {
+    snprintf(s->msg, sizeof s->msg, "%s", r->err);
+    return;
+  }
+  daw_sample_ir_fill(r->into, r->frames, r->n, r->in.rate, r->in.channels);
+  r->frames = NULL;
+  daw_screen_reinstall(s);
+  ir_say(s, r->into, r->into->path);
+}
+
+static void ir_free(DAW_JOB *j) {
+  free(((IR_JOB *)j)->frames);
+  free(j);
+}
+
+/* path's response for a convolver: as load_impulse had it, read behind
+ * when there's a loader; NULL with the reason shown */
+static DAW_SAMPLE *ir_of(SCREEN *s, const char *path) {
+  char err[512];
+  DAW_SAMPLE *smp;
+  if (!s->loader) {
+    smp = daw_sample_load_ir(s->p, path, err, sizeof err);
+  } else {
+    int fresh;
+    smp = daw_sample_ir_placeholder(s->p, path, &fresh, err, sizeof err);
+    IR_JOB *r = smp && fresh ? calloc(1, sizeof(*r)) : NULL;
+    if (r) {
+      r->job.run = ir_run;
+      r->job.apply = ir_apply;
+      r->job.free = ir_free;
+      r->p = s->p;
+      r->into = smp;
+      daw_loader_post(s->loader, &r->job);
+    } else if (smp && fresh) {
+      snprintf(err, sizeof err, "out of memory");
+      smp = NULL; /* the placeholder stays, silent */
+    }
+  }
+  if (!smp) {
+    snprintf(s->msg, sizeof s->msg, "%s", err);
+  }
+  return smp;
+}
+
 /* a sample onto a pad of the selected track's drum rack: the empty one
  * picked, else the one shown; 0 if there's no rack */
 static int load_pad(SCREEN *s, const char *path) {
@@ -198,11 +425,8 @@ static int load_pad(SCREEN *s, const char *path) {
   if (!rack) {
     return 0;
   }
-  char err[256];
-  DAW_KEYMAP *k =
-      daw_folder_single(s->p, path, DAW_SAMPLE_HEAD, 1, err, sizeof err);
+  DAW_KEYMAP *k = map_of(s, path, MAP_PAD);
   if (!k) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
     return 1;
   }
   int at = s->pad_note >= 0 ? daw_ui_pad_chain(rack, s->pad_note)
@@ -239,28 +463,97 @@ static int load_pad(SCREEN *s, const char *path) {
   daw_screen_show_chain(s, rack, at);
   s->pad_note = -1;
   daw_screen_reinstall(s);
-  snprintf(s->msg, sizeof s->msg, "%s on its pad", k->name);
+  snprintf(s->msg, sizeof s->msg, "%s on its pad%s", k->name,
+           k->loading ? ", loading" : "");
   return 1;
+}
+
+/* a clip's sample read behind (u1b): its placeholder filled once done */
+typedef struct {
+  DAW_JOB job;
+  DAW_PROJECT *p; /* whose placeholder it is */
+  DAW_CLIP_LOAD *load;
+  char name[256];
+  int converted; /* to the project's rate */
+} CLIP_JOB;
+
+static void clip_run(DAW_JOB *j) {
+  CLIP_JOB *c = (CLIP_JOB *)j;
+  daw_clip_load_run(c->load, &j->cancelled, &j->progress);
+}
+
+static void clip_apply(DAW_JOB *j, void *ui) {
+  CLIP_JOB *c = (CLIP_JOB *)j;
+  SCREEN *s = ui;
+  if (c->p != s->p) {
+    return; /* another project opened meanwhile */
+  }
+  if (!daw_clip_load_apply(c->load)) {
+    snprintf(s->msg, sizeof s->msg, "%s: %s", c->name,
+             daw_clip_load_error(c->load));
+    return;
+  }
+  daw_screen_clips_changed(s); /* the song with it */
+  const DAW_SAMPLE *smp = daw_clip_load_sample(c->load);
+  snprintf(s->msg, sizeof s->msg, "%s: %.1f s%s", c->name,
+           (double)smp->total / s->p->rate,
+           c->converted ? ", converted to the project's rate" : "");
+}
+
+static void clip_free(DAW_JOB *j) {
+  CLIP_JOB *c = (CLIP_JOB *)j;
+  daw_clip_load_free(c->load);
+  free(c);
+}
+
+/* path's sample for a clip: at once when it's in the project already,
+ * else a placeholder (u1b) read behind -- or read now with no loader;
+ * NULL with the reason shown */
+static DAW_SAMPLE *clip_sample(SCREEN *s, const char *path, const char *cache,
+                               const char *name) {
+  char err[512];
+  DAW_SAMPLE *smp;
+  if (!s->loader) {
+    smp = daw_clip_sample(s->p, path, cache, DAW_SAMPLE_HEAD, err, sizeof err);
+  } else {
+    DAW_CLIP_LOAD *load;
+    smp = daw_clip_placeholder(s->p, path, cache, DAW_SAMPLE_HEAD, &load, err,
+                               sizeof err);
+    CLIP_JOB *c = load ? calloc(1, sizeof(*c)) : NULL;
+    if (load && !c) {
+      daw_clip_load_free(load);
+      smp = NULL;
+      snprintf(err, sizeof err, "out of memory");
+    } else if (c) {
+      c->job.run = clip_run;
+      c->job.apply = clip_apply;
+      c->job.free = clip_free;
+      c->p = s->p;
+      c->load = load;
+      snprintf(c->name, sizeof c->name, "%s", name);
+      c->converted = strcmp(smp->path, path) != 0;
+      daw_loader_post(s->loader, &c->job);
+    }
+  }
+  if (!smp) {
+    snprintf(s->msg, sizeof s->msg, "%s", err);
+  }
+  return smp;
 }
 
 /* an audio file onto the selected audio track: a clip of all of it from
  * the grid line at the cursor (Ableton's drop), the file converted to
  * the project's rate first when it's at another (into the cache:
- * import/audio_clip.h); 0 when the selected track isn't an audio one */
+ * import/audio_clip.h) -- behind, the clip there at once, silent until
+ * read (u1b); 0 when the selected track isn't an audio one */
 static int load_clip(SCREEN *s, const char *path) {
   DAW_TRACK *t = daw_screen_track(s);
   if (!t || t->kind != DAW_TRACK_AUDIO) {
     return 0;
   }
-  char cache[4096], err[512];
+  char cache[4096];
   if (!daw_clip_cache_dir(cache, sizeof cache)) {
     snprintf(s->msg, sizeof s->msg, "No cache folder ($HOME isn't set).");
-    return 1;
-  }
-  DAW_SAMPLE *smp =
-      daw_clip_sample(s->p, path, cache, DAW_SAMPLE_HEAD, err, sizeof err);
-  if (!smp) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
     return 1;
   }
   char name[256];
@@ -268,6 +561,10 @@ static int load_clip(SCREEN *s, const char *path) {
   char *dot = strrchr(name, '.');
   if (dot && dot != name) {
     *dot = '\0';
+  }
+  DAW_SAMPLE *smp = clip_sample(s, path, cache, name);
+  if (!smp) {
+    return 1;
   }
   int64_t at =
       daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), s->cursor, -1);
@@ -291,9 +588,17 @@ static int load_clip(SCREEN *s, const char *path) {
   s->cursor = at;
   s->reveal = 1;
   daw_screen_clips_changed(s);
-  snprintf(s->msg, sizeof s->msg, "%s: %.1f s%s", name,
-           (double)smp->total / s->p->rate,
-           strcmp(smp->path, path) ? ", converted to the project's rate" : "");
+  if (smp->loading) {
+    snprintf(s->msg, sizeof s->msg, "%s: %.1f s, loading%s", name,
+             (double)smp->total / s->p->rate,
+             strcmp(smp->path, path) ? " (converted to the project's rate)"
+                                     : "");
+  } else {
+    snprintf(s->msg, sizeof s->msg, "%s: %.1f s%s", name,
+             (double)smp->total / s->p->rate,
+             strcmp(smp->path, path) ? ", converted to the project's rate"
+                                     : "");
+  }
   return 1;
 }
 
@@ -347,8 +652,10 @@ static void load_plugin(SCREEN *s, const char *cid, const char *name) {
     daw_screen_reinstall(s);
   }
   const DAW_PLAN *pl = daw_engine_plan(s->e);
-  const void *st = pl ? daw_plan_state(pl, d->id) : NULL;
-  if (st && daw_bridge_of((void *)st)) {
+  const DAW_PLUGIN_STATUS ps = daw_plugins_status(d, pl, NULL);
+  if (ps == DAW_PLUGIN_LOADING) {
+    snprintf(s->msg, sizeof s->msg, "%s: loading", name); /* u1d */
+  } else if (ps == DAW_PLUGIN_RUNNING) {
     snprintf(s->msg, sizeof s->msg, "%s: %u parameters", name, t->n_params);
   } else {
     snprintf(s->msg, sizeof s->msg, "%s",
@@ -411,10 +718,8 @@ static int load_impulse(SCREEN *s, const char *path) {
   if (!onto && !(under && (f || tr))) {
     return 0;
   }
-  char err[512];
-  DAW_SAMPLE *smp = daw_sample_load_ir(s->p, path, err, sizeof err);
+  DAW_SAMPLE *smp = ir_of(s, path);
   if (!smp) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
     return 1;
   }
   char label[320];
@@ -449,14 +754,7 @@ static int load_impulse(SCREEN *s, const char *path) {
   daw_screen_done(s);
   s->focus_dev = d->id;
   daw_screen_reinstall(s);
-  static const char *const LAYOUT[] = {"", "mono", "stereo", "stereo",
-                                       "true stereo"};
-  const uint32_t ch = smp->channels;
-  snprintf(s->msg, sizeof s->msg, "%s: %.2f s, %s", base_name(path),
-           smp->rate ? (double)smp->frame_count / smp->rate : 0.0,
-           ch <= 4   ? LAYOUT[ch]
-           : ch <= 8 ? "its first two channels"
-                     : "too many channels");
+  ir_say(s, smp, path);
   return 1;
 }
 
@@ -507,44 +805,43 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     return;
   }
   if (len > 4 && !strcasecmp(path + len - 4, ".sfz")) {
-    size_t missing = 0;
-    DAW_KEYMAP *k =
-        daw_sfz_load(s->p, path, DAW_SAMPLE_HEAD, &missing, err, sizeof err);
+    DAW_KEYMAP *k = map_of(s, path, MAP_SFZ);
     daw_screen_edit(s, "Load an SFZ");
     int reused = 0;
     DAW_TRACK *t = k ? add_track(s, k->name, &reused) : NULL;
     if (t && daw_sampler_add(&t->chain, k) && loaded(s, t, reused)) {
       daw_screen_done(s);
       took(s, t);
-      snprintf(s->msg, sizeof s->msg, "%s: %zu regions%s", k->name,
-               k->n_regions, missing ? ", some samples missing" : "");
+      if (k->loading) {
+        snprintf(s->msg, sizeof s->msg, "%s: loading", k->name);
+      } else {
+        snprintf(s->msg, sizeof s->msg, "%s: %zu regions", k->name,
+                 k->n_regions);
+      }
     } else {
       daw_edit_cancel(s->h);
-      if (!k) {
-        snprintf(s->msg, sizeof s->msg, "%s", err);
-      }
     }
     return;
   }
   if (load_impulse(s, path) || load_clip(s, path) || load_pad(s, path)) {
     return;
   }
-  DAW_KEYMAP *k =
-      daw_folder_single(s->p, path, DAW_SAMPLE_HEAD, 0, err, sizeof err);
+  DAW_KEYMAP *k = map_of(s, path, MAP_SINGLE);
   daw_screen_edit(s, "Load a sample");
   int reused = 0;
   DAW_TRACK *t = k ? add_track(s, k->name, &reused) : NULL;
   if (t && daw_sampler_add(&t->chain, k) && loaded(s, t, reused)) {
     daw_screen_done(s);
     took(s, t);
-    char root[8];
-    daw_keys_name(k->regions[0].root, root, sizeof root);
-    snprintf(s->msg, sizeof s->msg, "%s: rooted on %s", k->name, root);
+    if (k->loading) {
+      snprintf(s->msg, sizeof s->msg, "%s: loading", k->name);
+    } else {
+      char root[8];
+      daw_keys_name(k->regions[0].root, root, sizeof root);
+      snprintf(s->msg, sizeof s->msg, "%s: rooted on %s", k->name, root);
+    }
   } else {
     daw_edit_cancel(s->h);
-    if (!k) {
-      snprintf(s->msg, sizeof s->msg, "%s", err);
-    }
   }
 }
 

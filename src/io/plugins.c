@@ -77,6 +77,7 @@ int daw_plugins_init(void) {
   }
   memset(&g, 0, sizeof g);
   g.live.deadline = 1.0;
+  g.live.behind = 1; /* the screen doesn't wait for a plugin (u1d) */
   g.offline.offline = 1;
   if (!daw_vst3_helper_path(g.helper, sizeof g.helper)) {
     return 0;
@@ -277,6 +278,57 @@ int daw_plugins_keep_device(DAW_DEVICE *d, const DAW_PLAN *pl) {
   return st && keep(daw_bridge_of(st), (DAW_BRIDGE_DATA *)d->data);
 }
 
+typedef struct {
+  const DAW_PLAN *pl;
+  const DAW_DEVICE *last;
+  int ready, loading, failed;
+} SETTLE;
+
+static void settle_chain(SETTLE *x, const DAW_CHAIN *c) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    const DAW_DEVICE *d = c->devices[i];
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      settle_chain(x, daw_rack_inner(d, k));
+    }
+    void *st = d->type->plugin ? (void *)daw_plan_state(x->pl, d->id) : NULL;
+    DAW_BRIDGE *b = st ? daw_bridge_of(st) : NULL;
+    if (!b || atomic_load(&b->ready)) {
+      continue;
+    }
+    const int was_dead = (int)atomic_load(&b->dead);
+    const int r = daw_vst3_bridge_settle(b);
+    if (r == 1) {
+      x->ready++;
+      x->last = d;
+    } else if (r == 0) {
+      x->loading++;
+    } else if (!was_dead) {
+      x->failed++;
+    }
+  }
+}
+
+int daw_plugins_settle(const DAW_PROJECT *p, const DAW_PLAN *pl,
+                       const DAW_DEVICE **last, int *loading, int *failed) {
+  SETTLE x = {pl, NULL, 0, 0, 0};
+  if (pl) {
+    settle_chain(&x, &p->master);
+    for (size_t i = 0; i < p->n_tracks; i++) {
+      settle_chain(&x, &p->tracks[i]->chain);
+    }
+  }
+  if (last) {
+    *last = x.last;
+  }
+  if (loading) {
+    *loading = x.loading;
+  }
+  if (failed) {
+    *failed = x.failed;
+  }
+  return x.ready;
+}
+
 DAW_PLUGIN_STATUS daw_plugins_status(const DAW_DEVICE *d, const DAW_PLAN *pl,
                                      uint32_t *latency) {
   const void *st = d->type->plugin && pl ? daw_plan_state(pl, d->id) : NULL;
@@ -289,6 +341,9 @@ DAW_PLUGIN_STATUS daw_plugins_status(const DAW_DEVICE *d, const DAW_PLAN *pl,
   DAW_BRIDGE *b = daw_bridge_of((void *)st);
   if (!b) {
     return DAW_PLUGIN_FAILED;
+  }
+  if (!atomic_load(&b->ready)) {
+    return atomic_load(&b->dead) ? DAW_PLUGIN_FAILED : DAW_PLUGIN_LOADING;
   }
   if (dead(b)) {
     return DAW_PLUGIN_CRASHED;

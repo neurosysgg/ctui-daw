@@ -1492,10 +1492,10 @@ static void test_transient(void) {
   d = made_of(M("\"$type\": \"transient_shaper\", \"speed\": \"9\", "
                 "\"sidechain\": {\"id\": \"main\"}"),
               &ch, &made);
-  DAW_TEST_ASSERT(is(d, "daw.transient") && near(pv(d, "speed"), 4) &&
-                      strstr(lines, "speed of 9: held to our 0.25 .. 4") &&
+  DAW_TEST_ASSERT(is(d, "daw.transient") && near(pv(d, "speed"), 5) &&
+                      strstr(lines, "speed of 9: held to its 0.2 .. 5") &&
                       strstr(lines, "sidechain (main): its own input heard"),
-                  "a speed past ours held, a sidechain reported");
+                  "a speed past its range held, a sidechain reported");
 }
 
 /* v4d7: the Pitch Shifter as ours */

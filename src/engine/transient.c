@@ -1,7 +1,6 @@
 #include "transient.h"
 
 #include "fx/dyn.h"
-#include "fx/shape.h"
 #include "synth/pitch.h"
 
 #include "fx.h"
@@ -19,38 +18,75 @@ static const char *const GROUPS[] = {"Shape", "Out"};
 static const DAW_PARAM_INFO INFO[TS_PARAMS] = {
     {1, "attack", "%", -100, 100, 0, LIN, NULL, A, G_SHAPE, NULL},
     {2, "sustain", "%", -100, 100, 0, LIN, NULL, A, G_SHAPE, NULL},
-    {3, "speed", "x", 0.25f, 4, 1, LOG, NULL, A, G_SHAPE, NULL},
+    {3, "speed", "x", 0.2f, 5, 1, LOG, NULL, A, G_SHAPE, NULL},
     {4, "pump", "%", 0, 100, 0, LIN, NULL, A, G_SHAPE, NULL},
     {5, "clip", "", 0, 1, 0, TOGGLE, NULL, A, G_OUT, NULL},
     {6, "output", "dB", -24, 24, 0, LIN, NULL, A, G_OUT, "out"},
     {7, "dry/wet", "%", 0, 100, 100, LIN, NULL, A, G_OUT, "mix"},
 };
 
-/* the followers' times at speed 1, ms: fast and slow rises, the
- * attack pair's fall; the sustain pair's fast and slow falls */
-#define TS_FAST_MS 0.5
-#define TS_SLOW_MS 20.0
-#define TS_FALL_MS 150.0
-#define TS_TAIL_FAST_MS 20.0
-#define TS_TAIL_SLOW_MS 200.0
-/* the level they follow: |x| averaged (a waveform's own ripple would
- * read as onsets and tails) */
-#define TS_LEVEL_MS 10.0
-#define TS_MAX_DB 24.0f
-#define TS_FLOOR 1e-6f /* -120 dB: under it, no level to shape */
+/* Kilohearts' Transient Shaper measured through tools/winhost (ctui-wm's
+ * notes/vst-replace.md "The Transient Shaper"): every time below in ms
+ * at speed 1, fitted to its renders of steps, ramps, dips and bursts.
+ *
+ * The level: the louder channel's |x| through two linear followers side
+ * by side -- 15.1 % a near-instant one, the rest a 0.27 ms one; both fall
+ * at once --, and a slow one following it (7.18 ms up, 15.5 ms down).
+ * Their ratio is the onset: nothing under 1.7 x (0.77 octave), all of it
+ * from 8.7 x (3.12), the measured curve between (ONSET). Speed never
+ * moves these. */
+#define TS_FAST_SHARE 0.151f
+#define TS_FAST_MS 0.0179
+#define TS_MID_MS 0.2692
+#define TS_FALL_MS 0.0713
+#define TS_SLOW_UP_MS 7.1789
+#define TS_SLOW_DOWN_MS 15.4748
+#define TS_GATE 0.0031623f  /* -50 dB: under it the level shows no onset */
+#define TS_FLOOR 9.5367e-7f /* 2^-20: under it nothing at all */
+/* the onset held: up in 0.125 ms, down in 41.3; the sustain's state
+ * falls from it in 172 ms, the pump's in 133 -- the falls divided by
+ * the speed */
+#define TS_HOLD_UP_MS 0.1251
+#define TS_HOLD_DOWN_MS 41.3152
+#define TS_SUSTAIN_MS 171.9234
+#define TS_PUMP_MS 132.5913
+/* the gains at +100 %: attack 0.26 dB held, up to 18.06 (8 x) on an
+ * onset; sustain 17.93 dB, down to 0 under one; pump down 33.6 dB times
+ * the pump's state over the onset's to the power 1.344 */
+#define TS_ATTACK_DB 0.2593f
+#define TS_ATTACK_SPAN 17.8025f
+#define TS_SUSTAIN_DB 17.9312f
+#define TS_PUMP_DB 33.5825f
+#define TS_PUMP_POW 1.3441f
 
-typedef struct {
-  float up, down; /* the poles: the share of the way a frame */
-} POLES;
+#define TS_ONSET_FROM 0.77f
+#define TS_ONSET_TO 3.12f
+#define TS_KNOTS 33
+
+/* the onset's share over log2 of the ratio, TS_ONSET_FROM .. TO */
+static const float ONSET[TS_KNOTS] = {
+    0.00000f, 0.02923f, 0.07096f, 0.12044f, 0.17596f, 0.23475f, 0.29508f,
+    0.35514f, 0.41427f, 0.47033f, 0.52515f, 0.57589f, 0.62431f, 0.66977f,
+    0.71172f, 0.74963f, 0.78443f, 0.81614f, 0.84482f, 0.87060f, 0.89356f,
+    0.91359f, 0.93115f, 0.94649f, 0.95957f, 0.96956f, 0.97776f, 0.98639f,
+    0.99200f, 0.99595f, 0.99849f, 0.99984f, 1.00000f};
+/* the sustain's cut over its state, 0 .. 1: near T / (2 - T) */
+static const float SUSTAIN[TS_KNOTS] = {
+    0.00000f, 0.01601f, 0.03264f, 0.04974f, 0.06732f, 0.08568f, 0.10464f,
+    0.12413f, 0.14439f, 0.16549f, 0.18724f, 0.20972f, 0.23319f, 0.25760f,
+    0.28291f, 0.30962f, 0.33734f, 0.36507f, 0.39542f, 0.42603f, 0.45863f,
+    0.49207f, 0.52777f, 0.56451f, 0.60334f, 0.64424f, 0.68711f, 0.73220f,
+    0.77971f, 0.83011f, 0.88333f, 0.93996f, 1.00000f};
 
 typedef struct {
   uint32_t rate;
   int live, clip;
   float speed, pump;
-  POLES fast, slow, tail_fast, tail_slow;
-  float level_pole, level;
-  float e[4]; /* fast, slow, tail fast, tail slow */
-  UDSP_SMOOTH attack, sustain, out, mix;
+  float fast_up, mid_up, fall, slow_up, slow_down; /* the poles */
+  float hold_up, hold_down, sustain_down, pump_down;
+  float fast, mid, slow;       /* the followers */
+  float onset, sustain, swell; /* the onset held; the sustain's, pump's */
+  UDSP_SMOOTH attack, sustain_k, pump_k, out, mix;
   float dry[2 * DAW_MAX_BLOCK];
 } TS;
 
@@ -66,16 +102,15 @@ static float pole(double ms, uint32_t rate) {
 
 static void ts_times(TS *t) {
   const double k = 1.0 / t->speed;
-  t->level_pole = pole(TS_LEVEL_MS * k, t->rate);
-  t->fast =
-      (POLES){pole(TS_FAST_MS * k, t->rate), pole(TS_FALL_MS * k, t->rate)};
-  t->slow =
-      (POLES){pole(TS_SLOW_MS * k, t->rate), pole(TS_FALL_MS * k, t->rate)};
-  t->tail_fast = (POLES){pole(TS_FAST_MS * k, t->rate),
-                         pole(TS_TAIL_FAST_MS * k, t->rate)};
-  t->tail_slow =
-      (POLES){pole(TS_FAST_MS * k, t->rate),
-              pole(TS_TAIL_SLOW_MS * k * (1.0 + 9.0 * t->pump), t->rate)};
+  t->fast_up = pole(TS_FAST_MS, t->rate);
+  t->mid_up = pole(TS_MID_MS, t->rate);
+  t->fall = pole(TS_FALL_MS, t->rate);
+  t->slow_up = pole(TS_SLOW_UP_MS, t->rate);
+  t->slow_down = pole(TS_SLOW_DOWN_MS, t->rate);
+  t->hold_up = pole(TS_HOLD_UP_MS, t->rate);
+  t->hold_down = pole(TS_HOLD_DOWN_MS * k, t->rate);
+  t->sustain_down = pole(TS_SUSTAIN_MS * k, t->rate);
+  t->pump_down = pole(TS_PUMP_MS * k, t->rate);
 }
 
 static void ts_init(void *st, const DAW_SETUP *s, const void *data) {
@@ -85,7 +120,8 @@ static void ts_init(void *st, const DAW_SETUP *s, const void *data) {
   t->rate = s->rate;
   t->speed = 1.0f;
   udsp_smooth_init(&t->attack, 0.0f, f);
-  udsp_smooth_init(&t->sustain, 0.0f, f);
+  udsp_smooth_init(&t->sustain_k, 0.0f, f);
+  udsp_smooth_init(&t->pump_k, 0.0f, f);
   udsp_smooth_init(&t->out, 1.0f, f);
   udsp_smooth_init(&t->mix, 1.0f, f);
   ts_times(t);
@@ -98,15 +134,14 @@ static void ts_set(void *st, uint32_t i, float x) {
     daw_fx_glide(&t->attack, x * 0.01f, t->live);
     break;
   case TS_SUSTAIN:
-    daw_fx_glide(&t->sustain, x * 0.01f, t->live);
+    daw_fx_glide(&t->sustain_k, x * 0.01f, t->live);
     break;
   case TS_SPEED:
     t->speed = x;
     ts_times(t);
     break;
   case TS_PUMP:
-    t->pump = x * 0.01f;
-    ts_times(t);
+    daw_fx_glide(&t->pump_k, x * 0.01f, t->live);
     break;
   case TS_CLIP:
     t->clip = x >= 0.5f;
@@ -120,12 +155,44 @@ static void ts_set(void *st, uint32_t i, float x) {
   }
 }
 
-static float follow(float e, float x, POLES p) {
-  return e + (x - e) * (x > e ? p.up : p.down);
+static float follow(float e, float x, float up, float down) {
+  return e + (x - e) * (x > e ? up : down);
 }
 
-static float db_of(float g) {
-  return UDSP_DB_PER_LOG2 * udsp_log2f(g < TS_FLOOR ? TS_FLOOR : g);
+/* a table over [0, 1] in TS_KNOTS - 1 steps */
+static float lookup(const float *tab, float x) {
+  if (x <= 0.0f) {
+    return tab[0];
+  }
+  float f = x * (TS_KNOTS - 1);
+  if (f >= TS_KNOTS - 1) {
+    return tab[TS_KNOTS - 1];
+  }
+  const int i = (int)f;
+  f -= (float)i;
+  return tab[i] + (tab[i + 1] - tab[i]) * f;
+}
+
+/* the onset's share of the fast level over the slow one */
+static float onset_of(float fast, float slow) {
+  if (fast <= TS_GATE || slow <= 0.0f) {
+    return 0.0f;
+  }
+  const float u = udsp_log2f(fast / slow);
+  return lookup(ONSET,
+                (u - TS_ONSET_FROM) * (1.0f / (TS_ONSET_TO - TS_ONSET_FROM)));
+}
+
+/* Kilohearts' clip: unity to 0.9, then 1 - 0.1 / (1 + k + k^2) at k =
+ * (|x| - 0.9) / 0.1 -- slope 1 at the knee, 1 at infinity */
+static float khs_clip(float x) {
+  const float a = x < 0 ? -x : x;
+  if (a <= 0.9f) {
+    return x;
+  }
+  const float k = (a - 0.9f) * 10.0f;
+  const float y = 1.0f - 0.1f / (1.0f + k + k * k);
+  return x < 0 ? -y : y;
 }
 
 static void ts_render(void *st, float *io, uint32_t frames) {
@@ -135,28 +202,42 @@ static void ts_render(void *st, float *io, uint32_t frames) {
     t->dry[2 * i] = l;
     t->dry[2 * i + 1] = r;
     const float al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
-    t->level += ((al > ar ? al : ar) - t->level) * t->level_pole;
-    const float x = t->level;
-    t->e[0] = follow(t->e[0], x, t->fast);
-    t->e[1] = follow(t->e[1], x, t->slow);
-    t->e[2] = follow(t->e[2], x, t->tail_fast);
-    t->e[3] = follow(t->e[3], x, t->tail_slow);
+    const float x = al > ar ? al : ar;
+    t->fast = follow(t->fast, x, t->fast_up, t->fall);
+    t->mid = follow(t->mid, x, t->mid_up, t->fall);
+    const float lev = TS_FAST_SHARE * t->fast + (1.0f - TS_FAST_SHARE) * t->mid;
+    t->slow = follow(t->slow, lev, t->slow_up, t->slow_down);
+    if (t->slow < 1e-30f) {
+      t->slow = 0.0f; /* no denormals in silence */
+    }
+    const float o = onset_of(lev, t->slow);
+    t->onset = follow(t->onset, o, t->hold_up, t->hold_down);
+    t->sustain = t->onset > t->sustain
+                     ? t->onset
+                     : t->sustain + (t->onset - t->sustain) * t->sustain_down;
+    t->swell = t->onset > t->swell
+                   ? t->onset
+                   : t->swell + (t->onset - t->swell) * t->pump_down;
     const float a = udsp_smooth_next(&t->attack),
-                s = udsp_smooth_next(&t->sustain);
+                s = udsp_smooth_next(&t->sustain_k),
+                p = udsp_smooth_next(&t->pump_k);
     float g = 0.0f;
-    if (t->e[0] > TS_FLOOR && (a != 0.0f || s != 0.0f)) {
-      const float onset = db_of(t->e[0]) - db_of(t->e[1]);
-      const float tail = db_of(t->e[3]) - db_of(t->e[2]);
-      g = a * (onset > 0 ? onset : 0) + s * (tail > 0 ? tail : 0);
-      g = g > TS_MAX_DB ? TS_MAX_DB : g < -TS_MAX_DB ? -TS_MAX_DB : g;
+    if (lev > TS_FLOOR) {
+      g = a * (TS_ATTACK_DB + TS_ATTACK_SPAN * t->onset) +
+          s * TS_SUSTAIN_DB * (1.0f - lookup(SUSTAIN, t->sustain));
+      const float d = t->swell - t->onset;
+      if (p != 0.0f && d > 0.0f) {
+        g -= p * TS_PUMP_DB * udsp_exp2f(TS_PUMP_POW * udsp_log2f(d));
+      }
     }
     const float k =
         (g != 0.0f ? udsp_gain_from_db(g) : 1.0f) * udsp_smooth_next(&t->out);
     io[2 * i] = l * k;
     io[2 * i + 1] = r * k;
-  }
-  if (t->clip) {
-    udsp_waveshape(io, 2 * (size_t)frames, UDSP_SHAPE_SOFT, 1.0f);
+    if (t->clip) {
+      io[2 * i] = khs_clip(io[2 * i]);
+      io[2 * i + 1] = khs_clip(io[2 * i + 1]);
+    }
   }
   for (uint32_t i = 0; i < frames; i++) {
     const float m = udsp_smooth_next(&t->mix);

@@ -992,43 +992,54 @@ static void test_shifter(void) {
                   (unsigned long long)h[0]);
 }
 
-/* --- daw.transient (v4d6) ---------------------------------------------- */
+/* --- daw.transient (v4d6; measured in session 75) ---------------------- */
 
-#define TRANSIENT_RENDER_HASH 0x6e67e93e7e60f135ull
+#define TRANSIENT_RENDER_HASH 0x03e9ca520343b639ull
 
-/* 100 ms of silence, then a 220 Hz sine: held (half life 0), or a
- * pluck halving every 30 ms */
-static void pluck_or_held(float *x, uint32_t frames, double half) {
+/* 100 ms of silence, then a 220 Hz sine halving every 30 ms */
+static void pluck(float *x, uint32_t frames) {
   memset(x, 0, (size_t)frames * 2 * sizeof(float));
   const uint32_t start = RATE / 10;
   for (uint32_t i = start; i < frames; i++) {
     const double t = (double)(i - start) / RATE;
-    x[2 * i] = x[2 * i + 1] =
-        (float)(0.5 * (half > 0 ? pow(0.5, t / half) : 1.0) *
-                sin(2 * 3.141592653589793 * 220 * t));
+    x[2 * i] = x[2 * i + 1] = (float)(0.5 * pow(0.5, t / 0.03) *
+                                      sin(2 * 3.141592653589793 * 220 * t));
   }
 }
 
-static void pluck(float *x, uint32_t frames) { pluck_or_held(x, frames, 0.03); }
+/* g_y: the gain (dB) a level of -40 dB held half a second, then up by
+ * `up` dB at frame 0 of a second half second, gets -- what the measures
+ * were made of (Kilohearts' plugin's steps, ctui-wm's notes/vst-replace.md) */
+static double g_gain[LEN], g_held;
 
-static double g_half = 0.03;
-
-static void shaped(const float *set) {
+static void stepped(const float *set, double from, double up) {
   const DAW_DEVICE_TYPE *t = &daw_transient_type;
   void *st = inst(t, set);
-  pluck_or_held(g_x, LEN, g_half);
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    g_x[i] = from_db(from);
+  }
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  g_held = db(g_x[2 * (LEN - 1)] / from_db(from));
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    g_x[i] = from_db(from + up);
+  }
   run(t, st, g_x, LEN, NULL, 0, 512);
   drop(t, st);
+  for (uint32_t i = 0; i < LEN; i++) {
+    g_gain[i] = db(g_x[2 * i] / from_db(from + up));
+  }
 }
 
-/* the onset (its first 5 ms) and the tail (100 .. 150 ms on) against the
- * plain input's, dB */
-static void onset_tail(double *on, double *tail) {
-  const uint32_t at = RATE / 10;
-  pluck_or_held(g_k, LEN, g_half);
-  *on = db(level(g_x, at, at + RATE / 200) / level(g_k, at, at + RATE / 200));
-  *tail = db(level(g_x, at + RATE / 10, at + RATE * 3 / 20) /
-             level(g_k, at + RATE / 10, at + RATE * 3 / 20));
+static double at_ms(double ms) { return g_gain[(uint32_t)(ms * RATE / 1000)]; }
+
+/* the deepest point after the step, its dB and ms */
+static double dip(double *ms) {
+  uint32_t k = 0;
+  for (uint32_t i = 0; i < LEN; i++) {
+    k = g_gain[i] < g_gain[k] ? i : k;
+  }
+  *ms = 1000.0 * k / RATE;
+  return g_gain[k];
 }
 
 static void test_transient(void) {
@@ -1040,44 +1051,71 @@ static void test_transient(void) {
   drop(t, st);
   DAW_TEST_ASSERT(!memcmp(g_x, g_k, sizeof(float) * 2 * LEN),
                   "at its defaults: the input's bits");
-  /* a held tone: once it's steady the followers meet, nothing changed */
-  double on, tail;
-  g_half = 0;
-  shaped((const float[]){TS_ATTACK, 100, -1});
-  onset_tail(&on, &tail);
-  g_half = 0.03;
-  /* the steady part's 0.2 dB: the averaged level's ripple */
-  DAW_TEST_ASSERT(on > 6 && fabs(tail) < 0.3,
-                  "attack +100 on a held tone: the onset up %.1f dB, the "
-                  "steady part %.2f",
-                  on, tail);
-  shaped((const float[]){TS_ATTACK, -100, -1});
-  onset_tail(&on, &tail);
-  DAW_TEST_ASSERT(on < -6, "attack -100: the onset down %.1f dB", on);
-  shaped((const float[]){TS_SUSTAIN, 100, -1});
-  double on2, tail2;
-  onset_tail(&on2, &tail2);
-  shaped((const float[]){TS_SUSTAIN, 100, TS_PUMP, 100, -1});
-  double on3, tail3;
-  onset_tail(&on3, &tail3);
-  DAW_TEST_ASSERT(tail2 > 3 && fabs(on2) < 1 && tail3 > tail2 + 1.5,
-                  "sustain +100: the tail up %.1f dB (pump 100: %.1f), the "
-                  "onset %.2f",
-                  tail2, tail3, on2);
-  shaped((const float[]){TS_SUSTAIN, -100, -1});
-  onset_tail(&on, &tail);
-  DAW_TEST_ASSERT(tail < -3, "sustain -100: the tail down %.1f dB", tail);
-  st = inst(t, (const float[]){TS_CLIP, 1, -1});
-  sine(g_x, LEN, 300, 2.0f);
-  run(t, st, g_x, LEN, NULL, 0, 512);
-  drop(t, st);
-  float top = 0.0f;
-  for (uint32_t i = 0; i < 2 * LEN; i++) {
-    top = fabsf(g_x[i]) > top ? fabsf(g_x[i]) : top;
+  /* the plugin, attack 1, a 20 dB step: +0.26 held, 18.04 at 1 ms, 12.55
+   * 20 ms on, 8.01 at 40; ours within 0.6, 1.0 and 0.8 (the model's
+   * misses on a step: its steady ramps and the corpus' drums sit closer) */
+  stepped((const float[]){TS_ATTACK, 100, -1}, -40, 20);
+  DAW_TEST_ASSERT(fabs(g_held - 0.26) < 0.01 && fabs(at_ms(1) - 18.04) < 0.7 &&
+                      fabs(at_ms(20) - 12.55) < 1.0 &&
+                      fabs(at_ms(40) - 8.01) < 0.8,
+                  "attack +100, 20 dB up: %.2f held, %.2f at 1 ms, %.2f at 20, "
+                  "%.2f at 40",
+                  g_held, at_ms(1), at_ms(20), at_ms(40));
+  /* the plugin's onsets start past 6 dB; ours a little before (+0.9 dB at
+   * 6) */
+  stepped((const float[]){TS_ATTACK, 100, -1}, -40, 5);
+  double top = -99;
+  for (uint32_t i = 0; i < LEN; i++) {
+    top = g_gain[i] > top ? g_gain[i] : top;
   }
-  /* the soft curve at 2: 62 / 63 */
-  DAW_TEST_ASSERT(top <= 1.0f && top > 0.98f, "clip: +6 dB held under 1 (%.4f)",
-                  top);
+  DAW_TEST_ASSERT(top < 0.27, "5 dB up: no onset (%.3f dB at most)", top);
+  stepped((const float[]){TS_ATTACK, -50, -1}, -40, 20);
+  DAW_TEST_ASSERT(fabs(at_ms(1) + 9.02) < 0.4,
+                  "attack -50: the onset's half, down (%.2f dB; the plugin's "
+                  "-9.02)",
+                  at_ms(1));
+  /* under -50 dB nothing counts as an onset */
+  stepped((const float[]){TS_ATTACK, 100, -1}, -70, 10);
+  top = -99;
+  for (uint32_t i = 0; i < LEN; i++) {
+    top = g_gain[i] > top ? g_gain[i] : top;
+  }
+  DAW_TEST_ASSERT(top < 0.27, "-70 to -60 dB: under the gate (%.3f)", top);
+  /* sustain 1: +17.93 on a held level, 0.04 at the onset, back to
+   * 15.64 300 ms on (ours within 1.2 at the onset) */
+  stepped((const float[]){TS_SUSTAIN, 100, -1}, -40, 20);
+  DAW_TEST_ASSERT(fabs(at_ms(1)) < 1.2 && fabs(at_ms(300) - 15.64) < 0.5,
+                  "sustain +100: %.2f dB at the onset, %.2f 300 ms on",
+                  at_ms(1), at_ms(300));
+  /* a second on, the start's own onset nearly let go */
+  stepped((const float[]){TS_SUSTAIN, 100, -1}, -40, 0);
+  DAW_TEST_ASSERT(fabs(g_gain[LEN - 1] - 17.93) < 0.1,
+                  "sustain +100, a held level: %.2f dB", g_gain[LEN - 1]);
+  /* pump 1: nothing at the onset, its dip -16.7 dB at 69 ms; speed 2
+   * halves the time (36 ms) */
+  double ms;
+  stepped((const float[]){TS_PUMP, 100, -1}, -40, 40);
+  double low = dip(&ms);
+  DAW_TEST_ASSERT(fabs(at_ms(0.5)) < 0.1 && fabs(low + 16.97) < 0.7 &&
+                      fabs(ms - 69) < 6,
+                  "pump 100: %.2f dB at the onset, down to %.2f at %.1f ms",
+                  at_ms(0.5), low, ms);
+  stepped((const float[]){TS_PUMP, 100, TS_SPEED, 2, -1}, -40, 40);
+  low = dip(&ms);
+  DAW_TEST_ASSERT(fabs(ms - 36) < 4 && fabs(low + 16.96) < 0.7,
+                  "speed 2: the dip at %.1f ms, %.2f dB", ms, low);
+  st = inst(t, (const float[]){TS_CLIP, 1, -1});
+  const float in[6] = {0.5f, 0.5f, 1.0f, -1.0f, 2.0f, -8.0f};
+  memcpy(g_x, in, sizeof in);
+  run(t, st, g_x, 3, NULL, 0, 512);
+  drop(t, st);
+  /* the plugin's: 0.96667 at 1, 0.99925 at 2, 0.99998 at 8 */
+  DAW_TEST_ASSERT(g_x[0] == 0.5f && fabsf(g_x[2] - 0.96667f) < 1e-4f &&
+                      fabsf(g_x[3] + 0.96667f) < 1e-4f &&
+                      fabsf(g_x[4] - 0.99925f) < 1e-4f &&
+                      fabsf(g_x[5] + 0.99998f) < 1e-4f,
+                  "clip: 0.5 through, 1 -> %.5f, 2 -> %.5f, -8 -> %.5f", g_x[2],
+                  g_x[4], g_x[5]);
 
   const CHANGE ch[] = {{3000, TS_ATTACK, 80},  {6000, TS_SUSTAIN, -60},
                        {9000, TS_SPEED, 2.5f}, {12000, TS_PUMP, 50},

@@ -824,9 +824,10 @@ static DAW_DEVICE *freq_shifter(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
 /* --- v4d6: the Transient Shaper -------------------------------------------
  */
 
-/* Kilohearts' Transient Shaper as ours: attack and sustain -1..1 our
- * +-100 %, speed our speed, pump our pump (its scales guesses), clip; its
- * sidechain reported (ours hears its own input) */
+/* Kilohearts' Transient Shaper as ours (daw.transient is its measured
+ * model): attack and sustain -1..1 our +-100 %, speed our speed, pump 0..1
+ * our 0..100 %, clip its clip; its sidechain reported (ours hears its own
+ * input) */
 static DAW_DEVICE *transient(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
                              const CTUI_JSON *m) {
   DAW_DEVICE *d = add(b, ch, "daw.transient");
@@ -834,12 +835,12 @@ static DAW_DEVICE *transient(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
     return NULL;
   }
   const double speed = daw_khs_num(m, "speed", 1);
-  if (speed < 0.25 || speed > 4) {
-    report(b, "a Transient Shaper's speed of %g: held to our 0.25 .. 4", speed);
+  if (speed < 0.2 || speed > 5) {
+    report(b, "a Transient Shaper's speed of %g: held to its 0.2 .. 5", speed);
   }
   set(d, "attack", clamp(daw_khs_num(m, "attack", 0), -1, 1) * 100);
   set(d, "sustain", clamp(daw_khs_num(m, "sustain", 0), -1, 1) * 100);
-  set(d, "speed", clamp(speed, 0.25, 4));
+  set(d, "speed", clamp(speed, 0.2, 5));
   set(d, "pump", clamp(daw_khs_num(m, "pump", 0), 0, 1) * 100);
   set(d, "clip", daw_khs_bool(m, "clip", 0));
   set(d, "output", 0);

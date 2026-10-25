@@ -4,6 +4,39 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 75 (2026-10-25) [ctui-wm 282]: Kilohearts' Transient Shaper
+
+ctui-wm's `notes/vst-replace.md` "The Transient Shaper, measured and
+built" -- measured through tools/winhost's vst3host on DC steps, ramps,
+dips, bursts and gates (one gain per sample), then a model fitted to
+270 of those traces.
+
+- **What it is**: the gains add in dB (attack * A + sustain * S + pump *
+  P, each linear in its knob); the level max(|l|, |r|) through two linear
+  followers side by side (12-15 % near-instant, the rest ~0.3-0.6 ms)
+  and a slow one following them (7.2 ms up, 15.5 down); their ratio
+  through a measured curve (nothing under 1.7 x, 8 x = 18.06 dB all of
+  it), held (down 41 ms); sustain a 172 ms release of that through its
+  own curve (near T / (2 - T)), pump 33.6 dB * (a 133 ms release - the
+  held share)^1.34 -- its dip at 69 ms whatever the onset. Speed divides
+  the three releases exactly and leaves the followers; no onset under
+  -50 dB, nothing under ~-120. Clip: unity to 0.9, then 1 - 0.1 / (1 + k
+  + k^2), k = (|x| - 0.9) / 0.1, exact.
+- **Built**: daw.transient rewritten as that model (two 33-knot tables,
+  15 fitted numbers); speed 0.2 .. 5 (was 0.25 .. 4), pump glides; the
+  import's speed range Kilohearts'. Not exact: steps and ramps don't
+  share one static map, so a 6 dB step gets +0.9 dB (the plugin
+  nothing), a step's first ms ~0.6 dB low.
+- **Against the plugin**: the corpus' 59 enabled setups on drums 0.28 dB
+  rms on average (0.34 weighted by their 1657 instances, the worst
+  0.73); the old daw.transient 6.9 on the top 20. The 60th setup (231
+  instances) is a disabled module: bypassed on import.
+- **Checked**: fx_test's transient cases rewritten on the measured
+  values (a 20 dB step's top and tail, no onset at 5 dB, the gate, the
+  sustain's onset and held level, the pump's dip and its 1/speed time,
+  the clip's knee, the render's hash new), khs_test's speed range;
+  `make check`.
+
 ## Session 74, after: Kilohearts' Dynamics, measured
 
 ctui-wm's `notes/vst-replace.md` "Kilohearts' Dynamics, measured".

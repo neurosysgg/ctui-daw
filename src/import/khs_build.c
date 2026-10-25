@@ -607,33 +607,58 @@ static DAW_DEVICE *ensemble(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   return d;
 }
 
-/* Kilohearts' Reverb: its decay and size; damping read as a share of the
- * damping's travel (0 none, 100 our 500 Hz -- a guess), early
- * reflections ours */
+/* Kilohearts' Reverb, measured (ctui-wm's notes/vst-replace.md "The
+ * Reverb, measured"): its decay a T60 a little longer than it says (more
+ * in a big room), from 0.5 s; its size the onset and the tail's density
+ * (ours 1.561 times it, from 0.5); its damping 0.8955 dB a second per %
+ * over our two shelves round 983 Hz; the tail's level a fit over decay,
+ * size and damping; the early reflections ours (Kilohearts' taps); the
+ * mix at equal power */
+static const double REV_LEVEL[8] = {-4.429, 5.873,  0.485, -0.772,
+                                    1.612,  -5.698, 2.828, -1.53};
+
+static double rev_t60(double d, double s) {
+  d = fmax(d, 0.5);
+  return 1.1015 * d + 0.0343 * s + 0.0176 * s / d - 0.0098;
+}
+
+/* the tail's level, dB (fitted over 0.5 .. 4 s, sizes 0.5 .. 1.5) */
+static double rev_level(double d, double s, double damp) {
+  const double ld = log10(clamp(d, 0.5, 4)), ls = log10(clamp(s, 0.5, 1.5)),
+               k = damp / 100;
+  const double *c = REV_LEVEL;
+  return c[0] + c[1] * ld + c[2] * ls + c[3] * ld * ls + c[4] * ls * ls +
+         c[5] * ld * ld + c[6] * k + c[7] * k * k;
+}
+
 static DAW_DEVICE *reverb(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   DAW_DEVICE *d = add(b, ch, "daw.reverb");
   if (!d) {
     return NULL;
   }
   const double decay = daw_khs_num(m, "decay", 2),
-               size = daw_khs_num(m, "size", 1) * 100,
-               damp = clamp(daw_khs_num(m, "damping", 0), 0, 100) / 100;
-  if (decay < 0.2 || decay > 60 || size < 20 || size > 200) {
-    report(b, "a Reverb's decay %.2f s, size %.0f %%: held to ours", decay,
-           size);
+               size = fmax(daw_khs_num(m, "size", 1), 0.5),
+               damp = clamp(daw_khs_num(m, "damping", 0), 0, 100),
+               width = daw_khs_num(m, "width", 1);
+  if (size * 156.1 > 200 || decay > 60 || width > 1.5) {
+    report(b, "a Reverb's size %.2f, decay %.2f s, width %.2f: held to ours",
+           size, decay, width);
   }
-  set(d, "predelay", 0);
-  set(d, "decay", clamp(decay, 0.2, 60));
-  set(d, "size", clamp(size, 20, 200));
-  set(d, "damping", 20000 * pow(500.0 / 20000, damp));
-  set(d, "width", clamp(daw_khs_num(m, "width", 1), 0, 1) * 100);
+  set(d, "predelay", 1.199 * size);
+  set(d, "size", fmin(size * 156.1, 200));
+  set(d, "decay", clamp(rev_t60(decay, size), 0.2, 60));
+  set(d, "damping", 983);
+  set(d, "damp mode", 1);
+  set(d, "shelf", 0.8955 * damp);
+  set(d, "diffusion", 74.94);
+  set(d, "modulation", 0);
+  set(d, "width", clamp(width, 0, 1.5) * 100);
   set(d, "low cut", 20);
   set(d, "high cut", 20000);
+  set(d, "mix law", 1);
+  set(d, "diffuse", clamp(rev_level(decay, size, damp), -24, 24));
+  set(d, "early", clamp(daw_khs_num(m, "early", 0.25), 0, 1) * 100);
   set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
-  if (daw_khs_num(m, "early", 0.25) != 0.25) {
-    report(b, "a Reverb's early reflections at %.2f: ours as they are",
-           daw_khs_num(m, "early", 0.25));
-  }
   b->made = "our reverb";
   return d;
 }

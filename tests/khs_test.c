@@ -1301,14 +1301,21 @@ static void test_chorus_reverb(void) {
                 "\"2.0565355\", \"early\": \"0.25\", \"mix\": \"0.13983631\", "
                 "\"size\": \"0.93159235\", \"width\": \"1\""),
               &ch, &made);
-  DAW_TEST_ASSERT(is(d, "daw.reverb") && near(pv(d, "decay"), 2.0565355) &&
-                      near(pv(d, "size"), 93.159235) &&
-                      fabs(pv(d, "damping") - 20000 * pow(0.025, 0.24)) < 0.1 &&
-                      pv(d, "low cut") == 20 && pv(d, "high cut") == 20000 &&
-                      pv(d, "predelay") == 0 &&
-                      near(pv(d, "dry/wet"), 13.983631) && !lines[0],
-                  "a Reverb: decay, size, damping (%.0f Hz), mix",
-                  d ? (double)pv(d, "damping") : -1.0);
+  /* its measured laws: the T60, ours 156.1 % of its size, 0.8955 dB/s
+   * of shelf a % of damping, the tail's level, equal power */
+  const double t60 = 1.1015 * 2.0565355 + 0.0343 * 0.93159235 +
+                     0.0176 * 0.93159235 / 2.0565355 - 0.0098;
+  DAW_TEST_ASSERT(
+      is(d, "daw.reverb") && near(pv(d, "decay"), t60) &&
+          near(pv(d, "size"), 0.93159235 * 156.1) && pv(d, "damp mode") == 1 &&
+          near(pv(d, "damping"), 983) && near(pv(d, "shelf"), 0.8955 * 24) &&
+          near(pv(d, "early"), 25) && pv(d, "mix law") == 1 &&
+          pv(d, "modulation") == 0 && pv(d, "low cut") == 20 &&
+          pv(d, "high cut") == 20000 && near(pv(d, "dry/wet"), 13.983631) &&
+          !lines[0],
+      "a Reverb: its T60 (%.3f s), size, shelf, early, the tail's "
+      "level %.2f dB, equal power",
+      d ? (double)pv(d, "decay") : -1.0, d ? (double)pv(d, "diffuse") : 0.0);
 }
 
 static void test_stereo(void) {

@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 77 (2026-10-25) [ctui-wm 284]: Kilohearts' Ensemble
+## Session 77 (2026-10-25) [ctui-wm 284]: Kilohearts' Ensemble and Reverb
 
 ctui-wm's `notes/vst-replace.md` "The Ensemble, measured" -- through
 tools/winhost's vst3host on click trains, sines and noise.
@@ -36,6 +36,20 @@ tools/winhost's vst3host on click trains, sines and noise.
   the same bits at any block size, a hash); khs_test's mapping and
   defaults. c-µdsp: lfo_test's smooth shape. The relevant corpus
   imported again: 255 of 262 as before.
+- **The Reverb** (ctui-wm's "The Reverb, measured"): daw.reverb moved
+  into reverb.c / reverb.h (the bits as they were) and given appended
+  knobs -- a mix law (equal power: Kilohearts'), the damping's mode (the
+  low-pass, or c-µdsp's two shelves round its frequency losing shelf dB a
+  second), diffuse (the tail's level), early (Kilohearts' eight taps,
+  crossfaded in, the tail fed by them), width to 150 %. c-µdsp's FDN:
+  the shelves (lines whole frames then), the early taps, a tail gain,
+  width to 2. The import: its T60 law, size 156.1 %, 0.8955 dB/s per %,
+  the tail's level from a fit, equal power -- 4.39 -> 3.49 dB weighted
+  (its own responses scrambled score 3.3-4.8: the score hears fine
+  structure). Tests: fx_test's equal power, the taps' places, Kilohearts'
+  knobs moving at any block size, a hash; khs_test's laws; c-µdsp's
+  shelf (60 dB/s at 2 and 4 s, none at 0), taps exact and linear in
+  early, diffuse, width 2. The corpus again: 255 of 262.
 
 ## Session 76 (2026-10-25) [ctui-wm 283]: iZotope under the wine host
 

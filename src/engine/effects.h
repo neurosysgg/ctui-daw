@@ -2,6 +2,7 @@
 #define DAW_EFFECTS_H
 
 #include "device.h"
+#include "reverb.h"
 
 /* The time and colour effects (d2f), Ableton's, over c-µdsp's line.c,
  * fdn.c and shape.c:
@@ -17,8 +18,7 @@
  * - daw.saturator: a drive into one of shape.c's curves, an output gain,
  *   dry / wet; DC filtered out after (the tube curve's offset). No
  *   oversampling yet: a hard drive aliases.
- * - daw.reverb: the FDN with its predelay, size, decay, damping,
- *   diffusion, modulation and width; low and high cut on the wet.
+ * - daw.reverb (reverb.h): the FDN.
  * - daw.disperser (d10b, Kilohearts' Disperser): c-µdsp's chain of
  *   allpasses -- the amount its stages, the frequency, the pinch (their
  *   Q), the spread (octaves fanned around it) -- and dry / wet.
@@ -77,24 +77,9 @@ enum {
   SAT_PARAMS
 };
 
-enum {
-  REV_PREDELAY,
-  REV_SIZE,
-  REV_DECAY,
-  REV_DAMPING,
-  REV_DIFFUSION,
-  REV_MODULATION,
-  REV_WIDTH,
-  REV_LOW_CUT,
-  REV_HIGH_CUT,
-  REV_MIX,
-  REV_PARAMS
-};
-
 extern const DAW_DEVICE_TYPE daw_delay_type;
 extern const DAW_DEVICE_TYPE daw_chorus_type;
 extern const DAW_DEVICE_TYPE daw_saturator_type;
-extern const DAW_DEVICE_TYPE daw_reverb_type;
 
 enum { DIS_AMOUNT, DIS_FREQ, DIS_PINCH, DIS_SPREAD, DIS_MIX, DIS_PARAMS };
 

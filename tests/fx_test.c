@@ -554,6 +554,8 @@ static void test_chorus_and_saturator(void) {
   drop(sat, st);
 }
 
+#define KHS_REVERB_HASH 0xfbe5de6adad072c9ull
+
 static void test_reverb(void) {
   const DAW_DEVICE_TYPE *t = &daw_reverb_type;
   void *st = inst(t, (const float[]){REV_MIX, 0, -1});
@@ -579,6 +581,53 @@ static void test_reverb(void) {
                   "a 1 s decay: about 18 dB over 0.3 s (%.1f)", drop_db);
   DAW_TEST_ASSERT(t->tail(st) == RATE, "its tail: the decay (%u)", t->tail(st));
   drop(t, st);
+
+  /* Kilohearts' knobs: equal power, half wet the dry at cos 45 degrees;
+   * its early reflections where it has them (its size 1, ours 156.1 %),
+   * ahead of the tail (the 20 kHz cut on the wet softens a frame's tap) */
+  st = inst(t, (const float[]){REV_MIX, 50, REV_LAW, 1, -1});
+  impulse(g_x, LEN);
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  drop(t, st);
+  DAW_TEST_ASSERT(fabsf(g_x[0] - 0.70710678f) < 1e-5f,
+                  "equal power, half wet: the dry at %.5f", (double)g_x[0]);
+  st = inst(t, (const float[]){REV_MIX, 100, REV_SIZE, 156.1f, REV_EARLY, 100,
+                               REV_PREDELAY, 0, REV_LOW_CUT, 20, REV_HIGH_CUT,
+                               20000, -1});
+  memset(g_x, 0, sizeof(g_x));
+  g_x[0] = 1.0f;
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  drop(t, st);
+  uint32_t lo = 0, hi = 0;
+  for (uint32_t i = 0; i < 1500; i++) {
+    lo = g_x[2 * i] < g_x[2 * lo] ? i : lo;
+    hi = g_x[2 * i + 1] > g_x[2 * hi + 1] ? i : hi;
+  }
+  DAW_TEST_ASSERT(lo == 853 && hi == 1423 && g_x[2 * lo] < -0.1f &&
+                      g_x[2 * hi + 1] > 0.1f,
+                  "early reflections: the left's first down at 17.77 ms "
+                  "(frame %u), the right's up at 29.65 (%u)",
+                  lo, hi);
+
+  /* the shelf and the taps, every knob moving: any block size's bits */
+  const CHANGE ch[] = {{3000, REV_SIZE, 120},  {7000, REV_SHELF, 60},
+                       {11000, REV_EARLY, 20}, {15000, REV_DIFFUSE, -6},
+                       {19000, REV_DECAY, 4},  {21000, REV_WIDTH, 140}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    st = inst(t, (const float[]){REV_DAMP_MODE, 1, REV_SHELF, 20, REV_EARLY, 50,
+                                 REV_LAW, 1, REV_MODULATION, 0, -1});
+    noise(g_x, LEN, 21);
+    run(t, st, g_x, LEN, ch, 6, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "Kilohearts' knobs moving: blocks of 1024, 333 and 7 the "
+                  "same bits");
+  DAW_TEST_ASSERT(h[0] == KHS_REVERB_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
 }
 
 /* delay, chorus, saturator and reverb in a row, every knob moving: the

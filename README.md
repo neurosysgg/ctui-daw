@@ -234,7 +234,8 @@ or offline, and a command line:
   band each: a bell of Q's gain, or a 12 dB cut where Lows / Highs are
   off; measured under wine), Delay our delay (ducked, panned), Chorus
   the chorus, Ensemble ours (measured: its voices, motion, spread and
-  latency), Reverb the reverb, Stereo a Utility, 3-Band EQ
+  latency), Reverb the reverb (measured: its decay, damping, early
+  reflections and mix), Stereo a Utility, 3-Band EQ
   EQ Three, Phaser and Flanger the Phaser-Flanger, Reverser, Frequency
   Shifter, Transient Shaper and Pitch Shifter ours (the last four the
   top-level kHs plugins too); a module that's off
@@ -369,9 +370,10 @@ or offline, and a command line:
   Phaser-Flanger (`phaser.c`, v4d3: allpass pairs swept round a
   frequency, or a swept delay -- or a barberpole's two taps scrolling
   without end; feedback, the LFO's phase between the sides),
-  Saturator (soft, hard, fold, tube, root -- mda Overdrive's) and Reverb (an 8-line FDN:
+  Saturator (soft, hard, fold, tube, root -- mda Overdrive's) and Reverb (`reverb.c`, an 8-line FDN:
   predelay, size, decay, damping, diffusion, modulation, width, low and
-  high cut); Kilohearts' Disperser (up to 128 allpasses: amount,
+  high cut; Kilohearts' too: equal-power mix, a shelf's dB a second,
+  the tail's level, its early reflections); Kilohearts' Disperser (up to 128 allpasses: amount,
   frequency, pinch, spread, dry / wet) and Multiband Dynamics (three
   Linkwitz-Riley bands, each pulled down above a threshold and up below
   another; amount, time, an OTT factory preset) and Dynamics
@@ -941,8 +943,9 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   eq8.c         daw.eq8, EQ Eight
   eq3.c         daw.eq3, EQ Three (v4d2)
   dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
-  effects.c     daw.delay, daw.chorus, daw.saturator, daw.reverb,
-                daw.disperser
+  effects.c     daw.delay, daw.chorus, daw.saturator, daw.disperser
+  reverb.c      daw.reverb, the FDN (Kilohearts' Reverb's knobs too)
+  ensemble.c    daw.ensemble, Kilohearts' Ensemble
   utility.c     daw.utility, Ableton's Utility (v1)
   phaser.c      daw.phaser, the Phaser-Flanger (v4d3)
   reverser.c    daw.reverser, Kilohearts' Reverser (v4d4)

@@ -158,7 +158,8 @@ corpus' 59 enabled setups, 6.9 before). Session 76: the Distortion
 0.55 dB) and the Delay (crossed ping pong, tone, crossfade duck: 13.26
 -> 0.19) measured and made Kilohearts'. Session 77: the Ensemble
 measured and made daw.ensemble (2.90 -> 2.33 dB weighted, its floor
-2.08). Next: ctui-wm's notes/vst-replace.md "Next" (the Reverb, Phaser,
+2.08); the Reverb measured and daw.reverb given its laws (4.39 ->
+3.49). Next: ctui-wm's notes/vst-replace.md "Next" (the Phaser,
 Flanger;
 LuxeVerb / Vocodex placeholders for now).
 bridge_test's plugin text came back empty once under `make check`'s

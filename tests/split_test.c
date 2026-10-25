@@ -257,6 +257,40 @@ static void test_bands(void) {
   daw_project_free(p);
 }
 
+/* bands at 12 dB (LFOTool's split): two at 500 Hz -- an octave under,
+ * the low band 1 / (1 + w^2) (-1.94 dB) and the high -13.98, summed flat */
+static void test_bands_12(void) {
+  DAW_DEVICE *r;
+  DAW_PROJECT *p = project(DAW_RACK_BANDS_12, 2, &r);
+  daw_device_set(r, "split 1", 500.0f);
+  tone(250.0f);
+  input(p, r, &want);
+  render(p, &got);
+  const double sum = level(&got, &want);
+  r->chains[1]->mixer.mute = 1;
+  render(p, &got);
+  const double low = level(&got, &want);
+  r->chains[1]->mixer.mute = 0;
+  r->chains[0]->mixer.mute = 1;
+  render(p, &got);
+  const double high = level(&got, &want);
+  DAW_TEST_ASSERT(fabs(sum) < 0.01 && fabs(low + 1.938) < 0.02 &&
+                      fabs(high + 13.979) < 0.05,
+                  "250 Hz: summed flat (%.4f dB), the low %.3f, the high %.3f",
+                  sum, low, high);
+  char *text = daw_preset_text(r);
+  char err[256];
+  DAW_DEVICE *back = text ? daw_preset_build(p, &p->tracks[0]->chain, 2, text,
+                                             0, err, sizeof err)
+                          : NULL;
+  DAW_TEST_ASSERT(text && strstr(text, "\"split\": \"bands_12\"") && back &&
+                      back->split == DAW_RACK_BANDS_12 &&
+                      daw_rack_parts(back) == 2,
+                  "saved as \"bands_12\", read back");
+  free(text);
+  daw_project_free(p);
+}
+
 /* a split point moved on a running plan glides there; a rebuild keeps
  * the bands' instance */
 static void test_live(void) {
@@ -340,6 +374,7 @@ static void test_saved(void) {
 }
 
 int main(void) {
+  test_bands_12();
   test_mid_side();
   test_left_right();
   test_parts();

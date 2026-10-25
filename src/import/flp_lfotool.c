@@ -24,10 +24,20 @@
  * The drawn shape is that gain over a cycle, smoothing baked in (from
  * the held end for Env; its steady state running), fitted with our
  * curves into DAW_MOD_MAX_POINTS points -- an Env one's cycle lengthened
- * where its smoothing is still settling at the end (in Hz, then). Anything else
- * LFOTool does -- its filter, pan, the crossover split, gate / velocity /
- * note-to-rate, swing, PWM, a graph's warp, a rate we have no division or Hz
- * for -- keeps the placeholder, reported (the user's call: those are rare). */
+ * where its smoothing is still settling at the end (in Hz, then).
+ *
+ * Step 2 (measured the same way): the crossover split is a Linkwitz-Riley
+ * of the second order (12 dB an octave, the high side inverted) at 20 *
+ * 1000^v Hz, the volume moving the band under it (over it inverted) --
+ * our rack split into bands at 12 dB, the Utility in that band's chain.
+ * The pan alone (no volume on it) is the position amount * depth * (2 v -
+ * 1) at our Utility's pan law (LFOTool's: unity at the centre, +3 dB the
+ * side panned to) -- the drawn shape v itself, the Utility's pan from -A
+ * at depth A. Anything else LFOTool does -- its filter (all but a few in
+ * disabled slots), pan with the volume or a split, gate / velocity /
+ * note-to-rate, swing, PWM, a graph's warp, a rate we have no division or
+ * Hz for -- keeps the placeholder, reported (the user's call: those are
+ * rare). */
 
 #include "flp_internal.h"
 
@@ -60,10 +70,13 @@
 #define OFF_TRIPLET 18592 /* bytes */
 #define OFF_DOTTED 18593
 #define OFF_FREE 18600
+#define OFF_XFREQ 18748
 #define OFF_FILTER 18760 /* a float */
 #define OFF_SMOOTH 18764
 #define OFF_VOL_GRAPH 18800
+#define OFF_PAN_GRAPH 18801
 #define OFF_XOVER 18803
+#define OFF_XINV 18804
 #define OFF_RETRIG 18809
 #define OFF_GATE 18810
 #define OFF_VEL_PWM 18811
@@ -91,7 +104,9 @@ typedef struct {
   PT pt[GRAPH_POINTS];
   int n;
   float rate, smooth, vol, pan, depth, phase, swing, pwm, warp, filter;
+  float xfreq;
   int free, dotted, triplet, retrig, env, gate, vel_pwm, note_rate, xover;
+  int xinv;
 } LT;
 
 static double f64(const uint8_t *p) {
@@ -111,17 +126,13 @@ static int32_t i32(const uint8_t *p) {
                    (uint32_t)p[3] << 24);
 }
 
-/* the volume's graph and the knobs; 0 not LFOTool's chunk */
-static int decode(const uint8_t *p, size_t n, LT *t) {
-  if (n < CHUNK_AT + CHUNK_MIN || i32(p) != -9) {
-    return 0;
-  }
-  const int32_t len = i32(p + 9);
-  if (len < CHUNK_MIN || (size_t)len > n - CHUNK_AT) {
-    return 0;
-  }
-  const uint8_t *c = p + CHUNK_AT;
-  const int g = c[OFF_VOL_GRAPH] < GRAPHS ? c[OFF_VOL_GRAPH] : 0;
+/* the volume and the pan moved (their amounts off the centre) */
+#define VOL_ON(t) (fabsf((t)->vol - 0.5f) > 1e-3f)
+#define PAN_ON(t) (fabsf((t)->pan - 0.5f) > 1e-3f)
+
+/* graph g's points into t (c: the chunk) */
+static void graph(const uint8_t *c, int g, LT *t) {
+  g = g >= 0 && g < GRAPHS ? g : 0;
   /* the graph ends at its first point at x = 1 (the plugin plays the
    * segment arriving there and holds it; more points at 1 after it, and
    * its count byte -- one short in some states, stale in others -- don't
@@ -140,6 +151,20 @@ static int decode(const uint8_t *p, size_t n, LT *t) {
                     fmin(fmax(f64(c + OFF_Y + at), 0), 1),
                     fmin(fmax(f64(c + OFF_C + at), 0), 1)};
   }
+  t->warp = f32(c + OFF_WARP + 4 * (size_t)g);
+}
+
+/* the knobs and the graph that moves something (the volume's, else the
+ * pan's); 0 not LFOTool's chunk */
+static int decode(const uint8_t *p, size_t n, LT *t) {
+  if (n < CHUNK_AT + CHUNK_MIN || i32(p) != -9) {
+    return 0;
+  }
+  const int32_t len = i32(p + 9);
+  if (len < CHUNK_MIN || (size_t)len > n - CHUNK_AT) {
+    return 0;
+  }
+  const uint8_t *c = p + CHUNK_AT;
   t->rate = f32(c + OFF_RATE);
   t->smooth = f32(c + OFF_SMOOTH);
   t->vol = f32(c + OFF_VOL);
@@ -148,8 +173,9 @@ static int decode(const uint8_t *p, size_t n, LT *t) {
   t->phase = f32(c + OFF_PHASE);
   t->swing = f32(c + OFF_SWING);
   t->pwm = f32(c + OFF_PWM);
-  t->warp = f32(c + OFF_WARP + 4 * (size_t)g);
   t->filter = f32(c + OFF_FILTER);
+  t->xfreq = f32(c + OFF_XFREQ);
+  t->xinv = c[OFF_XINV] != 0;
   t->free = c[OFF_FREE] != 0;
   t->dotted = c[OFF_DOTTED] != 0;
   t->triplet = c[OFF_TRIPLET] != 0;
@@ -159,6 +185,7 @@ static int decode(const uint8_t *p, size_t n, LT *t) {
   t->vel_pwm = c[OFF_VEL_PWM] != 0;
   t->note_rate = c[OFF_NOTE_RATE] != 0;
   t->xover = c[OFF_XOVER] != 0;
+  graph(c, PAN_ON(t) && !VOL_ON(t) ? c[OFF_PAN_GRAPH] : c[OFF_VOL_GRAPH], t);
   return 1;
 }
 
@@ -288,12 +315,11 @@ static int fit(const double *g, int *idx, double *curve) {
 }
 
 /* the gain over span cycles of secs (the graph's past its first: held
- * at its end), through the volume's amount, smoothed -- from the held end
- * (once) or its steady state; how far the smoothing is from that end
- * where it stops */
-static double gain_table(const LT *t, double secs, double span, int once,
-                         double *g) {
-  const double a = (2.0 * t->vol - 1.0) * fmin(fmax(t->depth, 0), 1);
+ * at its end), through the volume's amount a (1: the graph itself),
+ * smoothed -- from the held end (once) or its steady state; how far the
+ * smoothing is from that end where it stops */
+static double gain_table(const LT *t, double a, double secs, double span,
+                         int once, double *g) {
   for (int i = 0; i <= TABLE; i++) {
     const double v = graph_at(t, fmin(span * i / TABLE, 1));
     g[i] = a >= 0 ? 1 - a * (1 - v) : 1 + a * v;
@@ -328,11 +354,8 @@ static const char *exotic(const LT *t, double beats, double hz) {
   if (t->filter >= 0.5f) {
     return "its filter";
   }
-  if (t->xover) {
-    return "its crossover split";
-  }
-  if (fabsf(t->pan - 0.5f) > 1e-3f) {
-    return "its pan";
+  if (PAN_ON(t) && (VOL_ON(t) || t->xover)) {
+    return "its pan with its volume or its split";
   }
   if (t->gate || t->vel_pwm || t->note_rate) {
     return "a MIDI gate, velocity to PWM or note to rate";
@@ -366,14 +389,18 @@ DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
   }
   const int once = t.retrig && t.env;
   const double secs = t.free ? 1.0 / hz : beats * 60.0 / daw_flp_start_bpm(b);
+  const double depth = fmin(fmax(t.depth, 0), 1);
+  /* the pan's: the graph itself, its amount the route's */
+  const int pan = PAN_ON(&t);
+  const double a = pan ? 1 : (2.0 * t.vol - 1.0) * depth;
   double g[TABLE + 1], curve[DAW_MOD_MAX_POINTS];
   int idx[DAW_MOD_MAX_POINTS];
   double span = 1;
-  const double gap = gain_table(&t, secs, span, once, g);
+  const double gap = gain_table(&t, a, secs, span, once, g);
   if (once && gap > GAP_MAX) {
     span += tau_ms(t.smooth) / 1000.0 * log(gap / GAP_LEFT) / secs;
     if (1 / (span * secs) >= 0.01) {
-      gain_table(&t, secs, span, once, g);
+      gain_table(&t, a, secs, span, once, g);
       if (!t.free) {
         daw_flp_report(b->doc,
                        "LFOTool: its smoothing settling past its cycle: our "
@@ -382,13 +409,25 @@ DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
       }
     } else {
       span = 1;
-      gain_table(&t, secs, span, once, g);
+      gain_table(&t, a, secs, span, once, g);
     }
   }
   const int np = fit(g, idx, curve);
 
+  /* split: the band the volume moves (the low, the high inverted) its
+   * Utility's chain, the other passing */
   DAW_DEVICE *rack = daw_chain_add(ch, DAW_EFFECT_RACK);
-  DAW_CHAIN *c = rack ? daw_rack_add_chain(rack, "LFOTool") : NULL;
+  DAW_CHAIN *c = NULL;
+  if (rack && t.xover) {
+    rack->split = DAW_RACK_BANDS_12;
+    rack->params[DAW_RACK_SPLIT(0)] =
+        (float)(20.0 * pow(1000.0, fmin(fmax(t.xfreq, 0), 1)));
+    DAW_CHAIN *lo = daw_rack_add_chain(rack, "LFOTool Low");
+    DAW_CHAIN *hi = lo ? daw_rack_add_chain(rack, "LFOTool High") : NULL;
+    c = t.xinv ? hi : lo;
+  } else if (rack) {
+    c = daw_rack_add_chain(rack, "LFOTool");
+  }
   DAW_DEVICE *ut = c ? daw_chain_add(c, "daw.utility") : NULL;
   if (!ut) {
     daw_flp_failed(b);
@@ -415,13 +454,29 @@ DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     q[1] = (float)(2 * g[idx[i]] - 1);
     q[2] = (float)curve[i];
   }
-  daw_device_set(ut, "level", 0.0f);
-  if (!daw_mod_route(rack, 0, ut, UT_LEVEL, 1.0f)) {
+  const double amt = (2.0 * t.pan - 1.0) * depth;
+  if (pan) {
+    daw_device_set(ut, "pan", (float)(-100 * amt));
+  } else {
+    daw_device_set(ut, "level", 0.0f);
+  }
+  if (!daw_mod_route(rack, 0, ut, pan ? UT_PAN : UT_LEVEL,
+                     pan ? (float)amt : 1.0f)) {
     daw_flp_failed(b);
     return rack;
   }
-  daw_flp_report(b->doc,
-                 "LFOTool (VST2): our Utility's level by a rack's drawn LFO");
+  if (pan) {
+    daw_flp_report(b->doc,
+                   "LFOTool (VST2): our Utility's pan by a rack's drawn LFO");
+  } else if (t.xover) {
+    daw_flp_report(b->doc,
+                   "LFOTool (VST2): our Utility's level by a rack's drawn "
+                   "LFO, in the %s band of a 12 dB split",
+                   t.xinv ? "high" : "low");
+  } else {
+    daw_flp_report(b->doc,
+                   "LFOTool (VST2): our Utility's level by a rack's drawn LFO");
+  }
   if (port >= 0 && t.retrig) {
     if (!daw_flp_grow(&b->ears, &b->cap_ears, b->n_ears, sizeof *b->ears)) {
       daw_flp_failed(b);

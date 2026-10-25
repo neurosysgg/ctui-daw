@@ -417,7 +417,7 @@ const char *daw_plan_op(const DAW_PLAN *pl, size_t i, uint32_t *device_id) {
       [OP_SPLIT] = "split"};
   const OP *op = &pl->ops[i];
   *device_id = op->kind == OP_DEVICE ||
-                       (op->kind == OP_SPLIT && op->split == DAW_RACK_BANDS)
+                       (op->kind == OP_SPLIT && daw_rack_banded(op->split))
                    ? pl->inst[op->inst].id
                    : 0;
   return names[op->kind];

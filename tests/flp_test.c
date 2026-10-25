@@ -1555,10 +1555,13 @@ static void test_mda(void) {
 /* LFOTool's wrapper (its id "OffX") on MIDI port 1: its chunk (FL's
  * record 53 past -9, an int, a byte, the length and 8 bytes) as the
  * plugin keeps it -- graph 1 from the bottom at 0 straight to the top at
- * 1/2, held; synced 1/4, retriggered Env, the volume 100 % -- its filter
- * on when filter */
+ * 1/2, held; synced 1/4, retriggered Env, the volume 100 % -- and by
+ * mode: its filter on (LT_FILTER), its split at 632 Hz on (LT_SPLIT, the
+ * low band ducked; inverted the high), or the pan alone at +50 % (the
+ * volume off) */
+enum { LT_PLAIN, LT_FILTER, LT_SPLIT, LT_SPLIT_INV, LT_PAN, LT_MODES };
 #define LT_CHUNK 18824
-static void lfotool_wrapper(BUF *w, int filter) {
+static void lfotool_wrapper(BUF *w, int mode) {
   uint8_t *c = calloc(1, LT_CHUNK);
   const double cv[3] = {0.5, 0.5, 0.5}, xv[3] = {0, 32768, 65536},
                yv[3] = {1, 0, 0};
@@ -1571,13 +1574,20 @@ static void lfotool_wrapper(BUF *w, int filter) {
   const struct {
     size_t at;
     float v;
-  } fl[] = {{18536, 18.5f / 42}, {18540, 0.5f},
-            {18544, 0.5f},       {18548, 0.5f},
-            {18556, 1},          {18572, 1},
-            {18484, 7.0f / 15},  {18760, (float)filter}};
+  } fl[] = {{18536, 18.5f / 42},
+            {18540, 0.5f},
+            {18544, 0.5f},
+            {18548, mode == LT_PAN ? 0.75f : 0.5f},
+            {18556, mode == LT_PAN ? 0.5f : 1},
+            {18572, 1},
+            {18484, 7.0f / 15},
+            {18748, 0.5f},
+            {18760, mode == LT_FILTER ? 1.0f : 0.0f}};
   for (size_t i = 0; i < sizeof fl / sizeof *fl; i++) {
     memcpy(c + fl[i].at, &fl[i].v, 4);
   }
+  c[18803] = mode == LT_SPLIT || mode == LT_SPLIT_INV;
+  c[18804] = mode == LT_SPLIT_INV;
   c[18592] = c[18593] = 1; /* triplets, dotted: on */
   c[18809] = c[18815] = 1; /* retriggered, Env */
   BUF st = {0};
@@ -1603,8 +1613,8 @@ static void lfotool_wrapper(BUF *w, int filter) {
   free(st.b);
 }
 
-/* a MIDI Out channel on port 1, a kick into insert FX, its two slots an
- * LFOTool each, the second's filter on */
+/* a MIDI Out channel on port 1, a kick into insert FX, its slots an
+ * LFOTool each in every mode */
 static unsigned char *lfotool_song(size_t *n) {
   BUF e = {0};
   static const char ver[] = "24.1.1.4234";
@@ -1628,7 +1638,7 @@ static unsigned char *lfotool_song(size_t *n) {
   ev_data(&e, 236, d, sizeof d);
   ev_wide(&e, 204, "FX");
   ev_data(&e, 236, d, sizeof d);
-  for (int k = 0; k < 2; k++) {
+  for (int k = 0; k < LT_MODES; k++) {
     BUF w = {0};
     lfotool_wrapper(&w, k);
     ev_wide(&e, 201, "Fruity Wrapper");
@@ -1700,6 +1710,43 @@ static void test_lfotool(void) {
                       strstr(report, "LFOTool (VST2): our Utility's level") &&
                       strstr(report, "LFOTool: its filter: a placeholder"),
                   "its filter on: a placeholder, reported");
+  /* the splits: our rack split into bands at 12 dB at 20 * 1000^0.5 Hz,
+   * the Utility in the low band's chain (the high's inverted) */
+  for (int inv = 0; inv < 2 && at + 3 + (size_t)inv < fx->chain.n_devices;
+       inv++) {
+    const DAW_DEVICE *s = fx->chain.devices[at + 2 + (size_t)inv];
+    const DAW_CHAIN *in = s->n_chains == 2 ? s->chains[inv] : NULL,
+                    *out = s->n_chains == 2 ? s->chains[!inv] : NULL;
+    const DAW_DEVICE *u = in && in->n_devices == 1 ? in->devices[0] : NULL;
+    DAW_TEST_ASSERT(
+        !strcmp(s->type->id, DAW_EFFECT_RACK) &&
+            s->split == DAW_RACK_BANDS_12 &&
+            fabsf(s->params[DAW_RACK_SPLIT(0)] - 632.456f) < 0.01f && u &&
+            !strcmp(u->type->id, "daw.utility") && out->n_devices == 0 &&
+            s->n_routes == 1 && s->routes[0].device == u->id &&
+            s->routes[0].param == UT_LEVEL,
+        "its split%s: our bands at 12 dB at 632 Hz, the Utility's level "
+        "moved in the %s band",
+        inv ? " inverted" : "", inv ? "high" : "low");
+  }
+  DAW_TEST_ASSERT(report &&
+                      strstr(report, "in the low band of a 12 dB split") &&
+                      strstr(report, "in the high band of a 12 dB split"),
+                  "the splits reported");
+  /* the pan: its Utility's pan from -50 % at depth 0.5 (+-50 % about the
+   * centre as the graph goes), the level left alone */
+  const DAW_DEVICE *pr =
+      at + 4 < fx->chain.n_devices ? fx->chain.devices[at + 4] : NULL;
+  const DAW_DEVICE *pu = pr && pr->n_chains == 1 && pr->chains[0]->n_devices
+                             ? pr->chains[0]->devices[0]
+                             : NULL;
+  DAW_TEST_ASSERT(pu && pr->split == DAW_RACK_WHOLE &&
+                      fabsf(pv(pu, "pan") + 50) < 1e-4f &&
+                      pv(pu, "level") == 100 && pr->n_routes == 1 &&
+                      pr->routes[0].param == UT_PAN &&
+                      fabsf(pr->routes[0].depth - 0.5f) < 1e-6f && report &&
+                      strstr(report, "our Utility's pan by a rack's drawn LFO"),
+                  "the pan alone: the Utility's pan from -50 %% at depth 0.5");
   daw_project_free(p);
   free(report);
   free(f);
@@ -2017,6 +2064,115 @@ static void test_imager(void) {
   free(f);
 }
 
+/* Ozone Imager 1's wrapper: the VST3 wrapping the VST2 "ZOIM" (as the
+ * corpus has it), the chunk under its own magic, the Stereo Imager's
+ * members flat in ElementChain, prefixed */
+static void imager1_wrapper(BUF *w, double width, int stz, double ms,
+                            int bypass) {
+  char json[1024];
+  const int jn = snprintf(
+      json, sizeof json,
+      "{\"DSP State\": {\"Type\": \"Dictionary\", \"Value\": {\"DSP "
+      "Elements\": {\"Type\": \"Dictionary\", \"Value\": {\"ElementChain\": "
+      "{\"Type\": \"Dictionary\", \"Value\": {\"Stereo ImagerBand 1 Width "
+      "Percent\": {\"Type\": \"Float\", \"Value\": %g}, \"Stereo "
+      "ImagerEnable Stereoizer\": {\"Type\": \"Bool\", \"Value\": %s}, "
+      "\"Stereo ImagerNum Bands\": {\"Type\": \"UInt\", \"Value\": 1}, "
+      "\"Stereo ImagerBypass\": {\"Type\": \"Bool\", \"Value\": %s}, "
+      "\"Stereo ImagerStereoizer Delay\": {\"Type\": \"Float\", \"Value\": "
+      "%g}}}}}}}}",
+      width, stz ? "true" : "false", bypass ? "true" : "false", ms);
+  size_t zn = 0;
+  unsigned char *z =
+      ctui_deflate_compress((const unsigned char *)json, (size_t)jn, &zn);
+  BUF c = {0};
+  put(&c, "\x52\xc1\x32\x00", 4);
+  put_u(&c, 1, 4);
+  put_u(&c, zn, 4);
+  put_u(&c, (uint64_t)jn, 4);
+  put(&c, z, zn);
+  free(z);
+  BUF st = {0};
+  static const unsigned char one[12] = {1};
+  rec(&st, 1, one, sizeof one);
+  rec(&st, 3, c.b, c.n);
+  free(c.b);
+  put_u(w, 10, 4);
+  static const char cid[] = "ZTSVIOOMzone Ima"; /* 16, no NUL */
+  rec(w, 52, cid, 16);
+  rec(w, 54, "Ozone Imager", 12);
+  rec(w, 56, "iZotope, Inc.", 13);
+  rec(w, 53, st.b, st.n);
+  free(st.b);
+}
+
+/* a pad into insert FX (flattened onto it), two Ozone Imager 1s in its
+ * slots: at 27.36 % with its stereoizer at 5.66 ms, the second's module
+ * bypassed */
+static unsigned char *imager1_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "21.2.3.4004";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  ev(&e, 64, 0);
+  ev(&e, 21, 0);
+  ev_wide(&e, 203, "Pad");
+  ev_wide(&e, 196, "C:\\pad.wav");
+  ev(&e, 104, 1);
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 0, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  for (int k = 0; k < 2; k++) {
+    BUF w = {0};
+    imager1_wrapper(&w, 27.36, 1, 5.66, k);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_data(&e, 213, w.b, w.n);
+    ev(&e, 98, (uint32_t)k);
+    free(w.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+/* Ozone Imager 1 made ours as Imager 2 is, its one stereoizer Imager 2's
+ * I (our delay); its module bypassed kept a placeholder, reported */
+static void test_imager1(void) {
+  size_t n = 0;
+  unsigned char *f = imager1_song(&n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p =
+      f ? daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err) : NULL;
+  const DAW_TRACK *fx = p ? track_named(p, "Pad") : NULL; /* FX flattened */
+  const DAW_DEVICE *a =
+      fx && fx->chain.n_devices == 3 ? fx->chain.devices[1] : NULL;
+  DAW_TEST_ASSERT(a && !strcmp(a->type->id, "daw.utility") &&
+                      near(pv(a, "width"), 127.36) &&
+                      pv(a, "stereoize") == UT_STZ_DELAY &&
+                      near(pv(a, "stz time"), 5.66) &&
+                      !strcmp(fx->chain.devices[2]->type->id, "daw.missing"),
+                  "Imager 1: our Utility at 127.36 %%, stereoize I at "
+                  "5.66 ms; the bypassed one a placeholder");
+  DAW_TEST_ASSERT(report &&
+                      strstr(report, "Ozone Imager: our Utility (its width, "
+                                     "stereoize I our delay)") &&
+                      strstr(report, "Ozone Imager: its Stereo Imager's "
+                                     "Bypass: a placeholder"),
+                  "reported as Imager 1's");
+  daw_project_free(p);
+  free(report);
+  free(f);
+}
+
 /* an older file: text as bytes, the tempo in two events, 32-byte items */
 static void test_older(void) {
   BUF e = {0};
@@ -2230,11 +2386,11 @@ static void seeds(const char *to) {
     free(f);
   }
   size_t n;
-  unsigned char *(*const extra[])(size_t *) = {auto_song, fx_song, mda_song,
-                                               lfotool_song, imager_song};
+  unsigned char *(*const extra[])(size_t *) = {
+      auto_song, fx_song, mda_song, lfotool_song, imager_song, imager1_song};
   static const char *const names[] = {"automation", "effects", "vst2",
-                                      "lfotool", "imager"};
-  for (int i = 0; i < 5; i++) {
+                                      "lfotool",    "imager",  "imager1"};
+  for (int i = 0; i < 6; i++) {
     n = 0;
     unsigned char *f = extra[i](&n);
     char path[600];
@@ -2294,6 +2450,51 @@ static void test_khs_files(void) {
   free(heap);
 }
 
+/* an empty wrapper (FL 20's 73 bytes: records 1 and 2 only, no plugin):
+ * left out, reported, no nameless placeholder; one with a plugin in it
+ * still a placeholder */
+static void test_empty_wrapper(void) {
+  BUF e = {0};
+  static const char ver[] = "20.8.4";
+  ev_data(&e, 199, ver, sizeof ver);
+  for (int k = 0; k < 2; k++) {
+    BUF w = {0};
+    put_u(&w, 10, 4);
+    static const unsigned char r1[20] = {0xff, 0xff, 0xff, 0xff, 0xff,
+                                         0xff, 0xff, 0xff, 12};
+    static const unsigned char r2[25] = {0};
+    rec(&w, 1, r1, sizeof r1);
+    rec(&w, 2, r2, sizeof r2);
+    if (k) {
+      rec(&w, 54, "Synth", 5);
+    }
+    ev(&e, 64, (uint32_t)k);
+    ev(&e, 21, 2);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_wide(&e, 203, k ? "Named" : "Empty");
+    ev_data(&e, 213, w.b, w.n);
+    free(w.b);
+  }
+  size_t n;
+  unsigned char *f = flp_of(&e, &n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
+  const DAW_TRACK *t = p ? track_named(p, "Empty") : NULL;
+  DAW_TEST_ASSERT(
+      t && t->chain.n_devices == 0 && report &&
+          strstr(report, "Empty: an empty plugin wrapper: left out"),
+      "an empty wrapper: no device, reported");
+  t = p ? track_named(p, "Named") : NULL;
+  const DAW_PLUGIN *pl =
+      t && t->chain.n_devices == 1 ? t->chain.devices[0]->data : NULL;
+  DAW_TEST_ASSERT(pl && !strcmp(pl->name, "Synth"),
+                  "a wrapper with a plugin in it: still its placeholder");
+  daw_project_free(p);
+  free(report);
+  free(f);
+  free(e.b);
+}
+
 int main(void) {
   if (getenv("FLP_SEEDS")) {
     seeds(getenv("FLP_SEEDS"));
@@ -2310,10 +2511,12 @@ int main(void) {
   test_vstpreset();
   test_khs();
   test_khs_slots();
+  test_empty_wrapper();
   test_mda();
   test_ott();
   test_lfotool();
   test_imager();
+  test_imager1();
   test_older();
   test_odd();
   test_import();

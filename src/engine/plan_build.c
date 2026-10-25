@@ -452,11 +452,12 @@ static ZONE build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
 /* an effect rack's band split (d10d): an instance of daw.bands, told the
  * rack's split points and how many bands */
 static uint32_t bands_of(BUILD *b, const DAW_DEVICE *rack, size_t parts) {
-  float v[DAW_BANDS_N + 1];
+  float v[DAW_BANDS_N + 2];
   for (uint32_t k = 0; k < DAW_BANDS_N; k++) {
     v[k] = rack->params[DAW_RACK_SPLIT(k)];
   }
   v[DAW_BANDS_N] = (float)parts;
+  v[DAW_BANDS_N + 1] = rack->split == DAW_RACK_BANDS_12 ? 1.0f : 0.0f;
   const DAW_DEVICE d = {
       .id = BANDS_ID(rack->id), .type = &daw_bands_type, .params = v};
   return instantiate(b, &d);
@@ -582,7 +583,7 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
   if (!instrument) {
     in = buf_take(b);
     daw_plan_emit(b, (OP){.kind = OP_COPY, .dst = in, .src = buf});
-    if (d->split == DAW_RACK_BANDS && parts > 1) {
+    if (daw_rack_banded(d->split) && parts > 1) {
       bands = bands_of(b, d, parts);
     }
   }

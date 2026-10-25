@@ -562,6 +562,7 @@ size_t daw_rack_parts(const DAW_DEVICE *rack) {
   }
   switch (rack->split) {
   case DAW_RACK_BANDS:
+  case DAW_RACK_BANDS_12:
     return n < DAW_RACK_BANDS_MAX ? n : DAW_RACK_BANDS_MAX;
   case DAW_RACK_MID_SIDE:
   case DAW_RACK_LEFT_RIGHT:

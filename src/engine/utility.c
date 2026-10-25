@@ -46,6 +46,7 @@ static const DAW_PARAM_INFO UT_INFO[UT_PARAMS] = {
     {14, "level", "%", 0, 100, 100, LIN, NULL, A, G_OUTPUT, NULL},
     {15, "stereoize", "", 0, 2, UT_STZ_OFF, LIST, STEREOIZE, A, G_WIDTH, "stz"},
     {16, "stz time", "ms", 1, 20, 6, LIN, NULL, A, G_WIDTH, "stz ms"},
+    {17, "pan", "%", -100, 100, 0, LIN, NULL, A, G_OUTPUT, NULL},
 };
 
 /* Ozone Imager 2's Stereoize II, measured (ctui-wm's notes/vst-replace.md
@@ -69,6 +70,7 @@ typedef struct {
    * output's two */
   UDSP_SMOOTH a[4], dc, bass, oct, gm, gs, gl, gr;
   UDSP_SMOOTH lv;     /* the level: a modulator's tick's glide */
+  UDSP_SMOOTH pl, pr; /* the pan's two: a modulator's tick's glide too */
   UDSP_SMOOTH sd, sv; /* stereoize's delay's and diffuser's shares */
   float stz_ms;       /* the time the taps were drawn for */
   UDSP_VELVET vd, vv; /* the delay (one tap), the diffuser */
@@ -94,6 +96,17 @@ static float ut_oct(float hz) { return udsp_log2f(hz * 0.001f); }
 static void ut_tune(UT *u) {
   const float hz = 1000.0f * (float)udsp_exp2(u->oct.value);
   udsp_xover_set(&u->xo, 2, &hz, u->rate);
+}
+
+/* the pan's gains at x (-1..1): LFOTool's law, measured (ctui-wm's
+ * notes/vst-replace.md step 2) -- a parabola through the equal-power law's
+ * 0, 1 and sqrt 2 at the far end, the centre and the near one: unity at
+ * the centre exactly, +3 dB the side panned to */
+static void ut_pan(float x, float *gl, float *gr) {
+  const float a = 0.70710678f, b = 0.29289322f; /* 1 / sqrt 2, 1 - it */
+  x = x < -1.0f ? -1.0f : (x > 1.0f ? 1.0f : x);
+  *gl = 1.0f - a * x - b * x * x;
+  *gr = 1.0f + a * x - b * x * x;
 }
 
 /* to x unless it's on its way there already (a glide restarted for
@@ -175,6 +188,10 @@ static void ut_targets(UT *u) {
   ut_glide(&u->gl, g * bl, u->live);
   ut_glide(&u->gr, g * br, u->live);
   ut_glide(&u->lv, u->v[UT_LEVEL] * 0.01f, u->live);
+  float ql, qr;
+  ut_pan(u->v[UT_PAN] * 0.01f, &ql, &qr);
+  ut_glide(&u->pl, ql, u->live);
+  ut_glide(&u->pr, qr, u->live);
   /* the mid's line cleared where stereoize comes on from off */
   const int was = ut_on(&u->sd) || ut_on(&u->sv);
   const int mode = (int)u->v[UT_STEREOIZE];
@@ -202,6 +219,8 @@ static void ut_init(void *st, const DAW_SETUP *s, const void *data) {
     udsp_smooth_init(all[k], 0.0f, f);
   }
   udsp_smooth_init(&u->lv, 0.0f, DAW_MOD_CR);
+  udsp_smooth_init(&u->pl, 0.0f, DAW_MOD_CR);
+  udsp_smooth_init(&u->pr, 0.0f, DAW_MOD_CR);
   for (uint32_t i = 0; i < UT_PARAMS; i++) {
     u->v[i] = UT_INFO[i].def;
   }
@@ -232,6 +251,7 @@ static int ut_settled(const UT *u) {
          udsp_smooth_settled(&u->oct) && udsp_smooth_settled(&u->gm) &&
          udsp_smooth_settled(&u->gs) && udsp_smooth_settled(&u->gl) &&
          udsp_smooth_settled(&u->gr) && udsp_smooth_settled(&u->lv) &&
+         udsp_smooth_settled(&u->pl) && udsp_smooth_settled(&u->pr) &&
          udsp_smooth_settled(&u->sd) && udsp_smooth_settled(&u->sv);
 }
 
@@ -242,7 +262,8 @@ static int ut_identity(const UT *u) {
          u->a[2].value == 0.0f && u->a[3].value == 1.0f &&
          u->dc.value == 0.0f && u->bass.value == 0.0f && u->gm.value == 1.0f &&
          u->gs.value == 1.0f && u->gl.value == 1.0f && u->gr.value == 1.0f &&
-         u->lv.value == 1.0f && u->sd.value == 0.0f && u->sv.value == 0.0f;
+         u->lv.value == 1.0f && u->pl.value == 1.0f && u->pr.value == 1.0f &&
+         u->sd.value == 0.0f && u->sv.value == 0.0f;
 }
 
 /* the width's stage with stereoize: the mid through the delay and the
@@ -270,8 +291,10 @@ static void ut_stereoize(UT *u, float *io, uint32_t k) {
     const float w = e * (udsp_smooth_next(&u->sd) * u->wd[i] +
                          udsp_smooth_next(&u->sv) * u->wv[i]);
     const float lv = udsp_smooth_next(&u->lv);
-    io[2 * i] = (p * l + q * r + w) * udsp_smooth_next(&u->gl) * lv;
-    io[2 * i + 1] = (q * l + p * r - w) * udsp_smooth_next(&u->gr) * lv;
+    io[2 * i] = (p * l + q * r + w) * udsp_smooth_next(&u->gl) * lv *
+                udsp_smooth_next(&u->pl);
+    io[2 * i + 1] = (q * l + p * r - w) * udsp_smooth_next(&u->gr) * lv *
+                    udsp_smooth_next(&u->pr);
   }
 }
 
@@ -321,8 +344,10 @@ static void ut_run(UT *u, float *io, uint32_t k) {
     const float p = (gm + gs) * 0.5f, q = (gm - gs) * 0.5f;
     /* the level after the gain: at 1 the same bits as without it */
     const float lv = udsp_smooth_next(&u->lv);
-    io[2 * i] = (p * l + q * r) * udsp_smooth_next(&u->gl) * lv;
-    io[2 * i + 1] = (q * l + p * r) * udsp_smooth_next(&u->gr) * lv;
+    io[2 * i] = (p * l + q * r) * udsp_smooth_next(&u->gl) * lv *
+                udsp_smooth_next(&u->pl);
+    io[2 * i + 1] = (q * l + p * r) * udsp_smooth_next(&u->gr) * lv *
+                    udsp_smooth_next(&u->pr);
   }
 }
 

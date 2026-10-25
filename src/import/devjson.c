@@ -156,8 +156,8 @@ void daw_devjson_chain(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_CHAIN *c,
 }
 
 /* an effect rack's split (d10d), by model.h's DAW_RACK_SPLIT_MODE */
-static const char *const SPLITS[] = {"whole", "bands", "mid_side",
-                                     "left_right"};
+static const char *const SPLITS[] = {"whole", "bands", "mid_side", "left_right",
+                                     "bands_12"};
 
 /* a mapping's or a route's target inside rack d: head ("{\"macro\": 1, "),
  * its path ([] the rack itself) and its parameter by id, the object left

@@ -4,6 +4,56 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 74 (2026-10-25) [ctui-wm 281]: step 2, the triage's first fixes
+
+ctui-wm's `notes/vst-replace.md` "Step 2". The corpus imported again,
+every `daw.missing` counted with whether it's heard (no bypassed device
+or muted chain above it); the user's order: the empty wrappers, Imager
+1, LFOTool's leftovers.
+
+- **Empty wrappers** (581 placeholders, FL 20 mostly): FL's "Fruity
+  Wrapper" with records 1 and 2 only -- a slot whose plugin never
+  loaded. Left out, reported (`flp_devices.c`).
+- **Ozone Imager 1** (1502; the VST3 wrapping the VST2 "ZOIM"): Imager
+  2's JSON under its own magic (`52 c1 32 00`), the Stereo Imager's
+  members flat in "ElementChain". Its one stereoizer measured (Ozone 8's
+  Imager under wine, the module Imager 1 came from) against Imager 2's
+  I: the same samples once its 384-frame latency is lined up. Made
+  ours by flp_imager.c (`daw_flp_imager`'s v1); none automated in the
+  corpus (its parameters' order not known).
+- **LFOTool's split and pan**, measured through the plugin: the split
+  20 * 1000^v Hz, Linkwitz-Riley's second order (12 dB an octave, the
+  high side inverted, summing flat), the volume moving the low band (the
+  high inverted); the pan the position amount * depth * (2 v - 1) at a
+  law of 1 + x / sqrt 2 - (1 - 1 / sqrt 2) x^2 on the side panned to
+  (the equal-power law's three points as a parabola; residuals 2e-5).
+  Built: c-µdsp's `udsp_xover_set_lr2` (one section at Q 1/2 each way;
+  the existing crossover the same bits); a rack split mode
+  `DAW_RACK_BANDS_12` ("bands_12" saved; the split menu's "Bands at 12
+  dB"; daw.bands' hidden "12 dB"); the Utility's pan (id 17, gliding a
+  modulator's tick; exactly 1 at the centre, so the same bits at 0).
+  The import: a split -> our rack split at 12 dB, the Utility in the
+  ducked band's chain; the pan alone -> the LFO on the Utility's pan
+  from -A at depth A. The filter stays a placeholder (13 of 581 heard).
+- **Against the plugin**: the split's impulse responses to 4e-4
+  (polarity too); the pan, all 130 instances (120 states), 0.09 % rms
+  once a free LFO's phase is lined up (the plugin resumes one from a
+  phase it saves, offset 18584; FL's runs on while stopped, so where it
+  stands at play is arbitrary); the splits' ducks 0.71 % rms (403).
+- **The corpus after** (ASan clean, exits as before 1181 / 3 / 661):
+  LFOTool placeholders 1174 -> 641 (heard 450 -> 20), Imager 1 and empty
+  wrappers none.
+- **Checked**: c-µdsp's xover_test (LR2's levels, 2-5 bands flat, any
+  call length), `make check` + `SAN=1 test` there; here fx_test (the
+  pan's law), split_test (12 dB bands, saved), flp_test (an empty
+  wrapper, Imager 1, the split and pan modes), an imager1.flp seed and
+  lfotool.flp remade; `make check` (on fresh build dirs: objects built
+  against the vendored xover.h before the struct grew overflowed under
+  ASan -- ctui-wm's session 219 gotcha); fuzz flp 3 min, every corpus
+  replayed; screens: bands shows the Utility's pan column, split the
+  menu's new item (rackmod's one style row flaky, the same twice
+  after).
+
 ## Session 73 (2026-10-25) [ctui-wm 280]: v6b, iZotope's Ozone Imager 2
 
 ctui-wm's `notes/vst-replace.md` "v6b".

@@ -55,6 +55,7 @@ enum {
   FX_OTT_BAKED, /* its depth in the ratios: no lane follows it */
   FX_LFOTOOL,
   FX_IMAGER,
+  FX_IMAGER_1,
 };
 
 static int32_t s32(const uint8_t *p, size_t n, size_t k) {
@@ -582,8 +583,11 @@ int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
     top = daw_flp_lfotool(b, ch, p, n, port);
     kind = FX_LFOTOOL;
   } else if (!strcmp(id, "2IOZ")) {
-    top = daw_flp_imager(b, ch, p, n);
+    top = daw_flp_imager(b, ch, p, n, 0);
     kind = FX_IMAGER;
+  } else if (!strcmp(id, "MIOZ")) { /* Imager 1: its parameters unknown */
+    top = daw_flp_imager(b, ch, p, n, 1);
+    kind = FX_IMAGER_1;
   }
   if (top) {
     daw_flp_native(b, top, kind);

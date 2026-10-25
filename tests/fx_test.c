@@ -1480,6 +1480,16 @@ static void test_utility(void) {
   DAW_TEST_ASSERT(ut_off(0, 0.5f * g6, 0) < 1e-6 &&
                       ut_off(1, 0, 0.5f * g6) < 1e-6,
                   "level 50 %%: half, linear, after the gain");
+  /* the pan: LFOTool's law, measured -- +50 % its 0.5736 / 1.2801, full
+   * right 0 / 1.4130 (within 0.003 of the plugin's) */
+  ut_noise((const float[]){UT_PAN, 50, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0.5736f, 0) < 3e-3 && ut_off(1, 0, 1.2801f) < 3e-3,
+                  "pan +50 %%: LFOTool's 0.574 / 1.280");
+  ut_noise((const float[]){UT_PAN, 100, UT_LEVEL, 50, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0, 0) < 1e-7 &&
+                      ut_off(1, 0, 0.5f * 1.41421f) < 3e-3,
+                  "pan right at level 50 %%: the left gone, the right +3 dB "
+                  "halved");
   /* bass mono: a sine on the left alone -- below the frequency both
    * sides carry half of it, above it stays on the left */
   double lo[2] = {0, 0}, hi[2] = {0, 0};

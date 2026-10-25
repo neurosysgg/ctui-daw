@@ -241,13 +241,21 @@ typedef struct {
  * chain 0 the mid in both channels, chain 1 the side, decoded back as
  * they come out (mid + side left, mid - side right); left / right: chain
  * 0 the left in both channels, chain 1 the right, each giving back its
- * own channel. The chains past those get nothing. */
+ * own channel; bands at 12 dB: the bands' split at 12 dB an octave
+ * (Linkwitz-Riley's second order: LFOTool's split, ctui-wm's
+ * notes/vst-replace.md step 2), appended. The chains past those get
+ * nothing. */
 typedef enum {
   DAW_RACK_WHOLE,
   DAW_RACK_BANDS,
   DAW_RACK_MID_SIDE,
   DAW_RACK_LEFT_RIGHT,
+  DAW_RACK_BANDS_12,
 } DAW_RACK_SPLIT_MODE;
+/* a split into bands, either slope */
+static inline int daw_rack_banded(int split) {
+  return split == DAW_RACK_BANDS || split == DAW_RACK_BANDS_12;
+}
 #define DAW_RACK_BANDS_MAX 5
 /* an effect rack's parameter index of split point k (0 .. MAX - 2) */
 #define DAW_RACK_SPLIT(k) (DAW_RACK_MACRO(DAW_MACROS) + (uint32_t)(k))

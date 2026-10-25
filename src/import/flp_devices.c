@@ -146,6 +146,12 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
   }
   RECORDS w;
   records(state, len, &w);
+  if (!w.rec[51] && !w.rec[52] && !w.rec[53] && !w.rec[54]) {
+    /* an empty wrapper (records 1 and 2 only: a slot whose plugin never
+     * loaded, FL 20 mostly): nothing in it to play or keep */
+    daw_flp_report(b->doc, "%s: an empty plugin wrapper: left out", display);
+    return;
+  }
   char name[256], vendor[256];
   rec_text(&w, 54, name, sizeof name);
   rec_text(&w, 56, vendor, sizeof vendor);

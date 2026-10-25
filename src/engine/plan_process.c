@@ -407,7 +407,8 @@ static void split(DAW_PLAN *pl, const SCRATCH *sc, const OP *op, float *dst,
                   const DAW_TRANSPORT *transport) {
   const size_t n = (size_t)frames * 2;
   switch (op->split) {
-  case DAW_RACK_BANDS: {
+  case DAW_RACK_BANDS:
+  case DAW_RACK_BANDS_12: {
     INST *in = &pl->inst[op->inst];
     if (op->part == 0) { /* daw.bands reads io, leaving it */
       run(pl, sc, in, (float *)src, frames, transport, 0);

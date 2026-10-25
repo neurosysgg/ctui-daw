@@ -250,10 +250,14 @@ or offline, and a command line:
   volume graph's gain over a cycle, LFOTool's curves and Smooth baked
   in, fitted into 32 points; synced or in Hz; retriggered once (Env) or
   on (Trig) by the notes of the FL MIDI Out channel on its MIDI port;
-  one with its filter, pan, crossover split, MIDI gate / velocity /
-  rate modes, swing, PWM or a graph's warp a placeholder, reported.
-  iZotope's Ozone Imager 2 (the VST2, or the VST3 wrapping it; its
-  zlib'd JSON state) as a Utility: its band's width 100 + w %, its
+  its crossover split as the rack split into two bands at 12 dB at its
+  frequency, the Utility in the band it ducks; its pan alone as the
+  LFO on the Utility's pan; one with its filter, pan with the volume,
+  MIDI gate / velocity / rate modes, swing, PWM or a graph's warp a
+  placeholder, reported. iZotope's Ozone Imager 2 and Imager 1 (the
+  VST2, or the VST3 wrapping it; their zlib'd JSON states, Imager 1's
+  its own layout, its one stereoizer Imager 2's I) as a Utility: its
+  band's width 100 + w %, its
   stereoize I our delay, II our diffuser, at its time; one with a switch
   off Ozone's defaults (mono, a bypass, more bands, a gain) a
   placeholder, reported.
@@ -321,8 +325,9 @@ or offline, and a command line:
   Effect Rack's menu (Split) gives its chains each a part of what comes
   in -- Bands (a chain a band, up to five, Linkwitz-Riley crossovers
   summing flat; the split points knobs, automatable, a macro's), Mid /
-  Side (each part in both channels, decoded on the way out) or Left /
-  Right; the chains past the parts get nothing. A rack's menu adds and
+  Side (each part in both channels, decoded on the way out), Left /
+  Right, or Bands at 12 dB (the same at Linkwitz-Riley's second order:
+  LFOTool's split); the chains past the parts get nothing. A rack's menu adds and
   deletes chains.
 - **Dry / wet and gain** (Kilohearts' containers; ctui-wm's
   notes/vst-replace.md v4b): an Audio Effect Rack's Mix group -- its
@@ -381,7 +386,9 @@ or offline, and a command line:
   only, so a rack's LFO moves it as drawn: LFOTool's ducks, v6a;
   stereoize, Ozone Imager 2's, v6b: the mid added to the side through a
   delay or a velvet-noise diffuser -- c-µdsp's -- over 1-20 ms, as much
-  as the width is past 100 %). Every other knob glides 20 ms (the
+  as the width is past 100 %; a pan, -100..100 %, LFOTool's law --
+  unity at the centre, +3 dB the side panned to --, gliding a
+  modulator's tick like the level). Every other knob glides 20 ms (the
   stereoize time steps, its taps drawn anew); the same bits at any
   block size and on every build.
 - **The Convolver** (`src/engine/convolver.c`; d12; Ableton's Hybrid

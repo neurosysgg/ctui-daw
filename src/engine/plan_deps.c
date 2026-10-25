@@ -86,7 +86,7 @@ static void uses_of(const DAW_PLAN *pl, const DEPS *d, const OP *op, USES *u) {
   }
   case OP_SPLIT:
     reads(d, u, src);
-    if (op->split == DAW_RACK_BANDS) {
+    if (daw_rack_banded(op->split)) {
       reads(d, u, d->inst0 + op->inst);
       if (op->part == 0) {
         writes(d, u, d->inst0 + op->inst);

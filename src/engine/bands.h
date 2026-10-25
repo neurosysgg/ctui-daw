@@ -9,8 +9,9 @@
  * picker, no panel. c-µdsp's Linkwitz-Riley crossover (xover.h) into
  * buffers of its own, a chain then copying out its band. Its parameters:
  * the rack's split points (DAW_RACK_SPLIT(k)'s, gliding as an effect's
- * knobs do, held ascending), then how many bands (the rack's parts). Its
- * process() reads io, leaving it as it is. */
+ * knobs do, held ascending), then how many bands (the rack's parts),
+ * then the slope (12 dB for DAW_RACK_BANDS_12). Its process() reads io,
+ * leaving it as it is. */
 
 #define DAW_BANDS_N (DAW_RACK_BANDS_MAX - 1) /* the parameter: the bands */
 

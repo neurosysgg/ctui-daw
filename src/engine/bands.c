@@ -20,11 +20,13 @@ static const DAW_PARAM_INFO INFO[] = {
     SPLIT(4, 12000.0f),
     {20, "bands", "", 1.0f, DAW_RACK_BANDS_MAX, 1.0f, DAW_SCALE_INT, NULL,
      DAW_PARAM_HIDDEN, 0, NULL},
+    {21, "12 dB", "", 0.0f, 1.0f, 0.0f, DAW_SCALE_TOGGLE, NULL,
+     DAW_PARAM_HIDDEN, 0, NULL},
 };
 
 typedef struct {
   uint32_t rate, pos, at;
-  int live, bands;
+  int live, bands, lr2;
   const float *io; /* the block's start: where a render's piece is */
   UDSP_XOVER x;
   UDSP_SMOOTH split[DAW_BANDS_N]; /* octaves over 1 kHz: an even glide */
@@ -42,17 +44,23 @@ static void bands_xover(BANDS *b) {
     hz[k] = 1000.0f * udsp_exp2f(b->split[k].value);
     hz[k] = k && hz[k] < hz[k - 1] ? hz[k - 1] : hz[k]; /* crossed: held */
   }
-  udsp_xover_set(&b->x, b->bands, hz, b->rate);
+  if (b->lr2) {
+    udsp_xover_set_lr2(&b->x, b->bands, hz, b->rate);
+  } else {
+    udsp_xover_set(&b->x, b->bands, hz, b->rate);
+  }
 }
 
 static void bands_set(void *st, uint32_t i, float v) {
   BANDS *b = st;
   if (i == DAW_BANDS_N) {
     b->bands = (int)v;
+  } else if (i == DAW_BANDS_N + 1) {
+    b->lr2 = v >= 0.5f;
   } else if (i < DAW_BANDS_N) {
     daw_fx_glide(&b->split[i], udsp_log2f(v * 0.001f), b->live);
   }
-  if (!b->live || i == DAW_BANDS_N) {
+  if (!b->live || i >= DAW_BANDS_N) {
     bands_xover(b);
   }
 }

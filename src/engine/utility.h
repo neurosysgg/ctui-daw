@@ -25,7 +25,9 @@
  *   the balance (the mixer's law: the centre unity both sides), mute; a
  *   level (0..100 %, linear: appended for LFOTool's ducks, ctui-wm's
  *   notes/vst-replace.md v6), gliding only a modulator's tick
- *   (DAW_MOD_CR) so a rack's LFO moves it as drawn.
+ *   (DAW_MOD_CR) so a rack's LFO moves it as drawn; a pan (-100..100 %:
+ *   appended for LFOTool's autopans, its law measured -- unity at the
+ *   centre, +3 dB the side panned to), gliding the same way.
  *
  * Everything else glides (fx.h's 20 ms) -- the switches too, as crossfades,
  * so a mute or a phase flip automated doesn't click. The channels, phase
@@ -50,6 +52,7 @@ enum {
   UT_LEVEL,
   UT_STEREOIZE,
   UT_STZ_TIME,
+  UT_PAN,
   UT_PARAMS
 };
 

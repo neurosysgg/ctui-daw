@@ -1,8 +1,12 @@
 #include "updown.h"
 
+#include <string.h>
+
 #include "fx/dyn.h"
 
 #include "fx.h"
+
+_Static_assert(UD_POWER == UDSP_UDCOMP_POWER, "the detectors' numbers");
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
 
@@ -16,7 +20,20 @@
 
 enum { G_DYN, G_OUT };
 static const char *const GROUPS[] = {"Dynamics", "Out"};
-static const char *const DETECTORS[] = {"peak", "rms"};
+static const char *const DETECTORS[] = {"peak", "rms", "power"};
+
+/* the power detector: Kilohearts' Dynamics', measured (ctui-wm's
+ * notes/vst-replace.md) -- its window, fitted to its renders (drums at
+ * the corpus' setups and level steps); its level 0.16 dB over the mean
+ * square's; held at -68.2 dB (a boost from below stays what it is there);
+ * no cap on a boost of its own */
+#define UD_POWER_MS 3.5f
+#define UD_POWER_CAL 0.16f
+#define UD_POWER_FLOOR (-68.2f)
+#define UD_POWER_UP_MAX 120.0f
+
+/* the longest lookahead: 10 ms at 192 kHz */
+#define UD_AHEAD_MAX 1920
 
 static const DAW_PARAM_INFO INFO[UD_PARAMS] = {
     {1, "in gain", "dB", -24, 24, 0, LIN, NULL, A, G_DYN, "in"},
@@ -24,14 +41,15 @@ static const DAW_PARAM_INFO INFO[UD_PARAMS] = {
     {3, "low ratio", "", 0.01f, DAW_UPDOWN_RATIO_MAX, 1, LOG, NULL, A, G_DYN,
      "ratio"},
     {4, "high threshold", "dB", -80, 0, -20, LIN, NULL, A, G_DYN, "high"},
-    {5, "high ratio", "", 1, DAW_UPDOWN_RATIO_MAX, 1, LOG, NULL, A, G_DYN,
+    {5, "high ratio", "", 0.5f, DAW_UPDOWN_RATIO_MAX, 1, LOG, NULL, A, G_DYN,
      "ratio"},
-    {6, "knee", "dB", 0, 24, 2.5f, LIN, NULL, A, G_DYN, NULL},
+    {6, "knee", "dB", 0, 25, 2.5f, LIN, NULL, A, G_DYN, NULL},
     {7, "attack", "ms", 0.1f, 1000, 1, LOG, NULL, A, G_DYN, NULL},
     {8, "release", "ms", 0.1f, 3000, 1, LOG, NULL, A, G_DYN, NULL},
-    {9, "detector", "", 0, 1, 1, LIST, DETECTORS, A, G_DYN, "detect"},
+    {9, "detector", "", 0, 2, 1, LIST, DETECTORS, A, G_DYN, "detect"},
     {10, "out gain", "dB", -24, 24, 0, LIN, NULL, A, G_OUT, "out"},
     {11, "mix", "%", 0, 100, 100, LIN, NULL, A, G_OUT, NULL},
+    {12, "lookahead", "ms", 0, 10, 0, LIN, NULL, 0, G_DYN, "ahead"},
 };
 
 typedef struct {
@@ -41,6 +59,8 @@ typedef struct {
   UDSP_UDCOMP c;
   UDSP_SMOOTH in, out, mix; /* gains, a fraction */
   float key[2 * DAW_MAX_BLOCK], in_g[DAW_MAX_BLOCK], gain[DAW_MAX_BLOCK];
+  uint32_t ahead, w; /* the lookahead (frames), its ring's write position */
+  float ring[2 * UD_AHEAD_MAX];
 } UD;
 
 static size_t ud_size(const DAW_SETUP *s) {
@@ -55,10 +75,39 @@ static float slope(float r) {
 
 static void ud_tune(UD *u) {
   const float *p = u->p;
-  udsp_udcomp_set_slopes(&u->c, p[UD_HIGH], slope(p[UD_HIGH_RATIO]), p[UD_LOW],
-                         slope(p[UD_LOW_RATIO]), p[UD_KNEE], UD_UP_MAX,
-                         UD_FLOOR, p[UD_ATTACK], p[UD_RELEASE],
-                         p[UD_DETECTOR] >= 0.5f, u->rate);
+  const int det = (int)(p[UD_DETECTOR] + 0.5f), power = det == UD_POWER;
+  /* power: Kilohearts' level, UD_POWER_CAL hotter than ours (the
+   * thresholds that much lower), held at its floor, no cap on a boost */
+  const float cal = power ? UD_POWER_CAL : 0.0f;
+  udsp_udcomp_set_slopes(&u->c, p[UD_HIGH] - cal, slope(p[UD_HIGH_RATIO]),
+                         p[UD_LOW] - cal, slope(p[UD_LOW_RATIO]), p[UD_KNEE],
+                         power ? UD_POWER_UP_MAX : UD_UP_MAX,
+                         power ? UD_POWER_FLOOR - cal : UD_FLOOR, p[UD_ATTACK],
+                         p[UD_RELEASE], det, u->rate);
+  if (power) {
+    udsp_udcomp_set_window(&u->c, UD_POWER_MS, u->rate);
+  }
+  float n = p[UD_LOOKAHEAD] * (float)u->rate / 1000.0f + 0.5f;
+  n = n > UD_AHEAD_MAX ? UD_AHEAD_MAX : n < 0.0f ? 0.0f : n;
+  if ((uint32_t)n != u->ahead) {
+    /* a latency change: the delayed audio starts over */
+    u->ahead = (uint32_t)n;
+    u->w = 0;
+    memset(u->ring, 0, sizeof(u->ring));
+  }
+}
+
+/* io the lookahead late, in place */
+static void ud_delay(UD *u, float *io, uint32_t frames) {
+  for (uint32_t i = 0; u->ahead && i < frames; i++) {
+    const uint32_t r = (u->w + UD_AHEAD_MAX - u->ahead) % UD_AHEAD_MAX;
+    const float l = io[2 * i], rr = io[2 * i + 1];
+    io[2 * i] = u->ring[2 * r];
+    io[2 * i + 1] = u->ring[2 * r + 1];
+    u->ring[2 * u->w] = l;
+    u->ring[2 * u->w + 1] = rr;
+    u->w = (u->w + 1) % UD_AHEAD_MAX;
+  }
 }
 
 static void ud_set(void *st, uint32_t i, float v) {
@@ -87,7 +136,7 @@ static void ud_init(void *st, const DAW_SETUP *s, const void *data) {
 }
 
 /* the detector hears the input at its gain; the dry is the input as it
- * came */
+ * came (both the lookahead late) */
 static void ud_render(void *st, float *io, uint32_t frames) {
   UD *u = st;
   for (uint32_t i = 0; i < frames; i++) {
@@ -97,6 +146,7 @@ static void ud_render(void *st, float *io, uint32_t frames) {
     u->key[2 * i + 1] = io[2 * i + 1] * g;
   }
   udsp_udcomp_gain(&u->c, u->key, u->gain, frames);
+  ud_delay(u, io, frames);
   for (uint32_t i = 0; i < frames; i++) {
     const float m = udsp_smooth_next(&u->mix);
     const float g = u->in_g[i] * u->gain[i] * udsp_smooth_next(&u->out);
@@ -105,6 +155,8 @@ static void ud_render(void *st, float *io, uint32_t frames) {
     io[2 * i + 1] *= y;
   }
 }
+
+static uint32_t ud_latency(const void *st) { return ((const UD *)st)->ahead; }
 
 static const DAW_SPLIT SPLIT = {ud_set, NULL, ud_render};
 
@@ -123,6 +175,7 @@ const DAW_DEVICE_TYPE daw_updown_type = {
     .init = ud_init,
     .set_param = ud_set,
     .process = ud_process,
+    .latency = ud_latency,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
 };

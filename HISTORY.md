@@ -4,6 +4,36 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 74, after: Kilohearts' Dynamics, measured
+
+ctui-wm's `notes/vst-replace.md` "Kilohearts' Dynamics, measured".
+
+- **Its knobs** (vst3host's texts and states): thresholds -50..0 dB,
+  knee 0..25, in / out +-24; the ratios stored as slopes -- below 30^(1 -
+  2n) (1:30 .. 30:1), above 2 * 60^-n (1:2 .. 30:1, 1:1 at 0.17);
+  attack and release multipliers 0.2 .. 5 (20 .. 500 %, 1 the default),
+  not times.
+- **Its sound**: a 139-frame lookahead (2.9 ms); the level the channels'
+  mean square, 0.16 dB over ours, smoothed in dB (attack rising, release
+  falling: an expansion's cut comes as the level falls), the curve's gain
+  as it comes; the level held at -68.2 dB (a boost from below holds), no
+  cap on a boost. Static curves within 0.04 dB after.
+- **Built**: c-µdsp's power detector (383af6c, bumped); daw.dynamics'
+  detector "power" (its window 3.5 ms, the calibration, the floor, no
+  boost cap), a lookahead (id 12, 0-10 ms, its latency), the high ratio
+  down to 0.5 and the knee to 25 dB. The import: power, 2.9 ms ahead,
+  attack m - 0.3 ms, release through fitted points (2 ms at 0.2 -- tuned
+  on drums at the corpus' setups --, 6.8 / 31.6 / 100 ms at 1 / 2.24 /
+  5), the macro table's laws measured (thresholds, knee, ratios, times).
+- **Against the plugin** (the corpus' 17 setups, mix at 1, synthetic
+  drums, 1 ms windows): 0.38 dB rms on average, 5.19 before (the
+  expansions 7-12 dB -> 0.07-0.6, the compressors 1.7-3.3 -> 0.52).
+- **Checked**: dyn_test (power: channels, window, floor held, an
+  expansion's pace; side by side), fx_test (power, lookahead to the
+  bit), khs_test (the laws, a macro's travel); `make check` on fresh
+  build dirs, test-wine, fuzz khs, every corpus replayed, the FL corpus
+  under ASan, screens.
+
 ## Session 74, last: the Formant Filter, measured
 
 The user installed Kilohearts into the winhost prefix (45 VST3s). The

@@ -1351,6 +1351,47 @@ static void test_updown(void) {
   DAW_TEST_ASSERT(fabs(knee + 1.25) < 0.05, "the knee: %.2f dB", knee);
 }
 
+static double level_ch(const float *x, int c, uint32_t from, uint32_t to);
+
+/* the power detector and the lookahead (Kilohearts' Dynamics'): a sine
+ * on the left alone keys 3 dB under the same on both (the channels' mean
+ * square); a lookahead is the device's latency, the audio that late and
+ * otherwise untouched where nothing's over a threshold */
+static void test_updown_power(void) {
+  const DAW_DEVICE_TYPE *t = &daw_updown_type;
+  double got[2];
+  for (int one = 0; one < 2; one++) {
+    void *st = inst(t, (const float[]){UD_KNEE, 0, UD_DETECTOR, UD_POWER,
+                                       UD_HIGH, -20, UD_HIGH_RATIO, 4, -1});
+    sine(g_x, LEN, 600.0, from_db(-10));
+    for (uint32_t i = 0; one && i < LEN; i++) {
+      g_x[2 * i + 1] = 0.0f;
+    }
+    run(t, st, g_x, LEN, NULL, 0, 512);
+    drop(t, st);
+    got[one] = db(level_ch(g_x, 0, LEN / 2, LEN) / from_db(-10));
+  }
+  /* RMS -13 (Kilohearts' 0.16 dB hotter): 7.16 over at 4:1, -5.37; the
+   * left alone -16, 4.16 over, -3.12 */
+  DAW_TEST_ASSERT(fabs(got[0] + 5.37) < 0.05 && fabs(got[1] + 3.12) < 0.05,
+                  "power: both %.2f dB, the left alone %.2f", got[0], got[1]);
+  void *st = inst(t, (const float[]){UD_LOOKAHEAD, 2.8958f, -1});
+  noise(g_x, LEN, 3);
+  memcpy(g_y, g_x, sizeof g_x);
+  run(t, st, g_x, LEN, NULL, 0, 333);
+  const uint32_t lat = t->latency(st);
+  drop(t, st);
+  int late = lat == 139;
+  for (uint32_t i = 0; late && i + lat < LEN; i++) {
+    late = g_x[2 * (i + lat)] == g_y[2 * i] &&
+           g_x[2 * (i + lat) + 1] == g_y[2 * i + 1];
+  }
+  DAW_TEST_ASSERT(late,
+                  "a 2.9 ms lookahead: its latency %u frames, the "
+                  "audio that late to the bit",
+                  lat);
+}
+
 static void test_updown_blocks(void) {
   const DAW_DEVICE_TYPE *t = &daw_updown_type;
   const float set[] = {
@@ -1673,6 +1714,7 @@ int main(void) {
   test_multiband();
   test_bands_blocks();
   test_updown();
+  test_updown_power();
   test_updown_blocks();
   test_utility();
   test_utility_blocks();

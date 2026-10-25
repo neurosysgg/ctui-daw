@@ -12,7 +12,15 @@
  * mix. The ratios' tops are infinity (the level held at the threshold).
  * A boost stops at +30 dB and a level under -80 dB gets none from below;
  * an expansion's cut stops at -120 dB. The gains and the mix glide; the
- * rest moves at once, the detector's attack and release smoothing it. */
+ * rest moves at once, the detector's attack and release smoothing it.
+ *
+ * Appended (ctui-wm's notes/vst-replace.md "Kilohearts' Dynamics,
+ * measured"): a third detector, power -- c-µdsp's: the mean square of
+ * both channels through a one-pole, attack rising, release falling, the
+ * gain the curve's at once (Kilohearts' own) --, a lookahead (0-10 ms:
+ * the audio that late behind the detector, the device's latency), the
+ * high ratio down to 0.5 (1:2, an upward expansion) and the knee to 25
+ * dB, Kilohearts' ranges. */
 
 enum {
   UD_IN,
@@ -26,8 +34,12 @@ enum {
   UD_DETECTOR,
   UD_OUT,
   UD_MIX,
+  UD_LOOKAHEAD,
   UD_PARAMS
 };
+
+/* UD_DETECTOR's values (c-µdsp's: 2 its UDSP_UDCOMP_POWER) */
+enum { UD_PEAK, UD_RMS, UD_POWER };
 
 /* a ratio at its knob's top: infinity */
 #define DAW_UPDOWN_RATIO_MAX 100.0f

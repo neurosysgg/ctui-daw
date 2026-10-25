@@ -1023,8 +1023,10 @@ static void test_macros(void) {
 }
 
 /* a Dynamics: its slopes as our ratios (1 / s; under 1 below an
- * expansion; 0 infinity), the rest in its units, what's past ours held
- * and reported */
+ * expansion; 0 infinity), its times' multipliers as our ms (attack m -
+ * 0.3, release through the fitted points: measured), the power detector and
+ * its 2.9 ms lookahead, the rest in its units, what's past ours held and
+ * reported */
 static void test_dynamics(void) {
   DAW_CHAIN *ch;
   const char *made = "";
@@ -1041,7 +1043,11 @@ static void test_dynamics(void) {
           near(pv(d, "low ratio"), 10) &&
           near(pv(d, "high threshold"), -34.5) &&
           fabs(pv(d, "high ratio") - 30) < 1e-3 && near(pv(d, "knee"), 2.5) &&
-          near(pv(d, "attack"), 0.2) && near(pv(d, "release"), 3.11) &&
+          near(pv(d, "attack"), 0.1) &&
+          near(pv(d, "release"),
+               31.62 * pow(100 / 31.62,
+                           log(3.11 / 2.236068) / log(5 / 2.236068))) &&
+          pv(d, "detector") == UD_POWER && near(pv(d, "lookahead"), 2.8958) &&
           near(pv(d, "mix"), 50) && !strcmp(made, "our Dynamics"),
       "a Dynamics ours: 10:1 upward below, 30:1 above (%g, %g)",
       d ? (double)pv(d, "low ratio") : -1.0,
@@ -1057,10 +1063,11 @@ static void test_dynamics(void) {
       "slope 20 below: 1:20; 0 above: infinity; +30 dB in held, reported");
 }
 
-/* a Dynamics' knobs under a container's macros: an inverted one at 1 on
- * its high ratio (Comp: 1:1 at 0, its own 28.7:1 at 1), a unipolar one
- * at 0 on its attack (its 0.2 ms to the knob's top), one at 0.5 on its
- * low ratio (1:1 to infinity: half way along ours, 10:1) */
+/* a Dynamics' knobs under a container's macros (its knobs' laws
+ * measured): an inverted one at 1 on its high ratio (Comp: 1.03:1 at 0,
+ * its own 28.7:1 at 1), a unipolar one at 0 on its attack (its 20 % to
+ * the knob's top, 500 %: 0.1 .. 4.7 ms ours), one at 0.5 on its low
+ * ratio (1:1 a quarter of the knob on: 30^-0.5, 5.48:1) */
 static void test_dynamics_macros(void) {
   DAW_CHAIN *ch;
   const char *made = "";
@@ -1100,17 +1107,17 @@ static void test_dynamics_macros(void) {
   const DAW_MACRO_MAP *m =
       hr >= 0 ? daw_macro_of(proj, dy->id, (uint32_t)hr, &rack) : NULL;
   DAW_TEST_ASSERT(is(dy, "daw.dynamics") && m && rack == d &&
-                      fabs(m->min - 1.00168) < 1e-3 &&
+                      fabs(m->min - 1.03049) < 1e-3 &&
                       fabs(m->max - 1 / 0.034856144) < 1e-2 &&
                       fabs(pv(dy, "high ratio") - 1 / 0.034856144) < 1e-2,
                   "Comp on the high ratio: %g .. %g, at 1 %g", m ? m->min : -1,
                   m ? m->max : -1, dy ? (double)pv(dy, "high ratio") : -1.0);
   const int at = dy ? daw_param_index(dy->type, "attack") : -1;
   m = at >= 0 ? daw_macro_of(proj, dy->id, (uint32_t)at, &rack) : NULL;
-  DAW_TEST_ASSERT(m && near(m->min, 0.2) && near(m->max, 1000) &&
-                      near(pv(dy, "attack"), 0.2),
-                  "the attack: 0.2 .. 1000 ms, at 0 its 0.2");
-  DAW_TEST_ASSERT(fabs(pv(dy, "low ratio") - 10) < 1e-2,
+  DAW_TEST_ASSERT(m && near(m->min, 0.1) && near(m->max, 4.7) &&
+                      near(pv(dy, "attack"), 0.1),
+                  "the attack: 0.1 .. 4.7 ms, at 0 its 0.1");
+  DAW_TEST_ASSERT(fabs(pv(dy, "low ratio") - sqrt(30.0)) < 1e-2,
                   "the low ratio half way to infinity: %g",
                   dy ? (double)pv(dy, "low ratio") : -1.0);
 }

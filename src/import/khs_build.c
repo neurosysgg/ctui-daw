@@ -312,7 +312,7 @@ static DAW_DEVICE *gain(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
 static double high_ratio(double s) {
   return s <= 1.0 / DAW_UPDOWN_RATIO_MAX
              ? DAW_UPDOWN_RATIO_MAX
-             : clamp(1 / s, 1, DAW_UPDOWN_RATIO_MAX);
+             : clamp(1 / s, 0.5, DAW_UPDOWN_RATIO_MAX);
 }
 
 static double low_ratio(double s) {
@@ -331,9 +331,29 @@ static void held(DAW_KHS_BUILD *b, DAW_DEVICE *d, const char *name, double v,
   set(d, name, clamp(v, lo, hi));
 }
 
-/* attack and release taken as ms (a guess: Kilohearts' other times are
- * seconds, but Dynamics' sit at 0.2 .. 3, its defaults 1 -- the FL VM to
- * settle); RMS (Kilohearts has no detector to choose) */
+/* Kilohearts' Dynamics, measured through tools/winhost (ctui-wm's
+ * notes/vst-replace.md "Kilohearts' Dynamics, measured"): its attack and
+ * release are multipliers (0.2 .. 5, 1 its default: 20 .. 500 %) of its
+ * own times -- fitted on our power detector (the channels' mean square
+ * over 3.5 ms, the level smoothed in dB) and a 2.9 ms lookahead (its 139
+ * frames at 48 kHz): the attack m - 0.3 ms; the release through fitted
+ * points, log-log between them (ours curves where its level falls in a
+ * line, so no one power): 6.8, 31.6, 100 ms at 1, 2.24, 5 from level
+ * steps, 2 ms at 0.2 from drums through the corpus' setups (which sit
+ * there; a step can't tell its fast end behind the lookahead) */
+#define KHS_LOOKAHEAD_MS 2.8958
+static double att_ms(double m) { return clamp(m - 0.3, 0.1, 1000); }
+static double rel_ms(double m) {
+  static const double M[] = {0.2, 1, 2.236068, 5};
+  static const double MS[] = {2, 6.81, 31.62, 100};
+  int i = 0;
+  while (i < 2 && m > M[i + 1]) {
+    i++;
+  }
+  const double f = log(clamp(m, 0.2, 5) / M[i]) / log(M[i + 1] / M[i]);
+  return clamp(MS[i] * pow(MS[i + 1] / MS[i], f), 0.1, 3000);
+}
+
 static DAW_DEVICE *dynamics(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
                             const CTUI_JSON *m) {
   DAW_DEVICE *d = add(b, ch, "daw.dynamics");
@@ -348,9 +368,11 @@ static DAW_DEVICE *dynamics(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
        " dB");
   set(d, "low ratio", low_ratio(daw_khs_num(m, "low_ratio", 1)));
   set(d, "high ratio", high_ratio(daw_khs_num(m, "high_ratio", 1)));
-  held(b, d, "knee", daw_khs_num(m, "knee", 0), 0, 24, " dB");
-  held(b, d, "attack", daw_khs_num(m, "attack", 1), 0.1, 1000, " ms");
-  held(b, d, "release", daw_khs_num(m, "release", 1), 0.1, 3000, " ms");
+  held(b, d, "knee", daw_khs_num(m, "knee", 0), 0, 25, " dB");
+  set(d, "attack", att_ms(daw_khs_num(m, "attack", 1)));
+  set(d, "release", rel_ms(daw_khs_num(m, "release", 1)));
+  set(d, "detector", UD_POWER);
+  set(d, "lookahead", KHS_LOOKAHEAD_MS);
   set(d, "mix", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
   b->made = "our Dynamics";
   return d;
@@ -964,14 +986,14 @@ static DAW_DEVICE *device_in(DAW_DEVICE *d, const char *id) {
   return NULL;
 }
 
-/* how Kilohearts' knob for a parameter travels (guessed past mix and the
- * macros: the FL VM to settle) and what ours takes of it -- LIN: lo..hi
- * in its unit; DB: a gain, in dB; LOG: lo..hi evenly in octaves; HI_RATIO
- * a slope (1 - n)^2, 1:1 at 0 and infinity at 1 (the corpus' "Comp"
- * macros sweep 1:1 .. 30:1 over 0.81 of it, as this says); LO_RATIO the
- * same either side of the middle: up to infinity over it, an
- * expansion's 1 / (2n)^2 under it */
-enum { LIN, DB, LOG, HI_RATIO, LO_RATIO };
+/* how Kilohearts' knob for a parameter travels and what ours takes of it
+ * -- LIN: lo..hi in its unit; DB: a gain, in dB; LOG: lo..hi evenly in
+ * octaves; HI_RATIO a slope 2 * 60^-n (1:2 .. 30:1, 1:1 at 0.17) and
+ * LO_RATIO 30^(1 - 2n) (1:30 .. 30:1), Dynamics' (measured, its own
+ * texts); ATTACK / RELEASE its 0.2 .. 5 multipliers in octaves as our ms
+ * (att_ms, rel_ms). Dynamics' are measured; the others' ranges past mix
+ * are guesses still */
+enum { LIN, DB, LOG, HI_RATIO, LO_RATIO, ATTACK, RELEASE };
 typedef struct {
   const char *type, *param; /* Kilohearts' module and parameter */
   const char *dev, *ours;   /* our device and its parameter */
@@ -985,15 +1007,15 @@ static const KNOB KNOBS[] = {
     {"convolver", "mix", "daw.convolver", "dry/wet", LIN, 0, 1, 100},
     {"dynamics", "in_gain", "daw.dynamics", "in gain", LIN, -24, 24, 1},
     {"dynamics", "out_gain", "daw.dynamics", "out gain", LIN, -24, 24, 1},
-    {"dynamics", "low_threshold", "daw.dynamics", "low threshold", LIN, -60, 0,
+    {"dynamics", "low_threshold", "daw.dynamics", "low threshold", LIN, -50, 0,
      1},
-    {"dynamics", "high_threshold", "daw.dynamics", "high threshold", LIN, -60,
+    {"dynamics", "high_threshold", "daw.dynamics", "high threshold", LIN, -50,
      0, 1},
     {"dynamics", "low_ratio", "daw.dynamics", "low ratio", LO_RATIO, 0, 1, 1},
     {"dynamics", "high_ratio", "daw.dynamics", "high ratio", HI_RATIO, 0, 1, 1},
-    {"dynamics", "knee", "daw.dynamics", "knee", LIN, 0, 24, 1},
-    {"dynamics", "attack", "daw.dynamics", "attack", LOG, 0.1, 1000, 1},
-    {"dynamics", "release", "daw.dynamics", "release", LOG, 0.1, 1000, 1},
+    {"dynamics", "knee", "daw.dynamics", "knee", LIN, 0, 25, 1},
+    {"dynamics", "attack", "daw.dynamics", "attack", ATTACK, 0.2, 5, 1},
+    {"dynamics", "release", "daw.dynamics", "release", RELEASE, 0.2, 5, 1},
     {"dynamics", "mix", "daw.dynamics", "mix", LIN, 0, 1, 100},
     {"filter", "cutoff", "daw.eq8", "band1 freq", LOG, 20, 20000, 1},
     {"filter", "gain", "daw.eq8", "band1 gain", LIN, -18, 18, 1},
@@ -1032,11 +1054,13 @@ static double knob_pos(const KNOB *k, double v) {
   case DB:
     return (db(v) - k->lo) / (k->hi - k->lo);
   case LOG:
+  case ATTACK:
+  case RELEASE:
     return log(clamp(v, k->lo, k->hi) / k->lo) / log(k->hi / k->lo);
   case HI_RATIO:
-    return 1 - sqrt(clamp(v, 0, 1));
+    return log(2 / clamp(v, 1.0 / 30, 2)) / log(60.0);
   case LO_RATIO:
-    return v <= 1 ? 1 - 0.5 * sqrt(v > 0 ? v : 0) : 0.5 / sqrt(v);
+    return 0.5 * (1 - log(clamp(v, 1.0 / 30, 30)) / log(30.0));
   default:
     return (v - k->lo) / (k->hi - k->lo);
   }
@@ -1047,12 +1071,14 @@ static double knob_ours(const KNOB *k, double n) {
   switch (k->scale) {
   case LOG:
     return k->lo * pow(k->hi / k->lo, n) * k->times;
+  case ATTACK:
+    return att_ms(k->lo * pow(k->hi / k->lo, n));
+  case RELEASE:
+    return rel_ms(k->lo * pow(k->hi / k->lo, n));
   case HI_RATIO:
-    return high_ratio((1 - n) * (1 - n));
+    return high_ratio(2 * pow(60.0, -n));
   case LO_RATIO:
-    return low_ratio(n >= 0.5 ? (2 - 2 * n) * (2 - 2 * n)
-                     : n > 0  ? 1 / (4 * n * n)
-                              : 1e9);
+    return low_ratio(pow(30.0, 1 - 2 * n));
   default: /* LIN, DB */
     return (k->lo + n * (k->hi - k->lo)) * k->times;
   }

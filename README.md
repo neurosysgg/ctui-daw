@@ -228,7 +228,8 @@ or offline, and a command line:
   gains; the saturator; the convolver on the impulse from the user's
   Kilohearts folder -- Impulses/User/Kilohearts, by its factory path --
   or the sample its state carries), Gain a Utility, Dynamics our
-  Dynamics (its slopes as ratios); v4d's: Filter EQ Eight (a slope n
+  Dynamics (its slopes as ratios, its times' multipliers as ms by the
+  measured laws, the power detector and its 2.9 ms lookahead); v4d's: Filter EQ Eight (a slope n
   as n 12 dB bands), Formant Filter EQ Eight exactly (its two formants a
   band each: a bell of Q's gain, or a 12 dB cut where Lows / Highs are
   off; measured under wine), Delay our delay (ducked, panned), Chorus and
@@ -372,8 +373,9 @@ or offline, and a command line:
   another; amount, time, an OTT factory preset) and Dynamics
   (`updown.c`, v4c, Kilohearts': one band pulled down above its high
   threshold, up -- or expanded down, a ratio under 1 -- below its low
-  one, a soft knee round both; in / out gain, attack, release, peak or
-  RMS, mix), Reverser (`reverser.c`, v4d4: each slice -- synced or ms --
+  one, a soft knee round both; in / out gain, attack, release, peak,
+  RMS or power -- Kilohearts' own detector, measured: the channels' mean
+  square, its level smoothed, held at -68 dB --, a lookahead, mix), Reverser (`reverser.c`, v4d4: each slice -- synced or ms --
   the one before it backwards, crossfaded), Shifter (`shifter.c`,
   v4d5: every partial moved by Hz through an IIR Hilbert pair; ring,
   wide), Transient Shaper (`transient.c`, v4d6: onsets and tails raised

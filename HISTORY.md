@@ -4,6 +4,14 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 76 (2026-10-25) [ctui-wm 283]: iZotope under the wine host
+
+- `tools/winhost/run.sh`: `WINHOST_DISPLAY=:N` lends the host an X
+  display (a headless sway's Xwayland) -- iZotope's plugins open a window
+  as they load and die without one. With their installer's registry keys
+  in the prefix (ctui-wm's notes/vst-replace.md, session 283), Ozone 11
+  and Ozone 11 Imager load and process.
+
 ## Session 75 (2026-10-25) [ctui-wm 282]: Kilohearts' Transient Shaper
 
 ctui-wm's `notes/vst-replace.md` "The Transient Shaper, measured and

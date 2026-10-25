@@ -4,6 +4,33 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 74, last: the Formant Filter, measured
+
+The user installed Kilohearts into the winhost prefix (45 VST3s). The
+first plugin through vst3host: kHs Formant Filter (`vocal_filter`).
+
+- **Measured**: X / Y the formants, linear 200-900 Hz and 500-2500 Hz;
+  Q linear 2-16 (the state's own units); impulse responses at six
+  settings. It's two stages in series, bilinear at their frequencies:
+  Lows off a resonant 12 dB high pass at Q, on a bell -- RBJ's, a gain
+  of Q (linear) at a bandwidth Q: (s^2 + s / sqrt Q + 1) / (s^2 + s /
+  (Q sqrt Q) + 1); Highs the same with a 12 dB low pass. Within 0.03 dB
+  of the model at every setting.
+- **Built**: no device of its own -- c-µdsp's EQ bands are those exact
+  sections: `khs_build.c`'s formant() makes EQ Eight's bands 1-2 (a bell
+  of 20 log10 Q dB at q Q, or a 12 dB cut at q Q); a Q past 7.94 (18 dB,
+  EQ Eight's) held, reported (the corpus' highest 5.6); its two
+  frequencies in the macro table.
+- **Against the plugin**: all 306 corpus states (312 instances) within
+  0.008 dB, 20 Hz-20 kHz (the plugin's response with each state, our
+  EQ Eight's curve). The corpus: every Formant Filter ours.
+- **vst3host**: a class id turned between a .vstpreset's text and
+  Windows' COM layout (the first three fields little-endian) -- presets
+  wouldn't load before; `classes` prints the text order (check.sh too).
+- **Checked**: khs_test (the template, Lows / Highs off, Q 16 held);
+  `make check`, `make test-wine`; fuzz khs 3 min and flp 2, every corpus
+  replayed; the FL corpus under ASan.
+
 ## Session 74, later: a VST3 host under wine
 
 The missing tool for Kilohearts' and iZotope's VST3-only plugins

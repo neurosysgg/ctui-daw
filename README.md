@@ -229,7 +229,9 @@ or offline, and a command line:
   Kilohearts folder -- Impulses/User/Kilohearts, by its factory path --
   or the sample its state carries), Gain a Utility, Dynamics our
   Dynamics (its slopes as ratios); v4d's: Filter EQ Eight (a slope n
-  as n 12 dB bands), Delay our delay (ducked, panned), Chorus and
+  as n 12 dB bands), Formant Filter EQ Eight exactly (its two formants a
+  band each: a bell of Q's gain, or a 12 dB cut where Lows / Highs are
+  off; measured under wine), Delay our delay (ducked, panned), Chorus and
   Ensemble the chorus, Reverb the reverb, Stereo a Utility, 3-Band EQ
   EQ Three, Phaser and Flanger the Phaser-Flanger, Reverser, Frequency
   Shifter, Transient Shaper and Pitch Shifter ours (the last four the

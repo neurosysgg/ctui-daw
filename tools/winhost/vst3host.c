@@ -102,12 +102,25 @@ static struct Steinberg_IPluginFactory *factory_of(HMODULE h) {
   return f;
 }
 
+/* a class id between Steinberg's text order (a .vstpreset's, FUID's
+ * string) and Windows' memory layout (COM's GUID: its first three fields
+ * little-endian): the same swap both ways */
+static void com_order(Steinberg_TUID id) {
+  static const int SWAP[][2] = {{0, 3}, {1, 2}, {4, 5}, {6, 7}};
+  for (size_t i = 0; i < sizeof SWAP / sizeof *SWAP; i++) {
+    const char t = id[SWAP[i][0]];
+    id[SWAP[i][0]] = id[SWAP[i][1]];
+    id[SWAP[i][1]] = t;
+  }
+}
+
 static void classes(struct Steinberg_IPluginFactory *f) {
   const int n = f->lpVtbl->countClasses(f);
   for (int i = 0; i < n; i++) {
     struct Steinberg_PClassInfo c;
     if (f->lpVtbl->getClassInfo(f, i, &c) == Steinberg_kResultOk) {
       char hex[33];
+      com_order(c.cid); /* printed as a .vstpreset names it */
       daw_vst3_tuid_hex(c.cid, hex);
       printf("%s\t%.32s\t%.64s\n", hex, c.category, c.name);
     }
@@ -119,7 +132,11 @@ static void classes(struct Steinberg_IPluginFactory *f) {
 static int pick(struct Steinberg_IPluginFactory *f, const char *hex,
                 Steinberg_TUID cid) {
   if (hex) {
-    return daw_vst3_tuid_parse(hex, cid);
+    if (!daw_vst3_tuid_parse(hex, cid)) {
+      return 0;
+    }
+    com_order(cid);
+    return 1;
   }
   const char *want = getenv("VST3HOST_CLASS");
   const int n = f->lpVtbl->countClasses(f);

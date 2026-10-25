@@ -433,6 +433,41 @@ static DAW_DEVICE *filter(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   return d;
 }
 
+/* Kilohearts' Formant Filter as EQ Eight, exactly (measured under wine,
+ * ctui-wm's notes/vst-replace.md "The Formant Filter"): two stages in
+ * series at its two frequencies, each at its Q -- Lows on a bell at the
+ * first of Q's gain (20 log10 Q dB: RBJ's, c-µdsp's bell), off a 12 dB
+ * low cut resonating at Q; Highs the same at the second with a 12 dB high
+ * cut. No mix (none in its model) */
+static DAW_DEVICE *formant(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                           const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.eq8");
+  if (!d) {
+    return NULL;
+  }
+  const double q = clamp(daw_khs_num(m, "q", 4), 0.1, 18);
+  const double db = 20 * log10(q);
+  if (db > 18) {
+    report(b,
+           "a Formant Filter's Q of %.1f: its peaks held to EQ Eight's "
+           "18 dB",
+           q);
+  }
+  const int lows = daw_khs_bool(m, "lows", 1),
+            highs = daw_khs_bool(m, "highs", 1);
+  for (int k = 0; k < EQ8_BANDS; k++) {
+    const int on = k < 2;
+    const int bell = k ? highs : lows;
+    band(d, k, on,
+         bell ? BELL
+         : k  ? HCUT12
+              : CUT12,
+         daw_khs_num(m, k ? "cutoff_2" : "cutoff_1", k ? 1500 : 550), db, q);
+  }
+  b->made = "our EQ Eight";
+  return d;
+}
+
 /* a Kilohearts time's division: numerator over denominator_N (a 't' a
  * triplet's, a 'd' a dotted one's), in beats; 0 unreadable */
 static double beats_of(const CTUI_JSON *m) {
@@ -962,6 +997,8 @@ static const KNOB KNOBS[] = {
     {"dynamics", "mix", "daw.dynamics", "mix", LIN, 0, 1, 100},
     {"filter", "cutoff", "daw.eq8", "band1 freq", LOG, 20, 20000, 1},
     {"filter", "gain", "daw.eq8", "band1 gain", LIN, -18, 18, 1},
+    {"vocal_filter", "cutoff_1", "daw.eq8", "band1 freq", LIN, 200, 900, 1},
+    {"vocal_filter", "cutoff_2", "daw.eq8", "band2 freq", LIN, 500, 2500, 1},
     {"delay", "delay_time", "daw.delay", "time left", LOG, 0.001, 2, 1000},
     {"delay", "feedback", "daw.delay", "feedback", LIN, 0, 1, 100},
     {"delay", "duck", "daw.delay", "duck", LIN, 0, 1, 100},
@@ -1478,6 +1515,7 @@ static const MAKER MAKERS[] = {
     {"gain", gain},
     {"dynamics", dynamics},
     {"filter", filter},
+    {"vocal_filter", formant},
     {"delay", delay},
     {"chorus", chorus},
     {"unison", ensemble},

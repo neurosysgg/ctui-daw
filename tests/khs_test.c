@@ -1159,6 +1159,43 @@ static void test_filter(void) {
                   "a type we lack: nothing made, reported");
 }
 
+/* the Formant Filter (vocal_filter) as EQ Eight, measured exact: its
+ * frequencies two bands at Q -- Lows / Highs on bells of 20 log10 Q dB,
+ * off 12 dB cuts; a Q past EQ Eight's 18 dB held, reported */
+static void test_formant(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(M("\"$type\": \"vocal_filter\", \"cutoff_1\": "
+                            "\"508.1425\", \"cutoff_2\": \"615.352\", "
+                            "\"q\": \"4.3733873\", \"lows\": \"true\", "
+                            "\"highs\": \"true\""),
+                          &ch, &made);
+  const double db = 20 * log10(4.3733873);
+  DAW_TEST_ASSERT(
+      is(d, "daw.eq8") && pv(d, "band1 on") == 1 && pv(d, "band1 shape") == 3 &&
+          pv(d, "band2 on") == 1 && pv(d, "band2 shape") == 3 &&
+          pv(d, "band3 on") == 0 && near(pv(d, "band1 freq"), 508.1425) &&
+          near(pv(d, "band2 freq"), 615.352) && near(pv(d, "band1 gain"), db) &&
+          near(pv(d, "band2 gain"), db) && near(pv(d, "band1 q"), 4.3733873) &&
+          near(pv(d, "band2 q"), 4.3733873) && !strcmp(made, "our EQ Eight") &&
+          !lines[0],
+      "the corpus' template: two bells at its formants, %.2f dB at q", db);
+  d = made_of(M("\"$type\": \"vocal_filter\", \"cutoff_1\": \"300\", "
+                "\"cutoff_2\": \"2000\", \"q\": \"2\", \"lows\": "
+                "\"false\", \"highs\": \"false\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.eq8") && pv(d, "band1 shape") == 1 &&
+                      pv(d, "band2 shape") == 6 && near(pv(d, "band1 q"), 2) &&
+                      near(pv(d, "band2 freq"), 2000),
+                  "Lows and Highs off: a 12 dB low cut and high cut at q");
+  d = made_of(M("\"$type\": \"vocal_filter\", \"q\": \"16\""), &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.eq8") && near(pv(d, "band1 gain"), 18) &&
+                      near(pv(d, "band1 freq"), 550) &&
+                      strstr(lines, "a Formant Filter's Q of 16.0: its peaks"),
+                  "Q 16: its 24 dB held to 18, reported; the defaults' "
+                  "550 Hz");
+}
+
 static void test_delay(void) {
   DAW_CHAIN *ch;
   const char *made = "";
@@ -1679,6 +1716,7 @@ int main(void) {
     test_dynamics();
     test_dynamics_macros();
     test_filter();
+    test_formant();
     test_delay();
     test_chorus_reverb();
     test_stereo();

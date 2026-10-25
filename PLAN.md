@@ -148,8 +148,9 @@ Imager 1 made ours as Imager 2, LFOTool's split (a rack split into bands
 at 12 dB, c-µdsp's LR2) and pan (the Utility's new pan) ours -- its
 placeholders 1174 -> 641, those heard 450 -> 20. Then a VST3 host under
 wine (tools/winhost/, `make winhost` / `test-wine`) for the VST3-only
-plugins. Next: Kilohearts installed (the user's), then the Formant
-Filter measured and built (ctui-wm's notes/vst-replace.md "Next").
+plugins; the Formant Filter measured through it and made EQ Eight,
+exactly (all of the corpus'). Next: ctui-wm's notes/vst-replace.md
+"Next" (the Kilohearts guesses measured, LuxeVerb / Vocodex).
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

@@ -17,6 +17,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "core/deflate.h"
 #include "daw_test.h"
 #include "engine/automation.h"
 #include "engine/device.h"
@@ -1859,6 +1860,163 @@ static void test_ott(void) {
   free(f);
 }
 
+/* Ozone Imager 2's wrapper: the VST2 (its id "2IOZ"; FL's 21 bytes, then
+ * the chunk) or the VST3 wrapping it (Steinberg's class id, no record 51;
+ * its component's record 3); the chunk iZotope's -- its length, "de 8a 68
+ * 00", a version, the compressed and plain lengths, zlib, the program's
+ * name -- over JSON holding the band's width, the stereoizer and, when
+ * mono, ChannelOps' Mono on */
+static void imager_wrapper(BUF *w, int vst3, double width, int stz, int mode,
+                           double ms, int mono) {
+  char json[1024];
+  const int jn = snprintf(
+      json, sizeof json,
+      "{\"DSP State\": {\"Type\": \"Dictionary\", \"Value\": {\"DSP "
+      "Elements\": {\"Type\": \"Dictionary\", \"Value\": {\"ChannelOps\": "
+      "{\"Type\": \"Dictionary\", \"Value\": {\"Mono\": {\"Type\": \"Bool\", "
+      "\"Value\": %s}}}, \"Stereo Imager\": {\"Type\": \"Dictionary\", "
+      "\"Value\": {\"Band 1 Width Percent\": {\"Type\": \"Float\", \"Value\": "
+      "%g}, \"Enable Stereoizer\": {\"Type\": \"Bool\", \"Value\": %s}, "
+      "\"Num Bands\": {\"Type\": \"UInt\", \"Value\": 1}, \"Stereoizer "
+      "Delay\": {\"Type\": \"Float\", \"Value\": %g}, \"Stereoizer Mode\": "
+      "{\"Type\": \"UInt\", \"Value\": %d}}}}}}}, \"Major Version\": 1}",
+      mono ? "true" : "false", width, stz ? "true" : "false", ms, mode);
+  size_t zn = 0;
+  unsigned char *z =
+      ctui_deflate_compress((const unsigned char *)json, (size_t)jn, &zn);
+  BUF c = {0}; /* the chunk past its length */
+  put(&c, "\xde\x8a\x68\x00", 4);
+  put_u(&c, 2, 4);
+  put_u(&c, zn, 4);
+  put_u(&c, (uint64_t)jn, 4);
+  put(&c, z, zn);
+  free(z);
+  BUF st = {0};
+  if (vst3) {
+    static const unsigned char one[12] = {1};
+    rec(&st, 1, one, sizeof one);
+    rec(&st, 3, c.b, c.n);
+  } else {
+    put_u(&st, 0xfffffff7u, 4);
+    put_u(&st, 13, 1);
+    put_u(&st, 0xfffffffeu, 4);
+    put_u(&st, 4 + c.n + 11, 4);
+    put_u(&st, 0, 8);
+    put_u(&st, c.n - 4, 4);
+    put(&st, c.b, c.n);
+    put_u(&st, 7, 4);
+    put(&st, "Default", 7);
+  }
+  free(c.b);
+  put_u(w, 10, 4);
+  if (vst3) {
+    static const char cid[] = "ZTSVIOO2zone Ima"; /* 16, no NUL */
+    rec(w, 52, cid, 16);
+  } else {
+    rec(w, 51, "2IOZ", 4);
+  }
+  rec(w, 54, "Ozone Imager 2", 14);
+  rec(w, 56, "iZotope", 7);
+  rec(w, 53, st.b, st.n);
+  free(st.b);
+}
+
+/* bus FX's three slots an Ozone Imager 2 each: the VST2 as the corpus has
+ * it most (38.7 %, stereoize II at 6 ms; its width automated), the VST3
+ * at -100 % with stereoize I at 12.15 ms, a VST2 with its mono on */
+static unsigned char *imager_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "25.2.4.4960";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  for (int c = 0; c < 2; c++) {
+    ev(&e, 64, (uint32_t)c);
+    ev(&e, 21, 0);
+    ev_wide(&e, 203, c ? "Lead" : "Pad");
+    ev_wide(&e, 196, "C:\\pad.wav");
+    ev(&e, 104, 1);
+  }
+  static const APT ramp[] = {{0, 0, 0, 0}, {4, 1, 0, 0}};
+  const uint32_t ins1 = (uint32_t)(0x7000 + 64) << 16;
+  auto_clip(&e, 2, ramp, 2);
+  remote(&e, 2, ins1 | 0x8000 | 3); /* slot 0: its width */
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 2, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  for (int k = 0; k < 3; k++) {
+    BUF w = {0};
+    imager_wrapper(&w, k == 1, k == 1 ? -100 : 38.7, 1, k != 1,
+                   k == 1 ? 12.15 : 6, k == 2);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_data(&e, 213, w.b, w.n);
+    ev(&e, 98, (uint32_t)k);
+    free(w.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+/* Ozone Imager 2 (a VST2, or the VST3 wrapping it) made ours: a Utility,
+ * its width 100 + the band's, its stereoizer ours (I the delay, II the
+ * diffuser) at its time; the width's automation on ours; a state off
+ * Ozone's defaults (its mono) kept a placeholder, reported */
+static void test_imager(void) {
+  size_t n = 0;
+  unsigned char *f = imager_song(&n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p =
+      f ? daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err) : NULL;
+  const DAW_TRACK *fx = p ? track_named(p, "FX") : NULL;
+  DAW_DEVICE *a = fx && fx->chain.n_devices == 3 ? fx->chain.devices[0] : NULL,
+             *b = a ? fx->chain.devices[1] : NULL,
+             *c = a ? fx->chain.devices[2] : NULL;
+  DAW_TEST_ASSERT(a && !strcmp(a->type->id, "daw.utility") &&
+                      !strcmp(b->type->id, "daw.utility") &&
+                      strcmp(c->type->id, "daw.utility") != 0,
+                  "two Utilities (the VST2, the VST3), the mono one kept a "
+                  "placeholder");
+  if (!a) {
+    daw_project_free(p);
+    free(report);
+    free(f);
+    return;
+  }
+  DAW_TEST_ASSERT(near(pv(a, "width"), 138.7) &&
+                      pv(a, "stereoize") == UT_STZ_DIFFUSE &&
+                      near(pv(a, "stz time"), 6),
+                  "38.7 %%: our width 138.7 %%, stereoize II our diffuser "
+                  "at 6 ms");
+  DAW_TEST_ASSERT(pv(b, "width") == 0.0f &&
+                      pv(b, "stereoize") == UT_STZ_DELAY &&
+                      near(pv(b, "stz time"), 12.15),
+                  "the VST3 at -100 %%: our width 0, stereoize I our delay "
+                  "at 12.15 ms");
+  DAW_TEST_ASSERT(report &&
+                      strstr(report, "Ozone Imager 2: our Utility (its width, "
+                                     "stereoize II our diffuser)") &&
+                      strstr(report, "Ozone Imager 2: its ChannelOps's Mono: a "
+                                     "placeholder"),
+                  "reported: ours, the mono one's placeholder");
+  const int wi = param_named(a, "width");
+  const DAW_ENVELOPE *ew =
+      wi >= 0 ? daw_env_find(fx, DAW_AUTO_DEVICE, a->id, (uint32_t)wi) : NULL;
+  DAW_TEST_ASSERT(ew && fabs(daw_env_at(ew, 0)) < 1e-3,
+                  "its width's automation on ours (-100 %% our 0)");
+  daw_project_free(p);
+  free(report);
+  free(f);
+}
+
 /* an older file: text as bytes, the tempo in two events, 32-byte items */
 static void test_older(void) {
   BUF e = {0};
@@ -2073,10 +2231,10 @@ static void seeds(const char *to) {
   }
   size_t n;
   unsigned char *(*const extra[])(size_t *) = {auto_song, fx_song, mda_song,
-                                               lfotool_song};
+                                               lfotool_song, imager_song};
   static const char *const names[] = {"automation", "effects", "vst2",
-                                      "lfotool"};
-  for (int i = 0; i < 4; i++) {
+                                      "lfotool", "imager"};
+  for (int i = 0; i < 5; i++) {
     n = 0;
     unsigned char *f = extra[i](&n);
     char path[600];
@@ -2155,6 +2313,7 @@ int main(void) {
   test_mda();
   test_ott();
   test_lfotool();
+  test_imager();
   test_older();
   test_odd();
   test_import();

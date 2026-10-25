@@ -167,9 +167,16 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
     snprintf(id, sizeof id, "%.4s", (const char *)w.rec[51]);
   }
   if (vst3) {
-    /* a VST3 wrapping a VST2 (Steinberg's class id "XTSV" + its id):
-     * FL keeps the VST2's parameters */
-    if (!instrument && w.rec[52] && !memcmp(w.rec[52], "XTSV", 4) &&
+    /* a VST3 wrapping a VST2: Steinberg's class id "VST" + its id + its
+     * name, the GUID's fields little-endian ("XTSV" "fT" "TO" for OTT's
+     * "XfTT") -- its id as record 51 would hold it where FL keeps none.
+     * FL keeps the VST2's parameters (OTT) or the VST3's records
+     * (Ozone Imager 2): each reader knows its own */
+    if (!id[0] && !memcmp(w.rec[52] + 1, "TSV", 3)) {
+      snprintf(id, sizeof id, "%c%c%c%c", w.rec[52][7], w.rec[52][4],
+               w.rec[52][5], w.rec[52][0]);
+    }
+    if (!instrument && !memcmp(w.rec[52] + 1, "TSV", 3) &&
         daw_flp_vst2(b, ch, id, w.rec[53], w.len[53], port)) {
       return;
     }

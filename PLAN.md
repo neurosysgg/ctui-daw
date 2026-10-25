@@ -138,8 +138,12 @@ curves) and made our Multiband Dynamics -- given an up max and a floor
 (session 72): Xfer's LFOTool measured through the plugin and made an
 effect rack's drawn LFO on a Utility's new linear level, retriggered
 once (LFOTool's Env) by the MIDI Out channel's notes: 1741 of the
-corpus' ours (its filter / split / pan ones placeholders). Next: v6b
-Ozone Imager 2.
+corpus' ours (its filter / split / pan ones placeholders). v6b built
+(session 73): iZotope's Ozone Imager 2 measured under wine and made a
+Utility -- its width, and a stereoize of the Utility's own (the mid into
+the side through a delay or c-µdsp's velvet-noise diffuser, as much as
+the width is past 100 %). Next: step 2's triage (ctui-wm's
+notes/vst-replace.md "Next").
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

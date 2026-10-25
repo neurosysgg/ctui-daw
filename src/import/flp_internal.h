@@ -312,6 +312,10 @@ double daw_flp_start_bpm(const FLP_BUILD *b);
  * placeholder (reported); a retriggered one's port waits in b->ears */
 DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
                             size_t n, int port);
+/* iZotope's Ozone Imager 2 as ours (flp_imager.c): a Utility, NULL kept
+ * a placeholder (reported); p its VST2's record 53 or its VST3's */
+DAW_DEVICE *daw_flp_imager(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
+                           size_t n);
 /* after the tracks: each waiting LFOTool hears the MIDI Out channel on
  * its port */
 void daw_flp_ears(FLP_BUILD *b);

@@ -14,7 +14,13 @@
  *   mono outright; bass mono -- below a frequency the signal on both
  *   sides alike (c-µdsp's Linkwitz-Riley crossover: the low band's mid
  *   on both, the high band kept; the whole through its allpass, as any
- *   crossover's);
+ *   crossover's); stereoize (appended for Ozone Imager 2, ctui-wm's
+ *   notes/vst-replace.md v6b, its law measured): the mid added to the
+ *   side through a delay (its time) or a velvet-noise decorrelator
+ *   (c-µdsp's; its taps drawn over the time, Ozone's segments and
+ *   density), as much as the width is past 100 % -- none at 100 % or
+ *   under, in mid / side mode or mono; the time steps (the taps drawn
+ *   anew), the switch crossfades;
  * - the output: a gain (-70 dB is silence, Ableton's -inf; up to +35),
  *   the balance (the mixer's law: the centre unity both sides), mute; a
  *   level (0..100 %, linear: appended for LFOTool's ducks, ctui-wm's
@@ -42,8 +48,13 @@ enum {
   UT_BALANCE,
   UT_MUTE,
   UT_LEVEL,
+  UT_STEREOIZE,
+  UT_STZ_TIME,
   UT_PARAMS
 };
+
+/* UT_STEREOIZE's values */
+enum { UT_STZ_OFF, UT_STZ_DELAY, UT_STZ_DIFFUSE };
 
 /* UT_CHANNEL's values */
 enum { UT_LEFT, UT_STEREO, UT_RIGHT, UT_SWAP };

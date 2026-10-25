@@ -4,6 +4,52 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 73 (2026-10-25) [ctui-wm 280]: v6b, iZotope's Ozone Imager 2
+
+ctui-wm's `notes/vst-replace.md` "v6b".
+
+- **Read** (the corpus: 4276 instances, 269 distinct states; 4234 the
+  VST3 -- Steinberg's wrapper of the VST2, class id "ZTSV" "IOO2"
+  "zone Ima", no record 51 --, 42 the VST2 "2IOZ"): iZotope's chunk,
+  `de 8a 68 00`, a version, the compressed and plain lengths, zlib,
+  JSON (`{"Type", "Value"}` throughout); in FL's VST2 record past 21
+  bytes, in the VST3's records 3 (and 2) without its length. Only the
+  band's width, the stereoizer's switch, mode and delay ever differ;
+  one band in every state.
+- **Measured** under wine (the user's installed copy; the scratch host's
+  new "proc"): the width the side times 1 + w / 100, the mid kept, to
+  1e-8; stereoize w / 100 of the filtered mid into the side, w > 0 only
+  -- I one tap the Amt back (1 + 19 v ms), II a velvet-noise
+  decorrelator: 2 + 2 round((ms - 1) / 0.95) taps, four segments to
+  2.2 / 8.8 / 32 / 100 % of the time at 0.2125 / 0.1375 / 0.0875 / 0.05,
+  its places a draw of its own, fixed in ms at any rate.
+- **Built**: c-µdsp's `fx/velvet` (segments, a seed; read over a
+  UDSP_LINE a block at a time). The Utility's stereoize (id 15: off /
+  delay / diffuse) and stz time (id 16, 1-20 ms): the mid into the side
+  as much as the width is past 100 % (so the width's automation moves
+  both), none in mid / side or mono; the switch crossfades, the time
+  steps; the same bits as before when off or at 100 %; the diffuser's
+  seed the one of 5000 closest to Ozone's 6 ms draw (3039). The import
+  (`src/import/flp_imager.c`): a Utility at 100 + w %, stereoize I our
+  delay, II our diffuser, at its time; the width's and time's
+  automation ours; a state off Ozone's defaults a placeholder,
+  reported. flp_devices.c takes any "?TSV" class id as a wrapped VST2,
+  its id from the class id where record 51 is missing.
+- **Measured** after (the real import and Utility against the plugin's
+  renders of stereo noise, all 269 states): the width and stereoize I
+  to float rounding (1.5e-7 relative); II's mid exact, its added side
+  within 0.09 dB in energy, 2.7 dB rms apart in third-octave levels
+  (worst 5.0; the plugin's own ripple 5.3 dB, ours 4.9). The corpus
+  under ASan: all 2874 importable instances ours (II 1749, I 1103, the
+  width alone 22); exits as before (1181 / 3 / 661).
+- **Checked**: c-µdsp's velvet_test; fx_test (stereoize: the delay
+  exact, the diffuser's taps and energies Ozone's at 1 / 6 / 20 ms,
+  100 % the same bits, mid / side and mono none, any block size);
+  flp_test (the VST2, the VST3, a mono one kept, the width's lane); an
+  imager.flp seed; fuzz flp 3 min, every corpus replayed; `make check`
+  in both; the screens: bands shows the Utility's stz column (the rest
+  the load meter's noise).
+
 ## Session 72 (2026-10-25) [ctui-wm 279]: v6a, Xfer's LFOTool
 
 ctui-wm's `notes/vst-replace.md` "v6a".

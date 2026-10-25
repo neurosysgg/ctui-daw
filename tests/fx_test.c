@@ -1552,6 +1552,90 @@ static void test_utility_blocks(void) {
                   (unsigned long long)h[0]);
 }
 
+/* an impulse on both sides at frame 100 through a Utility set so, into
+ * g_x */
+static void ut_impulse(const float *set) {
+  memset(g_x, 0, sizeof g_x);
+  g_x[200] = g_x[201] = 1.0f;
+  void *st = inst(&daw_utility_type, set);
+  run(&daw_utility_type, st, g_x, LEN, NULL, 0, 512);
+  drop(&daw_utility_type, st);
+}
+
+/* the side (l - r) / 2 from the impulse on (a tap at 0 on it): its taps
+ * and energy */
+static int ut_side(double *energy) {
+  int taps = 0;
+  *energy = 0.0;
+  for (uint32_t i = 100; i < LEN; i++) {
+    const double s = (g_x[2 * i] - g_x[2 * i + 1]) * 0.5;
+    taps += s != 0.0;
+    *energy += s * s;
+  }
+  return taps;
+}
+
+/* stereoize, Ozone Imager 2's (notes/vst-replace.md v6b): the mid into
+ * the side as much as the width is past 100 % */
+static void test_utility_stereoize(void) {
+  ut_impulse((const float[]){UT_STEREOIZE, UT_STZ_DELAY, UT_WIDTH, 200, -1});
+  double e;
+  DAW_TEST_ASSERT(g_x[200] == 1.0f && g_x[201] == 1.0f &&
+                      g_x[2 * 388] == 1.0f && g_x[2 * 388 + 1] == -1.0f &&
+                      ut_side(&e) == 1,
+                  "delay, 6 ms, width 200 %%: the mid on the side 288 "
+                  "frames on, whole");
+  ut_impulse((const float[]){UT_STEREOIZE, UT_STZ_DELAY, UT_WIDTH, 150,
+                             UT_STZ_TIME, 1, -1});
+  DAW_TEST_ASSERT(g_x[2 * 148] == 0.5f && g_x[2 * 148 + 1] == -0.5f &&
+                      ut_side(&e) == 1,
+                  "delay, 1 ms, width 150 %%: half, 48 frames on");
+  static const float MS[3] = {1, 6, 20};
+  static const int TAPS[3] = {2, 12, 42};
+  static const double ENERGY[3] = {0.0528125, 0.22265, 0.7950};
+  for (int k = 0; k < 3; k++) {
+    ut_impulse((const float[]){UT_STEREOIZE, UT_STZ_DIFFUSE, UT_WIDTH, 200,
+                               UT_STZ_TIME, MS[k], -1});
+    const int taps = ut_side(&e);
+    DAW_TEST_ASSERT(taps == TAPS[k] && fabs(e - ENERGY[k]) < 1e-4,
+                    "diffuse, %g ms: %d taps (Ozone's %d), the energy %.4f "
+                    "(its %.4f)",
+                    (double)MS[k], taps, TAPS[k], e, ENERGY[k]);
+  }
+  ut_noise((const float[]){UT_STEREOIZE, UT_STZ_DIFFUSE, -1});
+  DAW_TEST_ASSERT(memcmp(g_x, g_y, sizeof g_x) == 0,
+                  "width 100 %%, stereoize on: the input to the bit");
+  ut_noise((const float[]){UT_STEREOIZE, UT_STZ_DELAY, UT_WIDTH_MODE, 1,
+                           UT_MID_SIDE, -50, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0.75f, 0.25f) < 1e-7 &&
+                      ut_off(1, 0.25f, 0.75f) < 1e-7,
+                  "mid / side mode: no stereoize");
+  ut_noise((const float[]){UT_STEREOIZE, UT_STZ_DIFFUSE, UT_WIDTH, 300, UT_MONO,
+                           1, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0.5f, 0.5f) < 1e-7 && ut_off(1, 0.5f, 0.5f) < 1e-7,
+                  "mono: no stereoize");
+  /* switched, its time stepped, the width moved: the same bits at any
+   * block size */
+  const CHANGE ch[6] = {{1000, UT_STEREOIZE, UT_STZ_DELAY},
+                        {1500, UT_WIDTH, 250},
+                        {5000, UT_STEREOIZE, UT_STZ_DIFFUSE},
+                        {8000, UT_STZ_TIME, 13},
+                        {11000, UT_WIDTH, 120},
+                        {14000, UT_STEREOIZE, UT_STZ_OFF}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    noise(g_x, LEN, 34);
+    void *st = inst(&daw_utility_type, NULL);
+    run(&daw_utility_type, st, g_x, LEN, ch, 6, blocks[k]);
+    drop(&daw_utility_type, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "stereoize switched and moved, blocks of 1024, 333 and 7: "
+                  "the same bits");
+}
+
 int main(void) {
   printf("fx_test\n");
   int before = atomic_load(&daw_rt_violations);
@@ -1582,6 +1666,7 @@ int main(void) {
   test_updown_blocks();
   test_utility();
   test_utility_blocks();
+  test_utility_stereoize();
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "the realtime side allocated and locked nothing");
   return daw_test_summary();

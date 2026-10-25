@@ -22,7 +22,8 @@
  * VST2s made ours the same way (ctui-wm's notes/vst-replace.md): mda
  * Overdrive -> our saturator on c-µdsp's root curve; Xfer's OTT -> our
  * Multiband Dynamics, its curves measured; Xfer's LFOTool -> a rack's
- * drawn LFO on a Utility's level (flp_lfotool.c). */
+ * drawn LFO on a Utility's level (flp_lfotool.c); iZotope's Ozone Imager
+ * 2 -> a Utility's width and stereoize (flp_imager.c). */
 
 #include "flp_internal.h"
 
@@ -53,6 +54,7 @@ enum {
   FX_OTT,
   FX_OTT_BAKED, /* its depth in the ratios: no lane follows it */
   FX_LFOTOOL,
+  FX_IMAGER,
 };
 
 static int32_t s32(const uint8_t *p, size_t n, size_t k) {
@@ -579,6 +581,9 @@ int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
   } else if (!strcmp(id, "OffX")) {
     top = daw_flp_lfotool(b, ch, p, n, port);
     kind = FX_LFOTOOL;
+  } else if (!strcmp(id, "2IOZ")) {
+    top = daw_flp_imager(b, ch, p, n);
+    kind = FX_IMAGER;
   }
   if (top) {
     daw_flp_native(b, top, kind);
@@ -674,6 +679,8 @@ static double cp_attack(double v) { return 400 * v; }
 static double cp_release(double v) { return 4000 * v; }
 static double lv_gain(double v) { return utility_db(320 * v / 256); }
 static double lv_pan(double v) { return 2 * v - 1; }
+static double im_width(double v) { return 200 * v; }
+static double im_stz_time(double v) { return 1 + 19 * v; }
 
 /* the top device's inner effect (a dry / wet rack's wet chain's) */
 static DAW_DEVICE *inner(DAW_DEVICE *top) {
@@ -760,6 +767,15 @@ int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
     } else if (index == OTT_OUT) {
       name = "output";
       plain = ott_out_db;
+    }
+    break;
+  case FX_IMAGER: /* 2 stereoize's time, 3 the width (-100..100 %) */
+    if (index == 2) {
+      name = "stz time";
+      plain = im_stz_time;
+    } else if (index == 3) {
+      name = "width";
+      plain = im_width;
     }
     break;
   case FX_COMPRESSOR: {

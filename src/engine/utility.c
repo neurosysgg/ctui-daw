@@ -5,6 +5,8 @@
 #include "fx/dyn.h"
 #include "fx/eq.h"
 #include "fx/gain.h"
+#include "fx/line.h"
+#include "fx/velvet.h"
 #include "fx/xover.h"
 #include "synth/pitch.h"
 
@@ -24,6 +26,7 @@ enum { G_INPUT, G_WIDTH, G_OUTPUT };
 static const char *const UT_GROUPS[] = {"Input", "Width", "Output"};
 static const char *const CHANNELS[] = {"left", "stereo", "right", "swap"};
 static const char *const WIDTH_MODES[] = {"width", "mid/side"};
+static const char *const STEREOIZE[] = {"off", "delay", "diffuse"};
 
 static const DAW_PARAM_INFO UT_INFO[UT_PARAMS] = {
     {1, "channel", "", 0, 3, UT_STEREO, LIST, CHANNELS, A, G_INPUT, "chan"},
@@ -41,7 +44,20 @@ static const DAW_PARAM_INFO UT_INFO[UT_PARAMS] = {
     {12, "balance", "", -1, 1, 0, LIN, NULL, A, G_OUTPUT, NULL},
     {13, "mute", "", 0, 1, 0, TOGGLE, NULL, A, G_OUTPUT, NULL},
     {14, "level", "%", 0, 100, 100, LIN, NULL, A, G_OUTPUT, NULL},
+    {15, "stereoize", "", 0, 2, UT_STZ_OFF, LIST, STEREOIZE, A, G_WIDTH, "stz"},
+    {16, "stz time", "ms", 1, 20, 6, LIN, NULL, A, G_WIDTH, "stz ms"},
 };
+
+/* Ozone Imager 2's Stereoize II, measured (ctui-wm's notes/vst-replace.md
+ * v6b): 2 + 2 round((ms - 1) / 0.95) taps over the time, a quarter (the
+ * odd ones rounded up) in each of four segments ending at these shares of
+ * it, at these gains -- the places our own draw: the seed whose draw at
+ * 6 ms (the corpus' commonest) comes closest to Ozone's in third-octave
+ * levels, of 5000 (2.7 dB rms, the median seed's 6.8) */
+#define STZ_MAX_MS 20
+#define STZ_SEED 3039u
+static const float STZ_EDGE[5] = {0.0f, 0.022f, 0.088f, 0.32f, 1.0f};
+static const float STZ_GAIN[4] = {0.2125f, 0.1375f, 0.0875f, 0.05f};
 
 typedef struct {
   uint32_t rate, pos;
@@ -52,16 +68,25 @@ typedef struct {
    * frequency (octaves over 1 kHz), the mid's and the side's gains, the
    * output's two */
   UDSP_SMOOTH a[4], dc, bass, oct, gm, gs, gl, gr;
-  UDSP_SMOOTH lv; /* the level: a modulator's tick's glide */
+  UDSP_SMOOTH lv;     /* the level: a modulator's tick's glide */
+  UDSP_SMOOTH sd, sv; /* stereoize's delay's and diffuser's shares */
+  float stz_ms;       /* the time the taps were drawn for */
+  UDSP_VELVET vd, vv; /* the delay (one tap), the diffuser */
+  UDSP_LINE line;     /* the mid, for both */
   UDSP_EQ_BAND dc_cut;
   UDSP_XOVER xo; /* the bass mono's split */
   float dry[2 * DAW_MAX_BLOCK];
   float low[2 * DAW_MAX_BLOCK]; /* the bass mono's low band */
+  float mid[DAW_MAX_BLOCK], wd[DAW_MAX_BLOCK], wv[DAW_MAX_BLOCK];
+  float mem[]; /* the line's */
 } UT;
 
+static uint32_t ut_line(uint32_t rate) {
+  return udsp_line_size(STZ_MAX_MS * rate / 1000 + DAW_MAX_BLOCK + 2);
+}
+
 static size_t ut_size(const DAW_SETUP *s) {
-  (void)s;
-  return sizeof(UT);
+  return sizeof(UT) + (size_t)ut_line(s->rate) * sizeof(float);
 }
 
 static float ut_oct(float hz) { return udsp_log2f(hz * 0.001f); }
@@ -85,6 +110,27 @@ static int ut_switch(UDSP_SMOOTH *s, float x, int live) {
   const int fresh = x > 0.0f && udsp_smooth_settled(s) && s->value == 0.0f;
   ut_glide(s, x, live);
   return fresh;
+}
+
+static int ut_on(const UDSP_SMOOTH *s) {
+  return !(udsp_smooth_settled(s) && s->value == 0.0f);
+}
+
+/* stereoize's taps for its time: the delay's one, the diffuser's drawn */
+static void ut_taps(UT *u) {
+  const float frames = u->stz_ms * (float)u->rate / 1000.0f;
+  u->vd.n = 1;
+  u->vd.at[0] = (uint32_t)(frames + 0.5f);
+  u->vd.g[0] = 1.0f;
+  const uint32_t n = 2 + 2 * (uint32_t)((u->stz_ms - 1.0f) / 0.95f + 0.5f);
+  UDSP_VELVET_SEG seg[4];
+  for (int k = 0; k < 4; k++) {
+    const uint32_t from = (uint32_t)(STZ_EDGE[k] * frames);
+    const uint32_t to = (uint32_t)(STZ_EDGE[k + 1] * frames);
+    seg[k] = (UDSP_VELVET_SEG){from, to > from ? to : from + 1,
+                               k % 2 ? n / 4 : (n + 3) / 4, STZ_GAIN[k]};
+  }
+  udsp_velvet_make(&u->vv, seg, 4, STZ_SEED);
 }
 
 /* every stage's targets from the parameters */
@@ -129,6 +175,19 @@ static void ut_targets(UT *u) {
   ut_glide(&u->gl, g * bl, u->live);
   ut_glide(&u->gr, g * br, u->live);
   ut_glide(&u->lv, u->v[UT_LEVEL] * 0.01f, u->live);
+  /* the mid's line cleared where stereoize comes on from off */
+  const int was = ut_on(&u->sd) || ut_on(&u->sv);
+  const int mode = (int)u->v[UT_STEREOIZE];
+  const int d = ut_switch(&u->sd, mode == UT_STZ_DELAY ? 1.0f : 0.0f, u->live);
+  const int v =
+      ut_switch(&u->sv, mode == UT_STZ_DIFFUSE ? 1.0f : 0.0f, u->live);
+  if ((d || v) && !was) {
+    udsp_line_clear(&u->line);
+  }
+  if (u->v[UT_STZ_TIME] != u->stz_ms) {
+    u->stz_ms = u->v[UT_STZ_TIME];
+    ut_taps(u);
+  }
 }
 
 static void ut_init(void *st, const DAW_SETUP *s, const void *data) {
@@ -136,9 +195,9 @@ static void ut_init(void *st, const DAW_SETUP *s, const void *data) {
   UT *u = st;
   const uint32_t f = daw_fx_smooth_frames(s->rate);
   u->rate = s->rate;
-  UDSP_SMOOTH *all[] = {&u->a[0], &u->a[1], &u->a[2], &u->a[3],
-                        &u->dc,   &u->bass, &u->oct,  &u->gm,
-                        &u->gs,   &u->gl,   &u->gr};
+  UDSP_SMOOTH *all[] = {&u->a[0], &u->a[1], &u->a[2], &u->a[3], &u->dc,
+                        &u->bass, &u->oct,  &u->gm,   &u->gs,   &u->gl,
+                        &u->gr,   &u->sd,   &u->sv};
   for (uint32_t k = 0; k < N(all); k++) {
     udsp_smooth_init(all[k], 0.0f, f);
   }
@@ -149,6 +208,7 @@ static void ut_init(void *st, const DAW_SETUP *s, const void *data) {
   udsp_eq_reset(&u->dc_cut);
   udsp_eq_set(&u->dc_cut, UDSP_EQ_LOW_CUT_12, 10.0f, 0.7071f, 0.0f, s->rate);
   udsp_xover_reset(&u->xo);
+  udsp_line_init(&u->line, u->mem, ut_line(s->rate));
   ut_targets(u);
   ut_tune(u);
 }
@@ -165,17 +225,14 @@ static void ut_set(void *st, uint32_t i, float x) {
   }
 }
 
-static int ut_on(const UDSP_SMOOTH *s) {
-  return !(udsp_smooth_settled(s) && s->value == 0.0f);
-}
-
 static int ut_settled(const UT *u) {
   return udsp_smooth_settled(&u->a[0]) && udsp_smooth_settled(&u->a[1]) &&
          udsp_smooth_settled(&u->a[2]) && udsp_smooth_settled(&u->a[3]) &&
          udsp_smooth_settled(&u->dc) && udsp_smooth_settled(&u->bass) &&
          udsp_smooth_settled(&u->oct) && udsp_smooth_settled(&u->gm) &&
          udsp_smooth_settled(&u->gs) && udsp_smooth_settled(&u->gl) &&
-         udsp_smooth_settled(&u->gr) && udsp_smooth_settled(&u->lv);
+         udsp_smooth_settled(&u->gr) && udsp_smooth_settled(&u->lv) &&
+         udsp_smooth_settled(&u->sd) && udsp_smooth_settled(&u->sv);
 }
 
 /* settled where nothing changes the signal: each stage's identity is
@@ -185,7 +242,37 @@ static int ut_identity(const UT *u) {
          u->a[2].value == 0.0f && u->a[3].value == 1.0f &&
          u->dc.value == 0.0f && u->bass.value == 0.0f && u->gm.value == 1.0f &&
          u->gs.value == 1.0f && u->gl.value == 1.0f && u->gr.value == 1.0f &&
-         u->lv.value == 1.0f;
+         u->lv.value == 1.0f && u->sd.value == 0.0f && u->sv.value == 0.0f;
+}
+
+/* the width's stage with stereoize: the mid through the delay and the
+ * diffuser, added to the side as much as the width is past 100 % */
+static void ut_stereoize(UT *u, float *io, uint32_t k) {
+  for (uint32_t i = 0; i < k; i++) {
+    u->mid[i] = (io[2 * i] + io[2 * i + 1]) * 0.5f;
+  }
+  udsp_line_write(&u->line, u->mid, k);
+  if (ut_on(&u->sd)) {
+    udsp_velvet_read(&u->vd, &u->line, u->wd, k);
+  } else {
+    memset(u->wd, 0, k * sizeof(float));
+  }
+  if (ut_on(&u->sv)) {
+    udsp_velvet_read(&u->vv, &u->line, u->wv, k);
+  } else {
+    memset(u->wv, 0, k * sizeof(float));
+  }
+  for (uint32_t i = 0; i < k; i++) {
+    const float l = io[2 * i], r = io[2 * i + 1];
+    const float gm = udsp_smooth_next(&u->gm), gs = udsp_smooth_next(&u->gs);
+    const float p = (gm + gs) * 0.5f, q = (gm - gs) * 0.5f;
+    const float e = gs > 1.0f ? gs - 1.0f : 0.0f;
+    const float w = e * (udsp_smooth_next(&u->sd) * u->wd[i] +
+                         udsp_smooth_next(&u->sv) * u->wv[i]);
+    const float lv = udsp_smooth_next(&u->lv);
+    io[2 * i] = (p * l + q * r + w) * udsp_smooth_next(&u->gl) * lv;
+    io[2 * i + 1] = (q * l + p * r - w) * udsp_smooth_next(&u->gr) * lv;
+  }
 }
 
 /* k frames, the stages in turn. The width as a matrix too -- left =
@@ -223,6 +310,10 @@ static void ut_run(UT *u, float *io, uint32_t k) {
       io[2 * i] = dl + b * (m + io[2 * i] - dl);
       io[2 * i + 1] = dr + b * (m + io[2 * i + 1] - dr);
     }
+  }
+  if (ut_on(&u->sd) || ut_on(&u->sv)) {
+    ut_stereoize(u, io, k);
+    return;
   }
   for (uint32_t i = 0; i < k; i++) {
     const float l = io[2 * i], r = io[2 * i + 1];

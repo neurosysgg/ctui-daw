@@ -252,6 +252,11 @@ or offline, and a command line:
   on (Trig) by the notes of the FL MIDI Out channel on its MIDI port;
   one with its filter, pan, crossover split, MIDI gate / velocity /
   rate modes, swing, PWM or a graph's warp a placeholder, reported.
+  iZotope's Ozone Imager 2 (the VST2, or the VST3 wrapping it; its
+  zlib'd JSON state) as a Utility: its band's width 100 + w %, its
+  stereoize I our delay, II our diffuser, at its time; one with a switch
+  off Ozone's defaults (mono, a bypass, more bands, a gain) a
+  placeholder, reported.
   The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
@@ -373,9 +378,12 @@ or offline, and a command line:
   mono, bass mono below a frequency through a Linkwitz-Riley crossover;
   gain to +35 dB, -70 its silence, balance, mute; the switches
   crossfaded; a linear level, 0-100 %, gliding a modulator's tick
-  only, so a rack's LFO moves it as drawn: LFOTool's ducks, v6). Every
-  other knob glides 20 ms; the same bits at any block size and on
-  every build.
+  only, so a rack's LFO moves it as drawn: LFOTool's ducks, v6a;
+  stereoize, Ozone Imager 2's, v6b: the mid added to the side through a
+  delay or a velvet-noise diffuser -- c-µdsp's -- over 1-20 ms, as much
+  as the width is past 100 %). Every other knob glides 20 ms (the
+  stereoize time steps, its taps drawn anew); the same bits at any
+  block size and on every build.
 - **The Convolver** (`src/engine/convolver.c`; d12; Ableton's Hybrid
   Reverb's convolution half, Kilohearts' Convolver): a signal through
   an impulse response (WAV / FLAC: mono, stereo, or four channels as
@@ -970,7 +978,8 @@ src/import/   files in and out: project.c (the project folder),
               returns), flp_devices.c (plugins, the sampler),
               flp_auto.c (automation onto lanes, the tempo's),
               flp_fx.c (FL's own effects as ours, mda Overdrive,
-              OTT), flp_lfotool.c (Xfer's LFOTool), flp_khs.c
+              OTT), flp_lfotool.c (Xfer's LFOTool), flp_imager.c
+              (iZotope's Ozone Imager 2), flp_khs.c
               (Kilohearts' plugins), khs.c (their states: the zip,
               state.json, the modules, a container's snap-ins),
               khs_build.c (their modules as our devices),

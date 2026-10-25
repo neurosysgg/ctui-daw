@@ -4,6 +4,39 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 77 (2026-10-25) [ctui-wm 284]: Kilohearts' Ensemble
+
+ctui-wm's `notes/vst-replace.md` "The Ensemble, measured" -- through
+tools/winhost's vst3host on click trains, sines and noise.
+
+- **What it is**: everything 784 frames late at 48k (16.33 ms, its
+  latency; the dry too); voices on delays wandering 12 ms either side of
+  that, each side its own channel; added in pairs in a fixed order, a
+  pair's second its first's mirror, polarities + - + -, even voices
+  right and odd left by spread through an equal-power law at sqrt(2 /
+  N) (an odd count's first in the middle); one voice is two; every path
+  one fixed wandering function run 1 + 20 d^2 times faster with detune,
+  at detune 0 smooth noise (value noise matches: uniform targets every
+  6.5 s, a smoothstep). Its motion stops on silence.
+- **Built**: `daw.ensemble` (src/engine/ensemble.c: voices 1-16,
+  detune, spread, motion symmetric / random, dry / wet; the latency, the
+  dry delayed by it, a tail; the motion on c-µdsp's new smooth random
+  LFO, `UDSP_LFO_SMOOTH`, a path a pair or a voice, each seeded and
+  started apart; no idle: it stops while it sleeps, as the plugin's
+  does). The import: Kilohearts' knobs as they are (its defaults 6,
+  25 %, 50 %, symmetric, 100 %), detune and spread in the macro table;
+  the chorus' ensemble no longer stands in.
+- **Against the plugin** (lined up by its latency): 2.90 -> 2.33 dB
+  weighted by the relevant corpus' instances, the 16-voice setup 6.78
+  -> 4.60; the plugin against itself with its motion moved on scores
+  2.08 (4.22): no model of the motion gets under that.
+- Tests: fx_test's ensemble (the latency, dry / wet 0 the input 784
+  frames late to the bit, an impulse's voices within the span and never
+  in the other channel, two voices mirrored, noise as loud as it came,
+  the same bits at any block size, a hash); khs_test's mapping and
+  defaults. c-µdsp: lfo_test's smooth shape. The relevant corpus
+  imported again: 255 of 262 as before.
+
 ## Session 76 (2026-10-25) [ctui-wm 283]: iZotope under the wine host
 
 - `tools/winhost/run.sh`: `WINHOST_DISPLAY=:N` lends the host an X

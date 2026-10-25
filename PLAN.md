@@ -156,8 +156,10 @@ Shaper measured and daw.transient made its model (0.28 dB rms on the
 corpus' 59 enabled setups, 6.9 before). Session 76: the Distortion
 (daw.saturator's curves, bias / spread / dynamics, DC filter: 4.55 ->
 0.55 dB) and the Delay (crossed ping pong, tone, crossfade duck: 13.26
--> 0.19) measured and made Kilohearts'. Next: ctui-wm's
-notes/vst-replace.md "Next" (the Ensemble, Reverb, Phaser, Flanger;
+-> 0.19) measured and made Kilohearts'. Session 77: the Ensemble
+measured and made daw.ensemble (2.90 -> 2.33 dB weighted, its floor
+2.08). Next: ctui-wm's notes/vst-replace.md "Next" (the Reverb, Phaser,
+Flanger;
 LuxeVerb / Vocodex placeholders for now).
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's

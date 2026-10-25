@@ -591,33 +591,19 @@ static DAW_DEVICE *chorus(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   return d;
 }
 
-/* the deepest sweep the Ensemble's detune becomes, ms (the chorus'
- * depth's top), and the slowest */
-#define ENSEMBLE_MS 10.0
-#define ENSEMBLE_HZ 0.5
-
-/* Kilohearts' Ensemble as our chorus' ensemble (three voices, not its
- * 6 or 16): its detune read as semitones (a guess) -- a delay swept by a
- * sine of depth d at f bends the pitch by 2 pi f d at most, so the sweep
- * that bends that far at 0.5 Hz, faster once it'd pass 10 ms */
+/* Kilohearts' Ensemble: ours is it, measured (engine/ensemble.h) */
 static DAW_DEVICE *ensemble(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
                             const CTUI_JSON *m) {
-  DAW_DEVICE *d = add(b, ch, "daw.chorus");
+  DAW_DEVICE *d = add(b, ch, "daw.ensemble");
   if (!d) {
     return NULL;
   }
-  const double st = clamp(daw_khs_num(m, "detune", 0.1), 0, 12);
-  const double bend = pow(2, st / 12) - 1;
-  const double hz = fmax(ENSEMBLE_HZ, bend / (2 * PI * ENSEMBLE_MS / 1000));
-  set(d, "mode", 1);
-  set(d, "rate", clamp(hz, 0.05, 10));
-  set(d, "depth", clamp(bend / (2 * PI * hz) * 1000, 0, ENSEMBLE_MS));
-  set(d, "feedback", 0);
-  set(d, "width", clamp(daw_khs_num(m, "spread", 1), 0, 1) * 100);
+  set(d, "voices", clamp(daw_khs_num(m, "voices", 6), 1, 16));
+  set(d, "detune", clamp(daw_khs_num(m, "detune", 0.25), 0, 1) * 100);
+  set(d, "spread", clamp(daw_khs_num(m, "spread", 0.5), 0, 1) * 100);
+  set(d, "motion", !strcmp(daw_khs_str(m, "motion", "symmetric"), "random"));
   set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
-  report(b, "an Ensemble's %d voices as our ensemble's three",
-         (int)daw_khs_num(m, "voices", 4));
-  b->made = "our chorus' ensemble";
+  b->made = "our ensemble";
   return d;
 }
 
@@ -1044,7 +1030,9 @@ static const KNOB KNOBS[] = {
     {"delay", "mix", "daw.delay", "dry/wet", LIN, 0, 1, 100},
     {"delay", "tone", "daw.delay", "tone", LIN, -1, 1, 100},
     {"chorus", "mix", "daw.chorus", "dry/wet", LIN, 0, 1, 100},
-    {"unison", "mix", "daw.chorus", "dry/wet", LIN, 0, 1, 100},
+    {"unison", "mix", "daw.ensemble", "dry/wet", LIN, 0, 1, 100},
+    {"unison", "detune", "daw.ensemble", "detune", LIN, 0, 1, 100},
+    {"unison", "spread", "daw.ensemble", "spread", LIN, 0, 1, 100},
     {"reverb", "decay", "daw.reverb", "decay", LOG, 0.1, 30, 1},
     {"reverb", "mix", "daw.reverb", "dry/wet", LIN, 0, 1, 100},
     {"quick_eq", "low_gain", "daw.eq3", "low", LIN, -24, 24, 1},

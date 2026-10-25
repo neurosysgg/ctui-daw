@@ -1284,23 +1284,19 @@ static void test_chorus_reverb(void) {
                       strstr(lines, "delay of 0.78 ms: held to our 1 .. 30"),
                   "a 0.78 ms delay held to our 1, reported");
   d = made_of(M("\"$type\": \"unison\", \"detune\": \"1\", \"mix\": "
-                "\"0.25\", \"spread\": \"1\", \"voices\": \"16\""),
+                "\"0.25\", \"spread\": \"1\", \"voices\": \"16\", "
+                "\"motion\": \"random\""),
               &ch, &made);
-  const double bend = pow(2, 1 / 12.0) - 1, hz = bend / (2 * 3.14159265 * 0.01);
-  DAW_TEST_ASSERT(is(d, "daw.chorus") && pv(d, "mode") == 1 &&
-                      fabs(pv(d, "rate") - hz) < 1e-3 &&
-                      near(pv(d, "depth"), 10) && near(pv(d, "dry/wet"), 25) &&
-                      strstr(lines, "16 voices as our ensemble's three"),
-                  "an Ensemble a semitone wide: our ensemble at 10 ms, %.3f "
-                  "Hz",
-                  d ? (double)pv(d, "rate") : -1.0);
-  d = made_of(M("\"$type\": \"unison\", \"detune\": \"0.089047626\""), &ch,
-              &made);
-  const double b2 = pow(2, 0.089047626 / 12) - 1;
-  DAW_TEST_ASSERT(is(d, "daw.chorus") && near(pv(d, "rate"), 0.5) &&
-                      near(pv(d, "depth"), b2 / (2 * 3.14159265 * 0.5) * 1000),
-                  "9 cents: at 0.5 Hz, %.3f ms",
-                  d ? (double)pv(d, "depth") : -1);
+  DAW_TEST_ASSERT(is(d, "daw.ensemble") && near(pv(d, "voices"), 16) &&
+                      near(pv(d, "detune"), 100) &&
+                      near(pv(d, "spread"), 100) && pv(d, "motion") == 1 &&
+                      near(pv(d, "dry/wet"), 25) && !lines[0],
+                  "an Ensemble: ours, its knobs as they are");
+  d = made_of(M("\"$type\": \"unison\""), &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.ensemble") && near(pv(d, "voices"), 6) &&
+                      near(pv(d, "detune"), 25) && near(pv(d, "spread"), 50) &&
+                      pv(d, "motion") == 0 && near(pv(d, "dry/wet"), 100),
+                  "a bare one: Kilohearts' defaults");
   d = made_of(M("\"$type\": \"reverb\", \"damping\": \"24\", \"decay\": "
                 "\"2.0565355\", \"early\": \"0.25\", \"mix\": \"0.13983631\", "
                 "\"size\": \"0.93159235\", \"width\": \"1\""),

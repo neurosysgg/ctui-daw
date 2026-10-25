@@ -232,8 +232,9 @@ or offline, and a command line:
   measured laws, the power detector and its 2.9 ms lookahead); v4d's: Filter EQ Eight (a slope n
   as n 12 dB bands), Formant Filter EQ Eight exactly (its two formants a
   band each: a bell of Q's gain, or a 12 dB cut where Lows / Highs are
-  off; measured under wine), Delay our delay (ducked, panned), Chorus and
-  Ensemble the chorus, Reverb the reverb, Stereo a Utility, 3-Band EQ
+  off; measured under wine), Delay our delay (ducked, panned), Chorus
+  the chorus, Ensemble ours (measured: its voices, motion, spread and
+  latency), Reverb the reverb, Stereo a Utility, 3-Band EQ
   EQ Three, Phaser and Flanger the Phaser-Flanger, Reverser, Frequency
   Shifter, Transient Shaper and Pitch Shifter ours (the last four the
   top-level kHs plugins too); a module that's off
@@ -362,6 +363,9 @@ or offline, and a command line:
   Delay (synced or ms, linked or not, ping-pong, a band in the
   feedback; times glide like tape; the wet ducked under the input and
   panned, Kilohearts'), Chorus (chorus, ensemble, vibrato),
+  Kilohearts' Ensemble (`ensemble.c`: up to 16 voices wandering 12 ms
+  either side of a 16.33 ms centre -- its latency --, in mirrored pairs
+  or each its own way; detune their pace, spread an equal-power lean),
   Phaser-Flanger (`phaser.c`, v4d3: allpass pairs swept round a
   frequency, or a swept delay -- or a barberpole's two taps scrolling
   without end; feedback, the LFO's phase between the sides),

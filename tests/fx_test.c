@@ -3,7 +3,8 @@
  * size; the dynamics -- the compressor's curve, makeup and mix, a
  * sidechain on its aux bus, listen, lookahead's latency; the gate; the
  * limiter's ceiling; the delay's repeats (ms, synced, ping-pong), the
- * chorus, the saturator's curves, the reverb's tail; the Utility's
+ * chorus, the ensemble's voices, the saturator's curves, the reverb's
+ * tail; the Utility's
  * stages (v1) -- the realtime side under rt_guard throughout. */
 
 #include <math.h>
@@ -14,6 +15,7 @@
 #include "daw_test.h"
 #include "engine/dynamics.h"
 #include "engine/effects.h"
+#include "engine/ensemble.h"
 #include "engine/eq3.h"
 #include "engine/eq8.h"
 #include "engine/multiband.h"
@@ -943,6 +945,105 @@ static void test_phaser(void) {
                   (unsigned long long)h[0]);
 }
 
+/* --- daw.ensemble (Kilohearts' Ensemble) -------------------------------- */
+
+#define ENSEMBLE_RENDER_HASH 0x40450f731988cae0ull
+
+/* the frame of the left (ch 0) or right channel's loudest sample */
+static uint32_t loudest(const float *x, uint32_t frames, int ch) {
+  uint32_t at = 0;
+  for (uint32_t i = 0; i < frames; i++) {
+    if (fabsf(x[2 * i + ch]) > fabsf(x[2 * at + ch])) {
+      at = i;
+    }
+  }
+  return at;
+}
+
+/* its latency the centre (784 frames at 48k), dry/wet 0 the input that
+ * late to the bit; an impulse's voices all within the span around it,
+ * a channel's never in the other; two voices one the other's mirror;
+ * noise through six as loud as it came (the gains' squares sum to 1;
+ * smoothed, the line's cubic droops in the top octave) */
+static void test_ensemble(void) {
+  const DAW_DEVICE_TYPE *t = &daw_ensemble_type;
+  void *st = inst(t, (const float[]){ENS_MIX, 0, -1});
+  const uint32_t c = t->latency(st), span = 576;
+  DAW_TEST_ASSERT(c == 784 && t->tail(st) == c + span + 4,
+                  "a latency of %u frames, a tail of %u", c, t->tail(st));
+  noise(g_x, LEN, 5);
+  memcpy(g_k, g_x, sizeof(float) * 2 * LEN);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  int same = 1;
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    same &= g_x[i] == (i < 2 * c ? 0.0f : g_k[i - 2 * c]);
+  }
+  DAW_TEST_ASSERT(same, "dry/wet 0: the input 784 frames late, its bits");
+
+  st = inst(t, (const float[]){ENS_VOICES, 16, ENS_SPREAD, 100, -1});
+  memset(g_x, 0, sizeof(float) * 2 * LEN);
+  g_x[0] = 1.0f;
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  double inside = 0.0, outside = 0.0, right = 0.0;
+  for (uint32_t i = 0; i < LEN; i++) {
+    const double e = (double)g_x[2 * i] * g_x[2 * i];
+    if (i + 4 >= c - span && i <= c + span + 4) {
+      inside += e;
+    } else {
+      outside += e;
+    }
+    right += (double)g_x[2 * i + 1] * g_x[2 * i + 1];
+  }
+  DAW_TEST_ASSERT(outside < 1e-12 && right == 0.0 && inside > 0.5,
+                  "an impulse on the left: 16 voices within 12 ms of the "
+                  "centre (%.3g outside), none on the right",
+                  outside);
+
+  st = inst(t, (const float[]){ENS_VOICES, 2, ENS_SPREAD, 100, -1});
+  memset(g_x, 0, sizeof(float) * 2 * LEN);
+  g_x[0] = g_x[1] = 1.0f;
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  const uint32_t l = loudest(g_x, LEN, 0), r = loudest(g_x, LEN, 1);
+  DAW_TEST_ASSERT(l != r && l + r >= 2 * c - 1 && l + r <= 2 * c + 1,
+                  "two voices: the left's at %u, the right's at %u, mirrored "
+                  "round %u",
+                  l, r, c);
+
+  st = inst(t, (const float[]){ENS_SPREAD, 38, -1});
+  noise(g_x, LEN, 9);
+  for (int pass = 0; pass < 4; pass++) {
+    for (uint32_t i = 2 * LEN - 1; i >= 2; i--) {
+      g_x[i] = 0.5f * (g_x[i] + g_x[i - 2]);
+    }
+  }
+  const double in = level(g_x, LEN / 4, LEN - c);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  const double out = level(g_x, LEN / 4 + c, LEN);
+  DAW_TEST_ASSERT(fabs(db(out / in)) < 0.5,
+                  "noise through six voices: %+.2f dB", db(out / in));
+
+  const CHANGE ch[] = {{3000, ENS_DETUNE, 100}, {6000, ENS_SPREAD, 0},
+                       {9000, ENS_VOICES, 7},   {12000, ENS_MOTION, 1},
+                       {15000, ENS_MIX, 40},    {18000, ENS_VOICES, 16}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    st = inst(t, NULL);
+    noise(g_x, LEN, 13);
+    run(t, st, g_x, LEN, ch, 6, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == ENSEMBLE_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 /* --- daw.reverser (v4d4) ----------------------------------------------- */
 
 #define REVERSER_RENDER_HASH 0xf99c76865c24ea11ull
@@ -1839,6 +1940,7 @@ int main(void) {
   test_delay_khs();
   test_eq3();
   test_phaser();
+  test_ensemble();
   test_reverser();
   test_shifter();
   test_transient();

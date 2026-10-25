@@ -16,6 +16,7 @@
 #include "convolver.h"
 #include "dynamics.h"
 #include "effects.h"
+#include "ensemble.h"
 #include "eq3.h"
 #include "eq8.h"
 #include "fm.h"
@@ -728,6 +729,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_updown_type,
     &daw_delay_type,
     &daw_chorus_type,
+    &daw_ensemble_type,
     &daw_phaser_type,
     &daw_reverser_type,
     &daw_shifter_type,

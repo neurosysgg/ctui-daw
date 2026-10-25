@@ -882,6 +882,14 @@ make test-x                      # the plugins' editors, on an X server of
                                  # their own (tools/x-private.sh: river with
                                  # ctui-wm's WM if ../ctui-wm is built, else
                                  # sway; headless)
+make winhost                     # Windows hosts for plugins with no Linux
+                                 # build (tools/winhost/, mingw): vst3host,
+                                 # vst2host, the suites' plugin as a DLL
+make test-wine                   # vst3host on that plugin under wine
+tools/winhost/run.sh build/winhost/vst3host.exe BUNDLE params|sweep|state|proc ...
+                                 # a plugin measured: its parameters' texts,
+                                 # its state after a change, audio through it
+                                 # (a scratch prefix, ~/.cache/ctui-daw/winhost)
 make ARCH= test                  # the SSE2 paths (build-sse2/)
 make UDSP_DIR=../c-µdsp test     # against the c-µdsp checkout
 make boundary                    # src/engine/ includes no I/O, no ctui;
@@ -1045,7 +1053,8 @@ src/vst3/     ctui-daw-vst3, the plugins' process (the only code that
               includes VST3 or loads a plugin): host.c (the host's
               objects: IHostApplication, IBStream, IMessage,
               IAttributeList; UTF-16, class ids), module.c (a module
-              loaded, an instance made and connected), scan.c,
+              loaded), instance.c (an instance made and connected;
+              portable, tools/winhost builds it too), scan.c,
               hosting.c (`host`: one instance on the block, its
               process thread, the control socket), lists.c (IEventList,
               IParameterChanges), main.c
@@ -1061,7 +1070,10 @@ tools/        genproj.c (made-up real-sized projects), dawbench.c (a
               lint.py + lint-baseline.txt (make lint), coverage.py,
               fuzz.py + fuzz/ (libFuzzer on the SFZ parser, the
               .dawproject and FL Studio imports, the .vstpreset
-              reader and Kilohearts' states; seeds/), flp_census.py (what FL projects hold)
+              reader and Kilohearts' states; seeds/), flp_census.py (what FL projects hold),
+              winhost/ (vst3host.c over src/vst3/'s portable half and
+              vst2host.c: Windows plugins measured under wine; run.sh,
+              check.sh: make winhost / test-wine)
 vendor/       ctui, c-µdsp, vst3_c_api (Steinberg's, v3.8.1: BSD-3
               style) (submodules); minimp3 (CC0, via ctui-mus)
 ```

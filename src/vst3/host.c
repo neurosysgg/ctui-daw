@@ -5,7 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if !defined(_WIN32) /* the Linux run loop: tools/winhost builds this too */
 #include "runloop.h"
+#endif
 
 /* --- strings and ids ------------------------------------------------------ */
 
@@ -567,10 +569,12 @@ static Steinberg_tresult app_query(void *self, const Steinberg_TUID iid,
     *obj = self;
     return Steinberg_kResultOk;
   }
+#if !defined(_WIN32)
   if (daw_vst3_tuid_eq(iid, Steinberg_Linux_IRunLoop_iid)) {
     *obj = daw_vst3_loop();
     return Steinberg_kResultOk;
   }
+#endif
   *obj = NULL;
   return Steinberg_kNoInterface;
 }

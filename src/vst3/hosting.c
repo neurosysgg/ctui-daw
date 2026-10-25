@@ -789,8 +789,9 @@ int daw_vst3_host_main(const char *bundle, const char *cid, int shm_fd,
     return 1;
   }
   if (!daw_vst3_instance_open(
-          &h.in, &m, id, (struct Steinberg_Vst_IComponentHandler *)&handler,
-          err, sizeof err)) {
+          &h.in, m.factory, id,
+          (struct Steinberg_Vst_IComponentHandler *)&handler, err,
+          sizeof err)) {
     fail(&h, err);
     daw_vst3_module_close(&m);
     return 1;

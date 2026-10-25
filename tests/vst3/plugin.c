@@ -6,7 +6,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32) /* built for tools/winhost too */
+#include <windows.h>
+#define pause() Sleep(1000)
+#define usleep(us) Sleep((DWORD)(us) / 1000)
+typedef unsigned useconds_t;
+#else
 #include <unistd.h>
+#endif
+
+#ifndef M_PI /* mingw's math.h under -std=c11 */
+#define M_PI 3.14159265358979323846
+#endif
 
 #include "vst3_c_api.h"
 

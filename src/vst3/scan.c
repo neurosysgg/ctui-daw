@@ -134,7 +134,8 @@ static void scan_class(CTUI_BUF *b, const DAW_VST3_MODULE *m,
 
   DAW_VST3_INSTANCE in;
   char err[256];
-  if (!daw_vst3_instance_open(&in, m, ci->cid, NULL, err, sizeof err)) {
+  if (!daw_vst3_instance_open(&in, m->factory, ci->cid, NULL, err,
+                              sizeof err)) {
     ctui_buf_add(b, ", \"error\": ", 11);
     ctui_json_quote(b, err);
     ctui_buf_add(b, "}", 1);

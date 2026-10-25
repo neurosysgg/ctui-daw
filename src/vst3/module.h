@@ -3,14 +3,13 @@
 
 /* A VST3 module loaded (the helper's): a bundle's shared object opened,
  * its ModuleEntry called, its factory taken, the host's context given
- * to it -- and one instance of a class made from it, its component,
- * processor and controller found and connected the way the SDK's
- * PlugProvider does. */
+ * to it; an instance of a class made from it is instance.h's. */
 
 #include <stdbool.h>
 #include <stddef.h>
 
 #include "host.h"
+#include "instance.h"
 
 typedef struct {
   void *dl;
@@ -32,24 +31,5 @@ int daw_vst3_class_info(const DAW_VST3_MODULE *m, int i,
                         struct Steinberg_PClassInfo2 *info);
 
 #define DAW_VST3_AUDIO_CLASS "Audio Module Class" /* kVstAudioEffectClass */
-
-/* one instance of a class (an "Audio Module Class"): its component
- * (initialized), processor and controller (its own object, initialized
- * too, or the component itself), connected, the controller given the
- * component's state */
-typedef struct {
-  struct Steinberg_Vst_IComponent *comp;
-  struct Steinberg_Vst_IAudioProcessor *proc;
-  struct Steinberg_Vst_IEditController *ctl;               /* NULL: none */
-  int ctl_own;                                             /* its own object */
-  struct Steinberg_Vst_IConnectionPoint *comp_cp, *ctl_cp; /* connected */
-} DAW_VST3_INSTANCE;
-
-/* handler (NULL: none) is what the controller reports edits to */
-int daw_vst3_instance_open(DAW_VST3_INSTANCE *in, const DAW_VST3_MODULE *m,
-                           const Steinberg_TUID cid,
-                           struct Steinberg_Vst_IComponentHandler *handler,
-                           char *err, size_t cap);
-void daw_vst3_instance_close(DAW_VST3_INSTANCE *in);
 
 #endif

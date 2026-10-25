@@ -351,6 +351,28 @@ test-x: $(addprefix $(BUILD)/test/,$(TESTS))
 test-pw: $(addprefix $(BUILD)/test/,$(TESTS))
 	tools/pw-private.sh $(MAKE) test T=driver
 
+# Windows plugins measured under wine (tools/winhost/: ctui-wm's
+# notes/vst-replace.md): the VST3 and VST2 hosts and the suites' plugin
+# as a Windows DLL, built with mingw; test-wine runs the host on that plugin
+# in a scratch prefix (tools/winhost/check.sh)
+WIN_CC = x86_64-w64-mingw32-gcc
+WIN_FLAGS = -std=c11 -Wall -Wextra -O2 -g -static -isystem $(VST3_DIR)
+WIN_OUT = build/winhost
+winhost: $(WIN_OUT)/vst3host.exe $(WIN_OUT)/vst2host.exe \
+  $(WIN_OUT)/ctui-daw-test.vst3
+$(WIN_OUT)/vst2host.exe: tools/winhost/vst2host.c
+	@mkdir -p $(dir $@)
+	$(WIN_CC) $(WIN_FLAGS) -o $@ $<
+$(WIN_OUT)/vst3host.exe: tools/winhost/vst3host.c src/vst3/host.c \
+  src/vst3/lists.c src/vst3/instance.c src/io/vstpreset.c $(wildcard src/vst3/*.h)
+	@mkdir -p $(dir $@)
+	$(WIN_CC) $(WIN_FLAGS) -Isrc -o $@ $(filter %.c,$^)
+$(WIN_OUT)/ctui-daw-test.vst3: tests/vst3/plugin.c
+	@mkdir -p $(dir $@)
+	$(WIN_CC) $(WIN_FLAGS) -shared -o $@ $< -lm
+test-wine: winhost
+	tools/winhost/check.sh $(WIN_OUT)
+
 # the suites' coverage (COV=1 above): T=NAME narrows the run (the report
 # then shows what those suites reach); `tools/coverage.py --help` for
 # more. The app itself is built (its objects are the report's map of
@@ -407,5 +429,5 @@ clean:
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
-.PHONY: fuzz all test test-pw boundary format clean screens check lint coverage \
+.PHONY: fuzz all test test-pw test-wine winhost boundary format clean screens check lint coverage \
 	genproj bench

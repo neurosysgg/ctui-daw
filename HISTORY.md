@@ -4,6 +4,34 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 74, later: a VST3 host under wine
+
+The missing tool for Kilohearts' and iZotope's VST3-only plugins
+(ctui-wm's `notes/vst-replace.md` "The VST3 host").
+
+- `tools/winhost/vst3host.c`: a Windows program (mingw) over the
+  helper's portable half -- src/vst3/host.c (the host context, IBStream,
+  messages), lists.c (IParameterChanges), the new instance.c (an
+  instance made and connected, split out of module.c, which keeps the
+  loading) -- and io/vstpreset.c: a bundle's DLL loaded, the class a
+  .vstpreset's (its state set in VST3's order) or the first audio
+  class; `classes`, `params` (ids, titles, units, values, the
+  controller's texts), `sweep`, `state` (the component's state after
+  changes reach the processor) and `proc` (stereo through, changes at
+  the first frame, the latency). host.c answers for the Linux run loop
+  only off Windows; the suites' plugin builds with mingw too.
+- `tools/winhost/vst2host.c`: the VST2 host sessions 71-74 measured
+  with, from scratch into the tree. `run.sh`: either under wine in a
+  prefix of its own (~/.cache/ctui-daw/winhost; Mono / Gecko overridden
+  away, no display).
+- `make winhost`, `make test-wine` (check.sh: the suites' plugin as a
+  DLL under wine -- classes, parameters and texts, a sweep, a gain
+  heard from the first frame, the state after it read back through a
+  .vstpreset). The only Windows VST3 on this machine (Bertom Denoiser)
+  is 32-bit; Kilohearts' and Ozone 11 aren't installed -- the user's to.
+- **Checked**: `make check`, `make test-x`, `make test-wine`; the VST2
+  host against Ozone Imager 2 in the new prefix.
+
 ## Session 74 (2026-10-25) [ctui-wm 281]: step 2, the triage's first fixes
 
 ctui-wm's `notes/vst-replace.md` "Step 2". The corpus imported again,

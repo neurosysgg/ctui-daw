@@ -146,8 +146,10 @@ the width is past 100 %). Step 2's triage (session 74, ctui-wm's
 notes/vst-replace.md "Step 2"): an empty FL wrapper left out, Ozone
 Imager 1 made ours as Imager 2, LFOTool's split (a rack split into bands
 at 12 dB, c-µdsp's LR2) and pan (the Utility's new pan) ours -- its
-placeholders 1174 -> 641, those heard 450 -> 20. Next: the user's calls
-on the rest (ctui-wm's notes/vst-replace.md "Next").
+placeholders 1174 -> 641, those heard 450 -> 20. Then a VST3 host under
+wine (tools/winhost/, `make winhost` / `test-wine`) for the VST3-only
+plugins. Next: Kilohearts installed (the user's), then the Formant
+Filter measured and built (ctui-wm's notes/vst-replace.md "Next").
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

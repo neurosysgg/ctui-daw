@@ -712,6 +712,103 @@ static void test_delay_duck(void) {
                   (unsigned long long)h[0]);
 }
 
+/* Kilohearts' Delay's ping pong (crossed) and tone, as measured through the
+ * plugin: an impulse on the left heard on the right after one time, on the
+ * left after two (times the feedback); the tone's shelves on every pass,
+ * 48-49 dB a second of delay -- a 10 kHz echo of 100 ms 4.8 dB down at
+ * -100 %, a 50 Hz one 4.9 dB down at +100 %, the other end untouched;
+ * moving, any block size the same bits */
+#define KHS_DELAY_HASH 0xfaa2f388a25afcafull
+
+static double echo_db(float tone, double hz) {
+  const DAW_DEVICE_TYPE *t = &daw_delay_type;
+  void *st =
+      inst(t, (const float[]){DLY_SYNC, 0, DLY_MS_L, 100, DLY_FEEDBACK, 0,
+                              DLY_FILTER, 0, DLY_MIX, 100, DLY_TONE, tone, -1});
+  memset(g_x, 0, sizeof g_x);
+  sine(g_x, RATE / 10, hz, 0.5f);
+  const double in = level(g_x, 1200, RATE / 10 - 1200);
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  drop(t, st);
+  /* the echo's middle against the input's */
+  return db(level(g_x, RATE / 10 + 1200, RATE / 5 - 1200) / in);
+}
+
+static void test_delay_khs(void) {
+  const DAW_DEVICE_TYPE *t = &daw_delay_type;
+  void *st = inst(t, (const float[]){DLY_SYNC, 0, DLY_MS_L, 100, DLY_FEEDBACK,
+                                     50, DLY_FILTER, 0, DLY_MIX, 100,
+                                     DLY_PINGPONG, 2, -1});
+  memset(g_x, 0, sizeof g_x);
+  g_x[0] = 1.0f;
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  drop(t, st);
+  const uint32_t d = RATE / 10;
+  DAW_TEST_ASSERT(g_x[2 * d] == 0.0f && g_x[2 * d + 1] == 1.0f &&
+                      g_x[4 * d] == 0.5f && g_x[4 * d + 1] == 0.0f &&
+                      g_x[6 * d + 1] == 0.25f,
+                  "crossed: the left heard right (1), then left (0.5), then "
+                  "right (0.25)");
+  const double hi = echo_db(-100, 10000), lo = echo_db(-100, 100);
+  const double lo2 = echo_db(100, 50), hi2 = echo_db(100, 10000);
+  DAW_TEST_ASSERT(fabs(hi + 4.75) < 0.15 && fabs(lo) < 0.15 &&
+                      fabs(lo2 + 4.85) < 0.2 && fabs(hi2) < 0.1,
+                  "tone -100 %%: 10 kHz %.2f dB, 100 Hz %.2f; +100 %%: 50 Hz "
+                  "%.2f, 10 kHz %.2f",
+                  hi, lo, lo2, hi2);
+  DAW_TEST_ASSERT(fabs(echo_db(0, 10000)) < 0.01, "tone 0: nothing");
+
+  /* the crossfade: a steady input at 0.25 rms (duck 50 %%: 10 * 0.25 *
+   * 0.25 = 0.625 of the mix to the dry), its 100 ms echo's share 0.375 */
+  st = inst(t, (const float[]){DLY_SYNC, 0, DLY_MS_L, 100, DLY_FEEDBACK, 0,
+                               DLY_FILTER, 0, DLY_MIX, 100, DLY_DUCK, 50,
+                               DLY_DUCK_MODE, 1, -1});
+  static float in[LEN * 2];
+  noise(in, LEN, 21);
+  double ms = 0.0;
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    ms += (double)in[i] * in[i];
+  }
+  const uint32_t n = 2 * LEN;
+  const float scale = (float)(0.25 / sqrt(ms / n));
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    in[i] *= scale;
+  }
+  memcpy(g_x, in, sizeof in);
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  drop(t, st);
+  double xy = 0.0, xx = 0.0, dy = 0.0, dd = 0.0;
+  for (uint32_t i = RATE / 5; i < LEN; i++) {
+    const double w = in[2 * (i - RATE / 10)], x = in[2 * i];
+    xy += w * g_x[2 * i], xx += w * w;
+    dy += x * g_x[2 * i], dd += x * x;
+  }
+  DAW_TEST_ASSERT(fabs(xy / xx - 0.375) < 0.02 && fabs(dy / dd - 0.625) < 0.02,
+                  "crossfade: the echo's share %.3f, the dry's %.3f (0.375, "
+                  "0.625)",
+                  xy / xx, dy / dd);
+
+  const CHANGE ch[] = {{3000, DLY_TONE, -60},
+                       {7000, DLY_TONE, 80},
+                       {11000, DLY_PINGPONG, 1},
+                       {15000, DLY_TONE, 0}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    noise(g_x, LEN, 9);
+    st = inst(t, (const float[]){DLY_SYNC, 0, DLY_MS_L, 30, DLY_FEEDBACK, 60,
+                                 DLY_MIX, 50, DLY_PINGPONG, 2, -1});
+    run(t, st, g_x, LEN, ch, 4, blocks[k]);
+    drop(t, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "crossed, its tone moving: blocks of 1024, 333 and 7 the "
+                  "same bits");
+  DAW_TEST_ASSERT(h[0] == KHS_DELAY_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 /* --- daw.eq3 (v4d2) ---------------------------------------------------- */
 
 #define EQ3_RENDER_HASH 0x30a690256ad73fecull
@@ -1739,6 +1836,7 @@ int main(void) {
   test_delay();
   test_delay_short();
   test_delay_duck();
+  test_delay_khs();
   test_eq3();
   test_phaser();
   test_reverser();

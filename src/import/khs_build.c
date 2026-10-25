@@ -12,6 +12,7 @@
 #include "engine/transient.h"
 #include "engine/updown.h"
 #include "engine/utility.h"
+#include "fx/shape.h"
 #include "khs.h"
 #include "json/buf.h"
 
@@ -134,59 +135,69 @@ static DAW_DEVICE *limiter(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   return several ? rack : l;
 }
 
-/* Kilohearts' distortion types as our curves (shape.h's order: soft,
- * hard, fold, tube), -1 none of them */
-static int curve_of(const char *type) {
+/* Kilohearts' distortion types as our curves, measured through the
+ * plugin (ctui-wm's notes/vst-replace.md): Overdrive tanh, Saturate the
+ * quintic, Hard Clip clipped, Sine sin(pi / 2 u) -- our fold, a sine, its
+ * drive and bias times pi / 2; Foldback 2 u / (1 + u^2) and Quantize
+ * (steps of drive / 8) ours nearest: the fold, the hard curve. scale: what
+ * the drive and bias take; -1 none of them */
+static int curve_of(const char *type, double *scale, int *near) {
   static const struct {
     const char *type;
-    int curve;
+    int curve, near;
+    double scale;
   } CURVES[] = {
-      {"saturate", 0}, {"hardclip", 1}, {"foldback", 2}, {"overdrive", 3}};
+      {"overdrive", UDSP_SHAPE_TANH, 0, 1},
+      {"saturate", UDSP_SHAPE_QUINTIC, 0, 1},
+      {"hardclip", UDSP_SHAPE_HARD, 0, 1},
+      {"sine", UDSP_SHAPE_FOLD, 0, 1.5707963267948966},
+      {"foldback", UDSP_SHAPE_FOLD, 1, 1.5707963267948966},
+      {"quantize", UDSP_SHAPE_HARD, 1, 1},
+  };
   for (size_t i = 0; i < sizeof CURVES / sizeof *CURVES; i++) {
     if (!strcmp(type, CURVES[i].type)) {
+      *scale = CURVES[i].scale;
+      *near = CURVES[i].near;
       return CURVES[i].curve;
     }
   }
   return -1;
 }
 
+/* Kilohearts' defaults where a state leaves a knob out (its own fresh
+ * instance: Overdrive, drive 2, dynamics 50 %, the DC filter on) */
 static DAW_DEVICE *distortion(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
                               const CTUI_JSON *m) {
-  const char *type = daw_khs_str(m, "type", "saturate");
-  int curve = curve_of(type);
+  const char *type = daw_khs_str(m, "type", "overdrive");
+  double scale = 1;
+  int near = 0;
+  int curve = curve_of(type, &scale, &near);
   if (curve < 0) {
-    report(b, "a Distortion's %s: the soft curve", type);
-    curve = 0;
+    report(b, "a Distortion's %s: the tanh curve", type);
+    curve = UDSP_SHAPE_TANH;
+  } else if (near) {
+    report(b, "a Distortion's %s: our %s curve, the nearest", type,
+           curve == UDSP_SHAPE_FOLD ? "fold" : "hard");
   }
-  const double drive = db(daw_khs_num(m, "drive", 1));
-  static const char *const LEFT[] = {"bias", "spread", "dynamics"};
-  for (size_t i = 0; i < sizeof LEFT / sizeof *LEFT; i++) {
-    if (daw_khs_num(m, LEFT[i], 0) != 0) {
-      report(b, "a Distortion's %s: left out", LEFT[i]);
-    }
-  }
-  if (!daw_khs_bool(m, "dc_filter", 1)) {
-    report(b, "a Distortion's DC filter off: ours always filters");
-  }
-  DAW_DEVICE *rack = NULL;
-  const int under = drive < -UNITY_DB;
-  DAW_CHAIN *c = under ? rack_chain(b, ch, &rack) : ch;
-  if (under && !utility(b, c, drive)) {
-    return NULL;
-  }
-  DAW_DEVICE *s = add(b, c, "daw.saturator");
+  const double drive = db(daw_khs_num(m, "drive", 2) * scale);
+  DAW_DEVICE *s = add(b, ch, "daw.saturator");
   if (!s) {
     return NULL;
   }
-  if (drive > 36) {
-    report(b, "a Distortion's drive of %.1f dB: held to our 36", drive);
+  if (drive > 36 || drive < -12) {
+    report(b, "a Distortion's drive of %.1f dB: held to our %s", drive,
+           drive > 36 ? "36" : "-12");
   }
-  set(s, "drive", clamp(drive, 0, 36));
+  set(s, "drive", clamp(drive, -12, 36));
   set(s, "curve", curve);
   set(s, "output", 0);
   set(s, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
-  b->made = under ? "our saturator, a Utility before it" : "our saturator";
-  return under ? rack : s;
+  set(s, "bias", clamp(daw_khs_num(m, "bias", 0) * scale, -1, 1));
+  set(s, "spread", clamp(daw_khs_num(m, "spread", 0) * scale, 0, 1));
+  set(s, "dynamics", clamp(daw_khs_num(m, "dynamics", 0.5), 0, 1) * 100);
+  set(s, "dc filter", daw_khs_bool(m, "dc_filter", 1) ? 1 : 2);
+  b->made = "our saturator";
+  return s;
 }
 
 /* a Convolver's impulse: the factory's by its path (["factory", ...]),
@@ -507,8 +518,9 @@ static double beats_of(const CTUI_JSON *m) {
   return n * 4 / d * f;
 }
 
-/* Kilohearts' Delay: synced its division, else its time; the tone left
- * out (ours filters with a band of its own) */
+/* Kilohearts' Delay: synced its division, else its time; its ping pong
+ * our crossed one, its tone ours, its duck our crossfade (all measured:
+ * Kilohearts' own) */
 static DAW_DEVICE *delay(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   DAW_DEVICE *d = add(b, ch, "daw.delay");
   if (!d) {
@@ -535,7 +547,7 @@ static DAW_DEVICE *delay(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   set(d, "time left", clamp(ms, 1, 2000));
   set(d, "time right", clamp(ms, 1, 2000));
   set(d, "link", 1);
-  set(d, "ping pong", daw_khs_bool(m, "ping_pong", 0));
+  set(d, "ping pong", daw_khs_bool(m, "ping_pong", 0) ? 2 : 0);
   const double fb = daw_khs_num(m, "feedback", 0) * 100;
   if (fb > 95) {
     report(b, "a Delay's feedback of %.0f %%: held to our 95", fb);
@@ -544,10 +556,9 @@ static DAW_DEVICE *delay(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   set(d, "filter", 0);
   set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
   set(d, "duck", clamp(daw_khs_num(m, "duck", 0), 0, 1) * 100);
+  set(d, "duck mode", 1);
   set(d, "pan", clamp(daw_khs_num(m, "pan", 0), -1, 1));
-  if (daw_khs_num(m, "tone", 0) != 0) {
-    report(b, "a Delay's tone: left out");
-  }
+  set(d, "tone", clamp(daw_khs_num(m, "tone", 0), -1, 1) * 100);
   b->made = "our delay";
   return d;
 }
@@ -1005,6 +1016,10 @@ typedef struct {
 static const KNOB KNOBS[] = {
     {"gain", "gain", "daw.utility", "gain", DB, -36, 36, 1},
     {"distortion", "mix", "daw.saturator", "dry/wet", LIN, 0, 1, 100},
+    {"distortion", "drive", "daw.saturator", "drive", DB, -6.0206, 20, 1},
+    {"distortion", "bias", "daw.saturator", "bias", LIN, -1, 1, 1},
+    {"distortion", "spread", "daw.saturator", "spread", LIN, 0, 1, 1},
+    {"distortion", "dynamics", "daw.saturator", "dynamics", LIN, 0, 1, 100},
     {"convolver", "mix", "daw.convolver", "dry/wet", LIN, 0, 1, 100},
     {"dynamics", "in_gain", "daw.dynamics", "in gain", LIN, -24, 24, 1},
     {"dynamics", "out_gain", "daw.dynamics", "out gain", LIN, -24, 24, 1},
@@ -1027,6 +1042,7 @@ static const KNOB KNOBS[] = {
     {"delay", "duck", "daw.delay", "duck", LIN, 0, 1, 100},
     {"delay", "pan", "daw.delay", "pan", LIN, -1, 1, 1},
     {"delay", "mix", "daw.delay", "dry/wet", LIN, 0, 1, 100},
+    {"delay", "tone", "daw.delay", "tone", LIN, -1, 1, 100},
     {"chorus", "mix", "daw.chorus", "dry/wet", LIN, 0, 1, 100},
     {"unison", "mix", "daw.chorus", "dry/wet", LIN, 0, 1, 100},
     {"reverb", "decay", "daw.reverb", "decay", LOG, 0.1, 30, 1},

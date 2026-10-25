@@ -11,6 +11,27 @@ session numbers in brackets).
   as they load and die without one. With their installer's registry keys
   in the prefix (ctui-wm's notes/vst-replace.md, session 283), Ozone 11
   and Ozone 11 Imager load and process.
+- Kilohearts' guesses measured through vst3host (ctui-wm's
+  notes/vst-replace.md "The Kilohearts guesses, measured"), the corpus'
+  setups scored against the plugin, weighted by the relevant corpus:
+  - **daw.saturator**: drive from -12 dB; c-µdsp's tanh and quintic
+    curves (Overdrive, Saturate); appended knobs bias, spread, dynamics
+    (a level follower: g f(drive x / g), g = 1 - dyn + dyn * level) and
+    a DC filter (10 Hz ours, the default; 30 Hz; off) -- the vector path
+    and its bits kept while bias, spread and dynamics are 0. The import:
+    Kilohearts' curves, defaults, all knobs, no Utility rack under 0 dB.
+    Distortion 4.55 -> 0.55 dB;
+  - **daw.delay**: ping pong a list (off, on -- the saved 1 --, crossed:
+    Kilohearts'), a tone (first-order shelves on every pass, 48-49 dB a
+    second of delay: 1140 Hz under 0, 524 Hz over), a duck mode
+    (compress, ours; crossfade: the mix towards the dry by min(1, 10
+    duck^2 level), a 72 ms mean square of the input). Delay 13.26 ->
+    0.19 dB;
+  - Limiter (0.21) and Filter (0.00) right already; the Ensemble, Reverb,
+    Phaser and Flanger next.
+  - Tests: fx_test's crossed ping pong, tone shelves, crossfade shares
+    and a hash; khs_test's Distortion and Delay mappings. The relevant
+    corpus imported again: 255 of 262 as before.
 
 ## Session 75 (2026-10-25) [ctui-wm 282]: Kilohearts' Transient Shaper
 

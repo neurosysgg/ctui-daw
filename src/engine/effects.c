@@ -56,6 +56,20 @@ int daw_delay_division(double beats) {
 #define DLY_CHUNK 256
 
 enum { G_TIME, G_FEEDBACK, G_DLY_OUT };
+/* ping pong: off; on -- Ableton's, the input summed into the left, each
+ * side's repeats into the other; crossed -- Kilohearts' Delay's (measured,
+ * ctui-wm's notes/vst-replace.md), each side's input into its own line,
+ * the lines feeding each other and each heard on the other side */
+static const char *const DLY_PP[] = {"off", "on", "crossed"};
+/* the duck: compress -- the wet pulled down by a compressor keyed by the
+ * input (below); crossfade -- Kilohearts' Delay's (measured): the mix
+ * itself taken towards the dry, by min(1, 10 duck^2 level), the level
+ * the input's mean square (both channels) through a 72 ms one-pole, its
+ * root: the echoes give way to the input while it plays, back as it
+ * stops (the plugin's to 2e-4 of the mix) */
+static const char *const DLY_DUCKS[] = {"compress", "crossfade"};
+#define DLY_XF_MS 72.15
+#define DLY_XF_GAIN 10.0f
 static const char *const DLY_GROUPS[] = {"Time", "Feedback", "Out"};
 
 static const DAW_PARAM_INFO DLY_INFO[DLY_PARAMS] = {
@@ -65,7 +79,7 @@ static const DAW_PARAM_INFO DLY_INFO[DLY_PARAMS] = {
     {4, "time left", "ms", 1, 2000, 250, LOG, NULL, A, G_TIME, "ms L"},
     {5, "time right", "ms", 1, 2000, 375, LOG, NULL, A, G_TIME, "ms R"},
     {6, "link", "", 0, 1, 1, TOGGLE, NULL, A, G_TIME, NULL},
-    {7, "ping pong", "", 0, 1, 0, TOGGLE, NULL, A, G_FEEDBACK, "pingpong"},
+    {7, "ping pong", "", 0, 2, 0, LIST, DLY_PP, A, G_FEEDBACK, "pingpong"},
     {8, "feedback", "%", 0, 95, 40, LIN, NULL, A, G_FEEDBACK, "fb"},
     {9, "filter", "", 0, 1, 1, TOGGLE, NULL, A, G_FEEDBACK, NULL},
     {10, "filter freq", "Hz", 50, 18000, 1000, LOG, NULL, A, G_FEEDBACK,
@@ -74,7 +88,20 @@ static const DAW_PARAM_INFO DLY_INFO[DLY_PARAMS] = {
     {12, "dry/wet", "%", 0, 100, 50, LIN, NULL, A, G_DLY_OUT, "mix"},
     {13, "duck", "%", 0, 100, 0, LIN, NULL, A, G_DLY_OUT, NULL},
     {14, "pan", "", -1, 1, 0, LIN, NULL, A, G_DLY_OUT, NULL},
+    {15, "tone", "%", -100, 100, 0, LIN, NULL, A, G_FEEDBACK, NULL},
+    {16, "duck mode", "", 0, 1, 0, LIST, DLY_DUCKS, A, G_DLY_OUT, "ducking"},
 };
+
+/* the tone: Kilohearts' Delay's, measured -- first-order shelves on all
+ * the lines give back (so a repeat's compounds), as deep as the time is
+ * long (a damping per second, not per repeat): under 0 a high shelf at
+ * 1140 Hz, 48.1 dB down a second of delay at -100 %; over 0 a low shelf
+ * at 524 Hz, 49.4 dB a second at 100 % (the plugin's to 0.06 dB rms,
+ * delays of 50 .. 500 ms) */
+#define DLY_TONE_HI_HZ 1140.3f
+#define DLY_TONE_LO_HZ 523.8f
+#define DLY_TONE_HI_DB 48.11f
+#define DLY_TONE_LO_DB 49.38f
 
 /* the duck's compressor: the wet pulled down to where the input stays
  * under its threshold -- an input at -10 dB takes it 30 dB down, gone in
@@ -95,7 +122,11 @@ typedef struct {
   UDSP_SMOOTH duck;      /* a fraction */
   UDSP_SMOOTH gl, gr;    /* the wet's pan */
   UDSP_COMP comp;        /* the duck's */
+  float xf, xf_pole;     /* the crossfade's mean square, its one-pole */
   UDSP_EQ_BAND lo, hi;   /* the feedback's band */
+  UDSP_SMOOTH gh, glo;   /* the tone's shelves' gains */
+  float th, tlo;         /* their one-poles' coefficients, g / (1 + g) */
+  float sh[2], slo[2];   /* and states */
   UDSP_LINE line[2];
   /* a chunk's times, reads (then the band's, interleaved) and pushes */
   float dt[2][DLY_CHUNK], y[2][DLY_CHUNK], yb[2 * DLY_CHUNK],
@@ -109,6 +140,14 @@ static uint32_t dly_line(uint32_t rate) {
 
 static size_t dly_size(const DAW_SETUP *s) {
   return sizeof(DLY) + 2 * (size_t)dly_line(s->rate) * sizeof(float);
+}
+
+/* a trapezoidal one-pole's g / (1 + g), g = tan(pi hz / rate) -- the
+ * oscillator's sine over its cosine, as c-µdsp's EQ: no libm */
+static float dly_pole(float hz, uint32_t rate) {
+  const float t = hz / (float)rate;
+  const float g = udsp_osc_sine(0.5f * t) / udsp_osc_sine(0.5f * t + 0.25f);
+  return g / (1.0f + g);
 }
 
 static void dly_init(void *st, const DAW_SETUP *s, const void *data) {
@@ -128,11 +167,29 @@ static void dly_init(void *st, const DAW_SETUP *s, const void *data) {
   udsp_smooth_init(&d->duck, 0.0f, daw_fx_smooth_frames(s->rate));
   udsp_smooth_init(&d->gl, 1.0f, daw_fx_smooth_frames(s->rate));
   udsp_smooth_init(&d->gr, 1.0f, daw_fx_smooth_frames(s->rate));
+  udsp_smooth_init(&d->gh, 1.0f, daw_fx_smooth_frames(s->rate));
+  udsp_smooth_init(&d->glo, 1.0f, daw_fx_smooth_frames(s->rate));
+  d->th = dly_pole(DLY_TONE_HI_HZ, s->rate);
+  d->tlo = dly_pole(DLY_TONE_LO_HZ, s->rate);
+  d->sh[0] = d->sh[1] = d->slo[0] = d->slo[1] = 0.0f;
+  d->xf = 0.0f;
+  d->xf_pole = (float)udsp_exp2(-1.4426950408889634 * 1000.0 /
+                                (DLY_XF_MS * (double)s->rate));
   udsp_comp_set(&d->comp, DLY_DUCK_DB, 1e9f, DLY_DUCK_KNEE, DLY_DUCK_ATTACK,
                 DLY_DUCK_RELEASE, 0, s->rate);
   udsp_comp_reset(&d->comp);
   udsp_eq_reset(&d->lo);
   udsp_eq_reset(&d->hi);
+}
+
+/* the tone's shelves' gains for the tone and the times (their mean) */
+static void dly_tone_gains(DLY *d) {
+  const float x = d->p[DLY_TONE] * 0.01f;
+  const float sec = 0.5f * (d->target[0] + d->target[1]) / (float)d->rate;
+  daw_fx_glide(&d->gh, daw_fx_db(x < 0.0f ? x * sec * DLY_TONE_HI_DB : 0.0f),
+               d->live);
+  daw_fx_glide(&d->glo, daw_fx_db(x > 0.0f ? -x * sec * DLY_TONE_LO_DB : 0.0f),
+               d->live);
 }
 
 /* the times the parameters and the tempo ask for, in frames */
@@ -152,6 +209,7 @@ static void dly_targets(DLY *d) {
       d->d[c] = d->target[c];
     }
   }
+  dly_tone_gains(d);
 }
 
 static void dly_band(DLY *d) {
@@ -188,10 +246,38 @@ static void dly_set(void *st, uint32_t i, float x) {
     dly_band(d);
     break;
   case DLY_PINGPONG:
+  case DLY_DUCK_MODE:
+    break;
+  case DLY_TONE:
+    dly_tone_gains(d);
     break;
   default:
     dly_targets(d);
     break;
+  }
+}
+
+/* the tone's shelves over n interleaved frames: lp + gh hp, then
+ * glo lp + hp; the gains are 1 only at 0 */
+static void dly_tone(DLY *d, float *y, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    const float gh = udsp_smooth_next(&d->gh), glo = udsp_smooth_next(&d->glo);
+    if (gh == 1.0f && glo == 1.0f) {
+      /* back at 0 (a frame at a time: where it lands doesn't depend on
+       * the chunks): the frames as they are, the poles at rest */
+      d->sh[0] = d->sh[1] = d->slo[0] = d->slo[1] = 0.0f;
+      continue;
+    }
+    for (int c = 0; c < 2; c++) {
+      float x = y[2 * i + c];
+      float v = (x - d->sh[c]) * d->th, lp = v + d->sh[c];
+      d->sh[c] = lp + v;
+      x = lp + gh * (x - lp);
+      v = (x - d->slo[c]) * d->tlo;
+      lp = v + d->slo[c];
+      d->slo[c] = lp + v;
+      y[2 * i + c] = glo * lp + (x - lp);
+    }
   }
 }
 
@@ -203,7 +289,7 @@ static void dly_set(void *st, uint32_t i, float x) {
 static void dly_render(void *st, float *io, uint32_t frames) {
   DLY *d = st;
   const int filter = d->p[DLY_FILTER] >= 0.5f;
-  const int pp = d->p[DLY_PINGPONG] >= 0.5f;
+  const int pp = (int)(d->p[DLY_PINGPONG] + 0.5f);
   while (frames) {
     const uint32_t want = frames < DLY_CHUNK ? frames : DLY_CHUNK;
     for (int c = 0; c < 2; c++) {
@@ -237,13 +323,30 @@ static void dly_render(void *st, float *io, uint32_t frames) {
       UDSP_EQ_BAND *const band[2] = {&d->lo, &d->hi};
       udsp_eq_chain(band, 2, d->yb, k);
     }
+    if (!udsp_smooth_settled(&d->gh) || !udsp_smooth_settled(&d->glo) ||
+        d->gh.value != 1.0f || d->glo.value != 1.0f) {
+      dly_tone(d, d->yb, k);
+    } else {
+      d->sh[0] = d->sh[1] = d->slo[0] = d->slo[1] = 0.0f;
+    }
     /* the duck's detector listens only while it's in use: turned up, it
      * starts from rest (its attack a couple of ms) */
     const int ducking = !udsp_smooth_settled(&d->duck) || d->duck.value != 0.0f;
+    const int fade = d->p[DLY_DUCK_MODE] >= 0.5f;
     const int shaped = ducking || !udsp_smooth_settled(&d->gl) ||
                        !udsp_smooth_settled(&d->gr) || d->gl.value != 1.0f ||
                        d->gr.value != 1.0f;
-    if (ducking) {
+    if (fade) {
+      /* the crossfade's level runs whatever the duck: turned up, it
+       * knows the input already */
+      udsp_comp_reset(&d->comp);
+      for (uint32_t i = 0; i < k; i++) {
+        const float l = io[2 * i], r = io[2 * i + 1];
+        d->xf = 0.5f * (l * l + r * r) +
+                d->xf_pole * (d->xf - 0.5f * (l * l + r * r));
+        d->gain[i] = sqrtf(d->xf);
+      }
+    } else if (ducking) {
       udsp_comp_gain(&d->comp, io, d->gain, k);
     } else {
       udsp_comp_reset(&d->comp);
@@ -254,8 +357,16 @@ static void dly_render(void *st, float *io, uint32_t frames) {
     for (uint32_t i = 0; i < k; i++) {
       const float fb = udsp_smooth_next(&d->fb), m = udsp_smooth_next(&d->mix);
       const float l = io[2 * i], r = io[2 * i + 1];
-      const float y0 = d->yb[2 * i], y1 = d->yb[2 * i + 1];
-      if (pp) {
+      float y0 = d->yb[2 * i], y1 = d->yb[2 * i + 1];
+      if (pp == 2) {
+        /* each side into its own line, the lines into each other; heard
+         * crossed */
+        d->push[0][i] = l + fb * y1;
+        d->push[1][i] = r + fb * y0;
+        const float t = y0;
+        y0 = y1;
+        y1 = t;
+      } else if (pp) {
         /* the input into the left, each side's repeats into the other */
         d->push[0][i] = 0.5f * (l + r) + fb * y1;
         d->push[1][i] = fb * y0;
@@ -264,15 +375,21 @@ static void dly_render(void *st, float *io, uint32_t frames) {
         d->push[1][i] = r + fb * y1;
       }
       /* the duck and the pan on what's heard, not on the repeats */
-      float o0 = y0, o1 = y1;
-      if (shaped) {
+      float o0 = y0, o1 = y1, mw = m;
+      if (shaped || fade) {
         const float u = udsp_smooth_next(&d->duck);
-        const float w = 1.0f - u + u * d->gain[i];
+        float w = 1.0f;
+        if (fade) {
+          const float c = DLY_XF_GAIN * u * u * d->gain[i];
+          mw = m * (1.0f - (c < 1.0f ? c : 1.0f));
+        } else {
+          w = 1.0f - u + u * d->gain[i];
+        }
         o0 *= w * udsp_smooth_next(&d->gl);
         o1 *= w * udsp_smooth_next(&d->gr);
       }
-      io[2 * i] = l * (1.0f - m) + o0 * m;
-      io[2 * i + 1] = r * (1.0f - m) + o1 * m;
+      io[2 * i] = l * (1.0f - mw) + o0 * mw;
+      io[2 * i + 1] = r * (1.0f - mw) + o1 * mw;
     }
     udsp_line_write(&d->line[0], d->push[0], k);
     udsp_line_write(&d->line[1], d->push[1], k);
@@ -513,27 +630,51 @@ const DAW_DEVICE_TYPE daw_chorus_type = {
 
 /* --- daw.saturator ------------------------------------------------------ */
 
-static const char *const CURVES[] = {"soft", "hard", "fold", "tube", "root"};
+static const char *const CURVES[] = {"soft", "hard", "fold",   "tube",
+                                     "root", "tanh", "quintic"};
 _Static_assert(sizeof CURVES / sizeof *CURVES == UDSP_SHAPES,
                "a name per c-µdsp shape");
+static const char *const SAT_DCS[] = {"10 Hz", "30 Hz", "off"};
 
+/* bias, spread and dynamics are Kilohearts' Distortion's, measured
+ * through the plugin (ctui-wm's notes/vst-replace.md): the curve taken at
+ * the input plus the bias, less the curve at the bias (no offset out of
+ * silence); spread adds to the left's bias and takes from the right's;
+ * dynamics scales the input by a level g before the curve and the result
+ * back after -- g = 1 - dynamics + dynamics * the level, a follower on
+ * |x| per channel (the gap halved each millisecond rising, a 36 ms
+ * release), so at 100 % the curve sees every level as 1 */
 static const DAW_PARAM_INFO SAT_INFO[SAT_PARAMS] = {
-    {1, "drive", "dB", 0, 36, 6, LIN, NULL, A, 0, NULL},
+    {1, "drive", "dB", -12, 36, 6, LIN, NULL, A, 0, NULL},
     {2, "curve", "", 0, UDSP_SHAPES - 1, 0, LIST, CURVES, A, 0, NULL},
     {3, "output", "dB", -36, 12, 0, LIN, NULL, A, 0, NULL},
     {4, "dry/wet", "%", 0, 100, 100, LIN, NULL, A, 0, "mix"},
+    {5, "bias", "", -1, 1, 0, LIN, NULL, A, 0, NULL},
+    {6, "spread", "", 0, 1, 0, LIN, NULL, A, 0, NULL},
+    {7, "dynamics", "%", 0, 100, 0, LIN, NULL, A, 0, "dyn"},
+    {8, "dc filter", "", 0, 2, 0, LIST, SAT_DCS, A, 0, "dc"},
 };
 
 typedef struct {
-  int live;
+  int live, dc_kind;
   UDSP_SHAPE curve;
-  UDSP_SMOOTH drive, out, mix; /* gains, a fraction */
-  UDSP_EQ_BAND dc;             /* the offset out: a low cut at 10 Hz */
+  UDSP_SMOOTH drive, out, mix;   /* gains, a fraction */
+  UDSP_SMOOTH bias, spread, dyn; /* as set; dynamics a fraction */
+  float env[2], att, rel;        /* the level per channel, its coefficients */
+  float rate;
+  UDSP_EQ_BAND dc; /* the offset out: a low cut at 10 Hz (or 30 Hz) */
 } SAT;
 
 static size_t sat_size(const DAW_SETUP *s) {
   (void)s;
   return sizeof(SAT);
+}
+
+static void sat_dc(SAT *t, int kind) {
+  t->dc_kind = kind;
+  udsp_eq_reset(&t->dc);
+  udsp_eq_set(&t->dc, UDSP_EQ_LOW_CUT_12, kind == 1 ? 30.0f : 10.0f, 0.7071f,
+              0.0f, t->rate);
 }
 
 static void sat_init(void *st, const DAW_SETUP *s, const void *data) {
@@ -543,8 +684,14 @@ static void sat_init(void *st, const DAW_SETUP *s, const void *data) {
   udsp_smooth_init(&t->drive, 1.0f, f);
   udsp_smooth_init(&t->out, 1.0f, f);
   udsp_smooth_init(&t->mix, 1.0f, f);
-  udsp_eq_reset(&t->dc);
-  udsp_eq_set(&t->dc, UDSP_EQ_LOW_CUT_12, 10.0f, 0.7071f, 0.0f, s->rate);
+  udsp_smooth_init(&t->bias, 0.0f, f);
+  udsp_smooth_init(&t->spread, 0.0f, f);
+  udsp_smooth_init(&t->dyn, 0.0f, f);
+  t->env[0] = t->env[1] = 0.0f;
+  t->att = (float)udsp_exp2(-1000.0 / s->rate);
+  t->rel = (float)udsp_exp2(-1.4426950408889634 * 1000.0 / (36.0 * s->rate));
+  t->rate = (float)s->rate;
+  sat_dc(t, 0);
 }
 
 static void sat_set(void *st, uint32_t i, float x) {
@@ -559,6 +706,20 @@ static void sat_set(void *st, uint32_t i, float x) {
   case SAT_OUTPUT:
     daw_fx_glide(&t->out, daw_fx_db(x), t->live);
     break;
+  case SAT_BIAS:
+    daw_fx_glide(&t->bias, x, t->live);
+    break;
+  case SAT_SPREAD:
+    daw_fx_glide(&t->spread, x, t->live);
+    break;
+  case SAT_DYNAMICS:
+    daw_fx_glide(&t->dyn, x * 0.01f, t->live);
+    break;
+  case SAT_DC:
+    if ((int)x != t->dc_kind) {
+      sat_dc(t, (int)x);
+    }
+    break;
   default:
     daw_fx_glide(&t->mix, x * 0.01f, t->live);
     break;
@@ -570,25 +731,67 @@ static int sat_settled(const SAT *t) {
          udsp_smooth_settled(&t->mix);
 }
 
-static void sat_render(void *st, float *io, uint32_t frames) {
-  SAT *t = st;
-  uint32_t i = 0;
-  /* gliding a frame at a time; settled, the rest at once in c-µdsp's
-   * lanes (the same bits) */
-  for (; i < frames && !sat_settled(t); i++) {
+/* the follower over a block, the levels kept */
+static void sat_follow(SAT *t, const float *io, uint32_t frames) {
+  for (int c = 0; c < 2; c++) {
+    float e = t->env[c];
+    for (uint32_t i = 0; i < frames; i++) {
+      const float a = fabsf(io[2 * i + c]);
+      e = a + (a > e ? t->att : t->rel) * (e - a);
+    }
+    t->env[c] = e;
+  }
+}
+
+/* bias, spread or dynamics in: a frame at a time */
+static void sat_shaped(SAT *t, float *io, uint32_t frames) {
+  for (uint32_t i = 0; i < frames; i++) {
     const float g = udsp_smooth_next(&t->drive), o = udsp_smooth_next(&t->out);
-    const float m = udsp_smooth_next(&t->mix);
+    const float m = udsp_smooth_next(&t->mix), b = udsp_smooth_next(&t->bias);
+    const float sp = udsp_smooth_next(&t->spread);
+    const float d = udsp_smooth_next(&t->dyn);
     for (int c = 0; c < 2; c++) {
-      const float x = io[2 * i + c];
-      const float w = udsp_shape1(t->curve, x * g);
+      const float x = io[2 * i + c], a = fabsf(x);
+      const float e = t->env[c] =
+          a + (a > t->env[c] ? t->att : t->rel) * (t->env[c] - a);
+      const float lv = fmaxf(1.0f - d + d * e, 1e-6f);
+      const float bb = c ? b - sp : b + sp;
+      const float w = lv * (udsp_shape1(t->curve, x * g / lv + bb) -
+                            udsp_shape1(t->curve, bb));
       io[2 * i + c] = (x * (1.0f - m) + w * m) * o;
     }
   }
-  if (i < frames) {
-    udsp_shape_mix(io + 2 * i, 2 * (size_t)(frames - i), t->curve,
-                   t->drive.value, t->mix.value, t->out.value);
+}
+
+static void sat_render(void *st, float *io, uint32_t frames) {
+  SAT *t = st;
+  if (!udsp_smooth_settled(&t->bias) || !udsp_smooth_settled(&t->spread) ||
+      !udsp_smooth_settled(&t->dyn) || t->bias.value != 0.0f ||
+      t->spread.value != 0.0f || t->dyn.value != 0.0f) {
+    sat_shaped(t, io, frames);
+  } else {
+    sat_follow(t, io, frames);
+    uint32_t i = 0;
+    /* gliding a frame at a time; settled, the rest at once in c-µdsp's
+     * lanes (the same bits) */
+    for (; i < frames && !sat_settled(t); i++) {
+      const float g = udsp_smooth_next(&t->drive),
+                  o = udsp_smooth_next(&t->out);
+      const float m = udsp_smooth_next(&t->mix);
+      for (int c = 0; c < 2; c++) {
+        const float x = io[2 * i + c];
+        const float w = udsp_shape1(t->curve, x * g);
+        io[2 * i + c] = (x * (1.0f - m) + w * m) * o;
+      }
+    }
+    if (i < frames) {
+      udsp_shape_mix(io + 2 * i, 2 * (size_t)(frames - i), t->curve,
+                     t->drive.value, t->mix.value, t->out.value);
+    }
   }
-  udsp_eq_stereo(&t->dc, io, frames);
+  if (t->dc_kind != 2) {
+    udsp_eq_stereo(&t->dc, io, frames);
+  }
 }
 
 static const DAW_SPLIT SAT_SPLIT = {sat_set, NULL, sat_render};

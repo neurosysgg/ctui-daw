@@ -1391,7 +1391,7 @@ static void test_khs_slots(void) {
                                                          : NULL,
                    *li = sat ? fx->chain.devices[1] : NULL;
   DAW_TEST_ASSERT(sat && !strcmp(sat->type->id, "daw.saturator") &&
-                      sat->bypass && pv(sat, "curve") == 3 &&
+                      sat->bypass && pv(sat, "curve") == UDSP_SHAPE_TANH &&
                       fabsf(pv(sat, "drive") - 20 * log10f(2)) < 1e-4f,
                   "a Kilohearts Distortion that's off: our saturator, "
                   "bypassed");

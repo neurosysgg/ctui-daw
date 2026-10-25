@@ -19,6 +19,7 @@
 #include "engine/control.h"
 #include "engine/model.h"
 #include "engine/updown.h"
+#include "fx/shape.h"
 #include "import/khs.h"
 #include "import/khs_build.h"
 #include "import/zip.h"
@@ -454,41 +455,54 @@ static void test_distortion(void) {
                           "\"dynamics\": \"0\", \"dc_filter\": \"true\"}}",
                           &ch, &made);
   DAW_TEST_ASSERT(is(d, "daw.saturator") && near(pv(d, "drive"), 20) &&
-                      pv(d, "curve") == 0 && pv(d, "output") == 0 &&
-                      near(pv(d, "dry/wet"), 50) && !lines[0] &&
-                      !strcmp(made, "our saturator"),
-                  "Distortion: saturate the soft curve, its drive in dB, its "
-                  "mix; nothing reported");
-  static const char *const types[][2] = {
-      {"overdrive", "3"}, {"hardclip", "1"}, {"foldback", "2"}};
+                      pv(d, "curve") == UDSP_SHAPE_QUINTIC &&
+                      pv(d, "output") == 0 && near(pv(d, "dry/wet"), 50) &&
+                      pv(d, "dynamics") == 0 && pv(d, "dc filter") == 1 &&
+                      !lines[0] && !strcmp(made, "our saturator"),
+                  "Distortion: saturate the quintic, its drive in dB, its "
+                  "mix, the DC filter 30 Hz; nothing reported");
+  static const struct {
+    const char *type;
+    int curve;
+  } types[] = {{"overdrive", UDSP_SHAPE_TANH},
+               {"hardclip", UDSP_SHAPE_HARD},
+               {"sine", UDSP_SHAPE_FOLD}};
   for (int i = 0; i < 3; i++) {
     char json[200];
     snprintf(json, sizeof json,
              "{\"model\": {\"$type\": \"distortion\", \"type\": \"%s\"}}",
-             types[i][0]);
+             types[i].type);
     d = made_of(json, &ch, &made);
     DAW_TEST_ASSERT(is(d, "daw.saturator") &&
-                        pv(d, "curve") == (float)atoi(types[i][1]),
-                    "%s: curve %s", types[i][0], types[i][1]);
+                        pv(d, "curve") == (float)types[i].curve && !lines[0],
+                    "%s: curve %d, nothing reported", types[i].type,
+                    types[i].curve);
   }
+  d = made_of("{\"model\": {\"$type\": \"distortion\"}}", &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.saturator") && pv(d, "curve") == UDSP_SHAPE_TANH &&
+                      near(pv(d, "drive"), 20 * log10(2)) &&
+                      pv(d, "dynamics") == 50 && pv(d, "dc filter") == 1,
+                  "knobs left out: Kilohearts' defaults (overdrive, drive "
+                  "2, dynamics 50 %%, the DC filter on)");
   d = made_of("{\"model\": {\"$type\": \"distortion\", \"type\": \"sine\", "
-              "\"drive\": \"0.5\", \"bias\": \"-1\", \"spread\": \"0.2\", "
+              "\"drive\": \"0.5\", \"bias\": \"-0.5\", \"spread\": \"0.2\", "
               "\"dynamics\": \"1\", \"dc_filter\": \"false\"}}",
               &ch, &made);
-  const DAW_DEVICE *u = in_rack(d, 0), *s = in_rack(d, 1);
-  DAW_TEST_ASSERT(is(d, DAW_EFFECT_RACK) && is(u, "daw.utility") &&
-                      near(pv(u, "gain"), 20 * log10(0.5)) &&
-                      is(s, "daw.saturator") && pv(s, "drive") == 0 &&
-                      pv(s, "curve") == 0 &&
-                      !strcmp(made, "our saturator, a Utility before it"),
-                  "a drive under 0 dB: a Utility before, our drive 0; an "
-                  "unknown type the soft curve");
-  static const char *const said[] = {"sine: the soft curve", "bias: left out",
-                                     "spread: left out", "dynamics: left out",
-                                     "DC filter off"};
-  for (size_t i = 0; i < sizeof said / sizeof *said; i++) {
-    DAW_TEST_ASSERT(strstr(lines, said[i]) != NULL, "reported: %s", said[i]);
-  }
+  DAW_TEST_ASSERT(is(d, "daw.saturator") &&
+                      near(pv(d, "drive"), 20 * log10(0.5 * 1.5707963)) &&
+                      near(pv(d, "bias"), -0.5 * 1.5707963) &&
+                      near(pv(d, "spread"), 0.2 * 1.5707963) &&
+                      pv(d, "dynamics") == 100 && pv(d, "dc filter") == 2 &&
+                      !lines[0],
+                  "sine: our fold, drive, bias and spread times pi / 2; "
+                  "dynamics, the DC filter off; one device, a drive under 0 "
+                  "dB ours");
+  d = made_of("{\"model\": {\"$type\": \"distortion\", \"type\": "
+              "\"foldback\"}}",
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.saturator") && pv(d, "curve") == UDSP_SHAPE_FOLD &&
+                      strstr(lines, "foldback: our fold curve, the nearest"),
+                  "foldback: the fold, reported");
   d = made_of("{\"model\": {\"$type\": \"distortion\", \"drive\": \"1000\"}}",
               &ch, &made);
   DAW_TEST_ASSERT(is(d, "daw.saturator") && pv(d, "drive") == 36 &&
@@ -1213,16 +1227,16 @@ static void test_delay(void) {
         "\"-0.25\", \"ping_pong\": \"true\", \"sync_mode\": \"sync\", "
         "\"tone\": \"0.42095268\""),
       &ch, &made);
-  DAW_TEST_ASSERT(is(d, "daw.delay") && pv(d, "sync") == 1 &&
-                      pv(d, "div left") == 5 && pv(d, "div right") == 5 &&
-                      pv(d, "link") == 1 && pv(d, "ping pong") == 1 &&
-                      near(pv(d, "feedback"), 50) && pv(d, "filter") == 0 &&
-                      near(pv(d, "dry/wet"), 29.04762) &&
-                      near(pv(d, "duck"), 100) && near(pv(d, "pan"), -0.25) &&
-                      !strcmp(made, "our delay") &&
-                      strstr(lines, "a Delay's tone: left out"),
-                  "2/16 synced: our 1/8, ping-pong, ducked, panned; the tone "
-                  "reported");
+  DAW_TEST_ASSERT(
+      is(d, "daw.delay") && pv(d, "sync") == 1 && pv(d, "div left") == 5 &&
+          pv(d, "div right") == 5 && pv(d, "link") == 1 &&
+          pv(d, "ping pong") == 2 && near(pv(d, "feedback"), 50) &&
+          pv(d, "filter") == 0 && near(pv(d, "dry/wet"), 29.04762) &&
+          near(pv(d, "duck"), 100) && near(pv(d, "pan"), -0.25) &&
+          near(pv(d, "tone"), 42.095268) && pv(d, "duck mode") == 1 &&
+          !strcmp(made, "our delay") && !lines[0],
+      "2/16 synced: our 1/8, ping-pong crossed, ducked, panned, "
+      "its tone; nothing reported");
   d = made_of(M("\"$type\": \"delay\", \"delay_denominator\": "
                 "\"denominator_8t\", \"delay_numerator\": \"1\""),
               &ch, &made);

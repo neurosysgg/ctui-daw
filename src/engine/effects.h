@@ -41,6 +41,8 @@ enum {
   DLY_MIX,
   DLY_DUCK,
   DLY_PAN,
+  DLY_TONE,
+  DLY_DUCK_MODE,
   DLY_PARAMS
 };
 
@@ -63,7 +65,17 @@ enum {
   CHO_PARAMS
 };
 
-enum { SAT_DRIVE, SAT_CURVE, SAT_OUTPUT, SAT_MIX, SAT_PARAMS };
+enum {
+  SAT_DRIVE,
+  SAT_CURVE,
+  SAT_OUTPUT,
+  SAT_MIX,
+  SAT_BIAS,
+  SAT_SPREAD,
+  SAT_DYNAMICS,
+  SAT_DC,
+  SAT_PARAMS
+};
 
 enum {
   REV_PREDELAY,

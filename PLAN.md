@@ -153,9 +153,12 @@ exactly (all of the corpus'); Kilohearts' Dynamics measured and
 daw.dynamics given its power detector and a lookahead (0.38 dB rms on
 the corpus' setups, 5.19 before). Session 75: Kilohearts' Transient
 Shaper measured and daw.transient made its model (0.28 dB rms on the
-corpus' 59 enabled setups, 6.9 before). Next: ctui-wm's
-notes/vst-replace.md "Next" (the other Kilohearts guesses measured,
-LuxeVerb / Vocodex).
+corpus' 59 enabled setups, 6.9 before). Session 76: the Distortion
+(daw.saturator's curves, bias / spread / dynamics, DC filter: 4.55 ->
+0.55 dB) and the Delay (crossed ping pong, tone, crossfade duck: 13.26
+-> 0.19) measured and made Kilohearts'. Next: ctui-wm's
+notes/vst-replace.md "Next" (the Ensemble, Reverb, Phaser, Flanger;
+LuxeVerb / Vocodex placeholders for now).
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

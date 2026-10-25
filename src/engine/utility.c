@@ -9,6 +9,7 @@
 #include "synth/pitch.h"
 
 #include "fx.h"
+#include "modulator.h"
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
 
@@ -39,6 +40,7 @@ static const DAW_PARAM_INFO UT_INFO[UT_PARAMS] = {
      NULL},
     {12, "balance", "", -1, 1, 0, LIN, NULL, A, G_OUTPUT, NULL},
     {13, "mute", "", 0, 1, 0, TOGGLE, NULL, A, G_OUTPUT, NULL},
+    {14, "level", "%", 0, 100, 100, LIN, NULL, A, G_OUTPUT, NULL},
 };
 
 typedef struct {
@@ -50,6 +52,7 @@ typedef struct {
    * frequency (octaves over 1 kHz), the mid's and the side's gains, the
    * output's two */
   UDSP_SMOOTH a[4], dc, bass, oct, gm, gs, gl, gr;
+  UDSP_SMOOTH lv; /* the level: a modulator's tick's glide */
   UDSP_EQ_BAND dc_cut;
   UDSP_XOVER xo; /* the bass mono's split */
   float dry[2 * DAW_MAX_BLOCK];
@@ -125,6 +128,7 @@ static void ut_targets(UT *u) {
                       : daw_fx_db(u->v[UT_GAIN]);
   ut_glide(&u->gl, g * bl, u->live);
   ut_glide(&u->gr, g * br, u->live);
+  ut_glide(&u->lv, u->v[UT_LEVEL] * 0.01f, u->live);
 }
 
 static void ut_init(void *st, const DAW_SETUP *s, const void *data) {
@@ -138,6 +142,7 @@ static void ut_init(void *st, const DAW_SETUP *s, const void *data) {
   for (uint32_t k = 0; k < N(all); k++) {
     udsp_smooth_init(all[k], 0.0f, f);
   }
+  udsp_smooth_init(&u->lv, 0.0f, DAW_MOD_CR);
   for (uint32_t i = 0; i < UT_PARAMS; i++) {
     u->v[i] = UT_INFO[i].def;
   }
@@ -170,7 +175,7 @@ static int ut_settled(const UT *u) {
          udsp_smooth_settled(&u->dc) && udsp_smooth_settled(&u->bass) &&
          udsp_smooth_settled(&u->oct) && udsp_smooth_settled(&u->gm) &&
          udsp_smooth_settled(&u->gs) && udsp_smooth_settled(&u->gl) &&
-         udsp_smooth_settled(&u->gr);
+         udsp_smooth_settled(&u->gr) && udsp_smooth_settled(&u->lv);
 }
 
 /* settled where nothing changes the signal: each stage's identity is
@@ -179,7 +184,8 @@ static int ut_identity(const UT *u) {
   return ut_settled(u) && u->a[0].value == 1.0f && u->a[1].value == 0.0f &&
          u->a[2].value == 0.0f && u->a[3].value == 1.0f &&
          u->dc.value == 0.0f && u->bass.value == 0.0f && u->gm.value == 1.0f &&
-         u->gs.value == 1.0f && u->gl.value == 1.0f && u->gr.value == 1.0f;
+         u->gs.value == 1.0f && u->gl.value == 1.0f && u->gr.value == 1.0f &&
+         u->lv.value == 1.0f;
 }
 
 /* k frames, the stages in turn. The width as a matrix too -- left =
@@ -222,8 +228,10 @@ static void ut_run(UT *u, float *io, uint32_t k) {
     const float l = io[2 * i], r = io[2 * i + 1];
     const float gm = udsp_smooth_next(&u->gm), gs = udsp_smooth_next(&u->gs);
     const float p = (gm + gs) * 0.5f, q = (gm - gs) * 0.5f;
-    io[2 * i] = (p * l + q * r) * udsp_smooth_next(&u->gl);
-    io[2 * i + 1] = (q * l + p * r) * udsp_smooth_next(&u->gr);
+    /* the level after the gain: at 1 the same bits as without it */
+    const float lv = udsp_smooth_next(&u->lv);
+    io[2 * i] = (p * l + q * r) * udsp_smooth_next(&u->gl) * lv;
+    io[2 * i + 1] = (q * l + p * r) * udsp_smooth_next(&u->gr) * lv;
   }
 }
 

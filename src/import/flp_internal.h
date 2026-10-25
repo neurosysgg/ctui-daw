@@ -245,6 +245,13 @@ typedef struct {
 
 /* where an FL plugin's parameter went: the device, its parameter, FL's
  * 0..1 as its value */
+/* an LFOTool's rack waiting for the notes of a MIDI Out channel on its
+ * MIDI port (flp_lfotool.c) */
+typedef struct {
+  DAW_DEVICE *rack;
+  int port;
+} FLP_EAR;
+
 typedef struct {
   DAW_DEVICE *dev;
   uint32_t param;
@@ -267,6 +274,8 @@ typedef struct {
   FLP_PLACED *placed; /* each insert's (doc->n_ins; NULL no mixer) */
   FLP_NATIVE *natives;
   size_t n_natives, cap_natives;
+  FLP_EAR *ears;
+  size_t n_ears, cap_ears;
   int64_t end;
   /* counted, a report line each */
   size_t muted, slides, orphans, fine, pan, mods;
@@ -294,8 +303,18 @@ int daw_flp_fx(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
                size_t n);
 /* a VST2 by its id (record 51's four bytes; its parameters p, n bytes)
  * as ours at the end of ch: 1 made, 0 not one of those */
+/* port: the wrapper's MIDI input port (-1 none) */
 int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
-                 size_t n);
+                 size_t n, int port);
+/* the song's tempo at its start */
+double daw_flp_start_bpm(const FLP_BUILD *b);
+/* Xfer's LFOTool as ours (flp_lfotool.c): its rack, NULL kept a
+ * placeholder (reported); a retriggered one's port waits in b->ears */
+DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
+                            size_t n, int port);
+/* after the tracks: each waiting LFOTool hears the MIDI Out channel on
+ * its port */
+void daw_flp_ears(FLP_BUILD *b);
 /* a device made ours remembered as kind (flp_fx.c's, or FLP_NATIVE_KHS);
  * what top was made as, 0 not one of those */
 void daw_flp_native(FLP_BUILD *b, DAW_DEVICE *top, int kind);

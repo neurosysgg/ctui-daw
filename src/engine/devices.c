@@ -623,9 +623,8 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
       {99 + 16 * (k), "mod " #k " release slope", "",   -1.0f, 1.0f,           \
        0.0f,          DAW_SCALE_LINEAR,           NULL, MA,    k,              \
        "R slope"},                                                             \
-      {96 + 16 * (k), "mod " #k " retrig", "",   0.0f, 1.0f,                   \
-       0.0f,          DAW_SCALE_TOGGLE,    NULL, MA,   k,                      \
-       "Retrig"},                                                              \
+      {96 + 16 * (k),  "mod " #k " retrig",   "", 0.0f, 2.0f,    0.0f,         \
+       DAW_SCALE_LIST, DAW_MOD_RETRIG_LABELS, MA, k,    "Retrig"},             \
       MOD_POINTS(k)
 #define MODULATORS                                                             \
   MODULATOR(1), MODULATOR(2), MODULATOR(3), MODULATOR(4), MODULATOR(5),        \

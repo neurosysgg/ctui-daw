@@ -286,8 +286,10 @@ typedef enum {
   DAW_MOD_SUSTAIN,
   DAW_MOD_RELEASE,
   DAW_MOD_R_SLOPE,
-  DAW_MOD_RETRIG, /* an LFO's or a random one's: back to its phase at a
-                   * note on */
+  /* an LFO's or a random one's (DAW_MOD_RETRIGS): back to its phase at a
+   * note on -- once (LFOTool's Env, ctui-wm's notes/vst-replace.md v6):
+   * then a cycle and held at its end until the next */
+  DAW_MOD_RETRIG,
   /* an LFO's drawn shape (its shape DAW_MOD_DRAWN): a count, then
    * DAW_MOD_MAX_POINTS points of x (0..1 of a cycle), y (-1..1) and the
    * curve to the next, sorted by x -- the synth's LFOs' (synth.h's
@@ -297,6 +299,7 @@ typedef enum {
 } DAW_MOD_FIELD;
 #define DAW_MOD_MAX_POINTS 32
 enum { DAW_MOD_OFF, DAW_MOD_LFO, DAW_MOD_RANDOM, DAW_MOD_ENV, DAW_MOD_KINDS_N };
+enum { DAW_RETRIG_OFF, DAW_RETRIG_ON, DAW_RETRIG_ONCE, DAW_MOD_RETRIGS_N };
 /* rack parameter index of modulator k's field f */
 #define DAW_RACK_MOD(k, f)                                                     \
   (DAW_RACK_PARAMS + (uint32_t)(k) * DAW_MOD_FIELDS + (uint32_t)(f))

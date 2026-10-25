@@ -706,8 +706,39 @@ static void test_routes(void) {
   daw_project_free(p);
 }
 
+/* retriggered once (LFOTool's Env): free-running before a note; from the
+ * note one cycle, then held at its end; the next note again */
+static void test_once(void) {
+  float pr[DAW_RACK_ALL], v[64];
+  DAW_MODS s;
+  params_of(pr, DAW_MOD_LFO, 2); /* saw up, 16 ticks a cycle */
+  pr[DAW_RACK_MOD(0, DAW_MOD_RETRIG)] = DAW_RETRIG_ONCE;
+  daw_mods_init(&s, 1);
+  ticks(&s, pr, v, 20);
+  const int ran = v[17] < v[15] && v[16] == -1.0f; /* looped freely */
+  daw_mods_note(&s, pr, 1);
+  ticks(&s, pr, v, 40);
+  const int cycle = v[0] == -1.0f && v[15] == -1.0f + 15 * 0.125f;
+  int held = 1;
+  for (int k = 16; k < 40; k++) {
+    held &= v[k] > 0.999f && v[k] == v[16];
+  }
+  daw_mods_note(&s, pr, 0);
+  ticks(&s, pr, v + 40, 2);
+  daw_mods_note(&s, pr, 1);
+  ticks(&s, pr, v + 42, 3);
+  DAW_TEST_ASSERT(ran && cycle && held && v[41] == v[16] && v[42] == -1.0f &&
+                      v[44] == -0.75f,
+                  "once: free before a note, a cycle from it, held at its end "
+                  "(a note off changes nothing), again at the next (%g %g)",
+                  v[16], v[44]);
+  DAW_TEST_ASSERT(!strcmp(DAW_MOD_RETRIG_LABELS[DAW_RETRIG_ONCE], "once"),
+                  "the retrigger's list: off, on, once");
+}
+
 int main(void) {
   test_lfo();
+  test_once();
   test_random();
   test_sync();
   test_render();

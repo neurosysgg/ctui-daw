@@ -245,6 +245,13 @@ or offline, and a command line:
   name are numbered ("Kilohearts Resonator 2.json"). mda Overdrive (a VST2, its parameters as
   FL's wrapper keeps them) as the saturator on its root curve, mda's
   drive its dry/wet, an output past +12 dB in a Utility after it.
+  Xfer's LFOTool (a VST2, its chunk read as the plugin keeps it) as an
+  Audio Effect Rack whose drawn LFO moves a Utility's level -- its
+  volume graph's gain over a cycle, LFOTool's curves and Smooth baked
+  in, fitted into 32 points; synced or in Hz; retriggered once (Env) or
+  on (Trig) by the notes of the FL MIDI Out channel on its MIDI port;
+  one with its filter, pan, crossover split, MIDI gate / velocity /
+  rate modes, swing, PWM or a graph's warp a placeholder, reported.
   The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
@@ -301,7 +308,10 @@ or offline, and a command line:
   a knob, the knob's menu for depths, alt+drag on the knob a depth, the
   dot on its ring where the modulators have it now. An envelope (ADSR,
   each segment's slope) started by the rack's notes; an LFO's shape
-  drawn by points in the LFO editor (its view's menu, or E).
+  drawn by points in the LFO editor (its view's menu, or E). An LFO's
+  retrigger (off / on / once): on, back to its phase at every note the
+  rack hears; once (LFOTool's Env), then a cycle and held at its end
+  until the next note.
 - **Splits** (d10d, Kilohearts' Multipass on our racks): an Audio
   Effect Rack's menu (Split) gives its chains each a part of what comes
   in -- Bands (a chain a band, up to five, Linkwitz-Riley crossovers
@@ -362,8 +372,10 @@ or offline, and a command line:
   --, either side's phase, a DC filter; width 0-400 % or mid / side,
   mono, bass mono below a frequency through a Linkwitz-Riley crossover;
   gain to +35 dB, -70 its silence, balance, mute; the switches
-  crossfaded). Every knob glides; the same bits at any block size and
-  on every build.
+  crossfaded; a linear level, 0-100 %, gliding a modulator's tick
+  only, so a rack's LFO moves it as drawn: LFOTool's ducks, v6). Every
+  other knob glides 20 ms; the same bits at any block size and on
+  every build.
 - **The Convolver** (`src/engine/convolver.c`; d12; Ableton's Hybrid
   Reverb's convolution half, Kilohearts' Convolver): a signal through
   an impulse response (WAV / FLAC: mono, stereo, or four channels as
@@ -957,7 +969,8 @@ src/import/   files in and out: project.c (the project folder),
               flp_mixer.c (the tracks: channels, inserts as groups /
               returns), flp_devices.c (plugins, the sampler),
               flp_auto.c (automation onto lanes, the tempo's),
-              flp_fx.c (FL's own effects as ours), flp_khs.c
+              flp_fx.c (FL's own effects as ours, mda Overdrive,
+              OTT), flp_lfotool.c (Xfer's LFOTool), flp_khs.c
               (Kilohearts' plugins), khs.c (their states: the zip,
               state.json, the modules, a container's snap-ins),
               khs_build.c (their modules as our devices),

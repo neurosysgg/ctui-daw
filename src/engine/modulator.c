@@ -27,6 +27,11 @@ const char *const DAW_MOD_DIV_LABELS[] = {"2 bars", "1 bar", "1/2",  "1/4",
 static const double DIV_BEATS[] = {8,     4,       2,       1,       0.5, 0.25,
                                    0.125, 2.0 / 3, 1.0 / 3, 1.0 / 6, 1.5, 0.75};
 
+const char *const DAW_MOD_RETRIG_LABELS[] = {"off", "on", "once"};
+_Static_assert(sizeof DAW_MOD_RETRIG_LABELS / sizeof *DAW_MOD_RETRIG_LABELS ==
+                   DAW_MOD_RETRIGS_N,
+               "a label per retrigger");
+
 #define TURN 4294967296.0
 
 static float next_random(DAW_MOD_STATE *m) {
@@ -77,6 +82,7 @@ void daw_mods_block(DAW_MODS *s, const float *params, const DAW_TRANSPORT *tr,
     const float *f = fields(params, k);
     DAW_MOD_STATE *m = &s->m[k];
     const int kind = (int)f[DAW_MOD_KIND];
+    m->once = 0;
     if (kind == DAW_MOD_OFF || kind == DAW_MOD_ENV || f[DAW_MOD_SYNC] < 0.5f) {
       continue;
     }
@@ -142,6 +148,7 @@ void daw_mods_note(DAW_MODS *s, const float *params, int on) {
                f[DAW_MOD_RETRIG] >= 0.5f) {
       m->phase = 0;
       m->started = 0; /* the tick it's at doesn't step it on */
+      m->once = f[DAW_MOD_RETRIG] >= 1.5f;
     }
   }
 }
@@ -229,14 +236,19 @@ void daw_mods_tick(DAW_MODS *s, const float *params, double bpm,
       m->value = 0.0f;
       continue;
     }
-    if (m->started) {
+    if (m->started && m->once != 2) {
       const uint64_t inc = udsp_osc_inc_hz(daw_mod_hz(params, k, bpm), rate);
       const uint64_t to = (uint64_t)m->phase + inc * DAW_MOD_CR;
-      if (to >> 32) { /* a turn passed: the next random step */
-        m->from = m->to;
-        m->to = next_random(m);
+      if ((to >> 32) && m->once) { /* its one cycle played: held at its end */
+        m->once = 2;
+        m->phase = UINT32_MAX;
+      } else {
+        if (to >> 32) { /* a turn passed: the next random step */
+          m->from = m->to;
+          m->to = next_random(m);
+        }
+        m->phase = (uint32_t)to;
       }
-      m->phase = (uint32_t)to;
     }
     m->started = 1;
     float v = kind == DAW_MOD_LFO ? lfo(m, f) : random_at(m, f);

@@ -156,6 +156,12 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
   for (size_t k = 0; w.rec[52] && w.len[52] == 16 && k < 16; k++) {
     vst3 |= w.rec[52][k] != 0;
   }
+  /* its MIDI input port: record 1's first int (-1 none) */
+  const int port =
+      w.rec[1] && w.len[1] >= 4
+          ? (int)((uint32_t)w.rec[1][0] | (uint32_t)w.rec[1][1] << 8 |
+                  (uint32_t)w.rec[1][2] << 16 | (uint32_t)w.rec[1][3] << 24)
+          : -1;
   char id[16] = "";
   if (w.rec[51] && w.len[51] >= 4) {
     snprintf(id, sizeof id, "%.4s", (const char *)w.rec[51]);
@@ -164,7 +170,7 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
     /* a VST3 wrapping a VST2 (Steinberg's class id "XTSV" + its id):
      * FL keeps the VST2's parameters */
     if (!instrument && w.rec[52] && !memcmp(w.rec[52], "XTSV", 4) &&
-        daw_flp_vst2(b, ch, id, w.rec[53], w.len[53])) {
+        daw_flp_vst2(b, ch, id, w.rec[53], w.len[53], port)) {
       return;
     }
     char cid[33];
@@ -189,7 +195,7 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
                    "placeholders");
     return;
   }
-  if (!instrument && daw_flp_vst2(b, ch, id, w.rec[53], w.len[53])) {
+  if (!instrument && daw_flp_vst2(b, ch, id, w.rec[53], w.len[53], port)) {
     return;
   }
   placeholder(b, ch, instrument, "vst2", name, vendor, id,

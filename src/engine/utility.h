@@ -16,9 +16,12 @@
  *   on both, the high band kept; the whole through its allpass, as any
  *   crossover's);
  * - the output: a gain (-70 dB is silence, Ableton's -inf; up to +35),
- *   the balance (the mixer's law: the centre unity both sides), mute.
+ *   the balance (the mixer's law: the centre unity both sides), mute; a
+ *   level (0..100 %, linear: appended for LFOTool's ducks, ctui-wm's
+ *   notes/vst-replace.md v6), gliding only a modulator's tick
+ *   (DAW_MOD_CR) so a rack's LFO moves it as drawn.
  *
- * Everything glides (fx.h's 20 ms) -- the switches too, as crossfades,
+ * Everything else glides (fx.h's 20 ms) -- the switches too, as crossfades,
  * so a mute or a phase flip automated doesn't click. The channels, phase
  * and width make one 2x2 matrix in effect, but each stage keeps its own
  * coefficients gliding, so a move between two settings is the stages'
@@ -38,6 +41,7 @@ enum {
   UT_GAIN,
   UT_BALANCE,
   UT_MUTE,
+  UT_LEVEL,
   UT_PARAMS
 };
 

@@ -134,7 +134,12 @@ Shifter / Frequency Shifter / Phaser / Flanger ours (2245). Their knobs'
 scales past mix are guesses -- the FL VM to settle with the rest. v5 built
 (session 71): Xfer's OTT measured under wine (its own displays and
 curves) and made our Multiband Dynamics -- given an up max and a floor
-(none for OTT's endless lift) -- all 3972 of the corpus' ours.
+(none for OTT's endless lift) -- all 3972 of the corpus' ours. v6a built
+(session 72): Xfer's LFOTool measured through the plugin and made an
+effect rack's drawn LFO on a Utility's new linear level, retriggered
+once (LFOTool's Env) by the MIDI Out channel's notes: 1741 of the
+corpus' ours (its filter / split / pan ones placeholders). Next: v6b
+Ozone Imager 2.
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

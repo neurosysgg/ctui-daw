@@ -21,7 +21,9 @@
 #include "engine/automation.h"
 #include "engine/device.h"
 #include "engine/model.h"
+#include "engine/modulator.h"
 #include "engine/multiband.h"
+#include "engine/synth.h"
 #include "engine/utility.h"
 #include "fx/eq.h"
 #include "fx/shape.h"
@@ -1549,6 +1551,159 @@ static void test_mda(void) {
   free(f);
 }
 
+/* LFOTool's wrapper (its id "OffX") on MIDI port 1: its chunk (FL's
+ * record 53 past -9, an int, a byte, the length and 8 bytes) as the
+ * plugin keeps it -- graph 1 from the bottom at 0 straight to the top at
+ * 1/2, held; synced 1/4, retriggered Env, the volume 100 % -- its filter
+ * on when filter */
+#define LT_CHUNK 18824
+static void lfotool_wrapper(BUF *w, int filter) {
+  uint8_t *c = calloc(1, LT_CHUNK);
+  const double cv[3] = {0.5, 0.5, 0.5}, xv[3] = {0, 32768, 65536},
+               yv[3] = {1, 0, 0};
+  for (int i = 0; i < 3; i++) {
+    memcpy(c + 8 * i, &cv[i], 8);
+    memcpy(c + 6144 + 8 * i, &xv[i], 8);
+    memcpy(c + 12288 + 8 * i, &yv[i], 8);
+  }
+  c[18784] = 2; /* its points but the last */
+  const struct {
+    size_t at;
+    float v;
+  } fl[] = {{18536, 18.5f / 42}, {18540, 0.5f},
+            {18544, 0.5f},       {18548, 0.5f},
+            {18556, 1},          {18572, 1},
+            {18484, 7.0f / 15},  {18760, (float)filter}};
+  for (size_t i = 0; i < sizeof fl / sizeof *fl; i++) {
+    memcpy(c + fl[i].at, &fl[i].v, 4);
+  }
+  c[18592] = c[18593] = 1; /* triplets, dotted: on */
+  c[18809] = c[18815] = 1; /* retriggered, Env */
+  BUF st = {0};
+  put_u(&st, 0xfffffff7u, 4);
+  put_u(&st, 0xfffffe0du, 4);
+  put_u(&st, 0xff, 1);
+  put_u(&st, LT_CHUNK, 4);
+  put_u(&st, 0, 8);
+  put(&st, c, LT_CHUNK);
+  free(c);
+  BUF m = {0};
+  put_u(&m, 1, 4); /* MIDI in: port 1 */
+  put_u(&m, 0xffffffffu, 4);
+  put_u(&m, 12, 4);
+  put_u(&m, 0, 8);
+  put_u(w, 10, 4);
+  rec(w, 1, m.b, m.n);
+  rec(w, 51, "OffX", 4);
+  rec(w, 54, "LFOTool", 7);
+  rec(w, 56, "Xfer Records", 12);
+  rec(w, 53, st.b, st.n);
+  free(m.b);
+  free(st.b);
+}
+
+/* a MIDI Out channel on port 1, a kick into insert FX, its two slots an
+ * LFOTool each, the second's filter on */
+static unsigned char *lfotool_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "24.1.1.4234";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  ev(&e, 64, 0);
+  ev(&e, 21, 2);
+  ev_wide(&e, 201, "MIDI Out");
+  ev_wide(&e, 203, "Duck notes");
+  unsigned char mo[383] = {7};
+  mo[24] = 1; /* port 1 */
+  ev_data(&e, 213, mo, sizeof mo);
+  ev(&e, 64, 1);
+  ev(&e, 21, 0);
+  ev_wide(&e, 203, "Kick");
+  ev_wide(&e, 196, "C:\\kick.wav");
+  ev(&e, 104, 1);
+  ev(&e, 99, 0);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  for (int k = 0; k < 2; k++) {
+    BUF w = {0};
+    lfotool_wrapper(&w, k);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_data(&e, 213, w.b, w.n);
+    ev(&e, 98, (uint32_t)k);
+    free(w.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+/* LFOTool made ours (ctui-wm's notes/vst-replace.md v6): an effect rack,
+ * a Utility at level 0 its LFO moves all the way; the LFO drawn, unipolar,
+ * 1/4, retriggered once, hearing the MIDI Out channel on its port; the
+ * graph its gain (0 at the start, 1/2 a quarter in, 1 from halfway); one
+ * with its filter on kept a placeholder */
+static void test_lfotool(void) {
+  size_t n = 0;
+  unsigned char *f = lfotool_song(&n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p =
+      f ? daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err) : NULL;
+  /* the insert fed by the kick alone: its chain the kick's */
+  const DAW_TRACK *fx = p ? track_named(p, "Kick") : NULL;
+  const DAW_TRACK *mo = p ? track_named(p, "Duck notes") : NULL;
+  size_t at = 0;
+  while (fx && at < fx->chain.n_devices &&
+         strcmp(fx->chain.devices[at]->type->id, DAW_EFFECT_RACK) != 0) {
+    at++;
+  }
+  DAW_DEVICE *r =
+      fx && at + 1 < fx->chain.n_devices ? fx->chain.devices[at] : NULL;
+  const DAW_DEVICE *ut = r && r->n_chains == 1 && r->chains[0]->n_devices == 1
+                             ? r->chains[0]->devices[0]
+                             : NULL;
+  DAW_TEST_ASSERT(
+      r && !strcmp(r->type->id, DAW_EFFECT_RACK) && ut &&
+          !strcmp(r->chains[0]->name, "LFOTool") &&
+          !strcmp(ut->type->id, "daw.utility") && pv(ut, "level") == 0 &&
+          r->n_routes == 1 && r->routes[0].mod == 0 &&
+          r->routes[0].device == ut->id && r->routes[0].param == UT_LEVEL &&
+          r->routes[0].depth == 1.0f,
+      "a rack: a Utility at level 0, its LFO moving it all the way");
+  if (!ut) {
+    daw_project_free(p);
+    free(report);
+    free(f);
+    return;
+  }
+  const float *m = r->params + DAW_RACK_MOD(0, 0);
+  DAW_TEST_ASSERT(
+      m[DAW_MOD_KIND] == DAW_MOD_LFO && m[DAW_MOD_SHAPE] == DAW_MOD_DRAWN &&
+          m[DAW_MOD_UNIPOLAR] == 1 && m[DAW_MOD_SYNC] == 1 &&
+          m[DAW_MOD_DIV] == 3 && m[DAW_MOD_RETRIG] == DAW_RETRIG_ONCE && mo &&
+          r->notes_from == mo->id,
+      "drawn, unipolar, 1/4, retriggered once, hearing the MIDI "
+      "Out channel");
+  const float g0 = (daw_synth_points_at(m, DAW_MOD_POINTS, 0.001) + 1) / 2,
+              g1 = (daw_synth_points_at(m, DAW_MOD_POINTS, 0.25) + 1) / 2,
+              g2 = (daw_synth_points_at(m, DAW_MOD_POINTS, 0.75) + 1) / 2;
+  DAW_TEST_ASSERT(g0 < 0.01f && fabsf(g1 - 0.5f) < 0.01f && g2 > 0.99f,
+                  "the gain drawn: 0, 1/2 a quarter in, 1 held (%g %g %g)", g0,
+                  g1, g2);
+  DAW_TEST_ASSERT(!strcmp(fx->chain.devices[at + 1]->type->id, "daw.missing") &&
+                      report &&
+                      strstr(report, "LFOTool (VST2): our Utility's level") &&
+                      strstr(report, "LFOTool: its filter: a placeholder"),
+                  "its filter on: a placeholder, reported");
+  daw_project_free(p);
+  free(report);
+  free(f);
+}
+
 /* OTT's wrapper: the VST2 (its id "TTfX"), or a VST3 wrapping it
  * (Steinberg's class id "XTSV" + the id; FL keeps the VST2's
  * parameters); its 19 parameters, the rest at their middles */
@@ -1917,9 +2072,11 @@ static void seeds(const char *to) {
     free(f);
   }
   size_t n;
-  unsigned char *(*const extra[])(size_t *) = {auto_song, fx_song, mda_song};
-  static const char *const names[] = {"automation", "effects", "vst2"};
-  for (int i = 0; i < 3; i++) {
+  unsigned char *(*const extra[])(size_t *) = {auto_song, fx_song, mda_song,
+                                               lfotool_song};
+  static const char *const names[] = {"automation", "effects", "vst2",
+                                      "lfotool"};
+  for (int i = 0; i < 4; i++) {
     n = 0;
     unsigned char *f = extra[i](&n);
     char path[600];
@@ -1997,6 +2154,7 @@ int main(void) {
   test_khs_slots();
   test_mda();
   test_ott();
+  test_lfotool();
   test_older();
   test_odd();
   test_import();

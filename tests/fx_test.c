@@ -1476,6 +1476,10 @@ static void test_utility(void) {
                   "the gain's floor: silence");
   ut_noise((const float[]){UT_MUTE, 1, UT_GAIN, 12, -1});
   DAW_TEST_ASSERT(ut_off(0, 0, 0) == 0 && ut_off(1, 0, 0) == 0, "muted");
+  ut_noise((const float[]){UT_LEVEL, 50, UT_GAIN, -6, -1});
+  DAW_TEST_ASSERT(ut_off(0, 0.5f * g6, 0) < 1e-6 &&
+                      ut_off(1, 0, 0.5f * g6) < 1e-6,
+                  "level 50 %%: half, linear, after the gain");
   /* bass mono: a sine on the left alone -- below the frequency both
    * sides carry half of it, above it stays on the left */
   double lo[2] = {0, 0}, hi[2] = {0, 0};

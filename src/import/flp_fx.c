@@ -21,7 +21,8 @@
  *
  * VST2s made ours the same way (ctui-wm's notes/vst-replace.md): mda
  * Overdrive -> our saturator on c-µdsp's root curve; Xfer's OTT -> our
- * Multiband Dynamics, its curves measured. */
+ * Multiband Dynamics, its curves measured; Xfer's LFOTool -> a rack's
+ * drawn LFO on a Utility's level (flp_lfotool.c). */
 
 #include "flp_internal.h"
 
@@ -51,6 +52,7 @@ enum {
   FX_MDA_OVERDRIVE,
   FX_OTT,
   FX_OTT_BAKED, /* its depth in the ratios: no lane follows it */
+  FX_LFOTOOL,
 };
 
 static int32_t s32(const uint8_t *p, size_t n, size_t k) {
@@ -563,7 +565,7 @@ static DAW_DEVICE *ott(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p, size_t n,
 }
 
 int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
-                 size_t n) {
+                 size_t n, int port) {
   DAW_DEVICE *top = NULL;
   int kind = FX_MDA_OVERDRIVE;
   if (!p) {
@@ -574,6 +576,9 @@ int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
     top = mda_overdrive(b, ch, p, n);
   } else if (!strcmp(id, "TTfX")) {
     top = ott(b, ch, p, n, &kind);
+  } else if (!strcmp(id, "OffX")) {
+    top = daw_flp_lfotool(b, ch, p, n, port);
+    kind = FX_LFOTOOL;
   }
   if (top) {
     daw_flp_native(b, top, kind);
@@ -592,8 +597,7 @@ void daw_flp_native(FLP_BUILD *b, DAW_DEVICE *top, int kind) {
   b->natives[b->n_natives++] = (FLP_NATIVE){top, kind};
 }
 
-/* the song's tempo at its start (for a delay's time in ms) */
-static double start_bpm(const FLP_BUILD *b) {
+double daw_flp_start_bpm(const FLP_BUILD *b) {
   const FLP_DOC *d = b->doc;
   return d->tempo > 0          ? d->tempo
          : d->tempo_coarse > 0 ? d->tempo_coarse + d->tempo_fine / 1000.0
@@ -617,7 +621,7 @@ int daw_flp_fx(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
     top = reeverb2(b, ch, p, n);
     kind = FX_REEVERB2;
   } else if (!strcasecmp(name, "Fruity Delay 2")) {
-    top = delay2(b, ch, p, n, start_bpm(b));
+    top = delay2(b, ch, p, n, daw_flp_start_bpm(b));
     kind = FX_DELAY2;
   } else if (!strcasecmp(name, "Fruity Compressor")) {
     top = compressor(b, ch, p, n);

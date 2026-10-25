@@ -460,6 +460,7 @@ DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
   } else {
     tempo(&b);
     daw_flp_tracks(&b);
+    daw_flp_ears(&b);
     playlist(&b);
     daw_flp_automation(&b);
     overlaps(&b);
@@ -476,6 +477,7 @@ DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
   free(b.inst);
   free(b.placed);
   free(b.natives);
+  free(b.ears);
   if (doc->failed) {
     daw_project_free(b.p);
     return NULL;

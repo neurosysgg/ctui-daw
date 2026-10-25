@@ -4,6 +4,50 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 72 (2026-10-25) [ctui-wm 279]: v6a, Xfer's LFOTool
+
+ctui-wm's `notes/vst-replace.md` "v6a".
+
+- **Measured** (the corpus: 5288 instances, 2400 distinct chunks, all
+  the VST2 "OffX"): LFOTool itself under wine (the user's installed
+  copy, their go-ahead) through the scratch VST2 host -- each knob set
+  and the chunk read back for its offset, the plugin's displays for all
+  2400 states, DC rendered with the transport and notes. FL's record 53
+  holds -9, an int, a byte, the length, 8 bytes, then the chunk; graphs
+  as 12 x 64 curves, x (1/65536), y (0 the top), each ending at its
+  first point at x = 1. The gain 1 - a (1 - v) (1 + a v below 0), a
+  segment (1 - e^-ku) / (1 - e^-k) with k = 5 ln((1 - c) / c), Smooth a
+  one-pole on the gain (its time constant measured per 0.05 of the
+  knob), Env a cycle then held, free 440 v^4 Hz, synced a 42-slot grid
+  (triplets 2/3 of their group's straight).
+- **Built**: the rack LFO's retrigger a list off / on / once (old values
+  kept; once a cycle from the note, held at its end, free before the
+  first and from a transport jump); the Utility's level (id 14, 0-100 %
+  linear, gliding DAW_MOD_CR frames; the same bits at 100 %); the import
+  (`src/import/flp_lfotool.c`): an effect rack, a Utility at level 0
+  moved all the way by a drawn unipolar LFO -- the gain over a cycle,
+  Smooth baked in (from the held end for once, the steady state else),
+  fitted into 32 points with our curves; synced or in Hz, phase,
+  retrigger; hearing the FL MIDI Out channel on the wrapper's MIDI port
+  (a post pass, `daw_flp_ears`); a cycle lengthened (in Hz) where Smooth
+  still settles at its end. Kept a placeholder, reported: its filter,
+  crossover split, pan, MIDI gate / velocity / rate modes, swing, PWM,
+  a warp, a rate we can't hold. `daw_flp_vst2` takes the port;
+  `daw_flp_start_bpm` shared.
+- **Measured** after: the real import and modulator ticked against the
+  plugin's renders on the 150 commonest plain states -- rms 0.27 % of
+  full scale (weighted), a tick at the onsets the largest miss; a
+  free-running hard square 3.6 % (its edges on our 32-frame tick). The
+  corpus under ASan: 1741 ours, 1174 placeholders (filter 633, split
+  407, pan 130), 144 retriggered ones hearing no MIDI Out channel
+  (reported); exits as before (1181 / 3 / 661).
+- **Checked**: modulator_test (once), fx_test (the level), flp_test (a
+  duck on a MIDI Out channel's port, a filtered one kept), an
+  lfotool.flp seed; `make check`; fuzz flp 3 min, every corpus
+  replayed; the screens: bands shows the Utility's level column, the
+  rest the same but menus -- which differs against HEAD with HEAD's own
+  code too (its piano roll's key highlights: unstable, to look at).
+
 ## Session 71 (2026-10-25) [ctui-wm 278]: v5, Xfer's OTT
 
 ctui-wm's `notes/vst-replace.md` "v5".

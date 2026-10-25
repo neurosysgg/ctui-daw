@@ -21,16 +21,19 @@
  * slopes). Every note on the rack hears starts it again (from where it
  * is: no jump -- a bent attack from the point of its curve at that
  * level), and an LFO or a random one with its retrigger goes back to its
- * phase. */
+ * phase; retriggered once, it plays that cycle and holds its end until
+ * the next note (free-running before the first, and again where the
+ * transport starts or jumps). */
 
 #define DAW_MOD_CR 32
 
 #define DAW_MOD_SHAPES_N 6
 #define DAW_MOD_DRAWN 5 /* the shape list's last: drawn by its points */
 #define DAW_MOD_DIVS_N 12
-extern const char *const DAW_MOD_KIND_LABELS[];  /* DAW_MOD_KINDS_N */
-extern const char *const DAW_MOD_SHAPE_LABELS[]; /* DAW_MOD_SHAPES_N */
-extern const char *const DAW_MOD_DIV_LABELS[];   /* DAW_MOD_DIVS_N */
+extern const char *const DAW_MOD_KIND_LABELS[];   /* DAW_MOD_KINDS_N */
+extern const char *const DAW_MOD_SHAPE_LABELS[];  /* DAW_MOD_SHAPES_N */
+extern const char *const DAW_MOD_DIV_LABELS[];    /* DAW_MOD_DIVS_N */
+extern const char *const DAW_MOD_RETRIG_LABELS[]; /* DAW_MOD_RETRIGS_N */
 
 enum {
   DAW_ENV_IDLE,
@@ -46,6 +49,8 @@ typedef struct {
   float from, to; /* random: the turn's start and the value it goes to */
   float value;    /* the last tick's: -1..1, 0..1 unipolar; 0 off */
   uint8_t started;
+  /* retriggered once: 1 playing its cycle, 2 held at its end */
+  uint8_t once;
   uint8_t stage; /* an envelope's (DAW_ENV_*) */
   float env;     /* its level, 0..1 */
   float rel;     /* the level its release started from */

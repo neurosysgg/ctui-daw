@@ -219,8 +219,11 @@ or offline, and a command line:
   compressor in its compressor mode --, Reeverb 2 and Delay 2 as the
   reverb and the delay wholly wet in a rack at FL's separate dry and wet
   levels, Compressor, Soft Clipper (the saturator), Balance and Stereo
-  Enhancer (a Utility: its gain and balance); their automation by FL's
-  index onto ours. Kilohearts' plugins (ctui-wm's notes/vst-replace.md
+  Enhancer (a Utility: its gain and balance), Vocodex as the vocoder
+  (`flp_vocodex.c`: the bus vocoding itself, its knobs by guessed units,
+  the Soundgoodizer a limiter after it; a sidechained modulator or its
+  own synth kept placeholders); their automation by FL's index onto
+  ours. Kilohearts' plugins (ctui-wm's notes/vst-replace.md
   v2-v3, `khs.c`, `khs_build.c`): their state's zip and state.json read --
   the module by its model's type, a Multipass' / Snap Heap's lanes and
   snap-ins, nested ones through --, Disperser, Limiter, Distortion and
@@ -372,6 +375,12 @@ or offline, and a command line:
   without end; feedback, the LFO's phase between the sides; Kilohearts'
   too: second-order stages, a triangle LFO, the barberpole as a
   frequency shift),
+  Vocoder (`vocoder.c`: Ableton's -- a noise, external, modulator or
+  pitch-tracking carrier, enhance, unvoiced, 4-100 log bands, bw,
+  precise / retro, gate, formant, depth, attack / release, mono /
+  stereo / L/R -- then Vocodex's: the bands' order, hold, freeze,
+  unison voices shifted and panned, the modulator and carrier passed
+  through, added noise; c-µdsp's bank and follower),
   Saturator (soft, hard, fold, tube, root -- mda Overdrive's) and Reverb (`reverb.c`, an 8-line FDN:
   predelay, size, decay, damping, diffusion, modulation, width, low and
   high cut; Kilohearts' too: equal-power mix, a shelf's dB a second,
@@ -948,6 +957,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.disperser
   reverb.c      daw.reverb, the FDN (Kilohearts' Reverb's knobs too)
   ensemble.c    daw.ensemble, Kilohearts' Ensemble
+  vocoder.c     daw.vocoder, Ableton's Vocoder and Vocodex's extras
   utility.c     daw.utility, Ableton's Utility (v1)
   phaser.c      daw.phaser, the Phaser-Flanger (v4d3)
   reverser.c    daw.reverser, Kilohearts' Reverser (v4d4)
@@ -1007,7 +1017,8 @@ src/import/   files in and out: project.c (the project folder),
               flp_auto.c (automation onto lanes, the tempo's),
               flp_fx.c (FL's own effects as ours, mda Overdrive,
               OTT), flp_lfotool.c (Xfer's LFOTool), flp_imager.c
-              (iZotope's Ozone Imager 2), flp_khs.c
+              (iZotope's Ozone Imager 2), flp_vocodex.c (FL's
+              Vocodex), flp_khs.c
               (Kilohearts' plugins), khs.c (their states: the zip,
               state.json, the modules, a container's snap-ins),
               khs_build.c (their modules as our devices),

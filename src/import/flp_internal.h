@@ -317,6 +317,10 @@ DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
  * its VST3's */
 DAW_DEVICE *daw_flp_imager(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
                            size_t n, int v1);
+/* FL's Vocodex as ours (flp_vocodex.c): our vocoder (and a limiter for
+ * its Soundgoodizer), NULL kept a placeholder (reported) */
+DAW_DEVICE *daw_flp_vocodex(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
+                            size_t n);
 /* after the tracks: each waiting LFOTool hears the MIDI Out channel on
  * its port */
 void daw_flp_ears(FLP_BUILD *b);

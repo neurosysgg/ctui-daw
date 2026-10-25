@@ -26,6 +26,7 @@
 #include "engine/multiband.h"
 #include "engine/synth.h"
 #include "engine/utility.h"
+#include "engine/vocoder.h"
 #include "fx/eq.h"
 #include "fx/shape.h"
 #include "import/flp.h"
@@ -2371,6 +2372,8 @@ static void test_import(void) {
 }
 
 /* the fuzzer's seeds (tools/fuzz/seeds/flp/): FLP_SEEDS=DIR writes them */
+static unsigned char *vocodex_song(size_t *n);
+
 static void seeds(const char *to) {
   static const size_t sizes[] = {60, 80, 88};
   for (int i = 0; i < 3; i++) {
@@ -2387,10 +2390,12 @@ static void seeds(const char *to) {
   }
   size_t n;
   unsigned char *(*const extra[])(size_t *) = {
-      auto_song, fx_song, mda_song, lfotool_song, imager_song, imager1_song};
+      auto_song,   fx_song,      mda_song,    lfotool_song,
+      imager_song, imager1_song, vocodex_song};
   static const char *const names[] = {"automation", "effects", "vst2",
-                                      "lfotool",    "imager",  "imager1"};
-  for (int i = 0; i < 6; i++) {
+                                      "lfotool",    "imager",  "imager1",
+                                      "vocodex"};
+  for (int i = 0; i < 7; i++) {
     n = 0;
     unsigned char *f = extra[i](&n);
     char path[600];
@@ -2495,6 +2500,152 @@ static void test_empty_wrapper(void) {
   free(e.b);
 }
 
+/* --- Vocodex (ctui-wm's notes/vst-replace.md "The vocoder") ------------- */
+
+/* a Vocodex state: its 13 maps at their defaults (two points each), the
+ * 27 ints, no flags, no tone, a key */
+static void vocodex_state(BUF *o, const int32_t *v) {
+  static const double Y[13][2] = {
+      {0.5, 0.5}, {0.5, 0.5}, {0.5, 0.5}, {0, 0},           {0, 0},
+      {0.5, 0.5}, {0.5, 0.5}, {0.5, 0.5}, {0.1429, 0.9918}, {0.5, 0.5},
+      {0.5, 0.5}, {0, 0},     {0, 1}};
+  put_u(o, 0x00080003u, 4);
+  for (int m = 0; m < 13; m++) {
+    put_u(o, 3, 4);
+    put_u(o, 3, 4);
+    put_u(o, 2, 4);
+    for (int k = 0; k < 2; k++) {
+      uint64_t u;
+      const double dx = k, y = Y[m][k];
+      memcpy(&u, &dx, 8);
+      put_u(o, u, 8);
+      memcpy(&u, &y, 8);
+      put_u(o, u, 8);
+      put_f(o, 0);
+      put_u(o, k ? 0x2000000u : 0, 4);
+    }
+    put_u(o, 0, 4);
+    for (int k = 0; k < 16; k++) {
+      put_u(o, 0xff, 1);
+    }
+  }
+  for (int k = 0; k < 27; k++) {
+    put_u(o, (uint32_t)v[k], 4);
+  }
+  for (int k = 0; k < 21; k++) {
+    put_u(o, 0, 1);
+  }
+  put_u(o, 0, 1); /* the tone's name */
+  put_u(o, 1, 4);
+  put_u(o, 60, 4);
+}
+
+/* insert FX's slots: the corpus' template (the bus vocoding itself),
+ * Vocodex's default (its modulator on sidechain 1), a state cut short */
+static unsigned char *vocodex_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "25.2.4.4960";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  for (int c = 0; c < 2; c++) {
+    ev(&e, 64, (uint32_t)c);
+    ev(&e, 21, 0);
+    ev_wide(&e, 203, c ? "Lead" : "Bass");
+    ev_wide(&e, 196, "C:\\bass.wav");
+    ev(&e, 104, 1);
+  }
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 2, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  static const int32_t def[27] = {
+      1000, 150, 12800, 55000, 0,   28000, 0, 55000, 1666, 1115, 0, 3500, 0, 0,
+      349,  100, 2000,  0,     250, 128,   0, 2,     0,    47,   0, 1,    0};
+  for (int k = 0; k < 3; k++) {
+    int32_t v[27];
+    memcpy(v, def, sizeof v);
+    if (k == 0) {
+      v[0] = 2000; /* wet */
+      v[1] = 571;  /* the Soundgoodizer */
+      v[18] = 777; /* unison shift */
+      v[19] = 171; /* unison pan */
+      v[22] = 4;   /* unison order */
+      v[23] = 100; /* bands */
+      v[24] = 1;
+      v[25] = 0; /* MOD: its own input */
+    }
+    BUF st = {0};
+    vocodex_state(&st, v);
+    ev_wide(&e, 201, "Vocodex");
+    ev_data(&e, 213, st.b, k == 2 ? 600 : st.n);
+    ev(&e, 98, (uint32_t)k);
+    free(st.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+/* the template: our vocoder, the modulator its carrier, both sides, its
+ * knobs by the guessed units, the Soundgoodizer a limiter after it; the
+ * default (a sidechained modulator) and the cut state placeholders,
+ * reported */
+static void test_vocodex(void) {
+  size_t n = 0;
+  unsigned char *f = vocodex_song(&n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p =
+      f ? daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err) : NULL;
+  const DAW_TRACK *fx = p ? track_named(p, "FX") : NULL;
+  DAW_DEVICE *const *dv =
+      fx && fx->chain.n_devices == 4 ? fx->chain.devices : NULL;
+  DAW_TEST_ASSERT(dv && !strcmp(dv[0]->type->id, "daw.vocoder") &&
+                      !strcmp(dv[1]->type->id, "daw.limiter") &&
+                      !strcmp(dv[2]->type->id, "daw.missing") &&
+                      !strcmp(dv[3]->type->id, "daw.missing"),
+                  "the template our vocoder and a limiter, the other two "
+                  "placeholders (%s)",
+                  err);
+  if (dv) {
+    const DAW_DEVICE *v = dv[0];
+    DAW_TEST_ASSERT(
+        pv(v, "carrier") == DAW_VOCODER_MODULATOR &&
+            pv(v, "channels") == DAW_VOCODER_LR && pv(v, "bands") == 100 &&
+            pv(v, "order") == 2 && near(pv(v, "bw"), 100) &&
+            near(pv(v, "level"), 6.0206) && pv(v, "voices") == 5 &&
+            near(pv(v, "unison shift"), 0.777) &&
+            near(pv(v, "unison pan"), 171 / 2.56) &&
+            near(pv(v, "attack"), 11.15) && near(pv(v, "release"), 35) &&
+            near(pv(v, "hold"), 16.66) &&
+            pv(v, "mod pass") == DAW_VOCODER_OFF_DB &&
+            pv(v, "car pass") == DAW_VOCODER_OFF_DB &&
+            pv(v, "noise") == DAW_VOCODER_OFF_DB &&
+            near(pv(v, "mod high pass"), 20 * pow(1000, 55000 / 65536.0)),
+        "the bus vocoding itself on both sides: 100 bands, wet "
+        "2000 +6 dB, five voices, its times, the passes off");
+    DAW_TEST_ASSERT(near(pv(dv[1], "gain"), 6 * 0.571),
+                    "the Soundgoodizer at 571: the limiter driven 3.4 dB");
+  }
+  DAW_TEST_ASSERT(report &&
+                      strstr(report, "Vocodex: its modulator from a "
+                                     "sidechain: a placeholder") &&
+                      strstr(report, "Vocodex: a state not read: a "
+                                     "placeholder") &&
+                      strstr(report, "Vocodex: its Soundgoodizer a limiter"),
+                  "reported: the placeholders, the limiter");
+  daw_project_free(p);
+  free(report);
+  free(f);
+}
+
 int main(void) {
   if (getenv("FLP_SEEDS")) {
     seeds(getenv("FLP_SEEDS"));
@@ -2508,6 +2659,7 @@ int main(void) {
   test_full(88);
   test_automation();
   test_fx();
+  test_vocodex();
   test_vstpreset();
   test_khs();
   test_khs_slots();

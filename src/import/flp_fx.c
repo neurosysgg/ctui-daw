@@ -10,7 +10,8 @@
  *   effect wholly wet in one chain at FL's wet level, an empty one at its
  *   dry (FL's levels are apart, our mix is one knob);
  * - Compressor -> our compressor; Soft Clipper -> our saturator;
- *   Balance and Stereo Enhancer -> a Utility (its gain, balance).
+ *   Balance and Stereo Enhancer -> a Utility (its gain, balance);
+ * - Vocodex -> our vocoder (flp_vocodex.c).
  *
  * The layouts are DawVert's (read as documentation); the scales its
  * where it has them, else read off the defaults the user's projects
@@ -638,6 +639,8 @@ int daw_flp_fx(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
   } else if (!strcasecmp(name, "Fruity Soft Clipper")) {
     top = soft_clipper(b, ch, p, n);
     kind = FX_SOFT_CLIPPER;
+  } else if (!strcasecmp(name, "Vocodex")) {
+    top = daw_flp_vocodex(b, ch, p, n);
   } else if (!strcasecmp(name, "Fruity Balance") && n >= 8) {
     top = level_pan(b, ch, s32(p, n, 1) / 256.0, s32(p, n, 0) / 128.0);
     kind = FX_LEVEL;

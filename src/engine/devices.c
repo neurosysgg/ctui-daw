@@ -34,6 +34,7 @@
 #include "transient.h"
 #include "updown.h"
 #include "utility.h"
+#include "vocoder.h"
 
 /* The built-in devices: c-µdsp's blocks behind the device ABI. The
  * tracker ones (utrk.*) do what µOS's utracker does, to the bit: a
@@ -738,6 +739,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_reverb_type,
     &daw_convolver_type,
     &daw_disperser_type,
+    &daw_vocoder_type,
     &daw_multiband_type,
     &daw_utility_type,
     &daw_arp_type,

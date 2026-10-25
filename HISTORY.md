@@ -4,6 +4,44 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 78 (2026-10-25) [ctui-wm 285]: the vocoder, Vocodex onto it
+
+ctui-wm's `notes/vst-replace.md` "The vocoder". The user's calls:
+Ableton's Vocoder's layout with Vocodex's extras appended; an IIR bank.
+
+- **Built**: `daw.vocoder` (src/engine/vocoder.c, 36 parameters in six
+  groups; a sidechain bus): the carrier noise (each band brought to a
+  sine's level by its noise width; rate, density), external, the
+  modulator itself (the bank analysed once) or pitch tracking (a saw or
+  three pulses on c-µdsp's YIN every 20 ms, the runs cut on the hop so
+  the estimates fall on the same frames at any block size); enhance;
+  unvoiced (sens, slow / fast); 4-100 log bands between low and high,
+  bw, precise / retro, gate, formant, depth, attack / release, mono /
+  stereo / L/R, level, dry / wet; then Vocodex's order, hold, freeze,
+  unison voices (each its own formant, panned), the modulator and the
+  carrier passed through, added noise. Formant and unison pick the
+  envelope a carrier band takes, so neither retunes the bank. c-µdsp's
+  new `fx/bank.c` (the bands across the vector lanes, their responses
+  and noise widths; the follower).
+- **Found**: summed through itself, a bank of order-2 bands ripples up
+  to 20 dB (neighbours cancel half way between them): every other
+  carrier band is flipped (within 1 dB at any order); the output is
+  scaled by the bank's own overlap, coherent for the modulator carrying
+  itself, by power otherwise (a sine through itself within 0.3 dB).
+  A shared noise stream drew in a run's order: one stream each.
+- **The import** (src/import/flp_vocodex.c): the state's maps and ints
+  read; MOD 0 + CAR 0 the modulator carrying itself, CAR n external, a
+  sidechained modulator or its synth placeholders; its units guessed
+  from the DLL's hints (notes); the Soundgoodizer our limiter after it.
+  The relevant corpus: 255 of 262 as before, 171 Vocodex ours.
+- **Cost**: the corpus' setting (100 bands, four voices, stereo) 3.7 %
+  of a core.
+- **Tests**: tests/vocoder_test.c (resynthesis, the noise carrier and
+  formant, external, tracking, gate, freeze, unison, unvoiced, the
+  passes, dry / wet 0, the same bits at blocks of 1, 37, 1024);
+  flp_test's Vocodex (the template, the default's placeholder, a cut
+  state); a vocodex.flp fuzz seed.
+
 ## Session 77 (2026-10-25) [ctui-wm 284]: Kilohearts' Ensemble, Reverb, Phaser, Flanger
 
 ctui-wm's `notes/vst-replace.md` "The Ensemble, measured" -- through

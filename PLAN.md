@@ -160,9 +160,11 @@ corpus' 59 enabled setups, 6.9 before). Session 76: the Distortion
 measured and made daw.ensemble (2.90 -> 2.33 dB weighted, its floor
 2.08); the Reverb measured and daw.reverb given its laws (4.39 ->
 3.49); the Phaser (3.86 -> 0.19) and the Flanger's barberpole (6.40 ->
-0.43) the plugin's. Next: ctui-wm's notes/vst-replace.md "Next" (the
-bespoke vocoder;
-LuxeVerb / Vocodex placeholders for now).
+0.43) the plugin's. Session 78: the bespoke vocoder, daw.vocoder
+(Ableton's Vocoder's layout, Vocodex's extras; c-µdsp's bank), and FL's
+Vocodex onto it (flp_vocodex.c: 171 of the relevant corpus' ours, its
+units guessed). Next: ctui-wm's notes/vst-replace.md "Next" item 3
+(LuxeVerb a placeholder for now; iZotope last).
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

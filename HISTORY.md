@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 77 (2026-10-25) [ctui-wm 284]: Kilohearts' Ensemble and Reverb
+## Session 77 (2026-10-25) [ctui-wm 284]: Kilohearts' Ensemble, Reverb, Phaser, Flanger
 
 ctui-wm's `notes/vst-replace.md` "The Ensemble, measured" -- through
 tools/winhost's vst3host on click trains, sines and noise.
@@ -50,6 +50,23 @@ tools/winhost's vst3host on click trains, sines and noise.
   knobs moving at any block size, a hash; khs_test's laws; c-µdsp's
   shelf (60 dB/s at 2 and 4 s, none at 0), taps exact and linear in
   early, diffuse, width 2. The corpus again: 255 of 262.
+- **The Phaser and the Flanger** (ctui-wm's "The Phaser and the Flanger,
+  measured"): daw.phaser appended stages (second order: Simper's SVF
+  allpass at Q 1 / sqrt 2, a notch each), shape (a triangle from its
+  bottom) and scroll mode (shift: the input and a copy a frame short of
+  the time made analytic -- c-µdsp's new hilbert, the Shifter's pair
+  lifted out, its bits kept -- and shifted half the scroll up and down
+  from half a turn, shared out at equal power, no dry; the sides spread
+  / 8 of a turn apart). The import: order as second-order stages up to
+  7, the cutoff 40 Hz .. 10 kHz, depth 4 octaves (80 % of ours), the
+  triangle; the barberpole shifted, its scroll in Hz. Against the
+  plugin: Phaser 3.86 -> 0.19 dB, Flanger 6.40 -> 0.43 (their LFOs'
+  starts matched; their floors 3.54 / 8.69). Tests: fx_test's notches at
+  the prototype's places, the triangle's bottom at once, the shift's one
+  line at wet 0 and two beating at 100 %, the modes moving at any block
+  size, a hash; khs_test's laws; c-µdsp's hilbert (90 degrees 30 Hz ..
+  18 kHz, a shifted sine's other sideband 49 dB under). The corpus
+  again: 255 of 262.
 
 ## Session 76 (2026-10-25) [ctui-wm 283]: iZotope under the wine host
 

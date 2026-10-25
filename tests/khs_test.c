@@ -1410,13 +1410,15 @@ static void test_phaser_flanger(void) {
                 "\"0.58115196\", \"spread\": \"0.5677779\""),
               &ch, &made);
   DAW_TEST_ASSERT(is(d, "daw.phaser") && pv(d, "mode") == 0 &&
+                      pv(d, "stages") == 1 && pv(d, "shape") == 1 &&
                       pv(d, "notches") == 5 && near(pv(d, "freq"), 161.01772) &&
-                      near(pv(d, "amount"), 73.11111) &&
+                      near(pv(d, "amount"), 0.7311111 * 80) &&
                       near(pv(d, "rate"), 0.58115196) &&
                       near(pv(d, "phase"), 0.5677779 * 180) &&
                       near(pv(d, "dry/wet"), 100) &&
                       !strcmp(made, "our Phaser-Flanger") && !lines[0],
-                  "a Phaser: its order our notches, depth the sweep");
+                  "a Phaser: its order our second-order notches, a triangle "
+                  "of 4 octaves at depth 1");
   d = made_of(M("\"$type\": \"flanger\", \"barberpole\": \"true\", \"delay\": "
                 "\"0.000921392\", \"feedback\": \"0.4\", \"mix\": \"1\", "
                 "\"mod_depth\": \"0\", \"mod_rate\": \"0.16402082\", "
@@ -1425,11 +1427,12 @@ static void test_phaser_flanger(void) {
               &ch, &made);
   DAW_TEST_ASSERT(is(d, "daw.phaser") && pv(d, "mode") == 1 &&
                       near(pv(d, "time"), 0.921392) && pv(d, "depth") == 0 &&
-                      pv(d, "barberpole") == 1 && near(pv(d, "scroll"), 0.4) &&
+                      pv(d, "barberpole") == 1 && pv(d, "scroll mode") == 1 &&
+                      near(pv(d, "scroll"), 0.6) &&
                       near(pv(d, "feedback"), 40) &&
                       near(pv(d, "rate"), 0.16402082) && !lines[0],
-                  "a barberpole Flanger: its delay our time, its scroll 0.4 "
-                  "Hz up");
+                  "a barberpole Flanger: its delay our time, shifted, its "
+                  "scroll in Hz");
   d = made_of(M("\"$type\": \"flanger\", \"delay\": \"0.05\", \"phase\": "
                 "\"0.3\""),
               &ch, &made);

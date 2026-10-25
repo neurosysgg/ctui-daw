@@ -922,6 +922,7 @@ static void test_eq3(void) {
 
 /* --- daw.phaser (v4d3) ------------------------------------------------- */
 
+#define PHASER_KHS_HASH 0x0535149b5bf4e305ull
 #define PHASER_RENDER_HASH 0xc97a7575524027cdull
 
 static double ph_level(const float *set, double hz) {
@@ -1090,6 +1091,78 @@ static void test_ensemble(void) {
   DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
                   "moving: blocks of 1024, 333 and 7 the same bits");
   DAW_TEST_ASSERT(h[0] == ENSEMBLE_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
+/* Kilohearts' modes: second-order stages, a notch each where the
+ * analog prototype puts them (order 2 at 1 kHz: 0.5176 and 1.932 of it,
+ * in phase at 1 kHz); the triangle from its bottom (four octaves under:
+ * a notch at 62.5 Hz at once); the shifted barberpole -- dry/wet 0 one
+ * line (the input shifted: its level flat), 100 % two a scroll apart
+ * (the level beating at it) */
+static double env_range(const float *x, uint32_t from, uint32_t to) {
+  float lo = 1e9f, hi = 0.0f;
+  for (uint32_t a = from; a + 480 <= to; a += 480) {
+    float pk = 0.0f;
+    for (uint32_t i = a; i < a + 480; i++) {
+      pk = fmaxf(pk, fabsf(x[2 * i]));
+    }
+    lo = fminf(lo, pk);
+    hi = fmaxf(hi, pk);
+  }
+  return db(hi / lo);
+}
+
+static void test_phaser_khs(void) {
+  const float two[] = {PH_STAGE_KIND, 1,         PH_NOTCHES, 2, PH_FREQ,
+                       1000,          PH_AMOUNT, 0,          -1};
+  const double n1 = ph_level(two, 517.6), n2 = ph_level(two, 1931.9),
+               mid = ph_level(two, 1000);
+  DAW_TEST_ASSERT(n1 < -30 && n2 < -30 && fabs(mid) < 0.05,
+                  "second order, two stages at 1 kHz: notches at 517.6 Hz "
+                  "(%.1f dB) and 1931.9 (%.1f), 1 kHz %.2f",
+                  n1, n2, mid);
+  const float tri[] = {PH_STAGE_KIND, 1,         PH_NOTCHES, 1,        PH_FREQ,
+                       1000,          PH_AMOUNT, 80,         PH_SHAPE, 1,
+                       PH_RATE,       0.01f,     -1};
+  const double bottom = ph_level(tri, 62.5);
+  DAW_TEST_ASSERT(bottom < -20,
+                  "a triangle from its bottom: 4 octaves under 1 kHz at "
+                  "once (%.1f dB)",
+                  bottom);
+  const DAW_DEVICE_TYPE *t = &daw_phaser_type;
+  double range[2];
+  const float wet[2] = {0, 100};
+  for (int k = 0; k < 2; k++) {
+    void *st = inst(t, (const float[]){PH_MODE, 1, PH_BARBERPOLE, 1,
+                                       PH_SCROLL_MODE, 1, PH_SCROLL, 2, PH_TIME,
+                                       0.9f, PH_DEPTH, 0, PH_MIX, wet[k], -1});
+    sine(g_x, LEN, 1000, 0.5f);
+    run(t, st, g_x, LEN, NULL, 0, 512);
+    drop(t, st);
+    range[k] = env_range(g_x, LEN / 10, LEN);
+  }
+  DAW_TEST_ASSERT(range[0] < 0.3 && range[1] > 10,
+                  "the shift: wet 0 one shifted line (%.2f dB of beating), "
+                  "100 %% two (%.1f dB)",
+                  range[0], range[1]);
+  const CHANGE ch[] = {{3000, PH_NOTCHES, 6},  {6000, PH_AMOUNT, 90},
+                       {9000, PH_MODE, 1},     {12000, PH_BARBERPOLE, 1},
+                       {15000, PH_SCROLL, -1}, {18000, PH_PHASE, 90}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    void *st = inst(t, (const float[]){PH_RATE, 3, PH_STAGE_KIND, 1, PH_SHAPE,
+                                       1, PH_SCROLL_MODE, 1, -1});
+    noise(g_x, LEN, 17);
+    run(t, st, g_x, LEN, ch, 6, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "Kilohearts' modes moving: blocks of 1024, 333 and 7 the "
+                  "same bits");
+  DAW_TEST_ASSERT(h[0] == PHASER_KHS_HASH, "the render's hash: %016llx",
                   (unsigned long long)h[0]);
 }
 
@@ -1989,6 +2062,7 @@ int main(void) {
   test_delay_khs();
   test_eq3();
   test_phaser();
+  test_phaser_khs();
   test_ensemble();
   test_reverser();
   test_shifter();

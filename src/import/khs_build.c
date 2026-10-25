@@ -728,23 +728,28 @@ static DAW_DEVICE *three_band(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
 /* --- v4d3: the Phaser and the Flanger -------------------------------------
  */
 
-/* Kilohearts' Phaser on our Phaser-Flanger: its order our notches, depth
- * the sweep's share of our five octaves either way, spread the right
- * side's lead (all of it half a turn) -- the scales are guesses */
+/* Kilohearts' Phaser, measured (ctui-wm's notes/vst-replace.md "The
+ * Phaser, measured"): its order second-order allpasses at Q 1 / sqrt 2
+ * on the cutoff (40 Hz .. 10 kHz; a notch each, 7 at most, 8 the
+ * same), swept by a
+ * triangle in octaves from its bottom, depth 4 octaves either way at
+ * 1; spread the right side's lead, half a turn at 1 */
+#define KHS_PHASER_OCTAVES 4.0
+
 static DAW_DEVICE *phaser(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   DAW_DEVICE *d = add(b, ch, "daw.phaser");
   if (!d) {
     return NULL;
   }
-  const double order = daw_khs_num(m, "order", 4);
-  if (order < 1 || order > DAW_PHASER_NOTCHES) {
-    report(b, "a Phaser's order of %g: held to our 1 .. %d", order,
-           DAW_PHASER_NOTCHES);
-  }
+  const double order = clamp(daw_khs_num(m, "order", 4), 1, 7);
   set(d, "mode", 0);
-  set(d, "notches", clamp(order, 1, DAW_PHASER_NOTCHES));
-  set(d, "freq", clamp(daw_khs_num(m, "cutoff", 800), 20, 18000));
-  set(d, "amount", clamp(daw_khs_num(m, "depth", 0.5), 0, 1) * 100);
+  set(d, "stages", 1);
+  set(d, "shape", 1);
+  set(d, "notches", order);
+  set(d, "freq", clamp(daw_khs_num(m, "cutoff", 800), 40, 10000));
+  set(d, "amount",
+      clamp(daw_khs_num(m, "depth", 0.5), 0, 1) * KHS_PHASER_OCTAVES /
+          DAW_PHASER_OCTAVES * 100);
   set(d, "rate", clamp(daw_khs_num(m, "rate", 0.5), 0.01, 20));
   set(d, "phase", clamp(daw_khs_num(m, "spread", 0), 0, 1) * 180);
   set(d, "feedback", 0);
@@ -754,9 +759,9 @@ static DAW_DEVICE *phaser(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
 }
 
 /* Kilohearts' Flanger on it: its delay our time, its depth and rate the
- * LFO's, spread the right side's lead; barberpole its scroll -- read as
- * 0..1 still at the middle (0.5, every one of the corpus' near it), our
- * +-2 Hz at the ends: a guess */
+ * LFO's, spread the right side's lead; barberpole measured (ctui-wm's
+ * notes/vst-replace.md "The Flanger, measured"): the shift mode, its
+ * scroll in Hz */
 static DAW_DEVICE *flanger(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
                            const CTUI_JSON *m) {
   DAW_DEVICE *d = add(b, ch, "daw.phaser");
@@ -776,7 +781,8 @@ static DAW_DEVICE *flanger(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   set(d, "phase", clamp(daw_khs_num(m, "spread", 0), 0, 1) * 180);
   set(d, "feedback", clamp(daw_khs_num(m, "feedback", 0), -0.95, 0.95) * 100);
   set(d, "barberpole", daw_khs_bool(m, "barberpole", 0));
-  set(d, "scroll", clamp((daw_khs_num(m, "scroll", 0.5) - 0.5) * 4, -2, 2));
+  set(d, "scroll mode", 1);
+  set(d, "scroll", clamp(daw_khs_num(m, "scroll", 0.5), -2, 2));
   set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
   if (daw_khs_num(m, "phase", 0) != 0) {
     report(b, "a Flanger's phase: left out");
@@ -1064,8 +1070,8 @@ static const KNOB KNOBS[] = {
     {"quick_eq", "mid_gain", "daw.eq3", "mid", LIN, -24, 24, 1},
     {"quick_eq", "high_gain", "daw.eq3", "high", LIN, -24, 24, 1},
     {"phaser", "mix", "daw.phaser", "dry/wet", LIN, 0, 1, 100},
-    {"phaser", "cutoff", "daw.phaser", "freq", LOG, 20, 18000, 1},
-    {"phaser", "depth", "daw.phaser", "amount", LIN, 0, 1, 100},
+    {"phaser", "cutoff", "daw.phaser", "freq", LOG, 40, 10000, 1},
+    {"phaser", "depth", "daw.phaser", "amount", LIN, 0, 1, 80},
     {"flanger", "mix", "daw.phaser", "dry/wet", LIN, 0, 1, 100},
     {"reverser", "mix", "daw.reverser", "dry/wet", LIN, 0, 1, 100},
     {"reverser", "crossfade", "daw.reverser", "crossfade", LIN, 0, 1, 100},

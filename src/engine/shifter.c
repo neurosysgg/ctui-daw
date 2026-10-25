@@ -1,5 +1,6 @@
 #include "shifter.h"
 
+#include "fx/hilbert.h"
 #include "synth/osc.h"
 
 #include "fx.h"
@@ -22,20 +23,7 @@ static const DAW_PARAM_INFO INFO[SH_PARAMS] = {
     {4, "dry/wet", "%", 0, 100, 100, LIN, NULL, A, 0, "mix"},
 };
 
-/* Niemitalo's coefficients, squared: each section y = a^2 (x + y[-2]) -
- * x[-2]; the first chain's output a frame late (then the second leads it
- * by 90 degrees) */
-static const float CHAIN[2][4] = {
-    {0.6923878f * 0.6923878f, 0.9360654322959f * 0.9360654322959f,
-     0.9882295226860f * 0.9882295226860f, 0.9987488452737f * 0.9987488452737f},
-    {0.4021921162426f * 0.4021921162426f, 0.8561710882420f * 0.8561710882420f,
-     0.9722909545651f * 0.9722909545651f, 0.9952884791278f * 0.9952884791278f}};
-
 #define SH_RUN 32
-
-typedef struct {
-  float x1, x2, y1, y2;
-} SECTION;
 
 typedef struct {
   uint32_t rate;
@@ -43,8 +31,7 @@ typedef struct {
   uint32_t phase; /* the oscillator, a turn in 2^32 */
   int32_t inc;    /* its pace, either way */
   UDSP_SMOOTH mix;
-  SECTION s[2][2][4]; /* [side][chain][section] */
-  float late[2];      /* the first chain's last output, a side */
+  UDSP_HILBERT h[2]; /* a side's */
 } SH;
 
 static size_t sh_size(const DAW_SETUP *s) {
@@ -79,19 +66,6 @@ static void sh_set(void *st, uint32_t i, float x) {
   }
 }
 
-static float chain(SECTION *c, const float *a, float x) {
-  for (int k = 0; k < 4; k++) {
-    SECTION *s = &c[k];
-    const float y = a[k] * (x + s->y2) - s->x2;
-    s->x2 = s->x1;
-    s->x1 = x;
-    s->y2 = s->y1;
-    s->y1 = y;
-    x = y;
-  }
-  return x;
-}
-
 static void sh_render(void *st, float *io, uint32_t frames) {
   SH *h = st;
   while (frames) {
@@ -111,9 +85,8 @@ static void sh_render(void *st, float *io, uint32_t frames) {
     for (uint32_t i = 0; i < n; i++) {
       for (int ch = 0; ch < 2; ch++) {
         const float x = io[2 * i + ch];
-        const float re = h->late[ch];
-        h->late[ch] = chain(h->s[ch][0], CHAIN[0], x);
-        const float im = chain(h->s[ch][1], CHAIN[1], x);
+        float re, im;
+        udsp_hilbert_step(&h->h[ch], x, &re, &im);
         /* the second chain leads: re cos + im sin moves up; the right
          * side the other way, wide (its sine's sign turned) */
         const float sn = h->wide && ch ? -s[i] : s[i];

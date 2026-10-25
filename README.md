@@ -369,7 +369,9 @@ or offline, and a command line:
   or each its own way; detune their pace, spread an equal-power lean),
   Phaser-Flanger (`phaser.c`, v4d3: allpass pairs swept round a
   frequency, or a swept delay -- or a barberpole's two taps scrolling
-  without end; feedback, the LFO's phase between the sides),
+  without end; feedback, the LFO's phase between the sides; Kilohearts'
+  too: second-order stages, a triangle LFO, the barberpole as a
+  frequency shift),
   Saturator (soft, hard, fold, tube, root -- mda Overdrive's) and Reverb (`reverb.c`, an 8-line FDN:
   predelay, size, decay, damping, diffusion, modulation, width, low and
   high cut; Kilohearts' too: equal-power mix, a shelf's dB a second,

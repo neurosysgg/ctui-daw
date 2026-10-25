@@ -1,5 +1,6 @@
 #include "multiband.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "fx/dyn.h"
@@ -14,12 +15,9 @@
 #define LOG DAW_SCALE_LOG
 #define LIST DAW_SCALE_LIST
 
-/* an upward boost's most, and the level under which there's none */
-#define MB_UP_MAX 30.0f
-#define MB_FLOOR (-80.0f)
-
-enum { G_GLOBAL, G_LOW, G_MID, G_HIGH };
-static const char *const GROUPS[] = {"Global", "Low", "Mid", "High"};
+/* (the lift's two appended, after the bands) */
+enum { G_GLOBAL, G_LOW, G_MID, G_HIGH, G_LIFT };
+static const char *const GROUPS[] = {"Global", "Low", "Mid", "High", "Lift"};
 static const char *const DETECTORS[] = {"peak", "rms"};
 
 /* a band's eight, its ids from 100 + 20 a band */
@@ -70,6 +68,8 @@ static const DAW_PARAM_INFO INFO[MB_PARAMS] = {
     BAND(0, low),
     BAND(1, mid),
     BAND(2, high),
+    {7, "up max", "dB", 0, 60, 30, LIN, NULL, A, G_LIFT, "up max"},
+    {8, "floor", "dB", MB_FLOOR_NONE, -40, -80, LIN, NULL, A, G_LIFT, NULL},
 };
 
 typedef struct {
@@ -108,16 +108,21 @@ static float below_ratio(float r, float amount) {
   return s >= 0.999999f ? 1e9f : 1.0f / (1.0f - s);
 }
 
+/* a ratio's slope as c-µdsp's udsp_udcomp_set takes it (1e9: 0) */
+static float slope(float r) { return r >= 1e9f ? 0.0f : 1.0f / r; }
+
 static void mb_band(MB *m, int b) {
   const float *q = &m->p[daw_mb_param(b, 0)];
   const float amount = m->p[MB_AMOUNT] * 0.01f, t = m->p[MB_TIME] * 0.01f;
   /* the top of a ratio's knob is infinity */
   const float ra = q[MB_ABOVE_RATIO] >= 100.0f ? 1e9f : q[MB_ABOVE_RATIO];
   const float rb = q[MB_BELOW_RATIO] >= 100.0f ? 1e9f : q[MB_BELOW_RATIO];
-  udsp_udcomp_set(&m->c[b], q[MB_ABOVE], above_ratio(ra, amount), q[MB_BELOW],
-                  below_ratio(rb, amount), MB_UP_MAX, MB_FLOOR,
-                  q[MB_ATTACK] * t, q[MB_RELEASE] * t,
-                  m->p[MB_DETECTOR] >= 0.5f, m->rate);
+  const float floor =
+      m->p[MB_FLOOR] <= MB_FLOOR_NONE ? -INFINITY : m->p[MB_FLOOR];
+  udsp_udcomp_set_slopes(&m->c[b], q[MB_ABOVE], slope(above_ratio(ra, amount)),
+                         q[MB_BELOW], slope(below_ratio(rb, amount)), 0.0f,
+                         m->p[MB_UP_MAX], floor, q[MB_ATTACK] * t,
+                         q[MB_RELEASE] * t, m->p[MB_DETECTOR] >= 0.5f, m->rate);
 }
 
 static void mb_set(void *st, uint32_t i, float v) {
@@ -134,7 +139,7 @@ static void mb_set(void *st, uint32_t i, float v) {
     daw_fx_glide(&m->output, daw_fx_db(v), m->live);
     return;
   }
-  if (i < MB_BAND0) { /* amount, time, the detector: every band */
+  if (i < MB_BAND0 || i >= MB_UP_MAX) { /* every band's */
     for (int b = 0; b < MB_BANDS; b++) {
       mb_band(m, b);
     }

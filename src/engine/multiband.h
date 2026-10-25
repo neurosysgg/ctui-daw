@@ -12,8 +12,11 @@
  * time every attack and release; peak or RMS; an output gain. OTT is a
  * factory preset of it (presets/daw.multiband/OTT.json). The gains and
  * the split points glide; the rest moves at once, the detectors' own
- * attack and release smoothing it. An upward boost stops at +30 dB, and
- * a band under -80 dB gets none (no endless lift of the noise floor). */
+ * attack and release smoothing it. An upward boost stops at the up max
+ * (+30 dB), a band under the floor (-80 dB; at its bottom none) gets
+ * none (no endless lift of the noise floor) -- the two appended for
+ * Xfer's OTT (ctui-wm's notes/vst-replace.md v5), whose lift goes to +35
+ * dB with no floor. */
 
 #define MB_BANDS 3
 
@@ -40,7 +43,15 @@ enum {
   MB_BAND_N,
 };
 
-#define MB_PARAMS (MB_BAND0 + MB_BANDS * MB_BAND_N)
+/* after the bands' (appended) */
+enum {
+  MB_UP_MAX = MB_BAND0 + MB_BANDS * MB_BAND_N,
+  MB_FLOOR,
+  MB_PARAMS,
+};
+
+/* the floor's bottom: no floor */
+#define MB_FLOOR_NONE (-150.0f)
 
 static inline uint32_t daw_mb_param(int band, int p) {
   return (uint32_t)(MB_BAND0 + band * MB_BAND_N + p);

@@ -21,6 +21,7 @@
 #include "engine/automation.h"
 #include "engine/device.h"
 #include "engine/model.h"
+#include "engine/multiband.h"
 #include "engine/utility.h"
 #include "fx/eq.h"
 #include "fx/shape.h"
@@ -1548,6 +1549,161 @@ static void test_mda(void) {
   free(f);
 }
 
+/* OTT's wrapper: the VST2 (its id "TTfX"), or a VST3 wrapping it
+ * (Steinberg's class id "XTSV" + the id; FL keeps the VST2's
+ * parameters); its 19 parameters, the rest at their middles */
+static void ott_wrapper(BUF *w, int vst3, const float *set) {
+  float v[19] = {1,    0.5f, 0.5f, 0.5f, 0, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f,
+                 0.5f, 0,    0,    0,    0, 0,    0,    0.5f, 0.5f};
+  for (int i = 0; set && set[i] >= 0; i += 2) {
+    v[(int)set[i]] = set[i + 1];
+  }
+  BUF st = {0};
+  put_u(&st, 0xfffffff7u, 4);
+  put_u(&st, 5, 1);
+  put_u(&st, 0xfffffffeu, 4);
+  put_u(&st, 0, 8);
+  put_u(&st, 0, 4);
+  put_u(&st, 19, 4);
+  for (int i = 0; i < 19; i++) {
+    put_f(&st, v[i]);
+  }
+  put_u(&st, 1, 4);
+  static const char prog[28] = "DefaultProgram  ";
+  put(&st, prog, sizeof prog);
+  put_u(w, 10, 4);
+  rec(w, 51, "TTfX", 4);
+  static const char cid[16] = "XTSVTfoTtt";
+  if (vst3) {
+    rec(w, 52, cid, sizeof cid);
+  }
+  rec(w, 54, "OTT", 3);
+  rec(w, 56, "Xfer Records", 12);
+  rec(w, 53, st.b, st.n);
+  free(st.b);
+}
+
+/* bus FX's two slots an OTT each: the VST2 as the corpus has it most
+ * (depth 0.32, time 0.185, out 0.515, down 0.84; its depth automated),
+ * a VST3 wrapping it with its upward strength at the top, the high
+ * threshold at 0.75, the low gain at 0.25, Clean XOV on */
+static unsigned char *ott_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "26.1.0.4000";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  for (int c = 0; c < 2; c++) {
+    ev(&e, 64, (uint32_t)c);
+    ev(&e, 21, 0);
+    ev_wide(&e, 203, c ? "Snare" : "Kick");
+    ev_wide(&e, 196, "C:\\kick.wav");
+    ev(&e, 104, 1);
+  }
+  static const APT ramp[] = {{0, 0, 0, 0}, {4, 1, 0, 0}};
+  const uint32_t ins1 = (uint32_t)(0x7000 + 64) << 16;
+  auto_clip(&e, 2, ramp, 2);
+  remote(&e, 2, ins1 | 0x8000); /* slot 0: its depth */
+  auto_clip(&e, 3, ramp, 2);
+  remote(&e, 3, (ins1 + (1u << 16)) | 0x8000); /* slot 1: its depth */
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 2, 384, 0, 0xffffffffu, 0, 1);
+  item(&it, 88, 0, 3, 384, 0, 0xffffffffu, 0, 2);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  static const float common[] = {0, 0.32f, 1, 0.185f, 3, 0.515f, 18, 0.84f, -1};
+  static const float odd[] = {0, 0.3f, 17, 1, 7, 0.75f, 8, 0.25f, 4, 1, -1};
+  for (int k = 0; k < 2; k++) {
+    BUF w = {0};
+    ott_wrapper(&w, k, k ? odd : common);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_data(&e, 213, w.b, w.n);
+    ev(&e, 98, (uint32_t)k);
+    free(w.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+static int near(float a, double b) { return fabs(a - b) < 1e-3; }
+
+/* OTT (a VST2, or a VST3 wrapping it) made ours: our Multiband Dynamics
+ * at its measured curves -- 88 Hz / 2.5 kHz, a boost of at most 35 dB, no
+ * floor --, its depth our amount (the makeup by log2(1 + depth)), the
+ * time the releases, a threshold knob both thresholds, the strengths the
+ * slopes; an upward strength past our infinity: the depth in the ratios,
+ * its automation not followed; Clean XOV reported */
+static void test_ott(void) {
+  size_t n = 0;
+  unsigned char *f = ott_song(&n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p =
+      f ? daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err) : NULL;
+  const DAW_TRACK *fx = p ? track_named(p, "FX") : NULL;
+  DAW_DEVICE *a = fx && fx->chain.n_devices == 2 ? fx->chain.devices[0] : NULL,
+             *b = a ? fx->chain.devices[1] : NULL;
+  DAW_TEST_ASSERT(a && b && !strcmp(a->type->id, "daw.multiband") &&
+                      !strcmp(b->type->id, "daw.multiband"),
+                  "both our Multiband Dynamics (the VST2, the VST3 wrapping "
+                  "it)");
+  if (!b) {
+    daw_project_free(p);
+    free(report);
+    free(f);
+    return;
+  }
+  DAW_TEST_ASSERT(
+      near(pv(a, "amount"), 32) && near(pv(a, "low split"), 88) &&
+          near(pv(a, "high split"), 2500) && near(pv(a, "up max"), 35) &&
+          pv(a, "floor") == MB_FLOOR_NONE && near(pv(a, "detector"), 1),
+      "the depth our amount; 88 Hz / 2.5 kHz, +35 dB at most, "
+      "no floor, RMS");
+  DAW_TEST_ASSERT(
+      near(pv(a, "above low"), -42.48) && near(pv(a, "below high"), -48.18) &&
+          near(pv(a, "below ratio low"), 4.2) &&
+          near(pv(a, "above ratio low"), 24.53) &&
+          near(pv(a, "out low"), 15.42 * log2(1.32)) &&
+          near(pv(a, "release low"), 84 * 4 * 0.185 * 0.185) &&
+          near(pv(a, "attack mid"), 1) &&
+          near(pv(a, "output"), 20 * log10(1.24)) && near(pv(a, "in mid"), 0),
+      "the bands at OTT's: the makeup by log2(1 + depth), time "
+      "0.185 the releases by (2 v)^2, the out gain (%.3f)",
+      pv(a, "output"));
+  const double su = (1 - 1 / 4.2) * 2 * 0.3;
+  DAW_TEST_ASSERT(
+      near(pv(b, "amount"), 100) &&
+          near(pv(b, "below ratio low"), 1 / (1 - su)) &&
+          near(pv(b, "above ratio low"), 1 / (1 - (1 - 1 / 24.53) * 0.3)) &&
+          near(pv(b, "above high"), -43.43 + 12) &&
+          near(pv(b, "below high"), -48.18 + 12) &&
+          near(pv(b, "out low"), 15.42 * log2(1.3) + 20 * log10(0.5)),
+      "upward strength 1: the depth in the ratios (amount 100), "
+      "the high threshold +12 dB, the low gain -6 dB");
+  DAW_TEST_ASSERT(report && strstr(report, "OTT (VST2): our Multiband") &&
+                      strstr(report, "its depth in the ratios") &&
+                      strstr(report, "its Clean XOV: left out"),
+                  "reported: the depth in the ratios, Clean XOV");
+  const int am = param_named(a, "amount");
+  const DAW_ENVELOPE *ea =
+      am >= 0 ? daw_env_find(fx, DAW_AUTO_DEVICE, a->id, (uint32_t)am) : NULL;
+  const DAW_ENVELOPE *eb =
+      am >= 0 ? daw_env_find(fx, DAW_AUTO_DEVICE, b->id, (uint32_t)am) : NULL;
+  DAW_TEST_ASSERT(ea && fabs(daw_env_at(ea, 0)) < 1e-4 && !eb,
+                  "the depth's automation on the amount; none where it's in "
+                  "the ratios");
+  daw_project_free(p);
+  free(report);
+  free(f);
+}
+
 /* an older file: text as bytes, the tempo in two events, 32-byte items */
 static void test_older(void) {
   BUF e = {0};
@@ -1840,6 +1996,7 @@ int main(void) {
   test_khs();
   test_khs_slots();
   test_mda();
+  test_ott();
   test_older();
   test_odd();
   test_import();

@@ -19,13 +19,15 @@
  * reported. FL's automation value is taken as 0..1 of a parameter's raw
  * range (DawVert's dataset's minimum and maximum).
  *
- * A VST2 made ours the same way (ctui-wm's notes/vst-replace.md): mda
- * Overdrive -> our saturator on c-µdsp's root curve. */
+ * VST2s made ours the same way (ctui-wm's notes/vst-replace.md): mda
+ * Overdrive -> our saturator on c-µdsp's root curve; Xfer's OTT -> our
+ * Multiband Dynamics, its curves measured. */
 
 #include "flp_internal.h"
 
 #include "engine/automation.h"
 #include "engine/device.h"
+#include "engine/multiband.h"
 #include "engine/utility.h"
 #include "fx/eq.h"
 #include "fx/shape.h"
@@ -47,6 +49,8 @@ enum {
   FX_SOFT_CLIPPER,
   FX_LEVEL, /* Balance, Stereo Enhancer: a Utility */
   FX_MDA_OVERDRIVE,
+  FX_OTT,
+  FX_OTT_BAKED, /* its depth in the ratios: no lane follows it */
 };
 
 static int32_t s32(const uint8_t *p, size_t n, size_t k) {
@@ -339,6 +343,22 @@ static DAW_DEVICE *level_pan(FLP_BUILD *b, DAW_CHAIN *ch, double vol,
 
 /* --- VST2s ---------------------------------------------------------------- */
 
+/* a VST2's n parameters as FL's wrapper keeps them (record 53): -9, a
+ * byte (4 or 5), -2, 12 zeros, their count, the floats (each held to
+ * 0..1), then the programs -- FL 12 to 26 alike, a VST3 wrapping the
+ * VST2 too; 0 another layout */
+static int vst2_params(const uint8_t *p, size_t n, float *v, int count) {
+  if (n < 25 + 4 * (size_t)count || s32(p, n, 0) != -9 ||
+      s32(p + 5, n - 5, 0) != -2 || s32(p + 21, n - 21, 0) != count) {
+    return 0;
+  }
+  memcpy(v, p + 25, (size_t)count * sizeof *v);
+  for (int i = 0; i < count; i++) {
+    v[i] = isfinite(v[i]) ? fminf(fmaxf(v[i], 0), 1) : 0;
+  }
+  return 1;
+}
+
 /* past this an mda Overdrive's output goes into a Utility (the
  * saturator's own output's top) */
 #define SAT_OUT_TOP 12.0
@@ -358,15 +378,10 @@ static double mda_out_db(double v) { return 40 * v - 20; }
 static DAW_DEVICE *mda_overdrive(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
                                  size_t n) {
   float v[3];
-  if (n < 37 || s32(p, n, 0) != -9 || s32(p + 5, n - 5, 0) != -2 ||
-      s32(p + 21, n - 21, 0) != 3) {
+  if (!vst2_params(p, n, v, 3)) {
     daw_flp_report(b->doc, "mda Overdrive: its parameters unreadable (an "
                            "unknown layout): a placeholder");
     return NULL;
-  }
-  memcpy(v, p + 25, sizeof v);
-  for (int i = 0; i < 3; i++) {
-    v[i] = isfinite(v[i]) ? fminf(fmaxf(v[i], 0), 1) : 0;
   }
   const double out = mda_out_db(v[2]);
   const int several = out > SAT_OUT_TOP;
@@ -399,14 +414,169 @@ static DAW_DEVICE *mda_overdrive(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
   return several ? rack : d;
 }
 
+/* Xfer's OTT, measured (ctui-wm's notes/vst-replace.md v5: the plugin
+ * under wine, its curves fitted with ours): three bands split at 88 Hz
+ * and 2.5 kHz, each pulled up below one threshold and down above
+ * another, a makeup gain, a boost of at most 35 dB and no floor. Its 19
+ * parameters (0..1, displays from the plugin): depth, time, in gain, out
+ * gain, Clean XOV, the bands' thresholds (low, mid, high), their gains,
+ * the upward stages' bypasses, the downward's, the upward strength and
+ * the downward. */
+enum {
+  OTT_DEPTH,
+  OTT_TIME,
+  OTT_IN,
+  OTT_OUT,
+  OTT_CLEAN,
+  OTT_THRESH,           /* + the band */
+  OTT_GAIN = 8,         /* + the band */
+  OTT_BYPASS_UP = 11,   /* + the band */
+  OTT_BYPASS_DOWN = 14, /* + the band */
+  OTT_UP = 17,
+  OTT_DOWN,
+  OTT_PARAMS,
+};
+
+/* each band at OTT's defaults (every knob at its middle, depth 100 %) as
+ * ours: thresholds and ratios (100 our infinity), the makeup, the release
+ * at time 100 % (ms) -- fitted to its static curves within ~1 dB, its
+ * gain's recovery after a level's step within ~1 dB */
+static const struct {
+  double below, below_ratio, above, above_ratio, out, release;
+} OTT_BAND[3] = {
+    {-49.46, 4.20, -42.48, 24.53, 15.42, 84},
+    {-48.71, 3.56, -38.70, 100, 10.76, 72},
+    {-48.18, 3.85, -43.43, 90.18, 14.90, 18},
+};
+static const char *const OTT_BANDS[3] = {"low", "mid", "high"};
+
+/* its in / out gain knob: 2 v linear under the middle, 1 + 16 (v - 1/2)
+ * over it (-48 .. +19.1 dB) */
+static double ott_gain_db(double v) {
+  return gain_db(v < 0.5 ? 2 * v : 1 + 16 * (v - 0.5));
+}
+
+/* its time (0 .. 100 % under the middle, .. 1000 % at the top) as a
+ * factor of the releases: (2 v)^2 under, OTT's own % to the 1.6 over --
+ * the releases' fit at 50, 550 and 1000 %; its attacks don't move */
+static double ott_time(double v) {
+  return v <= 0.5 ? 4 * v * v : pow(1 + 18 * (v - 0.5), 1.6);
+}
+
+static double ott_amount(double v) { return 100 * v; }
+static double ott_out_db(double v) {
+  return fmin(fmax(ott_gain_db(v), -24), 24);
+}
+
+/* a slope's change (0..1, 1 - 1 / ratio) as our ratio (100: infinity) */
+static double ott_ratio(double s) { return s >= 0.99 ? 100 : 1 / (1 - s); }
+
+static DAW_DEVICE *ott(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p, size_t n,
+                       int *kind) {
+  float v[OTT_PARAMS];
+  if (!vst2_params(p, n, v, OTT_PARAMS)) {
+    daw_flp_report(b->doc, "OTT: its parameters unreadable (an unknown "
+                           "layout): a placeholder");
+    return NULL;
+  }
+  DAW_DEVICE *d = add(b, ch, "daw.multiband");
+  if (!d) {
+    return NULL;
+  }
+  const double depth = v[OTT_DEPTH];
+  /* the strengths scale the slopes: upward 2 u of its own (past its
+   * infinity at u ~ 0.7: OTT's output then rises as the input falls),
+   * downward up to its own at 100 % and no further */
+  double up[3], down[3];
+  int baked = 0;
+  for (int k = 0; k < 3; k++) {
+    up[k] = v[OTT_BYPASS_UP + k] > 0
+                ? 0
+                : (1 - 1 / OTT_BAND[k].below_ratio) * 2 * v[OTT_UP];
+    down[k] = v[OTT_BYPASS_DOWN + k] > 0
+                  ? 0
+                  : (OTT_BAND[k].above_ratio >= 100
+                         ? 1
+                         : 1 - 1 / OTT_BAND[k].above_ratio) *
+                        fmin(2 * v[OTT_DOWN], 1);
+    baked |= up[k] >= 0.99;
+  }
+  /* the depth scales every slope as our amount does -- unless an upward
+   * one is past what a ratio holds: then the depth goes into the ratios
+   * (our amount 100 %) */
+  set(d, "amount", baked ? 100 : ott_amount(depth));
+  set(d, "time", 100);
+  set(d, "low split", 88);
+  set(d, "high split", 2500);
+  set(d, "detector", 1);
+  set(d, "up max", 35);
+  set(d, "floor", MB_FLOOR_NONE);
+  const double in = ott_gain_db(v[OTT_IN]), out = ott_gain_db(v[OTT_OUT]);
+  set(d, "output", out);
+  int past = 0, clipped = fabs(in) > 24 || fabs(out) > 24;
+  for (int k = 0; k < 3; k++) {
+    char name[32];
+    const char *band = OTT_BANDS[k];
+    /* a threshold knob moves both: +-24 dB at its ends */
+    const double shift = 48 * (v[OTT_THRESH + k] - 0.5);
+    const double u = baked ? fmin(up[k] * depth, 1) : up[k];
+    const double w = baked ? down[k] * depth : down[k];
+    past |= baked && up[k] * depth > 1;
+    const double makeup =
+        OTT_BAND[k].out * log2(1 + depth) + gain_db(2 * v[OTT_GAIN + k]);
+    clipped |= fabs(makeup) > 24 || OTT_BAND[k].above + shift < -60;
+    snprintf(name, sizeof name, "in %s", band);
+    set(d, name, in);
+    snprintf(name, sizeof name, "below %s", band);
+    set(d, name, OTT_BAND[k].below + shift);
+    snprintf(name, sizeof name, "below ratio %s", band);
+    set(d, name, ott_ratio(u));
+    snprintf(name, sizeof name, "above %s", band);
+    set(d, name, OTT_BAND[k].above + shift);
+    snprintf(name, sizeof name, "above ratio %s", band);
+    set(d, name, ott_ratio(w));
+    snprintf(name, sizeof name, "attack %s", band);
+    set(d, name, 1);
+    snprintf(name, sizeof name, "release %s", band);
+    set(d, name, OTT_BAND[k].release * ott_time(v[OTT_TIME]));
+    snprintf(name, sizeof name, "out %s", band);
+    set(d, name, makeup);
+  }
+  *kind = baked ? FX_OTT_BAKED : FX_OTT;
+  daw_flp_report(b->doc, "OTT (VST2): our Multiband Dynamics");
+  if (baked) {
+    daw_flp_report(b->doc, "OTT: its upward strength past our infinite "
+                           "ratio: its depth in the ratios (its automation "
+                           "not followed)");
+  }
+  if (past) {
+    daw_flp_report(b->doc, "OTT: an upward slope past infinity: held at it");
+  }
+  if (clipped) {
+    daw_flp_report(b->doc, "OTT: a gain or threshold past our range: held "
+                           "at it");
+  }
+  if (v[OTT_CLEAN] > 0) {
+    daw_flp_report(b->doc, "OTT: its Clean XOV: left out");
+  }
+  return d;
+}
+
 int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
                  size_t n) {
   DAW_DEVICE *top = NULL;
+  int kind = FX_MDA_OVERDRIVE;
+  if (!p) {
+    p = (const uint8_t *)"";
+    n = 0;
+  }
   if (!strcmp(id, "Oadm")) {
-    top = mda_overdrive(b, ch, p ? p : (const uint8_t *)"", p ? n : 0);
+    top = mda_overdrive(b, ch, p, n);
+  } else if (!strcmp(id, "TTfX")) {
+    top = ott(b, ch, p, n, &kind);
   }
   if (top) {
-    daw_flp_native(b, top, FX_MDA_OVERDRIVE);
+    daw_flp_native(b, top, kind);
   }
   return top != NULL;
 }
@@ -576,6 +746,16 @@ int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
       d = c && c->n_devices > 1 ? c->devices[1] : d;
       name = d && !strcmp(d->type->id, "daw.saturator") ? "output" : "gain";
       plain = mda_out_db;
+    }
+    break;
+  case FX_OTT: /* its depth our amount, its out gain our output */
+  case FX_OTT_BAKED:
+    if (index == OTT_DEPTH && kind == FX_OTT) {
+      name = "amount";
+      plain = ott_amount;
+    } else if (index == OTT_OUT) {
+      name = "output";
+      plain = ott_out_db;
     }
     break;
   case FX_COMPRESSOR: {

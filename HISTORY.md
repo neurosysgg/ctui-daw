@@ -4,6 +4,55 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 71 (2026-10-25) [ctui-wm 278]: v5, Xfer's OTT
+
+ctui-wm's `notes/vst-replace.md` "v5".
+
+- **Measured** (the corpus: 6134 OTT instances, 2246 distinct states;
+  all the VST2's 19 parameters in FL's wrapper layout, mda Overdrive's
+  -- the 135 VST3 ones Steinberg's wrapper of it, class id "XTSV" + the
+  VST2's "TTfX", the same record): OTT itself, from the user's
+  installer, under wine through a scratch VST2 host -- its parameters'
+  names and displays (depth %, time 0..100..1000 %, in / out gain 2 v
+  then 1 + 16 (v - 1/2), thresholds / gains / strengths 0..200 %, Clean
+  XOV, six bypasses), its static curves per band and knob (sines at 40
+  Hz / 700 Hz / 8 kHz, -110..+8 dB), its crossover (88 Hz / 2.5 kHz,
+  24 dB), its gain after level steps. OTT: a makeup (+15 / +11 / +15
+  dB), an upward stage under ~-48 dB at ~3.6:1 boosting at most 35 dB
+  with **no floor** (-120 dB in is lifted 50 dB), a downward one over
+  ~-42 dB at ~20:1 to infinity, its reduction capped at ~38 dB; depth
+  scales both slopes linearly and the makeup by log2(1 + depth), a
+  threshold knob moves both thresholds 48 (v - 1/2) dB, a gain is 2 v
+  linear, the upward strength 2 u times its slope (past infinity at u ~
+  0.7), the downward to its own at 100 % and no further; time moves the
+  releases only, (2 v)^2 under its middle, OTT's % ^ 1.6 over.
+- **Built**: daw.multiband's `up max` (+30 dB) and `floor` (-80 dB; its
+  bottom, -150, none) appended in a "Lift" group (ids 7, 8; the same
+  bits at their defaults: a render compared); the multiband now sets
+  c-µdsp's udcomp by slopes. The import (`flp_fx.c`): OTT, VST2 or the
+  VST3 wrapping it (flp_devices.c tries a wrapped VST2's id first) ->
+  our Multiband Dynamics at OTT's fitted bands (thresholds, ratios,
+  makeups, releases 84 / 72 / 18 ms, attack 1 ms, RMS), depth our
+  amount -- unless an upward strength needs more than infinity: then
+  the depth goes into the ratios (reported, its automation not
+  followed); the depth's and out gain's automation onto ours; a gain or
+  threshold past our ranges, Clean XOV reported. The mda reader's
+  layout check shared (`vst2_params`); an unmapped parameter's
+  automation now "an effect made ours" (VST2s too).
+- **Measured** after: our static curves within ~1 dB rms of OTT's
+  (1-1.5 dB in the gap between the thresholds; worse past 0 dBFS, its
+  reduction cap, and past an upward strength of 0.75); on two of the
+  user's loops at the corpus' commonest settings the bands' envelopes
+  spread 0.1-1 dB, the level within +-1 dB (+-2.7 at depth 100 % and
+  time 37 %). The corpus: all 3972 OTTs in the importable projects ours
+  (3874 VST2, 98 VST3), 645 with the depth in the ratios, 87 a gain or
+  threshold held; exits as before (1181 / 3 / 661).
+- **Checked**: fx_test (the floor, no floor, the up max), flp_test (the
+  commonest state, a VST3-wrapped one with the depth in the ratios, the
+  depth's lane), an ott.flp seed; the screens (bands: the Lift group);
+  `make check`; fuzz flp 3 min, every corpus replayed; the FL corpus
+  under ASan.
+
 ## Session 70 (2026-10-25) [ctui-wm 277]: v4d, the inner modules
 
 ctui-wm's `notes/vst-replace.md` "v4d".

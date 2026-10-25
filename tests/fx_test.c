@@ -1259,6 +1259,36 @@ static void test_multiband(void) {
   drop(&daw_multiband_type, st);
   DAW_TEST_ASSERT(fabs(db(level(g_x, LEN / 2, LEN) / 0.25)) < 0.01,
                   "amount 0: untouched");
+  /* the up max and the floor (v5, OTT's): a -100 dBFS sine in the middle
+   * band, pulled up from -40 at infinity -- none under the -80 floor; no
+   * floor: +30 at the default up max, +45 at 45 (a little under: some of
+   * the sine is in the other bands, not lifted) */
+  float lift[] = {(float)daw_mb_param(1, MB_BELOW),
+                  -40,
+                  (float)daw_mb_param(1, MB_BELOW_RATIO),
+                  100,
+                  MB_DETECTOR,
+                  1,
+                  MB_FLOOR,
+                  -80,
+                  MB_UP_MAX,
+                  30,
+                  -1};
+  double got[3];
+  for (int k = 0; k < 3; k++) {
+    lift[7] = k ? MB_FLOOR_NONE : -80;
+    lift[9] = k == 2 ? 45 : 30;
+    st = inst(&daw_multiband_type, lift);
+    sine(g_x, LEN, 600.0, from_db(-100));
+    run(&daw_multiband_type, st, g_x, LEN, NULL, 0, 512);
+    drop(&daw_multiband_type, st);
+    got[k] = db(level(g_x, LEN * 3 / 4, LEN) / from_db(-100));
+  }
+  DAW_TEST_ASSERT(fabs(got[0]) < 0.3 && fabs(got[1] - 29.5) < 0.5 &&
+                      fabs(got[2] - 44.5) < 0.5,
+                  "under the floor: none (%+.2f dB); no floor: the up max "
+                  "(%+.2f at 30, %+.2f at 45)",
+                  got[0], got[1], got[2]);
 }
 
 /* --- daw.dynamics (v4c) ---------------------------------------------- */

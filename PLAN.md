@@ -131,7 +131,10 @@ daw.shifter, daw.transient, daw.pitchshift and their Kilohearts
 modules: inside the containers 6058 -> 459 placeholders (Carve EQ 456
 left: not now, the user's call), top-level Transient Shaper / Pitch
 Shifter / Frequency Shifter / Phaser / Flanger ours (2245). Their knobs'
-scales past mix are guesses -- the FL VM to settle with the rest.
+scales past mix are guesses -- the FL VM to settle with the rest. v5 built
+(session 71): Xfer's OTT measured under wine (its own displays and
+curves) and made our Multiband Dynamics -- given an up max and a floor
+(none for OTT's endless lift) -- all 3972 of the corpus' ours.
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

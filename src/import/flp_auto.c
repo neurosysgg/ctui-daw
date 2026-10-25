@@ -375,7 +375,7 @@ static int plugin_lane(AUTO *a, DAW_TRACK *t, DAW_DEVICE *dev, uint32_t param,
     left_out(a, daw_flp_native_kind(a->b, dev) == FLP_NATIVE_KHS
                     ? "a Kilohearts plugin made ours: its parameters' "
                       "automation (their order unknown)"
-                    : "one of FL's own effects' parameters not mapped onto "
+                    : "an effect made ours: a parameter not mapped onto "
                       "ours");
     return 0;
   }

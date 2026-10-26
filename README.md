@@ -272,6 +272,12 @@ or offline, and a command line:
   placeholder, reported. Ozone 11 Imager (the same JSON in up to four
   bands) as our Imager: its active bands' widths and splits, stereoize,
   Recover Sides and its gain; a band soloed or bypassed a placeholder.
+  Ozone 11 (`flp_ozone.c`) as a rack of its modules in its chain's
+  order: its Equalizer and Post Equalizer EQ Eights (a mid / side rack
+  of two when the module works in mid / side; its bells, shelves and
+  cuts by the laws measured: c-µdsp's matched shapes), a module off or
+  neutral left out, the rest (Dynamics, Maximizer, Vintage Compressor,
+  ...) an "izotope" placeholder each, passing audio.
   The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
@@ -1032,7 +1038,8 @@ src/import/   files in and out: project.c (the project folder),
               flp_auto.c (automation onto lanes, the tempo's),
               flp_fx.c (FL's own effects as ours, mda Overdrive,
               OTT), flp_lfotool.c (Xfer's LFOTool), flp_imager.c
-              (iZotope's Ozone Imager 2, 1 and 11), flp_vocodex.c (FL's
+              (iZotope's Ozone Imager 2, 1 and 11), flp_ozone.c
+              (Ozone 11), flp_vocodex.c (FL's
               Vocodex), flp_khs.c
               (Kilohearts' plugins), khs.c (their states: the zip,
               state.json, the modules, a container's snap-ins),

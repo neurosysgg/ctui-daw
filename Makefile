@@ -161,12 +161,12 @@ $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
 # the importers over ctui's JSON, XML and inflate: presets, the project
-# file, .dawproject (a zip), Kilohearts' states (a zip of JSON), Ozone
-# Imager 2's (zlib, JSON)
+# file, .dawproject (a zip), Kilohearts' states (a zip of JSON),
+# iZotope's (zlib, JSON: the Imagers', Ozone 11's)
 JSON_OBJ = $(call obj,src/import/preset.c src/import/devjson.c \
   src/import/project.c src/import/zip.c $(wildcard src/import/dawproject*.c) \
   src/import/khs.c src/import/khs_build.c src/import/flp_khs.c \
-  src/import/flp_imager.c)
+  src/import/flp_imager.c src/import/flp_ozone.c)
 $(JSON_OBJ): $(BUILD)/obj/src/import/%.o: src/import/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<

@@ -31,6 +31,19 @@ was 2.5 dB off: allpasses).
   Ozone's. The import (flp_imager.c): Ozone 11 Imager ("ZIAZ") onto it
   -- its active bands, splits, stereoize, recover; the chunk's length
   past its stream tolerated.
+- **Ozone 11** (flp_ozone.c, "ZOAZ"; after the commit above): a rack of
+  its modules in its chain's order (ElementChain's base64), its EQs EQ
+  Eights -- a mid / side rack of two in mid / side mode, the bands by
+  the laws measured (bells and shelves matched, shape 2's Q law, shape
+  12's centre table, cuts Butterworth of an order by Q, a fourth-order
+  one's second section in a free band) --, a module off or neutral
+  left out, the rest "izotope" placeholders (their module's JSON kept).
+  Both EQs 0.042 dB off the plugin; all 243 of the relevant corpus our
+  rack. The iZotope state reader shared (daw_flp_iz_state / _value).
+  Seeds: imager11.flp, ozone11.flp.
+- c-µdsp 3944bdc: udsp_xover_fir samples the bilinear Butterworth's
+  magnitude squared (Ozone's crossovers, measured: its Imager's and its
+  Dynamics'), daw.imager's hash moved with it.
 - EQ Eight's sixteen shapes: c-µdsp's matched ones appended -- the
   bell, low / high shelves (RBJ's analog), cuts at 6 dB an octave,
   first-order shelves (Ozone 11's EQ's, measured). tools/winhost:

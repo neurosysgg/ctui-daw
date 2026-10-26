@@ -312,6 +312,19 @@ double daw_flp_start_bpm(const FLP_BUILD *b);
  * placeholder (reported); a retriggered one's port waits in b->ears */
 DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
                             size_t n, int port);
+/* iZotope's state (Ozone, its Imagers): its magic, then a version, the
+ * compressed and the plain length, zlib, JSON with every value {"Type",
+ * "Value"} -- the JSON by its magic anywhere in p (flp_imager.c), NULL
+ * none; a member's value */
+#define DAW_FLP_IZ_MAGIC "\xde\x8a\x68\x00"
+typedef struct CTUI_JSON CTUI_JSON;
+CTUI_JSON *daw_flp_iz_state(const uint8_t *p, size_t n, const char *magic);
+const CTUI_JSON *daw_flp_iz_value(const CTUI_JSON *o, const char *key);
+/* iZotope's Ozone 11 as ours (flp_ozone.c): a rack of its modules, its
+ * EQs EQ Eights, the others placeholders; NULL kept a placeholder whole
+ * (reported) */
+DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
+                          size_t n);
 /* which iZotope imager */
 enum { FLP_IMAGER_2, FLP_IMAGER_1, FLP_IMAGER_11 };
 /* iZotope's Ozone Imager 2, Imager 1 or Ozone 11 Imager as ours

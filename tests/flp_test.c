@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "core/deflate.h"
+#include "core/util.h"
 #include "daw_test.h"
 #include "engine/automation.h"
 #include "engine/device.h"
@@ -2198,6 +2199,281 @@ static void test_imager11(void) {
   free(f);
 }
 
+/* Ozone 11's wrapper: the VST3 wrapping the VST2 "ZOAZ", its component's
+ * record 3 the chunk -- the template's chain (Equalizer, Dynamics,
+ * Maximizer, Post Equalizer, Vintage Compressor) and a Clarity at 0;
+ * the EQs mid / side: the mid a bell and the high shelf (shape 2), the
+ * side a high pass at Q 1.185 (6: the second order), a low pass at Q 5
+ * (5: the fourth) and a first-order shelf (12); the Post EQ's mid
+ * a brickwall (7, not ours); with bypass the Maximizer bypassed */
+static void ozone_wrapper(BUF *w, int bypass) {
+  static const char *const CHAIN[] = {"Equalizer",          "Dynamics",
+                                      "Maximizer",          "Post Equalizer",
+                                      "Vintage Compressor", "Clarity"};
+  unsigned char raw[256];
+  size_t rn = 0;
+  raw[rn++] = 0;
+  for (size_t k = 0; k < sizeof CHAIN / sizeof *CHAIN; k++) {
+    const size_t len = strlen(CHAIN[k]);
+    raw[rn++] = (unsigned char)len;
+    for (int z = 0; z < 3; z++) {
+      raw[rn++] = 0;
+    }
+    memcpy(raw + rn, CHAIN[k], len);
+    rn += len;
+    raw[rn++] = 0;
+  }
+  char b64[400];
+  ctui_util_base64_encode(raw, rn - 1, b64, sizeof b64);
+#define BAND(pre, n, on, shape, hz, g, q)                                      \
+  "\"" pre "Band " #n " Enable\": {\"Type\": \"Bool\", \"Value\": " on "}, "   \
+  "\"" pre "Band " #n " Shape\": {\"Type\": \"UInt\", \"Value\": " #shape      \
+  "}, \"" pre "Band " #n " Frequency\": {\"Type\": \"Float\", \"Value\": " hz  \
+  "}, \"" pre "Band " #n " Gain\": {\"Type\": \"Float\", \"Value\": " g        \
+  "}, \"" pre "Band " #n " Q\": {\"Type\": \"Float\", \"Value\": " q "}"
+  static char json[8192];
+  const int jn = snprintf(
+      json, sizeof json,
+      "{\"DSP State\": {\"Type\": \"Dictionary\", \"Value\": {\"DSP "
+      "Elements\": {\"Type\": \"Dictionary\", \"Value\": {"
+      "\"ElementChain\": {\"Type\": \"Dictionary\", \"Value\": {\"Extra "
+      "Bytes\": {\"Type\": \"Base64\", \"Value\": \"%s\"}}}, "
+      "\"Equalizer\": {\"Type\": \"Dictionary\", \"Value\": {\"Processing "
+      "Mode\": {\"Type\": \"UInt\", \"Value\": 1}, \"Gain Scaling Amount\": "
+      "{\"Type\": \"Float\", \"Value\": 100}, " BAND("", 1, "true", 0, "2023.8", "-1.8", "2.918") ", " BAND(
+          "", 8, "true", 2, "9495", "0.649",
+          "0.2") ", " BAND("Aux: ", 2, "true", 5, "16000", "0",
+                           "5") ", " BAND("Aux: ", 1, "true", 6, "59.7", "-3.6",
+                                          "1.185") ", " BAND("Aux: ", 5, "true",
+                                                             12, "9047.1",
+                                                             "1.641",
+                                                             "0.707") "}}, "
+                                                                      "\"Post "
+                                                                      "Equalize"
+                                                                      "r\": "
+                                                                      "{\"Type"
+                                                                      "\": "
+                                                                      "\"Dictio"
+                                                                      "nary\", "
+                                                                      "\"Value"
+                                                                      "\": "
+                                                                      "{\"Proce"
+                                                                      "ssing "
+                                                                      "Mode\": "
+                                                                      "{\"Type"
+                                                                      "\": "
+                                                                      "\"UInt\""
+                                                                      ", "
+                                                                      "\"Value"
+                                                                      "\": "
+                                                                      "0},"
+                                                                      " " BAND(
+                                                                          "", 2,
+                                                                          "tru"
+                                                                          "e",
+                                                                          7,
+                                                                          "800"
+                                                                          "0",
+                                                                          "0",
+                                                                          "0.7") "}}, "
+                                                                                 "\"Dynamics\""
+                                                                                 ": "
+                                                                                 "{\"Type\": "
+                                                                                 "\"Dictionary"
+                                                                                 "\", "
+                                                                                 "\"Value\": "
+                                                                                 "{\"Bypass\":"
+                                                                                 " "
+                                                                                 "{\"Type\": "
+                                                                                 "\"Bool\", "
+                                                                                 "\"Value\": "
+                                                                                 "false}}}, "
+                                                                                 "\"Maximizer"
+                                                                                 "\": "
+                                                                                 "{\"Type\": "
+                                                                                 "\"Dictionary"
+                                                                                 "\", "
+                                                                                 "\"Value\": "
+                                                                                 "{\"Bypass\":"
+                                                                                 " "
+                                                                                 "{\"Type\": "
+                                                                                 "\"Bool\", "
+                                                                                 "\"Value\": "
+                                                                                 "%s}}}, "
+                                                                                 "\"Vintage "
+                                                                                 "Compressor\""
+                                                                                 ": "
+                                                                                 "{\"Type\": "
+                                                                                 "\"Dictionary"
+                                                                                 "\", "
+                                                                                 "\"Value\": "
+                                                                                 "{}}, "
+                                                                                 "\"Clarity\":"
+                                                                                 " {\"Type\": "
+                                                                                 "\"Dictionary"
+                                                                                 "\", "
+                                                                                 "\"Value\": "
+                                                                                 "{\"Amount\":"
+                                                                                 " "
+                                                                                 "{\"Type\": "
+                                                                                 "\"Float\", "
+                                                                                 "\"Value\": "
+                                                                                 "0}}}}}}}}",
+      b64, bypass ? "true" : "false");
+#undef BAND
+  size_t zn = 0;
+  unsigned char *z =
+      ctui_deflate_compress((const unsigned char *)json, (size_t)jn, &zn);
+  BUF c = {0};
+  put(&c, "\xde\x8a\x68\x00", 4);
+  put_u(&c, 4, 4);
+  put_u(&c, zn + 4, 4);
+  put_u(&c, (uint64_t)jn, 4);
+  put(&c, z, zn);
+  free(z);
+  BUF st = {0};
+  static const unsigned char one[12] = {1};
+  rec(&st, 1, one, sizeof one);
+  rec(&st, 3, c.b, c.n);
+  free(c.b);
+  put_u(w, 10, 4);
+  static const char cid[] = "ZTSVOAOZzone Pro"; /* 16, no NUL */
+  rec(w, 52, cid, 16);
+  rec(w, 54, "Ozone 11", 8);
+  rec(w, 56, "iZotope", 7);
+  rec(w, 53, st.b, st.n);
+  free(st.b);
+}
+
+/* a pad into insert FX (flattened onto it), two Ozone 11s in its slots:
+ * the template's shape, the second's Maximizer bypassed */
+static unsigned char *ozone_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "25.2.4.4960";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  ev(&e, 64, 0);
+  ev(&e, 21, 0);
+  ev_wide(&e, 203, "Pad");
+  ev_wide(&e, 196, "C:\\pad.wav");
+  ev(&e, 104, 1);
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 0, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  for (int k = 0; k < 2; k++) {
+    BUF w = {0};
+    ozone_wrapper(&w, k);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_data(&e, 213, w.b, w.n);
+    ev(&e, 98, (uint32_t)k);
+    free(w.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+/* an EQ Eight band's value */
+static float eq_band(const DAW_DEVICE *eq, int b, const char *what) {
+  char k[32];
+  snprintf(k, sizeof k, "band%d %s", b, what);
+  return pv(eq, k);
+}
+
+/* Ozone 11 made ours: a rack whose chain is its modules in order -- the
+ * EQ a mid / side rack of two EQ Eights (the bell matched, the high
+ * shelf twice its gain at its Q law, the side's cuts -- Butterworth,
+ * their order by Q -- and first-order shelf at its centre), Dynamics, Maximizer
+ * and Vintage Compressor placeholders, the Post EQ an EQ Eight (stereo; its
+ * brickwall band left out), Clarity at 0 left out; a bypassed module
+ * left out too */
+static void test_ozone(void) {
+  size_t n = 0;
+  unsigned char *f = ozone_song(&n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p =
+      f ? daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err) : NULL;
+  const DAW_TRACK *fx = p ? track_named(p, "Pad") : NULL; /* FX flattened */
+  DAW_DEVICE *a = fx && fx->chain.n_devices == 3 ? fx->chain.devices[1] : NULL,
+             *b = a ? fx->chain.devices[2] : NULL;
+  const DAW_CHAIN *ca = a && a->n_chains == 1 ? a->chains[0] : NULL,
+                  *cb = b && b->n_chains == 1 ? b->chains[0] : NULL;
+  DAW_TEST_ASSERT(a && !strcmp(a->type->id, DAW_EFFECT_RACK) && ca &&
+                      ca->n_devices == 5 && cb && cb->n_devices == 4,
+                  "two racks: five devices, four with the Maximizer bypassed");
+  if (ca && ca->n_devices == 5) {
+    const DAW_DEVICE *ms = ca->devices[0];
+    const DAW_DEVICE *mid = ms->n_chains == 2 && ms->chains[0]->n_devices == 1
+                                ? ms->chains[0]->devices[0]
+                                : NULL,
+                     *side = mid ? ms->chains[1]->devices[0] : NULL;
+    DAW_TEST_ASSERT(ms->split == DAW_RACK_MID_SIDE && mid && side &&
+                        !strcmp(mid->type->id, "daw.eq8"),
+                    "the EQ: a mid / side rack of two EQ Eights");
+    if (mid && side) {
+      const double q2 = sqrt(0.04242 + 0.03813 * 0.2);
+      DAW_TEST_ASSERT(
+          eq_band(mid, 1, "on") == 1 &&
+              eq_band(mid, 1, "shape") == UDSP_EQ_BELL_MATCHED &&
+              near(eq_band(mid, 1, "gain"), -1.8) &&
+              near(eq_band(mid, 1, "q"), 2.918) &&
+              eq_band(mid, 8, "shape") == UDSP_EQ_HIGH_SHELF_MATCHED &&
+              near(eq_band(mid, 8, "gain"), 1.298) &&
+              fabs(eq_band(mid, 8, "q") - q2) < 2e-3 &&
+              eq_band(mid, 2, "on") == 0,
+          "its mid: the bell matched, the high shelf at twice its gain, Q "
+          "%.4f by its law",
+          (double)eq_band(mid, 8, "q"));
+      DAW_TEST_ASSERT(eq_band(side, 2, "shape") == UDSP_EQ_HIGH_CUT_12 &&
+                          near(eq_band(side, 2, "q"), 0.5412) &&
+                          eq_band(side, 3, "on") == 1 &&
+                          eq_band(side, 3, "shape") == UDSP_EQ_HIGH_CUT_12 &&
+                          near(eq_band(side, 3, "q"), 1.3066) &&
+                          near(eq_band(side, 3, "freq"), 16000),
+                      "a low pass at Q 5: the fourth order, its second "
+                      "section in a free band");
+      DAW_TEST_ASSERT(eq_band(side, 1, "shape") == UDSP_EQ_LOW_CUT_12 &&
+                          near(eq_band(side, 1, "q"), 0.7071) &&
+                          near(eq_band(side, 1, "freq"), 59.7) &&
+                          eq_band(side, 5, "shape") == UDSP_EQ_HIGH_SHELF_6 &&
+                          near(eq_band(side, 5, "gain"), 1.641) &&
+                          fabs(eq_band(side, 5, "freq") -
+                               9047.1 * (0.8544 + 0.641 * (0.8844 - 0.8544))) <
+                              1,
+                      "its side: the cut at Q 1.185 a 12 dB Butterworth, the "
+                      "first-order shelf centred at %.0f Hz",
+                      (double)eq_band(side, 5, "freq"));
+    }
+    DAW_TEST_ASSERT(!strcmp(ca->devices[1]->type->id, "daw.missing") &&
+                        !strcmp(ca->devices[2]->type->id, "daw.missing") &&
+                        !strcmp(ca->devices[3]->type->id, "daw.eq8") &&
+                        !strcmp(ca->devices[4]->type->id, "daw.missing") &&
+                        eq_band(ca->devices[3], 2, "on") == 0,
+                    "Dynamics, Maximizer, Vintage Compressor placeholders, "
+                    "the Post EQ ours (its brickwall left out)");
+  }
+  DAW_TEST_ASSERT(
+      report &&
+          strstr(report,
+                 "Ozone 11: our rack (ours: Equalizer, Post Equalizer; kept "
+                 "placeholders: Dynamics, Maximizer, Vintage Compressor; left "
+                 "out (off or neutral): Clarity)") &&
+          strstr(report, "1 of a shape not ours left out"),
+      "reported: ours, the placeholders, what's left out, the band");
+  daw_project_free(p);
+  free(report);
+  free(f);
+}
+
 /* Ozone Imager 1's wrapper: the VST3 wrapping the VST2 "ZOIM" (as the
  * corpus has it), the chunk under its own magic, the Stereo Imager's
  * members flat in ElementChain, prefixed */
@@ -2523,12 +2799,12 @@ static void seeds(const char *to) {
   }
   size_t n;
   unsigned char *(*const extra[])(size_t *) = {
-      auto_song,   fx_song,      mda_song,    lfotool_song,
-      imager_song, imager1_song, vocodex_song};
-  static const char *const names[] = {"automation", "effects", "vst2",
-                                      "lfotool",    "imager",  "imager1",
-                                      "vocodex"};
-  for (int i = 0; i < 7; i++) {
+      auto_song,    fx_song,      mda_song,      lfotool_song, imager_song,
+      imager1_song, vocodex_song, imager11_song, ozone_song};
+  static const char *const names[] = {"automation", "effects",  "vst2",
+                                      "lfotool",    "imager",   "imager1",
+                                      "vocodex",    "imager11", "ozone11"};
+  for (int i = 0; i < 9; i++) {
     n = 0;
     unsigned char *f = extra[i](&n);
     char path[600];
@@ -2803,6 +3079,7 @@ int main(void) {
   test_imager();
   test_imager1();
   test_imager11();
+  test_ozone();
   test_older();
   test_odd();
   test_import();

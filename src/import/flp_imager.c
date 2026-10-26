@@ -48,7 +48,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAGIC "\xde\x8a\x68\x00"
+#define MAGIC DAW_FLP_IZ_MAGIC
 #define MAGIC_1 "\x52\xc1\x32\x00" /* Imager 1's */
 #define PLAIN_MAX (1u << 20)       /* its JSON (the corpus': 23 kB) */
 #define N(a) (sizeof(a) / sizeof *(a))
@@ -59,9 +59,7 @@ static uint32_t u32(const uint8_t *p) {
          (uint32_t)p[3] << 24;
 }
 
-/* the state's JSON (the first copy where FL keeps two) by its magic,
- * NULL none */
-static CTUI_JSON *state(const uint8_t *p, size_t n, const char *magic) {
+CTUI_JSON *daw_flp_iz_state(const uint8_t *p, size_t n, const char *magic) {
   const uint8_t *m = NULL;
   for (size_t i = 0; !m && i + 16 <= n; i++) {
     m = memcmp(p + i, magic, 4) ? NULL : p + i;
@@ -92,8 +90,7 @@ static CTUI_JSON *state(const uint8_t *p, size_t n, const char *magic) {
   return j;
 }
 
-/* a member's value ({"Type", "Value"}) */
-static const CTUI_JSON *value(const CTUI_JSON *o, const char *key) {
+const CTUI_JSON *daw_flp_iz_value(const CTUI_JSON *o, const char *key) {
   return ctui_json_get(ctui_json_get(o, key), "Value");
 }
 
@@ -102,11 +99,11 @@ static const CTUI_JSON *value(const CTUI_JSON *o, const char *key) {
 static const CTUI_JSON *imager(const CTUI_JSON *el, int which,
                                const char *key) {
   if (which != FLP_IMAGER_1) {
-    return value(value(el, "Stereo Imager"), key);
+    return daw_flp_iz_value(daw_flp_iz_value(el, "Stereo Imager"), key);
   }
   char flat[96];
   snprintf(flat, sizeof flat, "Stereo Imager%s", key);
-  return value(value(el, "ElementChain"), flat);
+  return daw_flp_iz_value(daw_flp_iz_value(el, "ElementChain"), flat);
 }
 
 /* the settings checked at Ozone's defaults: a module's member, false or 0
@@ -187,9 +184,11 @@ static const char *exotic(const CTUI_JSON *el, int which, char *buf,
     }
   }
   for (size_t i = 0; i < sizeof REST / sizeof *REST; i++) {
-    const CTUI_JSON *v = strcmp(REST[i].module, "Stereo Imager")
-                             ? value(value(el, REST[i].module), REST[i].key)
-                             : imager(el, which, REST[i].key);
+    const CTUI_JSON *v =
+        strcmp(REST[i].module, "Stereo Imager")
+            ? daw_flp_iz_value(daw_flp_iz_value(el, REST[i].module),
+                               REST[i].key)
+            : imager(el, which, REST[i].key);
     if (!rest(v)) {
       snprintf(buf, cap, "its %s's %s", REST[i].module, REST[i].key);
       return buf;
@@ -203,8 +202,10 @@ DAW_DEVICE *daw_flp_imager(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
   static const char *const NAME[] = {"Ozone Imager 2", "Ozone Imager",
                                      "Ozone 11 Imager"};
   const char *name = NAME[which];
-  CTUI_JSON *j = state(p, n, which == FLP_IMAGER_1 ? MAGIC_1 : MAGIC);
-  const CTUI_JSON *el = value(value(j, "DSP State"), "DSP Elements");
+  CTUI_JSON *j =
+      daw_flp_iz_state(p, n, which == FLP_IMAGER_1 ? MAGIC_1 : MAGIC);
+  const CTUI_JSON *el =
+      daw_flp_iz_value(daw_flp_iz_value(j, "DSP State"), "DSP Elements");
   char buf[96];
   const char *why =
       el ? exotic(el, which, buf, sizeof buf) : "a state not read";

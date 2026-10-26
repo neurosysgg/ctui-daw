@@ -58,6 +58,7 @@ enum {
   FX_IMAGER,
   FX_IMAGER_1,
   FX_IMAGER_11,
+  FX_OZONE,
 };
 
 static int32_t s32(const uint8_t *p, size_t n, size_t k) {
@@ -593,6 +594,9 @@ int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
   } else if (!strcmp(id, "ZIAZ")) { /* Ozone 11 Imager: the same */
     top = daw_flp_imager(b, ch, p, n, FLP_IMAGER_11);
     kind = FX_IMAGER_11;
+  } else if (!strcmp(id, "ZOAZ")) { /* Ozone 11 */
+    top = daw_flp_ozone(b, ch, p, n);
+    kind = FX_OZONE;
   }
   if (top) {
     daw_flp_native(b, top, kind);

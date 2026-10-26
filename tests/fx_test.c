@@ -1026,7 +1026,7 @@ static void test_graphiceq(void) {
 
 /* --- daw.imager (Ozone 11 Imager) --------------------------------------- */
 
-#define IMAGER_RENDER_HASH 0x98f384433e320b88ull
+#define IMAGER_RENDER_HASH 0xbb50e4c442b38a83ull
 
 /* an instance made with its parameters (the rebuild ones in the setup, as
  * the plan makes it), prepared */

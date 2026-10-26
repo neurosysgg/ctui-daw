@@ -167,9 +167,10 @@ units guessed). Session 79: Kilohearts' Carve EQ measured and made
 daw.graphiceq (31 matched bells, their gains solved; the template
 0.003 dB off; all 456 ours) and Ozone 11 Imager daw.imager (up to four
 bands at linear phase, stereoize, recover; 0.16 dB off; all 226 ours);
-Ozone 11's EQ begun (its bell c-µdsp's matched one). Next: ctui-wm's
-notes/vst-replace.md "Next" item 3 -- Ozone 11's shelves, Dynamics,
-Maximizer and Vintage Compressor, then a rack of ours.
+Ozone 11 a rack of ours, its EQs EQ Eights (0.042 dB off), its dynamics
+kept placeholders. Next: ctui-wm's notes/vst-replace.md "Next" item 3 --
+Ozone 11's Dynamics (its type 2 crossover's bands, then the
+compressors), Maximizer, Vintage Compressor measured.
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

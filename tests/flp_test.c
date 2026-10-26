@@ -216,6 +216,12 @@ static void mixer(BUF *e) {
                                                     "Fruity Delay 2"};
   static const char *const kick[FLP_TEST_SLOTS] = {"Fruity Parametric EQ 2"};
   static const char *const verb[FLP_TEST_SLOTS] = {"Fruity Reeverb 2"};
+  /* the master fader automated: it starts at 0 dB (216), was saved at
+   * half (225, below) */
+  BUF st = {0};
+  init(&st, 0, 0, 0x1fc0, 12800);
+  ev_data(e, 216, st.b, st.n);
+  free(st.b);
   unsigned char d[12] = {0};
   d[4] = 0x0c;
   ev_data(e, 236, d, sizeof d);
@@ -238,6 +244,7 @@ static void mixer(BUF *e) {
   init(&v, 3, 0, 0x2000 + 0, 9032); /* BASS into the master, lower */
   init(&v, 3, 0, 0x2000 + 1, 0);    /* into DRUMS: a sidechain */
   init(&v, 3, 0, 0x2000 + 4, 6400); /* its send to VERB */
+  init(&v, 0, 0, 0x1fc0, 6400);     /* the master where it was saved */
   ev_data(e, 225, v.b, v.n);
   free(v.b);
 }
@@ -468,6 +475,10 @@ static void test_mixer(const DAW_PROJECT *p) {
   DAW_TEST_ASSERT(fabs(drums->chain.mixer.volume - top) < 1e-3 &&
                       fabsf(drums->chain.mixer.pan - 0.5f) < 1e-6f,
                   "its fader at the top: +5.6 dB; its pan");
+  DAW_TEST_ASSERT(fabsf(p->master.mixer.volume - 1.0f) < 1e-6f,
+                  "the master at its start value (216: 0 dB), not where it "
+                  "was saved (225: half, %g)",
+                  (double)p->master.mixer.volume);
   const DAW_DEVICE *rack =
       drums->chain.n_devices == 2 ? drums->chain.devices[0] : NULL;
   DAW_CHAIN *wet =

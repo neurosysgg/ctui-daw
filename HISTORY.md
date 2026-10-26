@@ -29,6 +29,12 @@ measured through vst3host, ours through a device renderer.
   peaking at its Q (RBJ's constant skirt, measured: EQ Eight's output 20
   log10 Q; the shapes 0.01 dB). The relevant corpus: 255 of 262 as
   before.
+- FL's start values (ctui-wm's notes/render-tests.md, the render
+  tests): event 216 -- the controls FL starts the song at, an automated
+  one's first value -- now applied after everything, over 225's saved
+  values; two of the tests' masters (automated) had read at half
+  travel, -17 / -36 dB. flp_test's mixer: the master at 216's 0 dB, not
+  225's half.
 - Tests: fx_test's delay (into lines on impulses: the plugin's gains),
   limiter (level law: 95 frames late, the input under the ceiling,
   never past it, blocks of 1024 / 333 / 7 the same bits); khs_test's

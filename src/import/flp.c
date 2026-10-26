@@ -504,7 +504,8 @@ static void pending_clear(FLP_DOC *doc) {
   doc->pending = (FLP_SLOT){0};
 }
 
-/* 216 / 225: the controls' initial values, 12 bytes each (a u32, the
+/* 216 / 225: the controls' start values and their saved ones (216's
+ * applied last: the parse's end), 12 bytes each (a u32, the
  * target, an i32). An insert's: FL 2025's targets (the high half 0x7000
  * + insert * 64 + slot; the low half 0x1fXX a parameter, 0x20XX a route
  * to insert XX), else the older ones (0x2000 + (insert + 128) * 64 +
@@ -628,6 +629,9 @@ typedef struct {
   FLP_PATTERN *pat; /* the pattern's */
   FLP_MARKER *mark; /* the last marker (NULL: not the first arrangement's) */
   int first_arr;    /* the first arrangement's number (-1 none yet) */
+  /* 216's records, applied after everything (below) */
+  const uint8_t *init[8];
+  size_t n_init[8], inits;
 } STATE;
 
 /* a channel's event (one with ch set, before the mixer) */
@@ -710,6 +714,11 @@ static void event(FLP_DOC *doc, STATE *s, int id, const uint8_t *p, size_t n,
   if (id == 236) {
     doc->mixer = 1;
     s->ch = NULL;
+  }
+  if (id == 216 && s->inits < sizeof s->init / sizeof *s->init) {
+    s->init[s->inits] = p;
+    s->n_init[s->inits++] = n;
+    return;
   }
   if (id == 216 || id == 225) {
     init_values(doc, p, n);
@@ -874,6 +883,13 @@ int daw_flp_read(FLP_DOC *doc, const uint8_t *b, size_t n, char *err,
     }
     event(doc, &s, id, b + p, len, v);
     p += len;
+  }
+  /* 216 holds the controls FL starts the song at -- an automated one's
+   * first value, "init song with this position" -- 225 where they were
+   * when saved (an automated master fader wherever the playhead left
+   * it): the start wins, as FL plays and renders it */
+  for (size_t i = 0; i < s.inits; i++) {
+    init_values(doc, s.init[i], s.n_init[i]);
   }
   if (doc->failed) {
     snprintf(err, errlen, "out of memory");

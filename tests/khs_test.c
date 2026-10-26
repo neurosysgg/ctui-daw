@@ -342,6 +342,9 @@ static int near(double a, double b) { return fabs(a - b) < 1e-3; }
  * made (NULL none), *made what was said; the track's chain in *ch */
 static DAW_PROJECT *proj;
 static char made_buf[160];
+/* the song's starting tempo made_of builds at (0 unknown) */
+static double made_bpm;
+
 static DAW_DEVICE *made_of(const char *json, DAW_CHAIN **ch,
                            const char **made) {
   daw_project_free(proj);
@@ -354,7 +357,8 @@ static DAW_DEVICE *made_of(const char *json, DAW_CHAIN **ch,
   if (!t || !daw_khs_parse(&k, json, err, sizeof err)) {
     return NULL;
   }
-  DAW_KHS_BUILD b = {.name = "Plug", .report = collect, .p = proj};
+  DAW_KHS_BUILD b = {
+      .name = "Plug", .report = collect, .p = proj, .bpm = made_bpm};
   DAW_DEVICE *d = daw_khs_build(&b, *ch, k.model);
   snprintf(made_buf, sizeof made_buf, "%s", b.made ? b.made : "");
   *made = made_buf;
@@ -407,10 +411,10 @@ static void test_limiter(void) {
                           &ch, &made);
   DAW_TEST_ASSERT(is(d, "daw.limiter") && ch->n_devices == 1 &&
                       pv(d, "gain") == 0 && pv(d, "ceiling") == 0 &&
-                      near(pv(d, "release"), 23) &&
-                      !strcmp(made, "our limiter"),
+                      near(pv(d, "release"), 23) && pv(d, "lookahead") == 3 &&
+                      pv(d, "release law") == 1 && !strcmp(made, "our limiter"),
                   "Limiter at unity: ours alone, a 0 dB ceiling, its "
-                  "release in ms");
+                  "release in ms, Kilohearts' 2 ms and release law");
   /* lim(x * 2.6097, 0.93325) = 0.93325 * lim(x * 2.6097 / 0.93325, 1) */
   d = made_of("{\"model\": {\"$type\": \"limiter\", \"pre_gain\": "
               "\"2.6097436\", \"threshold\": \"0.93325436\", \"release\": "
@@ -1175,6 +1179,18 @@ static void test_filter(void) {
   DAW_TEST_ASSERT(is(d, "daw.eq8") && pv(d, "band1 shape") == 6 &&
                       near(pv(d, "band1 q"), 0.33) && pv(d, "band2 on") == 0,
                   "a low pass of slope 1: one 12 dB high cut at q");
+  d = made_of(M("\"$type\": \"filter\", \"cutoff\": \"1000\", \"q\": \"2\", "
+                "\"gain\": \"6\", \"type\": \"band_pass\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.eq8") && pv(d, "band1 shape") == 8 &&
+                      near(pv(d, "band1 q"), 2) &&
+                      fabs(pv(d, "output") - 6.0206) < 1e-3,
+                  "a band pass at q 2: its peak +6.02 dB, the output's");
+  d = made_of(M("\"$type\": \"filter\", \"cutoff\": \"4862.9\", \"q\": "
+                "\"0.33\", \"type\": \"low_pass\""),
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.eq8") && pv(d, "output") == 0,
+                  "  ... a low pass's output untouched");
   d = made_of(M("\"$type\": \"filter\", \"type\": \"comb\""), &ch, &made);
   DAW_TEST_ASSERT(!d && ch->n_devices == 0 &&
                       strstr(lines, "a Filter's comb: none of EQ Eight's"),
@@ -1235,7 +1251,7 @@ static void test_delay(void) {
           pv(d, "filter") == 0 && near(pv(d, "dry/wet"), 29.04762) &&
           near(pv(d, "duck"), 100) && near(pv(d, "pan"), -0.25) &&
           near(pv(d, "tone"), 42.095268) && pv(d, "duck mode") == 1 &&
-          !strcmp(made, "our delay") && !lines[0],
+          pv(d, "pan law") == 1 && !strcmp(made, "our delay") && !lines[0],
       "2/16 synced: our 1/8, ping-pong crossed, ducked, panned, "
       "its tone; nothing reported");
   d = made_of(M("\"$type\": \"delay\", \"delay_denominator\": "
@@ -1261,6 +1277,19 @@ static void test_delay(void) {
                       strstr(lines, "division (1.25 beats): none of ours") &&
                       strstr(lines, "feedback of 100 %: held to our 95"),
                   "5/16: none of our divisions, its ms; feedback held");
+  made_bpm = 140;
+  d = made_of(M("\"$type\": \"delay\", \"delay_denominator\": "
+                "\"denominator_32\", \"delay_numerator\": \"7\", "
+                "\"delay_time\": \"0.3\", \"sync_mode\": \"sync\""),
+              &ch, &made);
+  made_bpm = 0;
+  DAW_TEST_ASSERT(is(d, "daw.delay") && pv(d, "sync") == 0 &&
+                      near(pv(d, "time left"), 375) &&
+                      near(pv(d, "time right"), 375) &&
+                      strstr(lines, "division (0.875 beats): none of ours, "
+                                    "as 375.0 ms at the song's starting tempo"),
+                  "7/32 at 140 BPM: none of our divisions, 375 ms (not the "
+                  "state's 300)");
 }
 
 static void test_chorus_reverb(void) {
@@ -1546,6 +1575,16 @@ static void test_reverser(void) {
                       strstr(lines, "division (1.75 beats): none of ours") &&
                       strstr(lines, "time of 5000 ms: held to our 10 .. 2000"),
                   "7/16: its ms, held to our 2 s");
+  made_bpm = 120;
+  d = made_of(M("\"$type\": \"reverser\", \"delay_numerator\": \"5\", "
+                "\"delay_denominator\": \"denominator_32\", "
+                "\"delay_time\": \"0.5\""),
+              &ch, &made);
+  made_bpm = 0;
+  DAW_TEST_ASSERT(is(d, "daw.reverser") && pv(d, "sync") == 0 &&
+                      near(pv(d, "time"), 312.5) &&
+                      strstr(lines, "as 312.5 ms at the song's starting"),
+                  "5/32 at 120 BPM: 312.5 ms");
 }
 
 /* v4d5: the Frequency Shifter as our Shifter */

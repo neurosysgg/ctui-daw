@@ -351,8 +351,14 @@ const DAW_DEVICE_TYPE daw_gate_type = {
 
 /* --- daw.limiter -------------------------------------------------------- */
 
-static const char *const LIM_AHEAD[] = {"1.5 ms", "3 ms", "6 ms"};
-static const float LIM_AHEAD_MS[] = {1.5f, 3.0f, 6.0f};
+static const char *const LIM_AHEAD[] = {"1.5 ms", "3 ms", "6 ms", "2 ms"};
+static const float LIM_AHEAD_MS[] = {1.5f, 3.0f, 6.0f, 2.0f};
+/* the release: gain -- the gain back toward unity (ours); level --
+ * Kilohearts' Limiter's (measured, ctui-wm's notes/vst-replace.md "The
+ * Kilohearts leftovers"): the level over the ceiling let go toward the
+ * input's, its distance halved each release (c-µdsp's UDSP_LIMITER_LEVEL;
+ * a frame less late) */
+static const char *const LIM_LAWS[] = {"gain", "level"};
 /* 6 ms at 192 kHz */
 #define LIM_CAP 1152
 
@@ -360,7 +366,8 @@ static const DAW_PARAM_INFO LIM_INFO[LIM_PARAMS] = {
     {1, "gain", "dB", 0, 24, 0, LIN, NULL, A, 0, NULL},
     {2, "ceiling", "dB", -24, 0, -0.3f, LIN, NULL, A, 0, NULL},
     {3, "release", "ms", 1, 1000, 50, LOG, NULL, A, 0, NULL},
-    {4, "lookahead", "", 0, 2, 1, LIST, LIM_AHEAD, 0, 0, "ahead"},
+    {4, "lookahead", "", 0, 3, 1, LIST, LIM_AHEAD, 0, 0, "ahead"},
+    {5, "release law", "", 0, 1, 0, LIST, LIM_LAWS, 0, 0, "law"},
 };
 
 typedef struct {
@@ -394,6 +401,8 @@ static void lim_set(void *st, uint32_t i, float x) {
   }
   uint32_t ahead = (uint32_t)(LIM_AHEAD_MS[(int)l->p[LIM_LOOKAHEAD]] *
                               (float)l->rate / 1000.0f);
+  udsp_limiter_set_law(&l->l, l->p[LIM_LAW] >= 0.5f ? UDSP_LIMITER_LEVEL
+                                                    : UDSP_LIMITER_GAIN);
   udsp_limiter_set(&l->l, ahead, daw_fx_db(l->p[LIM_CEILING]),
                    l->p[LIM_RELEASE], l->rate);
 }
@@ -422,7 +431,9 @@ static void lim_process(void *st, const DAW_PROCESS *p) {
   daw_process_split(st, p, &LIM_SPLIT);
 }
 
-static uint32_t lim_latency(const void *st) { return ((const LIM *)st)->l.n; }
+static uint32_t lim_latency(const void *st) {
+  return udsp_limiter_latency(&((const LIM *)st)->l);
+}
 
 const DAW_DEVICE_TYPE daw_limiter_type = {
     .id = "daw.limiter",

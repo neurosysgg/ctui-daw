@@ -43,6 +43,7 @@ enum {
   DLY_PAN,
   DLY_TONE,
   DLY_DUCK_MODE,
+  DLY_PAN_LAW,
   DLY_PARAMS
 };
 

@@ -126,6 +126,8 @@ static DAW_DEVICE *limiter(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   set(l, "gain", gain);
   set(l, "ceiling", 0);
   set(l, "release", clamp(rel * 1000, 1, 1000));
+  set(l, "lookahead", 3);
+  set(l, "release law", 1);
   if (several && fabs(after) > UNITY_DB && !utility(b, c, after)) {
     return NULL;
   }
@@ -417,7 +419,8 @@ static void band(DAW_DEVICE *d, int k, int on, int shape, double hz,
 /* Kilohearts' Filter as EQ Eight: a cut's slope n as n of our 12 dB
  * bands at the frequency -- the Butterworth's stages for 2n poles, the
  * most resonant one at q's share over 0.707 (n 1: q itself; slope as 12
- * dB a step is a guess) --, a peak, notch, band pass or shelf one band */
+ * dB a step is a guess) --, a peak, notch, band pass (its peak q: the
+ * output) or shelf one band */
 static DAW_DEVICE *filter(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   static const struct {
     const char *type;
@@ -462,6 +465,11 @@ static DAW_DEVICE *filter(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
       }
     }
     band(d, k, k < n, TYPES[t].shape, hz, gain, qk);
+  }
+  if (TYPES[t].shape == BAND_PASS) {
+    /* its band pass peaks at q (RBJ's constant skirt: the skirts the same
+     * at every q, measured -- 0.01 dB), ours at 0 dB; its gain unheard */
+    set(d, "output", clamp(db(clamp(q, 0.1, 18)), -24, 24));
   }
   b->made = n > 1 ? "our EQ Eight, a band a stage" : "our EQ Eight";
   return d;
@@ -519,6 +527,24 @@ static double beats_of(const CTUI_JSON *m) {
   return n * 4 / d * f;
 }
 
+/* a synced time of beats none of our divisions hold: ms at the song's
+ * starting tempo (the state's ms is whatever the knob last said: FL's
+ * tempo moves don't reach it), the state's ms where the tempo's unknown */
+static double unsynced_ms(DAW_KHS_BUILD *b, const char *what, double beats,
+                          double ms) {
+  if (beats > 0 && b->bpm > 0) {
+    ms = beats * 60000 / b->bpm;
+    report(b,
+           "a %s's division (%g beats): none of ours, as %.1f ms at the "
+           "song's starting tempo",
+           what, beats, ms);
+  } else {
+    report(b, "a %s's division (%g beats): none of ours, its ms time", what,
+           beats);
+  }
+  return ms;
+}
+
 /* Kilohearts' Delay: synced its division, else its time; its ping pong
  * our crossed one, its tone ours, its duck our crossfade (all measured:
  * Kilohearts' own) */
@@ -527,20 +553,19 @@ static DAW_DEVICE *delay(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   if (!d) {
     return NULL;
   }
+  double ms = daw_khs_num(m, "delay_time", 0.25) * 1000;
   int sync = !strcmp(daw_khs_str(m, "sync_mode", "sync"), "sync");
   if (sync) {
     const double beats = beats_of(m);
     const int div = daw_delay_division(beats);
     if (div < 0) {
-      report(b, "a Delay's division (%g beats): none of ours, its ms time",
-             beats);
       sync = 0;
+      ms = unsynced_ms(b, "Delay", beats, ms);
     } else {
       set(d, "div left", div);
       set(d, "div right", div);
     }
   }
-  const double ms = daw_khs_num(m, "delay_time", 0.25) * 1000;
   if (!sync && (ms < 1 || ms > 2000)) {
     report(b, "a Delay's time of %.0f ms: held to our 1 .. 2000", ms);
   }
@@ -559,6 +584,7 @@ static DAW_DEVICE *delay(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   set(d, "duck", clamp(daw_khs_num(m, "duck", 0), 0, 1) * 100);
   set(d, "duck mode", 1);
   set(d, "pan", clamp(daw_khs_num(m, "pan", 0), -1, 1));
+  set(d, "pan law", 1);
   set(d, "tone", clamp(daw_khs_num(m, "tone", 0), -1, 1) * 100);
   b->made = "our delay";
   return d;
@@ -840,19 +866,18 @@ static DAW_DEVICE *reverser(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   if (!d) {
     return NULL;
   }
+  double ms = daw_khs_num(m, "delay_time", 0.25) * 1000;
   int sync = !strcmp(daw_khs_str(m, "sync_mode", "sync"), "sync");
   if (sync) {
     const double beats = beats_of(m);
     const int div = daw_delay_division(beats);
     if (div < 0) {
-      report(b, "a Reverser's division (%g beats): none of ours, its ms time",
-             beats);
       sync = 0;
+      ms = unsynced_ms(b, "Reverser", beats, ms);
     } else {
       set(d, "division", div);
     }
   }
-  const double ms = daw_khs_num(m, "delay_time", 0.25) * 1000;
   if (!sync && (ms < 10 || ms > 1000 * DAW_REVERSER_MAX_S)) {
     report(b, "a Reverser's time of %.0f ms: held to our 10 .. %d", ms,
            1000 * DAW_REVERSER_MAX_S);

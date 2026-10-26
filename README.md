@@ -235,7 +235,10 @@ or offline, and a command line:
   measured laws, the power detector and its 2.9 ms lookahead); v4d's: Filter EQ Eight (a slope n
   as n 12 dB bands), Formant Filter EQ Eight exactly (its two formants a
   band each: a bell of Q's gain, or a 12 dB cut where Lows / Highs are
-  off; measured under wine), Delay our delay (ducked, panned), Chorus
+  off; measured under wine), Filter's band pass peaking at its Q (the
+  output), Delay our delay (ducked, panned into its lines; a division
+  we lack as ms at the song's starting tempo), Limiter ours at its
+  release law, Chorus
   the chorus, Ensemble ours (measured: its voices, motion, spread and
   latency), Reverb the reverb (measured: its decay, damping, early
   reflections and mix), Stereo a Utility, 3-Band EQ
@@ -374,7 +377,10 @@ or offline, and a command line:
   their DSP c-µdsp's), Ableton's: EQ Eight (eight bands: cuts at 12 and
   48 dB, shelves, bell, notch, band pass, a matched bell; +-18 dB; scale, output), Compressor (soft knee,
   peak or RMS, makeup, dry / wet, lookahead), Gate (return, hold,
-  floor), Limiter (a lookahead brickwall: nothing past the ceiling),
+  floor), Limiter (a lookahead brickwall: nothing past the ceiling;
+  its release ours -- the gain back toward unity -- or Kilohearts'
+  Limiter's, measured -- the level released toward the input's, a 2 ms
+  lookahead),
   EQ Three (`eq3.c`, v4d2: a DJ mixer's three bands at two
   Linkwitz-Riley splits, a gain and a kill each),
   Graphic EQ (`graphiceq.c`, Kilohearts' Carve EQ's, measured: 31
@@ -401,7 +407,8 @@ or offline, and a command line:
   as the highs, a soft clip at the ceiling; gain and ceiling),
   Delay (synced or ms, linked or not, ping-pong, a band in the
   feedback; times glide like tape; the wet ducked under the input and
-  panned, Kilohearts'), Chorus (chorus, ensemble, vibrato),
+  panned -- balanced, or into the lines as Kilohearts' --, Kilohearts'),
+  Chorus (chorus, ensemble, vibrato),
   Kilohearts' Ensemble (`ensemble.c`: up to 16 voices wandering 12 ms
   either side of a 16.33 ms centre -- its latency --, in mirrored pairs
   or each its own way; detune their pace, spread an equal-power lean),

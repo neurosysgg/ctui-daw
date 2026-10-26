@@ -4,6 +4,37 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 81 (2026-10-26) [ctui-wm 288]: Kilohearts' leftovers
+
+ctui-wm's `notes/vst-replace.md` "The Kilohearts leftovers": each
+measured through vst3host, ours through a device renderer.
+
+- **daw.delay**: "pan law" appended (id 17): balance (ours, the wet
+  balanced) or into lines -- Kilohearts' Delay's: each line's input at
+  sqrt 2 x the equal-power gain of the side it's heard on (crossed, the
+  left's at the right's), the repeats as they come, the dry untouched.
+- **daw.limiter**: "release law" appended (id 5): gain (ours) or level
+  -- Kilohearts' Limiter's, over c-µdsp's new UDSP_LIMITER_LEVEL: the
+  level over the ceiling held over the lookahead, a triangle over it for
+  the attack, a release toward the held (the input's) level at a
+  half-life, the larger; a frame less late. A "2 ms" lookahead appended
+  to its list (Kilohearts' at every rate: 95 frames late at 48 kHz).
+  Against the plugin on the drum / chord material: +20 dB 1.79 -> 0.016
+  dB, at a 100 ms release 5.55 -> 0.010, +6 0.57 -> 0.007.
+- The import (khs_build.c): the Limiter at the level law and 2 ms; the
+  Delay's pan into its lines; a synced Delay's or Reverser's division
+  we lack (7/32, 5/32, 5/16) as ms at the song's starting tempo (the
+  state's ms was stale; DAW_KHS_BUILD's new bpm, flp_khs.c's
+  daw_flp_start_bpm), reported with the ms; the Filter's band pass
+  peaking at its Q (RBJ's constant skirt, measured: EQ Eight's output 20
+  log10 Q; the shapes 0.01 dB). The relevant corpus: 255 of 262 as
+  before.
+- Tests: fx_test's delay (into lines on impulses: the plugin's gains),
+  limiter (level law: 95 frames late, the input under the ceiling,
+  never past it, blocks of 1024 / 333 / 7 the same bits); khs_test's
+  delay (7/32 at 140 BPM 375 ms), reverser (5/32 at 120 BPM), limiter
+  (2 ms, level), filter (a band pass's output). c-µdsp's dyn_test.
+
 ## Session 80 (2026-10-26) [ctui-wm 287]: Ozone 11's Vintage Compressor and Maximizer
 
 ctui-wm's `notes/vst-replace.md` "Ozone 11's Maximizer, first look" and

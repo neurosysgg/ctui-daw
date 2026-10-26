@@ -85,6 +85,9 @@ typedef struct {
    * a nested one is built inside (taken by it), the snap-ins made so far
    * (its modulations' targets: khs_build.c's) */
   int ours, placeholders, depth;
+  /* the song's starting tempo, BPM: a synced time none of our divisions
+   * hold as ms at it (0: the state's ms time) */
+  double bpm;
   char said[128];
   const CTUI_JSON *proxy;
   void *made_list;

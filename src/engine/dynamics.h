@@ -52,7 +52,7 @@ enum {
   GATE_PARAMS
 };
 
-enum { LIM_GAIN, LIM_CEILING, LIM_RELEASE, LIM_LOOKAHEAD, LIM_PARAMS };
+enum { LIM_GAIN, LIM_CEILING, LIM_RELEASE, LIM_LOOKAHEAD, LIM_LAW, LIM_PARAMS };
 
 /* the input bus a sidechain comes in on (bus 0 is the main) */
 #define DAW_SIDECHAIN_BUS 1

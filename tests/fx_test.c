@@ -406,6 +406,44 @@ static void test_lookahead(void) {
                   "  ... reducing (%.1f dB)",
                   (double)daw_dynamics_reduction(lt, st));
   drop(lt, st);
+
+  /* Kilohearts' law (c-µdsp's LEVEL): 2 ms, 95 frames late; under the
+   * ceiling the input; over it never past; the same bits in any blocks */
+  st = inst(lt, (const float[]){LIM_LOOKAHEAD, 3, LIM_LAW, 1, -1});
+  DAW_TEST_ASSERT(lt->latency(st) == 95, "level law, 2 ms: 95 frames late");
+  noise(g_x, LEN, 11);
+  memcpy(g_y, g_x, sizeof(g_x));
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    g_x[i] *= 0.5f;
+  }
+  run(lt, st, g_x, LEN, NULL, 0, 512);
+  int same = 1;
+  for (uint32_t i = 0; i < 2 * (LEN - 95); i++) {
+    same &= g_x[i + 190] == 0.5f * g_y[i];
+  }
+  DAW_TEST_ASSERT(same, "under the ceiling: the input, 95 frames late");
+  drop(lt, st);
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  const CHANGE ch[] = {{9000, LIM_RELEASE, 5}, {15000, LIM_GAIN, 6}};
+  for (int k = 0; k < 3; k++) {
+    st = inst(lt, (const float[]){LIM_GAIN, 18, LIM_CEILING, -1, LIM_LOOKAHEAD,
+                                  3, LIM_LAW, 1, -1});
+    noise(g_x, LEN, 11);
+    run(lt, st, g_x, LEN, ch, 2, blocks[k]);
+    drop(lt, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  worst = 0.0f;
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    worst = fabsf(g_x[i]) > worst ? fabsf(g_x[i]) : worst;
+  }
+  DAW_TEST_ASSERT(worst <= from_db(-1) * 1.000001f && worst > from_db(-1.1),
+                  "level law, noise +18 dB into -1 dB: %.5f at most",
+                  (double)worst);
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "level law, its knobs moving: blocks of 1024, 333, 7 the "
+                  "same bits");
 }
 
 /* a compressor keyed from a sidechain, every knob moving: the same bits
@@ -805,6 +843,27 @@ static void test_delay_khs(void) {
                       g_x[6 * d + 1] == 0.25f,
                   "crossed: the left heard right (1), then left (0.5), then "
                   "right (0.25)");
+  /* the pan into the lines (the plugin's: pan -0.5, bounce on -- the
+   * left impulse's first echo right at 0.5412, the right's left at
+   * 1.3066, their next on their own side at half that; the dry as it was) */
+  st = inst(t, (const float[]){DLY_SYNC, 0, DLY_MS_L, 100, DLY_FEEDBACK, 50,
+                               DLY_FILTER, 0, DLY_MIX, 50, DLY_PINGPONG, 2,
+                               DLY_PAN, -0.5f, DLY_PAN_LAW, 1, -1});
+  memset(g_x, 0, sizeof g_x);
+  g_x[0] = 1.0f;
+  g_x[2 * 1000 + 1] = 1.0f;
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  drop(t, st);
+  DAW_TEST_ASSERT(
+      g_x[0] == 0.5f && g_x[1] == 0.0f && g_x[2 * 1000 + 1] == 0.5f &&
+          fabsf(g_x[2 * d + 1] - 0.5f * 0.5412f) < 1e-4f &&
+          g_x[2 * d] == 0.0f &&
+          fabsf(g_x[2 * (d + 1000)] - 0.5f * 1.3066f) < 1e-4f &&
+          fabsf(g_x[4 * d] - 0.25f * 0.5412f) < 1e-4f &&
+          fabsf(g_x[2 * (2 * d + 1000) + 1] - 0.25f * 1.3066f) < 1e-4f,
+      "pan into the lines, -0.5: echoes %.4f / %.4f (0.2706, "
+      "0.6533), the dry 0.5",
+      g_x[2 * d + 1], g_x[2 * (d + 1000)]);
   const double hi = echo_db(-100, 10000), lo = echo_db(-100, 100);
   const double lo2 = echo_db(100, 50), hi2 = echo_db(100, 10000);
   DAW_TEST_ASSERT(fabs(hi + 4.75) < 0.15 && fabs(lo) < 0.15 &&

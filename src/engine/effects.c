@@ -67,6 +67,12 @@ static const char *const DLY_PP[] = {"off", "on", "crossed"};
  * root: the echoes give way to the input while it plays, back as it
  * stops (the plugin's to 2e-4 of the mix) */
 static const char *const DLY_DUCKS[] = {"compress", "crossfade"};
+/* the pan: balance -- the wet balanced as it's heard (ours); into lines --
+ * Kilohearts' Delay's (measured): the input into each line on sqrt 2 x
+ * the equal-power law of the side the line is heard on (unity in the
+ * centre, +3 dB on a side's own; crossed, the left's input at the right's
+ * gain), the repeats as they come, the dry untouched */
+static const char *const DLY_PAN_LAWS[] = {"balance", "into lines"};
 #define DLY_XF_MS 72.15
 #define DLY_XF_GAIN 10.0f
 static const char *const DLY_GROUPS[] = {"Time", "Feedback", "Out"};
@@ -89,6 +95,7 @@ static const DAW_PARAM_INFO DLY_INFO[DLY_PARAMS] = {
     {14, "pan", "", -1, 1, 0, LIN, NULL, A, G_DLY_OUT, NULL},
     {15, "tone", "%", -100, 100, 0, LIN, NULL, A, G_FEEDBACK, NULL},
     {16, "duck mode", "", 0, 1, 0, LIST, DLY_DUCKS, A, G_DLY_OUT, "ducking"},
+    {17, "pan law", "", 0, 1, 0, LIST, DLY_PAN_LAWS, A, G_DLY_OUT, "panlaw"},
 };
 
 /* the tone: Kilohearts' Delay's, measured -- first-order shelves on all
@@ -119,7 +126,8 @@ typedef struct {
   float glide;           /* their pole */
   UDSP_SMOOTH fb, mix;   /* fractions */
   UDSP_SMOOTH duck;      /* a fraction */
-  UDSP_SMOOTH gl, gr;    /* the wet's pan */
+  UDSP_SMOOTH gl, gr;    /* the wet's pan (balance) */
+  UDSP_SMOOTH il, ir;    /* the lines' inputs' (into lines) */
   UDSP_COMP comp;        /* the duck's */
   float xf, xf_pole;     /* the crossfade's mean square, its one-pole */
   UDSP_EQ_BAND lo, hi;   /* the feedback's band */
@@ -166,6 +174,8 @@ static void dly_init(void *st, const DAW_SETUP *s, const void *data) {
   udsp_smooth_init(&d->duck, 0.0f, daw_fx_smooth_frames(s->rate));
   udsp_smooth_init(&d->gl, 1.0f, daw_fx_smooth_frames(s->rate));
   udsp_smooth_init(&d->gr, 1.0f, daw_fx_smooth_frames(s->rate));
+  udsp_smooth_init(&d->il, 1.0f, daw_fx_smooth_frames(s->rate));
+  udsp_smooth_init(&d->ir, 1.0f, daw_fx_smooth_frames(s->rate));
   udsp_smooth_init(&d->gh, 1.0f, daw_fx_smooth_frames(s->rate));
   udsp_smooth_init(&d->glo, 1.0f, daw_fx_smooth_frames(s->rate));
   d->th = dly_pole(DLY_TONE_HI_HZ, s->rate);
@@ -219,6 +229,23 @@ static void dly_band(DLY *d) {
               d->rate);
 }
 
+/* the pan's gains: the wet's for balance, the lines' inputs' for into
+ * lines, the other pair at unity */
+static void dly_pan(DLY *d) {
+  float l = 1.0f, r = 1.0f, il = 1.0f, ir = 1.0f;
+  if (d->p[DLY_PAN_LAW] >= 0.5f) {
+    udsp_pan_gains(d->p[DLY_PAN], UDSP_PAN_EQUAL_POWER, &il, &ir);
+    il *= 1.4142135623730951f;
+    ir *= 1.4142135623730951f;
+  } else {
+    udsp_pan_gains(d->p[DLY_PAN], UDSP_PAN_BALANCE, &l, &r);
+  }
+  daw_fx_glide(&d->gl, l, d->live);
+  daw_fx_glide(&d->gr, r, d->live);
+  daw_fx_glide(&d->il, il, d->live);
+  daw_fx_glide(&d->ir, ir, d->live);
+}
+
 static void dly_set(void *st, uint32_t i, float x) {
   DLY *d = st;
   d->p[i] = x;
@@ -232,13 +259,10 @@ static void dly_set(void *st, uint32_t i, float x) {
   case DLY_DUCK:
     daw_fx_glide(&d->duck, x * 0.01f, d->live);
     break;
-  case DLY_PAN: {
-    float l, r;
-    udsp_pan_gains(x, UDSP_PAN_BALANCE, &l, &r);
-    daw_fx_glide(&d->gl, l, d->live);
-    daw_fx_glide(&d->gr, r, d->live);
+  case DLY_PAN:
+  case DLY_PAN_LAW:
+    dly_pan(d);
     break;
-  }
   case DLY_FILTER:
   case DLY_FREQ:
   case DLY_WIDTH:
@@ -353,9 +377,21 @@ static void dly_render(void *st, float *io, uint32_t frames) {
         d->gain[i] = 1.0f;
       }
     }
+    const int inpan = !udsp_smooth_settled(&d->il) ||
+                      !udsp_smooth_settled(&d->ir) || d->il.value != 1.0f ||
+                      d->ir.value != 1.0f;
     for (uint32_t i = 0; i < k; i++) {
       const float fb = udsp_smooth_next(&d->fb), m = udsp_smooth_next(&d->mix);
-      const float l = io[2 * i], r = io[2 * i + 1];
+      float l = io[2 * i], r = io[2 * i + 1];
+      const float dl = l, dr = r;
+      if (inpan) {
+        /* a line's input at the gain of the side it's heard on: crossed,
+         * the left's line is heard right */
+        const float gl = udsp_smooth_next(&d->il),
+                    gr = udsp_smooth_next(&d->ir);
+        l *= pp == 2 ? gr : gl;
+        r *= pp == 2 ? gl : gr;
+      }
       float y0 = d->yb[2 * i], y1 = d->yb[2 * i + 1];
       if (pp == 2) {
         /* each side into its own line, the lines into each other; heard
@@ -387,8 +423,8 @@ static void dly_render(void *st, float *io, uint32_t frames) {
         o0 *= w * udsp_smooth_next(&d->gl);
         o1 *= w * udsp_smooth_next(&d->gr);
       }
-      io[2 * i] = l * (1.0f - mw) + o0 * mw;
-      io[2 * i + 1] = r * (1.0f - mw) + o1 * mw;
+      io[2 * i] = dl * (1.0f - mw) + o0 * mw;
+      io[2 * i + 1] = dr * (1.0f - mw) + o1 * mw;
     }
     udsp_line_write(&d->line[0], d->push[0], k);
     udsp_line_write(&d->line[1], d->push[1], k);

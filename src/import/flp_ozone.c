@@ -3,8 +3,10 @@
  * its modules in its chain's order -- the Equalizer and the Post
  * Equalizer as EQ Eights (a mid / side rack around a pair of them when
  * the module works in mid / side: its bands the mid's, its "Aux:" ones
- * the side's), the others kept a placeholder each (an "izotope" plugin,
- * its module's JSON as its state file; passing audio), reported.
+ * the side's), the Dynamics our daw.mbdynamics (a mid / side rack the
+ * same way; its laws measured: the device's header), the others kept a
+ * placeholder each (an "izotope" plugin, its module's JSON as its state
+ * file; passing audio), reported.
  *
  * Its EQ, measured through the plugin (minimum phase, uncramped: c-µdsp's
  * matched shapes): shape 0 a bell at its Q; 2 RBJ's analog high shelf,
@@ -21,6 +23,7 @@
 
 #include "engine/device.h"
 #include "engine/eq8.h"
+#include "engine/mbdynamics.h"
 #include "fx/eq.h"
 #include "json/json.h"
 
@@ -282,6 +285,116 @@ static int eq_module(DAW_CHAIN *ch, const CTUI_JSON *mod, const char *name,
   return 1;
 }
 
+/* the Dynamics' knobs, the main's or "Aux: "'s */
+static double dyn_num(const CTUI_JSON *mod, const char *pre, const char *key,
+                      double dflt) {
+  char k[64];
+  snprintf(k, sizeof k, "%s%s", pre, key);
+  return ctui_json_num(daw_flp_iz_value(mod, k), dflt);
+}
+
+static double clampd(double x, double lo, double hi) {
+  return x < lo ? lo : x > hi ? hi : x;
+}
+
+/* one channel's Dynamics as a daw.mbdynamics: its active bands in order
+ * (as its Imager's), each band's compressor and "Lim" stage (the knee
+ * 1.48 x the knob, 20 as 10; the stage's ratio at most 30); a bypassed
+ * band passes as it is. Its mode 0, a sidechain filter and the auto gain
+ * approximated (not ours: the corpus has none). 0 failed */
+static int dyn_channel(DAW_CHAIN *ch, const CTUI_JSON *mod, const char *pre,
+                       int *approx) {
+  DAW_DEVICE *d = daw_chain_add(ch, "daw.mbdynamics");
+  if (!d) {
+    return 0;
+  }
+  int band[MB_LP_BANDS], m = 0;
+  for (int k = 0; k < MB_LP_BANDS; k++) {
+    char key[40];
+    snprintf(key, sizeof key, "Band %d Active", k);
+    if (ctui_json_bool(daw_flp_iz_value(mod, key), 1)) {
+      band[m++] = k;
+    }
+  }
+  if (m == 0) {
+    band[m++] = 0;
+  }
+  *approx += m != (int)dyn_num(mod, "", "Num Bands", 4) ||
+             (int)dyn_num(mod, pre, "Mode", 2) == 0 ||
+             (int)dyn_num(mod, pre, "Sidechain Filter Mode", 0) != 0 ||
+             ctui_json_bool(daw_flp_iz_value(mod, "Auto Gain Enable"), 0);
+  daw_device_set(d, "bands", (float)m);
+  double lo = 20;
+  for (int k = 0; k < m - 1; k++) {
+    char key[40], ours[40];
+    snprintf(key, sizeof key, "Crossover Cutoff %d", k + 1);
+    lo = clampd(dyn_num(mod, "", key, lo), lo, 20000);
+    snprintf(ours, sizeof ours, "split %d", k + 1);
+    daw_device_set(d, ours, (float)lo);
+  }
+  for (int j = 0; j < m; j++) {
+    const int k = band[j];
+    char key[64], ours[48];
+    snprintf(key, sizeof key, "Band %d Bypass", k);
+    const int bypass = ctui_json_bool(daw_flp_iz_value(mod, key), 0);
+#define SET(our, val)                                                          \
+  (snprintf(ours, sizeof ours, "band%d " our, j + 1),                          \
+   daw_device_set(d, ours, (float)(val)))
+#define KNOB(name, dflt)                                                       \
+  (snprintf(key, sizeof key, "Band %d " name, k + 1),                          \
+   dyn_num(mod, pre, key, dflt))
+    SET("threshold", clampd(KNOB("Comp Threshold", 0), -60, 0));
+    SET("ratio", clampd(KNOB("Comp Ratio", 1), 1, 100));
+    SET("knee", 1.48 * clampd(KNOB("Comp Soft Knee", 0), 0, 10));
+    SET("attack", clampd(KNOB("Comp Attack", 20), 0.1, 1000));
+    SET("release", clampd(KNOB("Comp Release", 100), 1, 5000));
+    SET("lim on", 1);
+    SET("lim threshold", clampd(KNOB("Lim Threshold", 0), -60, 0));
+    SET("lim ratio", clampd(KNOB("Lim Ratio", 1), 1, 30));
+    SET("lim knee", 1.48 * clampd(KNOB("Lim Soft Knee", 0), 0, 10));
+    SET("lim attack", clampd(KNOB("Lim Attack", 20), 0.1, 1000));
+    SET("lim release", clampd(KNOB("Lim Release", 100), 1, 5000));
+    SET("gain", bypass ? 0 : clampd(KNOB("Gain", 0), -24, 24));
+    SET("mix", bypass ? 0 : clampd(KNOB("Mix", 100), 0, 100));
+#undef SET
+#undef KNOB
+  }
+  daw_device_set(d, "detector",
+                 (int)dyn_num(mod, pre, "Detection Method", 0) != 0);
+  daw_device_set(d, "mix",
+                 (float)clampd(dyn_num(mod, pre, "Global Mix", 100), 0, 100));
+  daw_device_set(d, "output",
+                 (float)clampd(dyn_num(mod, pre, "Global Gain", 0), -24, 24));
+  return 1;
+}
+
+/* the Dynamics (a mid / side rack around a pair when the module works in
+ * mid / side; a bypassed side left empty, passing); 0 failed */
+static int dyn_module(DAW_CHAIN *ch, const CTUI_JSON *mod, int *approx) {
+  if (ctui_json_int(daw_flp_iz_value(mod, "Processing Mode"), 0) != 1) {
+    return dyn_channel(ch, mod, "", approx);
+  }
+  DAW_DEVICE *rack = daw_chain_add(ch, DAW_EFFECT_RACK);
+  if (!rack) {
+    return 0;
+  }
+  rack->split = DAW_RACK_MID_SIDE;
+  DAW_CHAIN *c[2];
+  c[0] = daw_rack_add_chain(rack, "Dynamics Mid");
+  c[1] = c[0] ? daw_rack_add_chain(rack, "Dynamics Side") : NULL;
+  if (!c[1]) {
+    return 0;
+  }
+  static const char *const BYPASS[] = {"Bypass Main", "Bypass Aux"};
+  for (int k = 0; k < 2; k++) {
+    if (!ctui_json_bool(daw_flp_iz_value(mod, BYPASS[k]), 0) &&
+        !dyn_channel(c[k], mod, k ? "Aux: " : "", approx)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 /* a module that changes nothing where it is: Clarity, Master Rebalance
  * and Stabilizer at amount 0, the Stereo Imager flat */
 static int neutral(const CTUI_JSON *mod, const char *name) {
@@ -347,7 +460,7 @@ DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
   }
   DAW_DEVICE *rack = daw_chain_add(ch, DAW_EFFECT_RACK);
   DAW_CHAIN *c = rack ? daw_rack_add_chain(rack, "Ozone 11") : NULL;
-  int ok = c != NULL, off = 0, approx = 0, held = 0;
+  int ok = c != NULL, off = 0, approx = 0, held = 0, dyn_approx = 0;
   char ours[160] = "", kept[160] = "", left[160] = "";
   for (int k = 0; ok && k < count; k++) {
     const CTUI_JSON *mod = daw_flp_iz_value(el, names[k]);
@@ -358,6 +471,9 @@ DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     } else if (!strcmp(names[k], "Equalizer") ||
                !strcmp(names[k], "Post Equalizer")) {
       ok = eq_module(c, mod, names[k], &off, &approx, &held);
+      list = ours;
+    } else if (!strcmp(names[k], "Dynamics")) {
+      ok = dyn_module(c, mod, &dyn_approx);
       list = ours;
     } else {
       ok = placeholder(b, c, mod, names[k]);
@@ -375,6 +491,12 @@ DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
                  ours[0] ? ours : "none",
                  kept[0] ? "; kept placeholders: " : "", kept,
                  left[0] ? "; left out (off or neutral): " : "", left);
+  if (dyn_approx) {
+    daw_flp_report(b->doc,
+                   "Ozone 11: its Dynamics approximated (%d of its channels: "
+                   "bands, mode 0, a sidechain filter or the auto gain)",
+                   dyn_approx);
+  }
   if (off || approx || held) {
     daw_flp_report(b->doc,
                    "Ozone 11: its EQ bands -- %d of a shape not ours left out, "

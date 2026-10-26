@@ -20,6 +20,7 @@
 #include "engine/eq8.h"
 #include "engine/graphiceq.h"
 #include "engine/imager.h"
+#include "engine/mbdynamics.h"
 #include "engine/multiband.h"
 #include "engine/phaser.h"
 #include "engine/pitchshift.h"
@@ -1133,6 +1134,125 @@ static void test_imager(void) {
   DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
                   "moving: blocks of 1024, 333 and 7 the same bits");
   DAW_TEST_ASSERT(h[0] == IMAGER_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
+/* --- daw.mbdynamics (Ozone 11's Dynamics) ------------------------------- */
+
+#define MBDYN_RENDER_HASH 0xff045f7dc7c0f907ull
+
+static void *mb_inst(const float *set) {
+  const DAW_DEVICE_TYPE *t = &daw_mbdynamics_type;
+  float p[MBD_PARAMS];
+  for (uint32_t i = 0; i < MBD_PARAMS; i++) {
+    p[i] = t->params[i].def;
+  }
+  for (int i = 0; set && set[i] >= 0.0f; i += 2) {
+    p[(uint32_t)set[i]] = set[i + 1];
+  }
+  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, t, NULL, p};
+  void *st = calloc(1, t->size(&su));
+  t->init(st, &su, NULL);
+  for (uint32_t i = 0; i < MBD_PARAMS; i++) {
+    t->set_param(st, i, p[i]);
+  }
+  t->prepare(st);
+  return st;
+}
+
+/* a 50 Hz sine at -6 dBFS through, its level (dB) over the second half */
+static double mb_level(const float *set) {
+  const DAW_DEVICE_TYPE *t = &daw_mbdynamics_type;
+  void *st = mb_inst(set);
+  sine(g_x, LEN, 50, 0.5f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  return db(level(g_x, LEN / 2, LEN) / 0.5);
+}
+
+/* under its thresholds: the input late by its latency (8 ms); a 50 Hz
+ * sine 14 dB over the low band's -20 at 4:1 down 10.5 dB, held through
+ * the waveform (the peak's window and hold), the band's mix 0 passing it;
+ * the "Lim" stage alone (the compressor at 1:1) 14 dB over at 10:1 down
+ * 12.6; moving, any block size the same bits */
+static void test_mbdynamics(void) {
+  const DAW_DEVICE_TYPE *t = &daw_mbdynamics_type;
+  void *st = mb_inst(NULL);
+  const uint32_t lat = t->latency(st);
+  noise(g_x, LEN, 3);
+  memcpy(g_k, g_x, sizeof(float) * 2 * LEN);
+  run(t, st, g_x, LEN, NULL, 0, 333);
+  drop(t, st);
+  double worst = 0.0;
+  for (uint32_t i = lat; i < LEN; i++) {
+    for (int c = 0; c < 2; c++) {
+      worst = fmax(worst, fabs(g_x[2 * i + c] - g_k[2 * (i - lat) + c]));
+    }
+  }
+  DAW_TEST_ASSERT(lat == 384 && worst < 1e-5,
+                  "under its thresholds: the input %u frames late (%.1e off)",
+                  lat, worst);
+  const float b1 = (float)MBD_BAND(0);
+  /* a release of 1 s: its peak held over 33 ms, past a 50 Hz trough */
+  const float comp[] = {MBD_SPLIT,
+                        1000,
+                        b1 + MBD_THRESHOLD,
+                        -20,
+                        b1 + MBD_RATIO,
+                        4,
+                        b1 + MBD_RELEASE,
+                        1000,
+                        -1};
+  const float dry[] = {MBD_SPLIT,
+                       1000,
+                       b1 + MBD_THRESHOLD,
+                       -20,
+                       b1 + MBD_RATIO,
+                       4,
+                       b1 + MBD_RELEASE,
+                       1000,
+                       b1 + MBD_BAND_MIX,
+                       0,
+                       -1};
+  const float lim[] = {MBD_SPLIT,
+                       1000,
+                       b1 + MBD_RATIO,
+                       1,
+                       b1 + MBD_LIM_ON,
+                       1,
+                       b1 + MBD_LIM_THRESHOLD,
+                       -20,
+                       b1 + MBD_LIM_RATIO,
+                       10,
+                       b1 + MBD_RELEASE,
+                       1000,
+                       -1};
+  const double c = mb_level(comp), d = mb_level(dry), l = mb_level(lim);
+  DAW_TEST_ASSERT(fabs(c + 10.5) < 0.2 && fabs(d) < 0.01 &&
+                      fabs(l + 12.6) < 0.2,
+                  "a 50 Hz sine 14 dB over: 4:1 %.2f dB, its mix 0 %.3f, the "
+                  "lim stage at 10:1 %.2f",
+                  c, d, l);
+  const CHANGE ch[] = {{3000, MBD_BAND(0) + MBD_THRESHOLD, -30},
+                       {6000, MBD_BAND(1) + MBD_RATIO, 8},
+                       {9000, MBD_BAND(2) + MBD_LIM_ON, 1},
+                       {12000, MBD_DETECTOR, 1},
+                       {15000, MBD_MIX, 60},
+                       {18000, MBD_BAND(3) + MBD_GAIN, -6}};
+  const float loud[] = {MBD_BAND(1) + MBD_THRESHOLD, -30,
+                        MBD_BAND(2) + MBD_THRESHOLD, -30, -1};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    st = mb_inst(loud);
+    noise(g_x, LEN, 9);
+    run(t, st, g_x, LEN, ch, 6, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == MBDYN_RENDER_HASH, "the render's hash: %016llx",
                   (unsigned long long)h[0]);
 }
 
@@ -2279,6 +2399,7 @@ int main(void) {
   test_eq3();
   test_graphiceq();
   test_imager();
+  test_mbdynamics();
   test_phaser();
   test_phaser_khs();
   test_ensemble();

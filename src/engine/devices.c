@@ -22,6 +22,7 @@
 #include "fm.h"
 #include "graphiceq.h"
 #include "imager.h"
+#include "mbdynamics.h"
 #include "midifx.h"
 #include "missing.h"
 #include "model.h"
@@ -746,6 +747,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_multiband_type,
     &daw_utility_type,
     &daw_imager_type,
+    &daw_mbdynamics_type,
     &daw_arp_type,
     &daw_chord_type,
     &daw_note_length_type,

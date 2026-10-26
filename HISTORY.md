@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 79 (2026-10-26) [ctui-wm 286]: Carve EQ and Ozone 11 Imager
+## Session 79 (2026-10-26) [ctui-wm 286]: Carve EQ, Ozone 11 Imager, Ozone 11's EQs and Dynamics
 
 ctui-wm's `notes/vst-replace.md` "Carve EQ, measured and built", "Ozone
 11 Imager, measured and built" and "Ozone 11 (begun)". The user's
@@ -58,6 +58,29 @@ was 2.5 dB off: allpasses).
   recover at -6 dB; the same bits at any block size, a hash); khs_test's
   Carve EQ and its macros; flp_test's Ozone 11 Imager (the template,
   a band off, a band soloed a placeholder).
+- **`daw.mbdynamics`** ("Multiband Dynamics LP", src/engine/
+  mbdynamics.c; ctui-wm's "Ozone 11's Dynamics, measured and built"; the
+  user's call: a device of its own, one a channel in a mid / side rack):
+  1-4 bands split as daw.imager's (384 frames late), each band a
+  c-µdsp UDSP_COMP -- a quadratic knee its width wide, the peak over the
+  last 3.3-6.6 ms (blocks, no buffer) held over 0.0326 x release or the
+  RMS read 3 dB up, the reduction smoothed in dB (0.5596 x attack,
+  0.8119 x release, then 0.0681 x attack), the "Lim" stage a second knee
+  smoothed apart (0.59 x its attack, 0.44 x its release, a tail of 0.139
+  x the band's release) -- a gain and a mix a band; mix, output. The
+  import: Ozone 11's Dynamics a mid / side rack of two (the "Aux:"
+  side's; a bypassed channel an empty chain), its active bands, the knee
+  1.48 x its knob (20 as 10), the Lim ratio at most 30, a bypassed band
+  its mix 0; mode 0, a sidechain filter, the auto gain approximated,
+  reported. Against the plugin: the template's chain (EQ, Dynamics, Post
+  EQ) 0.13 dB off (mid 0.08, side 0.48; the dry 2.25 dB), the Dynamics'
+  level within 0.02 dB. c-µdsp: UDSP_COMP's appendices (a second knee
+  with its own smoother and tail, a post one-pole, the hold, the
+  window). Tests: fx_test's mbdynamics (under its thresholds the input
+  384 late; 14 dB over at 4:1 -10.5 dB, a band's mix 0 passing it; the
+  Lim stage alone at 10:1 -12.6; any block size the same bits, a hash);
+  flp_test's Ozone 11 (the Dynamics' rack, its knobs); dyn_test's in
+  c-µdsp (the second's tail, the window). Seeds refreshed.
 
 ## Session 78 (2026-10-25) [ctui-wm 285]: the vocoder, Vocodex onto it
 

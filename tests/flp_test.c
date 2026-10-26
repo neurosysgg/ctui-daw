@@ -2205,7 +2205,8 @@ static void test_imager11(void) {
  * the EQs mid / side: the mid a bell and the high shelf (shape 2), the
  * side a high pass at Q 1.185 (6: the second order), a low pass at Q 5
  * (5: the fourth) and a first-order shelf (12); the Post EQ's mid
- * a brickwall (7, not ours); with bypass the Maximizer bypassed */
+ * a brickwall (7, not ours); the Dynamics mid / side, its side bypassed;
+ * with bypass the Maximizer bypassed */
 static void ozone_wrapper(BUF *w, int bypass) {
   static const char *const CHAIN[] = {"Equalizer",          "Dynamics",
                                       "Maximizer",          "Post Equalizer",
@@ -2232,94 +2233,55 @@ static void ozone_wrapper(BUF *w, int bypass) {
   "}, \"" pre "Band " #n " Gain\": {\"Type\": \"Float\", \"Value\": " g        \
   "}, \"" pre "Band " #n " Q\": {\"Type\": \"Float\", \"Value\": " q "}"
   static char json[8192];
-  const int jn = snprintf(
-      json, sizeof json,
-      "{\"DSP State\": {\"Type\": \"Dictionary\", \"Value\": {\"DSP "
-      "Elements\": {\"Type\": \"Dictionary\", \"Value\": {"
-      "\"ElementChain\": {\"Type\": \"Dictionary\", \"Value\": {\"Extra "
-      "Bytes\": {\"Type\": \"Base64\", \"Value\": \"%s\"}}}, "
-      "\"Equalizer\": {\"Type\": \"Dictionary\", \"Value\": {\"Processing "
-      "Mode\": {\"Type\": \"UInt\", \"Value\": 1}, \"Gain Scaling Amount\": "
-      "{\"Type\": \"Float\", \"Value\": 100}, " BAND("", 1, "true", 0, "2023.8", "-1.8", "2.918") ", " BAND(
-          "", 8, "true", 2, "9495", "0.649",
-          "0.2") ", " BAND("Aux: ", 2, "true", 5, "16000", "0",
-                           "5") ", " BAND("Aux: ", 1, "true", 6, "59.7", "-3.6",
-                                          "1.185") ", " BAND("Aux: ", 5, "true",
-                                                             12, "9047.1",
-                                                             "1.641",
-                                                             "0.707") "}}, "
-                                                                      "\"Post "
-                                                                      "Equalize"
-                                                                      "r\": "
-                                                                      "{\"Type"
-                                                                      "\": "
-                                                                      "\"Dictio"
-                                                                      "nary\", "
-                                                                      "\"Value"
-                                                                      "\": "
-                                                                      "{\"Proce"
-                                                                      "ssing "
-                                                                      "Mode\": "
-                                                                      "{\"Type"
-                                                                      "\": "
-                                                                      "\"UInt\""
-                                                                      ", "
-                                                                      "\"Value"
-                                                                      "\": "
-                                                                      "0},"
-                                                                      " " BAND(
-                                                                          "", 2,
-                                                                          "tru"
-                                                                          "e",
-                                                                          7,
-                                                                          "800"
-                                                                          "0",
-                                                                          "0",
-                                                                          "0.7") "}}, "
-                                                                                 "\"Dynamics\""
-                                                                                 ": "
-                                                                                 "{\"Type\": "
-                                                                                 "\"Dictionary"
-                                                                                 "\", "
-                                                                                 "\"Value\": "
-                                                                                 "{\"Bypass\":"
-                                                                                 " "
-                                                                                 "{\"Type\": "
-                                                                                 "\"Bool\", "
-                                                                                 "\"Value\": "
-                                                                                 "false}}}, "
-                                                                                 "\"Maximizer"
-                                                                                 "\": "
-                                                                                 "{\"Type\": "
-                                                                                 "\"Dictionary"
-                                                                                 "\", "
-                                                                                 "\"Value\": "
-                                                                                 "{\"Bypass\":"
-                                                                                 " "
-                                                                                 "{\"Type\": "
-                                                                                 "\"Bool\", "
-                                                                                 "\"Value\": "
-                                                                                 "%s}}}, "
-                                                                                 "\"Vintage "
-                                                                                 "Compressor\""
-                                                                                 ": "
-                                                                                 "{\"Type\": "
-                                                                                 "\"Dictionary"
-                                                                                 "\", "
-                                                                                 "\"Value\": "
-                                                                                 "{}}, "
-                                                                                 "\"Clarity\":"
-                                                                                 " {\"Type\": "
-                                                                                 "\"Dictionary"
-                                                                                 "\", "
-                                                                                 "\"Value\": "
-                                                                                 "{\"Amount\":"
-                                                                                 " "
-                                                                                 "{\"Type\": "
-                                                                                 "\"Float\", "
-                                                                                 "\"Value\": "
-                                                                                 "0}}}}}}}}",
-      b64, bypass ? "true" : "false");
+  int jn = 0;
+#define ADD(...)                                                               \
+  (jn += snprintf(json + jn, sizeof json - (size_t)jn, __VA_ARGS__))
+#define KEY(name, type, value)                                                 \
+  ADD("\"%s\": {\"Type\": \"%s\", \"Value\": %s}, ", name, type, value)
+  ADD("{\"DSP State\": {\"Type\": \"Dictionary\", \"Value\": {\"DSP "
+      "Elements\": {\"Type\": \"Dictionary\", \"Value\": {");
+  ADD("\"ElementChain\": {\"Type\": \"Dictionary\", \"Value\": {\"Extra "
+      "Bytes\": {\"Type\": \"Base64\", \"Value\": \"%s\"}}}, ",
+      b64);
+  ADD("\"Equalizer\": {\"Type\": \"Dictionary\", \"Value\": {");
+  KEY("Processing Mode", "UInt", "1");
+  KEY("Gain Scaling Amount", "Float", "100");
+  ADD(BAND("", 1, "true", 0, "2023.8", "-1.8", "2.918") ", ");
+  ADD(BAND("", 8, "true", 2, "9495", "0.649", "0.2") ", ");
+  ADD(BAND("Aux: ", 2, "true", 5, "16000", "0", "5") ", ");
+  ADD(BAND("Aux: ", 1, "true", 6, "59.7", "-3.6", "1.185") ", ");
+  ADD(BAND("Aux: ", 5, "true", 12, "9047.1", "1.641", "0.707") "}}, ");
+  ADD("\"Post Equalizer\": {\"Type\": \"Dictionary\", \"Value\": {");
+  KEY("Processing Mode", "UInt", "0");
+  ADD(BAND("", 2, "true", 7, "8000", "0", "0.7") "}}, ");
+  /* the Dynamics mid / side, its side bypassed: band 1 at the template's
+   * -7 dB, 1.35:1, its knee 20 (taken as 10), its Lim Ratio 50 (30 ours);
+   * the fourth band bypassed; RMS */
+  ADD("\"Dynamics\": {\"Type\": \"Dictionary\", \"Value\": {");
+  KEY("Processing Mode", "UInt", "1");
+  KEY("Bypass Aux", "Bool", "true");
+  KEY("Num Bands", "UInt", "4");
+  KEY("Mode", "UInt", "2");
+  KEY("Detection Method", "UInt", "1");
+  KEY("Crossover Cutoff 1", "Float", "199.74");
+  KEY("Crossover Cutoff 2", "Float", "1973.9");
+  KEY("Crossover Cutoff 3", "Float", "9965");
+  KEY("Band 1 Comp Threshold", "Float", "-7");
+  KEY("Band 1 Comp Ratio", "Float", "1.35");
+  KEY("Band 1 Comp Soft Knee", "Float", "20");
+  KEY("Band 1 Comp Attack", "Float", "55.2");
+  KEY("Band 1 Lim Ratio", "Float", "50");
+  KEY("Band 3 Bypass", "Bool", "true");
+  KEY("Global Gain", "Float", "-1.5");
+  ADD("\"Bypass\": {\"Type\": \"Bool\", \"Value\": false}}}, ");
+  ADD("\"Maximizer\": {\"Type\": \"Dictionary\", \"Value\": {");
+  ADD("\"Bypass\": {\"Type\": \"Bool\", \"Value\": %s}}}, ",
+      bypass ? "true" : "false");
+  ADD("\"Vintage Compressor\": {\"Type\": \"Dictionary\", \"Value\": {}}, ");
+  ADD("\"Clarity\": {\"Type\": \"Dictionary\", \"Value\": {");
+  ADD("\"Amount\": {\"Type\": \"Float\", \"Value\": 0}}}}}}}}");
+#undef KEY
+#undef ADD
 #undef BAND
   size_t zn = 0;
   unsigned char *z =
@@ -2392,10 +2354,11 @@ static float eq_band(const DAW_DEVICE *eq, int b, const char *what) {
 /* Ozone 11 made ours: a rack whose chain is its modules in order -- the
  * EQ a mid / side rack of two EQ Eights (the bell matched, the high
  * shelf twice its gain at its Q law, the side's cuts -- Butterworth,
- * their order by Q -- and first-order shelf at its centre), Dynamics, Maximizer
- * and Vintage Compressor placeholders, the Post EQ an EQ Eight (stereo; its
- * brickwall band left out), Clarity at 0 left out; a bypassed module
- * left out too */
+ * their order by Q -- and first-order shelf at its centre), the Dynamics
+ * a mid / side rack around our multiband (its knobs by Ozone's laws),
+ * Maximizer and Vintage Compressor placeholders, the Post EQ an EQ Eight
+ * (stereo; its brickwall band left out), Clarity at 0 left out; a
+ * bypassed module left out too */
 static void test_ozone(void) {
   size_t n = 0;
   unsigned char *f = ozone_song(&n);
@@ -2453,20 +2416,43 @@ static void test_ozone(void) {
                       "first-order shelf centred at %.0f Hz",
                       (double)eq_band(side, 5, "freq"));
     }
-    DAW_TEST_ASSERT(!strcmp(ca->devices[1]->type->id, "daw.missing") &&
-                        !strcmp(ca->devices[2]->type->id, "daw.missing") &&
+    const DAW_DEVICE *dyn = ca->devices[1];
+    const DAW_DEVICE *dm = dyn->n_chains == 2 &&
+                                   dyn->chains[0]->n_devices == 1 &&
+                                   dyn->chains[1]->n_devices == 0
+                               ? dyn->chains[0]->devices[0]
+                               : NULL;
+    DAW_TEST_ASSERT(dyn->split == DAW_RACK_MID_SIDE && dm &&
+                        !strcmp(dm->type->id, "daw.mbdynamics"),
+                    "the Dynamics: a mid / side rack, our multiband on the "
+                    "mid, the side (bypassed) empty");
+    if (dm) {
+      DAW_TEST_ASSERT(
+          pv(dm, "bands") == 4 && near(pv(dm, "split 1"), 199.74) &&
+              near(pv(dm, "split 3"), 9965) &&
+              near(pv(dm, "band1 threshold"), -7) &&
+              near(pv(dm, "band1 ratio"), 1.35) &&
+              near(pv(dm, "band1 knee"), 14.8) &&
+              near(pv(dm, "band1 attack"), 55.2) &&
+              pv(dm, "band1 lim on") == 1 &&
+              near(pv(dm, "band1 lim ratio"), 30) && pv(dm, "band4 mix") == 0 &&
+              pv(dm, "band3 mix") == 100 && pv(dm, "detector") == 1 &&
+              near(pv(dm, "output"), -1.5),
+          "its knobs: the splits, band 1's (knee 20 as 10, x 1.48; the lim "
+          "ratio at 30), the fourth bypassed, RMS, the output");
+    }
+    DAW_TEST_ASSERT(!strcmp(ca->devices[2]->type->id, "daw.missing") &&
                         !strcmp(ca->devices[3]->type->id, "daw.eq8") &&
                         !strcmp(ca->devices[4]->type->id, "daw.missing") &&
                         eq_band(ca->devices[3], 2, "on") == 0,
-                    "Dynamics, Maximizer, Vintage Compressor placeholders, "
-                    "the Post EQ ours (its brickwall left out)");
+                    "Maximizer, Vintage Compressor placeholders, the Post "
+                    "EQ ours (its brickwall left out)");
   }
   DAW_TEST_ASSERT(
       report &&
-          strstr(report,
-                 "Ozone 11: our rack (ours: Equalizer, Post Equalizer; kept "
-                 "placeholders: Dynamics, Maximizer, Vintage Compressor; left "
-                 "out (off or neutral): Clarity)") &&
+          strstr(report, "Ozone 11: our rack (ours: Equalizer, Dynamics, Post "
+                         "Equalizer; kept placeholders: Maximizer, Vintage "
+                         "Compressor; left out (off or neutral): Clarity)") &&
           strstr(report, "1 of a shape not ours left out"),
       "reported: ours, the placeholders, what's left out, the band");
   daw_project_free(p);

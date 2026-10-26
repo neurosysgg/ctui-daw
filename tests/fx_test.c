@@ -597,6 +597,73 @@ static void test_chorus_and_saturator(void) {
   drop(sat, st);
 }
 
+static double tone(const float *x, int ch, uint32_t from, uint32_t to,
+                   double hz);
+
+/* oversampling: its latency by mode; Kilohearts' Distortion's filters
+ * (its small-signal response re 1 kHz, measured: -0.5 dB at 10 kHz, -6.6
+ * at 20, -31.7 at 22); a hard clip at 4x aliasing far less; any block
+ * size's bits */
+static void test_saturator_oversampling(void) {
+  const DAW_DEVICE_TYPE *t = &daw_saturator_type;
+  uint32_t lat[3];
+  for (int m = 0; m < 3; m++) {
+    void *st = inst(t, (const float[]){SAT_OVERSAMPLING, (float)m, -1});
+    lat[m] = t->latency(st);
+    drop(t, st);
+  }
+  DAW_TEST_ASSERT(lat[0] == 0 && lat[1] == 5 && lat[2] == 14,
+                  "its latency: off 0, 4x 5, Kilohearts 14 (%u %u %u)", lat[0],
+                  lat[1], lat[2]);
+  static const double hz[] = {1000, 10000, 20000, 22000};
+  double db[4];
+  for (int k = 0; k < 4; k++) {
+    void *st = inst(t, (const float[]){SAT_DRIVE, -12, SAT_CURVE, 5, SAT_DC, 2,
+                                       SAT_OVERSAMPLING, 2, -1});
+    sine(g_x, LEN, hz[k], 0.001f);
+    run(t, st, g_x, LEN, NULL, 0, 256);
+    drop(t, st);
+    db[k] = 20.0 * log10(tone(g_x, 0, LEN / 2, LEN, hz[k]));
+  }
+  DAW_TEST_ASSERT(fabs(db[0] - 20 * log10(0.001) + 12) < 0.05 &&
+                      fabs(db[1] - db[0] + 0.5) < 0.15 &&
+                      fabs(db[2] - db[0] + 6.6) < 0.3 &&
+                      fabs(db[3] - db[0] + 31.7) < 1.0,
+                  "Kilohearts at -12 dB: 1 kHz down 12 dB, 10 kHz %.2f, 20 "
+                  "kHz %.2f, 22 kHz %.2f re 1 kHz",
+                  db[1] - db[0], db[2] - db[0], db[3] - db[0]);
+  double alias[2];
+  for (int m = 0; m < 2; m++) {
+    void *st = inst(t, (const float[]){SAT_DRIVE, 20, SAT_CURVE, 1,
+                                       SAT_OVERSAMPLING, (float)m, -1});
+    sine(g_x, LEN, 7000, 0.5f);
+    run(t, st, g_x, LEN, NULL, 0, 256);
+    drop(t, st);
+    alias[m] = 20.0 * log10(tone(g_x, 0, LEN / 2, LEN, 13000));
+  }
+  /* at 4x the 53rd harmonic still folds onto 13 kHz (the plugin's -70) */
+  DAW_TEST_ASSERT(alias[0] > -20 && alias[1] < -50,
+                  "7 kHz clipped: its fifth harmonic folded to 13 kHz, %.1f "
+                  "dB off, %.1f at 4x",
+                  alias[0], alias[1]);
+  const CHANGE ch[] = {{3000, SAT_DRIVE, 18},
+                       {9000, SAT_MIX, 40},
+                       {15000, SAT_DYNAMICS, 60},
+                       {19000, SAT_BIAS, 0.2f}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    void *st = inst(t, (const float[]){SAT_CURVE, 6, SAT_OVERSAMPLING, 2, -1});
+    noise(g_x, LEN, 5);
+    run(t, st, g_x, LEN, ch, 4, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "Kilohearts, its knobs moving: blocks of 1024, 333 and 7 "
+                  "the same bits");
+}
+
 #define KHS_REVERB_HASH 0xfbe5de6adad072c9ull
 
 static void test_reverb(void) {
@@ -2607,6 +2674,7 @@ int main(void) {
   test_transient();
   test_pitchshift();
   test_chorus_and_saturator();
+  test_saturator_oversampling();
   test_reverb();
   test_time_blocks();
   test_disperser();

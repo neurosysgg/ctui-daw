@@ -199,6 +199,7 @@ static DAW_DEVICE *distortion(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   set(s, "spread", clamp(daw_khs_num(m, "spread", 0) * scale, 0, 1));
   set(s, "dynamics", clamp(daw_khs_num(m, "dynamics", 0.5), 0, 1) * 100);
   set(s, "dc filter", daw_khs_bool(m, "dc_filter", 1) ? 1 : 2);
+  set(s, "oversampling", 2); /* the plugin's 4x and its filters */
   b->made = "our saturator";
   return s;
 }

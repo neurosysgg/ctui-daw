@@ -4,6 +4,28 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 84 (2026-10-26) [ctui-wm 290]: Kilohearts' Distortion's oversampling
+
+ctui-wm's `notes/render-tests.md` "The top end, looked into": above 16
+kHz the renders were bright mostly where a kHs Distortion sits -- the
+plugin's filters a wall from 20 kHz on its whole output, ours without.
+The user's call: build it.
+
+- daw.saturator: "oversampling" appended (off, 4x, Kilohearts). At 4x
+  (c-µdsp's os.h) the curve, the dry / wet and the follower run at four
+  times the rate, the gains gliding a frame at a time; Kilohearts adds
+  the Distortion's filters after (c-µdsp's sos.h, 6 biquads fitted so
+  that the halfbands and they are the plugin's impulse response 11
+  frames later, -52 dB). Its latency: 0, 5, 14 (the plugin's 3 + 11).
+- The import (khs_build.c): a Distortion at Kilohearts.
+- Against the plugin, driven: -14 dB off -> -23..-30 dB; the renders at
+  20 kHz nights +9.4 -> +5.9 dB, UKG +4.6 -> -1.5; render times as
+  before. c-µdsp: fx/os.c, fx/sos.c.
+- Tests: fx_test's saturator oversampling (the latencies; Kilohearts'
+  small-signal response -0.6 / -6.6 / -30.9 dB at 10 / 20 / 22 kHz; a
+  hard clip's fold-back at 13 kHz -13.5 dB off, -54 at 4x; blocks of
+  1024, 333, 7 the same bits); khs_test's Distortion defaults.
+
 ## Session 83 (2026-10-26) [ctui-wm 290]: FL's mixer EQ
 
 ctui-wm's `notes/render-tests.md` "The top end, looked into". The

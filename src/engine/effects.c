@@ -8,7 +8,9 @@
 #include "fx/eq.h"
 #include "fx/gain.h"
 #include "fx/line.h"
+#include "fx/os.h"
 #include "fx/shape.h"
+#include "fx/sos.h"
 #include "synth/osc.h"
 #include "synth/pitch.h"
 
@@ -670,6 +672,31 @@ static const char *const CURVES[] = {"soft", "hard", "fold",   "tube",
 _Static_assert(sizeof CURVES / sizeof *CURVES == UDSP_SHAPES,
                "a name per c-µdsp shape");
 static const char *const SAT_DCS[] = {"10 Hz", "30 Hz", "off"};
+/* oversampling: off; 4x; Kilohearts -- 4x and the Distortion's filters
+ * after it. The plugin through vst3host (ctui-wm's notes/render-tests.md
+ * "The top end, looked into"): its small-signal response re 1 kHz -0.5 dB
+ * at 10 kHz, -2.0 at 18, -6.6 at 20, -32 at 22, -53 at 24, wet and dry
+ * alike, its latency 3 (its impulse's peak at 4); fitted (Steiglitz-
+ * McBride) so that our 4x up and down and these sections together are its
+ * impulse response 11 frames later, to -52 dB, its magnitude to 0.1 dB
+ * under 21 kHz. Driven (drum and chord material, Overdrive and Hard Clip
+ * at +6 and +20 dB) ours vs the plugin -14 dB off -> -23..-30 dB, 16-22
+ * kHz within 1.6 dB (off: +11 dB at 20-22 kHz). */
+static const char *const SAT_OVERSAMPLINGS[] = {"off", "4x", "Kilohearts"};
+enum { SAT_OS_OFF, SAT_OS_4X, SAT_OS_KHS };
+static const UDSP_SOS_SECTION KHS_DIST[] = {
+    {0.0022094828f, -0.00847912033f, 0.00899053653f, -0.628660564f,
+     0.13209964f},
+    {1.0f, -2.34956571f, 4.00713522f, -0.331766703f, 0.152977216f},
+    {1.0f, 0.0485904499f, 3.86280726f, 0.171952687f, 0.174855589f},
+    {1.0f, 2.35919865f, 3.53793539f, 0.773857786f, 0.21529112f},
+    {1.0f, 1.98865936f, 0.99111393f, 0.21356763f, -0.192241503f},
+    {1.0f, 1.77485091f, 0.827859612f, 1.43132891f, 0.671079173f},
+};
+/* frames late: 4x's up and down 4.6 at DC; the plugin's 3 and the fit's
+ * 11 */
+#define SAT_OS_LATENCY 5
+#define SAT_KHS_LATENCY 14
 
 /* bias, spread and dynamics are Kilohearts' Distortion's, measured
  * through the plugin (ctui-wm's notes/vst-replace.md): the curve taken at
@@ -688,6 +715,7 @@ static const DAW_PARAM_INFO SAT_INFO[SAT_PARAMS] = {
     {6, "spread", "", 0, 1, 0, LIN, NULL, A, 0, NULL},
     {7, "dynamics", "%", 0, 100, 0, LIN, NULL, A, 0, "dyn"},
     {8, "dc filter", "", 0, 2, 0, LIST, SAT_DCS, A, 0, "dc"},
+    {9, "oversampling", "", 0, 2, 0, LIST, SAT_OVERSAMPLINGS, A, 0, "os"},
 };
 
 typedef struct {
@@ -696,8 +724,13 @@ typedef struct {
   UDSP_SMOOTH drive, out, mix;   /* gains, a fraction */
   UDSP_SMOOTH bias, spread, dyn; /* as set; dynamics a fraction */
   float env[2], att, rel;        /* the level per channel, its coefficients */
+  float att4, rel4;              /* the follower's at 4x */
   float rate;
   UDSP_EQ_BAND dc; /* the offset out: a low cut at 10 Hz (or 30 Hz) */
+  int os;          /* SAT_OS_* */
+  UDSP_OS ov;
+  UDSP_SOS post;               /* Kilohearts': its filters */
+  float hi[8 * DAW_MAX_BLOCK]; /* a block at 4x */
 } SAT;
 
 static size_t sat_size(const DAW_SETUP *s) {
@@ -725,6 +758,8 @@ static void sat_init(void *st, const DAW_SETUP *s, const void *data) {
   t->env[0] = t->env[1] = 0.0f;
   t->att = (float)udsp_exp2(-1000.0 / s->rate);
   t->rel = (float)udsp_exp2(-1.4426950408889634 * 1000.0 / (36.0 * s->rate));
+  t->att4 = (float)udsp_exp2(-1000.0 / (4.0 * s->rate));
+  t->rel4 = (float)udsp_exp2(-1.4426950408889634 * 1000.0 / (144.0 * s->rate));
   t->rate = (float)s->rate;
   sat_dc(t, 0);
 }
@@ -753,6 +788,14 @@ static void sat_set(void *st, uint32_t i, float x) {
   case SAT_DC:
     if ((int)x != t->dc_kind) {
       sat_dc(t, (int)x);
+    }
+    break;
+  case SAT_OVERSAMPLING:
+    if ((int)x != t->os) {
+      t->os = (int)x;
+      udsp_os_reset(&t->ov);
+      udsp_sos_init(&t->post, KHS_DIST,
+                    (int)(sizeof KHS_DIST / sizeof *KHS_DIST));
     }
     break;
   default:
@@ -798,11 +841,47 @@ static void sat_shaped(SAT *t, float *io, uint32_t frames) {
   }
 }
 
+/* at 4x: the curve, the mix and the follower at the oversampled rate, the
+ * gains gliding a frame at a time; Kilohearts', its filters after */
+static void sat_os(SAT *t, float *io, uint32_t frames) {
+  udsp_os_up(&t->ov, io, t->hi, frames, 4);
+  for (uint32_t i = 0; i < frames; i++) {
+    const float g = udsp_smooth_next(&t->drive), o = udsp_smooth_next(&t->out);
+    const float m = udsp_smooth_next(&t->mix), b = udsp_smooth_next(&t->bias);
+    const float sp = udsp_smooth_next(&t->spread);
+    const float d = udsp_smooth_next(&t->dyn);
+    for (int j = 0; j < 4; j++) {
+      float *h = t->hi + 8 * i + 2 * j;
+      for (int c = 0; c < 2; c++) {
+        const float x = h[c], a = fabsf(x);
+        const float e = t->env[c] =
+            a + (a > t->env[c] ? t->att4 : t->rel4) * (t->env[c] - a);
+        const float lv = fmaxf(1.0f - d + d * e, 1e-6f);
+        const float bb = c ? b - sp : b + sp;
+        const float w = lv * (udsp_shape1(t->curve, x * g / lv + bb) -
+                              udsp_shape1(t->curve, bb));
+        h[c] = (x * (1.0f - m) + w * m) * o;
+      }
+    }
+  }
+  udsp_os_down(&t->ov, t->hi, io, frames, 4);
+  if (t->os == SAT_OS_KHS) {
+    udsp_sos_stereo(&t->post, io, frames);
+  }
+}
+
 static void sat_render(void *st, float *io, uint32_t frames) {
   SAT *t = st;
-  if (!udsp_smooth_settled(&t->bias) || !udsp_smooth_settled(&t->spread) ||
-      !udsp_smooth_settled(&t->dyn) || t->bias.value != 0.0f ||
-      t->spread.value != 0.0f || t->dyn.value != 0.0f) {
+  if (t->os != SAT_OS_OFF) {
+    for (uint32_t k = 0; k < frames; k += DAW_MAX_BLOCK) {
+      const uint32_t n =
+          frames - k < DAW_MAX_BLOCK ? frames - k : DAW_MAX_BLOCK;
+      sat_os(t, io + 2 * (size_t)k, n);
+    }
+  } else if (!udsp_smooth_settled(&t->bias) ||
+             !udsp_smooth_settled(&t->spread) ||
+             !udsp_smooth_settled(&t->dyn) || t->bias.value != 0.0f ||
+             t->spread.value != 0.0f || t->dyn.value != 0.0f) {
     sat_shaped(t, io, frames);
   } else {
     sat_follow(t, io, frames);
@@ -831,6 +910,13 @@ static void sat_render(void *st, float *io, uint32_t frames) {
 
 static const DAW_SPLIT SAT_SPLIT = {sat_set, NULL, sat_render};
 
+static uint32_t sat_latency(const void *st) {
+  const int os = ((const SAT *)st)->os;
+  return os == SAT_OS_KHS  ? SAT_KHS_LATENCY
+         : os == SAT_OS_4X ? SAT_OS_LATENCY
+                           : 0;
+}
+
 static void sat_process(void *st, const DAW_PROCESS *p) {
   ((SAT *)st)->live = 1;
   daw_process_split(st, p, &SAT_SPLIT);
@@ -846,6 +932,7 @@ const DAW_DEVICE_TYPE daw_saturator_type = {
     .init = sat_init,
     .set_param = sat_set,
     .process = sat_process,
+    .latency = sat_latency,
 };
 
 /* --- daw.disperser (d10b) ----------------------------------------------- */

@@ -486,9 +486,11 @@ static void test_distortion(void) {
   d = made_of("{\"model\": {\"$type\": \"distortion\"}}", &ch, &made);
   DAW_TEST_ASSERT(is(d, "daw.saturator") && pv(d, "curve") == UDSP_SHAPE_TANH &&
                       near(pv(d, "drive"), 20 * log10(2)) &&
-                      pv(d, "dynamics") == 50 && pv(d, "dc filter") == 1,
+                      pv(d, "dynamics") == 50 && pv(d, "dc filter") == 1 &&
+                      pv(d, "oversampling") == 2,
                   "knobs left out: Kilohearts' defaults (overdrive, drive "
-                  "2, dynamics 50 %%, the DC filter on)");
+                  "2, dynamics 50 %%, the DC filter on); the plugin's "
+                  "oversampling and filters");
   d = made_of("{\"model\": {\"$type\": \"distortion\", \"type\": \"sine\", "
               "\"drive\": \"0.5\", \"bias\": \"-0.5\", \"spread\": \"0.2\", "
               "\"dynamics\": \"1\", \"dc_filter\": \"false\"}}",

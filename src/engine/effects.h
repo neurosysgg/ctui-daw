@@ -16,8 +16,11 @@
  * - daw.chorus: two voices (chorus), three (ensemble) or one, wet only
  *   (vibrato), each a delay swept by a sine; feedback, width.
  * - daw.saturator: a drive into one of shape.c's curves, an output gain,
- *   dry / wet; DC filtered out after (the tube curve's offset). No
- *   oversampling yet: a hard drive aliases.
+ *   dry / wet; DC filtered out after (the tube curve's offset). Off, a
+ *   hard drive aliases; at 4x (c-µdsp's os.h) the curve, the mix and the
+ *   follower run at four times the rate; Kilohearts' Distortion's own
+ *   (measured) is 4x and its filters after -- a wall from 20 kHz on the
+ *   whole output, dry too -- fitted as c-µdsp's sos.h.
  * - daw.reverb (reverb.h): the FDN.
  * - daw.disperser (d10b, Kilohearts' Disperser): c-µdsp's chain of
  *   allpasses -- the amount its stages, the frequency, the pinch (their
@@ -75,6 +78,7 @@ enum {
   SAT_SPREAD,
   SAT_DYNAMICS,
   SAT_DC,
+  SAT_OVERSAMPLING,
   SAT_PARAMS
 };
 

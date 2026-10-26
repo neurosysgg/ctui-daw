@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 80 (2026-10-26) [ctui-wm 287]: Ozone 11's Vintage Compressor
+## Session 80 (2026-10-26) [ctui-wm 287]: Ozone 11's Vintage Compressor and Maximizer
 
 ctui-wm's `notes/vst-replace.md` "Ozone 11's Maximizer, first look" and
 "Ozone 11's Vintage Compressor, measured and built". The user's call:
@@ -40,6 +40,31 @@ the Vintage Compressor first, the Maximizer (IRC IV: spectral) after.
   flp_test's Ozone 11 (the Vintage Compressor's rack and knobs, the
   release held at 150, smooth reported); dyn_test's vcomp in c-µdsp.
   Seeds refreshed.
+- **`daw.maximizer`** ("Maximizer", src/engine/maximizer.c; ctui-wm's
+  notes "Ozone 11's Maximizer, measured and built"; the user's call:
+  build at the model's ~0.93 dB rather than research further): Ozone
+  11's Maximizer in IRC IV as a model fitted to it, over c-µdsp's new
+  UDSP_MAXIM -- a lookahead limiter in dB a channel each (13 frames,
+  0.6 linked, released over 7.2 ms, aiming 0.88 dB over the ceiling),
+  its reduction weighted by band (a first-order low pass at 1176 Hz run
+  twice, the rest the high band: 0.88 of it below, 0.48 above) and a
+  tanh soft clip from 1.2 dB under the ceiling. Its knobs gain and
+  ceiling; the fit's constants in maximizer.c. Latency 25 frames.
+  Against the plugin on three songs and the drum / chord material at
+  two levels each: 0.93 dB mean on their spectra (a lookahead limiter
+  1.39, hard clip 1.38, gain alone 2.42; per-band timing, a linear-phase
+  crossover no better). The import: the Maximizer ours ("Gain" the
+  gain, "Margin" the ceiling); away from the setup measured (mode,
+  style, Character, Transient Shaping, the links, soft clip, low-level
+  boost, intersample prevention, auto gain) approximated, reported. The
+  template's whole chain against the plugin's: 0.27 dB on the material
+  (dry 2.62), 1.10 at +6 dB, 2.25 at +9.5. The relevant corpus: 255 of
+  262 as before, all 243 Ozone 11s wholly ours (243 daw.maximizer; no
+  placeholders left in them).
+- Tests: fx_test's maximizer (quiet: up by the gain, the latency late;
+  loud noise held under the ceiling; blocks of 1024 / 333 / 7 the same
+  bits, a hash); flp_test's Ozone 11 (the Maximizer ours, its Character
+  reported); dyn_test's maxim in c-µdsp. Seeds refreshed.
 
 ## Session 79 (2026-10-26) [ctui-wm 286]: Carve EQ, Ozone 11 Imager, Ozone 11's EQs and Dynamics
 

@@ -20,6 +20,7 @@
 #include "engine/eq8.h"
 #include "engine/graphiceq.h"
 #include "engine/imager.h"
+#include "engine/maximizer.h"
 #include "engine/mbdynamics.h"
 #include "engine/multiband.h"
 #include "engine/phaser.h"
@@ -1339,6 +1340,60 @@ static void test_vintagecomp(void) {
                   (unsigned long long)h[0]);
 }
 
+/* --- daw.maximizer (Ozone 11's Maximizer, IRC IV as a model) ---------- */
+
+#define MAXIM_RENDER_HASH 0x03ff2a919c44b83cull
+
+/* quiet: the input up by its gain, its latency late; loud noise 12 dB
+ * up: nothing past its ceiling, and close to it; moving, any block size
+ * the same bits */
+static void test_maximizer(void) {
+  const DAW_DEVICE_TYPE *t = &daw_maximizer_type;
+  const float quiet[] = {MX_GAIN, 6, MX_CEILING, 0, -1};
+  void *st = inst(t, quiet);
+  const uint32_t late = t->latency(st);
+  noise(g_x, LEN, 3);
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    g_x[i] *= 0.2f;
+  }
+  static float x[2 * LEN];
+  memcpy(x, g_x, sizeof(x));
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  double worst = 0.0;
+  for (uint32_t i = 0; i < 2 * (LEN - late); i++) {
+    const double e = fabs(g_x[i + 2 * late] - from_db(6) * x[i]);
+    worst = e > worst ? e : worst;
+  }
+  DAW_TEST_ASSERT(late > 0 && late < 64 && worst < 1e-5,
+                  "quiet: up 6 dB, %u frames late (%.2g off)", late, worst);
+  const float loud[] = {MX_GAIN, 12, MX_CEILING, -1, -1};
+  st = inst(t, loud);
+  noise(g_x, LEN, 5);
+  run(t, st, g_x, LEN, NULL, 0, 333);
+  drop(t, st);
+  float top = 0.0f;
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    top = fabsf(g_x[i]) > top ? fabsf(g_x[i]) : top;
+  }
+  DAW_TEST_ASSERT(top <= from_db(-1) * (1.0f + 1e-6f) && top > from_db(-1.3),
+                  "loud: held under its -1 dB ceiling (%.2f dB)", db(top));
+  const CHANGE ch[] = {{6000, MX_GAIN, 9}, {12000, MX_CEILING, -3}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    st = inst(t, NULL);
+    noise(g_x, LEN, 9);
+    run(t, st, g_x, LEN, ch, 2, blocks[k]);
+    drop(t, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == MAXIM_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 /* --- daw.phaser (v4d3) ------------------------------------------------- */
 
 #define PHASER_KHS_HASH 0x0535149b5bf4e305ull
@@ -2484,6 +2539,7 @@ int main(void) {
   test_imager();
   test_mbdynamics();
   test_vintagecomp();
+  test_maximizer();
   test_phaser();
   test_phaser_khs();
   test_ensemble();

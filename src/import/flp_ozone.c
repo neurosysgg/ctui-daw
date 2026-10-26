@@ -5,7 +5,8 @@
  * the module works in mid / side: its bands the mid's, its "Aux:" ones
  * the side's), the Dynamics our daw.mbdynamics and the Vintage
  * Compressor our daw.vintagecomp (mid / side racks the same way; their
- * laws measured: the devices' headers), the others kept a
+ * laws measured: the devices' headers), the Maximizer our daw.maximizer
+ * (a model fitted to its IRC IV), the others kept a
  * placeholder each (an "izotope" plugin, its module's JSON as its state
  * file; passing audio), reported.
  *
@@ -24,6 +25,7 @@
 
 #include "engine/device.h"
 #include "engine/eq8.h"
+#include "engine/maximizer.h"
 #include "engine/mbdynamics.h"
 #include "engine/vintagecomp.h"
 #include "fx/eq.h"
@@ -461,6 +463,36 @@ static int vc_module(DAW_CHAIN *ch, const CTUI_JSON *mod, int *approx) {
   return 1;
 }
 
+/* the Maximizer as a daw.maximizer ("Gain" its gain, "Margin" its
+ * ceiling): a model fitted at the corpus' one setup -- IRC IV ("Mode" 3)
+ * in the "Transient" style, Character 1.85, Transient Shaping 83 %, the
+ * stereo link 43 %, its soft clip, low-level boost, intersample
+ * prevention and auto gain off --, approximated (counted) away from it;
+ * 0 failed */
+static int mx_module(DAW_CHAIN *ch, const CTUI_JSON *mod, int *approx) {
+  DAW_DEVICE *d = daw_chain_add(ch, "daw.maximizer");
+  if (!d) {
+    return 0;
+  }
+#define V(key, dflt) ctui_json_num(daw_flp_iz_value(mod, key), dflt)
+#define ON(key) ctui_json_bool(daw_flp_iz_value(mod, key), 0)
+  *approx =
+      (int)V("Mode", 3) != 3 || (int)V("Spectral Shaping Style", 2) != 2 ||
+      fabs(V("Character", 1.85) - 1.85) > 0.05 ||
+      fabs(V("Transient Shaping", 83.2) - 83.2) > 1.0 ||
+      fabs(V("Stereo Link", 43.1) - 43.1) > 1.0 ||
+      fabs(V("Stereo Transient Link Amount", 43.1) - 43.1) > 1.0 ||
+      !ctui_json_bool(daw_flp_iz_value(mod, "Enable Transient Shaping"), 1) ||
+      !ctui_json_bool(daw_flp_iz_value(mod, "Enable Stereo Link"), 1) ||
+      ON("EnableSoftClipping") || ON("EnableLowLevelBoost") ||
+      ON("Prevent Intersample Clipping") || ON("Auto Gain Enable");
+  daw_device_set(d, "gain", (float)clampd(V("Gain", 0), 0, 20));
+  daw_device_set(d, "ceiling", (float)clampd(V("Margin", -0.1), -20, 0));
+#undef V
+#undef ON
+  return 1;
+}
+
 /* a module that changes nothing where it is: Clarity, Master Rebalance
  * and Stabilizer at amount 0, the Stereo Imager flat */
 static int neutral(const CTUI_JSON *mod, const char *name) {
@@ -527,7 +559,7 @@ DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
   DAW_DEVICE *rack = daw_chain_add(ch, DAW_EFFECT_RACK);
   DAW_CHAIN *c = rack ? daw_rack_add_chain(rack, "Ozone 11") : NULL;
   int ok = c != NULL, off = 0, approx = 0, held = 0, dyn_approx = 0,
-      vc_approx = 0;
+      vc_approx = 0, mx_approx = 0;
   char ours[160] = "", kept[160] = "", left[160] = "";
   for (int k = 0; ok && k < count; k++) {
     const CTUI_JSON *mod = daw_flp_iz_value(el, names[k]);
@@ -544,6 +576,9 @@ DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
       list = ours;
     } else if (!strcmp(names[k], "Vintage Compressor")) {
       ok = vc_module(c, mod, &vc_approx);
+      list = ours;
+    } else if (!strcmp(names[k], "Maximizer")) {
+      ok = mx_module(c, mod, &mx_approx);
       list = ours;
     } else {
       ok = placeholder(b, c, mod, names[k]);
@@ -573,6 +608,10 @@ DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
                    "channels: smooth, a soloed sidechain, stereo mode or the "
                    "module's auto gain)",
                    vc_approx);
+  }
+  if (mx_approx) {
+    daw_flp_report(b->doc, "Ozone 11: its Maximizer approximated (a mode, "
+                           "style or setting away from the one measured)");
   }
   if (off || approx || held) {
     daw_flp_report(b->doc,

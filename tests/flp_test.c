@@ -2275,7 +2275,12 @@ static void ozone_wrapper(BUF *w, int bypass) {
   KEY("Band 3 Bypass", "Bool", "true");
   KEY("Global Gain", "Float", "-1.5");
   ADD("\"Bypass\": {\"Type\": \"Bool\", \"Value\": false}}}, ");
+  /* the Maximizer: the corpus' setup but its Character (approximated) */
   ADD("\"Maximizer\": {\"Type\": \"Dictionary\", \"Value\": {");
+  KEY("Mode", "UInt", "3");
+  KEY("Gain", "Float", "2.9698");
+  KEY("Margin", "Float", "-0.1");
+  KEY("Character", "Float", "1.2");
   ADD("\"Bypass\": {\"Type\": \"Bool\", \"Value\": %s}}}, ",
       bypass ? "true" : "false");
   /* the Vintage Compressor mid / side: the template's mid; a side in
@@ -2379,7 +2384,8 @@ static float eq_band(const DAW_DEVICE *eq, int b, const char *what) {
  * shelf twice its gain at its Q law, the side's cuts -- Butterworth,
  * their order by Q -- and first-order shelf at its centre), the Dynamics
  * a mid / side rack around our multiband (its knobs by Ozone's laws),
- * the Maximizer a placeholder, the Vintage Compressor a mid / side rack
+ * the Maximizer ours (its gain and ceiling; away from the setup measured,
+ * reported), the Vintage Compressor a mid / side rack
  * of ours (its release held at Ozone's 150 ms), the Post EQ an EQ Eight
  * (stereo; its brickwall band left out), Clarity at 0 left out; a
  * bypassed module left out too */
@@ -2465,11 +2471,14 @@ static void test_ozone(void) {
           "its knobs: the splits, band 1's (knee 20 as 10, x 1.48; the lim "
           "ratio at 30), the fourth bypassed, RMS, the output");
     }
-    DAW_TEST_ASSERT(!strcmp(ca->devices[2]->type->id, "daw.missing") &&
+    const DAW_DEVICE *mx = ca->devices[2];
+    DAW_TEST_ASSERT(!strcmp(mx->type->id, "daw.maximizer") &&
+                        near(pv(mx, "gain"), 2.9698) &&
+                        near(pv(mx, "ceiling"), -0.1) &&
                         !strcmp(ca->devices[3]->type->id, "daw.eq8") &&
                         eq_band(ca->devices[3], 2, "on") == 0,
-                    "the Maximizer a placeholder, the Post EQ ours (its "
-                    "brickwall left out)");
+                    "the Maximizer ours (its gain, its margin the ceiling), "
+                    "the Post EQ ours (its brickwall left out)");
     const DAW_DEVICE *vr = ca->devices[4];
     const DAW_DEVICE *vm = vr->n_chains == 2 && vr->chains[0]->n_devices == 1 &&
                                    vr->chains[1]->n_devices == 1
@@ -2503,12 +2512,14 @@ static void test_ozone(void) {
   }
   DAW_TEST_ASSERT(
       report &&
-          strstr(report, "Ozone 11: our rack (ours: Equalizer, Dynamics, Post "
-                         "Equalizer, Vintage Compressor; kept placeholders: "
-                         "Maximizer; left out (off or neutral): Clarity)") &&
+          strstr(report, "Ozone 11: our rack (ours: Equalizer, Dynamics, "
+                         "Maximizer, Post Equalizer, Vintage Compressor; left "
+                         "out (off or neutral): Clarity)") &&
+          strstr(report, "its Maximizer approximated") &&
           strstr(report, "its Vintage Compressor approximated (1 of its") &&
           strstr(report, "1 of a shape not ours left out"),
-      "reported: ours, the placeholder, what's left out, smooth, the band");
+      "reported: ours, what's left out, the Maximizer's Character, smooth, "
+      "the band");
   daw_project_free(p);
   free(report);
   free(f);

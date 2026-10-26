@@ -170,9 +170,10 @@ bands at linear phase, stereoize, recover; 0.16 dB off; all 226 ours);
 Ozone 11 a rack of ours, its EQs EQ Eights (0.042 dB off), its
 Dynamics daw.mbdynamics (mid / side; the chain 0.13 dB off). Session
 80: its Vintage Compressor daw.vintagecomp (a feedback design, a leaky
-peak detector; mid / side; 0.10 dB at +6 dB). Next: ctui-wm's
-notes/vst-replace.md "Next" item 3 -- Ozone 11's Maximizer (IRC IV,
-spectral: a limiter of our own design).
+peak detector; mid / side; 0.10 dB at +6 dB) and its Maximizer
+daw.maximizer (IRC IV as a fitted model: a per-channel lookahead limiter
+weighted by band, a soft clip; 0.93 dB off on songs) -- all 243 Ozone
+11s wholly ours. Next: ctui-wm's notes/vst-replace.md "Next".
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

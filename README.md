@@ -279,8 +279,9 @@ or offline, and a command line:
   neutral left out, its Dynamics our Multiband Dynamics LP (a mid / side
   rack of two the same way; the knee and Lim ratio by its laws), its
   Vintage Compressor ours (a mid / side rack of two Vintage
-  Compressors), the rest (Maximizer, Clarity, ...) an "izotope"
-  placeholder each, passing audio.
+  Compressors), its Maximizer ours (a model of IRC IV), the rest
+  (Clarity, Stabilizer, ...) an "izotope" placeholder each, passing
+  audio.
   The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
@@ -394,7 +395,10 @@ or offline, and a command line:
   design -- the detector reads the output through a high pass, a bell
   and a shelf -- with an analog peak detector that leaks, so a steady
   level reads short of itself; sharp / balanced / smooth; an auto gain
-  from the input's and the output's levels),
+  from the input's and the output's levels), Maximizer (`maximizer.c`,
+  Ozone 11's in IRC IV as a model fitted to it: a lookahead limiter a
+  channel each, partly linked, the lows turned down about twice as far
+  as the highs, a soft clip at the ceiling; gain and ceiling),
   Delay (synced or ms, linked or not, ping-pong, a band in the
   feedback; times glide like tape; the wet ducked under the input and
   panned, Kilohearts'), Chorus (chorus, ensemble, vibrato),
@@ -988,6 +992,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   imager.c      daw.imager, Ozone 11 Imager's multiband imager
   mbdynamics.c  daw.mbdynamics, Ozone 11 Dynamics' linear-phase bands
   vintagecomp.c daw.vintagecomp, Ozone 11's Vintage Compressor
+  maximizer.c   daw.maximizer, Ozone 11's Maximizer (IRC IV, a model)
   dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.disperser
   reverb.c      daw.reverb, the FDN (Kilohearts' Reverb's knobs too)

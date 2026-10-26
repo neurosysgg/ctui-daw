@@ -168,9 +168,11 @@ daw.graphiceq (31 matched bells, their gains solved; the template
 0.003 dB off; all 456 ours) and Ozone 11 Imager daw.imager (up to four
 bands at linear phase, stereoize, recover; 0.16 dB off; all 226 ours);
 Ozone 11 a rack of ours, its EQs EQ Eights (0.042 dB off), its
-Dynamics daw.mbdynamics (mid / side; the chain 0.13 dB off). Next:
-ctui-wm's notes/vst-replace.md "Next" item 3 -- Ozone 11's Maximizer
-(IRC III) and Vintage Compressor measured.
+Dynamics daw.mbdynamics (mid / side; the chain 0.13 dB off). Session
+80: its Vintage Compressor daw.vintagecomp (a feedback design, a leaky
+peak detector; mid / side; 0.10 dB at +6 dB). Next: ctui-wm's
+notes/vst-replace.md "Next" item 3 -- Ozone 11's Maximizer (IRC IV,
+spectral: a limiter of our own design).
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

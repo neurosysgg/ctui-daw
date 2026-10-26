@@ -27,6 +27,7 @@
 #include "engine/multiband.h"
 #include "engine/synth.h"
 #include "engine/utility.h"
+#include "engine/vintagecomp.h"
 #include "engine/vocoder.h"
 #include "fx/eq.h"
 #include "fx/shape.h"
@@ -2202,11 +2203,11 @@ static void test_imager11(void) {
 /* Ozone 11's wrapper: the VST3 wrapping the VST2 "ZOAZ", its component's
  * record 3 the chunk -- the template's chain (Equalizer, Dynamics,
  * Maximizer, Post Equalizer, Vintage Compressor) and a Clarity at 0;
- * the EQs mid / side: the mid a bell and the high shelf (shape 2), the
- * side a high pass at Q 1.185 (6: the second order), a low pass at Q 5
- * (5: the fourth) and a first-order shelf (12); the Post EQ's mid
- * a brickwall (7, not ours); the Dynamics mid / side, its side bypassed;
- * with bypass the Maximizer bypassed */
+ * the EQs, the Dynamics and the Vintage Compressor mid / side: the mid a bell
+ * and the high shelf (shape 2), the side a high pass at Q 1.185 (6: the second
+ * order), a low pass at Q 5 (5: the fourth) and a first-order shelf (12); the
+ * Post EQ's mid a brickwall (7, not ours); the Dynamics mid / side, its side
+ * bypassed; with bypass the Maximizer bypassed */
 static void ozone_wrapper(BUF *w, int bypass) {
   static const char *const CHAIN[] = {"Equalizer",          "Dynamics",
                                       "Maximizer",          "Post Equalizer",
@@ -2277,7 +2278,29 @@ static void ozone_wrapper(BUF *w, int bypass) {
   ADD("\"Maximizer\": {\"Type\": \"Dictionary\", \"Value\": {");
   ADD("\"Bypass\": {\"Type\": \"Bool\", \"Value\": %s}}}, ",
       bypass ? "true" : "false");
-  ADD("\"Vintage Compressor\": {\"Type\": \"Dictionary\", \"Value\": {}}, ");
+  /* the Vintage Compressor mid / side: the template's mid; a side in
+   * smooth (approximated) at a release past Ozone's 150 ms */
+  ADD("\"Vintage Compressor\": {\"Type\": \"Dictionary\", \"Value\": {");
+  KEY("Processing Mode", "UInt", "1");
+  KEY("Threshold", "Float", "-6.4776");
+  KEY("Ratio", "Float", "1.9651");
+  KEY("Attack", "Float", "24.237");
+  KEY("Master Release", "Float", "80.097");
+  KEY("Knee Mode", "UInt", "0");
+  KEY("Sidechain Highpass Frequency", "Float", "61.816");
+  KEY("Sidechain Bell Frequency", "Float", "3210.4");
+  KEY("Sidechain Bell Gain", "Float", "4.8101");
+  KEY("Sidechain Bell Q", "Float", "0.3");
+  KEY("Sidechain High Shelf Frequency", "Float", "5948.4");
+  KEY("Sidechain High Shelf Gain", "Float", "1.7722");
+  KEY("Auto Gain Compensation", "Bool", "true");
+  KEY("Aux: Threshold", "Float", "-12");
+  KEY("Aux: Ratio", "Float", "1.5");
+  KEY("Aux: Master Release", "Float", "400");
+  KEY("Aux: Knee Mode", "UInt", "2");
+  KEY("Aux: Auto Gain Compensation", "Bool", "false");
+  KEY("Aux: Makeup Gain", "Float", "2");
+  ADD("\"Bypass\": {\"Type\": \"Bool\", \"Value\": false}}}, ");
   ADD("\"Clarity\": {\"Type\": \"Dictionary\", \"Value\": {");
   ADD("\"Amount\": {\"Type\": \"Float\", \"Value\": 0}}}}}}}}");
 #undef KEY
@@ -2356,7 +2379,8 @@ static float eq_band(const DAW_DEVICE *eq, int b, const char *what) {
  * shelf twice its gain at its Q law, the side's cuts -- Butterworth,
  * their order by Q -- and first-order shelf at its centre), the Dynamics
  * a mid / side rack around our multiband (its knobs by Ozone's laws),
- * Maximizer and Vintage Compressor placeholders, the Post EQ an EQ Eight
+ * the Maximizer a placeholder, the Vintage Compressor a mid / side rack
+ * of ours (its release held at Ozone's 150 ms), the Post EQ an EQ Eight
  * (stereo; its brickwall band left out), Clarity at 0 left out; a
  * bypassed module left out too */
 static void test_ozone(void) {
@@ -2443,18 +2467,48 @@ static void test_ozone(void) {
     }
     DAW_TEST_ASSERT(!strcmp(ca->devices[2]->type->id, "daw.missing") &&
                         !strcmp(ca->devices[3]->type->id, "daw.eq8") &&
-                        !strcmp(ca->devices[4]->type->id, "daw.missing") &&
                         eq_band(ca->devices[3], 2, "on") == 0,
-                    "Maximizer, Vintage Compressor placeholders, the Post "
-                    "EQ ours (its brickwall left out)");
+                    "the Maximizer a placeholder, the Post EQ ours (its "
+                    "brickwall left out)");
+    const DAW_DEVICE *vr = ca->devices[4];
+    const DAW_DEVICE *vm = vr->n_chains == 2 && vr->chains[0]->n_devices == 1 &&
+                                   vr->chains[1]->n_devices == 1
+                               ? vr->chains[0]->devices[0]
+                               : NULL,
+                     *vs = vm ? vr->chains[1]->devices[0] : NULL;
+    DAW_TEST_ASSERT(vr->split == DAW_RACK_MID_SIDE && vm && vs &&
+                        !strcmp(vm->type->id, "daw.vintagecomp") &&
+                        !strcmp(vs->type->id, "daw.vintagecomp"),
+                    "the Vintage Compressor: a mid / side rack of two of ours");
+    if (vm && vs) {
+      DAW_TEST_ASSERT(
+          near(pv(vm, "threshold"), -6.4776) && near(pv(vm, "ratio"), 1.9651) &&
+              near(pv(vm, "attack"), 24.237) &&
+              near(pv(vm, "release"), 80.097) && pv(vm, "mode") == VC_SHARP &&
+              near(pv(vm, "sc high pass"), 61.816) &&
+              near(pv(vm, "sc bell freq"), 3210.4) &&
+              near(pv(vm, "sc bell gain"), 4.8101) &&
+              near(pv(vm, "sc bell q"), 0.3) &&
+              near(pv(vm, "sc shelf freq"), 5948.4) &&
+              near(pv(vm, "sc shelf gain"), 1.7722) &&
+              pv(vm, "auto gain") == 1 && pv(vm, "output") == 0,
+          "its mid: the template's knobs");
+      DAW_TEST_ASSERT(near(pv(vs, "threshold"), -12) &&
+                          near(pv(vs, "release"), 150) &&
+                          pv(vs, "mode") == VC_SMOOTH &&
+                          pv(vs, "auto gain") == 0 && near(pv(vs, "output"), 2),
+                      "its side: the release held at 150 ms, smooth, the "
+                      "makeup the output");
+    }
   }
   DAW_TEST_ASSERT(
       report &&
           strstr(report, "Ozone 11: our rack (ours: Equalizer, Dynamics, Post "
-                         "Equalizer; kept placeholders: Maximizer, Vintage "
-                         "Compressor; left out (off or neutral): Clarity)") &&
+                         "Equalizer, Vintage Compressor; kept placeholders: "
+                         "Maximizer; left out (off or neutral): Clarity)") &&
+          strstr(report, "its Vintage Compressor approximated (1 of its") &&
           strstr(report, "1 of a shape not ours left out"),
-      "reported: ours, the placeholders, what's left out, the band");
+      "reported: ours, the placeholder, what's left out, smooth, the band");
   daw_project_free(p);
   free(report);
   free(f);

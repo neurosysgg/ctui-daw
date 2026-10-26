@@ -3,8 +3,9 @@
  * its modules in its chain's order -- the Equalizer and the Post
  * Equalizer as EQ Eights (a mid / side rack around a pair of them when
  * the module works in mid / side: its bands the mid's, its "Aux:" ones
- * the side's), the Dynamics our daw.mbdynamics (a mid / side rack the
- * same way; its laws measured: the device's header), the others kept a
+ * the side's), the Dynamics our daw.mbdynamics and the Vintage
+ * Compressor our daw.vintagecomp (mid / side racks the same way; their
+ * laws measured: the devices' headers), the others kept a
  * placeholder each (an "izotope" plugin, its module's JSON as its state
  * file; passing audio), reported.
  *
@@ -24,6 +25,7 @@
 #include "engine/device.h"
 #include "engine/eq8.h"
 #include "engine/mbdynamics.h"
+#include "engine/vintagecomp.h"
 #include "fx/eq.h"
 #include "json/json.h"
 
@@ -395,6 +397,70 @@ static int dyn_module(DAW_CHAIN *ch, const CTUI_JSON *mod, int *approx) {
   return 1;
 }
 
+/* one channel's Vintage Compressor as a daw.vintagecomp (its knobs'
+ * ranges Ozone's; "Makeup Gain" the output). Smooth (fitted on one
+ * setting), its sidechain soloed and its stereo mode (the channels'
+ * link not measured) approximated. 0 failed */
+static int vc_channel(DAW_CHAIN *ch, const CTUI_JSON *mod, const char *pre,
+                      int *approx) {
+  DAW_DEVICE *d = daw_chain_add(ch, "daw.vintagecomp");
+  if (!d) {
+    return 0;
+  }
+  const int mode = (int)clampd(dyn_num(mod, pre, "Knee Mode", 1), 0, 2);
+  *approx += mode == VC_SMOOTH ||
+             ctui_json_bool(daw_flp_iz_value(mod, "Solo Sidechain"), 0) ||
+             (int)dyn_num(mod, "", "Processing Mode", 0) != 1;
+#define SET(our, key, dflt, lo, hi)                                            \
+  daw_device_set(d, our, (float)clampd(dyn_num(mod, pre, key, dflt), lo, hi))
+  SET("threshold", "Threshold", -12, -60, 0);
+  SET("ratio", "Ratio", 2, 1, 20);
+  SET("attack", "Attack", 20, 0.1, 100);
+  SET("release", "Master Release", 80, 30, 150);
+  daw_device_set(d, "mode", (float)mode);
+  SET("sc high pass", "Sidechain Highpass Frequency", 20, 20, 400);
+  SET("sc bell freq", "Sidechain Bell Frequency", 2000, 800, 9000);
+  SET("sc bell gain", "Sidechain Bell Gain", 0, -8, 8);
+  SET("sc bell q", "Sidechain Bell Q", 0.3, 0.1, 4);
+  SET("sc shelf freq", "Sidechain High Shelf Frequency", 6000, 4000, 12000);
+  SET("sc shelf gain", "Sidechain High Shelf Gain", 0, -8, 8);
+  SET("output", "Makeup Gain", 0, -24, 24);
+#undef SET
+  char key[64];
+  snprintf(key, sizeof key, "%sAuto Gain Compensation", pre);
+  daw_device_set(d, "auto gain",
+                 ctui_json_bool(daw_flp_iz_value(mod, key), 1) ? 1.0f : 0.0f);
+  return 1;
+}
+
+/* the Vintage Compressor, as the Dynamics: a mid / side rack around a
+ * pair when it works in mid / side; 0 failed */
+static int vc_module(DAW_CHAIN *ch, const CTUI_JSON *mod, int *approx) {
+  *approx += ctui_json_bool(daw_flp_iz_value(mod, "Auto Gain Enable"), 0);
+  if (ctui_json_int(daw_flp_iz_value(mod, "Processing Mode"), 0) != 1) {
+    return vc_channel(ch, mod, "", approx);
+  }
+  DAW_DEVICE *rack = daw_chain_add(ch, DAW_EFFECT_RACK);
+  if (!rack) {
+    return 0;
+  }
+  rack->split = DAW_RACK_MID_SIDE;
+  DAW_CHAIN *c[2];
+  c[0] = daw_rack_add_chain(rack, "Vintage Compressor Mid");
+  c[1] = c[0] ? daw_rack_add_chain(rack, "Vintage Compressor Side") : NULL;
+  if (!c[1]) {
+    return 0;
+  }
+  static const char *const BYPASS[] = {"Bypass Main", "Bypass Aux"};
+  for (int k = 0; k < 2; k++) {
+    if (!ctui_json_bool(daw_flp_iz_value(mod, BYPASS[k]), 0) &&
+        !vc_channel(c[k], mod, k ? "Aux: " : "", approx)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 /* a module that changes nothing where it is: Clarity, Master Rebalance
  * and Stabilizer at amount 0, the Stereo Imager flat */
 static int neutral(const CTUI_JSON *mod, const char *name) {
@@ -460,7 +526,8 @@ DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
   }
   DAW_DEVICE *rack = daw_chain_add(ch, DAW_EFFECT_RACK);
   DAW_CHAIN *c = rack ? daw_rack_add_chain(rack, "Ozone 11") : NULL;
-  int ok = c != NULL, off = 0, approx = 0, held = 0, dyn_approx = 0;
+  int ok = c != NULL, off = 0, approx = 0, held = 0, dyn_approx = 0,
+      vc_approx = 0;
   char ours[160] = "", kept[160] = "", left[160] = "";
   for (int k = 0; ok && k < count; k++) {
     const CTUI_JSON *mod = daw_flp_iz_value(el, names[k]);
@@ -474,6 +541,9 @@ DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
       list = ours;
     } else if (!strcmp(names[k], "Dynamics")) {
       ok = dyn_module(c, mod, &dyn_approx);
+      list = ours;
+    } else if (!strcmp(names[k], "Vintage Compressor")) {
+      ok = vc_module(c, mod, &vc_approx);
       list = ours;
     } else {
       ok = placeholder(b, c, mod, names[k]);
@@ -496,6 +566,13 @@ DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
                    "Ozone 11: its Dynamics approximated (%d of its channels: "
                    "bands, mode 0, a sidechain filter or the auto gain)",
                    dyn_approx);
+  }
+  if (vc_approx) {
+    daw_flp_report(b->doc,
+                   "Ozone 11: its Vintage Compressor approximated (%d of its "
+                   "channels: smooth, a soloed sidechain, stereo mode or the "
+                   "module's auto gain)",
+                   vc_approx);
   }
   if (off || approx || held) {
     daw_flp_report(b->doc,

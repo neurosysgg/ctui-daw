@@ -277,9 +277,10 @@ or offline, and a command line:
   of two when the module works in mid / side; its bells, shelves and
   cuts by the laws measured: c-µdsp's matched shapes), a module off or
   neutral left out, its Dynamics our Multiband Dynamics LP (a mid / side
-  rack of two the same way; the knee and Lim ratio by its laws), the
-  rest (Maximizer, Vintage Compressor, ...) an "izotope" placeholder
-  each, passing audio.
+  rack of two the same way; the knee and Lim ratio by its laws), its
+  Vintage Compressor ours (a mid / side rack of two Vintage
+  Compressors), the rest (Maximizer, Clarity, ...) an "izotope"
+  placeholder each, passing audio.
   The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
@@ -389,6 +390,11 @@ or offline, and a command line:
   late; each a compressor -- a quadratic knee, the peak over ~5 ms held
   or the RMS, the reduction smoothed in dB -- with a second knee, Ozone's
   "Lim" stage, smoothed apart; a gain and a mix a band; mix, output),
+  Vintage Compressor (`vintagecomp.c`, Ozone 11's, measured: a feedback
+  design -- the detector reads the output through a high pass, a bell
+  and a shelf -- with an analog peak detector that leaks, so a steady
+  level reads short of itself; sharp / balanced / smooth; an auto gain
+  from the input's and the output's levels),
   Delay (synced or ms, linked or not, ping-pong, a band in the
   feedback; times glide like tape; the wet ducked under the input and
   panned, Kilohearts'), Chorus (chorus, ensemble, vibrato),
@@ -981,6 +987,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   graphiceq.c   daw.graphiceq, Kilohearts' Carve EQ's graphic EQ
   imager.c      daw.imager, Ozone 11 Imager's multiband imager
   mbdynamics.c  daw.mbdynamics, Ozone 11 Dynamics' linear-phase bands
+  vintagecomp.c daw.vintagecomp, Ozone 11's Vintage Compressor
   dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.disperser
   reverb.c      daw.reverb, the FDN (Kilohearts' Reverb's knobs too)

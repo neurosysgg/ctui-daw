@@ -29,6 +29,7 @@
 #include "engine/transient.h"
 #include "engine/updown.h"
 #include "engine/utility.h"
+#include "engine/vintagecomp.h"
 #include "rt_guard.h"
 
 #define RATE 48000
@@ -1256,6 +1257,88 @@ static void test_mbdynamics(void) {
                   (unsigned long long)h[0]);
 }
 
+/* --- daw.vintagecomp (Ozone 11's Vintage Compressor) ------------------ */
+
+#define VCOMP_RENDER_HASH 0xaa07f956aa363afdull
+
+/* a square (1 kHz) of amp dB through n halves of a second, the last's
+ * second half's level against the input's (dB) */
+static double vc_level(const float *set, double amp, int n) {
+  const DAW_DEVICE_TYPE *t = &daw_vintagecomp_type;
+  void *st = inst(t, set);
+  for (int k = 0; k < n; k++) {
+    square(g_x, LEN, from_db(amp));
+    run(t, st, g_x, LEN, NULL, 0, 512);
+  }
+  drop(t, st);
+  return db(level(g_x, LEN / 2, LEN) / (sqrt(2.0) * from_db(amp)));
+}
+
+/* under its threshold: untouched; sharp, 4:1, 12 dB over: 9 dB down (the
+ * feedback's static curve, the shortest attack's shortfall nothing; the
+ * key's 20 Hz high pass lifts the square's edges ~0.2 dB more); the
+ * auto gain bringing it back up; smooth far gentler; a bell on the key
+ * at the square's fundamental: more; moving, any block size the same
+ * bits */
+static void test_vintagecomp(void) {
+  const double quiet = vc_level(NULL, -30, 1);
+  DAW_TEST_ASSERT(fabs(quiet) < 1e-4, "under its threshold: untouched (%.5f)",
+                  quiet);
+  const float sharp[] = {VC_THRESHOLD, -20,        VC_RATIO, 4,       VC_ATTACK,
+                         0.1f,         VC_RELEASE, 150,      VC_MODE, VC_SHARP,
+                         VC_AUTO_GAIN, 0,          -1};
+  const float autog[] = {VC_THRESHOLD, -20, VC_RATIO, 4,        VC_ATTACK, 0.1f,
+                         VC_RELEASE,   150, VC_MODE,  VC_SHARP, -1};
+  const float smooth[] = {
+      VC_THRESHOLD, -20,        VC_RATIO, 4,       VC_ATTACK,
+      0.1f,         VC_RELEASE, 150,      VC_MODE, VC_SMOOTH,
+      VC_AUTO_GAIN, 0,          -1};
+  const float bell[] = {VC_THRESHOLD,
+                        -20,
+                        VC_RATIO,
+                        4,
+                        VC_ATTACK,
+                        0.1f,
+                        VC_RELEASE,
+                        150,
+                        VC_MODE,
+                        VC_SHARP,
+                        VC_AUTO_GAIN,
+                        0,
+                        VC_SC_BELL_FREQ,
+                        1000,
+                        VC_SC_BELL_GAIN,
+                        8,
+                        VC_SC_BELL_Q,
+                        2,
+                        -1};
+  const double s = vc_level(sharp, -8, 2), a = vc_level(autog, -8, 6),
+               m = vc_level(smooth, -8, 2), b = vc_level(bell, -8, 2);
+  DAW_TEST_ASSERT(fabs(s + 9.2) < 0.1 && fabs(a) < 0.05 && m > s + 3.0 &&
+                      b < s - 2.0,
+                  "12 dB over at 4:1: sharp %.2f dB, auto gain %.3f, smooth "
+                  "%.2f, a +8 dB bell on the key %.2f",
+                  s, a, m, b);
+  const DAW_DEVICE_TYPE *t = &daw_vintagecomp_type;
+  const CHANGE ch[] = {
+      {3000, VC_THRESHOLD, -30},    {6000, VC_RATIO, 8},
+      {9000, VC_MODE, VC_BALANCED}, {12000, VC_SC_SHELF_GAIN, 6},
+      {15000, VC_AUTO_GAIN, 0},     {18000, VC_OUTPUT, -6}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    void *st = inst(t, NULL);
+    noise(g_x, LEN, 9);
+    run(t, st, g_x, LEN, ch, 6, blocks[k]);
+    drop(t, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == VCOMP_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 /* --- daw.phaser (v4d3) ------------------------------------------------- */
 
 #define PHASER_KHS_HASH 0x0535149b5bf4e305ull
@@ -2400,6 +2483,7 @@ int main(void) {
   test_graphiceq();
   test_imager();
   test_mbdynamics();
+  test_vintagecomp();
   test_phaser();
   test_phaser_khs();
   test_ensemble();

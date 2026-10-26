@@ -37,6 +37,7 @@
 #include "transient.h"
 #include "updown.h"
 #include "utility.h"
+#include "vintagecomp.h"
 #include "vocoder.h"
 
 /* The built-in devices: c-µdsp's blocks behind the device ABI. The
@@ -748,6 +749,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_utility_type,
     &daw_imager_type,
     &daw_mbdynamics_type,
+    &daw_vintagecomp_type,
     &daw_arp_type,
     &daw_chord_type,
     &daw_note_length_type,

@@ -4,6 +4,43 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 80 (2026-10-26) [ctui-wm 287]: Ozone 11's Vintage Compressor
+
+ctui-wm's `notes/vst-replace.md` "Ozone 11's Maximizer, first look" and
+"Ozone 11's Vintage Compressor, measured and built". The user's call:
+the Vintage Compressor first, the Maximizer (IRC IV: spectral) after.
+
+- **`daw.vintagecomp`** ("Vintage Compressor", src/engine/
+  vintagecomp.c; one a channel in a mid / side rack, as
+  daw.mbdynamics): Ozone's knobs and ranges -- threshold, ratio, attack,
+  release (30-150 ms), mode (sharp / balanced / smooth), the key's high
+  pass (20-400 Hz), bell (800-9000 Hz, +-8 dB, Q) and high shelf (4-12
+  kHz, +-8 dB), auto gain, output -- over c-µdsp's new UDSP_VCOMP: a
+  feedback compressor (the detector reads the output through the key's
+  filters) with an analog peak detector, charged at 0.45 x attack while
+  the output is above it, leaking at 10 + 0.53 x release always; its
+  slope ratio - 1; balanced a 2.5 dB knee, smooth fitted on one setting
+  (the threshold 7.3 dB up, 0.71 of the slope, an 8 dB knee); the bell
+  at half its gain and 0.84 x its Q, the shelf at twice its gain, Q
+  0.5; auto gain the input's and the output's mean |x| over 500 ms, their
+  ratio the makeup. Idle: the detector and meters decay as on silence.
+- The import (flp_ozone.c): the Vintage Compressor a mid / side rack of
+  two (the "Aux:" keys the side's, a bypassed channel an empty chain),
+  "Makeup Gain" the output; smooth, a soloed sidechain, the stereo mode
+  (its link not measured) or the module's auto gain approximated,
+  reported. Against the plugin: the module alone on the drum / chord
+  material 0.10 dB at +6 dB (the dry 0.65), 0.22 at +9.5; the template's
+  chain with it (the Maximizer bypassed in both) 0.13 dB (unchanged: at
+  the material's level it doesn't act), 0.26 at +6. The relevant corpus:
+  255 of 262 as before, all 243 Ozone 11s with it ours (486
+  daw.vintagecomp), only the Maximizer a placeholder.
+- Tests: fx_test's vintagecomp (under its threshold untouched; 12 dB
+  over at 4:1 -9.2 dB, the auto gain back to 0, smooth gentler, a bell
+  on the key more; blocks of 1024 / 333 / 7 the same bits, a hash);
+  flp_test's Ozone 11 (the Vintage Compressor's rack and knobs, the
+  release held at 150, smooth reported); dyn_test's vcomp in c-µdsp.
+  Seeds refreshed.
+
 ## Session 79 (2026-10-26) [ctui-wm 286]: Carve EQ, Ozone 11 Imager, Ozone 11's EQs and Dynamics
 
 ctui-wm's `notes/vst-replace.md` "Carve EQ, measured and built", "Ozone

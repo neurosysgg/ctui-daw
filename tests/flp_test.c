@@ -2065,6 +2065,139 @@ static void test_imager(void) {
   free(f);
 }
 
+/* Ozone 11 Imager's wrapper: the VST3 wrapping the VST2 "ZIAZ", its
+ * component's record 3 the chunk, the Stereo Imager in four bands (band
+ * 2 off with drop), its stereoizer, Recover Sides; band 3 soloed with
+ * solo */
+static void imager11_wrapper(BUF *w, int drop, int solo) {
+  char json[2048];
+  const int jn = snprintf(
+      json, sizeof json,
+      "{\"DSP State\": {\"Type\": \"Dictionary\", \"Value\": {\"DSP "
+      "Elements\": {\"Type\": \"Dictionary\", \"Value\": {\"Stereo Imager\": "
+      "{\"Type\": \"Dictionary\", \"Value\": {\"Band 0 Active\": {\"Type\": "
+      "\"Bool\", \"Value\": true}, \"Band 1 Active\": {\"Type\": \"Bool\", "
+      "\"Value\": true}, \"Band 2 Active\": {\"Type\": \"Bool\", \"Value\": "
+      "%s}, \"Band 3 Active\": {\"Type\": \"Bool\", \"Value\": true}, \"Band "
+      "3 Solo\": {\"Type\": \"Bool\", \"Value\": %s}, \"Band 1 Width "
+      "Percent\": {\"Type\": \"Float\", \"Value\": -71.0}, \"Band 2 Width "
+      "Percent\": {\"Type\": \"Float\", \"Value\": -30.8}, \"Band 3 Width "
+      "Percent\": {\"Type\": \"Float\", \"Value\": 24.9}, \"Band 4 Width "
+      "Percent\": {\"Type\": \"Float\", \"Value\": 53.3}, \"Crossover Cutoff "
+      "1\": {\"Type\": \"Float\", \"Value\": 216.8}, \"Crossover Cutoff 2\": "
+      "{\"Type\": \"Float\", \"Value\": 740.8}, \"Crossover Cutoff 3\": "
+      "{\"Type\": \"Float\", \"Value\": 3943.9}, \"Num Bands\": {\"Type\": "
+      "\"UInt\", \"Value\": 4}, \"Enable Stereoizer\": {\"Type\": \"Bool\", "
+      "\"Value\": true}, \"Stereoizer Mode\": {\"Type\": \"UInt\", \"Value\": "
+      "0}, \"Stereoizer Delay\": {\"Type\": \"Float\", \"Value\": 6}, "
+      "\"Recover Sides Enabled\": {\"Type\": \"Bool\", \"Value\": true}, "
+      "\"Recover Sides Gain Offset (dB)\": {\"Type\": \"Float\", \"Value\": "
+      "-27.9}}}}}}}}",
+      drop ? "false" : "true", solo ? "true" : "false");
+  size_t zn = 0;
+  unsigned char *z =
+      ctui_deflate_compress((const unsigned char *)json, (size_t)jn, &zn);
+  BUF c = {0};
+  put(&c, "\xde\x8a\x68\x00", 4);
+  put_u(&c, 4, 4);
+  put_u(&c, zn + 4, 4);
+  put_u(&c, (uint64_t)jn, 4);
+  put(&c, z, zn);
+  free(z);
+  BUF st = {0};
+  static const unsigned char one[12] = {1};
+  rec(&st, 1, one, sizeof one);
+  rec(&st, 3, c.b, c.n);
+  free(c.b);
+  put_u(w, 10, 4);
+  static const char cid[] = "ZTSVIAOZzone Pro"; /* 16, no NUL */
+  rec(w, 52, cid, 16);
+  rec(w, 54, "Ozone 11 Imager", 15);
+  rec(w, 56, "iZotope", 7);
+  rec(w, 53, st.b, st.n);
+  free(st.b);
+}
+
+/* a pad into insert FX (flattened onto it), three Ozone 11 Imagers in its
+ * slots: the corpus' template, band 2 off, band 3 soloed */
+static unsigned char *imager11_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "25.2.4.4960";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  ev(&e, 64, 0);
+  ev(&e, 21, 0);
+  ev_wide(&e, 203, "Pad");
+  ev_wide(&e, 196, "C:\\pad.wav");
+  ev(&e, 104, 1);
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 0, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  for (int k = 0; k < 3; k++) {
+    BUF w = {0};
+    imager11_wrapper(&w, k == 1, k == 2);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_data(&e, 213, w.b, w.n);
+    ev(&e, 98, (uint32_t)k);
+    free(w.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+/* Ozone 11 Imager made ours: our Imager -- its active bands' widths in
+ * order, split at the first cutoffs, the stereoizer, recover and its
+ * gain; a band soloed kept a placeholder, reported */
+static void test_imager11(void) {
+  size_t n = 0;
+  unsigned char *f = imager11_song(&n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p =
+      f ? daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err) : NULL;
+  const DAW_TRACK *fx = p ? track_named(p, "Pad") : NULL; /* FX flattened */
+  DAW_DEVICE *a = fx && fx->chain.n_devices == 4 ? fx->chain.devices[1] : NULL,
+             *b = a ? fx->chain.devices[2] : NULL,
+             *c = a ? fx->chain.devices[3] : NULL;
+  DAW_TEST_ASSERT(a && !strcmp(a->type->id, "daw.imager") &&
+                      !strcmp(b->type->id, "daw.imager") &&
+                      strcmp(c->type->id, "daw.imager") != 0,
+                  "two Imagers, the soloed one kept a placeholder");
+  if (a) {
+    DAW_TEST_ASSERT(
+        pv(a, "bands") == 4 && near(pv(a, "width 1"), -71) &&
+            near(pv(a, "width 4"), 53.3) && near(pv(a, "split 3"), 3943.9) &&
+            pv(a, "stereoize") == UT_STZ_DELAY && near(pv(a, "stz time"), 6) &&
+            pv(a, "recover") == 1 && near(pv(a, "recover gain"), -27.9),
+        "the template: four bands, their widths and splits, stereoize I at "
+        "6 ms, recover at -27.9 dB");
+    DAW_TEST_ASSERT(pv(b, "bands") == 3 && near(pv(b, "width 2"), -30.8) &&
+                        near(pv(b, "width 3"), 53.3) &&
+                        near(pv(b, "split 2"), 740.8),
+                    "band 2 off: three bands -- 1, 2 and 4's widths, the "
+                    "first two splits");
+    DAW_TEST_ASSERT(
+        report &&
+            strstr(report, "Ozone 11 Imager: our Imager (4 bands, stereoize I "
+                           "our delay, recover sides)") &&
+            strstr(report, "Ozone 11 Imager: its Stereo Imager's Band 3 Solo: "
+                           "a placeholder"),
+        "reported: ours, the soloed one's placeholder");
+  }
+  daw_project_free(p);
+  free(report);
+  free(f);
+}
+
 /* Ozone Imager 1's wrapper: the VST3 wrapping the VST2 "ZOIM" (as the
  * corpus has it), the chunk under its own magic, the Stereo Imager's
  * members flat in ElementChain, prefixed */
@@ -2669,6 +2802,7 @@ int main(void) {
   test_lfotool();
   test_imager();
   test_imager1();
+  test_imager11();
   test_older();
   test_odd();
   test_import();

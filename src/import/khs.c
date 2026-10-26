@@ -136,8 +136,7 @@ int daw_khs_enabled(const CTUI_JSON *model) {
 }
 
 /* the modules seen in the user's projects (top level and snapped in);
- * graphic_eq's and equalizer's names are guesses (they're only ever
- * snapped in) */
+ * equalizer's name is a guess (it's only ever snapped in) */
 static const DAW_KHS_MODULE MODULES[] = {
     {"bitcrush", "Bitcrush", DAW_KHS_EFFECT},
     {"chorus", "Chorus", DAW_KHS_EFFECT},

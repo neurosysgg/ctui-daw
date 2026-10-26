@@ -2,6 +2,7 @@
 #define DAW_UTILITY_H
 
 #include "device.h"
+#include "fx/velvet.h"
 
 /* daw.utility (v1, Ableton's Utility): a stereo signal's plumbing, every
  * part of it automatable --
@@ -66,5 +67,10 @@ enum { UT_LEFT, UT_STEREO, UT_RIGHT, UT_SWAP };
 #define DAW_UTILITY_FLOOR_DB -70.0f
 
 extern const DAW_DEVICE_TYPE daw_utility_type;
+
+/* stereoize's taps for ms (1..20) at rate: the delay's one, the
+ * diffuser's drawn (Ozone's law; daw.imager's too) */
+void daw_utility_stz_taps(float ms, uint32_t rate, UDSP_VELVET *delay,
+                          UDSP_VELVET *diffuse);
 
 #endif

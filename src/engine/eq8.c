@@ -13,9 +13,10 @@ static const char *const GROUPS[] = {"1", "2", "3", "4",  "5",
                                      "6", "7", "8", "Out"};
 
 /* c-µdsp's UDSP_EQ_SHAPE, in its order */
-static const char *const SHAPES[] = {"cut 48",  "cut 12",  "low shelf",
-                                     "bell",    "notch",   "high shelf",
-                                     "hcut 12", "hcut 48", "band pass"};
+static const char *const SHAPES[] = {
+    "cut 48",  "cut 12",  "low shelf",  "bell",      "notch",      "high shelf",
+    "hcut 12", "hcut 48", "band pass",  "matched",   "lo shelf m", "hi shelf m",
+    "cut 6",   "hcut 6",  "lo shelf 6", "hi shelf 6"};
 _Static_assert(sizeof SHAPES / sizeof *SHAPES == UDSP_EQ_SHAPES,
                "a name for each of c-udsp's shapes");
 

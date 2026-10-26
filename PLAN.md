@@ -163,8 +163,13 @@ measured and made daw.ensemble (2.90 -> 2.33 dB weighted, its floor
 0.43) the plugin's. Session 78: the bespoke vocoder, daw.vocoder
 (Ableton's Vocoder's layout, Vocodex's extras; c-µdsp's bank), and FL's
 Vocodex onto it (flp_vocodex.c: 171 of the relevant corpus' ours, its
-units guessed). Next: ctui-wm's notes/vst-replace.md "Next" item 3
-(LuxeVerb a placeholder for now; iZotope last).
+units guessed). Session 79: Kilohearts' Carve EQ measured and made
+daw.graphiceq (31 matched bells, their gains solved; the template
+0.003 dB off; all 456 ours) and Ozone 11 Imager daw.imager (up to four
+bands at linear phase, stereoize, recover; 0.16 dB off; all 226 ours);
+Ozone 11's EQ begun (its bell c-µdsp's matched one). Next: ctui-wm's
+notes/vst-replace.md "Next" item 3 -- Ozone 11's shelves, Dynamics,
+Maximizer and Vintage Compressor, then a rack of ours.
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.

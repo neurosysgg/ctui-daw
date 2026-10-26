@@ -17,7 +17,8 @@
  * DLL; PRESET a .vstpreset (ctui-daw's import keeps a VST3's FL state as
  * one) -- its class and state -- or "-": the first audio class at its
  * defaults (VST3HOST_CLASS=substring picks another by name). id=v a
- * parameter's normalized value. 48 kHz, blocks of 256, 120 BPM playing.
+ * parameter's normalized value. 48 kHz (RATE=hz another), blocks of 256,
+ * 120 BPM playing.
  * tools/winhost/run.sh runs it in a scratch prefix. */
 
 #include <windows.h>
@@ -32,7 +33,7 @@
 #include "vst3/instance.h"
 #include "vst3/lists.h"
 
-#define RATE 48000.0
+static double RATE = 48000.0;
 #define BLOCK 256
 
 static void die(const char *why) {
@@ -389,6 +390,9 @@ int main(int argc, char **argv) {
     return 2;
   }
   _setmode(_fileno(stdout), _O_BINARY); /* "\n", not Windows' "\r\n" */
+  if (getenv("RATE")) {
+    RATE = atof(getenv("RATE"));
+  }
   struct Steinberg_IPluginFactory *f = factory_of(load(argv[1]));
   if (!strcmp(argv[2], "classes")) {
     classes(f);

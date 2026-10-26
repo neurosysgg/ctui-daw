@@ -241,7 +241,8 @@ or offline, and a command line:
   reflections and mix), Stereo a Utility, 3-Band EQ
   EQ Three, Phaser and Flanger the Phaser-Flanger, Reverser, Frequency
   Shifter, Transient Shaper and Pitch Shifter ours (the last four the
-  top-level kHs plugins too); a module that's off
+  top-level kHs plugins too), Carve EQ our Graphic EQ (its curves,
+  mode, mix as the amount, gain; measured); a module that's off
   bypassed; Multipass and Snap Heap as racks of ours (v4a: a Multipass'
   five bands a rack split at its frequencies, its lane 6 before them and
   7 after; a Snap Heap's lanes in series, those its routing links side by
@@ -268,7 +269,9 @@ or offline, and a command line:
   band's width 100 + w %, its
   stereoize I our delay, II our diffuser, at its time; one with a switch
   off Ozone's defaults (mono, a bypass, more bands, a gain) a
-  placeholder, reported.
+  placeholder, reported. Ozone 11 Imager (the same JSON in up to four
+  bands) as our Imager: its active bands' widths and splits, stereoize,
+  Recover Sides and its gain; a band soloed or bypassed a placeholder.
   The samples found by their file
   name in the zip, else beside the .flp. What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
@@ -359,11 +362,21 @@ or offline, and a command line:
   in the file (base64).
 - **The effects** (`src/engine/eq8.c`, `dynamics.c`, `effects.c`;
   their DSP c-µdsp's), Ableton's: EQ Eight (eight bands: cuts at 12 and
-  48 dB, shelves, bell, notch, band pass; +-18 dB; scale, output), Compressor (soft knee,
+  48 dB, shelves, bell, notch, band pass, a matched bell; +-18 dB; scale, output), Compressor (soft knee,
   peak or RMS, makeup, dry / wet, lookahead), Gate (return, hold,
   floor), Limiter (a lookahead brickwall: nothing past the ceiling),
   EQ Three (`eq3.c`, v4d2: a DJ mixer's three bands at two
   Linkwitz-Riley splits, a gain and a kill each),
+  Graphic EQ (`graphiceq.c`, Kilohearts' Carve EQ's, measured: 31
+  matched bells a third of an octave apart, their gains solved so the
+  response passes through the curve drawn -- +-16 dB a band --; two
+  curves, L / R or M / S; an amount scaling them in dB, an output; zero
+  latency), Imager (`imager.c`, Ozone 11 Imager's, measured: up to four
+  bands at linear phase -- Linkwitz-Riley's magnitudes, 8 ms late --,
+  each band's side scaled by its width, stereoize adding its mid past 0
+  %, recover turning what a narrowed band takes off its side a quarter
+  behind into the mid, 17.5 ms later still; c-µdsp's partitioned
+  convolution),
   Delay (synced or ms, linked or not, ping-pong, a band in the
   feedback; times glide like tape; the wet ducked under the input and
   panned, Kilohearts'), Chorus (chorus, ensemble, vibrato),
@@ -953,6 +966,8 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
                 its parameters described; fm_internal.h
   eq8.c         daw.eq8, EQ Eight
   eq3.c         daw.eq3, EQ Three (v4d2)
+  graphiceq.c   daw.graphiceq, Kilohearts' Carve EQ's graphic EQ
+  imager.c      daw.imager, Ozone 11 Imager's multiband imager
   dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
   effects.c     daw.delay, daw.chorus, daw.saturator, daw.disperser
   reverb.c      daw.reverb, the FDN (Kilohearts' Reverb's knobs too)
@@ -1017,7 +1032,7 @@ src/import/   files in and out: project.c (the project folder),
               flp_auto.c (automation onto lanes, the tempo's),
               flp_fx.c (FL's own effects as ours, mda Overdrive,
               OTT), flp_lfotool.c (Xfer's LFOTool), flp_imager.c
-              (iZotope's Ozone Imager 2), flp_vocodex.c (FL's
+              (iZotope's Ozone Imager 2, 1 and 11), flp_vocodex.c (FL's
               Vocodex), flp_khs.c
               (Kilohearts' plugins), khs.c (their states: the zip,
               state.json, the modules, a container's snap-ins),

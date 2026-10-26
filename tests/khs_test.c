@@ -17,6 +17,7 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
+#include "engine/graphiceq.h"
 #include "engine/model.h"
 #include "engine/updown.h"
 #include "fx/shape.h"
@@ -1400,6 +1401,79 @@ static void test_three_band(void) {
       m ? m->min : -1.0, m ? m->max : -1.0, eq ? (double)pv(eq, "high") : -1.0);
 }
 
+/* Carve EQ as our Graphic EQ: its two curves, mode, mix and gain; the
+ * template's Post EQ macro on its mix and gain (the paths a member's
+ * member: current_state/mix) */
+static void carve_json(char *out, size_t cap, const char *mode, const char *mix,
+                       double a0, double b0) {
+  size_t at = (size_t)snprintf(
+      out, cap,
+      "{\"$type\": \"graphic_eq\", \"current_state\": {\"eq_mode\": \"%s\", "
+      "\"mix\": \"%s\", \"gain\": \"-1.5\", \"$type\": \"sub_state\"",
+      mode, mix);
+  for (int c = 0; c < 2; c++) {
+    at += (size_t)snprintf(out + at, cap - at, ", \"band_%c\": [", "ab"[c]);
+    for (int i = 0; i < GEQ_BANDS; i++) {
+      at += (size_t)snprintf(out + at, cap - at, "%s{\"gain\": \"%g\"}",
+                             i ? ", " : "",
+                             i == 0 ? (c ? b0 : a0) : 0.25 * (i % 3));
+    }
+    at += (size_t)snprintf(out + at, cap - at, "]");
+  }
+  snprintf(out + at, cap - at, "}}");
+}
+
+static void test_carve(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  static char m[4096], json[8192];
+  carve_json(m, sizeof m, "left_right", "0.5350259", -1.0525346, 20);
+  snprintf(json, sizeof json, "{\"model\": %s}", m);
+  DAW_DEVICE *d = made_of(json, &ch, &made);
+  DAW_TEST_ASSERT(
+      is(d, "daw.graphiceq") && near(pv(d, "a 20"), -1.0525346) &&
+          near(pv(d, "b 20"), 16) && near(pv(d, "a 25"), 0.25) &&
+          near(pv(d, "b 31.5"), 0.5) && near(pv(d, "a 20k"), 0) &&
+          pv(d, "mode") == 0 && near(pv(d, "amount"), 53.50259) &&
+          near(pv(d, "output"), -1.5) && !strcmp(made, "our Graphic EQ") &&
+          strstr(lines, "curve past +-16 dB: held there"),
+      "a Carve EQ: both curves, left / right, mix 53.5 %%, gain -1.5 dB; "
+      "past 16 dB held, reported");
+  carve_json(m, sizeof m, "mid_side", "0", 0.5, 0.5);
+  static const char MIX[] =
+      MOD("1", "\"current_state\", \"mix\"", "0", "0.5245503");
+  static const char GAIN_[] =
+      MOD("1", "\"current_state\", \"gain\"", "0", "-0.03820306");
+  static const char LANES[] =
+      PLAIN("{\"instance_id\": \"1\", \"state\": {\"model\": %s}}");
+  char lanes[4500];
+  snprintf(lanes, sizeof lanes, LANES, m);
+  snprintf(json, sizeof json,
+           "{\"model\": {\"$type\": \"micropass\", \"macros\": [%s], "
+           "\"globals\": {\"numModulations\": \"2\", \"modulations\": "
+           "[%s, %s]}, \"lanes\": [%s]}}",
+           MACRO("1", "unipolar"), MIX, GAIN_, lanes);
+  d = made_of(json, &ch, &made);
+  const DAW_DEVICE *eq = dev(chain(d, 0), 0);
+  DAW_DEVICE *rack = NULL;
+  const int am = eq ? daw_param_index(eq->type, "amount") : -1,
+            og = eq ? daw_param_index(eq->type, "output") : -1;
+  const DAW_MACRO_MAP *mm =
+      am >= 0 ? daw_macro_of(proj, eq->id, (uint32_t)am, &rack) : NULL;
+  const DAW_MACRO_MAP *mo =
+      og >= 0 ? daw_macro_of(proj, eq->id, (uint32_t)og, &rack) : NULL;
+  DAW_TEST_ASSERT(
+      is(eq, "daw.graphiceq") && pv(eq, "mode") == 1 && mm && mo &&
+          fabs(mm->min) < 1e-3 && fabs(mm->max - 52.45503) < 1e-3 &&
+          fabs(mo->min + 1.5) < 1e-3 &&
+          fabs(mo->max + 1.5 + 0.03820306 * 60) < 1e-3 &&
+          fabs(pv(eq, "amount") - 52.45503) < 1e-3,
+      "Post EQ on the mix and the gain: amount 0 .. %g %%, output %g .. %g "
+      "dB, at 1 %g %%",
+      mm ? mm->max : -1.0, mo ? mo->min : -1.0, mo ? mo->max : -1.0,
+      eq ? (double)pv(eq, "amount") : -1.0);
+}
+
 /* v4d3: the Phaser and the Flanger on our Phaser-Flanger */
 static void test_phaser_flanger(void) {
   DAW_CHAIN *ch;
@@ -1749,6 +1823,7 @@ int main(void) {
     test_stereo();
     test_inner_macros();
     test_three_band();
+    test_carve();
     test_phaser_flanger();
     test_reverser();
     test_freq_shifter();

@@ -312,11 +312,13 @@ double daw_flp_start_bpm(const FLP_BUILD *b);
  * placeholder (reported); a retriggered one's port waits in b->ears */
 DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
                             size_t n, int port);
-/* iZotope's Ozone Imager 2 (v1 0) or Imager 1 as ours (flp_imager.c): a
- * Utility, NULL kept a placeholder (reported); p its VST2's record 53 or
- * its VST3's */
+/* which iZotope imager */
+enum { FLP_IMAGER_2, FLP_IMAGER_1, FLP_IMAGER_11 };
+/* iZotope's Ozone Imager 2, Imager 1 or Ozone 11 Imager as ours
+ * (flp_imager.c): a Utility, or a band split with a Utility a band; NULL
+ * kept a placeholder (reported); p its VST2's record 53 or its VST3's */
 DAW_DEVICE *daw_flp_imager(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
-                           size_t n, int v1);
+                           size_t n, int which);
 /* FL's Vocodex as ours (flp_vocodex.c): our vocoder (and a limiter for
  * its Soundgoodizer), NULL kept a placeholder (reported) */
 DAW_DEVICE *daw_flp_vocodex(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,

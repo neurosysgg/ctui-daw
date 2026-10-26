@@ -4,6 +4,48 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 79 (2026-10-26) [ctui-wm 286]: Carve EQ and Ozone 11 Imager
+
+ctui-wm's `notes/vst-replace.md` "Carve EQ, measured and built", "Ozone
+11 Imager, measured and built" and "Ozone 11 (begun)". The user's
+calls: Carve EQ a device of its own; Ozone's modules a rack of ours;
+Ozone 11 Imager a linear-phase imager device (its rack + Utility version
+was 2.5 dB off: allpasses).
+
+- **`daw.graphiceq`** ("Graphic EQ", src/engine/graphiceq.c): curves A
+  and B (31 bands, +-16 dB), L / R or M / S, an amount (Carve's mix: a
+  scale in dB), an output. c-µdsp's new `fx/geq.c` solves the 31 matched
+  bells' gains so the response passes through the curve (re-solved at
+  most every 256 frames while it moves, ~92 us; the bells ramping over
+  the glide); one chain while the curves agree, the filters' states
+  moved between L/R and M/S as they part and join. The import:
+  khs_build.c's carve(), Carve's macros on its amount and output (a
+  modulation's path a member's member now).
+- **`daw.imager`** ("Imager", src/engine/imager.c): 1-4 bands (rebuild),
+  their splits (rebuild), widths, stereoize (the Utility's taps,
+  exported as `daw_utility_stz_taps`) and its time, recover (rebuild)
+  and its gain: mid and side through three linear-phase low passes
+  (c-µdsp's `udsp_xover_fir`) by partitioned convolution in blocks of
+  128, the bands their differences, recover each low pass through
+  `udsp_hilbert_fir`; latency 384 frames at 48k (1225 with recover), as
+  Ozone's. The import (flp_imager.c): Ozone 11 Imager ("ZIAZ") onto it
+  -- its active bands, splits, stereoize, recover; the chunk's length
+  past its stream tolerated.
+- EQ Eight's sixteen shapes: c-µdsp's matched ones appended -- the
+  bell, low / high shelves (RBJ's analog), cuts at 6 dB an octave,
+  first-order shelves (Ozone 11's EQ's, measured). tools/winhost:
+  vst3host takes `RATE=` (44.1 kHz measurements).
+- Against the plugins: Carve's template 0.003 dB; Ozone 11 Imager 0.16
+  dB weighted (mid 0.006, side 0.45). The relevant corpus: 255 of 262 as
+  before; all Carve EQs (456) and Ozone 11 Imagers (226) ours.
+- Tests: fx_test's graphiceq (flat the input's bits, +6 at 1 kHz, 50 %
+  half, L / R and M / S, parting / joining without a step, blocks of
+  1024 / 333 / 7 the same bits, a hash) and imager (flat the input 384
+  late, 1225 with recover; a band at -100 % its side gone; stereoize;
+  recover at -6 dB; the same bits at any block size, a hash); khs_test's
+  Carve EQ and its macros; flp_test's Ozone 11 Imager (the template,
+  a band off, a band soloed a placeholder).
+
 ## Session 78 (2026-10-25) [ctui-wm 285]: the vocoder, Vocodex onto it
 
 ctui-wm's `notes/vst-replace.md` "The vocoder". The user's calls:

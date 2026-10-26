@@ -18,6 +18,8 @@
 #include "engine/ensemble.h"
 #include "engine/eq3.h"
 #include "engine/eq8.h"
+#include "engine/graphiceq.h"
+#include "engine/imager.h"
 #include "engine/multiband.h"
 #include "engine/phaser.h"
 #include "engine/pitchshift.h"
@@ -917,6 +919,220 @@ static void test_eq3(void) {
   DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
                   "moving: blocks of 1024, 333 and 7 the same bits");
   DAW_TEST_ASSERT(h[0] == EQ3_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
+/* --- daw.graphiceq (Kilohearts' Carve EQ) --------------------------------- */
+
+#define GEQ_RENDER_HASH 0xf7f9ed509f084d91ull
+
+/* a sine at hz through the curves set, each channel's level after (dB);
+ * left alone with left_only */
+static void geq_levels(const float *set, double hz, int left_only,
+                       double out[2]) {
+  const DAW_DEVICE_TYPE *t = &daw_graphiceq_type;
+  void *st = inst(t, set);
+  sine(g_x, LEN, hz, 0.25f);
+  for (uint32_t i = 0; left_only && i < LEN; i++) {
+    g_x[2 * i + 1] = 0.0f;
+  }
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  for (int c = 0; c < 2; c++) {
+    double s = 0.0;
+    for (uint32_t i = LEN / 2; i < LEN; i++) {
+      s += (double)g_x[2 * i + c] * g_x[2 * i + c];
+    }
+    out[c] = db(sqrt(8.0 * s / RATE) / 0.25); /* half of LEN */
+  }
+}
+
+/* the largest step between neighbouring frames of either channel */
+static double geq_step(const float *x, uint32_t from, uint32_t to) {
+  double m = 0.0;
+  for (uint32_t i = from + 1; i < to; i++) {
+    for (int c = 0; c < 2; c++) {
+      m = fmax(m, fabs((double)x[2 * i + c] - x[2 * (i - 1) + c]));
+    }
+  }
+  return m;
+}
+
+/* flat, the input's bits; a band's gain at its centre, the amount
+ * scaling it in dB, the output; curve A alone on the left (L / R) or the
+ * mid (M / S); parting, joining and a mode switch without a click; any
+ * block size the same bits */
+static void test_graphiceq(void) {
+  const DAW_DEVICE_TYPE *t = &daw_graphiceq_type;
+  void *st = inst(t, NULL);
+  noise(g_x, LEN, 5);
+  memcpy(g_k, g_x, sizeof(float) * 2 * LEN);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  DAW_TEST_ASSERT(!memcmp(g_x, g_k, sizeof(float) * 2 * LEN),
+                  "flat: the input's bits");
+  double l[2], h[2], o[2];
+  const float six[] = {GEQ_A0 + 17, 6, GEQ_B0 + 17, 6, -1};
+  const float half[] = {GEQ_A0 + 17, 6, GEQ_B0 + 17, 6, GEQ_AMOUNT, 50, -1};
+  const float out[] = {GEQ_OUTPUT, -6, -1};
+  geq_levels(six, 1000, 0, l);
+  geq_levels(half, 1000, 0, h);
+  geq_levels(out, 1000, 0, o);
+  DAW_TEST_ASSERT(fabs(l[0] - 6) < 0.02 && fabs(l[1] - 6) < 0.02 &&
+                      fabs(h[0] - 3) < 0.02 && fabs(o[0] + 6) < 0.01,
+                  "1 kHz +6: %.3f / %.3f dB, at 50 %% %.3f, the output -6 "
+                  "%.3f",
+                  l[0], l[1], h[0], o[0]);
+  const float lr[] = {GEQ_A0 + 17, 6, GEQ_MODE, 0, -1};
+  const float ms[] = {GEQ_A0 + 17, 6, -1};
+  geq_levels(lr, 1000, 0, l);
+  geq_levels(ms, 1000, 1, h);
+  /* mid +6 (x g), side flat: left (g + 1) / 2, right (g - 1) / 2 */
+  const double g6 = pow(10.0, 6.0 / 20.0);
+  DAW_TEST_ASSERT(fabs(l[0] - 6) < 0.02 && fabs(l[1]) < 0.02 &&
+                      fabs(h[0] - db((g6 + 1) / 2)) < 0.02 &&
+                      fabs(h[1] - db((g6 - 1) / 2)) < 0.02,
+                  "A alone: L / R left %.3f right %.3f dB; M / S a left "
+                  "sine's left %.3f right %.3f",
+                  l[0], l[1], h[0], h[1]);
+  /* B parts from A, joins it again, the mode switches: the steps no
+   * bigger than the sine's own */
+  const CHANGE ch[] = {{4000, GEQ_A0 + 17, 9},   {4000, GEQ_B0 + 17, 9},
+                       {8000, GEQ_B0 + 17, -6},  {12000, GEQ_MODE, 0},
+                       {16000, GEQ_B0 + 17, 9},  {19000, GEQ_AMOUNT, 40},
+                       {21000, GEQ_A0 + 3, -12}, {21000, GEQ_B0 + 3, -12}};
+  uint64_t hs[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  double step = 0.0;
+  for (int b = 0; b < 3; b++) {
+    st = inst(t, NULL);
+    sine(g_x, LEN, 1000, 0.25f);
+    run(t, st, g_x, LEN, ch, 8, blocks[b]);
+    drop(t, st);
+    hs[b] = fnv(g_x, LEN * 2);
+    step = fmax(step, geq_step(g_x, 0, LEN));
+  }
+  sine(g_k, LEN, 1000, 0.25f);
+  const double own = geq_step(g_k, 0, LEN) * 2.82; /* +9 dB */
+  DAW_TEST_ASSERT(step < own * 1.02,
+                  "parting, joining, the mode: steps within the sine's own "
+                  "(%.4f, %.4f)",
+                  step, own);
+  DAW_TEST_ASSERT(hs[0] == hs[1] && hs[1] == hs[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(hs[0] == GEQ_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)hs[0]);
+}
+
+/* --- daw.imager (Ozone 11 Imager) --------------------------------------- */
+
+#define IMAGER_RENDER_HASH 0x98f384433e320b88ull
+
+/* an instance made with its parameters (the rebuild ones in the setup, as
+ * the plan makes it), prepared */
+static void *im_inst(const float *set) {
+  const DAW_DEVICE_TYPE *t = &daw_imager_type;
+  float p[IM_PARAMS];
+  for (uint32_t i = 0; i < IM_PARAMS; i++) {
+    p[i] = t->params[i].def;
+  }
+  for (int i = 0; set && set[i] >= 0.0f; i += 2) {
+    p[(uint32_t)set[i]] = set[i + 1];
+  }
+  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, t, NULL, p};
+  void *st = calloc(1, t->size(&su));
+  t->init(st, &su, NULL);
+  for (uint32_t i = 0; i < IM_PARAMS; i++) {
+    t->set_param(st, i, p[i]);
+  }
+  t->prepare(st);
+  return st;
+}
+
+/* the mid's or the side's level at hz out of a sine on the side (or the
+ * mid) in, past the latency */
+static double im_level(const float *set, double hz, int side_in, int side_out) {
+  const DAW_DEVICE_TYPE *t = &daw_imager_type;
+  void *st = im_inst(set);
+  sine(g_x, LEN, hz, 0.25f);
+  for (uint32_t i = 0; side_in && i < LEN; i++) {
+    g_x[2 * i + 1] = -g_x[2 * i];
+  }
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  double sum = 0.0;
+  for (uint32_t i = LEN / 2; i < LEN; i++) {
+    const double v = (g_x[2 * i] + (side_out ? -1 : 1) * g_x[2 * i + 1]) * 0.5;
+    sum += v * v;
+  }
+  return db(sqrt(8.0 * sum / RATE) / 0.25); /* half of LEN */
+}
+
+/* flat: the input late by its latency (8 ms; 25.5 with recover); a band
+ * at -100 %: its side gone, the others' kept, the mid untouched; +100 %
+ * with stereoize: the band's mid on the side; recover: what -100 % takes
+ * off the side in the mid at its gain; moving, any block size the same
+ * bits */
+static void test_imager(void) {
+  const DAW_DEVICE_TYPE *t = &daw_imager_type;
+  void *st = im_inst(NULL);
+  const uint32_t lat = t->latency(st);
+  noise(g_x, LEN, 3);
+  memcpy(g_k, g_x, sizeof(float) * 2 * LEN);
+  run(t, st, g_x, LEN, NULL, 0, 333);
+  drop(t, st);
+  double worst = 0.0;
+  for (uint32_t i = lat; i < LEN; i++) {
+    for (int c = 0; c < 2; c++) {
+      worst = fmax(worst, fabs(g_x[2 * i + c] - g_k[2 * (i - lat) + c]));
+    }
+  }
+  st = im_inst((const float[]){IM_RECOVER, 1, -1});
+  const uint32_t lat_rec = t->latency(st);
+  drop(t, st);
+  DAW_TEST_ASSERT(lat == 384 && lat_rec == 1225 && worst < 1e-6,
+                  "flat: the input %u frames late (%.1e off), %u with "
+                  "recover",
+                  lat, worst, lat_rec);
+  const float narrow[] = {IM_N_BANDS, 2, IM_SPLIT, 1000, IM_WIDTH, -100, -1};
+  const double lo = im_level(narrow, 100, 1, 1),
+               hi = im_level(narrow, 10000, 1, 1),
+               mid = im_level(narrow, 100, 0, 0);
+  DAW_TEST_ASSERT(lo < -60 && fabs(hi) < 0.01 && fabs(mid) < 0.01,
+                  "the low band at -100 %%: a 100 Hz side %.1f dB, 10 kHz "
+                  "%.3f, a 100 Hz mid %.3f",
+                  lo, hi, mid);
+  const float wide[] = {
+      IM_N_BANDS,   2, IM_SPLIT, 1000, IM_WIDTH + 1, 100, IM_STEREOIZE,
+      UT_STZ_DELAY, -1};
+  const double stz = im_level(wide, 5000, 0, 1),
+               none = im_level(wide, 100, 0, 1);
+  DAW_TEST_ASSERT(fabs(stz) < 0.05 && none < -60,
+                  "the high band at +100 %% stereoized: a 5 kHz mid's whole "
+                  "on the side (%.3f dB), 100 Hz's not (%.1f)",
+                  stz, none);
+  const float rec[] = {IM_N_BANDS,      1,  IM_WIDTH, -100, IM_RECOVER, 1,
+                       IM_RECOVER_GAIN, -6, -1};
+  const double r = im_level(rec, 300, 1, 0);
+  DAW_TEST_ASSERT(fabs(r + 6) < 0.05,
+                  "recover at -6 dB: a side taken off whole, in the mid "
+                  "%.3f dB",
+                  r);
+  const CHANGE ch[] = {{3000, IM_WIDTH, -50},         {6000, IM_WIDTH + 2, 70},
+                       {9000, IM_STEREOIZE, 2},       {12000, IM_STZ_TIME, 9},
+                       {15000, IM_RECOVER_GAIN, -20}, {18000, IM_STEREOIZE, 1}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    st = im_inst((const float[]){IM_RECOVER, 1, -1});
+    noise(g_x, LEN, 9);
+    run(t, st, g_x, LEN, ch, 6, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == IMAGER_RENDER_HASH, "the render's hash: %016llx",
                   (unsigned long long)h[0]);
 }
 
@@ -2061,6 +2277,8 @@ int main(void) {
   test_delay_duck();
   test_delay_khs();
   test_eq3();
+  test_graphiceq();
+  test_imager();
   test_phaser();
   test_phaser_khs();
   test_ensemble();

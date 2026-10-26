@@ -6,7 +6,6 @@
 #include "fx/eq.h"
 #include "fx/gain.h"
 #include "fx/line.h"
-#include "fx/velvet.h"
 #include "fx/xover.h"
 #include "synth/pitch.h"
 
@@ -129,13 +128,13 @@ static int ut_on(const UDSP_SMOOTH *s) {
   return !(udsp_smooth_settled(s) && s->value == 0.0f);
 }
 
-/* stereoize's taps for its time: the delay's one, the diffuser's drawn */
-static void ut_taps(UT *u) {
-  const float frames = u->stz_ms * (float)u->rate / 1000.0f;
-  u->vd.n = 1;
-  u->vd.at[0] = (uint32_t)(frames + 0.5f);
-  u->vd.g[0] = 1.0f;
-  const uint32_t n = 2 + 2 * (uint32_t)((u->stz_ms - 1.0f) / 0.95f + 0.5f);
+void daw_utility_stz_taps(float ms, uint32_t rate, UDSP_VELVET *delay,
+                          UDSP_VELVET *diffuse) {
+  const float frames = ms * (float)rate / 1000.0f;
+  delay->n = 1;
+  delay->at[0] = (uint32_t)(frames + 0.5f);
+  delay->g[0] = 1.0f;
+  const uint32_t n = 2 + 2 * (uint32_t)((ms - 1.0f) / 0.95f + 0.5f);
   UDSP_VELVET_SEG seg[4];
   for (int k = 0; k < 4; k++) {
     const uint32_t from = (uint32_t)(STZ_EDGE[k] * frames);
@@ -143,7 +142,12 @@ static void ut_taps(UT *u) {
     seg[k] = (UDSP_VELVET_SEG){from, to > from ? to : from + 1,
                                k % 2 ? n / 4 : (n + 3) / 4, STZ_GAIN[k]};
   }
-  udsp_velvet_make(&u->vv, seg, 4, STZ_SEED);
+  udsp_velvet_make(diffuse, seg, 4, STZ_SEED);
+}
+
+/* stereoize's taps for its time: the delay's one, the diffuser's drawn */
+static void ut_taps(UT *u) {
+  daw_utility_stz_taps(u->stz_ms, u->rate, &u->vd, &u->vv);
 }
 
 /* every stage's targets from the parameters */

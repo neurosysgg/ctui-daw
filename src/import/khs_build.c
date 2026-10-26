@@ -5,6 +5,7 @@
 #include "engine/effects.h"
 #include "engine/eq3.h"
 #include "engine/eq8.h"
+#include "engine/graphiceq.h"
 #include "engine/phaser.h"
 #include "engine/pitchshift.h"
 #include "engine/reverser.h"
@@ -725,6 +726,43 @@ static DAW_DEVICE *three_band(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   return d;
 }
 
+/* --- Carve EQ ------------------------------------------------------------
+ */
+
+/* Kilohearts' Carve EQ as daw.graphiceq, the same thing (ctui-wm's
+ * notes/vst-replace.md "Carve EQ, measured"): its current state's two
+ * curves (31 gains in dB each), its mode, mix (an amount on the curves)
+ * and gain (dB); its other state (A / B) left out */
+static DAW_DEVICE *carve(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.graphiceq");
+  if (!d) {
+    return NULL;
+  }
+  const CTUI_JSON *s = ctui_json_get(m, "current_state");
+  static const char *const CURVES[2] = {"band_a", "band_b"};
+  int held = 0;
+  for (int c = 0; c < 2; c++) {
+    const CTUI_JSON *a = ctui_json_get(s, CURVES[c]);
+    for (int i = 0; i < GEQ_BANDS; i++) {
+      const CTUI_JSON *band =
+          a && a->type == CTUI_JSON_ARRAY && i < a->count ? &a->items[i] : NULL;
+      const double g = daw_khs_num(band, "gain", 0);
+      held |= g < -GEQ_RANGE || g > GEQ_RANGE;
+      const uint32_t k = (uint32_t)(GEQ_A0 + c * GEQ_BANDS + i);
+      d->params[k] = daw_param_clamp(&d->type->params[k], (float)g);
+    }
+  }
+  if (held) {
+    report(b, "a Carve EQ's curve past +-%.0f dB: held there", GEQ_RANGE);
+  }
+  d->params[GEQ_MODE] =
+      strcmp(daw_khs_str(s, "eq_mode", "mid_side"), "left_right") ? 1.0f : 0.0f;
+  set(d, "amount", 100 * clamp(daw_khs_num(s, "mix", 1), 0, 1));
+  set(d, "output", clamp(daw_khs_num(s, "gain", 0), -30, 30));
+  b->made = "our Graphic EQ";
+  return d;
+}
+
 /* --- v4d3: the Phaser and the Flanger -------------------------------------
  */
 
@@ -1066,6 +1104,10 @@ static const KNOB KNOBS[] = {
     {"unison", "spread", "daw.ensemble", "spread", LIN, 0, 1, 100},
     {"reverb", "decay", "daw.reverb", "decay", LOG, 0.1, 30, 1},
     {"reverb", "mix", "daw.reverb", "dry/wet", LIN, 0, 1, 100},
+    {"graphic_eq", "current_state/mix", "daw.graphiceq", "amount", LIN, 0, 1,
+     100},
+    {"graphic_eq", "current_state/gain", "daw.graphiceq", "output", LIN, -30,
+     30, 1},
     {"quick_eq", "low_gain", "daw.eq3", "low", LIN, -24, 24, 1},
     {"quick_eq", "mid_gain", "daw.eq3", "mid", LIN, -24, 24, 1},
     {"quick_eq", "high_gain", "daw.eq3", "high", LIN, -24, 24, 1},
@@ -1129,6 +1171,24 @@ typedef struct {
   double base;
 } TARGET;
 
+/* the number at a modulation's path ("current_state/mix": a member's
+ * member); 0 if there's none */
+static double num_at(const CTUI_JSON *o, const char *path) {
+  const char *slash;
+  while (o && (slash = strchr(path, '/')) != NULL) {
+    char key[64];
+    const size_t n = (size_t)(slash - path);
+    if (n >= sizeof key) {
+      return 0;
+    }
+    memcpy(key, path, n);
+    key[n] = 0;
+    o = ctui_json_get(o, key);
+    path = slash + 1;
+  }
+  return daw_khs_num(o, path, 0);
+}
+
 static int resolve(const MADE *t, const char *path, TARGET *out) {
   const char *type = daw_khs_str(t->model, "$type", "");
   const DAW_KHS_MODULE *mod = daw_khs_module(type);
@@ -1162,7 +1222,7 @@ static int resolve(const MADE *t, const char *path, TARGET *out) {
                         : NULL;
     const int at = d ? daw_param_index(d->type, k->ours) : -1;
     if (at >= 0) {
-      *out = (TARGET){d, (uint32_t)at, *k, daw_khs_num(t->model, path, 0)};
+      *out = (TARGET){d, (uint32_t)at, *k, num_at(t->model, path)};
       return 1;
     }
   }
@@ -1584,6 +1644,7 @@ static const MAKER MAKERS[] = {
     {"reverb", reverb},
     {"stereo", stereo},
     {"quick_eq", three_band},
+    {"graphic_eq", carve},
     {"phaser", phaser},
     {"flanger", flanger},
     {"reverser", reverser},

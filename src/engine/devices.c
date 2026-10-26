@@ -20,6 +20,8 @@
 #include "eq3.h"
 #include "eq8.h"
 #include "fm.h"
+#include "graphiceq.h"
+#include "imager.h"
 #include "midifx.h"
 #include "missing.h"
 #include "model.h"
@@ -723,6 +725,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_sampler_type,
     &daw_eq8_type,
     &daw_eq3_type,
+    &daw_graphiceq_type,
     &daw_compressor_type,
     &daw_gate_type,
     &daw_limiter_type,
@@ -742,6 +745,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_vocoder_type,
     &daw_multiband_type,
     &daw_utility_type,
+    &daw_imager_type,
     &daw_arp_type,
     &daw_chord_type,
     &daw_note_length_type,

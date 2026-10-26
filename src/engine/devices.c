@@ -13,6 +13,7 @@
 #include "synth/sampler.h"
 #include "synth/smooth.h"
 
+#include "bitcrush.h"
 #include "convolver.h"
 #include "dynamics.h"
 #include "effects.h"
@@ -742,6 +743,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_shifter_type,
     &daw_pitchshift_type,
     &daw_saturator_type,
+    &daw_bitcrush_type,
     &daw_reverb_type,
     &daw_convolver_type,
     &daw_disperser_type,

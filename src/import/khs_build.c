@@ -321,6 +321,32 @@ static DAW_DEVICE *gain(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   return u;
 }
 
+/* Bitcrush (ctui-wm's notes/render-tests.md "Kilohearts' Bitcrush"):
+ * ours, its knobs in its units; the ADC and DAC qualities ours as on or
+ * off (from 50 %), one in between reported */
+static DAW_DEVICE *bitcrush(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+                            const CTUI_JSON *m) {
+  DAW_DEVICE *d = add(b, ch, "daw.bitcrush");
+  if (!d) {
+    return NULL;
+  }
+  const double adc = daw_khs_num(m, "adc_quality", 1),
+               dac = daw_khs_num(m, "dac_quality", 0);
+  set(d, "rate", clamp(daw_khs_num(m, "sample_rate", 6000), 172.265625, 44100));
+  set(d, "bits", clamp(daw_khs_num(m, "bit_depth", 16), 1, 16));
+  set(d, "adc quality", clamp(adc, 0, 1) * 100);
+  set(d, "dac quality", clamp(dac, 0, 1) * 100);
+  set(d, "dither", clamp(daw_khs_num(m, "dither_amount", 0), 0, 1) * 100);
+  set(d, "quantize", clamp(daw_khs_num(m, "quantize", 1), 0, 1) * 100);
+  set(d, "dry/wet", clamp(daw_khs_num(m, "mix2", 1), 0, 1) * 100);
+  if ((adc > 0.01 && adc < 0.99) || (dac > 0.01 && dac < 0.99)) {
+    report(b, "a Bitcrush's ADC / DAC quality between off and full: ours "
+              "on from 50 %%");
+  }
+  b->made = "our Bitcrush";
+  return d;
+}
+
 /* Dynamics' ratios are stored as slopes beyond each threshold (dB out a
  * dB in): ours as ratios -- above 1 / s, below 1 / s too (under 1: an
  * expansion) --, a slope of about 0 our knob's top, infinity */
@@ -1659,6 +1685,7 @@ static const MAKER MAKERS[] = {
     {"disperser", disperser},
     {"limiter", limiter},
     {"distortion", distortion},
+    {"bitcrush", bitcrush},
     {"convolver", convolver},
     {"gain", gain},
     {"dynamics", dynamics},

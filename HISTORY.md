@@ -4,6 +4,29 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 85 (2026-10-26) [ctui-wm 290]: Kilohearts' Bitcrush
+
+ctui-wm's `notes/render-tests.md` "Kilohearts' Bitcrush": the plugin
+measured through vst3host, built as daw.bitcrush (bitcrush.c), the
+import's for every kHs Bitcrush (khs_build.c; an ADC / DAC quality
+between off and full reported).
+
+- The wet at 4x (c-µdsp's os.h): the 44.1 kHz filter, the ADC (the
+  filter at the rate, on from 50 %), a hold at the rate -- its value
+  taken where the edge falls, its steps band-limited (a BLEP over 8
+  samples either side) --, each held value dithered (uniform) and
+  rounded to 2^-(bits - 1) by quantize's share, the DAC, the 44.1 kHz
+  filter again. The filters analog prototypes (four zero pairs, four
+  pole pairs) fitted to the plugin and mapped matched; the dry 8 frames
+  late (7 with the ADC off), latency 11 / 10.
+- Against the plugin: within 1 dB per band at six of the corpus'
+  settings (the placeholder up to +15.5 dB); WNA and ill render the same
+  with it.
+- Tests: fx_test's bitcrush (latencies; 0.3 at 4 and 3.5 bits, quantize
+  half; a 6 kHz hold's droop and images; the ADC's -45 dB on a 5 kHz;
+  the output filter at 19.8 kHz, the plugin's -9.44; fully dry the input
+  late; blocks of 1024, 333, 7 the same bits); khs_test's bitcrush.
+
 ## Session 84 (2026-10-26) [ctui-wm 290]: Kilohearts' Distortion's oversampling
 
 ctui-wm's `notes/render-tests.md` "The top end, looked into": above 16

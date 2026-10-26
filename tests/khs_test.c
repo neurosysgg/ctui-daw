@@ -451,6 +451,34 @@ static void test_limiter(void) {
                   "a threshold of 0: nothing made, reported");
 }
 
+/* Bitcrush: its knobs in their units (one of the WNA bootleg's); an ADC
+ * between off and full reported */
+static void test_bitcrush(void) {
+  DAW_CHAIN *ch;
+  const char *made = "";
+  DAW_DEVICE *d = made_of(
+      "{\"model\": {\"$type\": \"bitcrush\", \"dither_amount\": \"0.365\", "
+      "\"bit_depth\": \"11.95\", \"sample_rate\": \"16521.686\", "
+      "\"adc_quality\": \"1\", \"mix2\": \"0.4\", \"dac_quality\": \"0\", "
+      "\"quantize\": \"1\"}}",
+      &ch, &made);
+  DAW_TEST_ASSERT(
+      is(d, "daw.bitcrush") && near(pv(d, "rate"), 16521.686) &&
+          near(pv(d, "bits"), 11.95) && pv(d, "adc quality") == 100 &&
+          pv(d, "dac quality") == 0 && near(pv(d, "dither"), 36.5) &&
+          pv(d, "quantize") == 100 && near(pv(d, "dry/wet"), 40) && !lines[0] &&
+          !strcmp(made, "our Bitcrush"),
+      "Bitcrush: rate, bits, dither, mix in its units; nothing "
+      "reported");
+  d = made_of("{\"model\": {\"$type\": \"bitcrush\", \"adc_quality\": "
+              "\"0.6\"}}",
+              &ch, &made);
+  DAW_TEST_ASSERT(is(d, "daw.bitcrush") && near(pv(d, "adc quality"), 60) &&
+                      pv(d, "bits") == 16 && pv(d, "dry/wet") == 100 &&
+                      strstr(lines, "ADC / DAC"),
+                  "an ADC at 60 %%: reported; the rest Kilohearts' defaults");
+}
+
 static void test_distortion(void) {
   DAW_CHAIN *ch;
   const char *made = "";
@@ -1851,6 +1879,7 @@ int main(void) {
     test_disperser();
     test_limiter();
     test_distortion();
+    test_bitcrush();
     test_convolver();
     test_multipass();
     test_snap_heap();

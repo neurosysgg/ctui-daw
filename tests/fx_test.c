@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "daw_test.h"
+#include "engine/bitcrush.h"
 #include "engine/dynamics.h"
 #include "engine/effects.h"
 #include "engine/ensemble.h"
@@ -662,6 +663,100 @@ static void test_saturator_oversampling(void) {
   DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
                   "Kilohearts, its knobs moving: blocks of 1024, 333 and 7 "
                   "the same bits");
+}
+
+/* Kilohearts' Bitcrush (measured): its latency; the steps (2^-(bits - 1),
+ * fractional bits too), quantize the rounding's share; a hold's images at
+ * a sine's (the zero-order hold's sinc, the 1 kHz's droop); the ADC
+ * keeping a 5 kHz out of a 6 kHz hold; the output filter (-9.4 dB at
+ * 19.8 kHz past the hold's own); fully dry the input DAW_BC_DRY late, as
+ * it was; any block size's bits */
+static void test_bitcrush(void) {
+  const DAW_DEVICE_TYPE *t = &daw_bitcrush_type;
+  void *st = inst(t, NULL);
+  const uint32_t lat_on = t->latency(st);
+  drop(t, st);
+  st = inst(t, (const float[]){BC_ADC, 0, -1});
+  DAW_TEST_ASSERT(lat_on == 11 && t->latency(st) == 10,
+                  "its latency: 11, 10 with the ADC off (%u, %u)", lat_on,
+                  t->latency(st));
+  drop(t, st);
+  static const struct {
+    float bits, quant, out;
+  } dc[] = {{4, 100, 0.25f}, {4, 50, 0.275f}, {3.5f, 100, 0.35355339f}};
+  for (int k = 0; k < 3; k++) {
+    st = inst(t, (const float[]){BC_RATE, 44100, BC_BITS, dc[k].bits,
+                                 BC_QUANTIZE, dc[k].quant, -1});
+    for (uint32_t i = 0; i < 2 * LEN; i++) {
+      g_x[i] = 0.3f;
+    }
+    run(t, st, g_x, LEN, NULL, 0, 256);
+    drop(t, st);
+    DAW_TEST_ASSERT(fabsf(g_x[2 * (LEN - 1)] - dc[k].out) < 1e-4f,
+                    "0.3 at %g bits, quantize %g %%: %g (%.5f)",
+                    (double)dc[k].bits, (double)dc[k].quant, (double)dc[k].out,
+                    (double)g_x[2 * (LEN - 1)]);
+  }
+  st = inst(t, (const float[]){BC_RATE, 6000, BC_ADC, 0, -1});
+  sine(g_x, LEN, 1000, 0.5f);
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  drop(t, st);
+  const double a1 = tone(g_x, 0, LEN / 2, LEN, 1000);
+  const double i5 = 20 * log10(tone(g_x, 0, LEN / 2, LEN, 5000) / a1),
+               i7 = 20 * log10(tone(g_x, 0, LEN / 2, LEN, 7000) / a1);
+  DAW_TEST_ASSERT(fabs(20 * log10(a1 / 0.5) + 0.40) < 0.05 &&
+                      fabs(i5 + 14.0) < 0.3 && fabs(i7 + 16.9) < 0.3,
+                  "a 6 kHz hold: 1 kHz %.2f dB, its images at 5 and 7 kHz "
+                  "%.1f and %.1f",
+                  20 * log10(a1 / 0.5), i5, i7);
+  double alias[2];
+  for (int k = 0; k < 2; k++) {
+    st = inst(t, (const float[]){BC_RATE, 6000, BC_ADC, k ? 100.0f : 0.0f, -1});
+    sine(g_x, LEN, 5000, 0.5f);
+    run(t, st, g_x, LEN, NULL, 0, 256);
+    drop(t, st);
+    alias[k] = 20 * log10(tone(g_x, 0, LEN / 2, LEN, 1000) / 0.5);
+  }
+  DAW_TEST_ASSERT(alias[0] > -1 && alias[1] < -40,
+                  "5 kHz into a 6 kHz hold: its alias at 1 kHz %.1f dB, %.1f "
+                  "with the ADC",
+                  alias[0], alias[1]);
+  st = inst(t, (const float[]){BC_RATE, 20000, BC_ADC, 0, -1});
+  sine(g_x, LEN, 200, 0.5f);
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  drop(t, st);
+  const double zoh = sin(3.141592653589793 * 19800 / 20000) /
+                     (3.141592653589793 * 19800 / 20000) /
+                     (sin(3.141592653589793 * 200 / 20000) /
+                      (3.141592653589793 * 200 / 20000));
+  const double f19 = 20 * log10(tone(g_x, 0, LEN / 2, LEN, 19800) /
+                                tone(g_x, 0, LEN / 2, LEN, 200) / zoh);
+  DAW_TEST_ASSERT(fabs(f19 + 9.44) < 0.3,
+                  "the output filter at 19.8 kHz: %.2f dB (the plugin's -9.44)",
+                  f19);
+  st = inst(t, (const float[]){BC_MIX, 0, BC_BITS, 2, BC_ADC, 100, -1});
+  noise(g_x, LEN, 9);
+  memcpy(g_y, g_x, sizeof(g_x));
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  drop(t, st);
+  DAW_TEST_ASSERT(!memcmp(g_x + 2 * DAW_BC_DRY, g_y,
+                          (LEN - DAW_BC_DRY) * 2 * sizeof(float)),
+                  "fully dry: the input, %d frames late", DAW_BC_DRY);
+  const CHANGE ch[] = {{3000, BC_RATE, 9000},
+                       {9000, BC_BITS, 6},
+                       {15000, BC_DITHER, 50},
+                       {19000, BC_MIX, 40}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    st = inst(t, NULL);
+    noise(g_x, LEN, 5);
+    run(t, st, g_x, LEN, ch, 4, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "its knobs moving: blocks of 1024, 333 and 7 the same bits");
 }
 
 #define KHS_REVERB_HASH 0xfbe5de6adad072c9ull
@@ -2675,6 +2770,7 @@ int main(void) {
   test_pitchshift();
   test_chorus_and_saturator();
   test_saturator_oversampling();
+  test_bitcrush();
   test_reverb();
   test_time_blocks();
   test_disperser();

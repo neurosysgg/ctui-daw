@@ -424,7 +424,8 @@ or offline, and a command line:
   unison voices shifted and panned, the modulator and carrier passed
   through, added noise; c-µdsp's bank and follower),
   Saturator (soft, hard, fold, tube, root -- mda Overdrive's; off, 4x
-  or Kilohearts' Distortion's oversampling and filters) and Reverb (`reverb.c`, an 8-line FDN:
+  or Kilohearts' Distortion's oversampling and filters), Kilohearts'
+  Bitcrush (rate, bits, ADC / DAC, dither, quantize) and Reverb (`reverb.c`, an 8-line FDN:
   predelay, size, decay, damping, diffusion, modulation, width, low and
   high cut; Kilohearts' too: equal-power mix, a shelf's dB a second,
   the tail's level, its early reflections); Kilohearts' Disperser (up to 128 allpasses: amount,

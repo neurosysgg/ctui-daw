@@ -23,8 +23,10 @@ enum {
 };
 /* a note's flags: a slide (it bends the note sounding, starts none) */
 #define FLP_NOTE_SLIDE 0x0008
-/* a playlist item's flags: muted */
-#define FLP_ITEM_MUTED 0x1000
+/* a playlist item's flags: muted (FL 25-26: what Consolidate leaves
+ * under its render; 0x1000, read as it once, is something else -- on
+ * clips that play) */
+#define FLP_ITEM_MUTED 0x2000
 /* a channel's sample flags (143): loops */
 #define FLP_SAMPLE_LOOP 0x0008
 /* a channel's effect flags (70): reversed */

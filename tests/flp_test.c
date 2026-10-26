@@ -342,9 +342,10 @@ static unsigned char *song(size_t rs, size_t *n) {
   ev(&e, 99, 0);
   ev_wide(&e, 241, "Arrangement");
   BUF it = {0};
-  item(&it, rs, 0, 20481, 384, 0, 0xffffffffu, 0, 1);
+  /* 0x1000 not muted (FL 26's, on clips that play: ill's whispers) */
+  item(&it, rs, 0, 20481, 384, 0x1000, 0xffffffffu, 0, 1);
   item(&it, rs, 384, 20481, 96, 0, 96, 0, 1); /* its window from 96 */
-  item(&it, rs, 768, 20481, 384, 0x1000, 0xffffffffu, 0, 1); /* muted */
+  item(&it, rs, 768, 20481, 384, 0x2000, 0xffffffffu, 0, 1); /* muted */
   float off = ms_of(500);
   uint32_t offb;
   memcpy(&offb, &off, 4);

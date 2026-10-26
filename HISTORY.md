@@ -4,6 +4,25 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 82 (2026-10-26) [ctui-wm 289]: FL's mute bit
+
+ctui-wm's `notes/render-tests.md` "Found on the way: FL's mute bit".
+The user's "Kontakt is frozen" is FL's Consolidate: the part rendered to
+an audio clip on a track beside the MIDI, the MIDI's playlist items
+muted. FL 25-26 mute an item with flag **0x2000**; the import read
+0x1000 (on clips that play: ill's whispers). The render tests had
+played every consolidated part twice (live and its render) and left
+ill's whispers out.
+
+- FLP_ITEM_MUTED 0x2000 (flp_internal.h); muted automation clips and
+  audio channels' placement follow it.
+- The render tests again: closer to the exports in five of seven
+  (hello 0.959 -> 0.971, ukg 0.811 -> 0.892, wna 0.879 -> 0.910),
+  renders up to 4x faster; nights 0.964 -> 0.955 (its muted bass
+  MIDI, no render beside it: open).
+- Tests: flp_test's playlist -- a 0x1000 item plays, a 0x2000 one is
+  left out.
+
 ## Session 81 (2026-10-26) [ctui-wm 288]: Kilohearts' leftovers
 
 ctui-wm's `notes/vst-replace.md` "The Kilohearts leftovers": each

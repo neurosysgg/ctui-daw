@@ -178,7 +178,9 @@ into its lines and a division we lack as ms at the starting tempo, the
 Filter's band pass at its Q, the Limiter's release toward the input's
 level (c-µdsp's UDSP_LIMITER_LEVEL: 1.79 -> 0.016 dB at +20 dB); then
 the render tests (ctui-wm's notes/render-tests.md: eight of the user's
-projects rendered and measured, FL's start values fixed). Next:
+projects rendered and measured, FL's start values fixed). Session
+82: FL's mute bit (0x2000, not 0x1000): consolidated parts no longer
+play twice. Next:
 ctui-wm's notes/vst-replace.md "Next".
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's

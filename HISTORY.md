@@ -4,6 +4,26 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 83 (2026-10-26) [ctui-wm 290]: FL's mixer EQ
+
+ctui-wm's `notes/render-tests.md` "The top end, looked into". The
+inserts' own EQ, reported "left out" in every render test, now an EQ
+Eight after the insert's slots when one of its three levels isn't 0:
+a low shelf, a bell, a high shelf.
+
+- flp.c reads 225's `0x1fd0-2` (levels, hundredths of a dB),
+  `0x1fd8-a` (frequencies) and `0x1fe0-2` (widths) into FLP_INSERT's
+  `eq_level` / `eq_freq` / `eq_width` (defaults 5777 / 33145 / 55825,
+  17500; `eq` gone). flp_mixer.c's `mixer_eq`: the frequencies
+  DawVert's law, `10 x 1600 ^ sqrt(raw / 65536)` (90 Hz, 1.9 kHz,
+  9 kHz the defaults), the widths as Parametric EQ 2's, the shelves'
+  curves guessed (the VM pins them); reported "the inserts' own EQ:
+  EQ Eight (its widths and curves guessed)".
+- The render tests: hello 0.971 -> 0.974, take me away 0.985 ->
+  0.988, the rest within 0.002.
+- Tests: flp_test's mixer -- VERB's -18 dB high shelf from 3.7 kHz: an
+  EQ Eight after its reverb, that band the only one on.
+
 ## Session 82 (2026-10-26) [ctui-wm 289]: FL's mute bit
 
 ctui-wm's `notes/render-tests.md` "Found on the way: FL's mute bit".

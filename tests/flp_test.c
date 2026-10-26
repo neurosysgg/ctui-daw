@@ -245,6 +245,8 @@ static void mixer(BUF *e) {
   init(&v, 3, 0, 0x2000 + 1, 0);    /* into DRUMS: a sidechain */
   init(&v, 3, 0, 0x2000 + 4, 6400); /* its send to VERB */
   init(&v, 0, 0, 0x1fc0, 6400);     /* the master where it was saved */
+  init(&v, 4, 0, 0x1fd2, -1800);    /* VERB's own EQ: its highs -18 dB */
+  init(&v, 4, 0, 0x1fda, 42199);    /* ... from 3.7 kHz */
   ev_data(e, 225, v.b, v.n);
   free(v.b);
 }
@@ -502,10 +504,23 @@ static void test_mixer(const DAW_PROJECT *p) {
                       1e-4,
                   "a route's level folded into the fader");
   DAW_TEST_ASSERT(
-      verb->kind == DAW_TRACK_RETURN && verb->chain.n_devices == 1 &&
+      verb->kind == DAW_TRACK_RETURN && verb->chain.n_devices == 2 &&
           bass->chain.mixer.send[0] > 0.1f &&
           bass->chain.mixer.send[0] < 0.5f && kick->chain.mixer.send[0] == 0,
       "a bus fed only by sends: a return, the send's level");
+  const DAW_DEVICE *eq =
+      verb->chain.n_devices == 2 ? verb->chain.devices[1] : NULL;
+  const float *q = eq ? eq->params : NULL;
+  const int on1 = eq ? daw_param_index(eq->type, "band1 on") : -1,
+            on3 = eq ? daw_param_index(eq->type, "band3 on") : -1;
+  DAW_TEST_ASSERT(
+      eq && !strcmp(eq->type->id, "daw.eq8") && on1 >= 0 && on3 >= 0 &&
+          q[on1] == 0 && q[on3] == 1 && q[on3 + 1] == UDSP_EQ_HIGH_SHELF &&
+          fabs(q[on3 + 2] - 10 * pow(1600, sqrt(42199 / 65536.0))) < 1 &&
+          q[on3 + 3] == -18,
+      "an insert's own EQ: an EQ Eight after its effects, the band set "
+      "(a high shelf, -18 dB at %g Hz) the only one on",
+      q && on3 >= 0 ? (double)q[on3 + 2] : 0.0);
   const DAW_DEVICE *keyed = wet ? wet->devices[0] : NULL;
   DAW_TEST_ASSERT(keyed && keyed->input[1].track == bass->id &&
                       keyed->input[1].tap == DAW_TAP_POST_MIXER,

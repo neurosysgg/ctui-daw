@@ -460,7 +460,8 @@ clip envelopes).
 
 - FL Studio import (fl1's and fl2's leftovers; notes/flp.md "Steps"):
   FL's fader / knob curves guessed (a test project from the VM pins
-  them), the mixer's own EQ and stereo separation, polarity / swap, a
+  them), the mixer's own EQ's curves (session 83: guessed), stereo
+  separation, polarity / swap, a
   second route that isn't a send, a return sending to an earlier one,
   MIDI Out channels' notes not reaching a slot's plugin; automation
   (fl3's leftovers): FL's tension formula guessed (a power bend), the

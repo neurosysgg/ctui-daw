@@ -148,7 +148,9 @@ typedef struct {
   uint8_t route[FLP_MAX_INSERTS];
   int32_t level[FLP_MAX_INSERTS];
   int32_t volume, pan, separation; /* 225's (FLP_UNSET none) */
-  int eq;                          /* its EQ's levels not all 0 */
+  /* its EQ's bands (low shelf, peak, high shelf), 225's: the levels in
+   * hundredths of a dB (+-1800), the frequencies and widths of 65536 */
+  int32_t eq_level[3], eq_freq[3], eq_width[3];
 } FLP_INSERT;
 
 typedef struct {

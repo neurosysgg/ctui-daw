@@ -28,6 +28,7 @@
 
 #include "engine/device.h"
 #include "engine/utility.h"
+#include "fx/eq.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -326,6 +327,46 @@ static int slot_levels(MIX *m, int i, int k, DAW_CHAIN *wet, DAW_CHAIN *dry,
   return 1;
 }
 
+/* the insert's own EQ (FL's mixer EQ: a low shelf, a peak, a high shelf,
+ * after the slots) as an EQ Eight's first three bands, when a level isn't
+ * 0. Its frequencies DawVert's law (90 Hz, 1.9 and 9 kHz the defaults);
+ * the widths read as Parametric EQ 2's and the shelves' curves guessed */
+static void mixer_eq(MIX *m, int i, DAW_CHAIN *ch) {
+  const FLP_INSERT *in = &m->d->ins[i];
+  if (!in->eq_level[0] && !in->eq_level[1] && !in->eq_level[2]) {
+    return;
+  }
+  DAW_DEVICE *eq = daw_chain_add(ch, "daw.eq8");
+  if (!eq) {
+    daw_flp_failed(m->b);
+    return;
+  }
+  static const int shape[3] = {UDSP_EQ_LOW_SHELF, UDSP_EQ_BELL,
+                               UDSP_EQ_HIGH_SHELF};
+  for (int k = 0; k < 8; k++) {
+    char name[32];
+    snprintf(name, sizeof name, "band%d on", k + 1);
+    daw_device_set(eq, name, k < 3 && in->eq_level[k] != 0);
+    if (k >= 3) {
+      continue;
+    }
+    const double v = fmin(fmax(in->eq_freq[k] / 65536.0, 0), 1),
+                 w = fmin(fmax(in->eq_width[k] / 65536.0, 0), 1);
+    const double q = k == 1 ? 1 / ((w + 0.01) * 3) : fmax((1 - w) * 1.2, 0.1);
+    snprintf(name, sizeof name, "band%d shape", k + 1);
+    daw_device_set(eq, name, (float)shape[k]);
+    snprintf(name, sizeof name, "band%d freq", k + 1);
+    daw_device_set(eq, name, (float)(10 * pow(1600, sqrt(v))));
+    snprintf(name, sizeof name, "band%d gain", k + 1);
+    daw_device_set(eq, name,
+                   (float)fmin(fmax(in->eq_level[k] / 100.0, -18), 18));
+    snprintf(name, sizeof name, "band%d q", k + 1);
+    daw_device_set(eq, name, (float)q);
+  }
+  daw_flp_report(m->d, "the inserts' own EQ: EQ Eight (its widths and "
+                       "curves guessed)");
+}
+
 static void effects(MIX *m, int i, DAW_CHAIN *ch) {
   FLP_BUILD *b = m->b;
   const FLP_INSERT *in = &m->d->ins[i];
@@ -387,6 +428,7 @@ static void effects(MIX *m, int i, DAW_CHAIN *ch) {
       m->node[i].first = dev;
     }
   }
+  mixer_eq(m, i, ch);
 }
 
 /* the report's lines for what an insert has that doesn't come across */
@@ -395,9 +437,6 @@ static void insert_leftovers(MIX *m, int i) {
   const char *name = in->name ? in->name : i ? "an insert" : "the master";
   if (in->separation != FLP_UNSET && in->separation != 0) {
     daw_flp_report(m->d, "%s: its stereo separation: left out", name);
-  }
-  if (in->eq) {
-    daw_flp_report(m->d, "%s: its mixer EQ: left out", name);
   }
   if (in->flags & (FLP_INSERT_POLARITY | FLP_INSERT_SWAP)) {
     daw_flp_report(m->d, "%s: its polarity / L-R swap: left out", name);

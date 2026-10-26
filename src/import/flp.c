@@ -487,6 +487,11 @@ static FLP_INSERT *inserts(FLP_DOC *doc) {
       FLP_INSERT *in = &doc->ins[i];
       in->volume = in->pan = in->separation = FLP_UNSET;
       in->flags = FLP_INSERT_ENABLED | FLP_INSERT_FX_ON;
+      for (int k = 0; k < 3; k++) {
+        static const int32_t freq[3] = {5777, 33145, 55825};
+        in->eq_freq[k] = freq[k];
+        in->eq_width[k] = 17500;
+      }
       for (int k = 0; k < FLP_MAX_INSERTS; k++) {
         in->level[k] = FLP_UNSET;
       }
@@ -511,7 +516,8 @@ static void pending_clear(FLP_DOC *doc) {
  * to insert XX), else the older ones (0x2000 + (insert + 128) * 64 +
  * slot; the low byte's top two bits: a slot's, a route to 0-63, to
  * 64-127, the insert's). A parameter: 0 a slot on, 1 its mix; 0xc0 the
- * volume, 0xc1 pan, 0xc2 stereo separation, 0xd0-0xd2 the EQ's levels. */
+ * volume, 0xc1 pan, 0xc2 stereo separation, 0xd0-0xd2 the EQ's levels,
+ * 0xd8-0xda its frequencies, 0xe0-0xe2 its widths. */
 static void init_values(FLP_DOC *doc, const uint8_t *p, size_t n) {
   for (size_t at = 0; at + 12 <= n; at += 12) {
     const uint32_t loc = u32(p + at + 4), hi = loc >> 16, lo = loc & 0xffff;
@@ -557,8 +563,12 @@ static void init_values(FLP_DOC *doc, const uint8_t *p, size_t n) {
       in->pan = val;
     } else if (param == 0xc2) {
       in->separation = val;
-    } else if (param >= 0xd0 && param <= 0xd2 && val != 0) {
-      in->eq = 1;
+    } else if (param >= 0xd0 && param <= 0xd2) {
+      in->eq_level[param - 0xd0] = val;
+    } else if (param >= 0xd8 && param <= 0xda) {
+      in->eq_freq[param - 0xd8] = val;
+    } else if (param >= 0xe0 && param <= 0xe2) {
+      in->eq_width[param - 0xe0] = val;
     }
   }
 }

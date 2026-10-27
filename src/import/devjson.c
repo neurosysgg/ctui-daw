@@ -320,6 +320,11 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     ctui_buf_printf(b, "\"split\": ");
     ctui_json_quote(b, SPLITS[d->split]);
   }
+  if (t->role == DAW_ROLE_RACK && d->dry_bands) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"dry\": \"bands\"");
+  }
   if (t->role == DAW_ROLE_RACK) {
     ctui_buf_printf(b, ",");
     indent(b, in + 1);
@@ -685,6 +690,8 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
        k++) {
     d->split = strcmp(split, SPLITS[k]) ? d->split : k;
   }
+  d->dry_bands = t->role == DAW_ROLE_RACK &&
+                 !strcmp(ctui_json_str(ctui_json_get(v, "dry"), ""), "bands");
   const CTUI_JSON *fg = ctui_json_get(v, "folded_groups");
   if (fg && fg->type == CTUI_JSON_ARRAY) {
     d->folded_groups = 0;

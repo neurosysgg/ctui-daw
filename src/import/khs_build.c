@@ -755,14 +755,15 @@ static DAW_DEVICE *stereo(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
 /* --- v4d2: the 3-Band EQ -------------------------------------------------
  */
 
-/* Kilohearts' 3-Band EQ as daw.eq3, Ableton's EQ Three: its splits and
- * gains (dB) */
+/* Kilohearts' 3-Band EQ as daw.eq3 shaped as its shelves (measured: not
+ * Ableton's crossover): its splits and gains (dB) */
 static DAW_DEVICE *three_band(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
                               const CTUI_JSON *m) {
   DAW_DEVICE *d = add(b, ch, "daw.eq3");
   if (!d) {
     return NULL;
   }
+  set(d, "shape", DAW_EQ3_SHELVES);
   static const char *const GAINS[][2] = {
       {"low_gain", "low"}, {"mid_gain", "mid"}, {"high_gain", "high"}};
   for (size_t i = 0; i < 3; i++) {
@@ -775,10 +776,10 @@ static DAW_DEVICE *three_band(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   }
   const double lo = daw_khs_num(m, "low_split", 250),
                hi = daw_khs_num(m, "high_split", 2500);
-  if (lo < 30 || lo > 5000 || hi < 200 || hi > 18000) {
+  if (lo < 20 || lo > 5000 || hi < 200 || hi > 18000) {
     report(b, "a 3-Band EQ's splits %.0f / %.0f Hz: held to ours", lo, hi);
   }
-  set(d, "freq low", clamp(lo, 30, 5000));
+  set(d, "freq low", clamp(lo, 20, 5000));
   set(d, "freq high", clamp(hi, 200, 18000));
   b->made = "our EQ Three";
   return d;
@@ -1115,8 +1116,8 @@ static DAW_DEVICE *device_in(DAW_DEVICE *d, const char *id) {
  * octaves; HI_RATIO a slope 2 * 60^-n (1:2 .. 30:1, 1:1 at 0.17) and
  * LO_RATIO 30^(1 - 2n) (1:30 .. 30:1), Dynamics' (measured, its own
  * texts); ATTACK / RELEASE its 0.2 .. 5 multipliers in octaves as our ms
- * (att_ms, rel_ms). Dynamics' are measured; the others' ranges past mix
- * are guesses still */
+ * (att_ms, rel_ms). Every range the plugin's own (its texts through
+ * vst3host's sweep: ctui-wm's notes/render-tests.md) */
 enum { LIN, DB, LOG, HI_RATIO, LO_RATIO, ATTACK, RELEASE };
 typedef struct {
   const char *type, *param; /* Kilohearts' module and parameter */
@@ -1126,7 +1127,7 @@ typedef struct {
 } KNOB;
 
 static const KNOB KNOBS[] = {
-    {"gain", "gain", "daw.utility", "gain", DB, -36, 36, 1},
+    {"gain", "gain", "daw.utility", "gain", DB, -30, 30, 1},
     {"distortion", "mix", "daw.saturator", "dry/wet", LIN, 0, 1, 100},
     {"distortion", "drive", "daw.saturator", "drive", DB, -6.0206, 20, 1},
     {"distortion", "bias", "daw.saturator", "bias", LIN, -1, 1, 1},
@@ -1145,11 +1146,11 @@ static const KNOB KNOBS[] = {
     {"dynamics", "attack", "daw.dynamics", "attack", ATTACK, 0.2, 5, 1},
     {"dynamics", "release", "daw.dynamics", "release", RELEASE, 0.2, 5, 1},
     {"dynamics", "mix", "daw.dynamics", "mix", LIN, 0, 1, 100},
-    {"filter", "cutoff", "daw.eq8", "band1 freq", LOG, 20, 20000, 1},
-    {"filter", "gain", "daw.eq8", "band1 gain", LIN, -18, 18, 1},
+    {"filter", "cutoff", "daw.eq8", "band1 freq", LOG, 20, 20480, 1},
+    {"filter", "gain", "daw.eq8", "band1 gain", LIN, -12, 12, 1},
     {"vocal_filter", "cutoff_1", "daw.eq8", "band1 freq", LIN, 200, 900, 1},
     {"vocal_filter", "cutoff_2", "daw.eq8", "band2 freq", LIN, 500, 2500, 1},
-    {"delay", "delay_time", "daw.delay", "time left", LOG, 0.001, 2, 1000},
+    {"delay", "delay_time", "daw.delay", "time left", LOG, 0.01, 5, 1000},
     {"delay", "feedback", "daw.delay", "feedback", LIN, 0, 1, 100},
     {"delay", "duck", "daw.delay", "duck", LIN, 0, 1, 100},
     {"delay", "pan", "daw.delay", "pan", LIN, -1, 1, 1},
@@ -1159,15 +1160,15 @@ static const KNOB KNOBS[] = {
     {"unison", "mix", "daw.ensemble", "dry/wet", LIN, 0, 1, 100},
     {"unison", "detune", "daw.ensemble", "detune", LIN, 0, 1, 100},
     {"unison", "spread", "daw.ensemble", "spread", LIN, 0, 1, 100},
-    {"reverb", "decay", "daw.reverb", "decay", LOG, 0.1, 30, 1},
+    {"reverb", "decay", "daw.reverb", "decay", LOG, 0.5, 30, 1},
     {"reverb", "mix", "daw.reverb", "dry/wet", LIN, 0, 1, 100},
     {"graphic_eq", "current_state/mix", "daw.graphiceq", "amount", LIN, 0, 1,
      100},
     {"graphic_eq", "current_state/gain", "daw.graphiceq", "output", LIN, -30,
      30, 1},
-    {"quick_eq", "low_gain", "daw.eq3", "low", LIN, -24, 24, 1},
-    {"quick_eq", "mid_gain", "daw.eq3", "mid", LIN, -24, 24, 1},
-    {"quick_eq", "high_gain", "daw.eq3", "high", LIN, -24, 24, 1},
+    {"quick_eq", "low_gain", "daw.eq3", "low", LIN, -16, 16, 1},
+    {"quick_eq", "mid_gain", "daw.eq3", "mid", LIN, -16, 16, 1},
+    {"quick_eq", "high_gain", "daw.eq3", "high", LIN, -16, 16, 1},
     {"phaser", "mix", "daw.phaser", "dry/wet", LIN, 0, 1, 100},
     {"phaser", "cutoff", "daw.phaser", "freq", LOG, 40, 10000, 1},
     {"phaser", "depth", "daw.phaser", "amount", LIN, 0, 1, 80},
@@ -1599,6 +1600,9 @@ static DAW_DEVICE *multipass(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   if (!c) {
     return NULL;
   }
+  /* its dry its split's bands summed, not what came in: at mix 0 the
+   * input through its crossovers, whatever its lanes hold (measured) */
+  rack->dry_bands = 1;
   MADES made;
   void *was;
   begin(b, &made, &was);

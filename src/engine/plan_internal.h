@@ -93,6 +93,9 @@ typedef struct {
 #define MERGE_ID(rack) ((rack) | 0x40000000u)
 /* an effect rack's dry / wet and gain (v4b, rackmix.h's daw.rackmix) */
 #define MIX_ID(rack) ((rack) | 0x20000000u)
+/* the crossover a dry goes through (a rack's dry_bands): its id the band
+ * split's it copies, so that split's points reach it too */
+#define DRY_ID(split) ((split) | 0x10000000u)
 
 /* Delay compensation (d9b): a delay line in a buffer's way, n frames,
  * its state (where it is, the frames in it) handed from plan to plan as

@@ -4,6 +4,52 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 89 (2026-10-27) [ctui-wm 293]: Multipass's dry, the 3-Band EQ's shelves, Kilohearts' knob ranges
+
+take me away's SNARE Snap Heap, its third lane (a nested Snap Heap,
+"VR - ALL IN ONE": seven lanes, two Multipasses, eight macros) taken
+apart against the real one, then the devices off measured through the
+plugins.
+
+- **A Multipass's dry is its crossover's sum**, not its input: at mix 0
+  the real one gives the input through its crossovers whatever its lanes
+  hold (-100.5 dB against our split with its bands bypassed). A rack's
+  `dry_bands` (saved as `"dry": "bands"`; `plan_build.c`'s `dry_of`):
+  its dry through a crossover of its own, a copy of the first band split
+  in its first chain (`DRY_ID`, that split's points reaching it live
+  too), the bands summed. The Multipass import sets it. The OTT
+  Multipass at 39 %: +0.7 -> -38.7 dB.
+- **Kilohearts' 3-Band EQ is two shelves, not a crossover**: RBJ's (c-µdsp's
+  shelves) at Q 0.6 exactly, at the splits, at the low's and the high's
+  gains less the mid's, the mid a gain over it all -- little phase (-13 deg
+  at its split; our crossover turned 178 deg there, which cancelled
+  against the dry). daw.eq3's new "shape" (`DAW_EQ3_SHELVES`; the
+  crossover stays the default, Ableton's): the plugin's impulses to
+  -98 .. -138 dB in seven settings; the import shapes it so; the low
+  split from 20 Hz (theirs from 25).
+- **Kilohearts' knob ranges, all measured** (vst3host's `sweep` on each
+  plugin, its own texts; `khs_build.c`'s KNOBS, what a macro or
+  modulator moves): Gain +-30 dB (ours +-36: the snare's Drive macro
+  0.9 dB off), Filter +-12 dB and 20 .. 20480 Hz, Delay 10 ms .. 5 s,
+  Reverb's decay from 0.5 s, the 3-Band EQ +-16 dB. The rest were right.
+- The nested Snap Heap's lane 2 (+0.9 dB residual) -> -28.3; the whole
+  Snap Heap -0.4 -> -21.3 dB. Found on the way, the real one's: an
+  all-muted parallel pair after a pair whose last lane plays is silent
+  (else it passes through); a snap-in "enabled": false inside it still
+  colours (which one not found). Both only in our dissection: the
+  project mutes nothing.
+- The songs: take me away's SNAREs +0.7 / -0.3 -> -3.5 / -4.0 dB, the
+  master -7.7 -> -7.9; hello's snares too (master -13.5 -> -14.6);
+  dubstep id's BASSES WET LAYER -3.5 -> -15.3. A kHs Pitch Shifter
+  decorrelates whatever changes before it (its grains): in context the
+  SNARE's devices measure only with it bypassed on both sides -- the
+  first Transient Shaper -10.6 dB, the Snap Heap -15.7, the Distortion
+  -24.1, the second Transient Shaper -34.5.
+- Tests: split_test's dry through the bands (mix 0, saved, a split point
+  moved live -- broken on purpose, it fails); fx_test's shelves at the
+  plugin's own levels, block sizes the same bits, their hash; khs_test's
+  ranges, the Multipass's dry, the 3-Band EQ's shape.
+
 ## Session 88 (2026-10-27) [ctui-wm 292]: Kilohearts' Convolver and Frequency Shifter, measured
 
 With the real Convolver hearing its impulse at last, take me away's

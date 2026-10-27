@@ -414,7 +414,96 @@ static void test_saved(void) {
   daw_project_free(p);
 }
 
+/* the last of n blocks of pl's output into out (1024 frames) */
+static void blocks(DAW_PLAN *pl, DAW_TRANSPORT *tr, int n, float *out) {
+  for (int b = 0; b < n; b++) {
+    daw_plan_process(pl, out, 1024, tr);
+  }
+}
+
+/* a rack's dry through its chain's band split (dry_bands, Kilohearts'
+ * Multipass): at mix 0 the split's bands summed -- what the split gives
+ * with nothing in its bands, at mix 100 -- not the input; saved; a split
+ * point moved live moves the dry's crossover too */
+static void test_dry_bands(void) {
+  DAW_DEVICE *outer;
+  tone(1000.0f);
+  DAW_PROJECT *p = project(DAW_RACK_WHOLE, 1, &outer);
+  DAW_DEVICE *in = daw_chain_add(outer->chains[0], DAW_EFFECT_RACK);
+  in->split = DAW_RACK_BANDS;
+  for (int k = 0; k < 3; k++) {
+    daw_rack_add_chain(in, "c");
+  }
+  daw_device_set(in, "split 1", 500.0f);
+  daw_device_set(in, "split 2", 1100.0f);
+  render(p, &want); /* the bands summed, all wet */
+  const float ap = worst(&want, 2, zero);
+  outer->params[DAW_RACK_MIX] = 0.0f;
+  render(p, &got);
+  const float plain = worst(&got, 2, as_is);
+  outer->dry_bands = 1;
+  render(p, &got);
+  const float dry = worst(&got, 2, as_is);
+  OUT x;
+  input(p, outer, &x);
+  float moved = 0.0f; /* how far the crossover's sum is from the input */
+  for (int i = 0; i < 2 * FRAMES; i++) {
+    const float d = fabsf(want.s[i] - x.s[i]);
+    moved = d > moved ? d : moved;
+  }
+  DAW_TEST_ASSERT(ap > 0.2f && moved > 0.1f && plain > 0.1f && dry < 1e-6f,
+                  "mix 0: the input (%g off the bands' sum), with dry_bands "
+                  "the bands' sum (%g off; it %g off the input)",
+                  plain, dry, moved);
+  char *text = daw_preset_text(outer);
+  char err[256];
+  DAW_DEVICE *back = text ? daw_preset_build(p, &p->tracks[0]->chain, 2, text,
+                                             0, err, sizeof err)
+                          : NULL;
+  DAW_TEST_ASSERT(text && strstr(text, "\"dry\": \"bands\"") && back &&
+                      back->dry_bands,
+                  "saved as \"dry\": \"bands\", read back");
+  free(text);
+  if (back) {
+    daw_chain_remove(&p->tracks[0]->chain, 2);
+  }
+  /* split 2 moved on a running plan: the dry where a plan built there is */
+  static float a[1024 * 2], b[1024 * 2];
+  DAW_TRANSPORT tr;
+  daw_device_set(in, "split 2", 2500.0f);
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  daw_device_set(in, "split 2", 1100.0f);
+  DAW_PLAN *ref = daw_plan_build(p, NULL, err, sizeof err);
+  if (!pl || !ref) {
+    DAW_TEST_ASSERT(0, "built (%s)", err);
+    daw_plan_free(pl);
+    daw_plan_free(ref);
+    daw_project_free(p);
+    return;
+  }
+  daw_transport_at(&tr, &p->tempo, p->rate, 0, 1);
+  daw_plan_start(ref);
+  blocks(ref, &tr, 24, a);
+  daw_transport_at(&tr, &p->tempo, p->rate, 0, 1);
+  daw_plan_start(pl);
+  blocks(pl, &tr, 8, b);
+  const int took = daw_plan_param(pl, in->id, DAW_RACK_SPLIT(1), 1100.0f);
+  blocks(pl, &tr, 16, b);
+  float off = 0.0f;
+  for (int i = 0; i < 2048; i++) {
+    const float d = fabsf(a[i] - b[i]);
+    off = d > off ? d : off;
+  }
+  DAW_TEST_ASSERT(took && off < 1e-3f,
+                  "split 2 to 1100 Hz live: the dry as built there (%g off)",
+                  off);
+  daw_plan_free(pl);
+  daw_plan_free(ref);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_dry_bands();
   test_bands_12();
   test_bands_linear();
   test_mid_side();

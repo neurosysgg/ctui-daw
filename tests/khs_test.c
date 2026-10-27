@@ -17,6 +17,7 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
+#include "engine/eq3.h"
 #include "engine/graphiceq.h"
 #include "engine/model.h"
 #include "engine/updown.h"
@@ -830,7 +831,7 @@ static int vol(const DAW_CHAIN *c, double v) {
  * 24 dB as our crossover (measured) -- a band's gain its chain's, one muted
  * silent (measured; its snap-ins bypassed), a Resonator a placeholder holding
  * its model --, its post lane (7); its master's mix the rack's own dry /
- * wet */
+ * wet, its dry through the bands' crossover (measured) */
 static void test_multipass(void) {
   DAW_CHAIN *ch;
   const char *made = "";
@@ -841,11 +842,11 @@ static void test_multipass(void) {
   DAW_TEST_ASSERT(
       is(d, DAW_EFFECT_RACK) && ch->n_devices == 1 && d->n_chains == 1 &&
           vol(wet, 1) && d->params[DAW_RACK_MIX] == 25.0f &&
-          d->params[DAW_RACK_GAIN] == 0.0f && is(pre, "daw.utility") &&
-          near(pv(pre, "gain"), -6.0206) && is(post, "daw.limiter") &&
-          wet->n_devices == 3,
-      "a Multipass: our rack, its master's mix its dry / wet, "
-      "lane 6 before the bands, lane 7 after");
+          d->params[DAW_RACK_GAIN] == 0.0f && d->dry_bands &&
+          is(pre, "daw.utility") && near(pv(pre, "gain"), -6.0206) &&
+          is(post, "daw.limiter") && wet->n_devices == 3,
+      "a Multipass: our rack, its master's mix its dry / wet (the dry "
+      "through the bands' crossover), lane 6 before the bands, lane 7 after");
   int splits = bands && bands->split == DAW_RACK_BANDS && bands->n_chains == 5;
   static const float at[] = {100, 500, 2000, 8000};
   for (int k = 0; splits && k < 4; k++) {
@@ -917,8 +918,8 @@ static void test_snap_heap(void) {
 
 /* a modulation: target module and path, its source macro, its amount */
 /* a Snap Heap's macros onto ours: a unipolar one on a Distortion's mix
- * (0 + 1 at 0.5: 50 %), a bipolar one on a Gain (0 dB +-0.2 of a guessed
- * -36..+36 dB: at 0.25, -7.2 dB), an inverted one on a nested Multipass'
+ * (0 + 1 at 0.5: 50 %), a bipolar one on a Gain (0 dB +-0.2 of its
+ * -30..+30 dB: at 0.25, -6 dB), an inverted one on a nested Multipass'
  * mix (at 0.25: 75 %), the first on the nested one's macro 2 (0.2 + 0.5
  * at 0.5); one on another modulation's depth and a modulator's route
  * reported, the empty slots past numModulations left */
@@ -1057,8 +1058,8 @@ static void test_macros(void) {
                   "a unipolar macro on a Distortion's mix: 50 %% at 0.5 "
                   "(%g)",
                   sat ? (double)pv(sat, "dry/wet") : -1.0);
-  DAW_TEST_ASSERT(is(gain, "daw.utility") && near(pv(gain, "gain"), -7.2),
-                  "a bipolar one on a Gain: -7.2 dB at 0.25 (%g)",
+  DAW_TEST_ASSERT(is(gain, "daw.utility") && near(pv(gain, "gain"), -6),
+                  "a bipolar one on a Gain: -6 dB at 0.25 (%g)",
                   gain ? (double)pv(gain, "gain") : -1.0);
   DAW_TEST_ASSERT(is(inner, DAW_EFFECT_RACK) &&
                       near(inner->params[DAW_RACK_MIX], 75) &&
@@ -1411,8 +1412,8 @@ static void test_stereo(void) {
   DAW_TEST_ASSERT(is(d, "daw.utility") && pv(d, "mute") == 1, "neither: muted");
 }
 
-/* v4d2: a 3-Band EQ as our EQ Three; Bright on its high gain (bipolar,
- * a third of the knob: +-24 dB, a guess, so +-16) */
+/* v4d2: a 3-Band EQ as our EQ Three shaped as its shelves; Bright on its
+ * high gain (bipolar, a third of the knob: +-16 dB, measured, so +-10.7) */
 static void test_three_band(void) {
   DAW_CHAIN *ch;
   const char *made = "";
@@ -1425,13 +1426,14 @@ static void test_three_band(void) {
       is(d, "daw.eq3") && near(pv(d, "low"), 0) &&
           near(pv(d, "mid"), -2.9509802) && near(pv(d, "high"), 2.4276276) &&
           near(pv(d, "freq low"), 220) && near(pv(d, "freq high"), 1678.9203) &&
+          near(pv(d, "shape"), DAW_EQ3_SHELVES) &&
           !strcmp(made, "our EQ Three") && !lines[0],
       "a 3-Band EQ: its splits and gains");
   d = made_of(M("\"$type\": \"quick_eq\", \"high_gain\": \"30\", "
                 "\"low_split\": \"10\""),
               &ch, &made);
   DAW_TEST_ASSERT(is(d, "daw.eq3") && near(pv(d, "high"), 24) &&
-                      near(pv(d, "freq low"), 30) &&
+                      near(pv(d, "freq low"), 20) &&
                       strstr(lines, "high gain of 30.0 dB: held to our 24") &&
                       strstr(lines, "splits 10 / 2500 Hz: held to ours"),
                   "past our ranges: held, reported");
@@ -1456,10 +1458,10 @@ static void test_three_band(void) {
   const DAW_MACRO_MAP *m =
       hg >= 0 ? daw_macro_of(proj, eq->id, (uint32_t)hg, &rack) : NULL;
   DAW_TEST_ASSERT(
-      is(eq, "daw.eq3") && m && fabs(m->min + 0.33289492 * 48) < 1e-3 &&
-          fabs(m->max - 0.33289492 * 48) < 1e-3 &&
-          fabs(pv(eq, "high") - 0.8 * 0.33289492 * 48) < 1e-3,
-      "Bright on the high gain: -16 .. +16 dB, at 0.9 +12.8 (%g .. "
+      is(eq, "daw.eq3") && m && fabs(m->min + 0.33289492 * 32) < 1e-3 &&
+          fabs(m->max - 0.33289492 * 32) < 1e-3 &&
+          fabs(pv(eq, "high") - 0.8 * 0.33289492 * 32) < 1e-3,
+      "Bright on the high gain: -10.7 .. +10.7 dB, at 0.9 +8.5 (%g .. "
       "%g, %g)",
       m ? m->min : -1.0, m ? m->max : -1.0, eq ? (double)pv(eq, "high") : -1.0);
 }
@@ -1835,10 +1837,10 @@ static void test_inner_macros(void) {
                   "-1, at 1 -1");
   const int f = eq ? daw_param_index(eq->type, "band1 freq") : -1;
   m = f >= 0 ? daw_macro_of(proj, eq->id, (uint32_t)f, &rack) : NULL;
-  const double n0 = log(10.0) / log(1000.0);
+  const double n0 = log(10.0) / log(1024.0);
   DAW_TEST_ASSERT(is(eq, "daw.eq8") && m && near(m->min, 200) &&
-                      fabs(m->max - 20 * pow(1000, n0 + 0.5)) < 0.5 &&
-                      fabs(pv(eq, "band1 freq") - 20 * pow(1000, n0 + 0.3)) <
+                      fabs(m->max - 20 * pow(1024, n0 + 0.5)) < 0.5 &&
+                      fabs(pv(eq, "band1 freq") - 20 * pow(1024, n0 + 0.3)) <
                           0.5,
                   "Hi Cut on the Filter's cutoff: 200 Hz .. %.0f, at 0.6 %.0f",
                   m ? m->max : -1.0, eq ? (double)pv(eq, "band1 freq") : -1.0);

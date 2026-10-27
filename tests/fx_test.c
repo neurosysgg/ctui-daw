@@ -1146,6 +1146,65 @@ static void test_eq3(void) {
                   (unsigned long long)h[0]);
 }
 
+#define EQ3_SHELVES_HASH 0x3b3105ec857b5d8eull
+
+/* shaped as shelves (Kilohearts' 3-Band EQ): the plugin's own levels
+ * (through vst3host: ctui-wm's notes/render-tests.md) -- the low +12 at
+ * 220 Hz, the mid +12 over the shelves pulled back, all three set */
+static void test_eq3_shelves(void) {
+  const float lo[] = {
+      EQ3_SHAPE, DAW_EQ3_SHELVES, EQ3_FREQ_LOW, 220, EQ3_FREQ_HIGH,
+      2200,      EQ3_LOW,         12,           -1};
+  const double l[3] = {eq3_level(lo, 20), eq3_level(lo, 220),
+                       eq3_level(lo, 1000)};
+  DAW_TEST_ASSERT(fabs(l[0] - 11.96) < 0.02 && fabs(l[1] - 6.00) < 0.02 &&
+                      fabs(l[2] - 0.27) < 0.02,
+                  "the low +12: 20 Hz %.2f (11.96), at its split %.2f (6.00), "
+                  "1 kHz %.2f (0.27) dB",
+                  l[0], l[1], l[2]);
+  const float mid[] = {
+      EQ3_SHAPE, DAW_EQ3_SHELVES, EQ3_FREQ_LOW, 220, EQ3_FREQ_HIGH,
+      2200,      EQ3_MID,         12,           -1};
+  const float all[] = {EQ3_SHAPE,
+                       DAW_EQ3_SHELVES,
+                       EQ3_FREQ_LOW,
+                       220,
+                       EQ3_FREQ_HIGH,
+                       2200,
+                       EQ3_LOW,
+                       6,
+                       EQ3_MID,
+                       -6,
+                       EQ3_HIGH,
+                       6,
+                       -1};
+  const double m = eq3_level(mid, 1000), a = eq3_level(all, 500),
+               a20 = eq3_level(all, 20);
+  DAW_TEST_ASSERT(fabs(m - 10.39) < 0.02 && fabs(a + 4.46) < 0.02 &&
+                      fabs(a20 - 5.96) < 0.02,
+                  "the mid +12: 1 kHz %.2f (10.39); 6 / -6 / 6: 500 Hz %.2f "
+                  "(-4.46), 20 Hz %.2f (5.96) dB",
+                  m, a, a20);
+  const DAW_DEVICE_TYPE *t = &daw_eq3_type;
+  const float shelves[] = {EQ3_SHAPE, DAW_EQ3_SHELVES, -1};
+  const CHANGE ch[] = {{3000, EQ3_FREQ_LOW, 800}, {6000, EQ3_HIGH, -9},
+                       {9000, EQ3_MID, 5},        {12000, EQ3_FREQ_HIGH, 400},
+                       {15000, EQ3_LOW_ON, 0},    {18000, EQ3_MID, -3}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int b = 0; b < 3; b++) {
+    void *st = inst(t, shelves);
+    noise(g_x, LEN, 9);
+    run(t, st, g_x, LEN, ch, 6, blocks[b]);
+    drop(t, st);
+    h[b] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "shelves moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == EQ3_SHELVES_HASH, "the shelves' hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 /* --- daw.graphiceq (Kilohearts' Carve EQ) --------------------------------- */
 
 #define GEQ_RENDER_HASH 0xf7f9ed509f084d91ull
@@ -2765,6 +2824,7 @@ int main(void) {
   test_delay_duck();
   test_delay_khs();
   test_eq3();
+  test_eq3_shelves();
   test_graphiceq();
   test_imager();
   test_mbdynamics();

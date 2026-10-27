@@ -396,6 +396,11 @@ typedef struct {
   uint32_t folded_groups;
   /* an effect rack's split (DAW_RACK_SPLIT_MODE; an undo step, saved) */
   int split;
+  /* an effect rack's dry (its dry / wet's) through a crossover the same as
+   * the first band split in its first chain, the bands summed: Kilohearts'
+   * Multipass, whose dry is its split's sum (measured: ctui-wm's
+   * notes/render-tests.md) -- 0 the input as it came (saved) */
+  int dry_bands;
   /* the notes a rack's modulators hear (d13b, an envelope's, a note's
    * retrigger): an instrument or MIDI rack's own, an effect rack's its
    * track's -- or this track's (by id: a MIDI sidechain; 0 none, gone:

@@ -254,12 +254,15 @@ static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl,
     }
   }
   for (size_t k = 0; k < pl->n_racks && racks_moved; k++) {
-    INST *in = daw_plan_find(pl, BANDS_ID(pl->racks[k].id));
-    if (in) { /* its split points */
-      in->param_cap += MOD_TICKS * (DAW_RACK_BANDS_MAX - 1);
-      in->reached = 1;
+    for (int dry = 0; dry < 2; dry++) { /* its split points, a dry's too */
+      INST *in = daw_plan_find(pl, dry ? DRY_ID(pl->racks[k].id)
+                                       : BANDS_ID(pl->racks[k].id));
+      if (in) {
+        in->param_cap += MOD_TICKS * (DAW_RACK_BANDS_MAX - 1);
+        in->reached = 1;
+      }
     }
-    in = daw_plan_find(pl, MIX_ID(pl->racks[k].id));
+    INST *in = daw_plan_find(pl, MIX_ID(pl->racks[k].id));
     if (in) { /* its dry / wet and gain */
       in->param_cap += MOD_TICKS * RACKMIX_PARAMS;
       in->reached = 1;
@@ -284,6 +287,11 @@ static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl,
     if (daw_rack_split_param(a->param) || a->param >= DAW_RACK_ALL) {
       INST *in = daw_plan_find(
           pl, daw_rack_split_param(a->param) ? BANDS_ID(r->id) : MIX_ID(r->id));
+      if (in) {
+        in->param_cap += moves;
+      }
+      in = daw_rack_split_param(a->param) ? daw_plan_find(pl, DRY_ID(r->id))
+                                          : NULL;
       if (in) {
         in->param_cap += moves;
       }
@@ -503,10 +511,12 @@ void daw_plan_rack_move(DAW_PLAN *pl, uint32_t rack, uint32_t index, float v,
       daw_plan_chains_heard(pl, r->id, w.v); /* the selector (d9a) */
       continue;
     }
-    if (daw_rack_split_param(w.index)) { /* a split point: its bands' */
-      INST *in = daw_plan_find(pl, BANDS_ID(r->id));
-      if (in) {
-        daw_plan_set_at(pl, in, w.index - DAW_RACK_SPLIT(0), w.v, offset);
+    if (daw_rack_split_param(w.index)) {  /* a split point: its bands' */
+      for (int dry = 0; dry < 2; dry++) { /* and a dry's copy of them */
+        INST *in = daw_plan_find(pl, dry ? DRY_ID(r->id) : BANDS_ID(r->id));
+        if (in) {
+          daw_plan_set_at(pl, in, w.index - DAW_RACK_SPLIT(0), w.v, offset);
+        }
       }
       continue;
     }

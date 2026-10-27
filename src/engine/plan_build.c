@@ -449,9 +449,10 @@ static ZONE zone_meet(BUILD *b, const DAW_DEVICE *rack, ZONE z,
 static ZONE build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
                         uint32_t track, ZONE z);
 
-/* an effect rack's band split (d10d): an instance of daw.bands, told the
- * rack's split points and how many bands */
-static uint32_t bands_of(BUILD *b, const DAW_DEVICE *rack, size_t parts) {
+/* an effect rack's band split (d10d): an instance of daw.bands (id), told
+ * the rack's split points and how many bands */
+static uint32_t bands_of(BUILD *b, const DAW_DEVICE *rack, size_t parts,
+                         uint32_t id) {
   float v[DAW_BANDS_N + 3];
   for (uint32_t k = 0; k < DAW_BANDS_N; k++) {
     v[k] = rack->params[DAW_RACK_SPLIT(k)];
@@ -459,9 +460,54 @@ static uint32_t bands_of(BUILD *b, const DAW_DEVICE *rack, size_t parts) {
   v[DAW_BANDS_N] = (float)parts;
   v[DAW_BANDS_N + 1] = rack->split == DAW_RACK_BANDS_12 ? 1.0f : 0.0f;
   v[DAW_BANDS_N + 2] = rack->split == DAW_RACK_BANDS_LINEAR ? 1.0f : 0.0f;
-  const DAW_DEVICE d = {
-      .id = BANDS_ID(rack->id), .type = &daw_bands_type, .params = v};
+  const DAW_DEVICE d = {.id = id, .type = &daw_bands_type, .params = v};
   return instantiate(b, &d);
+}
+
+/* the band split rack d's dry goes through (dry_bands): the first one in
+ * its first chain, NULL none -- or off, its input not split there */
+static const DAW_DEVICE *dry_split(const DAW_DEVICE *d) {
+  if (!d->dry_bands || !d->n_chains) {
+    return NULL;
+  }
+  const DAW_CHAIN *c = d->chains[0];
+  for (size_t i = 0; i < c->n_devices; i++) {
+    const DAW_DEVICE *s = c->devices[i];
+    if (s->type->role == DAW_ROLE_RACK && daw_rack_banded(s->split) &&
+        daw_rack_parts(s) > 1) {
+      return s->bypass ? NULL : s;
+    }
+  }
+  return NULL;
+}
+
+/* rack d's dry: in (a copy of what came in), or with dry_bands that
+ * through a crossover of its own the same as dry_split's, its bands
+ * summed back */
+static uint32_t dry_of(BUILD *b, const DAW_DEVICE *d, uint32_t in) {
+  const DAW_DEVICE *s = dry_split(d);
+  if (!s) {
+    return in;
+  }
+  const size_t parts = daw_rack_parts(s);
+  const uint32_t x = bands_of(b, s, parts, DRY_ID(s->id));
+  const uint32_t dry = buf_take(b), part = buf_take(b);
+  daw_plan_emit(b, (OP){.kind = OP_CLEAR, .dst = dry});
+  for (size_t k = 0; k < parts && !b->failed; k++) {
+    daw_plan_emit(b, (OP){.kind = OP_SPLIT,
+                          .dst = part,
+                          .src = in,
+                          .inst = x,
+                          .split = (uint8_t)s->split,
+                          .part = (uint8_t)k});
+    daw_plan_emit(b, (OP){.kind = OP_MIX,
+                          .dst = dry,
+                          .src = part,
+                          .gl = 1.0f,
+                          .gr = 1.0f,
+                          .key = key(K_DEVICE, DRY_ID(s->id), (uint32_t)k, 0)});
+  }
+  return dry;
 }
 
 /* an effect rack's dry / wet and gain (v4b): daw.rackmix over what its
@@ -585,7 +631,7 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
     in = buf_take(b);
     daw_plan_emit(b, (OP){.kind = OP_COPY, .dst = in, .src = buf});
     if (daw_rack_banded(d->split) && parts > 1) {
-      bands = bands_of(b, d, parts);
+      bands = bands_of(b, d, parts, BANDS_ID(d->id));
     }
   }
   daw_plan_emit(b, (OP){.kind = OP_CLEAR, .dst = buf});
@@ -642,7 +688,7 @@ static void build_rack(BUILD *b, const DAW_DEVICE *d, uint32_t buf,
                           .key = key(K_CHAIN, d->id, (uint32_t)at, 0)});
   }
   if (!instrument && !b->failed) {
-    mix_of(b, d, buf, in);
+    mix_of(b, d, buf, dry_of(b, d, in));
   }
 }
 

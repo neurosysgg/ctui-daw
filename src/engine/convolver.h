@@ -15,19 +15,22 @@
  * room, lower -- Kilohearts' Stretch), pitch moves it up or down keeping
  * its length (c-µdsp's phase vocoder first), an attack fades it in,
  * decay shortens its tail (an exponential, 100 % none), fade out takes
- * the last part of it down to nothing (a line; Kilohearts'), feedback sends
+ * the last part of it down to nothing (Kilohearts' curve), feedback sends
  * what comes out back in (Kilohearts' Convolver's: a short slice of a
  * response rings as a resonator) -- baked into the response, c-µdsp's
  * irfb: the loop through the response and the predelay it's built with,
  * its gain the knob over the response's loudest frequency, so under 100 %
- * it always rings out (to -90 dB, CONV_MAX_SECONDS at most); a true
+ * it always rings out (to -90 dB, CONV_MAX_SECONDS at most), FB_BLOCK
+ * frames round the loop past the predelay (Kilohearts': 65); a true
  * stereo response is fed back channel by channel --, tone tilts it
- * darker or brighter before that (Kilohearts' Convolver's: two shelves
- * round TONE_HZ, +-TONE_DB at the ends, so inside the loop: a resonator's
- * highs or lows ring out sooner; the curve a guess until FL's render) --
- * and it's normalised
- * to one loudness whatever the file's (noise through it comes out as
- * loud as it went in).
+ * darker or brighter after that, outside the loop (Kilohearts'
+ * Convolver's: 4 dB an octave at +-100 % round 700 Hz, flat under 25 Hz,
+ * minimum phase) -- and it's normalised to one loudness whatever the
+ * file's (noise through it comes out as loud as it went in) before the
+ * fades, the feedback and the tone: the attack (a quarter sine), decay
+ * and fade out (Kilohearts' curve) each made up for by the energy it
+ * takes, on its own (all measured through the plugin: ctui-wm's
+ * notes/render-tests.md).
  *
  * No latency (d12b): the response's first CONV_HEAD frames convolved
  * directly, the rest by c-µdsp's partitioned convolution in three stages

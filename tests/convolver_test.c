@@ -301,7 +301,8 @@ static void test_size(void) {
   ir_free(ir);
 }
 
-/* fade out: a flat response's last half down to nothing in a line */
+/* fade out: a flat response's last half down to nothing on Kilohearts'
+ * curve, exp(-5.36 u^1.657) (1 - u)^0.069 */
 static void test_fade_out(void) {
   DAW_SAMPLE *ir = ir_of(100, 1, RATE, (int[]){-1}, 1.0f);
   for (uint32_t i = 0; i < 100; i++) {
@@ -312,18 +313,21 @@ static void test_fade_out(void) {
   g_y[0] = g_y[1] = 1.0f;
   run(st, g_y, 256, 256);
   const float a = g_y[0];
+  const double mid = exp(-5.36 * pow(0.5, 1.657)) * pow(0.5, 0.069);
   DAW_TEST_ASSERT(a > 0 && fabsf(g_y[2 * 49] - a) < 1e-6f &&
                       fabsf(g_y[2 * 50] - a) < 1e-6f &&
-                      fabsf(g_y[2 * 75] - 0.5f * a) < 1e-6f &&
-                      fabsf(g_y[2 * 99] - 0.02f * a) < 1e-6f &&
-                      fabsf(g_y[2 * 100]) < 1e-6f,
-                  "fade out 50 %%: flat to the middle, then a line to 0");
+                      fabs(g_y[2 * 75] - mid * a) < 1e-5 &&
+                      g_y[2 * 99] < 0.01f * a && fabsf(g_y[2 * 100]) < 1e-6f,
+                  "fade out 50 %%: flat to the middle, then its curve to 0 "
+                  "(%.3f at three quarters)",
+                  g_y[2 * 75] / a);
   free(st);
   ir_free(ir);
 }
 
-/* feedback: a one-frame response fed back through a 1 ms predelay rings
- * as a comb -- a tap every 48 frames, each 0.9 the last (-0.9: the sign
+/* feedback: a one-frame response fed back through a 1 ms predelay and
+ * the loop's 65 frames more (Kilohearts') rings as a comb -- a tap every
+ * 113 frames after the predelay's 48, each 0.9 the last (-0.9: the sign
  * turning) -- for as long as it takes to fall 90 dB; full feedback to
  * the cap */
 static void test_feedback(void) {
@@ -335,17 +339,16 @@ static void test_feedback(void) {
     memset(g_y, 0, sizeof g_y);
     g_y[0] = g_y[1] = 1.0f;
     run(st, g_y, LEN, 256);
-    /* the wet: the response after the predelay, normalised (1 - 0.81) */
-    const double first = sqrt(1.0 - 0.81);
+    /* the wet: the response after the predelay, normalised before */
     int comb = 1;
-    for (uint32_t i = 0; i < 20 * 48; i++) {
-      const uint32_t k = i / 48;
+    for (uint32_t i = 0; i < 48 + 20 * 113; i++) {
+      const uint32_t k = i >= 48 ? (i - 48) / 113 : 0;
       const double want =
-          i % 48 == 0 && k ? first * pow(0.9 * sign, (double)(k - 1)) : 0.0;
+          i >= 48 && (i - 48) % 113 == 0 ? pow(0.9 * sign, (double)k) : 0.0;
       comb &= fabs(g_y[2 * i] - want) < 1e-5 && g_y[2 * i] == g_y[2 * i + 1];
     }
-    DAW_TEST_ASSERT(n == 1 + 99 * 49 && comb,
-                    "feedback %+d %%: a comb every 48 frames, each %+.1f the "
+    DAW_TEST_ASSERT(n == 1 + 99 * 114 && comb,
+                    "feedback %+d %%: a comb every 113 frames, each %+.1f the "
                     "last, %u frames (-90 dB)",
                     90 * sign, 0.9 * sign, n);
     free(st);
@@ -379,34 +382,34 @@ static double level_db(const float *y, uint32_t frames, double hz) {
   return 10.0 * log10(re * re + im * im + 1e-30);
 }
 
-/* tone: a unit response tilted -- 10 kHz over 200 Hz +-12 dB at
- * +-100 % -- and, with feedback, the tilt inside the loop: a comb's
- * teeth (every 200 Hz, a 5 ms predelay) apart by much more than that */
+/* tone: a unit response tilted -- 10 kHz over 200 Hz +-22.6 dB at
+ * +-100 %, 4 dB an octave -- and, with feedback, the tilt outside the
+ * loop (Kilohearts'): a comb's teeth (every 200 Hz: 175 frames of
+ * predelay and the loop's 65) tilted the same */
 static void test_tone(void) {
   DAW_SAMPLE *ir = ir_of(1, 1, RATE, (int[]){0}, 1.0f);
   double tilt[2], looped[2];
   for (int j = 0; j < 2; j++) {
     const float tone = j ? -100.0f : 100.0f;
     for (int fb = 0; fb < 2; fb++) {
-      void *st =
-          inst(ir, (const float[]){CONV_TONE, tone, CONV_FEEDBACK,
-                                   fb ? 90.0f : 0.0f, CONV_PREDELAY, 5, -1});
+      void *st = inst(ir, (const float[]){CONV_TONE, tone, CONV_FEEDBACK,
+                                          fb ? 90.0f : 0.0f, CONV_PREDELAY,
+                                          175.0f / 48.0f, -1});
       memset(g_y, 0, sizeof g_y);
       g_y[0] = g_y[1] = 1.0f;
       run(st, g_y, LEN, 256);
-      /* from the predelay's 240 frames on: the response */
-      const double d = level_db(g_y + 2 * 240, LEN - 240, 10000.0) -
-                       level_db(g_y + 2 * 240, LEN - 240, 200.0);
+      const double d = level_db(g_y, LEN, 10000.0) - level_db(g_y, LEN, 200.0);
       *(fb ? &looped[j] : &tilt[j]) = d;
       free(st);
     }
   }
-  DAW_TEST_ASSERT(
-      tilt[0] > 11.0 && tilt[0] < 13.0 && tilt[1] < -11.0 && tilt[1] > -13.0,
-      "tone +-100 %%: 10 kHz over 200 Hz %+.1f / %+.1f dB", tilt[0], tilt[1]);
-  DAW_TEST_ASSERT(looped[0] > tilt[0] + 6.0 && looped[1] < tilt[1] - 6.0,
-                  "tone in the feedback's loop: %+.1f / %+.1f dB", looped[0],
-                  looped[1]);
+  DAW_TEST_ASSERT(fabs(tilt[0] - 22.6) < 0.3 && fabs(tilt[1] + 22.6) < 0.3,
+                  "tone +-100 %%: 10 kHz over 200 Hz %+.1f / %+.1f dB", tilt[0],
+                  tilt[1]);
+  DAW_TEST_ASSERT(fabs(looped[0] - tilt[0]) < 1.0 &&
+                      fabs(looped[1] - tilt[1]) < 1.0,
+                  "tone outside the feedback's loop: %+.1f / %+.1f dB",
+                  looped[0], looped[1]);
   ir_free(ir);
 }
 

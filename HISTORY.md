@@ -4,6 +4,46 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 88 (2026-10-27) [ctui-wm 292]: Kilohearts' Convolver and Frequency Shifter, measured
+
+With the real Convolver hearing its impulse at last, take me away's
+SNARE Snap Heap taken apart lane by lane against the real one (each lane
+muted in turn, then each snap-in off) and the two devices that were off
+measured through the plugin, one knob at a time, on clicks and tones.
+
+- **The Convolver** (`src/engine/convolver.c`): its **tone** is a tilt of
+  4 dB an octave at +-100 % round 700 Hz, flat under 25 Hz, minimum
+  phase (a cepstrum's fold, one transform over the response), outside the
+  feedback's loop and not renormalised -- ours was two +-6 dB shelves at
+  1 kHz inside the loop, renormalised (-23..-40 dB of the plugin's now).
+  Its **feedback** loop is the predelay and 65 frames more
+  (H / (1 - g H z^-(d + 65)), g the knob over |H|'s peak: -97 dB on the
+  plugin's own response); ours had the predelay alone. Its **fades**: the
+  attack a quarter sine, the fade out exp(-5.36 u^1.657) (1 - u)^0.069
+  (within 0.007), each made up for by the energy it takes on its own --
+  ours was a line and a renormalised whole. The response normalised
+  before them.
+- **Its loudness on import** (`khs_build.c`): the plugin 3.5 dB under
+  ours and quieter as it's stretched (size^-0.32 in amplitude, 75 ..
+  300 %): the import sets our gain to -3.5 - 6.4 log10(size). Left: a
+  start trim (+1 dB), very short slices (+0.4 .. 0.6), its anti-imaging
+  above a stretched response's band (ours -58 dB, the plugin's -100).
+- **The Frequency Shifter** (`src/engine/shifter.c`): what a shift
+  down moves below 0 Hz goes (the shifted signal's positive frequencies
+  only, through a second Hilbert pair: -40..-51 dB, the plugin's -52..-73)
+  instead of folding back at full level; near 0 Hz its low cut, a
+  2nd-order Butterworth at 97.7 Hz less 5.25 % of what it cut, 0 dB
+  above (within 0.53 dB). Ring mode as it was.
+- take me away's SNARE Snap Heap: its first lane (a Convolver) +6.8 dB /
+  residual +5.5 -> -21 dB; its second (Convolver, Shifter, Transient
+  Shaper) +23 dB -> +1.7 (the shifter's start phase left); its third (a
+  nested Snap Heap of Multipasses, macro-driven) not yet. The real Snap
+  Heap's mutes: a serial lane muted passes through, a parallel group all
+  muted passes through (ours: silence; the import never mutes, noted).
+- Tests: convolver_test's fade out, feedback and tone at the measured
+  laws; fx_test's shifter past 0 Hz and near it (its render hash);
+  khs_test's Convolver gain.
+
 ## Session 87, last (2026-10-27) [ctui-wm 292]: a message loop under wine
 
 The real Kilohearts Convolver had never had its impulse under wine: it

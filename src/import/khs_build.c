@@ -311,6 +311,11 @@ static DAW_DEVICE *convolver(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   set(d, "predelay", clamp(pre_ms, 0, 250));
   set(d, "dry/wet", clamp(daw_khs_num(m, "mix", 1), 0, 1) * 100);
   set(d, "tone", clamp(daw_khs_num(m, "tone", 0), -1, 1) * 100);
+  /* its loudness: ours as loud as it came, the plugin's 3.5 dB under
+   * that and quieter as it's stretched, its amplitude as size^-0.32
+   * (measured through the plugin, 75 .. 300 %: ctui-wm's
+   * notes/render-tests.md) */
+  set(d, "gain", clamp(-3.5 - 6.4 * log10(clamp(size, 0.25, 4)), -36, 12));
   b->made = "our convolver";
   return d;
 }

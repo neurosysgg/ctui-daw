@@ -29,12 +29,15 @@
 #define STRETCH_MAX_PCT 400
 #define PREDELAY_MAX_MS 250
 #define MAX_CHANNELS 8
-/* tone's two shelves: where they meet, and their gain at +-100 % */
-#define TONE_HZ 1000.0f
-#define TONE_DB 6.0f
-/* and the frames they ring on past the response (a 1 kHz shelf's -90 dB
- * is ~3 ms) */
-#define TONE_TAIL_MS 10
+/* tone: a tilt of TONE_DB an octave at +-100 % round TONE_HZ, flat below
+ * TONE_FLOOR_HZ, minimum phase (Kilohearts' Convolver's, measured
+ * through the plugin: within -23..-40 dB of its responses; ctui-wm's
+ * notes/render-tests.md) -- and the frames it rings on past the response
+ * (at -100 % its -60 dB is ~200 ms, the floor's corner) */
+#define TONE_HZ 700.0
+#define TONE_DB 4.0
+#define TONE_FLOOR_HZ 25.0
+#define TONE_TAIL_MS 200
 
 /* the partitioned stages after the head: each one's partitions start at
  * its own block's offset (the frames ahead of them cover its latency) and
@@ -131,14 +134,18 @@ static void span(const DAW_SAMPLE *s, const float *p, uint64_t *a,
 
 /* the feedback's loop gain at the response's peak (p's; a hair under 1,
  * so it always rings out) and the frames round the loop besides the
- * response (the predelay) */
+ * response: the predelay and FB_BLOCK more (Kilohearts' Convolver's,
+ * measured through the plugin: its response with feedback is
+ * H / (1 - g H z^-(predelay + 65)), g the knob over |H|'s peak, to -97 dB;
+ * at 48 kHz, taken as frames at any rate) */
+#define FB_BLOCK 65
 static float fb_gain(const float *p) {
   const float g = p[CONV_FEEDBACK] * 0.01f;
   return g > 0.999f ? 0.999f : g < -0.999f ? -0.999f : g;
 }
 
 static size_t fb_delay(const float *p, uint32_t rate) {
-  return (size_t)(p[CONV_PREDELAY] * 0.001 * rate + 0.5);
+  return (size_t)(p[CONV_PREDELAY] * 0.001 * rate + 0.5) + FB_BLOCK;
 }
 
 /* the frames a response can be at most at rate: the file's span,
@@ -351,55 +358,127 @@ static void shape(CONV *c, uint32_t n) {
   const double d = c->p[CONV_DECAY] * 0.01;
   const double per =
       d < 1.0 ? -(60.0 / 6.020599913279624) / n * (1.0 / d - 1.0) : 0.0;
+  /* the attack a quarter sine, the fade out the last share of it down to
+   * 0 at its end as exp(-5.36 u^1.657) (1 - u)^0.069 (Kilohearts'
+   * Convolver's fade in and fade out, measured through the plugin: within
+   * 0.007 of its curve) */
   const double att = c->p[CONV_ATTACK] * 0.001 * c->rate;
-  /* fade out: the last share of it down to 0 at its end, a line */
   const double fo = c->p[CONV_FADE_OUT] * 0.01 * n, fo_at = n - fo;
-  for (uint32_t i = 0; (per != 0.0 || att >= 1.0 || fo >= 1.0) && i < n; i++) {
-    double g = per != 0.0 ? udsp_exp2(per * i) : 1.0;
-    g *= i < att ? i / att : 1.0;
-    g *= fo >= 1.0 && i >= fo_at ? (n - i) / fo : 1.0;
-    for (uint32_t k = 0; k < ch; k++) {
-      c->resp[i * ch + k] *= (float)g;
+  if (per == 0.0 && att < 1.0 && fo < 1.0) {
+    return;
+  }
+  /* each made up for on its own, by the energy it took (the channels
+   * summed): the plugin's -- two fades together lose more than either,
+   * and it doesn't make that up (measured) */
+  double e[4] = {0.0, 0.0, 0.0, 0.0}; /* as it came, decayed, attack, fade */
+  for (int pass = 0; pass < 2; pass++) {
+    const double up =
+        pass && e[1] > 0.0 && e[2] > 0.0 && e[3] > 0.0
+            ? sqrt(e[0] / e[1]) * sqrt(e[0] / e[2]) * sqrt(e[0] / e[3])
+            : 1.0;
+    for (uint32_t i = 0; i < n; i++) {
+      const double wd = per != 0.0 ? udsp_exp2(per * i) : 1.0;
+      const double wa = i < att ? sin(1.5707963267948966 * i / att) : 1.0;
+      double wo = 1.0;
+      if (fo >= 1.0 && i >= fo_at) {
+        const double u = (i - fo_at) / fo;
+        wo = exp(-5.36 * pow(u, 1.657)) * pow(1.0 - u, 0.069);
+      }
+      if (!pass) {
+        double x2 = 0.0;
+        for (uint32_t k = 0; k < c->layout; k++) {
+          x2 += (double)c->resp[i * ch + k] * c->resp[i * ch + k];
+        }
+        e[0] += x2;
+        e[1] += x2 * wd * wd;
+        e[2] += x2 * wa * wa;
+        e[3] += x2 * wo * wo;
+        continue;
+      }
+      const float g = (float)(wd * wa * wo * up);
+      for (uint32_t k = 0; k < ch; k++) {
+        c->resp[i * ch + k] *= g;
+      }
     }
   }
 }
 
-/* tone: the responses (n frames) tilted, a low shelf down and a high
- * one up round TONE_HZ (or the other way), two channels at a time
- * through the EQ's stereo pass, with their ringing after; its frames
- * now */
+/* tone: the responses (n frames) tilted, each through one transform of
+ * twice their length (the tilt's minimum phase from its cepstrum, folded),
+ * with their ringing after; its frames now (n where there's no memory for
+ * the transform) */
 static uint32_t tilt(CONV *c, uint32_t n) {
-  const float db = c->p[CONV_TONE] * 0.01f * TONE_DB;
-  if (db == 0.0f) {
+  const double t = c->p[CONV_TONE] * 0.01;
+  if (t == 0.0) {
     return n;
   }
   const uint32_t ch = c->channels;
   size_t to = n + (size_t)c->rate * TONE_TAIL_MS / 1000;
   to = to < c->frames_max ? to : c->frames_max;
-  memset(c->resp + (size_t)n * ch, 0, (to - n) * ch * sizeof(float));
-  n = (uint32_t)to;
-  UDSP_EQ_BAND lo, hi;
-  UDSP_EQ_BAND *const bands[2] = {&lo, &hi};
-  for (uint32_t k = 0; k < c->layout; k += 2) {
-    const uint32_t k2 = k + 1 < c->layout ? k + 1 : k;
-    udsp_eq_set(&lo, UDSP_EQ_LOW_SHELF, TONE_HZ, 0.71f, -db, c->rate);
-    udsp_eq_set(&hi, UDSP_EQ_HIGH_SHELF, TONE_HZ, 0.71f, db, c->rate);
-    udsp_eq_reset(&lo);
-    udsp_eq_reset(&hi);
-    for (uint32_t at = 0; at < n; at += HEAD) {
-      const uint32_t m = n - at < HEAD ? n - at : HEAD;
-      for (uint32_t i = 0; i < m; i++) {
-        c->tmp[2 * i] = c->resp[(at + i) * ch + k];
-        c->tmp[2 * i + 1] = c->resp[(at + i) * ch + k2];
-      }
-      udsp_eq_chain(bands, 2, c->tmp, m);
-      for (uint32_t i = 0; i < m; i++) {
-        c->resp[(at + i) * ch + k] = c->tmp[2 * i];
-        c->resp[(at + i) * ch + k2] = c->tmp[2 * i + 1];
-      }
+  size_t m = 4096;
+  while (m < 2 * to) {
+    m *= 2;
+  }
+  const size_t bins = m / 2 + 1;
+  /* the UI side's (prepare): the transform's buffers for the while */
+  float *table = malloc(UDSP_FFT_TABLE_FLOATS(m) * sizeof(float));
+  float *buf = malloc(m * sizeof(float));
+  float *re = malloc(bins * sizeof(float)), *im = malloc(bins * sizeof(float));
+  float *gr = malloc(bins * sizeof(float)), *gi = malloc(bins * sizeof(float));
+  if (!table || !buf || !re || !im || !gr || !gi) {
+    free(table);
+    free(buf);
+    free(re);
+    free(im);
+    free(gr);
+    free(gi);
+    return n;
+  }
+  udsp_fft_table(table, m);
+  /* the tilt's log magnitude, its cepstrum folded onto the causal side,
+   * back: the minimum phase's log spectrum (gr + i gi), then exp'd */
+  const double per = t * TONE_DB / 20.0 * log(10.0);
+  for (size_t k = 0; k < bins; k++) {
+    const double f = (double)k * c->rate / (double)m;
+    re[k] =
+        (float)(per * log2((f > TONE_FLOOR_HZ ? f : TONE_FLOOR_HZ) / TONE_HZ));
+    im[k] = 0.0f;
+  }
+  udsp_fft_real_inverse(re, im, buf, m, table);
+  for (size_t i = 1; i < m / 2; i++) {
+    buf[i] *= 2.0f;
+  }
+  memset(buf + m / 2 + 1, 0, (m / 2 - 1) * sizeof(float));
+  udsp_fft_real(buf, gr, gi, m, table);
+  for (size_t k = 0; k < bins; k++) {
+    /* 1/m for the inverse before, 1/m for the response's after */
+    const double mag = exp(gr[k] / (double)m) / (double)m,
+                 ph = gi[k] / (double)m;
+    gr[k] = (float)(mag * cos(ph));
+    gi[k] = (float)(mag * sin(ph));
+  }
+  for (uint32_t k = 0; k < c->layout; k++) {
+    for (size_t i = 0; i < m; i++) {
+      buf[i] = i < n ? c->resp[i * ch + k] : 0.0f;
+    }
+    udsp_fft_real(buf, re, im, m, table);
+    for (size_t b = 0; b < bins; b++) {
+      const float x = re[b] * gr[b] - im[b] * gi[b];
+      im[b] = re[b] * gi[b] + im[b] * gr[b];
+      re[b] = x;
+    }
+    udsp_fft_real_inverse(re, im, buf, m, table);
+    for (size_t i = 0; i < to; i++) {
+      c->resp[i * ch + k] = buf[i];
     }
   }
-  return n;
+  free(table);
+  free(buf);
+  free(re);
+  free(im);
+  free(gr);
+  free(gi);
+  return (uint32_t)to;
 }
 
 /* the response (n frames) fed back through itself and the predelay
@@ -474,10 +553,14 @@ static void conv_prepare(void *st) {
   c->routes = c->layout == 1 ? MONO : c->layout == 2 ? STEREO : TRUE_STEREO;
   c->n_routes = c->layout == 4 ? 4 : 2;
   uint32_t n = resample(c);
-  shape(c, n);
-  n = tilt(c, n);
-  n = feed_back(c, n);
+  /* loud as it came before the fades, the feedback and the tone, the
+   * tone outside the loop: the plugin's (measured: its fades made up for
+   * one by one, its tone a tilt round 700 Hz, not one loudness, its
+   * feedback's resonances untilted) */
   normalise(c, n);
+  shape(c, n);
+  n = feed_back(c, n);
+  n = tilt(c, n);
   c->frames = n;
   for (uint32_t k = 0; k < c->layout; k++) {
     udsp_conv_head(c->resp + k, n, c->channels, HEAD, c->head[k]);

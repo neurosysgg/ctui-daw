@@ -1,5 +1,6 @@
 #include "shifter.h"
 
+#include "fx/eq.h"
 #include "fx/hilbert.h"
 #include "synth/osc.h"
 
@@ -24,6 +25,11 @@ static const DAW_PARAM_INFO INFO[SH_PARAMS] = {
 };
 
 #define SH_RUN 32
+/* what comes out near 0 Hz, shifting: a 2nd-order Butterworth low cut
+ * less a share of what it cut, at 0 dB above it (Kilohearts' Frequency
+ * Shifter's, measured: -25 dB under 10 Hz, -4.4 at 80, within 0.53 dB) */
+#define SH_CUT_HZ 97.7f
+#define SH_CUT_LEFT 0.0525f
 
 typedef struct {
   uint32_t rate;
@@ -31,7 +37,9 @@ typedef struct {
   uint32_t phase; /* the oscillator, a turn in 2^32 */
   int32_t inc;    /* its pace, either way */
   UDSP_SMOOTH mix;
-  UDSP_HILBERT h[2]; /* a side's */
+  UDSP_HILBERT h[2];      /* a side's */
+  UDSP_HILBERT out[2][2]; /* a side's, the shifted's real and imaginary */
+  UDSP_EQ_BAND cut;
 } SH;
 
 static size_t sh_size(const DAW_SETUP *s) {
@@ -44,6 +52,9 @@ static void sh_init(void *st, const DAW_SETUP *s, const void *data) {
   SH *h = st;
   h->rate = s->rate;
   udsp_smooth_init(&h->mix, 1.0f, daw_fx_smooth_frames(s->rate));
+  udsp_eq_set(&h->cut, UDSP_EQ_LOW_CUT_12, SH_CUT_HZ, 0.70710678f, 0.0f,
+              s->rate);
+  udsp_eq_reset(&h->cut);
 }
 
 static void sh_set(void *st, uint32_t i, float x) {
@@ -82,16 +93,39 @@ static void sh_render(void *st, float *io, uint32_t frames) {
     udsp_osc_sines(s, s, n);
     udsp_osc_sines(c, c, n);
     udsp_smooth_render(&h->mix, mix, n);
+    float w[2 * SH_RUN], cut[2 * SH_RUN];
     for (uint32_t i = 0; i < n; i++) {
       for (int ch = 0; ch < 2; ch++) {
-        const float x = io[2 * i + ch];
         float re, im;
-        udsp_hilbert_step(&h->h[ch], x, &re, &im);
+        udsp_hilbert_step(&h->h[ch], io[2 * i + ch], &re, &im);
         /* the second chain leads: re cos + im sin moves up; the right
          * side the other way, wide (its sine's sign turned) */
         const float sn = h->wide && ch ? -s[i] : s[i];
-        const float y = h->ring ? re * c[i] : re * c[i] + im * sn;
-        io[2 * i + ch] = x * (1.0f - mix[i]) + y * mix[i];
+        float y = re * c[i];
+        if (!h->ring) {
+          /* the shifted signal (a + ib) through a second pair, only its
+           * positive frequencies kept: what a shift down moves below 0
+           * Hz goes, not folded back up (Kilohearts' Frequency Shifter's,
+           * measured: -55 .. -77 dB) */
+          const float a = re * c[i] + im * sn, b = re * sn - im * c[i];
+          float ar, ai, br, bi;
+          udsp_hilbert_step(&h->out[ch][0], a, &ar, &ai);
+          udsp_hilbert_step(&h->out[ch][1], b, &br, &bi);
+          y = 0.5f * (ar + bi);
+        }
+        w[2 * i + ch] = cut[2 * i + ch] = y;
+      }
+    }
+    if (!h->ring) {
+      udsp_eq_stereo(&h->cut, cut, n);
+      for (uint32_t i = 0; i < 2 * n; i++) {
+        w[i] = (cut[i] - SH_CUT_LEFT * w[i]) * (1.0f / (1.0f - SH_CUT_LEFT));
+      }
+    }
+    for (uint32_t i = 0; i < n; i++) {
+      for (int ch = 0; ch < 2; ch++) {
+        const float x = io[2 * i + ch];
+        io[2 * i + ch] = x * (1.0f - mix[i]) + w[2 * i + ch] * mix[i];
       }
     }
     io += 2 * n;

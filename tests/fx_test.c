@@ -1996,7 +1996,7 @@ static void test_reverser(void) {
 
 /* --- daw.shifter (v4d5) ------------------------------------------------ */
 
-#define SHIFTER_RENDER_HASH 0x38f9ccffa5bb7180ull
+#define SHIFTER_RENDER_HASH 0x0c5a406b354fcb46ull
 
 /* channel ch's amplitude at hz over [from, to): a Hann-windowed DFT bin */
 static double tone(const float *x, int ch, uint32_t from, uint32_t to,
@@ -2013,13 +2013,15 @@ static double tone(const float *x, int ch, uint32_t from, uint32_t to,
   return 2.0 * sqrt(re * re + im * im) / wsum;
 }
 
-static void shifted(const float *set) {
+static void shifted_at(const float *set, double hz) {
   const DAW_DEVICE_TYPE *t = &daw_shifter_type;
   void *st = inst(t, set);
-  sine(g_x, LEN, 1000, 0.25f);
+  sine(g_x, LEN, hz, 0.25f);
   run(t, st, g_x, LEN, NULL, 0, 512);
   drop(t, st);
 }
+
+static void shifted(const float *set) { shifted_at(set, 1000); }
 
 /* 1 kHz moved 300 Hz up, down, both ways (ring), the right side the
  * other way (wide) */
@@ -2037,14 +2039,22 @@ static void test_shifter(void) {
                       db(tone(g_x, 0, LEN / 2, LEN, 1300) / 0.25) < -40,
                   "-300 Hz: 700 Hz %.2f dB", down);
   /* down past 0 Hz: gone, not folded back up; near 0 Hz the plugin's
-   * low cut (Kilohearts' Frequency Shifter: -4.4 dB at 80 Hz) */
+   * low cut, its corner going with the shift (Kilohearts' Frequency
+   * Shifter: -4.4 dB at 80 Hz shifting -769, -3.7 at 300 shifting
+   * -3000); shifting up, none */
   shifted((const float[]){SH_SHIFT, -1100, -1});
   const double folded = db(tone(g_x, 0, LEN / 2, LEN, 100) / 0.25);
-  shifted((const float[]){SH_SHIFT, -920, -1});
+  shifted_at((const float[]){SH_SHIFT, -768.9f, -1}, 848.9);
   const double low = db(tone(g_x, 0, LEN / 2, LEN, 80) / 0.25);
-  DAW_TEST_ASSERT(folded < -40 && fabs(low + 4.4) < 0.6,
-                  "-1100 Hz: 100 Hz %.1f dB (not folded); -920: 80 Hz %.2f",
-                  folded, low);
+  shifted_at((const float[]){SH_SHIFT, -3000, -1}, 3300);
+  const double far = db(tone(g_x, 0, LEN / 2, LEN, 300) / 0.25);
+  shifted((const float[]){SH_SHIFT, 20, -1});
+  const double up20 = db(tone(g_x, 0, LEN / 2, LEN, 1020) / 0.25);
+  DAW_TEST_ASSERT(folded < -40 && fabs(low + 4.4) < 0.6 &&
+                      fabs(far + 3.7) < 1.2 && fabs(up20) < 0.1,
+                  "-1100 Hz: 100 Hz %.1f dB (not folded); -769: 80 Hz "
+                  "%.2f; -3000: 300 Hz %.2f; +20: 1020 Hz %.2f",
+                  folded, low, far, up20);
   shifted((const float[]){SH_MODE, 1, SH_SHIFT, 300, -1});
   const double a = db(tone(g_x, 0, LEN / 2, LEN, 700) / 0.25),
                b = db(tone(g_x, 0, LEN / 2, LEN, 1300) / 0.25);

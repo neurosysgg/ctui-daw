@@ -25,10 +25,12 @@ static const DAW_PARAM_INFO INFO[SH_PARAMS] = {
 };
 
 #define SH_RUN 32
-/* what comes out near 0 Hz, shifting: a 2nd-order Butterworth low cut
- * less a share of what it cut, at 0 dB above it (Kilohearts' Frequency
- * Shifter's, measured: -25 dB under 10 Hz, -4.4 at 80, within 0.53 dB) */
-#define SH_CUT_HZ 97.7f
+/* what comes out near 0 Hz, shifting down: a 2nd-order Butterworth low
+ * cut less a share of what it cut, at 0 dB above it, its corner going
+ * with the shift (Kilohearts' Frequency Shifter's, measured: 97.7 Hz at
+ * -769, -25 dB under 10 Hz, -4.4 at 80, within 0.53 dB; the same curve
+ * over f / shift from -100 to -3000); up, none */
+#define SH_CUT_PER_HZ 0.12707f
 #define SH_CUT_LEFT 0.0525f
 
 typedef struct {
@@ -40,6 +42,7 @@ typedef struct {
   UDSP_HILBERT h[2];      /* a side's */
   UDSP_HILBERT out[2][2]; /* a side's, the shifted's real and imaginary */
   UDSP_EQ_BAND cut;
+  int down; /* shifting down: the low cut on */
 } SH;
 
 static size_t sh_size(const DAW_SETUP *s) {
@@ -52,8 +55,6 @@ static void sh_init(void *st, const DAW_SETUP *s, const void *data) {
   SH *h = st;
   h->rate = s->rate;
   udsp_smooth_init(&h->mix, 1.0f, daw_fx_smooth_frames(s->rate));
-  udsp_eq_set(&h->cut, UDSP_EQ_LOW_CUT_12, SH_CUT_HZ, 0.70710678f, 0.0f,
-              s->rate);
   udsp_eq_reset(&h->cut);
 }
 
@@ -66,6 +67,10 @@ static void sh_set(void *st, uint32_t i, float x) {
   case SH_SHIFT: {
     const uint32_t m = udsp_osc_inc_hz(x < 0 ? -x : x, h->rate);
     h->inc = x < 0 ? -(int32_t)m : (int32_t)m;
+    h->down = x < 0;
+    /* its state kept: the corner moves with the shift, at once */
+    udsp_eq_set(&h->cut, UDSP_EQ_LOW_CUT_12, SH_CUT_PER_HZ * (x < 0 ? -x : x),
+                0.70710678f, 0.0f, h->rate);
     break;
   }
   case SH_WIDE:
@@ -116,7 +121,7 @@ static void sh_render(void *st, float *io, uint32_t frames) {
         w[2 * i + ch] = cut[2 * i + ch] = y;
       }
     }
-    if (!h->ring) {
+    if (!h->ring && h->down) {
       udsp_eq_stereo(&h->cut, cut, n);
       for (uint32_t i = 0; i < 2 * n; i++) {
         w[i] = (cut[i] - SH_CUT_LEFT * w[i]) * (1.0f / (1.0f - SH_CUT_LEFT));

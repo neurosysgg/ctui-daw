@@ -4,6 +4,20 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 89, end (2026-10-27) [ctui-wm 293]: the Frequency Shifter's low cut goes with the shift
+
+take me away's hihat (PERCUSSIONS' top contributor): its kHs Frequency
+Shifter (+20.6 Hz) ours 8.4 / 4.2 dB short at 31-125 Hz. Measured
+through the plugin on noise: no low cut shifting up; shifting down the
+cut session 88 fitted at -769 Hz (97.7 Hz), but its corner goes with the
+shift -- the same curve over f / shift from -100 to -3000 Hz (-20 dB at
+2 %, -4 at 10 %, flat from 17 %). daw.shifter: the cut only shifting
+down, at 0.1271 x the shift (97.7 Hz at -769, as fitted). The hihat's
+lows the plugin's (-8.7 / -4.4 -> +1.8 / -0.2 dB); its residual stays
+(+4.9 dB on its own): the shifted signal's phase is the plugin's
+Hilbert pair's, not ours -- 70-80 deg an octave apart, not a delay nor
+the oscillator's start. fx_test: the cut at -769 and -3000, none at +20.
+
 ## Session 89, after (2026-10-27) [ctui-wm 293]: the Pitch Shifter's dry / wet at equal power
 
 The kHs Pitch Shifter on the SNAREs (-12 st, mix 16.9 %): ours 1.4 dB

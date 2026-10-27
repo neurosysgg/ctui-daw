@@ -10,8 +10,10 @@
  * buffers of its own, a chain then copying out its band. Its parameters:
  * the rack's split points (DAW_RACK_SPLIT(k)'s, gliding as an effect's
  * knobs do, held ascending), then how many bands (the rack's parts),
- * then the slope (12 dB for DAW_RACK_BANDS_12). Its process() reads io,
- * leaving it as it is. */
+ * then the slope (12 dB for DAW_RACK_BANDS_12), then linear phase
+ * (DAW_RACK_BANDS_LINEAR: low passes as FIRs, c-µdsp's xover_fir, the
+ * bands their differences -- a latency, the input back exactly as their
+ * sum). Its process() reads io, leaving it as it is. */
 
 #define DAW_BANDS_N (DAW_RACK_BANDS_MAX - 1) /* the parameter: the bands */
 

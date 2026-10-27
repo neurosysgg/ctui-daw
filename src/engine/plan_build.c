@@ -452,12 +452,13 @@ static ZONE build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
 /* an effect rack's band split (d10d): an instance of daw.bands, told the
  * rack's split points and how many bands */
 static uint32_t bands_of(BUILD *b, const DAW_DEVICE *rack, size_t parts) {
-  float v[DAW_BANDS_N + 2];
+  float v[DAW_BANDS_N + 3];
   for (uint32_t k = 0; k < DAW_BANDS_N; k++) {
     v[k] = rack->params[DAW_RACK_SPLIT(k)];
   }
   v[DAW_BANDS_N] = (float)parts;
   v[DAW_BANDS_N + 1] = rack->split == DAW_RACK_BANDS_12 ? 1.0f : 0.0f;
+  v[DAW_BANDS_N + 2] = rack->split == DAW_RACK_BANDS_LINEAR ? 1.0f : 0.0f;
   const DAW_DEVICE d = {
       .id = BANDS_ID(rack->id), .type = &daw_bands_type, .params = v};
   return instantiate(b, &d);

@@ -824,10 +824,11 @@ static int vol(const DAW_CHAIN *c, double v) {
   return c && fabs(c->mixer.volume - v) < 1e-5;
 }
 
-/* a Multipass: its pre lane (6), its five bands split where it says --
- * a band's gain its chain's, one muted its snap-ins bypassed, a Resonator
- * a placeholder holding its model --, its post lane (7); its master's mix
- * the rack's own dry / wet */
+/* a Multipass: its pre lane (6), its five bands split where it says, at
+ * linear phase (measured) -- a band's gain its chain's, one muted silent
+ * (measured; its snap-ins bypassed), a Resonator a placeholder holding
+ * its model --, its post lane (7); its master's mix the rack's own dry /
+ * wet */
 static void test_multipass(void) {
   DAW_CHAIN *ch;
   const char *made = "";
@@ -843,7 +844,8 @@ static void test_multipass(void) {
           wet->n_devices == 3,
       "a Multipass: our rack, its master's mix its dry / wet, "
       "lane 6 before the bands, lane 7 after");
-  int splits = bands && bands->split == DAW_RACK_BANDS && bands->n_chains == 5;
+  int splits =
+      bands && bands->split == DAW_RACK_BANDS_LINEAR && bands->n_chains == 5;
   static const float at[] = {100, 500, 2000, 8000};
   for (int k = 0; splits && k < 4; k++) {
     splits = bands->params[DAW_RACK_SPLIT(k)] == at[k];
@@ -853,13 +855,14 @@ static void test_multipass(void) {
                   *b3 = chain(bands, 2), *b4 = chain(bands, 3);
   const DAW_DEVICE *ph = dev(b3, 0);
   const DAW_PLUGIN *pl = is(ph, "daw.missing") ? ph->data : NULL;
-  DAW_TEST_ASSERT(
-      vol(b1, 0.5) && is(dev(b1, 0), "daw.disperser") && !dev(b1, 0)->bypass &&
-          vol(b2, 1) && dev(b2, 0) && dev(b2, 0)->bypass && pl &&
-          !strcmp(pl->format, "kilohearts") && !strcmp(pl->id, "kxxx") &&
-          !strcmp(pl->name, "Resonator") && b4->n_devices == 0,
-      "a band's gain its chain's, a muted one's snap-ins "
-      "bypassed, a Resonator a placeholder, an empty band empty");
+  DAW_TEST_ASSERT(vol(b1, 0.5) && is(dev(b1, 0), "daw.disperser") &&
+                      !dev(b1, 0)->bypass && !b1->mixer.mute &&
+                      b2->mixer.mute && dev(b2, 0) && dev(b2, 0)->bypass &&
+                      pl && !strcmp(pl->format, "kilohearts") &&
+                      !strcmp(pl->id, "kxxx") &&
+                      !strcmp(pl->name, "Resonator") && b4->n_devices == 0,
+                  "a band's gain its chain's, a muted one silent, "
+                  "a Resonator a placeholder, an empty band empty");
   DAW_TEST_ASSERT(
       !strcmp(made, "our rack, its bands: 5 snap-ins ours, 1 placeholder") &&
           strstr(lines, "a Resonator inside: none of our devices for it yet"),

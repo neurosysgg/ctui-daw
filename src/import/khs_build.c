@@ -1605,7 +1605,10 @@ static DAW_DEVICE *multipass(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
     end(b, &made, was, NULL, m, proxy);
     return NULL;
   }
-  bands->split = DAW_RACK_BANDS;
+  /* its crossovers Linkwitz-Riley's magnitudes at zero phase, 784
+   * frames late (measured through vst3host: ctui-wm's
+   * notes/render-tests.md) */
+  bands->split = DAW_RACK_BANDS_LINEAR;
   double lo = 20;
   for (int k = 0; k < BANDS - 1; k++) {
     char key[32];
@@ -1623,6 +1626,8 @@ static DAW_DEVICE *multipass(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
       break;
     }
     lane_chain(b, band, daw_khs_lane(m, k));
+    /* a band muted is silent (measured), not passed as it came */
+    band->mixer.mute |= daw_khs_bool(daw_khs_lane(m, k), "mute", 0);
   }
   if (n > BANDS + 1 && !b->failed) {
     lane_serial(b, c, daw_khs_lane(m, BANDS + 1));

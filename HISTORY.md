@@ -4,6 +4,34 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 87, later (2026-10-27) [ctui-wm 292]: Multipass for real, a split's latency
+
+The real plugins' renders had never had Kilohearts' Multipass in them:
+it has 6 output buses, the helper refused past 4 and a plugin that fails
+passes its input through -- silently.
+
+- **Buses past four** (`src/vst3/hostcore.{c,h}`): up to
+  `DAW_VST3_BUSES` (64) each way; the first four are the DAW's, the rest
+  are deactivated, each with a buffer of its own (`spare`: silence in,
+  output dropped). Multipass loads with its state.
+- **A plugin that didn't load is said**: `render` and `export` print
+  "a plugin didn't load, played through" with the reason.
+- **Bands at linear phase** (`DAW_RACK_BANDS_LINEAR`, devjson
+  "bands_linear"): the real Multipass measured alone through vst3host --
+  Linkwitz-Riley 24 dB/oct magnitudes at linear phase, 784 frames late
+  at 48 kHz, the sum flat; lane gain linear amplitude; a muted lane
+  silent. bands.c's linear mode: c-µdsp's crossover FIRs as partitioned
+  convolution (128-frame blocks), each band its low pass less the one
+  below, the top the delayed input less the last. The Multipass import
+  uses it and mutes a muted band's chain (Snap Heap's lanes as before).
+- **A split's latency compensated**: `OP_SPLIT` ran its bands instance
+  inside the op, so plan_latency.c left its latency out -- now the
+  banded split's instance counts (found by split_test's new case).
+- Tests: bridge_test's many buses (Linux and wine: a 6-output plugin,
+  its aux buses 9.0, never in the DAW's); split_test's linear bands
+  (sum exact, 784 late, -0.5 / -24.6 dB at the edges, saved); khs_test's
+  Multipass linear and muted.
+
 ## Session 87 (2026-10-27) [ctui-wm 292]: a rack's modulators as late as its input
 
 The user's call (session 86's question): a rack's modulators follow its

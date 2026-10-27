@@ -35,6 +35,12 @@ typedef int (*DAW_VST3_SEND_FN)(void *ctx, uint32_t kind, const void *a,
 
 typedef struct DAW_VST3_HOSTED DAW_VST3_HOSTED;
 
+/* a plugin's audio buses the helper takes: the first DAW_MAX_BUSES each
+ * way the DAW's, the rest left inactive (Kilohearts' Multipass has six
+ * outputs, its Multi-Sampler 49) -- given silence in, their output
+ * dropped */
+#define DAW_VST3_BUSES 64
+
 /* the editor shown (u32 1, the title) or closed (u32 0): the reply's
  * the caller's to send (none: "no editor here") */
 typedef void (*DAW_VST3_EDITOR_FN)(DAW_VST3_HOSTED *h, const uint8_t *d,
@@ -45,11 +51,13 @@ struct DAW_VST3_HOSTED {
   DAW_VST3_INSTANCE in;
   DAW_VST3_EVENTS events, out_events;
   DAW_VST3_CHANGES changes, out_changes;
-  struct Steinberg_Vst_AudioBusBuffers ins[DAW_MAX_BUSES], outs[DAW_MAX_BUSES];
-  float *in_ptr[DAW_MAX_BUSES][DAW_BRIDGE_CHANNELS];
-  float *out_ptr[DAW_MAX_BUSES][DAW_BRIDGE_CHANNELS];
+  struct Steinberg_Vst_AudioBusBuffers ins[DAW_VST3_BUSES],
+      outs[DAW_VST3_BUSES];
+  float *in_ptr[DAW_VST3_BUSES][DAW_BRIDGE_CHANNELS];
+  float *out_ptr[DAW_VST3_BUSES][DAW_BRIDGE_CHANNELS];
+  float *spare; /* the inactive buses': silence in, then what they give */
   struct Steinberg_Vst_ProcessContext ctx;
-  int32_t n_in, n_out; /* the plugin's audio buses (all are activated) */
+  int32_t n_in, n_out; /* the plugin's audio buses (the DAW's active) */
   DAW_VST3_SYNC *sync;
   uint32_t n_sync; /* a power of two */
   /* held by the process thread around a block, by the main thread

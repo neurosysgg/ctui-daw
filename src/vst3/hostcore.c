@@ -263,14 +263,14 @@ static int arrange(DAW_VST3_HOSTED *h, char *err, size_t cap) {
                                       Steinberg_Vst_BusDirections_kInput);
   int32_t no = c->lpVtbl->getBusCount(c, Steinberg_Vst_MediaTypes_kAudio,
                                       Steinberg_Vst_BusDirections_kOutput);
-  if (ni < 0 || no < 0 || ni > DAW_MAX_BUSES || no > DAW_MAX_BUSES) {
+  if (ni < 0 || no < 0 || ni > DAW_VST3_BUSES || no > DAW_VST3_BUSES) {
     snprintf(err, cap, "%d inputs and %d outputs: past %d", ni, no,
-             DAW_MAX_BUSES);
+             DAW_VST3_BUSES);
     return 0;
   }
   h->n_in = ni;
   h->n_out = no;
-  Steinberg_Vst_SpeakerArrangement a_in[DAW_MAX_BUSES], a_out[DAW_MAX_BUSES];
+  Steinberg_Vst_SpeakerArrangement a_in[DAW_VST3_BUSES], a_out[DAW_VST3_BUSES];
   for (int dir = 0; dir < 2; dir++) {
     int32_t n = dir ? no : ni;
     Steinberg_Vst_SpeakerArrangement *a = dir ? a_out : a_in;
@@ -302,9 +302,19 @@ static int arrange(DAW_VST3_HOSTED *h, char *err, size_t cap) {
                  DAW_BRIDGE_CHANNELS);
         return 0;
       }
-      (dir ? h->shm->out_ch : h->shm->in_ch)[i] = (uint32_t)ch;
-      c->lpVtbl->activateBus(c, Steinberg_Vst_MediaTypes_kAudio, dir, i, 1);
+      (dir ? h->outs : h->ins)[i].numChannels = ch;
+      if (i < DAW_MAX_BUSES) {
+        (dir ? h->shm->out_ch : h->shm->in_ch)[i] = (uint32_t)ch;
+      }
+      c->lpVtbl->activateBus(c, Steinberg_Vst_MediaTypes_kAudio, dir, i,
+                             i < DAW_MAX_BUSES);
     }
+  }
+  if ((ni > DAW_MAX_BUSES || no > DAW_MAX_BUSES) &&
+      !(h->spare = calloc((size_t)h->shm->max_block * DAW_BRIDGE_CHANNELS * 2,
+                          sizeof(float)))) {
+    snprintf(err, cap, "out of memory");
+    return 0;
   }
   int32_t ne = c->lpVtbl->getBusCount(c, Steinberg_Vst_MediaTypes_kEvent,
                                       Steinberg_Vst_BusDirections_kInput);
@@ -312,19 +322,22 @@ static int arrange(DAW_VST3_HOSTED *h, char *err, size_t cap) {
     c->lpVtbl->activateBus(c, Steinberg_Vst_MediaTypes_kEvent,
                            Steinberg_Vst_BusDirections_kInput, 0, 1);
   }
-  h->shm->n_in = (uint32_t)ni;
-  h->shm->n_out = (uint32_t)no;
+  h->shm->n_in = (uint32_t)(ni < DAW_MAX_BUSES ? ni : DAW_MAX_BUSES);
+  h->shm->n_out = (uint32_t)(no < DAW_MAX_BUSES ? no : DAW_MAX_BUSES);
+  const size_t spare = (size_t)h->shm->max_block * DAW_BRIDGE_CHANNELS;
   for (int32_t i = 0; i < ni; i++) {
-    h->ins[i].numChannels = (int32_t)h->shm->in_ch[i];
-    for (uint32_t k = 0; k < h->shm->in_ch[i]; k++) {
-      h->in_ptr[i][k] = daw_bridge_in(h->shm, (uint32_t)i, k);
+    for (int32_t k = 0; k < h->ins[i].numChannels; k++) {
+      h->in_ptr[i][k] = i < DAW_MAX_BUSES
+                            ? daw_bridge_in(h->shm, (uint32_t)i, (uint32_t)k)
+                            : h->spare + (size_t)k * h->shm->max_block;
     }
     h->ins[i].Steinberg_Vst_AudioBusBuffers_channelBuffers32 = h->in_ptr[i];
   }
   for (int32_t i = 0; i < no; i++) {
-    h->outs[i].numChannels = (int32_t)h->shm->out_ch[i];
-    for (uint32_t k = 0; k < h->shm->out_ch[i]; k++) {
-      h->out_ptr[i][k] = daw_bridge_out(h->shm, (uint32_t)i, k);
+    for (int32_t k = 0; k < h->outs[i].numChannels; k++) {
+      h->out_ptr[i][k] = i < DAW_MAX_BUSES
+                             ? daw_bridge_out(h->shm, (uint32_t)i, (uint32_t)k)
+                             : h->spare + spare + (size_t)k * h->shm->max_block;
     }
     h->outs[i].Steinberg_Vst_AudioBusBuffers_channelBuffers32 = h->out_ptr[i];
   }
@@ -383,6 +396,8 @@ void daw_vst3_core_stop(DAW_VST3_HOSTED *h) {
   daw_vst3_changes_free(&h->out_changes);
   free(h->sync);
   h->sync = NULL;
+  free(h->spare);
+  h->spare = NULL;
 }
 
 /* --- processing ----------------------------------------------------------- */
@@ -432,7 +447,7 @@ void daw_vst3_core_process(DAW_VST3_HOSTED *h) {
   h->out_events.n = 0;
   daw_vst3_changes_clear(&h->out_changes);
   context(h);
-  for (int32_t i = 0; i < h->n_in; i++) {
+  for (int32_t i = 0; i < (int32_t)s->n_in; i++) {
     /* an input the plan doesn't route reads silence, and says so */
     h->ins[i].silenceFlags =
         s->in_active[i]
@@ -462,7 +477,7 @@ void daw_vst3_core_process(DAW_VST3_HOSTED *h) {
       (struct Steinberg_Vst_IEventList *)&h->out_events,
       &h->ctx};
   h->in.proc->lpVtbl->process(h->in.proc, &d);
-  for (int32_t i = 0; i < h->n_out; i++) {
+  for (int32_t i = 0; i < (int32_t)s->n_out; i++) {
     s->out_silence[i] = h->outs[i].silenceFlags;
   }
   /* what the controller hasn't seen: the DAW's changes, the processor's

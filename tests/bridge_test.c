@@ -255,6 +255,38 @@ static void test_gain(void) {
   free(blob);
 }
 
+/* a plugin with more buses than the DAW takes (Kilohearts' Multipass:
+ * six outputs): the rest left inactive, given buffers of their own --
+ * it loads and plays its main bus (it failed to load, played through) */
+static void test_many_buses(void) {
+  if (!gain_t) {
+    return;
+  }
+  setenv("DAW_TEST_PLUGIN_OUTS", "6", 1);
+  void *st = inst(gain_t, &offline, NULL, 1);
+  unsetenv("DAW_TEST_PLUGIN_OUTS");
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  DAW_TEST_ASSERT(b && b->shm->n_out == DAW_MAX_BUSES,
+                  "six outputs: loaded, the DAW's %d of them (%s)",
+                  DAW_MAX_BUSES, offline_host.error);
+  if (!b) {
+    free(st);
+    return;
+  }
+  float io[FRAMES * 2], in[FRAMES * 2];
+  ramp(io, FRAMES);
+  memcpy(in, io, sizeof io);
+  DAW_PARAM_AT half = {0, 0, 0.25f};
+  run(gain_t, st, io, FRAMES, &half, 1, NULL, 0);
+  int ok = 1;
+  for (uint32_t i = 0; i < FRAMES * 2; i++) {
+    ok &= io[i] == in[i] * 0.5f;
+  }
+  DAW_TEST_ASSERT(ok && b->late == 0 && !b->dead,
+                  "its main bus plays (x0.5), the aux ones dropped");
+  drop(gain_t, st);
+}
+
 /* u1d: a live host that doesn't wait for a plugin to load -- the
  * instance answers as one that doesn't (an effect's input, an
  * instrument's silence) until it's settled, then plays what the device
@@ -1060,6 +1092,7 @@ int main(void) {
     bundle = wine;
     test_types();
     test_gain();
+    test_many_buses();
     test_behind();
     test_inflight();
     test_sine();
@@ -1077,6 +1110,7 @@ int main(void) {
   }
   test_types();
   test_gain();
+  test_many_buses();
   test_behind();
   test_inflight();
   test_sine();

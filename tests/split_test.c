@@ -291,6 +291,47 @@ static void test_bands_12(void) {
   daw_project_free(p);
 }
 
+/* bands at linear phase (Kilohearts' Multipass): two at 500 Hz -- an
+ * octave under, the low band Linkwitz-Riley's 1 / (1 + w^4) (-0.53 dB)
+ * and the high w^4 / (1 + w^4) (-24.6), in phase: their sum the input
+ * itself, 784 frames late (the plan aligns it) */
+static void test_bands_linear(void) {
+  DAW_DEVICE *r;
+  DAW_PROJECT *p = project(DAW_RACK_BANDS_LINEAR, 2, &r);
+  daw_device_set(r, "split 1", 500.0f);
+  tone(250.0f);
+  input(p, r, &want);
+  render(p, &got);
+  const float sum = worst(&got, 2, as_is);
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  const int64_t lat = pl ? daw_plan_latency(pl) : -1;
+  daw_plan_free(pl);
+  r->chains[1]->mixer.mute = 1;
+  render(p, &got);
+  const double low = level(&got, &want);
+  r->chains[1]->mixer.mute = 0;
+  r->chains[0]->mixer.mute = 1;
+  render(p, &got);
+  const double high = level(&got, &want);
+  r->chains[0]->mixer.mute = 0;
+  DAW_TEST_ASSERT(sum < 1e-5f && lat == 784,
+                  "summed: the input itself (%g off), %lld frames late", sum,
+                  (long long)lat);
+  DAW_TEST_ASSERT(fabs(low + 0.527) < 0.02 && fabs(high + 24.6) < 0.3,
+                  "250 Hz: the low band %.3f dB, the high %.2f", low, high);
+  char *text = daw_preset_text(r);
+  DAW_DEVICE *back = text ? daw_preset_build(p, &p->tracks[0]->chain, 2, text,
+                                             0, err, sizeof err)
+                          : NULL;
+  DAW_TEST_ASSERT(text && strstr(text, "\"split\": \"bands_linear\"") && back &&
+                      back->split == DAW_RACK_BANDS_LINEAR &&
+                      daw_rack_parts(back) == 2,
+                  "saved as \"bands_linear\", read back");
+  free(text);
+  daw_project_free(p);
+}
+
 /* a split point moved on a running plan glides there; a rebuild keeps
  * the bands' instance */
 static void test_live(void) {
@@ -375,6 +416,7 @@ static void test_saved(void) {
 
 int main(void) {
   test_bands_12();
+  test_bands_linear();
   test_mid_side();
   test_left_right();
   test_parts();

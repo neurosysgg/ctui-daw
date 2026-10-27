@@ -103,11 +103,14 @@ void daw_screen_chain_remove(SCREEN *s, DAW_DEVICE *rack) {
 }
 
 void daw_screen_split(SCREEN *s, DAW_DEVICE *rack, int mode) {
-  static const char *const LABELS[] = {"No split", "Split into bands",
-                                       "Split mid / side", "Split left / right",
-                                       "Split into bands at 12 dB"};
-  static const size_t WANT[] = {0, 3, 2, 2, 3};
-  if (mode < 0 || mode > DAW_RACK_BANDS_12 || mode == rack->split) {
+  static const char *const LABELS[] = {"No split",
+                                       "Split into bands",
+                                       "Split mid / side",
+                                       "Split left / right",
+                                       "Split into bands at 12 dB",
+                                       "Split into bands at linear phase"};
+  static const size_t WANT[] = {0, 3, 2, 2, 3, 3};
+  if (mode < 0 || mode > DAW_RACK_BANDS_LINEAR || mode == rack->split) {
     return;
   }
   daw_screen_edit(s, LABELS[mode]);
@@ -121,17 +124,17 @@ void daw_screen_split(SCREEN *s, DAW_DEVICE *rack, int mode) {
 
 /* an effect rack's splits as a submenu (checked: its own); how many */
 static int split_items(const DAW_DEVICE *d, CTUI_POPMENU_ITEM *sub) {
-  static const char *const NAMES[] = {"&Whole (no split)", "&Bands",
-                                      "&Mid / Side", "&Left / Right",
-                                      "Bands at &12 dB"};
-  for (int k = 0; k <= DAW_RACK_BANDS_12; k++) {
+  static const char *const NAMES[] = {
+      "&Whole (no split)", "&Bands",          "&Mid / Side",
+      "&Left / Right",     "Bands at &12 dB", "Bands at li&near phase"};
+  for (int k = 0; k <= DAW_RACK_BANDS_LINEAR; k++) {
     sub[k] =
         (CTUI_POPMENU_ITEM){.label = NAMES[k],
                             .act = DAW_SCREEN_ACT_DEV,
                             .arg = DAW_SCREEN_DEV_SPLIT + k,
                             .flags = d->split == k ? CTUI_POPMENU_CHECKED : 0};
   }
-  return DAW_RACK_BANDS_12 + 1;
+  return DAW_RACK_BANDS_LINEAR + 1;
 }
 
 /* where an effect rack's modulators hear notes from (d13b): its track,

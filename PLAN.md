@@ -185,7 +185,10 @@ oversampling, kHs Bitcrush. Session 86: Windows VST3s through the
 bridge under wine (`$CTUI_DAW_WINE`, `ctui-daw-vst3.exe`, hostcore.c
 shared) and `import --keep-plugins` -- the real Kilohearts / iZotope
 plugins beside ours in the same engine; a send no longer delays its
-track. Next:
+track. Session 87: a rack's modulators as late as its input;
+plugins with more than four buses (Multipass), a load failure said,
+bands at linear phase (Multipass' split), a split's latency
+compensated. Next:
 ctui-wm's notes/vst-replace.md "Next".
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's

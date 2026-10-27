@@ -260,9 +260,19 @@ void daw_plan_compensate(BUILD *b) {
       early[o.dst] = 0;
       break;
     case OP_COPY:
+      lat[o.dst] = lat[o.src];
+      early[o.dst] = early[o.src];
+      break;
     case OP_SPLIT:
       lat[o.dst] = lat[o.src];
       early[o.dst] = early[o.src];
+      if (daw_rack_banded(o.split) && lat[o.src] != LAT_NONE) {
+        /* the bands' instance runs inside the split: its latency (at
+         * linear phase) every band's */
+        INST *in = &pl->inst[o.inst];
+        in->in_lat = lat[o.src];
+        lat[o.dst] = lat[o.src] + in->latency;
+      }
       break;
     case OP_AUDIO:
       lat[o.dst] = 0;

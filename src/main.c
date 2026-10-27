@@ -288,6 +288,16 @@ static int cmd_map(const char *path) {
   return ok ? 0 : 1;
 }
 
+/* a render's or an export's plugin that wouldn't load plays its input
+ * through (an instrument silence): said, the last one's why */
+static void plugin_failed(void) {
+  const char *why = daw_plugins_error(1);
+  if (why && why[0]) {
+    fprintf(stderr, "ctui-daw: a plugin didn't load, played through: %s\n",
+            why);
+  }
+}
+
 static int cmd_render(int argc, char **argv) {
   if (argc < 2) {
     usage();
@@ -322,6 +332,7 @@ static int cmd_render(int argc, char **argv) {
     daw_project_free(p);
     return 1;
   }
+  plugin_failed();
   DAW_WAV_WRITER *w = daw_wav_create(argv[1], p->rate, fmt, err, sizeof(err));
   if (!w) {
     fprintf(stderr, "ctui-daw: %s\n", err);
@@ -913,6 +924,7 @@ static int cmd_export(int argc, char **argv) {
   while (r > 0) {
     r = daw_export_step(x, 4096, err, sizeof err);
   }
+  plugin_failed();
   if (r < 0) {
     fprintf(stderr, "ctui-daw: %s\n", err);
   } else {

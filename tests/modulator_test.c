@@ -350,7 +350,7 @@ static void test_latency(void) {
     DAW_PROJECT *p = project(&r, &d, 0.25f);
     p->length = 64 * DAW_PPQN;
     r->params[DAW_RACK_MOD(0, DAW_MOD_SYNC)] = (float)sync;
-    r->params[DAW_RACK_MOD(0, DAW_MOD_DIV)] = 6; /* an eighth: 3000 frames */
+    r->params[DAW_RACK_MOD(0, DAW_MOD_DIV)] = 6; /* a 32nd: 3000 frames */
     stem0(p, out_a);
     DAW_TRACK *t = daw_track_add(p, "late", DAW_TRACK_AUDIO, -1);
     DAW_DEVICE *l = daw_chain_add(&t->chain, "daw.limiter");
@@ -382,7 +382,7 @@ static void test_shift(void) {
     DAW_PROJECT *p = project(&r, &d, 0.25f);
     p->length = 64 * DAW_PPQN;
     r->params[DAW_RACK_MOD(0, DAW_MOD_SYNC)] = (float)sync;
-    r->params[DAW_RACK_MOD(0, DAW_MOD_DIV)] = 6; /* an eighth: 3000 frames */
+    r->params[DAW_RACK_MOD(0, DAW_MOD_DIV)] = 6; /* a 32nd: 3000 frames */
     stem0(p, out_a);
     DAW_DEVICE *l = daw_chain_insert(&p->tracks[0]->chain, 0, "daw.limiter");
     for (uint32_t i = 0; l && i < l->type->n_params; i++) {

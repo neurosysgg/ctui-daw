@@ -214,13 +214,21 @@ static Steinberg_tresult gc_io_mode(void *s, Steinberg_Vst_IoMode m) {
   return Steinberg_kResultOk;
 }
 
+/* its outputs: one, or $DAW_TEST_PLUGIN_OUTS (aux ones past the first,
+ * Multipass-like: more than the DAW takes) */
+static Steinberg_int32 outs(void) {
+  const char *e = getenv("DAW_TEST_PLUGIN_OUTS");
+  const int n = e ? atoi(e) : 1;
+  return n < 1 ? 1 : n > 64 ? 64 : n;
+}
+
 static Steinberg_int32 gc_bus_count(void *s, Steinberg_Vst_MediaType t,
                                     Steinberg_Vst_BusDirection d) {
   (void)s;
   if (t != Steinberg_Vst_MediaTypes_kAudio) {
     return 0;
   }
-  return d == Steinberg_Vst_BusDirections_kInput ? 2 : 1;
+  return d == Steinberg_Vst_BusDirections_kInput ? 2 : outs();
 }
 
 static Steinberg_tresult gc_bus_info(void *s, Steinberg_Vst_MediaType t,
@@ -231,7 +239,7 @@ static Steinberg_tresult gc_bus_info(void *s, Steinberg_Vst_MediaType t,
     return Steinberg_kInvalidArgument;
   }
   if (d == Steinberg_Vst_BusDirections_kOutput) {
-    bus_info(b, t, d, 2, "Output", 0, 1);
+    bus_info(b, t, d, 2, i ? "Aux Out" : "Output", i, !i);
   } else {
     bus_info(b, t, d, 2, i ? "Sidechain" : "Input", i, !i);
   }
@@ -412,6 +420,14 @@ static Steinberg_tresult gp_process(void *s,
     float k = g->bypass > 0.5 ? 1.0f : (float)(g->gain * 2.0);
     for (int c = 0; c < 2; c++) {
       out[c][i] = in[c][i] * k;
+    }
+    /* the aux outputs written whatever's asked: every bus's buffers must
+     * be there */
+    for (int32_t b = 1; b < d->numOutputs; b++) {
+      float **o = d->outputs[b].Steinberg_Vst_AudioBusBuffers_channelBuffers32;
+      for (int c = 0; c < d->outputs[b].numChannels; c++) {
+        o[c][i] = 9.0f;
+      }
     }
   }
   d->outputs[0].silenceFlags = 0;

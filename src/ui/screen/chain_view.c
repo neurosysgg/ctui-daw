@@ -278,12 +278,13 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
 static void rack_list(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   /* an effect rack's split (d10d): the chains past its parts dim, the
    * split named at the list's foot */
-  static const char *const SPLITS[] = {NULL, "Bands", "Mid / Side",
-                                       "Left / Right", "Bands 12 dB"};
+  static const char *const SPLITS[] = {NULL,          "Bands",
+                                       "Mid / Side",  "Left / Right",
+                                       "Bands 12 dB", "Bands linear"};
   const size_t parts = daw_rack_parts(p->dev);
   const int effect = !strcmp(p->dev->type->id, DAW_EFFECT_RACK);
   const int foot = p->row + p->h - 2;
-  if (effect && p->dev->split > 0 && p->dev->split <= DAW_RACK_BANDS_12 &&
+  if (effect && p->dev->split > 0 && p->dev->split <= DAW_RACK_BANDS_LINEAR &&
       foot > p->row + (int)p->dev->n_chains) {
     char what[32];
     snprintf(what, sizeof what, " ◧ %s", SPLITS[p->dev->split]);

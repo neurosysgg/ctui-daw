@@ -742,6 +742,7 @@ static size_t render_log(const DAW_PROJECT *p, size_t block, EV *out) {
     printf("  render: %s\n", err);
     return 0;
   }
+  r.cut = 1; /* blocks end where the calls' frames do */
   float buf[DAW_MAX_BLOCK * 2];
   while (daw_render_next(&r, buf, block) > 0) {
   }

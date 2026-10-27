@@ -4,6 +4,26 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 89, last (2026-10-27) [ctui-wm 293]: the render's blocks on the song's grid
+
+dubstep id's FILL BASS tracks, the worst in the eight projects (+0.6 dB
+residual), play the same Serum 2 with the same state and notes on both
+sides. Its sound moves with its blocks, and the render's blocks were
+cut where the pre-roll ended: at the plan's latency -- different for the
+real plugins and ours on another track (pre master), so every boundary
+after moved by it. `render.c`: every block goes in on the song's own grid
+(DAW_MAX_BLOCK from its start), whatever the latency, a range's start
+or what a caller asks for at a time -- a block across the frames
+dropped or past what's asked rendered whole, the rest carried (main and
+stems) to the next call. `r.cut` keeps the old cut at a call's end for
+what changes things live between calls (plan_test's and midifx_test's
+live renders). FILL BASS real against ours: bit-identical. The real
+renders re-made too (st_keep10): dubstep id's master -6.3 -> -19.3 dB,
+who are u's -13.6 -> -23.0 (its basses were this: -8.2 -> -33.1), ukg's
+-20.4 -> -21.4; every Serum 2 track bit-identical. plan_test: a device
+playing its block's length the same with another track 100 frames late
+and read 4096 or 777 at a time (it fails on the old render).
+
 ## Session 89, later (2026-10-27) [ctui-wm 293]: the Transient Shaper's followers on audio
 
 take me away's first SNARE Transient Shaper (attack +100, sustain -100,

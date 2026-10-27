@@ -609,6 +609,7 @@ static int live_render(DAW_PROJECT *p, OUT *o, const CHANGE *c) {
     printf("  render: %s\n", err);
     return 0;
   }
+  r.cut = 1; /* blocks end where the calls' frames do */
   daw_render_next(&r, o->s, AT);
   const int before = daw_rt_violations;
   daw_rt_guarded = 1;
@@ -1220,6 +1221,7 @@ static int switched(DAW_PROJECT *p, DAW_DEVICE *d, int on, int64_t *after,
     printf("  render: %s\n", err);
     return 0;
   }
+  r.cut = 1; /* blocks end where the calls' frames do */
   daw_render_next(&r, got.s, AT);
   const int before = daw_rt_violations;
   daw_rt_guarded = 1;
@@ -1601,6 +1603,79 @@ static void test_threads(void) {
   daw_project_free(p);
 }
 
+/* --- the song's block grid (render.h) ---------------------------------------
+ * BLOCKY plays its block's length: a plugin whose sound moves with its
+ * blocks (Serum 2's, measured). Its track the same whether another track
+ * adds latency or not, whatever a caller's frames at a time. */
+
+static size_t blocky_size(const DAW_SETUP *s) {
+  (void)s;
+  return 1;
+}
+
+static void blocky_init(void *st, const DAW_SETUP *s, const void *data) {
+  (void)st, (void)s, (void)data;
+}
+
+static void blocky_process(void *st, const DAW_PROCESS *p) {
+  (void)st;
+  for (uint32_t i = 0; i < p->frames; i++) {
+    p->io[2 * i] = p->io[2 * i + 1] = (float)p->frames * 1e-4f;
+  }
+}
+
+static const DAW_DEVICE_TYPE BLOCKY = {.id = "test.blocky",
+                                       .name = "Blocky",
+                                       .role = DAW_ROLE_EFFECT,
+                                       .size = blocky_size,
+                                       .init = blocky_init,
+                                       .set_param = late_set,
+                                       .process = blocky_process};
+
+#define GRID_FRAMES 12000
+
+/* the master, the blocky track alone heard, read chunk frames at a time;
+ * late: another track LATE_N late */
+static void grid_render(int late_too, size_t chunk, float *out) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  p->length = 8 * DAW_PPQN;
+  DAW_TRACK *t = daw_track_add(p, "blocky", DAW_TRACK_AUDIO, -1);
+  daw_chain_add(&t->chain, "udsp.clip")->type = &BLOCKY;
+  DAW_TRACK *u = daw_track_add(p, "late", DAW_TRACK_AUDIO, -1);
+  if (late_too) {
+    late(&u->chain);
+  }
+  DAW_RENDER r;
+  char err[256];
+  memset(out, 0, GRID_FRAMES * 2 * sizeof(float));
+  if (daw_render_open(&r, p, 0, err, sizeof err)) {
+    for (size_t done = 0; done < GRID_FRAMES;) {
+      const size_t k = GRID_FRAMES - done < chunk ? GRID_FRAMES - done : chunk;
+      const size_t took = daw_render_next(&r, out + done * 2, k);
+      if (!took) {
+        break;
+      }
+      done += took;
+    }
+    daw_render_close(&r);
+  }
+  daw_project_free(p);
+}
+
+static void test_grid(void) {
+  static float a[GRID_FRAMES * 2], b[GRID_FRAMES * 2], c[GRID_FRAMES * 2],
+      d[GRID_FRAMES * 2];
+  grid_render(0, 4096, a);
+  grid_render(1, 4096, b);
+  grid_render(0, 777, c);
+  grid_render(1, 777, d);
+  DAW_TEST_ASSERT(a[0] == DAW_MAX_BLOCK * 1e-4f && !memcmp(a, b, sizeof a) &&
+                      !memcmp(a, c, sizeof a) && !memcmp(a, d, sizeof a),
+                  "a track's blocks on the song's grid: the same with "
+                  "another track %d frames late, read 4096 or 777 at a time",
+                  LATE_N);
+}
+
 int main(void) {
   test_empty();
   test_groups_nest();
@@ -1627,5 +1702,6 @@ int main(void) {
   test_deps();
   test_shuffle();
   test_threads();
+  test_grid();
   return daw_test_summary();
 }

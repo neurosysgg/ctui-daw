@@ -16,6 +16,7 @@
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #if defined(__SSE__)
 #include <xmmintrin.h>
@@ -90,6 +91,28 @@ static void *process_thread(void *arg) {
     daw_futex_wake(&s->done);
   }
   return NULL;
+}
+
+/* the run loop served for ms: the timers and fds that come due */
+static void idle(DAW_VST3_HOSTED *core, int ms) {
+  (void)core;
+  struct timespec t0, t;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  for (;;) {
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    const int left = ms - (int)((t.tv_sec - t0.tv_sec) * 1000 +
+                                (t.tv_nsec - t0.tv_nsec) / 1000000);
+    if (left <= 0) {
+      return;
+    }
+    struct pollfd p[64];
+    int timeout = left;
+    const int n = daw_vst3_loop_poll(p, 64, &timeout);
+    if (poll(p, (nfds_t)n, timeout) < 0 && errno != EINTR) {
+      return;
+    }
+    daw_vst3_loop_dispatch(p, n);
+  }
 }
 
 /* --- the control channel ------------------------------------------------- */
@@ -184,6 +207,7 @@ int daw_vst3_host_main(const char *bundle, const char *cid, int shm_fd,
   h.core.send = send_fd;
   h.core.send_ctx = &h;
   h.core.editor = editor;
+  h.core.idle = idle;
   /* the process thread (SCHED_FIFO) waits on it behind the main one */
   pthread_mutexattr_t ma;
   pthread_mutexattr_init(&ma);

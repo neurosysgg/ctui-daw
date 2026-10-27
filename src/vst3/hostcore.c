@@ -551,9 +551,14 @@ static int set_state(DAW_VST3_HOSTED *h, const uint8_t *d, uint32_t len) {
     }
   }
   daw_vst3_stream_free(&comp);
+  /* offline, a while for a latency said after (Serum 2 asks from its
+   * run loop): a render's plan aligns to the figure it finds once the
+   * state's taken, and takes it once */
+  if (h->shm->offline && h->idle) {
+    h->idle(h, DAW_VST3_SETTLE_MS);
+  }
   /* a latency the state moved (Multipass' bands, Snap Heap's snap-ins):
-   * read again before the reply, not later from the edits' flush -- a
-   * render's plan aligns to the figure it finds once the state's taken */
+   * read again before the reply, not later from the edits' flush */
   if (atomic_exchange_explicit(&edits.relatch, 0, memory_order_acq_rel) ||
       h->in.proc->lpVtbl->getLatencySamples(h->in.proc) !=
           atomic_load_explicit(&h->shm->latency, memory_order_relaxed)) {

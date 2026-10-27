@@ -38,11 +38,18 @@ passes its input through -- silently.
   the edits' flush: a render's plan took it or not -- ill's SNARE 2 not
   the same twice, the snares ~1700 frames off in hello / take me away.
   Now read again (deactivated, activated) before the state's reply.
+- **Offline, a load waits for a latency said later**: Serum 2 asks for
+  its restart from its run loop 0-2 ms after setState (7 or 14 frames),
+  after the reply -- who are u's bass layer rendered two ways (-3.1 dB
+  apart). An offline load now gives the plugin DAW_VST3_SETTLE_MS (50)
+  after setState, its run loop served (Linux; a wait under wine), the
+  figure taken before the reply: four renders the same.
 - Tests: bridge_test's many buses (Linux and wine: a 6-output plugin,
   its aux buses 9.0, never in the DAW's); split_test's linear bands
   (sum exact, 784 late, -0.5 / -24.6 dB at the edges, saved); khs_test's
   Multipass muted; bridge_test's latency from a state (the
-  test plugin's second double: the figure at once, no restart; 0 before).
+  test plugin's second double: the figure at once, no restart; 0 before;
+  2, asked from its next timer tick, as Serum 2: 0 before).
 
 ## Session 87 (2026-10-27) [ctui-wm 292]: a rack's modulators as late as its input
 

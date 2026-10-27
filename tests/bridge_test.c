@@ -936,8 +936,20 @@ static void test_latency_state(void) {
   memcpy(blob + 20, &tl, 4);
   DAW_BRIDGE_DATA d = {blob, sizeof blob, 0};
   void *st = inst(sine_t, &offline, &d, 0);
-  const uint32_t l = daw_bridge_of(st) ? daw_bridge_latency(st) : 0;
+  uint32_t l = daw_bridge_of(st) ? daw_bridge_latency(st) : 0;
   DAW_TEST_ASSERT(l == 64, "a state's latency there once loaded (%u)", l);
+  drop(sine_t, st);
+  /* asked for from its run loop's next tick (10 ms), as Serum 2 does:
+   * offline, the load waits for it (Linux's: none under wine) */
+  const char *wine = getenv("DAW_TEST_WINE");
+  if (wine && *wine) {
+    return;
+  }
+  const double later[2] = {1.0, 2.0};
+  memcpy(blob + 4, later, 16);
+  st = inst(sine_t, &offline, &d, 0);
+  l = daw_bridge_of(st) ? daw_bridge_latency(st) : 0;
+  DAW_TEST_ASSERT(l == 64, "one said from its run loop: there too (%u)", l);
   drop(sine_t, st);
 }
 

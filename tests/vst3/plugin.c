@@ -46,7 +46,8 @@ typedef unsigned useconds_t;
  *   or off, asks the host for a restart (kLatencyChanged) from its
  *   process(), and once reactivated it says it's 64 frames late (only
  *   says: the figures are what's tested); a state's second double sets
- *   it, the figure said at once, no restart asked for.
+ *   it, the figure said at once, no restart asked for -- or, 2, asked
+ *   for at its timer's next tick (Serum 2's way).
  *
  * The gain's controller has an editor (d6d): an X11 view drawing
  * nothing that, attached, asks its frame for the run loop, ticks a timer
@@ -942,6 +943,7 @@ typedef struct {
   int on, pitch, ticks;
   double phase, velocity;
   int late, latency; /* Late as processed; the frames it says, as active */
+  int late_tick;     /* a state's Late, asked for at the next tick */
 } SINE;
 
 static Steinberg_tresult sine_qi(SINE *n, const Steinberg_TUID iid,
@@ -1047,8 +1049,12 @@ static Steinberg_tresult sc_set_state(void *s, struct Steinberg_IBStream *st) {
   /* a second figure, Late's: a latency the state moves, said at once
    * with no restart asked for, as Multipass and Snap Heap do */
   if (read_all(st, &v, sizeof v)) {
-    n->late = v >= 0.5;
-    n->latency = n->late ? SINE_LATE : 0;
+    if (v >= 1.5) {
+      n->late_tick = 1; /* as Serum 2: asked from its run loop, later */
+    } else {
+      n->late = v >= 0.5;
+      n->latency = n->late ? SINE_LATE : 0;
+    }
   }
   return Steinberg_kResultOk;
 }
@@ -1315,7 +1321,16 @@ static Steinberg_uint32 st_ref(void *s) { return ++SELF(SINE, timer, s)->refs; }
 static Steinberg_uint32 st_rel(void *s) {
   return sine_release(SELF(SINE, timer, s));
 }
-static void st_tick(void *s) { SELF(SINE, timer, s)->ticks++; }
+static void st_tick(void *s) {
+  SINE *n = SELF(SINE, timer, s);
+  n->ticks++;
+  if (n->late_tick && n->handler) {
+    n->late_tick = 0;
+    n->late = 1;
+    n->handler->lpVtbl->restartComponent(
+        n->handler, Steinberg_Vst_RestartFlags_kLatencyChanged);
+  }
+}
 
 static struct Steinberg_Linux_ITimerHandlerVtbl sine_timer_vt = {
     st_qi, st_ref, st_rel, st_tick};

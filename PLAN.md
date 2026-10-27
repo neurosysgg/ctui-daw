@@ -188,8 +188,8 @@ plugins beside ours in the same engine; a send no longer delays its
 track. Session 87: a rack's modulators as late as its input;
 plugins with more than four buses (Multipass), a load failure said,
 bands at linear phase (a rack option), a split's latency
-compensated, a plugin's latency its state moves taken before a render
-plans. Next:
+compensated, a plugin's latency its state moves (or its run loop says
+after: Serum 2) taken before a render plans. Next:
 ctui-wm's notes/vst-replace.md "Next".
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's

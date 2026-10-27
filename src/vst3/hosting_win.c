@@ -46,6 +46,13 @@ static DWORD WINAPI edits_thread(void *arg) {
   return 0;
 }
 
+/* no run loop here: a latency said late comes from the plugin's own
+ * threads, the edits' flag */
+static void idle(DAW_VST3_HOSTED *core, int ms) {
+  (void)core;
+  Sleep((DWORD)ms);
+}
+
 static HANDLE fd_handle(int pid, int fd, DWORD access) {
   char path[64];
   snprintf(path, sizeof path, "Z:\\proc\\%d\\fd\\%d", pid, fd);
@@ -166,6 +173,7 @@ int daw_vst3_host_wine(const char *bundle, const char *cid, const char *fds) {
   }
   h.core.send = send_pipe;
   h.core.send_ctx = &h;
+  h.core.idle = idle;
   pthread_mutex_init(&h.core.proc, NULL);
   InitializeCriticalSection(&h.channel);
   edited = CreateEventA(NULL, FALSE, FALSE, NULL);

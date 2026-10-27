@@ -2222,7 +2222,7 @@ static void test_transient(void) {
 
 /* --- daw.pitchshift (v4d7) --------------------------------------------- */
 
-#define PITCHSHIFT_RENDER_HASH 0x42953d915e499bc4ull
+#define PITCHSHIFT_RENDER_HASH 0xb889329692db1833ull
 
 static void pitched(const float *set) {
   const DAW_DEVICE_TYPE *t = &daw_pitchshift_type;
@@ -2259,6 +2259,23 @@ static void test_pitchshift(void) {
                   "0 semitones: the input 1202 frames late (half of 50 ms "
                   "and 2; %.2g off)",
                   worst);
+  /* dry / wet at equal power (the plugin's, measured): noise and itself
+   * 1202 frames late at 50 % keep the level, where a straight blend
+   * would lose 3 dB */
+  st = inst(t, (const float[]){PS_GRAIN, 50, PS_MIX, 50, -1});
+  noise(g_x, LEN, 8);
+  double in_e = 0.0, out_e = 0.0;
+  for (uint32_t i = LEN / 2; i < LEN; i++) {
+    in_e += (double)g_x[2 * i] * g_x[2 * i];
+  }
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  for (uint32_t i = LEN / 2; i < LEN; i++) {
+    out_e += (double)g_x[2 * i] * g_x[2 * i];
+  }
+  const double half = 10.0 * log10(out_e / in_e);
+  DAW_TEST_ASSERT(fabs(half) < 0.3, "50 %% on noise: %.2f dB (equal power)",
+                  half);
 
   const CHANGE ch[] = {{3000, PS_PITCH, -12},
                        {7000, PS_JITTER, 40},

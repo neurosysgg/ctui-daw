@@ -11,8 +11,10 @@
  * sum to one), so it never jumps where a tap starts over. Jitter moves
  * each grain's start by up to its share of a grain (a seeded random:
  * the same bits every time). The wet is late by about the grain; at 0
- * semitones it's that delay alone. Dry / wet glides; the pitch moves the
- * sweep at once, the grain at a tap's next start. */
+ * semitones it's that delay alone. Dry / wet glides, at equal power as
+ * the plugin's (cos and sin of a quarter turn's share: its 50 % 3 dB
+ * louder than a straight blend; measured, session 89); the pitch moves
+ * the sweep at once, the grain at a tap's next start. */
 
 enum { PS_PITCH, PS_GRAIN, PS_JITTER, PS_MIX, PS_PARAMS };
 

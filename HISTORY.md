@@ -4,6 +4,21 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 89, after (2026-10-27) [ctui-wm 293]: the Pitch Shifter's dry / wet at equal power
+
+The kHs Pitch Shifter on the SNAREs (-12 st, mix 16.9 %): ours 1.4 dB
+under the plugin. Its wet within 0.2 dB at 100 %; its blend not a
+straight one -- at 50 % the plugin -0.4 dB, a straight blend -3.6; the
+dry's share fitted 0.67 / 0.960 at 50 / 16.9 % (cos of a quarter turn's
+share: 0.707 / 0.965). daw.pitchshift's dry / wet now cos / sin: the
+snare's -0.1 dB the plugin's -0.1. In the songs WNA's A BASSES WET LAYER
+-1.39 -> +0.01 dB; the SNAREs a little louder than the real ones now
+(take me away +0.73 dB): the Snap Heap's first Convolver lane +0.7 dB,
+which the old blend had hidden -- a 0.16 % slice of its sample at 238 %,
+the size law (-3.5 - 6.4 log size dB) fitted on whole samples 0.6 dB off
+for it (and its fades and feedback on 5 ms off at small sizes). fx_test:
+50 % on noise keeps the level; the render's hash.
+
 ## Session 89, last (2026-10-27) [ctui-wm 293]: the render's blocks on the song's grid
 
 dubstep id's FILL BASS tracks, the worst in the eight projects (+0.6 dB

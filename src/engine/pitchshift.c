@@ -96,8 +96,16 @@ static void ps_render(void *st, float *io, uint32_t frames) {
   PS *p = st;
   while (frames) {
     const uint32_t n = frames < PS_RUN ? frames : PS_RUN;
-    float w[2][PS_RUN], d[2][PS_RUN], mix[PS_RUN];
+    float w[2][PS_RUN], d[2][PS_RUN], mix[PS_RUN], dry[PS_RUN] = {0};
     udsp_smooth_render(&p->mix, mix, n);
+    /* the plugin's dry / wet holds the power: cos and sin of a quarter
+     * turn's share (measured) */
+    for (uint32_t i = 0; i < n; i++) {
+      dry[i] = 0.25f * (1.0f - mix[i]);
+      mix[i] *= 0.25f;
+    }
+    udsp_osc_sines(dry, dry, n);
+    udsp_osc_sines(mix, mix, n);
     for (uint32_t i = 0; i < n; i++) {
       double ph[2];
       for (int k = 0; k < 2; k++) {
@@ -131,7 +139,7 @@ static void ps_render(void *st, float *io, uint32_t frames) {
                         w[1][i] * udsp_line_read(&p->line[ch], d[1][i]);
         const float x = io[2 * i + ch];
         udsp_line_push(&p->line[ch], x);
-        io[2 * i + ch] = x * (1.0f - mix[i]) + y * mix[i];
+        io[2 * i + ch] = x * dry[i] + y * mix[i];
       }
     }
     io += 2 * n;

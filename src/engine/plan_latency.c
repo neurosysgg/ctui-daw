@@ -288,10 +288,33 @@ void daw_plan_compensate(BUILD *b) {
     case OP_MIX: {
       const int ex = early[o.src] || exempt(b, o.key);
       const int64_t own = lat[o.src] == LAT_NONE ? 0 : lat[o.src];
+      const uint64_t kind = o.key >> 60;
       if (lat[o.dst] == LAT_NONE || (early[o.dst] && !ex)) {
         /* the first in, or the first not early: the sum's latency */
         lat[o.dst] = lat[o.src];
         early[o.dst] = (uint8_t)ex;
+      } else if (!ex && !early[o.dst] &&
+                 (kind == K_SEND || kind == K_CHAIN_SEND) &&
+                 lat[o.src] != LAT_NONE && lat[o.src] < lat[o.dst]) {
+        /* a send earlier than its return's sum: a copy of it delayed,
+         * not the track -- its own way on stays as early as it is (in
+         * place, every track sending after a late one would be that
+         * late: its fader, its group, the rest of the project) */
+        const uint32_t c = pl->n_bufs;
+        int64_t *l2 = realloc(lat, (size_t)(c + 1) * sizeof(int64_t));
+        lat = l2 ? l2 : lat;
+        uint8_t *e2 = l2 ? realloc(early, (size_t)c + 1) : NULL;
+        early = e2 ? e2 : early;
+        if (!e2) {
+          daw_plan_fail(b, "out of memory");
+          break;
+        }
+        pl->n_bufs = c + 1;
+        lat[c] = lat[o.src];
+        early[c] = 0;
+        daw_plan_emit(b, (OP){.kind = OP_COPY, .dst = c, .src = o.src});
+        delay_put(b, lat, c, lat[o.dst] - lat[c], o.key | role);
+        o.src = c;
       } else if (!ex && !early[o.dst]) {
         meet(b, lat, o.src, o.dst, o.key | role,
              o.key | (uint64_t)ROLE_DST << 56);

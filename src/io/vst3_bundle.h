@@ -9,13 +9,14 @@
 #include <stddef.h>
 
 /* the shared object a bundle holds for this machine (Contents/<arch>-
- * linux/NAME.so, or the only .so there), or path itself if it's a file;
- * 0 if there's none */
+ * linux/NAME.so, or the only .so there), or path itself if it's a file
+ * (not a Windows one: wine.h's); 0 if there's none */
 int daw_vst3_bundle_so(const char *path, char *out, size_t cap);
 
 /* where bundles are looked for: $VST3_PATH's folders (colon-separated)
  * if it's set, else ~/.vst3, /usr/lib/vst3, /usr/local/lib/vst3 (the
- * SDK's Linux locations). NULL-terminated; daw_vst3_list_free */
+ * SDK's Linux locations); then a wine prefix's VST3 folder when one is
+ * set (wine.h). NULL-terminated; daw_vst3_list_free */
 char **daw_vst3_search_paths(void);
 
 /* the bundles (NAME.vst3) under the folders, sorted, a folder that isn't

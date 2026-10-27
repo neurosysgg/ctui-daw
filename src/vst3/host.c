@@ -141,6 +141,15 @@ int daw_vst3_tuid_parse(const char *hex, Steinberg_TUID id) {
   return hex[32] == 0;
 }
 
+void daw_vst3_tuid_com(Steinberg_TUID id) {
+  static const int SWAP[][2] = {{0, 3}, {1, 2}, {4, 5}, {6, 7}};
+  for (size_t i = 0; i < sizeof SWAP / sizeof *SWAP; i++) {
+    const char t = id[SWAP[i][0]];
+    id[SWAP[i][0]] = id[SWAP[i][1]];
+    id[SWAP[i][1]] = t;
+  }
+}
+
 int daw_vst3_tuid_eq(const Steinberg_TUID a, const Steinberg_TUID b) {
   return memcmp(a, b, sizeof(Steinberg_TUID)) == 0;
 }

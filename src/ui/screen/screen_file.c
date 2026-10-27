@@ -206,7 +206,7 @@ static void import_run(DAW_JOB *j) {
   char err[512], *report = NULL;
   DAW_PROJECT *p =
       m->flp ? daw_flp_import(m->path, m->rate, m->work, m->cache,
-                              DAW_SAMPLE_HEAD, &report, err, sizeof err)
+                              DAW_SAMPLE_HEAD, 0, &report, err, sizeof err)
              : daw_dawproject_import(m->path, m->rate, m->work, m->cache,
                                      DAW_SAMPLE_HEAD, &report, err, sizeof err);
   if (!p) {

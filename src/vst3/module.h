@@ -25,11 +25,6 @@ int daw_vst3_module_open(DAW_VST3_MODULE *m, const char *bundle, char *err,
                          size_t cap);
 void daw_vst3_module_close(DAW_VST3_MODULE *m);
 
-/* a class's info, version 2 where the factory has it (version 1's
- * fields otherwise, the rest empty) */
-int daw_vst3_class_info(const DAW_VST3_MODULE *m, int i,
-                        struct Steinberg_PClassInfo2 *info);
-
 #define DAW_VST3_AUDIO_CLASS "Audio Module Class" /* kVstAudioEffectClass */
 
 #endif

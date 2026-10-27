@@ -32,6 +32,11 @@ void daw_vst3_utf16(const char *s, Steinberg_char16 *out, size_t cap);
  * isn't one */
 void daw_vst3_tuid_hex(const Steinberg_TUID id, char out[33]);
 int daw_vst3_tuid_parse(const char *hex, Steinberg_TUID id);
+/* an id between Steinberg's text order (the scan's, a .vstpreset's,
+ * FUID's string) and Windows' memory layout (COM's GUID: its first
+ * three fields little-endian), the same swap both ways: a Windows
+ * plugin's ids are the latter */
+void daw_vst3_tuid_com(Steinberg_TUID id);
 int daw_vst3_tuid_eq(const Steinberg_TUID a, const Steinberg_TUID b);
 
 /* --- the host's objects --------------------------------------------------- */

@@ -8,6 +8,7 @@
 #include "engine/edit.h"
 #include "engine/modulator.h"
 #include "engine/plan.h"
+#include "engine/render.h"
 #include "import/preset.h"
 #include "import/project.h"
 #include "rt_guard.h"
@@ -313,6 +314,62 @@ static void test_render(void) {
                   "depth -1: clamped at both ends (%g, %g)", out_b[0],
                   out_b[2 * 2400]);
   daw_project_free(p);
+}
+
+/* track 0's stem through a render (daw_render: its input the plan's
+ * latency ahead), FRAMES of it */
+static int stem0(const DAW_PROJECT *p, float *out) {
+  DAW_RENDER r;
+  char err[256];
+  if (!daw_render_open(&r, p, 0, err, sizeof err)) {
+    printf("  render: %s\n", err);
+    return 0;
+  }
+  static float master[FRAMES * 2];
+  float *stems[1] = {out};
+  memset(out, 0, sizeof(float) * FRAMES * 2);
+  for (size_t done = 0; done < FRAMES;) {
+    float *at[1] = {stems[0] + done * 2};
+    const size_t n =
+        daw_render_next_stems(&r, master + done * 2, at, 1, FRAMES - done);
+    if (!n) {
+      break;
+    }
+    done += n;
+  }
+  daw_render_close(&r);
+  return 1;
+}
+
+/* a track's modulation the same whatever the rest of the project delays
+ * the plan by: a synced and a free LFO, an unrelated track's limiter
+ * looking ahead (the plan's latency) or not */
+static void test_latency(void) {
+  for (int sync = 0; sync < 2; sync++) {
+    DAW_DEVICE *r, *d;
+    DAW_PROJECT *p = project(&r, &d, 0.25f);
+    p->length = 64 * DAW_PPQN;
+    r->params[DAW_RACK_MOD(0, DAW_MOD_SYNC)] = (float)sync;
+    r->params[DAW_RACK_MOD(0, DAW_MOD_DIV)] = 3;
+    stem0(p, out_a);
+    DAW_TRACK *t = daw_track_add(p, "late", DAW_TRACK_AUDIO, -1);
+    DAW_DEVICE *l = daw_chain_add(&t->chain, "daw.limiter");
+    for (uint32_t i = 0; l && i < l->type->n_params; i++) {
+      if (l->type->params[i].id == 4) {
+        l->params[i] = 0; /* 1.5 ms ahead: 72 frames, off the ticks */
+      }
+    }
+    stem0(p, out_b);
+    size_t diff = 0;
+    for (size_t k = 0; k < FRAMES * 2; k++) {
+      diff += out_a[k] != out_b[k];
+    }
+    DAW_TEST_ASSERT(l && diff == 0,
+                    "%s LFO: its track the same with another track's "
+                    "lookahead delaying the plan (%zu samples differ)",
+                    sync ? "a synced" : "a free", diff);
+    daw_project_free(p);
+  }
 }
 
 static void test_base(void) {
@@ -742,6 +799,7 @@ int main(void) {
   test_random();
   test_sync();
   test_render();
+  test_latency();
   test_base();
   test_macro();
   test_rebuild();

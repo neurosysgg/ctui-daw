@@ -438,8 +438,8 @@ static DAW_SAMPLE *fake_impulse(void *user, DAW_PROJECT *p, const char *path,
   return fake_clip(user, p, path, err, errlen);
 }
 
-static const DAW_FLP_FILES FAKE = {fake_clip, fake_keymap, fake_state, NULL,
-                                   fake_impulse};
+static const DAW_FLP_FILES FAKE = {fake_clip, fake_keymap,  fake_state,
+                                   NULL,      fake_impulse, 0};
 
 static DAW_TRACK *track_named(const DAW_PROJECT *p, const char *name) {
   for (size_t i = 0; i < p->n_tracks; i++) {
@@ -1350,6 +1350,23 @@ static void test_khs(void) {
                   "a Snap Heap: our rack, a snap-in we've no device for a "
                   "placeholder inside, its model kept (%s)",
                   pl && pl->state ? pl->state : "none");
+  daw_project_free(p);
+  free(report);
+  report = NULL;
+  /* --keep-plugins: Kilohearts' kept as themselves, ours left out */
+  DAW_FLP_FILES keep = FAKE;
+  keep.keep_plugins = 1;
+  p = daw_flp_parse(f, n, RATE, &keep, &report, err, sizeof err);
+  t = p ? track_named(p, "Disperser") : NULL;
+  const DAW_DEVICE *kd = t && t->chain.n_devices ? t->chain.devices[0] : NULL;
+  pl = kd ? kd->data : NULL;
+  DAW_TEST_ASSERT(kd && !strncmp(kd->type->id, "daw.missing", 11) && pl &&
+                      !strcmp(pl->format, "vst3") && pl->state &&
+                      strstr(pl->state, ".vstpreset") && report &&
+                      !strstr(report, "our disperser"),
+                  "kept: the Disperser a placeholder for the plugin itself, "
+                  "its .vstpreset kept, not ours (%s)",
+                  kd ? kd->type->id : "none");
   daw_project_free(p);
   free(report);
   free(f);
@@ -2785,7 +2802,7 @@ static void test_import(void) {
   snprintf(work, sizeof work, "%s/work", dir);
   snprintf(cache, sizeof cache, "%s/cache", dir);
   DAW_PROJECT *p =
-      daw_flp_import(zip, RATE, work, cache, 0, &report, err, sizeof err);
+      daw_flp_import(zip, RATE, work, cache, 0, 0, &report, err, sizeof err);
   DAW_TEST_ASSERT(p, "a zipped package imported (%s)", p ? "" : err);
   if (p) {
     DAW_TRACK *kick = track_named(p, "Kick"), *loop = track_named(p, "Loop");
@@ -2846,7 +2863,7 @@ static void test_import(void) {
   snprintf(wav, sizeof wav, "%s/loop.wav", dir);
   fx_wav(wav, 48000, 4800, 60, 0.5, -1);
   snprintf(work, sizeof work, "%s/work2", dir);
-  p = daw_flp_import(flp, RATE, work, cache, 0, &report, err, sizeof err);
+  p = daw_flp_import(flp, RATE, work, cache, 0, 0, &report, err, sizeof err);
   DAW_TRACK *loop = p ? track_named(p, "Loop") : NULL;
   DAW_TEST_ASSERT(loop && loop->n_clips == 1 && report &&
                       strstr(report, "a sample missing: kick.wav (not beside "
@@ -2922,7 +2939,7 @@ static void test_khs_files(void) {
     fclose(o);
   }
   DAW_PROJECT *p =
-      o ? daw_flp_import(flp, RATE, work, cache, 0, &report, err, sizeof err)
+      o ? daw_flp_import(flp, RATE, work, cache, 0, 0, &report, err, sizeof err)
         : NULL;
   const DAW_TRACK *t = p ? track_named(p, "Snap Heap") : NULL;
   const DAW_DEVICE *sh = t && t->chain.n_devices ? t->chain.devices[0] : NULL;

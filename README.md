@@ -50,6 +50,17 @@ or offline, and a command line:
   middle of its 0..1 stand-in), as they reach the built-in synth and
   sampler. `ctui-daw plugins` lists what each maps; `ctui-daw plugins
   --try NAME` plays one offline: a note or a sweep, its times and levels.
+- **Windows VST3s, under wine** (`src/io/wine.c`, `src/vst3/*_win.c`):
+  with `CTUI_DAW_WINE=PREFIX` its `drive_c/Program Files/Common
+  Files/VST3` is searched too, and a bundle holding a Windows module is
+  scanned and played by `ctui-daw-vst3.exe` (`make winhost`; beside
+  ctui-daw, or `CTUI_DAW_VST3_EXE`) under wine in that prefix: the same
+  bridge, its wakes on pipes (~7 us a round trip), no editor.
+  `CTUI_DAW_WINE_DISPLAY=:N` lends it an X display (a headless one:
+  iZotope's plugins want one loading). `ctui-daw import --keep-plugins
+  FL.zip DIR` keeps an FL project's Kilohearts and iZotope VST3s as
+  themselves instead of ours -- the plugins and ours rendered from the
+  same project, stem against stem (ctui-wm's notes/render-tests.md).
 - **VST3 plugins in the DAW** (d6c1; `src/io/plugins.c`): the plugins
   known from the cache as ctui-daw starts (a project naming them
   loads), the rest scanned behind while the screen runs. The browser's
@@ -949,8 +960,11 @@ make test-x                      # the plugins' editors, on an X server of
                                  # sway; headless)
 make winhost                     # Windows hosts for plugins with no Linux
                                  # build (tools/winhost/, mingw): vst3host,
-                                 # vst2host, the suites' plugin as a DLL
-make test-wine                   # vst3host on that plugin under wine
+                                 # vst2host, the suites' plugin as a DLL,
+                                 # ctui-daw-vst3.exe (the bridge's helper)
+make test-wine                   # vst3host on that plugin under wine, then
+                                 # bridge_test's cases on it through the
+                                 # helper (CTUI_DAW_WINE: the scratch prefix)
 tools/winhost/run.sh build/winhost/vst3host.exe BUNDLE params|sweep|state|proc ...
                                  # a plugin measured: its parameters' texts,
                                  # its state after a change, audio through it
@@ -1129,9 +1143,12 @@ src/vst3/     ctui-daw-vst3, the plugins' process (the only code that
               IAttributeList; UTF-16, class ids), module.c (a module
               loaded), instance.c (an instance made and connected;
               portable, tools/winhost builds it too), scan.c,
-              hosting.c (`host`: one instance on the block, its
-              process thread, the control socket), lists.c (IEventList,
-              IParameterChanges), main.c
+              hostcore.c (an instance on the block: set up, a block,
+              the requests; portable), hosting.c (`host`: its process
+              thread and the control socket around it), lists.c
+              (IEventList, IParameterChanges), main.c; *_win.c the
+              same helper built for Windows (ctui-daw-vst3.exe, under
+              wine: io/wine.h)
 src/main.c    the command line
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens),
               vst3/plugin.c (the suites' VST3: a gain, a sine; its
@@ -1147,7 +1164,8 @@ tools/        genproj.c (made-up real-sized projects), dawbench.c (a
               reader and Kilohearts' states; seeds/), flp_census.py (what FL projects hold),
               winhost/ (vst3host.c over src/vst3/'s portable half and
               vst2host.c: Windows plugins measured under wine; run.sh,
-              check.sh: make winhost / test-wine)
+              check.sh: make winhost / test-wine; inc/ + json_lite.c:
+              ctui's JSON writer for the Windows helper's scan)
 vendor/       ctui, c-µdsp, vst3_c_api (Steinberg's, v3.8.1: BSD-3
               style) (submodules); minimp3 (CC0, via ctui-mus)
 ```

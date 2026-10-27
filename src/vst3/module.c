@@ -64,22 +64,3 @@ void daw_vst3_module_close(DAW_VST3_MODULE *m) {
     m->dl = NULL;
   }
 }
-
-int daw_vst3_class_info(const DAW_VST3_MODULE *m, int i,
-                        struct Steinberg_PClassInfo2 *info) {
-  memset(info, 0, sizeof(*info));
-  if (m->factory2) {
-    return m->factory2->lpVtbl->getClassInfo2(m->factory2, i, info) ==
-           Steinberg_kResultOk;
-  }
-  struct Steinberg_PClassInfo c;
-  if (m->factory->lpVtbl->getClassInfo(m->factory, i, &c) !=
-      Steinberg_kResultOk) {
-    return 0;
-  }
-  memcpy(info->cid, c.cid, sizeof c.cid);
-  info->cardinality = c.cardinality;
-  memcpy(info->category, c.category, sizeof c.category);
-  memcpy(info->name, c.name, sizeof c.name);
-  return 1;
-}

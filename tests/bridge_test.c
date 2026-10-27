@@ -8,7 +8,12 @@
  * -- refused without a display, and with DAW_TEST_X (tools/x-private.sh:
  * an X server of its own, never the desktop's) shown in a window of the
  * helper's, its size the plugin's, its timer run, closed by the window's
- * close button and by the DAW. */
+ * close button and by the DAW.
+ *
+ * With $DAW_TEST_WINE naming the plugin built for Windows (`make
+ * test-wine`: it, the Windows helper and a wine prefix set), the cases
+ * that aren't Linux's alone run on it through the bridge under wine
+ * (io/wine.h): the same plugin, the same answers. */
 
 #define _GNU_SOURCE
 
@@ -62,8 +67,11 @@ static void hosts(void) {
   live.bridge_user = &live_host;
 }
 
+/* the bundle the cases play: the suites' plugin, or its Windows build */
+static const char *bundle = TEST_BUNDLE;
+
 static void test_types(void) {
-  const char *bundles[] = {TEST_BUNDLE, NULL};
+  const char *bundles[] = {bundle, NULL};
   DAW_VST3_SCAN_OPTS o = {VST3_HELPER, NULL, 5000, 0};
   daw_vst3_scan_bundles(&plugins, bundles, &o, NULL);
   const DAW_VST3_BUNDLE *b = NULL;
@@ -1047,6 +1055,26 @@ static void test_editor(void) {
 
 int main(void) {
   hosts();
+  const char *wine = getenv("DAW_TEST_WINE");
+  if (wine && *wine) {
+    bundle = wine;
+    test_types();
+    test_gain();
+    test_behind();
+    test_inflight();
+    test_sine();
+    test_render();
+    test_overlap();
+    test_realtime();
+    test_controller();
+    test_latency_restart();
+    daw_device_type_remove(gain_t);
+    daw_device_type_remove(sine_t);
+    daw_vst3_type_free(gain_t);
+    daw_vst3_type_free(sine_t);
+    daw_vst3_plugins_free(&plugins);
+    return daw_test_summary();
+  }
   test_types();
   test_gain();
   test_behind();

@@ -2,6 +2,8 @@
 
 #include "vst3_bundle.h"
 
+#include "wine.h"
+
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +33,9 @@ int daw_vst3_bundle_so(const char *path, char *out, size_t cap) {
     return 0;
   }
   if (!S_ISDIR(st.st_mode)) {
-    return snprintf(out, cap, "%s", path) < (int)cap;
+    /* a bare module: this machine's, not a Windows one (wine.h's) */
+    return !daw_wine_module(path, NULL, 0) &&
+           snprintf(out, cap, "%s", path) < (int)cap;
   }
   char arch[80], dir[4096];
   arch_dir(arch, sizeof arch);
@@ -100,6 +104,14 @@ static char **done(LIST *l) {
   return l->s;
 }
 
+/* a wine prefix's VST3 folder, when one is set (wine.h) */
+static void wine_dir(LIST *l) {
+  char p[4096];
+  if (daw_wine_vst3_dir(p, sizeof p)) {
+    add(l, p);
+  }
+}
+
 char **daw_vst3_search_paths(void) {
   LIST l = {0};
   const char *env = getenv("VST3_PATH");
@@ -110,6 +122,7 @@ char **daw_vst3_search_paths(void) {
       add(&l, p);
     }
     free(copy);
+    wine_dir(&l);
     return done(&l);
   }
   const char *home = getenv("HOME");
@@ -120,6 +133,7 @@ char **daw_vst3_search_paths(void) {
   }
   add(&l, "/usr/lib/vst3");
   add(&l, "/usr/local/lib/vst3");
+  wine_dir(&l);
   return done(&l);
 }
 

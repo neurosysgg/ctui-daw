@@ -117,10 +117,36 @@ static void units(CTUI_BUF *b, struct Steinberg_Vst_IEditController *ctl) {
   daw_vst3_release(u);
 }
 
+/* a class's info, version 2 where the factory has it (version 1's
+ * fields otherwise, the rest empty) */
+static int class_info(const DAW_VST3_MODULE *m, int i,
+                      struct Steinberg_PClassInfo2 *info) {
+  memset(info, 0, sizeof(*info));
+  if (m->factory2) {
+    return m->factory2->lpVtbl->getClassInfo2(m->factory2, i, info) ==
+           Steinberg_kResultOk;
+  }
+  struct Steinberg_PClassInfo c;
+  if (m->factory->lpVtbl->getClassInfo(m->factory, i, &c) !=
+      Steinberg_kResultOk) {
+    return 0;
+  }
+  memcpy(info->cid, c.cid, sizeof c.cid);
+  info->cardinality = c.cardinality;
+  memcpy(info->category, c.category, sizeof c.category);
+  memcpy(info->name, c.name, sizeof c.name);
+  return 1;
+}
+
 static void scan_class(CTUI_BUF *b, const DAW_VST3_MODULE *m,
                        const struct Steinberg_PClassInfo2 *ci) {
   char hex[33];
-  daw_vst3_tuid_hex(ci->cid, hex);
+  Steinberg_TUID text = {0};
+  memcpy(text, ci->cid, sizeof text);
+#if defined(_WIN32)
+  daw_vst3_tuid_com(text); /* named in text order, as on Linux */
+#endif
+  daw_vst3_tuid_hex(text, hex);
   ctui_buf_printf(b, "{\"cid\": \"%s\", \"name\": ", hex);
   quote_n(b, ci->name, sizeof ci->name);
   ctui_buf_add(b, ", \"vendor\": ", 12);
@@ -184,7 +210,7 @@ int daw_vst3_scan(const char *bundle, CTUI_BUF *b,
   int32_t n = m.factory->lpVtbl->countClasses(m.factory);
   for (int32_t i = 0, first = 1; i < n; i++) {
     struct Steinberg_PClassInfo2 ci;
-    if (!daw_vst3_class_info(&m, i, &ci) ||
+    if (!class_info(&m, i, &ci) ||
         strncmp(ci.category, DAW_VST3_AUDIO_CLASS, sizeof ci.category) != 0) {
       continue;
     }

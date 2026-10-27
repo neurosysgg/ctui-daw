@@ -1,0 +1,89 @@
+#ifndef DAW_VST3_HOSTCORE_H
+#define DAW_VST3_HOSTCORE_H
+
+/* The helper's instance, whatever it runs on (hosting.h's Linux one,
+ * hosting_win.c's under wine): the instance set up as a host does --
+ * buses arranged, setupProcessing, setActive, setProcessing --, a block
+ * processed from the bridge's block, the control channel's requests
+ * answered, the controller kept up with the DAW's changes and its own
+ * edits queued for the DAW. Portable C over the VST3 C API and pthreads;
+ * how a block's wake comes, how the channel's bytes go and the editor
+ * are the caller's. */
+
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+
+#include "engine/bridge.h"
+#include "instance.h"
+#include "lists.h"
+
+/* a parameter's latest value for the controller (d6d): the processor's
+ * changes, as the process thread saw them, handed to the controller on
+ * the main thread -- so the editor shows what the DAW set. Open
+ * addressing by id + 1, made before processing starts */
+typedef struct {
+  uint32_t key; /* id + 1, 0 empty */
+  _Atomic uint64_t bits;
+  _Atomic uint32_t dirty;
+} DAW_VST3_SYNC;
+
+/* a message to the DAW on the control channel (io/vst3proto.h's
+ * framing: kind, then a's and b's bytes as one); 0 if it didn't go */
+typedef int (*DAW_VST3_SEND_FN)(void *ctx, uint32_t kind, const void *a,
+                                uint32_t alen, const void *b, uint32_t blen);
+
+typedef struct DAW_VST3_HOSTED DAW_VST3_HOSTED;
+
+/* the editor shown (u32 1, the title) or closed (u32 0): the reply's
+ * the caller's to send (none: "no editor here") */
+typedef void (*DAW_VST3_EDITOR_FN)(DAW_VST3_HOSTED *h, const uint8_t *d,
+                                   uint32_t len);
+
+struct DAW_VST3_HOSTED {
+  DAW_BRIDGE_SHM *shm;
+  DAW_VST3_INSTANCE in;
+  DAW_VST3_EVENTS events, out_events;
+  DAW_VST3_CHANGES changes, out_changes;
+  struct Steinberg_Vst_AudioBusBuffers ins[DAW_MAX_BUSES], outs[DAW_MAX_BUSES];
+  float *in_ptr[DAW_MAX_BUSES][DAW_BRIDGE_CHANNELS];
+  float *out_ptr[DAW_MAX_BUSES][DAW_BRIDGE_CHANNELS];
+  struct Steinberg_Vst_ProcessContext ctx;
+  int32_t n_in, n_out; /* the plugin's audio buses (all are activated) */
+  DAW_VST3_SYNC *sync;
+  uint32_t n_sync; /* a power of two */
+  /* held by the process thread around a block, by the main thread
+   * while it restarts the processing (d9c: a latency change) */
+  pthread_mutex_t proc;
+  /* the control channel's way out */
+  DAW_VST3_SEND_FN send;
+  void *send_ctx;
+  DAW_VST3_EDITOR_FN editor;
+};
+
+/* the controller's handler (edits, restarts) for instance_open: one
+ * instance a process, so its queue is the process's. wake (NULL: none)
+ * is called past each edit, from whatever thread the plugin reports on:
+ * the main loop's to wake for (daw_vst3_core_flush) */
+struct Steinberg_Vst_IComponentHandler *
+daw_vst3_core_handler(void (*wake)(void));
+
+/* h's lists and sync slots made, the instance (opened by the caller,
+ * with the handler) set up and active; 0 and why into err */
+int daw_vst3_core_start(DAW_VST3_HOSTED *h, char *err, size_t cap);
+/* failed loading: why into the block, FAILED */
+void daw_vst3_core_fail(DAW_VST3_HOSTED *h, const char *why);
+/* the block (shm's) processed: the process thread's, under h->proc */
+void daw_vst3_core_process(DAW_VST3_HOSTED *h);
+/* one request from the channel answered */
+void daw_vst3_core_request(DAW_VST3_HOSTED *h, uint32_t kind, void *data,
+                           uint32_t len);
+/* the controller's edits told to the DAW, and a restart it asked for
+ * done (kLatencyChanged): the main loop's */
+void daw_vst3_core_flush(DAW_VST3_HOSTED *h);
+/* the controller told what the processor saw since (an editor's tick) */
+void daw_vst3_core_sync(DAW_VST3_HOSTED *h);
+/* processing stopped, the instance closed, h's lists freed */
+void daw_vst3_core_stop(DAW_VST3_HOSTED *h);
+
+#endif

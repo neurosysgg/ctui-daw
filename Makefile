@@ -133,11 +133,12 @@ TESTS = $(patsubst tests/%.c,%,$(wildcard tests/*_test.c))
 
 # ctui-daw-vst3, the process a VST3 plugin lives in (src/vst3/: the only
 # code that includes the VST3 header or loads a plugin), over ctui's JSON
-VST3_SRC = $(filter-out src/vst3/main.c,$(wildcard src/vst3/*.c))
+VST3_SRC = $(filter-out src/vst3/main.c src/vst3/%_win.c,$(wildcard src/vst3/*.c))
 VST3_OBJ = $(call obj,$(VST3_SRC))
 VST3_CFLAGS = -isystem $(VST3_DIR) $(SCREEN_CFLAGS)
 HELPER_OBJ = $(BUILD)/obj/src/vst3/main.o $(VST3_OBJ) \
-  $(BUILD)/obj/src/io/vst3_bundle.o $(BUILD)/obj/src/engine/bridge.o
+  $(BUILD)/obj/src/io/vst3_bundle.o $(BUILD)/obj/src/io/wine.o \
+  $(BUILD)/obj/src/engine/bridge.o
 
 all: ctui-daw ctui-daw-vst3
 
@@ -359,7 +360,7 @@ WIN_CC = x86_64-w64-mingw32-gcc
 WIN_FLAGS = -std=c11 -Wall -Wextra -O2 -g -static -isystem $(VST3_DIR)
 WIN_OUT = build/winhost
 winhost: $(WIN_OUT)/vst3host.exe $(WIN_OUT)/vst2host.exe \
-  $(WIN_OUT)/ctui-daw-test.vst3
+  $(WIN_OUT)/ctui-daw-test.vst3 ctui-daw-vst3.exe
 $(WIN_OUT)/vst2host.exe: tools/winhost/vst2host.c
 	@mkdir -p $(dir $@)
 	$(WIN_CC) $(WIN_FLAGS) -o $@ $<
@@ -367,11 +368,31 @@ $(WIN_OUT)/vst3host.exe: tools/winhost/vst3host.c src/vst3/host.c \
   src/vst3/lists.c src/vst3/instance.c src/io/vstpreset.c $(wildcard src/vst3/*.h)
 	@mkdir -p $(dir $@)
 	$(WIN_CC) $(WIN_FLAGS) -Isrc -o $@ $(filter %.c,$^)
+# the plugin helper for Windows plugins (io/wine.h: the bridge under wine)
+WIN_HELPER_SRC = src/vst3/main_win.c src/vst3/hosting_win.c \
+  src/vst3/module_win.c src/vst3/hostcore.c src/vst3/scan.c src/vst3/host.c \
+  src/vst3/lists.c src/vst3/instance.c src/engine/bridge.c \
+  tools/winhost/json_lite.c
+$(WIN_OUT)/ctui-daw-vst3.exe: $(WIN_HELPER_SRC) $(wildcard src/vst3/*.h) \
+  tools/winhost/inc/json/json.h
+	@mkdir -p $(dir $@)
+	$(WIN_CC) $(WIN_FLAGS) -pthread -Itools/winhost/inc -Isrc \
+	  -I$(CTUI_DIR)/src -o $@ $(WIN_HELPER_SRC)
+# beside ctui-daw, where io/wine.c looks for it
+ctui-daw-vst3.exe: $(WIN_OUT)/ctui-daw-vst3.exe
+	cp $< $@
 $(WIN_OUT)/ctui-daw-test.vst3: tests/vst3/plugin.c
 	@mkdir -p $(dir $@)
 	$(WIN_CC) $(WIN_FLAGS) -shared -o $@ $< -lm
-test-wine: winhost
+# then the bridge's cases on that plugin through the helper under wine
+# (io/wine.h), in the same prefix
+WIN_PREFIX = $(or $(WINHOST_PREFIX),$(HOME)/.cache/ctui-daw/winhost)
+test-wine: winhost $(BUILD)/test/bridge_test $(BUILD)/bin/ctui-daw-vst3
 	tools/winhost/check.sh $(WIN_OUT)
+	cd tests && DAW_TEST_WINE=$(abspath $(WIN_OUT))/ctui-daw-test.vst3 \
+	  CTUI_DAW_WINE=$(WIN_PREFIX) \
+	  CTUI_DAW_VST3_EXE=$(abspath $(WIN_OUT))/ctui-daw-vst3.exe \
+	  ../$(BUILD)/test/bridge_test
 
 # the suites' coverage (COV=1 above): T=NAME narrows the run (the report
 # then shows what those suites reach); `tools/coverage.py --help` for

@@ -58,6 +58,10 @@ static void usage(void) {
         "       ctui-daw tree SONG\n"
         "       ctui-daw save SONG FOLDER\n"
         "       ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER\n"
+        "       ctui-daw import --keep-plugins FILE.flp|FL.zip FOLDER  (its\n"
+        "                       Kilohearts and iZotope VST3s as themselves,\n"
+        "                       where ours stand in: under wine with\n"
+        "                       $CTUI_DAW_WINE)\n"
         "       ctui-daw map FILE.sfz|FOLDER\n"
         "       ctui-daw plugins [--rescan]  (the VST3 plugins there are)\n"
         "       ctui-daw plugins --editor NAME|CID [SECONDS]  (its own\n"
@@ -89,6 +93,8 @@ static DAW_POOL *render_pool(int asked) {
 
 /* the last import's report (save writes it as import.txt) */
 static char *import_report;
+/* an FL project's import flags (DAW_FLP_KEEP_PLUGINS) */
+static unsigned import_flags;
 
 /* a .dawproject or an FL Studio project brought in (its report on
  * stderr) */
@@ -101,10 +107,10 @@ static DAW_PROJECT *imported(const char *path, int flp, uint64_t head,
     snprintf(err, errlen, "%s: no cache folder for it", path);
     return NULL;
   }
-  DAW_PROJECT *p =
-      flp ? daw_flp_import(path, 48000, work, cache, head, &report, err, errlen)
-          : daw_dawproject_import(path, 48000, work, cache, head, &report, err,
-                                  errlen);
+  DAW_PROJECT *p = flp ? daw_flp_import(path, 48000, work, cache, head,
+                                        import_flags, &report, err, errlen)
+                       : daw_dawproject_import(path, 48000, work, cache, head,
+                                               &report, err, errlen);
   if (report && report[0]) {
     fprintf(stderr, "%s: what didn't come across:\n%s", path, report);
   }
@@ -1234,6 +1240,11 @@ static int run(int argc, char **argv) {
   }
   if (argc == 3 && strcmp(argv[1], "map") == 0) {
     return cmd_map(argv[2]);
+  }
+  if (argc == 5 && strcmp(argv[1], "import") == 0 &&
+      strcmp(argv[2], "--keep-plugins") == 0 && daw_flp_is(argv[3])) {
+    import_flags = DAW_FLP_KEEP_PLUGINS;
+    return cmd_save(argv[3], argv[4]);
   }
   if (argc == 4 && (strcmp(argv[1], "save") == 0 ||
                     (strcmp(argv[1], "import") == 0 &&

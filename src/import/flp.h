@@ -60,6 +60,10 @@ typedef struct {
    * file's (0: one state() kept); NULL with the reason in err */
   DAW_SAMPLE *(*impulse)(void *user, DAW_PROJECT *p, const char *path,
                          int factory, char *err, size_t errlen);
+  /* the VST3s ours stand in for (Kilohearts', iZotope's) kept as
+   * themselves: placeholders, played where they're installed (a Windows
+   * one under wine: io/wine.h) -- ours measured against them, in place */
+  int keep_plugins;
 } DAW_FLP_FILES;
 
 /* an .flp's bytes (n of them) as a new project at rate; what didn't come
@@ -73,11 +77,13 @@ DAW_PROJECT *daw_flp_parse(const void *data, size_t n, uint32_t rate,
 /* the .flp, or the zip holding one, at path as a new project at rate:
  * its samples and states written under work (made; the same file's
  * again reuses them), the audio clips' converted into cache
- * (audio_clip.h), samples' heads of head frames. NULL with the reason in
- * err. */
+ * (audio_clip.h), samples' heads of head frames; flags DAW_FLP_KEEP_*.
+ * NULL with the reason in err. */
 DAW_PROJECT *daw_flp_import(const char *path, uint32_t rate, const char *work,
-                            const char *cache, uint64_t head, char **report,
-                            char *err, size_t errlen);
+                            const char *cache, uint64_t head, unsigned flags,
+                            char **report, char *err, size_t errlen);
+
+#define DAW_FLP_KEEP_PLUGINS 1u /* DAW_FLP_FILES's keep_plugins */
 
 /* whether path names an FL project: an .flp, or a .zip with one in it */
 int daw_flp_is(const char *path);

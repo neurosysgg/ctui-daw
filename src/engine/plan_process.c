@@ -159,14 +159,23 @@ static void publish(DAW_PLAN *pl) {
   }
 }
 
-/* the modulators' ticks in this process's frames (d13), on the clock
- * kept from plan to plan */
+/* the modulators' ticks in this process's frames (d13): while the
+ * transport plays, on the song's own grid (its frames' multiples of
+ * DAW_MOD_CR) -- so a track sounds the same whatever the rest of the
+ * project delays the plan by (a render's input runs its latency ahead)
+ * and wherever a render starts; stopped, on the clock kept from plan to
+ * plan */
 static void modulate(DAW_PLAN *pl, uint32_t frames,
                      const DAW_TRANSPORT *transport) {
   if (!pl->clock) {
     return;
   }
   uint32_t pos = pl->clock->until;
+  if (transport && transport->playing) {
+    const int64_t m = transport->frame % DAW_MOD_CR;
+    const uint32_t at = (uint32_t)(m < 0 ? m + DAW_MOD_CR : m);
+    pos = at ? DAW_MOD_CR - at : 0;
+  }
   for (size_t i = 0; i < pl->n_racks; i++) {
     RACK *r = &pl->racks[i];
     if (r->mods) {

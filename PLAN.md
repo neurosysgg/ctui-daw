@@ -180,7 +180,12 @@ level (c-µdsp's UDSP_LIMITER_LEVEL: 1.79 -> 0.016 dB at +20 dB); then
 the render tests (ctui-wm's notes/render-tests.md: eight of the user's
 projects rendered and measured, FL's start values fixed). Session
 82: FL's mute bit (0x2000, not 0x1000): consolidated parts no longer
-play twice. Next:
+play twice. Sessions 83-85: FL's mixer EQ, kHs Distortion's
+oversampling, kHs Bitcrush. Session 86: Windows VST3s through the
+bridge under wine (`$CTUI_DAW_WINE`, `ctui-daw-vst3.exe`, hostcore.c
+shared) and `import --keep-plugins` -- the real Kilohearts / iZotope
+plugins beside ours in the same engine; a send no longer delays its
+track. Next:
 ctui-wm's notes/vst-replace.md "Next".
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's

@@ -22,7 +22,9 @@
 #endif
 
 #include "futex.h"
+#include "vst3_bundle.h"
 #include "vst3proto.h"
+#include "wine.h"
 
 extern char **environ;
 
@@ -61,7 +63,13 @@ typedef struct {
   size_t size;
   pid_t pid;
   int pidfd;
-  int sock;
+  int sock; /* the control channel: written, and read unless rd says */
+  /* a helper under wine (wine.h): the channel's way back, the blocks'
+   * wakes (written, read), -1 else */
+  int rd, wake_w, done_r;
+  /* the helper's ends, ours too until it's up: wine's server opens them
+   * as /proc/OUR PID/fd/N for it (wine.h) */
+  int lent[5];
   /* each parameter's last text and the value it's for (NaN: none), the
    * value of the one in flight (NaN: none) */
   float *text_v, *ask_v;
@@ -103,7 +111,31 @@ static int gone(const HOSTED *h) {
 
 static int gone_op(DAW_BRIDGE *b) { return gone((HOSTED *)b); }
 
-static void wake(DAW_BRIDGE *b) { daw_futex_wake(&b->shm->request); }
+static void wake(DAW_BRIDGE *b) {
+  HOSTED *h = (HOSTED *)b;
+  if (h->wake_w >= 0) {
+    ssize_t r = write(h->wake_w, "", 1); /* full: already woken */
+    (void)r;
+  } else {
+    daw_futex_wake(&b->shm->request);
+  }
+}
+
+/* done waited on for at most ts: its futex, or under wine its pipe's
+ * byte (every one that came read: they're only wakes) */
+static void nap(HOSTED *h, uint32_t d, const struct timespec *ts) {
+  if (h->done_r < 0) {
+    daw_futex_wait(&h->b.shm->done, d, ts);
+    return;
+  }
+  struct pollfd p = {h->done_r, POLLIN, 0};
+  if (poll(&p, 1, (int)(ts->tv_sec * 1000 + (ts->tv_nsec + 999999) / 1000000)) >
+      0) {
+    char buf[64];
+    while (read(h->done_r, buf, sizeof buf) > 0) {
+    }
+  }
+}
 
 /* the realtime side's: spun a little (most answers are quick), then
  * slept on done in slices, the helper looked at between them */
@@ -136,9 +168,10 @@ static int wait_done(DAW_BRIDGE *b, uint32_t seq) {
       }
       return gone(h) ? -1 : 0;
     }
-    const int64_t nap = left < SLICE_NS ? left : SLICE_NS;
-    struct timespec ts = {(time_t)(nap / 1000000000), (long)(nap % 1000000000)};
-    daw_futex_wait(&s->done, d, &ts);
+    const int64_t nap_ns = left < SLICE_NS ? left : SLICE_NS;
+    struct timespec ts = {(time_t)(nap_ns / 1000000000),
+                          (long)(nap_ns % 1000000000)};
+    nap(h, d, &ts);
     if (atomic_load_explicit(&s->done, memory_order_acquire) != seq &&
         gone(h)) {
       return -1;
@@ -159,18 +192,35 @@ static int high_fd(int fd) {
   return h;
 }
 
+static void close_fd(int *fd) {
+  if (*fd >= 0) {
+    close(*fd);
+    *fd = -1;
+  }
+}
+
+static void unlend(HOSTED *h) {
+  for (int k = 0; k < 5; k++) {
+    close_fd(&h->lent[k]);
+  }
+}
+
 static void quit(HOSTED *h) {
   DAW_BRIDGE_SHM *s = h->b.shm;
   unsigned ms = h->host->quit_ms ? h->host->quit_ms : 2000;
   if (s) {
     atomic_store_explicit(&s->state, DAW_BRIDGE_QUIT, memory_order_release);
     atomic_fetch_add_explicit(&s->request, 1, memory_order_release);
-    daw_futex_wake(&s->request);
+    wake(&h->b);
   }
   if (h->sock >= 0) {
     close(h->sock);
     h->sock = -1;
   }
+  close_fd(&h->rd);
+  close_fd(&h->wake_w);
+  close_fd(&h->done_r);
+  unlend(h);
   if (h->pid > 0) {
     struct pollfd p = {h->pidfd, POLLIN, 0};
     if (h->pidfd < 0 || poll(&p, 1, (int)ms) <= 0) {
@@ -223,6 +273,62 @@ static pid_t spawn(const char *helper, const DAW_BRIDGE_PLUGIN *pl, int mem,
   return rc == 0 ? pid : -1;
 }
 
+/* the helper under wine (wine.h): the block, the channel's in and out,
+ * the wakes' asked and done, its ends lent (h->lent: kept until it's
+ * up) and named to it as our pid and their numbers; our ends into h
+ * (sock, rd, wake_w, done_r). -1 if it couldn't start */
+static pid_t spawn_wine(HOSTED *h, const DAW_BRIDGE_PLUGIN *pl, int mem) {
+  /* [0] the channel in, [1] out, [2] asked, [3] done; [k][0] read */
+  int p[4][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
+  int ok = (h->lent[0] = fcntl(mem, F_DUPFD_CLOEXEC, 11)) >= 0;
+  for (int k = 0; k < 4; k++) {
+    ok = ok && pipe2(p[k], O_CLOEXEC) == 0;
+  }
+  /* the helper's: in's and asked's read ends, out's and done's write */
+  for (int k = 0; ok && k < 4; k++) {
+    int *end = &p[k][k == 1 || k == 3];
+    h->lent[1 + k] = *end;
+    *end = -1;
+  }
+  pid_t pid = -1;
+  if (ok) {
+    fcntl(p[2][1], F_SETFL, O_NONBLOCK); /* a wake never blocks the block */
+    fcntl(p[3][0], F_SETFL, O_NONBLOCK);
+    char fds[96];
+    snprintf(fds, sizeof fds, "%d:%d,%d,%d,%d,%d", (int)getpid(), h->lent[0],
+             h->lent[1], h->lent[2], h->lent[3], h->lent[4]);
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    const char *log = getenv("CTUI_DAW_VST3_LOG");
+    posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY,
+                                     0);
+    posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO,
+                                     log && *log ? log : "/dev/null",
+                                     O_WRONLY | O_CREAT | O_APPEND, 0644);
+    posix_spawn_file_actions_adddup2(&fa, STDOUT_FILENO, STDERR_FILENO);
+    pid = daw_wine_spawn("host", pl->bundle, pl->cid, fds, &fa);
+    posix_spawn_file_actions_destroy(&fa);
+  }
+  if (pid < 0) {
+    for (int k = 0; k < 4; k++) {
+      close_fd(&p[k][0]);
+      close_fd(&p[k][1]);
+    }
+    unlend(h);
+    return -1;
+  }
+  h->sock = p[0][1];
+  h->rd = p[1][0];
+  h->wake_w = p[2][1];
+  h->done_r = p[3][0];
+  /* a write to a helper that's gone: EPIPE, not the end of the DAW */
+  struct sigaction sa;
+  if (sigaction(SIGPIPE, NULL, &sa) == 0 && sa.sa_handler == SIG_DFL) {
+    signal(SIGPIPE, SIG_IGN);
+  }
+  return pid;
+}
+
 DAW_BRIDGE *daw_vst3_bridge_open(void *user, const DAW_SETUP *s,
                                  const void *data) {
   DAW_VST3_HOST *host = user;
@@ -240,11 +346,18 @@ DAW_BRIDGE *daw_vst3_bridge_open(void *user, const DAW_SETUP *s,
   h->pid = -1;
   h->pidfd = -1;
   h->sock = -1;
+  h->rd = h->wake_w = h->done_r = -1;
+  for (int k = 0; k < 5; k++) {
+    h->lent[k] = -1;
+  }
   h->size = daw_bridge_shm_size(s->max_block);
+  char so[4096];
+  const int wine = !daw_vst3_bundle_so(pl->bundle, so, sizeof so) &&
+                   daw_wine_module(pl->bundle, NULL, 0);
   int mem = high_fd(memfd_create("ctui-daw-vst3", MFD_CLOEXEC));
   int sv[2] = {-1, -1};
   if (mem < 0 || ftruncate(mem, (off_t)h->size) != 0 ||
-      socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0) {
+      (!wine && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0)) {
     snprintf(host->error, sizeof host->error, "no shared block: %s",
              strerror(errno));
     if (mem >= 0) {
@@ -253,13 +366,17 @@ DAW_BRIDGE *daw_vst3_bridge_open(void *user, const DAW_SETUP *s,
     free(h);
     return NULL;
   }
-  sv[1] = high_fd(sv[1]);
-  h->sock = sv[0];
+  if (!wine) {
+    sv[1] = high_fd(sv[1]);
+    h->sock = sv[0];
+  }
   h->b.shm = mmap(NULL, h->size, PROT_READ | PROT_WRITE, MAP_SHARED, mem, 0);
   if (h->b.shm == MAP_FAILED) {
     h->b.shm = NULL;
     close(mem);
-    close(sv[1]);
+    if (sv[1] >= 0) {
+      close(sv[1]);
+    }
     destroy(h);
     return NULL;
   }
@@ -269,12 +386,16 @@ DAW_BRIDGE *daw_vst3_bridge_open(void *user, const DAW_SETUP *s,
   shm->rate = s->rate;
   shm->max_block = s->max_block;
   shm->offline = (uint32_t)host->offline;
-  h->pid = spawn(host->helper, pl, mem, sv[1]);
+  h->pid = wine ? spawn_wine(h, pl, mem) : spawn(host->helper, pl, mem, sv[1]);
   close(mem);
-  close(sv[1]);
+  if (sv[1] >= 0) {
+    close(sv[1]);
+  }
   if (h->pid < 0) {
     snprintf(host->error, sizeof host->error, "couldn't run %.200s",
-             host->helper);
+             wine ? "ctui-daw-vst3.exe under wine (no $CTUI_DAW_WINE, no "
+                    "helper or no wine)"
+                  : host->helper);
     destroy(h);
     return NULL;
   }
@@ -329,6 +450,7 @@ int daw_vst3_bridge_settle(DAW_BRIDGE *b) {
   if (st == DAW_BRIDGE_STARTING && !out) {
     return 0;
   }
+  unlend(h); /* up or not: the helper has its own by now */
   if (st != DAW_BRIDGE_READY) {
     snprintf(h->host->error, sizeof h->host->error, "%.100s: %.140s",
              pl->bundle,
@@ -455,8 +577,8 @@ static int left_ms(int64_t deadline) {
 static int next_reply(HOSTED *h, int64_t deadline, ASKED *who, void **data,
                       uint32_t *len) {
   uint32_t k;
-  while (h->sock >= 0 &&
-         daw_vst3_recv(h->sock, &k, data, len, left_ms(deadline))) {
+  while (h->sock >= 0 && daw_vst3_recv(h->rd >= 0 ? h->rd : h->sock, &k, data,
+                                       len, left_ms(deadline))) {
     if (k == DAW_VST3_REPLY && h->n_asked) {
       *who = h->asked[h->head];
       h->head = (h->head + 1) % INFLIGHT;

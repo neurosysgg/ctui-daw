@@ -212,8 +212,8 @@ static char *state(void *user, const char *name, const void *data, size_t len) {
 }
 
 DAW_PROJECT *daw_flp_import(const char *path, uint32_t rate, const char *work,
-                            const char *cache, uint64_t head, char **report,
-                            char *err, size_t errlen) {
+                            const char *cache, uint64_t head, unsigned flags,
+                            char **report, char *err, size_t errlen) {
   *report = NULL;
   FILES f = {.work = work, .cache = cache, .head = head};
   snprintf(f.folder, sizeof f.folder, "%s", path);
@@ -243,7 +243,8 @@ DAW_PROJECT *daw_flp_import(const char *path, uint32_t rate, const char *work,
   if (data && !daw_file_mkdirs(work)) {
     snprintf(err, errlen, "%s: %s", work, strerror(errno));
   } else if (data) {
-    DAW_FLP_FILES files = {clip, keymap, state, &f, impulse};
+    DAW_FLP_FILES files = {clip, keymap,  state,
+                           &f,   impulse, (flags & DAW_FLP_KEEP_PLUGINS) != 0};
     p = daw_flp_parse(data, n, rate, &files, report, err, errlen);
   }
   free(data);

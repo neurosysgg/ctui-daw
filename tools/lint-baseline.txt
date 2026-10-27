@@ -68,10 +68,10 @@ src/import/folder.c: Uninitialized variable: layers [cppcheck:uninitvar]
 src/io/pw.c: Uninitialized variables: cp[p->patch[k].channel]->id.id, cp[p->patch[k].channel]->id.node, cp[p->patch[k].channel]->id.index, cp[p->patch[k].channel]->id.out [cppcheck:uninitvar]
 src/io/pw.c: Uninitialized variables: ports.id, ports.node, ports.index, ports.out [cppcheck:uninitvar]
 src/ui/screen/record_view.c: Uninitialized variable: pp [cppcheck:uninitvar]
-src/vst3/hosting.c: Uninitialized variable: a_in [cppcheck:legacyUninitvar]
-src/vst3/hosting.c: Uninitialized variable: a_out [cppcheck:legacyUninitvar]
+src/vst3/hostcore.c: Uninitialized variable: a_in [cppcheck:legacyUninitvar]
+src/vst3/hostcore.c: Uninitialized variable: a_out [cppcheck:legacyUninitvar]
 src/vst3/hosting.c: Uninitialized variable: id [cppcheck:uninitvar]
-src/vst3/hosting.c: Uninitialized variable: s [cppcheck:uninitvar]
+src/vst3/hostcore.c: Uninitialized variable: s [cppcheck:uninitvar]
 tools/dawbench.c: Uninitialized variable: g->n_blocks [cppcheck:uninitvar]
 
 # a path the screen rules out: no track, no chain (an instrument's d NULL

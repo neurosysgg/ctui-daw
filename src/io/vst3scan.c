@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "vst3_bundle.h"
+#include "wine.h"
 #include "json/json.h"
 
 extern char **environ;
@@ -266,6 +267,14 @@ static char *error_scan(const char *bundle, const char *why) {
 
 /* the helper's scan of a bundle (its stdout), or an error scan saying
  * how it ended: a crash, a timeout, a failed start */
+/* a Windows bundle, with a wine prefix to run it in */
+static int wine_bundle(const char *bundle) {
+  char so[4096], prefix[4096];
+  return !daw_vst3_bundle_so(bundle, so, sizeof so) &&
+         daw_wine_prefix(prefix, sizeof prefix) &&
+         daw_wine_module(bundle, NULL, 0);
+}
+
 static char *run_scan(const char *helper, const char *bundle,
                       unsigned timeout_ms) {
   int fd[2];
@@ -280,7 +289,14 @@ static char *run_scan(const char *helper, const char *bundle,
                                    0);
   char *argv[] = {(char *)helper, "scan", (char *)bundle, NULL};
   pid_t pid;
-  int rc = posix_spawn(&pid, helper, &fa, NULL, argv, environ);
+  int rc;
+  if (wine_bundle(bundle)) {
+    pid = daw_wine_spawn("scan", bundle, NULL, NULL, &fa);
+    rc = pid < 0 ? ENOENT : 0;
+    helper = "wine's ctui-daw-vst3.exe";
+  } else {
+    rc = posix_spawn(&pid, helper, &fa, NULL, argv, environ);
+  }
   posix_spawn_file_actions_destroy(&fa);
   close(fd[1]);
   if (rc != 0) {
@@ -349,7 +365,9 @@ static char *run_scan(const char *helper, const char *bundle,
 static int module_stamp(const char *bundle, char *out, size_t cap) {
   char so[4096];
   struct stat st;
-  if (!daw_vst3_bundle_so(bundle, so, sizeof so) || stat(so, &st) != 0) {
+  if ((!daw_vst3_bundle_so(bundle, so, sizeof so) &&
+       !(wine_bundle(bundle) && daw_wine_module(bundle, so, sizeof so))) ||
+      stat(so, &st) != 0) {
     return 0;
   }
   snprintf(out, cap, "%lld.%09ld %lld", (long long)st.st_mtim.tv_sec,

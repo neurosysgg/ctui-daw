@@ -182,7 +182,13 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
       snprintf(id, sizeof id, "%c%c%c%c", w.rec[52][7], w.rec[52][4],
                w.rec[52][5], w.rec[52][0]);
     }
-    if (!instrument && !memcmp(w.rec[52] + 1, "TSV", 3) &&
+    /* kept as themselves: the ones ours stand in for whose own VST3s
+     * there are (Kilohearts', iZotope's) -- OTT's and the like are VST2s
+     * in a VST3's clothes */
+    const int keep = b->files && b->files->keep_plugins &&
+                     (strcasecmp(vendor, "Kilohearts") == 0 ||
+                      strcasecmp(vendor, "iZotope") == 0);
+    if (!keep && !instrument && !memcmp(w.rec[52] + 1, "TSV", 3) &&
         daw_flp_vst2(b, ch, id, w.rec[53], w.len[53], port)) {
       return;
     }
@@ -191,7 +197,7 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
     RECORDS s;
     records(w.rec[53] ? w.rec[53] : (const uint8_t *)"",
             w.rec[53] ? w.len[53] : 0, &s);
-    if (s.rec[3] && strcasecmp(vendor, "Kilohearts") == 0 &&
+    if (!keep && s.rec[3] && strcasecmp(vendor, "Kilohearts") == 0 &&
         daw_flp_khs(b, ch, name, s.rec[3], s.len[3])) {
       return;
     }

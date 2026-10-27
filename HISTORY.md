@@ -4,6 +4,53 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 86 (2026-10-26) [ctui-wm 291]: Windows plugins under wine, through the bridge
+
+ctui-wm's `notes/render-tests.md` "The real plugins beside ours": the
+user's idea -- pieces of a project rebuilt through our bridge for tighter
+comparisons than whole songs against FL's exports.
+
+- **The bridge under wine** (`src/io/wine.c`, `src/vst3/*_win.c`,
+  `src/vst3/hostcore.c`): with `$CTUI_DAW_WINE` naming a prefix, its
+  `Program Files/Common Files/VST3` is searched and a bundle with a
+  Windows module is scanned and hosted by `ctui-daw-vst3.exe` (the helper
+  built with mingw, `make winhost`) run by wine. The block a memfd, the
+  control channel a pipe each way, a block's wake a byte on a pipe each
+  way where Linux has futexes (wine runs no futex of a Windows
+  program's: its syscalls are trapped); wine's server opens a program's
+  files, so the helper opens the DAW's own descriptors as
+  `Z:\proc\<the DAW's pid>\fd\N`, the DAW keeping its copies until the
+  helper's up (`/proc/self` worked only when the wineserver had been
+  started by the same process and inherited them). ~7 us a round trip.
+  hosting.c split: the instance's part portable (hostcore.c: buses,
+  setup, a block, the requests, the controller kept up, its edits), the
+  Linux helper's loop and the Windows one's around it; the Windows one
+  has no editor and no run loop, its edits from a thread of their own.
+  A scan's class ids in text order (Windows' are COM's:
+  `daw_vst3_tuid_com`, vst3host's own swap onto it).
+  `$CTUI_DAW_WINE_DISPLAY` lends an X display (iZotope's want one
+  loading). `vst3proto.h`'s framing on pipes too (the wine bridge
+  ignores SIGPIPE).
+- **`ctui-daw import --keep-plugins`** (`DAW_FLP_KEEP_PLUGINS`): an FL
+  project's Kilohearts and iZotope VST3s kept as themselves --
+  placeholders played where installed -- not ours; OTT and the other
+  VST2s in a VST3's clothes stay ours. The same project rendered both
+  ways: ours measured against the plugins in place.
+- **Found by it, fixed: a send delayed its track** (`plan_latency.c`): a
+  track sending to a return already later than it was delayed in place
+  to the return -- its fader, its group, every track mixed after it (each
+  track sends to every return, at 0 too). In ill every track after its
+  late SNARE ran 1623-1718 frames late, the plan's latency 3509, and a
+  group's output hung on unrelated tracks' latencies (its rack
+  modulators against later audio). Now the send's copy is delayed, the
+  track stays as early as it is.
+- The rack modulators' ticks on the song's own frames while playing
+  (modulator.h): a render's from frame 0 were already; a seek's now too.
+- Tests: bridge_test's cases on the suites' plugin built for Windows
+  under wine (`make test-wine`: 49); flp_test's khs (kept, not ours);
+  plan_test's compensation (a send after a late one: its track and group
+  on time; failed before the fix); modulator_test's latency.
+
 ## Session 85 (2026-10-26) [ctui-wm 290]: Kilohearts' Bitcrush
 
 ctui-wm's `notes/render-tests.md` "Kilohearts' Bitcrush": the plugin

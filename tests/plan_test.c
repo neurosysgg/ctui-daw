@@ -794,6 +794,35 @@ static void test_compensation(void) {
   DAW_TEST_ASSERT(same(&got, &want), "a late return: 0.5 + 0.25, aligned");
   daw_project_free(p);
 
+  /* a late track's send makes the return late: another track sending
+   * there after it on time all the same -- its send's copy delayed, not
+   * the track (in place, it'd be LATE_N late and so would everything
+   * mixed after it: its group, the rest of the project) */
+  p = project();
+  a = midi(p, "a", -1, 60, 1.0f);
+  g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  b = midi(p, "b", 1, 60, 1.0f);
+  a->chain.mixer.volume = 0.25f;
+  b->chain.mixer.volume = 0.25f;
+  a->chain.mixer.send[0] = 0.25f;
+  b->chain.mixer.send[0] = 0.25f;
+  late(&a->chain);
+  daw_track_add(p, "A", DAW_TRACK_RETURN, -1);
+  render(p, &got);
+  alone(&want, 60, 0.625f); /* 0.25 each, their sends after the faders */
+  char lerr[256];
+  DAW_PLAN *lp = daw_plan_build(p, NULL, lerr, sizeof lerr);
+  DAW_TEST_ASSERT(lp && daw_plan_latency(lp) == LATE_N &&
+                      daw_plan_track_latency(lp, b->id) == 0 &&
+                      daw_plan_track_latency(lp, g->id) == 0 &&
+                      same(&got, &want),
+                  "a send after a late one: its track and group on time "
+                  "(%lld, %lld), the whole aligned",
+                  lp ? (long long)daw_plan_track_latency(lp, b->id) : -1,
+                  lp ? (long long)daw_plan_track_latency(lp, g->id) : -1);
+  daw_plan_free(lp);
+  daw_project_free(p);
+
   /* a sidechain: its source on time, the device keyed late on its own
    * track (and the other way) */
   p = project();

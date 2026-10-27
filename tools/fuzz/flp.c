@@ -41,7 +41,8 @@ static DAW_KEYMAP *fake_keymap(void *user, DAW_PROJECT *p, const char *path,
   return r ? k : NULL;
 }
 
-static const DAW_FLP_FILES FILES = {fake_clip, fake_keymap, NULL, NULL, NULL};
+static const DAW_FLP_FILES FILES = {fake_clip, fake_keymap, NULL,
+                                    NULL,      NULL,        0};
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 

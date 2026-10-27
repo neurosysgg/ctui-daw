@@ -4,6 +4,26 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 89, later (2026-10-27) [ctui-wm 293]: the Transient Shaper's followers on audio
+
+take me away's first SNARE Transient Shaper (attack +100, sustain -100,
+pump 100, speed 1.72) -10.6 dB in context. On the snare alone the
+residual sat in the tail: 3-5 dB bumps fired onsets in ours, not in the
+plugin. The model's followers were fitted on DC only (session 75), where
+nothing crosses zero; probed with bumps on tones (60, 150, 400 Hz), the
+plugin let a +3 dB bump through as nothing, ours as +1.2 dB (+4: 0.7
+against 2.7). Refitted at once on DC steps (attack, sustain, pump at
+two speeds, a mix), the tones and the snare's own renders: the level's
+fall 0.07 -> 0.44 ms, the slow part 0.27 -> 0.45 ms at 64.5 % (was
+84.9), the slow follower 7.9 ms up / 16.9 down (7.2 / 15.5), the pump
+31.4 dB at the power 1.22 (33.6, 1.34). The device in context -10.6 ->
+-19.1 dB (its level +0.56 -> +0.01); the snare with pump alone -18.9 ->
+-31.8; the tones 0.55 / 1.00 -> 0.47 / 0.49 dB rms at 150 / 400 Hz;
+the DC steps the same or better but the mix (0.72 -> 0.86). The songs:
+hello's KICK -20.9 -> -23.1, ukg's inserts 1.6-3.2 dB, dubstep id's
+SNARE -29.9 -> -34.0, take me away's KICK -27.9 -> -29.3 (KICK POST
+-34.1 -> -32.3). fx_test: its hash, the sustain's first ms within 1.5.
+
 ## Session 89 (2026-10-27) [ctui-wm 293]: Multipass's dry, the 3-Band EQ's shelves, Kilohearts' knob ranges
 
 take me away's SNARE Snap Heap, its third lane (a nested Snap Heap,

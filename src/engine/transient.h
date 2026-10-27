@@ -5,7 +5,8 @@
 
 /* daw.transient (v4d6, ctui-wm's notes/vst-replace.md): a transient
  * shaper, Kilohearts' Transient Shaper measured through tools/winhost and
- * modelled (the corpus' setups on drums 0.28 dB rms off the plugin):
+ * modelled (the corpus' setups on drums 0.28 dB rms off the plugin; its
+ * followers and pump refitted on tones and a snare too, session 89):
  *
  * - the onset: the louder channel's |x| through a fast pair of linear
  *   followers against a slow one following it; their ratio through the

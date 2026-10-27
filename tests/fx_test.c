@@ -2077,7 +2077,7 @@ static void test_shifter(void) {
 
 /* --- daw.transient (v4d6; measured in session 75) ---------------------- */
 
-#define TRANSIENT_RENDER_HASH 0x03e9ca520343b639ull
+#define TRANSIENT_RENDER_HASH 0xf3aecbb12e7e168dull
 
 /* 100 ms of silence, then a 220 Hz sine halving every 30 ms */
 static void pluck(float *x, uint32_t frames) {
@@ -2165,9 +2165,11 @@ static void test_transient(void) {
   }
   DAW_TEST_ASSERT(top < 0.27, "-70 to -60 dB: under the gate (%.3f)", top);
   /* sustain 1: +17.93 on a held level, 0.04 at the onset, back to
-   * 15.64 300 ms on (ours within 1.2 at the onset) */
+   * 15.64 300 ms on (ours within 1.5 at the onset: the followers refitted
+   * on tones and a snare too take the step's first ms a little later,
+   * the steps' traces 0.33 dB rms off over all, 0.35 before) */
   stepped((const float[]){TS_SUSTAIN, 100, -1}, -40, 20);
-  DAW_TEST_ASSERT(fabs(at_ms(1)) < 1.2 && fabs(at_ms(300) - 15.64) < 0.5,
+  DAW_TEST_ASSERT(fabs(at_ms(1)) < 1.5 && fabs(at_ms(300) - 15.64) < 0.5,
                   "sustain +100: %.2f dB at the onset, %.2f 300 ms on",
                   at_ms(1), at_ms(300));
   /* a second on, the start's own onset nearly let go */

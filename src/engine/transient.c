@@ -30,17 +30,20 @@ static const DAW_PARAM_INFO INFO[TS_PARAMS] = {
  * at speed 1, fitted to its renders of steps, ramps, dips and bursts.
  *
  * The level: the louder channel's |x| through two linear followers side
- * by side -- 15.1 % a near-instant one, the rest a 0.27 ms one; both fall
- * at once --, and a slow one following it (7.18 ms up, 15.5 ms down).
+ * by side -- 35.5 % a near-instant one, the rest a 0.45 ms one; both fall
+ * in 0.44 ms --, and a slow one following it (7.91 ms up, 16.9 ms down).
+ * DC alone never showed the fall (session 89: refitted on DC steps,
+ * bumps on tones and a snare at once -- on a tone a fall at once let
+ * 3-5 dB bumps through as onsets the plugin doesn't hear).
  * Their ratio is the onset: nothing under 1.7 x (0.77 octave), all of it
  * from 8.7 x (3.12), the measured curve between (ONSET). Speed never
  * moves these. */
-#define TS_FAST_SHARE 0.151f
+#define TS_FAST_SHARE 0.3545f
 #define TS_FAST_MS 0.0179
-#define TS_MID_MS 0.2692
-#define TS_FALL_MS 0.0713
-#define TS_SLOW_UP_MS 7.1789
-#define TS_SLOW_DOWN_MS 15.4748
+#define TS_MID_MS 0.4459
+#define TS_FALL_MS 0.4395
+#define TS_SLOW_UP_MS 7.9112
+#define TS_SLOW_DOWN_MS 16.9362
 #define TS_GATE 0.0031623f  /* -50 dB: under it the level shows no onset */
 #define TS_FLOOR 9.5367e-7f /* 2^-20: under it nothing at all */
 /* the onset held: up in 0.125 ms, down in 41.3; the sustain's state
@@ -51,13 +54,13 @@ static const DAW_PARAM_INFO INFO[TS_PARAMS] = {
 #define TS_SUSTAIN_MS 171.9234
 #define TS_PUMP_MS 132.5913
 /* the gains at +100 %: attack 0.26 dB held, up to 18.06 (8 x) on an
- * onset; sustain 17.93 dB, down to 0 under one; pump down 33.6 dB times
- * the pump's state over the onset's to the power 1.344 */
+ * onset; sustain 17.93 dB, down to 0 under one; pump down 31.4 dB times
+ * the pump's state over the onset's to the power 1.222 */
 #define TS_ATTACK_DB 0.2593f
 #define TS_ATTACK_SPAN 17.8025f
 #define TS_SUSTAIN_DB 17.9312f
-#define TS_PUMP_DB 33.5825f
-#define TS_PUMP_POW 1.3441f
+#define TS_PUMP_DB 31.3884f
+#define TS_PUMP_POW 1.2223f
 
 #define TS_ONSET_FROM 0.77f
 #define TS_ONSET_TO 3.12f

@@ -293,7 +293,7 @@ void daw_plan_deliver(DAW_PLAN *pl, size_t track, uint32_t from,
       pl->dropped++;
       continue;
     }
-    r->heard[r->n_heard++] = (DAW_NOTE_AT){offset, *ev};
+    r->heard[r->n_heard++] = (DAW_NOTE_AT){offset + (uint32_t)r->shift, *ev};
   }
 }
 

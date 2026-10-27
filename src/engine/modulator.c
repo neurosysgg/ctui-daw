@@ -224,6 +224,7 @@ static float random_at(const DAW_MOD_STATE *m, const float *f) {
 
 void daw_mods_tick(DAW_MODS *s, const float *params, double bpm,
                    uint32_t rate) {
+  s->ticked = 1;
   for (int k = 0; k < DAW_RACK_MODS; k++) {
     const float *f = fields(params, k);
     DAW_MOD_STATE *m = &s->m[k];

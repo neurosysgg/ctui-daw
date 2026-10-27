@@ -9,10 +9,12 @@
 /* A rack's modulators (d13; model.h's DAW_RACK_MOD has their fields), the
  * realtime side's arithmetic: pure, no allocation. Each is worked out on
  * a tick every DAW_MOD_CR frames: while the transport plays on the song's
- * frames (their multiples), else counted on from the last (plan.c's
- * clock, kept from plan to plan), whichever blocks it's played in -- so
- * a render is the same bits at any block size, any latency the rest of
- * the project adds and from wherever it starts. An LFO is c-µdsp's
+ * frames (their multiples) as the rack's input hears them -- as late as
+ * that audio comes, its notes too --, else counted on from the last
+ * (plan.c's clock, kept from plan to plan), whichever blocks it's played
+ * in -- so a render is the same bits at any block size, any latency the
+ * rest of the project or its own track adds and from wherever it
+ * starts. An LFO is c-µdsp's
  * shapes on a 32-bit phase, a random one a new xorshift value every turn
  * (held, or gliding there over its smooth's part of the turn). A synced
  * one goes on the tempo's grid where the transport starts or jumps, and
@@ -66,6 +68,7 @@ typedef struct {
   uint8_t was_playing;
   int64_t next_frame; /* where the transport's next block should start */
   uint32_t held;      /* the notes the rack hears held now */
+  uint8_t ticked;     /* a tick's been: it runs (none before its song) */
 } DAW_MODS;
 
 /* each modulator at its start, its random values from seed on */

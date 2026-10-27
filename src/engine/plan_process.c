@@ -94,7 +94,7 @@ static void automate(DAW_PLAN *pl, int64_t frame, uint32_t frames) {
   }
 }
 
-/* a modulators' tick (d13) at offset: each rack's modulators a period
+/* a modulators' tick (d13) at offset: each rack ticking there a period
  * on, then every modulated parameter's value given where it moved --
  * the racks' first (a macro fanning out at offset onto what it maps,
  * modulated or not), then the instances' */
@@ -102,9 +102,10 @@ static void mod_tick(DAW_PLAN *pl, uint32_t offset,
                      const DAW_TRANSPORT *transport) {
   for (size_t i = 0; i < pl->n_racks; i++) {
     RACK *r = &pl->racks[i];
-    if (!r->mods) {
+    if (!r->mods || r->tick != offset) {
       continue;
     }
+    r->tick += DAW_MOD_CR;
     /* the notes it heard by now, in the order heard (d13b) */
     uint32_t left = 0;
     for (uint32_t j = 0; j < r->n_heard; j++) {
@@ -159,31 +160,63 @@ static void publish(DAW_PLAN *pl) {
   }
 }
 
+/* the first tick at or after a process starting at song frame f: on
+ * the song's grid (multiples of DAW_MOD_CR) */
+static uint32_t grid_at(int64_t f) {
+  const int64_t m = f % DAW_MOD_CR;
+  const uint32_t at = (uint32_t)(m < 0 ? m + DAW_MOD_CR : m);
+  return at ? DAW_MOD_CR - at : 0;
+}
+
 /* the modulators' ticks in this process's frames (d13): while the
- * transport plays, on the song's own grid (its frames' multiples of
- * DAW_MOD_CR) -- so a track sounds the same whatever the rest of the
- * project delays the plan by (a render's input runs its latency ahead)
- * and wherever a render starts; stopped, on the clock kept from plan to
- * plan */
+ * transport plays, each rack's on the song's own grid as its input
+ * hears it -- its frames that rack's shift back (the beat too, at this
+ * tempo; a rack that's never ticked first where that reaches the song's
+ * start) -- so a track sounds the same whatever the rest of the project
+ * delays the plan by (a render's input runs its latency ahead), its
+ * modulation lined up with its audio however late that comes, wherever
+ * a render starts; stopped, on the clock kept from plan to plan */
 static void modulate(DAW_PLAN *pl, uint32_t frames,
                      const DAW_TRANSPORT *transport) {
   if (!pl->clock) {
     return;
   }
-  uint32_t pos = pl->clock->until;
-  if (transport && transport->playing) {
-    const int64_t m = transport->frame % DAW_MOD_CR;
-    const uint32_t at = (uint32_t)(m < 0 ? m + DAW_MOD_CR : m);
-    pos = at ? DAW_MOD_CR - at : 0;
-  }
+  const int playing = transport && transport->playing;
+  uint32_t pos = playing ? grid_at(transport->frame) : pl->clock->until;
   for (size_t i = 0; i < pl->n_racks; i++) {
     RACK *r = &pl->racks[i];
-    if (r->mods) {
-      daw_mods_block(r->mods, r->now, transport, frames, pos);
+    if (!r->mods) {
+      continue;
+    }
+    r->tick = pos;
+    if (playing && r->shift) {
+      DAW_TRANSPORT tr = *transport;
+      tr.frame -= r->shift;
+      tr.beat -= (double)r->shift * tr.bpm / (60.0 * tr.rate);
+      r->tick = grid_at(tr.frame);
+      if (!r->mods->ticked && tr.frame + r->tick < 0) {
+        /* its first: where its input reaches the song's start (a render's
+         * from frame 0 -- a free one starts with its audio) */
+        r->tick = (uint32_t)-tr.frame;
+      }
+      daw_mods_block(r->mods, r->now, &tr, frames, r->tick);
+    } else {
+      daw_mods_block(r->mods, r->now, transport, frames, r->tick);
     }
   }
-  for (; pos < frames; pos += DAW_MOD_CR) {
-    mod_tick(pl, pos, transport);
+  for (;;) {
+    uint32_t at = UINT32_MAX;
+    for (size_t i = 0; i < pl->n_racks; i++) {
+      const RACK *r = &pl->racks[i];
+      at = r->mods && r->tick < at ? r->tick : at;
+    }
+    if (at >= frames) {
+      break;
+    }
+    mod_tick(pl, at, transport);
+  }
+  if (pos < frames) {
+    pos += (frames - pos + DAW_MOD_CR - 1) / DAW_MOD_CR * DAW_MOD_CR;
   }
   pl->clock->until = pos - frames;
   /* the notes past the last tick: the next process's first */

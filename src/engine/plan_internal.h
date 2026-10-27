@@ -320,6 +320,11 @@ typedef struct {
    * offsets (NOTE_QUEUE; NULL: no ear) */
   DAW_NOTE_AT *heard;
   uint32_t n_heard;
+  /* how late its input is (its inner instances' earliest in_lat): its
+   * modulators run on the song's frames that far back and its ear's
+   * notes are heard that much later, the way a lane is read (d9b) */
+  int64_t shift;
+  uint32_t tick; /* its next tick in this process's frames */
 } RACK;
 
 typedef struct {

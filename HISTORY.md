@@ -4,6 +4,25 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 87 (2026-10-27) [ctui-wm 292]: a rack's modulators as late as its input
+
+The user's call (session 86's question): a rack's modulators follow its
+input's lateness the way an automation lane does.
+
+- Each rack's shift is its inner instances' earliest `in_lat` (its split
+  points' instance too). While playing, its ticks are on the song's grid
+  that many frames back (the beat too, at this tempo), so a synced LFO
+  lines up with the audio it moves however late that comes. A rack that's
+  never ticked (a render's) first ticks where its input reaches the song's
+  start, so a free LFO starts with its audio. Stopped, the shared clock as
+  before. The notes its ear hears are heard `shift` frames later.
+  With no shift anywhere the ticks are where they were.
+- Tests: modulator_test's shift (a 72-frame lookahead ahead of the rack:
+  its stem the same as without, synced and free; failed before, 288 / 432
+  samples) and the envelope's notes heard as late (992 before); the
+  latency test's synced LFO at an eighth (its beat had no edge in the
+  window).
+
 ## Session 86 (2026-10-26) [ctui-wm 291]: Windows plugins under wine, through the bridge
 
 ctui-wm's `notes/render-tests.md` "The real plugins beside ours": the

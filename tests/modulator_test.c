@@ -350,7 +350,7 @@ static void test_latency(void) {
     DAW_PROJECT *p = project(&r, &d, 0.25f);
     p->length = 64 * DAW_PPQN;
     r->params[DAW_RACK_MOD(0, DAW_MOD_SYNC)] = (float)sync;
-    r->params[DAW_RACK_MOD(0, DAW_MOD_DIV)] = 3;
+    r->params[DAW_RACK_MOD(0, DAW_MOD_DIV)] = 6; /* an eighth: 3000 frames */
     stem0(p, out_a);
     DAW_TRACK *t = daw_track_add(p, "late", DAW_TRACK_AUDIO, -1);
     DAW_DEVICE *l = daw_chain_add(&t->chain, "daw.limiter");
@@ -367,6 +367,37 @@ static void test_latency(void) {
     DAW_TEST_ASSERT(l && diff == 0,
                     "%s LFO: its track the same with another track's "
                     "lookahead delaying the plan (%zu samples differ)",
+                    sync ? "a synced" : "a free", diff);
+    daw_project_free(p);
+  }
+}
+
+/* a rack's modulation lined up with its own input, however late that
+ * comes: a limiter looking ahead (72 frames, off the ticks) before the
+ * rack on its track, its stem the same as without -- a synced and a
+ * free LFO */
+static void test_shift(void) {
+  for (int sync = 0; sync < 2; sync++) {
+    DAW_DEVICE *r, *d;
+    DAW_PROJECT *p = project(&r, &d, 0.25f);
+    p->length = 64 * DAW_PPQN;
+    r->params[DAW_RACK_MOD(0, DAW_MOD_SYNC)] = (float)sync;
+    r->params[DAW_RACK_MOD(0, DAW_MOD_DIV)] = 6; /* an eighth: 3000 frames */
+    stem0(p, out_a);
+    DAW_DEVICE *l = daw_chain_insert(&p->tracks[0]->chain, 0, "daw.limiter");
+    for (uint32_t i = 0; l && i < l->type->n_params; i++) {
+      if (l->type->params[i].id == 4) {
+        l->params[i] = 0;
+      }
+    }
+    stem0(p, out_b);
+    size_t diff = 0;
+    for (size_t k = 0; k < FRAMES * 2; k++) {
+      diff += out_a[k] != out_b[k];
+    }
+    DAW_TEST_ASSERT(l && diff == 0,
+                    "%s LFO: its track the same with a lookahead ahead of "
+                    "its rack (%zu samples differ)",
                     sync ? "a synced" : "a free", diff);
     daw_project_free(p);
   }
@@ -673,6 +704,27 @@ static void test_env_plan(void) {
   DAW_TEST_ASSERT(behind == 1.0f,
                   "behind a MIDI effect: its notes reach the envelope (%g)",
                   behind);
+  daw_project_free(p);
+  /* its input 72 frames late (a limiter looking ahead before it): the
+   * notes heard as late, the envelope where its audio is */
+  p = env_project(&r, &d, 0);
+  env_level(p, 0, 0);
+  memcpy(out_b, out_a, sizeof(float) * FRAMES * 2);
+  DAW_DEVICE *l = daw_chain_insert(&p->tracks[0]->chain, 0, "daw.limiter");
+  for (uint32_t i = 0; l && i < l->type->n_params; i++) {
+    if (l->type->params[i].id == 4) {
+      l->params[i] = 0;
+    }
+  }
+  env_level(p, 0, 0);
+  size_t diff = 0;
+  for (size_t k = 0; k < (FRAMES - 72) * 2; k++) {
+    diff += out_b[k] != out_a[k + 72 * 2];
+  }
+  DAW_TEST_ASSERT(l && diff == 0 && out_a[0] == 0.0f,
+                  "its input late: the notes heard as late (%zu samples "
+                  "differ, %g first)",
+                  diff, out_a[0]);
   DAW_TEST_ASSERT(daw_rt_violations == 0, "no allocation or lock (%d)",
                   daw_rt_violations);
   daw_project_free(p);
@@ -800,6 +852,7 @@ int main(void) {
   test_sync();
   test_render();
   test_latency();
+  test_shift();
   test_base();
   test_macro();
   test_rebuild();

@@ -44,6 +44,27 @@ static int racks_in(const DAW_CHAIN *c, RACK_AT **out, size_t *n, size_t *cap,
   return 1;
 }
 
+/* the earliest in_lat of d's instances (a rack's inner ones, its split
+ * points'), INT64_MAX none */
+static int64_t rack_lat(const DAW_PLAN *pl, const DAW_DEVICE *d) {
+  int64_t lat = INT64_MAX;
+  const INST *in = daw_plan_find(pl, d->id);
+  if (!in && d->type->role == DAW_ROLE_RACK) {
+    in = daw_plan_find(pl, BANDS_ID(d->id));
+  }
+  if (in) {
+    lat = in->in_lat;
+  }
+  for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+    const DAW_CHAIN *c = daw_rack_inner(d, k);
+    for (size_t i = 0; i < c->n_devices; i++) {
+      const int64_t l = rack_lat(pl, c->devices[i]);
+      lat = l < lat ? l : lat;
+    }
+  }
+  return lat;
+}
+
 RACK *daw_plan_find_rack(const DAW_PLAN *pl, uint32_t id) {
   size_t lo = 0, hi = pl->n_racks;
   while (lo < hi) {
@@ -314,6 +335,10 @@ int daw_plan_controls(const DAW_PROJECT *p, DAW_PLAN *pl, DAW_PLAN *prev) {
     r->n_maps = (uint32_t)pl->n_maps - r->map0;
   }
   ok = ok && modulation(ra, n, pl, prev);
+  for (size_t i = 0; ok && i < n; i++) {
+    const int64_t lat = rack_lat(pl, ra[i].d);
+    pl->racks[i].shift = lat == INT64_MAX ? 0 : lat;
+  }
   for (size_t k = 0; ok && k < pl->n_ears; k++) { /* d13b */
     RACK *r = daw_plan_find_rack(pl, pl->ears[k].rack_id);
     if (r && r->mods) {

@@ -45,7 +45,8 @@ typedef unsigned useconds_t;
  *   once it has ticked three times. Late (hidden: d9c), switched on
  *   or off, asks the host for a restart (kLatencyChanged) from its
  *   process(), and once reactivated it says it's 64 frames late (only
- *   says: the figures are what's tested).
+ *   says: the figures are what's tested); a state's second double sets
+ *   it, the figure said at once, no restart asked for.
  *
  * The gain's controller has an editor (d6d): an X11 view drawing
  * nothing that, attached, asks its frame for the run loop, ticks a timer
@@ -1043,6 +1044,12 @@ static Steinberg_tresult sc_set_state(void *s, struct Steinberg_IBStream *st) {
     return Steinberg_kResultFalse;
   }
   n->level = v;
+  /* a second figure, Late's: a latency the state moves, said at once
+   * with no restart asked for, as Multipass and Snap Heap do */
+  if (read_all(st, &v, sizeof v)) {
+    n->late = v >= 0.5;
+    n->latency = n->late ? SINE_LATE : 0;
+  }
   return Steinberg_kResultOk;
 }
 

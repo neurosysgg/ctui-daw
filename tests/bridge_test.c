@@ -920,6 +920,27 @@ static void test_latency_restart(void) {
   drop(sine_t, st);
 }
 
+/* a latency its state moves (Multipass, Snap Heap: said at once, no
+ * restart asked for; Ozone's ask): the figure there once the load's
+ * done, for a render's plan to align to -- it was the one read at
+ * activation, or (a restart's) came later from the helper's edits */
+static void test_latency_state(void) {
+  if (!sine_t) {
+    return;
+  }
+  uint8_t blob[24];
+  const uint32_t cl = 16, tl = 0;
+  const double v[2] = {1.0, 1.0};
+  memcpy(blob, &cl, 4);
+  memcpy(blob + 4, v, 16);
+  memcpy(blob + 20, &tl, 4);
+  DAW_BRIDGE_DATA d = {blob, sizeof blob, 0};
+  void *st = inst(sine_t, &offline, &d, 0);
+  const uint32_t l = daw_bridge_of(st) ? daw_bridge_latency(st) : 0;
+  DAW_TEST_ASSERT(l == 64, "a state's latency there once loaded (%u)", l);
+  drop(sine_t, st);
+}
+
 /* the editor where there's no display: refused, said why */
 static void test_no_display(void) {
   if (!gain_t || getenv("DAW_TEST_X")) {
@@ -1101,6 +1122,7 @@ int main(void) {
     test_realtime();
     test_controller();
     test_latency_restart();
+    test_latency_state();
     daw_device_type_remove(gain_t);
     daw_device_type_remove(sine_t);
     daw_vst3_type_free(gain_t);
@@ -1121,6 +1143,7 @@ int main(void) {
   test_controller();
   test_run_loop();
   test_latency_restart();
+  test_latency_state();
   test_no_display();
   test_editor();
   if (gain_t) {

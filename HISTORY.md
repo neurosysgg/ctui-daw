@@ -27,10 +27,20 @@ passes its input through -- silently.
 - **A split's latency compensated**: `OP_SPLIT` ran its bands instance
   inside the op, so plan_latency.c left its latency out -- now the
   banded split's instance counts (found by split_test's new case).
+- **A latency the state moves, taken at once** (hostcore.c's
+  `set_state`): the helper read a plugin's latency at activation, its
+  state loaded after. Multipass (0 -> 784), Snap Heap (1366), kHs Pitch
+  Shifter (960 -> 1920) and Phase Plant say the new figure right after
+  setState with no restart asked for: never compensated in a render.
+  Ozone 11 and its Imager ask (kLatencyChanged), read again later from
+  the edits' flush: a render's plan took it or not -- ill's SNARE 2 not
+  the same twice, the snares ~1700 frames off in hello / take me away.
+  Now read again (deactivated, activated) before the state's reply.
 - Tests: bridge_test's many buses (Linux and wine: a 6-output plugin,
   its aux buses 9.0, never in the DAW's); split_test's linear bands
   (sum exact, 784 late, -0.5 / -24.6 dB at the edges, saved); khs_test's
-  Multipass linear and muted.
+  Multipass linear and muted; bridge_test's latency from a state (the
+  test plugin's second double: the figure at once, no restart; 0 before).
 
 ## Session 87 (2026-10-27) [ctui-wm 292]: a rack's modulators as late as its input
 

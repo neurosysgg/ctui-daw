@@ -4,6 +4,30 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 87, last (2026-10-27) [ctui-wm 292]: a message loop under wine
+
+The real Kilohearts Convolver had never had its impulse under wine: it
+loads the sample a state names from a message it posts itself once
+active, and the wine helper's main thread never served its messages
+(it sat in ReadFile on the pipe; the offline settle a Sleep). A click
+through it came back a click (-67 dB after 10 ms). take me away's
+hihat, measured with it, was "ours 1247 frames late, -5 dB": ours was
+right -- with the impulse in, the two peak at the same frame, within
+2.5 dB a band (ours darker above 8 kHz, the tone's curve), -5 dB apart.
+Snap Heap and Multipass hold Convolvers as snap-ins too.
+
+- **The helper's main thread a message loop** (`src/vst3/hosting_win.c`):
+  GetMessage, the requests posted to it by a thread reading the pipe
+  (WM_REQUEST), as a Windows DAW's UI thread; `idle()` serves the
+  messages bar the requests for its while (MsgWaitForMultipleObjects).
+- **vst3host settles** (`tools/winhost/vst3host.c`): 50 ms of its
+  messages after activating (VST3HOST_WAIT_MS another): its Convolver
+  measurements were without the impulse too.
+- Tests: the test plugin's late latency (a state's second double of 2)
+  under wine is a thread timer (SetTimer, dispatched only from a message
+  loop), so bridge_test's "said from its run loop" runs there too -- it
+  failed (0) with the old helper.
+
 ## Session 87, later (2026-10-27) [ctui-wm 292]: Multipass for real, a split's latency
 
 The real plugins' renders had never had Kilohearts' Multipass in them:

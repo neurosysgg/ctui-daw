@@ -967,10 +967,19 @@ static Steinberg_tresult sine_qi(SINE *n, const Steinberg_TUID iid,
   return Steinberg_kResultOk;
 }
 
+#if defined(_WIN32)
+static SINE *timed; /* late_timer()'s */
+#endif
+
 static Steinberg_uint32 sine_release(SINE *n) {
   if (--n->refs) {
     return n->refs;
   }
+#if defined(_WIN32)
+  if (timed == n) {
+    timed = NULL;
+  }
+#endif
   free(n);
   return 0;
 }
@@ -1039,6 +1048,29 @@ static Steinberg_tresult sc_bus_info(void *s, Steinberg_Vst_MediaType t,
   return Steinberg_kResultOk;
 }
 
+/* Late said now: the frames it adds, a restart asked for */
+static void late_now(SINE *n) {
+  n->late_tick = 0;
+  n->late = 1;
+  n->handler->lpVtbl->restartComponent(
+      n->handler, Steinberg_Vst_RestartFlags_kLatencyChanged);
+}
+
+#if defined(_WIN32)
+/* under wine the tick a timer of the thread that took the state: its
+ * message dispatched, as Kilohearts' sample loads are (one instance a
+ * helper) */
+static void CALLBACK late_timer(HWND w, UINT m, UINT_PTR id, DWORD t) {
+  (void)w;
+  (void)m;
+  (void)t;
+  KillTimer(NULL, id);
+  if (timed && timed->late_tick && timed->handler) {
+    late_now(timed);
+  }
+}
+#endif
+
 static Steinberg_tresult sc_set_state(void *s, struct Steinberg_IBStream *st) {
   SINE *n = SELF(SINE, comp, s);
   double v;
@@ -1051,6 +1083,10 @@ static Steinberg_tresult sc_set_state(void *s, struct Steinberg_IBStream *st) {
   if (read_all(st, &v, sizeof v)) {
     if (v >= 1.5) {
       n->late_tick = 1; /* as Serum 2: asked from its run loop, later */
+#if defined(_WIN32)
+      timed = n;
+      SetTimer(NULL, 0, 10, late_timer);
+#endif
     } else {
       n->late = v >= 0.5;
       n->latency = n->late ? SINE_LATE : 0;
@@ -1325,10 +1361,7 @@ static void st_tick(void *s) {
   SINE *n = SELF(SINE, timer, s);
   n->ticks++;
   if (n->late_tick && n->handler) {
-    n->late_tick = 0;
-    n->late = 1;
-    n->handler->lpVtbl->restartComponent(
-        n->handler, Steinberg_Vst_RestartFlags_kLatencyChanged);
+    late_now(n);
   }
 }
 

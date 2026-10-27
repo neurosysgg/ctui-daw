@@ -939,12 +939,9 @@ static void test_latency_state(void) {
   uint32_t l = daw_bridge_of(st) ? daw_bridge_latency(st) : 0;
   DAW_TEST_ASSERT(l == 64, "a state's latency there once loaded (%u)", l);
   drop(sine_t, st);
-  /* asked for from its run loop's next tick (10 ms), as Serum 2 does:
-   * offline, the load waits for it (Linux's: none under wine) */
-  const char *wine = getenv("DAW_TEST_WINE");
-  if (wine && *wine) {
-    return;
-  }
+  /* asked for from its run loop's next tick (10 ms), as Serum 2 does
+   * (under wine a timer's message, as Kilohearts' sample loads): offline,
+   * the load waits for it */
   const double later[2] = {1.0, 2.0};
   memcpy(blob + 4, later, 16);
   st = inst(sine_t, &offline, &d, 0);

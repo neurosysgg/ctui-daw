@@ -168,6 +168,26 @@ static void set_state(DAW_VST3_INSTANCE *in, const uint8_t *d, size_t len) {
   daw_vst3_stream_free(&comp);
 }
 
+/* this thread's messages served a while (VST3HOST_WAIT_MS, 50 ms): what
+ * a plugin posts itself runs (Kilohearts load a state's sample so, once
+ * active: a Convolver was measured without its response before) */
+static void settle(void) {
+  const char *e = getenv("VST3HOST_WAIT_MS");
+  const DWORD ms = e ? (DWORD)strtoul(e, NULL, 10) : 50, t0 = GetTickCount();
+  for (;;) {
+    MSG msg;
+    while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&msg);
+      DispatchMessageA(&msg);
+    }
+    const DWORD gone = GetTickCount() - t0;
+    if (gone >= ms) {
+      return;
+    }
+    MsgWaitForMultipleObjects(0, NULL, FALSE, ms - gone, QS_ALLINPUT);
+  }
+}
+
 typedef struct {
   struct Steinberg_Vst_AudioBusBuffers ins[8], outs[8];
   float *in_ptr[8][8], *out_ptr[8][8];
@@ -241,6 +261,7 @@ static void start(DAW_VST3_INSTANCE *in, RUN *r) {
       !daw_vst3_changes_init(&r->out_changes, 1024, 16)) {
     die("out of memory");
   }
+  settle(); /* what its state names loaded, at this rate */
 }
 
 /* id=v arguments into the next block's changes, and the controller */

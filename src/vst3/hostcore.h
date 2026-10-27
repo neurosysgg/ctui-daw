@@ -47,7 +47,7 @@ typedef void (*DAW_VST3_EDITOR_FN)(DAW_VST3_HOSTED *h, const uint8_t *d,
                                    uint32_t len);
 
 /* the main thread's own for about ms: the plugin's run loop served
- * (Linux), or a wait (Windows) -- an offline load's settling */
+ * (Linux), its messages (Windows) -- an offline load's settling */
 typedef void (*DAW_VST3_IDLE_FN)(DAW_VST3_HOSTED *h, int ms);
 
 /* what an offline load gives its plugin after setState for a latency it

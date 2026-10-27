@@ -6,9 +6,12 @@
  * futexes -- wine runs no futex of a Windows program's. FDS names them
  * as the DAW's ("PID:BLOCK,IN,OUT,ASKED,DONE"), each opened as
  * Z:\proc\PID\fd\N: wine's server opens a program's files, so not
- * /proc/self. No editor, no run loop; the
- * controller's edits go out from a thread of their own, woken by each
- * (a request's replies and they under one lock). */
+ * /proc/self. No editor; the controller's edits go out from a thread of
+ * their own, woken by each (a request's replies and they under one
+ * lock). The main thread is the plugin's UI thread as a Windows DAW's
+ * is: a message loop, the requests posted to it by a thread reading the
+ * pipe -- what a plugin posts to itself there runs (Kilohearts' load a
+ * state's sample from such a message: without it a Convolver had none). */
 
 #include <windows.h>
 
@@ -24,8 +27,18 @@
 #include "io/vst3proto_kinds.h"
 #include "module.h"
 
+/* a request read, to the main thread: its kind in wParam, a REQ in
+ * lParam (NULL: the channel's end) */
+#define WM_REQUEST (WM_APP + 1)
+
+typedef struct {
+  uint32_t kind, len;
+  void *data;
+} REQ;
+
 typedef struct {
   DAW_VST3_HOSTED core;     /* first */
+  DWORD main;               /* the thread the requests go to */
   HANDLE in, out;           /* the control channel */
   HANDLE asked, done;       /* the blocks' wakes */
   CRITICAL_SECTION channel; /* a request answered, edits told: one at once */
@@ -46,11 +59,28 @@ static DWORD WINAPI edits_thread(void *arg) {
   return 0;
 }
 
-/* no run loop here: a latency said late comes from the plugin's own
- * threads, the edits' flag */
+/* the messages bar the requests (the one being answered first) */
+static void pump(void) {
+  MSG msg;
+  while (PeekMessageA(&msg, NULL, 0, WM_REQUEST - 1, PM_REMOVE) ||
+         PeekMessageA(&msg, NULL, WM_REQUEST + 1, 0xffffffffu, PM_REMOVE)) {
+    TranslateMessage(&msg);
+    DispatchMessageA(&msg);
+  }
+}
+
+/* the main thread's messages served for about ms */
 static void idle(DAW_VST3_HOSTED *core, int ms) {
   (void)core;
-  Sleep((DWORD)ms);
+  const DWORD t0 = GetTickCount();
+  for (;;) {
+    pump();
+    const DWORD gone = GetTickCount() - t0;
+    if (gone >= (DWORD)ms) {
+      return;
+    }
+    MsgWaitForMultipleObjects(0, NULL, FALSE, (DWORD)ms - gone, QS_ALLINPUT);
+  }
 }
 
 static HANDLE fd_handle(int pid, int fd, DWORD access) {
@@ -101,6 +131,20 @@ static int recv_pipe(HOST *h, uint32_t *kind, void **data, uint32_t *len) {
   *data = d;
   *len = head[1];
   return 1;
+}
+
+/* the pipe read, each request posted to the main thread, then its end */
+static DWORD WINAPI reader_thread(void *arg) {
+  HOST *h = arg;
+  REQ *r;
+  do {
+    r = malloc(sizeof *r);
+    if (r && !recv_pipe(h, &r->kind, &r->data, &r->len)) {
+      free(r);
+      r = NULL;
+    }
+  } while (PostThreadMessageA(h->main, WM_REQUEST, 0, (LPARAM)r) && r);
+  return 0;
 }
 
 static DWORD WINAPI process_thread(void *arg) {
@@ -210,15 +254,30 @@ int daw_vst3_host_wine(const char *bundle, const char *cid, const char *fds) {
     CreateThread(NULL, 0, edits_thread, &h, 0, NULL);
     SetEvent(edited); /* what it reported loading */
   }
-  uint32_t kind, len;
-  void *data;
+  MSG msg;
+  h.main = GetCurrentThreadId();
+  PeekMessageA(&msg, NULL, 0, 0, PM_NOREMOVE); /* its queue made */
+  if (!CreateThread(NULL, 0, reader_thread, &h, 0, NULL)) {
+    atomic_store_explicit(&h.core.shm->state, DAW_BRIDGE_QUIT,
+                          memory_order_release);
+  }
   while (atomic_load_explicit(&h.core.shm->state, memory_order_acquire) !=
              DAW_BRIDGE_QUIT &&
-         recv_pipe(&h, &kind, &data, &len)) {
+         GetMessageA(&msg, NULL, 0, 0) > 0) {
+    if (msg.message != WM_REQUEST) {
+      TranslateMessage(&msg);
+      DispatchMessageA(&msg);
+      continue;
+    }
+    REQ *r = (REQ *)msg.lParam;
+    if (!r) {
+      break;
+    }
     EnterCriticalSection(&h.channel);
-    daw_vst3_core_request(&h.core, kind, data, len);
+    daw_vst3_core_request(&h.core, r->kind, r->data, r->len);
     LeaveCriticalSection(&h.channel);
-    free(data);
+    free(r->data);
+    free(r);
   }
   /* the channel closed or QUIT: the thread let go, the plugin shut down */
   atomic_store_explicit(&h.core.shm->state, DAW_BRIDGE_QUIT,

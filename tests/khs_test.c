@@ -643,10 +643,10 @@ static void test_convolver(void) {
           near(pv(d, "fade out"), 62) && near(pv(d, "feedback"), 74.4) &&
           near(pv(d, "predelay"), 2.5) && near(pv(d, "tone"), -44) &&
           near(pv(d, "dry/wet"), 50) && pv(d, "reverse") == 1 &&
-          near(pv(d, "gain"), -3.5 - 6.4 * log10(0.5)),
+          near(pv(d, "gain"), -3.5 - 6.4 * log10(0.6)),
       "its trims, size, fades (shares of what's heard), "
       "feedback, tone, pre-delay, mix, reverse; its loudness (-3.5 dB, "
-      "size^-0.32)");
+      "size^-0.32 from 60 %%)");
   DAW_TEST_ASSERT(!strstr(lines, "tone"), "its tone not reported");
   d = conv_of(NULL, 0,
               "{\"model\": {\"$type\": \"convolver\", \"sample\": {\"data\": "

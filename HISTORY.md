@@ -24,8 +24,8 @@ measured through the plugin, one knob at a time, on clicks and tones.
   ours was a line and a renormalised whole. The response normalised
   before them.
 - **Its loudness on import** (`khs_build.c`): the plugin 3.5 dB under
-  ours and quieter as it's stretched (size^-0.32 in amplitude, 75 ..
-  300 %): the import sets our gain to -3.5 - 6.4 log10(size). Left: a
+  ours and quieter as it's stretched (size^-0.32 in amplitude from 60 %,
+  the same under; 25 .. 300 %): the import sets our gain. Left: a
   start trim (+1 dB), very short slices (+0.4 .. 0.6), its anti-imaging
   above a stretched response's band (ours -58 dB, the plugin's -100).
 - **The Frequency Shifter** (`src/engine/shifter.c`): what a shift

@@ -28,10 +28,10 @@ static const DAW_PARAM_INFO INFO[] = {
      DAW_PARAM_HIDDEN | DAW_PARAM_REBUILD, 0, NULL},
 };
 
-/* at linear phase (Kilohearts' containers): the partitions' block, the
- * design's grid (imager.c's), the low passes' half at 48 kHz -- the
- * latency Multipass reports, its bands Linkwitz-Riley's magnitudes at
- * zero phase (ctui-wm's notes/render-tests.md, measured) */
+/* at linear phase: the partitions' block, the design's grid (imager.c's),
+ * the low passes' half at 48 kHz -- 16.3 ms, the latency (Multipass'
+ * figure, though its own bands are the IIR ones: a pure delay before
+ * them; ctui-wm's notes/render-tests.md) */
 #define LIN_BLOCK 128
 #define LIN_GRID 8192
 #define LIN_HALF_48K 784

@@ -825,8 +825,8 @@ static int vol(const DAW_CHAIN *c, double v) {
 }
 
 /* a Multipass: its pre lane (6), its five bands split where it says, at
- * linear phase (measured) -- a band's gain its chain's, one muted silent
- * (measured; its snap-ins bypassed), a Resonator a placeholder holding
+ * 24 dB as our crossover (measured) -- a band's gain its chain's, one muted
+ * silent (measured; its snap-ins bypassed), a Resonator a placeholder holding
  * its model --, its post lane (7); its master's mix the rack's own dry /
  * wet */
 static void test_multipass(void) {
@@ -844,8 +844,7 @@ static void test_multipass(void) {
           wet->n_devices == 3,
       "a Multipass: our rack, its master's mix its dry / wet, "
       "lane 6 before the bands, lane 7 after");
-  int splits =
-      bands && bands->split == DAW_RACK_BANDS_LINEAR && bands->n_chains == 5;
+  int splits = bands && bands->split == DAW_RACK_BANDS && bands->n_chains == 5;
   static const float at[] = {100, 500, 2000, 8000};
   for (int k = 0; splits && k < 4; k++) {
     splits = bands->params[DAW_RACK_SPLIT(k)] == at[k];

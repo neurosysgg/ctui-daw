@@ -1605,10 +1605,11 @@ static DAW_DEVICE *multipass(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
     end(b, &made, was, NULL, m, proxy);
     return NULL;
   }
-  /* its crossovers Linkwitz-Riley's magnitudes at zero phase, 784
-   * frames late (measured through vst3host: ctui-wm's
-   * notes/render-tests.md) */
-  bands->split = DAW_RACK_BANDS_LINEAR;
+  /* its crossovers ours exactly (bilinear Linkwitz-Riley, 24 dB, the
+   * lower bands through the allpasses above: its impulse within -127
+   * dB), 784 frames late as a pure delay -- its latency, compensated
+   * (measured through vst3host: ctui-wm's notes/render-tests.md) */
+  bands->split = DAW_RACK_BANDS;
   double lo = 20;
   for (int k = 0; k < BANDS - 1; k++) {
     char key[32];

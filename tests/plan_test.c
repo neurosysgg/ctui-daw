@@ -1603,6 +1603,86 @@ static void test_threads(void) {
   daw_project_free(p);
 }
 
+/* a fader's step lands on its frame whatever the plan's latency: the
+ * same with another track LATE_N late (who are u's CHOPS CONS: its
+ * volume's step 0.39 s late in one render, on time in the other) */
+static int64_t step_at(int late_too, int grouped) {
+  DAW_PROJECT *p = project();
+  const int g = grouped ? 0 : -1;
+  if (grouped) {
+    daw_track_add(p, "group", DAW_TRACK_GROUP, -1);
+  }
+  DAW_TRACK *t = daw_track_add(p, "a", DAW_TRACK_MIDI, g);
+  keyed(&t->chain, &KEYED, NULL, DAW_TAP_POST_FX); /* 0.5 */
+  DAW_TRACK *u = daw_track_add(p, "late", DAW_TRACK_AUDIO, g);
+  if (late_too) {
+    late(&u->chain);
+  }
+  DAW_ENVELOPE *vol = daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  const float zero =
+      (float)daw_param_to_norm(&daw_mixer_params[DAW_MIXER_VOLUME], 0.0f);
+  daw_env_insert(vol, 0, zero);
+  daw_env_insert(vol, BEAT, zero);
+  daw_env_insert(vol, BEAT, 0.0f); /* a step, as FL's are */
+  DAW_RENDER r;
+  char err[256];
+  static float out[48000 * 2];
+  int64_t at = -1;
+  if (daw_render_open(&r, p, 0, err, sizeof err)) {
+    const size_t n = daw_render_next(&r, out, 48000);
+    for (size_t i = 0; i < n && at < 0; i++) {
+      at = out[2 * i] < 0.25f && i > 0 ? (int64_t)i : -1;
+    }
+    daw_render_close(&r);
+  }
+  daw_project_free(p);
+  return at;
+}
+
+/* the same read off the track's stem, LATE on its group's own chain (who
+ * are u's pre master): the stem's step on its frame too */
+static int64_t stem_step_at(int late_parent) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *g = daw_track_add(p, "group", DAW_TRACK_GROUP, -1);
+  if (late_parent) {
+    late(&g->chain);
+  }
+  DAW_TRACK *t = daw_track_add(p, "a", DAW_TRACK_MIDI, 0);
+  keyed(&t->chain, &KEYED, NULL, DAW_TAP_POST_FX); /* 0.5 */
+  DAW_ENVELOPE *vol = daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  const float zero =
+      (float)daw_param_to_norm(&daw_mixer_params[DAW_MIXER_VOLUME], 0.0f);
+  daw_env_insert(vol, 0, zero);
+  daw_env_insert(vol, BEAT, zero);
+  daw_env_insert(vol, BEAT, 0.0f);
+  DAW_RENDER r;
+  char err[256];
+  static float out[48000 * 2], st0[48000 * 2], st1[48000 * 2];
+  float *stems[2] = {st0, st1};
+  int64_t at = -1;
+  if (daw_render_open(&r, p, 0, err, sizeof err)) {
+    const size_t n = daw_render_next_stems(&r, out, stems, 2, 48000);
+    for (size_t i = 0; i < n && at < 0; i++) {
+      at = st1[2 * i] < 0.25f && i > 0 ? (int64_t)i : -1;
+    }
+    daw_render_close(&r);
+  }
+  daw_project_free(p);
+  return at;
+}
+
+static void test_automation_late(void) {
+  const int64_t a = step_at(0, 0), b = step_at(1, 0), c = step_at(1, 1);
+  DAW_TEST_ASSERT(a > 0 && a == b && a == c,
+                  "a fader's step at frame %lld, %lld with another track %d "
+                  "late, %lld with it a sibling in a group",
+                  (long long)a, (long long)b, LATE_N, (long long)c);
+  const int64_t d = stem_step_at(0), e = stem_step_at(1);
+  DAW_TEST_ASSERT(d > 0 && d == e,
+                  "on the track's stem: at %lld, %lld with its group %d late",
+                  (long long)d, (long long)e, LATE_N);
+}
+
 /* --- the song's block grid (render.h) ---------------------------------------
  * BLOCKY plays its block's length: a plugin whose sound moves with its
  * blocks (Serum 2's, measured). Its track the same whether another track
@@ -1703,5 +1783,6 @@ int main(void) {
   test_shuffle();
   test_threads();
   test_grid();
+  test_automation_late();
   return daw_test_summary();
 }

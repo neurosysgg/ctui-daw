@@ -4,6 +4,21 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 89, final (2026-10-27) [ctui-wm 293]: a stem's fader moves with its frames
+
+who are u's CHOPS CONS (no devices, one clip, a volume lane) read -18.5
+dB: one 0.4 s stretch 6.9 dB apart -- its volume's step from -6.9 to 0
+dB at tick 218880 (85.50 s at 160 BPM) came 0.42 s early in the real
+render, on time in ours. Bisected to pre master (where it sums: the
+real one's plugins late by that much). A track's stem is delayed to the
+master's latency, and its fader's gain went on after that delay -- a
+move landed early by however late what follows the track is. OP_STEM
+now applies the gain to the frames it's for, then delays (a freeze's raw
+stems as they were). Every exported stem of a track feeding a late group
+or bus had its fader moves early by that much. plan_test: a fader's step
+on its frame on the master with another track or a sibling late, and on
+the track's own stem with its group late (it fails before).
+
 ## Session 89, end (2026-10-27) [ctui-wm 293]: the Frequency Shifter's low cut goes with the shift
 
 take me away's hihat (PERCUSSIONS' top contributor): its kHs Frequency

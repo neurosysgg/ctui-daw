@@ -576,6 +576,26 @@ static void op_run(DAW_PLAN *pl, const SCRATCH *sc, size_t i, uint32_t frames,
      * delayed to the master's latency (d9b), its delay run whether a
      * stem's wanted or not */
     float *to = op->inst < pl->n_stems ? pl->stems[op->inst] : NULL;
+    if (op->delay && !pl->stems_raw) {
+      /* its fader's gain with the frames it's for, then the delay: a
+       * move lands where it does on the master (a group past it late
+       * had moved it early by that) */
+      if (ramp) {
+        ramp_gains(sc->stem_buf, src, frames, ramp, 0);
+      } else {
+        for (size_t k = 0; k < n; k += 2) {
+          sc->stem_buf[k] = src[k] * gl;
+          sc->stem_buf[k + 1] = src[k + 1] * gr;
+        }
+      }
+      delay_run(&pl->delays[op->delay - 1], sc->stem_buf, frames);
+      if (to) {
+        for (size_t k = 0; k < n; k++) {
+          to[k] += sc->stem_buf[k];
+        }
+      }
+      break;
+    }
     if (op->delay) {
       memcpy(sc->stem_buf, src, n * sizeof(float));
       delay_run(&pl->delays[op->delay - 1], sc->stem_buf, frames);

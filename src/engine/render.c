@@ -132,11 +132,12 @@ static int render_open(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
     uint8_t *ahead = calloc(p->n_tracks ? p->n_tracks : 1, 1);
     if (ahead) {
       daw_plan_ahead_tracks(p, 0, ahead);
-      r->ahead = daw_plan_build_ahead(p, NULL, host, 0, ahead, err, errlen);
+      r->ahead =
+          daw_plan_build_ahead(p, NULL, NULL, host, 0, ahead, err, errlen);
     }
     free(ahead);
-    r->plan = r->ahead ? daw_plan_build_around(p, NULL, host, 0, r->ahead, err,
-                                               errlen)
+    r->plan = r->ahead ? daw_plan_build_around(p, NULL, NULL, host, 0, r->ahead,
+                                               err, errlen)
                        : NULL;
     r->slots = r->ahead
                    ? calloc(daw_plan_slots(r->ahead) + 1, sizeof(*r->slots))

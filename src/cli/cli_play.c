@@ -206,9 +206,12 @@ int daw_cli_cmd_play(int argc, char **argv) {
   if (e) {
     daw_engine_set_host(e, &host);
     /* playing ahead (ctui-wm's notes/daw-threads.md "a"): --ahead MS,
-     * else config.json's "ahead" (ms; 0 or missing: off for now) */
+     * else config.json's "ahead" (ms; 0 off), DAW_ENGINE_AHEAD_MS
+     * without one */
     const int ms =
-        ahead_ms >= 0 ? ahead_ms : (int)daw_screen_config_number("ahead", 0.0);
+        ahead_ms >= 0
+            ? ahead_ms
+            : (int)daw_screen_config_number("ahead", DAW_ENGINE_AHEAD_MS);
     if (ms > 0 && !daw_engine_set_ahead(e, 1, (uint32_t)ms)) {
       fprintf(stderr, "ctui-daw: no thread to play ahead on\n");
     }

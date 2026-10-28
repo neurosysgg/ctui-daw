@@ -183,6 +183,9 @@ static void switch_song(DAW_ENGINE *e, const REC *r) {
   e->song = s;
   e->pos = r->pos;
   seek(e);
+  if (e->wants && !daw_plan_ahead_has(s->ahead, e->wants)) {
+    e->wants = 0; /* live now */
+  }
   if (moved && e->cap && e->cap_state == CAP_RUN) {
     cap_mark(e);
     rec_resume(e);
@@ -303,6 +306,10 @@ static void commands(DAW_ENGINE *e) {
         note(e->song, (uint32_t)t, &c->ev);
         if (c->ev.on <= 1) {
           rec_note(e, c->track_id, c->ev.on, c->ev.pitch, c->ev.velocity);
+        }
+        if (c->ev.on == 1 && e->song->ahead &&
+            daw_plan_ahead_has(e->song->ahead, c->track_id)) {
+          e->wants = c->track_id; /* played while ahead: heard late (a4) */
         }
       }
       break;
@@ -435,6 +442,7 @@ static void publish(DAW_ENGINE *e) {
       .threads = daw_pool_using(e->rt_pool),
       .ahead = e->window,
       .ahead_late = e->ahead_xruns,
+      .ahead_wants = e->wants,
   };
   daw_seqlock_write(&e->state, &st);
 }
@@ -458,6 +466,20 @@ void daw_engine_midi(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev, uint32_t n) {
   }
 }
 
+/* a live note for track t (its index): to the live plan -- and, the
+ * track ahead, to the ahead side (heard a window late meanwhile), the UI
+ * asked to keep it live (ahead_wants: a4) */
+static void live_note(DAW_ENGINE *e, uint32_t t, const DAW_NOTE_EVENT *ev) {
+  SONG *s = e->song;
+  note(s, t, ev);
+  const uint32_t id = s->score->track_ids[t];
+  if (s->ahead && daw_plan_ahead_has(s->ahead, id)) {
+    const CMD c = {.kind = CMD_NOTE, .track_id = id, .ev = *ev};
+    forward(e, &c); /* full: that note's missed */
+    e->wants = id;
+  }
+}
+
 /* a live controller to the MIDI track's instruments */
 static void controller(DAW_ENGINE *e, uint32_t ctl, float value) {
   size_t t;
@@ -473,7 +495,7 @@ static void live_off(DAW_ENGINE *e, uint8_t pitch) {
   bit_set(e->sustained, pitch, 0);
   if (e->song && daw_engine_track_index(e->song, e->live_track[pitch], &t)) {
     DAW_NOTE_EVENT off = {0, pitch, 0.0f};
-    note(e->song, (uint32_t)t, &off);
+    live_note(e, (uint32_t)t, &off);
     rec_note(e, e->live_track[pitch], 0, pitch, 0.0f);
   }
 }
@@ -507,7 +529,7 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
     }
     if (e->song && daw_engine_track_index(e->song, e->midi_track, &t)) {
       DAW_NOTE_EVENT on = {1, p, ev->value};
-      note(e->song, (uint32_t)t, &on);
+      live_note(e, (uint32_t)t, &on);
       rec_note(e, e->midi_track, 1, p, ev->value);
       e->live_track[p] = e->midi_track;
       bit_set(e->live_on, p, 1);

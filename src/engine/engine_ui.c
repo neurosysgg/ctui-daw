@@ -114,6 +114,10 @@ int daw_engine_ahead_ready(DAW_ENGINE *e) {
 
 uint32_t daw_engine_window(const DAW_ENGINE *e) { return e->window; }
 
+void daw_engine_keep_live(DAW_ENGINE *e, uint32_t track_id) {
+  e->ui_keep = track_id;
+}
+
 /* the song's plans: one, or split (the tracks that can, ahead -- none:
  * one); 0 with the reason in err */
 static int song_plans(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
@@ -124,16 +128,32 @@ static int song_plans(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
       e->ahead_on ? calloc(p->n_tracks ? p->n_tracks : 1, 1) : NULL;
   int any = 0;
   if (ahead) {
-    daw_plan_ahead_tracks(p, e->ui_midi_track, ahead);
+    daw_plan_ahead_tracks(p, e->ui_keep, ahead);
+    if (e->window && e->latest) {
+      /* a track live in the song before stays live: the ahead side,
+       * a window ahead, can't take an instance the live side is still
+       * playing (ctui-wm's notes/daw-threads.md a4) -- one live because
+       * it was played on the keyboard (ui_keep), armed, learned */
+      for (size_t i = 0; i < p->n_tracks; i++) {
+        size_t t;
+        const uint32_t id = p->tracks[i]->id;
+        if (daw_engine_track_index(e->latest, id, &t) &&
+            !daw_plan_ahead_has(prev_ahead, id)) {
+          ahead[i] = 0;
+        }
+      }
+      daw_plan_ahead_settle(p, ahead);
+    }
     for (size_t i = 0; i < p->n_tracks; i++) {
       any |= ahead[i];
     }
   }
   if (any) {
-    s->ahead =
-        daw_plan_build_ahead(p, prev_ahead, e->host, 1, ahead, err, errlen);
-    s->plan = s->ahead ? daw_plan_build_around(p, prev, e->host, 1, s->ahead,
-                                               err, errlen)
+    /* a track moving sides keeps what it had (the other plan's) */
+    s->ahead = daw_plan_build_ahead(p, prev_ahead, prev, e->host, 1, ahead, err,
+                                    errlen);
+    s->plan = s->ahead ? daw_plan_build_around(p, prev, prev_ahead, e->host, 1,
+                                               s->ahead, err, errlen)
                        : NULL;
     s->slots = s->plan ? calloc(daw_plan_slots(s->ahead) + 1, sizeof(*s->slots))
                        : NULL;
@@ -141,7 +161,8 @@ static int song_plans(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
       snprintf(err, errlen, "out of memory");
     }
   } else if (!e->ahead_on || ahead) {
-    s->plan = daw_plan_build_live(p, prev, e->host, err, errlen);
+    s->plan =
+        daw_plan_build_live_from(p, prev, prev_ahead, e->host, err, errlen);
   } else {
     snprintf(err, errlen, "out of memory");
   }
@@ -326,7 +347,6 @@ int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev) {
 }
 
 int daw_engine_midi_track(DAW_ENGINE *e, uint32_t track_id) {
-  e->ui_midi_track = track_id; /* kept live in the next songs' plans */
   return send(e, (CMD){.kind = CMD_MIDI_TRACK, .track_id = track_id});
 }
 

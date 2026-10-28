@@ -61,21 +61,34 @@ void daw_plan_free(DAW_PLAN *pl);
  * by a learned controller, and a group only with every track inside it
  * so. */
 void daw_plan_ahead_tracks(const DAW_PROJECT *p, uint32_t keep, uint8_t *ahead);
+/* ahead[] made consistent after tracks were taken out of it: a group
+ * with a live track inside is live */
+void daw_plan_ahead_settle(const DAW_PROJECT *p, uint8_t *ahead);
+/* an ahead plan plays the track (its id) ahead (NULL: none) */
+int daw_plan_ahead_has(const DAW_PLAN *pl, uint32_t track_id);
 /* the ahead plan: those tracks (its top ones, whose parent isn't ahead,
  * and theirs inside), each one's chain output (before its fader) in a
  * slot; no sends, no master (what it gives out is silence). live: as
  * daw_plan_build_live's. NULL on failure, the reason in err */
 DAW_PLAN *daw_plan_build_ahead(const DAW_PROJECT *p, DAW_PLAN *prev,
-                               const struct DAW_HOST *host, int live,
-                               const uint8_t *ahead, char *err, size_t errlen);
+                               DAW_PLAN *other, const struct DAW_HOST *host,
+                               int live, const uint8_t *ahead, char *err,
+                               size_t errlen);
 /* the live plan around ahead: everything else, each ahead track's output
  * taken from its slot where its chain was (its sends, meter, fader here;
  * an ahead group's tracks' sends too, in the whole plan's order: the
  * same bits) */
 DAW_PLAN *daw_plan_build_around(const DAW_PROJECT *p, DAW_PLAN *prev,
-                                const struct DAW_HOST *host, int live,
-                                const DAW_PLAN *ahead, char *err,
+                                DAW_PLAN *other, const struct DAW_HOST *host,
+                                int live, const DAW_PLAN *ahead, char *err,
                                 size_t errlen);
+/* daw_plan_build_live with the previous song's other plan (other: its
+ * ahead one, a song played split before) to keep from too -- prev's
+ * first; and for the two above: a track moving between the plans keeps
+ * its instances, players, delays and racks' modulators */
+DAW_PLAN *daw_plan_build_live_from(const DAW_PROJECT *p, DAW_PLAN *prev,
+                                   DAW_PLAN *other, const struct DAW_HOST *host,
+                                   char *err, size_t errlen);
 /* a live plan's ahead plan (built around it), NULL none */
 const DAW_PLAN *daw_plan_with(const DAW_PLAN *pl);
 /* an ahead plan's slots, and slot k's frames after its last process */

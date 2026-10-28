@@ -78,8 +78,13 @@ static const void *data_of(const DAW_DEVICE *d) {
 
 /* prev's instance of d, if it can carry on as d's: the same type and
  * sample, not taken by another plan */
-static INST *prev_inst(BUILD *b, const DAW_DEVICE *d) {
+static INST *prev_inst(BUILD *b, const DAW_DEVICE *d, int *other) {
   INST *in = b->prev ? daw_plan_find(b->prev, d->id) : NULL;
+  *other = 0;
+  if ((!in || in->given) && b->other) {
+    in = daw_plan_find(b->other, d->id); /* the track moved sides */
+    *other = 1;
+  }
   if (!in || in->type != d->type || in->data != data_of(d) || in->given) {
     return NULL;
   }
@@ -155,7 +160,8 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   DAW_PLAN *pl = b->pl;
   const DAW_DEVICE_TYPE *t = d->type;
   const uint32_t idx = (uint32_t)pl->n_inst;
-  INST *old = prev_inst(b, d);
+  int other;
+  INST *old = prev_inst(b, d, &other);
   const void *data = data_of(d);
   const DAW_SETUP setup = {b->p->rate, DAW_MAX_BLOCK, b->host,
                            t,          data,          d->params};
@@ -186,7 +192,8 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   buses(b, &pl->inst[idx], d);
   if (old) {
     pl->inst[idx].borrowed = 1;
-    pl->inst[idx].from = (uint32_t)(old - b->prev->inst);
+    pl->inst[idx].other = other;
+    pl->inst[idx].from = (uint32_t)(old - (other ? b->other : b->prev)->inst);
     old->given = 1; /* for this build's other lookups; undone on failure */
     pl->n_kept++;
     pl->inst[idx].latency =
@@ -663,13 +670,17 @@ static void build_audio(BUILD *b, int i, uint32_t buf) {
     daw_plan_fail(b, "out of memory");
     return;
   }
-  for (size_t k = 0; b->prev && k < b->prev->n_audio && !a.st; k++) {
-    AUDIO *o = &b->prev->audio[k];
-    if (o->track_id == t->id && !o->given) {
-      a.st = o->st;
-      a.borrowed = 1;
-      a.from = (uint32_t)k;
-      o->given = 1; /* undone on failure */
+  for (int w = 0; w < 2 && !a.st; w++) { /* prev, then the other */
+    DAW_PLAN *from = w ? b->other : b->prev;
+    for (size_t k = 0; from && k < from->n_audio && !a.st; k++) {
+      AUDIO *o = &from->audio[k];
+      if (o->track_id == t->id && !o->given) {
+        a.st = o->st;
+        a.borrowed = 1;
+        a.other = w;
+        a.from = (uint32_t)k;
+        o->given = 1; /* undone on failure */
+      }
     }
   }
   if (!a.st) {
@@ -893,8 +904,15 @@ DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
 DAW_PLAN *daw_plan_build_live(const DAW_PROJECT *p, DAW_PLAN *prev,
                               const struct DAW_HOST *host, char *err,
                               size_t errlen) {
+  return daw_plan_build_live_from(p, prev, NULL, host, err, errlen);
+}
+
+DAW_PLAN *daw_plan_build_live_from(const DAW_PROJECT *p, DAW_PLAN *prev,
+                                   DAW_PLAN *other, const struct DAW_HOST *host,
+                                   char *err, size_t errlen) {
   return build((BUILD){.p = p,
                        .prev = prev,
+                       .other = other,
                        .host = host,
                        .live = 1,
                        .err = err,
@@ -902,10 +920,12 @@ DAW_PLAN *daw_plan_build_live(const DAW_PROJECT *p, DAW_PLAN *prev,
 }
 
 DAW_PLAN *daw_plan_build_ahead(const DAW_PROJECT *p, DAW_PLAN *prev,
-                               const struct DAW_HOST *host, int live,
-                               const uint8_t *ahead, char *err, size_t errlen) {
+                               DAW_PLAN *other, const struct DAW_HOST *host,
+                               int live, const uint8_t *ahead, char *err,
+                               size_t errlen) {
   return build((BUILD){.p = p,
                        .prev = prev,
+                       .other = other,
                        .host = host,
                        .live = live,
                        .mode = MODE_AHEAD,
@@ -915,11 +935,12 @@ DAW_PLAN *daw_plan_build_ahead(const DAW_PROJECT *p, DAW_PLAN *prev,
 }
 
 DAW_PLAN *daw_plan_build_around(const DAW_PROJECT *p, DAW_PLAN *prev,
-                                const struct DAW_HOST *host, int live,
-                                const DAW_PLAN *ahead, char *err,
+                                DAW_PLAN *other, const struct DAW_HOST *host,
+                                int live, const DAW_PLAN *ahead, char *err,
                                 size_t errlen) {
   return build((BUILD){.p = p,
                        .prev = prev,
+                       .other = other,
                        .host = host,
                        .live = live,
                        .mode = MODE_AROUND,
@@ -1022,33 +1043,38 @@ static DAW_PLAN *build(BUILD b) {
     }
     if (!pl->bufs || !pl->meters || !pl->in_meters || !pl->ramps ||
         !pl->ramp2 || !pl->stem_buf || !finish(pl) ||
-        !daw_plan_controls(p, pl, prev) || !panic(pl, prev) ||
+        !daw_plan_controls(p, pl, prev, b.other) || !panic(pl, prev) ||
         !daw_plan_deps(pl)) {
       daw_plan_fail(&b, "out of memory");
     }
   }
-  /* the kept instances become this plan's, or go back to prev */
+  /* the kept instances become this plan's, or go back to prev (or the
+   * other plan they came from) */
   for (size_t i = 0; i < pl->n_inst; i++) {
     if (pl->inst[i].borrowed) {
-      prev->inst[pl->inst[i].from].given = !b.failed;
+      (pl->inst[i].other ? b.other : prev)->inst[pl->inst[i].from].given =
+          !b.failed;
       pl->inst[i].borrowed = b.failed;
     }
   }
   for (size_t i = 0; i < pl->n_audio; i++) {
     if (pl->audio[i].borrowed) {
-      prev->audio[pl->audio[i].from].given = !b.failed;
+      (pl->audio[i].other ? b.other : prev)->audio[pl->audio[i].from].given =
+          !b.failed;
       pl->audio[i].borrowed = b.failed;
     }
   }
   for (size_t i = 0; i < pl->n_delays; i++) {
     if (pl->delays[i].borrowed) {
-      prev->delays[pl->delays[i].from].given = !b.failed;
+      (pl->delays[i].other ? b.other : prev)->delays[pl->delays[i].from].given =
+          !b.failed;
       pl->delays[i].borrowed = b.failed;
     }
   }
   for (size_t i = 0; i < pl->n_racks; i++) {
     if (pl->racks[i].borrowed) {
-      prev->racks[pl->racks[i].from].given = !b.failed;
+      (pl->racks[i].other ? b.other : prev)->racks[pl->racks[i].from].given =
+          !b.failed;
       pl->racks[i].borrowed = b.failed;
     }
   }

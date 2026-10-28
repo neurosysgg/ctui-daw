@@ -55,6 +55,10 @@ typedef struct {
   /* playing ahead (daw_engine_set_ahead): how far (frames; 0 on the
    * realtime thread or off), and the cycles its thread was late for */
   uint32_t ahead, ahead_late;
+  /* a track played on the MIDI keyboard while it's ahead (its notes a
+   * window late): daw_engine_keep_live it and install the song again
+   * to have it live (a4); 0 none */
+  uint32_t ahead_wants;
 } DAW_ENGINE_STATE;
 
 typedef struct {
@@ -102,6 +106,10 @@ int daw_engine_set_ahead(DAW_ENGINE *e, int on, uint32_t ms);
 int daw_engine_ahead_ready(DAW_ENGINE *e);
 /* how far ahead it plays (frames; 0 on the realtime thread) */
 uint32_t daw_engine_window(const DAW_ENGINE *e);
+/* the track (its id) the next songs keep live -- one played on the
+ * keyboard (DAW_ENGINE_STATE.ahead_wants) -- and those live in the song
+ * before stay so (0: none more) */
+void daw_engine_keep_live(DAW_ENGINE *e, uint32_t track_id);
 /* the plan of the last song installed (the UI side's: its instances'
  * states, daw_plan_state; its shadow values), NULL before the first */
 struct DAW_PLAN *daw_engine_plan(DAW_ENGINE *e);

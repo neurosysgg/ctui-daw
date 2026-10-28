@@ -146,8 +146,8 @@ static uint32_t **modt_of(DAW_PLAN *pl, const ROUTE_AT *e, uint32_t *n) {
  * marked on its target; the racks with routes given their modulators'
  * state (prev's, by the rack's id) and the plan a clock; the instances'
  * queues grown for what a block's ticks may give them */
-static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl,
-                      DAW_PLAN *prev) {
+static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl, DAW_PLAN *prev,
+                      DAW_PLAN *other) {
   size_t routes = 0;
   for (size_t i = 0; i < n; i++) {
     routes += ra[i].d->n_routes;
@@ -207,10 +207,16 @@ static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl,
     RACK *r = &pl->racks[e->r.rack];
     if (!r->mods) {
       RACK *old = prev ? daw_plan_find_rack(prev, r->id) : NULL;
+      int w = 0;
+      if ((!old || !old->mods || old->given) && other) {
+        old = daw_plan_find_rack(other, r->id); /* its track moved sides */
+        w = 1;
+      }
       if (old && old->mods && !old->given) {
         r->mods = old->mods;
         r->borrowed = 1;
-        r->from = (uint32_t)(old - prev->racks);
+        r->other = w;
+        r->from = (uint32_t)(old - (w ? other : prev)->racks);
         old->given = 1; /* undone on failure */
       } else if ((r->mods = malloc(sizeof(DAW_MODS)))) {
         daw_mods_init(r->mods, r->id);
@@ -306,7 +312,8 @@ static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl,
   return ok && daw_plan_queues(pl);
 }
 
-int daw_plan_controls(const DAW_PROJECT *p, DAW_PLAN *pl, DAW_PLAN *prev) {
+int daw_plan_controls(const DAW_PROJECT *p, DAW_PLAN *pl, DAW_PLAN *prev,
+                      DAW_PLAN *other) {
   RACK_AT *ra = NULL;
   size_t n = 0, cap = 0;
   int ok = 1;
@@ -342,7 +349,7 @@ int daw_plan_controls(const DAW_PROJECT *p, DAW_PLAN *pl, DAW_PLAN *prev) {
     }
     r->n_maps = (uint32_t)pl->n_maps - r->map0;
   }
-  ok = ok && modulation(ra, n, pl, prev);
+  ok = ok && modulation(ra, n, pl, prev, other);
   for (size_t i = 0; ok && i < n; i++) {
     const int64_t lat = rack_lat(pl, ra[i].d);
     pl->racks[i].shift = lat == INT64_MAX ? 0 : lat;

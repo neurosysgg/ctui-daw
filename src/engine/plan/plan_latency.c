@@ -156,23 +156,28 @@ static uint32_t delay_make(BUILD *b, uint64_t k, uint32_t n) {
     return 0;
   }
   DELAY d = {.key = k, .n = n};
-  for (size_t i = 0; b->prev && i < b->prev->n_delays; i++) {
-    DELAY *o = &b->prev->delays[i];
-    if (o->key != k || o->given) {
-      continue;
+  /* prev's, then the other plan's (a track moved sides) */
+  for (int w = 0; w < 2 && !d.st; w++) {
+    DAW_PLAN *from = w ? b->other : b->prev;
+    for (size_t i = 0; from && i < from->n_delays; i++) {
+      DELAY *o = &from->delays[i];
+      if (o->key != k || o->given) {
+        continue;
+      }
+      if (o->n == n) {
+        d.st = o->st;
+        d.borrowed = 1;
+        d.other = w;
+        d.from = (uint32_t)i;
+        d.seed = NULL;
+        o->given = 1; /* undone on failure */
+        break;
+      }
+      /* resized (d9c): a new ring, prev's frames copied in at the start
+       * (prev is freed only after the realtime side let it go) */
+      d.seed = o->st;
+      d.seed_n = o->n;
     }
-    if (o->n == n) {
-      d.st = o->st;
-      d.borrowed = 1;
-      d.from = (uint32_t)i;
-      d.seed = NULL;
-      o->given = 1; /* undone on failure */
-      break;
-    }
-    /* resized (d9c): a new ring, prev's frames copied in at the start
-     * (prev is freed only after the realtime side let it go) */
-    d.seed = o->st;
-    d.seed_n = o->n;
   }
   if (!d.st) {
     d.st = calloc(1, sizeof(DELAY_ST) + (size_t)n * 2 * sizeof(float));

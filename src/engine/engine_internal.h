@@ -157,8 +157,8 @@ struct DAW_ENGINE {
   struct DAW_POOL *pool;       /* the plans' threads */
   SONG *latest; /* the last song installed (prev for the next plan) */
   uint32_t generation;
-  int ahead_on;           /* daw_engine_set_ahead's: songs split */
-  uint32_t ui_midi_track; /* the last daw_engine_midi_track: kept live */
+  int ahead_on;     /* daw_engine_set_ahead's: songs split */
+  uint32_t ui_keep; /* daw_engine_keep_live's: kept live in the songs */
 
   /* The ahead side's (engine_ahead.c): the transport's master. It takes
    * the transport's commands (forwarded by the live side, in), keeps the
@@ -216,6 +216,9 @@ struct DAW_ENGINE {
   uint32_t rec_off;
   uint64_t taken;       /* frames of records replayed */
   uint32_t ahead_xruns; /* cycles the ahead side was late for */
+  /* a track played live while it's ahead (its notes heard a window late
+   * meanwhile): what the UI is asked to keep live (0 none) */
+  uint32_t wants;
   /* songs forwarded to the ahead side and not yet switched to here:
    * room kept in garbage for the ones they replace */
   uint32_t songs_flying;

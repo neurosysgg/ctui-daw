@@ -85,6 +85,7 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->slot_track);
   free(pl->slot_buf);
   free(pl->slot_lat);
+  free(pl->slot_id);
   free(pl->take);
   free(pl);
 }

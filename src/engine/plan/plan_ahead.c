@@ -72,6 +72,10 @@ void daw_plan_ahead_tracks(const DAW_PROJECT *p, uint32_t keep,
       }
     }
   }
+  daw_plan_ahead_settle(p, ahead);
+}
+
+void daw_plan_ahead_settle(const DAW_PROJECT *p, uint8_t *ahead) {
   /* a group with a live track inside is live (a parent comes before its
    * children: from the last up, a grandparent hears of it too) */
   for (size_t i = p->n_tracks; i-- > 0;) {
@@ -82,6 +86,15 @@ void daw_plan_ahead_tracks(const DAW_PROJECT *p, uint32_t keep,
   }
 }
 
+int daw_plan_ahead_has(const DAW_PLAN *pl, uint32_t track_id) {
+  for (size_t k = 0; pl && k < pl->n_slots; k++) {
+    if (pl->slot_id[k] == track_id) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 int daw_plan_slot_add(BUILD *b, int track, uint32_t buf) {
   DAW_PLAN *pl = b->pl;
   const size_t n = b->p->n_tracks;
@@ -90,7 +103,9 @@ int daw_plan_slot_add(BUILD *b, int track, uint32_t buf) {
     pl->slot_track = malloc(n * sizeof(*pl->slot_track));
     pl->slot_buf = malloc(n * sizeof(*pl->slot_buf));
     pl->slot_lat = calloc(n, sizeof(*pl->slot_lat));
-    if (!pl->slot_of || !pl->slot_track || !pl->slot_buf || !pl->slot_lat) {
+    pl->slot_id = malloc(n * sizeof(*pl->slot_id));
+    if (!pl->slot_of || !pl->slot_track || !pl->slot_buf || !pl->slot_lat ||
+        !pl->slot_id) {
       daw_plan_fail(b, "out of memory");
       return 0;
     }
@@ -104,6 +119,7 @@ int daw_plan_slot_add(BUILD *b, int track, uint32_t buf) {
   daw_plan_emit(b, (OP){.kind = OP_COPY, .dst = own, .src = buf});
   const size_t k = pl->n_slots++;
   pl->slot_track[k] = (uint32_t)track;
+  pl->slot_id[k] = b->p->tracks[track]->id;
   pl->slot_buf[k] = own;
   pl->slot_of[track] = (int32_t)k;
   return 1;

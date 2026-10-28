@@ -410,6 +410,13 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_reinstall(s);
   }
   daw_engine_state(s->e, &s->st);
+  if (s->st.ahead_wants && s->st.ahead_wants != s->ahead_kept) {
+    /* a track played on the keyboard while it's ahead (a window late):
+     * live in the song made again, a window from now (a4) */
+    s->ahead_kept = s->st.ahead_wants;
+    daw_engine_keep_live(s->e, s->ahead_kept);
+    daw_screen_reinstall(s);
+  }
   long long t = daw_screen_now_ms();
   DAW_MIDI_EVENT seen[64];
   size_t n;
@@ -549,6 +556,14 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     daw_browser_add_place(&s.br, "Impulses", presets);
   }
   s.e = daw_engine_new(p->rate);
+  /* playing ahead (ctui-wm's notes/daw-threads.md "a"): config.json's
+   * "ahead" (ms; 0 off), DAW_ENGINE_AHEAD_MS without one -- before the
+   * driver calls it */
+  const double ahead_ms =
+      daw_screen_config_number("ahead", DAW_ENGINE_AHEAD_MS);
+  if (s.e && ahead_ms > 0) {
+    daw_engine_set_ahead(s.e, 1, (uint32_t)ahead_ms);
+  }
   /* streaming: the slots, the reader's thread (samples past their heads) */
   s.streams = daw_streams_new();
   s.streamer = s.streams ? daw_streamer_new(s.streams) : NULL;

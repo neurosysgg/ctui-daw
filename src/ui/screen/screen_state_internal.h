@@ -243,6 +243,7 @@ typedef struct {
   /* where the keyboard's and MIDI's notes go (daw_screen_route): an
    * armed MIDI track, else the selected one */
   uint32_t play_id;
+  uint32_t ahead_kept; /* the track last asked to be kept live (a4) */
   struct {
     uint32_t id;
     int chain;

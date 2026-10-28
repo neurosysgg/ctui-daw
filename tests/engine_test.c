@@ -752,6 +752,119 @@ static void sleep_ms(int ms) {
   nanosleep(&ts, NULL);
 }
 
+/* a4: a song installed split mid-play, then whole again -- every track
+ * moving between the two plans with its instances, players, delays (on
+ * the realtime thread, W = 0: the same bits as never moved); installed
+ * again whole at the same cycles, the same too */
+static void play_moving(DAW_PROJECT *p, float *out, size_t cycles, int move) {
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_play(e);
+  for (size_t k = 0; k < cycles; k++) {
+    if (k == cycles / 3 || k == 2 * cycles / 3) {
+      daw_engine_set_ahead(e, move && k == cycles / 3, 0);
+      daw_engine_install(e, p, err, sizeof err);
+    }
+    process(e, out + k * 256 * 2, 256);
+    if (move && k == cycles / 3) {
+      const DAW_PLAN *with = daw_plan_with(daw_engine_plan(e));
+      DAW_TEST_ASSERT(with && daw_plan_slots(with) > 0 &&
+                          daw_plan_kept(daw_engine_plan(e)) +
+                                  daw_plan_kept(with) ==
+                              daw_plan_instances(daw_engine_plan(e)),
+                      "split mid-play: every instance kept, across the two "
+                      "plans");
+    }
+  }
+  daw_engine_free(e);
+}
+
+static void test_moves(void) {
+  DAW_PROJECT *p = load("fixture");
+  enum { CYCLES = 300 };
+  static float x[CYCLES * 256 * 2], y[CYCLES * 256 * 2], z[CYCLES * 256 * 2];
+  play_moving(p, x, CYCLES, 0);
+  play_moving(p, y, CYCLES, 1);
+  memset(z, 0, sizeof z);
+  play_moving(p, z, CYCLES, 0);
+  DAW_TEST_ASSERT(block_peak(x, CYCLES * 256) > 0.0f &&
+                      !memcmp(x, y, sizeof x) && !memcmp(x, z, sizeof x),
+                  "whole, split mid-play, whole again: the same bits as "
+                  "installed whole all along");
+  daw_project_free(p);
+}
+
+/* a4: a track played on the keyboard while it's ahead, a window ahead
+ * on a thread: its note a window late, the UI asked (ahead_wants); kept
+ * live and installed again, it's live a window later -- its next note
+ * at once */
+static void test_handover(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *a = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&a->chain, "utrk.voice");
+  DAW_TRACK *b = daw_track_add(p, "b", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&b->chain, "utrk.voice");
+  p->length = 64 * BEAT;
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_set_ahead(e, 1, DAW_ENGINE_AHEAD_MS);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_midi_track(e, a->id); /* selected: still ahead */
+  static float buf[256 * 2];
+  const uint32_t w = daw_engine_window(e);
+  int heard_at = -1, gone = -1;
+  for (int k = 0; k < 400; k++) {
+    for (int spin = 0; !daw_engine_ahead_ready(e) && spin < 100000; spin++) {
+      sleep_ms(0);
+    }
+    if (k == 20) {
+      const DAW_MIDI_EVENT on = {0, DAW_MIDI_NOTE_ON, 0, 60, 1.0f};
+      daw_engine_midi(e, &on, 1);
+    }
+    process(e, buf, 256);
+    const DAW_ENGINE_STATE st = state(e);
+    if (k >= 20 && heard_at < 0 && block_peak(buf, 256) > 0.0f) {
+      heard_at = k;
+    }
+    if (k == 21) {
+      DAW_TEST_ASSERT(st.ahead_wants == a->id, "played while ahead: asked for");
+      daw_engine_keep_live(e, a->id);
+      daw_engine_install(e, p, err, sizeof err);
+    }
+    if (k > 21 && gone < 0 && st.ahead_wants == 0) {
+      gone = k;
+    }
+  }
+  const DAW_PLAN *with = daw_plan_with(daw_engine_plan(e));
+  DAW_TEST_ASSERT(heard_at >= 20 + (int)(w / 256) - 1 &&
+                      heard_at <= 20 + (int)(w / 256) + 2,
+                  "its note heard a window late (cycle %d, the window %u "
+                  "frames)",
+                  heard_at, w);
+  DAW_TEST_ASSERT(gone > 21 && with && !daw_plan_ahead_has(with, a->id) &&
+                      daw_plan_ahead_has(with, b->id),
+                  "kept live and installed again: live a window later "
+                  "(cycle %d), the other track still ahead",
+                  gone);
+  /* live now: a note on the other pitch heard in its own cycle */
+  const DAW_MIDI_EVENT off = {0, DAW_MIDI_NOTE_OFF, 0, 60, 0.0f};
+  daw_engine_midi(e, &off, 1);
+  for (int k = 0; k < 41; k++) {
+    for (int spin = 0; !daw_engine_ahead_ready(e) && spin < 100000; spin++) {
+      sleep_ms(0);
+    }
+    if (k == 40) {
+      const DAW_MIDI_EVENT on = {0, DAW_MIDI_NOTE_ON, 0, 64, 1.0f};
+      daw_engine_midi(e, &on, 1);
+    }
+    process(e, buf, 256);
+  }
+  DAW_TEST_ASSERT(block_peak(buf, 256) > 0.0f, "live: its next note at once");
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
 static void test_threads(void) {
   DAW_PROJECT *p = load("fixture");
   if (!p) {
@@ -986,5 +1099,7 @@ int main(void) {
   test_threads();
   test_live_pool();
   test_preview();
+  test_moves();
+  test_handover();
   return daw_test_summary();
 }

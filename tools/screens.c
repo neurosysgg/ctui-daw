@@ -4,7 +4,8 @@
  *
  * Runs BINARY (./ctui-daw by default) on vendor/ctui's pty harness
  * (vendor/ctui/tools/harness/) in a sandbox: a scratch HOME (no config:
- * the built-in look, no kitty, so knobs are text bars), the null driver
+ * the built-in look, no kitty, so knobs are text bars; but for "ahead":
+ * 0, nothing played ahead), the null driver
  * (nothing plays out), no display (the clipboard), stderr dropped. The
  * sandbox's path shows as SANDBOX. Nothing here plays: the transport
  * stays at 1.1.000, so the dumps don't depend on timing.
@@ -928,12 +929,25 @@ static int put_song(const char *path, const char *wav) {
 /* the sandbox at sb: HOME with ~/Music and a sample in it (and, song
  * set, a .dawproject) */
 static int sandbox(const char *sb, int song) {
-  static const char *const dirs[] = {"home", "home/Music", NULL};
+  static const char *const dirs[] = {"home", "home/Music", "home/.config",
+                                     "home/.config/ctui-daw", NULL};
   char path[4096];
   snprintf(path, sizeof path, "%s/home/Music/hit.wav", sb);
   if (mkdirs(sb, dirs) != 0 || put_wav(path, 48000, 4800, 440.0) != 0) {
     return -1;
   }
+  /* nothing played ahead (ctui-wm's notes/daw-threads.md "a"): a note's
+   * light would come a window later, at whatever moment the dump's taken
+   * -- the dumps don't hang on timing */
+  snprintf(path, sizeof path, "%s/home/.config/ctui-daw/config.json", sb);
+  FILE *cfg = fopen(path, "w");
+  if (!cfg || fputs("{\"ahead\": 0}\n", cfg) < 0) {
+    if (cfg) {
+      fclose(cfg);
+    }
+    return -1;
+  }
+  fclose(cfg);
   /* a second at 44.1 kHz, fading: an audio clip's, converted */
   snprintf(path, sizeof path, "%s/home/Music/take.wav", sb);
   if (put_wav(path, 44100, 44100, 220.0) != 0) {

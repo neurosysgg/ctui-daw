@@ -111,8 +111,8 @@ typedef struct {
   uint64_t key;
   uint32_t n;
   DELAY_ST *st;
-  uint32_t from; /* borrowed: its index in prev */
-  int borrowed, given;
+  uint32_t from; /* borrowed: its index in prev (other: in the other) */
+  int borrowed, given, other;
   /* prev's by the same key at another length (d9c: a latency moved):
    * what it holds copied in by daw_plan_start, then NULL */
   const DELAY_ST *seed;
@@ -223,8 +223,9 @@ typedef struct {
   const void *data; /* the device's (a sample, a keymap) */
   float *shadow;    /* what the instance was given last (the UI's copy) */
   float *live;      /* what it was last told (the realtime side's copy) */
-  uint32_t from;    /* borrowed: its index in prev */
+  uint32_t from;    /* borrowed: its index in prev (other: the other's) */
   int borrowed;     /* while building: still prev's */
+  int other;        /* borrowed from BUILD.other, not prev */
   int given;        /* a later plan took it: not ours to free */
   /* the frames of delay it adds (its own figure, read when it's made
    * -- a kept instance's as it last said); and what its main input is
@@ -270,8 +271,8 @@ typedef struct {
   DAW_AUDIO_REGION *regions;
   size_t n;
   DAW_CLIP_PLAYER *st;
-  uint32_t from; /* borrowed: its index in prev */
-  int borrowed, given;
+  uint32_t from; /* borrowed: its index in prev (other: in the other) */
+  int borrowed, given, other;
 } AUDIO;
 
 /* a kept instance's parameter that changed, for daw_plan_start */
@@ -320,8 +321,8 @@ typedef struct {
   uint32_t depth; /* racks around it */
   uint32_t *modt; /* DAW_RACK_ALL_FX: INST's */
   DAW_MODS *mods; /* NULL: no routes, nothing ticks */
-  uint32_t from;  /* borrowed: its index in prev */
-  int borrowed, given;
+  uint32_t from;  /* borrowed: its index in prev (other: in the other) */
+  int borrowed, given, other;
   /* the notes its ear heard (d13b), for the ticks at or after their
    * offsets (NOTE_QUEUE; NULL: no ear) */
   DAW_NOTE_AT *heard;
@@ -532,7 +533,7 @@ struct DAW_PLAN {
    * that buffer's latency; by track, its slot (-1 none) -- and a live
    * plan's slots taken, the frames daw_plan_takes gave (n_take, by the
    * ahead plan's slot) */
-  uint32_t *slot_track, *slot_buf;
+  uint32_t *slot_track, *slot_buf, *slot_id; /* slot_id: the track's id */
   int64_t *slot_lat;
   size_t n_slots;
   int32_t *slot_of;
@@ -570,6 +571,10 @@ typedef struct {
   char *err;
   size_t errlen;
   DAW_PLAN *prev;
+  /* the previous song's other plan (playing ahead: a track moving
+   * between the two takes its instances, players, delays and racks'
+   * modulators from there -- prev first, it after); NULL none */
+  DAW_PLAN *other;
   const struct DAW_HOST *host;
   int live; /* the engine's: Reduced Latency When Monitoring applies */
   /* playing ahead (plan_ahead.c): the whole project, the ahead plan
@@ -662,7 +667,8 @@ void daw_plan_track_sends(BUILD *b, int i, uint32_t tb);
 /* plan_control.c: macros, learned controllers, modulators, automation:
  * compiled, and moved live */
 RACK *daw_plan_find_rack(const DAW_PLAN *pl, uint32_t id);
-int daw_plan_controls(const DAW_PROJECT *p, DAW_PLAN *pl, DAW_PLAN *prev);
+int daw_plan_controls(const DAW_PROJECT *p, DAW_PLAN *pl, DAW_PLAN *prev,
+                      DAW_PLAN *other);
 void daw_plan_automation(BUILD *b);
 void daw_plan_fail(BUILD *b, const char *why);
 void daw_plan_put_at(DAW_PLAN *pl, INST *in, uint32_t index, float v,

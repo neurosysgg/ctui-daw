@@ -836,6 +836,17 @@ project was left on, at its quantum, is where it starts next time
 `play --threads N` keeps N all along; `--stats` prints the cycles'
 processing times when it ends.
 
+Playing ahead (ctui-wm's notes/daw-threads.md "a"): the tracks that
+can -- no input, not played on the keyboard, not a return, no sidechain
+across, no learned controller -- are rendered 50 ms ahead on a thread
+of their own, the realtime cycle mixing them in with the rest, so a
+heavy block of theirs (a long convolver's) can't miss a small
+quantum's deadline. Faders, pans, sends, mute and solo stay instant;
+play, stop, a jump, the loop and an ahead track's knobs are heard the
+window late. A track played on the keyboard while it's ahead is heard
+late for that moment and then goes live (for the session). config.json's
+`"ahead"` (ms, at most 200; 0 off) or `play --ahead MS` sets it.
+
 SONG is a project's folder (or its project.json), a `.dawproject`, an
 FL Studio project (`.flp`, or FL's zipped package) or a `.utrk`.
 

@@ -3,14 +3,22 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## Next (the user's, after session 93)
+## Next (the user's, after session 93; session 94 built the first part)
 
 The imported projects' frozen (consolidated) tracks rebuilt from
-scratch, bass and drum chains first (Serum 2 + FX): the remaining gaps
-found; FL's Patcher read into a rack of ours (ill's bass chain); Kontakt
-8, Trash and the like through the wine bridge, NI's authorization tried
-(its login the user's). ctui-wm's PLAN.md "Next session" has the
-details.
+scratch. Session 94: FL's Patcher a rack of ours (flp_patcher.c), Ozone
+11's Equalizer alone ours, `import --live` (flp_live.c: consolidated
+parts from their MIDI, their automation and their inserts' effects
+back), `tools/frozen_census.py` (the placeholders on their way). Left
+(ctui-wm's PLAN.md "Next", notes/render-tests.md "Frozen tracks
+rebuilt"): Native Instruments under wine -- Kontakt 8, Phasis, Flair;
+Native Access's login the user's --; SerumFX (Serum 1 FX, a VST2:
+Serum 2 FX refuses its state; a VST3 build or VST2 hosting in the
+bridge); then LuxeVerb, LFOTool's other modes, Effector, Ozone's
+Clarity / Rebalance / Stabilizer. Open in flp_patcher.c: a plugin
+feeding two or fed by two (Chaos' Frequency Splitter into Fruity
+Sends) leaves the whole Patcher a placeholder; the control surface's
+knobs and their automation aren't read.
 
 ## State, playing ahead (session 93 = ctui-wm 297)
 

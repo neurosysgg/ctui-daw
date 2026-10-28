@@ -918,6 +918,15 @@ static void pattern_values(AUTO *a, const FLP_ITEM **items, size_t n_items) {
 
 /* --- the whole -------------------------------------------------------- */
 
+void daw_flp_target_owner(uint32_t target, int *chan, int *ins) {
+  const TARGET tg = decode(target);
+  *chan = tg.kind == T_CHAN || tg.kind == T_CHAN_PLUGIN ? tg.num : -1;
+  *ins = tg.kind == T_INS || tg.kind == T_INS_SLOT || tg.kind == T_INS_ROUTE ||
+                 tg.kind == T_INS_PLUGIN
+             ? tg.num
+             : -1;
+}
+
 int daw_flp_slot_automated(const FLP_BUILD *b, int ins, int slot) {
   const FLP_DOC *d = b->doc;
   int bits = 0;

@@ -136,6 +136,10 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
     /* FL's own: one of ours where there's one (an effect), else its
      * state kept for a later look, nothing playing it */
     const char *name = internal[0] ? internal : display;
+    if (!instrument && !strcasecmp(name, "Patcher") &&
+        daw_flp_patcher(b, ch, state, len, prefix)) {
+      return;
+    }
     if (!instrument && daw_flp_fx(b, ch, name, state, len)) {
       return;
     }

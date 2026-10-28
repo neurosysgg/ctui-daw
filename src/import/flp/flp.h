@@ -71,6 +71,9 @@ typedef struct {
    * its path there (chain indexes down through racks), each channel's
    * track */
   char **map;
+  /* the consolidated parts played from their MIDI, their renders muted
+   * (flp_live.c) */
+  int live;
 } DAW_FLP_FILES;
 
 /* an .flp's bytes (n of them) as a new project at rate; what didn't come
@@ -91,6 +94,7 @@ DAW_PROJECT *daw_flp_import(const char *path, uint32_t rate, const char *work,
                             char **report, char *err, size_t errlen);
 
 #define DAW_FLP_KEEP_PLUGINS 1u /* DAW_FLP_FILES's keep_plugins */
+#define DAW_FLP_LIVE 2u         /* DAW_FLP_FILES's live */
 
 /* daw_flp_import, with the map (DAW_FLP_FILES's) into *map (NULL: not
  * asked) */

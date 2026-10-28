@@ -35,6 +35,8 @@ enum {
 #define FLP_MAX_NOTES (16u << 20)
 #define FLP_MAX_ITEMS (4u << 20)
 #define FLP_MAX_CHANNELS 4096
+/* the playlist's tracks (FL's 500) */
+#define FLP_MAX_TRACKS 512
 /* the mixer: inserts (FL's 125, the master, "current"; 256 room), a
  * slot each of ten */
 #define FLP_MAX_INSERTS 256
@@ -190,6 +192,7 @@ typedef struct {
   size_t n_items, cap_items;
   FLP_MARKER *markers; /* its markers */
   size_t n_markers, cap_markers;
+  char *track_name[FLP_MAX_TRACKS]; /* its playlist tracks' (by row; NULL) */
   size_t n_notes;
   int arrangement;    /* the one being read: -1 none, 0 the first */
   size_t other_items; /* on the other arrangements */
@@ -218,6 +221,9 @@ __attribute__((format(printf, 2, 3))) void daw_flp_report(FLP_DOC *doc,
 FLP_CHANNEL *daw_flp_channel(const FLP_DOC *doc, int num);
 /* a COM-ordered (Windows') 16-byte class id as VST3's 32 hex digits */
 void daw_flp_cid(const uint8_t *guid, char out[33]);
+/* UTF-16LE text (a Patcher's names) as UTF-8, as an event's (malloc'd;
+ * NULL out of memory) */
+char *daw_flp_text16(FLP_DOC *doc, const uint8_t *p, size_t n);
 
 /* where an insert went (flp_mixer.c), for its automation (flp_auto.c):
  * its track (a group, a return, or its flattened channel's; NULL none),
@@ -296,6 +302,7 @@ typedef struct {
   int kick_ins, kick_ch;
   char *in_kick;
   int cur_ins;
+  int patching; /* Patchers being made inside each other (flp_patcher.c) */
   DAW_DEVICE **ducks;
   size_t n_ducks, cap_ducks;
 } FLP_BUILD;
@@ -313,6 +320,12 @@ void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
                     const uint8_t *state, size_t len, const char *display,
                     const char *prefix, int instrument);
 void daw_flp_sampler(FLP_BUILD *b, DAW_TRACK *t, const FLP_CHANNEL *c);
+
+/* flp_patcher.c: FL's Patcher (its state p, n bytes) as a rack of ours at
+ * the end of ch, its plugins made as a slot's (prefix their state files'):
+ * 1 made, 0 not (a graph past chains side by side: left to a placeholder) */
+int daw_flp_patcher(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p, size_t n,
+                    const char *prefix);
 
 /* flp_fx.c: FL's own effect name (its state p, n bytes) as ours at the
  * end of ch: 1 made, 0 not one of those (left to a placeholder); FL's
@@ -377,6 +390,12 @@ int daw_flp_khs(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
  * clips and patterns' values onto the tracks' lanes, the tracks made */
 FLP_TEMPO *daw_flp_tempo_auto(FLP_BUILD *b, size_t *n);
 void daw_flp_automation(FLP_BUILD *b);
+/* what an automation target moves: a channel's (*chan its number) or an
+ * insert's (*ins), -1 not */
+void daw_flp_target_owner(uint32_t target, int *chan, int *ins);
+/* flp_live.c: the consolidated parts played from their MIDI (the
+ * document's mute bits moved: DAW_FLP_LIVE) */
+void daw_flp_live(FLP_DOC *doc);
 /* whether a placed automation clip moves insert ins's slot's on switch
  * (bit 0) or its mix (bit 1) */
 int daw_flp_slot_automated(const FLP_BUILD *b, int ins, int slot);

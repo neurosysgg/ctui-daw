@@ -441,7 +441,7 @@ static DAW_SAMPLE *fake_impulse(void *user, DAW_PROJECT *p, const char *path,
 }
 
 static const DAW_FLP_FILES FAKE = {fake_clip,    fake_keymap, fake_state, NULL,
-                                   fake_impulse, 0,           NULL};
+                                   fake_impulse, 0,           NULL,       0};
 
 static DAW_TRACK *track_named(const DAW_PROJECT *p, const char *name) {
   for (size_t i = 0; i < p->n_tracks; i++) {
@@ -2483,16 +2483,18 @@ static void ozone_wrapper(BUF *w, int bypass) {
   rec(&st, 3, c.b, c.n);
   free(c.b);
   put_u(w, 10, 4);
-  static const char cid[] = "ZTSVOAOZzone Pro"; /* 16, no NUL */
-  rec(w, 52, cid, 16);
-  rec(w, 54, "Ozone 11", 8);
+  /* 16, no NUL; the second as Ozone 11's Equalizer alone ("UZAZ": its
+   * state the same, the chain one module in the plugin's own) */
+  rec(w, 52, bypass ? "ZTSVZAOUzone Pro" : "ZTSVOAOZzone Pro", 16);
+  rec(w, 54, bypass ? "Ozone 11 Equalizer" : "Ozone 11", bypass ? 18 : 8);
   rec(w, 56, "iZotope", 7);
   rec(w, 53, st.b, st.n);
   free(st.b);
 }
 
 /* a pad into insert FX (flattened onto it), two Ozone 11s in its slots:
- * the template's shape, the second's Maximizer bypassed */
+ * the template's shape, the second's Maximizer bypassed (and the second
+ * by the id of Ozone 11's Equalizer alone) */
 static unsigned char *ozone_song(size_t *n) {
   BUF e = {0};
   static const char ver[] = "25.2.4.4960";
@@ -3011,6 +3013,9 @@ static void test_import(void) {
 /* the fuzzer's seeds (tools/fuzz/seeds/flp/): FLP_SEEDS=DIR writes them */
 static unsigned char *vocodex_song(size_t *n);
 
+static unsigned char *patcher_song(size_t *n);
+static unsigned char *live_song(size_t *n);
+
 static void seeds(const char *to) {
   static const size_t sizes[] = {60, 80, 88};
   for (int i = 0; i < 3; i++) {
@@ -3027,12 +3032,13 @@ static void seeds(const char *to) {
   }
   size_t n;
   unsigned char *(*const extra[])(size_t *) = {
-      auto_song,    fx_song,      mda_song,      lfotool_song, imager_song,
-      imager1_song, vocodex_song, imager11_song, ozone_song};
-  static const char *const names[] = {"automation", "effects",  "vst2",
-                                      "lfotool",    "imager",   "imager1",
-                                      "vocodex",    "imager11", "ozone11"};
-  for (int i = 0; i < 9; i++) {
+      auto_song,   fx_song,      mda_song,     lfotool_song,
+      imager_song, imager1_song, vocodex_song, imager11_song,
+      ozone_song,  patcher_song, live_song};
+  static const char *const names[] = {
+      "automation", "effects",  "vst2",    "lfotool", "imager", "imager1",
+      "vocodex",    "imager11", "ozone11", "patcher", "live"};
+  for (int i = 0; i < 11; i++) {
     n = 0;
     unsigned char *f = extra[i](&n);
     char path[600];
@@ -3135,6 +3141,356 @@ static void test_empty_wrapper(void) {
   free(report);
   free(f);
   free(e.b);
+}
+
+/* --- consolidated parts played live (DAW_FLP_LIVE) ---------------------- */
+
+/* a playlist item's muted bit (FL 25-26: under a consolidated render) */
+#define MUTED 0x2000
+
+/* an 88-byte playlist item on row (FL's 500 - row) */
+static void item_on(BUF *o, uint32_t pos, uint16_t it, uint32_t len, int row,
+                    uint16_t flags) {
+  const size_t at = o->n;
+  item(o, 88, pos, it, len, flags, 0xffffffffu, 0, 1);
+  for (int k = 0; k < 4; k++) {
+    o->b[at + 12 + (size_t)k] =
+        (unsigned char)((uint32_t)(500 - row) >> (8 * k));
+  }
+}
+
+/* GROWL's MIDI (Bass) consolidated: its render "GROWL (consolidated)_2"
+ * over it (and a copy later, nothing under it), its pattern and Bass's
+ * volume automation muted, Bass's insert's effects off; Lead's pattern
+ * muted on the playlist track named GROWL; Pad's muted pattern of
+ * another name, the main volume's muted automation -- all at once */
+static unsigned char *live_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "25.2.5.5319";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 140000);
+  static const char *const PAT[] = {"GROWL", "Other", "Lead bit"};
+  for (int k = 0; k < 3; k++) {
+    BUF ns = {0};
+    const int chan[] = {0, 2, 1};
+    note(&ns, 0, 0, (uint16_t)chan[k], 96, 60, 120, 100);
+    ev(&e, 65, (uint32_t)k + 1);
+    ev_wide(&e, 193, PAT[k]);
+    ev_data(&e, 224, ns.b, ns.n);
+    free(ns.b);
+  }
+  static const char *const CH[] = {"Bass", "Lead", "Pad"};
+  for (int c = 0; c < 3; c++) {
+    ev(&e, 64, (uint32_t)c);
+    ev(&e, 21, 0);
+    ev_wide(&e, 203, CH[c]);
+    ev_wide(&e, 196, "C:\\bass.wav");
+    ev(&e, 104, c == 0); /* Bass into insert 1 */
+  }
+  ev(&e, 64, 3);
+  ev(&e, 21, 4);
+  ev_wide(&e, 203, "[C] GROWL");
+  ev_wide(&e, 196, "C:\\Rendered\\GROWL (consolidated)_2.wav");
+  static const APT ramp[] = {{0, 0, 0, 0}, {4, 1, 0, 0}};
+  auto_clip(&e, 4, ramp, 2);
+  auto_clip(&e, 5, ramp, 2);
+  remote(&e, 4, 0x00000000); /* Bass's volume */
+  remote(&e, 5, 0x40000000); /* the main volume */
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item_on(&it, 0, 20481, 384, 1, MUTED);
+  item_on(&it, 0, 20482, 384, 2, MUTED);
+  item_on(&it, 0, 20483, 384, 5, MUTED);
+  item_on(&it, 0, 3, 384, 4, 0);
+  item_on(&it, 1536, 3, 384, 4, 0);
+  item_on(&it, 0, 4, 384, 6, MUTED);
+  item_on(&it, 0, 5, 384, 7, MUTED);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char tr[12] = {5};
+  ev_data(&e, 238, tr, sizeof tr);
+  ev_wide(&e, 239, "GROWL");
+  static const int to_master[] = {0};
+  static const char *const fx[FLP_TEST_SLOTS] = {"Fruity Grinder"};
+  insert(&e, NULL, 0x0c, NULL, NULL, 0);
+  insert(&e, "GROWL FX", 0x08, fx, to_master, 1); /* its effects off */
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+/* the clip at index k of track name's: muted (1), playing (0), none (-1) */
+static int clip_muted(const DAW_PROJECT *p, const char *name, size_t k) {
+  const DAW_TRACK *t = track_named(p, name);
+  return t && k < t->n_clips ? t->clips[k]->muted != 0 : -1;
+}
+
+static void test_live(void) {
+  printf("-- consolidated parts played live\n");
+  size_t n;
+  unsigned char *f = live_song(&n);
+  char err[256] = "", *report = NULL;
+  DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
+  const DAW_TRACK *was = p ? track_named(p, "Bass") : NULL;
+  const int had_volume =
+      was && daw_env_find(was, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  /* the slot after Bass's sampler */
+  const int was_off =
+      was && was->chain.n_devices == 2 && was->chain.devices[1]->bypass;
+  DAW_TEST_ASSERT(p && clip_muted(p, "Bass", 0) == 1 &&
+                      clip_muted(p, "[C] GROWL", 0) == 0 &&
+                      clip_muted(p, "[C] GROWL", 1) == 0,
+                  "as FL has it: the render plays, the MIDI's muted (%s)", err);
+  daw_project_free(p);
+  free(report);
+  DAW_FLP_FILES live = FAKE;
+  live.live = 1;
+  p = daw_flp_parse(f, n, RATE, &live, &report, err, sizeof err);
+  free(f);
+  DAW_TEST_ASSERT(p && clip_muted(p, "Bass", 0) == 0 &&
+                      clip_muted(p, "Lead", 0) == 0 &&
+                      clip_muted(p, "Pad", 0) == 1,
+                  "live: the MIDI under the render plays -- its pattern's, "
+                  "the one on its playlist track; another stays muted");
+  DAW_TEST_ASSERT(p && clip_muted(p, "[C] GROWL", 0) == 1 &&
+                      clip_muted(p, "[C] GROWL", 1) == 0,
+                  "the render muted, its copy with nothing under it playing");
+  const DAW_TRACK *bass = p ? track_named(p, "Bass") : NULL;
+  DAW_TEST_ASSERT(bass &&
+                      daw_env_find(bass, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME) &&
+                      !had_volume,
+                  "Bass's volume automation woken (the main volume's not: "
+                  "one clip in the report)");
+  DAW_TEST_ASSERT(was_off && bass && bass->chain.n_devices == 2 &&
+                      !bass->chain.devices[1]->bypass,
+                  "its insert's effects, off in FL, on again");
+  DAW_TEST_ASSERT(report &&
+                      strstr(report, "consolidated: 1 renders muted, the MIDI "
+                                     "under them playing (2 items, 1 "
+                                     "automation clips)") &&
+                      strstr(report, "consolidated: 1 renders with no muted") &&
+                      strstr(report, "1 inserts' effects on again, off in FL "
+                                     "once their part was rendered (GROWL "
+                                     "FX)"),
+                  "reported (%s)", report ? report : "");
+  daw_project_free(p);
+  free(report);
+}
+
+/* --- FL's Patcher (ctui-wm's notes/flp.md "Patcher") ------------------- */
+
+/* text as a Patcher keeps it: UTF-16LE, its NUL after */
+static void wide(BUF *o, const char *s) {
+  for (const char *c = s; *c; c++) {
+    put_u(o, (unsigned char)*c, 2);
+  }
+  put_u(o, 0, 2);
+}
+
+/* a port: events (1) or audio, its id, its kind (3 in, 2 out) */
+static void port(BUF *o, uint32_t events, uint32_t id, uint32_t kind) {
+  BUF r = {0};
+  put_u(&r, events, 4);
+  put_u(&r, 0, 4);
+  put_u(&r, id, 8);
+  put_u(&r, kind, 4);
+  put_u(&r, 0, 8);
+  rec(o, 5009, r.b, r.n);
+  free(r.b);
+}
+
+/* a node: a Fruity Balance at vol (256 = 0 dB), its audio in id + 1, out
+ * id + 2, an events port id + 3 too; internal "Control Surface" the
+ * knobs' node, no audio */
+static void pnode(BUF *st, uint32_t id, const char *internal, int32_t vol) {
+  BUF c = {0}, h = {0}, t = {0}, v = {0};
+  put_u(&h, 2, 4);
+  put_u(&h, id, 4);
+  for (int k = 0; k < 4; k++) {
+    put_u(&h, 0, 8);
+  }
+  rec(&c, 5000, h.b, h.n);
+  wide(&t, internal);
+  rec(&c, 5004, t.b, t.n);
+  rec(&c, 5010, t.b, t.n);
+  put_u(&v, 0, 4);
+  put_u(&v, (uint32_t)vol, 4);
+  rec(&c, 5005, v.b, v.n);
+  if (strcmp(internal, "Control Surface") != 0) {
+    port(&c, 0, id + 1, 3);
+    port(&c, 0, id + 2, 2);
+  }
+  port(&c, 1, id + 3, 2);
+  rec(&c, 5001, "", 0);
+  rec(st, 0, c.b, c.n);
+  free(c.b);
+  free(h.b);
+  free(t.b);
+  free(v.b);
+}
+
+/* a cable from port from into port to at gain g; 1000 FL's audio in, 1001
+ * the output */
+static void cable(BUF *st, uint32_t to, uint32_t from, float g) {
+  BUF c = {0}, r = {0};
+  put_u(&r, to, 8);
+  put_u(&r, from, 8);
+  put_f(&r, g);
+  put_u(&r, 2, 4);
+  put_u(&r, 0, 8);
+  rec(&c, 1300, r.b, r.n);
+  rec(&c, 1301, "", 0);
+  rec(st, 0, c.b, c.n);
+  free(c.b);
+  free(r.b);
+}
+
+static void patcher_start(BUF *st) {
+  put_u(st, 4, 4);
+  BUF c = {0}, r = {0}, t = {0};
+  for (uint32_t k = 0; k < 2; k++) {
+    r.n = t.n = 0;
+    put_u(&r, 1000 + k, 8);
+    put_u(&r, 0, 4);
+    put_u(&r, k ? 6 : 7, 4);
+    put_u(&r, 2, 8);
+    put_u(&r, 0, 4);
+    rec(&c, 1400, r.b, r.n);
+    wide(&t, k ? "Audio output" : "Audio input");
+    rec(&c, 1402, t.b, t.n);
+    rec(&c, 1401, "", 0);
+  }
+  rec(st, 0, c.b, c.n);
+  free(c.b);
+  free(r.b);
+  free(t.b);
+}
+
+/* insert 1 "FX" fed by two sampler channels, its slots Patchers: a chain
+ * with plugins off the way (a branch muted at its end, one going
+ * nowhere) and the knobs' node; three chains side by side (one FL's audio
+ * straight through); a plugin feeding two; a state not a Patcher's */
+static unsigned char *patcher_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "25.2.5.5319";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  for (int c = 0; c < 2; c++) { /* two channels: the insert a group */
+    ev(&e, 64, (uint32_t)c);
+    ev(&e, 21, 0);
+    ev_wide(&e, 203, c ? "Snare" : "Kick");
+    ev_wide(&e, 196, "C:\\kick.wav");
+    ev(&e, 104, 1);
+  }
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 2, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  BUF st[4] = {{0}};
+  patcher_start(&st[0]);
+  pnode(&st[0], 1, "Control Surface", 0);
+  pnode(&st[0], 10, "Fruity Balance", 128);
+  pnode(&st[0], 20, "Fruity Balance", 64);
+  pnode(&st[0], 30, "Fruity Balance", 32);
+  pnode(&st[0], 40, "Fruity Balance", 16);
+  cable(&st[0], 11, 1000, 1);
+  cable(&st[0], 21, 12, 1);
+  cable(&st[0], 1001, 22, 1);
+  cable(&st[0], 31, 1000, 1);
+  cable(&st[0], 1001, 32, 0);
+  cable(&st[0], 41, 12, 1);
+  cable(&st[0], 1001, 3, 1); /* the knobs' events: not audio */
+  patcher_start(&st[1]);
+  pnode(&st[1], 10, "Fruity Balance", 128);
+  pnode(&st[1], 20, "Fruity Balance", 64);
+  cable(&st[1], 11, 1000, 1);
+  cable(&st[1], 1001, 12, 1);
+  cable(&st[1], 21, 1000, 1);
+  cable(&st[1], 1001, 22, 0.5f);
+  cable(&st[1], 1001, 1000, 0.25f);
+  patcher_start(&st[2]);
+  pnode(&st[2], 10, "Fruity Balance", 128);
+  pnode(&st[2], 20, "Fruity Balance", 64);
+  pnode(&st[2], 30, "Fruity Balance", 32);
+  cable(&st[2], 11, 1000, 1);
+  cable(&st[2], 21, 12, 1);
+  cable(&st[2], 31, 12, 1);
+  cable(&st[2], 1001, 22, 1);
+  cable(&st[2], 1001, 32, 1);
+  put(&st[3], "not a patcher", 13);
+  for (int k = 0; k < 4; k++) {
+    ev_wide(&e, 201, "Patcher");
+    ev_data(&e, 213, st[k].b, st[k].n);
+    ev(&e, 98, (uint32_t)k);
+    free(st[k].b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+static void test_patcher(void) {
+  printf("-- FL's Patcher\n");
+  size_t n;
+  unsigned char *f = patcher_song(&n);
+  char err[256] = "", *report = NULL;
+  DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
+  free(f);
+  const DAW_TRACK *g = p ? track_named(p, "FX") : NULL;
+  DAW_DEVICE *const *dv =
+      g && g->chain.n_devices == 4 ? g->chain.devices : NULL;
+  DAW_TEST_ASSERT(dv, "four slots, four devices (%s)", err);
+  if (!dv) {
+    daw_project_free(p);
+    free(report);
+    return;
+  }
+  const DAW_CHAIN *c =
+      daw_rack_inner_n(dv[0]) == 1 ? daw_rack_inner(dv[0], 0) : NULL;
+  DAW_TEST_ASSERT(
+      c && !strcmp(c->name, "Patcher") && c->n_devices == 2 &&
+          !strcmp(c->devices[0]->type->id, "daw.utility") &&
+          near(pv(c->devices[0], "gain"), 20 * log10(0.5)) &&
+          near(pv(c->devices[1], "gain"), 20 * log10(0.25)) &&
+          near(c->mixer.volume, 1),
+      "a chain: a rack, one chain of its two plugins on the way, in "
+      "order; the muted branch, the dead end and the knobs left out");
+  const size_t k = daw_rack_inner_n(dv[1]);
+  const DAW_CHAIN *a = k == 3 ? daw_rack_inner(dv[1], 0) : NULL,
+                  *b = a ? daw_rack_inner(dv[1], 1) : NULL,
+                  *s = a ? daw_rack_inner(dv[1], 2) : NULL;
+  DAW_TEST_ASSERT(
+      a && a->n_devices == 1 && near(a->mixer.volume, 1) &&
+          near(pv(a->devices[0], "gain"), 20 * log10(0.5)) &&
+          b->n_devices == 1 && near(b->mixer.volume, 0.5) &&
+          near(pv(b->devices[0], "gain"), 20 * log10(0.25)) &&
+          s->n_devices == 0 && near(s->mixer.volume, 0.25) &&
+          !strcmp(a->name, "Patcher 1"),
+      "side by side: a chain each, the cables' gains their volumes, FL's "
+      "audio straight through an empty chain");
+  for (int i = 2; i < 4; i++) {
+    const DAW_PLUGIN *pl = dv[i]->data;
+    DAW_TEST_ASSERT(!strcmp(dv[i]->type->id, "daw.missing") && pl &&
+                        !strcmp(pl->name, "Patcher"),
+                    "%s: a placeholder",
+                    i == 2 ? "a plugin feeding two" : "not a Patcher's state");
+  }
+  DAW_TEST_ASSERT(
+      report && strstr(report, "Patcher: a rack of ours") &&
+          strstr(report, "Patcher: plugins on no way") &&
+          strstr(report, "Patcher: a plugin feeding two or fed by two") &&
+          strstr(report, "Patcher: its state unreadable"),
+      "reported: the racks, what's left out, the placeholders");
+  daw_project_free(p);
+  free(report);
 }
 
 /* --- Vocodex (ctui-wm's notes/vst-replace.md "The vocoder") ------------- */
@@ -3296,6 +3652,8 @@ int main(void) {
   test_full(88);
   test_automation();
   test_fx();
+  test_patcher();
+  test_live();
   test_vocodex();
   test_vstpreset();
   test_khs();

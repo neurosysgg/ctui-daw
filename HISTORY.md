@@ -4,6 +4,46 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 94 (2026-10-28) [ctui-wm 298]: frozen tracks rebuilt -- the Patcher, --live, the gaps
+
+The user's call: the imported projects' consolidated tracks rebuilt
+from scratch, the bass and drum chains first (ctui-wm's
+notes/render-tests.md "Frozen tracks rebuilt", notes/flp.md "Patcher").
+
+- **FL's Patcher** (`flp_patcher.c`): its state read -- nested records,
+  a node per plugin (its state exactly a slot's 213), ports, cables
+  with gains --, the cables at 0 and the plugins off the way from its
+  input to its output dropped, a rack with a chain per way through,
+  each plugin made by daw_flp_plugin. A plugin fed by two or feeding
+  two leaves it a placeholder. All three patches of the render-test
+  projects come across (ill's two growl chains and its POST CHAIN, who
+  are u's); `daw_flp_text16` for its UTF-16 names.
+- **Ozone 11's Equalizer alone** ("UZAZ"): the Ozone 11 reader as it is
+  (its state the same, one module).
+- **`import --live`** (`flp_live.c`, DAW_FLP_LIVE, the CLI's flags in
+  any order): a render "NAME (consolidated).wav" with muted pattern
+  items under it -- its pattern's or its playlist track's name (238 /
+  239 now read: `track_name`) -- muted, they play; the muted automation
+  under them that moves only their channels or the inserts on their way
+  (not the renders') back (`daw_flp_target_owner`); an insert on their
+  way with its effects off -- FL's freeze: the render routed back
+  through it -- on again unless a render still playing goes through it;
+  a render with nothing under it kept.
+- **`tools/frozen_census.py`**: each track with muted MIDI, its
+  instrument and every placeholder on its way to the master.
+- Serum 2 FX probed with Serum 1 FX's state (raw, .fxp, FL's record
+  53): refused every way. Trash under wine plays (ill live with it
+  0.941 against its exports, -18 dB from the native render).
+- Live against the exports (renders -> live): ill 0.959 -> 0.941, who
+  are u 0.963 -> 0.907, hello 0.975 -> 0.832 (Kontakt silent), WNA
+  0.908 -> 0.868, take me away 0.989 -> 0.989.
+- Tests: flp_test's Patcher (a chain past a muted branch, a dead end
+  and the knobs; side by side with gains and FL's audio straight
+  through; a plugin feeding two; a state not a Patcher's), --live (both
+  ways; the pattern's name, the playlist track's; a copy kept; the
+  automation; the insert's effects), the Ozone 11 Equalizer alone.
+  Seeds refreshed (patcher, live); the fuzzer parses odd inputs live.
+
 ## Session 93 (2026-10-28) [ctui-wm 297]: the caches measured, then playing ahead
 
 **Playing ahead** (ctui-wm's notes/daw-threads.md "a", the user's calls:

@@ -99,6 +99,9 @@ void daw_flp_doc_free(FLP_DOC *doc) {
     free(doc->markers[i].name);
   }
   free(doc->markers);
+  for (int i = 0; i < FLP_MAX_TRACKS; i++) {
+    free(doc->track_name[i]);
+  }
   for (size_t i = 0; i < doc->n_lines; i++) {
     free(doc->lines[i].text);
   }
@@ -176,8 +179,7 @@ static size_t utf8_len(const uint8_t *p, size_t n) {
 /* an event's text as UTF-8 (malloc'd; NULL out of memory): UTF-16LE from
  * FL 11 on, before it bytes -- UTF-8 where they're valid, else Latin-1.
  * Up to the first NUL, control characters dropped. */
-static char *text(FLP_DOC *doc, const uint8_t *p, size_t n) {
-  int wide = doc->major >= 11 && n % 2 == 0;
+static char *text_as(FLP_DOC *doc, const uint8_t *p, size_t n, int wide) {
   char *o = malloc(n * 2 + 1); /* a UTF-16 unit is at most 3, a pair 4 */
   if (!o) {
     doc->failed = 1;
@@ -221,6 +223,14 @@ static char *text(FLP_DOC *doc, const uint8_t *p, size_t n) {
   }
   o[k] = '\0';
   return o;
+}
+
+static char *text(FLP_DOC *doc, const uint8_t *p, size_t n) {
+  return text_as(doc, p, n, doc->major >= 11 && n % 2 == 0);
+}
+
+char *daw_flp_text16(FLP_DOC *doc, const uint8_t *p, size_t n) {
+  return text_as(doc, p, n, 1);
 }
 
 static void set_text(FLP_DOC *doc, char **dst, const uint8_t *p, size_t n) {
@@ -640,6 +650,7 @@ typedef struct {
   FLP_PATTERN *pat; /* the pattern's */
   FLP_MARKER *mark; /* the last marker (NULL: not the first arrangement's) */
   int first_arr;    /* the first arrangement's number (-1 none yet) */
+  int track; /* the first arrangement's playlist track being named (-1) */
   /* 216's records, applied after everything (below) */
   const uint8_t *init[8];
   size_t n_init[8], inits;
@@ -795,6 +806,17 @@ static void event(FLP_DOC *doc, STATE *s, int id, const uint8_t *p, size_t n,
     }
     doc->arrangement = (int)v == s->first_arr ? 0 : 1;
     s->mark = NULL;
+    s->track = -1;
+    return;
+  case 238: /* a playlist track's settings: its row first */
+    s->track = doc->arrangement == 0 && n >= 4 && u32(p) < FLP_MAX_TRACKS
+                   ? (int)u32(p)
+                   : -1;
+    return;
+  case 239:
+    if (s->track >= 0) {
+      set_text(doc, &doc->track_name[s->track], p, n);
+    }
     return;
   case 233:
     items(doc, p, n);
@@ -852,7 +874,7 @@ int daw_flp_read(FLP_DOC *doc, const uint8_t *b, size_t n, char *err,
     daw_flp_report(doc, "the file ends early: read as far as it goes");
     end = n;
   }
-  STATE s = {.ins = -1, .first_arr = -1};
+  STATE s = {.ins = -1, .first_arr = -1, .track = -1};
   size_t p = at + 8;
   while (p < end && !doc->failed) {
     int id = b[p++];
@@ -936,6 +958,9 @@ DAW_PROJECT *daw_flp_parse(const void *data, size_t n, uint32_t rate,
   FLP_DOC doc = {0};
   DAW_PROJECT *p = NULL;
   if (daw_flp_read(&doc, data, n, err, errlen)) {
+    if (files && files->live) {
+      daw_flp_live(&doc);
+    }
     p = daw_flp_build(&doc, rate, files);
     char *text = p ? report_text(&doc) : NULL;
     if (!text) {

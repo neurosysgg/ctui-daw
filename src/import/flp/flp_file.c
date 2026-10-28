@@ -319,9 +319,10 @@ DAW_PROJECT *daw_flp_import_map(const char *path, uint32_t rate,
   if (data && !daw_file_mkdirs(work)) {
     snprintf(err, errlen, "%s: %s", work, strerror(errno));
   } else if (data) {
-    DAW_FLP_FILES files = {clip, keymap,  state,
-                           &f,   impulse, (flags & DAW_FLP_KEEP_PLUGINS) != 0,
-                           map};
+    DAW_FLP_FILES files = {clip,    keymap,
+                           state,   &f,
+                           impulse, (flags & DAW_FLP_KEEP_PLUGINS) != 0,
+                           map,     (flags & DAW_FLP_LIVE) != 0};
     p = daw_flp_parse(data, n, rate, &files, report, err, errlen);
   }
   free(data);

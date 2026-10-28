@@ -594,7 +594,8 @@ int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
   } else if (!strcmp(id, "ZIAZ")) { /* Ozone 11 Imager: the same */
     top = daw_flp_imager(b, ch, p, n, FLP_IMAGER_11);
     kind = FX_IMAGER_11;
-  } else if (!strcmp(id, "ZOAZ")) { /* Ozone 11 */
+  } else if (!strcmp(id, "ZOAZ") || !strcmp(id, "UZAZ")) {
+    /* Ozone 11, its Equalizer alone (its state the same: one module) */
     top = daw_flp_ozone(b, ch, p, n);
     kind = FX_OZONE;
   }

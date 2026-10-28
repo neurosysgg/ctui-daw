@@ -24,7 +24,7 @@
 
 /* the last import's report (save writes it as import.txt) */
 static char *import_report;
-/* an FL project's import flags (DAW_FLP_KEEP_PLUGINS) */
+/* an FL project's import flags (DAW_FLP_KEEP_PLUGINS, DAW_FLP_LIVE) */
 unsigned daw_cli_import_flags;
 /* import --map FILE: where an FL project's map goes (flp.h) */
 const char *daw_cli_import_map;

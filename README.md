@@ -310,7 +310,23 @@ or offline, and a command line:
   Vintage Compressor ours (a mid / side rack of two Vintage
   Compressors), its Maximizer ours (a model of IRC IV), the rest
   (Clarity, Stabilizer, ...) an "izotope" placeholder each, passing
-  audio.
+  audio; Ozone 11's Equalizer on its own (its state the same, one module)
+  the same way. FL's Patcher (`flp_patcher.c`): its graph read -- a
+  node per plugin, its state as a slot's, cables with their gains --,
+  the cables at 0 and the plugins off the way from its input to its
+  output left out, what's left an Audio Effect Rack with a chain per
+  way through (side by side, a cable's gain its chain's volume), each
+  plugin made as a slot's is; a plugin feeding two or fed by two a
+  placeholder for the whole, reported. `ctui-daw import --live` plays
+  FL's consolidated parts from their MIDI (`flp_live.c`): a render
+  ("NAME (consolidated).wav") with muted pattern items under it -- its
+  pattern's or its playlist track's name NAME -- is muted and they play,
+  with the muted automation under them that moves only their channels
+  or inserts on their way, and an insert on their way whose effects FL
+  has off (so the render routed back through it isn't processed twice)
+  has them on again unless a render still playing goes through it; a
+  render with nothing under it plays as it was. `tools/frozen_census.py` lists the placeholders on the way of
+  each part brought back.
   The samples found by their file
   name in the zip, else beside the .flp, else at FL's own path re-rooted
   (the drive FL saw mounted here: `C:\tekk samples\x.wav` below each
@@ -807,6 +823,7 @@ ctui-daw render SONG OUT.wav [--tail-ms N] [--float] [--threads N]
 ctui-daw tree SONG               # the tracks, chains and plan
 ctui-daw save SONG FOLDER        # as a project (a .utrk converted)
 ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER   # the same, its report as import.txt
+ctui-daw import [--keep-plugins] [--live] FILE.flp|FL.zip FOLDER  # FL: its plugins as themselves; consolidated parts live
 ctui-daw pack FOLDER [OUT.tar.gz]  # a project packed (FOLDER.tar.gz beside it)
 ctui-daw unpack PACKAGE.tar.gz FOLDER
 ctui-daw play SONG [--driver pipewire|null] [--quantum N]
@@ -1179,7 +1196,9 @@ src/import/   files in and out: project.c (the project folder: read,
                 flp_lfotool.c (Xfer's LFOTool), flp_imager.c (iZotope's
                 Ozone Imager 2, 1 and 11), flp_ozone.c (Ozone 11),
                 flp_vocodex.c (FL's Vocodex), flp_khs.c (Kilohearts'
-                plugins), flp_file.c (its zip's or folder's files),
+                plugins), flp_patcher.c (FL's Patcher as a rack),
+                flp_live.c (consolidated parts played from their MIDI),
+                flp_file.c (its zip's or folder's files),
                 flp_internal.h
   khs/          khs.c (Kilohearts' states: the zip, state.json, the
                 modules, a container's snap-ins), khs_build.c (their

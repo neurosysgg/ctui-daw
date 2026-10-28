@@ -29,10 +29,12 @@ void daw_cli_usage(void) {
         "       ctui-daw pack FOLDER [OUT.tar.gz]  (the project packed:\n"
         "                       FOLDER.tar.gz beside it unless named)\n"
         "       ctui-daw unpack PACKAGE.tar.gz FOLDER\n"
-        "       ctui-daw import --keep-plugins FILE.flp|FL.zip FOLDER  (its\n"
-        "                       Kilohearts and iZotope VST3s as themselves,\n"
-        "                       where ours stand in: under wine with\n"
-        "                       $CTUI_DAW_WINE)\n"
+        "       ctui-daw import [--keep-plugins] [--live] FILE.flp|FL.zip\n"
+        "                       FOLDER  (--keep-plugins: its Kilohearts and\n"
+        "                       iZotope VST3s as themselves, where ours\n"
+        "                       stand in: under wine with $CTUI_DAW_WINE;\n"
+        "                       --live: its consolidated parts played from\n"
+        "                       their MIDI, the renders muted)\n"
         "       ctui-daw import --map MAP.json FILE.flp|FL.zip FOLDER  (what\n"
         "                       FL's mixer and channels became, for\n"
         "                       tools/flp_verify.py)\n"
@@ -106,10 +108,24 @@ static int run(int argc, char **argv) {
     daw_cli_import_map = argv[3];
     return daw_cli_cmd_save(argv[4], argv[5]);
   }
-  if (argc == 5 && strcmp(argv[1], "import") == 0 &&
-      strcmp(argv[2], "--keep-plugins") == 0 && daw_flp_is(argv[3])) {
-    daw_cli_import_flags = DAW_FLP_KEEP_PLUGINS;
-    return daw_cli_cmd_save(argv[3], argv[4]);
+  if (argc >= 5 && strcmp(argv[1], "import") == 0 &&
+      (strcmp(argv[2], "--keep-plugins") == 0 ||
+       strcmp(argv[2], "--live") == 0)) {
+    unsigned flags = 0;
+    int k = 2;
+    for (; k < argc - 2; k++) {
+      if (strcmp(argv[k], "--keep-plugins") == 0) {
+        flags |= DAW_FLP_KEEP_PLUGINS;
+      } else if (strcmp(argv[k], "--live") == 0) {
+        flags |= DAW_FLP_LIVE;
+      } else {
+        break;
+      }
+    }
+    if (k == argc - 2 && daw_flp_is(argv[k])) {
+      daw_cli_import_flags = flags;
+      return daw_cli_cmd_save(argv[k], argv[k + 1]);
+    }
   }
   if (argc == 4 && (strcmp(argv[1], "save") == 0 ||
                     (strcmp(argv[1], "import") == 0 &&

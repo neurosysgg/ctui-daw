@@ -41,13 +41,15 @@ static DAW_KEYMAP *fake_keymap(void *user, DAW_PROJECT *p, const char *path,
   return r ? k : NULL;
 }
 
-static const DAW_FLP_FILES FILES = {fake_clip, fake_keymap, NULL, NULL,
-                                    NULL,      0,           NULL};
+static DAW_FLP_FILES FILES = {fake_clip, fake_keymap, NULL, NULL,
+                              NULL,      0,           NULL, 0};
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   char err[256], *report = NULL;
+  /* the consolidated parts played live (flp_live.c) on odd last bytes */
+  FILES.live = size && (data[size - 1] & 1);
   DAW_PROJECT *p =
       daw_flp_parse(data, size, RATE, &FILES, &report, err, sizeof err);
   if (!p) {

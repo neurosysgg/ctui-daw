@@ -12,6 +12,20 @@
 #include "engine/plan/plan.h"
 #include "engine/pool.h"
 #include "engine/render.h"
+
+/* playing ahead (ctui-wm's notes/daw-threads.md a2): every engine made
+ * here plays its songs split while live_ahead is set -- main runs the
+ * transport's cases both ways */
+static int live_ahead;
+
+static DAW_ENGINE *new_engine(uint32_t rate) {
+  DAW_ENGINE *e = daw_engine_new(rate);
+  if (e) {
+    daw_engine_set_ahead(e, live_ahead);
+  }
+  return e;
+}
+#define daw_engine_new(rate) new_engine(rate)
 #include "engine/ring.h"
 #include "import/utrk.h"
 #include "io/driver.h"
@@ -127,10 +141,7 @@ static void test_plan_keeps(void) {
 
 /* a song played by the engine, `block` frames a cycle, with the same
  * project installed again every `swap` cycles (0: never) */
-/* playing ahead (ctui-wm's notes/daw-threads.md a2): the songs split,
- * and how many tracks the last one had ahead */
-static int live_ahead;
-static size_t ahead_slots;
+static size_t ahead_slots; /* the last song played's tracks ahead */
 
 static int16_t *play_song(DAW_PROJECT *p, size_t total, uint32_t block,
                           int swap) {
@@ -905,17 +916,22 @@ int main(void) {
   test_plan_keeps();
   test_golden("fixture");
   test_golden("fixture-hot");
-  test_transport();
-  test_edit_while_playing();
+  /* the transport's cases twice: the songs whole, then split (their
+   * MIDI-free tracks ahead) */
+  for (live_ahead = 0; live_ahead < 2; live_ahead++) {
+    test_transport();
+    test_edit_while_playing();
+    test_live_latency();
+    test_latency_moved();
+    test_metronome();
+    test_tempo_swap_keeps_beat();
+    test_inputs();
+  }
+  live_ahead = 0;
   test_live_mute(0);
   test_live_mute(1);
-  test_live_latency();
-  test_latency_moved();
-  test_metronome();
-  test_tempo_swap_keeps_beat();
   test_threads();
   test_live_pool();
   test_preview();
-  test_inputs();
   return daw_test_summary();
 }

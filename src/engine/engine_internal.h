@@ -48,14 +48,59 @@
 typedef struct {
   DAW_PLAN *plan;
   /* playing ahead (ctui-wm's notes/daw-threads.md "a"): the tracks that
-   * can, in a plan of their own run before plan each segment, plan
-   * taking their outputs from its slots (NULL: plan alone) */
+   * can, in a plan of their own the ahead side runs (engine_ahead.c),
+   * plan taking their outputs from its slots (NULL: plan alone) -- the
+   * slots' frames through ring (ring_frames of them a slot, slot k's at
+   * k * ring_frames), the ahead plan's meters a row per record (by its
+   * seq, REC_RING rows of meter_n floats); the slots' frames the live
+   * side takes */
   DAW_PLAN *ahead;
+  float *ring;
+  uint32_t ring_frames;
+  float *rec_meters;
+  size_t meter_n;
   const float **slots;
   DAW_SCORE *score;
-  uint64_t (*held)[2]; /* by track: the notes sounding, a bit a pitch */
+  /* by track: the notes sounding, a bit a pitch -- those the live side
+   * gave its plan, and the ahead side its */
+  uint64_t (*held)[2];
+  uint64_t (*held_ahead)[2];
   uint32_t generation;
+  _Atomic uint64_t ring_r; /* ring: frames the live side's done with */
 } SONG;
+
+/* A block the ahead side rendered (ctui-wm's notes/daw-threads.md a2),
+ * what the live side replays: the song and frames it's of, where the
+ * playhead was (what went into the plans), the transport, what changed
+ * before it, and where its slots' frames are in the song's ring (its
+ * first at ring_at % ring_frames, contiguous). */
+#define REC_RING 256
+/* the longest window ahead (a3), the songs' rings sized for it */
+#define AHEAD_MAX_MS 200
+enum {
+  R_ROLLING = 1u << 0,   /* the transport rolling (past a count-in) */
+  R_LOOPING = 1u << 1,   /* looping, over loop[] */
+  R_METRONOME = 1u << 2, /* the metronome on */
+  R_STARTED = 1u << 3,   /* play began before it: heard from its pos */
+  R_JUMPED = 1u << 4,    /* the playhead jumped to its pos: a locate, the
+                          * loop's wrap */
+  R_STOPPED = 1u << 5,   /* the transport stopped before it */
+  R_SONG = 1u << 6,      /* the first of its song (its frames may be 0) */
+  R_TEMPO = 1u << 7,     /* with R_SONG: the tempo moved, the playhead
+                          * onto its beat */
+  R_CLICK = 1u << 8,     /* a click starts at its first frame */
+  R_CLICK_BAR = 1u << 9, /* a bar's */
+  R_PLAYING = 1u << 10,  /* playing (counting in or rolling) */
+};
+typedef struct {
+  SONG *song;
+  int64_t pos;
+  int64_t loop[2];
+  uint64_t seq;
+  uint64_t ring_at;
+  uint32_t frames, flags;
+  uint32_t counting; /* the count-in's beats left (0 none) */
+} REC;
 
 typedef enum {
   CMD_SONG,
@@ -114,7 +159,34 @@ struct DAW_ENGINE {
   int ahead_on;           /* daw_engine_set_ahead's: songs split */
   uint32_t ui_midi_track; /* the last daw_engine_midi_track: kept live */
 
-  /* the realtime side's */
+  /* The ahead side's (engine_ahead.c): the transport's master. It takes
+   * the transport's commands (forwarded by the live side, in), keeps the
+   * song position, the score's cursor and the cuts, renders the ahead
+   * plan and hands each block to the live side as a record (recs). On
+   * the realtime thread before the live side each cycle for now (W = 0:
+   * ctui-wm's notes/daw-threads.md a2) */
+  struct {
+    DAW_RING in; /* CMD: what the live side forwards */
+    SONG *song;  /* the song it renders (the live side's may be older) */
+    int64_t pos; /* frames: what goes into the plans */
+    size_t next; /* the score's next event */
+    int playing, looping, metronome;
+    int64_t loop_tick[2], loop_frame[2];
+    int64_t next_click;
+    /* the count-in: frames into it and its length (0: none going), a
+     * beat's frames, beats a bar */
+    int64_t count_at, count_len, count_beat;
+    uint32_t count_bar;
+    int64_t latency;  /* its song's plan's */
+    uint64_t made;    /* frames of records handed over */
+    uint64_t seq;     /* records handed over */
+    uint64_t ring_w;  /* its song's ring: frames written (with the wraps) */
+    uint32_t pending; /* R_* for the next record */
+  } a;
+  float a_out[DAW_MAX_BLOCK * 2]; /* the ahead plan's master: silence */
+  DAW_RING recs;                  /* REC: ahead -> live */
+
+  /* the live side's (engine.c): the records replayed */
   SONG *song;
   /* the pool's count worked out as it plays (CMD_THREADS: the pool
    * with it, the UI side's own pointer being the UI's) */
@@ -125,15 +197,22 @@ struct DAW_ENGINE {
   /* the song's plan's latency (d9b): what's heard is pos - latency, not
    * before heard_from (where the playhead last started or jumped) */
   int64_t latency, heard_from;
-  size_t next; /* the score's next event */
-  int playing, looping, metronome;
-  int64_t loop_tick[2], loop_frame[2];
-  int64_t next_click;
+  size_t next; /* the score's next event (the live tracks') */
+  /* the record being replayed: its flags (the transport as published)
+   * and the count-in's beats left; frames of it taken so far */
+  uint32_t flags, counting;
+  uint32_t rec_off;
+  uint64_t taken; /* frames of records replayed */
+  /* songs forwarded to the ahead side and not yet switched to here:
+   * room kept in garbage for the ones they replace */
+  uint32_t songs_flying;
+  /* the last song forwarded, until it's switched to here: what the
+   * commands after it are for, taken once it is (NULL none) */
+  SONG *awaited;
+  /* the ahead plan's meters of the records replayed this cycle, summed
+   * (peaks: the highest) */
+  float ahead_meters[DAW_ENGINE_METERS][DAW_METER_VALUES];
   int64_t rec_from; /* where the take's pass began */
-  /* the count-in: frames into it and its length (0: none going), a
-   * beat's frames */
-  int64_t count_at, count_len, count_beat;
-  uint32_t count_bar; /* beats a bar */
   /* recording: the capture written (NULL none), whether it runs (the
    * transport playing past the count-in) and the tail's frames left
    * once it doesn't */
@@ -169,5 +248,16 @@ struct DAW_ENGINE {
   uint64_t live_on[2], sustained[2];
   int sustain;
 };
+
+/* engine.c's, the two sides': track id's index in s (1, or 0 none);
+ * whether two tempo maps are the same; a command for a plan (a
+ * parameter, a fader, a send, mute / solo, a rack chain's) */
+int daw_engine_track_index(const SONG *s, uint32_t id, size_t *t);
+int daw_engine_same_tempo(const DAW_TEMPO_MAP *a, const DAW_TEMPO_MAP *b);
+void daw_engine_to_plan(DAW_PLAN *pl, const CMD *c);
+/* engine_ahead.c's: records made up to `until` frames of them (fewer
+ * when the rings are full; none past a new song's, the live side's
+ * commands after it coming next), its commands taken first */
+void daw_engine_ahead_run(DAW_ENGINE *e, uint64_t until);
 
 #endif

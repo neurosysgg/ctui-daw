@@ -12,8 +12,11 @@ static void song_free(SONG *s) {
     daw_plan_free(s->plan);
     daw_plan_free(s->ahead);
     free(s->slots);
+    free(s->ring);
+    free(s->rec_meters);
     daw_score_free(s->score);
     free(s->held);
+    free(s->held_ahead);
     free(s);
   }
 }
@@ -27,10 +30,15 @@ DAW_ENGINE *daw_engine_new(uint32_t rate) {
   if (!daw_ring_init(&e->cmds, sizeof(CMD), CMD_RING) ||
       !daw_ring_init(&e->garbage, sizeof(SONG *), GARBAGE_RING) ||
       !daw_ring_init(&e->seen, sizeof(DAW_MIDI_EVENT), SEEN_RING) ||
-      !daw_ring_init(&e->played, sizeof(DAW_PREVIEW *), PREVIEW_RING)) {
+      !daw_ring_init(&e->played, sizeof(DAW_PREVIEW *), PREVIEW_RING) ||
+      !daw_ring_init(&e->a.in, sizeof(CMD), CMD_RING) ||
+      !daw_ring_init(&e->recs, sizeof(REC), REC_RING)) {
     daw_ring_fini(&e->cmds);
     daw_ring_fini(&e->garbage);
     daw_ring_fini(&e->seen);
+    daw_ring_fini(&e->played);
+    daw_ring_fini(&e->a.in);
+    daw_ring_fini(&e->recs);
     free(e);
     return NULL;
   }
@@ -89,6 +97,28 @@ static int song_plans(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
   if (!s->plan || (s->ahead && !s->slots)) {
     return 0;
   }
+  if (s->ahead) {
+    /* the slots' frames between the sides: the window's longest and
+     * two blocks more (AHEAD_MAX_MS), a power of two a slot; a row of
+     * the ahead plan's meters per record */
+    uint32_t rf = 1;
+    while (rf < (uint64_t)e->rate * AHEAD_MAX_MS / 1000 + 4 * DAW_MAX_BLOCK) {
+      rf <<= 1;
+    }
+    size_t nm;
+    daw_plan_meters(s->ahead, &nm);
+    s->ring_frames = rf;
+    s->ring = calloc((daw_plan_slots(s->ahead) ? daw_plan_slots(s->ahead) : 1) *
+                         (size_t)rf * 2,
+                     sizeof(float));
+    s->meter_n = nm * DAW_METER_VALUES;
+    s->rec_meters =
+        calloc((size_t)REC_RING * (s->meter_n ? s->meter_n : 1), sizeof(float));
+    if (!s->ring || !s->rec_meters) {
+      snprintf(err, errlen, "out of memory");
+      return 0;
+    }
+  }
   DAW_PLAN *const both[2] = {s->plan, s->ahead};
   for (int k = 0; k < 2 && both[k]; k++) {
     daw_plan_sleep(both[k], DAW_PLAN_SLEEP_DB);
@@ -112,8 +142,31 @@ void daw_engine_free(DAW_ENGINE *e) {
     }
     daw_ring_pop(&e->cmds);
   }
+  /* the songs on the way between the two sides: forwarded, switched to
+   * by the ahead side (its own and those in its records), the live
+   * side's -- each once */
+  while ((c = daw_ring_peek(&e->a.in))) {
+    if (c->kind == CMD_SONG) {
+      song_free(c->song);
+    }
+    daw_ring_pop(&e->a.in);
+  }
+  SONG *last = e->song;
+  const REC *r;
+  while ((r = daw_ring_peek(&e->recs))) {
+    if (r->song && r->song != last && r->song != e->a.song) {
+      last = r->song;
+      song_free(last);
+    }
+    daw_ring_pop(&e->recs);
+  }
+  if (e->a.song != e->song) {
+    song_free(e->a.song);
+  }
   song_free(e->song);
   preview_free(e->preview);
+  daw_ring_fini(&e->a.in);
+  daw_ring_fini(&e->recs);
   daw_ring_fini(&e->cmds);
   daw_ring_fini(&e->garbage);
   daw_ring_fini(&e->seen);
@@ -166,7 +219,8 @@ int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
   s->score = daw_score_build(p, err, errlen);
   const int planned = s->score && song_plans(e, s, p, err, errlen);
   s->held = calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->held));
-  if (!planned || !s->held) {
+  s->held_ahead = calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->held_ahead));
+  if (!planned || !s->held || !s->held_ahead) {
     if (planned) {
       snprintf(err, errlen, "out of memory");
     }

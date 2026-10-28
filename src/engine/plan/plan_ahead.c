@@ -33,6 +33,22 @@ static void keyed(const DAW_PROJECT *p, const DAW_CHAIN *c, int owner,
   }
 }
 
+/* device id is in c (or in a rack inside it), or is a rack there */
+static int chain_has(const DAW_CHAIN *c, uint32_t id) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    const DAW_DEVICE *d = c->devices[i];
+    if (d->id == id) {
+      return 1;
+    }
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      if (chain_has(daw_rack_inner(d, k), id)) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
 void daw_plan_ahead_tracks(const DAW_PROJECT *p, uint32_t keep,
                            uint8_t *ahead) {
   for (size_t i = 0; i < p->n_tracks; i++) {
@@ -46,6 +62,16 @@ void daw_plan_ahead_tracks(const DAW_PROJECT *p, uint32_t keep,
     keyed(p, &p->tracks[i]->chain, (int)i, ahead);
   }
   keyed(p, &p->master, -1, ahead);
+  /* a learned controller's device: turned on hardware, heard at once
+   * (and its controller kept from the MIDI track's instruments where
+   * the live side sees it) */
+  for (size_t l = 0; l < p->n_learn; l++) {
+    for (size_t i = 0; i < p->n_tracks; i++) {
+      if (chain_has(&p->tracks[i]->chain, p->learn[l].device)) {
+        ahead[i] = 0;
+      }
+    }
+  }
   /* a group with a live track inside is live (a parent comes before its
    * children: from the last up, a grandparent hears of it too) */
   for (size_t i = p->n_tracks; i-- > 0;) {

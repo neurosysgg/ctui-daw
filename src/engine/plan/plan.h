@@ -57,8 +57,9 @@ void daw_plan_free(DAW_PLAN *pl);
  * one, everything else in the other. Which can: ahead[i] 1 (p->n_tracks
  * of them) for a track with no input (not armed, no audio input routed),
  * not keep (a track's id: the MIDI keyboard's, 0 none), not a return,
- * keying no device outside it and keyed by none, and a group only with
- * every track inside it so. */
+ * keying no device outside it and keyed by none, no device of it moved
+ * by a learned controller, and a group only with every track inside it
+ * so. */
 void daw_plan_ahead_tracks(const DAW_PROJECT *p, uint32_t keep, uint8_t *ahead);
 /* the ahead plan: those tracks (its top ones, whose parent isn't ahead,
  * and theirs inside), each one's chain output (before its fader) in a

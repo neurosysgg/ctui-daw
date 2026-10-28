@@ -1,17 +1,20 @@
 #include "engine_internal.h"
 
-/* --- the realtime side ------------------------------------------------ */
+/* --- the realtime side: the live one --------------------------------------
+ * It replays the ahead side's records (engine_ahead.c: the transport's
+ * master): each record's frames through the live plan, the ahead plan's
+ * outputs taken from the song's ring, the transport and its changes as
+ * the record says (ctui-wm's notes/daw-threads.md a2), cut further at
+ * live MIDI; the live tracks' notes from its own cursor on the score,
+ * the capture, the click, the preview, the meters, what's published. */
 
-/* at offset frames into the next process */
+/* at offset frames into the live plan's next process */
 static void note_at(SONG *s, uint32_t track, uint32_t offset,
                     const DAW_NOTE_EVENT *ev) {
   uint64_t *h = &s->held[track][ev->pitch >> 6];
   const uint64_t bit = 1ull << (ev->pitch & 63);
   *h = ev->on ? *h | bit : *h & ~bit;
   daw_plan_note_at(s->plan, track, offset, ev);
-  if (s->ahead) { /* the track's in one of the two; the other ignores it */
-    daw_plan_note_at(s->ahead, track, offset, ev);
-  }
 }
 
 static void note(SONG *s, uint32_t track, const DAW_NOTE_EVENT *ev) {
@@ -31,29 +34,11 @@ static void all_off(SONG *s) {
   }
 }
 
-/* the next click at or after pos */
-static void aim_click(DAW_ENGINE *e) {
-  const DAW_TEMPO_MAP *m = &e->song->score->tempo;
-  int bar;
-  int64_t beat = daw_tempo_map_beat(m, daw_tempo_map_tick(m, e->pos), &bar);
-  e->next_click = daw_tempo_map_frame(m, beat);
-}
-
-/* the playhead moved: the score's next note, the loop's frames, the
- * next click */
+/* the playhead moved: the score's next note */
 static void seek(DAW_ENGINE *e) {
-  if (!e->song) {
-    return;
+  if (e->song) {
+    e->next = daw_score_find(e->song->score, e->pos);
   }
-  const DAW_SCORE *sc = e->song->score;
-  e->next = daw_score_find(sc, e->pos);
-  e->loop_frame[0] = daw_tempo_map_frame(&sc->tempo, e->loop_tick[0]);
-  e->loop_frame[1] = daw_tempo_map_frame(&sc->tempo, e->loop_tick[1]);
-  /* a loop shorter than a frame would never move */
-  if (e->loop_frame[1] <= e->loop_frame[0]) {
-    e->looping = 0;
-  }
-  aim_click(e);
 }
 
 static int bit(const uint64_t *set, uint8_t pitch) {
@@ -158,27 +143,11 @@ static void cap_stop(DAW_ENGINE *e) {
   }
 }
 
-/* the count-in: bars of the metronome at the playhead's tempo before
- * the transport rolls */
-static void count_in(DAW_ENGINE *e, uint32_t bars) {
-  e->count_len = 0;
-  if (!bars || !e->song) {
-    return;
-  }
-  DAW_TRANSPORT tr;
-  daw_transport_at(&tr, &e->song->score->tempo, e->rate, e->pos, 0);
-  e->count_beat = (int64_t)llround(e->rate * 60.0 / tr.bpm * 4.0 /
-                                   (tr.beat_unit ? tr.beat_unit : 4));
-  e->count_bar = tr.beats_per_bar ? tr.beats_per_bar : 4;
-  e->count_len = (int64_t)bars * e->count_bar * e->count_beat;
-  e->count_at = 0;
-}
-
-static int same_tempo(const DAW_TEMPO_MAP *a, const DAW_TEMPO_MAP *b) {
+int daw_engine_same_tempo(const DAW_TEMPO_MAP *a, const DAW_TEMPO_MAP *b) {
   return a->n == b->n && memcmp(a->segs, b->segs, a->n * sizeof(*a->segs)) == 0;
 }
 
-static int track_index(const SONG *s, uint32_t id, size_t *t) {
+int daw_engine_track_index(const SONG *s, uint32_t id, size_t *t) {
   for (size_t i = 0; i < s->score->n_tracks; i++) {
     if (s->score->track_ids[i] == id) {
       *t = i;
@@ -188,44 +157,44 @@ static int track_index(const SONG *s, uint32_t id, size_t *t) {
   return 0;
 }
 
-/* the new song from the cycle's start: held notes follow their tracks
- * (by id: a kept instrument still sounds them), the playhead stays on
- * its beat if the tempo changed */
-static void switch_song(DAW_ENGINE *e, SONG *s) {
-  SONG *old = e->song;
+/* the record's song from here (R_SONG): its plan started, held notes
+ * following their tracks (by id: a kept instrument still sounds them),
+ * a take's notes cut in the old tempo where it moved (R_TEMPO: the
+ * playhead onto its beat) and struck again there; the song it replaces
+ * back to the UI (room kept when it was forwarded) */
+static void switch_song(DAW_ENGINE *e, const REC *r) {
+  SONG *old = e->song, *s = r->song;
   daw_plan_start(s->plan);
-  if (s->ahead) {
-    daw_plan_start(s->ahead);
-  }
   e->latency = daw_plan_latency(s->plan);
   if (old) {
     for (size_t t = 0; t < old->score->n_tracks; t++) {
       size_t nt;
       if ((old->held[t][0] | old->held[t][1]) &&
-          track_index(s, old->score->track_ids[t], &nt)) {
+          daw_engine_track_index(s, old->score->track_ids[t], &nt)) {
         s->held[nt][0] |= old->held[t][0];
         s->held[nt][1] |= old->held[t][1];
       }
     }
-    if (!same_tempo(&old->score->tempo, &s->score->tempo)) {
-      if (e->cap && e->cap_state == CAP_RUN) {
-        rec_cut(e); /* in the old tempo */
-      }
-      int64_t tick = daw_tempo_map_tick(&old->score->tempo, e->pos);
-      e->pos = daw_tempo_map_frame(&s->score->tempo, tick);
-    }
+  }
+  const int moved = old && (r->flags & R_TEMPO);
+  if (moved && e->cap && e->cap_state == CAP_RUN) {
+    rec_cut(e); /* in the old tempo */
   }
   e->song = s;
+  e->pos = r->pos;
   seek(e);
-  if (e->cap && e->cap_state == CAP_RUN && old &&
-      !same_tempo(&old->score->tempo, &s->score->tempo)) {
-    cap_mark(e); /* the playhead moved onto its beat */
+  if (moved && e->cap && e->cap_state == CAP_RUN) {
+    cap_mark(e);
     rec_resume(e);
   }
+  if (old) {
+    daw_ring_push(&e->garbage, &old);
+  }
+  e->songs_flying--;
 }
 
 /* a command for a song's plan */
-static void to_plan(DAW_PLAN *pl, const CMD *c) {
+void daw_engine_to_plan(DAW_PLAN *pl, const CMD *c) {
   switch (c->kind) {
   case CMD_PARAM:
     daw_plan_param(pl, c->track_id, c->index, c->value);
@@ -252,54 +221,35 @@ static void to_plan(DAW_PLAN *pl, const CMD *c) {
   }
 }
 
+/* c on to the ahead side; 0 its ring's full */
+static int forward(DAW_ENGINE *e, const CMD *c) {
+  return daw_ring_push(&e->a.in, c);
+}
+
 static void commands(DAW_ENGINE *e) {
   const CMD *c;
-  while ((c = daw_ring_peek(&e->cmds))) {
+  /* what follows a song is for it: taken once it's switched to */
+  while (!e->awaited && (c = daw_ring_peek(&e->cmds))) {
     switch (c->kind) {
-    case CMD_SONG: {
-      /* the old one goes back to be freed once switch_song is done
-       * with it (the UI may free it at once): wait for room first */
-      SONG *old = e->song;
-      if (old && daw_ring_space(&e->garbage) == 0) {
+    case CMD_SONG:
+      /* the song it replaces goes back to be freed once the live side
+       * gets to it (the UI may free it at once): room kept for each in
+       * flight */
+      if (daw_ring_space(&e->garbage) <= e->songs_flying || !forward(e, c)) {
         return;
       }
-      switch_song(e, c->song);
-      if (old) {
-        daw_ring_push(&e->garbage, &old);
-      }
+      e->songs_flying++;
+      e->awaited = c->song;
       break;
-    }
     case CMD_PLAY:
-      if (!e->playing) {
-        count_in(e, (uint32_t)c->a);
-        e->heard_from = e->pos;
-      }
-      e->playing = 1;
-      seek(e);
-      break;
     case CMD_STOP:
-      e->playing = 0;
-      e->count_len = 0;
-      all_off(e->song);
-      if (e->cap && e->cap_state == CAP_RUN) {
-        cap_stop(e);
-      } else if (e->cap) {
-        cap_end(e); /* stopped in its count-in: never ran */
-      }
-      break;
     case CMD_LOCATE:
-      all_off(e->song);
-      if (e->cap && e->cap_state == CAP_RUN) {
-        rec_cut(e);
-      }
-      if (e->song) {
-        e->pos = daw_tempo_map_frame(&e->song->score->tempo, c->a);
-      }
-      e->heard_from = e->pos;
-      seek(e);
-      if (e->cap && e->cap_state == CAP_RUN) {
-        cap_mark(e);
-        rec_resume(e);
+    case CMD_LOOP:
+    case CMD_METRONOME:
+      /* the transport: the ahead side's, its changes coming back in the
+       * records */
+      if (!forward(e, c)) {
+        return;
       }
       break;
     case CMD_RECORD:
@@ -315,16 +265,6 @@ static void commands(DAW_ENGINE *e) {
         e->cap_state = CAP_WAIT;
       }
       break;
-    case CMD_LOOP:
-      e->looping = c->on;
-      e->loop_tick[0] = c->a;
-      e->loop_tick[1] = c->b;
-      seek(e);
-      break;
-    case CMD_METRONOME:
-      e->metronome = c->on;
-      seek(e);
-      break;
     case CMD_THREADS:
       e->rt_pool = c->pool;
       daw_pool_use(e->rt_pool, c->index);
@@ -337,18 +277,21 @@ static void commands(DAW_ENGINE *e) {
     case CMD_TRACK:
     case CMD_CHAIN:
     case CMD_CHAIN_SEND:
+      /* to both sides' plans: a device is in one, a fader's gains (a
+       * send after it, the sum before it) may be in both */
+      if (!forward(e, c)) {
+        return;
+      }
       if (e->song) {
-        /* to both plans: a device is in one, a fader's gains (a send
-         * after it, the sum before it) may be in both */
-        to_plan(e->song->plan, c);
-        if (e->song->ahead) {
-          to_plan(e->song->ahead, c);
-        }
+        daw_engine_to_plan(e->song->plan, c);
       }
       break;
     case CMD_NOTE: {
       size_t t;
-      if (e->song && track_index(e->song, c->track_id, &t)) {
+      if (!forward(e, c)) {
+        return;
+      }
+      if (e->song && daw_engine_track_index(e->song, c->track_id, &t)) {
         note(e->song, (uint32_t)t, &c->ev);
         if (c->ev.on <= 1) {
           rec_note(e, c->track_id, c->ev.on, c->ev.pitch, c->ev.velocity);
@@ -416,46 +359,22 @@ static void preview_mix(DAW_ENGINE *e, float *out, uint32_t frames) {
   }
 }
 
-/* the frames until the next thing that has to land on its own frame */
-static int64_t segment(const DAW_ENGINE *e, int64_t left) {
-  const SONG *s = e->song;
-  int64_t seg = left < DAW_MAX_BLOCK ? left : DAW_MAX_BLOCK;
-  if (e->count_len) {
-    const int64_t d = e->count_beat - e->count_at % e->count_beat;
-    return d < seg ? d : seg; /* the count-in's clicks */
-  }
-  if (!e->playing || !s) {
-    return seg;
-  }
-  if (e->looping && e->pos < e->loop_frame[1]) {
-    int64_t d = e->loop_frame[1] - e->pos;
-    seg = d < seg ? d : seg;
-  }
-  if (e->metronome && e->next_click + e->latency > e->pos) {
-    int64_t d = e->next_click + e->latency - e->pos;
-    seg = d < seg ? d : seg;
-  }
-  return seg;
-}
-
 static void meters(DAW_ENGINE *e, uint32_t frames) {
-  size_t n = 0, na = 0;
+  size_t n = 0;
   const float *m = e->song ? daw_plan_meters(e->song->plan, &n) : NULL;
-  /* an ahead group's tracks are metered in the ahead plan: each track's
-   * meter is in one of the two, the other's zero */
-  const float *ma =
-      e->song && e->song->ahead ? daw_plan_meters(e->song->ahead, &na) : NULL;
+  /* an ahead group's tracks are metered in the ahead plan, their values
+   * in the records replayed (ahead_meters): each track's meter is in one
+   * of the two, the other's zero */
+  const float (*ma)[DAW_METER_VALUES] = e->ahead_meters;
   const float fall = expf(-(float)frames * 2.302585f / (PEAK_FALL_S * e->rate));
   const float a = 1.0f - expf(-(float)frames / (RMS_S * e->rate));
   for (size_t i = 0; i < DAW_ENGINE_METERS; i++) {
     for (int c = 0; c < 2; c++) {
       float peak = i < n ? m[i * DAW_METER_VALUES + DAW_METER_PEAK_L + c] : 0;
       float sq = i < n ? m[i * DAW_METER_VALUES + DAW_METER_SQ_L + c] : 0;
-      if (i < na) {
-        const float pa = ma[i * DAW_METER_VALUES + DAW_METER_PEAK_L + c];
-        peak = pa > peak ? pa : peak;
-        sq += ma[i * DAW_METER_VALUES + DAW_METER_SQ_L + c];
-      }
+      const float pa = ma[i][DAW_METER_PEAK_L + c];
+      peak = pa > peak ? pa : peak;
+      sq += ma[i][DAW_METER_SQ_L + c];
       float held = e->peak[i][c] * fall;
       e->peak[i][c] = peak > held ? peak : held;
       e->ms[i][c] += (sq / (float)frames - e->ms[i][c]) * a;
@@ -481,16 +400,14 @@ static void meters(DAW_ENGINE *e, uint32_t frames) {
   }
   if (e->song) {
     daw_plan_meters_reset(e->song->plan);
-    if (e->song->ahead) {
-      daw_plan_meters_reset(e->song->ahead);
-    }
   }
+  memset(e->ahead_meters, 0, sizeof e->ahead_meters);
 }
 
 static void publish(DAW_ENGINE *e) {
   /* rolling, the playhead is what's heard */
   int64_t heard = e->pos;
-  if (e->playing && !e->count_len) {
+  if (e->flags & R_ROLLING) {
     heard = e->pos - e->latency;
     heard = heard < e->heard_from ? e->heard_from : heard;
   }
@@ -499,15 +416,11 @@ static void publish(DAW_ENGINE *e) {
       .latency = e->latency,
       .song_end = e->song ? e->song->score->end : 0,
       .generation = e->song ? e->song->generation : 0,
-      .playing = (uint32_t)e->playing,
-      .looping = (uint32_t)e->looping,
-      .metronome = (uint32_t)e->metronome,
+      .playing = !!(e->flags & R_PLAYING),
+      .looping = !!(e->flags & R_LOOPING),
+      .metronome = !!(e->flags & R_METRONOME),
       .recording = e->cap && e->cap_state == CAP_RUN,
-      .counting =
-          e->count_len
-              ? (uint32_t)((e->count_len - e->count_at + e->count_beat - 1) /
-                           e->count_beat)
-              : 0,
+      .counting = e->counting,
       .rec_from = e->rec_from,
       .xruns = e->xruns,
       .load = e->load,
@@ -538,11 +451,8 @@ void daw_engine_midi(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev, uint32_t n) {
 /* a live controller to the MIDI track's instruments */
 static void controller(DAW_ENGINE *e, uint32_t ctl, float value) {
   size_t t;
-  if (e->song && track_index(e->song, e->midi_track, &t)) {
+  if (e->song && daw_engine_track_index(e->song, e->midi_track, &t)) {
     daw_plan_controller(e->song->plan, t, ctl, value);
-    if (e->song->ahead) {
-      daw_plan_controller(e->song->ahead, t, ctl, value);
-    }
   }
 }
 
@@ -551,7 +461,7 @@ static void live_off(DAW_ENGINE *e, uint8_t pitch) {
   size_t t;
   bit_set(e->live_on, pitch, 0);
   bit_set(e->sustained, pitch, 0);
-  if (e->song && track_index(e->song, e->live_track[pitch], &t)) {
+  if (e->song && daw_engine_track_index(e->song, e->live_track[pitch], &t)) {
     DAW_NOTE_EVENT off = {0, pitch, 0.0f};
     note(e->song, (uint32_t)t, &off);
     rec_note(e, e->live_track[pitch], 0, pitch, 0.0f);
@@ -573,10 +483,9 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
   /* a learned controller is its mapping's alone -- but a note's off goes
    * where its on went, when that was before the note was learned */
   if (e->song && !(ev->kind == DAW_MIDI_NOTE_OFF && bit(e->live_on, p))) {
-    /* learned in either plan (both told: a controller may map into both) */
-    const int a = daw_plan_learn(e->song->plan, ev);
-    const int b = e->song->ahead && daw_plan_learn(e->song->ahead, ev);
-    if (a || b) {
+    /* a learned controller's device is a live track's (plan.h's
+     * daw_plan_ahead_tracks) */
+    if (daw_plan_learn(e->song->plan, ev)) {
       return;
     }
   }
@@ -586,7 +495,7 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
     if (bit(e->live_on, p)) {
       live_off(e, p); /* again before its off (or sustained): restruck */
     }
-    if (e->song && track_index(e->song, e->midi_track, &t)) {
+    if (e->song && daw_engine_track_index(e->song, e->midi_track, &t)) {
       DAW_NOTE_EVENT on = {1, p, ev->value};
       note(e->song, (uint32_t)t, &on);
       rec_note(e, e->midi_track, 1, p, ev->value);
@@ -634,15 +543,94 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
   }
 }
 
+/* a record's changes, before its frames (and before the live MIDI at
+ * its first): the song switched to, the transport stopped, the
+ * playhead jumped or started -- the live tracks' notes off, the
+ * capture's marks; the playhead where the record has it */
+static void changes(DAW_ENGINE *e, const REC *r) {
+  if (r->song && r->song != e->song) {
+    switch_song(e, r);
+    if (r->song == e->awaited) {
+      e->awaited = NULL;
+      commands(e); /* those after it: for it */
+    }
+  }
+  if (r->flags & R_STOPPED) {
+    all_off(e->song);
+    if (e->cap && e->cap_state == CAP_RUN) {
+      cap_stop(e);
+    } else if (e->cap) {
+      cap_end(e); /* stopped in its count-in: never ran */
+    }
+  }
+  if (r->flags & R_JUMPED) {
+    all_off(e->song);
+    if (e->cap && e->cap_state == CAP_RUN) {
+      rec_cut(e);
+    }
+    e->pos = r->pos;
+    e->heard_from = e->pos;
+    seek(e);
+    if (e->cap && e->cap_state == CAP_RUN) {
+      cap_mark(e); /* the next pass, or where it landed */
+      rec_resume(e);
+    }
+  }
+  if (r->flags & R_STARTED) {
+    e->pos = r->pos;
+    e->heard_from = e->pos;
+    seek(e);
+  }
+  e->pos = r->pos;
+  e->flags = r->flags;
+  e->counting = r->counting;
+}
+
+/* ... and what starts at its first frame, after the live MIDI there: a
+ * click, the capture running once the transport rolls */
+static void starts(DAW_ENGINE *e, const REC *r) {
+  if (r->flags & R_CLICK) {
+    click_start(e, !!(r->flags & R_CLICK_BAR));
+  }
+  if (e->cap && e->cap_state == CAP_WAIT && (r->flags & R_ROLLING)) {
+    e->cap_state = CAP_RUN;
+    memset(e->rec_held, 0, sizeof e->rec_held);
+    cap_mark(e);
+  }
+}
+
+/* a record replayed: the ahead plan's meters in it taken, its frames in
+ * the ring given back */
+static void done_with(DAW_ENGINE *e, const REC *r) {
+  const SONG *s = r->song;
+  if (!s || !s->ahead) {
+    return;
+  }
+  const float *m = s->rec_meters + (r->seq % REC_RING) * s->meter_n;
+  const size_t n = s->meter_n / DAW_METER_VALUES;
+  for (size_t i = 0; i < n && i < DAW_ENGINE_METERS; i++) {
+    for (int c = 0; c < 2; c++) {
+      float *peak = &e->ahead_meters[i][DAW_METER_PEAK_L + c];
+      const float p = m[i * DAW_METER_VALUES + DAW_METER_PEAK_L + c];
+      *peak = p > *peak ? p : *peak;
+      e->ahead_meters[i][DAW_METER_SQ_L + c] +=
+          m[i * DAW_METER_VALUES + DAW_METER_SQ_L + c];
+    }
+  }
+  atomic_store_explicit(&((SONG *)s)->ring_r, r->ring_at + r->frames,
+                        memory_order_release);
+}
+
 void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
   if (frames == 0) {
     return;
   }
   commands(e);
   const uint64_t t_in = e->adapting ? daw_pool_now() : 0;
-  if (e->song) {
+  SONG *woken = e->song ? e->song : e->a.song;
+  if (woken) {
     /* the workers spinning by the time the ops start */
-    daw_plan_wake(e->song->plan);
+    daw_plan_wake(woken->plan);
   }
   for (uint32_t i = 0; i < e->n_live; i++) {
     if (e->live[i].offset >= frames) {
@@ -651,42 +639,49 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
   }
   uint32_t done = 0;
   while (done < frames) {
+    const REC *r = daw_ring_peek(&e->recs);
+    if (!r) {
+      /* the ahead side on this thread (W = 0): the next frames' records,
+       * cut where the cycle's frames end as ever */
+      uint32_t left = frames - done;
+      left = left < DAW_MAX_BLOCK ? left : DAW_MAX_BLOCK;
+      if (e->next_live < e->n_live && e->live[e->next_live].offset > done &&
+          e->live[e->next_live].offset - done < left) {
+        /* blocks cut at the next live MIDI event, as one plan's were */
+        left = e->live[e->next_live].offset - done;
+      }
+      daw_engine_ahead_run(e, e->taken + left);
+      r = daw_ring_peek(&e->recs);
+      if (!r) {
+        memset(out + (size_t)done * 2, 0,
+               (size_t)(frames - done) * 2 * sizeof(float));
+        break; /* nothing to replay: the rings full (not at W = 0) */
+      }
+    }
+    if (e->rec_off == 0) {
+      changes(e, r);
+    }
+    if (r->frames == 0) {
+      daw_ring_pop(&e->recs);
+      continue;
+    }
     SONG *s = e->song;
     while (e->next_live < e->n_live && e->live[e->next_live].offset <= done) {
       live_event(e, &e->live[e->next_live++]);
     }
-    const int rolling = e->playing && !e->count_len;
-    if (e->count_len && e->count_at % e->count_beat == 0) {
-      click_start(e, (e->count_at / e->count_beat) % e->count_bar == 0);
+    const int rolling = !!(r->flags & R_ROLLING);
+    if (e->rec_off == 0) {
+      starts(e, r);
     }
-    if (e->cap && e->cap_state == CAP_WAIT && rolling) {
-      e->cap_state = CAP_RUN;
-      memset(e->rec_held, 0, sizeof e->rec_held);
-      cap_mark(e);
-    }
-    if (rolling && s) {
-      const DAW_SCORE *sc = s->score;
-      /* a beat's click sounds with the music: the latency after it
-       * (d9b) */
-      if (e->metronome && e->pos >= e->next_click + e->latency) {
-        int bar;
-        const DAW_TEMPO_MAP *m = &sc->tempo;
-        daw_tempo_map_beat(m, daw_tempo_map_tick(m, e->next_click), &bar);
-        click_start(e, bar);
-        const int64_t heard = e->pos - e->latency;
-        int64_t after = daw_tempo_map_tick(
-            m, (heard > e->next_click ? heard : e->next_click) + 1);
-        e->next_click =
-            daw_tempo_map_frame(m, daw_tempo_map_beat(m, after, &bar));
-      }
-    }
-    int64_t span = segment(e, frames - done);
+    int64_t span = r->frames - e->rec_off;
+    span = span < frames - done ? span : frames - done;
     if (e->next_live < e->n_live &&
         e->live[e->next_live].offset - done < span) {
       span = e->live[e->next_live].offset - done;
     }
     if (rolling && s) {
-      /* the notes inside it at their frames (p5) */
+      /* the live tracks' notes inside it at their frames (p5): the ahead
+       * side cut it to the score's capacity, nothing's cut here */
       const DAW_SCORE *sc = s->score;
       const size_t to =
           daw_score_take(sc, e->next, e->pos, &span, DAW_PLAN_NOTES_AT);
@@ -707,15 +702,15 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       DAW_TRANSPORT tr;
       daw_transport_at(&tr, &s->score->tempo, e->rate, e->pos,
                        (uint32_t)rolling);
-      tr.looping = (uint32_t)e->looping;
-      tr.loop_start = e->loop_frame[0];
-      tr.loop_end = e->loop_frame[1];
+      tr.looping = !!(r->flags & R_LOOPING);
+      tr.loop_start = r->loop[0];
+      tr.loop_end = r->loop[1];
       tr.recording = e->cap && e->cap_state == CAP_RUN;
       if (s->ahead) {
-        /* the tracks ahead first, the rest taking their outputs */
-        daw_plan_process(s->ahead, o, seg, &tr);
+        /* the ahead tracks' outputs, where the record put them */
+        const size_t at = r->ring_at % s->ring_frames + e->rec_off;
         for (size_t k = 0; k < daw_plan_slots(s->ahead); k++) {
-          s->slots[k] = daw_plan_slot(s->ahead, k);
+          s->slots[k] = s->ring + (k * s->ring_frames + at) * 2;
         }
         daw_plan_takes(s->plan, s->slots);
       }
@@ -744,48 +739,38 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       }
     }
     done += seg;
-    if (e->count_len) {
-      e->count_at += seg;
-      if (e->count_at >= e->count_len) {
-        e->count_len = 0; /* rolling from the next segment */
-      }
-    }
+    e->taken += seg;
+    e->rec_off += seg;
     if (rolling && s) {
       e->pos += seg;
-      if (e->looping && e->pos == e->loop_frame[1]) {
-        all_off(s);
-        if (e->cap && e->cap_state == CAP_RUN) {
-          rec_cut(e);
-        }
-        e->pos = e->loop_frame[0];
-        e->heard_from = e->pos;
-        seek(e);
-        if (e->cap && e->cap_state == CAP_RUN) {
-          cap_mark(e); /* the next pass */
-          rec_resume(e);
-        }
-      }
+    }
+    if (e->rec_off == r->frames) {
+      done_with(e, r);
+      daw_ring_pop(&e->recs);
+      e->rec_off = 0;
     }
   }
-  if (e->song) {
-    daw_plan_rest(e->song->plan); /* nothing more for them this cycle */
+  SONG *rest = e->song ? e->song : e->a.song;
+  if (rest) {
+    daw_plan_rest(rest->plan); /* nothing more for them this cycle */
   }
   if (e->adapting && e->song) {
-    /* the cycle on one thread: its time, the pool's part as its work */
+    /* the cycle on one thread: its time, the pool's part as its work --
+     * the ahead side's too while it runs here (W = 0) */
     uint64_t wall, work;
     daw_plan_cost(e->song->plan, &wall, &work);
-    if (e->song->ahead) {
+    if (e->a.song && e->a.song->ahead) {
       uint64_t wa, wo;
-      daw_plan_cost(e->song->ahead, &wa, &wo);
+      daw_plan_cost(e->a.song->ahead, &wa, &wo);
       wall += wa;
       work += wo;
     }
     const double est = (double)(daw_pool_now() - t_in - wall + work);
     const double period = (double)frames * 1e9 / e->rate;
     const unsigned using = daw_pool_using(e->rt_pool);
-    const unsigned next =
-        daw_adapt_cycle(&e->adapt, est / period, frames, e->playing, using,
-                        daw_pool_threads(e->rt_pool));
+    const unsigned next = daw_adapt_cycle(&e->adapt, est / period, frames,
+                                          !!(e->flags & R_PLAYING), using,
+                                          daw_pool_threads(e->rt_pool));
     if (next != using) {
       daw_pool_use(e->rt_pool, next);
     }

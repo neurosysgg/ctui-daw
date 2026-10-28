@@ -29,6 +29,7 @@
 #include "engine/effects/pitchshift.h"
 #include "engine/effects/receive.h"
 #include "engine/effects/reverser.h"
+#include "engine/effects/serumfx.h"
 #include "engine/effects/shifter.h"
 #include "engine/effects/transient.h"
 #include "engine/effects/updown.h"
@@ -1676,6 +1677,120 @@ static void test_maximizer(void) {
                   (unsigned long long)h[0]);
 }
 
+/* --- daw.serumfx (Serum 1 FX, measured) --------------------------------- */
+
+#define SERUMFX_RENDER_HASH 0x28e7364a26456bfdull
+
+static float peak(const float *x, uint32_t from, uint32_t to) {
+  float p = 0.0f;
+  for (uint32_t i = 2 * from; i < 2 * to; i++) {
+    p = fabsf(x[i]) > p ? fabsf(x[i]) : p;
+  }
+  return p;
+}
+
+/* the Downsample's hold (the first one a frame short, Serum's start),
+ * Serum's mix law, the Flg + comb's two taps, the bank's band-passes
+ * summed, the EQ's shelf and its +-4 hold, the output; the same bits in
+ * any blocks */
+static void test_serumfx(void) {
+  const DAW_DEVICE_TYPE *t = &daw_serumfx_type;
+  float ramp[32];
+  for (uint32_t i = 0; i < 32; i++) {
+    ramp[i] = g_x[2 * i] = g_x[2 * i + 1] = (float)i * 1e-4f;
+  }
+  const float hold[] = {SFX_DIST_ON, 1, SFX_HOLD, 4, SFX_DIST_MIX, 100, -1};
+  void *st = inst(t, hold);
+  run(t, st, g_x, 32, NULL, 0, 7);
+  drop(t, st);
+  DAW_TEST_ASSERT(g_x[2 * 2] == 0.0f && g_x[2 * 3] == ramp[3] &&
+                      g_x[2 * 6] == ramp[3] && g_x[2 * 7] == ramp[7],
+                  "the hold: frame 0 to 2, then 3 to 6, then 7 on");
+  for (uint32_t i = 0; i < 64; i++) {
+    g_x[2 * i] = g_x[2 * i + 1] = 0.1f;
+  }
+  const float half[] = {SFX_DIST_ON, 1, SFX_DIST_MIX, 50, -1};
+  st = inst(t, half);
+  run(t, st, g_x, 64, NULL, 0, 64);
+  drop(t, st);
+  DAW_TEST_ASSERT(fabsf(g_x[2 * 63] - 0.125f) < 1e-6f,
+                  "a mix of 50 %%: wet 1/2, dry 3/4 (%.6f)", g_x[2 * 63]);
+  impulse(g_x, 400);
+  const float comb[] = {SFX_FIL_ON,    1,   SFX_FIL_MIX, 100,
+                        SFX_COMB_FREQ, 480, -1};
+  st = inst(t, comb);
+  run(t, st, g_x, 400, NULL, 0, 128);
+  drop(t, st);
+  DAW_TEST_ASSERT(fabsf(g_x[2 * 1] - 0.5f) < 1e-6f &&
+                      fabsf(g_x[2 * 101] - 0.5f) < 1e-6f &&
+                      fabsf(g_x[0]) < 1e-6f && fabsf(g_x[2 * 50]) < 1e-6f,
+                  "Flg +: half a frame late, half a period (100 frames) after");
+  const float bank[] = {SFX_FIL_ON,
+                        1,
+                        SFX_FIL_TYPE,
+                        SFX_BANK,
+                        SFX_FIL_MIX,
+                        100,
+                        SFX_FORMANT,
+                        1000,
+                        SFX_FORMANT + 2,
+                        1000,
+                        SFX_FORMANT + 4,
+                        1000,
+                        SFX_FORMANT + 6,
+                        1000,
+                        SFX_FORMANT + 8,
+                        1000,
+                        -1};
+  st = inst(t, bank);
+  sine(g_x, LEN, 1000, 0.1f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  const double five = db(level(g_x, LEN / 2, LEN) / 0.1);
+  DAW_TEST_ASSERT(fabs(five - db(5)) < 0.05,
+                  "five band-passes at the sine's frequency: 5x (%.2f dB)",
+                  five);
+  const float shelf[] = {SFX_EQ_ON, 1, SFX_LO_FREQ, 200, SFX_LO_GAIN, 12, -1};
+  st = inst(t, shelf);
+  sine(g_x, LEN, 30, 0.1f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  const double lo = db(level(g_x, LEN / 2, LEN) / 0.1);
+  st = inst(t, shelf);
+  sine(g_x, LEN, 30, 2.0f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  const float top = peak(g_x, LEN / 2, LEN);
+  DAW_TEST_ASSERT(lo > 11.0 && lo < 12.0 && top == 4.0f,
+                  "the EQ's low shelf +12 dB below it (%.2f dB), its output "
+                  "held to 4 (%.3f)",
+                  lo, top);
+  const float out[] = {SFX_OUTPUT, -6, -1};
+  st = inst(t, out);
+  sine(g_x, LEN, 440, 0.1f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  drop(t, st);
+  DAW_TEST_ASSERT(fabs(db(level(g_x, LEN / 2, LEN) / 0.1) + 6) < 0.01,
+                  "the output -6 dB");
+  const float all[] = {SFX_DIST_ON, 1, SFX_HOLD,    44,   SFX_DIST_MIX, 14,
+                       SFX_EQ_ON,   1, SFX_LO_GAIN, 5.7f, SFX_FIL_ON,   1,
+                       SFX_FIL_MIX, 5, -1};
+  const CHANGE ch[] = {{6000, SFX_FIL_MIX, 40}, {12000, SFX_COMB_FREQ, 900}};
+  uint64_t h[3];
+  const uint32_t blocks[3] = {1024, 333, 7};
+  for (int k = 0; k < 3; k++) {
+    st = inst(t, all);
+    noise(g_x, LEN, 11);
+    run(t, st, g_x, LEN, ch, 2, blocks[k]);
+    drop(t, st);
+    h[k] = fnv(g_x, LEN * 2);
+  }
+  DAW_TEST_ASSERT(h[0] == h[1] && h[1] == h[2],
+                  "moving: blocks of 1024, 333 and 7 the same bits");
+  DAW_TEST_ASSERT(h[0] == SERUMFX_RENDER_HASH, "the render's hash: %016llx",
+                  (unsigned long long)h[0]);
+}
+
 /* --- daw.phaser (v4d3) ------------------------------------------------- */
 
 #define PHASER_KHS_HASH 0x0535149b5bf4e305ull
@@ -2927,6 +3042,7 @@ int main(void) {
   test_mbdynamics();
   test_vintagecomp();
   test_maximizer();
+  test_serumfx();
   test_phaser();
   test_phaser_khs();
   test_ensemble();

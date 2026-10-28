@@ -11,10 +11,11 @@ scratch. Session 94: FL's Patcher a rack of ours (flp_patcher.c), Ozone
 parts from their MIDI, their automation and their inserts' effects
 back), `tools/frozen_census.py` (the placeholders on their way). Left
 (ctui-wm's PLAN.md "Next", notes/render-tests.md "Frozen tracks
-rebuilt"): Native Instruments under wine -- Kontakt 8, Phasis, Flair;
-Native Access's login the user's --; SerumFX (Serum 1 FX, a VST2:
-Serum 2 FX refuses its state; a VST3 build or VST2 hosting in the
-bridge); then LuxeVerb, LFOTool's other modes, Effector, Ozone's
+rebuilt"): SerumFX ours since (daw.serumfx, flp_serumfx.c: 34 of the
+corpus' 36 states; open: the filter's saturated wet path, other filter
+types / modules, Formant-I beyond the corpus' setting); Native
+Instruments under wine -- Kontakt 8, Phasis, Flair; deferred by the
+user, Native Access's login theirs --; then LuxeVerb, LFOTool's other modes, Effector, Ozone's
 Clarity / Rebalance / Stabilizer. Open in flp_patcher.c: a plugin
 feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's

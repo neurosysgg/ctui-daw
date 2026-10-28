@@ -30,6 +30,7 @@
 #include "engine/effects/pitchshift.h"
 #include "engine/effects/receive.h"
 #include "engine/effects/reverser.h"
+#include "engine/effects/serumfx.h"
 #include "engine/effects/shifter.h"
 #include "engine/effects/transient.h"
 #include "engine/effects/updown.h"
@@ -758,6 +759,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_mbdynamics_type,
     &daw_vintagecomp_type,
     &daw_maximizer_type,
+    &daw_serumfx_type,
     &daw_arp_type,
     &daw_chord_type,
     &daw_note_length_type,

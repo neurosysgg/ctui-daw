@@ -311,7 +311,15 @@ or offline, and a command line:
   Compressors), its Maximizer ours (a model of IRC IV), the rest
   (Clarity, Stabilizer, ...) an "izotope" placeholder each, passing
   audio; Ozone 11's Equalizer on its own (its state the same, one module)
-  the same way. FL's Patcher (`flp_patcher.c`): its graph read -- a
+  the same way. Xfer's SerumFX (Serum 1's effects, a VST2;
+  `flp_serumfx.c`) as our **Serum FX** (`daw.serumfx`, measured through
+  the plugin): its chunk's preset layout read (zlib; the parameters as
+  floats, the rack's order, the compressor's off byte), the Distortion's
+  Downsample (a plain hold, aliasing), the EQ's two shelves (RBJ's at
+  Serum's Q law), the filter's Flg + (a feed-forward comb read through
+  Catmull-Rom) or its Formant-I at the corpus' setting (five band-passes),
+  Serum's mix law and its +-4 hold after each module, the master volume;
+  anything else on keeps it a placeholder, reported. FL's Patcher (`flp_patcher.c`): its graph read -- a
   node per plugin, its state as a slot's, cables with their gains --,
   the cables at 0 and the plugins off the way from its input to its
   output left out, what's left an Audio Effect Rack with a chain per
@@ -482,7 +490,10 @@ or offline, and a command line:
   from the input's and the output's levels), Maximizer (`maximizer.c`,
   Ozone 11's in IRC IV as a model fitted to it: a lookahead limiter a
   channel each, partly linked, the lows turned down about twice as far
-  as the highs, a soft clip at the ceiling; gain and ceiling),
+  as the highs, a soft clip at the ceiling; gain and ceiling), Serum
+  FX (`serumfx.c`, Serum 1's effects as measured: the Distortion's
+  Downsample hold, the EQ's shelves, the filter's Flg + comb or a bank of
+  five band-passes, Serum's mix law, each module's output held to +-4),
   Delay (synced or ms, linked or not, ping-pong, a band in the
   feedback; times glide like tape; the wet ducked under the input and
   panned -- balanced, or into the lines as Kilohearts' --, Kilohearts'),
@@ -1149,6 +1160,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
     mbdynamics.c  daw.mbdynamics, Ozone 11 Dynamics' linear-phase bands
     vintagecomp.c daw.vintagecomp, Ozone 11's Vintage Compressor
     maximizer.c   daw.maximizer, Ozone 11's Maximizer (IRC IV, a model)
+    serumfx.c     daw.serumfx, Serum 1 FX's modules the projects use
     dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
     updown.c      daw.dynamics, Kilohearts' Dynamics (v4c)
     multiband.c   daw.multiband, Multiband Dynamics (OTT a preset)
@@ -1193,7 +1205,8 @@ src/import/   files in and out: project.c (the project folder: read,
                 groups / returns), flp_devices.c (plugins, the sampler),
                 flp_auto.c (automation onto lanes, the tempo's),
                 flp_fx.c (FL's own effects as ours, mda Overdrive, OTT),
-                flp_lfotool.c (Xfer's LFOTool), flp_imager.c (iZotope's
+                flp_lfotool.c (Xfer's LFOTool), flp_serumfx.c (Xfer's
+                SerumFX), flp_imager.c (iZotope's
                 Ozone Imager 2, 1 and 11), flp_ozone.c (Ozone 11),
                 flp_vocodex.c (FL's Vocodex), flp_khs.c (Kilohearts'
                 plugins), flp_patcher.c (FL's Patcher as a rack),

@@ -4,6 +4,27 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 94, later (2026-10-29) [ctui-wm 298]: SerumFX made ours
+
+Xfer's SerumFX (Serum 1's effects, VST2 "YsfX"; ctui-wm's
+notes/vst-replace.md "SerumFX made ours") measured through the plugin
+under wine and made **daw.serumfx** (`engine/effects/serumfx.c`): the
+Distortion's Downsample (a plain hold, the first a frame short), the
+EQ's two RBJ shelves, the filter's Flg + (half a frame late, half a
+period later through c-µdsp's Catmull-Rom line) or a bank of five
+band-passes (its Formant-I at the corpus' setting), Serum's mix law (wet
+1/2 - cos(pi m) / 2, dry 1 - wet^2), each module's output held to +-4,
+the output. `flp_serumfx.c` reads the chunk (zlib of the preset layout:
+the parameters at 13408 / 19168, the rack order at 15324, the
+compressor's off byte at 15050) by the measured laws; anything else on
+a placeholder, reported. On ill's growl stem against the plugin: -48.5
+dB residual (the growl chain's first; its comb's saturated wet path not
+modelled), -60.2 dB (its second). 34 of the corpus' 36 states ours.
+Tests: fx_test's serumfx (the hold, the mix law, the comb's taps, the
+bank, the shelf and its +-4, the output; blocks of 1024 / 333 / 7 the
+same bits, a hash), flp_test's SerumFX (the two shapes' knobs, the
+compressor's byte, a Reverb kept a placeholder). Seeds refreshed.
+
 ## Session 94 (2026-10-28) [ctui-wm 298]: frozen tracks rebuilt -- the Patcher, --live, the gaps
 
 The user's call: the imported projects' consolidated tracks rebuilt

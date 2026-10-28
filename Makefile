@@ -174,7 +174,8 @@ JSON_OBJ = $(call obj,src/import/preset.c src/import/devjson.c \
   $(wildcard src/import/dawproject/*.c) \
   src/import/khs/khs.c src/import/khs/khs_build.c \
   src/import/khs/khs_racks.c src/import/flp/flp_khs.c \
-  src/import/flp/flp_imager.c src/import/flp/flp_ozone.c)
+  src/import/flp/flp_imager.c src/import/flp/flp_ozone.c \
+  src/import/flp/flp_serumfx.c)
 $(JSON_OBJ): $(BUILD)/obj/src/import/%.o: src/import/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<

@@ -357,6 +357,10 @@ const CTUI_JSON *daw_flp_iz_value(const CTUI_JSON *o, const char *key);
  * (reported) */
 DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
                           size_t n);
+/* Xfer's SerumFX as our Serum FX (flp_serumfx.c): NULL kept a placeholder
+ * (reported) */
+DAW_DEVICE *daw_flp_serumfx(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
+                            size_t n);
 /* which iZotope imager */
 enum { FLP_IMAGER_2, FLP_IMAGER_1, FLP_IMAGER_11 };
 /* iZotope's Ozone Imager 2, Imager 1 or Ozone 11 Imager as ours

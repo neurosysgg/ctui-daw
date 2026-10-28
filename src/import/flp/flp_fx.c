@@ -59,6 +59,7 @@ enum {
   FX_IMAGER_1,
   FX_IMAGER_11,
   FX_OZONE,
+  FX_SERUMFX,
 };
 
 static int32_t s32(const uint8_t *p, size_t n, size_t k) {
@@ -594,6 +595,9 @@ int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
   } else if (!strcmp(id, "ZIAZ")) { /* Ozone 11 Imager: the same */
     top = daw_flp_imager(b, ch, p, n, FLP_IMAGER_11);
     kind = FX_IMAGER_11;
+  } else if (!strcmp(id, "YsfX")) { /* Xfer's SerumFX */
+    top = daw_flp_serumfx(b, ch, p, n);
+    kind = FX_SERUMFX;
   } else if (!strcmp(id, "ZOAZ") || !strcmp(id, "UZAZ")) {
     /* Ozone 11, its Equalizer alone (its state the same: one module) */
     top = daw_flp_ozone(b, ch, p, n);

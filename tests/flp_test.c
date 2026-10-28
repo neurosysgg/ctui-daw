@@ -24,6 +24,7 @@
 #include "engine/device.h"
 #include "engine/effects/duck.h"
 #include "engine/effects/multiband.h"
+#include "engine/effects/serumfx.h"
 #include "engine/effects/utility.h"
 #include "engine/effects/vintagecomp.h"
 #include "engine/effects/vocoder.h"
@@ -3015,6 +3016,7 @@ static unsigned char *vocodex_song(size_t *n);
 
 static unsigned char *patcher_song(size_t *n);
 static unsigned char *live_song(size_t *n);
+static unsigned char *serumfx_song(size_t *n);
 
 static void seeds(const char *to) {
   static const size_t sizes[] = {60, 80, 88};
@@ -3034,11 +3036,11 @@ static void seeds(const char *to) {
   unsigned char *(*const extra[])(size_t *) = {
       auto_song,   fx_song,      mda_song,     lfotool_song,
       imager_song, imager1_song, vocodex_song, imager11_song,
-      ozone_song,  patcher_song, live_song};
+      ozone_song,  patcher_song, live_song,    serumfx_song};
   static const char *const names[] = {
       "automation", "effects",  "vst2",    "lfotool", "imager", "imager1",
-      "vocodex",    "imager11", "ozone11", "patcher", "live"};
-  for (int i = 0; i < 11; i++) {
+      "vocodex",    "imager11", "ozone11", "patcher", "live",   "serumfx"};
+  for (int i = 0; i < 12; i++) {
     n = 0;
     unsigned char *f = extra[i](&n);
     char path[600];
@@ -3273,6 +3275,157 @@ static void test_live(void) {
                                      "once their part was rendered (GROWL "
                                      "FX)"),
                   "reported (%s)", report ? report : "");
+  daw_project_free(p);
+  free(report);
+}
+
+/* --- Xfer's SerumFX (ctui-wm's notes/vst-replace.md "SerumFX made ours") */
+
+#define SFX_LAYOUT 172736
+
+static void sfx_param(unsigned char *d, int i, float v) {
+  const size_t at =
+      i < 228 ? 13408 + 4 * (size_t)i : 19168 + 4 * (size_t)(i - 228);
+  memcpy(d + at, &v, 4);
+}
+
+/* a SerumFX wrapper: its layout's knobs (index, value pairs, -1 ending),
+ * its rack's order Serum's default, the compressor's off byte when
+ * comp_off; zlib of it, a second stream, the first's length -- FL's
+ * record 53 around it */
+static void serumfx_wrapper(BUF *w, const float *knobs, int comp_off) {
+  unsigned char *d = calloc(1, SFX_LAYOUT);
+  sfx_param(d, 0, 0.7f);
+  for (int i = 0; knobs[i] >= 0; i += 2) {
+    sfx_param(d, (int)knobs[i], knobs[i + 1]);
+  }
+  for (int k = 0; k < 10; k++) {
+    const int32_t v = k;
+    memcpy(d + 15324 + 4 * (size_t)k, &v, 4);
+  }
+  d[15050] = (unsigned char)comp_off;
+  size_t zn = 0;
+  unsigned char *z = ctui_deflate_compress(d, SFX_LAYOUT, &zn);
+  free(d);
+  BUF c = {0};
+  put(&c, z, zn);
+  put(&c, "\x78\x01\x03\x00\x00\x00\x00\x01", 8); /* a second, empty stream */
+  put_u(&c, zn, 4);
+  free(z);
+  BUF st = {0};
+  put_u(&st, (uint32_t)-9, 4);
+  put_u(&st, 0x0d, 1);
+  put_u(&st, (uint32_t)-2, 4);
+  put_u(&st, c.n, 4);
+  put_u(&st, 0, 8);
+  put(&st, c.b, c.n);
+  free(c.b);
+  put_u(w, 10, 4);
+  rec(w, 51, "YsfX", 4);
+  rec(w, 54, "SerumFX", 7);
+  rec(w, 56, "Xfer Records", 12);
+  rec(w, 53, st.b, st.n);
+  free(st.b);
+}
+
+/* a pad into insert FX (flattened), three SerumFXs in its slots: the
+ * growl chain's first (Downsample, shelves, Flg +), its second (the
+ * compressor off by its byte, Formant-I at the corpus' setting), and one
+ * with its Reverb on */
+static unsigned char *serumfx_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "25.2.4.4960";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  ev(&e, 64, 0);
+  ev(&e, 21, 0);
+  ev_wide(&e, 203, "Pad");
+  ev_wide(&e, 196, "C:\\pad.wav");
+  ev(&e, 104, 1);
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 88, 0, 0, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  ev_data(&e, 236, d, sizeof d);
+  ev_wide(&e, 204, "FX");
+  ev_data(&e, 236, d, sizeof d);
+  static const float growl[] = {154, 1,         161, 1,         162, 1,
+                                96,  0.135965f, 97,  0.671053f, 99,  0.533333f,
+                                88,  0.197035f, 89,  0.885965f, 92,  0.618421f,
+                                93,  0.320175f, 141, 0.052632f, 142, 0.494737f,
+                                143, 0.552632f, 268, 0.5f,      289, 0.5f,
+                                297, 0.5f,      -1};
+  static const float formant[] = {
+      0,   0.710526f, 159, 1,         162, 1,         141, 0.096491f,
+      142, 0.905263f, 143, 0.587719f, 144, 0.144737f, 145, 0.144737f,
+      146, 0.289474f, 268, 0.5f,      297, 0.5f,      -1};
+  static const float reverb[] = {160, 1, 295, 0.5f, -1};
+  const float *const knobs[3] = {growl, formant, reverb};
+  for (int k = 0; k < 3; k++) {
+    BUF w = {0};
+    serumfx_wrapper(&w, knobs[k], k == 1);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_data(&e, 213, w.b, w.n);
+    ev(&e, 98, (uint32_t)k);
+    free(w.b);
+  }
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+static void test_serumfx(void) {
+  printf("-- SerumFX\n");
+  size_t n = 0;
+  unsigned char *f = serumfx_song(&n);
+  char err[256] = "", *report = NULL;
+  DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
+  free(f);
+  const DAW_TRACK *pad = p ? track_named(p, "Pad") : NULL;
+  DAW_DEVICE *const *dv =
+      pad && pad->chain.n_devices == 4 ? pad->chain.devices : NULL;
+  DAW_TEST_ASSERT(dv && !strcmp(dv[1]->type->id, "daw.serumfx") &&
+                      !strcmp(dv[2]->type->id, "daw.serumfx") &&
+                      !strcmp(dv[3]->type->id, "daw.missing"),
+                  "two ours, the one with a Reverb a placeholder (%s)", err);
+  if (!dv) {
+    daw_project_free(p);
+    free(report);
+    return;
+  }
+  const DAW_DEVICE *a = dv[1], *b = dv[2];
+  DAW_TEST_ASSERT(
+      pv(a, "dist on") == 1 && pv(a, "hold") == 44 &&
+          near(pv(a, "dist mix"), 13.5965) && pv(a, "eq on") == 1 &&
+          fabsf(pv(a, "low freq") - 82.93f) < 0.05f &&
+          near(pv(a, "low gain"), 5.6842) && near(pv(a, "low q"), 0.4) &&
+          fabsf(pv(a, "high freq") - 9186.5f) < 1 &&
+          near(pv(a, "high gain"), -8.6316) && pv(a, "filter on") == 1 &&
+          pv(a, "filter type") == SFX_COMB &&
+          fabsf(pv(a, "comb freq") - 486.36f) < 0.05f &&
+          near(pv(a, "filter mix"), 5.2632) && near(pv(a, "output"), 0),
+      "the growl chain's: hold 1 + 96 drive^2, the shelves' frequencies "
+      "on their log, +-24 dB, Q 0.4; Flg + at 486 Hz, 5 %%; 70 %% unity");
+  DAW_TEST_ASSERT(pv(b, "dist on") == 0 && pv(b, "eq on") == 0 &&
+                      pv(b, "filter type") == SFX_BANK &&
+                      pv(b, "formant1 freq") == 328.0f &&
+                      pv(b, "formant5 q") == 18.1f &&
+                      fabsf(pv(b, "output") - 0.3889f) < 1e-3f,
+                  "the second: Formant-I as the five band-passes, its "
+                  "master +0.39 dB (71 %%)");
+  DAW_TEST_ASSERT(
+      report &&
+          strstr(report, "SerumFX (VST2): our Serum FX (Distortion's "
+                         "Downsample, EQ, Flg +)") &&
+          strstr(report, "SerumFX: its compressor switched off in its "
+                         "state: off here too") &&
+          strstr(report, "SerumFX: its Reverb not ours yet: a placeholder"),
+      "reported: what's ours, the compressor off, the Reverb");
   daw_project_free(p);
   free(report);
 }
@@ -3667,6 +3820,7 @@ int main(void) {
   test_imager1();
   test_imager11();
   test_ozone();
+  test_serumfx();
   test_older();
   test_odd();
   test_import();

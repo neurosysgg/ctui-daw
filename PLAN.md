@@ -11,7 +11,8 @@ grid; HISTORY.md "Session 93", ctui-wm's notes/dsp-cache.md). Open:
 **the convolver's long stages spread over their period** (dsp-cache.md
 k6: `stage_run` does a stage's whole multiply-add in one block -- ill's
 every-4096-frames spike, past a 64-frame deadline; renders with a
-convolver would move in their last bits: the user's call).
+convolver would move in their last bits): later, the user's call
+(ctui-wm session 297).
 
 ## State, the cleanliness pass (session 92 = ctui-wm 296)
 

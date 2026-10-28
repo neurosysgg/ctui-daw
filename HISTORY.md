@@ -4,7 +4,25 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 93 (2026-10-28) [ctui-wm 297]: the caches measured
+## Session 93 (2026-10-28) [ctui-wm 297]: the caches measured, then playing ahead
+
+**Playing ahead** (ctui-wm's notes/daw-threads.md "a", the user's calls:
+transport changes a window late for everything, 50 ms, automatic with
+a switch): a1 the project in two plans, the same bits as one (947a231:
+daw_plan_ahead_tracks / _build_ahead / _build_around, OP_TAKE, the
+slots; dawbench --split: genproj and the user's 35 projects the same
+hashes); a2 the engine split, the transport moved to the ahead side
+(engine_ahead.c) and the live side replaying its records (2674223,
+02fc620); a3 the ahead side on a thread of its own, a window ahead
+(d1c99e8); a4a a track handed over when it's played -- live a window
+later, its instances kept across the plans -- and on by default
+(580e973). ill live at 64 frames: off p99 1588 / max 4878 us against
+1333 on 8 threads, 66.8 % CPU; ahead p99 250 / max 765, one realtime
+thread, 20-36 % CPU, never late. Left: a4b (tracks back ahead at a
+stop), a5 (the ahead plan on a pool), a6 (more measured), then the
+convolver's own spike (dsp-cache.md k6).
+
+The caches:
 
 ctui-wm's notes/dsp-cache.md (outside advice on cache and AVX-512,
 refined; k0-k2 measured here). dawbench (b99ec93): `--census` (states

@@ -3,6 +3,17 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
+## State, playing ahead (session 93 = ctui-wm 297)
+
+The tracks that can are rendered 50 ms ahead on a thread of their own
+(ctui-wm's notes/daw-threads.md "a": a1-a4a built; README "Playing
+ahead"; on by default, config.json's "ahead" / play --ahead). Next: a4b
+-- tracks back ahead at a stop (the ahead side parks, the live side
+drains the window and runs it inline, any move safe there); until then
+a track played once stays live for the session. Then a5 (the ahead plan
+on a pool: the heaviest projects on one ahead thread may not keep up),
+a6 (the user's other projects live at 64 and 32, Serum-heavy ones).
+
 ## State, the caches (session 93 = ctui-wm 297)
 
 dawbench measures the caches (--census, --evict, --gap [--spin], --pin,

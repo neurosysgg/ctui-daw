@@ -44,13 +44,14 @@ src/engine/irgen.c: loop induction expression should not have floating-point typ
 
 # not a leak: stored in the context's or the view's arrays (dawproject's
 # ids and params, the browser's entries), freed through an embedded
-# first member (a VST3 device's &v->t, an import job's &m->job) or
-# owned by the loader
+# first member (a VST3 device's &v->t, an import job's &m->job, a pack
+# job's) or owned by the loader
 src/import/dawproject_tracks.c: Memory leak: d [cppcheck:memleak]
 src/import/dawproject_tracks.c: Memory leak: d [cppcheck:memleak]
 src/io/vst3dev.c: Memory leak: v [cppcheck:memleak]
 src/io/vst3dev.c: Memory leak: v [cppcheck:memleak]
 src/ui/browser.c: Memory leak: d [cppcheck:memleak]
+src/ui/screen/projects_view.c: Memory leak: m [cppcheck:memleak]
 src/ui/screen/screen_file.c: Memory leak: m [cppcheck:memleak]
 src/ui/screen/screen_file.c: Memory leak: m [cppcheck:memleak]
 

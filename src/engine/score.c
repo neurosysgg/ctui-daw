@@ -40,6 +40,9 @@ static int collect(DAW_SCORE *s, const DAW_PROJECT *p) {
     const DAW_TRACK *tr = p->tracks[t];
     for (size_t c = 0; c < tr->n_clips; c++) {
       const DAW_CLIP *clip = tr->clips[c];
+      if (clip->muted) {
+        continue;
+      }
       int64_t clip_end = clip->start + clip->length;
       clip_end = clip_end < p->length ? clip_end : p->length;
       for (size_t n = 0; n < clip->n_notes; n++) {

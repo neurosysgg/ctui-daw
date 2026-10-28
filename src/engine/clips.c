@@ -325,8 +325,9 @@ int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
   size_t k = 0;
   for (size_t i = 0; i < t->n_clips; i++) {
     const DAW_CLIP *c = t->clips[i];
-    k += c->sample && !c->sample->loading ? (warped(c) ? most_regions(c, m) : 1)
-                                          : 0;
+    k += c->sample && !c->sample->loading && !c->muted
+             ? (warped(c) ? most_regions(c, m) : 1)
+             : 0;
   }
   if (!k) {
     return 1;
@@ -338,8 +339,8 @@ int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
   k = 0;
   for (size_t i = 0; i < t->n_clips; i++) {
     const DAW_CLIP *c = t->clips[i];
-    if (!c->sample || c->sample->loading) {
-      continue; /* still loading: silent */
+    if (!c->sample || c->sample->loading || c->muted) {
+      continue; /* still loading, or deactivated: silent */
     }
     const int64_t cs = daw_tempo_map_frame(m, c->start);
     int64_t ce = daw_tempo_map_frame(m, c->start + c->length);

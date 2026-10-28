@@ -609,9 +609,10 @@ static void mixer_event(FLP_DOC *doc, int *cur, int id, const uint8_t *p,
     doc->pending.state = p;
     doc->pending.state_len = n;
     break;
-  case 98: /* the slot the plugin before it is in */
-    if (in && doc->pending.plugin && v < FLP_SLOTS) {
-      FLP_SLOT *s = &in->slot[v];
+  case 98: /* the slot the plugin before it is in (FL 26.1 sets bit 8 on
+            * some: the low byte's the slot) */
+    if (in && doc->pending.plugin && (v & 0xff) < FLP_SLOTS) {
+      FLP_SLOT *s = &in->slot[v & 0xff];
       free(s->plugin);
       free(s->name);
       const int32_t on = s->on, mix = s->mix;

@@ -43,6 +43,7 @@ int daw_arr_range_copy(const DAW_PROJECT *p, const DAW_TRACK *t, int64_t a,
     k++;
     d->start = x - a;
     d->length = y - x;
+    d->muted = c->muted;
     if (c->sample) {
       daw_arr_audio_from(p, d, c, x);
       d->fade_in = x > cs ? daw_arr_declick(p) : d->fade_in;

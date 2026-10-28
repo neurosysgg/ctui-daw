@@ -81,14 +81,14 @@ void daw_screen_export_open(SCREEN *s) {
   s->ex.row = ROW_GO;
   s->ex.editing = 0;
   if (!s->ex.path[0]) {
-    /* its folder's Exports, else ~/Music/ctui-daw/Exports */
-    const char *home = getenv("HOME");
+    /* its folder's Exports, else the projects folder's */
     if (s->dir[0]) {
       snprintf(s->ex.path, sizeof s->ex.path, "%.3800s/Exports/%.200s", s->dir,
                s->title[0] ? s->title : "song");
     } else {
-      snprintf(s->ex.path, sizeof s->ex.path,
-               "%.3800s/Music/ctui-daw/Exports/%.200s", home ? home : ".",
+      char root[4096];
+      daw_screen_projects_root(root, sizeof root);
+      snprintf(s->ex.path, sizeof s->ex.path, "%.3800s/Exports/%.200s", root,
                s->title[0] ? s->title : "song");
     }
     s->ex.pick[ROW_BITS] = 1; /* 24 */

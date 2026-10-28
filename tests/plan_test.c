@@ -350,6 +350,46 @@ static DAW_DEVICE *keyed(DAW_CHAIN *c, const DAW_DEVICE_TYPE *t,
   return d;
 }
 
+/* daw.receive (session 91): another track summed in, at its gain; a muted
+ * clip silent (session 91) */
+static void test_receive(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *b = daw_track_add(p, "b", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *a = midi(p, "a", -1, 60, 1.0f);
+  DAW_DEVICE *r = daw_chain_add(&b->chain, "daw.receive");
+  DAW_TEST_ASSERT(r && daw_device_route(r, 1, a, DAW_TAP_POST_MIXER),
+                  "a Receive takes a track as its source");
+  render(p, &got);
+  alone(&want, 60, 2.0f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "a Receive on another bus: the track heard twice (FL's two "
+                  "routes)");
+  daw_device_set(r, "gain", -70.0f);
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want), "at -70 dB: silence, the main path as is");
+  daw_device_set(r, "gain", 0.0f);
+  a->chain.mixer.mute = 1;
+  render(p, &got);
+  DAW_TEST_ASSERT(silent(&got), "post mixer: its source muted, nothing");
+  a->chain.mixer.mute = 0;
+  daw_device_route(r, 1, NULL, DAW_TAP_POST_MIXER);
+  render(p, &got);
+  DAW_TEST_ASSERT(same(&got, &want), "unrouted: io as it is");
+  daw_project_free(p);
+
+  p = project();
+  a = midi(p, "a", -1, 60, 1.0f);
+  a->clips[0]->muted = 1;
+  render(p, &got);
+  DAW_TEST_ASSERT(silent(&got), "a muted clip: not played");
+  a->clips[0]->muted = 0;
+  render(p, &got);
+  alone(&want, 60, 1.0f);
+  DAW_TEST_ASSERT(same(&got, &want), "unmuted: as before");
+  daw_project_free(p);
+}
+
 static void test_sidechain(void) {
   /* b, before its source, plays what a plays: twice a */
   DAW_PROJECT *p = project();
@@ -1767,6 +1807,7 @@ int main(void) {
   test_racks_nest();
   test_pan();
   test_sidechain();
+  test_receive();
   test_live_fader();
   test_returns();
   test_live_send();

@@ -136,6 +136,9 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   case 0x18: /* ctrl+X */
     daw_screen_copy_clip(s, k->ch == 0x18);
     return 1;
+  case '0': /* Ableton's clip activator */
+    daw_screen_mute_clip(s);
+    return 1;
   case 0x16: /* ctrl+V */
     daw_screen_paste(s);
     return 1;

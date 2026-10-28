@@ -27,6 +27,12 @@ const char *const DAW_MOD_DIV_LABELS[] = {"2 bars", "1 bar", "1/2",  "1/4",
 static const double DIV_BEATS[] = {8,     4,       2,       1,       0.5, 0.25,
                                    0.125, 2.0 / 3, 1.0 / 3, 1.0 / 6, 1.5, 0.75};
 
+double daw_mod_div_beats(int div) {
+  return DIV_BEATS[div < 0                 ? 0
+                   : div >= DAW_MOD_DIVS_N ? DAW_MOD_DIVS_N - 1
+                                           : div];
+}
+
 const char *const DAW_MOD_RETRIG_LABELS[] = {"off", "on", "once"};
 _Static_assert(sizeof DAW_MOD_RETRIG_LABELS / sizeof *DAW_MOD_RETRIG_LABELS ==
                    DAW_MOD_RETRIGS_N,

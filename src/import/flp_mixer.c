@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* (16000 / 12800) ^ K = +5.6 dB */
 #define FADER_TOP_DB 5.6
@@ -78,6 +79,7 @@ typedef struct {
   int flat;          /* its effects on its one channel's track */
   DAW_TRACK *track;  /* its group, return, or flattened channel's */
   DAW_DEVICE *first; /* its first effect (a sidechain's target) */
+  size_t fx_at;      /* where its effects start in its track's chain */
 } NODE;
 
 typedef struct {
@@ -104,22 +106,76 @@ static void channel_name(const FLP_CHANNEL *c, char *out, size_t cap) {
   }
 }
 
-/* whether an audio clip channel has a clip on the playlist (FL keeps
- * every one it ever made in the rack, hidden) */
+/* whether an audio clip channel has a clip on the playlist, a muted one
+ * too (FL keeps every one it ever made in the rack, hidden) */
 static int placed(const FLP_DOC *d, const FLP_CHANNEL *c) {
   for (size_t i = 0; i < d->n_items; i++) {
-    if (d->items[i].item == c->num && !(d->items[i].flags & FLP_ITEM_MUTED)) {
+    if (d->items[i].item == c->num) {
       return 1;
     }
   }
   return 0;
 }
 
+/* whether a pattern on the playlist has notes for channel c (an audio
+ * clip channel's play its sample, as a sampler's) */
+static int noted(const FLP_DOC *d, const FLP_CHANNEL *c) {
+  for (size_t i = 0; i < d->n_items; i++) {
+    if (d->items[i].item < FLP_PATTERN_BASE) {
+      continue;
+    }
+    const int num = (int)(d->items[i].item - FLP_PATTERN_BASE);
+    for (size_t p = 0; p < d->n_pat; p++) {
+      if (d->pat[p].num != num) {
+        continue;
+      }
+      for (size_t n = 0; n < d->pat[p].n_notes; n++) {
+        if (d->pat[p].notes[n].chan == c->num) {
+          return 1;
+        }
+      }
+    }
+  }
+  return 0;
+}
+
 /* whether channel c gets a track (no layer, automation clip, or audio
- * clip channel never placed) */
+ * clip channel neither placed nor played by notes) */
 static int wanted(const FLP_DOC *d, const FLP_CHANNEL *c) {
   return c->type != FLP_AUTOMATION && c->type != FLP_LAYER &&
-         !(c->type == FLP_AUDIO && !placed(d, c));
+         !(c->type == FLP_AUDIO && !placed(d, c) && !noted(d, c));
+}
+
+/* whether channel c plays: an unmuted playlist item of its own (an audio
+ * clip's) or of a pattern with notes for it */
+static int sounds(const FLP_DOC *d, const FLP_CHANNEL *c) {
+  for (size_t i = 0; i < d->n_items; i++) {
+    const FLP_ITEM *it = &d->items[i];
+    if (it->flags & FLP_ITEM_MUTED) {
+      continue;
+    }
+    if (it->item < FLP_PATTERN_BASE) {
+      if (it->item == c->num) {
+        return 1;
+      }
+      continue;
+    }
+    const int num = (int)(it->item - FLP_PATTERN_BASE);
+    for (size_t p = 0; p < d->n_pat; p++) {
+      for (size_t n = 0; d->pat[p].num == num && n < d->pat[p].n_notes; n++) {
+        if (d->pat[p].notes[n].chan == c->num) {
+          return 1;
+        }
+      }
+    }
+  }
+  return 0;
+}
+
+/* the tracks channel c makes: an audio clip channel both placed and
+ * played by notes makes two (its clips', its notes') */
+static int tracks_of(const FLP_DOC *d, const FLP_CHANNEL *c) {
+  return 1 + (c->type == FLP_AUDIO && placed(d, c) && noted(d, c));
 }
 
 /* channel i's track inside group parent (-1 the master), its instrument */
@@ -128,9 +184,10 @@ static DAW_TRACK *channel_track(FLP_BUILD *b, size_t i, int parent) {
   const FLP_CHANNEL *c = &d->ch[i];
   char name[256];
   channel_name(c, name, sizeof name);
+  const int clips = c->type == FLP_AUDIO && placed(d, c),
+            notes = c->type == FLP_AUDIO && noted(d, c);
   DAW_TRACK *t = daw_track_add(
-      b->p, name, c->type == FLP_AUDIO ? DAW_TRACK_AUDIO : DAW_TRACK_MIDI,
-      parent);
+      b->p, name, clips ? DAW_TRACK_AUDIO : DAW_TRACK_MIDI, parent);
   if (!t) {
     daw_flp_failed(b);
     return NULL;
@@ -141,6 +198,24 @@ static DAW_TRACK *channel_track(FLP_BUILD *b, size_t i, int parent) {
   t->chain.mixer.pan = pan_of(c->pan, 6400, 6400);
   char prefix[16];
   snprintf(prefix, sizeof prefix, "%03d", c->num + 1);
+  if (notes) {
+    /* its notes: its sample on our sampler, beside its clips' track */
+    DAW_TRACK *nt = t;
+    if (clips) {
+      char nn[300];
+      snprintf(nn, sizeof nn, "%.250s (notes)", name);
+      nt = daw_track_add(b->p, nn, DAW_TRACK_MIDI, parent);
+      if (!nt) {
+        daw_flp_failed(b);
+        return NULL;
+      }
+      nt->chain.mixer = t->chain.mixer;
+    }
+    b->noted[i] = nt;
+    daw_flp_sampler(b, nt, c);
+    daw_flp_report(d, "an audio clip channel played by notes: its sample on "
+                      "our sampler");
+  }
   if (c->type == FLP_SAMPLER) {
     daw_flp_sampler(b, t, c);
   } else if (c->type == FLP_PLUGIN) {
@@ -189,7 +264,9 @@ static void graph(MIX *m) {
     }
     m->ch_ins[i] = ins;
     NODE *nd = &m->node[ins];
-    nd->only_ch = nd->n_ch++ ? -1 : (int)i;
+    nd->only_ch = nd->n_ch ? -1 : (int)i;
+    nd->n_ch += tracks_of(d, c); /* two tracks: never flattened */
+    nd->only_ch = nd->n_ch == 1 ? nd->only_ch : -1;
     nd->fed = 1;
   }
   /* what sounds: fed by a channel or a fed insert (FL has no cycles; n
@@ -257,8 +334,9 @@ static void graph(MIX *m) {
     }
     const char *name = d->ins[i].name ? d->ins[i].name : "an insert";
     if (more) {
-      daw_flp_report(d, "%s: also routed to %s: left out", name,
-                     audible(m, i, 0) ? "the master" : "another insert");
+      daw_flp_report(d, "%s: also routed to %s: a Receive there", name,
+                     audible(m, i, 0) && parent > 0 ? "the master"
+                                                    : "another insert");
     }
     if (parent < 0) {
       parent = 0;
@@ -297,6 +375,91 @@ static void graph(MIX *m) {
   for (int i = 1; i < m->n; i++) {
     NODE *nd = &m->node[i];
     nd->flat = nd->fed && nd->ret < 0 && nd->n_ch == 1 && !nd->n_kids;
+  }
+}
+
+/* --- the kick (the Duck's key, session 91) ----------------------------------
+ */
+
+static int kickish(const char *name) {
+  for (const char *c = name; c && *c; c++) {
+    if (!strncasecmp(c, "kick", 4)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* whether insert j is i or routed (through its parents) into i */
+static int inside(const MIX *m, int j, int i) {
+  for (int steps = 0; j > 0 && steps <= m->n; steps++) {
+    if (j == i) {
+      return 1;
+    }
+    j = m->node[j].ret >= 0 ? 0 : m->node[j].parent;
+  }
+  return j == i;
+}
+
+/* the kick the LFOTools' Ducks key from: the outermost insert named
+ * "kick" that a playing channel feeds (the most of them breaking a tie),
+ * else a playing channel named so; none: the LFOTools stay racks */
+static void kick(MIX *m) {
+  FLP_BUILD *b = m->b;
+  const FLP_DOC *d = m->d;
+  int best = -1;
+  size_t best_n = 0;
+  for (int i = 1; i < m->n; i++) {
+    if (!m->node[i].fed || m->node[i].ret >= 0 || !kickish(d->ins[i].name)) {
+      continue;
+    }
+    int outer = 1;
+    for (int k = 1; k < m->n && outer; k++) {
+      outer = !(k != i && m->node[k].fed && m->node[k].ret < 0 &&
+                kickish(d->ins[k].name) && inside(m, i, k));
+    }
+    size_t n = 0;
+    for (size_t c = 0; c < d->n_ch; c++) {
+      n += m->ch_ins[c] >= 0 && inside(m, m->ch_ins[c], i) &&
+           sounds(d, &d->ch[c]);
+    }
+    if (outer && n > best_n) {
+      best = i;
+      best_n = n;
+    }
+  }
+  b->kick_ins = best;
+  for (size_t c = 0; best < 0 && c < d->n_ch; c++) {
+    if (m->ch_ins[c] >= 0 && kickish(d->ch[c].name) && sounds(d, &d->ch[c])) {
+      b->kick_ch = (int)c;
+      break;
+    }
+  }
+  b->in_kick = calloc(m->n ? (size_t)m->n : 1, 1);
+  if (!b->in_kick) {
+    daw_flp_failed(b);
+    return;
+  }
+  /* a Duck there would key itself: the kick insert and what routes into
+   * it, or the kick channel's own track (an insert flattened onto it) */
+  for (int i = 1; i < m->n; i++) {
+    b->in_kick[i] = best > 0 ? inside(m, i, best)
+                             : b->kick_ch >= 0 && m->node[i].flat &&
+                                   m->node[i].only_ch == b->kick_ch;
+  }
+}
+
+/* the Ducks keyed by the kick's track, after its fader */
+static void duck_keys(MIX *m) {
+  FLP_BUILD *b = m->b;
+  const DAW_TRACK *k = b->kick_ins > 0   ? m->node[b->kick_ins].track
+                       : b->kick_ch >= 0 ? b->track[b->kick_ch]
+                                         : NULL;
+  for (size_t i = 0; i < b->n_ducks; i++) {
+    b->ducks[i]->input[1] = (DAW_ROUTE){k ? k->id : 0, DAW_TAP_POST_MIXER};
+  }
+  if (b->n_ducks && k) {
+    daw_flp_report(m->d, "LFOTool: its ducks keyed by %s's audio", k->name);
   }
 }
 
@@ -369,6 +532,8 @@ static void mixer_eq(MIX *m, int i, DAW_CHAIN *ch) {
 
 static void effects(MIX *m, int i, DAW_CHAIN *ch) {
   FLP_BUILD *b = m->b;
+  m->node[i].fx_at = ch->n_devices;
+  b->cur_ins = i;
   const FLP_INSERT *in = &m->d->ins[i];
   const int fx_on = (in->flags & FLP_INSERT_FX_ON) != 0;
   for (int k = 0; k < FLP_SLOTS; k++) {
@@ -429,6 +594,7 @@ static void effects(MIX *m, int i, DAW_CHAIN *ch) {
     }
   }
   mixer_eq(m, i, ch);
+  b->cur_ins = -1;
 }
 
 /* the report's lines for what an insert has that doesn't come across */
@@ -517,7 +683,58 @@ static void place_insert(MIX *m, int i, int parent) {
   contents(m, i, daw_track_index(b->p, g));
 }
 
-/* the sends into returns and the sidechains, every track made */
+/* insert i's route into t past its parent (FL sums every route that's
+ * on): a Receive where t's effects start, keyed by i's track after its
+ * mixer -- whose volume has i's route into its parent folded in
+ * (insert_gain), so the Receive's gain is this route's over that one */
+static void receive(MIX *m, int i, int t) {
+  NODE *nd = &m->node[i], *to = &m->node[t];
+  const FLP_INSERT *in = &m->d->ins[i];
+  DAW_CHAIN *ch = t == 0      ? &m->b->p->master
+                  : to->track ? &to->track->chain
+                              : NULL;
+  if (!ch) {
+    return;
+  }
+  DAW_DEVICE *r = daw_chain_insert(ch, to->fx_at, "daw.receive");
+  if (!r) {
+    daw_flp_failed(m->b);
+    return;
+  }
+  to->fx_at++; /* the next Receive after this one */
+  const double here = daw_flp_fader(in->level[t]),
+               folded = daw_flp_fader(in->level[nd->parent]);
+  const double g = folded > 0 ? here / folded : here;
+  daw_device_set(r, "gain", (float)(g > 0 ? fmax(20 * log10(g), -70) : -70));
+  r->input[1] = (DAW_ROUTE){nd->track->id, DAW_TAP_POST_MIXER};
+}
+
+/* whether dv's second input is a free sidechain (a placeholder keeps
+ * what its plugin was fed: model.c's route) */
+static int takes_key(const DAW_DEVICE *dv) {
+  const DAW_DEVICE_TYPE *ty = dv->type;
+  return dv->input[1].track == 0 &&
+         (daw_device_missing(dv) ||
+          (ty && ty->n_inputs > 1 && ty->inputs[1].type == DAW_BUS_AUX));
+}
+
+/* what a sidechain route keys (FL offers it to whichever plugin takes
+ * one): the insert's first effect if it does, else the first after it
+ * in ch from at on that does; NULL none */
+static DAW_DEVICE *keyable(DAW_CHAIN *ch, size_t at, DAW_DEVICE *first) {
+  if (first && takes_key(first)) {
+    return first;
+  }
+  for (size_t k = at; k < ch->n_devices; k++) {
+    if (takes_key(ch->devices[k])) {
+      return ch->devices[k];
+    }
+  }
+  return NULL;
+}
+
+/* the sends into returns, the routes past a parent and the sidechains,
+ * every track made */
 static void wires(MIX *m) {
   FLP_DOC *d = m->d;
   for (int i = 1; i < m->n; i++) {
@@ -526,21 +743,33 @@ static void wires(MIX *m) {
     if (!nd->fed || !nd->track) {
       continue;
     }
-    for (int t = 1; t < m->n; t++) {
+    for (int t = 0; t < m->n; t++) {
       if (!in->route[t] || t == i) {
         continue;
       }
       const NODE *to = &m->node[t];
       if (in->level[t] == 0) { /* a sidechain only */
-        if (!to->first || !to->track) {
-          continue; /* no effect there: nothing it could key */
+        DAW_CHAIN *ch = t == 0      ? &m->b->p->master
+                        : to->track ? &to->track->chain
+                                    : NULL;
+        DAW_DEVICE *keyed = ch ? keyable(ch, to->fx_at, to->first) : NULL;
+        if (!keyed) {
+          if (to->first) {
+            daw_flp_report(d, "sidechains: a target with no effect taking "
+                              "one: left out");
+          }
+          continue;
         }
-        to->first->input[1] = (DAW_ROUTE){nd->track->id, DAW_TAP_POST_MIXER};
-        daw_flp_report(d, "sidechains: into the target's first effect, "
-                          "its first side input");
+        keyed->input[1] = (DAW_ROUTE){nd->track->id, DAW_TAP_POST_MIXER};
+        daw_flp_report(d, "sidechains: into the target's first effect "
+                          "taking one, its first side input");
         continue;
       }
       if (to->ret < 0) {
+        if (nd->ret < 0 && t != nd->parent && audible(m, i, t) &&
+            (t == 0 || to->fed)) {
+          receive(m, i, t);
+        }
         continue;
       }
       if (nd->ret >= 0 && to->ret <= nd->ret) {
@@ -585,6 +814,7 @@ void daw_flp_tracks(FLP_BUILD *b) {
     }
   } else {
     graph(&m);
+    kick(&m);
     insert_leftovers(&m, 0);
     effects(&m, 0, &b->p->master);
     b->p->master.mixer.volume = (float)daw_flp_fader(d->ins[0].volume);
@@ -620,6 +850,7 @@ void daw_flp_tracks(FLP_BUILD *b) {
       }
     }
     wires(&m);
+    duck_keys(&m);
     for (int i = 0; b->placed && i < m.n; i++) {
       const NODE *nd = &m.node[i];
       FLP_PLACED *pl = &b->placed[i];

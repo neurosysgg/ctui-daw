@@ -14,6 +14,7 @@
 
 #include "daw_test.h"
 #include "engine/bitcrush.h"
+#include "engine/duck.h"
 #include "engine/dynamics.h"
 #include "engine/effects.h"
 #include "engine/ensemble.h"
@@ -26,6 +27,7 @@
 #include "engine/multiband.h"
 #include "engine/phaser.h"
 #include "engine/pitchshift.h"
+#include "engine/receive.h"
 #include "engine/reverser.h"
 #include "engine/shifter.h"
 #include "engine/transient.h"
@@ -2837,8 +2839,74 @@ static void test_utility_stereoize(void) {
                   "the same bits");
 }
 
+/* daw.duck (session 91): ones through it, the key a burst at two frames:
+ * each burst plays the curve once from its frame, unity before the
+ * first and after a cycle; a 1/4 at 120 BPM is half a second */
+static void test_duck(void) {
+  static float io[2 * LEN], key[2 * LEN], first[2 * LEN];
+  const uint32_t at[2] = {4800, 4800 + 12000}; /* 0.1 s, then 0.25 s on */
+  _Static_assert(4800 + 12000 + 4800 < LEN, "both cycles in the buffer");
+  const uint32_t blocks[] = {256, 1, 333};
+  for (int b = 0; b < 3; b++) {
+    memset(key, 0, sizeof key);
+    for (int k = 0; k < 2; k++) {
+      for (uint32_t i = at[k]; i < at[k] + 240; i++) {
+        key[2 * i] = key[2 * i + 1] = (i / 12) % 2 ? 0.8f : -0.8f;
+      }
+    }
+    for (uint32_t i = 0; i < 2 * LEN; i++) {
+      io[i] = 1.0f;
+    }
+    /* the built-in curve, 100 ms: a cycle of 4800 frames */
+    const float set[] = {DUCK_SYNC, 0, DUCK_LENGTH, 100, -1};
+    void *st = inst(&daw_duck_type, set);
+    run_aux(&daw_duck_type, st, io, key, LEN, NULL, 0, blocks[b]);
+    drop(&daw_duck_type, st);
+    if (b == 0) {
+      memcpy(first, io, sizeof first);
+      DAW_TEST_ASSERT(io[2 * (at[0] - 1)] == 1.0f && io[2 * at[0]] == 0.0f,
+                      "unity before the first burst, silent on its frame");
+      DAW_TEST_ASSERT(fabsf(io[2 * (at[0] + 2400)] - 0.875f) < 1e-3f &&
+                          io[2 * (at[0] + 4800)] == 1.0f &&
+                          io[2 * (at[1] - 1)] == 1.0f && io[2 * at[1]] == 0.0f,
+                      "back up along the curve (1 - (1 - t)^3: 0.875 half "
+                      "way), unity once it's over, again at the next");
+      DAW_TEST_ASSERT(io[2 * (LEN - 1)] == 1.0f,
+                      "no key past the last: unity, nothing pumping on");
+    } else {
+      DAW_TEST_ASSERT(!memcmp(io, first, sizeof first),
+                      "blocks of %u: the same bits", blocks[b]);
+    }
+  }
+  /* synced: a 1/8 at 120 BPM (12000 frames), its depth 50 %; no key: as
+   * it came */
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    io[i] = 1.0f;
+  }
+  const float set[] = {DUCK_DEPTH, 50, DUCK_DIV, 4, -1};
+  void *st = inst(&daw_duck_type, set);
+  memset(key, 0, sizeof key);
+  key[2 * 100] = key[2 * 100 + 1] = 1.0f;
+  run_aux(&daw_duck_type, st, io, key, LEN, NULL, 0, 256);
+  DAW_TEST_ASSERT(io[2 * 100] == 0.5f &&
+                      fabsf(io[2 * (100 + 6000)] - (1.0f - 0.5f * 0.125f)) <
+                          1e-3f &&
+                      io[2 * (100 + 12000) + 2] == 1.0f,
+                  "synced to a 1/8 (12000 frames), half the depth");
+  drop(&daw_duck_type, st);
+  for (uint32_t i = 0; i < 2 * LEN; i++) {
+    io[i] = 1.0f;
+  }
+  st = inst(&daw_duck_type, NULL);
+  run(&daw_duck_type, st, io, LEN, NULL, 0, 256);
+  DAW_TEST_ASSERT(io[0] == 1.0f && io[2 * (LEN - 1)] == 1.0f,
+                  "unkeyed: as it came");
+  drop(&daw_duck_type, st);
+}
+
 int main(void) {
   printf("fx_test\n");
+  test_duck();
   int before = atomic_load(&daw_rt_violations);
   test_eq_flat();
   test_eq_bands();

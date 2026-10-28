@@ -192,6 +192,18 @@ void daw_screen_delete_clip(SCREEN *s) {
   daw_screen_clips_changed(s);
 }
 
+void daw_screen_mute_clip(SCREEN *s) {
+  DAW_CLIP *c = daw_screen_clip(s);
+  if (!c || daw_screen_frozen(s, daw_screen_track(s))) {
+    return;
+  }
+  daw_screen_edit(s, c->muted ? "Unmute clip" : "Mute clip");
+  daw_edit_touch(s->h, &c->muted, sizeof c->muted);
+  c->muted = !c->muted;
+  daw_screen_done(s);
+  daw_screen_clips_changed(s);
+}
+
 /* --- take lanes (d4d) --------------------------------------------------- */
 
 /* [a, b) of track's take lane `take` comped into it */
@@ -448,6 +460,9 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
     return;
   case DAW_SCREEN_ARR_LOOP:
     daw_screen_loop_toggle(s, 1);
+    return;
+  case DAW_SCREEN_ARR_CLIP_MUTE:
+    daw_screen_mute_clip(s);
     return;
   case DAW_SCREEN_ARR_NEW_CLIP:
     daw_screen_new_clip(s);

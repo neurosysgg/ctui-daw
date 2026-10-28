@@ -63,6 +63,7 @@
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
 #include "ui/paramlist.h"
+#include "ui/projects.h"
 #include "ui/rackmod.h"
 #include "ui/record.h"
 #include "ui/roll.h"
@@ -129,6 +130,7 @@ enum {
   DAW_SCREEN_ARR_SPLIT,
   DAW_SCREEN_ARR_DELETE,
   DAW_SCREEN_ARR_LOOP,
+  DAW_SCREEN_ARR_CLIP_MUTE,
   DAW_SCREEN_ARR_NEW_CLIP,
   DAW_SCREEN_ARR_MIDI_TRACK,
   DAW_SCREEN_ARR_AUDIO_TRACK,
@@ -321,6 +323,14 @@ typedef struct {
   DAW_PROJECT *opened;
   char opened_name[256], opened_dir[4096];
   size_t opened_lines;
+  int opened_as_is; /* a project's folder opened, not an import */
+  /* the Projects view (session 90; ctrl+O, and at the start without a
+   * song): over everything while pj_on; pj_ask once Enter met unsaved
+   * changes; a click's time and row (a double click opens) */
+  int pj_on, pj_ask, pj_rows;
+  DAW_PROJECTS pj;
+  long long pj_click_ms;
+  int pj_click_row;
   DAW_TAKE *take;
 
   /* the keys' help ('?'): shown over everything while help is set */
@@ -621,8 +631,12 @@ void daw_screen_reinstall(SCREEN *s);
 /* what the loader still has collected before going on (a save, an
  * export, a freeze: every sample whole first; u1) */
 void daw_screen_loads_wait(SCREEN *s);
-/* the loader's key of a project imported behind (u1f) */
+/* the loader's key of a project imported behind (u1f), or opened */
 #define IMPORT_KEY 1
+/* ... of a project packed behind (the Projects view's p) */
+#define PACK_KEY 2
+/* the projects folder: config.json's "projects", else ~/Music/ctui-daw */
+void daw_screen_projects_root(char *out, size_t cap);
 /* the browser's Plugins place given what's known now (at start, when the
  * scan behind finishes) */
 void daw_screen_plugins(SCREEN *s);
@@ -635,6 +649,9 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
  * a new folder under ~/Music/ctui-daw (its report beside, import.txt)
  * and opened */
 void daw_screen_import(SCREEN *s, const char *path);
+/* a project's folder, or a package (unpacked into the folder beside it
+ * first), loaded behind and opened as it is */
+void daw_screen_open_folder(SCREEN *s, const char *path);
 void daw_screen_edit(SCREEN *s, const char *label);
 /* the loop brace at [a, b) and looping or not: an undo step, played */
 void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b);
@@ -945,6 +962,9 @@ void daw_screen_grid_lines(SCREEN *s, const DAW_ARR_VIEW *v, DAW_ARR_GRID g,
 CTUI_CELL daw_screen_fine_line(const SCREEN *s);
 /* after an edit of the clips: the song again (the loop kept) */
 void daw_screen_clips_changed(SCREEN *s);
+/* the clip at the cursor muted or not (0, Ableton's clip activator), an
+ * undo step */
+void daw_screen_mute_clip(SCREEN *s);
 /* a warp marker dragged in the clip view: the mouse's while it lasts */
 int daw_screen_clip_mdrag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col);
@@ -1182,6 +1202,14 @@ int daw_screen_auto_any_off(const SCREEN *s);
 float daw_screen_auto_value(const SCREEN *s, const DAW_TRACK *t,
                             DAW_AUTO_KIND kind, uint32_t device, uint32_t param,
                             float v);
+
+/* projects_view.c: the Projects view (session 90) */
+void daw_screen_projects_open(SCREEN *s);
+void daw_screen_projects_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
+                              int cols);
+void daw_screen_projects_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+void daw_screen_projects_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                               int row, int col);
 
 /* export_view.c: export (d5d) */
 void daw_screen_export_open(SCREEN *s);

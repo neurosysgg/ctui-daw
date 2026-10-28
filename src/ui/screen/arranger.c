@@ -92,6 +92,26 @@ static CLIP_STYLE clip_style(const SCREEN *s, int i) {
   return cs;
 }
 
+/* a muted clip's (Ableton greys a deactivated one) */
+static CLIP_STYLE muted_style(const SCREEN *s) {
+  static const unsigned char GREY[3] = {0x6c, 0x6c, 0x74};
+  CLIP_STYLE cs = clip_style(s, 0);
+  if (!s->look_on) {
+    cs.title = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = CTUI_COLOR_WHITE};
+    cs.body = (CTUI_CELL){.fg = CTUI_COLOR_WHITE, .bg = CTUI_COLOR_BLACK};
+    cs.mark = (CTUI_CELL){.fg = CTUI_COLOR_WHITE};
+    return cs;
+  }
+  static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
+  unsigned char dark[3];
+  daw_screen_mix(dark, GREY, BLACK, 72);
+  cs.title = daw_screen_rgb(BLACK, GREY, 0);
+  cs.body = daw_screen_rgb(GREY, dark, 0);
+  cs.mark = daw_screen_rgb(GREY, BLACK, 0);
+  cs.mark.color_mode = CTUI_COLOR_MODE_RGB_FG;
+  return cs;
+}
+
 /* --- the model's side --------------------------------------------------- */
 
 DAW_TRACK *daw_screen_sel_take(SCREEN *s);
@@ -370,7 +390,7 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
     return;
   }
   const int rows = s->lane_rows, h = v->lane_h;
-  const CLIP_STYLE cs = clip_style(s, track);
+  const CLIP_STYLE track_cs = clip_style(s, track), off_cs = muted_style(s);
   DAW_CLIP *sel = track != s->track         ? NULL
                   : L->take != s->lane_take ? NULL
                   : L->take < 0             ? daw_screen_clip(s)
@@ -385,12 +405,13 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
       const DAW_TRACK *in = s->p->tracks[k];
       const CLIP_STYLE ks = clip_style(s, k);
       for (size_t i = 0; i < in->n_clips; i++) {
+        const CTUI_CELL *mark = in->clips[i]->muted ? &off_cs.mark : &ks.mark;
         int c0 = daw_arr_tick_col(v, in->clips[i]->start);
         int c1 = daw_arr_tick_col(v, daw_clip_end(in->clips[i]) - 1);
         c0 = c0 < 0 ? 0 : c0;
         c1 = c1 >= s->tl_w ? s->tl_w - 1 : c1;
         for (int x = c0; x <= c1; x++) {
-          daw_screen_glyph(&grid[r0 * s->tl_w + x], "▬", &ks.mark);
+          daw_screen_glyph(&grid[r0 * s->tl_w + x], "▬", mark);
         }
       }
     }
@@ -398,6 +419,7 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
   }
   for (size_t i = 0; i < t->n_clips; i++) {
     const DAW_CLIP *c = t->clips[i];
+    const CLIP_STYLE cs = c->muted ? off_cs : track_cs;
     int c0 = daw_arr_tick_col(v, c->start);
     int c1 = daw_arr_tick_col(v, daw_clip_end(c) - 1);
     if (c1 < 0 || c0 >= s->tl_w) {
@@ -422,6 +444,9 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
         const char *name = t->name;
         if (c->sample && c->sample->loading) {
           snprintf(title, sizeof title, "%s (loading)", t->name);
+          name = title;
+        } else if (c->muted) {
+          snprintf(title, sizeof title, "%s (muted)", t->name);
           name = title;
         }
         int x = first + 1;

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "import/files.h"
+#include "import/pack.h"
 #include "io/cpu.h"
 #include "io/livehint.h"
 #include "screen.h"
@@ -45,14 +46,16 @@ void daw_screen_undo(SCREEN *s, int redo) {
   restored(s);
 }
 
-/* where a typed folder goes: ~ for home; a bare name under
- * ~/Music/ctui-daw */
+/* where a typed folder goes: ~ for home; a bare name under the
+ * projects folder (config.json's "projects", ~/Music/ctui-daw) */
 static void folder_of(const char *typed, char *out, size_t cap) {
   const char *home = getenv("HOME");
   if (typed[0] == '~' && home) {
     snprintf(out, cap, "%s%s", home, typed + 1);
-  } else if (!strchr(typed, '/') && home) {
-    snprintf(out, cap, "%s/Music/ctui-daw/%s", home, typed);
+  } else if (!strchr(typed, '/')) {
+    char root[4096];
+    daw_screen_projects_root(root, sizeof root);
+    snprintf(out, cap, "%.3800s/%s", root, typed);
   } else {
     snprintf(out, cap, "%s", typed);
   }
@@ -173,7 +176,8 @@ typedef struct {
   DAW_JOB job;
   char path[4096], work[4096], cache[4096];
   uint32_t rate;
-  int flp; /* an FL Studio project's (flp.h), else a .dawproject's */
+  int flp;  /* an FL Studio project's (flp.h), else a .dawproject's */
+  int open; /* a project's folder (or a package) opened, not imported */
   char name[256], dir[4096];
   DAW_PROJECT *p; /* the one loaded */
   size_t lines;   /* what didn't come across */
@@ -190,7 +194,9 @@ void daw_screen_open_imported(SCREEN *s) {
   }
   daw_plugins_resolve(p, NULL, 0); /* its VST3s, those installed */
   if (daw_screen_open_project(s, p, s->opened_name, s->opened_dir)) {
-    if (s->opened_lines) {
+    if (s->opened_as_is) {
+      snprintf(s->msg, sizeof s->msg, "Opened %.500s", s->opened_dir);
+    } else if (s->opened_lines) {
       snprintf(s->msg, sizeof s->msg,
                "Imported into %.400s: %zu thing%s didn't come across "
                "(import.txt there)",
@@ -201,8 +207,37 @@ void daw_screen_open_imported(SCREEN *s) {
   }
 }
 
+/* a project's folder loaded as it is -- a package's, the folder beside
+ * it, unpacked into first when it isn't there */
+static void open_run(IMPORT_JOB *m) {
+  char err[512], warn[1024] = "";
+  if (daw_pack_is(m->path)) {
+    if (!daw_pack_open_beside(m->path, m->dir, sizeof m->dir, err,
+                              sizeof err)) {
+      snprintf(m->err, sizeof m->err, "Not unpacked: %.600s", err);
+      return;
+    }
+  } else {
+    snprintf(m->dir, sizeof m->dir, "%s", m->path);
+  }
+  const char *base = strrchr(m->dir, '/');
+  snprintf(m->name, sizeof m->name, "%s", base ? base + 1 : m->dir);
+  if (atomic_load(&m->job.cancelled)) {
+    return;
+  }
+  m->p = daw_project_load(m->dir, DAW_SAMPLE_HEAD, err, sizeof err, warn,
+                          sizeof warn);
+  if (!m->p) {
+    snprintf(m->err, sizeof m->err, "Not opened: %.600s", err);
+  }
+}
+
 static void import_run(DAW_JOB *j) {
   IMPORT_JOB *m = (IMPORT_JOB *)j;
+  if (m->open) {
+    open_run(m);
+    return;
+  }
   char err[512], *report = NULL;
   DAW_PROJECT *p =
       m->flp ? daw_flp_import(m->path, m->rate, m->work, m->cache,
@@ -277,6 +312,7 @@ static void import_apply(DAW_JOB *j, void *ui) {
   snprintf(s->opened_name, sizeof s->opened_name, "%s", m->name);
   snprintf(s->opened_dir, sizeof s->opened_dir, "%s", m->dir);
   s->opened_lines = m->lines;
+  s->opened_as_is = m->open;
   if (!s->in_wait) {
     daw_screen_open_imported(s);
   }
@@ -287,9 +323,10 @@ static void import_free(DAW_JOB *j) {
   free(j);
 }
 
-void daw_screen_import(SCREEN *s, const char *path) {
+/* an import, or a project opened as it is (open), posted behind */
+static void post(SCREEN *s, const char *path, int open) {
   if (daw_loader_has(s->loader, IMPORT_KEY)) {
-    snprintf(s->msg, sizeof s->msg, "Already importing one (Esc stops it).");
+    snprintf(s->msg, sizeof s->msg, "Already opening one (Esc stops it).");
     return;
   }
   IMPORT_JOB *m = calloc(1, sizeof(*m));
@@ -297,10 +334,12 @@ void daw_screen_import(SCREEN *s, const char *path) {
     snprintf(s->msg, sizeof s->msg, "Out of memory.");
     return;
   }
-  m->flp = !daw_dawproject_is(path);
-  if (!(m->flp ? daw_flp_work_dir(path, m->work, sizeof m->work)
-               : daw_dawproject_work_dir(path, m->work, sizeof m->work)) ||
-      !daw_clip_cache_dir(m->cache, sizeof m->cache)) {
+  m->open = open;
+  m->flp = !open && !daw_dawproject_is(path);
+  if (!open &&
+      (!(m->flp ? daw_flp_work_dir(path, m->work, sizeof m->work)
+                : daw_dawproject_work_dir(path, m->work, sizeof m->work)) ||
+       !daw_clip_cache_dir(m->cache, sizeof m->cache))) {
     free(m);
     snprintf(s->msg, sizeof s->msg, "No cache folder to import into.");
     return;
@@ -319,18 +358,24 @@ void daw_screen_import(SCREEN *s, const char *path) {
   }
   daw_loader_post(s->loader, &m->job);
   const char *base = strrchr(path, '/');
-  snprintf(s->msg, sizeof s->msg, "Importing %.500s (Esc stops it)",
+  snprintf(s->msg, sizeof s->msg, "%s %.500s (Esc stops it)",
+           !open               ? "Importing"
+           : daw_pack_is(path) ? "Unpacking and opening"
+                               : "Opening",
            base ? base + 1 : path);
 }
 
+void daw_screen_import(SCREEN *s, const char *path) { post(s, path, 0); }
+
+void daw_screen_open_folder(SCREEN *s, const char *path) { post(s, path, 1); }
+
 /* ctrl+S: into its folder; the first time (or ctrl+shift+S) the folder
- * asked, a name under ~/Music/ctui-daw offered */
+ * asked, a name under the projects folder offered */
 void daw_screen_begin_save(SCREEN *s, int as) {
   if (s->dir[0] && !as) {
     daw_screen_save_project(s, s->dir);
     return;
   }
-  const char *home = getenv("HOME");
   if (s->dir[0]) {
     snprintf(s->text_in, sizeof s->text_in, "%.1000s", s->dir);
   } else {
@@ -340,8 +385,16 @@ void daw_screen_begin_save(SCREEN *s, int as) {
     if (dot && dot != name) {
       *dot = '\0'; /* a .utrk's name */
     }
-    snprintf(s->text_in, sizeof s->text_in, "%s%s",
-             home ? "~/Music/ctui-daw/" : "", name);
+    char root[4096], shown[4096];
+    daw_screen_projects_root(root, sizeof root);
+    const char *home = getenv("HOME");
+    const size_t hl = home ? strlen(home) : 0;
+    if (hl && !strncmp(root, home, hl) && root[hl] == '/') {
+      snprintf(shown, sizeof shown, "~%s", root + hl); /* as typed */
+    } else {
+      snprintf(shown, sizeof shown, "%s", root);
+    }
+    snprintf(s->text_in, sizeof s->text_in, "%.700s/%.300s", shown, name);
   }
   s->typing = 1;
   s->typing_for = TYPE_SAVE;

@@ -64,6 +64,21 @@ int daw_project_save(const DAW_PROJECT *p, const char *dir, char *err,
 DAW_PROJECT *daw_project_load(const char *path, uint64_t head, char *err,
                               size_t errlen, char *warn, size_t warnlen);
 
+/* what a project's list shows of one without loading it (the Projects
+ * view, session 90): its project.json read, nothing else */
+typedef struct {
+  uint32_t rate;
+  int64_t length;     /* ticks */
+  double seconds;     /* the length played (the tempo's ramps aside) */
+  uint32_t bpm_milli; /* the first tempo's */
+  uint32_t beats;     /* a bar's, the first meter's */
+  size_t tracks, clips;
+} DAW_PROJECT_INFO;
+
+/* dir's project.json into out; 0 with the reason in err */
+int daw_project_peek(const char *dir, DAW_PROJECT_INFO *out, char *err,
+                     size_t errlen);
+
 /* whether path is a project (the folder or its project.json); the
  * folder into dir */
 int daw_project_is(const char *path, char *dir, size_t cap);

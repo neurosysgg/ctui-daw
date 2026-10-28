@@ -119,6 +119,21 @@ double daw_screen_config_number(const char *key, double fallback) {
   return n;
 }
 
+void daw_screen_projects_root(char *out, size_t cap) {
+  const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+  char path[1024];
+  CTUI_JSON *v = NULL;
+  if (xdg && xdg[0]) {
+    snprintf(path, sizeof path, "%s/ctui-daw/config.json", xdg);
+    v = daw_screen_read_json(path);
+  } else if (home) {
+    snprintf(path, sizeof path, "%s/.config/ctui-daw/config.json", home);
+    v = daw_screen_read_json(path);
+  }
+  daw_projects_root(ctui_json_str(ctui_json_get(v, "projects"), ""), out, cap);
+  ctui_json_free(v);
+}
+
 static int find_look(CTUI_LOOK *out) {
   const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
   char path[1024];
@@ -342,10 +357,12 @@ void daw_screen_select_track(SCREEN *s, int i) {
 }
 
 void daw_screen_loads_wait(SCREEN *s) {
-  /* not for an import: it's another project (held if it comes) */
+  /* not for an import: it's another project (held if it comes); nor for
+   * a package being written */
   s->in_wait = 1;
   while (daw_loader_pending(s->loader, NULL) >
-         (size_t)daw_loader_has(s->loader, IMPORT_KEY)) {
+         (size_t)daw_loader_has(s->loader, IMPORT_KEY) +
+             (size_t)daw_loader_has(s->loader, PACK_KEY)) {
     struct pollfd fd = {daw_loader_fd(s->loader), POLLIN, 0};
     if (poll(&fd, 1, 100) == 1) {
       daw_loader_collect(s->loader, s);
@@ -478,6 +495,7 @@ _Static_assert(DAW_DRIVER_INPUTS == DAW_ENGINE_INPUTS &&
 static void run_end(SCREEN *s) {
   daw_loader_free(s->loader); /* what's still loading dropped */
   daw_project_free(s->opened);
+  daw_projects_free(&s->pj);
   daw_recorder_free(s->recorder); /* what's in flight kept on disk */
   daw_streamer_free(s->streamer);
   daw_streams_free(s->streams);
@@ -488,7 +506,7 @@ static void run_end(SCREEN *s) {
 }
 
 int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
-                   const char *driver, uint32_t quantum) {
+                   const char *driver, uint32_t quantum, int projects) {
   static SCREEN s;
   memset(&s, 0, sizeof s);
   s.cv_marker = -1; /* no warp marker picked */
@@ -540,6 +558,14 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     s.recorder = NULL;
   }
   s.loader = daw_loader_new();
+  if (projects) {
+    /* no song asked for: which, first -- when there are any */
+    daw_screen_projects_open(&s);
+    if (!s.pj.n) {
+      s.pj_on = 0;
+      s.msg[0] = '\0';
+    }
+  }
   s.rec_offset_ms = daw_screen_config_number("record_offset_ms", 0.0);
   const unsigned threads =
       daw_cpu_threads((int)daw_screen_config_number("threads", 0.0));

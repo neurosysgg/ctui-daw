@@ -41,6 +41,8 @@
 
 #include "flp_internal.h"
 
+#include "engine/duck.h"
+
 #include "engine/control.h"
 #include "engine/device.h"
 #include "engine/modulator.h"
@@ -373,6 +375,43 @@ static const char *exotic(const LT *t, double beats, double hz) {
   return NULL;
 }
 
+/* our Duck from the fitted curve: synced to the division, else the
+ * cycle in ms; keyed later (flp_mixer.c's duck_keys) */
+static DAW_DEVICE *duck_of(FLP_BUILD *b, DAW_CHAIN *ch, const LT *t,
+                           const double *g, const int *idx, const double *curve,
+                           int np, double beats, double secs) {
+  DAW_DEVICE *d = daw_chain_add(ch, "daw.duck");
+  if (!d ||
+      !daw_flp_grow(&b->ducks, &b->cap_ducks, b->n_ducks, sizeof *b->ducks)) {
+    daw_flp_failed(b);
+    return d;
+  }
+  b->ducks[b->n_ducks++] = d;
+  const int div = t->free ? -1 : division(beats);
+  const int synced =
+      div >= 0 && fabs(secs - beats * 60.0 / daw_flp_start_bpm(b)) < 1e-9;
+  d->params[DUCK_SYNC] = synced ? 1.0f : 0.0f;
+  if (synced) {
+    d->params[DUCK_DIV] = (float)div;
+  } else {
+    d->params[DUCK_LENGTH] = (float)fmin(fmax(secs * 1000.0, 10.0), 4000.0);
+  }
+  d->params[DUCK_DEPTH] = 100.0f; /* the amount's in the curve */
+  d->params[DUCK_SHAPE] = DUCK_SHAPE_DRAWN;
+  d->params[DUCK_POINTS] = (float)np;
+  for (int i = 0; i < np; i++) {
+    float *q = d->params + DUCK_POINTS + 1 + 3 * i;
+    q[0] = (float)idx[i] / TABLE;
+    q[1] = (float)(2 * g[idx[i]] - 1);
+    q[2] = (float)curve[i];
+  }
+  daw_flp_report(b->doc,
+                 "LFOTool (VST2): a duck: our Duck, its curve a "
+                 "cycle from each kick%s",
+                 t->xover ? ", in a 12 dB split's band" : "");
+  return d;
+}
+
 DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
                             size_t n, int port) {
   LT t;
@@ -387,7 +426,13 @@ DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     daw_flp_report(b->doc, "LFOTool: %s: a placeholder", why);
     return NULL;
   }
-  const int once = t.retrig && t.env;
+  /* a duck (the volume alone, from its start; split or not) with a kick
+   * to key from, outside the kick's own path: our Duck (session 91), a
+   * cycle from each kick -- in a split's band as a Utility would be */
+  const int duck = !PAN_ON(&t) && fabsf(t.phase) < 1e-3f &&
+                   (b->kick_ins > 0 || b->kick_ch >= 0) && b->cur_ins >= 0 &&
+                   b->in_kick && !b->in_kick[b->cur_ins];
+  const int once = (t.retrig && t.env) || duck;
   const double secs = t.free ? 1.0 / hz : beats * 60.0 / daw_flp_start_bpm(b);
   const double depth = fmin(fmax(t.depth, 0), 1);
   /* the pan's: the graph itself, its amount the route's */
@@ -413,6 +458,9 @@ DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     }
   }
   const int np = fit(g, idx, curve);
+  if (duck && !t.xover) {
+    return duck_of(b, ch, &t, g, idx, curve, np, beats, span * secs);
+  }
 
   /* split: the band the volume moves (the low, the high inverted) its
    * Utility's chain, the other passing */
@@ -427,6 +475,14 @@ DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     c = t.xinv ? hi : lo;
   } else if (rack) {
     c = daw_rack_add_chain(rack, "LFOTool");
+  }
+  if (duck) { /* split: the band's Duck */
+    if (!c) {
+      daw_flp_failed(b);
+      return rack;
+    }
+    duck_of(b, c, &t, g, idx, curve, np, beats, span * secs);
+    return rack;
   }
   DAW_DEVICE *ut = c ? daw_chain_add(c, "daw.utility") : NULL;
   if (!ut) {

@@ -38,6 +38,8 @@ extern const char *const DAW_MOD_KIND_LABELS[];   /* DAW_MOD_KINDS_N */
 extern const char *const DAW_MOD_SHAPE_LABELS[];  /* DAW_MOD_SHAPES_N */
 extern const char *const DAW_MOD_DIV_LABELS[];    /* DAW_MOD_DIVS_N */
 extern const char *const DAW_MOD_RETRIG_LABELS[]; /* DAW_MOD_RETRIGS_N */
+/* a division's (DAW_MOD_DIV_LABELS') quarter notes */
+double daw_mod_div_beats(int div);
 
 enum {
   DAW_ENV_IDLE,

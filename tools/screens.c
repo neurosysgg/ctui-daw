@@ -18,9 +18,10 @@
  *            a split, a duplicate, two tracks grouped, folded, a track
  *            renamed, a clip dragged onto the grid, a new track and clip,
  *            undone, zoom, the lanes taller, the devices' line dragged,
- *            a clip copied and pasted twice
+ *            a clip copied and pasted twice, a clip muted and undone
  *   devices  the same song's devices: a knob stepped, the effect picker,
  *            an effect added and undone, the help
+ *   duck     the same song: a Duck added from the picker, its panel
  *   bands    the same song: Multiband Dynamics and the Disperser added
  *            from the picker (d10b, d10c), their panels
  *   roll     the same song's first clip in the piano roll: a note made,
@@ -38,6 +39,11 @@
  *   import   the starter project, ~/Music/song.dawproject opened from the
  *            browser (imported into ~/Music/ctui-daw/song): its markers,
  *            a group, a placeholder for a CLAP synth, an audio clip
+ *   projects no song, a projects folder (~/Music/ctui-daw: the fixture
+ *            saved as a project, a group holding another, a package
+ *            alone): the Projects view at the start, the group entered
+ *            and left, sorted by name; the package opened (unpacked
+ *            beside it); ctrl+O over it, the open one marked
  *   inputs   the starter project, an audio track (the null driver's
  *            silent source its input), armed, monitoring In; the input
  *            picker: its second channel picked; disarmed; undone
@@ -125,12 +131,15 @@
 
 #include "harness/harness.h"
 
+#include <fcntl.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define K(lit) CTUI_HS_KEYS(lit)
@@ -195,7 +204,9 @@ static const CTUI_HARNESS_STEP arrange_steps[] = {
     /* the line over the devices dragged down seven rows */
     DRAG(40, 13, 40, 20), D,
     /* the clip at the cursor copied, pasted twice at the song's end */
-    K("\x03"), K(CTUI_HK_END), K("\x16"), K("\x16"), D, BYE};
+    K("\x03"), K(CTUI_HK_END), K("\x16"), K("\x16"), D,
+    /* the first clip muted (grey, "(muted)"), unmuted by undo */
+    K(CTUI_HK_HOME), K("0"), D, K("\x1a"), D, BYE};
 
 static const CTUI_HARNESS_STEP devices_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q,
@@ -209,23 +220,39 @@ static const CTUI_HARNESS_STEP devices_steps[] = {
     /* the help; back to the Arrangement */
     K("?"), D, K(CTUI_HK_ESC), Q, K(CTUI_HK_ESC), D, BYE};
 
-/* d10b, d10c: the Multiband Dynamics (the picker's last effect but the
- * rack) and the Disperser after it, their panels */
+/* d10b, d10c: the Multiband Dynamics (the picker's ninth from the
+ * bottom) and the Disperser after it, their panels */
+#define UP4 CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP
+/* the picker from its top, up: the rack, Maximizer, Vintage Compressor,
+ * Dynamics, Imager, Duck, Receive, Utility, Multiband Dynamics (9),
+ * Vocoder, Disperser, Convolver (12) */
 static const CTUI_HARNESS_STEP bands_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                 Q,
                                                 K(F6),
                                                 K("M"),
                                                 K("a"),
-                                                K(CTUI_HK_UP),
-                                                K(CTUI_HK_UP),
+                                                K(UP4 UP4 CTUI_HK_UP),
                                                 D,
                                                 K(CTUI_HK_ENTER),
                                                 D,
                                                 K("a"),
-                                                K(CTUI_HK_UP),
+                                                K(CTUI_HK_UP CTUI_HK_UP),
                                                 K(CTUI_HK_ENTER),
                                                 D,
                                                 BYE};
+
+/* session 91: the Duck (the picker's sixth from the bottom), its panel;
+ * its curve's view clicked: the LFO editor, the built-in duck drawn dim */
+static const CTUI_HARNESS_STEP duck_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
+                                               Q,
+                                               K(F6),
+                                               K("M"),
+                                               K("a"),
+                                               K(UP4 CTUI_HK_UP CTUI_HK_UP),
+                                               D,
+                                               K(CTUI_HK_ENTER),
+                                               D,
+                                               BYE};
 
 /* d10d: an Audio Effect Rack (the picker's last), split into bands from
  * its menu (three chains made), a chain added (four bands, a third
@@ -267,10 +294,8 @@ static const CTUI_HARNESS_STEP rackmod_steps[] = {
  * written at start), Halls' Large Hall loaded onto it */
 static const CTUI_HARNESS_STEP convolver_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"),
-    /* the picker's fifth from the bottom (rack, Utility, multiband,
-     * Disperser above it) */
-    K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP), D,
-    K(CTUI_HK_ENTER), D,
+    /* the picker's twelfth from the bottom (bands_steps' list) */
+    K(UP4 UP4 UP4), D, K(CTUI_HK_ENTER), D,
     /* the picture: the browser there; Factory, Halls, Large Hall */
     CLICK(0, 23, 26), D, K(CTUI_HK_ENTER),
     K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
@@ -372,6 +397,15 @@ static const CTUI_HARNESS_STEP import_steps[] = {
     K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Imported"), D,
     /* the Arrangement; the synth's track: its placeholder */
     K(CTUI_HK_ESC), K(CTUI_HK_DOWN), D, BYE};
+
+static const CTUI_HARNESS_STEP projects_steps[] = {
+    CTUI_HS_UNTIL("PROJECTS"), D,
+    /* the group (first), entered and left */
+    K(CTUI_HK_ENTER), CTUI_HS_UNTIL("EP/"), D, K(CTUI_HK_LEFT), D,
+    /* by name; the package (last) opened: unpacked beside it */
+    K("s"), D, K(CTUI_HK_END), D, K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Opened"), D,
+    /* ctrl+O: the open one marked, the package with its folder now */
+    K("\x0f"), CTUI_HS_UNTIL("PROJECTS"), D, K(CTUI_HK_ESC), D, BYE};
 
 static const CTUI_HARNESS_STEP inputs_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
@@ -710,6 +744,7 @@ static const struct {
              {"browser", browser_steps, 0, 30, 110},
              {"audio", audio_steps, 0, 30, 110},
              {"import", import_steps, 0, 30, 110},
+             {"projects", projects_steps, 0, 30, 130},
              {"inputs", inputs_steps, 0, 30, 110},
              {"record", record_steps, 0, 30, 110},
              {"midirec", midirec_steps, 0, 34, 110},
@@ -729,6 +764,7 @@ static const struct {
              {"freeze", freeze_steps, 1, 40, 110},
              {"bounce", bounce_steps, 1, 40, 110},
              {"bands", bands_steps, 1, 40, 200},
+             {"duck", duck_steps, 1, 40, 200},
              {"split", split_steps, 1, 40, 200},
              {"midifx", midifx_steps, 1, 40, 200},
              {"convolver", convolver_steps, 1, 40, 200},
@@ -909,6 +945,70 @@ static int sandbox(const char *sb, int song) {
   return song ? put_song(file, path) : 0;
 }
 
+/* bin run with argv (its cwd sb: its ctui.log there); 0 if it exited 0 */
+static int run_bin(const char *sb, const char *const *argv) {
+  pid_t pid = fork();
+  if (pid == 0) {
+    if (chdir(sb) == 0) {
+      const int null = open("/dev/null", O_WRONLY);
+      dup2(null, 1);
+      dup2(null, 2);
+      execv(argv[0], (char *const *)argv);
+    }
+    _exit(127);
+  }
+  int st;
+  return pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) &&
+                 WEXITSTATUS(st) == 0
+             ? 0
+             : -1;
+}
+
+/* path's time set (the listing's "Saved" the same every run) */
+static int stamp(const char *path, time_t t) {
+  const struct timespec ts[2] = {{t, 0}, {t, 0}};
+  return utimensat(AT_FDCWD, path, ts, 0);
+}
+
+/* the projects case's folder: the fixture saved as a project (at a fixed
+ * time), the same in a group EP/ (a day later), and packed alone (its
+ * folder removed; a day earlier) */
+static int projects_dir(const char *sb, const char *bin) {
+  static const char *const dirs[] = {"home/Music/ctui-daw",
+                                     "home/Music/ctui-daw/EP", NULL};
+  char real[4096], song[4096], a[4096], b[4096], c[4096], f[4200];
+  if (!realpath(bin, real) || !realpath("tests/data/utrk/fixture.utrk", song) ||
+      mkdirs(sb, dirs) != 0) {
+    return -1;
+  }
+  snprintf(a, sizeof a, "%s/home/Music/ctui-daw/fixture song", sb);
+  snprintf(b, sizeof b, "%s/home/Music/ctui-daw/EP/second song", sb);
+  snprintf(c, sizeof c, "%s/home/Music/ctui-daw/packed song", sb);
+  const char *const save_a[] = {real, "save", song, a, NULL};
+  const char *const save_b[] = {real, "save", song, b, NULL};
+  const char *const save_c[] = {real, "save", song, c, NULL};
+  const char *const pack_c[] = {real, "pack", c, NULL};
+  const time_t t = 1798000000; /* 2026-12-23 */
+  if (run_bin(sb, save_a) || run_bin(sb, save_b) || run_bin(sb, save_c)) {
+    return -1;
+  }
+  /* the times the package keeps, then the package a minute later */
+  snprintf(f, sizeof f, "%s/project.json", c);
+  if (stamp(f, t - 86400) || stamp(c, t - 86400) || run_bin(sb, pack_c)) {
+    return -1;
+  }
+  const char *const rm_c[] = {"/bin/rm", "-rf", c, NULL};
+  if (run_bin(sb, rm_c)) {
+    return -1;
+  }
+  snprintf(f, sizeof f, "%s/project.json", a);
+  int r = stamp(f, t);
+  snprintf(f, sizeof f, "%s/project.json", b);
+  r |= stamp(f, t + 86400);
+  snprintf(f, sizeof f, "%s.tar.gz", c);
+  return r | stamp(f, t - 86400 + 60);
+}
+
 /* the sandbox's plugins: an empty folder, or the suites' VST3 linked in
  * (build/test/vst3's, as `make test` builds it) */
 static int vst3_dir(const char *sb, int with) {
@@ -975,7 +1075,8 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
   const char *const without[] = {
       "/bin/sh", "-c", "exec \"$0\" --driver null 2>/dev/null", bin, NULL};
   if (sandbox(sb, cases[c].steps == import_steps) != 0 ||
-      vst3_dir(sb, cases[c].steps == plugins_steps) != 0) {
+      vst3_dir(sb, cases[c].steps == plugins_steps) != 0 ||
+      (cases[c].steps == projects_steps && projects_dir(sb, bin) != 0)) {
     fprintf(stderr, "%s: its sandbox failed\n", cases[c].name);
     goto done;
   }

@@ -94,8 +94,68 @@ int daw_flp_work_dir(const char *path, char *buf, size_t cap) {
                            buf, cap);
 }
 
+/* FL's whole path re-rooted (session 90): the drive FL saw is mounted
+ * here, so its path less the drive letter is tried below each folder
+ * the .flp is in, nearest first ("C:\\tekk samples\\a\\x.wav" as
+ * /run/media/me/nvme/tekk samples/a/x.wav for an .flp under
+ * /run/media/me/nvme); then with its leading folders dropped one at a
+ * time, down to a folder and the file -- never the bare name, which
+ * another project's "SNARE (consolidated).wav" would answer */
+static int rerooted(const FILES *f, const char *fl_path, char *out,
+                    size_t cap) {
+  const char *parts[64];
+  size_t lens[64], n = 0;
+  for (const char *c = fl_path; *c && n < 64;) {
+    while (*c == '\\' || *c == '/') {
+      c++;
+    }
+    const char *e = c;
+    while (*e && *e != '\\' && *e != '/') {
+      e++;
+    }
+    if (e > c) {
+      parts[n] = c;
+      lens[n++] = (size_t)(e - c);
+    }
+    c = e;
+  }
+  size_t from = n && lens[0] == 2 && parts[0][1] == ':' ? 1 : 0;
+  for (size_t i = from; i < n; i++) {
+    if ((lens[i] == 2 && !strncmp(parts[i], "..", 2)) ||
+        (lens[i] == 1 && parts[i][0] == '.')) {
+      return 0;
+    }
+  }
+  for (size_t k = from; k + 2 <= n; k++) {
+    char tail[4096];
+    size_t tl = 0;
+    for (size_t i = k; i < n && tl + lens[i] + 2 < sizeof tail; i++) {
+      tail[tl++] = '/';
+      memcpy(tail + tl, parts[i], lens[i]);
+      tl += lens[i];
+    }
+    tail[tl] = '\0';
+    char at[4096];
+    snprintf(at, sizeof at, "%s", f->folder);
+    for (;;) {
+      struct stat st;
+      if (snprintf(out, cap, "%s%s", at, tail) < (int)cap &&
+          stat(out, &st) == 0 && S_ISREG(st.st_mode)) {
+        return 1;
+      }
+      char *slash = strrchr(at, '/');
+      if (!slash || slash == at) {
+        break; /* not the filesystem's root itself */
+      }
+      *slash = '\0';
+    }
+  }
+  return 0;
+}
+
 /* FL's path for a file, found: a zip's member by its file name (extracted
- * under work), else that name beside the .flp; 0 with err */
+ * under work), else that name beside the .flp, else FL's path re-rooted
+ * (rerooted); 0 with err */
 static int find(FILES *f, const char *fl_path, char *out, size_t cap, char *err,
                 size_t errlen) {
   const char *want = base_of(fl_path);
@@ -129,7 +189,12 @@ static int find(FILES *f, const char *fl_path, char *out, size_t cap, char *err,
       stat(out, &st) == 0 && S_ISREG(st.st_mode)) {
     return 1;
   }
-  snprintf(err, errlen, f->zipped ? "not in the zip" : "not beside the .flp");
+  if (rerooted(f, fl_path, out, cap)) {
+    return 1;
+  }
+  snprintf(err, errlen,
+           f->zipped ? "not in the zip, nor at its path"
+                     : "not beside the .flp, nor at its path");
   return 0;
 }
 
@@ -214,7 +279,18 @@ static char *state(void *user, const char *name, const void *data, size_t len) {
 DAW_PROJECT *daw_flp_import(const char *path, uint32_t rate, const char *work,
                             const char *cache, uint64_t head, unsigned flags,
                             char **report, char *err, size_t errlen) {
+  return daw_flp_import_map(path, rate, work, cache, head, flags, report, NULL,
+                            err, errlen);
+}
+
+DAW_PROJECT *daw_flp_import_map(const char *path, uint32_t rate,
+                                const char *work, const char *cache,
+                                uint64_t head, unsigned flags, char **report,
+                                char **map, char *err, size_t errlen) {
   *report = NULL;
+  if (map) {
+    *map = NULL;
+  }
   FILES f = {.work = work, .cache = cache, .head = head};
   snprintf(f.folder, sizeof f.folder, "%s", path);
   char *slash = strrchr(f.folder, '/');
@@ -244,7 +320,8 @@ DAW_PROJECT *daw_flp_import(const char *path, uint32_t rate, const char *work,
     snprintf(err, errlen, "%s: %s", work, strerror(errno));
   } else if (data) {
     DAW_FLP_FILES files = {clip, keymap,  state,
-                           &f,   impulse, (flags & DAW_FLP_KEEP_PLUGINS) != 0};
+                           &f,   impulse, (flags & DAW_FLP_KEEP_PLUGINS) != 0,
+                           map};
     p = daw_flp_parse(data, n, rate, &files, report, err, errlen);
   }
   free(data);

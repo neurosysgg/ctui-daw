@@ -51,6 +51,7 @@ static const ITEM ARRANGE[] = {
     {"ctrl+E", "Split the clip at the cursor"},
     {"ctrl+shift+M", "A new MIDI clip, a bar long"},
     {"Del", "Delete the clip"},
+    {"0", "Mute / unmute the clip (kept, not played)"},
     {"ctrl+L", "Loop the clip (or its bar) / off"},
     {"- =", "Zoom out / in (ctrl+wheel: at the pointer)"},
     {"alt+- alt+=", "Lanes lower / taller"},
@@ -334,6 +335,7 @@ static const ITEM PROJECT[] = {
     {"ctrl+shift+Z ctrl+Y", "Redo"},
     {"ctrl+S", "Save (the first time: asks for its folder)"},
     {"ctrl+shift+S", "Save in another folder"},
+    {"ctrl+O", "The projects: open one, p pack it"},
     {"ctrl+shift+E", "Export audio: the song or the loop, WAV / FLAC, "
                      "stems, normalized"},
 };

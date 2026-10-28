@@ -319,6 +319,9 @@ static void extra(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d, int in) {
 static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
   ctui_buf_printf(b, "{\"start\": %" PRId64 ", \"length\": %" PRId64 ",",
                   c->start, c->length);
+  if (c->muted) { /* only when it is: older files' text unchanged */
+    ctui_buf_printf(b, " \"muted\": true,");
+  }
   indent(b, in + 1);
   if (c->sample) {
     /* an audio clip: its sample collected, where it plays from, how */
@@ -874,6 +877,7 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
     return 0;
   }
   c->gain = (float)ctui_json_num(ctui_json_get(cv, "gain"), 0.0);
+  c->muted = ctui_json_bool(ctui_json_get(cv, "muted"), 0);
   c->fade_in = ctui_json_llong(ctui_json_get(cv, "fade_in"), c->fade_in);
   c->fade_out = ctui_json_llong(ctui_json_get(cv, "fade_out"), c->fade_out);
   const uint32_t bpm = ctui_json_uint(ctui_json_get(cv, "bpm_milli"), 0);
@@ -912,6 +916,7 @@ static int read_clips(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
       fail(r, "%s", "out of memory");
       return 0;
     }
+    c->muted = ctui_json_bool(ctui_json_get(cv, "muted"), 0);
     const CTUI_JSON *notes = ctui_json_get(cv, "notes");
     for (int k = 0; notes && notes->type == CTUI_JSON_ARRAY && k < notes->count;
          k++) {
@@ -1329,6 +1334,63 @@ int daw_project_save(const DAW_PROJECT *p, const char *dir, char *err,
   }
   free(text);
   return ok;
+}
+
+int daw_project_peek(const char *dir, DAW_PROJECT_INFO *out, char *err,
+                     size_t errlen) {
+  char file[4200];
+  snprintf(file, sizeof file, "%s/%s", dir, FILE_NAME);
+  char *text = daw_file_text(file, MAX_TEXT, "a project", err, errlen);
+  if (!text) {
+    return 0;
+  }
+  char why[256] = "";
+  CTUI_JSON *v = ctui_json_parse(text, why, sizeof why);
+  free(text);
+  if (!v ||
+      strcmp(ctui_json_str(ctui_json_get(v, "ctui-daw"), ""), "project")) {
+    snprintf(err, errlen, "%s: not a project", file);
+    ctui_json_free(v);
+    return 0;
+  }
+  *out = (DAW_PROJECT_INFO){0};
+  out->rate = ctui_json_uint(ctui_json_get(v, "rate"), 48000);
+  out->length = ctui_json_llong(ctui_json_get(v, "length"), 0);
+  const CTUI_JSON *tempo = ctui_json_get(v, "tempo");
+  const int n = tempo && tempo->type == CTUI_JSON_ARRAY ? tempo->count : 0;
+  double frames = 0;
+  for (int i = 0; i < n; i++) {
+    const CTUI_JSON *seg = &tempo->items[i];
+    const DAW_TEMPO t = {
+        strtoull(ctui_json_str(ctui_json_get(seg, "num"), "0"), NULL, 10),
+        strtoull(ctui_json_str(ctui_json_get(seg, "den"), "0"), NULL, 10)};
+    if (!t.num || !t.den) {
+      continue;
+    }
+    const int64_t from = ctui_json_llong(ctui_json_get(seg, "tick"), 0);
+    int64_t to =
+        i + 1 < n
+            ? ctui_json_llong(ctui_json_get(&tempo->items[i + 1], "tick"), 0)
+            : out->length;
+    to = to < out->length ? to : out->length;
+    if (i == 0) {
+      out->bpm_milli = daw_tempo_bpm_milli(t, out->rate);
+      out->beats = ctui_json_uint(ctui_json_get(seg, "beats"), 4);
+    }
+    if (to > from) {
+      frames += (double)t.num / (double)t.den * (double)(to - from);
+    }
+  }
+  out->seconds = out->rate ? frames / out->rate : 0;
+  const CTUI_JSON *tracks = ctui_json_get(v, "tracks");
+  for (int i = 0;
+       tracks && tracks->type == CTUI_JSON_ARRAY && i < tracks->count; i++) {
+    out->tracks++;
+    const CTUI_JSON *c = ctui_json_get(&tracks->items[i], "clips");
+    out->clips += c && c->type == CTUI_JSON_ARRAY ? (size_t)c->count : 0;
+  }
+  ctui_json_free(v);
+  return 1;
 }
 
 DAW_PROJECT *daw_project_load(const char *path, uint64_t head, char *err,

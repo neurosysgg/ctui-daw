@@ -27,6 +27,7 @@
 #include "import/flp.h"
 #include "import/folder.h"
 #include "import/impulses.h"
+#include "import/pack.h"
 #include "import/project.h"
 #include "import/sample_load.h"
 #include "import/sfz.h"
@@ -58,10 +59,16 @@ static void usage(void) {
         "       ctui-daw tree SONG\n"
         "       ctui-daw save SONG FOLDER\n"
         "       ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER\n"
+        "       ctui-daw pack FOLDER [OUT.tar.gz]  (the project packed:\n"
+        "                       FOLDER.tar.gz beside it unless named)\n"
+        "       ctui-daw unpack PACKAGE.tar.gz FOLDER\n"
         "       ctui-daw import --keep-plugins FILE.flp|FL.zip FOLDER  (its\n"
         "                       Kilohearts and iZotope VST3s as themselves,\n"
         "                       where ours stand in: under wine with\n"
         "                       $CTUI_DAW_WINE)\n"
+        "       ctui-daw import --map MAP.json FILE.flp|FL.zip FOLDER  (what\n"
+        "                       FL's mixer and channels became, for\n"
+        "                       tools/flp_verify.py)\n"
         "       ctui-daw map FILE.sfz|FOLDER\n"
         "       ctui-daw plugins [--rescan]  (the VST3 plugins there are)\n"
         "       ctui-daw plugins --editor NAME|CID [SECONDS]  (its own\n"
@@ -76,8 +83,9 @@ static void usage(void) {
         "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
         "                        [--quantum N]  (clicks out, back in: the\n"
         "                        round trip vs the reported latency)\n"
-        "SONG: a project's folder (or its project.json), a .dawproject, an\n"
-        "      FL Studio project (.flp, or FL's zipped package) or a .utrk\n",
+        "SONG: a project's folder (or its project.json), a packed one\n"
+        "      (.tar.gz), a .dawproject, an FL Studio project (.flp, or FL's\n"
+        "      zipped package) or a .utrk\n",
         stderr);
 }
 
@@ -95,6 +103,8 @@ static DAW_POOL *render_pool(int asked) {
 static char *import_report;
 /* an FL project's import flags (DAW_FLP_KEEP_PLUGINS) */
 static unsigned import_flags;
+/* import --map FILE: where an FL project's map goes (flp.h) */
+static const char *import_map;
 
 /* a .dawproject or an FL Studio project brought in (its report on
  * stderr) */
@@ -107,12 +117,21 @@ static DAW_PROJECT *imported(const char *path, int flp, uint64_t head,
     snprintf(err, errlen, "%s: no cache folder for it", path);
     return NULL;
   }
-  DAW_PROJECT *p = flp ? daw_flp_import(path, 48000, work, cache, head,
-                                        import_flags, &report, err, errlen)
-                       : daw_dawproject_import(path, 48000, work, cache, head,
-                                               &report, err, errlen);
+  char *map = NULL;
+  DAW_PROJECT *p =
+      flp ? daw_flp_import_map(path, 48000, work, cache, head, import_flags,
+                               &report, import_map ? &map : NULL, err, errlen)
+          : daw_dawproject_import(path, 48000, work, cache, head, &report, err,
+                                  errlen);
   if (report && report[0]) {
     fprintf(stderr, "%s: what didn't come across:\n%s", path, report);
+  }
+  if (map) {
+    char why[512];
+    if (!daw_file_put(import_map, map, why, sizeof why)) {
+      fprintf(stderr, "ctui-daw: %s\n", why);
+    }
+    free(map);
   }
   free(import_report);
   import_report = report;
@@ -123,6 +142,13 @@ static DAW_PROJECT *imported(const char *path, int flp, uint64_t head,
  * heads of head frames (0: whole) */
 static DAW_PROJECT *load_head(const char *path, uint64_t head) {
   char err[512], warn[2048] = "", dir[4096];
+  if (daw_pack_is(path)) { /* unpacked into the cache, read from there */
+    if (!daw_pack_unpacked(path, dir, sizeof dir, err, sizeof err)) {
+      fprintf(stderr, "ctui-daw: %s\n", err);
+      return NULL;
+    }
+    path = dir;
+  }
   DAW_PROJECT *p =
       daw_project_is(path, dir, sizeof dir)
           ? daw_project_load(path, head, err, sizeof err, warn, sizeof warn)
@@ -223,6 +249,42 @@ static int cmd_tree(const char *path) {
   }
   daw_project_free(p);
   return pl ? 0 : 1;
+}
+
+/* a project's folder packed (FOLDER.tar.gz beside it, or out) */
+static int cmd_pack(const char *folder, const char *out) {
+  char dir[4096], pkg[4200], err[512];
+  if (!daw_project_is(folder, dir, sizeof dir)) {
+    fprintf(stderr, "ctui-daw: %s: not a project's folder\n", folder);
+    return 1;
+  }
+  size_t n = strlen(dir);
+  while (n > 1 && dir[n - 1] == '/') {
+    dir[--n] = '\0';
+  }
+  snprintf(pkg, sizeof pkg, "%s", out ? out : dir);
+  if (!out) {
+    snprintf(pkg + n, sizeof pkg - n, ".tar.gz");
+  }
+  DAW_PACK_STATS st;
+  if (!daw_pack_write(dir, pkg, &st, err, sizeof err)) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    return 1;
+  }
+  printf("%s: %zu files, %.1f MB in %.1f MB\n", pkg, st.files,
+         (double)st.bytes / 1e6, (double)st.packed / 1e6);
+  return 0;
+}
+
+static int cmd_unpack(const char *pkg, const char *folder) {
+  char err[512];
+  DAW_PACK_STATS st;
+  if (!daw_pack_read(pkg, folder, &st, err, sizeof err)) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    return 1;
+  }
+  printf("%s: %zu files, %.1f MB\n", folder, st.files, (double)st.bytes / 1e6);
+  return 0;
 }
 
 /* a keymap's regions, a line each */
@@ -739,6 +801,16 @@ static int cmd_screen(int argc, char **argv) {
     fprintf(stderr, "ctui-daw: a quantum of 16 to 8192 frames\n");
     return 2;
   }
+  /* a package opens as the folder beside it, unpacked there first */
+  char beside[4096];
+  if (song && daw_pack_is(song)) {
+    char err[512];
+    if (!daw_pack_open_beside(song, beside, sizeof beside, err, sizeof err)) {
+      fprintf(stderr, "ctui-daw: %s\n", err);
+      return 1;
+    }
+    song = beside;
+  }
   DAW_PROJECT *p = song ? load_head(song, DAW_SAMPLE_HEAD) : starter();
   if (!p) {
     if (!song) {
@@ -753,7 +825,7 @@ static int cmd_screen(int argc, char **argv) {
   const char *name = project ? dir : song;
   const char *slash = name ? strrchr(name, '/') : NULL;
   return daw_screen_run(p, name ? (slash ? slash + 1 : name) : "new project",
-                        project ? dir : NULL, driver, quantum);
+                        project ? dir : NULL, driver, quantum, !song);
 }
 
 /* --- latency: clicks out, found again in an input ----------------------- */
@@ -1253,6 +1325,17 @@ static int run(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "map") == 0) {
     return cmd_map(argv[2]);
   }
+  if ((argc == 3 || argc == 4) && strcmp(argv[1], "pack") == 0) {
+    return cmd_pack(argv[2], argc == 4 ? argv[3] : NULL);
+  }
+  if (argc == 4 && strcmp(argv[1], "unpack") == 0) {
+    return cmd_unpack(argv[2], argv[3]);
+  }
+  if (argc == 6 && strcmp(argv[1], "import") == 0 &&
+      strcmp(argv[2], "--map") == 0 && daw_flp_is(argv[4])) {
+    import_map = argv[3];
+    return cmd_save(argv[4], argv[5]);
+  }
   if (argc == 5 && strcmp(argv[1], "import") == 0 &&
       strcmp(argv[2], "--keep-plugins") == 0 && daw_flp_is(argv[3])) {
     import_flags = DAW_FLP_KEEP_PLUGINS;
@@ -1266,7 +1349,8 @@ static int run(int argc, char **argv) {
   if (argc >= 2 &&
       (strcmp(argv[1], "render") == 0 || strcmp(argv[1], "play") == 0 ||
        strcmp(argv[1], "tree") == 0 || strcmp(argv[1], "map") == 0 ||
-       strcmp(argv[1], "save") == 0 || strcmp(argv[1], "import") == 0)) {
+       strcmp(argv[1], "save") == 0 || strcmp(argv[1], "import") == 0 ||
+       strcmp(argv[1], "pack") == 0 || strcmp(argv[1], "unpack") == 0)) {
     usage();
     return 2;
   }

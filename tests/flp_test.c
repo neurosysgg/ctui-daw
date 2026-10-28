@@ -22,6 +22,7 @@
 #include "daw_test.h"
 #include "engine/automation.h"
 #include "engine/device.h"
+#include "engine/duck.h"
 #include "engine/model.h"
 #include "engine/modulator.h"
 #include "engine/multiband.h"
@@ -31,6 +32,7 @@
 #include "engine/vocoder.h"
 #include "fx/eq.h"
 #include "fx/shape.h"
+#include "import/files.h"
 #include "import/flp.h"
 #include "import/project.h"
 #include "io/vstpreset.h"
@@ -438,8 +440,8 @@ static DAW_SAMPLE *fake_impulse(void *user, DAW_PROJECT *p, const char *path,
   return fake_clip(user, p, path, err, errlen);
 }
 
-static const DAW_FLP_FILES FAKE = {fake_clip, fake_keymap,  fake_state,
-                                   NULL,      fake_impulse, 0};
+static const DAW_FLP_FILES FAKE = {fake_clip,    fake_keymap, fake_state, NULL,
+                                   fake_impulse, 0,           NULL};
 
 static DAW_TRACK *track_named(const DAW_PROJECT *p, const char *name) {
   for (size_t i = 0; i < p->n_tracks; i++) {
@@ -594,9 +596,16 @@ static void test_full(size_t rs) {
                   "builtin"),
       "FL's own plugin: a placeholder; a disabled channel muted");
   /* the notes */
-  DAW_TEST_ASSERT(kick->n_clips == 1 && bass->n_clips == 2 && osc->n_clips == 0,
+  DAW_TEST_ASSERT(kick->n_clips == 2 && bass->n_clips == 3 && osc->n_clips == 0,
                   "a clip per item and channel with notes in its window");
-  if (kick->n_clips == 1 && bass->n_clips == 2) {
+  DAW_TEST_ASSERT(kick->n_clips == 2 && !kick->clips[0]->muted &&
+                      kick->clips[1]->muted && kick->clips[1]->start == 7680 &&
+                      kick->clips[1]->n_notes == 2 && bass->n_clips == 3 &&
+                      bass->clips[2]->muted && !bass->clips[1]->muted &&
+                      p->length == 7680, /* the audio clip's end */
+                  "a muted item: muted clips with its notes, the song's end "
+                  "left to what plays");
+  if (kick->n_clips == 2 && bass->n_clips == 3) {
     const DAW_CLIP *k0 = kick->clips[0], *b0 = bass->clips[0],
                    *b1 = bass->clips[1];
     DAW_TEST_ASSERT(k0->start == 0 && k0->length == 3840 && b1->start == 3840 &&
@@ -627,7 +636,7 @@ static void test_full(size_t rs) {
                   "stretched: a warped clip, 4 beats over its second = 240 "
                   "BPM");
   const char *want[] = {
-      "1 muted playlist clip: left out",
+      "1 muted playlist clip: kept, muted",
       "1 other arrangement (1 clips): only the first imported",
       "1 automation clip (1 on the playlist): 0 lanes",
       "1 slide notes: left out",
@@ -1799,6 +1808,109 @@ static void test_lfotool(void) {
   free(f);
 }
 
+/* a kick and a bass on the playlist, the bass's insert's slots
+ * LFOTools: plain, split, pan */
+static unsigned char *duck_song(size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "24.1.1.4234";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev(&e, 156, 120000);
+  static const char *const names[2] = {"Kick", "Bass"};
+  for (uint32_t c = 0; c < 2; c++) {
+    ev(&e, 64, c);
+    ev(&e, 21, 0);
+    ev_wide(&e, 203, names[c]);
+    ev_wide(&e, 196, c ? "C:\\bass.wav" : "C:\\kick.wav");
+    ev(&e, 104, c + 1);
+  }
+  ev(&e, 65, 1);
+  BUF ns = {0};
+  for (uint32_t b = 0; b < 4; b++) {
+    note(&ns, 96 * b, 0, 0, 24, 60, 120, 100);
+    note(&ns, 96 * b + 48, 0, 1, 24, 48, 120, 100);
+  }
+  ev_data(&e, 224, ns.b, ns.n);
+  free(ns.b);
+  ev(&e, 99, 0);
+  BUF it = {0};
+  item(&it, 60, 0, 20481, 384, 0, 0xffffffffu, 0, 1);
+  ev_data(&e, 233, it.b, it.n);
+  free(it.b);
+  unsigned char d[12] = {0};
+  d[4] = 0x0c;
+  static const unsigned char route[1] = {1};
+  ev_data(&e, 236, d, sizeof d); /* the master */
+  ev_wide(&e, 204, "KICK");
+  ev_data(&e, 236, d, sizeof d);
+  ev_data(&e, 235, route, 1);
+  ev_wide(&e, 204, "BASS");
+  ev_data(&e, 236, d, sizeof d);
+  static const int modes[3] = {LT_PLAIN, LT_SPLIT, LT_PAN};
+  for (int k = 0; k < 3; k++) {
+    BUF w = {0};
+    lfotool_wrapper(&w, modes[k]);
+    ev_wide(&e, 201, "Fruity Wrapper");
+    ev_data(&e, 213, w.b, w.n);
+    ev(&e, 98, (uint32_t)k);
+    free(w.b);
+  }
+  ev_data(&e, 235, route, 1);
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+/* the Duck (session 91): an LFOTool's duck with a kick on the playlist
+ * our Duck keyed by the kick's track after its fader, its curve the
+ * graph; in a split's ducked band too; the pan stays a rack */
+static void test_duck(void) {
+  size_t n = 0;
+  unsigned char *f = duck_song(&n);
+  char err[256], *report = NULL;
+  DAW_PROJECT *p =
+      f ? daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err) : NULL;
+  const DAW_TRACK *kick = p ? track_named(p, "Kick") : NULL,
+                  *bass = p ? track_named(p, "Bass") : NULL;
+  const DAW_DEVICE *dk = NULL, *split = NULL, *pan = NULL;
+  for (size_t i = 0; bass && i < bass->chain.n_devices; i++) {
+    const DAW_DEVICE *dv = bass->chain.devices[i];
+    if (!strcmp(dv->type->id, "daw.duck")) {
+      dk = dv;
+    } else if (!strcmp(dv->type->id, DAW_EFFECT_RACK) && !split) {
+      split = dv;
+    } else if (!strcmp(dv->type->id, DAW_EFFECT_RACK)) {
+      pan = dv;
+    }
+  }
+  DAW_TEST_ASSERT(kick && dk && dk->input[1].track == kick->id &&
+                      dk->input[1].tap == DAW_TAP_POST_MIXER,
+                  "a duck: our Duck, keyed by the kick after its fader");
+  if (dk) {
+    const float g0 = (daw_synth_points_at(dk->params, DUCK_POINTS, 0.001) + 1) /
+                     2,
+                g1 = (daw_synth_points_at(dk->params, DUCK_POINTS, 0.25) + 1) /
+                     2;
+    DAW_TEST_ASSERT(
+        dk->params[DUCK_SHAPE] == DUCK_SHAPE_DRAWN &&
+            dk->params[DUCK_SYNC] == 1 && dk->params[DUCK_DIV] == 3 &&
+            g0 < 0.01f && fabsf(g1 - 0.5f) < 0.01f,
+        "its curve the graph, a 1/4 from each kick (%g %g)", g0, g1);
+  }
+  const DAW_CHAIN *lo = split && split->n_chains == 2 ? split->chains[0] : NULL;
+  DAW_TEST_ASSERT(
+      kick && split && split->split == DAW_RACK_BANDS_12 && lo &&
+          lo->n_devices == 1 && !strcmp(lo->devices[0]->type->id, "daw.duck") &&
+          lo->devices[0]->input[1].track == kick->id && split->n_routes == 0,
+      "split: a Duck in the low band, keyed the same");
+  DAW_TEST_ASSERT(pan && pan->n_routes == 1 && pan->routes[0].param == UT_PAN,
+                  "the pan alone: still a rack's LFO");
+  DAW_TEST_ASSERT(report && strstr(report, "keyed by Kick's audio"),
+                  "reported, naming the kick");
+  daw_project_free(p);
+  free(report);
+  free(f);
+}
+
 /* OTT's wrapper: the VST2 (its id "TTfX"), or a VST3 wrapping it
  * (Steinberg's class id "XTSV" + the id; FL keeps the VST2's
  * parameters); its 19 parameters, the rest at their middles */
@@ -2845,7 +2957,8 @@ static void test_import(void) {
                     "loaded back: a placeholder's sidechain kept");
     DAW_TEST_ASSERT(q && q->n_tracks == 6 && ql && ql->state &&
                         strstr(ql->state, ".vstpreset") &&
-                        track_named(q, "Kick")->n_clips == 1,
+                        track_named(q, "Kick")->n_clips == 2 &&
+                        track_named(q, "Kick")->clips[1]->muted,
                     "loaded back: tracks, clips, the plugin and its state");
     daw_project_free(q);
   }
@@ -2867,10 +2980,30 @@ static void test_import(void) {
   DAW_TRACK *loop = p ? track_named(p, "Loop") : NULL;
   DAW_TEST_ASSERT(loop && loop->n_clips == 1 && report &&
                       strstr(report, "a sample missing: kick.wav (not beside "
-                                     "the .flp)"),
+                                     "the .flp, nor at its path)"),
                   "a loose .flp: a sample beside it found, one not reported");
   daw_project_free(p);
   free(report);
+  /* FL's path re-rooted below the .flp's folders: C:\Users\x\Packs\
+   * kick.wav as DIR/Users/x/Packs/kick.wav, then as DIR/Packs/kick.wav
+   * (its leading folders dropped) -- never by its bare name alone */
+  static const char *const AT[] = {"Users/x/Packs", "Packs"};
+  for (int i = 0; i < 2; i++) {
+    char sub[600], kick[700];
+    snprintf(sub, sizeof sub, "%s/%s", dir, AT[i]);
+    daw_file_mkdirs(sub);
+    snprintf(kick, sizeof kick, "%s/kick.wav", sub);
+    fx_wav(kick, 48000, 4800, 60, 0.5, -1);
+    snprintf(work, sizeof work, "%s/work%d", dir, 3 + i);
+    p = daw_flp_import(flp, RATE, work, cache, 0, 0, &report, err, sizeof err);
+    DAW_TEST_ASSERT(
+        p && p->n_keymaps == 1 && p->keymaps[0]->regions[0].sample &&
+            !(report && strstr(report, "kick.wav")),
+        "a loose .flp's sample found at its FL path, under %s", AT[i]);
+    daw_project_free(p);
+    free(report);
+    unlink(kick);
+  }
   free(w);
   free(f);
 }
@@ -3171,6 +3304,7 @@ int main(void) {
   test_mda();
   test_ott();
   test_lfotool();
+  test_duck();
   test_imager();
   test_imager1();
   test_imager11();

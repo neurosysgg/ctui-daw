@@ -4,6 +4,105 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 91 (2026-10-28) [ctui-wm 295]: muted clips, FL checked against itself, Receive, the Duck
+
+The user's notes from trying the converted projects. **Muted clips**:
+`DAW_CLIP.muted` (Ableton's clip activator: `0`, the clip's menu; an
+undo step), skipped by the score and the audio regions, carried by
+copies, splits, ranges and comps, saved as `"muted": true` (only when
+set), drawn grey "(muted)"; FL's muted playlist items now muted clips
+(their notes kept, the song's length what plays, what's counted
+counted once). plan_test, project_test, flp_test.
+
+**FL checked against itself** (`tools/flp_verify.py`; `import --map`
+writes which track / device each insert, slot and channel became):
+alien house's pre-master as FL has it (its Multipass off at 0 % in FL
+too: bit-identical with and without). Fixed from what the 34 projects
+showed (ctui-wm's notes/flp.md "Checked against FL"): an insert's routes
+past its parent (FL sums every route that's on) were dropped -- now a
+**Receive** (`daw.receive`, a track's audio summed in at a gain) at the
+start of the other bus's chain, the master's too; FL 26.1's slot index
+with bit 8 set (two plugins of Chaos dropped); a sidechain into the
+master never wired, and one into an effect with no side input (saved,
+dropped on reading back) -- now the first effect that takes one; an
+audio clip channel played by a pattern's notes -- its sample on our
+sampler on a track of its own. The checker clean on all 34; project.json
+saved again the same text on all 34.
+
+**The Duck** (the user's call: a sidechain drop-in keyed by the kick's
+audio, for volume-only ducks): c-µdsp's `fx/onset.c` (its
+52740ce), `daw.duck` (onsets of its key
+bus each play its curve once, resting at its end -- no pumping without a
+kick; points drawn in the LFO editor), the import's kick (the outermost
+playing insert named kick, else a channel) keying every plain or split
+LFOTool duck off the kick's own path. alien house's bass: -48 dB from
+the MIDI-retriggered rack (the notes on the kick there), -15 dB unkeyed.
+
+Found on the way: the effect picker held 32 entries, so on a MIDI track
+it stopped at the Disperser -- Imager, Dynamics, Vintage Compressor,
+Maximizer and the Audio Effect Rack couldn't be picked, and the screens
+cases meant to add the rack added the Disperser. DAW_UI_PICK_MAX 96;
+the cases' keys counted to what their comments say; a `duck` case; the
+`arrange` case mutes a clip and undoes it.
+
+## Session 90 (2026-10-27) [ctui-wm 294]: packages, the Projects view, the user's projects converted
+
+For "production" use (the user's calls: a converted FL zip is a folder
+plus a .tar.gz beside it, like FL's zipped package; our own gzip on
+ctui's deflate; the browser a start screen and ctrl+O).
+
+**Packages** (`src/import/pack.c`): `ctui-daw pack FOLDER [OUT]` and
+`unpack PKG FOLDER`; SONG takes a .tar.gz (unpacked into the cache's
+packages/ for render / play / tree, marked once whole; on the screen
+into the folder beside it, which is then the project). ustar with pax
+past 255 bytes; gzip members of 512 KiB of tar (ctui's fixed-Huffman
+deflate where smaller, else stored), each member's deflated length in a
+"CD" extra field (BGZF's way) so reading is member by member in bounded
+memory; a plain one-member .tar.gz (GNU tar's) read whole up to 1 GiB.
+Files keep their times (a project's Saved, its package's freshness).
+Refused: absolute paths, "..", links, a folder not empty. GNU tar and
+gzip read ours, ours reads GNU's (ustar, gnu long names, pax). ~35 MB/s
+packing (take me away: 107.5 MB in 92.1, 3.1 s; GNU tar -6: 85.7);
+unpacking 0.7 s. pack_test (round trip, long paths, members, broken and
+cut-short packages, escaping paths), the fuzz harness `pack` (its first
+run: OOMs from a forged trailer size -- now bounded by deflate's 1032:1;
+9 min clean since).
+
+**FL's paths re-rooted** (flp_file.c): a loose .flp's sample not beside
+it is looked for at FL's own path, the drive letter dropped, below each
+folder the .flp is in (nearest first), then with leading folders
+dropped down to folder + file -- never the bare name ("SNARE
+(consolidated).wav" names a different sound in every project). bassti
+battle 6's seven missing samples all found (C:\tekk samples\..., C:\neuro.SYS
+PROJECTS\SAMPLES\...), Project_1's Audio/ three of seven. flp_test: found
+under Users/x/Packs, then under Packs.
+
+**The Projects view** (`src/ui/projects.c`, `src/ui/screen/projects_view.c`):
+config.json's `"projects"` (default ~/Music/ctui-daw) a row each --
+BPM, length (the tempo map's segments), tracks, size, saved, packed (✓ /
+older); groups (folders holding projects, an EP's) first; a package
+alone. Enter opens behind (an open job beside the import's: IMPORT_KEY,
+Esc stops it; unsaved changes ask once), a package alone unpacked
+beside it first; p packs behind (PACK_KEY; a save doesn't wait for it),
+s sorts, r reads again. `ctui-daw` without a song opens on it when there
+are projects (none: as before, so every starter screen is the same).
+ctrl+S's first folder and Export's default under the projects folder.
+`daw_project_peek` reads a project.json's summary (23 entries listed
+in 87 ms from the user's folder). projects_test; the screens' new
+`projects` case (a project, a group, a package opened); every other
+screen the same as HEAD's.
+
+**The user's projects converted** (`tools/fl_convert.py SRC [DEST]`):
+neuro.SYS PROJECTS' 34 FL projects (31 zips, 3 loose .flps; Backup/
+autosaves, stems and remix-package zips left out) into ~/Music/ctui-daw,
+subfolders mirrored (who are u EP/, MANTRA M/), FL's X/X.flp folded: 12
+GB of folders, 31 packages; all load, all packages gzip -t / tar t
+clean. Imports keep only the samples played (178 mcdonalds' zip holds
+another song's stems: 501 MB -> 7 MB). Still missing: Project_1's four
+V_RIOT foley hits (FL's path C:\tekk samples\V_RIOT_sample_pack\..., on
+disk one folder deeper), who are u idea 2's DRUMS MIDI (consolidated)
+and SNARE (consolidated)_4 (nowhere on the drive).
+
 ## Session 89, final (2026-10-27) [ctui-wm 293]: a stem's fader moves with its frames
 
 who are u's CHOPS CONS (no devices, one clip, a volume lane) read -18.5

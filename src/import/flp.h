@@ -34,11 +34,11 @@
  * index onto ours; the rest of FL's own placeholders. Kilohearts'
  * Disperser, Limiter, Distortion and Convolver as ours (khs_build.c).
  *
- * What doesn't -- the master's automation, the mixer's EQ, muted
- * playlist items, the other arrangements, slides and per-note pan / fine
- * pitch / mod X and Y, reversed audio clips, the channels' envelopes --
- * is counted in the report, a
- * line each, so nothing goes quietly. */
+ * Muted playlist items come across as muted clips. What doesn't -- the
+ * master's automation, the mixer's EQ, the other arrangements, slides and
+ * per-note pan / fine pitch / mod X and Y, reversed audio clips, the channels'
+ * envelopes -- is counted in the report, a line each, so nothing goes quietly.
+ */
 
 /* the files the project names: FL's paths (Windows ones) for them */
 typedef struct {
@@ -64,6 +64,12 @@ typedef struct {
    * themselves: placeholders, played where they're installed (a Windows
    * one under wine: io/wine.h) -- ours measured against them, in place */
   int keep_plugins;
+  /* set: what came of FL's mixer and channels, as JSON (malloc'd) for a
+   * check against FL's own (tools/flp_verify.py) -- each insert's track
+   * (an index into p->tracks, -1 the master) and each slot's device as
+   * its path there (chain indexes down through racks), each channel's
+   * track */
+  char **map;
 } DAW_FLP_FILES;
 
 /* an .flp's bytes (n of them) as a new project at rate; what didn't come
@@ -84,6 +90,13 @@ DAW_PROJECT *daw_flp_import(const char *path, uint32_t rate, const char *work,
                             char **report, char *err, size_t errlen);
 
 #define DAW_FLP_KEEP_PLUGINS 1u /* DAW_FLP_FILES's keep_plugins */
+
+/* daw_flp_import, with the map (DAW_FLP_FILES's) into *map (NULL: not
+ * asked) */
+DAW_PROJECT *daw_flp_import_map(const char *path, uint32_t rate,
+                                const char *work, const char *cache,
+                                uint64_t head, unsigned flags, char **report,
+                                char **map, char *err, size_t errlen);
 
 /* whether path names an FL project: an .flp, or a .zip with one in it */
 int daw_flp_is(const char *path);

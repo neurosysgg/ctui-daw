@@ -203,7 +203,7 @@ int daw_ui_pad_note(const DAW_UI_PANEL *p, int gx, int gy);
 
 /* the effects a chain can take, in the registry's order (the effect
  * rack among them): how many went into out */
-#define DAW_UI_PICK_MAX 32
+#define DAW_UI_PICK_MAX 96
 int daw_ui_effects(const DAW_DEVICE_TYPE **out, int cap);
 
 /* the instruments a track without one can take at its head (the

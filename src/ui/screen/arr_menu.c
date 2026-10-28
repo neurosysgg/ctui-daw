@@ -214,6 +214,11 @@ static void lane_menu(SCREEN *s, int row, int col) {
                                   .act = DAW_SCREEN_ACT_ARR,
                                   .arg = DAW_SCREEN_ARR_DELETE,
                                   .flags = none};
+    it[n++] = (CTUI_POPMENU_ITEM){.label = c->muted ? "&Unmute" : "&Mute",
+                                  .keys = "0",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_CLIP_MUTE,
+                                  .flags = none};
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     it[n++] = (CTUI_POPMENU_ITEM){.label = "&Loop the clip",
                                   .keys = "Ctrl+L",

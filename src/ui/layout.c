@@ -223,7 +223,7 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
     }
   }
   int w = x + gw;
-  if (d->type->matrix) {
+  if (d->type->matrix && d->type->matrix->rows) { /* (a Duck's has none) */
     w += table(lo, panel, d, row, col + w, rows);
   }
   /* a rack with a modulator to spare: the cell adding it (d13b) */

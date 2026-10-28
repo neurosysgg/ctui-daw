@@ -269,8 +269,12 @@ typedef struct {
   DAW_PROJECT *p;
   const DAW_FLP_FILES *files;
   DAW_TRACK **track; /* by the channel's index in doc->ch, NULL none */
-  DAW_CLIP **open;   /* the item being placed: its clip per channel */
-  size_t *touched;   /* the channels open has a clip for */
+  /* an audio clip channel's notes' track (a pattern's notes play its
+   * sample, as a sampler's), NULL none; the same as track when it has no
+   * clips of its own */
+  DAW_TRACK **noted;
+  DAW_CLIP **open; /* the item being placed: its clip per channel */
+  size_t *touched; /* the channels open has a clip for */
   size_t n_touched;
   DAW_SAMPLE **sample; /* an audio clip channel's, read once */
   char *tried;
@@ -283,6 +287,17 @@ typedef struct {
   int64_t end;
   /* counted, a report line each */
   size_t muted, slides, orphans, fine, pan, mods;
+  int muting; /* the playlist item being placed is muted */
+  /* the Duck (session 91): the kick its LFOTools key from -- an insert
+   * (kick_ins, its track once placed) or a channel (kick_ch) --, the
+   * inserts on the kick's own path (it, or routed into it: no Duck, it
+   * would key itself), the insert whose slots are being made (-1 a
+   * channel's), the Ducks made */
+  int kick_ins, kick_ch;
+  char *in_kick;
+  int cur_ins;
+  DAW_DEVICE **ducks;
+  size_t n_ducks, cap_ducks;
 } FLP_BUILD;
 
 /* flp_build.c: doc into a new project at rate (NULL out of memory) */

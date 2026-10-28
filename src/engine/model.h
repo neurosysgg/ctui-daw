@@ -80,6 +80,9 @@ typedef struct {
   uint32_t bpm_milli;        /* its audio's tempo, thousandths of a BPM */
   DAW_WARP_MARKER *markers;  /* by tick and by frame, both rising */
   size_t n_markers, cap_markers;
+  /* deactivated (session 91; Ableton's clip activator, FL's muted
+   * playlist clip): kept where it is, edited as any, never played */
+  int muted;
 } DAW_CLIP;
 
 /* the most return tracks (Ableton's A..L), and a drum rack's returns */

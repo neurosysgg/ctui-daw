@@ -628,7 +628,36 @@ static void test_view(void) {
   daw_project_free(p);
 }
 
+/* a muted clip (session 91): "muted": true, only when it is */
+static void test_muted(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "Synth", DAW_TRACK_MIDI, -1);
+  daw_clip_add(t, 0, 960);
+  DAW_CLIP *c = daw_clip_add(t, 960, 960);
+  daw_clip_note(c, 0, 240, 60, 0.8f);
+  char *plain = text_of(p, NULL);
+  c->muted = 1;
+  char *t1 = text_of(p, NULL);
+  DAW_PROJECT *q = t1 ? parse(t1, NULL, NULL, 0) : NULL;
+  DAW_TEST_ASSERT(plain && !strstr(plain, "muted") && t1 &&
+                      strstr(t1, "\"muted\": true"),
+                  "written only for a muted clip");
+  DAW_TEST_ASSERT(q && q->n_tracks == 1 && q->tracks[0]->n_clips == 2 &&
+                      !q->tracks[0]->clips[0]->muted &&
+                      q->tracks[0]->clips[1]->muted &&
+                      q->tracks[0]->clips[1]->n_notes == 1,
+                  "read back: muted, its notes kept");
+  char *t2 = q ? text_of(q, NULL) : NULL;
+  DAW_TEST_ASSERT(t2 && !strcmp(t1, t2), "the same text back");
+  free(plain);
+  free(t1);
+  free(t2);
+  daw_project_free(q);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_muted();
   test_view();
   test_automation();
   test_returns();

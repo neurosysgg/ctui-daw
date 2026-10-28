@@ -129,6 +129,11 @@ or offline, and a command line:
   renamed, deleted; every edit an undo step. Right-click menus on
   clips, lanes, headers, the ruler, the devices and the roll's notes;
   double clicks make clips and tracks, "+" adds tracks and devices.
+- **Muted clips** (session 91; Ableton's clip activator): `0` or the
+  clip's menu mutes / unmutes the clip at the cursor (an undo step); a
+  muted clip is drawn grey, "(muted)", kept, copied, split and saved
+  (`"muted": true`) as any, never played. FL's muted playlist clips come
+  across so.
 - **Audio clips** (`src/engine/clips.c`, `src/import/audio_clip.c`,
   `src/ui/screen/clip_view.c`), Ableton's with warping off: audio tracks
   (ctrl+T; ctrl+shift+T a MIDI one) hold clips of a sample that play at
@@ -199,7 +204,9 @@ or offline, and a command line:
   split into a MIDI clip per channel (windowed by an item's start
   offset; a layer's notes on each of its channels), an audio clip
   channel's clips on an audio track (from their offset in the sample,
-  fades, gain; a stretched one a warped clip, its speed FL's), the
+  fades, gain; a stretched one a warped clip, its speed FL's; one played
+  by a pattern's notes too, its sample on the sampler on a track of its
+  own), muted items as muted clips, the
   instruments: a sampler channel's sample on the sampler (one shot, as
   FL plays it, unless it loops or its volume envelope is on; its root
   key), a VST3 a placeholder holding its FL state as a .vstpreset --
@@ -212,8 +219,10 @@ or offline, and a command line:
   slot off bypassed, a mix below 100 % an Audio Effect Rack of wet and
   dry -- one whose on switch or mix is automated too, a Utility in each
   chain carrying its level), the master's on the master; faders, pans, mute and solo, route
-  levels, sends, a sidechain-only route keying the target's first
-  effect (FL's curves guessed: 0 dB at 80 %, +5.6 dB at the top).
+  levels, sends, a route past an insert's parent (FL sums every one
+  that's on) a Receive at the start of that bus's chain (the master's
+  too), a sidechain-only route keying the target's first effect that
+  takes one (FL's curves guessed: 0 dB at 80 %, +5.6 dB at the top).
   Automation (fl3): each automation clip placed on the playlist lays its
   window of points onto the lanes of what it moves (several targets, a
   lane each) -- a channel's volume and pan, a fader (a flattened one the
@@ -275,7 +284,13 @@ or offline, and a command line:
   on (Trig) by the notes of the FL MIDI Out channel on its MIDI port;
   its crossover split as the rack split into two bands at 12 dB at its
   frequency, the Utility in the band it ducks; its pan alone as the
-  LFO on the Utility's pan; one with its filter, pan with the volume,
+  LFO on the Utility's pan. A duck (the volume alone, from its start,
+  split or not) in a project with a kick becomes our **Duck** instead
+  (session 91, the user's call): keyed by the kick's audio -- the
+  outermost insert named "kick" that playing channels feed, else a
+  playing channel named so; not on the kick's own path --, its curve the
+  same fit, a cycle from each kick, nothing pumping where none plays. One
+  with its filter, pan with the volume,
   MIDI gate / velocity / rate modes, swing, PWM or a graph's warp a
   placeholder, reported. iZotope's Ozone Imager 2 and Imager 1 (the
   VST2, or the VST3 wrapping it; their zlib'd JSON states, Imager 1's
@@ -297,9 +312,12 @@ or offline, and a command line:
   (Clarity, Stabilizer, ...) an "izotope" placeholder each, passing
   audio.
   The samples found by their file
-  name in the zip, else beside the .flp. What doesn't come across yet -- the master's
+  name in the zip, else beside the .flp, else at FL's own path re-rooted
+  (the drive FL saw mounted here: `C:\tekk samples\x.wav` below each
+  folder the .flp is in, then with its leading folders dropped, never by
+  the bare name). What doesn't come across yet -- the master's
   automation (no lanes there), the mixer's
-  EQ and stereo separation, muted playlist clips, the other arrangements, slides and per-note pan / fine pitch /
+  EQ and stereo separation, the other arrangements, slides and per-note pan / fine pitch /
   mod X Y, an audio clip's pitch and reverse, a stretch that keeps pitch
   (played re-pitched) -- is a line of import.txt. The same ways in as a
   `.dawproject`'s (the browser's Enter on an .flp or a zip holding one,
@@ -324,6 +342,39 @@ or offline, and a command line:
   stay where they are, named by path). The same project writes the same
   file; read back, it renders the same bits; a missing file loads with
   a warning, its instrument empty but still named.
+- **Packages** (`src/import/pack.c`; FL's zipped package as a
+  .tar.gz): `ctui-daw pack FOLDER` writes FOLDER.tar.gz beside it --
+  NAME/project.json, samples/, plugins/, every file but dot files --,
+  any tar reads it (ustar, pax past 255 bytes; gzip members of 512 KiB,
+  ctui's deflate or stored, each one's length in its extra field so the
+  reader goes member by member). `ctui-daw unpack` and SONG read it back
+  (a package as SONG: unpacked into the cache for `render` / `play` /
+  `tree`; on the screen into the folder beside it, then that folder's
+  the project). Nothing outside the folder is written (no absolute
+  paths, no "..", no links). `tools/fl_convert.py SRC [DEST]` imports a
+  folder of FL projects (.flp, FL's zips; FL's Backup/ autosaves left
+  out) into DEST (the projects folder by default), SRC's subfolders
+  mirrored, each zip's also packed beside it; a log per project in
+  DEST/.convert/. `tools/flp_verify.py FILE|DIR...` holds an import
+  against FL's own file, read on its own (channels, inserts, slots,
+  routes, the playlist): every slot a device in FL's order, off / mix
+  as FL has them, every route that sounds (a parent, a send, a
+  Receive), sidechains keyed, channels on their insert, muted where FL
+  has them off, a clip per item; and project.json saved again the same
+  text (`ctui-daw import --map MAP` writes which track and device each
+  insert, slot and channel became).
+- **The Projects view** (ctrl+O; `src/ui/projects.c`,
+  `src/ui/screen/projects_view.c`): the projects folder
+  (config.json's `"projects"`, ~/Music/ctui-daw by default) a row each
+  -- a project's BPM, length, tracks, size, when it was saved and
+  whether its package is up to date (✓, "older" once it's saved since);
+  a package alone; a folder of projects as a group (Enter / → in, ← /
+  Backspace out). Enter opens one behind (the song plays on; unsaved
+  changes ask once); a package alone is unpacked into the folder beside
+  it first. `p` packs the project under the cursor (behind), `s` sorts by
+  date or name, `r` reads the folder again. `ctui-daw` without a song
+  opens on it when there are projects. ctrl+S's first folder and
+  Export's default are under the projects folder too.
 - **Undo** (`src/engine/edit.c`): every edit is a command of reversible
   steps -- data touched before it changes, devices / chains / tracks /
   clips put in or taken out (never freed while an undo can bring them
@@ -520,6 +571,17 @@ or offline, and a command line:
   after its devices (heard or not: a muted ghost kick keys) or after its
   mixer, the source built ahead of the device in the same block (a loop
   refuses to build).
+- **Receive** (`daw.receive`, `src/engine/receive.c`): another track's
+  audio (its sidechain input) summed into the chain at a gain -- what an
+  FL insert routed to two buses becomes on the second one.
+- **Duck** (`daw.duck`, `src/engine/duck.c`; c-µdsp's `fx/onset.c`): a
+  sidechain ducker keyed by a track's audio: each onset there (over the
+  threshold, a 6 dB jump over what it had been doing, the guard's ms
+  after the last) plays its curve once -- a division synced, or ms --,
+  its gain the curve's level times the depth; before the first onset and
+  after a cycle it rests at the curve's end. The curve is points, drawn
+  in the LFO editor (its view on the panel); by default silence back to
+  unity, steep first. Sample-accurate, no latency.
 
 - **The sampler** (`daw.sampler`, `src/engine/sampler_device.c`): a
   keymap of regions (SFZ's model: key and velocity ranges, roots, tune,
@@ -745,6 +807,8 @@ ctui-daw render SONG OUT.wav [--tail-ms N] [--float] [--threads N]
 ctui-daw tree SONG               # the tracks, chains and plan
 ctui-daw save SONG FOLDER        # as a project (a .utrk converted)
 ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER   # the same, its report as import.txt
+ctui-daw pack FOLDER [OUT.tar.gz]  # a project packed (FOLDER.tar.gz beside it)
+ctui-daw unpack PACKAGE.tar.gz FOLDER
 ctui-daw play SONG [--driver pipewire|null] [--quantum N]
                    [--loop BAR-BAR] [--metronome] [--seconds S]
                    [--threads N] [--stats]
@@ -922,7 +986,8 @@ The browser's places: home and ~/Music, plus a config's
 (`~/.config/ctui-daw/config.json`, else ctui-wm's):
 
 ```json
-{"browser": {"places": [{"name": "FL packs", "path": "~/Desktop/FL-Studio/drive_c/Program Files/Image-Line/FL Studio 2025/Data/Patches/Packs"}]}}
+{"projects": "~/Music/ctui-daw",
+ "browser": {"places": [{"name": "FL packs", "path": "~/Desktop/FL-Studio/drive_c/Program Files/Image-Line/FL Studio 2025/Data/Patches/Packs"}]}}
 ```
 
 `play` takes keys on a terminal: space play / stop, `0` to the start,

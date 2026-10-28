@@ -15,6 +15,7 @@
 
 #include "bitcrush.h"
 #include "convolver.h"
+#include "duck.h"
 #include "dynamics.h"
 #include "effects.h"
 #include "ensemble.h"
@@ -32,6 +33,7 @@
 #include "multiband.h"
 #include "phaser.h"
 #include "pitchshift.h"
+#include "receive.h"
 #include "reverser.h"
 #include "sampler_device.h"
 #include "shifter.h"
@@ -750,6 +752,8 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_vocoder_type,
     &daw_multiband_type,
     &daw_utility_type,
+    &daw_receive_type,
+    &daw_duck_type,
     &daw_imager_type,
     &daw_mbdynamics_type,
     &daw_vintagecomp_type,

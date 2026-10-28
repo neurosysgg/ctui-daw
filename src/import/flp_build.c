@@ -7,6 +7,7 @@
 #include "engine/tempo.h"
 
 #include <math.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -176,7 +177,7 @@ static void tempo(FLP_BUILD *b) {
  */
 
 static void grow_end(FLP_BUILD *b, int64_t end) {
-  if (end > b->end) {
+  if (!b->muting && end > b->end) {
     b->end = end;
   }
 }
@@ -184,7 +185,7 @@ static void grow_end(FLP_BUILD *b, int64_t end) {
 /* note n of an item at pos (its window from so) into channel k's clip */
 static void place(FLP_BUILD *b, size_t k, const FLP_ITEM *it, uint32_t so,
                   const FLP_NOTE *n) {
-  DAW_TRACK *t = b->track[k];
+  DAW_TRACK *t = b->noted[k] ? b->noted[k] : b->track[k];
   if (!t || t->kind != DAW_TRACK_MIDI) {
     return;
   }
@@ -195,6 +196,7 @@ static void place(FLP_BUILD *b, size_t k, const FLP_ITEM *it, uint32_t so,
       daw_flp_failed(b);
       return;
     }
+    clip->muted = (it->flags & FLP_ITEM_MUTED) != 0;
     b->open[k] = clip;
     b->touched[b->n_touched++] = k;
   }
@@ -228,16 +230,18 @@ static void pattern_item(FLP_BUILD *b, const FLP_ITEM *it) {
     if (n->pos < so || n->pos - so >= it->len) {
       continue;
     }
+    /* what's left out counted once: a muted item's copies not again */
+    const size_t once = !b->muting;
     if (n->flags & FLP_NOTE_SLIDE) {
-      b->slides++;
+      b->slides += once;
       continue;
     }
-    b->fine += n->fine != 120;
-    b->pan += n->pan != 64;
-    b->mods += n->mod_x != 128 || n->mod_y != 128;
+    b->fine += once && n->fine != 120;
+    b->pan += once && n->pan != 64;
+    b->mods += once && (n->mod_x != 128 || n->mod_y != 128);
     const FLP_CHANNEL *c = daw_flp_channel(d, n->chan);
     if (!c) {
-      b->orphans++;
+      b->orphans += once;
       continue;
     }
     if (c->type != FLP_LAYER) {
@@ -336,6 +340,7 @@ static void audio_item(FLP_BUILD *b, size_t k, const FLP_ITEM *it) {
     daw_flp_failed(b);
     return;
   }
+  clip->muted = (it->flags & FLP_ITEM_MUTED) != 0;
   const uint32_t bpm = c->stretched ? stretch_bpm(b, c, s) : 0;
   if (bpm) {
     clip->warp = 1;
@@ -357,10 +362,10 @@ static void playlist(FLP_BUILD *b) {
   FLP_DOC *d = b->doc;
   for (size_t i = 0; i < d->n_items && !d->failed; i++) {
     const FLP_ITEM *it = &d->items[i];
-    if (it->flags & FLP_ITEM_MUTED) {
-      b->muted++;
-      continue;
-    }
+    /* a muted one kept as a muted clip (the user's call, session 91),
+     * the song's length left to what plays */
+    b->muting = (it->flags & FLP_ITEM_MUTED) != 0;
+    b->muted += (size_t)b->muting;
     if (it->item >= FLP_PATTERN_BASE) {
       pattern_item(b, it);
       continue;
@@ -413,7 +418,7 @@ static void counted(FLP_BUILD *b) {
                    d->major);
   }
   if (b->muted) {
-    daw_flp_report(d, "%zu muted playlist clip%s: left out", b->muted,
+    daw_flp_report(d, "%zu muted playlist clip%s: kept, muted", b->muted,
                    b->muted == 1 ? "" : "s");
   }
   if (d->n_arrangements > 1) {
@@ -443,9 +448,117 @@ static void counted(FLP_BUILD *b) {
   }
 }
 
+/* --- the map (tools/flp_verify.py's) ------------------------------------ */
+
+typedef struct {
+  char *s;
+  size_t n, cap;
+  int failed;
+} MAPBUF;
+
+static void mput(MAPBUF *m, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+static void mput(MAPBUF *m, const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  const int k = vsnprintf(NULL, 0, fmt, ap);
+  va_end(ap);
+  if (m->failed || k < 0) {
+    m->failed = 1;
+    return;
+  }
+  if (m->n + (size_t)k + 1 > m->cap) {
+    const size_t cap = (m->n + (size_t)k + 1) * 2;
+    char *t = realloc(m->s, cap);
+    if (!t) {
+      m->failed = 1;
+      return;
+    }
+    m->s = t;
+    m->cap = cap;
+  }
+  va_start(ap, fmt);
+  vsnprintf(m->s + m->n, m->cap - m->n, fmt, ap);
+  va_end(ap);
+  m->n += (size_t)k;
+}
+
+/* dev's path below chain c (indexes, depth of them), 1 if it's there */
+static int path_of(const DAW_CHAIN *c, const DAW_DEVICE *dev, int *path,
+                   int depth, int *len) {
+  for (size_t i = 0; i < c->n_devices && depth < 30; i++) {
+    path[depth] = (int)i;
+    if (c->devices[i] == dev) {
+      *len = depth + 1;
+      return 1;
+    }
+    for (size_t k = 0; k < c->devices[i]->n_chains && depth + 2 < 30; k++) {
+      path[depth + 1] = (int)k;
+      if (path_of(c->devices[i]->chains[k], dev, path, depth + 2, len)) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+static void map_track(MAPBUF *m, const DAW_PROJECT *p, const DAW_TRACK *t) {
+  if (!t) {
+    mput(m, "null");
+  } else {
+    mput(m, "%d", daw_track_index(p, t));
+  }
+}
+
+static char *map_text(const FLP_BUILD *b) {
+  const FLP_DOC *d = b->doc;
+  MAPBUF m = {0};
+  mput(&m, "{\"inserts\": [");
+  for (size_t i = 0; b->placed && i < (size_t)d->n_ins; i++) {
+    const FLP_PLACED *pl = &b->placed[i];
+    mput(&m, "%s\n  {\"insert\": %zu, \"track\": ", i ? "," : "", i);
+    if (i == 0) {
+      mput(&m, "-1");
+    } else {
+      map_track(&m, b->p, pl->track);
+    }
+    mput(&m, ", \"ret\": %d, \"flat\": %d, \"slots\": {", pl->ret, pl->flat);
+    const DAW_CHAIN *c = i == 0      ? &b->p->master
+                         : pl->track ? &pl->track->chain
+                                     : NULL;
+    int first = 1;
+    for (int k = 0; c && k < FLP_SLOTS; k++) {
+      int path[30], len = 0;
+      if (!pl->slot[k] || !path_of(c, pl->slot[k], path, 0, &len)) {
+        continue;
+      }
+      mput(&m, "%s\"%d\": [", first ? "" : ", ", k);
+      for (int j = 0; j < len; j++) {
+        mput(&m, "%s%d", j ? ", " : "", path[j]);
+      }
+      mput(&m, "]");
+      first = 0;
+    }
+    mput(&m, "}}");
+  }
+  mput(&m, "],\n \"channels\": [");
+  for (size_t i = 0; i < d->n_ch; i++) {
+    mput(&m, "%s\n  {\"channel\": %d, \"track\": ", i ? "," : "", d->ch[i].num);
+    map_track(&m, b->p, b->track[i]);
+    mput(&m, "}");
+  }
+  mput(&m, "]}\n");
+  if (m.failed) {
+    free(m.s);
+    return NULL;
+  }
+  return m.s;
+}
+
 DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
                            const DAW_FLP_FILES *files) {
-  FLP_BUILD b = {.doc = doc, .files = files};
+  FLP_BUILD b = {
+      .doc = doc, .files = files, .kick_ins = -1, .kick_ch = -1, .cur_ins = -1};
   b.p = daw_project_new(rate);
   const size_t n = doc->n_ch ? doc->n_ch : 1;
   b.track = calloc(n, sizeof *b.track);
@@ -454,8 +567,9 @@ DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
   b.sample = calloc(n, sizeof *b.sample);
   b.tried = calloc(n, 1);
   b.inst = calloc(n, sizeof *b.inst);
+  b.noted = calloc(n, sizeof *b.noted);
   if (!b.p || !b.track || !b.open || !b.touched || !b.sample || !b.tried ||
-      !b.inst) {
+      !b.inst || !b.noted) {
     daw_flp_failed(&b);
   } else {
     tempo(&b);
@@ -468,6 +582,9 @@ DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
     if (b.end > b.p->length) {
       b.p->length = b.end;
     }
+    if (files && files->map && !doc->failed) {
+      *files->map = map_text(&b);
+    }
   }
   free(b.track);
   free(b.open);
@@ -475,6 +592,9 @@ DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
   free(b.sample);
   free(b.tried);
   free(b.inst);
+  free(b.noted);
+  free(b.in_kick);
+  free(b.ducks);
   free(b.placed);
   free(b.natives);
   free(b.ears);

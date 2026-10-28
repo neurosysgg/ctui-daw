@@ -3,6 +3,30 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
+## State, FL checked, the Duck (session 91 = ctui-wm 295)
+
+Muted clips, `tools/flp_verify.py` (clean on the 34), Receive for FL's
+extra routes, the Duck for LFOTool's ducks (HISTORY.md "Session 91").
+c-µdsp's `fx/onset.c` committed there (52740ce) and vendored. Open: a project
+whose kick is only consolidated audio under a name without "kick" gets
+no Duck (the rack stays); the Duck's key is post-mixer (a muted kick bus
+ducks nothing); channels' volume automation doesn't reach an audio clip
+channel's "(notes)" track.
+
+## State, projects (session 90 = ctui-wm 294)
+
+Packages (.tar.gz: `pack`, `unpack`, SONG), the Projects view (ctrl+O,
+the start screen; config.json's `"projects"`), FL's sample paths
+re-rooted, `tools/fl_convert.py`: the user's 34 FL projects in
+~/Music/ctui-daw (HISTORY.md "Session 90"). Next (the user's "later"):
+the Projects view's deep view -- a project's samples, chains, plugins
+(placeholders, what's missing) without opening it. Open: a sample
+search across the browser's places for an FL path that doesn't re-root
+(Project_1's V_RIOT foley, one folder deeper on disk); the list read on
+the UI thread (87 ms for 23: a cache by mtime if it grows); packing
+on one thread (~35 MB/s; members are independent, so threads would
+scale); a package isn't re-packed on save (its row says "older").
+
 ## State (2026-10-18, session 28 = ctui-wm session 238)
 
 d6 committed whole (VST3 plugins in the DAW). d7a committed (5188ec7,

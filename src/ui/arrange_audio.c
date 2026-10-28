@@ -31,6 +31,7 @@ void daw_arr_audio_from(const DAW_PROJECT *p, DAW_CLIP *to,
  * playing there */
 static int copy_body(const DAW_PROJECT *p, DAW_CLIP *to, const DAW_CLIP *from,
                      int64_t at, int64_t shift) {
+  to->muted = from->muted;
   if (from->sample) {
     daw_arr_audio_from(p, to, from, at);
     return 1;
@@ -251,6 +252,7 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c) {
   d->fade_out = c->fade_out;
   d->warp = c->warp;
   d->bpm_milli = c->bpm_milli;
+  d->muted = c->muted;
   if (!daw_arr_copy_notes(d, c, INT64_MIN, INT64_MAX, 0) ||
       !daw_arr_copy_markers(d, c, 0)) {
     daw_clip_free(d);
@@ -422,6 +424,7 @@ int daw_arr_comp(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
     if (!d) {
       return 0;
     }
+    d->muted = c->muted;
     if (c->sample) {
       daw_arr_audio_from(p, d, c, x);
       d->fade_in = x > cs ? daw_arr_declick(p) : d->fade_in;

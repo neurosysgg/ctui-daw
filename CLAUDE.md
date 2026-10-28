@@ -102,8 +102,8 @@ on the tools' scripts.
 
 A change to a parser of outside input -- the SFZ parser, the
 .dawproject import (dawproject*.c, zip.c), the FL Studio import
-(flp*.c), the .vstpreset reader -- gets a few minutes of
-`tools/fuzz.py NAME` (sfz, dawproject, flp, vstpreset; `all`) and a `tools/fuzz.py all --replay` (every corpus
+(flp*.c), the .vstpreset reader, the package reader (pack.c) -- gets a few minutes of
+`tools/fuzz.py NAME` (sfz, dawproject, flp, vstpreset, khs, pack; `all`) and a `tools/fuzz.py all --replay` (every corpus
 input once). The harnesses are tools/fuzz/NAME.c, linked with the whole
 library (`make FUZZ=1`, build-fuzz/); the corpora and crashes live in
 ~/.cache/ctui-daw/fuzz/, seeded from tools/fuzz/seeds/NAME/; a crash

@@ -323,7 +323,7 @@ or offline, and a command line:
   `.dawproject`'s (the browser's Enter on an .flp or a zip holding one,
   `ctui-daw import`, SONG); `tools/flp_census.py` counts what a folder
   of projects holds (`--check`: the import under ASan on each).
-- **The piano roll** (`src/ui/roll.c`, `src/ui/screen/roll_view.c`): a
+- **The piano roll** (`src/ui/roll.c`, `src/ui/screen/roll_view.c`, `roll_edit.c`): a
   clip's notes under the Arrangement in place of the devices (Enter or a
   double click on the clip; shift+Tab switches, as Ableton's detail
   view): a keyboard down the left, the song's bars across, notes in the
@@ -333,7 +333,7 @@ or offline, and a command line:
   transposed, trimmed, resized, duplicated, quantized and their
   velocities changed, by keys or the mouse; what a note lands on gives
   way on its pitch (Ableton's rule); every edit an undo step.
-- **Projects** (`src/import/project.c`): a folder, NAME/project.json
+- **Projects** (`src/import/project.c`, `project_write.c`): a folder, NAME/project.json
   (readable, diffable JSON: tracks, groups, clips and notes, the tempo
   map, every device as its preset, sidechains, learned controllers),
   NAME/plugins/ (the plugins' states) and
@@ -1070,53 +1070,21 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   edit.c        undo: commands of reversible steps
   device.h      the device ABI (instruments, effects, MIDI effects;
                 racks)
-  devices.c     the built-in devices over c-µdsp
-  synth.c       daw.synth, the polyphonic synth
-  fm.c          daw.fm, the FM synth (Operator's shape); fm_params.c
-                its parameters described; fm_internal.h
-  eq8.c         daw.eq8, EQ Eight
-  eq3.c         daw.eq3, EQ Three (v4d2)
-  graphiceq.c   daw.graphiceq, Kilohearts' Carve EQ's graphic EQ
-  imager.c      daw.imager, Ozone 11 Imager's multiband imager
-  mbdynamics.c  daw.mbdynamics, Ozone 11 Dynamics' linear-phase bands
-  vintagecomp.c daw.vintagecomp, Ozone 11's Vintage Compressor
-  maximizer.c   daw.maximizer, Ozone 11's Maximizer (IRC IV, a model)
-  dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
-  effects.c     daw.delay, daw.chorus, daw.saturator, daw.disperser
-  reverb.c      daw.reverb, the FDN (Kilohearts' Reverb's knobs too)
-  ensemble.c    daw.ensemble, Kilohearts' Ensemble
-  vocoder.c     daw.vocoder, Ableton's Vocoder and Vocodex's extras
-  utility.c     daw.utility, Ableton's Utility (v1)
-  phaser.c      daw.phaser, the Phaser-Flanger (v4d3)
-  reverser.c    daw.reverser, Kilohearts' Reverser (v4d4)
-  shifter.c     daw.shifter, the frequency Shifter (v4d5)
-  transient.c   daw.transient, the Transient Shaper (v4d6)
-  pitchshift.c  daw.pitchshift, the granular Pitch Shifter (v4d7)
-  convolver.c   daw.convolver, an impulse response's reverb / cab (d12)
-  irgen.c       the factory impulse responses, generated
-  multiband.c   daw.multiband, Multiband Dynamics (OTT a preset)
-  updown.c      daw.dynamics, Kilohearts' Dynamics (v4c)
-  arp.c         daw.arpeggiator (d11)
-  midifx.c      the other MIDI effects: chord, note length, pitch,
-                random, scale, velocity; what they share
-  bands.c       an effect rack's split into bands (the plan's, d10d)
-  fx.h          what the effects share: glides, the control period
-  plan.c        the model compiled for rendering (instances kept): the
-                plan's life, notes, meters, the mixer's calls;
-                plan_build.c (the ops built: the tree walked, gains,
-                what's heard), plan_latency.c (sidechains, delay
-                compensation), plan_control.c (macros, learned
-                controllers, modulators, automation), plan_deps.c (the
-                ops' dependencies, tasks), plan_process.c (a block run:
-                one thread or the pool); plan_internal.h
+  devices.c     the built-in devices over c-µdsp: the table
+  modulator.c   a rack's modulators; control.c macros, routes, MIDI learn
+  automation.c  a track's lanes
+  midi.c        MIDI coming in, decoded; param.c a parameter's ranges,
+                text and parsing
   profile.c     the plan's clock (-DDAW_PROFILE: make PROFILE=1)
   clips.c       audio tracks' clips as they play: regions, streaming
                 slots claimed ahead
   score.c       the notes stamped with their frames
   render.c      the offline transport
   engine.c      the realtime one: songs swapped, transport, meters,
-                the browser's preview
-  sampler_device.c  daw.sampler over a keymap
+                the browser's preview, live MIDI (the realtime side);
+                engine_ui.c the UI side (the engine made, songs
+                installed, commands sent, state read); engine_internal.h
+  pool.c        the plan's threads; adapt.c their count, live
   missing.c     placeholders for plugins not installed (VST3s played once
                 they are: io/plugins/plugins.c)
   bridge.c      a plugin in its own process as a device: the shared
@@ -1124,52 +1092,110 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
   stream.c      streaming's slots and rings (the protocol, no I/O)
   capture.c     recording's lanes, rings and marks (the same)
   ring.c        the SPSC ring; seqlock.h the state out
-src/import/   files in and out: project.c (the project folder),
-              preset.c (presets), devjson.c (a device as JSON, both
-              share it), files.c; utrk.c (µOS's tracker), utrk/ (its
-              song.c, lifted); sfz.c (SFZ), folder.c (a folder of
-              samples by name, a kit, YIN's roots), sample_load.c,
-              impulses.c (the Impulses folder, its factory set written),
-              audio_clip.c (a file as a clip's sample: converted,
-              its waveform); dawproject.c (.dawproject's project.xml
-              into a project: the tree, time, tempo, markers, the
-              whole), dawproject_tracks.c (devices, tracks),
-              dawproject_clips.c (clips), dawproject_internal.h,
-              dawproject_file.c (its zip's files),
-              zip.c (a zip read, a file's or in memory: zip64,
-              stored / deflated); flp.c (an
-              FL Studio project's events into a document), flp_build.c
-              (the document into a project: time, the playlist),
-              flp_mixer.c (the tracks: channels, inserts as groups /
-              returns), flp_devices.c (plugins, the sampler),
-              flp_auto.c (automation onto lanes, the tempo's),
-              flp_fx.c (FL's own effects as ours, mda Overdrive,
-              OTT), flp_lfotool.c (Xfer's LFOTool), flp_imager.c
-              (iZotope's Ozone Imager 2, 1 and 11), flp_ozone.c
-              (Ozone 11), flp_vocodex.c (FL's
-              Vocodex), flp_khs.c
-              (Kilohearts' plugins), khs.c (their states: the zip,
-              state.json, the modules, a container's snap-ins),
-              khs_build.c (their modules as our devices),
-              flp_file.c (its zip's or folder's files), flp_internal.h
+  plan/         the model compiled for rendering (instances kept):
+                plan.c (the plan's life, notes, meters, the mixer's
+                calls), plan_build.c (the ops built: the tree walked,
+                instances, racks, tracks), plan_gains.c (the live gains,
+                what's heard: solo and mute), plan_latency.c (sidechains, delay
+                compensation), plan_control.c (macros, learned
+                controllers, modulators, automation), plan_deps.c (the
+                ops' dependencies, tasks), plan_process.c (a block run:
+                one thread or the pool); plan_internal.h
+  instruments/  synth.c (daw.synth, the polyphonic synth: voices,
+                control, rendering; synth_params.c its parameters
+                described, the matrix's destinations; synth_internal.h),
+                fm.c (daw.fm, the FM synth, Operator's shape: its sound;
+                fm_params.c its parameters and type described;
+                fm_internal.h), sampler_device.c
+                (daw.sampler over a keymap), cr.h (a gain ramped over a
+                control period)
+  midifx/       arp.c (daw.arpeggiator, d11), midifx.c (the other MIDI
+                effects: chord, note length, pitch, random, scale,
+                velocity; what they share)
+  effects/      the audio effects; fx.h what they share (glides, the
+                control period)
+    eq8.c         daw.eq8, EQ Eight
+    eq3.c         daw.eq3, EQ Three (v4d2)
+    graphiceq.c   daw.graphiceq, Kilohearts' Carve EQ's graphic EQ
+    imager.c      daw.imager, Ozone 11 Imager's multiband imager
+    mbdynamics.c  daw.mbdynamics, Ozone 11 Dynamics' linear-phase bands
+    vintagecomp.c daw.vintagecomp, Ozone 11's Vintage Compressor
+    maximizer.c   daw.maximizer, Ozone 11's Maximizer (IRC IV, a model)
+    dynamics.c    daw.compressor, daw.gate, daw.limiter (sidechains)
+    updown.c      daw.dynamics, Kilohearts' Dynamics (v4c)
+    multiband.c   daw.multiband, Multiband Dynamics (OTT a preset)
+    duck.c        daw.duck, a duck keyed by a bus's onsets
+    effects.c     daw.delay, daw.chorus, daw.saturator, daw.disperser
+    bitcrush.c    daw.bitcrush, Kilohearts' Bitcrush
+    reverb.c      daw.reverb, the FDN (Kilohearts' Reverb's knobs too)
+    convolver.c   daw.convolver, an impulse response's reverb / cab (d12)
+    irgen.c       the factory impulse responses, generated
+    ensemble.c    daw.ensemble, Kilohearts' Ensemble
+    vocoder.c     daw.vocoder, Ableton's Vocoder and Vocodex's extras
+    utility.c     daw.utility, Ableton's Utility (v1)
+    phaser.c      daw.phaser, the Phaser-Flanger (v4d3)
+    reverser.c    daw.reverser, Kilohearts' Reverser (v4d4)
+    shifter.c     daw.shifter, the frequency Shifter (v4d5)
+    transient.c   daw.transient, the Transient Shaper (v4d6)
+    pitchshift.c  daw.pitchshift, the granular Pitch Shifter (v4d7)
+    receive.c     daw.receive, another track's audio summed in
+    bands.c       an effect rack's split into bands (the plan's, d10d)
+    rackmix.c     an effect rack's dry / wet and gain
+src/import/   files in and out: project.c (the project folder: read,
+              saved), project_write.c (its JSON written, samples
+              copied), project_internal.h,
+              pack.c (a project as a .tar.gz package), preset.c
+              (presets), devjson.c (a device as JSON, both share it),
+              files.c; utrk.c (µOS's tracker), utrk/ (its song.c,
+              lifted); folder.c (a folder of samples by name, a kit,
+              YIN's roots), sample_load.c, impulses.c (the Impulses
+              folder, its factory set written), audio_clip.c (a file
+              as a clip's sample: converted, its waveform); zip.c (a
+              zip read, a file's or in memory: zip64, stored /
+              deflated)
+  sfz/          sfz.c (SFZ)
+  dawproject/   dawproject.c (.dawproject's project.xml into a project:
+                the tree, time, tempo, markers, the whole),
+                dawproject_tracks.c (devices, tracks),
+                dawproject_clips.c (clips), dawproject_file.c (its zip's
+                files), dawproject_internal.h
+  flp/          flp.c (an FL Studio project's events into a document),
+                flp_build.c (the document into a project: time, the
+                playlist), flp_mixer.c (the tracks: channels, inserts as
+                groups / returns), flp_devices.c (plugins, the sampler),
+                flp_auto.c (automation onto lanes, the tempo's),
+                flp_fx.c (FL's own effects as ours, mda Overdrive, OTT),
+                flp_lfotool.c (Xfer's LFOTool), flp_imager.c (iZotope's
+                Ozone Imager 2, 1 and 11), flp_ozone.c (Ozone 11),
+                flp_vocodex.c (FL's Vocodex), flp_khs.c (Kilohearts'
+                plugins), flp_file.c (its zip's or folder's files),
+                flp_internal.h
+  khs/          khs.c (Kilohearts' states: the zip, state.json, the
+                modules, a container's snap-ins), khs_build.c (their
+                modules as our devices), khs_racks.c (the containers --
+                Multipass, Snap Heap -- as racks, their modulations as
+                macros), khs_internal.h
 src/io/       files: audio.c (reading: decode/, ctui-mus's decoders --
               WAV with its smpl chunk, AIFF, FLAC, MP3, Ogg, Vorbis
               in a WAVE), wav.c (libsndfile's writer); drivers:
               driver.c (+ null), pw.c (PipeWire: the duplex node, its
-              links); streamer.c (streaming's reader), recorder.c
-              (recording's writer), latency.c (the round trip measured);
-              vst3_bundle.c (VST3 bundles found, their modules),
-              plugins.c (the run's plugins: the cache's, the scan
-              behind, the hosts, a fresh device adopted, states kept,
-              placeholders played), vstpreset.c (VST3's preset file),
-              vst3scan.c (scans run in the helper, cached), vst3dev.c
-              (a class as a device type), vst3host.c (an instance's
-              helper, block and socket: DAW_HOST's bridge), vst3proto.h
-              (the control socket's messages), futex.h
+              links), pw_midi.c (MIDI in); streamer.c (streaming's
+              reader), recorder.c (recording's writer), latency.c (the
+              round trip measured); export.c, freeze.c, loader.c (the
+              screen's loads behind), livehint.c, futex.h
+  plugins/      plugins.c (the run's plugins: the cache's, the scan
+                behind, the hosts, a fresh device adopted, states kept,
+                placeholders played), vst3_bundle.c (VST3 bundles found,
+                their modules), vst3scan.c (scans run in the helper,
+                cached), vst3dev.c (a class as a device type), vst3host.c
+                (an instance's helper, block and socket: DAW_HOST's
+                bridge), vst3proto.h (the control socket's messages),
+                vstpreset.c (VST3's preset file), wine.c (the helper
+                under wine)
 src/ui/       the screen's logic, no ctui (the suites test it): keys.c
               (the computer keyboard), layout.c (a chain's panels and
-              knobs), arrange.c (the Arrangement: the view, lanes, grid,
-              ruler, hits, the clips' edits, a typed tempo;
+              knobs), arrange/ (arrange.c: the Arrangement: the view,
+              lanes, grid, ruler, hits, the clips' edits, a typed tempo;
               arrange_audio.c: audio clips, warps, take lanes;
               arrange_tracks.c: the clipboard, the tracks' edits,
               flatten and bounce; arrange_internal.h),
@@ -1193,15 +1219,22 @@ src/ui/screen/  the screen itself (ctui): screen.c (helpers, the run),
               arranger.c (the Arrangement drawn), arr_edit.c (its
               edits, take lanes, menu actions), arr_keys.c (its keys,
               the mouse), arr_menu.c (its menus),
-              roll_view.c, clip_view.c, chain_view.c (the chain's
+              roll_view.c (the piano roll drawn), roll_edit.c (its
+              edits, keys, menu, mouse), clip_view.c, chain_view.c (the chain's
               knobs), chain_menu.c (the devices' menus), browser_view.c,
               input_view.c (the inputs: the header row, the picker),
               record_view.c (the record button, takes placed),
               param_view.c (a plugin's parameters), fm_view.c (FM's
               view, its panel's pictures), conv_view.c (a convolver's
               picture, the Impulses opened), tempo_view.c (the tempo
-              lane);
-              screen_internal.h
+              lane), mod_view.c (a device's modulation matrix),
+              mod_menu.c (the knobs' menu: lanes, modulation, depths);
+              screen_internal.h (what the files include: screen.c's
+              and the smaller views' functions) over
+              screen_state_internal.h (the screen's state),
+              screen_devices_internal.h (the device part's files'
+              functions), screen_arrange_internal.h (the
+              Arrangement's)
 src/vst3/     ctui-daw-vst3, the plugins' process (the only code that
               includes VST3 or loads a plugin): host.c (the host's
               objects: IHostApplication, IBStream, IMessage,
@@ -1214,7 +1247,12 @@ src/vst3/     ctui-daw-vst3, the plugins' process (the only code that
               (IEventList, IParameterChanges), main.c; *_win.c the
               same helper built for Windows (ctui-daw-vst3.exe, under
               wine: io/plugins/wine.h)
-src/main.c    the command line
+src/cli/      the command line: main.c (usage, the dispatch),
+              cli_project.c (save, import, tree, pack, unpack, map; the
+              loading every command shares), cli_render.c (render,
+              export), cli_play.c (play, the screen, latency),
+              cli_plugins.c (plugins: scan, --try, --editor);
+              cli_internal.h
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens),
               vst3/plugin.c (the suites' VST3: a gain, a sine; its
               crashing and hanging builds)

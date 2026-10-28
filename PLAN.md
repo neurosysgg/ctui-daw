@@ -3,6 +3,13 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
+## State, the cleanliness pass (session 92 = ctui-wm 296)
+
+The tree in folders by what a file is (README "Layout", CLAUDE.md
+"Files"), every file over ~1100 lines split (HISTORY.md "Session 92").
+Open: bridge_test's plugin text (line 215) can time out under heavy
+load -- a longer wait or a retry there if it shows up again.
+
 ## State, FL checked, the Duck (session 91 = ctui-wm 295)
 
 Muted clips, `tools/flp_verify.py` (clean on the 34), Receive for FL's

@@ -4,3 +4,4 @@ compile_commands.json
 ctui.log
 /ctui-daw-vst3
 /ctui-daw-vst3.exe
+__pycache__/

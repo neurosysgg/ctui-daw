@@ -26,8 +26,8 @@ PipeWire** (`make boundary`; snprintf for its error strings is all it
 takes from stdio). It's what keeps the engine testable headless and
 deterministic, and the same code the realtime thread (d1), the offline
 render and the tests run. Files, devices and screens are `src/io/`,
-`src/import/` and `src/ui/`'s. The screen's logic (`src/ui/*.c`: keys,
-layout) includes no ctui either, so the suites test it headless; only
+`src/import/` and `src/ui/`'s. The screen's logic (`src/ui/*.c`, `arrange/`:
+keys, layout) includes no ctui either, so the suites test it headless; only
 `src/ui/screen/` draws with ctui, and only the binary links it (`make
 boundary` checks both).
 
@@ -39,7 +39,7 @@ boundary` checks both).
 I/O, no waiting, no recursion over the tree. Everything is allocated
 when a song is built (the UI side) and freed there after the realtime
 side hands it back (never before it's done reading it: engine.c's
-CMD_SONG). A device's state is what its type's `size()` says, zeroed by
+CMD_SONG, engine_ui.c's side of it). A device's state is what its type's `size()` says, zeroed by
 the engine; a device's `set_param` is the UI side's, before the instance
 plays -- afterwards every change reaches it through `process` (a kept
 instance's through the plan's pending list, a knob's through
@@ -134,11 +134,21 @@ A file growing past ~1000-1200 lines gets split by concern, ctui-wm's
 way: a private `X_internal.h` beside it with the shared types and the
 functions the files share, prefixed by module (`daw_plan_*` in
 plan_internal.h, `daw_screen_*` in screen_internal.h, `daw_dp_*`,
-`daw_arr_*`, `daw_fm_*`), the rest static. An `X_internal.h` is
+`daw_arr_*`, `daw_fm_*`, `daw_khs_*`, `daw_cli_*`, `daw_project_*`,
+`daw_engine_*`), the rest static. An `X_internal.h` is
 included only from its own directory (`make boundary`). On the
 realtime side keep a per-sample helper in its caller's file (it
 inlines): plan_process.c holds a block's whole run for that reason.
 Tests aren't split (ctui-wm's aren't either).
+
+Folders by what a file is (README "Layout"): a new device goes into
+`src/engine/effects/`, `instruments/` or `midifx/` (Ableton's three
+kinds), the engine's own machinery stays in `src/engine/` (the plan in
+`plan/`); a format's reader gets a folder of its own under
+`src/import/` once it's more than a file or two (`flp/`, `khs/`,
+`dawproject/`); the plugins' host side is `src/io/plugins/`, the
+command line `src/cli/`. A folder past ~30 modules is split the same
+way.
 
 ## Workflow
 

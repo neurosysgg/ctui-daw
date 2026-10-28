@@ -4,6 +4,41 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 92 (2026-10-28) [ctui-wm 296]: a cleanliness pass -- folders, files split
+
+ctui-wm's rules re-run over the tree now that the grunt work is done
+(the user's call). **Folders** (e0f3344, pure moves, every #include
+rewritten from where it resolved before): src/engine/ keeps its own
+machinery, its devices into effects/ (27), instruments/ and midifx/
+(Ableton's three kinds), the plan into plan/; src/import/ a folder per
+format (flp/, khs/, dawproject/, sfz/); src/io/plugins/ (the VST3 host
+side); src/ui/arrange/. `make boundary` recursive over src/engine/, the
+VST3 check over src/ but src/vst3/. CLAUDE.md "Files" says where a new
+file goes.
+
+**Files over ~1100 lines split by concern** (four helpers in worktrees
+of their own, merged): main.c into src/cli/ (main.c, cli_project.c,
+cli_render.c, cli_play.c, cli_plugins.c; daw_cli_*), project.c's writer
+into project_write.c, khs_build.c's containers into khs_racks.c,
+plan_build.c's gains and what's heard into plan_gains.c, engine.c's UI
+side into engine_ui.c (engine_internal.h: the struct, the commands;
+daw_engine_input kept beside daw_engine_process, which it inlines into
+-- checked by disassembly against the old build), synth.c's and fm.c's
+descriptions into synth_params.c / fm_params.c (the per-sample paths
+whole), screen_internal.h over three headers (the state, the device
+part's, the Arrangement's), mod_view.c's menu into mod_menu.c,
+roll_view.c's edits into roll_edit.c. Largest left: effects.c 1074,
+khs_build.c 1030, fm.c 1033, flp_auto.c 1014.
+
+Checked: make check (lint 0 new), tools/screens.py against e0f3344 and
+the moves against their parent (every case the same; one run in four
+showed a highlight a frame off, the harness's timing), tools/fuzz.py
+all --replay clean, make winhost, `make bench` the same hashes
+(dubstep's render maybe 0.5-1 % slower, house and dnb in the noise).
+bridge_test's plugin text (line 215) failed a few times while four
+make checks ran at once (load 36 on 16 cores): a round trip with a
+timeout, on a path nothing here touched; 20 runs quiet all passed.
+
 ## Session 91 (2026-10-28) [ctui-wm 295]: muted clips, FL checked against itself, Receive, the Duck
 
 The user's notes from trying the converted projects. **Muted clips**:

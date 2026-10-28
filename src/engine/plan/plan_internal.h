@@ -213,6 +213,7 @@ typedef struct {
 typedef struct {
   const DAW_DEVICE_TYPE *type;
   void *st;
+  size_t st_size;       /* st's bytes: its type's size() */
   DAW_NOTE_AT *notes;   /* NOTE_QUEUE */
   DAW_PARAM_AT *params; /* param_cap */
   uint32_t n_notes, n_params, param_cap;

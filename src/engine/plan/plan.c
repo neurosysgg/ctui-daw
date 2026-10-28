@@ -449,6 +449,10 @@ void *daw_plan_instance(const DAW_PLAN *pl, size_t i, uint32_t *device_id,
   return pl->inst[i].st;
 }
 
+size_t daw_plan_instance_size(const DAW_PLAN *pl, size_t i) {
+  return pl->inst[i].st_size;
+}
+
 const void *daw_plan_state(const DAW_PLAN *pl, uint32_t device_id) {
   for (size_t i = 0; i < pl->n_inst; i++) {
     if (pl->inst[i].id == device_id) {

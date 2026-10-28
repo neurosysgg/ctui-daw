@@ -161,7 +161,8 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
                            t,          data,          d->params};
   float *params = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
   float *live = malloc((t->n_params ? t->n_params : 1) * sizeof(float));
-  void *st = old ? old->st : calloc(1, t->size(&setup));
+  const size_t st_size = old ? old->st_size : t->size(&setup);
+  void *st = old ? old->st : calloc(1, st_size);
   if (!params || !live || !st ||
       !daw_plan_grow(&pl->inst, &pl->cap_inst, pl->n_inst, sizeof(INST))) {
     free(params);
@@ -176,6 +177,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   memcpy(live, d->params, t->n_params * sizeof(float));
   pl->inst[idx] = (INST){.type = t,
                          .st = st,
+                         .st_size = st_size,
                          .id = d->id,
                          .data = data,
                          .shadow = params,

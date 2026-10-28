@@ -36,9 +36,27 @@
  * --plugins plays the VST3 plugins a project names (the cache's, through
  * their helpers offline, as `ctui-daw render` does; p4): the plan's time
  * then has their round trips in it. Without it they're placeholders,
- * silent and free. */
+ * silent and free.
+ *
+ * Blocks end where the calls' frames do (DAW_RENDER.cut: the driver's
+ * quantum, as live); --grid puts them on the song's own grid instead
+ * (DAW_MAX_BLOCK frames, as `ctui-daw render` does).
+ *
+ * The caches (ctui-wm's notes/dsp-cache.md k0): --census prints the
+ * working set -- the instances' states by device type (their size()) and
+ * the plan's buffers, allocated and touched a block; --evict MB walks MB
+ * of memory before every block, outside its time, so each block finds
+ * the caches holding nothing of the plan's (64: past the L3). The
+ * difference against a run without is what the caches save; by device
+ * type under PROFILE=1. --pin (with --threads) puts the caller and each
+ * worker on a core of its own (CPU i for thread i), so a task the same
+ * thread takes is on the same core too. --gap US sleeps US between
+ * blocks, as the realtime thread idles between cycles (the core's idle
+ * states, what else runs there meanwhile); with --spin it spins instead,
+ * the core kept awake. */
 
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE /* sched_setaffinity: --pin */
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,6 +85,7 @@ static int cmp_double(const void *a, const void *b) {
 typedef struct {
   uint32_t id;
   const char *type;
+  size_t size; /* its state's bytes */
   DAW_PROF_COUNT c;
 } PROF_INST;
 
@@ -80,6 +99,8 @@ typedef struct {
   DAW_PROF_COUNT phase[DAW_PROF_PHASES];
   PROF_INST *inst;
   size_t n_inst;
+  size_t n_bufs;               /* the plan's buffers */
+  double pool_wall, pool_work; /* --threads: daw_plan_cost's, us */
 } RUN;
 
 static float g_sleep_db = 0.0f; /* --sleep's; 0 off */
@@ -89,6 +110,31 @@ static double g_handoff = 500;
 static uint64_t g_shuffle; /* --shuffle's seed; 0 the ops in order */
 static DAW_POOL *g_pool;   /* --threads's, NULL one */
 static int g_plugins;      /* --plugins's */
+static int g_grid;         /* --grid's: blocks on the song's grid */
+
+/* thread i on CPU i: the caller and each of g_pool's workers */
+static void pin(void) {
+  for (unsigned i = 0; i < daw_pool_threads(g_pool); i++) {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(i, &set);
+    if (sched_setaffinity(i ? daw_pool_tid(g_pool, i) : 0, sizeof set, &set)) {
+      fprintf(stderr, "dawbench: thread %u not pinned\n", i);
+    }
+  }
+}
+static long g_gap_us;          /* --gap's: asleep between blocks */
+static int g_spin;             /* --spin: the gap spun, not slept */
+static unsigned char *g_evict; /* --evict's memory, walked a block */
+static size_t g_evict_n;
+
+/* every line of g_evict written: what the caches held is gone (written,
+ * not read, so the plan's dirty lines are written back too) */
+static void evict(void) {
+  for (size_t i = 0; i < g_evict_n; i += 64) {
+    g_evict[i]++;
+  }
+}
 static void graph_open(GRAPH *g, DAW_PLAN *pl, double handoff);
 static void graph_block(GRAPH *g, double d);
 static void graph_hook(void *user, const uint64_t *op_ns, uint64_t serial_ns);
@@ -108,6 +154,7 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
     return 0;
   }
   *open_us = now_us() - t0;
+  rd.cut = !g_grid; /* the driver's quantum, not the song's grid */
   daw_plan_sleep(rd.plan, g_sleep_db);
   if (g_shuffle && !daw_plan_shuffle(rd.plan, g_shuffle)) {
     fprintf(stderr, "dawbench: out of memory\n");
@@ -122,6 +169,18 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
   r->total = 0;
   r->hash = 0xcbf29ce484222325u;
   for (;;) {
+    if (g_evict) {
+      evict();
+    }
+    if (g_gap_us && g_spin) {
+      const double until = now_us() + (double)g_gap_us;
+      while (now_us() < until) {
+      }
+    } else if (g_gap_us) {
+      const struct timespec ts = {g_gap_us / 1000000,
+                                  g_gap_us % 1000000 * 1000};
+      nanosleep(&ts, NULL);
+    }
     const double a = now_us();
     const size_t n = daw_render_next(&rd, buf, block);
     const double d = now_us() - a;
@@ -151,14 +210,20 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
     r->frames += n;
   }
   r->profiled = daw_plan_profile(rd.plan, r->phase);
+  uint64_t wall, work;
+  daw_plan_cost(rd.plan, &wall, &work);
+  r->pool_wall = (double)wall / 1e3;
+  r->pool_work = (double)work / 1e3;
   free(r->inst);
   r->n_inst = daw_plan_instances(rd.plan);
+  r->n_bufs = daw_plan_buffers(rd.plan);
   r->inst = calloc(r->n_inst ? r->n_inst : 1, sizeof(*r->inst));
   for (size_t i = 0; r->inst && i < r->n_inst; i++) {
     const DAW_DEVICE_TYPE *type;
     const void *data;
     daw_plan_instance(rd.plan, i, &r->inst[i].id, &type, &data);
     r->inst[i].type = type->id;
+    r->inst[i].size = daw_plan_instance_size(rd.plan, i);
     daw_plan_profile_inst(rd.plan, i, &r->inst[i].c);
   }
   daw_render_close(&rd);
@@ -286,6 +351,57 @@ static void profile(const DAW_PROJECT *p, const RUN *r, double audio_s) {
   rows_print("instances", rows, n, 20, total, audio_s);
   free(rows);
   free(names);
+}
+
+/* --- the working set (--census) ---------------------------------------- */
+
+typedef struct {
+  const char *type;
+  size_t n, bytes, largest;
+} CENSUS;
+
+static int cmp_census(const void *a, const void *b) {
+  const size_t x = ((const CENSUS *)a)->bytes, y = ((const CENSUS *)b)->bytes;
+  return x < y ? 1 : x > y ? -1 : 0;
+}
+
+static void census(const RUN *r, uint32_t block) {
+  CENSUS *rows = calloc(r->n_inst + 1, sizeof(*rows));
+  size_t n = 0, total = 0;
+  if (!rows) {
+    fprintf(stderr, "dawbench: out of memory\n");
+    exit(1);
+  }
+  for (size_t i = 0; i < r->n_inst; i++) {
+    size_t k = 0;
+    while (k < n && strcmp(rows[k].type, r->inst[i].type)) {
+      k++;
+    }
+    if (k == n) {
+      rows[n++].type = r->inst[i].type;
+    }
+    rows[k].n++;
+    rows[k].bytes += r->inst[i].size;
+    if (r->inst[i].size > rows[k].largest) {
+      rows[k].largest = r->inst[i].size;
+    }
+    total += r->inst[i].size;
+  }
+  qsort(rows, n, sizeof(*rows), cmp_census);
+  printf("\n  the working set: states by device type (size())\n");
+  printf("  %-28s %5s %10s %10s\n", "type", "n", "KB", "largest KB");
+  for (size_t k = 0; k < n; k++) {
+    printf("  %-28.28s %5zu %10.1f %10.1f\n", rows[k].type, rows[k].n,
+           rows[k].bytes / 1024.0, rows[k].largest / 1024.0);
+  }
+  const size_t blk = block < DAW_MAX_BLOCK ? block : DAW_MAX_BLOCK;
+  printf("  %-28s %5zu %10.1f\n", "(all states)", r->n_inst, total / 1024.0);
+  printf("  %-28s %5zu %10.1f %10.1f  (allocated; touched a %u-frame "
+         "block)\n",
+         "(the plan's buffers)", r->n_bufs,
+         r->n_bufs * (double)DAW_MAX_BLOCK * 2 * sizeof(float) / 1024.0,
+         r->n_bufs * (double)blk * 2 * sizeof(float) / 1024.0, (unsigned)blk);
+  free(rows);
 }
 
 /* --- the plan on paper on several threads (--graph) -------------------- */
@@ -673,7 +789,7 @@ int main(int argc, char **argv) {
   uint32_t block = 256, tail_ms = 1000;
   int runs = 3;
   const char *paths[64], *dump_path = NULL;
-  int n_paths = 0, graph = 0;
+  int n_paths = 0, graph = 0, want_census = 0, want_pin = 0;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--block") && i + 1 < argc) {
       block = (uint32_t)strtoul(argv[++i], NULL, 10);
@@ -693,6 +809,22 @@ int main(int argc, char **argv) {
       g_shuffle = strtoull(argv[++i], NULL, 0);
     } else if (!strcmp(argv[i], "--graph")) {
       graph = 1;
+    } else if (!strcmp(argv[i], "--gap") && i + 1 < argc) {
+      g_gap_us = strtol(argv[++i], NULL, 10);
+    } else if (!strcmp(argv[i], "--spin")) {
+      g_spin = 1;
+    } else if (!strcmp(argv[i], "--pin")) {
+      want_pin = 1;
+    } else if (!strcmp(argv[i], "--census")) {
+      want_census = 1;
+    } else if (!strcmp(argv[i], "--evict") && i + 1 < argc) {
+      g_evict_n = (size_t)strtoul(argv[++i], NULL, 10) << 20;
+      if (!g_evict_n || !(g_evict = calloc(g_evict_n, 1))) {
+        fprintf(stderr, "dawbench: no %zu bytes to evict with\n", g_evict_n);
+        return 1;
+      }
+    } else if (!strcmp(argv[i], "--grid")) {
+      g_grid = 1;
     } else if (!strcmp(argv[i], "--plugins")) {
       g_plugins = 1;
     } else if (!strcmp(argv[i], "--handoff") && i + 1 < argc) {
@@ -710,8 +842,12 @@ int main(int argc, char **argv) {
     fprintf(stderr, "usage: dawbench PROJECT... [--block N] [--runs N] "
                     "[--tail-ms N] [--dump F] [--sleep DB] [--graph] "
                     "[--handoff NS] [--shuffle SEED] [--threads N] "
-                    "[--plugins]\n");
+                    "[--plugins] [--grid] [--census] [--evict MB] [--pin] "
+                    "[--gap US [--spin]]\n");
     return 2;
+  }
+  if (want_pin && g_pool) {
+    pin();
   }
   if (g_plugins && !daw_plugins_init()) {
     fprintf(stderr, "dawbench: no plugins (ctui-daw-vst3, its cache)\n");
@@ -770,6 +906,15 @@ int main(int argc, char **argv) {
            100.0 * best.total / 1e6 / audio_s, best.block[best.n / 2],
            best.block[best.n * 99 / 100], best.block[best.n - 1],
            1e6 * block / p->rate, (unsigned long long)best.hash);
+    if (g_pool) {
+      /* the threads' summed work against the same plan on one: what
+       * running on several costs (caches, a task moving cores) */
+      printf("  the pool: %.1f ms on the caller, %.1f ms of work\n",
+             best.pool_wall / 1e3, best.pool_work / 1e3);
+    }
+    if (want_census) {
+      census(&best, g_grid ? DAW_MAX_BLOCK : block);
+    }
     if (best.profiled) {
       profile(p, &best, audio_s);
       printf("\n");
@@ -793,6 +938,7 @@ int main(int argc, char **argv) {
     free(cur.inst);
     daw_project_free(p);
   }
+  free(g_evict);
   if (g_plugins) {
     daw_plugins_fini();
   }

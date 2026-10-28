@@ -223,6 +223,8 @@ const void *daw_plan_state(const DAW_PLAN *pl, uint32_t device_id);
  * before its instance goes: io/plugins/plugins.h's daw_plugins_keep) */
 void *daw_plan_instance(const DAW_PLAN *pl, size_t i, uint32_t *device_id,
                         const DAW_DEVICE_TYPE **type, const void **data);
+/* instance i's state's bytes (its type's size()): dawbench's census */
+size_t daw_plan_instance_size(const DAW_PLAN *pl, size_t i);
 
 /* -DDAW_PROFILE builds (profile.h): the time the plan's steps and buffer
  * ops took since it was built, into phases (DAW_PROF_PHASES of them), and

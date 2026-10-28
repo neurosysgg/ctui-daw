@@ -4,6 +4,23 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 93 (2026-10-28) [ctui-wm 297]: the caches measured
+
+ctui-wm's notes/dsp-cache.md (outside advice on cache and AVX-512,
+refined; k0-k2 measured here). dawbench (b99ec93): `--census` (states
+by device type through the new `daw_plan_instance_size`, the buffers),
+`--evict MB`, `--gap US [--spin]`, `--pin`, with `--threads` the pool's
+summed work; and `DAW_RENDER.cut` set, so `--block N` renders N-frame
+blocks again (session 89's grid had made them 1024-frame blocks handed
+out in pieces), `--grid` the old shape -- genproj's hashes the same
+both ways. Found: a cold block +120-155 us at any size; live at 256
+the cost is mostly the clock waking from idle (perf: 4.58 -> 3.91 GHz),
+not the caches; padding the buffers' stride and a home thread per task
+tried and reverted (no gain / a loss). The user's projects: up to 99
+MB of state, nearly all the convolver; `stage_run`'s whole long-stage
+multiply-add in one block is a 2.5-4 ms block every 4096 frames (ill).
+Serum 2's helpers: ~4 % of a core each, +38 % with the L3 emptied.
+
 ## Session 92 (2026-10-28) [ctui-wm 296]: a cleanliness pass -- folders, files split
 
 ctui-wm's rules re-run over the tree now that the grunt work is done

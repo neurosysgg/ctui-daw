@@ -3,6 +3,16 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
+## State, the caches (session 93 = ctui-wm 297)
+
+dawbench measures the caches (--census, --evict, --gap [--spin], --pin,
+the pool's work; blocks of the size asked again, --grid for the song's
+grid; HISTORY.md "Session 93", ctui-wm's notes/dsp-cache.md). Open:
+**the convolver's long stages spread over their period** (dsp-cache.md
+k6: `stage_run` does a stage's whole multiply-add in one block -- ill's
+every-4096-frames spike, past a 64-frame deadline; renders with a
+convolver would move in their last bits: the user's call).
+
 ## State, the cleanliness pass (session 92 = ctui-wm 296)
 
 The tree in folders by what a file is (README "Layout", CLAUDE.md

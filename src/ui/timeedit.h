@@ -8,7 +8,7 @@
 #include "engine/edit.h"
 #include "engine/model.h"
 
-/* A time selection's edits past the clips' (ui/arrange.h's
+/* A time selection's edits past the clips' (ui/arrange/arrange.h's
  * daw_arr_range_*): the automation and the tempo copied and pasted with
  * a range, the automation cleared with it, and time itself taken out of
  * the song or put in (Ableton's Delete Time and Insert Silence) -- the

@@ -1,4 +1,4 @@
-/* d6c1: the plugins a run knows (io/plugins.c) -- the cache's at once,
+/* d6c1: the plugins a run knows (io/plugins/plugins.c) -- the cache's at once,
  * the rest scanned behind, a second start from the cache alone -- and a
  * plugin added fresh taking its own values and state from the instance
  * the plan made, not the scan's defaults. d6c3: their states kept,
@@ -21,16 +21,16 @@
 #include "daw_test.h"
 #include "engine/automation.h"
 #include "engine/edit.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/render.h"
-#include "import/dawproject.h"
+#include "import/dawproject/dawproject.h"
 #include "import/files.h"
 #include "import/preset.h"
 #include "import/project.h"
-#include "io/plugins.h"
-#include "io/vst3dev.h"
-#include "io/vst3host.h"
-#include "io/vstpreset.h"
+#include "io/plugins/plugins.h"
+#include "io/plugins/vst3dev.h"
+#include "io/plugins/vst3host.h"
+#include "io/plugins/vstpreset.h"
 #include "zip_write.h"
 
 #define TEST_BUNDLE VST3_TEST "/ctui-daw-test.vst3"

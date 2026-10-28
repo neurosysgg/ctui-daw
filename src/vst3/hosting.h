@@ -3,7 +3,7 @@
 
 /* `ctui-daw-vst3 host BUNDLE CID`: one instance of a class, played
  * through the bridge's block (engine/bridge.h) mapped from fd 3, its
- * state over the control socket on fd 4 (io/vst3proto.h). The instance
+ * state over the control socket on fd 4 (io/plugins/vst3proto.h). The instance
  * is set up as a host does -- buses arranged (stereo where it can,
  * else what the plugin says) and activated, setupProcessing, setActive,
  * setProcessing -- the block READY, then blocks are processed on a

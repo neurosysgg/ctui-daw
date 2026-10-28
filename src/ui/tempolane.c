@@ -1,6 +1,6 @@
 #include "tempolane.h"
 
-#include "arrange.h"
+#include "ui/arrange/arrange.h"
 
 #include <math.h>
 

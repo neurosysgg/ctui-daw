@@ -6,7 +6,7 @@
  * and the track is frozen -- an undo step -- its clips and devices out
  * of the plan and locked (daw_screen_frozen), its mixer and sends still
  * live. Unfreeze Track thaws it (the file stays, for an undo). Flatten
- * (d9f) makes a frozen track's file its clips (ui/arrange.h's
+ * (d9f) makes a frozen track's file its clips (ui/arrange/arrange.h's
  * daw_arr_flatten); Bounce to New Track renders a track or a group the
  * same way, in the same box, onto a new audio track under it. */
 
@@ -14,7 +14,7 @@
 
 #include "import/audio_clip.h"
 #include "import/files.h"
-#include "io/plugins.h"
+#include "io/plugins/plugins.h"
 #include "screen_internal.h"
 
 /* where frozen (bounced) files go: the project's samples/frozen

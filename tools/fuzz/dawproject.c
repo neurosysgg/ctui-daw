@@ -1,5 +1,5 @@
-/* libFuzzer on the .dawproject import (src/import/dawproject.c, zip.c):
- * files from outside. The first byte picks: even, the rest is a
+/* libFuzzer on the .dawproject import (src/import/dawproject/dawproject.c,
+ * zip.c): files from outside. The first byte picks: even, the rest is a
  * project.xml (its audio files silence, an eighth of a second to a
  * second by their path's length; no states read); odd, a zip's end and
  * central directory. `tools/fuzz.py dawproject` builds and runs it
@@ -10,7 +10,7 @@
 #include <string.h>
 
 #include "engine/model.h"
-#include "import/dawproject.h"
+#include "import/dawproject/dawproject.h"
 #include "import/zip.h"
 
 #define RATE 48000

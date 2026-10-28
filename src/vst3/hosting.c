@@ -25,7 +25,7 @@
 #include "editor.h"
 #include "hostcore.h"
 #include "io/futex.h"
-#include "io/vst3proto.h"
+#include "io/plugins/vst3proto.h"
 #include "module.h"
 #include "runloop.h"
 

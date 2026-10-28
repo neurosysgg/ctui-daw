@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "engine/automation.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/pool.h"
 #include "engine/render.h"
 #include "engine/stream.h"

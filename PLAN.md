@@ -46,7 +46,7 @@ and an FM view). **d8a and d8b committed**: c-µdsp's
 band-limited tables and FM operator (`wtab.c`) and Operator's envelope
 (`openv.c`; c-µdsp 6d4fdbf, vendored); `daw.fm`, four operators through
 11 algorithms, their waves, envelopes, voices and spread
-(`src/engine/fm.c`). **d8c committed** (a704e17): FM's filter and its
+(`src/engine/instruments/fm.c`). **d8c committed** (a704e17): FM's filter and its
 envelope, the pitch envelope, a per-voice LFO, an eight-row matrix,
 factory presets (`presets/daw.fm/`, the browser's Factory place).
 **d8d committed** (5408b1d; d8 whole): FM's panel draws the algorithm, each
@@ -126,7 +126,7 @@ layouts; FPC, Slicex, the arp: few).
 v1 built (session 65; ctui-wm's notes/vst-replace.md): `daw.utility`,
 Ableton's Utility; FL's Balance / Stereo Enhancer as one, an automated
 slot's on / mix through two of them. v2 built (session 66): the
-Kilohearts reader (`src/import/khs.c`: the zip in memory, state.json,
+Kilohearts reader (`src/import/khs/khs.c`: the zip in memory, state.json,
 the modules by their model's type, a container's snap-ins); FL's
 Kilohearts plugins read and reported. v3a built (session 66,
 `khs_build.c`): Disperser, kHs Limiter, kHs Distortion made ours (3326

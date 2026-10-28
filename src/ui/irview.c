@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "engine/convolver.h"
+#include "engine/effects/convolver.h"
 
 /* the file's peak over 256 stretches (both channels, its loudest one at
  * 1), kept for the last file asked about: a panel redrawn doesn't read

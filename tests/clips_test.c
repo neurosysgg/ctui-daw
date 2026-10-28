@@ -19,7 +19,7 @@
 #include "daw_test.h"
 #include "engine/clips.h"
 #include "engine/model.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/render.h"
 #include "engine/stream.h"
 #include "import/sample_load.h"

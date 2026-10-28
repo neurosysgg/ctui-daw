@@ -1,4 +1,4 @@
-/* Kilohearts' plugin states (import/khs.h; ctui-wm's notes/vst-replace.md
+/* Kilohearts' plugin states (import/khs/khs.h; ctui-wm's notes/vst-replace.md
  * v2): states made here -- a u32 1, a u32 length, a zip (stored or
  * deflated) holding state.json -- read; their values as Kilohearts
  * writes them (strings) and as JSON's own; the module table; a Snap Heap's
@@ -17,13 +17,13 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
-#include "engine/eq3.h"
-#include "engine/graphiceq.h"
+#include "engine/effects/eq3.h"
+#include "engine/effects/graphiceq.h"
+#include "engine/effects/updown.h"
 #include "engine/model.h"
-#include "engine/updown.h"
 #include "fx/shape.h"
-#include "import/khs.h"
-#include "import/khs_build.h"
+#include "import/khs/khs.h"
+#include "import/khs/khs_build.h"
 #include "import/zip.h"
 #include "zip_write.h"
 

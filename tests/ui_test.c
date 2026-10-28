@@ -13,10 +13,10 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
-#include "engine/fm.h"
+#include "engine/instruments/fm.h"
+#include "engine/instruments/synth.h"
 #include "engine/model.h"
 #include "engine/modulator.h"
-#include "engine/synth.h"
 #include "ui/browser.h"
 #include "ui/envelope.h"
 #include "ui/fmedit.h"

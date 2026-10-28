@@ -9,7 +9,7 @@
 
 #include "screen_internal.h"
 
-#include "engine/synth.h"
+#include "engine/instruments/synth.h"
 
 /* --- drawing ------------------------------------------------------------- */
 

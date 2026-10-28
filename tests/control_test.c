@@ -10,7 +10,7 @@
 #include "daw_test.h"
 #include "engine/control.h"
 #include "engine/engine.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "rt_guard.h"
 
 #define RATE 48000

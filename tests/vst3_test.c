@@ -13,8 +13,8 @@
 #include <unistd.h>
 
 #include "daw_test.h"
-#include "io/vst3_bundle.h"
-#include "io/vst3scan.h"
+#include "io/plugins/vst3_bundle.h"
+#include "io/plugins/vst3scan.h"
 #include "vst3/host.h"
 #include "vst3/runloop.h"
 #include "vst3/scan.h"

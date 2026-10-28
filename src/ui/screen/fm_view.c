@@ -12,7 +12,7 @@
 
 #include "screen_internal.h"
 
-#include "engine/fm.h"
+#include "engine/instruments/fm.h"
 
 /* the device the view shows (the selected track's, by id), NULL gone */
 static DAW_DEVICE *dev(const SCREEN *s) {

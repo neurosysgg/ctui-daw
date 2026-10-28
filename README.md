@@ -19,7 +19,7 @@ the effects (d2f), the sampler and the drum rack (d2e) beside the synth
 (d2d), the screen (d2b) and MIDI in (d2c) over the engine, playing live
 or offline, and a command line:
 
-- **VST3 plugins, found** (d6a; `src/vst3/`, `src/io/vst3scan.c`):
+- **VST3 plugins, found** (d6a; `src/vst3/`, `src/io/plugins/vst3scan.c`):
   `ctui-daw-vst3`, the process a plugin lives in apart from the DAW,
   hosts VST3 over Steinberg's C API (`vendor/vst3_c_api`; no C++).
   `ctui-daw plugins [--rescan]` lists what's under ~/.vst3,
@@ -30,7 +30,7 @@ or offline, and a command line:
   the results, failures too, cached in `~/.cache/ctui-daw/vst3.json`
   until the module changes.
 - **VST3 plugins, played** (d6b; `src/engine/bridge.c`,
-  `src/io/vst3host.c`, `src/io/vst3dev.c`, `src/vst3/hosting.c`): a
+  `src/io/plugins/vst3host.c`, `src/io/plugins/vst3dev.c`, `src/vst3/hosting.c`): a
   scanned class is a device type made at run time (`vst3.<class id>`,
   the plugin's parameter ids its own), each instance a helper process of
   its own (`ctui-daw-vst3 host`) on a block they share (a memfd) and a
@@ -50,7 +50,7 @@ or offline, and a command line:
   middle of its 0..1 stand-in), as they reach the built-in synth and
   sampler. `ctui-daw plugins` lists what each maps; `ctui-daw plugins
   --try NAME` plays one offline: a note or a sweep, its times and levels.
-- **Windows VST3s, under wine** (`src/io/wine.c`, `src/vst3/*_win.c`):
+- **Windows VST3s, under wine** (`src/io/plugins/wine.c`, `src/vst3/*_win.c`):
   with `CTUI_DAW_WINE=PREFIX` its `drive_c/Program Files/Common
   Files/VST3` is searched too, and a bundle holding a Windows module is
   scanned and played by `ctui-daw-vst3.exe` (`make winhost`; beside
@@ -61,7 +61,7 @@ or offline, and a command line:
   FL.zip DIR` keeps an FL project's Kilohearts and iZotope VST3s as
   themselves instead of ours -- the plugins and ours rendered from the
   same project, stem against stem (ctui-wm's notes/render-tests.md).
-- **VST3 plugins in the DAW** (d6c1; `src/io/plugins.c`): the plugins
+- **VST3 plugins in the DAW** (d6c1; `src/io/plugins/plugins.c`): the plugins
   known from the cache as ctui-daw starts (a project naming them
   loads), the rest scanned behind while the screen runs. The browser's
   Plugins place (ctrl+B) lists them Ableton's way -- Instruments /
@@ -100,7 +100,7 @@ or offline, and a command line:
   a preset the plugin loads itself is read back into the model (one
   undo step). `ctui-daw plugins --editor NAME [SECONDS]` opens one on
   its own (what its helper tells printed).
-- **A plugin's state** (d6c3; `src/io/plugins.c`): saved with the
+- **A plugin's state** (d6c3; `src/io/plugins/plugins.c`): saved with the
   project (its bytes in NAME/plugins/, a file named by them; files no
   longer named go at the next save) and inline in a preset, set back
   when either loads, its picked knobs too. Taken from the live instance
@@ -114,7 +114,7 @@ or offline, and a command line:
   scan behind finds later too, while nothing's been edited yet. The panel's top edge
   shows a plugin's latency, or "✕ crashed" / "✕ didn't load": shift+C
   (or a click there) starts it again from the state it last gave.
-- **The Arrangement** (`src/ui/arrange.c`, `src/ui/screen/arranger.c`),
+- **The Arrangement** (`src/ui/arrange/arrange.c`, `src/ui/screen/arranger.c`),
   Ableton's: the tracks down (headers with meters, mute / solo, groups
   folding), time across (a ruler in bars and beats, a grid --
   adaptive, narrowest to widest, or fixed from 8 bars to 1/32, triplets
@@ -169,7 +169,7 @@ or offline, and a command line:
   moves it (on 16ths; shift: free), alt+← → move the picked one (, and
   . pick), Del or a right click takes it out; each an undo step, saved
   with the project.
-- **`.dawproject` import** (`src/import/dawproject.c`, `zip.c`,
+- **`.dawproject` import** (`src/import/dawproject/dawproject.c`, `zip.c`,
   `dawproject_file.c`; `src/engine/missing.c`): Bitwig's open
   interchange format -- what flp2bitwig's DawVert route makes of FL
   Studio projects, what Bitwig, Studio One and Cubase export -- read
@@ -187,14 +187,14 @@ or offline, and a command line:
   placeholder keeping its name, id and state file (passing audio, or a
   silent instrument: "Serum 2 (vst3, missing)" on its panel); a VST3
   installed here is played instead (d6c4), its state read from the
-  file's .vstpreset (`src/io/vstpreset.c`). What doesn't come across -- automation, sends, per-note
+  file's .vstpreset (`src/io/plugins/vstpreset.c`). What doesn't come across -- automation, sends, per-note
   expressions, a stretch past what a clip plays (8x) or its BPM's range
   (20 .. 999), a looped audio clip's repeats,
   the session view -- is a line of the report, saved as import.txt
   beside the project. From the browser (Enter on a `.dawproject`: a new
   folder under ~/Music/ctui-daw, opened) or `ctui-daw import`; every
   other command takes one as SONG too.
-- **FL Studio import** (fl1-fl4; `src/import/flp.c`, `flp_build.c`,
+- **FL Studio import** (fl1-fl4; `src/import/flp/flp.c`, `flp_build.c`,
   `flp_file.c`; ctui-wm's notes/flp.md): an .flp, or FL's zipped
   package of one with its samples, read straight from its events --
   FL 25.2's three-byte event 172 and FL 26.1's 88-byte playlist items
@@ -435,7 +435,7 @@ or offline, and a command line:
   (`presets/` beside the binary, or `$CTUI_DAW_FACTORY`). A sampler's
   SFZ, folder or file is loaded again by its path; a plugin's state is
   in the file (base64).
-- **The effects** (`src/engine/eq8.c`, `dynamics.c`, `effects.c`;
+- **The effects** (`src/engine/effects/eq8.c`, `dynamics.c`, `effects.c`;
   their DSP c-µdsp's), Ableton's: EQ Eight (eight bands: cuts at 12 and
   48 dB, shelves, bell, notch, band pass, a matched bell; +-18 dB; scale, output), Compressor (soft knee,
   peak or RMS, makeup, dry / wet, lookahead), Gate (return, hold,
@@ -518,7 +518,7 @@ or offline, and a command line:
   modulator's tick like the level). Every other knob glides 20 ms (the
   stereoize time steps, its taps drawn anew); the same bits at any
   block size and on every build.
-- **The Convolver** (`src/engine/convolver.c`; d12; Ableton's Hybrid
+- **The Convolver** (`src/engine/effects/convolver.c`; d12; Ableton's Hybrid
   Reverb's convolution half, Kilohearts' Convolver): a signal through
   an impulse response (WAV / FLAC: mono, stereo, or four channels as
   true stereo -- LL, LR, RL, RR), with no latency: its first 64 taps
@@ -544,14 +544,14 @@ or offline, and a command line:
   focused Convolver from the browser (an undo step), and a file under
   Impulses opened makes a Convolver after the focused device; saved
   into the project's `samples/` as a sampler's file is.
-- **Impulses** (`src/engine/irgen.c`, `src/import/impulses.c`): Serum
+- **Impulses** (`src/engine/effects/irgen.c`, `src/import/impulses.c`): Serum
   2's way, `~/Documents/ctui-daw/Impulses` (`$CTUI_DAW_IMPULSES`
   instead) -- `Factory/` generated at the first start (rooms, halls and
   a true-stereo one, a cathedral, plates, a spring, guitar and bass
   cabinets, a gated one, a flutter tunnel: 17 FLACs, 4.8 MB, the same
   samples everywhere; none overwritten), `User/` yours; the browser's
   Impulses place. `ctui-daw impulses` writes the missing ones.
-- **MIDI effects** (`src/engine/arp.c`, `midifx.c`; d11), Ableton's
+- **MIDI effects** (`src/engine/midifx/arp.c`, `midifx.c`; d11), Ableton's
   seven: the Arpeggiator (18 styles, synced to the tempo map's ticks or
   free, gate, hold, offset, repeats, retrigger on a note or a beat,
   transposed steps in semitones or the song's scale, a velocity decay),
@@ -571,10 +571,10 @@ or offline, and a command line:
   after its devices (heard or not: a muted ghost kick keys) or after its
   mixer, the source built ahead of the device in the same block (a loop
   refuses to build).
-- **Receive** (`daw.receive`, `src/engine/receive.c`): another track's
+- **Receive** (`daw.receive`, `src/engine/effects/receive.c`): another track's
   audio (its sidechain input) summed into the chain at a gain -- what an
   FL insert routed to two buses becomes on the second one.
-- **Duck** (`daw.duck`, `src/engine/duck.c`; c-µdsp's `fx/onset.c`): a
+- **Duck** (`daw.duck`, `src/engine/effects/duck.c`; c-µdsp's `fx/onset.c`): a
   sidechain ducker keyed by a track's audio: each onset there (over the
   threshold, a 6 dB jump over what it had been doing, the guard's ms
   after the last) plays its curve once -- a division synced, or ms --,
@@ -583,13 +583,13 @@ or offline, and a command line:
   in the LFO editor (its view on the panel); by default silence back to
   unity, steep first. Sample-accurate, no latency.
 
-- **The sampler** (`daw.sampler`, `src/engine/sampler_device.c`): a
+- **The sampler** (`daw.sampler`, `src/engine/instruments/sampler_device.c`): a
   keymap of regions (SFZ's model: key and velocity ranges, roots, tune,
   volume / pan, loops -- continuous, sustain, one-shot -- round robins,
   random layers, release triggers, chokes), up to 64 voices, a cubic
   resampler (c-µdsp), an amp envelope, a filter; the same bits at any
   block size and on every build.
-- **Instruments from SFZ and folders** (`src/import/sfz.c`, `folder.c`):
+- **Instruments from SFZ and folders** (`src/import/sfz/sfz.c`, `folder.c`):
   our own parser for an SFZ subset (includes, defines, the
   global/master/group/region levels), and a folder of samples read by
   its names ("v3", "rr2", "#4", note names, numbers) -- one sound across
@@ -628,7 +628,7 @@ or offline, and a command line:
   pan knob), and the computer keyboard played into the track, a piano
   strip showing what it holds. Without a song it opens a starter
   project (the synth into a delay, a rack layering two chains).
-- **The synth** (`daw.synth`, `src/engine/synth.c`): up to 16 voices
+- **The synth** (`daw.synth`, `src/engine/instruments/synth.c`): up to 16 voices
   (stealing the quietest released, then the oldest held) or one, mono
   or legato, with glide; two oscillators, the first a 2-operator FM
   carrier; a zero-delay-feedback filter (low, band, high, notch) with
@@ -644,7 +644,7 @@ or offline, and a command line:
   Arrangement. Pitch bend, the mod wheel and pressure
   come from MIDI as its parameters (VST3's way); its DSP is c-µdsp's.
   The same bits at any block size and on every build.
-- **FM** (`daw.fm`, `src/engine/fm.c`; d8, after Ableton's Operator):
+- **FM** (`daw.fm`, `src/engine/instruments/fm.c`; d8, after Ableton's Operator):
   four operators A-D through eleven algorithms (from D > C > B > A to
   all four side by side), each a wave -- a sine, saws and squares of 3
   .. 64 harmonics as band-limited tables (c-µdsp's `wtab.c`: nothing
@@ -676,7 +676,7 @@ or offline, and a command line:
   tracks that sum their children (nesting), a device chain per track
   with a mixer (volume, pan, mute, solo), racks holding parallel chains
   with zones (key, velocity, chain selector), racks in racks.
-- **The plan** (`src/engine/plan.h`): the model compiled into a flat
+- **The plan** (`src/engine/plan/plan.h`): the model compiled into a flat
   list of buffer operations and note routes, all memory allocated up
   front; rendering it allocates nothing and recurses nowhere (the
   realtime thread's from d1). Mute and solo the Ableton way, and live:
@@ -1118,7 +1118,7 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
                 the browser's preview
   sampler_device.c  daw.sampler over a keymap
   missing.c     placeholders for plugins not installed (VST3s played once
-                they are: io/plugins.c)
+                they are: io/plugins/plugins.c)
   bridge.c      a plugin in its own process as a device: the shared
                 block, the handoff (memory and atomics; the host waits)
   stream.c      streaming's slots and rings (the protocol, no I/O)
@@ -1213,7 +1213,7 @@ src/vst3/     ctui-daw-vst3, the plugins' process (the only code that
               thread and the control socket around it), lists.c
               (IEventList, IParameterChanges), main.c; *_win.c the
               same helper built for Windows (ctui-daw-vst3.exe, under
-              wine: io/wine.h)
+              wine: io/plugins/wine.h)
 src/main.c    the command line
 tests/        *_test.c (daw_test.h, rt_guard.h), data/ (fixtures, goldens),
               vst3/plugin.c (the suites' VST3: a gain, a sine; its

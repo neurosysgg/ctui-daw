@@ -1,8 +1,8 @@
 #include "timeedit.h"
 
-#include "arrange.h"
 #include "envelope.h"
 #include "tempolane.h"
+#include "ui/arrange/arrange.h"
 
 #include <math.h>
 #include <stdlib.h>

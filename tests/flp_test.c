@@ -1,4 +1,4 @@
-/* FL Studio project import (import/flp.h; fl1): .flp files written here
+/* FL Studio project import (import/flp/flp.h; fl1): .flp files written here
  * event by event -- the header, FL 25.2's 3-byte event 172, UTF-16 and
  * older byte text, channels of every kind, a layer, patterns placed
  * whole and windowed, muted items, 60-, 80- and 88-byte playlist items,
@@ -22,20 +22,20 @@
 #include "daw_test.h"
 #include "engine/automation.h"
 #include "engine/device.h"
-#include "engine/duck.h"
+#include "engine/effects/duck.h"
+#include "engine/effects/multiband.h"
+#include "engine/effects/utility.h"
+#include "engine/effects/vintagecomp.h"
+#include "engine/effects/vocoder.h"
+#include "engine/instruments/synth.h"
 #include "engine/model.h"
 #include "engine/modulator.h"
-#include "engine/multiband.h"
-#include "engine/synth.h"
-#include "engine/utility.h"
-#include "engine/vintagecomp.h"
-#include "engine/vocoder.h"
 #include "fx/eq.h"
 #include "fx/shape.h"
 #include "import/files.h"
-#include "import/flp.h"
+#include "import/flp/flp.h"
 #include "import/project.h"
-#include "io/vstpreset.h"
+#include "io/plugins/vstpreset.h"
 #include "wav_fixture.h"
 #include "zip_write.h"
 

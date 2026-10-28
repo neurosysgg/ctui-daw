@@ -1,4 +1,4 @@
-/* libFuzzer on Kilohearts' plugin states (src/import/khs.c): an FL
+/* libFuzzer on Kilohearts' plugin states (src/import/khs/khs.c): an FL
  * project's VST3 component state from outside -- the header, the zip in
  * memory, state.json, a container's lanes and snap-ins walked to the
  * bottom, each module made ours where we have one (khs_build.c). An input
@@ -14,8 +14,8 @@
 #include <string.h>
 
 #include "engine/model.h"
-#include "import/khs.h"
-#include "import/khs_build.h"
+#include "import/khs/khs.h"
+#include "import/khs/khs_build.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 

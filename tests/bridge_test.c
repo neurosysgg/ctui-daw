@@ -13,7 +13,7 @@
  * With $DAW_TEST_WINE naming the plugin built for Windows (`make
  * test-wine`: it, the Windows helper and a wine prefix set), the cases
  * that aren't Linux's alone run on it through the bridge under wine
- * (io/wine.h): the same plugin, the same answers. */
+ * (io/plugins/wine.h): the same plugin, the same answers. */
 
 #define _GNU_SOURCE
 
@@ -28,14 +28,14 @@
 
 #include "daw_test.h"
 #include "engine/bridge.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/pool.h"
 #include "engine/render.h"
 #include "engine/stream.h"
-#include "io/vst3dev.h"
-#include "io/vst3host.h"
-#include "io/vst3proto.h"
-#include "io/vst3scan.h"
+#include "io/plugins/vst3dev.h"
+#include "io/plugins/vst3host.h"
+#include "io/plugins/vst3proto.h"
+#include "io/plugins/vst3scan.h"
 #include "rt_guard.h"
 
 #define RATE 48000

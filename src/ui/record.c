@@ -7,8 +7,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "arrange.h"
 #include "roll.h"
+#include "ui/arrange/arrange.h"
 
 DAW_CAPTURE *daw_ui_capture(const DAW_PROJECT *p,
                             const int64_t latency[DAW_CAPTURE_LANES],

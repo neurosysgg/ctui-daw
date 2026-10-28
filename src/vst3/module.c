@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "io/vst3_bundle.h"
+#include "io/plugins/vst3_bundle.h"
 #include "runloop.h"
 
 int daw_vst3_module_open(DAW_VST3_MODULE *m, const char *bundle, char *err,

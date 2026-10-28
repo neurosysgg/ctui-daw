@@ -1,4 +1,4 @@
-/* The Arrangement view's logic (d3b, src/ui/arrange.c): the view's time
+/* The Arrangement view's logic (d3b, src/ui/arrange/arrange.c): the view's time
  * across columns, zoom and follow; the lanes with folded groups left
  * out; the adaptive grid and its snapping across tempo segments; the
  * ruler; what a cell hits; and the clips' and tracks' edits -- each one
@@ -13,10 +13,10 @@
 
 #include "daw_test.h"
 #include "engine/edit.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/render.h"
 #include "import/project.h"
-#include "ui/arrange.h"
+#include "ui/arrange/arrange.h"
 
 #define RATE 48000
 #define BEAT DAW_PPQN

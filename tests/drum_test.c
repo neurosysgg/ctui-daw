@@ -10,8 +10,8 @@
 #include <unistd.h>
 
 #include "daw_test.h"
-#include "engine/plan.h"
-#include "engine/sampler_device.h"
+#include "engine/instruments/sampler_device.h"
+#include "engine/plan/plan.h"
 #include "import/folder.h"
 #include "rt_guard.h"
 #include "wav_fixture.h"

@@ -7,8 +7,8 @@
 
 #include "adapt.h"
 #include "capture.h"
+#include "engine/plan/plan.h"
 #include "fx/gain.h"
-#include "plan.h"
 #include "pool.h"
 #include "ring.h"
 #include "score.h"

@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/render.h"
 #include "import/preset.h"
 #include "rt_guard.h"

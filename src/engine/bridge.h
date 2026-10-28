@@ -4,7 +4,7 @@
 /* A plugin in a process of its own (ctui-wm's notes/daw.md "d6+: the
  * calls": isolated, a helper per instance), as a device: what the
  * engine's side of the bridge is -- memory and atomics, no syscalls. The
- * host (DAW_HOST's bridge_open, src/io/vst3host.c) starts the helper
+ * host (DAW_HOST's bridge_open, src/io/plugins/vst3host.c) starts the helper
  * (ctui-daw-vst3 host) with the plugin loaded, maps the block they
  * share and gives the wake and the wait; the device's process() writes a
  * block into it, wakes the helper and waits for its answer:
@@ -83,7 +83,7 @@ float *daw_bridge_out(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch);
 
 /* --- a bridged plugin as a run-time device type -------------------------- */
 
-/* what a type made from a plugin (src/io/vst3dev.c) carries in its
+/* what a type made from a plugin (src/io/plugins/vst3dev.c) carries in its
  * `plugin`: what the helper loads, and its parameters as the plugin
  * knows them */
 typedef struct {
@@ -104,7 +104,7 @@ typedef struct {
 
 /* a bridged device's data (DAW_DEVICE.data, init's; the project's,
  * model.h's daw_bridge_data_add): the state its plugin starts from
- * (io/vst3proto.h's blob: VST3's component and controller states), NULL
+ * (io/plugins/vst3proto.h's blob: VST3's component and controller states), NULL
  * / 0 none; fresh while the device's values are still the plugin's own
  * to read back (a plugin just added: the scan's defaults aren't its
  * patch) -- its instance takes no set_param then */

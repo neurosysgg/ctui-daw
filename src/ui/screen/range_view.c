@@ -5,7 +5,7 @@
  * every track. Its menus (the ruler's: loop, copy, cut, delete over every
  * track; a lane's: the same over the tracks selected, and a clip the
  * selection's size there), its keys (ctrl+C / X / V, Del, ctrl+L, Esc)
- * and its clipboard -- each track's stretch kept (ui/arrange.h's
+ * and its clipboard -- each track's stretch kept (ui/arrange/arrange.h's
  * daw_arr_range_copy), its automation's (ui/timeedit.h's; the ruler's
  * the tempo's too), pasted back over as long a span: what was there and
  * the selection's silence replaced. Cut and delete leave the gap

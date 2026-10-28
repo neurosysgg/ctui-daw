@@ -1175,7 +1175,7 @@ static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
     }
     const int f = ctui_json_int(ctui_json_get(v, "fixed"), 0);
     const int w = ctui_json_int(ctui_json_get(v, "width"), 2);
-    /* 8 .. 1 bars, 1/2 .. 1/32 (ui/arrange.h's daw_arr_fixed) */
+    /* 8 .. 1 bars, 1/2 .. 1/32 (ui/arrange/arrange.h's daw_arr_fixed) */
     const int a = f < 0 ? -f : f;
     const int known =
         (a & (a - 1)) == 0 && (f < 0 ? a <= 8 : a <= 32 && a != 1);

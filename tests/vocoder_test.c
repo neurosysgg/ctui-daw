@@ -14,7 +14,7 @@
 
 #include "analysis/yin.h"
 #include "daw_test.h"
-#include "engine/vocoder.h"
+#include "engine/effects/vocoder.h"
 #include "rt_guard.h"
 
 #define RATE 48000

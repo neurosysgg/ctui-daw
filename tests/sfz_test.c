@@ -1,4 +1,4 @@
-/* src/import/sfz.c: the parser (headers and inheritance, #define,
+/* src/import/sfz/sfz.c: the parser (headers and inheritance, #define,
  * #include, comments, note names, paths, the opcodes' units) and the
  * load (samples read once and shared, a sample's own loop, a missing
  * one counted) */
@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 #include "daw_test.h"
-#include "import/sfz.h"
+#include "import/sfz/sfz.h"
 #include "wav_fixture.h"
 
 static int parse(DAW_SFZ *s, const char *text) {

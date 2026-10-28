@@ -140,7 +140,7 @@ struct DAW_SAMPLE {
 
 /* A sampler's map (daw.sampler, the d2e sampler): regions, each a
  * sample answering a range of keys and velocities -- SFZ's model
- * (src/import/sfz.c reads it, folder.c makes one from a folder's names).
+ * (src/import/sfz/sfz.c reads it, folder.c makes one from a folder's names).
  * The project's, shared by any number of devices. */
 
 typedef enum {
@@ -481,7 +481,7 @@ typedef struct DAW_TRACK {
   /* take lanes (d4d, Ableton 12's): the takes recorded on it, each a
    * lane of clips that never play -- a track of its kind, held here and
    * not in the project's list (no chain used, never in a plan) --
-   * comped into its own clips (ui/arrange.h's daw_arr_comp); shown:
+   * comped into its own clips (ui/arrange/arrange.h's daw_arr_comp); shown:
    * unfolded under it (the view's, saved; not an undo step) */
   struct DAW_TRACK **takes;
   size_t n_takes;
@@ -536,7 +536,7 @@ typedef struct {
   char *name;
 } DAW_MARKER;
 
-/* a view's grid (ui/arrange.h's, Ableton's): adaptive, its lines at
+/* a view's grid (ui/arrange/arrange.h's, Ableton's): adaptive, its lines at
  * least a width's columns apart (0 narrowest .. 4 widest), or fixed (> 0
  * a 1/fixed note, < 0 -fixed bars); triplets; snapping. The project keeps
  * the Arrangement's and the piano roll's as it keeps the folds (saved,

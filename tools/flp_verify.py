@@ -6,7 +6,7 @@
 FL's file is read here on its own -- its events into channels, mixer
 inserts (name, flags, slots: plugin, on, mix), routes and their levels,
 patterns' notes, the first arrangement's playlist -- not by
-src/import/flp*.c. Each project is then imported (`ctui-daw import --map`:
+src/import/flp/. Each project is then imported (`ctui-daw import --map`:
 which track each insert and channel became, which device each slot),
 and project.json is held against FL's facts:
 

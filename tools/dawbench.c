@@ -45,12 +45,12 @@
 #include <string.h>
 #include <time.h>
 
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/pool.h"
 #include "engine/render.h"
 #include "engine/stream.h"
 #include "import/project.h"
-#include "io/plugins.h"
+#include "io/plugins/plugins.h"
 
 static double now_us(void) {
   struct timespec ts;

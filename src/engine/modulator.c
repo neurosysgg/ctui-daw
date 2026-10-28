@@ -1,7 +1,7 @@
 #include "modulator.h"
 
+#include "engine/instruments/synth.h"
 #include "fx/dyn.h"
-#include "synth.h"
 #include "synth/lfo.h"
 #include "synth/osc.h"
 

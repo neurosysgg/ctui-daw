@@ -1,4 +1,4 @@
-/* libFuzzer on the .vstpreset reader (src/io/vstpreset.c): a file from
+/* libFuzzer on the .vstpreset reader (src/io/plugins/vstpreset.c): a file from
  * outside (a .dawproject's plugin state). `tools/fuzz.py vstpreset`
  * builds and runs it (seeds in tools/fuzz/seeds/vstpreset/). What it
  * reads must make a preset that reads back the same. */
@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "io/vstpreset.h"
+#include "io/plugins/vstpreset.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 

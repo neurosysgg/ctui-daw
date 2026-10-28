@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "engine/fm.h"
+#include "engine/instruments/fm.h"
 #include "synth/osc.h"
 #include "synth/wtab.h"
 

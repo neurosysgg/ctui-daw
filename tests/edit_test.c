@@ -14,7 +14,7 @@
 #include "daw_test.h"
 #include "engine/control.h"
 #include "engine/edit.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "import/project.h"
 
 #define RATE 48000

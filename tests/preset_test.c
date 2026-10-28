@@ -13,7 +13,7 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
-#include "engine/multiband.h"
+#include "engine/effects/multiband.h"
 #include "import/folder.h"
 #include "import/preset.h"
 #include "wav_fixture.h"

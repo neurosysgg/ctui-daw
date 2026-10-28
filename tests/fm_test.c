@@ -18,7 +18,7 @@
 #include <string.h>
 
 #include "daw_test.h"
-#include "engine/fm.h"
+#include "engine/instruments/fm.h"
 #include "engine/model.h"
 #include "import/preset.h"
 #include "rt_guard.h"

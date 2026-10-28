@@ -14,9 +14,9 @@
 #include "daw_test.h"
 #include "engine/automation.h"
 #include "engine/edit.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "import/project.h"
-#include "ui/arrange.h"
+#include "ui/arrange/arrange.h"
 #include "ui/timeedit.h"
 
 #define RATE 48000

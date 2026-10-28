@@ -15,7 +15,7 @@
 #include "io/recorder.h"
 #include "io/wav.h"
 #include "rt_guard.h"
-#include "ui/arrange.h"
+#include "ui/arrange/arrange.h"
 #include "ui/record.h"
 #include "ui/roll.h"
 

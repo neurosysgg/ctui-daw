@@ -8,8 +8,8 @@
 
 #include "engine/control.h"
 #include "folder.h"
+#include "import/sfz/sfz.h"
 #include "sample_load.h"
-#include "sfz.h"
 
 /* racks in racks a file may nest (a broken or hostile one can't recurse
  * the reader to death) */

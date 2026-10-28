@@ -9,7 +9,7 @@
 #include <time.h>
 
 #include "engine/engine.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/pool.h"
 #include "engine/render.h"
 #include "engine/ring.h"

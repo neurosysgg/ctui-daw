@@ -12,10 +12,10 @@
 #include <unistd.h>
 
 #include "daw_test.h"
+#include "engine/instruments/sampler_device.h"
 #include "engine/model.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/render.h"
-#include "engine/sampler_device.h"
 #include "engine/stream.h"
 #include "import/sample_load.h"
 #include "io/streamer.h"

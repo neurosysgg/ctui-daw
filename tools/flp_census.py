@@ -5,7 +5,7 @@ notes/flp.md "The corpus").
   tools/flp_census.py DIR... [--check BIN]
 
 Walks the folders for .flp files and FL's zipped packages (the .flp
-inside), reads each one's events as src/import/flp.c does (FL 25.2's
+inside), reads each one's events as src/import/flp/flp.c does (FL 25.2's
 three-byte event 172 included) and counts: FL's versions, ticks a beat,
 the playlist items' sizes, files with a tempo, channels by kind, FL's own
 plugins and the wrapped VST2s / VST3s by name. --check BIN runs BIN (the

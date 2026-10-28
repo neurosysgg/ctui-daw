@@ -29,7 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "io/vstpreset.h"
+#include "io/plugins/vstpreset.h"
 #include "vst3/instance.h"
 #include "vst3/lists.h"
 

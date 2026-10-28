@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "io/vst3proto_kinds.h"
+#include "io/plugins/vst3proto_kinds.h"
 
 /* --- the controller kept up ----------------------------------------------- */
 

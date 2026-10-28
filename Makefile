@@ -106,13 +106,13 @@ endif
 
 # the engine (headless: no I/O, no ctui -- `make boundary`), the
 # importers, the I/O, c-µdsp's DSP
-ENGINE_SRC = $(wildcard src/engine/*.c)
-IMPORT_SRC = $(wildcard src/import/*.c src/import/utrk/*.c)
-IO_SRC = $(wildcard src/io/*.c src/io/decode/*.c)
+ENGINE_SRC = $(wildcard src/engine/*.c src/engine/*/*.c)
+IMPORT_SRC = $(wildcard src/import/*.c src/import/*/*.c)
+IO_SRC = $(wildcard src/io/*.c src/io/*/*.c)
 UDSP_SRC = $(wildcard $(UDSP_DIR)/src/*/*.c)
 # the screen's logic (keys, layout: no ctui, in the suites) and the
 # screen itself (ctui: only the binary links it)
-UI_SRC = $(wildcard src/ui/*.c)
+UI_SRC = $(wildcard src/ui/*.c src/ui/arrange/*.c)
 SCREEN_SRC = $(wildcard src/ui/screen/*.c)
 CTUI_SRC = $(wildcard $(CTUI_DIR)/src/*.c $(CTUI_DIR)/src/core/*.c \
   $(CTUI_DIR)/src/widgets/*.c $(CTUI_DIR)/src/json/*.c \
@@ -137,7 +137,7 @@ VST3_SRC = $(filter-out src/vst3/main.c src/vst3/%_win.c,$(wildcard src/vst3/*.c
 VST3_OBJ = $(call obj,$(VST3_SRC))
 VST3_CFLAGS = -isystem $(VST3_DIR) $(SCREEN_CFLAGS)
 HELPER_OBJ = $(BUILD)/obj/src/vst3/main.o $(VST3_OBJ) \
-  $(BUILD)/obj/src/io/vst3_bundle.o $(BUILD)/obj/src/io/wine.o \
+  $(BUILD)/obj/src/io/plugins/vst3_bundle.o $(BUILD)/obj/src/io/plugins/wine.o \
   $(BUILD)/obj/src/engine/bridge.o
 
 all: ctui-daw ctui-daw-vst3
@@ -166,16 +166,16 @@ $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
 # iZotope's (zlib, JSON: the Imagers', Ozone 11's)
 JSON_OBJ = $(call obj,src/import/preset.c src/import/devjson.c \
   src/import/project.c src/import/zip.c src/import/pack.c \
-  $(wildcard src/import/dawproject*.c) \
-  src/import/khs.c src/import/khs_build.c src/import/flp_khs.c \
-  src/import/flp_imager.c src/import/flp_ozone.c)
+  $(wildcard src/import/dawproject/*.c) \
+  src/import/khs/khs.c src/import/khs/khs_build.c src/import/flp/flp_khs.c \
+  src/import/flp/flp_imager.c src/import/flp/flp_ozone.c)
 $(JSON_OBJ): $(BUILD)/obj/src/import/%.o: src/import/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
 # the VST3 scans and their cache, the live pool's hint, in ctui's JSON
 # too
-$(BUILD)/obj/src/io/vst3scan.o $(BUILD)/obj/src/io/livehint.o: \
+$(BUILD)/obj/src/io/plugins/vst3scan.o $(BUILD)/obj/src/io/livehint.o: \
   $(BUILD)/obj/src/io/%.o: src/io/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
@@ -275,12 +275,11 @@ check:
 # is all it takes from stdio); an X_internal.h (a split file's shared
 # state, CLAUDE.md "Files") is included only beside it
 boundary:
-	@! grep -nE '#include *[<"](sndfile|ctui|pipewire|spa/)' src/engine/*.[ch] \
+	@! grep -rnE --include='*.[ch]' '#include *[<"](sndfile|ctui|pipewire|spa/)' src/engine \
 	  || { echo "src/engine/ includes I/O or ctui"; exit 1; }
-	@! grep -nE '#include *[<"](ctui|core/|look/|widgets/)' src/ui/*.[ch] \
+	@! grep -nE '#include *[<"](ctui|core/|look/|widgets/)' src/ui/*.[ch] src/ui/arrange/*.[ch] \
 	  || { echo "src/ui/ (the screen's logic) includes ctui"; exit 1; }
-	@! grep -lE '#include *[<"](vst3_c_api|vst3/)' src/*.c src/engine/*.[ch] \
-	  src/import/*.[ch] src/io/*.[ch] src/ui/*.[ch] src/ui/screen/*.[ch] \
+	@! grep -rlE --include='*.[ch]' --exclude-dir=vst3 '#include *[<"](vst3_c_api|vst3/)' src \
 	  || { echo "only src/vst3/ (the helper) may include VST3"; exit 1; }
 	@for f in $$(grep -rlE '#include "[a-z_/]+_internal\.h"' src tests tools); do \
 	  for h in $$(grep -oE '[a-z_]+_internal\.h' $$f); do \
@@ -293,8 +292,9 @@ boundary:
 # ctui's style (.clang-format): `make format` rewrites our sources in
 # place, lint fails on one that isn't (the lifted code keeps its own:
 # src/import/utrk/'s µOS files, src/io/decode/'s ctui-mus decoders)
-FMT_SRC = $(wildcard src/*.c src/engine/*.[ch] src/import/*.[ch] \
-  src/io/*.[ch] src/ui/*.[ch] src/ui/screen/*.[ch] src/vst3/*.[ch] \
+FMT_SRC = $(wildcard src/*.c src/engine/*.[ch] src/engine/*/*.[ch] \
+  src/import/*.[ch] $(patsubst %,src/import/%/*.[ch],flp khs dawproject sfz) \
+  src/io/*.[ch] src/io/plugins/*.[ch] src/ui/*.[ch] src/ui/*/*.[ch] src/vst3/*.[ch] \
   src/import/utrk/fx_names.c tests/*.[ch] tests/vst3/*.c tools/*.c \
   tools/fuzz/*.c)
 format:
@@ -366,10 +366,10 @@ $(WIN_OUT)/vst2host.exe: tools/winhost/vst2host.c
 	@mkdir -p $(dir $@)
 	$(WIN_CC) $(WIN_FLAGS) -o $@ $<
 $(WIN_OUT)/vst3host.exe: tools/winhost/vst3host.c src/vst3/host.c \
-  src/vst3/lists.c src/vst3/instance.c src/io/vstpreset.c $(wildcard src/vst3/*.h)
+  src/vst3/lists.c src/vst3/instance.c src/io/plugins/vstpreset.c $(wildcard src/vst3/*.h)
 	@mkdir -p $(dir $@)
 	$(WIN_CC) $(WIN_FLAGS) -Isrc -o $@ $(filter %.c,$^)
-# the plugin helper for Windows plugins (io/wine.h: the bridge under wine)
+# the plugin helper for Windows plugins (io/plugins/wine.h: the bridge under wine)
 WIN_HELPER_SRC = src/vst3/main_win.c src/vst3/hosting_win.c \
   src/vst3/module_win.c src/vst3/hostcore.c src/vst3/scan.c src/vst3/host.c \
   src/vst3/lists.c src/vst3/instance.c src/engine/bridge.c \
@@ -379,14 +379,14 @@ $(WIN_OUT)/ctui-daw-vst3.exe: $(WIN_HELPER_SRC) $(wildcard src/vst3/*.h) \
 	@mkdir -p $(dir $@)
 	$(WIN_CC) $(WIN_FLAGS) -pthread -Itools/winhost/inc -Isrc \
 	  -I$(CTUI_DIR)/src -o $@ $(WIN_HELPER_SRC)
-# beside ctui-daw, where io/wine.c looks for it
+# beside ctui-daw, where io/plugins/wine.c looks for it
 ctui-daw-vst3.exe: $(WIN_OUT)/ctui-daw-vst3.exe
 	cp $< $@
 $(WIN_OUT)/ctui-daw-test.vst3: tests/vst3/plugin.c
 	@mkdir -p $(dir $@)
 	$(WIN_CC) $(WIN_FLAGS) -shared -o $@ $< -lm
 # then the bridge's cases on that plugin through the helper under wine
-# (io/wine.h), in the same prefix
+# (io/plugins/wine.h), in the same prefix
 WIN_PREFIX = $(or $(WINHOST_PREFIX),$(HOME)/.cache/ctui-daw/winhost)
 test-wine: winhost $(BUILD)/test/bridge_test $(BUILD)/bin/ctui-daw-vst3
 	tools/winhost/check.sh $(WIN_OUT)

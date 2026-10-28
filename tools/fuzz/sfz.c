@@ -1,13 +1,13 @@
 #define _DEFAULT_SOURCE /* strdup */
 
-/* libFuzzer on the SFZ parser (src/import/sfz.c): text from outside.
+/* libFuzzer on the SFZ parser (src/import/sfz/sfz.c): text from outside.
  * `tools/fuzz.py sfz` builds and runs it (seeds in tools/fuzz/seeds/sfz/). */
 
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "import/sfz.h"
+#include "import/sfz/sfz.h"
 
 /* an #include: a region and an include of its own (nesting, the cap) */
 static char *include(void *user, const char *path) {

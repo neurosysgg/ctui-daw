@@ -6,7 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/render.h"
 #include "io/wav.h"
 

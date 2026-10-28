@@ -4,8 +4,8 @@
 #include <string.h>
 
 #include "engine/engine.h"
-#include "engine/midifx.h"
-#include "engine/plan.h"
+#include "engine/midifx/midifx.h"
+#include "engine/plan/plan.h"
 #include "engine/render.h"
 #include "engine/scale.h"
 #include "import/project.h"

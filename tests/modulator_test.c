@@ -7,7 +7,7 @@
 #include "engine/control.h"
 #include "engine/edit.h"
 #include "engine/modulator.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/render.h"
 #include "import/preset.h"
 #include "import/project.h"

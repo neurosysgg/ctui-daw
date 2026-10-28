@@ -22,10 +22,10 @@
 #include <string.h>
 
 #include "daw_test.h"
-#include "engine/convolver.h"
-#include "engine/irgen.h"
+#include "engine/effects/convolver.h"
+#include "engine/effects/irgen.h"
 #include "engine/model.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "import/impulses.h"
 #include "import/project.h"
 #include "import/sample_load.h"

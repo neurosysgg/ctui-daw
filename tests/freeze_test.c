@@ -18,14 +18,14 @@
 
 #include "daw_test.h"
 #include "engine/edit.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/render.h"
 #include "import/audio_clip.h"
 #include "import/project.h"
 #include "io/freeze.h"
 #include "io/wav.h"
 #include "late_device.h"
-#include "ui/arrange.h"
+#include "ui/arrange/arrange.h"
 
 #define RATE 48000
 #define BEAT DAW_PPQN

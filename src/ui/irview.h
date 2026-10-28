@@ -7,7 +7,7 @@
 
 /* A convolver's response as its panel draws it (d12): the file's level
  * across what's kept of it -- start to end, reversed, its attack and
- * decay applied, as engine/convolver.c makes it -- in dots columns of
+ * decay applied, as engine/effects/convolver.c makes it -- in dots columns of
  * 0..1 (-60 .. 0 dB of the loudest), and what to call it. No drawing
  * here: the screen draws it, the suites check it. */
 

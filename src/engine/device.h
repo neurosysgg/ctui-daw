@@ -382,9 +382,8 @@ const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *t, uint32_t *n);
 const DAW_DEVICE_TYPE *daw_device_type(const char *id);
 /* the built-ins only, in order (what the panel's lists offer) */
 const DAW_DEVICE_TYPE *daw_device_type_at(size_t i);
-/* run-time types (a plugin's, src/io/vst3dev.c), the UI side's: found by
- * id beside the built-ins until removed. 0 out of memory, or the id
- * taken */
+/* run-time types (a plugin's, src/io/plugins/vst3dev.c), the UI side's: found
+ * by id beside the built-ins until removed. 0 out of memory, or the id taken */
 int daw_device_type_add(const DAW_DEVICE_TYPE *t);
 void daw_device_type_remove(const DAW_DEVICE_TYPE *t);
 const DAW_DEVICE_TYPE *daw_device_runtime_at(size_t i);

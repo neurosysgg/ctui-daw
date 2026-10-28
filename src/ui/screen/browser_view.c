@@ -8,7 +8,7 @@
 #include <errno.h>
 #include <unistd.h>
 
-#include "engine/sampler_device.h"
+#include "engine/instruments/sampler_device.h"
 
 /* the browser's rows of entries (row 3 to the one over the help row) */
 int daw_screen_browser_rows(int rows) { return rows - 4 > 1 ? rows - 4 : 1; }

@@ -25,32 +25,32 @@
 #include "analysis/analyze.h"
 #include "engine/clips.h"
 #include "engine/control.h"
-#include "engine/convolver.h"
 #include "engine/edit.h"
+#include "engine/effects/convolver.h"
 #include "engine/engine.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/pool.h"
 #include "engine/stream.h"
 #include "import/audio_clip.h"
-#include "import/dawproject.h"
-#include "import/flp.h"
+#include "import/dawproject/dawproject.h"
+#include "import/flp/flp.h"
 #include "import/folder.h"
 #include "import/impulses.h"
 #include "import/preset.h"
 #include "import/project.h"
 #include "import/sample_load.h"
-#include "import/sfz.h"
+#include "import/sfz/sfz.h"
 #include "io/audio.h"
 #include "io/driver.h"
 #include "io/export.h"
 #include "io/freeze.h"
 #include "io/loader.h"
-#include "io/plugins.h"
+#include "io/plugins/plugins.h"
+#include "io/plugins/vst3dev.h"
+#include "io/plugins/vst3host.h"
 #include "io/recorder.h"
 #include "io/streamer.h"
-#include "io/vst3dev.h"
-#include "io/vst3host.h"
-#include "ui/arrange.h"
+#include "ui/arrange/arrange.h"
 #include "ui/browser.h"
 #include "ui/envelope.h"
 #include "ui/fmedit.h"
@@ -359,7 +359,8 @@ typedef struct {
   int plist_on;
   uint32_t plist_dev;
   DAW_UI_PLIST plist;
-  /* the Plugins place's list (io/plugins.c's, as the browser shows it) */
+  /* the Plugins place's list (io/plugins/plugins.c's, as the browser shows it)
+   */
   DAW_BROWSER_PLUGIN_INFO *plugin_info;
   size_t n_plugin_info;
 

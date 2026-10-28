@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
-/* The Arrangement view (d3b; ui/arrange.h has its logic): the track
+/* The Arrangement view (d3b; ui/arrange/arrange.h has its logic): the track
  * headers down the left, the ruler and the lanes across, clips drawn as
  * their notes (braille, a dot a 32nd of a row), the playhead, the
  * cursor (the insert marker), the loop; its keys and the mouse --

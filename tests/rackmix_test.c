@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include "engine/control.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "engine/render.h"
 #include "import/project.h"
 #include "rt_guard.h"

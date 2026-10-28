@@ -32,7 +32,7 @@ typedef struct {
 
 /* the plugins the Plugins place lists (the user's call, d6c: Ableton's
  * Plug-Ins -- Instruments / Effects, the vendor, the plugin), the
- * caller's (io/plugins.c's list, as the screen hands it over) */
+ * caller's (io/plugins/plugins.c's list, as the screen hands it over) */
 typedef struct {
   const char *name, *vendor, *id;
   int instrument;

@@ -9,7 +9,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-#include "import/flp.h"
+#include "import/flp/flp.h"
 #include "io/audio.h"
 
 static int is_dir(const char *path) {

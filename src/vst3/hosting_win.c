@@ -1,8 +1,8 @@
 /* hosting.h under wine (ctui-daw-vst3.exe host BUNDLE CID FDS): the
  * Windows plugin's instance played through the bridge as the Linux
  * helper plays one (hostcore.h), on what wine can reach of the DAW's
- * (io/wine.h): the block a memfd, the control channel a pipe each way, a
- * block's wake a byte on a pipe each way (asked, done) where Linux has
+ * (io/plugins/wine.h): the block a memfd, the control channel a pipe each way,
+ * a block's wake a byte on a pipe each way (asked, done) where Linux has
  * futexes -- wine runs no futex of a Windows program's. FDS names them
  * as the DAW's ("PID:BLOCK,IN,OUT,ASKED,DONE"), each opened as
  * Z:\proc\PID\fd\N: wine's server opens a program's files, so not
@@ -24,7 +24,7 @@
 
 #include "hostcore.h"
 #include "hosting_win.h"
-#include "io/vst3proto_kinds.h"
+#include "io/plugins/vst3proto_kinds.h"
 #include "module.h"
 
 /* a request read, to the main thread: its kind in wParam, a REQ in

@@ -11,9 +11,9 @@
 
 #include "analysis/yin.h"
 
+#include "import/sfz/sfz.h"
 #include "io/audio.h"
 #include "sample_load.h"
-#include "sfz.h"
 
 /* --- names --------------------------------------------------------------- */
 

@@ -6,7 +6,7 @@
 #include "engine/device.h"
 #include "engine/engine.h"
 #include "engine/model.h"
-#include "engine/plan.h"
+#include "engine/plan/plan.h"
 #include "rt_guard.h"
 
 /* The parameter model (scales, a knob's travel, the text both ways), the

@@ -2,8 +2,8 @@
 
 #include <math.h>
 
+#include "engine/instruments/synth.h"
 #include "engine/modulator.h"
-#include "engine/synth.h"
 #include "rackmod.h"
 #include "synth/lfo.h"
 

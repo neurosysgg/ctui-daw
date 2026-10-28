@@ -6,8 +6,8 @@
 #include <string.h>
 
 #include "engine/control.h"
+#include "engine/instruments/synth.h"
 #include "engine/modulator.h"
-#include "engine/synth.h"
 #include "synth/lfo.h"
 
 int daw_ui_rack_mod_kind(const DAW_DEVICE *rack, int k) {

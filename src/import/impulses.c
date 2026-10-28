@@ -5,7 +5,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "engine/irgen.h"
+#include "engine/effects/irgen.h"
 #include "files.h"
 #include "io/wav.h"
 

@@ -11,7 +11,7 @@
 
 #include "daw_test.h"
 #include "engine/engine.h"
-#include "engine/synth.h"
+#include "engine/instruments/synth.h"
 #include "rt_guard.h"
 
 #define RATE 48000

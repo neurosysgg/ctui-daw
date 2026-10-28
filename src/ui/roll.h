@@ -7,7 +7,7 @@
 #include "engine/edit.h"
 #include "engine/model.h"
 #include "engine/scale.h"
-#include "ui/arrange.h"
+#include "ui/arrange/arrange.h"
 
 /* The piano roll (d3c; Ableton's MIDI note editor): a clip's notes,
  * pitches down a row each (the highest at the top), time across in the

@@ -1,5 +1,5 @@
-/* .dawproject import (import/dawproject.h, zip.h; d3e): project.xml into
- * the model -- the tempo and its changes, groups, the master, the mixer,
+/* .dawproject import (import/dawproject/dawproject.h, zip.h; d3e): project.xml
+ * into the model -- the tempo and its changes, groups, the master, the mixer,
  * the devices and the placeholders, clips nested, looped, cut to their
  * windows, in beats and in seconds, audio placed by its playStart and its
  * warps, DawVert's faults survived and everything left counted in the
@@ -21,7 +21,7 @@
 #include "engine/automation.h"
 #include "engine/clips.h"
 #include "engine/model.h"
-#include "import/dawproject.h"
+#include "import/dawproject/dawproject.h"
 #include "import/project.h"
 #include "import/zip.h"
 #include "wav_fixture.h"

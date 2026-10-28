@@ -7,7 +7,7 @@
 # side's plan, a track, an opened driver); the NULL path is an earlier
 # allocation the caller already checked
 src/engine/automation.c: Null pointer dereference: t [cppcheck:ctunullpointer]
-src/engine/plan_process.c: Null pointer dereference: pl [cppcheck:ctunullpointer]
+src/engine/plan/plan_process.c: Null pointer dereference: pl [cppcheck:ctunullpointer]
 src/io/driver.c: Null pointer dereference: d [cppcheck:ctunullpointer]
 src/io/driver.c: Null pointer dereference: d [cppcheck:ctunullpointer]
 
@@ -21,11 +21,11 @@ src/engine/bridge.c: Casting between char * and float * which have an incompatib
 # before n_modts grows, realloc never to 0 in audio.c)
 src/engine/bridge.c: Dereference of null pointer [core.NullDereference]
 src/engine/bridge.c: Either the condition 'p->outputs' is redundant or there is possible null pointer dereference: p->outputs. [cppcheck:nullPointerRedundantCheck]
-src/engine/plan_control.c: 1st function call argument is an uninitialized value [core.CallAndMessage]
-src/engine/plan_control.c: Assigned value is uninitialized [core.uninitialized.Assign]
-src/engine/plan_deps.c: Dereference of null pointer [core.NullDereference]
-src/engine/plan_deps.c: Dereference of null pointer [core.NullDereference]
-src/import/dawproject_clips.c: Array access (from variable 'w') results in a null pointer dereference [core.NullDereference]
+src/engine/plan/plan_control.c: 1st function call argument is an uninitialized value [core.CallAndMessage]
+src/engine/plan/plan_control.c: Assigned value is uninitialized [core.uninitialized.Assign]
+src/engine/plan/plan_deps.c: Dereference of null pointer [core.NullDereference]
+src/engine/plan/plan_deps.c: Dereference of null pointer [core.NullDereference]
+src/import/dawproject/dawproject_clips.c: Array access (from variable 'w') results in a null pointer dereference [core.NullDereference]
 src/import/folder.c: Null pointer passed to 1st parameter expecting 'nonnull' [core.NonNullParamChecker]
 src/io/audio.c: Attempt to release already released memory [unix.Malloc]
 
@@ -36,20 +36,20 @@ src/engine/devices.c: Access to field 'rate' results in a dereference of a null 
 
 # a gain2 is only ever set on an op that has a gain; a plan that failed
 # to allocate one is thrown away, never run
-src/engine/plan_process.c: Access to field 'moving' results in a dereference of a null pointer (loaded from variable 'g') [core.NullDereference]
+src/engine/plan/plan_process.c: Access to field 'moving' results in a dereference of a null pointer (loaded from variable 'g') [core.NullDereference]
 
 # the spring IR's echo times add up in a double on purpose: an integer
 # counter (k * gap) would move the IR's bits; the loop ends on the gain
-src/engine/irgen.c: loop induction expression should not have floating-point type [bugprone-float-loop-counter,cert-flp30-c]
+src/engine/effects/irgen.c: loop induction expression should not have floating-point type [bugprone-float-loop-counter,cert-flp30-c]
 
 # not a leak: stored in the context's or the view's arrays (dawproject's
 # ids and params, the browser's entries), freed through an embedded
 # first member (a VST3 device's &v->t, an import job's &m->job, a pack
 # job's) or owned by the loader
-src/import/dawproject_tracks.c: Memory leak: d [cppcheck:memleak]
-src/import/dawproject_tracks.c: Memory leak: d [cppcheck:memleak]
-src/io/vst3dev.c: Memory leak: v [cppcheck:memleak]
-src/io/vst3dev.c: Memory leak: v [cppcheck:memleak]
+src/import/dawproject/dawproject_tracks.c: Memory leak: d [cppcheck:memleak]
+src/import/dawproject/dawproject_tracks.c: Memory leak: d [cppcheck:memleak]
+src/io/plugins/vst3dev.c: Memory leak: v [cppcheck:memleak]
+src/io/plugins/vst3dev.c: Memory leak: v [cppcheck:memleak]
 src/ui/browser.c: Memory leak: d [cppcheck:memleak]
 src/ui/screen/projects_view.c: Memory leak: m [cppcheck:memleak]
 src/ui/screen/screen_file.c: Memory leak: m [cppcheck:memleak]
@@ -61,8 +61,8 @@ src/import/files.c: File position of the stream might be 'indeterminate' after a
 src/import/files.c: Read function called when stream is in EOF state. Function has no effect [unix.Stream]
 src/import/utrk.c: File position of the stream might be 'indeterminate' after a failed operation. Can cause undefined behavior [unix.Stream]
 src/import/utrk.c: Read function called when stream is in EOF state. Function has no effect [unix.Stream]
-src/io/vst3scan.c: File position of the stream might be 'indeterminate' after a failed operation. Can cause undefined behavior [unix.Stream]
-src/io/vst3scan.c: Read function called when stream is in EOF state. Function has no effect [unix.Stream]
+src/io/plugins/vst3scan.c: File position of the stream might be 'indeterminate' after a failed operation. Can cause undefined behavior [unix.Stream]
+src/io/plugins/vst3scan.c: Read function called when stream is in EOF state. Function has no effect [unix.Stream]
 
 # output arrays read only as far as the callee or the loop filled them
 src/import/folder.c: Uninitialized variable: layers [cppcheck:uninitvar]
@@ -85,13 +85,13 @@ src/ui/screen/mixer_view.c: Access to field 'folded' results in a dereference of
 
 # plugins.c reads a small file whole: rewind only after a good fseek /
 # ftell, errno never read
-src/io/plugins.c: Value of 'errno' was not checked and may be overwritten by function 'fclose' [unix.Errno]
-src/io/plugins.c: Value of 'errno' was not checked and may be overwritten by function 'malloc' [unix.Errno]
-src/io/plugins.c: function 'rewind' has no error detection; 'fseek' should be used instead [bugprone-unsafe-functions,cert-msc24-c,cert-msc33-c]
+src/io/plugins/plugins.c: Value of 'errno' was not checked and may be overwritten by function 'fclose' [unix.Errno]
+src/io/plugins/plugins.c: Value of 'errno' was not checked and may be overwritten by function 'malloc' [unix.Errno]
+src/io/plugins/plugins.c: function 'rewind' has no error detection; 'fseek' should be used instead [bugprone-unsafe-functions,cert-msc24-c,cert-msc33-c]
 
 # undo snapshots of a pointer field itself (daw_edit_touch(h, &t->frozen,
 # sizeof t->frozen)): the pointer's size is what's wanted
-src/ui/arrange_tracks.c: suspicious usage of 'sizeof()' on an expression of pointer type [bugprone-sizeof-expression]
+src/ui/arrange/arrange_tracks.c: suspicious usage of 'sizeof()' on an expression of pointer type [bugprone-sizeof-expression]
 src/ui/screen/freeze_view.c: suspicious usage of 'sizeof()' on an expression of pointer type [bugprone-sizeof-expression]
 src/ui/screen/freeze_view.c: suspicious usage of 'sizeof()' on an expression of pointer type [bugprone-sizeof-expression]
 

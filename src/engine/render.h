@@ -4,8 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "engine/plan/plan.h"
 #include "model.h"
-#include "plan.h"
 #include "score.h"
 
 /* The offline render: a project from its start to its end plus a tail

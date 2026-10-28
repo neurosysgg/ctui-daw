@@ -28,7 +28,7 @@ typedef struct {
   _Atomic uint32_t dirty;
 } DAW_VST3_SYNC;
 
-/* a message to the DAW on the control channel (io/vst3proto.h's
+/* a message to the DAW on the control channel (io/plugins/vst3proto.h's
  * framing: kind, then a's and b's bytes as one); 0 if it didn't go */
 typedef int (*DAW_VST3_SEND_FN)(void *ctx, uint32_t kind, const void *a,
                                 uint32_t alen, const void *b, uint32_t blen);

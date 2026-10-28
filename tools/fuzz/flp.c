@@ -1,4 +1,4 @@
-/* libFuzzer on the FL Studio import (src/import/flp*.c): files from
+/* libFuzzer on the FL Studio import (src/import/flp/): files from
  * outside -- the events, the patterns' notes, the playlist's items, the
  * plugin wrapper's records and a VST3's state in them, the mixer's
  * inserts, routing and values (a tree of groups, returns at the end). An audio
@@ -12,7 +12,7 @@
 #include <string.h>
 
 #include "engine/model.h"
-#include "import/flp.h"
+#include "import/flp/flp.h"
 
 #define RATE 48000
 

@@ -97,7 +97,7 @@ src/ui/screen/freeze_view.c: suspicious usage of 'sizeof()' on an expression of 
 
 # text_of passes (fmt, a, b) for formats with one or two %s: an extra
 # argument is ignored (C11 7.21.6.1)
-src/ui/screen/mod_view.c: snprintf format string requires 1 parameter but 2 are given. [cppcheck:wrongPrintfScanfArgNum]
+src/ui/screen/mod_menu.c: snprintf format string requires 1 parameter but 2 are given. [cppcheck:wrongPrintfScanfArgNum]
 
 # an FNV-1a hash over a float array's bytes: sizeof the array is the byte
 # count wanted

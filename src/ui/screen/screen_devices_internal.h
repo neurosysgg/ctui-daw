@@ -1,0 +1,264 @@
+#ifndef DAW_SCREEN_DEVICES_INTERNAL_H
+#define DAW_SCREEN_DEVICES_INTERNAL_H
+
+/* The device part's files' functions (chain_view.c, chain_menu.c,
+ * param_view.c, lfo_view.c, fm_view.c, menus.c, mod_view.c, mod_menu.c,
+ * conv_view.c, browser_view.c); screen_internal.h includes it. Only
+ * src/ui/screen/ includes it. */
+
+#include "screen_state_internal.h"
+
+/* --- chain_view.c ------------------------------------------------------ */
+void daw_screen_set_param(SCREEN *s, int slot, float v);
+/* a plugin's parameters (param_view.c): d's opened, drawn, its keys and
+ * mouse while open (1 taken) */
+void daw_screen_params_open(SCREEN *s, DAW_DEVICE *d);
+void daw_screen_params_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+void daw_screen_params_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+int daw_screen_params_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                            int col, int rows, int cols);
+/* the plugin 'c' opens: the focused one, else the selected track's first */
+DAW_DEVICE *daw_screen_params_target(SCREEN *s);
+/* d's own editor shown or closed ('e', its panel's ⧉) */
+void daw_screen_plugin_editor(SCREEN *s, DAW_DEVICE *d);
+/* the helpers' news, the tick's: an editor's window closed */
+void daw_screen_plugin_events(SCREEN *s);
+/* a latency (frames) as " 3.0 ms " (d9c): the device titles', the Mixer's */
+void daw_screen_ms_text(const SCREEN *s, int64_t frames, char *buf, size_t cap);
+/* d's plugin started again from its last state (crashed, hung: 'C', a
+ * click on its panel's "crashed") */
+void daw_screen_plugin_restart(SCREEN *s, DAW_DEVICE *d);
+/* what a plugin's panel says in its top edge: its latency, or that it
+ * crashed or didn't load (into buf, "" nothing); its status */
+DAW_PLUGIN_STATUS daw_screen_plugin_status(SCREEN *s, const DAW_DEVICE *d,
+                                           char *buf, size_t cap);
+/* parameter param of d moved by hand wherever it's shown (a knob, a
+ * plugin's list): an undo step, the lane, the engine told */
+void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param, float v);
+/* d's parameter i at v as text: a plugin's in its own words (asked over
+ * its socket, kept per value), the rest by their type's */
+void daw_screen_param_text(const SCREEN *s, const DAW_DEVICE *d, uint32_t i,
+                           float v, char *buf, size_t cap);
+/* text read back as parameter i's value, the plugin's way first */
+int daw_screen_param_parse(const SCREEN *s, const DAW_DEVICE *d, uint32_t i,
+                           const char *text, float *v);
+const DAW_PARAM_INFO *daw_screen_slot_info(const SCREEN *s, int slot,
+                                           DAW_DEVICE **dev);
+float daw_screen_slot_value(const SCREEN *s, int slot);
+void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c);
+void daw_screen_picker_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+void daw_screen_move_focus(SCREEN *s, int dir);
+void daw_screen_step_focus(SCREEN *s, int dir, int fine, int big);
+void daw_screen_begin_typing(SCREEN *s);
+void daw_screen_bypass(SCREEN *s, DAW_DEVICE *d);
+DAW_DEVICE *daw_screen_focused(SCREEN *s);
+void daw_screen_remove_focused(SCREEN *s);
+void daw_screen_route_next(SCREEN *s, int tap);
+void daw_screen_picker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* 'a': the effects; the instruments first on a track without one */
+void daw_screen_open_picker(SCREEN *s);
+/* type after device `after` in its chain (NULL: the track's end) -- into
+ * the shown chain of a rack `after` is when it's empty --; an instrument
+ * at the head of the track's (after its MIDI effects), a MIDI effect where
+ * daw_screen_midi_place says; never an audio device into a MIDI Effect
+ * Rack's chain */
+void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
+                           int instrument, DAW_DEVICE *after);
+/* where a MIDI effect goes (d11): after f if it's one, else ahead of the
+ * instrument in f's chain if that plays notes, else in t's (a MIDI
+ * track's); the chain and *at, NULL nowhere */
+DAW_CHAIN *daw_screen_midi_place(SCREEN *s, DAW_TRACK *t, DAW_DEVICE *f,
+                                 size_t *at);
+/* d folded to its title (group -1) or its group folded, or back: the
+ * view's, no undo step */
+void daw_screen_fold(SCREEN *s, DAW_DEVICE *d, int group);
+/* a rack's chains (d10d): one added at its end, named for the part of
+ * the rack's split it takes, and shown; the shown one taken out; an
+ * effect rack's split set (chains added up to what it splits into) */
+void daw_screen_chain_add(SCREEN *s, DAW_DEVICE *rack);
+void daw_screen_chain_remove(SCREEN *s, DAW_DEVICE *rack);
+void daw_screen_split(SCREEN *s, DAW_DEVICE *rack, int mode);
+/* the devices' menus: a panel's (dev), or the empty part's (dev NULL) */
+void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col);
+void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act);
+/* the types to add, a menu at (row, col): at the track's end */
+void daw_screen_add_menu(SCREEN *s, int row, int col);
+/* the picker's box (a): the mouse */
+void daw_screen_picker_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                             int rows, int cols);
+/* whether t's name is the one a new track got ("3 MIDI"): what a device
+ * loaded onto it renames */
+int daw_screen_default_name(const DAW_TRACK *t);
+void daw_screen_group_focused(SCREEN *s);
+void daw_screen_macro_key(SCREEN *s, uint32_t m);
+/* a drum rack's return (d5b): made at the end of the one the keys are
+ * about (ctrl+alt+T), the one shown deleted (ctrl+Del) */
+void daw_screen_rack_return_new(SCREEN *s);
+void daw_screen_rack_return_delete(SCREEN *s);
+void daw_screen_learn_toggle(SCREEN *s);
+void daw_screen_learn_event(SCREEN *s, const DAW_MIDI_EVENT *ev);
+void daw_screen_learn_forget(SCREEN *s);
+void daw_screen_begin_range(SCREEN *s);
+void daw_screen_range_set(SCREEN *s, const char *text);
+void daw_screen_begin_preset(SCREEN *s);
+void daw_screen_save_preset(SCREEN *s, const char *name);
+void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* the chain area's cell (r, col) on the screen (0 outside it), and text
+ * there cut at its right edge (centred with centre) */
+int daw_screen_area_cell(const SCREEN *s, int r, int col, int *sr, int *sc);
+void daw_screen_area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
+                          const char *str, int width, const CTUI_CELL *st,
+                          int centre);
+
+/* chain_view.c and chain_menu.c: shared between the two */
+int daw_screen_pick_rows(SCREEN *s, int h);
+void daw_screen_add_effect(SCREEN *s, const DAW_DEVICE_TYPE *type,
+                           int instrument);
+/* --- lfo_view.c: an LFO's editor in the part --------------------------- */
+/* d's source view v (an LFO drawn by points) in the part; each frame its
+ * device still there (else the devices again) */
+void daw_screen_lfo_open(SCREEN *s, const DAW_DEVICE *d, int v);
+void daw_screen_lfo_check(SCREEN *s);
+/* 'e': the editor of the LFO whose knob has the focus */
+void daw_screen_lfo_open_focused(SCREEN *s);
+void daw_screen_lfo_view(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_lfo_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* a press or the wheel over the part (the screen's r, col); a drag's on */
+int daw_screen_lfo_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                         int col);
+int daw_screen_lfo_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                        int col);
+/* its points from a list shape (sine .. random; -1 none), a command */
+void daw_screen_lfo_shape(SCREEN *s, int shape);
+void daw_screen_lfo_menu(SCREEN *s, int row, int col);
+/* an editor's edit of d's parameters: a command (merge: a drag's moves
+ * joined), the parameters kept; done, what changed sent live */
+void daw_screen_params_begin(SCREEN *s, DAW_DEVICE *d, const char *label,
+                             uint64_t merge);
+void daw_screen_params_end(SCREEN *s, DAW_DEVICE *d);
+
+/* --- fm_view.c: FM's own view in the part (d8d) ------------------------- */
+/* d's view, target picked (fmedit.h's; -1 the one it had), part the keys
+ * move; each frame its device still there (else the devices again) */
+void daw_screen_fm_open(SCREEN *s, const DAW_DEVICE *d, int target, int part);
+void daw_screen_fm_check(SCREEN *s);
+/* 'e' on one of FM's knobs: its view, what the knob is part of picked */
+void daw_screen_fm_open_focused(SCREEN *s);
+void daw_screen_fm_view(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_fm_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* a press or the wheel over the part (the screen's r, col); a drag's on */
+int daw_screen_fm_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                        int col);
+int daw_screen_fm_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                       int col);
+void daw_screen_fm_menu(SCREEN *s, int row, int col);
+/* one of its menu's actions (DAW_SCREEN_ACT_FM_*) */
+void daw_screen_fm_act(SCREEN *s, int act, int arg);
+/* a type's picture on its panel (layout.h's views[k], pic >= 0), and its
+ * click: the view, what it shows picked */
+void daw_screen_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_picture_open(SCREEN *s, int panel, int pic);
+
+/* --- menus.c: the right-click menus (refinements round 2), the grid, the
+ * tempo and meter, the song's key ----------------------------------- */
+
+/* the grid's items for view (0 the Arrangement, 1 the roll) into sub
+ * (64 room): how many */
+int daw_screen_grid_items(SCREEN *s, int view, CTUI_POPMENU_ITEM *sub);
+/* the key's items (its root and scale as submenus, lock, fit) into sub;
+ * how many */
+int daw_screen_key_items(SCREEN *s, CTUI_POPMENU_ITEM *sub, int fit);
+/* view's grid set (ctrl+1 narrower, ctrl+2 wider, ctrl+3 triplets,
+ * ctrl+4 snap, ctrl+5 fixed <-> adaptive): 1 when k is one of those */
+int daw_screen_grid_key(SCREEN *s, int view, const CTUI_KEYPRESS_EVENT_DATA *k);
+DAW_ARR_GRIDSET *daw_screen_gridset(SCREEN *s, int view);
+/* whether a drag lands on the grid (snap on, alt the other way) */
+int daw_screen_snaps(SCREEN *s, int view, unsigned mods);
+/* the tempo segment from tick (one made there if none starts there) set
+ * to bpm (thousandths; 0 kept) and the meter (beats 0: kept), an undo
+ * step (merged while merge is the same, 0 none); 0 if nothing changed */
+int daw_screen_tempo_set(SCREEN *s, int64_t tick, uint32_t bpm_milli,
+                         uint32_t beats, uint32_t unit, uint64_t merge);
+/* the tempo / meter prompt (T, a click on the transport's tempo): where
+ * the playhead is, or from bar `at` (at >= 0) */
+void daw_screen_tempo_prompt(SCREEN *s, int64_t at);
+void daw_screen_tempo_typed(SCREEN *s);
+/* the transport bar's tempo, meter and key: a press, the wheel, a
+ * right click (1 if it took it); a tempo drag's moves and release */
+int daw_screen_transport_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                               int col);
+int daw_screen_tempo_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* the menus at the screen's (row, col): the ruler's at tick, the tempo's,
+ * the key's */
+void daw_screen_ruler_menu(SCREEN *s, int64_t tick, int row, int col);
+void daw_screen_tempo_menu(SCREEN *s, int row, int col);
+void daw_screen_key_menu(SCREEN *s, int row, int col);
+/* a menu item of these: 1 if it was one */
+int daw_screen_menus_do(SCREEN *s, const CTUI_POPMENU_ITEM *it);
+/* the menu opened with n of s->menu_items at (row, col) */
+void daw_screen_menu_show(SCREEN *s, int n, int row, int col);
+/* a label kept while the menu is open (printf) */
+const char *daw_screen_menu_text(SCREEN *s, const char *fmt, ...);
+
+/* --- mod_view.c: a device's modulation matrix ----------------------------- */
+/* the sources' views and the matrix's headings; a matrix row's part */
+void daw_screen_mod_views(SCREEN *s, CTUI_COMPOSITOR *c);
+void daw_screen_mod_part(SCREEN *s, CTUI_COMPOSITOR *c, int i);
+/* the sweep knob slot i's rows give it around norm (0..1000, lo == hi
+ * none); the lane moving it (with points), NULL none */
+void daw_screen_knob_sweep(SCREEN *s, int i, double norm, int *lo, int *hi);
+/* where a rack's modulators have knob slot i now (0..1000, the playing
+ * plan's): 1, or 0 none (not modulated, not playing yet) */
+int daw_screen_knob_now(SCREEN *s, int i, int *at);
+const DAW_ENVELOPE *daw_screen_slot_env(SCREEN *s, int slot);
+/* a source's view pressed: dragged then; its motion and release (r, col
+ * the screen's); whether slot i takes the source dragged (lit) */
+void daw_screen_mod_drag_start(SCREEN *s, int panel, int v, int row, int col);
+int daw_screen_mod_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                        int col);
+int daw_screen_mod_target(const SCREEN *s, int i);
+void daw_screen_mod_ghost(SCREEN *s, CTUI_COMPOSITOR *c);
+/* mod_view.c and mod_menu.c: the rack's modulator k onto d's knob param,
+ * a command (d13b); the rows' parameters that moved sent live (a row's
+ * three); source src of d onto its knob param, a command */
+void daw_screen_mod_rack_route(SCREEN *s, DAW_DEVICE *rack, int k,
+                               DAW_DEVICE *d, uint32_t param);
+void daw_screen_mod_send_row(SCREEN *s, DAW_DEVICE *d, int r);
+void daw_screen_modulate(SCREEN *s, DAW_DEVICE *d, int src, uint32_t param);
+
+/* --- mod_menu.c: the knobs' menu ------------------------------------------ */
+/* a rack's modulator's menu (its kind, taking it out) at the screen's
+ * (row, col); add: the "+ Mod" cell's (LFO, random) for modulator k */
+void daw_screen_rack_mod_menu(SCREEN *s, int panel, int k, int add, int row,
+                              int col);
+/* alt+press on the focused knob slot: its route's depth dragged (the
+ * one picked from its menu last, else its innermost rack's first) --
+ * 0 when no route is on it; the drag's moves, one undo step */
+int daw_screen_depth_drag_start(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+void daw_screen_depth_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* the depth typed for mroute's route (Enter) */
+void daw_screen_depth_typed(SCREEN *s);
+/* slot's menu at the screen's (row, col) -- a right click's, a matrix
+ * part's list on a click -- or the focused one's by key, under it */
+void daw_screen_menu_open(SCREEN *s, int slot, int row, int col);
+void daw_screen_menu_key_open(SCREEN *s);
+/* while it's open: the keys and the mouse its (1), drawn over all */
+int daw_screen_menu_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+int daw_screen_menu_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+void daw_screen_menu_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+void daw_screen_menu_style(SCREEN *s);
+
+/* --- conv_view.c (d12) -------------------------------------------------- */
+void daw_screen_ir_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+/* the browser at the Impulses folder, d's response picked in it */
+void daw_screen_ir_browse(SCREEN *s, const DAW_DEVICE *d);
+
+/* --- browser_view.c ---------------------------------------------------- */
+int daw_screen_browser_rows(int rows);
+void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows);
+void daw_screen_load_path(SCREEN *s, const char *path, int folder);
+int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
+                           int rows);
+void daw_screen_browser_places(DAW_BROWSER *b);
+
+#endif

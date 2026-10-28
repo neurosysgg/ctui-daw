@@ -1,0 +1,197 @@
+#ifndef DAW_SCREEN_ARRANGE_INTERNAL_H
+#define DAW_SCREEN_ARRANGE_INTERNAL_H
+
+/* The Arrangement's files' functions (arranger.c, arr_edit.c,
+ * arr_keys.c, arr_menu.c, tempo_view.c, range_view.c, clip_view.c,
+ * roll_view.c, roll_edit.c, input_view.c); screen_internal.h includes it. Only
+ * src/ui/screen/ includes it. */
+
+#include "screen_state_internal.h"
+
+/* --- arranger.c -------------------------------------------------------- */
+/* colours: a cell of RGB fg / bg; b mixed into a by pct_b percent; track
+ * i's (its clips', its notes'), and its ANSI one without a look */
+CTUI_CELL daw_screen_rgb(const unsigned char fg[3], const unsigned char bg[3],
+                         unsigned attr);
+void daw_screen_mix(unsigned char out[3], const unsigned char a[3],
+                    const unsigned char b[3], int pct_b);
+const unsigned char *daw_screen_track_rgb(int i);
+int daw_screen_track_ansi(int i);
+/* the lines a view's lanes draw (2 a bar, 1 the grid's), and the
+ * grid's style */
+void daw_screen_grid_lines(SCREEN *s, const DAW_ARR_VIEW *v, DAW_ARR_GRID g,
+                           int cols, uint8_t *lines);
+CTUI_CELL daw_screen_fine_line(const SCREEN *s);
+/* after an edit of the clips: the song again (the loop kept) */
+void daw_screen_clips_changed(SCREEN *s);
+/* the clip at the cursor muted or not (0, Ableton's clip activator), an
+ * undo step */
+void daw_screen_mute_clip(SCREEN *s);
+/* a warp marker dragged in the clip view: the mouse's while it lasts */
+int daw_screen_clip_mdrag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                          int col);
+/* whether clip c can go onto track t: a MIDI clip a MIDI track, an
+ * audio clip an audio track */
+int daw_screen_fits(const DAW_TRACK *t, const DAW_CLIP *c);
+/* arranger.c, arr_edit.c, arr_keys.c: shared between the three */
+DAW_ARR_GRID daw_screen_grid(const SCREEN *s);
+DAW_CLIP *daw_screen_take_clip(SCREEN *s);
+DAW_TRACK *daw_screen_sel_take(SCREEN *s);
+DAW_CLIP *daw_screen_clip(SCREEN *s);
+int daw_screen_like_lane(SCREEN *s, const DAW_CLIP *c, int dir);
+void daw_screen_move_clip(SCREEN *s, DAW_TRACK *t, DAW_CLIP *c, DAW_TRACK *to,
+                          int64_t start);
+void daw_screen_cursor_to(SCREEN *s, int64_t tick);
+void daw_screen_comp_key(SCREEN *s, int step);
+void daw_screen_do_fold(SCREEN *s, int i);
+void daw_screen_delete_take(SCREEN *s, int lane);
+void daw_screen_delete_tracks(SCREEN *s);
+void daw_screen_delete_clip(SCREEN *s);
+void daw_screen_copy_clip(SCREEN *s, int cut);
+void daw_screen_paste(SCREEN *s);
+void daw_screen_duplicate(SCREEN *s);
+void daw_screen_do_split(SCREEN *s);
+void daw_screen_new_clip(SCREEN *s);
+void daw_screen_new_return(SCREEN *s);
+void daw_screen_new_track(SCREEN *s, DAW_TRACK_KIND kind);
+void daw_screen_group(SCREEN *s);
+void daw_screen_arm_selected(SCREEN *s);
+void daw_screen_begin_rename(SCREEN *s);
+void daw_screen_loop_toggle(SCREEN *s, int again);
+void daw_screen_takes_toggle(SCREEN *s);
+void daw_screen_comp(SCREEN *s, int track, int take, int64_t a, int64_t b);
+/* --- tempo_view.c: the tempo lane under the ruler -------------------- */
+/* drawn (play: the playhead's tick); a press or the wheel at the screen's
+ * (r, col) on its rows (1 taken); a point's drag going on: its motion
+ * and its release */
+void daw_screen_tempo_lane_view(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play);
+int daw_screen_tempo_lane_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                                int r, int col);
+int daw_screen_tempo_lane_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* shown / hidden (alt+T, the menus) */
+void daw_screen_tempo_lane_toggle(SCREEN *s);
+/* the point at tick ramps to the next one / steps: an undo step */
+void daw_screen_tempo_ramp(SCREEN *s, int64_t tick, int on);
+
+/* the lanes from the project, the view kept in range (each frame) */
+void daw_screen_arranger_layout(SCREEN *s);
+void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c);
+/* the Arrangement's keys while it has them: 1 taken */
+int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* a press or the wheel at the screen's (r, col) over the Arrangement's
+ * rows: 1 taken; a clip's drag going on: its motion and its release */
+int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                              int col);
+/* the tracks selected (first..last), the lane at the screen's row r (-1
+ * none) */
+void daw_screen_arr_range(const SCREEN *s, int *first, int *last);
+int daw_screen_arr_lane_at(const SCREEN *s, int r);
+/* --- range_view.c: the time selection ----------------------------------- */
+/* a ctrl+press on the lanes or the ruler starting one (1 taken); its
+ * drag's motion and release; dropped (Esc, a click, an undo) */
+int daw_screen_range_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                           int col);
+int daw_screen_range_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                          int col);
+void daw_screen_range_clear(SCREEN *s);
+/* whether tick of track (-1: any) is in the selection */
+int daw_screen_range_has(const SCREEN *s, int track, int64_t tick);
+/* drawn: over the lanes' grid (rows of it); a ruler's column (its style
+ * changed: 1) */
+void daw_screen_range_lanes(const SCREEN *s, GCELL *grid, int rows);
+int daw_screen_range_ruler(const SCREEN *s, int col, CTUI_CELL *st);
+/* the ruler's menu's first items (tick: the click's; the selection then
+ * every track's), how many; a lane's menu inside the selection */
+int daw_screen_range_ruler_items(SCREEN *s, CTUI_POPMENU_ITEM *it,
+                                 int64_t tick);
+void daw_screen_range_lane_menu(SCREEN *s, int row, int col);
+/* one of DAW_SCREEN_ARR_RANGE_* or _TIME_*; its keys while there's one
+ * (1 taken) */
+void daw_screen_range_act(SCREEN *s, int act);
+void daw_screen_range_time(SCREEN *s, int act);
+int daw_screen_range_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* the browser's file for the selection on track t: where it goes (1),
+ * then the clip made, cut to the selection's end (inside its command) */
+int daw_screen_range_fill(SCREEN *s, DAW_TRACK *t, int64_t *at);
+void daw_screen_range_filled(SCREEN *s, DAW_TRACK *t, DAW_CLIP *c);
+void daw_screen_range_board_free(SCREEN *s);
+
+/* --- arr_menu.c: the Arrangement's menus ---------------------------------- */
+/* the "+ MIDI  + Audio  + Return" row after the last lane; a press on it
+ * (1 if it was on the row) */
+void daw_screen_arranger_plus(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_arranger_plus_click(SCREEN *s, int r, int col);
+/* a right click's: the menu of what's under it, selecting it first */
+void daw_screen_arranger_menu(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                              int col);
+/* the selected track's menu (a header's right click: the Mixer's strips
+ * too), the menu inserting tracks (an empty part's) */
+void daw_screen_track_menu(SCREEN *s, int row, int col);
+void daw_screen_tracks_menu(SCREEN *s, int row, int col);
+/* one of the Arrangement's menu actions (DAW_SCREEN_ARR_*) */
+void daw_screen_arranger_act(SCREEN *s, int act);
+int daw_screen_arranger_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                             int col);
+/* the clip under the cursor on the selected track, NULL none */
+DAW_CLIP *daw_screen_clip(SCREEN *s);
+
+/* the lowest and highest sample of frames [f0, f1) of smp, both
+ * channels, from its peaks' level that fits; 0 if there's none */
+int daw_screen_peak_range(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
+                          float *lo, float *hi);
+
+/* --- clip_view.c -------------------------------------------------------- */
+/* an audio clip (s->roll_clip) in the part: drawn, its keys and mouse */
+void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_clip_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                          int col);
+
+/* --- roll_view.c, roll_edit.c: the piano roll ---------------------------- */
+/* clip c (the selected track's) in the part under the Arrangement, its
+ * notes in view; the keys go there */
+void daw_screen_roll_open(SCREEN *s, DAW_CLIP *c);
+/* the clip shown still the selected track's (else the devices again):
+ * each frame, before the clip's used */
+void daw_screen_roll_check(SCREEN *s);
+void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c);
+int daw_screen_roll_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+void daw_screen_step_note(SCREEN *s, int on, uint8_t pitch, float velocity);
+/* a press or the wheel over the part, at the screen's (r, col); a note's
+ * drag going on */
+int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                          int col);
+/* one of the roll's menu actions (DAW_SCREEN_ROLL_*) */
+void daw_screen_roll_act(SCREEN *s, int act);
+int daw_screen_roll_vel_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r);
+int daw_screen_roll_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                         int col);
+/* roll_view.c and roll_edit.c: shared between the two -- the part's rows
+ * (the ruler, the pitches, the velocities), the grid's first column on
+ * the screen and its width, the grid; a tick (from the clip's start) on
+ * the song's grid; the song's key while it has one, locked or not; a
+ * pitch for a new note (itself, or the nearest in key when locked) */
+int daw_screen_roll_rows(const SCREEN *s);
+int daw_screen_roll_col(const SCREEN *s);
+int daw_screen_roll_w(const SCREEN *s);
+DAW_ARR_GRID daw_screen_roll_grid(const SCREEN *s);
+int64_t daw_screen_roll_snap(const SCREEN *s, int64_t tick, int dir);
+int64_t daw_screen_roll_step(const SCREEN *s, int64_t tick, int dir);
+int daw_screen_roll_keyed(const SCREEN *s);
+int daw_screen_roll_locked(const SCREEN *s);
+int daw_screen_roll_new_pitch(const SCREEN *s, int pitch);
+
+/* input_view.c: audio inputs (d4a) */
+void daw_screen_sources(SCREEN *s);
+void daw_screen_patch(SCREEN *s);
+int daw_screen_armed(const SCREEN *s);
+uint32_t daw_screen_midi_rec(const SCREEN *s);
+void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
+                          const DAW_TRACK *t, const CTUI_CELL *st);
+void daw_screen_arm(SCREEN *s, int i, int several);
+void daw_screen_monitor_next(SCREEN *s, int i);
+/* the project's Reduced Latency When Monitoring (d9c) switched: saved,
+ * not an undo step, as arming */
+void daw_screen_reduced_toggle(SCREEN *s);
+
+#endif

@@ -1,0 +1,277 @@
+#define _GNU_SOURCE
+
+#include "cli_internal.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "engine/plan/plan.h"
+#include "import/audio_clip.h"
+#include "import/dawproject/dawproject.h"
+#include "import/files.h"
+#include "import/flp/flp.h"
+#include "import/folder.h"
+#include "import/pack.h"
+#include "import/project.h"
+#include "import/sfz/sfz.h"
+#include "import/utrk.h"
+#include "io/plugins/plugins.h"
+
+/* the project's commands: save, import, tree, pack, unpack, map, and the
+ * loading they and the others share */
+
+/* the last import's report (save writes it as import.txt) */
+static char *import_report;
+/* an FL project's import flags (DAW_FLP_KEEP_PLUGINS) */
+unsigned daw_cli_import_flags;
+/* import --map FILE: where an FL project's map goes (flp.h) */
+const char *daw_cli_import_map;
+
+/* a .dawproject or an FL Studio project brought in (its report on
+ * stderr) */
+static DAW_PROJECT *imported(const char *path, int flp, uint64_t head,
+                             char *err, size_t errlen) {
+  char work[4096], cache[4096], *report = NULL;
+  if (!(flp ? daw_flp_work_dir(path, work, sizeof work)
+            : daw_dawproject_work_dir(path, work, sizeof work)) ||
+      !daw_clip_cache_dir(cache, sizeof cache)) {
+    snprintf(err, errlen, "%s: no cache folder for it", path);
+    return NULL;
+  }
+  char *map = NULL;
+  DAW_PROJECT *p =
+      flp ? daw_flp_import_map(path, 48000, work, cache, head,
+                               daw_cli_import_flags, &report,
+                               daw_cli_import_map ? &map : NULL, err, errlen)
+          : daw_dawproject_import(path, 48000, work, cache, head, &report, err,
+                                  errlen);
+  if (report && report[0]) {
+    fprintf(stderr, "%s: what didn't come across:\n%s", path, report);
+  }
+  if (map) {
+    char why[512];
+    if (!daw_file_put(daw_cli_import_map, map, why, sizeof why)) {
+      fprintf(stderr, "ctui-daw: %s\n", why);
+    }
+    free(map);
+  }
+  free(import_report);
+  import_report = report;
+  return p;
+}
+
+/* a project's folder, a .dawproject, an FL project or a .utrk; samples'
+ * heads of head frames (0: whole) */
+DAW_PROJECT *daw_cli_load_head(const char *path, uint64_t head) {
+  char err[512], warn[2048] = "", dir[4096];
+  if (daw_pack_is(path)) { /* unpacked into the cache, read from there */
+    if (!daw_pack_unpacked(path, dir, sizeof dir, err, sizeof err)) {
+      fprintf(stderr, "ctui-daw: %s\n", err);
+      return NULL;
+    }
+    path = dir;
+  }
+  DAW_PROJECT *p =
+      daw_project_is(path, dir, sizeof dir)
+          ? daw_project_load(path, head, err, sizeof err, warn, sizeof warn)
+      : daw_dawproject_is(path) ? imported(path, 0, head, err, sizeof err)
+      : daw_flp_is(path)
+          ? imported(path, 1, head, err, sizeof err)
+          : daw_utrk_import(path, err, sizeof(err), warn, sizeof(warn));
+  if (!p) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    return NULL;
+  }
+  if (warn[0]) {
+    fprintf(stderr, "%s", warn);
+  }
+  /* the placeholders whose plugin is installed now: played (d6c4) */
+  char report[2048] = "";
+  daw_plugins_resolve(p, report, sizeof report);
+  fprintf(stderr, "%s", report);
+  return p;
+}
+
+DAW_PROJECT *daw_cli_load(const char *path) {
+  return daw_cli_load_head(path, 0);
+}
+
+int daw_cli_cmd_save(const char *song, const char *dir) {
+  DAW_PROJECT *p = daw_cli_load(song);
+  char err[512];
+  if (!p) {
+    return 1;
+  }
+  int ok = daw_project_save(p, dir, err, sizeof err);
+  if (ok && import_report && import_report[0]) {
+    char file[4200];
+    snprintf(file, sizeof file, "%s/import.txt", dir);
+    ok = daw_file_put(file, import_report, err, sizeof err);
+  }
+  free(import_report);
+  import_report = NULL;
+  if (ok) {
+    printf("%s/project.json: %zu tracks\n", dir, p->n_tracks);
+  } else {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+  }
+  daw_project_free(p);
+  return ok ? 0 : 1;
+}
+
+static void print_chain(const DAW_CHAIN *c, int depth) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    const DAW_DEVICE *d = c->devices[i];
+    printf("%*s%s%s\n", depth * 2, "", d->type->name,
+           d->bypass ? " (off)" : "");
+    for (size_t k = 0; k < d->n_chains; k++) {
+      const DAW_CHAIN *ch = d->chains[k];
+      printf("%*s[%s] keys %u-%u\n", depth * 2 + 2, "", ch->name,
+             (unsigned)ch->key_lo, (unsigned)ch->key_hi);
+      print_chain(ch, depth + 2);
+    }
+  }
+}
+
+static void print_tracks(const DAW_PROJECT *p, int parent, int depth) {
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    const DAW_TRACK *t = p->tracks[i];
+    if (t->parent != parent) {
+      continue;
+    }
+    size_t notes = 0;
+    for (size_t c = 0; c < t->n_clips; c++) {
+      notes += t->clips[c]->n_notes;
+    }
+    printf("%*s%s%s  vol %.3f%s  %zu notes\n", depth * 2, "",
+           t->kind == DAW_TRACK_GROUP ? "group " : "", t->name,
+           (double)t->chain.mixer.volume, t->chain.mixer.mute ? " muted" : "",
+           notes);
+    print_chain(&t->chain, depth + 1);
+    if (t->kind == DAW_TRACK_GROUP) {
+      print_tracks(p, (int)i, depth + 1);
+    }
+  }
+}
+
+int daw_cli_cmd_tree(const char *path) {
+  DAW_PROJECT *p = daw_cli_load(path);
+  if (!p) {
+    return 1;
+  }
+  printf("%u Hz, %lld ticks (%lld frames)\n", p->rate, (long long)p->length,
+         (long long)daw_tempo_map_frame(&p->tempo, p->length));
+  print_tracks(p, -1, 0);
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof(err));
+  if (pl) {
+    printf("plan: %zu ops, %zu buffers, %zu instances\n", daw_plan_ops(pl),
+           daw_plan_buffers(pl), daw_plan_instances(pl));
+    daw_plan_free(pl);
+  } else {
+    printf("plan: %s\n", err);
+  }
+  daw_project_free(p);
+  return pl ? 0 : 1;
+}
+
+/* a project's folder packed (FOLDER.tar.gz beside it, or out) */
+int daw_cli_cmd_pack(const char *folder, const char *out) {
+  char dir[4096], pkg[4200], err[512];
+  if (!daw_project_is(folder, dir, sizeof dir)) {
+    fprintf(stderr, "ctui-daw: %s: not a project's folder\n", folder);
+    return 1;
+  }
+  size_t n = strlen(dir);
+  while (n > 1 && dir[n - 1] == '/') {
+    dir[--n] = '\0';
+  }
+  snprintf(pkg, sizeof pkg, "%s", out ? out : dir);
+  if (!out) {
+    snprintf(pkg + n, sizeof pkg - n, ".tar.gz");
+  }
+  DAW_PACK_STATS st;
+  if (!daw_pack_write(dir, pkg, &st, err, sizeof err)) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    return 1;
+  }
+  printf("%s: %zu files, %.1f MB in %.1f MB\n", pkg, st.files,
+         (double)st.bytes / 1e6, (double)st.packed / 1e6);
+  return 0;
+}
+
+int daw_cli_cmd_unpack(const char *pkg, const char *folder) {
+  char err[512];
+  DAW_PACK_STATS st;
+  if (!daw_pack_read(pkg, folder, &st, err, sizeof err)) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    return 1;
+  }
+  printf("%s: %zu files, %.1f MB\n", folder, st.files, (double)st.bytes / 1e6);
+  return 0;
+}
+
+/* a keymap's regions, a line each */
+static void print_keymap(const DAW_KEYMAP *k, const char *indent) {
+  static const char *const LOOPS[] = {"", " one-shot", " loop",
+                                      " sustain-loop"};
+  for (size_t i = 0; i < k->n_regions; i++) {
+    const DAW_REGION *r = &k->regions[i];
+    const char *b = strrchr(r->sample->path, '/');
+    printf("%skeys %3d-%-3d vel %3d-%-3d root %3d%s%s", indent, r->lokey,
+           r->hikey, r->lovel, r->hivel, r->root, LOOPS[r->loop_mode],
+           r->trigger == DAW_TRIGGER_RELEASE ? " release" : "");
+    if (r->seq_length > 1) {
+      printf(" rr %u/%u", r->seq_position, r->seq_length);
+    }
+    if (r->group || r->off_by) {
+      printf(" group %u off_by %u", r->group, r->off_by);
+    }
+    printf("  %s\n", b ? b + 1 : r->sample->path);
+  }
+}
+
+int daw_cli_cmd_map(const char *path) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  char err[512];
+  size_t len = strlen(path), missing = 0;
+  int ok;
+  if (len > 4 && strcasecmp(path + len - 4, ".sfz") == 0) {
+    DAW_KEYMAP *k = daw_sfz_load(p, path, 1, &missing, err, sizeof err);
+    if ((ok = k != NULL)) {
+      printf("%s: %zu regions, %zu samples", k->name, k->n_regions,
+             p->n_samples);
+      printf(missing ? ", %zu missing\n" : "\n", missing);
+      print_keymap(k, "  ");
+    }
+  } else {
+    DAW_FOLDER f;
+    if ((ok = daw_folder_load(p, path, 1 << 15, &f, err, sizeof err))) {
+      if (f.kind == DAW_FOLDER_INSTRUMENT) {
+        printf("%s: an instrument, %zu regions, roots from %s\n", f.map->name,
+               f.map->n_regions,
+               f.roots_from == 's'   ? "the files' smpl chunks"
+               : f.roots_from == 'y' ? "their pitch (YIN)"
+                                     : "their names");
+        print_keymap(f.map, "  ");
+      } else {
+        printf("a kit of %zu pads\n", f.n_pads);
+        for (size_t i = 0; i < f.n_pads; i++) {
+          printf("  pad %d: %s\n", f.pads[i].note, f.pads[i].map->name);
+          print_keymap(f.pads[i].map, "    ");
+        }
+      }
+      if (f.missing) {
+        printf("%zu of %zu files wouldn't read\n", f.missing, f.files);
+      }
+      daw_folder_free(&f);
+    }
+  }
+  if (!ok) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+  }
+  daw_project_free(p);
+  return ok ? 0 : 1;
+}

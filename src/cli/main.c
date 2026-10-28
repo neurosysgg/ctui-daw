@@ -1,0 +1,140 @@
+#define _GNU_SOURCE
+
+#include "cli_internal.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "engine/effects/irgen.h"
+#include "import/dawproject/dawproject.h"
+#include "import/flp/flp.h"
+#include "import/impulses.h"
+#include "import/project.h"
+#include "io/plugins/plugins.h"
+
+/* ctui-daw's command line: the screen (d2b), or a song rendered, shown
+ * as a tree, played from the terminal. */
+
+void daw_cli_usage(void) {
+  fputs("usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
+        "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"
+        "                       [--threads N]\n"
+        "       ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR]\n"
+        "                       [--bits 16|24|32] [--rate HZ] [--no-dither]\n"
+        "                       [--peak DBFS | --lufs LUFS] [--stems]\n"
+        "                       [--tail-ms N] [--threads N]\n"
+        "       ctui-daw tree SONG\n"
+        "       ctui-daw save SONG FOLDER\n"
+        "       ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER\n"
+        "       ctui-daw pack FOLDER [OUT.tar.gz]  (the project packed:\n"
+        "                       FOLDER.tar.gz beside it unless named)\n"
+        "       ctui-daw unpack PACKAGE.tar.gz FOLDER\n"
+        "       ctui-daw import --keep-plugins FILE.flp|FL.zip FOLDER  (its\n"
+        "                       Kilohearts and iZotope VST3s as themselves,\n"
+        "                       where ours stand in: under wine with\n"
+        "                       $CTUI_DAW_WINE)\n"
+        "       ctui-daw import --map MAP.json FILE.flp|FL.zip FOLDER  (what\n"
+        "                       FL's mixer and channels became, for\n"
+        "                       tools/flp_verify.py)\n"
+        "       ctui-daw map FILE.sfz|FOLDER\n"
+        "       ctui-daw plugins [--rescan]  (the VST3 plugins there are)\n"
+        "       ctui-daw plugins --editor NAME|CID [SECONDS]  (its own\n"
+        "                        editor, until its window's closed)\n"
+        "       ctui-daw plugins --try NAME|CID  (one played offline: a note\n"
+        "                       or a test signal, its times and levels)\n"
+        "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
+        "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
+        "                     [--threads N] [--stats]\n"
+        "       ctui-daw impulses  (the factory impulse responses, where\n"
+        "                        missing: ~/Documents/ctui-daw/Impulses)\n"
+        "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
+        "                        [--quantum N]  (clicks out, back in: the\n"
+        "                        round trip vs the reported latency)\n"
+        "SONG: a project's folder (or its project.json), a packed one\n"
+        "      (.tar.gz), a .dawproject, an FL Studio project (.flp, or FL's\n"
+        "      zipped package) or a .utrk\n",
+        stderr);
+}
+
+static int run(int argc, char **argv) {
+  if (argc >= 2 &&
+      (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
+    daw_cli_usage();
+    return 0;
+  }
+  if (argc >= 3 && strcmp(argv[1], "render") == 0) {
+    return daw_cli_cmd_render(argc - 2, argv + 2);
+  }
+  if (argc >= 4 && strcmp(argv[1], "export") == 0) {
+    return daw_cli_cmd_export(argc - 2, argv + 2);
+  }
+  if (argc == 2 && strcmp(argv[1], "impulses") == 0) {
+    char dir[4096], err[512];
+    if (!daw_impulses_dir(dir, sizeof dir)) {
+      fprintf(stderr, "ctui-daw: no home to put them in\n");
+      return 1;
+    }
+    int n = daw_impulses_make(dir, err, sizeof err);
+    if (n < 0) {
+      fprintf(stderr, "ctui-daw: %s\n", err);
+      return 1;
+    }
+    printf("%s: %d written, %zu in the factory set\n", dir, n,
+           daw_irgen_count());
+    return 0;
+  }
+  if (argc >= 2 && strcmp(argv[1], "latency") == 0) {
+    return daw_cli_cmd_latency(argc - 2, argv + 2);
+  }
+  if (argc >= 3 && strcmp(argv[1], "play") == 0) {
+    return daw_cli_cmd_play(argc - 2, argv + 2);
+  }
+  if (argc == 3 && strcmp(argv[1], "tree") == 0) {
+    return daw_cli_cmd_tree(argv[2]);
+  }
+  if (argc == 3 && strcmp(argv[1], "map") == 0) {
+    return daw_cli_cmd_map(argv[2]);
+  }
+  if ((argc == 3 || argc == 4) && strcmp(argv[1], "pack") == 0) {
+    return daw_cli_cmd_pack(argv[2], argc == 4 ? argv[3] : NULL);
+  }
+  if (argc == 4 && strcmp(argv[1], "unpack") == 0) {
+    return daw_cli_cmd_unpack(argv[2], argv[3]);
+  }
+  if (argc == 6 && strcmp(argv[1], "import") == 0 &&
+      strcmp(argv[2], "--map") == 0 && daw_flp_is(argv[4])) {
+    daw_cli_import_map = argv[3];
+    return daw_cli_cmd_save(argv[4], argv[5]);
+  }
+  if (argc == 5 && strcmp(argv[1], "import") == 0 &&
+      strcmp(argv[2], "--keep-plugins") == 0 && daw_flp_is(argv[3])) {
+    daw_cli_import_flags = DAW_FLP_KEEP_PLUGINS;
+    return daw_cli_cmd_save(argv[3], argv[4]);
+  }
+  if (argc == 4 && (strcmp(argv[1], "save") == 0 ||
+                    (strcmp(argv[1], "import") == 0 &&
+                     (daw_dawproject_is(argv[2]) || daw_flp_is(argv[2]))))) {
+    return daw_cli_cmd_save(argv[2], argv[3]);
+  }
+  if (argc >= 2 &&
+      (strcmp(argv[1], "render") == 0 || strcmp(argv[1], "play") == 0 ||
+       strcmp(argv[1], "tree") == 0 || strcmp(argv[1], "map") == 0 ||
+       strcmp(argv[1], "save") == 0 || strcmp(argv[1], "import") == 0 ||
+       strcmp(argv[1], "pack") == 0 || strcmp(argv[1], "unpack") == 0)) {
+    daw_cli_usage();
+    return 2;
+  }
+  return daw_cli_cmd_screen(argc - 1, argv + 1);
+}
+
+int main(int argc, char **argv) {
+  if (argc >= 2 && strcmp(argv[1], "plugins") == 0) {
+    return daw_cli_cmd_plugins(argc - 2, argv + 2);
+  }
+  /* the cache's plugins known before a project naming them loads (the
+   * screen scans the rest behind) */
+  daw_plugins_init();
+  int r = run(argc, argv);
+  daw_plugins_fini();
+  return r;
+}

@@ -1,0 +1,40 @@
+#ifndef DAW_CLI_INTERNAL_H
+#define DAW_CLI_INTERNAL_H
+
+#include <stdint.h>
+
+#include "engine/model.h"
+
+/* the command line's files' shared state (CLAUDE.md "Files"): main.c
+ * the usage and the dispatch, cli_project.c the project's commands and
+ * the loading, cli_render.c render and export, cli_play.c the live ones
+ * (play, the screen, latency), cli_plugins.c plugins */
+
+/* main.c */
+void daw_cli_usage(void);
+
+/* cli_project.c */
+extern unsigned daw_cli_import_flags;
+extern const char *daw_cli_import_map;
+DAW_PROJECT *daw_cli_load_head(const char *path, uint64_t head);
+DAW_PROJECT *daw_cli_load(const char *path);
+int daw_cli_cmd_save(const char *song, const char *dir);
+int daw_cli_cmd_tree(const char *path);
+int daw_cli_cmd_pack(const char *folder, const char *out);
+int daw_cli_cmd_unpack(const char *pkg, const char *folder);
+int daw_cli_cmd_map(const char *path);
+
+/* cli_render.c */
+int daw_cli_cmd_render(int argc, char **argv);
+int daw_cli_cmd_export(int argc, char **argv);
+
+/* cli_play.c */
+int64_t daw_cli_bar_tick(const DAW_PROJECT *p, int64_t bar);
+int daw_cli_cmd_play(int argc, char **argv);
+int daw_cli_cmd_screen(int argc, char **argv);
+int daw_cli_cmd_latency(int argc, char **argv);
+
+/* cli_plugins.c */
+int daw_cli_cmd_plugins(int argc, char **argv);
+
+#endif

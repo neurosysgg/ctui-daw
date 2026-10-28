@@ -1,0 +1,605 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include "project.h"
+#include "project_internal.h"
+
+#include <errno.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "devjson.h"
+#include "engine/automation.h"
+#include "engine/scale.h"
+#include "files.h"
+
+static void indent(CTUI_BUF *b, int depth) {
+  ctui_buf_printf(b, "\n%*s", depth * 2, "");
+}
+
+/* path below dir ("dir/samples/a.wav" -> "samples/a.wav"); NULL if it
+ * isn't */
+static const char *below(const char *dir, const char *path) {
+  size_t n = dir ? strlen(dir) : 0;
+  while (n > 1 && dir[n - 1] == '/') {
+    n--;
+  }
+  return n && !strncmp(path, dir, n) && path[n] == '/' ? path + n + 1 : NULL;
+}
+
+/* --- writing ----------------------------------------------------------- */
+
+typedef struct {
+  char *src, *rel;
+} COPIED;
+
+typedef struct {
+  DAW_DEVJSON j;
+  const DAW_PROJECT *p;
+  const char *dir;
+  char *err;
+  size_t errlen;
+  int failed;
+  COPIED *copied;
+  size_t n_copied, cap_copied;
+  /* the devices' ids as written, in order: the file's id is the place
+   * + 1 (a track's its index + 1), so the same project writes the same
+   * text whatever ids this process gave it */
+  uint32_t *ids;
+  size_t n_ids, cap_ids;
+} WRITER;
+
+/* name with "-n" before its extension ("kick.wav" -> "kick-2.wav") */
+static void numbered(char *out, size_t cap, const char *name, int n) {
+  const char *dot = strrchr(name, '.');
+  if (n < 2) {
+    snprintf(out, cap, "%s", name);
+  } else if (dot && dot != name) {
+    snprintf(out, cap, "%.*s-%d%s", (int)(dot - name), name, n, dot);
+  } else {
+    snprintf(out, cap, "%s-%d", name, n);
+  }
+}
+
+/* a single file the project plays, in the folder's samples/: copied
+ * there once a save (a file of the same name and other bytes there
+ * already: "-2", "-3", ...); the path it's written as */
+static const char *collect_in(WRITER *w, const char *src, const char *sub) {
+  if (!w->dir || w->failed) {
+    return src;
+  }
+  const char *in = below(w->dir, src);
+  if (in) {
+    return in;
+  }
+  for (size_t i = 0; i < w->n_copied; i++) {
+    if (!strcmp(w->copied[i].src, src)) {
+      return w->copied[i].rel;
+    }
+  }
+  const char *base = strrchr(src, '/');
+  base = base ? base + 1 : src;
+  char folder[4096], rel[1024], dst[4096 + 1024];
+  snprintf(folder, sizeof folder, "%s/%s", w->dir, sub);
+  if (!daw_file_mkdirs(folder)) {
+    snprintf(w->err, w->errlen, "%s: %s", folder, strerror(errno));
+    w->failed = 1;
+    return src;
+  }
+  for (int n = 1;; n++) {
+    char name[512];
+    numbered(name, sizeof name, base, n);
+    snprintf(rel, sizeof rel, "%s/%s", sub, name);
+    snprintf(dst, sizeof dst, "%s/%s", w->dir, rel);
+    struct stat st;
+    if (stat(dst, &st)) {
+      if (!daw_file_copy(src, dst, w->err, w->errlen)) {
+        w->failed = 1;
+        return src;
+      }
+      break;
+    }
+    if (daw_file_same(src, dst)) {
+      break;
+    }
+  }
+  if (w->n_copied == w->cap_copied) {
+    size_t cap = w->cap_copied ? w->cap_copied * 2 : 8;
+    COPIED *a = realloc(w->copied, cap * sizeof(*a));
+    if (!a) {
+      snprintf(w->err, w->errlen, "out of memory");
+      w->failed = 1;
+      return src;
+    }
+    w->copied = a;
+    w->cap_copied = cap;
+  }
+  COPIED *c = &w->copied[w->n_copied];
+  c->src = strdup(src);
+  c->rel = strdup(rel);
+  if (!c->src || !c->rel) {
+    free(c->src);
+    free(c->rel);
+    snprintf(w->err, w->errlen, "out of memory");
+    w->failed = 1;
+    return src;
+  }
+  w->n_copied++;
+  return c->rel;
+}
+
+static const char *collect(WRITER *w, const char *src) {
+  return collect_in(w, src, SAMPLES);
+}
+
+/* a device's sample (a convolver's response) into the project's folder,
+ * as a sampler's file is; one that didn't load (no frames) as it was */
+static const char *sample_out(DAW_DEVJSON *j, const DAW_SAMPLE *smp, char *buf,
+                              size_t cap) {
+  WRITER *w = j->user;
+  (void)buf;
+  (void)cap;
+  if (smp->frame_count) {
+    return collect(w, smp->path);
+  }
+  const char *in = below(w->dir, smp->path);
+  return in ? in : smp->path;
+}
+
+static const char *path_out(DAW_DEVJSON *j, const DAW_KEYMAP *k, char *buf,
+                            size_t cap) {
+  WRITER *w = j->user;
+  (void)buf;
+  (void)cap;
+  if (k->source == DAW_KEYMAP_FILE || k->source == DAW_KEYMAP_PAD) {
+    return collect(w, k->path);
+  }
+  const char *in = below(w->dir, k->path);
+  return in ? in : k->path;
+}
+
+/* a plugin's state written as PLUGINS/<its bytes' FNV-1a>.vst3state:
+ * the same state the same file, whatever else the folder holds (a
+ * placeholder's); without a folder, inline */
+static const char *state_out(DAW_DEVJSON *j, const DAW_DEVICE *d,
+                             const void *st, size_t len, char *buf,
+                             size_t cap) {
+  WRITER *w = j->user;
+  (void)d;
+  if (!w->dir || w->failed) {
+    return NULL;
+  }
+  uint64_t h = 0xcbf29ce484222325u;
+  for (size_t i = 0; i < len; i++) {
+    h = (h ^ ((const unsigned char *)st)[i]) * 0x100000001b3u;
+  }
+  char folder[4096], file[4096 + 64];
+  snprintf(folder, sizeof folder, "%s/%s", w->dir, PLUGINS);
+  snprintf(buf, cap, "%s/%016" PRIx64 "%s", PLUGINS, h, STATE_EXT);
+  snprintf(file, sizeof file, "%s/%s", w->dir, buf);
+  if (!daw_file_mkdirs(folder)) {
+    snprintf(w->err, w->errlen, "%s: %s", folder, strerror(errno));
+    w->failed = 1;
+  } else if (!daw_file_write(file, st, len, w->err, w->errlen)) {
+    w->failed = 1;
+  }
+  return buf;
+}
+
+int daw_project_grow(void *arr, size_t *cap, size_t n, size_t elem) {
+  if (n < *cap) {
+    return 1;
+  }
+  size_t c = *cap ? *cap * 2 : 16;
+  void *a = realloc(*(void **)arr, c * elem);
+  if (!a) {
+    return 0;
+  }
+  *(void **)arr = a;
+  *cap = c;
+  return 1;
+}
+
+/* the file's id of the device with id (0: not written) */
+static uint32_t file_device(const WRITER *w, uint32_t id) {
+  for (size_t i = 0; i < w->n_ids; i++) {
+    if (w->ids[i] == id) {
+      return (uint32_t)i + 1;
+    }
+  }
+  return 0;
+}
+
+/* the file's id of the track with id (0: none) */
+static uint32_t file_track(const WRITER *w, uint32_t id) {
+  for (size_t i = 0; i < w->p->n_tracks; i++) {
+    if (w->p->tracks[i]->id == id) {
+      return (uint32_t)i + 1;
+    }
+  }
+  return 0;
+}
+
+static void extra(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d, int in) {
+  WRITER *w = j->user;
+  if (!daw_project_grow(&w->ids, &w->cap_ids, w->n_ids, sizeof(*w->ids))) {
+    snprintf(w->err, w->errlen, "out of memory");
+    w->failed = 1;
+    return;
+  }
+  w->ids[w->n_ids++] = d->id;
+  ctui_buf_printf(b, ",");
+  indent(b, in + 1);
+  ctui_buf_printf(b, "\"id\": %zu", w->n_ids);
+  const DAW_SAMPLE *s = daw_project_is_voice(d->type) ? d->data : NULL;
+  if (s && s->path) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"sample\": ");
+    ctui_json_quote(b, collect(w, s->path));
+  }
+  const DAW_PLUGIN *pl = daw_project_is_missing(d->type) ? d->data : NULL;
+  if (pl) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"plugin\": {\"format\": ");
+    ctui_json_quote(b, pl->format);
+    ctui_buf_printf(b, ", \"name\": ");
+    ctui_json_quote(b, pl->name);
+    ctui_buf_printf(b, ", \"vendor\": ");
+    ctui_json_quote(b, pl->vendor);
+    ctui_buf_printf(b, ", \"id\": ");
+    ctui_json_quote(b, pl->id);
+    if (pl->state) {
+      ctui_buf_printf(b, ", \"state\": ");
+      ctui_json_quote(b, collect_in(w, pl->state, PLUGINS));
+    }
+    ctui_buf_printf(b, "}");
+  }
+  int any = 0;
+  for (uint32_t bus = 0; bus < DAW_MAX_BUSES; bus++) {
+    const DAW_ROUTE *r = &d->input[bus];
+    const uint32_t from = r->track ? file_track(w, r->track) : 0;
+    if (!from || r->tap > DAW_TAP_POST_MIXER) {
+      continue;
+    }
+    if (!any++) {
+      ctui_buf_printf(b, ",");
+      indent(b, in + 1);
+      ctui_buf_printf(b, "\"inputs\": [");
+    } else {
+      ctui_buf_printf(b, ", ");
+    }
+    ctui_buf_printf(
+        b, "{\"bus\": %" PRIu32 ", \"track\": %" PRIu32 ", \"tap\": \"%s\"}",
+        bus, from, TAPS[r->tap]);
+  }
+  if (any) {
+    ctui_buf_printf(b, "]");
+  }
+  /* a rack's modulators' notes from another track (d13b) */
+  const uint32_t nf = d->notes_from ? file_track(w, d->notes_from) : 0;
+  if (nf) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"notes_from\": %" PRIu32, nf);
+  }
+}
+
+static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
+  ctui_buf_printf(b, "{\"start\": %" PRId64 ", \"length\": %" PRId64 ",",
+                  c->start, c->length);
+  if (c->muted) { /* only when it is: older files' text unchanged */
+    ctui_buf_printf(b, " \"muted\": true,");
+  }
+  indent(b, in + 1);
+  if (c->sample) {
+    /* an audio clip: its sample collected, where it plays from, how */
+    ctui_buf_printf(b, "\"sample\": ");
+    ctui_json_quote(b, collect(w, c->sample->path));
+    ctui_buf_printf(b, ", \"offset\": %" PRId64 ", \"gain\": ", c->offset);
+    daw_devjson_number(b, c->gain);
+    ctui_buf_printf(b, ", \"fade_in\": %" PRId64 ", \"fade_out\": %" PRId64,
+                    c->fade_in, c->fade_out);
+    if (c->bpm_milli) { /* warped (d7): its audio's tempo, thousandths */
+      ctui_buf_printf(b, ", \"warp\": %s, \"bpm_milli\": %" PRIu32,
+                      c->warp ? "true" : "false", c->bpm_milli);
+    }
+    if (c->n_markers) { /* its warp markers (d7b): [tick, frame] each */
+      ctui_buf_printf(b, ", \"markers\": [");
+      for (size_t i = 0; i < c->n_markers; i++) {
+        ctui_buf_printf(b, "%s[%" PRId64 ", %" PRId64 "]", i ? ", " : "",
+                        c->markers[i].tick, c->markers[i].frame);
+      }
+      ctui_buf_printf(b, "]");
+    }
+    ctui_buf_printf(b, "}");
+    return;
+  }
+  ctui_buf_printf(b, "\"notes\": [");
+  for (size_t i = 0; i < c->n_notes; i++) {
+    const DAW_NOTE *n = &c->notes[i];
+    indent(b, in + 2);
+    ctui_buf_printf(b, "[%" PRId64 ", %" PRId64 ", %u, ", n->start, n->length,
+                    n->pitch);
+    daw_devjson_number(b, n->velocity);
+    ctui_buf_printf(b, "]%s", i + 1 < c->n_notes ? "," : "");
+  }
+  if (c->n_notes) {
+    indent(b, in + 1);
+  }
+  ctui_buf_printf(b, "]");
+  indent(b, in);
+  ctui_buf_printf(b, "}");
+}
+
+/* t's clips: "clips": [...] */
+static void clips(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
+  ctui_buf_printf(b, "\"clips\": [");
+  for (size_t i = 0; i < t->n_clips; i++) {
+    indent(b, in + 1);
+    clip(w, b, t->clips[i], in + 1);
+    ctui_buf_printf(b, "%s", i + 1 < t->n_clips ? "," : "");
+  }
+  if (t->n_clips) {
+    indent(b, in);
+  }
+  ctui_buf_printf(b, "]");
+}
+
+/* its automation lanes with points (d5c): a device's parameter (the
+ * file's ids; a placeholder's by its index) or its mixer's, overridden,
+ * shown, the points [tick, value 0..1, curve] */
+static void automation(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
+  static const char *const MIXER[] = {"volume", "pan", "send"};
+  int n = 0;
+  for (size_t i = 0; i < t->n_envs; i++) {
+    const DAW_ENVELOPE *e = t->envs[i];
+    DAW_DEVICE *d;
+    const DAW_PARAM_INFO *pi = daw_env_info(w->p, t, e, &d);
+    /* a placeholder's (an import's, its plugin not here yet): by the
+     * parameter's index, kept for when it loads */
+    if (!pi && e->kind == DAW_AUTO_DEVICE) {
+      d = daw_project_device((DAW_PROJECT *)w->p, e->device);
+      d = d && daw_device_missing(d) ? d : NULL;
+    }
+    const uint32_t fid = d ? file_device(w, d->id) : 0;
+    if (!e->n_points || (!pi && !d) || (e->kind == DAW_AUTO_DEVICE && !fid)) {
+      continue; /* empty, or its device gone */
+    }
+    ctui_buf_printf(b, ",");
+    if (n++ == 0) {
+      indent(b, in);
+      ctui_buf_printf(b, "\"automation\": [");
+    }
+    indent(b, in + 1);
+    if (e->kind == DAW_AUTO_MIXER) {
+      const uint32_t k = e->param < DAW_MIXER_SEND ? e->param : DAW_MIXER_SEND;
+      ctui_buf_printf(b, "{\"mixer\": \"%s\"", MIXER[k]);
+      if (k == DAW_MIXER_SEND) {
+        ctui_buf_printf(b, ", \"send\": %" PRIu32, e->param - DAW_MIXER_SEND);
+      }
+    } else if (pi) {
+      ctui_buf_printf(b, "{\"device\": %" PRIu32 ", \"param\": %" PRIu32, fid,
+                      pi->id);
+    } else {
+      ctui_buf_printf(b, "{\"device\": %" PRIu32 ", \"index\": %" PRIu32, fid,
+                      e->param);
+    }
+    ctui_buf_printf(b, "%s%s, \"points\": [", e->off ? ", \"off\": true" : "",
+                    e->shown ? ", \"shown\": true" : "");
+    for (size_t j = 0; j < e->n_points; j++) {
+      const DAW_AUTO_POINT *pt = &e->points[j];
+      ctui_buf_printf(b, "%s[%" PRId64 ", ", j ? ", " : "", pt->tick);
+      daw_devjson_number(b, pt->value);
+      if (pt->curve != 0.0f) {
+        ctui_buf_printf(b, ", ");
+        daw_devjson_number(b, pt->curve);
+      }
+      ctui_buf_printf(b, "]");
+    }
+    ctui_buf_printf(b, "]}");
+  }
+  if (n) {
+    indent(b, in);
+    ctui_buf_printf(b, "]");
+  }
+}
+
+static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
+  ctui_buf_printf(b, "{\"id\": %" PRIu32 ", \"name\": ", file_track(w, t->id));
+  ctui_json_quote(b, t->name);
+  ctui_buf_printf(b, ", \"kind\": \"%s\", \"parent\": %d,%s",
+                  t->kind == DAW_TRACK_GROUP    ? "group"
+                  : t->kind == DAW_TRACK_AUDIO  ? "audio"
+                  : t->kind == DAW_TRACK_RETURN ? "return"
+                                                : "midi",
+                  t->parent, t->folded ? " \"folded\": true," : "");
+  if (t->kind == DAW_TRACK_AUDIO) {
+    static const char *const MONITOR[] = {"auto", "in", "off"};
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"input\": ");
+    if (t->input.source) {
+      ctui_buf_printf(b, "{\"source\": ");
+      ctui_json_quote(b, t->input.source);
+      ctui_buf_printf(b,
+                      ", \"channel\": %" PRIu32 ", \"channels\": %" PRIu32 "}",
+                      t->input.channel, t->input.channels);
+    } else {
+      ctui_buf_printf(b, "null");
+    }
+    ctui_buf_printf(b, ", \"monitor\": \"%s\",%s", MONITOR[t->monitor],
+                    t->arm ? " \"arm\": true," : "");
+  } else if (t->arm) {
+    ctui_buf_printf(b, " \"arm\": true,");
+  }
+  if (t->frozen) { /* d9e: its file collected, its length */
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"frozen\": {\"sample\": ");
+    ctui_json_quote(b, collect(w, t->frozen->path));
+    ctui_buf_printf(b, ", \"frames\": %" PRId64 "},", t->frozen_frames);
+  }
+  indent(b, in + 1);
+  ctui_buf_printf(b, "\"chain\": ");
+  daw_devjson_chain(&w->j, b, &t->chain, in + 1);
+  ctui_buf_printf(b, ",");
+  indent(b, in + 1);
+  clips(w, b, t, in + 1);
+  /* its take lanes (d4d) */
+  if (t->n_takes) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"takes_shown\": %s, \"takes\": [",
+                    t->takes_shown ? "true" : "false");
+    for (size_t k = 0; k < t->n_takes; k++) {
+      indent(b, in + 2);
+      ctui_buf_printf(b, "{\"name\": ");
+      ctui_json_quote(b, t->takes[k]->name);
+      ctui_buf_printf(b, ",");
+      indent(b, in + 3);
+      clips(w, b, t->takes[k], in + 3);
+      indent(b, in + 2);
+      ctui_buf_printf(b, "}%s", k + 1 < t->n_takes ? "," : "");
+    }
+    indent(b, in + 1);
+    ctui_buf_printf(b, "]");
+  }
+  automation(w, b, t, in + 1);
+  indent(b, in);
+  ctui_buf_printf(b, "}");
+}
+
+static void learn(WRITER *w, CTUI_BUF *b, const DAW_LEARN *l, int *n_out) {
+  DAW_DEVICE *d = daw_project_device((DAW_PROJECT *)w->p, l->device);
+  const uint32_t id = file_device(w, l->device);
+  if (!d || !id || l->param >= d->type->n_params || l->kind > DAW_LEARN_NOTE) {
+    return;
+  }
+  ctui_buf_printf(b, "%s", (*n_out)++ ? "," : "");
+  indent(b, 2);
+  ctui_buf_printf(b,
+                  "{\"kind\": \"%s\", \"channel\": %u, \"number\": %u, "
+                  "\"device\": %" PRIu32 ", \"param\": %" PRIu32 ", \"min\": ",
+                  LEARN_KINDS[l->kind], l->channel, l->number, id,
+                  d->type->params[l->param].id);
+  daw_devjson_number(b, l->min);
+  ctui_buf_printf(b, ", \"max\": ");
+  daw_devjson_number(b, l->max);
+  ctui_buf_printf(b, "}");
+}
+
+char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
+                       size_t errlen) {
+  WRITER w = {.p = p, .dir = dir, .err = err, .errlen = errlen};
+  w.j.extra = extra;
+  w.j.path_out = path_out;
+  w.j.sample_out = sample_out;
+  w.j.state_out = state_out;
+  w.j.user = &w;
+  CTUI_BUF b = {0};
+  ctui_buf_printf(&b,
+                  "{\n  \"ctui-daw\": \"%s\",\n  \"version\": %d,\n"
+                  "  \"rate\": %" PRIu32 ",\n  \"length\": %" PRId64 ",\n"
+                  "  \"tempo\": [",
+                  FORMAT, VERSION, p->rate, p->length);
+  /* the points: a ramp's steps are the map's own */
+  for (const DAW_TEMPO_SEG *s = p->tempo.segs, *next; s; s = next) {
+    next = daw_tempo_map_next(&p->tempo, s);
+    indent(&b, 2);
+    ctui_buf_printf(&b,
+                    "{\"tick\": %" PRId64 ", \"num\": \"%" PRIu64
+                    "\", \"den\": \"%" PRIu64 "\", \"beats\": %" PRIu32,
+                    s->tick, s->rate.num, s->rate.den, s->beats_per_bar);
+    if (s->beat_unit && s->beat_unit != 4) {
+      ctui_buf_printf(&b, ", \"unit\": %" PRIu32, s->beat_unit);
+    }
+    if (s->ramp) {
+      ctui_buf_printf(&b, ", \"ramp\": true");
+    }
+    ctui_buf_printf(&b, "}%s", next ? "," : "");
+  }
+  ctui_buf_printf(&b, "\n  ],");
+  if (p->n_markers) {
+    ctui_buf_printf(&b, "\n  \"markers\": [");
+    for (size_t i = 0; i < p->n_markers; i++) {
+      indent(&b, 2);
+      ctui_buf_printf(&b,
+                      "{\"tick\": %" PRId64 ", \"name\": ", p->markers[i].tick);
+      ctui_json_quote(&b, p->markers[i].name);
+      ctui_buf_printf(&b, "}%s", i + 1 < p->n_markers ? "," : "");
+    }
+    ctui_buf_printf(&b, "\n  ],");
+  }
+  if (p->key_scale || p->key_lock) {
+    ctui_buf_printf(
+        &b,
+        "\n  \"key\": {\"root\": \"%s\", \"scale\": \"%s\", "
+        "\"lock\": %s},",
+        daw_key_name(p->key_root),
+        daw_scales[p->key_scale > 0 && p->key_scale < DAW_SCALES ? p->key_scale
+                                                                 : 0]
+            .name,
+        p->key_lock ? "true" : "false");
+  }
+  const DAW_GRIDSET def = {0, 2, 0, 1};
+  if (memcmp(&p->grid_arrange, &def, sizeof def) ||
+      memcmp(&p->grid_roll, &def, sizeof def)) {
+    const DAW_GRIDSET *g[2] = {&p->grid_arrange, &p->grid_roll};
+    ctui_buf_printf(&b, "\n  \"grids\": {");
+    for (int k = 0; k < 2; k++) {
+      ctui_buf_printf(&b,
+                      "\"%s\": {\"fixed\": %d, \"width\": %d, \"triplet\": "
+                      "%s, \"snap\": %s}%s",
+                      k ? "roll" : "arrange", g[k]->fixed, g[k]->width,
+                      g[k]->triplet ? "true" : "false",
+                      g[k]->snap ? "true" : "false", k ? "" : ", ");
+    }
+    ctui_buf_printf(&b, "},");
+  }
+  if (p->tempo_lane) {
+    ctui_buf_printf(&b, "\n  \"tempo_lane\": true,");
+  }
+  if (p->loop[1] > p->loop[0]) {
+    ctui_buf_printf(&b,
+                    "\n  \"loop\": {\"start\": %" PRId64 ", \"end\": %" PRId64
+                    ", \"on\": %s},",
+                    p->loop[0], p->loop[1], p->looping ? "true" : "false");
+  }
+  if (p->reduced_latency) {
+    ctui_buf_printf(&b, "\n  \"reduced_latency_monitoring\": true,");
+  }
+  if (p->freeze_tail_ms) {
+    ctui_buf_printf(&b, "\n  \"freeze_tail_ms\": %" PRIu32 ",",
+                    p->freeze_tail_ms);
+  }
+  ctui_buf_printf(&b, "\n  \"tracks\": [");
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    indent(&b, 2);
+    track(&w, &b, p->tracks[i], 2);
+    ctui_buf_printf(&b, "%s", i + 1 < p->n_tracks ? "," : "");
+  }
+  ctui_buf_printf(&b, "%s],\n  \"master\": ", p->n_tracks ? "\n  " : "");
+  daw_devjson_chain(&w.j, &b, &p->master, 1);
+  ctui_buf_printf(&b, ",\n  \"learn\": [");
+  int n_learn = 0;
+  for (size_t i = 0; i < p->n_learn; i++) {
+    learn(&w, &b, &p->learn[i], &n_learn);
+  }
+  ctui_buf_printf(&b, "%s]\n}\n", n_learn ? "\n  " : "");
+  for (size_t i = 0; i < w.n_copied; i++) {
+    free(w.copied[i].src);
+    free(w.copied[i].rel);
+  }
+  free(w.copied);
+  free(w.ids);
+  if (w.failed || !b.s) {
+    if (!w.failed) {
+      snprintf(err, errlen, "out of memory");
+    }
+    free(b.s);
+    return NULL;
+  }
+  return b.s;
+}

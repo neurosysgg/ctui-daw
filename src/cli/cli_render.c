@@ -1,0 +1,173 @@
+#define _GNU_SOURCE
+
+#include "cli_internal.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "engine/pool.h"
+#include "engine/render.h"
+#include "engine/stream.h"
+#include "import/project.h"
+#include "io/cpu.h"
+#include "io/export.h"
+#include "io/plugins/plugins.h"
+#include "io/wav.h"
+#include "ui/screen/screen.h"
+
+/* render and export: a song offline, into a file */
+
+/* a render's threads (ctui-wm's notes/daw-threads.md p2): --threads N,
+ * else config.json's "threads", 0 (either) a physical core each; NULL
+ * for one */
+static DAW_POOL *render_pool(int asked) {
+  const int set =
+      asked >= 0 ? asked : (int)daw_screen_config_number("threads", 0.0);
+  const unsigned n = daw_cpu_threads(set);
+  return n > 1 ? daw_pool_new(n) : NULL;
+}
+
+/* a render's or an export's plugin that wouldn't load plays its input
+ * through (an instrument silence): said, the last one's why */
+static void plugin_failed(void) {
+  const char *why = daw_plugins_error(1);
+  if (why && why[0]) {
+    fprintf(stderr, "ctui-daw: a plugin didn't load, played through: %s\n",
+            why);
+  }
+}
+
+int daw_cli_cmd_render(int argc, char **argv) {
+  if (argc < 2) {
+    daw_cli_usage();
+    return 2;
+  }
+  uint32_t tail_ms = 1000;
+  DAW_WAV_FORMAT fmt = DAW_WAV_PCM16;
+  int threads = -1;
+  for (int i = 2; i < argc; i++) {
+    if (strcmp(argv[i], "--tail-ms") == 0 && i + 1 < argc) {
+      tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+    } else if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
+      threads = atoi(argv[++i]);
+    } else if (strcmp(argv[i], "--float") == 0) {
+      fmt = DAW_WAV_FLOAT;
+    } else {
+      daw_cli_usage();
+      return 2;
+    }
+  }
+  DAW_PROJECT *p = daw_cli_load(argv[0]);
+  if (!p) {
+    return 1;
+  }
+  char err[512];
+  DAW_RENDER r;
+  DAW_HOST host = {.pool = render_pool(threads)};
+  daw_plugins_bridge(&host, 1);
+  if (!daw_render_open_host(&r, p, tail_ms, &host, err, sizeof(err))) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    daw_pool_free(host.pool);
+    daw_project_free(p);
+    return 1;
+  }
+  plugin_failed();
+  DAW_WAV_WRITER *w = daw_wav_create(argv[1], p->rate, fmt, err, sizeof(err));
+  if (!w) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    daw_render_close(&r);
+    daw_pool_free(host.pool);
+    daw_project_free(p);
+    return 1;
+  }
+  static float buf[4096 * 2];
+  size_t n, total = 0;
+  while ((n = daw_render_next(&r, buf, 4096)) > 0) {
+    daw_wav_write(w, buf, n);
+    total += n;
+  }
+  int ok = daw_wav_close(w);
+  daw_render_close(&r);
+  daw_pool_free(host.pool);
+  if (!ok) {
+    fprintf(stderr, "ctui-daw: %s: write failed\n", argv[1]);
+  } else {
+    printf("%s: %zu frames, %.3f s\n", argv[1], total, (double)total / p->rate);
+  }
+  daw_project_free(p);
+  return ok ? 0 : 1;
+}
+
+/* export (d5d): the file's kind from its extension, the rest as asked */
+int daw_cli_cmd_export(int argc, char **argv) {
+  DAW_EXPORT_SET set;
+  daw_export_defaults(&set, argv[1]);
+  const char *dot = strrchr(argv[1], '.');
+  set.file =
+      dot && !strcasecmp(dot, ".flac") ? DAW_EXPORT_FLAC : DAW_EXPORT_WAV;
+  int from_bar = 0, to_bar = 0, threads = -1;
+  for (int i = 2; i < argc; i++) {
+    if (!strcmp(argv[i], "--range") && i + 1 < argc &&
+        sscanf(argv[i + 1], "%d-%d", &from_bar, &to_bar) == 2) {
+      i++;
+    } else if (!strcmp(argv[i], "--bits") && i + 1 < argc) {
+      set.bits = atoi(argv[++i]);
+    } else if (!strcmp(argv[i], "--rate") && i + 1 < argc) {
+      set.rate = (uint32_t)strtoul(argv[++i], NULL, 10);
+    } else if (!strcmp(argv[i], "--no-dither")) {
+      set.dither = 0;
+    } else if (!strcmp(argv[i], "--peak") && i + 1 < argc) {
+      set.norm = DAW_NORM_PEAK;
+      set.target = strtof(argv[++i], NULL);
+    } else if (!strcmp(argv[i], "--lufs") && i + 1 < argc) {
+      set.norm = DAW_NORM_LUFS;
+      set.target = strtof(argv[++i], NULL);
+    } else if (!strcmp(argv[i], "--stems")) {
+      set.stems = 1;
+    } else if (!strcmp(argv[i], "--tail-ms") && i + 1 < argc) {
+      set.tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+    } else if (!strcmp(argv[i], "--threads") && i + 1 < argc) {
+      threads = atoi(argv[++i]);
+    } else {
+      daw_cli_usage();
+      return 2;
+    }
+  }
+  DAW_PROJECT *p = daw_cli_load(argv[0]);
+  if (!p) {
+    return 1;
+  }
+  if (to_bar > from_bar && from_bar >= 1) {
+    set.from = daw_cli_bar_tick(p, from_bar);
+    set.to = daw_cli_bar_tick(p, to_bar);
+  }
+  char err[512];
+  DAW_HOST host = {.pool = render_pool(threads)};
+  daw_plugins_bridge(&host, 1);
+  DAW_EXPORT *x = daw_export_open(p, &set, &host, err, sizeof err);
+  int r = x ? 1 : -1;
+  while (r > 0) {
+    r = daw_export_step(x, 4096, err, sizeof err);
+  }
+  plugin_failed();
+  if (r < 0) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+  } else {
+    for (size_t k = 0; k < daw_export_count(x); k++) {
+      int capped;
+      const float g = daw_export_gain(x, k, &capped);
+      if (set.norm != DAW_NORM_OFF) {
+        printf("%s (%+.2f dB%s)\n", daw_export_file(x, k), g,
+               capped ? ", held under 0 dBFS" : "");
+      } else {
+        printf("%s\n", daw_export_file(x, k));
+      }
+    }
+  }
+  daw_export_close(x);
+  daw_pool_free(host.pool);
+  daw_project_free(p);
+  return r < 0 ? 1 : 0;
+}

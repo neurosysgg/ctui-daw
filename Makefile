@@ -114,6 +114,9 @@ UDSP_SRC = $(wildcard $(UDSP_DIR)/src/*/*.c)
 # screen itself (ctui: only the binary links it)
 UI_SRC = $(wildcard src/ui/*.c src/ui/arrange/*.c)
 SCREEN_SRC = $(wildcard src/ui/screen/*.c)
+# the command line (src/cli/: main and the commands): only the binary
+# links it
+CLI_SRC = $(wildcard src/cli/*.c)
 CTUI_SRC = $(wildcard $(CTUI_DIR)/src/*.c $(CTUI_DIR)/src/core/*.c \
   $(CTUI_DIR)/src/widgets/*.c $(CTUI_DIR)/src/json/*.c \
   $(CTUI_DIR)/src/look/*.c)
@@ -123,6 +126,7 @@ obj = $(patsubst %.c,$(BUILD)/obj/%.o,$(subst $(UDSP_DIR)/,udsp/,$(1)))
 LIB_OBJ = $(call obj,$(LIB_SRC))
 UDSP_OBJ = $(patsubst $(UDSP_DIR)/src/%.c,$(BUILD)/obj/udsp/%.o,$(UDSP_SRC))
 SCREEN_OBJ = $(call obj,$(SCREEN_SRC))
+CLI_OBJ = $(call obj,$(CLI_SRC))
 CTUI_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(CTUI_SRC))
 CTUI_LIB = $(BUILD)/libctui.a
 # ctui's headers for the screen, ctui's own sources and the presets (its
@@ -142,7 +146,7 @@ HELPER_OBJ = $(BUILD)/obj/src/vst3/main.o $(VST3_OBJ) \
 
 all: ctui-daw ctui-daw-vst3
 
-ctui-daw: $(BUILD)/obj/src/main.o $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
+ctui-daw: $(CLI_OBJ) $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
   $(UDSP_OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
 
@@ -165,7 +169,8 @@ $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
 # file, .dawproject (a zip), Kilohearts' states (a zip of JSON),
 # iZotope's (zlib, JSON: the Imagers', Ozone 11's)
 JSON_OBJ = $(call obj,src/import/preset.c src/import/devjson.c \
-  src/import/project.c src/import/zip.c src/import/pack.c \
+  src/import/project.c src/import/project_write.c src/import/zip.c \
+  src/import/pack.c \
   $(wildcard src/import/dawproject/*.c) \
   src/import/khs/khs.c src/import/khs/khs_build.c src/import/flp/flp_khs.c \
   src/import/flp/flp_imager.c src/import/flp/flp_ozone.c)
@@ -180,7 +185,7 @@ $(BUILD)/obj/src/io/plugins/vst3scan.o $(BUILD)/obj/src/io/livehint.o: \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
-$(BUILD)/obj/src/main.o: src/main.c
+$(CLI_OBJ): $(BUILD)/obj/src/cli/%.o: src/cli/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 
@@ -292,7 +297,7 @@ boundary:
 # ctui's style (.clang-format): `make format` rewrites our sources in
 # place, lint fails on one that isn't (the lifted code keeps its own:
 # src/import/utrk/'s µOS files, src/io/decode/'s ctui-mus decoders)
-FMT_SRC = $(wildcard src/*.c src/engine/*.[ch] src/engine/*/*.[ch] \
+FMT_SRC = $(wildcard src/cli/*.[ch] src/engine/*.[ch] src/engine/*/*.[ch] \
   src/import/*.[ch] $(patsubst %,src/import/%/*.[ch],flp khs dawproject sfz) \
   src/io/*.[ch] src/io/plugins/*.[ch] src/ui/*.[ch] src/ui/*/*.[ch] src/vst3/*.[ch] \
   src/import/utrk/fx_names.c tests/*.[ch] tests/vst3/*.c tools/*.c \

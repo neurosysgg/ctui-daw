@@ -104,6 +104,8 @@ uint32_t daw_plan_take_track(BUILD *b, int track) {
   return tb;
 }
 
+const DAW_PLAN *daw_plan_with(const DAW_PLAN *pl) { return pl->with; }
+
 size_t daw_plan_slots(const DAW_PLAN *pl) { return pl->n_slots; }
 
 const float *daw_plan_slot(const DAW_PLAN *pl, size_t k) {

@@ -495,6 +495,9 @@ int daw_plan_profile(const DAW_PLAN *pl, DAW_PROF_COUNT *phases) {
 
 int daw_plan_profile_inst(const DAW_PLAN *pl, size_t i, DAW_PROF_COUNT *c) {
 #ifdef DAW_PROFILE
+  if (i >= pl->n_inst) {
+    return daw_plan_profile_inst(pl->with, i - pl->n_inst, c);
+  }
   *c = pl->inst[i].prof;
   return 1;
 #else

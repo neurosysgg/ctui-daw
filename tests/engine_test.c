@@ -127,11 +127,17 @@ static void test_plan_keeps(void) {
 
 /* a song played by the engine, `block` frames a cycle, with the same
  * project installed again every `swap` cycles (0: never) */
+/* playing ahead (ctui-wm's notes/daw-threads.md a2): the songs split,
+ * and how many tracks the last one had ahead */
+static int live_ahead;
+static size_t ahead_slots;
+
 static int16_t *play_song(DAW_PROJECT *p, size_t total, uint32_t block,
                           int swap) {
   char err[128];
   DAW_ENGINE *e = daw_engine_new(RATE);
   daw_engine_set_pool(e, live_pool);
+  daw_engine_set_ahead(e, live_ahead);
   if (!daw_engine_install(e, p, err, sizeof(err))) {
     printf("  install: %s\n", err);
     daw_engine_free(e);
@@ -154,6 +160,8 @@ static int16_t *play_song(DAW_PROJECT *p, size_t total, uint32_t block,
     daw_pcm16(buf, pcm + done * 2, (size_t)k * 2);
     done += k;
   }
+  const DAW_PLAN *with = daw_plan_with(daw_engine_plan(e));
+  ahead_slots = with ? daw_plan_slots(with) : 0;
   free(buf);
   daw_engine_free(e);
   return pcm;
@@ -209,6 +217,27 @@ static void test_golden(const char *name) {
   live_pool = NULL;
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "%s: nothing allocated or locked on any of them", name);
+  /* split: the tracks that can in an ahead plan, the rest around it */
+  live_ahead = 1;
+  got = play_song(p, total, 256, 0);
+  DAW_TEST_ASSERT(got && ahead_slots > 0 && memcmp(got, want, nw * 2) == 0,
+                  "%s: %zu tracks ahead, every sample the reference's", name,
+                  ahead_slots);
+  free(got);
+  got = play_song(p, total, 333, 7);
+  DAW_TEST_ASSERT(got && memcmp(got, want, nw * 2) == 0,
+                  "%s: ahead, installed again every 7th cycle", name);
+  free(got);
+  live_pool = daw_pool_new_with(4, &(DAW_POOL_OPTS){.spin_ns = 50000});
+  got = play_song(p, total, 256, 0);
+  DAW_TEST_ASSERT(got && memcmp(got, want, nw * 2) == 0,
+                  "%s: ahead, on four threads", name);
+  free(got);
+  daw_pool_free(live_pool);
+  live_pool = NULL;
+  live_ahead = 0;
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "%s: split, nothing allocated or locked", name);
   free(want);
   daw_project_free(p);
 }
@@ -409,7 +438,9 @@ static void test_edit_while_playing(void) {
 /* d9a: mute and solo while it plays -- no new song; a glide to silence,
  * not a step; the delay's tail ringing on underneath, heard again */
 #define GLIDE (RATE / 50) /* plan.c's GLIDE_MS */
-static void test_live_mute(void) {
+/* ahead: the song split (a2), the tracks ahead muted and soloed from
+ * the live plan around them */
+static void test_live_mute(int ahead) {
   DAW_DEVICE *delay;
   DAW_PROJECT *p = delay_project(&delay);
   daw_device_set(delay, "mix", 1.0f);
@@ -421,7 +452,11 @@ static void test_live_mute(void) {
   char err[128];
   DAW_ENGINE *e = daw_engine_new(RATE);
   static float buf[BEAT * 2];
+  daw_engine_set_ahead(e, ahead);
   daw_engine_install(e, p, err, sizeof(err));
+  const DAW_PLAN *with = daw_plan_with(daw_engine_plan(e));
+  DAW_TEST_ASSERT(!ahead || (with && daw_plan_slots(with) == 2),
+                  "split: both tracks ahead");
   daw_engine_play(e);
   process(e, buf, BEAT); /* the note's over, its repeats go on */
   const uint32_t gen = state(e).generation;
@@ -872,7 +907,8 @@ int main(void) {
   test_golden("fixture-hot");
   test_transport();
   test_edit_while_playing();
-  test_live_mute();
+  test_live_mute(0);
+  test_live_mute(1);
   test_live_latency();
   test_latency_moved();
   test_metronome();

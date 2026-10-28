@@ -47,6 +47,11 @@
  * one */
 typedef struct {
   DAW_PLAN *plan;
+  /* playing ahead (ctui-wm's notes/daw-threads.md "a"): the tracks that
+   * can, in a plan of their own run before plan each segment, plan
+   * taking their outputs from its slots (NULL: plan alone) */
+  DAW_PLAN *ahead;
+  const float **slots;
   DAW_SCORE *score;
   uint64_t (*held)[2]; /* by track: the notes sounding, a bit a pitch */
   uint32_t generation;
@@ -106,6 +111,8 @@ struct DAW_ENGINE {
   struct DAW_POOL *pool;       /* the plans' threads */
   SONG *latest; /* the last song installed (prev for the next plan) */
   uint32_t generation;
+  int ahead_on;           /* daw_engine_set_ahead's: songs split */
+  uint32_t ui_midi_track; /* the last daw_engine_midi_track: kept live */
 
   /* the realtime side's */
   SONG *song;

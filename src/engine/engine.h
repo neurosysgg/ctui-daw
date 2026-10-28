@@ -82,6 +82,11 @@ void daw_engine_set_pool(DAW_ENGINE *e, struct DAW_POOL *pool);
  * thread estimate gets near the deadline); after daw_engine_set_pool.
  * 0 when the command ring is full. */
 int daw_engine_threads(DAW_ENGINE *e, unsigned threads, int adapt);
+/* playing ahead (ctui-wm's notes/daw-threads.md "a") for the next songs
+ * installed: the tracks that can (plan.h's daw_plan_ahead_tracks, the
+ * MIDI keyboard's kept live) in a plan of their own, the rest around
+ * it; off, one plan as before (also for profiling) */
+void daw_engine_set_ahead(DAW_ENGINE *e, int on);
 /* the plan of the last song installed (the UI side's: its instances'
  * states, daw_plan_state; its shadow values), NULL before the first */
 struct DAW_PLAN *daw_engine_plan(DAW_ENGINE *e);

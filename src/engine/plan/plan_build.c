@@ -1000,6 +1000,7 @@ static DAW_PLAN *build(BUILD b) {
         pl->heard[i].own = from->heard[i].own;
       }
     }
+    pl->with = (DAW_PLAN *)from; /* the UI side's lookups: both */
     pl->n_take = from->n_slots;
     pl->take = calloc(pl->n_take ? pl->n_take : 1, sizeof(*pl->take));
     if (!pl->take) {

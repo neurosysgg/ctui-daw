@@ -75,6 +75,8 @@ DAW_PLAN *daw_plan_build_around(const DAW_PROJECT *p, DAW_PLAN *prev,
                                 const struct DAW_HOST *host, int live,
                                 const DAW_PLAN *ahead, char *err,
                                 size_t errlen);
+/* a live plan's ahead plan (built around it), NULL none */
+const DAW_PLAN *daw_plan_with(const DAW_PLAN *pl);
 /* an ahead plan's slots, and slot k's frames after its last process */
 size_t daw_plan_slots(const DAW_PLAN *pl);
 const float *daw_plan_slot(const DAW_PLAN *pl, size_t k);

@@ -617,7 +617,7 @@ int daw_plan_mod_now(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
   const DAW_PARAM_INFO *info;
   if (!pl || !pl->shown ||
       !target(pl, device_id, index, &at, &to_rack, &info)) {
-    return 0;
+    return pl && pl->with && daw_plan_mod_now(pl->with, device_id, index, out);
   }
   const uint32_t *modt = to_rack ? pl->racks[at].modt : pl->inst[at].modt;
   if (!modt || !modt[index]) {
@@ -634,7 +634,8 @@ int daw_plan_rack_mod(const DAW_PLAN *pl, uint32_t rack_id, int k, float *value,
                       ? daw_plan_find_rack(pl, rack_id)
                       : NULL;
   if (!r || !r->mods) {
-    return 0;
+    return pl && pl->with &&
+           daw_plan_rack_mod(pl->with, rack_id, k, value, phase);
   }
   const _Atomic uint32_t *at =
       pl->shown + pl->n_modts +
@@ -681,7 +682,9 @@ void daw_plan_controller(DAW_PLAN *pl, size_t track, uint32_t controller,
 void daw_plan_shadow(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
                      float value) {
   INST *in = daw_plan_find(pl, device_id);
-  if (in && index < in->type->n_params) {
+  if (!in && pl->with) {
+    daw_plan_shadow(pl->with, device_id, index, value);
+  } else if (in && index < in->type->n_params) {
     in->shadow[index] = daw_param_clamp(&in->type->params[index], value);
   }
 }

@@ -391,11 +391,15 @@ int daw_plan_send(DAW_PLAN *pl, uint32_t track_id, uint32_t k, float gain) {
 int64_t daw_plan_latency(const DAW_PLAN *pl) { return pl->latency; }
 
 int daw_plan_latency_moved(DAW_PLAN *pl) {
-  return pl && atomic_load_explicit(&pl->moved, memory_order_relaxed);
+  return pl && (atomic_load_explicit(&pl->moved, memory_order_relaxed) ||
+                daw_plan_latency_moved(pl->with));
 }
 
 uint32_t daw_plan_device_latency(DAW_PLAN *pl, uint32_t device_id) {
   INST *in = pl ? daw_plan_find(pl, device_id) : NULL;
+  if (!in && pl && pl->with) {
+    return daw_plan_device_latency(pl->with, device_id);
+  }
   return in ? atomic_load_explicit(&in->now, memory_order_relaxed) : 0;
 }
 
@@ -443,11 +447,18 @@ int daw_plan_profile_hook(DAW_PLAN *pl, DAW_PLAN_PROF_HOOK hook, void *user) {
 
 size_t daw_plan_ops(const DAW_PLAN *pl) { return pl->n_ops; }
 size_t daw_plan_buffers(const DAW_PLAN *pl) { return pl->n_bufs; }
-size_t daw_plan_instances(const DAW_PLAN *pl) { return pl->n_inst; }
+/* the UI side's lookups by instance: a live plan's, then its ahead
+ * plan's (DAW_PLAN.with) */
+size_t daw_plan_instances(const DAW_PLAN *pl) {
+  return pl->n_inst + (pl->with ? pl->with->n_inst : 0);
+}
 size_t daw_plan_kept(const DAW_PLAN *pl) { return pl->n_kept; }
 
 void *daw_plan_instance(const DAW_PLAN *pl, size_t i, uint32_t *device_id,
                         const DAW_DEVICE_TYPE **type, const void **data) {
+  if (i >= pl->n_inst) {
+    return daw_plan_instance(pl->with, i - pl->n_inst, device_id, type, data);
+  }
   *device_id = pl->inst[i].id;
   *type = pl->inst[i].type;
   *data = pl->inst[i].data;
@@ -455,7 +466,8 @@ void *daw_plan_instance(const DAW_PLAN *pl, size_t i, uint32_t *device_id,
 }
 
 size_t daw_plan_instance_size(const DAW_PLAN *pl, size_t i) {
-  return pl->inst[i].st_size;
+  return i >= pl->n_inst ? daw_plan_instance_size(pl->with, i - pl->n_inst)
+                         : pl->inst[i].st_size;
 }
 
 const void *daw_plan_state(const DAW_PLAN *pl, uint32_t device_id) {
@@ -464,5 +476,5 @@ const void *daw_plan_state(const DAW_PLAN *pl, uint32_t device_id) {
       return pl->inst[i].st;
     }
   }
-  return NULL;
+  return pl->with ? daw_plan_state(pl->with, device_id) : NULL;
 }

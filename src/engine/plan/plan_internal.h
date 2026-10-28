@@ -538,6 +538,10 @@ struct DAW_PLAN {
   int32_t *slot_of;
   const float **take;
   size_t n_take;
+  /* a live plan's ahead plan (not its own: whoever built both frees
+   * both), what the UI side's lookups by device or instance look in too:
+   * every instance is in one of the two */
+  DAW_PLAN *with;
 #ifdef DAW_PROFILE
   /* profile.h's: the steps' and ops' time; the last run()'s (a band
    * split's instance runs inside its op: not counted twice) */

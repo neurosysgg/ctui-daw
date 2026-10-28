@@ -10,6 +10,8 @@ static void preview_free(DAW_PREVIEW *p) {
 static void song_free(SONG *s) {
   if (s) {
     daw_plan_free(s->plan);
+    daw_plan_free(s->ahead);
+    free(s->slots);
     daw_score_free(s->score);
     free(s->held);
     free(s);
@@ -48,6 +50,52 @@ void daw_engine_set_host(DAW_ENGINE *e, const struct DAW_HOST *host) {
 
 void daw_engine_set_pool(DAW_ENGINE *e, struct DAW_POOL *pool) {
   e->pool = pool;
+}
+
+void daw_engine_set_ahead(DAW_ENGINE *e, int on) { e->ahead_on = on; }
+
+/* the song's plans: one, or split (the tracks that can, ahead -- none:
+ * one); 0 with the reason in err */
+static int song_plans(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
+                      size_t errlen) {
+  DAW_PLAN *prev = e->latest ? e->latest->plan : NULL;
+  DAW_PLAN *prev_ahead = e->latest ? e->latest->ahead : NULL;
+  uint8_t *ahead =
+      e->ahead_on ? calloc(p->n_tracks ? p->n_tracks : 1, 1) : NULL;
+  int any = 0;
+  if (ahead) {
+    daw_plan_ahead_tracks(p, e->ui_midi_track, ahead);
+    for (size_t i = 0; i < p->n_tracks; i++) {
+      any |= ahead[i];
+    }
+  }
+  if (any) {
+    s->ahead =
+        daw_plan_build_ahead(p, prev_ahead, e->host, 1, ahead, err, errlen);
+    s->plan = s->ahead ? daw_plan_build_around(p, prev, e->host, 1, s->ahead,
+                                               err, errlen)
+                       : NULL;
+    s->slots = s->plan ? calloc(daw_plan_slots(s->ahead) + 1, sizeof(*s->slots))
+                       : NULL;
+    if (s->plan && !s->slots) {
+      snprintf(err, errlen, "out of memory");
+    }
+  } else if (!e->ahead_on || ahead) {
+    s->plan = daw_plan_build_live(p, prev, e->host, err, errlen);
+  } else {
+    snprintf(err, errlen, "out of memory");
+  }
+  free(ahead);
+  if (!s->plan || (s->ahead && !s->slots)) {
+    return 0;
+  }
+  DAW_PLAN *const both[2] = {s->plan, s->ahead};
+  for (int k = 0; k < 2 && both[k]; k++) {
+    daw_plan_sleep(both[k], DAW_PLAN_SLEEP_DB);
+    /* out of memory for the pool's state: on the one thread */
+    (void)daw_plan_pool(both[k], e->pool);
+  }
+  return 1;
 }
 
 void daw_engine_free(DAW_ENGINE *e) {
@@ -116,18 +164,10 @@ int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
     return 0;
   }
   s->score = daw_score_build(p, err, errlen);
-  if (s->score) {
-    s->plan = daw_plan_build_live(p, e->latest ? e->latest->plan : NULL,
-                                  e->host, err, errlen);
-    if (s->plan) {
-      daw_plan_sleep(s->plan, DAW_PLAN_SLEEP_DB);
-      /* out of memory for the pool's state: on the one thread */
-      (void)daw_plan_pool(s->plan, e->pool);
-    }
-  }
+  const int planned = s->score && song_plans(e, s, p, err, errlen);
   s->held = calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->held));
-  if (!s->score || !s->plan || !s->held) {
-    if (s->score && s->plan) {
+  if (!planned || !s->held) {
+    if (planned) {
       snprintf(err, errlen, "out of memory");
     }
     song_free(s);
@@ -177,6 +217,7 @@ int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev) {
 }
 
 int daw_engine_midi_track(DAW_ENGINE *e, uint32_t track_id) {
+  e->ui_midi_track = track_id; /* kept live in the next songs' plans */
   return send(e, (CMD){.kind = CMD_MIDI_TRACK, .track_id = track_id});
 }
 

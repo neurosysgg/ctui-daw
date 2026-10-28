@@ -9,6 +9,9 @@ static void note_at(SONG *s, uint32_t track, uint32_t offset,
   const uint64_t bit = 1ull << (ev->pitch & 63);
   *h = ev->on ? *h | bit : *h & ~bit;
   daw_plan_note_at(s->plan, track, offset, ev);
+  if (s->ahead) { /* the track's in one of the two; the other ignores it */
+    daw_plan_note_at(s->ahead, track, offset, ev);
+  }
 }
 
 static void note(SONG *s, uint32_t track, const DAW_NOTE_EVENT *ev) {
@@ -191,6 +194,9 @@ static int track_index(const SONG *s, uint32_t id, size_t *t) {
 static void switch_song(DAW_ENGINE *e, SONG *s) {
   SONG *old = e->song;
   daw_plan_start(s->plan);
+  if (s->ahead) {
+    daw_plan_start(s->ahead);
+  }
   e->latency = daw_plan_latency(s->plan);
   if (old) {
     for (size_t t = 0; t < old->score->n_tracks; t++) {
@@ -215,6 +221,34 @@ static void switch_song(DAW_ENGINE *e, SONG *s) {
       !same_tempo(&old->score->tempo, &s->score->tempo)) {
     cap_mark(e); /* the playhead moved onto its beat */
     rec_resume(e);
+  }
+}
+
+/* a command for a song's plan */
+static void to_plan(DAW_PLAN *pl, const CMD *c) {
+  switch (c->kind) {
+  case CMD_PARAM:
+    daw_plan_param(pl, c->track_id, c->index, c->value);
+    break;
+  case CMD_MIXER:
+    daw_plan_mixer(pl, c->track_id, c->value, c->pan);
+    break;
+  case CMD_SEND:
+    daw_plan_send(pl, c->track_id, c->index, c->value);
+    break;
+  case CMD_TRACK:
+    daw_plan_track(pl, c->track_id, c->on, c->solo);
+    break;
+  case CMD_CHAIN: {
+    const DAW_PLAN_CHAIN ch = {c->value, c->pan, c->on, c->solo};
+    daw_plan_chain(pl, c->track_id, c->index, &ch);
+    break;
+  }
+  case CMD_CHAIN_SEND:
+    daw_plan_chain_send(pl, c->track_id, c->index, c->k, c->value);
+    break;
+  default:
+    break;
   }
 }
 
@@ -298,35 +332,18 @@ static void commands(DAW_ENGINE *e) {
       daw_adapt_init(&e->adapt, e->rate);
       break;
     case CMD_PARAM:
-      if (e->song) {
-        daw_plan_param(e->song->plan, c->track_id, c->index, c->value);
-      }
-      break;
     case CMD_MIXER:
-      if (e->song) {
-        daw_plan_mixer(e->song->plan, c->track_id, c->value, c->pan);
-      }
-      break;
     case CMD_SEND:
-      if (e->song) {
-        daw_plan_send(e->song->plan, c->track_id, c->index, c->value);
-      }
-      break;
     case CMD_TRACK:
-      if (e->song) {
-        daw_plan_track(e->song->plan, c->track_id, c->on, c->solo);
-      }
-      break;
     case CMD_CHAIN:
-      if (e->song) {
-        const DAW_PLAN_CHAIN ch = {c->value, c->pan, c->on, c->solo};
-        daw_plan_chain(e->song->plan, c->track_id, c->index, &ch);
-      }
-      break;
     case CMD_CHAIN_SEND:
       if (e->song) {
-        daw_plan_chain_send(e->song->plan, c->track_id, c->index, c->k,
-                            c->value);
+        /* to both plans: a device is in one, a fader's gains (a send
+         * after it, the sum before it) may be in both */
+        to_plan(e->song->plan, c);
+        if (e->song->ahead) {
+          to_plan(e->song->ahead, c);
+        }
       }
       break;
     case CMD_NOTE: {
@@ -422,14 +439,23 @@ static int64_t segment(const DAW_ENGINE *e, int64_t left) {
 }
 
 static void meters(DAW_ENGINE *e, uint32_t frames) {
-  size_t n = 0;
+  size_t n = 0, na = 0;
   const float *m = e->song ? daw_plan_meters(e->song->plan, &n) : NULL;
+  /* an ahead group's tracks are metered in the ahead plan: each track's
+   * meter is in one of the two, the other's zero */
+  const float *ma =
+      e->song && e->song->ahead ? daw_plan_meters(e->song->ahead, &na) : NULL;
   const float fall = expf(-(float)frames * 2.302585f / (PEAK_FALL_S * e->rate));
   const float a = 1.0f - expf(-(float)frames / (RMS_S * e->rate));
   for (size_t i = 0; i < DAW_ENGINE_METERS; i++) {
     for (int c = 0; c < 2; c++) {
       float peak = i < n ? m[i * DAW_METER_VALUES + DAW_METER_PEAK_L + c] : 0;
       float sq = i < n ? m[i * DAW_METER_VALUES + DAW_METER_SQ_L + c] : 0;
+      if (i < na) {
+        const float pa = ma[i * DAW_METER_VALUES + DAW_METER_PEAK_L + c];
+        peak = pa > peak ? pa : peak;
+        sq += ma[i * DAW_METER_VALUES + DAW_METER_SQ_L + c];
+      }
       float held = e->peak[i][c] * fall;
       e->peak[i][c] = peak > held ? peak : held;
       e->ms[i][c] += (sq / (float)frames - e->ms[i][c]) * a;
@@ -455,6 +481,9 @@ static void meters(DAW_ENGINE *e, uint32_t frames) {
   }
   if (e->song) {
     daw_plan_meters_reset(e->song->plan);
+    if (e->song->ahead) {
+      daw_plan_meters_reset(e->song->ahead);
+    }
   }
 }
 
@@ -511,6 +540,9 @@ static void controller(DAW_ENGINE *e, uint32_t ctl, float value) {
   size_t t;
   if (e->song && track_index(e->song, e->midi_track, &t)) {
     daw_plan_controller(e->song->plan, t, ctl, value);
+    if (e->song->ahead) {
+      daw_plan_controller(e->song->ahead, t, ctl, value);
+    }
   }
 }
 
@@ -540,9 +572,13 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
   uint8_t p = ev->data1 & 0x7f;
   /* a learned controller is its mapping's alone -- but a note's off goes
    * where its on went, when that was before the note was learned */
-  if (e->song && !(ev->kind == DAW_MIDI_NOTE_OFF && bit(e->live_on, p)) &&
-      daw_plan_learn(e->song->plan, ev)) {
-    return;
+  if (e->song && !(ev->kind == DAW_MIDI_NOTE_OFF && bit(e->live_on, p))) {
+    /* learned in either plan (both told: a controller may map into both) */
+    const int a = daw_plan_learn(e->song->plan, ev);
+    const int b = e->song->ahead && daw_plan_learn(e->song->ahead, ev);
+    if (a || b) {
+      return;
+    }
   }
   switch (ev->kind) {
   case DAW_MIDI_NOTE_ON: {
@@ -675,6 +711,14 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       tr.loop_start = e->loop_frame[0];
       tr.loop_end = e->loop_frame[1];
       tr.recording = e->cap && e->cap_state == CAP_RUN;
+      if (s->ahead) {
+        /* the tracks ahead first, the rest taking their outputs */
+        daw_plan_process(s->ahead, o, seg, &tr);
+        for (size_t k = 0; k < daw_plan_slots(s->ahead); k++) {
+          s->slots[k] = daw_plan_slot(s->ahead, k);
+        }
+        daw_plan_takes(s->plan, s->slots);
+      }
       daw_plan_inputs(s->plan, in);
       daw_plan_process(s->plan, o, seg, &tr);
     } else {
@@ -730,6 +774,12 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
     /* the cycle on one thread: its time, the pool's part as its work */
     uint64_t wall, work;
     daw_plan_cost(e->song->plan, &wall, &work);
+    if (e->song->ahead) {
+      uint64_t wa, wo;
+      daw_plan_cost(e->song->ahead, &wa, &wo);
+      wall += wa;
+      work += wo;
+    }
     const double est = (double)(daw_pool_now() - t_in - wall + work);
     const double period = (double)frames * 1e9 / e->rate;
     const unsigned using = daw_pool_using(e->rt_pool);

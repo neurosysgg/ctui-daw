@@ -548,3 +548,156 @@ int daw_fm_smoothed(uint32_t i) {
     return 0;
   }
 }
+
+/* --- the matrix's destinations ------------------------------------------ */
+
+static int dst_param(int dst) {
+  if (dst < 0 || dst >= FM_DSTS) {
+    return -1;
+  }
+  if (dst >= FM_DST_AMT1) {
+    return (int)daw_fm_mod_row(dst - FM_DST_AMT1) + 2;
+  }
+  if (dst >= FM_DST_LEVEL_A && dst < FM_DST_LEVEL_A + FM_OPS) {
+    return (int)daw_fm_param(dst - FM_DST_LEVEL_A, FM_P_LEVEL);
+  }
+  if (dst >= FM_DST_FEEDBACK_A && dst < FM_DST_FEEDBACK_A + FM_OPS) {
+    return (int)daw_fm_param(dst - FM_DST_FEEDBACK_A, FM_P_FEEDBACK);
+  }
+  switch (dst) {
+  case FM_DST_CUTOFF:
+    return FM_CUTOFF;
+  case FM_DST_RES:
+    return FM_RES;
+  case FM_DST_FILTER_ENV:
+    return FM_FILTER_ENV;
+  case FM_DST_PENV:
+    return FM_PENV_AMOUNT;
+  case FM_DST_LFO_RATE:
+    return FM_LFO_RATE;
+  case FM_DST_VOLUME:
+    return FM_VOLUME;
+  default:
+    return -1; /* pitch */
+  }
+}
+
+static int dst_of(uint32_t param) {
+  for (int d = 0; d < FM_DSTS; d++) {
+    if (dst_param(d) == (int)param) {
+      return d;
+    }
+  }
+  return -1;
+}
+
+static double dst_travel(int dst) {
+  switch (dst) {
+  case FM_DST_PITCH:
+    return 0.0;
+  case FM_DST_CUTOFF:
+    return 60.0 / 12.0 / OCT_CUTOFF;
+  default:
+    return dst >= 0 && dst < FM_DSTS ? 1.0 : 0.0;
+  }
+}
+
+static int src_bipolar(int src) {
+  return src == FM_SRC_LFO || src == FM_SRC_PENV || src == FM_SRC_KEY;
+}
+
+/* --- the type ---------------------------------------------------------- */
+
+static int fm_midi_param(const DAW_DEVICE_TYPE *t, uint32_t controller) {
+  (void)t;
+  switch (controller) {
+  case 1:
+    return FM_WHEEL;
+  case DAW_CTL_PRESSURE:
+    return FM_PRESSURE;
+  case DAW_CTL_BEND:
+    return FM_BEND;
+  default:
+    return -1;
+  }
+}
+
+static const DAW_MOD_MATRIX MATRIX = {
+    .group = G_MATRIX,
+    .rows = FM_MOD_ROWS,
+    .row = daw_fm_mod_row,
+    .dst_of = dst_of,
+    .dst_param = dst_param,
+    .travel = dst_travel,
+    .bipolar = src_bipolar,
+    .sources = {{G_LFO, FM_SRC_LFO, FM_LFO_SHAPE, FM_LFO_SHAPE, -1, -1},
+                {G_FENV, FM_SRC_FENV, -1, FM_FENV, -1, -1},
+                {G_PENV, FM_SRC_PENV, -1, FM_PENV, -1, -1}},
+    .n_sources = 3,
+};
+
+/* the panel's pictures (d8d): the algorithm in Voice, each operator's
+ * wave and envelope in theirs (the filter's and the pitch envelope are
+ * the matrix's sources: drawn as those) */
+static const DAW_PICTURE PICTURES[] = {
+    {G_VOICE, DAW_PICTURE_ALGORITHM, 0},  {G_OSC + 0, DAW_PICTURE_WAVE, 0},
+    {G_ENV + 0, DAW_PICTURE_ENVELOPE, 0}, {G_OSC + 1, DAW_PICTURE_WAVE, 1},
+    {G_ENV + 1, DAW_PICTURE_ENVELOPE, 1}, {G_OSC + 2, DAW_PICTURE_WAVE, 2},
+    {G_ENV + 2, DAW_PICTURE_ENVELOPE, 2}, {G_OSC + 3, DAW_PICTURE_WAVE, 3},
+    {G_ENV + 3, DAW_PICTURE_ENVELOPE, 3},
+};
+
+/* a matrix row takes its modulation from source src */
+static int src_used(const float *p, int src) {
+  for (int r = 0; r < FM_MOD_ROWS; r++) {
+    if ((int)p[daw_fm_mod_row(r)] == src) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* what a new instance starts folded (the user's call, session 245): the
+ * sections its sound leaves unused -- a silent operator and its
+ * envelope, the filter while off, the envelopes and the LFO nothing
+ * takes */
+static uint32_t fm_folded(const float *p) {
+  uint32_t f = 0;
+  for (int k = 0; k < FM_OPS; k++) {
+    if (p[daw_fm_param(k, FM_P_LEVEL)] <=
+        daw_fm_params[daw_fm_param(k, FM_P_LEVEL)].min) {
+      f |= 1u << (G_OSC + k) | 1u << (G_ENV + k);
+    }
+  }
+  if (p[FM_FILTER_ON] < 0.5f) {
+    f |= 1u << G_FILTER;
+    f |= src_used(p, FM_SRC_FENV) ? 0 : 1u << G_FENV;
+  }
+  if (p[FM_PENV_AMOUNT] == 0.0f && !src_used(p, FM_SRC_PENV)) {
+    f |= 1u << G_PENV;
+  }
+  if (!src_used(p, FM_SRC_LFO)) {
+    f |= 1u << G_LFO;
+  }
+  return f;
+}
+
+const DAW_DEVICE_TYPE daw_fm_type = {
+    .id = "daw.fm",
+    .name = "FM",
+    .role = DAW_ROLE_INSTRUMENT,
+    .n_params = FM_PARAMS,
+    .params = daw_fm_params,
+    .size = daw_fm_size,
+    .init = daw_fm_init,
+    .set_param = daw_fm_set,
+    .process = daw_fm_process,
+    .tail = daw_fm_tail,
+    .groups = daw_fm_groups,
+    .n_groups = G_COUNT,
+    .midi_param = fm_midi_param,
+    .matrix = &MATRIX,
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
+    .folded = fm_folded,
+};

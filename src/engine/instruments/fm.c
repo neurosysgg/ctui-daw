@@ -12,69 +12,6 @@
 
 #include "cr.h"
 
-/* --- the matrix's destinations ------------------------------------------ */
-
-static uint32_t mod_row(int r) { return (uint32_t)(FM_MOD1_SRC + 3 * r); }
-
-static int dst_param(int dst) {
-  if (dst < 0 || dst >= FM_DSTS) {
-    return -1;
-  }
-  if (dst >= FM_DST_AMT1) {
-    return (int)mod_row(dst - FM_DST_AMT1) + 2;
-  }
-  if (dst >= FM_DST_LEVEL_A && dst < FM_DST_LEVEL_A + FM_OPS) {
-    return (int)daw_fm_param(dst - FM_DST_LEVEL_A, FM_P_LEVEL);
-  }
-  if (dst >= FM_DST_FEEDBACK_A && dst < FM_DST_FEEDBACK_A + FM_OPS) {
-    return (int)daw_fm_param(dst - FM_DST_FEEDBACK_A, FM_P_FEEDBACK);
-  }
-  switch (dst) {
-  case FM_DST_CUTOFF:
-    return FM_CUTOFF;
-  case FM_DST_RES:
-    return FM_RES;
-  case FM_DST_FILTER_ENV:
-    return FM_FILTER_ENV;
-  case FM_DST_PENV:
-    return FM_PENV_AMOUNT;
-  case FM_DST_LFO_RATE:
-    return FM_LFO_RATE;
-  case FM_DST_VOLUME:
-    return FM_VOLUME;
-  default:
-    return -1; /* pitch */
-  }
-}
-
-static int dst_of(uint32_t param) {
-  for (int d = 0; d < FM_DSTS; d++) {
-    if (dst_param(d) == (int)param) {
-      return d;
-    }
-  }
-  return -1;
-}
-
-/* log2(max / min) of the cutoff's and the LFO rate's knobs */
-#define OCT_CUTOFF 9.965784284662087 /* 20 .. 20000 Hz */
-#define OCT_RATE 9.643856189774724   /* 0.05 .. 40 Hz */
-
-static double dst_travel(int dst) {
-  switch (dst) {
-  case FM_DST_PITCH:
-    return 0.0;
-  case FM_DST_CUTOFF:
-    return 60.0 / 12.0 / OCT_CUTOFF;
-  default:
-    return dst >= 0 && dst < FM_DSTS ? 1.0 : 0.0;
-  }
-}
-
-static int src_bipolar(int src) {
-  return src == FM_SRC_LFO || src == FM_SRC_PENV || src == FM_SRC_KEY;
-}
-
 /* --- the algorithms ------------------------------------------------------ */
 
 /* Operator's eleven in its spirit: from the four in one stack to the four
@@ -356,7 +293,7 @@ static void voice_shapes(FM *s, FM_VOICE *v) {
 static uint64_t mask_of(const FM *s) {
   uint64_t m = 0;
   for (int r = 0; r < FM_MOD_ROWS; r++) {
-    const uint32_t b = mod_row(r);
+    const uint32_t b = daw_fm_mod_row(r);
     const int d = (int)s->p[b + 1];
     if ((int)s->p[b] != FM_SRC_OFF && d >= 0 && d < FM_DSTS) {
       m |= BIT(d);
@@ -375,12 +312,12 @@ static uint32_t lfo_inc(const FM *s) {
   return udsp_osc_inc_hz(hz, s->rate);
 }
 
-static size_t fm_size(const DAW_SETUP *s) {
+size_t daw_fm_size(const DAW_SETUP *s) {
   (void)s;
   return sizeof(FM);
 }
 
-static void fm_init(void *st, const DAW_SETUP *setup, const void *data) {
+void daw_fm_init(void *st, const DAW_SETUP *setup, const void *data) {
   (void)data;
   build_tables();
   FM *s = st;
@@ -516,11 +453,11 @@ static void matrix(const FM *s, const FM_VOICE *v, float dst[FM_DSTS]) {
   }
   float amt[FM_MOD_ROWS];
   for (int r = 0; r < FM_MOD_ROWS; r++) {
-    amt[r] = val(s, mod_row(r) + 2);
+    amt[r] = val(s, daw_fm_mod_row(r) + 2);
   }
   if (s->mask & AMT_BITS) {
     for (int r = 0; r < FM_MOD_ROWS; r++) {
-      const uint32_t b = mod_row(r);
+      const uint32_t b = daw_fm_mod_row(r);
       const int d = (int)s->p[b + 1];
       int on;
       const float x = source(s, v, (int)s->p[b], &on);
@@ -535,7 +472,7 @@ static void matrix(const FM *s, const FM_VOICE *v, float dst[FM_DSTS]) {
     }
   }
   for (int r = 0; r < FM_MOD_ROWS; r++) {
-    const uint32_t b = mod_row(r);
+    const uint32_t b = daw_fm_mod_row(r);
     const int d = (int)s->p[b + 1];
     int on;
     const float x = source(s, v, (int)s->p[b], &on);
@@ -887,7 +824,7 @@ static void fm_note(void *st, const DAW_NOTE_EVENT *ev) {
 
 /* --- parameters -------------------------------------------------------- */
 
-static void fm_set(void *st, uint32_t i, float x) {
+void daw_fm_set(void *st, uint32_t i, float x) {
   FM *s = st;
   const int was = (int)s->p[FM_MODE];
   s->p[i] = x;
@@ -1048,9 +985,9 @@ static void fm_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {fm_set, fm_note, fm_render};
+static const DAW_SPLIT SPLIT = {daw_fm_set, fm_note, fm_render};
 
-static void fm_process(void *st, const DAW_PROCESS *p) {
+void daw_fm_process(void *st, const DAW_PROCESS *p) {
   FM *s = st;
   s->live = 1;
   s->tr = p->transport;
@@ -1070,7 +1007,7 @@ static void fm_process(void *st, const DAW_PROCESS *p) {
 }
 
 /* the longest release, from full scale: the longest a note sounds on */
-static uint32_t fm_tail(const void *st) {
+uint32_t daw_fm_tail(const void *st) {
   const FM *s = st;
   const double t = udsp_exp2(s->p[FM_TIME] / 100.0 * LOG2_10);
   float ms = 0.0f;
@@ -1079,20 +1016,6 @@ static uint32_t fm_tail(const void *st) {
     ms = r > ms ? r : ms;
   }
   return (uint32_t)(ms * t * s->rate / 1000.0) + 1;
-}
-
-static int fm_midi_param(const DAW_DEVICE_TYPE *t, uint32_t controller) {
-  (void)t;
-  switch (controller) {
-  case 1:
-    return FM_WHEEL;
-  case DAW_CTL_PRESSURE:
-    return FM_PRESSURE;
-  case DAW_CTL_BEND:
-    return FM_BEND;
-  default:
-    return -1;
-  }
 }
 
 uint32_t daw_fm_voices(const void *st, int *notes) {
@@ -1108,83 +1031,3 @@ uint32_t daw_fm_voices(const void *st, int *notes) {
   }
   return n;
 }
-
-static const DAW_MOD_MATRIX MATRIX = {
-    .group = G_MATRIX,
-    .rows = FM_MOD_ROWS,
-    .row = mod_row,
-    .dst_of = dst_of,
-    .dst_param = dst_param,
-    .travel = dst_travel,
-    .bipolar = src_bipolar,
-    .sources = {{G_LFO, FM_SRC_LFO, FM_LFO_SHAPE, FM_LFO_SHAPE, -1, -1},
-                {G_FENV, FM_SRC_FENV, -1, FM_FENV, -1, -1},
-                {G_PENV, FM_SRC_PENV, -1, FM_PENV, -1, -1}},
-    .n_sources = 3,
-};
-
-/* the panel's pictures (d8d): the algorithm in Voice, each operator's
- * wave and envelope in theirs (the filter's and the pitch envelope are
- * the matrix's sources: drawn as those) */
-static const DAW_PICTURE PICTURES[] = {
-    {G_VOICE, DAW_PICTURE_ALGORITHM, 0},  {G_OSC + 0, DAW_PICTURE_WAVE, 0},
-    {G_ENV + 0, DAW_PICTURE_ENVELOPE, 0}, {G_OSC + 1, DAW_PICTURE_WAVE, 1},
-    {G_ENV + 1, DAW_PICTURE_ENVELOPE, 1}, {G_OSC + 2, DAW_PICTURE_WAVE, 2},
-    {G_ENV + 2, DAW_PICTURE_ENVELOPE, 2}, {G_OSC + 3, DAW_PICTURE_WAVE, 3},
-    {G_ENV + 3, DAW_PICTURE_ENVELOPE, 3},
-};
-
-/* a matrix row takes its modulation from source src */
-static int src_used(const float *p, int src) {
-  for (int r = 0; r < FM_MOD_ROWS; r++) {
-    if ((int)p[mod_row(r)] == src) {
-      return 1;
-    }
-  }
-  return 0;
-}
-
-/* what a new instance starts folded (the user's call, session 245): the
- * sections its sound leaves unused -- a silent operator and its
- * envelope, the filter while off, the envelopes and the LFO nothing
- * takes */
-static uint32_t fm_folded(const float *p) {
-  uint32_t f = 0;
-  for (int k = 0; k < FM_OPS; k++) {
-    if (p[daw_fm_param(k, FM_P_LEVEL)] <=
-        daw_fm_params[daw_fm_param(k, FM_P_LEVEL)].min) {
-      f |= 1u << (G_OSC + k) | 1u << (G_ENV + k);
-    }
-  }
-  if (p[FM_FILTER_ON] < 0.5f) {
-    f |= 1u << G_FILTER;
-    f |= src_used(p, FM_SRC_FENV) ? 0 : 1u << G_FENV;
-  }
-  if (p[FM_PENV_AMOUNT] == 0.0f && !src_used(p, FM_SRC_PENV)) {
-    f |= 1u << G_PENV;
-  }
-  if (!src_used(p, FM_SRC_LFO)) {
-    f |= 1u << G_LFO;
-  }
-  return f;
-}
-
-const DAW_DEVICE_TYPE daw_fm_type = {
-    .id = "daw.fm",
-    .name = "FM",
-    .role = DAW_ROLE_INSTRUMENT,
-    .n_params = FM_PARAMS,
-    .params = daw_fm_params,
-    .size = fm_size,
-    .init = fm_init,
-    .set_param = fm_set,
-    .process = fm_process,
-    .tail = fm_tail,
-    .groups = daw_fm_groups,
-    .n_groups = G_COUNT,
-    .midi_param = fm_midi_param,
-    .matrix = &MATRIX,
-    .pictures = PICTURES,
-    .n_pictures = N(PICTURES),
-    .folded = fm_folded,
-};

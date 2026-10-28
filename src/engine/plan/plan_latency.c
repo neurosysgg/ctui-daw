@@ -278,6 +278,10 @@ void daw_plan_compensate(BUILD *b) {
       lat[o.dst] = 0;
       early[o.dst] = 0;
       break;
+    case OP_TAKE: /* as late as the ahead plan made it */
+      lat[o.dst] = b->from->slot_lat[o.inst];
+      early[o.dst] = 0;
+      break;
     case OP_DEVICE: {
       INST *in = &pl->inst[o.inst];
       for (uint32_t k = 0; k < in->n_in; k++) {
@@ -349,6 +353,10 @@ void daw_plan_compensate(BUILD *b) {
   }
   /* the master's latency: every stem delayed to it */
   const int64_t total = lat[pl->master] == LAT_NONE ? 0 : lat[pl->master];
+  for (size_t k = 0; k < pl->n_slots; k++) {
+    const int64_t l = lat[pl->slot_buf[k]];
+    pl->slot_lat[k] = l == LAT_NONE ? 0 : l;
+  }
   free(ops);
   free(lat);
   free(early);

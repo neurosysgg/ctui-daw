@@ -479,7 +479,7 @@ static const DAW_PROF_PHASE PROF_OF[] = {
     [OP_MIX] = DAW_PROF_MIX,     [OP_SCALE] = DAW_PROF_SCALE,
     [OP_METER] = DAW_PROF_METER, [OP_AUDIO] = DAW_PROF_AUDIO,
     [OP_STEM] = DAW_PROF_STEM,   [OP_DELAY] = DAW_PROF_DELAY,
-    [OP_SPLIT] = DAW_PROF_SPLIT};
+    [OP_SPLIT] = DAW_PROF_SPLIT, [OP_TAKE] = DAW_PROF_COPY};
 #endif
 
 int daw_plan_profile(const DAW_PLAN *pl, DAW_PROF_COUNT *phases) {
@@ -537,6 +537,15 @@ static void op_run(DAW_PLAN *pl, const SCRATCH *sc, size_t i, uint32_t frames,
   case OP_COPY:
     memcpy(dst, src, n * sizeof(float));
     break;
+  case OP_TAKE: { /* an ahead track's output, from its slot */
+    const float *from = pl->take[op->inst];
+    if (from) {
+      memcpy(dst, from, n * sizeof(float));
+    } else {
+      memset(dst, 0, n * sizeof(float));
+    }
+    break;
+  }
   case OP_DEVICE:
     run(pl, sc, &pl->inst[op->inst], dst, frames, transport, 1);
     break;

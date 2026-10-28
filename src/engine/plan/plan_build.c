@@ -739,19 +739,29 @@ static void build_children(BUILD *b, int group, uint32_t buf) {
     /* a sidechain's source was built ahead, into a buffer of its own */
     const int ahead = b->post_fx[i] != BUF_NONE;
     uint32_t tb = ahead ? b->post_fx[i] : buf_take(b);
-    if (!ahead) {
+    if (b->mode == MODE_AROUND && b->from->slot_of &&
+        b->from->slot_of[i] >= 0) {
+      /* played ahead (plan_ahead.c): its output from its slot */
+      tb = daw_plan_take_track(b, (int)i);
+    } else if (!ahead) {
       daw_plan_build_track(b, (int)i, tb);
-      daw_plan_track_sends(b, (int)i, tb);
+      if (b->mode == MODE_AHEAD) {
+        daw_plan_slot_add(b, (int)i, tb); /* its sends the live plan's */
+      } else {
+        daw_plan_track_sends(b, (int)i, tb);
+      }
     }
     const uint32_t g = daw_plan_gain_of(b, t->id, 0, &t->chain.mixer, 0);
     daw_plan_emit(
         b,
         (OP){.kind = OP_METER, .src = tb, .inst = 1 + (uint32_t)i, .gain = g});
-    daw_plan_emit(b, (OP){.kind = OP_STEM,
-                          .src = tb,
-                          .inst = (uint32_t)i,
-                          .gain = g,
-                          .key = key(K_STEM, t->id, 0, 0)});
+    if (b->mode != MODE_AHEAD) { /* stems are offline's, never ahead */
+      daw_plan_emit(b, (OP){.kind = OP_STEM,
+                            .src = tb,
+                            .inst = (uint32_t)i,
+                            .gain = g,
+                            .key = key(K_STEM, t->id, 0, 0)});
+    }
     daw_plan_emit(b, (OP){.kind = OP_MIX,
                           .dst = buf,
                           .src = tb,
@@ -871,40 +881,90 @@ DAW_PLAN *daw_plan_build(const DAW_PROJECT *p, DAW_PLAN *prev, char *err,
   return daw_plan_build_host(p, prev, NULL, err, errlen);
 }
 
-static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
-                       const struct DAW_HOST *host, int live, char *err,
-                       size_t errlen);
+static DAW_PLAN *build(BUILD b);
 
 DAW_PLAN *daw_plan_build_host(const DAW_PROJECT *p, DAW_PLAN *prev,
                               const struct DAW_HOST *host, char *err,
                               size_t errlen) {
-  return build(p, prev, host, 0, err, errlen);
+  return build((BUILD){
+      .p = p, .prev = prev, .host = host, .err = err, .errlen = errlen});
 }
 
 DAW_PLAN *daw_plan_build_live(const DAW_PROJECT *p, DAW_PLAN *prev,
                               const struct DAW_HOST *host, char *err,
                               size_t errlen) {
-  return build(p, prev, host, 1, err, errlen);
+  return build((BUILD){.p = p,
+                       .prev = prev,
+                       .host = host,
+                       .live = 1,
+                       .err = err,
+                       .errlen = errlen});
 }
 
-static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
-                       const struct DAW_HOST *host, int live, char *err,
-                       size_t errlen) {
+DAW_PLAN *daw_plan_build_ahead(const DAW_PROJECT *p, DAW_PLAN *prev,
+                               const struct DAW_HOST *host, int live,
+                               const uint8_t *ahead, char *err, size_t errlen) {
+  return build((BUILD){.p = p,
+                       .prev = prev,
+                       .host = host,
+                       .live = live,
+                       .mode = MODE_AHEAD,
+                       .ahead = ahead,
+                       .err = err,
+                       .errlen = errlen});
+}
+
+DAW_PLAN *daw_plan_build_around(const DAW_PROJECT *p, DAW_PLAN *prev,
+                                const struct DAW_HOST *host, int live,
+                                const DAW_PLAN *ahead, char *err,
+                                size_t errlen) {
+  return build((BUILD){.p = p,
+                       .prev = prev,
+                       .host = host,
+                       .live = live,
+                       .mode = MODE_AROUND,
+                       .from = ahead,
+                       .err = err,
+                       .errlen = errlen});
+}
+
+/* the ahead plan's top: every track ahead whose parent isn't, in order,
+ * into a slot; its master silent */
+static void build_ahead(BUILD *b) {
+  const DAW_PROJECT *p = b->p;
+  DAW_PLAN *pl = b->pl;
+  pl->master = buf_take(b);
+  daw_plan_emit(b, (OP){.kind = OP_CLEAR, .dst = pl->master});
+  for (size_t i = 0; i < p->n_tracks && !b->failed; i++) {
+    const int parent = p->tracks[i]->parent;
+    if (b->ahead[i] && (parent < 0 || !b->ahead[parent])) {
+      const uint32_t tb = buf_take(b);
+      daw_plan_build_track(b, (int)i, tb);
+      daw_plan_slot_add(b, (int)i, tb);
+    }
+  }
+  daw_plan_compensate(b);
+}
+
+static DAW_PLAN *build(BUILD b) {
+  const DAW_PROJECT *p = b.p;
+  DAW_PLAN *prev = b.prev;
+  char *err = b.err;
+  const size_t errlen = b.errlen;
   DAW_PLAN *pl = calloc(1, sizeof(*pl));
-  BUILD b = {.p = p,
-             .pl = pl,
-             .err = err,
-             .errlen = errlen,
-             .prev = prev,
-             .host = host,
-             .live = live};
+  b.pl = pl;
   if (!pl) {
     if (errlen) {
       snprintf(err, errlen, "out of memory");
     }
     return NULL;
   }
-  if (check_tree(p, &b) && heard(&b) && daw_plan_sidechains(&b)) {
+  if (check_tree(p, &b) && heard(&b) && daw_plan_sidechains(&b) &&
+      b.mode == MODE_AHEAD) {
+    pl->key_root = p->key_root;
+    pl->key_scale = p->key_scale;
+    build_ahead(&b);
+  } else if (!b.failed) {
     for (int k = 0; k < b.n_ret; k++) {
       daw_plan_emit(&b, (OP){.kind = OP_CLEAR, .dst = b.ret_in[k]});
     }
@@ -927,6 +987,24 @@ static DAW_PLAN *build(const DAW_PROJECT *p, DAW_PLAN *prev,
     daw_plan_emit(
         &b, (OP){.kind = OP_METER, .src = master, .gl = 1.0f, .gr = 1.0f});
     daw_plan_compensate(&b);
+  }
+  if (b.mode == MODE_AROUND && !b.failed) {
+    /* an ahead group's tracks: their faders' inputs as late as the ahead
+     * plan found them (their lanes read that far back, as the whole
+     * plan's) -- a top one's is this plan's, its slot's latency */
+    const DAW_PLAN *from = b.from;
+    for (size_t i = 0; from->slot_of && i < p->n_tracks; i++) {
+      const int parent = p->tracks[i]->parent;
+      if (from->slot_of[i] >= 0 && parent >= 0 && from->slot_of[parent] >= 0) {
+        pl->heard[i].lat = from->heard[i].lat;
+        pl->heard[i].own = from->heard[i].own;
+      }
+    }
+    pl->n_take = from->n_slots;
+    pl->take = calloc(pl->n_take ? pl->n_take : 1, sizeof(*pl->take));
+    if (!pl->take) {
+      daw_plan_fail(&b, "out of memory");
+    }
   }
   daw_plan_automation(&b);
   if (!b.failed) {

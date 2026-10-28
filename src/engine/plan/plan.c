@@ -81,6 +81,11 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->pending);
   free(pl->meters);
   free(pl->in_meters);
+  free(pl->slot_of);
+  free(pl->slot_track);
+  free(pl->slot_buf);
+  free(pl->slot_lat);
+  free(pl->take);
   free(pl);
 }
 
@@ -414,7 +419,7 @@ const char *daw_plan_op(const DAW_PLAN *pl, size_t i, uint32_t *device_id) {
       [OP_CLEAR] = "clear", [OP_COPY] = "copy",   [OP_DEVICE] = "device",
       [OP_MIX] = "mix",     [OP_SCALE] = "scale", [OP_METER] = "meter",
       [OP_AUDIO] = "audio", [OP_STEM] = "stem",   [OP_DELAY] = "delay",
-      [OP_SPLIT] = "split"};
+      [OP_SPLIT] = "split", [OP_TAKE] = "take"};
   const OP *op = &pl->ops[i];
   *device_id = op->kind == OP_DEVICE ||
                        (op->kind == OP_SPLIT && daw_rack_banded(op->split))

@@ -52,6 +52,36 @@ DAW_PLAN *daw_plan_build_live(const DAW_PROJECT *p, DAW_PLAN *prev,
                               size_t errlen);
 void daw_plan_free(DAW_PLAN *pl);
 
+/* Playing ahead (ctui-wm's notes/daw-threads.md "a"; plan_ahead.c): the
+ * project in two plans, the tracks that can be rendered ahead of time in
+ * one, everything else in the other. Which can: ahead[i] 1 (p->n_tracks
+ * of them) for a track with no input (not armed, no audio input routed),
+ * not keep (a track's id: the MIDI keyboard's, 0 none), not a return,
+ * keying no device outside it and keyed by none, and a group only with
+ * every track inside it so. */
+void daw_plan_ahead_tracks(const DAW_PROJECT *p, uint32_t keep, uint8_t *ahead);
+/* the ahead plan: those tracks (its top ones, whose parent isn't ahead,
+ * and theirs inside), each one's chain output (before its fader) in a
+ * slot; no sends, no master (what it gives out is silence). live: as
+ * daw_plan_build_live's. NULL on failure, the reason in err */
+DAW_PLAN *daw_plan_build_ahead(const DAW_PROJECT *p, DAW_PLAN *prev,
+                               const struct DAW_HOST *host, int live,
+                               const uint8_t *ahead, char *err, size_t errlen);
+/* the live plan around ahead: everything else, each ahead track's output
+ * taken from its slot where its chain was (its sends, meter, fader here;
+ * an ahead group's tracks' sends too, in the whole plan's order: the
+ * same bits) */
+DAW_PLAN *daw_plan_build_around(const DAW_PROJECT *p, DAW_PLAN *prev,
+                                const struct DAW_HOST *host, int live,
+                                const DAW_PLAN *ahead, char *err,
+                                size_t errlen);
+/* an ahead plan's slots, and slot k's frames after its last process */
+size_t daw_plan_slots(const DAW_PLAN *pl);
+const float *daw_plan_slot(const DAW_PLAN *pl, size_t k);
+/* realtime: a live plan around one, the frames its next process takes
+ * for each of that plan's slots (slots[k] for slot k; NULL: silence) */
+void daw_plan_takes(DAW_PLAN *pl, const float *const *slots);
+
 /* realtime: the kept instances' changed parameters into their queues,
  * once, before the plan's first process */
 void daw_plan_start(DAW_PLAN *pl);

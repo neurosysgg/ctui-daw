@@ -119,6 +119,9 @@ static void uses_of(const DAW_PLAN *pl, const DEPS *d, const OP *op, USES *u) {
     writes(d, u, dst);
     writes(d, u, d->audio0 + op->inst);
     break;
+  case OP_TAKE:
+    writes(d, u, dst);
+    break;
   }
 }
 

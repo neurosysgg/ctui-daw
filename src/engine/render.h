@@ -27,6 +27,10 @@
 
 typedef struct {
   DAW_PLAN *plan;
+  /* split (daw_render_open_split): the ahead plan, run first each block,
+   * plan around it taking its slots (NULL: plan alone) */
+  DAW_PLAN *ahead;
+  const float **slots;
   DAW_SCORE *score;
   size_t next;
   uint32_t rate;
@@ -52,6 +56,13 @@ int daw_render_open(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
  * pump run before every block); host outlives the render */
 int daw_render_open_host(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
                          const struct DAW_HOST *host, char *err, size_t errlen);
+/* the same played as the engine plays ahead (ctui-wm's notes/
+ * daw-threads.md "a"): the project in two plans, the tracks that can be
+ * ahead in one, each block that one first, then the rest taking its
+ * slots -- the same bits as one plan (the suites', dawbench --split) */
+int daw_render_open_split(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
+                          const struct DAW_HOST *host, char *err,
+                          size_t errlen);
 void daw_render_close(DAW_RENDER *r);
 
 /* the next frames, up to max (any size), into out (interleaved stereo);

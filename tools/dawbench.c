@@ -42,6 +42,11 @@
  * quantum, as live); --grid puts them on the song's own grid instead
  * (DAW_MAX_BLOCK frames, as `ctui-daw render` does).
  *
+ * --split renders it as the engine plays ahead (ctui-wm's notes/
+ * daw-threads.md "a"): the plan in two, the tracks that can be ahead
+ * first each block, the rest taking their outputs -- the hash must not
+ * move.
+ *
  * The caches (ctui-wm's notes/dsp-cache.md k0): --census prints the
  * working set -- the instances' states by device type (their size()) and
  * the plan's buffers, allocated and touched a block; --evict MB walks MB
@@ -100,6 +105,7 @@ typedef struct {
   PROF_INST *inst;
   size_t n_inst;
   size_t n_bufs;               /* the plan's buffers */
+  size_t n_slots;              /* --split: the tracks ahead */
   double pool_wall, pool_work; /* --threads: daw_plan_cost's, us */
 } RUN;
 
@@ -111,6 +117,7 @@ static uint64_t g_shuffle; /* --shuffle's seed; 0 the ops in order */
 static DAW_POOL *g_pool;   /* --threads's, NULL one */
 static int g_plugins;      /* --plugins's */
 static int g_grid;         /* --grid's: blocks on the song's grid */
+static int g_split;        /* --split's: the plan in two (playing ahead) */
 
 /* thread i on CPU i: the caller and each of g_pool's workers */
 static void pin(void) {
@@ -149,7 +156,10 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
   if (g_plugins) {
     daw_plugins_bridge(&host, 1);
   }
-  if (!daw_render_open_host(&rd, p, tail_ms, &host, err, sizeof err)) {
+  const int opened =
+      g_split ? daw_render_open_split(&rd, p, tail_ms, &host, err, sizeof err)
+              : daw_render_open_host(&rd, p, tail_ms, &host, err, sizeof err);
+  if (!opened) {
     fprintf(stderr, "dawbench: %s\n", err);
     return 0;
   }
@@ -217,6 +227,7 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
   free(r->inst);
   r->n_inst = daw_plan_instances(rd.plan);
   r->n_bufs = daw_plan_buffers(rd.plan);
+  r->n_slots = rd.ahead ? daw_plan_slots(rd.ahead) : 0;
   r->inst = calloc(r->n_inst ? r->n_inst : 1, sizeof(*r->inst));
   for (size_t i = 0; r->inst && i < r->n_inst; i++) {
     const DAW_DEVICE_TYPE *type;
@@ -823,6 +834,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "dawbench: no %zu bytes to evict with\n", g_evict_n);
         return 1;
       }
+    } else if (!strcmp(argv[i], "--split")) {
+      g_split = 1;
     } else if (!strcmp(argv[i], "--grid")) {
       g_grid = 1;
     } else if (!strcmp(argv[i], "--plugins")) {
@@ -843,7 +856,7 @@ int main(int argc, char **argv) {
                     "[--tail-ms N] [--dump F] [--sleep DB] [--graph] "
                     "[--handoff NS] [--shuffle SEED] [--threads N] "
                     "[--plugins] [--grid] [--census] [--evict MB] [--pin] "
-                    "[--gap US [--spin]]\n");
+                    "[--gap US [--spin]] [--split]\n");
     return 2;
   }
   if (want_pin && g_pool) {
@@ -906,6 +919,9 @@ int main(int argc, char **argv) {
            100.0 * best.total / 1e6 / audio_s, best.block[best.n / 2],
            best.block[best.n * 99 / 100], best.block[best.n - 1],
            1e6 * block / p->rate, (unsigned long long)best.hash);
+    if (g_split) {
+      printf("  ahead: %zu of %zu tracks\n", best.n_slots, p->n_tracks);
+    }
     if (g_pool) {
       /* the threads' summed work against the same plan on one: what
        * running on several costs (caches, a task moving cores) */

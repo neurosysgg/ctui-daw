@@ -37,6 +37,8 @@ typedef enum {
   OP_DELAY,  /* dst delayed through delays[inst] (d9b) */
   OP_SPLIT,  /* dst = part `part` of src by `split` (d10d): a band (inst
               * the bands' instance, run at part 0), mid, side, left, right */
+  OP_TAKE,   /* dst = the ahead plan's slot inst (plan_ahead.c), as given
+              * by daw_plan_takes */
 } OP_KIND;
 
 /* a float as bits and back: the screen's atomics (d13) */
@@ -524,6 +526,18 @@ struct DAW_PLAN {
   const float *in[DAW_PLAN_INPUTS];
   float *in_meters;
   size_t n_in_meters;
+  /* playing ahead (plan_ahead.c; ctui-wm's notes/daw-threads.md "a"):
+   * an ahead plan's slots -- by slot, its track (index), its buffer
+   * (each one's chain output, copied where its sends would read it) and
+   * that buffer's latency; by track, its slot (-1 none) -- and a live
+   * plan's slots taken, the frames daw_plan_takes gave (n_take, by the
+   * ahead plan's slot) */
+  uint32_t *slot_track, *slot_buf;
+  int64_t *slot_lat;
+  size_t n_slots;
+  int32_t *slot_of;
+  const float **take;
+  size_t n_take;
 #ifdef DAW_PROFILE
   /* profile.h's: the steps' and ops' time; the last run()'s (a band
    * split's instance runs inside its op: not counted twice) */
@@ -553,7 +567,13 @@ typedef struct {
   size_t errlen;
   DAW_PLAN *prev;
   const struct DAW_HOST *host;
-  int live;      /* the engine's: Reduced Latency When Monitoring applies */
+  int live; /* the engine's: Reduced Latency When Monitoring applies */
+  /* playing ahead (plan_ahead.c): the whole project, the ahead plan
+   * (ahead[] by track: the tracks in it) or the live plan around one
+   * (from: its slots) */
+  enum { MODE_WHOLE, MODE_AHEAD, MODE_AROUND } mode;
+  const uint8_t *ahead;
+  const DAW_PLAN *from;
   uint32_t pads; /* chains numbered for the choke groups */
   /* sidechains, by track index: the taps devices read (1 << DAW_TAP_*),
    * the buffers holding them (BUF_NONE: none), whether the track's been
@@ -625,6 +645,15 @@ void daw_plan_track_sends(BUILD *b, int i, uint32_t tb);
 void daw_plan_emit(BUILD *b, OP op);
 int daw_plan_sidechains(BUILD *b);
 void daw_plan_compensate(BUILD *b);
+
+/* plan_ahead.c: playing ahead -- an ahead plan's slot for track's
+ * output (its buffer copied into one of its own, 0 out of memory), and
+ * in a live plan around it, track's output taken from its slot (an
+ * ahead group's children's too, for their sends), its buffer */
+int daw_plan_slot_add(BUILD *b, int track, uint32_t buf);
+uint32_t daw_plan_take_track(BUILD *b, int track);
+void daw_plan_build_track(BUILD *b, int i, uint32_t buf);
+void daw_plan_track_sends(BUILD *b, int i, uint32_t tb);
 
 /* plan_control.c: macros, learned controllers, modulators, automation:
  * compiled, and moved live */

@@ -1567,6 +1567,90 @@ static void test_shuffle(void) {
   daw_project_free(p);
 }
 
+/* playing ahead (ctui-wm's notes/daw-threads.md a1): which tracks can go
+ * ahead, and the project as two plans -- the ahead tracks first, the
+ * rest taking their outputs -- the same bits as one: an ahead group's
+ * tracks' sends taken in the whole plan's order, a late track inside it
+ * (its group's sum delayed after its send read it), a fader lane there;
+ * on one thread and on a pool */
+static void render_split(DAW_PROJECT *p, OUT *o, DAW_POOL *pool,
+                         size_t *slots) {
+  DAW_RENDER r;
+  DAW_HOST host = {.pool = pool};
+  char err[256] = "";
+  memset(o, 0, sizeof(*o));
+  if (!daw_render_open_split(&r, p, 0, &host, err, sizeof(err))) {
+    printf("  render: %s\n", err);
+    return;
+  }
+  *slots = daw_plan_slots(r.ahead);
+  for (size_t done = 0; done < FRAMES;) {
+    const size_t n = daw_render_next(&r, o->s + done * 2,
+                                     FRAMES - done < 256 ? FRAMES - done : 256);
+    if (!n) {
+      break;
+    }
+    done += n;
+  }
+  daw_render_close(&r);
+}
+
+static void test_ahead(void) {
+  DAW_PROJECT *p = busy_project();
+  uint8_t ahead[8];
+  /* g (b inside keys k), a, b, c, k, R1, R2 */
+  daw_plan_ahead_tracks(p, 0, ahead);
+  DAW_TEST_ASSERT(!ahead[0] && ahead[1] && !ahead[2] && ahead[3] && !ahead[4] &&
+                      !ahead[5] && !ahead[6],
+                  "ahead: a and c; not b and k (a sidechain), g (b inside), "
+                  "the returns");
+  daw_plan_ahead_tracks(p, p->tracks[3]->id, ahead);
+  DAW_TEST_ASSERT(!ahead[3] && ahead[1], "the MIDI keyboard's track kept live");
+  p->tracks[1]->arm = 1;
+  daw_plan_ahead_tracks(p, 0, ahead);
+  DAW_TEST_ASSERT(!ahead[1], "an armed track live");
+  p->tracks[1]->arm = 0;
+  render_shuffled(p, &want, 0);
+  size_t slots = 0;
+  render_split(p, &got, NULL, &slots);
+  DAW_TEST_ASSERT(slots == 2 && same(&got, &want),
+                  "two tracks ahead: the same bits (%zu slots)", slots);
+  daw_project_free(p);
+
+  p = project();
+  DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *x = midi(p, "x", 0, 60, 1.0f);
+  DAW_TRACK *y = midi(p, "y", 0, 64, 0.8f);
+  midi(p, "z", -1, 67, 0.6f);
+  daw_track_add(p, "R1", DAW_TRACK_RETURN, -1);
+  DAW_TRACK *r1 = p->tracks[daw_project_first_return(p)];
+  daw_chain_add(&x->chain, "daw.delay");
+  late(&y->chain);
+  daw_chain_add(&g->chain, "daw.saturator");
+  daw_chain_add(&r1->chain, "daw.delay");
+  daw_chain_add(&p->master, "daw.saturator");
+  x->chain.mixer.send[0] = 0.5f;
+  y->chain.mixer.send[0] = 0.25f;
+  g->chain.mixer.send[0] = 0.125f;
+  DAW_ENVELOPE *vol = daw_env_get(x, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME);
+  daw_env_insert(vol, 0, 0.8f);
+  daw_env_insert(vol, BEAT / 16, 0.3f);
+  daw_plan_ahead_tracks(p, 0, ahead);
+  DAW_TEST_ASSERT(ahead[0] && ahead[1] && ahead[2] && ahead[3] && !ahead[4],
+                  "a group ahead with its tracks");
+  render_shuffled(p, &want, 0);
+  render_split(p, &got, NULL, &slots);
+  DAW_TEST_ASSERT(!silent(&want) && slots == 4 && same(&got, &want),
+                  "a group ahead, its tracks' sends taken, one late inside: "
+                  "the same bits (%zu slots)",
+                  slots);
+  DAW_POOL *pool = daw_pool_new(4);
+  render_split(p, &other, pool, &slots);
+  DAW_TEST_ASSERT(pool && same(&other, &want), "on 4 threads too");
+  daw_pool_free(pool);
+  daw_project_free(p);
+}
+
 /* p2: the ops on a pool's threads, the same bits as on one -- the
  * blocks as they come, a silent send's wait freed, then a send turned
  * up, a track muted and soloed while it renders; nothing allocated on any
@@ -1823,6 +1907,7 @@ int main(void) {
   test_deps();
   test_shuffle();
   test_threads();
+  test_ahead();
   test_grid();
   test_automation_late();
   return daw_test_summary();

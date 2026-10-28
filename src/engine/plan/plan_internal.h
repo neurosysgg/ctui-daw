@@ -580,27 +580,11 @@ typedef struct {
 
 /* the functions shared between the plan's files */
 
-/* plan_build.c: building the ops: the tree walked, gains, what's heard */
+/* plan_build.c: building the ops: the tree walked */
 int daw_plan_grow(void *arr, size_t *cap, size_t n, size_t elem);
 void daw_plan_fail(BUILD *b, const char *why);
 void daw_plan_emit(BUILD *b, OP op);
-void daw_plan_gain_set(GAIN *g, int jump);
-GAIN *daw_plan_gain_find(const DAW_PLAN *pl, uint32_t track_id, uint32_t rack,
-                         uint32_t chain, uint32_t which);
-int daw_plan_track_by_id(
-    const DAW_PROJECT *p,
-    uint32_t
-        id); /* track_id's live gains (0: the master's) -- its fader's (which 0,
-                from * m's volume and pan), or its send k's (which 1 + k; pre:
-                taken before * the fader, so heard or not on its own) */
-uint32_t daw_plan_gain_of(BUILD *b, uint32_t track_id, uint32_t which,
-                          const DAW_MIXER *m, int pre);
-uint32_t daw_plan_gain_of(BUILD *b, uint32_t track_id, uint32_t which,
-                          const DAW_MIXER *m, int pre);
-CHAIN_HEARD *daw_plan_chain_find(const DAW_PLAN *pl, uint32_t rack,
-                                 uint32_t index);
-void daw_plan_tracks_heard(DAW_PLAN *pl);
-void daw_plan_chains_heard(DAW_PLAN *pl, uint32_t rack, float sel);
+int daw_plan_track_by_id(const DAW_PROJECT *p, uint32_t id);
 INST *daw_plan_find(const DAW_PLAN *pl, uint32_t id);
 void daw_plan_build_track(BUILD *b, int i, uint32_t buf);
 void daw_plan_track_sends(BUILD *b, int i, uint32_t tb);
@@ -608,6 +592,29 @@ int daw_plan_queues(DAW_PLAN *pl);
 void daw_plan_prebuild(BUILD *b, int s);
 void daw_plan_compensate(BUILD *b);
 void daw_plan_automation(BUILD *b);
+uint32_t daw_plan_chain_gain(BUILD *b, const DAW_DEVICE *rack, size_t k,
+                             uint32_t which, int pre, int heard);
+void daw_plan_heard_work(DAW_PLAN *pl);
+void daw_plan_chains_work(DAW_PLAN *pl, uint32_t rack, float sel);
+
+/* plan_gains.c: the live gains (faders, sends, a rack's chains') and
+ * what's heard */
+int daw_plan_grow(void *arr, size_t *cap, size_t n, size_t elem);
+void daw_plan_fail(BUILD *b, const char *why);
+int daw_plan_track_by_id(const DAW_PROJECT *p, uint32_t id);
+void daw_plan_gain_set(GAIN *g, int jump);
+GAIN *daw_plan_gain_find(const DAW_PLAN *pl, uint32_t track_id, uint32_t rack,
+                         uint32_t chain, uint32_t which);
+uint32_t daw_plan_gain_of(BUILD *b, uint32_t track_id, uint32_t which,
+                          const DAW_MIXER *m, int pre);
+uint32_t daw_plan_chain_gain(BUILD *b, const DAW_DEVICE *rack, size_t k,
+                             uint32_t which, int pre, int heard);
+void daw_plan_heard_work(DAW_PLAN *pl);
+void daw_plan_chains_work(DAW_PLAN *pl, uint32_t rack, float sel);
+CHAIN_HEARD *daw_plan_chain_find(const DAW_PLAN *pl, uint32_t rack,
+                                 uint32_t index);
+void daw_plan_tracks_heard(DAW_PLAN *pl);
+void daw_plan_chains_heard(DAW_PLAN *pl, uint32_t rack, float sel);
 
 /* plan_latency.c: sidechains and delay compensation */
 void daw_plan_fail(BUILD *b, const char *why);

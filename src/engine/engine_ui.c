@@ -1,0 +1,277 @@
+#include "engine_internal.h"
+
+static void preview_free(DAW_PREVIEW *p) {
+  if (p) {
+    free(p->frames);
+    free(p);
+  }
+}
+
+static void song_free(SONG *s) {
+  if (s) {
+    daw_plan_free(s->plan);
+    daw_score_free(s->score);
+    free(s->held);
+    free(s);
+  }
+}
+
+DAW_ENGINE *daw_engine_new(uint32_t rate) {
+  DAW_ENGINE *e = calloc(1, sizeof(*e));
+  if (!e) {
+    return NULL;
+  }
+  e->rate = rate;
+  if (!daw_ring_init(&e->cmds, sizeof(CMD), CMD_RING) ||
+      !daw_ring_init(&e->garbage, sizeof(SONG *), GARBAGE_RING) ||
+      !daw_ring_init(&e->seen, sizeof(DAW_MIDI_EVENT), SEEN_RING) ||
+      !daw_ring_init(&e->played, sizeof(DAW_PREVIEW *), PREVIEW_RING)) {
+    daw_ring_fini(&e->cmds);
+    daw_ring_fini(&e->garbage);
+    daw_ring_fini(&e->seen);
+    free(e);
+    return NULL;
+  }
+  daw_seqlock_init(&e->state, &e->state_words, sizeof(e->state_words));
+  udsp_osc_init(&e->click, UDSP_OSC_SINE, 1);
+  udsp_ramp_init(&e->click_env, rate * CLICK_MS / 1000);
+  return e;
+}
+
+DAW_PLAN *daw_engine_plan(DAW_ENGINE *e) {
+  return e->latest ? e->latest->plan : NULL;
+}
+
+void daw_engine_set_host(DAW_ENGINE *e, const struct DAW_HOST *host) {
+  e->host = host;
+}
+
+void daw_engine_set_pool(DAW_ENGINE *e, struct DAW_POOL *pool) {
+  e->pool = pool;
+}
+
+void daw_engine_free(DAW_ENGINE *e) {
+  if (!e) {
+    return;
+  }
+  daw_engine_collect(e);
+  const CMD *c;
+  while ((c = daw_ring_peek(&e->cmds))) {
+    if (c->kind == CMD_SONG) {
+      song_free(c->song);
+    } else if (c->kind == CMD_PREVIEW) {
+      preview_free(c->preview);
+    }
+    daw_ring_pop(&e->cmds);
+  }
+  song_free(e->song);
+  preview_free(e->preview);
+  daw_ring_fini(&e->cmds);
+  daw_ring_fini(&e->garbage);
+  daw_ring_fini(&e->seen);
+  daw_ring_fini(&e->played);
+  free(e);
+}
+
+void daw_engine_collect(DAW_ENGINE *e) {
+  SONG *const *s;
+  while ((s = daw_ring_peek(&e->garbage))) {
+    song_free(*s);
+    daw_ring_pop(&e->garbage);
+  }
+  DAW_PREVIEW *const *p;
+  while ((p = daw_ring_peek(&e->played))) {
+    preview_free(*p);
+    daw_ring_pop(&e->played);
+  }
+}
+
+static int send(DAW_ENGINE *e, CMD c) { return daw_ring_push(&e->cmds, &c); }
+
+int daw_engine_preview(DAW_ENGINE *e, DAW_PREVIEW *p) {
+  daw_engine_collect(e);
+  if (!send(e, (CMD){.kind = CMD_PREVIEW, .preview = p})) {
+    preview_free(p);
+    return 0;
+  }
+  return 1;
+}
+
+int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
+                       size_t errlen) {
+  daw_engine_collect(e);
+  if (p->rate != e->rate) {
+    snprintf(err, errlen, "the project is at %u Hz, the engine at %u Hz",
+             p->rate, e->rate);
+    return 0;
+  }
+  /* the push below can't fail once there's room: one producer */
+  if (daw_ring_space(&e->cmds) == 0) {
+    snprintf(err, errlen, "the engine is busy");
+    return 0;
+  }
+  SONG *s = calloc(1, sizeof(*s));
+  if (!s) {
+    snprintf(err, errlen, "out of memory");
+    return 0;
+  }
+  s->score = daw_score_build(p, err, errlen);
+  if (s->score) {
+    s->plan = daw_plan_build_live(p, e->latest ? e->latest->plan : NULL,
+                                  e->host, err, errlen);
+    if (s->plan) {
+      daw_plan_sleep(s->plan, DAW_PLAN_SLEEP_DB);
+      /* out of memory for the pool's state: on the one thread */
+      (void)daw_plan_pool(s->plan, e->pool);
+    }
+  }
+  s->held = calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->held));
+  if (!s->score || !s->plan || !s->held) {
+    if (s->score && s->plan) {
+      snprintf(err, errlen, "out of memory");
+    }
+    song_free(s);
+    return 0;
+  }
+  s->generation = ++e->generation;
+  send(e, (CMD){.kind = CMD_SONG, .song = s});
+  e->latest = s;
+  return 1;
+}
+
+int daw_engine_play(DAW_ENGINE *e) { return daw_engine_play_count(e, 0); }
+
+int daw_engine_play_count(DAW_ENGINE *e, uint32_t bars) {
+  return send(e, (CMD){.kind = CMD_PLAY, .a = bars});
+}
+
+int daw_engine_record(DAW_ENGINE *e, DAW_CAPTURE *c) {
+  return send(e, (CMD){.kind = CMD_RECORD, .capture = c});
+}
+
+int daw_engine_stop(DAW_ENGINE *e) { return send(e, (CMD){.kind = CMD_STOP}); }
+
+int daw_engine_locate(DAW_ENGINE *e, int64_t tick) {
+  return send(e, (CMD){.kind = CMD_LOCATE, .a = tick});
+}
+
+int daw_engine_loop(DAW_ENGINE *e, int on, int64_t start, int64_t end) {
+  return send(
+      e,
+      (CMD){.kind = CMD_LOOP, .on = on && end > start, .a = start, .b = end});
+}
+
+int daw_engine_threads(DAW_ENGINE *e, unsigned threads, int adapt) {
+  return send(e, (CMD){.kind = CMD_THREADS,
+                       .index = threads,
+                       .on = adapt,
+                       .pool = e->pool});
+}
+
+int daw_engine_metronome(DAW_ENGINE *e, int on) {
+  return send(e, (CMD){.kind = CMD_METRONOME, .on = on});
+}
+
+int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev) {
+  return send(e, (CMD){.kind = CMD_NOTE, .track_id = track_id, .ev = ev});
+}
+
+int daw_engine_midi_track(DAW_ENGINE *e, uint32_t track_id) {
+  return send(e, (CMD){.kind = CMD_MIDI_TRACK, .track_id = track_id});
+}
+
+size_t daw_engine_midi_seen(DAW_ENGINE *e, DAW_MIDI_EVENT *out, size_t max) {
+  size_t n = 0;
+  const DAW_MIDI_EVENT *ev;
+  while (n < max && (ev = daw_ring_peek(&e->seen))) {
+    out[n++] = *ev;
+    daw_ring_pop(&e->seen);
+  }
+  return n;
+}
+
+int daw_engine_param(DAW_ENGINE *e, uint32_t device_id, uint32_t index,
+                     float value) {
+  if (!send(e, (CMD){.kind = CMD_PARAM,
+                     .track_id = device_id,
+                     .index = index,
+                     .value = value})) {
+    return 0;
+  }
+  /* the song after this one knows the instance has it */
+  if (e->latest) {
+    daw_plan_shadow(e->latest->plan, device_id, index, value);
+  }
+  return 1;
+}
+
+int daw_engine_mixer(DAW_ENGINE *e, uint32_t track_id, float volume,
+                     float pan) {
+  return send(e, (CMD){.kind = CMD_MIXER,
+                       .track_id = track_id,
+                       .value = volume,
+                       .pan = pan});
+}
+
+int daw_engine_send(DAW_ENGINE *e, uint32_t track_id, uint32_t k, float gain) {
+  return send(
+      e,
+      (CMD){.kind = CMD_SEND, .track_id = track_id, .index = k, .value = gain});
+}
+
+int daw_engine_track(DAW_ENGINE *e, uint32_t track_id, int mute, int solo) {
+  return send(
+      e,
+      (CMD){.kind = CMD_TRACK, .track_id = track_id, .on = mute, .solo = solo});
+}
+
+int daw_engine_chain(DAW_ENGINE *e, uint32_t rack_id, uint32_t index,
+                     const DAW_MIXER *m) {
+  return send(e, (CMD){.kind = CMD_CHAIN,
+                       .track_id = rack_id,
+                       .index = index,
+                       .value = m->volume,
+                       .pan = m->pan,
+                       .on = m->mute,
+                       .solo = m->solo});
+}
+
+int daw_engine_chain_send(DAW_ENGINE *e, uint32_t rack_id, uint32_t index,
+                          uint32_t k, float gain) {
+  return send(e, (CMD){.kind = CMD_CHAIN_SEND,
+                       .track_id = rack_id,
+                       .index = index,
+                       .k = k,
+                       .value = gain});
+}
+
+int daw_engine_state(DAW_ENGINE *e, DAW_ENGINE_STATE *st) {
+  return daw_seqlock_read(&e->state, st);
+}
+
+static float load_f(_Atomic uint32_t *w) {
+  uint32_t u = atomic_load_explicit(w, memory_order_relaxed);
+  float f;
+  memcpy(&f, &u, sizeof(f));
+  return f;
+}
+
+DAW_METER daw_engine_input_meter(DAW_ENGINE *e, size_t track) {
+  DAW_METER m = {{0, 0}, {0, 0}};
+  if (track < DAW_ENGINE_METERS - 1) {
+    m.peak[0] = load_f(&e->in_meters[track][0]);
+    m.peak[1] = load_f(&e->in_meters[track][1]);
+  }
+  return m;
+}
+
+DAW_METER daw_engine_meter(DAW_ENGINE *e, size_t i) {
+  DAW_METER m = {{0, 0}, {0, 0}};
+  if (i < DAW_ENGINE_METERS) {
+    m.peak[0] = load_f(&e->meters[i][0]);
+    m.peak[1] = load_f(&e->meters[i][1]);
+    m.rms[0] = load_f(&e->meters[i][2]);
+    m.rms[1] = load_f(&e->meters[i][3]);
+  }
+  return m;
+}

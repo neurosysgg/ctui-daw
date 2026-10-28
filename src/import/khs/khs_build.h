@@ -83,7 +83,7 @@ typedef struct {
   /* a container's: its snap-ins made ours and left placeholders (nested
    * ones' counted), how deep it is, and what made says of it; the proxy
    * a nested one is built inside (taken by it), the snap-ins made so far
-   * (its modulations' targets: khs_build.c's) */
+   * (its modulations' targets: khs_racks.c's) */
   int ours, placeholders, depth;
   /* the song's starting tempo, BPM: a synced time none of our divisions
    * hold as ms at it (0: the state's ms time) */

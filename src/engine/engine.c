@@ -226,10 +226,18 @@ static int forward(DAW_ENGINE *e, const CMD *c) {
   return daw_ring_push(&e->a.in, c);
 }
 
+/* the transport's alone: the ahead side's, nothing of it here */
+static int transport_only(const CMD *c) {
+  return c->kind == CMD_PLAY || c->kind == CMD_STOP || c->kind == CMD_LOCATE ||
+         c->kind == CMD_LOOP || c->kind == CMD_METRONOME;
+}
+
 static void commands(DAW_ENGINE *e) {
   const CMD *c;
-  /* what follows a song is for it: taken once it's switched to */
-  while (!e->awaited && (c = daw_ring_peek(&e->cmds))) {
+  /* what follows a song is for it: taken once it's switched to -- but
+   * the transport's go on to the ahead side meanwhile (it has the song
+   * already; their records come after the song's either way) */
+  while ((c = daw_ring_peek(&e->cmds)) && (!e->awaited || transport_only(c))) {
     switch (c->kind) {
     case CMD_SONG:
       /* the song it replaces goes back to be freed once the live side
@@ -425,6 +433,8 @@ static void publish(DAW_ENGINE *e) {
       .xruns = e->xruns,
       .load = e->load,
       .threads = daw_pool_using(e->rt_pool),
+      .ahead = e->window,
+      .ahead_late = e->ahead_xruns,
   };
   daw_seqlock_write(&e->state, &st);
 }
@@ -640,7 +650,7 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
   uint32_t done = 0;
   while (done < frames) {
     const REC *r = daw_ring_peek(&e->recs);
-    if (!r) {
+    if (!r && !e->threaded) {
       /* the ahead side on this thread (W = 0): the next frames' records,
        * cut where the cycle's frames end as ever */
       uint32_t left = frames - done;
@@ -652,11 +662,14 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       }
       daw_engine_ahead_run(e, e->taken + left);
       r = daw_ring_peek(&e->recs);
-      if (!r) {
-        memset(out + (size_t)done * 2, 0,
-               (size_t)(frames - done) * 2 * sizeof(float));
-        break; /* nothing to replay: the rings full (not at W = 0) */
-      }
+    }
+    if (!r) {
+      /* the ahead side late (its thread), or its rings full: silence,
+       * the song carrying on where it was once it's there */
+      memset(out + (size_t)done * 2, 0,
+             (size_t)(frames - done) * 2 * sizeof(float));
+      e->ahead_xruns += e->song != NULL;
+      break;
     }
     if (e->rec_off == 0) {
       changes(e, r);
@@ -759,7 +772,7 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
      * the ahead side's too while it runs here (W = 0) */
     uint64_t wall, work;
     daw_plan_cost(e->song->plan, &wall, &work);
-    if (e->a.song && e->a.song->ahead) {
+    if (!e->threaded && e->a.song && e->a.song->ahead) {
       uint64_t wa, wo;
       daw_plan_cost(e->a.song->ahead, &wa, &wo);
       wall += wa;
@@ -774,6 +787,15 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
     if (next != using) {
       daw_pool_use(e->rt_pool, next);
     }
+  }
+  if (e->threaded) {
+    /* the ahead side a window past what's been replayed, its blocks on
+     * this cycle's grid */
+    atomic_store_explicit(&e->quantum, frames, memory_order_relaxed);
+    atomic_store_explicit(&e->want, e->taken + e->window, memory_order_release);
+    atomic_fetch_add(&e->bell,
+                     1); /* the word moved: a sleep after it returns */
+    daw_pool_ring(&e->bell);
   }
   e->n_live = e->next_live = 0;
   daw_engine_input(e, NULL, 0); /* the driver's buffers: this cycle's only */

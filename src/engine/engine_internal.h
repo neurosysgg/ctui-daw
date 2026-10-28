@@ -8,6 +8,7 @@
 #include "engine.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -185,6 +186,17 @@ struct DAW_ENGINE {
   } a;
   float a_out[DAW_MAX_BLOCK * 2]; /* the ahead plan's master: silence */
   DAW_RING recs;                  /* REC: ahead -> live */
+  /* The ahead side's thread (a3; 0 window: none, the ahead side run on
+   * the realtime thread when the live side runs out): it makes records
+   * up to want (what the live side has replayed and the window), cut on
+   * the live side's cycles (quantum), and sleeps on bell when it's
+   * there -- rung by the live side each cycle and after a command */
+  uint32_t window; /* frames */
+  int threaded;
+  pthread_t thread;
+  _Atomic uint64_t want;
+  _Atomic uint64_t made; /* a.made, for the live side and the UI */
+  _Atomic uint32_t bell, quantum, quit;
 
   /* the live side's (engine.c): the records replayed */
   SONG *song;
@@ -202,7 +214,8 @@ struct DAW_ENGINE {
    * and the count-in's beats left; frames of it taken so far */
   uint32_t flags, counting;
   uint32_t rec_off;
-  uint64_t taken; /* frames of records replayed */
+  uint64_t taken;       /* frames of records replayed */
+  uint32_t ahead_xruns; /* cycles the ahead side was late for */
   /* songs forwarded to the ahead side and not yet switched to here:
    * room kept in garbage for the ones they replace */
   uint32_t songs_flying;

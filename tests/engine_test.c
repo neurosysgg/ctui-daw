@@ -21,7 +21,7 @@ static int live_ahead;
 static DAW_ENGINE *new_engine(uint32_t rate) {
   DAW_ENGINE *e = daw_engine_new(rate);
   if (e) {
-    daw_engine_set_ahead(e, live_ahead);
+    daw_engine_set_ahead(e, live_ahead, 0);
   }
   return e;
 }
@@ -148,7 +148,7 @@ static int16_t *play_song(DAW_PROJECT *p, size_t total, uint32_t block,
   char err[128];
   DAW_ENGINE *e = daw_engine_new(RATE);
   daw_engine_set_pool(e, live_pool);
-  daw_engine_set_ahead(e, live_ahead);
+  daw_engine_set_ahead(e, live_ahead, 0);
   if (!daw_engine_install(e, p, err, sizeof(err))) {
     printf("  install: %s\n", err);
     daw_engine_free(e);
@@ -173,6 +173,42 @@ static int16_t *play_song(DAW_PROJECT *p, size_t total, uint32_t block,
   }
   const DAW_PLAN *with = daw_plan_with(daw_engine_plan(e));
   ahead_slots = with ? daw_plan_slots(with) : 0;
+  free(buf);
+  daw_engine_free(e);
+  return pcm;
+}
+
+static void sleep_ms(int ms);
+
+/* a3: the ahead side on a thread of its own, ms ahead: the song played
+ * in cycles of block (each when it's caught up, so none finds a record
+ * missing) into total frames and the window more -- what came before the
+ * song's record is the window's silence; NULL on failure */
+static int16_t *play_ahead(DAW_PROJECT *p, size_t total, uint32_t block,
+                           uint32_t ms, uint32_t *window, int *late) {
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  if (!daw_engine_set_ahead(e, 1, ms)) {
+    daw_engine_free(e);
+    return NULL;
+  }
+  *window = daw_engine_window(e);
+  daw_engine_install(e, p, err, sizeof(err));
+  daw_engine_play(e);
+  const size_t all = total + *window;
+  float *buf = malloc((size_t)block * 2 * sizeof(float));
+  int16_t *pcm = malloc(all * 2 * sizeof(int16_t));
+  *late = 0;
+  for (size_t done = 0; done < all;) {
+    const uint32_t k = all - done < block ? (uint32_t)(all - done) : block;
+    for (int spin = 0; !daw_engine_ahead_ready(e) && spin < 100000; spin++) {
+      sleep_ms(0);
+    }
+    *late |= !daw_engine_ahead_ready(e);
+    process(e, buf, k);
+    daw_pcm16(buf, pcm + done * 2, (size_t)k * 2);
+    done += k;
+  }
   free(buf);
   daw_engine_free(e);
   return pcm;
@@ -249,6 +285,23 @@ static void test_golden(const char *name) {
   live_ahead = 0;
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "%s: split, nothing allocated or locked", name);
+  /* the ahead side on its thread, 50 ms ahead */
+  uint32_t w = 0;
+  int late = 1;
+  for (int k = 0; k < 2; k++) {
+    const uint32_t block = k ? 64 : 256;
+    got = play_ahead(p, total, block, DAW_ENGINE_AHEAD_MS, &w, &late);
+    int quiet = got != NULL;
+    for (size_t i = 0; got && i < (size_t)w * 2; i++) {
+      quiet &= got[i] == 0;
+    }
+    DAW_TEST_ASSERT(got && w == RATE * DAW_ENGINE_AHEAD_MS / 1000 && !late &&
+                        quiet && memcmp(got + (size_t)w * 2, want, nw * 2) == 0,
+                    "%s: ahead on its thread, %u frames a cycle: %u frames "
+                    "late (the window), then every sample the reference's",
+                    name, block, w);
+    free(got);
+  }
   free(want);
   daw_project_free(p);
 }
@@ -463,7 +516,7 @@ static void test_live_mute(int ahead) {
   char err[128];
   DAW_ENGINE *e = daw_engine_new(RATE);
   static float buf[BEAT * 2];
-  daw_engine_set_ahead(e, ahead);
+  daw_engine_set_ahead(e, ahead, 0);
   daw_engine_install(e, p, err, sizeof(err));
   const DAW_PLAN *with = daw_plan_with(daw_engine_plan(e));
   DAW_TEST_ASSERT(!ahead || (with && daw_plan_slots(with) == 2),

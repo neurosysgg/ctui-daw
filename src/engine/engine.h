@@ -52,6 +52,9 @@ typedef struct {
   uint32_t xruns;   /* the driver's count */
   float load;       /* the last cycle's processing time over its length */
   uint32_t threads; /* the songs' ops run on (the pool's in use; p3) */
+  /* playing ahead (daw_engine_set_ahead): how far (frames; 0 on the
+   * realtime thread or off), and the cycles its thread was late for */
+  uint32_t ahead, ahead_late;
 } DAW_ENGINE_STATE;
 
 typedef struct {
@@ -85,8 +88,20 @@ int daw_engine_threads(DAW_ENGINE *e, unsigned threads, int adapt);
 /* playing ahead (ctui-wm's notes/daw-threads.md "a") for the next songs
  * installed: the tracks that can (plan.h's daw_plan_ahead_tracks, the
  * MIDI keyboard's kept live) in a plan of their own, the rest around
- * it; off, one plan as before (also for profiling) */
-void daw_engine_set_ahead(DAW_ENGINE *e, int on);
+ * it; off, one plan as before (also for profiling). ms: how far ahead
+ * (DAW_ENGINE_AHEAD_MS by default, at most 200), on a thread of its own
+ * -- the transport's changes heard that much late, the ahead tracks'
+ * knobs too; 0: on the realtime thread, the cycle's frames at a time
+ * (the suites: the same bits as off). Before the driver starts, as
+ * daw_engine_set_pool; 0 if the thread wouldn't start. */
+#define DAW_ENGINE_AHEAD_MS 50
+int daw_engine_set_ahead(DAW_ENGINE *e, int on, uint32_t ms);
+/* the ahead side's thread caught up: what the live side wants made
+ * (the window past what it's replayed) is (the suites: before a cycle,
+ * so it finds every frame there) */
+int daw_engine_ahead_ready(DAW_ENGINE *e);
+/* how far ahead it plays (frames; 0 on the realtime thread) */
+uint32_t daw_engine_window(const DAW_ENGINE *e);
 /* the plan of the last song installed (the UI side's: its instances'
  * states, daw_plan_state; its shadow values), NULL before the first */
 struct DAW_PLAN *daw_engine_plan(DAW_ENGINE *e);

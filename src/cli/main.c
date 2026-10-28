@@ -44,7 +44,7 @@ void daw_cli_usage(void) {
         "                       or a test signal, its times and levels)\n"
         "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
         "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
-        "                     [--threads N] [--stats]\n"
+        "                     [--threads N] [--ahead MS] [--stats]\n"
         "       ctui-daw impulses  (the factory impulse responses, where\n"
         "                        missing: ~/Documents/ctui-daw/Impulses)\n"
         "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"

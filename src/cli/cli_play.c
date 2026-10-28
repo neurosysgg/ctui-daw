@@ -135,6 +135,16 @@ int64_t daw_cli_bar_tick(const DAW_PROJECT *p, int64_t bar) {
 static float db(float a) { return udsp_analyze_dbfs(a); }
 
 /* a line rewritten in place on a terminal, else a line a second */
+/* the ahead side's late cycles, when it plays ahead (a3) */
+static const char *late_text(const DAW_ENGINE_STATE *st) {
+  static char buf[32];
+  buf[0] = 0;
+  if (st->ahead) {
+    snprintf(buf, sizeof buf, " (ahead late %u)", st->ahead_late);
+  }
+  return buf;
+}
+
 static void status(const DAW_PROJECT *p, const DAW_ENGINE_STATE *st,
                    const DAW_DRIVER_INFO *di, DAW_METER m, int tty) {
   int64_t tick = daw_tempo_map_tick(&p->tempo, st->frame);
@@ -143,22 +153,26 @@ static void status(const DAW_PROJECT *p, const DAW_ENGINE_STATE *st,
   double s = (double)st->frame / p->rate;
   fprintf(stderr,
           "%s%s %3lld.%lld.%03lld  %2d:%06.3f  %s%s q %u x%u  load %3.0f%%  "
-          "xruns %u  L %5.1f R %5.1f dB%s",
+          "xruns %u%s  L %5.1f R %5.1f dB%s",
           tty ? "\r" : "", st->playing ? ">" : "#", (long long)bar,
           (long long)beat, (long long)rest, (int)(s / 60), fmod(s, 60.0),
           st->looping ? "loop " : "", st->metronome ? "click " : "",
           di->quantum, st->threads, (double)st->load * 100.0, st->xruns,
-          (double)db(m.peak[0]), (double)db(m.peak[1]), tty ? " \x1b[K" : "\n");
+          late_text(st), (double)db(m.peak[0]), (double)db(m.peak[1]),
+          tty ? " \x1b[K" : "\n");
 }
 
 int daw_cli_cmd_play(int argc, char **argv) {
   const char *driver = "pipewire";
   uint32_t quantum = 256;
   int loop_from = 0, loop_to = 0, metronome = 0, threads = -1, want_stats = 0;
+  int ahead_ms = -1;
   double seconds = 0;
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
       threads = atoi(argv[++i]);
+    } else if (strcmp(argv[i], "--ahead") == 0 && i + 1 < argc) {
+      ahead_ms = atoi(argv[++i]);
     } else if (strcmp(argv[i], "--stats") == 0) {
       want_stats = 1;
     } else if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
@@ -191,6 +205,13 @@ int daw_cli_cmd_play(int argc, char **argv) {
   daw_plugins_bridge(&host, 0);
   if (e) {
     daw_engine_set_host(e, &host);
+    /* playing ahead (ctui-wm's notes/daw-threads.md "a"): --ahead MS,
+     * else config.json's "ahead" (ms; 0 or missing: off for now) */
+    const int ms =
+        ahead_ms >= 0 ? ahead_ms : (int)daw_screen_config_number("ahead", 0.0);
+    if (ms > 0 && !daw_engine_set_ahead(e, 1, (uint32_t)ms)) {
+      fprintf(stderr, "ctui-daw: no thread to play ahead on\n");
+    }
   }
   if (!e || !daw_engine_install(e, p, err, sizeof(err))) {
     fprintf(stderr, "ctui-daw: %s\n", e ? err : "out of memory");
@@ -347,6 +368,10 @@ int daw_cli_cmd_play(int argc, char **argv) {
             (unsigned long long)stats.cycles, stats.quantum,
             1e6 * stats.quantum / p->rate, di.xruns, 100.0 * cpu / wall,
             stats_at(0.5), stats_at(0.99), stats_at(0.999), stats_at(1.0));
+    if (daw_engine_state(e, &st) && st.ahead) {
+      fprintf(stderr, "ahead %.0f ms, late for %u cycles\n",
+              1e3 * st.ahead / p->rate, st.ahead_late);
+    }
   }
   daw_engine_free(e);
   daw_pool_free(pool);

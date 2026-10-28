@@ -269,7 +269,14 @@ void daw_engine_ahead_run(DAW_ENGINE *e, uint64_t until) {
       e->a.next_click =
           daw_tempo_map_frame(m, daw_tempo_map_beat(m, after, &bar));
     }
-    int64_t span = segment(e, (int64_t)(until - e->a.made));
+    int64_t left = (int64_t)(until - e->a.made);
+    const uint32_t q =
+        e->threaded ? atomic_load_explicit(&e->quantum, memory_order_relaxed)
+                    : 0;
+    if (q && (int64_t)(q - e->a.made % q) < left) {
+      left = (int64_t)(q - e->a.made % q); /* on the live side's cycles */
+    }
+    int64_t span = segment(e, left);
     if (rolling && s) {
       /* the notes inside it at their frames (p5): the score's capacity
        * cuts it, for the live side's tracks too */

@@ -60,7 +60,59 @@ void daw_engine_set_pool(DAW_ENGINE *e, struct DAW_POOL *pool) {
   e->pool = pool;
 }
 
-void daw_engine_set_ahead(DAW_ENGINE *e, int on) { e->ahead_on = on; }
+/* the ahead side's thread: records made up to what the live side
+ * wants, asleep in between */
+static void *ahead_main(void *arg) {
+  DAW_ENGINE *e = arg;
+  while (!atomic_load(&e->quit)) {
+    const uint32_t bell = atomic_load(&e->bell);
+    const uint64_t want = atomic_load_explicit(&e->want, memory_order_acquire);
+    const uint64_t before = e->a.made, seq = e->a.seq;
+    daw_engine_ahead_run(e, want);
+    atomic_store_explicit(&e->made, e->a.made, memory_order_release);
+    /* nothing to do, or nothing could be done (the rings full): until
+     * the live side's next ring */
+    if (e->a.made == before && e->a.seq == seq && !atomic_load(&e->quit)) {
+      daw_pool_sleep(&e->bell, bell);
+    }
+  }
+  return NULL;
+}
+
+static void ahead_stop(DAW_ENGINE *e) {
+  if (e->threaded) {
+    atomic_store(&e->quit, 1);
+    atomic_fetch_add(&e->bell, 1);
+    daw_pool_ring(&e->bell);
+    pthread_join(e->thread, NULL);
+    e->threaded = 0;
+  }
+}
+
+int daw_engine_set_ahead(DAW_ENGINE *e, int on, uint32_t ms) {
+  ahead_stop(e);
+  e->ahead_on = on;
+  ms = ms < AHEAD_MAX_MS ? ms : AHEAD_MAX_MS;
+  e->window = on ? (uint32_t)((uint64_t)e->rate * ms / 1000) : 0;
+  if (!e->window) {
+    return 1;
+  }
+  atomic_store(&e->quit, 0);
+  atomic_store(&e->want, e->taken + e->window);
+  e->threaded = 1; /* before it starts: it reads it */
+  if (pthread_create(&e->thread, NULL, ahead_main, e) != 0) {
+    e->threaded = 0;
+    e->window = 0;
+  }
+  return e->threaded;
+}
+
+int daw_engine_ahead_ready(DAW_ENGINE *e) {
+  return atomic_load_explicit(&e->made, memory_order_acquire) >=
+         atomic_load_explicit(&e->want, memory_order_relaxed);
+}
+
+uint32_t daw_engine_window(const DAW_ENGINE *e) { return e->window; }
 
 /* the song's plans: one, or split (the tracks that can, ahead -- none:
  * one); 0 with the reason in err */
@@ -122,8 +174,10 @@ static int song_plans(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
   DAW_PLAN *const both[2] = {s->plan, s->ahead};
   for (int k = 0; k < 2 && both[k]; k++) {
     daw_plan_sleep(both[k], DAW_PLAN_SLEEP_DB);
-    /* out of memory for the pool's state: on the one thread */
-    (void)daw_plan_pool(both[k], e->pool);
+    /* out of memory for the pool's state: on the one thread; the ahead
+     * plan on its own thread none (the realtime workers are the live
+     * side's) */
+    (void)daw_plan_pool(both[k], k == 1 && e->window ? NULL : e->pool);
   }
   return 1;
 }
@@ -132,6 +186,7 @@ void daw_engine_free(DAW_ENGINE *e) {
   if (!e) {
     return;
   }
+  ahead_stop(e);
   daw_engine_collect(e);
   const CMD *c;
   while ((c = daw_ring_peek(&e->cmds))) {

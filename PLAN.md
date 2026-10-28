@@ -3,6 +3,15 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
+## Next (the user's, after session 93)
+
+The imported projects' frozen (consolidated) tracks rebuilt from
+scratch, bass and drum chains first (Serum 2 + FX): the remaining gaps
+found; FL's Patcher read into a rack of ours (ill's bass chain); Kontakt
+8, Trash and the like through the wine bridge, NI's authorization tried
+(its login the user's). ctui-wm's PLAN.md "Next session" has the
+details.
+
 ## State, playing ahead (session 93 = ctui-wm 297)
 
 The tracks that can are rendered 50 ms ahead on a thread of their own

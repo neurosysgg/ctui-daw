@@ -4,6 +4,25 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 96, later (2026-10-29) [ctui-wm 300]: the vocoder's unrouted sidechain, the library checked
+
+The user, after Xvfb: ill "plays gated white noise through its send",
+who_are_u_idea_2 silent. Ours, from the session's vocoder change: a
+Vocodex modulated by a sidechain with nothing routed there became our
+vocoder modulated by silence -- on pre master (both projects) the
+song's silence, on ill's BASSES WET LAYER return its carrier's noise
+passing (spectral flatness 0.38). NI wasn't it. `flp_mixer.c` (after
+the sidechains are wired): such a vocoder comes in off, its input
+passing, reported (3ee9820; flp_test's Vocodex default). The library
+re-converted, then **every project rendered** (scratch libcheck.py:
+LUFS, peak, median spectral flatness): all play but hello world MIDI
+(FL's MIDI Outs only) and irrisistable (nothing on its playlist), both
+silent in FL as well; gigi_style_135 at -30.6 LUFS is its own mutes (its
+SNARE 2 bus and three tracks muted in FL; HEAD~4's build had it silent);
+who_are_u's flatness 0.25 was 0.27 before (its rain and vinyl). NI's
+demo mode not seen: ill's live growl chain (Phasis, Flair) noisy in 3 %
+of its frames, a bar or half apart -- the growl's own.
+
 ## Session 96 (2026-10-29) [ctui-wm 300]: ill's growls live, the vocoder's sidechain, NI through wine
 
 The user's three: ill's growl chains far from its frozen stems; a

@@ -3814,9 +3814,14 @@ static void test_vocodex(void) {
                   err);
   DAW_TEST_ASSERT(dv && pv(dv[2], "modulator") == DAW_VOCODER_FROM_SIDECHAIN &&
                       pv(dv[2], "carrier") == DAW_VOCODER_EXTERNAL &&
-                      pv(dv[0], "modulator") == DAW_VOCODER_FROM_INPUT,
+                      pv(dv[0], "modulator") == DAW_VOCODER_FROM_INPUT &&
+                      dv[2]->bypass && !dv[0]->bypass && report &&
+                      strstr(report, "its modulator's sidechain with "
+                                     "nothing routed into it: our vocoder "
+                                     "off, its input passing (1x)"),
                   "the default's modulator the sidechain, its input the "
-                  "external carrier; the template's its input");
+                  "external carrier -- nothing routed there, so off (its "
+                  "input passing, not silence); the template's its input");
   if (dv) {
     const DAW_DEVICE *v = dv[0];
     DAW_TEST_ASSERT(

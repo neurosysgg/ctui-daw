@@ -28,6 +28,7 @@
 
 #include "engine/device.h"
 #include "engine/effects/utility.h"
+#include "engine/effects/vocoder.h"
 #include "fx/eq.h"
 
 #include <math.h>
@@ -738,6 +739,27 @@ static DAW_DEVICE *keyable(DAW_CHAIN *ch, size_t at, DAW_DEVICE *first) {
   return NULL;
 }
 
+/* a vocoder modulated by its sidechain with nothing routed there would
+ * be silence -- on a bus (who are u idea 2's pre master) the song's: off,
+ * its input passing, as the placeholder it was played (FL plays the
+ * song); how many, in ch and the racks in it */
+static size_t unkeyed(DAW_CHAIN *ch) {
+  size_t n = 0;
+  for (size_t k = 0; k < ch->n_devices; k++) {
+    DAW_DEVICE *d = ch->devices[k];
+    for (size_t c = 0; c < d->n_chains; c++) {
+      n += unkeyed(d->chains[c]);
+    }
+    if (!strcmp(d->type->id, "daw.vocoder") && !d->bypass &&
+        d->params[VOC_SOURCE] == DAW_VOCODER_FROM_SIDECHAIN &&
+        d->input[1].track == 0) {
+      d->bypass = 1;
+      n++;
+    }
+  }
+  return n;
+}
+
 /* the sends into returns, the routes past a parent and the sidechains,
  * every track made */
 static void wires(MIX *m) {
@@ -856,6 +878,17 @@ void daw_flp_tracks(FLP_BUILD *b) {
     }
     wires(&m);
     duck_keys(&m);
+    size_t off = unkeyed(&b->p->master);
+    for (size_t i = 0; i < b->p->n_tracks; i++) {
+      off += unkeyed(&b->p->tracks[i]->chain);
+    }
+    if (off) {
+      daw_flp_report(d,
+                     "Vocodex: its modulator's sidechain with nothing "
+                     "routed into it: our vocoder off, its input passing "
+                     "(%zux)",
+                     off);
+    }
     for (int i = 0; b->placed && i < m.n; i++) {
       const NODE *nd = &m.node[i];
       FLP_PLACED *pl = &b->placed[i];

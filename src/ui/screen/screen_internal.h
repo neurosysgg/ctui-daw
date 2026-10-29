@@ -58,6 +58,9 @@ void daw_screen_fill(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col, int n,
                      const char *glyph, const CTUI_CELL *st);
 int daw_screen_drawn_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                          const CTUI_LOOK_CONTROL *ctl, int cols, int rows);
+/* every plugin's automated parameters among its knobs (an opened
+ * project's: what moves shows on its panel) */
+void daw_screen_automated_knobs(SCREEN *s);
 /* whether the look's pictures go under the text now: a look, in kitty,
  * no box over the screen (the picker's, the help's, ... leave their
  * cells clear: what's under would show through) */

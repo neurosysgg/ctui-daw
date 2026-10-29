@@ -4,6 +4,40 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 95, last (2026-10-29) [ctui-wm 299]: a switched-off slot, automation seen
+
+The user, deep in the converted projects: who_are_u_idea_2's main bass
+"off until the first growl, ~bar 46"; Serum 2's modwheel automation
+heard but not seen (not in the lanes, not on the panel).
+
+- **The bass**: measured, not guessed -- our stems against FL's v25 bass
+  stem bar by bar (scratch bars.py / sub.py: per-bar level and octave
+  balance, aligned): bars 34-45 had 25-29 dB less sub (31-62 Hz), within
+  1-4 dB from 46. The Serum stems had it; BASSES MAIN's output didn't:
+  insert 10's slot 7, a Parametric EQ 2 with a 231 Hz high pass, is
+  switched off in FL with its mix automated (ramped up over bars 32-34,
+  down at 46). FL bypasses a switched-off slot, its mix moving nothing;
+  we made the mix's dry / wet rack and its lanes regardless.
+  `flp_mixer.c`: a slot is a rack only when its switch is automated, or
+  it's on and its mix is; `flp_auto.c`: a switched-off slot's mix lane
+  reported ("a mixer slot's mix while it's switched off (FL plays it
+  dry)") and left out. Three such slots in that project; after: bars
+  34-45's sub 3-4 dB under FL's stem, as after 46. flp_test: a ninth
+  slot in the effects song, off, its mix automated (fails without).
+  Open: the top end over bars 33-40 still above v25's stem (above it
+  after 46 too, less): likely the stem's older than the project.
+- **Automation seen**: the lanes were there (Serum 2's param 8 is its
+  own "Mod Wheel"), but automation mode opened on the volume and a big
+  plugin's panel shows only picked knobs. `daw_ui_env_shown` with none
+  picked shows the first lane with points; the header names which of
+  the track's moving lanes it is ("1/3"; "+2" on one without points: E
+  cycles); `daw_ui_env_knobs` puts a plugin's automated parameters among
+  its knobs (a big one's, a configured one's; a small unconfigured one
+  shows them all already), run over every track when a project opens.
+  Checked live on the re-imported project: FIRST BASS's Serum panel a
+  Mod Wheel knob, automation mode on Mod Wheel with its wobbles,
+  FILL BASS "Pitch Bend 1/2". ui_test's env_knobs.
+
 ## Session 95, later (2026-10-29) [ctui-wm 299]: the look's controls, scrollbars
 
 The user's calls (the four offered after the groups): the look where it

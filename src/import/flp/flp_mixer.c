@@ -547,7 +547,12 @@ static void effects(MIX *m, int i, DAW_CHAIN *ch) {
     DAW_CHAIN *into = ch, *dry_chain = NULL;
     DAW_DEVICE *rack = NULL;
     const double mix = s->mix == FLP_UNSET ? 1 : s->mix / 12800.0;
-    const int moved = i > 0 && b->placed && daw_flp_slot_automated(b, i, k);
+    /* its on switch or mix automated -- but FL bypasses a slot switched
+     * off: its mix moving moves nothing then, unless its switch moves too
+     * (who are u idea 2's buildup: an EQ off, its mix ramped, the bass
+     * cut by it here, not in FL) */
+    const int bits = i > 0 && b->placed ? daw_flp_slot_automated(b, i, k) : 0;
+    const int moved = (bits & 1) || (bits && s->on != 0);
     if (moved) {
       rack = daw_chain_add(ch, DAW_EFFECT_RACK);
       into = rack ? daw_rack_add_chain(rack, "Wet") : NULL;

@@ -397,6 +397,11 @@ static int slot_lanes(AUTO *a, const TARGET *tg, LANE *l) {
   const FLP_PLACED *pl = &a->b->placed[i];
   DAW_DEVICE *uw = k < FLP_SLOTS ? pl->wet[k] : NULL;
   DAW_DEVICE *ud = k < FLP_SLOTS ? pl->dry[k] : NULL;
+  if (tg->param == 1 && !uw && k < FLP_SLOTS && a->d->ins[i].slot[k].on == 0) {
+    left_out(a, "a mixer slot's mix while it's switched off (FL plays it "
+                "dry)");
+    return 0;
+  }
   if (tg->param > 1 || !uw || !ud) {
     left_out(a, tg->param == 0   ? "a mixer slot's on switch"
                 : tg->param == 1 ? "a mixer slot's mix"

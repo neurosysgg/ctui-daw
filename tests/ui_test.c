@@ -1045,6 +1045,67 @@ static void test_plugin_panel(void) {
   daw_project_free(p);
 }
 
+/* an import's automation seen: the lane a track shows first the one
+ * that moves, "2/3" among those that do; a plugin's automated parameters
+ * on its panel (a big one's, a configured one's; a small one's already
+ * are) */
+static void test_env_knobs(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bass", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *d = plug_device(64);
+  d->id = 7;
+  t->chain.devices = malloc(sizeof(*t->chain.devices));
+  t->chain.devices[0] = d;
+  t->chain.n_devices = 1;
+  DAW_ENVELOPE *wheel = daw_env_get(t, DAW_AUTO_DEVICE, 7, 8);
+  DAW_ENVELOPE *cut = daw_env_get(t, DAW_AUTO_DEVICE, 7, 9);
+  DAW_ENVELOPE *hid = daw_env_get(t, DAW_AUTO_DEVICE, 7, 3); /* hidden */
+  DAW_ENVELOPE *none = daw_env_get(t, DAW_AUTO_DEVICE, 7, 10);
+  daw_env_insert(wheel, 0, 0.2f);
+  daw_env_insert(cut, 0, 0.7f);
+  daw_env_insert(hid, 0, 0.1f);
+  int at = 0;
+  DAW_ENVELOPE *first = daw_ui_env_shown(t);
+  const int moving = daw_ui_env_moving(t, cut, &at);
+  DAW_TEST_ASSERT(first == wheel && first->shown && moving == 3 && at == 2,
+                  "none picked: the first lane that moves shown; the cutoff "
+                  "the 2nd of 3 moving");
+  uint32_t k[64];
+  DAW_TEST_ASSERT(daw_ui_plugin_knobs(d, k, 64) == 0 &&
+                      daw_ui_env_knobs(p, t) == 2 &&
+                      daw_ui_plugin_knobs(d, k, 64) == 2 && k[0] == 8 &&
+                      k[1] == 9 && daw_device_shown(d, none->param) < 0,
+                  "a big plugin: its two automated knobs on its panel (the "
+                  "hidden one and the lane without points not)");
+  DAW_TEST_ASSERT(daw_ui_env_knobs(p, t) == 0 &&
+                      daw_ui_plugin_knobs(d, k, 64) == 2,
+                  "again: nothing more");
+  daw_device_show(d, 8, 0);
+  daw_device_show(d, 20, 1);
+  DAW_TEST_ASSERT(daw_ui_env_knobs(p, t) == 1 &&
+                      daw_ui_plugin_knobs(d, k, 64) == 3 && k[2] == 8,
+                  "configured: an automated one taken off comes back, after "
+                  "the picked");
+  t->chain.n_devices = 0;
+  free(t->chain.devices);
+  t->chain.devices = NULL;
+  plug_free(d);
+  d = plug_device(8);
+  d->id = 7;
+  t->chain.devices = malloc(sizeof(*t->chain.devices));
+  t->chain.devices[0] = d;
+  t->chain.n_devices = 1;
+  daw_env_insert(daw_env_get(t, DAW_AUTO_DEVICE, 7, 2), 0, 0.4f);
+  DAW_TEST_ASSERT(daw_ui_env_knobs(p, t) == 0 && !d->configured &&
+                      daw_ui_plugin_knobs(d, k, 64) == 6,
+                  "a small plugin not configured: all its knobs stay");
+  t->chain.n_devices = 0;
+  free(t->chain.devices);
+  t->chain.devices = NULL;
+  plug_free(d);
+  daw_project_free(p);
+}
+
 /* the Plugins place: kinds, vendors, plugins, a plugin's id; up the
  * same way back */
 static void test_browser_plugins(void) {
@@ -1954,6 +2015,7 @@ int main(void) {
   test_browser();
   test_browser_plugins();
   test_plugin_panel();
+  test_env_knobs();
   test_editing();
   test_pads();
   test_mapping();

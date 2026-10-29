@@ -320,6 +320,12 @@ int daw_screen_drawn_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
   return 1;
 }
 
+void daw_screen_automated_knobs(SCREEN *s) {
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    daw_ui_env_knobs(s->p, s->p->tracks[i]);
+  }
+}
+
 int daw_screen_look_drawn(const SCREEN *s) {
   return s->look_on && ctui_drawn_on() && !s->pj_on && !s->help &&
          !s->picking && !s->plist_on && !s->in_picking && !s->ex.on;
@@ -599,6 +605,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   memset(&s, 0, sizeof s);
   s.cv_marker = -1; /* no warp marker picked */
   s.p = p;
+  daw_screen_automated_knobs(&s);
   snprintf(s.title, sizeof s.title, "%s", title);
   snprintf(s.dir, sizeof s.dir, "%s", dir ? dir : "");
   s.h = daw_history_new(p, UNDO_STEPS);

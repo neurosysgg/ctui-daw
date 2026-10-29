@@ -13,14 +13,23 @@
  * (daw_edit_begin .. end): the points are touched first, so it undoes
  * whole. */
 
-/* the envelope track t shows (made, its mixer's volume, when none is);
- * NULL out of memory */
+/* the envelope track t shows -- when none is, the first with points
+ * (shown from then on), else its mixer's volume (made); NULL out of
+ * memory */
 DAW_ENVELOPE *daw_ui_env_shown(DAW_TRACK *t);
 /* e the one t shows (the others not) */
 void daw_ui_env_show(DAW_TRACK *t, DAW_ENVELOPE *e);
 /* the next / previous of t's envelopes with points (dir 1 / -1), after
  * its mixer's volume and pan, shown; the one shown */
 DAW_ENVELOPE *daw_ui_env_cycle(const DAW_PROJECT *p, DAW_TRACK *t, int dir);
+
+/* how many of t's envelopes have points; *at e's place among them
+ * (from 1, 0 when it has none) -- the header's "2/3" */
+int daw_ui_env_moving(const DAW_TRACK *t, const DAW_ENVELOPE *e, int *at);
+/* a plugin's parameters with points on t's lanes put among its knobs
+ * (its panel), as Ableton shows what's automated -- not a small plugin's
+ * still showing all of them; how many were added */
+int daw_ui_env_knobs(const DAW_PROJECT *p, DAW_TRACK *t);
 
 /* "Mixer: volume", "Mixer: send B", "Synth: cutoff" ("?" for a device
  * gone) */

@@ -927,9 +927,10 @@ static void ints(BUF *o, const int32_t *v, size_t n, size_t len) {
 
 /* insert 1 "FX" fed by channel 0 (a sampler) and a second channel, so a
  * group: its slots Parametric EQ 2, Limiter (both modes), Reeverb 2,
- * Delay 2, Compressor, Soft Clipper, Balance; automation on the EQ's band
- * 1 gain, the reverb's decay, the balance's level, the compressor's slot's
- * mix and the soft clipper's slot's on switch */
+ * Delay 2, Compressor, Soft Clipper, Balance, a second Soft Clipper
+ * switched off; automation on the EQ's band 1 gain, the reverb's decay,
+ * the balance's level, the compressor's slot's mix, the soft clipper's
+ * slot's on switch and the switched-off one's mix */
 static unsigned char *fx_song(size_t *n) {
   BUF e = {0};
   static const char ver[] = "25.2.5.5319";
@@ -950,6 +951,7 @@ static unsigned char *fx_song(size_t *n) {
   remote(&e, 2, (ins1 + (7u << 16)) | 0x8001); /* slot 7 (Balance): level */
   remote(&e, 2, (ins1 + (5u << 16)) | 0x1f01); /* slot 5's mix */
   remote(&e, 2, (ins1 + (6u << 16)) | 0x1f00); /* slot 6's on switch */
+  remote(&e, 2, (ins1 + (8u << 16)) | 0x1f01); /* slot 8's mix (it's off) */
   ev(&e, 99, 0);
   BUF it = {0};
   item(&it, 88, 0, 2, 384, 0, 0xffffffffu, 0, 1);
@@ -963,8 +965,8 @@ static unsigned char *fx_song(size_t *n) {
   static const char *const names[] = {
       "Fruity Parametric EQ 2", "Fruity Limiter", "Fruity Limiter",
       "Fruity Reeverb 2",       "Fruity Delay 2", "Fruity Compressor",
-      "Fruity Soft Clipper",    "Fruity Balance"};
-  for (int k = 0; k < 8; k++) {
+      "Fruity Soft Clipper",    "Fruity Balance", "Fruity Soft Clipper"};
+  for (int k = 0; k < 9; k++) {
     BUF st = {0};
     if (k == 0) {
       /* version; gains; freqs; widths; types; orders; level */
@@ -988,7 +990,7 @@ static unsigned char *fx_song(size_t *n) {
     } else if (k == 5) {
       const int32_t v[7] = {2, -200, 40, 30, 100, 200, 1};
       ints(&st, v, 7, 28);
-    } else if (k == 6) {
+    } else if (k == 6 || k == 8) {
       const int32_t v[2] = {127, 128};
       ints(&st, v, 2, 8);
     } else {
@@ -1002,6 +1004,10 @@ static unsigned char *fx_song(size_t *n) {
   }
   static const unsigned char route[1] = {1};
   ev_data(&e, 235, route, 1);
+  BUF v = {0};
+  init(&v, 1, 8, 0x1f00, 0); /* slot 8 off */
+  ev_data(&e, 225, v.b, v.n);
+  free(v.b);
   unsigned char *f = flp_of(&e, n);
   free(e.b);
   return f;
@@ -1024,9 +1030,9 @@ static void test_fx(void) {
   DAW_PROJECT *p = daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err);
   free(f);
   DAW_TRACK *g = p ? track_named(p, "FX") : NULL;
-  DAW_TEST_ASSERT(g && g->kind == DAW_TRACK_GROUP && g->chain.n_devices == 8,
-                  "the insert a group, its eight slots ours (%s)", err);
-  if (!g || g->chain.n_devices != 8) {
+  DAW_TEST_ASSERT(g && g->kind == DAW_TRACK_GROUP && g->chain.n_devices == 9,
+                  "the insert a group, its nine slots ours (%s)", err);
+  if (!g || g->chain.n_devices != 9) {
     daw_project_free(p);
     free(report);
     return;
@@ -1157,6 +1163,13 @@ static void test_fx(void) {
                       AT(od, 3840, -70),
                   "a slot's on switch automated: off the dry alone, on the "
                   "wet at its mix");
+  DAW_TEST_ASSERT(!strcmp(dv[8]->type->id, "daw.saturator") && dv[8]->bypass &&
+                      !daw_env_find(g, DAW_AUTO_DEVICE, dv[8]->id, 0) &&
+                      report &&
+                      strstr(report, "a mixer slot's mix while it's switched "
+                                     "off (FL plays it dry)"),
+                  "a switched-off slot's mix automated: FL bypasses it -- "
+                  "the device off, no rack, no lanes, reported");
 #undef AT
   daw_project_free(p);
   free(report);

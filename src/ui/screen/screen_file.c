@@ -134,6 +134,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   daw_history_free(s->h);
   s->h = h;
   s->p = p;
+  daw_screen_automated_knobs(s);
   daw_screen_reinstall(s); /* again: its inputs patched */
   daw_engine_loop(s->e, p->looping, p->loop[0], p->loop[1]); /* its own */
   snprintf(s->title, sizeof s->title, "%s", title);

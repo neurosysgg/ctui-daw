@@ -138,8 +138,20 @@ void daw_screen_auto_header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0,
   }
   snprintf(line, sizeof line, "%s %s", name, val);
   daw_screen_fill(s, c, row, x0, w, " ", st);
-  daw_screen_put_cut(s, c, row, x0, line, w,
+  /* more lanes with points: which this is of them, at the right (E
+   * cycles them) */
+  int at = 0;
+  const int moving = daw_ui_env_moving(t, e, &at);
+  char of[24] = "";
+  if (moving > 1 || (moving == 1 && !at)) {
+    snprintf(of, sizeof of, at ? " %d/%d" : " +%d", at ? at : moving, moving);
+  }
+  const int of_w = ctui_utf8_width(of);
+  daw_screen_put_cut(s, c, row, x0, line, w - of_w,
                      e->off ? &s->warn : (e->n_points ? &s->accent : st));
+  if (of_w && of_w < w) {
+    daw_screen_put(s, c, row, x0 + w - of_w, of, st == &s->sel ? st : &s->dim);
+  }
 }
 
 /* --- edits --------------------------------------------------------------- */

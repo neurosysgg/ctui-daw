@@ -1,5 +1,7 @@
 #include "envelope.h"
 
+#include "layout.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +10,14 @@
 DAW_ENVELOPE *daw_ui_env_shown(DAW_TRACK *t) {
   for (size_t i = 0; i < t->n_envs; i++) {
     if (t->envs[i]->shown) {
+      return t->envs[i];
+    }
+  }
+  /* none picked: the first that moves something (an import's), else the
+   * volume */
+  for (size_t i = 0; i < t->n_envs; i++) {
+    if (t->envs[i]->n_points) {
+      t->envs[i]->shown = 1;
       return t->envs[i];
     }
   }
@@ -58,6 +68,39 @@ DAW_ENVELOPE *daw_ui_env_cycle(const DAW_PROJECT *p, DAW_TRACK *t, int dir) {
   DAW_ENVELOPE *next = order[(at + n + (size_t)(dir < 0 ? -1 : 1)) % n];
   daw_ui_env_show(t, next);
   return next;
+}
+
+int daw_ui_env_moving(const DAW_TRACK *t, const DAW_ENVELOPE *e, int *at) {
+  int n = 0;
+  *at = 0;
+  for (size_t i = 0; i < t->n_envs; i++) {
+    if (t->envs[i]->n_points) {
+      n++;
+      *at = t->envs[i] == e ? n : *at;
+    }
+  }
+  return n;
+}
+
+int daw_ui_env_knobs(const DAW_PROJECT *p, DAW_TRACK *t) {
+  int added = 0;
+  for (size_t i = 0; i < t->n_envs; i++) {
+    const DAW_ENVELOPE *e = t->envs[i];
+    DAW_DEVICE *d = NULL;
+    if (!e->n_points || e->kind != DAW_AUTO_DEVICE ||
+        !daw_env_info(p, t, e, &d) || !d || !d->type->plugin ||
+        !daw_ui_knobbable(d, e->param) || daw_device_shown(d, e->param) >= 0) {
+      continue;
+    }
+    /* a small plugin not configured shows all its knobs already: picking
+     * one would leave it alone on the panel */
+    uint32_t k[DAW_UI_SLOTS];
+    if (!d->configured && daw_ui_plugin_knobs(d, k, DAW_UI_SLOTS)) {
+      continue;
+    }
+    added += daw_device_show(d, e->param, 1) > 0;
+  }
+  return added;
 }
 
 void daw_ui_env_label(const DAW_PROJECT *p, const DAW_TRACK *t,

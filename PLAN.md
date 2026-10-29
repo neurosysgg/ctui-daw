@@ -29,6 +29,9 @@ frames, the splitter, the lanes' and the devices' scrollbars (HISTORY.md
 40 runs after this against 0 of 45 before -- not significant, nothing
 new writes in the text tier; if it shows again, record its output's
 timing (CTUI_PTY_RECORD) round the conversion's step.
+Also open (session 95, last): who_are_u_idea_2's bass top end over bars
+33-40 above FL's v25 bass stem by more than after bar 46 -- compare with
+a stem from the project as it is now before chasing it (v25 is older).
 
 ## State, playing ahead (session 93 = ctui-wm 297)
 

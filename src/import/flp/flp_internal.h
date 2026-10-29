@@ -177,6 +177,21 @@ typedef struct {
   unsigned n;
 } FLP_LINE;
 
+/* a muted render's own level (DAW_FLP_LIVE): its clip's gain and fades,
+ * to go where its parts' audio meets the render's way -- the inserts on
+ * the parts' way, off the render's, routed into it (their chains' ends)
+ * -- else on the channels whose MIDI plays in its place */
+typedef struct {
+  uint32_t pos, len;       /* the clip's, the file's ticks */
+  float fade_in, fade_out; /* ms */
+  float volume;            /* linear */
+  int render_ins;          /* the render's channel's insert */
+  int *chans;              /* the channels' indices in doc->ch */
+  size_t n_chans;
+  int *ins; /* the inserts it goes on (none: the channels) */
+  size_t n_ins;
+} FLP_LIVE_GAIN;
+
 typedef struct {
   int ppq;
   int major; /* FL's version (0 unknown) */
@@ -206,6 +221,8 @@ typedef struct {
   size_t n_remotes, cap_remotes;
   FLP_LINE *lines;
   size_t n_lines, cap_lines;
+  FLP_LIVE_GAIN *live_gains; /* daw_flp_live's */
+  size_t n_live_gains;
   int failed; /* out of memory */
 } FLP_DOC;
 
@@ -400,6 +417,10 @@ void daw_flp_target_owner(uint32_t target, int *chan, int *ins);
 /* flp_live.c: the consolidated parts played from their MIDI (the
  * document's mute bits moved: DAW_FLP_LIVE) */
 void daw_flp_live(FLP_DOC *doc);
+/* the muted renders' gains and fades on the tracks playing their MIDI: a
+ * Utility at each one's end, its gain a lane (after the tracks and the
+ * automation are made) */
+void daw_flp_live_gains(FLP_BUILD *b);
 /* whether a placed automation clip moves insert ins's slot's on switch
  * (bit 0) or its mix (bit 1) */
 int daw_flp_slot_automated(const FLP_BUILD *b, int ins, int slot);

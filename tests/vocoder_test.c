@@ -195,6 +195,35 @@ static void test_external(void) {
                   off, on);
 }
 
+/* the modulator from the sidechain (VOC_SOURCE): the inputs swapped --
+ * the same bits as the modulator on the input with the two exchanged;
+ * the sidechain unrouted, silence */
+static void test_swap(void) {
+  const float side[] = {VOC_CARRIER, DAW_VOCODER_EXTERNAL, VOC_SOURCE,
+                        DAW_VOCODER_FROM_SIDECHAIN, -1};
+  const float plain[] = {VOC_CARRIER, DAW_VOCODER_EXTERNAL, -1};
+  static float a[LEN / 4 * 2], b[LEN / 4 * 2];
+  sine(a, LEN / 4, 500, 0.5f);
+  noise(b, LEN / 4, 9);
+  void *st = inst(side);
+  memcpy(g_x, a, sizeof a);
+  run(st, g_x, b, LEN / 4, NULL, 0, 128);
+  free(st);
+  st = inst(plain);
+  memcpy(g_y, b, sizeof b);
+  run(st, g_y, a, LEN / 4, NULL, 0, 128);
+  free(st);
+  st = inst(side);
+  memcpy(g_aux, a, sizeof a);
+  run(st, g_aux, NULL, LEN / 4, NULL, 0, 128);
+  free(st);
+  DAW_TEST_ASSERT(!memcmp(g_x, g_y, sizeof a) &&
+                      level(g_x, LEN / 8, LEN / 4) > 1e-3 &&
+                      level(g_aux, 0, LEN / 4) == 0.0,
+                  "the modulator from the sidechain: the inputs swapped, the "
+                  "same bits; unrouted, silence");
+}
+
 /* pitch tracking under a 220 Hz pulse train (every harmonic there):
  * the output's own pitch 220 Hz once it has found it; the octave down
  * with pitch -12 */
@@ -354,6 +383,7 @@ int main(void) {
   test_unison();
   test_unvoiced();
   test_pass_mix();
+  test_swap();
   test_blocks();
   return daw_test_summary();
 }

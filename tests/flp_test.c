@@ -3175,7 +3175,8 @@ static void item_on(BUF *o, uint32_t pos, uint16_t it, uint32_t len, int row,
 }
 
 /* GROWL's MIDI (Bass) consolidated: its render "GROWL (consolidated)_2"
- * over it (and a copy later, nothing under it), its pattern and Bass's
+ * over it (a fade in of 500 ms, at half its level; and a copy later,
+ * nothing under it), on RENDER BUS (a Balance on); its pattern and Bass's
  * volume automation muted, Bass's insert's effects off; Lead's pattern
  * muted on the playlist track named GROWL; Pad's muted pattern of
  * another name, the main volume's muted automation -- all at once */
@@ -3206,6 +3207,7 @@ static unsigned char *live_song(size_t *n) {
   ev(&e, 21, 4);
   ev_wide(&e, 203, "[C] GROWL");
   ev_wide(&e, 196, "C:\\Rendered\\GROWL (consolidated)_2.wav");
+  ev(&e, 104, 2); /* into RENDER BUS */
   static const APT ramp[] = {{0, 0, 0, 0}, {4, 1, 0, 0}};
   auto_clip(&e, 4, ramp, 2);
   auto_clip(&e, 5, ramp, 2);
@@ -3216,7 +3218,11 @@ static unsigned char *live_song(size_t *n) {
   item_on(&it, 0, 20481, 384, 1, MUTED);
   item_on(&it, 0, 20482, 384, 2, MUTED);
   item_on(&it, 0, 20483, 384, 5, MUTED);
-  item_on(&it, 0, 3, 384, 4, 0);
+  const size_t at = it.n;
+  item(&it, 88, 0, 3, 384, 0, 0xffffffffu, 500, 0.5f); /* faded, half */
+  for (int k = 0; k < 4; k++) {
+    it.b[at + 12 + (size_t)k] = (unsigned char)((uint32_t)(500 - 4) >> (8 * k));
+  }
   item_on(&it, 1536, 3, 384, 4, 0);
   item_on(&it, 0, 4, 384, 6, MUTED);
   item_on(&it, 0, 5, 384, 7, MUTED);
@@ -3227,8 +3233,10 @@ static unsigned char *live_song(size_t *n) {
   ev_wide(&e, 239, "GROWL");
   static const int to_master[] = {0};
   static const char *const fx[FLP_TEST_SLOTS] = {"Fruity Grinder"};
+  static const char *const bus[FLP_TEST_SLOTS] = {"Fruity Balance"};
   insert(&e, NULL, 0x0c, NULL, NULL, 0);
   insert(&e, "GROWL FX", 0x08, fx, to_master, 1); /* its effects off */
+  insert(&e, "RENDER BUS", 0x0c, bus, to_master, 1);
   unsigned char *f = flp_of(&e, n);
   free(e.b);
   return f;
@@ -3276,9 +3284,10 @@ static void test_live(void) {
                       !had_volume,
                   "Bass's volume automation woken (the main volume's not: "
                   "one clip in the report)");
-  DAW_TEST_ASSERT(was_off && bass && bass->chain.n_devices == 2 &&
+  DAW_TEST_ASSERT(was_off && bass && bass->chain.n_devices == 3 &&
                       !bass->chain.devices[1]->bypass,
-                  "its insert's effects, off in FL, on again");
+                  "its insert's effects, off in FL, on again (the render's "
+                  "level after them)");
   DAW_TEST_ASSERT(report &&
                       strstr(report, "consolidated: 1 renders muted, the MIDI "
                                      "under them playing (2 items, 1 "
@@ -3288,6 +3297,35 @@ static void test_live(void) {
                                      "once their part was rendered (GROWL "
                                      "FX)"),
                   "reported (%s)", report ? report : "");
+  /* the render's way after it, and its level, are its parts' too */
+  const DAW_TRACK *up =
+      bass && bass->parent >= 0 ? p->tracks[bass->parent] : NULL;
+  DAW_TEST_ASSERT(up && !strcmp(up->name, "RENDER BUS") && report &&
+                      strstr(report, "consolidated: 1 routes into a "
+                                     "render's insert"),
+                  "Bass's insert (its effects baked into the render) routed "
+                  "into the render's, RENDER BUS (%s)",
+                  up ? up->name : "none");
+  const DAW_DEVICE *u = bass && bass->chain.n_devices
+                            ? bass->chain.devices[bass->chain.n_devices - 1]
+                            : NULL;
+  const DAW_ENVELOPE *lv =
+      u && !strcmp(u->type->id, "daw.utility")
+          ? daw_env_find(bass, DAW_AUTO_DEVICE, u->id, UT_GAIN)
+          : NULL;
+  const DAW_PARAM_INFO *gi = &daw_utility_type.params[UT_GAIN];
+  const int64_t fade = daw_tempo_map_tick(&p->tempo, RATE / 2);
+  DAW_TEST_ASSERT(
+      lv &&
+          fabs(daw_env_at(lv, 0) -
+               daw_param_to_norm(gi, DAW_UTILITY_FLOOR_DB)) < 1e-4 &&
+          fabs(daw_env_at(lv, fade / 2) -
+               daw_param_to_norm(gi, (float)(20 * log10(0.25)))) < 2e-3 &&
+          fabs(daw_env_at(lv, fade + 10) -
+               daw_param_to_norm(gi, (float)(20 * log10(0.5)))) < 1e-4,
+      "the render's fade and level a Utility's gain lane at the end of "
+      "Bass's (where its audio meets the render's way): silent, half way "
+      "-12 dB, then -6 dB");
   daw_project_free(p);
   free(report);
 }
@@ -3755,8 +3793,8 @@ static unsigned char *vocodex_song(size_t *n) {
 
 /* the template: our vocoder, the modulator its carrier, both sides, its
  * knobs by the guessed units, the Soundgoodizer a limiter after it; the
- * default (a sidechained modulator) and the cut state placeholders,
- * reported */
+ * default (a sidechained modulator, its input carrying) ours with the
+ * inputs swapped; the cut state a placeholder, reported */
 static void test_vocodex(void) {
   size_t n = 0;
   unsigned char *f = vocodex_song(&n);
@@ -3765,14 +3803,20 @@ static void test_vocodex(void) {
       f ? daw_flp_parse(f, n, RATE, &FAKE, &report, err, sizeof err) : NULL;
   const DAW_TRACK *fx = p ? track_named(p, "FX") : NULL;
   DAW_DEVICE *const *dv =
-      fx && fx->chain.n_devices == 4 ? fx->chain.devices : NULL;
+      fx && fx->chain.n_devices == 5 ? fx->chain.devices : NULL;
   DAW_TEST_ASSERT(dv && !strcmp(dv[0]->type->id, "daw.vocoder") &&
                       !strcmp(dv[1]->type->id, "daw.limiter") &&
-                      !strcmp(dv[2]->type->id, "daw.missing") &&
-                      !strcmp(dv[3]->type->id, "daw.missing"),
-                  "the template our vocoder and a limiter, the other two "
-                  "placeholders (%s)",
+                      !strcmp(dv[2]->type->id, "daw.vocoder") &&
+                      !strcmp(dv[3]->type->id, "daw.limiter") &&
+                      !strcmp(dv[4]->type->id, "daw.missing"),
+                  "the template and the default our vocoders (a limiter "
+                  "after each), the cut state a placeholder (%s)",
                   err);
+  DAW_TEST_ASSERT(dv && pv(dv[2], "modulator") == DAW_VOCODER_FROM_SIDECHAIN &&
+                      pv(dv[2], "carrier") == DAW_VOCODER_EXTERNAL &&
+                      pv(dv[0], "modulator") == DAW_VOCODER_FROM_INPUT,
+                  "the default's modulator the sidechain, its input the "
+                  "external carrier; the template's its input");
   if (dv) {
     const DAW_DEVICE *v = dv[0];
     DAW_TEST_ASSERT(
@@ -3795,7 +3839,7 @@ static void test_vocodex(void) {
   }
   DAW_TEST_ASSERT(report &&
                       strstr(report, "Vocodex: its modulator from a "
-                                     "sidechain: a placeholder") &&
+                                     "sidechain (heard") &&
                       strstr(report, "Vocodex: a state not read: a "
                                      "placeholder") &&
                       strstr(report, "Vocodex: its Soundgoodizer a limiter"),

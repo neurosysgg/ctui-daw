@@ -577,6 +577,7 @@ DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
     daw_flp_ears(&b);
     playlist(&b);
     daw_flp_automation(&b);
+    daw_flp_live_gains(&b);
     overlaps(&b);
     counted(&b);
     if (b.end > b.p->length) {

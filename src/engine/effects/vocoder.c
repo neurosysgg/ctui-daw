@@ -31,6 +31,7 @@ static const char *const WAVES[] = {"saw", "pulse 1/2", "pulse 1/4",
                                     "pulse 1/8"};
 static const char *const MODES[] = {"precise", "retro"};
 static const char *const CHANNELS[] = {"mono", "stereo", "L/R"};
+static const char *const SOURCES[] = {"input", "sidechain"};
 
 #define OFF DAW_VOCODER_OFF_DB
 
@@ -73,6 +74,7 @@ static const DAW_PARAM_INFO INFO[VOC_PARAMS] = {
     {35, "noise", "dB", OFF, 12, OFF, LIN, NULL, A, G_PASS, NULL},
     {36, "noise high pass", "Hz", 20, 20000, 20, LOG, NULL, A, G_PASS,
      "noise hp"},
+    {37, "modulator", "", 0, 1, 0, LIST, SOURCES, A, G_CARRIER, "mod from"},
 };
 
 #define RUN 32
@@ -87,7 +89,8 @@ static const DAW_PARAM_INFO INFO[VOC_PARAMS] = {
 
 typedef struct {
   uint32_t rate;
-  int live, carrier, enhance, fast, wave, retro, channels, order, freeze;
+  int live, carrier, source, enhance, fast, wave, retro, channels, order,
+      freeze;
   int bands, voices;
   float low, high, bw, formant, ushift, upan, sens, depth, gate;
   float attack, release, hold; /* ms */
@@ -287,6 +290,9 @@ static void voc_set(void *st, uint32_t i, float x) {
   switch (i) {
   case VOC_CARRIER:
     v->carrier = (int)x;
+    break;
+  case VOC_SOURCE:
+    v->source = (int)x;
     break;
   case VOC_ENHANCE:
     v->enhance = x >= 0.5f;
@@ -729,7 +735,19 @@ static void voc_render_aux(VOC *v, float *io, const float *aux,
       const uint32_t left = v->hop - v->since;
       n = n < left ? n : left;
     }
-    voc_run(v, io, aux, n);
+    if (v->source == DAW_VOCODER_FROM_SIDECHAIN) {
+      /* the inputs swapped: the sidechain modulates, the input carries */
+      float in[2 * RUN];
+      memcpy(in, io, 2 * n * sizeof(float));
+      if (aux) {
+        memcpy(io, aux, 2 * n * sizeof(float));
+      } else {
+        memset(io, 0, 2 * n * sizeof(float));
+      }
+      voc_run(v, io, in, n);
+    } else {
+      voc_run(v, io, aux, n);
+    }
     if (v->carrier == DAW_VOCODER_TRACKING && (v->since += n) == v->hop) {
       v->since = 0;
       track(v);

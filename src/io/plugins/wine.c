@@ -2,17 +2,102 @@
 
 #include "wine.h"
 
+#include <fcntl.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 extern char **environ;
 
 int daw_wine_prefix(char *out, size_t cap) {
   const char *p = getenv("CTUI_DAW_WINE");
-  return p && *p == '/' && snprintf(out, cap, "%s", p) < (int)cap;
+  if (p) {
+    return *p == '/' && snprintf(out, cap, "%s", p) < (int)cap;
+  }
+  /* unset: ctui-daw's own, when it's there */
+  const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
+  char dir[4096], c[4200];
+  if (xdg && *xdg == '/') {
+    snprintf(dir, sizeof dir, "%s/ctui-daw/winhost", xdg);
+  } else if (home && *home == '/') {
+    snprintf(dir, sizeof dir, "%s/.cache/ctui-daw/winhost", home);
+  } else {
+    return 0;
+  }
+  snprintf(c, sizeof c, "%s/drive_c", dir);
+  struct stat st;
+  return stat(c, &st) == 0 && S_ISDIR(st.st_mode) &&
+         snprintf(out, cap, "%s", dir) < (int)cap;
+}
+
+/* --- the helpers' X display: an Xvfb of ours ---------------------------- */
+
+static pthread_once_t xvfb_once = PTHREAD_ONCE_INIT;
+static pid_t xvfb_pid;
+static char xvfb_display[32];
+
+static void xvfb_stop(void) {
+  if (xvfb_pid > 0) {
+    kill(xvfb_pid, SIGTERM);
+    waitpid(xvfb_pid, NULL, 0);
+    xvfb_pid = 0;
+  }
+}
+
+/* an Xvfb started, waited for until it's up (the helpers asking at once
+ * all wait: pthread_once); it failing isn't tried again */
+static void xvfb_start(void) {
+  int fd[2];
+  if (pipe2(fd, O_CLOEXEC) != 0) {
+    return;
+  }
+  posix_spawn_file_actions_t fa;
+  posix_spawn_file_actions_init(&fa);
+  posix_spawn_file_actions_adddup2(&fa, fd[1], 3);
+  posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+  posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+  char *argv[] = {"Xvfb",    "-displayfd", "3",           "-nolisten", "tcp",
+                  "-screen", "0",          "1280x800x24", NULL};
+  pid_t pid;
+  const int rc = posix_spawnp(&pid, "Xvfb", &fa, NULL, argv, environ);
+  posix_spawn_file_actions_destroy(&fa);
+  close(fd[1]);
+  char num[16] = "";
+  ssize_t n = 0;
+  if (rc == 0) {
+    /* it writes its display's number once it's up (EOF: it died) */
+    n = read(fd[0], num, sizeof num - 1);
+  }
+  close(fd[0]);
+  if (rc == 0 && n > 0) {
+    num[n] = '\0';
+    num[strcspn(num, "\n")] = '\0';
+    snprintf(xvfb_display, sizeof xvfb_display, ":%s", num);
+    xvfb_pid = pid;
+    atexit(xvfb_stop);
+  } else if (rc == 0) {
+    waitpid(pid, NULL, 0);
+  }
+}
+
+/* the Xvfb's display (":N") into out; 0 none -- not installed, or it
+ * didn't come up */
+static int xvfb(char *out, size_t cap) {
+  pthread_once(&xvfb_once, xvfb_start);
+  return xvfb_pid > 0 && snprintf(out, cap, "%s", xvfb_display) < (int)cap;
+}
+
+int daw_wine_display(char *out, size_t cap) {
+  const char *d = getenv("CTUI_DAW_WINE_DISPLAY");
+  if (d && *d) {
+    return snprintf(out, cap, "%s", d) < (int)cap;
+  }
+  return xvfb(out, cap);
 }
 
 int daw_wine_vst3_dir(char *out, size_t cap) {
@@ -114,8 +199,8 @@ static char **environment(char vars[4][4200]) {
   e[k++] = vars[0];
   e[k++] = vars[1];
   e[k++] = vars[2];
-  const char *display = getenv("CTUI_DAW_WINE_DISPLAY");
-  if (display && *display) {
+  char display[64];
+  if (daw_wine_display(display, sizeof display)) {
     snprintf(vars[3], sizeof vars[3], "DISPLAY=%s", display);
     e[k++] = vars[3];
   }

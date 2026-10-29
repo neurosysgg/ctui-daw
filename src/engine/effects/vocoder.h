@@ -31,7 +31,12 @@
  * carrier), L/R (both stereo). Mod and car pass the modulator (high
  * passed) and the carrier (low passed) through into the wet; noise is
  * Vocodex's, added to the carrier (high passed). Freeze holds the
- * envelopes where they are. */
+ * envelopes where they are.
+ *
+ * The modulator from the sidechain (VOC_SOURCE): the two inputs swap --
+ * the sidechain is the modulator (its pitch the one tracked, its pass the
+ * mod pass, the dry), the main input the external carrier. Unrouted, the
+ * modulator is silence: so is the output. */
 
 enum {
   VOC_CARRIER,
@@ -71,8 +76,15 @@ enum {
   VOC_CAR_LP,
   VOC_NOISE,
   VOC_NOISE_HP,
+  /* where the modulator comes from (the user's, session 95: a vocoder
+   * routable either way, Vocodex's sidechained modulator) */
+  VOC_SOURCE,
   VOC_PARAMS
 };
+
+/* VOC_SOURCE's: the main input the modulator (the sidechain the external
+ * carrier), or the sidechain (the main input the external carrier) */
+enum { DAW_VOCODER_FROM_INPUT, DAW_VOCODER_FROM_SIDECHAIN };
 
 enum {
   DAW_VOCODER_NOISE,

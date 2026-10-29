@@ -2,16 +2,19 @@
 #define DAW_WINE_H
 
 /* Windows VST3s under wine (ctui-wm's notes/render-tests.md "The bridge
- * under wine"): with $CTUI_DAW_WINE naming a wine prefix, its
+ * under wine"): with $CTUI_DAW_WINE naming a wine prefix (unset:
+ * ~/.cache/ctui-daw/winhost when there's one; set to anything that isn't
+ * a path, e.g. "off": none), its
  * "Program Files/Common Files/VST3" is searched too (vst3_bundle.h) and
  * a bundle with a Windows module (Contents/x86_64-win/NAME.vst3, or a
  * bare PE .vst3) is scanned and hosted by ctui-daw-vst3.exe -- the
  * helper built for Windows (src/vst3/'s _win.c files), beside this program or
  * $CTUI_DAW_VST3_EXE -- run by wine in that prefix: no Mono / Gecko
- * prompts (their installers overridden away), wine's chatter off, no
- * display unless $CTUI_DAW_WINE_DISPLAY lends one (an X server of its
- * own, never the desktop's: iZotope's plugins open a window loading and
- * die without one).
+ * prompts (their installers overridden away), wine's chatter off, an X
+ * display of its own -- $CTUI_DAW_WINE_DISPLAY's, else an Xvfb ctui-daw
+ * starts the first time a helper wants one and stops at its exit; never
+ * the desktop's (NI's plugins and iZotope's die loading without one; a
+ * window they open stays out of sight). No Xvfb installed: none.
  *
  * The bridge's block and wakes as wine can reach them: the block a
  * memfd, the control channel a pipe each way, a block's wake a byte on a
@@ -24,8 +27,11 @@
 #include <stddef.h>
 #include <sys/types.h>
 
-/* the prefix ($CTUI_DAW_WINE) into out; 0 if none is set */
+/* the prefix ($CTUI_DAW_WINE, else ctui-daw's own) into out; 0 none */
 int daw_wine_prefix(char *out, size_t cap);
+/* the helpers' X display into out (":N"): $CTUI_DAW_WINE_DISPLAY's, else
+ * an Xvfb of ours, started once; 0 none (no Xvfb) */
+int daw_wine_display(char *out, size_t cap);
 /* its VST3 folder; 0 if no prefix */
 int daw_wine_vst3_dir(char *out, size_t cap);
 /* whether bundle holds a Windows module (and so wants wine), its path

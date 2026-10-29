@@ -13,6 +13,9 @@
 # its parent's buffered lines a second time, after the totals)
 jobs=$1
 shift
+# no wine prefix found by default (ctui-daw's own, ~/.cache/ctui-daw/
+# winhost): the suites' plugins are theirs (make test-wine sets one)
+export CTUI_DAW_WINE="${CTUI_DAW_WINE-off}"
 out=${TEST_OUT:-build/test-out}
 rm -rf "$out"
 mkdir -p "$out"

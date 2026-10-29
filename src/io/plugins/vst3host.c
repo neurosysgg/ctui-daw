@@ -111,6 +111,13 @@ static int gone(const HOSTED *h) {
 
 static int gone_op(DAW_BRIDGE *b) { return gone((HOSTED *)b); }
 
+/* whether bundle's helper ran under wine with no X display (NI's plugins
+ * die loading without one) */
+static int wine_without_x(const char *bundle) {
+  char d[64];
+  return daw_wine_module(bundle, NULL, 0) && !daw_wine_display(d, sizeof d);
+}
+
 static void wake(DAW_BRIDGE *b) {
   HOSTED *h = (HOSTED *)b;
   if (h->wake_w >= 0) {
@@ -455,8 +462,11 @@ int daw_vst3_bridge_settle(DAW_BRIDGE *b) {
     snprintf(h->host->error, sizeof h->host->error, "%.100s: %.140s",
              pl->bundle,
              st == DAW_BRIDGE_FAILED ? shm->error
-             : gone(h)               ? "its helper ended loading it"
-                                     : "it took too long to load");
+             : gone(h) && wine_without_x(pl->bundle)
+                 ? "its helper ended loading it (wine had no X display: "
+                   "install Xvfb)"
+             : gone(h) ? "its helper ended loading it"
+                       : "it took too long to load");
     h->failed = 1;
     atomic_store_explicit(&b->dead, 1, memory_order_relaxed);
     return -1;

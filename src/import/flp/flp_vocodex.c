@@ -12,11 +12,14 @@
  * first), the carrier synth's tone (a length byte, its name) and keys.
  *
  * The sources: MOD 0 its own input, n its n-th sidechain; CAR -1 its
- * synth, 0 its input, n a sidechain. Ours vocodes its main input, so
- * MOD 0 with CAR 0 (the corpus' template: the bus vocoding itself) is
- * the modulator carrying itself, CAR n the external carrier (a sidechain
- * reaches only an insert's first effect, reported); a sidechained
- * modulator or the synth stays a placeholder.
+ * synth, 0 its input, n a sidechain. Ours has one sidechain, the
+ * modulator either input (its "modulator"): MOD 0 with CAR 0 (the
+ * corpus' template: the bus vocoding itself) is the modulator carrying
+ * itself, CAR n the external carrier; MOD n the modulator from the
+ * sidechain -- CAR 0 the input carrying (external, the inputs swapped),
+ * CAR n the same sidechain carrying itself (a sidechain reaches only an
+ * insert's first effect, reported). Two sidechains (MOD n, CAR m) or the
+ * synth stay a placeholder.
  *
  * The guesses: wet 1000 = 0 dB (our level; mix 100 %, Vocodex has no
  * dry); the pass-through and noise levels 12800 = 0 dB, the modulator's
@@ -176,9 +179,10 @@ DAW_DEVICE *daw_flp_vocodex(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     return NULL;
   }
   const int32_t *v = x.v;
-  if (v[VX_MOD_IN] != 0) {
-    daw_flp_report(b->doc,
-                   "Vocodex: its modulator from a sidechain: a placeholder");
+  const int side_mod = v[VX_MOD_IN] != 0;
+  if (side_mod && v[VX_CAR_IN] > 0 && v[VX_CAR_IN] != v[VX_MOD_IN]) {
+    daw_flp_report(b->doc, "Vocodex: its modulator and carrier from two "
+                           "sidechains: a placeholder");
     return NULL;
   }
   if (v[VX_CAR_IN] < 0) {
@@ -191,7 +195,15 @@ DAW_DEVICE *daw_flp_vocodex(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     daw_flp_failed(b);
     return NULL;
   }
-  if (v[VX_CAR_IN] > 0) {
+  if (side_mod) {
+    /* the sidechain modulates: the input carrying (external, swapped),
+     * or the sidechain itself */
+    set(d, "modulator", DAW_VOCODER_FROM_SIDECHAIN);
+    set(d, "carrier",
+        v[VX_CAR_IN] == 0 ? DAW_VOCODER_EXTERNAL : DAW_VOCODER_MODULATOR);
+    daw_flp_report(b->doc, "Vocodex: its modulator from a sidechain (heard "
+                           "where it's the insert's first effect)");
+  } else if (v[VX_CAR_IN] > 0) {
     set(d, "carrier", DAW_VOCODER_EXTERNAL);
     daw_flp_report(b->doc, "Vocodex: its carrier from a sidechain (heard "
                            "where it's the insert's first effect)");

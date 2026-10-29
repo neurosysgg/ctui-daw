@@ -94,6 +94,11 @@ void daw_flp_doc_free(FLP_DOC *doc) {
   }
   free(doc->pat);
   free(doc->remotes);
+  for (size_t i = 0; i < doc->n_live_gains; i++) {
+    free(doc->live_gains[i].chans);
+    free(doc->live_gains[i].ins);
+  }
+  free(doc->live_gains);
   free(doc->items);
   for (size_t i = 0; i < doc->n_markers; i++) {
     free(doc->markers[i].name);

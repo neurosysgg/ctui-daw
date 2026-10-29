@@ -51,13 +51,16 @@ or offline, and a command line:
   sampler. `ctui-daw plugins` lists what each maps; `ctui-daw plugins
   --try NAME` plays one offline: a note or a sweep, its times and levels.
 - **Windows VST3s, under wine** (`src/io/plugins/wine.c`, `src/vst3/*_win.c`):
-  with `CTUI_DAW_WINE=PREFIX` its `drive_c/Program Files/Common
-  Files/VST3` is searched too, and a bundle holding a Windows module is
-  scanned and played by `ctui-daw-vst3.exe` (`make winhost`; beside
-  ctui-daw, or `CTUI_DAW_VST3_EXE`) under wine in that prefix: the same
-  bridge, its wakes on pipes (~7 us a round trip), no editor.
-  `CTUI_DAW_WINE_DISPLAY=:N` lends it an X display (a headless one:
-  iZotope's plugins want one loading). `ctui-daw import --keep-plugins
+  a wine prefix's `drive_c/Program Files/Common Files/VST3` is searched
+  too -- `CTUI_DAW_WINE=PREFIX`'s, else `~/.cache/ctui-daw/winhost` when
+  it's there (`CTUI_DAW_WINE=off`: none) -- and a bundle holding a Windows
+  module is scanned and played by `ctui-daw-vst3.exe` (`make winhost`;
+  beside ctui-daw, or `CTUI_DAW_VST3_EXE`) under wine in that prefix: the
+  same bridge, its wakes on pipes (~7 us a round trip), no editor. Its
+  helpers get an X display of their own, never the desktop's:
+  `CTUI_DAW_WINE_DISPLAY=:N`'s, else an Xvfb ctui-daw starts the first
+  time one's wanted and stops at exit (`xorg-server-xvfb`; NI's plugins
+  die loading without a display, a load failing says so). `ctui-daw import --keep-plugins
   FL.zip DIR` keeps an FL project's Kilohearts and iZotope VST3s as
   themselves instead of ours -- the plugins and ours rendered from the
   same project, stem against stem (ctui-wm's notes/render-tests.md).
@@ -241,8 +244,9 @@ or offline, and a command line:
   levels, Compressor, Soft Clipper (the saturator), Balance and Stereo
   Enhancer (a Utility: its gain and balance), Vocodex as the vocoder
   (`flp_vocodex.c`: the bus vocoding itself, its knobs by guessed units,
-  the Soundgoodizer a limiter after it; a sidechained modulator or its
-  own synth kept placeholders); their automation by FL's index onto
+  the Soundgoodizer a limiter after it; a sidechained modulator our
+  vocoder's modulator from its sidechain; two sidechains or its own synth
+  kept placeholders); their automation by FL's index onto
   ours. Kilohearts' plugins (ctui-wm's notes/vst-replace.md
   v2-v3, `khs.c`, `khs_build.c`): their state's zip and state.json read --
   the module by its model's type, a Multipass' / Snap Heap's lanes and
@@ -333,8 +337,14 @@ or offline, and a command line:
   or inserts on their way, and an insert on their way whose effects FL
   has off (so the render routed back through it isn't processed twice)
   has them on again unless a render still playing goes through it; a
-  render with nothing under it plays as it was. `tools/frozen_census.py` lists the placeholders on the way of
-  each part brought back.
+  render with nothing under it plays as it was. What processed a render
+  after it processes its parts too: the last of those switched-off
+  inserts on their way is routed into the render's insert (ill's growls
+  into [C] GROWLS' EQ and multiband); the render clip's gain and fades go
+  where the parts meet its way, a Utility's gain lane at that insert's
+  end (after a distortion chain, which would flatten them).
+  `tools/frozen_census.py` lists the placeholders on the way of each part
+  brought back.
   The samples found by their file
   name in the zip, else beside the .flp, else at FL's own path re-rooted
   (the drive FL saw mounted here: `C:\tekk samples\x.wav` below each
@@ -511,7 +521,8 @@ or offline, and a command line:
   precise / retro, gate, formant, depth, attack / release, mono /
   stereo / L/R -- then Vocodex's: the bands' order, hold, freeze,
   unison voices shifted and panned, the modulator and carrier passed
-  through, added noise; c-µdsp's bank and follower),
+  through, added noise; its modulator from the main input or the
+  sidechain (the inputs swapped); c-µdsp's bank and follower),
   Saturator (soft, hard, fold, tube, root -- mda Overdrive's; off, 4x
   or Kilohearts' Distortion's oversampling and filters), Kilohearts'
   Bitcrush (rate, bits, ADC / DAC, dither, quantize) and Reverb (`reverb.c`, an 8-line FDN:

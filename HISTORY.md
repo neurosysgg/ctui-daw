@@ -4,6 +4,55 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 96 (2026-10-29) [ctui-wm 300]: ill's growls live, the vocoder's sidechain, NI through wine
+
+The user's three: ill's growl chains far from its frozen stems; a
+vocoder routable either way (theirs: our daw.vocoder with the modulator
+from a sidechain, Vocodex's placeholders closed); NI's plugins through
+the wine bridge (Native Access failed under wine; their Windows VM's
+SSD mounted -- its plugins read, its activation not carried over).
+
+- **ill's growls, measured**: `--live` (MIDI through the chains) against
+  the default import (FL's renders) with the bridge on -- Phasis,
+  Flair, Dirt and Trash as themselves --, the stems bar by bar (scratch
+  cmp.py: level, octave balance, envelope correlation). The gaps, in
+  order found: (1) the render clip's own **fade** (bar 17, 15 bars,
+  25.7 s) and gains (-19.3 dB) lost when the render's muted; (2) the
+  parts **skipped the render's insert** -- [C] GROWLS' EQ Eight and
+  multiband, after the growl chain's render --: +9..13 dB at 62-125 Hz,
+  -4 dB at 0.5-1 kHz. The Kilohearts / iZotope plugins as themselves
+  (`--keep-plugins`) changed nothing: not ours. `flp_live.c`: the last
+  of the switched-off inserts on the parts' way (where FL took the
+  render) routed into the render's insert (3 routes in ill); the
+  render's gain and fades a Utility's gain lane at the end of the insert
+  where the parts meet its way (a linear amplitude ramp, 24 points; 75
+  renders on 7 tracks) -- not on the parts' own tracks: the distortion
+  chain flattened a fade put before it. After: the growl group's octaves
+  within ~2 dB of FL's (+4 at 1-2 kHz), its level within ~2.5 dB, both
+  buildups (bars 17, 65) and the fade-out back. Open: the bar-17
+  buildup's curve -- FL's render itself rises -47 -> -8 dB over it, ours
+  comes out of the chain flat (the "BASSES HP FREQ" sweep lands on a
+  band pass going 465 -> 20 Hz, the wrong way for a buildup; or GROWL
+  MODW vs GROWL MODW FROZEN): to look at. Fuzzed: a fade of 1e9 ms made
+  the tempo map crawl -- the fades held inside their clip.
+  flp_test's live song: a render bus with a Balance on, the render faded
+  and at half its level.
+- **The vocoder's modulator from the sidechain** (`VOC_SOURCE`, id 37,
+  "modulator": input / sidechain): the inputs swapped run by run -- the
+  sidechain modulates, the input is the external carrier; unrouted,
+  silence. Vocodex MOD n imports onto it (CAR 0: external; CAR n the
+  same sidechain: the modulator carrying); two sidechains or its synth
+  stay placeholders. vocoder_test's swap: the same bits as the inputs
+  exchanged.
+- **The wine bridge by default**: `CTUI_DAW_WINE` unset is
+  ~/.cache/ctui-daw/winhost when it's there ("off": none; the suites run
+  with it off); the helpers' X display an Xvfb started once
+  (pthread_once, -displayfd) and stopped at exit, never the desktop's --
+  NI's plugins die loading without one (Trash doesn't), and a load that
+  dies so says "install Xvfb". Phasis, Flair and Dirt copied from the
+  Windows SSD into the prefix: they scan, load and process unactivated
+  (2 s tried; a long render will show whether NI's demo mode cuts in).
+
 ## Session 95, last (2026-10-29) [ctui-wm 299]: a switched-off slot, automation seen
 
 The user, deep in the converted projects: who_are_u_idea_2's main bass

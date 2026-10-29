@@ -67,14 +67,14 @@ void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
                           const DAW_TRACK *t, const CTUI_CELL *st) {
   const CTUI_CELL *off = st == &s->sel ? st : &s->dim; /* as M and S */
   if (t->kind == DAW_TRACK_MIDI) {
-    daw_screen_put(s, c, row, x0, "●",
-                   t->arm                            ? &s->warn
-                   : daw_screen_midi_rec(s) == t->id ? &s->accent
-                                                     : off);
+    daw_screen_toggle(s, c, row, x0, "●", t->arm,
+                      t->arm                            ? &s->warn
+                      : daw_screen_midi_rec(s) == t->id ? &s->accent
+                                                        : off);
     daw_screen_put_cut(s, c, row, x0 + 2, "All ins", w - 2, off);
     return;
   }
-  daw_screen_put(s, c, row, x0, "●", t->arm ? &s->warn : off);
+  daw_screen_toggle(s, c, row, x0, "●", t->arm, t->arm ? &s->warn : off);
   daw_screen_put(s, c, row, x0 + 2, MONITOR[t->monitor],
                  t->monitor == DAW_MONITOR_AUTO ? off : &s->accent);
   char label[192];

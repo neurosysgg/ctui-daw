@@ -134,8 +134,9 @@ static void relayout(SCREEN *s, int rows, int cols) {
   const int x = daw_screen_left(s);
   const int total = rows - 4 - PIANO_H; /* the Arrangement's and devices' */
   int ch = s->chain_h;
-  if (ch < 0) { /* three rows of knobs when there's room, else two, one */
-    ch = total >= 14 + 8 ? 14 : (total >= 10 + 6 ? 10 : total - 5);
+  if (ch < 0) { /* three rows of knobs when there's room, else two, one;
+                 * a row under them for the scrollbar */
+    ch = total >= 15 + 8 ? 15 : (total >= 11 + 6 ? 11 : total - 5);
   }
   ch = ch > total - 3 ? total - 3 : ch;
   ch = ch < 0 ? 0 : ch;
@@ -151,7 +152,8 @@ static void relayout(SCREEN *s, int rows, int cols) {
     s->lane_rows -= DAW_UI_TEMPO_ROWS;
   }
   s->tl_col = x + TRACKS_W + 1;
-  s->tl_w = cols - s->tl_col < 0 ? 0 : cols - s->tl_col;
+  /* the last column the lanes' scrollbar's */
+  s->tl_w = cols - s->tl_col - 1 < 0 ? 0 : cols - s->tl_col - 1;
   s->sep_row = 2 + arr;
   s->area_row = s->sep_row + 1;
   s->area_col = x + 1;
@@ -160,7 +162,7 @@ static void relayout(SCREEN *s, int rows, int cols) {
   s->area_w = s->area_w < 0 ? 0 : s->area_w;
   daw_screen_arranger_layout(s);
   daw_screen_roll_check(s);
-  int knob_rows = (s->area_h - 2) / DAW_UI_SLOT_H;
+  int knob_rows = (s->area_h - 3) / DAW_UI_SLOT_H; /* the scrollbar's row */
   knob_rows = knob_rows < 1 ? 1 : (knob_rows > 3 ? 3 : knob_rows);
   DAW_TRACK *t = daw_screen_track(s);
   if (t) {
@@ -201,8 +203,9 @@ static void relayout(SCREEN *s, int rows, int cols) {
       daw_ui_env_show(t, e);
     }
   }
-  /* the focused knob in view */
-  if (s->focus >= 0) {
+  /* the focused knob in view, when it moved */
+  if (s->focus >= 0 && s->focus != s->focus_seen) {
+    s->focus_seen = s->focus;
     const DAW_UI_SLOT *sl = &s->lo.slot[s->focus];
     if (sl->col < s->scroll) {
       s->scroll = sl->col > 0 ? sl->col - 1 : 0;
@@ -303,9 +306,15 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   /* the line over the devices, naming their track (lit while they have
    * the keys); a drag moves it */
   if (s->sep_row < rows - 1) {
-    daw_screen_fill(s, c, s->sep_row, x, cols - x, "─", &s->frame);
-    if (!s->mixer) {
-      daw_screen_put(s, c, s->sep_row, x + TRACKS_W, "┴", &s->frame);
+    /* the look's splitter (pressed while it's dragged), else a line */
+    CTUI_LOOK_CONTROL bar = {.kind = CTUI_LOOK_CTL_SPLITTER,
+                             .flags = s->sep_drag ? CTUI_LOOK_CTL_PRESSED : 0};
+    if (!daw_screen_under(s, s->sep_row, x, &bar, cols - x,
+                          CTUI_DRAWN_UNDER_Z)) {
+      daw_screen_fill(s, c, s->sep_row, x, cols - x, "─", &s->frame);
+      if (!s->mixer) {
+        daw_screen_put(s, c, s->sep_row, x + TRACKS_W, "┴", &s->frame);
+      }
     }
     DAW_TRACK *t = daw_screen_track(s);
     if (t) {

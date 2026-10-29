@@ -4,6 +4,47 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 95, later (2026-10-29) [ctui-wm 299]: the look's controls, scrollbars
+
+The user's calls (the four offered after the groups): the look where it
+helps, and scrollbars -- the lanes', and the devices' (a click and a
+drag to a huge chain's end).
+
+- **Toggles** (`daw_screen_toggle`): M, S and the arm ● on a one-cell
+  button of the look under the glyph, latched down while on (the
+  Arrangement's headers, the input rows, the Mixer's strips); the glyph
+  in the look's text while up, its own colour down.
+- **Device frames** (chain_view.c `etched`): the look's group box (95's
+  etched edge, 2 px: 1 px is its shadow alone on the lit sides, lost on
+  a dark background) under the text along the cells' outer sides, the
+  part in view, a side scrolled off left open; the box-drawing frame
+  without the look.
+- **The divider** over the devices: the look's splitter (pressed while
+  dragged), the track's name on it.
+- **Scrollbars** (`daw_screen_scrollbar`: the look's, else a line with
+  its thumb lit; `daw_screen_scroll_at`): the lanes' in the timeline's
+  last column (the ▲ ▼ marks gone), the devices' along their area's
+  last row (the default area a row taller for it: 15 / 11, knob rows
+  from area_h - 3). A press on either jumps the thumb's middle there, a
+  drag follows (`SCREEN.sb_drag`, screen_mouse.c `scrollbar_at`).
+  The view follows the focused knob only when the focus moves
+  (`focus_seen`): it put the view back every frame, so the wheel and
+  the scrollbar couldn't leave it.
+- Shared: `daw_screen_look_drawn` (a look, kitty, no overlay over the
+  screen) and `daw_screen_under`, the groups' wells onto them.
+- Checked in kitty in a headless sway on ill (re-converted: below):
+  zoomed screenshots of the buttons, the frames, both scrollbars; pre
+  master's chain clicked and dragged to its end, the lanes dragged to
+  the bottom. Screens: every case differs (the area's row, the
+  timeline's column), looked over. `audio` failed its quiet wait 2 of
+  40 runs here against 0 of 45 on HEAD's binary -- not significant, and
+  nothing new writes in the text tier; watch it.
+- The user's library re-converted (`tools/fl_convert.py --force`, from
+  /run/media/neuroSYS/nvme/neuro.SYS PROJECTS, 34 of 34): it was made
+  before the Patcher and SerumFX; ill's four Patchers and both SerumFX
+  ours now, the library's one Patcher placeholder Chaos' (a plugin fed
+  by two).
+
 ## Session 95 (2026-10-29) [ctui-wm 299]: groups in the look, folded tracks slim
 
 The user's calls: groups recognizable at a glance (the sunken look of

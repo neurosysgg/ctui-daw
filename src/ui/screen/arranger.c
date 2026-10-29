@@ -577,10 +577,10 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
              s->view.lane_h > 1 && row + 1 < s->lane_row + s->lane_rows) {
     daw_screen_input_row(s, c, row + 1, x + 1 + ind, TRACKS_W - 2 - ind, t, st);
   }
-  daw_screen_put(s, c, row, x + TRACKS_W - 4, "M",
-                 t->chain.mixer.mute ? &s->accent : (sel ? st : &s->dim));
-  daw_screen_put(s, c, row, x + TRACKS_W - 2, "S",
-                 t->chain.mixer.solo ? &s->accent : (sel ? st : &s->dim));
+  daw_screen_toggle(s, c, row, x + TRACKS_W - 4, "M", t->chain.mixer.mute,
+                    t->chain.mixer.mute ? &s->accent : (sel ? st : &s->dim));
+  daw_screen_toggle(s, c, row, x + TRACKS_W - 2, "S", t->chain.mixer.solo,
+                    t->chain.mixer.solo ? &s->accent : (sel ? st : &s->dim));
 }
 
 /* --- groups ------------------------------------------------------------- */
@@ -618,8 +618,7 @@ static int well(SCREEN *s, int box, uint32_t fill, int r0, int r1, int col,
     ctl.fill = fill;
     /* edges along the cells' outer sides: the text inside them */
     ctl.place |= CTUI_LOOK_BOX_FLUSH | CTUI_LOOK_BOX_FLUSH_X;
-    if (!ctui_drawn_under_z(&s->under, &s->w, s->lane_row + y, col, &ctl, cols,
-                            1, z)) {
+    if (!daw_screen_under(s, s->lane_row + y, col, &ctl, cols, z)) {
       return 0;
     }
   }
@@ -637,8 +636,7 @@ static uint32_t role_tint(const SCREEN *s, int role) {
  * from its fold mark */
 static void groups(SCREEN *s, CTUI_COMPOSITOR *c) {
   const int x = daw_screen_left(s);
-  const int drawn = s->look_on && ctui_drawn_on() && !s->pj_on && !s->help &&
-                    !s->picking && !s->plist_on && !s->in_picking && !s->ex.on;
+  const int drawn = daw_screen_look_drawn(s);
   for (int k = 0; k < s->n_lanes; k++) {
     const DAW_ARR_LANE *L = &s->lanes[k];
     const DAW_TRACK *t = s->p->tracks[L->track];
@@ -875,14 +873,9 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     }
   }
   free(grid);
-  /* more lanes above or below */
-  const int x = daw_screen_left(s) + TRACKS_W - 1;
-  if (v->top > 0) {
-    daw_screen_put(s, c, s->lane_row, x, "▲", &s->accent);
-  }
-  if (daw_arr_lanes_rows(s->lanes, s->n_lanes) - v->top > rows) {
-    daw_screen_put(s, c, s->lane_row + rows - 1, x, "▼", &s->accent);
-  }
+  /* more lanes above or below: the scrollbar in the last column */
+  daw_screen_scrollbar(s, c, s->lane_row, s->tl_col + w, rows, 1, v->top,
+                       daw_arr_lanes_rows(s->lanes, s->n_lanes), rows);
   daw_screen_arranger_plus(s, c);
   const int mrow = s->lane_row + rows;
   daw_screen_put(s, c, mrow, daw_screen_left(s) + 1, "Master", &s->dim);

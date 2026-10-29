@@ -224,17 +224,17 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
   }
   if (v->button_row >= 0 && t) {
     const int r = row0 + v->button_row;
-    daw_screen_put(s, c, r, x + DAW_MIX_MUTE_COL, "M",
-                   m->mute ? &s->accent : &s->dim);
-    daw_screen_put(s, c, r, x + DAW_MIX_SOLO_COL, "S",
-                   m->solo ? &s->accent : &s->dim);
+    daw_screen_toggle(s, c, r, x + DAW_MIX_MUTE_COL, "M", m->mute,
+                      m->mute ? &s->accent : &s->dim);
+    daw_screen_toggle(s, c, r, x + DAW_MIX_SOLO_COL, "S", m->solo,
+                      m->solo ? &s->accent : &s->dim);
     if (t->kind == DAW_TRACK_RETURN) {
       /* where its sends come from: before their faders, or after */
       daw_screen_put(s, c, r, x + DAW_MIX_ARM_COL, t->chain.pre ? "Pre" : "Pst",
                      t->chain.pre ? &s->accent : &s->dim);
     } else if (t->kind != DAW_TRACK_GROUP) {
-      daw_screen_put(s, c, r, x + DAW_MIX_ARM_COL, "●",
-                     t->arm ? &s->warn : &s->dim);
+      daw_screen_toggle(s, c, r, x + DAW_MIX_ARM_COL, "●", t->arm,
+                        t->arm ? &s->warn : &s->dim);
     }
   }
   /* what its fader's input is late by (d9c); the master's, the song's */

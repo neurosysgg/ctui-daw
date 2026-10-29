@@ -173,21 +173,54 @@ static void upright(SCREEN *s, CTUI_COMPOSITOR *c, int r0, int r1, int col,
   }
 }
 
+/* p's outline as the look's group box (95's etched edge) under the text,
+ * along its cells' outer sides -- its title and its groups' names inside
+ * it -- the part in view, a side scrolled off left open: 0 when the look
+ * isn't drawn here */
+static int etched(SCREEN *s, const DAW_UI_PANEL *p) {
+  const int c0 = p->col, c1 = p->col + p->w - 1;
+  const int v0 = c0 > s->scroll ? c0 : s->scroll;
+  const int v1 =
+      c1 < s->scroll + s->area_w - 1 ? c1 : s->scroll + s->area_w - 1;
+  if (!daw_screen_look_drawn(s)) {
+    return 0;
+  }
+  for (int y = p->row; y < p->row + p->h && v0 <= v1; y++) {
+    if (y < 0 || y >= s->area_h) {
+      continue;
+    }
+    CTUI_LOOK_CONTROL ctl = ctui_look_box_row(CTUI_LOOK_BOX_GROOVE, v1 - v0 + 1,
+                                              y - p->row, p->h, 0, 0);
+    /* 2 px: both lines of the etch (1 px is its shadow alone on the lit
+     * sides, lost on a dark background) */
+    ctl.place |=
+        CTUI_LOOK_BOX_FLUSH | CTUI_LOOK_BOX_FLUSH_X | CTUI_LOOK_BOX_THICK;
+    ctl.sides &= (uint8_t)~((v0 > c0 ? 1 << 3 : 0) | (v1 < c1 ? 1 << 1 : 0));
+    if (!daw_screen_under(s, s->area_row + y, s->area_col + v0 - s->scroll,
+                          &ctl, v1 - v0 + 1, CTUI_DRAWN_UNDER_Z - 8)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   const CTUI_CELL *f = &s->frame;
   int r0 = p->row, r1 = p->row + p->h - 1, c0 = p->col, c1 = p->col + p->w - 1;
-  for (int x = c0 + 1; x < c1; x++) {
-    area_put(s, c, r0, x, "─", f);
-    area_put(s, c, r1, x, "─", f);
+  if (!etched(s, p)) {
+    for (int x = c0 + 1; x < c1; x++) {
+      area_put(s, c, r0, x, "─", f);
+      area_put(s, c, r1, x, "─", f);
+    }
+    for (int y = r0 + 1; y < r1; y++) {
+      area_put(s, c, y, c0, "│", f);
+      area_put(s, c, y, c1, "│", f);
+    }
+    area_put(s, c, r0, c0, "┌", f);
+    area_put(s, c, r0, c1, "┐", f);
+    area_put(s, c, r1, c0, "└", f);
+    area_put(s, c, r1, c1, "┘", f);
   }
-  for (int y = r0 + 1; y < r1; y++) {
-    area_put(s, c, y, c0, "│", f);
-    area_put(s, c, y, c1, "│", f);
-  }
-  area_put(s, c, r0, c0, "┌", f);
-  area_put(s, c, r0, c1, "┐", f);
-  area_put(s, c, r1, c0, "└", f);
-  area_put(s, c, r1, c1, "┘", f);
   if (!p->dev) {
     area_text(s, c, r0, c0 + 1, " Mixer ", p->w - 2,
               p->mixer->mute ? &s->dim : &s->text, 0);
@@ -608,13 +641,19 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     area_text(s, c, r, s->lo.plus_col, "[+]", DAW_UI_PLUS_W, &s->dim, 0);
   }
 
+  /* more left or right: a scrollbar along the area's last row (a click
+   * or a drag there scrolls), an arrow either side */
+  if (s->area_h > 1) {
+    daw_screen_scrollbar(s, c, s->area_row + s->area_h - 1, s->area_col,
+                         s->area_w, 0, s->scroll, s->lo.w, s->area_w);
+  }
   if (s->scroll > 0) {
-    daw_screen_put(s, c, s->area_row + s->area_h / 2, s->area_col, "◀",
+    daw_screen_put(s, c, s->area_row + s->area_h / 2, s->area_col - 1, "◀",
                    &s->accent);
   }
   if (s->lo.w - s->scroll > s->area_w) {
-    daw_screen_put(s, c, s->area_row + s->area_h / 2,
-                   s->area_col + s->area_w - 1, "▶", &s->accent);
+    daw_screen_put(s, c, s->area_row + s->area_h / 2, s->area_col + s->area_w,
+                   "▶", &s->accent);
   }
 }
 

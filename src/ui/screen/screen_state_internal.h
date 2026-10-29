@@ -254,6 +254,12 @@ typedef struct {
   int n_shown;
   DAW_UI_LAYOUT lo;
   int area_row, area_col, area_w, area_h, scroll;
+  /* the focused knob last brought into view: the view follows the focus
+   * only when it moves (a scrollbar or the wheel may leave it off) */
+  int focus_seen;
+  /* a scrollbar dragged: SB_LANES the lanes' (its last column), SB_CHAIN
+   * the devices' (the area's last row) */
+  enum { SB_NONE, SB_LANES, SB_CHAIN } sb_drag;
   int focus; /* a slot, -1 none */
 
   /* a knob dragged up / down (a matrix row's amount: across, from x0) */

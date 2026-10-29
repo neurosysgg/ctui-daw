@@ -320,6 +320,86 @@ int daw_screen_drawn_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
   return 1;
 }
 
+int daw_screen_look_drawn(const SCREEN *s) {
+  return s->look_on && ctui_drawn_on() && !s->pj_on && !s->help &&
+         !s->picking && !s->plist_on && !s->in_picking && !s->ex.on;
+}
+
+int daw_screen_under(SCREEN *s, int row, int col, const CTUI_LOOK_CONTROL *ctl,
+                     int cols, int z) {
+  return daw_screen_look_drawn(s) &&
+         ctui_drawn_under_z(&s->under, &s->w, row, col, ctl, cols, 1, z);
+}
+
+CTUI_CELL daw_screen_clear_bg(const CTUI_CELL *st) {
+  CTUI_CELL c = *st;
+  if (c.color_mode == CTUI_COLOR_MODE_RGB) {
+    c.color_mode = CTUI_COLOR_MODE_RGB_FG;
+  } else if (c.color_mode == CTUI_COLOR_MODE_BASIC) {
+    c.bg = CTUI_COLOR_DEFAULT;
+  }
+  return c;
+}
+
+void daw_screen_toggle(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                       const char *glyph, int on, const CTUI_CELL *st) {
+  CTUI_LOOK_CONTROL b = {.kind = CTUI_LOOK_CTL_BUTTON,
+                         .flags = on ? CTUI_LOOK_CTL_PRESSED : 0};
+  /* over the panels and wells (theirs are lower) */
+  if (daw_screen_under(s, row, col, &b, 1, CTUI_DRAWN_UNDER_Z)) {
+    /* on its face: the look's text while it's up (st's own colour, lit,
+     * once it's down) */
+    CTUI_CELL clear = daw_screen_clear_bg(st);
+    if (!on) {
+      const unsigned char *t = s->look.color[CTUI_LOOK_TEXT];
+      clear = (CTUI_CELL){.color_mode = CTUI_COLOR_MODE_RGB_FG,
+                          .fg_r = t[0],
+                          .fg_g = t[1],
+                          .fg_b = t[2]};
+    }
+    daw_screen_put(s, c, row, col, glyph, &clear);
+    return;
+  }
+  daw_screen_put(s, c, row, col, glyph, st);
+}
+
+void daw_screen_scrollbar(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                          int len, int vertical, int first, int total,
+                          int shown) {
+  if (len <= 0 || total <= shown) {
+    return;
+  }
+  CTUI_LOOK_CONTROL ctl = {.kind = CTUI_LOOK_CTL_SCROLL,
+                           .value = first,
+                           .max = total,
+                           .span = shown};
+  if (daw_screen_look_drawn(s) &&
+      daw_screen_drawn_put(s, c, row, col, &ctl, vertical ? 1 : len,
+                           vertical ? len : 1)) {
+    return;
+  }
+  /* the thumb: shown of total, at first, a cell at least */
+  int tl = (int)((int64_t)len * shown / total);
+  tl = tl < 1 ? 1 : (tl > len ? len : tl);
+  const int room = total - shown;
+  const int at = room > 0 ? (int)((int64_t)(len - tl) * first / room) : 0;
+  for (int i = 0; i < len; i++) {
+    const int thumb = i >= at && i < at + tl;
+    daw_screen_put(s, c, vertical ? row + i : row, vertical ? col : col + i,
+                   thumb ? (vertical ? "┃" : "━") : (vertical ? "│" : "─"),
+                   thumb ? &s->accent : &s->frame);
+  }
+}
+
+int daw_screen_scroll_at(int pos, int len, int total, int shown) {
+  if (len <= 0 || total <= shown) {
+    return 0;
+  }
+  int first = (int)((int64_t)pos * total / len) - shown / 2;
+  first = first > total - shown ? total - shown : first;
+  return first < 0 ? 0 : first;
+}
+
 /* a level 0..1 with a held peak, METER_W cells */
 void daw_screen_meter(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                       DAW_METER m) {
@@ -351,7 +431,7 @@ void daw_screen_select_track(SCREEN *s, int i) {
   s->lane_take = -1;
   s->sel_id = s->p->tracks[i]->id;
   daw_screen_route(s);
-  s->focus = -1;
+  s->focus = s->focus_seen = -1;
   s->scroll = 0;
   s->typing = 0;
 }
@@ -531,6 +611,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   s.click_slot = -1;
   s.anchor = -1;
   s.chain_h = -1;
+  s.focus_seen = -1;
   s.follow = 1;
   daw_arr_view_init(&s.view);
   s.view.grid = s.p->grid_arrange;

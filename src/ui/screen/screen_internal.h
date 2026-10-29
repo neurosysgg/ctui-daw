@@ -58,6 +58,29 @@ void daw_screen_fill(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col, int n,
                      const char *glyph, const CTUI_CELL *st);
 int daw_screen_drawn_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                          const CTUI_LOOK_CONTROL *ctl, int cols, int rows);
+/* whether the look's pictures go under the text now: a look, in kitty,
+ * no box over the screen (the picker's, the help's, ... leave their
+ * cells clear: what's under would show through) */
+int daw_screen_look_drawn(const SCREEN *s);
+/* ctl under cols cells of row from col, at z (CTUI_DRAWN_UNDER_Z and
+ * below): 0 when it won't be (the text alone then) */
+int daw_screen_under(SCREEN *s, int row, int col, const CTUI_LOOK_CONTROL *ctl,
+                     int cols, int z);
+/* st over a picture under the text: its background left clear */
+CTUI_CELL daw_screen_clear_bg(const CTUI_CELL *st);
+/* a toggle's glyph (M, S, ●) in st, on a one-cell button of the look
+ * under it, latched down while on; as text the glyph alone */
+void daw_screen_toggle(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                       const char *glyph, int on, const CTUI_CELL *st);
+/* a scrollbar over len cells from (row, col), down (vertical) or across:
+ * first of total shown, shown at once -- the look's, else a line with
+ * its thumb lit; nothing when everything shows */
+void daw_screen_scrollbar(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                          int len, int vertical, int first, int total,
+                          int shown);
+/* the first shown for the pointer at pos of a scrollbar len long: the
+ * thumb's middle there, held inside */
+int daw_screen_scroll_at(int pos, int len, int total, int shown);
 void daw_screen_select_track(SCREEN *s, int i);
 void daw_screen_route(SCREEN *s);
 /* a level with a held peak, METER_W cells */

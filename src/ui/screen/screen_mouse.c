@@ -28,6 +28,35 @@ static int frozen_area(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   return daw_screen_frozen(s, t);
 }
 
+/* the scrollbar at screen cell (r, col): the lanes' (the timeline's
+ * column after the last), the devices' (their area's last row, while the
+ * chain's shown and wider than it) */
+static int scrollbar_at(const SCREEN *s, int r, int col) {
+  if (!s->mixer && col == s->tl_col + s->tl_w && r >= s->lane_row &&
+      r < s->lane_row + s->lane_rows &&
+      daw_arr_lanes_rows(s->lanes, s->n_lanes) > s->lane_rows) {
+    return SB_LANES;
+  }
+  if (s->detail == DETAIL_DEVICES && s->area_h > 1 &&
+      r == s->area_row + s->area_h - 1 && col >= s->area_col &&
+      col < s->area_col + s->area_w && s->lo.w > s->area_w) {
+    return SB_CHAIN;
+  }
+  return SB_NONE;
+}
+
+/* the dragged scrollbar's view to the pointer at (r, col) */
+static void scroll_to(SCREEN *s, int r, int col) {
+  if (s->sb_drag == SB_LANES) {
+    s->view.top = daw_screen_scroll_at(r - s->lane_row, s->lane_rows,
+                                       daw_arr_lanes_rows(s->lanes, s->n_lanes),
+                                       s->lane_rows);
+  } else if (s->sb_drag == SB_CHAIN) {
+    s->scroll =
+        daw_screen_scroll_at(col - s->area_col, s->area_w, s->lo.w, s->area_w);
+  }
+}
+
 int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   CTUI_MOUSE_EVENT_DATA *m = ev->event_data;
@@ -36,6 +65,14 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (s->td.on) {
     return daw_screen_tempo_drag(s, m);
+  }
+  if (s->sb_drag) {
+    if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
+      scroll_to(s, m->row - self->y, m->col - self->x);
+    } else if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
+      s->sb_drag = SB_NONE;
+    }
+    return 1;
   }
   if (s->mdrag.on) {
     return daw_screen_mod_drag(s, m, m->row - self->y, m->col - self->x);
@@ -173,6 +210,11 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       return 1;
     }
     return m->action == CTUI_MOUSE_PRESS;
+  }
+  if (m->action == CTUI_MOUSE_PRESS && m->button == 0 &&
+      (s->sb_drag = scrollbar_at(s, r, col)) != SB_NONE) {
+    scroll_to(s, r, col);
+    return 1;
   }
   if (r >= s->ruler_row && r < s->sep_row && col >= daw_screen_left(s)) {
     s->msg[0] = '\0';

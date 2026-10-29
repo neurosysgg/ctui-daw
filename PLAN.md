@@ -21,6 +21,17 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, growls live (session 96 = ctui-wm 300)
+
+`--live` routes a render's parts through its insert and keeps its
+fades (HISTORY.md "Session 96"); daw.vocoder's sidechain modulator; the
+wine bridge on by default (an Xvfb of its own). Next: the user installs
+xorg-server-xvfb -> NI's Phasis / Flair / Dirt play in the bridge (a long
+render: NI's demo mode?), then measured to be made ours. Open: ill's
+bar-17 buildup curve (FL's render rises inside the chain, ours flat:
+"BASSES HP FREQ" lands on a band pass going the wrong way; GROWL MODW vs
+GROWL MODW FROZEN), the growls' rhythm (envelope correlation 0.0-0.6).
+
 ## State, the screen in the look (session 95 = ctui-wm 299)
 
 Groups as panels with wells, folded tracks slim, toggles, etched device

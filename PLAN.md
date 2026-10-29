@@ -21,6 +21,15 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, the screen in the look (session 95 = ctui-wm 299)
+
+Groups as panels with wells, folded tracks slim, toggles, etched device
+frames, the splitter, the lanes' and the devices' scrollbars (HISTORY.md
+"Session 95"). Open: the screens case `audio` failed its quiet wait 2 of
+40 runs after this against 0 of 45 before -- not significant, nothing
+new writes in the text tier; if it shows again, record its output's
+timing (CTUI_PTY_RECORD) round the conversion's step.
+
 ## State, playing ahead (session 93 = ctui-wm 297)
 
 The tracks that can are rendered 50 ms ahead on a thread of their own

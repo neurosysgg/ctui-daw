@@ -179,15 +179,29 @@ static void test_lanes(void) {
                   "inside the groups");
   p->tracks[3]->folded = 1;
   n = daw_arr_lanes(p, 2, l, 16);
-  DAW_TEST_ASSERT(n == 5 && daw_arr_lane_of(l, n, 4) == -1 &&
-                      daw_arr_lane_of(l, n, 5) == 4 && daw_arr_hidden(p, 4) &&
-                      daw_arr_shown(p, 4) == 3,
-                  "G2 folded: G21 gone, G2 shown for it");
+  DAW_TEST_ASSERT(n == 6 && daw_arr_lane_of(l, n, 4) == -1 && l[4].slim &&
+                      l[4].h == 1 && l[4].row == 8 && !l[3].slim &&
+                      daw_arr_lane_of(l, n, 5) == 5 && l[5].row == 9 &&
+                      daw_arr_hidden(p, 4) && daw_arr_shown(p, 4) == 3 &&
+                      daw_arr_lanes_rows(l, n) == 11,
+                  "G2 folded: G21 slim (a row, no lane of its own), G2 shown "
+                  "for it");
+  DAW_TEST_ASSERT(daw_arr_lane_at(p, l, n, 8) == 3 &&
+                      daw_arr_lane_at(p, l, n, 7) == 3 &&
+                      daw_arr_lane_at(p, l, n, 9) == 5 &&
+                      daw_arr_lane_at(p, l, n, 10) == 5 &&
+                      daw_arr_lane_at(p, l, n, 11) == -1 &&
+                      daw_arr_lane_at(p, l, n, -1) == -1,
+                  "rows to lanes: G21's slim row is G2's; past the end none");
   p->tracks[1]->folded = 1;
   n = daw_arr_lanes(p, 1, l, 16);
-  DAW_TEST_ASSERT(n == 3 && l[1].track == 1 && l[2].track == 5 &&
-                      l[2].row == 2 && daw_arr_shown(p, 4) == 1,
-                  "G folded too: A, G, B; the outermost fold shown for G21");
+  DAW_TEST_ASSERT(n == 6 && l[1].track == 1 && !l[1].slim && l[2].slim &&
+                      l[3].slim && l[4].slim && l[5].track == 5 && !l[5].slim &&
+                      l[5].row == 5 && daw_arr_shown(p, 4) == 1,
+                  "G folded too: everything inside it slim, the outermost "
+                  "fold shown for G21");
+  DAW_TEST_ASSERT(daw_arr_lane_at(p, l, n, 4) == 1,
+                  "... a click on G21's row is on G");
   DAW_TEST_ASSERT(daw_arr_step_track(p, 0, 1) == 1 &&
                       daw_arr_step_track(p, 1, 1) == 5 &&
                       daw_arr_step_track(p, 5, 1) == 5 &&

@@ -90,20 +90,48 @@ static int depth_of(const DAW_PROJECT *p, int i) {
 
 int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, DAW_ARR_LANE *out,
                   int cap) {
-  int n = 0;
+  int n = 0, row = 0;
   for (size_t i = 0; i < p->n_tracks && n < cap; i++) {
-    if (!daw_arr_hidden(p, (int)i)) {
-      const DAW_TRACK *t = p->tracks[i];
-      const int depth = depth_of(p, (int)i);
-      out[n] = (DAW_ARR_LANE){(int)i, depth, n * lane_h, -1};
-      n++;
-      for (size_t k = 0; t->takes_shown && k < t->n_takes && n < cap; k++) {
-        out[n] = (DAW_ARR_LANE){(int)i, depth, n * lane_h, (int)k};
-        n++;
-      }
+    const DAW_TRACK *t = p->tracks[i];
+    const int depth = depth_of(p, (int)i);
+    if (daw_arr_hidden(p, (int)i)) {
+      out[n++] = (DAW_ARR_LANE){(int)i, depth, row, -1, 1, 1};
+      row++;
+      continue;
+    }
+    out[n++] = (DAW_ARR_LANE){(int)i, depth, row, -1, lane_h, 0};
+    row += lane_h;
+    for (size_t k = 0; t->takes_shown && k < t->n_takes && n < cap; k++) {
+      out[n++] = (DAW_ARR_LANE){(int)i, depth, row, (int)k, lane_h, 0};
+      row += lane_h;
     }
   }
   return n;
+}
+
+int daw_arr_lanes_rows(const DAW_ARR_LANE *l, int n) {
+  return n > 0 ? l[n - 1].row + l[n - 1].h : 0;
+}
+
+int daw_arr_lane_at(const DAW_PROJECT *p, const DAW_ARR_LANE *l, int n, int r) {
+  if (r < 0) {
+    return -1;
+  }
+  /* rows only grow: the last lane starting at or before r */
+  int lo = 0, hi = n - 1, k = -1;
+  while (lo <= hi) {
+    const int mid = (lo + hi) / 2;
+    if (l[mid].row <= r) {
+      k = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (k < 0 || r >= l[k].row + l[k].h) {
+    return -1;
+  }
+  return l[k].slim ? daw_arr_lane_of(l, n, daw_arr_shown(p, l[k].track)) : k;
 }
 
 int daw_arr_lane_of(const DAW_ARR_LANE *l, int n, int track) {
@@ -112,7 +140,7 @@ int daw_arr_lane_of(const DAW_ARR_LANE *l, int n, int track) {
 
 int daw_arr_lane_find(const DAW_ARR_LANE *l, int n, int track, int take) {
   for (int i = 0; i < n; i++) {
-    if (l[i].track == track && l[i].take == take) {
+    if (l[i].track == track && l[i].take == take && !l[i].slim) {
       return i;
     }
   }
@@ -495,12 +523,11 @@ int daw_arr_pitches(const DAW_CLIP *c, int *lo, int *hi) {
 DAW_ARR_HIT daw_arr_hit(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
                         const DAW_ARR_LANE *lanes, int n, int row, int col) {
   DAW_ARR_HIT h = {DAW_ARR_HIT_NONE, -1, -1, -1, -1, daw_arr_col_tick(v, col)};
-  const int r = row + v->top;
-  if (row < 0 || col < 0 || r < 0 || v->lane_h <= 0) {
+  if (row < 0 || col < 0) {
     return h;
   }
-  const int k = r / v->lane_h;
-  if (k >= n) {
+  const int k = daw_arr_lane_at(p, lanes, n, row + v->top);
+  if (k < 0) {
     return h;
   }
   h.kind = DAW_ARR_HIT_LANE;

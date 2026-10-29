@@ -291,6 +291,7 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   int rows = self->h, cols = self->w;
   const int x = daw_screen_left(s);
   relayout(s, rows, cols);
+  ctui_drawn_under_begin(&s->under);
   transport(s, c, cols);
   daw_screen_fill(s, c, 1, 0, cols, "─", &s->frame);
   for (int r = 2; !s->mixer && r < s->sep_row && r < rows - 1; r++) {
@@ -430,6 +431,7 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   }
   daw_screen_mod_ghost(s, c);
   daw_screen_menu_view(s, c, rows, cols);
+  ctui_drawn_under_end(&s->under);
 }
 
 void daw_screen_layout_full(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {

@@ -49,10 +49,14 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       s->n_lanes = daw_arr_lanes(s->p, v->lane_h, s->lanes, DAW_SCREEN_LANES);
       const int at =
           daw_arr_lane_find(s->lanes, s->n_lanes, s->track, s->lane_take);
-      if (at >= 0 && at + dir >= 0 && at + dir < s->n_lanes) {
+      int to = at + dir;
+      while (to >= 0 && to < s->n_lanes && s->lanes[to].slim) {
+        to += dir; /* a folded group's tracks: past them */
+      }
+      if (at >= 0 && to >= 0 && to < s->n_lanes) {
         s->anchor = -1;
-        daw_screen_select_track(s, s->lanes[at + dir].track);
-        s->lane_take = s->lanes[at + dir].take;
+        daw_screen_select_track(s, s->lanes[to].track);
+        s->lane_take = s->lanes[to].take;
         s->reveal = 1;
         return 1;
       }
@@ -223,8 +227,8 @@ int daw_screen_arr_lane_at(const SCREEN *s, int r) {
   if (r < s->lane_row || r >= s->lane_row + s->lane_rows) {
     return -1;
   }
-  const int k = (r - s->lane_row + s->view.top) / s->view.lane_h;
-  return k < s->n_lanes ? k : -1;
+  return daw_arr_lane_at(s->p, s->lanes, s->n_lanes,
+                         r - s->lane_row + s->view.top);
 }
 
 static void header_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
@@ -242,7 +246,7 @@ static void header_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
   s->lane_take = -1;
   /* the second row of an audio track's: ●, its monitoring, its input; a
    * MIDI track's ● */
-  const int row2 = (r - s->lane_row + s->view.top) % s->view.lane_h == 1;
+  const int row2 = r - s->lane_row + s->view.top - s->lanes[k].row == 1;
   if (row2 && t->kind == DAW_TRACK_MIDI && x >= tri) {
     daw_screen_select_track(s, i);
     if (x == tri) {
@@ -349,7 +353,7 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (tc < 0) {
     /* a double click on a name: renamed (Ableton's) */
     const int x = col - daw_screen_left(s);
-    const int on_name = (r - s->lane_row + v->top) % v->lane_h == 0 &&
+    const int on_name = r - s->lane_row + v->top == s->lanes[k].row &&
                         x > 2 + s->lanes[k].depth * 2 && x < TRACKS_W - 12;
     const int again = on_name && s->click_slot == -6 &&
                       now - s->click_ms < DOUBLE_MS &&

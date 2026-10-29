@@ -235,6 +235,9 @@ typedef struct {
   CTUI_WIDGET w;
   int look_on;
   CTUI_LOOK look;
+  /* the look's pictures under the text (the groups' wells), put afresh
+   * every frame */
+  CTUI_DRAWN_UNDER under;
   CTUI_CELL text, dim, frame, sel, accent, warn;
 
   int track;       /* the selected one's index */

@@ -173,7 +173,7 @@ void daw_screen_range_lanes(const SCREEN *s, GCELL *grid, int rows) {
     if (L->take >= 0 || !in_scope(s, L->track)) {
       continue;
     }
-    for (int r = 0; r < v->lane_h; r++) {
+    for (int r = 0; r < L->h; r++) {
       const int y = L->row - v->top + r;
       for (int x = c0; y >= 0 && y < rows && x <= c1; x++) {
         band(s, &grid[y * s->tl_w + x].st);

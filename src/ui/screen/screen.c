@@ -509,6 +509,7 @@ static void run_end(SCREEN *s) {
   daw_pool_free(s->pool); /* no render on it any more */
   daw_pool_free(s->live); /* the engine's gone */
   daw_browser_free(&s->br);
+  ctui_drawn_under_clear(&s->under);
   free(s->plugin_info);
 }
 

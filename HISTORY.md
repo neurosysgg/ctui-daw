@@ -4,6 +4,39 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 95 (2026-10-29) [ctui-wm 299]: groups in the look, folded tracks slim
+
+The user's calls: groups recognizable at a glance (the sunken look of
+ctui-wm's), a folded group's tracks still shown, slim.
+
+- **Slim lanes** (`ui/arrange`): `DAW_ARR_LANE` has its own height and
+  `slim`; a track inside a folded group (any depth) is a one-row lane, its
+  clips thin lines in its colour, its header its name dim (a mute / solo
+  on in the accent). Not a place of its own: `daw_arr_lane_at` (rows to
+  lanes, a binary search) gives a slim row's folded group, so clicks, hits
+  (`daw_arr_hit`), drags and menus act on the group as before;
+  `daw_arr_lane_find` / `_of` skip slim lanes (a hidden track still has
+  no lane), ↑ ↓ step over them; `daw_arr_lanes_rows` the total. Every
+  `lane_h` that meant one lane's rows is its lane's `h` now.
+- **Groups in the look** (screen/arranger.c `groups`): in kitty a group
+  is a raised panel (the face: its header's rows, a strip down the left)
+  holding a sunken well (the groove) with its tracks, nested by depth, put
+  under the text (ctui's `CTUI_DRAWN_UNDER`, `SCREEN.under`, begun and
+  ended every frame); across the lanes its header's band and the well.
+  The groove alone was invisible: it's the user's kitty background
+  (#161616), so the contrast is the panel's. Without the look drawn: a
+  guide (`│` .. `╰`) down its tracks' headers. Left out under the
+  full-screen overlays.
+- **Menus painted** (mod_menu.c): their cells were the terminal's
+  background, so the wells showed through; now the groove a step lighter
+  (kitty leaves a cell of exactly its own background clear) and the
+  look's text (an RGB background turned the default text black).
+- Checked in kitty in a headless sway on alien house (screenshots: the
+  panels nested, PERCUSSIONS folded to ten slim rows, a menu over them);
+  arrange_test's lanes (slim rows, rows to lanes); screens: arrange /
+  import (the guides, the slim rows), menus (their colours) differ as
+  meant, the rest the same (rackmod flaky: an animated modulator).
+
 ## Session 94, later (2026-10-29) [ctui-wm 298]: SerumFX made ours
 
 Xfer's SerumFX (Serum 1's effects, VST2 "YsfX"; ctui-wm's

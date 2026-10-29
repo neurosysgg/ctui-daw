@@ -257,7 +257,8 @@ void daw_screen_tracks_menu(SCREEN *s, int row, int col) {
 /* the row after the last lane, when it's in view: "+ MIDI  + Audio  +
  * Return" in the headers' column (-1 none) */
 static int plus_row(const SCREEN *s) {
-  const int r = s->lane_row + s->n_lanes * s->view.lane_h - s->view.top;
+  const int r =
+      s->lane_row + daw_arr_lanes_rows(s->lanes, s->n_lanes) - s->view.top;
   return r >= s->lane_row && r < s->lane_row + s->lane_rows ? r : -1;
 }
 

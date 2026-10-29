@@ -48,7 +48,7 @@ void daw_screen_auto_toggle(SCREEN *s) {
 
 void daw_screen_auto_lane(SCREEN *s, GCELL *grid, int r0,
                           const DAW_ARR_LANE *L) {
-  if (!s->auto_mode || L->take >= 0) {
+  if (!s->auto_mode || L->take >= 0 || L->slim) {
     return;
   }
   DAW_TRACK *t = s->p->tracks[L->track];
@@ -313,7 +313,8 @@ int daw_screen_auto_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
 static int lane_of_row(const SCREEN *s, int r, int *in) {
   const int rr = r - s->lane_row + s->view.top;
   for (int k = 0; k < s->n_lanes; k++) {
-    if (rr >= s->lanes[k].row && rr < s->lanes[k].row + s->view.lane_h) {
+    if (!s->lanes[k].slim && rr >= s->lanes[k].row &&
+        rr < s->lanes[k].row + s->lanes[k].h) {
       *in = rr - s->lanes[k].row;
       return k;
     }

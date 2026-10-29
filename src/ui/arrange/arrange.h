@@ -72,16 +72,26 @@ typedef struct {
   int depth; /* groups it is inside */
   int row;   /* its first row from the lanes' top, before scrolling */
   int take;  /* -1 the track's own lane, else its take lane (d4d) */
+  int h;     /* its rows: the view's lane_h, 1 slim */
+  int slim;  /* inside a folded group: a row of its clips as lines, not
+              * a lane of its own to select or edit (the group's is) */
 } DAW_ARR_LANE;
 
 /* whether track i is inside a folded group (at any depth) */
 int daw_arr_hidden(const DAW_PROJECT *p, int i);
-/* the tracks shown, in order, lane_h rows each -- a track's take lanes
- * under it while they're shown; how many went into out */
+/* the tracks, in order, lane_h rows each -- a track's take lanes under
+ * it while they're shown; those inside a folded group slim, a row each
+ * (no take lanes); how many went into out */
 int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, DAW_ARR_LANE *out, int cap);
-/* the lane showing track i, -1 if it's folded away */
+/* the lanes' rows together */
+int daw_arr_lanes_rows(const DAW_ARR_LANE *l, int n);
+/* the lane at row r from the lanes' top (scrolling counted), -1 none; a
+ * slim one's folded group's (what a click there is on) */
+int daw_arr_lane_at(const DAW_PROJECT *p, const DAW_ARR_LANE *l, int n, int r);
+/* the lane showing track i, -1 if it's folded away (slim) */
 int daw_arr_lane_of(const DAW_ARR_LANE *l, int n, int track);
-/* the lane showing track i's take lane take (-1: its own), -1 none */
+/* the lane showing track i's take lane take (-1: its own), -1 none (a
+ * slim one isn't) */
 int daw_arr_lane_find(const DAW_ARR_LANE *l, int n, int track, int take);
 /* the clips a lane shows: the track, or its take lane */
 DAW_TRACK *daw_arr_lane_track(const DAW_PROJECT *p, const DAW_ARR_LANE *l);
@@ -190,7 +200,7 @@ typedef struct {
 /* what's at a cell of the lanes (row from the lanes' top on the screen,
  * scrolling counted; col from the timeline's left). A clip's edges are
  * its first and last columns when it's at least 4 wide, else its last
- * one alone. */
+ * one alone. A slim lane is its folded group's (daw_arr_lane_at). */
 DAW_ARR_HIT daw_arr_hit(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
                         const DAW_ARR_LANE *lanes, int n, int row, int col);
 

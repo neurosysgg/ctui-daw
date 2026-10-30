@@ -4,6 +4,56 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 97 (2026-10-29/30) [ctui-wm 301]: track colours, overviews, the library
+
+Two sessions' work, committed together on the 30th.
+
+**Colours and overviews** (confirmed working by the user): a track's own
+colour -- FL's, a .dawproject's, the header's Colour menu, 17 swatches,
+undoable; a group's for its tracks without one; on clips, headers, the
+Mixer and the piano roll, saved in project.json. The devices' and
+lanes' scrollbars as overviews of all they scroll over, a horizontal one
+on the Master row (ctui: a scrollbar's map, a popmenu's swatch, f09a765).
+Open: the converted projects need a re-convert for FL's colours (and the
+library's render check after it), clips have no colour of their own,
+FL's playlist-track colours aren't read. The Serum 2 editors' garbled
+titles weren't reproduced: a screenshot needed.
+
+**The library** (ctui-wm's notes/daw-library.md, l1-l5, all built):
+
+- l1: `daw_project_import`, `daw_project_import_device`, the outline, the
+  browser into a project (◈ ≡ ◆ ▤ ▸), `ctui-daw take`.
+- l2: track presets, `presets/tracks/NAME.json`: the sound, sends by the
+  returns' names, sidechains among its tracks.
+- l3: `import/library.c`: every chain, rack, device -- and run of 2-8
+  effects -- hashed exact and by shape, Merkle trees; 33 projects in
+  0.2 s, 0.02 s cached, 729 candidates. Runs came from the measurement:
+  BASSES MAIN's chains differ further on, so no whole chain recurs in
+  more than 3 projects, while multiband / disperser / disperser /
+  multiband / EQ is in 11.
+- l4: `import/library_vary.c`: what varies gathered into macros.
+  Frequencies are compared octaves aside (the pair is an octave apart in
+  most songs, two in a few); with few variants everything "moves
+  together", so a key takes three or more. Keyed macros rank first, a
+  tweak in one use stays at the common value. DAW_DEVICE gained
+  `macro_name`, `macro_notes`: stepped in semitones, shown and typed as
+  notes. Effects not in a rack get one (daw_chain_group, then the run
+  moved in).
+- l5: the Library place: Tracks / Racks / Runs / Devices, r scan, Enter,
+  → uses, s save. `ctui-daw library scan|list|save`.
+
+The screens caught what the suites didn't: a macro's label read a NULL
+device on the mixer's slots (every screen crashed), and the new prompt's
+ASK entry had missed its table (read past it). `rackmod`'s style differed
+once in 4 runs, a modulation mark's timing: not from this.
+
+Open: a preset's samples and placeholders' states stay where they were
+(paths whole); a big clip's sample loads on the UI thread at import; the
+scan runs on the UI thread (0.2 s here); 546 runs overlap a lot, only
+those a device longer in as many projects are folded; a macro's name
+can't be edited yet; candidates are by shape, so a chain with one device
+more is another candidate.
+
 ## Session 96, later (2026-10-29) [ctui-wm 300]: the vocoder's unrouted sidechain, the library checked
 
 The user, after Xvfb: ill "plays gated white noise through its send",

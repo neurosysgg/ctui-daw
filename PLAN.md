@@ -21,6 +21,17 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, the library (session 97 = ctui-wm 301)
+
+Import from projects, track presets, the scan, macros from what varies,
+the Library place: built (README "The Library", HISTORY.md "Session
+97"). Open: presets aren't self-contained (samples, placeholders' states
+stay where they were); the scan and a big clip's import on the UI
+thread; a macro's name not editable; overlapping runs thinned further if
+the list proves long. Track colours in the converted projects: a
+re-convert, then the render check of the whole library. Serum 2's
+garbled editor titles: not reproduced, a screenshot needed.
+
 ## State, growls live (session 96 = ctui-wm 300)
 
 `--live` routes a render's parts through its insert and keeps its

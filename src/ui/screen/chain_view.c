@@ -613,6 +613,57 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
   area_text(s, c, sl->row + 3, sl->col, val, DAW_UI_SLOT_W, vs, 1);
 }
 
+/* the whole chain in miniature for its scrollbar (Ableton's overview):
+ * a cell of the layout a colour -- each device's panel the track's
+ * colour, darker outside its knobs (deeper in racks lighter, the focused
+ * device's the accent, one switched off grey) */
+static void chain_map(SCREEN *s, uint32_t *m, int mw, int mh) {
+  static const unsigned char DARK[3] = {0x10, 0x10, 0x14},
+                             WHITE[3] = {0xf4, 0xf4, 0xf4},
+                             GREY[3] = {0x6c, 0x6c, 0x74},
+                             MIXER[3] = {0x80, 0x88, 0x98};
+  unsigned char base[3];
+  memcpy(base, daw_screen_track_rgb(s, s->track), 3);
+  DAW_DEVICE *focus = daw_screen_focused(s);
+  for (int i = 0; i < s->lo.n_panels; i++) {
+    const DAW_UI_PANEL *p = &s->lo.panel[i];
+    unsigned char col[3], face[3], knob[3];
+    memcpy(col,
+           !p->dev              ? MIXER
+           : dev_off(s, p->dev) ? GREY
+           : p->dev == focus    ? s->look.color[CTUI_LOOK_ACCENT]
+                                : base,
+           3);
+    daw_screen_mix(face, col, DARK, 62 - 12 * (p->depth < 3 ? p->depth : 3));
+    daw_screen_mix(knob, col, WHITE, 20);
+    const uint32_t f = CTUI_LOOK_CTL_TINT | (uint32_t)face[0] << 16 |
+                       (uint32_t)face[1] << 8 | face[2],
+                   k = CTUI_LOOK_CTL_TINT | (uint32_t)knob[0] << 16 |
+                       (uint32_t)knob[1] << 8 | knob[2];
+    for (int y = p->row; y < p->row + p->h && y < mh; y++) {
+      for (int x = p->col; y >= 0 && x < p->col + p->w && x < mw; x++) {
+        if (x >= 0) {
+          m[(size_t)y * (size_t)mw + (size_t)x] = f;
+        }
+      }
+    }
+    for (int j = 0; j < s->lo.n_slots; j++) {
+      const DAW_UI_SLOT *sl = &s->lo.slot[j];
+      if (sl->panel != i) {
+        continue;
+      }
+      const int w = daw_ui_slot_w(sl) - 1, h = sl->h - 1;
+      for (int y = sl->row + 1; y < sl->row + h && y < mh; y++) {
+        for (int x = sl->col; y >= 0 && x < sl->col + w && x < mw; x++) {
+          if (x >= 0) {
+            m[(size_t)y * (size_t)mw + (size_t)x] = k;
+          }
+        }
+      }
+    }
+  }
+}
+
 void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   DAW_TRACK *t = daw_screen_track(s);
   if (!t) {
@@ -643,9 +694,14 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
 
   /* more left or right: a scrollbar along the area's last row (a click
    * or a drag there scrolls), an arrow either side */
-  if (s->area_h > 1) {
-    daw_screen_scrollbar(s, c, s->area_row + s->area_h - 1, s->area_col,
-                         s->area_w, 0, s->scroll, s->lo.w, s->area_w);
+  if (s->area_h > 1 && s->lo.w > s->area_w) {
+    uint32_t *m = daw_screen_mini(s, s->lo.w, s->lo.h);
+    if (m) {
+      chain_map(s, m, s->lo.w, s->lo.h);
+    }
+    daw_screen_overview(s, c, s->area_row + s->area_h - 1, s->area_col,
+                        s->area_w, 0, s->scroll, s->lo.w, s->area_w, m,
+                        m ? s->lo.w : 0, m ? s->lo.h : 0);
   }
   if (s->scroll > 0) {
     daw_screen_put(s, c, s->area_row + s->area_h / 2, s->area_col - 1, "◀",

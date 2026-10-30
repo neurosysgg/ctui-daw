@@ -78,7 +78,8 @@ static const char *FULL =
     "   <Channel id=\"gc\" role=\"master\" destination=\"mc\">\n"
     "    <Volume unit=\"decibel\" value=\"-6.0206\"/>\n"
     "   </Channel>\n"
-    "   <Track id=\"k\" name=\"Kick\" contentType=\"notes\">\n"
+    "   <Track id=\"k\" name=\"Kick\" contentType=\"notes\" "
+    "color=\"#D9B84A\">\n"
     "    <Channel id=\"kc\" role=\"regular\" destination=\"gc\">\n"
     "     <Volume unit=\"linear\" value=\"0.5\"/>\n"
     "     <Pan unit=\"normalized\" value=\"0.25\"/>\n"
@@ -216,6 +217,8 @@ static void test_full(void) {
     return;
   }
   const DAW_TRACK *g = p->tracks[0], *k = p->tracks[1], *a = p->tracks[2];
+  DAW_TEST_ASSERT(k->color == (0xd9b84au | DAW_COLOR_SET) && !g->color,
+                  "a track's colour (#rrggbb), none where none's said");
   DAW_TEST_ASSERT(
       g->kind == DAW_TRACK_GROUP && !strcmp(g->name, "Drums & Bass") &&
           near(g->chain.mixer.volume, 0.5, 1e-4) && k->kind == DAW_TRACK_MIDI &&

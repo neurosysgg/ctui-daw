@@ -194,6 +194,7 @@ static DAW_TRACK *channel_track(FLP_BUILD *b, size_t i, int parent) {
     return NULL;
   }
   b->track[i] = t;
+  t->color = c->color != d->ch_color ? c->color : 0; /* FL's default: none */
   t->chain.mixer.mute = !c->enabled;
   t->chain.mixer.volume = (float)daw_flp_channel_gain(c->volume);
   t->chain.mixer.pan = pan_of(c->pan, 6400, 6400);
@@ -211,6 +212,7 @@ static DAW_TRACK *channel_track(FLP_BUILD *b, size_t i, int parent) {
         return NULL;
       }
       nt->chain.mixer = t->chain.mixer;
+      nt->color = t->color;
     }
     b->noted[i] = nt;
     daw_flp_sampler(b, nt, c);
@@ -657,6 +659,7 @@ static void place_insert(MIX *m, int i, int parent) {
       return;
     }
     nd->track = t;
+    t->color = in->color ? in->color : t->color; /* the insert's first */
     effects(m, i, &t->chain);
     t->chain.mixer.volume *= (float)insert_gain(m, i);
     const float ip = pan_of(in->pan, 0, 6400);
@@ -681,6 +684,7 @@ static void place_insert(MIX *m, int i, int parent) {
     return;
   }
   nd->track = g;
+  g->color = in->color;
   effects(m, i, &g->chain);
   g->chain.mixer.volume = (float)insert_gain(m, i);
   g->chain.mixer.pan = pan_of(in->pan, 0, 6400);
@@ -863,6 +867,7 @@ void daw_flp_tracks(FLP_BUILD *b) {
           break;
         }
         m.node[i].track = t;
+        t->color = in->color;
         insert_leftovers(&m, i);
         effects(&m, i, &t->chain);
         t->chain.mixer.volume = (float)daw_flp_fader(in->volume);

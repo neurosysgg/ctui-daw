@@ -467,6 +467,10 @@ typedef struct DAW_TRACK {
   /* a group's tracks folded away in the Arrangement (the view's, saved
    * with the project; not an undo step) */
   int folded;
+  /* its colour (FL's, Ableton's: its header, its clips, its strip),
+   * 0xRRGGBB with DAW_COLOR_SET; 0 none -- its group's shows, else the
+   * screen's by its place (an undo step, saved) */
+  uint32_t color;
   DAW_CHAIN chain;
   DAW_CLIP **clips;
   size_t n_clips;
@@ -716,6 +720,15 @@ int daw_device_missing(const DAW_DEVICE *d);
 /* what the screen calls d into buf: a placeholder by its plugin
  * ("Serum 2 (vst3, missing)"), the rest by their type's name */
 const char *daw_device_title(const DAW_DEVICE *d, char *buf, size_t cap);
+
+/* a track's colour set (DAW_TRACK.color's flag) */
+#define DAW_COLOR_SET 0x1000000u
+/* the colour track i shows: its own, else its nearest group's that has
+ * one; 0 none */
+uint32_t daw_track_color(const DAW_PROJECT *p, size_t i);
+/* "#rrggbb" (the # optional, either case) as a colour set; 0 if it isn't
+ * one */
+uint32_t daw_color_parse(const char *s);
 
 DAW_CLIP *daw_clip_add(DAW_TRACK *t, int64_t start, int64_t length);
 /* an audio clip of sample s from its frame offset (no gain, the default

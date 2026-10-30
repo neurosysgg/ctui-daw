@@ -417,6 +417,9 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
                   : t->kind == DAW_TRACK_RETURN ? "return"
                                                 : "midi",
                   t->parent, t->folded ? " \"folded\": true," : "");
+  if (t->color & DAW_COLOR_SET) {
+    ctui_buf_printf(b, " \"color\": \"#%06" PRIx32 "\",", t->color & 0xffffffu);
+  }
   if (t->kind == DAW_TRACK_AUDIO) {
     static const char *const MONITOR[] = {"auto", "in", "off"};
     indent(b, in + 1);

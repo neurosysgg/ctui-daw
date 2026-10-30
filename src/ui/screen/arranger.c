@@ -45,12 +45,58 @@ void daw_screen_mix(unsigned char out[3], const unsigned char a[3],
   }
 }
 
-const unsigned char *daw_screen_track_rgb(int i) {
-  return PALETTE[(size_t)(i < 0 ? 0 : i) % N_PALETTE];
+/* the colours a track can be given (its header's menu), FL's picker's
+ * spread; DAW_SCREEN_ARR_COLOR + 1 + k is the k-th, + 0 none */
+const DAW_SCREEN_COLOR DAW_SCREEN_COLORS[DAW_SCREEN_N_COLORS] = {
+    {"&Red", 0xe05050},    {"&Orange", 0xe08a4f},  {"&Amber", 0xe0b040},
+    {"&Yellow", 0xd9d04a}, {"&Lime", 0xa8d050},    {"&Green", 0x5cb85c},
+    {"&Mint", 0x50c8a0},   {"&Teal", 0x40b0b0},    {"&Cyan", 0x50c0e0},
+    {"&Sky", 0x5a9bd8},    {"&Blue", 0x4a6ad8},    {"&Violet", 0x8a6ad8},
+    {"&Purple", 0xb060d0}, {"&Fuchsia", 0xd050b0}, {"P&ink", 0xe080a8},
+    {"Bro&wn", 0xa07850},  {"Gr&ey", 0x909098},
+};
+
+/* track i's colour: its own or its group's (daw_track_color), else the
+ * palette's by its place -- a buffer of a ring of four, so a few can be
+ * held at once */
+const unsigned char *daw_screen_track_rgb(const SCREEN *s, int i) {
+  static unsigned char ring[4][3];
+  static int at;
+  const uint32_t own = i >= 0 && (size_t)i < s->p->n_tracks
+                           ? daw_track_color(s->p, (size_t)i)
+                           : 0;
+  if (!own) {
+    return PALETTE[(size_t)(i < 0 ? 0 : i) % N_PALETTE];
+  }
+  unsigned char *out = ring[at++ & 3];
+  out[0] = (unsigned char)(own >> 16);
+  out[1] = (unsigned char)(own >> 8);
+  out[2] = (unsigned char)own;
+  return out;
 }
 
-int daw_screen_track_ansi(int i) {
-  return ANSI[(size_t)(i < 0 ? 0 : i) % (sizeof ANSI / sizeof *ANSI)];
+/* ... without a look: the ANSI colour nearest its hue (grey: white) */
+int daw_screen_track_ansi(const SCREEN *s, int i) {
+  const uint32_t own = i >= 0 && (size_t)i < s->p->n_tracks
+                           ? daw_track_color(s->p, (size_t)i)
+                           : 0;
+  if (!own) {
+    return ANSI[(size_t)(i < 0 ? 0 : i) % (sizeof ANSI / sizeof *ANSI)];
+  }
+  const int r = (int)(own >> 16 & 0xff), g = (int)(own >> 8 & 0xff),
+            b = (int)(own & 0xff);
+  const int hi = r > g ? (r > b ? r : b) : (g > b ? g : b);
+  const int lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+  if (hi - lo < 40) {
+    return CTUI_COLOR_WHITE;
+  }
+  /* each channel on when it's near the strongest: red + green yellow, ... */
+  const int on =
+      (r * 2 > hi + lo) | (g * 2 > hi + lo) << 1 | (b * 2 > hi + lo) << 2;
+  static const int BY[8] = {
+      CTUI_COLOR_WHITE, CTUI_COLOR_RED,     CTUI_COLOR_GREEN, CTUI_COLOR_YELLOW,
+      CTUI_COLOR_BLUE,  CTUI_COLOR_MAGENTA, CTUI_COLOR_CYAN,  CTUI_COLOR_WHITE};
+  return BY[on];
 }
 
 /* track i's clips: their title row, their body (dots in the colour on a
@@ -67,8 +113,7 @@ static CLIP_STYLE clip_style(const SCREEN *s, int i) {
   const int ice =
       i >= 0 && (size_t)i < s->p->n_tracks && s->p->tracks[i]->frozen;
   if (!s->look_on) {
-    const int c =
-        ice ? CTUI_COLOR_CYAN : ANSI[(size_t)i % (sizeof ANSI / sizeof *ANSI)];
+    const int c = ice ? CTUI_COLOR_CYAN : daw_screen_track_ansi(s, i);
     cs.title = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = c};
     cs.body = (CTUI_CELL){.fg = c, .bg = CTUI_COLOR_BLACK};
     cs.title_sel = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = CTUI_COLOR_WHITE};
@@ -78,7 +123,7 @@ static CLIP_STYLE clip_style(const SCREEN *s, int i) {
   }
   static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
   static const unsigned char WHITE[3] = {0xf4, 0xf4, 0xf4};
-  const unsigned char *col = ice ? ICE : PALETTE[(size_t)i % N_PALETTE];
+  const unsigned char *col = ice ? ICE : daw_screen_track_rgb(s, i);
   unsigned char dark[3], lit[3], lit_dark[3];
   daw_screen_mix(dark, col, BLACK, 72);
   daw_screen_mix(lit, col, WHITE, 55);
@@ -218,6 +263,105 @@ void daw_screen_arranger_layout(SCREEN *s) {
   v->top = v->top < 0 ? 0 : v->top;
   if (s->follow && s->st.playing) {
     daw_arr_follow(v, daw_tempo_map_tick(&s->p->tempo, s->st.frame), s->tl_w);
+  }
+}
+
+/* --- the overviews ------------------------------------------------------ */
+
+/* how far the song goes, in the timeline's columns: its last clip's end
+ * or the view's right edge, whichever's later */
+int daw_screen_time_cols(const SCREEN *s) {
+  const DAW_ARR_VIEW *v = &s->view;
+  int64_t end = v->left + (int64_t)s->tl_w * v->zoom;
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    const DAW_TRACK *t = s->p->tracks[i];
+    for (size_t k = 0; k < t->n_clips; k++) {
+      end = daw_clip_end(t->clips[k]) > end ? daw_clip_end(t->clips[k]) : end;
+    }
+  }
+  const int64_t cols = v->zoom > 0 ? (end + v->zoom - 1) / v->zoom : 0;
+  return cols > INT32_MAX / 2 ? INT32_MAX / 2 : (int)cols;
+}
+
+static uint32_t tint(const unsigned char rgb[3]) {
+  return CTUI_LOOK_CTL_TINT | (uint32_t)rgb[0] << 16 | (uint32_t)rgb[1] << 8 |
+         rgb[2];
+}
+
+/* the lanes' clips in miniature over the song (cols of the timeline's
+ * columns) into m, mw buckets across: each lane its row (per_lane) or
+ * its rows as the lanes show them; a group's header row its colour, dark */
+static void lanes_map(SCREEN *s, uint32_t *m, int mw, int mh, int cols,
+                      int per_lane) {
+  static const unsigned char DARK[3] = {0x10, 0x10, 0x14},
+                             GREY[3] = {0x6c, 0x6c, 0x74};
+  const int64_t ticks = (int64_t)cols * s->view.zoom;
+  int row = 0;
+  for (int k = 0; k < s->n_lanes && ticks > 0; k++) {
+    const DAW_ARR_LANE *L = &s->lanes[k];
+    if (per_lane && L->take >= 0) {
+      continue;
+    }
+    const int r0 = per_lane ? row++ : L->row,
+              r1 = per_lane ? r0 + 1 : r0 + L->h;
+    const DAW_TRACK *t = daw_arr_lane_track(s->p, L);
+    if (!t || L->take >= 0 || r0 >= mh) {
+      continue;
+    }
+    const unsigned char *rgb = daw_screen_track_rgb(s, L->track);
+    if (t->kind == DAW_TRACK_GROUP && !per_lane) {
+      unsigned char dark[3];
+      daw_screen_mix(dark, rgb, DARK, 70);
+      for (int x = 0; x < mw; x++) {
+        m[(size_t)r0 * (size_t)mw + (size_t)x] = tint(dark);
+      }
+      continue;
+    }
+    const uint32_t on = tint(rgb), off = tint(GREY);
+    for (size_t i = 0; i < t->n_clips; i++) {
+      const DAW_CLIP *c = t->clips[i];
+      int b0 = (int)(c->start * mw / ticks),
+          b1 = (int)((daw_clip_end(c) - 1) * mw / ticks);
+      b0 = b0 < 0 ? 0 : b0;
+      b1 = b1 >= mw ? mw - 1 : b1;
+      for (int y = r0; y < r1 && y < mh; y++) {
+        for (int x = b0; x <= b1; x++) {
+          m[(size_t)y * (size_t)mw + (size_t)x] = c->muted ? off : on;
+        }
+      }
+    }
+  }
+}
+
+/* the lanes' scrollbar (the timeline's last column) and the song's
+ * (the master's row under the lanes), each over its miniature */
+static void overviews(SCREEN *s, CTUI_COMPOSITOR *c) {
+  const DAW_ARR_VIEW *v = &s->view;
+  const int cols = daw_screen_time_cols(s);
+  const int total = daw_arr_lanes_rows(s->lanes, s->n_lanes);
+  if (total > s->lane_rows) {
+    const int mw = 32;
+    uint32_t *m = daw_screen_mini(s, mw, total);
+    if (m) {
+      lanes_map(s, m, mw, total, cols, 0);
+    }
+    daw_screen_overview(s, c, s->lane_row, s->tl_col + s->tl_w, s->lane_rows, 1,
+                        v->top, total, s->lane_rows, m, m ? mw : 0,
+                        m ? total : 0);
+  }
+  const int first = v->zoom > 0 ? (int)(v->left / v->zoom) : 0;
+  int lanes = 0;
+  for (int k = 0; k < s->n_lanes; k++) {
+    lanes += s->lanes[k].take < 0;
+  }
+  if (cols > s->tl_w && lanes) {
+    const int mw = cols < 2048 ? cols : 2048;
+    uint32_t *m = daw_screen_mini(s, mw, lanes);
+    if (m) {
+      lanes_map(s, m, mw, lanes, cols, 1);
+    }
+    daw_screen_overview(s, c, s->lane_row + s->lane_rows, s->tl_col, s->tl_w, 0,
+                        first, cols, s->tl_w, m, m ? mw : 0, m ? lanes : 0);
   }
 }
 
@@ -495,6 +639,27 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
   }
 }
 
+/* track i's colour as a cell's ink (a header's tab, a strip's) */
+CTUI_CELL daw_screen_track_ink(const SCREEN *s, int i) {
+  if (!s->look_on) {
+    return (CTUI_CELL){.fg = daw_screen_track_ansi(s, i)};
+  }
+  CTUI_CELL c = daw_screen_rgb(daw_screen_track_rgb(s, i),
+                               (const unsigned char[3]){0, 0, 0}, 0);
+  c.color_mode = CTUI_COLOR_MODE_RGB_FG;
+  return c;
+}
+
+/* its colour's tab down the left of a header's rows (FL's, Ableton's) */
+static void tab(SCREEN *s, CTUI_COMPOSITOR *c, int row, int h, int col, int i) {
+  const CTUI_CELL ink = daw_screen_track_ink(s, i);
+  for (int r = 0; r < h; r++) {
+    if (row + r >= s->lane_row && row + r < s->lane_row + s->lane_rows) {
+      daw_screen_put(s, c, row + r, col, "▌", &ink);
+    }
+  }
+}
+
 static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
   const int x = daw_screen_left(s);
   const int i = s->lanes[lane_k].track;
@@ -515,6 +680,7 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
       daw_screen_fill(s, c, row, x, TRACKS_W, " ", st);
     }
     const int ind = s->lanes[lane_k].depth * 2;
+    tab(s, c, row, 1, x + ind, i);
     char label[128], name[144];
     daw_mix_label(s->p, i, label, sizeof label);
     snprintf(name, sizeof name, "%s%s",
@@ -553,6 +719,7 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
       daw_screen_fill(s, c, y, x, TRACKS_W, " ", st);
     }
   }
+  tab(s, c, row, s->lanes[lane_k].h, x + s->lanes[lane_k].depth * 2, i);
   if (row < s->lane_row || row >= s->lane_row + s->lane_rows) {
     return;
   }
@@ -873,9 +1040,9 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     }
   }
   free(grid);
-  /* more lanes above or below: the scrollbar in the last column */
-  daw_screen_scrollbar(s, c, s->lane_row, s->tl_col + w, rows, 1, v->top,
-                       daw_arr_lanes_rows(s->lanes, s->n_lanes), rows);
+  /* more lanes above or below, more song left or right: the scrollbars
+   * over their overviews */
+  overviews(s, c);
   daw_screen_arranger_plus(s, c);
   const int mrow = s->lane_row + rows;
   daw_screen_put(s, c, mrow, daw_screen_left(s) + 1, "Master", &s->dim);

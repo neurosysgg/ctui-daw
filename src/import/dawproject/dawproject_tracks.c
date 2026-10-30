@@ -431,6 +431,9 @@ void daw_dp_track(CTX *c, int tr, int parent, int *master_seen) {
     return;
   }
   int index = daw_track_index(c->p, t);
+  char color[16];
+  daw_dp_attr_str(n, "color", color, sizeof color);
+  t->color = daw_color_parse(color); /* "#rrggbb", Lane's */
   id_add(c, n, t);
   if (channel >= 0) {
     id_add(c, daw_dp_node(c, channel), t);

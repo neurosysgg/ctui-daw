@@ -127,6 +127,7 @@ typedef struct {
   size_t n_layer, cap_layer;
   int insert;          /* the mixer insert it feeds (104, older 22) */
   int32_t volume, pan; /* 219: 0..12800 (FLP_UNSET none), pan 6400 centre */
+  uint32_t color;      /* 128's (daw_flp_color's; 0 none) */
   FLP_APOINT *points;  /* an automation clip's (234) */
   size_t n_points;
 } FLP_CHANNEL;
@@ -143,6 +144,7 @@ typedef struct {
 typedef struct {
   int stored; /* its 236 seen */
   char *name;
+  uint32_t color; /* 149's, written for those coloured (0 none) */
   uint32_t flags;
   FLP_SLOT slot[FLP_SLOTS];
   /* 235: routed to each insert; 225: the route's level (FLP_UNSET 100 %,
@@ -216,6 +218,8 @@ typedef struct {
   FLP_INSERT *ins;     /* FLP_MAX_INSERTS of them (NULL: no mixer) */
   int n_ins;           /* stored */
   char *ins_name;      /* the next insert's (its 204 comes before its 236) */
+  uint32_t ins_color;  /* ... and its 149 */
+  uint32_t ch_color;   /* the channels' most common colour: FL's default */
   FLP_SLOT pending;    /* a slot's plugin before its index (98) */
   FLP_REMOTE *remotes; /* the automation clips' targets */
   size_t n_remotes, cap_remotes;
@@ -234,6 +238,9 @@ void daw_flp_doc_free(FLP_DOC *doc);
 int daw_flp_grow(void *arr, size_t *cap, size_t n, size_t elem);
 __attribute__((format(printf, 2, 3))) void daw_flp_report(FLP_DOC *doc,
                                                           const char *fmt, ...);
+/* FL's colour (R, G, B in a 128 / 149 event's first bytes) as a
+ * DAW_TRACK.color */
+uint32_t daw_flp_color(uint32_t v);
 /* the channel numbered num, NULL none */
 FLP_CHANNEL *daw_flp_channel(const FLP_DOC *doc, int num);
 /* a COM-ordered (Windows') 16-byte class id as VST3's 32 hex digits */

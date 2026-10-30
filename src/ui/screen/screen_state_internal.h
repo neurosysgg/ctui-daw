@@ -162,6 +162,8 @@ enum {
   DAW_SCREEN_ARR_TIME_CUT,
   DAW_SCREEN_ARR_TIME_PASTE,
   DAW_SCREEN_ARR_TIME_DUPLICATE,
+  /* + 0: the tracks' colours taken off; + 1 + k: DAW_SCREEN_COLORS[k] */
+  DAW_SCREEN_ARR_COLOR = 256,
 };
 /* the piano roll's (daw_screen_roll_act) */
 enum {
@@ -259,7 +261,10 @@ typedef struct {
   int focus_seen;
   /* a scrollbar dragged: SB_LANES the lanes' (its last column), SB_CHAIN
    * the devices' (the area's last row) */
-  enum { SB_NONE, SB_LANES, SB_CHAIN } sb_drag;
+  enum { SB_NONE, SB_LANES, SB_CHAIN, SB_TIME } sb_drag;
+  /* the overviews' maps (daw_screen_overview), one drawn at a time */
+  uint32_t *mini;
+  size_t mini_cap;
   int focus; /* a slot, -1 none */
 
   /* a knob dragged up / down (a matrix row's amount: across, from x0) */

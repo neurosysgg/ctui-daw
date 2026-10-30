@@ -255,7 +255,7 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
     }
   }
   const CTUI_CELL st =
-      s->look_on ? daw_screen_rgb(daw_screen_track_rgb(s->track),
+      s->look_on ? daw_screen_rgb(daw_screen_track_rgb(s, s->track),
                                   (const unsigned char[3]){0x18, 0x18, 0x1c}, 0)
                  : s->text;
   for (int r = 0; r < h; r++) {

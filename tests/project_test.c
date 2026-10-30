@@ -628,6 +628,46 @@ static void test_view(void) {
   daw_project_free(p);
 }
 
+/* a track's colour (session 97): "color": "#rrggbb" only when it has
+ * one; a group's shown by its tracks without; text that isn't one none */
+static void test_colors(void) {
+  DAW_TEST_ASSERT(
+      daw_color_parse("#E08a4F") == (0xe08a4fu | DAW_COLOR_SET) &&
+          daw_color_parse("102030") == (0x102030u | DAW_COLOR_SET) &&
+          !daw_color_parse("#12345") && !daw_color_parse("#1234567") &&
+          !daw_color_parse("#12345g") && !daw_color_parse(NULL),
+      "parsed: #rrggbb, the # optional; else none");
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *g = daw_track_add(p, "Group", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *in = daw_track_add(p, "In", DAW_TRACK_MIDI, 0);
+  DAW_TRACK *own = daw_track_add(p, "Own", DAW_TRACK_MIDI, 0);
+  DAW_TRACK *out = daw_track_add(p, "Out", DAW_TRACK_MIDI, -1);
+  if (!g || !in || !own || !out) {
+    DAW_TEST_ASSERT(0, "the tracks made");
+    daw_project_free(p);
+    return;
+  }
+  char *plain = text_of(p, NULL);
+  DAW_TEST_ASSERT(plain && !strstr(plain, "\"color\""), "none: not written");
+  g->color = 0x804020u | DAW_COLOR_SET;
+  own->color = 0x00ff7fu | DAW_COLOR_SET;
+  DAW_TEST_ASSERT(daw_track_color(p, 1) == g->color &&
+                      daw_track_color(p, 2) == own->color &&
+                      !daw_track_color(p, 3),
+                  "shown: its own, else its group's, else none");
+  char *t = text_of(p, NULL);
+  DAW_PROJECT *q = t ? parse(t, NULL, NULL, 0) : NULL;
+  DAW_TEST_ASSERT(t && strstr(t, "\"color\": \"#804020\"") && q &&
+                      q->n_tracks == 4 && q->tracks[0]->color == g->color &&
+                      !q->tracks[1]->color &&
+                      q->tracks[2]->color == own->color && !q->tracks[3]->color,
+                  "saved and loaded back");
+  daw_project_free(q);
+  free(t);
+  free(plain);
+  daw_project_free(p);
+}
+
 /* a muted clip (session 91): "muted": true, only when it is */
 static void test_muted(void) {
   DAW_PROJECT *p = daw_project_new(RATE);
@@ -659,6 +699,7 @@ static void test_muted(void) {
 int main(void) {
   test_muted();
   test_view();
+  test_colors();
   test_automation();
   test_returns();
   test_inputs();

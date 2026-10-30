@@ -107,7 +107,7 @@ typedef struct {
 static NOTE_STYLE note_style(const SCREEN *s, float velocity) {
   NOTE_STYLE ns;
   if (!s->look_on) {
-    const int c = daw_screen_track_ansi(s->track);
+    const int c = daw_screen_track_ansi(s, s->track);
     ns.note = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = c};
     ns.sel = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = CTUI_COLOR_WHITE};
     ns.out = (CTUI_CELL){.fg = c, .attr = CTUI_ATTR_DIM};
@@ -117,7 +117,7 @@ static NOTE_STYLE note_style(const SCREEN *s, float velocity) {
   }
   static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
   static const unsigned char WHITE[3] = {0xf4, 0xf4, 0xf4};
-  const unsigned char *col = daw_screen_track_rgb(s->track);
+  const unsigned char *col = daw_screen_track_rgb(s, s->track);
   unsigned char body[3], lit[3], dim[3];
   /* quieter notes darker: down to 55 % black at velocity 0 */
   daw_screen_mix(body, col, BLACK, (int)((1.0f - velocity) * 55.0f));

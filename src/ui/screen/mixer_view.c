@@ -161,13 +161,13 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
       static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
       static const unsigned char WHITE[3] = {0xf4, 0xf4, 0xf4};
       unsigned char lit[3];
-      daw_screen_mix(lit, daw_screen_track_rgb(i), WHITE, 55);
-      head = daw_screen_rgb(BLACK, picked ? lit : daw_screen_track_rgb(i),
+      daw_screen_mix(lit, daw_screen_track_rgb(s, i), WHITE, 55);
+      head = daw_screen_rgb(BLACK, picked ? lit : daw_screen_track_rgb(s, i),
                             picked ? CTUI_ATTR_BOLD : 0);
     } else if (t) {
       head = (CTUI_CELL){.fg = CTUI_COLOR_BLACK,
                          .bg = picked ? CTUI_COLOR_WHITE
-                                      : daw_screen_track_ansi(i)};
+                                      : daw_screen_track_ansi(s, i)};
     }
     char label[160], name[176];
     daw_mix_label(s->p, i, label, sizeof label);

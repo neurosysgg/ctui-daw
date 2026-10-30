@@ -48,6 +48,28 @@ static void header_menu(SCREEN *s, int row, int col) {
                                 .arg = DAW_SCREEN_ARR_RENAME};
   int first, last;
   daw_screen_arr_range(s, &first, &last);
+  /* its colour (FL's): the palette's, the one it has dotted */
+  CTUI_POPMENU_ITEM *colors = s->menu_sub[7];
+  colors[0] = (CTUI_POPMENU_ITEM){
+      .label = "&None (by its place)",
+      .act = DAW_SCREEN_ACT_ARR,
+      .arg = DAW_SCREEN_ARR_COLOR,
+      .flags = CTUI_POPMENU_RADIO |
+               (t->color & DAW_COLOR_SET ? 0 : CTUI_POPMENU_CHECKED)};
+  for (int k = 0; k < DAW_SCREEN_N_COLORS; k++) {
+    const uint32_t rgb = DAW_SCREEN_COLORS[k].rgb;
+    colors[1 + k] = (CTUI_POPMENU_ITEM){
+        .label = DAW_SCREEN_COLORS[k].label,
+        .act = DAW_SCREEN_ACT_ARR,
+        .arg = DAW_SCREEN_ARR_COLOR + 1 + k,
+        .flags = CTUI_POPMENU_RADIO |
+                 (t->color == (rgb | DAW_COLOR_SET) ? CTUI_POPMENU_CHECKED : 0),
+        .swatch = CTUI_POPMENU_SWATCH | rgb};
+  }
+  it[n++] = (CTUI_POPMENU_ITEM){.label = last > first ? "C&olour the tracks"
+                                                      : "C&olour",
+                                .sub = colors,
+                                .sub_count = 1 + DAW_SCREEN_N_COLORS};
   it[n++] = (CTUI_POPMENU_ITEM){.label = last > first ? "&Group the tracks"
                                                       : "&Group the track",
                                 .keys = "Ctrl+G",

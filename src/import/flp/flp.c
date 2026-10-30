@@ -606,12 +606,17 @@ static void mixer_event(FLP_DOC *doc, int *cur, int id, const uint8_t *p,
     free(in->name);
     in->name = doc->ins_name; /* its name came before it */
     doc->ins_name = NULL;
+    in->color = doc->ins_color; /* ... and its colour */
+    doc->ins_color = 0;
     if (n >= 8) {
       in->flags = u32(p + 4);
     }
     break;
   case 204:
     set_text(doc, &doc->ins_name, p, n);
+    break;
+  case 149:
+    doc->ins_color = daw_flp_color(v);
     break;
   case 201:
     pending_clear(doc);
@@ -676,6 +681,9 @@ static void channel_event(FLP_DOC *doc, FLP_CHANNEL *c, int id,
     break;
   case 104:
     c->insert = (int)v;
+    break;
+  case 128:
+    c->color = daw_flp_color(v);
     break;
   case 70:
     c->fx_flags = v;
@@ -852,6 +860,10 @@ static void event(FLP_DOC *doc, STATE *s, int id, const uint8_t *p, size_t n,
   }
 }
 
+uint32_t daw_flp_color(uint32_t v) {
+  return (v & 0xffu) << 16 | (v & 0xff00u) | (v >> 16 & 0xffu) | DAW_COLOR_SET;
+}
+
 int daw_flp_read(FLP_DOC *doc, const uint8_t *b, size_t n, char *err,
                  size_t errlen) {
   doc->arrangement = -1;
@@ -921,6 +933,18 @@ int daw_flp_read(FLP_DOC *doc, const uint8_t *b, size_t n, char *err,
     }
     event(doc, &s, id, b + p, len, v);
     p += len;
+  }
+  /* the colour most channels have: FL's default, a track coloured
+   * only by another */
+  for (size_t i = 0, best = 0; i < doc->n_ch; i++) {
+    size_t same = 0;
+    for (size_t k = 0; k < doc->n_ch; k++) {
+      same += doc->ch[k].color == doc->ch[i].color;
+    }
+    if (same > best) {
+      best = same;
+      doc->ch_color = doc->ch[i].color;
+    }
   }
   /* 216 holds the controls FL starts the song at -- an automated one's
    * first value, "init song with this position" -- 225 where they were

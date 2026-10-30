@@ -127,7 +127,11 @@
  *   time     the fixture's time over every track: a bar of silence
  *            put in at bar 1 (ctrl+I), deleted (ctrl+shift+Del); bar 1
  *            duplicated after it, undone; copied, pasted with its time
- *            at bar 4 */
+ *            at bar 4
+ *   colours  the fixture: a track's header menu, its Colour submenu (the
+ *            swatches), Orange picked; undone; zoomed in, the lanes
+ *            taller: the lanes' and the song's overviews, the song's
+ *            clicked along */
 #define _DEFAULT_SOURCE /* mkdtemp */
 
 #include "harness/harness.h"
@@ -733,6 +737,19 @@ static const CTUI_HARNESS_STEP plugins_steps[] = {
     K(CTUI_HK_ENTER), D, K(CTUI_HK_ESC), K(CTUI_HK_UP), K(CTUI_HK_UP),
     K(CTUI_HK_UP), K(CTUI_HK_LEFT), D, K(CTUI_HK_ESC), D, BYE};
 
+/* session 97: a track's colour from its header's menu; the
+ * Arrangement's overviews (its scrollbars over the clips in miniature) */
+static const CTUI_HARNESS_STEP colours_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q,
+    /* the first track's header: its menu, Colour, Orange */
+    CLICK(2, 5, 4), D, K("o"), D, K("o"), D,
+    /* undone: the palette's again */
+    K("\x1a"), D,
+    /* zoomed in four times, the lanes taller three times */
+    K("===="), K("\x1b=\x1b=\x1b="), D,
+    /* the song's overview clicked near its end */
+    CLICK(0, 100, 17), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -773,7 +790,8 @@ static const struct {
              {"rackmod", rackmod_steps, 1, 40, 200},
              {"wheel", wheel_steps, 1, 30, 110},
              {"range", range_steps, 1, 30, 110},
-             {"time", time_steps, 1, 30, 110}};
+             {"time", time_steps, 1, 30, 110},
+             {"colours", colours_steps, 1, 30, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

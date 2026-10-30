@@ -973,6 +973,37 @@ int daw_device_missing(const DAW_DEVICE *d) {
                      !strcmp(d->type->id, "daw.missing_instrument"));
 }
 
+uint32_t daw_track_color(const DAW_PROJECT *p, size_t i) {
+  for (size_t n = 0; i < p->n_tracks && n <= p->n_tracks; n++) {
+    const DAW_TRACK *t = p->tracks[i];
+    if (t->color & DAW_COLOR_SET) {
+      return t->color;
+    }
+    if (t->parent < 0) {
+      break;
+    }
+    i = (size_t)t->parent;
+  }
+  return 0;
+}
+
+uint32_t daw_color_parse(const char *s) {
+  uint32_t v = 0;
+  s += s && *s == '#';
+  for (int i = 0; s && i < 6; i++) {
+    const char c = s[i];
+    const int d = c >= '0' && c <= '9'   ? c - '0'
+                  : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                  : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                         : -1;
+    if (d < 0) {
+      return 0;
+    }
+    v = v << 4 | (uint32_t)d;
+  }
+  return s && !s[6] ? v | DAW_COLOR_SET : 0;
+}
+
 const char *daw_device_title(const DAW_DEVICE *d, char *buf, size_t cap) {
   if (!daw_device_missing(d)) {
     return d->type->name;

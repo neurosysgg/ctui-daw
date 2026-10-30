@@ -233,6 +233,7 @@ static void mixer(BUF *e) {
   ev_data(e, 213, "lim", 3);
   ev(e, 98, 0);
   static const int to_master[] = {0}, to_drums[] = {1}, from_bass[] = {0, 1, 4};
+  ev(e, 149, 0x204080); /* DRUMS coloured: R, G, B (its name's way) */
   insert(e, "DRUMS", 0x0c, drums, to_master, 1);
   insert(e, "KICK", 0x0c, kick, to_drums, 1);
   insert(e, "BASS", 0x0c, NULL, from_bass, 3);
@@ -285,6 +286,7 @@ static unsigned char *song(size_t rs, size_t *n) {
   /* channels */
   ev(&e, 64, 0);
   ev(&e, 21, 0);
+  ev(&e, 128, 0x112233); /* coloured; the rest FL's default (none here) */
   ev_wide(&e, 203, "Kick");
   ev_wide(&e, 196, "C:\\Users\\x\\Packs\\kick.wav");
   ev(&e, 135, 48);
@@ -471,6 +473,14 @@ static void test_mixer(const DAW_PROJECT *p) {
     DAW_TEST_ASSERT(0, "the mixer's tracks there");
     return;
   }
+  DAW_TEST_ASSERT(drums->color == (0x804020u | DAW_COLOR_SET) &&
+                      kick->color == (0x332211u | DAW_COLOR_SET) &&
+                      !bass->color && !verb->color && !osc->color,
+                  "colours: an insert's (a group's), a channel's not FL's "
+                  "default, none else");
+  DAW_TEST_ASSERT(daw_track_color(p, (size_t)daw_track_index(p, osc)) ==
+                      drums->color,
+                  "a track without one shows its group's");
   const int gi = daw_track_index(p, drums);
   const double top = pow(10, 5.6 / 20);
   DAW_TEST_ASSERT(drums->kind == DAW_TRACK_GROUP && drums->parent == -1 &&
@@ -2971,6 +2981,9 @@ static void test_import(void) {
             : NULL;
     DAW_TEST_ASSERT(qk && qb && qk->input[1].track == qb->id,
                     "loaded back: a placeholder's sidechain kept");
+    DAW_TEST_ASSERT(qd && qb && qd->color == (0x804020u | DAW_COLOR_SET) &&
+                        !qb->color,
+                    "loaded back: the colours");
     DAW_TEST_ASSERT(q && q->n_tracks == 6 && ql && ql->state &&
                         strstr(ql->state, ".vstpreset") &&
                         track_named(q, "Kick")->n_clips == 2 &&

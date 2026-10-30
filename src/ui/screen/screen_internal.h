@@ -81,6 +81,16 @@ void daw_screen_toggle(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
 void daw_screen_scrollbar(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                           int len, int vertical, int first, int total,
                           int shown);
+/* ... over a miniature of all it scrolls over (an overview, Ableton's):
+ * mw x mh colours, rows first (0xRRGGBB with CTUI_LOOK_CTL_TINT: one
+ * there), the first along its axis at 0 -- ctui's drawn control, else
+ * half blocks, dimmed outside the thumb; NULL map: the plain one */
+void daw_screen_overview(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                         int len, int vertical, int first, int total, int shown,
+                         const uint32_t *map, int mw, int mh);
+/* the overviews' map, w x h cleared (the screen's, until the next
+ * one); NULL out of memory or empty */
+uint32_t *daw_screen_mini(SCREEN *s, int w, int h);
 /* the first shown for the pointer at pos of a scrollbar len long: the
  * thumb's middle there, held inside */
 int daw_screen_scroll_at(int pos, int len, int total, int shown);

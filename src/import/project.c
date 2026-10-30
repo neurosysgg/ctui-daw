@@ -444,6 +444,7 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
     }
     t->folded = t->kind == DAW_TRACK_GROUP &&
                 ctui_json_bool(ctui_json_get(tv, "folded"), 0);
+    t->color = daw_color_parse(ctui_json_str(ctui_json_get(tv, "color"), ""));
     if (t->kind == DAW_TRACK_AUDIO && !read_input(t, tv)) {
       fail(r, "%s", "out of memory");
       return 0;

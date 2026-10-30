@@ -15,8 +15,22 @@ CTUI_CELL daw_screen_rgb(const unsigned char fg[3], const unsigned char bg[3],
                          unsigned attr);
 void daw_screen_mix(unsigned char out[3], const unsigned char a[3],
                     const unsigned char b[3], int pct_b);
-const unsigned char *daw_screen_track_rgb(int i);
-int daw_screen_track_ansi(int i);
+const unsigned char *daw_screen_track_rgb(const SCREEN *s, int i);
+int daw_screen_track_ansi(const SCREEN *s, int i);
+CTUI_CELL daw_screen_track_ink(const SCREEN *s, int i);
+/* the song's length in the timeline's columns (its last clip's end, or
+ * the view's right edge): the song's scrollbar's whole */
+int daw_screen_time_cols(const SCREEN *s);
+/* the colours a track's menu offers */
+typedef struct {
+  const char *label;
+  uint32_t rgb;
+} DAW_SCREEN_COLOR;
+#define DAW_SCREEN_N_COLORS 17
+extern const DAW_SCREEN_COLOR DAW_SCREEN_COLORS[DAW_SCREEN_N_COLORS];
+/* the tracks selected (or the one) given colour k of DAW_SCREEN_COLORS
+ * (-1: none, back to the palette's), an undo step */
+void daw_screen_color_tracks(SCREEN *s, int k);
 /* the lines a view's lanes draw (2 a bar, 1 the grid's), and the
  * grid's style */
 void daw_screen_grid_lines(SCREEN *s, const DAW_ARR_VIEW *v, DAW_ARR_GRID g,

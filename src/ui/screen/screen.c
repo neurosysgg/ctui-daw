@@ -369,16 +369,74 @@ void daw_screen_toggle(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
   daw_screen_put(s, c, row, col, glyph, st);
 }
 
+uint32_t *daw_screen_mini(SCREEN *s, int w, int h) {
+  const size_t n = (size_t)(w > 0 ? w : 0) * (size_t)(h > 0 ? h : 0);
+  if (!n) {
+    return NULL;
+  }
+  if (n > s->mini_cap) {
+    uint32_t *m = realloc(s->mini, n * sizeof *m);
+    if (!m) {
+      return NULL;
+    }
+    s->mini = m;
+    s->mini_cap = n;
+  }
+  memset(s->mini, 0, n * sizeof *s->mini);
+  return s->mini;
+}
+
 void daw_screen_scrollbar(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                           int len, int vertical, int first, int total,
                           int shown) {
+  daw_screen_overview(s, c, row, col, len, vertical, first, total, shown, NULL,
+                      0, 0);
+}
+
+/* the first colour set in map's [x0, x1) x [y0, y1) (a cell each way at
+ * least), 0 none */
+static uint32_t map_first(const uint32_t *map, int mw, int mh, int x0, int x1,
+                          int y0, int y1) {
+  x1 = x1 > x0 ? x1 : x0 + 1;
+  y1 = y1 > y0 ? y1 : y0 + 1;
+  for (int y = y0; y < y1 && y < mh; y++) {
+    for (int x = x0; x < x1 && x < mw; x++) {
+      if (map[(size_t)y * (size_t)mw + (size_t)x] & CTUI_LOOK_CTL_TINT) {
+        return map[(size_t)y * (size_t)mw + (size_t)x];
+      }
+    }
+  }
+  return 0;
+}
+
+/* a colour of the map as a cell's half: lit inside the thumb, dimmed
+ * outside it; nothing there the trough's (lighter in the thumb) */
+static void map_rgb(unsigned char out[3], uint32_t v, int in) {
+  static const unsigned char TROUGH[3] = {0x1c, 0x1c, 0x22},
+                             WINDOW[3] = {0x3a, 0x3a, 0x44};
+  if (!v) {
+    memcpy(out, in ? WINDOW : TROUGH, 3);
+    return;
+  }
+  const unsigned char rgb[3] = {(unsigned char)(v >> 16),
+                                (unsigned char)(v >> 8), (unsigned char)v};
+  daw_screen_mix(out, rgb, TROUGH, in ? 0 : 65);
+}
+
+void daw_screen_overview(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
+                         int len, int vertical, int first, int total, int shown,
+                         const uint32_t *map, int mw, int mh) {
   if (len <= 0 || total <= shown) {
     return;
   }
+  map = mw > 0 && mh > 0 ? map : NULL;
   CTUI_LOOK_CONTROL ctl = {.kind = CTUI_LOOK_CTL_SCROLL,
                            .value = first,
                            .max = total,
-                           .span = shown};
+                           .span = shown,
+                           .map = map,
+                           .map_w = mw,
+                           .map_h = mh};
   if (daw_screen_look_drawn(s) &&
       daw_screen_drawn_put(s, c, row, col, &ctl, vertical ? 1 : len,
                            vertical ? len : 1)) {
@@ -391,9 +449,41 @@ void daw_screen_scrollbar(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
   const int at = room > 0 ? (int)((int64_t)(len - tl) * first / room) : 0;
   for (int i = 0; i < len; i++) {
     const int thumb = i >= at && i < at + tl;
-    daw_screen_put(s, c, vertical ? row + i : row, vertical ? col : col + i,
-                   thumb ? (vertical ? "┃" : "━") : (vertical ? "│" : "─"),
-                   thumb ? &s->accent : &s->frame);
+    const int r = vertical ? row + i : row, x = vertical ? col : col + i;
+    if (!map) {
+      daw_screen_put(s, c, r, x,
+                     thumb ? (vertical ? "┃" : "━") : (vertical ? "│" : "─"),
+                     thumb ? &s->accent : &s->frame);
+      continue;
+    }
+    /* the map in half blocks: across, its top and bottom halves; down,
+     * the cell's first and second half along it */
+    const int along = vertical ? mh : mw, a0 = i * along / len,
+              a1 = (i + 1) * along / len, am = (a0 + a1 + 1) / 2;
+    uint32_t hi, lo;
+    if (vertical) {
+      hi = map_first(map, mw, mh, 0, mw, a0, am);
+      lo = map_first(map, mw, mh, 0, mw, am, a1);
+    } else {
+      hi = map_first(map, mw, mh, a0, a1, 0, (mh + 1) / 2);
+      lo = map_first(map, mw, mh, a0, a1, (mh + 1) / 2, mh);
+    }
+    if (s->look_on) {
+      unsigned char fg[3], bg[3];
+      map_rgb(fg, hi, thumb);
+      map_rgb(bg, lo, thumb);
+      const CTUI_CELL st = daw_screen_rgb(fg, bg, 0);
+      daw_screen_put(s, c, r, x, "▀", &st);
+    } else if (!hi && !lo) {
+      daw_screen_put(s, c, r, x,
+                     thumb ? (vertical ? "┃" : "━") : (vertical ? "│" : "─"),
+                     thumb ? &s->accent : &s->frame);
+    } else {
+      /* no RGB: the content's mark, bold in the thumb, dim outside */
+      CTUI_CELL st = thumb ? s->accent : s->dim;
+      st.attr = thumb ? CTUI_ATTR_BOLD : CTUI_ATTR_DIM;
+      daw_screen_put(s, c, r, x, hi && lo ? "█" : hi ? "▀" : "▄", &st);
+    }
   }
 }
 
@@ -762,6 +852,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_screen_live_end(&s);
   daw_screen_all_notes_off(&s);
   daw_clip_free(s.board);
+  free(s.mini);
   daw_screen_range_board_free(&s);
   daw_roll_sel_free(&s.rsel);
   ctui_app_free(&s.app);

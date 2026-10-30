@@ -542,6 +542,26 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
              "Enter on an audio file puts it on the track at the cursor.");
     return;
   default:
+    if (act >= DAW_SCREEN_ARR_COLOR &&
+        act <= DAW_SCREEN_ARR_COLOR + DAW_SCREEN_N_COLORS) {
+      daw_screen_color_tracks(s, act - DAW_SCREEN_ARR_COLOR - 1);
+    }
     return;
   }
+}
+
+void daw_screen_color_tracks(SCREEN *s, int k) {
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
+  if (first < 0 || (size_t)last >= s->p->n_tracks || k >= DAW_SCREEN_N_COLORS) {
+    return;
+  }
+  const uint32_t to = k < 0 ? 0 : DAW_SCREEN_COLORS[k].rgb | DAW_COLOR_SET;
+  daw_screen_edit(s, k < 0 ? "No colour" : "Colour");
+  for (int i = first; i <= last; i++) {
+    DAW_TRACK *t = s->p->tracks[i];
+    daw_edit_touch(s->h, &t->color, sizeof t->color);
+    t->color = to;
+  }
+  daw_screen_done(s);
 }

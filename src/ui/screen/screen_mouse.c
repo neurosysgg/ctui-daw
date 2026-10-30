@@ -29,13 +29,18 @@ static int frozen_area(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 }
 
 /* the scrollbar at screen cell (r, col): the lanes' (the timeline's
- * column after the last), the devices' (their area's last row, while the
- * chain's shown and wider than it) */
+ * column after the last), the song's (the master's row under the lanes,
+ * while there's more of it than shows), the devices' (their area's last
+ * row, while the chain's shown and wider than it) */
 static int scrollbar_at(const SCREEN *s, int r, int col) {
   if (!s->mixer && col == s->tl_col + s->tl_w && r >= s->lane_row &&
       r < s->lane_row + s->lane_rows &&
       daw_arr_lanes_rows(s->lanes, s->n_lanes) > s->lane_rows) {
     return SB_LANES;
+  }
+  if (!s->mixer && r == s->lane_row + s->lane_rows && col >= s->tl_col &&
+      col < s->tl_col + s->tl_w && daw_screen_time_cols(s) > s->tl_w) {
+    return SB_TIME;
   }
   if (s->detail == DETAIL_DEVICES && s->area_h > 1 &&
       r == s->area_row + s->area_h - 1 && col >= s->area_col &&
@@ -51,6 +56,11 @@ static void scroll_to(SCREEN *s, int r, int col) {
     s->view.top = daw_screen_scroll_at(r - s->lane_row, s->lane_rows,
                                        daw_arr_lanes_rows(s->lanes, s->n_lanes),
                                        s->lane_rows);
+  } else if (s->sb_drag == SB_TIME) {
+    s->view.left =
+        (int64_t)daw_screen_scroll_at(col - s->tl_col, s->tl_w,
+                                      daw_screen_time_cols(s), s->tl_w) *
+        s->view.zoom;
   } else if (s->sb_drag == SB_CHAIN) {
     s->scroll =
         daw_screen_scroll_at(col - s->area_col, s->area_w, s->lo.w, s->area_w);

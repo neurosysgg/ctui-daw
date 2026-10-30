@@ -76,6 +76,9 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (s->td.on) {
     return daw_screen_tempo_drag(s, m);
   }
+  if (s->he.on) {
+    return daw_screen_lane_edge_drag(s, m);
+  }
   if (s->sb_drag) {
     if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
       scroll_to(s, m->row - self->y, m->col - self->x);

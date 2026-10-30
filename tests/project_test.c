@@ -657,8 +657,13 @@ static void test_colors(void) {
                       daw_track_color(p, 2) == own->color &&
                       !daw_track_color(p, 3),
                   "shown: its own, else its group's, else none");
+  own->lane_rows = 9;
+  p->lane_zoom = 1;
   char *t = text_of(p, NULL);
   DAW_PROJECT *q = t ? parse(t, NULL, NULL, 0) : NULL;
+  DAW_TEST_ASSERT(q && q->tracks[2]->lane_rows == 9 &&
+                      !q->tracks[0]->lane_rows && q->lane_zoom,
+                  "a track's height and Auto Zoom saved and loaded back");
   DAW_TEST_ASSERT(t && strstr(t, "\"color\": \"#804020\"") && q &&
                       q->n_tracks == 4 && q->tracks[0]->color == g->color &&
                       !q->tracks[1]->color &&

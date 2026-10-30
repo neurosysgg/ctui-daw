@@ -807,7 +807,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_screen_live_start(&s);
   daw_screen_sources(&s);
   daw_screen_reinstall(&s); /* the tracks' inputs patched, on the pool */
-  CTUI_GFX_MODE gfx = CTUI_GFX_TRUECOLOR;
+  CTUI_GFX_MODE gfx = CTUI_GFX_KITTY;
   if (ctui_init(E_WRN | E_ERR, &gfx) != 0) {
     daw_driver_close(s.d);
     daw_engine_free(s.e);
@@ -821,8 +821,15 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   CTUI_SCREEN *screen = ctui_screen_create(rows, cols);
   s.w = ctui_widget_make(0, 0, cols, rows, &s, daw_screen_render,
                          daw_screen_layout_full);
-  CTUI_WIDGET *widgets[] = {&s.w};
-  if (!screen || ctui_app_init(&s.app, widgets, 1, rows, cols) != 0) {
+  /* the lanes' images go out after the text: a widget of their own */
+  s.lanes_w = ctui_widget_make(0, 0, 1, 1, &s, daw_screen_lanes_none, NULL);
+  s.px.on = gfx == CTUI_GFX_KITTY;
+  if (s.px.on) {
+    ctui_widget_set_gfx_renderer(&s.lanes_w, CTUI_GFX_KITTY,
+                                 daw_screen_lanes_gfx);
+  }
+  CTUI_WIDGET *widgets[] = {&s.w, &s.lanes_w};
+  if (!screen || ctui_app_init(&s.app, widgets, 2, rows, cols) != 0) {
     ctui_shutdown();
     daw_driver_close(s.d);
     daw_engine_free(s.e);
@@ -855,6 +862,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_screen_all_notes_off(&s);
   daw_clip_free(s.board);
   daw_screen_monitors_free(&s);
+  daw_screen_lanes_free(&s);
+  daw_screen_detail_free(&s);
   free(s.mini);
   daw_screen_range_board_free(&s);
   daw_roll_sel_free(&s.rsel);

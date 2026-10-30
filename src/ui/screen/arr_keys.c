@@ -46,7 +46,7 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     }
     if (!shift) {
       /* through the lanes, the take lanes shown too */
-      s->n_lanes = daw_arr_lanes(s->p, v->lane_h, s->lanes, DAW_SCREEN_LANES);
+      daw_screen_lanes_make(s);
       const int at =
           daw_arr_lane_find(s->lanes, s->n_lanes, s->track, s->lane_take);
       int to = at + dir;
@@ -197,11 +197,25 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     snprintf(s->msg, sizeof s->msg, "Follow the playhead: %s",
              s->follow ? "on" : "off");
     return 1;
+  case 'z':
+  case 'Z':
+    if (!alt) {
+      return 0;
+    }
+    s->p->lane_zoom = !s->p->lane_zoom;
+    s->reveal = 1;
+    snprintf(s->msg, sizeof s->msg, "Auto Zoom: %s",
+             s->p->lane_zoom ? "the selected track enlarged" : "off");
+    return 1;
   case '-':
   case '_':
   case '=':
   case '+': {
     const int in = k->ch == '=' || k->ch == '+';
+    if (alt && (k->ch == '+' || k->ch == '_' || shift)) {
+      daw_screen_track_rows(s, in ? 1 : -1);
+      return 1;
+    }
     if (alt) {
       v->lane_h += in ? 1 : -1;
       v->lane_h = v->lane_h < 1                  ? 1
@@ -286,8 +300,9 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   DAW_ARR_VIEW *v = &s->view;
   /* the lanes as the project is now (a key in the same batch may have
    * changed the tracks since the last frame) */
-  s->n_lanes = daw_arr_lanes(s->p, v->lane_h, s->lanes, DAW_SCREEN_LANES);
-  if (daw_screen_tempo_lane_mouse(s, m, r, col) ||
+  daw_screen_lanes_make(s);
+  if (daw_screen_lane_edge(s, m, r, col) ||
+      daw_screen_tempo_lane_mouse(s, m, r, col) ||
       daw_screen_auto_mouse(s, m, r, col)) {
     return 1;
   }
@@ -443,7 +458,7 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 /* where the drag would put the clip, the pointer at (r, col) */
 static void drag_target(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                         int col) {
-  s->n_lanes = daw_arr_lanes(s->p, s->view.lane_h, s->lanes, DAW_SCREEN_LANES);
+  daw_screen_lanes_make(s);
   const DAW_ARR_VIEW *v = &s->view;
   const int64_t tick = daw_arr_col_tick(v, col - s->tl_col);
   const int64_t d = tick - s->cd.tick0, len = s->cd.end0 - s->cd.start0;

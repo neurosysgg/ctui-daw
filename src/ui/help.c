@@ -55,6 +55,9 @@ static const ITEM ARRANGE[] = {
     {"ctrl+L", "Loop the clip (or its bar) / off"},
     {"- =", "Zoom out / in (ctrl+wheel: at the pointer)"},
     {"alt+- alt+=", "Lanes lower / taller"},
+    {"alt+shift+- =", "The selected tracks lower / taller"},
+    {"alt+Z", "Auto Zoom: the selected track enlarged / off"},
+    {"drag a header's edge", "The track lower / taller"},
     {"wheel", "Scroll the lanes (shift: along)"},
     {"ctrl+F", "Follow the playhead on / off"},
     {"Tab", "The Mixer in its place / back"},
@@ -160,6 +163,9 @@ static const ITEM AUDIO[] = {
     {"Del", "Back to its default"},
     {"double click  m", "A warp marker: at the click / the playhead"},
     {"drag ▼  alt+← →", "Move a warp marker (16ths; shift: free)"},
+    {"ctrl+wheel  - =", "Zoom the waveform, down to its samples"},
+    {"shift+wheel  [ ]", "Along the zoomed waveform"},
+    {"0", "The whole clip again"},
     {", .  right click", "Pick a marker; take one out (Del: the picked)"},
 };
 

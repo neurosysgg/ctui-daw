@@ -450,6 +450,8 @@ int daw_reader_tracks(READER *r, const CTUI_JSON *v) {
     t->folded = t->kind == DAW_TRACK_GROUP &&
                 ctui_json_bool(ctui_json_get(tv, "folded"), 0);
     t->color = daw_color_parse(ctui_json_str(ctui_json_get(tv, "color"), ""));
+    const int lane_rows = ctui_json_int(ctui_json_get(tv, "lane_rows"), 0);
+    t->lane_rows = lane_rows < 0 ? 0 : lane_rows > 64 ? 64 : lane_rows;
     if (t->kind == DAW_TRACK_AUDIO && !read_input(t, tv)) {
       fail(r, "%s", "out of memory");
       return 0;
@@ -588,6 +590,7 @@ static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
     p->key_scale = sc > 0 ? sc : 0;
     p->key_lock = ctui_json_bool(ctui_json_get(k, "lock"), 0);
   }
+  p->lane_zoom = ctui_json_bool(ctui_json_get(root, "lane_zoom"), 0);
   const CTUI_JSON *gs = ctui_json_get(root, "grids");
   DAW_GRIDSET *g[2] = {&p->grid_arrange, &p->grid_roll};
   for (int i = 0; gs && i < 2; i++) {

@@ -1,0 +1,531 @@
+#include "lanepaint.h"
+
+#include "engine/clips.h"
+#include "envelope.h"
+#include "fx/dyn.h"
+
+#include <math.h>
+#include <string.h>
+
+/* the part of the lane being painted */
+typedef struct {
+  unsigned char *rgba;
+  int w, y0, h;
+} TARGET;
+
+static inline void put(const TARGET *t, int x, int y, const uint8_t c[3]) {
+  y -= t->y0;
+  if (x < 0 || x >= t->w || y < 0 || y >= t->h) {
+    return;
+  }
+  unsigned char *q = t->rgba + ((size_t)y * (size_t)t->w + (size_t)x) * 4;
+  q[0] = c[0];
+  q[1] = c[1];
+  q[2] = c[2];
+  q[3] = 255;
+}
+
+/* c over the pixel at c[3] of 255 */
+static inline void blend(const TARGET *t, int x, int y, const uint8_t c[4]) {
+  y -= t->y0;
+  if (x < 0 || x >= t->w || y < 0 || y >= t->h) {
+    return;
+  }
+  unsigned char *q = t->rgba + ((size_t)y * (size_t)t->w + (size_t)x) * 4;
+  const unsigned a = c[3], ia = 255 - a, da = q[3];
+  const unsigned oa = a + da * ia / 255;
+  if (!oa) {
+    return;
+  }
+  for (int i = 0; i < 3; i++) {
+    q[i] = (unsigned char)((c[i] * a + q[i] * da * ia / 255) / oa);
+  }
+  q[3] = (unsigned char)oa;
+}
+
+static void rect(const TARGET *t, int x0, int x1, int y0, int y1,
+                 const uint8_t c[3]) {
+  x0 = x0 < 0 ? 0 : x0;
+  x1 = x1 > t->w ? t->w : x1;
+  for (int y = y0; y < y1; y++) {
+    for (int x = x0; x < x1; x++) {
+      put(t, x, y, c);
+    }
+  }
+}
+
+int daw_lane_value_y(double value, int h) {
+  const int y = (int)lround((1.0 - value) * (h - 1));
+  return y < 0 ? 0 : (y >= h ? h - 1 : y);
+}
+
+double daw_lane_y_value(int y, int h) {
+  const double v = h > 1 ? 1.0 - (double)y / (h - 1) : 0.5;
+  return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
+}
+
+int daw_lane_point_at(const DAW_ENVELOPE *e, const DAW_ARR_VIEW *v, int cw,
+                      int h, int x, int y, int radius) {
+  int best = -1;
+  int64_t best_d = (int64_t)radius * radius + 1;
+  for (size_t i = 0; i < e->n_points; i++) {
+    const int64_t dx = daw_lane_tick_px(v, cw, e->points[i].tick) - x;
+    const int64_t dy = daw_lane_value_y(e->points[i].value, h) - y;
+    const int64_t d = dx * dx + dy * dy;
+    if (d < best_d) {
+      best_d = d;
+      best = (int)i;
+    }
+  }
+  return best;
+}
+
+static int peak_level(const DAW_PEAKS *pk, int64_t frames) {
+  int k = 0;
+  while (k + 1 < DAW_PEAK_LEVELS &&
+         ((int64_t)DAW_PEAK_BASE << (DAW_PEAK_STEP * (k + 1))) <= frames &&
+         pk->n[k + 1]) {
+    k++;
+  }
+  return k;
+}
+
+int daw_lane_peak_range(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
+                        float *lo, float *hi) {
+  const DAW_PEAKS *pk = smp->peaks;
+  if (!pk || f0 < 0 || (uint64_t)f0 >= smp->total || f1 <= f0) {
+    return 0;
+  }
+  const int k = peak_level(pk, f1 - f0);
+  const int64_t bin = (int64_t)DAW_PEAK_BASE << (DAW_PEAK_STEP * k);
+  const int64_t last = (int64_t)pk->n[k] - 1;
+  int64_t b1 = (f1 - 1) / bin;
+  b1 = b1 > last ? last : b1;
+  *lo = 1.0f;
+  *hi = -1.0f;
+  for (int64_t b = f0 / bin; b <= b1; b++) {
+    *lo = pk->v[k][2 * b] < *lo ? pk->v[k][2 * b] : *lo;
+    *hi = pk->v[k][2 * b + 1] > *hi ? pk->v[k][2 * b + 1] : *hi;
+  }
+  return *hi >= *lo;
+}
+
+int daw_lane_column(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
+                    DAW_LANE_COLUMN *out) {
+  const DAW_PEAKS *pk = smp->peaks;
+  if (!pk || f0 < 0 || (uint64_t)f0 >= smp->total || f1 <= f0) {
+    return 0;
+  }
+  const int k = peak_level(pk, f1 - f0);
+  const int64_t bin = (int64_t)DAW_PEAK_BASE << (DAW_PEAK_STEP * k);
+  const int64_t last = (int64_t)pk->n[k] - 1;
+  int64_t b1 = (f1 - 1) / bin;
+  b1 = b1 > last ? last : b1;
+  float lo = 1.0f, hi = -1.0f;
+  double e[DAW_PEAK_BANDS] = {0};
+  int64_t bins = 0;
+  for (int64_t b = f0 / bin; b <= b1; b++, bins++) {
+    lo = pk->v[k][2 * b] < lo ? pk->v[k][2 * b] : lo;
+    hi = pk->v[k][2 * b + 1] > hi ? pk->v[k][2 * b + 1] : hi;
+    for (int i = 0; i < DAW_PEAK_BANDS; i++) {
+      e[i] += pk->e[k][DAW_PEAK_BANDS * b + i];
+    }
+  }
+  if (hi < lo || !bins) {
+    return 0;
+  }
+  const double sum = e[0] + e[1] + e[2];
+  out->lo = lo;
+  out->hi = hi;
+  out->rms = (float)sqrt(sum / (double)(bins * bin));
+  for (int i = 0; i < DAW_PEAK_BANDS; i++) {
+    out->band[i] = sum > 0.0 ? (float)(e[i] / sum) : 0.0f;
+  }
+  return 1;
+}
+
+void daw_lane_column_rgb(const DAW_LANE_COLUMN *c, uint8_t outer[3],
+                         uint8_t inner[3]) {
+  for (int k = 0; k < 3; k++) {
+    outer[k] = (uint8_t)(80.0f + 175.0f * sqrtf(c->band[2 - k]));
+    inner[k] = (uint8_t)((outer[k] + 255) / 2);
+  }
+}
+
+float daw_lane_clip_gain(const DAW_CLIP *c, int64_t t, int64_t n) {
+  float v = udsp_gain_from_db(c->gain);
+  if (t < c->fade_in) {
+    v *= (float)t / (float)c->fade_in;
+  }
+  if (n - t < c->fade_out) {
+    v *= (float)(n - t) / (float)c->fade_out;
+  }
+  return v;
+}
+
+void daw_lane_grid_px(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
+                      DAW_ARR_GRID g, const uint8_t *lines_col, int cols,
+                      int cw, int w, uint8_t *out) {
+  const DAW_ARR_GRID bar = {daw_arr_bar_ticks(p, v->left), 1};
+  memset(out, 0, (size_t)w);
+  for (int c = 0; c < cols; c++) {
+    if (!lines_col[c]) {
+      continue;
+    }
+    const int64_t a = daw_arr_col_tick(v, c), b = a + v->zoom;
+    int64_t t = daw_arr_snap(p, lines_col[c] == 2 ? bar : g, a, 1);
+    t = t >= b ? a : t; /* a ruler's own line */
+    const int x = daw_lane_tick_px(v, cw, t);
+    if (x >= 0 && x < w && out[x] < lines_col[c]) {
+      out[x] = lines_col[c];
+    }
+  }
+}
+
+uint64_t daw_lane_hash(uint64_t h, const void *v, size_t n) {
+  const unsigned char *q = v;
+  for (size_t i = 0; i < n; i++) {
+    h = (h ^ q[i]) * 0x100000001b3ULL;
+  }
+  return h;
+}
+
+#define HASH(h, x) ((h) = daw_lane_hash((h), &(x), sizeof(x)))
+
+static uint64_t hash_ptr(uint64_t h, const void *q) {
+  const uintptr_t u = (uintptr_t)q;
+  return daw_lane_hash(h, &u, sizeof u);
+}
+
+static uint64_t hash_clip(uint64_t h, const DAW_CLIP *c) {
+  HASH(h, c->start);
+  HASH(h, c->length);
+  HASH(h, c->offset);
+  HASH(h, c->gain);
+  HASH(h, c->fade_in);
+  HASH(h, c->fade_out);
+  HASH(h, c->muted);
+  HASH(h, c->warp);
+  HASH(h, c->bpm_milli);
+  h = hash_ptr(h, c->sample);
+  HASH(h, c->n_notes);
+  if (c->sample) {
+    h = hash_ptr(h, c->sample->peaks);
+    HASH(h, c->sample->total);
+  }
+  h = daw_lane_hash(h, c->markers, c->n_markers * sizeof *c->markers);
+  for (size_t i = 0; i < c->n_notes; i++) {
+    HASH(h, c->notes[i].start);
+    HASH(h, c->notes[i].length);
+    HASH(h, c->notes[i].pitch);
+  }
+  return h;
+}
+
+uint64_t daw_lane_key(const DAW_LANE_PAINT *lp, uint64_t h) {
+  const DAW_ARR_LANE *L = lp->lane;
+  const DAW_TRACK *t = daw_arr_lane_track(lp->p, L);
+  HASH(h, lp->w);
+  HASH(h, lp->h);
+  HASH(h, lp->y0);
+  HASH(h, lp->vis_h);
+  HASH(h, L->take);
+  HASH(h, L->slim);
+  HASH(h, L->depth);
+  HASH(h, lp->ink);
+  HASH(h, lp->ink_sel);
+  HASH(h, lp->ink_muted);
+  HASH(h, lp->tint);
+  if (t) {
+    HASH(h, t->kind);
+    HASH(h, t->n_clips);
+    for (size_t i = 0; i < t->n_clips; i++) {
+      h = hash_clip(h, t->clips[i]);
+      const uint8_t lit = t->clips[i] == lp->selected;
+      HASH(h, lit);
+    }
+    if (t->kind == DAW_TRACK_GROUP) {
+      const int end = daw_arr_subtree_end(lp->p, L->track);
+      for (int k = L->track + 1; k <= end; k++) {
+        const DAW_TRACK *in = lp->p->tracks[k];
+        for (size_t i = 0; i < in->n_clips; i++) {
+          HASH(h, in->clips[i]->start);
+          HASH(h, in->clips[i]->length);
+          HASH(h, in->clips[i]->muted);
+        }
+      }
+    }
+    if (L->take >= 0) { /* what the track plays dims the take */
+      const DAW_TRACK *owner = lp->p->tracks[L->track];
+      for (size_t i = 0; i < owner->n_clips; i++) {
+        HASH(h, owner->clips[i]->start);
+        HASH(h, owner->clips[i]->length);
+      }
+    }
+  }
+  if (lp->env) {
+    const DAW_ENVELOPE *e = lp->env;
+    h = hash_ptr(h, e);
+    HASH(h, e->off);
+    HASH(h, lp->env_ink);
+    h = daw_lane_hash(h, e->points, e->n_points * sizeof *e->points);
+  }
+  return h;
+}
+
+/* --- the parts ------------------------------------------------------------ */
+
+static void grid(const DAW_LANE_PAINT *lp, const TARGET *t) {
+  for (int x = 0; x < lp->w; x++) {
+    const uint8_t *c = lp->lines[x] == 2   ? lp->line_bar
+                       : lp->lines[x] == 1 ? lp->line_fine
+                                           : NULL;
+    if (c) {
+      for (int y = t->y0; y < t->y0 + t->h; y++) {
+        blend(t, x, y, c);
+      }
+    }
+  }
+}
+
+/* c's notes in [y0, y1): a pitch a row, spread over them */
+static void notes(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c,
+                  int y0, int y1, const uint8_t ink[3]) {
+  int lo = 0, hi = 0;
+  if (!daw_arr_pitches(c, &lo, &hi) || y1 <= y0) {
+    return;
+  }
+  const DAW_ARR_VIEW *v = lp->view;
+  const int span = hi - lo + 1, room = y1 - y0;
+  int nh = room / span;
+  nh = nh < 1 ? 1 : (nh > 6 ? 6 : nh);
+  const int used = nh * span < room ? nh * span : room;
+  const int top = y0 + (room - used) / 2;
+  for (size_t i = 0; i < c->n_notes; i++) {
+    const DAW_NOTE *n = &c->notes[i];
+    if (n->start < 0 || n->start >= c->length) {
+      continue;
+    }
+    const int y =
+        top + (hi - n->pitch) * (used - nh) / (span > 1 ? span - 1 : 1);
+    const int64_t on = c->start + n->start;
+    const int64_t len =
+        n->length < c->length - n->start ? n->length : c->length - n->start;
+    const int x0 = daw_lane_tick_px(v, lp->cw, on);
+    int x1 = daw_lane_tick_px(v, lp->cw, on + len);
+    x1 = x1 <= x0 ? x0 + 1 : x1;
+    rect(t, x0, x1 - (x1 - x0 > 2), y, y + nh, ink);
+  }
+}
+
+/* c's waveform in [y0, y1): each px the lowest and highest sample under it,
+ * times its gain and fades, a bar through the middle */
+static void wave(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c,
+                 int y0, int y1, int dim) {
+  const DAW_SAMPLE *smp = c->sample;
+  if (!smp->peaks || y1 <= y0) {
+    return;
+  }
+  const DAW_ARR_VIEW *v = lp->view;
+  const DAW_TEMPO_MAP *m = &lp->p->tempo;
+  const int64_t end = daw_clip_end(c);
+  const int64_t cf = daw_tempo_map_frame(m, c->start);
+  const int64_t n = daw_tempo_map_frame(m, end) - cf;
+  int x0 = daw_lane_tick_px(v, lp->cw, c->start);
+  int x1 = daw_lane_tick_px(v, lp->cw, end) - 1; /* the clip's edge left */
+  x0 = x0 < 0 ? 0 : x0;
+  x1 = x1 > lp->w ? lp->w : x1;
+  const float mid = (float)(y1 - y0 - 1) * 0.5f;
+  for (int x = x0; x < x1; x++) {
+    int64_t t0 = daw_lane_px_tick(v, lp->cw, x);
+    int64_t t1 = daw_lane_px_tick(v, lp->cw, x + 1);
+    t0 = t0 < c->start ? c->start : t0;
+    t1 = t1 > end ? end : t1;
+    if (t1 <= t0) {
+      continue;
+    }
+    const int64_t f0 = daw_clip_offset_at(c, m, t0);
+    int64_t f1 = daw_clip_offset_at(c, m, t1);
+    f1 = f1 <= f0 ? f0 + 1 : f1;
+    DAW_LANE_COLUMN col;
+    if (!daw_lane_column(smp, f0, f1, &col)) {
+      continue;
+    }
+    const float g = daw_lane_clip_gain(c, daw_tempo_map_frame(m, t0) - cf, n);
+    const float lo = col.lo * g < -1.0f ? -1.0f : col.lo * g;
+    const float hi = col.hi * g > 1.0f ? 1.0f : col.hi * g;
+    float rms = col.rms * g;
+    rms = rms > 1.0f ? 1.0f : rms;
+    uint8_t outer[3], inner[3];
+    daw_lane_column_rgb(&col, outer, inner);
+    if (dim) { /* muted, or under an automation line */
+      for (int i = 0; i < 3; i++) {
+        outer[i] = (uint8_t)(outer[i] * 2 / 5);
+        inner[i] = (uint8_t)(inner[i] * 2 / 5);
+      }
+    }
+    const int a = (int)lroundf(mid - hi * mid),
+              b = (int)lroundf(mid - lo * mid);
+    /* the core only where it has a height: a quiet tail stays its colour */
+    const int core = rms * mid >= 0.75f;
+    const int ra = core ? (int)lroundf(mid - rms * mid) : 1;
+    const int rb = core ? (int)lroundf(mid + rms * mid) : 0;
+    for (int y = a; y <= b; y++) {
+      put(t, x, y0 + y, y >= ra && y <= rb ? inner : outer);
+    }
+  }
+}
+
+static void shade(const TARGET *t, int x0, int x1, const uint8_t c[4]) {
+  x0 = x0 < 0 ? 0 : x0;
+  x1 = x1 > t->w ? t->w : x1;
+  for (int y = t->y0; y < t->y0 + t->h; y++) {
+    for (int x = x0; x < x1; x++) {
+      blend(t, x, y, c);
+    }
+  }
+}
+
+/* where a take isn't what the track plays (d4d: the comp shows on its
+ * takes) */
+static void take_dim(const DAW_LANE_PAINT *lp, const TARGET *t,
+                     const DAW_CLIP *c, int x0, int x1) {
+  static const uint8_t DIM[4] = {0, 0, 0, 150};
+  const DAW_ARR_VIEW *v = lp->view;
+  const DAW_TRACK *owner = lp->p->tracks[lp->lane->track];
+  for (int x = x0; x < x1;) {
+    int e = x + lp->cw;
+    e = e > x1 ? x1 : e;
+    int64_t at = daw_lane_px_tick(v, lp->cw, x);
+    at = at < c->start ? c->start : at;
+    if (!daw_arr_take_used(lp->p, owner, c, at)) {
+      shade(t, x, e, DIM);
+    }
+    x = e;
+  }
+}
+
+static void clip(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c) {
+  const DAW_ARR_VIEW *v = lp->view;
+  int x0 = daw_lane_tick_px(v, lp->cw, c->start);
+  int x1 = daw_lane_tick_px(v, lp->cw, daw_clip_end(c));
+  x1 = x1 <= x0 ? x0 + 1 : x1;
+  if (x1 <= 0 || x0 >= lp->w) {
+    return;
+  }
+  const DAW_LANE_INK *ink = c == lp->selected ? &lp->ink_sel
+                            : c->muted        ? &lp->ink_muted
+                                              : &lp->ink;
+  const int head = lp->h >= 2 * lp->ch ? lp->ch : 0;
+  rect(t, x0, x1, 0, head, ink->head);
+  rect(t, x0, x1, head, lp->h, ink->body);
+  /* the clip's edge, so neighbours part */
+  static const uint8_t EDGE[3] = {0x10, 0x10, 0x14};
+  rect(t, x1 - 1, x1, 0, lp->h, EDGE);
+  uint8_t wash[3];
+  for (int i = 0; i < 3; i++) { /* the line alone reads over a dim clip */
+    wash[i] = (uint8_t)((ink->ink[i] * 2 + ink->body[i] * 3) / 5);
+  }
+  const uint8_t *fg = lp->env ? wash : ink->ink;
+  if (c->sample) {
+    wave(lp, t, c, head + 1, lp->h - 1, lp->env != NULL || c->muted);
+  } else {
+    notes(lp, t, c, head + 1, lp->h - 1, fg);
+  }
+  if (lp->lane->take >= 0 && c != lp->selected) {
+    take_dim(lp, t, c, x0 < 0 ? 0 : x0, x1 > lp->w ? lp->w : x1);
+  }
+}
+
+/* a clip as a bar along a row's middle: a folded group's, a group's */
+static void bar(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c,
+                const uint8_t ink[3], int y0, int y1) {
+  const DAW_ARR_VIEW *v = lp->view;
+  rect(t, daw_lane_tick_px(v, lp->cw, c->start),
+       daw_lane_tick_px(v, lp->cw, daw_clip_end(c)), y0, y1, ink);
+}
+
+/* the line: each px from the value at its start through every point in it
+ * to the next's, so nothing narrower than a pixel is lost */
+static void automation(const DAW_LANE_PAINT *lp, const TARGET *tg) {
+  const DAW_ENVELOPE *e = lp->env;
+  const DAW_ARR_VIEW *v = lp->view;
+  const int h = lp->h;
+  size_t next = 0;
+  int prev = -1;
+  for (int x = 0; x < lp->w; x++) {
+    const int64_t t0 = daw_lane_px_tick(v, lp->cw, x);
+    const int64_t t1 = daw_lane_px_tick(v, lp->cw, x + 1);
+    int y = daw_lane_value_y(daw_ui_env_value(lp->p, lp->env_track, e, t0), h);
+    int lo = y, hi = y;
+    while (next < e->n_points && e->points[next].tick < t0) {
+      next++;
+    }
+    for (size_t i = next; i < e->n_points && e->points[i].tick < t1; i++) {
+      const int py = daw_lane_value_y(e->points[i].value, h);
+      lo = py < lo ? py : lo;
+      hi = py > hi ? py : hi;
+    }
+    if (prev >= 0) {
+      lo = prev < lo ? prev : lo;
+      hi = prev > hi ? prev : hi;
+    }
+    for (int d = lo; d <= hi; d++) {
+      put(tg, x, d, lp->env_ink);
+    }
+    prev = y;
+  }
+  /* its points: a small diamond, dark around it to read over a wave */
+  static const uint8_t HALO[3] = {0x10, 0x10, 0x14};
+  for (size_t i = 0; i < e->n_points; i++) {
+    const int cx = daw_lane_tick_px(v, lp->cw, e->points[i].tick);
+    const int cy = daw_lane_value_y(e->points[i].value, h);
+    for (int dy = -4; dy <= 4; dy++) {
+      const int r = 4 - (dy < 0 ? -dy : dy);
+      for (int dx = -r; dx <= r; dx++) {
+        const int inner = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) <= 3;
+        put(tg, cx + dx, cy + dy, inner ? lp->env_ink : HALO);
+      }
+    }
+  }
+}
+
+void daw_lane_paint(const DAW_LANE_PAINT *lp, unsigned char *rgba) {
+  const TARGET t = {rgba, lp->w, lp->y0, lp->vis_h};
+  memset(rgba, 0, (size_t)lp->w * (size_t)lp->vis_h * 4);
+  const DAW_ARR_LANE *L = lp->lane;
+  const DAW_TRACK *tr = daw_arr_lane_track(lp->p, L);
+  if (tr && L->slim) {
+    const int m = lp->h / 2;
+    for (size_t i = 0; tr->kind != DAW_TRACK_GROUP && i < tr->n_clips; i++) {
+      bar(lp, &t, tr->clips[i],
+          tr->clips[i]->muted ? lp->ink_muted.head : lp->ink.head, m - 1,
+          m + 2);
+    }
+  } else if (tr && tr->kind == DAW_TRACK_GROUP) {
+    const int end = daw_arr_subtree_end(lp->p, L->track);
+    for (int k = L->track + 1; k <= end; k++) {
+      const DAW_TRACK *in = lp->p->tracks[k];
+      for (size_t i = 0; i < in->n_clips; i++) {
+        bar(lp, &t, in->clips[i],
+            in->clips[i]->muted ? lp->ink_muted.head : lp->ink.head, lp->ch / 3,
+            lp->ch * 2 / 3);
+      }
+    }
+  } else if (tr) {
+    for (size_t i = 0; i < tr->n_clips; i++) {
+      clip(lp, &t, tr->clips[i]);
+    }
+  }
+  grid(lp, &t); /* over the clips too: a hit lines up with the beat */
+  if (lp->env) {
+    automation(lp, &t);
+  }
+  for (int i = 0; i < DAW_LANE_TINTS; i++) {
+    const DAW_LANE_TINT *k = &lp->tint[i];
+    if (k->rgba[3] && k->b > k->a) {
+      shade(&t, daw_lane_tick_px(lp->view, lp->cw, k->a),
+            daw_lane_tick_px(lp->view, lp->cw, k->b), k->rgba);
+    }
+  }
+}

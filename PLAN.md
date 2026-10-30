@@ -27,6 +27,17 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, the lanes in pixels (session 99 = ctui-wm 303)
+
+Waveforms and automation 1:1 with the screen in kitty, per-track heights
+and Auto Zoom, the detail view zoomed to samples (ctui-wm's
+notes/daw-pixels.md, steps 1-6 built; HISTORY.md session 99). Next, in
+the user's agreed order: automation ranges, copy / paste, shapes; log
+scale, vertical zoom. Open: clips drag by cells; a point stops at its
+neighbour; the ruler's marks are cells; a clip's title has no room in a
+1-row lane; samples are joined by a line, not a sinc; a hover shape for
+a header's edge; the detail view has no playhead.
+
 ## State, the monitors (session 98 = ctui-wm 302)
 
 Five monitor devices (README "The monitors", HISTORY.md "Session 98"),

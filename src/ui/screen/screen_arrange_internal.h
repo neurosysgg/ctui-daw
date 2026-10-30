@@ -18,6 +18,45 @@ void daw_screen_mix(unsigned char out[3], const unsigned char a[3],
 const unsigned char *daw_screen_track_rgb(const SCREEN *s, int i);
 int daw_screen_track_ansi(const SCREEN *s, int i);
 CTUI_CELL daw_screen_track_ink(const SCREEN *s, int i);
+/* the colours of track i's clips, as the painter wants them */
+void daw_screen_lane_inks(const SCREEN *s, int track, DAW_LANE_INK *ink,
+                          DAW_LANE_INK *sel, DAW_LANE_INK *muted);
+/* the lanes in pixels (lane_view.c): 1 while this frame's are images */
+int daw_screen_lanes_on(const SCREEN *s);
+void daw_screen_lanes_none(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
+void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
+void daw_screen_lanes_free(SCREEN *s);
+/* the clip detail view's picture (detail_view.c): on, sent, its memory */
+int daw_screen_detail_on(const SCREEN *s);
+void daw_screen_detail_gfx(SCREEN *s);
+void daw_screen_detail_free(SCREEN *s);
+/* the pointer's pixel in it, 0 while it isn't pixels; the tick under a
+ * pixel; the warp marker at one, -1 */
+int daw_screen_detail_px(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int *x);
+int64_t daw_screen_detail_tick(SCREEN *s, int x);
+int daw_screen_detail_marker(SCREEN *s, int x);
+/* zoomed about pixel x (-1 the middle), scrolled, back to the whole clip;
+ * what's in view as text ("" the whole clip) */
+void daw_screen_detail_zoom(SCREEN *s, int in, int x);
+void daw_screen_detail_scroll(SCREEN *s, int dir);
+void daw_screen_detail_fit(SCREEN *s);
+void daw_screen_detail_status(SCREEN *s, char *out, size_t cap);
+/* the frames a clip plays */
+int64_t daw_screen_clip_frames(const SCREEN *s, const DAW_CLIP *c);
+/* the lanes as the project is now */
+void daw_screen_lanes_make(SCREEN *s);
+/* the selected tracks dir rows taller */
+void daw_screen_track_rows(SCREEN *s, int dir);
+/* a header's bottom edge pressed: its drag begun, 1; the drag's events */
+int daw_screen_lane_edge(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                         int col);
+int daw_screen_lane_edge_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* the pointer's pixel in the timeline (y from a lane's top row, lane_top);
+ * 0 while the lanes aren't pixels */
+int daw_screen_lanes_pointer(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                             int lane_top, int *x, int *y);
+/* the band a time selection shows in, [a, b) over track i's lane */
+int daw_screen_range_tint(const SCREEN *s, int track, DAW_LANE_TINT *out);
 /* the song's length in the timeline's columns (its last clip's end, or
  * the view's right edge): the song's scrollbar's whole */
 int daw_screen_time_cols(const SCREEN *s);
@@ -150,11 +189,6 @@ int daw_screen_arranger_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                              int col);
 /* the clip under the cursor on the selected track, NULL none */
 DAW_CLIP *daw_screen_clip(SCREEN *s);
-
-/* the lowest and highest sample of frames [f0, f1) of smp, both
- * channels, from its peaks' level that fits; 0 if there's none */
-int daw_screen_peak_range(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
-                          float *lo, float *hi);
 
 /* --- clip_view.c -------------------------------------------------------- */
 /* an audio clip (s->roll_clip) in the part: drawn, its keys and mouse */

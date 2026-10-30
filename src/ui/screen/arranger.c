@@ -229,9 +229,35 @@ DAW_CLIP *daw_screen_take_clip(SCREEN *s) {
   return k >= 0 ? l->clips[k] : NULL;
 }
 
+static int enlarged(const SCREEN *s) { return s->p->lane_zoom ? s->track : -1; }
+
+void daw_screen_lanes_make(SCREEN *s) {
+  s->n_lanes = daw_arr_lanes(s->p, s->view.lane_h, enlarged(s), s->lanes,
+                             DAW_SCREEN_LANES);
+}
+
+/* another track enlarged: the selected one stays where it is on the screen
+ * -- it was clicked there, a drag may be starting from it */
+static void zoom_moved(SCREEN *s) {
+  const int to = enlarged(s), was = s->zoomed - 1;
+  if (to == was) {
+    return;
+  }
+  s->zoomed = to + 1;
+  static DAW_ARR_LANE old[DAW_SCREEN_LANES];
+  const int n = daw_arr_lanes(s->p, s->view.lane_h, was, old, DAW_SCREEN_LANES);
+  const int a = daw_arr_lane_find(old, n, s->track, s->lane_take);
+  const int b = daw_arr_lane_find(s->lanes, s->n_lanes, s->track, s->lane_take);
+  if (a >= 0 && b >= 0) {
+    s->view.top += s->lanes[b].row - old[a].row;
+    s->view.top = s->view.top < 0 ? 0 : s->view.top;
+  }
+}
+
 void daw_screen_arranger_layout(SCREEN *s) {
   DAW_ARR_VIEW *v = &s->view;
-  s->n_lanes = daw_arr_lanes(s->p, v->lane_h, s->lanes, DAW_SCREEN_LANES);
+  daw_screen_lanes_make(s);
+  zoom_moved(s);
   if (s->p->n_tracks && daw_arr_hidden(s->p, s->track)) {
     daw_screen_select_track(s, daw_arr_shown(s->p, s->track));
   }
@@ -397,7 +423,7 @@ static void clip_notes(const DAW_ARR_VIEW *v, GCELL *grid, int stride,
                        int grid_rows, int body0, int body_rows,
                        const DAW_CLIP *c, int c0, int c1, const CTUI_CELL *st) {
   const int w = c1 - c0 + 1, dots_h = body_rows * 4;
-  unsigned char bits[4096];
+  static unsigned char bits[1 << 16];
   if (w <= 0 || w * body_rows > (int)sizeof bits) {
     return;
   }
@@ -431,30 +457,6 @@ static void clip_notes(const DAW_ARR_VIEW *v, GCELL *grid, int stride,
   put_dots(grid, stride, grid_rows, body0, body_rows, c0, w, bits, st);
 }
 
-int daw_screen_peak_range(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
-                          float *lo, float *hi) {
-  const DAW_PEAKS *pk = smp->peaks;
-  if (!pk || f0 < 0 || (uint64_t)f0 >= smp->total || f1 <= f0) {
-    return 0;
-  }
-  int k = 0;
-  while (k + 1 < DAW_PEAK_LEVELS &&
-         ((int64_t)DAW_PEAK_BASE << (DAW_PEAK_STEP * (k + 1))) <= f1 - f0) {
-    k++;
-  }
-  const int64_t bin = (int64_t)DAW_PEAK_BASE << (DAW_PEAK_STEP * k);
-  const int64_t last = (int64_t)pk->n[k] - 1;
-  int64_t b1 = (f1 - 1) / bin;
-  b1 = b1 > last ? last : b1;
-  *lo = 1.0f;
-  *hi = -1.0f;
-  for (int64_t b = f0 / bin; b <= b1; b++) {
-    *lo = pk->v[k][2 * b] < *lo ? pk->v[k][2 * b] : *lo;
-    *hi = pk->v[k][2 * b + 1] > *hi ? pk->v[k][2 * b + 1] : *hi;
-  }
-  return *hi >= *lo;
-}
-
 /* an audio clip's body as clip_notes' is: its waveform -- each half
  * column the lowest and highest sample under it (from the peaks' level
  * that fits so many frames), times the clip's gain, as a bar of dots
@@ -464,7 +466,7 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
                       const CTUI_CELL *st) {
   const DAW_ARR_VIEW *v = &s->view;
   const int w = c1 - c0 + 1, dots_h = body_rows * 4;
-  unsigned char bits[4096];
+  static unsigned char bits[1 << 16];
   if (w <= 0 || w * body_rows > (int)sizeof bits) {
     return;
   }
@@ -487,7 +489,7 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
     int64_t f1 = daw_clip_offset_at(c, m, t1);
     f1 = f1 <= f0 ? f0 + 1 : f1;
     float lo, hi;
-    if (!daw_screen_peak_range(smp, f0, f1, &lo, &hi)) {
+    if (!daw_lane_peak_range(smp, f0, f1, &lo, &hi)) {
       continue;
     }
     lo *= g;
@@ -505,8 +507,9 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
 
 /* a take lane's clip dimmed where the track doesn't play it (d4d: the
  * comp shows on its takes) */
-static void take_dim(SCREEN *s, GCELL *grid, int r0, const DAW_TRACK *owner,
-                     const DAW_CLIP *c, int c0, int c1) {
+static void take_dim(SCREEN *s, GCELL *grid, int r0, int h,
+                     const DAW_TRACK *owner, const DAW_CLIP *c, int c0,
+                     int c1) {
   const DAW_ARR_VIEW *v = &s->view;
   for (int x = c0; x <= c1; x++) {
     const int64_t a = daw_arr_col_tick(v, x), b = daw_arr_col_tick(v, x + 1);
@@ -514,12 +517,12 @@ static void take_dim(SCREEN *s, GCELL *grid, int r0, const DAW_TRACK *owner,
     if (at >= b || daw_arr_take_used(s->p, owner, c, at)) {
       continue;
     }
-    for (int r = 0; r < v->lane_h; r++) {
+    for (int r = 0; r < h; r++) {
       const int y = r0 + r;
       if (y >= 0 && y < s->lane_rows) {
         CTUI_CELL st = s->dim;
         st.bg = grid[y * s->tl_w + x].st.bg; /* the clip's ground kept */
-        grid[y * s->tl_w + x].st = r == 0 && v->lane_h >= 2 ? s->dim : st;
+        grid[y * s->tl_w + x].st = r == 0 && h >= 2 ? s->dim : st;
       }
     }
   }
@@ -535,6 +538,18 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
   }
   const int rows = s->lane_rows, h = L->h;
   const CLIP_STYLE track_cs = clip_style(s, track), off_cs = muted_style(s);
+  const int px = daw_screen_lanes_on(s);
+  if (px) { /* the image has it: the rows left clear, a title on them */
+    for (int r = 0; r < h; r++) {
+      const int gr = r0 + r;
+      for (int x = 0; gr >= 0 && gr < rows && x < s->tl_w; x++) {
+        daw_screen_glyph(&grid[gr * s->tl_w + x], " ", &(CTUI_CELL){0});
+      }
+    }
+    if (L->slim || t->kind == DAW_TRACK_GROUP) {
+      return;
+    }
+  }
   if (L->slim) {
     /* inside a folded group: its clips as lines (a group's are its
      * tracks', slim under it) */
@@ -596,9 +611,12 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
       body0++;
       body_rows--;
       if (r0 >= 0 && r0 < rows) {
+        CTUI_CELL bar = lit ? cs.title_sel : cs.title;
+        if (px) { /* the image's header shows through */
+          bar.color_mode = CTUI_COLOR_MODE_RGB_FG;
+        }
         for (int x = c0; x <= c1; x++) {
-          daw_screen_glyph(&grid[r0 * s->tl_w + x], " ",
-                           lit ? &cs.title_sel : &cs.title);
+          daw_screen_glyph(&grid[r0 * s->tl_w + x], " ", &bar);
         }
         /* the track's name from its start, if that's in view; a sample
          * still read behind says so (u1b) */
@@ -626,6 +644,9 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
         }
       }
     }
+    if (px) {
+      continue;
+    }
     if (c->sample) {
       clip_wave(s, grid, rows, body0, body_rows, c, c0, c1,
                 lit ? &cs.body_sel : &cs.body);
@@ -634,7 +655,7 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
                  lit ? &cs.body_sel : &cs.body);
     }
     if (L->take >= 0 && !lit) {
-      take_dim(s, grid, r0, s->p->tracks[track], c, c0, c1);
+      take_dim(s, grid, r0, h, s->p->tracks[track], c, c0, c1);
     }
   }
 }
@@ -648,6 +669,24 @@ CTUI_CELL daw_screen_track_ink(const SCREEN *s, int i) {
                                (const unsigned char[3]){0, 0, 0}, 0);
   c.color_mode = CTUI_COLOR_MODE_RGB_FG;
   return c;
+}
+
+static void rgb_of(uint8_t out[3], const unsigned char *r) {
+  memcpy(out, r, 3);
+}
+
+void daw_screen_lane_inks(const SCREEN *s, int track, DAW_LANE_INK *ink,
+                          DAW_LANE_INK *sel, DAW_LANE_INK *muted) {
+  const CLIP_STYLE cs = clip_style(s, track), off = muted_style(s);
+  rgb_of(ink->head, &cs.title.bg_r);
+  rgb_of(ink->body, &cs.body.bg_r);
+  rgb_of(ink->ink, &cs.body.fg_r);
+  rgb_of(sel->head, &cs.title_sel.bg_r);
+  rgb_of(sel->body, &cs.body_sel.bg_r);
+  rgb_of(sel->ink, &cs.body_sel.fg_r);
+  rgb_of(muted->head, &off.title.bg_r);
+  rgb_of(muted->body, &off.body.bg_r);
+  rgb_of(muted->ink, &off.body.fg_r);
 }
 
 /* its colour's tab down the left of a header's rows (FL's, Ableton's) */
@@ -735,13 +774,13 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
                    t->arm && t->input.source
                        ? daw_engine_input_meter(s->e, (size_t)i)
                        : daw_engine_meter(s->e, 1 + (size_t)i));
-  if (s->auto_mode && s->view.lane_h > 1 &&
+  if (s->auto_mode && s->lanes[lane_k].h > 1 &&
       row + 1 < s->lane_row + s->lane_rows) {
     /* automation (d5c): the lane shown and its value in the input's place */
     daw_screen_auto_header(s, c, row + 1, x + 1 + ind, TRACKS_W - 2 - ind, i,
                            st);
   } else if ((t->kind == DAW_TRACK_MIDI || t->kind == DAW_TRACK_AUDIO) &&
-             s->view.lane_h > 1 && row + 1 < s->lane_row + s->lane_rows) {
+             s->lanes[lane_k].h > 1 && row + 1 < s->lane_row + s->lane_rows) {
     daw_screen_input_row(s, c, row + 1, x + 1 + ind, TRACKS_W - 2 - ind, t, st);
   }
   daw_screen_toggle(s, c, row, x + TRACKS_W - 4, "M", t->chain.mixer.mute,
@@ -950,8 +989,9 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     daw_screen_auto_lane(s, grid, r0, &s->lanes[k]);
     header(s, c, s->lane_row + r0, k);
   }
+  const int px = daw_screen_lanes_on(s);
   /* a clip dragged: where it would land; a range comped */
-  if (s->cd.on && s->cd.moved) {
+  if (!px && s->cd.on && s->cd.moved) {
     const int k =
         s->cd.take >= 0
             ? daw_arr_lane_find(s->lanes, s->n_lanes, s->cd.track, s->cd.take)
@@ -967,10 +1007,12 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
       }
     }
   }
-  daw_screen_range_lanes(s, grid, rows);
+  if (!px) {
+    daw_screen_range_lanes(s, grid, rows);
+  }
   /* a take being recorded: its tracks' lanes red from where the pass
    * began to the playhead, a title row over them */
-  if (s->st.recording) {
+  if (!px && s->st.recording) {
     const int64_t from = daw_tempo_map_tick(&s->p->tempo, s->st.rec_from);
     int c0 = daw_arr_tick_col(v, from), c1 = daw_arr_tick_col(v, play);
     c0 = c0 < 0 ? 0 : c0;
@@ -997,7 +1039,7 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   const int ks =
       daw_arr_lane_find(s->lanes, s->n_lanes, s->track, s->lane_take);
   const int cc = daw_arr_tick_col(v, s->cursor);
-  if (ks >= 0 && cc >= 0 && cc < w) {
+  if (!px && ks >= 0 && cc >= 0 && cc < w) {
     for (int r = 0; r < s->lanes[ks].h; r++) {
       const int y = s->lanes[ks].row - v->top + r;
       if (y < 0 || y >= rows) {
@@ -1014,7 +1056,7 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   }
   /* the playhead down the lanes while it plays, over what's there */
   const int ph = daw_arr_tick_col(v, play);
-  if (s->st.playing && ph >= 0 && ph < w) {
+  if (!px && s->st.playing && ph >= 0 && ph < w) {
     for (int r = 0; r < rows; r++) {
       GCELL *g = &grid[r * w + ph];
       CTUI_CELL st = g->st;

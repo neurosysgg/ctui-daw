@@ -101,8 +101,7 @@ int daw_screen_range_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     span(s, daw_arr_col_tick(&s->view, tc < 0 ? 0 : tc));
     if (!s->rs.all) {
       /* the tracks between the lane pressed and the one under it */
-      s->n_lanes =
-          daw_arr_lanes(s->p, s->view.lane_h, s->lanes, DAW_SCREEN_LANES);
+      daw_screen_lanes_make(s);
       int k = daw_screen_arr_lane_at(s, r);
       if (k < 0) {
         k = r < s->lane_row ? 0 : s->n_lanes - 1;
@@ -180,6 +179,15 @@ void daw_screen_range_lanes(const SCREEN *s, GCELL *grid, int rows) {
       }
     }
   }
+}
+
+int daw_screen_range_tint(const SCREEN *s, int track, DAW_LANE_TINT *out) {
+  if (!s->rs.on || !in_scope(s, track)) {
+    return 0;
+  }
+  const unsigned char *a = s->look.color[CTUI_LOOK_ACCENT];
+  *out = (DAW_LANE_TINT){s->rs.a, s->rs.b, {a[0], a[1], a[2], 70}};
+  return 1;
 }
 
 int daw_screen_range_ruler(const SCREEN *s, int col, CTUI_CELL *st) {

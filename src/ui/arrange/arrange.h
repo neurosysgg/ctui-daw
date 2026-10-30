@@ -28,6 +28,8 @@
 #define DAW_ARR_ZOOM_MAX (DAW_PPQN * 64)
 #define DAW_ARR_ZOOM_DEF (DAW_PPQN / 4) /* a beat four columns */
 #define DAW_ARR_LANE_MAX 4              /* rows a lane */
+#define DAW_ARR_TRACK_MAX 32            /* rows a track of its own */
+#define DAW_ARR_LANE_ZOOM 10            /* rows the selected one enlarged */
 
 /* how a view's grid is set (Ableton's: the Arrangement and the piano roll
  * each have their own) -- adaptive, its lines following the zoom at least
@@ -72,17 +74,21 @@ typedef struct {
   int depth; /* groups it is inside */
   int row;   /* its first row from the lanes' top, before scrolling */
   int take;  /* -1 the track's own lane, else its take lane (d4d) */
-  int h;     /* its rows: the view's lane_h, 1 slim */
+  int h;     /* its rows: its track's or the view's lane_h, 1 slim */
   int slim;  /* inside a folded group: a row of its clips as lines, not
               * a lane of its own to select or edit (the group's is) */
 } DAW_ARR_LANE;
 
 /* whether track i is inside a folded group (at any depth) */
 int daw_arr_hidden(const DAW_PROJECT *p, int i);
-/* the tracks, in order, lane_h rows each -- a track's take lanes under
- * it while they're shown; those inside a folded group slim, a row each
+/* the tracks, in order, lane_h rows each or their own (track enlarge, -1
+ * none, at least DAW_ARR_LANE_ZOOM) -- a track's take lanes under it while
+ * they're shown; those inside a folded group slim, a row each
  * (no take lanes); how many went into out */
-int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, DAW_ARR_LANE *out, int cap);
+int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, int enlarge,
+                  DAW_ARR_LANE *out, int cap);
+/* a track's rows of its own, or lane_h */
+int daw_arr_track_rows(const DAW_TRACK *t, int lane_h);
 /* the lanes' rows together */
 int daw_arr_lanes_rows(const DAW_ARR_LANE *l, int n);
 /* the lane at row r from the lanes' top (scrolling counted), -1 none; a

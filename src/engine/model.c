@@ -764,6 +764,7 @@ void daw_peaks_free(DAW_PEAKS *pk) {
   }
   for (int k = 0; k < DAW_PEAK_LEVELS; k++) {
     free(pk->v[k]);
+    free(pk->e[k]);
   }
   free(pk);
 }

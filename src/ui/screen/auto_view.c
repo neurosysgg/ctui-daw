@@ -48,7 +48,7 @@ void daw_screen_auto_toggle(SCREEN *s) {
 
 void daw_screen_auto_lane(SCREEN *s, GCELL *grid, int r0,
                           const DAW_ARR_LANE *L) {
-  if (!s->auto_mode || L->take >= 0 || L->slim) {
+  if (!s->auto_mode || L->take >= 0 || L->slim || daw_screen_lanes_on(s)) {
     return;
   }
   DAW_TRACK *t = s->p->tracks[L->track];
@@ -57,11 +57,11 @@ void daw_screen_auto_lane(SCREEN *s, GCELL *grid, int r0,
     return;
   }
   const DAW_ARR_VIEW *v = &s->view;
-  const int w = s->tl_w, h = v->lane_h, rows = s->lane_rows;
-  if (w <= 0 || w * h > 8192) {
+  const int w = s->tl_w, h = L->h, rows = s->lane_rows;
+  static unsigned char bits[1 << 16];
+  if (w <= 0 || w * h > (int)sizeof bits) {
     return;
   }
-  unsigned char bits[8192];
   memset(bits, 0, (size_t)w * (size_t)h);
   /* two dots across a cell: the value at each half column's middle,
    * joined down to the last one so a steep line stays whole */
@@ -344,6 +344,42 @@ static int pointer_dot(const CTUI_MOUSE_EVENT_DATA *m, int lane_top) {
   return (m->row - lane_top) * 4 + 2;
 }
 
+/* the tick (before any snap) and the value under the pointer in a lane of
+ * h rows from lane_top: its pixel in the lanes' image, else its cell's and
+ * dot's */
+static void pointer_at(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                       int lane_top, int h, int64_t *tick, double *value) {
+  const DAW_ARR_VIEW *v = &s->view;
+  int x, y, cw = 0, ch = 0;
+  if (daw_screen_lanes_pointer(s, m, lane_top, &x, &y) &&
+      ctui_drawn_cell_px(&cw, &ch) == 0) {
+    const int64_t t = daw_lane_px_tick(v, cw, x);
+    *tick = t < 0 ? 0 : t;
+    *value = daw_lane_y_value(y, h * ch);
+    return;
+  }
+  *tick = daw_arr_col_tick(v, m->col - s->tl_col) + v->zoom / 2;
+  *value = daw_ui_env_dot_value(pointer_dot(m, lane_top), h);
+}
+
+/* the point the pointer grabs: within a few pixels of its diamond, else
+ * in its column or the next ones'; -1 none */
+#define GRAB_PX 7
+static int grabbed(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                   const DAW_ENVELOPE *e, int lane_top, int h, int x) {
+  const DAW_ARR_VIEW *v = &s->view;
+  int px, py, cw = 0, ch = 0;
+  if (daw_screen_lanes_pointer(s, m, lane_top, &px, &py) &&
+      ctui_drawn_cell_px(&cw, &ch) == 0) {
+    return daw_lane_point_at(e, v, cw, h * ch, px, py, GRAB_PX);
+  }
+  int at = daw_ui_env_point_at(e, daw_arr_col_tick(v, x), v->zoom);
+  for (int d = -1; at < 0 && d <= 1; d += 2) {
+    at = daw_ui_env_point_at(e, daw_arr_col_tick(v, x + d), v->zoom);
+  }
+  return at;
+}
+
 static long long last_click;
 
 int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
@@ -365,14 +401,14 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   s->lane_take = -1;
   s->pane = PANE_ARRANGE;
   const DAW_ARR_VIEW *v = &s->view;
-  const int x = col - s->tl_col, h = v->lane_h;
+  const int x = col - s->tl_col, h = s->lanes[k].h;
   const int lane_top = r - in;
   const int64_t tick0 = daw_arr_col_tick(v, x);
   const int alt = (m->mods & CTUI_MOD_ALT) != 0;
-  int at = daw_ui_env_point_at(e, tick0, v->zoom);
-  for (int d = -1; at < 0 && d <= 1; d += 2) {
-    at = daw_ui_env_point_at(e, daw_arr_col_tick(v, x + d), v->zoom);
-  }
+  int64_t free_tick;
+  double value;
+  pointer_at(s, m, lane_top, h, &free_tick, &value);
+  int at = grabbed(s, m, e, lane_top, h, x);
   const long long now = daw_screen_now_ms();
   const int twice = now - last_click < DOUBLE_MS;
   last_click = now;
@@ -389,7 +425,7 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     /* a segment bent: the last point before the pointer's */
     size_t seg = 0;
     for (size_t j = 0; j < e->n_points; j++) {
-      if (e->points[j].tick <= tick0) {
+      if (e->points[j].tick <= free_tick) {
         seg = j;
       }
     }
@@ -404,10 +440,9 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     if (at < 0) {
       const DAW_ARR_GRID g = daw_arr_grid(s->p, v);
       const int64_t tick = daw_screen_snaps(s, 0, m->mods)
-                               ? daw_arr_snap(s->p, g, tick0 + v->zoom / 2, 0)
-                               : tick0 + v->zoom / 2;
-      const int dot = pointer_dot(m, lane_top);
-      at = daw_ui_env_add(s->h, e, tick, (float)daw_ui_env_dot_value(dot, h));
+                               ? daw_arr_snap(s->p, g, free_tick, 0)
+                               : free_tick;
+      at = daw_ui_env_add(s->h, e, tick, (float)value);
       if (at < 0) {
         daw_edit_cancel(s->h);
         return 1;
@@ -449,15 +484,14 @@ int daw_screen_auto_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
       daw_ui_env_curve(s->h, e, (size_t)s->ad.point,
                        s->ad.c0 + (float)dy / (float)DRAG_PX * 2.0f);
     } else {
-      const int x = m->col - s->tl_col;
-      int64_t tick = daw_arr_col_tick(v, x) + v->zoom / 2;
+      int64_t tick;
+      double value;
+      pointer_at(s, m, lane_top, s->lanes[k].h, &tick, &value);
       if (daw_screen_snaps(s, 0, m->mods)) {
         tick = daw_arr_snap(s->p, daw_arr_grid(s->p, v), tick, 0);
       }
-      const int dot = pointer_dot(m, lane_top);
       s->ad.point =
-          daw_ui_env_move(s->h, e, (size_t)s->ad.point, tick,
-                          (float)daw_ui_env_dot_value(dot, v->lane_h));
+          daw_ui_env_move(s->h, e, (size_t)s->ad.point, tick, (float)value);
     }
     daw_screen_reinstall(s);
     (void)r;

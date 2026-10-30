@@ -169,16 +169,35 @@ static void test_view(void) {
   DAW_TEST_ASSERT(v.left == 0, "... back at the start: the edge stays at 0");
 }
 
+static void test_lane_heights(void) {
+  DAW_PROJECT *p = project();
+  DAW_ARR_LANE l[16];
+  p->tracks[1]->lane_rows = 7;
+  int n = daw_arr_lanes(p, 2, -1, l, 16);
+  DAW_TEST_ASSERT(l[1].h == 7 && l[0].h == 2 && l[2].row == l[1].row + 7 &&
+                      daw_arr_lanes_rows(l, n) == 2 * 5 + 7,
+                  "a track's own height, the others the view's");
+  daw_arr_lanes(p, 2, 3, l, 16);
+  DAW_TEST_ASSERT(l[3].h == DAW_ARR_LANE_ZOOM && l[1].h == 7 &&
+                      l[4].row == l[3].row + DAW_ARR_LANE_ZOOM,
+                  "the selected one enlarged");
+  p->tracks[3]->lane_rows = DAW_ARR_LANE_ZOOM + 5;
+  daw_arr_lanes(p, 2, 3, l, 16);
+  DAW_TEST_ASSERT(l[3].h == DAW_ARR_LANE_ZOOM + 5,
+                  "a track taller than that keeps its height");
+  daw_project_free(p);
+}
+
 static void test_lanes(void) {
   DAW_PROJECT *p = project();
   DAW_ARR_LANE l[16];
-  int n = daw_arr_lanes(p, 2, l, 16);
+  int n = daw_arr_lanes(p, 2, -1, l, 16);
   DAW_TEST_ASSERT(n == 6 && l[2].track == 2 && l[2].depth == 1 &&
                       l[4].depth == 2 && l[5].row == 10,
                   "nothing folded: six lanes, two rows each, depths 1 and 2 "
                   "inside the groups");
   p->tracks[3]->folded = 1;
-  n = daw_arr_lanes(p, 2, l, 16);
+  n = daw_arr_lanes(p, 2, -1, l, 16);
   DAW_TEST_ASSERT(n == 6 && daw_arr_lane_of(l, n, 4) == -1 && l[4].slim &&
                       l[4].h == 1 && l[4].row == 8 && !l[3].slim &&
                       daw_arr_lane_of(l, n, 5) == 5 && l[5].row == 9 &&
@@ -194,7 +213,7 @@ static void test_lanes(void) {
                       daw_arr_lane_at(p, l, n, -1) == -1,
                   "rows to lanes: G21's slim row is G2's; past the end none");
   p->tracks[1]->folded = 1;
-  n = daw_arr_lanes(p, 1, l, 16);
+  n = daw_arr_lanes(p, 1, -1, l, 16);
   DAW_TEST_ASSERT(n == 6 && l[1].track == 1 && !l[1].slim && l[2].slim &&
                       l[3].slim && l[4].slim && l[5].track == 5 && !l[5].slim &&
                       l[5].row == 5 && daw_arr_shown(p, 4) == 1,
@@ -414,7 +433,7 @@ static void test_hit(void) {
   DAW_ARR_VIEW v;
   daw_arr_view_init(&v);
   DAW_ARR_LANE l[16];
-  int n = daw_arr_lanes(p, v.lane_h, l, 16);
+  int n = daw_arr_lanes(p, v.lane_h, -1, l, 16);
   /* A's clip: bar 2, columns 16..31 */
   DAW_ARR_HIT h = daw_arr_hit(p, &v, l, n, 0, 16);
   DAW_TEST_ASSERT(h.kind == DAW_ARR_HIT_CLIP_START && h.track == 0 &&
@@ -936,7 +955,7 @@ static void test_takes(void) {
   check(&c, "two take lanes");
 
   DAW_ARR_LANE ln[16];
-  int n = daw_arr_lanes(c.p, 2, ln, 16);
+  int n = daw_arr_lanes(c.p, 2, -1, ln, 16);
   DAW_TEST_ASSERT(n == 5 && ln[0].take == -1 && ln[1].take == 0 &&
                       ln[2].take == 1 && ln[2].track == 0 && ln[2].row == 4 &&
                       ln[3].track == 1 && ln[3].take == -1,
@@ -952,7 +971,7 @@ static void test_takes(void) {
                       h.kind == DAW_ARR_HIT_CLIP,
                   "a hit on Take 2's clip");
   au->takes_shown = 0;
-  DAW_TEST_ASSERT(daw_arr_lanes(c.p, 2, ln, 16) == 3, "folded: none shown");
+  DAW_TEST_ASSERT(daw_arr_lanes(c.p, 2, -1, ln, 16) == 3, "folded: none shown");
   au->takes_shown = 1;
 
   DAW_TEST_ASSERT(daw_arr_take_used(c.p, au, k1, BAR + BEAT) &&
@@ -1157,6 +1176,7 @@ int main(void) {
   test_takes();
   test_view();
   test_lanes();
+  test_lane_heights();
   test_grid();
   test_grid_set();
   test_tempo_parse();

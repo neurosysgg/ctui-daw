@@ -51,11 +51,13 @@
 #include "io/streamer.h"
 #include "ui/arrange/arrange.h"
 #include "ui/browser.h"
+#include "ui/detailpaint.h"
 #include "ui/envelope.h"
 #include "ui/fmedit.h"
 #include "ui/help.h"
 #include "ui/inputs.h"
 #include "ui/keys.h"
+#include "ui/lanepaint.h"
 #include "ui/layout.h"
 #include "ui/lfoedit.h"
 #include "ui/mapping.h"
@@ -231,6 +233,39 @@ typedef struct {
   long long off_ms;
 } PENDING;
 
+/* the lanes in pixels (lane_view.c): an image a visible lane, the thin
+ * marks */
+#define DAW_SCREEN_LANE_IMAGES 128
+typedef struct {
+  CTUI_GFX_KITTY_IMAGE *img;
+  uint64_t key;
+  int shown;
+} DAW_SCREEN_LANE_IMG;
+typedef struct {
+  CTUI_GFX_KITTY_IMAGE *img;
+  int shown, col, off, row, rows;
+  unsigned clears;
+  uint8_t rgb[3];
+} DAW_SCREEN_MARK;
+/* an audio clip's waveform in pixels (detail_view.c) */
+typedef struct {
+  const DAW_CLIP *clip; /* what from and fpp are of */
+  double from, fpp;     /* fpp 0: fit */
+  CTUI_GFX_KITTY_IMAGE *img;
+  uint64_t key;
+  int shown;
+  float *raw; /* the samples in view, mono */
+  const DAW_SAMPLE *raw_smp;
+  int64_t raw_base, raw_n, raw_cap;
+} DAW_SCREEN_DETAIL;
+typedef struct {
+  int on; /* kitty: the terminal takes them */
+  DAW_SCREEN_LANE_IMG img[DAW_SCREEN_LANE_IMAGES];
+  DAW_SCREEN_MARK cursor, playhead;
+  uint8_t *lines; /* the grid's, per px */
+  int lines_cap;
+} DAW_SCREEN_PX;
+
 typedef struct {
   DAW_PROJECT *p;
   DAW_ENGINE *e;
@@ -254,6 +289,10 @@ typedef struct {
   /* the look's pictures under the text (the groups' wells), put afresh
    * every frame */
   CTUI_DRAWN_UNDER under;
+  /* the lanes in pixels (lane_view.c), kitty's only */
+  CTUI_WIDGET lanes_w;
+  DAW_SCREEN_PX px;
+  DAW_SCREEN_DETAIL cz;
   CTUI_CELL text, dim, frame, sel, accent, warn;
 
   int track;       /* the selected one's index */
@@ -408,6 +447,11 @@ typedef struct {
   DAW_ARR_VIEW view;
   DAW_ARR_LANE lanes[DAW_SCREEN_LANES];
   int n_lanes;
+  int zoomed; /* the track Auto Zoom enlarged, + 1 */
+  /* a track's height dragged by its header's edge */
+  struct {
+    int on, track, rows0, y0;
+  } he;
   int64_t cursor;
   int anchor;
   enum { PANE_ARRANGE, PANE_DEVICES } pane;

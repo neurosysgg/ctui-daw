@@ -451,6 +451,9 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   if (t->color & DAW_COLOR_SET) {
     ctui_buf_printf(b, " \"color\": \"#%06" PRIx32 "\",", t->color & 0xffffffu);
   }
+  if (t->lane_rows) {
+    ctui_buf_printf(b, " \"lane_rows\": %d,", t->lane_rows);
+  }
   if (t->kind == DAW_TRACK_AUDIO) {
     static const char *const MONITOR[] = {"auto", "in", "off"};
     indent(b, in + 1);
@@ -670,6 +673,9 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
                       g[k]->snap ? "true" : "false", k ? "" : ", ");
     }
     ctui_buf_printf(&b, "},");
+  }
+  if (p->lane_zoom) {
+    ctui_buf_printf(&b, "\n  \"lane_zoom\": true,");
   }
   if (p->tempo_lane) {
     ctui_buf_printf(&b, "\n  \"tempo_lane\": true,");

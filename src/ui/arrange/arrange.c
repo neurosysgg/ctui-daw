@@ -88,8 +88,12 @@ static int depth_of(const DAW_PROJECT *p, int i) {
   return d;
 }
 
-int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, DAW_ARR_LANE *out,
-                  int cap) {
+int daw_arr_track_rows(const DAW_TRACK *t, int lane_h) {
+  return t->lane_rows > 0 ? t->lane_rows : lane_h;
+}
+
+int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, int enlarge,
+                  DAW_ARR_LANE *out, int cap) {
   int n = 0, row = 0;
   for (size_t i = 0; i < p->n_tracks && n < cap; i++) {
     const DAW_TRACK *t = p->tracks[i];
@@ -99,11 +103,15 @@ int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, DAW_ARR_LANE *out,
       row++;
       continue;
     }
-    out[n++] = (DAW_ARR_LANE){(int)i, depth, row, -1, lane_h, 0};
-    row += lane_h;
+    const int rows = daw_arr_track_rows(t, lane_h);
+    const int h = (int)i == enlarge && rows < DAW_ARR_LANE_ZOOM
+                      ? DAW_ARR_LANE_ZOOM
+                      : rows;
+    out[n++] = (DAW_ARR_LANE){(int)i, depth, row, -1, h, 0};
+    row += h;
     for (size_t k = 0; t->takes_shown && k < t->n_takes && n < cap; k++) {
-      out[n++] = (DAW_ARR_LANE){(int)i, depth, row, (int)k, lane_h, 0};
-      row += lane_h;
+      out[n++] = (DAW_ARR_LANE){(int)i, depth, row, (int)k, rows, 0};
+      row += rows;
     }
   }
   return n;

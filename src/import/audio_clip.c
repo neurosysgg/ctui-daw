@@ -2,6 +2,7 @@
 
 #include "audio_clip.h"
 
+#include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,11 +20,21 @@
 
 typedef struct {
   DAW_PEAKS *pk;
-  uint64_t cap;   /* level 0's pairs allocated */
-  uint32_t in;    /* frames in the bin under way */
-  float lo, hi;   /* its min and max */
-  uint64_t total; /* frames seen */
+  uint64_t cap;            /* level 0's pairs allocated */
+  uint32_t in;             /* frames in the bin under way */
+  float lo, hi;            /* its min and max */
+  uint64_t total;          /* frames seen */
+  float k_lo, k_hi;        /* the bands' one-poles, by the rate */
+  float z_lo, z_hi;        /* their states */
+  float e[DAW_PEAK_BANDS]; /* the bin's energies */
 } PEAK_BUILD;
+
+/* the bands' crossovers at a sample's rate */
+static void peaks_rate(PEAK_BUILD *b, uint32_t rate) {
+  const double w = 2.0 * 3.14159265358979323846 / (double)rate;
+  b->k_lo = (float)(1.0 - exp(-w * 250.0));
+  b->k_hi = (float)(1.0 - exp(-w * 4000.0));
+}
 
 static int peaks_push(PEAK_BUILD *b) {
   DAW_PEAKS *pk = b->pk;
@@ -34,10 +45,17 @@ static int peaks_push(PEAK_BUILD *b) {
       return 0;
     }
     pk->v[0] = v;
+    float *e = realloc(pk->e[0], (size_t)cap * DAW_PEAK_BANDS * sizeof(float));
+    if (!e) {
+      return 0;
+    }
+    pk->e[0] = e;
     b->cap = cap;
   }
   pk->v[0][2 * pk->n[0]] = b->lo;
   pk->v[0][2 * pk->n[0] + 1] = b->hi;
+  memcpy(&pk->e[0][DAW_PEAK_BANDS * pk->n[0]], b->e, sizeof b->e);
+  memset(b->e, 0, sizeof b->e);
   pk->n[0]++;
   b->in = 0;
   return 1;
@@ -46,12 +64,22 @@ static int peaks_push(PEAK_BUILD *b) {
 /* n frames of ch channels into the bins; 0 out of memory */
 static int peaks_add(PEAK_BUILD *b, const float *x, size_t n, uint32_t ch) {
   for (size_t i = 0; i < n; i++) {
-    float lo = x[i * ch], hi = lo;
+    float lo = x[i * ch], hi = lo, sum = lo;
     for (uint32_t c = 1; c < ch; c++) {
       float v = x[i * ch + c];
       lo = v < lo ? v : lo;
       hi = v > hi ? v : hi;
+      sum += v;
     }
+    /* the mean split by two one-poles: what's under 250 Hz, what's over
+     * 4 kHz, the rest between */
+    sum /= (float)ch;
+    b->z_lo += b->k_lo * (sum - b->z_lo);
+    b->z_hi += b->k_hi * (sum - b->z_hi);
+    const float low = b->z_lo, high = sum - b->z_hi, mid = sum - low - high;
+    b->e[0] += low * low;
+    b->e[1] += mid * mid;
+    b->e[2] += high * high;
     if (b->in == 0) {
       b->lo = lo;
       b->hi = hi;
@@ -77,7 +105,8 @@ static int peaks_finish(PEAK_BUILD *b) {
   for (int k = 1; k < DAW_PEAK_LEVELS; k++) {
     const uint64_t n = (pk->n[k - 1] + f - 1) / f;
     pk->v[k] = malloc((size_t)(n ? n : 1) * 2 * sizeof(float));
-    if (!pk->v[k]) {
+    pk->e[k] = calloc((size_t)(n ? n : 1), DAW_PEAK_BANDS * sizeof(float));
+    if (!pk->v[k] || !pk->e[k]) {
       return 0;
     }
     for (uint64_t i = 0; i < n; i++) {
@@ -90,6 +119,12 @@ static int peaks_finish(PEAK_BUILD *b) {
       }
       pk->v[k][2 * i] = lo;
       pk->v[k][2 * i + 1] = hi;
+      for (uint64_t j = 0; j < m; j++) {
+        for (int e = 0; e < DAW_PEAK_BANDS; e++) {
+          pk->e[k][DAW_PEAK_BANDS * i + (uint64_t)e] +=
+              pk->e[k - 1][DAW_PEAK_BANDS * (i * f + j) + (uint64_t)e];
+        }
+      }
     }
     pk->n[k] = n;
   }
@@ -350,6 +385,7 @@ DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path, const char *cache,
     snprintf(err, errlen, "out of memory");
     return NULL;
   }
+  peaks_rate(&b, p->rate);
   struct stat st;
   int ok;
   if (use == path || stat(use, &st) == 0) {
@@ -452,6 +488,7 @@ DAW_SAMPLE *daw_clip_placeholder(DAW_PROJECT *p, const char *path,
     return NULL;
   }
   j->rate = p->rate;
+  peaks_rate(&j->b, p->rate);
   j->head = head;
   j->convert = use != path;
   if (!s) {

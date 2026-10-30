@@ -105,8 +105,12 @@ typedef struct {
 #define DAW_PEAK_BASE 64
 #define DAW_PEAK_STEP 2 /* each level 4 times coarser */
 #define DAW_PEAK_LEVELS 8
+#define DAW_PEAK_BANDS 3 /* below 250 Hz, up to 4 kHz, above */
 typedef struct {
   float *v[DAW_PEAK_LEVELS];
+  /* each bin's energy per band (the channels' mean, summed over its
+   * frames): what a waveform is coloured by, its RMS */
+  float *e[DAW_PEAK_LEVELS];
   uint64_t n[DAW_PEAK_LEVELS]; /* pairs */
 } DAW_PEAKS;
 
@@ -468,6 +472,9 @@ typedef struct DAW_TRACK {
   char *name;
   DAW_TRACK_KIND kind;
   int parent; /* a group track's index, -1 for the master */
+  /* its rows in the Arrangement, 0 the view's (the view's, saved; not an
+   * undo step) */
+  int lane_rows;
   /* a group's tracks folded away in the Arrangement (the view's, saved
    * with the project; not an undo step) */
   int folded;
@@ -563,6 +570,9 @@ typedef struct {
    * (0 none), and whether the piano roll keeps notes in it */
   int key_root, key_scale, key_lock;
   DAW_GRIDSET grid_arrange, grid_roll;
+  /* the selected track's lane enlarged (Bitwig's Auto Zoom; the view's,
+   * saved, not an undo step) */
+  int lane_zoom;
   int tempo_lane; /* the Arrangement's tempo lane shown (saved, no undo) */
   /* the loop brace, [loop[0], loop[1]) in ticks, and whether playback
    * loops over it (saved, an undo step) */

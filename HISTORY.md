@@ -4,6 +4,59 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 99 (2026-10-30) [ctui-wm 303]: the lanes in pixels
+
+The user's ask: waveforms and automation 1:1 with the screen's pixels,
+snapped optionally, for tight automation and for telling sections apart;
+a recon against other DAWs first (ctui-wm's notes/daw-pixels.md, the
+order, the user's calls). Built: steps 1-4 of it.
+
+Decided: an image per lane (`src/ui/lanepaint.c` paints, no ctui, in the
+suites; `src/ui/screen/lane_view.c` sends), under every cell with a
+background, so menus cover them and clips' titles stay text; the playhead
+and the cursor thin images of their own (ctui-audio's way). Without kitty
+graphics, the look or with the help / a list over them the cells as
+before. Band colours by default, the track's colour the clip's header
+and body (the user's call, FL's look): red highs, green mids, blue lows,
+a brighter RMS core. The peaks gained three band energies per bin (two
+one-poles at 250 Hz and 4 kHz, summed up the pyramid).
+
+Measured (headless sway, 3444x2040 px of timeline, ctui's t=s images):
+a lane dragged 60 fps at 6 % of a core in kitty; every lane or one whole
+image the same 28 MB a frame: 60 fps at 85 %, 30 fps at 44 %. Over t=d
+(base64) only 7 fps: `ctui_init` has to be asked for CTUI_GFX_KITTY or the
+shm probe never runs, as the screen did until now.
+
+Found on the way: a point's drag took its time from the cell (a 16th at
+the default zoom, snap off too) and its value from braille dots (8 in a
+2-row lane); the line was sampled at half columns, losing short pulses --
+now every point inside a pixel counts. The Arrangement's waveforms ignored
+fades. Still open: dragging a point across a neighbour stops at it.
+
+Checked with a real pointer (tools/vptr in a headless sway): points land
+on their pixel; send-text's faked SGR pixels read kitty's centring margin
+(2 px) and aren't a test of that. `tests/lanepaint_test.c`.
+
+## Session 99, later: track heights, the detail view in pixels
+
+The user confirmed steps 1-4 on HDMI-A-1, fullscreen, no performance
+trouble. Step 5: `DAW_TRACK.lane_rows` (0 the view's; up to 32 rows where
+the view stops at 4), alt+shift+- =, a drag on a header's bottom 5 px,
+`lane_zoom` (alt+Z, Bitwig's Auto Zoom: 10 rows at least), both saved, not
+undo steps. Another track enlarged keeps the selected lane where it is
+on the screen -- it was just clicked there. A bug of step 2 shown by
+this: a lane's image key lacked its screen row, so a lane moved with
+nothing changed on it stayed behind; the group bars showed it.
+
+Step 6: `src/ui/detailpaint.c`, `screen/detail_view.c`: the detail view's
+waveform an image, zoomed in frames a pixel, a double of its own (the
+Arrangement keeps whole ticks a column, the user's call), to 1/32 of a
+frame. Peaks with bands; under a bin (64 frames a pixel) the samples'
+extent, read as mono from the head or, streamed, the file; under a frame a
+line through them; under 0.2 frames dots on them. Warped clips map through
+daw_clip_source, fractions by a line. Warp markers grabbed and placed by
+the pixel. The line between samples is linear, not the sinc REAPER draws.
+
 ## Session 98 (2026-10-30) [ctui-wm 302]: the monitors
 
 The user's ask: FFT and info code put to use as a new kind of device,

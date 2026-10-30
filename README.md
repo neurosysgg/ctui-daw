@@ -151,8 +151,16 @@ or offline, and a command line:
   while stopped -- so a loop over a long take plays without a gap. They
   move, trim (their offset following, never past the sample's ends),
   split and paste as MIDI clips do, a cut edge getting a 4 ms declick;
-  drawn as their waveform (braille, from a peaks pyramid), and opened
-  (Enter) they show it as it sounds, with their gain and fades.
+  drawn as their waveform from a peaks pyramid, and opened (Enter) they
+  show it as it sounds, with their gain and fades -- in kitty zoomed by
+  ctrl+wheel or `-` `=`, shift+wheel or `[` `]` along it, `0` the whole
+  clip, down to the samples themselves (`src/ui/detailpaint.c`,
+  `src/ui/screen/detail_view.c`; a streamed clip's read from its file). In kitty the lanes are
+  pixels (`src/ui/lanepaint.c`, `src/ui/screen/lane_view.c`): an image a
+  lane, the waveform coloured by its bands (red highs, green mids, blue
+  lows, a brighter RMS core) under the track's colour as a header, fades
+  drawn, automation dragged by the pixel (snap off, or alt while
+  dragging), grabbed within a few pixels; elsewhere braille.
 - **Warping** (d7; c-µdsp's `udsp_vsinc`, `src/engine/clips.c`),
   Ableton's Re-Pitch: a warped clip follows the song's tempo from its
   own BPM, sped up or slowed with its pitch, tempo changes included (a
@@ -952,7 +960,9 @@ splits it at the cursor, ctrl+shift+M makes an empty clip a bar long,
 Del deletes it, ctrl+L loops it; ctrl+T a new audio track, ctrl+shift+T
 a MIDI one, ctrl+G groups the
 tracks selected, Enter folds a group, ctrl+R renames, ctrl+Del deletes;
-`-` `=` zoom, alt+`-` / alt+`=` the lanes' height, ctrl+F follows the
+`-` `=` zoom, alt+`-` / alt+`=` the lanes' height, alt+shift+`-` / `=`
+or a drag on a header's bottom edge a track's own (saved), alt+Z Auto
+Zoom (the selected track enlarged, Bitwig's), ctrl+F follows the
 playhead; ctrl+1 / ctrl+2 the grid narrower / wider, ctrl+3 triplets,
 ctrl+4 snapping, ctrl+5 fixed / adaptive (Ableton's; the roll's its
 own). The mouse: drag a clip (alt: the grid's snapping the other way)

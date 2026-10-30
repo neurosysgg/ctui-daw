@@ -42,6 +42,9 @@
  *   import   the starter project, ~/Music/song.dawproject opened from the
  *            browser (imported into ~/Music/ctui-daw/song): its markers,
  *            a group, a placeholder for a CLAP synth, an audio clip
+ *   cliplook the fixture: a clip renamed and coloured from its menu, undone
+ *   rollband the fixture's first clip in the roll: notes copied, a rubber
+ *            band dragged, pasted, undone
  *   autosave no song, what a session left behind in the state folder:
  *            the menu asking, restored, ctrl+Q asking as it's unsaved
  *   library  the starter project, a project in ~/Music (the fixture
@@ -492,6 +495,26 @@ static const CTUI_HARNESS_STEP libplace_steps[] = {
     CTUI_HS_UNTIL("Saved as"), D, K(CTUI_HK_ENTER), CTUI_HS_UNTIL("from A"), D,
     K(CTUI_HK_ESC), D, BYE};
 
+static const CTUI_HARNESS_STEP cliplook_steps[] = {
+    CTUI_HS_UNTIL("sine"), Q,
+    /* a clip's menu: renamed; its colours' list, the second picked */
+    CLICK(2, 32, 5), D, K("n"), D,
+    K("\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f"
+      "Hook" CTUI_HK_ENTER),
+    D, CLICK(2, 32, 5), K("r"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    /* the track below selected: its colour shows, unlit */
+    K(CTUI_HK_DOWN), D, K(CTUI_HK_UP),
+    /* undone, both */
+    K("\x1a"), K("\x1a"), D, BYE};
+
+static const CTUI_HARNESS_STEP rollband_steps[] = {
+    CTUI_HS_UNTIL("sine"), Q, K(CTUI_HK_ENTER), D,
+    /* all selected and copied, none; a band from empty over a note */
+    K("\x01"), K("\x03"), D, K(CTUI_HK_ESC), D, K("\x1b[<0;60;19M"),
+    K("\x1b[<32;34;24M"), D, K("\x1b[<0;34;24m"), D,
+    /* pasted at the cursor, undone */
+    K("\x16"), D, K("\x1a"), D, BYE};
+
 static const CTUI_HARNESS_STEP autosave_steps[] = {
     /* what a session left: offered over the starter, restored (a track
      * the starter hasn't), unsaved: ctrl+Q asks */
@@ -868,6 +891,8 @@ static const struct {
              {"import", import_steps, 0, 30, 110},
              {"projects", projects_steps, 0, 30, 130},
              {"autosave", autosave_steps, 0, 30, 110},
+             {"cliplook", cliplook_steps, 1, 30, 110},
+             {"rollband", rollband_steps, 1, 34, 110},
              {"library", library_steps, 0, 30, 110},
              {"libplace", libplace_steps, 0, 30, 110},
              {"inputs", inputs_steps, 0, 30, 110},

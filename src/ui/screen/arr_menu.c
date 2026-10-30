@@ -246,6 +246,29 @@ static void lane_menu(SCREEN *s, int row, int col) {
                                   .act = DAW_SCREEN_ACT_ARR,
                                   .arg = DAW_SCREEN_ARR_CLIP_MUTE,
                                   .flags = none};
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "Re&name",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_CLIP_RENAME};
+    CTUI_POPMENU_ITEM *colors = s->menu_sub[7];
+    colors[0] = (CTUI_POPMENU_ITEM){
+        .label = "&None (its track's)",
+        .act = DAW_SCREEN_ACT_ARR,
+        .arg = DAW_SCREEN_ARR_CLIP_COLOR,
+        .flags = CTUI_POPMENU_RADIO | (c->color ? 0 : CTUI_POPMENU_CHECKED)};
+    for (int k = 0; k < DAW_SCREEN_N_COLORS; k++) {
+      const uint32_t rgb = DAW_SCREEN_COLORS[k].rgb;
+      colors[1 + k] = (CTUI_POPMENU_ITEM){
+          .label = DAW_SCREEN_COLORS[k].label,
+          .act = DAW_SCREEN_ACT_ARR,
+          .arg = DAW_SCREEN_ARR_CLIP_COLOR + 1 + k,
+          .flags =
+              CTUI_POPMENU_RADIO |
+              (c->color == (rgb | DAW_COLOR_SET) ? CTUI_POPMENU_CHECKED : 0),
+          .swatch = CTUI_POPMENU_SWATCH | rgb};
+    }
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "Colou&r",
+                                  .sub = colors,
+                                  .sub_count = 1 + DAW_SCREEN_N_COLORS};
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     it[n++] = (CTUI_POPMENU_ITEM){.label = "&Loop the clip",
                                   .keys = "Ctrl+L",

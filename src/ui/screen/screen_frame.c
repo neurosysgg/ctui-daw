@@ -398,6 +398,7 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                                       [TYPE_PRESET] = "Preset name",
                                       [TYPE_SAVE] = "Save the project in",
                                       [TYPE_RENAME] = "Track name",
+                                      [TYPE_CLIP_NAME] = "Clip name",
                                       [TYPE_MIXER] = "Volume (dB)",
                                       [TYPE_TEMPO] = "Tempo and meter",
                                       [TYPE_TEMPO_AT] = "Tempo / meter",
@@ -423,8 +424,9 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                 s->typing_for == TYPE_TEMPO || s->typing_for == TYPE_TEMPO_AT ||
                 s->typing_for == TYPE_DEPTH
             ? "set"
-        : s->typing_for == TYPE_RENAME ? "rename"
-                                       : "save");
+        : s->typing_for == TYPE_RENAME || s->typing_for == TYPE_CLIP_NAME
+            ? "rename"
+            : "save");
   }
   daw_screen_put_cut(s, c, rows - 1, 1, s->msg[0] ? s->msg : help, cols - 2,
                      s->msg[0] ? &s->warn

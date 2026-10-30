@@ -90,6 +90,18 @@ DAW_ROLL_HIT daw_roll_hit(const DAW_CLIP *c, const DAW_ROLL_VIEW *v, int row,
  * memory; the selection then the new note alone (select), or none */
 int daw_roll_add(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel, int64_t start,
                  int64_t length, int pitch, float velocity, int select);
+/* the notes in a rubber band -- starting before t1, ending after t0, of
+ * pitches p0 .. p1 (either way round) -- selected over what's on in base
+ * (NULL: nothing); the number selected */
+size_t daw_roll_band(const DAW_CLIP *c, DAW_ROLL_SEL *sel,
+                     const DAW_ROLL_SEL *base, int64_t t0, int64_t t1, int p0,
+                     int p1);
+/* the notes selected as a copy of their own, in order, starts from the
+ * first's, *n of them (free()d by the caller); NULL with none */
+DAW_NOTE *daw_roll_copy(const DAW_CLIP *c, const DAW_ROLL_SEL *sel, size_t *n);
+/* copies of notes (daw_roll_copy's) from tick at of c, selected instead */
+int daw_roll_paste(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel,
+                   const DAW_NOTE *notes, size_t n, int64_t at);
 /* the notes selected taken out */
 int daw_roll_remove(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel);
 /* the notes selected dt ticks along and dp semitones up (both clamped

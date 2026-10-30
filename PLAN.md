@@ -27,6 +27,16 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, clips' looks and the roll's rubber band (session 102 = ctui-wm 306)
+
+A clip's own name and colour (its menu; saved, undone, kept by splits and
+copies), a rubber band and a clipboard of notes in the roll (HISTORY.md
+"Session 102"). Open: only the clip at the cursor is renamed or coloured, not
+a time selection's; a folded group's lines, the overviews and take lanes'
+tints stay the track's colour; a name has no key of its own (the menu);
+the Arrangement's rubber band is ctrl+drag's time selection, there's no set
+of clips picked apart.
+
 ## State, autosave (session 102 = ctui-wm 306)
 
 README, HISTORY.md "Session 102". Open: a plugin's state is the last one it
@@ -703,10 +713,9 @@ clip envelopes).
   no tap tempo. The grid: not an undo step; bars aren't tripled; the
   lanes draw its lines only two columns apart and more. The key:
   project-wide (Ableton 12 has a clip's too), no fold to the scale, notes
-  played (step input, recording) aren't moved into it. The mouse: still
-  no rubber band (roll, Arrangement) or time selection, no drag on an
-  empty lane making a clip, devices not reordered by dragging, no clip
-  names or colours, a take lane has no menu; draw mode draws at the
+  played (step input, recording) aren't moved into it. The mouse: no
+  drag on an empty lane making a clip, devices not reordered by dragging,
+  a take lane has no menu; draw mode draws at the
   keyboard's velocity.
 
 - FM (d8's leftovers so far): the operators' tables read in scalar code
@@ -963,12 +972,9 @@ clip envelopes).
 - The screen's editing: effects, and an instrument on a track without
   one (the synth, the racks); no racks' chains added, no devices moved;
   the help scrolls below ~60 rows (two columns).
-- The Arrangement (d3b's leftovers): clips have no names of their own
-  (the track's shows) and tracks no colours of their own (by their
-  index: an insert recolours the ones after it); no time selection
-  (a range over tracks: Ableton's ctrl+shift+M / ctrl+L / ctrl+E take
-  one) and one clip selected at a time (the one under the cursor); no
-  track reordering, ungrouping or track heights per track (alt+- / =
+- The Arrangement (d3b's leftovers): one clip selected at a time (the one
+  under the cursor; a time selection takes a range); no track
+  reordering, ungrouping or track heights per track (alt+- / =
   sets them all); the song's end isn't marked on the ruler, the length
   only grows (deleting the last clip leaves it); a clip dragged moves at
   the column's resolution (zoom in for finer), a press on a narrow clip
@@ -1055,11 +1061,9 @@ clip envelopes).
   console's taper later); notes go to the selected track only, a switch
   ends the held ones.
 
-- The piano roll (d3c's leftovers): no rubber band (shift+click adds
-  one at a time, ctrl+A all), no CC / pitch-bend lanes (with
+- The piano roll (d3c's leftovers): no CC / pitch-bend lanes (with
   automation, d5), no fold to the keys in use (or to the song's scale),
-  one clip at a time, no copy / paste of notes (the clips' clipboard
-  only), the clip's length not set from it (its end trims in the
+  one clip at a time, the clip's length not set from it (its end trims in the
   Arrangement); a pitch a row, so an octave and a bit in view at the
   default height (the line over it drags taller).
 - Clip semantics (d3b): a note crossing its clip's end is cut there

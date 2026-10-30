@@ -380,7 +380,11 @@ or offline, and a command line:
   made and deleted (Enter at the cursor, a double click), moved,
   transposed, trimmed, resized, duplicated, quantized and their
   velocities changed, by keys or the mouse; what a note lands on gives
-  way on its pitch (Ableton's rule); every edit an undo step.
+  way on its pitch (Ableton's rule); every edit an undo step. A drag
+  from an empty spot is a rubber band (shift adds to what's selected);
+  ctrl+C / X / V copy, cut and paste notes at the cursor, into any clip.
+- **A clip's name and colour**: its menu's Rename and Colour; empty or None
+  and it follows its track again. Splits and copies keep them.
 - **Projects** (`src/import/project.c`, `project_write.c`): a folder, NAME/project.json
   (readable, diffable JSON: tracks, groups, clips and notes, the tempo
   map, every device as its preset, sidechains, learned controllers),

@@ -871,6 +871,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   free(s.mini);
   daw_screen_range_board_free(&s);
   daw_roll_sel_free(&s.rsel);
+  daw_screen_roll_free(&s);
   ctui_app_free(&s.app);
   ctui_screen_free(screen);
   ctui_shutdown();

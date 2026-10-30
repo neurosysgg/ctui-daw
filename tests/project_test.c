@@ -28,6 +28,7 @@
 #include "import/project.h"
 #include "import/sample_load.h"
 #include "import/utrk.h"
+#include "ui/arrange/arrange.h"
 #include "wav_fixture.h"
 
 #define RATE 48000
@@ -638,6 +639,47 @@ static void test_view(void) {
 
 /* a track's colour (session 97): "color": "#rrggbb" only when it has
  * one; a group's shown by its tracks without; text that isn't one none */
+/* a clip's own name and colour: written only when set, kept by a split */
+static void test_clip_looks(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = p ? daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1) : NULL;
+  DAW_CLIP *c = t ? daw_clip_add(t, 0, 4 * DAW_PPQN) : NULL;
+  DAW_HISTORY *h = p ? daw_history_new(p, 8) : NULL;
+  if (!c || !h) {
+    DAW_TEST_ASSERT(0, "the clip made");
+    daw_history_free(h);
+    daw_project_free(p);
+    return;
+  }
+  char *plain = text_of(p, NULL);
+  DAW_TEST_ASSERT(plain && !strstr(plain, "\"color\"") &&
+                      !strstr(plain, "\"name\": \"Hook\""),
+                  "none: not written");
+  free(plain);
+  snprintf(c->name, sizeof c->name, "Hook \"A\"");
+  c->color = 0x4fb8a8u | DAW_COLOR_SET;
+  char err[256], warn[256] = "";
+  char *text = text_of(p, NULL);
+  DAW_PROJECT *q = text ? daw_project_parse(text, NULL, 0, err, sizeof err,
+                                            warn, sizeof warn)
+                        : NULL;
+  const DAW_CLIP *r =
+      q && q->n_tracks && q->tracks[0]->n_clips ? q->tracks[0]->clips[0] : NULL;
+  DAW_TEST_ASSERT(r && !strcmp(r->name, c->name) && r->color == c->color,
+                  "read back");
+  free(text);
+  daw_project_free(q);
+  daw_edit_begin(h, "Split", 0);
+  DAW_CLIP *half = daw_arr_split(h, p, t, c, 2 * DAW_PPQN);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(half && t->n_clips == 2 &&
+                      !strcmp(t->clips[1]->name, t->clips[0]->name) &&
+                      t->clips[1]->color == t->clips[0]->color,
+                  "a split's two halves keep them");
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
 static void test_colors(void) {
   DAW_TEST_ASSERT(
       daw_color_parse("#E08a4F") == (0xe08a4fu | DAW_COLOR_SET) &&
@@ -1164,6 +1206,7 @@ int main(void) {
   test_muted();
   test_view();
   test_colors();
+  test_clip_looks();
   test_automation();
   test_returns();
   test_inputs();

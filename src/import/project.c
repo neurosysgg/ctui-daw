@@ -64,6 +64,14 @@ static const char *path_in(DAW_DEVJSON *j, const char *path, char *buf,
   return buf;
 }
 
+/* what a clip of either kind keeps beside its contents */
+static void clip_looks(DAW_CLIP *c, const CTUI_JSON *cv) {
+  c->muted = ctui_json_bool(ctui_json_get(cv, "muted"), 0);
+  snprintf(c->name, sizeof c->name, "%s",
+           ctui_json_str(ctui_json_get(cv, "name"), ""));
+  c->color = daw_color_parse(ctui_json_str(ctui_json_get(cv, "color"), ""));
+}
+
 /* a tracker voice's sample: the project's when it has it, else loaded
  * (a missing one: a line in warn, the voice silent) */
 static const DAW_SAMPLE *voice_sample(READER *r, const char *written) {
@@ -257,7 +265,7 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
     return 0;
   }
   c->gain = (float)ctui_json_num(ctui_json_get(cv, "gain"), 0.0);
-  c->muted = ctui_json_bool(ctui_json_get(cv, "muted"), 0);
+  clip_looks(c, cv);
   for (size_t i = 0; i < DAW_CLIP_FX_N; i++) {
     c->fx |= ctui_json_bool(ctui_json_get(cv, DAW_CLIP_FX[i].key), 0)
                  ? DAW_CLIP_FX[i].flag
@@ -301,7 +309,7 @@ static int read_clips(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
       fail(r, "%s", "out of memory");
       return 0;
     }
-    c->muted = ctui_json_bool(ctui_json_get(cv, "muted"), 0);
+    clip_looks(c, cv);
     const CTUI_JSON *notes = ctui_json_get(cv, "notes");
     for (int k = 0; notes && notes->type == CTUI_JSON_ARRAY && k < notes->count;
          k++) {

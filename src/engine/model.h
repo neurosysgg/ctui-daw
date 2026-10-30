@@ -97,6 +97,9 @@ typedef struct {
   /* deactivated (session 91; Ableton's clip activator, FL's muted
    * playlist clip): kept where it is, edited as any, never played */
   int muted;
+  /* its own name and colour (DAW_COLOR_SET's), else its track's */
+  char name[64];
+  uint32_t color;
 } DAW_CLIP;
 
 /* the most return tracks (Ableton's A..L), and a drum rack's returns */

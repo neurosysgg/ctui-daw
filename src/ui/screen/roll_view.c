@@ -274,6 +274,34 @@ void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
                      sel ? &ns.vel_sel : &ns.vel);
     }
   }
+  /* a rubber band's outline */
+  if (s->nd.on && s->band.on) {
+    const int x0b =
+        daw_arr_tick_col(v, s->band.t0 < s->band.t1 ? s->band.t0 : s->band.t1);
+    const int x1b =
+        daw_arr_tick_col(v, s->band.t0 < s->band.t1 ? s->band.t1 : s->band.t0);
+    int r0 = daw_roll_pitch_row(&s->roll, s->band.p0);
+    int r1 = daw_roll_pitch_row(&s->roll, s->band.p1);
+    if (r0 > r1) {
+      const int k = r0;
+      r0 = r1;
+      r1 = k;
+    }
+    for (int r = r0; r <= r1; r++) {
+      for (int x = x0b; x <= x1b; x++) {
+        if (r < 0 || r >= rows || x < 0 || x >= w ||
+            (r != r0 && r != r1 && x != x0b && x != x1b)) {
+          continue;
+        }
+        const char *g =
+            (r == r0 || r == r1) && (x == x0b || x == x1b)
+                ? (r == r0 ? (x == x0b ? "┌" : "┐") : (x == x0b ? "└" : "┘"))
+            : (r == r0 || r == r1) ? "─"
+                                   : "│";
+        daw_screen_put(s, c, s->area_row + 1 + r, x0 + x, g, &s->accent);
+      }
+    }
+  }
   /* the cursor while the roll has the keys */
   const int cr = daw_roll_pitch_row(&s->roll, s->rpitch);
   const int cc = daw_arr_tick_col(v, s->rtick);

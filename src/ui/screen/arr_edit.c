@@ -431,6 +431,32 @@ void daw_screen_begin_rename(SCREEN *s) {
   s->typing_for = TYPE_RENAME;
 }
 
+void daw_screen_begin_clip_rename(SCREEN *s) {
+  const DAW_CLIP *c = daw_screen_clip(s);
+  if (!c || daw_screen_frozen(s, daw_screen_track(s))) {
+    return;
+  }
+  snprintf(s->text_in, sizeof s->text_in, "%s",
+           c->name[0] ? c->name : daw_screen_track(s)->name);
+  s->typing = 1;
+  s->typing_for = TYPE_CLIP_NAME;
+}
+
+/* empty, or the track's: its track's name again */
+void daw_screen_rename_clip(SCREEN *s, const char *name) {
+  DAW_CLIP *c = daw_screen_clip(s);
+  if (!c) {
+    return;
+  }
+  const char *to = strcmp(name, daw_screen_track(s)->name) ? name : "";
+  if (strncmp(to, c->name, sizeof c->name - 1)) {
+    daw_screen_edit(s, "Rename clip");
+    daw_edit_touch(s->h, c->name, sizeof c->name);
+    snprintf(c->name, sizeof c->name, "%s", to);
+    daw_screen_done(s);
+  }
+}
+
 void daw_screen_begin_track_preset(SCREEN *s) {
   DAW_TRACK *t = daw_screen_track(s);
   if (!t) {
@@ -498,6 +524,9 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
     return;
   case DAW_SCREEN_ARR_LOOP:
     daw_screen_loop_toggle(s, 1);
+    return;
+  case DAW_SCREEN_ARR_CLIP_RENAME:
+    daw_screen_begin_clip_rename(s);
     return;
   case DAW_SCREEN_ARR_CLIP_MUTE:
     daw_screen_mute_clip(s);
@@ -592,8 +621,24 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
         act <= DAW_SCREEN_ARR_COLOR + DAW_SCREEN_N_COLORS) {
       daw_screen_color_tracks(s, act - DAW_SCREEN_ARR_COLOR - 1);
     }
+    if (act >= DAW_SCREEN_ARR_CLIP_COLOR &&
+        act <= DAW_SCREEN_ARR_CLIP_COLOR + DAW_SCREEN_N_COLORS) {
+      daw_screen_color_clip(s, act - DAW_SCREEN_ARR_CLIP_COLOR - 1);
+    }
     return;
   }
+}
+
+void daw_screen_color_clip(SCREEN *s, int k) {
+  DAW_CLIP *c = daw_screen_clip(s);
+  if (!c || k >= DAW_SCREEN_N_COLORS ||
+      daw_screen_frozen(s, daw_screen_track(s))) {
+    return;
+  }
+  daw_screen_edit(s, k < 0 ? "No clip colour" : "Clip colour");
+  daw_edit_touch(s->h, &c->color, sizeof c->color);
+  c->color = k < 0 ? 0 : DAW_SCREEN_COLORS[k].rgb | DAW_COLOR_SET;
+  daw_screen_done(s);
 }
 
 void daw_screen_color_tracks(SCREEN *s, int k) {

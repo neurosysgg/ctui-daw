@@ -324,7 +324,61 @@ static void test_key(void) {
   daw_project_free(k.p);
 }
 
+/* a rubber band over notes, and notes copied from one clip to another */
+static void test_band(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = p ? daw_track_add(p, "t", DAW_TRACK_MIDI, -1) : NULL;
+  DAW_CLIP *c = t ? daw_clip_add(t, 0, 8 * DAW_PPQN) : NULL;
+  DAW_CLIP *d = t ? daw_clip_add(t, 8 * DAW_PPQN, 8 * DAW_PPQN) : NULL;
+  DAW_HISTORY *h = p ? daw_history_new(p, 8) : NULL;
+  if (!c || !d || !h) {
+    DAW_TEST_ASSERT(0, "made");
+    daw_history_free(h);
+    daw_project_free(p);
+    return;
+  }
+  daw_clip_note(c, 0, DAW_PPQN, 60, 0.5f);
+  daw_clip_note(c, DAW_PPQN, DAW_PPQN, 64, 0.6f);
+  daw_clip_note(c, 2 * DAW_PPQN, DAW_PPQN, 72, 0.7f);
+  DAW_ROLL_SEL sel = {0}, base = {0}, to = {0};
+  DAW_TEST_ASSERT(
+      daw_roll_band(c, &sel, NULL, DAW_PPQN / 2, DAW_PPQN + 1, 66, 59) == 2 &&
+          sel.on[0] && sel.on[1] && !sel.on[2],
+      "overlapping, the corners either way round");
+  DAW_TEST_ASSERT(
+      daw_roll_band(c, &sel, NULL, DAW_PPQN, 2 * DAW_PPQN, 60, 64) == 1 &&
+          sel.on[1],
+      "a note ending at the band's edge isn't in it");
+  daw_roll_sel_fit(&base, c->n_notes);
+  base.on[2] = 1;
+  DAW_TEST_ASSERT(daw_roll_band(c, &sel, &base, 0, 1, 60, 60) == 2 &&
+                      sel.on[0] && sel.on[2],
+                  "over what was selected");
+  size_t n;
+  DAW_NOTE *notes = daw_roll_copy(c, &sel, &n);
+  DAW_TEST_ASSERT(n == 2 && notes && notes[0].start == 0 &&
+                      notes[1].start == 2 * DAW_PPQN && notes[1].pitch == 72,
+                  "a copy, from the first note's start");
+  daw_edit_begin(h, "Paste", 0);
+  daw_roll_sel_fit(&to, d->n_notes);
+  DAW_TEST_ASSERT(daw_roll_paste(h, d, &to, notes, n, DAW_PPQN) &&
+                      d->n_notes == 2 && daw_roll_sel_count(&to) == 2 &&
+                      d->notes[0].start == DAW_PPQN &&
+                      d->notes[1].start == 3 * DAW_PPQN,
+                  "pasted into another clip at a tick, selected");
+  daw_edit_end(h);
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(d->n_notes == 0, "undone");
+  free(notes);
+  daw_roll_sel_free(&sel);
+  daw_roll_sel_free(&base);
+  daw_roll_sel_free(&to);
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_band();
   test_view();
   test_key();
   test_hit();

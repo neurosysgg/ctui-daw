@@ -4,7 +4,18 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 102 (2026-10-30) [ctui-wm 306]: autosave
+## Session 102 (2026-10-30) [ctui-wm 306]: autosave, clips' looks, the roll's band
+
+The plan said tracks had no colours and the Arrangement no rubber band:
+both stale (colours session 97, ctrl+drag's time selection session 47), so
+only clips' names and colours and the roll's band and note clipboard were
+built. DAW_CLIP.name / color (text only when set; copy_body and the range's
+copies carry them); title, text cells and images by a clip_ink callback,
+frozen tracks stay icy. The band is nd's DAW_ROLL_HIT_EMPTY kind, a press on
+empty as before, a drag then selecting live over band.base (shift); a note
+counts if it overlaps. The notes' board is apart from the clips', so a paste
+lands in any clip, across projects too.
+
 
 Autosave and crash recovery (import/autosave.c, ui/screen/autosave_view.c):
 every 60 s while there are unsaved changes. `daw_project_text(p, NULL)` was

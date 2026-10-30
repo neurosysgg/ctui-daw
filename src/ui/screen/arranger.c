@@ -76,13 +76,7 @@ const unsigned char *daw_screen_track_rgb(const SCREEN *s, int i) {
 }
 
 /* ... without a look: the ANSI colour nearest its hue (grey: white) */
-int daw_screen_track_ansi(const SCREEN *s, int i) {
-  const uint32_t own = i >= 0 && (size_t)i < s->p->n_tracks
-                           ? daw_track_color(s->p, (size_t)i)
-                           : 0;
-  if (!own) {
-    return ANSI[(size_t)(i < 0 ? 0 : i) % (sizeof ANSI / sizeof *ANSI)];
-  }
+static int ansi_of(uint32_t own) {
   const int r = (int)(own >> 16 & 0xff), g = (int)(own >> 8 & 0xff),
             b = (int)(own & 0xff);
   const int hi = r > g ? (r > b ? r : b) : (g > b ? g : b);
@@ -99,6 +93,16 @@ int daw_screen_track_ansi(const SCREEN *s, int i) {
   return BY[on];
 }
 
+int daw_screen_track_ansi(const SCREEN *s, int i) {
+  const uint32_t own = i >= 0 && (size_t)i < s->p->n_tracks
+                           ? daw_track_color(s->p, (size_t)i)
+                           : 0;
+  if (!own) {
+    return ANSI[(size_t)(i < 0 ? 0 : i) % (sizeof ANSI / sizeof *ANSI)];
+  }
+  return ansi_of(own);
+}
+
 /* track i's clips: their title row, their body (dots in the colour on a
  * dark of it), each lit when it's the clip selected */
 typedef struct {
@@ -108,12 +112,10 @@ typedef struct {
 /* a frozen track's clips (d9e, Ableton's): icy */
 static const unsigned char ICE[3] = {0xa8, 0xd8, 0xf0};
 
-static CLIP_STYLE clip_style(const SCREEN *s, int i) {
+/* the clips' cells in a colour: col with a look, c without */
+static CLIP_STYLE style_in(const SCREEN *s, const unsigned char *col, int c) {
   CLIP_STYLE cs;
-  const int ice =
-      i >= 0 && (size_t)i < s->p->n_tracks && s->p->tracks[i]->frozen;
   if (!s->look_on) {
-    const int c = ice ? CTUI_COLOR_CYAN : daw_screen_track_ansi(s, i);
     cs.title = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = c};
     cs.body = (CTUI_CELL){.fg = c, .bg = CTUI_COLOR_BLACK};
     cs.title_sel = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = CTUI_COLOR_WHITE};
@@ -123,7 +125,6 @@ static CLIP_STYLE clip_style(const SCREEN *s, int i) {
   }
   static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
   static const unsigned char WHITE[3] = {0xf4, 0xf4, 0xf4};
-  const unsigned char *col = ice ? ICE : daw_screen_track_rgb(s, i);
   unsigned char dark[3], lit[3], lit_dark[3];
   daw_screen_mix(dark, col, BLACK, 72);
   daw_screen_mix(lit, col, WHITE, 55);
@@ -135,6 +136,21 @@ static CLIP_STYLE clip_style(const SCREEN *s, int i) {
   cs.mark = daw_screen_rgb(col, BLACK, 0);
   cs.mark.color_mode = CTUI_COLOR_MODE_RGB_FG;
   return cs;
+}
+
+static CLIP_STYLE clip_style(const SCREEN *s, int i) {
+  const int ice =
+      i >= 0 && (size_t)i < s->p->n_tracks && s->p->tracks[i]->frozen;
+  return style_in(s, ice ? ICE : daw_screen_track_rgb(s, i),
+                  ice ? CTUI_COLOR_CYAN : daw_screen_track_ansi(s, i));
+}
+
+/* a clip with a colour of its own */
+static CLIP_STYLE own_style(const SCREEN *s, uint32_t color) {
+  const unsigned char rgb[3] = {(unsigned char)(color >> 16),
+                                (unsigned char)(color >> 8),
+                                (unsigned char)color};
+  return style_in(s, rgb, ansi_of(color));
 }
 
 /* a muted clip's (Ableton greys a deactivated one) */
@@ -596,7 +612,9 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
   }
   for (size_t i = 0; i < t->n_clips; i++) {
     const DAW_CLIP *c = t->clips[i];
-    const CLIP_STYLE cs = c->muted ? off_cs : track_cs;
+    const CLIP_STYLE cs = c->muted                 ? off_cs
+                          : c->color && !t->frozen ? own_style(s, c->color)
+                                                   : track_cs;
     int c0 = daw_arr_tick_col(v, c->start);
     int c1 = daw_arr_tick_col(v, daw_clip_end(c) - 1);
     if (c1 < 0 || c0 >= s->tl_w) {
@@ -621,12 +639,12 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
         /* the track's name from its start, if that's in view; a sample
          * still read behind says so (u1b) */
         char title[320];
-        const char *name = t->name;
+        const char *name = c->name[0] ? c->name : t->name;
         if (c->sample && c->sample->loading) {
-          snprintf(title, sizeof title, "%s (loading)", t->name);
+          snprintf(title, sizeof title, "%.300s (loading)", name);
           name = title;
         } else if (c->muted) {
-          snprintf(title, sizeof title, "%s (muted)", t->name);
+          snprintf(title, sizeof title, "%.300s (muted)", name);
           name = title;
         }
         int x = first + 1;
@@ -673,6 +691,14 @@ CTUI_CELL daw_screen_track_ink(const SCREEN *s, int i) {
 
 static void rgb_of(uint8_t out[3], const unsigned char *r) {
   memcpy(out, r, 3);
+}
+
+void daw_screen_clip_ink(void *user, const DAW_CLIP *c, int selected,
+                         DAW_LANE_INK *out) {
+  const CLIP_STYLE cs = own_style(user, c->color);
+  rgb_of(out->head, selected ? &cs.title_sel.bg_r : &cs.title.bg_r);
+  rgb_of(out->body, selected ? &cs.body_sel.bg_r : &cs.body.bg_r);
+  rgb_of(out->ink, selected ? &cs.body_sel.fg_r : &cs.body.fg_r);
 }
 
 void daw_screen_lane_inks(const SCREEN *s, int track, DAW_LANE_INK *ink,

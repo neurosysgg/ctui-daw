@@ -19,6 +19,8 @@ const unsigned char *daw_screen_track_rgb(const SCREEN *s, int i);
 int daw_screen_track_ansi(const SCREEN *s, int i);
 CTUI_CELL daw_screen_track_ink(const SCREEN *s, int i);
 /* the colours of track i's clips, as the painter wants them */
+void daw_screen_clip_ink(void *user, const DAW_CLIP *c, int selected,
+                         DAW_LANE_INK *out);
 void daw_screen_lane_inks(const SCREEN *s, int track, DAW_LANE_INK *ink,
                           DAW_LANE_INK *sel, DAW_LANE_INK *muted);
 /* the lanes in pixels (lane_view.c): 1 while this frame's are images */
@@ -84,6 +86,7 @@ extern const DAW_SCREEN_COLOR DAW_SCREEN_COLORS[DAW_SCREEN_N_COLORS];
 /* the tracks selected (or the one) given colour k of DAW_SCREEN_COLORS
  * (-1: none, back to the palette's), an undo step */
 void daw_screen_color_tracks(SCREEN *s, int k);
+void daw_screen_color_clip(SCREEN *s, int k);
 /* the lines a view's lanes draw (2 a bar, 1 the grid's), and the
  * grid's style */
 void daw_screen_grid_lines(SCREEN *s, const DAW_ARR_VIEW *v, DAW_ARR_GRID g,
@@ -124,6 +127,8 @@ void daw_screen_new_track(SCREEN *s, DAW_TRACK_KIND kind);
 void daw_screen_group(SCREEN *s);
 void daw_screen_arm_selected(SCREEN *s);
 void daw_screen_begin_rename(SCREEN *s);
+void daw_screen_begin_clip_rename(SCREEN *s);
+void daw_screen_rename_clip(SCREEN *s, const char *name);
 void daw_screen_begin_track_preset(SCREEN *s);
 void daw_screen_save_track_preset(SCREEN *s, const char *name);
 void daw_screen_loop_toggle(SCREEN *s, int again);
@@ -227,6 +232,7 @@ int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col);
 /* one of the roll's menu actions (DAW_SCREEN_ROLL_*) */
 void daw_screen_roll_act(SCREEN *s, int act);
+void daw_screen_roll_free(SCREEN *s);
 int daw_screen_roll_vel_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r);
 int daw_screen_roll_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                          int col);

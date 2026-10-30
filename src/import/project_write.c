@@ -303,6 +303,14 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
   if (c->muted) { /* only when it is: older files' text unchanged */
     ctui_buf_printf(b, " \"muted\": true,");
   }
+  if (c->name[0]) {
+    ctui_buf_printf(b, " \"name\": ");
+    ctui_json_quote(b, c->name);
+    ctui_buf_printf(b, ",");
+  }
+  if (c->color & DAW_COLOR_SET) {
+    ctui_buf_printf(b, " \"color\": \"#%06" PRIx32 "\",", c->color & 0xffffffu);
+  }
   indent(b, in + 1);
   if (c->sample) {
     /* an audio clip: its sample collected, where it plays from, how */

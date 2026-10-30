@@ -196,6 +196,10 @@ void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                          .line_fine = {txt[0], txt[1], txt[2], 26}};
     lp.selected = L->track == s->track && L->take == s->lane_take ? sel : NULL;
     daw_screen_lane_inks(s, L->track, &lp.ink, &lp.ink_sel, &lp.ink_muted);
+    if (!s->p->tracks[L->track]->frozen) {
+      lp.clip_ink = daw_screen_clip_ink;
+      lp.ink_user = s;
+    }
     tints(s, k, &lp, play);
     DAW_TRACK *t = s->p->tracks[L->track];
     if (s->auto_mode && L->take < 0 && !L->slim) {

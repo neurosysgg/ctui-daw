@@ -134,6 +134,7 @@ enum {
   DAW_SCREEN_ARR_DELETE,
   DAW_SCREEN_ARR_LOOP,
   DAW_SCREEN_ARR_CLIP_MUTE,
+  DAW_SCREEN_ARR_CLIP_RENAME,
   DAW_SCREEN_ARR_NEW_CLIP,
   DAW_SCREEN_ARR_MIDI_TRACK,
   DAW_SCREEN_ARR_AUDIO_TRACK,
@@ -171,6 +172,8 @@ enum {
   DAW_SCREEN_ARR_SHAPE = 200,
   /* + 0: the tracks' colours taken off; + 1 + k: DAW_SCREEN_COLORS[k] */
   DAW_SCREEN_ARR_COLOR = 256,
+  /* the same for the clip at the cursor */
+  DAW_SCREEN_ARR_CLIP_COLOR = 512,
 };
 /* the piano roll's (daw_screen_roll_act) */
 enum {
@@ -185,6 +188,9 @@ enum {
   DAW_SCREEN_ROLL_OCT_UP,
   DAW_SCREEN_ROLL_OCT_DOWN,
   DAW_SCREEN_ROLL_DRAW,
+  DAW_SCREEN_ROLL_COPY,
+  DAW_SCREEN_ROLL_CUT,
+  DAW_SCREEN_ROLL_PASTE,
   DAW_SCREEN_ROLL_FIT,       /* out of key into it (the selected, else all) */
   DAW_SCREEN_ROLL_VEL = 100, /* + the velocity in 1/8ths (1 .. 8) */
 };
@@ -353,7 +359,8 @@ typedef struct {
     TYPE_TEMPO_AT, /* a change from the bar at tempo_at */
     TYPE_DEPTH,    /* a rack modulator's route's depth (mroute, d13b) */
     TYPE_TRACK_PRESET,
-    TYPE_LIBRARY_PRESET
+    TYPE_LIBRARY_PRESET,
+    TYPE_CLIP_NAME
   } typing_for;
   int64_t tempo_at;
   char text_in[1024];
@@ -512,6 +519,15 @@ typedef struct {
     int steps; /* dp as degrees of the key, locked */
     int64_t tick0, dt;
   } nd;
+  /* a rubber band (nd.kind DAW_ROLL_HIT_EMPTY, Ableton's): its corners
+   * in ticks and pitches, what was selected before it, on once dragged */
+  struct {
+    int on, p0, p1;
+    int64_t t0, t1;
+    DAW_ROLL_SEL base;
+  } band;
+  DAW_NOTE *notes_board; /* notes copied (ctrl+C in the roll) */
+  size_t n_notes_board;
   /* the roll's draw mode (b, Ableton's B: a press draws a note, a press
    * on one takes it out); a velocity dragged in its row -- the note, where
    * from (px or rows), its velocity then */

@@ -16,6 +16,14 @@ static void notes_changed(SCREEN *s) {
   }
 }
 
+/* the rubber band's and the notes' clipboard's memory, the program's end */
+void daw_screen_roll_free(SCREEN *s) {
+  daw_roll_sel_free(&s->band.base);
+  free(s->notes_board);
+  s->notes_board = NULL;
+  s->n_notes_board = 0;
+}
+
 /* the notes an edit takes: the selected, else the one at the cursor
  * (selected for it); 0 if there's none */
 static int targets(SCREEN *s) {
@@ -197,6 +205,41 @@ void daw_screen_step_note(SCREEN *s, int on, uint8_t pitch, float velocity) {
   }
 }
 
+/* the selected (or the one at the cursor) kept as the notes' clipboard,
+ * apart from the clips' so a paste lands in any clip; cut: taken out */
+static void copy_notes(SCREEN *s, int cut) {
+  DAW_CLIP *c = s->roll_clip;
+  if (!targets(s)) {
+    return;
+  }
+  size_t n;
+  DAW_NOTE *notes = daw_roll_copy(c, &s->rsel, &n);
+  if (!notes) {
+    return;
+  }
+  free(s->notes_board);
+  s->notes_board = notes;
+  s->n_notes_board = n;
+  if (cut) {
+    remove_notes(s);
+  }
+  snprintf(s->msg, sizeof s->msg, "%zu note%s %s.", n, n == 1 ? "" : "s",
+           cut ? "cut" : "copied");
+}
+
+/* at the cursor, the copies selected */
+static void paste_notes(SCREEN *s) {
+  if (!s->n_notes_board) {
+    snprintf(s->msg, sizeof s->msg, "No notes copied.");
+    return;
+  }
+  daw_screen_edit(s, "Paste notes");
+  daw_roll_paste(s->h, s->roll_clip, &s->rsel, s->notes_board, s->n_notes_board,
+                 s->rtick);
+  daw_screen_done(s);
+  notes_changed(s);
+}
+
 /* --- keys --------------------------------------------------------------- */
 
 int daw_screen_roll_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
@@ -312,6 +355,15 @@ int daw_screen_roll_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       memset(s->rsel.on, 1, s->rsel.n);
     }
     return 1;
+  case 0x03: /* ctrl+C */
+    copy_notes(s, 0);
+    return 1;
+  case 0x18: /* ctrl+X */
+    copy_notes(s, 1);
+    return 1;
+  case 0x16: /* ctrl+V */
+    paste_notes(s);
+    return 1;
   case 0x04: /* ctrl+D */
     if (targets(s)) {
       daw_screen_edit(s, "Duplicate notes");
@@ -396,6 +448,15 @@ void daw_screen_roll_act(SCREEN *s, int act) {
     return;
   case DAW_SCREEN_ROLL_DELETE:
     remove_notes(s);
+    return;
+  case DAW_SCREEN_ROLL_COPY:
+    copy_notes(s, 0);
+    return;
+  case DAW_SCREEN_ROLL_CUT:
+    copy_notes(s, 1);
+    return;
+  case DAW_SCREEN_ROLL_PASTE:
+    paste_notes(s);
     return;
   case DAW_SCREEN_ROLL_DUPLICATE:
     if (targets(s)) {
@@ -513,6 +574,22 @@ static void roll_menu(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int gr,
                                 .act = DAW_SCREEN_ACT_ROLL,
                                 .arg = DAW_SCREEN_ROLL_DUPLICATE,
                                 .flags = some};
+  it[n++] = (CTUI_POPMENU_ITEM){.label = "&Copy",
+                                .keys = "Ctrl+C",
+                                .act = DAW_SCREEN_ACT_ROLL,
+                                .arg = DAW_SCREEN_ROLL_COPY,
+                                .flags = some};
+  it[n++] = (CTUI_POPMENU_ITEM){.label = "Cu&t",
+                                .keys = "Ctrl+X",
+                                .act = DAW_SCREEN_ACT_ROLL,
+                                .arg = DAW_SCREEN_ROLL_CUT,
+                                .flags = some};
+  it[n++] =
+      (CTUI_POPMENU_ITEM){.label = "&Paste",
+                          .keys = "Ctrl+V",
+                          .act = DAW_SCREEN_ACT_ROLL,
+                          .arg = DAW_SCREEN_ROLL_PASTE,
+                          .flags = s->n_notes_board ? 0 : CTUI_POPMENU_OFF};
   CTUI_POPMENU_ITEM *tr = s->menu_sub[2];
   const int lk = daw_screen_roll_locked(s);
   tr[0] = (CTUI_POPMENU_ITEM){.label = lk ? "&Up a degree" : "&Up a semitone",
@@ -755,6 +832,15 @@ int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     if (!(m->mods & CTUI_MOD_SHIFT)) {
       daw_roll_sel_clear(&s->rsel);
     }
+    /* dragged on, a rubber band; shift: over what's selected */
+    daw_roll_sel_fit(&s->band.base, s->rsel.n);
+    if (s->rsel.n && s->band.base.n) {
+      memcpy(s->band.base.on, s->rsel.on, s->rsel.n);
+    }
+    s->band.on = 0;
+    s->band.t0 = s->band.t1 = h.tick;
+    s->band.p0 = s->band.p1 = h.pitch;
+    s->nd = (__typeof__(s->nd)){.on = 1, .kind = DAW_ROLL_HIT_EMPTY};
     return 1;
   }
   if (m->mods & CTUI_MOD_SHIFT) {
@@ -778,6 +864,29 @@ int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   return 1;
 }
 
+/* the rubber band follows the pointer, the notes in it lit as it goes */
+static int band_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                     const DAW_CLIP *c, int r, int col) {
+  if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
+    const int rows = daw_screen_roll_rows(s);
+    int gr = r - s->area_row - 1;
+    gr = gr < 0 ? 0 : (gr >= rows ? rows - 1 : gr);
+    s->band.on = 1;
+    s->band.t1 = daw_arr_col_tick(&s->roll.time, col - daw_screen_roll_col(s));
+    s->band.p1 = daw_roll_row_pitch(&s->roll, gr);
+    const int64_t a = s->band.t0 < s->band.t1 ? s->band.t0 : s->band.t1;
+    const int64_t b = s->band.t0 < s->band.t1 ? s->band.t1 : s->band.t0;
+    daw_roll_band(c, &s->rsel, &s->band.base, a, b + s->roll.time.zoom,
+                  s->band.p0, s->band.p1);
+    return 1;
+  }
+  if (m->action != CTUI_MOUSE_RELEASE && m->button >= 0) {
+    return 0;
+  }
+  s->nd.on = s->band.on = 0;
+  return 1;
+}
+
 int daw_screen_roll_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                          int col) {
   daw_screen_roll_check(s);
@@ -785,6 +894,9 @@ int daw_screen_roll_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (!c || c->sample || s->nd.note >= (int)c->n_notes) {
     s->nd.on = 0;
     return 1;
+  }
+  if (s->nd.kind == DAW_ROLL_HIT_EMPTY) {
+    return band_drag(s, m, c, r, col);
   }
   const DAW_NOTE *n = &c->notes[s->nd.note];
   if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {

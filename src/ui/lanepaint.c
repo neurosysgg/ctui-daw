@@ -280,6 +280,7 @@ static uint64_t hash_clip(uint64_t h, const DAW_CLIP *c) {
   HASH(h, c->fade_in);
   HASH(h, c->fade_out);
   HASH(h, c->muted);
+  HASH(h, c->color);
   HASH(h, c->warp);
   HASH(h, c->fx);
   HASH(h, c->bpm_milli);
@@ -491,6 +492,11 @@ static void clip(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c) {
   const DAW_LANE_INK *ink = c == lp->selected ? &lp->ink_sel
                             : c->muted        ? &lp->ink_muted
                                               : &lp->ink;
+  DAW_LANE_INK own;
+  if (c->color && !c->muted && lp->clip_ink) {
+    lp->clip_ink(lp->ink_user, c, c == lp->selected, &own);
+    ink = &own;
+  }
   const int head = lp->h >= 2 * lp->ch ? lp->ch : 0;
   rect(t, x0, x1, 0, head, ink->head);
   rect(t, x0, x1, head, lp->h, ink->body);

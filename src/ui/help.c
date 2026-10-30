@@ -143,6 +143,8 @@ static const ITEM ROLL[] = {
     {"alt+← →", "Shorter / longer by a grid step"},
     {"ctrl+↑ ↓", "Velocity up / down"},
     {"ctrl+A  shift+click", "Select all / one more"},
+    {"drag on empty", "A rubber band selects notes (shift: adds to them)"},
+    {"ctrl+C  ctrl+X  ctrl+V", "Notes copied, cut, pasted at the cursor"},
     {"ctrl+D", "Duplicate them after themselves"},
     {"ctrl+U", "Quantize (none selected: all)"},
     {"Del", "Delete them"},

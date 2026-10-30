@@ -34,6 +34,10 @@ typedef struct {
   int y0, vis_h;        /* the rows painted: [y0, y0 + vis_h) of the lane */
   const uint8_t *lines; /* per px: 0 none, 1 the grid's, 2 a bar's */
   DAW_LANE_INK ink, ink_sel, ink_muted;
+  /* a clip with a colour of its own: its ink (selected: lit), NULL none */
+  void (*clip_ink)(void *user, const DAW_CLIP *c, int selected,
+                   DAW_LANE_INK *out);
+  void *ink_user;
   uint8_t line_bar[4], line_fine[4];
   DAW_LANE_TINT tint[DAW_LANE_TINTS];
   /* automation: the lane to draw (NULL none), its colour; the clips

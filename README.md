@@ -388,6 +388,13 @@ or offline, and a command line:
   Enter on a device or rack builds it after the one in focus.
   `ctui-daw take FOLDER FROM TRACK...` does the same from the command
   line (tracks by name or index), FOLDER saved.
+- **Track presets** (the library, l2; `daw_track_preset_*`): a track
+  header's menu saves the selected tracks' sound -- chain, mixer, colour,
+  a group with its tracks, sends by the returns' names, sidechains among
+  them; no clips, automation or freeze -- as
+  `presets/tracks/NAME.json`. Enter on one in the browser's Presets adds
+  its tracks at the end (a send to a return not here: said so). Samples
+  and a placeholder's state stay where they were (paths whole).
 - **Packages** (`src/import/pack.c`; FL's zipped package as a
   .tar.gz): `ctui-daw pack FOLDER` writes FOLDER.tar.gz beside it --
   NAME/project.json, samples/, plugins/, every file but dot files --,

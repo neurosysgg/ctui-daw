@@ -119,7 +119,7 @@ int daw_preset_factory_dir(char *out, size_t cap) {
   return n > 0 && (size_t)n < cap && stat(out, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-int daw_preset_save(const DAW_DEVICE *d, const char *dir, const char *name,
+int daw_preset_path(const char *dir, const char *sub, const char *name,
                     char *path, size_t cap, char *err, size_t errlen) {
   /* a name is one file's: no folders, not hidden */
   char safe[128];
@@ -136,7 +136,7 @@ int daw_preset_save(const DAW_DEVICE *d, const char *dir, const char *name,
     return 0;
   }
   char folder[4096];
-  snprintf(folder, sizeof folder, "%s/%s", dir, d->type->id);
+  snprintf(folder, sizeof folder, "%s/%s", dir, sub);
   int w = snprintf(path, cap, "%s/%s.json", folder, safe);
   if (w < 0 || (size_t)w >= cap) {
     snprintf(err, errlen, "the path is too long");
@@ -144,6 +144,14 @@ int daw_preset_save(const DAW_DEVICE *d, const char *dir, const char *name,
   }
   if (!daw_file_mkdirs(folder)) {
     snprintf(err, errlen, "%s: %s", folder, strerror(errno));
+    return 0;
+  }
+  return 1;
+}
+
+int daw_preset_save(const DAW_DEVICE *d, const char *dir, const char *name,
+                    char *path, size_t cap, char *err, size_t errlen) {
+  if (!daw_preset_path(dir, d->type->id, name, path, cap, err, errlen)) {
     return 0;
   }
   char *text = daw_preset_text(d);

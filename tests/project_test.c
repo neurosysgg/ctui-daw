@@ -700,6 +700,83 @@ static void test_muted(void) {
  * one -- a group with its tracks, sends by the returns' names, a return
  * brought along, sidechains kept only with their source, automation of
  * a send following it; a bad index adds nothing */
+/* a track preset: the sound, sends by name, a group's tracks with it */
+static void test_track_preset(void) {
+  char err[256], warn[1024];
+  DAW_PROJECT *src = daw_project_new(RATE);
+  DAW_TRACK *grp = daw_track_add(src, "Drums", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *kick = daw_track_add(src, "Kick", DAW_TRACK_MIDI, 0);
+  DAW_TRACK *bass = daw_track_add(src, "Bass", DAW_TRACK_MIDI, -1);
+  daw_track_add(src, "Verb", DAW_TRACK_RETURN, -1);
+  daw_track_add(src, "Echo", DAW_TRACK_RETURN, -1);
+  grp->color = DAW_COLOR_SET | 0x123456u;
+  kick->arm = 1;
+  kick->chain.mixer.send[0] = 0.5f;
+  kick->chain.mixer.send[1] = 0.25f;
+  kick->chain.mixer.volume = 0.75f;
+  daw_device_set(daw_chain_add(&kick->chain, "daw.synth"), "cutoff", 812.25f);
+  daw_clip_note(daw_clip_add(kick, 0, 960), 0, 240, 36, 1.0f);
+  daw_env_insert(daw_env_get(kick, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME), 0,
+                 0.5f);
+  DAW_DEVICE *comp = daw_chain_add(&kick->chain, "daw.compressor");
+  daw_device_route(comp, 1, bass, DAW_TAP_POST_FX); /* not in the preset */
+  const size_t which[] = {0};
+  char *text = daw_track_preset_text(src, which, 1, err, sizeof err);
+  DAW_TEST_ASSERT(text != NULL, "the text written (%s)", text ? "" : err);
+  if (!text) {
+    daw_project_free(src);
+    return;
+  }
+  DAW_TEST_ASSERT(daw_track_preset_is(text), "it reads as a track preset");
+  DAW_TEST_ASSERT(!strstr(text, "\"clips\"") && !strstr(text, "automation") &&
+                      !strstr(text, "\"arm\"") && !strstr(text, "inputs"),
+                  "no clips, automation, arm or sidechains in it");
+  DAW_TEST_ASSERT(!daw_track_preset_is("{\"ctui-daw\": \"preset\"}"),
+                  "a device's preset isn't one");
+
+  /* its returns the other way round, no Echo; a track there before */
+  DAW_PROJECT *p = daw_project_new(RATE);
+  daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  daw_track_add(p, "Verb", DAW_TRACK_RETURN, -1);
+  DAW_TRACK **added = NULL;
+  int n = daw_track_preset_load(p, text, 0, &added, err, sizeof err, warn,
+                                sizeof warn);
+  DAW_TEST_ASSERT(n == 2, "the group and its track (%d, %s)", n,
+                  n < 0 ? err : "");
+  if (n == 2) {
+    const DAW_TRACK *g = added[0], *k = added[1];
+    DAW_TEST_ASSERT(!strcmp(g->name, "Drums") && g->color == grp->color,
+                    "the group, its colour");
+    DAW_TEST_ASSERT(k->parent == daw_track_index(p, g), "its track in it");
+    DAW_TEST_ASSERT(k->chain.mixer.send[0] == 0.5f &&
+                        k->chain.mixer.send[1] == 0.0f,
+                    "the send by the return's name");
+    DAW_TEST_ASSERT(k->chain.mixer.volume == 0.75f, "the mixer");
+    DAW_TEST_ASSERT(k->chain.n_devices == 2 &&
+                        k->chain.devices[0]->params[daw_param_index(
+                            k->chain.devices[0]->type, "cutoff")] == 812.25f,
+                    "the chain");
+    DAW_TEST_ASSERT(!k->n_clips && !k->arm, "no clips, not armed");
+    DAW_TEST_ASSERT(strstr(warn, "Echo") != NULL, "the lost send said (%s)",
+                    warn);
+  }
+  free(added);
+  DAW_TEST_ASSERT(daw_track_preset_load(p, "{}", 0, &added, err, sizeof err,
+                                        warn, sizeof warn) == -1 &&
+                      !added,
+                  "what isn't one refused");
+  free(text);
+
+  /* a whole group's sidechain inside the preset is kept */
+  daw_device_route(comp, 1, kick, DAW_TAP_POST_FX);
+  text = daw_track_preset_text(src, which, 1, err, sizeof err);
+  DAW_TEST_ASSERT(text && strstr(text, "inputs"),
+                  "a sidechain of its own kept");
+  free(text);
+  daw_project_free(p);
+  daw_project_free(src);
+}
+
 static void test_import(void) {
   char tmp[] = "/tmp/daw-import-XXXXXX";
   if (!mkdtemp(tmp)) {
@@ -832,6 +909,7 @@ static void test_import(void) {
 
 int main(void) {
   test_import();
+  test_track_preset();
   test_muted();
   test_view();
   test_colors();

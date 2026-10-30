@@ -390,11 +390,16 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                    : "shift+M keys on  space play  ctrl+B browser  Esc "
                      "arrangement  ? help";
   if (s->typing && s->typing_for != TYPE_VALUE) {
-    static const char *const ASK[] = {
-        [TYPE_RANGE] = "Range (min .. max)", [TYPE_PRESET] = "Preset name",
-        [TYPE_SAVE] = "Save the project in", [TYPE_RENAME] = "Track name",
-        [TYPE_MIXER] = "Volume (dB)",        [TYPE_TEMPO] = "Tempo and meter",
-        [TYPE_TEMPO_AT] = "Tempo / meter",   [TYPE_DEPTH] = "Depth (%)"};
+    static const char *const ASK[] = {[TYPE_RANGE] = "Range (min .. max)",
+                                      [TYPE_PRESET] = "Preset name",
+                                      [TYPE_SAVE] = "Save the project in",
+                                      [TYPE_RENAME] = "Track name",
+                                      [TYPE_MIXER] = "Volume (dB)",
+                                      [TYPE_TEMPO] = "Tempo and meter",
+                                      [TYPE_TEMPO_AT] = "Tempo / meter",
+                                      [TYPE_DEPTH] = "Depth (%)",
+                                      [TYPE_TRACK_PRESET] =
+                                          "Track preset name"};
     const char *ask = ASK[s->typing_for];
     if (s->typing_for == TYPE_MIXER) {
       ask = s->mix_ctl >= DAW_SCREEN_MIX_SEND ? "Send (dB)"

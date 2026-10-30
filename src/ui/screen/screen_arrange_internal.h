@@ -71,6 +71,8 @@ void daw_screen_new_track(SCREEN *s, DAW_TRACK_KIND kind);
 void daw_screen_group(SCREEN *s);
 void daw_screen_arm_selected(SCREEN *s);
 void daw_screen_begin_rename(SCREEN *s);
+void daw_screen_begin_track_preset(SCREEN *s);
+void daw_screen_save_track_preset(SCREEN *s, const char *name);
 void daw_screen_loop_toggle(SCREEN *s, int again);
 void daw_screen_takes_toggle(SCREEN *s);
 void daw_screen_comp(SCREEN *s, int track, int take, int64_t a, int64_t b);

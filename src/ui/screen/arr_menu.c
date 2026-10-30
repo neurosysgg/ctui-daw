@@ -48,6 +48,11 @@ static void header_menu(SCREEN *s, int row, int col) {
                                 .arg = DAW_SCREEN_ARR_RENAME};
   int first, last;
   daw_screen_arr_range(s, &first, &last);
+  it[n++] =
+      (CTUI_POPMENU_ITEM){.label = last > first ? "Sa&ve the tracks as a preset"
+                                                : "Sa&ve as a preset",
+                          .act = DAW_SCREEN_ACT_ARR,
+                          .arg = DAW_SCREEN_ARR_SAVE_PRESET};
   /* its colour (FL's): the palette's, the one it has dotted */
   CTUI_POPMENU_ITEM *colors = s->menu_sub[7];
   colors[0] = (CTUI_POPMENU_ITEM){

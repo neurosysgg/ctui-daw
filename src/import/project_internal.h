@@ -3,14 +3,17 @@
 
 #include <stddef.h>
 
+#include "devjson.h"
 #include "engine/model.h"
+#include "json/json.h"
 
 /* the project file's two halves' shared state (CLAUDE.md "Files"):
  * project_write.c the writing (daw_project_text), project.c the
- * reading and the files */
+ * reading, project_import.c the library's, project_files.c the files */
 
 #define FORMAT "project"
 #define VERSION 1
+#define DAW_TRACK_PRESET_FORMAT "track"
 #define FILE_NAME "project.json"
 #define SAMPLES "samples"
 #define PLUGINS "plugins" /* a placeholder's state file (d3e) */
@@ -29,6 +32,50 @@ static const char *const TAPS[] = {[DAW_TAP_POST_FX] = "post-fx",
 /* project.c */
 int daw_project_is_voice(const DAW_DEVICE_TYPE *t);
 int daw_project_is_missing(const DAW_DEVICE_TYPE *t);
+
+typedef struct {
+  uint32_t file;
+  void *obj;
+} IDMAP;
+
+typedef struct {
+  DAW_DEVICE *d;
+  const CTUI_JSON *inputs;
+  uint32_t notes_from; /* the file's track id, 0 none (d13b) */
+} PENDING_INPUTS;
+
+typedef struct {
+  DAW_DEVJSON j;
+  const char *dir;
+  IDMAP *devices, *tracks;
+  size_t n_devices, cap_devices, n_tracks, cap_tracks;
+  PENDING_INPUTS *inputs;
+  size_t n_inputs, cap_inputs;
+  /* an import (daw_project_import; NULL take: a whole project): the
+   * file's tracks read, by index; each one's new index (-1 not read);
+   * the file's returns' orders as p's (-1 dropped); a frozen track kept
+   * frozen (the same rate and tempo); the tracks added, in order */
+  const unsigned char *take;
+  int *at_of;
+  int send_map[DAW_SENDS];
+  int keep_frozen;
+  int preset; /* a track preset: its sends by name, read after */
+  DAW_TRACK **added;
+  size_t n_added, cap_added;
+  unsigned dropped; /* the file's returns sent to but not in p */
+} READER;
+
+void daw_reader_warn(READER *r, const char *fmt, const char *a, const char *b);
+int daw_reader_tempo(READER *r, const CTUI_JSON *v);
+int daw_reader_tracks(READER *r, const CTUI_JSON *v);
+void daw_reader_inputs(READER *r);
+/* r reading into p, the file's relative paths from dir */
+void daw_reader_init(READER *r, DAW_PROJECT *p, const char *dir, uint64_t head,
+                     char *err, size_t errlen, char *warn, size_t warnlen);
+/* a project's text parsed and checked: its root, its rate; NULL with
+ * the reason in err */
+CTUI_JSON *daw_reader_root(const char *text, uint32_t *rate, char *err,
+                           size_t errlen);
 /* project_write.c */
 int daw_project_grow(void *arr, size_t *cap, size_t n, size_t elem);
 

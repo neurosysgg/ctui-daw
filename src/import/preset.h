@@ -51,6 +51,11 @@ int daw_preset_dir(char *out, size_t cap);
  * else presets/ beside the binary; 0 when there's none */
 int daw_preset_factory_dir(char *out, size_t cap);
 
+/* the file dir/sub/<name>.json for a preset (the folders made), a name
+ * being one file's; 0 with the reason in err */
+int daw_preset_path(const char *dir, const char *sub, const char *name,
+                    char *path, size_t cap, char *err, size_t errlen);
+
 /* d saved as dir/<type>/<name>.json (the folders made), its path in
  * path; 0 with the reason in err */
 int daw_preset_save(const DAW_DEVICE *d, const char *dir, const char *name,

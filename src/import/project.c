@@ -28,37 +28,6 @@ int daw_project_is_missing(const DAW_DEVICE_TYPE *t) {
 
 /* --- reading ----------------------------------------------------------- */
 
-typedef struct {
-  uint32_t file;
-  void *obj;
-} IDMAP;
-
-typedef struct {
-  DAW_DEVICE *d;
-  const CTUI_JSON *inputs;
-  uint32_t notes_from; /* the file's track id, 0 none (d13b) */
-} PENDING_INPUTS;
-
-typedef struct {
-  DAW_DEVJSON j;
-  const char *dir;
-  IDMAP *devices, *tracks;
-  size_t n_devices, cap_devices, n_tracks, cap_tracks;
-  PENDING_INPUTS *inputs;
-  size_t n_inputs, cap_inputs;
-  /* an import (daw_project_import; NULL take: a whole project): the
-   * file's tracks read, by index; each one's new index (-1 not read);
-   * the file's returns' orders as p's (-1 dropped); a frozen track kept
-   * frozen (the same rate and tempo); the tracks added, in order */
-  const unsigned char *take;
-  int *at_of;
-  int send_map[DAW_SENDS];
-  int keep_frozen;
-  DAW_TRACK **added;
-  size_t n_added, cap_added;
-  unsigned dropped; /* the file's returns sent to but not in p */
-} READER;
-
 static int map_add(IDMAP **m, size_t *n, size_t *cap, uint32_t file,
                    void *obj) {
   if (!daw_project_grow(m, cap, *n, sizeof(**m))) {
@@ -77,8 +46,7 @@ static void *map_find(const IDMAP *m, size_t n, uint32_t file) {
   return NULL;
 }
 
-static void warn_line(READER *r, const char *fmt, const char *a,
-                      const char *b) {
+void daw_reader_warn(READER *r, const char *fmt, const char *a, const char *b) {
   if (!r->j.warn) { /* the caller asked for none */
     return;
   }
@@ -111,7 +79,7 @@ static const DAW_SAMPLE *voice_sample(READER *r, const char *written) {
   uint32_t n, rate, ch;
   char why[512];
   if (!daw_wav_load(path, &frames, &n, &rate, &ch, why, sizeof why)) {
-    warn_line(r, "a tracker voice is silent: %s%s\n", why, "");
+    daw_reader_warn(r, "a tracker voice is silent: %s%s\n", why, "");
     return NULL;
   }
   return daw_sample_add(p, path, frames, n, rate, ch);
@@ -124,7 +92,8 @@ static void *state_in(DAW_DEVJSON *j, const char *written, size_t *len) {
   void *st =
       daw_file_bytes(path, MAX_STATE, len, "a plugin's state", why, sizeof why);
   if (!st) {
-    warn_line(r, "a plugin starts from its values alone: %s%s\n", why, "");
+    daw_reader_warn(r, "a plugin starts from its values alone: %s%s\n", why,
+                    "");
   }
   return st;
 }
@@ -197,7 +166,7 @@ static int read_markers(READER *r, const CTUI_JSON *v) {
   return 1;
 }
 
-static int read_tempo(READER *r, const CTUI_JSON *v) {
+int daw_reader_tempo(READER *r, const CTUI_JSON *v) {
   DAW_PROJECT *p = r->j.p;
   for (int i = 0; v && v->type == CTUI_JSON_ARRAY && i < v->count; i++) {
     const CTUI_JSON *s = &v->items[i];
@@ -244,8 +213,8 @@ static int read_frozen(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
     return 1;
   }
   if (r->take && !r->keep_frozen) {
-    warn_line(r, "%s plays its devices: frozen at another tempo%s\n", t->name,
-              "");
+    daw_reader_warn(r, "%s plays its devices: frozen at another tempo%s\n",
+                    t->name, "");
     return 1;
   }
   char buf[4096], cache[4096], why[512];
@@ -256,7 +225,7 @@ static int read_frozen(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
   DAW_SAMPLE *s =
       daw_clip_sample(r->j.p, path, cache, r->j.head, why, sizeof why);
   if (!s) {
-    warn_line(r, "%s isn't frozen any more: %s\n", t->name, why);
+    daw_reader_warn(r, "%s isn't frozen any more: %s\n", t->name, why);
     return 1;
   }
   t->frozen = s;
@@ -276,7 +245,7 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
   DAW_SAMPLE *s =
       daw_clip_sample(r->j.p, path, cache, r->j.head, why, sizeof why);
   if (!s) {
-    warn_line(r, "an audio clip is left out: %s%s\n", why, "");
+    daw_reader_warn(r, "an audio clip is left out: %s%s\n", why, "");
     return 1;
   }
   DAW_CLIP *c = daw_clip_add_audio(
@@ -438,7 +407,7 @@ static int read_automation(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
   return 1;
 }
 
-static int read_tracks(READER *r, const CTUI_JSON *v) {
+int daw_reader_tracks(READER *r, const CTUI_JSON *v) {
   DAW_PROJECT *p = r->j.p;
   for (int i = 0; v && v->type == CTUI_JSON_ARRAY && i < v->count; i++) {
     const CTUI_JSON *tv = &v->items[i];
@@ -494,7 +463,9 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
         !read_clips(r, t, ctui_json_get(tv, "clips"))) {
       return 0;
     }
-    if (r->take) { /* its sends into p's returns */
+    if (r->preset) {
+      memset(t->chain.mixer.send, 0, sizeof t->chain.mixer.send);
+    } else if (r->take) { /* its sends into p's returns */
       float send[DAW_SENDS] = {0};
       for (int k = 0; k < DAW_SENDS; k++) {
         if (r->send_map[k] >= 0) {
@@ -531,7 +502,7 @@ static int read_tracks(READER *r, const CTUI_JSON *v) {
 }
 
 /* the sidechains' sources by the tracks' new ids */
-static void read_inputs(READER *r) {
+void daw_reader_inputs(READER *r) {
   for (size_t i = 0; i < r->n_inputs; i++) {
     const CTUI_JSON *in = r->inputs[i].inputs;
     const DAW_TRACK *nt =
@@ -545,8 +516,8 @@ static void read_inputs(READER *r) {
           r->tracks, r->n_tracks, ctui_json_uint(ctui_json_get(e, "track"), 0));
       const char *tap = ctui_json_str(ctui_json_get(e, "tap"), "");
       if (!t && r->take) {
-        warn_line(r, "a sidechain from a track not brought is dropped%s%s\n",
-                  "", "");
+        daw_reader_warn(
+            r, "a sidechain from a track not brought is dropped%s%s\n", "", "");
       } else if (t) {
         daw_device_route(
             r->inputs[i].d, ctui_json_uint(ctui_json_get(e, "bus"), 0), t,
@@ -647,10 +618,8 @@ static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
   p->freeze_tail_ms = tail <= 600000 ? tail : 0;
 }
 
-/* r reading into p, the file's relative paths from dir */
-static void reader_init(READER *r, DAW_PROJECT *p, const char *dir,
-                        uint64_t head, char *err, size_t errlen, char *warn,
-                        size_t warnlen) {
+void daw_reader_init(READER *r, DAW_PROJECT *p, const char *dir, uint64_t head,
+                     char *err, size_t errlen, char *warn, size_t warnlen) {
   *r = (READER){.dir = dir};
   r->j.p = p;
   r->j.head = head;
@@ -665,10 +634,8 @@ static void reader_init(READER *r, DAW_PROJECT *p, const char *dir,
   r->j.user = r;
 }
 
-/* a project's text parsed and checked: its root, its rate; NULL with
- * the reason in err */
-static CTUI_JSON *parse_root(const char *text, uint32_t *rate, char *err,
-                             size_t errlen) {
+CTUI_JSON *daw_reader_root(const char *text, uint32_t *rate, char *err,
+                           size_t errlen) {
   char why[128];
   CTUI_JSON *root = ctui_json_parse(text, why, sizeof why);
   if (!root) {
@@ -700,19 +667,19 @@ DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,
     warn[0] = '\0';
   }
   uint32_t rate;
-  CTUI_JSON *root = parse_root(text, &rate, err, errlen);
+  CTUI_JSON *root = daw_reader_root(text, &rate, err, errlen);
   if (!root) {
     return NULL;
   }
   DAW_PROJECT *p = daw_project_new(rate);
   READER r;
-  reader_init(&r, p, dir, head, err, errlen, warn, warnlen);
+  daw_reader_init(&r, p, dir, head, err, errlen, warn, warnlen);
   int ok = p != NULL;
   if (ok) {
     p->length = ctui_json_llong(ctui_json_get(root, "length"), 0);
     const CTUI_JSON *master = ctui_json_get(root, "master");
-    ok = read_tempo(&r, ctui_json_get(root, "tempo")) &&
-         read_tracks(&r, ctui_json_get(root, "tracks")) &&
+    ok = daw_reader_tempo(&r, ctui_json_get(root, "tempo")) &&
+         daw_reader_tracks(&r, ctui_json_get(root, "tracks")) &&
          (!master || daw_devjson_chain_fields(&r.j, &p->master, master, 0)) &&
          read_learn(&r, ctui_json_get(root, "learn")) &&
          read_markers(&r, ctui_json_get(root, "markers"));
@@ -720,7 +687,7 @@ DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,
     snprintf(err, errlen, "out of memory");
   }
   if (ok) {
-    read_inputs(&r);
+    daw_reader_inputs(&r);
     read_view(p, root);
   }
   free(r.devices);
@@ -732,225 +699,4 @@ DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,
     return NULL;
   }
   return p;
-}
-
-/* --- importing (the library, l1) ---------------------------------------- */
-
-/* the project in src read: its root, its folder into dir; NULL with the
- * reason in err */
-static CTUI_JSON *source(const char *src, char *dir, size_t cap, uint32_t *rate,
-                         char *err, size_t errlen) {
-  char file[4200];
-  if (!daw_project_is(src, dir, cap)) {
-    snprintf(err, errlen, "%s: no %s in it", src, FILE_NAME);
-    return NULL;
-  }
-  snprintf(file, sizeof file, "%s/%s", dir, FILE_NAME);
-  char *text = daw_file_text(file, MAX_TEXT, "a project", err, errlen);
-  if (!text) {
-    return NULL;
-  }
-  CTUI_JSON *root = parse_root(text, rate, err, errlen);
-  free(text);
-  return root;
-}
-
-/* whether the file's tempo (at rate) puts every tick on the frame p's
- * does */
-static int same_time(DAW_PROJECT *p, uint32_t rate, const CTUI_JSON *tempo) {
-  if (rate != p->rate) {
-    return 0;
-  }
-  DAW_PROJECT *q = daw_project_new(rate);
-  char err[128];
-  READER r;
-  reader_init(&r, q, NULL, 0, err, sizeof err, NULL, 0);
-  int same = q && read_tempo(&r, tempo) && q->tempo.n == p->tempo.n;
-  for (size_t i = 0; same && i < q->tempo.n; i++) {
-    const DAW_TEMPO_SEG *a = &q->tempo.segs[i], *b = &p->tempo.segs[i];
-    same =
-        a->tick == b->tick && (unsigned __int128)a->rate.num * b->rate.den ==
-                                  (unsigned __int128)b->rate.num * a->rate.den;
-  }
-  daw_project_free(q);
-  return same;
-}
-
-/* p's return by name, its order; -1 none */
-static int return_named(const DAW_PROJECT *p, const char *name) {
-  for (int k = 0; k < daw_project_returns(p); k++) {
-    const DAW_TRACK *t = p->tracks[daw_return_track(p, k)];
-    if (t->name && !strcmp(t->name, name)) {
-      return k;
-    }
-  }
-  return -1;
-}
-
-int daw_project_import(DAW_PROJECT *p, const char *src, const size_t *which,
-                       size_t n, uint64_t head, DAW_TRACK ***added, char *err,
-                       size_t errlen, char *warn, size_t warnlen) {
-  if (warnlen) {
-    warn[0] = '\0';
-  }
-  *added = NULL;
-  char dir[4096];
-  uint32_t rate;
-  CTUI_JSON *root = source(src, dir, sizeof dir, &rate, err, errlen);
-  if (!root) {
-    return -1;
-  }
-  const CTUI_JSON *tv = ctui_json_get(root, "tracks");
-  const int count = tv && tv->type == CTUI_JSON_ARRAY ? tv->count : 0;
-  unsigned char *take = calloc((size_t)count + 1, 1);
-  int *at_of = malloc(((size_t)count + 1) * sizeof(*at_of));
-  READER r;
-  reader_init(&r, p, dir, head, err, errlen, warn, warnlen);
-  int ok = take && at_of;
-  if (!ok) {
-    snprintf(err, errlen, "out of memory");
-  }
-  for (size_t i = 0; ok && i < n; i++) {
-    if (which[i] >= (size_t)count) {
-      snprintf(err, errlen, "no track %zu in %s", which[i], dir);
-      ok = 0;
-    } else {
-      take[which[i]] = 1;
-    }
-  }
-  /* a group brings its tracks (a group comes before them) */
-  int returns = 0, taken_returns = 0, room = DAW_SENDS - daw_project_returns(p);
-  for (int i = 0; ok && i < count; i++) {
-    const int parent =
-        ctui_json_int(ctui_json_get(&tv->items[i], "parent"), -1);
-    take[i] |= parent >= 0 && parent < i && take[parent];
-    at_of[i] = -1;
-    const char *kind = ctui_json_str(ctui_json_get(&tv->items[i], "kind"), "");
-    if (!strcmp(kind, "return") && returns < DAW_SENDS) {
-      const char *name =
-          ctui_json_str(ctui_json_get(&tv->items[i], "name"), "");
-      /* its sends: into the return when it comes too, else into p's of
-       * its name */
-      r.send_map[returns++] = take[i] ? daw_project_returns(p) + taken_returns
-                                      : return_named(p, name);
-      taken_returns += take[i];
-    }
-  }
-  for (int k = returns; k < DAW_SENDS; k++) {
-    r.send_map[k] = -1;
-  }
-  if (ok && taken_returns > room) {
-    snprintf(err, errlen, "%d returns more than the %d there's room for",
-             taken_returns, room);
-    ok = 0;
-  }
-  r.take = take;
-  r.at_of = at_of;
-  r.keep_frozen = ok && same_time(p, rate, ctui_json_get(root, "tempo"));
-  ok = ok && read_tracks(&r, tv);
-  if (ok) {
-    read_inputs(&r);
-    for (int k = 0; k < returns; k++) {
-      if (r.dropped & (1u << k)) {
-        int i = 0, seen = -1;
-        while (i < count && seen < k) {
-          seen +=
-              !strcmp(ctui_json_str(ctui_json_get(&tv->items[i++], "kind"), ""),
-                      "return");
-        }
-        warn_line(&r, "sends into %s dropped: no return of that name here%s\n",
-                  ctui_json_str(ctui_json_get(&tv->items[i - 1], "name"), ""),
-                  "");
-      }
-    }
-  } else {
-    /* what was read of it taken out again, newest first */
-    for (size_t i = r.n_added; i-- > 0;) {
-      DAW_TRACK *t =
-          daw_track_detach(p, (size_t)daw_track_index(p, r.added[i]));
-      if (t) {
-        daw_track_free(t);
-      }
-    }
-    daw_project_prune(p);
-    free(r.added);
-    r.added = NULL;
-    r.n_added = 0;
-  }
-  free(r.devices);
-  free(r.tracks);
-  free(r.inputs);
-  free(take);
-  free(at_of);
-  ctui_json_free(root);
-  *added = r.added;
-  return ok ? (int)r.n_added : -1;
-}
-
-/* the device at path in a chain's JSON: device, chain, device, ... */
-static const CTUI_JSON *device_at(const CTUI_JSON *chain, const size_t *path,
-                                  size_t depth) {
-  const CTUI_JSON *v = chain;
-  for (size_t i = 0; v && i < depth; i++) {
-    const CTUI_JSON *a = ctui_json_get(v, i % 2 ? "chains" : "devices");
-    v = a && a->type == CTUI_JSON_ARRAY && path[i] < (size_t)a->count
-            ? &a->items[path[i]]
-            : NULL;
-  }
-  return v;
-}
-
-/* a chain's JSON in the file: track's (-1 the master) */
-static const CTUI_JSON *track_chain(const CTUI_JSON *root, int track) {
-  if (track < 0) {
-    return ctui_json_get(root, "master");
-  }
-  const CTUI_JSON *tv = ctui_json_get(root, "tracks");
-  return tv && tv->type == CTUI_JSON_ARRAY && track < tv->count
-             ? ctui_json_get(&tv->items[track], "chain")
-             : NULL;
-}
-
-DAW_DEVICE *daw_project_import_device(DAW_PROJECT *p, const char *src,
-                                      int track, const size_t *path,
-                                      size_t depth, DAW_CHAIN *c, size_t at,
-                                      uint64_t head, char *err, size_t errlen,
-                                      char *warn, size_t warnlen) {
-  if (warnlen) {
-    warn[0] = '\0';
-  }
-  char dir[4096];
-  uint32_t rate;
-  CTUI_JSON *root = source(src, dir, sizeof dir, &rate, err, errlen);
-  if (!root) {
-    return NULL;
-  }
-  const CTUI_JSON *v =
-      depth % 2 ? device_at(track_chain(root, track), path, depth) : NULL;
-  DAW_DEVICE *d = NULL;
-  if (!v) {
-    snprintf(err, errlen, "no such device in %s", dir);
-  } else {
-    READER r;
-    reader_init(&r, p, dir, head, err, errlen, warn, warnlen);
-    at = at > c->n_devices ? c->n_devices : at;
-    const size_t before = c->n_devices;
-    d = daw_devjson_build(&r.j, c, at, v, 0);
-    if (d && r.n_inputs) {
-      warn_line(&r, "its sidechains are dropped: their tracks are %s's%s\n",
-                dir, "");
-      for (size_t i = 0; i < r.n_inputs; i++) {
-        r.inputs[i].d->notes_from = 0;
-      }
-    }
-    if (!d && c->n_devices > before) {
-      daw_chain_remove(c, at); /* what was built of it */
-      daw_project_prune(p);
-    }
-    free(r.devices);
-    free(r.tracks);
-    free(r.inputs);
-  }
-  ctui_json_free(root);
-  return d;
 }

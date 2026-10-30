@@ -109,6 +109,33 @@ DAW_DEVICE *daw_project_import_device(DAW_PROJECT *p, const char *src,
                                       uint64_t head, char *err, size_t errlen,
                                       char *warn, size_t warnlen);
 
+/* Track presets (the library, l2): the sound of tracks -- chain, mixer,
+ * colour, a group with its tracks; no clips, takes, automation or freeze
+ * -- with sends by the returns' names, sidechains between its own tracks:
+ *
+ *   {"ctui-daw": "track", "version": 1, "tracks": [{... "sends":
+ *    {"Reverb": 0.5}}]}
+ *
+ * p's tracks by index as a preset's text (malloc'd), a group's with it;
+ * NULL with the reason in err. Paths are written whole, states inline. */
+char *daw_track_preset_text(const DAW_PROJECT *p, const size_t *which, size_t n,
+                            char *err, size_t errlen);
+
+/* whether text is a track preset */
+int daw_track_preset_is(const char *text);
+
+/* a track preset's tracks added at p's end, as daw_project_import's are;
+ * a send to a return p hasn't got is a line in warn */
+int daw_track_preset_load(DAW_PROJECT *p, const char *text, uint64_t head,
+                          DAW_TRACK ***added, char *err, size_t errlen,
+                          char *warn, size_t warnlen);
+
+/* p's tracks saved as dir/tracks/<name>.json (the folders made), its path
+ * in path; 0 with the reason in err */
+int daw_track_preset_save(const DAW_PROJECT *p, const size_t *which, size_t n,
+                          const char *dir, const char *name, char *path,
+                          size_t cap, char *err, size_t errlen);
+
 /* what the browser shows inside another project (project_outline.c) */
 typedef enum {
   DAW_OUTLINE_TRACK,

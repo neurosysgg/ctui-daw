@@ -10,6 +10,11 @@
 
 #include "engine/instruments/sampler_device.h"
 
+static const char *base_name(const char *path) {
+  const char *b = strrchr(path, '/');
+  return b ? b + 1 : path;
+}
+
 /* the browser's rows of entries (row 3 to the one over the help row) */
 int daw_screen_browser_rows(int rows) { return rows - 4 > 1 ? rows - 4 : 1; }
 
@@ -80,11 +85,6 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
   daw_screen_put(s, c, 1, BROWSER_W, "┬", &s->frame);
 }
 
-static const char *base_name(const char *path) {
-  const char *b = strrchr(path, '/');
-  return b ? b + 1 : path;
-}
-
 /* the track a load goes onto, selected once the song's in: the selected
  * one when it's an empty MIDI track (ctrl+T's: named after what's loaded
  * while it has its new name; *reused set), else a new one at the end --
@@ -113,12 +113,37 @@ static void took(SCREEN *s, DAW_TRACK *t) {
   daw_screen_select_track(s, daw_track_index(s->p, t));
 }
 
-/* a preset from the browser: onto the focused device when it's the same
+static void added_tracks(SCREEN *s, const char *name, const char *from, int n,
+                         DAW_TRACK **added, const char *err, const char *warn);
+
+/* a track preset's tracks at the end; one undo step */
+static void load_track_preset(SCREEN *s, const char *path, const char *text) {
+  char name[256], err[512], warn[2048], label[320];
+  snprintf(name, sizeof name, "%s", base_name(path));
+  char *dot = strrchr(name, '.');
+  if (dot && dot != name) {
+    *dot = '\0';
+  }
+  snprintf(label, sizeof label, "Load %.120s", name);
+  daw_screen_edit(s, label);
+  DAW_TRACK **added;
+  const int n = daw_track_preset_load(s->p, text, DAW_SAMPLE_HEAD, &added, err,
+                                      sizeof err, warn, sizeof warn);
+  added_tracks(s, name, "its preset", n, added, err, warn);
+}
+
+/* a preset from the browser: a track preset as new tracks; onto the
+ * focused device when it's the same
  * type (in its place), else an effect after it, an instrument on a track
  * of its own */
 static void load_preset(SCREEN *s, const char *path) {
   char err[512], type[64];
   char *text = daw_preset_read(path, err, sizeof err);
+  if (text && daw_track_preset_is(text)) {
+    load_track_preset(s, path, text);
+    free(text);
+    return;
+  }
   const DAW_DEVICE_TYPE *t = NULL;
   if (text && daw_preset_type(text, type, sizeof type)) {
     t = daw_device_type(type);
@@ -782,17 +807,10 @@ static void say_warned(SCREEN *s, const char *what, const char *warn) {
   }
 }
 
-/* a track of another project (a group with its tracks) brought whole,
- * at the end; one undo step */
-static void import_track(SCREEN *s, const char *dir, int track,
-                         const char *name) {
-  char err[512], warn[2048], label[320];
-  snprintf(label, sizeof label, "Import %.120s", name);
-  daw_screen_edit(s, label);
-  DAW_TRACK **added;
-  const size_t which = (size_t)track;
-  const int n = daw_project_import(s->p, dir, &which, 1, DAW_SAMPLE_HEAD,
-                                   &added, err, sizeof err, warn, sizeof warn);
+/* an open undo step's n tracks recorded and shown (added let go), or
+ * the step cancelled */
+static void added_tracks(SCREEN *s, const char *name, const char *from, int n,
+                         DAW_TRACK **added, const char *err, const char *warn) {
   int ok = n > 0;
   /* by their places, lowest first: undone from the last */
   for (int i = 0; ok && i < n; i++) {
@@ -806,10 +824,25 @@ static void import_track(SCREEN *s, const char *dir, int track,
   }
   daw_screen_done(s);
   took(s, added[0]);
-  snprintf(label, sizeof label, "%.120s: %d track%s from %.120s", name, n,
-           n == 1 ? "" : "s", base_name(dir));
-  say_warned(s, label, warn);
+  char line[320];
+  snprintf(line, sizeof line, "%.120s: %d track%s from %.120s", name, n,
+           n == 1 ? "" : "s", from);
+  say_warned(s, line, warn);
   free(added);
+}
+
+/* a track of another project (a group with its tracks) brought whole,
+ * at the end; one undo step */
+static void import_track(SCREEN *s, const char *dir, int track,
+                         const char *name) {
+  char err[512], warn[2048], label[320];
+  snprintf(label, sizeof label, "Import %.120s", name);
+  daw_screen_edit(s, label);
+  DAW_TRACK **added;
+  const size_t which = (size_t)track;
+  const int n = daw_project_import(s->p, dir, &which, 1, DAW_SAMPLE_HEAD,
+                                   &added, err, sizeof err, warn, sizeof warn);
+  added_tracks(s, name, base_name(dir), n, added, err, warn);
 }
 
 /* a device (a rack) of another project's: after the device in focus,

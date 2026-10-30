@@ -431,6 +431,44 @@ void daw_screen_begin_rename(SCREEN *s) {
   s->typing_for = TYPE_RENAME;
 }
 
+void daw_screen_begin_track_preset(SCREEN *s) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t) {
+    return;
+  }
+  snprintf(s->text_in, sizeof s->text_in, "%s", t->name);
+  s->typing = 1;
+  s->typing_for = TYPE_TRACK_PRESET;
+}
+
+/* the selected tracks (a group's with it) as a preset, in Presets/tracks */
+void daw_screen_save_track_preset(SCREEN *s, const char *name) {
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
+  size_t *which = malloc(((size_t)(last - first) + 1) * sizeof(*which));
+  char dir[2048], path[4096], err[512];
+  if (!which) {
+    return;
+  }
+  size_t n = 0;
+  for (int i = first; i <= last; i++) {
+    which[n++] = (size_t)i;
+  }
+  /* a plugin's state as it is now */
+  daw_plugins_keep(s->p, daw_engine_plan(s->e), 1);
+  if (!daw_preset_dir(dir, sizeof dir)) {
+    snprintf(s->msg, sizeof s->msg, "No home to save presets in.");
+  } else if (!daw_track_preset_save(s->p, which, n, dir, name, path,
+                                    sizeof path, err, sizeof err)) {
+    snprintf(s->msg, sizeof s->msg, "%s", err);
+  } else {
+    daw_browser_add_place(&s->br, "Presets", dir);
+    snprintf(s->msg, sizeof s->msg, "Saved as Presets/%.512s",
+             path + strlen(dir) + 1);
+  }
+  free(which);
+}
+
 /* --- the menus' actions -----------------------------------------------------
  */
 
@@ -483,6 +521,9 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
     return;
   case DAW_SCREEN_ARR_RENAME:
     daw_screen_begin_rename(s);
+    return;
+  case DAW_SCREEN_ARR_SAVE_PRESET:
+    daw_screen_begin_track_preset(s);
     return;
   case DAW_SCREEN_ARR_ARM:
     if (t) {

@@ -137,6 +137,7 @@ enum {
   DAW_SCREEN_ARR_GROUP,
   DAW_SCREEN_ARR_DELETE_TRACKS,
   DAW_SCREEN_ARR_RENAME,
+  DAW_SCREEN_ARR_SAVE_PRESET,
   DAW_SCREEN_ARR_ARM,
   DAW_SCREEN_ARR_MUTE,
   DAW_SCREEN_ARR_SOLO,
@@ -293,7 +294,8 @@ typedef struct {
     TYPE_MIXER,    /* the Mixer's strip with the keys: its volume */
     TYPE_TEMPO,    /* the tempo and meter where the playhead is ("128 3/4") */
     TYPE_TEMPO_AT, /* a change from the bar at tempo_at */
-    TYPE_DEPTH     /* a rack modulator's route's depth (mroute, d13b) */
+    TYPE_DEPTH,    /* a rack modulator's route's depth (mroute, d13b) */
+    TYPE_TRACK_PRESET
   } typing_for;
   int64_t tempo_at;
   char text_in[1024];

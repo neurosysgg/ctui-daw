@@ -14,6 +14,9 @@ static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_PRESET) {
     s->typing = 0;
     daw_screen_save_preset(s, s->text_in);
+  } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_TRACK_PRESET) {
+    s->typing = 0;
+    daw_screen_save_track_preset(s, s->text_in);
   } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_RANGE) {
     daw_screen_range_set(s, s->text_in);
   } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_SAVE) {

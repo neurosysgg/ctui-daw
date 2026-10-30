@@ -14,6 +14,7 @@
 #include "engine/automation.h"
 #include "engine/scale.h"
 #include "files.h"
+#include "preset.h"
 
 static void indent(CTUI_BUF *b, int depth) {
   ctui_buf_printf(b, "\n%*s", depth * 2, "");
@@ -49,6 +50,8 @@ typedef struct {
    * text whatever ids this process gave it */
   uint32_t *ids;
   size_t n_ids, cap_ids;
+  /* a track preset: the project's tracks in it, by index; NULL all */
+  const unsigned char *take;
 } WRITER;
 
 /* name with "-n" before its extension ("kick.wav" -> "kick-2.wav") */
@@ -216,7 +219,7 @@ static uint32_t file_device(const WRITER *w, uint32_t id) {
 static uint32_t file_track(const WRITER *w, uint32_t id) {
   for (size_t i = 0; i < w->p->n_tracks; i++) {
     if (w->p->tracks[i]->id == id) {
-      return (uint32_t)i + 1;
+      return !w->take || w->take[i] ? (uint32_t)i + 1 : 0;
     }
   }
   return 0;
@@ -408,15 +411,43 @@ static void automation(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   }
 }
 
+/* a track preset's sends, by the returns' names */
+static void sends_by_name(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
+  int n = 0;
+  for (int k = 0; k < daw_project_returns(w->p); k++) {
+    if (t->chain.mixer.send[k] > 0.0f) {
+      ctui_buf_printf(b, "%s", n++ ? ", " : ",");
+      if (n == 1) {
+        indent(b, in);
+        ctui_buf_printf(b, "\"sends\": {");
+      }
+      ctui_json_quote(b, w->p->tracks[daw_return_track(w->p, k)]->name);
+      ctui_buf_printf(b, ": ");
+      daw_devjson_number(b, t->chain.mixer.send[k]);
+    }
+  }
+  if (n) {
+    ctui_buf_printf(b, "}");
+  }
+}
+
 static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   ctui_buf_printf(b, "{\"id\": %" PRIu32 ", \"name\": ", file_track(w, t->id));
   ctui_json_quote(b, t->name);
+  int parent = t->parent;
+  if (w->take) { /* its group's place among the preset's */
+    int at = 0;
+    for (int i = 0; i < t->parent; i++) {
+      at += w->take[i];
+    }
+    parent = parent >= 0 && w->take[parent] ? at : -1;
+  }
   ctui_buf_printf(b, ", \"kind\": \"%s\", \"parent\": %d,%s",
                   t->kind == DAW_TRACK_GROUP    ? "group"
                   : t->kind == DAW_TRACK_AUDIO  ? "audio"
                   : t->kind == DAW_TRACK_RETURN ? "return"
                                                 : "midi",
-                  t->parent, t->folded ? " \"folded\": true," : "");
+                  parent, t->folded ? " \"folded\": true," : "");
   if (t->color & DAW_COLOR_SET) {
     ctui_buf_printf(b, " \"color\": \"#%06" PRIx32 "\",", t->color & 0xffffffu);
   }
@@ -434,11 +465,11 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
       ctui_buf_printf(b, "null");
     }
     ctui_buf_printf(b, ", \"monitor\": \"%s\",%s", MONITOR[t->monitor],
-                    t->arm ? " \"arm\": true," : "");
-  } else if (t->arm) {
+                    t->arm && !w->take ? " \"arm\": true," : "");
+  } else if (t->arm && !w->take) {
     ctui_buf_printf(b, " \"arm\": true,");
   }
-  if (t->frozen) { /* d9e: its file collected, its length */
+  if (t->frozen && !w->take) { /* d9e: its file collected, its length */
     indent(b, in + 1);
     ctui_buf_printf(b, "\"frozen\": {\"sample\": ");
     ctui_json_quote(b, collect(w, t->frozen->path));
@@ -447,6 +478,12 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   indent(b, in + 1);
   ctui_buf_printf(b, "\"chain\": ");
   daw_devjson_chain(&w->j, b, &t->chain, in + 1);
+  if (w->take) { /* the sound: no clips, takes or automation */
+    sends_by_name(w, b, t, in + 1);
+    indent(b, in);
+    ctui_buf_printf(b, "}");
+    return;
+  }
   ctui_buf_printf(b, ",");
   indent(b, in + 1);
   clips(w, b, t, in + 1);
@@ -493,14 +530,87 @@ static void learn(WRITER *w, CTUI_BUF *b, const DAW_LEARN *l, int *n_out) {
   ctui_buf_printf(b, "}");
 }
 
+int daw_track_preset_save(const DAW_PROJECT *p, const size_t *which, size_t n,
+                          const char *dir, const char *name, char *path,
+                          size_t cap, char *err, size_t errlen) {
+  if (!daw_preset_path(dir, "tracks", name, path, cap, err, errlen)) {
+    return 0;
+  }
+  char *text = daw_track_preset_text(p, which, n, err, errlen);
+  const int ok = text && daw_file_put(path, text, err, errlen);
+  free(text);
+  return ok;
+}
+
+static void writer_init(WRITER *w, const DAW_PROJECT *p, const char *dir,
+                        char *err, size_t errlen) {
+  *w = (WRITER){.p = p, .dir = dir, .err = err, .errlen = errlen};
+  w->j.extra = extra;
+  w->j.path_out = path_out;
+  w->j.sample_out = sample_out;
+  w->j.state_out = state_out;
+  w->j.user = w;
+}
+
+/* b's text, w let go; NULL with the reason in err */
+static char *writer_done(WRITER *w, CTUI_BUF *b, char *err, size_t errlen) {
+  for (size_t i = 0; i < w->n_copied; i++) {
+    free(w->copied[i].src);
+    free(w->copied[i].rel);
+  }
+  free(w->copied);
+  free(w->ids);
+  if (w->failed || !b->s) {
+    if (!w->failed) {
+      snprintf(err, errlen, "out of memory");
+    }
+    free(b->s);
+    return NULL;
+  }
+  return b->s;
+}
+
+char *daw_track_preset_text(const DAW_PROJECT *p, const size_t *which, size_t n,
+                            char *err, size_t errlen) {
+  unsigned char *take = calloc(p->n_tracks + 1, 1);
+  if (!take) {
+    snprintf(err, errlen, "out of memory");
+    return NULL;
+  }
+  for (size_t i = 0; i < n; i++) {
+    if (which[i] < p->n_tracks) {
+      take[which[i]] = 1;
+    }
+  }
+  CTUI_BUF b = {0};
+  ctui_buf_printf(&b,
+                  "{\n  \"ctui-daw\": \"%s\",\n  \"version\": %d,\n"
+                  "  \"tracks\": [",
+                  DAW_TRACK_PRESET_FORMAT, VERSION);
+  int any = 0;
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    const int parent = p->tracks[i]->parent;
+    take[i] |= parent >= 0 && take[parent]; /* a group's its tracks */
+  }
+  WRITER w;
+  writer_init(&w, p, NULL, err, errlen);
+  w.take = take;
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    if (take[i]) {
+      ctui_buf_printf(&b, "%s", any++ ? "," : "");
+      indent(&b, 2);
+      track(&w, &b, p->tracks[i], 2);
+    }
+  }
+  ctui_buf_printf(&b, "\n  ]\n}\n");
+  free(take);
+  return writer_done(&w, &b, err, errlen);
+}
+
 char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
                        size_t errlen) {
-  WRITER w = {.p = p, .dir = dir, .err = err, .errlen = errlen};
-  w.j.extra = extra;
-  w.j.path_out = path_out;
-  w.j.sample_out = sample_out;
-  w.j.state_out = state_out;
-  w.j.user = &w;
+  WRITER w;
+  writer_init(&w, p, dir, err, errlen);
   CTUI_BUF b = {0};
   ctui_buf_printf(&b,
                   "{\n  \"ctui-daw\": \"%s\",\n  \"version\": %d,\n"
@@ -591,18 +701,5 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
     learn(&w, &b, &p->learn[i], &n_learn);
   }
   ctui_buf_printf(&b, "%s]\n}\n", n_learn ? "\n  " : "");
-  for (size_t i = 0; i < w.n_copied; i++) {
-    free(w.copied[i].src);
-    free(w.copied[i].rel);
-  }
-  free(w.copied);
-  free(w.ids);
-  if (w.failed || !b.s) {
-    if (!w.failed) {
-      snprintf(err, errlen, "out of memory");
-    }
-    free(b.s);
-    return NULL;
-  }
-  return b.s;
+  return writer_done(&w, &b, err, errlen);
 }

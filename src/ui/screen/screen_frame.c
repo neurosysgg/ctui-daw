@@ -355,6 +355,9 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
       : s->typing                              ? "Enter set  Esc cancel"
       : s->learning ? "MIDI learn: move a controller or play a note for the "
                       "knob  Tab next  Del forget it  Esc done"
+      : s->br_focus && daw_browser_inside(s->br.path, NULL)
+          ? "Enter import a track / load a device  → inside  ← up  Esc back  "
+            "? help"
       : s->br_focus ? "Enter open / load  shift+Enter a folder  space preview  "
                       "← up  Esc back  ? help"
       : s->pane == PANE_ARRANGE && !s->mixer && s->auto_mode

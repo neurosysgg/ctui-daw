@@ -696,7 +696,142 @@ static void test_muted(void) {
   daw_project_free(p);
 }
 
+/* the library's l1: another project's tracks and devices read into this
+ * one -- a group with its tracks, sends by the returns' names, a return
+ * brought along, sidechains kept only with their source, automation of
+ * a send following it; a bad index adds nothing */
+static void test_import(void) {
+  char tmp[] = "/tmp/daw-import-XXXXXX";
+  if (!mkdtemp(tmp)) {
+    return;
+  }
+  char dir[512], err[256], warn[1024], cmd[600];
+  snprintf(dir, sizeof dir, "%s/Source", tmp);
+  /* the source: Drums (a group) > Kick; Bass, sidechained from Kick,
+   * sending into Verb; the returns Verb and Delay */
+  DAW_PROJECT *src = daw_project_new(RATE);
+  DAW_TRACK *grp = daw_track_add(src, "Drums", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *kick = daw_track_add(src, "Kick", DAW_TRACK_MIDI, 0);
+  DAW_TRACK *bass = daw_track_add(src, "Bass", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *verb = daw_track_add(src, "Verb", DAW_TRACK_RETURN, -1);
+  daw_track_add(src, "Delay", DAW_TRACK_RETURN, -1);
+  daw_chain_add(&grp->chain, "daw.saturator");
+  daw_clip_note(daw_clip_add(kick, 0, 960), 0, 240, 36, 1.0f);
+  DAW_DEVICE *rack = daw_chain_add(&bass->chain, DAW_INSTRUMENT_RACK);
+  DAW_DEVICE *syn = daw_chain_add(daw_rack_add_chain(rack, "saw"), "daw.synth");
+  daw_device_set(syn, "cutoff", 812.25f);
+  DAW_DEVICE *comp = daw_chain_add(&bass->chain, "daw.compressor");
+  daw_device_route(comp, 1, kick, DAW_TAP_POST_MIXER);
+  bass->chain.mixer.send[0] = 0.5f;
+  bass->chain.mixer.send[1] = 0.25f;
+  daw_env_insert(daw_env_get(bass, DAW_AUTO_MIXER, 0, DAW_MIXER_SEND + 0), 0,
+                 0.75f);
+  daw_chain_add(&verb->chain, "daw.reverb");
+  const int saved = daw_project_save(src, dir, err, sizeof err);
+  DAW_TEST_ASSERT(saved, "the source saved (%s)", saved ? "" : err);
+
+  /* this one: its own Keys, the returns Delay and Verb the other way
+   * round */
+  DAW_PROJECT *p = daw_project_new(RATE);
+  daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  daw_track_add(p, "Delay", DAW_TRACK_RETURN, -1);
+  daw_track_add(p, "Verb", DAW_TRACK_RETURN, -1);
+  DAW_TRACK **added = NULL;
+  const size_t drums[] = {0};
+  int n = daw_project_import(p, dir, drums, 1, 0, &added, err, sizeof err, warn,
+                             sizeof warn);
+  DAW_TEST_ASSERT(
+      n == 2 && p->n_tracks == 5 && added[0] == p->tracks[1] &&
+          added[1] == p->tracks[2] && !strcmp(p->tracks[1]->name, "Drums") &&
+          p->tracks[1]->kind == DAW_TRACK_GROUP &&
+          p->tracks[1]->chain.n_devices == 1 &&
+          !strcmp(p->tracks[2]->name, "Kick") && p->tracks[2]->parent == 1 &&
+          p->tracks[2]->n_clips == 1 && p->tracks[2]->clips[0]->n_notes == 1 &&
+          p->tracks[2]->id != kick->id,
+      "a group brings its track, after this one's, before the returns (%s)",
+      n < 0 ? err : warn);
+  free(added);
+
+  /* Bass alone: its sends follow the names (Verb is this one's second),
+   * its sidechain's source didn't come */
+  const size_t only_bass[] = {2};
+  n = daw_project_import(p, dir, only_bass, 1, 0, &added, err, sizeof err, warn,
+                         sizeof warn);
+  const DAW_TRACK *b = n == 1 ? added[0] : NULL;
+  const DAW_DEVICE *bc =
+      b && b->chain.n_devices == 2 ? b->chain.devices[1] : NULL;
+  const DAW_DEVICE *bs = b && b->chain.n_devices == 2 &&
+                                 b->chain.devices[0]->n_chains == 1 &&
+                                 b->chain.devices[0]->chains[0]->n_devices == 1
+                             ? b->chain.devices[0]->chains[0]->devices[0]
+                             : NULL;
+  DAW_TEST_ASSERT(
+      b && p->tracks[3] == b && b->chain.mixer.send[0] == 0.25f &&
+          b->chain.mixer.send[1] == 0.5f && bs &&
+          bs->params[daw_param_index(bs->type, "cutoff")] == 812.25f,
+      "Bass: its sends by name (Verb's now 1, Delay's 0), its rack whole");
+  DAW_TEST_ASSERT(bc && bc->input[1].track == 0 &&
+                      strstr(warn, "sidechain from a track not brought"),
+                  "its sidechain dropped, said so (%s)", warn);
+  DAW_TEST_ASSERT(b && b->n_envs == 1 &&
+                      b->envs[0]->param == DAW_MIXER_SEND + 1,
+                  "its send's automation follows Verb");
+  free(added);
+
+  /* Kick and Bass with the source's Verb: the sidechain kept, the send
+   * into the Verb that came along (a third return) */
+  const size_t three[] = {1, 2, 3};
+  n = daw_project_import(p, dir, three, 3, 0, &added, err, sizeof err, warn,
+                         sizeof warn);
+  const DAW_TRACK *k2 = n == 3 ? added[0] : NULL,
+                  *b2 = n == 3 ? added[1] : NULL;
+  DAW_TEST_ASSERT(
+      k2 && b2 && added[2] == p->tracks[p->n_tracks - 1] &&
+          daw_project_returns(p) == 3 && k2->parent == -1 &&
+          b2->chain.mixer.send[2] == 0.5f && b2->chain.mixer.send[0] == 0.25f &&
+          b2->chain.devices[1]->input[1].track == k2->id &&
+          b2->chain.devices[1]->input[1].tap == DAW_TAP_POST_MIXER,
+      "the sidechain from the Kick that came; the send into its Verb");
+  free(added);
+
+  /* nothing for a track that isn't there, or more returns than fit */
+  const size_t tracks_before = p->n_tracks;
+  const size_t bad[] = {1, 9};
+  n = daw_project_import(p, dir, bad, 2, 0, &added, err, sizeof err, warn,
+                         sizeof warn);
+  DAW_TEST_ASSERT(n == -1 && !added && p->n_tracks == tracks_before &&
+                      strstr(err, "no track 9"),
+                  "a bad index: nothing added (%s)", err);
+
+  /* a device of Bass's: its rack built into Keys' chain */
+  const size_t path[] = {0};
+  DAW_DEVICE *d =
+      daw_project_import_device(p, dir, 2, path, 1, &p->tracks[0]->chain, 0, 0,
+                                err, sizeof err, warn, sizeof warn);
+  DAW_TEST_ASSERT(d && p->tracks[0]->chain.n_devices == 1 &&
+                      p->tracks[0]->chain.devices[0] == d &&
+                      !strcmp(d->type->id, DAW_INSTRUMENT_RACK) &&
+                      d->n_chains == 1,
+                  "a rack from another project's track (%s)", d ? "" : err);
+  const size_t deeper[] = {0, 0, 0};
+  d = daw_project_import_device(p, dir, 2, deeper, 3, &p->tracks[0]->chain, 9,
+                                0, err, sizeof err, warn, sizeof warn);
+  DAW_TEST_ASSERT(d && p->tracks[0]->chain.n_devices == 2 &&
+                      !strcmp(d->type->id, "daw.synth"),
+                  "the synth inside it, at the chain's end");
+  d = daw_project_import_device(p, dir, 2, path, 2, &p->tracks[0]->chain, 0, 0,
+                                err, sizeof err, warn, sizeof warn);
+  DAW_TEST_ASSERT(!d && p->tracks[0]->chain.n_devices == 2,
+                  "a chain's path isn't a device's (%s)", err);
+
+  daw_project_free(src);
+  daw_project_free(p);
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
+  DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
+}
+
 int main(void) {
+  test_import();
   test_muted();
   test_view();
   test_colors();

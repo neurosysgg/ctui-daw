@@ -29,6 +29,10 @@ void daw_cli_usage(void) {
         "       ctui-daw pack FOLDER [OUT.tar.gz]  (the project packed:\n"
         "                       FOLDER.tar.gz beside it unless named)\n"
         "       ctui-daw unpack PACKAGE.tar.gz FOLDER\n"
+        "       ctui-daw take FOLDER FROM TRACK...  (another project's\n"
+        "                       tracks -- by name or index, a group with its\n"
+        "                       tracks -- brought whole into FOLDER's,\n"
+        "                       saved)\n"
         "       ctui-daw import [--keep-plugins] [--live] FILE.flp|FL.zip\n"
         "                       FOLDER  (--keep-plugins: its Kilohearts and\n"
         "                       iZotope VST3s as themselves, where ours\n"
@@ -103,6 +107,9 @@ static int run(int argc, char **argv) {
   if (argc == 4 && strcmp(argv[1], "unpack") == 0) {
     return daw_cli_cmd_unpack(argv[2], argv[3]);
   }
+  if (argc >= 5 && strcmp(argv[1], "take") == 0) {
+    return daw_cli_cmd_take(argc - 2, argv + 2);
+  }
   if (argc == 6 && strcmp(argv[1], "import") == 0 &&
       strcmp(argv[2], "--map") == 0 && daw_flp_is(argv[4])) {
     daw_cli_import_map = argv[3];
@@ -136,7 +143,8 @@ static int run(int argc, char **argv) {
       (strcmp(argv[1], "render") == 0 || strcmp(argv[1], "play") == 0 ||
        strcmp(argv[1], "tree") == 0 || strcmp(argv[1], "map") == 0 ||
        strcmp(argv[1], "save") == 0 || strcmp(argv[1], "import") == 0 ||
-       strcmp(argv[1], "pack") == 0 || strcmp(argv[1], "unpack") == 0)) {
+       strcmp(argv[1], "pack") == 0 || strcmp(argv[1], "unpack") == 0 ||
+       strcmp(argv[1], "take") == 0)) {
     daw_cli_usage();
     return 2;
   }

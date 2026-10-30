@@ -376,6 +376,18 @@ or offline, and a command line:
   stay where they are, named by path). The same project writes the same
   file; read back, it renders the same bits; a missing file loads with
   a warning, its instrument empty but still named.
+- **From another project** (the library, l1: ctui-wm's
+  notes/daw-library.md; `project.c`'s `daw_project_import`,
+  `project_outline.c`): the browser lists a project's folder as one (◈);
+  Enter on it shows its tracks (a group's indented, the master last), →
+  a track's devices, a rack's chains. Enter on a track brings it whole
+  -- chain, mixer, clips, automation, takes, a group with its tracks --
+  to the end (one undo step; frozen only at the same rate and tempo);
+  its sends follow the returns by name (a return brought along takes
+  them), a sidechain whose source stayed behind is dropped, said so.
+  Enter on a device or rack builds it after the one in focus.
+  `ctui-daw take FOLDER FROM TRACK...` does the same from the command
+  line (tracks by name or index), FOLDER saved.
 - **Packages** (`src/import/pack.c`; FL's zipped package as a
   .tar.gz): `ctui-daw pack FOLDER` writes FOLDER.tar.gz beside it --
   NAME/project.json, samples/, plugins/, every file but dot files --,

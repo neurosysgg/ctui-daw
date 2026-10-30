@@ -295,7 +295,8 @@ typedef struct {
     TYPE_TEMPO,    /* the tempo and meter where the playhead is ("128 3/4") */
     TYPE_TEMPO_AT, /* a change from the bar at tempo_at */
     TYPE_DEPTH,    /* a rack modulator's route's depth (mroute, d13b) */
-    TYPE_TRACK_PRESET
+    TYPE_TRACK_PRESET,
+    TYPE_LIBRARY_PRESET
   } typing_for;
   int64_t tempo_at;
   char text_in[1024];
@@ -540,6 +541,7 @@ typedef struct {
     uint32_t rack, dev, param;
     int k;
   } mroute;
+  DAW_LIBRARY *library; /* the Library place's scan */
   CTUI_POPMENU_ITEM menu_items[32], menu_sub[8][64];
   char menu_text[160][64];
   int n_menu_text;

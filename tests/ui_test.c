@@ -1243,6 +1243,104 @@ static void test_browser(void) {
  * as its tracks (a group's a step in, the master last), a track's
  * devices, a rack's chains, a chain's devices; up again onto where it
  * came from */
+/* a macro of notes: stepped in semitones, shown and typed as notes */
+static void test_macro_notes(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bass", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
+  DAW_DEVICE *d = daw_chain_add(daw_rack_add_chain(rack, "a"), "daw.disperser");
+  const uint32_t idx = (uint32_t)daw_param_index(d->type, "frequency");
+  DAW_MACRO_MAP *m = daw_macro_map(p, rack, 0, d, idx);
+  m->min = 440.0f; /* A4 .. A5 */
+  m->max = 880.0f;
+  const uint32_t macro = DAW_RACK_MACRO(0);
+  char buf[16];
+  DAW_TEST_ASSERT(!daw_ui_macro_note(p, rack, macro, 0.0f, buf, sizeof buf),
+                  "a plain macro has no note");
+  DAW_TEST_ASSERT(daw_ui_macro_snap(p, rack, macro, 33.3f) == 33.3f,
+                  "nor steps");
+  rack->macro_notes = 1;
+  snprintf(rack->macro_name[0], sizeof rack->macro_name[0], "Key");
+  const float step = 127.0f / 12.0f;
+  DAW_TEST_ASSERT(fabsf(daw_ui_macro_snap(p, rack, macro, 33.3f) - 3 * step) <
+                      1e-3f,
+                  "snapped to a semitone");
+  char want[8], at[8];
+  daw_keys_name(69, want, sizeof want);
+  daw_ui_macro_note(p, rack, macro, 0.0f, buf, sizeof buf);
+  DAW_TEST_ASSERT(!strcmp(buf, want), "its low end, A (%s, %s)", buf, want);
+  daw_keys_name(72, want, sizeof want);
+  daw_ui_macro_note(p, rack, macro, 3 * step, buf, sizeof buf);
+  DAW_TEST_ASSERT(!strcmp(buf, want), "three semitones up, C (%s)", buf);
+  float v = -1.0f;
+  snprintf(at, sizeof at, "%s", want);
+  DAW_TEST_ASSERT(daw_ui_macro_note_parse(p, rack, macro, at, &v) &&
+                      fabsf(v - 3 * step) < 1e-3f,
+                  "a note typed");
+  DAW_TEST_ASSERT(!daw_ui_macro_note_parse(p, rack, macro, "x", &v),
+                  "what isn't one refused");
+  DAW_TEST_ASSERT(!strcmp(daw_ui_param_label(rack, macro), "Key"),
+                  "its name on its knob");
+  DAW_TEST_ASSERT(strcmp(daw_ui_param_label(rack, DAW_RACK_MACRO(1)), "Key"),
+                  "the others' as they were");
+  daw_project_free(p);
+}
+
+/* the Library place: its kinds, a kind's candidates, one's uses, back */
+static void test_browser_library(void) {
+  DAW_BROWSER b;
+  daw_browser_init(&b);
+  char buf[4096];
+  DAW_LIB_USE uses[] = {{"/m/Song A", "Bass", "3/1", 0, 1, 2},
+                        {"/m/Song B", "Bass", "4/2", 0, 2, 1}};
+  DAW_LIB_CANDIDATE c[] = {{.kind = DAW_LIB_TRACK, .name = "Lead"},
+                           {.kind = DAW_LIB_RACK,
+                            .name = "Bass",
+                            .type = "Audio Effect Rack",
+                            .n_projects = 2,
+                            .n_variants = 2,
+                            .uses = uses,
+                            .n_uses = 2}};
+  DAW_LIBRARY l = {.c = c, .n = 2};
+  daw_browser_add_place(&b, "Library", DAW_BROWSER_LIBRARY);
+  DAW_TEST_ASSERT(daw_browser_open(&b, DAW_BROWSER_LIBRARY, NULL) && b.n == 2 &&
+                      b.e[1].kind == DAW_BROWSER_NOTE,
+                  "nothing scanned: what to do");
+  daw_browser_set_library(&b, &l);
+  DAW_TEST_ASSERT(b.n == 5, "its kinds and .. (%zu)", b.n);
+  b.cursor = 2;
+  DAW_TEST_ASSERT(!strcmp(b.e[2].name, "Racks"), "racks second (%s)",
+                  b.e[2].name);
+  daw_browser_enter(&b, buf, sizeof buf);
+  DAW_TEST_ASSERT(b.n == 2 && b.e[1].kind == DAW_BROWSER_CANDIDATE,
+                  "a kind's candidates (%zu)", b.n);
+  b.cursor = 1;
+  int kind = daw_browser_selected(&b, buf, sizeof buf);
+  DAW_TEST_ASSERT(kind == DAW_BROWSER_CANDIDATE &&
+                      !strcmp(buf, "/m/Song A/project.json:3/1"),
+                  "it's where its most common use is (%s)", buf);
+  DAW_TEST_ASSERT(daw_browser_candidate(&b) == &c[1], "the candidate");
+  DAW_TEST_ASSERT(daw_browser_enter(&b, buf, sizeof buf) == 0,
+                  "Enter is the caller's");
+  daw_browser_into(&b);
+  DAW_TEST_ASSERT(b.n == 3 && b.e[2].kind == DAW_BROWSER_USE, "its uses (%zu)",
+                  b.n);
+  b.cursor = 2;
+  daw_browser_selected(&b, buf, sizeof buf);
+  DAW_TEST_ASSERT(!strcmp(buf, "/m/Song B/project.json:4/2"), "a use's (%s)",
+                  buf);
+  DAW_TEST_ASSERT(daw_browser_candidate(&b) == &c[1], "still the candidate");
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(b.e[b.cursor].kind == DAW_BROWSER_CANDIDATE &&
+                      b.e[b.cursor].index == 1,
+                  "back on it");
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(!strcmp(b.path, DAW_BROWSER_LIBRARY), "the kinds");
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(!b.path[0], "the places");
+  daw_browser_free(&b);
+}
+
 static void test_browser_project(void) {
   char dir[] = "/tmp/daw-browse-XXXXXX";
   if (!mkdtemp(dir)) {
@@ -2076,6 +2174,8 @@ static void test_rack_mods(void) {
 
 int main(void) {
   test_browser_project();
+  test_browser_library();
+  test_macro_notes();
   test_env_record();
   test_env_lanes();
   test_rack_returns();

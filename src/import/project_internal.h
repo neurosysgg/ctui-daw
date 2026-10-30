@@ -76,6 +76,8 @@ void daw_reader_init(READER *r, DAW_PROJECT *p, const char *dir, uint64_t head,
  * the reason in err */
 CTUI_JSON *daw_reader_root(const char *text, uint32_t *rate, char *err,
                            size_t errlen);
+/* project_outline.c */
+const char *daw_project_device_name(const CTUI_JSON *v);
 /* project_write.c */
 int daw_project_grow(void *arr, size_t *cap, size_t n, size_t elem);
 

@@ -10,7 +10,7 @@
 
 #include "engine/instruments/sampler_device.h"
 
-static const char *base_name(const char *path) {
+const char *daw_screen_base_name(const char *path) {
   const char *b = strrchr(path, '/');
   return b ? b + 1 : path;
 }
@@ -57,8 +57,9 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
   daw_screen_put_cut(s, c, 2, 1, where, BROWSER_W - 2, &s->dim);
   int n = daw_screen_browser_rows(rows);
   daw_browser_move(b, 0, n);
-  static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ ", "◆ ", "▣ ",
-                                     "◇ ", "◈ ", "≡ ", "◆ ", "▤ ", "▸ "};
+  static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ ", "◆ ",
+                                     "▣ ", "◇ ", "◈ ", "≡ ", "◆ ", "▤ ",
+                                     "▸ ", "★ ", "· ", "  "};
   for (int i = 0; i < n && b->scroll + i < (int)b->n; i++) {
     const DAW_BROWSER_ENTRY *e = &b->e[b->scroll + i];
     int cur = b->scroll + i == b->cursor;
@@ -68,7 +69,8 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
         : e->kind == DAW_BROWSER_AUDIO ? &s->text
         : e->kind == DAW_BROWSER_SFZ || e->kind == DAW_BROWSER_PRESET ||
                 e->kind == DAW_BROWSER_PROJECT ||
-                e->kind == DAW_BROWSER_PLUGIN || e->kind == DAW_BROWSER_SONG
+                e->kind == DAW_BROWSER_PLUGIN || e->kind == DAW_BROWSER_SONG ||
+                e->kind == DAW_BROWSER_CANDIDATE
             ? &s->accent
             : &s->text;
     if (cur && s->br_focus) {
@@ -89,7 +91,7 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
  * one when it's an empty MIDI track (ctrl+T's: named after what's loaded
  * while it has its new name; *reused set), else a new one at the end --
  * inside a command, what's built on a new one goes with it */
-static DAW_TRACK *add_track(SCREEN *s, const char *name, int *reused) {
+DAW_TRACK *daw_screen_add_track(SCREEN *s, const char *name, int *reused) {
   DAW_TRACK *t = daw_screen_track(s);
   *reused = t && t->kind == DAW_TRACK_MIDI && !t->chain.n_devices;
   if (*reused) {
@@ -108,39 +110,20 @@ static int loaded(SCREEN *s, DAW_TRACK *t, int reused) {
   return !reused || daw_edit_inserted(s->h, &t->chain, t->chain.n_devices - 1);
 }
 
-static void took(SCREEN *s, DAW_TRACK *t) {
+void daw_screen_took(SCREEN *s, DAW_TRACK *t) {
   daw_screen_reinstall(s);
   daw_screen_select_track(s, daw_track_index(s->p, t));
-}
-
-static void added_tracks(SCREEN *s, const char *name, const char *from, int n,
-                         DAW_TRACK **added, const char *err, const char *warn);
-
-/* a track preset's tracks at the end; one undo step */
-static void load_track_preset(SCREEN *s, const char *path, const char *text) {
-  char name[256], err[512], warn[2048], label[320];
-  snprintf(name, sizeof name, "%s", base_name(path));
-  char *dot = strrchr(name, '.');
-  if (dot && dot != name) {
-    *dot = '\0';
-  }
-  snprintf(label, sizeof label, "Load %.120s", name);
-  daw_screen_edit(s, label);
-  DAW_TRACK **added;
-  const int n = daw_track_preset_load(s->p, text, DAW_SAMPLE_HEAD, &added, err,
-                                      sizeof err, warn, sizeof warn);
-  added_tracks(s, name, "its preset", n, added, err, warn);
 }
 
 /* a preset from the browser: a track preset as new tracks; onto the
  * focused device when it's the same
  * type (in its place), else an effect after it, an instrument on a track
  * of its own */
-static void load_preset(SCREEN *s, const char *path) {
+void daw_screen_load_preset(SCREEN *s, const char *path) {
   char err[512], type[64];
   char *text = daw_preset_read(path, err, sizeof err);
   if (text && daw_track_preset_is(text)) {
-    load_track_preset(s, path, text);
+    daw_screen_load_track_preset(s, path, text);
     free(text);
     return;
   }
@@ -149,7 +132,7 @@ static void load_preset(SCREEN *s, const char *path) {
     t = daw_device_type(type);
     snprintf(err, sizeof err, "%s: no such device here", type);
   } else if (text) {
-    snprintf(err, sizeof err, "%s: not a preset", base_name(path));
+    snprintf(err, sizeof err, "%s: not a preset", daw_screen_base_name(path));
   }
   if (!t) {
     snprintf(s->msg, sizeof s->msg, "%s", err);
@@ -157,7 +140,7 @@ static void load_preset(SCREEN *s, const char *path) {
     return;
   }
   char name[256];
-  snprintf(name, sizeof name, "%s", base_name(path));
+  snprintf(name, sizeof name, "%s", daw_screen_base_name(path));
   char *dot = strrchr(name, '.');
   if (dot && dot != name) {
     *dot = '\0';
@@ -193,7 +176,7 @@ static void load_preset(SCREEN *s, const char *path) {
     d = d && daw_edit_inserted(s->h, c, at) ? d : NULL;
   } else if (!effect) {
     int reused;
-    DAW_TRACK *nt = add_track(s, name, &reused);
+    DAW_TRACK *nt = daw_screen_add_track(s, name, &reused);
     d = nt ? daw_preset_build(s->p, &nt->chain, 0, text, DAW_SAMPLE_HEAD, err,
                               sizeof err)
            : NULL;
@@ -202,7 +185,7 @@ static void load_preset(SCREEN *s, const char *path) {
       daw_screen_done(s);
       free(text);
       s->focus_dev = d->id;
-      took(s, nt);
+      daw_screen_took(s, nt);
       snprintf(s->msg, sizeof s->msg, "%s: %s", name, t->name);
       return;
     }
@@ -347,7 +330,7 @@ static DAW_KEYMAP *map_of(SCREEN *s, const char *path, int kind) {
     return NULL;
   }
   char name[256];
-  snprintf(name, sizeof name, "%s", base_name(path));
+  snprintf(name, sizeof name, "%s", daw_screen_base_name(path));
   char *dot = strrchr(name, '.');
   if (dot && dot != name) {
     *dot = '\0';
@@ -396,7 +379,8 @@ static const char *const IR_LAYOUT[] = {"", "mono", "stereo", "stereo",
 
 static void ir_say(SCREEN *s, const DAW_SAMPLE *smp, const char *path) {
   const uint32_t ch = smp->channels;
-  snprintf(s->msg, sizeof s->msg, "%s: %.2f s, %s%s", base_name(path),
+  snprintf(s->msg, sizeof s->msg, "%s: %.2f s, %s%s",
+           daw_screen_base_name(path),
            smp->rate ? (double)smp->total / smp->rate : 0.0,
            ch <= 4   ? IR_LAYOUT[ch]
            : ch <= 8 ? "its first two channels"
@@ -593,7 +577,7 @@ static int load_clip(SCREEN *s, const char *path) {
     return 1;
   }
   char name[256];
-  snprintf(name, sizeof name, "%s", base_name(path));
+  snprintf(name, sizeof name, "%s", daw_screen_base_name(path));
   char *dot = strrchr(name, '.');
   if (dot && dot != name) {
     *dot = '\0';
@@ -666,7 +650,7 @@ static void load_plugin(SCREEN *s, const char *cid, const char *name) {
     d = d && daw_edit_inserted(s->h, c, at) ? d : NULL;
   } else if (t->role == DAW_ROLE_INSTRUMENT) {
     int reused;
-    nt = add_track(s, name, &reused);
+    nt = daw_screen_add_track(s, name, &reused);
     d = nt ? daw_chain_insert(&nt->chain, 0, id) : NULL;
     d = d && loaded(s, nt, reused) ? d : NULL;
   }
@@ -682,7 +666,7 @@ static void load_plugin(SCREEN *s, const char *cid, const char *name) {
   daw_screen_done(s);
   s->focus_dev = d->id;
   if (nt) {
-    took(s, nt);
+    daw_screen_took(s, nt);
   } else {
     daw_screen_reinstall(s);
   }
@@ -758,7 +742,7 @@ static int load_impulse(SCREEN *s, const char *path) {
     return 1;
   }
   char label[320];
-  snprintf(label, sizeof label, "Load %s", base_name(path));
+  snprintf(label, sizeof label, "Load %s", daw_screen_base_name(path));
   daw_screen_edit(s, label);
   DAW_DEVICE *d = f;
   if (onto) {
@@ -793,118 +777,6 @@ static int load_impulse(SCREEN *s, const char *path) {
   return 1;
 }
 
-/* --- from another project (the library, l1) ------------------------------ */
-
-/* warn's first line into the message after what (the rest's in the log) */
-static void say_warned(SCREEN *s, const char *what, const char *warn) {
-  const char *nl = strchr(warn, '\n');
-  if (warn[0]) {
-    snprintf(s->msg, sizeof s->msg, "%s; %.*s", what,
-             (int)(nl ? nl - warn : (ptrdiff_t)strlen(warn)), warn);
-    ctui_logf(1, "[DAW:LIBRARY] %s: %s", what, warn);
-  } else {
-    snprintf(s->msg, sizeof s->msg, "%s", what);
-  }
-}
-
-/* an open undo step's n tracks recorded and shown (added let go), or
- * the step cancelled */
-static void added_tracks(SCREEN *s, const char *name, const char *from, int n,
-                         DAW_TRACK **added, const char *err, const char *warn) {
-  int ok = n > 0;
-  /* by their places, lowest first: undone from the last */
-  for (int i = 0; ok && i < n; i++) {
-    ok = daw_edit_track_added(s->h, (size_t)daw_track_index(s->p, added[i]));
-  }
-  if (!ok) {
-    daw_edit_cancel(s->h);
-    snprintf(s->msg, sizeof s->msg, "%s", n < 0 ? err : "Nothing imported.");
-    free(added);
-    return;
-  }
-  daw_screen_done(s);
-  took(s, added[0]);
-  char line[320];
-  snprintf(line, sizeof line, "%.120s: %d track%s from %.120s", name, n,
-           n == 1 ? "" : "s", from);
-  say_warned(s, line, warn);
-  free(added);
-}
-
-/* a track of another project (a group with its tracks) brought whole,
- * at the end; one undo step */
-static void import_track(SCREEN *s, const char *dir, int track,
-                         const char *name) {
-  char err[512], warn[2048], label[320];
-  snprintf(label, sizeof label, "Import %.120s", name);
-  daw_screen_edit(s, label);
-  DAW_TRACK **added;
-  const size_t which = (size_t)track;
-  const int n = daw_project_import(s->p, dir, &which, 1, DAW_SAMPLE_HEAD,
-                                   &added, err, sizeof err, warn, sizeof warn);
-  added_tracks(s, name, base_name(dir), n, added, err, warn);
-}
-
-/* a device (a rack) of another project's: after the device in focus,
- * else at the end of the selected track's chain, else on a track of its
- * own */
-static void import_device(SCREEN *s, const char *dir, int track,
-                          const size_t *path, size_t depth, const char *name) {
-  char err[512], warn[2048], label[320];
-  snprintf(label, sizeof label, "Load %.120s", name);
-  daw_screen_edit(s, label);
-  DAW_DEVICE *f = daw_screen_focused(s), *d = NULL;
-  DAW_TRACK *tr = daw_screen_track(s);
-  size_t at = 0;
-  int owner, reused = 0;
-  DAW_CHAIN *c = f ? daw_project_find(s->p, f, &at, &owner) : NULL;
-  at = c ? at + 1 : 0;
-  if (!c && tr) {
-    c = &tr->chain;
-    at = c->n_devices;
-  }
-  if (!c && (tr = add_track(s, name, &reused))) {
-    c = &tr->chain;
-    at = c->n_devices;
-  }
-  d = c ? daw_project_import_device(s->p, dir, track, path, depth, c, at,
-                                    DAW_SAMPLE_HEAD, err, sizeof err, warn,
-                                    sizeof warn)
-        : NULL;
-  if (!c) {
-    snprintf(err, sizeof err, "No track to put it on.");
-  }
-  if (!d || !daw_edit_inserted(s->h, c, at)) {
-    daw_edit_cancel(s->h);
-    snprintf(s->msg, sizeof s->msg, "%s", d ? "Out of memory." : err);
-    return;
-  }
-  daw_screen_done(s);
-  s->focus_dev = d->id;
-  daw_screen_reinstall(s);
-  snprintf(label, sizeof label, "%.120s from %.120s", name, base_name(dir));
-  say_warned(s, label, warn);
-}
-
-/* path inside a project (ui/browser.h's DAW_BROWSER_INSIDE): a track
- * imported, a device built */
-static void load_inside(SCREEN *s, const char *path) {
-  size_t dl;
-  const char *at = daw_browser_inside(path, &dl);
-  char dir[4096];
-  snprintf(dir, sizeof dir, "%.*s", (int)dl, path);
-  int track;
-  size_t p[64];
-  const int depth = daw_project_at(at, &track, p, 64);
-  const DAW_BROWSER_ENTRY *e = s->br.n ? &s->br.e[s->br.cursor] : NULL;
-  const char *name = e ? e->name : "it";
-  if (depth == 0 && track >= 0) {
-    import_track(s, dir, track, name);
-  } else if (depth > 0 && depth % 2) {
-    import_device(s, dir, track, p, (size_t)depth, name);
-  }
-}
-
 void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   char err[512];
   size_t len = strlen(path);
@@ -912,7 +784,7 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     return; /* its devices and clips locked (d9e) */
   }
   if (daw_browser_inside(path, NULL)) {
-    load_inside(s, path);
+    daw_screen_load_inside(s, path);
     return;
   }
   if (!strncmp(path, DAW_BROWSER_PLUGINS, strlen(DAW_BROWSER_PLUGINS))) {
@@ -930,10 +802,10 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     }
     daw_screen_edit(s, "Load a folder");
     int reused;
-    DAW_TRACK *t = add_track(s, base_name(path), &reused);
+    DAW_TRACK *t = daw_screen_add_track(s, daw_screen_base_name(path), &reused);
     if (t && daw_folder_add_device(&t->chain, &f) && loaded(s, t, reused)) {
       daw_screen_done(s);
-      took(s, t);
+      daw_screen_took(s, t);
       if (f.kind == DAW_FOLDER_KIT) {
         snprintf(s->msg, sizeof s->msg, "%s: a kit of %zu pads", t->name,
                  f.n_pads);
@@ -948,7 +820,7 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     return;
   }
   if (len > 5 && !strcasecmp(path + len - 5, ".json")) {
-    load_preset(s, path);
+    daw_screen_load_preset(s, path);
     return;
   }
   if (daw_dawproject_is(path) || daw_flp_is(path)) {
@@ -959,10 +831,10 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     DAW_KEYMAP *k = map_of(s, path, MAP_SFZ);
     daw_screen_edit(s, "Load an SFZ");
     int reused = 0;
-    DAW_TRACK *t = k ? add_track(s, k->name, &reused) : NULL;
+    DAW_TRACK *t = k ? daw_screen_add_track(s, k->name, &reused) : NULL;
     if (t && daw_sampler_add(&t->chain, k) && loaded(s, t, reused)) {
       daw_screen_done(s);
-      took(s, t);
+      daw_screen_took(s, t);
       if (k->loading) {
         snprintf(s->msg, sizeof s->msg, "%s: loading", k->name);
       } else {
@@ -980,10 +852,10 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   DAW_KEYMAP *k = map_of(s, path, MAP_SINGLE);
   daw_screen_edit(s, "Load a sample");
   int reused = 0;
-  DAW_TRACK *t = k ? add_track(s, k->name, &reused) : NULL;
+  DAW_TRACK *t = k ? daw_screen_add_track(s, k->name, &reused) : NULL;
   if (t && daw_sampler_add(&t->chain, k) && loaded(s, t, reused)) {
     daw_screen_done(s);
-    took(s, t);
+    daw_screen_took(s, t);
     if (k->loading) {
       snprintf(s->msg, sizeof s->msg, "%s: loading", k->name);
     } else {
@@ -1052,10 +924,22 @@ int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
     daw_browser_up(b);
     return 1;
   case CTUI_KEY_RIGHT:
+    if (daw_browser_selected(b, path, sizeof path) == DAW_BROWSER_PLACE &&
+        !strcmp(path, DAW_BROWSER_LIBRARY)) {
+      daw_screen_library_open(s);
+    }
     daw_browser_into(b);
     return 1;
   case CTUI_KEY_ENTER: {
     int kind = daw_browser_selected(b, path, sizeof path);
+    if (kind == DAW_BROWSER_PLACE && !strcmp(path, DAW_BROWSER_LIBRARY)) {
+      daw_screen_library_open(s);
+    }
+    const DAW_LIB_CANDIDATE *cand = daw_browser_candidate(b);
+    if (cand && cand->kind == DAW_LIB_RUN) {
+      daw_screen_library_run(s, cand);
+      return 1;
+    }
     if ((k->mods & (CTUI_MOD_SHIFT | CTUI_MOD_CTRL)) &&
         (kind == DAW_BROWSER_DIR || kind == DAW_BROWSER_PLACE)) {
       daw_screen_load_path(s, path, 1);
@@ -1074,6 +958,15 @@ int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
     }
     if (k->ch == ' ') {
       preview(s);
+      return 1;
+    }
+    if (!strncmp(b->path, DAW_BROWSER_LIBRARY, strlen(DAW_BROWSER_LIBRARY)) &&
+        k->ch == 'r') {
+      daw_screen_library_scan(s);
+      return 1;
+    }
+    if (daw_browser_candidate(b) && k->ch == 's') {
+      daw_screen_library_ask(s);
       return 1;
     }
     return 0;
@@ -1108,7 +1001,8 @@ void daw_screen_browser_places(DAW_BROWSER *b) {
       } else {
         snprintf(full, sizeof full, "%s", at);
       }
-      daw_browser_add_place(b, name[0] ? name : base_name(full), full);
+      daw_browser_add_place(b, name[0] ? name : daw_screen_base_name(full),
+                            full);
     }
     ctui_json_free(v);
     if (pl) {

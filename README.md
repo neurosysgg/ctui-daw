@@ -395,6 +395,21 @@ or offline, and a command line:
   `presets/tracks/NAME.json`. Enter on one in the browser's Presets adds
   its tracks at the end (a send to a return not here: said so). Samples
   and a placeholder's state stay where they were (paths whole).
+- **The Library** (l3-l5; `src/import/library.c`, `library_vary.c`,
+  ctui-wm's notes/daw-library.md): the browser's Library place, or
+  `ctui-daw library scan|list [--kind tracks|racks|runs|devices] [ROOT]`,
+  ranks what recurs through the projects folder -- each track's chain,
+  rack, device and run of 2-8 effects in a row, hashed as Merkle trees
+  (exact, shape), kept per project by project.json's mtime and size in
+  `~/.cache/ctui-daw/library.json` -- by projects x log2(1 + devices);
+  a shape in two projects or more is a candidate, its exact hashes its
+  variants. `r` scans; Enter brings a candidate in (a run: as a rack), →
+  shows where it's used. `s` (`ctui-daw library save N NAME`) saves the
+  most common variant as a preset with what varies on macros: parameters
+  that move together share one, frequencies are compared octaves aside
+  and become notes (the macro named Key, stepped in semitones, shown and
+  typed as notes, at least an octave of them), a one-off tweak stays at
+  the common value; effects not in a rack get one round them.
 - **Packages** (`src/import/pack.c`; FL's zipped package as a
   .tar.gz): `ctui-daw pack FOLDER` writes FOLDER.tar.gz beside it --
   NAME/project.json, samples/, plugins/, every file but dot files --,

@@ -63,4 +63,18 @@ int daw_ui_param_move(DAW_PROJECT *p, DAW_DEVICE *d, uint32_t param, float v);
 void daw_ui_learned(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev, DAW_MOVED moved,
                     void *user);
 
+/* a macro that sets notes (DAW_DEVICE.macro_notes): v on a semitone; v
+ * itself of any other parameter */
+float daw_ui_macro_snap(DAW_PROJECT *p, const DAW_DEVICE *d, uint32_t i,
+                        float v);
+/* its value as the note it sets into buf; 0 if it isn't such a macro */
+int daw_ui_macro_note(DAW_PROJECT *p, const DAW_DEVICE *d, uint32_t i, float v,
+                      char *buf, size_t cap);
+/* a typed note ("D#", "d#6") as its value; 0 none */
+int daw_ui_macro_note_parse(DAW_PROJECT *p, const DAW_DEVICE *d, uint32_t i,
+                            const char *text, float *v);
+
+/* a parameter's label: a macro's name when it has one */
+const char *daw_ui_param_label(const DAW_DEVICE *d, uint32_t i);
+
 #endif

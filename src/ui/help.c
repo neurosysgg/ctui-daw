@@ -303,6 +303,9 @@ static const ITEM BROWSER[] = {
      "Its track: brought whole -- clips, automation, a group's tracks"},
     {"Enter", "Its device or rack (◆ ▤): after the one in focus"},
     {"→", "A track's devices, a rack's chains (▸)"},
+    {"r", "Library: scan the projects for what recurs"},
+    {"Enter", "Library: a candidate (★) brought in; → where it's used"},
+    {"s", "Library: saved as a preset, what varies on macros"},
     {"space", "Preview the file"},
     {"Esc", "Back to the devices"},
 };

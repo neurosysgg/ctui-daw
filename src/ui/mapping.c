@@ -1,9 +1,12 @@
 #include "mapping.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "engine/control.h"
+#include "ui/keys.h"
 
 /* the innermost rack holding the device with id in chain c (inside the
  * rack `around`, NULL none yet); *found once it's seen */
@@ -187,4 +190,79 @@ void daw_ui_learned(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev, DAW_MOVED moved,
                     void *user) {
   LEARNED l = {0, moved, user};
   daw_learn_apply(p, ev, learned_moved, &l);
+}
+
+/* a macro setting notes: its first target, its semitones */
+static const DAW_MACRO_MAP *note_map(DAW_PROJECT *p, const DAW_DEVICE *d,
+                                     uint32_t i, DAW_DEVICE **to, int *steps) {
+  if (d->type->role != DAW_ROLE_RACK || i < DAW_RACK_MACRO(0) ||
+      i >= DAW_RACK_MACRO(DAW_MACROS) ||
+      !(d->macro_notes & (1u << (i - DAW_RACK_MACRO(0))))) {
+    return NULL;
+  }
+  for (size_t k = 0; k < d->n_maps; k++) {
+    const DAW_MACRO_MAP *m = &d->maps[k];
+    if (DAW_RACK_MACRO(m->macro) == i && m->min > 0.0f && m->max > 0.0f) {
+      *to = daw_project_device(p, m->device);
+      *steps = (int)lroundf(12.0f * fabsf(log2f(m->max / m->min)));
+      return *to && *steps > 0 ? m : NULL;
+    }
+  }
+  return NULL;
+}
+
+float daw_ui_macro_snap(DAW_PROJECT *p, const DAW_DEVICE *d, uint32_t i,
+                        float v) {
+  DAW_DEVICE *to;
+  int steps;
+  if (!note_map(p, d, i, &to, &steps)) {
+    return v;
+  }
+  return roundf(v / 127.0f * (float)steps) * 127.0f / (float)steps;
+}
+
+int daw_ui_macro_note(DAW_PROJECT *p, const DAW_DEVICE *d, uint32_t i, float v,
+                      char *buf, size_t cap) {
+  DAW_DEVICE *to;
+  int steps;
+  const DAW_MACRO_MAP *m = note_map(p, d, i, &to, &steps);
+  if (!m) {
+    return 0;
+  }
+  const DAW_PARAM_INFO *pi = &to->type->params[m->param];
+  const double a = daw_param_to_norm(pi, m->min),
+               b = daw_param_to_norm(pi, m->max);
+  const double hz = daw_param_from_norm(pi, a + (double)v / 127.0 * (b - a));
+  daw_keys_name((int)lround(69.0 + 12.0 * log2(hz / 440.0)), buf, cap);
+  return 1;
+}
+
+int daw_ui_macro_note_parse(DAW_PROJECT *p, const DAW_DEVICE *d, uint32_t i,
+                            const char *text, float *v) {
+  DAW_DEVICE *to;
+  int steps;
+  if (!note_map(p, d, i, &to, &steps)) {
+    return 0;
+  }
+  for (int k = 0; k <= steps; k++) {
+    const float at = (float)k * 127.0f / (float)steps;
+    char name[8];
+    daw_ui_macro_note(p, d, i, at, name, sizeof name);
+    /* with its octave, or the first of its name */
+    if (!strcasecmp(text, name) || (!strncasecmp(text, name, strlen(text)) &&
+                                    strlen(text) + 1 >= strlen(name))) {
+      *v = at;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+const char *daw_ui_param_label(const DAW_DEVICE *d, uint32_t i) {
+  if (d->type->role == DAW_ROLE_RACK && i >= DAW_RACK_MACRO(0) &&
+      i < DAW_RACK_MACRO(DAW_MACROS) &&
+      d->macro_name[i - DAW_RACK_MACRO(0)][0]) {
+    return d->macro_name[i - DAW_RACK_MACRO(0)];
+  }
+  return daw_ui_label(&d->type->params[i]);
 }

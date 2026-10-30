@@ -16,50 +16,56 @@
  * as a tree, played from the terminal. */
 
 void daw_cli_usage(void) {
-  fputs("usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
-        "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"
-        "                       [--threads N]\n"
-        "       ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR]\n"
-        "                       [--bits 16|24|32] [--rate HZ] [--no-dither]\n"
-        "                       [--peak DBFS | --lufs LUFS] [--stems]\n"
-        "                       [--tail-ms N] [--threads N]\n"
-        "       ctui-daw tree SONG\n"
-        "       ctui-daw save SONG FOLDER\n"
-        "       ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER\n"
-        "       ctui-daw pack FOLDER [OUT.tar.gz]  (the project packed:\n"
-        "                       FOLDER.tar.gz beside it unless named)\n"
-        "       ctui-daw unpack PACKAGE.tar.gz FOLDER\n"
-        "       ctui-daw take FOLDER FROM TRACK...  (another project's\n"
-        "                       tracks -- by name or index, a group with its\n"
-        "                       tracks -- brought whole into FOLDER's,\n"
-        "                       saved)\n"
-        "       ctui-daw import [--keep-plugins] [--live] FILE.flp|FL.zip\n"
-        "                       FOLDER  (--keep-plugins: its Kilohearts and\n"
-        "                       iZotope VST3s as themselves, where ours\n"
-        "                       stand in: under wine with $CTUI_DAW_WINE;\n"
-        "                       --live: its consolidated parts played from\n"
-        "                       their MIDI, the renders muted)\n"
-        "       ctui-daw import --map MAP.json FILE.flp|FL.zip FOLDER  (what\n"
-        "                       FL's mixer and channels became, for\n"
-        "                       tools/flp_verify.py)\n"
-        "       ctui-daw map FILE.sfz|FOLDER\n"
-        "       ctui-daw plugins [--rescan]  (the VST3 plugins there are)\n"
-        "       ctui-daw plugins --editor NAME|CID [SECONDS]  (its own\n"
-        "                        editor, until its window's closed)\n"
-        "       ctui-daw plugins --try NAME|CID  (one played offline: a note\n"
-        "                       or a test signal, its times and levels)\n"
-        "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
-        "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
-        "                     [--threads N] [--ahead MS] [--stats]\n"
-        "       ctui-daw impulses  (the factory impulse responses, where\n"
-        "                        missing: ~/Documents/ctui-daw/Impulses)\n"
-        "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
-        "                        [--quantum N]  (clicks out, back in: the\n"
-        "                        round trip vs the reported latency)\n"
-        "SONG: a project's folder (or its project.json), a packed one\n"
-        "      (.tar.gz), a .dawproject, an FL Studio project (.flp, or FL's\n"
-        "      zipped package) or a .utrk\n",
-        stderr);
+  fputs(
+      "usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
+      "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"
+      "                       [--threads N]\n"
+      "       ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR]\n"
+      "                       [--bits 16|24|32] [--rate HZ] [--no-dither]\n"
+      "                       [--peak DBFS | --lufs LUFS] [--stems]\n"
+      "                       [--tail-ms N] [--threads N]\n"
+      "       ctui-daw tree SONG\n"
+      "       ctui-daw save SONG FOLDER\n"
+      "       ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER\n"
+      "       ctui-daw pack FOLDER [OUT.tar.gz]  (the project packed:\n"
+      "                       FOLDER.tar.gz beside it unless named)\n"
+      "       ctui-daw unpack PACKAGE.tar.gz FOLDER\n"
+      "       ctui-daw library scan|list [--kind KIND] [ROOT]\n"
+      "                       (what recurs through the projects, ranked; KIND\n"
+      "                       tracks, racks, devices, runs)\n"
+      "       ctui-daw library save N NAME [--kind KIND] [ROOT]  (`list`'s\n"
+      "                       N-th as a preset: what varies on macros)\n"
+      "       ctui-daw take FOLDER FROM TRACK...  (another project's\n"
+      "                       tracks -- by name or index, a group with its\n"
+      "                       tracks -- brought whole into FOLDER's,\n"
+      "                       saved)\n"
+      "       ctui-daw import [--keep-plugins] [--live] FILE.flp|FL.zip\n"
+      "                       FOLDER  (--keep-plugins: its Kilohearts and\n"
+      "                       iZotope VST3s as themselves, where ours\n"
+      "                       stand in: under wine with $CTUI_DAW_WINE;\n"
+      "                       --live: its consolidated parts played from\n"
+      "                       their MIDI, the renders muted)\n"
+      "       ctui-daw import --map MAP.json FILE.flp|FL.zip FOLDER  (what\n"
+      "                       FL's mixer and channels became, for\n"
+      "                       tools/flp_verify.py)\n"
+      "       ctui-daw map FILE.sfz|FOLDER\n"
+      "       ctui-daw plugins [--rescan]  (the VST3 plugins there are)\n"
+      "       ctui-daw plugins --editor NAME|CID [SECONDS]  (its own\n"
+      "                        editor, until its window's closed)\n"
+      "       ctui-daw plugins --try NAME|CID  (one played offline: a note\n"
+      "                       or a test signal, its times and levels)\n"
+      "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
+      "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
+      "                     [--threads N] [--ahead MS] [--stats]\n"
+      "       ctui-daw impulses  (the factory impulse responses, where\n"
+      "                        missing: ~/Documents/ctui-daw/Impulses)\n"
+      "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
+      "                        [--quantum N]  (clicks out, back in: the\n"
+      "                        round trip vs the reported latency)\n"
+      "SONG: a project's folder (or its project.json), a packed one\n"
+      "      (.tar.gz), a .dawproject, an FL Studio project (.flp, or FL's\n"
+      "      zipped package) or a .utrk\n",
+      stderr);
 }
 
 static int run(int argc, char **argv) {
@@ -110,6 +116,11 @@ static int run(int argc, char **argv) {
   if (argc >= 5 && strcmp(argv[1], "take") == 0) {
     return daw_cli_cmd_take(argc - 2, argv + 2);
   }
+  if (argc >= 3 && strcmp(argv[1], "library") == 0 &&
+      (strcmp(argv[2], "scan") == 0 || strcmp(argv[2], "list") == 0 ||
+       (strcmp(argv[2], "save") == 0 && argc >= 5))) {
+    return daw_cli_cmd_library(argc - 2, argv + 2);
+  }
   if (argc == 6 && strcmp(argv[1], "import") == 0 &&
       strcmp(argv[2], "--map") == 0 && daw_flp_is(argv[4])) {
     daw_cli_import_map = argv[3];
@@ -144,7 +155,7 @@ static int run(int argc, char **argv) {
        strcmp(argv[1], "tree") == 0 || strcmp(argv[1], "map") == 0 ||
        strcmp(argv[1], "save") == 0 || strcmp(argv[1], "import") == 0 ||
        strcmp(argv[1], "pack") == 0 || strcmp(argv[1], "unpack") == 0 ||
-       strcmp(argv[1], "take") == 0)) {
+       strcmp(argv[1], "take") == 0 || strcmp(argv[1], "library") == 0)) {
     daw_cli_usage();
     return 2;
   }

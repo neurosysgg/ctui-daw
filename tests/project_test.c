@@ -20,6 +20,8 @@
 #include "engine/scale.h"
 #include "import/audio_clip.h"
 #include "import/folder.h"
+#include "import/library.h"
+#include "import/preset.h"
 #include "import/project.h"
 #include "import/utrk.h"
 #include "wav_fixture.h"
@@ -777,6 +779,131 @@ static void test_track_preset(void) {
   daw_project_free(src);
 }
 
+/* the library: three projects, one rack of two effects in each and a
+ * track; a frequency keyed to each song, the next an octave below it */
+static void library_song(const char *root, const char *name, float hz,
+                         float amount) {
+  char dir[512], err[256];
+  snprintf(dir, sizeof dir, "%s/%s", root, name);
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "Insert 3", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *b = daw_track_add(p, "BASS", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&t->chain, "daw.saturator");
+  daw_chain_add(&b->chain, "daw.utility");
+  DAW_DEVICE *d1 = daw_chain_add(&b->chain, "daw.disperser");
+  DAW_DEVICE *d2 = daw_chain_add(&b->chain, "daw.disperser");
+  daw_device_set(d1, "frequency", hz);
+  daw_device_set(d2, "frequency", hz / 2.0f);
+  daw_device_set(daw_chain_add(&b->chain, "daw.reverb"), "dry/wet", amount);
+  daw_project_save(p, dir, err, sizeof err);
+  daw_project_free(p);
+}
+
+static void test_library(void) {
+  char tmp[] = "/tmp/daw-library-XXXXXX";
+  if (!mkdtemp(tmp)) {
+    return;
+  }
+  char cache[512], presets[512], err[256], warn[1024], path[1024], cmd[600];
+  snprintf(cache, sizeof cache, "%s/cache/library.json", tmp);
+  snprintf(presets, sizeof presets, "%s/presets", tmp);
+  char root[512];
+  snprintf(root, sizeof root, "%s/songs", tmp);
+  /* a little off a note, as set by ear */
+  library_song(root, "A", 1244.5f, 40.0f);
+  library_song(root, "B", 1250.0f, 40.0f);
+  library_song(root, "C", 1480.0f, 40.0f);
+  library_song(root, "D", 1760.0f, 40.0f);
+  DAW_LIBRARY *l = daw_library_scan(root, cache, err, sizeof err);
+  DAW_TEST_ASSERT(l != NULL, "scanned (%s)", l ? "" : err);
+  if (!l) {
+    return;
+  }
+  DAW_TEST_ASSERT(l->projects == 4 && l->read == 4, "all read");
+  daw_library_free(l);
+  l = daw_library_scan(root, cache, err, sizeof err);
+  DAW_TEST_ASSERT(l && l->read == 0, "again: from the cache");
+  const DAW_LIB_CANDIDATE *track = NULL, *run = NULL;
+  for (size_t i = 0; l && i < l->n; i++) {
+    const DAW_LIB_CANDIDATE *c = &l->c[i];
+    track = c->kind == DAW_LIB_TRACK ? c : track;
+    run = c->kind == DAW_LIB_RUN && c->devices == 2 ? c : run;
+  }
+  DAW_TEST_ASSERT(track && !strcmp(track->name, "BASS"),
+                  "the track by its name (%s)", track ? track->name : "");
+  DAW_TEST_ASSERT(track && track->n_projects == 4 && track->n_variants == 4,
+                  "in four projects, each its own");
+  if (!track) {
+    daw_library_free(l);
+    return;
+  }
+  DAW_LIB_VARY v;
+  const int vary = daw_library_vary(track, &v, err, sizeof err);
+  DAW_TEST_ASSERT(vary, "what varies (%s)", vary ? "" : err);
+  DAW_TEST_ASSERT(vary && v.varying == 2 && v.n == 1,
+                  "two parameters, one macro (%zu, %zu)", v.varying, v.n);
+  if (vary && v.n == 1) {
+    const DAW_LIB_MACRO *m = &v.m[0];
+    DAW_TEST_ASSERT(!strcmp(m->name, "Key") && m->pitch && m->n_targets == 2,
+                    "a key, two targets (%s)", m->name);
+    DAW_TEST_ASSERT(fabsf(m->targets[0].max / m->targets[1].max - 2.0f) < 1e-3f,
+                    "the octave kept");
+    DAW_TEST_ASSERT(m->semitones >= 12, "every key reachable");
+    DAW_TEST_ASSERT(fabsf(m->targets[0].value - 1244.51f) < 0.1f,
+                    "the common value, on a note (%f)",
+                    (double)m->targets[0].value);
+    const int saved =
+        daw_library_save(track, &v, presets, "Bass", path, sizeof path, err,
+                         sizeof err, warn, sizeof warn);
+    DAW_TEST_ASSERT(saved, "saved (%s)", saved ? "" : err);
+    char *text = saved ? daw_preset_read(path, err, sizeof err) : NULL;
+    DAW_PROJECT *p = daw_project_new(RATE);
+    DAW_TRACK **added = NULL;
+    const int n = text ? daw_track_preset_load(p, text, 0, &added, err,
+                                               sizeof err, warn, sizeof warn)
+                       : -1;
+    DAW_TEST_ASSERT(n == 1, "the preset loads (%d)", n);
+    if (n == 1) {
+      const DAW_CHAIN *c = &added[0]->chain;
+      DAW_TEST_ASSERT(c->n_devices == 3, "the two in one rack (%zu)",
+                      c->n_devices);
+      const DAW_DEVICE *rack = c->devices[1];
+      DAW_TEST_ASSERT(rack->n_chains == 1 && rack->chains[0]->n_devices == 2 &&
+                          rack->n_maps == 2 && (rack->macro_notes & 1) &&
+                          !strcmp(rack->macro_name[0], "Key"),
+                      "a rack with a named macro of notes");
+    }
+    free(added);
+    free(text);
+    daw_project_free(p);
+  }
+  if (vary) {
+    daw_library_vary_free(&v);
+  }
+  /* the dispersers alone, a run: a rack of them */
+  DAW_LIB_VARY rv;
+  if (run && daw_library_vary(run, &rv, err, sizeof err)) {
+    const int ok = daw_library_save(run, &rv, presets, "Run", path, sizeof path,
+                                    err, sizeof err, warn, sizeof warn);
+    DAW_TEST_ASSERT(ok, "a run saved (%s)", ok ? "" : err);
+    char *text = ok ? daw_preset_read(path, err, sizeof err) : NULL;
+    DAW_PROJECT *p = daw_project_new(RATE);
+    DAW_TRACK *tr = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+    DAW_DEVICE *d =
+        text ? daw_preset_build(p, &tr->chain, 0, text, 0, err, sizeof err)
+             : NULL;
+    DAW_TEST_ASSERT(d && d->n_chains == 1 && d->chains[0]->n_devices == 2,
+                    "it builds as a rack of two");
+    free(text);
+    daw_project_free(p);
+    daw_library_vary_free(&rv);
+  }
+  DAW_TEST_ASSERT(run != NULL, "the run found");
+  daw_library_free(l);
+  snprintf(cmd, sizeof cmd, "rm -rf %s", tmp);
+  DAW_TEST_ASSERT(system(cmd) == 0, "cleaned up");
+}
+
 static void test_import(void) {
   char tmp[] = "/tmp/daw-import-XXXXXX";
   if (!mkdtemp(tmp)) {
@@ -910,6 +1037,7 @@ static void test_import(void) {
 int main(void) {
   test_import();
   test_track_preset();
+  test_library();
   test_muted();
   test_view();
   test_colors();

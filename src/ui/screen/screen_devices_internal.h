@@ -102,6 +102,24 @@ void daw_screen_begin_range(SCREEN *s);
 void daw_screen_range_set(SCREEN *s, const char *text);
 void daw_screen_begin_preset(SCREEN *s);
 void daw_screen_save_preset(SCREEN *s, const char *name);
+/* browser_view.c, for library_view.c */
+const char *daw_screen_base_name(const char *path);
+void daw_screen_load_preset(SCREEN *s, const char *path);
+DAW_TRACK *daw_screen_add_track(SCREEN *s, const char *name, int *reused);
+void daw_screen_took(SCREEN *s, DAW_TRACK *t);
+/* library_view.c: a track preset's tracks added (text the file at path);
+ * path inside a project brought in */
+void daw_screen_load_track_preset(SCREEN *s, const char *path,
+                                  const char *text);
+void daw_screen_load_inside(SCREEN *s, const char *path);
+void daw_screen_library_scan(SCREEN *s);
+void daw_screen_library_open(SCREEN *s);
+void daw_screen_library_run(SCREEN *s, const DAW_LIB_CANDIDATE *c);
+/* the Library place's: the candidate under the cursor saved as a preset
+ * (its name asked), the scan let go */
+void daw_screen_library_ask(SCREEN *s);
+void daw_screen_library_save(SCREEN *s, const char *name);
+void daw_screen_library_free(SCREEN *s);
 void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
 /* the chain area's cell (r, col) on the screen (0 outside it), and text
  * there cut at its right edge (centred with centre) */

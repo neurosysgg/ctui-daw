@@ -685,6 +685,7 @@ static void run_end(SCREEN *s) {
   daw_pool_free(s->pool); /* no render on it any more */
   daw_pool_free(s->live); /* the engine's gone */
   daw_browser_free(&s->br);
+  daw_screen_library_free(s);
   ctui_drawn_under_clear(&s->under);
   free(s->plugin_info);
 }
@@ -720,6 +721,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_browser_init(&s.br);
   daw_screen_browser_places(&s.br);
   char presets[2048];
+  daw_browser_add_place(&s.br, "Library", DAW_BROWSER_LIBRARY);
   if (daw_preset_dir(presets, sizeof presets)) {
     daw_browser_add_place(&s.br, "Presets", presets); /* once there's one */
   }

@@ -23,6 +23,7 @@ int daw_cli_cmd_tree(const char *path);
 int daw_cli_cmd_pack(const char *folder, const char *out);
 int daw_cli_cmd_unpack(const char *pkg, const char *folder);
 int daw_cli_cmd_take(int argc, char **argv);
+int daw_cli_cmd_library(int argc, char **argv);
 int daw_cli_cmd_map(const char *path);
 
 /* cli_render.c */

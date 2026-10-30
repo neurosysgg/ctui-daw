@@ -13,11 +13,14 @@
 #include "import/files.h"
 #include "import/flp/flp.h"
 #include "import/folder.h"
+#include "import/library.h"
 #include "import/pack.h"
+#include "import/preset.h"
 #include "import/project.h"
 #include "import/sfz/sfz.h"
 #include "import/utrk.h"
 #include "io/plugins/plugins.h"
+#include "ui/projects.h"
 
 /* the project's commands: save, import, tree, pack, unpack, map, and the
  * loading they and the others share */
@@ -328,4 +331,90 @@ int daw_cli_cmd_map(const char *path) {
   }
   daw_project_free(p);
   return ok ? 0 : 1;
+}
+
+/* `library scan|list [--kind tracks|racks|devices|runs] [ROOT]`, `library save
+ * N NAME [ROOT]`: the projects' recurring chains (import/library.h) */
+int daw_cli_cmd_library(int argc, char **argv) {
+  const char *cmd = argv[0], *root_arg = NULL, *name = NULL;
+  int kind = -1, pick = -1;
+  for (int i = 1; i < argc; i++) {
+    if (!strcmp(argv[i], "--kind") && i + 1 < argc) {
+      const char *k = argv[++i];
+      kind = !strcmp(k, "tracks")    ? DAW_LIB_TRACK
+             : !strcmp(k, "racks")   ? DAW_LIB_RACK
+             : !strcmp(k, "devices") ? DAW_LIB_DEVICE
+             : !strcmp(k, "runs")    ? DAW_LIB_RUN
+                                     : -1;
+    } else if (!strcmp(cmd, "save") && pick < 0) {
+      pick = atoi(argv[i]);
+    } else if (!strcmp(cmd, "save") && !name) {
+      name = argv[i];
+    } else {
+      root_arg = argv[i];
+    }
+  }
+  char root[4096], cache[4096], err[512];
+  daw_projects_root(root_arg, root, sizeof root);
+  const int cached = daw_library_cache(cache, sizeof cache);
+  DAW_LIBRARY *l =
+      daw_library_scan(root, cached ? cache : NULL, err, sizeof err);
+  if (!l) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    return 1;
+  }
+  int code = 0;
+  if (!strcmp(cmd, "scan")) {
+    printf("%zu projects (%zu read), %zu candidates\n", l->projects, l->read,
+           l->n);
+  } else if (!strcmp(cmd, "list")) {
+    static const char *const KIND[] = {"track", "rack", "device", "run"};
+    size_t rank = 0;
+    for (size_t i = 0; i < l->n; i++) {
+      const DAW_LIB_CANDIDATE *c = &l->c[i];
+      if (kind < 0 || (int)c->kind == kind) {
+        printf("%4zu  %-6s %3zu projects %3zu variants %3d devices  %s%s%s\n",
+               ++rank, KIND[c->kind], c->n_projects, c->n_variants, c->devices,
+               c->name, c->type ? " · " : "", c->type ? c->type : "");
+      }
+    }
+  } else {
+    /* save: the N-th of `list` (of its --kind) */
+    const DAW_LIB_CANDIDATE *c = NULL;
+    int rank = 0;
+    for (size_t i = 0; i < l->n && !c; i++) {
+      c = (kind < 0 || (int)l->c[i].kind == kind) && ++rank == pick ? &l->c[i]
+                                                                    : NULL;
+    }
+    char dir[2048], path[4096], warn[2048];
+    DAW_LIB_VARY v;
+    if (!c || !name) {
+      fprintf(stderr, "ctui-daw: no candidate %d\n", pick);
+      code = 1;
+    } else if (!daw_preset_dir(dir, sizeof dir)) {
+      fprintf(stderr, "ctui-daw: no home to save presets in\n");
+      code = 1;
+    } else if (!daw_library_vary(c, &v, err, sizeof err)) {
+      fprintf(stderr, "ctui-daw: %s\n", err);
+      code = 1;
+    } else {
+      for (size_t i = 0; i < v.n; i++) {
+        printf("macro %zu  %s: %zu parameter%s%s, %zu of its uses off the "
+               "common value\n",
+               i + 1, v.m[i].name, v.m[i].n_targets,
+               v.m[i].n_targets == 1 ? "" : "s", v.m[i].pitch ? ", notes" : "",
+               v.m[i].spread);
+      }
+      if (daw_library_save(c, &v, dir, name, path, sizeof path, err, sizeof err,
+                           warn, sizeof warn)) {
+        printf("%s%s\n", warn, path);
+      } else {
+        fprintf(stderr, "ctui-daw: %s\n", err);
+        code = 1;
+      }
+      daw_library_vary_free(&v);
+    }
+  }
+  daw_library_free(l);
+  return code;
 }

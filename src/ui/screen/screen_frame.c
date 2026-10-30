@@ -355,6 +355,10 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
       : s->typing                              ? "Enter set  Esc cancel"
       : s->learning ? "MIDI learn: move a controller or play a note for the "
                       "knob  Tab next  Del forget it  Esc done"
+      : s->br_focus && !strncmp(s->br.path, DAW_BROWSER_LIBRARY,
+                                strlen(DAW_BROWSER_LIBRARY))
+          ? "r scan  Enter bring it in  → where it's used  s save a preset  "
+            "← up  Esc back  ? help"
       : s->br_focus && daw_browser_inside(s->br.path, NULL)
           ? "Enter import a track / load a device  → inside  ← up  Esc back  "
             "? help"
@@ -398,8 +402,8 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                                       [TYPE_TEMPO] = "Tempo and meter",
                                       [TYPE_TEMPO_AT] = "Tempo / meter",
                                       [TYPE_DEPTH] = "Depth (%)",
-                                      [TYPE_TRACK_PRESET] =
-                                          "Track preset name"};
+                                      [TYPE_TRACK_PRESET] = "Track preset name",
+                                      [TYPE_LIBRARY_PRESET] = "Preset name"};
     const char *ask = ASK[s->typing_for];
     if (s->typing_for == TYPE_MIXER) {
       ask = s->mix_ctl >= DAW_SCREEN_MIX_SEND ? "Send (dB)"

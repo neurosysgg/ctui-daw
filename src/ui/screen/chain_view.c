@@ -16,6 +16,9 @@ static DAW_BRIDGE *bridge(const SCREEN *s, const DAW_DEVICE *d) {
 void daw_screen_param_text(const SCREEN *s, const DAW_DEVICE *d, uint32_t i,
                            float v, char *buf, size_t cap) {
   DAW_BRIDGE *b = bridge(s, d);
+  if (daw_ui_macro_note(s->p, d, i, v, buf, cap)) {
+    return;
+  }
   if (!b || !daw_vst3_bridge_text(b, d->type, i, v, buf, cap)) {
     daw_param_text(&d->type->params[i], v, buf, cap);
   }
@@ -24,13 +27,15 @@ void daw_screen_param_text(const SCREEN *s, const DAW_DEVICE *d, uint32_t i,
 int daw_screen_param_parse(const SCREEN *s, const DAW_DEVICE *d, uint32_t i,
                            const char *text, float *v) {
   DAW_BRIDGE *b = bridge(s, d);
-  return (b && daw_vst3_bridge_parse(b, d->type, i, text, v)) ||
+  return daw_ui_macro_note_parse(s->p, d, i, text, v) ||
+         (b && daw_vst3_bridge_parse(b, d->type, i, text, v)) ||
          daw_param_parse(&d->type->params[i], text, v);
 }
 
 void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param,
                              float v) {
   const DAW_PARAM_INFO *pi = &d->type->params[param];
+  v = daw_ui_macro_snap(s->p, d, param, v);
   /* the same knob turned on in one gesture: one undo */
   const uint64_t key = ((uint64_t)d->id * 0x9e3779b97f4a7c15u) ^
                        ((uint64_t)param << 48) ^ (s->gesture << 1);
@@ -543,7 +548,9 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
     area_text(s, c, sl->row, sl->col, "~", 1, &s->accent, 0);
   }
   area_text(s, c, sl->row, sl->col + mark_w,
-            send >= 0 ? label : daw_ui_label(pi),
+            send >= 0 ? label
+            : d       ? daw_ui_param_label(d, sl->param)
+                      : daw_ui_label(pi),
             DAW_UI_SLOT_W - tag_w - mark_w,
             focus || (target && s->mdrag.slot == i)
                 ? &s->sel

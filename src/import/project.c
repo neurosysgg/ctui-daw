@@ -454,13 +454,14 @@ int daw_reader_tracks(READER *r, const CTUI_JSON *v) {
       fail(r, "%s", "out of memory");
       return 0;
     }
-    if ((t->kind == DAW_TRACK_AUDIO || t->kind == DAW_TRACK_MIDI) &&
+    if (!r->preset &&
+        (t->kind == DAW_TRACK_AUDIO || t->kind == DAW_TRACK_MIDI) &&
         !read_frozen(r, t, ctui_json_get(tv, "frozen"))) {
       return 0;
     }
     const CTUI_JSON *chain = ctui_json_get(tv, "chain");
     if ((chain && !daw_devjson_chain_fields(&r->j, &t->chain, chain, 0)) ||
-        !read_clips(r, t, ctui_json_get(tv, "clips"))) {
+        (!r->preset && !read_clips(r, t, ctui_json_get(tv, "clips")))) {
       return 0;
     }
     if (r->preset) {
@@ -475,6 +476,9 @@ int daw_reader_tracks(READER *r, const CTUI_JSON *v) {
         }
       }
       memcpy(t->chain.mixer.send, send, sizeof send);
+    }
+    if (r->preset) { /* the sound alone */
+      continue;
     }
     /* its take lanes (d4d) */
     const CTUI_JSON *takes = ctui_json_get(tv, "takes");

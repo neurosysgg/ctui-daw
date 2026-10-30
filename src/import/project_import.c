@@ -78,9 +78,9 @@ static void undo_added(READER *r, DAW_PROJECT *p) {
   r->n_added = 0;
 }
 
-int daw_project_import(DAW_PROJECT *p, const char *src, const size_t *which,
-                       size_t n, uint64_t head, DAW_TRACK ***added, char *err,
-                       size_t errlen, char *warn, size_t warnlen) {
+static int import_tracks(DAW_PROJECT *p, const char *src, const size_t *which,
+                         size_t n, uint64_t head, int sound, DAW_TRACK ***added,
+                         char *err, size_t errlen, char *warn, size_t warnlen) {
   if (warnlen) {
     warn[0] = '\0';
   }
@@ -137,6 +137,7 @@ int daw_project_import(DAW_PROJECT *p, const char *src, const size_t *which,
   }
   r.take = take;
   r.at_of = at_of;
+  r.preset = sound;
   r.keep_frozen = ok && same_time(p, rate, ctui_json_get(root, "tempo"));
   ok = ok && daw_reader_tracks(&r, tv);
   if (ok) {
@@ -165,6 +166,21 @@ int daw_project_import(DAW_PROJECT *p, const char *src, const size_t *which,
   ctui_json_free(root);
   *added = r.added;
   return ok ? (int)r.n_added : -1;
+}
+
+int daw_project_import(DAW_PROJECT *p, const char *src, const size_t *which,
+                       size_t n, uint64_t head, DAW_TRACK ***added, char *err,
+                       size_t errlen, char *warn, size_t warnlen) {
+  return import_tracks(p, src, which, n, head, 0, added, err, errlen, warn,
+                       warnlen);
+}
+
+int daw_project_import_sound(DAW_PROJECT *p, const char *src,
+                             const size_t *which, size_t n, uint64_t head,
+                             DAW_TRACK ***added, char *err, size_t errlen,
+                             char *warn, size_t warnlen) {
+  return import_tracks(p, src, which, n, head, 1, added, err, errlen, warn,
+                       warnlen);
 }
 
 /* --- track presets (the library, l2) ------------------------------------- */

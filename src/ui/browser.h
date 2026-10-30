@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 
+#include "import/library.h"
+
 /* The browser pane's logic (d2e; the user's call): places, then folders
  * listed -- subfolders first, then the audio files, SFZ instruments and
  * presets (.json), each by name ignoring case, hidden ones left out -- a
@@ -32,6 +34,12 @@ typedef enum {
   DAW_BROWSER_DEVICE,
   DAW_BROWSER_RACK,
   DAW_BROWSER_CHAIN,
+  /* the Library place (l5): what recurs through the projects, a
+   * candidate's uses to the right of it; what to do when nothing's
+   * scanned */
+  DAW_BROWSER_CANDIDATE,
+  DAW_BROWSER_USE,
+  DAW_BROWSER_NOTE,
 } DAW_BROWSER_KIND;
 
 typedef struct {
@@ -55,6 +63,10 @@ typedef struct {
  * "vst3:Instruments/VENDOR" */
 #define DAW_BROWSER_PLUGINS "vst3:"
 
+/* the Library place's path: "library:Racks" a kind's candidates, best
+ * first, "library:Racks/12" the uses of that candidate (import/library.h) */
+#define DAW_BROWSER_LIBRARY "library:"
+
 /* inside a project: "DIR" DAW_BROWSER_INSIDE "AT", AT what
  * import/project.h's daw_project_outline takes ("" its tracks, "3" track
  * 3's devices, "3/0" device 0's chains, ...) */
@@ -74,6 +86,7 @@ typedef struct {
   char place_path[DAW_BROWSER_PLACES][1024];
   const DAW_BROWSER_PLUGIN_INFO *plugins;
   size_t n_plugins;
+  const DAW_LIBRARY *library; /* the Library place's: the caller's */
 } DAW_BROWSER;
 
 /* at the places: home (and ~/Music when there is one) */
@@ -88,6 +101,13 @@ int daw_browser_add_place(DAW_BROWSER *b, const char *name, const char *path);
  * it shown again from them */
 void daw_browser_set_plugins(DAW_BROWSER *b,
                              const DAW_BROWSER_PLUGIN_INFO *plugins, size_t n);
+
+/* the scan the Library place shows (kept, not copied; NULL none); its
+ * list shown again from it */
+void daw_browser_set_library(DAW_BROWSER *b, const DAW_LIBRARY *l);
+
+/* the candidate the cursor is on or in; NULL elsewhere */
+const DAW_LIB_CANDIDATE *daw_browser_candidate(const DAW_BROWSER *b);
 
 /* path listed ("" the places), the cursor on its first entry -- or on
  * select's name when it's there (coming back up); 0 if it won't open */

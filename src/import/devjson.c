@@ -200,6 +200,25 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     indent(b, in + 1);
     ctui_buf_printf(b, "\"bypass\": true");
   }
+  for (uint32_t k = 0, any = 0; k < DAW_MACROS; k++) {
+    if (d->macro_name[k][0]) {
+      ctui_buf_printf(b, "%s", any++ ? ", " : ",");
+      if (any == 1) {
+        indent(b, in + 1);
+        ctui_buf_printf(b, "\"macro_names\": {");
+      }
+      ctui_buf_printf(b, "\"%u\": ", k + 1);
+      ctui_json_quote(b, d->macro_name[k]);
+    }
+    if (k + 1 == DAW_MACROS && any) {
+      ctui_buf_printf(b, "}");
+    }
+  }
+  if (d->macro_notes) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"macro_notes\": %u", d->macro_notes);
+  }
   if (d->folded) {
     ctui_buf_printf(b, ",");
     indent(b, in + 1);
@@ -684,6 +703,16 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
     }
   }
   d->folded = ctui_json_bool(ctui_json_get(v, "folded"), 0);
+  const CTUI_JSON *names = ctui_json_get(v, "macro_names");
+  for (int i = 0; names && names->type == CTUI_JSON_OBJECT && i < names->count;
+       i++) {
+    const int k = atoi(names->keys[i]) - 1;
+    if (k >= 0 && k < DAW_MACROS) {
+      snprintf(d->macro_name[k], sizeof d->macro_name[k], "%s",
+               ctui_json_str(&names->items[i], ""));
+    }
+  }
+  d->macro_notes = (uint8_t)ctui_json_uint(ctui_json_get(v, "macro_notes"), 0);
   const char *split = ctui_json_str(ctui_json_get(v, "split"), "");
   for (int k = 0;
        t->role == DAW_ROLE_RACK && k < (int)(sizeof SPLITS / sizeof *SPLITS);

@@ -34,7 +34,7 @@ static int add(DAW_OUTLINE_ITEM **out, size_t *n, size_t *cap, const char *name,
 
 /* a device's name as the screen titles it: its type's, a plugin's not
  * here by its own, else its type's id */
-static const char *device_name(const CTUI_JSON *v) {
+const char *daw_project_device_name(const CTUI_JSON *v) {
   const char *id = ctui_json_str(ctui_json_get(v, "type"), "");
   const DAW_DEVICE_TYPE *t = daw_device_type(id);
   if (t && strcmp(t->id, "daw.missing") &&
@@ -154,7 +154,7 @@ int daw_project_outline(const char *dir, const char *at, DAW_OUTLINE_ITEM **out,
       const CTUI_JSON *a = ctui_json_get(v, "devices");
       for (int i = 0; ok && a && a->type == CTUI_JSON_ARRAY && i < a->count;
            i++) {
-        ok = add(out, n, &cap, device_name(&a->items[i]),
+        ok = add(out, n, &cap, daw_project_device_name(&a->items[i]),
                  is_rack(&a->items[i]) ? DAW_OUTLINE_RACK : DAW_OUTLINE_DEVICE,
                  0, i);
       }

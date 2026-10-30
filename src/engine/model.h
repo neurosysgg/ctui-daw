@@ -384,6 +384,10 @@ typedef struct {
   size_t n_returns;
   DAW_MACRO_MAP *maps; /* a rack's macros' mappings */
   size_t n_maps, cap_maps;
+  /* a macro's name ("": "Macro k"), and those that set notes: stepped
+   * in semitones, shown as the note their first target's on */
+  char macro_name[DAW_MACROS][16];
+  uint8_t macro_notes;
   DAW_MOD_ROUTE *routes; /* a rack's modulators' routes (d13) */
   size_t n_routes, cap_routes;
   /* a plugin's knobs (Ableton's Configure, d6c2): the parameters picked

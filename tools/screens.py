@@ -30,7 +30,7 @@ WORK = os.path.join(ROOT, "build", "screens")
 WT = os.path.join(WORK, "wt")
 RUNNER = os.path.join(ROOT, "build", "bin", "screens")
 MAKE_VARS = []  # --ctui's
-CASES = ["arrange", "devices", "roll", "starter", "browser", "audio", "import", "projects", "library", "inputs", "record", "midirec", "takes", "mixer", "returns", "drumret", "automation", "export", "modulation", "lfo", "plugins", "fm", "menus", "tempo", "latency", "freeze", "bounce", "bands", "split", "midifx", "midirack", "convolver", "rackmod", "wheel", "range", "time", "duck"]
+CASES = ["arrange", "devices", "roll", "starter", "browser", "audio", "import", "projects", "library", "libplace", "inputs", "record", "midirec", "takes", "mixer", "returns", "drumret", "automation", "export", "modulation", "lfo", "plugins", "fm", "menus", "tempo", "latency", "freeze", "bounce", "bands", "split", "midifx", "midirack", "convolver", "rackmod", "wheel", "range", "time", "duck"]
 
 
 def git(*argv, cwd=ROOT, check=True):

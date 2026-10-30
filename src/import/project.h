@@ -100,6 +100,13 @@ int daw_project_import(DAW_PROJECT *p, const char *src, const size_t *which,
                        size_t n, uint64_t head, DAW_TRACK ***added, char *err,
                        size_t errlen, char *warn, size_t warnlen);
 
+/* the same, only what a track preset keeps of them (no clips, takes,
+ * automation or freeze; sends left at none) */
+int daw_project_import_sound(DAW_PROJECT *p, const char *src,
+                             const size_t *which, size_t n, uint64_t head,
+                             DAW_TRACK ***added, char *err, size_t errlen,
+                             char *warn, size_t warnlen);
+
 /* the device of src at path from track's chain (-1 the master): device,
  * chain, device, ... (depth odd) built into c at at, its sidechains
  * dropped; NULL with the reason in err */

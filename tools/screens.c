@@ -43,6 +43,8 @@
  *   library  the starter project, a project in ~/Music (the fixture
  *            saved): the browser into it -- its tracks, the first's
  *            devices, back -- and that track imported (the library, l1)
+ *   libplace the Library place: scanned, a candidate's uses, saved as a
+ *            preset, brought in (l5)
  *   projects no song, a projects folder (~/Music/ctui-daw: the fixture
  *            saved as a project, a group holding another, a package
  *            alone): the Projects view at the start, the group entered
@@ -418,6 +420,21 @@ static const CTUI_HARNESS_STEP library_steps[] = {
     /* the Arrangement: the track at the end */
     K(CTUI_HK_ESC), D, BYE};
 
+static const CTUI_HARNESS_STEP libplace_steps[] = {
+    CTUI_HS_UNTIL("PROJECTS"), K(CTUI_HK_ESC), CTUI_HS_UNTIL("Layers"), Q,
+    /* the browser: the Library place, nothing scanned; scanned */
+    K("\x02"), CTUI_HS_UNTIL("Library"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER), CTUI_HS_UNTIL("scans the projects"), D, K("r"),
+    CTUI_HS_UNTIL("candidates in"), D,
+    /* its devices: the first candidate, where it's used, back */
+    K(CTUI_HK_END), K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Tracker voice"),
+    K(CTUI_HK_DOWN), D, K(CTUI_HK_RIGHT), CTUI_HS_UNTIL("A ·"), D,
+    K(CTUI_HK_LEFT),
+    /* saved as a preset, its name asked; brought in */
+    K("s"), CTUI_HS_UNTIL("Preset name"), D, K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("Saved as"), D, K(CTUI_HK_ENTER), CTUI_HS_UNTIL("from A"), D,
+    K(CTUI_HK_ESC), D, BYE};
+
 static const CTUI_HARNESS_STEP projects_steps[] = {
     CTUI_HS_UNTIL("PROJECTS"), D,
     /* the group (first), entered and left */
@@ -779,6 +796,7 @@ static const struct {
              {"import", import_steps, 0, 30, 110},
              {"projects", projects_steps, 0, 30, 130},
              {"library", library_steps, 0, 30, 110},
+             {"libplace", libplace_steps, 0, 30, 110},
              {"inputs", inputs_steps, 0, 30, 110},
              {"record", record_steps, 0, 30, 110},
              {"midirec", midirec_steps, 0, 34, 110},
@@ -1068,6 +1086,19 @@ static int library_dir(const char *sb, const char *bin) {
   return run_bin(sb, save);
 }
 
+/* the Library place's: two projects with the same in them */
+static int libplace_dir(const char *sb, const char *bin) {
+  char real[4096], song[4096], a[4096], b[4096];
+  if (!realpath(bin, real) || !realpath("tests/data/utrk/fixture.utrk", song)) {
+    return -1;
+  }
+  snprintf(a, sizeof a, "%s/home/Music/ctui-daw/A", sb);
+  snprintf(b, sizeof b, "%s/home/Music/ctui-daw/B", sb);
+  const char *const save_a[] = {real, "save", song, a, NULL};
+  const char *const save_b[] = {real, "save", song, b, NULL};
+  return run_bin(sb, save_a) || run_bin(sb, save_b);
+}
+
 /* the sandbox's plugins: an empty folder, or the suites' VST3 linked in
  * (build/test/vst3's, as `make test` builds it) */
 static int vst3_dir(const char *sb, int with) {
@@ -1136,7 +1167,8 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
   if (sandbox(sb, cases[c].steps == import_steps) != 0 ||
       vst3_dir(sb, cases[c].steps == plugins_steps) != 0 ||
       (cases[c].steps == projects_steps && projects_dir(sb, bin) != 0) ||
-      (cases[c].steps == library_steps && library_dir(sb, bin) != 0)) {
+      (cases[c].steps == library_steps && library_dir(sb, bin) != 0) ||
+      (cases[c].steps == libplace_steps && libplace_dir(sb, bin) != 0)) {
     fprintf(stderr, "%s: its sandbox failed\n", cases[c].name);
     goto done;
   }

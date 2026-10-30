@@ -17,6 +17,7 @@
 #include "engine/instruments/synth.h"
 #include "engine/model.h"
 #include "engine/modulator.h"
+#include "import/project.h"
 #include "ui/browser.h"
 #include "ui/envelope.h"
 #include "ui/fmedit.h"
@@ -1238,6 +1239,87 @@ static void test_browser(void) {
   }
 }
 
+/* the library's l1: a ctui-daw project's folder listed as one, opened
+ * as its tracks (a group's a step in, the master last), a track's
+ * devices, a rack's chains, a chain's devices; up again onto where it
+ * came from */
+static void test_browser_project(void) {
+  char dir[] = "/tmp/daw-browse-XXXXXX";
+  if (!mkdtemp(dir)) {
+    return;
+  }
+  char song[600], err[256], buf[4096], want[4200];
+  snprintf(song, sizeof song, "%s/Song", dir);
+  DAW_PROJECT *p = daw_project_new(48000);
+  daw_track_add(p, "Drums", DAW_TRACK_GROUP, -1);
+  daw_track_add(p, "Kick", DAW_TRACK_MIDI, 0);
+  DAW_TRACK *bass = daw_track_add(p, "Bass", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&bass->chain, "daw.saturator");
+  DAW_DEVICE *rack = daw_chain_add(&bass->chain, DAW_EFFECT_RACK);
+  daw_rack_add_chain(rack, "Dry");
+  daw_chain_add(daw_rack_add_chain(rack, "Wet"), "daw.reverb");
+  daw_chain_add(&p->master, "daw.limiter");
+  const int saved = daw_project_save(p, song, err, sizeof err);
+  daw_project_free(p);
+  DAW_BROWSER b;
+  daw_browser_init(&b);
+  daw_browser_open(&b, dir, NULL);
+  DAW_TEST_ASSERT(saved && b.n == 2 && b.e[1].kind == DAW_BROWSER_SONG &&
+                      !strcmp(b.e[1].name, "Song"),
+                  "a project's folder listed as one (%s)", saved ? "" : err);
+  b.cursor = 1;
+  DAW_TEST_ASSERT(daw_browser_enter(&b, buf, sizeof buf) == 1 && b.n == 5 &&
+                      !strcmp(b.e[1].name, "Drums") && b.e[1].depth == 0 &&
+                      !strcmp(b.e[2].name, "Kick") && b.e[2].depth == 1 &&
+                      b.e[2].kind == DAW_BROWSER_TRACK &&
+                      !strcmp(b.e[4].name, "Master") &&
+                      b.e[4].kind == DAW_BROWSER_CHAIN,
+                  "Enter: its tracks, Kick inside Drums, the master last");
+  b.cursor = 3;
+  snprintf(want, sizeof want, "%s" DAW_BROWSER_INSIDE "2", song);
+  DAW_TEST_ASSERT(daw_browser_enter(&b, buf, sizeof buf) == 0 &&
+                      !strcmp(buf, want),
+                  "Enter on a track: the caller's (%s)", buf);
+  DAW_TEST_ASSERT(daw_browser_into(&b) && b.n == 3 &&
+                      b.e[1].kind == DAW_BROWSER_DEVICE &&
+                      b.e[2].kind == DAW_BROWSER_RACK,
+                  "right on it: its devices, the rack one");
+  b.cursor = 2;
+  DAW_TEST_ASSERT(daw_browser_into(&b) && b.n == 3 &&
+                      !strcmp(b.e[2].name, "Wet") &&
+                      b.e[2].kind == DAW_BROWSER_CHAIN,
+                  "right on the rack: its chains");
+  b.cursor = 2;
+  DAW_TEST_ASSERT(daw_browser_enter(&b, buf, sizeof buf) == 1 && b.n == 2 &&
+                      b.e[1].kind == DAW_BROWSER_DEVICE,
+                  "Enter on a chain: its devices");
+  b.cursor = 1;
+  snprintf(want, sizeof want, "%s" DAW_BROWSER_INSIDE "2/1/1/0", song);
+  DAW_TEST_ASSERT(daw_browser_enter(&b, buf, sizeof buf) == 0 &&
+                      !strcmp(buf, want),
+                  "Enter on a device: the caller's, its path (%s)", buf);
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(b.n == 3 && b.cursor == 2, "up: the chains, on Wet");
+  daw_browser_up(&b);
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(b.n == 5 && b.cursor == 3, "up twice: the tracks, on Bass");
+  b.cursor = 4;
+  daw_browser_into(&b);
+  DAW_TEST_ASSERT(b.n == 2 && !strcmp(b.e[1].name, "Limiter"),
+                  "into the master: its devices (%s)",
+                  b.n == 2 ? b.e[1].name : "");
+  daw_browser_up(&b);
+  daw_browser_up(&b);
+  DAW_TEST_ASSERT(!strcmp(b.path, dir) && b.cursor == 1,
+                  "up out of it: its folder, on it");
+  daw_browser_free(&b);
+  char cmd[600];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+  if (system(cmd) != 0) {
+    printf("left %s\n", dir);
+  }
+}
+
 /* the effect picker's list, the sidechain's sources in turn, devices in
  * and out of a chain */
 static void test_editing(void) {
@@ -1993,6 +2075,7 @@ static void test_rack_mods(void) {
 }
 
 int main(void) {
+  test_browser_project();
   test_env_record();
   test_env_lanes();
   test_rack_returns();

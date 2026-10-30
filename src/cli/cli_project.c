@@ -202,6 +202,60 @@ int daw_cli_cmd_pack(const char *folder, const char *out) {
   return 0;
 }
 
+/* FROM's tracks (argv[2..], by index or name) into FOLDER's project
+ * (argv[0]), saved: the library's l1 from the command line */
+int daw_cli_cmd_take(int argc, char **argv) {
+  char from[4096], err[512], warn[4096];
+  if (!daw_project_is(argv[1], from, sizeof from)) {
+    fprintf(stderr, "ctui-daw: %s: not a project's folder\n", argv[1]);
+    return 1;
+  }
+  DAW_OUTLINE_ITEM *it;
+  size_t n_it;
+  if (!daw_project_outline(from, "", &it, &n_it, err, sizeof err)) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    return 1;
+  }
+  size_t which[256], n = 0;
+  int ok = 1;
+  for (int i = 2; ok && i < argc && n < 256; i++) {
+    char *end;
+    const long v = strtol(argv[i], &end, 10);
+    size_t k = 0;
+    while (k < n_it && (it[k].index < 0 || strcmp(it[k].name, argv[i]))) {
+      k++;
+    }
+    if (k < n_it) {
+      which[n++] = (size_t)it[k].index;
+    } else if (!*end && end != argv[i] && v >= 0) {
+      which[n++] = (size_t)v;
+    } else {
+      fprintf(stderr, "ctui-daw: no track %s in %s\n", argv[i], from);
+      ok = 0;
+    }
+  }
+  daw_project_outline_free(it, n_it);
+  DAW_PROJECT *p = ok ? daw_cli_load(argv[0]) : NULL;
+  if (!p) {
+    return 1;
+  }
+  DAW_TRACK **added;
+  const int got = daw_project_import(p, from, which, n, 0, &added, err,
+                                     sizeof err, warn, sizeof warn);
+  ok = got > 0 && daw_project_save(p, argv[0], err, sizeof err);
+  if (ok) {
+    for (int i = 0; i < got; i++) {
+      printf("%s\n", added[i]->name);
+    }
+    printf("%d tracks into %s\n%s", got, argv[0], warn);
+  } else {
+    fprintf(stderr, "ctui-daw: %s\n", got ? err : "nothing to take");
+  }
+  free(added);
+  daw_project_free(p);
+  return ok ? 0 : 1;
+}
+
 int daw_cli_cmd_unpack(const char *pkg, const char *folder) {
   char err[512];
   DAW_PACK_STATS st;

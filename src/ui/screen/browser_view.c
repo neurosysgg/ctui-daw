@@ -18,6 +18,15 @@ int daw_screen_browser_rows(int rows) { return rows - 4 > 1 ? rows - 4 : 1; }
 void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
   DAW_BROWSER *b = &s->br;
   const char *where = b->path[0] ? b->path : "Places";
+  /* inside a project: its folder, then where in it */
+  char inside[4096];
+  size_t dl;
+  const char *at = daw_browser_inside(where, &dl);
+  if (at) {
+    snprintf(inside, sizeof inside, "%.*s%s%s", (int)dl, where,
+             at[0] ? " ▸ " : "", at);
+    where = inside;
+  }
   /* home as ~ */
   const char *home = getenv("HOME");
   char tilde[4096];
@@ -43,8 +52,8 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
   daw_screen_put_cut(s, c, 2, 1, where, BROWSER_W - 2, &s->dim);
   int n = daw_screen_browser_rows(rows);
   daw_browser_move(b, 0, n);
-  static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ",
-                                     "♪ ", "◆ ", "▣ ", "◇ "};
+  static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ ", "◆ ", "▣ ",
+                                     "◇ ", "◈ ", "≡ ", "◆ ", "▤ ", "▸ "};
   for (int i = 0; i < n && b->scroll + i < (int)b->n; i++) {
     const DAW_BROWSER_ENTRY *e = &b->e[b->scroll + i];
     int cur = b->scroll + i == b->cursor;
@@ -53,14 +62,16 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
         : cur                          ? &s->accent
         : e->kind == DAW_BROWSER_AUDIO ? &s->text
         : e->kind == DAW_BROWSER_SFZ || e->kind == DAW_BROWSER_PRESET ||
-                e->kind == DAW_BROWSER_PROJECT || e->kind == DAW_BROWSER_PLUGIN
+                e->kind == DAW_BROWSER_PROJECT ||
+                e->kind == DAW_BROWSER_PLUGIN || e->kind == DAW_BROWSER_SONG
             ? &s->accent
             : &s->text;
     if (cur && s->br_focus) {
       daw_screen_fill(s, c, 3 + i, 0, BROWSER_W, " ", st);
     }
     char line[512];
-    snprintf(line, sizeof line, "%s%s", MARK[e->kind], e->name);
+    snprintf(line, sizeof line, "%*s%s%s", 2 * (e->depth < 8 ? e->depth : 8),
+             "", MARK[e->kind], e->name);
     daw_screen_put_cut(s, c, 3 + i, 1, line, BROWSER_W - 2, st);
   }
   for (int r = 2; r < rows - 1; r++) {
@@ -757,11 +768,119 @@ static int load_impulse(SCREEN *s, const char *path) {
   return 1;
 }
 
+/* --- from another project (the library, l1) ------------------------------ */
+
+/* warn's first line into the message after what (the rest's in the log) */
+static void say_warned(SCREEN *s, const char *what, const char *warn) {
+  const char *nl = strchr(warn, '\n');
+  if (warn[0]) {
+    snprintf(s->msg, sizeof s->msg, "%s; %.*s", what,
+             (int)(nl ? nl - warn : (ptrdiff_t)strlen(warn)), warn);
+    ctui_logf(1, "[DAW:LIBRARY] %s: %s", what, warn);
+  } else {
+    snprintf(s->msg, sizeof s->msg, "%s", what);
+  }
+}
+
+/* a track of another project (a group with its tracks) brought whole,
+ * at the end; one undo step */
+static void import_track(SCREEN *s, const char *dir, int track,
+                         const char *name) {
+  char err[512], warn[2048], label[320];
+  snprintf(label, sizeof label, "Import %.120s", name);
+  daw_screen_edit(s, label);
+  DAW_TRACK **added;
+  const size_t which = (size_t)track;
+  const int n = daw_project_import(s->p, dir, &which, 1, DAW_SAMPLE_HEAD,
+                                   &added, err, sizeof err, warn, sizeof warn);
+  int ok = n > 0;
+  /* by their places, lowest first: undone from the last */
+  for (int i = 0; ok && i < n; i++) {
+    ok = daw_edit_track_added(s->h, (size_t)daw_track_index(s->p, added[i]));
+  }
+  if (!ok) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "%s", n < 0 ? err : "Nothing imported.");
+    free(added);
+    return;
+  }
+  daw_screen_done(s);
+  took(s, added[0]);
+  snprintf(label, sizeof label, "%.120s: %d track%s from %.120s", name, n,
+           n == 1 ? "" : "s", base_name(dir));
+  say_warned(s, label, warn);
+  free(added);
+}
+
+/* a device (a rack) of another project's: after the device in focus,
+ * else at the end of the selected track's chain, else on a track of its
+ * own */
+static void import_device(SCREEN *s, const char *dir, int track,
+                          const size_t *path, size_t depth, const char *name) {
+  char err[512], warn[2048], label[320];
+  snprintf(label, sizeof label, "Load %.120s", name);
+  daw_screen_edit(s, label);
+  DAW_DEVICE *f = daw_screen_focused(s), *d = NULL;
+  DAW_TRACK *tr = daw_screen_track(s);
+  size_t at = 0;
+  int owner, reused = 0;
+  DAW_CHAIN *c = f ? daw_project_find(s->p, f, &at, &owner) : NULL;
+  at = c ? at + 1 : 0;
+  if (!c && tr) {
+    c = &tr->chain;
+    at = c->n_devices;
+  }
+  if (!c && (tr = add_track(s, name, &reused))) {
+    c = &tr->chain;
+    at = c->n_devices;
+  }
+  d = c ? daw_project_import_device(s->p, dir, track, path, depth, c, at,
+                                    DAW_SAMPLE_HEAD, err, sizeof err, warn,
+                                    sizeof warn)
+        : NULL;
+  if (!c) {
+    snprintf(err, sizeof err, "No track to put it on.");
+  }
+  if (!d || !daw_edit_inserted(s->h, c, at)) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "%s", d ? "Out of memory." : err);
+    return;
+  }
+  daw_screen_done(s);
+  s->focus_dev = d->id;
+  daw_screen_reinstall(s);
+  snprintf(label, sizeof label, "%.120s from %.120s", name, base_name(dir));
+  say_warned(s, label, warn);
+}
+
+/* path inside a project (ui/browser.h's DAW_BROWSER_INSIDE): a track
+ * imported, a device built */
+static void load_inside(SCREEN *s, const char *path) {
+  size_t dl;
+  const char *at = daw_browser_inside(path, &dl);
+  char dir[4096];
+  snprintf(dir, sizeof dir, "%.*s", (int)dl, path);
+  int track;
+  size_t p[64];
+  const int depth = daw_project_at(at, &track, p, 64);
+  const DAW_BROWSER_ENTRY *e = s->br.n ? &s->br.e[s->br.cursor] : NULL;
+  const char *name = e ? e->name : "it";
+  if (depth == 0 && track >= 0) {
+    import_track(s, dir, track, name);
+  } else if (depth > 0 && depth % 2) {
+    import_device(s, dir, track, p, (size_t)depth, name);
+  }
+}
+
 void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   char err[512];
   size_t len = strlen(path);
   if (daw_screen_frozen(s, daw_screen_track(s))) {
     return; /* its devices and clips locked (d9e) */
+  }
+  if (daw_browser_inside(path, NULL)) {
+    load_inside(s, path);
+    return;
   }
   if (!strncmp(path, DAW_BROWSER_PLUGINS, strlen(DAW_BROWSER_PLUGINS))) {
     const DAW_BROWSER_ENTRY *e = s->br.n ? &s->br.e[s->br.cursor] : NULL;
@@ -899,13 +1018,9 @@ int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
   case CTUI_KEY_LEFT:
     daw_browser_up(b);
     return 1;
-  case CTUI_KEY_RIGHT: {
-    int kind = daw_browser_selected(b, path, sizeof path);
-    if (kind == DAW_BROWSER_DIR || kind == DAW_BROWSER_PLACE) {
-      daw_browser_enter(b, path, sizeof path);
-    }
+  case CTUI_KEY_RIGHT:
+    daw_browser_into(b);
     return 1;
-  }
   case CTUI_KEY_ENTER: {
     int kind = daw_browser_selected(b, path, sizeof path);
     if ((k->mods & (CTUI_MOD_SHIFT | CTUI_MOD_CTRL)) &&

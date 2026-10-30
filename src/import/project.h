@@ -83,4 +83,61 @@ int daw_project_peek(const char *dir, DAW_PROJECT_INFO *out, char *err,
  * folder into dir */
 int daw_project_is(const char *path, char *dir, size_t cap);
 
+/* Importing from another project (the library, l1; ctui-wm's
+ * notes/daw-library.md): its tracks or a device of theirs read into p by
+ * the reader above -- paths from its folder, new ids.
+ *
+ * The tracks of src (its folder or project.json) by their indexes in
+ * its file (which, n of them; a group brings its tracks), the whole of
+ * each: chain, mixer, clips, automation, takes; frozen only when src
+ * plays at p's rate and tempo. Added at the end (returns after the
+ * rest), groups kept; sends into p's returns by name (a return brought
+ * along takes its own), sidechains whose source came too, learned
+ * controllers not. Their number, the tracks into *added (malloc'd, by
+ * their order in p); -1 with the reason in err and nothing added. What
+ * didn't come across is a line each in warn. */
+int daw_project_import(DAW_PROJECT *p, const char *src, const size_t *which,
+                       size_t n, uint64_t head, DAW_TRACK ***added, char *err,
+                       size_t errlen, char *warn, size_t warnlen);
+
+/* the device of src at path from track's chain (-1 the master): device,
+ * chain, device, ... (depth odd) built into c at at, its sidechains
+ * dropped; NULL with the reason in err */
+DAW_DEVICE *daw_project_import_device(DAW_PROJECT *p, const char *src,
+                                      int track, const size_t *path,
+                                      size_t depth, DAW_CHAIN *c, size_t at,
+                                      uint64_t head, char *err, size_t errlen,
+                                      char *warn, size_t warnlen);
+
+/* what the browser shows inside another project (project_outline.c) */
+typedef enum {
+  DAW_OUTLINE_TRACK,
+  DAW_OUTLINE_GROUP,
+  DAW_OUTLINE_RETURN,
+  DAW_OUTLINE_MASTER,
+  DAW_OUTLINE_DEVICE,
+  DAW_OUTLINE_RACK, /* a device with chains */
+  DAW_OUTLINE_CHAIN,
+} DAW_OUTLINE_KIND;
+
+typedef struct {
+  char *name;
+  DAW_OUTLINE_KIND kind;
+  int depth; /* a track's: its groups above it */
+  int index; /* in the file: a track's (-1 the master), a device's in its
+                chain, a chain's in its rack */
+} DAW_OUTLINE_ITEM;
+
+/* what's at `at` in the project in dir, into *out (n of them): "" its
+ * tracks in order (the master last); "T" track T's devices ("m" the
+ * master's); "T/d" that device's chains (a rack's); "T/d/c" the chain's
+ * devices; and so on. 0 with the reason in err. */
+int daw_project_outline(const char *dir, const char *at, DAW_OUTLINE_ITEM **out,
+                        size_t *n, char *err, size_t errlen);
+void daw_project_outline_free(DAW_OUTLINE_ITEM *items, size_t n);
+
+/* such an `at` read: its track (-1 the master), the path after it into
+ * path (at most cap); the path's length, -1 when at isn't one */
+int daw_project_at(const char *at, int *track, size_t *path, size_t cap);
+
 #endif

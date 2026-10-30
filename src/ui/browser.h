@@ -22,12 +22,25 @@ typedef enum {
    * new project */
   DAW_BROWSER_PROJECT,
   DAW_BROWSER_PLUGIN, /* a VST3 plugin (d6c): its id the entry's */
+  /* the library (l1): a ctui-daw project's folder, opened as its tracks;
+   * inside it a track (a group, a return; Enter imports it, its devices
+   * to the right), a device (Enter builds it into the chain in focus), a
+   * rack (the same; its chains to the right), a rack's chain or the
+   * master's (opened) */
+  DAW_BROWSER_SONG,
+  DAW_BROWSER_TRACK,
+  DAW_BROWSER_DEVICE,
+  DAW_BROWSER_RACK,
+  DAW_BROWSER_CHAIN,
 } DAW_BROWSER_KIND;
 
 typedef struct {
   char *name; /* shown; a place's its own name */
   DAW_BROWSER_KIND kind;
   const char *id; /* a plugin's (DAW_BROWSER_PLUGIN): its class id */
+  /* inside a project: its index there (a track's, -1 the master; a
+   * device's, a chain's), a track's groups above it */
+  int index, depth;
 } DAW_BROWSER_ENTRY;
 
 /* the plugins the Plugins place lists (the user's call, d6c: Ableton's
@@ -41,6 +54,15 @@ typedef struct {
 /* the Plugins place's path: not a folder, the plugins listed under it as
  * "vst3:Instruments/VENDOR" */
 #define DAW_BROWSER_PLUGINS "vst3:"
+
+/* inside a project: "DIR" DAW_BROWSER_INSIDE "AT", AT what
+ * import/project.h's daw_project_outline takes ("" its tracks, "3" track
+ * 3's devices, "3/0" device 0's chains, ...) */
+#define DAW_BROWSER_INSIDE "/project.json:"
+
+/* where path is inside a project: its AT (after the separator), the
+ * project's folder's length in *dir_len; NULL when it isn't */
+const char *daw_browser_inside(const char *path, size_t *dir_len);
 
 typedef struct {
   char path[4096]; /* the folder listed; "" the places */
@@ -85,5 +107,9 @@ int daw_browser_enter(DAW_BROWSER *b, char *buf, size_t cap);
 /* the folder above (at a place's own folder: the places), the cursor
  * on where it came from */
 void daw_browser_up(DAW_BROWSER *b);
+
+/* right on the cursor: into a folder, a place, a project, a track's
+ * devices, a rack's chains, a chain (1); 0 when it has no inside */
+int daw_browser_into(DAW_BROWSER *b);
 
 #endif

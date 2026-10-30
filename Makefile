@@ -169,7 +169,9 @@ $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
 # file, .dawproject (a zip), Kilohearts' states (a zip of JSON),
 # iZotope's (zlib, JSON: the Imagers', Ozone 11's)
 JSON_OBJ = $(call obj,src/import/preset.c src/import/devjson.c \
-  src/import/project.c src/import/project_write.c src/import/zip.c \
+  src/import/project.c src/import/project_files.c src/import/project_outline.c \
+  src/import/project_write.c \
+  src/import/zip.c \
   src/import/pack.c \
   $(wildcard src/import/dawproject/*.c) \
   src/import/khs/khs.c src/import/khs/khs_build.c \

@@ -143,7 +143,7 @@ Tests aren't split (ctui-wm's aren't either).
 
 Folders by what a file is (README "Layout"): a new device goes into
 `src/engine/effects/`, `instruments/` or `midifx/` (Ableton's three
-kinds), the engine's own machinery stays in `src/engine/` (the plan in
+kinds) or `monitors/` (reads, never writes), the engine's own machinery stays in `src/engine/` (the plan in
 `plan/`); a format's reader gets a folder of its own under
 `src/import/` once it's more than a file or two (`flp/`, `khs/`,
 `dawproject/`); the plugins' host side is `src/io/plugins/`, the

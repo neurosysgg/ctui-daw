@@ -382,8 +382,8 @@ static int run_begin(DAW_PLAN *pl, const SCRATCH *sc, INST *in, float *io,
     const uint32_t b = in->in_buf[k];
     in->in[k].data = b == BUF_MAIN ? io : pl->bufs + b * stride;
   }
-  pk->sleeps =
-      may_sleep && pl->sleep > 0.0f && in->type->role == DAW_ROLE_EFFECT;
+  pk->sleeps = may_sleep && pl->sleep > 0.0f &&
+               in->type->role == DAW_ROLE_EFFECT && !in->type->monitor;
   pk->peak = pk->sleeps ? inputs_peak(in, io, frames) : 0.0f;
   if (pk->sleeps && in->asleep && stays_asleep(pl, in, pk->peak)) {
     if (in->type->idle) {

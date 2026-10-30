@@ -23,6 +23,8 @@
  *   devices  the same song's devices: a knob stepped, the effect picker,
  *            an effect added and undone, the help
  *   duck     the same song: a Duck added from the picker, its panel
+ *   monitors the same song: the Spectrum and the Loudness Meter from the
+ *            picker, their panels
  *   bands    the same song: Multiband Dynamics and the Disperser added
  *            from the picker (d10b, d10c), their panels
  *   roll     the same song's first clip in the piano roll: a note made,
@@ -233,36 +235,56 @@ static const CTUI_HARNESS_STEP devices_steps[] = {
 /* d10b, d10c: the Multiband Dynamics (the picker's ninth from the
  * bottom) and the Disperser after it, their panels */
 #define UP4 CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP
-/* the picker from its top, up: the rack, Maximizer, Vintage Compressor,
- * Dynamics, Imager, Duck, Receive, Utility, Multiband Dynamics (9),
- * Vocoder, Disperser, Convolver (12) */
-static const CTUI_HARNESS_STEP bands_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
-                                                Q,
-                                                K(F6),
-                                                K("M"),
-                                                K("a"),
-                                                K(UP4 UP4 CTUI_HK_UP),
-                                                D,
-                                                K(CTUI_HK_ENTER),
-                                                D,
-                                                K("a"),
-                                                K(CTUI_HK_UP CTUI_HK_UP),
-                                                K(CTUI_HK_ENTER),
-                                                D,
-                                                BYE};
+/* the picker from its top, up: the rack, the five monitors (2-6), Serum FX,
+ * Maximizer, Vintage Compressor, Multiband Dynamics LP, Imager, Duck (12),
+ * Receive, Utility, Multiband Dynamics (15), Vocoder, Disperser (17),
+ * Convolver (18) */
+static const CTUI_HARNESS_STEP bands_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K(F6),
+    K("M"),
+    K("a"),
+    K(UP4 UP4 UP4 CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP),
+    D,
+    K(CTUI_HK_ENTER),
+    D,
+    K("a"),
+    K(CTUI_HK_UP CTUI_HK_UP),
+    K(CTUI_HK_ENTER),
+    D,
+    BYE};
 
-/* session 91: the Duck (the picker's sixth from the bottom), its panel;
+/* session 91: the Duck (the picker's twelfth from the bottom), its panel;
  * its curve's view clicked: the LFO editor, the built-in duck drawn dim */
 static const CTUI_HARNESS_STEP duck_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                Q,
                                                K(F6),
                                                K("M"),
                                                K("a"),
-                                               K(UP4 CTUI_HK_UP CTUI_HK_UP),
+                                               K(UP4 UP4 UP4),
                                                D,
                                                K(CTUI_HK_ENTER),
                                                D,
                                                BYE};
+
+/* the monitors: the Spectrum and the Loudness Meter from the picker, their
+ * panels on silence (half blocks: no kitty here) */
+static const CTUI_HARNESS_STEP monitors_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K(F6),
+    K("M"),
+    K("a"),
+    K(UP4 CTUI_HK_UP),
+    D,
+    K(CTUI_HK_ENTER),
+    D,
+    K("a"),
+    K(CTUI_HK_UP), /* (the picker keeps its place) */
+    K(CTUI_HK_ENTER),
+    D,
+    BYE};
 
 /* d10d: an Audio Effect Rack (the picker's last), split into bands from
  * its menu (three chains made), a chain added (four bands, a third
@@ -304,8 +326,8 @@ static const CTUI_HARNESS_STEP rackmod_steps[] = {
  * written at start), Halls' Large Hall loaded onto it */
 static const CTUI_HARNESS_STEP convolver_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"),
-    /* the picker's twelfth from the bottom (bands_steps' list) */
-    K(UP4 UP4 UP4), D, K(CTUI_HK_ENTER), D,
+    /* the picker's eighteenth from the bottom (bands_steps' list) */
+    K(UP4 UP4 UP4 UP4 CTUI_HK_UP CTUI_HK_UP), D, K(CTUI_HK_ENTER), D,
     /* the picture: the browser there; Factory, Halls, Large Hall */
     CLICK(0, 23, 26), D, K(CTUI_HK_ENTER),
     K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
@@ -817,6 +839,7 @@ static const struct {
              {"bounce", bounce_steps, 1, 40, 110},
              {"bands", bands_steps, 1, 40, 200},
              {"duck", duck_steps, 1, 40, 200},
+             {"monitors", monitors_steps, 1, 40, 200},
              {"split", split_steps, 1, 40, 200},
              {"midifx", midifx_steps, 1, 40, 200},
              {"convolver", convolver_steps, 1, 40, 200},

@@ -41,6 +41,7 @@
 #include "engine/instruments/sampler_device.h"
 #include "engine/instruments/synth.h"
 #include "engine/midifx/midifx.h"
+#include "engine/monitors/monitor.h"
 #include "missing.h"
 #include "model.h"
 #include "modulator.h"
@@ -760,6 +761,11 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_vintagecomp_type,
     &daw_maximizer_type,
     &daw_serumfx_type,
+    &daw_mon_loudness_type,
+    &daw_mon_spectrum_type,
+    &daw_mon_notes_type,
+    &daw_mon_scope_type,
+    &daw_mon_stereo_type,
     &daw_arp_type,
     &daw_chord_type,
     &daw_note_length_type,

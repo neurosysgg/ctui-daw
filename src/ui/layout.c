@@ -167,7 +167,7 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
   /* x: the cells the groups before the current one take; gw its width,
    * gi its entry (-1: no room for it); k its slots so far (a view counts
    * as one) */
-  int x = 0, gw = 0, gi = -1, k = 0, fold = 0, started = 0;
+  int x = 0, gw = 0, gi = -1, k = 0, fold = 0, started = 0, wide = 0;
   uint32_t group = 0;
   for (uint32_t i = 0; i < d->type->n_params; i++) {
     const DAW_PARAM_INFO *pi = &d->type->params[i];
@@ -177,6 +177,7 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
     if (named && (!started || pi->group != group)) {
       x += gw;
       k = 0;
+      wide = 0;
       started = 1;
       group = pi->group;
       gi = p->n_groups < DAW_UI_GROUPS ? p->n_groups++ : -1;
@@ -201,8 +202,18 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
         p->views[p->n_views].pic = pic;
         p->views[p->n_views].mod = mod;
         p->views[p->n_views].row = row;
-        p->views[p->n_views++].col = col + x;
-        k++;
+        p->views[p->n_views].col = col + x;
+        const int cols = pic >= 0 ? d->type->pictures[pic].cols : 0;
+        if (cols > 0) {
+          /* the panel's height; its knobs after it */
+          wide = (cols + rows - 1) * DAW_UI_SLOT_W;
+          p->views[p->n_views].w = wide;
+          p->views[p->n_views].h = rows * DAW_UI_SLOT_H;
+        } else {
+          p->views[p->n_views].w = p->views[p->n_views].h = 0;
+          k++;
+        }
+        p->n_views++;
       }
     }
     if (fold) {
@@ -213,11 +224,11 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
       *s = (DAW_UI_SLOT){.panel = panel};
       s->param = i;
       s->row = row + (k % rows) * DAW_UI_SLOT_H;
-      s->col = col + x + (k / rows) * DAW_UI_SLOT_W;
+      s->col = col + x + wide + (k / rows) * DAW_UI_SLOT_W;
       s->h = DAW_UI_SLOT_H;
     }
     k++;
-    gw = (k + rows - 1) / rows * DAW_UI_SLOT_W;
+    gw = wide + (k + rows - 1) / rows * DAW_UI_SLOT_W;
     if (gi >= 0) {
       p->groups[gi].w = gw;
     }
@@ -275,6 +286,9 @@ static int panel(DAW_UI_LAYOUT *lo, DAW_DEVICE *d, int row, int col, int depth,
     return p->w;
   }
   int n = visible(d), knob_rows = n < rows ? (n ? n : 1) : rows;
+  if (d->type->monitor) { /* its picture takes all the height there is */
+    knob_rows = rows;
+  }
   if (d->type->role != DAW_ROLE_RACK) {
     p->w = 2 + slots(lo, at, d, row + 1, col + 1, knob_rows);
     p->w = p->w < title_w(d) ? title_w(d) : p->w;
@@ -473,8 +487,10 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
   for (int i = lo->n_panels - 1; i >= 0; i--) {
     const DAW_UI_PANEL *p = &lo->panel[i];
     for (int v = 0; v < p->n_views; v++) {
-      if (row >= p->views[v].row && row < p->views[v].row + DAW_UI_SLOT_H &&
-          col >= p->views[v].col && col < p->views[v].col + DAW_UI_SLOT_W) {
+      const int vw = p->views[v].w ? p->views[v].w : DAW_UI_SLOT_W,
+                vh = p->views[v].h ? p->views[v].h : DAW_UI_SLOT_H;
+      if (row >= p->views[v].row && row < p->views[v].row + vh &&
+          col >= p->views[v].col && col < p->views[v].col + vw) {
         if (p->views[v].mod) {
           return (DAW_UI_HIT){p->views[v].add ? DAW_UI_HIT_MOD_ADD
                                               : DAW_UI_HIT_MODULATOR,

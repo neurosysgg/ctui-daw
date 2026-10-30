@@ -854,6 +854,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_screen_live_end(&s);
   daw_screen_all_notes_off(&s);
   daw_clip_free(s.board);
+  daw_screen_monitors_free(&s);
   free(s.mini);
   daw_screen_range_board_free(&s);
   daw_roll_sel_free(&s.rsel);

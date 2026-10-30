@@ -48,6 +48,8 @@ DAW_ENGINE *daw_engine_new(uint32_t rate) {
   return e;
 }
 
+uint32_t daw_engine_rate(const DAW_ENGINE *e) { return e->rate; }
+
 DAW_PLAN *daw_engine_plan(DAW_ENGINE *e) {
   return e->latest ? e->latest->plan : NULL;
 }

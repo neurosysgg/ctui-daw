@@ -188,7 +188,9 @@ static int walk_chain(WALK *w, const CTUI_JSON *chain, const char *at,
 static int run_effect(const CTUI_JSON *v) {
   const char *id = ctui_json_str(ctui_json_get(v, "type"), "");
   const DAW_DEVICE_TYPE *t = daw_device_type(id);
-  return t && (t->role == DAW_ROLE_EFFECT || !strcmp(id, DAW_EFFECT_RACK));
+  /* (a monitor shapes nothing: no part of a sound to reuse) */
+  return t && !t->monitor &&
+         (t->role == DAW_ROLE_EFFECT || !strcmp(id, DAW_EFFECT_RACK));
 }
 
 /* a fold of [first, first + len) of a chain's hashes */

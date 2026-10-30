@@ -804,6 +804,10 @@ void daw_screen_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
   const DAW_UI_PANEL *p = &s->lo.panel[panel];
   const DAW_DEVICE *d = p->dev;
   const DAW_PICTURE *pic = &d->type->pictures[p->views[k].pic];
+  if (pic->kind == DAW_PICTURE_MONITOR) {
+    daw_screen_monitor_picture(s, c, panel, k);
+    return;
+  }
   if (pic->kind == DAW_PICTURE_SAMPLE) { /* a convolver's (d12) */
     daw_screen_ir_picture(s, c, panel, k);
     return;
@@ -873,6 +877,10 @@ void daw_screen_picture_open(SCREEN *s, int panel, int pic) {
     return;
   }
   const DAW_PICTURE *p = &d->type->pictures[pic];
+  if (p->kind == DAW_PICTURE_MONITOR) {
+    daw_screen_monitor_click(s, d);
+    return;
+  }
   if (p->kind == DAW_PICTURE_SAMPLE) {
     daw_screen_ir_browse(s, d);
     return;

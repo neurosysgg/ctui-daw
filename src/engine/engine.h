@@ -69,6 +69,7 @@ typedef struct {
 /* the UI side --------------------------------------------------------- */
 
 DAW_ENGINE *daw_engine_new(uint32_t rate);
+uint32_t daw_engine_rate(const DAW_ENGINE *e);
 /* after the driver stopped calling daw_engine_process */
 void daw_engine_free(DAW_ENGINE *e);
 

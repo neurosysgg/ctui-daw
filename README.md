@@ -503,6 +503,24 @@ or offline, and a command line:
   (`presets/` beside the binary, or `$CTUI_DAW_FACTORY`). A sampler's
   SFZ, folder or file is loaded again by its path; a plugin's state is
   in the file (base64).
+- **The monitors** (`src/engine/monitors/`, the screen's half
+  `src/ui/monitor.c`, `monpaint.c`): devices that show what passes through
+  them and leave it alone to the bit, anywhere an effect goes, racks too;
+  no latency, no tail, they don't sleep. **Loudness Meter**: EBU R128's M,
+  S and I, LRA, true peak and the maxima, the history against a target;
+  counts while playing (or always), forgets at Play (or a click on it).
+  **Spectrum**: Wave Candy's -- bars, a waterfall or both, over a piano
+  on the log-frequency axis whose keys light with what's sounding (the
+  song's key marked), by channel (L+R, L, R, mid, side), tilt, floor,
+  release, freeze; two FFTs, the second at a quarter of the rate for the
+  low notes. **Notes & Key**: the root under the harmonics, the chord, the
+  key (over its memory, 20 s), the strongest notes with their cents, the
+  twelve pitch classes. **Oscilloscope**: locked to the pitch or free over
+  a time. **Vectorscope**: the phosphor, correlation, width, balance.
+  Loudness is measured on the realtime thread (every frame counts); the
+  others only copy their block to a ring there, their analysis runs on
+  the UI side while they're on screen. In kitty with a look they're
+  images in the cells; else half blocks.
 - **The effects** (`src/engine/effects/eq8.c`, `dynamics.c`, `effects.c`;
   their DSP c-µdsp's), Ableton's: EQ Eight (eight bands: cuts at 12 and
   48 dB, shelves, bell, notch, band pass, a matched bell; +-18 dB; scale, output), Compressor (soft knee,

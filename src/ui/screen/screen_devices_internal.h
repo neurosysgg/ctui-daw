@@ -176,6 +176,11 @@ void daw_screen_fm_act(SCREEN *s, int act, int arg);
  * click: the view, what it shows picked */
 void daw_screen_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 void daw_screen_picture_open(SCREEN *s, int panel, int pic);
+/* monitor_view.c */
+void daw_screen_monitor_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
+                                int k);
+void daw_screen_monitor_click(SCREEN *s, const DAW_DEVICE *d);
+void daw_screen_monitors_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

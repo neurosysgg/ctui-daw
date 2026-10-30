@@ -4,6 +4,36 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 98 (2026-10-30) [ctui-wm 302]: the monitors
+
+The user's ask: FFT and info code put to use as a new kind of device,
+placed anywhere, the audio untouched -- LUFS, a Wave Candy-like spectrum
+with keys, root notes and the like. Five types in `src/engine/monitors/`:
+effects by role (`DAW_DEVICE_TYPE.monitor`: never asleep), a wide
+`DAW_PICTURE_MONITOR` picture on the panel.
+
+Decided: Loudness on the realtime thread (every frame must count, and
+hidden panels too), the rest a relaxed-atomic ring and the FFTs on the UI
+tick, only while shown. c-µdsp gained UDSP_R128_METER (M, S, program, LRA),
+UDSP_TRUEPEAK (4x, 48 taps) and chroma.c (peaks, root by harmonics, chord
+and Krumhansl-Kessler key). The spectrum runs two tiers split at 700 Hz, a
+quarter-rate one for the low notes. c-µdsp's spectrum leaves the Hann
+window's 6 dB in: added back here, a 0 dBFS sine reads 0.
+
+Measured: `tests/monitor_test.c` -- with and without them the same bits
+(before, in a rack, after), a tone's bands within 2 dB, -23 dBFS reads -23
+LUFS, A0 under A minor named. On the isoxo project's "other" stem,
+headless: Root D2, Gm7, A# major, -12.7 LUFS. ctui's PNG writer took 3 ms a
+picture in DEFLATE (0.4 of a core for five); `monpng.c`'s stored PNGs bring
+five to about 0.1 (6 s of CPU against 4 without, over 18 s). update 0.06,
+paint 0.17 ms a view.
+
+Screens: the picker's five new rows moved duck, bands and convolver's
+counts; a `monitors` case added. The library's runs leave monitors out.
+
+The user's call at the end: the FL importer is finished for now, they
+hand-tune the projects from here (PLAN.md).
+
 ## Session 97 (2026-10-29/30) [ctui-wm 301]: track colours, overviews, the library
 
 Two sessions' work, committed together on the 30th.

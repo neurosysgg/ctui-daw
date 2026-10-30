@@ -69,10 +69,12 @@ typedef struct {
    * the group's first): device.h's sources[v], where -- or (pic >= 0, v
    * -1) the type's pictures[pic], or (mod > 0, d13b) a rack's modulator
    * mod - 1 in its group, or (add) the cell after them adding modulator
-   * mod - 1 (a rack's first not in use) */
+   * mod - 1 (a rack's first not in use); w, h cells a wide picture takes
+   * (device.h's cols; 0 a knob slot's) */
   struct {
     int v, pic, row, col;
     int mod, add;
+    int w, h;
   } views[DAW_UI_VIEWS];
   int n_views;
   /* its table: the heading's row, the first column's left, the columns */

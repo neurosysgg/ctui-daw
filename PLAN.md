@@ -3,7 +3,13 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
-## Next (the user's, after session 93; session 94 built the first part)
+## The FL importer: finished for now (the user's call, session 98)
+
+The user hand-tunes the projects from here: no more import work, and
+never `tools/fl_convert.py --force` over ~/Music/ctui-daw (it would
+overwrite that tuning). The FL items below stay as a record, parked.
+
+## Parked: frozen tracks (the user's, after session 93; session 94 built the first part)
 
 The imported projects' frozen (consolidated) tracks rebuilt from
 scratch. Session 94: FL's Patcher a rack of ours (flp_patcher.c), Ozone
@@ -21,6 +27,15 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, the monitors (session 98 = ctui-wm 302)
+
+Five monitor devices (README "The monitors", HISTORY.md "Session 98"),
+c-µdsp's r128 meter, true peak and chroma. Open: a full-size
+view of a picture (a panel is at most 12 rows high: the devices' line
+dragged is all there is); hover readouts on the spectrum (a frequency, a
+note); `render` printing a Loudness Meter's figures; a chord or key name
+is read from a ~0.7 s window, so it lags a fast change.
+
 ## State, the library (session 97 = ctui-wm 301)
 
 Import from projects, track presets, the scan, macros from what varies,
@@ -28,8 +43,7 @@ the Library place: built (README "The Library", HISTORY.md "Session
 97"). Open: presets aren't self-contained (samples, placeholders' states
 stay where they were); the scan and a big clip's import on the UI
 thread; a macro's name not editable; overlapping runs thinned further if
-the list proves long. Track colours in the converted projects: a
-re-convert, then the render check of the whole library. Serum 2's
+the list proves long. Serum 2's
 garbled editor titles: not reproduced, a screenshot needed.
 
 ## State, growls live (session 96 = ctui-wm 300)

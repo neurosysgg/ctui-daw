@@ -61,6 +61,7 @@
 #include "ui/mapping.h"
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
+#include "ui/monitor.h"
 #include "ui/paramlist.h"
 #include "ui/projects.h"
 #include "ui/rackmod.h"
@@ -204,6 +205,18 @@ enum {
 /* a track's stretch of a time selection copied (range_view.c): which
  * track (from the first selected; the ruler's: its index), its kind,
  * its clips (starts from the selection's), its lanes' stretches */
+/* a monitor on screen: its analysis and the picture last sent (monitor_view.c)
+ */
+#define DAW_SCREEN_MONS 16
+typedef struct {
+  uint32_t id; /* the device's */
+  DAW_MON_VIEW *view;
+  long long seen, last_ms;
+  unsigned char *rgba, *shown;
+  size_t cap;
+  int w, h, cols, flip;
+} DAW_SCREEN_MON;
+
 typedef struct {
   int track;
   DAW_TRACK_KIND kind;
@@ -597,6 +610,10 @@ typedef struct {
   } tl;
   int64_t menu_tick;
   int menu_view;
+
+  /* the monitors on screen (monitor_view.c) */
+  DAW_SCREEN_MON mon[DAW_SCREEN_MONS];
+  long long mon_tick;
 
   DAW_ENGINE_STATE st;
   char msg[640];

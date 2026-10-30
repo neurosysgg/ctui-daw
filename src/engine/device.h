@@ -287,12 +287,17 @@ typedef enum {
   DAW_PICTURE_WAVE,      /* an operator's wave, a cycle */
   DAW_PICTURE_ENVELOPE,  /* an envelope's shape */
   DAW_PICTURE_SAMPLE,    /* its sample's level (a convolver's response) */
+  DAW_PICTURE_MONITOR,   /* what a monitor shows (engine/monitors/) */
 } DAW_PICTURE_KIND;
 
 typedef struct {
   uint32_t group;
   DAW_PICTURE_KIND kind;
   int target; /* the type's: an operator, an envelope */
+  /* > 0: not a knob slot's cells but the whole height of the panel, this
+   * many slots across (one more per knob row past the first), ahead of its
+   * group's knobs */
+  int cols;
 } DAW_PICTURE;
 
 typedef struct DAW_DEVICE_TYPE {
@@ -364,6 +369,9 @@ typedef struct DAW_DEVICE_TYPE {
   int (*start)(void *st, const DAW_PROCESS *p);
   int (*ready)(const void *st);
   void (*finish)(void *st, const DAW_PROCESS *p);
+  /* nonzero: it only reads what passes through it (engine/monitors/) and
+   * never sleeps -- what it shows follows its input down to silence */
+  int monitor;
 } DAW_DEVICE_TYPE;
 
 /* a type's buses, its own or the default ones above */

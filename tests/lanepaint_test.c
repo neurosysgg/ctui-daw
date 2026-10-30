@@ -258,6 +258,37 @@ static void test_detail_samples(void) {
   daw_project_free(p);
 }
 
+static void test_clip_at(void) {
+  DAW_ARR_LANE L;
+  DAW_PROJECT *p = one_track(&L);
+  DAW_TRACK *t = p->tracks[0];
+  /* at 24 ticks a pixel from tick 960: pixels 100-200, 200-300, a sliver */
+  DAW_CLIP *a = daw_clip_add(t, 960 + 2400, 2400);
+  DAW_CLIP *b = daw_clip_add(t, 960 + 4800, 2400);
+  DAW_CLIP *c = daw_clip_add(t, 960 + 12000, 48);
+  int k = 0;
+  DAW_TEST_ASSERT(daw_lane_clip_at(t, &VIEW, CW, 99, &k) == -1, "before it");
+  DAW_TEST_ASSERT(t->clips[daw_lane_clip_at(t, &VIEW, CW, 100, &k)] == a &&
+                      k == DAW_ARR_HIT_CLIP_START,
+                  "its first pixel: its start");
+  DAW_TEST_ASSERT(t->clips[daw_lane_clip_at(t, &VIEW, CW, 105, &k)] == a &&
+                      k == DAW_ARR_HIT_CLIP_START,
+                  "a few pixels in, still");
+  DAW_TEST_ASSERT(daw_lane_clip_at(t, &VIEW, CW, 106, &k) >= 0 &&
+                      k == DAW_ARR_HIT_CLIP,
+                  "past them: the clip");
+  DAW_TEST_ASSERT(t->clips[daw_lane_clip_at(t, &VIEW, CW, 199, &k)] == a &&
+                      k == DAW_ARR_HIT_CLIP_END,
+                  "its last pixel: its end");
+  DAW_TEST_ASSERT(t->clips[daw_lane_clip_at(t, &VIEW, CW, 200, &k)] == b &&
+                      k == DAW_ARR_HIT_CLIP_START,
+                  "the next pixel the next clip's, a cell not spanning both");
+  DAW_TEST_ASSERT(t->clips[daw_lane_clip_at(t, &VIEW, CW, 500, &k)] == c &&
+                      k == DAW_ARR_HIT_CLIP,
+                  "a two-pixel clip: still moved, not trimmed");
+  daw_project_free(p);
+}
+
 static void test_wave_scale(void) {
   DAW_PROJECT *p = daw_project_new(48000);
   DAW_TEST_ASSERT(daw_lane_wave_scale(p, 0.5f) == 0.5f, "linear by default");
@@ -284,6 +315,7 @@ int main(void) {
   test_key();
   test_grid_px();
   test_column();
+  test_clip_at();
   test_wave_scale();
   test_detail_zoom();
   test_detail_samples();

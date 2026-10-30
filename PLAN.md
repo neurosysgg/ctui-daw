@@ -36,7 +36,7 @@ stretches (shapes, trim, copy / paste) and waveforms' log scale and
 vertical zoom too: the study's eight steps are built. Open: a shape's one
 cycle only (no repeats per grid); `s` in a stretch's menu is shared with
 Insert silence; a segment cut by a stretch keeps its curve but not its
-shape; clips drag by cells; a point stops at its
+shape; a point stops at its
 neighbour; the ruler's marks are cells; a clip's title has no room in a
 1-row lane; samples are joined by a line, not a sinc; a hover shape for
 a header's edge; the detail view has no playhead.

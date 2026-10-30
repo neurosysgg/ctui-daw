@@ -249,6 +249,34 @@ void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
              rows, s->look.color[CTUI_LOOK_ACCENT], cw, ch, Z_LANE + 2);
 }
 
+int64_t daw_screen_pointer_tick(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                                int tc) {
+  int x, y, cw = 0, ch = 0;
+  if (daw_screen_lanes_pointer(s, m, 0, &x, &y) &&
+      ctui_drawn_cell_px(&cw, &ch) == 0) {
+    const int64_t t = daw_lane_px_tick(&s->view, cw, x);
+    return t < 0 ? 0 : t;
+  }
+  return daw_arr_col_tick(&s->view, tc);
+}
+
+DAW_ARR_HIT daw_screen_arr_hit(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                               int r, int tc) {
+  DAW_ARR_HIT h =
+      daw_arr_hit(s->p, &s->view, s->lanes, s->n_lanes, r - s->lane_row, tc);
+  int x, y, cw = 0, ch = 0;
+  if (h.lane < 0 || !daw_screen_lanes_pointer(s, m, 0, &x, &y) ||
+      ctui_drawn_cell_px(&cw, &ch) != 0) {
+    return h;
+  }
+  h.tick = daw_screen_pointer_tick(s, m, tc);
+  const DAW_TRACK *t = daw_arr_lane_track(s->p, &s->lanes[h.lane]);
+  int kind = DAW_ARR_HIT_LANE;
+  h.clip = t ? daw_lane_clip_at(t, &s->view, cw, x, &kind) : -1;
+  h.kind = (DAW_ARR_HIT_KIND)kind;
+  return h;
+}
+
 int daw_screen_lanes_pointer(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
                              int lane_top, int *x, int *y) {
   int cw = 0, ch = 0;

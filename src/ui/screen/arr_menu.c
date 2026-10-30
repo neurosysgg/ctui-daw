@@ -357,8 +357,7 @@ void daw_screen_arranger_menu(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     header_menu(s, m->row, m->col);
     return;
   }
-  const DAW_ARR_HIT h =
-      daw_arr_hit(s->p, v, s->lanes, s->n_lanes, r - s->lane_row, tc);
+  const DAW_ARR_HIT h = daw_screen_arr_hit(s, m, r, tc);
   const int64_t at =
       daw_screen_snaps(s, 0, m->mods)
           ? daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), h.tick, 0)

@@ -37,6 +37,15 @@ Checked with a real pointer (tools/vptr in a headless sway): points land
 on their pixel; send-text's faked SGR pixels read kitty's centring margin
 (2 px) and aren't a test of that. `tests/lanepaint_test.c`.
 
+## Session 99, clips by the pixel
+
+With snap off (or alt) clips move and trim by the pixel; their edges are
+6 px wide instead of a cell, a third of a thin clip each, none under 4 px
+(`daw_lane_clip_at`): two clips in one cell can be told apart. The ruler's
+click, the lanes' menus and the comp range take the same pointer tick
+(`daw_screen_pointer_tick`, `daw_screen_arr_hit`). Checked with a real
+pointer in a headless sway: a clip moved 37 px, its end 27 px, both exact.
+
 ## Session 99, last: stretches of automation, waveforms' scales
 
 Steps 7-8 (ctui-wm's notes/daw-pixels.md). The time selection is the

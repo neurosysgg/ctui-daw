@@ -60,6 +60,13 @@ int daw_screen_lane_edge(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 int daw_screen_lane_edge_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
 /* the pointer's pixel in the timeline (y from a lane's top row, lane_top);
  * 0 while the lanes aren't pixels */
+/* the tick under the pointer in timeline column tc: to the pixel over
+ * the lanes in pixels, else the column's first */
+int64_t daw_screen_pointer_tick(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                                int tc);
+/* what's under the pointer at row r: daw_arr_hit's, to the pixel */
+DAW_ARR_HIT daw_screen_arr_hit(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                               int r, int tc);
 int daw_screen_lanes_pointer(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
                              int lane_top, int *x, int *y);
 /* the band a time selection shows in, [a, b) over track i's lane */

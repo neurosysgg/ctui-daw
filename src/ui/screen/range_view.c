@@ -56,18 +56,6 @@ static void span(SCREEN *s, int64_t tick) {
   }
 }
 
-/* the tick under the pointer: its pixel over the lanes in pixels */
-static int64_t range_tick(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
-                          int tc) {
-  int x, y, cw = 0, ch = 0;
-  if (daw_screen_lanes_pointer(s, m, 0, &x, &y) &&
-      ctui_drawn_cell_px(&cw, &ch) == 0) {
-    const int64_t t = daw_lane_px_tick(&s->view, cw, x);
-    return t < 0 ? 0 : t;
-  }
-  return daw_arr_col_tick(&s->view, tc);
-}
-
 int daw_screen_range_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                            int col) {
   if (m->action != CTUI_MOUSE_PRESS || m->button != 0 ||
@@ -78,7 +66,7 @@ int daw_screen_range_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (tc < 0) {
     return 0; /* the headers' (ctrl+click arms) */
   }
-  const int64_t tick = range_tick(s, m, tc);
+  const int64_t tick = daw_screen_pointer_tick(s, m, tc);
   if (r == s->ruler_row) {
     s->rs.all = 1;
     s->rs.k0 = -1;
@@ -110,7 +98,7 @@ int daw_screen_range_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
     const int tc = col - s->tl_col;
     s->rs.moved |= tc != s->rs.col0;
-    span(s, range_tick(s, m, tc < 0 ? 0 : tc));
+    span(s, daw_screen_pointer_tick(s, m, tc < 0 ? 0 : tc));
     if (!s->rs.all) {
       /* the tracks between the lane pressed and the one under it */
       daw_screen_lanes_make(s);

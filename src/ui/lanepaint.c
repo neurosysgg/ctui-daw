@@ -80,6 +80,30 @@ int daw_lane_point_at(const DAW_ENVELOPE *e, const DAW_ARR_VIEW *v, int cw,
   return best;
 }
 
+#define CLIP_EDGE_PX 6
+
+int daw_lane_clip_at(const DAW_TRACK *t, const DAW_ARR_VIEW *v, int cw, int x,
+                     int *kind) {
+  int best = -1;
+  for (size_t i = 0; i < t->n_clips; i++) {
+    const DAW_CLIP *c = t->clips[i];
+    const int x0 = daw_lane_tick_px(v, cw, c->start);
+    int x1 = daw_lane_tick_px(v, cw, daw_clip_end(c));
+    x1 = x1 <= x0 ? x0 + 1 : x1;
+    if (x < x0 || x >= x1 || (best >= 0 && c->start < t->clips[best]->start)) {
+      continue;
+    }
+    const int w = x1 - x0;
+    const int edge =
+        w >= 3 * CLIP_EDGE_PX ? CLIP_EDGE_PX : (w >= 4 ? w / 3 : 0);
+    best = (int)i;
+    *kind = x < x0 + edge    ? DAW_ARR_HIT_CLIP_START
+            : x >= x1 - edge ? DAW_ARR_HIT_CLIP_END
+                             : DAW_ARR_HIT_CLIP;
+  }
+  return best;
+}
+
 static int peak_level(const DAW_PEAKS *pk, int64_t frames) {
   int k = 0;
   while (k + 1 < DAW_PEAK_LEVELS &&

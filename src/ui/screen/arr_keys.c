@@ -348,7 +348,7 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
    * name: the grid's menu */
   if (r == s->ruler_row) {
     if (tc >= 0) {
-      const int64_t t0 = daw_arr_col_tick(v, tc);
+      const int64_t t0 = daw_screen_pointer_tick(s, m, tc);
       int64_t at = snaps ? daw_arr_snap(s->p, daw_screen_grid(s), t0, 0) : t0;
       s->cursor = at;
       daw_engine_locate(s->e, at);
@@ -394,8 +394,7 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     }
     return 1;
   }
-  DAW_ARR_HIT h =
-      daw_arr_hit(s->p, v, s->lanes, s->n_lanes, r - s->lane_row, tc);
+  DAW_ARR_HIT h = daw_screen_arr_hit(s, m, r, tc);
   s->anchor = -1;
   if (h.track != s->track) {
     daw_screen_select_track(s, h.track);
@@ -469,7 +468,7 @@ static void drag_target(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                         int col) {
   daw_screen_lanes_make(s);
   const DAW_ARR_VIEW *v = &s->view;
-  const int64_t tick = daw_arr_col_tick(v, col - s->tl_col);
+  const int64_t tick = daw_screen_pointer_tick(s, m, col - s->tl_col);
   const int64_t d = tick - s->cd.tick0, len = s->cd.end0 - s->cd.start0;
   const int free = !daw_screen_snaps(s, 0, m->mods); /* alt: the other way */
   const DAW_ARR_GRID g = daw_screen_grid(s);

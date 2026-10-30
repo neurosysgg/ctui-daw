@@ -66,6 +66,13 @@ double daw_lane_y_value(int y, int h);
 int daw_lane_point_at(const DAW_ENVELOPE *e, const DAW_ARR_VIEW *v, int cw,
                       int h, int x, int y, int radius);
 
+/* the clip of t at pixel x, its index, -1 none; *kind DAW_ARR_HIT_CLIP or,
+ * within a few pixels of an edge, its _START or _END (a thin clip's edges
+ * a third of it each, one under 4 px none: it can still be moved). The
+ * later clip where two share the pixel, as daw_arr_hit's. */
+int daw_lane_clip_at(const DAW_TRACK *t, const DAW_ARR_VIEW *v, int cw, int x,
+                     int *kind);
+
 /* the lowest and highest sample of [f0, f1) by the peaks' level that fits;
  * 0 where there are none */
 int daw_lane_peak_range(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,

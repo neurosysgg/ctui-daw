@@ -78,6 +78,10 @@ int daw_lane_clip_at(const DAW_TRACK *t, const DAW_ARR_VIEW *v, int cw, int x,
 int daw_lane_peak_range(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
                         float *lo, float *hi);
 
+/* the same over a clip's frames, as it sounds: reversed, inverted */
+int daw_lane_clip_range(const DAW_CLIP *c, int64_t f0, int64_t f1, float *lo,
+                        float *hi);
+
 /* a waveform's column: its extent, RMS and the bands' shares of it */
 typedef struct {
   float lo, hi, rms;
@@ -86,6 +90,8 @@ typedef struct {
 /* the same range as a column; 0 where there are no peaks */
 int daw_lane_column(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
                     DAW_LANE_COLUMN *out);
+int daw_lane_clip_column(const DAW_CLIP *c, int64_t f0, int64_t f1,
+                         DAW_LANE_COLUMN *out);
 /* its colours: the extent's by the bands (red the highs, green the mids,
  * blue the lows), the RMS span's a brighter one */
 void daw_lane_column_rgb(const DAW_LANE_COLUMN *c, uint8_t outer[3],

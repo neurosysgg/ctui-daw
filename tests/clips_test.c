@@ -6,7 +6,9 @@
  * back when its plan goes. d7: a warped clip read at the song's tempo
  * through the varispeed sinc, the same bits streamed, exact across a
  * tempo change; the BPM a loop's length guesses. d7b: warp markers --
- * the speed between two what joins them, the BPM's past the last. */
+ * the speed between two what joins them, the BPM's past the last.
+ * Effects: reversed the file's frames backwards, the head last, the same
+ * bits streamed and warped; inverted, swapped, summed, normalized. */
 
 #define _DEFAULT_SOURCE
 
@@ -560,6 +562,133 @@ static void test_markers(float *whole, size_t max) {
   daw_project_free(p);
 }
 
+/* --- effects ---------------------------------------------------------------
+ */
+
+/* a two second clip from frame 1000 with fx on, no fades; warped at 60
+ * BPM if warp */
+static DAW_PROJECT *fx_song(uint64_t head, uint32_t fx, int warp) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  char err[256];
+  DAW_SAMPLE *s = daw_sample_load(p, path, head, err, sizeof err);
+  s->total = 3 * RATE;
+  DAW_TRACK *t = daw_track_add(p, "aud", DAW_TRACK_AUDIO, -1);
+  DAW_CLIP *c = daw_clip_add_audio(t, 0, DAW_PPQN * 4, s, 1000, RATE);
+  c->fade_in = c->fade_out = 0;
+  c->fx = fx;
+  if (warp) {
+    c->warp = 1;
+    c->bpm_milli = 60000;
+  }
+  p->length = DAW_PPQN * 5;
+  return p;
+}
+
+static void test_reverse(float *whole, size_t max) {
+  float *out = calloc(2 * max, sizeof(float));
+  DAW_PROJECT *a = fx_song(0, 0, 0);
+  const float *x = a->samples[0]->frames;
+  const size_t n = render(a, NULL, out, max);
+  DAW_PROJECT *b = fx_song(0, DAW_CLIP_REVERSE, 0);
+  const size_t nb = render(b, NULL, whole, max);
+  int same = n == nb;
+  for (size_t i = 0; i < 2 * BEAT; i++) {
+    /* offset 1000 of the mirror: the file's last frames but 1000 */
+    same &= whole[2 * i] == x[3 * RATE - 1 - 1000 - i];
+  }
+  DAW_TEST_ASSERT(same && a->samples[0]->frame_count == 3 * RATE,
+                  "reversed: the mirror's frames from its offset on");
+
+  /* the sample's head is the mirror's end: this one starts past the file
+   * in memory, streams back through it, then comes to the head */
+  for (int warp = 0; warp < 2; warp++) {
+    DAW_PROJECT *w = fx_song(0, DAW_CLIP_REVERSE, warp);
+    DAW_PROJECT *h = fx_song(warp ? 44000 : 2 * RATE, DAW_CLIP_REVERSE, warp);
+    h->tracks[0]->clips[0]->offset = w->tracks[0]->clips[0]->offset = 40000;
+    const size_t nw = render(w, NULL, whole, max);
+    DAW_STREAMS *st = daw_streams_new();
+    DAW_STREAMER *r = daw_streamer_new(st);
+    DAW_HOST host = {
+        .streams = st, .pump = daw_streamer_pump_cb, .pump_user = r};
+    const size_t nh = render(h, &host, out, max);
+    double e = 0.0;
+    for (size_t i = 0; i < nw * 2; i++) {
+      e += (double)whole[i] * whole[i];
+    }
+    DAW_TEST_ASSERT(h->samples[0]->streamed && nw == nh && e > 100.0 &&
+                        !memcmp(whole, out, nw * 2 * sizeof(float)) &&
+                        atomic_load(&st->underruns) == 0,
+                    "reversed%s, streamed back past a head: the same bits, "
+                    "no underrun (%u)",
+                    warp ? " and warped" : "", atomic_load(&st->underruns));
+    daw_streamer_pump(r);
+    DAW_TEST_ASSERT(all_free(st), "every slot free again");
+    daw_streamer_free(r);
+    daw_streams_free(st);
+    daw_project_free(w);
+    daw_project_free(h);
+  }
+  free(out);
+  daw_project_free(a);
+  daw_project_free(b);
+}
+
+static void test_fx(float *whole, size_t max) {
+  float *out = calloc(2 * max, sizeof(float));
+  DAW_PROJECT *a = fx_song(0, 0, 0);
+  const size_t n = render(a, NULL, whole, max);
+  DAW_PROJECT *b = fx_song(0, DAW_CLIP_INVERT, 0);
+  size_t nb = render(b, NULL, out, max);
+  int neg = n == nb;
+  for (size_t i = 0; i < n * 2; i++) {
+    neg &= out[i] == -whole[i];
+  }
+  DAW_TEST_ASSERT(neg, "inverted: every sample's sign");
+  daw_project_free(b);
+
+  b = fx_song(0, DAW_CLIP_NORMALIZE, 0);
+  float peak = 0.0f;
+  const DAW_SAMPLE *s = b->samples[0];
+  for (uint32_t i = 0; i < s->frame_count * s->channels; i++) {
+    peak = fmaxf(peak, fabsf(s->frames[i]));
+  }
+  render(b, NULL, out, max);
+  float loud = 0.0f;
+  for (size_t i = 0; i < 2 * BEAT; i++) {
+    loud = fmaxf(loud, fabsf(out[2 * i]));
+  }
+  DAW_TEST_ASSERT(s->peak == peak && peak < 0.6f && loud > 0.95f &&
+                      loud < 1.01f,
+                  "normalized: its loudest at full scale (%.3f from %.3f)",
+                  (double)loud, (double)peak);
+  daw_project_free(b);
+  daw_project_free(a);
+
+  /* a stereo file: left full, right silent */
+  char st[300];
+  snprintf(st, sizeof st, "%s.st.wav", path);
+  const float frames[8] = {0.5f, 0.0f, 0.5f, 0.0f, 0.5f, 0.0f, 0.5f, 0.0f};
+  for (int k = 0; k < 2; k++) {
+    DAW_PROJECT *p = daw_project_new(RATE);
+    float *f = malloc(sizeof frames);
+    memcpy(f, frames, sizeof frames);
+    DAW_SAMPLE *m = daw_sample_add(p, st, f, 4, RATE, 2);
+    m->total = 4;
+    DAW_TRACK *t = daw_track_add(p, "aud", DAW_TRACK_AUDIO, -1);
+    DAW_CLIP *c = daw_clip_add_audio(t, 0, 24, m, 0, RATE);
+    c->fade_in = c->fade_out = 0;
+    c->fx = k ? DAW_CLIP_MONO : DAW_CLIP_SWAP;
+    p->length = 24;
+    render(p, NULL, out, max);
+    DAW_TEST_ASSERT(k ? out[0] == 0.25f && out[1] == 0.25f
+                      : out[0] == 0.0f && out[1] == 0.5f,
+                    "%s: L %.2f R %.2f", k ? "summed" : "swapped",
+                    (double)out[0], (double)out[1]);
+    daw_project_free(p);
+  }
+  free(out);
+}
+
 int main(void) {
   char dir[] = "/tmp/daw-clips-XXXXXX";
   if (!mkdtemp(dir)) {
@@ -591,6 +720,8 @@ int main(void) {
   test_warp(whole, max);
   test_warp_loop(whole, max);
   test_markers(whole, max);
+  test_reverse(whole, max);
+  test_fx(whole, max);
   DAW_TEST_ASSERT(daw_rt_violations == 0,
                   "the realtime side allocated and locked nothing (%d)",
                   (int)daw_rt_violations);

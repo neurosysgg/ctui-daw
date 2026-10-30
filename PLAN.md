@@ -27,6 +27,15 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, audio clips' effects (session 101 = ctui-wm 305)
+
+Rev, Invert, Swap, Mono, Norm on audio clips (README, HISTORY.md "Session
+101"), reversing a file of any length. Open: the sampler could stream
+backwards the same way (daw_stream_claim_back) instead of its head alone;
+a clip running past its sample's end shows the frames before its stretch
+when reversed; nothing marks a reversed clip on the Arrangement but its
+waveform; no import maps onto them (FL's reversed clips).
+
 ## State, the sampler's effects and the granular (session 100 = ctui-wm 304)
 
 The sampler's Sample section and `daw.granular` (README, HISTORY.md

@@ -174,4 +174,12 @@ void daw_project_outline_free(DAW_OUTLINE_ITEM *items, size_t n);
  * path (at most cap); the path's length, -1 when at isn't one */
 int daw_project_at(const char *at, int *track, size_t *path, size_t cap);
 
+/* a clip's effects as a project file names them */
+typedef struct {
+  uint32_t flag;
+  const char *key;
+} DAW_CLIP_FX_NAME;
+#define DAW_CLIP_FX_N 5
+extern const DAW_CLIP_FX_NAME DAW_CLIP_FX[DAW_CLIP_FX_N];
+
 #endif

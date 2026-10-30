@@ -162,6 +162,11 @@ or offline, and a command line:
   drawn, automation dragged by the pixel (snap off, or alt while
   dragging), grabbed within a few pixels, clips moved and trimmed the
   same way, their edges 6 px wide; elsewhere braille and cells.
+  **Effects** (the sampler's Sample section's, in the clip's panel: a click
+  or ↑ ↓; live and undoable, the file untouched): Rev plays the same
+  stretch end to end -- a file of any length, the reader going backwards
+  past the head --, trims, splits and warp markers working on as ever;
+  Invert, Swap, Mono, and Norm to the whole file's loudest frame.
 - **Warping** (d7; c-µdsp's `udsp_vsinc`, `src/engine/clips.c`),
   Ableton's Re-Pitch: a warped clip follows the song's tempo from its
   own BPM, sped up or slowed with its pitch, tempo changes included (a

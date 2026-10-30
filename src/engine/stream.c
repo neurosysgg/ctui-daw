@@ -27,7 +27,8 @@ void daw_streams_free(DAW_STREAMS *s) {
   }
 }
 
-int daw_stream_claim(DAW_STREAMS *s, const DAW_SAMPLE *smp, uint64_t start) {
+static int claim(DAW_STREAMS *s, const DAW_SAMPLE *smp, uint64_t start,
+                 int back) {
   for (int i = 0; i < DAW_STREAM_SLOTS; i++) {
     DAW_STREAM_SLOT *sl = &s->slot[i];
     /* taken first (the plan's threads claim at once: p2), filled, then
@@ -40,6 +41,7 @@ int daw_stream_claim(DAW_STREAMS *s, const DAW_SAMPLE *smp, uint64_t start) {
     }
     sl->sample = smp;
     sl->start = start;
+    sl->back = back;
     atomic_store_explicit(&sl->written, 0, memory_order_relaxed);
     atomic_store_explicit(&sl->read, 0, memory_order_relaxed);
     atomic_store_explicit(&sl->eof, 0, memory_order_relaxed);
@@ -48,6 +50,15 @@ int daw_stream_claim(DAW_STREAMS *s, const DAW_SAMPLE *smp, uint64_t start) {
   }
   atomic_fetch_add_explicit(&s->refused, 1, memory_order_relaxed);
   return -1;
+}
+
+int daw_stream_claim(DAW_STREAMS *s, const DAW_SAMPLE *smp, uint64_t start) {
+  return claim(s, smp, start, 0);
+}
+
+int daw_stream_claim_back(DAW_STREAMS *s, const DAW_SAMPLE *smp,
+                          uint64_t start) {
+  return claim(s, smp, start, 1);
 }
 
 void daw_stream_release(DAW_STREAMS *s, int slot) {

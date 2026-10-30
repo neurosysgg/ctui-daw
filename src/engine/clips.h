@@ -35,6 +35,7 @@ typedef struct {
   float gain; /* linear */
   int64_t fade_in, fade_out;
   int64_t clip_start, clip_end; /* the clip's frames: its fades' edges */
+  uint32_t fx; /* DAW_CLIP_*: reversed, offset's a frame of the mirror */
 } DAW_AUDIO_REGION;
 
 #define DAW_CLIP_STEP_ONE (1ull << 32)
@@ -48,10 +49,15 @@ typedef struct {
  * bars at 60 BPM, under a beat at 240) */
 uint32_t daw_clip_guess_bpm(uint64_t frames, uint32_t rate);
 
+/* audio clip c's own level, linear: its gain, its normalizing; no sign,
+ * no fades */
+float daw_clip_level(const DAW_CLIP *c);
+
 /* the sample's frame (fractional) at timeline frame f of audio clip c
  * on map m: offset + (f - its start) at its own speed, the beats since
  * its start times its frames a beat when warped -- what the waveforms
- * draw from (the player's are exact) */
+ * draw from (the player's are exact). Here and below, a reversed clip's
+ * frames are the mirror's (DAW_CLIP.fx) */
 double daw_clip_source(const DAW_CLIP *c, const DAW_TEMPO_MAP *m, int64_t f);
 /* the timeline frame where c's sample runs out (from its offset on);
  * INT64_MAX when its length isn't known */

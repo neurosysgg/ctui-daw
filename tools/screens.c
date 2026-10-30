@@ -446,6 +446,9 @@ static const CTUI_HARNESS_STEP audio_steps[] = {
     K(CTUI_HK_RIGHT), K("*"), D,
     /* a warp marker (d7b) at the playhead, moved two 16ths on */
     K("m"), D, K("\x1b[1;3C"), K("\x1b[1;3C"), D,
+    /* reversed (the marker mirrored with it), inverted; both undone */
+    K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K(CTUI_HK_UP), D, K(CTUI_HK_RIGHT),
+    K(CTUI_HK_UP), D, K("\x1a"), K("\x1a"), D,
     /* the Arrangement: the clip split a beat in, the lanes taller */
     K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K("\x05"), K("\x1b="), K("\x1b="), D,
     BYE};

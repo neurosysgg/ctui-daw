@@ -65,7 +65,20 @@ typedef struct {
  * it to frames of the sample: between two the speed is what joins them,
  * before the first and past the last its BPM's, from that marker (the
  * offset then follows them). Its gain and fades shape it: linear fades
- * in frames, from either edge. */
+ * in frames, from either edge.
+ *
+ * Its effects (the sampler's Sample section's; live, the file untouched)
+ * are `fx`. Reversed it reads its sample mirrored: frame f of everything
+ * above -- the offset, the markers, the map -- is frame total - 1 - f of
+ * the file, so trims, splits and warping work as they do forwards. */
+enum {
+  DAW_CLIP_REVERSE = 1u << 0,
+  DAW_CLIP_INVERT = 1u << 1,
+  DAW_CLIP_SWAP = 1u << 2,      /* its sides swapped */
+  DAW_CLIP_MONO = 1u << 3,      /* its sides summed */
+  DAW_CLIP_NORMALIZE = 1u << 4, /* to its file's loudest frame */
+};
+
 typedef struct {
   int64_t start;  /* ticks on the timeline */
   int64_t length; /* ticks; notes past it are cut there */
@@ -80,6 +93,7 @@ typedef struct {
   uint32_t bpm_milli;        /* its audio's tempo, thousandths of a BPM */
   DAW_WARP_MARKER *markers;  /* by tick and by frame, both rising */
   size_t n_markers, cap_markers;
+  uint32_t fx; /* DAW_CLIP_* */
   /* deactivated (session 91; Ableton's clip activator, FL's muted
    * playlist clip): kept where it is, edited as any, never played */
   int muted;
@@ -136,7 +150,8 @@ struct DAW_SAMPLE {
   /* read with every channel the file has (a convolver's response, d12),
    * not a sampler's first two */
   int all_channels;
-  /* the loudest of frames, any channel: what a sampler normalizes by */
+  /* the loudest of frames, any channel: what a sampler normalizes by; of
+   * the whole file once its waveform is made (a clip's sample) */
   float peak;
   /* a placeholder while the loader reads it (u1: path, rate, channels
    * and total known, no frames): no plan plays it -- it's filled in

@@ -475,7 +475,7 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
   const DAW_PEAKS *pk = smp->peaks;
   const DAW_TEMPO_MAP *m = &s->p->tempo;
   const int64_t end = daw_clip_end(c);
-  const float g = udsp_gain_from_db(c->gain);
+  const float g = daw_clip_level(c);
   const int64_t base = daw_arr_col_tick(v, c0);
   for (int x = 0; pk && x < 2 * w; x++) {
     int64_t t0 = base + x * v->zoom / 2, t1 = base + (x + 1) * v->zoom / 2;
@@ -489,7 +489,7 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
     int64_t f1 = daw_clip_offset_at(c, m, t1);
     f1 = f1 <= f0 ? f0 + 1 : f1;
     float lo, hi;
-    if (!daw_lane_peak_range(smp, f0, f1, &lo, &hi)) {
+    if (!daw_lane_clip_range(c, f0, f1, &lo, &hi)) {
       continue;
     }
     lo *= g;

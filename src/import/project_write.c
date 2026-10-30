@@ -16,6 +16,12 @@
 #include "files.h"
 #include "preset.h"
 
+const DAW_CLIP_FX_NAME DAW_CLIP_FX[DAW_CLIP_FX_N] = {
+    {DAW_CLIP_REVERSE, "reverse"},     {DAW_CLIP_INVERT, "invert"},
+    {DAW_CLIP_SWAP, "swap"},           {DAW_CLIP_MONO, "mono"},
+    {DAW_CLIP_NORMALIZE, "normalize"},
+};
+
 static void indent(CTUI_BUF *b, int depth) {
   ctui_buf_printf(b, "\n%*s", depth * 2, "");
 }
@@ -317,6 +323,12 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
                         c->markers[i].tick, c->markers[i].frame);
       }
       ctui_buf_printf(b, "]");
+    }
+    /* only what's on: older files' text unchanged */
+    for (size_t i = 0; i < DAW_CLIP_FX_N; i++) {
+      if (c->fx & DAW_CLIP_FX[i].flag) {
+        ctui_buf_printf(b, ", \"%s\": true", DAW_CLIP_FX[i].key);
+      }
     }
     ctui_buf_printf(b, "}");
     return;

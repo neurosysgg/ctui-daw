@@ -24,6 +24,7 @@ typedef struct {
   uint32_t in;             /* frames in the bin under way */
   float lo, hi;            /* its min and max */
   uint64_t total;          /* frames seen */
+  float peak;              /* the loudest, any channel */
   float k_lo, k_hi;        /* the bands' one-poles, by the rate */
   float z_lo, z_hi;        /* their states */
   float e[DAW_PEAK_BANDS]; /* the bin's energies */
@@ -71,6 +72,8 @@ static int peaks_add(PEAK_BUILD *b, const float *x, size_t n, uint32_t ch) {
       hi = v > hi ? v : hi;
       sum += v;
     }
+    b->peak = -lo > b->peak ? -lo : b->peak;
+    b->peak = hi > b->peak ? hi : b->peak;
     /* the mean split by two one-poles: what's under 250 Hz, what's over
      * 4 kHz, the rest between */
     sum /= (float)ch;
@@ -410,6 +413,7 @@ DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path, const char *cache,
   daw_peaks_free(s->peaks);
   s->peaks = b.pk;
   s->total = b.total;
+  s->peak = b.peak;
   return s;
 }
 
@@ -573,6 +577,7 @@ int daw_clip_load_apply(DAW_CLIP_LOAD *j) {
   s->peaks = j->b.pk;
   j->b.pk = NULL;
   s->total = j->b.total;
+  s->peak = j->b.peak;
   s->loading = 0;
   return 1;
 }

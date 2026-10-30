@@ -116,6 +116,7 @@ int daw_arr_take_used(const DAW_PROJECT *p, const DAW_TRACK *t,
   const DAW_CLIP *m = at >= 0 ? t->clips[at] : NULL;
   if (c->sample) {
     return m && m->sample == c->sample && m->warp == c->warp &&
+           ((m->fx ^ c->fx) & DAW_CLIP_REVERSE) == 0 &&
            m->bpm_milli == c->bpm_milli &&
            daw_clip_tick_of(m, &p->tempo, 0) ==
                daw_clip_tick_of(c, &p->tempo, 0);

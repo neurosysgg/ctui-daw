@@ -21,6 +21,7 @@ void daw_arr_audio_from(const DAW_PROJECT *p, DAW_CLIP *to,
   to->fade_in = from->fade_in;
   to->fade_out = from->fade_out;
   to->warp = from->warp;
+  to->fx = from->fx;
   to->bpm_milli = from->bpm_milli;
   to->offset = daw_clip_offset_at(from, &p->tempo, at);
   daw_arr_copy_markers(to, from, at - from->start);
@@ -251,6 +252,7 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c) {
   d->fade_in = c->fade_in;
   d->fade_out = c->fade_out;
   d->warp = c->warp;
+  d->fx = c->fx;
   d->bpm_milli = c->bpm_milli;
   d->muted = c->muted;
   if (!daw_arr_copy_notes(d, c, INT64_MIN, INT64_MAX, 0) ||
@@ -377,6 +379,31 @@ int daw_arr_marker_delete(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
   daw_edit_touch(h, &c->offset, sizeof c->offset);
   daw_clip_marker_remove(c, i);
   marker_offset(p, c);
+  return 1;
+}
+
+/* --- reversing ---------------------------------------------------------- */
+
+int daw_arr_clip_reverse(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c) {
+  if (!c->sample || !c->sample->total) {
+    return 0;
+  }
+  const int64_t total = (int64_t)c->sample->total;
+  int64_t last = daw_clip_offset_at(c, &p->tempo, daw_clip_end(c));
+  last = last > total ? total : last;
+  daw_arr_touch_clip(h, c);
+  /* the mirror's frames, the same stretch end to end */
+  for (size_t a = 0, b = c->n_markers; a < b; a++) {
+    const size_t e = --b;
+    const DAW_WARP_MARKER x = c->markers[a], y = c->markers[e];
+    c->markers[a] = (DAW_WARP_MARKER){c->length - y.tick, total - y.frame};
+    c->markers[e] = (DAW_WARP_MARKER){c->length - x.tick, total - x.frame};
+  }
+  c->fx ^= DAW_CLIP_REVERSE;
+  c->offset = total - last;
+  if (c->n_markers) {
+    marker_offset(p, c);
+  }
   return 1;
 }
 

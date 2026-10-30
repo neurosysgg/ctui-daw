@@ -36,7 +36,7 @@ static int open_slot(DAW_STREAMER *r, int i) {
   char err[256];
   DAW_AUDIO_FILE *f = daw_audio_open(sl->sample->path, NULL, err, sizeof err);
   int ok = f != NULL;
-  if (ok && sl->start && !daw_audio_seek(f, sl->start)) {
+  if (ok && !sl->back && sl->start && !daw_audio_seek(f, sl->start)) {
     /* no seek: read up to it */
     float skip[CHUNK * 2];
     uint64_t left = sl->start;
@@ -53,6 +53,33 @@ static int open_slot(DAW_STREAMER *r, int i) {
   }
   r->file[i] = f;
   return 1;
+}
+
+/* want frames of a slot's mirror from written on into dst, the file's
+ * read backwards; what it gave */
+static size_t read_back(DAW_AUDIO_FILE *f, const DAW_STREAM_SLOT *sl,
+                        uint64_t written, float *dst, size_t want) {
+  const uint64_t total = sl->sample->total, m = sl->start + written;
+  if (m >= total) {
+    return 0;
+  }
+  want = total - m < want ? (size_t)(total - m) : want;
+  if (!daw_audio_seek(f, total - m - want)) {
+    return 0;
+  }
+  const size_t got = daw_audio_read(f, dst, want);
+  if (got < want) {
+    return 0;
+  }
+  const uint32_t ch = sl->sample->channels;
+  for (size_t a = 0, b = want - 1; a < b; a++, b--) {
+    for (uint32_t c = 0; c < ch; c++) {
+      const float t = dst[a * ch + c];
+      dst[a * ch + c] = dst[b * ch + c];
+      dst[b * ch + c] = t;
+    }
+  }
+  return want;
 }
 
 /* as much as fits into the slot's ring; 1 if anything was read */
@@ -79,7 +106,9 @@ static int fill_slot(DAW_STREAMER *r, int i) {
     uint64_t want = DAW_STREAM_RING - at;
     want = want < space ? want : space;
     want = want < CHUNK ? want : CHUNK;
-    size_t got = daw_audio_read(r->file[i], sl->ring + at * ch, (size_t)want);
+    float *to = sl->ring + at * ch;
+    size_t got = sl->back ? read_back(r->file[i], sl, written, to, (size_t)want)
+                          : daw_audio_read(r->file[i], to, (size_t)want);
     written += got;
     atomic_store_explicit(&sl->written, written, memory_order_release);
     any |= got > 0;

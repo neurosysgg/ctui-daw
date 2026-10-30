@@ -80,6 +80,7 @@ uint64_t daw_detail_key(const DAW_DETAIL_PAINT *lp) {
   HASH(c->fade_in);
   HASH(c->fade_out);
   HASH(c->warp);
+  HASH(c->fx);
   HASH(c->bpm_milli);
   const uintptr_t u[2] = {(uintptr_t)c->sample, (uintptr_t)c->sample->peaks};
   HASH(u);
@@ -136,7 +137,6 @@ static void raw_extent(const DAW_DETAIL_PAINT *lp, double a, double b,
 }
 
 static void wave(const DAW_DETAIL_PAINT *lp, const PIC *p) {
-  const DAW_SAMPLE *smp = lp->c->sample;
   const float mid = (float)(lp->h - 1) * 0.5f;
   int prev = -1;
   double src = daw_detail_source(lp->p, lp->c, lp->from);
@@ -155,7 +155,7 @@ static void wave(const DAW_DETAIL_PAINT *lp, const PIC *p) {
     int64_t f1 = (int64_t)ceil(b);
     f1 = f1 <= f0 ? f0 + 1 : f1;
     DAW_LANE_COLUMN col;
-    if (!daw_lane_column(smp, f0, f1, &col)) {
+    if (!daw_lane_clip_column(lp->c, f0, f1, &col)) {
       prev = -1;
       continue;
     }

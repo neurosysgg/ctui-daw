@@ -258,6 +258,11 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
   }
   c->gain = (float)ctui_json_num(ctui_json_get(cv, "gain"), 0.0);
   c->muted = ctui_json_bool(ctui_json_get(cv, "muted"), 0);
+  for (size_t i = 0; i < DAW_CLIP_FX_N; i++) {
+    c->fx |= ctui_json_bool(ctui_json_get(cv, DAW_CLIP_FX[i].key), 0)
+                 ? DAW_CLIP_FX[i].flag
+                 : 0;
+  }
   c->fade_in = ctui_json_llong(ctui_json_get(cv, "fade_in"), c->fade_in);
   c->fade_out = ctui_json_llong(ctui_json_get(cv, "fade_out"), c->fade_out);
   const uint32_t bpm = ctui_json_uint(ctui_json_get(cv, "bpm_milli"), 0);

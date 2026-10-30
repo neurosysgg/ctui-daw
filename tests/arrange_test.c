@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "daw_test.h"
+#include "engine/clips.h"
 #include "engine/edit.h"
 #include "engine/plan/plan.h"
 #include "engine/render.h"
@@ -878,6 +879,46 @@ static void test_audio_clips(void) {
   free(wb);
   free(wa);
   daw_history_undo(c.h);
+
+  /* reversed: the same stretch end to end, in the mirror; its markers
+   * with it; back, where it was; undone exactly */
+  {
+    DAW_CLIP *z = daw_arr_clip_copy(w);
+    daw_clip_marker_add(z, BEAT, 1000 + 2 * 24000);
+    daw_clip_marker_add(z, 3 * BEAT, 1000 + 6 * 24000);
+    const DAW_SAMPLE *zs = z->sample;
+    DAW_SAMPLE big = *zs;
+    big.total = 1000000;
+    z->sample = &big;
+    DAW_HISTORY *zh = daw_history_new(c.p, 10);
+    const int64_t was = z->offset;
+    const int64_t tail_at = daw_clip_offset_at(z, &c.p->tempo, daw_clip_end(z));
+    daw_edit_begin(zh, "Rev", 0);
+    const int ok = daw_arr_clip_reverse(zh, c.p, z);
+    daw_edit_end(zh);
+    DAW_TEST_ASSERT(ok && (z->fx & DAW_CLIP_REVERSE) &&
+                        z->offset == 1000000 - tail_at &&
+                        z->markers[0].tick == z->length - 3 * BEAT &&
+                        z->markers[0].frame == 1000000 - (1000 + 6 * 24000) &&
+                        z->markers[1].tick == z->length - BEAT,
+                    "reversed: offset and markers in the mirror");
+    daw_history_undo(zh);
+    DAW_TEST_ASSERT(!(z->fx & DAW_CLIP_REVERSE) && z->offset == was &&
+                        z->markers[0].tick == BEAT,
+                    "undone: where it was");
+    daw_edit_begin(zh, "Rev", 0);
+    daw_arr_clip_reverse(zh, c.p, z);
+    daw_arr_clip_reverse(zh, c.p, z);
+    daw_edit_end(zh);
+    DAW_TEST_ASSERT(!(z->fx & DAW_CLIP_REVERSE) &&
+                        llabs(z->offset - was) <= 1 &&
+                        z->markers[0].tick == BEAT &&
+                        z->markers[0].frame == 1000 + 2 * 24000,
+                    "reversed back: where it was");
+    daw_history_free(zh);
+    z->sample = zs;
+    daw_clip_free(z);
+  }
 
   /* warp markers (d7b): one added changes nothing, moved the sound
    * changes, undone it's back; split, the tail's shift with it */

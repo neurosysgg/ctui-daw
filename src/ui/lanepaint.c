@@ -168,6 +168,44 @@ int daw_lane_column(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
   return 1;
 }
 
+/* the file's frames under c's [f0, f1) */
+static void clip_span(const DAW_CLIP *c, int64_t *f0, int64_t *f1) {
+  if (c->fx & DAW_CLIP_REVERSE) {
+    const int64_t total = (int64_t)c->sample->total;
+    const int64_t a = total - *f1, b = total - *f0;
+    *f0 = a < 0 ? 0 : a;
+    *f1 = b;
+  }
+}
+
+static void clip_sign(const DAW_CLIP *c, float *lo, float *hi) {
+  if (c->fx & DAW_CLIP_INVERT) {
+    const float l = *lo;
+    *lo = -*hi;
+    *hi = -l;
+  }
+}
+
+int daw_lane_clip_range(const DAW_CLIP *c, int64_t f0, int64_t f1, float *lo,
+                        float *hi) {
+  clip_span(c, &f0, &f1);
+  if (!daw_lane_peak_range(c->sample, f0, f1, lo, hi)) {
+    return 0;
+  }
+  clip_sign(c, lo, hi);
+  return 1;
+}
+
+int daw_lane_clip_column(const DAW_CLIP *c, int64_t f0, int64_t f1,
+                         DAW_LANE_COLUMN *out) {
+  clip_span(c, &f0, &f1);
+  if (!daw_lane_column(c->sample, f0, f1, out)) {
+    return 0;
+  }
+  clip_sign(c, &out->lo, &out->hi);
+  return 1;
+}
+
 void daw_lane_column_rgb(const DAW_LANE_COLUMN *c, uint8_t outer[3],
                          uint8_t inner[3]) {
   for (int k = 0; k < 3; k++) {
@@ -190,7 +228,7 @@ float daw_lane_wave_scale(const DAW_PROJECT *p, float v) {
 }
 
 float daw_lane_clip_gain(const DAW_CLIP *c, int64_t t, int64_t n) {
-  float v = udsp_gain_from_db(c->gain);
+  float v = daw_clip_level(c);
   if (t < c->fade_in) {
     v *= (float)t / (float)c->fade_in;
   }
@@ -243,6 +281,7 @@ static uint64_t hash_clip(uint64_t h, const DAW_CLIP *c) {
   HASH(h, c->fade_out);
   HASH(h, c->muted);
   HASH(h, c->warp);
+  HASH(h, c->fx);
   HASH(h, c->bpm_milli);
   h = hash_ptr(h, c->sample);
   HASH(h, c->n_notes);
@@ -385,7 +424,7 @@ static void wave(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c,
     int64_t f1 = daw_clip_offset_at(c, m, t1);
     f1 = f1 <= f0 ? f0 + 1 : f1;
     DAW_LANE_COLUMN col;
-    if (!daw_lane_column(smp, f0, f1, &col)) {
+    if (!daw_lane_clip_column(c, f0, f1, &col)) {
       continue;
     }
     const float g = daw_lane_clip_gain(c, daw_tempo_map_frame(m, t0) - cf, n);

@@ -254,6 +254,10 @@ DAW_CLIP *daw_arr_paste(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
 /* c copied out of any track (the clipboard's), freed with daw_clip_free;
  * NULL out of memory */
 DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c);
+/* audio clip c turned around, recorded: the stretch it plays read from
+ * its other end, in its mirror (DAW_CLIP.fx) or back out of it, its warp
+ * markers with it, its fades where they are. 0 if its length isn't known */
+int daw_arr_clip_reverse(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c);
 /* an empty clip on t (a MIDI track), replacing what's there */
 DAW_CLIP *daw_arr_new_clip(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                            int64_t start, int64_t length);

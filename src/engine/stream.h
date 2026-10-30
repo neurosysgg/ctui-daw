@@ -29,7 +29,11 @@
  * Frame f of the sample (f >= start) lives at (f - start) % RING of the
  * ring. The reader writes frames [start + written, start + read + RING):
  * a voice that needs a frame not written yet plays silence there and
- * counts an underrun. */
+ * counts an underrun.
+ *
+ * A slot claimed backwards (a reversed audio clip) holds the sample's
+ * mirror: its frame f is the file's total - 1 - f, the rest as above, the
+ * reader seeking back a chunk at a time. */
 
 #define DAW_STREAM_SLOTS 64
 #define DAW_STREAM_RING 32768 /* frames a slot holds ahead */
@@ -40,6 +44,7 @@ typedef struct {
   _Atomic uint32_t state;
   const DAW_SAMPLE *sample; /* the voice's, written while FREE */
   uint64_t start;           /* the first frame streamed (the head's end) */
+  int back;                 /* the voice's: frames of the mirror */
   _Atomic uint64_t written; /* frames from start the reader wrote */
   _Atomic uint64_t read;    /* frames from start the voice is past */
   _Atomic uint32_t eof;     /* the file ended at start + written */
@@ -60,6 +65,9 @@ void daw_streams_free(DAW_STREAMS *s);
 
 /* realtime: a slot for s from frame start on, -1 when none is free */
 int daw_stream_claim(DAW_STREAMS *s, const DAW_SAMPLE *smp, uint64_t start);
+/* the same in smp's mirror (smp->total known) */
+int daw_stream_claim_back(DAW_STREAMS *s, const DAW_SAMPLE *smp,
+                          uint64_t start);
 void daw_stream_release(DAW_STREAMS *s, int slot);
 
 /* realtime: frames [from, from + n) of the slot's sample into out (its

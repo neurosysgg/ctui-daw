@@ -379,6 +379,7 @@ static void test_audio(void) {
     c->fade_out = 2000;
     c->warp = 1;
     c->bpm_milli = 98500;
+    c->fx = DAW_CLIP_REVERSE | DAW_CLIP_MONO;
     daw_clip_marker_add(c, 480, 20000);
     daw_clip_marker_add(c, 1440, 50000);
   }
@@ -403,7 +404,8 @@ static void test_audio(void) {
       q && !warn[0] && q->tracks[0]->kind == DAW_TRACK_AUDIO && qc &&
           qc->sample && !strncmp(qc->sample->path, dir, strlen(dir)) &&
           qc->sample->total == s->total && qc->offset == 1234 && qc->warp &&
-          qc->bpm_milli == 98500 && qc->fade_out == 2000 && qc->sample->peaks &&
+          qc->bpm_milli == 98500 && qc->fade_out == 2000 &&
+          qc->fx == (DAW_CLIP_REVERSE | DAW_CLIP_MONO) && qc->sample->peaks &&
           qc->n_markers == 2 && qc->markers[1].tick == 1440 &&
           qc->markers[1].frame == 50000,
       "loaded: the clip's sample from the folder's copy, its "

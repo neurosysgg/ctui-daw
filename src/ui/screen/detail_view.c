@@ -39,15 +39,12 @@ static int geometry(SCREEN *s, int *w, int *h, int64_t *n) {
   return *n > 0;
 }
 
-/* frames [base, base + count) of the sample, mono, into d->raw: the head
+/* frames [base, base + count) of the file, mono, into d->raw: the head
  * in memory, past it the file (a window a screen wide, read when it
  * moves); 0 if it can't be had */
 static int raw_load(SCREEN *s, const DAW_SAMPLE *smp, int64_t base,
                     int64_t count) {
   DAW_SCREEN_DETAIL *d = &s->cz;
-  if (d->raw_smp == smp && d->raw_base == base && d->raw_n == count) {
-    return 1;
-  }
   if (count > d->raw_cap) {
     float *r = realloc(d->raw, (size_t)count * sizeof(float));
     if (!r) {
@@ -97,6 +94,41 @@ static int raw_load(SCREEN *s, const DAW_SAMPLE *smp, int64_t base,
   return got > 0;
 }
 
+/* the same as clip c plays frames [base, base + count): its mirror's
+ * reversed, its sign inverted (d->raw_base in those frames) */
+static int raw_clip(SCREEN *s, const DAW_CLIP *c, int64_t base, int64_t count) {
+  DAW_SCREEN_DETAIL *d = &s->cz;
+  const uint32_t fx = c->fx & (DAW_CLIP_REVERSE | DAW_CLIP_INVERT);
+  if (d->raw_smp == c->sample && d->raw_fx == fx && d->raw_ask == base &&
+      d->raw_ask_n == count) {
+    return 1;
+  }
+  const int64_t total = (int64_t)c->sample->total;
+  const int back = (fx & DAW_CLIP_REVERSE) != 0;
+  const int64_t last = back ? total - base : 0;
+  const int64_t first = back ? (last > count ? last - count : 0) : base;
+  const int64_t n = back ? last - first : count;
+  d->raw_smp = NULL;
+  if (n <= 0 || !raw_load(s, c->sample, first, n)) {
+    return 0;
+  }
+  if (back) {
+    for (int64_t a = 0, b = d->raw_n - 1; a < b; a++, b--) {
+      const float t = d->raw[a];
+      d->raw[a] = d->raw[b];
+      d->raw[b] = t;
+    }
+    d->raw_base = total - first - d->raw_n;
+  }
+  for (int64_t i = 0; (fx & DAW_CLIP_INVERT) && i < d->raw_n; i++) {
+    d->raw[i] = -d->raw[i];
+  }
+  d->raw_fx = fx;
+  d->raw_ask = base;
+  d->raw_ask_n = count;
+  return 1;
+}
+
 void daw_screen_detail_gfx(SCREEN *s) {
   DAW_SCREEN_DETAIL *d = &s->cz;
   int w, h;
@@ -124,8 +156,7 @@ void daw_screen_detail_gfx(SCREEN *s) {
                          .marker = {accent[0], accent[1], accent[2]},
                          .marker_sel = {0xf4, 0xf4, 0xf4}};
   int64_t base, count;
-  if (daw_detail_raw_span(&lp, &base, &count) &&
-      raw_load(s, c->sample, base, count)) {
+  if (daw_detail_raw_span(&lp, &base, &count) && raw_clip(s, c, base, count)) {
     lp.raw = d->raw;
     lp.raw_base = d->raw_base;
     lp.raw_n = d->raw_n;

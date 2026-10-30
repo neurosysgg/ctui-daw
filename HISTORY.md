@@ -4,6 +4,32 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 101 (2026-10-30) [ctui-wm 305]: the sampler's effects on audio clips
+
+The user's ask: the sampler's reverse etc on audio clips in the
+Arrangement. Clips had gain and fades already; added Rev, Invert, Swap,
+Mono and Norm (`DAW_CLIP.fx`, in the clip's panel: a click or ↑ ↓; live,
+undoable, the file untouched; project.json's keys only when on).
+
+Decided: a reversed clip reads its sample's **mirror** (frame f is the
+file's total - 1 - f). Offset, markers, trims, splits, warp and the tick
+maps are the same code as forwards; the toggle (daw_arr_clip_reverse)
+mirrors offset and markers so the same stretch plays end to end, its
+fades staying at the clip's edges. Unlike the sampler's, this reverses a
+file of any length: a slot claimed backwards (daw_stream_claim_back)
+holds the mirror, the reader seeking back a chunk at a time and flipping
+it, so the head comes last and the cue ahead covers the start as past a
+head. Invert is the region gain's sign; normalize is the whole file's
+peak, counted with the waveform (DAW_SAMPLE.peak, so splits stay level).
+The pictures read through daw_lane_clip_range / _column, the detail
+view's raw samples through raw_clip; swap and mono don't show.
+
+The controls row now slides to keep the selected one in view (at the
+screens' width the effects were past its end). Tests: clips_test's
+reverse (the mirror's frames; whole vs streamed the same bits, warped too,
+no underrun) and each effect; arrange_test's markers and undo;
+project_test's round trip; the screens case `audio`.
+
 ## Session 100 (2026-10-30) [ctui-wm 304]: the sampler's effects, the granular
 
 The user's ask: basic builtin effects on the sampler (reverse, invert,

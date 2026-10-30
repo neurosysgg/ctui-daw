@@ -4,7 +4,9 @@
  * its gain, fades, and warping (d7: Re-Pitch -- on, it follows the
  * song's tempo from its own BPM). ← → picks one, ↑ ↓ (shift: finer) or
  * the wheel moves it, Del puts it back, * and / double and halve the
- * BPM; a run of moves is one undo. A warped clip's warp markers (d7b)
+ * BPM; a run of moves is one undo. Rev, Invert, Swap, Mono and Norm are
+ * the sampler's Sample section's on the clip: a click or ↑ ↓ flips one.
+ * A warped clip's warp markers (d7b)
  * show as ▼ over its waveform: a double click adds one, a drag moves it
  * (on 16ths; shift: free), a right click takes it out; m adds one at
  * the playhead, , and . pick one, alt+← → move it, Del takes it out,
@@ -18,7 +20,19 @@
 
 #include "fx/dyn.h"
 
-enum { CV_GAIN, CV_FADE_IN, CV_FADE_OUT, CV_WARP, CV_BPM, CV_N };
+enum {
+  CV_GAIN,
+  CV_FADE_IN,
+  CV_FADE_OUT,
+  CV_WARP,
+  CV_BPM,
+  CV_REV, /* its effects, FX's order, from here */
+  CV_INVERT,
+  CV_SWAP,
+  CV_MONO,
+  CV_NORM,
+  CV_N
+};
 
 #define GAIN_MIN (-70.0f)
 #define GAIN_MAX 24.0f
@@ -27,7 +41,12 @@ enum { CV_GAIN, CV_FADE_IN, CV_FADE_OUT, CV_WARP, CV_BPM, CV_N };
 #define MARK_GRID (DAW_PPQN / 4) /* a 16th: where a marker snaps */
 
 static const char *const NAMES[CV_N] = {"Gain", "Fade in", "Fade out", "Warp",
-                                        "BPM"};
+                                        "BPM",  "Rev",     "Invert",   "Swap",
+                                        "Mono", "Norm"};
+
+static const uint32_t FX[CV_N - CV_REV] = {DAW_CLIP_REVERSE, DAW_CLIP_INVERT,
+                                           DAW_CLIP_SWAP, DAW_CLIP_MONO,
+                                           DAW_CLIP_NORMALIZE};
 
 /* the frames the clip plays: its length, or up to the sample's end */
 int64_t daw_screen_clip_frames(const SCREEN *s, const DAW_CLIP *c) {
@@ -46,7 +65,9 @@ static uint32_t guessed(const SCREEN *s, int64_t n) {
 
 static void value_text(const SCREEN *s, const DAW_CLIP *c, int k, char *buf,
                        size_t cap) {
-  if (k == CV_GAIN) {
+  if (k >= CV_REV) {
+    snprintf(buf, cap, "%s", c->fx & FX[k - CV_REV] ? "on" : "");
+  } else if (k == CV_GAIN) {
     snprintf(buf, cap, "%+.1f dB", (double)c->gain);
   } else if (k == CV_WARP) {
     snprintf(buf, cap, "%s", c->warp ? "On" : "Off");
@@ -63,22 +84,40 @@ static void value_text(const SCREEN *s, const DAW_CLIP *c, int k, char *buf,
 }
 
 /* the controls' row: each name and value, its first and last column into
- * at (for the mouse) */
+ * at (for the mouse; -1 slid off), from the first that lets the selected
+ * one fit */
 static void controls(SCREEN *s, CTUI_COMPOSITOR *cc, const DAW_CLIP *c, int row,
                      int at[CV_N][2]) {
+  char cell[CV_N][64];
+  int width[CV_N];
+  for (int k = 0; k < CV_N; k++) {
+    char v[32];
+    value_text(s, c, k, v, sizeof v);
+    snprintf(cell[k], sizeof cell[k], v[0] ? " %s %s " : " %s ", NAMES[k], v);
+    width[k] = (int)strlen(cell[k]);
+  }
+  int first = 0, span = 0;
+  for (int k = 0; k <= s->cv_sel; k++) {
+    span += width[k] + (k ? 2 : 0);
+  }
+  while (first < s->cv_sel && span > s->area_w - 2) {
+    span -= width[first++] + 2;
+  }
   int x = s->area_col + 1;
   for (int k = 0; k < CV_N; k++) {
-    char v[32], cell[64];
-    value_text(s, c, k, v, sizeof v);
-    snprintf(cell, sizeof cell, " %s %s ", NAMES[k], v);
-    const int n = (int)strlen(cell);
+    at[k][0] = at[k][1] = -1;
+    if (k < first) {
+      continue;
+    }
     if (cc) {
-      daw_screen_put_cut(s, cc, row, x, cell, s->area_col + s->area_w - x,
-                         k == s->cv_sel ? &s->sel : &s->text);
+      daw_screen_put_cut(s, cc, row, x, cell[k], s->area_col + s->area_w - x,
+                         k == s->cv_sel                          ? &s->sel
+                         : k >= CV_REV && c->fx & FX[k - CV_REV] ? &s->accent
+                                                                 : &s->text);
     }
     at[k][0] = x;
-    at[k][1] = x + n - 1;
-    x += n + 2;
+    at[k][1] = x + width[k] - 1;
+    x += width[k] + 2;
   }
 }
 
@@ -282,7 +321,17 @@ static void move(SCREEN *s, int k, int dir, int fine) {
   daw_edit_begin(s->h, NAMES[k],
                  ((uint64_t)(uintptr_t)c * 31u) ^ (s->gesture << 3) ^
                      (uint64_t)(k + 1));
-  if (k == CV_GAIN) {
+  if (k >= CV_REV) { /* flipped; put back: off */
+    const uint32_t bit = FX[k - CV_REV];
+    if (dir || (c->fx & bit)) {
+      if (k != CV_REV) {
+        daw_edit_touch(s->h, &c->fx, sizeof c->fx);
+        c->fx ^= bit;
+      } else if (!daw_arr_clip_reverse(s->h, s->p, c)) {
+        snprintf(s->msg, sizeof s->msg, "Reverse: its length isn't known yet.");
+      }
+    }
+  } else if (k == CV_GAIN) {
     daw_edit_touch(s->h, &c->gain, sizeof c->gain);
     float g = dir ? c->gain + (float)dir * (fine ? 0.1f : 0.5f) : 0.0f;
     g = roundf(g * 10.0f) / 10.0f;
@@ -540,6 +589,10 @@ int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (m->action == CTUI_MOUSE_PRESS && under >= 0) {
     s->cv_sel = under;
     s->gesture++;
+    if (under >= CV_REV && m->button == 0) {
+      move(s, under, 1, 0);
+      s->gesture++;
+    }
   }
   return 1;
 }

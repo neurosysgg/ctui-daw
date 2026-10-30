@@ -259,6 +259,8 @@ typedef struct {
   float *raw; /* the samples in view, mono */
   const DAW_SAMPLE *raw_smp;
   int64_t raw_base, raw_n, raw_cap;
+  int64_t raw_ask, raw_ask_n; /* what was asked for, as the clip plays it */
+  uint32_t raw_fx;            /* of it: reversed, inverted */
 } DAW_SCREEN_DETAIL;
 typedef struct {
   int on; /* kitty: the terminal takes them */

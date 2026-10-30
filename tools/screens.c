@@ -123,6 +123,8 @@
  *            picture clicked, the browser at ~/Documents/ctui-daw/
  *            Impulses (written at start), Halls' Large Hall TS loaded
  *            onto it, undone
+ *   granular  the starter project: a Granular on a new track, a sample
+ *            from the browser onto it, its waveform on the panel
  *   wheel    the fixture's devices: the wheel over the pan knob (not
  *            focused: nothing), the knob clicked and wheeled (a step), a
  *            click off the knobs (none focused), the wheel again
@@ -228,7 +230,7 @@ static const CTUI_HARNESS_STEP devices_steps[] = {
      * seven MIDI effects) added, undone */
     K("M"), K("a"), D, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
     K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
-    K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K("\x1a"), D,
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K("\x1a"), D,
     /* the help; back to the Arrangement */
     K("?"), D, K(CTUI_HK_ESC), Q, K(CTUI_HK_ESC), D, BYE};
 
@@ -334,6 +336,33 @@ static const CTUI_HARNESS_STEP convolver_steps[] = {
     K(CTUI_HK_DOWN CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     /* undone: no response again */
     K(CTUI_HK_ESC), K("\x1a"), D, BYE};
+
+/* daw.granular (the instruments' third) on a new track, no sample yet;
+ * the browser: Music, the sample onto it, its waveform on the panel */
+static const CTUI_HARNESS_STEP granular_steps[] = {
+    CTUI_HS_UNTIL("Layers"),
+    Q,
+    K(CTRL_SHIFT_T),
+    K("M"),
+    K("a"),
+    Q,
+    K(CTUI_HK_DOWN CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    D,
+    K("\x02"),
+    CTUI_HS_UNTIL("Music"),
+    D,
+    K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("hit.wav"),
+    D,
+    K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("on the Granular"),
+    D,
+    K(CTUI_HK_ESC),
+    D,
+    BYE};
 
 /* d11: the Arpeggiator (the picker's first) ahead of the instrument, a
  * Chord after it; the Arpeggiator's style stepped (Down, the wheel) */
@@ -546,9 +575,9 @@ static const CTUI_HARNESS_STEP returns_steps[] = {
 
 static const CTUI_HARNESS_STEP drumret_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
-    /* a new MIDI track, a drum rack on it (the picker's fourth) */
+    /* a new MIDI track, a drum rack on it (the picker's fifth) */
     K(CTRL_SHIFT_T), K("M"), K("a"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
-    K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     /* the devices: two returns (ctrl+alt+T), the first shown; its Pre */
     K(F6), K(CTRL_ALT_T), K(CTRL_ALT_T), D, K("\x1b[<0;4;33M\x1b[<0;4;33m"), D,
     K("\x1b[<0;26;33M\x1b[<0;26;33m"), D,
@@ -843,6 +872,7 @@ static const struct {
              {"split", split_steps, 1, 40, 200},
              {"midifx", midifx_steps, 1, 40, 200},
              {"convolver", convolver_steps, 1, 40, 200},
+             {"granular", granular_steps, 0, 40, 200},
              {"midirack", midirack_steps, 1, 40, 200},
              {"rackmod", rackmod_steps, 1, 40, 200},
              {"wheel", wheel_steps, 1, 30, 110},

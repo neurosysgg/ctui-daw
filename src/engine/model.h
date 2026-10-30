@@ -136,6 +136,8 @@ struct DAW_SAMPLE {
   /* read with every channel the file has (a convolver's response, d12),
    * not a sampler's first two */
   int all_channels;
+  /* the loudest of frames, any channel: what a sampler normalizes by */
+  float peak;
   /* a placeholder while the loader reads it (u1: path, rate, channels
    * and total known, no frames): no plan plays it -- it's filled in
    * place on the UI thread, then the song installed again */

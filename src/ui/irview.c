@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "engine/effects/convolver.h"
+#include "engine/instruments/granular.h"
 
 /* the file's peak over 256 stretches (both channels, its loudest one at
  * 1), kept for the last file asked about: a panel redrawn doesn't read
@@ -86,10 +87,36 @@ int daw_ui_ir_levels(const DAW_DEVICE *d, float *y, int dots) {
   return 1;
 }
 
+int daw_ui_grain_levels(const DAW_DEVICE *d, float *y, int dots) {
+  const DAW_SAMPLE *s = d && d->type == &daw_granular_type ? d->data : NULL;
+  if (!s || !s->frames || !s->frame_count || !s->channels) {
+    return 0;
+  }
+  bins(s);
+  for (int x = 0; x < dots; x++) {
+    int b0 = x * BINS / dots, b1 = (x + 1) * BINS / dots;
+    b1 = b1 > b0 ? b1 : b0 + 1;
+    float m = 0.0f;
+    for (int b = b0; b < b1 && b < BINS; b++) {
+      m = g_bins[b] > m ? g_bins[b] : m;
+    }
+    y[x] = m; /* linear: a sound's shape, not a tail's */
+  }
+  return 1;
+}
+
+void daw_ui_grain_span(const DAW_DEVICE *d, double *from, double *to) {
+  const double at = d->params[GRN_POSITION] * 0.01;
+  const double sp = d->params[GRN_SPRAY] * 0.01;
+  *from = at - sp > 0.0 ? at - sp : 0.0;
+  *to = at + sp < 1.0 ? at + sp : 1.0;
+}
+
 void daw_ui_ir_name(const DAW_DEVICE *d, char *name, size_t cap) {
-  const DAW_SAMPLE *s = d && d->type == &daw_convolver_type ? d->data : NULL;
+  const DAW_SAMPLE *s = d && daw_type_takes_sample(d->type) ? d->data : NULL;
   if (!s || !s->path) {
-    snprintf(name, cap, "No IR");
+    snprintf(name, cap,
+             d && d->type == &daw_granular_type ? "No sample" : "No IR");
     return;
   }
   const char *b = strrchr(s->path, '/');

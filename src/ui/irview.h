@@ -15,6 +15,12 @@
  * (no file, or one that didn't load) */
 int daw_ui_ir_levels(const DAW_DEVICE *d, float *y, int dots);
 
+/* A granular's sample as its panel draws it: the peak (0..1, linear) in
+ * dots columns; 0 with none. And the stretch its spray reaches, 0..1 of
+ * the sample, around the position. */
+int daw_ui_grain_levels(const DAW_DEVICE *d, float *y, int dots);
+void daw_ui_grain_span(const DAW_DEVICE *d, double *from, double *to);
+
 /* its file's name without the folder or the extension ("Large Hall"),
  * and "4.5s TS" (mono, st: stereo, TS: true stereo) as kept, size and
  * the cut applied */

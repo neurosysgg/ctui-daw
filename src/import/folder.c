@@ -775,7 +775,9 @@ DAW_DEVICE *daw_folder_add_device(DAW_CHAIN *c, const DAW_FOLDER *f) {
 
 DAW_KEYMAP *daw_folder_single(DAW_PROJECT *p, const char *path, uint64_t head,
                               int one_shot, char *err, size_t errlen) {
-  DAW_SAMPLE *s = daw_sample_load(p, path, head, err, errlen);
+  DAW_SAMPLE *s = daw_sample_load(
+      p, path, head == DAW_SAMPLE_HEAD ? DAW_SAMPLE_ONE_FILE : head, err,
+      errlen);
   if (!s) {
     return NULL;
   }

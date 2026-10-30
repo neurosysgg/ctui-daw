@@ -38,6 +38,7 @@
 #include "engine/effects/vintagecomp.h"
 #include "engine/effects/vocoder.h"
 #include "engine/instruments/fm.h"
+#include "engine/instruments/granular.h"
 #include "engine/instruments/sampler_device.h"
 #include "engine/instruments/synth.h"
 #include "engine/midifx/midifx.h"
@@ -731,6 +732,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_synth_type,
     &daw_fm_type,
     &daw_sampler_type,
+    &daw_granular_type,
     &daw_eq8_type,
     &daw_eq3_type,
     &daw_graphiceq_type,
@@ -859,6 +861,10 @@ const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *t, uint32_t *n) {
 
 int daw_type_midi(const DAW_DEVICE_TYPE *t) {
   return t->role == DAW_ROLE_MIDI || t == &MIDI_RACK;
+}
+
+int daw_type_takes_sample(const DAW_DEVICE_TYPE *t) {
+  return t == &daw_convolver_type || t == &daw_granular_type;
 }
 
 const DAW_DEVICE_TYPE *daw_device_type_at(size_t i) {

@@ -17,9 +17,10 @@
 
 /* --- the parameters ---------------------------------------------------- */
 
-enum { G_PITCH, G_AMP, G_FILTER, G_VOICE };
+enum { G_PITCH, G_AMP, G_FILTER, G_VOICE, G_SAMPLE };
 
-static const char *const GROUPS[] = {"Pitch", "Amp", "Filter", "Voice"};
+static const char *const GROUPS[] = {"Pitch", "Amp", "Filter", "Voice",
+                                     "Sample"};
 static const char *const FILTERS[] = {"off", "low", "band", "high"};
 
 #define A DAW_PARAM_AUTOMATE
@@ -46,6 +47,14 @@ static const DAW_PARAM_INFO PARAMS[SMP_PARAMS] = {
      NULL},
     {14, "pitch bend", "", -1, 1, 0, LIN, NULL, A | DAW_PARAM_HIDDEN, G_PITCH,
      NULL},
+    {15, "reverse", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_SAMPLE, NULL},
+    {16, "invert", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_SAMPLE, NULL},
+    {17, "swap sides", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_SAMPLE,
+     "swap"},
+    {18, "mono", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_SAMPLE, NULL},
+    {19, "normalize", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_SAMPLE, "norm"},
+    {20, "fade in", "ms", 0, 2000, 0, LIN, NULL, A, G_SAMPLE, NULL},
+    {21, "fade out", "ms", 0, 2000, 0, LIN, NULL, A, G_SAMPLE, NULL},
 };
 
 static int smoothed(uint32_t i) {
@@ -63,11 +72,13 @@ static int smoothed(uint32_t i) {
 typedef struct {
   const DAW_REGION *r; /* NULL: free */
   int note;
-  int held;     /* its key down: a sustain loop goes round */
-  int choked;   /* releasing fast */
-  uint32_t age; /* when it started: older ones are stolen first */
-  uint64_t pos; /* Q32, in the sample's frames */
-  double semis; /* from its root: key tracking, transpose, tune */
+  int held;       /* its key down: a sustain loop goes round */
+  int choked;     /* releasing fast */
+  uint32_t age;   /* when it started: older ones are stolen first */
+  uint64_t pos;   /* Q32, in the sample's frames (reversed: from its end) */
+  int reversed;   /* taken at its start */
+  uint64_t first; /* the frame it started on: a fade in counts from it */
+  double semis;   /* from its root: key tracking, transpose, tune */
   uint64_t step;
   double step_of; /* the semitones step is of (NaN: none yet) */
   int slot;       /* its streaming slot past the head, -1 none */
@@ -122,7 +133,8 @@ static float volume_gain(SAMPLER *s) {
   if (!daw_memo_hit(&s->volume_db, db)) {
     s->volume_db.y = db_gain(db);
   }
-  return (float)s->volume_db.y;
+  return s->p[SMP_INVERT] >= 0.5f ? -(float)s->volume_db.y
+                                  : (float)s->volume_db.y;
 }
 
 static size_t sampler_size(const DAW_SETUP *s) {
@@ -201,11 +213,20 @@ static void control(SAMPLER *s) {
 
 /* --- voices ------------------------------------------------------------ */
 
+/* the frames in memory a reversed voice mirrors: to its region's end */
+static uint64_t mirror_of(const DAW_REGION *r) {
+  const uint64_t n = r->sample->frame_count;
+  return r->end && r->end < n ? r->end : n;
+}
+
 /* where a voice's sample ends: its region's end, the head's when it
  * isn't streamed (or got no slot), else the file's once the reader found
- * it */
+ * it; reversed, at the region's offset */
 static uint64_t voice_end(const SAMPLER *s, const SVOICE *v) {
   const DAW_REGION *r = v->r;
+  if (v->reversed) {
+    return mirror_of(r) - r->offset;
+  }
   uint64_t n = r->sample->frame_count;
   if (r->sample->streamed && v->slot >= 0) {
     n = daw_stream_length(s->streams, v->slot);
@@ -222,6 +243,15 @@ static int looping(const SVOICE *v) {
          (!r->end || r->loop_end <= r->end) &&
          (r->loop_mode == DAW_LOOP_CONTINUOUS ||
           (r->loop_mode == DAW_LOOP_SUSTAIN && v->held));
+}
+
+/* the loop, in the frames the voice counts */
+static uint64_t loop_from(const SVOICE *v) {
+  return v->reversed ? mirror_of(v->r) - v->r->loop_end : v->r->loop_start;
+}
+
+static uint64_t loop_to(const SVOICE *v) {
+  return v->reversed ? mirror_of(v->r) - v->r->loop_start : v->r->loop_end;
 }
 
 static void voice_free(SAMPLER *s, SVOICE *v) {
@@ -266,8 +296,10 @@ static void choke(SAMPLER *s, uint32_t group, int all) {
 }
 
 static void voice_start(SAMPLER *s, const DAW_REGION *r, int note, int vel) {
+  const int reversed = s->p[SMP_REVERSE] >= 0.5f;
   if (!r->sample || !r->sample->frames || (r->end && r->offset >= r->end) ||
-      (!r->sample->streamed && r->offset >= r->sample->frame_count)) {
+      ((!r->sample->streamed || reversed) &&
+       r->offset >= r->sample->frame_count)) {
     return;
   }
   if (s->pos == SAMPLER_CR) {
@@ -285,7 +317,7 @@ static void voice_start(SAMPLER *s, const DAW_REGION *r, int note, int vel) {
   v->slot = -1;
   /* past its head from the first note on: the head buys the reader the
    * time it takes */
-  if (r->sample->streamed && s->streams) {
+  if (r->sample->streamed && s->streams && !reversed) {
     v->slot = daw_stream_claim(s->streams, r->sample, r->sample->frame_count);
   }
   v->r = r;
@@ -294,14 +326,19 @@ static void voice_start(SAMPLER *s, const DAW_REGION *r, int note, int vel) {
   v->note = note;
   v->held = r->trigger == DAW_TRIGGER_ATTACK;
   v->age = ++s->clock;
-  v->pos = r->offset << 32;
+  v->reversed = reversed;
+  v->first = reversed ? 0 : r->offset;
+  v->pos = v->first << 32;
   v->semis = (double)(note - r->root) * r->keytrack / 100.0 + r->transpose +
              r->tune / 100.0;
   /* velocity: its square (a level that feels even), scaled by how much
    * the region and the knob let it */
   const float x = (float)vel / 127.0f;
   const float track = r->amp_veltrack * s->p[SMP_VELOCITY];
-  const float g = (1.0f - track + track * x * x) * db_gain(r->volume);
+  float g = (1.0f - track + track * x * x) * db_gain(r->volume);
+  if (s->p[SMP_NORMALIZE] >= 0.5f && r->sample->peak > 1e-5f) {
+    g /= r->sample->peak;
+  }
   udsp_pan_gains(r->pan, UDSP_PAN_BALANCE, &v->gl, &v->gr);
   v->gl *= g;
   v->gr *= g;
@@ -445,6 +482,70 @@ static void fill(SAMPLER *s, const SVOICE *v, int64_t first, uint64_t count,
   }
 }
 
+/* the same, reversed: only what's in memory, frames from its end */
+static void fill_reversed(const SVOICE *v, int64_t first, uint64_t count,
+                          float *w) {
+  const DAW_REGION *r = v->r;
+  const uint32_t ch = r->sample->channels;
+  const int64_t last = (int64_t)mirror_of(r) - 1;
+  const int64_t stop = (int64_t)(mirror_of(r) - r->offset);
+  const int loop = looping(v);
+  const int64_t from = loop ? (int64_t)loop_from(v) : 0;
+  const int64_t to = loop ? (int64_t)loop_to(v) : 0;
+  for (uint64_t k = 0; k < count; k++) {
+    int64_t i = first + (int64_t)k;
+    if (loop && i >= to) {
+      i = from + (i - from) % (to - from);
+    }
+    float *dst = w + k * ch;
+    if (i < 0 || i >= stop) {
+      memset(dst, 0, ch * sizeof(float));
+    } else {
+      memcpy(dst, r->sample->frames + (uint64_t)(last - i) * ch,
+             ch * sizeof(float));
+    }
+  }
+}
+
+/* the sample's sides and fades on s->out, k frames from Q32 position
+ * pos: the fades in the sample's own frames, so they pitch with it */
+static void sample_fx(SAMPLER *s, const SVOICE *v, uint64_t pos, uint32_t k) {
+  const DAW_SAMPLE *smp = v->r->sample;
+  if (s->p[SMP_SWAP] >= 0.5f) {
+    for (uint32_t i = 0; i < k; i++) {
+      const float l = s->out[2 * i];
+      s->out[2 * i] = s->out[2 * i + 1];
+      s->out[2 * i + 1] = l;
+    }
+  }
+  if (s->p[SMP_MONO] >= 0.5f) {
+    for (uint32_t i = 0; i < k; i++) {
+      s->out[2 * i] = s->out[2 * i + 1] =
+          0.5f * (s->out[2 * i] + s->out[2 * i + 1]);
+    }
+  }
+  const double in = s->p[SMP_FADE_IN] * 0.001 * smp->rate;
+  const double out = s->p[SMP_FADE_OUT] * 0.001 * smp->rate;
+  const uint64_t end = voice_end(s, v);
+  if (in <= 0.0 && (out <= 0.0 || end == UINT64_MAX)) {
+    return;
+  }
+  const double one = 1.0 / 4294967296.0;
+  for (uint32_t i = 0; i < k; i++) {
+    const double p = (double)(pos + i * v->step) * one;
+    double g = 1.0;
+    if (in > 0.0 && p - (double)v->first < in) {
+      g = (p - (double)v->first) / in;
+    }
+    if (out > 0.0 && end != UINT64_MAX && (double)end - p < out) {
+      const double e = ((double)end - p) / out;
+      g *= e > 0.0 ? e : 0.0;
+    }
+    s->out[2 * i] *= (float)g;
+    s->out[2 * i + 1] *= (float)g;
+  }
+}
+
 /* k frames of voice v into s->out (stereo) and added to mix */
 static void voice_render(SAMPLER *s, SVOICE *v, float *mix, uint32_t k) {
   const DAW_REGION *r = v->r;
@@ -452,7 +553,12 @@ static void voice_render(SAMPLER *s, SVOICE *v, float *mix, uint32_t k) {
   const uint64_t idx = v->pos >> 32;
   const uint64_t wpos = (1ull << 32) | (v->pos & 0xffffffffull);
   const uint64_t count = udsp_resample_window(wpos, v->step, k);
-  fill(s, v, (int64_t)idx - 1, count, s->window);
+  if (v->reversed) {
+    fill_reversed(v, (int64_t)idx - 1, count, s->window);
+  } else {
+    fill(s, v, (int64_t)idx - 1, count, s->window);
+  }
+  const uint64_t before = v->pos;
   const uint64_t after =
       udsp_resample_cubic(s->window, ch, wpos, v->step, s->out, k);
   v->pos += after - wpos;
@@ -460,10 +566,11 @@ static void voice_render(SAMPLER *s, SVOICE *v, float *mix, uint32_t k) {
     /* round again, keeping the frame before the position inside the
      * loop (the cubic reads one back) */
     const uint64_t len = r->loop_end - r->loop_start;
-    while ((v->pos >> 32) >= r->loop_end + 1) {
+    while ((v->pos >> 32) >= loop_to(v) + 1) {
       v->pos -= len << 32;
     }
   }
+  sample_fx(s, v, before, k);
 
   if ((int)s->p[SMP_FILTER_MODE] != SMP_FILTER_OFF) {
     for (uint32_t i = 0; i < k; i++) {

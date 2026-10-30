@@ -27,6 +27,16 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, the sampler's effects and the granular (session 100 = ctui-wm 304)
+
+The sampler's Sample section and `daw.granular` (README, HISTORY.md
+"Session 100"). Open: a long streamed sample reverses and normalizes over
+its head alone (SFZ / folder regions; one file is whole up to ~3 min); no
+waveform on the sampler's own panel; the granular's picture shows the
+knob's position, not modulated or live grains, and isn't draggable; no
+drawn LFOs, unison or glide on the granular; a key's zone map or a loop
+range inside its sample; no FL / .dawproject mapping onto it.
+
 ## State, the lanes in pixels (session 99 = ctui-wm 303)
 
 Waveforms and automation 1:1 with the screen in kitty, per-track heights

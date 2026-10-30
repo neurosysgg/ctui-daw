@@ -808,8 +808,12 @@ void daw_screen_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
     daw_screen_monitor_picture(s, c, panel, k);
     return;
   }
-  if (pic->kind == DAW_PICTURE_SAMPLE) { /* a convolver's (d12) */
-    daw_screen_ir_picture(s, c, panel, k);
+  if (pic->kind == DAW_PICTURE_SAMPLE) { /* a convolver's (d12), a granular's */
+    if (pic->cols) {
+      daw_screen_grain_picture(s, c, panel, k);
+    } else {
+      daw_screen_ir_picture(s, c, panel, k);
+    }
     return;
   }
   const int row = p->views[k].row, col = p->views[k].col;
@@ -882,7 +886,11 @@ void daw_screen_picture_open(SCREEN *s, int panel, int pic) {
     return;
   }
   if (p->kind == DAW_PICTURE_SAMPLE) {
-    daw_screen_ir_browse(s, d);
+    if (p->cols) {
+      daw_screen_grain_browse(s, d);
+    } else {
+      daw_screen_ir_browse(s, d);
+    }
     return;
   }
   daw_screen_fm_open(s, d, p->kind == DAW_PICTURE_ALGORITHM ? -1 : p->target,

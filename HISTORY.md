@@ -4,6 +4,46 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 100 (2026-10-30) [ctui-wm 304]: the sampler's effects, the granular
+
+The user's ask: basic builtin effects on the sampler (reverse, invert,
+etc), and a "(standalone?)" granular sampler in the spirit of Phase
+Plant's and Serum 2's.
+
+**The sampler's Sample section** (FL's channel sampler's list, the user
+knows it, but live and undoable): reverse, invert, swap, mono, normalize,
+fade in, fade out; parameter ids 15-21, appended, so the goldens and the
+hash didn't move. A reversed voice counts frames from the region's end
+(fill_reversed: offset and loop mirrored), latched at the note so a move
+never jumps inside one. Invert is the volume ramp's sign: no click. Fades
+are in the sample's own frames, so they pitch with it. DAW_SAMPLE.peak is
+worked out in daw_sample_add. Streaming can't go backwards, so
+daw_folder_single keeps one file whole up to DAW_SAMPLE_ONE_FILE (2^23
+frames, ~3 min); past that, and for SFZ / folder regions longer than the
+head, reverse and normalize see the head only.
+
+**daw.granular**, decided standalone: it shares no voice model with the
+sampler (a cloud, not a read head), and needs the whole sample for random
+access, which is the convolver's load path, not a keymap's -- so
+daw_type_takes_sample replaced the convolver checks in the plan, devjson
+and the panel, and saving, presets and reading behind came for free.
+c-µdsp's synth/grain.h is one grain (Q32 position, signed step, a 1024
+point window table, five shapes); the device schedules them. To be the
+same bits at any block size a voice's run is cut at each grain's start
+and every frame sums in slot order, each voice with a generator of its
+own. A grain's start is moved by its wait's fraction of a frame, or note
+timing's pitch would be rounded to whole frames. The length gives way
+before the cloud fills (64 grains), so spawns aren't dropped. Measured:
+16 voices, 800 grains, stereo with the filter, 24.2 % of a core; 73 kB of
+state.
+
+Tests: c-µdsp's grain_test (windows, a constant shows the window, a ramp
+read at speed and backwards exact, past the ends, any cut the same bits);
+granular_test (a cloud's size, density isn't loudness, keys, note timing's
+train, position and scan, the matrix, release, block sizes, a hash, under
+rt_guard); sampler_test's three; project_test's round trip; the screens
+case `granular`.
+
 ## Session 99 (2026-10-30) [ctui-wm 303]: the lanes in pixels
 
 The user's ask: waveforms and automation 1:1 with the screen's pixels,

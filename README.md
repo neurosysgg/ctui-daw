@@ -687,7 +687,26 @@ or offline, and a command line:
   volume / pan, loops -- continuous, sustain, one-shot -- round robins,
   random layers, release triggers, chokes), up to 64 voices, a cubic
   resampler (c-µdsp), an amp envelope, a filter; the same bits at any
-  block size and on every build.
+  block size and on every build. Its Sample section works on the sample
+  live and leaves the file alone: reverse (taken at a note's start,
+  offset and loop mirrored), invert, swap sides, mono, normalize, fades
+  in and out in the sample's own time. One file is kept whole up to ~3
+  minutes; a streamed sample reverses and normalizes over its head.
+- **The granular** (`daw.granular`, `src/engine/instruments/granular.c`):
+  Phase Plant's and Serum 2's idea as an instrument of its own. One
+  sample read whole; up to 16 voices, each a cloud of up to 64 grains
+  (c-µdsp's `synth/grain.h`). Source: position, scan (1 the sample's
+  speed, 0 frozen, negative backwards), spray, direction. Grain: timing
+  (rate: density in Hz; note: the train at the note's frequency, tonal,
+  transpose moving its formants; beat: a division of the tempo), jitter,
+  length, window (hann, triangle, tukey, perc, swell). Sprays of pitch
+  (free, semitones, octaves), pan, level. A grain's level follows its
+  overlap, so density moves the texture and not the loudness. An amp
+  envelope, a filter; a second envelope and two LFOs through an
+  eight-row matrix (drag a source onto a knob). Add it from the
+  instruments' picker, focus it and Enter a sample in the browser, or
+  click its waveform; the spray's stretch is lit, the position marked.
+  800 grains, stereo and filtered, take ~24 % of a core.
 - **Instruments from SFZ and folders** (`src/import/sfz/sfz.c`, `folder.c`):
   our own parser for an SFZ subset (includes, defines, the
   global/master/group/region levels), and a folder of samples read by
@@ -1221,7 +1240,8 @@ src/engine/   the engine: headless, no I/O, no ctui (make boundary)
                 fm.c (daw.fm, the FM synth, Operator's shape: its sound;
                 fm_params.c its parameters and type described;
                 fm_internal.h), sampler_device.c
-                (daw.sampler over a keymap), cr.h (a gain ramped over a
+                (daw.sampler over a keymap), granular.c (daw.granular,
+                grains over one whole sample), cr.h (a gain ramped over a
                 control period)
   midifx/       arp.c (daw.arpeggiator, d11), midifx.c (the other MIDI
                 effects: chord, note length, pitch, random, scale,

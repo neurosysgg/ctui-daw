@@ -26,10 +26,10 @@ static int is_sampler(const DAW_DEVICE_TYPE *t) {
   return !strcmp(t->id, "daw.sampler");
 }
 
-/* a device whose data is one sample read whole: the convolver's
- * response (utrk.voice's sample is the project's own, project.c) */
+/* a device whose data is one sample read whole: device.h's (utrk.voice's
+ * sample is the project's own, project.c) */
 static int takes_sample(const DAW_DEVICE_TYPE *t) {
-  return !strcmp(t->id, "daw.convolver");
+  return daw_type_takes_sample(t);
 }
 
 static const char B64[] =

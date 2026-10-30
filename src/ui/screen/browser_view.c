@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <unistd.h>
 
+#include "engine/instruments/granular.h"
 #include "engine/instruments/sampler_device.h"
 
 const char *daw_screen_base_name(const char *path) {
@@ -777,6 +778,29 @@ static int load_impulse(SCREEN *s, const char *path) {
   return 1;
 }
 
+/* an audio file onto the focused Granular, in its place (an undo step);
+ * 0 with none focused */
+static int load_grains(SCREEN *s, const char *path) {
+  DAW_DEVICE *f = daw_screen_focused(s);
+  if (!f || f->type != &daw_granular_type) {
+    return 0;
+  }
+  DAW_SAMPLE *smp = ir_of(s, path);
+  if (!smp) {
+    return 1;
+  }
+  char label[320];
+  snprintf(label, sizeof label, "Load %s", daw_screen_base_name(path));
+  daw_screen_edit(s, label);
+  daw_edit_touch(s->h, &f->data, sizeof f->data);
+  f->data = smp;
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg, "%s on the Granular",
+           daw_screen_base_name(path));
+  return 1;
+}
+
 void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   char err[512];
   size_t len = strlen(path);
@@ -846,7 +870,8 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     }
     return;
   }
-  if (load_impulse(s, path) || load_clip(s, path) || load_pad(s, path)) {
+  if (load_grains(s, path) || load_impulse(s, path) || load_clip(s, path) ||
+      load_pad(s, path)) {
     return;
   }
   DAW_KEYMAP *k = map_of(s, path, MAP_SINGLE);

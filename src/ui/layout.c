@@ -619,8 +619,8 @@ int daw_ui_effects(const DAW_DEVICE_TYPE **out, int cap) {
 }
 
 int daw_ui_instruments(const DAW_DEVICE_TYPE **out, int cap) {
-  static const char *const IDS[] = {"daw.synth", "daw.fm", DAW_INSTRUMENT_RACK,
-                                    DAW_DRUM_RACK};
+  static const char *const IDS[] = {"daw.synth", "daw.fm", "daw.granular",
+                                    DAW_INSTRUMENT_RACK, DAW_DRUM_RACK};
   int n = 0;
   for (size_t i = 0; i < sizeof IDS / sizeof *IDS && n < cap; i++) {
     const DAW_DEVICE_TYPE *t = daw_device_type(IDS[i]);

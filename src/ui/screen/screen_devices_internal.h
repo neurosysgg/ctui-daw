@@ -273,6 +273,8 @@ void daw_screen_menu_style(SCREEN *s);
 
 /* --- conv_view.c (d12) -------------------------------------------------- */
 void daw_screen_ir_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_grain_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_grain_browse(SCREEN *s, const DAW_DEVICE *d);
 /* the browser at the Impulses folder, d's response picked in it */
 void daw_screen_ir_browse(SCREEN *s, const DAW_DEVICE *d);
 

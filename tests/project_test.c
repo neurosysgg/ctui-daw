@@ -23,6 +23,7 @@
 #include "import/library.h"
 #include "import/preset.h"
 #include "import/project.h"
+#include "import/sample_load.h"
 #include "import/utrk.h"
 #include "wav_fixture.h"
 
@@ -1042,6 +1043,40 @@ static void test_import(void) {
   DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
 }
 
+/* a Granular's sample and knobs through a project's folder */
+static void test_granular(void) {
+  char tmp[] = "/tmp/daw_granular_XXXXXX";
+  if (!mkdtemp(tmp)) {
+    return;
+  }
+  char wav[512], dir[512], err[256], warn[512];
+  snprintf(wav, sizeof wav, "%s/Grains.wav", tmp);
+  snprintf(dir, sizeof dir, "%s/song", tmp);
+  fx_wav(wav, RATE, RATE / 8, 55.0, 0.6, -1);
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "Grains", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.granular");
+  d->data = daw_sample_load_ir(p, wav, err, sizeof err);
+  DAW_TEST_ASSERT(d->data != NULL, "read whole: %s", err);
+  const int pos = daw_param_index(d->type, "position");
+  d->params[pos] = 42.0f;
+  DAW_TEST_ASSERT(daw_project_save(p, dir, err, sizeof err), "saved: %s", err);
+  DAW_PROJECT *q = daw_project_load(dir, 0, err, sizeof err, warn, sizeof warn);
+  DAW_TEST_ASSERT(q && q->n_tracks == p->n_tracks, "loaded: %s", err);
+  const DAW_DEVICE *e = q ? q->tracks[0]->chain.devices[0] : NULL;
+  DAW_TEST_ASSERT(e && !strcmp(e->type->id, "daw.granular") &&
+                      e->params[pos] == 42.0f,
+                  "a Granular's knobs back");
+  const DAW_SAMPLE *smp = e ? e->data : NULL;
+  DAW_TEST_ASSERT(smp && smp->frame_count == RATE / 8 && smp->all_channels,
+                  "its sample back, whole");
+  daw_project_free(p);
+  daw_project_free(q);
+  char cmd[600];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
+  (void)!system(cmd);
+}
+
 int main(void) {
   test_import();
   test_track_preset();
@@ -1060,5 +1095,6 @@ int main(void) {
   test_everything();
   test_missing();
   test_refused();
+  test_granular();
   return daw_test_summary();
 }

@@ -454,6 +454,101 @@ static void test_block_sizes(void) {
                   (unsigned long long)h);
 }
 
+/* --- the sample's own effects ---------------------------------------- */
+
+/* a one-file map on C4, a one shot */
+static DAW_KEYMAP *one_shot(DAW_SAMPLE *smp) {
+  DAW_KEYMAP *k = daw_keymap_add(P, "fx");
+  DAW_REGION *r = daw_keymap_region(k, smp);
+  r->root = 60;
+  r->loop_mode = DAW_LOOP_ONE_SHOT;
+  return k;
+}
+
+/* a held C4 at full velocity under the given settings, into g_x */
+static void fx_hit(const DAW_KEYMAP *k, const float *set) {
+  hit(k, set, 60, 1.0f, 0, 2048);
+}
+
+static void test_reverse_invert(void) {
+  /* a rising ramp of 1000 frames */
+  float *f = malloc(1000 * sizeof(float));
+  for (int i = 0; i < 1000; i++) {
+    f[i] = (float)i / 1000.0f;
+  }
+  DAW_KEYMAP *k = one_shot(daw_sample_add(P, "ramp", f, 1000, RATE, 1));
+  const float rev[] = {SMP_REVERSE, 1, -1};
+  const float inv[] = {SMP_INVERT, 1, -1};
+  fx_hit(k, NULL);
+  const float a = g_x[2 * 500];
+  DAW_TEST_ASSERT(a > 0.4f, "the ramp forwards, rising");
+  DAW_TEST_ASSERT(g_x[2 * 600] > a, "rising");
+  fx_hit(k, rev);
+  DAW_TEST_ASSERT(g_x[2 * 500] < g_x[2 * 400], "reversed, falling");
+  DAW_TEST_ASSERT(fabsf(g_x[2 * 900] - 0.1f) < 0.02f,
+                  "its first frame comes last");
+  DAW_TEST_ASSERT(g_x[2 * 1100] == 0.0f, "and it stops there");
+  fx_hit(k, inv);
+  DAW_TEST_ASSERT(g_x[2 * 500] == -a, "inverted: the same, negated");
+}
+
+static void test_reversed_loop_and_offset(void) {
+  float *f = malloc(1000 * sizeof(float));
+  for (int i = 0; i < 1000; i++) {
+    f[i] = (float)i / 1000.0f;
+  }
+  DAW_KEYMAP *k = one_shot(daw_sample_add(P, "ramp", f, 1000, RATE, 1));
+  k->regions[0].offset = 800;
+  const float rev[] = {SMP_REVERSE, 1, -1};
+  fx_hit(k, rev);
+  DAW_TEST_ASSERT(fabsf(g_x[2 * 150] - 0.85f) < 0.02f, "from the end down");
+  DAW_TEST_ASSERT(g_x[2 * 250] == 0.0f, "stopping at the offset");
+  k->regions[0].offset = 0;
+  k->regions[0].loop_mode = DAW_LOOP_CONTINUOUS;
+  k->regions[0].loop_start = 200;
+  k->regions[0].loop_end = 400;
+  /* mirrored: frames 400 down to 200 go round, 600 .. 800 of what's played */
+  fx_hit(k, rev);
+  float lo = 1.0f, hi = 0.0f;
+  for (int i = 1000; i < 2000; i++) {
+    lo = g_x[2 * i] < lo ? g_x[2 * i] : lo;
+    hi = g_x[2 * i] > hi ? g_x[2 * i] : hi;
+  }
+  DAW_TEST_ASSERT(lo > 0.19f && hi < 0.41f, "round inside the loop");
+}
+
+static void test_sides_normalize_fades(void) {
+  float *f = malloc(2 * 2000 * sizeof(float));
+  for (int i = 0; i < 2000; i++) {
+    f[2 * i] = 0.5f;
+    f[2 * i + 1] = 0.1f;
+  }
+  DAW_SAMPLE *smp = daw_sample_add(P, "st", f, 2000, RATE, 2);
+  DAW_TEST_ASSERT(smp->peak == 0.5f, "the sample's peak");
+  DAW_KEYMAP *k = one_shot(smp);
+  const float swap[] = {SMP_SWAP, 1, -1};
+  const float mono[] = {SMP_MONO, 1, -1};
+  const float norm[] = {SMP_NORMALIZE, 1, -1};
+  const float fades[] = {SMP_FADE_IN, 10, SMP_FADE_OUT, 10, -1};
+  fx_hit(k, NULL);
+  const float l = g_x[2 * 1000], r = g_x[2 * 1000 + 1];
+  DAW_TEST_ASSERT(fabsf(l - 0.5f) < 0.001f, "as it is");
+  fx_hit(k, swap);
+  DAW_TEST_ASSERT(g_x[2 * 1000] == r && g_x[2 * 1000 + 1] == l, "swapped");
+  fx_hit(k, mono);
+  DAW_TEST_ASSERT(g_x[2 * 1000] == g_x[2 * 1000 + 1], "both sides alike");
+  DAW_TEST_ASSERT(fabsf(g_x[2 * 1000] - 0.3f) < 0.001f, "their mean");
+  fx_hit(k, norm);
+  DAW_TEST_ASSERT(fabsf(g_x[2 * 1000] - 1.0f) < 0.002f, "to full scale");
+  fx_hit(k, fades);
+  DAW_TEST_ASSERT(fabsf(g_x[2 * 240] - 0.25f) < 0.01f,
+                  "half way up the fade in");
+  DAW_TEST_ASSERT(fabsf(g_x[2 * 1000] - 0.5f) < 0.001f, "untouched between");
+  DAW_TEST_ASSERT(fabsf(g_x[2 * 1760] - 0.25f) < 0.01f,
+                  "half way down the fade out");
+  DAW_TEST_ASSERT(fabsf(g_x[2 * 1999]) < 0.01f, "closed at the end");
+}
+
 int main(void) {
   T = daw_device_type("daw.sampler");
   P = daw_project_new(RATE);
@@ -466,6 +561,9 @@ int main(void) {
   test_choke_release();
   test_voices_knob();
   test_block_sizes();
+  test_reverse_invert();
+  test_reversed_loop_and_offset();
+  test_sides_normalize_fades();
   DAW_TEST_ASSERT(daw_rt_violations == 0,
                   "the realtime side allocated and locked nothing (%d)",
                   (int)daw_rt_violations);

@@ -410,6 +410,9 @@ const DAW_DEVICE_TYPE *daw_device_runtime_at(size_t i);
 /* whether t goes ahead of an instrument: a MIDI effect, a MIDI Effect
  * Rack (devices.c) */
 int daw_type_midi(const DAW_DEVICE_TYPE *t);
+/* whether t's data is one sample read whole, every channel: a
+ * convolver's response, a granular's source (devices.c) */
+int daw_type_takes_sample(const DAW_DEVICE_TYPE *t);
 /* a rack's parameter 0: the chain selector (0..127) its chains' zones
  * answer */
 #define DAW_RACK_SELECTOR 0

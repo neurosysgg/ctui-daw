@@ -69,7 +69,7 @@ static const void *data_of(const DAW_DEVICE *d) {
       ((const DAW_KEYMAP *)d->data)->loading) {
     return NULL;
   }
-  if (d->data && d->type == &daw_convolver_type &&
+  if (d->data && daw_type_takes_sample(d->type) &&
       ((const DAW_SAMPLE *)d->data)->loading) {
     return NULL;
   }

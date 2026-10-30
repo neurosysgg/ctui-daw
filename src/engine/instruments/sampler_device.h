@@ -16,6 +16,15 @@
  * the knobs, the bend. Then the filter (Simper's, per channel), the amp
  * envelope, the region's volume, pan and velocity.
  *
+ * The sample's own effects (FL's channel sampler's, here live and
+ * undoable; the file is never touched): reversed -- taken at a note's
+ * start, the region read from its end, offset and loop mirrored --,
+ * inverted, its sides swapped or summed, normalized to its loudest frame
+ * and faded at either end of what plays, in the sample's own time. What
+ * isn't in memory neither reverses nor counts for the peak: a streamed
+ * sample does so over its head (daw_folder_single keeps one file's whole
+ * up to DAW_SAMPLE_ONE_FILE).
+ *
  * Control rate as the synth's: every SAMPLER_CR frames counted from the
  * instance's start, so a render is the same bits at any block size. */
 
@@ -37,6 +46,13 @@ enum {
   SMP_RES,
   SMP_VOICES,
   SMP_BEND, /* hidden: pitch bend, -1..1 */
+  SMP_REVERSE,
+  SMP_INVERT,
+  SMP_SWAP,
+  SMP_MONO,
+  SMP_NORMALIZE,
+  SMP_FADE_IN,
+  SMP_FADE_OUT,
   SMP_PARAMS,
 };
 

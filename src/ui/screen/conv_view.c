@@ -5,6 +5,7 @@
 
 #include "screen_internal.h"
 
+#include "engine/instruments/granular.h"
 #include "ui/irview.h"
 
 void daw_screen_ir_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
@@ -63,4 +64,84 @@ void daw_screen_ir_browse(SCREEN *s, const DAW_DEVICE *d) {
   s->br_on = s->br_focus = 1;
   snprintf(s->msg, sizeof s->msg,
            "Enter loads an impulse response onto the Convolver.");
+}
+
+/* daw.granular's picture: the file's name and length, its waveform with
+ * the stretch the grains come from lit and their position marked, across
+ * the view's cells; clicked, the browser */
+void daw_screen_grain_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
+  const DAW_UI_PANEL *p = &s->lo.panel[panel];
+  const DAW_DEVICE *d = p->dev;
+  const int row = p->views[k].row, col = p->views[k].col;
+  const int w = p->views[k].w - 1, h = p->views[k].h - 1;
+  enum { MAX_W = 96 };
+  if (w < 2 || w > MAX_W || h < 2) {
+    return;
+  }
+  const int rows = h - 1, dots = 2 * w, high = 4 * rows;
+  const CTUI_CELL *st = d->bypass ? &s->dim : &s->text;
+  char name[64];
+  daw_ui_ir_name(d, name, sizeof name);
+  daw_screen_area_text(s, c, row, col, name, w, st, 0);
+  float y[MAX_W * 2];
+  if (!daw_ui_grain_levels(d, y, dots)) {
+    return;
+  }
+  const DAW_SAMPLE *smp = d->data;
+  unsigned char *bits = calloc((size_t)w * (size_t)rows, 1);
+  if (!bits) {
+    return;
+  }
+  for (int x = 0; x < dots; x++) {
+    /* mirrored about the middle: at least the centre line */
+    const int half = (int)(y[x] * (float)high * 0.5f + 0.5f);
+    const int a = high / 2 - (half ? half : 1), b = high / 2 + half;
+    for (int q = a; q < b + (half ? 0 : 1) && q < high; q++) {
+      daw_screen_dot(bits, w, x, q);
+    }
+  }
+  double from, to;
+  daw_ui_grain_span(d, &from, &to);
+  const int at = (int)(d->params[GRN_POSITION] * 0.01 * (w - 1) + 0.5);
+  for (int r = 0; r < rows; r++) {
+    for (int x = 0; x < w; x++) {
+      char u[4];
+      const unsigned char b = bits[r * w + x];
+      daw_screen_braille(u, b);
+      const double m = (x + 0.5) / w;
+      const int lit = !d->bypass && m >= from && m <= to;
+      daw_screen_area_text(s, c, row + 1 + r, col + x, b ? u : " ", 1,
+                           lit ? &s->accent : &s->dim, 0);
+      if (x == at && r == rows - 1) {
+        daw_screen_area_text(s, c, row + 1 + r, col + x, "▲", 1,
+                             d->bypass ? &s->dim : &s->text, 0);
+      }
+    }
+  }
+  free(bits);
+  char what[32];
+  snprintf(what, sizeof what, "%.1fs %s",
+           smp->rate ? (double)smp->frame_count / smp->rate : 0.0,
+           smp->channels == 1 ? "mono" : "stereo");
+  const int n = (int)strlen(what);
+  if (n + 1 < w) {
+    daw_screen_area_text(s, c, row, col + w - n, what, n, &s->dim, 0);
+  }
+}
+
+void daw_screen_grain_browse(SCREEN *s, const DAW_DEVICE *d) {
+  const DAW_SAMPLE *smp = d->data;
+  char at[4096] = "";
+  const char *pick = NULL;
+  if (smp && smp->path && strrchr(smp->path, '/')) {
+    snprintf(at, sizeof at, "%s", smp->path);
+    char *slash = strrchr(at, '/');
+    *slash = '\0';
+    pick = slash + 1;
+  }
+  if (pick) {
+    daw_browser_open(&s->br, at, pick);
+  }
+  s->br_on = s->br_focus = 1;
+  snprintf(s->msg, sizeof s->msg, "Enter loads a sample onto the Granular.");
 }

@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 
+#include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -794,6 +795,10 @@ DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,
   s->frame_count = frame_count;
   s->rate = rate;
   s->channels = channels;
+  for (uint64_t i = 0; frames && i < (uint64_t)frame_count * channels; i++) {
+    const float x = fabsf(frames[i]);
+    s->peak = x > s->peak ? x : s->peak;
+  }
   p->samples[p->n_samples++] = s;
   return s;
 }

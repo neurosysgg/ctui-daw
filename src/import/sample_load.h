@@ -10,6 +10,10 @@
  * at 48 kHz (a piano of 88 notes in ~46 MB of floats, not ~500) */
 #define DAW_SAMPLE_HEAD 65536
 
+/* a sampler's one file is kept whole up to this (~3 min at 48 kHz): it
+ * reverses, and normalizes by its true peak; past it the head as any */
+#define DAW_SAMPLE_ONE_FILE (1ull << 23)
+
 /* path's sample in p: the one already read (the same path), else read
  * now (src/io/audio.c: its first head frames, 0 whole; one longer than
  * that is streamed past its head, engine/stream.h -- unless it has a

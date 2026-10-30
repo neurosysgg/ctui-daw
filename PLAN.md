@@ -31,9 +31,12 @@ knobs and their automation aren't read.
 
 Waveforms and automation 1:1 with the screen in kitty, per-track heights
 and Auto Zoom, the detail view zoomed to samples (ctui-wm's
-notes/daw-pixels.md, steps 1-6 built; HISTORY.md session 99). Next, in
-the user's agreed order: automation ranges, copy / paste, shapes; log
-scale, vertical zoom. Open: clips drag by cells; a point stops at its
+notes/daw-pixels.md, steps 1-6 built; HISTORY.md session 99). Automation
+stretches (shapes, trim, copy / paste) and waveforms' log scale and
+vertical zoom too: the study's eight steps are built. Open: a shape's one
+cycle only (no repeats per grid); `s` in a stretch's menu is shared with
+Insert silence; a segment cut by a stretch keeps its curve but not its
+shape; clips drag by cells; a point stops at its
 neighbour; the ruler's marks are cells; a clip's title has no room in a
 1-row lane; samples are joined by a line, not a sinc; a hover shape for
 a header's edge; the detail view has no playhead.

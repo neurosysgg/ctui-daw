@@ -84,6 +84,10 @@ int daw_lane_column(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
 void daw_lane_column_rgb(const DAW_LANE_COLUMN *c, uint8_t outer[3],
                          uint8_t inner[3]);
 
+/* a sample's height as drawn, -1..1: the project's vertical zoom, or its
+ * log scale */
+float daw_lane_wave_scale(const DAW_PROJECT *p, float v);
+
 /* a clip's gain and fades at frame t of its n */
 float daw_lane_clip_gain(const DAW_CLIP *c, int64_t t, int64_t n);
 

@@ -37,6 +37,18 @@ Checked with a real pointer (tools/vptr in a headless sway): points land
 on their pixel; send-text's faked SGR pixels read kitty's centring margin
 (2 px) and aren't a test of that. `tests/lanepaint_test.c`.
 
+## Session 99, last: stretches of automation, waveforms' scales
+
+Steps 7-8 (ctui-wm's notes/daw-pixels.md). The time selection is the
+stretch: on the lanes ctrl+drag makes one (by the pixel; it used to make a
+point), its right-click menu has Ableton's shapes (ramps, triangle, sine,
+saw, square), alt+up / down or shift+drag trims it (REAPER's razor trim),
+Del, ctrl+C X V take the selected track's shown lane alone. All one
+`replace()` in src/ui/envelope.c: what's outside stays to the tick, with
+a jump at either end where the inside doesn't meet it -- a tick holds two
+points. Waveforms: alt+wheel vertical zoom, alt+G by dB over the last 60;
+both saved, the Arrangement's and the detail view's. tests/envstretch_test.c.
+
 ## Session 99, later: track heights, the detail view in pixels
 
 The user confirmed steps 1-4 on HDMI-A-1, fullscreen, no performance

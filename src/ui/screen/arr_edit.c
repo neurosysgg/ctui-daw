@@ -583,6 +583,11 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
              "Enter on an audio file puts it on the track at the cursor.");
     return;
   default:
+    if (act >= DAW_SCREEN_ARR_SHAPE &&
+        act < DAW_SCREEN_ARR_SHAPE + DAW_UI_SHAPES) {
+      daw_screen_auto_shape(s, act - DAW_SCREEN_ARR_SHAPE);
+      return;
+    }
     if (act >= DAW_SCREEN_ARR_COLOR &&
         act <= DAW_SCREEN_ARR_COLOR + DAW_SCREEN_N_COLORS) {
       daw_screen_color_tracks(s, act - DAW_SCREEN_ARR_COLOR - 1);

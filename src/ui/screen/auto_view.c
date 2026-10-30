@@ -249,12 +249,121 @@ static void move_point(SCREEN *s, int dir) {
   edited(s);
 }
 
+/* --- the selection on the lanes ------------------------------------------- */
+
+typedef int (*RANGE_EDIT)(SCREEN *s, DAW_TRACK *t, DAW_ENVELOPE *e, void *arg);
+
+/* edit on the shown lane of every track of the selection, one command;
+ * the frozen ones' devices left out; how many */
+static int on_range(SCREEN *s, const char *label, uint64_t merge,
+                    RANGE_EDIT edit, void *arg) {
+  int done = 0;
+  if (merge) {
+    daw_edit_begin(s->h, label, merge);
+  } else {
+    daw_screen_edit(s, label);
+  }
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    DAW_TRACK *t = s->p->tracks[i];
+    /* over every track (the ruler's) only the selected one's: a lane's
+     * edit isn't the song's */
+    if (!daw_screen_range_on(s, (int)i) || (s->rs.all && (int)i != s->track)) {
+      continue;
+    }
+    DAW_ENVELOPE *e = editable(s, t);
+    if (e && edit(s, t, e, arg)) {
+      done++;
+    }
+  }
+  edited(s);
+  return done;
+}
+
+static int edit_cut(SCREEN *s, DAW_TRACK *t, DAW_ENVELOPE *e, void *arg) {
+  (void)arg;
+  return daw_ui_env_cut(s->h, s->p, t, e, s->rs.a, s->rs.b);
+}
+
+static int edit_shape(SCREEN *s, DAW_TRACK *t, DAW_ENVELOPE *e, void *arg) {
+  return daw_ui_env_shape(s->h, s->p, t, e, s->rs.a, s->rs.b,
+                          *(DAW_UI_SHAPE *)arg);
+}
+
+static int edit_trim(SCREEN *s, DAW_TRACK *t, DAW_ENVELOPE *e, void *arg) {
+  return daw_ui_env_trim(s->h, s->p, t, e, s->rs.a, s->rs.b, *(float *)arg);
+}
+
+void daw_screen_auto_shape(SCREEN *s, int k) {
+  DAW_UI_SHAPE kind = (DAW_UI_SHAPE)k;
+  if (s->rs.on) {
+    on_range(s, "Automation shape", 0, edit_shape, &kind);
+  }
+}
+
+static void range_copy(SCREEN *s, int cut) {
+  DAW_TRACK *t;
+  DAW_ENVELOPE *e = lane_env(s, &t);
+  if (!e) {
+    return;
+  }
+  if (!daw_ui_env_copy(s->p, t, e, s->rs.a, s->rs.b, &s->env_board)) {
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  snprintf(s->msg, sizeof s->msg, "Automation copied: ctrl+V pastes it.");
+  if (cut) {
+    on_range(s, "Cut automation", 0, edit_cut, NULL);
+  }
+}
+
+static void board_paste(SCREEN *s) {
+  DAW_TRACK *t;
+  DAW_ENVELOPE *e = lane_env(s, &t);
+  if (e) {
+    daw_screen_edit(s, "Paste automation");
+    const int64_t at = s->rs.on ? s->rs.a : s->cursor;
+    daw_ui_env_paste(s->h, s->p, t, e, &s->env_board, at);
+    s->cursor = at + s->env_board.length;
+    edited(s);
+  }
+}
+
+/* the keys over a selection: 1 taken */
+static int range_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k, int alt,
+                     int shift, int ctrl) {
+  if (s->rs.on && alt && !ctrl &&
+      (k->type == CTUI_KEY_UP || k->type == CTUI_KEY_DOWN)) {
+    float d =
+        (k->type == CTUI_KEY_UP ? 1.0f : -1.0f) * (shift ? 0.001f : 0.01f);
+    on_range(s, "Trim automation", ((uint64_t)s->gesture << 2) ^ 0x7472696dULL,
+             edit_trim, &d);
+    return 1;
+  }
+  if (s->rs.on && k->type == CTUI_KEY_DELETE && !ctrl) {
+    on_range(s, "Delete automation", 0, edit_cut, NULL);
+    return 1;
+  }
+  if (k->type == CTUI_KEY_CHAR && s->rs.on &&
+      (k->ch == 0x03 || k->ch == 0x18)) {
+    range_copy(s, k->ch == 0x18);
+    return 1;
+  }
+  if (k->type == CTUI_KEY_CHAR && k->ch == 0x16 && s->env_board.n) {
+    board_paste(s);
+    return 1;
+  }
+  return 0;
+}
+
 int daw_screen_auto_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   const int shift = (k->mods & CTUI_MOD_SHIFT) != 0;
   const int alt = (k->mods & CTUI_MOD_ALT) != 0;
   const int ctrl = (k->mods & CTUI_MOD_CTRL) != 0;
   DAW_TRACK *t = NULL;
   DAW_ENVELOPE *e = lane_env(s, &t);
+  if (range_key(s, k, alt, shift, ctrl)) {
+    return 1;
+  }
   switch (k->type) {
   case CTUI_KEY_ENTER:
     if (!e || ctrl) {
@@ -386,8 +495,10 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col) {
   int in = 0;
   const int k = lane_of_row(s, r, &in);
+  /* ctrl: a time selection, as off the lanes */
   if (!s->auto_mode || m->action != CTUI_MOUSE_PRESS || m->button != 0 ||
-      k < 0 || s->lanes[k].take >= 0 || col < s->tl_col) {
+      k < 0 || s->lanes[k].take >= 0 || col < s->tl_col ||
+      (m->mods & CTUI_MOD_CTRL)) {
     return 0;
   }
   const int i = s->lanes[k].track;
@@ -396,12 +507,24 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (!e) {
     return t->frozen != NULL; /* locked: the click taken */
   }
+  const DAW_ARR_VIEW *v = &s->view;
+  const int x = col - s->tl_col, h = s->lanes[k].h;
+  const int64_t at_tick = daw_arr_col_tick(v, x);
+  if ((m->mods & CTUI_MOD_SHIFT) && m->py >= 0 && s->rs.on &&
+      daw_screen_range_on(s, i) && at_tick + v->zoom > s->rs.a &&
+      at_tick < s->rs.b) {
+    /* inside the selection: its stretch moved up and down */
+    s->ad.on = s->ad.trim = 1;
+    s->ad.track = i;
+    s->ad.y0 = m->py;
+    s->gesture++;
+    ctui_pointer_shape("ns-resize");
+    return 1;
+  }
   s->anchor = -1;
   daw_screen_select_track(s, i);
   s->lane_take = -1;
   s->pane = PANE_ARRANGE;
-  const DAW_ARR_VIEW *v = &s->view;
-  const int x = col - s->tl_col, h = s->lanes[k].h;
   const int lane_top = r - in;
   const int64_t tick0 = daw_arr_col_tick(v, x);
   const int alt = (m->mods & CTUI_MOD_ALT) != 0;
@@ -460,7 +583,33 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   return 1;
 }
 
+/* the selection's stretch dragged: a lane's height its whole travel */
+static int trim_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
+  int cw = 0, ch = 0;
+  if (m->action == CTUI_MOUSE_MOTION && m->button == 0 && m->py >= 0 &&
+      ctui_drawn_cell_px(&cw, &ch) == 0 && ch > 0 && s->rs.on) {
+    const int k = daw_arr_lane_find(s->lanes, s->n_lanes, s->ad.track, -1);
+    float d =
+        (float)(s->ad.y0 - m->py) / (float)((k >= 0 ? s->lanes[k].h : 1) * ch);
+    s->ad.y0 = m->py;
+    if (d != 0.0f) {
+      on_range(s, "Trim automation",
+               ((uint64_t)s->gesture << 2) ^ 0x7472696dULL, edit_trim, &d);
+    }
+    return 1;
+  }
+  if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
+    s->ad.on = s->ad.trim = 0;
+    s->gesture++;
+    ctui_pointer_shape("default");
+  }
+  return 1;
+}
+
 int daw_screen_auto_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
+  if (s->ad.trim) {
+    return trim_drag(s, m);
+  }
   if (s->ad.track >= (int)s->p->n_tracks) {
     s->ad.on = 0;
     return 1;

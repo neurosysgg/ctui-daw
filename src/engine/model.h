@@ -573,6 +573,10 @@ typedef struct {
   /* the selected track's lane enlarged (Bitwig's Auto Zoom; the view's,
    * saved, not an undo step) */
   int lane_zoom;
+  /* how waveforms are drawn (the view's, saved, not undo steps): a linear
+   * height times wave_zoom (0: 1), or by dB over the last 60 */
+  float wave_zoom;
+  int wave_log;
   int tempo_lane; /* the Arrangement's tempo lane shown (saved, no undo) */
   /* the loop brace, [loop[0], loop[1]) in ticks, and whether playback
    * loops over it (saved, an undo step) */

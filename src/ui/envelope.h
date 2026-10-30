@@ -71,6 +71,47 @@ void daw_ui_env_curve(DAW_HISTORY *h, DAW_ENVELOPE *e, size_t at, float curve);
 /* the points in [from, to) out */
 void daw_ui_env_clear(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t from,
                       int64_t to);
+/* --- a stretch of a lane (a time selection): what's outside [a, b) stays
+ * to the tick, a jump at either end where the inside doesn't meet it --
+ * one tick holds two points. 0 out of memory; t the lane's track, for its
+ * knob's value on an empty lane. */
+
+typedef enum {
+  DAW_UI_SHAPE_RAMP_UP,
+  DAW_UI_SHAPE_RAMP_DOWN,
+  DAW_UI_SHAPE_TRIANGLE,
+  DAW_UI_SHAPE_SINE,
+  DAW_UI_SHAPE_SAW,
+  DAW_UI_SHAPE_SQUARE,
+  DAW_UI_SHAPES
+} DAW_UI_SHAPE;
+/* its menu's name */
+const char *daw_ui_shape_name(DAW_UI_SHAPE k);
+
+/* the points of [a, b) gone, the line held at either end */
+int daw_ui_env_cut(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
+                   DAW_ENVELOPE *e, int64_t a, int64_t b);
+/* [a, b) one cycle of a shape over the lane's whole travel (Ableton's) */
+int daw_ui_env_shape(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
+                     DAW_ENVELOPE *e, int64_t a, int64_t b, DAW_UI_SHAPE k);
+/* [a, b) moved by delta of the travel (REAPER's razor trim) */
+int daw_ui_env_trim(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
+                    DAW_ENVELOPE *e, int64_t a, int64_t b, float delta);
+
+/* a stretch copied out: its points from 0, its length */
+typedef struct {
+  DAW_AUTO_POINT *points;
+  size_t n;
+  int64_t length;
+} DAW_UI_ENV_BOARD;
+void daw_ui_env_board_free(DAW_UI_ENV_BOARD *b);
+int daw_ui_env_copy(const DAW_PROJECT *p, const DAW_TRACK *t,
+                    const DAW_ENVELOPE *e, int64_t a, int64_t b,
+                    DAW_UI_ENV_BOARD *out);
+/* the board over [at, at + its length) */
+int daw_ui_env_paste(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
+                     DAW_ENVELOPE *e, const DAW_UI_ENV_BOARD *b, int64_t at);
+
 /* thinned (daw_env_thin, a 1 % tolerance): how many went */
 size_t daw_ui_env_thin(DAW_HISTORY *h, DAW_ENVELOPE *e);
 

@@ -962,7 +962,8 @@ a MIDI one, ctrl+G groups the
 tracks selected, Enter folds a group, ctrl+R renames, ctrl+Del deletes;
 `-` `=` zoom, alt+`-` / alt+`=` the lanes' height, alt+shift+`-` / `=`
 or a drag on a header's bottom edge a track's own (saved), alt+Z Auto
-Zoom (the selected track enlarged, Bitwig's), ctrl+F follows the
+Zoom (the selected track enlarged, Bitwig's), alt+wheel the waveforms'
+height, alt+G by dB (saved; the detail view too), ctrl+F follows the
 playhead; ctrl+1 / ctrl+2 the grid narrower / wider, ctrl+3 triplets,
 ctrl+4 snapping, ctrl+5 fixed / adaptive (Ableton's; the roll's its
 own). The mouse: drag a clip (alt: the grid's snapping the other way)

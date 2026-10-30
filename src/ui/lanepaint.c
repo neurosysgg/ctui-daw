@@ -152,6 +152,19 @@ void daw_lane_column_rgb(const DAW_LANE_COLUMN *c, uint8_t outer[3],
   }
 }
 
+#define LOG_FLOOR_DB 60.0f
+
+float daw_lane_wave_scale(const DAW_PROJECT *p, float v) {
+  const float z = p->wave_zoom > 1.0f ? p->wave_zoom : 1.0f;
+  float a = fabsf(v) * z;
+  if (p->wave_log) {
+    a = a > 0.0f ? 1.0f + 20.0f * log10f(a) / LOG_FLOOR_DB : 0.0f;
+    a = a < 0.0f ? 0.0f : a;
+  }
+  a = a > 1.0f ? 1.0f : a;
+  return v < 0.0f ? -a : a;
+}
+
 float daw_lane_clip_gain(const DAW_CLIP *c, int64_t t, int64_t n) {
   float v = udsp_gain_from_db(c->gain);
   if (t < c->fade_in) {
@@ -352,10 +365,9 @@ static void wave(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c,
       continue;
     }
     const float g = daw_lane_clip_gain(c, daw_tempo_map_frame(m, t0) - cf, n);
-    const float lo = col.lo * g < -1.0f ? -1.0f : col.lo * g;
-    const float hi = col.hi * g > 1.0f ? 1.0f : col.hi * g;
-    float rms = col.rms * g;
-    rms = rms > 1.0f ? 1.0f : rms;
+    const float lo = daw_lane_wave_scale(lp->p, col.lo * g);
+    const float hi = daw_lane_wave_scale(lp->p, col.hi * g);
+    const float rms = daw_lane_wave_scale(lp->p, col.rms * g);
     uint8_t outer[3], inner[3];
     daw_lane_column_rgb(&col, outer, inner);
     if (dim) { /* muted, or under an automation line */

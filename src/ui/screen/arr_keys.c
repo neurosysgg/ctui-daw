@@ -197,6 +197,13 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     snprintf(s->msg, sizeof s->msg, "Follow the playhead: %s",
              s->follow ? "on" : "off");
     return 1;
+  case 'g':
+  case 'G':
+    if (!alt) {
+      return 0;
+    }
+    daw_screen_wave_log(s);
+    return 1;
   case 'z':
   case 'Z':
     if (!alt) {
@@ -310,7 +317,9 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
       m->action == CTUI_MOUSE_SCROLL_DOWN) {
     const int dir = m->action == CTUI_MOUSE_SCROLL_UP ? -1 : 1;
-    if (m->mods & CTUI_MOD_CTRL) {
+    if (m->mods & CTUI_MOD_ALT) {
+      daw_screen_wave_zoom(s, dir < 0);
+    } else if (m->mods & CTUI_MOD_CTRL) {
       daw_arr_zoom(v, -dir, tc >= 0 ? tc : 0);
     } else if (m->mods & CTUI_MOD_SHIFT || r == s->ruler_row) {
       v->left += (int64_t)dir * 8 * v->zoom;

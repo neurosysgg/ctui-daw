@@ -26,6 +26,13 @@ int daw_screen_lanes_on(const SCREEN *s);
 void daw_screen_lanes_none(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
 void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
 void daw_screen_lanes_free(SCREEN *s);
+/* waveforms taller / lower, linear or by dB (the status line says) */
+void daw_screen_wave_zoom(SCREEN *s, int in);
+void daw_screen_wave_log(SCREEN *s);
+/* the time selection over track i */
+int daw_screen_range_on(const SCREEN *s, int track);
+/* shape k over the selection on its lanes */
+void daw_screen_auto_shape(SCREEN *s, int k);
 /* the clip detail view's picture (detail_view.c): on, sent, its memory */
 int daw_screen_detail_on(const SCREEN *s);
 void daw_screen_detail_gfx(SCREEN *s);

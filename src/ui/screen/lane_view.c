@@ -106,6 +106,8 @@ static uint64_t seed_of(const SCREEN *s, int w) {
   h = daw_lane_hash(h, &s->tl_col, sizeof s->tl_col);
   h = daw_lane_hash(h, &s->lane_row, sizeof s->lane_row);
   h = daw_lane_hash(h, &s->auto_mode, sizeof s->auto_mode);
+  h = daw_lane_hash(h, &s->p->wave_zoom, sizeof s->p->wave_zoom);
+  h = daw_lane_hash(h, &s->p->wave_log, sizeof s->p->wave_log);
   const DAW_TEMPO_MAP *m = &s->p->tempo;
   for (const DAW_TEMPO_SEG *g = m->segs; g; g = daw_tempo_map_next(m, g)) {
     h = daw_lane_hash(h, &g->tick, sizeof g->tick);
@@ -319,4 +321,24 @@ int daw_screen_lane_edge_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
     ctui_pointer_shape("default");
   }
   return 1;
+}
+
+/* --- how waveforms are drawn ---------------------------------------------- */
+
+#define WAVE_ZOOM_STEP 1.25f
+#define WAVE_ZOOM_MAX 64.0f
+
+void daw_screen_wave_zoom(SCREEN *s, int in) {
+  float z = s->p->wave_zoom > 1.0f ? s->p->wave_zoom : 1.0f;
+  z = in ? z * WAVE_ZOOM_STEP : z / WAVE_ZOOM_STEP;
+  z = z > WAVE_ZOOM_MAX ? WAVE_ZOOM_MAX : z;
+  s->p->wave_zoom = z <= 1.0f ? 0.0f : z;
+  snprintf(s->msg, sizeof s->msg, "Waveforms: %.1fx high.",
+           z < 1.0f ? 1.0 : (double)z);
+}
+
+void daw_screen_wave_log(SCREEN *s) {
+  s->p->wave_log = !s->p->wave_log;
+  snprintf(s->msg, sizeof s->msg, "Waveforms: %s.",
+           s->p->wave_log ? "by dB, the last 60" : "linear");
 }

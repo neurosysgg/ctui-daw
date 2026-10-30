@@ -258,6 +258,24 @@ static void test_detail_samples(void) {
   daw_project_free(p);
 }
 
+static void test_wave_scale(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TEST_ASSERT(daw_lane_wave_scale(p, 0.5f) == 0.5f, "linear by default");
+  p->wave_zoom = 4.0f;
+  DAW_TEST_ASSERT(daw_lane_wave_scale(p, 0.125f) == 0.5f &&
+                      daw_lane_wave_scale(p, -0.5f) == -1.0f,
+                  "zoomed, and clipped at the lane");
+  p->wave_zoom = 0.0f;
+  p->wave_log = 1;
+  DAW_TEST_ASSERT(fabsf(daw_lane_wave_scale(p, 1.0f) - 1.0f) < 1e-6f &&
+                      fabsf(daw_lane_wave_scale(p, 0.1f) - 2.0f / 3.0f) <
+                          1e-3f &&
+                      fabsf(daw_lane_wave_scale(p, -0.0316228f) + 0.5f) < 1e-3f,
+                  "by dB: -20 two thirds up, -30 halfway down");
+  DAW_TEST_ASSERT(daw_lane_wave_scale(p, 1e-5f) == 0.0f, "under -60 nothing");
+  daw_project_free(p);
+}
+
 int main(void) {
   test_ticks_and_pixels();
   test_values_and_pixels();
@@ -266,6 +284,7 @@ int main(void) {
   test_key();
   test_grid_px();
   test_column();
+  test_wave_scale();
   test_detail_zoom();
   test_detail_samples();
   return daw_test_summary();

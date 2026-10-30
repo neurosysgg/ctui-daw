@@ -396,6 +396,11 @@ int daw_screen_clip_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     s->gesture++;
     return 1;
   case CTUI_KEY_CHAR:
+    if (daw_screen_detail_on(s) && (k->mods & CTUI_MOD_ALT) &&
+        (k->ch == 'g' || k->ch == 'G')) {
+      daw_screen_wave_log(s);
+      return 1;
+    }
     if (daw_screen_detail_on(s) &&
         (k->ch == '-' || k->ch == '=' || k->ch == '+' || k->ch == '0' ||
          k->ch == '[' || k->ch == ']')) {
@@ -512,9 +517,11 @@ int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       m->action == CTUI_MOUSE_SCROLL_DOWN) {
     const int up = m->action == CTUI_MOUSE_SCROLL_UP;
     if (wave && daw_screen_detail_on(s) &&
-        (m->mods & (CTUI_MOD_CTRL | CTUI_MOD_SHIFT))) {
+        (m->mods & (CTUI_MOD_CTRL | CTUI_MOD_SHIFT | CTUI_MOD_ALT))) {
       int x = -1;
-      if (m->mods & CTUI_MOD_CTRL) {
+      if (m->mods & CTUI_MOD_ALT) {
+        daw_screen_wave_zoom(s, up);
+      } else if (m->mods & CTUI_MOD_CTRL) {
         daw_screen_detail_px(s, m, &x);
         daw_screen_detail_zoom(s, up, x);
       } else {

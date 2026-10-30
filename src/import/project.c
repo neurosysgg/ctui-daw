@@ -591,6 +591,11 @@ static void read_view(DAW_PROJECT *p, const CTUI_JSON *root) {
     p->key_lock = ctui_json_bool(ctui_json_get(k, "lock"), 0);
   }
   p->lane_zoom = ctui_json_bool(ctui_json_get(root, "lane_zoom"), 0);
+  p->wave_log = ctui_json_bool(ctui_json_get(root, "wave_log"), 0);
+  const double wave_zoom = ctui_json_num(ctui_json_get(root, "wave_zoom"), 0.0);
+  p->wave_zoom = wave_zoom > 64.0  ? 64.0f
+                 : wave_zoom > 1.0 ? (float)wave_zoom
+                                   : 0.0f;
   const CTUI_JSON *gs = ctui_json_get(root, "grids");
   DAW_GRIDSET *g[2] = {&p->grid_arrange, &p->grid_roll};
   for (int i = 0; gs && i < 2; i++) {

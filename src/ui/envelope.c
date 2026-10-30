@@ -305,3 +305,190 @@ void daw_ui_env_rec_end(DAW_UI_ENV_REC *r) {
   free(r->old);
   *r = (DAW_UI_ENV_REC){0};
 }
+
+/* --- a stretch ------------------------------------------------------------ */
+
+/* [a, b) of e replaced by in[n] (ticks inside [a, b], by tick; n 0: the
+ * line straight across). The line outside stays: what it was just before a
+ * and at b are points there, so the inside may jump at either end. */
+static int replace(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
+                   DAW_ENVELOPE *e, int64_t a, int64_t b,
+                   const DAW_AUTO_POINT *in, size_t n) {
+  const double before = daw_ui_env_value(p, t, e, a > 0 ? a - 1 : 0);
+  const double after = daw_ui_env_value(p, t, e, b);
+  int at_b = 0;
+  for (size_t i = 0; i < e->n_points; i++) {
+    at_b += e->points[i].tick == b;
+  }
+  touch(h, e);
+  /* a jump at b: only what it goes on from counts */
+  while (at_b > 1) {
+    size_t i = 0;
+    while (e->points[i].tick != b) {
+      i++;
+    }
+    daw_env_remove(e, i);
+    at_b--;
+  }
+  /* those to come after what goes in at b */
+  DAW_AUTO_POINT keep = {0};
+  if (at_b) {
+    for (size_t i = 0; i < e->n_points; i++) {
+      if (e->points[i].tick == b) {
+        keep = e->points[i];
+        daw_env_remove(e, i);
+        break;
+      }
+    }
+  }
+  daw_env_clear(e, a, b);
+  if (a > 0 && daw_env_insert(e, a, (float)before) < 0) {
+    return 0;
+  }
+  for (size_t i = 0; i < n; i++) {
+    const int k = daw_env_insert(e, in[i].tick, in[i].value);
+    if (k < 0) {
+      return 0;
+    }
+    e->points[k].curve = in[i].curve;
+  }
+  const int k = daw_env_insert(e, b, at_b ? keep.value : (float)after);
+  if (k < 0) {
+    return 0;
+  }
+  e->points[k].curve = keep.curve;
+  return 1;
+}
+
+int daw_ui_env_cut(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
+                   DAW_ENVELOPE *e, int64_t a, int64_t b) {
+  return replace(h, p, t, e, a, b, NULL, 0);
+}
+
+const char *daw_ui_shape_name(DAW_UI_SHAPE k) {
+  static const char *const NAMES[DAW_UI_SHAPES] = {
+      "Ramp &up", "Ramp &down", "&Triangle", "&Sine", "Sa&w", "S&quare"};
+  return NAMES[k];
+}
+
+#define SHAPE_POINTS 33 /* a sine's, straight between them */
+
+int daw_ui_env_shape(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
+                     DAW_ENVELOPE *e, int64_t a, int64_t b, DAW_UI_SHAPE k) {
+  DAW_AUTO_POINT in[SHAPE_POINTS];
+  const int64_t len = b - a;
+  size_t n = 0;
+#define PT(at, v) (in[n++] = (DAW_AUTO_POINT){a + (at), (float)(v), 0.0f})
+  switch (k) {
+  case DAW_UI_SHAPE_RAMP_UP:
+    PT(0, 0.0);
+    PT(len, 1.0);
+    break;
+  case DAW_UI_SHAPE_RAMP_DOWN:
+    PT(0, 1.0);
+    PT(len, 0.0);
+    break;
+  case DAW_UI_SHAPE_TRIANGLE:
+    PT(0, 0.0);
+    PT(len / 2, 1.0);
+    PT(len, 0.0);
+    break;
+  case DAW_UI_SHAPE_SAW:
+    PT(0, 1.0);
+    PT(len / 2, 0.0);
+    PT(len / 2, 1.0);
+    PT(len, 0.0);
+    break;
+  case DAW_UI_SHAPE_SQUARE:
+    PT(0, 1.0);
+    PT(len / 2, 1.0);
+    PT(len / 2, 0.0);
+    PT(len, 0.0);
+    break;
+  default:
+    for (int i = 0; i < SHAPE_POINTS; i++) {
+      const double u = (double)i / (SHAPE_POINTS - 1);
+      PT((int64_t)((double)len * u),
+         0.5 + 0.5 * sin(2.0 * 3.14159265358979323846 * u));
+    }
+    break;
+  }
+#undef PT
+  return replace(h, p, t, e, a, b, in, n);
+}
+
+/* the stretch's points: the line at both ends, what lies between; the
+ * caller frees them */
+static DAW_AUTO_POINT *stretch(const DAW_PROJECT *p, const DAW_TRACK *t,
+                               const DAW_ENVELOPE *e, int64_t a, int64_t b,
+                               size_t *out) {
+  DAW_AUTO_POINT *q = malloc((e->n_points + 2) * sizeof *q);
+  if (!q) {
+    return NULL;
+  }
+  size_t n = 0;
+  q[n++] = (DAW_AUTO_POINT){a, (float)daw_ui_env_value(p, t, e, a), 0.0f};
+  for (size_t i = 0; i < e->n_points; i++) {
+    if (e->points[i].tick > a && e->points[i].tick < b) {
+      q[n++] = e->points[i];
+    } else if (e->points[i].tick == a) {
+      q[0].curve = e->points[i].curve;
+    }
+  }
+  q[n++] = (DAW_AUTO_POINT){
+      b, (float)daw_ui_env_value(p, t, e, b > 0 ? b - 1 : 0), 0.0f};
+  *out = n;
+  return q;
+}
+
+int daw_ui_env_trim(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
+                    DAW_ENVELOPE *e, int64_t a, int64_t b, float delta) {
+  size_t n;
+  DAW_AUTO_POINT *q = stretch(p, t, e, a, b, &n);
+  if (!q) {
+    return 0;
+  }
+  for (size_t i = 0; i < n; i++) {
+    const float v = q[i].value + delta;
+    q[i].value = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+  }
+  const int ok = replace(h, p, t, e, a, b, q, n);
+  free(q);
+  return ok;
+}
+
+void daw_ui_env_board_free(DAW_UI_ENV_BOARD *b) {
+  free(b->points);
+  *b = (DAW_UI_ENV_BOARD){0};
+}
+
+int daw_ui_env_copy(const DAW_PROJECT *p, const DAW_TRACK *t,
+                    const DAW_ENVELOPE *e, int64_t a, int64_t b,
+                    DAW_UI_ENV_BOARD *out) {
+  size_t n;
+  DAW_AUTO_POINT *q = stretch(p, t, e, a, b, &n);
+  if (!q) {
+    return 0;
+  }
+  for (size_t i = 0; i < n; i++) {
+    q[i].tick -= a;
+  }
+  daw_ui_env_board_free(out);
+  *out = (DAW_UI_ENV_BOARD){q, n, b - a};
+  return 1;
+}
+
+int daw_ui_env_paste(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
+                     DAW_ENVELOPE *e, const DAW_UI_ENV_BOARD *b, int64_t at) {
+  DAW_AUTO_POINT *q = malloc(b->n * sizeof *q);
+  if (!q) {
+    return 0;
+  }
+  for (size_t i = 0; i < b->n; i++) {
+    q[i] = b->points[i];
+    q[i].tick += at;
+  }
+  const int ok = replace(h, p, t, e, at, at + b->length, q, b->n);
+  free(q);
+  return ok;
+}

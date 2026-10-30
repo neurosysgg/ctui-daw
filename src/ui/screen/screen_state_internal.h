@@ -166,6 +166,8 @@ enum {
   DAW_SCREEN_ARR_TIME_CUT,
   DAW_SCREEN_ARR_TIME_PASTE,
   DAW_SCREEN_ARR_TIME_DUPLICATE,
+  /* + k: DAW_UI_SHAPE k over the selection on its lanes (auto_view.c) */
+  DAW_SCREEN_ARR_SHAPE = 200,
   /* + 0: the tracks' colours taken off; + 1 + k: DAW_SCREEN_COLORS[k] */
   DAW_SCREEN_ARR_COLOR = 256,
 };
@@ -447,7 +449,8 @@ typedef struct {
   DAW_ARR_VIEW view;
   DAW_ARR_LANE lanes[DAW_SCREEN_LANES];
   int n_lanes;
-  int zoomed; /* the track Auto Zoom enlarged, + 1 */
+  int zoomed;                 /* the track Auto Zoom enlarged, + 1 */
+  DAW_UI_ENV_BOARD env_board; /* a stretch of automation copied */
   /* a track's height dragged by its header's edge */
   struct {
     int on, track, rows0, y0;
@@ -549,7 +552,7 @@ typedef struct {
   DAW_UI_ENV_REC arec;
   long long arec_ms;
   struct {
-    int on, track, point, curve, px, y0;
+    int on, track, point, curve, px, y0, trim;
     float c0;
   } ad;
 

@@ -677,6 +677,12 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
   if (p->lane_zoom) {
     ctui_buf_printf(&b, "\n  \"lane_zoom\": true,");
   }
+  if (p->wave_log) {
+    ctui_buf_printf(&b, "\n  \"wave_log\": true,");
+  }
+  if (p->wave_zoom > 1.0f) {
+    ctui_buf_printf(&b, "\n  \"wave_zoom\": %.3f,", (double)p->wave_zoom);
+  }
   if (p->tempo_lane) {
     ctui_buf_printf(&b, "\n  \"tempo_lane\": true,");
   }

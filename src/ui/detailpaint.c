@@ -72,6 +72,8 @@ uint64_t daw_detail_key(const DAW_DETAIL_PAINT *lp) {
   HASH(lp->raw_n);
   HASH(lp->bg);
   HASH(lp->marker);
+  HASH(lp->p->wave_zoom);
+  HASH(lp->p->wave_log);
   HASH(c->start);
   HASH(c->offset);
   HASH(c->gain);
@@ -111,9 +113,8 @@ static float raw_at(const DAW_DETAIL_PAINT *lp, double f) {
   return lp->raw[i] + k * (lp->raw[i + 1] - lp->raw[i]);
 }
 
-static int y_of(float v, float mid) {
-  v = v < -1.0f ? -1.0f : (v > 1.0f ? 1.0f : v);
-  return (int)lroundf(mid - v * mid);
+static int y_of(const DAW_DETAIL_PAINT *lp, float v, float mid) {
+  return (int)lroundf(mid - daw_lane_wave_scale(lp->p, v) * mid);
 }
 
 /* frames a..b of the sample as one pixel's extent, from the samples */
@@ -162,7 +163,7 @@ static void wave(const DAW_DETAIL_PAINT *lp, const PIC *p) {
     uint8_t outer[3], inner[3];
     daw_lane_column_rgb(&col, outer, inner);
     if (lp->raw && spp < 1.0) { /* a line through the samples */
-      const int y = y_of(raw_at(lp, a) * g, mid);
+      const int y = y_of(lp, raw_at(lp, a) * g, mid);
       const int lo = prev < 0 || prev > y ? y : prev;
       const int hi = prev < 0 || prev < y ? y : prev;
       for (int d = lo; d <= hi; d++) {
@@ -176,9 +177,8 @@ static void wave(const DAW_DETAIL_PAINT *lp, const PIC *p) {
     if (lp->raw) { /* the samples' own extent: a bin's is too wide */
       raw_extent(lp, a, b, &lo, &hi);
     }
-    float rms = col.rms * g;
-    rms = rms > 1.0f ? 1.0f : rms;
-    const int ya = y_of(hi * g, mid), yb = y_of(lo * g, mid);
+    const float rms = daw_lane_wave_scale(lp->p, col.rms * g);
+    const int ya = y_of(lp, hi * g, mid), yb = y_of(lp, lo * g, mid);
     const int core = rms * mid >= 0.75f && !lp->raw;
     const int ra = core ? (int)lroundf(mid - rms * mid) : 1;
     const int rb = core ? (int)lroundf(mid + rms * mid) : 0;
@@ -205,7 +205,7 @@ static void dots(const DAW_DETAIL_PAINT *lp, const PIC *p) {
     const int x = (int)floor(((double)f - a) * px);
     const double t = lp->from + x * lp->fpp;
     const float g = daw_lane_clip_gain(lp->c, (int64_t)t, lp->n);
-    const int y = y_of(lp->raw[f - lp->raw_base] * g, mid);
+    const int y = y_of(lp, lp->raw[f - lp->raw_base] * g, mid);
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
         set(p, x + dx, y + dy, WHITE);

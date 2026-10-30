@@ -764,3 +764,9 @@ static uint64_t state(const DAW_HISTORY *h) {
 void daw_history_saved(DAW_HISTORY *h) { h->saved = state(h); }
 
 int daw_history_dirty(const DAW_HISTORY *h) { return state(h) != h->saved; }
+
+void daw_history_unsaved(DAW_HISTORY *h) { h->saved = UINT64_MAX; }
+
+uint64_t daw_history_serial(const DAW_HISTORY *h) { return state(h); }
+
+int daw_history_busy(const DAW_HISTORY *h) { return h->open; }

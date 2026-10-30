@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "import/autosave.h"
 #include "import/files.h"
 #include "import/pack.h"
 #include "io/cpu.h"
@@ -76,6 +77,7 @@ void daw_screen_save_project(SCREEN *s, const char *folder) {
     return;
   }
   daw_history_saved(s->h);
+  daw_screen_autosave_drop(s);
   s->quit_asked = 0;
   if (strcmp(dir, s->dir)) {
     snprintf(s->dir, sizeof s->dir, "%s", dir);
@@ -141,6 +143,8 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   snprintf(s->dir, sizeof s->dir, "%s", dir ? dir : "");
   daw_screen_live_start(s);
   s->quit_asked = 0;
+  s->auto_file[0] = '\0'; /* the old one's, if left: offered when it opens */
+  s->auto_serial = 0;
   /* nothing points into the old project any more */
   daw_clip_free(s->board);
   s->board = NULL;
@@ -177,8 +181,9 @@ typedef struct {
   DAW_JOB job;
   char path[4096], work[4096], cache[4096];
   uint32_t rate;
-  int flp;  /* an FL Studio project's (flp.h), else a .dawproject's */
-  int open; /* a project's folder (or a package) opened, not imported */
+  int flp;     /* an FL Studio project's (flp.h), else a .dawproject's */
+  int open;    /* a project's folder (or a package) opened, not imported */
+  int recover; /* path is an autosave's, of dir, named name */
   char name[256], dir[4096];
   DAW_PROJECT *p; /* the one loaded */
   size_t lines;   /* what didn't come across */
@@ -194,7 +199,18 @@ void daw_screen_open_imported(SCREEN *s) {
     return;
   }
   daw_plugins_resolve(p, NULL, 0); /* its VST3s, those installed */
+  const int recovered = s->opened_recovered;
+  s->opened_recovered = 0;
   if (daw_screen_open_project(s, p, s->opened_name, s->opened_dir)) {
+    if (recovered) {
+      daw_history_unsaved(s->h);
+      s->auto_serial = UINT64_MAX; /* written again before any edit */
+      snprintf(s->msg, sizeof s->msg, "Restored: not saved yet (ctrl+S).");
+      return;
+    }
+    if (daw_screen_autosave_offer(s)) {
+      return; /* its question on the line */
+    }
     if (s->opened_as_is) {
       snprintf(s->msg, sizeof s->msg, "Opened %.500s", s->opened_dir);
     } else if (s->opened_lines) {
@@ -212,6 +228,14 @@ void daw_screen_open_imported(SCREEN *s) {
  * it, unpacked into first when it isn't there */
 static void open_run(IMPORT_JOB *m) {
   char err[512], warn[1024] = "";
+  if (m->recover) {
+    m->p = daw_autosave_load(m->path, DAW_SAMPLE_HEAD, err, sizeof err, warn,
+                             sizeof warn);
+    if (!m->p) {
+      snprintf(m->err, sizeof m->err, "Not restored: %.600s", err);
+    }
+    return;
+  }
   if (daw_pack_is(m->path)) {
     if (!daw_pack_open_beside(m->path, m->dir, sizeof m->dir, err,
                               sizeof err)) {
@@ -314,6 +338,7 @@ static void import_apply(DAW_JOB *j, void *ui) {
   snprintf(s->opened_dir, sizeof s->opened_dir, "%s", m->dir);
   s->opened_lines = m->lines;
   s->opened_as_is = m->open;
+  s->opened_recovered = m->recover;
   if (!s->in_wait) {
     daw_screen_open_imported(s);
   }
@@ -370,6 +395,36 @@ void daw_screen_import(SCREEN *s, const char *path) { post(s, path, 0); }
 
 void daw_screen_open_folder(SCREEN *s, const char *path) { post(s, path, 1); }
 
+/* the autosave in file as the project now, in its folder under its name */
+void daw_screen_recover(SCREEN *s, const char *file) {
+  if (daw_loader_has(s->loader, IMPORT_KEY)) {
+    snprintf(s->msg, sizeof s->msg, "Already opening one (Esc stops it).");
+    return;
+  }
+  IMPORT_JOB *m = calloc(1, sizeof(*m));
+  if (!m) {
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  m->open = m->recover = 1;
+  snprintf(m->path, sizeof m->path, "%s", file);
+  snprintf(m->dir, sizeof m->dir, "%s", s->dir);
+  snprintf(m->name, sizeof m->name, "%.255s", s->title);
+  m->job.run = import_run;
+  m->job.apply = import_apply;
+  m->job.free = import_free;
+  m->job.key = IMPORT_KEY;
+  s->pj_on = 0;
+  if (!s->loader) {
+    import_run(&m->job);
+    import_apply(&m->job, s);
+    import_free(&m->job);
+    return;
+  }
+  daw_loader_post(s->loader, &m->job);
+  snprintf(s->msg, sizeof s->msg, "Restoring...");
+}
+
 /* ctrl+S: into its folder; the first time (or ctrl+shift+S) the folder
  * asked, a name under the projects folder offered */
 void daw_screen_begin_save(SCREEN *s, int as) {
@@ -409,6 +464,7 @@ int daw_screen_quit(SCREEN *s) {
              "Unsaved changes: ctrl+S saves, q again quits without.");
     return 1;
   }
+  daw_screen_autosave_drop(s); /* left by the user: not a crash */
   ctui_app_quit();
   return 0;
 }

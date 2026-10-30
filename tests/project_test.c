@@ -10,15 +10,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "daw_test.h"
 #include "engine/automation.h"
 #include "engine/control.h"
+#include "engine/edit.h"
 #include "engine/modulator.h"
 #include "engine/render.h"
 #include "engine/scale.h"
 #include "import/audio_clip.h"
+#include "import/autosave.h"
 #include "import/folder.h"
 #include "import/library.h"
 #include "import/preset.h"
@@ -1079,7 +1082,82 @@ static void test_granular(void) {
   (void)!system(cmd);
 }
 
+#define CHECK(c) DAW_TEST_ASSERT(c, #c)
+
+/* an autosave: the project's text apart from its folder, restored whole */
+static void test_autosave(void) {
+  char tmp[] = "/tmp/daw-project-XXXXXX";
+  if (!mkdtemp(tmp)) {
+    return;
+  }
+  char dir[512], err[256], warn[512], path[4096], old[4096], other[4096];
+  char *state = getenv("XDG_STATE_HOME");
+  state = state ? strdup(state) : NULL;
+  setenv("XDG_STATE_HOME", tmp, 1);
+  snprintf(dir, sizeof dir, "%s/Song", tmp);
+  DAW_PROJECT *p = daw_utrk_import("data/utrk/fixture.utrk", err, sizeof err,
+                                   warn, sizeof warn);
+  time_t when;
+  CHECK(p && daw_project_save(p, dir, err, sizeof err));
+  CHECK(daw_autosave_path(dir, path, sizeof path));
+  CHECK(daw_autosave_path(NULL, other, sizeof other));
+  CHECK(strcmp(path, other) != 0);
+  CHECK(!daw_autosave_pending(dir, old, sizeof old, &when));
+
+  struct stat before, after;
+  char file[600];
+  snprintf(file, sizeof file, "%s/project.json", dir);
+  CHECK(!stat(file, &before));
+  struct timespec pause = {0, 20000000};
+  nanosleep(&pause, NULL); /* a later mtime than the save's */
+  CHECK(daw_autosave_write(p, path, err, sizeof err));
+  CHECK(!stat(file, &after));
+  CHECK(before.st_mtim.tv_sec == after.st_mtim.tv_sec &&
+        before.st_mtim.tv_nsec == after.st_mtim.tv_nsec);
+
+  CHECK(daw_autosave_pending(dir, old, sizeof old, &when));
+  CHECK(when > 0);
+  struct stat st;
+  CHECK(stat(path, &st) != 0); /* aside: a new one can't overwrite it */
+  CHECK(!daw_autosave_pending(dir, other, sizeof other, &when));
+  DAW_PROJECT *q =
+      daw_autosave_load(old, 0, err, sizeof err, warn, sizeof warn);
+  CHECK(q != NULL);
+  char *a = p ? daw_project_text(p, NULL, err, sizeof err) : NULL;
+  char *b = q ? daw_project_text(q, NULL, err, sizeof err) : NULL;
+  CHECK(a && b && !strcmp(a, b));
+  free(a);
+  free(b);
+  daw_project_free(q);
+
+  /* saved since: what's left is older, not offered */
+  CHECK(daw_autosave_write(p, path, err, sizeof err));
+  nanosleep(&pause, NULL);
+  CHECK(daw_project_save(p, dir, err, sizeof err));
+  CHECK(!daw_autosave_pending(dir, old, sizeof old, &when));
+
+  DAW_HISTORY *h = daw_history_new(p, 4);
+  if (h) {
+    CHECK(!daw_history_dirty(h));
+    daw_history_unsaved(h);
+    CHECK(daw_history_dirty(h));
+    daw_history_saved(h);
+    CHECK(!daw_history_dirty(h));
+    daw_history_free(h);
+  }
+  daw_project_free(p);
+  if (state) {
+    setenv("XDG_STATE_HOME", state, 1);
+    free(state);
+  } else {
+    unsetenv("XDG_STATE_HOME");
+  }
+}
+
+#undef CHECK
+
 int main(void) {
+  test_autosave();
   test_import();
   test_track_preset();
   test_library();

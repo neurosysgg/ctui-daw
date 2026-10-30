@@ -43,6 +43,7 @@ void daw_screen_import(SCREEN *s, const char *path);
 /* a project's folder, or a package (unpacked into the folder beside it
  * first), loaded behind and opened as it is */
 void daw_screen_open_folder(SCREEN *s, const char *path);
+void daw_screen_recover(SCREEN *s, const char *file);
 void daw_screen_edit(SCREEN *s, const char *label);
 /* the loop brace at [a, b) and looping or not: an undo step, played */
 void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b);
@@ -172,6 +173,11 @@ int daw_screen_mixer_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
  * lasts; heard at once without a new song when it's a track's or the
  * master's (a rack chain's builds one, as a send turned on does) */
 void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v);
+/* autosave_view.c */
+void daw_screen_autosave_tick(SCREEN *s, long long now);
+void daw_screen_autosave_drop(SCREEN *s);
+int daw_screen_autosave_offer(SCREEN *s);
+
 /* Enter on a volume typed (TYPE_MIXER): set, or the reason in msg */
 void daw_screen_mixer_typed(SCREEN *s);
 /* return track i's sends taken pre / post fader, flipped (a command) */

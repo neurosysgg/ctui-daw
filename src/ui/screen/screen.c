@@ -629,6 +629,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     }
   }
   daw_screen_auto_tick(s);
+  daw_screen_autosave_tick(s, t);
   daw_screen_export_tick(s);
   daw_screen_freeze_tick(s);
   if (t - s->midi_names_ms >= 1000) {
@@ -763,6 +764,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     }
   }
   s.rec_offset_ms = daw_screen_config_number("record_offset_ms", 0.0);
+  s.auto_ms = (long long)(daw_screen_config_number("autosave", 60.0) * 1000.0);
   const unsigned threads =
       daw_cpu_threads((int)daw_screen_config_number("threads", 0.0));
   s.pool = threads > 1 ? daw_pool_new(threads) : NULL;
@@ -856,6 +858,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   ctui_mouse_pixels_enable();
   ctui_kitty_keys_enable_events();
   daw_screen_activity(&s);
+  daw_screen_autosave_offer(&s);
   ctui_app_run(&s.app, screen, 0);
 
   daw_screen_live_end(&s);

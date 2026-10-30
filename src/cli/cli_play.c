@@ -447,6 +447,13 @@ int daw_cli_cmd_screen(int argc, char **argv) {
     }
     song = beside;
   }
+  /* a project's folder whole: an autosave names its files as the model
+   * does, and may be read from elsewhere */
+  char whole[4096], found[4096];
+  if (song && daw_project_is(song, found, sizeof found) &&
+      realpath(found, whole)) {
+    song = whole;
+  }
   DAW_PROJECT *p = song ? daw_cli_load_head(song, DAW_SAMPLE_HEAD) : starter();
   if (!p) {
     if (!song) {

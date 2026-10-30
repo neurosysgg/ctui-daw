@@ -1120,6 +1120,16 @@ offering ~/Music/ctui-daw/NAME; a bare name goes there, `~` is home),
 ctrl+shift+S into another; the transport bar's • means unsaved changes,
 and quitting with them asks once.
 
+Unsaved changes are autosaved every minute (config.json's `"autosave"`, in
+seconds; 0 off) under `~/.local/state/ctui-daw/autosave`, one file a project
+-- project.json stays what you saved, nothing is collected. A save or a
+quit removes it, so one that's left means a session that ended early: the
+next open of that project (or of a new one, for one never saved) offers it
+in a menu. Restored, it counts as unsaved until ctrl+S; declined or Esc, it
+stays there as `*.old.json`, the last one kept. A plugin's state is the one
+it last gave (a save, a preset): what changed only inside its editor since
+isn't in it.
+
 The browser's places: home and ~/Music, plus a config's
 (`~/.config/ctui-daw/config.json`, else ctui-wm's):
 

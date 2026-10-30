@@ -27,6 +27,13 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, autosave (session 102 = ctui-wm 306)
+
+README, HISTORY.md "Session 102". Open: a plugin's state is the last one it
+gave (what changed only in its editor isn't in an autosave, nor counts as a
+change: asking would wait, up to 10 s, on the UI's thread); two sessions of
+one project, or two unsaved ones, share a file; only one `.old.json` kept.
+
 ## State, audio clips' effects (session 101 = ctui-wm 305)
 
 Rev, Invert, Swap, Mono, Norm on audio clips (README, HISTORY.md "Session
@@ -969,8 +976,8 @@ clip envelopes).
   folds are saved; the loop is both since session 49); no scrollbars (the wheel,
   the arrows); the lanes are drawn whole each frame (a few thousand
   cells, no kitty images yet).
-- The project file and undo (d3a's leftovers): no autosave or crash
-  recovery; only single files are collected (an SFZ or a sample folder
+- The project file and undo (d3a's leftovers): only single files are
+  collected (an SFZ or a sample folder
   stays where it is: a "collect all" later); after a save the model
   still names the originals (each save compares the copies, byte for
   byte); keymaps no device uses any more stay in memory until the

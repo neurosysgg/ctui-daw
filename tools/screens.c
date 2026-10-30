@@ -42,6 +42,8 @@
  *   import   the starter project, ~/Music/song.dawproject opened from the
  *            browser (imported into ~/Music/ctui-daw/song): its markers,
  *            a group, a placeholder for a CLAP synth, an audio clip
+ *   autosave no song, what a session left behind in the state folder:
+ *            the menu asking, restored, ctrl+Q asking as it's unsaved
  *   library  the starter project, a project in ~/Music (the fixture
  *            saved): the browser into it -- its tracks, the first's
  *            devices, back -- and that track imported (the library, l1)
@@ -155,6 +157,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <utime.h>
 
 #define K(lit) CTUI_HS_KEYS(lit)
 /* a press and release of button b at (c, r), 1-based */
@@ -488,6 +491,21 @@ static const CTUI_HARNESS_STEP libplace_steps[] = {
     K("s"), CTUI_HS_UNTIL("Preset name"), D, K(CTUI_HK_ENTER),
     CTUI_HS_UNTIL("Saved as"), D, K(CTUI_HK_ENTER), CTUI_HS_UNTIL("from A"), D,
     K(CTUI_HK_ESC), D, BYE};
+
+static const CTUI_HARNESS_STEP autosave_steps[] = {
+    /* what a session left: offered over the starter, restored (a track
+     * the starter hasn't), unsaved: ctrl+Q asks */
+    CTUI_HS_UNTIL("ended early"),
+    D,
+    K("r"),
+    CTUI_HS_UNTIL("Restored"),
+    CTUI_HS_GONE("Restore the"),
+    D,
+    K("\x11"),
+    CTUI_HS_UNTIL("Unsaved"),
+    K("\x11"),
+    CTUI_HS_ENDED,
+    CTUI_HS_END};
 
 static const CTUI_HARNESS_STEP projects_steps[] = {
     CTUI_HS_UNTIL("PROJECTS"), D,
@@ -849,6 +867,7 @@ static const struct {
              {"audio", audio_steps, 0, 30, 110},
              {"import", import_steps, 0, 30, 110},
              {"projects", projects_steps, 0, 30, 130},
+             {"autosave", autosave_steps, 0, 30, 110},
              {"library", library_steps, 0, 30, 110},
              {"libplace", libplace_steps, 0, 30, 110},
              {"inputs", inputs_steps, 0, 30, 110},
@@ -1036,6 +1055,29 @@ static int put_song(const char *path, const char *wav) {
 
 /* the sandbox at sb: HOME with ~/Music and a sample in it (and, song
  * set, a .dawproject) */
+/* an autosave left by a session: a track of its own, a fixed time */
+static int autosave_left(const char *sb) {
+  static const char *const dirs[] = {
+      "home/.local", "home/.local/state", "home/.local/state/ctui-daw",
+      "home/.local/state/ctui-daw/autosave", NULL};
+  static const char text[] =
+      "{\"ctui-daw\": \"project\", \"version\": 1, \"rate\": 48000,\n"
+      "  \"length\": 0, \"tempo\": [{\"tick\": 0, \"num\": \"2880000000\",\n"
+      "    \"den\": \"115200000\", \"beats\": 4}],\n"
+      "  \"tracks\": [{\"id\": 1, \"name\": \"Rescued\", \"kind\": \"midi\",\n"
+      "    \"parent\": -1, \"chain\": {\"name\": \"Rescued\", \"volume\": "
+      "0.5,\n"
+      "      \"devices\": []}}]}\n";
+  char path[4096];
+  snprintf(path, sizeof path,
+           "%s/home/.local/state/ctui-daw/autosave/"
+           "untitled.json",
+           sb);
+  const struct utimbuf at = {1000000000, 1000000000};
+  return mkdirs(sb, dirs) || put_file(path, text, sizeof text - 1) ||
+         utime(path, &at);
+}
+
 static int sandbox(const char *sb, int song) {
   static const char *const dirs[] = {"home", "home/Music", "home/.config",
                                      "home/.config/ctui-daw", NULL};
@@ -1222,6 +1264,7 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
       "/bin/sh", "-c", "exec \"$0\" --driver null 2>/dev/null", bin, NULL};
   if (sandbox(sb, cases[c].steps == import_steps) != 0 ||
       vst3_dir(sb, cases[c].steps == plugins_steps) != 0 ||
+      (cases[c].steps == autosave_steps && autosave_left(sb) != 0) ||
       (cases[c].steps == projects_steps && projects_dir(sb, bin) != 0) ||
       (cases[c].steps == library_steps && library_dir(sb, bin) != 0) ||
       (cases[c].steps == libplace_steps && libplace_dir(sb, bin) != 0)) {

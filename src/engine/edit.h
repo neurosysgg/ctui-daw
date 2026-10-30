@@ -113,5 +113,13 @@ size_t daw_history_redos(const DAW_HISTORY *h);
 void daw_history_saved(DAW_HISTORY *h);
 /* whether it changed since (an undo back to it: not) */
 int daw_history_dirty(const DAW_HISTORY *h);
+/* it counts as changed whatever's undone: a project restored from an
+ * autosave, which no file holds */
+void daw_history_unsaved(DAW_HISTORY *h);
+/* what the project is now, by the command it stands on: another value,
+ * another project */
+uint64_t daw_history_serial(const DAW_HISTORY *h);
+/* a gesture's command open: the model in the middle of an edit */
+int daw_history_busy(const DAW_HISTORY *h);
 
 #endif

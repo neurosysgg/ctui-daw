@@ -121,6 +121,7 @@ enum {
   DAW_SCREEN_ACT_DEV,         /* arg: DAW_SCREEN_DEV_* */
   DAW_SCREEN_ACT_DEV_ADD,     /* arg: the picker's index */
   DAW_SCREEN_ACT_FREEZE_TAIL, /* arg: the ms, 0 auto (d9e) */
+  DAW_SCREEN_ACT_RECOVER,     /* arg: 1 the autosave restored */
 };
 /* what the Arrangement's menus do (daw_screen_arranger_act) */
 enum {
@@ -396,7 +397,14 @@ typedef struct {
   DAW_PROJECT *opened;
   char opened_name[256], opened_dir[4096];
   size_t opened_lines;
-  int opened_as_is; /* a project's folder opened, not an import */
+  int opened_as_is;     /* a project's folder opened, not an import */
+  int opened_recovered; /* an autosave's: unsaved from the start */
+  /* the autosave (autosave_view.c): every auto_ms (config.json's
+   * "autosave", seconds; 0 never), the command it was written at, its
+   * file while there is one, one left over and offered */
+  long long auto_ms, auto_last;
+  uint64_t auto_serial;
+  char auto_file[4096], auto_old[4096];
   /* the Projects view (session 90; ctrl+O, and at the start without a
    * song): over everything while pj_on; pj_ask once Enter met unsaved
    * changes; a click's time and row (a double click opens) */

@@ -4,6 +4,22 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 102 (2026-10-30) [ctui-wm 306]: autosave
+
+Autosave and crash recovery (import/autosave.c, ui/screen/autosave_view.c):
+every 60 s while there are unsaved changes. `daw_project_text(p, NULL)` was
+already what's needed: nothing collected, nothing beside the file, states
+inline, so an autosave has no side effect on the folder and the file lives
+in $XDG_STATE_HOME/ctui-daw/autosave by the folder's hash (untitled.json
+without one). On the UI's thread: 9.5 ms on the largest of the user's
+projects, text and write. A save or a user's quit drops it; anything else
+(a kill, a closed terminal) leaves it, offered at the next open if newer
+than project.json. Offered means moved aside to *.old.json at once, so a
+menu escaped can't lose it to the next autosave. Restored projects are
+dirty (daw_history_unsaved). A project's folder is made absolute at the
+command line: an autosave's paths are the model's, read from anywhere.
+Not asked for plugins' states (a save's up to 10 s wait).
+
 ## Session 101 (2026-10-30) [ctui-wm 305]: the sampler's effects on audio clips
 
 The user's ask: the sampler's reverse etc on audio clips in the

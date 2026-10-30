@@ -588,7 +588,14 @@ static void key_act(SCREEN *s, int act, int arg) {
 
 int daw_screen_menus_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
   const int act = it->act;
-  if (act >= DAW_SCREEN_ACT_GRID_WIDTH && act <= DAW_SCREEN_ACT_GRID_SNAP) {
+  if (act == DAW_SCREEN_ACT_RECOVER) {
+    if (it->arg) {
+      daw_screen_recover(s, s->auto_old);
+    } else {
+      snprintf(s->msg, sizeof s->msg, "Left in %.600s", s->auto_old);
+    }
+  } else if (act >= DAW_SCREEN_ACT_GRID_WIDTH &&
+             act <= DAW_SCREEN_ACT_GRID_SNAP) {
     grid_act(s, act, it->arg);
   } else if (act >= DAW_SCREEN_ACT_TEMPO_TYPE &&
              act <= DAW_SCREEN_ACT_LOOP_OFF) {

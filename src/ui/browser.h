@@ -76,6 +76,17 @@ typedef struct {
  * project's folder's length in *dir_len; NULL when it isn't */
 const char *daw_browser_inside(const char *path, size_t *dir_len);
 
+/* the files under a folder, for a search (a walk: the loader's) */
+typedef struct {
+  char **path; /* from the folder searched; absolute over the places */
+  uint8_t *kind;
+  size_t n;
+} DAW_BROWSER_INDEX;
+
+/* at most this many files indexed, and results listed */
+#define DAW_BROWSER_INDEX_MAX 300000
+#define DAW_BROWSER_RESULTS 2000
+
 typedef struct {
   char path[4096]; /* the folder listed; "" the places */
   DAW_BROWSER_ENTRY *e;
@@ -87,6 +98,12 @@ typedef struct {
   const DAW_BROWSER_PLUGIN_INFO *plugins;
   size_t n_plugins;
   const DAW_LIBRARY *library; /* the Library place's: the caller's */
+  /* a search (/): what's under path listed in its place, by the words of
+   * query, the folder's list back once it ends; index NULL while the walk
+   * is still going */
+  int searching;
+  char query[128];
+  DAW_BROWSER_INDEX *index;
 } DAW_BROWSER;
 
 /* at the places: home (and ~/Music when there is one) */
@@ -112,6 +129,22 @@ const DAW_LIB_CANDIDATE *daw_browser_candidate(const DAW_BROWSER *b);
 /* path listed ("" the places), the cursor on its first entry -- or on
  * select's name when it's there (coming back up); 0 if it won't open */
 int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select);
+
+/* the files under roots' folders, hidden ones and project folders left
+ * out, links to folders not followed; names from the folder with one
+ * root, whole with several. cancelled (may be NULL) stops it */
+DAW_BROWSER_INDEX *daw_browser_index(const char *const *roots, size_t n,
+                                     const _Atomic int *cancelled);
+void daw_browser_index_free(DAW_BROWSER_INDEX *x);
+/* a search begun over the folder listed; 0 where there's no walking it
+ * (the Plugins and Library places, inside a project) */
+int daw_browser_search_begin(DAW_BROWSER *b);
+/* the walk's result (taken; freed if the search has ended) */
+void daw_browser_search_index(DAW_BROWSER *b, DAW_BROWSER_INDEX *x);
+/* the list: names holding every word of query, any case */
+void daw_browser_search(DAW_BROWSER *b, const char *query);
+/* the folder's own list back */
+void daw_browser_search_end(DAW_BROWSER *b);
 
 /* the cursor moved by delta, kept in the list and in rows rows of view */
 void daw_browser_move(DAW_BROWSER *b, int delta, int rows);

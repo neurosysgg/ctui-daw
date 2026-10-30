@@ -162,6 +162,7 @@ static const ITEM ROLL[] = {
 
 static const ITEM AUDIO[] = {
     {"Enter (browser)", "An audio file: a clip (a loop warped to the song)"},
+    {"/ (browser)", "Search the folder and what's under it (the places: all)"},
     {"Enter  double click", "A clip's settings under the Arrangement"},
     {"← →", "Gain / fade in / fade out / warp / BPM / the effects"},
     {"↑ ↓  wheel", "Change it (shift: finer); warp: Re-Pitch on / off"},
@@ -181,6 +182,8 @@ static const ITEM ARRANGE_TRACKS[] = {
     {"ctrl+shift+T", "A new MIDI track after the selected one"},
     {"ctrl+alt+T", "A new return track (A, B, ...: after them all)"},
     {"ctrl+G", "The tracks selected into a group"},
+    {"ctrl+alt+↑ ↓", "The tracks selected moved (or drag a name)"},
+    {"alt+← →", "The device in focus moved (or drag its title)"},
     {"Enter  click ▾", "Fold / unfold a group"},
     {"ctrl+R", "Rename the track"},
     {"ctrl+Del", "Delete the tracks selected"},

@@ -34,6 +34,10 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     if (!t) {
       return 1;
     }
+    if (alt && ctrl) {
+      daw_screen_tracks_step(s, dir); /* the tracks selected, moved */
+      return 1;
+    }
     if (alt) {
       int to = daw_screen_clip(s)
                    ? daw_screen_like_lane(s, daw_screen_clip(s), dir)
@@ -302,6 +306,57 @@ static void header_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
   }
 }
 
+/* a header dragged: the line between tracks it's over, a group's lower
+ * half inside it; let go, the tracks go there */
+int daw_screen_track_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
+  if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
+    daw_screen_lanes_make(s);
+    const int k = daw_screen_arr_lane_at(s, r);
+    const int n_all = (int)daw_project_first_return(s->p);
+    s->tmove.moved = 1;
+    ctui_pointer_shape("grabbing");
+    if (k < 0 || s->lanes[k].track >= n_all) {
+      s->tmove.to = n_all;
+      s->tmove.parent = -1;
+      for (int i = s->n_lanes - 1; i >= 0; i--) {
+        if (s->lanes[i].track < n_all) {
+          s->tmove.row =
+              s->lane_row - s->view.top + s->lanes[i].row + s->lanes[i].h;
+          break;
+        }
+      }
+      return 1;
+    }
+    const DAW_ARR_LANE *L = &s->lanes[k];
+    const DAW_TRACK *t = s->p->tracks[L->track];
+    const int top = s->lane_row - s->view.top + L->row;
+    const int lower = (r - top) * 2 >= L->h;
+    if (!lower) {
+      s->tmove.to = L->track;
+      s->tmove.parent = t->parent;
+      s->tmove.row = top;
+    } else if (t->kind == DAW_TRACK_GROUP && !t->folded) {
+      s->tmove.to = L->track + 1;
+      s->tmove.parent = L->track;
+      s->tmove.row = top + L->h;
+    } else {
+      s->tmove.to = daw_arr_subtree_end(s->p, L->track) + 1;
+      s->tmove.parent = t->parent;
+      s->tmove.row = top + L->h;
+    }
+    return 1;
+  }
+  if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
+    const int moved = s->tmove.moved;
+    s->tmove.on = 0;
+    ctui_pointer_shape("default");
+    if (moved) {
+      daw_screen_tracks_to(s, s->tmove.to, s->tmove.parent);
+    }
+  }
+  return 1;
+}
+
 int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                               int col) {
   DAW_ARR_VIEW *v = &s->view;
@@ -383,6 +438,10 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                       now - s->click_ms < DOUBLE_MS &&
                       s->lanes[k].track == s->track && s->lanes[k].take < 0;
     header_click(s, m, k, r, col);
+    if (on_name && !again && !(m->mods & (CTUI_MOD_SHIFT | CTUI_MOD_CTRL)) &&
+        s->lanes[k].take < 0) {
+      s->tmove = (__typeof__(s->tmove)){.on = 1};
+    }
     if (again) {
       s->click_ms = 0;
       if (s->p->tracks[s->track]->kind != DAW_TRACK_GROUP) {

@@ -981,6 +981,19 @@ static void ruler(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play) {
   }
 }
 
+/* where a dragged header would land: a line over the headers */
+void daw_screen_track_drop_view(SCREEN *s, CTUI_COMPOSITOR *c) {
+  const int row = s->tmove.row;
+  if (!s->tmove.on || !s->tmove.moved || row < s->lane_row ||
+      row > s->lane_row + s->lane_rows) {
+    return;
+  }
+  const int y = row - (row == s->lane_row + s->lane_rows);
+  for (int x = 0; x < TRACKS_W - 1; x++) {
+    daw_screen_put(s, c, y, daw_screen_left(s) + x, "━", &s->accent);
+  }
+}
+
 void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   const DAW_ARR_VIEW *v = &s->view;
   const int64_t play = daw_tempo_map_tick(&s->p->tempo, s->st.frame);
@@ -1116,4 +1129,5 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   daw_screen_put(s, c, mrow, daw_screen_left(s) + 1, "Master", &s->dim);
   daw_screen_meter(s, c, mrow, daw_screen_left(s) + TRACKS_W - 11,
                    daw_engine_meter(s->e, 0));
+  daw_screen_track_drop_view(s, c);
 }

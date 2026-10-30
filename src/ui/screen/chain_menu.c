@@ -380,6 +380,67 @@ void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act) {
   }
 }
 
+/* d to index to of its chain, or the reason on the line */
+static void device_to(SCREEN *s, DAW_DEVICE *d, DAW_CHAIN *c, size_t at,
+                      size_t to) {
+  char label[96];
+  snprintf(label, sizeof label, "Move %s", d->type->name);
+  daw_screen_edit(s, label);
+  if (daw_edit_device_move(s->h, c, at, to)) {
+    daw_screen_done(s);
+    daw_screen_reinstall(s);
+  } else {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg,
+             "It stays among its own: MIDI effects, the instrument, effects.");
+  }
+}
+
+/* alt+<- ->: the focused device a place along its chain */
+void daw_screen_device_step(SCREEN *s, int dir) {
+  DAW_DEVICE *d = daw_screen_focused(s);
+  size_t at;
+  int owner;
+  DAW_CHAIN *c = d ? daw_project_find(s->p, d, &at, &owner) : NULL;
+  if (c && !daw_screen_frozen(s, daw_screen_track(s)) &&
+      (dir > 0 ? at + 1 < c->n_devices : at > 0)) {
+    device_to(s, d, c, at, dir > 0 ? at + 1 : at - 1);
+  }
+}
+
+/* a device's title dragged: let go on another device of its chain, it
+ * takes that place */
+int daw_screen_device_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                           int col) {
+  if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
+    ctui_pointer_shape("grabbing");
+    return 1;
+  }
+  if (m->action != CTUI_MOUSE_RELEASE && m->button >= 0) {
+    return 0;
+  }
+  const uint32_t id = s->dev_drag;
+  s->dev_drag = 0;
+  ctui_pointer_shape("default");
+  DAW_DEVICE *d = daw_project_device(s->p, id);
+  const DAW_UI_HIT hit =
+      daw_ui_hit(&s->lo, r - s->area_row, col - s->area_col + s->scroll);
+  const DAW_DEVICE *on = hit.kind != DAW_UI_HIT_NONE && hit.panel >= 0
+                             ? s->lo.panel[hit.panel].dev
+                             : NULL;
+  size_t at, to;
+  int owner, owner2;
+  DAW_CHAIN *c = d ? daw_project_find(s->p, d, &at, &owner) : NULL;
+  if (c && on && on != d && !daw_screen_frozen(s, daw_screen_track(s))) {
+    if (daw_project_find(s->p, on, &to, &owner2) == c) {
+      device_to(s, d, c, at, to);
+    } else {
+      snprintf(s->msg, sizeof s->msg, "Devices move along their own chain.");
+    }
+  }
+  return 1;
+}
+
 void daw_screen_remove_focused(SCREEN *s) {
   DAW_DEVICE *d = daw_screen_focused(s);
   size_t at;

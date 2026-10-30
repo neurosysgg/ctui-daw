@@ -27,6 +27,14 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, moves, chasing, search (session 103 = ctui-wm 307)
+
+README, HISTORY.md "Session 103". Open: returns don't move (sends go by their
+order); a device moves along its own chain only, not to another track or a
+rack's chain; notes aren't chased after a count-in or over a loop's wrap; the
+search covers files, not folders, the Plugins or Library places, nor a
+linked folder; browser auto-preview and favourites still to do.
+
 ## State, clips' looks and the roll's rubber band (session 102 = ctui-wm 306)
 
 A clip's own name and colour (its menu; saved, undone, kept by splits and
@@ -714,8 +722,7 @@ clip envelopes).
   lanes draw its lines only two columns apart and more. The key:
   project-wide (Ableton 12 has a clip's too), no fold to the scale, notes
   played (step input, recording) aren't moved into it. The mouse: no
-  drag on an empty lane making a clip, devices not reordered by dragging,
-  a take lane has no menu; draw mode draws at the
+  drag on an empty lane making a clip, a take lane has no menu; draw mode draws at the
   keyboard's velocity.
 
 - FM (d8's leftovers so far): the operators' tables read in scalar code
@@ -973,9 +980,7 @@ clip envelopes).
   one (the synth, the racks); no racks' chains added, no devices moved;
   the help scrolls below ~60 rows (two columns).
 - The Arrangement (d3b's leftovers): one clip selected at a time (the one
-  under the cursor; a time selection takes a range); no track
-  reordering, ungrouping or track heights per track (alt+- / =
-  sets them all); the song's end isn't marked on the ruler, the length
+  under the cursor; a time selection takes a range); no ungrouping; the song's end isn't marked on the ruler, the length
   only grows (deleting the last clip leaves it); a clip dragged moves at
   the column's resolution (zoom in for finer), a press on a narrow clip
   can't trim its start; the follow and the folds aren't undo steps (the
@@ -1008,7 +1013,7 @@ clip envelopes).
 - The drum rack: up to 8 rows of pads (32), no banks, pads can't be
   moved or deleted from the screen, no per-pad sends / returns (d5); a
   multi-mic kit's names make many pads.
-- The browser: no search, no auto-preview, no favourites; a file
+- The browser: no auto-preview, no favourites; a file
   loaded with a sampler focused (not a pad) makes a new track rather
   than replacing its keymap; FL's .fst presets aren't read.
 
@@ -1082,8 +1087,6 @@ clip envelopes).
 - MIDI in (d2): the PipeWire node's control port (UMP,
   `spa/control/ump-utils.h`) into the cycle; live notes now come only
   through daw_engine_note, at the next cycle's start.
-- Notes aren't chased: a locate into the middle of a note doesn't start
-  it (Ableton does).
 - Duplex for recording (d4): the driver is a playback pw_stream, since
   WirePlumber doesn't link a pw_filter (HISTORY.md session 2). Capture
   in the same cycle wants either a filter that links its own ports to

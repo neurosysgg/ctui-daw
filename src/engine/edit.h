@@ -81,6 +81,10 @@ int daw_edit_chain_added(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at);
 /* the rack's chain at index at taken out (the mappings onto what's in it
  * pruned); 0 if there's none */
 int daw_edit_chain_remove(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at);
+/* c's device at index from moved to index to, inside its own part of the
+ * chain (MIDI effects, the instrument, audio effects; the plan's order):
+ * 1 moved, 0 not */
+int daw_edit_device_move(DAW_HISTORY *h, DAW_CHAIN *c, size_t from, size_t to);
 /* a rack's return at index at (d5b), just added, recorded; taken out
  * (the sends into it are the caller's to move) */
 int daw_edit_return_added(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at);

@@ -346,6 +346,17 @@ int daw_arr_track_delete(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last);
 /* a return track at the end ("Return"): its index, -1 past DAW_SENDS of
  * them or out of memory */
 int daw_arr_return_new(DAW_HISTORY *h, DAW_PROJECT *p);
+/* tracks first..last (siblings, with what's inside them) moved before
+ * index to of the tracks as they are, inside group parent (-1 none): to a
+ * place between that group's own children, never a return's side. Their
+ * first track's new index; -1 refused (returns don't move), first if
+ * they're there already */
+int daw_arr_tracks_move(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last,
+                        int to, int parent);
+/* one place up (dir < 0) or down among their siblings, a group passed
+ * whole; off the end of a group, out of it. As daw_arr_tracks_move */
+int daw_arr_tracks_step(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last,
+                        int dir);
 /* the last track inside group i (i itself for a track that isn't one or
  * an empty group) */
 int daw_arr_subtree_end(const DAW_PROJECT *p, int i);

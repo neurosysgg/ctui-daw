@@ -616,6 +616,14 @@ static void changes(DAW_ENGINE *e, const REC *r) {
   e->pos = r->pos;
   e->flags = r->flags;
   e->counting = r->counting;
+  if ((r->flags & R_CHASE) && e->song) {
+    DAW_NOTE_EVENT ev[DAW_SCORE_CHASE];
+    uint32_t tracks[DAW_SCORE_CHASE];
+    const size_t n = daw_score_held(e->song->score, r->pos, ev, tracks);
+    for (size_t i = 0; i < n; i++) {
+      note_at(e->song, tracks[i], 0, &ev[i]);
+    }
+  }
 }
 
 /* ... and what starts at its first frame, after the live MIDI there: a

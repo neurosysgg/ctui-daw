@@ -1211,7 +1211,86 @@ static void test_returns(void) {
   daw_project_free(p);
 }
 
+/* tracks moved: a block with its insides, in and out of groups, undone;
+ * a device along its own part of a chain */
+static void names(const DAW_PROJECT *p, char *out, size_t cap) {
+  size_t n = 0;
+  for (size_t i = 0; i < p->n_tracks && n + 8 < cap; i++) {
+    const int up = p->tracks[i]->parent;
+    n += (size_t)snprintf(out + n, cap - n, "%s%s/", p->tracks[i]->name,
+                          up >= 0 ? p->tracks[up]->name : "");
+  }
+}
+
+static void test_moves(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_HISTORY *h = daw_history_new(p, 16);
+  DAW_TRACK *a = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  daw_track_add(p, "b", DAW_TRACK_MIDI, 1);
+  daw_track_add(p, "c", DAW_TRACK_MIDI, 1);
+  daw_track_add(p, "d", DAW_TRACK_MIDI, -1);
+  daw_track_add(p, "r", DAW_TRACK_RETURN, -1);
+  if (!a || !g) {
+    DAW_TEST_ASSERT(0, "made");
+    return;
+  }
+  char s[128] = "";
+#define MOVE(call, want, note)                                                 \
+  do {                                                                         \
+    daw_edit_begin(h, "m", 0);                                                 \
+    call;                                                                      \
+    daw_edit_end(h);                                                           \
+    names(p, s, sizeof s);                                                     \
+    DAW_TEST_ASSERT(!strcmp(s, want), note ": %s", s);                         \
+  } while (0)
+  MOVE(DAW_TEST_ASSERT(daw_arr_tracks_step(h, p, 0, 0, 1) == 3, "at 3"),
+       "g/bg/cg/a/d/r/", "a past the group, whole");
+  MOVE(DAW_TEST_ASSERT(daw_arr_tracks_step(h, p, 3, 3, -1) == 0, "at 0"),
+       "a/g/bg/cg/d/r/", "and back over it");
+  MOVE(DAW_TEST_ASSERT(daw_arr_tracks_step(h, p, 2, 2, -1) == 1, "out"),
+       "a/b/g/cg/d/r/", "off a group's top: out of it");
+  MOVE(DAW_TEST_ASSERT(daw_arr_tracks_move(h, p, 1, 1, 3, 2) == 2, "in"),
+       "a/g/bg/cg/d/r/", "into a group");
+  MOVE(DAW_TEST_ASSERT(daw_arr_tracks_step(h, p, 3, 3, 1) == 3, "out, down"),
+       "a/g/bg/c/d/r/", "off its bottom: out of it");
+  MOVE(DAW_TEST_ASSERT(daw_arr_tracks_move(h, p, 1, 1, 5, -1) == 3, "g"),
+       "a/c/d/g/bg/r/", "a group's block to the end, the returns after it");
+  MOVE(DAW_TEST_ASSERT(daw_arr_tracks_move(h, p, 0, 0, 6, -1) == -1, "r"),
+       "a/c/d/g/bg/r/", "not past a return");
+  MOVE(DAW_TEST_ASSERT(daw_arr_tracks_move(h, p, 3, 3, 4, 3) == -1, "self"),
+       "a/c/d/g/bg/r/", "not into itself");
+  MOVE(DAW_TEST_ASSERT(daw_arr_tracks_move(h, p, 5, 5, 0, -1) == -1, "ret"),
+       "a/c/d/g/bg/r/", "a return stays");
+  daw_history_undo(h);
+  while (daw_history_undo(h)) {
+  }
+  names(p, s, sizeof s);
+  DAW_TEST_ASSERT(!strcmp(s, "a/g/bg/cg/d/r/"), "all undone: %s", s);
+#undef MOVE
+  DAW_CHAIN *c = &a->chain;
+  const char *ids[] = {"daw.arpeggiator", "daw.synth", "daw.eq8", "daw.delay"};
+  for (size_t i = 0; i < 4; i++) {
+    DAW_TEST_ASSERT(daw_chain_add(c, ids[i]) != NULL, "%s added", ids[i]);
+  }
+  if (c->n_devices == 4) {
+    daw_edit_begin(h, "d", 0);
+    DAW_TEST_ASSERT(daw_edit_device_move(h, c, 3, 2) &&
+                        !strcmp(c->devices[2]->type->id, "daw.delay"),
+                    "effects swap");
+    DAW_TEST_ASSERT(!daw_edit_device_move(h, c, 2, 1) &&
+                        !daw_edit_device_move(h, c, 0, 2),
+                    "not past the instrument");
+    daw_edit_end(h);
+    daw_history_undo(h);
+    DAW_TEST_ASSERT(!strcmp(c->devices[3]->type->id, "daw.delay"), "undone");
+  }
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_moves();
   test_returns();
   test_audio_clips();
   test_takes();

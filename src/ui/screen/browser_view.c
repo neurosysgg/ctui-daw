@@ -55,7 +55,14 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
     snprintf(shown, sizeof shown, "…%s", t);
     where = shown;
   }
-  daw_screen_put_cut(s, c, 2, 1, where, BROWSER_W - 2, &s->dim);
+  if (b->searching) {
+    char box[256];
+    snprintf(box, sizeof box, "/ %s%s", b->query, s->br_typing ? "▏" : "");
+    daw_screen_fill(s, c, 2, 1, BROWSER_W - 2, " ", &s->text);
+    daw_screen_put_cut(s, c, 2, 1, box, BROWSER_W - 2, &s->accent);
+  } else {
+    daw_screen_put_cut(s, c, 2, 1, where, BROWSER_W - 2, &s->dim);
+  }
   int n = daw_screen_browser_rows(rows);
   daw_browser_move(b, 0, n);
   static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ ", "◆ ",
@@ -78,8 +85,14 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
       daw_screen_fill(s, c, 3 + i, 0, BROWSER_W, " ", st);
     }
     char line[512];
-    snprintf(line, sizeof line, "%*s%s%s", 2 * (e->depth < 8 ? e->depth : 8),
-             "", MARK[e->kind], e->name);
+    const char *base = b->searching ? strrchr(e->name, '/') : NULL;
+    if (base) { /* a result: its name first, where it is after it */
+      snprintf(line, sizeof line, "%s%s  %.*s", MARK[e->kind], base + 1,
+               (int)(base - e->name), e->name);
+    } else {
+      snprintf(line, sizeof line, "%*s%s%s", 2 * (e->depth < 8 ? e->depth : 8),
+               "", MARK[e->kind], e->name);
+    }
     daw_screen_put_cut(s, c, 3 + i, 1, line, BROWSER_W - 2, st);
   }
   for (int r = 2; r < rows - 1; r++) {
@@ -919,6 +932,107 @@ static void preview(SCREEN *s) {
   }
 }
 
+/* a search's walk, behind */
+typedef struct {
+  DAW_JOB job;
+  char roots[DAW_BROWSER_PLACES][1024];
+  size_t n;
+  DAW_BROWSER_INDEX *x;
+} SEARCH_JOB;
+
+static void search_run(DAW_JOB *j) {
+  SEARCH_JOB *m = (SEARCH_JOB *)j;
+  const char *roots[DAW_BROWSER_PLACES] = {0};
+  for (size_t i = 0; i < m->n; i++) {
+    roots[i] = m->roots[i];
+  }
+  m->x = daw_browser_index(roots, m->n, &j->cancelled);
+}
+
+static void search_apply(DAW_JOB *j, void *ui) {
+  SEARCH_JOB *m = (SEARCH_JOB *)j;
+  SCREEN *s = ui;
+  DAW_BROWSER_INDEX *x = m->x;
+  m->x = NULL;
+  daw_browser_search_index(&s->br, x);
+  if (s->br.searching && x) {
+    snprintf(s->msg, sizeof s->msg, "%zu files to search.", x->n);
+  }
+}
+
+static void search_free(DAW_JOB *j) {
+  daw_browser_index_free(((SEARCH_JOB *)j)->x);
+  free(j);
+}
+
+/* the folder listed, or every place, searched */
+static void search_start(SCREEN *s) {
+  DAW_BROWSER *b = &s->br;
+  SEARCH_JOB *m = calloc(1, sizeof *m);
+  if (!m || !daw_browser_search_begin(b)) {
+    free(m);
+    snprintf(s->msg, sizeof s->msg, "Search works in folders and places.");
+    return;
+  }
+  if (b->path[0]) {
+    snprintf(m->roots[m->n++], sizeof m->roots[0], "%s", b->path);
+  }
+  for (int i = 0; !b->path[0] && i < b->n_places; i++) {
+    if (b->place_path[i][0] == '/') {
+      snprintf(m->roots[m->n++], sizeof m->roots[0], "%s", b->place_path[i]);
+    }
+  }
+  m->job.run = search_run;
+  m->job.apply = search_apply;
+  m->job.free = search_free;
+  m->job.key = SEARCH_KEY;
+  s->br_typing = 1;
+  if (!s->loader) {
+    search_run(&m->job);
+    search_apply(&m->job, s);
+    search_free(&m->job);
+    return;
+  }
+  daw_loader_cancel(s->loader, SEARCH_KEY);
+  daw_loader_post(s->loader, &m->job);
+}
+
+static void search_end(SCREEN *s) {
+  s->br_typing = 0;
+  daw_loader_cancel(s->loader, SEARCH_KEY);
+  daw_browser_search_end(&s->br);
+}
+
+/* the search box's keys; 1 taken */
+static int search_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  DAW_BROWSER *b = &s->br;
+  if (k->type == CTUI_KEY_ESC) {
+    search_end(s);
+    return 1;
+  }
+  if (k->type == CTUI_KEY_ENTER) {
+    s->br_typing = 0; /* the results' keys from here */
+    return 1;
+  }
+  if (k->type != CTUI_KEY_CHAR || (k->mods & CTUI_MOD_CTRL)) {
+    return 0;
+  }
+  char q[sizeof b->query];
+  snprintf(q, sizeof q, "%s", b->query);
+  size_t n = strlen(q);
+  if (k->ch == 0x7f || k->ch == 8) {
+    while (n && ((unsigned char)q[n - 1] & 0xc0) == 0x80) {
+      n--;
+    }
+    q[n ? n - 1 : 0] = '\0';
+  } else if (k->ch >= ' ' && n + 5 < sizeof q) {
+    n += (size_t)ctui_utf8_encode(k->ch, q + n);
+    q[n] = '\0';
+  }
+  daw_browser_search(b, q);
+  return 1;
+}
+
 /* the browser's keys while it has them; 0 for one it leaves to the rest
  * (the computer keyboard's notes play on) */
 int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
@@ -926,6 +1040,21 @@ int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
   DAW_BROWSER *b = &s->br;
   const int page = daw_screen_browser_rows(rows) - 1;
   char path[4096];
+  if (b->searching && s->br_typing && search_key(s, k)) {
+    return 1;
+  }
+  if (b->searching && (k->type == CTUI_KEY_ESC || k->type == CTUI_KEY_LEFT)) {
+    search_end(s);
+    return 1;
+  }
+  if (k->type == CTUI_KEY_CHAR && k->ch == '/' && !(k->mods & CTUI_MOD_CTRL)) {
+    if (b->searching) {
+      s->br_typing = 1;
+    } else {
+      search_start(s);
+    }
+    return 1;
+  }
   switch (k->type) {
   case CTUI_KEY_UP:
     daw_browser_move(b, -1, daw_screen_browser_rows(rows));

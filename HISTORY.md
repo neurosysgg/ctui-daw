@@ -4,6 +4,18 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 103 (2026-10-31) [ctui-wm 307]: moves, chasing, the browser's search
+
+The triage's first three. Tracks: daw_arr_tracks_move rebuilds the order and
+every parent index, undone as an array and the parents touched; nothing else
+in the model holds a track's index. Devices: daw_edit_device_move, within a
+chain's three parts. Chasing: the transport lives on the ahead side, so a jump
+is a record; it chases its own plan and flags R_CHASE for the live one. The
+score keeps what's sounding every 256 events (DAW_SCORE_EVERY), so
+daw_score_held is a bounded walk on the realtime thread. Renders don't chase
+(they start at 0), goldens unmoved. Search: daw_browser_index walks on the
+loader, the filter runs per key on the UI's thread over at most 300k names.
+
 ## Session 102 (2026-10-30) [ctui-wm 306]: autosave, clips' looks, the roll's band
 
 The plan said tracks had no colours and the Arrangement no rubber band:

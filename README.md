@@ -383,6 +383,16 @@ or offline, and a command line:
   way on its pitch (Ableton's rule); every edit an undo step. A drag
   from an empty spot is a rubber band (shift adds to what's selected);
   ctrl+C / X / V copy, cut and paste notes at the cursor, into any clip.
+- **Moving things**: ctrl+alt+↑ ↓ or a drag of its name moves a track or the
+  tracks selected, a group whole (a drag onto a group's lower half puts them
+  inside; moved off its ends they leave it); returns stay last. alt+← → or a
+  drag of its title moves a device along its chain, among its own: MIDI
+  effects, the instrument, audio effects.
+- **Notes chased**: playing or locating into a held note starts it there
+  (at most 64 at once; not after a count-in, nor over a loop's wrap).
+- **The browser's search**: / lists what's under the folder (from the places:
+  under all of them), every word in a name or its folders, any case. Enter
+  leaves the box for the results, / goes back to it, Esc or ← ends it.
 - **A clip's name and colour**: its menu's Rename and Colour; empty or None
   and it follows its track again. Splits and copies keep them.
 - **Projects** (`src/import/project.c`, `project_write.c`): a folder, NAME/project.json

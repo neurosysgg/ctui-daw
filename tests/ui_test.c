@@ -2172,7 +2172,63 @@ static void test_rack_mods(void) {
   daw_project_free(p);
 }
 
+/* a search: the files under a folder by the words of a query */
+static void test_browser_search(void) {
+  char tmp[] = "/tmp/daw-search-XXXXXX";
+  if (!mkdtemp(tmp)) {
+    return;
+  }
+  char p[256];
+  snprintf(p, sizeof p, "%s/Kicks", tmp);
+  mkdir(p, 0755);
+  snprintf(p, sizeof p, "%s/Song", tmp);
+  mkdir(p, 0755);
+  static const char *const files[] = {"Kicks/Deep Kick 01.wav",
+                                      "Kicks/snare.wav",
+                                      "kick.flac",
+                                      "notes.txt",
+                                      "Song/project.json",
+                                      "Song/inside kick.wav",
+                                      ".hid kick.wav"};
+  for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+    snprintf(p, sizeof p, "%s/%s", tmp, files[i]);
+    FILE *f = fopen(p, "w");
+    if (f) {
+      fputs("{}", f);
+      fclose(f);
+    }
+  }
+  DAW_BROWSER b;
+  daw_browser_init(&b);
+  DAW_TEST_ASSERT(daw_browser_open(&b, tmp, NULL), "opened");
+  DAW_TEST_ASSERT(daw_browser_search_begin(&b), "a folder can be searched");
+  daw_browser_search(&b, "kick");
+  const char *const roots[] = {tmp};
+  DAW_BROWSER_INDEX *x = daw_browser_index(roots, 1, NULL);
+  DAW_TEST_ASSERT(x && x->n == 3, "audio only, no hidden, no project: %zu",
+                  x ? x->n : 0);
+  daw_browser_search_index(&b, x);
+  DAW_TEST_ASSERT(b.n == 3,
+                  "the query typed meanwhile applied, folders match too: %zu",
+                  b.n);
+  daw_browser_search(&b, "KICK deep");
+  DAW_TEST_ASSERT(b.n == 1 && !strcmp(b.e[0].name, "Kicks/Deep Kick 01.wav"),
+                  "every word, any case, from the folder");
+  char path[4096];
+  DAW_TEST_ASSERT(daw_browser_selected(&b, path, sizeof path) ==
+                          DAW_BROWSER_AUDIO &&
+                      strstr(path, "/Kicks/Deep Kick 01.wav") && path[0] == '/',
+                  "selected as a whole path");
+  daw_browser_search(&b, "");
+  DAW_TEST_ASSERT(b.n == 3, "no words: all of it");
+  daw_browser_search_end(&b);
+  DAW_TEST_ASSERT(!b.searching && !b.index && !strcmp(b.e[0].name, ".."),
+                  "the folder's list back");
+  daw_browser_free(&b);
+}
+
 int main(void) {
+  test_browser_search();
   test_browser_project();
   test_browser_library();
   test_macro_notes();

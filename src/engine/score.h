@@ -29,7 +29,14 @@ typedef struct {
   uint32_t *track_ids; /* by index */
   size_t n_tracks;
   int64_t end; /* the song's end, frames */
+  /* what's sounding, every DAW_SCORE_EVERY events: where a chase starts
+   * reading, so it takes a bounded time on the realtime thread */
+  struct DAW_SCORE_HELD *held;
 } DAW_SCORE;
+
+/* the most notes a chase starts, and how far apart its marks are */
+#define DAW_SCORE_CHASE 64
+#define DAW_SCORE_EVERY 256
 
 /* NULL with the reason in err */
 DAW_SCORE *daw_score_build(const DAW_PROJECT *p, char *err, size_t errlen);
@@ -37,6 +44,13 @@ void daw_score_free(DAW_SCORE *s);
 
 /* the first event at or after frame (n_events: none) */
 size_t daw_score_find(const DAW_SCORE *s, int64_t frame);
+
+/* the notes sounding across frame -- begun before it, ending after it --
+ * as note ons into out (at most DAW_SCORE_CHASE, the latest kept), each
+ * one's track in tracks: how many. Realtime: no allocation, a bounded
+ * walk */
+size_t daw_score_held(const DAW_SCORE *s, int64_t frame, DAW_NOTE_EVENT *out,
+                      uint32_t *tracks);
 
 /* what a process of up to *frames frames from frame `from` takes, from
  * events[next] on (p5: its notes at their offsets inside it): the index

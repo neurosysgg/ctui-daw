@@ -308,6 +308,11 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       daw_screen_fm_key(s, k)) {
     return 1;
   }
+  if ((k->mods & CTUI_MOD_ALT) &&
+      (k->type == CTUI_KEY_LEFT || k->type == CTUI_KEY_RIGHT)) {
+    daw_screen_device_step(s, k->type == CTUI_KEY_LEFT ? -1 : 1);
+    return 1;
+  }
   switch (k->type) {
   case CTUI_KEY_TAB:
   case CTUI_KEY_RIGHT:

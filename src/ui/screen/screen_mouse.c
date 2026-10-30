@@ -121,11 +121,19 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_done(s);
   }
   if (m->action == CTUI_MOUSE_PRESS &&
-      (s->cd.on || s->sep_drag || s->nd.on || s->vd.on || s->rs.drag)) {
+      (s->cd.on || s->sep_drag || s->nd.on || s->vd.on || s->rs.drag ||
+       s->tmove.on || s->dev_drag)) {
     /* its release never came */
-    s->cd.on = s->sep_drag = s->nd.on = s->vd.on = 0;
+    s->cd.on = s->sep_drag = s->nd.on = s->vd.on = s->tmove.on = 0;
+    s->dev_drag = 0;
     s->rs.on = s->rs.drag && s->rs.moved;
     s->rs.drag = 0;
+  }
+  if (s->tmove.on) {
+    return daw_screen_track_drag(s, m, m->row - self->y);
+  }
+  if (s->dev_drag) {
+    return daw_screen_device_drag(s, m, m->row - self->y, m->col - self->x);
   }
   if (s->nd.on) {
     return daw_screen_roll_drag(s, m, m->row - self->y, m->col - self->x);
@@ -393,6 +401,9 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->click_dev = d->id;
     s->click_group = hit.index;
     s->click_ms = now;
+    if (hit.kind == DAW_UI_HIT_TITLE) {
+      s->dev_drag = d->id; /* dragged on: moved along its chain */
+    }
     return 1;
   }
   if (hit.kind == DAW_UI_HIT_PANEL && hit.panel >= 0 &&

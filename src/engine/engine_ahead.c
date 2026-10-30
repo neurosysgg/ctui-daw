@@ -36,6 +36,20 @@ static void all_off(SONG *s) {
   }
 }
 
+/* the notes held across the playhead, started (Ableton's chase) */
+static void chase(DAW_ENGINE *e) {
+  SONG *s = e->a.song;
+  if (!s || !e->a.playing || e->a.count_len) {
+    return;
+  }
+  DAW_NOTE_EVENT ev[DAW_SCORE_CHASE];
+  uint32_t tracks[DAW_SCORE_CHASE];
+  const size_t n = daw_score_held(s->score, e->a.pos, ev, tracks);
+  for (size_t i = 0; i < n; i++) {
+    note_at(s, tracks[i], 0, &ev[i]);
+  }
+}
+
 /* the next click at or after pos */
 static void aim_click(DAW_ENGINE *e) {
   const DAW_TEMPO_MAP *m = &e->a.song->score->tempo;
@@ -159,7 +173,8 @@ static int commands(DAW_ENGINE *e) {
       e->a.playing = 1;
       seek(e);
       if (started) {
-        change(e, R_STARTED);
+        chase(e);
+        change(e, R_STARTED | (e->a.count_len ? 0 : R_CHASE));
       }
       break;
     }
@@ -175,7 +190,8 @@ static int commands(DAW_ENGINE *e) {
         e->a.pos = daw_tempo_map_frame(&s->score->tempo, c->a);
       }
       seek(e);
-      change(e, R_JUMPED);
+      chase(e);
+      change(e, R_JUMPED | (e->a.playing && !e->a.count_len ? R_CHASE : 0));
       break;
     case CMD_LOOP:
       e->a.looping = c->on;

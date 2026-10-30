@@ -72,6 +72,53 @@ static int collect(DAW_SCORE *s, const DAW_PROJECT *p) {
   return 1;
 }
 
+/* the note ons sounding, by their events' index */
+struct DAW_SCORE_HELD {
+  uint32_t n;
+  uint32_t on[DAW_SCORE_CHASE];
+};
+
+/* e, the next event, on what's sounding: an on added (past the room, the
+ * oldest goes), an off takes out its note */
+static void held_step(const DAW_SCORE *s, struct DAW_SCORE_HELD *h, size_t e) {
+  const DAW_EVENT *ev = &s->events[e];
+  if (ev->ev.on == 1) {
+    if (h->n == DAW_SCORE_CHASE) {
+      memmove(h->on, h->on + 1, (DAW_SCORE_CHASE - 1) * sizeof *h->on);
+      h->n--;
+    }
+    h->on[h->n++] = (uint32_t)e;
+    return;
+  }
+  for (uint32_t i = 0; i < h->n; i++) {
+    const DAW_EVENT *o = &s->events[h->on[i]];
+    if (o->track == ev->track && o->ev.pitch == ev->ev.pitch) {
+      memmove(&h->on[i], &h->on[i + 1], (h->n - i - 1) * sizeof *h->on);
+      h->n--;
+      return;
+    }
+  }
+}
+
+static int marks(DAW_SCORE *s) {
+  const size_t n = s->n_events / DAW_SCORE_EVERY + 1;
+  s->held = calloc(n, sizeof *s->held);
+  if (!s->held) {
+    return 0;
+  }
+  struct DAW_SCORE_HELD h = {0};
+  for (size_t e = 0; e < s->n_events; e++) {
+    if (e % DAW_SCORE_EVERY == 0) {
+      s->held[e / DAW_SCORE_EVERY] = h;
+    }
+    held_step(s, &h, e);
+  }
+  if (s->n_events % DAW_SCORE_EVERY == 0) {
+    s->held[n - 1] = h;
+  }
+  return 1;
+}
+
 DAW_SCORE *daw_score_build(const DAW_PROJECT *p, char *err, size_t errlen) {
   if (p->tempo.n == 0 || p->tempo.segs[0].rate.num == 0) {
     snprintf(err, errlen, "the project has no tempo");
@@ -90,6 +137,11 @@ DAW_SCORE *daw_score_build(const DAW_PROJECT *p, char *err, size_t errlen) {
   }
   s->n_tracks = p->n_tracks;
   s->end = daw_tempo_map_frame(&p->tempo, p->length);
+  if (!marks(s)) {
+    snprintf(err, errlen, "out of memory");
+    daw_score_free(s);
+    return NULL;
+  }
   return s;
 }
 
@@ -98,6 +150,7 @@ void daw_score_free(DAW_SCORE *s) {
     return;
   }
   free(s->events);
+  free(s->held);
   free(s->track_ids);
   daw_tempo_map_fini(&s->tempo);
   free(s);
@@ -114,6 +167,31 @@ size_t daw_score_find(const DAW_SCORE *s, int64_t frame) {
     }
   }
   return lo;
+}
+
+size_t daw_score_held(const DAW_SCORE *s, int64_t frame, DAW_NOTE_EVENT *out,
+                      uint32_t *tracks) {
+  const size_t to = daw_score_find(s, frame);
+  const size_t k = to / DAW_SCORE_EVERY;
+  struct DAW_SCORE_HELD h = s->held[k];
+  for (size_t e = k * DAW_SCORE_EVERY; e < to; e++) {
+    held_step(s, &h, e);
+  }
+  size_t n = 0;
+  for (uint32_t i = 0; i < h.n; i++) {
+    const DAW_EVENT *o = &s->events[h.on[i]];
+    /* one ending on the frame has had its off in `to`'s future: done */
+    int ends = 0;
+    for (size_t e = to; e < s->n_events && s->events[e].frame == frame; e++) {
+      ends |= s->events[e].track == o->track && !s->events[e].ev.on &&
+              s->events[e].ev.pitch == o->ev.pitch;
+    }
+    if (!ends) {
+      tracks[n] = o->track;
+      out[n++] = o->ev;
+    }
+  }
+  return n;
 }
 
 size_t daw_score_take(const DAW_SCORE *s, size_t next, int64_t from,

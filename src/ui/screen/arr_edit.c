@@ -353,6 +353,39 @@ void daw_screen_new_track(SCREEN *s, DAW_TRACK_KIND kind) {
                : "ctrl+B loads an instrument onto it, a adds one.");
 }
 
+/* the tracks selected, moved: selected where they land */
+static void tracks_moved(SCREEN *s, int at, int first) {
+  if (at < 0) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Those tracks can't go there.");
+    return;
+  }
+  if (at == first) {
+    daw_edit_cancel(s->h);
+    return;
+  }
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+  s->anchor = -1;
+  daw_screen_select_track(s, at);
+  s->reveal = 1;
+}
+
+void daw_screen_tracks_step(SCREEN *s, int dir) {
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
+  daw_screen_edit(s, "Move tracks");
+  tracks_moved(s, daw_arr_tracks_step(s->h, s->p, first, last, dir), first);
+}
+
+void daw_screen_tracks_to(SCREEN *s, int to, int parent) {
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
+  daw_screen_edit(s, "Move tracks");
+  tracks_moved(s, daw_arr_tracks_move(s->h, s->p, first, last, to, parent),
+               first);
+}
+
 void daw_screen_group(SCREEN *s) {
   int first, last;
   daw_screen_arr_range(s, &first, &last);
@@ -361,8 +394,7 @@ void daw_screen_group(SCREEN *s) {
   if (g < 0) {
     daw_edit_cancel(s->h);
     snprintf(s->msg, sizeof s->msg,
-             "Those tracks aren't in one daw_screen_group (shift+click picks a "
-             "range).");
+             "Those tracks aren't in one group (shift+click picks a range).");
     return;
   }
   daw_screen_done(s);

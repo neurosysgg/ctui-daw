@@ -435,6 +435,42 @@ static int structure(DAW_HISTORY *h, STEP_KIND kind, int insert, void *owner,
   return 1;
 }
 
+/* which part of a chain a device belongs to */
+static int chain_part(const DAW_DEVICE *d) {
+  const DAW_ROLE r = d->type->role;
+  if (daw_type_midi(d->type)) {
+    return 0;
+  }
+  return r == DAW_ROLE_INSTRUMENT ||
+                 (r == DAW_ROLE_RACK && strcmp(d->type->id, DAW_EFFECT_RACK))
+             ? 1
+             : 2;
+}
+
+int daw_edit_device_move(DAW_HISTORY *h, DAW_CHAIN *c, size_t from, size_t to) {
+  if (from >= c->n_devices || to >= c->n_devices || from == to) {
+    return 0;
+  }
+  DAW_DEVICE *d = c->devices[from];
+  const int part = chain_part(d);
+  const size_t lo = from < to ? from : to, hi = from < to ? to : from;
+  for (size_t i = lo; i <= hi; i++) {
+    if (chain_part(c->devices[i]) != part) {
+      return 0;
+    }
+  }
+  daw_edit_touch_array(h, &c->devices, &c->n_devices, NULL, sizeof *c->devices);
+  if (from < to) {
+    memmove(&c->devices[from], &c->devices[from + 1],
+            (to - from) * sizeof *c->devices);
+  } else {
+    memmove(&c->devices[to + 1], &c->devices[to],
+            (from - to) * sizeof *c->devices);
+  }
+  c->devices[to] = d;
+  return 1;
+}
+
 int daw_edit_inserted(DAW_HISTORY *h, DAW_CHAIN *c, size_t at) {
   if (at >= c->n_devices) {
     return 0;

@@ -549,6 +549,14 @@ typedef struct {
     DAW_CLIP *clip;
     int64_t tick0, start0, end0, to_start, to_end;
   } cd;
+  /* a track's header dragged: where it'd land (to, parent as
+   * daw_arr_tracks_move), the screen row of the line drawn; a device's
+   * title dragged (id, 0 none) */
+  struct {
+    int on, moved, to, parent, row;
+  } tmove;
+  uint32_t dev_drag;
+  int br_typing; /* the browser's search taking the keys */
 
   /* the Mixer (d5a): shown in the Arrangement's place (Tab), its strips,
    * the master's taking the keys (past the last track), each strip's

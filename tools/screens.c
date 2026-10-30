@@ -42,6 +42,8 @@
  *   import   the starter project, ~/Music/song.dawproject opened from the
  *            browser (imported into ~/Music/ctui-daw/song): its markers,
  *            a group, a placeholder for a CLAP synth, an audio clip
+ *   moves    the fixture: a track moved by a key, undone, by its name
+ *   search   the browser's / over ~/Music: found, nothing found, back
  *   cliplook the fixture: a clip renamed and coloured from its menu, undone
  *   rollband the fixture's first clip in the roll: notes copied, a rubber
  *            band dragged, pasted, undone
@@ -515,6 +517,23 @@ static const CTUI_HARNESS_STEP rollband_steps[] = {
     /* pasted at the cursor, undone */
     K("\x16"), D, K("\x1a"), D, BYE};
 
+static const CTUI_HARNESS_STEP moves_steps[] = {
+    CTUI_HS_UNTIL("sine"), Q,
+    /* the first track down by a key; undone; dragged by its name under
+     * the last (the line shown, then let go) */
+    K("\x1b[1;7B"), D, K("\x1a"), D, K("\x1b[<0;8;4M"), K("\x1b[<32;8;9M"), D,
+    K("\x1b[<0;8;9m"), D, K("\x1a"), D,
+    /* two effects from the picker, the focus on the last, it moved left */
+    K(F6), K("M"), K("a"), D, K(CTUI_HK_ENTER), K("a"), K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER), D, K(CTUI_HK_END), K("\x1b[1;3D"), D, K("\x1a"), D, BYE};
+
+static const CTUI_HARNESS_STEP search_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* the browser, Music; hit searched, a word that's nowhere, Esc back */
+    K("\x02"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K("/"),
+    CTUI_HS_UNTIL("files to search"), K("hit"), D, K(CTUI_HK_ENTER), D, K("/"),
+    K("x"), D, K(CTUI_HK_ESC), D, BYE};
+
 static const CTUI_HARNESS_STEP autosave_steps[] = {
     /* what a session left: offered over the starter, restored (a track
      * the starter hasn't), unsaved: ctrl+Q asks */
@@ -892,6 +911,8 @@ static const struct {
              {"projects", projects_steps, 0, 30, 130},
              {"autosave", autosave_steps, 0, 30, 110},
              {"cliplook", cliplook_steps, 1, 30, 110},
+             {"moves", moves_steps, 1, 30, 110},
+             {"search", search_steps, 0, 30, 110},
              {"rollband", rollband_steps, 1, 34, 110},
              {"library", library_steps, 0, 30, 110},
              {"libplace", libplace_steps, 0, 30, 110},

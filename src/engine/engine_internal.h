@@ -92,6 +92,8 @@ enum {
   R_CLICK = 1u << 8,     /* a click starts at its first frame */
   R_CLICK_BAR = 1u << 9, /* a bar's */
   R_PLAYING = 1u << 10,  /* playing (counting in or rolling) */
+  R_CHASE = 1u << 11,    /* the notes sounding at its pos start: a jump or
+                          * a start into the middle of them */
 };
 typedef struct {
   SONG *song;

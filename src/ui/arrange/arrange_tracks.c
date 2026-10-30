@@ -218,6 +218,122 @@ int daw_arr_group(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last) {
   return first;
 }
 
+/* first..last's whole extent when they're one group's tracks, else -1 */
+static int block_end(const DAW_PROJECT *p, int first, int last) {
+  if (first < 0 || last >= (int)daw_project_first_return(p)) {
+    return -1;
+  }
+  const int parent = p->tracks[first]->parent;
+  int end = daw_arr_subtree_end(p, last);
+  for (int k = first; k <= end; k++) {
+    const int pk = p->tracks[k]->parent;
+    if (pk != parent && pk < first) {
+      return -1;
+    }
+    const int e = daw_arr_subtree_end(p, k);
+    end = e > end ? e : end;
+  }
+  return end;
+}
+
+int daw_arr_tracks_move(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last,
+                        int to, int parent) {
+  if (first > last) {
+    const int x = first;
+    first = last;
+    last = x;
+  }
+  const int end = block_end(p, first, last);
+  const int n_all = (int)daw_project_first_return(p);
+  if (end < 0 || to < 0 || to > n_all || (to > first && to <= end) ||
+      (parent >= first && parent <= end) || parent >= n_all) {
+    return -1;
+  }
+  /* a place of that group's: before a child of its own, or past its last */
+  const int stop = parent < 0 ? n_all : daw_arr_subtree_end(p, parent) + 1;
+  if (to > stop || to <= parent ||
+      (to < stop && p->tracks[to]->parent != parent)) {
+    return -1;
+  }
+  const int parent0 = p->tracks[first]->parent;
+  if ((to == first || to == end + 1) && parent == parent0) {
+    return first;
+  }
+  const int n = (int)p->n_tracks;
+  DAW_TRACK **order = malloc((size_t)n * sizeof *order);
+  int *at = malloc((size_t)n * sizeof *at);
+  if (!order || !at) {
+    free(order);
+    free(at);
+    return -1;
+  }
+  int k = 0, placed = -1;
+  for (int i = 0; i <= n; i++) {
+    if (i == to) {
+      placed = k;
+      for (int b = first; b <= end; b++) {
+        at[b] = k;
+        order[k++] = p->tracks[b];
+      }
+    }
+    if (i < n && (i < first || i > end)) {
+      at[i] = k;
+      order[k++] = p->tracks[i];
+    }
+  }
+  daw_edit_touch_array(h, &p->tracks, &p->n_tracks, NULL, sizeof *p->tracks);
+  for (int i = 0; i < n; i++) {
+    DAW_TRACK *t = p->tracks[i];
+    const int was = t->parent;
+    const int now = i >= first && was == parent0 && i <= end ? parent : was;
+    const int to_parent = now >= 0 ? at[now] : -1;
+    if (to_parent != was) {
+      daw_edit_touch(h, &t->parent, sizeof t->parent);
+      t->parent = to_parent;
+    }
+  }
+  memcpy(p->tracks, order, (size_t)n * sizeof *order);
+  free(order);
+  free(at);
+  return placed;
+}
+
+int daw_arr_tracks_step(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last,
+                        int dir) {
+  if (first > last) {
+    const int x = first;
+    first = last;
+    last = x;
+  }
+  const int end = block_end(p, first, last);
+  if (end < 0) {
+    return -1;
+  }
+  const int parent = p->tracks[first]->parent;
+  if (dir < 0) {
+    int prev = first - 1;
+    while (prev >= 0 && prev != parent && p->tracks[prev]->parent != parent) {
+      prev--; /* up out of the sibling above's insides */
+    }
+    if (prev < 0) {
+      return first;
+    }
+    return prev == parent
+               ? daw_arr_tracks_move(h, p, first, last, parent,
+                                     p->tracks[parent]->parent)
+               : daw_arr_tracks_move(h, p, first, last, prev, parent);
+  }
+  const int stop = parent < 0 ? (int)daw_project_first_return(p)
+                              : daw_arr_subtree_end(p, parent) + 1;
+  if (end + 1 >= stop) {
+    return parent < 0 ? first
+                      : daw_arr_tracks_move(h, p, first, last, stop,
+                                            p->tracks[parent]->parent);
+  }
+  return daw_arr_tracks_move(h, p, first, last,
+                             daw_arr_subtree_end(p, end + 1) + 1, parent);
+}
+
 int daw_arr_track_delete(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last) {
   if (first > last) {
     int x = first;

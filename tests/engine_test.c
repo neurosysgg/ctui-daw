@@ -468,6 +468,59 @@ static void test_transport(void) {
 
 /* an edit while a note sounds: the delay's tail survives a parameter
  * change, the new value lands at the switch */
+/* a note held across the playhead starts there, at a locate and at play;
+ * the marks read the same from any event */
+static void test_chase(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = p ? daw_track_add(p, "t", DAW_TRACK_MIDI, -1) : NULL;
+  if (!t || !daw_chain_add(&t->chain, "daw.synth")) {
+    DAW_TEST_ASSERT(0, "made");
+    daw_project_free(p);
+    return;
+  }
+  p->length = 16 * DAW_PPQN;
+  DAW_CLIP *c = daw_clip_add(t, 0, 16 * DAW_PPQN);
+  daw_clip_note(c, 0, 8 * DAW_PPQN, 60, 1.0f);
+  for (int i = 0; i < 300; i++) { /* past a mark */
+    daw_clip_note(c, (int64_t)i * DAW_PPQN / 32, DAW_PPQN / 64, 90, 1.0f);
+  }
+  char err[256];
+  DAW_SCORE *sc = daw_score_build(p, err, sizeof err);
+  DAW_NOTE_EVENT ev[DAW_SCORE_CHASE];
+  uint32_t tr[DAW_SCORE_CHASE];
+  if (!sc) {
+    DAW_TEST_ASSERT(0, "%s", err);
+    daw_project_free(p);
+    return;
+  }
+  const int64_t at = daw_tempo_map_frame(&sc->tempo, 7 * DAW_PPQN);
+  DAW_TEST_ASSERT(daw_score_held(sc, at, ev, tr) == 1 && ev[0].pitch == 60 &&
+                      ev[0].on == 1 && tr[0] == 0,
+                  "the long note, the short ones over");
+  DAW_TEST_ASSERT(
+      daw_score_held(sc, daw_tempo_map_frame(&sc->tempo, 8 * DAW_PPQN), ev,
+                     tr) == 0 &&
+          daw_score_held(sc, daw_tempo_map_frame(&sc->tempo, 9 * DAW_PPQN), ev,
+                         tr) == 0,
+      "at its end and past it: none");
+  daw_score_free(sc);
+  DAW_ENGINE *e = new_engine(RATE);
+  char why[256];
+  static float buf[2 * 4096];
+  DAW_TEST_ASSERT(e && daw_engine_install(e, p, why, sizeof why), "installed");
+  daw_engine_play(e);
+  process(e, buf, 256);
+  daw_engine_locate(e, 7 * DAW_PPQN);
+  process(e, buf, 256);
+  process(e, buf, 4096);
+  DAW_TEST_ASSERT(block_peak(buf, 4096) > 0.01f, "located into it: heard");
+  daw_engine_stop(e);
+  process(e, buf, 4096);
+  process(e, buf, 4096);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
 static void test_edit_while_playing(void) {
   DAW_DEVICE *delay;
   DAW_PROJECT *p = delay_project(&delay);
@@ -1077,6 +1130,7 @@ static void test_inputs(void) {
 }
 
 int main(void) {
+  test_chase();
   test_guard_works();
   test_ring();
   test_plan_keeps();

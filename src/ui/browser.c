@@ -1,8 +1,9 @@
-#define _DEFAULT_SOURCE /* strcasecmp, strdup, DT_* */
+#define _GNU_SOURCE /* strcasestr, strcasecmp, strdup, DT_* */
 
 #include "browser.h"
 
 #include <dirent.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -279,6 +280,8 @@ void daw_browser_init(DAW_BROWSER *b) {
 }
 
 void daw_browser_free(DAW_BROWSER *b) {
+  daw_browser_index_free(b->index);
+  b->index = NULL;
   clear(b);
   free(b->e);
   b->e = NULL;
@@ -326,7 +329,170 @@ static int has_ext(const char *name, const char *ext) {
   return n > e && !strcasecmp(name + n - e, ext);
 }
 
+static int file_kind(const char *name) {
+  return has_ext(name, ".sfz")    ? DAW_BROWSER_SFZ
+         : has_ext(name, ".json") ? DAW_BROWSER_PRESET
+         : has_ext(name, ".dawproject") || has_ext(name, ".flp")
+             ? DAW_BROWSER_PROJECT
+         : daw_audio_is_audio(name) ? DAW_BROWSER_AUDIO
+                                    : -1;
+}
+
+void daw_browser_index_free(DAW_BROWSER_INDEX *x) {
+  if (!x) {
+    return;
+  }
+  for (size_t i = 0; i < x->n; i++) {
+    free(x->path[i]);
+  }
+  free(x->path);
+  free(x->kind);
+  free(x);
+}
+
+typedef struct {
+  DAW_BROWSER_INDEX *x;
+  size_t cap;
+  const _Atomic int *cancelled;
+} WALK;
+
+static int walk_add(WALK *w, const char *name, int kind) {
+  DAW_BROWSER_INDEX *x = w->x;
+  if (x->n == w->cap) {
+    const size_t c = w->cap ? w->cap * 2 : 1024;
+    char **p = realloc(x->path, c * sizeof *p);
+    if (p) {
+      x->path = p;
+    }
+    uint8_t *k = realloc(x->kind, c);
+    if (k) {
+      x->kind = k;
+    }
+    if (!p || !k) {
+      return 0;
+    }
+    w->cap = c;
+  }
+  char *d = strdup(name);
+  if (!d) {
+    return 0;
+  }
+  x->path[x->n] = d;
+  x->kind[x->n++] = (uint8_t)kind;
+  return 1;
+}
+
+/* folder's files; each named from `from` bytes into its whole path */
+static void walk(WALK *w, const char *folder, size_t from, int depth) {
+  DIR *d = depth < 16 ? opendir(folder) : NULL;
+  struct dirent *de;
+  while (d && (de = readdir(d)) != NULL && w->x->n < DAW_BROWSER_INDEX_MAX &&
+         !(w->cancelled && atomic_load(w->cancelled))) {
+    char full[4096];
+    if (de->d_name[0] == '.' || snprintf(full, sizeof full, "%s/%s", folder,
+                                         de->d_name) >= (int)sizeof full) {
+      continue;
+    }
+    struct stat st;
+    if (lstat(full, &st)) {
+      continue;
+    }
+    if (S_ISDIR(st.st_mode)) {
+      char dir[4096];
+      if (!daw_project_is(full, dir, sizeof dir)) {
+        walk(w, full, from, depth + 1);
+      }
+    } else {
+      const int kind = file_kind(de->d_name);
+      if (kind >= 0 && !walk_add(w, full + from, kind)) {
+        break;
+      }
+    }
+  }
+  if (d) {
+    closedir(d);
+  }
+}
+
+DAW_BROWSER_INDEX *daw_browser_index(const char *const *roots, size_t n,
+                                     const _Atomic int *cancelled) {
+  WALK w = {calloc(1, sizeof *w.x), 0, cancelled};
+  for (size_t i = 0; w.x && i < n; i++) {
+    walk(&w, roots[i], n == 1 ? strlen(roots[i]) + 1 : 0, 0);
+  }
+  return w.x;
+}
+
+int daw_browser_search_begin(DAW_BROWSER *b) {
+  if (virtual_path(b->path) || daw_browser_inside(b->path, NULL)) {
+    return 0;
+  }
+  daw_browser_index_free(b->index);
+  b->index = NULL;
+  b->searching = 1;
+  b->query[0] = '\0';
+  return 1;
+}
+
+void daw_browser_search_index(DAW_BROWSER *b, DAW_BROWSER_INDEX *x) {
+  if (!b->searching) {
+    daw_browser_index_free(x);
+    return;
+  }
+  daw_browser_index_free(b->index);
+  b->index = x;
+  char q[sizeof b->query];
+  snprintf(q, sizeof q, "%s", b->query);
+  daw_browser_search(b, q);
+}
+
+/* every word of words in name, any case */
+static int matches(const char *name, const char *words) {
+  char w[128];
+  for (const char *p = words; *p;) {
+    while (*p == ' ') {
+      p++;
+    }
+    size_t n = 0;
+    while (p[n] && p[n] != ' ' && n + 1 < sizeof w) {
+      w[n] = p[n];
+      n++;
+    }
+    w[n] = '\0';
+    if (n && !strcasestr(name, w)) {
+      return 0;
+    }
+    p += n;
+  }
+  return 1;
+}
+
+void daw_browser_search(DAW_BROWSER *b, const char *query) {
+  snprintf(b->query, sizeof b->query, "%s", query);
+  if (!b->index) {
+    return;
+  }
+  clear(b);
+  for (size_t i = 0; i < b->index->n && b->n < DAW_BROWSER_RESULTS; i++) {
+    if (matches(b->index->path[i], query)) {
+      add(b, b->index->path[i], (DAW_BROWSER_KIND)b->index->kind[i]);
+    }
+  }
+  qsort(b->e, b->n, sizeof(*b->e), by_kind_name);
+  b->cursor = b->scroll = 0;
+}
+
+void daw_browser_search_end(DAW_BROWSER *b) {
+  char path[4096];
+  snprintf(path, sizeof path, "%s", b->path);
+  daw_browser_open(b, path, NULL);
+}
+
 int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select) {
+  daw_browser_index_free(b->index);
+  b->index = NULL;
+  b->searching = 0;
+  b->query[0] = '\0';
   if (virtual_path(path)) {
     char p[4096];
     snprintf(p, sizeof p, "%s", path); /* path may be b->path */
@@ -454,6 +620,8 @@ int daw_browser_selected(const DAW_BROWSER *b, char *buf, size_t cap) {
     }
   } else if (e->kind == DAW_BROWSER_NOTE) {
     return (int)e->kind;
+  } else if (e->name[0] == '/') {
+    snprintf(buf, cap, "%s", e->name); /* a search over the places */
   } else if (e->kind == DAW_BROWSER_SONG) {
     snprintf(buf, cap, "%s/%s" DAW_BROWSER_INSIDE, b->path, e->name);
   } else if (e->kind != DAW_BROWSER_UP) {

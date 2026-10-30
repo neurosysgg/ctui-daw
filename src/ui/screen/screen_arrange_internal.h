@@ -21,6 +21,7 @@ CTUI_CELL daw_screen_track_ink(const SCREEN *s, int i);
 /* the colours of track i's clips, as the painter wants them */
 void daw_screen_clip_ink(void *user, const DAW_CLIP *c, int selected,
                          DAW_LANE_INK *out);
+void daw_screen_track_drop_view(SCREEN *s, CTUI_COMPOSITOR *c);
 void daw_screen_lane_inks(const SCREEN *s, int track, DAW_LANE_INK *ink,
                           DAW_LANE_INK *sel, DAW_LANE_INK *muted);
 /* the lanes in pixels (lane_view.c): 1 while this frame's are images */
@@ -127,6 +128,12 @@ void daw_screen_new_track(SCREEN *s, DAW_TRACK_KIND kind);
 void daw_screen_group(SCREEN *s);
 void daw_screen_arm_selected(SCREEN *s);
 void daw_screen_begin_rename(SCREEN *s);
+void daw_screen_tracks_step(SCREEN *s, int dir);
+void daw_screen_device_step(SCREEN *s, int dir);
+int daw_screen_device_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                           int col);
+int daw_screen_track_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r);
+void daw_screen_tracks_to(SCREEN *s, int to, int parent);
 void daw_screen_begin_clip_rename(SCREEN *s);
 void daw_screen_rename_clip(SCREEN *s, const char *name);
 void daw_screen_begin_track_preset(SCREEN *s);

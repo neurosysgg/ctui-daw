@@ -24,6 +24,8 @@ void daw_screen_reinstall(SCREEN *s);
 void daw_screen_loads_wait(SCREEN *s);
 /* the loader's key of a project imported behind (u1f), or opened */
 #define IMPORT_KEY 1
+/* ... of a search's walk (the browser's /) */
+#define SEARCH_KEY 3
 /* ... of a project packed behind (the Projects view's p) */
 #define PACK_KEY 2
 /* the projects folder: config.json's "projects", else ~/Music/ctui-daw */

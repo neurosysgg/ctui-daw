@@ -27,6 +27,11 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, perf (session 103 = ctui-wm 307)
+
+ctui-wm's notes/daw-perf.md: 64 frames at 4 threads but for block 0 and k6
+(ill, drumstep); plugins the largest loss. Its order at its end, k6 the user's.
+
 ## State, moves, chasing, search (session 103 = ctui-wm 307)
 
 README, HISTORY.md "Session 103". Open: returns don't move (sends go by their

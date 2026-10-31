@@ -47,6 +47,10 @@
  * first each block, the rest taking their outputs -- the hash must not
  * move.
  *
+ * --fx-on plays what's switched off as if it weren't -- bypassed devices,
+ * muted chains and tracks -- and --clips-on the muted clips (an FL project's
+ * consolidated parts' MIDI): in memory, what a project would cost whole.
+ *
  * The caches (ctui-wm's notes/dsp-cache.md k0): --census prints the
  * working set -- the instances' states by device type (their size()) and
  * the plan's buffers, allocated and touched a block; --evict MB walks MB
@@ -113,11 +117,17 @@ static float g_sleep_db = 0.0f; /* --sleep's; 0 off */
 typedef struct GRAPH GRAPH;
 static GRAPH *g_graph; /* --graph's run: the plan on paper */
 static double g_handoff = 500;
-static uint64_t g_shuffle; /* --shuffle's seed; 0 the ops in order */
-static DAW_POOL *g_pool;   /* --threads's, NULL one */
-static int g_plugins;      /* --plugins's */
-static int g_grid;         /* --grid's: blocks on the song's grid */
-static int g_split;        /* --split's: the plan in two (playing ahead) */
+static uint64_t g_shuffle;      /* --shuffle's seed; 0 the ops in order */
+static DAW_POOL *g_pool;        /* --threads's, NULL one */
+static int g_plugins;           /* --plugins's */
+static int g_grid;              /* --grid's: blocks on the song's grid */
+static double g_slow_us = 1e12; /* --slow US: blocks past it listed */
+static struct {
+  size_t at;
+  double us;
+} g_slow[16];
+static int g_slow_n;
+static int g_split; /* --split's: the plan in two (playing ahead) */
 
 /* thread i on CPU i: the caller and each of g_pool's workers */
 static void pin(void) {
@@ -211,6 +221,10 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
     }
     if (dump) {
       fwrite(buf, sizeof(float), n * 2, dump);
+    }
+    if (d > g_slow_us && g_slow_n < 16) { /* --slow: when they happen */
+      g_slow[g_slow_n].at = r->n;
+      g_slow[g_slow_n++].us = d;
     }
     r->block[r->n++] = d;
     if (g_graph) {
@@ -796,6 +810,35 @@ static void graph_print(GRAPH *g, const DAW_PROJECT *p, double audio_s,
   free(names);
 }
 
+/* c's devices and chains all on */
+static void chain_on(DAW_CHAIN *c) {
+  c->mixer.mute = 0;
+  for (size_t i = 0; i < c->n_devices; i++) {
+    DAW_DEVICE *d = c->devices[i];
+    d->bypass = 0;
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      chain_on(daw_rack_inner(d, k));
+    }
+  }
+}
+
+static int fx_on, clips_on;
+
+static void all_on(DAW_PROJECT *p) {
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    DAW_TRACK *t = p->tracks[i];
+    if (fx_on) {
+      chain_on(&t->chain);
+    }
+    for (size_t k = 0; clips_on && k < t->n_clips; k++) {
+      t->clips[k]->muted = 0;
+    }
+  }
+  if (fx_on) {
+    chain_on(&p->master);
+  }
+}
+
 int main(int argc, char **argv) {
   uint32_t block = 256, tail_ms = 1000;
   int runs = 3;
@@ -836,6 +879,12 @@ int main(int argc, char **argv) {
       }
     } else if (!strcmp(argv[i], "--split")) {
       g_split = 1;
+    } else if (!strcmp(argv[i], "--fx-on")) {
+      fx_on = 1;
+    } else if (!strcmp(argv[i], "--clips-on")) {
+      clips_on = 1;
+    } else if (!strcmp(argv[i], "--slow") && i + 1 < argc) {
+      g_slow_us = atof(argv[++i]);
     } else if (!strcmp(argv[i], "--grid")) {
       g_grid = 1;
     } else if (!strcmp(argv[i], "--plugins")) {
@@ -882,6 +931,7 @@ int main(int argc, char **argv) {
     if (warn[0]) {
       fprintf(stderr, "dawbench: %s: %s", paths[k], warn);
     }
+    all_on(p);
     if (g_plugins) {
       char report[2048] = "";
       daw_plugins_resolve(p, report, sizeof report);
@@ -919,6 +969,16 @@ int main(int argc, char **argv) {
            100.0 * best.total / 1e6 / audio_s, best.block[best.n / 2],
            best.block[best.n * 99 / 100], best.block[best.n - 1],
            1e6 * block / p->rate, (unsigned long long)best.hash);
+    size_t over = 0;
+    while (over < best.n &&
+           best.block[best.n - 1 - over] > 1e6 * block / p->rate) {
+      over++;
+    }
+    printf("  over the deadline: %zu of %zu blocks\n", over, best.n);
+    for (int i = 0; i < g_slow_n; i++) {
+      printf("  slow: block %zu (%.3f s) %.0f us\n", g_slow[i].at,
+             (double)g_slow[i].at * block / p->rate, g_slow[i].us);
+    }
     if (g_split) {
       printf("  ahead: %zu of %zu tracks\n", best.n_slots, p->n_tracks);
     }

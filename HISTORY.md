@@ -6,6 +6,9 @@ session numbers in brackets).
 
 ## Session 103 (2026-10-31) [ctui-wm 307]: moves, chasing, the browser's search
 
+The perf round after it: ctui-wm's notes/daw-perf.md; dawbench gained --fx-on,
+--clips-on, --slow US and a count of blocks past the deadline.
+
 The triage's first three. Tracks: daw_arr_tracks_move rebuilds the order and
 every parent index, undone as an array and the parents touched; nothing else
 in the model holds a track's index. Devices: daw_edit_device_move, within a

@@ -223,7 +223,7 @@ void daw_screen_load_warnings(SCREEN *s, const char *warn) {
   if (n) {
     snprintf(s->msg, sizeof s->msg, "Loaded, %zu problem%s: %.*s%s", n,
              n == 1 ? "" : "s", shown_len < 500 ? shown_len : 500, shown,
-             n > 1 ? " ... (all in ctui.log)" : "");
+             n > 1 ? " ... (all in the log)" : "");
   }
 }
 

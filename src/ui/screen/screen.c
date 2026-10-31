@@ -691,6 +691,30 @@ static void run_end(SCREEN *s) {
   free(s->plugin_info);
 }
 
+/* the log in the state folder, not wherever the program was started; ctui
+ * appends to it, so a big one starts over */
+static void log_file(void) {
+  static char path[4096];
+  const char *xdg = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
+  char dir[4000];
+  if (xdg && *xdg == '/') {
+    snprintf(dir, sizeof dir, "%.3900s/ctui-daw", xdg);
+  } else if (home && *home) {
+    snprintf(dir, sizeof dir, "%.3900s/.local/state/ctui-daw", home);
+  } else {
+    return;
+  }
+  if (!daw_file_mkdirs(dir)) {
+    return;
+  }
+  snprintf(path, sizeof path, "%s/ctui.log", dir);
+  struct stat st;
+  if (!stat(path, &st) && st.st_size > (1 << 24)) {
+    remove(path);
+  }
+  ctui_log_set_path(path);
+}
+
 int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
                    const char *driver, uint32_t quantum, int projects,
                    const char *warn) {
@@ -813,6 +837,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_screen_sources(&s);
   daw_screen_reinstall(&s); /* the tracks' inputs patched, on the pool */
   CTUI_GFX_MODE gfx = CTUI_GFX_KITTY;
+  log_file();
   if (ctui_init(E_WRN | E_ERR, &gfx) != 0) {
     daw_driver_close(s.d);
     daw_engine_free(s.e);

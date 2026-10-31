@@ -1,0 +1,32 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "debian:13", "fedora:latest"]
+    container: ${{ matrix.image }}
+    steps:
+      - name: Dependencies (apt)
+        if: ${{ !startsWith(matrix.image, 'fedora') }}
+        run: |
+          apt-get -qq update
+          apt-get -qq install -y build-essential git pkg-config libsndfile1-dev \
+            libflac-dev libopusfile-dev libvorbis-dev libpipewire-0.3-dev \
+            libxcb1-dev
+      - name: Dependencies (dnf)
+        if: ${{ startsWith(matrix.image, 'fedora') }}
+        run: |
+          dnf -q -y install gcc git make pkgconf-pkg-config libsndfile-devel \
+            flac-devel opusfile-devel libvorbis-devel pipewire-devel \
+            libxcb-devel
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: make -j"$(nproc)"
+      - run: make -j"$(nproc)" test
+      - run: ./ctui-daw --version

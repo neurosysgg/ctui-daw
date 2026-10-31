@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 
+#include "io/installed.h"
 #include "vst3scan.h"
 
 #include <errno.h>
@@ -532,19 +533,7 @@ int daw_vst3_helper_path(char *out, size_t cap) {
   if (env && *env) {
     return snprintf(out, cap, "%s", env) < (int)cap;
   }
-  char self[4096];
-  ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
-  if (n <= 0) {
-    return 0;
-  }
-  self[n] = 0;
-  char *slash = strrchr(self, '/');
-  if (!slash) {
-    return 0;
-  }
-  *slash = 0;
-  return snprintf(out, cap, "%s/ctui-daw-vst3", self) < (int)cap &&
-         access(out, X_OK) == 0;
+  return daw_installed("lib", "ctui-daw-vst3", out, cap);
 }
 
 int daw_vst3_cache_path(char *out, size_t cap) {

@@ -198,7 +198,7 @@ DAW_PROJECT *daw_utrk_import_text(const char *text, const char *dir, char *err,
     }
   }
   if (automation) {
-    note_warn(warn, warnlen, "automation isn't imported yet (d5)");
+    note_warn(warn, warnlen, "automation isn't imported");
   }
   free(s);
   return p;

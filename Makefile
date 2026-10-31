@@ -280,6 +280,7 @@ check:
 	  BUILD=build-clang test
 	$(MAKE) --no-print-directory -j$(shell nproc) SAN= TSAN= all test
 	$(MAKE) --no-print-directory SAN= TSAN= lint
+	$(MAKE) --no-print-directory SAN= TSAN= docs-check
 
 # the engine does no I/O and knows no screen (snprintf for its errors
 # is all it takes from stdio); an X_internal.h (a split file's shared
@@ -456,10 +457,43 @@ SH_SRC = $(call shebang,\/bin\/(ba)?sh)
 compile_commands.json: build/lint/compile_commands.json
 	cp $< $@
 
+# `make install [PREFIX=/usr/local] [DESTDIR=]`: the binary in bin/, the
+# helper in lib/ctui-daw/, the presets in share/ctui-daw/ (src/io/installed.h
+# finds them from the binary); not while `make check` runs, it relinks them
+PREFIX ?= /usr/local
+install: all
+	install -Dm755 ctui-daw $(DESTDIR)$(PREFIX)/bin/ctui-daw
+	install -Dm755 ctui-daw-vst3 $(DESTDIR)$(PREFIX)/lib/ctui-daw/ctui-daw-vst3
+	if [ -f ctui-daw-vst3.exe ]; then install -Dm755 ctui-daw-vst3.exe \
+	  $(DESTDIR)$(PREFIX)/lib/ctui-daw/ctui-daw-vst3.exe; fi
+	mkdir -p $(DESTDIR)$(PREFIX)/share/ctui-daw
+	cp -R presets $(DESTDIR)$(PREFIX)/share/ctui-daw/
+	install -Dm644 LICENSE $(DESTDIR)$(PREFIX)/share/doc/ctui-daw/LICENSE
+
+uninstall:
+	rm -f $(DESTDIR)$(PREFIX)/bin/ctui-daw
+	rm -rf $(DESTDIR)$(PREFIX)/lib/ctui-daw $(DESTDIR)$(PREFIX)/share/ctui-daw \
+	  $(DESTDIR)$(PREFIX)/share/doc/ctui-daw
+
+# `make docs`: what's generated in docs/ (keys from help.c, the devices'
+# tables from their types); `make check` fails on a page out of date
+docs: all
+	tools/gen_keys.py
+	tools/gen_devices.py
+
+docs-check: all
+	tools/gen_keys.py --check
+	tools/gen_devices.py --check
+
+# `make dist`: the release's source, submodules in it (GitHub's own archives
+# leave them out)
+dist:
+	tools/dist.sh
+
 clean:
-	rm -rf build build-san build-tsan build-cov build-fuzz ctui-daw ctui-daw-vst3
+	rm -rf build build-* ctui-daw ctui-daw-vst3
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
-.PHONY: fuzz all test test-pw test-wine winhost boundary format clean screens check lint coverage \
+.PHONY: docs docs-check install uninstall dist fuzz all test test-pw test-wine winhost boundary format clean screens check lint coverage \
 	genproj bench

@@ -17,7 +17,8 @@ static const ITEM TRANSPORT[] = {
     {"shift+Space", "Play on from where it stopped"},
     {"click ▶ ● ♩", "Play / stop, record, the metronome"},
     {"click the ruler", "The playhead (and the cursor) there"},
-    {"T  click the BPM", "Type the tempo and / or meter (\"128\", \"6/8\")"},
+    {"shift+T  click the BPM",
+     "Type the tempo and / or meter (\"128\", \"6/8\")"},
     {"drag  wheel the BPM",
      "The tempo (a BPM a column / step; shift: a tenth)"},
     {"wheel the meter", "Its beats a bar; a click types it"},
@@ -83,8 +84,8 @@ static const ITEM ARRANGE[] = {
 };
 
 static const ITEM AUTOMATION[] = {
-    {"A", "Automation on / off: each track's lane over its clips"},
-    {"E", "The track's next lane (volume, pan, those with points)"},
+    {"shift+A", "Automation on / off: each track's lane over its clips"},
+    {"shift+E", "The track's next lane (volume, pan, those with points)"},
     {"(a knob's focus)", "Its lane the track's (the Mixer's: what alt+↑ ↓ "
                          "picks)"},
     {"Enter", "A point at the cursor / the one there out"},
@@ -95,12 +96,12 @@ static const ITEM AUTOMATION[] = {
     {"ctrl+drag",
      "A stretch: its menu's shapes, Del, ctrl+C X V (this lane's)"},
     {"alt+↑ ↓  shift+drag it", "Trim the stretch (shift+alt: finer)"},
-    {"H", "Thin the lane (points on a straight line out)"},
+    {"shift+H", "Thin the lane (points on a straight line out)"},
     {"click  drag", "A point made / moved (alt: off the grid)"},
     {"alt+drag", "A segment bent"},
     {"double click", "A point out"},
-    {"R  click ↺", "Overridden automation back on (a knob moved by hand "
-                   "overrides its lane)"},
+    {"shift+R  click ↺", "Overridden automation back on (a knob moved by hand "
+                         "overrides its lane)"},
     {"alt+F9  click ∿", "Automation Arm: knobs moved while recording (F9) "
                         "write their lanes"},
 };
@@ -211,9 +212,9 @@ static const ITEM RECORD[] = {
 static const ITEM KEYBOARD[] = {
     {"shift+M", "The keyboard on / off (its letters play)"},
     {"A S D F … '", "White keys, from the octave's C"},
-    {"W E T Y U O P", "Black keys"},
-    {"Z X", "Octave down / up"},
-    {"C V", "Velocity down / up"},
+    {"w e t y u o p", "Black keys"},
+    {"z x", "Octave down / up"},
+    {"c v", "Velocity down / up"},
 };
 
 static const ITEM KNOBS[] = {
@@ -243,7 +244,7 @@ static const ITEM MODULATION[] = {
     {"drag ← →", "A row's amount (↑ ↓ too)"},
     {"right click", "A row's menu: invert, remove; a knob's: Modulate with"},
     {"click a view  E", "An LFO's editor (E: the focused knob's LFO)"},
-    {"E  click ⧉", "A plugin's own editor: its window shown / closed"},
+    {"e  click ⧉", "A plugin's own editor: its window shown / closed"},
 };
 
 static const ITEM RACK_MODS[] = {
@@ -298,7 +299,7 @@ static const ITEM FM_VIEW[] = {
 static const ITEM TRACKS[] = {
     {"[ ]", "Previous / next track"},
     {"click", "A track, its M / S"},
-    {"A", "An empty track: an instrument first"},
+    {"a", "An empty track: an instrument first"},
     {"click ●", "A device on / off"},
     {"click", "A rack's chain: show it, its M / S"},
     {"click a pad", "Show it and hear it (an empty one: load onto it)"},
@@ -327,31 +328,31 @@ static const ITEM BROWSER[] = {
 };
 
 static const ITEM KEYS_OFF[] = {
-    {"O", "Metronome on / off"},
-    {"B", "The knob's device on / off"},
-    {"A", "Add an effect after the knob's device"},
+    {"o", "Metronome on / off"},
+    {"b", "The knob's device on / off"},
+    {"a", "Add an effect after the knob's device"},
     {"click [+]  right click", "Add a device; a device's menu"},
     {"double click a title", "Fold / unfold the device (its menu: Fold)"},
     {"double click a section", "Fold / unfold it: its name under its knobs, "
                                "or its ▸ column"},
     {"a rack's menu", "Chains added, deleted; Split: bands, mid / side"},
-    {"C", "A plugin's parameters: knobs picked, values"},
+    {"c", "A plugin's parameters: knobs picked, values"},
     {"shift+C", "The plugin started again (crashed, hung)"},
-    {"X", "Remove the knob's device"},
-    {"K", "Its sidechain: from the next track"},
+    {"x", "Remove the knob's device"},
+    {"k", "Its sidechain: from the next track"},
     {"shift+K", "Its sidechain: post FX / post mixer"},
-    {"M S", "Mute / solo the track"},
-    {"Q", "Quit"},
+    {"m s", "Mute / solo the track"},
+    {"q", "Quit"},
 };
 
 static const ITEM MACROS[] = {
-    {"G", "The knob's device into a rack of its own"},
+    {"g", "The knob's device into a rack of its own"},
     {"1 … 8", "The knob onto its rack's macro (again: off it)"},
-    {"L", "MIDI learn: the knob takes the next controller"},
+    {"l", "MIDI learn: the knob takes the next controller"},
     {"Del", "Learning: forget the knob's controller"},
     {"Esc", "Learning: done"},
-    {"R", "The knob's macro / controller range, min .. max"},
-    {"W", "Save the knob's device as a preset (a rack's: all)"},
+    {"r", "The knob's macro / controller range, min .. max"},
+    {"w", "Save the knob's device as a preset (a rack's: all)"},
 };
 
 static const ITEM PROJECT[] = {

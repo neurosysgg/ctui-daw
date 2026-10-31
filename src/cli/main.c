@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 
+#include "version.h"
 #include "cli_internal.h"
 
 #include <stdio.h>
@@ -155,7 +156,8 @@ static int run(int argc, char **argv) {
        strcmp(argv[1], "tree") == 0 || strcmp(argv[1], "map") == 0 ||
        strcmp(argv[1], "save") == 0 || strcmp(argv[1], "import") == 0 ||
        strcmp(argv[1], "pack") == 0 || strcmp(argv[1], "unpack") == 0 ||
-       strcmp(argv[1], "take") == 0 || strcmp(argv[1], "library") == 0)) {
+       strcmp(argv[1], "take") == 0 || strcmp(argv[1], "library") == 0 ||
+       strcmp(argv[1], "export") == 0 || strcmp(argv[1], "impulses") == 0)) {
     daw_cli_usage();
     return 2;
   }
@@ -163,6 +165,14 @@ static int run(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
+  if (argc == 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-V"))) {
+    printf("ctui-daw %s\n", DAW_VERSION);
+    return 0;
+  }
+  if (argc == 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) {
+    daw_cli_usage();
+    return 0;
+  }
   if (argc >= 2 && strcmp(argv[1], "plugins") == 0) {
     return daw_cli_cmd_plugins(argc - 2, argv + 2);
   }

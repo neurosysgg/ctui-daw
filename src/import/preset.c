@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include "io/installed.h"
 #include "preset.h"
 
 #include <errno.h>
@@ -103,20 +104,7 @@ int daw_preset_factory_dir(char *out, size_t cap) {
     const int n = snprintf(out, cap, "%s", env);
     return n > 0 && (size_t)n < cap;
   }
-  char exe[4096];
-  const ssize_t len = readlink("/proc/self/exe", exe, sizeof exe - 1);
-  if (len <= 0) {
-    return 0;
-  }
-  exe[len] = '\0';
-  char *slash = strrchr(exe, '/');
-  if (!slash) {
-    return 0;
-  }
-  *slash = '\0';
-  const int n = snprintf(out, cap, "%s/presets", exe);
-  struct stat st;
-  return n > 0 && (size_t)n < cap && stat(out, &st) == 0 && S_ISDIR(st.st_mode);
+  return daw_installed("share", "presets", out, cap);
 }
 
 int daw_preset_path(const char *dir, const char *sub, const char *name,

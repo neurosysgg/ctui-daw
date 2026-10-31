@@ -682,7 +682,7 @@ static const char *const SAT_DCS[] = {"10 Hz", "30 Hz", "off"};
  * under 21 kHz. Driven (drum and chord material, Overdrive and Hard Clip
  * at +6 and +20 dB) ours vs the plugin -14 dB off -> -23..-30 dB, 16-22
  * kHz within 1.6 dB (off: +11 dB at 20-22 kHz). */
-static const char *const SAT_OVERSAMPLINGS[] = {"off", "4x", "Kilohearts"};
+static const char *const SAT_OVERSAMPLINGS[] = {"off", "4x", "filtered"};
 enum { SAT_OS_OFF, SAT_OS_4X, SAT_OS_KHS };
 static const UDSP_SOS_SECTION KHS_DIST[] = {
     {0.0022094828f, -0.00847912033f, 0.00899053653f, -0.628660564f,

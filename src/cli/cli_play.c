@@ -584,8 +584,8 @@ int daw_cli_cmd_latency(int argc, char **argv) {
          "%lld frames\n",
          (long long)r.frames, (double)r.frames * ms, r.heard,
          (long long)r.spread);
-  printf("offset:     %+lld frames (%+.2f ms): in ~/.config/ctui-daw/"
-         "config.json, \"record_offset_ms\": %.2f\n",
+  printf("offset:     %+lld frames (%+.2f ms): in config.json, "
+         "\"record_offset_ms\": %.2f\n",
          (long long)off, (double)off * ms, (double)off * ms);
   return 0;
 }

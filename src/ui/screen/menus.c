@@ -594,7 +594,7 @@ int daw_screen_menus_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
       daw_screen_recover(s, s->auto_old);
     } else {
       daw_autosave_answered(s->auto_old);
-      snprintf(s->msg, sizeof s->msg, "Dropped (a copy: %.580s)", s->auto_old);
+      snprintf(s->msg, sizeof s->msg, "Dropped (a copy stays beside it).");
     }
   } else if (act >= DAW_SCREEN_ACT_GRID_WIDTH &&
              act <= DAW_SCREEN_ACT_GRID_SNAP) {

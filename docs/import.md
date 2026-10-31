@@ -1,0 +1,191 @@
+# Importing
+
+Each format is read once into a project; the native format stays `project.json`.
+The command line imports at 48 kHz, the browser at the open project's rate. There
+are three ways in, the same for each file:
+
+- as SONG on any command ([cli.md](cli.md)), which imports into the cache each time;
+- `ctui-daw import FILE FOLDER` (`save` for a `.utrk`);
+- the browser's Enter, which imports into a new folder under the projects folder
+  and opens it.
+
+## import.txt
+
+What doesn't come across is a line of a report, so nothing goes quietly. It's
+printed on stderr, and saved as `import.txt` in the project's folder.
+
+## .dawproject
+
+A zip holding `project.xml`, its audio and its plugins' states.
+
+| Comes across | How |
+| --- | --- |
+| Tracks | nested ones as groups, the master, effect tracks as returns (up to 12, not inside a group) |
+| Mixer | volume, pan, mute, solo, sends to return tracks |
+| Tempo and time signature | with changes; linear points as ramps |
+| Markers | on the ruler |
+| MIDI clips | nested clips flattened into the outer one's window, loops unrolled |
+| Audio clips | placed, with gain and fades, converted to the project's rate. Warped ones play Re-Pitch |
+| Automation | a mixer's volume, pan and sends, as lanes |
+| Equalizer, Compressor, NoiseGate, Limiter | EQ Eight, Compressor, Gate, Limiter |
+| VST3 plugins | played if installed, their state read from the file's `.vstpreset` |
+| CLAP, VST2, AU, another DAW's built-ins | placeholders keeping name, id and state file ([plugins.md](plugins.md)) |
+
+| Doesn't | What happens |
+| --- | --- |
+| Other automation, the master's clips and automation | not imported |
+| A clip's own envelopes | not imported; a gain envelope gives its first value |
+| Per-note expressions | not imported |
+| Pitch-keeping warps | played Re-Pitch |
+| A looped audio clip's repeats | played once |
+| Disabled clips, video, clip slots, scenes | dropped |
+| An Equalizer past 8 bands | the first 8 |
+| A Compressor's auto makeup | off |
+| Sends into something other than a return | dropped |
+
+## FL Studio
+
+An `.flp`, or FL's zipped package of one with its samples.
+
+Samples are looked for by file name in the zip, then beside the `.flp`, then at
+FL's own path re-rooted below each folder the `.flp` is in, with the drive letter
+dropped.
+
+| Comes across | How |
+| --- | --- |
+| Tempo, time signature and its changes, markers | |
+| Channels | a track each |
+| Patterns on the first arrangement's playlist | a MIDI clip per channel; a layer's notes on each of its channels |
+| Audio clip channels | audio tracks: offset, fades, gain; a stretched one as a warped clip |
+| Muted playlist items | muted clips |
+| Sampler channels | the Sampler, one-shot unless it loops or its volume envelope is on |
+| Mixer inserts | group tracks; one fed by a single channel is flattened onto that track; send buses as returns (up to 12) |
+| Slots | the chain. A slot that's off is bypassed; a mix below 100 % is a dry / wet Audio Effect Rack |
+| Faders, pans, mute, solo, route levels, sends | a second route as a Receive |
+| Sidechain routes | keying the target's first effect that takes one |
+| The inserts' own EQ | EQ Eight |
+| Automation clips, patterns' recorded values | lanes: a channel's volume and pan, a fader, a send, a plugin's parameter, a slot's switch or mix |
+| Tempo automation | the tempo map |
+| VST3 plugins not replaced below | played if installed; the state kept as a `.vstpreset` |
+
+| Doesn't | What happens |
+| --- | --- |
+| The master's automation | left out |
+| Other arrangements | only the first is imported |
+| Slides, per-note pan, fine pitch, mod X / Y | left out |
+| An audio clip's pitch | left out |
+| Reversed audio clips and samples | play forwards |
+| A stretch that keeps pitch | played re-pitched, at the right speed |
+| An insert's stereo separation, polarity, L-R swap | left out |
+| VST2s and FL's own plugins not replaced below | placeholders keeping their state |
+| A sampler channel's volume envelope | the Sampler's own envelope |
+
+### Consolidated parts
+
+`ctui-daw import --live` plays a consolidated render from its MIDI: a render named
+"NAME (consolidated).wav" with muted pattern items under it is muted and they play.
+A render with nothing under it plays as it was.
+
+### Plugins replaced by built-in devices
+
+The state is read and the plugin becomes these devices, parameters mapped, their
+automation carried over. What can't be mapped is a line of `import.txt`, and a state
+that's past what the device can do stays a placeholder.
+
+`ctui-daw import --keep-plugins` keeps Kilohearts' and iZotope's VST3s as themselves.
+
+FL Studio's own:
+
+| Plugin | Becomes |
+| --- | --- |
+| Fruity Parametric EQ 2 | EQ Eight |
+| Fruity Limiter | Limiter, or Compressor in its compressor mode |
+| Fruity Reeverb 2 | Reverb in a dry / wet rack |
+| Fruity Delay 2 | Delay in a dry / wet rack |
+| Fruity Compressor | Compressor |
+| Fruity Soft Clipper | Saturator |
+| Fruity Balance, Fruity Stereo Enhancer | Utility |
+| Vocodex | Vocoder, and a Limiter for its Soundgoodizer |
+| Patcher | Audio Effect Rack, a chain per way through; a graph past chains side by side stays a placeholder |
+
+Others:
+
+| Plugin | Becomes |
+| --- | --- |
+| Xfer OTT | Multiband Dynamics |
+| Xfer LFOTool | Duck, keyed by a kick's audio, for a plain volume duck in a project with a kick. Otherwise an Audio Effect Rack whose drawn LFO moves a Utility's level or pan. A retriggered one takes its notes from the FL MIDI Out channel on its port |
+| Xfer SerumFX | Serum FX |
+| mda Overdrive | Saturator |
+| iZotope Ozone Imager 2, Imager 1 | Utility |
+| iZotope Ozone 11 Imager | Imager |
+| iZotope Ozone 11, its Equalizer | a rack of its modules: EQ Eight, Multiband Dynamics LP, Vintage Compressor, Maximizer. Other modules are placeholders |
+
+Kilohearts, as plugins or as snap-ins inside a container:
+
+| Plugin | Becomes |
+| --- | --- |
+| Multipass, Snap Heap | Audio Effect Racks, with their macros |
+| Disperser | Disperser |
+| Limiter | Limiter |
+| Distortion | Saturator |
+| Bitcrush | Bitcrush |
+| Convolver | Convolver |
+| Gain, Stereo | Utility |
+| Dynamics | Dynamics |
+| Filter, Formant Filter | EQ Eight |
+| Delay | Delay |
+| Chorus | Chorus |
+| Ensemble | Ensemble |
+| Reverb | Reverb |
+| 3-Band EQ | EQ Three |
+| Carve EQ | Graphic EQ |
+| Phaser, Flanger | Phaser-Flanger |
+| Reverser | Reverser |
+| Frequency Shifter | Shifter |
+| Transient Shaper | Transient Shaper |
+| Pitch Shifter | Pitch Shifter |
+
+The rest of Kilohearts' modules stay placeholders: Clipper, Comb Filter, Compactor,
+Slice EQ, Faturator, Phase Distortion, Phase Plant, Resonator, Shaper, Trance Gate,
+Shaper Table. A Convolver's factory impulse is looked for under the Impulses folder's
+`User/Kilohearts`, by its factory path; not found, it stays a placeholder.
+
+## SFZ
+
+A parser of its own for the part of SFZ that maps samples, loaded onto the Sampler.
+`ctui-daw map FILE.sfz` prints what it becomes.
+
+| Comes across | |
+| --- | --- |
+| Headers | `<control>`, `<global>`, `<master>`, `<group>`, `<region>`, each level's opcodes inherited |
+| Preprocessor | `#define $NAME`, `#include` (8 deep, 256 in all), comments |
+| Mapping | `sample`, `default_path`, `key`, `lokey`, `hikey`, `pitch_keycenter`, `lovel`, `hivel` |
+| Pitch | `transpose`, `tune`, `pitch_keytrack` |
+| Level | `volume`, `pan`, `amp_veltrack`, `ampeg_attack`, `ampeg_decay`, `ampeg_sustain`, `ampeg_release` |
+| Playback | `offset`, `end`, `loop_mode`, `loop_start`, `loop_end` |
+| Round robins and layers | `group`, `off_by`, `seq_length`, `seq_position`, `lorand`, `hirand`, `trigger` |
+
+`loopmode`, `loopstart`, `loopend` and `offby` are read too. Note names are SFZ's:
+`c4` is 60. The envelope is the first region's. A sample's own loop plays continuously
+when the file doesn't set `loop_mode`.
+
+Everything else (modulation, CC triggers, effects, curves) is skipped and counted.
+
+## Folders of samples
+
+`shift+Enter` in the browser, or `ctui-daw map FOLDER`. File names are read as tokens:
+`v3`, `vel3` or `#3` a velocity layer; `rr2` a round robin; `C4` or `F#2` a note; a last
+number an index; words like `soft` or `pp` a layer. One sound becomes one instrument
+across the keys, its roots from the files' `smpl` chunks or found by pitch detection.
+Several sounds become a kit, on General MIDI's notes by name, for a Drum Rack.
+
+## .utrk
+
+µOS's utracker songs. A MIDI track per lane with a tracker voice (oscillator or
+sample), the lane's effects as devices, its gain as the track's volume, and the order's
+patterns as one clip per lane. The tempo is kept exactly, so a render at 48 kHz is the
+same, to the bit, as `tracker_core SONG --export`. Automation isn't taken, and a lane's
+sample that doesn't load leaves the lane silent; both are warned about.
+
+Tracker voices and tracker gain are devices for this format only, and aren't offered
+on the screen.

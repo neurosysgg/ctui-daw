@@ -1,0 +1,278 @@
+# Command line
+
+`ctui-daw` opens the screen; the words below do one job and exit. `ctui-daw
+--help` prints the summary.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | done |
+| 1 | it failed: a file wouldn't load or write, a plugin wasn't found, no click was heard, and so on. The reason is on stderr |
+| 2 | bad usage: an unknown flag, a missing argument or a quantum out of range. The usage is on stderr |
+
+`--help`, `-h`, `--version` and `-V` exit 0.
+
+## SONG
+
+Most commands take a SONG, which is any of:
+
+| SONG | What happens |
+| --- | --- |
+| a project's folder, or its `project.json` | loaded |
+| `NAME.tar.gz`, `NAME.tgz` | a package: unpacked into the cache and read from there. On the screen it's unpacked into the folder beside it, which then is the project |
+| `NAME.dawproject` | imported each time, into the cache ([import.md](import.md)) |
+| `NAME.flp`, or a zip holding one | imported the same way |
+| `NAME.utrk` | imported the same way |
+
+What didn't come across goes to stderr, whichever command loaded it. See
+[formats.md](formats.md) for the project folder.
+
+## The screen
+
+```
+ctui-daw [SONG] [--driver pipewire|null] [--quantum N]
+```
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--driver` | `pipewire` | the audio driver. `null` paces cycles by the clock and drops the output |
+| `--quantum N` | 256 | frames a cycle asked of the graph while playing, 16 to 8192 |
+
+Without a SONG it opens the Projects view if the projects folder has any, else a
+starter project. Run in kitty for the full display and key releases.
+
+```sh
+ctui-daw ~/Music/ctui-daw/song --quantum 128
+```
+
+A first word that isn't a command is taken as a SONG. `ctui-daw export SONG`
+with no output file does the same with `export`: it needs both arguments.
+
+## render
+
+```
+ctui-daw render SONG OUT.wav [--tail-ms N] [--float] [--threads N]
+```
+
+Offline, start to end plus a tail, as a WAV at the project's rate.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--tail-ms N` | 1000 | ms past the song's end |
+| `--float` | off | 32-bit float, else 16-bit PCM |
+| `--threads N` | config's `threads` | 0 a thread per physical core, 1 one thread |
+
+```sh
+ctui-daw render song out.wav --float --tail-ms 4000
+```
+
+## export
+
+```
+ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR] [--bits 16|24|32]
+                [--rate HZ] [--no-dither] [--peak DBFS | --lufs LUFS]
+                [--stems] [--tail-ms N] [--threads N]
+```
+
+The file's kind comes from its extension: `.flac` is FLAC, anything else WAV.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--range A-B` | the whole song, with its tail | from the start of bar A to the start of bar B, so `1-5` is four bars. If B isn't after A, or A is under 1, the whole song |
+| `--bits` | 24 | 16, 24, or 32 for float, which is WAV only |
+| `--rate HZ` | the project's | converted to this rate |
+| `--no-dither` | dither on | TPDF dither applies at 16 and 24 bits |
+| `--peak DBFS` | off | the loudest sample at this level |
+| `--lufs LUFS` | off | integrated loudness at this level, never past 0 dBFS |
+| `--stems` | off | also a file for every track, group and return, named `OUT N NAME.ext` |
+| `--tail-ms N` | 1000 | the song's only: ms past its end |
+| `--threads N` | config's `threads` | as `render` |
+
+Normalizing renders twice: once to measure. It prints each file written, with
+the gain normalizing gave it.
+
+```sh
+ctui-daw export song master.flac --bits 24 --lufs -14 --stems
+```
+
+## tree
+
+```
+ctui-daw tree SONG
+```
+
+Prints the rate and length, the tracks with their devices and racks, and the
+size of the plan. Exit 1 if the plan won't build.
+
+```sh
+ctui-daw tree song
+```
+
+## save
+
+```
+ctui-daw save SONG FOLDER
+```
+
+SONG as a project folder. This is how a `.utrk` becomes a project. An import's
+report is written beside it as `import.txt`.
+
+```sh
+ctui-daw save tune.utrk tune
+```
+
+## import
+
+```
+ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER
+ctui-daw import [--keep-plugins] [--live] FILE.flp|FL.zip FOLDER
+ctui-daw import --map MAP.json FILE.flp|FL.zip FOLDER
+```
+
+As `save`, for those formats ([import.md](import.md)). The flags are FL Studio's
+only.
+
+| Flag | Meaning |
+| --- | --- |
+| `--keep-plugins` | its Kilohearts and iZotope VST3s stay as themselves, rather than the built-in devices that stand in for them. They play if installed, under wine for a Windows one |
+| `--live` | consolidated parts played from their MIDI, the renders muted |
+| `--map MAP.json` | also writes what FL's mixer and channels became, for `tools/flp_verify.py`. It can't be combined with the other two |
+
+```sh
+ctui-daw import --live song.flp song
+```
+
+## pack, unpack
+
+```
+ctui-daw pack FOLDER [OUT.tar.gz]
+ctui-daw unpack PACKAGE.tar.gz FOLDER
+```
+
+`pack` writes `FOLDER.tar.gz` beside the folder unless OUT is named. `unpack`'s
+FOLDER must be empty or not there.
+
+```sh
+ctui-daw pack ~/Music/ctui-daw/song
+ctui-daw unpack song.tar.gz song
+```
+
+## take
+
+```
+ctui-daw take FOLDER FROM TRACK...
+```
+
+Another project's tracks brought whole into FOLDER's project, which is then
+saved. FROM must be a project folder. TRACK is a name or an index in FROM; a group
+brings its tracks.
+
+```sh
+ctui-daw take song other-song Bass 3
+```
+
+## library
+
+```
+ctui-daw library scan [ROOT]
+ctui-daw library list [--kind KIND] [ROOT]
+ctui-daw library save N NAME [--kind KIND] [ROOT]
+```
+
+What recurs through a folder of projects, ranked. KIND is `tracks`, `racks`,
+`devices` or `runs`; anything else means all of them. ROOT defaults to
+`~/Music/ctui-daw` (these commands don't read config.json's `projects`). `save`
+writes the N-th row of `list`, for the same KIND, as a preset, with what varies
+on macros.
+
+```sh
+ctui-daw library list --kind racks
+ctui-daw library save 1 "Bass rack" --kind racks
+```
+
+## map
+
+```
+ctui-daw map FILE.sfz|FOLDER
+```
+
+Prints what an SFZ or a folder of samples becomes: regions, roots, layers, or a
+kit's pads.
+
+```sh
+ctui-daw map ~/Samples/Piano
+```
+
+## plugins
+
+```
+ctui-daw plugins [--rescan]
+ctui-daw plugins --try NAME|CID
+ctui-daw plugins --editor NAME|CID [SECONDS]
+```
+
+| Form | What it does |
+| --- | --- |
+| no flag | lists every VST3 found, each with its classes, scanning what's new |
+| `--rescan` | deletes the cache first, so everything is scanned |
+| `--try` | plays one offline for 2 s, a note or a sweep, and prints its load time, buses, latency, block times, levels and state size |
+| `--editor` | opens its own editor until the window is closed or SECONDS pass (600 by default), printing what its helper tells |
+
+NAME ignores case; CID is the class id in hex. See [plugins.md](plugins.md).
+
+```sh
+ctui-daw plugins --try "Vital"
+```
+
+## play
+
+```
+ctui-daw play SONG [--driver pipewire|null] [--quantum N] [--loop BAR-BAR]
+              [--metronome] [--seconds S] [--threads N] [--ahead MS] [--stats]
+```
+
+The engine live from the terminal, with no screen. This makes sound.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--driver`, `--quantum` | `pipewire`, 256 | as the screen's |
+| `--loop A-B` | off | loops bar A through bar B, inclusive |
+| `--metronome` | off | the click |
+| `--seconds S` | until quit | stops after S seconds |
+| `--threads N` | config's `threads` as a limit | N threads all along; without it the count follows the load |
+| `--ahead MS` | config's `ahead` | playing ahead, 0 off |
+| `--stats` | off | prints the cycles' processing times when it ends |
+
+On a terminal: space play / stop, `0` to the start, `,` `.` a bar back / on, `l`
+the loop, `m` the click, `q` quit. The status line shows the position, the time,
+the quantum and threads, load, xruns and the master's peaks.
+
+```sh
+ctui-daw play song --loop 5-8 --metronome
+```
+
+## impulses
+
+```
+ctui-daw impulses
+```
+
+Writes whichever factory impulse responses are missing into the Impulses folder
+([config.md](config.md)).
+
+## latency
+
+```
+ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D] [--quantum N]
+```
+
+Plays 8 clicks and listens for them on an input, so the output must be cabled to
+it or a microphone held to the speaker. This makes sound. It prints the latency
+the graph reports, the round trip heard, and the difference as a
+`record_offset_ms` for [config.md](config.md). `--input` defaults to the default
+source's first channel; CHANNEL counts from 1. Exit 1 if no click was heard.
+
+```sh
+ctui-daw latency --input alsa_input.usb-Scarlett:1
+```

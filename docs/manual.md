@@ -1,0 +1,820 @@
+# ctui-daw manual
+
+This manual is organised by task. For the complete key list see
+[keys.md](keys.md), or press `?` in the program. Other reference pages:
+[devices.md](devices.md), [cli.md](cli.md), [config.md](config.md),
+[formats.md](formats.md), [plugins.md](plugins.md), [import.md](import.md).
+
+Key names are written as `ctrl+S`, `shift+M`, `alt+↑`. A lower-case letter
+means the plain key and `shift+X` means the capital.
+
+## The screen
+
+From top to bottom:
+
+- **The transport bar.** ■ stop and ▶ play, ● record, ♩ the metronome, the tempo
+  and meter, the position as bar.beat.tick, the song's key, the computer
+  keyboard's octave and velocity (⌨), the MIDI keyboard in use, the audio
+  load and the xrun count. At the right are the project's name and a • when there
+  are unsaved changes.
+- **The Arrangement**, or the Mixer in its place. Tab switches between them.
+- **The detail area.** The selected track's devices, or an opened clip, or an
+  editor such as the LFO editor. The line between it and the Arrangement drags up
+  and down.
+- **The browser**, when it's open (ctrl+B).
+- **The piano strip**, which shows what's being played.
+- **The bottom line.** It shows the keys for what you're doing now, and messages
+  when there are any. Read it when something doesn't happen: it usually says why.
+
+### Which part has the keys
+
+The keys go to the Arrangement (or Mixer) or to the detail area. F6 switches
+between them, clicking one gives it the keys, and Esc returns to the Arrangement.
+shift+Tab switches the detail area between an opened clip and the devices.
+
+### The computer keyboard
+
+When ctui-daw starts, the computer keyboard plays notes into the selected track:
+
+`a s d f g h j k l ; '` are white keys from the octave's C, and `w e t y u o p`
+black keys. `z` `x` change the octave and `c` `v` the velocity.
+
+Keys go by their place on the keyboard rather than the letter they type, whatever
+your layout, in a terminal with the kitty keyboard protocol.
+
+**shift+M switches the keyboard off and on.** With it on, those letters are notes,
+so plain-letter commands don't work. With it off, they're commands:
+
+- `q` quits, `o` switches the metronome, `m` `s` mute and solo the track.
+- `a` adds a device after the focused one, `x` removes it, `b` switches it on and
+  off, `g` puts it in a rack of its own, `w` saves it as a preset.
+- `1` .. `8` put the focused knob on a macro, `r` sets a macro's or a controller's
+  range, `l` is MIDI learn, `k` and `shift+K` set a sidechain.
+- `c` and `shift+C` are a plugin's parameters and restart, and `e` opens a plugin's
+  editor, FM's view or an LFO's editor.
+
+Commands with ctrl, alt or shift work either way, apart from the few that are
+marked below.
+
+### Menus
+
+A right click opens a menu on nearly everything: clips, empty lanes, track
+headers, the ruler, the BPM, devices and knobs, notes in the piano roll, Mixer
+strips. shift+F10 opens the focused knob's menu from the keyboard. Take lanes have
+no menu.
+
+### The grid
+
+The Arrangement and the piano roll each have a grid of their own, saved with the
+project: adaptive (following the zoom) or fixed, from 8 bars down to 1/32, with
+triplets. `ctrl+1` and `ctrl+2` make it narrower and wider, `ctrl+3` is triplets,
+`ctrl+4` snapping, and `ctrl+5` fixes it at what it shows or makes it adaptive
+again. Clicking the grid's name opens its menu. Holding alt while dragging does the
+opposite of the snap setting.
+
+### Terminals
+
+kitty gets pixel lanes and drawn controls; a terminal with the kitty keyboard
+protocol gets key releases and ctrl+shift keys. The README's
+[What you lose outside kitty](../README.md#what-you-lose-outside-kitty) has the
+details.
+
+## Projects and saving
+
+### What a project is
+
+A project is a folder:
+
+```
+My Song/
+  project.json        the project, readable JSON
+  project.json.bak    the previous save
+  samples/            copies of the audio files it plays
+    recorded/         audio takes
+    frozen/           frozen tracks
+    bounced/          bounces
+  plugins/            plugins' saved states
+  import.txt          after an import: what didn't come across
+  Exports/            where exports go by default
+```
+
+New projects run at 48 kHz.
+
+Each single audio file the project plays is copied into `samples/` when you save.
+SFZ instruments and sample folders stay where they are and are named by path, so
+**moving a project that uses them to another machine needs those files too**.
+
+### Saving
+
+- **ctrl+S** saves. The first time, it asks for a folder and offers one in the
+  projects folder (`~/Music/ctui-daw`, or `"projects"` in
+  [config.json](config.md)). A bare name goes under the projects folder, and `~`
+  means your home.
+- **ctrl+shift+S** saves into another folder. If that folder already holds a
+  project, you're asked first: Enter again replaces it, Esc keeps it.
+- **ctrl+Q** quits. With unsaved changes it warns once; ctrl+Q or `q` again quits
+  without saving.
+
+Saves are written to a temporary file and renamed, so a crash can't leave half a
+`project.json`. Before each save, the previous `project.json` is copied to
+`project.json.bak`. To go back one save, copy it over `project.json`.
+
+The project's JSON may be at most 64 MB; a save past that refuses, with a message,
+and leaves the last save in place.
+
+### Autosave and recovery
+
+While there are unsaved changes, ctui-daw writes them every minute to one file per
+project under `$XDG_STATE_HOME/ctui-daw/autosave` (by default
+`~/.local/state/ctui-daw/autosave`). `project.json` is left alone. Change the
+interval with `"autosave"` in config.json, in seconds; 0 turns it off.
+
+Saving or quitting removes the autosave. So if one is left, a session ended early,
+and the next time you open that project (or start with a new one, for work that
+was never saved) a menu asks:
+
+- **Restore the changes from *date***: the project comes back and counts as
+  unsaved until you press ctrl+S.
+- **Keep what's saved** (**Start empty** for a project without a folder).
+
+The question comes back each time the project opens until you answer it. Once
+it's answered, the file is kept as `NAME.kept.json` in the autosave folder, so you
+can still take it back by hand. Only the last one is kept.
+
+An autosave holds each plugin's state as it was last taken (at a save, for
+example), so changes made only inside a plugin's own window since then may not be
+in it.
+
+### Opening projects
+
+**ctrl+O** opens the Projects view: a row for each project in the projects folder,
+with its tempo, length, tracks, size, the date it was saved and the state of its
+package. A folder holding projects shows as a group. Started with no song, ctui-daw
+opens on this view if there are projects.
+
+Enter opens a project in the background (a group: goes in), and `←` or Backspace
+back out. `s` sorts by date or name, `p` packs, `r` reads the folder again, and Esc
+or ctrl+O closes. With unsaved changes, Enter asks once first.
+
+### Missing files
+
+A sample that isn't found doesn't stop a project from opening:
+
+- An audio clip whose file is gone stays where it was, drawn with **(missing)**
+  after its name, and is silent.
+- Instruments keep their place and name, and are silent.
+- The bottom line says how many problems there were, and all of them are in the
+  log.
+
+Missing samples **stay in the project**. Saving keeps naming the file, so when the
+file is back, reopening the project finds it. A frozen track whose file is gone
+opens unfrozen, playing its devices.
+
+A plugin that isn't installed stays as a placeholder with its state kept, shown as
+"(vst3, missing)". See [Plugins](#plugins).
+
+### Moving a project: packages
+
+`p` in the Projects view, or `ctui-daw pack FOLDER`, writes `FOLDER.tar.gz` beside
+the folder: `project.json`, `samples/`, `plugins/` and everything else in it apart
+from dot files and backups. Any `tar` can read it. In the Projects view, a project
+whose package is up to date shows ✓, and "older" once it's been saved since.
+
+To unpack, open the package: `ctui-daw PACKAGE.tar.gz`, or Enter on it in the
+Projects view, unpacks it into a folder beside it and opens that. `ctui-daw unpack
+PACKAGE.tar.gz FOLDER` unpacks elsewhere.
+
+### Undo
+
+ctrl+Z undoes, ctrl+shift+Z or ctrl+Y redoes. The last 500 steps are kept. A knob
+turned in one gesture is one step. The history isn't saved with the project.
+
+## Tracks
+
+### Kinds of track
+
+- **MIDI tracks** hold MIDI clips and play an instrument.
+- **Audio tracks** hold audio clips and record from an input.
+- **Group tracks** sum the tracks inside them. Groups nest.
+- **Return tracks** (A, B, ..., up to 12) take sends, and sit after all other
+  tracks.
+- **The master** has a fader and a pan, but no mute, solo, clips or automation
+  lanes. Devices an imported project put on it play, but the screen doesn't show
+  them, so they can't be edited or added to.
+
+### Making tracks
+
+`ctrl+T` makes an audio track after the selected one, `ctrl+shift+T` a MIDI track
+and `ctrl+alt+T` a return. You can also click **+ MIDI + Audio + Return** after the
+last lane, double click below the lanes for a MIDI track, or use a header's menu.
+
+On an empty MIDI track, `a` with the keyboard off offers an instrument, and the
+browser loads onto it.
+
+### Working with tracks
+
+`↑` `↓` select a track, with shift or shift+click for a range, and `[` `]` work from
+either part of the screen. `ctrl+G` groups the selected tracks, Enter or a click on
+▾ folds a group, `ctrl+R` or a double click on the name renames, and `ctrl+Del`
+deletes.
+
+`ctrl+alt+↑` `↓`, or dragging a name, moves the selected tracks. Dragged onto a
+group's lower half they go inside it, and moved past its ends they leave it. A group
+moves whole, and returns stay last.
+
+A header's menu also has Colour, Save as a preset, Arm, Mute, Solo, Input, Freeze
+and Bounce.
+
+### Heights and zoom
+
+`-` `=` or ctrl+wheel zoom time. `alt+-` `alt+=` change every lane's height;
+`alt+shift+-` `alt+shift+=`, or dragging a header's bottom edge, change the selected
+tracks'. `alt+Z` is Auto Zoom, which enlarges the selected track. alt+wheel changes
+the waveforms' height and `alt+G` switches them between dB and linear. The wheel
+scrolls down (shift: along), and so do `PgUp` `PgDn`. `ctrl+F` turns following the
+playhead on and off.
+
+Mute and solo are live. A muted track still uses the CPU its devices need. A solo
+leaves the returns playing.
+
+## Clips
+
+### The cursor and playing
+
+The cursor is the insert marker. `←` `→` move it a grid step (ctrl: to a clip's
+edge), Home and End go to the start and end. Clicking the ruler puts the playhead
+and the cursor there.
+
+Space plays from the cursor or stops. shift+Space plays on from where it stopped.
+Playing into a held note starts it there.
+
+ctrl+L loops the clip at the cursor (or its bar), or turns the loop off. The ruler's
+menu loops a bar; to loop anything else, select it (below) and press ctrl+L.
+
+### Editing clips
+
+| Key / mouse | Does |
+| --- | --- |
+| double click a lane | new MIDI clip there (audio track: the browser) |
+| `ctrl+shift+M` | new MIDI clip, a bar long |
+| drag a clip | move it, onto another track of its kind too |
+| drag its edge | trim it |
+| `shift+←` `→` | move it a grid step |
+| `alt+↑` `↓` | move it onto the track of its kind above / below |
+| `ctrl+D` | duplicate after itself |
+| `ctrl+C` `ctrl+X` `ctrl+V` | copy, cut, paste at the cursor |
+| `ctrl+E` | split at the cursor |
+| `Del` | delete |
+| `0` | mute / unmute the clip |
+
+Trimming never loses anything: trimmed notes and audio come back when you drag the
+edge out. Clips don't overlap: what a clip lands on is cut back, split or replaced.
+A muted clip is drawn grey and marked "(muted)", and is kept, copied and saved like
+any other, but never played.
+
+A clip's menu has Rename and Colour. Empty, or None, makes it follow its track.
+Splits and copies keep them.
+
+Notes crossing a clip's end are cut there.
+
+### Time selections
+
+ctrl+drag selects a stretch of time on the tracks dragged over; on the ruler, on
+every track, with the tempo. `ctrl+C` `ctrl+X` `ctrl+V` copy, cut and paste it with
+its automation, `Del` deletes it leaving the gap, `ctrl+L` loops it, and Esc drops
+it. A right click also offers a clip of that size.
+
+To change the song's length, use the time commands, where what's after moves:
+`ctrl+shift+X` cuts time, `ctrl+shift+V` pastes it at the cursor, `ctrl+shift+D`
+duplicates it, `ctrl+shift+Del` deletes it, and `ctrl+I` inserts as much silence.
+
+## The piano roll
+
+Press Enter on a MIDI clip, or double click it, to open its notes below the
+Arrangement. shift+Tab goes between the notes and the devices. Esc deselects, and
+again goes back to the Arrangement.
+
+The rows are pitches and the velocities run along the bottom. Notes outside the
+clip show dim.
+
+| Key | Does |
+| --- | --- |
+| arrows | move the cursor (`ctrl+←` `→`: to the notes' starts; `PgUp` `PgDn`: an octave) |
+| `Enter` | make a note a grid step long, or take out the one there |
+| `shift+arrows` | move the notes selected (else the cursor's) |
+| `alt+↑` `↓` | move an octave |
+| `alt+←` `→` | shorter / longer by a grid step |
+| `ctrl+↑` `↓` | velocity |
+| `ctrl+A` | select all |
+| `ctrl+C` `ctrl+X` `ctrl+V` | copy, cut, paste at the cursor, into any clip |
+| `ctrl+D` `ctrl+U` `Del` | duplicate, quantize (none selected: all), delete |
+
+With the mouse: drag a note to move it, its first column to trim, its last to
+resize. A double click makes or deletes a note, and shift+click adds to the
+selection. A drag from an empty spot is a rubber band (shift adds to the selection).
+Clicking the keyboard plays a note. A drag in the velocity row sets velocity, for
+the selected notes too.
+
+`b` is draw mode (✎ in the corner): a press draws a note, dragging makes it longer,
+and a press on a note takes it out.
+
+What a note lands on gives way on its pitch. Clips hold notes only: there are no
+controller or pitch-bend lanes.
+
+### The song's key
+
+Click the key on the transport bar to pick a root and scale and to lock notes to the
+key. With a key set, rows outside it are dark. Locked, the cursor, moves and new
+notes stay in it, and up and down move by degrees. The menu also has Fit notes to
+the key. Notes you play or record aren't moved into the key.
+
+## Audio clips
+
+### Putting audio on a track
+
+Select an audio track, open the browser with ctrl+B, and press Enter on a file. It
+lands at the cursor as a clip. With another kind of track selected, the file loads
+into a sampler instead.
+
+Decoded formats are WAV, AIFF, FLAC, MP3, Ogg Vorbis and Opus. A file at another
+sample rate is converted once to the project's rate and kept in
+`~/.cache/ctui-daw/resampled/`, and saving copies it into `samples/`. That cache
+isn't cleaned automatically.
+
+Audio clips move, trim, split, copy and paste like MIDI clips.
+
+### The clip view
+
+Press Enter on an audio clip to open it. `←` `→` pick a setting, and `↑` `↓` or the
+wheel change it (shift: finer). Del puts it back to its default.
+
+- **Gain**, **Fade in**, **Fade out**.
+- **Warp** and **BPM**: see below.
+- **Rev**, **Invert**, **Swap**, **Mono**, **Norm**: reverse, invert the phase, swap
+  the channels, sum to mono, normalize to the whole file's loudest frame. These are
+  live and undoable, and the file isn't touched.
+
+In kitty the waveform is pixels. Zoom with ctrl+wheel or `-` `=`, down to the
+samples; move along with shift+wheel or `[` `]`; `0` shows the whole clip again.
+
+### Warping
+
+A warped clip follows the song's tempo from its own BPM, changing speed and pitch
+together. There is one warp mode, re-pitching; nothing here stretches time while
+keeping pitch.
+
+A file between 0.25 and 32 seconds is treated as a loop when you put it on a track:
+it's warped at a BPM guessed from its length alone, with no beat detection (the
+power-of-two number of beats that lands nearest 120 BPM). Anything longer plays at
+its own speed.
+
+To set it by hand, turn **Warp** on in the clip view and set **BPM** with `↑` `↓`
+(shift: a hundredth). `*` and `/` double and halve it. The BPM can be 20 to 999.
+
+**Warp markers** pin a beat to a place in the file. Between two markers, the speed
+is whatever joins them. A marker changes nothing until you move it.
+
+A double click adds one there, and `m` adds one at the playhead. Drag ▼ to move one
+(on 16ths; shift: free), or pick one with `,` `.` and move it with `alt+←` `→`. `Del`
+or a right click takes it out. Markers show only in the clip view.
+
+## Recording
+
+### Inputs
+
+An audio track shows its input on the second row of its header, for example
+`● Auto 1/2 Scarlett 2i2`. A new audio track takes the first pair of the system's
+default source; an imported project's tracks have no input until you pick one.
+
+- Click ● or press `ctrl+shift+R` to arm. Other tracks disarm; ctrl+click arms more.
+- Click Auto or press `ctrl+shift+O` for monitoring: **In** always hears the input,
+  **Auto** while armed, unless the track is playing back and not recording, and
+  **Off** never.
+- Click the input or press `ctrl+shift+I` to pick a source's channel or pair.
+
+An armed track's meter shows its input. Up to 16 tracks record at once. Inputs are
+saved with the project; they have no gain or phase invert of their own.
+
+### Recording audio
+
+F9, or a click on the transport's ●, records the armed tracks. While stopped, it
+records from the next play; while playing, from then on. F9 again, or stopping,
+ends the take.
+
+- **shift+F9** cycles the count-in: off, 1 bar, 2 bars.
+- **ctrl+F9** turns punch on: only what's inside the loop brace is kept.
+
+Takes are written as 32-bit float WAVs to the project's `samples/recorded/`, or
+under `$XDG_DATA_HOME/ctui-daw/recorded/` before the project is saved, in which case
+saving copies them in. The take shows red on its lanes as it grows and lands as
+clips where it was played. Undo removes the clips and leaves the files on disk.
+
+### Getting the timing right
+
+Takes are shifted by the latency PipeWire reports. To measure what's really there,
+connect your interface's output to an input, or hold a microphone to the speaker,
+and run:
+
+```sh
+ctui-daw latency [--input SOURCE[:CHANNEL]]
+```
+
+**This makes sound.** It plays 8 clicks, listens, and prints the round trip heard,
+the latency reported and the difference. Put that difference in
+[config.json](config.md) as `"record_offset_ms"`.
+
+### Recording MIDI
+
+MIDI tracks arm the same way (● on their second row). An armed track takes the
+computer keyboard and MIDI in whichever track is selected. With no track armed, the
+selected MIDI track records, and its ● lights.
+
+Notes go into the clip under them, merged with what's there, or into a new clip
+across what was played. With punch on, only notes starting in the loop brace are
+kept.
+
+Only one MIDI track records at a time, the first armed.
+
+### MIDI keyboards
+
+ctui-daw connects itself to every MIDI keyboard the system has, as they come and go.
+The transport bar names the keyboard and flashes with what it sends, and the piano
+strip lights its notes. Every channel plays the selected track, or the armed one.
+
+### Step input
+
+Stop, arm the track and open the piano roll. A note played goes in at the cursor, a
+grid step long, and the cursor moves on once the chord is let go.
+
+### Take lanes and comping
+
+Recording over a loop puts each pass on a take lane of its own under the track
+(Take 1, Take 2, ...), and the track plays the newest. A take over existing clips
+first keeps those clips on a lane.
+
+`ctrl+alt+U` shows or hides the take lanes, and `↑` `↓` walk through them. Enter or a
+click puts that take into the track at that place, `ctrl+Enter` a grid step of it
+with the cursor moving on, and a drag along a take the range dragged. `Del` deletes
+a take's clip and `ctrl+Del` the lane.
+
+What the track plays shows lit on its takes and the rest dim. Each comp is one undo,
+and take lanes are saved with the project.
+
+## Devices and racks
+
+A track's devices run left to right in the detail area: MIDI effects, the instrument,
+audio effects. For what each device does, see [devices.md](devices.md).
+
+### Adding and removing
+
+Click **[+]**, use a device's menu, or press `a` with the keyboard off. Effects go
+after the focused device. `b` or a click on the device's ● switches it on and off,
+and `x` removes it. `alt+←` `→` or dragging its title moves it along the chain,
+among its own kind. A double click on a title or a section folds it.
+
+### Knobs
+
+Tab or `→` moves to the next knob and `←` to the previous one. `↑` `↓` or the wheel
+step it (shift: finer), `PgUp` `PgDn` take ten steps, and a drag turns it. Enter
+types a value, such as `1.2k` or `-6`. Del or a double click sets its default. A
+right click or `shift+F10` opens its menu, with the default, automation lanes and
+modulation. A knob marked ● has an automation lane.
+
+### Racks
+
+Racks hold chains side by side:
+
+- **Instrument Rack**: layers of instruments.
+- **Drum Rack**: pads, each taking one note.
+- **Audio Effect Rack**: parallel effect chains.
+- **MIDI Effect Rack**: parallel MIDI effect chains, their notes merged into what
+  follows.
+
+`g` with the keyboard off, or a device's **Group into a rack**, puts a device in a
+rack of its own. A rack's menu adds and deletes chains (a rack keeps at least one).
+Clicking a chain shows it, and it has its own M and S.
+
+Racks nest. A rack's **selector** knob picks among chains by their zones. Zones come
+with what fills a rack, such as a folder of samples or a preset; there's nowhere to
+edit them on the screen.
+
+An Audio Effect Rack's **Mix** group has its dry / wet and an output gain.
+
+**Splits.** The Split menu of an Audio Effect Rack gives each chain a part of what
+comes in: Bands (a chain each, up to five), Mid / Side, Left / Right, or Bands at
+12 dB. The split points are knobs. Chains past the parts get nothing.
+
+**Drum Rack.** Click a pad to show it and hear it; clicking an empty one loads onto
+it. In a kit made from a folder, the hats choke each other. A Drum Rack has its own returns under its pads:
+`ctrl+alt+T` adds one there, click shows it, `ctrl+Del` deletes the one shown. A pad
+or return shown has a Mixer panel of its own, with volume, pan and sends.
+
+### Macros
+
+Every rack has 8 macros, and each moves any number of knobs inside the rack,
+each between its own min and max.
+
+With the keyboard off, focus a knob inside the rack and press `1` .. `8` to put it
+on that macro; pressing it again takes it off. `r` types the range. Min above max
+inverts it.
+
+### Modulators
+
+Every rack has 8 modulators: an LFO, a random one, or an envelope started by the
+rack's notes. Click **+ Mod** on the rack's panel, then drag its ✥ onto a knob
+inside the rack.
+
+The knob's menu sets depth (Modulate with), or alt+drag on the knob does. The dot
+on a knob's ring shows where the modulators have it now. The knob itself still sets
+where it sits. To draw an LFO's shape, use **Draw its shape** from the modulator's
+menu.
+
+An envelope in an Audio Effect Rack hears notes from the track chosen with the
+rack's menu, **Modulators' notes from**.
+
+### The instruments' own modulation
+
+Synth, FM and Granular have a modulation matrix. Drag a source (✥ on an LFO or
+envelope) onto a knob to add a row. A modulated knob shows a ring with its sweep.
+Click a row's source or target to pick from a list, drag its amount, and right click
+for invert and remove.
+
+`e` with the keyboard off, or clicking its picture, opens an LFO's editor or FM's
+view. In the LFO editor, `1` .. `6` start from a shape; Enter adds or removes a
+point; the mouse drags points and alt+drag bends segments. Esc goes back.
+
+### Sidechains
+
+With the keyboard off and a knob of a device with a sidechain input focused, `k`
+takes the sidechain from the next track, and `shift+K` switches it between after the
+source's devices and after its mixer. A muted source still keys.
+
+### MIDI learn
+
+With the keyboard off, focus a knob and press `l`, then move a controller or play a
+note. A note toggles between min and max. Tab goes to the next knob, Del forgets the
+controller, and Esc ends it. `r` sets the range. A learned controller belongs to its
+knob alone, and its moves aren't undo steps.
+
+### Presets
+
+`w` with the keyboard off saves the focused device as a preset (a rack's own knob:
+the whole rack). Presets are JSON under `$XDG_DATA_HOME/ctui-daw/presets/` (by
+default `~/.local/share/ctui-daw/presets/`) and appear in the browser's Presets
+place. The Factory place has the ones that come with ctui-daw.
+
+A track header's menu saves the selected tracks' sound as a track preset: chains,
+mixer, colour, a group with its tracks, sends by the returns' names. Clips and
+automation aren't included.
+
+## The Mixer
+
+Tab shows the Mixer in the Arrangement's place, with a strip per track and the
+master at the right.
+
+`←` `→` pick a strip (past the last: the master). `↑` `↓` move the volume (shift:
+finer), `PgUp` `PgDn` ten steps, and `alt+←` `→` the pan. `alt+↑` `↓` pick what the
+arrows move: the volume, the pan or a send. Enter types the value, in dB, and Del
+sets its default; `shift+Del` centres the pan.
+
+With the mouse: drag a fader, pan or send, and use the wheel on the one you clicked.
+Click M, S or ● (ctrl+click to arm another too), ▾ to fold a group, and the peak
+number to clear it.
+
+Meters show RMS lit, the peak held, and red once clipped. Faders and pans are heard
+at once.
+
+### Returns and sends
+
+A strip has a send per return, under its pan. Each return's Pst / Pre, by a click or
+`shift+P` with the keyboard off, takes all its sends after or before the senders'
+faders; it's set per return rather than per send. A return's strip can send only to
+returns after it. Strips show as many sends as fit.
+
+### Latency
+
+Latency from lookaheads and plugins is compensated across the whole graph: tracks
+into groups, sends, sidechains, a rack's chains. Each device's latency shows on its
+panel's edge, and each track's and the song's on the Mixer.
+
+**Reduced latency when monitoring**, in a track header's menu and off by default,
+stops armed tracks and audio tracks on In from being delayed to match the others
+while you play.
+
+## Automation
+
+`shift+A` turns automation mode on: each track's lane shows one of its envelopes over
+its clips, volume first. `shift+E` shows the next lane, and focusing a knob or
+picking a control in the Mixer shows that one's. A knob's menu adds, shows and
+deletes its lane.
+
+| Key / mouse | Does |
+| --- | --- |
+| `Enter`, click | make a point (Enter on one takes it out) |
+| drag, `shift+←` `→` | move a point (alt: off the grid) |
+| `alt+↑` `↓` | move its value (shift: finer) |
+| alt+drag, `ctrl+alt+↑` `↓` | bend a segment |
+| `Del`, double click | take a point out |
+| `shift+H` | thin the lane |
+| ctrl+drag | a stretch: its menu's shapes, Del, copy and paste |
+| `alt+↑` `↓`, shift+drag on a stretch | trim it |
+
+### Overriding and recording
+
+A knob moved by hand overrides its lane, and ↺ shows in the transport bar. Clicking
+↺, or `shift+R` with the keyboard off, puts every lane back.
+
+**Automation Arm** is `alt+F9` or a click on ∿. While recording (F9), moving a knob,
+fader, pan or send, or a learned controller, writes its lane. When you let go, the
+lane carries on as it was; writing ends after a 400 ms pause. With no track armed,
+it records the automation alone.
+
+The master has no lanes, a rack chain's volume and pan can't be automated, and
+points can be selected only by stretch.
+
+## Tempo and meter
+
+Tempo points each hold a tempo and a meter, and a point steps or ramps to the next.
+Ramps are linear in BPM. The tempo can be 20 to 999 BPM.
+
+- `shift+T` or a click on the BPM types the tempo and meter: `128`, `6/8`,
+  `97.5 3/4`.
+- A drag across the BPM moves it a BPM per column (shift: a tenth), and so does the
+  wheel per step.
+- The wheel on the meter changes its beats, and a click types it.
+- A right click on the BPM doubles or halves it, or makes a change from the cursor's
+  bar. The ruler's menu makes one from any bar, and shows ♩ on it.
+
+### The tempo lane
+
+`alt+T`, or the menus, shows a lane under the ruler with the tempo as a line. Click
+to make a point (alt: off the grid; shift: hundredths of a BPM), drag to move it,
+double click to remove one (the first stays). A right click ramps to the next point
+or steps, or types a tempo and meter there.
+
+Tempo changes aren't recorded; they're drawn. The lane has no keys of its own.
+
+An unwarped audio clip keeps playing at its own speed when the tempo changes; a
+warped one follows.
+
+## Freezing and bouncing
+
+All of these are in a track header's menu.
+
+**Freeze track** renders what the track's devices give, before its fader, from the
+song's start, in a box that Esc cancels. Frozen, the track plays that file and its
+devices use no CPU. Its clips and devices are locked and shown with ❄, while its
+fader, pan, sends, mute and solo stay live. **Unfreeze track** thaws it. Only MIDI
+and audio tracks freeze; a group's tracks freeze one by one.
+
+**Freeze tail** sets how much comes after the song's end: Auto (until it's quiet),
+or 1, 2, 4, 8 or 16 seconds.
+
+A frozen track isn't rendered again if the tempo changes later. While one is
+selected, the browser won't load anything; select another track first.
+
+**Flatten track**, on a frozen track, turns it into an audio track of its file, and
+its devices go.
+
+**Bounce to new track** renders a track or group onto a new audio track under it,
+leaving the original as it was. The new track gets the volume and pan but no sends.
+Returns don't bounce.
+
+Each works on the whole song. Files go to the project's `samples/frozen/` or
+`samples/bounced/`, or under `$XDG_DATA_HOME/ctui-daw/` until the project is saved.
+
+## Export
+
+`ctrl+shift+E` opens Export Audio. `↑` `↓` pick a row, `←` `→` change it, Enter on
+Save as edits the path, and Enter elsewhere exports. Esc closes the box, and during
+an export stops it, removing its files.
+
+| Row | Choices |
+| --- | --- |
+| Range | the song, or the loop if there is one |
+| File | WAV, FLAC |
+| Bits | 16, 24 (default), 32 float (WAV only) |
+| Rate | the project's, 44100, 48000, 88200, 96000 Hz |
+| Dither | TPDF, off (16 and 24 bits) |
+| Normalize | off, peak 0 dB, peak -1 dB, -14, -16 or -23 LUFS |
+| Stems | off, or every track, group and return |
+| Tail | none, 1 s (default), 2 s, 4 s; none for the loop |
+| Save as | the path, by default in the project's `Exports/` |
+
+Stems are files beside the main one, from the same start. It's all the tracks or
+none. LUFS normalizing is held under 0 dBFS.
+
+`ctui-daw export` does the same from the command line ([cli.md](cli.md)). A render
+uses several threads, a core each by default, and gives the same bits as on one.
+
+## The browser and the library
+
+ctrl+B opens the browser, gives it the keys, or closes it. Its places are Home,
+Music, your own from [config.json](config.md), Library, Presets, Factory, Impulses,
+and Plugins when any are installed.
+
+`↑` `↓` `PgUp` `PgDn` move, Enter or `→` open a folder, `←` or Backspace go up, and
+Space previews. Esc goes back to the devices.
+
+What Enter does depends on the file and what's selected:
+
+- **An audio file** goes into a focused Granular or Convolver; else on a selected
+  audio track as a clip; else on the picked pad; else into a sampler on a track of
+  its own.
+- **An SFZ** makes a track.
+- **A preset** goes on the focused device of its type, else it's added.
+- **A plugin** goes after the focused device, or an instrument on its own track.
+- **A `.dawproject`, `.flp` or FL zip** is imported into a new folder under the
+  projects folder and opened. With unsaved changes it asks once first.
+
+A folder loaded with shift+Enter is read by its file names, as one instrument across
+the keys or a kit on a Drum Rack.
+
+**Search.** `/` lists what's under the folder (from the places: under all of them),
+matching every word you type in a name or its folders. Enter leaves the box for the
+results, `/` goes back to it, and Esc or `←` ends it.
+
+### Impulses
+
+The Impulses place is `~/Documents/ctui-daw/Impulses`. Its `Factory/` folder is
+written at the first start, 17 generated responses, and `User/` is yours. Opening a
+file there makes a Convolver after the focused device.
+
+### Taking things from other projects
+
+The browser lists a ctui-daw project's folder as ◈. Enter shows its tracks, and `→`
+a track's devices or a rack's chains.
+
+- Enter on a **track** brings it whole to the end of this project, with chain, mixer,
+  clips, automation and takes, and a group with its tracks. It's one undo step. Sends
+  follow returns by name. A sidechain whose source stayed behind is dropped, and you're
+  told so.
+- Enter on a **device or rack** builds it after the one in focus.
+
+From the command line: `ctui-daw take FOLDER FROM TRACK...`.
+
+### The Library
+
+The Library place ranks what recurs across your projects folder: tracks' chains,
+racks, devices, and runs of effects in a row. A shape found in two projects or more
+is a candidate.
+
+`r` scans. Enter brings a candidate in (a run: as a rack), `→` shows where it's used,
+and `s` saves it as a preset with what varies on macros. From the command line:
+`ctui-daw library scan|list|save`.
+
+## Plugins
+
+ctui-daw hosts VST3 plugins, Linux ones natively and Windows ones under wine. For
+setup, see [plugins.md](plugins.md).
+
+Each plugin instance runs in a helper process of its own, `ctui-daw-vst3`. A plugin
+that crashes or hangs takes only itself down.
+
+**Finding them.** ctui-daw looks in `~/.vst3`, `/usr/lib/vst3` and
+`/usr/local/lib/vst3`, or `$VST3_PATH`. New plugins are scanned in the background,
+and results are cached. `ctui-daw plugins` lists them, with any failures, and
+`--rescan` scans again. The browser's Plugins place shows them by Instruments /
+Effects and vendor.
+
+**Using them.** Enter in the browser puts a plugin on, with its own default patch.
+A plugin of 32 parameters or fewer shows all of them as knobs; a bigger one shows
+none until configured. `c` with the keyboard off opens the list of all parameters.
+There, typing searches, Enter puts one on the panel or takes it off, and `←` `→` move
+its value.
+
+**Its own window.** `e` with the keyboard off, or a click on ⧉, opens the plugin's
+editor, as an X11 window, so on Wayland it needs XWayland. Moves in the editor reach
+undo and automation like a knob's.
+
+**Saving.** A plugin's state is saved with the project in `plugins/` and in presets.
+
+**Trouble.** The panel's top edge shows a plugin's latency, or **✕ crashed** or
+**✕ didn't load**. `shift+C` with the keyboard off, or a click there, restarts it
+from the state it last gave. What changed only inside it since then is lost.
+
+**Plugins that aren't here.** A project naming a plugin not installed keeps it as a
+placeholder, "(vst3, missing)", with its state, saved back as it was. An effect
+passes audio through, and an instrument is silent. Once the VST3 is installed it plays.
+CLAP, VST2 and AU stay placeholders.
+
+## When things go wrong
+
+**The log** is at `$XDG_STATE_HOME/ctui-daw/ctui.log` (by default
+`~/.local/state/ctui-daw/ctui.log`). It starts over once it's past 16 MB.
+
+**It's playing at the wrong speed or pitch.** ctui-daw asks PipeWire for the
+project's rate. If your graph is held at another one, the engine runs at that rate.
+
+**There's no sound after restarting PipeWire.** ctui-daw doesn't reconnect; restart
+it.
+
+**A message mentions rtkit and dropouts.** The system refused some of the realtime
+threads ctui-daw asked for, so expect dropouts on big projects.
+
+**Big projects drop out.** Live, a project can use more threads, and `"threads"` and
+`"ahead"` in [config.json](config.md) control that. `--quantum N` on the command
+line sets the block size, 256 frames by default, from 16 to 8192.
+
+**A project won't open.** The message says why: for example a project from a newer
+ctui-daw, or a device this build doesn't know. The file isn't changed.

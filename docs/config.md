@@ -1,0 +1,88 @@
+# Configuration
+
+Everything here is optional: ctui-daw runs with no config file.
+
+## config.json
+
+`$XDG_CONFIG_HOME/ctui-daw/config.json`, else `~/.config/ctui-daw/config.json`.
+It's read when the program starts and never written.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `projects` | string | `~/Music/ctui-daw` | the projects folder. `~` is home |
+| `threads` | number | 0 | threads for renders, exports, freezes, bounces and live play. 0 is one per physical core, 1 is a single thread. Live, this is a limit: the count follows the load |
+| `ahead` | number | 50 | ms that tracks which can are rendered ahead of the realtime cycle, at most 200. 0 is off |
+| `autosave` | number | 60 | seconds between autosaves of unsaved changes. 0 is off |
+| `record_offset_ms` | number | 0 | added to the recording latency; `ctui-daw latency` prints the value |
+| `browser` | object | none | `{"places": [{"name": "...", "path": "..."}]}`, extra places in the browser. `~` is home; without a name, the folder's. At most 16 places in all |
+| `look` | string or object | see below | how the panels are drawn |
+
+```json
+{
+  "projects": "~/Music/ctui-daw",
+  "threads": 0,
+  "autosave": 120,
+  "look": "win95",
+  "browser": {"places": [{"name": "Samples", "path": "~/Samples"}]}
+}
+```
+
+### Shared with ctui-wm
+
+If `look` or `browser.places` isn't in ctui-daw's file, ctui-daw reads that key
+from `$XDG_CONFIG_HOME/ctui-wm/config.json`, else
+`~/.config/ctui-wm/config.json`. The other keys are ctui-daw's alone.
+
+### The look
+
+`look` is the name of a built-in look (`win95`, `nt-dark`, `flat`), or an object
+with a `base` name, `colors` by role (`face`, `highlight`, `light`, `shadow`,
+`dark`, `accent`, `accent_text`, `groove`, `disabled`, `text`, `warm`), `filter`
+and the look's other fields (ctui's `src/look/lookconf.c`). With neither file
+naming a valid one, it's `nt-dark`.
+
+## Environment
+
+| Variable | Meaning |
+| --- | --- |
+| `VST3_PATH` | colon-separated folders to search for VST3s, instead of the default ones ([plugins.md](plugins.md)) |
+| `CTUI_DAW_VST3` | the helper, instead of the installed `ctui-daw-vst3` |
+| `CTUI_DAW_VST3_LOG` | a file that plugin helpers' stdout and stderr append to, instead of `/dev/null` |
+| `CTUI_DAW_VST3_EXE` | the Windows helper, instead of the installed `ctui-daw-vst3.exe` |
+| `CTUI_DAW_WINE` | the wine prefix for Windows VST3s. Must be an absolute path; anything else, such as `off`, turns wine off |
+| `CTUI_DAW_WINE_BIN` | the wine program, instead of `wine` on `PATH` |
+| `CTUI_DAW_WINE_DISPLAY` | the X display for helpers under wine (`:N`), instead of an Xvfb of ctui-daw's own |
+| `WINEDEBUG` | passed on to helpers under wine; `-all` if unset |
+| `CTUI_DAW_FACTORY` | the factory presets' folder, instead of the installed one |
+| `CTUI_DAW_IMPULSES` | the Impulses folder, an absolute path |
+| `DISPLAY` | the X server plugin editors open on |
+| `HOME` | where the defaults below are |
+| `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` | see the next table |
+
+## Paths
+
+Where a row says "absolute", a relative `XDG_*` value is ignored and the fallback
+is used. `$CACHE` is `$XDG_CACHE_HOME/ctui-daw`, else `~/.cache/ctui-daw`.
+
+| Path | Fallback | Read / written | What |
+| --- | --- | --- | --- |
+| `$XDG_CONFIG_HOME/ctui-daw/config.json` | `~/.config/ctui-daw/config.json` | read | the config |
+| `$XDG_CONFIG_HOME/ctui-wm/config.json` | `~/.config/ctui-wm/config.json` | read | `look` and `browser.places` |
+| `$XDG_STATE_HOME/ctui-daw/ctui.log` (absolute) | `~/.local/state/ctui-daw/ctui.log` | written | the screen's log; removed at start past 16 MiB |
+| `$XDG_STATE_HOME/ctui-daw/autosave/` (absolute) | `~/.local/state/ctui-daw/autosave/` | both | autosaves ([formats.md](formats.md)) |
+| `$XDG_DATA_HOME/ctui-daw/presets/` (absolute) | `~/.local/share/ctui-daw/presets/` | both | your presets, by device id; `tracks/` for track presets |
+| `$XDG_DATA_HOME/ctui-daw/recorded/` | `~/.local/share/ctui-daw/recorded/` | written | takes before a project has a folder |
+| `$XDG_DATA_HOME/ctui-daw/frozen/`, `bounced/` | `~/.local/share/ctui-daw/` the same | written | freezes and bounces before a project has a folder |
+| the config's `projects` | `~/Music/ctui-daw/` | both | the projects folder |
+| `$CTUI_DAW_IMPULSES` (absolute) | `~/Documents/ctui-daw/Impulses/` | both | impulse responses: `Factory/` written where missing when the screen starts, `User/` yours. `User/Kilohearts` is where the FL import looks for that factory content |
+| `$CACHE/vst3.json` (absolute) | | both | the plugin scan ([plugins.md](plugins.md)) |
+| `$CACHE/resampled/` | | both | audio files converted to a project's rate |
+| `$CACHE/dawproject/`, `flp/` | | both | an import's work folder, one per file |
+| `$CACHE/packages/` | | both | a package opened as a SONG, unpacked |
+| `$CACHE/library.json` | | both | the library's scan |
+| `$CACHE/live/` (absolute) | | both | the thread count each project was left on, per quantum; only a hint |
+| `$CACHE/winhost/` (absolute) | | read | the default wine prefix, used when it has a `drive_c` |
+
+The program finds its own files beside the binary, else under its prefix as `make
+install` lays them out: `lib/ctui-daw/ctui-daw-vst3` and `.exe`,
+`share/ctui-daw/presets/`.

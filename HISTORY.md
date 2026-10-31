@@ -18,6 +18,16 @@ answered; a browser import over unsaved changes asks; pax_parse's crash on a
 crafted package (ASan: SEGV; regression test); the ahead thread's FTZ / DAZ;
 rtkit's refusal said; PipeWire 1.0 builds (UMP behind a version check).
 
+Then real plugins and release prep. tools/plugin_null.py: presets with an
+answer known first (dry, shifted, inverted). It found renders never compensated
+a latency said only after the first block (LSP's, 240 and 6144 frames): now the
+plan's first question sends the plugin alone one silent block (bridge.c's
+offline_settle, hostcore's daw_vst3_core_settled), -240 / -122 dB. Surge XT drifts
+on purpose (std::random_device): its level compared, not nulled. The 21 projects
+with their Linux plugins: render, render again on other threads, save and
+render: all -240 dB. `make install`, `make dist`, --version, CI, the log in the
+state folder, the README and docs/ from the code.
+
 Measured: the 21 projects, copied to ~/.cache/ctui-daw/beta-corpus (sweep.sh:
 save, save again, render; no plugins, no wine), the same before and after, and
 the same render hashes on Arch, Ubuntu 24.04, Debian 13 and Fedora 44 (gcc 13 to

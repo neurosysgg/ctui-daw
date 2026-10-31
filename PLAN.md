@@ -37,30 +37,30 @@ Bugs:
   played yet, nor rtkit's message seen.
 
 Publishing:
-- [ ] Push c-µdsp f55b090; it isn't on GitHub, so a clone can't check it out.
-- [ ] .gitmodules: `../c-udsp`; a remote; CLAUDE.md's "no remote" lines.
+- [x] c-µdsp pushed; .gitmodules relative to GitHub.
+- [ ] The repo on GitHub (the user's: history, device names, what's published).
 - [x] LICENSE: what's vendored here.
-- [ ] `make install` (presets and the helper are found beside the binary:
-  a share dir lookup), `--version`, a version in one place.
-- [ ] Release tarball with submodules attached (GitHub's own leave them out).
-- [ ] CI: Debian 13 + Fedora, build and `make test`.
-- [ ] ctui.log goes to the state dir, not the cwd.
-- [ ] Project format: decide v1 is the promise, write it down (docs/formats.md).
+- [x] `make install`, `--version` (src/version.h), `make dist`, CI (.github/).
+- [x] The log in the state dir. Project format: v1 promised (docs/formats.md).
 
 Docs:
-- [ ] README rewritten for strangers (~200 lines); the ~1140-line feature log
-  into docs/ by task: manual, keys (generated from help.c), devices, cli,
-  config (keys, env, paths), formats, plugins, import, development.
+- [x] README and docs/, checked against the code; keys.md and devices.md's
+  tables generated (`make docs`, checked by `make check`).
 - [x] Dependencies and package lists (README "Build"); kitty, wine / Xvfb still
   to say.
-- [ ] help.c: capitals mean both shift and plain letters; say which.
+- [x] help.c: shift+X where it's meant, plain keys lower case.
+- [ ] Real plugins under wine through tools/plugin_null.py --wine; hardware
+  (MIDI in on PipeWire 1.0, rtkit's message) by hand, later: the user's call.
 - [ ] 196 references to ctui-wm's private notes in src/, tools/ and tests/:
   keep the why, drop the pointer, or move the studies here.
-- [ ] Layout section stale (a dozen views, autosave, library missing).
+- [x] Layout: docs/development.md, checked against the tree.
 
 Cheap cleanups: FNV-1a in 8 copies, has_ext in 5; 5 unused functions; the
-missing logging (2 ctui_logf calls in src/); an unknown word on the command line
-should say usage (check it first); go through lint's 62.
+missing logging; lint's 62. Rough edges kept for now: the master's devices
+aren't on the screen; Export has only ctrl+shift+E, which a terminal without
+kitty's keyboard protocol turns into ctrl+E (split); `export --range A-B` stops
+at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's
+"projects".
 
 ## The FL importer: finished for now (the user's call, session 98)
 

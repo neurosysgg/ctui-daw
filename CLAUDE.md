@@ -68,9 +68,9 @@ DSP blocks (generators, filters, effects) go into c-µdsp (the user's
 call, session 215) with its tests and bench (its CLAUDE.md: commit and
 push only when asked); then `git -C vendor/c-µdsp pull` (or checkout
 the commit) and commit the pointer here. `make UDSP_DIR=../c-µdsp`
-builds against the checkout meanwhile. The submodule URLs are local
-(`../ctui`, `../c-µdsp`) while this repo has no remote; with a GitHub
-remote they become `../ctui` and `../c-udsp` (GitHub's ASCII name).
+builds against the checkout meanwhile. The submodule URLs are relative to
+this repo's GitHub remote: `../ctui` and `../c-udsp` (GitHub's ASCII name),
+so a push of a pointer needs the commit pushed there first.
 
 ## Streaming
 
@@ -152,6 +152,14 @@ kinds) or `monitors/` (reads, never writes), the engine's own machinery stays in
 `dawproject/`); the plugins' host side is `src/io/plugins/`, the
 command line `src/cli/`. A folder past ~30 modules is split the same
 way.
+
+## Docs
+
+README.md and docs/ are for users; every claim in them comes from the code.
+docs/keys.md and devices.md's tables are generated (`make docs`, from
+src/ui/help.c and the device types; `make check` fails when they're stale). A
+change to behaviour changes the page that says it. New real-plugin behaviour:
+tools/plugin_null.py (known answers: a null that can't fail says nothing).
 
 ## Workflow
 

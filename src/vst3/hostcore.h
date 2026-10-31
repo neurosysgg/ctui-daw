@@ -92,6 +92,9 @@ int daw_vst3_core_start(DAW_VST3_HOSTED *h, char *err, size_t cap);
 void daw_vst3_core_fail(DAW_VST3_HOSTED *h, const char *why);
 /* the block (shm's) processed: the process thread's, under h->proc */
 void daw_vst3_core_process(DAW_VST3_HOSTED *h);
+/* offline, after a block and before its answer: a latency it changed read
+ * now, for the plan (a render aligns once) */
+void daw_vst3_core_settled(DAW_VST3_HOSTED *h);
 /* one request from the channel answered */
 void daw_vst3_core_request(DAW_VST3_HOSTED *h, uint32_t kind, void *data,
                            uint32_t len);

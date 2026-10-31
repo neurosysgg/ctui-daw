@@ -207,8 +207,9 @@ static void test_gain(void) {
           (memcpy(&cl, blob, 4), cl == 16) &&
           (memcpy(v, (char *)blob + 4, 16), v[0] == 0.0) && v[1] == 1.0,
       "its state: gain and bypass as it plays now (%zu bytes)", len);
-  DAW_TEST_ASSERT(b->late == 0 && b->blocks == 3 && !b->dead,
-                  "three blocks answered, none late");
+  DAW_TEST_ASSERT(b->late == 0 && b->blocks == 4 && !b->dead,
+                  "four blocks answered (offline_settle's and three), none "
+                  "late");
   /* its text, its way (its gain in dB, 2 v), its unit after; a switch's */
   char t1[64] = "", t2[64] = "", t3[64] = "";
   float back = 0;
@@ -682,17 +683,19 @@ static void test_overlap(void) {
 
   p = daw_project_new(RATE);
   p->length = 4 * DAW_PPQN;
+  uint32_t ids[4];
   for (int k = 0; k < 4; k++) {
     DAW_TRACK *t = daw_track_add(p, "s", DAW_TRACK_MIDI, -1);
     DAW_DEVICE *d = daw_chain_add(&t->chain, "vst3." SINE_CID);
-    if (d) {
-      d->params[1] = 1.0f; /* Stall: the first block 50 ms late */
-    }
+    ids[k] = d ? d->id : 0;
   }
   DAW_RENDER r;
   char err[256];
   double ms = -1;
   if (daw_render_open_host(&r, p, 0, &offline, err, sizeof err)) {
+    for (int k = 0; k < 4; k++) { /* Stall: the next block 50 ms late */
+      daw_plan_param(r.plan, ids[k], 1, 1.0f);
+    }
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     daw_render_next(&r, got, 256);
@@ -920,6 +923,20 @@ static void test_latency_restart(void) {
   drop(sine_t, st);
 }
 
+/* a latency said only once it has run with its values (LSP's): a render's
+ * plan asks once, so the first question has to find it, no block played */
+static void test_latency_offline(void) {
+  if (!sine_t) {
+    return;
+  }
+  void *st = inst(sine_t, &offline, NULL, 1);
+  const int zero_first = daw_bridge_of(st) != NULL;
+  sine_t->set_param(st, 4, 1.0f);
+  const uint32_t l = zero_first ? sine_t->latency(st) : 0;
+  DAW_TEST_ASSERT(l == 64, "offline, the first question finds it (%u)", l);
+  drop(sine_t, st);
+}
+
 /* a latency its state moves (Multipass, Snap Heap: said at once, no
  * restart asked for; Ozone's ask): the figure there once the load's
  * done, for a render's plan to align to -- it was the one read at
@@ -1131,6 +1148,7 @@ int main(void) {
     test_realtime();
     test_controller();
     test_latency_restart();
+    test_latency_offline();
     test_latency_state();
     daw_device_type_remove(gain_t);
     daw_device_type_remove(sine_t);

@@ -439,6 +439,15 @@ static void context(DAW_VST3_HOSTED *h) {
   }
 }
 
+void daw_vst3_core_settled(DAW_VST3_HOSTED *h) {
+  if (h->shm->offline &&
+      (atomic_exchange_explicit(&edits.relatch, 0, memory_order_acq_rel) ||
+       h->in.proc->lpVtbl->getLatencySamples(h->in.proc) !=
+           atomic_load_explicit(&h->shm->latency, memory_order_relaxed))) {
+    relatch(h);
+  }
+}
+
 void daw_vst3_core_process(DAW_VST3_HOSTED *h) {
   DAW_BRIDGE_SHM *s = h->shm;
   const uint32_t frames = s->frames <= s->max_block ? s->frames : s->max_block;

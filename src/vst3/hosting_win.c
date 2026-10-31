@@ -171,6 +171,7 @@ static DWORD WINAPI process_thread(void *arg) {
     pthread_mutex_lock(&h->core.proc); /* a restart's: the block late */
     daw_vst3_core_process(&h->core);
     pthread_mutex_unlock(&h->core.proc);
+    daw_vst3_core_settled(&h->core);
     seen = r;
     atomic_store_explicit(&s->done, r, memory_order_release);
     io(h->done, "", 1, 1);

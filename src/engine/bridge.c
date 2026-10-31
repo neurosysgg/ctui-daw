@@ -34,6 +34,7 @@ typedef struct {
   uint32_t seq;
   int waiting;       /* a block went late: its answer comes first */
   int keep;          /* the plugin's own values stand: set_param ignored */
+  int settled;       /* offline_settle has run */
   uint8_t held[128]; /* the notes on, as the DAW plays them */
   uint8_t sent[128]; /* as the plugin was told */
 } DEV;
@@ -345,8 +346,27 @@ void daw_bridge_process(void *st, const DAW_PROCESS *p) {
   }
 }
 
+/* Some plugins say their latency only once they've run with their values
+ * (LSP's): live a restart rebuilds the song (d9c), a render can't -- its
+ * plan aligns once. So its first question sends the plugin alone one silent
+ * block, what's waiting for it among its changes, then reads the figure;
+ * nothing else in the plan hears of it. */
+static void offline_settle(DEV *d) {
+  static const DAW_PROCESS none;
+  float silence[256 * 2] = {0};
+  DAW_PROCESS p = none;
+  p.io = silence;
+  p.frames = 256;
+  daw_bridge_process(d, &p);
+}
+
 uint32_t daw_bridge_latency(const void *st) {
-  const DEV *d = st;
+  DEV *d = (DEV *)st;
+  if (d->b && d->b->shm->offline && !d->settled &&
+      atomic_load_explicit(&d->b->ready, memory_order_acquire)) {
+    d->settled = 1;
+    offline_settle(d);
+  }
   return d->b ? d->b->shm->latency : 0;
 }
 

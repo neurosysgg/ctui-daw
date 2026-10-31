@@ -3,6 +3,65 @@
 Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 
+## Beta v0.1: feature freeze (the user's call, 2026-10-31)
+
+No major features until v0.1 is out: fixes, docs and release work only, plus
+the list from the user's daily use (alien house). Audit of 2026-10-31 at
+7b08a05, re-read against the code (some findings fell, marked below).
+The 21 projects, copied to ~/.cache/ctui-daw/beta-corpus (sweep.sh: save twice,
+render), hash the same on Arch, Ubuntu 24.04, Debian 13 and Fedora 44. Not read line by line: flp/, khs/, dawproject/,
+sfz/, zip.c (fuzzed), src/vst3/, most devices. musl not tried.
+
+Data safety, first:
+- [x] Missing samples: clips and voices kept silent (DAW_SAMPLE.missing), saved
+  naming the file, shown on the line and in ctui.log; save elsewhere not
+  stopped by them. Frozen files gone still unfreeze (the track plays its devices).
+- [x] Save-as onto a project asks first (the CLI's `save` still replaces).
+- [x] fsync of file and folder (files.c); project.json.bak; temp names per pid.
+- [x] 64 MB: a save refuses past it; an autosave reads to 1 GB.
+- [x] An unpack beside a package goes through FOLDER.part, renamed when whole.
+- [x] The recovery question stays until answered (*.kept.json after).
+- [x] A browser import over unsaved changes asks.
+- Not a bug: a plugin's editor moves and its presets reach undo (param_view.c's
+  EV_PERFORM, EV_RESTART), so quit asks. What changes only its state, reporting
+  nothing, isn't seen; and the autosave's state is the last taken (above).
+- Not for 0.1: an unknown device id refuses the project, cleanly, nothing lost.
+  It takes a rename of ours: an alias then, or a version bump.
+
+Bugs:
+- [x] pax_parse: a crafted package crashed (ASan: SEGV); a regression test.
+- [x] The ahead thread flushes denormals (daw_engine_set_thread_start).
+- [x] rtkit refusing workers: said on the line; a fallback left out, a song
+  on one thread may not keep up either way.
+- [x] PipeWire: 1.0.5 builds (UMP behind PW_CHECK_VERSION); MIDI in on 1.0 not
+  played yet, nor rtkit's message seen.
+
+Publishing:
+- [ ] Push c-µdsp f55b090; it isn't on GitHub, so a clone can't check it out.
+- [ ] .gitmodules: `../c-udsp`; a remote; CLAUDE.md's "no remote" lines.
+- [x] LICENSE: what's vendored here.
+- [ ] `make install` (presets and the helper are found beside the binary:
+  a share dir lookup), `--version`, a version in one place.
+- [ ] Release tarball with submodules attached (GitHub's own leave them out).
+- [ ] CI: Debian 13 + Fedora, build and `make test`.
+- [ ] ctui.log goes to the state dir, not the cwd.
+- [ ] Project format: decide v1 is the promise, write it down (docs/formats.md).
+
+Docs:
+- [ ] README rewritten for strangers (~200 lines); the ~1140-line feature log
+  into docs/ by task: manual, keys (generated from help.c), devices, cli,
+  config (keys, env, paths), formats, plugins, import, development.
+- [x] Dependencies and package lists (README "Build"); kitty, wine / Xvfb still
+  to say.
+- [ ] help.c: capitals mean both shift and plain letters; say which.
+- [ ] 196 references to ctui-wm's private notes in src/, tools/ and tests/:
+  keep the why, drop the pointer, or move the studies here.
+- [ ] Layout section stale (a dozen views, autosave, library missing).
+
+Cheap cleanups: FNV-1a in 8 copies, has_ext in 5; 5 unused functions; the
+missing logging (2 ctui_logf calls in src/); an unknown word on the command line
+should say usage (check it first); go through lint's 62.
+
 ## The FL importer: finished for now (the user's call, session 98)
 
 The user hand-tunes the projects from here: no more import work, and

@@ -1219,8 +1219,20 @@ make PROFILE=1 bench             # the same with the plan's clock
                                  # plan step, track and instance
 ```
 
-Needs a C11 compiler, libsndfile (the WAV out), libFLAC, libvorbisfile
-and libopusfile (the decoders), and libpipewire.
+Needs a C11 compiler, make, pkg-config, libsndfile (the WAV out), libFLAC,
+libvorbisfile and libopusfile (the decoders), libpipewire (1.0 or newer: UMP
+MIDI needs 1.1) and libxcb (the plugins' editors). The default build needs an
+AVX2 CPU; `make ARCH=` builds for any x86-64. Built and tested on Ubuntu
+24.04, Debian 13, Fedora 44 and Arch:
+
+```sh
+# Ubuntu / Debian
+apt install build-essential pkg-config libsndfile1-dev libflac-dev \
+  libopusfile-dev libvorbis-dev libpipewire-0.3-dev libxcb1-dev
+# Fedora
+dnf install gcc make pkgconf-pkg-config libsndfile-devel flac-devel \
+  opusfile-devel libvorbis-devel pipewire-devel libxcb-devel
+```
 
 ## Layout
 

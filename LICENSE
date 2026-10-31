@@ -22,12 +22,13 @@ SOFTWARE.
 
 ---
 
-This license covers the µOS project's own source. Third-party components are
-distributed under their own licenses, retained in-tree:
+This license covers ctui-daw's own source. Third-party components keep their
+own licenses:
 
-  - vendor/jetbrains-mono/ — JetBrains Mono, SIL Open Font License 1.1
-    (see LICENSES/OFL.txt). Shipped as a file on the µOS volume at
-    /usr/share/fonts/, not linked into any binary.
-  - vendor/dr_libs/  — dr_flac, public domain / MIT-0 (see file header).
-  - vendor/minimp3/  — minimp3, CC0 / public domain (see file header).
-  - vendor/stb/      — stb_image, public domain / MIT (see file header).
+  - vendor/ctui/       ctui, MIT (vendor/ctui/LICENSE)
+  - vendor/c-µdsp/     c-µdsp, MIT (vendor/c-µdsp/LICENSE)
+  - vendor/vst3_c_api/ Steinberg's VST3 C API, its own license
+                       (vendor/vst3_c_api/LICENSE.txt)
+  - vendor/minimp3/    minimp3, CC0 / public domain (see its file header)
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.

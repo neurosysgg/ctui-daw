@@ -4,6 +4,27 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 104 = ctui-wm 308: the beta's audit, data safety (2026-10-31)
+
+The feature freeze for v0.1 (PLAN.md's checklist). An audit of the repo, each
+finding then re-read in the code: a plugin editor's moves and presets already
+reach undo (quit asks), and an unknown device id is a clean refusal, so those
+two left the list. Fixed: missing samples keep their clips (DAW_SAMPLE.missing;
+one sample gone had cost 12 of alien house's 33 clips at a load and a save, exit
+0), shown on the line and logged; save-as onto a project asks; fsync of file and
+folder, project.json.bak, temp names per pid; 64 MB refused at save, an autosave
+read to 1 GB; an unpack through FOLDER.part; the recovery question kept until
+answered; a browser import over unsaved changes asks; pax_parse's crash on a
+crafted package (ASan: SEGV; regression test); the ahead thread's FTZ / DAZ;
+rtkit's refusal said; PipeWire 1.0 builds (UMP behind a version check).
+
+Measured: the 21 projects, copied to ~/.cache/ctui-daw/beta-corpus (sweep.sh:
+save, save again, render; no plugins, no wine), the same before and after, and
+the same render hashes on Arch, Ubuntu 24.04, Debian 13 and Fedora 44 (gcc 13 to
+16, glibc 2.39 to 2.44). Ubuntu 24.04's fortify level 3 found a short realpath
+buffer in threads_test; fx_test's shelves hash is libm's (below glibc 2.41: not
+compared). Fuzz: pack 120 s, `all --replay` clean.
+
 ## Session 103, later: the convolver's long stage spread (k6)
 
 **A deliberate change of renders with a convolver, in their last bits** (the

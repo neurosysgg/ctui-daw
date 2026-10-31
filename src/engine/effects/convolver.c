@@ -85,6 +85,11 @@ typedef struct {
   uint32_t block;
   size_t parts, parts_max;
   float *table, *spectra, *lines, *frames, *acc, *scratch, *out;
+  /* the long stage's next block's sum, built a slice per head block over
+   * its period (each output's, partitions from 1 up: none needs a block
+   * newer than the one before), up to partition done */
+  float *next;
+  size_t done;
   UDSP_CONV_IN in[2];
 } STAGE;
 
@@ -223,6 +228,7 @@ static size_t layout_mem(CONV *c, const DAW_SAMPLE *s, uint32_t rate,
     TAKE(g->acc, spec);
     TAKE(g->scratch, 2 * b);
     TAKE(g->out, 2 * b);
+    TAKE(g->next, 2 * spec);
   }
 #undef TAKE
   if (c) {
@@ -585,6 +591,8 @@ static void conv_prepare(void *st) {
                         g->frames + k * 2 * g->block);
     }
     memset(g->out, 0, 2 * g->block * sizeof(float));
+    memset(g->next, 0, 2 * spec * sizeof(float));
+    g->done = 1;
   }
 }
 
@@ -598,6 +606,28 @@ uint32_t daw_convolver_frames(const void *st, uint32_t *layout) {
 
 /* --- processing -------------------------------------------------------- */
 
+/* the long stage's sum for its next boundary, up to where pos says: the
+ * same work every head block, so its boundary has only the newest
+ * partition and the transforms left (by pos: the same bits at any block
+ * size) */
+static void stage_slice(CONV *c) {
+  STAGE *g = &c->st[STAGES - 1];
+  if (g->parts < 2) {
+    return;
+  }
+  const size_t spec = UDSP_CONV_SPECTRUM(g->block);
+  const size_t to = 1 + (g->parts - 1) * c->pos / g->block;
+  if (to <= g->done) {
+    return;
+  }
+  for (uint32_t r = 0; r < c->n_routes; r++) {
+    const ROUTE *rt = &c->routes[r];
+    udsp_conv_mac_range(&g->in[rt->in], g->spectra + rt->ir * g->parts * spec,
+                        g->done, to, 1, g->next + rt->out * spec);
+  }
+  g->done = to;
+}
+
 /* stage s at its boundary: its last block in, the next block's wet out */
 static void stage_run(CONV *c, uint32_t s) {
   STAGE *g = &c->st[s];
@@ -606,20 +636,31 @@ static void stage_run(CONV *c, uint32_t s) {
   }
   const uint32_t b = g->block;
   const size_t spec = UDSP_CONV_SPECTRUM(b);
+  const int sliced = s == STAGES - 1;
   for (int k = 0; k < 2; k++) {
     udsp_conv_in_push(&g->in[k], c->cin[k] + HEAD - 1 + c->pos - b, 1,
                       g->table);
   }
   for (uint32_t o = 0; o < 2; o++) {
-    memset(g->acc, 0, spec * sizeof(float));
+    float *acc = sliced ? g->next + o * spec : g->acc;
+    if (!sliced) {
+      memset(acc, 0, spec * sizeof(float));
+    }
     for (uint32_t r = 0; r < c->n_routes; r++) {
       const ROUTE *rt = &c->routes[r];
       if (rt->out == o) {
-        udsp_conv_mac(&g->in[rt->in], g->spectra + rt->ir * g->parts * spec,
-                      g->parts, g->acc);
+        udsp_conv_mac_range(&g->in[rt->in],
+                            g->spectra + rt->ir * g->parts * spec, 0,
+                            sliced ? 1 : g->parts, 0, acc);
       }
     }
-    udsp_conv_out(g->acc, b, g->out + o * b, 1, g->table, g->scratch);
+    udsp_conv_out(acc, b, g->out + o * b, 1, g->table, g->scratch);
+    if (sliced) {
+      memset(acc, 0, spec * sizeof(float));
+    }
+  }
+  if (sliced) {
+    g->done = 1;
   }
 }
 
@@ -697,6 +738,9 @@ static void conv_render(void *st, float *io, uint32_t frames) {
     io += 2 * k;
     frames -= k;
     c->pos += k;
+    if (c->pos % HEAD == 0) {
+      stage_slice(c); /* at B: what's left of it, before the boundary's */
+    }
     for (uint32_t s = 0; s < STAGES; s++) {
       if (c->pos % BLOCK[s] == 0) {
         stage_run(c, s);

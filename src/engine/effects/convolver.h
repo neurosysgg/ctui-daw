@@ -38,8 +38,9 @@
  * CONV_BLOCK, of CONV_BLOCK after -- each stage's latency the frames
  * ahead of its partitions. A stage's multiply-adds a frame go with its
  * partitions, not its block: the long tail in big ones costs ~1/8 of
- * small ones (session 255). The same bits however the host cuts its
- * blocks.
+ * small ones (session 255), and its multiply-adds spread over its period,
+ * a slice each CONV_HEAD frames, so its boundary is no spike (session 103). The
+ * same bits however the host cuts its blocks.
  *
  * Its channels: a mono file convolves both sides with the one response,
  * a stereo one each side with its own, a four-channel one is true stereo

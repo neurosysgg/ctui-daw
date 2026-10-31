@@ -4,6 +4,16 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 103, later: the convolver's long stage spread (k6)
+
+**A deliberate change of renders with a convolver, in their last bits** (the
+sum's order). c-µdsp's udsp_conv_mac_range; stage_slice runs the long stage's
+partitions from 1 up in 64 slices over its period, by pos, so the same bits at
+any block size; the boundary is partition 0 and the transforms. ill at 64
+frames, 4 threads: 37-58 misses -> 1 (block 0); at 32: 352 -> 1; drumstep the
+same. Block 0 isn't page faults: touching the plan's memory at build moved
+nothing, left out.
+
 ## Session 103 (2026-10-31) [ctui-wm 307]: moves, chasing, the browser's search
 
 The perf round after it: ctui-wm's notes/daw-perf.md; dawbench gained --fx-on,

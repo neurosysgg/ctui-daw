@@ -29,8 +29,8 @@ knobs and their automation aren't read.
 
 ## State, perf (session 103 = ctui-wm 307)
 
-ctui-wm's notes/daw-perf.md: 64 frames at 4 threads but for block 0 and k6
-(ill, drumstep); plugins the largest loss. Its order at its end, k6 the user's.
+ctui-wm's notes/daw-perf.md. k6 built: engine alone, 32 frames at 4 threads
+but for block 0 (cause open: not page faults). Next: plugins' helpers.
 
 ## State, moves, chasing, search (session 103 = ctui-wm 307)
 
@@ -147,12 +147,7 @@ a6 (the user's other projects live at 64 and 32, Serum-heavy ones).
 
 dawbench measures the caches (--census, --evict, --gap [--spin], --pin,
 the pool's work; blocks of the size asked again, --grid for the song's
-grid; HISTORY.md "Session 93", ctui-wm's notes/dsp-cache.md). Open:
-**the convolver's long stages spread over their period** (dsp-cache.md
-k6: `stage_run` does a stage's whole multiply-add in one block -- ill's
-every-4096-frames spike, past a 64-frame deadline; renders with a
-convolver would move in their last bits): later, the user's call
-(ctui-wm session 297).
+grid; HISTORY.md "Session 93", ctui-wm's notes/dsp-cache.md).
 
 ## State, the cleanliness pass (session 92 = ctui-wm 296)
 

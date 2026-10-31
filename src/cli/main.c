@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 
-#include "version.h"
 #include "cli_internal.h"
+#include "version.h"
 
 #include <stdio.h>
 #include <string.h>

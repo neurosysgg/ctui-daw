@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 
-#include "io/installed.h"
 #include "wine.h"
+#include "io/installed.h"
 
 #include <fcntl.h>
 #include <pthread.h>

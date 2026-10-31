@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 
-#include "io/installed.h"
 #include "vst3scan.h"
+#include "io/installed.h"
 
 #include <errno.h>
 #include <fcntl.h>

@@ -1,7 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
-#include "io/installed.h"
 #include "preset.h"
+#include "io/installed.h"
 
 #include <errno.h>
 #include <stdio.h>

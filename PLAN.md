@@ -30,7 +30,8 @@ knobs and their automation aren't read.
 ## State, perf (session 103 = ctui-wm 307)
 
 ctui-wm's notes/daw-perf.md. k6 built: engine alone, 32 frames at 4 threads
-but for block 0 (cause open: not page faults). Next: plugins' helpers.
+but for block 0 (cause open: not page faults). Plugins' helpers: their
+SCHED_FIFO needs rtprio, the user's limits entry; not through rtkit.
 
 ## State, moves, chasing, search (session 103 = ctui-wm 307)
 

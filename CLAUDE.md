@@ -86,6 +86,9 @@ test`.
 
 ## Testing
 
+`make` doesn't build dawbench: `make build/bin/dawbench` after a change
+before measuring; its --pin with --plugins pins every helper to one core.
+
 `make check` before a commit of C: the suites under ASan+UBSan, under
 TSan, the SSE2 build's and clang's (the same bits, below), the plain
 build and its suites, then `make lint` (~75 s). `make test` alone runs

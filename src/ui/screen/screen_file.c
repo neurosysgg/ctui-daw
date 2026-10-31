@@ -1,3 +1,4 @@
+#define _GNU_SOURCE /* memmem */
 #define _POSIX_C_SOURCE 200809L
 #include "import/autosave.h"
 #include "import/files.h"
@@ -69,6 +70,16 @@ void daw_screen_save_project(SCREEN *s, const char *folder) {
     snprintf(s->msg, sizeof s->msg, "A project needs a folder.");
     return;
   }
+  char found[4096];
+  if (strcmp(dir, s->dir) && strcmp(dir, s->save_over) &&
+      daw_project_is(dir, found, sizeof found)) {
+    snprintf(s->save_over, sizeof s->save_over, "%s", dir);
+    snprintf(s->msg, sizeof s->msg,
+             "%.500s holds a project: Enter again replaces it, Esc keeps it.",
+             dir);
+    return; /* the name still being typed */
+  }
+  s->save_over[0] = '\0';
   s->typing = 0;
   daw_screen_loads_wait(s); /* what's read behind, whole first */
   daw_plugins_keep(s->p, daw_engine_plan(s->e), 1); /* their states now */
@@ -189,7 +200,32 @@ typedef struct {
   size_t lines;   /* what didn't come across */
   int saved;
   char err[640];
+  char warn[8192]; /* what the load left to say */
 } IMPORT_JOB;
+
+void daw_screen_load_warnings(SCREEN *s, const char *warn) {
+  size_t n = 0;
+  const char *shown = warn; /* the first; a sample gone before a plugin */
+  int shown_len = 0, sample = 0;
+  for (const char *l = warn; *l;) {
+    const char *end = strchr(l, '\n');
+    const int len = end ? (int)(end - l) : (int)strlen(l);
+    ctui_logf(E_WRN, "[DAW:LOAD] %.*s\n", len, l);
+    const int gone = memmem(l, (size_t)len, "missing", 7) != NULL;
+    if (!n || (gone && !sample)) {
+      shown = l;
+      shown_len = len;
+      sample = gone;
+    }
+    n++;
+    l += len + (end != NULL);
+  }
+  if (n) {
+    snprintf(s->msg, sizeof s->msg, "Loaded, %zu problem%s: %.*s%s", n,
+             n == 1 ? "" : "s", shown_len < 500 ? shown_len : 500, shown,
+             n > 1 ? " ... (all in ctui.log)" : "");
+  }
+}
 
 /* the project an import loaded, swapped in */
 void daw_screen_open_imported(SCREEN *s) {
@@ -203,9 +239,11 @@ void daw_screen_open_imported(SCREEN *s) {
   s->opened_recovered = 0;
   if (daw_screen_open_project(s, p, s->opened_name, s->opened_dir)) {
     if (recovered) {
+      daw_autosave_answered(s->auto_old);
       daw_history_unsaved(s->h);
       s->auto_serial = UINT64_MAX; /* written again before any edit */
       snprintf(s->msg, sizeof s->msg, "Restored: not saved yet (ctrl+S).");
+      daw_screen_load_warnings(s, s->opened_warn);
       return;
     }
     if (daw_screen_autosave_offer(s)) {
@@ -221,16 +259,19 @@ void daw_screen_open_imported(SCREEN *s) {
     } else {
       snprintf(s->msg, sizeof s->msg, "Imported into %.500s", s->opened_dir);
     }
+    daw_screen_load_warnings(s, s->opened_warn);
   }
 }
 
 /* a project's folder loaded as it is -- a package's, the folder beside
  * it, unpacked into first when it isn't there */
 static void open_run(IMPORT_JOB *m) {
-  char err[512], warn[1024] = "";
+  char err[512];
+  char *warn = m->warn;
+  const size_t warnlen = sizeof m->warn;
   if (m->recover) {
     m->p = daw_autosave_load(m->path, DAW_SAMPLE_HEAD, err, sizeof err, warn,
-                             sizeof warn);
+                             warnlen);
     if (!m->p) {
       snprintf(m->err, sizeof m->err, "Not restored: %.600s", err);
     }
@@ -246,12 +287,12 @@ static void open_run(IMPORT_JOB *m) {
     snprintf(m->dir, sizeof m->dir, "%s", m->path);
   }
   const char *base = strrchr(m->dir, '/');
-  snprintf(m->name, sizeof m->name, "%s", base ? base + 1 : m->dir);
+  snprintf(m->name, sizeof m->name, "%.255s", base ? base + 1 : m->dir);
   if (atomic_load(&m->job.cancelled)) {
     return;
   }
-  m->p = daw_project_load(m->dir, DAW_SAMPLE_HEAD, err, sizeof err, warn,
-                          sizeof warn);
+  m->p =
+      daw_project_load(m->dir, DAW_SAMPLE_HEAD, err, sizeof err, warn, warnlen);
   if (!m->p) {
     snprintf(m->err, sizeof m->err, "Not opened: %.600s", err);
   }
@@ -288,9 +329,9 @@ static void import_run(DAW_JOB *j) {
   for (int n = 1;; n++) {
     char typed[300];
     if (n == 1) {
-      snprintf(typed, sizeof typed, "%s", m->name);
+      snprintf(typed, sizeof typed, "%.255s", m->name);
     } else {
-      snprintf(typed, sizeof typed, "%s-%d", m->name, n);
+      snprintf(typed, sizeof typed, "%.255s-%d", m->name, n);
     }
     folder_of(typed, m->dir, sizeof m->dir);
     if (stat(m->dir, &st) != 0) {
@@ -315,9 +356,8 @@ static void import_run(DAW_JOB *j) {
   if (atomic_load(&j->cancelled)) {
     return; /* the folder's there; not opened */
   }
-  char warn[1024] = "";
-  m->p = daw_project_load(m->dir, DAW_SAMPLE_HEAD, err, sizeof err, warn,
-                          sizeof warn);
+  m->p = daw_project_load(m->dir, DAW_SAMPLE_HEAD, err, sizeof err, m->warn,
+                          sizeof m->warn);
   if (!m->p) {
     snprintf(m->err, sizeof m->err, "Imported, not opened: %.500s", err);
   }
@@ -337,6 +377,7 @@ static void import_apply(DAW_JOB *j, void *ui) {
   snprintf(s->opened_name, sizeof s->opened_name, "%s", m->name);
   snprintf(s->opened_dir, sizeof s->opened_dir, "%s", m->dir);
   s->opened_lines = m->lines;
+  snprintf(s->opened_warn, sizeof s->opened_warn, "%s", m->warn);
   s->opened_as_is = m->open;
   s->opened_recovered = m->recover;
   if (!s->in_wait) {
@@ -432,6 +473,7 @@ void daw_screen_begin_save(SCREEN *s, int as) {
     daw_screen_save_project(s, s->dir);
     return;
   }
+  s->save_over[0] = '\0';
   if (s->dir[0]) {
     snprintf(s->text_in, sizeof s->text_in, "%.1000s", s->dir);
   } else {

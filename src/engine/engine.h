@@ -101,6 +101,9 @@ int daw_engine_threads(DAW_ENGINE *e, unsigned threads, int adapt);
  * daw_engine_set_pool; 0 if the thread wouldn't start. */
 #define DAW_ENGINE_AHEAD_MS 50
 int daw_engine_set_ahead(DAW_ENGINE *e, int on, uint32_t ms);
+/* what its thread runs first, as the driver's (denormals flushed: the
+ * engine knows no CPU); before daw_engine_set_ahead */
+void daw_engine_set_thread_start(DAW_ENGINE *e, void (*start)(void));
 /* the ahead side's thread caught up: what the live side wants made
  * (the window past what it's replayed) is (the suites: before a cycle,
  * so it finds every frame there) */

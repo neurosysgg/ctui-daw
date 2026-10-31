@@ -160,6 +160,9 @@ struct DAW_SAMPLE {
    * and total known, no frames): no plan plays it -- it's filled in
    * place on the UI thread, then the song installed again */
   int loading;
+  /* a file that wouldn't read at load: `loading` for good (nothing plays
+   * it), so what uses it stays in the project, saved naming the file */
+  int missing;
 };
 
 /* A sampler's map (daw.sampler, the d2e sampler): regions, each a

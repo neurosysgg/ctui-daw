@@ -76,7 +76,17 @@ int daw_project_save(const DAW_PROJECT *p, const char *dir, char *err,
   if (!text) {
     return 0;
   }
-  int ok = daw_file_put(file, text, err, errlen);
+  if (strlen(text) > MAX_TEXT) {
+    snprintf(err, errlen, "the project's text is past what can be read back");
+    free(text);
+    return 0;
+  }
+  /* the last one saved, for a hand to take back */
+  struct stat st;
+  char bak[4200 + 8];
+  snprintf(bak, sizeof bak, "%s.bak", file);
+  int ok = stat(file, &st) || daw_file_copy(file, bak, err, errlen);
+  ok = ok && daw_file_put(file, text, err, errlen);
   if (ok) {
     prune_states(dir, text);
   }

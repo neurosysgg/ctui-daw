@@ -692,7 +692,8 @@ static void run_end(SCREEN *s) {
 }
 
 int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
-                   const char *driver, uint32_t quantum, int projects) {
+                   const char *driver, uint32_t quantum, int projects,
+                   const char *warn) {
   static SCREEN s;
   memset(&s, 0, sizeof s);
   s.cv_marker = -1; /* no warp marker picked */
@@ -744,6 +745,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   const double ahead_ms =
       daw_screen_config_number("ahead", DAW_ENGINE_AHEAD_MS);
   if (s.e && ahead_ms > 0) {
+    daw_engine_set_thread_start(s.e, daw_driver_rt_thread);
     daw_engine_set_ahead(s.e, 1, (uint32_t)ahead_ms);
   }
   /* streaming: the slots, the reader's thread (samples past their heads) */
@@ -804,7 +806,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     return 1;
   }
   /* the songs' ops on threads from the next install (p3) */
-  s.live = daw_driver_pool(s.d, threads, NULL);
+  unsigned realtime = 0;
+  s.live = daw_driver_pool(s.d, threads, &realtime);
   daw_engine_set_pool(s.e, s.live);
   daw_screen_live_start(&s);
   daw_screen_sources(&s);
@@ -826,6 +829,14 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   /* the lanes' images go out after the text: a widget of their own */
   s.lanes_w = ctui_widget_make(0, 0, 1, 1, &s, daw_screen_lanes_none, NULL);
   s.px.on = gfx == CTUI_GFX_KITTY;
+  if (s.live && strcmp(driver, "null") && realtime + 1 < threads) {
+    snprintf(s.msg, sizeof s.msg,
+             "%u of %u worker threads realtime: rtkit's limits? Expect "
+             "dropouts on big projects.",
+             realtime, threads - 1);
+    ctui_logf(E_WRN, "[DAW:LIVE] %s", s.msg);
+  }
+  daw_screen_load_warnings(&s, warn ? warn : "");
   if (s.px.on) {
     ctui_widget_set_gfx_renderer(&s.lanes_w, CTUI_GFX_KITTY,
                                  daw_screen_lanes_gfx);

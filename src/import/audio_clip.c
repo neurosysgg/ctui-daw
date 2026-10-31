@@ -355,7 +355,8 @@ static int convert(const char *path, const char *out, uint32_t rate,
 
 static DAW_SAMPLE *in_project(DAW_PROJECT *p, const char *path) {
   for (size_t i = 0; i < p->n_samples; i++) {
-    if (p->samples[i]->path && !strcmp(p->samples[i]->path, path)) {
+    if (p->samples[i]->path && !p->samples[i]->missing &&
+        !strcmp(p->samples[i]->path, path)) {
       return p->samples[i];
     }
   }

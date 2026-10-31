@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 
+#include <spa/utils/hook.h>
+
 #include <pipewire/extensions/metadata.h>
 #include <pipewire/filter.h>
 #include <pipewire/pipewire.h>

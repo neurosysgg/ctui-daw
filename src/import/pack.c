@@ -254,7 +254,7 @@ static int add_dir(GZ *g, const char *dir, const char *rel, const char *top,
     /* dot files (the live hint's, an editor's) and half-written files
      * aren't the project's */
     if (de->d_name[0] == '.' || has_ext(de->d_name, ".tmp") ||
-        !strcmp(de->d_name, "ctui.log")) {
+        has_ext(de->d_name, ".bak") || !strcmp(de->d_name, "ctui.log")) {
       continue;
     }
     char **m = realloc(names, (n + 1) * sizeof *names);
@@ -370,9 +370,10 @@ int daw_pack_write(const char *dir, const char *out, DAW_PACK_STATS *st,
     snprintf(err, errlen, "%s: %s", tmp, strerror(errno));
     ok = 0;
   }
+  const int was = ok;
   ok = !fclose(g.out) && ok;
   if (!ok || rename(tmp, out)) {
-    if (ok) {
+    if (was) {
       snprintf(err, errlen, "%s: %s", out, strerror(errno));
     }
     remove(tmp);
@@ -471,7 +472,8 @@ static void pax_parse(TAR *t) {
   while (at < t->meta_n) {
     char *sp = memchr(t->meta + at, ' ', t->meta_n - at);
     const size_t len = (size_t)strtoull(t->meta + at, NULL, 10);
-    if (!sp || len == 0 || len > t->meta_n - at) {
+    if (!sp || len == 0 || len > t->meta_n - at ||
+        sp + 1 > t->meta + at + len) {
       return;
     }
     char *kv = sp + 1, *eq = memchr(kv, '=', (size_t)(t->meta + at + len - kv));
@@ -939,5 +941,22 @@ int daw_pack_open_beside(const char *pkg, char *dir, size_t cap, char *err,
   if (stat(json, &s) == 0) {
     return 1; /* unpacked before: the folder's the one worked on */
   }
-  return daw_pack_read(pkg, dir, NULL, err, errlen);
+  /* beside it first: one cut short never passes for a project */
+  char part[4200];
+  snprintf(part, sizeof part, "%s.part", dir);
+  clear(part);
+  rmdir(part);
+  if (!daw_pack_read(pkg, part, NULL, err, errlen)) {
+    clear(part);
+    rmdir(part);
+    return 0;
+  }
+  rmdir(dir); /* an empty one in the way */
+  if (rename(part, dir)) {
+    snprintf(err, errlen, "%s: %s", dir, strerror(errno));
+    clear(part);
+    rmdir(part);
+    return 0;
+  }
+  return 1;
 }

@@ -55,32 +55,52 @@ int daw_autosave_write(const DAW_PROJECT *p, const char *path, char *err,
   return ok;
 }
 
-int daw_autosave_pending(const char *dir, char *out, size_t cap, time_t *when) {
-  char path[4096], saved[4200];
-  struct stat a, b;
-  if (!daw_autosave_path(dir, path, sizeof path) || stat(path, &a)) {
+/* path newer than dir's project.json (or there's none to compare) */
+static int newer(const char *path, const char *dir, struct stat *a) {
+  char saved[4200];
+  struct stat b;
+  if (stat(path, a)) {
     return 0;
   }
   if (dir && *dir) {
     snprintf(saved, sizeof saved, "%s/%s", dir, FILE_NAME);
-    if (!stat(saved, &b) && (b.st_mtim.tv_sec > a.st_mtim.tv_sec ||
-                             (b.st_mtim.tv_sec == a.st_mtim.tv_sec &&
-                              b.st_mtim.tv_nsec >= a.st_mtim.tv_nsec))) {
+    if (!stat(saved, &b) && (b.st_mtim.tv_sec > a->st_mtim.tv_sec ||
+                             (b.st_mtim.tv_sec == a->st_mtim.tv_sec &&
+                              b.st_mtim.tv_nsec >= a->st_mtim.tv_nsec))) {
       return 0; /* saved since: what's there is older */
     }
   }
+  return 1;
+}
+
+int daw_autosave_pending(const char *dir, char *out, size_t cap, time_t *when) {
+  char path[4096];
+  struct stat a;
+  if (!daw_autosave_path(dir, path, sizeof path)) {
+    return 0;
+  }
   const size_t n = strlen(path) - strlen(".json");
   const int len = snprintf(out, cap, "%.*s.old.json", (int)n, path);
-  if (len <= 0 || (size_t)len >= cap || rename(path, out)) {
+  if (len <= 0 || (size_t)len >= cap) {
     return 0;
+  }
+  if (newer(path, dir, &a) ? rename(path, out) : !newer(out, dir, &a)) {
+    return 0; /* else: one moved aside before and never answered */
   }
   *when = a.st_mtime;
   return 1;
 }
 
+void daw_autosave_answered(const char *old) {
+  char kept[4200];
+  const size_t n = strlen(old) - strlen(".old.json");
+  snprintf(kept, sizeof kept, "%.*s.kept.json", (int)n, old);
+  rename(old, kept);
+}
+
 DAW_PROJECT *daw_autosave_load(const char *file, uint64_t head, char *err,
                                size_t errlen, char *warn, size_t warnlen) {
-  char *text = daw_file_text(file, MAX_TEXT, "an autosave", err, errlen);
+  char *text = daw_file_text(file, MAX_AUTOSAVE, "an autosave", err, errlen);
   if (!text) {
     return NULL;
   }

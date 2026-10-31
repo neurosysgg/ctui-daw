@@ -145,16 +145,17 @@ static void test_hint(void) {
                   "a file naming another project: not taken");
   write_file(path, "{\"project\": \"");
   DAW_TEST_ASSERT(daw_live_hint(song, 64, 8) == 0, "broken JSON: not taken");
-  char text[1024], real[700];
+  char text[1024], real[4096];
   if (!realpath(song, real)) {
     real[0] = '\0';
   }
   snprintf(text, sizeof text,
-           "{\"project\": \"%s\", \"quantum\": 64, \"threads\": 0}", real);
+           "{\"project\": \"%.700s\", \"quantum\": 64, \"threads\": 0}", real);
   write_file(path, text);
   DAW_TEST_ASSERT(daw_live_hint(song, 64, 8) == 0, "zero threads: not taken");
   snprintf(text, sizeof text,
-           "{\"project\": \"%s\", \"quantum\": 64, \"threads\": \"x\"}", real);
+           "{\"project\": \"%.700s\", \"quantum\": 64, \"threads\": \"x\"}",
+           real);
   write_file(path, text);
   DAW_TEST_ASSERT(daw_live_hint(song, 64, 8) == 0, "not a number: not taken");
   DAW_TEST_ASSERT(daw_live_hint(NULL, 64, 8) == 0 &&

@@ -11,6 +11,7 @@
 
 #include <stdarg.h>
 
+#include "import/autosave.h"
 #include "screen_internal.h"
 
 const char *daw_screen_menu_text(SCREEN *s, const char *fmt, ...) {
@@ -592,7 +593,8 @@ int daw_screen_menus_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
     if (it->arg) {
       daw_screen_recover(s, s->auto_old);
     } else {
-      snprintf(s->msg, sizeof s->msg, "Left in %.600s", s->auto_old);
+      daw_autosave_answered(s->auto_old);
+      snprintf(s->msg, sizeof s->msg, "Dropped (a copy: %.580s)", s->auto_old);
     }
   } else if (act >= DAW_SCREEN_ACT_GRID_WIDTH &&
              act <= DAW_SCREEN_ACT_GRID_SNAP) {

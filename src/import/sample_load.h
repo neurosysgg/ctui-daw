@@ -19,6 +19,9 @@
  * that is streamed past its head, engine/stream.h -- unless it has a
  * loop of its own, read whole to go round in memory), its smpl chunk's
  * root and loop with it. NULL with the reason in err. */
+/* p's stand-in for a file that won't read (DAW_SAMPLE.missing), one a
+ * path: *fresh 1 when it's new; NULL out of memory */
+DAW_SAMPLE *daw_sample_missing(DAW_PROJECT *p, const char *path, int *fresh);
 DAW_SAMPLE *daw_sample_load(DAW_PROJECT *p, const char *path, uint64_t head,
                             char *err, size_t errlen);
 

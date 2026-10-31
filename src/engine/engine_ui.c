@@ -66,6 +66,9 @@ void daw_engine_set_pool(DAW_ENGINE *e, struct DAW_POOL *pool) {
  * wants, asleep in between */
 static void *ahead_main(void *arg) {
   DAW_ENGINE *e = arg;
+  if (e->thread_start) {
+    e->thread_start();
+  }
   while (!atomic_load(&e->quit)) {
     const uint32_t bell = atomic_load(&e->bell);
     const uint64_t want = atomic_load_explicit(&e->want, memory_order_acquire);
@@ -89,6 +92,10 @@ static void ahead_stop(DAW_ENGINE *e) {
     pthread_join(e->thread, NULL);
     e->threaded = 0;
   }
+}
+
+void daw_engine_set_thread_start(DAW_ENGINE *e, void (*start)(void)) {
+  e->thread_start = start;
 }
 
 int daw_engine_set_ahead(DAW_ENGINE *e, int on, uint32_t ms) {

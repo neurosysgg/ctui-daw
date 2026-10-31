@@ -22,6 +22,7 @@
 #include "engine/scale.h"
 #include "import/audio_clip.h"
 #include "import/autosave.h"
+#include "import/files.h"
 #include "import/folder.h"
 #include "import/library.h"
 #include "import/preset.h"
@@ -325,6 +326,59 @@ static void test_missing(void) {
                   "saved again, it still names it");
   free(again);
   daw_project_free(p);
+}
+
+/* audio clips whose file is gone stay in the project, silent, however it's
+ * saved; one line for the file, not one a clip */
+static void test_missing_clips(void) {
+  const char *text =
+      "{\"ctui-daw\": \"project\", \"version\": 1, \"rate\": 48000,"
+      " \"tracks\": [{\"id\": 1, \"name\": \"Loop\", \"kind\": \"audio\","
+      " \"parent\": -1, \"chain\": {\"devices\": []}, \"clips\": ["
+      "{\"start\": 0, \"length\": 960, \"sample\": \"samples/gone.wav\","
+      " \"offset\": 5, \"gain\": -3},"
+      "{\"start\": 960, \"length\": 480, \"sample\": \"samples/gone.wav\","
+      " \"offset\": 0, \"gain\": 0}]}]}";
+  char warn[1024], err[512] = "", tmp[64], file[128], bak[128];
+  DAW_PROJECT *p = parse(text, "/nonexistent", warn, sizeof warn);
+  const DAW_TRACK *t = p && p->n_tracks ? p->tracks[0] : NULL;
+  DAW_TEST_ASSERT(t && t->n_clips == 2 && t->clips[0]->sample &&
+                      t->clips[0]->sample == t->clips[1]->sample &&
+                      t->clips[0]->sample->missing,
+                  "both clips kept on one stand-in");
+  DAW_TEST_ASSERT(strstr(warn, "gone.wav"), "the file said in the warning");
+  size_t lines = 0;
+  for (const char *c = warn; *c; c++) {
+    lines += *c == '\n';
+  }
+  DAW_TEST_ASSERT(lines == 1, "a line for the file (%zu)", lines);
+  char *again = p ? text_of(p, "/nonexistent") : NULL;
+  DAW_TEST_ASSERT(again && strstr(again, "\"sample\": \"samples/gone.wav\"") &&
+                      strstr(again, "\"offset\": 5"),
+                  "saved in its folder: named, its place kept");
+  free(again);
+
+  snprintf(tmp, sizeof tmp, "/tmp/daw-project-gone-%d", (int)getpid());
+  DAW_TEST_ASSERT(p && daw_project_save(p, tmp, err, sizeof err),
+                  "saved elsewhere: not stopped by it (%s)", err);
+  snprintf(file, sizeof file, "%s/project.json", tmp);
+  snprintf(bak, sizeof bak, "%s/project.json.bak", tmp);
+  char *there = daw_file_text(file, 1 << 20, "", err, sizeof err);
+  DAW_TEST_ASSERT(there && strstr(there, "/nonexistent/samples/gone.wav"),
+                  "there it names the file where it was");
+  struct stat st;
+  DAW_TEST_ASSERT(stat(bak, &st) != 0, "no backup of nothing");
+  DAW_TEST_ASSERT(p && daw_project_save(p, tmp, err, sizeof err) &&
+                      stat(bak, &st) == 0,
+                  "saved over itself: the last one kept");
+  char *old = daw_file_text(bak, 1 << 20, "", err, sizeof err);
+  DAW_TEST_ASSERT(old && there && !strcmp(old, there), "... whole");
+  free(old);
+  free(there);
+  daw_project_free(p);
+  char cmd[128];
+  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
+  DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
 }
 
 static void test_refused(void) {
@@ -1161,7 +1215,9 @@ static void test_autosave(void) {
   CHECK(when > 0);
   struct stat st;
   CHECK(stat(path, &st) != 0); /* aside: a new one can't overwrite it */
-  CHECK(!daw_autosave_pending(dir, other, sizeof other, &when));
+  /* not answered (the program quit at the question): asked again */
+  CHECK(daw_autosave_pending(dir, other, sizeof other, &when));
+  CHECK(!strcmp(old, other));
   DAW_PROJECT *q =
       daw_autosave_load(old, 0, err, sizeof err, warn, sizeof warn);
   CHECK(q != NULL);
@@ -1171,6 +1227,10 @@ static void test_autosave(void) {
   free(a);
   free(b);
   daw_project_free(q);
+
+  /* answered: not asked again, a copy left */
+  daw_autosave_answered(old);
+  CHECK(!daw_autosave_pending(dir, other, sizeof other, &when));
 
   /* saved since: what's left is older, not offered */
   CHECK(daw_autosave_write(p, path, err, sizeof err));
@@ -1217,6 +1277,7 @@ int main(void) {
   test_folder();
   test_everything();
   test_missing();
+  test_missing_clips();
   test_refused();
   test_granular();
   return daw_test_summary();

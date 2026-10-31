@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "devjson.h"
 #include "engine/automation.h"
@@ -72,6 +73,34 @@ static void numbered(char *out, size_t cap, const char *name, int n) {
   }
 }
 
+/* src's place in the saved folder remembered; what's written (src when
+ * out of memory: failed) */
+static const char *copied(WRITER *w, const char *src, const char *rel) {
+  if (w->n_copied == w->cap_copied) {
+    size_t cap = w->cap_copied ? w->cap_copied * 2 : 8;
+    COPIED *a = realloc(w->copied, cap * sizeof(*a));
+    if (!a) {
+      snprintf(w->err, w->errlen, "out of memory");
+      w->failed = 1;
+      return src;
+    }
+    w->copied = a;
+    w->cap_copied = cap;
+  }
+  COPIED *c = &w->copied[w->n_copied];
+  c->src = strdup(src);
+  c->rel = strdup(rel);
+  if (!c->src || !c->rel) {
+    free(c->src);
+    free(c->rel);
+    snprintf(w->err, w->errlen, "out of memory");
+    w->failed = 1;
+    return src;
+  }
+  w->n_copied++;
+  return c->rel;
+}
+
 /* a single file the project plays, in the folder's samples/: copied
  * there once a save (a file of the same name and other bytes there
  * already: "-2", "-3", ...); the path it's written as */
@@ -87,6 +116,15 @@ static const char *collect_in(WRITER *w, const char *src, const char *sub) {
     if (!strcmp(w->copied[i].src, src)) {
       return w->copied[i].rel;
     }
+  }
+  struct stat gone;
+  if (stat(src, &gone)) { /* nothing to copy: it stays named, from anywhere */
+    char cwd[3000], whole[4096];
+    if (src[0] == '/' || !getcwd(cwd, sizeof cwd)) {
+      return src;
+    }
+    snprintf(whole, sizeof whole, "%s/%.1000s", cwd, src);
+    return copied(w, src, whole);
   }
   const char *base = strrchr(src, '/');
   base = base ? base + 1 : src;
@@ -114,29 +152,7 @@ static const char *collect_in(WRITER *w, const char *src, const char *sub) {
       break;
     }
   }
-  if (w->n_copied == w->cap_copied) {
-    size_t cap = w->cap_copied ? w->cap_copied * 2 : 8;
-    COPIED *a = realloc(w->copied, cap * sizeof(*a));
-    if (!a) {
-      snprintf(w->err, w->errlen, "out of memory");
-      w->failed = 1;
-      return src;
-    }
-    w->copied = a;
-    w->cap_copied = cap;
-  }
-  COPIED *c = &w->copied[w->n_copied];
-  c->src = strdup(src);
-  c->rel = strdup(rel);
-  if (!c->src || !c->rel) {
-    free(c->src);
-    free(c->rel);
-    snprintf(w->err, w->errlen, "out of memory");
-    w->failed = 1;
-    return src;
-  }
-  w->n_copied++;
-  return c->rel;
+  return copied(w, src, rel);
 }
 
 static const char *collect(WRITER *w, const char *src) {

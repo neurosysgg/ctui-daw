@@ -17,6 +17,8 @@ void daw_cli_usage(void);
 extern unsigned daw_cli_import_flags;
 extern const char *daw_cli_import_map;
 DAW_PROJECT *daw_cli_load_head(const char *path, uint64_t head);
+/* what the last load warned about */
+const char *daw_cli_load_warnings(void);
 DAW_PROJECT *daw_cli_load(const char *path);
 int daw_cli_cmd_save(const char *song, const char *dir);
 int daw_cli_cmd_tree(const char *path);

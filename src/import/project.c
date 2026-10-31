@@ -2,6 +2,7 @@
 
 #include "project.h"
 #include "project_internal.h"
+#include "sample_load.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -87,8 +88,12 @@ static const DAW_SAMPLE *voice_sample(READER *r, const char *written) {
   uint32_t n, rate, ch;
   char why[512];
   if (!daw_wav_load(path, &frames, &n, &rate, &ch, why, sizeof why)) {
-    daw_reader_warn(r, "a tracker voice is silent: %s%s\n", why, "");
-    return NULL;
+    int fresh;
+    const DAW_SAMPLE *s = daw_sample_missing(p, path, &fresh);
+    if (fresh) {
+      daw_reader_warn(r, "a tracker voice is silent: %s%s\n", why, "");
+    }
+    return s;
   }
   return daw_sample_add(p, path, frames, n, rate, ch);
 }
@@ -242,7 +247,7 @@ static int read_frozen(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
 }
 
 /* an audio clip (its sample: a missing one is a line in warn, the clip
- * left out); 0 out of memory */
+ * kept, silent, and saved again as it was); 0 out of memory */
 static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
                            const char *written) {
   char buf[4096], cache[4096], why[512];
@@ -253,8 +258,16 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
   DAW_SAMPLE *s =
       daw_clip_sample(r->j.p, path, cache, r->j.head, why, sizeof why);
   if (!s) {
-    daw_reader_warn(r, "an audio clip is left out: %s%s\n", why, "");
-    return 1;
+    int fresh;
+    s = daw_sample_missing(r->j.p, path, &fresh);
+    if (!s) {
+      fail(r, "%s", "out of memory");
+      return 0;
+    }
+    if (fresh) {
+      daw_reader_warn(r, "a sample is missing, its clips silent: %s%s\n", why,
+                      "");
+    }
   }
   DAW_CLIP *c = daw_clip_add_audio(
       t, ctui_json_llong(ctui_json_get(cv, "start"), 0),

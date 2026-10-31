@@ -640,7 +640,10 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
          * still read behind says so (u1b) */
         char title[320];
         const char *name = c->name[0] ? c->name : t->name;
-        if (c->sample && c->sample->loading) {
+        if (c->sample && c->sample->missing) {
+          snprintf(title, sizeof title, "%.300s (missing)", name);
+          name = title;
+        } else if (c->sample && c->sample->loading) {
           snprintf(title, sizeof title, "%.300s (loading)", name);
           name = title;
         } else if (c->muted) {

@@ -3,12 +3,14 @@
 #include "files.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 char *daw_file_bytes(const char *path, size_t max, size_t *len,
                      const char *what, char *err, size_t errlen) {
@@ -72,24 +74,52 @@ int daw_file_put(const char *path, const char *text, char *err, size_t errlen) {
   return daw_file_write(path, text, strlen(text), err, errlen);
 }
 
+/* written beside path, a name no other process is writing */
+static void tmp_of(const char *path, char *tmp, size_t cap) {
+  snprintf(tmp, cap, "%.4096s.%ld.tmp", path, (long)getpid());
+}
+
+/* f's bytes on the disk, f closed: a rename after this can't leave an
+ * empty file behind a power cut */
+static int finish(FILE *f, int ok) {
+  ok = ok && !fflush(f) && !fsync(fileno(f));
+  return !fclose(f) && ok;
+}
+
+/* a rename made to last too (a folder that won't sync is no error: not
+ * every filesystem can) */
+static void sync_folder(const char *path) {
+  char dir[4096];
+  snprintf(dir, sizeof dir, "%s", path);
+  char *slash = strrchr(dir, '/');
+  if (slash) {
+    *slash = '\0';
+  }
+  const int fd = open(slash ? dir : ".", O_RDONLY | O_DIRECTORY);
+  if (fd >= 0) {
+    fsync(fd);
+    close(fd);
+  }
+}
+
 int daw_file_write(const char *path, const void *data, size_t len, char *err,
                    size_t errlen) {
   char tmp[4200];
-  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  tmp_of(path, tmp, sizeof tmp);
   FILE *f = fopen(tmp, "wb");
-  int ok = f && fwrite(data, 1, len, f) == len;
-  ok = f && !fclose(f) && ok;
+  const int ok = f && finish(f, fwrite(data, 1, len, f) == len);
   if (!ok || rename(tmp, path)) {
     snprintf(err, errlen, "%s: %s", path, strerror(errno));
     remove(tmp);
     return 0;
   }
+  sync_folder(path);
   return 1;
 }
 
 int daw_file_copy(const char *src, const char *dst, char *err, size_t errlen) {
   char tmp[4200];
-  snprintf(tmp, sizeof tmp, "%s.tmp", dst);
+  tmp_of(dst, tmp, sizeof tmp);
   FILE *in = fopen(src, "rb");
   if (!in) {
     snprintf(err, errlen, "%s: %s", src, strerror(errno));
@@ -104,12 +134,13 @@ int daw_file_copy(const char *src, const char *dst, char *err, size_t errlen) {
   }
   ok = ok && !ferror(in);
   fclose(in);
-  ok = out && !fclose(out) && ok;
+  ok = out && finish(out, ok);
   if (!ok || rename(tmp, dst)) {
     snprintf(err, errlen, "%s: %s", dst, strerror(errno));
     remove(tmp);
     return 0;
   }
+  sync_folder(dst);
   return 1;
 }
 

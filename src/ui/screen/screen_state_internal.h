@@ -698,6 +698,9 @@ typedef struct {
 
   DAW_ENGINE_STATE st;
   char msg[640];
+  char save_over[4096];   /* the project a save was warned it'd replace */
+  char opened_warn[8192]; /* what loading the one opened left to say */
+  char import_ask[4096];  /* the file an import was warned about */
   /* projects opened over (a .dawproject from the browser): kept to the
    * end, the realtime side may still be playing a plan of one */
   DAW_PROJECT **retired;

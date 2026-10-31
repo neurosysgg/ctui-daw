@@ -861,6 +861,13 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     return;
   }
   if (daw_dawproject_is(path) || daw_flp_is(path)) {
+    if (daw_history_dirty(s->h) && strcmp(s->import_ask, path)) {
+      snprintf(s->import_ask, sizeof s->import_ask, "%s", path);
+      snprintf(s->msg, sizeof s->msg,
+               "Unsaved changes: load it again to import without them.");
+      return;
+    }
+    s->import_ask[0] = '\0';
     daw_screen_import(s, path);
     return;
   }

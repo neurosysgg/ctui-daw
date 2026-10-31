@@ -149,6 +149,8 @@ static void round_trip(void) {
   free(bytes);
 }
 
+static char plain_type = '0';
+
 /* a tar of one entry named name (its data text), as a plain one-member
  * gzip: stored deflate blocks, no lengths of ours */
 static unsigned char *plain(const char *name, const char *text, size_t *len) {
@@ -161,7 +163,7 @@ static unsigned char *plain(const char *name, const char *text, size_t *len) {
   snprintf((char *)t + 124, 12, "%011o", (unsigned)data);
   snprintf((char *)t + 136, 12, "%011o", 0u);
   memset(t + 148, ' ', 8);
-  t[156] = '0';
+  t[156] = (unsigned char)plain_type;
   memcpy(t + 257, "ustar", 6);
   memcpy(t + 263, "00", 2);
   unsigned sum = 0;
@@ -217,11 +219,58 @@ static void outside(void) {
   DAW_TEST_ASSERT(stat(path, &s) != 0, "nothing written outside");
 }
 
+/* a pax record whose length ends before its text starts: nothing read
+ * past it (under SAN=1) */
+static void pax_short(void) {
+  char dir[300], err[512] = "";
+  size_t n;
+  plain_type = 'x';
+  unsigned char *g = plain("top/pax", "1 x", &n);
+  plain_type = '0';
+  snprintf(dir, sizeof dir, "%s/pax", root);
+  const int ok = daw_pack_read_mem(g, n, dir, NULL, err, sizeof err);
+  free(g);
+  DAW_TEST_ASSERT(ok || err[0], "a pax record too short: no crash");
+}
+
+/* a package cut short opens as nothing, not as half a project */
+static void cut_short(void) {
+  char pkg[300], dir[300], json[400], part[400], err[512] = "";
+  size_t n;
+  unsigned char *g = plain("top/project.json", "{}", &n);
+  snprintf(pkg, sizeof pkg, "%s/cut.tar.gz", root);
+  FILE *f = fopen(pkg, "wb");
+  DAW_TEST_ASSERT(f != NULL, "(a file to cut)");
+  if (!f) {
+    free(g);
+    return;
+  }
+  fwrite(g, 1, n - 8, f); /* the gzip's check gone */
+  fclose(f);
+  const int ok = daw_pack_open_beside(pkg, dir, sizeof dir, err, sizeof err);
+  snprintf(json, sizeof json, "%s/cut/project.json", root);
+  snprintf(part, sizeof part, "%s/cut.part", root);
+  struct stat s;
+  DAW_TEST_ASSERT(!ok && stat(json, &s) != 0 && stat(part, &s) != 0,
+                  "a package cut short leaves no project (%s)", err);
+  f = fopen(pkg, "wb");
+  if (f) {
+    fwrite(g, 1, n, f);
+    fclose(f);
+  }
+  free(g);
+  DAW_TEST_ASSERT(daw_pack_open_beside(pkg, dir, sizeof dir, err, sizeof err) &&
+                      stat(json, &s) == 0,
+                  "the same whole opens beside it (%s)", err);
+}
+
 int main(void) {
   snprintf(root, sizeof root, "/tmp/daw-pack-test-%d", (int)getpid());
   mkdir(root, 0755);
   round_trip();
   outside();
+  pax_short();
+  cut_short();
   rm_tree(root);
   return daw_test_summary();
 }

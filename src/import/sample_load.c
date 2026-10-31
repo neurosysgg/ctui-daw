@@ -6,6 +6,22 @@
 
 #include "io/audio.h"
 
+DAW_SAMPLE *daw_sample_missing(DAW_PROJECT *p, const char *path, int *fresh) {
+  *fresh = 0;
+  for (size_t i = 0; i < p->n_samples; i++) {
+    DAW_SAMPLE *s = p->samples[i];
+    if (s->missing && !strcmp(s->path, path)) {
+      return s;
+    }
+  }
+  DAW_SAMPLE *s = daw_sample_add(p, path, NULL, 0, p->rate, 2);
+  if (s) {
+    s->loading = s->missing = 1;
+    *fresh = 1;
+  }
+  return s;
+}
+
 DAW_SAMPLE *daw_sample_load(DAW_PROJECT *p, const char *path, uint64_t head,
                             char *err, size_t errlen) {
   for (size_t i = 0; i < p->n_samples; i++) {

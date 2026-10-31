@@ -67,8 +67,15 @@ static DAW_PROJECT *imported(const char *path, int flp, uint64_t head,
 
 /* a project's folder, a .dawproject, an FL project or a .utrk; samples'
  * heads of head frames (0: whole) */
+static char load_warn[8192];
+
+const char *daw_cli_load_warnings(void) { return load_warn; }
+
 DAW_PROJECT *daw_cli_load_head(const char *path, uint64_t head) {
-  char err[512], warn[2048] = "", dir[4096];
+  char err[512], dir[4096];
+  char *warn = load_warn;
+  const size_t warnlen = sizeof load_warn;
+  warn[0] = '\0';
   if (daw_pack_is(path)) { /* unpacked into the cache, read from there */
     if (!daw_pack_unpacked(path, dir, sizeof dir, err, sizeof err)) {
       fprintf(stderr, "ctui-daw: %s\n", err);
@@ -78,11 +85,11 @@ DAW_PROJECT *daw_cli_load_head(const char *path, uint64_t head) {
   }
   DAW_PROJECT *p =
       daw_project_is(path, dir, sizeof dir)
-          ? daw_project_load(path, head, err, sizeof err, warn, sizeof warn)
+          ? daw_project_load(path, head, err, sizeof err, warn, warnlen)
       : daw_dawproject_is(path) ? imported(path, 0, head, err, sizeof err)
       : daw_flp_is(path)
           ? imported(path, 1, head, err, sizeof err)
-          : daw_utrk_import(path, err, sizeof(err), warn, sizeof(warn));
+          : daw_utrk_import(path, err, sizeof(err), warn, warnlen);
   if (!p) {
     fprintf(stderr, "ctui-daw: %s\n", err);
     return NULL;

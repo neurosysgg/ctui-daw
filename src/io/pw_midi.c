@@ -76,9 +76,12 @@ static void on_process(void *data, struct spa_io_position *position) {
       size_t n = 0;
       const void *body = SPA_POD_BODY(&c->value);
       uint32_t size = SPA_POD_BODY_SIZE(&c->value);
+#if PW_CHECK_VERSION(1, 1, 0)
       if (c->type == SPA_CONTROL_UMP) {
         n = daw_midi_from_ump(body, size / 4, c->offset, ev, 16);
-      } else if (c->type == SPA_CONTROL_Midi) {
+      } else
+#endif
+          if (c->type == SPA_CONTROL_Midi) {
         n = daw_midi_from_bytes(body, size, c->offset, &m->status, ev, 16);
       }
       for (size_t i = 0; i < n; i++) {

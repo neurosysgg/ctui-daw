@@ -22,6 +22,8 @@
 #define MAX_STATE (256u << 20)
 /* the most a project's text may be: ~400k notes */
 #define MAX_TEXT (64u << 20)
+/* an autosave's: its plugins' states inline, as base64 */
+#define MAX_AUTOSAVE (1u << 30)
 
 static const char *const LEARN_KINDS[] = {[DAW_LEARN_CC] = "cc",
                                           [DAW_LEARN_CC14] = "cc14",

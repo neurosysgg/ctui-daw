@@ -46,6 +46,8 @@ void daw_screen_import(SCREEN *s, const char *path);
  * first), loaded behind and opened as it is */
 void daw_screen_open_folder(SCREEN *s, const char *path);
 void daw_screen_recover(SCREEN *s, const char *file);
+/* what a load left in its warn: said on the line, each logged */
+void daw_screen_load_warnings(SCREEN *s, const char *warn);
 void daw_screen_edit(SCREEN *s, const char *label);
 /* the loop brace at [a, b) and looping or not: an undo step, played */
 void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b);

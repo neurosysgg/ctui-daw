@@ -212,6 +212,7 @@ int daw_cli_cmd_play(int argc, char **argv) {
         ahead_ms >= 0
             ? ahead_ms
             : (int)daw_screen_config_number("ahead", DAW_ENGINE_AHEAD_MS);
+    daw_engine_set_thread_start(e, daw_driver_rt_thread);
     if (ms > 0 && !daw_engine_set_ahead(e, 1, (uint32_t)ms)) {
       fprintf(stderr, "ctui-daw: no thread to play ahead on\n");
     }
@@ -468,7 +469,8 @@ int daw_cli_cmd_screen(int argc, char **argv) {
   const char *name = project ? dir : song;
   const char *slash = name ? strrchr(name, '/') : NULL;
   return daw_screen_run(p, name ? (slash ? slash + 1 : name) : "new project",
-                        project ? dir : NULL, driver, quantum, !song);
+                        project ? dir : NULL, driver, quantum, !song,
+                        daw_cli_load_warnings());
 }
 
 /* --- latency: clicks out, found again in an input ----------------------- */

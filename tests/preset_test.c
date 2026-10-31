@@ -347,16 +347,16 @@ static void test_folds(void) {
   daw_project_free(p);
 }
 
-/* presets/daw.multiband/OTT.json (d10c): builds, every parameter it
+/* presets/daw.multiband/3-Band Squash.json (d10c): builds, every parameter it
  * names known and in range (none clamped); it lifts a quiet noise and
  * holds a loud one under where it came in (+12 dB at most) */
 static void test_ott(void) {
   char err[256], type[64];
-  char *text =
-      daw_preset_read("../presets/daw.multiband/OTT.json", err, sizeof err);
+  char *text = daw_preset_read("../presets/daw.multiband/3-Band Squash.json",
+                               err, sizeof err);
   DAW_TEST_ASSERT(text && daw_preset_type(text, type, sizeof type) &&
                       !strcmp(type, "daw.multiband"),
-                  "OTT: a daw.multiband preset");
+                  "3-Band Squash: a daw.multiband preset");
   if (!text) {
     return;
   }

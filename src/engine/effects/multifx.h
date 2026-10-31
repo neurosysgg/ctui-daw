@@ -1,5 +1,5 @@
-#ifndef DAW_SERUMFX_H
-#define DAW_SERUMFX_H
+#ifndef DAW_MULTIFX_H
+#define DAW_MULTIFX_H
 
 #include "engine/device.h"
 
@@ -40,6 +40,6 @@ enum {
 /* the filter's types */
 enum { SFX_COMB, SFX_BANK, SFX_TYPES };
 
-extern const DAW_DEVICE_TYPE daw_serumfx_type;
+extern const DAW_DEVICE_TYPE daw_multifx_type;
 
 #endif

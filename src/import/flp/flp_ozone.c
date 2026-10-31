@@ -448,8 +448,8 @@ static int vc_module(DAW_CHAIN *ch, const CTUI_JSON *mod, int *approx) {
   }
   rack->split = DAW_RACK_MID_SIDE;
   DAW_CHAIN *c[2];
-  c[0] = daw_rack_add_chain(rack, "Vintage Compressor Mid");
-  c[1] = c[0] ? daw_rack_add_chain(rack, "Vintage Compressor Side") : NULL;
+  c[0] = daw_rack_add_chain(rack, "Feedback Compressor Mid");
+  c[1] = c[0] ? daw_rack_add_chain(rack, "Feedback Compressor Side") : NULL;
   if (!c[1]) {
     return 0;
   }

@@ -484,10 +484,10 @@ modulation. A knob marked ● has an automation lane.
 
 Racks hold chains side by side:
 
-- **Instrument Rack**: layers of instruments.
-- **Drum Rack**: pads, each taking one note.
-- **Audio Effect Rack**: parallel effect chains.
-- **MIDI Effect Rack**: parallel MIDI effect chains, their notes merged into what
+- **Layer Rack**: layers of instruments.
+- **Pad Rack**: pads, each taking one note.
+- **FX Rack**: parallel effect chains.
+- **Note FX Rack**: parallel MIDI effect chains, their notes merged into what
   follows.
 
 `g` with the keyboard off, or a device's **Group into a rack**, puts a device in a
@@ -498,14 +498,14 @@ Racks nest. A rack's **selector** knob picks among chains by their zones. Zones 
 with what fills a rack, such as a folder of samples or a preset; there's nowhere to
 edit them on the screen.
 
-An Audio Effect Rack's **Mix** group has its dry / wet and an output gain.
+An FX Rack's **Mix** group has its dry / wet and an output gain.
 
-**Splits.** The Split menu of an Audio Effect Rack gives each chain a part of what
+**Splits.** The Split menu of an FX Rack gives each chain a part of what
 comes in: Bands (a chain each, up to five), Mid / Side, Left / Right, or Bands at
 12 dB. The split points are knobs. Chains past the parts get nothing.
 
-**Drum Rack.** Click a pad to show it and hear it; clicking an empty one loads onto
-it. In a kit made from a folder, the hats choke each other. A Drum Rack has its own returns under its pads:
+**Pad Rack.** Click a pad to show it and hear it; clicking an empty one loads onto
+it. In a kit made from a folder, the hats choke each other. A Pad Rack has its own returns under its pads:
 `ctrl+alt+T` adds one there, click shows it, `ctrl+Del` deletes the one shown. A pad
 or return shown has a Mixer panel of its own, with volume, pan and sends.
 
@@ -529,7 +529,7 @@ on a knob's ring shows where the modulators have it now. The knob itself still s
 where it sits. To draw an LFO's shape, use **Draw its shape** from the modulator's
 menu.
 
-An envelope in an Audio Effect Rack hears notes from the track chosen with the
+An envelope in an FX Rack hears notes from the track chosen with the
 rack's menu, **Modulators' notes from**.
 
 ### The instruments' own modulation
@@ -728,7 +728,7 @@ What Enter does depends on the file and what's selected:
   projects folder and opened. With unsaved changes it asks once first.
 
 A folder loaded with shift+Enter is read by its file names, as one instrument across
-the keys or a kit on a Drum Rack.
+the keys or a kit on a Pad Rack.
 
 **Search.** `/` lists what's under the folder (from the places: under all of them),
 matching every word you type in a name or its folders. Enter leaves the box for the

@@ -26,11 +26,11 @@
 #include "engine/effects/maximizer.h"
 #include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
+#include "engine/effects/multifx.h"
 #include "engine/effects/phaser.h"
 #include "engine/effects/pitchshift.h"
 #include "engine/effects/receive.h"
 #include "engine/effects/reverser.h"
-#include "engine/effects/serumfx.h"
 #include "engine/effects/shifter.h"
 #include "engine/effects/transient.h"
 #include "engine/effects/updown.h"
@@ -694,21 +694,21 @@ static const DAW_DEVICE_TYPE DELAY_TYPE = {
 static const DAW_DEVICE_TYPE CLIP_TYPE = {
     TYPE("udsp.clip", "Soft Clip", DAW_ROLE_EFFECT, CLIP_PARAMS, clip)};
 static const DAW_DEVICE_TYPE INSTRUMENT_RACK = {.id = DAW_INSTRUMENT_RACK,
-                                                .name = "Instrument Rack",
+                                                .name = "Layer Rack",
                                                 .role = DAW_ROLE_RACK,
                                                 .n_params = N(RACK_PARAMS),
                                                 .params = RACK_PARAMS,
                                                 .groups = RACK_GROUPS,
                                                 .n_groups = N(RACK_GROUPS)};
 static const DAW_DEVICE_TYPE DRUM_RACK = {.id = DAW_DRUM_RACK,
-                                          .name = "Drum Rack",
+                                          .name = "Pad Rack",
                                           .role = DAW_ROLE_RACK,
                                           .n_params = N(RACK_PARAMS),
                                           .params = RACK_PARAMS,
                                           .groups = RACK_GROUPS,
                                           .n_groups = N(RACK_GROUPS)};
 static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
-                                            .name = "Audio Effect Rack",
+                                            .name = "FX Rack",
                                             .role = DAW_ROLE_RACK,
                                             .n_params = N(EFFECT_RACK_PARAMS),
                                             .params = EFFECT_RACK_PARAMS,
@@ -716,7 +716,7 @@ static const DAW_DEVICE_TYPE EFFECT_RACK = {.id = DAW_EFFECT_RACK,
                                             .n_groups = N(EFFECT_RACK_GROUPS)};
 
 static const DAW_DEVICE_TYPE MIDI_RACK = {.id = DAW_MIDI_RACK,
-                                          .name = "MIDI Effect Rack",
+                                          .name = "Note FX Rack",
                                           .role = DAW_ROLE_RACK,
                                           .n_params = N(RACK_PARAMS),
                                           .params = RACK_PARAMS,
@@ -762,7 +762,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_mbdynamics_type,
     &daw_vintagecomp_type,
     &daw_maximizer_type,
-    &daw_serumfx_type,
+    &daw_multifx_type,
     &daw_mon_loudness_type,
     &daw_mon_spectrum_type,
     &daw_mon_notes_type,
@@ -788,6 +788,9 @@ static const DAW_DEVICE_TYPE **runtime;
 static size_t n_runtime, cap_runtime;
 
 const DAW_DEVICE_TYPE *daw_device_type(const char *id) {
+  if (!strcmp(id, "daw.serumfx")) {
+    id = "daw.multifx"; /* its id before 0.1: projects saved with it */
+  }
   for (uint32_t i = 0; id && i < N(TYPES); i++) {
     if (strcmp(TYPES[i]->id, id) == 0) {
       return TYPES[i];

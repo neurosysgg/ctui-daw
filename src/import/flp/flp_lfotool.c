@@ -523,15 +523,15 @@ DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
   }
   if (pan) {
     daw_flp_report(b->doc,
-                   "LFOTool (VST2): our Utility's pan by a rack's drawn LFO");
+                   "LFOTool (VST2): our Gain Tool's pan by a rack's drawn LFO");
   } else if (t.xover) {
     daw_flp_report(b->doc,
-                   "LFOTool (VST2): our Utility's level by a rack's drawn "
+                   "LFOTool (VST2): our Gain Tool's level by a rack's drawn "
                    "LFO, in the %s band of a 12 dB split",
                    t.xinv ? "high" : "low");
   } else {
-    daw_flp_report(b->doc,
-                   "LFOTool (VST2): our Utility's level by a rack's drawn LFO");
+    daw_flp_report(
+        b->doc, "LFOTool (VST2): our Gain Tool's level by a rack's drawn LFO");
   }
   if (port >= 0 && t.retrig) {
     if (!daw_flp_grow(&b->ears, &b->cap_ears, b->n_ears, sizeof *b->ears)) {

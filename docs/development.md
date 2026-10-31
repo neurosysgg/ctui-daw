@@ -249,7 +249,7 @@ src/engine/              the engine: headless, no I/O, no ctui
     updown.c             daw.dynamics
     eq8.c eq3.c graphiceq.c multiband.c mbdynamics.c vintagecomp.c maximizer.c
     duck.c reverb.c convolver.c ensemble.c phaser.c reverser.c shifter.c
-    pitchshift.c bitcrush.c vocoder.c utility.c imager.c receive.c serumfx.c
+    pitchshift.c bitcrush.c vocoder.c utility.c imager.c receive.c multifx.c
     transient.c
     irgen.c              the factory impulse responses
     bands.c              an effect rack's split
@@ -280,7 +280,7 @@ src/import/              files in and out
   flp/                   flp.c (its events), flp_build.c (the document into a
                          project), flp_mixer.c, flp_devices.c, flp_auto.c,
                          flp_file.c, flp_fx.c (FL's own effects), flp_khs.c,
-                         flp_lfotool.c, flp_serumfx.c, flp_imager.c, flp_ozone.c,
+                         flp_lfotool.c, flp_multifx.c, flp_imager.c, flp_ozone.c,
                          flp_vocodex.c, flp_patcher.c, flp_live.c
   khs/                   khs.c (Kilohearts' states), khs_build.c, khs_racks.c
 src/io/                  files and devices

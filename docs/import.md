@@ -27,7 +27,7 @@ A zip holding `project.xml`, its audio and its plugins' states.
 | MIDI clips | nested clips flattened into the outer one's window, loops unrolled |
 | Audio clips | placed, with gain and fades, converted to the project's rate. Warped ones play Re-Pitch |
 | Automation | a mixer's volume, pan and sends, as lanes |
-| Equalizer, Compressor, NoiseGate, Limiter | EQ Eight, Compressor, Gate, Limiter |
+| Equalizer, Compressor, NoiseGate, Limiter | Parametric EQ, Compressor, Gate, Limiter |
 | VST3 plugins | played if installed, their state read from the file's `.vstpreset` |
 | CLAP, VST2, AU, another DAW's built-ins | placeholders keeping name, id and state file ([plugins.md](plugins.md)) |
 
@@ -60,10 +60,10 @@ dropped.
 | Muted playlist items | muted clips |
 | Sampler channels | the Sampler, one-shot unless it loops or its volume envelope is on |
 | Mixer inserts | group tracks; one fed by a single channel is flattened onto that track; send buses as returns (up to 12) |
-| Slots | the chain. A slot that's off is bypassed; a mix below 100 % is a dry / wet Audio Effect Rack |
+| Slots | the chain. A slot that's off is bypassed; a mix below 100 % is a dry / wet FX Rack |
 | Faders, pans, mute, solo, route levels, sends | a second route as a Receive |
 | Sidechain routes | keying the target's first effect that takes one |
-| The inserts' own EQ | EQ Eight |
+| The inserts' own EQ | Parametric EQ |
 | Automation clips, patterns' recorded values | lanes: a channel's volume and pan, a fader, a send, a plugin's parameter, a slot's switch or mix |
 | Tempo automation | the tempo map |
 | VST3 plugins not replaced below | played if installed; the state kept as a `.vstpreset` |
@@ -98,46 +98,46 @@ FL Studio's own:
 
 | Plugin | Becomes |
 | --- | --- |
-| Fruity Parametric EQ 2 | EQ Eight |
+| Fruity Parametric EQ 2 | Parametric EQ |
 | Fruity Limiter | Limiter, or Compressor in its compressor mode |
 | Fruity Reeverb 2 | Reverb in a dry / wet rack |
 | Fruity Delay 2 | Delay in a dry / wet rack |
 | Fruity Compressor | Compressor |
-| Fruity Soft Clipper | Saturator |
-| Fruity Balance, Fruity Stereo Enhancer | Utility |
+| Fruity Soft Clipper | Saturation |
+| Fruity Balance, Fruity Stereo Enhancer | Gain Tool |
 | Vocodex | Vocoder, and a Limiter for its Soundgoodizer |
-| Patcher | Audio Effect Rack, a chain per way through; a graph past chains side by side stays a placeholder |
+| Patcher | FX Rack, a chain per way through; a graph past chains side by side stays a placeholder |
 
 Others:
 
 | Plugin | Becomes |
 | --- | --- |
-| Xfer OTT | Multiband Dynamics |
-| Xfer LFOTool | Duck, keyed by a kick's audio, for a plain volume duck in a project with a kick. Otherwise an Audio Effect Rack whose drawn LFO moves a Utility's level or pan. A retriggered one takes its notes from the FL MIDI Out channel on its port |
-| Xfer SerumFX | Serum FX |
-| mda Overdrive | Saturator |
-| iZotope Ozone Imager 2, Imager 1 | Utility |
-| iZotope Ozone 11 Imager | Imager |
-| iZotope Ozone 11, its Equalizer | a rack of its modules: EQ Eight, Multiband Dynamics LP, Vintage Compressor, Maximizer. Other modules are placeholders |
+| Xfer OTT | Multiband Compressor |
+| Xfer LFOTool | Duck, keyed by a kick's audio, for a plain volume duck in a project with a kick. Otherwise an FX Rack whose drawn LFO moves a Gain Tool's level or pan. A retriggered one takes its notes from the FL MIDI Out channel on its port |
+| Xfer SerumFX | Multi FX |
+| mda Overdrive | Saturation |
+| iZotope Ozone Imager 2, Imager 1 | Gain Tool |
+| iZotope Ozone 11 Imager | Stereo Width |
+| iZotope Ozone 11, its Equalizer | a rack of its modules: Parametric EQ, Multiband Compressor LP, Feedback Compressor, Mastering Limiter. Other modules are placeholders |
 
 Kilohearts, as plugins or as snap-ins inside a container:
 
 | Plugin | Becomes |
 | --- | --- |
-| Multipass, Snap Heap | Audio Effect Racks, with their macros |
-| Disperser | Disperser |
+| Multipass, Snap Heap | FX Racks, with their macros |
+| Disperser | Dispersion |
 | Limiter | Limiter |
-| Distortion | Saturator |
+| Distortion | Saturation |
 | Bitcrush | Bitcrush |
 | Convolver | Convolver |
-| Gain, Stereo | Utility |
+| Gain, Stereo | Gain Tool |
 | Dynamics | Dynamics |
-| Filter, Formant Filter | EQ Eight |
+| Filter, Formant Filter | Parametric EQ |
 | Delay | Delay |
 | Chorus | Chorus |
 | Ensemble | Ensemble |
 | Reverb | Reverb |
-| 3-Band EQ | EQ Three |
+| 3-Band EQ | 3-Band EQ |
 | Carve EQ | Graphic EQ |
 | Phaser, Flanger | Phaser-Flanger |
 | Reverser | Reverser |
@@ -177,7 +177,7 @@ Everything else (modulation, CC triggers, effects, curves) is skipped and counte
 `v3`, `vel3` or `#3` a velocity layer; `rr2` a round robin; `C4` or `F#2` a note; a last
 number an index; words like `soft` or `pp` a layer. One sound becomes one instrument
 across the keys, its roots from the files' `smpl` chunks or found by pitch detection.
-Several sounds become a kit, on General MIDI's notes by name, for a Drum Rack.
+Several sounds become a kit, on General MIDI's notes by name, for a Pad Rack.
 
 ## .utrk
 

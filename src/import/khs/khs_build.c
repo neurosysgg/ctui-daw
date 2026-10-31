@@ -46,7 +46,8 @@ static DAW_DEVICE *utility(DAW_KHS_BUILD *b, DAW_CHAIN *ch, double gain_db) {
   DAW_DEVICE *u = add(b, ch, "daw.utility");
   if (u) {
     if (gain_db < -70 || gain_db > 35) {
-      report(b, "a gain of %.1f dB: held to the Utility's -70 .. +35", gain_db);
+      report(b, "a gain of %.1f dB: held to the Gain Tool's -70 .. +35",
+             gain_db);
     }
     set(u, "gain", clamp(gain_db, -70, 35));
   }
@@ -104,8 +105,8 @@ static DAW_DEVICE *limiter(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
     return NULL;
   }
   b->made = !several                   ? "our limiter"
-            : fabs(before) <= UNITY_DB ? "our limiter, a Utility after it"
-            : fabs(after) <= UNITY_DB  ? "our limiter, a Utility before it"
+            : fabs(before) <= UNITY_DB ? "our limiter, a Gain Tool after it"
+            : fabs(after) <= UNITY_DB  ? "our limiter, a Gain Tool before it"
                                        : "our limiter between two Utilities";
   return several ? rack : l;
 }
@@ -294,7 +295,7 @@ static DAW_DEVICE *convolver(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
 
 static DAW_DEVICE *gain(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   DAW_DEVICE *u = utility(b, ch, db(daw_khs_num(m, "gain", 1)));
-  b->made = "our Utility";
+  b->made = "our Gain Tool";
   return u;
 }
 
@@ -442,7 +443,7 @@ static DAW_DEVICE *filter(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
     t++;
   }
   if (t == sizeof TYPES / sizeof *TYPES) {
-    report(b, "a Filter's %s: none of EQ Eight's shapes", type);
+    report(b, "a Filter's %s: none of Parametric EQ's shapes", type);
     return NULL;
   }
   DAW_DEVICE *d = add(b, ch, "daw.eq8");
@@ -457,7 +458,7 @@ static DAW_DEVICE *filter(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
     n = 1;
   }
   if (gain < -18 || gain > 18) {
-    report(b, "a Filter's gain of %.1f dB: held to EQ Eight's 18", gain);
+    report(b, "a Filter's gain of %.1f dB: held to Parametric EQ's 18", gain);
   }
   for (int k = 0; k < EQ8_BANDS; k++) {
     double qk = q;
@@ -475,7 +476,7 @@ static DAW_DEVICE *filter(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
      * at every q, measured -- 0.01 dB), ours at 0 dB; its gain unheard */
     set(d, "output", clamp(db(clamp(q, 0.1, 18)), -24, 24));
   }
-  b->made = n > 1 ? "our EQ Eight, a band a stage" : "our EQ Eight";
+  b->made = n > 1 ? "our Parametric EQ, a band a stage" : "our Parametric EQ";
   return d;
 }
 
@@ -495,7 +496,7 @@ static DAW_DEVICE *formant(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   const double db = 20 * log10(q);
   if (db > 18) {
     report(b,
-           "a Formant Filter's Q of %.1f: its peaks held to EQ Eight's "
+           "a Formant Filter's Q of %.1f: its peaks held to Parametric EQ's "
            "18 dB",
            q);
   }
@@ -510,7 +511,7 @@ static DAW_DEVICE *formant(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
               : CUT12,
          daw_khs_num(m, k ? "cutoff_2" : "cutoff_1", k ? 1500 : 550), db, q);
   }
-  b->made = "our EQ Eight";
+  b->made = "our Parametric EQ";
   return d;
 }
 
@@ -707,7 +708,7 @@ static DAW_DEVICE *stereo(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   if (mid > 1e-6) {
     const double w = side / mid * 100;
     if (w > 400) {
-      report(b, "a Stereo's width of %.0f %%: held to the Utility's 400", w);
+      report(b, "a Stereo's width of %.0f %%: held to the Gain Tool's 400", w);
     }
     set(u, "width mode", 0);
     set(u, "width", clamp(w, 0, 400));
@@ -720,7 +721,7 @@ static DAW_DEVICE *stereo(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
     set(u, "mute", 1);
   }
   set(u, "balance", clamp(daw_khs_num(m, "pan", 0), -1, 1));
-  b->made = "our Utility";
+  b->made = "our Gain Tool";
   return u;
 }
 
@@ -753,7 +754,7 @@ static DAW_DEVICE *three_band(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   }
   set(d, "freq low", clamp(lo, 20, 5000));
   set(d, "freq high", clamp(hi, 200, 18000));
-  b->made = "our EQ Three";
+  b->made = "our 3-Band EQ";
   return d;
 }
 

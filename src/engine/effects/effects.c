@@ -924,7 +924,7 @@ static void sat_process(void *st, const DAW_PROCESS *p) {
 
 const DAW_DEVICE_TYPE daw_saturator_type = {
     .id = "daw.saturator",
-    .name = "Saturator",
+    .name = "Saturation",
     .role = DAW_ROLE_EFFECT,
     .n_params = SAT_PARAMS,
     .params = SAT_INFO,
@@ -1061,7 +1061,7 @@ static void dis_idle(void *st, uint32_t frames) {
 
 const DAW_DEVICE_TYPE daw_disperser_type = {
     .id = "daw.disperser",
-    .name = "Disperser",
+    .name = "Dispersion",
     .role = DAW_ROLE_EFFECT,
     .n_params = DIS_PARAMS,
     .params = DIS_INFO,

@@ -6,7 +6,17 @@ its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
 ## Beta v0.1: feature freeze (the user's call, 2026-10-31)
 
 No major features until v0.1 is out: fixes, docs and release work only, plus
-the list from the user's daily use (alien house). Audit of 2026-10-31 at
+the list from the user's daily use (alien house). The user drives it daily for
+about a week; the public push comes when "it feels right".
+
+The user's calls on going public: the whole history goes public, vetted at that
+moment (proof of progress); no device, preset or on-screen name may reference
+a third-party plugin (done; names of plugins imported from stay in import
+reports and docs/import.md, where they describe compatibility); the relevant
+notes go public too, perf numbers and methodology above all, so the studies in
+ctui-wm's notes/ need a home here and a pass, and the 196 pointers to them
+resolve then. Open then: a `v0.1.0-beta` git tag (GitHub releases need one,
+no-tags has been the rule). ~/.cache/ctui-daw/beta-corpus stays. Audit of 2026-10-31 at
 7b08a05, re-read against the code (some findings fell, marked below).
 The 21 projects, copied to ~/.cache/ctui-daw/beta-corpus (sweep.sh: save twice,
 render), hash the same on Arch, Ubuntu 24.04, Debian 13 and Fedora 44. Not read line by line: flp/, khs/, dawproject/,
@@ -52,7 +62,9 @@ Docs:
 - [ ] Real plugins under wine through tools/plugin_null.py --wine; hardware
   (MIDI in on PipeWire 1.0, rtkit's message) by hand, later: the user's call.
 - [ ] 196 references to ctui-wm's private notes in src/, tools/ and tests/:
-  keep the why, drop the pointer, or move the studies here.
+  they resolve once the studies move here (notes/, vetted).
+- [ ] The vetting of history and notes (song titles, personal paths, session
+  links) at the push.
 - [x] Layout: docs/development.md, checked against the tree.
 
 Cheap cleanups: FNV-1a in 8 copies, has_ext in 5; 5 unused functions; the

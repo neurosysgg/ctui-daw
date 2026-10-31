@@ -427,7 +427,7 @@ static void test_limiter(void) {
           near(pv(l, "gain"), 20 * log10(2.6097436 / 0.93325436)) &&
           pv(l, "release") == 1 && is(u, "daw.utility") &&
           near(pv(u, "gain"), 20 * log10(0.93325436)) && !in_rack(d, 2) &&
-          !strcmp(made, "our limiter, a Utility after it"),
+          !strcmp(made, "our limiter, a Gain Tool after it"),
       "a threshold under 0 dB: our gain pre / threshold, a "
       "Utility after at the threshold, in one rack; the "
       "release held to 1 ms");
@@ -443,7 +443,7 @@ static void test_limiter(void) {
           is(l, "daw.limiter") && pv(l, "gain") == 0 && is(u2, "daw.utility") &&
           near(pv(u2, "gain"), 20 * log10(1.7782794 * 0.44668362)) &&
           !strcmp(made, "our limiter between two Utilities"),
-      "pre under the threshold: a Utility before (ours can't cut), "
+      "pre under the threshold: a Gain Tool before (ours can't cut), "
       "threshold x post after");
   d = made_of("{\"model\": {\"$type\": \"limiter\", \"threshold\": \"0\"}}",
               &ch, &made);
@@ -1194,7 +1194,7 @@ static void test_filter(void) {
           near(pv(d, "band2 freq"), 679.3036) &&
           fabs(pv(d, "band1 q") - 0.541196) < 1e-4 &&
           fabs(pv(d, "band2 q") - 1.306563 * 0.6827568 * 1.4142136) < 1e-4 &&
-          !strcmp(made, "our EQ Eight, a band a stage") && !lines[0],
+          !strcmp(made, "our Parametric EQ, a band a stage") && !lines[0],
       "a high pass of slope 2: two 12 dB cuts, the Butterworth's "
       "Qs, the second at q's share (%g, %g)",
       d ? (double)pv(d, "band1 q") : -1.0, d ? (double)pv(d, "band2 q") : -1.0);
@@ -1228,7 +1228,7 @@ static void test_filter(void) {
                   "  ... a low pass's output untouched");
   d = made_of(M("\"$type\": \"filter\", \"type\": \"comb\""), &ch, &made);
   DAW_TEST_ASSERT(!d && ch->n_devices == 0 &&
-                      strstr(lines, "a Filter's comb: none of EQ Eight's"),
+                      strstr(lines, "a Filter's comb: none of Parametric EQ's"),
                   "a type we lack: nothing made, reported");
 }
 
@@ -1250,8 +1250,8 @@ static void test_formant(void) {
           pv(d, "band3 on") == 0 && near(pv(d, "band1 freq"), 508.1425) &&
           near(pv(d, "band2 freq"), 615.352) && near(pv(d, "band1 gain"), db) &&
           near(pv(d, "band2 gain"), db) && near(pv(d, "band1 q"), 4.3733873) &&
-          near(pv(d, "band2 q"), 4.3733873) && !strcmp(made, "our EQ Eight") &&
-          !lines[0],
+          near(pv(d, "band2 q"), 4.3733873) &&
+          !strcmp(made, "our Parametric EQ") && !lines[0],
       "the corpus' template: two bells at its formants, %.2f dB at q", db);
   d = made_of(M("\"$type\": \"vocal_filter\", \"cutoff_1\": \"300\", "
                 "\"cutoff_2\": \"2000\", \"q\": \"2\", \"lows\": "
@@ -1427,7 +1427,7 @@ static void test_three_band(void) {
           near(pv(d, "mid"), -2.9509802) && near(pv(d, "high"), 2.4276276) &&
           near(pv(d, "freq low"), 220) && near(pv(d, "freq high"), 1678.9203) &&
           near(pv(d, "shape"), DAW_EQ3_SHELVES) &&
-          !strcmp(made, "our EQ Three") && !lines[0],
+          !strcmp(made, "our 3-Band EQ") && !lines[0],
       "a 3-Band EQ: its splits and gains");
   d = made_of(M("\"$type\": \"quick_eq\", \"high_gain\": \"30\", "
                 "\"low_split\": \"10\""),

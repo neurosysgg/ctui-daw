@@ -1296,7 +1296,7 @@ static void test_browser_library(void) {
   DAW_LIB_CANDIDATE c[] = {{.kind = DAW_LIB_TRACK, .name = "Lead"},
                            {.kind = DAW_LIB_RACK,
                             .name = "Bass",
-                            .type = "Audio Effect Rack",
+                            .type = "FX Rack",
                             .n_projects = 2,
                             .n_variants = 2,
                             .uses = uses,
@@ -1506,7 +1506,7 @@ static void test_editing(void) {
                       daw_ui_has_instrument(&a->chain) &&
                       daw_ui_takes_notes(p, mc) && daw_ui_midi_chain(p, mc) &&
                       !daw_ui_midi_chain(p, ic),
-                  "a MIDI Effect Rack after the Arpeggiator: both ahead of "
+                  "a Note FX Rack after the Arpeggiator: both ahead of "
                   "the synth; its chain takes MIDI effects only");
   daw_project_free(p);
 }

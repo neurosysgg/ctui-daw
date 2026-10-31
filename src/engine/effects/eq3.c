@@ -242,7 +242,7 @@ static void eq3_idle(void *st, uint32_t frames) {
 
 const DAW_DEVICE_TYPE daw_eq3_type = {
     .id = "daw.eq3",
-    .name = "EQ Three",
+    .name = "3-Band EQ",
     .role = DAW_ROLE_EFFECT,
     .n_params = EQ3_PARAMS,
     .params = INFO,

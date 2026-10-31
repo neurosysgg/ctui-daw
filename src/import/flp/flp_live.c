@@ -571,7 +571,7 @@ void daw_flp_live_gains(FLP_BUILD *b) {
   if (tracks) {
     daw_flp_report(d,
                    "consolidated: %zu muted renders' gains / fades on the "
-                   "%zu tracks playing their parts (a Utility's gain lane)",
+                   "%zu tracks playing their parts (a Gain Tool's gain lane)",
                    d->n_live_gains, tracks);
   }
 }

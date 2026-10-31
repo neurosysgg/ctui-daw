@@ -197,7 +197,7 @@ If something goes wrong, the log is at `$XDG_STATE_HOME/ctui-daw/ctui.log`
 - Export to WAV or FLAC with stems, dither, sample rate conversion and peak or
   LUFS normalizing.
 - Instruments: a synth, a four-operator FM synth, a sampler with SFZ support, a
-  granular instrument and a drum rack.
+  granular instrument and a pad rack.
 - Effects: EQs, dynamics, delay, reverb, a convolver with factory impulse
   responses, modulation, saturation, a vocoder and more. See
   [docs/devices.md](docs/devices.md).

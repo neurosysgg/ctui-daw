@@ -287,7 +287,8 @@ static void test_group_and_prune(void) {
   DAW_TEST_ASSERT(g && r.t->chain.devices[1] == g &&
                       !strcmp(g->type->id, DAW_EFFECT_RACK) &&
                       g->n_chains == 1 && g->chains[0]->devices[0] == sat &&
-                      sat->id == id && !strcmp(g->chains[0]->name, "Saturator"),
+                      sat->id == id &&
+                      !strcmp(g->chains[0]->name, "Saturation"),
                   "an effect grouped: an effect rack in its place, it inside "
                   "with its id, the chain named after it");
   DAW_DEVICE *g2 = daw_chain_group(&r.t->chain, 0);

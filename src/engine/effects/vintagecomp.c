@@ -131,7 +131,7 @@ static void vc_idle(void *st, uint32_t frames) {
 
 const DAW_DEVICE_TYPE daw_vintagecomp_type = {
     .id = "daw.vintagecomp",
-    .name = "Vintage Compressor",
+    .name = "Feedback Compressor",
     .role = DAW_ROLE_EFFECT,
     .n_params = VC_PARAMS,
     .params = INFO,

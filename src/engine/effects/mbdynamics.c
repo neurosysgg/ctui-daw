@@ -469,7 +469,7 @@ static uint32_t mb_tail(const void *st) {
 
 const DAW_DEVICE_TYPE daw_mbdynamics_type = {
     .id = "daw.mbdynamics",
-    .name = "Multiband Dynamics LP",
+    .name = "Multiband Compressor LP",
     .role = DAW_ROLE_EFFECT,
     .n_params = MBD_PARAMS,
     .params = INFO,

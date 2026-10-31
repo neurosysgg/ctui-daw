@@ -424,7 +424,7 @@ switches its tap.
 
 ### EQ
 
-#### daw.eq8: EQ Eight
+#### daw.eq8: Parametric EQ
 
 A parametric EQ of eight bands. Each is on or off, one of sixteen shapes (cuts
 at 6, 12 and 48 dB an octave, shelves, a bell, a notch, a band pass, and matched
@@ -444,7 +444,7 @@ gain of up to 18 dB either way, and a Q. Scale multiplies every band's gain: at
 | Out | 42 | output | -24 .. 24 dB | 0 dB | yes |
 <!-- /params -->
 
-#### daw.eq3: EQ Three
+#### daw.eq3: 3-Band EQ
 
 Three bands. In its crossover shape the input splits at two frequencies with
 24 dB an octave crossovers, each band has a gain and a kill, and the bands are
@@ -603,7 +603,7 @@ none from below.
 | Dynamics | 12 | lookahead | 0 .. 10 ms | 0 ms | no |
 <!-- /params -->
 
-#### daw.multiband: Multiband Dynamics
+#### daw.multiband: Multiband Compressor
 
 Three bands split at two frequencies, each with an input gain, a threshold above
 which it's pulled down and one below which it's pulled up (each with its ratio),
@@ -632,7 +632,7 @@ under it alone. A factory preset is in `presets/daw.multiband/`.
 | Lift | 8 | floor | -150 .. -40 dB | -80 dB | yes |
 <!-- /params -->
 
-#### daw.mbdynamics: Multiband Dynamics LP
+#### daw.mbdynamics: Multiband Compressor LP
 
 Up to four bands split at linear phase, 8 ms late. Each band has a compressor
 with a quadratic knee, a second limiting stage with its own knee and times, a gain
@@ -662,7 +662,7 @@ the bands or splits makes a new instance.
 | Out | 59 | output | -24 .. 24 dB | 0 dB | yes |
 <!-- /params -->
 
-#### daw.vintagecomp: Vintage Compressor
+#### daw.vintagecomp: Feedback Compressor
 
 A feedback compressor: the detector reads the output, through a high pass, a bell
 and a high shelf. Its analog-style peak detector leaks, so a steady level reads
@@ -687,7 +687,7 @@ makes up from the input and output levels.
 | Out | 13 | output | -24 .. 24 dB | 0 dB | yes |
 <!-- /params -->
 
-#### daw.maximizer: Maximizer
+#### daw.maximizer: Mastering Limiter
 
 A lookahead limiter per channel, partly linked, turning the lows down further
 than the highs, with a soft clip at the ceiling. The knobs are its gain and its
@@ -696,8 +696,8 @@ ceiling.
 <!-- params daw.maximizer -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |
-| Maximizer | 1 | gain | 0 .. 20 dB | 0 dB | yes |
-| Maximizer | 2 | ceiling | -20 .. 0 dB | -0.1 dB | yes |
+| Limiter | 1 | gain | 0 .. 20 dB | 0 dB | yes |
+| Limiter | 2 | ceiling | -20 .. 0 dB | -0.1 dB | yes |
 <!-- /params -->
 
 #### daw.duck: Duck
@@ -925,7 +925,7 @@ sweep. Jitter moves each grain's start. The wet is late by about the grain.
 | Out | 4 | dry/wet | 0 .. 100 % | 100 % | yes |
 <!-- /params -->
 
-#### daw.saturator: Saturator
+#### daw.saturator: Saturation
 
 A drive into one of seven curves, with bias, spread, dynamics, an output gain and
 dry / wet. DC is filtered out after. Off, a hard drive aliases; oversampling runs
@@ -972,7 +972,7 @@ at four times the rate so that no images fold back.
 | 7 | dry/wet | 0 .. 100 % | 100 % | yes |
 <!-- /params -->
 
-#### daw.disperser: Disperser
+#### daw.disperser: Dispersion
 
 A chain of allpasses, up to 128, smearing a signal's phase around a frequency;
 pinch is their Q, spread fans them over octaves.
@@ -1038,14 +1038,14 @@ inputs swap.
 | Carrier | 37 | modulator | input, sidechain | input | yes |
 <!-- /params -->
 
-#### daw.serumfx: Serum FX
+#### daw.multifx: Multi FX
 
 Three modules in series, each with a mix: a Downsample distortion (a plain hold,
 aliasing), an EQ of two shelves, and a filter that is a comb or a bank of five
 band-passes. Each module's output is held to +-4, then there's an output gain. No
 latency.
 
-<!-- params daw.serumfx -->
+<!-- params daw.multifx -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |
 | Distortion | 1 | dist on | off, on | off | yes |
@@ -1068,9 +1068,9 @@ latency.
 | Out | 41 | output | -24 .. 12 dB | 0 dB | yes |
 <!-- /params -->
 
-### Utility and routing
+### Gain Tool and routing
 
-#### daw.utility: Utility
+#### daw.utility: Gain Tool
 
 A stereo signal's plumbing: which input channels, either side's phase, a DC
 filter; width (0 to 400 %) or a mid / side knob, mono, bass mono below a
@@ -1099,7 +1099,7 @@ and a pan. Switches crossfade, so a mute or phase flip doesn't click.
 | Output | 17 | pan | -100 .. 100 % | 0 % | yes |
 <!-- /params -->
 
-#### daw.imager: Imager
+#### daw.imager: Stereo Width
 
 A multiband stereo imager at linear phase. Up to four bands, each with a width
 from mono (-100) to twice as wide (+100). Stereoize adds a band's mid to its side
@@ -1222,7 +1222,7 @@ zones: a key range, a velocity range and a selector range. Every rack has:
   32 frames. A route adds a modulator's value times a depth to a knob inside the
   rack or to the rack's own. Each LFO can have a drawn shape of up to 32 points.
 
-### daw.instrument_rack: Instrument Rack
+### daw.instrument_rack: Layer Rack
 
 Instruments in parallel, with their MIDI and audio effects, layered or split by
 zones. The chains are summed.
@@ -1252,20 +1252,20 @@ zones. The chains are summed.
 Not on the panel, and not saved: split 1, split 2, split 3, split 4. 776 more hold drawn points or partials, set in an editor.
 <!-- /params -->
 
-### daw.drum_rack: Drum Rack
+### daw.drum_rack: Pad Rack
 
-An instrument rack whose chains are pads: each takes one note and plays it as
+An layer rack whose chains are pads: each takes one note and plays it as
 another (C3 by default, so a sampler plays its sample as it is), with choke groups
 among them. It can hold returns of its own, under its pads. Loading a folder of
 drum samples with `shift+Enter` makes one. Its parameters are the Instrument
 Rack's.
 
-### daw.midi_rack: MIDI Effect Rack
+### daw.midi_rack: Note FX Rack
 
 MIDI effects in parallel, with what each chain gives merged into what follows it;
-an empty chain passes what it takes. Its parameters are the Instrument Rack's.
+an empty chain passes what it takes. Its parameters are the Layer Rack's.
 
-### daw.effect_rack: Audio Effect Rack
+### daw.effect_rack: FX Rack
 
 Audio effects in parallel, the chains summed. Its menu can split the input instead
 of feeding every chain the same audio:

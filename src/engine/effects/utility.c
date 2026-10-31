@@ -390,7 +390,7 @@ static void ut_idle(void *st, uint32_t frames) {
 
 const DAW_DEVICE_TYPE daw_utility_type = {
     .id = "daw.utility",
-    .name = "Utility",
+    .name = "Gain Tool",
     .role = DAW_ROLE_EFFECT,
     .n_params = UT_PARAMS,
     .params = UT_INFO,

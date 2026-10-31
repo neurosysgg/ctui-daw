@@ -181,7 +181,7 @@ static void test_structure(void) {
   DAW_DEVICE *syn = a->chain.devices[0];
 
   start(&c);
-  daw_edit_begin(c.h, "Add EQ Eight", 0);
+  daw_edit_begin(c.h, "Add Parametric EQ", 0);
   DAW_DEVICE *eq = daw_edit_insert(c.h, &a->chain, 1, "daw.eq8");
   daw_edit_end(c.h);
   check(&c, "an effect added");
@@ -194,7 +194,7 @@ static void test_structure(void) {
   daw_learn_set(c.p, inner, 3, &cc, NULL);
   const uint32_t id = rack->id;
   start(&c);
-  daw_edit_begin(c.h, "Remove Instrument Rack", 0);
+  daw_edit_begin(c.h, "Remove Layer Rack", 0);
   daw_edit_remove(c.h, &b->chain, 0);
   daw_edit_end(c.h);
   DAW_TEST_ASSERT(c.p->n_learn == 0 && !daw_project_device(c.p, id),

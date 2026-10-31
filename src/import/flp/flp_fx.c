@@ -167,8 +167,9 @@ static DAW_DEVICE *eq2(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     set(d, name, eq_q(type, w));
   }
   set(d, "output", s32(p, n, 36) / 100.0);
-  daw_flp_report(b->doc, "Parametric EQ 2: EQ Eight (its widths and slopes "
-                         "guessed)");
+  daw_flp_report(b->doc,
+                 "Parametric EQ 2: Parametric EQ (its widths and slopes "
+                 "guessed)");
   return d;
 }
 
@@ -416,7 +417,7 @@ static DAW_DEVICE *mda_overdrive(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     set(u, "gain", out);
   }
   daw_flp_report(b->doc, "mda Overdrive (VST2): our saturator%s",
-                 several ? ", its output in a Utility after it" : "");
+                 several ? ", its output in a Gain Tool after it" : "");
   if (v[1] > 0) {
     daw_flp_report(b->doc, "mda Overdrive: its muffle (a low pass): left out");
   }
@@ -552,7 +553,7 @@ static DAW_DEVICE *ott(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p, size_t n,
     set(d, name, makeup);
   }
   *kind = baked ? FX_OTT_BAKED : FX_OTT;
-  daw_flp_report(b->doc, "OTT (VST2): our Multiband Dynamics");
+  daw_flp_report(b->doc, "OTT (VST2): our Multiband Compressor");
   if (baked) {
     daw_flp_report(b->doc, "OTT: its upward strength past our infinite "
                            "ratio: its depth in the ratios (its automation "

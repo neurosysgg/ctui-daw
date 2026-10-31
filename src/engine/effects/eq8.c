@@ -250,7 +250,7 @@ float daw_eq8_curve(const float *params, float hz, uint32_t rate) {
 
 const DAW_DEVICE_TYPE daw_eq8_type = {
     .id = "daw.eq8",
-    .name = "EQ Eight",
+    .name = "Parametric EQ",
     .role = DAW_ROLE_EFFECT,
     .n_params = EQ8_PARAMS,
     .params = PARAMS,

@@ -910,7 +910,7 @@ static void test_midi_rack(void) {
       ons(logged, n_logged, got, 8) == 2 &&
       ((got[0] == 72 && got[1] == 60) || (got[0] == 60 && got[1] == 72));
   DAW_TEST_ASSERT(pl && both,
-                  "a MIDI Effect Rack: the transposing chain's 72 and the "
+                  "a Note FX Rack: the transposing chain's 72 and the "
                   "empty chain's 60, merged into the instrument");
   const DAW_PLAN_CHAIN mute = {1.0f, 0.0f, 1, 0};
   daw_plan_chain(pl, r->id, 0, &mute);
@@ -956,7 +956,7 @@ static void test_midi_rack(void) {
   DAW_TEST_ASSERT(g && !strcmp(g->type->id, DAW_MIDI_RACK) &&
                       g->n_chains == 1 &&
                       g->chains[0]->devices[0]->type == &daw_arp_type,
-                  "an Arpeggiator grouped (ctrl+G): into a MIDI Effect Rack");
+                  "an Arpeggiator grouped (ctrl+G): into a Note FX Rack");
   daw_chain_remove(&t->chain, 2); /* the log: not a type a project names */
   char *text = daw_project_text(p, NULL, err, sizeof err);
   char warn[256];

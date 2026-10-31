@@ -381,6 +381,25 @@ static void test_missing_clips(void) {
   DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
 }
 
+/* a device's id from before it was renamed loads as the device it is */
+static void test_old_id(void) {
+  const char *text =
+      "{\"ctui-daw\": \"project\", \"version\": 1, \"rate\": 48000,"
+      " \"tracks\": [{\"id\": 1, \"name\": \"A\", \"kind\": \"audio\","
+      " \"parent\": -1, \"chain\": {\"devices\": [{\"type\": "
+      "\"daw.serumfx\", \"id\": 1}]}}]}";
+  char warn[256];
+  DAW_PROJECT *p = parse(text, NULL, warn, sizeof warn);
+  const DAW_DEVICE *d = p ? p->tracks[0]->chain.devices[0] : NULL;
+  DAW_TEST_ASSERT(d && !strcmp(d->type->id, "daw.multifx"),
+                  "daw.serumfx loads as daw.multifx");
+  char *t = p ? text_of(p, NULL) : NULL;
+  DAW_TEST_ASSERT(t && strstr(t, "daw.multifx") && !strstr(t, "daw.serumfx"),
+                  "... and saves under its name");
+  free(t);
+  daw_project_free(p);
+}
+
 static void test_refused(void) {
   static const struct {
     const char *text, *why;
@@ -1278,6 +1297,7 @@ int main(void) {
   test_everything();
   test_missing();
   test_missing_clips();
+  test_old_id();
   test_refused();
   test_granular();
   return daw_test_summary();

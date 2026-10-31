@@ -24,7 +24,7 @@
 #include "engine/device.h"
 #include "engine/effects/duck.h"
 #include "engine/effects/multiband.h"
-#include "engine/effects/serumfx.h"
+#include "engine/effects/multifx.h"
 #include "engine/effects/utility.h"
 #include "engine/effects/vintagecomp.h"
 #include "engine/effects/vocoder.h"
@@ -531,7 +531,7 @@ static void test_mixer(const DAW_PROJECT *p) {
           q[on1] == 0 && q[on3] == 1 && q[on3 + 1] == UDSP_EQ_HIGH_SHELF &&
           fabs(q[on3 + 2] - 10 * pow(1600, sqrt(42199 / 65536.0))) < 1 &&
           q[on3 + 3] == -18,
-      "an insert's own EQ: an EQ Eight after its effects, the band set "
+      "an insert's own EQ: an Parametric EQ after its effects, the band set "
       "(a high shelf, -18 dB at %g Hz) the only one on",
       q && on3 >= 0 ? (double)q[on3 + 2] : 0.0);
   const DAW_DEVICE *keyed = wet ? wet->devices[0] : NULL;
@@ -1128,16 +1128,16 @@ static void test_fx(void) {
   DAW_TEST_ASSERT(!strcmp(dv[7]->type->id, "daw.utility") &&
                       pv(dv[7], "balance") == -0.5f &&
                       fabsf(pv(dv[7], "gain") - 20 * log10f(0.5f)) < 1e-4f,
-                  "Balance a Utility: its gain, its balance");
+                  "Balance a Gain Tool: its gain, its balance");
   /* automation by FL's index onto ours */
   const DAW_ENVELOPE *eg = daw_env_find(g, DAW_AUTO_DEVICE, eq->id, 3);
-  DAW_TEST_ASSERT(eg &&
-                      fabs(daw_env_at(eg, 0) -
-                           daw_param_to_norm(&eq->type->params[3], -18)) <
-                          1e-4 &&
-                      fabs(daw_env_at(eg, 1920) -
-                           daw_param_to_norm(&eq->type->params[3], 0)) < 1e-3,
-                  "EQ 2's band 1 gain automated: EQ Eight's (-18 .. 18 dB)");
+  DAW_TEST_ASSERT(
+      eg &&
+          fabs(daw_env_at(eg, 0) -
+               daw_param_to_norm(&eq->type->params[3], -18)) < 1e-4 &&
+          fabs(daw_env_at(eg, 1920) -
+               daw_param_to_norm(&eq->type->params[3], 0)) < 1e-3,
+      "EQ 2's band 1 gain automated: Parametric EQ's (-18 .. 18 dB)");
   const DAW_ENVELOPE *ed =
       rv ? daw_env_find(g, DAW_AUTO_DEVICE, rv->id, 2) : NULL;
   DAW_TEST_ASSERT(ed &&
@@ -1152,7 +1152,7 @@ static void test_fx(void) {
           fabs(daw_env_at(bv, 0) - daw_param_to_norm(gi, -70)) < 1e-4 &&
           fabs(daw_env_at(bv, 3840) -
                daw_param_to_norm(gi, 20 * log10f(1.25f))) < 1e-3,
-      "Balance's level automated: its Utility's gain (320 / 256 at the "
+      "Balance's level automated: its Gain Tool's gain (320 / 256 at the "
       "top), the track's volume left alone");
 #define AT(e, tick, db)                                                        \
   ((e) && fabs(daw_env_at((e), (tick)) - daw_param_to_norm(gi, (db))) < 2e-3)
@@ -1163,7 +1163,7 @@ static void test_fx(void) {
   const float half = 20 * log10f(0.5f);
   DAW_TEST_ASSERT(AT(mw, 0, -70) && AT(mw, 1920, half) && AT(mw, 3840, 0) &&
                       AT(md, 0, 0) && AT(md, 1920, half) && AT(md, 3840, -70),
-                  "a slot's mix automated: its wet Utility's gain rising, "
+                  "a slot's mix automated: its wet Gain Tool's gain rising, "
                   "its dry one's falling");
   const DAW_ENVELOPE *ow =
       uw[1] ? daw_env_find(g, DAW_AUTO_DEVICE, uw[1]->id, UT_GAIN) : NULL;
@@ -1601,7 +1601,7 @@ static void test_mda(void) {
                       !strcmp(u->type->id, "daw.utility") &&
                       fabsf(pv(u, "gain") - 20) < 1e-4f,
                   "output 1.0 (+20 dB): a rack of our saturator on the root "
-                  "curve (mda's drive its dry/wet) and a Utility at +20");
+                  "curve (mda's drive its dry/wet) and a Gain Tool at +20");
   DAW_TEST_ASSERT(one && !strcmp(one->type->id, "daw.saturator") &&
                       fabsf(pv(one, "output") - 4) < 1e-4f &&
                       fabsf(pv(one, "dry/wet") - 55) < 1e-3f,
@@ -1609,7 +1609,7 @@ static void test_mda(void) {
   DAW_TEST_ASSERT(report &&
                       strstr(report, "mda Overdrive (VST2): our "
                                      "saturator, its output in a "
-                                     "Utility") &&
+                                     "Gain Tool") &&
                       strstr(report, "its muffle (a low pass): left out"),
                   "reported: the Utility, the muffle");
   const int ug = param_named(u, "gain"), mix = param_named(one, "dry/wet");
@@ -1623,7 +1623,7 @@ static void test_mda(void) {
   DAW_TEST_ASSERT(eo &&
                       fabs(daw_env_at(eo, 0) -
                            daw_param_to_norm(&u->type->params[ug], -20)) < 1e-4,
-                  "the output's automation on the Utility's gain (-20 dB at "
+                  "the output's automation on the Gain Tool's gain (-20 dB at "
                   "0)");
   DAW_TEST_ASSERT(ed && fabs(daw_env_at(ed, 0)) < 1e-4,
                   "the drive's automation on the saturator's dry/wet");
@@ -1764,7 +1764,7 @@ static void test_lfotool(void) {
           r->n_routes == 1 && r->routes[0].mod == 0 &&
           r->routes[0].device == ut->id && r->routes[0].param == UT_LEVEL &&
           r->routes[0].depth == 1.0f,
-      "a rack: a Utility at level 0, its LFO moving it all the way");
+      "a rack: a Gain Tool at level 0, its LFO moving it all the way");
   if (!ut) {
     daw_project_free(p);
     free(report);
@@ -1787,7 +1787,7 @@ static void test_lfotool(void) {
                   g1, g2);
   DAW_TEST_ASSERT(!strcmp(fx->chain.devices[at + 1]->type->id, "daw.missing") &&
                       report &&
-                      strstr(report, "LFOTool (VST2): our Utility's level") &&
+                      strstr(report, "LFOTool (VST2): our Gain Tool's level") &&
                       strstr(report, "LFOTool: its filter: a placeholder"),
                   "its filter on: a placeholder, reported");
   /* the splits: our rack split into bands at 12 dB at 20 * 1000^0.5 Hz,
@@ -1805,7 +1805,7 @@ static void test_lfotool(void) {
             !strcmp(u->type->id, "daw.utility") && out->n_devices == 0 &&
             s->n_routes == 1 && s->routes[0].device == u->id &&
             s->routes[0].param == UT_LEVEL,
-        "its split%s: our bands at 12 dB at 632 Hz, the Utility's level "
+        "its split%s: our bands at 12 dB at 632 Hz, the Gain Tool's level "
         "moved in the %s band",
         inv ? " inverted" : "", inv ? "high" : "low");
   }
@@ -1820,13 +1820,13 @@ static void test_lfotool(void) {
   const DAW_DEVICE *pu = pr && pr->n_chains == 1 && pr->chains[0]->n_devices
                              ? pr->chains[0]->devices[0]
                              : NULL;
-  DAW_TEST_ASSERT(pu && pr->split == DAW_RACK_WHOLE &&
-                      fabsf(pv(pu, "pan") + 50) < 1e-4f &&
-                      pv(pu, "level") == 100 && pr->n_routes == 1 &&
-                      pr->routes[0].param == UT_PAN &&
-                      fabsf(pr->routes[0].depth - 0.5f) < 1e-6f && report &&
-                      strstr(report, "our Utility's pan by a rack's drawn LFO"),
-                  "the pan alone: the Utility's pan from -50 %% at depth 0.5");
+  DAW_TEST_ASSERT(
+      pu && pr->split == DAW_RACK_WHOLE && fabsf(pv(pu, "pan") + 50) < 1e-4f &&
+          pv(pu, "level") == 100 && pr->n_routes == 1 &&
+          pr->routes[0].param == UT_PAN &&
+          fabsf(pr->routes[0].depth - 0.5f) < 1e-6f && report &&
+          strstr(report, "our Gain Tool's pan by a rack's drawn LFO"),
+      "the pan alone: the Gain Tool's pan from -50 %% at depth 0.5");
   daw_project_free(p);
   free(report);
   free(f);
@@ -2038,7 +2038,7 @@ static void test_ott(void) {
              *b = a ? fx->chain.devices[1] : NULL;
   DAW_TEST_ASSERT(a && b && !strcmp(a->type->id, "daw.multiband") &&
                       !strcmp(b->type->id, "daw.multiband"),
-                  "both our Multiband Dynamics (the VST2, the VST3 wrapping "
+                  "both our Multiband Compressor (the VST2, the VST3 wrapping "
                   "it)");
   if (!b) {
     daw_project_free(p);
@@ -2232,8 +2232,9 @@ static void test_imager(void) {
                   "the VST3 at -100 %%: our width 0, stereoize I our delay "
                   "at 12.15 ms");
   DAW_TEST_ASSERT(report &&
-                      strstr(report, "Ozone Imager 2: our Utility (its width, "
-                                     "stereoize II our diffuser)") &&
+                      strstr(report,
+                             "Ozone Imager 2: our Gain Tool (its width, "
+                             "stereoize II our diffuser)") &&
                       strstr(report, "Ozone Imager 2: its ChannelOps's Mono: a "
                                      "placeholder"),
                   "reported: ours, the mono one's placeholder");
@@ -2369,8 +2370,9 @@ static void test_imager11(void) {
                     "first two splits");
     DAW_TEST_ASSERT(
         report &&
-            strstr(report, "Ozone 11 Imager: our Imager (4 bands, stereoize I "
-                           "our delay, recover sides)") &&
+            strstr(report,
+                   "Ozone 11 Imager: our Stereo Width (4 bands, stereoize I "
+                   "our delay, recover sides)") &&
             strstr(report, "Ozone 11 Imager: its Stereo Imager's Band 3 Solo: "
                            "a placeholder"),
         "reported: ours, the soloed one's placeholder");
@@ -2593,7 +2595,7 @@ static void test_ozone(void) {
                      *side = mid ? ms->chains[1]->devices[0] : NULL;
     DAW_TEST_ASSERT(ms->split == DAW_RACK_MID_SIDE && mid && side &&
                         !strcmp(mid->type->id, "daw.eq8"),
-                    "the EQ: a mid / side rack of two EQ Eights");
+                    "the EQ: a mid / side rack of two Parametric EQs");
     if (mid && side) {
       const double q2 = sqrt(0.04242 + 0.03813 * 0.2);
       DAW_TEST_ASSERT(
@@ -2803,10 +2805,10 @@ static void test_imager1(void) {
                       pv(a, "stereoize") == UT_STZ_DELAY &&
                       near(pv(a, "stz time"), 5.66) &&
                       !strcmp(fx->chain.devices[2]->type->id, "daw.missing"),
-                  "Imager 1: our Utility at 127.36 %%, stereoize I at "
+                  "Imager 1: our Gain Tool at 127.36 %%, stereoize I at "
                   "5.66 ms; the bypassed one a placeholder");
   DAW_TEST_ASSERT(report &&
-                      strstr(report, "Ozone Imager: our Utility (its width, "
+                      strstr(report, "Ozone Imager: our Gain Tool (its width, "
                                      "stereoize I our delay)") &&
                       strstr(report, "Ozone Imager: its Stereo Imager's "
                                      "Bypass: a placeholder"),
@@ -3336,7 +3338,7 @@ static void test_live(void) {
                daw_param_to_norm(gi, (float)(20 * log10(0.25)))) < 2e-3 &&
           fabs(daw_env_at(lv, fade + 10) -
                daw_param_to_norm(gi, (float)(20 * log10(0.5)))) < 1e-4,
-      "the render's fade and level a Utility's gain lane at the end of "
+      "the render's fade and level a Gain Tool's gain lane at the end of "
       "Bass's (where its audio meets the render's way): silent, half way "
       "-12 dB, then -6 dB");
   daw_project_free(p);
@@ -3453,8 +3455,8 @@ static void test_serumfx(void) {
   const DAW_TRACK *pad = p ? track_named(p, "Pad") : NULL;
   DAW_DEVICE *const *dv =
       pad && pad->chain.n_devices == 4 ? pad->chain.devices : NULL;
-  DAW_TEST_ASSERT(dv && !strcmp(dv[1]->type->id, "daw.serumfx") &&
-                      !strcmp(dv[2]->type->id, "daw.serumfx") &&
+  DAW_TEST_ASSERT(dv && !strcmp(dv[1]->type->id, "daw.multifx") &&
+                      !strcmp(dv[2]->type->id, "daw.multifx") &&
                       !strcmp(dv[3]->type->id, "daw.missing"),
                   "two ours, the one with a Reverb a placeholder (%s)", err);
   if (!dv) {
@@ -3484,7 +3486,7 @@ static void test_serumfx(void) {
                   "master +0.39 dB (71 %%)");
   DAW_TEST_ASSERT(
       report &&
-          strstr(report, "SerumFX (VST2): our Serum FX (Distortion's "
+          strstr(report, "SerumFX (VST2): our Multi FX (Distortion's "
                          "Downsample, EQ, Flg +)") &&
           strstr(report, "SerumFX: its compressor switched off in its "
                          "state: off here too") &&

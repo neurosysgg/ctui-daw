@@ -17,7 +17,7 @@
 
 #include "core/deflate.h"
 #include "engine/device.h"
-#include "engine/effects/serumfx.h"
+#include "engine/effects/multifx.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -210,7 +210,7 @@ DAW_DEVICE *daw_flp_serumfx(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     free(d);
     return NULL;
   }
-  DAW_DEVICE *dev = daw_chain_add(ch, "daw.serumfx");
+  DAW_DEVICE *dev = daw_chain_add(ch, "daw.multifx");
   if (!dev) {
     free(d);
     daw_flp_failed(b);
@@ -247,7 +247,7 @@ DAW_DEVICE *daw_flp_serumfx(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     const DAW_PARAM_INFO *in = &dev->type->params[i];
     daw_device_set(dev, in->name, fminf(fmaxf(v[i], in->min), in->max));
   }
-  daw_flp_report(b->doc, "SerumFX (VST2): our Serum FX (%s%s%s)",
+  daw_flp_report(b->doc, "SerumFX (VST2): our Multi FX (%s%s%s)",
                  on[M_DIST] ? "Distortion's Downsample, " : "",
                  on[M_EQ] ? "EQ, " : "",
                  !on[M_FIL] ? "no filter"

@@ -132,8 +132,8 @@ A **device**:
 | `shown` | a plugin's picked knobs, by id |
 | `keymap` | a sampler: `{"source": "made"\|"sfz"\|"folder"\|"file"\|"pad"\|"kit", "path", "name"}` |
 | `sample` | a Convolver's, Granular's or tracker voice's file |
-| `split`, `dry` | an Audio Effect Rack: `"bands"`, `"mid_side"`, `"left_right"`, `"bands_12"`, `"bands_linear"`; `"dry": "bands"` |
-| `chains`, `returns` | a rack's chains, and a Drum Rack's returns |
+| `split`, `dry` | an FX Rack: `"bands"`, `"mid_side"`, `"left_right"`, `"bands_12"`, `"bands_linear"`; `"dry": "bands"` |
+| `chains`, `returns` | a rack's chains, and a Pad Rack's returns |
 | `macros` | `[{"macro", "device": PATH, "param", "min", "max"}]` |
 | `modulation` | `[{"mod", "device": PATH, "param", "depth"}]` |
 

@@ -388,7 +388,7 @@ static uint32_t im_tail(const void *st) {
 
 const DAW_DEVICE_TYPE daw_imager_type = {
     .id = "daw.imager",
-    .name = "Imager",
+    .name = "Stereo Width",
     .role = DAW_ROLE_EFFECT,
     .n_params = IM_PARAMS,
     .params = INFO,

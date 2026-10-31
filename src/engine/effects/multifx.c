@@ -1,4 +1,4 @@
-#include "serumfx.h"
+#include "multifx.h"
 
 #include "base/trig.h"
 #include "fx.h"
@@ -251,9 +251,9 @@ static uint32_t sfx_tail(const void *st) {
   return (uint32_t)comb_delay(f) + f->rate / 10;
 }
 
-const DAW_DEVICE_TYPE daw_serumfx_type = {
-    .id = "daw.serumfx",
-    .name = "Serum FX",
+const DAW_DEVICE_TYPE daw_multifx_type = {
+    .id = "daw.multifx",
+    .name = "Multi FX",
     .role = DAW_ROLE_EFFECT,
     .n_params = SFX_PARAMS,
     .params = INFO,

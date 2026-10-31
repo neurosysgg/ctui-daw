@@ -255,7 +255,7 @@ static void test_full(void) {
             get(eq, "band2 shape") == 3 &&
             near(get(eq, "band2 gain"), -3, 1e-4) &&
             near(get(eq, "band2 q"), 2, 1e-4) && get(eq, "band3 on") == 0,
-        "an Equalizer as EQ Eight: a 24 dB/oct high pass as a "
+        "an Equalizer as Parametric EQ: a 24 dB/oct high pass as a "
         "48 cut, a bell switched off, the rest off");
     DAW_TEST_ASSERT(!strcmp(co->type->id, "daw.compressor") && co->bypass &&
                         near(get(co, "threshold"), -20, 1e-4) &&

@@ -235,7 +235,7 @@ static void mb_idle(void *st, uint32_t frames) {
 
 const DAW_DEVICE_TYPE daw_multiband_type = {
     .id = "daw.multiband",
-    .name = "Multiband Dynamics",
+    .name = "Multiband Compressor",
     .role = DAW_ROLE_EFFECT,
     .n_params = MB_PARAMS,
     .params = INFO,

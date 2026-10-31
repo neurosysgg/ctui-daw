@@ -529,7 +529,7 @@ static void mixer_eq(MIX *m, int i, DAW_CHAIN *ch) {
     snprintf(name, sizeof name, "band%d q", k + 1);
     daw_device_set(eq, name, (float)q);
   }
-  daw_flp_report(m->d, "the inserts' own EQ: EQ Eight (its widths and "
+  daw_flp_report(m->d, "the inserts' own EQ: Parametric EQ (its widths and "
                        "curves guessed)");
 }
 

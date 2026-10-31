@@ -272,7 +272,7 @@ DAW_DEVICE *daw_flp_imager(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
     daw_device_set(im, "stz time", (float)ms);
     daw_device_set(im, "recover", (float)rec);
     daw_device_set(im, "recover gain", (float)rec_db);
-    daw_flp_report(b->doc, "%s: our Imager (%d band%s%s%s)", name, m,
+    daw_flp_report(b->doc, "%s: our Stereo Width (%d band%s%s%s)", name, m,
                    m == 1 ? "" : "s", stz_said, rec ? ", recover sides" : "");
     return im;
   }
@@ -284,6 +284,6 @@ DAW_DEVICE *daw_flp_imager(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
   daw_device_set(ut, "width", (float)(100 + w[0]));
   daw_device_set(ut, "stereoize", (float)stz);
   daw_device_set(ut, "stz time", (float)ms);
-  daw_flp_report(b->doc, "%s: our Utility (its width%s)", name, stz_said);
+  daw_flp_report(b->doc, "%s: our Gain Tool (its width%s)", name, stz_said);
   return ut;
 }

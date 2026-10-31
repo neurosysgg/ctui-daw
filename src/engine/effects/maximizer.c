@@ -9,7 +9,7 @@
 #define A DAW_PARAM_AUTOMATE
 #define LIN DAW_SCALE_LINEAR
 
-static const char *const GROUPS[] = {"Maximizer"};
+static const char *const GROUPS[] = {"Limiter"};
 
 static const DAW_PARAM_INFO INFO[MX_PARAMS] = {
     {1, "gain", "dB", 0, 20, 0, LIN, NULL, A, 0, NULL},
@@ -81,7 +81,7 @@ static uint32_t mx_tail(const void *st) {
 
 const DAW_DEVICE_TYPE daw_maximizer_type = {
     .id = "daw.maximizer",
-    .name = "Maximizer",
+    .name = "Mastering Limiter",
     .role = DAW_ROLE_EFFECT,
     .n_params = MX_PARAMS,
     .params = INFO,

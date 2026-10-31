@@ -25,11 +25,11 @@
 #include "engine/effects/maximizer.h"
 #include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
+#include "engine/effects/multifx.h"
 #include "engine/effects/phaser.h"
 #include "engine/effects/pitchshift.h"
 #include "engine/effects/receive.h"
 #include "engine/effects/reverser.h"
-#include "engine/effects/serumfx.h"
 #include "engine/effects/shifter.h"
 #include "engine/effects/transient.h"
 #include "engine/effects/updown.h"
@@ -1697,7 +1697,7 @@ static float peak(const float *x, uint32_t from, uint32_t to) {
  * summed, the EQ's shelf and its +-4 hold, the output; the same bits in
  * any blocks */
 static void test_serumfx(void) {
-  const DAW_DEVICE_TYPE *t = &daw_serumfx_type;
+  const DAW_DEVICE_TYPE *t = &daw_multifx_type;
   float ramp[32];
   for (uint32_t i = 0; i < 32; i++) {
     ramp[i] = g_x[2 * i] = g_x[2 * i + 1] = (float)i * 1e-4f;

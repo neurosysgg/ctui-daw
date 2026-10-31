@@ -28,6 +28,12 @@ with their Linux plugins: render, render again on other threads, save and
 render: all -240 dB. `make install`, `make dist`, --version, CI, the log in the
 state folder, the README and docs/ from the code.
 
+Names: nothing on screen names a third-party plugin any more (the user's call):
+Parametric EQ, 3-Band EQ, Multi FX (daw.multifx; daw.serumfx still loads), Dispersion,
+Multiband Compressor, Feedback Compressor, Mastering Limiter, Stereo Width, Gain Tool,
+Saturation, Pad / Layer / FX / Note FX Rack, the 3-Band Squash preset. Parser
+keys kept. The 21 projects: the same bits.
+
 Measured: the 21 projects, copied to ~/.cache/ctui-daw/beta-corpus (sweep.sh:
 save, save again, render; no plugins, no wine), the same before and after, and
 the same render hashes on Arch, Ubuntu 24.04, Debian 13 and Fedora 44 (gcc 13 to

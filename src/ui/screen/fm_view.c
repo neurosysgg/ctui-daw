@@ -788,8 +788,7 @@ void daw_screen_fm_menu(SCREEN *s, int row, int col) {
   it[n++] = (CTUI_POPMENU_ITEM){.label = "&Back to the devices",
                                 .keys = "Esc",
                                 .act = DAW_SCREEN_ACT_FM_BACK};
-  s->menu.style = &s->menu_style;
-  ctui_popmenu_open(&s->menu, s->menu_items, n, row, col, s->w.h, s->w.w);
+  daw_screen_menu_show(s, n, row, col);
 }
 
 /* --- the panel's pictures ------------------------------------------------- */

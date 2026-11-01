@@ -7,6 +7,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -15,6 +16,7 @@
 
 #include "daw_test.h"
 #include "engine/automation.h"
+#include "engine/bridge.h"
 #include "engine/control.h"
 #include "engine/edit.h"
 #include "engine/modulator.h"
@@ -1277,8 +1279,129 @@ static void test_autosave(void) {
 
 #undef CHECK
 
+#ifndef CHECK
+#define CHECK(x) DAW_TEST_ASSERT(x, "%s", #x)
+#endif
+
+/* name in dir, its bytes */
+static void put_file(const char *dir, const char *name, const char *text) {
+  char f[700];
+  snprintf(f, sizeof f, "%s/%s", dir, name);
+  FILE *o = fopen(f, "wb");
+  if (o) {
+    fputs(text, o);
+    fclose(o);
+  }
+}
+
+static int has_file(const char *dir, const char *name) {
+  char f[700];
+  struct stat st;
+  snprintf(f, sizeof f, "%s/%s", dir, name);
+  return !stat(f, &st);
+}
+
+/* project.json.bak is "one step back": the state files it names stay */
+static void test_bak_states(void) {
+  char dir[] = "/tmp/daw-bak-XXXXXX", sub[64], err[256];
+  if (!mkdtemp(dir)) {
+    return;
+  }
+  snprintf(sub, sizeof sub, "%s/plugins", dir);
+  mkdir(sub, 0755);
+  put_file(dir, "plugins/before.vst3state", "x");
+  put_file(dir, "plugins/nobody.vst3state", "x");
+  put_file(dir, "project.json", "{\"state\": \"plugins/before.vst3state\"}");
+  DAW_PROJECT *p = daw_project_new(48000);
+  CHECK(daw_project_save(p, dir, err, sizeof err));
+  CHECK(has_file(dir, "plugins/before.vst3state"));
+  CHECK(!has_file(dir, "plugins/nobody.vst3state"));
+  CHECK(daw_project_save(p, dir, err, sizeof err));
+  CHECK(!has_file(dir, "plugins/before.vst3state")); /* two steps back */
+  daw_project_free(p);
+  char cmd[128];
+  snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
+  CHECK(!system(cmd));
+}
+
+/* read to the byte: what a save accepts, a load takes back */
+static void test_file_limit(void) {
+  char dir[] = "/tmp/daw-limit-XXXXXX", f[64], err[256];
+  if (!mkdtemp(dir)) {
+    return;
+  }
+  snprintf(f, sizeof f, "%s/f", dir);
+  enum { MAX = 65536 };
+  static char body[MAX + 1];
+  memset(body, 'x', sizeof body);
+  for (size_t n = MAX - 4097; n <= MAX + 1; n += n < MAX - 1 ? 2049 : 1) {
+    FILE *o = fopen(f, "wb");
+    if (o) {
+      fwrite(body, 1, n, o);
+      fclose(o);
+    }
+    size_t len = 0;
+    char *t = daw_file_bytes(f, MAX, &len, "a test", err, sizeof err);
+    CHECK(n <= MAX ? t && len == n : !t);
+    free(t);
+  }
+  remove(f);
+  rmdir(dir);
+}
+
+/* a foreign project naming a file outside its folder as a plugin's state */
+static void test_state_outside(void) {
+  static const DAW_BRIDGE_PLUGIN plugin = {.bundle = "x", .cid = "x"};
+  DAW_DEVICE_TYPE type = {.id = "test.plugged",
+                          .name = "Plugged",
+                          .role = DAW_ROLE_EFFECT,
+                          .plugin = &plugin};
+  CHECK(daw_device_type_add(&type));
+  char dir[] = "/tmp/daw-outside-XXXXXX", err[256], warn[512], text[1024];
+  if (!mkdtemp(dir)) {
+    return;
+  }
+  const char *const paths[] = {"/etc/passwd", "plugins/../../x", "../x"};
+  for (int i = 0; i < 3; i++) {
+    warn[0] = '\0';
+    snprintf(text, sizeof text,
+             "{\"ctui-daw\": \"project\", \"version\": 1, \"rate\": 48000,"
+             " \"length\": 960, \"tracks\": [{\"id\": 1, \"name\": \"S\","
+             " \"kind\": \"midi\", \"chain\": {\"devices\": [{\"type\":"
+             " \"test.plugged\", \"id\": 1, \"state\": \"%s\"}]}}]}",
+             paths[i]);
+    DAW_PROJECT *p =
+        daw_project_parse(text, dir, 0, err, sizeof err, warn, sizeof warn);
+    const DAW_BRIDGE_DATA *bd = p ? p->tracks[0]->chain.devices[0]->data : NULL;
+    CHECK(bd && !bd->state && strstr(warn, "outside the project"));
+    daw_project_free(p);
+  }
+  daw_device_type_remove(&type);
+  rmdir(dir);
+}
+
+/* quit with unsaved changes: the autosave moved, not gone */
+static void test_autosave_keep(void) {
+  char tmp[] = "/tmp/daw-keep-XXXXXX", f[64], kept[64];
+  if (!mkdtemp(tmp)) {
+    return;
+  }
+  snprintf(f, sizeof f, "%s/a.json", tmp);
+  snprintf(kept, sizeof kept, "%s/a.kept.json", tmp);
+  put_file(tmp, "a.json", "{}");
+  daw_autosave_keep(f);
+  struct stat st;
+  CHECK(stat(f, &st) && !stat(kept, &st));
+  remove(kept);
+  rmdir(tmp);
+}
+
 int main(void) {
   test_autosave();
+  test_bak_states();
+  test_file_limit();
+  test_state_outside();
+  test_autosave_keep();
   test_import();
   test_track_preset();
   test_library();

@@ -23,8 +23,10 @@ char *daw_file_bytes(const char *path, size_t max, size_t *len,
   size_t n = 0, cap = 0;
   for (;;) {
     if (n + 4096 + 1 > cap) {
+      const size_t most = max + 4096 + 1;
       cap = cap ? cap * 2 : 8192;
-      char *t = cap <= max + 4096 + 1 ? realloc(text, cap) : NULL;
+      cap = cap < most ? cap : most;
+      char *t = n + 4096 + 1 <= cap ? realloc(text, cap) : NULL;
       if (!t) {
         snprintf(err, errlen, "%s: too big for %s", path, what);
         free(text);
@@ -39,7 +41,14 @@ char *daw_file_bytes(const char *path, size_t max, size_t *len,
       break;
     }
   }
+  const int bad = ferror(f);
   fclose(f);
+  if (bad || n > max) {
+    snprintf(err, errlen, "%s: %s", path,
+             bad ? "couldn't be read whole" : "too big");
+    free(text);
+    return NULL;
+  }
   text[n] = '\0';
   if (len) {
     *len = n;

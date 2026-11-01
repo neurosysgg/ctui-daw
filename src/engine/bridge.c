@@ -11,17 +11,39 @@ size_t daw_bridge_shm_size(uint32_t max_block) {
                     sizeof(float);
 }
 
-static float *audio(DAW_BRIDGE_SHM *s, uint32_t at) {
+/* channel at, max_block floats a channel */
+static float *audio(DAW_BRIDGE_SHM *s, uint32_t at, uint32_t max_block) {
   size_t head = (sizeof(DAW_BRIDGE_SHM) + 63) & ~(size_t)63;
-  return (float *)((char *)s + head) + (size_t)at * s->max_block;
+  return (float *)((char *)s + head) + (size_t)at * max_block;
 }
 
 float *daw_bridge_in(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch) {
-  return audio(s, bus * DAW_BRIDGE_CHANNELS + ch);
+  return audio(s, bus * DAW_BRIDGE_CHANNELS + ch, s->max_block);
 }
 
 float *daw_bridge_out(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch) {
-  return audio(s, (DAW_MAX_BUSES + bus) * DAW_BRIDGE_CHANNELS + ch);
+  return audio(s, (DAW_MAX_BUSES + bus) * DAW_BRIDGE_CHANNELS + ch,
+               s->max_block);
+}
+
+void daw_bridge_take_buses(DAW_BRIDGE *b) {
+  const DAW_BRIDGE_SHM *s = b->shm;
+  b->n_in = s->n_in < DAW_MAX_BUSES ? s->n_in : DAW_MAX_BUSES;
+  b->n_out = s->n_out < DAW_MAX_BUSES ? s->n_out : DAW_MAX_BUSES;
+  for (uint32_t k = 0; k < DAW_MAX_BUSES; k++) {
+    const uint32_t in = s->in_ch[k], out = s->out_ch[k];
+    b->in_ch[k] = in < DAW_BRIDGE_CHANNELS ? in : DAW_BRIDGE_CHANNELS;
+    b->out_ch[k] = out < DAW_BRIDGE_CHANNELS ? out : DAW_BRIDGE_CHANNELS;
+  }
+}
+
+/* a channel's audio by b's own stride (daw_bridge_in / out read the block's) */
+static float *in_of(const DAW_BRIDGE *b, uint32_t bus, uint32_t ch) {
+  return audio(b->shm, bus * DAW_BRIDGE_CHANNELS + ch, b->max_block);
+}
+
+static float *out_of(const DAW_BRIDGE *b, uint32_t bus, uint32_t ch) {
+  return in_of(b, DAW_MAX_BUSES + bus, ch);
 }
 
 /* an instance: its bridge (the host's), and what the plugin was last
@@ -98,10 +120,10 @@ static void fallback(const DEV *d, const DAW_PROCESS *p) {
 
 /* interleaved stereo into a bus of ch channels: a mono one gets the
  * mean, the channels past two silence */
-static void put(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch, const float *src,
-                uint32_t frames) {
+static void put(const DAW_BRIDGE *b, uint32_t bus, uint32_t ch,
+                const float *src, uint32_t frames) {
   if (ch == 1) {
-    float *m = daw_bridge_in(s, bus, 0);
+    float *m = in_of(b, bus, 0);
     if (!src) { /* an inactive bus: silence */
       memset(m, 0, frames * sizeof(float));
       return;
@@ -112,7 +134,7 @@ static void put(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch, const float *src,
     return;
   }
   for (uint32_t c = 0; c < ch && c < DAW_BRIDGE_CHANNELS; c++) {
-    float *x = daw_bridge_in(s, bus, c);
+    float *x = in_of(b, bus, c);
     if (c < 2 && src) {
       for (uint32_t i = 0; i < frames; i++) {
         x[i] = src[i * 2 + c];
@@ -124,10 +146,10 @@ static void put(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch, const float *src,
 }
 
 /* a bus of ch channels back as interleaved stereo: a mono one on both */
-static void get(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch, float *dst,
+static void get(const DAW_BRIDGE *b, uint32_t bus, uint32_t ch, float *dst,
                 uint32_t frames) {
-  const float *l = daw_bridge_out(s, bus, 0);
-  const float *r = ch > 1 ? daw_bridge_out(s, bus, 1) : l;
+  const float *l = out_of(b, bus, 0);
+  const float *r = ch > 1 ? out_of(b, bus, 1) : l;
   if (!ch) {
     memset(dst, 0, (size_t)frames * 2 * sizeof(float));
     return;
@@ -273,15 +295,15 @@ int daw_bridge_start(void *st, const DAW_PROCESS *p) {
     }
     d->waiting = 0;
   }
-  const uint32_t frames = p->frames < s->max_block ? p->frames : s->max_block;
-  s->frames = frames;
+  const uint32_t frames = p->frames < b->max_block ? p->frames : b->max_block;
+  s->frames = b->frames = frames;
   if (p->transport) {
     s->transport = *p->transport;
   } else {
     memset(&s->transport, 0, sizeof s->transport);
   }
   /* the inputs: the main one is io, the rest the plan's buses */
-  for (uint32_t k = 0; k < s->n_in; k++) {
+  for (uint32_t k = 0; k < b->n_in; k++) {
     const float *src = NULL;
     uint32_t active = 0;
     if (p->inputs && k < p->n_inputs) {
@@ -292,7 +314,7 @@ int daw_bridge_start(void *st, const DAW_PROCESS *p) {
       active = 1;
     }
     s->in_active[k] = active;
-    put(s, k, s->in_ch[k], src, frames);
+    put(b, k, b->in_ch[k], src, frames);
   }
   notes(d, s, p);
   changes(d, s, p);
@@ -310,7 +332,6 @@ int daw_bridge_ready(const void *st) {
 void daw_bridge_finish(void *st, const DAW_PROCESS *p) {
   DEV *d = st;
   DAW_BRIDGE *b = d->b;
-  DAW_BRIDGE_SHM *s = b->shm;
   const int r = b->ops->wait(b, d->seq);
   if (r <= 0) {
     if (r < 0) {
@@ -323,14 +344,14 @@ void daw_bridge_finish(void *st, const DAW_PROCESS *p) {
     return;
   }
   atomic_fetch_add_explicit(&b->blocks, 1, memory_order_relaxed);
-  const uint32_t frames = p->frames < s->max_block ? p->frames : s->max_block;
+  const uint32_t frames = p->frames < b->max_block ? p->frames : b->max_block;
   for (uint32_t k = 0; k < p->n_outputs || (k == 0 && !p->outputs); k++) {
     float *dst = k == 0 ? p->io : p->outputs[k].data;
     if (!dst) {
       continue;
     }
-    if (k < s->n_out) {
-      get(s, k, s->out_ch[k], dst, frames);
+    if (k < b->n_out) {
+      get(b, k, b->out_ch[k], dst, frames);
     } else {
       memset(dst, 0, (size_t)frames * 2 * sizeof(float));
     }
@@ -362,7 +383,7 @@ static void offline_settle(DEV *d) {
 
 uint32_t daw_bridge_latency(const void *st) {
   DEV *d = (DEV *)st;
-  if (d->b && d->b->shm->offline && !d->settled &&
+  if (d->b && d->b->offline && !d->settled &&
       atomic_load_explicit(&d->b->ready, memory_order_acquire)) {
     d->settled = 1;
     offline_settle(d);

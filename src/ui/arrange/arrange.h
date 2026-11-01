@@ -339,6 +339,18 @@ int daw_arr_track_new(DAW_HISTORY *h, DAW_PROJECT *p, int after,
  * into a new group track before them: its index, -1 if they aren't
  * siblings or out of memory */
 int daw_arr_group(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last);
+/* whether tracks which[0..n) (ascending) sit under one parent, a selected
+ * group's own tracks counted as going with it */
+int daw_arr_tracks_siblings(const DAW_PROJECT *p, const int *which, size_t n);
+/* those tracks moved side by side at the first one's place, each with what's
+ * inside it, in their order: *first .. *last their run now. 0 if they aren't
+ * siblings or a move was refused (a return) */
+int daw_arr_tracks_gather(DAW_HISTORY *h, DAW_PROJECT *p, const int *which,
+                          size_t n, int *first, int *last);
+/* those tracks into a new group where the first one was, in their order:
+ * its index, -1 as daw_arr_group or a move refused */
+int daw_arr_tracks_group(DAW_HISTORY *h, DAW_PROJECT *p, const int *which,
+                         size_t n);
 /* tracks first..last taken out, a group with everything inside it: how
  * many went. A return gone takes its sends with it (those to the returns
  * after it move down one). */

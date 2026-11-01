@@ -6,6 +6,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,6 +66,14 @@ static const char *path_in(DAW_DEVJSON *j, const char *path, char *buf,
   return buf;
 }
 
+float daw_reader_float(const CTUI_JSON *v, float fallback) {
+  const double d = ctui_json_num(v, fallback);
+  return d != d         ? fallback
+         : d > FLT_MAX  ? FLT_MAX
+         : d < -FLT_MAX ? -FLT_MAX
+                        : (float)d;
+}
+
 /* what a clip of either kind keeps beside its contents */
 static void clip_looks(DAW_CLIP *c, const CTUI_JSON *cv) {
   c->muted = ctui_json_bool(ctui_json_get(cv, "muted"), 0);
@@ -98,9 +107,30 @@ static const DAW_SAMPLE *voice_sample(READER *r, const char *written) {
   return daw_sample_add(p, path, frames, n, rate, ch);
 }
 
+/* whether a state's path stays in the project's folder: a project from
+ * elsewhere could name any file, read and copied into plugins/ at the next save
+ */
+static int inside(const char *path) {
+  if (path[0] == '/') {
+    return 0;
+  }
+  for (const char *c = path; c; c = strchr(c, '/')) {
+    c += *c == '/';
+    if (c[0] == '.' && c[1] == '.' && (!c[2] || c[2] == '/')) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 static void *state_in(DAW_DEVJSON *j, const char *written, size_t *len) {
   READER *r = j->user;
   char buf[4096], why[512];
+  if (!inside(written)) {
+    daw_reader_warn(r, "a plugin starts from its values alone: %s%s\n", written,
+                    " is outside the project");
+    return NULL;
+  }
   const char *path = path_in(j, written, buf, sizeof buf);
   void *st =
       daw_file_bytes(path, MAX_STATE, len, "a plugin's state", why, sizeof why);
@@ -277,7 +307,7 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
     fail(r, "%s", "out of memory");
     return 0;
   }
-  c->gain = (float)ctui_json_num(ctui_json_get(cv, "gain"), 0.0);
+  c->gain = daw_reader_float(ctui_json_get(cv, "gain"), 0.0f);
   clip_looks(c, cv);
   for (size_t i = 0; i < DAW_CLIP_FX_N; i++) {
     c->fx |= ctui_json_bool(ctui_json_get(cv, DAW_CLIP_FX[i].key), 0)
@@ -418,14 +448,14 @@ static int read_automation(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
       if (pt->type != CTUI_JSON_ARRAY || pt->count < 2) {
         continue;
       }
-      const int at = daw_env_insert(e, (int64_t)ctui_json_num(&pt->items[0], 0),
-                                    (float)ctui_json_num(&pt->items[1], 0));
+      const int at = daw_env_insert(e, ctui_json_llong(&pt->items[0], 0),
+                                    daw_reader_float(&pt->items[1], 0));
       if (at < 0) {
         fail(r, "%s", "out of memory");
         return 0;
       }
       if (pt->count > 2) {
-        const float c = (float)ctui_json_num(&pt->items[2], 0);
+        const float c = daw_reader_float(&pt->items[2], 0);
         e->points[at].curve = c < -1.0f ? -1.0f : (c > 1.0f ? 1.0f : c);
       }
     }
@@ -589,14 +619,14 @@ static int read_learn(READER *r, const CTUI_JSON *v) {
     const DAW_PARAM_INFO *pi = &d->type->params[idx];
     const CTUI_JSON *mn = ctui_json_get(lv, "min"),
                     *mx = ctui_json_get(lv, "max");
-    p->learn[p->n_learn++] = (DAW_LEARN){
-        .kind = (uint8_t)k,
-        .channel = (uint8_t)channel,
-        .number = (uint8_t)number,
-        .device = d->id,
-        .param = (uint32_t)idx,
-        .min = daw_param_clamp(pi, (float)ctui_json_num(mn, pi->min)),
-        .max = daw_param_clamp(pi, (float)ctui_json_num(mx, pi->max))};
+    p->learn[p->n_learn++] =
+        (DAW_LEARN){.kind = (uint8_t)k,
+                    .channel = (uint8_t)channel,
+                    .number = (uint8_t)number,
+                    .device = d->id,
+                    .param = (uint32_t)idx,
+                    .min = daw_param_clamp(pi, daw_reader_float(mn, pi->min)),
+                    .max = daw_param_clamp(pi, daw_reader_float(mx, pi->max))};
   }
   return 1;
 }

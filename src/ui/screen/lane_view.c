@@ -84,7 +84,8 @@ static void mark_place(SCREEN *s, DAW_SCREEN_MARK *m, unsigned id, int on,
     p[2] = rgb[2];
     p[3] = 255;
   }
-  ctui_gfx_kitty_image_commit(m->img, row + 1, col + s->tl_col + 1, 1, rows, z);
+  ctui_gfx_kitty_image_commit(m->img, row + DAW_SCREEN_BAR_H + 1,
+                              col + s->tl_col + 1, 1, rows, z);
   m->shown = 1;
   m->col = col + s->tl_col;
   m->off = off;
@@ -228,8 +229,8 @@ void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
       continue; /* the terminal's behind: the key stays old, next frame */
     }
     daw_lane_paint(&lp, px);
-    ctui_gfx_kitty_image_commit(im->img, s->lane_row + a + 1, s->tl_col + 1,
-                                s->tl_w, b - a, Z_LANE);
+    ctui_gfx_kitty_image_commit(im->img, s->lane_row + a + DAW_SCREEN_BAR_H + 1,
+                                s->tl_col + 1, s->tl_w, b - a, Z_LANE);
     im->shown = 1;
     im->key = key;
   }
@@ -305,7 +306,9 @@ void daw_screen_track_rows(SCREEN *s, int dir) {
   int first, last;
   daw_screen_arr_range(s, &first, &last);
   for (int i = first; i <= last && i < (int)s->p->n_tracks; i++) {
-    set_rows(s, i, daw_arr_track_rows(s->p->tracks[i], s->view.lane_h) + dir);
+    if (daw_screen_track_selected(s, i)) {
+      set_rows(s, i, daw_arr_track_rows(s->p->tracks[i], s->view.lane_h) + dir);
+    }
   }
   s->reveal = 1;
 }

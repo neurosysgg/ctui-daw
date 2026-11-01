@@ -53,6 +53,10 @@ typedef struct DAW_EXPORT DAW_EXPORT;
  * NULL and the reason in err. host: stream.h's (streamed samples), NULL
  * none. p is read until daw_export_close: not to be changed meanwhile. */
 struct DAW_HOST;
+/* how many of the files set would write are there already, the first's path
+ * in found: a screen asks before replacing them */
+int daw_export_taken(const DAW_PROJECT *p, const DAW_EXPORT_SET *set,
+                     char *found, size_t cap);
 DAW_EXPORT *daw_export_open(const DAW_PROJECT *p, const DAW_EXPORT_SET *set,
                             const struct DAW_HOST *host, char *err,
                             size_t errlen);

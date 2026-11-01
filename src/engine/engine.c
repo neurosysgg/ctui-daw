@@ -667,7 +667,8 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
   }
   commands(e);
   const uint64_t t_in = e->adapting ? daw_pool_now() : 0;
-  SONG *woken = e->song ? e->song : e->a.song;
+  /* threaded, a.song is the other thread's: nothing here till a record */
+  SONG *woken = e->song ? e->song : e->threaded ? NULL : e->a.song;
   if (woken) {
     /* the workers spinning by the time the ops start */
     daw_plan_wake(woken->plan);
@@ -793,7 +794,7 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       e->rec_off = 0;
     }
   }
-  SONG *rest = e->song ? e->song : e->a.song;
+  SONG *rest = e->song ? e->song : e->threaded ? NULL : e->a.song;
   if (rest) {
     daw_plan_rest(rest->plan); /* nothing more for them this cycle */
   }

@@ -28,6 +28,10 @@ int daw_autosave_pending(const char *dir, char *out, size_t cap, time_t *when);
  * as "<name>.kept.json", the last one, for a hand to take back */
 void daw_autosave_answered(const char *old);
 /* the project in an autosave's file */
+/* the autosave at path (daw_autosave_path's) moved to NAME.kept.json: unsaved
+ * work left on purpose can still be taken back by hand */
+void daw_autosave_keep(const char *path);
+
 DAW_PROJECT *daw_autosave_load(const char *file, uint64_t head, char *err,
                                size_t errlen, char *warn, size_t warnlen);
 

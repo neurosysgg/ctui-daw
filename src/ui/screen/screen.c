@@ -105,7 +105,7 @@ static int look_from(const char *path, CTUI_LOOK *out) {
 /* a number from ctui-daw's config.json, fallback when it isn't there */
 double daw_screen_config_number(const char *key, double fallback) {
   const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-  char path[1024];
+  char path[4096];
   if (xdg && xdg[0]) {
     snprintf(path, sizeof path, "%s/ctui-daw/config.json", xdg);
   } else if (home) {
@@ -121,7 +121,7 @@ double daw_screen_config_number(const char *key, double fallback) {
 
 void daw_screen_projects_root(char *out, size_t cap) {
   const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-  char path[1024];
+  char path[4096];
   CTUI_JSON *v = NULL;
   if (xdg && xdg[0]) {
     snprintf(path, sizeof path, "%s/ctui-daw/config.json", xdg);
@@ -136,7 +136,7 @@ void daw_screen_projects_root(char *out, size_t cap) {
 
 static int find_look(CTUI_LOOK *out) {
   const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-  char path[1024];
+  char path[4096];
   const char *const apps[] = {"ctui-daw", "ctui-wm"};
   for (int i = 0; i < 2; i++) {
     if (xdg && xdg[0]) {
@@ -791,8 +791,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   }
   s.rec_offset_ms = daw_screen_config_number("record_offset_ms", 0.0);
   s.auto_ms = (long long)(daw_screen_config_number("autosave", 60.0) * 1000.0);
-  const unsigned threads =
-      daw_cpu_threads((int)daw_screen_config_number("threads", 0.0));
+  const unsigned threads = daw_cpu_threads(
+      daw_cpu_setting(daw_screen_config_number("threads", 0.0)));
   s.pool = threads > 1 ? daw_pool_new(threads) : NULL;
   if (s.streamer && daw_streamer_start(s.streamer)) {
     s.host.streams = s.streams;
@@ -849,8 +849,13 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   int rows, cols;
   ctui_get_termsize(&rows, &cols);
   CTUI_SCREEN *screen = ctui_screen_create(rows, cols);
-  s.w = ctui_widget_make(0, 0, cols, rows, &s, daw_screen_render,
-                         daw_screen_layout_full);
+  s.w = ctui_widget_make(0, DAW_SCREEN_BAR_H, cols, rows - DAW_SCREEN_BAR_H, &s,
+                         daw_screen_render, daw_screen_layout_full);
+  s.bar_w = ctui_widget_make(0, 0, cols, DAW_SCREEN_BAR_H, &s,
+                             daw_screen_bar_render, daw_screen_bar_layout);
+  s.popup_w = ctui_widget_make(0, 0, cols, rows, &s, daw_screen_popup_render,
+                               daw_screen_popup_layout);
+  s.bar_open = -1;
   /* the lanes' images go out after the text: a widget of their own */
   s.lanes_w = ctui_widget_make(0, 0, 1, 1, &s, daw_screen_lanes_none, NULL);
   s.px.on = gfx == CTUI_GFX_KITTY;
@@ -866,8 +871,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     ctui_widget_set_gfx_renderer(&s.lanes_w, CTUI_GFX_KITTY,
                                  daw_screen_lanes_gfx);
   }
-  CTUI_WIDGET *widgets[] = {&s.w, &s.lanes_w};
-  if (!screen || ctui_app_init(&s.app, widgets, 2, rows, cols) != 0) {
+  CTUI_WIDGET *widgets[] = {&s.bar_w, &s.w, &s.popup_w, &s.lanes_w};
+  if (!screen || ctui_app_init(&s.app, widgets, 4, rows, cols) != 0) {
     ctui_shutdown();
     daw_driver_close(s.d);
     daw_engine_free(s.e);

@@ -25,6 +25,7 @@ typedef struct {
   size_t files;
   uint64_t bytes;  /* the files' */
   uint64_t packed; /* the package's */
+  size_t skipped;  /* unpacking: links and devices left out */
 } DAW_PACK_STATS;
 
 /* the folder dir packed into out (out.tmp first, then renamed), its

@@ -4,6 +4,46 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 106 = ctui-wm 310: the pre-beta review triaged (2026-11-01)
+
+notes/REVIEW.md re-read against the code and worked through; each item there says
+what it became. All findings held but the 0-BPM count-in (a project can't carry
+one; a huge tempo gave count_beat 0 and a modulo by zero instead). Fixes that
+differ from the note: the bridge's stride `max_block` was shared too, so the host
+keeps its own copy of the whole layout; pool_state cleans up and the song stays on
+one thread rather than the install failing; five popups bypassed
+daw_screen_menu_show, and resetting bar_open there needs open_title to set it
+after; the AIFF offset past EOF needs a clamp, not `>=`.
+
+Tests: rt_guard's daw_rt_fail_in fails the nth allocation, and test_install_oom
+walks every allocation of a second install (71-144 per setup, ahead or not, one or
+four threads), each run compared sample for sample. With the hand-back removed
+ASan finds the use after free in synth_process.
+
+RLIMIT_CORE measured: a 1 GB process crashing here is found dead in 53 ms at 0
+(systemd-coredump holds it, core_pattern piped), 3.6 ms at 1, the same as
+PR_SET_DUMPABLE, which wasn't taken: it changes /proc and ptrace for plugins.
+
+## Session 105 = ctui-wm 309: the first list from daily use (2026-11-01)
+
+Multi-select in the Arrangement, a menu bar, kitty's chords, Serum's editor
+looked at. `DAW_TRACK.picked` + `s->picks` beside the anchor's range;
+`daw_arr_tracks_group` makes the group first and moves the others in: gathering
+first put a track added after the track list's touch, and a redo brought it back
+twice (the suite's ASan caught it). The bar is a widget of its own, `s->w` starts
+a row down; popups got a full-screen widget (a copied widget writes through its
+own `buf`, so `w.y = 0` on a copy of `s->w` drew a row low). Rows handed to popups
+are absolute, px are shifted once in on_mouse, kitty's image rows take
+DAW_SCREEN_BAR_H. tools/screens.c: every mouse row + 1, every case a row taller;
+checked against 67a1e2e's dumps with the bar's row dropped: 42 of 46 cases
+identical once key names are masked, the rest a popup a row off (bottom edge or
+the top of the device list) and the plugins case, which didn't run on the old
+tree. In a real kitty (headless sway): lanes and knobs line up, the bar and the
+group work through pixel mouse reports.
+
+kitty's defaults (kitty_mod = ctrl+shift): E hints, O, R, S, T, V, X, Z, Delete,
+and shift+left / shift+right when grabbed. They win over any keyboard protocol.
+
 ## Session 104 = ctui-wm 308: the beta's audit, data safety (2026-10-31)
 
 The feature freeze for v0.1 (PLAN.md's checklist). An audit of the repo, each

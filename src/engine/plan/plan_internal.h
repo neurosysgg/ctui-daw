@@ -113,6 +113,7 @@ typedef struct {
   DELAY_ST *st;
   uint32_t from; /* borrowed: its index in prev (other: in the other) */
   int borrowed, given, other;
+  int kept; /* built: from says whose it was (daw_plan_hand_back) */
   /* prev's by the same key at another length (d9c: a latency moved):
    * what it holds copied in by daw_plan_start, then NULL */
   const DELAY_ST *seed;
@@ -225,6 +226,7 @@ typedef struct {
   float *live;      /* what it was last told (the realtime side's copy) */
   uint32_t from;    /* borrowed: its index in prev (other: the other's) */
   int borrowed;     /* while building: still prev's */
+  int kept;         /* built: from says whose it was (daw_plan_hand_back) */
   int other;        /* borrowed from BUILD.other, not prev */
   int given;        /* a later plan took it: not ours to free */
   /* the frames of delay it adds (its own figure, read when it's made
@@ -273,6 +275,7 @@ typedef struct {
   DAW_CLIP_PLAYER *st;
   uint32_t from; /* borrowed: its index in prev (other: in the other) */
   int borrowed, given, other;
+  int kept; /* built: from says whose it was (daw_plan_hand_back) */
 } AUDIO;
 
 /* a kept instance's parameter that changed, for daw_plan_start */
@@ -323,6 +326,7 @@ typedef struct {
   DAW_MODS *mods; /* NULL: no routes, nothing ticks */
   uint32_t from;  /* borrowed: its index in prev (other: in the other) */
   int borrowed, given, other;
+  int kept; /* built: from says whose it was (daw_plan_hand_back) */
   /* the notes its ear heard (d13b), for the ticks at or after their
    * offsets (NOTE_QUEUE; NULL: no ear) */
   DAW_NOTE_AT *heard;
@@ -491,7 +495,7 @@ struct DAW_PLAN {
   EAR *ears;
   size_t n_ears, cap_ears;
   uint32_t clock_from;
-  int clock_borrowed, clock_given;
+  int clock_borrowed, clock_given, clock_kept;
   AUDIO *audio;
   size_t n_audio, cap_audio;
   GAIN *gains;

@@ -376,7 +376,7 @@ static void walk(SCREEN *s, int dir) {
   at = at < 0 ? 0 : (at > n ? n : at);
   s->mix_master = at == n;
   if (at < n) {
-    s->anchor = -1;
+    daw_screen_tracks_one(s);
     daw_screen_select_track(s, tracks[at]);
     s->reveal = 1;
   }
@@ -579,7 +579,7 @@ int daw_screen_mixer_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
 static void pick(SCREEN *s, int track) {
   s->mix_master = track < 0;
   if (track >= 0) {
-    s->anchor = -1;
+    daw_screen_tracks_one(s);
     daw_screen_select_track(s, track);
   }
   s->pane = PANE_ARRANGE;

@@ -450,7 +450,7 @@ static int pointer_dot(const CTUI_MOUSE_EVENT_DATA *m, int lane_top) {
   if (m->py >= 0 && ch > 0) {
     return (m->py - lane_top * ch) * 4 / ch;
   }
-  return (m->row - lane_top) * 4 + 2;
+  return (m->row - DAW_SCREEN_BAR_H - lane_top) * 4 + 2;
 }
 
 /* the tick (before any snap) and the value under the pointer in a lane of
@@ -521,7 +521,7 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     ctui_pointer_shape("ns-resize");
     return 1;
   }
-  s->anchor = -1;
+  daw_screen_tracks_one(s);
   daw_screen_select_track(s, i);
   s->lane_take = -1;
   s->pane = PANE_ARRANGE;

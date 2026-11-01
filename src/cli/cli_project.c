@@ -274,6 +274,10 @@ int daw_cli_cmd_unpack(const char *pkg, const char *folder) {
     return 1;
   }
   printf("%s: %zu files, %.1f MB\n", folder, st.files, (double)st.bytes / 1e6);
+  if (st.skipped) {
+    fprintf(stderr, "ctui-daw: %zu links or devices in it left out\n",
+            st.skipped);
+  }
   return 0;
 }
 

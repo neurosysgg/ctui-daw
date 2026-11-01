@@ -71,11 +71,14 @@ ctui-daw asks for it on start, and terminals without it lose this:
   however long you hold the key, and the keys go by the characters they type
   rather than their place on the keyboard.
 - **No ctrl+shift.** ctrl+shift+letter arrives as ctrl+letter, so it does the
-  plain command instead. ctrl+shift+Z undoes (use ctrl+Y to redo), ctrl+shift+S
-  saves in place, and ctrl+shift+E splits a clip. Export has no menu entry, so
-  there use `ctui-daw export`. The tracks' ctrl+shift commands are all in a track
-  header's right-click menu. shift+Space and ctrl+Enter reach the program as
-  Space and Enter.
+  plain command instead. shift+Space and ctrl+Enter reach the program as Space
+  and Enter.
+
+kitty keeps some chords for itself whatever a program asks, by default ctrl+shift
+with E, O, R, S, T, V, X, Z and Delete, and shift+click, which starts its own text
+selection. So ctui-daw's global commands use ctrl+alt (ctrl+alt+E exports,
+ctrl+alt+S saves elsewhere) and live in the menu bar too (F10, or click a title),
+and a run of tracks is alt+click.
 
 ## Build and install
 

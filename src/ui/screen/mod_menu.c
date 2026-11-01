@@ -266,8 +266,7 @@ void daw_screen_rack_mod_menu(SCREEN *s, int panel, int k, int add, int row,
     it[n++] = (CTUI_POPMENU_ITEM){.label = text_of(s, "Re&move %s", name, NULL),
                                   .act = ACT_RMOD_REMOVE};
   }
-  s->menu.style = &s->menu_style;
-  ctui_popmenu_open(&s->menu, s->menu_items, n, row, col, s->w.h, s->w.w);
+  daw_screen_menu_show(s, n, row, col);
 }
 
 /* a rack's modulator in use as kind, or (0) taken out with its routes */
@@ -480,8 +479,7 @@ void daw_screen_menu_open(SCREEN *s, int slot, int row, int col) {
   if (!n) {
     return;
   }
-  s->menu.style = &s->menu_style;
-  ctui_popmenu_open(&s->menu, s->menu_items, n, row, col, s->w.h, s->w.w);
+  daw_screen_menu_show(s, n, row, col);
 }
 
 /* the focused slot's menu by key (shift+F10), under it */
@@ -497,7 +495,7 @@ void daw_screen_menu_key_open(SCREEN *s) {
     r = s->area_row;
     c = s->area_col;
   }
-  daw_screen_menu_open(s, s->focus, r + 1, c);
+  daw_screen_menu_open(s, s->focus, r + DAW_SCREEN_BAR_H + 1, c);
 }
 
 static void menu_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
@@ -706,7 +704,7 @@ void daw_screen_menu_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   if (!ctui_popmenu_is_open(&s->menu)) {
     return;
   }
-  CTUI_WIDGET w = s->w;
+  CTUI_WIDGET w = s->popup_w; /* its cells: a widget writes through its own */
   w.x = w.y = 0;
   w.w = cols;
   w.h = rows;

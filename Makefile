@@ -146,12 +146,21 @@ HELPER_OBJ = $(BUILD)/obj/src/vst3/main.o $(VST3_OBJ) \
 
 all: ctui-daw ctui-daw-vst3
 
-ctui-daw: $(CLI_OBJ) $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
-  $(UDSP_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
+# ./ctui-daw is one file whichever flavour links it (ARCH=, SAN=1, TSAN=1...,
+# objects in BUILD): a change of flavour relinks it, else make sees it newer
+# than the other flavour's objects and leaves the last one there
+FLAVOUR = build/.flavour
+$(FLAVOUR): FORCE
+	@mkdir -p build
+	@[ "$$(cat $@ 2>/dev/null)" = "$(BUILD)" ] || echo "$(BUILD)" > $@
 
-ctui-daw-vst3: $(HELPER_OBJ) $(CTUI_LIB)
-	$(CC) $(CFLAGS) -o $@ $^ -ldl -lxcb -pthread $(ARCH_LDFLAGS)
+ctui-daw: $(FLAVOUR) $(CLI_OBJ) $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
+  $(UDSP_OBJ)
+	$(CC) $(CFLAGS) -o $@ $(filter-out $(FLAVOUR),$^) $(LIBS)
+
+ctui-daw-vst3: $(FLAVOUR) $(HELPER_OBJ) $(CTUI_LIB)
+	$(CC) $(CFLAGS) -o $@ $(filter-out $(FLAVOUR),$^) -ldl -lxcb -pthread \
+	  $(ARCH_LDFLAGS)
 # the suites' own, built as theirs (SAN, TSAN)
 $(BUILD)/bin/ctui-daw-vst3: $(HELPER_OBJ) $(CTUI_LIB)
 	@mkdir -p $(dir $@)
@@ -495,5 +504,7 @@ clean:
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
-.PHONY: docs docs-check install uninstall dist fuzz all test test-pw test-wine winhost boundary format clean screens check lint coverage \
+FORCE:
+
+.PHONY: FORCE docs docs-check install uninstall dist fuzz all test test-pw test-wine winhost boundary format clean screens check lint coverage \
 	genproj bench

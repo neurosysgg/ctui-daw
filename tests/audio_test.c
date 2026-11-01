@@ -277,6 +277,24 @@ static void test_refused(void) {
   DAW_TEST_ASSERT(
       !daw_audio_open("data/nothing-here.wav", NULL, err, sizeof err),
       "a missing file: refused");
+  /* the data chunk the file's last bytes, claiming 4 GB: nothing, at once */
+  BUF e = {0};
+  fmt_chunk(&e, 1, 1, 44100, 8);
+  chunk(&e, "data", "", 0);
+  path = strdup(write_riff("nothing.wav", &e));
+  FILE *f = fopen(path, "r+b");
+  if (f) {
+    fseek(f, -4, SEEK_END);
+    fwrite("\xff\xff\xff\xff", 1, 4, f);
+    fclose(f);
+  }
+  DAW_TEST_ASSERT(!daw_audio_open(path, NULL, err, sizeof err) &&
+                      !strstr(err, "memory"),
+                  "a data chunk that claims 4 GB and holds nothing: refused "
+                  "as no audio (%s)",
+                  err);
+  unlink(path);
+  free(path);
 }
 
 int main(void) {

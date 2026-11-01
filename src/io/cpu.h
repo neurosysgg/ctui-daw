@@ -13,5 +13,10 @@ unsigned daw_cpu_cores(void);
 /* the threads a pool gets for a setting (config.json's "threads", a
  * --threads): 0 the cores, else itself (1: one, no pool) */
 unsigned daw_cpu_threads(int setting);
+/* the most daw_cpu_threads gives: twice the physical cores (a typo's 99999
+ * would be that many threads, or realtime workers asked of rtkit) */
+unsigned daw_cpu_threads_max(void);
+/* config.json's "threads" as a setting: past an int, the most */
+int daw_cpu_setting(double value);
 
 #endif

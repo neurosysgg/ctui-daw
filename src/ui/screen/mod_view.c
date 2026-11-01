@@ -433,7 +433,8 @@ int daw_screen_mod_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                                 s->lo.panel[s->lo.slot[slot].panel].dev,
                                 s->lo.slot[slot].param);
     } else if (!s->mdrag.moved) { /* a click: its menu */
-      daw_screen_rack_mod_menu(s, s->mdrag.panel, k, 0, r + 1, col);
+      daw_screen_rack_mod_menu(s, s->mdrag.panel, k, 0,
+                               r + DAW_SCREEN_BAR_H + 1, col);
     }
     return 1;
   }

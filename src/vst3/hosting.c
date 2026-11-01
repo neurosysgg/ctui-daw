@@ -131,7 +131,9 @@ static void editor(DAW_VST3_HOSTED *core, const uint8_t *d, uint32_t len) {
     h->editor = daw_vst3_editor_open(core->in.ctl,
                                      len > 4 ? (const char *)d + 4 : "ctui-daw",
                                      err, sizeof err);
-  } else if (!open && h->editor) {
+  } else if (open) {
+    daw_vst3_editor_raise(h->editor); /* the DAW lost track of it */
+  } else if (h->editor) {
     daw_vst3_editor_close(h->editor);
     h->editor = NULL;
   }
@@ -179,7 +181,7 @@ static void serve(HOST *h) {
     if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) {
       uint32_t kind, len;
       void *data;
-      if (!daw_vst3_recv(h->fd, &kind, &data, &len, -1)) {
+      if (daw_vst3_recv(h->fd, &kind, &data, &len, -1) <= 0) {
         break;
       }
       daw_vst3_core_request(&h->core, kind, data, len);
@@ -193,9 +195,12 @@ static void serve(HOST *h) {
 int daw_vst3_host_main(const char *bundle, const char *cid, int shm_fd,
                        int ctl_fd) {
   /* the DAW gone, this goes too; a plugin crashing ends it at once, no
-   * core dumped (the DAW tells a crash from a hang by the process gone) */
-  prctl(PR_SET_PDEATHSIG, SIGKILL);
-  struct rlimit core = {0, 0};
+   * core dumped (the DAW tells a crash from a hang by the process gone). 1,
+   * not 0: a piped core_pattern (systemd-coredump) ignores 0 and holds the
+   * dying process while it collects; 1 is what makes the kernel leave it */
+  prctl(PR_SET_PDEATHSIG, SIGKILL); /* per parent thread: bridge_open's must
+                                     * outlive this (main, the loader) */
+  struct rlimit core = {1, 1};
   setrlimit(RLIMIT_CORE, &core);
   signal(SIGPIPE, SIG_IGN);
   struct stat st;

@@ -20,6 +20,8 @@
  *            renamed, a clip dragged onto the grid, a new track and clip,
  *            undone, zoom, the lanes taller, the devices' line dragged,
  *            a clip copied and pasted twice, a clip muted and undone
+ *   select   the same song: the menu bar's File and Edit, F10; two tracks
+ *            apart ctrl+clicked, grouped, undone
  *   devices  the same song's devices: a knob stepped, the effect picker,
  *            an effect added and undone, the help
  *   duck     the same song: a Duck added from the picker, its panel
@@ -218,13 +220,13 @@ static const CTUI_HARNESS_STEP arrange_steps[] = {
     D,
     /* the drum clip dragged 20 columns on: the ghost, then dropped onto
      * the beat */
-    K("\x1b[<0;31;8M"), K("\x1b[<32;51;8M"), D, K("\x1b[<0;51;8m"), D,
+    K("\x1b[<0;31;9M"), K("\x1b[<32;51;9M"), D, K("\x1b[<0;51;9m"), D,
     /* a new track after it, a clip on it; both undone */
     K(CTRL_SHIFT_T), K(CTRL_SHIFT_M), D, K("\x1a"), K("\x1a"), D,
     /* zoomed in twice, out five times; the lanes taller */
     K("="), K("="), D, K("-"), K("-"), K("-"), K("-"), K("-"), D, K("\x1b="), D,
     /* the line over the devices dragged down seven rows */
-    DRAG(40, 13, 40, 20), D,
+    DRAG(40, 14, 40, 21), D,
     /* the clip at the cursor copied, pasted twice at the song's end */
     K("\x03"), K(CTUI_HK_END), K("\x16"), K("\x16"), D,
     /* the first clip muted (grey, "(muted)"), unmuted by undo */
@@ -303,11 +305,11 @@ static const CTUI_HARNESS_STEP split_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_UP),
     K(CTUI_HK_ENTER), D,
     /* its menu: Split, Bands */
-    CLICK(2, 30, 26), D, K("t"), D, K("b"), D,
+    CLICK(2, 30, 27), D, K("t"), D, K("b"), D,
     /* Add a chain: a fourth band */
-    CLICK(2, 30, 26), K("h"), D,
+    CLICK(2, 30, 27), K("h"), D,
     /* Split, Mid / Side */
-    CLICK(2, 30, 26), K("t"), K("m"), D, BYE};
+    CLICK(2, 30, 27), K("t"), K("m"), D, BYE};
 
 /* d13b: an Audio Effect Rack's modulators: the "+ Mod" cell (an LFO
  * added), its view dragged onto a knob inside (a route: the knob's ring),
@@ -318,17 +320,17 @@ static const CTUI_HARNESS_STEP rackmod_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_UP),
     K(CTUI_HK_ENTER), D,
     /* "+ Mod" (after the rack's Mix): Add an LFO -- before the Mix */
-    CLICK(0, 69, 25), D, K("l"), D,
+    CLICK(0, 69, 26), D, K("l"), D,
     /* its view dragged onto Macro 1 */
-    K("\x1b[<0;61;25M"), K("\x1b[<32;50;28M"), K("\x1b[<32;38;30M"), D,
-    K("\x1b[<0;38;30m"), D,
+    K("\x1b[<0;61;26M"), K("\x1b[<32;50;29M"), K("\x1b[<32;38;31M"), D,
+    K("\x1b[<0;38;31m"), D,
     /* the knob's menu: the route's submenu */
-    CLICK(2, 38, 30), D, K(CTUI_HK_ESC), D,
+    CLICK(2, 38, 31), D, K(CTUI_HK_ESC), D,
     /* its view's menu: Draw its shape -- the LFO editor, a saw up as
      * points (3), back */
-    CLICK(0, 61, 25), D, K("d"), D, K("3"), D, K(CTUI_HK_ESC), D,
+    CLICK(0, 61, 26), D, K("d"), D, K("3"), D, K(CTUI_HK_ESC), D,
     /* the next "+ Mod": an envelope; the rack's menu, its notes from */
-    CLICK(0, 93, 25), D, K("e"), D, CLICK(2, 30, 24), D, K("n"), D,
+    CLICK(0, 93, 26), D, K("e"), D, CLICK(2, 30, 25), D, K("n"), D,
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), D, BYE};
 
 /* d12: a Convolver (the picker's fourth from its end), no response yet;
@@ -339,7 +341,7 @@ static const CTUI_HARNESS_STEP convolver_steps[] = {
     /* the picker's eighteenth from the bottom (bands_steps' list) */
     K(UP4 UP4 UP4 UP4 CTUI_HK_UP CTUI_HK_UP), D, K(CTUI_HK_ENTER), D,
     /* the picture: the browser there; Factory, Halls, Large Hall */
-    CLICK(0, 23, 26), D, K(CTUI_HK_ENTER),
+    CLICK(0, 23, 27), D, K(CTUI_HK_ENTER),
     K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     K(CTUI_HK_DOWN CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     /* undone: no response again */
@@ -378,7 +380,7 @@ static const CTUI_HARNESS_STEP midifx_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_ENTER),
     D, K("a"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     /* its style focused (a click), the wheel on it: Down */
-    CLICK(0, 5, 25), K("\x1b[<64;5;25M"), D, BYE};
+    CLICK(0, 5, 26), K("\x1b[<64;5;26M"), D, BYE};
 
 /* d11b: a MIDI Effect Rack (the picker's eighth), a chain added from its
  * menu, an Arpeggiator into it (the rack focused, its chain empty) */
@@ -388,7 +390,7 @@ static const CTUI_HARNESS_STEP midirack_steps[] = {
           CTUI_HK_DOWN CTUI_HK_DOWN),
     K(CTUI_HK_ENTER), D,
     /* its menu: Add a chain */
-    CLICK(2, 10, 24), D, K("h"), D,
+    CLICK(2, 10, 25), D, K("h"), D,
     /* the selector focused, a: the Arpeggiator into the empty chain */
     K(CTUI_HK_RIGHT), K("a"),
     K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP
@@ -410,8 +412,8 @@ static const CTUI_HARNESS_STEP roll_steps[] = {
     K("\x01"), K("\x04"), DH, K("\x15"), DH, K(CTUI_HK_DELETE), DH,
     K(CTUI_HK_BTAB), DH, K(CTUI_HK_BTAB), DH,
     /* a double click on an empty cell: a note; dragged by its body */
-    K("\x1b[<0;40;20M\x1b[<0;40;20m\x1b[<0;40;20M\x1b[<0;40;20m"), DH,
-    K("\x1b[<0;41;20M"), K("\x1b[<32;49;22M"), DH, K("\x1b[<0;49;22m"), DH,
+    K("\x1b[<0;40;21M\x1b[<0;40;21m\x1b[<0;40;21M\x1b[<0;40;21m"), DH,
+    K("\x1b[<0;41;21M"), K("\x1b[<32;49;23M"), DH, K("\x1b[<0;49;23m"), DH,
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), DH, BYE};
 
 static const CTUI_HARNESS_STEP starter_steps[] = {
@@ -500,10 +502,10 @@ static const CTUI_HARNESS_STEP libplace_steps[] = {
 static const CTUI_HARNESS_STEP cliplook_steps[] = {
     CTUI_HS_UNTIL("sine"), Q,
     /* a clip's menu: renamed; its colours' list, the second picked */
-    CLICK(2, 32, 5), D, K("n"), D,
+    CLICK(2, 32, 6), D, K("n"), D,
     K("\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f"
       "Hook" CTUI_HK_ENTER),
-    D, CLICK(2, 32, 5), K("r"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    D, CLICK(2, 32, 6), K("r"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     /* the track below selected: its colour shows, unlit */
     K(CTUI_HK_DOWN), D, K(CTUI_HK_UP),
     /* undone, both */
@@ -512,8 +514,8 @@ static const CTUI_HARNESS_STEP cliplook_steps[] = {
 static const CTUI_HARNESS_STEP rollband_steps[] = {
     CTUI_HS_UNTIL("sine"), Q, K(CTUI_HK_ENTER), D,
     /* all selected and copied, none; a band from empty over a note */
-    K("\x01"), K("\x03"), D, K(CTUI_HK_ESC), D, K("\x1b[<0;60;19M"),
-    K("\x1b[<32;34;24M"), D, K("\x1b[<0;34;24m"), D,
+    K("\x01"), K("\x03"), D, K(CTUI_HK_ESC), D, K("\x1b[<0;60;20M"),
+    K("\x1b[<32;34;25M"), D, K("\x1b[<0;34;25m"), D,
     /* pasted at the cursor, undone */
     K("\x16"), D, K("\x1a"), D, BYE};
 
@@ -521,8 +523,8 @@ static const CTUI_HARNESS_STEP moves_steps[] = {
     CTUI_HS_UNTIL("sine"), Q,
     /* the first track down by a key; undone; dragged by its name under
      * the last (the line shown, then let go) */
-    K("\x1b[1;7B"), D, K("\x1a"), D, K("\x1b[<0;8;4M"), K("\x1b[<32;8;9M"), D,
-    K("\x1b[<0;8;9m"), D, K("\x1a"), D,
+    K("\x1b[1;7B"), D, K("\x1a"), D, K("\x1b[<0;8;5M"), K("\x1b[<32;8;10M"), D,
+    K("\x1b[<0;8;10m"), D, K("\x1a"), D,
     /* two effects from the picker, the focus on the last, it moved left */
     K(F6), K("M"), K("a"), D, K(CTUI_HK_ENTER), K("a"), K(CTUI_HK_DOWN),
     K(CTUI_HK_ENTER), D, K(CTUI_HK_END), K("\x1b[1;3D"), D, K("\x1a"), D, BYE};
@@ -577,7 +579,7 @@ static const CTUI_HARNESS_STEP record_steps[] = {
     K("\x0c"), K("\x0c"), K(CTRL_F9), D,
     /* played past the bar, stopped: the take placed, the bar's */
     K(" "), CTUI_HS_WAIT(2600), K(" "), CTUI_HS_UNTIL("Recorded"),
-    CTUI_HS_CLICK(28, 3), D,
+    CTUI_HS_CLICK(28, 4), D,
     /* undone */
     K("\x1a"), D, BYE};
 
@@ -589,7 +591,7 @@ static const CTUI_HARNESS_STEP midirec_steps[] = {
     CTUI_HS_WAIT(300), TAP(100), CTUI_HS_WAIT(300), K(" "),
     CTUI_HS_UNTIL("Recorded 2 notes on Synth"),
     /* undone, the playhead back at the start */
-    K("\x1a"), CTUI_HS_CLICK(28, 3), D,
+    K("\x1a"), CTUI_HS_CLICK(28, 4), D,
     /* a clip, its notes; stopped and armed: two by step input */
     K(CTRL_SHIFT_M), K(CTUI_HK_ENTER), D, TAP(97), TAP(103), D,
     /* undone */
@@ -602,7 +604,7 @@ static const CTUI_HARNESS_STEP takes_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* an audio track armed, the first bar looped; recorded 2.5 passes */
     K("\x14"), K(CTRL_SHIFT_R), K("\x0c"), K(F9), K(" "), CTUI_HS_WAIT(5000),
-    K(" "), CTUI_HS_UNTIL("takes on lanes"), CTUI_HS_CLICK(28, 3),
+    K(" "), CTUI_HS_UNTIL("takes on lanes"), CTUI_HS_CLICK(28, 4),
     /* the third take (cut short where it stopped: the clock's) deleted */
     K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTRL_DEL), Q,
     /* Take 1 comped whole, then Take 2's first grid step */
@@ -619,7 +621,7 @@ static const CTUI_HARNESS_STEP mixer_steps[] = {
     K("-6" CTUI_HK_ENTER), D,
     /* the first strip's fader dragged down, its solo clicked; undone
      * twice; Del: 0 dB again */
-    DRAG(3, 12, 3, 16), K("\x1b[<0;4;8M\x1b[<0;4;8m"), D, K("\x1a"), K("\x1a"),
+    DRAG(3, 13, 3, 17), K("\x1b[<0;4;9M\x1b[<0;4;9m"), D, K("\x1a"), K("\x1a"),
     D, K(CTUI_HK_HOME), K(CTUI_HK_DELETE), D,
     /* the help; Tab: the Arrangement again */
     K("?"), D, K(CTUI_HK_ESC), Q, K(CTUI_HK_TAB), D, BYE};
@@ -631,7 +633,7 @@ static const CTUI_HARNESS_STEP returns_steps[] = {
     /* the first track's send A up (alt+down twice: the pan, then A),
      * its B by a click and a drag; A's Pre */
     K(CTUI_HK_HOME), K(ALT_DOWN), K(ALT_DOWN), K(CTUI_HK_PGUP), K(CTUI_HK_PGUP),
-    K(CTUI_HK_PGUP), D, DRAG(4, 9, 4, 4), D, K(CTUI_HK_END), K(CTUI_HK_LEFT),
+    K(CTUI_HK_PGUP), D, DRAG(4, 10, 4, 5), D, K(CTUI_HK_END), K(CTUI_HK_LEFT),
     K(CTUI_HK_LEFT), K("P"), D,
     /* undone: Pre, the drag; the help */
     K("\x1a"), K("\x1a"), D, K("?"), D, K(CTUI_HK_ESC), Q, BYE};
@@ -642,8 +644,8 @@ static const CTUI_HARNESS_STEP drumret_steps[] = {
     K(CTRL_SHIFT_T), K("M"), K("a"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
     K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     /* the devices: two returns (ctrl+alt+T), the first shown; its Pre */
-    K(F6), K(CTRL_ALT_T), K(CTRL_ALT_T), D, K("\x1b[<0;4;33M\x1b[<0;4;33m"), D,
-    K("\x1b[<0;26;33M\x1b[<0;26;33m"), D,
+    K(F6), K(CTRL_ALT_T), K(CTRL_ALT_T), D, K("\x1b[<0;4;34M\x1b[<0;4;34m"), D,
+    K("\x1b[<0;26;34M\x1b[<0;26;34m"), D,
     /* A deleted (B now A), undone */
     K(CTRL_DEL), D, K("\x1a"), D, BYE};
 
@@ -656,7 +658,7 @@ static const CTUI_HARNESS_STEP automation_steps[] = {
     K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN), D,
     K(CTUI_HK_LEFT), K(CTRL_ALT_UP), K(CTRL_ALT_UP), K(CTRL_ALT_UP), D,
     /* the point moved a step on; a click makes one on the kick's lane */
-    K(CTUI_HK_RIGHT), K(SHIFT_RIGHT), D, K("\x1b[<0;60;7M\x1b[<0;60;7m"), D,
+    K(CTUI_HK_RIGHT), K(SHIFT_RIGHT), D, K("\x1b[<0;60;8M\x1b[<0;60;8m"), D,
     /* E: the sine's pan; the devices' first knob: its lane */
     K(CTUI_HK_UP), K("E"), D, K(F6), D, K(CTUI_HK_ESC), D,
     /* the sine's fader moved in the Mixer: overridden (↺), R back; A
@@ -686,30 +688,30 @@ static const CTUI_HARNESS_STEP fm_steps[] = {
     K(CTUI_HK_LEFT), D,
     /* e on the first knob again: FM's view (d8d), A picked; its decay's
      * corner dragged down and back (a lower sustain, a shorter decay) */
-    K(CTUI_HK_RIGHT), K("e"), D, DRAG(46, 26, 40, 31), D,
+    K(CTUI_HK_RIGHT), K("e"), D, DRAG(46, 27, 40, 32), D,
     /* B clicked; its partials (Tab), the second raised: the sine made the
      * user wave */
-    K("\x1b[<0;11;30M\x1b[<0;11;30m"), K(CTUI_HK_TAB), K(CTUI_HK_RIGHT),
+    K("\x1b[<0;11;31M\x1b[<0;11;31m"), K(CTUI_HK_TAB), K(CTUI_HK_RIGHT),
     K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), D,
     /* the next algorithm; the filter's envelope (5), its decay's time up */
     K(CTUI_HK_PGDN), K("5"), K(CTUI_HK_RIGHT), K("\x1b[1;2C"), K("\x1b[1;2C"),
     D, K(CTUI_HK_ESC), D,
     /* folding (d10a): B's folded column double-clicked open; the title
      * double-clicked, FM folded to it; again, back */
-    K("\x1b[<0;108;27M\x1b[<0;108;27m\x1b[<0;108;27M\x1b[<0;108;27m"), D,
-    K("\x1b[<0;10;24M\x1b[<0;10;24m\x1b[<0;10;24M\x1b[<0;10;24m"), D,
-    K("\x1b[<0;3;30M\x1b[<0;3;30m\x1b[<0;3;30M\x1b[<0;3;30m"), D, BYE};
+    K("\x1b[<0;108;28M\x1b[<0;108;28m\x1b[<0;108;28M\x1b[<0;108;28m"), D,
+    K("\x1b[<0;10;25M\x1b[<0;10;25m\x1b[<0;10;25M\x1b[<0;10;25m"), D,
+    K("\x1b[<0;3;31M\x1b[<0;3;31m\x1b[<0;3;31M\x1b[<0;3;31m"), D, BYE};
 
 /* the wheel over knobs: only the focused one turns */
 static const CTUI_HARNESS_STEP wheel_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), D, K("\x1b[<64;35;16M"), D,
-    CLICK(0, 35, 16), K("\x1b[<64;35;16M"), D, CLICK(0, 60, 20),
-    K("\x1b[<64;35;16M"), D, CLICK(0, 35, 16), K(CTUI_HK_ESC), D,
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), D, K("\x1b[<64;35;17M"), D,
+    CLICK(0, 35, 17), K("\x1b[<64;35;17M"), D, CLICK(0, 60, 21),
+    K("\x1b[<64;35;17M"), D, CLICK(0, 35, 17), K(CTUI_HK_ESC), D,
     /* the Mixer's: the wheel over the first fader (not held: nothing),
      * the fader clicked and wheeled (a step), a click off the strips,
      * the wheel again (nothing) */
-    K(CTUI_HK_TAB), K("\x1b[<64;3;8M"), D, CLICK(0, 3, 8), K("\x1b[<64;3;8M"),
-    D, CLICK(0, 50, 8), K("\x1b[<64;3;8M"), D, BYE};
+    K(CTUI_HK_TAB), K("\x1b[<64;3;9M"), D, CLICK(0, 3, 9), K("\x1b[<64;3;9M"),
+    D, CLICK(0, 50, 9), K("\x1b[<64;3;9M"), D, BYE};
 
 /* a ctrl+drag from (c0, r0) to (c1, r1): a time selection */
 #define CTRL_DRAG(c0, r0, c1, r1)                                              \
@@ -720,14 +722,14 @@ static const CTUI_HARNESS_STEP wheel_steps[] = {
 static const CTUI_HARNESS_STEP range_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q,
     /* sine and kick from beat 2 to bar 2; its menu: copied */
-    CTRL_DRAG(32, 4, 44, 6), D, CLICK(2, 36, 6), D, K("c"),
+    CTRL_DRAG(32, 5, 44, 7), D, CLICK(2, 36, 7), D, K("c"),
     /* the cursor at bar 3 on sine (a click: the selection dropped),
      * pasted: both tracks there, selected */
-    CLICK(0, 60, 4), D, K("\x16"), D,
+    CLICK(0, 60, 5), D, K("\x16"), D,
     /* the ruler's bar 1 beats 1-2 over every track; its menu, deleted */
-    CTRL_DRAG(28, 3, 35, 3), CLICK(2, 30, 3), D, K("e"), D, K("\x1a"), D,
+    CTRL_DRAG(28, 4, 35, 4), CLICK(2, 30, 4), D, K("e"), D, K("\x1a"), D,
     /* tri's empty bar 4: a MIDI clip its size from its menu */
-    CTRL_DRAG(76, 8, 91, 8), CLICK(2, 80, 8), D, K("h"), D, BYE};
+    CTRL_DRAG(76, 9, 91, 9), CLICK(2, 80, 9), D, K("h"), D, BYE};
 
 /* the time's edits over every track: silence put in, deleted; a bar
  * duplicated, undone; copied and pasted with its time */
@@ -735,11 +737,11 @@ static const CTUI_HARNESS_STEP time_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q,
     /* the ruler's bar 1: a bar of silence there (the song a bar on),
      * then that bar deleted (back) */
-    CTRL_DRAG(28, 3, 43, 3), D, K(CTRL_I), D, K(CTRL_SHIFT_DEL), D,
+    CTRL_DRAG(28, 4, 43, 4), D, K(CTRL_I), D, K(CTRL_SHIFT_DEL), D,
     /* bar 1 duplicated after it (what's after a bar on); undone */
-    CTRL_DRAG(28, 3, 43, 3), K(CTRL_SHIFT_D), D, K("\x1a"), D,
+    CTRL_DRAG(28, 4, 43, 4), K(CTRL_SHIFT_D), D, K("\x1a"), D,
     /* copied; the cursor at bar 4, pasted with its time */
-    K("\x03"), CLICK(0, 76, 4), K(CTRL_SHIFT_V), D, BYE};
+    K("\x03"), CLICK(0, 76, 5), K(CTRL_SHIFT_V), D, BYE};
 
 #define BACK7 "\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f"
 
@@ -747,30 +749,30 @@ static const CTUI_HARNESS_STEP time_steps[] = {
 static const CTUI_HARNESS_STEP menus_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* an empty lane's menu (bar 2 of Synth): a MIDI clip inserted */
-    CLICK(2, 44, 5), D, K("c"), D,
+    CLICK(2, 44, 6), D, K("c"), D,
     /* a double click on bar 4's empty lane: another clip */
-    CLICK(0, 76, 5), CLICK(0, 76, 5), D,
+    CLICK(0, 76, 6), CLICK(0, 76, 6), D,
     /* the first clip's menu */
-    CLICK(2, 47, 5), D, K(CTUI_HK_ESC),
+    CLICK(2, 47, 6), D, K(CTUI_HK_ESC),
     /* the ruler's menu at bar 3: 100 BPM in 3/4 from there */
-    CLICK(2, 60, 3), D, K("t"), D, K(BACK7 "100 3/4" CTUI_HK_ENTER), D,
+    CLICK(2, 60, 4), D, K("t"), D, K(BACK7 "100 3/4" CTUI_HK_ENTER), D,
     /* the transport's tempo clicked: 140 typed; the meter wheeled down */
-    CLICK(0, 10, 1), K(BACK7 "140" CTUI_HK_ENTER), D, K("\x1b[<65;20;1M"), D,
+    CLICK(0, 10, 2), K(BACK7 "140" CTUI_HK_ENTER), D, K("\x1b[<65;20;2M"), D,
     /* the grid fixed (ctrl+5), triplets (ctrl+3); the ruler's grid menu */
-    K("\x1b[53;5u"), K("\x1b[51;5u"), D, CLICK(0, 24, 3), D, K(CTUI_HK_ESC),
+    K("\x1b[53;5u"), K("\x1b[51;5u"), D, CLICK(0, 24, 4), D, K(CTUI_HK_ESC),
     /* the key's menu (the transport's): A minor (its scales' list), locked */
-    CLICK(0, 36, 1), D, K("r"), D, K(CTUI_HK_END), K(CTUI_HK_UP), K(CTUI_HK_UP),
-    K(CTUI_HK_ENTER), CLICK(0, 36, 1), K("s"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
-    D, K(CTUI_HK_ENTER), CLICK(0, 36, 1), K("l"), D,
+    CLICK(0, 36, 2), D, K("r"), D, K(CTUI_HK_END), K(CTUI_HK_UP), K(CTUI_HK_UP),
+    K(CTUI_HK_ENTER), CLICK(0, 36, 2), K("s"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    D, K(CTUI_HK_ENTER), CLICK(0, 36, 2), K("l"), D,
     /* the first clip's notes (a double click): the rows out of key; an
      * empty cell's menu, a note added there (A3) */
-    CLICK(0, 47, 5), CLICK(0, 47, 5), D, CLICK(2, 12, 22), D, K("a"), D,
+    CLICK(0, 47, 6), CLICK(0, 47, 6), D, CLICK(2, 12, 23), D, K("a"), D,
     /* draw mode (b): a note drawn on G3 a beat long; up a degree (A3:
      * the key's); its velocity dragged down */
-    K("b"), DRAG(20, 24, 31, 24), D, K("\x1b[1;2A"), D, K("\x1b[<0;20;31M"),
-    K("\x1b[<32;20;33M"), K("\x1b[<0;20;33m"), D,
+    K("b"), DRAG(20, 25, 31, 25), D, K("\x1b[1;2A"), D, K("\x1b[<0;20;32M"),
+    K("\x1b[<32;20;34M"), K("\x1b[<0;20;34m"), D,
     /* the Arrangement: + Audio; the devices' + : a menu of what to add */
-    K(CTUI_HK_ESC), K(CTUI_HK_ESC), CLICK(0, 10, 8), D, CLICK(0, 3, 25), D,
+    K(CTUI_HK_ESC), K(CTUI_HK_ESC), CLICK(0, 10, 9), D, CLICK(0, 3, 26), D,
     K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, BYE};
 
 /* d9c: latency shown -- a limiter's on its title, the Mixer's row and
@@ -787,10 +789,10 @@ static const CTUI_HARNESS_STEP latency_steps[] = {
     K(CTUI_HK_ENTER), D,
     /* its lookahead focused (a click), up to 6 ms (the wheel) while it
      * plays: built again for it */
-    CLICK(0, 33, 26), K("\x1b[<64;33;26M"), CTUI_HS_WAIT(300), D,
+    CLICK(0, 33, 27), K("\x1b[<64;33;27M"), CTUI_HS_WAIT(300), D,
     /* the Mixer: its row, the song's total; a strip's menu, the option
      * on */
-    K(CTUI_HK_ESC), K(CTUI_HK_TAB), D, CLICK(2, 3, 5), D, K("l"), D, BYE};
+    K(CTUI_HK_ESC), K(CTUI_HK_TAB), D, CLICK(2, 3, 6), D, K("l"), D, BYE};
 
 /* d9e: a track frozen from its header's menu -- the box, then ❄ and its
  * clips icy, its devices greyed and locked, the Mixer's ❄, the menu's
@@ -798,38 +800,38 @@ static const CTUI_HARNESS_STEP latency_steps[] = {
 static const CTUI_HARNESS_STEP freeze_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
     /* sine's header menu: Freeze track */
-    CLICK(2, 3, 4), D, K("f"), CTUI_HS_UNTIL("frozen (its tail"), D,
+    CLICK(2, 3, 5), D, K("f"), CTUI_HS_UNTIL("frozen (its tail"), D,
     /* its devices: greyed; a knob stepped: locked */
     K(F6), K(CTUI_HK_RIGHT), K(CTUI_HK_UP), D, K(CTUI_HK_ESC),
     /* the Mixer's strip; its menu: Unfreeze, the tail's choices */
-    K(CTUI_HK_TAB), D, K(CTUI_HK_TAB), CLICK(2, 3, 4), D, K("z"), D,
+    K(CTUI_HK_TAB), D, K(CTUI_HK_TAB), CLICK(2, 3, 5), D, K("z"), D,
     K(CTUI_HK_ESC), K(CTUI_HK_ESC),
     /* unfrozen */
-    CLICK(2, 3, 4), K("f"), D, BYE};
+    CLICK(2, 3, 5), K("f"), D, BYE};
 
 /* d9f: sine frozen, flattened (an audio track of its file), undone;
  * bounced to a new track under it */
 static const CTUI_HARNESS_STEP bounce_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"), CLICK(2, 3, 4), K("f"),
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"), CLICK(2, 3, 5), K("f"),
     CTUI_HS_UNTIL("frozen (its tail"), Q,
     /* its menu: Flatten */
-    CLICK(2, 3, 4), D, K("t"), D,
+    CLICK(2, 3, 5), D, K("t"), D,
     /* undone: frozen again */
     K("\x1a"), D,
     /* Bounce to new track */
-    CLICK(2, 3, 4), K("b"), CTUI_HS_UNTIL("bounced to"), D, BYE};
+    CLICK(2, 3, 5), K("b"), CTUI_HS_UNTIL("bounced to"), D, BYE};
 
 /* the tempo lane: points made, ramped, dragged, taken out */
 static const CTUI_HARNESS_STEP tempo_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q, K("\x1bt"), D,
     /* a point high at col 60, one low at col 90 */
-    CLICK(0, 60, 4), D, CLICK(0, 90, 6), D,
+    CLICK(0, 60, 5), D, CLICK(0, 90, 7), D,
     /* the first point's menu: a ramp to the next */
-    CLICK(2, 28, 5), D, K("r"), D,
+    CLICK(2, 28, 6), D, K("r"), D,
     /* the low point dragged up a row */
-    DRAG(90, 6, 90, 5), D,
+    DRAG(90, 7, 90, 6), D,
     /* the high one out (a double click), undone */
-    CLICK(0, 60, 4), CLICK(0, 60, 4), D, K("\x1a"), D,
+    CLICK(0, 60, 5), CLICK(0, 60, 5), D, K("\x1a"), D,
     /* hidden */
     K("\x1bt"), D, BYE};
 
@@ -839,12 +841,12 @@ static const CTUI_HARNESS_STEP modulation_steps[] = {
     K(CTRL_SHIFT_T), K("M"), K("a"), Q, K(CTUI_HK_ENTER), D,
     /* LFO 1 dragged onto the cutoff: a row (its amount 25 %), the ring's
      * mark */
-    DRAG(83, 26, 37, 26), D,
+    DRAG(83, 27, 37, 27), D,
     /* the cutoff's menu (a right click): its lane added; the menu again */
-    K("\x1b[<2;37;26M"), K("\x1b[<2;37;26m"), D, K("a"), D, K("\x1b[<2;37;26M"),
-    K("\x1b[<2;37;26m"), D, K(CTUI_HK_ESC), D,
+    K("\x1b[<2;37;27M"), K("\x1b[<2;37;27m"), D, K("a"), D, K("\x1b[<2;37;27M"),
+    K("\x1b[<2;37;27m"), D, K(CTUI_HK_ESC), D,
     /* the new row's target: its list (a click), grouped by the knobs' */
-    K("\x1b[<0;144;28M\x1b[<0;144;28m"), D, K(CTUI_HK_ESC), BYE};
+    K("\x1b[<0;144;29M\x1b[<0;144;29m"), D, K(CTUI_HK_ESC), BYE};
 
 #define CTRL_UP "\x1b[1;5A"
 
@@ -853,12 +855,12 @@ static const CTUI_HARNESS_STEP lfo_steps[] = {
     /* the synth on a new track; LFO 1's view clicked: its editor, the
      * sine dim */
     K(CTRL_SHIFT_T), K("M"), K("a"), Q, K(CTUI_HK_ENTER), Q,
-    K("\x1b[<0;83;26M\x1b[<0;83;26m"), D,
+    K("\x1b[<0;83;27M\x1b[<0;83;27m"), D,
     /* Enter: the sine as points; at 1/4 its peak lowered, its segment
      * bent; a point clicked in at 9/16, low */
     K(CTUI_HK_ENTER), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT),
     K(CTUI_HK_RIGHT), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
-    K(CTRL_UP), K(CTRL_UP), D, K("\x1b[<0;120;36M\x1b[<0;120;36m"), D,
+    K(CTRL_UP), K(CTRL_UP), D, K("\x1b[<0;120;37M\x1b[<0;120;37m"), D,
     /* 5: a square instead; undone; Esc: the devices, the view drawn */
     K("5"), D, K("\x1a"), D, K(CTUI_HK_ESC), D, BYE};
 
@@ -888,65 +890,79 @@ static const CTUI_HARNESS_STEP plugins_steps[] = {
 static const CTUI_HARNESS_STEP colours_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q,
     /* the first track's header: its menu, Colour, Orange */
-    CLICK(2, 5, 4), D, K("o"), D, K("o"), D,
+    CLICK(2, 5, 5), D, K("o"), D, K("o"), D,
     /* undone: the palette's again */
     K("\x1a"), D,
     /* zoomed in four times, the lanes taller three times */
     K("===="), K("\x1b=\x1b=\x1b="), D,
     /* the song's overview clicked near its end */
-    CLICK(0, 100, 17), D, BYE};
+    CLICK(0, 100, 18), D, BYE};
+
+/* the menu bar's menus, then tracks picked apart and grouped */
+static const CTUI_HARNESS_STEP select_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), D,
+    /* a click on File, Right to Edit, Esc; F10 */
+    CLICK(0, 13, 1), D, K(CTUI_HK_RIGHT), D, K(CTUI_HK_ESC), D, K("\x1b[21~"),
+    D, K(CTUI_HK_ESC),
+    /* the bar shut: a header's menu is its own, Right stays in it */
+    K("\x1b[<2;8;5M"), K("\x1b[<2;8;5m"), D, K(CTUI_HK_RIGHT), D,
+    K(CTUI_HK_ESC), D, K(CTUI_HK_ESC),
+    /* ctrl+click the first and the third header, ctrl+G, undone */
+    K("\x1b[<16;8;5M"), K("\x1b[<16;8;5m"), K("\x1b[<16;8;9M"),
+    K("\x1b[<16;8;9m"), D, K("\x07"), D, K("\x1a"), D, BYE};
 
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
   int song; /* the fixture */
   int rows, cols;
-} cases[] = {{"arrange", arrange_steps, 1, 30, 110},
-             {"devices", devices_steps, 1, 30, 110},
-             {"roll", roll_steps, 1, 34, 110},
-             {"starter", starter_steps, 0, 34, 120},
-             {"browser", browser_steps, 0, 30, 110},
-             {"audio", audio_steps, 0, 30, 110},
-             {"import", import_steps, 0, 30, 110},
-             {"projects", projects_steps, 0, 30, 130},
-             {"autosave", autosave_steps, 0, 30, 110},
-             {"cliplook", cliplook_steps, 1, 30, 110},
-             {"moves", moves_steps, 1, 30, 110},
-             {"search", search_steps, 0, 30, 110},
-             {"rollband", rollband_steps, 1, 34, 110},
-             {"library", library_steps, 0, 30, 110},
-             {"libplace", libplace_steps, 0, 30, 110},
-             {"inputs", inputs_steps, 0, 30, 110},
-             {"record", record_steps, 0, 30, 110},
-             {"midirec", midirec_steps, 0, 34, 110},
-             {"takes", takes_steps, 0, 34, 110},
-             {"mixer", mixer_steps, 1, 40, 110},
-             {"returns", returns_steps, 1, 40, 110},
-             {"drumret", drumret_steps, 0, 40, 110},
-             {"automation", automation_steps, 1, 40, 110},
-             {"export", export_steps, 1, 40, 110},
-             {"modulation", modulation_steps, 0, 40, 200},
-             {"lfo", lfo_steps, 0, 40, 200},
-             {"plugins", plugins_steps, 0, 34, 110},
-             {"fm", fm_steps, 0, 40, 200},
-             {"menus", menus_steps, 0, 34, 120},
-             {"tempo", tempo_steps, 0, 34, 120},
-             {"latency", latency_steps, 1, 40, 110},
-             {"freeze", freeze_steps, 1, 40, 110},
-             {"bounce", bounce_steps, 1, 40, 110},
-             {"bands", bands_steps, 1, 40, 200},
-             {"duck", duck_steps, 1, 40, 200},
-             {"monitors", monitors_steps, 1, 40, 200},
-             {"split", split_steps, 1, 40, 200},
-             {"midifx", midifx_steps, 1, 40, 200},
-             {"convolver", convolver_steps, 1, 40, 200},
-             {"granular", granular_steps, 0, 40, 200},
-             {"midirack", midirack_steps, 1, 40, 200},
-             {"rackmod", rackmod_steps, 1, 40, 200},
-             {"wheel", wheel_steps, 1, 30, 110},
-             {"range", range_steps, 1, 30, 110},
-             {"time", time_steps, 1, 30, 110},
-             {"colours", colours_steps, 1, 30, 110}};
+} cases[] = {{"arrange", arrange_steps, 1, 31, 110},
+             {"select", select_steps, 1, 31, 110},
+             {"devices", devices_steps, 1, 31, 110},
+             {"roll", roll_steps, 1, 35, 110},
+             {"starter", starter_steps, 0, 35, 120},
+             {"browser", browser_steps, 0, 31, 110},
+             {"audio", audio_steps, 0, 31, 110},
+             {"import", import_steps, 0, 31, 110},
+             {"projects", projects_steps, 0, 31, 130},
+             {"autosave", autosave_steps, 0, 31, 110},
+             {"cliplook", cliplook_steps, 1, 31, 110},
+             {"moves", moves_steps, 1, 31, 110},
+             {"search", search_steps, 0, 31, 110},
+             {"rollband", rollband_steps, 1, 35, 110},
+             {"library", library_steps, 0, 31, 110},
+             {"libplace", libplace_steps, 0, 31, 110},
+             {"inputs", inputs_steps, 0, 31, 110},
+             {"record", record_steps, 0, 31, 110},
+             {"midirec", midirec_steps, 0, 35, 110},
+             {"takes", takes_steps, 0, 35, 110},
+             {"mixer", mixer_steps, 1, 41, 110},
+             {"returns", returns_steps, 1, 41, 110},
+             {"drumret", drumret_steps, 0, 41, 110},
+             {"automation", automation_steps, 1, 41, 110},
+             {"export", export_steps, 1, 41, 110},
+             {"modulation", modulation_steps, 0, 41, 200},
+             {"lfo", lfo_steps, 0, 41, 200},
+             {"plugins", plugins_steps, 0, 35, 110},
+             {"fm", fm_steps, 0, 41, 200},
+             {"menus", menus_steps, 0, 35, 120},
+             {"tempo", tempo_steps, 0, 35, 120},
+             {"latency", latency_steps, 1, 41, 110},
+             {"freeze", freeze_steps, 1, 41, 110},
+             {"bounce", bounce_steps, 1, 41, 110},
+             {"bands", bands_steps, 1, 41, 200},
+             {"duck", duck_steps, 1, 41, 200},
+             {"monitors", monitors_steps, 1, 41, 200},
+             {"split", split_steps, 1, 41, 200},
+             {"midifx", midifx_steps, 1, 41, 200},
+             {"convolver", convolver_steps, 1, 41, 200},
+             {"granular", granular_steps, 0, 41, 200},
+             {"midirack", midirack_steps, 1, 41, 200},
+             {"rackmod", rackmod_steps, 1, 41, 200},
+             {"wheel", wheel_steps, 1, 31, 110},
+             {"range", range_steps, 1, 31, 110},
+             {"time", time_steps, 1, 31, 110},
+             {"colours", colours_steps, 1, 31, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

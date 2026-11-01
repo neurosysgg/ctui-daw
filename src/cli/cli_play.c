@@ -170,7 +170,9 @@ int daw_cli_cmd_play(int argc, char **argv) {
   double seconds = 0;
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
-      threads = atoi(argv[++i]);
+      if (!daw_cli_threads(argv[++i], &threads)) {
+        return 2;
+      }
     } else if (strcmp(argv[i], "--ahead") == 0 && i + 1 < argc) {
       ahead_ms = atoi(argv[++i]);
     } else if (strcmp(argv[i], "--stats") == 0) {
@@ -239,7 +241,8 @@ int daw_cli_cmd_play(int argc, char **argv) {
    * on them */
   unsigned rt = 0;
   const int set =
-      threads >= 0 ? threads : (int)daw_screen_config_number("threads", 0.0);
+      threads >= 0 ? threads
+                   : daw_cpu_setting(daw_screen_config_number("threads", 0.0));
   DAW_POOL *pool = daw_driver_pool(d, daw_cpu_threads(set), &rt);
   char folder[4096];
   const char *song =

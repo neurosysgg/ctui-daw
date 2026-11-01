@@ -62,7 +62,7 @@ static int begin_take(SCREEN *s) {
     snprintf(s->msg, sizeof s->msg, "%s",
              armed || midi ? "Out of memory."
                            : "No track armed with an input, nor a MIDI track "
-                             "(ctrl+shift+R arms the selected one).");
+                             "(ctrl+alt+R arms the selected one).");
     return 0;
   }
   char dir[4096], err[512];

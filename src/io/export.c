@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "analysis/r128.h"
@@ -22,6 +23,7 @@
  * each, from frame hist_first) and the outputs made */
 typedef struct {
   char path[4400];
+  char part[4440]; /* where it's written until it's whole (daw_wav_part) */
   int track;
   DAW_WAV_WRITER *w;
   UDSP_R128 *loud;
@@ -116,7 +118,8 @@ static int open_writers(DAW_EXPORT *x, char *err, size_t errlen) {
   const uint32_t rate = x->set.rate ? x->set.rate : x->p->rate;
   for (size_t k = 0; k < x->n_out; k++) {
     OUT *o = &x->out[k];
-    o->w = daw_wav_create_file(o->path, rate, 2, fmt,
+    daw_wav_part(o->path, o->part, sizeof o->part);
+    o->w = daw_wav_create_file(o->part, rate, 2, fmt,
                                x->set.file == DAW_EXPORT_FLAC, err, errlen);
     if (!o->w) {
       return 0;
@@ -134,8 +137,8 @@ void daw_export_close(DAW_EXPORT *x) {
     if (o->w) {
       daw_wav_close(o->w);
       o->w = NULL;
-      if (!x->done) {
-        unlink(o->path); /* an unfinished file: gone */
+      if (strcmp(o->part, o->path)) {
+        unlink(o->part); /* an unfinished file: gone, what path held stands */
       }
     }
     free(o->loud);
@@ -157,6 +160,27 @@ void daw_export_close(DAW_EXPORT *x) {
   free(x->frames);
   free(x->gained);
   free(x);
+}
+
+int daw_export_taken(const DAW_PROJECT *p, const DAW_EXPORT_SET *set,
+                     char *found, size_t cap) {
+  struct stat st;
+  const char *ext = set->file == DAW_EXPORT_FLAC ? ".flac" : ".wav";
+  snprintf(found, cap, "%s", set->path);
+  int n = !stat(found, &st);
+  const size_t tracks =
+      p->n_tracks < DAW_RENDER_STEMS ? p->n_tracks : DAW_RENDER_STEMS;
+  for (size_t i = 0; set->stems && i < tracks; i++) {
+    char stem[4400];
+    stem_path(stem, sizeof stem, set->path, p, (int)i, ext);
+    if (!stat(stem, &st)) {
+      if (!n) {
+        snprintf(found, cap, "%s", stem);
+      }
+      n++;
+    }
+  }
+  return n;
 }
 
 DAW_EXPORT *daw_export_open(const DAW_PROJECT *p, const DAW_EXPORT_SET *set,
@@ -397,15 +421,28 @@ int daw_export_step(DAW_EXPORT *x, size_t frames, char *err, size_t errlen) {
     }
     return 1;
   }
+  /* all closed first: a file that failed leaves every path as it was */
+  int ok = 1;
   for (size_t k = 0; k < x->n_out; k++) {
     OUT *o = &x->out[k];
-    const int ok = daw_wav_close(o->w);
-    o->w = NULL;
-    if (!ok) {
+    if (!daw_wav_close(o->w) && ok) {
       snprintf(err, errlen, "%s: write failed", o->path);
-      unlink(o->path);
-      return -1;
+      ok = 0;
     }
+    o->w = NULL;
+  }
+  for (size_t k = 0; k < x->n_out; k++) {
+    OUT *o = &x->out[k];
+    if (!ok) {
+      if (strcmp(o->part, o->path)) {
+        unlink(o->part);
+      }
+    } else if (!daw_wav_commit(o->part, o->path, err, errlen)) {
+      ok = 0;
+    }
+  }
+  if (!ok) {
+    return -1;
   }
   x->done = 1;
   return 0;

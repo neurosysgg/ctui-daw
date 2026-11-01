@@ -276,9 +276,16 @@ static int add_dir(GZ *g, const char *dir, const char *rel, const char *top,
     snprintf(sub, sizeof sub, "%s%s%s", rel, rel[0] ? "/" : "", names[i]);
     snprintf(full, sizeof full, "%s/%s", dir, sub);
     snprintf(in_tar, sizeof in_tar, "%s/%s", top, sub);
-    struct stat s;
+    struct stat s, l;
     if (stat(full, &s) != 0) {
       continue; /* gone meanwhile, or a broken link */
+    }
+    if (S_ISDIR(s.st_mode) && !lstat(full, &l) && S_ISLNK(l.st_mode)) {
+      /* a link to a file goes in as the file; to a folder it could take
+       * anything, a library or the whole home, or never end */
+      snprintf(err, errlen, "%s is a link to a folder: not packed", sub);
+      ok = 0;
+      break;
     }
     if (S_ISDIR(s.st_mode)) {
       char slashed[4402];
@@ -580,7 +587,11 @@ static int tar_header(TAR *t) {
       }
     }
   }
-  /* links, devices, global pax headers: their data skipped */
+  /* links, devices, global pax headers: their data skipped; the first two
+   * counted, a package's reader says so */
+  if (type == '1' || type == '2' || type == '3' || type == '4' || type == '6') {
+    t->st->skipped++;
+  }
   t->state = t->left ? T_DATA : t->pad ? T_PAD : T_HEAD;
   if (t->state == T_HEAD) {
     close_file(t);

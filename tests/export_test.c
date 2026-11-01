@@ -5,6 +5,7 @@
  * loudness normalized to, another rate, a range, dither the same twice,
  * FLAC, an unfinished export's files gone */
 
+#include <dirent.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -281,9 +282,39 @@ static void test_unfinished(DAW_PROJECT *p) {
   DAW_EXPORT *x = daw_export_open(p, &set, NULL, err, sizeof err);
   daw_export_step(x, 1000, err, sizeof err);
   struct stat st;
-  const int was = stat(f, &st) == 0;
   daw_export_close(x);
-  DAW_TEST_ASSERT(was && stat(f, &st) != 0, "stopped half way: its file gone");
+  DAW_TEST_ASSERT(stat(f, &st) != 0, "stopped half way: no file");
+
+  /* over last week's mix: stopped, it stands; finished, it's replaced */
+  FILE *old = fopen(f, "wb");
+  if (old) {
+    fputs("last week", old);
+    fclose(old);
+  }
+  char found[4400] = "";
+  DAW_TEST_ASSERT(daw_export_taken(p, &set, found, sizeof found) == 1 &&
+                      !strcmp(found, f),
+                  "the file that's there found for the question");
+  x = daw_export_open(p, &set, NULL, err, sizeof err);
+  daw_export_step(x, 1000, err, sizeof err);
+  daw_export_close(x);
+  DAW_TEST_ASSERT(!stat(f, &st) && st.st_size == 9,
+                  "stopped half way over a file: the file as it was");
+  DAW_EXPORT *y;
+  run(p, &set, &y);
+  daw_export_close(y);
+  DAW_TEST_ASSERT(!stat(f, &st) && st.st_size > 9, "finished: replaced");
+  unlink(f);
+  /* what's left beside it */
+  DIR *d = opendir(dir);
+  int parts = 0;
+  for (struct dirent *e; d && (e = readdir(d));) {
+    parts += strstr(e->d_name, ".part") != NULL;
+  }
+  if (d) {
+    closedir(d);
+  }
+  DAW_TEST_ASSERT(!parts, "no part file left");
 }
 
 int main(void) {

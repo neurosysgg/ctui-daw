@@ -2,10 +2,13 @@
 
 #include "cli_internal.h"
 
+#include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 
 #include "engine/pool.h"
 #include "engine/render.h"
@@ -19,12 +22,30 @@
 
 /* render and export: a song offline, into a file */
 
+int daw_cli_threads(const char *text, int *out) {
+  char *end;
+  errno = 0;
+  const long n = strtol(text, &end, 10);
+  if (!*text || *end || errno || n < 0) {
+    fprintf(stderr, "ctui-daw: --threads %s: a number, 0 for one a core\n",
+            text);
+    return 0;
+  }
+  const unsigned most = daw_cpu_threads_max();
+  if ((unsigned long)n > most) {
+    fprintf(stderr, "ctui-daw: --threads %ld: %u at most here\n", n, most);
+  }
+  *out = (unsigned long)n > most ? (int)most : (int)n;
+  return 1;
+}
+
 /* a render's threads (ctui-wm's notes/daw-threads.md p2): --threads N,
  * else config.json's "threads", 0 (either) a physical core each; NULL
  * for one */
 static DAW_POOL *render_pool(int asked) {
   const int set =
-      asked >= 0 ? asked : (int)daw_screen_config_number("threads", 0.0);
+      asked >= 0 ? asked
+                 : daw_cpu_setting(daw_screen_config_number("threads", 0.0));
   const unsigned n = daw_cpu_threads(set);
   return n > 1 ? daw_pool_new(n) : NULL;
 }
@@ -39,6 +60,19 @@ static void plugin_failed(void) {
   }
 }
 
+/* ctrl+C in a render or an export: the file it replaces stands */
+static volatile sig_atomic_t stop_asked;
+
+static void on_stop(int sig) {
+  (void)sig;
+  stop_asked = 1;
+}
+
+static void catch_stop(void) {
+  signal(SIGINT, on_stop);
+  signal(SIGTERM, on_stop);
+}
+
 int daw_cli_cmd_render(int argc, char **argv) {
   if (argc < 2) {
     daw_cli_usage();
@@ -51,7 +85,9 @@ int daw_cli_cmd_render(int argc, char **argv) {
     if (strcmp(argv[i], "--tail-ms") == 0 && i + 1 < argc) {
       tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
     } else if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
-      threads = atoi(argv[++i]);
+      if (!daw_cli_threads(argv[++i], &threads)) {
+        return 2;
+      }
     } else if (strcmp(argv[i], "--float") == 0) {
       fmt = DAW_WAV_FLOAT;
     } else {
@@ -74,7 +110,9 @@ int daw_cli_cmd_render(int argc, char **argv) {
     return 1;
   }
   plugin_failed();
-  DAW_WAV_WRITER *w = daw_wav_create(argv[1], p->rate, fmt, err, sizeof(err));
+  char part[4400];
+  daw_wav_part(argv[1], part, sizeof part);
+  DAW_WAV_WRITER *w = daw_wav_create(part, p->rate, fmt, err, sizeof(err));
   if (!w) {
     fprintf(stderr, "ctui-daw: %s\n", err);
     daw_render_close(&r);
@@ -84,15 +122,28 @@ int daw_cli_cmd_render(int argc, char **argv) {
   }
   static float buf[4096 * 2];
   size_t n, total = 0;
-  while ((n = daw_render_next(&r, buf, 4096)) > 0) {
-    daw_wav_write(w, buf, n);
+  catch_stop();
+  int ok = 1;
+  while (!stop_asked && (n = daw_render_next(&r, buf, 4096)) > 0) {
+    ok = daw_wav_write(w, buf, n) && ok;
     total += n;
   }
-  int ok = daw_wav_close(w);
+  ok = daw_wav_close(w) && ok;
   daw_render_close(&r);
   daw_pool_free(host.pool);
-  if (!ok) {
-    fprintf(stderr, "ctui-daw: %s: write failed\n", argv[1]);
+  if (!ok || stop_asked) {
+    if (strcmp(part, argv[1])) {
+      unlink(part);
+    }
+    if (stop_asked) {
+      fprintf(stderr, "ctui-daw: stopped: %s not written\n", argv[1]);
+    } else {
+      fprintf(stderr, "ctui-daw: %s: write failed\n", argv[1]);
+    }
+    ok = 0;
+  } else if (!daw_wav_commit(part, argv[1], err, sizeof err)) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+    ok = 0;
   } else {
     printf("%s: %zu frames, %.3f s\n", argv[1], total, (double)total / p->rate);
   }
@@ -129,7 +180,9 @@ int daw_cli_cmd_export(int argc, char **argv) {
     } else if (!strcmp(argv[i], "--tail-ms") && i + 1 < argc) {
       set.tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
     } else if (!strcmp(argv[i], "--threads") && i + 1 < argc) {
-      threads = atoi(argv[++i]);
+      if (!daw_cli_threads(argv[++i], &threads)) {
+        return 2;
+      }
     } else {
       daw_cli_usage();
       return 2;
@@ -148,8 +201,13 @@ int daw_cli_cmd_export(int argc, char **argv) {
   daw_plugins_bridge(&host, 1);
   DAW_EXPORT *x = daw_export_open(p, &set, &host, err, sizeof err);
   int r = x ? 1 : -1;
-  while (r > 0) {
+  catch_stop();
+  while (r > 0 && !stop_asked) {
     r = daw_export_step(x, 4096, err, sizeof err);
+  }
+  if (r > 0) {
+    r = -1;
+    snprintf(err, sizeof err, "stopped: %s not written", argv[1]);
   }
   plugin_failed();
   if (r < 0) {

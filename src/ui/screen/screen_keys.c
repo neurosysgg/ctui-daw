@@ -142,11 +142,37 @@ void daw_screen_play(SCREEN *s, int from_cursor) {
   s->active = 1;
 }
 
+/* kitty keeps ctrl+shift+ for itself (E its hints, T a tab, S, R, O, V, X ...)
+ * before we see them, whatever the keyboard protocol says: each of ours is
+ * ctrl+alt+ too, and M a MIDI track, ctrl+alt+T being a return's */
+static void chord(CTUI_KEYPRESS_EVENT_DATA *k) {
+  if (k->type != CTUI_KEY_CHAR || !(k->mods & CTUI_MOD_ALT)) {
+    return;
+  }
+  switch (k->ch) {
+  case 0x0d: /* ctrl+alt+M */
+    k->ch = 0x14;
+    break;
+  case 0x04: /* D */
+  case 0x05: /* E */
+  case 0x0f: /* O */
+  case 0x12: /* R */
+  case 0x13: /* S */
+  case 0x16: /* V */
+  case 0x18: /* X */
+    break;
+  default:
+    return;
+  }
+  k->mods = (k->mods & ~(unsigned)CTUI_MOD_ALT) | CTUI_MOD_SHIFT;
+}
+
 int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   CTUI_KEYPRESS_EVENT_DATA *k = ev->event_data;
   s->msg[0] = '\0';
-  if (daw_screen_menu_key(s, k)) {
+  chord(k);
+  if (daw_screen_bar_key(s, k) || daw_screen_menu_key(s, k)) {
     return 1;
   }
   if (k->type == CTUI_KEY_ESC && daw_loader_has(s->loader, IMPORT_KEY)) {
@@ -392,7 +418,7 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   case '[':
   case ']':
-    s->anchor = -1;
+    daw_screen_tracks_one(s);
     daw_screen_select_track(
         s, daw_arr_step_track(s->p, s->track, k->ch == '[' ? -1 : 1));
     s->reveal = 1;

@@ -102,9 +102,12 @@ int mus_pcm_open_done(MUS_PCM_DECODER *state, const char *path, long sample_rate
     ok = ok && b >= 1 && b <= 32;
   }
   struct stat st;
-  if (ok && fstat(fileno(state->f), &st) == 0 && st.st_size > state->data_start &&
-      state->data_size > (long)st.st_size - state->data_start) {
-    state->data_size = (long)st.st_size - state->data_start; /* a header that overstates */
+  if (ok && fstat(fileno(state->f), &st) == 0) {
+    /* a header that overstates, or points past the end: what's there */
+    const long room = (long)st.st_size > state->data_start ? (long)st.st_size - state->data_start : 0;
+    if (state->data_size > room) {
+      state->data_size = room;
+    }
   }
   state->bytes_per_sample = (b + 7) / 8;
   long frame_bytes = (long)state->channels * state->bytes_per_sample;

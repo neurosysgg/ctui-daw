@@ -75,10 +75,10 @@ static const ITEM ARRANGE[] = {
     {"(its automation)", "Copied with it, the ruler's with the tempo too"},
     {"Del  ctrl+L  Esc", "The selection deleted (the gap left), looped, "
                          "dropped"},
-    {"ctrl+shift+Del  ctrl+I",
+    {"ctrl+I  ctrl+shift+Del",
      "Its time deleted / as much silence put in (every track)"},
-    {"ctrl+shift+X V D", "Its time cut / pasted at the cursor / duplicated "
-                         "(what's after moves)"},
+    {"ctrl+alt+X V D", "Its time cut / pasted at the cursor / duplicated "
+                       "(what's after moves)"},
     {"right click it", "Its menu: loop, cut, copy, delete, the time's; a "
                        "clip its size"},
 };
@@ -180,7 +180,7 @@ static const ITEM AUDIO[] = {
 
 static const ITEM ARRANGE_TRACKS[] = {
     {"ctrl+T", "A new audio track after the selected one"},
-    {"ctrl+shift+T", "A new MIDI track after the selected one"},
+    {"ctrl+alt+M", "A new MIDI track after the selected one"},
     {"ctrl+alt+T", "A new return track (A, B, ...: after them all)"},
     {"ctrl+G", "The tracks selected into a group"},
     {"ctrl+alt+↑ ↓", "The tracks selected moved (or drag a name)"},
@@ -188,14 +188,14 @@ static const ITEM ARRANGE_TRACKS[] = {
     {"Enter  click ▾", "Fold / unfold a group"},
     {"ctrl+R", "Rename the track"},
     {"ctrl+Del", "Delete the tracks selected"},
-    {"shift+click", "A range of tracks"},
+    {"ctrl+click", "One more track selected, or one less (either button)"},
+    {"alt+click", "A run of tracks (shift+click where the terminal passes it)"},
     {"drag the line", "The devices taller / lower"},
 };
 
 static const ITEM RECORD[] = {
-    {"click ●  ctrl+shift+R",
-     "Arm the track (the others off; ctrl+click: more)"},
-    {"click Auto  ctrl+shift+O", "Monitoring: Auto / In / Off"},
+    {"click ●  ctrl+alt+R", "Arm the track (the others off; ctrl+click: more)"},
+    {"click Auto  ctrl+alt+O", "Monitoring: Auto / In / Off"},
     {"click its input  ctrl+shift+I", "Its input: a source's channel or pair"},
     {"(armed)", "Its meter shows the input"},
     {"(MIDI, armed)", "The keyboard and MIDI in play it, selected or not"},
@@ -357,16 +357,17 @@ static const ITEM MACROS[] = {
 
 static const ITEM PROJECT[] = {
     {"ctrl+Z", "Undo"},
-    {"ctrl+shift+Z ctrl+Y", "Redo"},
+    {"ctrl+Y ctrl+shift+Z", "Redo"},
     {"ctrl+S", "Save (the first time: asks for its folder)"},
-    {"ctrl+shift+S", "Save in another folder"},
+    {"ctrl+alt+S", "Save in another folder"},
     {"ctrl+O", "The projects: open one, p pack it"},
-    {"ctrl+shift+E", "Export audio: the song or the loop, WAV / FLAC, "
-                     "stems, normalized"},
+    {"ctrl+alt+E", "Export audio: the song or the loop, WAV / FLAC, "
+                   "stems, normalized"},
 };
 
 static const ITEM WINDOW[] = {
     {"?", "These keys"},
+    {"F10  click a title", "The menu bar; ← → its menus"},
     {"ctrl+Q", "Quit (unsaved changes: asked once)"},
 };
 

@@ -110,7 +110,7 @@ SFZ instruments and sample folders stay where they are and are named by path, so
   projects folder (`~/Music/ctui-daw`, or `"projects"` in
   [config.json](config.md)). A bare name goes under the projects folder, and `~`
   means your home.
-- **ctrl+shift+S** saves into another folder. If that folder already holds a
+- **ctrl+alt+S** saves into another folder. If that folder already holds a
   project, you're asked first: Enter again replaces it, Esc keeps it.
 - **ctrl+Q** quits. With unsaved changes it warns once; ctrl+Q or `q` again quits
   without saving.
@@ -139,7 +139,8 @@ was never saved) a menu asks:
 
 The question comes back each time the project opens until you answer it. Once
 it's answered, the file is kept as `NAME.kept.json` in the autosave folder, so you
-can still take it back by hand. Only the last one is kept.
+can still take it back by hand. Only the last one is kept. Quitting without
+saving (`q` twice) keeps the last autosave the same way.
 
 An autosave holds each plugin's state as it was last taken (at a save, for
 example), so changes made only inside a plugin's own window since then may not be
@@ -204,7 +205,7 @@ turned in one gesture is one step. The history isn't saved with the project.
 
 ### Making tracks
 
-`ctrl+T` makes an audio track after the selected one, `ctrl+shift+T` a MIDI track
+`ctrl+T` makes an audio track after the selected one, `ctrl+alt+M` a MIDI track
 and `ctrl+alt+T` a return. You can also click **+ MIDI + Audio + Return** after the
 last lane, double click below the lanes for a MIDI track, or use a header's menu.
 
@@ -213,9 +214,13 @@ browser loads onto it.
 
 ### Working with tracks
 
-`↑` `↓` select a track, with shift or shift+click for a range, and `[` `]` work from
-either part of the screen. `ctrl+G` groups the selected tracks, Enter or a click on
-▾ folds a group, `ctrl+R` or a double click on the name renames, and `ctrl+Del`
+`↑` `↓` select a track. ctrl+click a header (either mouse button) adds or takes
+away one track at a time; alt+click selects the run up to it, and shift+click
+does too in a terminal that passes it (kitty keeps shift+click for its own text
+selection, see the README). `ctrl+G` groups what's selected when it all sits
+under the same parent, moving the tracks next to each other first. Other tracks
+between them stay out of the group. `[` `]` work from either part of the screen.
+Enter or a click on ▾ folds a group, `ctrl+R` or a double click on the name renames, and `ctrl+Del`
 deletes.
 
 `ctrl+alt+↑` `↓`, or dragging a name, moves the selected tracks. Dragged onto a
@@ -285,7 +290,7 @@ its automation, `Del` deletes it leaving the gap, `ctrl+L` loops it, and Esc dro
 it. A right click also offers a clip of that size.
 
 To change the song's length, use the time commands, where what's after moves:
-`ctrl+shift+X` cuts time, `ctrl+shift+V` pastes it at the cursor, `ctrl+shift+D`
+`ctrl+alt+X` cuts time, `ctrl+alt+V` pastes it at the cursor, `ctrl+alt+D`
 duplicates it, `ctrl+shift+Del` deletes it, and `ctrl+I` inserts as much silence.
 
 ## The piano roll
@@ -386,8 +391,8 @@ An audio track shows its input on the second row of its header, for example
 `● Auto 1/2 Scarlett 2i2`. A new audio track takes the first pair of the system's
 default source; an imported project's tracks have no input until you pick one.
 
-- Click ● or press `ctrl+shift+R` to arm. Other tracks disarm; ctrl+click arms more.
-- Click Auto or press `ctrl+shift+O` for monitoring: **In** always hears the input,
+- Click ● or press `ctrl+alt+R` to arm. Other tracks disarm; ctrl+click arms more.
+- Click Auto or press `ctrl+alt+O` for monitoring: **In** always hears the input,
   **Auto** while armed, unless the track is playing back and not recording, and
   **Off** never.
 - Click the input or press `ctrl+shift+I` to pick a source's channel or pair.
@@ -685,9 +690,11 @@ Each works on the whole song. Files go to the project's `samples/frozen/` or
 
 ## Export
 
-`ctrl+shift+E` opens Export Audio. `↑` `↓` pick a row, `←` `→` change it, Enter on
-Save as edits the path, and Enter elsewhere exports. Esc closes the box, and during
-an export stops it, removing its files.
+`ctrl+alt+E` (or File > Export audio) opens Export Audio. `↑` `↓` pick a row, `←` `→` change it, Enter on
+Save as edits the path, and Enter elsewhere exports. If the file or a stem is
+already there, the first Enter says so and the second replaces it. Esc closes the
+box, and during an export stops it. A file is written beside its name and renamed
+when the export has finished, so a stopped or failed export leaves what was there.
 
 | Row | Choices |
 | --- | --- |

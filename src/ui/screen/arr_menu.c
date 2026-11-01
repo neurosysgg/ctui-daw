@@ -11,7 +11,7 @@
 /* the items inserting tracks, from it */
 static int track_items(CTUI_POPMENU_ITEM *it, int n) {
   it[n++] = (CTUI_POPMENU_ITEM){.label = "Insert &MIDI track",
-                                .keys = "Ctrl+Shift+T",
+                                .keys = "Ctrl+Alt+M",
                                 .act = DAW_SCREEN_ACT_ARR,
                                 .arg = DAW_SCREEN_ARR_MIDI_TRACK};
   it[n++] = (CTUI_POPMENU_ITEM){.label = "Insert &audio track",
@@ -75,11 +75,12 @@ static void header_menu(SCREEN *s, int row, int col) {
                                                       : "C&olour",
                                 .sub = colors,
                                 .sub_count = 1 + DAW_SCREEN_N_COLORS};
-  it[n++] = (CTUI_POPMENU_ITEM){.label = last > first ? "&Group the tracks"
-                                                      : "&Group the track",
-                                .keys = "Ctrl+G",
-                                .act = DAW_SCREEN_ACT_ARR,
-                                .arg = DAW_SCREEN_ARR_GROUP};
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = last > first ? "&Group the tracks" : "&Group the track",
+      .keys = "Ctrl+G",
+      .act = DAW_SCREEN_ACT_ARR,
+      .arg = DAW_SCREEN_ARR_GROUP,
+      .flags = daw_screen_tracks_level(s) ? 0 : CTUI_POPMENU_OFF};
   it[n++] = (CTUI_POPMENU_ITEM){.label = last > first ? "&Delete the tracks"
                                                       : "&Delete the track",
                                 .keys = "Ctrl+Del",
@@ -89,7 +90,7 @@ static void header_menu(SCREEN *s, int row, int col) {
   const int plays = t->kind == DAW_TRACK_MIDI || t->kind == DAW_TRACK_AUDIO;
   if (plays) {
     it[n++] = (CTUI_POPMENU_ITEM){.label = "Ar&m for recording",
-                                  .keys = "Ctrl+Shift+R",
+                                  .keys = "Ctrl+Alt+R",
                                   .act = DAW_SCREEN_ACT_ARR,
                                   .arg = DAW_SCREEN_ARR_ARM,
                                   .flags = t->arm ? CTUI_POPMENU_CHECKED : 0};
@@ -367,10 +368,17 @@ void daw_screen_arranger_menu(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (s->lanes[k].take >= 0) {
     return; /* a take lane: its keys (Enter comps, Del) */
   }
-  int first, last;
-  daw_screen_arr_range(s, &first, &last);
-  if (i < first || i > last) {
-    s->anchor = -1; /* outside the tracks selected: this one alone */
+  /* a modifier on a header: the selection, as the left button's */
+  if (tc < 0 && (m->mods & (CTUI_MOD_CTRL | CTUI_MOD_SHIFT | CTUI_MOD_ALT))) {
+    if ((m->mods & CTUI_MOD_CTRL) && !(m->mods & CTUI_MOD_SHIFT)) {
+      daw_screen_track_pick(s, i);
+    } else {
+      daw_screen_track_extend(s, i);
+    }
+    return;
+  }
+  if (!daw_screen_track_selected(s, i)) {
+    daw_screen_tracks_one(s); /* outside the tracks selected: this one alone */
   }
   if (i != s->track) {
     daw_screen_select_track(s, i);

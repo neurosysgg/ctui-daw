@@ -67,10 +67,45 @@ Docs:
   links) at the push.
 - [x] Layout: docs/development.md, checked against the tree.
 
+Daily use, the first list (2026-11-01; uncommitted until the user says):
+- [x] Tracks picked apart (ctrl+click, either button; alt+click a run: kitty
+  eats shift+click) and grouped when they share a parent.
+- [x] Menu bar (src/ui/screen/menubar.c; F10). Context-dependent menus: later,
+  the user's "major feature".
+- [x] kitty's chords: ctrl+alt aliases (screen_keys.c's chord()).
+- [ ] Serum 2's editor stops opening: NOT reproduced. 24 opens headless, closed
+  every way, two instances, run loop counted: nothing. Fixed what that found
+  (window destroyed from outside unnoticed; replies not read before "stuck";
+  failed close losing the shown flag; a second show now raises; the reason on the
+  line and in ctui.log, shift+C offered). Next time it happens: what the line
+  says, and whether shift+C brings it back without a restart.
+  The user, 2026-11-01: the line says "editor open (e closes it)", no window,
+  audio fine. So the helper's open succeeded and the window goes missing past
+  it. Suspect, unconfirmed: ctui-wm's river WM puts a new window on the output
+  under the POINTER (rwm_window.c, first_manage), not the focused one's; pointer
+  on HDMI-A-1 with something fullscreen there = behind it or just on the other
+  screen. The user: nothing was fullscreen when it happened.
+  Rerun checking the window itself (X map state, its picture, grim on the
+  compositor; audio blocks running, private river + ctui-wm's WM, pixman): 83 of
+  83 shown, every close gone; then over a big focused window on two outputs:
+  83 of 83. Not tried: the GPU's Xwayland, an authorized Serum, a real project,
+  hours of session, the pointer on the other output. Next time: `xprop -name
+  "Serum 2 - TRACK"` at that moment says whether X has the window at all, and
+  CTUI_DAW_VST3_LOG=FILE keeps the plugin's own output.
+- Left: dragging several selected tracks moves one (a plain click collapses the
+  selection); the Mixer's strips have no ctrl+click.
+- test-wine: 1 failure, "offline, the first question finds it"
+  (bridge_test.c:936), there at 67a1e2e too.
+
+The pre-beta review (notes/REVIEW.md, 2026-11-01), triaged and worked through
+(uncommitted, on top of the list above; the note says what each fix became): Tier 1
+done, Tier 2 done but three deferred past 0.1 (the UI's blocking send, Xvfb's
+access, a streamed mp3's whole-file read). Open from it: Tier 3's CI and nits, and
+the vetting list, the user's.
+
 Cheap cleanups: FNV-1a in 8 copies, has_ext in 5; 5 unused functions; the
 missing logging; lint's 62. Rough edges kept for now: the master's devices
-aren't on the screen; Export has only ctrl+shift+E, which a terminal without
-kitty's keyboard protocol turns into ctrl+E (split); `export --range A-B` stops
+aren't on the screen; `export --range A-B` stops
 at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's
 "projects".
 
@@ -872,9 +907,7 @@ clip envelopes).
   but not within a chain; the controller isn't told the changes the
   processor gets (VST3 wants the host to keep it in step: d6d, with the
   editor's edits coming back); outputParameterChanges and output events
-  dropped; a crash is found dead some blocks late live (systemd-coredump
-  holding the process: 9 blocks of 5 ms in the suite), its input passed
-  meanwhile; the helper's process thread asks SCHED_FIFO 70 and goes on
+  dropped; the helper's process thread asks SCHED_FIFO 70 and goes on
   without it; buses past DAW_MAX_BUSES or channels past 8 refuse the
   plugin; a mono bus gets the mean of the stereo one; no
   setBusArrangements renegotiation once it plays; IComponentHandler's

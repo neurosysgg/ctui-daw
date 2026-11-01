@@ -129,8 +129,8 @@ void daw_engine_keep_live(DAW_ENGINE *e, uint32_t track_id) {
 
 /* the song's plans: one, or split (the tracks that can, ahead -- none:
  * one); 0 with the reason in err */
-static int song_plans(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
-                      size_t errlen) {
+static int plans_build(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
+                       size_t errlen) {
   DAW_PLAN *prev = e->latest ? e->latest->plan : NULL;
   DAW_PLAN *prev_ahead = e->latest ? e->latest->ahead : NULL;
   uint8_t *ahead =
@@ -210,6 +210,20 @@ static int song_plans(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
     (void)daw_plan_pool(both[k], k == 1 && e->window ? NULL : e->pool);
   }
   return 1;
+}
+
+/* plans_build; failing, the instances a plan built by then took go back: the
+ * song playing still plays them */
+static int song_plans(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
+                      size_t errlen) {
+  if (plans_build(e, s, p, err, errlen)) {
+    return 1;
+  }
+  DAW_PLAN *prev = e->latest ? e->latest->plan : NULL;
+  DAW_PLAN *prev_ahead = e->latest ? e->latest->ahead : NULL;
+  daw_plan_hand_back(s->ahead, prev_ahead, prev);
+  daw_plan_hand_back(s->plan, prev, prev_ahead);
+  return 0;
 }
 
 void daw_engine_free(DAW_ENGINE *e) {
@@ -301,14 +315,17 @@ int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
     snprintf(err, errlen, "out of memory");
     return 0;
   }
-  s->score = daw_score_build(p, err, errlen);
-  const int planned = s->score && song_plans(e, s, p, err, errlen);
+  /* before the plans: nothing past them may fail, they've taken the playing
+   * song's instances */
   s->held = calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->held));
   s->held_ahead = calloc(p->n_tracks ? p->n_tracks : 1, sizeof(*s->held_ahead));
-  if (!planned || !s->held || !s->held_ahead) {
-    if (planned) {
-      snprintf(err, errlen, "out of memory");
-    }
+  if (!s->held || !s->held_ahead) {
+    snprintf(err, errlen, "out of memory");
+    song_free(s);
+    return 0;
+  }
+  s->score = daw_score_build(p, err, errlen);
+  if (!s->score || !song_plans(e, s, p, err, errlen)) {
     song_free(s);
     return 0;
   }

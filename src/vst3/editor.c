@@ -225,6 +225,13 @@ void daw_vst3_editor_close(DAW_VST3_EDITOR *e) {
 
 uint32_t daw_vst3_editor_window(const DAW_VST3_EDITOR *e) { return e->win; }
 
+void daw_vst3_editor_raise(DAW_VST3_EDITOR *e) {
+  const uint32_t above = XCB_STACK_MODE_ABOVE;
+  xcb_map_window(e->x, e->win);
+  xcb_configure_window(e->x, e->win, XCB_CONFIG_WINDOW_STACK_MODE, &above);
+  xcb_flush(e->x);
+}
+
 void daw_vst3_editor_size(const DAW_VST3_EDITOR *e, int *w, int *h) {
   *w = e->w;
   *h = e->h;
@@ -242,6 +249,14 @@ static void x_events(DAW_VST3_EDITOR *e) {
     if (type == XCB_CLIENT_MESSAGE) {
       const xcb_client_message_event_t *m = (void *)ev;
       if (m->type == e->protocols && m->data.data32[0] == e->delete_window) {
+        e->closed = 1;
+      }
+    } else if (type == XCB_DESTROY_NOTIFY) {
+      /* gone from outside (a window manager, xkill's kin): not ours to
+       * destroy again, and the DAW's told it's closed like any other */
+      const xcb_destroy_notify_event_t *d = (void *)ev;
+      if (d->window == e->win) {
+        e->win = 0;
         e->closed = 1;
       }
     } else if (type == XCB_CONFIGURE_NOTIFY) {

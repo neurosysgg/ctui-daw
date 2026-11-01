@@ -1,5 +1,6 @@
 #include "mp3.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,7 +130,8 @@ static int mp3_open(void *vstate, const char *path, MUS_AUDIO_FORMAT *fmt,
     return -1;
   }
   long size = ftell(f);
-  if (size <= 0 || fseek(f, 0, SEEK_SET) != 0) {
+  /* minimp3 takes an int length, frames are found by uint32_t offsets */
+  if (size <= 0 || size > INT_MAX || fseek(f, 0, SEEK_SET) != 0) {
     fclose(f);
     return -1;
   }

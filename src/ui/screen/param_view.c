@@ -66,9 +66,15 @@ void daw_screen_plugin_editor(SCREEN *s, DAW_DEVICE *d) {
   snprintf(name, sizeof name, "%s%s%s", title, t ? " - " : "",
            t ? t->name : "");
   if (!daw_plugins_editor(d, pl, show, name, err, sizeof err)) {
-    snprintf(s->msg, sizeof s->msg, "%.200s: no editor: %.300s", title, err);
-  } else if (show) {
-    snprintf(s->msg, sizeof s->msg, "%.200s's editor open (e closes it).",
+    snprintf(s->msg, sizeof s->msg,
+             "%.200s: no editor: %.200s. shift+C "
+             "starts it again.",
+             title, err);
+    ctui_logf(E_WRN, "[DAW:PLUGIN] %s: no editor: %s", title, err);
+  } else {
+    snprintf(s->msg, sizeof s->msg,
+             show ? "%.200s's editor open (e closes it)."
+                  : "%.200s's editor closed.",
              title);
   }
 }

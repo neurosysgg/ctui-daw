@@ -140,12 +140,23 @@ struct DAW_BRIDGE {
   uint8_t *dirty;
   uint32_t *dirty_list;
   uint32_t n_dirty;
+  /* what the realtime side goes by, the host's copies: the shared block sits
+   * in the plugin's address space, where a stray write can reach it, so
+   * nothing of its layout is read from there once it's up */
+  uint32_t max_block, offline;
+  uint32_t n_in, n_out;
+  uint32_t in_ch[DAW_MAX_BUSES], out_ch[DAW_MAX_BUSES];
+  uint32_t frames; /* the block in flight's */
   /* the realtime side's */
   _Atomic uint32_t ready;  /* loaded: blocks go to it (0: as unanswered) */
   _Atomic uint32_t dead;   /* the helper's gone: silent for good */
   _Atomic uint32_t late;   /* blocks it missed */
   _Atomic uint32_t blocks; /* blocks it answered */
 };
+
+/* the buses the helper negotiated copied into b, clamped to what the block
+ * has room for; before b's ready, with b's max_block and offline set */
+void daw_bridge_take_buses(DAW_BRIDGE *b);
 
 /* the device functions a bridged type has (vst3dev.c fills a
  * DAW_DEVICE_TYPE with them) */

@@ -518,6 +518,14 @@ static void get_state(DAW_VST3_HOSTED *h) {
   if (h->in.ctl_own) {
     h->in.ctl->lpVtbl->getState(h->in.ctl, daw_vst3_stream(&ctl));
   }
+  /* past a message's limit: none sent, the DAW keeps the one it has */
+  if ((uint64_t)comp.len + ctl.len + 8 > DAW_VST3_MSG_MAX) {
+    fprintf(stderr, "ctui-daw-vst3: the state is too big to hand over\n");
+    reply(h, NULL, 0);
+    daw_vst3_stream_free(&comp);
+    daw_vst3_stream_free(&ctl);
+    return;
+  }
   uint32_t cl = (uint32_t)comp.len, tl = (uint32_t)ctl.len;
   size_t n = 8 + (size_t)cl + tl;
   uint8_t *blob = malloc(n);

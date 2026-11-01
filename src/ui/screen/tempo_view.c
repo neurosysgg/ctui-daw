@@ -171,7 +171,7 @@ static double pointer_y(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   if (m->py >= 0 && ch > 0) {
     return (double)(m->py - s->tempo_row * ch) / (double)(rows * ch);
   }
-  return ((double)(m->row - s->tempo_row) + 0.5) / rows;
+  return ((double)(m->row - DAW_SCREEN_BAR_H - s->tempo_row) + 0.5) / rows;
 }
 
 /* where the pointer puts a point: half a column on, on the grid unless

@@ -27,6 +27,8 @@ void daw_vst3_editor_close(DAW_VST3_EDITOR *e);
 
 /* the window (its X id) and its size now */
 uint32_t daw_vst3_editor_window(const DAW_VST3_EDITOR *e);
+/* mapped again and on top: asked to show one that's already open */
+void daw_vst3_editor_raise(DAW_VST3_EDITOR *e);
 void daw_vst3_editor_size(const DAW_VST3_EDITOR *e, int *w, int *h);
 
 /* its window's connection: what to wait on */

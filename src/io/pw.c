@@ -613,7 +613,9 @@ static void *pw_open(const DAW_DRIVER_CONFIG *cfg, char *err, size_t errlen) {
   pw_thread_loop_unlock(p->loop);
   if (st != PW_FILTER_STATE_PAUSED && st != PW_FILTER_STATE_STREAMING) {
     snprintf(err, errlen, "PipeWire: %s",
-             p->error[0] ? p->error : "no connection");
+             p->error[0] ? p->error
+                         : "no connection (is it running? --driver null runs "
+                           "without sound)");
     pw_close(p);
     return NULL;
   }
@@ -625,7 +627,6 @@ static void pw_close(void *d) {
   if (p->loop) {
     pw_thread_loop_stop(p->loop);
   }
-  daw_pw_midi_free(p->midi);
   for (int i = 0; i < p->n_links; i++) {
     pw_proxy_destroy(p->links[i].proxy);
   }
@@ -638,6 +639,10 @@ static void pw_close(void *d) {
   if (p->filter) {
     pw_filter_destroy(p->filter);
   }
+  /* after the filter: the data loop runs on past the stop above, and its
+   * on_process reads this */
+  daw_pw_midi_free(p->midi);
+  p->midi = NULL;
   if (p->core) {
     pw_core_disconnect(p->core);
   }

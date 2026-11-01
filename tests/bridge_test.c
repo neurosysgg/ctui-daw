@@ -22,6 +22,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
 #include <xcb/xcb.h>
@@ -1112,6 +1113,15 @@ static void test_editor(void) {
   DAW_TEST_ASSERT(wait_event(b, DAW_VST3_EV_CLOSED) &&
                       !daw_vst3_bridge_editor_shown(b),
                   "closed by its close button: the DAW told");
+  /* destroyed from outside: told as closed, and it opens again */
+  DAW_TEST_ASSERT(
+      daw_vst3_bridge_editor(b, 1, "gone", NULL, NULL, &win, err, sizeof err),
+      "shown (%s)", err);
+  xcb_destroy_window(x, win);
+  xcb_flush(x);
+  DAW_TEST_ASSERT(wait_event(b, DAW_VST3_EV_CLOSED) &&
+                      !daw_vst3_bridge_editor_shown(b),
+                  "a window destroyed from outside: the DAW told");
   DAW_TEST_ASSERT(daw_vst3_bridge_editor(b, 1, "again", NULL, NULL, &win, err,
                                          sizeof err) &&
                       daw_vst3_bridge_editor(b, 0, NULL, NULL, NULL, NULL, err,
@@ -1132,7 +1142,75 @@ static void test_editor(void) {
   drop(sine_t, st);
 }
 
+/* the block scribbled on: a plugin's stray write reaches it, it's mapped in the
+ * plugin's process. No helper here: the answer's the wake's */
+static void scribble_wake(DAW_BRIDGE *b) {
+  atomic_store(&b->shm->done, atomic_load(&b->shm->request));
+}
+static int scribble_wait(DAW_BRIDGE *b, uint32_t seq) {
+  (void)b, (void)seq;
+  return 1;
+}
+static int scribble_gone(DAW_BRIDGE *b) {
+  (void)b;
+  return 0;
+}
+static const DAW_BRIDGE_OPS SCRIBBLE_OPS = {scribble_wake, scribble_wait,
+                                            scribble_gone};
+static DAW_BRIDGE *scribble_b;
+static DAW_BRIDGE *scribble_open(void *user, const DAW_SETUP *s,
+                                 const void *data) {
+  (void)user, (void)s, (void)data;
+  return scribble_b;
+}
+
+static void test_scribbled(void) {
+  const size_t size = daw_bridge_shm_size(FRAMES);
+  DAW_BRIDGE_SHM *shm = mmap(NULL, size, PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  memset(shm, 0, sizeof *shm);
+  shm->max_block = FRAMES;
+  shm->n_in = shm->n_out = 1;
+  shm->in_ch[0] = shm->out_ch[0] = 2;
+  DAW_BRIDGE b = {.shm = shm, .ops = &SCRIBBLE_OPS, .max_block = FRAMES};
+  daw_bridge_take_buses(&b);
+  atomic_store(&b.ready, 1);
+  float *l = daw_bridge_out(shm, 0, 0), *r = daw_bridge_out(shm, 0, 1);
+  for (int i = 0; i < FRAMES; i++) {
+    l[i] = 0.25f;
+    r[i] = -0.25f;
+  }
+  /* what a stray write leaves: garbage in everything of the layout */
+  shm->n_in = shm->n_out = 0xFFFFFFFFu;
+  shm->max_block = 0x7FFFFFFFu;
+  shm->rate = 0;
+  for (int k = 0; k < DAW_MAX_BUSES; k++) {
+    shm->in_ch[k] = shm->out_ch[k] = 0xFFFFFFFFu;
+  }
+  scribble_b = &b;
+  DAW_HOST host = {.bridge_open = scribble_open};
+  DAW_BRIDGE_PLUGIN plugin = {.bundle = "x", .cid = "x"};
+  DAW_DEVICE_TYPE type = {
+      .id = "test.scribble", .role = DAW_ROLE_EFFECT, .plugin = &plugin};
+  _Alignas(16) char st[1024];
+  memset(st, 0, sizeof st);
+  DAW_TEST_ASSERT(daw_bridge_size(NULL) <= sizeof st, "room for an instance");
+  DAW_SETUP setup = {
+      .rate = RATE, .max_block = FRAMES, .host = &host, .type = &type};
+  daw_bridge_init(st, &setup, NULL);
+  float io[FRAMES * 2];
+  memset(io, 0, sizeof io);
+  DAW_PROCESS p = {.io = io, .frames = FRAMES};
+  daw_bridge_process(st, &p);
+  DAW_TEST_ASSERT(io[0] == 0.25f && io[1] == -0.25f &&
+                      io[FRAMES * 2 - 2] == 0.25f,
+                  "a scribbled block: its layout not believed, the audio read "
+                  "where the host put it");
+  munmap(shm, size);
+}
+
 int main(void) {
+  test_scribbled();
   hosts();
   const char *wine = getenv("DAW_TEST_WINE");
   if (wine && *wine) {

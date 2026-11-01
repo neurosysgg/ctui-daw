@@ -39,6 +39,8 @@ ctui-daw [SONG] [--driver pipewire|null] [--quantum N]
 | `--driver` | `pipewire` | the audio driver. `null` paces cycles by the clock and drops the output |
 | `--quantum N` | 256 | frames a cycle asked of the graph while playing, 16 to 8192 |
 
+It needs a running PipeWire unless `--driver null` is given, which runs without sound.
+
 Without a SONG it opens the Projects view if the projects folder has any, else a
 starter project. Run in kitty for the full display and key releases.
 
@@ -61,13 +63,16 @@ Offline, start to end plus a tail, as a WAV at the project's rate.
 | --- | --- | --- |
 | `--tail-ms N` | 1000 | ms past the song's end |
 | `--float` | off | 32-bit float, else 16-bit PCM |
-| `--threads N` | config's `threads` | 0 a thread per physical core, 1 one thread |
+| `--threads N` | config's `threads` | 0 a thread per physical core, 1 one thread, at most twice the physical cores |
 
 ```sh
 ctui-daw render song out.wav --float --tail-ms 4000
 ```
 
 ## export
+
+`render` and `export` replace OUT without asking. They write beside it and rename
+when they've finished, so ctrl+C or a failure leaves what was there.
 
 ```
 ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR] [--bits 16|24|32]

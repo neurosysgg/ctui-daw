@@ -1,11 +1,45 @@
+#define _GNU_SOURCE
 #include "wav.h"
 
 #include "audio.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <sndfile.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+void daw_wav_part(const char *path, char *out, size_t cap) {
+  struct stat st;
+  if (!lstat(path, &st) && !S_ISREG(st.st_mode)) {
+    snprintf(out, cap, "%s", path);
+  } else {
+    snprintf(out, cap, "%s.%d.part", path, (int)getpid());
+  }
+}
+
+int daw_wav_commit(const char *part, const char *path, char *err,
+                   size_t errlen) {
+  if (!strcmp(part, path)) {
+    return 1;
+  }
+  const int fd = open(part, O_RDONLY | O_CLOEXEC);
+  const int ok = fd >= 0 && !fsync(fd);
+  const int e = errno;
+  if (fd >= 0) {
+    close(fd);
+  }
+  if (!ok || rename(part, path)) {
+    snprintf(err, errlen, "%s: %s", path, strerror(ok ? errno : e));
+    unlink(part);
+    return 0;
+  }
+  return 1;
+}
 
 int daw_wav_load(const char *path, float **frames, uint32_t *frame_count,
                  uint32_t *rate, uint32_t *channels, char *err, size_t errlen) {

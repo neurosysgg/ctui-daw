@@ -50,6 +50,11 @@ int daw_autosave_write(const DAW_PROJECT *p, const char *path, char *err,
   if (!text) {
     return 0;
   }
+  if (strlen(text) > MAX_AUTOSAVE) {
+    snprintf(err, errlen, "too big to read back");
+    free(text);
+    return 0;
+  }
   const int ok = daw_file_put(path, text, err, errlen);
   free(text);
   return ok;
@@ -89,6 +94,13 @@ int daw_autosave_pending(const char *dir, char *out, size_t cap, time_t *when) {
   }
   *when = a.st_mtime;
   return 1;
+}
+
+void daw_autosave_keep(const char *path) {
+  char kept[4200];
+  const size_t n = strlen(path) - strlen(".json");
+  snprintf(kept, sizeof kept, "%.*s.kept.json", (int)n, path);
+  rename(path, kept);
 }
 
 void daw_autosave_answered(const char *old) {

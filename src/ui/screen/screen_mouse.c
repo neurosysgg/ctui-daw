@@ -70,8 +70,14 @@ static void scroll_to(SCREEN *s, int r, int col) {
 int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   CTUI_MOUSE_EVENT_DATA *m = ev->event_data;
-  if (daw_screen_menu_mouse(s, m)) {
+  if (daw_screen_bar_mouse(s, m) || daw_screen_menu_mouse(s, m)) {
     return 1;
+  }
+  /* pixels from the screen's top from here, as rows are from self->y */
+  int cell_w = 0, cell_h = 0;
+  ctui_cell_px(&cell_w, &cell_h);
+  if (m->py >= 0) {
+    m->py -= DAW_SCREEN_BAR_H * cell_h;
   }
   if (s->td.on) {
     return daw_screen_tempo_drag(s, m);
@@ -423,10 +429,10 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       /* a matrix row's source or target: picked from its list */
       int sr, sc;
       if (!daw_screen_area_cell(s, sl->row, sl->col, &sr, &sc)) {
-        sr = m->row;
+        sr = m->row - DAW_SCREEN_BAR_H;
         sc = m->col;
       }
-      daw_screen_menu_open(s, hit.index, sr + 1, sc);
+      daw_screen_menu_open(s, hit.index, sr + DAW_SCREEN_BAR_H + 1, sc);
       return 1;
     }
     if ((m->mods & CTUI_MOD_ALT) && daw_screen_depth_drag_start(s, m)) {
@@ -468,7 +474,8 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_mod_drag_start(s, hit.panel, -1 - hit.index, r, col);
     return 1;
   case DAW_UI_HIT_MOD_ADD:
-    daw_screen_rack_mod_menu(s, hit.panel, hit.index, 1, r + 1, col);
+    daw_screen_rack_mod_menu(s, hit.panel, hit.index, 1,
+                             r + DAW_SCREEN_BAR_H + 1, col);
     return 1;
   case DAW_UI_HIT_PICTURE:
     daw_screen_picture_open(s, hit.panel, hit.index);

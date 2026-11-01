@@ -126,6 +126,8 @@ void daw_screen_new_clip(SCREEN *s);
 void daw_screen_new_return(SCREEN *s);
 void daw_screen_new_track(SCREEN *s, DAW_TRACK_KIND kind);
 void daw_screen_group(SCREEN *s);
+/* the tracks selected all under one parent: they can be grouped */
+int daw_screen_tracks_level(const SCREEN *s);
 void daw_screen_arm_selected(SCREEN *s);
 void daw_screen_begin_rename(SCREEN *s);
 void daw_screen_tracks_step(SCREEN *s, int dir);
@@ -166,6 +168,10 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 /* the tracks selected (first..last), the lane at the screen's row r (-1
  * none) */
 void daw_screen_arr_range(const SCREEN *s, int *first, int *last);
+void daw_screen_tracks_one(SCREEN *s);
+int daw_screen_track_selected(const SCREEN *s, int i);
+void daw_screen_track_pick(SCREEN *s, int i);
+void daw_screen_track_extend(SCREEN *s, int i);
 int daw_screen_arr_lane_at(const SCREEN *s, int r);
 /* --- range_view.c: the time selection ----------------------------------- */
 /* a ctrl+press on the lanes or the ruler starting one (1 taken); its

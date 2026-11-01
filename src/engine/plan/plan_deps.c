@@ -197,7 +197,7 @@ static uint32_t async_count(const DAW_PLAN *pl) {
   return n;
 }
 
-static int pool_state(DAW_PLAN *pl) {
+static int pool_alloc(DAW_PLAN *pl) {
   const size_t nt = pl->n_tasks ? pl->n_tasks : 1;
   const size_t ne = pl->tout_at[pl->n_tasks] + 1;
   free(pl->left);
@@ -241,6 +241,17 @@ static int pool_state(DAW_PLAN *pl) {
     }
   }
   return 1;
+}
+
+/* failing, nothing left half made: the plan runs its ops in order, its plugins
+ * one round trip at a time (daw_plan_process goes by n_async) */
+static int pool_state(DAW_PLAN *pl) {
+  if (pool_alloc(pl)) {
+    return 1;
+  }
+  daw_plan_scratch_free(pl);
+  pl->n_async = 0;
+  return 0;
 }
 
 int daw_plan_pool(DAW_PLAN *pl, DAW_POOL *pool) {

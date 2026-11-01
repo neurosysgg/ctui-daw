@@ -121,7 +121,7 @@ static float value_of(const CTUI_JSON *device, const DAW_PARAM_INFO *pi) {
   char id[16];
   snprintf(id, sizeof id, "%u", pi->id);
   const CTUI_JSON *v = ctui_json_get(ctui_json_get(device, "params"), id);
-  return v ? (float)ctui_json_num(v, pi->def) : pi->def;
+  return v ? daw_reader_float(v, pi->def) : pi->def;
 }
 
 /* the first variant's slots as the table's rows; 0 out of memory */

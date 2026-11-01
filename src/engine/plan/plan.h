@@ -51,6 +51,10 @@ DAW_PLAN *daw_plan_build_live(const DAW_PROJECT *p, DAW_PLAN *prev,
                               const struct DAW_HOST *host, char *err,
                               size_t errlen);
 void daw_plan_free(DAW_PLAN *pl);
+/* a built plan that won't be played: what it kept of prev and other goes back
+ * to them, still theirs and still playing, so its free touches only what it
+ * made itself. NULL pl: nothing */
+void daw_plan_hand_back(DAW_PLAN *pl, DAW_PLAN *prev, DAW_PLAN *other);
 
 /* Playing ahead (ctui-wm's notes/daw-threads.md "a"; plan_ahead.c): the
  * project in two plans, the tracks that can be rendered ahead of time in

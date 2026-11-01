@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "files.h"
 #include "json/json.h"
@@ -35,9 +36,15 @@ int daw_project_is(const char *path, char *dir, size_t cap) {
   return !stat(file, &st) && S_ISREG(st.st_mode);
 }
 
-/* the plugins' state files the project's text no longer names (states
- * since replaced) removed */
-static void prune_states(const char *dir, const char *text) {
+/* the plugins' state files neither the project's text nor the one saved
+ * before it (project.json.bak: "one step back") names removed; that one
+ * can't be read: none */
+static void prune_states(const char *dir, const char *text, const char *bak) {
+  char why[256];
+  char *before = daw_file_text(bak, MAX_TEXT, "a project", why, sizeof why);
+  if (!before && !access(bak, F_OK)) {
+    return;
+  }
   char folder[4096];
   snprintf(folder, sizeof folder, "%s/%s", dir, PLUGINS);
   DIR *dp = opendir(folder);
@@ -50,7 +57,7 @@ static void prune_states(const char *dir, const char *text) {
       continue;
     }
     snprintf(quoted, sizeof quoted, "\"%s/%s\"", PLUGINS, e->d_name);
-    if (!strstr(text, quoted)) {
+    if (!strstr(text, quoted) && !(before && strstr(before, quoted))) {
       snprintf(file, sizeof file, "%s/%s", folder, e->d_name);
       remove(file);
     }
@@ -58,6 +65,7 @@ static void prune_states(const char *dir, const char *text) {
   if (dp) {
     closedir(dp);
   }
+  free(before);
 }
 
 int daw_project_save(const DAW_PROJECT *p, const char *dir, char *err,
@@ -88,7 +96,7 @@ int daw_project_save(const DAW_PROJECT *p, const char *dir, char *err,
   int ok = stat(file, &st) || daw_file_copy(file, bak, err, errlen);
   ok = ok && daw_file_put(file, text, err, errlen);
   if (ok) {
-    prune_states(dir, text);
+    prune_states(dir, text, bak);
   }
   free(text);
   return ok;

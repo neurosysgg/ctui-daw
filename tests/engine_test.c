@@ -1129,7 +1129,122 @@ static void test_inputs(void) {
   daw_project_free(p);
 }
 
+/* a device with process in two, as a bridged plugin's: what pool_state's
+ * async arrays are for (it answers at once) */
+static int async_start(void *st, const DAW_PROCESS *p) {
+  (void)st, (void)p;
+  return 0;
+}
+static int async_ready(const void *st) {
+  (void)st;
+  return 1;
+}
+static void async_finish(void *st, const DAW_PROCESS *p) { (void)st, (void)p; }
+
+/* a song with an instrument, an effect and a device in two, on two tracks */
+static DAW_PROJECT *oom_song(const DAW_DEVICE_TYPE *async) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  for (int k = 0; k < 2; k++) {
+    DAW_TRACK *t = daw_track_add(p, k ? "b" : "a", DAW_TRACK_MIDI, -1);
+    daw_chain_add(&t->chain, "daw.synth");
+    daw_chain_add(&t->chain, "udsp.clip");
+    if (k) {
+      daw_chain_add(&t->chain, "udsp.clip")->type = async;
+    }
+    DAW_CLIP *c = daw_clip_add(t, 0, 16 * DAW_PPQN);
+    daw_clip_note(c, 0, 16 * DAW_PPQN, (uint8_t)(48 + 12 * k), 100);
+  }
+  p->length = 16 * DAW_PPQN;
+  return p;
+}
+
+/* each allocation of a second install fails in turn: the song playing goes
+ * on, every sample as if the install had worked -- under SAN=1, a use after
+ * free of what the failed plans took from it */
+static void test_install_oom(int ahead, int threads) {
+  DAW_DEVICE_TYPE async = *daw_device_type("udsp.clip");
+  async.id = "test.async";
+  async.start = async_start;
+  async.ready = async_ready;
+  async.finish = async_finish;
+  DAW_PROJECT *p = oom_song(&async);
+  char err[128];
+  enum { B = 256, BEFORE = 8, AFTER = 16 };
+  static float want[B * 2 * AFTER], got[B * 2 * AFTER], buf[B * 2];
+  DAW_POOL *pool = threads > 1
+                       ? daw_pool_new_with((unsigned)threads,
+                                           &(DAW_POOL_OPTS){.spin_ns = 50000})
+                       : NULL;
+  long fired = 0, refused = 0, wrong = 0, n;
+  for (n = 0; n < 20000; n++) {
+    DAW_ENGINE *e = daw_engine_new(RATE);
+    daw_engine_set_pool(e, pool);
+    daw_engine_set_ahead(e, ahead, 0);
+    if (!daw_engine_install(e, p, err, sizeof err)) {
+      printf("  install: %s\n", err);
+      wrong++;
+      daw_engine_free(e);
+      break;
+    }
+    daw_engine_play(e);
+    for (int k = 0; k < BEFORE; k++) {
+      process(e, buf, B);
+    }
+    daw_rt_fail_in = n;
+    const int ok = daw_engine_install(e, p, err, sizeof err);
+    const int hit = n > 0 && daw_rt_fail_in == 0;
+    daw_rt_fail_in = 0;
+    fired += hit;
+    refused += !ok;
+    wrong += !hit && !ok;
+    for (int k = 0; k < AFTER; k++) {
+      process(e, buf, B);
+      memcpy((n ? got : want) + k * B * 2, buf, sizeof buf);
+    }
+    wrong += n && memcmp(want, got, sizeof want) != 0;
+    daw_engine_free(e);
+    if (n && !hit) {
+      break;
+    }
+  }
+  DAW_TEST_ASSERT(fired > 20 && refused > 0 && !wrong,
+                  "ahead %d, %d threads: %ld allocations of an install failed "
+                  "in turn, %ld refused it, the song played on every time "
+                  "(%ld wrong)",
+                  ahead, threads, fired, refused, wrong);
+  daw_pool_free(pool);
+  daw_project_free(p);
+}
+
+/* a tempo no beat can be counted at: no count-in, no division by nothing */
+static void test_count_in_tempo(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TEMPO fast = {1, UINT64_C(1) << 40};
+  DAW_TRACK *t = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  (void)t;
+  p->length = 4 * DAW_PPQN;
+  daw_tempo_map_fini(&p->tempo);
+  daw_tempo_map_init(&p->tempo, fast);
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  float buf[256 * 2];
+  DAW_TEST_ASSERT(daw_engine_install(e, p, err, sizeof err), "installed");
+  process(e, buf, 256);
+  daw_engine_play_count(e, 2);
+  for (int k = 0; k < 8; k++) {
+    process(e, buf, 256);
+  }
+  daw_engine_free(e);
+  daw_project_free(p);
+  DAW_TEST_ASSERT(1, "a count-in at a tempo past a frame a beat: none");
+}
+
 int main(void) {
+  test_install_oom(0, 1);
+  test_install_oom(1, 1);
+  test_install_oom(0, 4);
+  test_install_oom(1, 4);
+  test_count_in_tempo();
   test_chase();
   test_guard_works();
   test_ring();

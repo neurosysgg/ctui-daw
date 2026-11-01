@@ -126,6 +126,24 @@ static void start(SCREEN *s) {
     set.from = s->p->loop[0];
     set.to = s->p->loop[1];
   }
+  /* files there already: Enter again replaces them, nothing before that */
+  char found[4400];
+  const int taken = daw_export_taken(s->p, &set, found, sizeof found);
+  if (taken && (strcmp(s->ex.over, s->ex.path) || s->ex.over_n != taken)) {
+    snprintf(s->ex.over, sizeof s->ex.over, "%s", s->ex.path);
+    s->ex.over_n = taken;
+    if (taken > 1) {
+      snprintf(
+          s->msg, sizeof s->msg,
+          "%d of these files are there already: Enter again replaces them.",
+          taken);
+    } else {
+      snprintf(s->msg, sizeof s->msg,
+               "%.500s is there already: Enter again replaces it.", found);
+    }
+    return;
+  }
+  s->ex.over[0] = '\0';
   /* its folder made */
   char dir[4096];
   snprintf(dir, sizeof dir, "%s", s->ex.path);
@@ -306,6 +324,8 @@ void daw_screen_export_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   daw_screen_put_cut(s, c, y1 - 1, x0 + 2,
                      s->ex.x         ? "Exporting…  Esc stop"
                      : s->ex.editing ? "Type the path  Enter done  Esc back"
+                     : s->ex.over[0] ? "There already: Enter replaces  "
+                                       "Esc close"
                                      : "↑ ↓ pick  ← → change  Enter export / "
                                        "edit the path  Esc close",
                      w - 4, &s->dim);

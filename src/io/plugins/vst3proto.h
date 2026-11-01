@@ -47,7 +47,8 @@ static inline int daw_vst3_send(int fd, uint32_t kind, const void *a,
 }
 
 /* the next message (its bytes malloc'd, NUL-terminated past len), within
- * timeout_ms of silence (-1: none); 0 at the end, an error or a timeout */
+ * timeout_ms of silence (-1: none); 0 at the end, an error or a timeout, -1 a
+ * header past the limit: its body unread, the channel's out of step for good */
 static inline int daw_vst3_recv(int fd, uint32_t *kind, void **data,
                                 uint32_t *len, int timeout_ms) {
   *data = NULL;
@@ -56,9 +57,11 @@ static inline int daw_vst3_recv(int fd, uint32_t *kind, void **data,
   while ((r = poll(&p, 1, timeout_ms)) < 0 && errno == EINTR) {
   }
   uint32_t head[2];
-  if (r <= 0 || !daw_vst3_io(fd, head, sizeof head, 0) ||
-      head[1] > DAW_VST3_MSG_MAX) {
+  if (r <= 0 || !daw_vst3_io(fd, head, sizeof head, 0)) {
     return 0;
+  }
+  if (head[1] > DAW_VST3_MSG_MAX) {
+    return -1;
   }
   char *d = malloc((size_t)head[1] + 1);
   if (!d || (head[1] && !daw_vst3_io(fd, d, head[1], 0))) {

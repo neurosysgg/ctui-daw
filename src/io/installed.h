@@ -1,6 +1,10 @@
 #ifndef DAW_INSTALLED_H
 #define DAW_INSTALLED_H
 
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE /* readlink under -std=c11 */
+#endif
+
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>

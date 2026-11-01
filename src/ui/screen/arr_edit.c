@@ -116,7 +116,7 @@ void daw_screen_new_clip(SCREEN *s) {
   DAW_TRACK *t = daw_screen_track(s);
   if (!t || t->kind != DAW_TRACK_MIDI) {
     snprintf(s->msg, sizeof s->msg,
-             "Select a MIDI track (ctrl+shift+T makes one).");
+             "Select a MIDI track (ctrl+alt+M makes one).");
     return;
   }
   if (daw_screen_frozen(s, t)) {
@@ -302,8 +302,9 @@ void daw_screen_arm_selected(SCREEN *s) {
     s->p->tracks[k]->arm = 0;
   }
   for (int i = first; i <= last; i++) {
-    if (s->p->tracks[i]->kind == DAW_TRACK_MIDI ||
-        s->p->tracks[i]->kind == DAW_TRACK_AUDIO) {
+    if (daw_screen_track_selected(s, i) &&
+        (s->p->tracks[i]->kind == DAW_TRACK_MIDI ||
+         s->p->tracks[i]->kind == DAW_TRACK_AUDIO)) {
       daw_screen_arm(s, i, 1);
     }
   }
@@ -319,7 +320,7 @@ void daw_screen_new_return(SCREEN *s) {
   }
   daw_screen_done(s);
   daw_screen_reinstall(s);
-  s->anchor = -1;
+  daw_screen_tracks_one(s);
   daw_screen_select_track(s, at);
   s->reveal = 1;
   snprintf(s->msg, sizeof s->msg,
@@ -344,7 +345,7 @@ void daw_screen_new_track(SCREEN *s, DAW_TRACK_KIND kind) {
   }
   daw_screen_done(s);
   daw_screen_reinstall(s);
-  s->anchor = -1;
+  daw_screen_tracks_one(s);
   daw_screen_select_track(s, at);
   s->reveal = 1;
   snprintf(s->msg, sizeof s->msg, "%s: %s", s->p->tracks[at]->name,
@@ -366,40 +367,99 @@ static void tracks_moved(SCREEN *s, int at, int first) {
   }
   daw_screen_done(s);
   daw_screen_reinstall(s);
-  s->anchor = -1;
+  daw_screen_tracks_one(s);
   daw_screen_select_track(s, at);
   s->reveal = 1;
 }
 
+/* the selected tracks' indices, ascending, malloc'd; NULL none */
+static int *selected(const SCREEN *s, size_t *n) {
+  int *which = malloc(s->p->n_tracks * sizeof(*which));
+  *n = 0;
+  for (int i = 0; which && i < (int)s->p->n_tracks; i++) {
+    if (daw_screen_track_selected(s, i)) {
+      which[(*n)++] = i;
+    }
+  }
+  return which;
+}
+
+int daw_screen_tracks_level(const SCREEN *s) {
+  size_t n;
+  int *which = selected(s, &n);
+  const int ok = which && daw_arr_tracks_siblings(s->p, which, n);
+  free(which);
+  return ok;
+}
+
+/* inside an edit: tracks picked one by one side by side, the first's
+ * place, selected as a run; 0 they can't be */
+static int gather(SCREEN *s) {
+  if (!s->picks) {
+    return 1;
+  }
+  size_t n;
+  int *which = selected(s, &n);
+  int first = -1, last = -1;
+  const int ok =
+      which && daw_arr_tracks_gather(s->h, s->p, which, n, &first, &last);
+  free(which);
+  if (ok) {
+    daw_screen_tracks_one(s);
+    s->anchor = first;
+    s->track = last;
+  }
+  return ok;
+}
+
 void daw_screen_tracks_step(SCREEN *s, int dir) {
+  daw_screen_edit(s, "Move tracks");
+  if (!gather(s)) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Those tracks aren't on one level.");
+    return;
+  }
   int first, last;
   daw_screen_arr_range(s, &first, &last);
-  daw_screen_edit(s, "Move tracks");
   tracks_moved(s, daw_arr_tracks_step(s->h, s->p, first, last, dir), first);
 }
 
 void daw_screen_tracks_to(SCREEN *s, int to, int parent) {
   int first, last;
   daw_screen_arr_range(s, &first, &last);
+  if (s->picks) {
+    /* where a drag ended can't outlive the gathering: this one alone */
+    daw_screen_tracks_one(s);
+    daw_screen_arr_range(s, &first, &last);
+  }
   daw_screen_edit(s, "Move tracks");
   tracks_moved(s, daw_arr_tracks_move(s->h, s->p, first, last, to, parent),
                first);
 }
 
 void daw_screen_group(SCREEN *s) {
-  int first, last;
-  daw_screen_arr_range(s, &first, &last);
+  if (!daw_screen_tracks_level(s)) {
+    snprintf(s->msg, sizeof s->msg,
+             "Those tracks aren't on one level: they need the same group "
+             "around them.");
+    return;
+  }
+  size_t n;
+  int *which = selected(s, &n);
+  if (!which) {
+    return;
+  }
   daw_screen_edit(s, "Group tracks");
-  int g = daw_arr_group(s->h, s->p, first, last);
+  const int g = daw_arr_tracks_group(s->h, s->p, which, n);
+  free(which);
   if (g < 0) {
     daw_edit_cancel(s->h);
-    snprintf(s->msg, sizeof s->msg,
-             "Those tracks aren't in one group (shift+click picks a range).");
+    snprintf(s->msg, sizeof s->msg, "Those tracks can't be grouped.");
     return;
   }
   daw_screen_done(s);
   daw_screen_reinstall(s);
-  s->anchor = -1;
+  daw_screen_tracks_one(s);
   daw_screen_select_track(s, g);
   s->reveal = 1;
 }
@@ -411,12 +471,21 @@ void daw_screen_delete_tracks(SCREEN *s) {
     return;
   }
   daw_screen_edit(s, last > first ? "Delete tracks" : "Delete track");
-  int gone = daw_arr_track_delete(s->h, s->p, first, last);
+  int gone = 0;
+  if (s->picks) {
+    for (int i = last; i >= first; i--) { /* from the end: indices hold */
+      if ((size_t)i < s->p->n_tracks && s->p->tracks[i]->picked) {
+        gone += daw_arr_track_delete(s->h, s->p, i, i);
+      }
+    }
+  } else {
+    gone = daw_arr_track_delete(s->h, s->p, first, last);
+  }
   daw_screen_done(s);
   if (!gone) {
     return;
   }
-  s->anchor = -1;
+  daw_screen_tracks_one(s);
   int sel = first < (int)s->p->n_tracks ? first : (int)s->p->n_tracks - 1;
   daw_screen_reinstall(s);
   if (sel >= 0) {
@@ -510,7 +579,9 @@ void daw_screen_save_track_preset(SCREEN *s, const char *name) {
   }
   size_t n = 0;
   for (int i = first; i <= last; i++) {
-    which[n++] = (size_t)i;
+    if (daw_screen_track_selected(s, i)) {
+      which[n++] = (size_t)i;
+    }
   }
   /* a plugin's state as it is now */
   daw_plugins_keep(s->p, daw_engine_plan(s->e), 1);
@@ -683,8 +754,10 @@ void daw_screen_color_tracks(SCREEN *s, int k) {
   daw_screen_edit(s, k < 0 ? "No colour" : "Colour");
   for (int i = first; i <= last; i++) {
     DAW_TRACK *t = s->p->tracks[i];
-    daw_edit_touch(s->h, &t->color, sizeof t->color);
-    t->color = to;
+    if (daw_screen_track_selected(s, i)) {
+      daw_edit_touch(s->h, &t->color, sizeof t->color);
+      t->color = to;
+    }
   }
   daw_screen_done(s);
 }

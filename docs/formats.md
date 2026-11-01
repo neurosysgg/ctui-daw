@@ -172,14 +172,18 @@ of at most 512 KiB of tar, each member's deflated length in its header's extra
 field (`CD`, 4 bytes).
 
 ctui-daw reads back its own packages and plain one-member `.tar.gz` files up to
-1 GiB of tar: regular files and folders, nothing outside the target folder. Absolute
-paths, `..` and links are refused. The target must be empty or not exist.
+1 GiB of gzip: regular files and folders, nothing outside the target folder.
+Absolute paths and `..` are refused. Links and devices in a package aren't created;
+`ctui-daw unpack` says how many were left out. The target must be empty or not exist.
+
+Packing, a link to a file goes in as the file, and a link to a folder is refused.
 
 ## project.json.bak
 
 Each save first copies the existing `project.json` to `project.json.bak`, so one
 step back is always there. It's the same format; to go back, copy it over
-`project.json`. It isn't packed.
+`project.json`. It isn't packed. The plugin state files it names stay in `plugins/`
+until a later save no longer needs them.
 
 ## The autosave folder
 

@@ -177,8 +177,9 @@ void daw_screen_detail_gfx(SCREEN *s) {
     return;
   }
   daw_detail_paint(&lp, px);
-  ctui_gfx_kitty_image_commit(d->img, s->area_row + 2, s->area_col + 2,
-                              s->area_w - 2, s->area_h - 2, Z_DETAIL);
+  ctui_gfx_kitty_image_commit(d->img, s->area_row + DAW_SCREEN_BAR_H + 2,
+                              s->area_col + 2, s->area_w - 2, s->area_h - 2,
+                              Z_DETAIL);
   d->shown = 1;
   d->key = key;
 }

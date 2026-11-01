@@ -16,4 +16,8 @@ extern atomic_int daw_rt_violations;
 /* every thread's calls counted while set (a pool's workers, p2) */
 extern atomic_int daw_rt_guard_all;
 
+/* the nth allocation from now on this thread returns NULL (0: none), counted
+ * down by each: 0 left and still set means it fired */
+extern _Thread_local volatile long daw_rt_fail_in;
+
 #endif

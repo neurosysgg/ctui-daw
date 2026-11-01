@@ -180,10 +180,16 @@ static void on_global(void *data, uint32_t id, uint32_t perms, const char *type,
   if (!props) {
     return;
   }
-  if (strcmp(type, PW_TYPE_INTERFACE_Node) == 0 && m->n_nodes < MAX_NODES) {
+  if (strcmp(type, PW_TYPE_INTERFACE_Node) == 0) {
     const char *cls = spa_dict_lookup(props, PW_KEY_MEDIA_CLASS);
     const char *name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
     const char *desc = spa_dict_lookup(props, PW_KEY_NODE_DESCRIPTION);
+    /* MIDI's only: a busy desktop's streams would fill the table */
+    const int midi = (cls && strstr(cls, "Midi")) ||
+                     (name && strncmp(name, "bluez_midi", 10) == 0);
+    if (m->n_nodes == MAX_NODES || !midi) {
+      return;
+    }
     NODE *n = &m->nodes[m->n_nodes++];
     n->id = id;
     n->bridge = cls && strcmp(cls, "Midi/Bridge") == 0;

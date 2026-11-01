@@ -96,6 +96,7 @@ typedef struct {
   void *state;
   size_t state_len;
   int64_t end;
+  uint32_t rate; /* the block's, ours: the block's own copy can be scribbled */
 } HOSTED;
 
 static int64_t now_ns(void) {
@@ -161,7 +162,7 @@ static int wait_done(DAW_BRIDGE *b, uint32_t seq) {
   const int64_t limit =
       h->host->offline
           ? OFFLINE_LIMIT_NS
-          : (int64_t)(h->host->deadline * 1e9 * s->frames / s->rate);
+          : (int64_t)(h->host->deadline * 1e9 * b->frames / h->rate);
   for (;;) {
     uint32_t d = atomic_load_explicit(&s->done, memory_order_acquire);
     if (d == seq) {
@@ -393,6 +394,9 @@ DAW_BRIDGE *daw_vst3_bridge_open(void *user, const DAW_SETUP *s,
   shm->rate = s->rate;
   shm->max_block = s->max_block;
   shm->offline = (uint32_t)host->offline;
+  h->b.max_block = s->max_block;
+  h->b.offline = (uint32_t)host->offline;
+  h->rate = s->rate;
   h->pid = wine ? spawn_wine(h, pl, mem) : spawn(host->helper, pl, mem, sv[1]);
   close(mem);
   if (sv[1] >= 0) {
@@ -506,6 +510,7 @@ int daw_vst3_bridge_settle(DAW_BRIDGE *b) {
   }
   free(now);
   /* the realtime side's from here */
+  daw_bridge_take_buses(b);
   atomic_store_explicit(&b->ready, 1, memory_order_release);
   return 1;
 }
@@ -587,8 +592,10 @@ static int left_ms(int64_t deadline) {
 static int next_reply(HOSTED *h, int64_t deadline, ASKED *who, void **data,
                       uint32_t *len) {
   uint32_t k;
-  while (h->sock >= 0 && daw_vst3_recv(h->rd >= 0 ? h->rd : h->sock, &k, data,
-                                       len, left_ms(deadline))) {
+  int got = 0;
+  while (h->sock >= 0 &&
+         (got = daw_vst3_recv(h->rd >= 0 ? h->rd : h->sock, &k, data, len,
+                              left_ms(deadline))) > 0) {
     if (k == DAW_VST3_REPLY && h->n_asked) {
       *who = h->asked[h->head];
       h->head = (h->head + 1) % INFLIGHT;
@@ -598,6 +605,13 @@ static int next_reply(HOSTED *h, int64_t deadline, ASKED *who, void **data,
     event(h, k, *data, *len); /* or a reply nothing asked: dropped */
     free(*data);
     *data = NULL;
+  }
+  if (h->sock >= 0 && got < 0) {
+    /* past here the channel's out of step for good, its next header some
+     * body's bytes: the helper ended, the restart's way takes over */
+    kill(h->pid, SIGKILL);
+    close(h->sock);
+    h->sock = -1;
   }
   return 0;
 }
@@ -641,6 +655,7 @@ static void drain(HOSTED *h) {
 static int ask(HOSTED *h, uint32_t kind, const void *d, size_t len,
                void **reply, uint32_t *rlen) {
   *reply = NULL;
+  drain(h); /* a late frame's replies are no sign of a stuck helper */
   if (stuck(h) || !send_ask(h, ASK_WAIT, 0, 0, kind, d, len)) {
     return 0;
   }
@@ -684,7 +699,9 @@ int daw_vst3_bridge_editor(DAW_BRIDGE *b, int show, const char *title, int *w,
     snprintf(err, cap, "its helper didn't answer");
   }
   free(r);
-  x->editor = ok && show;
+  if (ok) {
+    x->editor = show != 0; /* unanswered: as far as we know, as it was */
+  }
   if (w) {
     *w = (int)a[1];
   }
@@ -741,6 +758,11 @@ int daw_vst3_bridge_state_take(DAW_BRIDGE *b, int64_t deadline, void **blob,
     drop_ask(h, ASK_STATE); /* too late: dropped when it comes */
   }
   const int ok = h->got_state == 2 && h->got_len >= 8;
+  if (h->got_state == 2 && !h->got_len) {
+    snprintf(h->host->error, sizeof h->host->error,
+             "%.200s: its state is too big to keep: the last one stands",
+             ((const DAW_BRIDGE_PLUGIN *)h->type->plugin)->bundle);
+  }
   if (ok) {
     *blob = h->got;
     *len = h->got_len;

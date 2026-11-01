@@ -221,8 +221,80 @@ CTUI_CELL daw_screen_fine_line(const SCREEN *s) {
   return c;
 }
 
-/* the tracks selected, first..last */
+/* every selected track's flag down: one track selected, s->track */
+void daw_screen_tracks_one(SCREEN *s) {
+  s->anchor = -1;
+  if (s->picks) {
+    s->picks = 0;
+    for (size_t i = 0; i < s->p->n_tracks; i++) {
+      s->p->tracks[i]->picked = 0;
+    }
+  }
+}
+
+int daw_screen_track_selected(const SCREEN *s, int i) {
+  if (i < 0 || (size_t)i >= s->p->n_tracks) {
+    return 0;
+  }
+  if (s->picks) {
+    return s->p->tracks[i]->picked;
+  }
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
+  return i >= first && i <= last;
+}
+
+/* ctrl+click: i in or out of the selection, what was selected kept */
+void daw_screen_track_pick(SCREEN *s, int i) {
+  if (!s->picks) {
+    for (size_t k = 0; k < s->p->n_tracks; k++) {
+      const int on = daw_screen_track_selected(s, (int)k);
+      s->p->tracks[k]->picked = (uint8_t)on;
+      s->picks += on;
+    }
+    s->anchor = -1;
+  }
+  DAW_TRACK *t = s->p->tracks[i];
+  if (t->picked && s->picks == 1) {
+    return; /* the last one stays */
+  }
+  t->picked = !t->picked;
+  s->picks += t->picked ? 1 : -1;
+  int to = i;
+  for (size_t k = 0; !t->picked && k < s->p->n_tracks; k++) {
+    if (s->p->tracks[k]->picked) {
+      to = (int)k; /* the one gone had the cursor: the first left */
+      break;
+    }
+  }
+  daw_screen_select_track(s, to);
+  s->lane_take = -1;
+}
+
+/* shift or alt + click: the run from where the selection began to i */
+void daw_screen_track_extend(SCREEN *s, int i) {
+  const int from = s->anchor >= 0 ? s->anchor : s->track;
+  daw_screen_tracks_one(s);
+  s->anchor = from;
+  daw_screen_select_track(s, i);
+  s->lane_take = -1;
+}
+
+/* the tracks selected, first..last: with tracks picked one by one the
+ * ones between needn't be (daw_screen_track_selected) */
 void daw_screen_arr_range(const SCREEN *s, int *first, int *last) {
+  if (s->picks) {
+    *first = *last = -1;
+    for (int i = 0; i < (int)s->p->n_tracks; i++) {
+      if (s->p->tracks[i]->picked) {
+        *first = *first < 0 ? i : *first;
+        *last = i;
+      }
+    }
+    if (*first >= 0) {
+      return;
+    }
+  }
   int a =
       s->anchor >= 0 && s->anchor < (int)s->p->n_tracks ? s->anchor : s->track;
   *first = a < s->track ? a : s->track;
@@ -732,12 +804,11 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
   const int x = daw_screen_left(s);
   const int i = s->lanes[lane_k].track;
   const DAW_TRACK *t = s->p->tracks[i];
-  int first, last;
-  daw_screen_arr_range(s, &first, &last);
   const int take = s->lanes[lane_k].take;
   const int sel = take >= 0 ? i == s->track && take == s->lane_take
                             : (i == s->track && s->lane_take < 0) ||
-                                  (s->anchor >= 0 && i >= first && i <= last);
+                                  ((s->anchor >= 0 || s->picks) &&
+                                   daw_screen_track_selected(s, i));
   const CTUI_CELL *st = sel ? &s->sel : &s->text;
   if (s->lanes[lane_k].slim) {
     /* a folded group's track: its name, dim, and a mute or solo on */

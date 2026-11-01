@@ -78,7 +78,7 @@ int daw_screen_range_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     s->rs.all = 0;
     s->rs.k0 = k;
     s->rs.first = s->rs.last = s->lanes[k].track;
-    s->anchor = -1;
+    daw_screen_tracks_one(s);
     daw_screen_select_track(s, s->lanes[k].track);
     s->lane_take = -1;
   }
@@ -640,14 +640,14 @@ static int item(CTUI_POPMENU_ITEM *it, int n, const char *label,
 static int time_items(SCREEN *s, CTUI_POPMENU_ITEM *it, int n, int sel) {
   it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
   if (sel) {
-    n = item(it, n, "Cut ti&me", "Ctrl+Shift+X", DAW_SCREEN_ARR_TIME_CUT, 0);
-    n = item(it, n, "Dupl&icate time", "Ctrl+Shift+D",
+    n = item(it, n, "Cut ti&me", "Ctrl+Alt+X", DAW_SCREEN_ARR_TIME_CUT, 0);
+    n = item(it, n, "Dupl&icate time", "Ctrl+Alt+D",
              DAW_SCREEN_ARR_TIME_DUPLICATE, 0);
     n = item(it, n, "Delete &time", "Ctrl+Shift+Del",
              DAW_SCREEN_ARR_TIME_DELETE, 0);
     n = item(it, n, "Insert &silence", "Ctrl+I", DAW_SCREEN_ARR_TIME_INSERT, 0);
   }
-  return item(it, n, "Paste time", "Ctrl+Shift+V", DAW_SCREEN_ARR_TIME_PASTE,
+  return item(it, n, "Paste time", "Ctrl+Alt+V", DAW_SCREEN_ARR_TIME_PASTE,
               s->rb.n ? 0 : CTUI_POPMENU_OFF);
 }
 
@@ -668,7 +668,7 @@ int daw_screen_range_ruler_items(SCREEN *s, CTUI_POPMENU_ITEM *it,
     n = time_items(s, it, n, 1);
   } else if (s->rb.n && s->rb.all) {
     n = item(it, n, "&Paste", "Ctrl+V", DAW_SCREEN_ARR_RANGE_PASTE, 0);
-    n = item(it, n, "Paste time", "Ctrl+Shift+V", DAW_SCREEN_ARR_TIME_PASTE, 0);
+    n = item(it, n, "Paste time", "Ctrl+Alt+V", DAW_SCREEN_ARR_TIME_PASTE, 0);
   }
   if (n) {
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};

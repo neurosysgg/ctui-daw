@@ -73,6 +73,9 @@
 #include "ui/timeedit.h"
 
 /* the rows the screen gives each part */
+#define DAW_SCREEN_BAR_H                                                       \
+  1                  /* the menu bar's rows, the screen's widget under         \
+                      */
 #define TRACKS_W 26  /* the track list's columns, its separator after */
 #define BROWSER_W 34 /* the browser's, when it's open, left of them */
 #define PREVIEW_S 30 /* the most of a file a preview plays */
@@ -122,6 +125,7 @@ enum {
   DAW_SCREEN_ACT_DEV_ADD,     /* arg: the picker's index */
   DAW_SCREEN_ACT_FREEZE_TAIL, /* arg: the ms, 0 auto (d9e) */
   DAW_SCREEN_ACT_RECOVER,     /* arg: 1 the autosave restored */
+  DAW_SCREEN_ACT_BAR,         /* arg: menubar.c's */
 };
 /* what the Arrangement's menus do (daw_screen_arranger_act) */
 enum {
@@ -302,6 +306,8 @@ typedef struct {
   CTUI_DRAWN_UNDER under;
   /* the lanes in pixels (lane_view.c), kitty's only */
   CTUI_WIDGET lanes_w;
+  CTUI_WIDGET bar_w;   /* the menu bar */
+  CTUI_WIDGET popup_w; /* the popup menus, over everything */
   DAW_SCREEN_PX px;
   DAW_SCREEN_DETAIL cz;
   CTUI_CELL text, dim, frame, sel, accent, warn;
@@ -474,6 +480,8 @@ typedef struct {
   } he;
   int64_t cursor;
   int anchor;
+  int bar_open; /* the menu bar's title opened, -1 none */
+  int picks;    /* tracks with DAW_TRACK.picked: selected one by one, 0 none */
   enum { PANE_ARRANGE, PANE_DEVICES } pane;
   int follow, reveal;
   DAW_CLIP *board; /* the clipboard: a clip copied (ctrl+C, ctrl+X) */
@@ -595,6 +603,9 @@ typedef struct {
    * streamer (pumped by hand) */
   struct {
     int on, row, editing;
+    /* the path asked about replacing, the files that were there */
+    char over[4096];
+    int over_n;
     int pick[10];
     char path[4096];
     DAW_EXPORT *x;

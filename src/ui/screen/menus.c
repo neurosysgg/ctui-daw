@@ -30,8 +30,10 @@ void daw_screen_menu_show(SCREEN *s, int n, int row, int col) {
   if (n <= 0) {
     return;
   }
+  s->bar_open = -1;
   s->menu.style = &s->menu_style;
-  ctui_popmenu_open(&s->menu, s->menu_items, n, row, col, s->w.h, s->w.w);
+  ctui_popmenu_open(&s->menu, s->menu_items, n, row, col, s->popup_w.h,
+                    s->popup_w.w);
 }
 
 /* --- the grid ----------------------------------------------------------- */
@@ -589,6 +591,10 @@ static void key_act(SCREEN *s, int act, int arg) {
 
 int daw_screen_menus_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
   const int act = it->act;
+  if (act == DAW_SCREEN_ACT_BAR) {
+    daw_screen_bar_do(s, it->arg);
+    return 1;
+  }
   if (act == DAW_SCREEN_ACT_RECOVER) {
     if (it->arg) {
       daw_screen_recover(s, s->auto_old);

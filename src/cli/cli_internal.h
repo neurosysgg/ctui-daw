@@ -13,6 +13,10 @@
 /* main.c */
 void daw_cli_usage(void);
 
+/* cli_render.c: --threads' value into *out; 0 (said on stderr) if it isn't
+ * one, past the most it's the most */
+int daw_cli_threads(const char *text, int *out);
+
 /* cli_project.c */
 extern unsigned daw_cli_import_flags;
 extern const char *daw_cli_import_map;

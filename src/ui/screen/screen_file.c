@@ -24,7 +24,7 @@ static void restored(SCREEN *s) {
   if (s->track >= (int)s->p->n_tracks) {
     s->track = s->p->n_tracks ? (int)s->p->n_tracks - 1 : 0;
   }
-  s->anchor = -1;
+  daw_screen_tracks_one(s);
   s->cd.on = s->nd.on = 0;
   daw_screen_range_clear(s);
   s->fill.on = 0;
@@ -38,6 +38,7 @@ static void restored(SCREEN *s) {
 }
 
 void daw_screen_undo(SCREEN *s, int redo) {
+  daw_screen_tracks_one(s); /* what's picked may be what comes back */
   const char *what = redo ? daw_history_redo(s->h) : daw_history_undo(s->h);
   if (!what) {
     snprintf(s->msg, sizeof s->msg, "Nothing to %s.", redo ? "redo" : "undo");
@@ -173,7 +174,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   s->scroll = 0;
   s->track = 0;
   s->lane_take = -1;
-  s->anchor = -1;
+  daw_screen_tracks_one(s);
   s->cursor = 0;
   s->pane = PANE_ARRANGE;
   daw_arr_view_init(&s->view);
@@ -505,6 +506,10 @@ int daw_screen_quit(SCREEN *s) {
     snprintf(s->msg, sizeof s->msg,
              "Unsaved changes: ctrl+S saves, q again quits without.");
     return 1;
+  }
+  if (daw_history_dirty(s->h) && s->auto_file[0]) {
+    daw_autosave_keep(s->auto_file); /* quit without saving: not lost yet */
+    s->auto_file[0] = '\0';
   }
   daw_screen_autosave_drop(s); /* left by the user: not a crash */
   ctui_app_quit();

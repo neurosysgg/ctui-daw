@@ -194,7 +194,7 @@ static void preset_sends(READER *r, DAW_PROJECT *p, const CTUI_JSON *tv) {
       const int at = return_named(p, s->keys[k]);
       if (at >= 0) {
         r->added[i]->chain.mixer.send[at] =
-            (float)ctui_json_num(&s->items[k], 0.0);
+            daw_reader_float(&s->items[k], 0.0f);
       } else {
         daw_reader_warn(r, "a send into %s dropped: no return of that name%s\n",
                         s->keys[k], "");

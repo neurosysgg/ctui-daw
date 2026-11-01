@@ -1055,6 +1055,7 @@ static DAW_PLAN *build(BUILD b) {
       (pl->inst[i].other ? b.other : prev)->inst[pl->inst[i].from].given =
           !b.failed;
       pl->inst[i].borrowed = b.failed;
+      pl->inst[i].kept = !b.failed;
     }
   }
   for (size_t i = 0; i < pl->n_audio; i++) {
@@ -1062,6 +1063,7 @@ static DAW_PLAN *build(BUILD b) {
       (pl->audio[i].other ? b.other : prev)->audio[pl->audio[i].from].given =
           !b.failed;
       pl->audio[i].borrowed = b.failed;
+      pl->audio[i].kept = !b.failed;
     }
   }
   for (size_t i = 0; i < pl->n_delays; i++) {
@@ -1069,6 +1071,7 @@ static DAW_PLAN *build(BUILD b) {
       (pl->delays[i].other ? b.other : prev)->delays[pl->delays[i].from].given =
           !b.failed;
       pl->delays[i].borrowed = b.failed;
+      pl->delays[i].kept = !b.failed;
     }
   }
   for (size_t i = 0; i < pl->n_racks; i++) {
@@ -1076,11 +1079,13 @@ static DAW_PLAN *build(BUILD b) {
       (pl->racks[i].other ? b.other : prev)->racks[pl->racks[i].from].given =
           !b.failed;
       pl->racks[i].borrowed = b.failed;
+      pl->racks[i].kept = !b.failed;
     }
   }
   if (pl->clock_borrowed) {
     prev->clock_given = !b.failed;
     pl->clock_borrowed = b.failed;
+    pl->clock_kept = !b.failed;
   }
   free(b.tapped);
   free(b.state);

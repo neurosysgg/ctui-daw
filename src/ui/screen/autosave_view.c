@@ -63,6 +63,6 @@ int daw_screen_autosave_offer(SCREEN *s) {
       .act = DAW_SCREEN_ACT_RECOVER};
   snprintf(s->msg, sizeof s->msg,
            "Changes left by a session that ended early.");
-  daw_screen_menu_show(s, 2, s->w.h / 3, s->w.w / 3);
+  daw_screen_menu_show(s, 2, DAW_SCREEN_BAR_H + s->w.h / 3, s->w.w / 3);
   return 1;
 }

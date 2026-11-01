@@ -298,6 +298,105 @@ int daw_arr_tracks_move(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last,
   return placed;
 }
 
+/* inside a group that's also in which (ascending): it goes along */
+static int goes_along(const DAW_PROJECT *p, const int *which, size_t n, int i) {
+  for (size_t k = 0; k < n && which[k] < i; k++) {
+    if (daw_arr_subtree_end(p, which[k]) >= i) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int daw_arr_tracks_siblings(const DAW_PROJECT *p, const int *which, size_t n) {
+  int have = 0, parent = -1;
+  for (size_t k = 0; k < n; k++) {
+    if (goes_along(p, which, n, which[k])) {
+      continue;
+    }
+    if (which[k] >= (int)daw_project_first_return(p)) {
+      return 0; /* returns stay where they are */
+    }
+    const int pk = p->tracks[which[k]]->parent;
+    if (have && pk != parent) {
+      return 0;
+    }
+    have = 1;
+    parent = pk;
+  }
+  return have;
+}
+
+/* those of which no selected group takes along, as pointers (a move changes
+ * the indices after it), malloc'd; their count in *m */
+static DAW_TRACK **roots_of(const DAW_PROJECT *p, const int *which, size_t n,
+                            size_t *m) {
+  DAW_TRACK **roots = malloc(n * sizeof(*roots));
+  *m = 0;
+  for (size_t k = 0; roots && k < n; k++) {
+    if (!goes_along(p, which, n, which[k])) {
+      roots[(*m)++] = p->tracks[which[k]];
+    }
+  }
+  return roots;
+}
+
+static int index_of(const DAW_PROJECT *p, const DAW_TRACK *t) {
+  for (int i = 0; i < (int)p->n_tracks; i++) {
+    if (p->tracks[i] == t) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+int daw_arr_tracks_gather(DAW_HISTORY *h, DAW_PROJECT *p, const int *which,
+                          size_t n, int *first, int *last) {
+  size_t m = 0;
+  DAW_TRACK **roots =
+      daw_arr_tracks_siblings(p, which, n) ? roots_of(p, which, n, &m) : NULL;
+  if (!roots) {
+    return 0;
+  }
+  const int parent = roots[0]->parent;
+  int ok = 1, at = -1, prev = -1;
+  for (size_t k = 0; ok && k < m; k++) {
+    at = index_of(p, roots[k]);
+    if (k == 0) {
+      *first = at;
+    } else if (at != prev + 1) {
+      at = daw_arr_tracks_move(h, p, at, at, prev + 1, parent);
+      ok = at >= 0;
+    }
+    prev = ok ? daw_arr_subtree_end(p, at) : prev;
+    *last = at;
+  }
+  free(roots);
+  return ok;
+}
+
+/* the group first, the first track in it, the others moved in after: a track
+ * added after the track list's touched would come back twice on a redo */
+int daw_arr_tracks_group(DAW_HISTORY *h, DAW_PROJECT *p, const int *which,
+                         size_t n) {
+  size_t m = 0;
+  DAW_TRACK **roots =
+      daw_arr_tracks_siblings(p, which, n) ? roots_of(p, which, n, &m) : NULL;
+  if (!roots) {
+    return -1;
+  }
+  const int at =
+      daw_arr_group(h, p, index_of(p, roots[0]), index_of(p, roots[0]));
+  int ok = at >= 0;
+  for (size_t k = 1; ok && k < m; k++) {
+    const int i = index_of(p, roots[k]);
+    ok = daw_arr_tracks_move(h, p, i, i, daw_arr_subtree_end(p, at) + 1, at) >=
+         0;
+  }
+  free(roots);
+  return ok ? at : -1;
+}
+
 int daw_arr_tracks_step(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last,
                         int dir) {
   if (first > last) {

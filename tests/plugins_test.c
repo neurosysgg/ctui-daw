@@ -217,13 +217,17 @@ static void test_project(void) {
   free(blob);
   daw_plan_free(ql);
 
-  /* a state since replaced: the file the project no longer names goes */
+  /* a state since replaced: the old file stays for project.json.bak, one
+   * save more and nothing names it */
   ((unsigned char *)bd->state)[0] ^= 0xff;
   char again[300];
   DAW_TEST_ASSERT(daw_project_save(p, pdir, err, sizeof err) &&
+                      state_files(pdir, again, sizeof again) == 2,
+                  "saved again: the new state file, the .bak's still there");
+  DAW_TEST_ASSERT(daw_project_save(p, pdir, err, sizeof err) &&
                       state_files(pdir, again, sizeof again) == 1 &&
                       strcmp(again, name),
-                  "saved again: one state file, the new one");
+                  "and again: one state file, the new one");
   ((unsigned char *)bd->state)[0] ^= 0xff;
 
   /* removed: its state kept with it before the instance goes, so an

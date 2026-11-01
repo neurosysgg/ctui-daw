@@ -1289,7 +1289,62 @@ static void test_moves(void) {
   daw_project_free(p);
 }
 
+/* tracks picked apart brought together, and grouped: one undo step */
+static void test_gather(void) {
+  CHECK c = {daw_project_new(48000), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_PROJECT *p = c.p;
+  daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  daw_track_add(p, "b", DAW_TRACK_MIDI, -1);
+  daw_track_add(p, "c", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *g = daw_track_add(p, "G", DAW_TRACK_GROUP, -1);
+  (void)g;
+  daw_track_add(p, "g1", DAW_TRACK_MIDI, 3);
+  daw_track_add(p, "d", DAW_TRACK_MIDI, -1);
+  const int inside[] = {0, 4}, along[] = {3, 4}, apart[] = {0, 2, 3};
+  DAW_TEST_ASSERT(!daw_arr_tracks_siblings(p, inside, 2) &&
+                      daw_arr_tracks_siblings(p, along, 2) &&
+                      daw_arr_tracks_siblings(p, apart, 3),
+                  "one level: a group's own tracks go along with it");
+  DAW_PROJECT *q = daw_project_new(48000);
+  daw_track_add(q, "a", DAW_TRACK_MIDI, -1);
+  daw_track_add(q, "R", DAW_TRACK_RETURN, -1);
+  const int with_return[] = {0, 1};
+  DAW_TEST_ASSERT(!daw_arr_tracks_siblings(q, with_return, 2) &&
+                      !daw_arr_tracks_siblings(q, with_return + 1, 1),
+                  "a return isn't grouped");
+  daw_project_free(q);
+  int first = -1, last = -1;
+  start(&c, "Group Tracks");
+  DAW_TEST_ASSERT(!daw_arr_tracks_gather(c.h, p, inside, 2, &first, &last),
+                  "two levels aren't gathered");
+  DAW_TEST_ASSERT(
+      daw_arr_tracks_gather(c.h, p, apart, 3, &first, &last) && first == 0 &&
+          last == 2 && !strcmp(p->tracks[1]->name, "c") &&
+          !strcmp(p->tracks[2]->name, "G") &&
+          !strcmp(p->tracks[3]->name, "g1") && p->tracks[3]->parent == 2 &&
+          !strcmp(p->tracks[4]->name, "b"),
+      "side by side, the group's own with it (%d..%d)", first, last);
+  check(&c, "gathered");
+  daw_history_undo(c.h);
+
+  start(&c, "Group Tracks");
+  const int at = daw_arr_tracks_group(c.h, p, apart, 3);
+  DAW_TEST_ASSERT(
+      at == 0 && p->tracks[1]->parent == 0 &&
+          !strcmp(p->tracks[1]->name, "a") &&
+          !strcmp(p->tracks[2]->name, "c") && p->tracks[2]->parent == 0 &&
+          p->tracks[3]->parent == 0 && p->tracks[4]->parent == 3 &&
+          !strcmp(p->tracks[5]->name, "b") && p->tracks[5]->parent == -1,
+      "grouped in their order; b stays out");
+  check(&c, "grouped from apart");
+  daw_history_undo(c.h);
+  daw_history_free(c.h);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_gather();
   test_moves();
   test_returns();
   test_audio_clips();

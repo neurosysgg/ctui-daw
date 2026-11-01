@@ -16,7 +16,7 @@
 /* ctui-daw's command line: the screen (d2b), or a song rendered, shown
  * as a tree, played from the terminal. */
 
-void daw_cli_usage(void) {
+static void usage_to(FILE *f) {
   fputs(
       "usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
       "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"
@@ -66,13 +66,16 @@ void daw_cli_usage(void) {
       "SONG: a project's folder (or its project.json), a packed one\n"
       "      (.tar.gz), a .dawproject, an FL Studio project (.flp, or FL's\n"
       "      zipped package) or a .utrk\n",
-      stderr);
+      f);
 }
+
+void daw_cli_usage(void) { usage_to(stderr); }
 
 static int run(int argc, char **argv) {
   if (argc >= 2 &&
-      (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
-    daw_cli_usage();
+      (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0 ||
+       strcmp(argv[1], "help") == 0)) {
+    usage_to(stdout);
     return 0;
   }
   if (argc >= 3 && strcmp(argv[1], "render") == 0) {
@@ -169,8 +172,9 @@ int main(int argc, char **argv) {
     printf("ctui-daw %s\n", DAW_VERSION);
     return 0;
   }
-  if (argc == 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) {
-    daw_cli_usage();
+  if (argc == 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h") ||
+                    !strcmp(argv[1], "help"))) {
+    usage_to(stdout);
     return 0;
   }
   if (argc >= 2 && strcmp(argv[1], "plugins") == 0) {

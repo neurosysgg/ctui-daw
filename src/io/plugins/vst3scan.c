@@ -277,7 +277,7 @@ static int wine_bundle(const char *bundle) {
 }
 
 static char *run_scan(const char *helper, const char *bundle,
-                      unsigned timeout_ms) {
+                      unsigned timeout_ms, int *timed) {
   int fd[2];
   if (pipe2(fd, O_CLOEXEC) != 0) {
     return error_scan(bundle, "no pipe");
@@ -343,6 +343,7 @@ static char *run_scan(const char *helper, const char *bundle,
   int status = 0;
   while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
   }
+  *timed = timed_out;
   char why[128];
   if (timed_out) {
     snprintf(why, sizeof why, "timed out (%u ms without a word)", timeout_ms);
@@ -470,20 +471,23 @@ int daw_vst3_scan_bundles(DAW_VST3_PLUGINS *out, const char *const *bundles,
   CTUI_BUF w = {0};
   ctui_buf_printf(&w, "{\"ctui-daw\": \"%s\", \"version\": %d, \"bundles\": [",
                   CACHE_FORMAT, CACHE_VERSION);
-  uint32_t fresh = 0;
+  uint32_t fresh = 0, cached_n = 0;
   for (size_t i = 0; i < n; i++) {
     char stamp[96];
     int stamped = module_stamp(bundles[i], stamp, sizeof stamp);
     const CTUI_JSON *hit =
         stamped && cache ? cached(cache, bundles[i], stamp) : NULL;
     CTUI_JSON *made = NULL;
+    /* a scan that timed out says nothing of the plugin (a busy machine, wine
+     * updating its prefix): tried again next time, not cached */
+    int timed = 0;
     if (!hit && o->cache_only) {
       continue;
     }
     if (!hit) {
       char *json = stamped
                        ? run_scan(o->helper, bundles[i],
-                                  o->timeout_ms ? o->timeout_ms : 20000)
+                                  o->timeout_ms ? o->timeout_ms : 20000, &timed)
                        : error_scan(bundles[i], "no module for this machine");
       fresh += stamped;
       made = json ? ctui_json_parse(json, err, sizeof err) : NULL;
@@ -501,9 +505,10 @@ int daw_vst3_scan_bundles(DAW_VST3_PLUGINS *out, const char *const *bundles,
       /* the path as asked, whatever the scan says */
       free(b->path);
       b->path = strdup(bundles[i]);
-      if (stamped) {
-        ctui_buf_add(&w, out->n > 1 ? ", {\"path\": " : "{\"path\": ",
-                     out->n > 1 ? 11 : 9);
+      if (stamped && !timed) {
+        ctui_buf_add(
+            &w, cached_n ? ", {\"path\": " : "{\"path\": ", cached_n ? 11 : 9);
+        cached_n++;
         ctui_json_quote(&w, bundles[i]);
         ctui_buf_add(&w, ", \"stamp\": ", 11);
         ctui_json_quote(&w, stamp);

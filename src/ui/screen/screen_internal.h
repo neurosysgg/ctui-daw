@@ -49,6 +49,14 @@ void daw_screen_recover(SCREEN *s, const char *file);
 /* what a load left in its warn: said on the line, each logged */
 void daw_screen_load_warnings(SCREEN *s, const char *warn);
 void daw_screen_edit(SCREEN *s, const char *label);
+/* the menu bar (menubar.c) */
+void daw_screen_bar_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
+void daw_screen_bar_layout(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
+void daw_screen_popup_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
+void daw_screen_popup_layout(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
+int daw_screen_bar_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+int daw_screen_bar_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+void daw_screen_bar_do(SCREEN *s, int arg);
 /* the loop brace at [a, b) and looping or not: an undo step, played */
 void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b);
 void daw_screen_done(SCREEN *s);

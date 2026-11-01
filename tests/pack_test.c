@@ -264,10 +264,35 @@ static void cut_short(void) {
                   "the same whole opens beside it (%s)", err);
 }
 
+/* links: to a file, the file goes in; to a folder, refused -- it could take
+ * the whole home, or never end */
+static void links(void) {
+  char dir[300], pkg[300], link[320], err[512] = "";
+  snprintf(dir, sizeof dir, "%s/linked", root);
+  snprintf(pkg, sizeof pkg, "%s/linked.tar.gz", root);
+  put("linked/project.json", "{}", 2);
+  put("real/sample.wav", "abc", 3);
+  snprintf(link, sizeof link, "%s/sample.wav", dir);
+  char target[320];
+  snprintf(target, sizeof target, "%s/real/sample.wav", root);
+  DAW_PACK_STATS st;
+  int r = symlink(target, link);
+  DAW_TEST_ASSERT(!r && daw_pack_write(dir, pkg, &st, err, sizeof err) &&
+                      st.files == 2,
+                  "a link to a file: packed as the file (%s)", err);
+  snprintf(link, sizeof link, "%s/lib", dir);
+  snprintf(target, sizeof target, "%s/real", root);
+  r = symlink(target, link);
+  DAW_TEST_ASSERT(!r && !daw_pack_write(dir, pkg, &st, err, sizeof err) &&
+                      strstr(err, "lib"),
+                  "a link to a folder: refused, named (%s)", err);
+}
+
 int main(void) {
   snprintf(root, sizeof root, "/tmp/daw-pack-test-%d", (int)getpid());
   mkdir(root, 0755);
   round_trip();
+  links();
   outside();
   pax_short();
   cut_short();

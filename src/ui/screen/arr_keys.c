@@ -58,17 +58,20 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
         to += dir; /* a folded group's tracks: past them */
       }
       if (at >= 0 && to >= 0 && to < s->n_lanes) {
-        s->anchor = -1;
+        daw_screen_tracks_one(s);
         daw_screen_select_track(s, s->lanes[to].track);
         s->lane_take = s->lanes[to].take;
         s->reveal = 1;
         return 1;
       }
     }
-    if (shift && s->anchor < 0) {
-      s->anchor = s->track;
+    if (shift && (s->anchor < 0 || s->picks)) {
+      /* a run from here: tracks picked one by one would hide it */
+      const int from = s->anchor >= 0 ? s->anchor : s->track;
+      daw_screen_tracks_one(s);
+      s->anchor = from;
     } else if (!shift) {
-      s->anchor = -1;
+      daw_screen_tracks_one(s);
     }
     daw_screen_select_track(s, daw_arr_step_track(s->p, s->track, dir));
     s->lane_take = -1;
@@ -263,7 +266,7 @@ static void header_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
   const int x = col - daw_screen_left(s);
   const int tri = 1 + s->lanes[k].depth * 2;
   if (s->lanes[k].take >= 0) {
-    s->anchor = -1;
+    daw_screen_tracks_one(s);
     daw_screen_select_track(s, i);
     s->lane_take = s->lanes[k].take;
     return;
@@ -297,12 +300,16 @@ static void header_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
   } else if (t->kind == DAW_TRACK_GROUP && (x == tri || x == tri + 1)) {
     daw_screen_do_fold(s, i);
   } else {
-    if (m->mods & CTUI_MOD_SHIFT) {
-      s->anchor = s->anchor < 0 ? s->track : s->anchor;
+    /* ctrl one by one; alt the run (shift too, where the terminal lets it
+     * through: kitty keeps shift+click for its own selection) */
+    if (m->mods & CTUI_MOD_CTRL) {
+      daw_screen_track_pick(s, i);
+    } else if (m->mods & (CTUI_MOD_SHIFT | CTUI_MOD_ALT)) {
+      daw_screen_track_extend(s, i);
     } else {
-      s->anchor = -1;
+      daw_screen_tracks_one(s);
+      daw_screen_select_track(s, i);
     }
-    daw_screen_select_track(s, i);
   }
 }
 
@@ -454,7 +461,7 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     return 1;
   }
   DAW_ARR_HIT h = daw_screen_arr_hit(s, m, r, tc);
-  s->anchor = -1;
+  daw_screen_tracks_one(s);
   if (h.track != s->track) {
     daw_screen_select_track(s, h.track);
   }

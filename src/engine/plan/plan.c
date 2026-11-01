@@ -1,5 +1,31 @@
 #include "plan_internal.h"
 
+void daw_plan_hand_back(DAW_PLAN *pl, DAW_PLAN *prev, DAW_PLAN *other) {
+  if (!pl) {
+    return;
+  }
+#define BACK(x)                                                                \
+  do {                                                                         \
+    for (size_t i = 0; i < pl->n_##x; i++) {                                   \
+      if (pl->x[i].kept) {                                                     \
+        (pl->x[i].other ? other : prev)->x[pl->x[i].from].given = 0;           \
+        pl->x[i].kept = 0;                                                     \
+        pl->x[i].borrowed = 1;                                                 \
+      }                                                                        \
+    }                                                                          \
+  } while (0)
+  BACK(inst);
+  BACK(audio);
+  BACK(delays);
+  BACK(racks);
+#undef BACK
+  if (pl->clock_kept) {
+    prev->clock_given = 0;
+    pl->clock_kept = 0;
+    pl->clock_borrowed = 1;
+  }
+}
+
 void daw_plan_free(DAW_PLAN *pl) {
   if (!pl) {
     return;

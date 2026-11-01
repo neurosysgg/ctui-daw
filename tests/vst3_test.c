@@ -401,8 +401,9 @@ static void test_scan_child(void) {
                   "the cache written, its folders made");
 
   DAW_TEST_ASSERT(daw_vst3_scan_bundles(&p, bundles, &o, &scanned) &&
-                      p.n == 4 && scanned == 0,
-                  "again: all from the cache, failures too (%u scanned)",
+                      p.n == 4 && scanned == 1,
+                  "again: from the cache, a crash too; the one that timed out "
+                  "tried again (%u scanned)",
                   scanned);
   t = bundle_at(&p, TEST_BUNDLE);
   c = bundle_at(&p, CRASH_BUNDLE);
@@ -419,10 +420,10 @@ static void test_scan_child(void) {
   struct stat before;
   stat(so, &before);
   utimensat(AT_FDCWD, so, times, 0);
-  DAW_TEST_ASSERT(daw_vst3_scan_bundles(&p, bundles, &o, &scanned) &&
-                      scanned == 1 && bundle_at(&p, TEST_BUNDLE) &&
-                      !bundle_at(&p, TEST_BUNDLE)->error,
-                  "a module changed: only it scanned again (%u)", scanned);
+  DAW_TEST_ASSERT(
+      daw_vst3_scan_bundles(&p, bundles, &o, &scanned) && scanned == 2 &&
+          bundle_at(&p, TEST_BUNDLE) && !bundle_at(&p, TEST_BUNDLE)->error,
+      "a module changed: it and the timed out one scanned (%u)", scanned);
   daw_vst3_plugins_free(&p);
   times[1] = before.st_mtim;
   utimensat(AT_FDCWD, so, times, 0);

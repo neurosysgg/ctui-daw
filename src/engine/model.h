@@ -524,6 +524,7 @@ typedef struct DAW_TRACK {
   struct DAW_TRACK **takes;
   size_t n_takes;
   int takes_shown;
+  uint8_t picked; /* the Arrangement's selection one by one: never saved */
   /* its automation lanes (d5c): its devices' parameters, its mixer's */
   DAW_ENVELOPE **envs;
   size_t n_envs;

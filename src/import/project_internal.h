@@ -25,6 +25,10 @@
 /* an autosave's: its plugins' states inline, as base64 */
 #define MAX_AUTOSAVE (1u << 30)
 
+/* a JSON number as a float, what's past one held at the edge (the cast of 1e300
+ * is undefined); NaN: fallback */
+float daw_reader_float(const CTUI_JSON *v, float fallback);
+
 static const char *const LEARN_KINDS[] = {[DAW_LEARN_CC] = "cc",
                                           [DAW_LEARN_CC14] = "cc14",
                                           [DAW_LEARN_NOTE] = "note"};

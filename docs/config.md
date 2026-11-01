@@ -10,7 +10,7 @@ It's read when the program starts and never written.
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `projects` | string | `~/Music/ctui-daw` | the projects folder. `~` is home |
-| `threads` | number | 0 | threads for renders, exports, freezes, bounces and live play. 0 is one per physical core, 1 is a single thread. Live, this is a limit: the count follows the load |
+| `threads` | number | 0 | threads for renders, exports, freezes, bounces and live play. 0 is one per physical core, 1 is a single thread, and more than twice the physical cores counts as that. Live, this is a limit: the count follows the load |
 | `ahead` | number | 50 | ms that tracks which can are rendered ahead of the realtime cycle, at most 200. 0 is off |
 | `autosave` | number | 60 | seconds between autosaves of unsaved changes. 0 is off |
 | `record_offset_ms` | number | 0 | added to the recording latency; `ctui-daw latency` prints the value |

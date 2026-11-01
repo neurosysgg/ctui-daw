@@ -453,13 +453,12 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     help_view(s, c, rows, cols);
   }
   daw_screen_mod_ghost(s, c);
-  daw_screen_menu_view(s, c, rows, cols);
   ctui_drawn_under_end(&s->under);
 }
 
 void daw_screen_layout_full(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   self->x = 0;
-  self->y = 0;
+  self->y = DAW_SCREEN_BAR_H; /* the menu bar's row over it */
   self->w = c->cols;
-  self->h = c->rows;
+  self->h = c->rows - DAW_SCREEN_BAR_H;
 }

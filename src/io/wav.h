@@ -40,6 +40,13 @@ DAW_WAV_WRITER *daw_wav_create_channels(const char *path, uint32_t rate,
 DAW_WAV_WRITER *daw_wav_create_file(const char *path, uint32_t rate,
                                     uint32_t channels, DAW_WAV_FORMAT fmt,
                                     int flac, char *err, size_t errlen);
+/* where a file meant for path is written until it's whole, so a stopped or
+ * failed run leaves what path held: beside it, renamed by daw_wav_commit; path
+ * itself when that's a link or no file (/dev/null: nothing to replace) */
+void daw_wav_part(const char *path, char *out, size_t cap);
+/* part on disk and over path; 0 with the reason in err and part removed */
+int daw_wav_commit(const char *part, const char *path, char *err,
+                   size_t errlen);
 /* frames interleaved frames (its channels each); 0 on a write error */
 int daw_wav_write(DAW_WAV_WRITER *w, const float *frames, size_t n);
 /* 0 if anything failed on the way */

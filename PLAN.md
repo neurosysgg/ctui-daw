@@ -109,6 +109,16 @@ aren't on the screen; `export --range A-B` stops
 at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's
 "projects".
 
+## Found by the outside meter (ctui-wm session 312; its notes/daw-compare.md)
+
+- **The live xrun count misses late cycles.** `pw.c` counts `clock.xrun` only;
+  on the dummy driver a node missing its deadline never moves it: 270 of 1079
+  overloaded runs late by pw-profiler, 0 reported. Not checked on ALSA. A fix
+  reads the skip from the position, or the node's own error count.
+- Convolvers: spikes limit them, not load (64 at q128, ~50 % of a core, p99 ~2000
+  of 2667 us); try staggering each instance's long stage.
+- The Saturator's Kilohearts mode: 0.65 % of a core each, no gain from vectors.
+
 ## The FL importer: finished for now (the user's call, session 98)
 
 The user hand-tunes the projects from here: no more import work, and

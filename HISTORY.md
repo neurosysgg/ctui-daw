@@ -4,6 +4,13 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 107 = ctui-wm 312: an outside meter (2026-11-01)
+
+`tools/pw_meter.py`: any PipeWire client in a private PipeWire, pw-profiler's
+per-cycle status and the process tree's CPU, a synthetic project writer and a
+headroom search. The engine unchanged. Results in ctui-wm's
+notes/daw-compare.md; what they found open in PLAN.md.
+
 ## Session 106 = ctui-wm 310: the pre-beta review triaged (2026-11-01)
 
 notes/REVIEW.md re-read against the code and worked through; each item there says

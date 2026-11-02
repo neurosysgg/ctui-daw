@@ -92,6 +92,28 @@ Daily use, the first list (2026-11-01; uncommitted until the user says):
   hours of session, the pointer on the other output. Next time: `xprop -name
   "Serum 2 - TRACK"` at that moment says whether X has the window at all, and
   CTUI_DAW_VST3_LOG=FILE keeps the plugin's own output.
+- [x] A plugin's automation lanes were lost when it wasn't in the scan cache at
+  load (the user, 2026-11-02, alien house: the bass modwheel lanes gone on one
+  launch, back on the next). Reproduced headless: `ctui-daw save` with a cache
+  lacking Serum 2 kept the device ("isn't installed here: kept as it was") but
+  wrote 6 device lanes of 10 -- its 4 (MAIN BASSLINE, WET LAYER 1 x2, OIZO SAW;
+  param 8) dropped, a save losing them for good: a file's lane is by the
+  plugin's param id, and a placeholder has no params to look it up in. Fixed:
+  such a lane is kept by the id (DAW_ENVELOPE's `by_id`, inert), written back
+  as it came, bound to the index in plugins.c's resolve when the scan behind
+  finds the plugin -- the launch's rescan already played found plugins without
+  a reload ("N plugins found, loaded."), only the lanes were gone by then.
+  plugins_test's test_resolve_lane_by_id; alien house through a save without
+  the plugin and one with it: 10 of 10. Trigger: ctui-wm session 313's slip, a
+  wine-only `plugins --rescan` that left the native bundles out of
+  ~/.cache/ctui-daw/vst3.json (the user's launch rescanned them, 19:19; nothing
+  saved, nothing lost). "Only the main one shows" was the lane picked to show
+  (WET LAYER 1's shown lane its mixer volume), not a bug.
+- [ ] The same loss, left: what else a file holds by a placeholder's param id is
+  dropped at read -- MIDI learn (project.c's read_learn), a rack's macro
+  mappings and modulation routes onto it (devjson.c), and the device's pinned
+  knobs (`"shown"`, through a save without the plugin; its cached values come
+  back from the state, `fresh`). Same fix shape, in the rack structures.
 - Left: dragging several selected tracks moves one (a plain click collapses the
   selection); the Mixer's strips have no ctrl+click.
 - test-wine: 1 failure, "offline, the first question finds it"

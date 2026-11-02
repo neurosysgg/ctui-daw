@@ -46,7 +46,11 @@ typedef struct {
 } DAW_AUTO_POINT;
 
 struct DAW_ENVELOPE {
-  uint8_t kind; /* DAW_AUTO_KIND */
+  uint8_t kind;  /* DAW_AUTO_KIND */
+  uint8_t by_id; /* param is the plugin's own id, not an index: its device a
+                  * placeholder read from a file (the plugin not scanned
+                  * yet); inert, written back as it came, bound when the
+                  * plugin turns up (io/plugins/plugins.c's resolve) */
   uint32_t device;
   uint32_t param;
   DAW_AUTO_POINT *points; /* by tick; one tick has two at most (a jump) */

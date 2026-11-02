@@ -398,8 +398,8 @@ static void automation(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
     const DAW_ENVELOPE *e = t->envs[i];
     DAW_DEVICE *d;
     const DAW_PARAM_INFO *pi = daw_env_info(w->p, t, e, &d);
-    /* a placeholder's (an import's, its plugin not here yet): by the
-     * parameter's index, kept for when it loads */
+    /* a placeholder's (its plugin not here yet): by the parameter's index
+     * (an import's) or its id (a file's), kept for when it loads */
     if (!pi && e->kind == DAW_AUTO_DEVICE) {
       d = daw_project_device((DAW_PROJECT *)w->p, e->device);
       d = d && daw_device_missing(d) ? d : NULL;
@@ -420,9 +420,9 @@ static void automation(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
       if (k == DAW_MIXER_SEND) {
         ctui_buf_printf(b, ", \"send\": %" PRIu32, e->param - DAW_MIXER_SEND);
       }
-    } else if (pi) {
+    } else if (pi || e->by_id) { /* by_id: a placeholder's, as it came */
       ctui_buf_printf(b, "{\"device\": %" PRIu32 ", \"param\": %" PRIu32, fid,
-                      pi->id);
+                      e->by_id ? e->param : pi->id);
     } else {
       ctui_buf_printf(b, "{\"device\": %" PRIu32 ", \"index\": %" PRIu32, fid,
                       e->param);

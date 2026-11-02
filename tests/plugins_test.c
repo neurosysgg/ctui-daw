@@ -9,6 +9,7 @@
 #define _GNU_SOURCE
 
 #include <dirent.h>
+#include <inttypes.h>
 #include <math.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -499,6 +500,64 @@ static void test_resolve(void) {
   daw_project_free(p);
 }
 
+/* a file's lane on a plugin not scanned when it's read (the user's alien
+ * house, 2026-11-02: a launch with Serum 2 missing from the cache lost its
+ * lanes, and a save would have kept them lost): kept by the plugin's id,
+ * written back by it, bound once the plugin turns up */
+static void test_resolve_lane_by_id(void) {
+  const DAW_DEVICE_TYPE *gt = daw_device_type(GAIN);
+  if (!gt || !gt->n_params) {
+    return;
+  }
+  char err[256];
+  size_t blen;
+  const void *blob = gain_state(0.25, &blen);
+  const uint32_t at = gt->n_params - 1, id = gt->params[at].id;
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "g", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, GAIN);
+  d->data = daw_bridge_data_add(p, blob, blen);
+  DAW_ENVELOPE *e = daw_env_get(t, DAW_AUTO_DEVICE, d->id, at);
+  daw_env_insert(e, 0, 0.5f);
+  daw_env_insert(e, DAW_PPQN, 1.0f);
+  char *text = daw_project_text(p, NULL, err, sizeof err);
+  daw_project_free(p);
+  /* the same file on a machine where the plugin isn't scanned yet */
+  for (char *s = text; s && (s = strstr(s, "52433A01")); s += 8) {
+    memcpy(s, "52433BAD", 8);
+  }
+  DAW_PROJECT *q =
+      text ? daw_project_parse(text, NULL, 0, err, sizeof err, NULL, 0) : NULL;
+  free(text);
+  DAW_TRACK *qt = q && q->n_tracks ? q->tracks[0] : NULL;
+  DAW_DEVICE *ph = qt && qt->chain.n_devices ? qt->chain.devices[0] : NULL;
+  DAW_ENVELOPE *qe = qt && qt->n_envs ? qt->envs[0] : NULL;
+  DAW_TEST_ASSERT(ph && daw_device_missing(ph) && qe && qe->by_id &&
+                      qe->param == id && qe->device == ph->id &&
+                      qe->n_points == 2 && !daw_env_info(q, qt, qe, NULL),
+                  "a placeholder's lane kept by the plugin's id, inert (%s)",
+                  err);
+  char want[64];
+  snprintf(want, sizeof want, "\"param\": %" PRIu32 ", ", id);
+  char *again = q ? daw_project_text(q, NULL, err, sizeof err) : NULL;
+  DAW_TEST_ASSERT(again && strstr(again, want) && !strstr(again, "\"index\""),
+                  "saved again: by its id, as it came");
+  free(again);
+  /* scanned now: the placeholder played, its lane on the parameter */
+  DAW_PLUGIN *pl = ph ? (DAW_PLUGIN *)ph->data : NULL;
+  if (pl) {
+    free(pl->id);
+    pl->id = strdup("C7D1A0E16A2B4C3D9E8F706152433A01");
+  }
+  DAW_TEST_ASSERT(q && daw_plugins_resolve(q, NULL, 0) == 1 &&
+                      !strcmp(qt->chain.devices[0]->type->id, GAIN) &&
+                      qe->device == qt->chain.devices[0]->id && !qe->by_id &&
+                      qe->param == at && daw_env_info(q, qt, qe, NULL),
+                  "resolved: the lane bound by the id to its index (%u)",
+                  qe ? qe->param : 0);
+  daw_project_free(q);
+}
+
 /* a .dawproject from elsewhere: its VST3 (installed here) played with
  * its .vstpreset's state */
 static void test_dawproject(void) {
@@ -661,6 +720,7 @@ int main(void) {
   test_restart();
   test_vstpreset();
   test_resolve();
+  test_resolve_lane_by_id();
   test_dawproject();
   test_edits();
   test_controllers();

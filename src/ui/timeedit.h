@@ -37,6 +37,7 @@ typedef struct {
   uint32_t device, param;
   DAW_AUTO_POINT *points;
   size_t n;
+  uint8_t by_id; /* the lane's (automation.h): a placeholder's, by id */
 } DAW_TIME_ENV;
 
 /* the stretches of t's lanes with points over [a, b): *out (NULL for

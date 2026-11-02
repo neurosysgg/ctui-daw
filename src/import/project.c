@@ -407,6 +407,7 @@ static int read_automation(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
     const char *mixer = ctui_json_str(ctui_json_get(ev, "mixer"), NULL);
     DAW_AUTO_KIND kind = mixer ? DAW_AUTO_MIXER : DAW_AUTO_DEVICE;
     uint32_t device = 0, param;
+    int by_id = 0;
     if (mixer) {
       int send = ctui_json_int(ctui_json_get(ev, "send"), -1);
       if (r->take && send >= 0 && send < DAW_SENDS) {
@@ -422,12 +423,15 @@ static int read_automation(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
           map_find(r->devices, r->n_devices,
                    ctui_json_uint(ctui_json_get(ev, "device"), 0));
       const CTUI_JSON *index = ctui_json_get(ev, "index");
-      const int idx =
-          !d ? -1
-          : index && daw_device_missing(d)
-              ? (int)ctui_json_uint(index, UINT32_MAX)
-              : daw_param_by_id(d->type,
-                                ctui_json_uint(ctui_json_get(ev, "param"), 0));
+      const CTUI_JSON *id = ctui_json_get(ev, "param");
+      /* a placeholder's lane by the plugin's id: kept as it is, bound
+       * when the plugin's scanned (a save mustn't lose it meanwhile) */
+      by_id = d && !index && id && daw_device_missing(d);
+      const int idx = !d ? -1
+                      : index && daw_device_missing(d)
+                          ? (int)ctui_json_uint(index, UINT32_MAX)
+                      : by_id ? (int)ctui_json_uint(id, UINT32_MAX)
+                              : daw_param_by_id(d->type, ctui_json_uint(id, 0));
       device = d ? d->id : 0;
       param = idx >= 0 ? (uint32_t)idx : UINT32_MAX;
     }
@@ -439,6 +443,7 @@ static int read_automation(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
       fail(r, "%s", "out of memory");
       return 0;
     }
+    e->by_id = (uint8_t)by_id;
     e->off = ctui_json_bool(ctui_json_get(ev, "off"), 0);
     e->shown = ctui_json_bool(ctui_json_get(ev, "shown"), 0);
     const CTUI_JSON *pts = ctui_json_get(ev, "points");

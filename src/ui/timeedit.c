@@ -241,7 +241,7 @@ int daw_time_env_copy(const DAW_TRACK *t, int64_t a, int64_t b,
       daw_time_env_free(got, k);
       return 0;
     }
-    got[k++] = (DAW_TIME_ENV){e->kind, e->device, e->param, q.p, q.n};
+    got[k++] = (DAW_TIME_ENV){e->kind, e->device, e->param, q.p, q.n, e->by_id};
   }
   *out = got;
   *n = k;
@@ -269,6 +269,7 @@ int daw_time_env_paste(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_TRACK *t,
     if (!to) {
       return 0;
     }
+    to->by_id = to->n_points ? to->by_id : e[i].by_id; /* made now */
     const double old = daw_ui_env_value(p, t, to, at);
     if (!splice(h, to, at, at + length, e[i].points, e[i].n, old)) {
       return 0;

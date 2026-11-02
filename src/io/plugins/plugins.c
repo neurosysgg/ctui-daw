@@ -506,12 +506,19 @@ static int resolve_at(DAW_PROJECT *p, DAW_CHAIN *c, size_t at, char *report,
   d->data = bd;
   d->bypass = old->bypass;
   memcpy(d->input, old->input, sizeof d->input);
-  /* its lanes (by the parameter's index, an import's) onto the plugin */
+  /* its lanes onto the plugin: by the parameter's index (an import's) or
+   * by its id (a file's, read while the plugin wasn't scanned); an id
+   * this plugin hasn't is left inert, as a file's would be */
   for (size_t i = 0; i < p->n_tracks; i++) {
     for (size_t k = 0; k < p->tracks[i]->n_envs; k++) {
       DAW_ENVELOPE *e = p->tracks[i]->envs[k];
       if (e->kind == DAW_AUTO_DEVICE && e->device == old->id) {
         e->device = d->id;
+        if (e->by_id) {
+          const int idx = daw_param_by_id(d->type, e->param);
+          e->param = idx >= 0 ? (uint32_t)idx : UINT32_MAX;
+          e->by_id = 0;
+        }
       }
     }
   }

@@ -55,9 +55,13 @@ typedef struct {
   double b0, b1, b2, a1, a2;
 } BQ;
 
+/* both channels side by side: each lane the arithmetic a channel had on
+ * its own (the same bits); aligned as a double, wherever a state lands */
+typedef double V2 __attribute__((vector_size(16), aligned(8)));
+
 typedef struct {
   BQ q[BC_SECTIONS];
-  double s[BC_SECTIONS][2][2]; /* a section's two states, a channel */
+  V2 s[BC_SECTIONS][2]; /* a section's two states, the channels' lanes */
 } FILT;
 
 /* the hold's steps band-limited (a BLEP): a step's residual -- a Blackman
@@ -73,15 +77,16 @@ typedef struct {
 
 typedef struct {
   int live;
-  double fs;             /* the oversampled rate */
-  double blep[BC_TABLE]; /* the residual from -BC_BLEP */
-  double naive[2 * BC_BLEP][2], corr[2 * BC_BLEP][2]; /* the hold, late */
+  double fs;                                /* the oversampled rate */
+  double blep[BC_TABLE];                    /* the residual from -BC_BLEP */
+  V2 naive[2 * BC_BLEP], corr[2 * BC_BLEP]; /* the hold, late */
   unsigned rpos;
   float p[BC_PARAMS];
   UDSP_SMOOTH mix;
   UDSP_OS ov;
   FILT in44, out44, adc, dac; /* the 44.1 kHz filter before and after */
-  double ph, held[2], last[2];
+  double ph;
+  V2 held, last;
   uint32_t seed;
   float dry[DAW_BC_DRY][2];
   unsigned dpos;
@@ -102,11 +107,11 @@ static void design(FILT *f, const PROTO *pr, double r, double fs) {
   }
 }
 
-static double filt(FILT *f, int c, double x) {
+static V2 filt(FILT *f, V2 x) {
   for (int i = 0; i < BC_SECTIONS; i++) {
     const BQ *q = &f->q[i];
-    double *s = f->s[i][c];
-    const double y = q->b0 * x + s[0];
+    V2 *s = f->s[i];
+    const V2 y = q->b0 * x + s[0];
     s[0] = q->b1 * x - q->a1 * y + s[1];
     s[1] = q->b2 * x - q->a2 * y;
     x = y;
@@ -181,6 +186,12 @@ static double noise(BC *b) {
   return s * (1.0 / 4294967296.0) - 0.5;
 }
 
+/* a channel's held value at an edge: dithered, rounded to step, q of it */
+static double quantize(BC *b, double v, double q, double d, double step) {
+  const double dn = d > 0 ? noise(b) * d * step : 0;
+  return v + q * (floor((v + dn) / step + 0.5) * step - v);
+}
+
 /* a block's wet at 4x, frames at most DAW_MAX_BLOCK */
 static void wet(BC *b, const float *in, uint32_t frames) {
   const double r = fmin(fmax(b->p[BC_RATE], BC_RATE_MIN), BC_RATE_MAX);
@@ -201,32 +212,34 @@ static void wet(BC *b, const float *in, uint32_t frames) {
       }
     }
     const unsigned now = b->rpos, out = (now + BC_BLEP) % (2 * BC_BLEP);
-    for (int c = 0; c < 2; c++) {
-      double u = filt(&b->in44, c, b->hi[2 * i + c]);
-      if (adc) {
-        u = filt(&b->adc, c, u);
-      }
-      if (edge) {
-        const double v = u + (b->last[c] - u) * frac;
-        const double dn = d > 0 ? noise(b) * d * step : 0;
-        const double held = v + q * (floor((v + dn) / step + 0.5) * step - v);
-        const double jump = held - b->held[c];
-        for (int j = 0; j < 2 * BC_BLEP; j++) {
-          b->corr[(now + 2 * BC_BLEP - BC_BLEP + j) % (2 * BC_BLEP)][c] +=
-              jump * w[j];
-        }
-        b->held[c] = held;
-      }
-      b->naive[now][c] = b->held[c];
-      b->last[c] = u;
-      /* the sample BC_BLEP back, its steps complete */
-      double y = b->naive[out][c] + b->corr[out][c];
-      b->corr[out][c] = 0;
-      if (dac) {
-        y = filt(&b->dac, c, y);
-      }
-      b->hi[2 * i + c] = (float)filt(&b->out44, c, y);
+    V2 u = filt(&b->in44, (V2){b->hi[2 * i], b->hi[2 * i + 1]});
+    if (adc) {
+      u = filt(&b->adc, u);
     }
+    if (edge) {
+      const V2 v = u + (b->last - u) * frac;
+      /* the left's noise drawn first, as a channel at a time had it */
+      const double h0 = quantize(b, v[0], q, d, step);
+      const double h1 = quantize(b, v[1], q, d, step);
+      const V2 held = {h0, h1};
+      const V2 jump = held - b->held;
+      for (int j = 0; j < 2 * BC_BLEP; j++) {
+        b->corr[(now + 2 * BC_BLEP - BC_BLEP + j) % (2 * BC_BLEP)] +=
+            jump * w[j];
+      }
+      b->held = held;
+    }
+    b->naive[now] = b->held;
+    b->last = u;
+    /* the sample BC_BLEP back, its steps complete */
+    V2 y = b->naive[out] + b->corr[out];
+    b->corr[out] = (V2){0, 0};
+    if (dac) {
+      y = filt(&b->dac, y);
+    }
+    y = filt(&b->out44, y);
+    b->hi[2 * i] = (float)y[0];
+    b->hi[2 * i + 1] = (float)y[1];
     b->rpos = (now + 1) % (2 * BC_BLEP);
   }
   udsp_os_down(&b->ov, b->hi, b->wet, frames, 4);

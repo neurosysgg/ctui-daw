@@ -195,6 +195,15 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, perf (session 109 = ctui-wm 314)
+
+Our devices 16.5 -> 13.4 % of a core over the beta corpus, the same bits
+(HISTORY.md "Session 109"); none slower than the plugin it replaces now. Left:
+the FDN's whole-frame reads barely show on the corpus (its reverbs idle or in
+silence, where zeros take the full read); the Vocoder's per-frame dot product
+stays a sum in band order (any other order moves the bits); the 5-band
+crossover's step isn't inlined (`wave_n`, 15 % of Multipass).
+
 ## State, perf (session 103 = ctui-wm 307)
 
 ctui-wm's notes/daw-perf.md. k6 built: engine alone, 32 frames at 4 threads

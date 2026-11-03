@@ -832,7 +832,7 @@ static void sat_shaped(SAT *t, float *io, uint32_t frames) {
       const float x = io[2 * i + c], a = fabsf(x);
       const float e = t->env[c] =
           a + (a > t->env[c] ? t->att : t->rel) * (t->env[c] - a);
-      const float lv = fmaxf(1.0f - d + d * e, 1e-6f);
+      const float l = 1.0f - d + d * e, lv = l > 1e-6f ? l : 1e-6f;
       const float bb = c ? b - sp : b + sp;
       const float w = lv * (udsp_shape1(t->curve, x * g / lv + bb) -
                             udsp_shape1(t->curve, bb));
@@ -850,16 +850,20 @@ static void sat_os(SAT *t, float *io, uint32_t frames) {
     const float m = udsp_smooth_next(&t->mix), b = udsp_smooth_next(&t->bias);
     const float sp = udsp_smooth_next(&t->spread);
     const float d = udsp_smooth_next(&t->dyn);
+    /* the bias's own shape, a frame's (fmaxf's answer below, NaN too,
+     * without libm's call) */
+    const float bb[2] = {b + sp, b - sp};
+    const float sb[2] = {udsp_shape1(t->curve, bb[0]),
+                         udsp_shape1(t->curve, bb[1])};
     for (int j = 0; j < 4; j++) {
       float *h = t->hi + 8 * i + 2 * j;
       for (int c = 0; c < 2; c++) {
         const float x = h[c], a = fabsf(x);
         const float e = t->env[c] =
             a + (a > t->env[c] ? t->att4 : t->rel4) * (t->env[c] - a);
-        const float lv = fmaxf(1.0f - d + d * e, 1e-6f);
-        const float bb = c ? b - sp : b + sp;
-        const float w = lv * (udsp_shape1(t->curve, x * g / lv + bb) -
-                              udsp_shape1(t->curve, bb));
+        const float l = 1.0f - d + d * e, lv = l > 1e-6f ? l : 1e-6f;
+        const float w =
+            lv * (udsp_shape1(t->curve, x * g / lv + bb[c]) - sb[c]);
         h[c] = (x * (1.0f - m) + w * m) * o;
       }
     }

@@ -1,5 +1,7 @@
 #include "transient.h"
 
+#include <string.h>
+
 #include "fx/dyn.h"
 #include "synth/pitch.h"
 
@@ -81,6 +83,10 @@ static const float SUSTAIN[TS_KNOTS] = {
     0.49207f, 0.52777f, 0.56451f, 0.60334f, 0.64424f, 0.68711f, 0.73220f,
     0.77971f, 0.83011f, 0.88333f, 0.93996f, 1.00000f};
 
+/* frames a pass at a time: the serial followers apart from log2 and exp2,
+ * which go at the vectors' width */
+#define TS_CHUNK 256
+
 typedef struct {
   uint32_t rate;
   int live, clip;
@@ -89,8 +95,11 @@ typedef struct {
   float hold_up, hold_down, sustain_down, pump_down;
   float fast, mid, slow;       /* the followers */
   float onset, sustain, swell; /* the onset held; the sustain's, pump's */
-  UDSP_SMOOTH attack, sustain_k, pump_k, out, mix;
+  UDSP_SMOOTH attack, sustain_k, pump_k, out_k, mix;
   float dry[2 * DAW_MAX_BLOCK];
+  /* a chunk's passes: the level, the onset's ratio (then the pump's
+   * swell), the gain in dB, the pump's amount, the output's gain */
+  float lev[TS_CHUNK], u[TS_CHUNK], g[TS_CHUNK], pk[TS_CHUNK], out[TS_CHUNK];
 } TS;
 
 static size_t ts_size(const DAW_SETUP *s) {
@@ -125,7 +134,7 @@ static void ts_init(void *st, const DAW_SETUP *s, const void *data) {
   udsp_smooth_init(&t->attack, 0.0f, f);
   udsp_smooth_init(&t->sustain_k, 0.0f, f);
   udsp_smooth_init(&t->pump_k, 0.0f, f);
-  udsp_smooth_init(&t->out, 1.0f, f);
+  udsp_smooth_init(&t->out_k, 1.0f, f);
   udsp_smooth_init(&t->mix, 1.0f, f);
   ts_times(t);
 }
@@ -150,7 +159,7 @@ static void ts_set(void *st, uint32_t i, float x) {
     t->clip = x >= 0.5f;
     break;
   case TS_OUTPUT:
-    daw_fx_glide(&t->out, daw_fx_db(x), t->live);
+    daw_fx_glide(&t->out_k, daw_fx_db(x), t->live);
     break;
   default:
     daw_fx_glide(&t->mix, x * 0.01f, t->live);
@@ -176,16 +185,6 @@ static float lookup(const float *tab, float x) {
   return tab[i] + (tab[i + 1] - tab[i]) * f;
 }
 
-/* the onset's share of the fast level over the slow one */
-static float onset_of(float fast, float slow) {
-  if (fast <= TS_GATE || slow <= 0.0f) {
-    return 0.0f;
-  }
-  const float u = udsp_log2f(fast / slow);
-  return lookup(ONSET,
-                (u - TS_ONSET_FROM) * (1.0f / (TS_ONSET_TO - TS_ONSET_FROM)));
-}
-
 /* Kilohearts' clip: unity to 0.9, then 1 - 0.1 / (1 + k + k^2) at k =
  * (|x| - 0.9) / 0.1 -- slope 1 at the knee, 1 at infinity */
 static float khs_clip(float x) {
@@ -198,12 +197,15 @@ static float khs_clip(float x) {
   return x < 0 ? -y : y;
 }
 
-static void ts_render(void *st, float *io, uint32_t frames) {
-  TS *t = st;
+/* A chunk in passes, each step the arithmetic it was a frame at a time
+ * (the same bits): the followers and the level; log2 of the onset's
+ * ratio; the held onset, the sustain and the pump's states, the gain in
+ * dB; the pump's power, if any; the gain; the clip. Under the gate the
+ * ratio is 1: log2 0, under the onset's curve, its share 0 as it was. */
+static void ts_chunk(TS *t, float *io, uint32_t frames) {
+  const float to_unit = 1.0f / (TS_ONSET_TO - TS_ONSET_FROM);
   for (uint32_t i = 0; i < frames; i++) {
     const float l = io[2 * i], r = io[2 * i + 1];
-    t->dry[2 * i] = l;
-    t->dry[2 * i + 1] = r;
     const float al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
     const float x = al > ar ? al : ar;
     t->fast = follow(t->fast, x, t->fast_up, t->fall);
@@ -213,7 +215,13 @@ static void ts_render(void *st, float *io, uint32_t frames) {
     if (t->slow < 1e-30f) {
       t->slow = 0.0f; /* no denormals in silence */
     }
-    const float o = onset_of(lev, t->slow);
+    t->lev[i] = lev;
+    t->u[i] = lev <= TS_GATE || t->slow <= 0.0f ? 1.0f : lev / t->slow;
+  }
+  udsp_log2f_n(t->u, frames);
+  int pump = 0;
+  for (uint32_t i = 0; i < frames; i++) {
+    const float o = lookup(ONSET, (t->u[i] - TS_ONSET_FROM) * to_unit);
     t->onset = follow(t->onset, o, t->hold_up, t->hold_down);
     t->sustain = t->onset > t->sustain
                      ? t->onset
@@ -224,23 +232,55 @@ static void ts_render(void *st, float *io, uint32_t frames) {
     const float a = udsp_smooth_next(&t->attack),
                 s = udsp_smooth_next(&t->sustain_k),
                 p = udsp_smooth_next(&t->pump_k);
-    float g = 0.0f;
-    if (lev > TS_FLOOR) {
+    float g = 0.0f, pk = 0.0f, d = 1.0f;
+    if (t->lev[i] > TS_FLOOR) {
       g = a * (TS_ATTACK_DB + TS_ATTACK_SPAN * t->onset) +
           s * TS_SUSTAIN_DB * (1.0f - lookup(SUSTAIN, t->sustain));
-      const float d = t->swell - t->onset;
-      if (p != 0.0f && d > 0.0f) {
-        g -= p * TS_PUMP_DB * udsp_exp2f(TS_PUMP_POW * udsp_log2f(d));
+      if (p != 0.0f && t->swell - t->onset > 0.0f) {
+        d = t->swell - t->onset;
+        pk = p;
+        pump = 1;
       }
     }
-    const float k =
-        (g != 0.0f ? udsp_gain_from_db(g) : 1.0f) * udsp_smooth_next(&t->out);
-    io[2 * i] = l * k;
-    io[2 * i + 1] = r * k;
-    if (t->clip) {
-      io[2 * i] = khs_clip(io[2 * i]);
-      io[2 * i + 1] = khs_clip(io[2 * i + 1]);
+    t->g[i] = g;
+    t->pk[i] = pk;
+    t->u[i] = d;
+    t->out[i] = udsp_smooth_next(&t->out_k);
+  }
+  if (pump) {
+    udsp_log2f_n(t->u, frames);
+    for (uint32_t i = 0; i < frames; i++) {
+      t->u[i] = TS_PUMP_POW * t->u[i];
     }
+    udsp_exp2f_n(t->u, frames);
+    for (uint32_t i = 0; i < frames; i++) {
+      if (t->pk[i] != 0.0f) {
+        t->g[i] -= t->pk[i] * TS_PUMP_DB * t->u[i];
+      }
+    }
+  }
+  /* udsp_gain_from_db's */
+  for (uint32_t i = 0; i < frames; i++) {
+    t->u[i] = t->g[i] * (1.0f / UDSP_DB_PER_LOG2);
+  }
+  udsp_exp2f_n(t->u, frames);
+  for (uint32_t i = 0; i < frames; i++) {
+    const float k = (t->g[i] != 0.0f ? t->u[i] : 1.0f) * t->out[i];
+    io[2 * i] = io[2 * i] * k;
+    io[2 * i + 1] = io[2 * i + 1] * k;
+  }
+  if (t->clip) {
+    for (uint32_t i = 0; i < 2 * frames; i++) {
+      io[i] = khs_clip(io[i]);
+    }
+  }
+}
+
+static void ts_render(void *st, float *io, uint32_t frames) {
+  TS *t = st;
+  memcpy(t->dry, io, 2 * frames * sizeof(float));
+  for (uint32_t k = 0; k < frames; k += TS_CHUNK) {
+    ts_chunk(t, io + 2 * k, frames - k < TS_CHUNK ? frames - k : TS_CHUNK);
   }
   for (uint32_t i = 0; i < frames; i++) {
     const float m = udsp_smooth_next(&t->mix);

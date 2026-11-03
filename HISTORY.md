@@ -4,6 +4,31 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 109 = ctui-wm 314: the slower built-in effects, faster (2026-11-03)
+
+The three slower than the plugins they replace (ctui-wm's notes/daw-compare.md)
+and then the corpus's costliest, profiled with perf, the hot loops rewritten so
+each lane runs the scalar code's operations in its order. No render moved: the
+survey's 53 states, all 23 projects in ~/.cache/ctui-daw/beta-corpus and a
+`-DUDSP_SCALAR` build hash the same as HEAD. Per instance, % of a core (saw,
+block 256, 8 instances; dawbench wet minus dry):
+
+| device | before | after | how |
+|---|---|---|---|
+| Transient Shaper | 0.30 | 0.09 | the followers a chunk at a time, log2 / exp2 over it in c-µdsp's lanes (`udsp_log2f_n`, `udsp_exp2f_n`), the pump's only when it pumps |
+| Bitcrush | 0.81 | 0.40 | both channels' double biquads in one 2-lane vector; c-µdsp's 4x oversampler with both paths and channels in four lanes |
+| Reverb (shelf, no modulation) | 0.25 | 0.18 | c-µdsp's FDN reads whole frames as taps (a zero still takes the Hermite: its sign) |
+| Distortion (saturator, Kilohearts mode) | 0.63 | 0.49 | the oversampler |
+| Multipass (5 bands) | 1.58 | 1.07 | c-µdsp's 4- and 5-band crossovers as a wavefront |
+
+On the user's projects (`dawbench --runs 1`, PROFILE=1; the corpus's 2668 s):
+our devices 16.46 -> 13.40 % of a core. Saturator 2.37 -> 1.03 (also its fitted
+cascade as a wavefront, the bias's shape once a frame, fmaxf's libm call gone),
+Vocoder 1.85 -> 1.11 (the formant voices' shifted mix `udsp_mix_add_lerp`, the
+bank and its followers four vectors at a time), daw.bands 1.52 -> 0.43. The
+rest unchanged (the dynamics, EQs, limiters: already tuned serial loops). c-µdsp's
+side: its bench/README.md "Session 314", ulp.c's new bits cases.
+
 ## Session 108 = ctui-wm 313: Kilohearts and others against ours (2026-11-02)
 
 `tools/plugin_cost.py` and vst3host's `bench`: every replaced plugin's FL

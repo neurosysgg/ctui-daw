@@ -7,6 +7,7 @@
 #include "fx/bank.h"
 #include "fx/dyn.h"
 #include "fx/eq.h"
+#include "fx/gain.h"
 #include "synth/osc.h"
 
 #include "dynamics.h"
@@ -580,10 +581,7 @@ static void gains(VOC *v, const float *e, int side, uint32_t lanes) {
     const int i0 = (int)fl;
     const float fr = at - fl, w = v->vgain[i][side];
     const float w0 = w * (1.0f - fr), w1 = w * fr;
-    const float *p = pad + i0;
-    for (int k = 0; k < n; k++) {
-      g[k] += w0 * p[k] + w1 * p[k + 1];
-    }
+    udsp_mix_add_lerp(g, pad + i0, (size_t)n, w0, w1);
   }
 }
 

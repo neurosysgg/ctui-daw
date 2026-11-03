@@ -12,6 +12,8 @@ reaches the desktop's audio) and reads what the DAW can't flatter:
   pw_meter.py synth DIR --tracks N --source saw --devices eq8,dynamics
   pw_meter.py headroom --source saw --devices eq8 --quantum 128 [--ahead MS]
 
+tools/plugin_cost.py drives trial() and headroom() with plugins as the devices.
+
 With playing ahead the realtime node's busy time is only the hand-over, so
 read it beside the tree's CPU. Results append to
 ~/.cache/ctui-daw/compare/meter.jsonl; nothing here touches ~/Music.
@@ -617,14 +619,18 @@ def play_cmd(song, quantum, seconds, threads, ahead, loop=None, daw=DAW):
 def trial(a, tracks, seconds, daw=DAW):
     """N tracks of a's workload played: the record, and whether it held."""
     with tempfile.TemporaryDirectory(prefix="daw-s.", dir="/tmp") as d:
-        synth(
-            d,
-            tracks,
-            a.source,
-            a.devices.split(",") if a.devices else [],
-            seconds=seconds + 10,
-            ir_seconds=a.ir,
-        )
+        make = getattr(a, "make", None)
+        if make:
+            make(d, tracks, seconds + 10)
+        else:
+            synth(
+                d,
+                tracks,
+                a.source,
+                a.devices.split(",") if a.devices else [],
+                seconds=seconds + 10,
+                ir_seconds=a.ir,
+            )
         name = f"synth/{a.source}/{a.devices or 'none'}"
         extra = {
             "kind": "headroom",

@@ -12,6 +12,14 @@
  *   vst3host BUNDLE proc PRESET IN OUT [id=v..]
  *       IN (raw float32 stereo, interleaved) through the plugin into OUT;
  *       the changes at the first frame; stderr: its latency
+ *   vst3host BUNDLE bench PRESET IN BLOCK...
+ *       IN looped through BENCH_INST instances (1) a block at a time, each
+ *       size for BENCH_SECONDS (5) of audio, BENCH_PASSES times (5) after a
+ *       pass not counted: realtime processing, the time inside process()
+ *       only, one thread (BENCH_CPU pins it). One line of JSON on stdout:
+ *       the load, each size's passes, the process' whole CPU over them (a
+ *       plugin's own threads show there), the output against the input
+ *       (ctui-wm's notes/daw-compare.md)
  *
  * BUNDLE a .vst3 bundle (Contents/x86_64-win/NAME.vst3 in it) or its
  * DLL; PRESET a .vstpreset (ctui-daw's import keeps a VST3's FL state as
@@ -23,8 +31,11 @@
 
 #include <windows.h>
 
+#include <psapi.h>
+
 #include <fcntl.h>
 #include <io.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +46,7 @@
 
 static double RATE = 48000.0;
 #define BLOCK 256
+#define MAX_BLOCK 4096 /* bench's largest */
 
 static void die(const char *why) {
   fprintf(stderr, "vst3host: %s\n", why);
@@ -191,13 +203,16 @@ static void settle(void) {
 typedef struct {
   struct Steinberg_Vst_AudioBusBuffers ins[8], outs[8];
   float *in_ptr[8][8], *out_ptr[8][8];
-  float buf[2][8][8][BLOCK]; /* [in/out][bus][channel][frame] */
+  float buf[2][8][8][MAX_BLOCK]; /* [in/out][bus][channel][frame] */
   int32_t n_in, n_out;
   DAW_VST3_EVENTS events, out_events;
   DAW_VST3_CHANGES changes, out_changes;
   struct Steinberg_Vst_ProcessContext ctx;
   double frame;
 } RUN;
+
+static int g_max_block = BLOCK;
+static int32_t g_mode = Steinberg_Vst_ProcessModes_kOffline;
 
 /* the buses stereo (or the plugin's own), all activated; processing set
  * up and started */
@@ -246,10 +261,9 @@ static void start(DAW_VST3_INSTANCE *in, RUN *r) {
                            Steinberg_Vst_BusDirections_kInput, 0, 1);
   }
   struct Steinberg_Vst_ProcessSetup su = {
-      Steinberg_Vst_ProcessModes_kOffline,
-      Steinberg_Vst_SymbolicSampleSizes_kSample32, BLOCK, RATE};
+      g_mode, Steinberg_Vst_SymbolicSampleSizes_kSample32, g_max_block, RATE};
   if (p->lpVtbl->setupProcessing(p, &su) != Steinberg_kResultOk) {
-    die("its setupProcessing refused 48 kHz / 256");
+    die("its setupProcessing refused the rate or block");
   }
   if (c->lpVtbl->setActive(c, 1) != Steinberg_kResultOk) {
     die("it wouldn't activate");
@@ -313,7 +327,7 @@ static void block(DAW_VST3_INSTANCE *in, RUN *r, int frames) {
   r->out_events.n = 0;
   daw_vst3_changes_clear(&r->out_changes);
   struct Steinberg_Vst_ProcessData d = {
-      Steinberg_Vst_ProcessModes_kOffline,
+      g_mode,
       Steinberg_Vst_SymbolicSampleSizes_kSample32,
       frames,
       r->n_in,
@@ -392,9 +406,108 @@ static void sweep(DAW_VST3_INSTANCE *in, unsigned id, int n) {
   }
 }
 
+static double env_num(const char *name, double fallback) {
+  const char *e = getenv(name);
+  return e ? atof(e) : fallback;
+}
+
+static double now_us(void) {
+  LARGE_INTEGER c, f;
+  QueryPerformanceCounter(&c);
+  QueryPerformanceFrequency(&f);
+  return (double)c.QuadPart / (double)f.QuadPart * 1e6;
+}
+
+/* the process' user + kernel time so far, us */
+static double process_us(void) {
+  FILETIME a, b, k, u;
+  GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u);
+  ULARGE_INTEGER kk = {.LowPart = k.dwLowDateTime, .HighPart = k.dwHighDateTime};
+  ULARGE_INTEGER uu = {.LowPart = u.dwLowDateTime, .HighPart = u.dwHighDateTime};
+  return (double)(kk.QuadPart + uu.QuadPart) / 10.0;
+}
+
+/* one instance's first bus takes frames of x from `at`, looped */
+static void feed(RUN *r, const float *x, size_t len, size_t at, int n) {
+  for (int32_t b = 0; b < r->n_in; b++) {
+    for (int k = 0; k < r->ins[b].numChannels; k++) {
+      for (int i = 0; i < n; i++) {
+        r->buf[0][b][k][i] =
+            b ? 0.0f : x[2 * ((at + (size_t)i) % len) + (k & 1)];
+      }
+    }
+  }
+}
+
+static void bench(DAW_VST3_INSTANCE *in, RUN **r, int n_inst, const float *x,
+                  size_t len, char **sizes, int n_sizes, double load_ms) {
+  const int passes = (int)env_num("BENCH_PASSES", 5);
+  const size_t frames = (size_t)(env_num("BENCH_SECONDS", 5) * RATE);
+  double in_e = 0, out_e = 0, diff_e = 0;
+  const int cpu = (int)env_num("BENCH_CPU", -1);
+  if (cpu >= 0) {
+    SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)1 << cpu);
+  }
+  printf("{\"inst\":%d,\"load_ms\":%.1f,\"frames\":%zu,\"latency\":%u,"
+         "\"sizes\":[",
+         n_inst, load_ms, frames,
+         (unsigned)in[0].proc->lpVtbl->getLatencySamples(in[0].proc));
+  for (int s = 0; s < n_sizes; s++) {
+    const int size = atoi(sizes[s]);
+    if (size < 1 || size > MAX_BLOCK) {
+      die("a block past 4096");
+    }
+    size_t at = 0;
+    printf("%s{\"block\":%d,\"pass_us\":[", s ? "," : "", size);
+    double worst = 0, cpu_us = 0, wall_us = 0;
+    for (int p = -1; p < passes; p++) {
+      double total = 0;
+      const double c0 = process_us(), w0 = now_us();
+      for (size_t done = 0; done < frames; done += (size_t)size) {
+        for (int k = 0; k < n_inst; k++) {
+          feed(r[k], x, len, at, size);
+        }
+        const double t0 = now_us();
+        for (int k = 0; k < n_inst; k++) {
+          block(&in[k], r[k], size);
+        }
+        const double t = now_us() - t0;
+        total += t;
+        if (p >= 0 && t > worst) {
+          worst = t;
+        }
+        at = (at + (size_t)size) % len;
+        if (p == passes - 1 && s == n_sizes - 1) {
+          for (int i = 0; i < size; i++) {
+            const size_t w = (at + len - (size_t)size + (size_t)i) % len;
+            const double a = x[2 * w], b = r[0]->buf[1][0][0][i];
+            in_e += a * a;
+            out_e += b * b;
+            diff_e += (b - a) * (b - a);
+          }
+        }
+      }
+      if (p >= 0) {
+        cpu_us += process_us() - c0;
+        wall_us += now_us() - w0;
+        printf("%s%.1f", p ? "," : "", total);
+      }
+    }
+    printf("],\"worst_us\":%.1f,\"cpu_us\":%.1f,\"wall_us\":%.1f}", worst,
+           cpu_us, wall_us);
+  }
+  PROCESS_MEMORY_COUNTERS pm;
+  memset(&pm, 0, sizeof pm);
+  GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof pm);
+  printf("],\"in_rms\":%.3g,\"out_rms\":%.3g,\"diff_rms\":%.3g,\"rss_mb\":%.1f}"
+         "\n",
+         sqrt(in_e / (double)frames), sqrt(out_e / (double)frames),
+         sqrt(diff_e / (double)frames), (double)pm.PeakWorkingSetSize / 1e6);
+}
+
 int main(int argc, char **argv) {
   if (argc < 3) {
-    fprintf(stderr, "usage: vst3host BUNDLE classes|params|sweep|state|proc "
+    fprintf(stderr, "usage: vst3host BUNDLE classes|params|sweep|state|proc|bench "
                     "...\n");
     return 2;
   }
@@ -413,7 +526,11 @@ int main(int argc, char **argv) {
   char hex[33];
   void *blob = NULL;
   size_t blen = 0;
-  if (strcmp(argv[3], "-")) {
+  if (strlen(argv[3]) > 33 && argv[3][32] == ':') {
+    memcpy(hex, argv[3], 32);
+    hex[32] = '\0';
+    blob = slurp(argv[3] + 33, &blen);
+  } else if (strcmp(argv[3], "-")) {
     size_t n;
     void *file = slurp(argv[3], &n);
     if (!daw_vstpreset_read(file, n, hex, &blob, &blen)) {
@@ -425,8 +542,39 @@ int main(int argc, char **argv) {
   if (!pick(f, blob ? hex : NULL, cid)) {
     die("no such class");
   }
-  DAW_VST3_INSTANCE in;
   char err[256];
+  if (!strcmp(argv[2], "bench") && argc >= 6) {
+    const int n_inst = (int)env_num("BENCH_INST", 1);
+    DAW_VST3_INSTANCE *ins = calloc((size_t)n_inst, sizeof *ins);
+    RUN **rs = calloc((size_t)n_inst, sizeof *rs);
+    if (!ins || !rs) {
+      die("out of memory");
+    }
+    g_max_block = MAX_BLOCK;
+    g_mode = Steinberg_Vst_ProcessModes_kRealtime;
+    const double t0 = now_us();
+    for (int k = 0; k < n_inst; k++) {
+      if (!daw_vst3_instance_open(&ins[k], f, cid, NULL, err, sizeof err)) {
+        die(err);
+      }
+      if (blob) {
+        set_state(&ins[k], blob, blen);
+      }
+      rs[k] = calloc(1, sizeof **rs);
+      if (!rs[k]) {
+        die("out of memory");
+      }
+      start(&ins[k], rs[k]);
+    }
+    const double load_ms = (now_us() - t0) / 1e3;
+    size_t nb;
+    float *x = slurp(argv[4], &nb);
+    bench(ins, rs, n_inst, x, nb / 8, argv + 5, argc - 5, load_ms);
+    fflush(stdout);
+    /* no teardown: a bench's numbers are out, some plugins take seconds */
+    ExitProcess(0);
+  }
+  DAW_VST3_INSTANCE in;
   if (!daw_vst3_instance_open(&in, f, cid, NULL, err, sizeof err)) {
     die(err);
   }

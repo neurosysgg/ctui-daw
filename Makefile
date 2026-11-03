@@ -388,7 +388,7 @@ $(WIN_OUT)/vst2host.exe: tools/winhost/vst2host.c
 $(WIN_OUT)/vst3host.exe: tools/winhost/vst3host.c src/vst3/host.c \
   src/vst3/lists.c src/vst3/instance.c src/io/plugins/vstpreset.c $(wildcard src/vst3/*.h)
 	@mkdir -p $(dir $@)
-	$(WIN_CC) $(WIN_FLAGS) -Isrc -o $@ $(filter %.c,$^)
+	$(WIN_CC) $(WIN_FLAGS) -Isrc -o $@ $(filter %.c,$^) -lpsapi -lm
 # the plugin helper for Windows plugins (io/plugins/wine.h: the bridge under wine)
 WIN_HELPER_SRC = src/vst3/main_win.c src/vst3/hosting_win.c \
   src/vst3/module_win.c src/vst3/hostcore.c src/vst3/scan.c src/vst3/host.c \

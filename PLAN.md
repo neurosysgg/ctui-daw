@@ -200,9 +200,10 @@ knobs and their automation aren't read.
 Our devices 16.5 -> 13.4 % of a core over the beta corpus, the same bits
 (HISTORY.md "Session 109"); none slower than the plugin it replaces now. Session
 110: the Utility's and Multiband Dynamics' settled paths, the delay ring, the
-meters (HISTORY.md "Session 110"). Next on the corpus: warped clips (op audio,
-12 %), their varispeed sinc vectorized already; caching a constant-speed clip's
-resampled frames is the lever. Left:
+meters, slowed clips' sinc weights from c-µdsp's rows (op audio 12 -> ~7 %;
+HISTORY.md "Session 110"). A cache of warped clips' frames measured and not
+built (up to 920 MB a project, one pass plays a region once). Sped-up clips
+still read a point a tap (their scale isn't a power of two). Left:
 the FDN's whole-frame reads barely show on the corpus (its reverbs idle or in
 silence, where zeros take the full read); the Vocoder's per-frame dot product
 stays a sum in band order (any other order moves the bits); the 5-band

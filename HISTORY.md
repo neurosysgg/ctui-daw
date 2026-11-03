@@ -4,7 +4,7 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
-## Session 110 = ctui-wm 315: settled paths, the delay ring, the meters (2026-11-03)
+## Session 110 = ctui-wm 315: settled paths, the delay ring, the meters, slowed clips (2026-11-03)
 
 After session 109, the corpus profiled again (`PROFILE=1 dawbench --runs 1`, the
 21 projects; the two folders don't render) for what's still cheap to take. Four
@@ -17,10 +17,17 @@ loops, all hashes as HEAD's:
 | op delay | 4.1 s | ~2.2 s | the compensation ring swapped a run at a time by memcpy (a swap loop: gcc wouldn't vectorize it, 17 % slower) |
 | op meter | 5.1 s | 2.0 s | eight lanes: the peaks exact in any order, the squares summed apart (the RMS shown, rounding only) |
 
-All devices and plan steps 348 -> ~336 s over the corpus. Left as they were: the
-warped clips' varispeed sinc (op audio, 12 % of the corpus, already
-hand-vectorized; a cache of a constant-speed clip's resampled frames would be
-the next step), the Vocoder, the Saturator, the Convolver.
+Then warped clips (op audio, 12 % of the corpus). A cache of their resampled
+frames measured first (a throwaway probe over the regions): up to 920 MB a
+project (V_RIOT's 40 min of warped audio), and one pass plays each region once,
+so it saves only repeats (160bpm's 606 s are 171 s of distinct regions,
+V_RIOT's 2400 s are 2387) -- not built. perf put ~70 % of the sinc in its
+weights, and ~70 % of the warped audio is slowed (speed <= 1), where the
+kernel's scale is a whole 512 and the table's reads fall 4 KB apart. c-µdsp's
+`udsp_vsinc_rows` (bf18f78): the points phase-major, two rows read straight,
+the same bits (3.3-3.6x on its bench); the clip player builds them (~160 KB a
+player). op audio 42.8 -> 23.8 s, V_RIOT's 14.3 -> 6.0; drumstep and 5_4,
+sped up, as they were. In all 348 -> ~330 s, every hash as before.
 
 ## Session 109 = ctui-wm 314: the slower built-in effects, faster (2026-11-03)
 

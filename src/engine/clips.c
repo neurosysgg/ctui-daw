@@ -45,7 +45,11 @@ struct DAW_CLIP_PLAYER {
 
 DAW_CLIP_PLAYER *daw_clip_player_new(DAW_STREAMS *streams) {
   DAW_CLIP_PLAYER *pl = calloc(1, sizeof(*pl));
-  float *t = malloc(udsp_vsinc_floats(UDSP_VSINC_ZEROS) * sizeof(float));
+  /* the kernel's points, then its rows: slowed clips' weights read
+   * straight (c-µdsp's udsp_vsinc_rows, the same bits) */
+  const size_t points = udsp_vsinc_floats(UDSP_VSINC_ZEROS);
+  float *t = malloc((points + udsp_vsinc_rows_floats(UDSP_VSINC_ZEROS)) *
+                    sizeof(float));
   if (!pl || !t) {
     free(pl);
     free(t);
@@ -57,6 +61,7 @@ DAW_CLIP_PLAYER *daw_clip_player_new(DAW_STREAMS *streams) {
   }
   pl->vs_table = t;
   udsp_vsinc_init(&pl->vs, UDSP_VSINC_ZEROS, t);
+  udsp_vsinc_rows(&pl->vs, t + points);
   return pl;
 }
 

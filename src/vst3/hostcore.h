@@ -99,7 +99,8 @@ void daw_vst3_core_settled(DAW_VST3_HOSTED *h);
 void daw_vst3_core_request(DAW_VST3_HOSTED *h, uint32_t kind, void *data,
                            uint32_t len);
 /* the controller's edits told to the DAW, and a restart it asked for
- * done (kLatencyChanged): the main loop's */
+ * done (kLatencyChanged; live only, offline daw_vst3_core_settled's):
+ * the main loop's */
 void daw_vst3_core_flush(DAW_VST3_HOSTED *h);
 /* the controller told what the processor saw since (an editor's tick) */
 void daw_vst3_core_sync(DAW_VST3_HOSTED *h);

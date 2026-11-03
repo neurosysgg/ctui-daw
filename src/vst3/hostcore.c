@@ -160,7 +160,12 @@ void daw_vst3_core_flush(DAW_VST3_HOSTED *h) {
   memcpy(q, edits.q, n * sizeof(*q));
   edits.n = 0;
   pthread_mutex_unlock(&edits.lock);
-  if (atomic_exchange_explicit(&edits.relatch, 0, memory_order_acq_rel)) {
+  /* offline a restart is the processing thread's, after the block that
+   * asked and before it's answered (daw_vst3_core_settled): taken here,
+   * the answer could beat the new figure (session 108: a render's first
+   * question read 0 under wine, whose main loop wakes at once) */
+  if (!h->shm->offline &&
+      atomic_exchange_explicit(&edits.relatch, 0, memory_order_acq_rel)) {
     relatch(h);
   }
   for (uint32_t i = 0; i < n; i++) {

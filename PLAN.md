@@ -116,8 +116,16 @@ Daily use, the first list (2026-11-01; uncommitted until the user says):
   back from the state, `fresh`). Same fix shape, in the rack structures.
 - Left: dragging several selected tracks moves one (a plain click collapses the
   selection); the Mixer's strips have no ctrl+click.
-- test-wine: 1 failure, "offline, the first question finds it"
-  (bridge_test.c:936), there at 67a1e2e too.
+- [x] test-wine's "offline, the first question finds it" (0, not 64; there
+  since 5eeb574, wine 11.20 and 11.21 alike, intermittent once rebuilt): a
+  race in the helper. A restart a block asked for (kLatencyChanged from its
+  process()) sets edits.relatch; the main loop's flush, woken by the edit,
+  could take it and restart on its own thread while the processing thread's
+  core_settled found no flag and the old figure, and answered: the DAW read 0
+  before the main loop stored 64. Offline the flush leaves it to core_settled
+  (hostcore.c). 6 of 6 test-wine runs clean after, 11 of 12 failed before. A render
+  with a Windows plugin that says its latency from process() (native too, in
+  principle) now aligns to it.
 
 The pre-beta review (notes/REVIEW.md, 2026-11-01), triaged and worked through
 (uncommitted, on top of the list above; the note says what each fix became): Tier 1
@@ -138,7 +146,29 @@ at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's
   overloaded runs late by pw-profiler, 0 reported. Not checked on ALSA. A fix
   reads the skip from the position, or the node's own error count.
 - Convolvers: spikes limit them, not load (64 at q128, ~50 % of a core, p99 ~2000
-  of 2667 us); try staggering each instance's long stage.
+  of 2667 us); try staggering each instance's long stage (k6 spreads its MACs; partition 0
+  and the transforms at the period's boundary stay in step across instances). Session 108 (ctui-wm
+  313) again against the real kHs Convolver: ours 29 at q64, 128 at q256, the
+  real one >= 64 at both (its p99 flat, ~40-60 us), the same CPU for both.
+- **The wine bridge: a whole Windows process per instance** (after v0.1, the
+  user's call: measure in detail first, then decide). Each real plugin's own
+  vst3host.exe, ~200 MB (RSS: shared pages counted again in each?), which capped
+  the round at 64 helpers (Ozone 11: 32); live, the Limiter cost ~0.73 % of a
+  core each against 0.19 % of DSP, while the bridge's crossing itself costs
+  nothing measurable (Test Gain, 64 instances: wine 4.8 %, native 4.9 %). First
+  measure: one idle helper's CPU and wake-ups, PSS vs RSS per helper, the gap
+  across quanta. Then, if it's per-process cost: several instances in one helper
+  (yabridge's plugin groups), one wake per cycle, a helper per worker thread; a
+  fragile plugin kept in its own.
+- **Ours stopped at ~250-350 % CPU of 1600** in session 108's headroom round
+  (N independent tracks, one device each, hard realtime -- ahead 0; every
+  failure's busy p99 at the budget) -- but plugin_cost.py / pw_meter.py run
+  `--threads 4` by default, so that was the round's setup. Rerun at q128
+  (ours, 4 / 8 = the default, a physical core each / 16 threads): the Limiter
+  2048 / 3968 / 4864, the Distortion 352 / 768 / 1024 -- near linear to the
+  cores, SMT +25-33 %; 1270 % of a core at 16. Left (the user's call: analysis
+  only, then decide on the release): the plan as generated and the threads
+  traced over a cycle, if a real project's tail ever shows it.
 - The Saturator's Kilohearts mode: 0.65 % of a core each, no gain from vectors.
 
 ## The FL importer: finished for now (the user's call, session 98)

@@ -4,6 +4,24 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 108 = ctui-wm 313: Kilohearts and others against ours (2026-11-02)
+
+`tools/plugin_cost.py` and vst3host's `bench`: every replaced plugin's FL
+states, the real one under wine against ours, alone (250 states), at block
+sizes, through the bridge for headroom, and the 8 songs kept against imported,
+plus `perf stat` on four. Results in ctui-wm's notes/daw-compare.md: ours
+cheaper per instance on 17 of 20 plugins, the songs 15-40 % less CPU live,
+under half the memory, 1.6-2x offline; the Convolver the one headroom we lose
+(its boundary transforms in step across instances); wine's crossing costs
+nothing measurable, a helper per instance does.
+
+Fixed on the way: a plugin's automation lanes dropped at load while it wasn't
+scanned (d78ec0b: kept by the plugin's id, bound at resolve); test-wine's
+offline latency case, a race between the helper's main loop and its processing
+thread over a restart a block asked for (hostcore.c). Open in PLAN.md: the
+same loss for MIDI learn / macros / pinned knobs, the Convolver's stagger,
+the bridge's process per instance (measure first).
+
 ## Session 107 = ctui-wm 312: an outside meter (2026-11-01)
 
 `tools/pw_meter.py`: any PipeWire client in a private PipeWire, pw-profiler's

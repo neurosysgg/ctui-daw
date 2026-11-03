@@ -185,7 +185,31 @@ void daw_transport_at(DAW_TRANSPORT *t, const DAW_TEMPO_MAP *m, uint32_t rate,
 void daw_plan_meter(float *m, const float *src, size_t n, float gl, float gr) {
   float pl = m[DAW_METER_PEAK_L], pr = m[DAW_METER_PEAK_R];
   float sl = 0.0f, sr = 0.0f;
-  for (size_t k = 0; k < n; k += 2) {
+  /* eight lanes, left and right in turn: the peaks the same in any order
+   * (a NaN never wins), the squares summed apart -- the RMS shown is
+   * off by rounding only, nothing heard reads it */
+  float pk[8], sq[8];
+  for (int j = 0; j < 8; j++) {
+    pk[j] = j & 1 ? pr : pl;
+    sq[j] = 0.0f;
+  }
+  const float gain[8] = {gl, gr, gl, gr, gl, gr, gl, gr};
+  size_t k = 0;
+  for (; k + 8 <= n; k += 8) {
+    for (int j = 0; j < 8; j++) {
+      const float x = src[k + (size_t)j] * gain[j];
+      const float a = fabsf(x);
+      pk[j] = a > pk[j] ? a : pk[j];
+      sq[j] += x * x;
+    }
+  }
+  for (int j = 0; j < 8; j += 2) {
+    pl = pk[j] > pl ? pk[j] : pl;
+    pr = pk[j + 1] > pr ? pk[j + 1] : pr;
+    sl += sq[j];
+    sr += sq[j + 1];
+  }
+  for (; k < n; k += 2) {
     float l = src[k] * gl, r = src[k + 1] * gr;
     pl = fabsf(l) > pl ? fabsf(l) : pl;
     pr = fabsf(r) > pr ? fabsf(r) : pr;

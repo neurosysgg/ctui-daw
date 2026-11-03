@@ -4,6 +4,24 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 110 = ctui-wm 315: settled paths, the delay ring, the meters (2026-11-03)
+
+After session 109, the corpus profiled again (`PROFILE=1 dawbench --runs 1`, the
+21 projects; the two folders don't render) for what's still cheap to take. Four
+loops, all hashes as HEAD's:
+
+| where | before | after | how |
+|---|---|---|---|
+| daw.utility (446) | 16.8 s | 10.7 s | each stage's settled smoothers as their held values: the same expressions, vectors |
+| daw.mbdynamics | 17.9 s | 16.8 s | the bands' mix settled: summed band by band, the same order (the rest is its convolution) |
+| op delay | 4.1 s | ~2.2 s | the compensation ring swapped a run at a time by memcpy (a swap loop: gcc wouldn't vectorize it, 17 % slower) |
+| op meter | 5.1 s | 2.0 s | eight lanes: the peaks exact in any order, the squares summed apart (the RMS shown, rounding only) |
+
+All devices and plan steps 348 -> ~336 s over the corpus. Left as they were: the
+warped clips' varispeed sinc (op audio, 12 % of the corpus, already
+hand-vectorized; a cache of a constant-speed clip's resampled frames would be
+the next step), the Vocoder, the Saturator, the Convolver.
+
 ## Session 109 = ctui-wm 314: the slower built-in effects, faster (2026-11-03)
 
 The three slower than the plugins they replace (ctui-wm's notes/daw-compare.md)

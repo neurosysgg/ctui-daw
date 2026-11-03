@@ -306,22 +306,41 @@ static void ut_stereoize(UT *u, float *io, uint32_t k) {
  * p l + q r, right = q l + p r, p and q the mid's and side's gains'
  * half sum and difference -- so its identity is exact */
 static void ut_run(UT *u, float *io, uint32_t k) {
-  for (uint32_t i = 0; i < k; i++) {
-    const float l = io[2 * i], r = io[2 * i + 1];
-    const float a0 = udsp_smooth_next(&u->a[0]),
-                a1 = udsp_smooth_next(&u->a[1]),
-                a2 = udsp_smooth_next(&u->a[2]),
-                a3 = udsp_smooth_next(&u->a[3]);
-    io[2 * i] = a0 * l + a1 * r;
-    io[2 * i + 1] = a2 * l + a3 * r;
+  if (udsp_smooth_settled(&u->a[0]) && udsp_smooth_settled(&u->a[1]) &&
+      udsp_smooth_settled(&u->a[2]) && udsp_smooth_settled(&u->a[3])) {
+    /* settled: the held values, the same expressions -- vectors */
+    const float a0 = u->a[0].value, a1 = u->a[1].value, a2 = u->a[2].value,
+                a3 = u->a[3].value;
+    for (uint32_t i = 0; i < k; i++) {
+      const float l = io[2 * i], r = io[2 * i + 1];
+      io[2 * i] = a0 * l + a1 * r;
+      io[2 * i + 1] = a2 * l + a3 * r;
+    }
+  } else {
+    for (uint32_t i = 0; i < k; i++) {
+      const float l = io[2 * i], r = io[2 * i + 1];
+      const float a0 = udsp_smooth_next(&u->a[0]),
+                  a1 = udsp_smooth_next(&u->a[1]),
+                  a2 = udsp_smooth_next(&u->a[2]),
+                  a3 = udsp_smooth_next(&u->a[3]);
+      io[2 * i] = a0 * l + a1 * r;
+      io[2 * i + 1] = a2 * l + a3 * r;
+    }
   }
   if (ut_on(&u->dc)) {
     memcpy(u->dry, io, 2 * k * sizeof(float));
     udsp_eq_stereo(&u->dc_cut, io, k);
-    for (uint32_t i = 0; i < k; i++) {
-      const float m = udsp_smooth_next(&u->dc);
-      io[2 * i] = u->dry[2 * i] * (1.0f - m) + io[2 * i] * m;
-      io[2 * i + 1] = u->dry[2 * i + 1] * (1.0f - m) + io[2 * i + 1] * m;
+    if (udsp_smooth_settled(&u->dc)) {
+      const float m = u->dc.value;
+      for (uint32_t i = 0; i < 2 * k; i++) {
+        io[i] = u->dry[i] * (1.0f - m) + io[i] * m;
+      }
+    } else {
+      for (uint32_t i = 0; i < k; i++) {
+        const float m = udsp_smooth_next(&u->dc);
+        io[2 * i] = u->dry[2 * i] * (1.0f - m) + io[2 * i] * m;
+        io[2 * i + 1] = u->dry[2 * i + 1] * (1.0f - m) + io[2 * i + 1] * m;
+      }
     }
   }
   if (ut_on(&u->bass)) {
@@ -330,8 +349,10 @@ static void ut_run(UT *u, float *io, uint32_t k) {
     memcpy(u->dry, io, 2 * k * sizeof(float));
     float *const out[2] = {u->low, io};
     udsp_xover_split(&u->xo, u->dry, out, k);
+    const int glide = !udsp_smooth_settled(&u->bass);
+    const float held = u->bass.value;
     for (uint32_t i = 0; i < k; i++) {
-      const float b = udsp_smooth_next(&u->bass);
+      const float b = glide ? udsp_smooth_next(&u->bass) : held;
       const float m = (u->low[2 * i] + u->low[2 * i + 1]) * 0.5f;
       const float dl = u->dry[2 * i], dr = u->dry[2 * i + 1];
       io[2 * i] = dl + b * (m + io[2 * i] - dl);
@@ -340,6 +361,21 @@ static void ut_run(UT *u, float *io, uint32_t k) {
   }
   if (ut_on(&u->sd) || ut_on(&u->sv)) {
     ut_stereoize(u, io, k);
+    return;
+  }
+  if (udsp_smooth_settled(&u->gm) && udsp_smooth_settled(&u->gs) &&
+      udsp_smooth_settled(&u->lv) && udsp_smooth_settled(&u->gl) &&
+      udsp_smooth_settled(&u->gr) && udsp_smooth_settled(&u->pl) &&
+      udsp_smooth_settled(&u->pr)) {
+    const float gm = u->gm.value, gs = u->gs.value;
+    const float p = (gm + gs) * 0.5f, q = (gm - gs) * 0.5f;
+    const float lv = u->lv.value, gl = u->gl.value, gr = u->gr.value,
+                pl = u->pl.value, pr = u->pr.value;
+    for (uint32_t i = 0; i < k; i++) {
+      const float l = io[2 * i], r = io[2 * i + 1];
+      io[2 * i] = (p * l + q * r) * gl * lv * pl;
+      io[2 * i + 1] = (q * l + p * r) * gr * lv * pr;
+    }
     return;
   }
   for (uint32_t i = 0; i < k; i++) {

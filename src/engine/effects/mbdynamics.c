@@ -383,6 +383,17 @@ static void filter(MB *m, const UDSP_CONV_IN *in, int k, float *out) {
   udsp_conv_out(m->acc, MB_BLOCK, out, 1, m->table, m->scratch);
 }
 
+/* every gain the block's mix reads at its value */
+static int settled(const MB *m) {
+  for (int b = 0; b < m->nb; b++) {
+    if (!udsp_smooth_settled(&m->gain[b]) ||
+        !udsp_smooth_settled(&m->bmix[b])) {
+      return 0;
+    }
+  }
+  return udsp_smooth_settled(&m->mix) && udsp_smooth_settled(&m->out);
+}
+
 /* the block in (m->x) made into the block heard next */
 static void block(MB *m) {
   const int nb = m->nb;
@@ -413,6 +424,30 @@ static void block(MB *m) {
   }
   for (int b = 0; b < nb; b++) {
     udsp_comp_gain(&m->comp[b], m->band[b], m->g[b], MB_BLOCK);
+  }
+  if (settled(m)) {
+    /* the held values: the same sums, band by band, a band's frames as
+     * vectors */
+    float wet[2 * MB_BLOCK] = {0};
+    for (int b = 0; b < nb; b++) {
+      const float gb = m->gain[b].value, mx = m->bmix[b].value;
+      const float *g = m->g[b], *x = m->band[b];
+      for (uint32_t i = 0; i < MB_BLOCK; i++) {
+        const float k = gb * (1.0f + mx * (g[i] - 1.0f));
+        wet[2 * i] += k * x[2 * i];
+        wet[2 * i + 1] += k * x[2 * i + 1];
+      }
+    }
+    const float mix = m->mix.value, o = m->out.value;
+    for (uint32_t i = 0; i < MB_BLOCK; i++) {
+      const uint32_t h = (m->hpos + i + MB_BLOCK - m->c) & m->hmask;
+      for (int c = 0; c < 2; c++) {
+        const float dry = m->hist[c][h];
+        m->out_[2 * i + c] = (dry + mix * (wet[2 * i + c] - dry)) * o;
+      }
+    }
+    m->hpos = (m->hpos + MB_BLOCK) & m->hmask;
+    return;
   }
   for (uint32_t i = 0; i < MB_BLOCK; i++) {
     const uint32_t h = (m->hpos + i + MB_BLOCK - m->c) & m->hmask;

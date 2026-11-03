@@ -313,15 +313,21 @@ static void ramp_gains(float *dst, const float *src, uint32_t frames,
 /* buf's frames through d in place: each comes out d->n frames later */
 static void delay_run(DELAY *d, float *buf, uint32_t frames) {
   DELAY_ST *st = d->st;
+  const uint32_t n = d->n;
   uint32_t pos = st->pos;
-  for (uint32_t k = 0; k < frames; k++) {
+  /* a run up to the ring's end at a time, swapped whole (a block's at
+   * most: frames <= DAW_MAX_BLOCK) */
+  float tmp[2 * DAW_MAX_BLOCK];
+  while (frames) {
+    const uint32_t run = n - pos < frames ? n - pos : frames;
     float *r = st->ring + (size_t)pos * 2;
-    const float l = buf[2 * k], rr = buf[2 * k + 1];
-    buf[2 * k] = r[0];
-    buf[2 * k + 1] = r[1];
-    r[0] = l;
-    r[1] = rr;
-    pos = pos + 1 == d->n ? 0 : pos + 1;
+    const size_t len = 2 * (size_t)run;
+    memcpy(tmp, buf, len * sizeof(float));
+    memcpy(buf, r, len * sizeof(float));
+    memcpy(r, tmp, len * sizeof(float));
+    buf += len;
+    frames -= run;
+    pos = pos + run == n ? 0 : pos + run;
   }
   st->pos = pos;
 }

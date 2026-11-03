@@ -195,10 +195,14 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
-## State, perf (session 109 = ctui-wm 314)
+## State, perf (session 110 = ctui-wm 315)
 
 Our devices 16.5 -> 13.4 % of a core over the beta corpus, the same bits
-(HISTORY.md "Session 109"); none slower than the plugin it replaces now. Left:
+(HISTORY.md "Session 109"); none slower than the plugin it replaces now. Session
+110: the Utility's and Multiband Dynamics' settled paths, the delay ring, the
+meters (HISTORY.md "Session 110"). Next on the corpus: warped clips (op audio,
+12 %), their varispeed sinc vectorized already; caching a constant-speed clip's
+resampled frames is the lever. Left:
 the FDN's whole-frame reads barely show on the corpus (its reverbs idle or in
 silence, where zeros take the full read); the Vocoder's per-frame dot product
 stays a sum in band order (any other order moves the bits); the 5-band

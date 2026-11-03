@@ -2,10 +2,12 @@
 
 /* Export (d5d, Ableton's Export Audio): ctrl+shift+E opens it over
  * everything -- the range, the file, its bits and rate, dither,
- * normalizing, stems, the tail and where -- and Export renders it in
- * slices between frames (io/export.h), a bar showing how far; Esc stops
- * it (its files removed). Its own streamer, pumped by hand, so a render
- * with streamed samples is whole. */
+ * normalizing, stems, the tail and where -- and Export renders it on a
+ * thread of its own (io/export.h's steps, its plan on the screen's pool),
+ * a bar showing how far; Esc stops it (its files removed). The dialog is
+ * modal and on_tick holds back what would write the model while it runs
+ * (daw_screen_export_busy): the thread reads it. Its own streamer, pumped
+ * by hand, so a render with streamed samples is whole. */
 
 #include "screen_internal.h"
 
@@ -100,7 +102,30 @@ void daw_screen_export_open(SCREEN *s) {
   }
 }
 
+/* the export's thread: steps until it's done, failed or asked to stop */
+static void *render_thread(void *arg) {
+  SCREEN *s = arg;
+  int r = 1;
+  while (r > 0 && !atomic_load(&s->ex.quit)) {
+    r = daw_export_step(s->ex.x, 4096, s->ex.err, sizeof s->ex.err);
+    atomic_store(&s->ex.done_ppm,
+                 (unsigned)lround(daw_export_progress(s->ex.x) * 1e6));
+  }
+  atomic_store(&s->ex.state, r > 0 ? 1 : r);
+  return NULL;
+}
+
+/* the thread asked to stop (when it's still going) and joined */
+static void join(SCREEN *s) {
+  if (s->ex.threaded) {
+    atomic_store(&s->ex.quit, 1);
+    pthread_join(s->ex.thread, NULL);
+    s->ex.threaded = 0;
+  }
+}
+
 static void stop(SCREEN *s) {
+  join(s);
   daw_export_close(s->ex.x); /* unfinished: its files removed */
   s->ex.x = NULL;
   daw_streamer_free(s->ex.streamer);
@@ -167,25 +192,35 @@ static void start(SCREEN *s) {
   if (!s->ex.x) {
     stop(s);
     snprintf(s->msg, sizeof s->msg, "Export: %.600s", err);
+    return;
+  }
+  atomic_store(&s->ex.quit, 0);
+  atomic_store(&s->ex.state, 1);
+  atomic_store(&s->ex.done_ppm, 0);
+  s->ex.err[0] = '\0';
+  if (pthread_create(&s->ex.thread, NULL, render_thread, s)) {
+    stop(s);
+    snprintf(s->msg, sizeof s->msg, "Export: no thread for it");
+    return;
+  }
+  s->ex.threaded = 1;
+}
+
+int daw_screen_export_busy(const SCREEN *s) { return s->ex.x != NULL; }
+
+void daw_screen_export_end(SCREEN *s) {
+  if (s->ex.x) {
+    stop(s);
   }
 }
 
 void daw_screen_export_tick(SCREEN *s) {
-  if (!s->ex.x) {
+  if (!s->ex.x || atomic_load(&s->ex.state) > 0) {
     return;
   }
-  /* a slice a frame: the screen keeps answering */
-  const long long until = daw_screen_now_ms() + 25;
-  char err[512];
-  int r = 1;
-  while (r > 0 && daw_screen_now_ms() < until) {
-    r = daw_export_step(s->ex.x, 4096, err, sizeof err);
-  }
-  if (r > 0) {
-    return;
-  }
-  if (r < 0) {
-    snprintf(s->msg, sizeof s->msg, "Export failed: %.600s", err);
+  join(s); /* it's ended: its files and err are the screen's now */
+  if (atomic_load(&s->ex.state) < 0) {
+    snprintf(s->msg, sizeof s->msg, "Export failed: %.600s", s->ex.err);
   } else {
     const size_t n = daw_export_count(s->ex.x);
     const char *f = daw_export_file(s->ex.x, 0);
@@ -303,11 +338,11 @@ void daw_screen_export_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
         /* how far: a bar across the box */
         const int bw = w - 12;
         char bar[512];
-        daw_ui_bar(bar, sizeof bar, daw_export_progress(s->ex.x), bw);
+        const double done = atomic_load(&s->ex.done_ppm) / 1e6;
+        daw_ui_bar(bar, sizeof bar, done, bw);
         daw_screen_put(s, c, y, x0 + 2, bar, &s->accent);
         char pct[16];
-        snprintf(pct, sizeof pct, "%3d %%",
-                 (int)lround(daw_export_progress(s->ex.x) * 100.0));
+        snprintf(pct, sizeof pct, "%3d %%", (int)lround(done * 100.0));
         daw_screen_put(s, c, y, x0 + w - 8, pct, &s->text);
       }
       continue;

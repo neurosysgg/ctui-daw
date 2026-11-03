@@ -6,6 +6,8 @@
  * the files' functions. Only src/ui/screen/ includes it. */
 
 #include <math.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -615,6 +617,14 @@ typedef struct {
     DAW_STREAMS *streams;
     DAW_STREAMER *streamer;
     DAW_HOST host;
+    /* the render's own thread (x is its until it's joined): asked to
+     * stop, how it ended (1 still rendering, 0 done, -1 failed: why in
+     * err, read after), how far in millionths */
+    pthread_t thread;
+    int threaded;
+    atomic_int quit, state;
+    atomic_uint done_ppm;
+    char err[512];
   } ex;
 
   /* a freeze rendering (d9e): its track, its file, its own streamer as

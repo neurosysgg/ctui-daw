@@ -555,9 +555,41 @@ static int on_loaded(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   return 1;
 }
 
+/* the keyboard's notes whose release never came ended at their time */
+static void release_pending(SCREEN *s, long long t) {
+  for (int i = 0; i < s->n_pending;) {
+    if (t >= s->pending[i].off_ms) {
+      /* no release came: the note ends here, its key free again */
+      uint8_t pitch = s->pending[i].pitch;
+      for (int h = 0; h < s->keys.n_held; h++) {
+        if (s->keys.held[h].pitch == pitch) {
+          uint8_t p2;
+          daw_keys_release(&s->keys, s->keys.held[h].key, &p2);
+          break;
+        }
+      }
+      daw_screen_note(s, 0, pitch);
+      s->pending[i] = s->pending[--s->n_pending];
+    } else {
+      i++;
+    }
+  }
+}
+
 static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   (void)ev;
+  if (daw_screen_export_busy(s)) {
+    /* its thread reads the model: what would write it (a plugin's
+     * values adopted or moved, learned controllers, a reinstall, the
+     * takes, autosave) waits in its queue until the export's done */
+    daw_engine_collect(s->e);
+    daw_engine_state(s->e, &s->st);
+    daw_screen_export_tick(s);
+    release_pending(s, daw_screen_now_ms());
+    daw_screen_activity(s);
+    return 1;
+  }
   daw_screen_open_imported(s); /* one held through a save's wait (u1f) */
   /* the scan behind finished: its types in -- not while a project's
    * loaded behind, which looks them up (u1f) */
@@ -637,23 +669,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->midi_names_ms = t;
     daw_screen_sources(s);
   }
-  for (int i = 0; i < s->n_pending;) {
-    if (t >= s->pending[i].off_ms) {
-      /* no release came: the note ends here, its key free again */
-      uint8_t pitch = s->pending[i].pitch;
-      for (int h = 0; h < s->keys.n_held; h++) {
-        if (s->keys.held[h].pitch == pitch) {
-          uint8_t p2;
-          daw_keys_release(&s->keys, s->keys.held[h].key, &p2);
-          break;
-        }
-      }
-      daw_screen_note(s, 0, pitch);
-      s->pending[i] = s->pending[--s->n_pending];
-    } else {
-      i++;
-    }
-  }
+  release_pending(s, t);
   daw_screen_takes(s);
   daw_screen_activity(s);
   return 1;
@@ -677,6 +693,7 @@ _Static_assert(DAW_DRIVER_INPUTS == DAW_ENGINE_INPUTS &&
  * stopped, the slots, the browser freed -- before the project (the
  * reader reads its samples' files) */
 static void run_end(SCREEN *s) {
+  daw_screen_export_end(s);   /* one still running: its files removed */
   daw_loader_free(s->loader); /* what's still loading dropped */
   daw_project_free(s->opened);
   daw_projects_free(&s->pj);

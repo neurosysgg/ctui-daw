@@ -247,8 +247,13 @@ void daw_screen_projects_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
 void daw_screen_export_open(SCREEN *s);
 void daw_screen_export_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
 void daw_screen_export_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
-/* once a frame: the running export a slice on */
+/* once a frame: a finished export's thread joined, its files reported */
 void daw_screen_export_tick(SCREEN *s);
+/* an export's thread is rendering: it reads the model, so nothing may
+ * write it meanwhile (on_tick holds what would back) */
+int daw_screen_export_busy(const SCREEN *s);
+/* a running export stopped, its files removed (the screen's end) */
+void daw_screen_export_end(SCREEN *s);
 
 /* record_view.c: recording (d4b) */
 void daw_screen_record(SCREEN *s);

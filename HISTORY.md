@@ -4,6 +4,25 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 112 = ctui-wm 317: the screen's export on a thread, the render's ceiling measured (2026-11-03)
+
+The user saw an export from the screen at ~120 % CPU and asked whether the
+offline render used one thread. It uses the pool, but on alien house one chain
+sets the time: `dawbench --graph --plugins` puts the critical path at 38.8 s of
+83 s of ops (2.14x at most, the same on 4 threads as on 8), 85 % of it WET
+LAYER 1 (Serum 2 14.9 s, the vocoder 6.2, Serum 2 FX 8.7, one after another).
+`ctui-daw export`: 40 s at 8 threads (244 %), 47 s at 1. dawbench at 16
+threads (the SMT siblings) is slower than at 8 (31-35 s against 18, blocks
+over the deadline); the default of a thread per core avoids it. Built: the
+screen's export renders on a thread of its own (export_view.c) instead of 25 ms
+slices on the 33 ms tick. on_tick holds back what writes the model while it
+runs (daw_screen_export_busy), and run_end stops one still running. 43.5 ->
+39.9 s, as fast as the CLI, the same WAV (md5); Esc joins and removes the
+files; tools/screens.py's export the same; make check. The freeze still renders
+in slices. The pipelined render that would get past the chain (a chain costing
+its slowest device, not their sum) is written up in ctui-wm's
+notes/daw-threads.md "o", not built.
+
 ## Session 111 = ctui-wm 316: the device picker in categories (2026-11-03)
 
 From the user's daily use ("very chaotic on the FX side"; FL's plugin

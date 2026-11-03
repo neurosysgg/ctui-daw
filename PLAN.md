@@ -205,6 +205,16 @@ feeding two or fed by two (Chaos' Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
+## State, the offline render's threads (session 112 = ctui-wm 317)
+
+The screen's export renders on a thread of its own now (HISTORY.md "Session
+112"); the freeze still in 25 ms slices on the tick (freeze_view.c, the same
+move to make). An offline render's speedup is capped by its longest chain
+(alien house: 2.14x, WET LAYER 1's Serum 2 -> ... -> Serum 2 FX); the way past
+it, blocks pipelined through a chain offline, is ctui-wm's notes/daw-threads.md
+"o" (o0 on paper first, nothing built). `"threads"` above the core count is
+slower (the SMT siblings: blocks over the deadline in dawbench at 16).
+
 ## State, perf (session 110 = ctui-wm 315)
 
 Our devices 16.5 -> 13.4 % of a core over the beta corpus, the same bits

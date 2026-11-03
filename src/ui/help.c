@@ -331,6 +331,8 @@ static const ITEM KEYS_OFF[] = {
     {"o", "Metronome on / off"},
     {"b", "The knob's device on / off"},
     {"a", "Add an effect after the knob's device"},
+    {"a, then → ←", "The picker: a category unfolded, folded"},
+    {"a, then type", "The picker searched: names, vendors (Esc clears)"},
     {"click [+]  right click", "Add a device; a device's menu"},
     {"double click a title", "Fold / unfold the device (its menu: Fold)"},
     {"double click a section", "Fold / unfold it: its name under its knobs, "

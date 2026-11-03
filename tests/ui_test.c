@@ -30,6 +30,7 @@
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
 #include "ui/paramlist.h"
+#include "ui/picker.h"
 #include "ui/rackmod.h"
 #include "ui/tempolane.h"
 
@@ -1111,10 +1112,10 @@ static void test_env_knobs(void) {
  * same way back */
 static void test_browser_plugins(void) {
   static const DAW_BROWSER_PLUGIN_INFO P[] = {
-      {"Surge XT", "Surge Synth Team", "AAA", 1},
-      {"Surge XT Effects", "Surge Synth Team", "BBB", 0},
-      {"Dexed", "Digital Suburban", "CCC", 1},
-      {"Odd", "A/B", "DDD", 0},
+      {"Surge XT", "Surge Synth Team", "AAA", 1, NULL},
+      {"Surge XT Effects", "Surge Synth Team", "BBB", 0, NULL},
+      {"Dexed", "Digital Suburban", "CCC", 1, NULL},
+      {"Odd", "A/B", "DDD", 0, NULL},
   };
   DAW_BROWSER b;
   memset(&b, 0, sizeof b);
@@ -2227,7 +2228,123 @@ static void test_browser_search(void) {
   daw_browser_free(&b);
 }
 
+/* the device picker (ui/picker.h): every built-in the picker offers in
+ * a category of its own (none in Other), A-Z, ours before the plugins;
+ * folds, a search, a VST3's category from its subcategories */
+static void test_picker(void) {
+  const DAW_DEVICE_TYPE *t[DAW_UI_PICK_MAX] = {0};
+  int n = daw_ui_effects(t, DAW_UI_PICK_MAX);
+  n += daw_ui_midi_effects(t + n, DAW_UI_PICK_MAX - n);
+  n += daw_ui_instruments(t + n, DAW_UI_PICK_MAX - n);
+  int other = 0;
+  for (int i = 0; i < n; i++) {
+    if (daw_pick_cat_of(t[i]) == DAW_PICK_OTHER) {
+      printf("  %s: no category\n", t[i]->id);
+      other++;
+    }
+  }
+  DAW_TEST_ASSERT(n > 40 && !other, "every built-in has a category");
+  DAW_TEST_ASSERT(
+      daw_pick_cat_of_sub("Fx|Dynamics|Stereo", 0) == DAW_PICK_DYNAMICS &&
+          daw_pick_cat_of_sub("Fx|EQ|Mono", 0) == DAW_PICK_EQ &&
+          daw_pick_cat_of_sub("Fx|Reverb", 0) == DAW_PICK_SPACE &&
+          daw_pick_cat_of_sub("Fx|Pitch Shift", 0) == DAW_PICK_PITCH &&
+          daw_pick_cat_of_sub("Fx|Tools", 0) == DAW_PICK_UTILITY &&
+          daw_pick_cat_of_sub("Fx", 0) == DAW_PICK_OTHER &&
+          daw_pick_cat_of_sub(NULL, 0) == DAW_PICK_OTHER &&
+          daw_pick_cat_of_sub("Instrument|Synth", 1) == DAW_PICK_INSTRUMENTS,
+      "a VST3's category: the first subcategory known");
+
+  static const DAW_DEVICE_TYPE PLUG_A = {
+      .id = "vst3.A", .name = "alpha comp", .role = DAW_ROLE_EFFECT};
+  static const DAW_DEVICE_TYPE PLUG_B = {
+      .id = "vst3.B", .name = "Zeta Comp", .role = DAW_ROLE_EFFECT};
+  DAW_PICKER pk;
+  memset(&pk, 0, sizeof pk);
+  for (int i = 0; i < n; i++) {
+    daw_picker_add(&pk, t[i], NULL, daw_pick_cat_of(t[i]), 0);
+  }
+  daw_picker_add(&pk, &PLUG_B, "Vendor Z", DAW_PICK_DYNAMICS, 0);
+  daw_picker_add(&pk, &PLUG_A, "Vendor A", DAW_PICK_DYNAMICS, 0);
+  DAW_TEST_ASSERT(daw_picker_done(&pk, NULL), "the picker made");
+  int sorted = 1;
+  for (size_t i = 1; i < pk.n; i++) {
+    const DAW_PICK_ENTRY *a = &pk.e[i - 1], *b = &pk.e[i];
+    sorted &=
+        a->cat < b->cat ||
+        (a->cat == b->cat && (!a->vendor > !b->vendor ||
+                              (!a->vendor == !b->vendor &&
+                               strcasecmp(a->type->name, b->type->name) <= 0)));
+    sorted &= a->cat <= b->cat;
+  }
+  DAW_TEST_ASSERT(sorted, "by category, ours first, A-Z ignoring case");
+  int heads = 0;
+  for (size_t r = 0; r < pk.n_rows; r++) {
+    heads += pk.rows[r].kind == DAW_PICK_ROW_HEAD;
+  }
+  DAW_TEST_ASSERT(heads == (int)pk.n_rows && heads >= 10 && pk.sel == 0 &&
+                      !daw_picker_current(&pk),
+                  "all folded: the categories only, the cursor on the first");
+
+  /* Dynamics unfolded: ours, a separator, the two plugins A-Z */
+  daw_picker_fold(&pk, DAW_PICK_DYNAMICS, 1);
+  const DAW_PICK_ROW *h = &pk.rows[pk.sel];
+  DAW_TEST_ASSERT(h->kind == DAW_PICK_ROW_HEAD && h->cat == DAW_PICK_DYNAMICS &&
+                      h->entry >= 10,
+                  "unfolded: the cursor on its heading, its count");
+  size_t sep = 0;
+  for (size_t r = (size_t)pk.sel + 1;
+       r < pk.n_rows && pk.rows[r].kind != DAW_PICK_ROW_HEAD; r++) {
+    sep = pk.rows[r].kind == DAW_PICK_ROW_SEP ? r : sep;
+  }
+  DAW_TEST_ASSERT(sep && pk.e[pk.rows[sep + 1].entry].type == &PLUG_A &&
+                      pk.e[pk.rows[sep + 2].entry].type == &PLUG_B &&
+                      pk.e[pk.rows[sep - 1].entry].vendor == NULL,
+                  "ours, then the plugins past a separator, A-Z");
+  daw_picker_move(&pk, 1);
+  const DAW_PICK_ENTRY *first = daw_picker_current(&pk);
+  DAW_TEST_ASSERT(first && first->cat == DAW_PICK_DYNAMICS && !first->vendor,
+                  "down: its first entry");
+  pk.sel = (int)sep - 1;
+  daw_picker_move(&pk, 1);
+  DAW_TEST_ASSERT(pk.sel == (int)sep + 1, "the separator skipped");
+
+  /* a search: under its categories, open; words in either order, the
+   * vendor's too; the cursor on the first match */
+  for (const char *c = "comp vendor"; *c; c++) {
+    daw_picker_type(&pk, *c);
+  }
+  int items = 0;
+  for (size_t r = 0; r < pk.n_rows; r++) {
+    items += pk.rows[r].kind == DAW_PICK_ROW_ITEM;
+  }
+  DAW_TEST_ASSERT(items == 2 && daw_picker_current(&pk) &&
+                      daw_picker_current(&pk)->type == &PLUG_A,
+                  "a search: the two plugins, the cursor on the first");
+  pk.search[0] = '\0';
+  for (const char *c = "REVERB"; *c; c++) {
+    daw_picker_type(&pk, *c);
+  }
+  DAW_TEST_ASSERT(daw_picker_current(&pk) &&
+                      !strcmp(daw_picker_current(&pk)->type->id, "daw.reverb"),
+                  "ignoring case, Space's category shown open");
+  while (daw_picker_erase(&pk)) {
+  }
+  DAW_TEST_ASSERT(daw_picker_current(&pk) == NULL &&
+                      pk.rows[pk.sel].cat == DAW_PICK_SPACE,
+                  "the search gone: its category's heading (folded)");
+  pk.search[0] = '\0';
+  daw_picker_type(&pk, 'x');
+  daw_picker_type(&pk, 'q');
+  daw_picker_type(&pk, 'z');
+  DAW_TEST_ASSERT(pk.n_rows == 0 && !daw_picker_current(&pk),
+                  "nothing matches: no rows");
+  daw_picker_move(&pk, 1);
+  daw_picker_free(&pk);
+}
+
 int main(void) {
+  test_picker();
   test_browser_search();
   test_browser_project();
   test_browser_library();

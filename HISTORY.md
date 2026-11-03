@@ -4,6 +4,26 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 111 = ctui-wm 316: the device picker in categories (2026-11-03)
+
+From the user's daily use ("very chaotic on the FX side"; FL's plugin
+database, the user's pick of the layout): `a`'s picker was ~45 built-ins in the
+registry's order, and no VSTs. Now ui/picker.c (no drawing, ui_test's
+test_picker) sorts entries into folding categories: Instruments, MIDI effects,
+Analyzers, Delay & Reverb, Distortion, Dynamics, EQ & Filter, Modulation,
+Pitch & Creative, Utility & Stereo, Racks, Other. In each, ours come first,
+then the plugins (vendor on the right), A-Z ignoring case. A built-in's
+category comes from a table by id, and the test fails on one the table misses.
+A plugin's comes from its VST3 subcategories (the scan's `sub`, now in
+DAW_BROWSER_PLUGIN_INFO). Typing searches names and vendors, every word
+matching. A plugin from the picker gets its bridge data the way the browser's
+load_plugin gives it. The menus' Add entries: a submenu per category, ours only
+(&& in the labels), then "All, plugins too..." (DAW_SCREEN_ACT_PICKER). The
+screens' cases search by name instead of counting Down presses. screens.py's
+list lacked 7 of the runner's cases (moves among them), added. Seen headless
+with the user's cache: Dynamics 114, EQ & Filter 30 (LSP's Mono / Stereo /
+LeftRight / MidSide variants each a line), Other 3. The user confirmed it live.
+
 ## Session 110 = ctui-wm 315: settled paths, the delay ring, the meters, slowed clips (2026-11-03)
 
 After session 109, the corpus profiled again (`PROFILE=1 dawbench --runs 1`, the

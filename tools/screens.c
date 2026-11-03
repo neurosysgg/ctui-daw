@@ -236,45 +236,38 @@ static const CTUI_HARNESS_STEP devices_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q,
     /* the devices take the keys: the first knob, stepped up twice */
     K(F6), D, K(CTUI_HK_RIGHT), K(CTUI_HK_UP), K(CTUI_HK_UP), D,
-    /* the keyboard off; the picker; its second audio effect (past the
-     * seven MIDI effects) added, undone */
-    K("M"), K("a"), D, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
-    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
-    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K("\x1a"), D,
+    /* the keyboard off; the picker (its categories folded), Dynamics
+     * unfolded; "filter" searched, the Filter added, undone */
+    K("M"), K("a"), D, K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN),
+    K(CTUI_HK_RIGHT), D, K("filter"), D, K(CTUI_HK_ENTER), D, K("\x1a"), D,
     /* the help; back to the Arrangement */
     K("?"), D, K(CTUI_HK_ESC), Q, K(CTUI_HK_ESC), D, BYE};
 
-/* d10b, d10c: the Multiband Dynamics (the picker's ninth from the
- * bottom) and the Disperser after it, their panels */
-#define UP4 CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP
-/* the picker from its top, up: the rack, the five monitors (2-6), Serum FX,
- * Maximizer, Vintage Compressor, Multiband Dynamics LP, Imager, Duck (12),
- * Receive, Utility, Multiband Dynamics (15), Vocoder, Disperser (17),
- * Convolver (18) */
-static const CTUI_HARNESS_STEP bands_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"),
-    Q,
-    K(F6),
-    K("M"),
-    K("a"),
-    K(UP4 UP4 UP4 CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP),
-    D,
-    K(CTUI_HK_ENTER),
-    D,
-    K("a"),
-    K(CTUI_HK_UP CTUI_HK_UP),
-    K(CTUI_HK_ENTER),
-    D,
-    BYE};
+/* d10b, d10c: the Multiband Compressor and the Dispersion after it (the
+ * picker searched), their panels */
+static const CTUI_HARNESS_STEP bands_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
+                                                Q,
+                                                K(F6),
+                                                K("M"),
+                                                K("a"),
+                                                K("multiband compressor"),
+                                                D,
+                                                K(CTUI_HK_ENTER),
+                                                D,
+                                                K("a"),
+                                                K("dispersion"),
+                                                K(CTUI_HK_ENTER),
+                                                D,
+                                                BYE};
 
-/* session 91: the Duck (the picker's twelfth from the bottom), its panel;
+/* session 91: the Duck (searched in the picker), its panel;
  * its curve's view clicked: the LFO editor, the built-in duck drawn dim */
 static const CTUI_HARNESS_STEP duck_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                Q,
                                                K(F6),
                                                K("M"),
                                                K("a"),
-                                               K(UP4 UP4 UP4),
+                                               K("duck"),
                                                D,
                                                K(CTUI_HK_ENTER),
                                                D,
@@ -288,21 +281,21 @@ static const CTUI_HARNESS_STEP monitors_steps[] = {
     K(F6),
     K("M"),
     K("a"),
-    K(UP4 CTUI_HK_UP),
+    K("spectrum"),
     D,
     K(CTUI_HK_ENTER),
     D,
     K("a"),
-    K(CTUI_HK_UP), /* (the picker keeps its place) */
+    K("loudness"),
     K(CTUI_HK_ENTER),
     D,
     BYE};
 
-/* d10d: an Audio Effect Rack (the picker's last), split into bands from
+/* d10d: an Audio Effect Rack (the picker's FX Rack), split into bands from
  * its menu (three chains made), a chain added (four bands, a third
  * split knob), mid / side (the last two chains dim) */
 static const CTUI_HARNESS_STEP split_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_UP),
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K("fx rack"),
     K(CTUI_HK_ENTER), D,
     /* its menu: Split, Bands */
     CLICK(2, 30, 27), D, K("t"), D, K("b"), D,
@@ -317,7 +310,7 @@ static const CTUI_HARNESS_STEP split_steps[] = {
  * (the LFO editor); an envelope added (its slopes), the rack's menu
  * (where its modulators' notes come from) */
 static const CTUI_HARNESS_STEP rackmod_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_UP),
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K("fx rack"),
     K(CTUI_HK_ENTER), D,
     /* "+ Mod" (after the rack's Mix): Add an LFO -- before the Mix */
     CLICK(0, 69, 26), D, K("l"), D,
@@ -333,13 +326,12 @@ static const CTUI_HARNESS_STEP rackmod_steps[] = {
     CLICK(0, 93, 26), D, K("e"), D, CLICK(2, 30, 25), D, K("n"), D,
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), D, BYE};
 
-/* d12: a Convolver (the picker's fourth from its end), no response yet;
+/* d12: a Convolver (searched in the picker), no response yet;
  * its picture clicked: the browser at the Impulses (the factory set
  * written at start), Halls' Large Hall loaded onto it */
 static const CTUI_HARNESS_STEP convolver_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"),
-    /* the picker's eighteenth from the bottom (bands_steps' list) */
-    K(UP4 UP4 UP4 UP4 CTUI_HK_UP CTUI_HK_UP), D, K(CTUI_HK_ENTER), D,
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K("convolver"), D,
+    K(CTUI_HK_ENTER), D,
     /* the picture: the browser there; Factory, Halls, Large Hall */
     CLICK(0, 23, 27), D, K(CTUI_HK_ENTER),
     K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
@@ -347,7 +339,7 @@ static const CTUI_HARNESS_STEP convolver_steps[] = {
     /* undone: no response again */
     K(CTUI_HK_ESC), K("\x1a"), D, BYE};
 
-/* daw.granular (the instruments' third) on a new track, no sample yet;
+/* daw.granular (searched among the instruments) on a new track, no sample yet;
  * the browser: Music, the sample onto it, its waveform on the panel */
 static const CTUI_HARNESS_STEP granular_steps[] = {
     CTUI_HS_UNTIL("Layers"),
@@ -356,7 +348,7 @@ static const CTUI_HARNESS_STEP granular_steps[] = {
     K("M"),
     K("a"),
     Q,
-    K(CTUI_HK_DOWN CTUI_HK_DOWN),
+    K("granular"),
     K(CTUI_HK_ENTER),
     D,
     K("\x02"),
@@ -374,28 +366,23 @@ static const CTUI_HARNESS_STEP granular_steps[] = {
     D,
     BYE};
 
-/* d11: the Arpeggiator (the picker's first) ahead of the instrument, a
+/* d11: the Arpeggiator (searched) ahead of the instrument, a
  * Chord after it; the Arpeggiator's style stepped (Down, the wheel) */
 static const CTUI_HARNESS_STEP midifx_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K(CTUI_HK_ENTER),
-    D, K("a"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K("arp"),
+    K(CTUI_HK_ENTER), D, K("a"), K("chord"), K(CTUI_HK_ENTER), D,
     /* its style focused (a click), the wheel on it: Down */
     CLICK(0, 5, 26), K("\x1b[<64;5;26M"), D, BYE};
 
-/* d11b: a MIDI Effect Rack (the picker's eighth), a chain added from its
+/* d11b: a MIDI Effect Rack (the picker's Note FX Rack), a chain added from its
  * menu, an Arpeggiator into it (the rack focused, its chain empty) */
 static const CTUI_HARNESS_STEP midirack_steps[] = {
-    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"),
-    K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
-          CTUI_HK_DOWN CTUI_HK_DOWN),
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K("note fx"),
     K(CTUI_HK_ENTER), D,
     /* its menu: Add a chain */
     CLICK(2, 10, 25), D, K("h"), D,
     /* the selector focused, a: the Arpeggiator into the empty chain */
-    K(CTUI_HK_RIGHT), K("a"),
-    K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP
-          CTUI_HK_UP),
-    D, K(CTUI_HK_ENTER), D, BYE};
+    K(CTUI_HK_RIGHT), K("a"), K("arp"), D, K(CTUI_HK_ENTER), D, BYE};
 
 /* after a note heard (a preview's 300 ms): its key no longer lit */
 #define DH CTUI_HS_WAIT(400), D
@@ -420,8 +407,9 @@ static const CTUI_HARNESS_STEP starter_steps[] = {
     CTUI_HS_UNTIL("Layers"), D,
     /* both tracks selected, deleted */
     K(SHIFT_DOWN), K(CTRL_DEL), D,
-    /* a new one; the keyboard off, the picker: instruments first */
-    K(CTRL_SHIFT_T), D, K("M"), K("a"), D, K(CTUI_HK_ENTER), D,
+    /* a new one; the keyboard off, the picker: the instruments open, the
+     * Synth searched */
+    K(CTRL_SHIFT_T), D, K("M"), K("a"), D, K("synth"), K(CTUI_HK_ENTER), D,
     /* a clip; saved: the folder asked, then written */
     K(CTRL_SHIFT_M), D, K("\x13"), D, K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Saved"),
     D,
@@ -526,7 +514,7 @@ static const CTUI_HARNESS_STEP moves_steps[] = {
     K("\x1b[1;7B"), D, K("\x1a"), D, K("\x1b[<0;8;5M"), K("\x1b[<32;8;10M"), D,
     K("\x1b[<0;8;10m"), D, K("\x1a"), D,
     /* two effects from the picker, the focus on the last, it moved left */
-    K(F6), K("M"), K("a"), D, K(CTUI_HK_ENTER), K("a"), K(CTUI_HK_DOWN),
+    K(F6), K("M"), K("a"), D, K("gate"), K(CTUI_HK_ENTER), K("a"), K("chorus"),
     K(CTUI_HK_ENTER), D, K(CTUI_HK_END), K("\x1b[1;3D"), D, K("\x1a"), D, BYE};
 
 static const CTUI_HARNESS_STEP search_steps[] = {
@@ -640,9 +628,8 @@ static const CTUI_HARNESS_STEP returns_steps[] = {
 
 static const CTUI_HARNESS_STEP drumret_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
-    /* a new MIDI track, a drum rack on it (the picker's fifth) */
-    K(CTRL_SHIFT_T), K("M"), K("a"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
-    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    /* a new MIDI track, a drum rack on it (the picker's Pad Rack) */
+    K(CTRL_SHIFT_T), K("M"), K("a"), K("pad rack"), K(CTUI_HK_ENTER), D,
     /* the devices: two returns (ctrl+alt+T), the first shown; its Pre */
     K(F6), K(CTRL_ALT_T), K(CTRL_ALT_T), D, K("\x1b[<0;4;34M\x1b[<0;4;34m"), D,
     K("\x1b[<0;26;34M\x1b[<0;26;34m"), D,
@@ -681,7 +668,7 @@ static const CTUI_HARNESS_STEP export_steps[] = {
 static const CTUI_HARNESS_STEP fm_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a new track, FM on it: its panel */
-    K(CTRL_SHIFT_T), K("M"), K("a"), Q, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    K(CTRL_SHIFT_T), K("M"), K("a"), Q, K("fm"), K(CTUI_HK_ENTER), D,
     /* the devices: the algorithm stepped up, undone */
     K(F6), K(CTUI_HK_UP), D, K("\x1a"), D,
     /* the last knob (back from the first): the matrix, the sources */
@@ -771,22 +758,18 @@ static const CTUI_HARNESS_STEP menus_steps[] = {
      * the key's); its velocity dragged down */
     K("b"), DRAG(20, 25, 31, 25), D, K("\x1b[1;2A"), D, K("\x1b[<0;20;32M"),
     K("\x1b[<32;20;34M"), K("\x1b[<0;20;34m"), D,
-    /* the Arrangement: + Audio; the devices' + : a menu of what to add */
+    /* the Arrangement: + Audio; the devices' + : a menu of what to add, a
+     * submenu per category; Analyzers' first added */
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), CLICK(0, 10, 9), D, CLICK(0, 3, 26), D,
-    K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, BYE};
+    K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K(CTUI_HK_ENTER), D, BYE};
 
 /* d9c: latency shown -- a limiter's on its title, the Mixer's row and
  * total; the track menu's Reduced latency when monitoring */
 static const CTUI_HARNESS_STEP latency_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
-    /* a limiter on the first track (sixteen down the picker: past the
-     * MIDI effects, EQ Eight, EQ Three, the Compressor and the Gate) */
-    K(F6), K("a"),
-    K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
-          CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN),
-    K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
-          CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN),
-    K(CTUI_HK_ENTER), D,
+    /* a limiter on the first track (searched in the picker: the Limiter
+     * before the Mastering Limiter) */
+    K(F6), K("a"), K("limiter"), K(CTUI_HK_ENTER), D,
     /* its lookahead focused (a click), up to 6 ms (the wheel) while it
      * plays: built again for it */
     CLICK(0, 33, 27), K("\x1b[<64;33;27M"), CTUI_HS_WAIT(300), D,
@@ -838,7 +821,7 @@ static const CTUI_HARNESS_STEP tempo_steps[] = {
 static const CTUI_HARNESS_STEP modulation_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a new track, the synth on it: its views, its matrix */
-    K(CTRL_SHIFT_T), K("M"), K("a"), Q, K(CTUI_HK_ENTER), D,
+    K(CTRL_SHIFT_T), K("M"), K("a"), Q, K("synth"), K(CTUI_HK_ENTER), D,
     /* LFO 1 dragged onto the cutoff: a row (its amount 25 %), the ring's
      * mark */
     DRAG(83, 27, 37, 27), D,
@@ -854,7 +837,7 @@ static const CTUI_HARNESS_STEP lfo_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* the synth on a new track; LFO 1's view clicked: its editor, the
      * sine dim */
-    K(CTRL_SHIFT_T), K("M"), K("a"), Q, K(CTUI_HK_ENTER), Q,
+    K(CTRL_SHIFT_T), K("M"), K("a"), Q, K("synth"), K(CTUI_HK_ENTER), Q,
     K("\x1b[<0;83;27M\x1b[<0;83;27m"), D,
     /* Enter: the sine as points; at 1/4 its peak lowered, its segment
      * bent; a point clicked in at 9/16, low */

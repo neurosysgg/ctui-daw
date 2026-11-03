@@ -163,20 +163,10 @@ static void header_menu(SCREEN *s, int row, int col) {
                                 .arg = DAW_SCREEN_ARR_DEVICES};
   /* a device onto it, as the picker ('a') offers them */
   s->mfor.dev = NULL;
-  if (t->frozen) {
-    s->pick_n = 0; /* its devices locked (d9e) */
-  } else {
-    daw_screen_open_picker(s);
-  }
-  s->picking = 0;
   CTUI_POPMENU_ITEM *sub = s->menu_sub[3];
-  int k = 0;
-  for (int i = 0; i < s->pick_n && k < 64; i++) {
-    sub[k++] = (CTUI_POPMENU_ITEM){
-        .label = s->pick[i]->name, .act = DAW_SCREEN_ACT_DEV_ADD, .arg = i};
-  }
+  const int k = t->frozen ? 0 : daw_screen_pick_menu(s, sub); /* d9e */
   if (k) {
-    it[n++] = (CTUI_POPMENU_ITEM){.label = s->pick_inst
+    it[n++] = (CTUI_POPMENU_ITEM){.label = s->pk.n && s->pk.e[0].instrument
                                                ? "&Add an instrument or effect"
                                                : "&Add an effect",
                                   .keys = "a",

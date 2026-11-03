@@ -114,6 +114,16 @@ Daily use, the first list (2026-11-01; uncommitted until the user says):
   mappings and modulation routes onto it (devjson.c), and the device's pinned
   knobs (`"shown"`, through a save without the plugin; its cached values come
   back from the state, `fresh`). Same fix shape, in the rack structures.
+- [x] The device picker sorted out (the user, 2026-11-03: "very chaotic on the FX
+  side"; FL's plugin database). It was ~45 built-ins in the registry's order, no
+  VSTs. Now ui/picker.c: folding categories (Instruments, MIDI effects, Analyzers,
+  Delay & Reverb, Distortion, Dynamics, EQ & Filter, Modulation, Pitch & Creative,
+  Utility & Stereo, Racks, Other), ours first then the plugins (vendor on the
+  right) in each, A-Z; a plugin's category from its VST3 subcategories; typing
+  searches names and vendors. The menus' Add: a submenu per category, ours only,
+  and "All, plugins too..." for the picker. ui_test's test_picker; the screens'
+  cases search by name now (and screens.py's list got the 7 cases it missed).
+  Seen headless with the user's cache: Dynamics 114, EQ & Filter 30, Other 3.
 - Left: dragging several selected tracks moves one (a plain click collapses the
   selection); the Mixer's strips have no ctrl+click.
 - [x] test-wine's "offline, the first question finds it" (0, not 64; there

@@ -625,10 +625,12 @@ int daw_screen_menus_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
                            "devices say).",
              it->arg / 1000.0);
   } else if (act == DAW_SCREEN_ACT_DEV_ADD) {
-    if (it->arg >= 0 && it->arg < s->pick_n) {
-      daw_screen_add_device(s, s->pick[it->arg], it->arg < s->pick_inst,
-                            s->mfor.dev);
+    if (it->arg >= 0 && (size_t)it->arg < s->pk.n) {
+      const DAW_PICK_ENTRY *e = &s->pk.e[it->arg];
+      daw_screen_add_device(s, e->type, e->instrument, s->mfor.dev);
     }
+  } else if (act == DAW_SCREEN_ACT_PICKER) {
+    daw_screen_open_picker(s);
   } else {
     return 0;
   }

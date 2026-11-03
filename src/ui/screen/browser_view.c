@@ -715,7 +715,7 @@ void daw_screen_plugins(SCREEN *s) {
       if (!c->error) {
         info[n++] = (DAW_BROWSER_PLUGIN_INFO){
             c->name, c->vendor && c->vendor[0] ? c->vendor : b->vendor, c->cid,
-            c->instrument};
+            c->instrument, c->sub};
       }
     }
   }

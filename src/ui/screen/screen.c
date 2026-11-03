@@ -689,6 +689,7 @@ static void run_end(SCREEN *s) {
   daw_screen_library_free(s);
   ctui_drawn_under_clear(&s->under);
   free(s->plugin_info);
+  daw_picker_free(&s->pk);
 }
 
 /* the log in the state folder, not wherever the program was started; ctui

@@ -4,18 +4,10 @@
 /* --- the devices' menus ----------------------------------------------------
  */
 
-/* the picker's types as a submenu into sub (the menu's device: after
- * it); how many */
+/* the picker's entries as a submenu into sub (the menu's device: after
+ * it): a submenu per category; how many */
 static int add_items(SCREEN *s, CTUI_POPMENU_ITEM *sub) {
-  const int was = s->picking;
-  daw_screen_open_picker(s);
-  s->picking = was;
-  int k = 0;
-  for (int i = 0; i < s->pick_n && k < 64; i++) {
-    sub[k++] = (CTUI_POPMENU_ITEM){
-        .label = s->pick[i]->name, .act = DAW_SCREEN_ACT_DEV_ADD, .arg = i};
-  }
-  return k;
+  return daw_screen_pick_menu(s, sub);
 }
 
 /* d's groups as a submenu (checked: folded), each once, in their order
@@ -241,7 +233,7 @@ void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
   const int k = add_items(s, sub);
   if (k) {
     it[n++] = (CTUI_POPMENU_ITEM){.label = dev ? "&Add after it"
-                                           : s->pick_inst
+                                           : s->pk.n && s->pk.e[0].instrument
                                                ? "&Add an instrument or effect"
                                                : "&Add an effect",
                                   .keys = "a",
@@ -267,29 +259,32 @@ void daw_screen_add_menu(SCREEN *s, int row, int col) {
 }
 
 /* the picker's box (picker_view's), the mouse: the wheel moves the cursor,
- * a click adds what's under it, one outside closes it */
+ * a click on a category folds it, on an entry adds it, one outside closes
+ * the box */
 void daw_screen_picker_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
                              int rows, int cols) {
-  int w = 28, h = s->pick_n + 4;
-  w = w > cols ? cols : w;
-  h = h > rows ? rows : h;
-  const int y0 = (rows - h) / 2, x0 = (cols - w) / 2;
+  int x0, y0, w, h;
+  const int vis = daw_screen_pick_box(s, rows, cols, &x0, &y0, &w, &h);
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
       m->action == CTUI_MOUSE_SCROLL_DOWN) {
-    const int d = m->action == CTUI_MOUSE_SCROLL_UP ? -1 : 1;
-    s->pick_sel = (s->pick_sel + d + s->pick_n) % s->pick_n;
+    daw_picker_move(&s->pk, m->action == CTUI_MOUSE_SCROLL_UP ? -1 : 1);
     return;
   }
   if (m->action != CTUI_MOUSE_PRESS) {
     return;
   }
-  const int r = m->row - y0 - 1, i = s->pick_top + r;
+  const int r = m->row - y0 - 2, i = s->pk.top + r;
   if (m->col < x0 || m->col >= x0 + w || m->row < y0 || m->row >= y0 + h) {
     s->picking = 0;
-  } else if (r >= 0 && r < daw_screen_pick_rows(s, h) && i < s->pick_n) {
-    s->picking = 0;
-    s->pick_sel = i;
-    daw_screen_add_effect(s, s->pick[i], i < s->pick_inst);
+  } else if (r >= 0 && r < vis && i < (int)s->pk.n_rows) {
+    const DAW_PICK_ROW *row = &s->pk.rows[i];
+    if (row->kind == DAW_PICK_ROW_HEAD && !s->pk.search[0]) {
+      daw_picker_fold(&s->pk, row->cat, -1);
+    } else if (row->kind == DAW_PICK_ROW_ITEM) {
+      s->pk.sel = i;
+      s->picking = 0;
+      daw_screen_pick_add(s, (size_t)row->entry);
+    }
   }
 }
 
@@ -501,24 +496,58 @@ void daw_screen_route_next(SCREEN *s, int tap) {
   snprintf(s->msg, sizeof s->msg, "%s", err);
 }
 
+/* the picker's keys: up / down the rows, right / Enter unfolds a
+ * category, left folds it (from an entry in it too), Enter adds an
+ * entry; typing searches, Backspace takes it back, Esc empties it, then
+ * closes the box */
 void daw_screen_picker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  DAW_PICKER *pk = &s->pk;
+  const DAW_PICK_ROW *row =
+      pk->sel >= 0 && (size_t)pk->sel < pk->n_rows ? &pk->rows[pk->sel] : NULL;
+  const int searching = pk->search[0] != '\0';
   switch (k->type) {
   case CTUI_KEY_ESC:
-    s->picking = 0;
+    if (searching) {
+      pk->search[0] = '\0';
+      daw_picker_layout(pk);
+    } else {
+      s->picking = 0;
+    }
     return;
   case CTUI_KEY_UP:
-    s->pick_sel = (s->pick_sel + s->pick_n - 1) % s->pick_n;
-    return;
   case CTUI_KEY_DOWN:
-    s->pick_sel = (s->pick_sel + 1) % s->pick_n;
+    daw_picker_move(pk, k->type == CTUI_KEY_UP ? -1 : 1);
+    return;
+  case CTUI_KEY_PGUP:
+  case CTUI_KEY_PGDN:
+    for (int i = 0; i < 10; i++) {
+      daw_picker_move(pk, k->type == CTUI_KEY_PGUP ? -1 : 1);
+    }
+    return;
+  case CTUI_KEY_RIGHT:
+    if (row && row->kind == DAW_PICK_ROW_HEAD && !searching) {
+      daw_picker_fold(pk, row->cat, 1);
+    }
+    return;
+  case CTUI_KEY_LEFT:
+    if (row && !searching) {
+      daw_picker_fold(pk, row->cat, 0);
+    }
     return;
   case CTUI_KEY_ENTER:
-    s->picking = 0;
-    daw_screen_add_effect(s, s->pick[s->pick_sel], s->pick_sel < s->pick_inst);
+    if (row && row->kind == DAW_PICK_ROW_ITEM) {
+      s->picking = 0;
+      daw_screen_pick_add(s, (size_t)row->entry);
+    } else if (row && row->kind == DAW_PICK_ROW_HEAD && !searching) {
+      daw_picker_fold(pk, row->cat, -1);
+    }
     return;
   case CTUI_KEY_CHAR:
-    if (k->ch == 'a') {
-      s->picking = 0;
+    if (k->ch == 0x7f || k->ch == '\b') {
+      daw_picker_erase(pk);
+    } else if (!(k->mods & (CTUI_MOD_CTRL | CTUI_MOD_ALT)) && k->ch >= ' ' &&
+               k->ch < 0x7f) {
+      daw_picker_type(pk, (char)k->ch);
     }
     return;
   default:

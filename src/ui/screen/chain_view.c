@@ -720,28 +720,26 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   }
 }
 
-/* the effect picker: a box of the types, the cursor's lit */
-/* the picker's rows of entries in a box h high, its first shown kept so
- * the cursor is among them */
-int daw_screen_pick_rows(SCREEN *s, int h) {
-  const int vis = h - 3 > 1 ? h - 3 : 1;
-  if (s->pick_sel < s->pick_top) {
-    s->pick_top = s->pick_sel;
-  } else if (s->pick_sel >= s->pick_top + vis) {
-    s->pick_top = s->pick_sel - vis + 1;
-  }
-  if (s->pick_top > s->pick_n - vis) {
-    s->pick_top = s->pick_n - vis > 0 ? s->pick_n - vis : 0;
-  }
+/* the device picker's box (ui/picker.h's rows): its place on the screen
+ * and the rows of entries it shows (the search above them, the keys'
+ * line below), its first shown kept so the cursor is among them */
+int daw_screen_pick_box(SCREEN *s, int rows, int cols, int *x0, int *y0, int *w,
+                        int *h) {
+  *w = cols < 46 ? cols : 46;
+  *h = (int)s->pk.n_rows + 5;
+  *h = *h < 9 ? 9 : *h;
+  *h = *h > rows ? rows : *h;
+  *x0 = (cols - *w) / 2;
+  *y0 = (rows - *h) / 2;
+  const int vis = *h - 5 > 1 ? *h - 5 : 1;
+  daw_picker_scroll(&s->pk, vis);
   return vis;
 }
 
 void daw_screen_picker_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
-  int w = 28, h = s->pick_n + 4;
-  w = w > cols ? cols : w;
-  h = h > rows ? rows : h;
-  int y0 = (rows - h) / 2, x0 = (cols - w) / 2, y1 = y0 + h - 1;
-  const int vis = daw_screen_pick_rows(s, h);
+  int x0, y0, w, h;
+  const int vis = daw_screen_pick_box(s, rows, cols, &x0, &y0, &w, &h);
+  const int y1 = y0 + h - 1;
   for (int y = y0; y <= y1; y++) {
     daw_screen_fill(s, c, y, x0, w, " ", &s->text);
   }
@@ -755,25 +753,64 @@ void daw_screen_picker_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   daw_screen_put(s, c, y0, x0 + w - 1, "┐", &s->accent);
   daw_screen_put(s, c, y1, x0, "└", &s->accent);
   daw_screen_put(s, c, y1, x0 + w - 1, "┘", &s->accent);
+  int inst = 0;
+  for (size_t i = 0; i < s->pk.n && !inst; i++) {
+    inst = s->pk.e[i].instrument;
+  }
   daw_screen_put_cut(s, c, y0, x0 + 2,
-                     s->pick_inst ? " ADD A DEVICE " : " ADD AN EFFECT ", w - 4,
+                     inst ? " ADD A DEVICE " : " ADD AN EFFECT ", w - 4,
                      &s->accent);
-  for (int r = 0; r < vis && s->pick_top + r < s->pick_n; r++) {
-    const int i = s->pick_top + r;
-    const CTUI_CELL *st = i == s->pick_sel ? &s->sel : &s->text;
-    daw_screen_fill(s, c, y0 + 1 + r, x0 + 1, w - 2, " ", st);
-    daw_screen_put_cut(s, c, y0 + 1 + r, x0 + 2, s->pick[i]->name, w - 4,
-                       i < s->pick_inst && i != s->pick_sel ? &s->accent : st);
+  /* the search */
+  if (s->pk.search[0]) {
+    char line[96];
+    snprintf(line, sizeof line, "/ %s▏", s->pk.search);
+    daw_screen_put_cut(s, c, y0 + 1, x0 + 2, line, w - 4, &s->text);
+  } else {
+    daw_screen_put_cut(s, c, y0 + 1, x0 + 2, "/ type to search", w - 4,
+                       &s->dim);
+  }
+  if (!s->pk.n_rows) {
+    daw_screen_put_cut(s, c, y0 + 2, x0 + 4, "Nothing matches.", w - 6,
+                       &s->dim);
+  }
+  for (int r = 0; r < vis && s->pk.top + r < (int)s->pk.n_rows; r++) {
+    const int i = s->pk.top + r, y = y0 + 2 + r;
+    const DAW_PICK_ROW *row = &s->pk.rows[i];
+    const int on = i == s->pk.sel;
+    const CTUI_CELL *st = on ? &s->sel : &s->text;
+    daw_screen_fill(s, c, y, x0 + 1, w - 2, " ", st);
+    if (row->kind == DAW_PICK_ROW_HEAD) {
+      char label[64], n[16];
+      const int open = s->pk.search[0] || s->pk.open & 1u << row->cat;
+      snprintf(label, sizeof label, "%s %s", open ? "▾" : "▸",
+               daw_pick_cat_name(row->cat));
+      snprintf(n, sizeof n, "%d", row->entry);
+      daw_screen_put_cut(s, c, y, x0 + 2, label, w - 9, on ? st : &s->accent);
+      daw_screen_put_cut(s, c, y, x0 + w - 2 - (int)strlen(n), n, 4,
+                         on ? st : &s->dim);
+    } else if (row->kind == DAW_PICK_ROW_SEP) {
+      daw_screen_put_cut(s, c, y, x0 + 4, "── plugins ──", w - 6, &s->dim);
+    } else {
+      const DAW_PICK_ENTRY *e = &s->pk.e[row->entry];
+      int vw = e->vendor ? ctui_utf8_width(e->vendor) : 0;
+      vw = vw > (w - 8) / 2 ? (w - 8) / 2 : vw;
+      daw_screen_put_cut(s, c, y, x0 + 4, e->type->name,
+                         w - 6 - (vw ? vw + 1 : 0), st);
+      if (vw) {
+        daw_screen_put_cut(s, c, y, x0 + w - 2 - vw, e->vendor, vw,
+                           on ? st : &s->dim);
+      }
+    }
   }
   /* more above or below: an arrow on the border */
-  if (s->pick_top > 0) {
+  if (s->pk.top > 0) {
     daw_screen_put(s, c, y0, x0 + w - 3, "▲", &s->accent);
   }
-  if (s->pick_top + vis < s->pick_n) {
+  if (s->pk.top + vis < (int)s->pk.n_rows) {
     daw_screen_put(s, c, y1, x0 + w - 3, "▼", &s->accent);
   }
-  daw_screen_put_cut(s, c, y1 - 1, x0 + 2, "Enter add  Esc close", w - 4,
-                     &s->dim);
+  daw_screen_put_cut(s, c, y1 - 1, x0 + 2, "Enter add  ←→ fold  Esc close",
+                     w - 4, &s->dim);
 }
 
 void daw_screen_move_focus(SCREEN *s, int dir) {
@@ -849,26 +886,118 @@ int daw_screen_default_name(const DAW_TRACK *t) {
          t->name[used] == '\0';
 }
 
+/* the picker's entries for the selected track: instruments when it's a
+ * MIDI track without one, its MIDI effects, the effects, the racks that
+ * fit -- ours and the plugins found (the Plugins place's list) */
+static int pick_fill(SCREEN *s, const DAW_TRACK *t) {
+  DAW_PICKER *pk = &s->pk;
+  const DAW_DEVICE_TYPE *types[DAW_UI_PICK_MAX];
+  const int inst =
+      t && t->kind == DAW_TRACK_MIDI && !daw_ui_has_instrument(&t->chain);
+  int ok = 1, n;
+  if (inst) {
+    n = daw_ui_instruments(types, DAW_UI_PICK_MAX);
+    for (int i = 0; i < n; i++) {
+      ok &= daw_picker_add(pk, types[i], NULL, daw_pick_cat_of(types[i]), 1);
+    }
+  }
+  if (t && t->kind == DAW_TRACK_MIDI) { /* then its MIDI effects (d11) */
+    n = daw_ui_midi_effects(types, DAW_UI_PICK_MAX);
+    for (int i = 0; i < n; i++) {
+      ok &= daw_picker_add(pk, types[i], NULL, daw_pick_cat_of(types[i]), 0);
+    }
+  }
+  n = daw_ui_effects(types, DAW_UI_PICK_MAX);
+  for (int i = 0; i < n; i++) {
+    ok &= daw_picker_add(pk, types[i], NULL, daw_pick_cat_of(types[i]), 0);
+  }
+  for (size_t i = 0; i < s->n_plugin_info; i++) {
+    const DAW_BROWSER_PLUGIN_INFO *pi = &s->plugin_info[i];
+    char id[64];
+    snprintf(id, sizeof id, "%s%s", DAW_VST3_TYPE_PREFIX, pi->id);
+    const DAW_DEVICE_TYPE *pt = daw_device_type(id);
+    const int role_ok = pt && (pt->role == DAW_ROLE_EFFECT ||
+                               (inst && pt->role == DAW_ROLE_INSTRUMENT));
+    if (role_ok) {
+      ok &= daw_picker_add(pk, pt, pi->vendor ? pi->vendor : "",
+                           daw_pick_cat_of_sub(pi->sub, pi->instrument),
+                           pt->role == DAW_ROLE_INSTRUMENT);
+    }
+  }
+  return ok;
+}
+
 void daw_screen_open_picker(SCREEN *s) {
   DAW_TRACK *t = daw_screen_track(s);
+  const DAW_PICK_ENTRY *was = daw_picker_current(&s->pk);
+  const DAW_DEVICE_TYPE *last = was ? was->type : NULL;
+  daw_picker_clear(&s->pk);
+  s->picking = 0;
   if (daw_screen_frozen(s, t)) {
-    s->picking = 0;
-    s->pick_n = 0;
     return; /* its devices locked (d9e) */
   }
-  s->pick_inst = 0;
-  if (t && t->kind == DAW_TRACK_MIDI && !daw_ui_has_instrument(&t->chain)) {
-    s->pick_inst = daw_ui_instruments(s->pick, DAW_UI_PICK_MAX);
+  if (!pick_fill(s, t)) {
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
   }
-  s->pick_n = s->pick_inst;
-  if (t && t->kind == DAW_TRACK_MIDI) { /* then its MIDI effects (d11) */
-    s->pick_n +=
-        daw_ui_midi_effects(s->pick + s->pick_n, DAW_UI_PICK_MAX - s->pick_n);
+  int inst = 0;
+  for (size_t i = 0; i < s->pk.n && !inst; i++) {
+    inst = s->pk.e[i].instrument;
   }
-  s->pick_n += daw_ui_effects(s->pick + s->pick_n, DAW_UI_PICK_MAX - s->pick_n);
-  s->pick_sel = s->pick_inst ? 0 : (s->pick_sel < s->pick_n ? s->pick_sel : 0);
-  s->pick_top = 0;
-  s->picking = s->pick_n > 0;
+  if (inst) { /* an empty MIDI track: its instrument first */
+    s->pk.open |= 1u << DAW_PICK_INSTRUMENTS;
+    last = NULL;
+  }
+  daw_picker_done(&s->pk, last);
+  if (inst) {
+    daw_picker_move(&s->pk, 1); /* past the heading, onto the first */
+  }
+  s->picking = s->pk.n > 0;
+}
+
+/* the picker's entry k added: after the focused device, an instrument at
+ * the head of the track's chain */
+void daw_screen_pick_add(SCREEN *s, size_t k) {
+  if (k < s->pk.n) {
+    const DAW_PICK_ENTRY *e = &s->pk.e[k];
+    daw_screen_add_device(s, e->type, e->instrument, daw_screen_focused(s));
+  }
+}
+
+/* the picker's entries in a menu: a submenu per category (into top, a
+ * menu's 64), ours in each (in s->pick_menu), then the picker itself for
+ * the plugins too; how many in top */
+int daw_screen_pick_menu(SCREEN *s, CTUI_POPMENU_ITEM *top) {
+  const int was = s->picking;
+  daw_screen_open_picker(s);
+  s->picking = was;
+  int n = 0, used = 0, plugins = 0;
+  for (size_t i = 0; i < s->pk.n;) {
+    const DAW_PICK_CAT c = s->pk.e[i].cat;
+    const int first = used;
+    for (; i < s->pk.n && s->pk.e[i].cat == c; i++) {
+      if (s->pk.e[i].vendor) {
+        plugins++;
+      } else if (used < DAW_UI_PICK_MAX) {
+        s->pick_menu[used++] =
+            (CTUI_POPMENU_ITEM){.label = s->pk.e[i].type->name,
+                                .act = DAW_SCREEN_ACT_DEV_ADD,
+                                .arg = (int)i};
+      }
+    }
+    if (used > first && n < 62) {
+      top[n++] = (CTUI_POPMENU_ITEM){.label = daw_pick_cat_menu(c),
+                                     .sub = s->pick_menu + first,
+                                     .sub_count = used - first};
+    }
+  }
+  if (n) {
+    top[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+    top[n++] = (CTUI_POPMENU_ITEM){.label = plugins ? "A&ll, plugins too..."
+                                                    : "Searc&h...",
+                                   .keys = "a",
+                                   .act = DAW_SCREEN_ACT_PICKER};
+  }
+  return n;
 }
 
 DAW_CHAIN *daw_screen_midi_place(SCREEN *s, DAW_TRACK *t, DAW_DEVICE *f,
@@ -942,8 +1071,24 @@ void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
     snprintf(s->msg, sizeof s->msg, "No track to put it on.");
     return;
   }
+  /* a plugin's: its state from the plugin itself, read back once the
+   * plan has made it (the browser's load_plugin) */
+  const int plugin =
+      !strncmp(type->id, DAW_VST3_TYPE_PREFIX, strlen(DAW_VST3_TYPE_PREFIX));
+  if (plugin && !(d->data = daw_bridge_data_add(s->p, NULL, 0))) {
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+  }
   s->focus_dev = d->id;
   daw_screen_reinstall(s);
+  if (plugin) {
+    const DAW_PLUGIN_STATUS ps =
+        daw_plugins_status(d, daw_engine_plan(s->e), NULL);
+    snprintf(s->msg, sizeof s->msg, "%s: %s", type->name,
+             ps == DAW_PLUGIN_LOADING   ? "loading"
+             : ps == DAW_PLUGIN_RUNNING ? "running"
+             : daw_plugins_error(0)[0]  ? daw_plugins_error(0)
+                                        : "it didn't load");
+  }
 }
 
 /* the picked type after the focused device, in its chain (a rack's

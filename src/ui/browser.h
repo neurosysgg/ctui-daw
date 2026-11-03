@@ -57,6 +57,7 @@ typedef struct {
 typedef struct {
   const char *name, *vendor, *id;
   int instrument;
+  const char *sub; /* its VST3 subcategories (the picker's category) */
 } DAW_BROWSER_PLUGIN_INFO;
 
 /* the Plugins place's path: not a folder, the plugins listed under it as

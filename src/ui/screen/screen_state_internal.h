@@ -65,6 +65,7 @@
 #include "ui/modmatrix.h"
 #include "ui/monitor.h"
 #include "ui/paramlist.h"
+#include "ui/picker.h"
 #include "ui/projects.h"
 #include "ui/rackmod.h"
 #include "ui/record.h"
@@ -122,10 +123,11 @@ enum {
   DAW_SCREEN_ACT_ARR = 240,   /* arg: arranger.c's DAW_SCREEN_ARR_* */
   DAW_SCREEN_ACT_ROLL,        /* arg: roll_view.c's DAW_SCREEN_ROLL_* */
   DAW_SCREEN_ACT_DEV,         /* arg: DAW_SCREEN_DEV_* */
-  DAW_SCREEN_ACT_DEV_ADD,     /* arg: the picker's index */
+  DAW_SCREEN_ACT_DEV_ADD,     /* arg: the picker's entry */
   DAW_SCREEN_ACT_FREEZE_TAIL, /* arg: the ms, 0 auto (d9e) */
   DAW_SCREEN_ACT_RECOVER,     /* arg: 1 the autosave restored */
   DAW_SCREEN_ACT_BAR,         /* arg: menubar.c's */
+  DAW_SCREEN_ACT_PICKER,      /* the picker opened */
 };
 /* what the Arrangement's menus do (daw_screen_arranger_act) */
 enum {
@@ -458,11 +460,12 @@ typedef struct {
   DAW_BROWSER_PLUGIN_INFO *plugin_info;
   size_t n_plugin_info;
 
-  /* the effect picker ('a'): open, its types, the one under the cursor;
-   * a device whose first knob takes the focus at the next layout */
-  int picking, pick_sel, pick_n, pick_inst; /* instruments first: these */
-  int pick_top; /* the picker's first row shown (it scrolls) */
-  const DAW_DEVICE_TYPE *pick[DAW_UI_PICK_MAX];
+  /* the device picker ('a'): open, its entries and rows (ui/picker.h),
+   * the menus' items made from it (ours, a submenu per category); a
+   * device whose first knob takes the focus at the next layout */
+  int picking;
+  DAW_PICKER pk;
+  CTUI_POPMENU_ITEM pick_menu[DAW_UI_PICK_MAX];
   uint32_t focus_dev;
 
   /* the Arrangement (d3b): the view, the lanes shown, the cursor (the

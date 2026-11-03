@@ -473,7 +473,19 @@ audio effects. For what each device does, see [devices.md](devices.md).
 ### Adding and removing
 
 Click **[+]**, use a device's menu, or press `a` with the keyboard off. Effects go
-after the focused device. `b` or a click on the device's ● switches it on and off,
+after the focused device.
+
+`a` opens the picker. It lists categories (Instruments on an empty MIDI track,
+MIDI effects on a MIDI track, then Analyzers, Delay & Reverb, Distortion,
+Dynamics, EQ & Filter, Modulation, Pitch & Creative, Utility & Stereo, Racks).
+`→` or Enter unfolds a category and `←` folds it. Inside a category the built-in
+devices come first, then the VST3 plugins found, each list A-Z, with a plugin's
+vendor on the right. A plugin's category comes from its VST3 subcategories
+(`Fx|Dynamics` goes under Dynamics), and one that names none goes under Other.
+Typing searches names and vendors: every word has to match, and what matches is
+listed under its categories. Backspace takes a letter back, and Esc clears the
+search, then closes the picker. The menus' **Add** entries hold the same
+categories, built-ins only, plus an entry that opens the picker for the plugins. `b` or a click on the device's ● switches it on and off,
 and `x` removes it. `alt+←` `→` or dragging its title moves it along the chain,
 among its own kind. A double click on a title or a section folds it.
 

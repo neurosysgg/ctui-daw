@@ -144,8 +144,8 @@ read), Tier 3 done in session 114 but the wine helper's orphan when a plugin han
 (no death signal under wine). Open from it: the vetting list, the user's.
 
 Cheap cleanups: done (session 114; notes/REVIEW.md says what each became).
-Lint's 57 stay (62 less the copies removed), each with its reason. vendor/ctui's three write() calls warn
-under Ubuntu's fortify (its build in CI, warnings only): ctui's to fix. Rough
+Lint's 57 stay (62 less the copies removed), each with its reason. vendor/ctui's unchecked write()s (Ubuntu's
+fortify warned) fixed in ctui (a1b700e: written whole). Rough
 edges kept for now: the master's devices
 aren't on the screen; `export --range A-B` stops
 at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's

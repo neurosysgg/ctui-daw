@@ -10,7 +10,9 @@ Items 6-9 of the triage. **CI**: Arch added, Fedora pinned to 44; each image
 also runs `ARCH= test`, docs-check, an install into DESTDIR and the dist
 tarball built and tested from scratch; an ASan + UBSan job on Arch. Its steps
 tried locally in docker (ubuntu:24.04, archlinux:latest): green. Ubuntu's
-fortify warns on vendor/ctui's three unchecked write() calls (ctui's to fix).
+fortify warned on vendor/ctui's three unchecked write() calls: fixed in ctui
+(a1b700e, its output written whole through short writes, EINTR and a full
+non-blocking pty), vendor/ctui bumped.
 **Nits**: gcc 16's overread from SPA's builder quieted in driver_test (an
 `-isystem` doesn't: gcc warns past inlining); an empty tests/ctui.log removed;
 the CLI's numbers read whole and in range (daw_cli_count / daw_cli_number,

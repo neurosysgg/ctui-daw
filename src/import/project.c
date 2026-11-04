@@ -141,6 +141,27 @@ static void *state_in(DAW_DEVJSON *j, const char *written, size_t *len) {
   return st;
 }
 
+/* a placeholder's picked knobs, the plugin's ids as they came (devjson
+ * leaves them: it has no parameters to look them up in); 0 out of memory */
+static int shown_ids(DAW_PLUGIN *pl, const CTUI_JSON *v) {
+  const CTUI_JSON *sh = ctui_json_get(v, "shown");
+  if (!sh || sh->type != CTUI_JSON_ARRAY) {
+    return 1;
+  }
+  pl->configured = 1;
+  if (!sh->count) {
+    return 1;
+  }
+  pl->shown = malloc((size_t)sh->count * sizeof(*pl->shown));
+  if (!pl->shown) {
+    return 0;
+  }
+  for (int i = 0; i < sh->count; i++) {
+    pl->shown[pl->n_shown++] = ctui_json_uint(&sh->items[i], 0);
+  }
+  return 1;
+}
+
 static int built(DAW_DEVJSON *j, DAW_DEVICE *d, const CTUI_JSON *v) {
   READER *r = j->user;
   const CTUI_JSON *id = ctui_json_get(v, "id");
@@ -167,7 +188,7 @@ static int built(DAW_DEVJSON *j, DAW_DEVICE *d, const CTUI_JSON *v) {
                       ctui_json_str(ctui_json_get(v, "state"), ""));
     char buf[4096];
     const char *path = st[0] ? path_in(j, st, buf, sizeof buf) : NULL;
-    if (!pl || (path && !(pl->state = strdup(path)))) {
+    if (!pl || (path && !(pl->state = strdup(path))) || !shown_ids(pl, v)) {
       snprintf(j->err, j->errlen, "out of memory");
       return 0;
     }
@@ -602,9 +623,13 @@ static int read_learn(READER *r, const CTUI_JSON *v) {
     const DAW_DEVICE *d =
         map_find(r->devices, r->n_devices,
                  ctui_json_uint(ctui_json_get(lv, "device"), 0));
-    int idx = d ? daw_param_by_id(d->type,
-                                  ctui_json_uint(ctui_json_get(lv, "param"), 0))
-                : -1;
+    const CTUI_JSON *pid = ctui_json_get(lv, "param");
+    /* a placeholder's: by the plugin's id, kept for when it's scanned
+     * (the lanes' by_id) */
+    const int by_id = d && pid && daw_device_missing(d);
+    int idx = by_id ? 0
+              : d   ? daw_param_by_id(d->type, ctui_json_uint(pid, 0))
+                    : -1;
     const char *kind = ctui_json_str(ctui_json_get(lv, "kind"), "");
     size_t k = 0;
     while (k < 3 && strcmp(LEARN_KINDS[k], kind)) {
@@ -621,17 +646,24 @@ static int read_learn(READER *r, const CTUI_JSON *v) {
       fail(r, "%s", "out of memory");
       return 0;
     }
-    const DAW_PARAM_INFO *pi = &d->type->params[idx];
     const CTUI_JSON *mn = ctui_json_get(lv, "min"),
                     *mx = ctui_json_get(lv, "max");
-    p->learn[p->n_learn++] =
-        (DAW_LEARN){.kind = (uint8_t)k,
-                    .channel = (uint8_t)channel,
-                    .number = (uint8_t)number,
-                    .device = d->id,
-                    .param = (uint32_t)idx,
-                    .min = daw_param_clamp(pi, daw_reader_float(mn, pi->min)),
-                    .max = daw_param_clamp(pi, daw_reader_float(mx, pi->max))};
+    DAW_LEARN *l = &p->learn[p->n_learn++];
+    *l = (DAW_LEARN){.kind = (uint8_t)k,
+                     .channel = (uint8_t)channel,
+                     .number = (uint8_t)number,
+                     .by_id = (uint8_t)by_id,
+                     .device = d->id};
+    if (by_id) { /* clamped when it's bound (daw_control_rebind) */
+      l->param = ctui_json_uint(pid, 0);
+      l->min = daw_reader_float(mn, 0.0f);
+      l->max = daw_reader_float(mx, 1.0f);
+    } else {
+      const DAW_PARAM_INFO *pi = &d->type->params[idx];
+      l->param = (uint32_t)idx;
+      l->min = daw_param_clamp(pi, daw_reader_float(mn, pi->min));
+      l->max = daw_param_clamp(pi, daw_reader_float(mx, pi->max));
+    }
   }
   return 1;
 }

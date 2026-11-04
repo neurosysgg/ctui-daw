@@ -94,7 +94,11 @@ An **automation lane**:
 
 - `{"mixer": "volume"|"pan"|"send"}`, with `"send": N` for a send, or
 - `{"device": D, "param": ID}`: D is a device's file id, ID its parameter's. A
-  placeholder's lane has `"index"` in place of `"param"`.
+  placeholder's lane from an import has `"index"` in place of `"param"` (the
+  plugin's parameter by its place, its ids not known yet). On a placeholder
+  read from a project.json, its lanes, the macros and modulation onto it, its
+  learned controllers and its `shown` knobs keep the plugin's ids as they came,
+  written back unchanged until the plugin is found.
 
 If set, `off` and `shown`. Then `points`: `[tick, value, curve]`, value 0 to 1,
 curve written if not 0.

@@ -4,6 +4,41 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 113 = ctui-wm 318: what a placeholder holds kept, save-as asking, several tracks dragged (2026-11-03)
+
+Beta items 1-3 of the triage (PLAN.md's list). **A placeholder's controls by
+id**: the lanes' fix of session 105 for the rest a file holds by a plugin's
+parameter ids. DAW_LEARN, DAW_MACRO_MAP and DAW_MOD_ROUTE got `by_id` (the
+plugin's id in param, inert: the placeholder has no parameters, so every guard
+on `param < n_params` skips them; the lookups by (device, param) skip them
+too, and mapping.c's note_map, which had no guard); read as they came
+(project.c's read_learn, devjson's macros and modulation through
+daw_macro_map_by_id / daw_mod_route_by_id), kept by daw_project_prune, written
+back by id; the picked knobs on the placeholder's DAW_PLUGIN (shown ids,
+configured), devjson leaving a placeholder's "shown" to project.c.
+daw_control_rebind (control.c) moves them all onto the plugin when resolve
+swaps it in -- the imports' learns, maps and routes on the old id too, which
+nothing moved before -- clamping and checking each the way a file's read is.
+plugins_test's test_resolve_controls_by_id (two saves without the plugin,
+then resolved). The corpus swept with no plugins scanned (sweep.sh + a count
+of lanes / macros / modulation / learn / shown per project): all 21 the same
+before and after, alien house's 4 pinned knobs among them (lost before); the
+saves and renders hash as on 2026-10-31. **Save-as into a folder with files**
+asks as onto a project does (daw_folder_used; project_test). **Several tracks
+dragged**: a plain press on one of several selected keeps them (a click
+without a drag selects it alone on the release); the drop gathers picked
+tracks as ctrl+alt+up / down does (the drop's place kept as tracks across the
+gathering), and the run stays selected after a move. A right click inside a
+run kept it whole (daw_screen_track_cursor: the run as picks first), in the
+Arrangement too -- it shrank to anchor..clicked before. Found on the way:
+turning a run into picks asked "selected?" while filling the picks in, so a
+ctrl+click after an alt+click kept the run's first track only (fixed in
+runs_picked). The Mixer: ctrl+click / alt+click on a strip's name select as
+the headers do, every selected strip lit, a right click keeps them for the
+track menu. tools/screens.c's new `picks` case; every other case the same as
+HEAD (menus' one style diff a flake: both builds the same bits twice); make
+check (its lint caught clang-format only); help, manual, formats.md.
+
 ## Session 112 = ctui-wm 317: the screen's export on a thread, the render's ceiling measured (2026-11-03)
 
 The user saw an export from the screen at ~120 % CPU and asked whether the

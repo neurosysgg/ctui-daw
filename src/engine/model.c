@@ -188,6 +188,7 @@ void daw_project_free(DAW_PROJECT *p) {
     free(pl->vendor);
     free(pl->id);
     free(pl->state);
+    free(pl->shown);
     free(pl);
   }
   free(p->plugins);
@@ -576,15 +577,19 @@ size_t daw_rack_parts(const DAW_DEVICE *rack) {
 
 /* what a rack's mapping or (route) modulator's route onto (id, param)
  * reaches: a device inside it, or the rack itself for one of its own
- * parameters; NULL gone */
+ * parameters; NULL gone. by_id: param is a placeholder's plugin's id,
+ * kept while the placeholder is there */
 static const DAW_DEVICE *rack_target(DAW_DEVICE *rack, uint32_t id,
-                                     uint32_t param, int route) {
-  const int own = route ? daw_rack_own_mod(param) : daw_rack_own(param);
+                                     uint32_t param, int route, int by_id) {
+  const int own =
+      !by_id && (route ? daw_rack_own_mod(param) : daw_rack_own(param));
   DAW_DEVICE *t = id == rack->id && own ? rack : NULL;
   for (size_t k = 0; k < daw_rack_inner_n(rack) && !t; k++) {
     t = by_id_in(daw_rack_inner(rack, k), id);
   }
-  return t && param < t->type->n_params ? t : NULL;
+  return t && (by_id ? daw_device_missing(t) : param < t->type->n_params)
+             ? t
+             : NULL;
 }
 
 /* a rack's mappings and routes onto devices no longer inside it dropped,
@@ -595,7 +600,7 @@ static void prune_chain(DAW_CHAIN *c) {
     size_t n = 0;
     for (size_t m = 0; m < d->n_maps; m++) {
       const DAW_MACRO_MAP *mp = &d->maps[m];
-      const DAW_DEVICE *t = rack_target(d, mp->device, mp->param, 0);
+      const DAW_DEVICE *t = rack_target(d, mp->device, mp->param, 0, mp->by_id);
       if (t) {
         d->maps[n++] = *mp;
       }
@@ -604,7 +609,8 @@ static void prune_chain(DAW_CHAIN *c) {
     n = 0;
     for (size_t m = 0; m < d->n_routes; m++) {
       const DAW_MOD_ROUTE *r = &d->routes[m];
-      if (r->mod < DAW_RACK_MODS && rack_target(d, r->device, r->param, 1)) {
+      if (r->mod < DAW_RACK_MODS &&
+          rack_target(d, r->device, r->param, 1, r->by_id)) {
         d->routes[n++] = *r;
       }
     }
@@ -623,7 +629,8 @@ void daw_project_prune(DAW_PROJECT *p) {
   size_t n = 0;
   for (size_t i = 0; i < p->n_learn; i++) {
     const DAW_DEVICE *t = daw_project_device(p, p->learn[i].device);
-    if (t && p->learn[i].param < t->type->n_params) {
+    if (t && (p->learn[i].by_id ? daw_device_missing(t)
+                                : p->learn[i].param < t->type->n_params)) {
       p->learn[n++] = p->learn[i];
     }
   }
@@ -974,9 +981,13 @@ DAW_REGION *daw_keymap_region(DAW_KEYMAP *k, const DAW_SAMPLE *s) {
   return r;
 }
 
+int daw_type_missing(const DAW_DEVICE_TYPE *t) {
+  return !strcmp(t->id, "daw.missing") ||
+         !strcmp(t->id, "daw.missing_instrument");
+}
+
 int daw_device_missing(const DAW_DEVICE *d) {
-  return d->data && (!strcmp(d->type->id, "daw.missing") ||
-                     !strcmp(d->type->id, "daw.missing_instrument"));
+  return d->data && daw_type_missing(d->type);
 }
 
 uint32_t daw_track_color(const DAW_PROJECT *p, size_t i) {

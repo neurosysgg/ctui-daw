@@ -282,6 +282,15 @@ static void extra(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d, int in) {
       ctui_json_quote(b, collect_in(w, pl->state, PLUGINS));
     }
     ctui_buf_printf(b, "}");
+    if (pl->configured) { /* its knobs, by the plugin's ids (devjson's) */
+      ctui_buf_printf(b, ",");
+      indent(b, in + 1);
+      ctui_buf_printf(b, "\"shown\": [");
+      for (size_t i = 0; i < pl->n_shown; i++) {
+        ctui_buf_printf(b, "%s%" PRIu32, i ? ", " : "", pl->shown[i]);
+      }
+      ctui_buf_add(b, "]", 1);
+    }
   }
   int any = 0;
   for (uint32_t bus = 0; bus < DAW_MAX_BUSES; bus++) {
@@ -553,7 +562,9 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
 static void learn(WRITER *w, CTUI_BUF *b, const DAW_LEARN *l, int *n_out) {
   DAW_DEVICE *d = daw_project_device((DAW_PROJECT *)w->p, l->device);
   const uint32_t id = file_device(w, l->device);
-  if (!d || !id || l->param >= d->type->n_params || l->kind > DAW_LEARN_NOTE) {
+  /* by_id: a placeholder's, the plugin's id as it came */
+  if (!d || !id || l->kind > DAW_LEARN_NOTE ||
+      (l->by_id ? !daw_type_missing(d->type) : l->param >= d->type->n_params)) {
     return;
   }
   ctui_buf_printf(b, "%s", (*n_out)++ ? "," : "");
@@ -562,7 +573,7 @@ static void learn(WRITER *w, CTUI_BUF *b, const DAW_LEARN *l, int *n_out) {
                   "{\"kind\": \"%s\", \"channel\": %u, \"number\": %u, "
                   "\"device\": %" PRIu32 ", \"param\": %" PRIu32 ", \"min\": ",
                   LEARN_KINDS[l->kind], l->channel, l->number, id,
-                  d->type->params[l->param].id);
+                  l->by_id ? l->param : d->type->params[l->param].id);
   daw_devjson_number(b, l->min);
   ctui_buf_printf(b, ", \"max\": ");
   daw_devjson_number(b, l->max);

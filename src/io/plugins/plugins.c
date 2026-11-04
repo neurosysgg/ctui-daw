@@ -3,6 +3,7 @@
 #include "plugins.h"
 
 #include "engine/automation.h"
+#include "engine/control.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -522,6 +523,17 @@ static int resolve_at(DAW_PROJECT *p, DAW_CHAIN *c, size_t at, char *report,
       }
     }
   }
+  /* the rest by its id: macros, modulators, learned controllers; its
+   * knobs as picked */
+  daw_control_rebind(p, old->id, d);
+  for (size_t i = 0; pl->configured && i < pl->n_shown; i++) {
+    const int idx = daw_param_by_id(d->type, pl->shown[i]);
+    if (idx >= 0 && daw_device_shown(d, (uint32_t)idx) < 0 &&
+        !daw_device_show(d, (uint32_t)idx, 1)) {
+      break; /* out of memory: the knobs as the plugin starts them */
+    }
+  }
+  d->configured = pl->configured;
   daw_chain_remove(c, at + 1);
   return n + 1;
 }

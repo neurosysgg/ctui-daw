@@ -22,6 +22,9 @@
  *            a clip copied and pasted twice, a clip muted and undone
  *   select   the same song: the menu bar's File and Edit, F10; two tracks
  *            apart ctrl+clicked, grouped, undone
+ *   picks    the same song: two tracks apart ctrl+clicked, dragged by one
+ *            to the end together, a plain click on one of them (it alone);
+ *            the Mixer: strips ctrl+clicked, alt+clicked, a right click
  *   devices  the same song's devices: a knob stepped, the effect picker,
  *            an effect added and undone, the help
  *   duck     the same song: a Duck added from the picker, its panel
@@ -894,6 +897,23 @@ static const CTUI_HARNESS_STEP select_steps[] = {
     K("\x1b[<16;8;5M"), K("\x1b[<16;8;5m"), K("\x1b[<16;8;9M"),
     K("\x1b[<16;8;9m"), D, K("\x07"), D, K("\x1a"), D, BYE};
 
+/* several tracks dragged by one of them; the Mixer's strips picked */
+static const CTUI_HARNESS_STEP picks_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), D,
+    /* ctrl+click the first (sine) and the third (tri) header */
+    K("\x1b[<16;8;5M"), K("\x1b[<16;8;5m"), K("\x1b[<16;8;9M"),
+    K("\x1b[<16;8;9m"), D,
+    /* sine's name dragged below the last track: both go, kick first */
+    K("\x1b[<0;8;5M"), K("\x1b[<32;8;8M"), K("\x1b[<32;8;12M"), D,
+    K("\x1b[<0;8;12m"), D,
+    /* a plain click on one of the two (sine, now second): it alone */
+    CLICK(0, 8, 7), D,
+    /* the Mixer (kick, sine, tri): a plain click on sine, ctrl+click tri,
+     * alt+click kick (the run tri..kick), a right click on sine (the
+     * menu: the tracks), Esc */
+    K("\t"), D, CLICK(0, 12, 5), D, CLICK(16, 21, 5), D, CLICK(8, 3, 5), D,
+    CLICK(2, 12, 5), D, K(CTUI_HK_ESC), K("\t"), D, BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -901,6 +921,7 @@ static const struct {
   int rows, cols;
 } cases[] = {{"arrange", arrange_steps, 1, 31, 110},
              {"select", select_steps, 1, 31, 110},
+             {"picks", picks_steps, 1, 31, 110},
              {"devices", devices_steps, 1, 31, 110},
              {"roll", roll_steps, 1, 35, 110},
              {"starter", starter_steps, 0, 35, 120},

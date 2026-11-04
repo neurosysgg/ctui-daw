@@ -223,9 +223,12 @@ between them stay out of the group. `[` `]` work from either part of the screen.
 Enter or a click on ▾ folds a group, `ctrl+R` or a double click on the name renames, and `ctrl+Del`
 deletes.
 
-`ctrl+alt+↑` `↓`, or dragging a name, moves the selected tracks. Dragged onto a
+`ctrl+alt+↑` `↓`, or dragging a name, moves the selected tracks. Drag any one of
+them: tracks picked apart come along, side by side, and stay selected. A click on
+one without dragging selects it alone. Dragged onto a
 group's lower half they go inside it, and moved past its ends they leave it. A group
-moves whole, and returns stay last.
+moves whole, and returns stay last. A right click inside the selection keeps it:
+the header's menu acts on all of it.
 
 A header's menu also has Colour, Save as a preset, Arm, Mute, Solo, Input, Freeze
 and Bounce.
@@ -596,7 +599,8 @@ sets its default; `shift+Del` centres the pan.
 
 With the mouse: drag a fader, pan or send, and use the wheel on the one you clicked.
 Click M, S or ● (ctrl+click to arm another too), ▾ to fold a group, and the peak
-number to clear it.
+number to clear it. ctrl+click and alt+click on a strip's name select tracks as
+in the Arrangement, and a right click inside them keeps them for the track's menu.
 
 Meters show RMS lit, the peak held, and red once clipped. Faders and pans are heard
 at once.

@@ -432,6 +432,22 @@ static void test_refused(void) {
       !daw_project_is("data/utrk", dir, sizeof dir) &&
           !daw_project_is("data/utrk/fixture.utrk", dir, sizeof dir),
       "a folder without project.json isn't a project");
+  char tmp[] = "/tmp/daw-folder-XXXXXX";
+  if (mkdtemp(tmp)) {
+    char f[64];
+    snprintf(f, sizeof f, "%s/notes.txt", tmp);
+    const int empty = !daw_folder_used(tmp);
+    FILE *fp = fopen(f, "w");
+    if (fp) {
+      fclose(fp);
+    }
+    DAW_TEST_ASSERT(empty && daw_folder_used(tmp) &&
+                        !daw_folder_used("/nonexistent-daw-folder"),
+                    "a folder with files in it is used, an empty or absent "
+                    "one isn't (a save-as asks first)");
+    remove(f);
+    rmdir(tmp);
+  }
 }
 
 /* an audio track: its clip's sample converted into the cache, collected

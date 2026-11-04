@@ -82,6 +82,10 @@ int daw_project_peek(const char *dir, DAW_PROJECT_INFO *out, char *err,
 /* whether path is a project (the folder or its project.json); the
  * folder into dir */
 int daw_project_is(const char *path, char *dir, size_t cap);
+/* whether path is a folder holding anything (a save into it writes
+ * project.json, samples/ and plugins/ beside what's there, and prunes
+ * plugins/'s states no project names) */
+int daw_folder_used(const char *path);
 
 /* Importing from another project (the library, l1; ctui-wm's
  * notes/daw-library.md): its tracks or a device of theirs read into p by

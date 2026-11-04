@@ -21,6 +21,7 @@
 
 #include "daw_test.h"
 #include "engine/automation.h"
+#include "engine/control.h"
 #include "engine/edit.h"
 #include "engine/plan/plan.h"
 #include "engine/render.h"
@@ -558,6 +559,113 @@ static void test_resolve_lane_by_id(void) {
   daw_project_free(q);
 }
 
+/* the rest a file holds by a placeholder's parameter ids -- a rack's
+ * macro and modulator onto it, a learned controller, its picked knobs --
+ * kept through a load and a save without the plugin, bound once it's
+ * scanned (the lanes' above: read with no parameters to look them up in,
+ * they were dropped) */
+static void test_resolve_controls_by_id(void) {
+  const DAW_DEVICE_TYPE *gt = daw_device_type(GAIN);
+  uint32_t at = UINT32_MAX;
+  for (uint32_t i = 0; gt && i < gt->n_params; i++) {
+    at = at == UINT32_MAX && (gt->params[i].flags & DAW_PARAM_AUTOMATE) &&
+                 !(gt->params[i].flags & DAW_PARAM_REBUILD)
+             ? i
+             : at;
+  }
+  if (at == UINT32_MAX) {
+    return;
+  }
+  const uint32_t id = gt->params[at].id;
+  char err[256];
+  size_t blen;
+  const void *blob = gain_state(0.25, &blen);
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "g", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
+  DAW_CHAIN *ch = rack ? daw_rack_add_chain(rack, "a") : NULL;
+  DAW_DEVICE *d = ch ? daw_chain_add(ch, GAIN) : NULL;
+  if (!d) {
+    daw_project_free(p);
+    return;
+  }
+  d->data = daw_bridge_data_add(p, blob, blen);
+  DAW_MACRO_MAP *m = daw_macro_map(p, rack, 2, d, at);
+  DAW_MOD_ROUTE *r = daw_mod_route(rack, 1, d, at, 0.5f);
+  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 3, 74, 0.5f};
+  /* the macro's mapping holds the parameter: learned on the rack's knob
+   * would be the usual way; a second plugin parameter keeps it simple */
+  uint32_t other = UINT32_MAX;
+  for (uint32_t i = 0; i < gt->n_params; i++) {
+    other = other == UINT32_MAX && i != at &&
+                    (gt->params[i].flags & DAW_PARAM_AUTOMATE)
+                ? i
+                : other;
+  }
+  DAW_LEARN *l =
+      other != UINT32_MAX ? daw_learn_set(p, d, other, &cc, NULL) : NULL;
+  daw_device_show(d, at, 1);
+  DAW_TEST_ASSERT(m && r && l && d->configured && d->n_shown == 1,
+                  "set up: a macro, a route, a controller, a picked knob");
+  const uint32_t oid = l ? gt->params[other].id : 0;
+  char *text = daw_project_text(p, NULL, err, sizeof err);
+  daw_project_free(p);
+  for (char *s = text; s && (s = strstr(s, "52433A01")); s += 8) {
+    memcpy(s, "52433BAD", 8);
+  }
+  DAW_PROJECT *q = NULL;
+  /* twice: read and saved without the plugin, read again */
+  for (int round = 0; round < 2 && text; round++) {
+    daw_project_free(q);
+    q = daw_project_parse(text, NULL, 0, err, sizeof err, NULL, 0);
+    free(text);
+    text = q && round == 0 ? daw_project_text(q, NULL, err, sizeof err) : NULL;
+  }
+  free(text);
+  DAW_DEVICE *qr = q && q->n_tracks && q->tracks[0]->chain.n_devices
+                       ? q->tracks[0]->chain.devices[0]
+                       : NULL;
+  DAW_DEVICE *ph = qr && qr->n_chains && qr->chains[0]->n_devices
+                       ? qr->chains[0]->devices[0]
+                       : NULL;
+  DAW_PLUGIN *pl = ph && daw_device_missing(ph) ? (DAW_PLUGIN *)ph->data : NULL;
+  DAW_TEST_ASSERT(
+      pl && qr->n_maps == 1 && qr->maps[0].by_id && qr->maps[0].param == id &&
+          qr->maps[0].device == ph->id && qr->maps[0].macro == 2 &&
+          qr->n_routes == 1 && qr->routes[0].by_id &&
+          qr->routes[0].param == id && qr->routes[0].mod == 1 &&
+          q->n_learn == 1 && q->learn[0].by_id && q->learn[0].param == oid &&
+          q->learn[0].device == ph->id && pl->configured && pl->n_shown == 1 &&
+          pl->shown[0] == id && !ph->configured,
+      "a placeholder's macro, route, controller and knob kept by the "
+      "plugin's ids through a save without it (%s)",
+      err);
+  /* inert meanwhile: a macro turned moves nothing, a controller nothing */
+  DAW_TEST_ASSERT(q && daw_learn_apply(q, &cc, NULL, NULL) == 0 &&
+                      !daw_macro_of(q, ph ? ph->id : 0, id, NULL) &&
+                      !daw_learn_of(q, ph ? ph->id : 0, oid),
+                  "inert until the plugin's there");
+  if (pl) {
+    free(pl->id);
+    pl->id = strdup("C7D1A0E16A2B4C3D9E8F706152433A01");
+  }
+  DAW_TEST_ASSERT(q && daw_plugins_resolve(q, NULL, 0) == 1, "resolved");
+  DAW_DEVICE *g = qr && qr->n_chains && qr->chains[0]->n_devices
+                      ? qr->chains[0]->devices[0]
+                      : NULL;
+  DAW_TEST_ASSERT(g && !strcmp(g->type->id, GAIN) && qr->n_maps == 1 &&
+                      !qr->maps[0].by_id && qr->maps[0].device == g->id &&
+                      qr->maps[0].param == at && qr->n_routes == 1 &&
+                      !qr->routes[0].by_id && qr->routes[0].device == g->id &&
+                      qr->routes[0].param == at &&
+                      qr->routes[0].depth == 0.5f && q->n_learn == 1 &&
+                      !q->learn[0].by_id && q->learn[0].device == g->id &&
+                      q->learn[0].param == other && g->configured &&
+                      g->n_shown == 1 && g->shown[0] == at,
+                  "bound by the ids to the plugin's indices");
+  daw_project_free(q);
+}
+
 /* a .dawproject from elsewhere: its VST3 (installed here) played with
  * its .vstpreset's state */
 static void test_dawproject(void) {
@@ -721,6 +829,7 @@ int main(void) {
   test_vstpreset();
   test_resolve();
   test_resolve_lane_by_id();
+  test_resolve_controls_by_id();
   test_dawproject();
   test_edits();
   test_controllers();

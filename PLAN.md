@@ -109,11 +109,10 @@ Daily use, the first list (2026-11-01; uncommitted until the user says):
   ~/.cache/ctui-daw/vst3.json (the user's launch rescanned them, 19:19; nothing
   saved, nothing lost). "Only the main one shows" was the lane picked to show
   (WET LAYER 1's shown lane its mixer volume), not a bug.
-- [ ] The same loss, left: what else a file holds by a placeholder's param id is
-  dropped at read -- MIDI learn (project.c's read_learn), a rack's macro
-  mappings and modulation routes onto it (devjson.c), and the device's pinned
-  knobs (`"shown"`, through a save without the plugin; its cached values come
-  back from the state, `fresh`). Same fix shape, in the rack structures.
+- [x] The same loss for the rest (session 113): MIDI learn, a rack's macro
+  mappings and modulation routes onto a placeholder, and its pinned knobs, kept
+  by the plugin's ids and bound when it's scanned (control.c's
+  daw_control_rebind). The corpus swept with no plugins scanned: nothing lost.
 - [x] The device picker sorted out (the user, 2026-11-03: "very chaotic on the FX
   side"; FL's plugin database). It was ~45 built-ins in the registry's order, no
   VSTs. Now ui/picker.c: folding categories (Instruments, MIDI effects, Analyzers,
@@ -124,8 +123,9 @@ Daily use, the first list (2026-11-01; uncommitted until the user says):
   and "All, plugins too..." for the picker. ui_test's test_picker; the screens'
   cases search by name now (and screens.py's list got the 7 cases it missed).
   Seen headless with the user's cache: Dynamics 114, EQ & Filter 30, Other 3.
-- Left: dragging several selected tracks moves one (a plain click collapses the
-  selection); the Mixer's strips have no ctrl+click.
+- [x] Several selected tracks dragged together, the Mixer's strips ctrl+click /
+  alt+click (session 113). Left: a fader moved on one of several selected
+  strips moves that one only (Ableton moves them all).
 - [x] test-wine's "offline, the first question finds it" (0, not 64; there
   since 5eeb574, wine 11.20 and 11.21 alike, intermittent once rebuilt): a
   race in the helper. A restart a block asked for (kLatencyChanged from its

@@ -163,7 +163,8 @@ static const char *const SPLITS[] = {"whole",      "bands",    "mid_side",
  * its path ([] the rack itself) and its parameter by id, the object left
  * open; 0 (nothing written) when it's gone */
 static int target_out(CTUI_BUF *b, const DAW_DEVICE *d, uint32_t id,
-                      uint32_t param, const char *head, int n_out, int in) {
+                      uint32_t param, int by_id, const char *head, int n_out,
+                      int in) {
   int path[2 * MAX_DEPTH + 2];
   int n = id == d->id ? 0 : path_to(d, id, path, 2 * MAX_DEPTH + 2);
   const DAW_DEVICE *to = NULL;
@@ -175,7 +176,9 @@ static int target_out(CTUI_BUF *b, const DAW_DEVICE *d, uint32_t id,
       to = daw_rack_inner(to, (size_t)path[i])->devices[path[i + 1]];
     }
   }
-  if (!to || param >= to->type->n_params) {
+  /* by_id: a placeholder's, the plugin's id as it came */
+  if (!to ||
+      (by_id ? !daw_type_missing(to->type) : param >= to->type->n_params)) {
     return 0;
   }
   ctui_buf_printf(b, "%s", n_out ? "," : "");
@@ -184,7 +187,8 @@ static int target_out(CTUI_BUF *b, const DAW_DEVICE *d, uint32_t id,
   for (int i = 0; i < n; i++) {
     ctui_buf_printf(b, "%s%d", i ? ", " : "", path[i]);
   }
-  ctui_buf_printf(b, "], \"param\": %u", to->type->params[param].id);
+  ctui_buf_printf(b, "], \"param\": %u",
+                  by_id ? param : to->type->params[param].id);
   return 1;
 }
 
@@ -379,7 +383,8 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
       const DAW_MACRO_MAP *mp = &d->maps[m];
       char head[32];
       snprintf(head, sizeof head, "{\"macro\": %u, ", mp->macro + 1);
-      if (!target_out(b, d, mp->device, mp->param, head, n_out, in)) {
+      if (!target_out(b, d, mp->device, mp->param, mp->by_id, head, n_out,
+                      in)) {
         continue; /* gone: nothing to write */
       }
       n_out++;
@@ -402,7 +407,7 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
         const DAW_MOD_ROUTE *r = &d->routes[m];
         char head[32];
         snprintf(head, sizeof head, "{\"mod\": %u, ", r->mod + 1);
-        if (!target_out(b, d, r->device, r->param, head, n_out, in)) {
+        if (!target_out(b, d, r->device, r->param, r->by_id, head, n_out, in)) {
           continue;
         }
         n_out++;
@@ -738,7 +743,8 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
     daw_device_fold_default(d); /* from its parameters as read */
   }
   const CTUI_JSON *sh = ctui_json_get(v, "shown");
-  if (sh && sh->type == CTUI_JSON_ARRAY) {
+  /* a placeholder's are its plugin's ids: project.c's built() keeps them */
+  if (sh && sh->type == CTUI_JSON_ARRAY && !daw_type_missing(t)) {
     d->configured = 1;
     for (int i = 0; i < sh->count; i++) {
       int idx = daw_param_by_id(t, (uint32_t)ctui_json_uint(&sh->items[i], 0));
@@ -801,9 +807,18 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
     const CTUI_JSON *mv = &macros->items[i];
     int macro = ctui_json_int(ctui_json_get(mv, "macro"), 0) - 1;
     DAW_DEVICE *to = walk(d, ctui_json_get(mv, "device"));
-    int idx = to ? daw_param_by_id(
-                       to->type, ctui_json_uint(ctui_json_get(mv, "param"), 0))
-                 : -1;
+    const CTUI_JSON *pid = ctui_json_get(mv, "param");
+    if (to && pid && macro >= 0 && daw_device_missing(to)) {
+      /* a placeholder's: by the plugin's id, kept for when it's scanned */
+      if (!daw_macro_map_by_id(d, (uint32_t)macro, to, ctui_json_uint(pid, 0),
+                               num_or(ctui_json_get(mv, "min"), 0.0f),
+                               num_or(ctui_json_get(mv, "max"), 1.0f)) &&
+          macro < DAW_MACROS) {
+        return fail(r, "the preset", "out of memory");
+      }
+      continue;
+    }
+    int idx = to ? daw_param_by_id(to->type, ctui_json_uint(pid, 0)) : -1;
     DAW_MACRO_MAP *m =
         idx >= 0 && macro >= 0
             ? daw_macro_map(r->p, d, (uint32_t)macro, to, (uint32_t)idx)
@@ -821,9 +836,17 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
     const CTUI_JSON *mv = &mods->items[i];
     int mod = ctui_json_int(ctui_json_get(mv, "mod"), 0) - 1;
     DAW_DEVICE *to = walk(d, ctui_json_get(mv, "device"));
-    int idx = to ? daw_param_by_id(
-                       to->type, ctui_json_uint(ctui_json_get(mv, "param"), 0))
-                 : -1;
+    const CTUI_JSON *pid = ctui_json_get(mv, "param");
+    if (to && pid && mod >= 0 && daw_device_missing(to)) {
+      /* a placeholder's: by the plugin's id (the mappings' above) */
+      if (!daw_mod_route_by_id(d, (uint32_t)mod, to, ctui_json_uint(pid, 0),
+                               num_or(ctui_json_get(mv, "depth"), 0.0f)) &&
+          mod < DAW_RACK_MODS) {
+        return fail(r, "the preset", "out of memory");
+      }
+      continue;
+    }
+    int idx = to ? daw_param_by_id(to->type, ctui_json_uint(pid, 0)) : -1;
     if (idx >= 0 && mod >= 0 &&
         !daw_mod_route(d, (uint32_t)mod, to, (uint32_t)idx,
                        num_or(ctui_json_get(mv, "depth"), 0.0f)) &&

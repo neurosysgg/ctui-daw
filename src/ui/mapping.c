@@ -202,7 +202,8 @@ static const DAW_MACRO_MAP *note_map(DAW_PROJECT *p, const DAW_DEVICE *d,
   }
   for (size_t k = 0; k < d->n_maps; k++) {
     const DAW_MACRO_MAP *m = &d->maps[k];
-    if (DAW_RACK_MACRO(m->macro) == i && m->min > 0.0f && m->max > 0.0f) {
+    if (DAW_RACK_MACRO(m->macro) == i && !m->by_id && m->min > 0.0f &&
+        m->max > 0.0f) {
       *to = daw_project_device(p, m->device);
       *steps = (int)lroundf(12.0f * fabsf(log2f(m->max / m->min)));
       return *to && *steps > 0 ? m : NULL;

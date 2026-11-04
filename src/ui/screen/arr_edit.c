@@ -355,20 +355,23 @@ void daw_screen_new_track(SCREEN *s, DAW_TRACK_KIND kind) {
 }
 
 /* the tracks selected, moved: selected where they land */
-static void tracks_moved(SCREEN *s, int at, int first) {
+/* the run first..last moved to at (at == first: nothing, unless gathered
+ * says picked tracks were brought together for it); still selected there */
+static void tracks_moved(SCREEN *s, int at, int first, int last, int gathered) {
   if (at < 0) {
     daw_edit_cancel(s->h);
     snprintf(s->msg, sizeof s->msg, "Those tracks can't go there.");
     return;
   }
-  if (at == first) {
+  if (at == first && !gathered) {
     daw_edit_cancel(s->h);
     return;
   }
   daw_screen_done(s);
   daw_screen_reinstall(s);
   daw_screen_tracks_one(s);
-  daw_screen_select_track(s, at);
+  daw_screen_select_track(s, at + (last - first));
+  s->anchor = last > first ? at : -1;
   s->reveal = 1;
 }
 
@@ -421,20 +424,37 @@ void daw_screen_tracks_step(SCREEN *s, int dir) {
   }
   int first, last;
   daw_screen_arr_range(s, &first, &last);
-  tracks_moved(s, daw_arr_tracks_step(s->h, s->p, first, last, dir), first);
+  tracks_moved(s, daw_arr_tracks_step(s->h, s->p, first, last, dir), first,
+               last, 0);
 }
 
 void daw_screen_tracks_to(SCREEN *s, int to, int parent) {
-  int first, last;
-  daw_screen_arr_range(s, &first, &last);
-  if (s->picks) {
-    /* where a drag ended can't outlive the gathering: this one alone */
-    daw_screen_tracks_one(s);
-    daw_screen_arr_range(s, &first, &last);
+  /* where a drag ended, as tracks: the gathering moves the indices */
+  const int n = (int)s->p->n_tracks;
+  DAW_TRACK *before = to >= 0 && to < n ? s->p->tracks[to] : NULL;
+  DAW_TRACK *in = parent >= 0 && parent < n ? s->p->tracks[parent] : NULL;
+  DAW_TRACK **was = s->picks ? malloc((size_t)n * sizeof *was) : NULL;
+  if (was) {
+    memcpy(was, s->p->tracks, (size_t)n * sizeof *was);
   }
   daw_screen_edit(s, "Move tracks");
+  if ((s->picks && !was) || !gather(s)) {
+    free(was);
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Those tracks aren't on one level.");
+    return;
+  }
+  const int gathered =
+      was && memcmp(was, s->p->tracks, (size_t)n * sizeof *was) != 0;
+  free(was);
+  for (int i = 0; i < n; i++) {
+    to = before && s->p->tracks[i] == before ? i : to;
+    parent = in && s->p->tracks[i] == in ? i : parent;
+  }
+  int first, last;
+  daw_screen_arr_range(s, &first, &last);
   tracks_moved(s, daw_arr_tracks_move(s->h, s->p, first, last, to, parent),
-               first);
+               first, last, gathered);
 }
 
 void daw_screen_group(SCREEN *s) {

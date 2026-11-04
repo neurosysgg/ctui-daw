@@ -132,6 +132,8 @@ static const ITEM MIXER[] = {
     {"click M S ●", "Mute, solo, arm (ctrl: arm another too)"},
     {"click the peak", "Its number cleared (the loudest since)"},
     {"click ▾", "Fold / unfold a group's strips"},
+    {"ctrl+click  alt+click", "A name: tracks selected as in the "
+                              "Arrangement"},
 };
 
 static const ITEM ROLL[] = {
@@ -183,7 +185,7 @@ static const ITEM ARRANGE_TRACKS[] = {
     {"ctrl+alt+M", "A new MIDI track after the selected one"},
     {"ctrl+alt+T", "A new return track (A, B, ...: after them all)"},
     {"ctrl+G", "The tracks selected into a group"},
-    {"ctrl+alt+↑ ↓", "The tracks selected moved (or drag a name)"},
+    {"ctrl+alt+↑ ↓", "The tracks selected moved (or drag one's name)"},
     {"alt+← →", "The device in focus moved (or drag its title)"},
     {"Enter  click ▾", "Fold / unfold a group"},
     {"ctrl+R", "Rename the track"},

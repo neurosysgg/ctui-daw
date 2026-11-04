@@ -72,13 +72,21 @@ void daw_screen_save_project(SCREEN *s, const char *folder) {
     return;
   }
   char found[4096];
-  if (strcmp(dir, s->dir) && strcmp(dir, s->save_over) &&
-      daw_project_is(dir, found, sizeof found)) {
+  const int other = strcmp(dir, s->dir) && strcmp(dir, s->save_over);
+  if (other && daw_project_is(dir, found, sizeof found)) {
     snprintf(s->save_over, sizeof s->save_over, "%s", dir);
     snprintf(s->msg, sizeof s->msg,
              "%.500s holds a project: Enter again replaces it, Esc keeps it.",
              dir);
     return; /* the name still being typed */
+  }
+  if (other && daw_folder_used(dir)) { /* files, not a project's */
+    snprintf(s->save_over, sizeof s->save_over, "%s", dir);
+    snprintf(s->msg, sizeof s->msg,
+             "%.500s isn't empty: Enter again saves the project in among "
+             "its files, Esc keeps it.",
+             dir);
+    return;
   }
   s->save_over[0] = '\0';
   s->typing = 0;

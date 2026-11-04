@@ -367,12 +367,7 @@ void daw_screen_arranger_menu(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     }
     return;
   }
-  if (!daw_screen_track_selected(s, i)) {
-    daw_screen_tracks_one(s); /* outside the tracks selected: this one alone */
-  }
-  if (i != s->track) {
-    daw_screen_select_track(s, i);
-  }
+  daw_screen_track_cursor(s, i);
   s->lane_take = -1;
   if (tc < 0) {
     header_menu(s, m->row, m->col);

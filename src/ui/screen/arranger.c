@@ -244,16 +244,35 @@ int daw_screen_track_selected(const SCREEN *s, int i) {
   return i >= first && i <= last;
 }
 
-/* ctrl+click: i in or out of the selection, what was selected kept */
-void daw_screen_track_pick(SCREEN *s, int i) {
+/* a run selected (anchor..track) as tracks picked one by one: the cursor
+ * can move inside it then without the run following */
+static void runs_picked(SCREEN *s) {
   if (!s->picks) {
-    for (size_t k = 0; k < s->p->n_tracks; k++) {
-      const int on = daw_screen_track_selected(s, (int)k);
+    int first, last; /* taken before: with picks, they're what's selected */
+    daw_screen_arr_range(s, &first, &last);
+    for (int k = 0; k < (int)s->p->n_tracks; k++) {
+      const int on = k >= first && k <= last;
       s->p->tracks[k]->picked = (uint8_t)on;
       s->picks += on;
     }
     s->anchor = -1;
   }
+}
+
+void daw_screen_track_cursor(SCREEN *s, int i) {
+  if (daw_screen_track_selected(s, i)) {
+    if (i != s->track) {
+      runs_picked(s);
+    }
+  } else {
+    daw_screen_tracks_one(s); /* outside the tracks selected: this one alone */
+  }
+  daw_screen_select_track(s, i);
+}
+
+/* ctrl+click: i in or out of the selection, what was selected kept */
+void daw_screen_track_pick(SCREEN *s, int i) {
+  runs_picked(s);
   DAW_TRACK *t = s->p->tracks[i];
   if (t->picked && s->picks == 1) {
     return; /* the last one stays */

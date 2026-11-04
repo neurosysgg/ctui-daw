@@ -149,7 +149,8 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
   const DAW_MIXER *m = mixer_of(s, i);
   const int sel = s->pane == PANE_ARRANGE &&
                   (t ? !s->mix_master && i == s->track : s->mix_master);
-  const int picked = t ? i == s->track : s->mix_master;
+  /* lit: the tracks selected (ctrl+click, alt+click: the Arrangement's) */
+  const int picked = t ? daw_screen_track_selected(s, i) : s->mix_master;
   const CTUI_CELL *st = m->mute ? &s->dim : &s->text;
   for (int r = 0; r < v->h; r++) {
     daw_screen_put(s, c, row0 + r, x + w, "│", &s->frame);
@@ -576,9 +577,13 @@ int daw_screen_mixer_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   return 1;
 }
 
-static void pick(SCREEN *s, int track) {
+/* a strip's track the selected one; keep: what's selected stays if it's
+ * among it (a right click's menu acts on them all) */
+static void pick(SCREEN *s, int track, int keep) {
   s->mix_master = track < 0;
-  if (track >= 0) {
+  if (track >= 0 && keep) {
+    daw_screen_track_cursor(s, track);
+  } else if (track >= 0) {
     daw_screen_tracks_one(s);
     daw_screen_select_track(s, track);
   }
@@ -616,7 +621,7 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (m->action == CTUI_MOUSE_PRESS && m->button == 2) {
     /* a strip's track's menu (the Arrangement's header's), else tracks */
     if (h.kind != DAW_MIX_HIT_NONE && h.track >= 0) {
-      pick(s, h.track);
+      pick(s, h.track, 1);
       daw_screen_track_menu(s, m->row, m->col);
     } else {
       daw_screen_tracks_menu(s, m->row, m->col);
@@ -632,7 +637,20 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       h.kind == DAW_MIX_HIT_NONE) {
     return m->action == CTUI_MOUSE_PRESS;
   }
-  pick(s, h.track);
+  if (h.track >= 0 &&
+      (h.kind == DAW_MIX_HIT_NAME || h.kind == DAW_MIX_HIT_STRIP) &&
+      (m->mods & (CTUI_MOD_CTRL | CTUI_MOD_SHIFT | CTUI_MOD_ALT))) {
+    /* ctrl one by one, alt (shift) the run: the Arrangement's headers' */
+    s->mix_master = 0;
+    s->pane = PANE_ARRANGE;
+    if (m->mods & CTUI_MOD_CTRL) {
+      daw_screen_track_pick(s, h.track);
+    } else {
+      daw_screen_track_extend(s, h.track);
+    }
+    return 1;
+  }
+  pick(s, h.track, 0);
   DAW_TRACK *t = h.track >= 0 ? s->p->tracks[h.track] : NULL;
   switch (h.kind) {
   case DAW_MIX_HIT_FOLD:

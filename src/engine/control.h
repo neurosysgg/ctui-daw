@@ -52,6 +52,12 @@ DAW_MACRO_MAP *daw_macro_of(DAW_PROJECT *p, uint32_t id, uint32_t param,
  * memory. */
 DAW_MACRO_MAP *daw_macro_map(DAW_PROJECT *p, DAW_DEVICE *rack, uint32_t macro,
                              const DAW_DEVICE *target, uint32_t param);
+/* a placeholder's mapping as a file has it (DAW_MACRO_MAP's by_id: id is
+ * the plugin's parameter id, inert until daw_control_rebind); NULL when
+ * target isn't a placeholder inside rack, or out of memory */
+DAW_MACRO_MAP *daw_macro_map_by_id(DAW_DEVICE *rack, uint32_t macro,
+                                   const DAW_DEVICE *target, uint32_t id,
+                                   float min, float max);
 /* the parameter's macro mapping gone; 0 if it had none */
 int daw_macro_unmap(DAW_PROJECT *p, uint32_t id, uint32_t param);
 
@@ -64,6 +70,10 @@ int daw_macro_unmap(DAW_PROJECT *p, uint32_t id, uint32_t param);
 DAW_MOD_ROUTE *daw_mod_route(DAW_DEVICE *rack, uint32_t mod,
                              const DAW_DEVICE *target, uint32_t param,
                              float depth);
+/* a placeholder's route as a file has it (daw_macro_map_by_id's) */
+DAW_MOD_ROUTE *daw_mod_route_by_id(DAW_DEVICE *rack, uint32_t mod,
+                                   const DAW_DEVICE *target, uint32_t id,
+                                   float depth);
 /* modulator mod's route onto the device with id's parameter; NULL none */
 DAW_MOD_ROUTE *daw_mod_route_of(DAW_DEVICE *rack, uint32_t mod, uint32_t id,
                                 uint32_t param);
@@ -99,5 +109,11 @@ int daw_learn_apply(DAW_PROJECT *p, const DAW_MIDI_EVENT *ev, DAW_MOVED fn,
 /* "CC 74", "CC 1/33" (a pair), "Note C3", with the channel when it isn't
  * the first ("CC 74 ch 2") */
 void daw_learn_name(const DAW_LEARN *l, char *buf, size_t len);
+
+/* placeholder old's plugin is device d now: the mappings, routes and
+ * learned controllers on old moved onto d, those kept by the plugin's
+ * parameter id (by_id) bound to its index -- dropped when d has no such
+ * parameter, or it can't take them (a file's would be, read with d) */
+void daw_control_rebind(DAW_PROJECT *p, uint32_t old, const DAW_DEVICE *d);
 
 #endif

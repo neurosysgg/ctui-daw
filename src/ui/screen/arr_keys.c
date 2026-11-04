@@ -359,6 +359,9 @@ int daw_screen_track_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
     ctui_pointer_shape("default");
     if (moved) {
       daw_screen_tracks_to(s, s->tmove.to, s->tmove.parent);
+    } else if (s->tmove.alone > 0 && s->tmove.alone <= (int)s->p->n_tracks) {
+      daw_screen_tracks_one(s);
+      daw_screen_select_track(s, s->tmove.alone - 1);
     }
   }
   return 1;
@@ -444,10 +447,22 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     const int again = on_name && s->click_slot == -6 &&
                       now - s->click_ms < DOUBLE_MS &&
                       s->lanes[k].track == s->track && s->lanes[k].take < 0;
-    header_click(s, m, k, r, col);
-    if (on_name && !again && !(m->mods & (CTUI_MOD_SHIFT | CTUI_MOD_CTRL)) &&
-        s->lanes[k].take < 0) {
-      s->tmove = (__typeof__(s->tmove)){.on = 1};
+    const int drag = on_name && !again &&
+                     !(m->mods & (CTUI_MOD_SHIFT | CTUI_MOD_CTRL)) &&
+                     s->lanes[k].take < 0;
+    const int i = s->lanes[k].track;
+    int first, last;
+    daw_screen_arr_range(s, &first, &last);
+    if (drag && !(m->mods & CTUI_MOD_ALT) && daw_screen_track_selected(s, i) &&
+        (s->picks > 1 || (!s->picks && last > first))) {
+      /* one of several selected: they're what's dragged; let go where it
+       * was pressed, it's selected alone (on the release) */
+      s->tmove = (__typeof__(s->tmove)){.on = 1, .alone = i + 1};
+    } else {
+      header_click(s, m, k, r, col);
+      if (drag) {
+        s->tmove = (__typeof__(s->tmove)){.on = 1};
+      }
     }
     if (again) {
       s->click_ms = 0;

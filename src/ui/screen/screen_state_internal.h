@@ -563,10 +563,12 @@ typedef struct {
     int64_t tick0, start0, end0, to_start, to_end;
   } cd;
   /* a track's header dragged: where it'd land (to, parent as
-   * daw_arr_tracks_move), the screen row of the line drawn; a device's
-   * title dragged (id, 0 none) */
+   * daw_arr_tracks_move), the screen row of the line drawn, the track a
+   * press inside a selection of several selects alone if it isn't
+   * dragged after all (+ 1, 0 none); a device's title dragged (id, 0
+   * none) */
   struct {
-    int on, moved, to, parent, row;
+    int on, moved, to, parent, row, alone;
   } tmove;
   uint32_t dev_drag;
   int br_typing; /* the browser's search taking the keys */

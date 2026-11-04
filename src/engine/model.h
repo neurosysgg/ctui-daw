@@ -382,15 +382,17 @@ static inline int daw_rack_own_mod(uint32_t param) {
 typedef struct {
   uint32_t mod;    /* 0 .. DAW_RACK_MODS - 1 */
   uint32_t device; /* the target's id: inside the rack, or the rack */
-  uint32_t param;  /* its index into its type's params */
+  uint32_t param;  /* its index into its type's params (by_id: its id) */
   float depth;     /* -1..1 of the target's travel */
+  uint8_t by_id;   /* a placeholder's, read from a file (DAW_ENVELOPE's) */
 } DAW_MOD_ROUTE;
 
 typedef struct {
   uint32_t macro;  /* 0 .. DAW_MACROS - 1 */
   uint32_t device; /* the target's id, somewhere inside the rack */
-  uint32_t param;  /* its index into its type's params */
+  uint32_t param;  /* its index into its type's params (by_id: its id) */
   float min, max;  /* plain */
+  uint8_t by_id;   /* a placeholder's, read from a file (DAW_ENVELOPE's) */
 } DAW_MACRO_MAP;
 
 typedef struct {
@@ -553,6 +555,8 @@ typedef struct {
   uint8_t channel; /* 0-15 */
   uint8_t number;  /* the CC (a pair's MSB), the note */
   uint8_t msb;     /* CC14: the last MSB seen (the resolver's own) */
+  uint8_t by_id;   /* a placeholder's, read from a file (DAW_ENVELOPE's):
+                    * param is the plugin's id, inert until it's scanned */
   uint32_t device; /* the target's id */
   uint32_t param;
   float min, max;
@@ -567,6 +571,11 @@ typedef struct {
   char *vendor; /* "" if unknown */
   char *id;     /* the format's id (a VST3 class id, a CLAP id) */
   char *state;  /* a path */
+  /* its knobs as picked (DAW_DEVICE's shown, configured), by the
+   * plugin's parameter ids: kept for when it loads */
+  uint32_t *shown;
+  size_t n_shown;
+  int configured;
 } DAW_PLUGIN;
 
 /* a named place on the timeline (the Arrangement's ruler; d3e) */
@@ -759,6 +768,8 @@ int daw_device_show(DAW_DEVICE *d, uint32_t i, int on);
 /* whether d stands for a plugin that can't be played (missing.h: its
  * data the DAW_PLUGIN) */
 int daw_device_missing(const DAW_DEVICE *d);
+/* t is a placeholder's type ("daw.missing", "daw.missing_instrument") */
+int daw_type_missing(const DAW_DEVICE_TYPE *t);
 /* what the screen calls d into buf: a placeholder by its plugin
  * ("Serum 2 (vst3, missing)"), the rest by their type's name */
 const char *daw_device_title(const DAW_DEVICE *d, char *buf, size_t cap);

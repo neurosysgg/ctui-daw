@@ -347,10 +347,12 @@ the pool's wakeups, the memfd + socketpair IPC — hold up to adversarial readin
   collects into `samples/` root (`collect()` uses SAMPLES only,
   `project_write.c:159, 514`), not the `samples/frozen/` / `recorded/`
   formats.md draws. Cosmetic.
-- [ ] Save-as into an existing folder that holds no project.json isn't asked
+- [x] Save-as into an existing folder that holds no project.json isn't asked
   about (`screen_file.c:75-82` checks `daw_project_is` only) and writes
   project.json / samples / plugins into it, pruning any `plugins/*.vst3state`
   there.
+  **Triage:** Fixed (session 113): a folder with files in it asks first, as a
+  project does (daw_folder_used).
 - [ ] Decoders: ctui-mus fuzzes the shared ones (aiff.c identical, pcm.c 8
   lines, id3.c 2, wav.c +34); the un-fuzzed delta is `wav.c:46-65 read_smpl`
   and the Vorbis-in-WAV handoff (`any.c:34-59` → `ogg.c:128-153`), both

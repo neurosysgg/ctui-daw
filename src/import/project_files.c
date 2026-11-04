@@ -36,6 +36,20 @@ int daw_project_is(const char *path, char *dir, size_t cap) {
   return !stat(file, &st) && S_ISREG(st.st_mode);
 }
 
+int daw_folder_used(const char *path) {
+  DIR *d = opendir(path);
+  if (!d) {
+    return 0;
+  }
+  const struct dirent *e;
+  int used = 0;
+  while (!used && (e = readdir(d))) {
+    used = strcmp(e->d_name, ".") && strcmp(e->d_name, "..");
+  }
+  closedir(d);
+  return used;
+}
+
 /* the plugins' state files neither the project's text nor the one saved
  * before it (project.json.bak: "one step back") names removed; that one
  * can't be read: none */

@@ -170,6 +170,9 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 void daw_screen_arr_range(const SCREEN *s, int *first, int *last);
 void daw_screen_tracks_one(SCREEN *s);
 int daw_screen_track_selected(const SCREEN *s, int i);
+/* track i the one with the cursor, what's selected kept if it's among it
+ * (a right click's menu acts on them all), else i alone */
+void daw_screen_track_cursor(SCREEN *s, int i);
 void daw_screen_track_pick(SCREEN *s, int i);
 void daw_screen_track_extend(SCREEN *s, int i);
 int daw_screen_arr_lane_at(const SCREEN *s, int r);

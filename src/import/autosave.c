@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "engine/hash.h"
 #include "files.h"
 #include "project.h"
 #include "project_internal.h"
@@ -23,10 +24,7 @@ int daw_autosave_path(const char *dir, char *out, size_t cap) {
   }
   if (dir && *dir) {
     char *real = realpath(dir, NULL);
-    uint64_t h = 0xcbf29ce484222325ull; /* FNV-1a */
-    for (const char *c = real ? real : dir; *c; c++) {
-      h = (h ^ (uint8_t)*c) * 0x100000001b3ull;
-    }
+    const uint64_t h = daw_fnv_str(DAW_FNV_BASIS, real ? real : dir);
     free(real);
     snprintf(key, sizeof key, "%016llx", (unsigned long long)h);
   }

@@ -183,7 +183,7 @@ static void frozen(SCREEN *s, DAW_TRACK *t, int64_t frames, int64_t tail) {
                                     err, sizeof err);
   if (!smp) {
     remove(s->fz.path);
-    snprintf(s->msg, sizeof s->msg, "Freeze: %.600s", err);
+    daw_screen_fail(s, "Freeze: %.600s", err);
     return;
   }
   snprintf(label, sizeof label, "Freeze %.60s", t->name);
@@ -212,7 +212,7 @@ static void bounced(SCREEN *s, DAW_TRACK *t, int64_t frames) {
                                     err, sizeof err);
   if (!smp) {
     remove(s->fz.path);
-    snprintf(s->msg, sizeof s->msg, "Bounce: %.600s", err);
+    daw_screen_fail(s, "Bounce: %.600s", err);
     return;
   }
   snprintf(label, sizeof label, "Bounce %.60s", t->name);
@@ -255,9 +255,8 @@ void daw_screen_freeze_tick(SCREEN *s) {
   DAW_TRACK *t = track_by_id(s, s->fz.track_id);
   if (r < 0 || !t) {
     remove(s->fz.path);
-    snprintf(s->msg, sizeof s->msg, "%s failed: %.600s",
-             s->fz.bounce ? "Bounce" : "Freeze",
-             r < 0 ? err : "its track's gone");
+    daw_screen_fail(s, "%s failed: %.600s", s->fz.bounce ? "Bounce" : "Freeze",
+                    r < 0 ? err : "its track's gone");
     return;
   }
   if (s->fz.bounce) {

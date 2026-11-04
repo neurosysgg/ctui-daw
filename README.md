@@ -106,6 +106,16 @@ sudo pacman -S base-devel git libsndfile flac opusfile libvorbis libpipewire \
   libxcb
 ```
 
+libxcb is for the plugin helper only (a plugin's editor window): `ctui-daw` itself
+doesn't link it. At run time, add the terminal and, for Windows plugins, wine
+and Xvfb:
+
+```sh
+sudo apt install kitty wine xvfb                        # Ubuntu / Debian
+sudo dnf install kitty wine xorg-x11-server-Xvfb        # Fedora
+sudo pacman -S kitty wine xorg-server-xvfb              # Arch
+```
+
 Build:
 
 ```sh

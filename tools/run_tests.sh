@@ -51,5 +51,7 @@ for t in "$@"; do
 		cat "$out/$n.out"
 	fi
 done
+# a run that logged nothing leaves no empty file behind
+[ -s tests/ctui.log ] || rm -f tests/ctui.log
 echo "$# suites, $pass passed, $fail failed${bad:+; failed:$bad} (outputs in $out/)"
 [ -z "$bad" ]

@@ -26,7 +26,10 @@ NAME/
 ```
 
 A save collects each single file into `samples/`: a clip's sample, a sampler's
-one file or drum pad, a Convolver's response, a Granular's source. A name clash
+one file or drum pad, a Convolver's response, a Granular's source. Takes, freezes
+and bounces go straight into `recorded/`, `frozen/` and `bounced/` once the project
+has a folder; one made before its first save, or brought along by a save into
+another folder, is collected into `samples/` itself like any other file. A name clash
 with other bytes gets `-2`, `-3`, ... Instruments made of many files, an SFZ or
 a folder of samples, stay where they are and are named by path, relative when
 inside the folder. A file that's gone stays named, and the project loads with a

@@ -61,6 +61,10 @@ void daw_screen_bar_do(SCREEN *s, int arg);
 void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b);
 void daw_screen_done(SCREEN *s);
 void daw_screen_activity(SCREEN *s);
+/* a failure on the status line, and in ctui.log (the line's gone at the
+ * next message) */
+void daw_screen_fail(SCREEN *s, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
 void daw_screen_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                     const char *str, const CTUI_CELL *st);
 void daw_screen_put_cut(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
@@ -88,12 +92,6 @@ CTUI_CELL daw_screen_clear_bg(const CTUI_CELL *st);
  * under it, latched down while on; as text the glyph alone */
 void daw_screen_toggle(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                        const char *glyph, int on, const CTUI_CELL *st);
-/* a scrollbar over len cells from (row, col), down (vertical) or across:
- * first of total shown, shown at once -- the look's, else a line with
- * its thumb lit; nothing when everything shows */
-void daw_screen_scrollbar(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
-                          int len, int vertical, int first, int total,
-                          int shown);
 /* ... over a miniature of all it scrolls over (an overview, Ableton's):
  * mw x mh colours, rows first (0xRRGGBB with CTUI_LOOK_CTL_TINT: one
  * there), the first along its axis at 0 -- ctui's drawn control, else

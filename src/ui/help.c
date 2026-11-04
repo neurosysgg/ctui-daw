@@ -134,6 +134,8 @@ static const ITEM MIXER[] = {
     {"click ▾", "Fold / unfold a group's strips"},
     {"ctrl+click  alt+click", "A name: tracks selected as in the "
                               "Arrangement"},
+    {"(several selected)", "One's fader, pan or send moves them all, each "
+                           "from where it is"},
 };
 
 static const ITEM ROLL[] = {

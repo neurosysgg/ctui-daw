@@ -36,8 +36,7 @@ void daw_vst3_loop_dispatch(const struct pollfd *p, int n);
 /* every handler let go: before the module that made them is unloaded */
 void daw_vst3_loop_reset(void);
 
-/* registered now: fds, timers (the suites') */
-int daw_vst3_loop_fds(void);
+/* timers registered now (the suites') */
 int daw_vst3_loop_timers(void);
 
 #endif

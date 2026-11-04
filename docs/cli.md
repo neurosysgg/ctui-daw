@@ -48,8 +48,12 @@ starter project. Run in kitty for the full display and key releases.
 ctui-daw ~/Music/ctui-daw/song --quantum 128
 ```
 
-A first word that isn't a command is taken as a SONG. `ctui-daw export SONG`
-with no output file does the same with `export`: it needs both arguments.
+A first word that isn't a command is taken as a SONG. A command missing an
+argument (`ctui-daw export SONG` without OUT) prints the usage and exits 2.
+An option's value that isn't a number in its range exits 2 too, saying the
+range: `--quantum` 16-8192, `--tail-ms` 0-60000, `--rate` 8000-768000,
+`--peak` / `--lufs` -96-0, `--ahead` 0-10000, an editor's seconds 1-86400, a
+`--input` channel 1-64.
 
 ## render
 

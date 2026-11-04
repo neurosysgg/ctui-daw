@@ -32,6 +32,10 @@ int daw_file_copy(const char *src, const char *dst, char *err, size_t errlen);
 /* whether two files hold the same bytes */
 int daw_file_same(const char *a, const char *b);
 
+/* whether path ends in ext (".wav", ".tar.gz"), any case, with more before
+ * it */
+int daw_file_has_ext(const char *path, const char *ext);
+
 /* $XDG_CACHE_HOME/ctui-daw/KIND/NAME-HASH (else ~/.cache/...): where an
  * importer extracts path's files, NAME its file name less ext, HASH of
  * its path, size and time (the same file's again: the same folder); 0

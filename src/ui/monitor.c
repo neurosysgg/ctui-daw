@@ -75,10 +75,6 @@ void daw_mon_view_stereo(const DAW_MON_VIEW *v, DAW_MON_STEREO *out) {
   *out = v->stereo;
 }
 
-void daw_mon_view_loudness(const DAW_MON_VIEW *v, DAW_MON_LOUDNESS *out) {
-  *out = v->loud;
-}
-
 /* --- shared -------------------------------------------------------------- */
 
 /* frames of x's end into mono, as channel says */

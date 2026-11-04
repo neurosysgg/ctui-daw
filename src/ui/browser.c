@@ -10,6 +10,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include "import/files.h"
 #include "import/flp/flp.h"
 #include "import/project.h"
 #include "io/audio.h"
@@ -324,15 +325,11 @@ static int by_kind_name(const void *a, const void *b) {
   return c ? c : strcmp(x->name, y->name);
 }
 
-static int has_ext(const char *name, const char *ext) {
-  size_t n = strlen(name), e = strlen(ext);
-  return n > e && !strcasecmp(name + n - e, ext);
-}
-
 static int file_kind(const char *name) {
-  return has_ext(name, ".sfz")    ? DAW_BROWSER_SFZ
-         : has_ext(name, ".json") ? DAW_BROWSER_PRESET
-         : has_ext(name, ".dawproject") || has_ext(name, ".flp")
+  return daw_file_has_ext(name, ".sfz")    ? DAW_BROWSER_SFZ
+         : daw_file_has_ext(name, ".json") ? DAW_BROWSER_PRESET
+         : daw_file_has_ext(name, ".dawproject") ||
+                 daw_file_has_ext(name, ".flp")
              ? DAW_BROWSER_PROJECT
          : daw_audio_is_audio(name) ? DAW_BROWSER_AUDIO
                                     : -1;
@@ -553,13 +550,13 @@ int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select) {
         add(b, de->d_name, DAW_BROWSER_SONG);
       } else if (is_dir(full)) {
         add(b, de->d_name, DAW_BROWSER_DIR);
-      } else if (has_ext(de->d_name, ".sfz")) {
+      } else if (daw_file_has_ext(de->d_name, ".sfz")) {
         add(b, de->d_name, DAW_BROWSER_SFZ);
-      } else if (has_ext(de->d_name, ".json")) {
+      } else if (daw_file_has_ext(de->d_name, ".json")) {
         add(b, de->d_name, DAW_BROWSER_PRESET);
-      } else if (has_ext(de->d_name, ".dawproject") ||
-                 has_ext(de->d_name, ".flp") ||
-                 (has_ext(de->d_name, ".zip") && daw_flp_is(full))) {
+      } else if (daw_file_has_ext(de->d_name, ".dawproject") ||
+                 daw_file_has_ext(de->d_name, ".flp") ||
+                 (daw_file_has_ext(de->d_name, ".zip") && daw_flp_is(full))) {
         add(b, de->d_name, DAW_BROWSER_PROJECT);
       } else if (daw_audio_is_audio(de->d_name)) {
         add(b, de->d_name, DAW_BROWSER_AUDIO);

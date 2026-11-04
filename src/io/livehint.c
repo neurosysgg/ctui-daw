@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "engine/hash.h"
 #include "json/json.h"
 
 /* the hint's file for project, its real path in real; 0 without one */
@@ -20,10 +21,7 @@ static int hint_path(const char *project, char *out, size_t cap, char *real,
   }
   snprintf(real, real_cap, "%s", r);
   free(r);
-  uint64_t h = 0xcbf29ce484222325ull; /* FNV-1a */
-  for (const char *c = real; *c; c++) {
-    h = (h ^ (uint8_t)*c) * 0x100000001b3ull;
-  }
+  const uint64_t h = daw_fnv_str(DAW_FNV_BASIS, real);
   const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
   int n = -1;
   if (xdg && *xdg == '/') {

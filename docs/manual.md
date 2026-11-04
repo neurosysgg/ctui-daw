@@ -601,6 +601,9 @@ With the mouse: drag a fader, pan or send, and use the wheel on the one you clic
 Click M, S or ● (ctrl+click to arm another too), ▾ to fold a group, and the peak
 number to clear it. ctrl+click and alt+click on a strip's name select tracks as
 in the Arrangement, and a right click inside them keeps them for the track's menu.
+With several selected, dragging one's fader, pan or send (or the wheel or the keys
+on it) moves them all by as much, each keeping its distance, and one undo puts them
+back.
 
 Meters show RMS lit, the peak held, and red once clipped. Faders and pans are heard
 at once.

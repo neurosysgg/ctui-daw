@@ -201,7 +201,11 @@ int daw_cli_cmd_plugins(int argc, char **argv) {
   const char *edit =
       (argc == 2 || argc == 3) && strcmp(argv[0], "--editor") == 0 ? argv[1]
                                                                    : NULL;
-  const double edit_secs = argc == 3 && edit ? atof(argv[2]) : 600;
+  double edit_secs = 600;
+  if (argc == 3 && edit &&
+      !daw_cli_number("--editor", argv[2], 1, 86400, &edit_secs)) {
+    return 2;
+  }
   if (edit) {
     try = edit;
   }

@@ -589,6 +589,7 @@ typedef struct {
   struct {
     int on, track, what, y0, px, range, fine;
     double norm0;
+    float *from; /* each track's value at the start, when they move together */
   } md;
 
   /* automation (d5c): the tracks' lanes showing their envelopes (Ableton's

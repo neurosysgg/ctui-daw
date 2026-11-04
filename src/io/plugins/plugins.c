@@ -303,13 +303,6 @@ int daw_plugins_keep(DAW_PROJECT *p, const DAW_PLAN *pl, int all) {
   return taken;
 }
 
-int daw_plugins_keep_device(DAW_DEVICE *d, const DAW_PLAN *pl) {
-  void *st = d->type->plugin && d->data && pl
-                 ? (void *)daw_plan_state(pl, d->id)
-                 : NULL;
-  return st && keep(daw_bridge_of(st), (DAW_BRIDGE_DATA *)d->data);
-}
-
 typedef struct {
   const DAW_PLAN *pl;
   const DAW_DEVICE *last;

@@ -322,7 +322,7 @@ the pool's wakeups, the memfd + socketpair IPC — hold up to adversarial readin
   implicit); works only because its three includers define `_GNU_SOURCE`.
   Matters on musl. Add the feature macro guard in the header.
   **Triage:** Fixed.
-- [ ] CI (`.github/workflows/ci.yml`): no Arch job though README claims "built
+- [x] CI (`.github/workflows/ci.yml`): no Arch job though README claims "built
   and tested on … Arch"; `fedora:latest` isn't the claimed Fedora 44 (pin or
   reword); runs `make` + `make test` + `--version` only — no `make check`, no
   `make ARCH= test` (the SSE2 build and the bit-for-bit claim untested in CI),
@@ -330,59 +330,91 @@ the pool's wakeups, the memfd + socketpair IPC — hold up to adversarial readin
   --version`, no dist-tarball build. The suites need no PipeWire or X
   (verified headless), so the containers are fine. Lint would need clang +
   clang-tidy + cppcheck installed.
-- [ ] gcc 16 `-Wstringop-overread` from PipeWire's own header
+  **Triage:** Fixed (session 114): Arch added, Fedora pinned to 44; each image
+  also runs `ARCH= test`, `docs-check`, an install into DESTDIR (its binary's
+  --version, the helper, the presets) and the dist tarball built and tested
+  from scratch; a sanitizer job (ASan + UBSan, Arch's gcc). TSan and lint left
+  out (TSan in GitHub's containers is flaky; lint's tools). Tried locally in
+  docker, ubuntu:24.04 and archlinux:latest: green.
+- [x] gcc 16 `-Wstringop-overread` from PipeWire's own header
   (`spa/pod/builder.h:164`) inlined into `tests/driver_test.c:199`: pass the
   pkg-config include dirs as `-isystem` so system headers' warnings are off.
-- [ ] `make test` leaves an empty `tests/ctui.log` in an unpacked tarball
+  **Triage:** Fixed in the test: tried `-isystem` first, gcc warns anyway (the
+  warning is raised after inlining, where the header's system status is
+  gone), so driver_test's pragma around keys_process takes it too.
+- [x] `make test` leaves an empty `tests/ctui.log` in an unpacked tarball
   (gitignored, so harmless to `git archive`).
-- [ ] (`help` fixed; the two docs lines stand) `ctui-daw help` tries to open a project named "help" ("can't open it",
+  **Triage:** Fixed: run_tests.sh removes it when nothing was logged.
+- [x] `ctui-daw help` tries to open a project named "help" ("can't open it",
   exit 1); docs/cli.md's line on `export SONG` with no output file is ambiguous
   (reality: usage, exit 2); development.md's "needs libxcb" doesn't say it's
   the helper's only (ldd: the main binary doesn't link it).
+  **Triage:** `help` fixed before; both docs lines now (session 114), and the
+  README says the same.
 - [x] `screen.c:106-154` uses `path[1024]` for the config path where everything
   else is 4096: a long `XDG_CONFIG_HOME` truncates and the config is silently
   not found. `export.c:71-91` stem names can truncate near PATH_MAX.
   **Triage:** Fixed for the config path; stem names near PATH_MAX left.
-- [ ] A freeze or take made before the project's first save, and every save-as,
+- [x] A freeze or take made before the project's first save, and every save-as,
   collects into `samples/` root (`collect()` uses SAMPLES only,
   `project_write.c:159, 514`), not the `samples/frozen/` / `recorded/`
   formats.md draws. Cosmetic.
+  **Triage:** The doc made true instead: moving them would change what a save
+  writes (the corpus's save hashes) for a cosmetic gain.
 - [x] Save-as into an existing folder that holds no project.json isn't asked
   about (`screen_file.c:75-82` checks `daw_project_is` only) and writes
   project.json / samples / plugins into it, pruning any `plugins/*.vst3state`
   there.
   **Triage:** Fixed (session 113): a folder with files in it asks first, as a
   project does (daw_folder_used).
-- [ ] Decoders: ctui-mus fuzzes the shared ones (aiff.c identical, pcm.c 8
+- [x] Decoders: ctui-mus fuzzes the shared ones (aiff.c identical, pcm.c 8
   lines, id3.c 2, wav.c +34); the un-fuzzed delta is `wav.c:46-65 read_smpl`
   and the Vorbis-in-WAV handoff (`any.c:34-59` → `ogg.c:128-153`), both
   bounds-checked by reading. A `wav` harness here seeded with FL's Vorbis-in-WAV
   and smpl files covers it cheaply. `tests/audio_test.c` has no AIFF case.
-- [ ] Argument nits: `--tail-ms` / `--rate` are `strtoul` cast to uint32
+  **Triage:** Fixed: tools/fuzz/wav.c over daw_audio_load (a WAVE, or an AIFF
+  by its FORM), seeds of PCM 16 / 24 / float, smpl, Vorbis in a WAVE and an
+  AIFF; 240 s, 20811 inputs, nothing found. audio_test's test_aiff.
+- [x] Argument nits: `--tail-ms` / `--rate` are `strtoul` cast to uint32
   (`cli_render.c:52, 118, 130`: 4294968296 → 1000); `plugins --editor NAME abc`
   → `atof` 0 → closes at once (`cli_plugins.c:204`); `latency --input X:0` gives
   channel UINT32_MAX and the message "X has N channels" (`cli_play.c:528,
   543-547`); `daw_cli_cmd_play` plays on with the old install when the pool
   re-install fails (`cli_play.c:257-259`).
-- [ ] `tools/screens.py` runs the checkout's `tools/screens.c` against HEAD's
+  **Triage:** Fixed: daw_cli_count / daw_cli_number (cli_render.c) read every
+  option's number whole and in its range, exit 2 naming it (docs/cli.md
+  lists them); latency's channel read before the driver opens; play says it
+  plays on one thread when the pool's install fails.
+- [x] `tools/screens.py` runs the checkout's `tools/screens.c` against HEAD's
   build too: with every case a row taller it's uninformative for the menu-bar
   commit (the comparison was done by hand against 67a1e2e's dumps). The new
   `select` case covers F10 / click / Right / Esc, ctrl+click ×2, ctrl+G, undo —
   not the ctrl+alt aliases nor redo.
+  **Triage:** Fixed: `--rev-cases` runs REV's side with REV's own
+  tools/screens.c; `select` goes on with redo and ctrl+alt+R / M sent as
+  kitty sends them (CSI u: a legacy ESC + ctrl+M is alt+Enter).
 - [ ] (the comment's in; the wine orphan stands) `PR_SET_PDEATHSIG` is per parent *thread* (`hosting.c:199`): it works
   because every `bridge_open` runs on the main thread or the screen's one loader
   thread (freed only at exit). Worth a comment — an open from a pool / ahead
   thread would SIGKILL the helper when that thread exits. The wine helper has
   no death signal; it leaves on pipe EOF unless the plugin is hung → orphan.
-- [ ] Log fallback is silent: if the state dir can't be made (`screen.c:696-716`)
+- [x] Log fallback is silent: if the state dir can't be made (`screen.c:696-716`)
   ctui keeps `ctui.log` in the cwd; if that fails too, stderr under the TUI.
+  **Triage:** Fixed: the line says where the log went and why (and the log
+  too); seen headless with XDG_STATE_HOME a file.
 - [x] docs/formats.md "up to 1 GiB of tar": the cap is on gzip bytes
   (`pack.c:800` WHOLE_MAX); the inflated tar (up to 4 GiB, ISIZE) is malloc'd
   whole (`:716`) on top — an OOM vector on a hostile .tar.gz, not a
   write-outside one.
   **Triage:** Fixed the wording; the whole-tar malloc stands.
-- [ ] PLAN.md "cheap cleanups" stand: FNV-1a in 8 copies, `has_ext` in 5, 5
+- [x] PLAN.md "cheap cleanups" stand: FNV-1a in 8 copies, `has_ext` in 5, 5
   unused functions, lint's 62.
+  **Triage:** Done (session 114): engine/hash.h's daw_fnv (16 copies across
+  src, tools and tests), daw_file_has_ext for ours (decode/'s two are
+  ctui-mus's, kept as lifted), the 5 removed (daw_plan_dropped kept: the
+  only reader of a counter worth showing), failures on the line logged too
+  (daw_screen_fail, 32 places). Lint's 62 re-read: each still the false
+  positive or the choice its comment says; kept (57 now: the hash loops were 5).
 
 ## Publishing — the vetting pass (the user's calls)
 

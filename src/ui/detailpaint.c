@@ -1,6 +1,7 @@
 #include "detailpaint.h"
 
 #include "engine/clips.h"
+#include "engine/hash.h"
 
 #include <math.h>
 #include <string.h>
@@ -60,7 +61,7 @@ int daw_detail_marker_px(const DAW_DETAIL_PAINT *lp, size_t i) {
 
 uint64_t daw_detail_key(const DAW_DETAIL_PAINT *lp) {
   const DAW_CLIP *c = lp->c;
-  uint64_t h = 0xcbf29ce484222325ULL;
+  uint64_t h = DAW_FNV_BASIS;
 #define HASH(x) (h = daw_lane_hash(h, &(x), sizeof(x)))
   HASH(lp->w);
   HASH(lp->h);

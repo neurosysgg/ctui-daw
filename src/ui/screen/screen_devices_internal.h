@@ -133,8 +133,6 @@ int daw_screen_pick_box(SCREEN *s, int rows, int cols, int *x0, int *y0, int *w,
                         int *h);
 void daw_screen_pick_add(SCREEN *s, size_t k);
 int daw_screen_pick_menu(SCREEN *s, CTUI_POPMENU_ITEM *top);
-void daw_screen_add_effect(SCREEN *s, const DAW_DEVICE_TYPE *type,
-                           int instrument);
 /* --- lfo_view.c: an LFO's editor in the part --------------------------- */
 /* d's source view v (an LFO drawn by points) in the part; each frame its
  * device still there (else the devices again) */

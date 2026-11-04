@@ -149,7 +149,7 @@ void daw_screen_load_preset(SCREEN *s, const char *path) {
     snprintf(err, sizeof err, "%s: not a preset", daw_screen_base_name(path));
   }
   if (!t) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
     free(text);
     return;
   }
@@ -209,7 +209,7 @@ void daw_screen_load_preset(SCREEN *s, const char *path) {
   free(text);
   if (!d) {
     daw_edit_cancel(s->h); /* a track made for it goes again */
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
     return;
   }
   daw_screen_done(s);
@@ -292,7 +292,7 @@ static void map_apply(DAW_JOB *j, void *ui) {
     return; /* another project opened meanwhile */
   }
   if (!m->k) {
-    snprintf(s->msg, sizeof s->msg, "%s", m->err);
+    daw_screen_fail(s, "%s", m->err);
     return; /* left silent */
   }
   if (!daw_keymap_take(s->p, m->into, m->q, m->k)) {
@@ -335,12 +335,12 @@ static DAW_KEYMAP *map_of(SCREEN *s, const char *path, int kind) {
                         : daw_folder_single(s->p, path, DAW_SAMPLE_HEAD,
                                             kind == MAP_PAD, err, sizeof err);
     if (!k) {
-      snprintf(s->msg, sizeof s->msg, "%s", err);
+      daw_screen_fail(s, "%s", err);
     }
     return k;
   }
   if (access(path, R_OK) != 0) {
-    snprintf(s->msg, sizeof s->msg, "%s: %s", path, strerror(errno));
+    daw_screen_fail(s, "%s: %s", path, strerror(errno));
     return NULL;
   }
   char name[256];
@@ -409,7 +409,7 @@ static void ir_apply(DAW_JOB *j, void *ui) {
     return;
   }
   if (!r->ok) {
-    snprintf(s->msg, sizeof s->msg, "%s", r->err);
+    daw_screen_fail(s, "%s", r->err);
     return;
   }
   daw_sample_ir_fill(r->into, r->frames, r->n, r->in.rate, r->in.channels);
@@ -447,7 +447,7 @@ static DAW_SAMPLE *ir_of(SCREEN *s, const char *path) {
     }
   }
   if (!smp) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
   }
   return smp;
 }
@@ -570,7 +570,7 @@ static DAW_SAMPLE *clip_sample(SCREEN *s, const char *path, const char *cache,
     }
   }
   if (!smp) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
   }
   return smp;
 }
@@ -834,7 +834,7 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   if (folder) {
     DAW_FOLDER f;
     if (!daw_folder_load(s->p, path, DAW_SAMPLE_HEAD, &f, err, sizeof err)) {
-      snprintf(s->msg, sizeof s->msg, "%s", err);
+      daw_screen_fail(s, "%s", err);
       return;
     }
     daw_screen_edit(s, "Load a folder");
@@ -928,7 +928,7 @@ static void preview(SCREEN *s) {
   if (!pv || !daw_audio_load(path, (uint64_t)PREVIEW_S * 48000, &fr, &n, NULL,
                              &in, err, sizeof err)) {
     free(pv);
-    snprintf(s->msg, sizeof s->msg, "%s", pv ? err : "out of memory");
+    daw_screen_fail(s, "%s", pv ? err : "out of memory");
     return;
   }
   *pv = (DAW_PREVIEW){fr, (uint32_t)n, in.rate, in.channels};

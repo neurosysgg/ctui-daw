@@ -37,11 +37,6 @@ typedef struct {
   size_t n_kept;
 } FILES;
 
-static int has_ext(const char *path, const char *ext) {
-  size_t n = strlen(path), k = strlen(ext);
-  return n > k && strcasecmp(path + n - k, ext) == 0;
-}
-
 /* the part after the last '/' or '\\' */
 static const char *base_of(const char *path) {
   const char *s = path;
@@ -56,11 +51,11 @@ static const char *base_of(const char *path) {
 /* the zip's .flp: the one named as the zip is, else the first */
 static const DAW_ZIP_ENTRY *zip_flp(const DAW_ZIP *z, const char *path) {
   const char *stem = base_of(path);
-  size_t sl = strlen(stem) - (has_ext(stem, ".zip") ? 4 : 0);
+  size_t sl = strlen(stem) - (daw_file_has_ext(stem, ".zip") ? 4 : 0);
   const DAW_ZIP_ENTRY *first = NULL;
   for (size_t i = 0; i < z->n; i++) {
     const char *name = z->e[i].name;
-    if (!has_ext(name, ".flp")) {
+    if (!daw_file_has_ext(name, ".flp")) {
       continue;
     }
     const char *b = base_of(name);
@@ -73,10 +68,10 @@ static const DAW_ZIP_ENTRY *zip_flp(const DAW_ZIP *z, const char *path) {
 }
 
 int daw_flp_is(const char *path) {
-  if (has_ext(path, ".flp")) {
+  if (daw_file_has_ext(path, ".flp")) {
     return 1;
   }
-  if (!has_ext(path, ".zip")) {
+  if (!daw_file_has_ext(path, ".zip")) {
     return 0;
   }
   DAW_ZIP z;
@@ -90,8 +85,8 @@ int daw_flp_is(const char *path) {
 }
 
 int daw_flp_work_dir(const char *path, char *buf, size_t cap) {
-  return daw_file_work_dir(path, "flp", has_ext(path, ".zip") ? ".zip" : ".flp",
-                           buf, cap);
+  return daw_file_work_dir(
+      path, "flp", daw_file_has_ext(path, ".zip") ? ".zip" : ".flp", buf, cap);
 }
 
 /* FL's whole path re-rooted (session 90): the drive FL saw is mounted
@@ -301,7 +296,7 @@ DAW_PROJECT *daw_flp_import_map(const char *path, uint32_t rate,
   }
   char *data;
   size_t n;
-  if (has_ext(path, ".zip")) {
+  if (daw_file_has_ext(path, ".zip")) {
     if (!daw_zip_open(&f.zip, path, err, errlen)) {
       return NULL;
     }

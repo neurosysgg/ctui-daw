@@ -1,6 +1,7 @@
 #include "lanepaint.h"
 
 #include "engine/clips.h"
+#include "engine/hash.h"
 #include "envelope.h"
 #include "fx/dyn.h"
 
@@ -258,11 +259,7 @@ void daw_lane_grid_px(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
 }
 
 uint64_t daw_lane_hash(uint64_t h, const void *v, size_t n) {
-  const unsigned char *q = v;
-  for (size_t i = 0; i < n; i++) {
-    h = (h ^ q[i]) * 0x100000001b3ULL;
-  }
-  return h;
+  return daw_fnv(h, v, n);
 }
 
 #define HASH(h, x) ((h) = daw_lane_hash((h), &(x), sizeof(x)))

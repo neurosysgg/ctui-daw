@@ -493,7 +493,7 @@ void daw_screen_route_next(SCREEN *s, int tap) {
   *r = was;
   daw_screen_done(s); /* nothing changed: nothing to undo */
   daw_screen_reinstall(s);
-  snprintf(s->msg, sizeof s->msg, "%s", err);
+  daw_screen_fail(s, "%s", err);
 }
 
 /* the picker's keys: up / down the rows, right / Enter unfolds a
@@ -705,7 +705,7 @@ void daw_screen_save_preset(SCREEN *s, const char *name) {
     snprintf(s->msg, sizeof s->msg, "No home to save presets in.");
   } else if (!daw_preset_save(d, dir, name, path, sizeof path, err,
                               sizeof err)) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
   } else {
     daw_browser_add_place(&s->br, "Presets", dir);
     /* the browser's Presets place shows it from there */

@@ -99,6 +99,4 @@ typedef struct {
 } DAW_MON_STEREO;
 void daw_mon_view_stereo(const DAW_MON_VIEW *v, DAW_MON_STEREO *out);
 
-void daw_mon_view_loudness(const DAW_MON_VIEW *v, DAW_MON_LOUDNESS *out);
-
 #endif

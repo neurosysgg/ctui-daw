@@ -5,7 +5,8 @@ For contributors. `CLAUDE.md` has the working rules, commits included.
 ## Building
 
 Needs a C11 compiler, make, pkg-config, libsndfile, libFLAC, libvorbisfile,
-libopusfile, libpipewire and libxcb. UMP MIDI needs PipeWire 1.1. Clang and
+libopusfile, libpipewire and libxcb (for the plugin helper, `ctui-daw-vst3`,
+only: `ctui-daw` doesn't link it). UMP MIDI needs PipeWire 1.1. Clang and
 clang-format, clang-tidy, cppcheck, ruff and shellcheck are for the gates;
 `tools/plugin_null.py` and `tools/utrk_golden.py` need numpy.
 
@@ -82,7 +83,7 @@ TEST_JOBS=1 make test  # one at a time
 | `make test-pw` | the PipeWire driver's cases, on a PipeWire of their own (`tools/pw-private.sh`) |
 | `make test-x` | the plugins' editors, on a headless X server (`tools/x-private.sh`) |
 | `make test-wine` | the Windows helper under wine, in a prefix of its own (`~/.cache/ctui-daw/winhost`, or `WINHOST_PREFIX`); needs mingw |
-| `tools/screens.py [--rev REV] [CASE...]` | the screens as text, REV's build (HEAD) against the checkout's, diffed. The cases are in `tools/screens.c` |
+| `tools/screens.py [--rev REV] [--rev-cases] [CASE...]` | the screens as text, REV's build (HEAD) against the checkout's, diffed. The cases are in `tools/screens.c`, the checkout's for both (`--rev-cases`: REV's own for its side) |
 | `make COV=1 coverage [T=NAME] [SCREENS=1]` | what the suites reach, per module; HTML in `build/cov/html/` |
 | `make bench [BLOCK=N]` | three made-up projects (`tools/genproj.c`) timed a quantum at a time (`tools/dawbench.c`). `make` doesn't build dawbench: `make build/bin/dawbench` |
 | `make PROFILE=1 bench` | the same, showing where the time goes |
@@ -124,6 +125,7 @@ the whole library.
 | `vstpreset` | the `.vstpreset` reader |
 | `khs` | Kilohearts' states |
 | `pack` | the package reader |
+| `wav` | the audio decoders: WAV (its smpl chunk, Vorbis inside one), AIFF |
 
 ```sh
 tools/fuzz.py [NAME|all] [--time SECONDS] [--jobs N]

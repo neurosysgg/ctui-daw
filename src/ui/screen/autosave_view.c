@@ -36,7 +36,7 @@ void daw_screen_autosave_tick(SCREEN *s, long long now) {
     return;
   }
   if (!daw_autosave_write(s->p, path, err, sizeof err)) {
-    snprintf(s->msg, sizeof s->msg, "Not autosaved: %.400s", err);
+    daw_screen_fail(s, "Not autosaved: %.400s", err);
     return;
   }
   s->auto_serial = serial;

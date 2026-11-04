@@ -16,6 +16,12 @@ void daw_cli_usage(void);
 /* cli_render.c: --threads' value into *out; 0 (said on stderr) if it isn't
  * one, past the most it's the most */
 int daw_cli_threads(const char *text, int *out);
+/* OPT's value TEXT as a number from LO to HI, the whole text; 0 (said on
+ * stderr) if it isn't one. _count: a whole one */
+int daw_cli_number(const char *opt, const char *text, double lo, double hi,
+                   double *out);
+int daw_cli_count(const char *opt, const char *text, uint32_t lo, uint32_t hi,
+                  uint32_t *out);
 
 /* cli_project.c */
 extern unsigned daw_cli_import_flags;

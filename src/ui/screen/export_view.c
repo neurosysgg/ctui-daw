@@ -191,7 +191,7 @@ static void start(SCREEN *s) {
   s->ex.x = daw_export_open(s->p, &set, &s->ex.host, err, sizeof err);
   if (!s->ex.x) {
     stop(s);
-    snprintf(s->msg, sizeof s->msg, "Export: %.600s", err);
+    daw_screen_fail(s, "Export: %.600s", err);
     return;
   }
   atomic_store(&s->ex.quit, 0);
@@ -220,7 +220,7 @@ void daw_screen_export_tick(SCREEN *s) {
   }
   join(s); /* it's ended: its files and err are the screen's now */
   if (atomic_load(&s->ex.state) < 0) {
-    snprintf(s->msg, sizeof s->msg, "Export failed: %.600s", s->ex.err);
+    daw_screen_fail(s, "Export failed: %.600s", s->ex.err);
   } else {
     const size_t n = daw_export_count(s->ex.x);
     const char *f = daw_export_file(s->ex.x, 0);

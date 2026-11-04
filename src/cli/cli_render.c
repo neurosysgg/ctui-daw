@@ -3,6 +3,7 @@
 #include "cli_internal.h"
 
 #include <errno.h>
+#include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,9 @@
 
 /* render and export: a song offline, into a file */
 
+/* --tail-ms at most: a minute of reverb tail */
+#define TAIL_MAX 60000u
+
 int daw_cli_threads(const char *text, int *out) {
   char *end;
   errno = 0;
@@ -36,6 +40,34 @@ int daw_cli_threads(const char *text, int *out) {
     fprintf(stderr, "ctui-daw: --threads %ld: %u at most here\n", n, most);
   }
   *out = (unsigned long)n > most ? (int)most : (int)n;
+  return 1;
+}
+
+int daw_cli_number(const char *opt, const char *text, double lo, double hi,
+                   double *out) {
+  char *end;
+  errno = 0;
+  const double v = strtod(text, &end);
+  if (!*text || *end || errno || !isfinite(v) || v < lo || v > hi) {
+    fprintf(stderr, "ctui-daw: %s %s: a number from %g to %g\n", opt, text, lo,
+            hi);
+    return 0;
+  }
+  *out = v;
+  return 1;
+}
+
+int daw_cli_count(const char *opt, const char *text, uint32_t lo, uint32_t hi,
+                  uint32_t *out) {
+  char *end;
+  errno = 0;
+  const unsigned long long v = strtoull(text, &end, 10);
+  if (!*text || *end || errno || *text == '-' || v < lo || v > hi) {
+    fprintf(stderr, "ctui-daw: %s %s: a whole number from %u to %u\n", opt,
+            text, lo, hi);
+    return 0;
+  }
+  *out = (uint32_t)v;
   return 1;
 }
 
@@ -83,7 +115,10 @@ int daw_cli_cmd_render(int argc, char **argv) {
   int threads = -1;
   for (int i = 2; i < argc; i++) {
     if (strcmp(argv[i], "--tail-ms") == 0 && i + 1 < argc) {
-      tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+      if (!daw_cli_count(argv[i], argv[i + 1], 0, TAIL_MAX, &tail_ms)) {
+        return 2;
+      }
+      i++;
     } else if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
       if (!daw_cli_threads(argv[++i], &threads)) {
         return 2;
@@ -164,21 +199,42 @@ int daw_cli_cmd_export(int argc, char **argv) {
         sscanf(argv[i + 1], "%d-%d", &from_bar, &to_bar) == 2) {
       i++;
     } else if (!strcmp(argv[i], "--bits") && i + 1 < argc) {
-      set.bits = atoi(argv[++i]);
+      uint32_t bits;
+      if (!daw_cli_count(argv[i], argv[i + 1], 16, 32, &bits)) {
+        return 2;
+      }
+      set.bits = (int)bits;
+      i++;
     } else if (!strcmp(argv[i], "--rate") && i + 1 < argc) {
-      set.rate = (uint32_t)strtoul(argv[++i], NULL, 10);
+      if (!daw_cli_count(argv[i], argv[i + 1], 8000, 768000, &set.rate)) {
+        return 2;
+      }
+      i++;
     } else if (!strcmp(argv[i], "--no-dither")) {
       set.dither = 0;
     } else if (!strcmp(argv[i], "--peak") && i + 1 < argc) {
       set.norm = DAW_NORM_PEAK;
-      set.target = strtof(argv[++i], NULL);
+      double db;
+      if (!daw_cli_number(argv[i], argv[i + 1], -96, 0, &db)) {
+        return 2;
+      }
+      set.target = (float)db;
+      i++;
     } else if (!strcmp(argv[i], "--lufs") && i + 1 < argc) {
       set.norm = DAW_NORM_LUFS;
-      set.target = strtof(argv[++i], NULL);
+      double lufs;
+      if (!daw_cli_number(argv[i], argv[i + 1], -96, 0, &lufs)) {
+        return 2;
+      }
+      set.target = (float)lufs;
+      i++;
     } else if (!strcmp(argv[i], "--stems")) {
       set.stems = 1;
     } else if (!strcmp(argv[i], "--tail-ms") && i + 1 < argc) {
-      set.tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+      if (!daw_cli_count(argv[i], argv[i + 1], 0, TAIL_MAX, &set.tail_ms)) {
+        return 2;
+      }
+      i++;
     } else if (!strcmp(argv[i], "--threads") && i + 1 < argc) {
       if (!daw_cli_threads(argv[++i], &threads)) {
         return 2;

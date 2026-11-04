@@ -32,18 +32,13 @@ static float shown(const SCREEN *s, int i, const DAW_MIXER *m, int what) {
                                value(m, what));
 }
 
-void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
-  const DAW_PARAM_INFO *pi = info(what);
-  v = daw_param_clamp(pi, v);
+/* m's control what to v (clamped), inside the edit begun; 0 if it was
+ * that already */
+static int change(SCREEN *s, DAW_MIXER *m, int what, float v) {
+  v = daw_param_clamp(info(what), v);
   if (v == value(m, what)) {
-    return;
+    return 0;
   }
-  /* the same control moved in one gesture: one undo */
-  const uint64_t key = ((uint64_t)(uintptr_t)m * 0x9e3779b97f4a7c15u) ^
-                       ((uint64_t)what << 48) ^ (s->gesture << 1);
-  char label[96];
-  snprintf(label, sizeof label, "Change %s", pi->name);
-  daw_edit_begin(s->h, label, key | 1);
   daw_edit_touch(s->h, m, sizeof *m);
   const int k = what - DAW_SCREEN_MIX_SEND;
   if (k >= 0) {
@@ -60,7 +55,26 @@ void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
                             (uint32_t)what, v);
     }
   }
+  return 1;
+}
+
+static void label_of(int what, char *label, size_t cap) {
+  snprintf(label, cap, "Change %s", info(what)->name);
+}
+
+void daw_screen_mixer_set(SCREEN *s, DAW_MIXER *m, int what, float v) {
+  if (daw_param_clamp(info(what), v) == value(m, what)) {
+    return;
+  }
+  /* the same control moved in one gesture: one undo */
+  const uint64_t key = ((uint64_t)(uintptr_t)m * 0x9e3779b97f4a7c15u) ^
+                       ((uint64_t)what << 48) ^ (s->gesture << 1);
+  char label[96];
+  label_of(what, label, sizeof label);
+  daw_edit_begin(s->h, label, key | 1);
+  change(s, m, what, v);
   daw_screen_done(s);
+  const int k = what - DAW_SCREEN_MIX_SEND;
   daw_screen_mixer_live(s, m, k >= 0 ? k : DAW_SCREEN_LIVE_FADER);
 }
 
@@ -386,10 +400,65 @@ static void walk(SCREEN *s, int dir) {
 /* whether the strip with the keys has control what: the volume, the
  * pan, a send to a return there is (a return's: one after it; the
  * master's none) */
-static int has_ctl(const SCREEN *s, int what) {
-  const int k = what - DAW_SCREEN_MIX_SEND, i = keyed(s);
+static int track_has(const SCREEN *s, int i, int what) {
+  const int k = what - DAW_SCREEN_MIX_SEND;
   return k < 0 || (i >= 0 && k < daw_project_returns(s->p) &&
                    k > daw_return_order(s->p, i));
+}
+
+static int has_ctl(const SCREEN *s, int what) {
+  return track_has(s, keyed(s), what);
+}
+
+/* whether track's strip moves the others selected with it: it's one of
+ * several (the master's never) */
+static int grouped(const SCREEN *s, int track) {
+  if (track < 0 || !daw_screen_track_selected(s, track)) {
+    return 0;
+  }
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    if ((int)i != track && daw_screen_track_selected(s, (int)i)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* track's control what to v, and with it every other track selected by as
+ * much (Ableton's: the strips selected move together; each its own offset,
+ * where it can), from its value in from[] (the gesture's start; NULL: as
+ * they are). One undo for them all */
+static void move(SCREEN *s, int track, int what, float v, const float *from) {
+  if (!grouped(s, track)) {
+    daw_screen_mixer_set(s, mixer_of(s, track), what, v);
+    return;
+  }
+  const float delta = daw_param_clamp(info(what), v) -
+                      (from ? from[track] : value(mixer_of(s, track), what));
+  const uint64_t key =
+      0x6d6f766500000000ull ^ ((uint64_t)what << 40) ^ (s->gesture << 1);
+  char label[96];
+  label_of(what, label, sizeof label);
+  daw_edit_begin(s->h, label, key | 1);
+  const size_t n = s->p->n_tracks;
+  unsigned char *moved = calloc(n ? n : 1, 1);
+  for (size_t i = 0; moved && i < n; i++) {
+    if (daw_screen_track_selected(s, (int)i) && track_has(s, (int)i, what)) {
+      DAW_MIXER *m = mixer_of(s, (int)i);
+      const float base = from ? from[i] : value(m, what);
+      moved[i] =
+          (unsigned char)change(s, m, what, (int)i == track ? v : base + delta);
+    }
+  }
+  daw_screen_done(s);
+  const int k = what - DAW_SCREEN_MIX_SEND;
+  for (size_t i = 0; moved && i < n; i++) {
+    if (moved[i]) {
+      daw_screen_mixer_live(s, mixer_of(s, (int)i),
+                            k >= 0 ? k : DAW_SCREEN_LIVE_FADER);
+    }
+  }
+  free(moved);
 }
 
 /* the picked control, back to the volume where the strip has no such */
@@ -433,7 +502,7 @@ static void step(SCREEN *s, int what, int dir, int fine, int big) {
   for (int n = 0; n < (big ? 10 : 1); n++) {
     v = daw_ui_step(info(what), v, dir, fine);
   }
-  daw_screen_mixer_set(s, m, what, v);
+  move(s, keyed(s), what, v, NULL);
   s->gesture++; /* each press an undo of its own */
 }
 
@@ -551,6 +620,15 @@ static void drag_begin(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int track,
       what != DAW_UI_MIXER_VOLUME || s->md.range < 40 ? DRAG_PX : s->md.range;
   s->md.fine = (m->mods & CTUI_MOD_SHIFT) != 0;
   s->md.norm0 = daw_param_to_norm(info(what), value(mixer_of(s, track), what));
+  /* the others selected: where each started, its offset kept */
+  free(s->md.from);
+  s->md.from = NULL;
+  if (grouped(s, track)) {
+    s->md.from = malloc(s->p->n_tracks * sizeof *s->md.from);
+    for (size_t i = 0; s->md.from && i < s->p->n_tracks; i++) {
+      s->md.from[i] = value(mixer_of(s, (int)i), what);
+    }
+  }
   s->gesture++;
   ctui_pointer_shape("ns-resize");
 }
@@ -563,14 +641,17 @@ int daw_screen_mixer_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
                        ? m->py - s->md.y0
                        : (m->row - s->md.y0) * (ch > 0 ? ch : 10);
     if (s->md.track < (int)s->p->n_tracks) {
-      daw_screen_mixer_set(s, mixer_of(s, s->md.track), s->md.what,
-                           daw_ui_drag(info(s->md.what), s->md.norm0, dy,
-                                       s->md.range, s->md.fine));
+      move(s, s->md.track, s->md.what,
+           daw_ui_drag(info(s->md.what), s->md.norm0, dy, s->md.range,
+                       s->md.fine),
+           s->md.from);
     }
     return 1;
   }
   if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
     s->md.on = 0;
+    free(s->md.from);
+    s->md.from = NULL;
     s->gesture++;
     ctui_pointer_shape("default");
   }
@@ -607,9 +688,10 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       /* only the control held (a click): passing over the others the
        * strips scroll on */
       DAW_MIXER *mx = mixer_of(s, h.track);
-      daw_screen_mixer_set(s, mx, what,
-                           daw_ui_step(info(what), value(mx, what), dir,
-                                       (m->mods & CTUI_MOD_SHIFT) != 0));
+      move(s, h.track, what,
+           daw_ui_step(info(what), value(mx, what), dir,
+                       (m->mods & CTUI_MOD_SHIFT) != 0),
+           NULL);
       s->gesture++;
     } else {
       /* elsewhere the strips scroll */
@@ -650,7 +732,10 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     }
     return 1;
   }
-  pick(s, h.track, 0);
+  /* a fader, pan or send of one of several selected: they all move */
+  const int control = h.kind == DAW_MIX_HIT_FADER ||
+                      h.kind == DAW_MIX_HIT_PAN || h.kind == DAW_MIX_HIT_SEND;
+  pick(s, h.track, control && grouped(s, h.track));
   DAW_TRACK *t = h.track >= 0 ? s->p->tracks[h.track] : NULL;
   switch (h.kind) {
   case DAW_MIX_HIT_FOLD:

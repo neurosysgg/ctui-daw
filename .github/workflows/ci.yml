@@ -3,30 +3,67 @@ on:
   push:
   pull_request:
 jobs:
+  # README's "built and tested on": each distro's compiler and libraries, the
+  # default (AVX2) build and the portable one (ARCH=, the same bits), the
+  # generated docs, an install, and the release tarball built from scratch
   build:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        image: ["ubuntu:24.04", "debian:13", "fedora:latest"]
+        image: ["ubuntu:24.04", "debian:13", "fedora:44", "archlinux:latest"]
     container: ${{ matrix.image }}
     steps:
       - name: Dependencies (apt)
-        if: ${{ !startsWith(matrix.image, 'fedora') }}
+        if: ${{ startsWith(matrix.image, 'ubuntu') || startsWith(matrix.image, 'debian') }}
         run: |
           apt-get -qq update
-          apt-get -qq install -y build-essential git pkg-config libsndfile1-dev \
-            libflac-dev libopusfile-dev libvorbis-dev libpipewire-0.3-dev \
-            libxcb1-dev
+          apt-get -qq install -y build-essential git pkg-config python3 \
+            libsndfile1-dev libflac-dev libopusfile-dev libvorbis-dev \
+            libpipewire-0.3-dev libxcb1-dev
       - name: Dependencies (dnf)
         if: ${{ startsWith(matrix.image, 'fedora') }}
         run: |
-          dnf -q -y install gcc git make pkgconf-pkg-config libsndfile-devel \
-            flac-devel opusfile-devel libvorbis-devel pipewire-devel \
-            libxcb-devel
+          dnf -q -y install gcc git make pkgconf-pkg-config python3 tar gzip \
+            libsndfile-devel flac-devel opusfile-devel libvorbis-devel \
+            pipewire-devel libxcb-devel
+      - name: Dependencies (pacman)
+        if: ${{ startsWith(matrix.image, 'archlinux') }}
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python libsndfile \
+            flac opusfile libvorbis libpipewire libxcb
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      # the container's root isn't the checkout's owner (make dist's git)
+      - run: git config --global --add safe.directory '*'
       - run: make -j"$(nproc)"
       - run: make -j"$(nproc)" test
       - run: ./ctui-daw --version
+      - run: make -j"$(nproc)" ARCH= test
+      - run: make docs-check
+      - name: Install
+        run: |
+          make install DESTDIR="$PWD/build/stage" PREFIX=/usr
+          build/stage/usr/bin/ctui-daw --version
+          test -x build/stage/usr/lib/ctui-daw/ctui-daw-vst3
+          test -d build/stage/usr/share/ctui-daw/presets
+      - name: Tarball
+        run: |
+          t=$(make -s dist)
+          mkdir -p build/dist
+          tar -xzf "$t" -C build/dist
+          make -C build/dist/"${t%.tar.gz}" -j"$(nproc)" all test
+
+  # ASan + UBSan over the suites, on the newest gcc
+  sanitizers:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: |
+          pacman -Syu --noconfirm --needed base-devel git libsndfile flac \
+            opusfile libvorbis libpipewire libxcb
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: make -j"$(nproc)" SAN=1 test

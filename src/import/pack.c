@@ -12,7 +12,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -28,18 +27,14 @@
 /* the marker a finished unpack leaves in its work folder */
 #define MARKER ".unpacked"
 
-static int has_ext(const char *path, const char *ext) {
-  const size_t n = strlen(path), e = strlen(ext);
-  return n > e && strcasecmp(path + n - e, ext) == 0;
-}
-
 int daw_pack_is(const char *path) {
-  return has_ext(path, ".tar.gz") || has_ext(path, ".tgz");
+  return daw_file_has_ext(path, ".tar.gz") || daw_file_has_ext(path, ".tgz");
 }
 
 int daw_pack_work_dir(const char *path, char *buf, size_t cap) {
-  return daw_file_work_dir(
-      path, "packages", has_ext(path, ".tgz") ? ".tgz" : ".tar.gz", buf, cap);
+  return daw_file_work_dir(path, "packages",
+                           daw_file_has_ext(path, ".tgz") ? ".tgz" : ".tar.gz",
+                           buf, cap);
 }
 
 static void put_le16(unsigned char *p, unsigned v) {
@@ -253,8 +248,9 @@ static int add_dir(GZ *g, const char *dir, const char *rel, const char *top,
   while (ok && (de = readdir(d)) != NULL) {
     /* dot files (the live hint's, an editor's) and half-written files
      * aren't the project's */
-    if (de->d_name[0] == '.' || has_ext(de->d_name, ".tmp") ||
-        has_ext(de->d_name, ".bak") || !strcmp(de->d_name, "ctui.log")) {
+    if (de->d_name[0] == '.' || daw_file_has_ext(de->d_name, ".tmp") ||
+        daw_file_has_ext(de->d_name, ".bak") ||
+        !strcmp(de->d_name, "ctui.log")) {
       continue;
     }
     char **m = realloc(names, (n + 1) * sizeof *names);
@@ -931,7 +927,7 @@ int daw_pack_unpacked(const char *pkg, char *dir, size_t cap, char *err,
 }
 
 int daw_pack_beside(const char *pkg, char *dir, size_t cap) {
-  const size_t n = strlen(pkg), e = has_ext(pkg, ".tgz") ? 4 : 7;
+  const size_t n = strlen(pkg), e = daw_file_has_ext(pkg, ".tgz") ? 4 : 7;
   if (!daw_pack_is(pkg) || n - e + 1 > cap) {
     return 0;
   }

@@ -24,6 +24,7 @@
 #include "daw_test.h"
 #include "engine/effects/convolver.h"
 #include "engine/effects/irgen.h"
+#include "engine/hash.h"
 #include "engine/model.h"
 #include "engine/plan/plan.h"
 #include "import/impulses.h"
@@ -434,11 +435,7 @@ static void test_blocks(void) {
     free(st);
   }
   /* its hash: the same in every build (-march=x86-64-v3, clang, scalar) */
-  uint64_t h = 0xcbf29ce484222325ull;
-  const unsigned char *b8 = (const unsigned char *)ref;
-  for (size_t i = 0; i < sizeof ref; i++) {
-    h = (h ^ b8[i]) * 0x100000001b3ull;
-  }
+  const uint64_t h = daw_fnv(DAW_FNV_BASIS, ref, sizeof ref);
   DAW_TEST_ASSERT(same,
                   "blocks of 1024, 333, 64 and 1: the same bits (%016llx)",
                   (unsigned long long)h);

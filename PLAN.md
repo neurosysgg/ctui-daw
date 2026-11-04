@@ -56,8 +56,8 @@ Publishing:
 Docs:
 - [x] README and docs/, checked against the code; keys.md and devices.md's
   tables generated (`make docs`, checked by `make check`).
-- [x] Dependencies and package lists (README "Build"); kitty, wine / Xvfb still
-  to say.
+- [x] Dependencies and package lists (README "Build"), kitty and wine / Xvfb's
+  packages too; libxcb said to be the helper's.
 - [x] help.c: shift+X where it's meant, plain keys lower case.
 - [ ] Real plugins under wine through tools/plugin_null.py --wine; hardware
   (MIDI in on PipeWire 1.0, rtkit's message) by hand, later: the user's call.
@@ -124,8 +124,8 @@ Daily use, the first list (2026-11-01; uncommitted until the user says):
   cases search by name now (and screens.py's list got the 7 cases it missed).
   Seen headless with the user's cache: Dynamics 114, EQ & Filter 30, Other 3.
 - [x] Several selected tracks dragged together, the Mixer's strips ctrl+click /
-  alt+click (session 113). Left: a fader moved on one of several selected
-  strips moves that one only (Ableton moves them all).
+  alt+click (session 113); a fader, pan or send of one of several selected
+  strips moves them all, each its distance kept, one undo (session 114).
 - [x] test-wine's "offline, the first question finds it" (0, not 64; there
   since 5eeb574, wine 11.20 and 11.21 alike, intermittent once rebuilt): a
   race in the helper. A restart a block asked for (kLatencyChanged from its
@@ -138,13 +138,15 @@ Daily use, the first list (2026-11-01; uncommitted until the user says):
   principle) now aligns to it.
 
 The pre-beta review (notes/REVIEW.md, 2026-11-01), triaged and worked through
-(uncommitted, on top of the list above; the note says what each fix became): Tier 1
-done, Tier 2 done but three deferred past 0.1 (the UI's blocking send, Xvfb's
-access, a streamed mp3's whole-file read). Open from it: Tier 3's CI and nits, and
-the vetting list, the user's.
+(the note says what each fix became): Tier 1 done, Tier 2 done but three deferred
+past 0.1 (the UI's blocking send, Xvfb's access, a streamed mp3's whole-file
+read), Tier 3 done in session 114 but the wine helper's orphan when a plugin hangs
+(no death signal under wine). Open from it: the vetting list, the user's.
 
-Cheap cleanups: FNV-1a in 8 copies, has_ext in 5; 5 unused functions; the
-missing logging; lint's 62. Rough edges kept for now: the master's devices
+Cheap cleanups: done (session 114; notes/REVIEW.md says what each became).
+Lint's 57 stay (62 less the copies removed), each with its reason. vendor/ctui's three write() calls warn
+under Ubuntu's fortify (its build in CI, warnings only): ctui's to fix. Rough
+edges kept for now: the master's devices
 aren't on the screen; `export --range A-B` stops
 at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's
 "projects".

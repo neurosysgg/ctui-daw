@@ -893,9 +893,14 @@ static const CTUI_HARNESS_STEP select_steps[] = {
     /* the bar shut: a header's menu is its own, Right stays in it */
     K("\x1b[<2;8;5M"), K("\x1b[<2;8;5m"), D, K(CTUI_HK_RIGHT), D,
     K(CTUI_HK_ESC), D, K(CTUI_HK_ESC),
-    /* ctrl+click the first and the third header, ctrl+G, undone */
+    /* ctrl+click the first and the third header, ctrl+G, undone, redone
+     * (ctrl+Y), undone again */
     K("\x1b[<16;8;5M"), K("\x1b[<16;8;5m"), K("\x1b[<16;8;9M"),
-    K("\x1b[<16;8;9m"), D, K("\x07"), D, K("\x1a"), D, BYE};
+    K("\x1b[<16;8;9m"), D, K("\x07"), D, K("\x1a"), D, K("\x19"), D, K("\x1a"),
+    D,
+    /* kitty's chords as ctrl+alt, sent as kitty sends them (screen_keys.c's
+     * chord()): R arms the track, M a new MIDI track */
+    K("\x1b[114;7u"), D, K("\x1b[109;7u"), D, BYE};
 
 /* several tracks dragged by one of them; the Mixer's strips picked */
 static const CTUI_HARNESS_STEP picks_steps[] = {
@@ -912,7 +917,10 @@ static const CTUI_HARNESS_STEP picks_steps[] = {
      * alt+click kick (the run tri..kick), a right click on sine (the
      * menu: the tracks), Esc */
     K("\t"), D, CLICK(0, 12, 5), D, CLICK(16, 21, 5), D, CLICK(8, 3, 5), D,
-    CLICK(2, 12, 5), D, K(CTUI_HK_ESC), K("\t"), D, BYE};
+    CLICK(2, 12, 5), D, K(CTUI_HK_ESC),
+    /* kick's fader dragged down: the three selected go down together, each
+     * from where it was; one undo puts them all back */
+    DRAG(3, 8, 3, 10), D, K("\x1a"), D, K("\t"), D, BYE};
 
 static const struct {
   const char *name;

@@ -164,8 +164,6 @@ void daw_vst3_loop_free(DAW_VST3_LOOP *l) {
 
 void daw_vst3_loop_reset(void) { drop(NULL); }
 
-int daw_vst3_loop_fds(void) { return n_fds; }
-
 int daw_vst3_loop_timers(void) { return n_timers; }
 
 /* --- served --------------------------------------------------------------- */

@@ -174,28 +174,35 @@ int daw_cli_cmd_play(int argc, char **argv) {
         return 2;
       }
     } else if (strcmp(argv[i], "--ahead") == 0 && i + 1 < argc) {
-      ahead_ms = atoi(argv[++i]);
+      uint32_t ms;
+      if (!daw_cli_count(argv[i], argv[i + 1], 0, 10000, &ms)) {
+        return 2;
+      }
+      ahead_ms = (int)ms;
+      i++;
     } else if (strcmp(argv[i], "--stats") == 0) {
       want_stats = 1;
     } else if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
       driver = argv[++i];
     } else if (strcmp(argv[i], "--quantum") == 0 && i + 1 < argc) {
-      quantum = (uint32_t)strtoul(argv[++i], NULL, 10);
+      if (!daw_cli_count(argv[i], argv[i + 1], 16, 8192, &quantum)) {
+        return 2;
+      }
+      i++;
     } else if (strcmp(argv[i], "--loop") == 0 && i + 1 < argc &&
                sscanf(argv[i + 1], "%d-%d", &loop_from, &loop_to) == 2) {
       i++;
     } else if (strcmp(argv[i], "--metronome") == 0) {
       metronome = 1;
     } else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) {
-      seconds = strtod(argv[++i], NULL);
+      if (!daw_cli_number(argv[i], argv[i + 1], 0, 1e9, &seconds)) {
+        return 2;
+      }
+      i++;
     } else {
       daw_cli_usage();
       return 2;
     }
-  }
-  if (quantum < 16 || quantum > 8192) {
-    fprintf(stderr, "ctui-daw: a quantum of 16 to 8192 frames\n");
-    return 2;
   }
   DAW_PROJECT *p = daw_cli_load(argv[0]);
   if (!p) {
@@ -258,10 +265,12 @@ int daw_cli_cmd_play(int argc, char **argv) {
                                     : 1,
                        threads < 0);
     if (!daw_engine_install(e, p, err, sizeof(err))) {
-      fprintf(stderr, "ctui-daw: %s\n", err);
+      /* the first install, on one thread, plays on */
+      fprintf(stderr, "ctui-daw: %s: playing on one thread\n", err);
+    } else {
+      fprintf(stderr, "%u threads%s, %u workers realtime\n",
+              daw_pool_threads(pool), threads >= 0 ? "" : " at most", rt);
     }
-    fprintf(stderr, "%u threads%s, %u workers realtime\n",
-            daw_pool_threads(pool), threads >= 0 ? "" : " at most", rt);
   }
 
   const double cpu0 = cpu_s();
@@ -429,17 +438,16 @@ int daw_cli_cmd_screen(int argc, char **argv) {
     if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
       driver = argv[++i];
     } else if (strcmp(argv[i], "--quantum") == 0 && i + 1 < argc) {
-      quantum = (uint32_t)strtoul(argv[++i], NULL, 10);
+      if (!daw_cli_count(argv[i], argv[i + 1], 16, 8192, &quantum)) {
+        return 2;
+      }
+      i++;
     } else if (argv[i][0] != '-' && !song) {
       song = argv[i];
     } else {
       daw_cli_usage();
       return 2;
     }
-  }
-  if (quantum < 16 || quantum > 8192) {
-    fprintf(stderr, "ctui-daw: a quantum of 16 to 8192 frames\n");
-    return 2;
   }
   /* a package opens as the folder beside it, unpacked there first */
   char beside[4096];
@@ -495,7 +503,10 @@ int daw_cli_cmd_latency(int argc, char **argv) {
     if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
       driver = argv[++i];
     } else if (strcmp(argv[i], "--quantum") == 0 && i + 1 < argc) {
-      quantum = (uint32_t)strtoul(argv[++i], NULL, 10);
+      if (!daw_cli_count(argv[i], argv[i + 1], 16, 8192, &quantum)) {
+        return 2;
+      }
+      i++;
     } else if (strcmp(argv[i], "--input") == 0 && i + 1 < argc) {
       input = argv[++i];
     } else {
@@ -503,8 +514,10 @@ int daw_cli_cmd_latency(int argc, char **argv) {
       return 2;
     }
   }
-  if (quantum < 16 || quantum > 8192) {
-    fprintf(stderr, "ctui-daw: a quantum of 16 to 8192 frames\n");
+  /* SOURCE:CHANNEL's channel, 1-based */
+  const char *colon = input ? strrchr(input, ':') : NULL;
+  uint32_t channel = 1;
+  if (colon && !daw_cli_count("--input", colon + 1, 1, 64, &channel)) {
     return 2;
   }
   const uint32_t rate = 48000;
@@ -525,10 +538,9 @@ int daw_cli_cmd_latency(int argc, char **argv) {
    * default one's first channel */
   DAW_DRIVER_PATCH patch = {{0}, 0};
   if (input) {
-    const char *colon = strrchr(input, ':');
     snprintf(patch.name, sizeof patch.name, "%.*s",
              (int)(colon ? (size_t)(colon - input) : strlen(input)), input);
-    patch.channel = colon ? (uint32_t)strtoul(colon + 1, NULL, 10) - 1 : 0;
+    patch.channel = channel - 1;
   }
   DAW_DRIVER_SOURCE src[DAW_DRIVER_SOURCES];
   const DAW_DRIVER_SOURCE *pick = NULL;

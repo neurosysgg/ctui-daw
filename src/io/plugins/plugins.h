@@ -55,8 +55,6 @@ int daw_plugins_adopt(DAW_PROJECT *p, const DAW_PLAN *pl);
  * given other data: a removal, a restart), so an undo brings a device
  * back as it was. The number taken */
 int daw_plugins_keep(DAW_PROJECT *p, const DAW_PLAN *pl, int all);
-/* d's alone (a preset's save); 0 if its instance didn't give it */
-int daw_plugins_keep_device(DAW_DEVICE *d, const DAW_PLAN *pl);
 
 /* the placeholders (missing.h) whose VST3 is installed now become it
  * (d6c4): a .dawproject's, its state a .vstpreset's chunks, or one a

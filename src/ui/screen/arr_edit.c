@@ -609,7 +609,7 @@ void daw_screen_save_track_preset(SCREEN *s, const char *name) {
     snprintf(s->msg, sizeof s->msg, "No home to save presets in.");
   } else if (!daw_track_preset_save(s->p, which, n, dir, name, path,
                                     sizeof path, err, sizeof err)) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
   } else {
     daw_browser_add_place(&s->br, "Presets", dir);
     snprintf(s->msg, sizeof s->msg, "Saved as Presets/%.512s",

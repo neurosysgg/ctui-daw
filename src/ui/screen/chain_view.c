@@ -1090,11 +1090,3 @@ void daw_screen_add_device(SCREEN *s, const DAW_DEVICE_TYPE *type,
                                         : "it didn't load");
   }
 }
-
-/* the picked type after the focused device, in its chain (a rack's
- * shown one too), else at the end of the track's; an instrument at the
- * head of the track's (it has none), naming a new track after it */
-void daw_screen_add_effect(SCREEN *s, const DAW_DEVICE_TYPE *type,
-                           int instrument) {
-  daw_screen_add_device(s, type, instrument, daw_screen_focused(s));
-}

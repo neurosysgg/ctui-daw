@@ -35,6 +35,7 @@
 #include "engine/effects/updown.h"
 #include "engine/effects/utility.h"
 #include "engine/effects/vintagecomp.h"
+#include "engine/hash.h"
 #include "rt_guard.h"
 
 #define RATE 48000
@@ -138,12 +139,7 @@ static double level(const float *x, uint32_t from, uint32_t to) {
 static double db(double g) { return 20.0 * log10(g); }
 
 static uint64_t fnv(const float *x, size_t n) {
-  uint64_t h = 0xcbf29ce484222325ull;
-  const unsigned char *b = (const unsigned char *)x;
-  for (size_t i = 0; i < n * sizeof(float); i++) {
-    h = (h ^ b[i]) * 0x100000001b3ull;
-  }
-  return h;
+  return daw_fnv(DAW_FNV_BASIS, x, n * sizeof(float));
 }
 
 /* --- daw.eq8 ----------------------------------------------------------- */

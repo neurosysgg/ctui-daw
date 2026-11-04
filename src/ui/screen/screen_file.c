@@ -93,7 +93,7 @@ void daw_screen_save_project(SCREEN *s, const char *folder) {
   daw_screen_loads_wait(s); /* what's read behind, whole first */
   daw_plugins_keep(s->p, daw_engine_plan(s->e), 1); /* their states now */
   if (!daw_project_save(s->p, dir, err, sizeof err)) {
-    snprintf(s->msg, sizeof s->msg, "Not saved: %s", err);
+    daw_screen_fail(s, "Not saved: %s", err);
     return;
   }
   daw_history_saved(s->h);
@@ -149,7 +149,7 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   if (!daw_engine_install(s->e, p, err, sizeof err)) {
     daw_history_free(h);
     daw_project_free(p);
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
     return 0;
   }
   s->retired[s->n_retired++] = s->p;
@@ -376,7 +376,7 @@ static void import_apply(DAW_JOB *j, void *ui) {
   IMPORT_JOB *m = (IMPORT_JOB *)j;
   SCREEN *s = ui;
   if (!m->p) {
-    snprintf(s->msg, sizeof s->msg, "%s", m->err);
+    daw_screen_fail(s, "%s", m->err);
     return;
   }
   DAW_PROJECT *p = m->p;

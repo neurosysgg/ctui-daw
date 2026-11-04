@@ -7,6 +7,7 @@
  * a background: a menu covers them, the clips' titles are text over them.
  * Elsewhere arranger.c's cells draw the same lanes. */
 
+#include "engine/hash.h"
 #include "screen_internal.h"
 
 #define Z_LANE (CTUI_DRAWN_UNDER_Z - 8)
@@ -98,7 +99,7 @@ static void mark_place(SCREEN *s, DAW_SCREEN_MARK *m, unsigned id, int on,
 /* what every lane's picture depends on */
 static uint64_t seed_of(const SCREEN *s, int w) {
   const DAW_ARR_VIEW *v = &s->view;
-  uint64_t h = 0xcbf29ce484222325ULL;
+  uint64_t h = DAW_FNV_BASIS;
   h = daw_lane_hash(h, &v->left, sizeof v->left);
   h = daw_lane_hash(h, &v->zoom, sizeof v->zoom);
   h = daw_lane_hash(h, s->px.lines, (size_t)w);

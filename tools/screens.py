@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ctui-daw's screens before and after a change, side by side.
 
-  tools/screens.py [--rev REV] [--ctui DIR] [CASE...]
+  tools/screens.py [--rev REV] [--rev-cases] [--ctui DIR] [CASE...]
 
 Runs build/bin/screens (tools/screens.c: a sandbox, the text tier, the
 null driver, a scripted key run on vendor/ctui's pty harness) once per
@@ -11,7 +11,10 @@ they showed, text and styles: REV's (default HEAD, built in a worktree
 of its own, build/screens/wt/, kept between runs so only what changed
 recompiles) and the checkout's (built first). A refactor that should
 change nothing shows "same" for every case; what differs is printed as
-a diff. Both sides run the checkout's runner. The outputs stay in
+a diff. Both sides run the checkout's runner (tools/screens.c's cases),
+so a new case shows on the old build too; --rev-cases runs the old side
+with REV's own runner instead, for a change to the cases themselves (a
+row taller for all of them). The outputs stay in
 build/screens/out/{old,new}/CASE.txt and CASE.style. --ctui DIR builds
 both sides against a ctui checkout instead of vendor/ctui (a ctui change
 tried before its submodule's bumped), in build-ctui/ of each. Taken from
@@ -79,12 +82,12 @@ def build(where, label, *more):
     print(f"{label}: built ({time.monotonic() - t0:.0f} s)", flush=True)
 
 
-def run_side(case, binary, out):
+def run_side(case, binary, out, runner=None):
     """case's dumps into out/CASE.txt and .style; a failed wait is in the
     dump (and so in the diff), told here too"""
     os.makedirs(out, exist_ok=True)
     t0 = time.monotonic()
-    p = subprocess.run([RUNNER, "-o", out, binary, case],
+    p = subprocess.run([runner or RUNNER, "-o", out, binary, case],
                        stderr=subprocess.PIPE, check=False)
     if p.returncode != 0:
         print(f"{case} with {binary}: exit {p.returncode}\n"
@@ -105,6 +108,8 @@ def main():
     ap.add_argument("cases", nargs="*", metavar="CASE")
     ap.add_argument("--rev", default="HEAD")
     ap.add_argument("--ctui", metavar="DIR")
+    ap.add_argument("--rev-cases", action="store_true",
+                    help="the old side run by REV's own tools/screens.c")
     args = ap.parse_args()
     global RUNNER
     if args.ctui:
@@ -118,13 +123,15 @@ def main():
 
     sha = worktree(args.rev)
     print(f"old: {args.rev} ({sha[:9]}) in {os.path.relpath(WT, ROOT)}/")
-    build(WT, "old")
-    build(ROOT, "new", os.path.relpath(RUNNER, ROOT))
+    rel = os.path.relpath(RUNNER, ROOT)
+    build(WT, "old", *([rel] if args.rev_cases else []))
+    build(ROOT, "new", rel)
+    old_runner = os.path.join(WT, rel) if args.rev_cases else None
     differ = 0
     for case in todo:
         old = os.path.join(WORK, "out", "old")
         new = os.path.join(WORK, "out", "new")
-        t = run_side(case, os.path.join(WT, "ctui-daw"), old)
+        t = run_side(case, os.path.join(WT, "ctui-daw"), old, old_runner)
         t += run_side(case, os.path.join(ROOT, "ctui-daw"), new)
         dumps = read(os.path.join(new, case + ".txt")).count("\n" + "-" * 100)
         shown = []

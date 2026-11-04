@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "daw_test.h"
+#include "engine/hash.h"
 #include "engine/instruments/fm.h"
 #include "engine/model.h"
 #include "import/preset.h"
@@ -583,11 +584,7 @@ static void test_block_sizes(void) {
   }
   DAW_TEST_ASSERT(same && peak(ref, 0, 16384) > 0.05f,
                   "1024, 256, 37 and 1-frame blocks: the same bits");
-  uint64_t h = 0xcbf29ce484222325ull;
-  const unsigned char *b = (const unsigned char *)ref;
-  for (size_t i = 0; i < sizeof ref; i++) {
-    h = (h ^ b[i]) * 0x100000001b3ull;
-  }
+  uint64_t h = daw_fnv(DAW_FNV_BASIS, ref, sizeof ref);
   DAW_TEST_ASSERT(h == FM_RENDER_HASH, "the render's hash: %016llx",
                   (unsigned long long)h);
 
@@ -648,10 +645,7 @@ static void test_block_sizes(void) {
     free(st);
   }
   g_play = 0;
-  h = 0xcbf29ce484222325ull;
-  for (size_t i = 0; i < sizeof ref; i++) {
-    h = (h ^ b[i]) * 0x100000001b3ull;
-  }
+  h = daw_fnv(DAW_FNV_BASIS, ref, sizeof ref);
   DAW_TEST_ASSERT(same && peak(ref, 0, 16384) > 0.05f &&
                       h == FM_RENDER_HASH_D8C,
                   "d8c's moving too: the same bits in any blocks, the "

@@ -15,6 +15,7 @@
 #include "analysis/yin.h"
 #include "daw_test.h"
 #include "engine/effects/vocoder.h"
+#include "engine/hash.h"
 #include "rt_guard.h"
 
 #define RATE 48000
@@ -115,12 +116,7 @@ static double at_hz(const float *x, double hz, uint32_t from, uint32_t to) {
 static double db(double g) { return 20.0 * log10(g); }
 
 static uint64_t fnv(const float *x, size_t n) {
-  uint64_t h = 0xcbf29ce484222325ull;
-  const unsigned char *b = (const unsigned char *)x;
-  for (size_t i = 0; i < n * sizeof(float); i++) {
-    h = (h ^ b[i]) * 0x100000001b3ull;
-  }
-  return h;
+  return daw_fnv(DAW_FNV_BASIS, x, n * sizeof(float));
 }
 
 /* the modulator its own carrier, enhance on, depth 100 %: as loud as it

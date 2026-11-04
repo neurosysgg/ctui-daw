@@ -153,6 +153,11 @@ int daw_file_copy(const char *src, const char *dst, char *err, size_t errlen) {
   return 1;
 }
 
+int daw_file_has_ext(const char *path, const char *ext) {
+  const size_t n = strlen(path), e = strlen(ext);
+  return n > e && strcasecmp(path + n - e, ext) == 0;
+}
+
 int daw_file_same(const char *a, const char *b) {
   struct stat sa, sb;
   if (stat(a, &sa) || stat(b, &sb) || sa.st_size != sb.st_size) {

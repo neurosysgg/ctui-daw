@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "engine/hash.h"
 #include "files.h"
 #include "project.h"
 #include "project_internal.h"
@@ -19,17 +20,11 @@
 
 #define CACHE_VERSION 1
 #define RUN_MAX 8
-#define FNV_BASIS 0xcbf29ce484222325u
-#define FNV_PRIME 0x100000001b3u
 
 /* --- hashing -------------------------------------------------------------- */
 
 static uint64_t feed(uint64_t h, const void *p, size_t n) {
-  const unsigned char *b = p;
-  for (size_t i = 0; i < n; i++) {
-    h = (h ^ b[i]) * FNV_PRIME;
-  }
-  return h;
+  return daw_fnv(h, p, n);
 }
 
 static uint64_t feed_str(uint64_t h, const char *s) {
@@ -122,7 +117,7 @@ static int walk_chain(WALK *w, const CTUI_JSON *chain, const char *at,
 static int walk_device(WALK *w, const CTUI_JSON *v, const char *at,
                        uint64_t *exact, uint64_t *shape, int *devices) {
   const char *type = ctui_json_str(ctui_json_get(v, "type"), "");
-  uint64_t e = feed_value(FNV_BASIS, v), s = feed_str(FNV_BASIS, type);
+  uint64_t e = feed_value(DAW_FNV_BASIS, v), s = feed_str(DAW_FNV_BASIS, type);
   s = feed_str(
       s, ctui_json_str(ctui_json_get(ctui_json_get(v, "plugin"), "id"), ""));
   const size_t first = w->count;
@@ -163,7 +158,7 @@ static int walk_device(WALK *w, const CTUI_JSON *v, const char *at,
 static int walk_chain(WALK *w, const CTUI_JSON *chain, const char *at,
                       uint64_t *exact, uint64_t *shape, int *devices) {
   const CTUI_JSON *ds = ctui_json_get(chain, "devices");
-  uint64_t e = FNV_BASIS, s = FNV_BASIS;
+  uint64_t e = DAW_FNV_BASIS, s = DAW_FNV_BASIS;
   int n = 0;
   for (int i = 0; ds && ds->type == CTUI_JSON_ARRAY && i < ds->count; i++) {
     char sub[LIB_AT + 16];
@@ -195,7 +190,7 @@ static int run_effect(const CTUI_JSON *v) {
 
 /* a fold of [first, first + len) of a chain's hashes */
 static uint64_t fold(const uint64_t *h, size_t first, size_t len) {
-  uint64_t f = FNV_BASIS;
+  uint64_t f = DAW_FNV_BASIS;
   for (size_t i = 0; i < len; i++) {
     f = feed_u64(f, h[first + i]);
   }

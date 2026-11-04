@@ -111,7 +111,7 @@ static void import_device(SCREEN *s, const char *dir, int track,
   }
   if (!d || !daw_edit_inserted(s->h, c, at)) {
     daw_edit_cancel(s->h);
-    snprintf(s->msg, sizeof s->msg, "%s", d ? "Out of memory." : err);
+    daw_screen_fail(s, "%s", d ? "Out of memory." : err);
     return;
   }
   daw_screen_done(s);
@@ -152,7 +152,7 @@ void daw_screen_library_scan(SCREEN *s) {
   DAW_LIBRARY *l =
       daw_library_scan(root, cached ? cache : NULL, err, sizeof err);
   if (!l) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
     return;
   }
   daw_browser_set_library(&s->br, l);
@@ -178,13 +178,13 @@ static int library_preset(SCREEN *s, const DAW_LIB_CANDIDATE *c,
   char err[512], warn[2048];
   DAW_LIB_VARY v;
   if (!daw_library_vary(c, &v, err, sizeof err)) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
     return 0;
   }
   const int ok = daw_library_save(c, &v, dir, name, path, cap, err, sizeof err,
                                   warn, sizeof warn);
   if (!ok) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
   } else if (warn[0]) {
     ctui_logf(1, "[DAW:LIBRARY] %s: %s", name, warn);
   }

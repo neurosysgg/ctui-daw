@@ -1,7 +1,7 @@
 /* src/io/audio.c over ctui-mus's decoders: frames as libsndfile gave
  * them (the .utrk goldens load through it too), WAV's "smpl" chunk, Ogg
  * Vorbis inside a RIFF WAVE (FL Studio's packs), a head read short of
- * the whole, seeking */
+ * the whole, seeking, AIFF */
 
 #define _DEFAULT_SOURCE
 
@@ -297,6 +297,75 @@ static void test_refused(void) {
   free(path);
 }
 
+/* AIFF: big-endian 16-bit, the rate as an 80-bit float */
+static void be16(unsigned char *p, unsigned v) {
+  p[0] = (unsigned char)(v >> 8);
+  p[1] = (unsigned char)v;
+}
+
+static void be32(unsigned char *p, unsigned long v) {
+  be16(p, (unsigned)(v >> 16));
+  be16(p + 2, (unsigned)(v & 0xffff));
+}
+
+static void test_aiff(void) {
+  enum { N = 3000, CH = 2 };
+  unsigned char comm[18] = {0};
+  be16(comm, CH);
+  be32(comm + 2, N);
+  be16(comm + 6, 16);
+  /* 48000 = 1.46484375 * 2^15: exponent 16383 + 15, mantissa's top bits */
+  be16(comm + 8, 16383 + 15);
+  be32(comm + 10, 48000ul << 16);
+  const size_t pcm = (size_t)N * CH * 2;
+  const size_t body = 4 + (8 + sizeof comm) + (8 + 8 + pcm);
+  unsigned char *f = calloc(1, 8 + body);
+  if (!f) {
+    return;
+  }
+  size_t at = 0;
+  memcpy(f, "FORM", 4);
+  be32(f + 4, body);
+  memcpy(f + 8, "AIFF", 4);
+  memcpy(f + 12, "COMM", 4);
+  be32(f + 16, sizeof comm);
+  memcpy(f + 20, comm, sizeof comm);
+  at = 20 + sizeof comm;
+  memcpy(f + at, "SSND", 4);
+  be32(f + at + 4, 8 + pcm);
+  at += 16; /* offset, block size: 0 */
+  for (int i = 0; i < N; i++) {
+    be16(f + at + i * 4, (unsigned)(int16_t)(i * 11 - 16000) & 0xffff);
+    be16(f + at + i * 4 + 2, (unsigned)(int16_t)(9000 - i * 5) & 0xffff);
+  }
+  char path[256];
+  snprintf(path, sizeof path, "%s/be16.aiff", dir);
+  FILE *out = fopen(path, "wb");
+  if (out) {
+    fwrite(f, 1, 8 + body, out);
+    fclose(out);
+  }
+  free(f);
+  float *fr;
+  uint64_t n;
+  DAW_AUDIO_INFO in;
+  char err[256];
+  int ok = daw_audio_load(path, 0, &fr, &n, NULL, &in, err, sizeof err);
+  DAW_TEST_ASSERT(ok && n == N && in.rate == 48000 && in.channels == CH,
+                  "AIFF, 16-bit stereo at 48 kHz: every frame (%s)",
+                  ok ? "" : err);
+  int same = ok;
+  for (int i = 0; ok && i < N; i++) {
+    same &= fr[i * 2] == (float)(int16_t)(i * 11 - 16000) / 32768.0f &&
+            fr[i * 2 + 1] == (float)(int16_t)(9000 - i * 5) / 32768.0f;
+  }
+  DAW_TEST_ASSERT(same, "... big-endian samples, each over 32768");
+  if (ok) {
+    free(fr);
+  }
+  unlink(path);
+}
+
 int main(void) {
   if (!mkdtemp(dir)) {
     return 1;
@@ -305,6 +374,7 @@ int main(void) {
   test_channels();
   test_vorbis_in_wav();
   test_refused();
+  test_aiff();
   rmdir(dir);
   return daw_test_summary();
 }

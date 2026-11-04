@@ -13,6 +13,7 @@
 
 #include "devjson.h"
 #include "engine/automation.h"
+#include "engine/hash.h"
 #include "engine/scale.h"
 #include "files.h"
 #include "preset.h"
@@ -196,10 +197,7 @@ static const char *state_out(DAW_DEVJSON *j, const DAW_DEVICE *d,
   if (!w->dir || w->failed) {
     return NULL;
   }
-  uint64_t h = 0xcbf29ce484222325u;
-  for (size_t i = 0; i < len; i++) {
-    h = (h ^ ((const unsigned char *)st)[i]) * 0x100000001b3u;
-  }
+  const uint64_t h = daw_fnv(DAW_FNV_BASIS, st, len);
   char folder[4096], file[4096 + 64];
   snprintf(folder, sizeof folder, "%s/%s", w->dir, PLUGINS);
   snprintf(buf, cap, "%s/%016" PRIx64 "%s", PLUGINS, h, STATE_EXT);

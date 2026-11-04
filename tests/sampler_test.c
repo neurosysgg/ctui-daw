@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "daw_test.h"
+#include "engine/hash.h"
 #include "engine/instruments/sampler_device.h"
 #include "engine/model.h"
 #include "rt_guard.h"
@@ -445,11 +446,7 @@ static void test_block_sizes(void) {
   }
   DAW_TEST_ASSERT(same && s > 10.0,
                   "1024, 256, 37 and 1-frame blocks: the same bits");
-  uint64_t h = 0xcbf29ce484222325ull;
-  const unsigned char *bytes = (const unsigned char *)ref;
-  for (size_t i = 0; i < sizeof ref; i++) {
-    h = (h ^ bytes[i]) * 0x100000001b3ull;
-  }
+  const uint64_t h = daw_fnv(DAW_FNV_BASIS, ref, sizeof ref);
   DAW_TEST_ASSERT(h == SAMPLER_RENDER_HASH, "the render's hash: %016llx",
                   (unsigned long long)h);
 }

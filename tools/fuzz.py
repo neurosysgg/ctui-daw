@@ -29,7 +29,8 @@ The harnesses: sfz (an SFZ file, its #includes and #defines),
 dawproject (a .dawproject: project.xml and the zip's directory),
 vstpreset (a .vstpreset's chunks), flp (an FL Studio project's events),
 khs (a Kilohearts plugin's state: its zip, state.json, the snap-ins),
-pack (a packed project: its gzip members, the tar's entries).
+pack (a packed project: its gzip members, the tar's entries),
+wav (an audio file: a WAVE's chunks, Vorbis inside one, an AIFF).
 """
 import argparse
 import glob

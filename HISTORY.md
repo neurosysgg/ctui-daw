@@ -4,6 +4,37 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 114 = ctui-wm 319: the review's Tier 3, the cleanups, the Mixer's strips together (2026-11-04)
+
+Items 6-9 of the triage. **CI**: Arch added, Fedora pinned to 44; each image
+also runs `ARCH= test`, docs-check, an install into DESTDIR and the dist
+tarball built and tested from scratch; an ASan + UBSan job on Arch. Its steps
+tried locally in docker (ubuntu:24.04, archlinux:latest): green. Ubuntu's
+fortify warns on vendor/ctui's three unchecked write() calls (ctui's to fix).
+**Nits**: gcc 16's overread from SPA's builder quieted in driver_test (an
+`-isystem` doesn't: gcc warns past inlining); an empty tests/ctui.log removed;
+the CLI's numbers read whole and in range (daw_cli_count / daw_cli_number,
+exit 2 naming the range; latency's channel before the driver opens; play says
+when the pool's install fails); docs/cli.md, development.md and the README's
+lines (libxcb the helper's; kitty, wine, Xvfb's packages); formats.md says
+where takes and freezes made before a first save go (the code left: moving
+them changes what a save writes). **The decoders fuzzed**: tools/fuzz/wav.c
+over daw_audio_load (WAVE: PCM, float, smpl, Vorbis inside; AIFF by FORM),
+240 s, 20811 inputs, nothing; audio_test's test_aiff. **screens.py
+--rev-cases** (REV's side with its own runner); `select` goes on with redo and
+ctrl+alt+R / M as kitty sends them (CSI u). **The log's fallback** said on the
+line and in the log. **Cleanups**: engine/hash.h's daw_fnv for 16 copies,
+daw_file_has_ext for 3 (decode/'s 2 are ctui-mus's), 5 dead functions gone,
+daw_screen_fail for the 32 failures the line showed and nothing logged; lint
+62 -> 57 (the hash loops), the rest each its reason. **The Mixer**: a fader,
+pan or send of one of several selected strips moves them all by as much, each
+from where it was (drag, wheel, keys), one undo; a press there keeps the
+selection. The `picks` case drags kick's fader with three selected.
+
+`make check` green (51 suites, 6641 assertions, every flavour; lint 57 / 0
+new); screens.py against HEAD: all the same but `picks` (the change); the
+corpus swept: all 21 lines as on 2026-10-31.
+
 ## Session 113 = ctui-wm 318: what a placeholder holds kept, save-as asking, several tracks dragged (2026-11-03)
 
 Beta items 1-3 of the triage (PLAN.md's list). **A placeholder's controls by

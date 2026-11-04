@@ -85,7 +85,7 @@ static int begin_take(SCREEN *s) {
   DAW_TAKE *t =
       daw_recorder_add(s->recorder, c, pp, s->p->rate, err, sizeof err);
   if (!t) {
-    snprintf(s->msg, sizeof s->msg, "Not recording: %.500s", err);
+    daw_screen_fail(s, "Not recording: %.500s", err);
     daw_capture_free(c);
     return 0;
   }
@@ -218,9 +218,9 @@ static void place(SCREEN *s, DAW_TAKE *t) {
     daw_screen_clips_changed(s);
   }
   if (t->failed) {
-    snprintf(s->msg, sizeof s->msg, "Not recorded: %.500s", t->err);
+    daw_screen_fail(s, "Not recorded: %.500s", t->err);
   } else if (failed) {
-    snprintf(s->msg, sizeof s->msg, "A take couldn't be loaded: %.500s", err);
+    daw_screen_fail(s, "A take couldn't be loaded: %.500s", err);
   } else if (!clips) {
     snprintf(s->msg, sizeof s->msg, "%s",
              punch ? "Nothing recorded inside the punch brace."

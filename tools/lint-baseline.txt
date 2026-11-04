@@ -99,14 +99,8 @@ src/ui/screen/freeze_view.c: suspicious usage of 'sizeof()' on an expression of 
 # argument is ignored (C11 7.21.6.1)
 src/ui/screen/mod_menu.c: snprintf format string requires 1 parameter but 2 are given. [cppcheck:wrongPrintfScanfArgNum]
 
-# an FNV-1a hash over a float array's bytes: sizeof the array is the byte
-# count wanted
-tests/convolver_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
-tests/fm_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
-tests/fm_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
+# sizeof an array as its byte count, on purpose
 tests/modulator_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
-tests/sampler_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
-tests/synth_test.c: suspicious usage of 'sizeof' in the loop [bugprone-sizeof-expression,cert-arr39-c]
 
 # LEN (RATE / 2) is even: LEN / 2 is exact
 tests/fx_test.c: result of integer division used in a floating point context; possible loss of precision [bugprone-integer-division]

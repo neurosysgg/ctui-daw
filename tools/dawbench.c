@@ -72,6 +72,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "engine/hash.h"
 #include "engine/plan/plan.h"
 #include "engine/pool.h"
 #include "engine/render.h"
@@ -187,7 +188,7 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
   r->n = 0;
   r->frames = 0;
   r->total = 0;
-  r->hash = 0xcbf29ce484222325u;
+  r->hash = DAW_FNV_BASIS;
   for (;;) {
     if (g_evict) {
       evict();
@@ -215,10 +216,7 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
         exit(1);
       }
     }
-    const unsigned char *b = (const unsigned char *)buf;
-    for (size_t i = 0; i < n * 2 * sizeof(float); i++) {
-      r->hash = (r->hash ^ b[i]) * 0x100000001b3u;
-    }
+    r->hash = daw_fnv(r->hash, buf, n * 2 * sizeof(float));
     if (dump) {
       fwrite(buf, sizeof(float), n * 2, dump);
     }

@@ -8,8 +8,11 @@
 
 #include "screen_internal.h"
 
+#include <errno.h>
 #include <poll.h>
+#include <stdarg.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "import/files.h"
 #include "io/cpu.h"
@@ -191,7 +194,7 @@ void daw_screen_reinstall(SCREEN *s) {
    * with its device: an undo brings it back as it was */
   daw_plugins_keep(s->p, daw_engine_plan(s->e), 0);
   if (!daw_engine_install(s->e, s->p, err, sizeof err)) {
-    snprintf(s->msg, sizeof s->msg, "%s", err);
+    daw_screen_fail(s, "%s", err);
   }
   /* a plugin just added: its own values and state into the model, from
    * the instance the plan made */
@@ -280,6 +283,14 @@ void daw_screen_activity(SCREEN *s) {
     daw_driver_active(s->d, want);
     s->active = want;
   }
+}
+
+void daw_screen_fail(SCREEN *s, const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(s->msg, sizeof s->msg, fmt, ap);
+  va_end(ap);
+  ctui_logf(E_WRN, "[DAW:SCREEN] %s\n", s->msg);
 }
 
 void daw_screen_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
@@ -384,13 +395,6 @@ uint32_t *daw_screen_mini(SCREEN *s, int w, int h) {
   }
   memset(s->mini, 0, n * sizeof *s->mini);
   return s->mini;
-}
-
-void daw_screen_scrollbar(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
-                          int len, int vertical, int first, int total,
-                          int shown) {
-  daw_screen_overview(s, c, row, col, len, vertical, first, total, shown, NULL,
-                      0, 0);
 }
 
 /* the first colour set in map's [x0, x1) x [y0, y1) (a cell each way at
@@ -609,7 +613,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
              daw_device_title(up, title, sizeof title), up->type->n_params,
              loading ? ", others still loading" : "");
   } else if (failed) {
-    snprintf(s->msg, sizeof s->msg, "%s", daw_plugins_error(0));
+    daw_screen_fail(s, "%s", daw_plugins_error(0));
   }
   daw_engine_collect(s->e);
   /* a device's latency moved while it played (d9c): the plan's delays
@@ -706,23 +710,32 @@ static void run_end(SCREEN *s) {
   daw_screen_library_free(s);
   ctui_drawn_under_clear(&s->under);
   free(s->plugin_info);
+  free(s->md.from);
   daw_picker_free(&s->pk);
 }
 
 /* the log in the state folder, not wherever the program was started; ctui
- * appends to it, so a big one starts over */
-static void log_file(void) {
+ * appends to it, so a big one starts over. Where it went instead, into
+ * why (empty when it's there) */
+static void log_file(char *why, size_t cap) {
   static char path[4096];
   const char *xdg = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
   char dir[4000];
+  /* ctui's own fallback: ./ctui.log, else stderr (under the screen) */
+  const char *instead =
+      access(".", W_OK) == 0 ? "./ctui.log" : "nowhere (stderr)";
+  why[0] = 0;
   if (xdg && *xdg == '/') {
     snprintf(dir, sizeof dir, "%.3900s/ctui-daw", xdg);
   } else if (home && *home) {
     snprintf(dir, sizeof dir, "%.3900s/.local/state/ctui-daw", home);
   } else {
+    snprintf(why, cap, "The log is %s: no state folder (HOME unset)", instead);
     return;
   }
   if (!daw_file_mkdirs(dir)) {
+    snprintf(why, cap, "The log is %s: %.300s: %s", instead, dir,
+             strerror(errno));
     return;
   }
   snprintf(path, sizeof path, "%s/ctui.log", dir);
@@ -855,7 +868,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_screen_sources(&s);
   daw_screen_reinstall(&s); /* the tracks' inputs patched, on the pool */
   CTUI_GFX_MODE gfx = CTUI_GFX_KITTY;
-  log_file();
+  char log_why[512];
+  log_file(log_why, sizeof log_why);
   if (ctui_init(E_WRN | E_ERR, &gfx) != 0) {
     daw_driver_close(s.d);
     daw_engine_free(s.e);
@@ -883,6 +897,10 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
              "dropouts on big projects.",
              realtime, threads - 1);
     ctui_logf(E_WRN, "[DAW:LIVE] %s", s.msg);
+  }
+  if (log_why[0]) {
+    snprintf(s.msg, sizeof s.msg, "%s", log_why);
+    ctui_logf(E_WRN, "[DAW:LOG] %s\n", log_why);
   }
   daw_screen_load_warnings(&s, warn ? warn : "");
   if (s.px.on) {

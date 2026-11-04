@@ -11,6 +11,7 @@
 
 #include "daw_test.h"
 #include "engine/engine.h"
+#include "engine/hash.h"
 #include "engine/instruments/synth.h"
 #include "rt_guard.h"
 
@@ -563,11 +564,7 @@ static void test_block_sizes(void) {
   DAW_TEST_ASSERT(same && rms(ref, 0, 16384) > 0.01,
                   "1024, 256, 37 and 1-frame blocks: the same bits");
   /* and on every build (gcc, clang, SSE2, AVX2): the render pinned */
-  uint64_t h = 0xcbf29ce484222325ull;
-  const unsigned char *b = (const unsigned char *)ref;
-  for (size_t i = 0; i < sizeof ref; i++) {
-    h = (h ^ b[i]) * 0x100000001b3ull;
-  }
+  const uint64_t h = daw_fnv(DAW_FNV_BASIS, ref, sizeof ref);
   DAW_TEST_ASSERT(h == SYNTH_RENDER_HASH, "the render's hash: %016llx",
                   (unsigned long long)h);
 }

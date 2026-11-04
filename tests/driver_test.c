@@ -176,9 +176,14 @@ typedef struct {
 } KEYS;
 
 /* gcc -O2 sees spa_pod_builder_pad()'s 8-byte zeroes copied for up to
- * 7 bytes of padding as out of bounds: SPA's header, not ours */
+ * 7 bytes of padding as out of bounds (gcc 16: as an overread too): SPA's
+ * header, not ours, and -isystem doesn't quiet a warning raised past
+ * inlining */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Warray-bounds"
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wstringop-overread"
+#endif
 static void keys_process(void *data, struct spa_io_position *position) {
   (void)position;
   KEYS *k = data;

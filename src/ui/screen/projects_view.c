@@ -79,7 +79,7 @@ static void pack_apply(DAW_JOB *j, void *ui) {
     snprintf(s->msg, sizeof s->msg, "Packed %.300s.tar.gz: %zu files, %.0f MB",
              m->name, m->st.files, (double)m->st.packed / 1e6);
   } else {
-    snprintf(s->msg, sizeof s->msg, "Not packed: %.600s", m->err);
+    daw_screen_fail(s, "Not packed: %.600s", m->err);
   }
   if (s->pj_on) {
     daw_projects_refresh(&s->pj);

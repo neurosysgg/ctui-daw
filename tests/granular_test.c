@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "daw_test.h"
+#include "engine/hash.h"
 #include "engine/instruments/granular.h"
 #include "engine/model.h"
 #include "rt_guard.h"
@@ -298,12 +299,7 @@ static void test_voices_release(void) {
 }
 
 static uint64_t fnv(const float *x, size_t n) {
-  uint64_t h = 0xcbf29ce484222325ull;
-  const unsigned char *b = (const unsigned char *)x;
-  for (size_t i = 0; i < n * sizeof(float); i++) {
-    h = (h ^ b[i]) * 0x100000001b3ull;
-  }
-  return h;
+  return daw_fnv(DAW_FNV_BASIS, x, n * sizeof(float));
 }
 
 /* everything at once, at any block size, the same bits */

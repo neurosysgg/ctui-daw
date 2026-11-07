@@ -418,17 +418,21 @@ the pool's wakeups, the memfd + socketpair IPC — hold up to adversarial readin
 
 ## Publishing — the vetting pass (calls to make)
 
-- [ ] **Commit before `make dist`**: the tarball is HEAD; the 41 modified files
+- [x] **Commit before `make dist`** (all committed; the tree is clean): the tarball is HEAD; the 41 modified files
   and the untracked `src/ui/screen/menubar.c` aren't in it, and HEAD's README
   still documents the ctrl+shift chords.
-- [ ] **Author email on all 214 commits** (author and committer) — public on
-  GitHub as is; a rewrite costs nothing today (no remote yet, no tags).
+- [x] **Author email on all 214 commits** (author and committer) — public on
+  GitHub as is; a rewrite costs nothing today (no remote yet, no tags). Done
+  with the history's rewrite: all 229 commits one public address.
 - [x] **Kilohearts preset JSON in the fuzz seeds**: the third-party factory
   presets and the locally authored presets among `tools/fuzz/seeds/khs/` were
   a redistribution question — replaced by synthetic `made-*.state` seeds
   (the corpora in ~/.cache/ctui-daw/fuzz aren't shipped).
-  `tools/fuzz/seeds/flp/lfotool.flp` (95 KB, a Cableguys LFOTool plugin state)
-  is the same question, still open.
+  `tools/fuzz/seeds/flp/lfotool.flp` (95 KB, read as a real LFOTool state) is
+  made too: `lfotool_song` in tests/flp_test.c, a zeroed chunk with a few
+  values placed (638 bytes not zero), only the plugin's and vendor's names
+  real. Every flp seed is made: `FLP_SEEDS=DIR build/test/flp_test` writes
+  all 16 byte for byte (ott.flp, missing from its list, added).
 - [x] **Song and project names in sources and tests** (the import corpus'
   song and track names in comments, test names and fixtures) — fixed; the
   flp seed `live.flp`'s embedded rendered-file path — fixed; HISTORY.md and
@@ -448,9 +452,9 @@ the pool's wakeups, the memfd + socketpair IPC — hold up to adversarial readin
 - [x] Session links on 187/214 commits — history rewritten, gone;
   `Co-Authored-By` on all; nothing else personal in the messages beyond the
   song names above.
-- [ ] No secrets, keys, tokens or emails in the tree or any added line of
-  history (checked); no blob over 1 MB ever committed; the repo has never been
-  gc'd (5274 loose objects, 67 MB → ~3.5 MB packed; GitHub packs on push).
+- [x] No secrets, keys, tokens or emails in the tree or any added line of
+  history (checked); no blob over 1 MB ever committed; packed since the
+  rewrite (one pack, 3.95 MiB).
 - [ ] `https://github.com/neurosysgg/ctui-daw` doesn't exist yet and the repo
   has no `origin`. `.gitmodules`' relative URLs resolve to
   `github.com/neurosysgg/ctui` and `/c-udsp` for the GitHub clone — correct,

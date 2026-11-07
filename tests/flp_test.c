@@ -3062,13 +3062,14 @@ static void seeds(const char *to) {
   }
   size_t n;
   unsigned char *(*const extra[])(size_t *) = {
-      auto_song,   fx_song,      mda_song,     lfotool_song,
-      imager_song, imager1_song, vocodex_song, imager11_song,
-      ozone_song,  patcher_song, live_song,    serumfx_song};
+      auto_song,    fx_song,      mda_song,      lfotool_song, imager_song,
+      imager1_song, vocodex_song, imager11_song, ozone_song,   patcher_song,
+      live_song,    serumfx_song, ott_song};
   static const char *const names[] = {
-      "automation", "effects",  "vst2",    "lfotool", "imager", "imager1",
-      "vocodex",    "imager11", "ozone11", "patcher", "live",   "serumfx"};
-  for (int i = 0; i < 12; i++) {
+      "automation", "effects", "vst2",     "lfotool", "imager",
+      "imager1",    "vocodex", "imager11", "ozone11", "patcher",
+      "live",       "serumfx", "ott"};
+  for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
     n = 0;
     unsigned char *f = extra[i](&n);
     char path[600];

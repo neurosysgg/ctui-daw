@@ -63,8 +63,9 @@ Docs:
   (MIDI in on PipeWire 1.0, rtkit's message) by hand, later: a call to make.
 - [x] 196 references to the parent project's private notes in src/, tools/
   and tests/: the studies moved into notes/, the pointers rewritten.
-- [ ] The vetting of history and notes (song titles, personal paths, session
-  links) at the push.
+- [x] The vetting of history and notes (song titles, personal paths, session
+  links): the history rewritten, the notes and seeds gone through; every flp
+  seed made by tests/flp_test.c (notes/REVIEW.md "Publishing").
 - [x] Layout: docs/development.md, checked against the tree.
 
 Daily use, the first list (2026-11-01; uncommitted until confirmed):
@@ -145,7 +146,8 @@ The pre-beta review (notes/REVIEW.md, 2026-11-01), triaged and worked through
 (the note says what each fix became): Tier 1 done, Tier 2 done but three deferred
 past 0.1 (the UI's blocking send, Xvfb's access, a streamed mp3's whole-file
 read), Tier 3 done in session 114 but the wine helper's orphan when a plugin hangs
-(no death signal under wine). Open from it: the vetting list, a decision of its own.
+(no death signal under wine). Open from it: the GitHub repo itself (no origin
+yet) and the tag at the push.
 
 Cheap cleanups: done (session 114; notes/REVIEW.md says what each became).
 Lint's 57 stay (62 less the copies removed), each with its reason. vendor/ctui's unchecked write()s (Ubuntu's

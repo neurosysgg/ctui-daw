@@ -2,7 +2,7 @@
 
 /* The library, l4: what differs between a candidate's variants, the
  * parameters that move together gathered into macros, and a candidate
- * saved as a preset with them (ctui-wm's notes/daw-library.md). */
+ * saved as a preset with them (notes/daw-library.md). */
 
 #include "library.h"
 #include "library_internal.h"

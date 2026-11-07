@@ -8,8 +8,8 @@
 #include "import/utrk/song.h"
 #include "io/wav.h"
 
-/* µOS's utracker songs, rendered by the engine and compared with the
- * golden renders tools/utrk_golden.py makes with µOS's independent
+/* utracker's songs, rendered by the engine and compared with the
+ * golden renders tools/utrk_golden.py makes with utracker's independent
  * reference renderer -- the one `tracker_core --export` matches to the
  * bit. Sample for sample, no tolerance. */
 
@@ -211,7 +211,7 @@ static void test_import_effects(void) {
 }
 
 /* the lifted song.c still round-trips: written and parsed back, the same
- * song (µOS's host test asserts it there) */
+ * song (utracker's host test asserts it there) */
 static void test_song_round_trip(void) {
   static UTRK_SONG a, b;
   static char text[65536], again[65536];

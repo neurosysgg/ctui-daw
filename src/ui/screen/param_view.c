@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
-/* A plugin's parameters (d6c2; the user's call: Ableton's Configure plus
+/* A plugin's parameters (d6c2; decided: Ableton's Configure plus
  * a list): a box over the screen listing every parameter that could be
  * a knob, in sections by the plugin's units, searched as typed; Enter
  * picks one for the panel's knobs (or takes it off), ← → move its value,

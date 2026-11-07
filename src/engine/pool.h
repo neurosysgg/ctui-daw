@@ -1,7 +1,7 @@
 #ifndef DAW_POOL_H
 #define DAW_POOL_H
 
-/* Threads for the plan's ops (ctui-wm's notes/daw-threads.md p2): a
+/* Threads for the plan's ops (notes/daw-threads.md p2): a
  * pool made once on the UI side, a job run on it from one thread at a
  * time -- a function called on the caller (thread 0) and every worker
  * (1 .. n - 1) at once, returning when every one has returned. The

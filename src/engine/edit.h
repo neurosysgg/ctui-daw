@@ -6,7 +6,7 @@
 
 #include "model.h"
 
-/* Undo (d3a; the user's call: reversible commands). Every edit of the
+/* Undo (d3a; decided: reversible commands). Every edit of the
  * project is a command: daw_edit_begin, then the changes, then
  * daw_edit_end. A command is a list of steps, each with its inverse:
  *

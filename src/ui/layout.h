@@ -144,7 +144,7 @@ enum {
 /* what a knob shows: the short name, else the name */
 const char *daw_ui_label(const DAW_PARAM_INFO *p);
 
-/* a plugin's panel (the user's call, d6c2: Ableton's Configure): the
+/* a plugin's panel (decided, d6c2: Ableton's Configure): the
  * knobs are the parameters picked (DAW_DEVICE.shown), or -- not
  * configured yet -- all of them for a plugin of DAW_UI_CONFIGURE_ALL or
  * fewer, none for a bigger one (its list picks them) */

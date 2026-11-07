@@ -864,7 +864,7 @@ static void test_time_blocks(void) {
 /* the delay shorter than its chunks (1 ms, 48 frames, gliding to 4 and
  * back), ping-pong, the band on and moving: a chunk shortened to the
  * shortest time, the bits of a frame at a time (the hash: before chunks,
- * session 263) */
+ * session 54) */
 #define SHORT_DELAY_HASH 0xbe620ea089fecd51ull
 
 static void test_delay_short(void) {
@@ -1148,7 +1148,7 @@ static void test_eq3(void) {
 #define EQ3_SHELVES_HASH 0x3b3105ec857b5d8eull
 
 /* shaped as shelves (Kilohearts' 3-Band EQ): the plugin's own levels
- * (through vst3host: ctui-wm's notes/render-tests.md) -- the low +12 at
+ * (through vst3host: notes/render-tests.md) -- the low +12 at
  * 220 Hz, the mid +12 over the shelves pulled back, all three set */
 static void test_eq3_shelves(void) {
   const float lo[] = {
@@ -2218,7 +2218,7 @@ static void pluck(float *x, uint32_t frames) {
 
 /* g_y: the gain (dB) a level of -40 dB held half a second, then up by
  * `up` dB at frame 0 of a second half second, gets -- what the measures
- * were made of (Kilohearts' plugin's steps, ctui-wm's notes/vst-replace.md) */
+ * were made of (Kilohearts' plugin's steps, notes/vst-replace.md) */
 static double g_gain[LEN], g_held;
 
 static void stepped(const float *set, double from, double up) {

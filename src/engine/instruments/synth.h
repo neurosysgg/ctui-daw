@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.synth: the polyphonic synth (d2d; ctui-wm's notes/daw.md). A
+/* daw.synth: the polyphonic synth (d2d; notes/daw.md). A
  * voice is two oscillators -- the first a 2-operator FM carrier, a sine
  * modulator at a ratio of its pitch moving its phase -- mixed into a
  * zero-delay-feedback filter and an amp envelope; a second envelope and

@@ -3,8 +3,8 @@
 # tools/pw-private.conf, a dummy driver and a null sink, no hardware --
 # so the PipeWire driver's stream opens and runs without the desktop's PipeWire
 # (or its speakers) noticing; DAW_TEST_PIPEWIRE=1 turns on
-# tests/driver_test.c's PipeWire cases (`make test-pw`). ctui-mus's
-# script of the same name, for ctui-daw's node. There's no session
+# tests/driver_test.c's PipeWire cases (`make test-pw`). A sibling
+# project's script of the same name, for ctui-daw's node. There's no session
 # manager; ctui-daw's node links itself (to the sink, and its inputs to
 # the virtual source the tests play into). The daemon and its short
 # runtime dir go when CMD ends.

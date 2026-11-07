@@ -3,8 +3,8 @@
 
 #include "engine/device.h"
 
-/* daw.serumfx: Xfer's Serum 1 FX as measured through the plugin (ctui-wm's
- * notes/vst-replace.md "SerumFX made ours"): the modules the user's
+/* daw.serumfx: Xfer's Serum 1 FX as measured through the plugin
+ * (notes/vst-replace.md "SerumFX made ours"): the modules the corpus'
  * projects use, in Serum's rack order -- the Distortion's Downsample (a
  * plain hold of `hold` frames, aliasing as Serum's does), the EQ's two
  * shelves (RBJ's, at their Q), the filter as Serum's "Flg +" at no

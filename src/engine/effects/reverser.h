@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.reverser (v4d4, ctui-wm's notes/vst-replace.md): Kilohearts'
+/* daw.reverser (v4d4, notes/vst-replace.md): Kilohearts'
  * Reverser -- the input played back backwards a slice at a time. A
  * grain starts every slice (synced: one of the delay's divisions at the
  * song's tempo; else ms) and plays the frames just before it backwards,

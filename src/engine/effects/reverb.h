@@ -5,7 +5,7 @@
 
 /* daw.reverb (d2f): c-µdsp's FDN with its predelay, size, decay,
  * damping, diffusion, modulation and width; low and high cut on the
- * wet. Appended for Kilohearts' Reverb (ctui-wm's notes/vst-replace.md
+ * wet. Appended for Kilohearts' Reverb (notes/vst-replace.md
  * "The Reverb, measured"): the mix law (linear, or equal power: dry cos,
  * wet sin of a quarter turn's share), the damping's mode (the low-pass,
  * or a high shelf at its frequency, the highs losing shelf dB a second), the

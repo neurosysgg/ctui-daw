@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The factory impulse responses (d12; the user's call: generated, not
+/* The factory impulse responses (d12; decided: generated, not
  * shipped -- a real room's responses are someone's recordings): rooms,
  * halls and a cathedral (early reflections over a tail of noise decaying
  * per band: lows longer, highs shorter), plates (dense at once, bright),

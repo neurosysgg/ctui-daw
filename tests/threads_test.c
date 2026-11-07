@@ -11,7 +11,7 @@
 #include "engine/adapt.h"
 #include "io/livehint.h"
 
-/* The live pool's count (ctui-wm's notes/daw-threads.md p3): adapt.h's
+/* The live pool's count (notes/daw-threads.md p3): adapt.h's
  * arithmetic -- one thread until a cycle nears the deadline, every
  * thread at once, one tried again after a window it would fit in, the
  * wait doubling while tries fail -- and the hint a project starts from

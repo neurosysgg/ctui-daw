@@ -1,7 +1,7 @@
 #ifndef DAW_TEST_H
 #define DAW_TEST_H
 
-/* the suites' assert / summary pair (ctui-mus's mus_test.h shape): the
+/* the suites' assert / summary pair: the
  * engine's tests link no ctui */
 
 #include <stdio.h>

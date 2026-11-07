@@ -12,7 +12,7 @@
 
 /* the lanes a container has at most (Kilohearts' 7), a Multipass' bands
  * among them, and how deep containers nest before the rest is left
- * placeholders (the user's projects: 3; ctui's JSON reads about 9) */
+ * placeholders (the corpus: 3; ctui's JSON reads about 9) */
 #define LANES 7
 #define BANDS 5
 #define DEPTH 6
@@ -120,7 +120,7 @@ static DAW_DEVICE *device_in(DAW_DEVICE *d, const char *id) {
  * LO_RATIO 30^(1 - 2n) (1:30 .. 30:1), Dynamics' (measured, its own
  * texts); ATTACK / RELEASE its 0.2 .. 5 multipliers in octaves as our ms
  * (att_ms, rel_ms). Every range the plugin's own (its texts through
- * vst3host's sweep: ctui-wm's notes/render-tests.md) */
+ * vst3host's sweep: notes/render-tests.md) */
 enum { LIN, DB, LOG, HI_RATIO, LO_RATIO, ATTACK, RELEASE };
 typedef struct {
   const char *type, *param; /* Kilohearts' module and parameter */
@@ -620,7 +620,7 @@ DAW_DEVICE *daw_khs_multipass(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   /* its crossovers ours exactly (bilinear Linkwitz-Riley, 24 dB, the
    * lower bands through the allpasses above: its impulse within -127
    * dB), 784 frames late as a pure delay -- its latency, compensated
-   * (measured through vst3host: ctui-wm's notes/render-tests.md) */
+   * (measured through vst3host: notes/render-tests.md) */
   bands->split = DAW_RACK_BANDS;
   double lo = 20;
   for (int k = 0; k < BANDS - 1; k++) {

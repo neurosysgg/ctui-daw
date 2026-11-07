@@ -3,5 +3,5 @@
 
 # PipeWire: the modules pw_context_new() loads from client.conf keep
 # their allocations past pw_deinit (driver_test's open without a
-# PipeWire; ctui-mus and ctui-wm suppress the same)
+# PipeWire)
 leak:pw_context_load_module

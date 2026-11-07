@@ -3,7 +3,7 @@
 #include <string.h>
 #include <strings.h>
 
-/* lifted from ctui-mus (src/player/decoders/any.c): without its CUE
+/* lifted from a music player (its decoders/any.c): without its CUE
  * sheets and decoder plugins, the Ogg decoder built in */
 
 static int has_ext(const char *path, const char *ext) {

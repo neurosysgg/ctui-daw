@@ -1,7 +1,7 @@
 #ifndef DAW_BRIDGE_H
 #define DAW_BRIDGE_H
 
-/* A plugin in a process of its own (ctui-wm's notes/daw.md "d6+: the
+/* A plugin in a process of its own (notes/daw.md "d6+: the
  * calls": isolated, a helper per instance), as a device: what the
  * engine's side of the bridge is -- memory and atomics, no syscalls. The
  * host (DAW_HOST's bridge_open, src/io/plugins/vst3host.c) starts the helper

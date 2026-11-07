@@ -32,7 +32,7 @@ VST3_DIR = vendor/vst3_c_api
 
 # -ffp-contract=off: no fused multiply-adds, so a render is the same bits
 # on every build (gcc contracts in GNU mode, clang by default) -- what
-# lets tests/utrk_test.c compare against µOS's renders to the bit
+# lets tests/utrk_test.c compare against utracker's renders to the bit
 CFLAGS = -std=c11 -Wall -Wextra -O2 -g -ffp-contract=off -Isrc \
   -I$(UDSP_DIR)/src
 CFLAGS += -Wstrict-prototypes -Wold-style-definition -Wpointer-arith -Wundef \
@@ -44,7 +44,7 @@ SNDFILE_CFLAGS := $(shell pkg-config --cflags sndfile)
 SNDFILE_LIBS := $(shell pkg-config --libs sndfile)
 PW_CFLAGS := $(shell pkg-config --cflags libpipewire-0.3)
 PW_LIBS := $(shell pkg-config --libs libpipewire-0.3)
-# the decoders (src/io/decode/, ctui-mus's): libFLAC, minimp3 (vendored),
+# the decoders (src/io/decode/, lifted): libFLAC, minimp3 (vendored),
 # libvorbisfile / libopusfile
 DECODE_CFLAGS := $(shell pkg-config --cflags flac opusfile vorbisfile) \
   -Ivendor/minimp3
@@ -311,7 +311,7 @@ boundary:
 
 # ctui's style (.clang-format): `make format` rewrites our sources in
 # place, lint fails on one that isn't (the lifted code keeps its own:
-# src/import/utrk/'s µOS files, src/io/decode/'s ctui-mus decoders)
+# src/import/utrk/'s utracker files, src/io/decode/'s lifted decoders)
 FMT_SRC = $(wildcard src/cli/*.[ch] src/engine/*.[ch] src/engine/*/*.[ch] \
   src/import/*.[ch] $(patsubst %,src/import/%/*.[ch],flp khs dawproject sfz) \
   src/io/*.[ch] src/io/plugins/*.[ch] src/ui/*.[ch] src/ui/*/*.[ch] src/vst3/*.[ch] \
@@ -373,7 +373,7 @@ test-x: $(addprefix $(BUILD)/test/,$(TESTS))
 test-pw: $(addprefix $(BUILD)/test/,$(TESTS))
 	tools/pw-private.sh $(MAKE) test T=driver
 
-# Windows plugins measured under wine (tools/winhost/: ctui-wm's
+# Windows plugins measured under wine (tools/winhost/:
 # notes/vst-replace.md): the VST3 and VST2 hosts and the suites' plugin
 # as a Windows DLL, built with mingw; test-wine runs the host on that plugin
 # in a scratch prefix (tools/winhost/check.sh)
@@ -453,7 +453,7 @@ lint: build/lint/compile_commands.json
 	  shellcheck -S warning $(SH_SRC) && echo "shellcheck: clean"; \
 	else echo "shellcheck: not installed, skipped"; fi
 
-# the tools' other languages, ctui-wm's way: Python (ruff, ruff.toml),
+# the tools' other languages: Python (ruff, ruff.toml),
 # POSIX sh (shellcheck); each skipped when not installed
 SCRIPTS = $(filter-out %.c %.h %.md %.txt %.json %.supp %.conf,\
   $(shell git ls-files -co --exclude-standard tools 2>/dev/null | grep -v /seeds/))

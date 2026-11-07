@@ -1,5 +1,5 @@
-/* An FL project's tracks: its channels and its mixer (fl2; the user's
- * calls, ctui-wm's notes/flp.md "fl2"). FL routes any insert into any
+/* An FL project's tracks: its channels and its mixer (fl2; the calls made,
+ * notes/flp.md "fl2"). FL routes any insert into any
  * others; ours is a tree of groups and up to DAW_SENDS returns:
  *
  * - an insert a channel or another insert routes into is a group track
@@ -552,7 +552,7 @@ static void effects(MIX *m, int i, DAW_CHAIN *ch) {
     const double mix = s->mix == FLP_UNSET ? 1 : s->mix / 12800.0;
     /* its on switch or mix automated -- but FL bypasses a slot switched
      * off: its mix moving moves nothing then, unless its switch moves too
-     * (who are u idea 2's buildup: an EQ off, its mix ramped, the bass
+     * (a buildup seen: an EQ off, its mix ramped, the bass
      * cut by it here, not in FL) */
     const int bits = i > 0 && b->placed ? daw_flp_slot_automated(b, i, k) : 0;
     const int moved = (bits & 1) || (bits && s->on != 0);
@@ -744,7 +744,7 @@ static DAW_DEVICE *keyable(DAW_CHAIN *ch, size_t at, DAW_DEVICE *first) {
 }
 
 /* a vocoder modulated by its sidechain with nothing routed there would
- * be silence -- on a bus (who are u idea 2's pre master) the song's: off,
+ * be silence -- on a bus (a pre-master bus) the song's: off,
  * its input passing, as the placeholder it was played (FL plays the
  * song); how many, in ch and the racks in it */
 static size_t unkeyed(DAW_CHAIN *ch) {

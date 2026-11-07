@@ -1,4 +1,4 @@
-/* An audio clip in the part under the Arrangement (d3d; the user's call:
+/* An audio clip in the part under the Arrangement (d3d; decided:
  * gain, fades and trims): what it plays, its waveform as it sounds --
  * the gain and the fades applied -- across the part, and its controls:
  * its gain, fades, and warping (d7: Re-Pitch -- on, it follows the

@@ -1,4 +1,4 @@
-/* A Kilohearts plugin in an FL project (ctui-wm's notes/vst-replace.md
+/* A Kilohearts plugin in an FL project (notes/vst-replace.md
  * v2, v3): its VST3 component state read (khs.c) and made one of our
  * devices where we have one (khs_build.c) -- remembered as made ours, so
  * its automation (by Kilohearts' VST3 indices, unknown) is reported, not

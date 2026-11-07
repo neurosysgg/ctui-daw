@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.dynamics (v4c, ctui-wm's notes/vst-replace.md): Kilohearts'
+/* daw.dynamics (v4c, notes/vst-replace.md): Kilohearts'
  * Dynamics, one band of c-µdsp's up / down compressor by its slopes --
  * an input gain into a detector (peak or RMS); above the high threshold
  * the high ratio compresses; below the low one the low ratio compresses
@@ -14,7 +14,7 @@
  * an expansion's cut stops at -120 dB. The gains and the mix glide; the
  * rest moves at once, the detector's attack and release smoothing it.
  *
- * Appended (ctui-wm's notes/vst-replace.md "Kilohearts' Dynamics,
+ * Appended (notes/vst-replace.md "Kilohearts' Dynamics,
  * measured"): a third detector, power -- c-µdsp's: the mean square of
  * both channels through a one-pole, attack rising, release falling, the
  * gain the curve's at once (Kilohearts' own) --, a lookahead (0-10 ms:

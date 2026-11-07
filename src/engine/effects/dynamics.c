@@ -354,7 +354,7 @@ const DAW_DEVICE_TYPE daw_gate_type = {
 static const char *const LIM_AHEAD[] = {"1.5 ms", "3 ms", "6 ms", "2 ms"};
 static const float LIM_AHEAD_MS[] = {1.5f, 3.0f, 6.0f, 2.0f};
 /* the release: gain -- the gain back toward unity (ours); level --
- * Kilohearts' Limiter's (measured, ctui-wm's notes/vst-replace.md "The
+ * Kilohearts' Limiter's (measured, notes/vst-replace.md "The
  * Kilohearts leftovers"): the level over the ceiling let go toward the
  * input's, its distance halved each release (c-µdsp's UDSP_LIMITER_LEVEL;
  * a frame less late) */

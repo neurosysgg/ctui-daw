@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The screen's slow work off its thread (ctui-wm's notes/daw-threads.md
+/* The screen's slow work off its thread (notes/daw-threads.md
  * u1): a job's run() on the loader's one thread -- a file read, a sample
  * converted, a project loaded -- then its apply() back on the UI thread,
  * which owns the model, when the UI collects it. The fd turns readable

@@ -141,7 +141,7 @@ static int plans_build(DAW_ENGINE *e, SONG *s, const DAW_PROJECT *p, char *err,
     if (e->window && e->latest) {
       /* a track live in the song before stays live: the ahead side,
        * a window ahead, can't take an instance the live side is still
-       * playing (ctui-wm's notes/daw-threads.md a4) -- one live because
+       * playing (notes/daw-threads.md a4) -- one live because
        * it was played on the keyboard (ui_keep), armed, learned */
       for (size_t i = 0; i < p->n_tracks; i++) {
         size_t t;

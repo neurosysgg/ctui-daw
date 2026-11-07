@@ -283,5 +283,5 @@ the graph reports, the round trip heard, and the difference as a
 source's first channel; CHANNEL counts from 1. Exit 1 if no click was heard.
 
 ```sh
-ctui-daw latency --input alsa_input.usb-Scarlett:1
+ctui-daw latency --input alsa_input.usb-Interface:1
 ```

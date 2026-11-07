@@ -8,7 +8,7 @@
 #include "device.h"
 #include "tempo.h"
 
-/* The project as edited: Ableton's model (notes/daw.md in ctui-wm,
+/* The project as edited: Ableton's model (notes/daw.md,
  * "Groups, racks, macros").
  *
  * - Tracks in arranger order; a track's `parent` is the group track it
@@ -272,10 +272,10 @@ typedef struct {
  * they come out (mid + side left, mid - side right); left / right: chain
  * 0 the left in both channels, chain 1 the right, each giving back its
  * own channel; bands at 12 dB: the bands' split at 12 dB an octave
- * (Linkwitz-Riley's second order: LFOTool's split, ctui-wm's
- * notes/vst-replace.md step 2), appended; bands at linear phase: the
+ * (Linkwitz-Riley's second order: LFOTool's split, notes/vst-replace.md
+ * step 2), appended; bands at linear phase: the
  * bands' magnitudes Linkwitz-Riley's at zero phase, ~16 ms late
- * (Kilohearts' Multipass, ctui-wm's notes/render-tests.md), appended.
+ * (Kilohearts' Multipass, notes/render-tests.md), appended.
  * The chains past those get nothing. */
 typedef enum {
   DAW_RACK_WHOLE,
@@ -329,7 +329,7 @@ typedef enum {
   DAW_MOD_RELEASE,
   DAW_MOD_R_SLOPE,
   /* an LFO's or a random one's (DAW_MOD_RETRIGS): back to its phase at a
-   * note on -- once (LFOTool's Env, ctui-wm's notes/vst-replace.md v6):
+   * note on -- once (LFOTool's Env, notes/vst-replace.md v6):
    * then a cycle and held at its end until the next */
   DAW_MOD_RETRIG,
   /* an LFO's drawn shape (its shape DAW_MOD_DRAWN): a count, then
@@ -349,7 +349,7 @@ enum { DAW_RETRIG_OFF, DAW_RETRIG_ON, DAW_RETRIG_ONCE, DAW_MOD_RETRIGS_N };
 #define DAW_RACK_ALL DAW_RACK_MOD(DAW_RACK_MODS, 0)
 /* an effect rack's own dry / wet (% of its chains' sum, the rest what
  * came in) and output gain (dB) after them (Kilohearts' containers have
- * both: ctui-wm's notes/vst-replace.md v4b); the other racks haven't
+ * both: notes/vst-replace.md v4b); the other racks haven't
  * them. Automatable, a macro's or a modulator's to move as the split
  * points are. */
 #define DAW_RACK_MIX DAW_RACK_ALL
@@ -434,7 +434,7 @@ typedef struct {
   int split;
   /* an effect rack's dry (its dry / wet's) through a crossover the same as
    * the first band split in its first chain, the bands summed: Kilohearts'
-   * Multipass, whose dry is its split's sum (measured: ctui-wm's
+   * Multipass, whose dry is its split's sum (measured:
    * notes/render-tests.md) -- 0 the input as it came (saved) */
   int dry_bands;
   /* the notes a rack's modulators hear (d13b, an envelope's, a note's

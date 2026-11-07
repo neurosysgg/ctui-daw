@@ -5,7 +5,7 @@
 
 #include "import/library.h"
 
-/* The browser pane's logic (d2e; the user's call): places, then folders
+/* The browser pane's logic (d2e; decided): places, then folders
  * listed -- subfolders first, then the audio files, SFZ instruments and
  * presets (.json), each by name ignoring case, hidden ones left out -- a
  * cursor through them, kept in view. No drawing (screen.c draws it, the
@@ -51,7 +51,7 @@ typedef struct {
   int index, depth;
 } DAW_BROWSER_ENTRY;
 
-/* the plugins the Plugins place lists (the user's call, d6c: Ableton's
+/* the plugins the Plugins place lists (decided, d6c: Ableton's
  * Plug-Ins -- Instruments / Effects, the vendor, the plugin), the
  * caller's (io/plugins/plugins.c's list, as the screen hands it over) */
 typedef struct {

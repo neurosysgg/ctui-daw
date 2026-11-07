@@ -71,7 +71,7 @@ int daw_cli_count(const char *opt, const char *text, uint32_t lo, uint32_t hi,
   return 1;
 }
 
-/* a render's threads (ctui-wm's notes/daw-threads.md p2): --threads N,
+/* a render's threads (notes/daw-threads.md p2): --threads N,
  * else config.json's "threads", 0 (either) a physical core each; NULL
  * for one */
 static DAW_POOL *render_pool(int asked) {

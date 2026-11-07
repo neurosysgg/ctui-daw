@@ -6,7 +6,7 @@
 
 #include "engine/model.h"
 
-/* .dawproject import (d3e; the user's calls, ctui-wm's notes/daw.md
+/* .dawproject import (d3e; the calls made, notes/daw.md
  * "d3e"): Bitwig's open interchange format -- a zip holding
  * project.xml (Project.xsd), metadata.xml, the audio and the plugins'
  * states -- into a project, once (no export: the native format stays

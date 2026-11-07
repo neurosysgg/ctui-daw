@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.shifter (v4d5, ctui-wm's notes/vst-replace.md): Ableton's
+/* daw.shifter (v4d5, notes/vst-replace.md): Ableton's
  * Shifter in its frequency mode, Kilohearts' Frequency Shifter -- every
  * partial moved by shift Hz (up, or down below 0), not in pitch: the
  * input as an analytic signal (Olli Niemitalo's pair of allpass chains,

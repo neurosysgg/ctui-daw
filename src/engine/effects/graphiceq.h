@@ -4,8 +4,8 @@
 #include "engine/device.h"
 
 /* daw.graphiceq: a graphic EQ of 31 bands a third of an octave apart,
- * Kilohearts' Carve EQ's (ctui-wm's notes/vst-replace.md "Carve EQ,
- * measured"; the user's call: a device of its own) -- c-µdsp's geq.c:
+ * Kilohearts' Carve EQ's (notes/vst-replace.md "Carve EQ,
+ * measured"; decided: a device of its own) -- c-µdsp's geq.c:
  * zero-latency matched bells whose gains are solved from the curve drawn
  * (+-16 dB a band), so the response passes through it at the centres.
  * Two curves, A and B: left and right, or mid and side (the default);

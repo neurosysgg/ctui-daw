@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* a state.json past this is refused (the user's largest: 2.6 MB) */
+/* a state.json past this is refused (the corpus' largest: 2.6 MB) */
 #define STATE_MAX (64u << 20)
 
 static uint32_t le32(const uint8_t *p) {
@@ -135,7 +135,7 @@ int daw_khs_enabled(const CTUI_JSON *model) {
   return daw_khs_bool(ctui_json_get(model, "defaults"), "enabled", 1);
 }
 
-/* the modules seen in the user's projects (top level and snapped in);
+/* the modules seen in the corpus' projects (top level and snapped in);
  * equalizer's name is a guess (it's only ever snapped in) */
 static const DAW_KHS_MODULE MODULES[] = {
     {"bitcrush", "Bitcrush", DAW_KHS_EFFECT},

@@ -501,8 +501,8 @@ static void test_resolve(void) {
   daw_project_free(p);
 }
 
-/* a file's lane on a plugin not scanned when it's read (the user's alien
- * house, 2026-11-02: a launch with Serum 2 missing from the cache lost its
+/* a file's lane on a plugin not scanned when it's read (a test project,
+ * 2026-11-02: a launch with Serum 2 missing from the cache lost its
  * lanes, and a save would have kept them lost): kept by the plugin's id,
  * written back by it, bound once the plugin turns up */
 static void test_resolve_lane_by_id(void) {

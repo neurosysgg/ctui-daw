@@ -1,7 +1,7 @@
 #ifndef DAW_KHS_H
 #define DAW_KHS_H
 
-/* Kilohearts' plugin states (ctui-wm's notes/vst-replace.md v2): every
+/* Kilohearts' plugin states (notes/vst-replace.md v2): every
  * kHs module, Disperser, Faturator, Multipass, Snap Heap and Phase Plant
  * keep their VST3 component state as a u32 1, a u32 length and a zip
  * holding `state.json` -- {meta, version, preset, model}. The model is

@@ -1,5 +1,5 @@
-/* FL's own effects as ours (fl4; the user's calls, ctui-wm's
- * notes/flp.md "fl4"): a mixer slot's Fruity plugin read from its state
+/* FL's own effects as ours (fl4; the calls made, notes/flp.md
+ * "fl4"): a mixer slot's Fruity plugin read from its state
  * (213) and built from our devices, its automation by FL's index onto
  * their parameters --
  *
@@ -14,13 +14,13 @@
  * - Vocodex -> our vocoder (flp_vocodex.c).
  *
  * The layouts are DawVert's (read as documentation); the scales its
- * where it has them, else read off the defaults the user's projects
+ * where it has them, else read off the defaults the corpus' projects
  * hold most (1000 a linear 1.0 in the limiter, 128 one in the levels,
  * 192 a beat in the delay's time) -- guesses until FL itself pins them,
  * reported. FL's automation value is taken as 0..1 of a parameter's raw
  * range (DawVert's dataset's minimum and maximum).
  *
- * VST2s made ours the same way (ctui-wm's notes/vst-replace.md): mda
+ * VST2s made ours the same way (notes/vst-replace.md): mda
  * Overdrive -> our saturator on c-µdsp's root curve; Xfer's OTT -> our
  * Multiband Dynamics, its curves measured; Xfer's LFOTool -> a rack's
  * drawn LFO on a Utility's level (flp_lfotool.c); iZotope's Ozone Imager
@@ -424,7 +424,7 @@ static DAW_DEVICE *mda_overdrive(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
   return several ? rack : d;
 }
 
-/* Xfer's OTT, measured (ctui-wm's notes/vst-replace.md v5: the plugin
+/* Xfer's OTT, measured (notes/vst-replace.md v5: the plugin
  * under wine, its curves fitted with ours): three bands split at 88 Hz
  * and 2.5 kHz, each pulled up below one threshold and down above
  * another, a makeup gain, a boost of at most 35 dB and no floor. Its 19

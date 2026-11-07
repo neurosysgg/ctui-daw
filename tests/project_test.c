@@ -526,7 +526,7 @@ static void test_inputs(void) {
   DAW_TRACK *a = daw_track_add(p, "Vox", DAW_TRACK_AUDIO, -1);
   DAW_TRACK *b = daw_track_add(p, "Gtr", DAW_TRACK_AUDIO, -1);
   daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
-  a->input.source = strdup("alsa_input.usb-Focusrite \"2i2\"");
+  a->input.source = strdup("alsa_input.usb-Generic \"io2\"");
   a->input.channel = 1;
   a->input.channels = 1;
   a->monitor = DAW_MONITOR_IN;
@@ -538,7 +538,7 @@ static void test_inputs(void) {
   const DAW_TRACK *qa = q ? q->tracks[0] : NULL, *qb = q ? q->tracks[1] : NULL;
   DAW_TEST_ASSERT(
       qa && qa->input.source &&
-          !strcmp(qa->input.source, "alsa_input.usb-Focusrite \"2i2\"") &&
+          !strcmp(qa->input.source, "alsa_input.usb-Generic \"io2\"") &&
           qa->input.channel == 1 && qa->input.channels == 1 &&
           qa->monitor == DAW_MONITOR_IN && qa->arm,
       "a track's input (its second channel, mono), In, armed");

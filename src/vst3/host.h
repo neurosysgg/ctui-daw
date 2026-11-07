@@ -3,9 +3,9 @@
 
 /* The helper's side of VST3 (ctui-daw-vst3, src/vst3/): what a host
  * hands a plugin, in C over Steinberg's generated C API
- * (vendor/vst3_c_api, the user's call, session 237). Only the helper
+ * (vendor/vst3_c_api, decided, session 24). Only the helper
  * and the test plugin include it: the DAW itself never loads a plugin
- * (ctui-wm's notes/daw.md "d6+: the calls": isolated, a process per
+ * (notes/daw.md "d6+: the calls": isolated, a process per
  * instance).
  *
  * COM in C: an object is a struct whose first member is its interface

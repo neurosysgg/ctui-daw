@@ -3,7 +3,8 @@
  * helper plays one (hostcore.h), on what wine can reach of the DAW's
  * (io/plugins/wine.h): the block a memfd, the control channel a pipe each way,
  * a block's wake a byte on a pipe each way (asked, done) where Linux has
- * futexes -- wine runs no futex of a Windows program's. FDS names them
+ * futexes -- wine runs no futex of a Windows program's (a raw futex
+ * syscall from one fails with STATUS_INVALID_PARAMETER). FDS names them
  * as the DAW's ("PID:BLOCK,IN,OUT,ASKED,DONE"), each opened as
  * Z:\proc\PID\fd\N: wine's server opens a program's files, so not
  * /proc/self. No editor; the controller's edits go out from a thread of

@@ -2,7 +2,7 @@
 # keyed without line numbers. Each group's comment says why it stays --
 # a false positive (and why), or a deliberate choice. New findings get
 # fixed, or land here with a reason, never silently via --update alone.
-# First triaged in session 59 (lint's port from ctui-mus / ctui-wm).
+# First triaged in session 59 (lint's port from a sibling project).
 # a contract the callers keep: they pass a non-NULL object (the realtime
 # side's plan, a track, an opened driver); the NULL path is an earlier
 # allocation the caller already checked

@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
-/* Freezing a track (d9e, Ableton's; ctui-wm's notes/daw.md "d9d: the
+/* Freezing a track (d9e, Ableton's; notes/daw.md "d9d: the
  * look"): its menu's Freeze Track renders it offline (io/freeze.h) in a
  * box with its progress, Esc cancelling; done, the file is its sample
  * and the track is frozen -- an undo step -- its clips and devices out

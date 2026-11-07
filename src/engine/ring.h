@@ -11,8 +11,7 @@
  * refuses the push. head is the producer's, tail the consumer's: the
  * producer writes a slot and then publishes head (release), the consumer
  * reads head (acquire) before the slot, and the same the other way for
- * a slot coming free. ctui-mus's router/ring_buffer.h is the lossy
- * float version of the same shape. */
+ * a slot coming free. */
 
 typedef struct {
   unsigned char *slots;

@@ -214,7 +214,7 @@ int daw_cli_cmd_play(int argc, char **argv) {
   daw_plugins_bridge(&host, 0);
   if (e) {
     daw_engine_set_host(e, &host);
-    /* playing ahead (ctui-wm's notes/daw-threads.md "a"): --ahead MS,
+    /* playing ahead (notes/daw-threads.md "a"): --ahead MS,
      * else config.json's "ahead" (ms; 0 off), DAW_ENGINE_AHEAD_MS
      * without one */
     const int ms =
@@ -241,7 +241,7 @@ int daw_cli_cmd_play(int argc, char **argv) {
     daw_project_free(p);
     return 1;
   }
-  /* the ops on threads (ctui-wm's notes/daw-threads.md p3): --threads
+  /* the ops on threads (notes/daw-threads.md p3): --threads
    * N all along, else up to config.json's "threads" (0 a physical core
    * each) as the song needs them, from the count it last ran on (the
    * hint, a project folder's by the folder); the song built again to run

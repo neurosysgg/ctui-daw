@@ -4,8 +4,8 @@
 #include "engine/device.h"
 
 /* daw.mbdynamics: multiband dynamics at linear phase, iZotope Ozone 11's
- * Dynamics' (ctui-wm's notes/vst-replace.md "Ozone 11", its laws measured;
- * the user's call: a device of its own, one a channel in a mid / side
+ * Dynamics' (notes/vst-replace.md "Ozone 11", its laws measured;
+ * decided: a device of its own, one a channel in a mid / side
  * rack). Up to four bands, split as daw.imager splits (the bilinear
  * Butterworth run forward and backward: c-µdsp's udsp_xover_fir, by
  * partitioned convolution; 8 ms late); in each a compressor on the band

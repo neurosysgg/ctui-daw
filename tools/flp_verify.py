@@ -69,7 +69,7 @@ def events(b):
         elif i < 128:
             n = 2
         elif i < 192:
-            # FL 25.2+: the first 172 three bytes (ctui-wm's notes/flp.md)
+            # FL 25.2+: the first 172 three bytes (notes/flp.md)
             n = 3 if i == 172 and first172 and b[p:p + 3] == b"\x01\x01\x00" \
                 else 4
             if i == 172:

@@ -27,8 +27,8 @@ static const DAW_PARAM_INFO INFO[TS_PARAMS] = {
     {7, "dry/wet", "%", 0, 100, 100, LIN, NULL, A, G_OUT, "mix"},
 };
 
-/* Kilohearts' Transient Shaper measured through tools/winhost (ctui-wm's
- * notes/vst-replace.md "The Transient Shaper"): every time below in ms
+/* Kilohearts' Transient Shaper measured through tools/winhost
+ * (notes/vst-replace.md "The Transient Shaper"): every time below in ms
  * at speed 1, fitted to its renders of steps, ramps, dips and bursts.
  *
  * The level: the louder channel's |x| through two linear followers side

@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.rackmix (ctui-wm's notes/vst-replace.md v4b): an effect rack's dry
+/* daw.rackmix (notes/vst-replace.md v4b): an effect rack's dry
  * / wet and output gain (model.h's DAW_RACK_MIX, DAW_RACK_GAIN), made by
  * the plan for every effect rack -- not a device: no picker, no panel;
  * the rack's two knobs are forwarded to it as its split points are to

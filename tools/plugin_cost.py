@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real plugins against the devices that replace them, CPU only.
 
-ctui-wm's notes/daw-compare.md. A pair is one state of a Windows VST3 (a song
+notes/daw-compare.md. A pair is one state of a Windows VST3 (a song
 imported with --keep-plugins) and what the plain import made of the same slot.
 Both sides time the same thing the same way: N instances in a row on one
 pinned thread, a block at a time, the time inside the DSP's process only. The

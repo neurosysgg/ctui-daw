@@ -1,7 +1,7 @@
 #ifndef DAW_WINE_H
 #define DAW_WINE_H
 
-/* Windows VST3s under wine (ctui-wm's notes/render-tests.md "The bridge
+/* Windows VST3s under wine (notes/render-tests.md "The bridge
  * under wine"): with $CTUI_DAW_WINE naming a wine prefix (unset:
  * ~/.cache/ctui-daw/winhost when there's one; set to anything that isn't
  * a path, e.g. "off": none), its

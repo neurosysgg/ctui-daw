@@ -48,7 +48,7 @@
  * one */
 typedef struct {
   DAW_PLAN *plan;
-  /* playing ahead (ctui-wm's notes/daw-threads.md "a"): the tracks that
+  /* playing ahead (notes/daw-threads.md "a"): the tracks that
    * can, in a plan of their own the ahead side runs (engine_ahead.c),
    * plan taking their outputs from its slots (NULL: plan alone) -- the
    * slots' frames through ring (ring_frames of them a slot, slot k's at
@@ -70,7 +70,7 @@ typedef struct {
   _Atomic uint64_t ring_r; /* ring: frames the live side's done with */
 } SONG;
 
-/* A block the ahead side rendered (ctui-wm's notes/daw-threads.md a2),
+/* A block the ahead side rendered (notes/daw-threads.md a2),
  * what the live side replays: the song and frames it's of, where the
  * playhead was (what went into the plans), the transport, what changed
  * before it, and where its slots' frames are in the song's ring (its
@@ -168,7 +168,7 @@ struct DAW_ENGINE {
    * song position, the score's cursor and the cuts, renders the ahead
    * plan and hands each block to the live side as a record (recs). On
    * the realtime thread before the live side each cycle for now (W = 0:
-   * ctui-wm's notes/daw-threads.md a2) */
+   * notes/daw-threads.md a2) */
   struct {
     DAW_RING in; /* CMD: what the live side forwards */
     SONG *song;  /* the song it renders (the live side's may be older) */

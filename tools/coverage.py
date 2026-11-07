@@ -11,7 +11,7 @@ also plays the screens, build-cov/bin/screens, with the instrumented app), then 
 with the binaries: the raw counts merged (build/cov/merged.profdata) and
 reported per module (src/engine, src/ui/screen, ...): lines and
 functions run, out of how many. Only our sources count (not vendor/, the
-tests or tools). Taken from ctui-mus's (itself ctui-wm's).
+tests or tools). Taken from a sibling project's.
 
 --files lists each file instead (the least covered first), --under PATH
 only those under PATH (`--under src/ui/screen --files`), --html also writes

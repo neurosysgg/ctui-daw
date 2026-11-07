@@ -6,7 +6,7 @@
 /* An audio clip's waveform in its detail view as pixels, zoomed anywhere
  * from the whole clip to single samples. The Arrangement's zoom is whole
  * ticks a column; this one is frames of the clip per pixel, a double, and
- * stays here (the user's call). Three levels by what a pixel covers:
+ * stays here (decided). Three levels by what a pixel covers:
  * the peaks (their bins, band colours); under a bin the samples' min and
  * max; under a sample a line through them, dots on them. */
 

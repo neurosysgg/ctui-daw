@@ -10,7 +10,7 @@
 
 #include "io/loader.h"
 
-/* The loader (ctui-wm's notes/daw-threads.md u1a): jobs run on its
+/* The loader (notes/daw-threads.md u1a): jobs run on its
  * thread in the order posted and applied on the caller's when collected,
  * the fd readable while one waits; a cancelled key's job never applied
  * (queued, running or done); its progress readable meanwhile; freed with

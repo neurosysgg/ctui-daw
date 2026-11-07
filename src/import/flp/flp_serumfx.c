@@ -1,5 +1,5 @@
 /* Xfer's SerumFX (Serum 1's effects, a VST2 "YsfX") made ours: daw.serumfx
- * (ctui-wm's notes/vst-replace.md "SerumFX made ours"). FL keeps its chunk
+ * (notes/vst-replace.md "SerumFX made ours"). FL keeps its chunk
  * (record 53 past 21 bytes): zlib of Serum's preset layout, a second zlib
  * stream, the first's compressed length. The layout holds the plugin's
  * parameters as floats 0..1 -- its first 228 at 13408, the rest at 19168

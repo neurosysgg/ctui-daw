@@ -371,7 +371,9 @@ void daw_bridge_process(void *st, const DAW_PROCESS *p) {
  * (LSP's): live a restart rebuilds the song (d9c), a render can't -- its
  * plan aligns once. So its first question sends the plugin alone one silent
  * block, what's waiting for it among its changes, then reads the figure;
- * nothing else in the plan hears of it. */
+ * nothing else in the plan hears of it. The block moves the plugin's
+ * free-running state (LFOs, random generators) 256 frames on before the
+ * song starts. */
 static void offline_settle(DEV *d) {
   static const DAW_PROCESS none;
   float silence[256 * 2] = {0};

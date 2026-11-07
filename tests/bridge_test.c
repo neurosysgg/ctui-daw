@@ -595,7 +595,7 @@ static void test_render(void) {
                   "sounding");
 }
 
-/* p4 (ctui-wm's notes/daw-threads.md): the plugins' round trips
+/* p4 (notes/daw-threads.md): the plugins' round trips
  * overlapped -- a task reaching a plugin parks while its helper works, its
  * thread taking other tasks meanwhile, on one thread as on a pool. Six
  * tracks of a voice and two gains, x0.5 then x2 (exact: the track as

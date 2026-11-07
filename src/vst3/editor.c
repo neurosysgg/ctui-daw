@@ -51,7 +51,7 @@ static Steinberg_uint32 one(void *self) {
 
 /* the size hints: fixed at the plugin's size, even for a view that
  * resizes (it does so itself: Surge's zoom) -- a window manager floats
- * a fixed window at its own size (ctui-wm's river WM, sway) where it
+ * a fixed window at its own size (a river WM, sway) where it
  * would tile another */
 static void hints(DAW_VST3_EDITOR *e) {
   uint32_t h[18] = {0};

@@ -7,8 +7,8 @@
 #include "engine/model.h"
 
 /* FL Studio's project (.flp), or FL's zipped package of one with its
- * samples, imported into a project once (fl1-fl4; the user's calls,
- * ctui-wm's notes/flp.md): no export, the native format stays
+ * samples, imported into a project once (fl1-fl4; the calls made,
+ * notes/flp.md): no export, the native format stays
  * project.json.
  *
  * What comes across: the tempo and time signature (and the playlist's
@@ -56,7 +56,7 @@ typedef struct {
   void *user;
   /* an impulse response read whole into p (a Kilohearts Convolver's): a
    * path in Kilohearts' factory content ("Impulse Responses/...", factory
-   * 1: the user's copy under the Impulses folder's User/Kilohearts) or a
+   * 1: a copy under the Impulses folder's User/Kilohearts) or a
    * file's (0: one state() kept); NULL with the reason in err */
   DAW_SAMPLE *(*impulse)(void *user, DAW_PROJECT *p, const char *path,
                          int factory, char *err, size_t errlen);

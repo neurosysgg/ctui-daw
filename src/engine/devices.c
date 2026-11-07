@@ -48,7 +48,7 @@
 #include "modulator.h"
 
 /* The built-in devices: c-µdsp's blocks behind the device ABI. The
- * tracker ones (utrk.*) do what µOS's utracker does, to the bit: a
+ * tracker ones (utrk.*) do what utracker does, to the bit: a
  * project imported from a .utrk renders what tracker_core --export
  * renders (tests/utrk_test.c). */
 

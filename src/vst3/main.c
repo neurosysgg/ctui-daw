@@ -9,7 +9,7 @@
 #include "scan.h"
 
 /* ctui-daw-vst3: the process a VST3 plugin lives in, apart from the DAW
- * (ctui-wm's notes/daw.md "d6+: the calls": a crash or a hang takes this
+ * (notes/daw.md "d6+: the calls": a crash or a hang takes this
  * process, never ctui-daw): `scan`, what a bundle holds (d6a); `host`,
  * one instance played through the bridge (d6b; hosting.h). */
 

@@ -31,7 +31,7 @@
 #define MAX_CHANNELS 8
 /* tone: a tilt of TONE_DB an octave at +-100 % round TONE_HZ, flat below
  * TONE_FLOOR_HZ, minimum phase (Kilohearts' Convolver's, measured
- * through the plugin: within -23..-40 dB of its responses; ctui-wm's
+ * through the plugin: within -23..-40 dB of its responses;
  * notes/render-tests.md) -- and the frames it rings on past the response
  * (at -100 % its -60 dB is ~200 ms, the floor's corner) */
 #define TONE_HZ 700.0

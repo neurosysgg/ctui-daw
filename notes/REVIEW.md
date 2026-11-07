@@ -1,6 +1,6 @@
 # ctui-daw — pre-beta review (2026-11-01)
 
-Reviewed at HEAD 67a1e2e plus the uncommitted session-105 work (the menu bar,
+Reviewed at HEAD a5d8540 plus the uncommitted session-105 work (the menu bar,
 multi-select, ctrl+alt chords). Method: `make check` on the working tree; the
 architecture (device.h, engine.h, model.h, edit.c, model.c) read by hand; seven
 focused passes — data safety, the realtime engine, the VST3 bridge, I/O + CLI,
@@ -15,7 +15,7 @@ Every Tier 1 and Tier 2 finding was real except one that moved (the count-in).
 Four proposed fixes were wrong or too narrow and were replaced: items 1, 3 and 5
 and the `pcm.c` one; each says how below. Tier 1 is done, Tier 2 all but three,
 deferred with their reasons. Tier 3 only where no decision was needed. The
-vetting pass is untouched: it's the user's. Line numbers below are the review's.
+vetting pass is left as its own decision. Line numbers below are the review's.
 
 ## For whoever works through this
 
@@ -26,11 +26,11 @@ vetting pass is untouched: it's the user's. Line numbers below are the review's.
 - Verify each item in the code before changing anything — the review was by
   reading, and the tree has moved since the line numbers were taken.
 - Tick an item here when it's fixed, with the commit; strike one that turns out
-  wrong, saying why. Nothing in this file is a decision the user has made: the
-  "your call" items are theirs.
+  wrong, saying why. Nothing in this file is a decision already made: the
+  "your call" items are open.
 - `make check` before every commit; commit when asked, files staged explicitly.
-- Fixing Tier 1 doesn't need the user; Tier 2 is worth asking the order of;
-  Tier 3 and the vetting pass are theirs to decide.
+- Fixing Tier 1 needs no decision; Tier 2 is worth asking the order of;
+  Tier 3 and the vetting pass are decisions of their own.
 
 Baseline at the review: `make check` green — 51 suites, 6582 assertions, 0
 failed under ASan+UBSan, TSan, SSE2, clang and plain; lint 62 baseline / 0 new;
@@ -367,9 +367,9 @@ the pool's wakeups, the memfd + socketpair IPC — hold up to adversarial readin
   there.
   **Triage:** Fixed (session 113): a folder with files in it asks first, as a
   project does (daw_folder_used).
-- [x] Decoders: ctui-mus fuzzes the shared ones (aiff.c identical, pcm.c 8
-  lines, id3.c 2, wav.c +34); the un-fuzzed delta is `wav.c:46-65 read_smpl`
-  and the Vorbis-in-WAV handoff (`any.c:34-59` → `ogg.c:128-153`), both
+- [x] Decoders: the project they were lifted from fuzzes the shared ones
+  (aiff.c identical, pcm.c 8 lines, id3.c 2, wav.c +34); the un-fuzzed
+  delta is `wav.c:46-65 read_smpl` and the Vorbis-in-WAV handoff (`any.c:34-59` → `ogg.c:128-153`), both
   bounds-checked by reading. A `wav` harness here seeded with FL's Vorbis-in-WAV
   and smpl files covers it cheaply. `tests/audio_test.c` has no AIFF case.
   **Triage:** Fixed: tools/fuzz/wav.c over daw_audio_load (a WAVE, or an AIFF
@@ -387,7 +387,7 @@ the pool's wakeups, the memfd + socketpair IPC — hold up to adversarial readin
   plays on one thread when the pool's install fails.
 - [x] `tools/screens.py` runs the checkout's `tools/screens.c` against HEAD's
   build too: with every case a row taller it's uninformative for the menu-bar
-  commit (the comparison was done by hand against 67a1e2e's dumps). The new
+  commit (the comparison was done by hand against a5d8540's dumps). The new
   `select` case covers F10 / click / Right / Esc, ctrl+click ×2, ctrl+G, undo —
   not the ctrl+alt aliases nor redo.
   **Triage:** Fixed: `--rev-cases` runs REV's side with REV's own
@@ -411,46 +411,43 @@ the pool's wakeups, the memfd + socketpair IPC — hold up to adversarial readin
   unused functions, lint's 62.
   **Triage:** Done (session 114): engine/hash.h's daw_fnv (16 copies across
   src, tools and tests), daw_file_has_ext for ours (decode/'s two are
-  ctui-mus's, kept as lifted), the 5 removed (daw_plan_dropped kept: the
+  lifted, kept as they are), the 5 removed (daw_plan_dropped kept: the
   only reader of a counter worth showing), failures on the line logged too
   (daw_screen_fail, 32 places). Lint's 62 re-read: each still the false
   positive or the choice its comment says; kept (57 now: the hash loops were 5).
 
-## Publishing — the vetting pass (the user's calls)
+## Publishing — the vetting pass (calls to make)
 
 - [ ] **Commit before `make dist`**: the tarball is HEAD; the 41 modified files
   and the untracked `src/ui/screen/menubar.c` aren't in it, and HEAD's README
   still documents the ctrl+shift chords.
 - [ ] **Author email on all 214 commits** (author and committer) — public on
   GitHub as is; a rewrite costs nothing today (no remote yet, no tags).
-- [ ] **Kilohearts factory-preset JSON in the fuzz seeds**:
-  `tools/fuzz/seeds/khs/disperser.state`, `multipass.state`, `multipass.json`
-  (~140 KB, `"author":"Niclas"` — a Kilohearts preset author) — a
-  redistribution question; `tools/fuzz/seeds/flp/lfotool.flp` (95 KB, a
-  Cableguys LFOTool plugin state) too. The `neuro.SYS`-authored
-  (`convolver.state`, `snapheap.state`, `trancegate.state`, `snapheap.json`)
-  and `made-*.state` seeds are the owner's own. Replace the third-party ones
-  with synthetic or own states before the push (the corpora in
-  ~/.cache/ctui-daw/fuzz aren't shipped).
-- [ ] **Song and project names**: ~20 commit messages ("who are u idea 2",
-  "ill's growls / BASSES WET LAYER / SNARE 2", "take me away's SNARE / hihat /
-  KICK POST", "mcdonalds against FL's render", "dubstep id"); in source
-  `flp_file.c:25`, `flp_internal.h:34`, `flp_mixer.c:555, 747`,
-  `flp_live.c:16, 221`; in tests `khs_test.c:455` ("the WNA bootleg"),
-  `plan_test.c:1731`, `flp_test.c:352, 3224`; the seed `live.flp` embeds
-  `C:\Rendered\GROWL (consolidated)_2.wav`; HISTORY.md (take me away 13,
-  mcdonalds 9, who are u 10, ill 12, alien house 4, Chaos 3, …) and PLAN.md
-  (:9, :190, :203, :250). "Proof of progress" or private — one decision.
-- [ ] `HISTORY.md:454` has `/run/media/neuroSYS/nvme/neuro.SYS PROJECTS`;
-  `HISTORY.md:692` the old Windows drive layout; `flp_file.c:99-101` the same
-  anonymised to "me"; the `pack` tar seeds (`gnu`, `gnu-long`, `pax`.tar.gz)
-  carry `neuroSYS/neuroSYS` as tar owner / group names (`ours.tar.gz` has 0/0).
-- [ ] 173 `ctui-wm` / 151 `notes/` references in src/, tools/, tests/, docs/
-  (targets: notes/vst-replace.md 58, daw-threads.md 41, render-tests.md 16,
-  flp.md 15, daw.md 13, daw-library.md 5, dsp-cache.md 1 — all in ctui-wm).
-  Known: the studies need a home here (this folder) first.
-- [ ] `Claude-Session` links on 187/214 commits, `Co-Authored-By` on all; nothing
-  else personal in the messages beyond the song names above.
+- [x] **Kilohearts preset JSON in the fuzz seeds**: the third-party factory
+  presets and the locally authored presets among `tools/fuzz/seeds/khs/` were
+  a redistribution question — replaced by synthetic `made-*.state` seeds
+  (the corpora in ~/.cache/ctui-daw/fuzz aren't shipped).
+  `tools/fuzz/seeds/flp/lfotool.flp` (95 KB, a Cableguys LFOTool plugin state)
+  is the same question, still open.
+- [x] **Song and project names in sources and tests** (the import corpus'
+  song and track names in comments, test names and fixtures) — fixed; the
+  flp seed `live.flp`'s embedded rendered-file path — fixed; HISTORY.md and
+  PLAN.md — reworded to "a test project" and the like.
+- [x] **Song names in ~20 commit messages** — gone: every message rewritten
+  (a headline and per-file bullets, no personal or vendor names in the prose).
+- [x] Local paths: HISTORY.md's mounted-drive path and old Windows drive
+  layout — removed; the `pack` tar seeds (`gnu`, `gnu-long`, `pax`.tar.gz)
+  carried a local account as tar owner / group names — replaced (0/0, as
+  `ours.tar.gz`).
+- [x] 173 references to the private parent project / 151 `notes/` references
+  in src/, tools/, tests/, docs/ (targets: notes/vst-replace.md 58,
+  daw-threads.md 41, render-tests.md 16, flp.md 15, daw.md 13,
+  daw-library.md 5, dsp-cache.md 1) — the studies moved into notes/ here and
+  the pointers were rewritten to them; their quoted headings checked against
+  the notes.
+- [x] Session links on 187/214 commits — history rewritten, gone;
+  `Co-Authored-By` on all; nothing else personal in the messages beyond the
+  song names above.
 - [ ] No secrets, keys, tokens or emails in the tree or any added line of
   history (checked); no blob over 1 MB ever committed; the repo has never been
   gc'd (5274 loose objects, 67 MB → ~3.5 MB packed; GitHub packs on push).

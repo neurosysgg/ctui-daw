@@ -22,7 +22,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-/* an .flp at most (who_are_u_idea_2's is 4 MB) */
+/* an .flp at most (a large project's is 4 MB) */
 #define FLP_MAX ((uint64_t)256 << 20)
 
 typedef struct {
@@ -91,9 +91,9 @@ int daw_flp_work_dir(const char *path, char *buf, size_t cap) {
 
 /* FL's whole path re-rooted (session 90): the drive FL saw is mounted
  * here, so its path less the drive letter is tried below each folder
- * the .flp is in, nearest first ("C:\\tekk samples\\a\\x.wav" as
- * /run/media/me/nvme/tekk samples/a/x.wav for an .flp under
- * /run/media/me/nvme); then with its leading folders dropped one at a
+ * the .flp is in, nearest first ("C:\\samples\\a\\x.wav" as
+ * /mnt/disk/samples/a/x.wav for an .flp under
+ * /mnt/disk); then with its leading folders dropped one at a
  * time, down to a folder and the file -- never the bare name, which
  * another project's "SNARE (consolidated).wav" would answer */
 static int rerooted(const FILES *f, const char *fl_path, char *out,

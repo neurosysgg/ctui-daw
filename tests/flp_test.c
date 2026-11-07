@@ -349,7 +349,7 @@ static unsigned char *song(size_t rs, size_t *n) {
   ev(&e, 99, 0);
   ev_wide(&e, 241, "Arrangement");
   BUF it = {0};
-  /* 0x1000 not muted (FL 26's, on clips that play: ill's whispers) */
+  /* 0x1000 not muted (FL 26's, on clips that play) */
   item(&it, rs, 0, 20481, 384, 0x1000, 0xffffffffu, 0, 1);
   item(&it, rs, 384, 20481, 96, 0, 96, 0, 1); /* its window from 96 */
   item(&it, rs, 768, 20481, 384, 0x2000, 0xffffffffu, 0, 1); /* muted */
@@ -1733,7 +1733,7 @@ static unsigned char *lfotool_song(size_t *n) {
   return f;
 }
 
-/* LFOTool made ours (ctui-wm's notes/vst-replace.md v6): an effect rack,
+/* LFOTool made ours (notes/vst-replace.md v6): an effect rack,
  * a Utility at level 0 its LFO moves all the way; the LFO drawn, unipolar,
  * 1/4, retriggered once, hearing the MIDI Out channel on its port; the
  * graph its gain (0 at the start, 1/2 a quarter in, 1 from halfway); one
@@ -3189,18 +3189,18 @@ static void item_on(BUF *o, uint32_t pos, uint16_t it, uint32_t len, int row,
   }
 }
 
-/* GROWL's MIDI (Bass) consolidated: its render "GROWL (consolidated)_2"
+/* WOBBLE's MIDI (Bass) consolidated: its render "WOBBLE (consolidated)_2"
  * over it (a fade in of 500 ms, at half its level; and a copy later,
  * nothing under it), on RENDER BUS (a Balance on); its pattern and Bass's
  * volume automation muted, Bass's insert's effects off; Lead's pattern
- * muted on the playlist track named GROWL; Pad's muted pattern of
+ * muted on the playlist track named WOBBLE; Pad's muted pattern of
  * another name, the main volume's muted automation -- all at once */
 static unsigned char *live_song(size_t *n) {
   BUF e = {0};
   static const char ver[] = "25.2.5.5319";
   ev_data(&e, 199, ver, sizeof ver);
   ev(&e, 156, 140000);
-  static const char *const PAT[] = {"GROWL", "Other", "Lead bit"};
+  static const char *const PAT[] = {"WOBBLE", "Other", "Lead bit"};
   for (int k = 0; k < 3; k++) {
     BUF ns = {0};
     const int chan[] = {0, 2, 1};
@@ -3220,8 +3220,8 @@ static unsigned char *live_song(size_t *n) {
   }
   ev(&e, 64, 3);
   ev(&e, 21, 4);
-  ev_wide(&e, 203, "[C] GROWL");
-  ev_wide(&e, 196, "C:\\Rendered\\GROWL (consolidated)_2.wav");
+  ev_wide(&e, 203, "[C] WOBBLE");
+  ev_wide(&e, 196, "C:\\Rendered\\WOBBLE (consolidated)_2.wav");
   ev(&e, 104, 2); /* into RENDER BUS */
   static const APT ramp[] = {{0, 0, 0, 0}, {4, 1, 0, 0}};
   auto_clip(&e, 4, ramp, 2);
@@ -3245,12 +3245,12 @@ static unsigned char *live_song(size_t *n) {
   free(it.b);
   unsigned char tr[12] = {5};
   ev_data(&e, 238, tr, sizeof tr);
-  ev_wide(&e, 239, "GROWL");
+  ev_wide(&e, 239, "WOBBLE");
   static const int to_master[] = {0};
   static const char *const fx[FLP_TEST_SLOTS] = {"Fruity Grinder"};
   static const char *const bus[FLP_TEST_SLOTS] = {"Fruity Balance"};
   insert(&e, NULL, 0x0c, NULL, NULL, 0);
-  insert(&e, "GROWL FX", 0x08, fx, to_master, 1); /* its effects off */
+  insert(&e, "WOBBLE FX", 0x08, fx, to_master, 1); /* its effects off */
   insert(&e, "RENDER BUS", 0x0c, bus, to_master, 1);
   unsigned char *f = flp_of(&e, n);
   free(e.b);
@@ -3276,8 +3276,8 @@ static void test_live(void) {
   const int was_off =
       was && was->chain.n_devices == 2 && was->chain.devices[1]->bypass;
   DAW_TEST_ASSERT(p && clip_muted(p, "Bass", 0) == 1 &&
-                      clip_muted(p, "[C] GROWL", 0) == 0 &&
-                      clip_muted(p, "[C] GROWL", 1) == 0,
+                      clip_muted(p, "[C] WOBBLE", 0) == 0 &&
+                      clip_muted(p, "[C] WOBBLE", 1) == 0,
                   "as FL has it: the render plays, the MIDI's muted (%s)", err);
   daw_project_free(p);
   free(report);
@@ -3290,8 +3290,8 @@ static void test_live(void) {
                       clip_muted(p, "Pad", 0) == 1,
                   "live: the MIDI under the render plays -- its pattern's, "
                   "the one on its playlist track; another stays muted");
-  DAW_TEST_ASSERT(p && clip_muted(p, "[C] GROWL", 0) == 1 &&
-                      clip_muted(p, "[C] GROWL", 1) == 0,
+  DAW_TEST_ASSERT(p && clip_muted(p, "[C] WOBBLE", 0) == 1 &&
+                      clip_muted(p, "[C] WOBBLE", 1) == 0,
                   "the render muted, its copy with nothing under it playing");
   const DAW_TRACK *bass = p ? track_named(p, "Bass") : NULL;
   DAW_TEST_ASSERT(bass &&
@@ -3309,7 +3309,7 @@ static void test_live(void) {
                                      "automation clips)") &&
                       strstr(report, "consolidated: 1 renders with no muted") &&
                       strstr(report, "1 inserts' effects on again, off in FL "
-                                     "once their part was rendered (GROWL "
+                                     "once their part was rendered (WOBBLE "
                                      "FX)"),
                   "reported (%s)", report ? report : "");
   /* the render's way after it, and its level, are its parts' too */
@@ -3345,7 +3345,7 @@ static void test_live(void) {
   free(report);
 }
 
-/* --- Xfer's SerumFX (ctui-wm's notes/vst-replace.md "SerumFX made ours") */
+/* --- Xfer's SerumFX (notes/vst-replace.md "SerumFX made ours") */
 
 #define SFX_LAYOUT 172736
 
@@ -3395,7 +3395,7 @@ static void serumfx_wrapper(BUF *w, const float *knobs, int comp_off) {
 }
 
 /* a pad into insert FX (flattened), three SerumFXs in its slots: the
- * growl chain's first (Downsample, shelves, Flg +), its second (the
+ * bass chain's first (Downsample, shelves, Flg +), its second (the
  * compressor off by its byte, Formant-I at the corpus' setting), and one
  * with its Reverb on */
 static unsigned char *serumfx_song(size_t *n) {
@@ -3475,7 +3475,7 @@ static void test_serumfx(void) {
           pv(a, "filter type") == SFX_COMB &&
           fabsf(pv(a, "comb freq") - 486.36f) < 0.05f &&
           near(pv(a, "filter mix"), 5.2632) && near(pv(a, "output"), 0),
-      "the growl chain's: hold 1 + 96 drive^2, the shelves' frequencies "
+      "a bass chain's: hold 1 + 96 drive^2, the shelves' frequencies "
       "on their log, +-24 dB, Q 0.4; Flg + at 486 Hz, 5 %%; 70 %% unity");
   DAW_TEST_ASSERT(pv(b, "dist on") == 0 && pv(b, "eq on") == 0 &&
                       pv(b, "filter type") == SFX_BANK &&
@@ -3496,7 +3496,7 @@ static void test_serumfx(void) {
   free(report);
 }
 
-/* --- FL's Patcher (ctui-wm's notes/flp.md "Patcher") ------------------- */
+/* --- FL's Patcher (notes/flp.md "Patcher") ------------------- */
 
 /* text as a Patcher keeps it: UTF-16LE, its NUL after */
 static void wide(BUF *o, const char *s) {
@@ -3712,7 +3712,7 @@ static void test_patcher(void) {
   free(report);
 }
 
-/* --- Vocodex (ctui-wm's notes/vst-replace.md "The vocoder") ------------- */
+/* --- Vocodex (notes/vst-replace.md "The vocoder") ------------- */
 
 /* a Vocodex state: its 13 maps at their defaults (two points each), the
  * 27 ints, no flags, no tone, a key */

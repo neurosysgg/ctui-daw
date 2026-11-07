@@ -4,7 +4,7 @@
   tools/lint.py compdb --cc CC < make-dry-run  > build/lint/compile_commands.json
   tools/lint.py [--update] [--gcc] [--ctu] [--all] [PATH...]
 
-Taken from ctui-wm's tools/lint.py. compdb turns `make -nB`'s compile
+Taken from a sibling project's tools/lint.py. compdb turns `make -nB`'s compile
 lines into a compilation database (`make lint` makes it in build/lint/;
 `make compile_commands.json` copies it to the top for clangd): every source with
 the exact flags its target builds it with, the first line naming a source
@@ -38,7 +38,7 @@ here, not a bug) and doesn't gate anything.
 --ctu also runs the analyzer across files (clang's cross-TU inlining,
 the sources parsed on demand; ctui's in the map too, so calls into it
 are followed) and lists what it finds beyond the one-file run, with
-lines; report only. (ctui-wm's first run, its session 189: one real, a
+lines; report only. (its first run there: one real, a
 heap overflow, among 91 paths a caller rules out.) `clang --analyze -Xclang -analyzer-output=text` with the same
 -analyzer-config (printed) shows a finding's path.
 """

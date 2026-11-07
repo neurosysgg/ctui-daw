@@ -2,7 +2,7 @@
  * slot's effect -- as a placeholder, a VST3's FL state kept as a
  * .vstpreset (played when it's installed here), a VST2's and FL's own
  * kept as they were -- a Kilohearts one's state read first (flp_khs.c);
- * a sampler channel's sample on our sampler (fl1, fl2; ctui-wm's
+ * a sampler channel's sample on our sampler (fl1, fl2;
  * notes/flp.md). */
 
 #include "flp_internal.h"

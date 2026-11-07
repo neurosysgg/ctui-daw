@@ -1163,7 +1163,7 @@ static int sandbox(const char *sb, int song) {
   if (mkdirs(sb, dirs) != 0 || put_wav(path, 48000, 4800, 440.0) != 0) {
     return -1;
   }
-  /* nothing played ahead (ctui-wm's notes/daw-threads.md "a"): a note's
+  /* nothing played ahead (notes/daw-threads.md "a"): a note's
    * light would come a window later, at whatever moment the dump's taken
    * -- the dumps don't hang on timing */
   snprintf(path, sizeof path, "%s/home/.config/ctui-daw/config.json", sb);

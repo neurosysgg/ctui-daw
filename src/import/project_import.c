@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
-/* The library's reading (ctui-wm's notes/daw-library.md): another
+/* The library's reading (notes/daw-library.md): another
  * project's tracks and devices brought into this one, track presets. */
 
 #include "project.h"

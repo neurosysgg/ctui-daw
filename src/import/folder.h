@@ -6,8 +6,8 @@
 
 #include "engine/model.h"
 
-/* A folder of samples into keymaps by its files' names (d2e; the user's
- * call: SFZ and folders). A name is read as tokens -- "v3" / "vel3" /
+/* A folder of samples into keymaps by its files' names (d2e; decided:
+ * SFZ and folders). A name is read as tokens -- "v3" / "vel3" /
  * "#3" a velocity layer, "rr2" a round robin's turn, "C4" / "F#2" a note
  * (SFZ's spelling: C4 = 60), a last number ("Close Grand 10", "Bass (3)")
  * an index -- and what's left is the sound's name. Layers also come as

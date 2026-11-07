@@ -1,8 +1,8 @@
 #ifndef DAW_LIVEHINT_H
 #define DAW_LIVEHINT_H
 
-/* The live pool's count a project was left on (ctui-wm's
- * notes/daw-threads.md p3, the user's call), read when it's opened so it
+/* The live pool's count a project was left on (notes/daw-threads.md
+ * p3, decided), read when it's opened so it
  * starts there: $XDG_CACHE_HOME/ctui-daw/live/<its path's hash>.json
  * (~/.cache without it), {"project": its real path, "quantum": frames a
  * cycle, "threads": n} -- a cycle's load, so the count, is the quantum's.

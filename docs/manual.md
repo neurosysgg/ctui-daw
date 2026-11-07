@@ -391,7 +391,7 @@ or a right click takes it out. Markers show only in the clip view.
 ### Inputs
 
 An audio track shows its input on the second row of its header, for example
-`● Auto 1/2 Scarlett 2i2`. A new audio track takes the first pair of the system's
+`● Auto 1/2 USB Interface`. A new audio track takes the first pair of the system's
 default source; an imported project's tracks have no input until you pick one.
 
 - Click ● or press `ctrl+alt+R` to arm. Other tracks disarm; ctrl+click arms more.

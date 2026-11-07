@@ -5,7 +5,7 @@
 
 #include "engine/model.h"
 
-/* Presets (d2g; the user's call: JSON by parameter id): a device saved
+/* Presets (d2g; decided: JSON by parameter id): a device saved
  * and loaded -- an effect's or an instrument's knobs, or a whole rack
  * with its chains, their devices, zones and mixers, its macros and what
  * they're mapped to (Ableton's .adg). The device written here is what

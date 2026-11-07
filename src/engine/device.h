@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /* The device ABI: what an instrument or effect in a chain is to the
- * engine. Shaped after VST3's audio processor (the user's call, session
+ * engine. Shaped after VST3's audio processor (decided, session
  * 216: a VST3 bridge later is one more implementation of this, mostly
  * a translation):
  *
@@ -360,7 +360,7 @@ typedef struct DAW_DEVICE_TYPE {
    * convolver's response transformed); NULL nothing */
   void (*prepare)(void *st);
   /* a device whose work runs elsewhere (a bridged plugin: its helper;
-   * ctui-wm's notes/daw-threads.md p4), process() in two halves so its
+   * notes/daw-threads.md p4), process() in two halves so its
    * thread takes other work meanwhile: start() up to the block handed
    * off -- 1 handed off, 0 done whole as process() would be (nothing to
    * finish) --, ready() whether the answer is there (no waiting), finish()

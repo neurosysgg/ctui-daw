@@ -1,7 +1,7 @@
 #ifndef DAW_PLUGINS_H
 #define DAW_PLUGINS_H
 
-/* The VST3 plugins this run knows (the user's call, d6c: the cache now,
+/* The VST3 plugins this run knows (decided, d6c: the cache now,
  * the rest behind): at start the cache's classes become device types at
  * once (no helper run: projects naming them load), then a scan behind it
  * runs the helper on what's new or changed, its classes added when the

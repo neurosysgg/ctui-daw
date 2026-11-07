@@ -15,8 +15,8 @@
  *   mono outright; bass mono -- below a frequency the signal on both
  *   sides alike (c-µdsp's Linkwitz-Riley crossover: the low band's mid
  *   on both, the high band kept; the whole through its allpass, as any
- *   crossover's); stereoize (appended for Ozone Imager 2, ctui-wm's
- *   notes/vst-replace.md v6b, its law measured): the mid added to the
+ *   crossover's); stereoize (appended for Ozone Imager 2, notes/vst-replace.md
+ *   v6b, its law measured): the mid added to the
  *   side through a delay (its time) or a velvet-noise decorrelator
  *   (c-µdsp's; its taps drawn over the time, Ozone's segments and
  *   density), as much as the width is past 100 % -- none at 100 % or
@@ -24,8 +24,8 @@
  *   anew), the switch crossfades;
  * - the output: a gain (-70 dB is silence, Ableton's -inf; up to +35),
  *   the balance (the mixer's law: the centre unity both sides), mute; a
- *   level (0..100 %, linear: appended for LFOTool's ducks, ctui-wm's
- *   notes/vst-replace.md v6), gliding only a modulator's tick
+ *   level (0..100 %, linear: appended for LFOTool's ducks, notes/vst-replace.md
+ *   v6), gliding only a modulator's tick
  *   (DAW_MOD_CR) so a rack's LFO moves it as drawn; a pan (-100..100 %:
  *   appended for LFOTool's autopans, its law measured -- unity at the
  *   centre, +3 dB the side panned to), gliding the same way.

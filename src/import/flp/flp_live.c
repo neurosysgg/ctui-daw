@@ -1,5 +1,5 @@
-/* FL's consolidated parts played from their MIDI (ctui-wm's
- * notes/render-tests.md "Frozen tracks rebuilt"; DAW_FLP_LIVE). FL's
+/* FL's consolidated parts played from their MIDI (notes/render-tests.md
+ * "Frozen tracks rebuilt"; DAW_FLP_LIVE). FL's
  * Consolidate renders a part to "NAME (consolidated).wav" ("_2", " -
  * Part_1" after it on the next ones), lays the render on a playlist track
  * and mutes what it rendered (flp.h's mute bit) -- NAME its playlist
@@ -13,7 +13,7 @@
  * has them on again, unless a render still playing goes through it. A
  * render with nothing under it (a copy laid elsewhere, its MIDI gone)
  * plays as it was. A muted render's own level -- its clip's gain, its
- * fades (ill's growls fading in over 15 bars) -- goes where its parts'
+ * fades (a part fading in over 15 bars) -- goes where its parts'
  * audio meets the render's way, after what the render had baked in (a
  * distortion chain would flatten a fade before it): a Utility at the end
  * of each insert on the parts' way that routes into the render's (an
@@ -218,8 +218,8 @@ static void keep_gain(FLP_DOC *d, const FLP_ITEM *it, int render_ins,
 /* what processed render r after it processes its parts too: a render is
  * taken where the inserts FL then switched off (again: on once more
  * here) end, so the last of them on the parts' way -- routed out of
- * them -- is routed into r's insert instead (ill's GROWL POST CHAIN into
- * [C] GROWLS: an EQ and a multiband after the growls' render, which the
+ * them -- is routed into r's insert instead (a bass's post chain into
+ * its render: an EQ and a multiband after the render, which the
  * parts went round); none switched off, nothing moves. How many routes
  * moved */
 static int reroute(FLP_DOC *d, int r, const int *chans, size_t n_chans,

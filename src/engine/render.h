@@ -56,7 +56,7 @@ int daw_render_open(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
  * pump run before every block); host outlives the render */
 int daw_render_open_host(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
                          const struct DAW_HOST *host, char *err, size_t errlen);
-/* the same played as the engine plays ahead (ctui-wm's notes/
+/* the same played as the engine plays ahead (notes/
  * daw-threads.md "a"): the project in two plans, the tracks that can be
  * ahead in one, each block that one first, then the rest taking its
  * slots -- the same bits as one plan (the suites', dawbench --split) */

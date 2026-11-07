@@ -48,7 +48,7 @@ static const DAW_PARAM_INFO UT_INFO[UT_PARAMS] = {
     {17, "pan", "%", -100, 100, 0, LIN, NULL, A, G_OUTPUT, NULL},
 };
 
-/* Ozone Imager 2's Stereoize II, measured (ctui-wm's notes/vst-replace.md
+/* Ozone Imager 2's Stereoize II, measured (notes/vst-replace.md
  * v6b): 2 + 2 round((ms - 1) / 0.95) taps over the time, a quarter (the
  * odd ones rounded up) in each of four segments ending at these shares of
  * it, at these gains -- the places our own draw: the seed whose draw at
@@ -97,8 +97,8 @@ static void ut_tune(UT *u) {
   udsp_xover_set(&u->xo, 2, &hz, u->rate);
 }
 
-/* the pan's gains at x (-1..1): LFOTool's law, measured (ctui-wm's
- * notes/vst-replace.md step 2) -- a parabola through the equal-power law's
+/* the pan's gains at x (-1..1): LFOTool's law, measured (notes/vst-replace.md
+ * step 2) -- a parabola through the equal-power law's
  * 0, 1 and sqrt 2 at the far end, the centre and the near one: unity at
  * the centre exactly, +3 dB the side panned to */
 static void ut_pan(float x, float *gl, float *gr) {

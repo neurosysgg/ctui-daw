@@ -1,4 +1,4 @@
-/* Kilohearts' plugin states (import/khs/khs.h; ctui-wm's notes/vst-replace.md
+/* Kilohearts' plugin states (import/khs/khs.h; notes/vst-replace.md
  * v2): states made here -- a u32 1, a u32 length, a zip (stored or
  * deflated) holding state.json -- read; their values as Kilohearts
  * writes them (strings) and as JSON's own; the module table; a Snap Heap's
@@ -452,7 +452,7 @@ static void test_limiter(void) {
                   "a threshold of 0: nothing made, reported");
 }
 
-/* Bitcrush: its knobs in their units (one of the WNA bootleg's); an ADC
+/* Bitcrush: its knobs in their units (a project's); an ADC
  * between off and full reported */
 static void test_bitcrush(void) {
   DAW_CHAIN *ch;
@@ -793,16 +793,60 @@ static const char INNER[] =
     " {\"instance_id\": \"13\", \"state\": {\"model\": {\"$type\": \"ph"
     "aser\"}}}]}}]}}";
 
+/* single modules as the plugins write them: the version block, a
+ * convolver's factory sample, a trance gate's rate, a disperser's order */
+#define VERSION(id)                                                            \
+  "\"version\": {\"format\": \"1\", \"plugin\": \"" id "\", \"sdk\": "         \
+  "\"24\"}, \"preset\": {\"path\": \"\", \"name\": \"\", \"edited\": "         \
+  "\"true\"}, "
+static const char CONVOLVER[] = "{" VERSION(
+    "1020") "\"model\": {\"tone\": \"0\", \"mix\": \"1\", "
+            "\"size\": \"0.5\", \"feedback\": \"0.6\", \"pre_delay\": "
+            "{\"numerator\":"
+            " \"0\", \"time\": \"0\", \"$type\": \"pre_delay\", "
+            "\"denominator\": "
+            "\"denominator_16\", \"sync_mode\": \"time\"}, \"trim_start\": "
+            "\"0\", "
+            "\"trim_end\": \"0.5\", \"fade_out\": \"1\", \"fade_in\": \"0\", "
+            "\"reverse\": \"false\", \"sample_name\": \"Hall\", \"sample\": "
+            "{\"$type\":"
+            " \"data_slot\", \"data\": {\"$type\": \"sample_reference\", "
+            "\"path\": "
+            "[\"factory\", \"Spaces\", \"Hall.flac\"], \"edited\": "
+            "\"false\"}}, "
+            "\"$type\": \"convolver\"}}";
+static const char TRANCE_GATE[] = "{" VERSION(
+    "1052") "\"model\": {\"attack\": \"0.02\", \"decay\": \"0.1\", "
+            "\"sustain\": \"0.5\", \"depth\": \"1\", \"release\": \"0.02\", "
+            "\"rate\": "
+            "\"one_32th\", \"swing\": \"0.5\", \"pattern\": \"1\", "
+            "\"globals\": "
+            "{\"numModulations\": \"0\", \"modulations\": []}, \"$type\": "
+            "\"trance_gate\"}}";
+static const char DISPERSER_ALONE[] =
+    "{" VERSION("1053") "\"model\": {\"defaults\": {\"enabled\": \"true\", "
+                        "\"$type\": \"defaults\"}, \"order\": \"6\", "
+                        "\"cutoff\": \"1200\", \"q\": "
+                        "\"1.2\", \"$type\": \"disperser\"}}";
+
 static void seeds(const char *to) {
-  static const char *const json[] = {LIMITER, HEAP, MULTIPASS, SNAP_HEAP,
-                                     INNER};
-  static const char *const names[] = {"made-limiter", "made-heap",
-                                      "made-multipass", "made-snap-heap",
-                                      "made-inner"};
-  for (int i = 0; i < 5; i++) {
+  static const char *const json[] = {LIMITER,     HEAP,           MULTIPASS,
+                                     SNAP_HEAP,   INNER,          CONVOLVER,
+                                     TRANCE_GATE, DISPERSER_ALONE};
+  static const char *const names[] = {
+      "made-limiter", "made-heap",      "made-multipass",  "made-snap-heap",
+      "made-inner",   "made-convolver", "made-trancegate", "made-disperser"};
+  char path[600];
+  /* state.json's text alone, the fuzzer's other input */
+  snprintf(path, sizeof path, "%s/made-multipass.json", to);
+  FILE *j = fopen(path, "wb");
+  if (j) {
+    fputs(MULTIPASS, j);
+    fclose(j);
+  }
+  for (int i = 0; i < 8; i++) {
     size_t n = 0;
     uint8_t *s = json_state(json[i], i, &n);
-    char path[600];
     snprintf(path, sizeof path, "%s/%s.state", to, names[i]);
     FILE *o = s ? fopen(path, "wb") : NULL;
     if (o) {

@@ -37,7 +37,7 @@ typedef struct {
 
 /* the input's channels, 1-based: "1", "1/2"; "" with no source */
 void daw_ui_input_channels(const DAW_INPUT *in, char *buf, size_t cap);
-/* the input as a track shows it: "1/2 Scarlett 2i2", "No input"; a
+/* the input as a track shows it: "1/2 USB Interface", "No input"; a
  * source that isn't there now (unplugged): "1/2 (not here)" */
 void daw_ui_input_label(const DAW_INPUT *in, const DAW_UI_SOURCE *src, size_t n,
                         char *buf, size_t cap);

@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Audio files read through ctui-mus's decoders (src/io/decode/: WAV,
+/* Audio files read through the lifted decoders (src/io/decode/: WAV,
  * AIFF, FLAC, MP3, Ogg Vorbis / Opus, Vorbis inside a WAVE): opened,
  * read from any frame on, as float frames of at most two channels (a
  * file's first two: a sampler plays stereo). What a sampler's

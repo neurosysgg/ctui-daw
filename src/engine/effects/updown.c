@@ -22,8 +22,8 @@ enum { G_DYN, G_OUT };
 static const char *const GROUPS[] = {"Dynamics", "Out"};
 static const char *const DETECTORS[] = {"peak", "rms", "power"};
 
-/* the power detector: Kilohearts' Dynamics', measured (ctui-wm's
- * notes/vst-replace.md) -- its window, fitted to its renders (drums at
+/* the power detector: Kilohearts' Dynamics', measured
+ * (notes/vst-replace.md) -- its window, fitted to its renders (drums at
  * the corpus' setups and level steps); its level 0.16 dB over the mean
  * square's; held at -68.2 dB (a boost from below stays what it is there);
  * no cap on a boost of its own */

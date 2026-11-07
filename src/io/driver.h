@@ -77,8 +77,8 @@ typedef struct {
 #define DAW_DRIVER_SOURCES 32
 #define DAW_DRIVER_CHANNELS 32
 typedef struct {
-  char name[128]; /* node.name: "alsa_input.usb-Focusrite_..." */
-  char desc[96];  /* "Scarlett 2i2 3rd Gen" */
+  char name[128]; /* node.name: "alsa_input.usb-Vendor_..." */
+  char desc[96];  /* "USB Audio Interface" */
   uint32_t channels;
   int is_default; /* the system's default source (the desktop's mic) */
 } DAW_DRIVER_SOURCE;
@@ -102,7 +102,7 @@ void daw_driver_close(DAW_DRIVER *d);
 /* playing / armed: the small quantum asked for; or given back */
 void daw_driver_active(DAW_DRIVER *d, int active);
 void daw_driver_info(DAW_DRIVER *d, DAW_DRIVER_INFO *info);
-/* the MIDI sources linked now, ", "-joined ("MPK Mini Mk II"); "" for
+/* the MIDI sources linked now, ", "-joined ("USB MIDI Keyboard"); "" for
  * none */
 void daw_driver_midi_inputs(DAW_DRIVER *d, char *buf, size_t len);
 
@@ -115,8 +115,8 @@ void daw_driver_patch(DAW_DRIVER *d, const DAW_DRIVER_PATCH *patch, size_t n);
 
 /* the realtime thread's: denormals flushed to zero (pw.c, here) */
 void daw_driver_rt_thread(void);
-/* a live pool for the engine (daw_engine_set_pool; ctui-wm's
- * notes/daw-threads.md p3): threads in all, the driver's own among
+/* a live pool for the engine (daw_engine_set_pool; notes/daw-threads.md
+ * p3): threads in all, the driver's own among
  * them, every worker made by the driver and realtime at its thread's
  * priority where the system gives it (PipeWire's module-rt: directly or
  * through rtkit), denormals flushed -- *realtime of them got it (NULL:

@@ -59,7 +59,7 @@ int daw_delay_division(double beats) {
 enum { G_TIME, G_FEEDBACK, G_DLY_OUT };
 /* ping pong: off; on -- Ableton's, the input summed into the left, each
  * side's repeats into the other; crossed -- Kilohearts' Delay's (measured,
- * ctui-wm's notes/vst-replace.md), each side's input into its own line,
+ * notes/vst-replace.md), each side's input into its own line,
  * the lines feeding each other and each heard on the other side */
 static const char *const DLY_PP[] = {"off", "on", "crossed"};
 /* the duck: compress -- the wet pulled down by a compressor keyed by the
@@ -673,7 +673,7 @@ _Static_assert(sizeof CURVES / sizeof *CURVES == UDSP_SHAPES,
                "a name per c-µdsp shape");
 static const char *const SAT_DCS[] = {"10 Hz", "30 Hz", "off"};
 /* oversampling: off; 4x; Kilohearts -- 4x and the Distortion's filters
- * after it. The plugin through vst3host (ctui-wm's notes/render-tests.md
+ * after it. The plugin through vst3host (notes/render-tests.md
  * "The top end, looked into"): its small-signal response re 1 kHz -0.5 dB
  * at 10 kHz, -2.0 at 18, -6.6 at 20, -32 at 22, -53 at 24, wet and dry
  * alike, its latency 3 (its impulse's peak at 4); fitted (Steiglitz-
@@ -699,7 +699,7 @@ static const UDSP_SOS_SECTION KHS_DIST[] = {
 #define SAT_KHS_LATENCY 14
 
 /* bias, spread and dynamics are Kilohearts' Distortion's, measured
- * through the plugin (ctui-wm's notes/vst-replace.md): the curve taken at
+ * through the plugin (notes/vst-replace.md): the curve taken at
  * the input plus the bias, less the curve at the bias (no offset out of
  * silence); spread adds to the left's bias and takes from the right's;
  * dynamics scales the input by a level g before the curve and the result

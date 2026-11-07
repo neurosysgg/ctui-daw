@@ -18,7 +18,7 @@
  * (engine/profile.h) it shows where the best run's time went: by device type,
  * by the plan's own steps and ops, by track, and the costliest instances.
  *
- * --graph (PROFILE=1; ctui-wm's notes/daw-threads.md p0) runs it once
+ * --graph (PROFILE=1; notes/daw-threads.md p0) runs it once
  * more, the ops timed one by one (daw_plan_profile_hook), and plays each
  * process again on paper on 2, 4 and 8 threads: the ops' dependencies
  * (daw_plan_op_deps) as tasks (a run of ops each waiting only for the one
@@ -42,7 +42,7 @@
  * quantum, as live); --grid puts them on the song's own grid instead
  * (DAW_MAX_BLOCK frames, as `ctui-daw render` does).
  *
- * --split renders it as the engine plays ahead (ctui-wm's notes/
+ * --split renders it as the engine plays ahead (notes/
  * daw-threads.md "a"): the plan in two, the tracks that can be ahead
  * first each block, the rest taking their outputs -- the hash must not
  * move.
@@ -51,7 +51,7 @@
  * muted chains and tracks -- and --clips-on the muted clips (an FL project's
  * consolidated parts' MIDI): in memory, what a project would cost whole.
  *
- * The caches (ctui-wm's notes/dsp-cache.md k0): --census prints the
+ * The caches (notes/dsp-cache.md k0): --census prints the
  * working set -- the instances' states by device type (their size()) and
  * the plan's buffers, allocated and touched a block; --evict MB walks MB
  * of memory before every block, outside its time, so each block finds

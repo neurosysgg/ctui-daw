@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-/* Where impulse responses live (d12; the user's call: Serum 2's way,
+/* Where impulse responses live (d12; decided: Serum 2's way,
  * ~/Documents/Xfer/Serum 2 Presets/Impulses/{Factory,User}):
  * ~/Documents/ctui-daw/Impulses -- $CTUI_DAW_IMPULSES instead when set
  * -- its Factory folder ours, generated (engine/effects/irgen.h), its User one

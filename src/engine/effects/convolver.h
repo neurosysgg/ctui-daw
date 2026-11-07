@@ -29,7 +29,7 @@
  * file's (noise through it comes out as loud as it went in) before the
  * fades, the feedback and the tone: the attack (a quarter sine), decay
  * and fade out (Kilohearts' curve) each made up for by the energy it
- * takes, on its own (all measured through the plugin: ctui-wm's
+ * takes, on its own (all measured through the plugin:
  * notes/render-tests.md).
  *
  * No latency (d12b): the response's first CONV_HEAD frames convolved
@@ -38,7 +38,7 @@
  * CONV_BLOCK, of CONV_BLOCK after -- each stage's latency the frames
  * ahead of its partitions. A stage's multiply-adds a frame go with its
  * partitions, not its block: the long tail in big ones costs ~1/8 of
- * small ones (session 255), and its multiply-adds spread over its period,
+ * small ones (session 50), and its multiply-adds spread over its period,
  * a slice each CONV_HEAD frames, so its boundary is no spike (session 103). The
  * same bits however the host cuts its blocks.
  *

@@ -3,7 +3,7 @@
 
 #include "engine/model.h"
 
-/* daw.fm's own view (d8d, Operator's display; ctui-wm's notes/daw.md
+/* daw.fm's own view (d8d, Operator's display; notes/daw.md
  * "d8: the calls" 4): the algorithm drawn, boxes and lines, an operator
  * picked in it; the picked one's envelope drawn and dragged by its
  * corners; its partials (the user wave's 64 harmonics) drawn as bars and

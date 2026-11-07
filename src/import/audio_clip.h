@@ -6,7 +6,7 @@
 
 #include "engine/model.h"
 
-/* A file brought in as an audio clip's sample (d3d; the user's calls:
+/* A file brought in as an audio clip's sample (d3d; the calls made:
  * resampled at import by c-µdsp's sinc, streamed past a head).
  *
  * A clip's sample is at the project's rate. A file at another one is
@@ -26,7 +26,7 @@
 DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path, const char *cache,
                             uint64_t head, char *err, size_t errlen);
 
-/* --- loaded behind (u1b: ctui-wm's notes/daw-threads.md u1) ------------
+/* --- loaded behind (u1b: notes/daw-threads.md u1) ------------
  * daw_clip_sample in three: the UI's placeholder at once, the reading on
  * the loader's thread (it touches only the job), the result into the
  * placeholder back on the UI's. */

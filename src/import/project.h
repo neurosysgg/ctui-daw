@@ -6,7 +6,7 @@
 
 #include "engine/model.h"
 
-/* The project file (d3a; the user's call: a JSON folder, Ableton's
+/* The project file (d3a; decided: a JSON folder, Ableton's
  * "collect"): NAME/project.json, and NAME/samples/ holding a copy of
  * each single audio file the project plays (a tracker voice's sample, a
  * sampler's one file or drum pad, an audio clip's -- at the project's
@@ -87,7 +87,7 @@ int daw_project_is(const char *path, char *dir, size_t cap);
  * plugins/'s states no project names) */
 int daw_folder_used(const char *path);
 
-/* Importing from another project (the library, l1; ctui-wm's
+/* Importing from another project (the library, l1;
  * notes/daw-library.md): its tracks or a device of theirs read into p by
  * the reader above -- paths from its folder, new ids.
  *

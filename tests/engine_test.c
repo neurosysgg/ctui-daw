@@ -13,7 +13,7 @@
 #include "engine/pool.h"
 #include "engine/render.h"
 
-/* playing ahead (ctui-wm's notes/daw-threads.md a2): every engine made
+/* playing ahead (notes/daw-threads.md a2): every engine made
  * here plays its songs split while live_ahead is set -- main runs the
  * transport's cases both ways */
 static int live_ahead;
@@ -34,7 +34,7 @@ static DAW_ENGINE *new_engine(uint32_t rate) {
 #include "rt_guard.h"
 
 /* The realtime engine: the ring, plans kept across edits, the transport,
- * and the engine playing µOS's songs to the same bits as the offline
+ * and the engine playing utracker's songs to the same bits as the offline
  * render -- with a song swapped in mid-play too. What the realtime side
  * runs is run under rt_guard: no allocation, no mutex. */
 

@@ -1,6 +1,6 @@
 #include "fx.h"
 
-/* µOS's utracker effect registry, its names and parameters only: song.c
+/* utracker's effect registry, its names and parameters only: song.c
  * parses `fx` lines and automation targets against it. The DSP is
  * c-µdsp's and the devices are src/engine/devices.c's; import.c maps a
  * slot onto them. The ranges and defaults are fx.c's, unchanged. */

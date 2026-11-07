@@ -112,7 +112,7 @@ static DAW_DEVICE *limiter(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
 }
 
 /* Kilohearts' distortion types as our curves, measured through the
- * plugin (ctui-wm's notes/vst-replace.md): Overdrive tanh, Saturate the
+ * plugin (notes/vst-replace.md): Overdrive tanh, Saturate the
  * quintic, Hard Clip clipped, Sine sin(pi / 2 u) -- our fold, a sine, its
  * drive and bias times pi / 2; Foldback 2 u / (1 + u^2) and Quantize
  * (steps of drive / 8) ours nearest: the fold, the hard curve. scale: what
@@ -286,7 +286,7 @@ static DAW_DEVICE *convolver(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   set(d, "tone", clamp(daw_khs_num(m, "tone", 0), -1, 1) * 100);
   /* its loudness: ours as loud as it came, the plugin's 3.5 dB under
    * that and quieter as it's stretched, its amplitude as size^-0.32, the
-   * same under 60 % (measured through the plugin, 25 .. 300 %: ctui-wm's
+   * same under 60 % (measured through the plugin, 25 .. 300 %:
    * notes/render-tests.md) */
   set(d, "gain", clamp(-3.5 - 6.4 * log10(clamp(size, 0.6, 4)), -36, 12));
   b->made = "our convolver";
@@ -299,7 +299,7 @@ static DAW_DEVICE *gain(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
   return u;
 }
 
-/* Bitcrush (ctui-wm's notes/render-tests.md "Kilohearts' Bitcrush"):
+/* Bitcrush (notes/render-tests.md "Kilohearts' Bitcrush"):
  * ours, its knobs in its units; the ADC and DAC qualities ours as on or
  * off (from 50 %), one in between reported */
 static DAW_DEVICE *bitcrush(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
@@ -350,8 +350,8 @@ static void held(DAW_KHS_BUILD *b, DAW_DEVICE *d, const char *name, double v,
   set(d, name, clamp(v, lo, hi));
 }
 
-/* Kilohearts' Dynamics, measured through tools/winhost (ctui-wm's
- * notes/vst-replace.md "Kilohearts' Dynamics, measured"): its attack and
+/* Kilohearts' Dynamics, measured through tools/winhost (notes/vst-replace.md
+ * "Kilohearts' Dynamics, measured"): its attack and
  * release are multipliers (0.2 .. 5, 1 its default: 20 .. 500 %) of its
  * own times -- fitted on our power detector (the channels' mean square
  * over 3.5 ms, the level smoothed in dB) and a 2.9 ms lookahead (its 139
@@ -481,7 +481,7 @@ static DAW_DEVICE *filter(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
 }
 
 /* Kilohearts' Formant Filter as EQ Eight, exactly (measured under wine,
- * ctui-wm's notes/vst-replace.md "The Formant Filter"): two stages in
+ * notes/vst-replace.md "The Formant Filter"): two stages in
  * series at its two frequencies, each at its Q -- Lows on a bell at the
  * first of Q's gain (20 log10 Q dB: RBJ's, c-µdsp's bell), off a 12 dB
  * low cut resonating at Q; Highs the same at the second with a 12 dB high
@@ -639,7 +639,7 @@ static DAW_DEVICE *ensemble(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
   return d;
 }
 
-/* Kilohearts' Reverb, measured (ctui-wm's notes/vst-replace.md "The
+/* Kilohearts' Reverb, measured (notes/vst-replace.md "The
  * Reverb, measured"): its decay a T60 a little longer than it says (more
  * in a big room), from 0.5 s; its size the onset and the tail's density
  * (ours 1.561 times it, from 0.5); its damping 0.8955 dB a second per %
@@ -761,8 +761,8 @@ static DAW_DEVICE *three_band(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
 /* --- Carve EQ ------------------------------------------------------------
  */
 
-/* Kilohearts' Carve EQ as daw.graphiceq, the same thing (ctui-wm's
- * notes/vst-replace.md "Carve EQ, measured"): its current state's two
+/* Kilohearts' Carve EQ as daw.graphiceq, the same thing (notes/vst-replace.md
+ * "Carve EQ, measured"): its current state's two
  * curves (31 gains in dB each), its mode, mix (an amount on the curves)
  * and gain (dB); its other state (A / B) left out */
 static DAW_DEVICE *carve(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
@@ -798,11 +798,10 @@ static DAW_DEVICE *carve(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
 /* --- v4d3: the Phaser and the Flanger -------------------------------------
  */
 
-/* Kilohearts' Phaser, measured (ctui-wm's notes/vst-replace.md "The
- * Phaser, measured"): its order second-order allpasses at Q 1 / sqrt 2
- * on the cutoff (40 Hz .. 10 kHz; a notch each, 7 at most, 8 the
- * same), swept by a
- * triangle in octaves from its bottom, depth 4 octaves either way at
+/* Kilohearts' Phaser, measured (notes/vst-replace.md "The
+ * Phaser and the Flanger, measured"): its order second-order allpasses at Q 1 /
+ * sqrt 2 on the cutoff (40 Hz .. 10 kHz; a notch each, 7 at most, 8 the same),
+ * swept by a triangle in octaves from its bottom, depth 4 octaves either way at
  * 1; spread the right side's lead, half a turn at 1 */
 #define KHS_PHASER_OCTAVES 4.0
 
@@ -829,9 +828,9 @@ static DAW_DEVICE *phaser(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m) {
 }
 
 /* Kilohearts' Flanger on it: its delay our time, its depth and rate the
- * LFO's, spread the right side's lead; barberpole measured (ctui-wm's
- * notes/vst-replace.md "The Flanger, measured"): the shift mode, its
- * scroll in Hz */
+ * LFO's, spread the right side's lead; barberpole measured
+ * (notes/vst-replace.md "The Phaser and the Flanger, measured"): the
+ * shift mode, its scroll in Hz */
 static DAW_DEVICE *flanger(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
                            const CTUI_JSON *m) {
   DAW_DEVICE *d = add(b, ch, "daw.phaser");

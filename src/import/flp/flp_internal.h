@@ -31,7 +31,7 @@ enum {
 #define FLP_SAMPLE_LOOP 0x0008
 /* a channel's effect flags (70): reversed */
 #define FLP_FX_REVERSE 0x0002
-/* a document past these is refused (who_are_u_idea_2: 15000 notes) */
+/* a document past these is refused (the largest seen: 15000 notes) */
 #define FLP_MAX_NOTES (16u << 20)
 #define FLP_MAX_ITEMS (4u << 20)
 #define FLP_MAX_CHANNELS 4096
@@ -98,7 +98,7 @@ enum {
 };
 
 /* what an automation clip moves (227: the clip's channel, the target's
- * id -- ctui-wm's notes/flp.md decodes them) */
+ * id -- notes/flp.md decodes them) */
 typedef struct {
   int chan;
   uint32_t target;
@@ -115,7 +115,7 @@ typedef struct {
   uint32_t sample_flags, fx_flags;
   int n_env;   /* envelopes seen (218: panning, volume, ...) */
   int vol_env; /* the volume envelope's on */
-  /* its stretching (215; FL 25 on, ctui-wm's notes/flp.md): the whole
+  /* its stretching (215; FL 25 on, notes/flp.md): the whole
    * sample spans time 192nds of a beat, times 2^(mult / 10000); pitch in
    * cents, mode FL's (-2, 5, ...); time_float 0: an older file's integer
    * (its unit unknown) */

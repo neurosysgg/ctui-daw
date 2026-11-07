@@ -1,4 +1,4 @@
-/* Read behind (ctui-wm's notes/daw-threads.md u1c): a sampler on a
+/* Read behind (notes/daw-threads.md u1c): a sampler on a
  * keymap still loading and a convolver on a response still loading get
  * nothing -- silent, dry -- and once it's filled in place (daw_keymap_take,
  * daw_sample_ir_fill) the song renders the bits it does loaded at once;

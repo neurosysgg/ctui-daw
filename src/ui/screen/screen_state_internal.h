@@ -450,7 +450,7 @@ typedef struct {
   DAW_HOST host;
   /* the threads an export's, a freeze's or a bounce's ops run on
    * (config.json's "threads": 0 or missing a physical core each, 1
-   * none; ctui-wm's notes/daw-threads.md p2), NULL one */
+   * none; notes/daw-threads.md p2), NULL one */
   DAW_POOL *pool;
   /* the live songs' threads (the same count at most, as many as the song
    * needs; the driver's: realtime as its thread -- p3), NULL one */

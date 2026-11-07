@@ -1,5 +1,5 @@
-/* An FL project's automation onto the tracks' lanes (fl3; the user's
- * calls, ctui-wm's notes/flp.md "fl3"):
+/* An FL project's automation onto the tracks' lanes (fl3; the calls made,
+ * notes/flp.md "fl3"):
  *
  * - an automation clip (a channel of type 5: its points, 234) moves what
  *   its remote controls name (227; several: a lane each); each of its
@@ -66,7 +66,7 @@ typedef struct {
   uint32_t param;
 } TARGET;
 
-/* a target's id (ctui-wm's notes/flp.md; DawVert's auto.py the map, FL
+/* a target's id (notes/flp.md; DawVert's auto.py the map, FL
  * 2025's mixer ids as fl2's init values) */
 static TARGET decode(uint32_t id) {
   const uint32_t hi = id >> 16, lo = id & 0xffff;

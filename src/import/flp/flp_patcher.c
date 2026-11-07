@@ -1,4 +1,4 @@
-/* FL's Patcher made ours (ctui-wm's notes/flp.md "Patcher"): its state a
+/* FL's Patcher made ours (notes/flp.md "Patcher"): its state a
  * graph of FL plugins -- each node one plugin with its state as a mixer
  * slot's, its ports, cables between them with a gain -- read, the cables
  * at 0 and the plugins off the way from FL's audio to its output left

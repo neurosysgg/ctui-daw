@@ -10,8 +10,8 @@ Builds `make FUZZ=1 build-fuzz/bin/fuzz-NAME` (clang, ASan + UBSan,
 objects in build-fuzz/), then fuzzes for --time seconds (default 60
 each) with --jobs processes (default half the cores), carrying on past
 a crash: each its own libFuzzer on the shared corpus, started again when
-one stops on a crash until the time's up. (Not libFuzzer's -fork mode,
-ctui-wm's and ctui-mus's way: clang 23.1.3's fork driver segfaults in
+one stops on a crash until the time's up. (Not libFuzzer's -fork mode:
+clang 23.1.3's fork driver segfaults in
 itself now and then, a two-branch target's too -- ctui-daw session 59.) The fuzz state lives outside the build
 trees (a `make clean` would take the corpora with it):
 $CTUI_DAW_FUZZ_DIR, else ${XDG_CACHE_HOME:-~/.cache}/ctui-daw/fuzz. The
@@ -23,7 +23,7 @@ to a test. Runs in run/ (ctui's logger writes ctui.log into the cwd).
 regression check after a parser change: an old crash back, a new hang;
 fails on the first). --merge keeps only the inputs that add coverage
 (libFuzzer's -merge=1 into a fresh directory, swapped in): the corpus
-only ever grows otherwise. Taken from ctui-mus's (itself ctui-wm's).
+only ever grows otherwise. Taken from a sibling project's.
 
 The harnesses: sfz (an SFZ file, its #includes and #defines),
 dawproject (a .dawproject: project.xml and the zip's directory),

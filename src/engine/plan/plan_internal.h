@@ -401,7 +401,7 @@ typedef struct {
 struct DAW_PLAN {
   OP *ops;
   size_t n_ops, cap_ops;
-  /* what op i waits for on other threads (ctui-wm's notes/daw-threads.md
+  /* what op i waits for on other threads (notes/daw-threads.md
    * p0): deps[dep_at[i] .. dep_at[i + 1]], ops before it */
   uint32_t *dep_at, *deps;
   /* an OP_MIX's source's last writer (1 + it), when only its source makes
@@ -532,7 +532,7 @@ struct DAW_PLAN {
   const float *in[DAW_PLAN_INPUTS];
   float *in_meters;
   size_t n_in_meters;
-  /* playing ahead (plan_ahead.c; ctui-wm's notes/daw-threads.md "a"):
+  /* playing ahead (plan_ahead.c; notes/daw-threads.md "a"):
    * an ahead plan's slots -- by slot, its track (index), its buffer
    * (each one's chain output, copied where its sends would read it) and
    * that buffer's latency; by track, its slot (-1 none) -- and a live
@@ -567,7 +567,7 @@ typedef struct {
 } USE;
 
 /* the builder's state: the project, the plan (its buffers: every one
- * taken a new one, so ops on other threads never share one: ctui-wm's
+ * taken a new one, so ops on other threads never share one:
  * notes/daw-threads.md p1), the first error */
 typedef struct {
   const DAW_PROJECT *p;

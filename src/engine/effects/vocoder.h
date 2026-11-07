@@ -4,7 +4,7 @@
 #include "engine/device.h"
 
 /* daw.vocoder: Ableton's Vocoder, then FL's Vocodex's extras appended
- * (ctui-wm's notes/vst-replace.md "The vocoder"). The input is the
+ * (notes/vst-replace.md "The vocoder"). The input is the
  * modulator; its bands' envelopes (c-µdsp's bank and follower) shape
  * the carrier's bands, summed.
  *
@@ -76,7 +76,7 @@ enum {
   VOC_CAR_LP,
   VOC_NOISE,
   VOC_NOISE_HP,
-  /* where the modulator comes from (the user's, session 95: a vocoder
+  /* where the modulator comes from (decided in session 95: a vocoder
    * routable either way, Vocodex's sidechained modulator) */
   VOC_SOURCE,
   VOC_PARAMS

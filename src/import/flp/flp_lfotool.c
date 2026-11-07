@@ -1,4 +1,4 @@
-/* Xfer's LFOTool made ours (ctui-wm's notes/vst-replace.md v6): the
+/* Xfer's LFOTool made ours (notes/vst-replace.md v6): the
  * user's setup -- a volume duck, its drawn graph retriggered by an FL MIDI
  * Out channel's notes on the wrapper's MIDI port -- as an effect rack
  * holding a Utility whose level a drawn, unipolar LFO moves: retriggered
@@ -36,7 +36,7 @@
  * at depth A. Anything else LFOTool does -- its filter (all but a few in
  * disabled slots), pan with the volume or a split, gate / velocity /
  * note-to-rate, swing, PWM, a graph's warp, a rate we have no division or
- * Hz for -- keeps the placeholder, reported (the user's call: those are
+ * Hz for -- keeps the placeholder, reported (decided: those are
  * rare). */
 
 #include "flp_internal.h"

@@ -4,9 +4,8 @@
 # XWayland in a short runtime dir of its own -- so the plugins' editors
 # open windows nobody sees, never on the desktop's display;
 # DAW_TEST_X=1 turns on the suites' editor cases (`make test-x`). The
-# compositor is river with ctui-wm's window manager (`ctui-wm wm`, the
-# desktop these windows live on) when $CTUI_WM_DIR (../ctui-wm) has it
-# built, else sway (DAW_TEST_X_WM=sway: sway doesn't follow a shown
+# compositor is river with a desktop shell's window manager (its `wm`
+# subcommand) when $CTUI_WM_DIR has that shell built, else sway (DAW_TEST_X_WM=sway: sway doesn't follow a shown
 # window's resize, so that case is skipped). CMD's config and data dirs
 # are scratch ones too (a plugin's GUI writes its settings there: LSP's
 # first-run greeting, ...); the cache stays (the plugins' scan). The

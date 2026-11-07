@@ -3,8 +3,8 @@
 
 #include "engine/device.h"
 
-/* daw.maximizer: iZotope Ozone 11's Maximizer in IRC IV (ctui-wm's
- * notes/vst-replace.md "Ozone 11's Maximizer, measured and built") as a
+/* daw.maximizer: iZotope Ozone 11's Maximizer in IRC IV (notes/vst-replace.md
+ * "Ozone 11's Maximizer, measured and built") as a
  * model fitted to it through the plugin, c-µdsp's UDSP_MAXIM: a lookahead
  * limiter a channel each, partly linked, its reduction weighted by band
  * (the lows more than the highs: Ozone's spectral shaping, near enough)

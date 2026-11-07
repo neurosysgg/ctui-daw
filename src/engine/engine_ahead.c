@@ -1,7 +1,7 @@
 #include "engine_internal.h"
 
 /* --- the ahead side ---------------------------------------------------------
- * ctui-wm's notes/daw-threads.md "a": the transport's master. The live
+ * notes/daw-threads.md "a": the transport's master. The live
  * side forwards it the transport's commands; it keeps the song position,
  * the score's cursor and the block cuts, renders the ahead plan (the
  * tracks that can be ahead of time, SONG.ahead) and hands every block to

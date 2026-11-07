@@ -1,7 +1,7 @@
 #ifndef DAW_KHS_BUILD_H
 #define DAW_KHS_BUILD_H
 
-/* Kilohearts' modules made ours (ctui-wm's notes/vst-replace.md v3): a
+/* Kilohearts' modules made ours (notes/vst-replace.md v3): a
  * module's model (khs.h) as one of our devices, its values in its units
  * -- whoever read the state (an FL project's VST3, later a .dawproject's).
  *
@@ -16,14 +16,14 @@
  *   under our 0 dB through a Utility before), its mix. Its bias, spread
  *   and dynamics, and its DC filter off, are reported;
  * - Convolver -> daw.convolver on its impulse -- Kilohearts' factory
- *   content by its path (the user's copy of it, through the hook), or the
+ *   content by its path (a local copy of it, through the hook), or the
  *   sample its state's zip carries (kept as a file beside the project):
  *   its trims the start and end, size the stretch, the pre-delay, fades
  *   (shares of the trimmed impulse) the attack and the fade out,
  *   reverse, feedback (baked into the response: daw.convolver's), tone
  *   (its tilt, in that loop too; -1..1 as -100..100 %), mix. An impulse
- *   not there: nothing made, the file named in the report (the user's
- *   call: no stand-in impulse);
+ *   not there: nothing made, the file named in the report (decided:
+ *   no stand-in impulse);
  * - Gain -> daw.utility at its gain;
  * - Dynamics -> daw.dynamics (v4c, Kilohearts' own): its slopes as our
  *   ratios (1 / s either side; a slope of 0 infinity), its gains,
@@ -36,8 +36,8 @@
  * makers above, a container nested made the same way inside its proxy's
  * gain and mix (another rack round it, the same way), a snap-in we've no
  * device for a placeholder (daw.missing: a "kilohearts" plugin by its
- * type id, its model kept as a .json file), the rest real (the user's
- * call):
+ * type id, its model kept as a .json file), the rest real
+ * (decided):
  *
  * - Multipass: lanes 1-5 its bands -- a rack split into them at its four
  *   split frequencies --, lane 6 before them and lane 7 after (what its

@@ -1,6 +1,6 @@
 #include "plan_internal.h"
 
-/* --- the ops' dependencies (ctui-wm's notes/daw-threads.md p0, p1) -----
+/* --- the ops' dependencies (notes/daw-threads.md p0, p1) -----
  * What each op waits for when the ops run on several threads: for each
  * thing it reads -- a buffer, an instance's state (a band split's parts
  * read its first's), a meter, a stem, an audio track's player -- the

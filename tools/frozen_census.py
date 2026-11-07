@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What stands between an imported FL project's consolidated parts and
-their live chains (ctui-wm's notes/render-tests.md "Frozen tracks").
+their live chains (notes/render-tests.md "Frozen tracks").
 
   tools/frozen_census.py PROJECT_DIR...
 

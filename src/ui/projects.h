@@ -6,7 +6,7 @@
 
 #include "import/project.h"
 
-/* The Projects view's logic (session 90; the user's call: a simple
+/* The Projects view's logic (session 90; decided: a simple
  * project browser, a "deep" view later): the projects in the projects
  * folder (config.json's "projects", ~/Music/ctui-daw by default), a
  * row each -- a project's folder (its tempo, length, tracks, size, when

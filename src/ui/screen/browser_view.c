@@ -1137,7 +1137,7 @@ int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
 }
 
 /* the browser's places from the config ("browser": {"places": [{"name",
- * "path"}]}, ~ for home): ctui-daw's, else ctui-wm's */
+ * "path"}]}, ~ for home): ctui-daw's, else the desktop shell's */
 void daw_screen_browser_places(DAW_BROWSER *b) {
   const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
   char path[1024];

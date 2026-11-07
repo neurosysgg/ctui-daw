@@ -1,7 +1,7 @@
 #ifndef DAW_VST3_EDITOR_H
 #define DAW_VST3_EDITOR_H
 
-/* A plugin's own editor (d6d; ctui-wm's notes/daw.md "d6+: the calls",
+/* A plugin's own editor (d6d; notes/daw.md "d6+: the calls",
  * 4: the helper's X11 window, through XWayland, floating -- the only
  * window type the plugins here draw into): the controller's "editor"
  * view attached to a top-level window of the helper's (an xcb one, the

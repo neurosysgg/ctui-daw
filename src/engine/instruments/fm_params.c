@@ -661,7 +661,7 @@ static int src_used(const float *p, int src) {
   return 0;
 }
 
-/* what a new instance starts folded (the user's call, session 245): the
+/* what a new instance starts folded (decided, session 37): the
  * sections its sound leaves unused -- a silent operator and its
  * envelope, the filter while off, the envelopes and the LFO nothing
  * takes */

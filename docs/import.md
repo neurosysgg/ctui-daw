@@ -94,6 +94,10 @@ that's past what the device can do stays a placeholder.
 
 `ctui-daw import --keep-plugins` keeps Kilohearts' and iZotope's VST3s as themselves.
 
+The plugins below are named here; elsewhere -- commit messages, the device
+names on screen -- they are "the reference plugin" ("the reference multiband
+compressor", ...), and this table is the key.
+
 FL Studio's own:
 
 | Plugin | Becomes |
@@ -181,7 +185,7 @@ Several sounds become a kit, on General MIDI's notes by name, for a Pad Rack.
 
 ## .utrk
 
-µOS's utracker songs. A MIDI track per lane with a tracker voice (oscillator or
+utracker's songs. A MIDI track per lane with a tracker voice (oscillator or
 sample), the lane's effects as devices, its gain as the track's volume, and the order's
 patterns as one clip per lane. The tempo is kept exactly, so a render at 48 kHz is the
 same, to the bit, as `tracker_core SONG --export`. Automation isn't taken, and a lane's

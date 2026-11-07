@@ -1,5 +1,5 @@
-/* iZotope's Ozone 11 made ours (ctui-wm's notes/vst-replace.md "Ozone
- * 11"; the user's call: a rack of our devices): a rack whose chain holds
+/* iZotope's Ozone 11 made ours (notes/vst-replace.md "Ozone
+ * 11"; decided: a rack of our devices): a rack whose chain holds
  * its modules in its chain's order -- the Equalizer and the Post
  * Equalizer as EQ Eights (a mid / side rack around a pair of them when
  * the module works in mid / side: its bands the mid's, its "Aux:" ones

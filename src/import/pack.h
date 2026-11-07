@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* A project packed (the user's call, session 90: FL's zipped package,
+/* A project packed (decided, session 90: FL's zipped package,
  * as a .tar.gz): NAME.tar.gz holding NAME/project.json, NAME/samples/,
  * NAME/plugins/ -- every file of the folder, its subfolders too.
  *

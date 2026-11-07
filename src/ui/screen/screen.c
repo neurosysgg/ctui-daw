@@ -60,7 +60,7 @@ static void styles(SCREEN *s) {
   daw_screen_menu_style(s);
 }
 
-/* the look: ctui-daw's config, else ctui-wm's (the desktop's), else
+/* the look: ctui-daw's config, else the desktop shell's, else
  * nt-dark */
 /* a config file's JSON, NULL when it isn't there or doesn't parse */
 CTUI_JSON *daw_screen_read_json(const char *path) {
@@ -794,7 +794,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     daw_browser_add_place(&s.br, "Impulses", presets);
   }
   s.e = daw_engine_new(p->rate);
-  /* playing ahead (ctui-wm's notes/daw-threads.md "a"): config.json's
+  /* playing ahead (notes/daw-threads.md "a"): config.json's
    * "ahead" (ms; 0 off), DAW_ENGINE_AHEAD_MS without one -- before the
    * driver calls it */
   const double ahead_ms =

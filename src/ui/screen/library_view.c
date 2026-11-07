@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
-/* The library in the browser (ctui-wm's notes/daw-library.md): another
+/* The library in the browser (notes/daw-library.md): another
  * project's tracks and devices brought in, track presets loaded, the
  * Library place's scan, candidates brought in and saved. */
 

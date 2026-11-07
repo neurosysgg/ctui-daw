@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.pitchshift (v4d7, ctui-wm's notes/vst-replace.md): a granular
+/* daw.pitchshift (v4d7, notes/vst-replace.md): a granular
  * pitch shifter, Kilohearts' Pitch Shifter's -- two taps into a delay
  * line half a grain apart, each sweeping the grain at the pace the pitch
  * asks (2^(st / 12) - 1 frames a frame: up shortens its delay, down

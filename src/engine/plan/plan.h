@@ -56,7 +56,7 @@ void daw_plan_free(DAW_PLAN *pl);
  * made itself. NULL pl: nothing */
 void daw_plan_hand_back(DAW_PLAN *pl, DAW_PLAN *prev, DAW_PLAN *other);
 
-/* Playing ahead (ctui-wm's notes/daw-threads.md "a"; plan_ahead.c): the
+/* Playing ahead (notes/daw-threads.md "a"; plan_ahead.c): the
  * project in two plans, the tracks that can be rendered ahead of time in
  * one, everything else in the other. Which can: ahead[i] 1 (p->n_tracks
  * of them) for a track with no input (not armed, no audio input routed),
@@ -284,11 +284,11 @@ int daw_plan_profile(const DAW_PLAN *pl, DAW_PROF_COUNT *phases);
 int daw_plan_profile_inst(const DAW_PLAN *pl, size_t i, DAW_PROF_COUNT *c);
 
 /* what op i (0 .. daw_plan_ops() - 1) would wait for on other threads:
- * the ops before it writing what it reads, every buffer its own (ctui-wm's
- * notes/daw-threads.md p0); *n of them */
+ * the ops before it writing what it reads, every buffer its own
+ * (notes/daw-threads.md p0); *n of them */
 const uint32_t *daw_plan_op_deps(const DAW_PLAN *pl, size_t i, size_t *n);
 /* the UI side's, before the plan plays: its ops run on pool's threads
- * from now on (ctui-wm's notes/daw-threads.md p2; the same bits as on
+ * from now on (notes/daw-threads.md p2; the same bits as on
  * one), NULL back on the caller's alone; a pool used by one plan at a
  * time. 0 out of memory (then on one). A PROFILE=1 build keeps them on
  * one (the clock's counters are one thread's). */

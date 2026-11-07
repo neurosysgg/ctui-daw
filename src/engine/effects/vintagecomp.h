@@ -3,8 +3,8 @@
 
 #include "engine/device.h"
 
-/* daw.vintagecomp: iZotope Ozone 11's Vintage Compressor (ctui-wm's
- * notes/vst-replace.md "Ozone 11's Vintage Compressor, measured and
+/* daw.vintagecomp: iZotope Ozone 11's Vintage Compressor (notes/vst-replace.md
+ * "Ozone 11's Vintage Compressor, measured and
  * built"; one a channel in a mid / side rack, as daw.mbdynamics) over
  * c-µdsp's UDSP_VCOMP: a feedback compressor -- the detector reads the
  * output -- with an analog peak detector, charged at 0.45 x attack while

@@ -341,7 +341,7 @@ void daw_pw_midi_names(PW_MIDI *m, char *buf, size_t len) {
       continue; /* linked, unnamed: this machine's own Bluetooth MIDI
                  * endpoint ("out"), no device behind it */
     }
-    /* "MPK Mini Mk II:MPK Mini Mk II MIDI 1": the device, before ':';
+    /* "USB MIDI Keyboard:USB MIDI Keyboard MIDI 1": the device, before ':';
      * an alias without one: its node's description */
     char dev[96];
     snprintf(dev, sizeof dev, "%s",

@@ -1,7 +1,7 @@
 #ifndef DAW_UI_PARAMLIST_H
 #define DAW_UI_PARAMLIST_H
 
-/* A plugin's parameters as a list (the user's call, d6c2: Ableton's
+/* A plugin's parameters as a list (decided, d6c2: Ableton's
  * Configure plus a list): every one that could be a knob, in sections by
  * the plugin's units (the type's groups) in their order, filtered by a
  * search -- a word matching a parameter's name or its section's, any

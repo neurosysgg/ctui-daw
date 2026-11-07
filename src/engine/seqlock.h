@@ -9,7 +9,7 @@
 
 /* One writer's latest value for one reader, never blocking the writer:
  * the realtime thread's state (the playhead, xruns, load) for the UI.
- * ctui-mus's router/snapshot.c, with Boehm's fence-free variant ("Can
+ * A seqlock, with Boehm's fence-free variant ("Can
  * Seqlocks Get Along With Programming Language Memory Models?"): the
  * words stored with release (none lands before the odd seq) and loaded
  * with acquire (the second look at seq can't move before them) -- plain

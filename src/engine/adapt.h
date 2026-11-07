@@ -1,8 +1,8 @@
 #ifndef DAW_ADAPT_H
 #define DAW_ADAPT_H
 
-/* The live pool's thread count, worked out as it plays (ctui-wm's
- * notes/daw-threads.md p3, the user's call: adaptive). The threads cost
+/* The live pool's thread count, worked out as it plays (notes/daw-threads.md
+ * p3, decided: adaptive). The threads cost
  * a core's share in spinning whatever the song, and only matter once
  * one thread comes near the deadline -- so one, until a cycle's
  * estimate passes `up` of its period: then every thread, at once.

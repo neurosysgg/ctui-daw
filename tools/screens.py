@@ -17,8 +17,8 @@ with REV's own runner instead, for a change to the cases themselves (a
 row taller for all of them). The outputs stay in
 build/screens/out/{old,new}/CASE.txt and CASE.style. --ctui DIR builds
 both sides against a ctui checkout instead of vendor/ctui (a ctui change
-tried before its submodule's bumped), in build-ctui/ of each. Taken from
-ctui-mus's (itself ctui-wm's).
+tried before its submodule's bumped), in build-ctui/ of each. Taken from a
+sibling project's.
 """
 import argparse
 import difflib

@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.phaser (v4d3, ctui-wm's notes/vst-replace.md): Ableton's
+/* daw.phaser (v4d3, notes/vst-replace.md): Ableton's
  * Phaser-Flanger, Kilohearts' Phaser and Flanger.
  *
  * - phaser: pairs of first-order allpasses, a notch a pair, swept round

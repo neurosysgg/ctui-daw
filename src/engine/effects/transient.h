@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.transient (v4d6, ctui-wm's notes/vst-replace.md): a transient
+/* daw.transient (v4d6, notes/vst-replace.md): a transient
  * shaper, Kilohearts' Transient Shaper measured through tools/winhost and
  * modelled (the corpus' setups on drums 0.28 dB rms off the plugin; its
  * followers and pump refitted on tones and a snare too, session 89):

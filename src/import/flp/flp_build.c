@@ -1,6 +1,6 @@
 /* The .flp's document (flp.c) into a project: the tempo and markers,
  * the tracks (flp_mixer.c), the first arrangement's playlist as clips
- * (fl1; ctui-wm's notes/flp.md). */
+ * (fl1; notes/flp.md). */
 
 #include "flp_internal.h"
 
@@ -362,7 +362,7 @@ static void playlist(FLP_BUILD *b) {
   FLP_DOC *d = b->doc;
   for (size_t i = 0; i < d->n_items && !d->failed; i++) {
     const FLP_ITEM *it = &d->items[i];
-    /* a muted one kept as a muted clip (the user's call, session 91),
+    /* a muted one kept as a muted clip (decided, session 91),
      * the song's length left to what plays */
     b->muting = (it->flags & FLP_ITEM_MUTED) != 0;
     b->muted += (size_t)b->muting;

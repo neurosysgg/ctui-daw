@@ -6,16 +6,15 @@
 #include <stddef.h>
 
 /* Decoder plugins: shared objects (plugins/NAME.so, installed in
- * <prefix>/lib/ctui-mus/) for the codecs whose libraries ctui-mus
- * shouldn't link for everyone (Vorbis / Opus first, AAC and APE to come),
- * ctui-wm's plugin.h way. A plugin exports one vtable, `const
+ * <prefix>/lib/<the app>/) for the codecs whose libraries the app
+ * shouldn't link for everyone (Vorbis / Opus first, AAC and APE to come). A plugin exports one vtable, `const
  * MUS_DECODER_PLUGIN mus_decoder_plugin`:
  *   - its decoder's state lives in the host's memory (state_size bytes,
  *     zeroed, at most MUS_PLUGIN_STATE_MAX, max_align_t-aligned): the
  *     host owns no plugin allocations, and a state holding pointers to
  *     the plugin's own frees them in close(), or in open() when it fails
  *     (a failed open() gets no close(), as for every decoder);
- *   - it uses nothing of the host's symbols (ctui-mus isn't linked
+ *   - it uses nothing of the host's symbols (the host isn't linked
  *     -rdynamic): what it needs comes in MUS_PLUGIN_HOST;
  *   - slots are only ever appended: `size` is the struct the plugin was
  *     built with, slots past it read as NULL. MUS_PLUGIN_ABI goes up only

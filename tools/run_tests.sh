@@ -3,7 +3,7 @@
 # time). Each one's output goes to build/test-out/NAME.out; a line per suite
 # (its last: "N passed, M failed", its seconds), a failed suite's whole
 # output, then the totals. Exits 1 when any suite failed or crashed.
-# Taken from ctui-mus's (itself ctui-wm's). The suites run from tests/
+# Taken from a sibling project's. The suites run from tests/
 # (their data/ is relative).
 #
 #   tools/run_tests.sh JOBS BINARY...

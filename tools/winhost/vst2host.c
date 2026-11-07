@@ -1,5 +1,5 @@
-/* vst2host: a Windows VST2 plugin measured under wine (ctui-wm's
- * notes/vst-replace.md v5-v6, step 2: Xfer's OTT and LFOTool, iZotope's
+/* vst2host: a Windows VST2 plugin measured under wine (notes/vst-replace.md
+ * v5-v6, step 2: Xfer's OTT and LFOTool, iZotope's
  * Ozone Imager 2, Ozone 8's Imager -- each measured through it).
  *
  *   vst2host DLL params CHUNK          every parameter: name, label,

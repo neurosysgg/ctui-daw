@@ -4,7 +4,7 @@
  * It replays the ahead side's records (engine_ahead.c: the transport's
  * master): each record's frames through the live plan, the ahead plan's
  * outputs taken from the song's ring, the transport and its changes as
- * the record says (ctui-wm's notes/daw-threads.md a2), cut further at
+ * the record says (notes/daw-threads.md a2), cut further at
  * live MIDI; the live tracks' notes from its own cursor on the score,
  * the capture, the click, the preview, the meters, what's published. */
 

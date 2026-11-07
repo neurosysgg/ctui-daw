@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.sampler: the multi-sample sampler (d2e; ctui-wm's notes/daw.md).
+/* daw.sampler: the multi-sample sampler (d2e; notes/daw.md).
  * Its data is a keymap (model.h's DAW_KEYMAP: SFZ's regions): a note
  * starts a voice for every region answering its key and velocity -- the
  * velocity layers, the round robin's turn, the random layer its draw

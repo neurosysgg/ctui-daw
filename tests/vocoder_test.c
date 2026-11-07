@@ -1,4 +1,4 @@
-/* daw.vocoder (ctui-wm's notes/vst-replace.md "The vocoder"): the
+/* daw.vocoder (notes/vst-replace.md "The vocoder"): the
  * modulator resynthesized through itself with enhance (as loud as it
  * came), the noise carrier's bands where the modulator's are and as loud,
  * formant moving them, the external carrier silent unrouted and heard

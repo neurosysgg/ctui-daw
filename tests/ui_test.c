@@ -1641,9 +1641,9 @@ static void test_inputs(void) {
 
   char buf[160];
   DAW_UI_SOURCE src[2] = {{"mic", "USB Mic", 1, 0},
-                          {"iface", "Scarlett 2i2", 4, 1}};
+                          {"iface", "USB Interface", 4, 1}};
   daw_ui_input_label(&a->input, src, 2, buf, sizeof buf);
-  DAW_TEST_ASSERT(!strcmp(buf, "1/2 Scarlett 2i2"), "\"%s\"", buf);
+  DAW_TEST_ASSERT(!strcmp(buf, "1/2 USB Interface"), "\"%s\"", buf);
   daw_ui_input_label(&b->input, src, 1, buf, sizeof buf);
   DAW_TEST_ASSERT(!strcmp(buf, "2 (not here)"), "unplugged: \"%s\"", buf);
   daw_ui_input_label(&n->input, src, 2, buf, sizeof buf);
@@ -1653,9 +1653,9 @@ static void test_inputs(void) {
   size_t nc = daw_ui_input_choices(src, 2, ch, 16);
   DAW_TEST_ASSERT(nc == 1 + 1 + 2 + 4 && ch[0].source == -1 &&
                       !strcmp(ch[1].label, "USB Mic: 1") &&
-                      !strcmp(ch[2].label, "Scarlett 2i2: 1/2") &&
-                      !strcmp(ch[3].label, "Scarlett 2i2: 3/4") &&
-                      !strcmp(ch[4].label, "Scarlett 2i2: 1"),
+                      !strcmp(ch[2].label, "USB Interface: 1/2") &&
+                      !strcmp(ch[3].label, "USB Interface: 3/4") &&
+                      !strcmp(ch[4].label, "USB Interface: 1"),
                   "none, the mic's one channel, the pairs, then each (%zu)",
                   nc);
   DAW_TEST_ASSERT(daw_ui_input_find(ch, nc, src, &a->input) == 2 &&

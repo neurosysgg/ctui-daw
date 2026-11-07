@@ -5,7 +5,7 @@
 
 #include "engine/device.h"
 
-/* The device picker's logic ('a'; the user's call, 2026-11-03: FL's
+/* The device picker's logic ('a'; decided, 2026-11-03: FL's
  * plugin database): categories, each folding, ours first then the
  * plugins in it, every list by name ignoring case; a search (typed)
  * over names and vendors listing what matches under its categories,

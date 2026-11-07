@@ -10,9 +10,9 @@
  * tick's frame is floor(tick * num / den) computed in 128 bits: no
  * accumulated rounding at any length, and any song's frame positions
  * are one division away. 120 BPM at 48 kHz is num = 48000 * 60 * 1000,
- * den = 120000 * DAW_PPQN; an imported µOS tracker song keeps its own
+ * den = 120000 * DAW_PPQN; an imported utracker song keeps its own
  * Q16 frames-per-tick as num (import.c), so its notes land on exactly
- * the frames µOS's engine fires them on.
+ * the frames utracker's engine fires them on.
  *
  * A song's tempo is a map of such rates (DAW_TEMPO_MAP): segments, each
  * a rational from its start tick, its start frame where the segment

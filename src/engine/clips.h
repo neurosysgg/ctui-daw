@@ -8,7 +8,7 @@
 #include "model.h"
 #include "stream.h"
 
-/* An audio track's clips as the render plays them (d3d; the user's call:
+/* An audio track's clips as the render plays them (d3d; decided:
  * rendered into the track's buffer as its source, before its devices).
  *
  * The plan compiles each audio track's clips into regions in frames

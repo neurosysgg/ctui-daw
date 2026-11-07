@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
-/* The Projects view (session 90; the user's call: a simple project
+/* The Projects view (session 90; decided: a simple project
  * browser, the "deep" view of samples and chains later): ctrl+O opens it
  * over everything, and ctui-daw opens on it when no song is named. The
  * projects folder's projects a row each (ui/projects.h): Enter opens one

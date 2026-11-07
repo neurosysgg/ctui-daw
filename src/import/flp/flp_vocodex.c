@@ -1,4 +1,4 @@
-/* FL's Vocodex made ours (ctui-wm's notes/vst-replace.md "The vocoder"):
+/* FL's Vocodex made ours (notes/vst-replace.md "The vocoder"):
  * our vocoder from its state, read off the state, FL's manual, the form
  * resource in its DLL (each knob's hint and range) and its factory
  * presets -- FL's licence check keeps a host of ours from rendering it,

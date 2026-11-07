@@ -1,4 +1,4 @@
-/* src/io/audio.c over ctui-mus's decoders: frames as libsndfile gave
+/* src/io/audio.c over the lifted decoders: frames as libsndfile gave
  * them (the .utrk goldens load through it too), WAV's "smpl" chunk, Ogg
  * Vorbis inside a RIFF WAVE (FL Studio's packs), a head read short of
  * the whole, seeking, AIFF */

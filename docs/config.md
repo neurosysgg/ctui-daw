@@ -27,7 +27,7 @@ It's read when the program starts and never written.
 }
 ```
 
-### Shared with ctui-wm
+### Shared with the desktop shell
 
 If `look` or `browser.places` isn't in ctui-daw's file, ctui-daw reads that key
 from `$XDG_CONFIG_HOME/ctui-wm/config.json`, else

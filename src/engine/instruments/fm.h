@@ -3,8 +3,8 @@
 
 #include "engine/device.h"
 
-/* daw.fm: the FM synth after Ableton's Operator (d8; ctui-wm's
- * notes/daw.md "d8: the calls"). Four operators A-D, each a wave (a sine,
+/* daw.fm: the FM synth after Ableton's Operator (d8; notes/daw.md
+ * "d8: the calls"). Four operators A-D, each a wave (a sine,
  * Operator's saws and squares of 3 .. 64 harmonics and their digital
  * ones, a triangle, 4- and 8-bit sines, noise, or a user wave of 64
  * drawn partials: c-µdsp's band-limited tables) at a ratio of the note

@@ -4,7 +4,7 @@
 #include "engine/device.h"
 
 /* daw.ensemble: Kilohearts' Ensemble, measured through the plugin
- * (ctui-wm's notes/vst-replace.md "The Ensemble, measured").
+ * (notes/vst-replace.md "The Ensemble, measured").
  *
  * The voices are copies of the input, each on a delay of its own that
  * wanders within 12 ms either side of a centre 16.33 ms back -- the

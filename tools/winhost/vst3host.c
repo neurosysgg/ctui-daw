@@ -1,5 +1,5 @@
-/* vst3host: a Windows VST3 plugin measured under wine (ctui-wm's
- * notes/vst-replace.md: Kilohearts', iZotope's -- VST3s with no Linux
+/* vst3host: a Windows VST3 plugin measured under wine
+ * (notes/vst-replace.md: Kilohearts', iZotope's -- VST3s with no Linux
  * build). The helper's own C over Steinberg's C API (src/vst3/host.c,
  * lists.c, instance.c), the plugin's DLL loaded, no editor, no display.
  *
@@ -19,7 +19,7 @@
  *       only, one thread (BENCH_CPU pins it). One line of JSON on stdout:
  *       the load, each size's passes, the process' whole CPU over them (a
  *       plugin's own threads show there), the output against the input
- *       (ctui-wm's notes/daw-compare.md)
+ *       (notes/daw-compare.md)
  *
  * BUNDLE a .vst3 bundle (Contents/x86_64-win/NAME.vst3 in it) or its
  * DLL; PRESET a .vstpreset (ctui-daw's import keeps a VST3's FL state as

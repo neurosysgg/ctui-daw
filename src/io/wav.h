@@ -12,7 +12,7 @@
 int daw_wav_load(const char *path, float **frames, uint32_t *frame_count,
                  uint32_t *rate, uint32_t *channels, char *err, size_t errlen);
 
-/* float -> 16-bit as µOS's utracker writes it (wavout.c): clamped to
+/* float -> 16-bit as utracker writes it (wavout.c): clamped to
  * [-1, 1] first (its mixer's clamp), times 32767, rounded half away from
  * zero. No dither (d5) -- a render that's compared to the bit against
  * another implementation can't have any. */

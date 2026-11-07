@@ -3,7 +3,7 @@
  * u16, a u32 or a LEB128 length and that many bytes. State is
  * positional: event 64 starts a channel, 65 a pattern, 99 an
  * arrangement, 236 a mixer insert, and what follows is the last one's.
- * The layouts: ctui-wm's notes/flp.md. */
+ * The layouts: notes/flp.md. */
 
 #include "flp_internal.h"
 
@@ -902,7 +902,7 @@ int daw_flp_read(FLP_DOC *doc, const uint8_t *b, size_t n, char *err,
       len = 2;
     } else if (id < 192) {
       /* FL 25.2 on writes 172 near the top with 3 bytes, not 4: read as
-       * 4, the rest slips a byte (ctui-wm's notes/flp.md) */
+       * 4, the rest slips a byte (notes/flp.md) */
       len = id == 172 ? 3 : 4;
     } else {
       len = 0;

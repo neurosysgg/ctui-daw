@@ -4,7 +4,7 @@
 #include "engine/device.h"
 
 /* daw.bitcrush: Kilohearts' Bitcrush, measured through the plugin
- * (ctui-wm's notes/render-tests.md "Kilohearts' Bitcrush"). The wet, at
+ * (notes/render-tests.md "Kilohearts' Bitcrush"). The wet, at
  * 4x (c-µdsp's os.h): an elliptic low pass at 44.1 kHz's scale (the
  * plugin's input and output filter both: flat to 17 kHz, -13 dB at
  * 20.2, a notch at 22.2, -46 beyond); the ADC (the same filter at the

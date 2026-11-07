@@ -5,8 +5,18 @@ how it got here (the session log, newest first, and what each step
 measured) -- look things up there instead of re-deriving them. At the
 end of a session its entry goes on top of HISTORY.md, PLAN.md is
 brought up to date, done items leave it. The study behind the whole
-thing (the pieces, the order d0-d6, the user's calls) is ctui-wm's
+thing (the pieces, the order d0-d6, the calls made) is
 `notes/daw.md`; a decision that changes it is written there too.
+The other studies sit beside it in `notes/` (vst-replace.md the plugins
+replaced on import, daw-threads.md the engine on several cores,
+render-tests.md and flp.md the FL import, dsp-cache.md, daw-perf.md,
+daw-compare.md, daw-library.md, daw-pixels.md, self-improving.md's s7);
+`notes/REVIEW.md` the pre-release review.
+
+Commit messages: a headline saying what the commit does, then a bullet per
+file or folder (`- path: what changed`), tests grouped as `- tests/: ...`;
+no measurements, reasons or session notes -- those go in HISTORY.md or
+notes/ -- and no third-party plugin names ("the reference plugin").
 
 Base conventions come from `vendor/ctui/CLAUDE.md` (philosophy, code
 style, testing); only the differences are here.
@@ -15,7 +25,7 @@ style, testing); only the differences are here.
 
 `DAW_` types, `daw_` functions, prefixed by module (`daw_tempo_*`,
 `daw_plan_*`, `daw_render_*`, ...). Lifted code keeps its own names and
-style: `src/import/utrk/` is µOS's song.c / song.h / fx.h (utrk_*,
+style: `src/import/utrk/` is utracker's song.c / song.h / fx.h (utrk_*,
 4-space indent; one change, a ternary with identical branches in
 song.c's writer), and `make format` leaves it alone.
 
@@ -63,9 +73,9 @@ BUILD=build-clang` too: the vector paths must give the scalar bits.
 ## Submodules
 
 `vendor/ctui` and `vendor/c-µdsp` are pinned commits of the checkouts
-`../ctui` and `../c-µdsp`, as in ctui-mus: never edit them in place.
-DSP blocks (generators, filters, effects) go into c-µdsp (the user's
-call, session 215) with its tests and bench (its CLAUDE.md: commit and
+`../ctui` and `../c-µdsp`: never edit them in place.
+DSP blocks (generators, filters, effects) go into c-µdsp (decided,
+session 1) with its tests and bench (its CLAUDE.md: commit and
 push only when asked); then `git -C vendor/c-µdsp pull` (or checkout
 the commit) and commit the pointer here. `make UDSP_DIR=../c-µdsp`
 builds against the checkout meanwhile. The submodule URLs are relative to
@@ -94,7 +104,7 @@ TSan, the SSE2 build's and clang's (the same bits, below), the plain
 build and its suites, then `make lint` (~75 s). `make test` alone runs
 the suites side by side (tools/run_tests.sh; `T=NAME` narrows,
 `TEST_JOBS=1` one at a time, outputs in build/test-out/). Lint
-(tools/lint.py, ctui-wm's and ctui-mus's): clang's warnings with
+(tools/lint.py): clang's warnings with
 -Wshadow and -Wmissing-prototypes, its analyzer, clang-tidy, cppcheck,
 against tools/lint-baseline.txt -- only new findings fail; fix them, or
 add them to the baseline under a comment saying why they stay (never
@@ -133,8 +143,8 @@ doesn't build src/ui/screen/ (`make` or `make check` does).
 
 ## Files
 
-A file growing past ~1000-1200 lines gets split by concern, ctui-wm's
-way: a private `X_internal.h` beside it with the shared types and the
+A file growing past ~1000-1200 lines gets split by concern:
+a private `X_internal.h` beside it with the shared types and the
 functions the files share, prefixed by module (`daw_plan_*` in
 plan_internal.h, `daw_screen_*` in screen_internal.h, `daw_dp_*`,
 `daw_arr_*`, `daw_fm_*`, `daw_khs_*`, `daw_cli_*`, `daw_project_*`,
@@ -142,7 +152,7 @@ plan_internal.h, `daw_screen_*` in screen_internal.h, `daw_dp_*`,
 included only from its own directory (`make boundary`). On the
 realtime side keep a per-sample helper in its caller's file (it
 inlines): plan_process.c holds a block's whole run for that reason.
-Tests aren't split (ctui-wm's aren't either).
+Tests aren't split.
 
 Folders by what a file is (README "Layout"): a new device goes into
 `src/engine/effects/`, `instruments/` or `midifx/` (Ableton's three

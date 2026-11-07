@@ -9,7 +9,7 @@
 #include "utrk/song.h"
 
 #define UTRK_RATE 48000
-/* µOS's mixer clamps a channel's gain there (uos_audio.h) */
+/* utracker's mixer clamps a channel's gain there (uos_audio.h) */
 #define UTRK_GAIN_MAX 4000
 
 static void note_warn(char *warn, size_t len, const char *fmt, ...) {

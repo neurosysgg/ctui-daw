@@ -7,7 +7,7 @@ Every .flp under SRC, and every FL zip (one holding an .flp: FL's "zipped
 loop package" with its samples), is imported with `ctui-daw import` into
 DEST/NAME/ (project.json, samples/, plugins/, import.txt), SRC's
 subfolders mirrored; a zip's project is also packed, `ctui-daw pack`, into
-DEST/NAME.tar.gz beside its folder (the user's call: FL's package as a
+DEST/NAME.tar.gz beside its folder (decided: FL's package as a
 .tar.gz). DEST defaults to config.json's "projects", else
 ~/Music/ctui-daw.
 

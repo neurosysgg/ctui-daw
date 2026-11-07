@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.duck (session 91; the user's call: a sidechain drop-in for
+/* daw.duck (session 91; decided: a sidechain drop-in for
  * LFOTool's ducks, keyed by the kick's audio): its sidechain input's
  * onsets (c-µdsp's onset.h: a threshold, a guard between two) each play
  * its curve once -- a cycle of a division (synced) or of ms --, the gain

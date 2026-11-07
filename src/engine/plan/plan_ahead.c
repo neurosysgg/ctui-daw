@@ -1,6 +1,6 @@
 #include "plan_internal.h"
 
-/* --- playing ahead (ctui-wm's notes/daw-threads.md "a") --------------------
+/* --- playing ahead (notes/daw-threads.md "a") --------------------
  * The project in two plans: an ahead one with the tracks that can be
  * rendered ahead of time, each one's chain output (before its fader) in
  * a slot, and a live one around it, everything else, those outputs taken

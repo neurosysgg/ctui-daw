@@ -1,6 +1,5 @@
 # ruff for the tools' Python (make lint): the rules that find bugs --
-# pyflakes (F), syntax errors (E9), bugbear (B) -- not style. Taken from
-# ctui-wm's
+# pyflakes (F), syntax errors (E9), bugbear (B) -- not style.
 target-version = "py312"
 extend-exclude = ["vendor", "build"]
 

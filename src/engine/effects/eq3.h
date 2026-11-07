@@ -3,7 +3,7 @@
 
 #include "engine/device.h"
 
-/* daw.eq3 (v4d2, ctui-wm's notes/vst-replace.md): Ableton's EQ Three, a
+/* daw.eq3 (v4d2, notes/vst-replace.md): Ableton's EQ Three, a
  * DJ mixer's -- the input split in three at two frequencies by c-µdsp's
  * Linkwitz-Riley crossover (24 dB an octave; Ableton's 48 left out), a
  * gain a band (its bottom silence, its top +24 dB) and a switch to kill it, the
@@ -12,7 +12,7 @@
  * a control period at a time, the crossover retuned along.
  *
  * Its shape "shelves" is Kilohearts' 3-Band EQ instead (measured through
- * the plugin: ctui-wm's notes/render-tests.md): the mid a gain over it
+ * the plugin: notes/render-tests.md): the mid a gain over it
  * all, a low shelf at the low split and a high shelf at the high one
  * (c-µdsp's, Q 0.6: the plugin's to -124 dB) at the low's and the
  * high's gains less the mid's -- little phase, no crossover. A kill

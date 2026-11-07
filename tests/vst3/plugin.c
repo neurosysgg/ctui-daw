@@ -22,8 +22,8 @@ typedef unsigned useconds_t;
 #include "vst3_c_api.h"
 
 /* The suites' VST3 plugin, in C on Steinberg's C API: what the bridge
- * is tested against without a third-party plugin (ctui-wm's
- * notes/daw.md "d6+: the calls"). Two audio classes, each of the shapes
+ * is tested against without a third-party plugin (notes/daw.md
+ * "d6+: the calls"). Two audio classes, each of the shapes
  * a host meets:
  *
  * - "Test Gain", an effect with a controller of its own class, the two

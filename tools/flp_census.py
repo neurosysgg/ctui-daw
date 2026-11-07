@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""What a collection of FL Studio projects holds (fl1: ctui-wm's
-notes/flp.md "The corpus").
+"""What a collection of FL Studio projects holds (fl1: notes/flp.md
+"The corpus").
 
   tools/flp_census.py DIR... [--check BIN]
 

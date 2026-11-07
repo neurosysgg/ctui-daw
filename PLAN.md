@@ -1,23 +1,23 @@
 # ctui-daw -- plan
 
 Only what's open and next; what's done is in HISTORY.md. The order and
-its reasoning: ctui-wm's `notes/daw.md` ("Order (sound design first)").
+its reasoning: `notes/daw.md` ("Order (sound design first)").
 
-## Beta v0.1: feature freeze (the user's call, 2026-10-31)
+## Beta v0.1: feature freeze (decided 2026-10-31)
 
 No major features until v0.1 is out: fixes, docs and release work only, plus
-the list from the user's daily use (alien house). The user drives it daily for
+the list from daily use (a test project). It's driven daily for
 about a week; the public push comes when "it feels right".
 
-The user's calls on going public: the whole history goes public, vetted at that
+The calls on going public: the whole history goes public, vetted at that
 moment (proof of progress); no device, preset or on-screen name may reference
 a third-party plugin (done; names of plugins imported from stay in import
 reports and docs/import.md, where they describe compatibility); the relevant
 notes go public too, perf numbers and methodology above all, so the studies in
-ctui-wm's notes/ need a home here and a pass, and the 196 pointers to them
+notes/ need a home here and a pass, and the 196 pointers to them
 resolve then. Open then: a `v0.1.0-beta` git tag (GitHub releases need one,
 no-tags has been the rule). ~/.cache/ctui-daw/beta-corpus stays. Audit of 2026-10-31 at
-7b08a05, re-read against the code (some findings fell, marked below).
+bb6a0cc, re-read against the code (some findings fell, marked below).
 The 21 projects, copied to ~/.cache/ctui-daw/beta-corpus (sweep.sh: save twice,
 render), hash the same on Arch, Ubuntu 24.04, Debian 13 and Fedora 44. Not read line by line: flp/, khs/, dawproject/,
 sfz/, zip.c (fuzzed), src/vst3/, most devices. musl not tried.
@@ -48,7 +48,7 @@ Bugs:
 
 Publishing:
 - [x] c-µdsp pushed; .gitmodules relative to GitHub.
-- [ ] The repo on GitHub (the user's: history, device names, what's published).
+- [ ] The repo on GitHub (a decision of its own: history, device names, what's published).
 - [x] LICENSE: what's vendored here.
 - [x] `make install`, `--version` (src/version.h), `make dist`, CI (.github/).
 - [x] The log in the state dir. Project format: v1 promised (docs/formats.md).
@@ -60,18 +60,18 @@ Docs:
   packages too; libxcb said to be the helper's.
 - [x] help.c: shift+X where it's meant, plain keys lower case.
 - [ ] Real plugins under wine through tools/plugin_null.py --wine; hardware
-  (MIDI in on PipeWire 1.0, rtkit's message) by hand, later: the user's call.
-- [ ] 196 references to ctui-wm's private notes in src/, tools/ and tests/:
-  they resolve once the studies move here (notes/, vetted).
+  (MIDI in on PipeWire 1.0, rtkit's message) by hand, later: a call to make.
+- [x] 196 references to the parent project's private notes in src/, tools/
+  and tests/: the studies moved into notes/, the pointers rewritten.
 - [ ] The vetting of history and notes (song titles, personal paths, session
   links) at the push.
 - [x] Layout: docs/development.md, checked against the tree.
 
-Daily use, the first list (2026-11-01; uncommitted until the user says):
+Daily use, the first list (2026-11-01; uncommitted until confirmed):
 - [x] Tracks picked apart (ctrl+click, either button; alt+click a run: kitty
   eats shift+click) and grouped when they share a parent.
 - [x] Menu bar (src/ui/screen/menubar.c; F10). Context-dependent menus: later,
-  the user's "major feature".
+  a "major feature".
 - [x] kitty's chords: ctrl+alt aliases (screen_keys.c's chord()).
 - [ ] Serum 2's editor stops opening: NOT reproduced. 24 opens headless, closed
   every way, two instances, run loop counted: nothing. Fixed what that found
@@ -79,41 +79,41 @@ Daily use, the first list (2026-11-01; uncommitted until the user says):
   failed close losing the shown flag; a second show now raises; the reason on the
   line and in ctui.log, shift+C offered). Next time it happens: what the line
   says, and whether shift+C brings it back without a restart.
-  The user, 2026-11-01: the line says "editor open (e closes it)", no window,
+  Seen 2026-11-01: the line says "editor open (e closes it)", no window,
   audio fine. So the helper's open succeeded and the window goes missing past
-  it. Suspect, unconfirmed: ctui-wm's river WM puts a new window on the output
+  it. Suspect, unconfirmed: the river WM puts a new window on the output
   under the POINTER (rwm_window.c, first_manage), not the focused one's; pointer
   on HDMI-A-1 with something fullscreen there = behind it or just on the other
-  screen. The user: nothing was fullscreen when it happened.
+  screen. But nothing was fullscreen when it happened.
   Rerun checking the window itself (X map state, its picture, grim on the
-  compositor; audio blocks running, private river + ctui-wm's WM, pixman): 83 of
+  compositor; audio blocks running, private river + its WM, pixman): 83 of
   83 shown, every close gone; then over a big focused window on two outputs:
   83 of 83. Not tried: the GPU's Xwayland, an authorized Serum, a real project,
   hours of session, the pointer on the other output. Next time: `xprop -name
   "Serum 2 - TRACK"` at that moment says whether X has the window at all, and
   CTUI_DAW_VST3_LOG=FILE keeps the plugin's own output.
 - [x] A plugin's automation lanes were lost when it wasn't in the scan cache at
-  load (the user, 2026-11-02, alien house: the bass modwheel lanes gone on one
+  load (2026-11-02, a test project: the bass modwheel lanes gone on one
   launch, back on the next). Reproduced headless: `ctui-daw save` with a cache
   lacking Serum 2 kept the device ("isn't installed here: kept as it was") but
-  wrote 6 device lanes of 10 -- its 4 (MAIN BASSLINE, WET LAYER 1 x2, OIZO SAW;
+  wrote 6 device lanes of 10 -- its 4 (on three synth tracks, one twice;
   param 8) dropped, a save losing them for good: a file's lane is by the
   plugin's param id, and a placeholder has no params to look it up in. Fixed:
   such a lane is kept by the id (DAW_ENVELOPE's `by_id`, inert), written back
   as it came, bound to the index in plugins.c's resolve when the scan behind
   finds the plugin -- the launch's rescan already played found plugins without
   a reload ("N plugins found, loaded."), only the lanes were gone by then.
-  plugins_test's test_resolve_lane_by_id; alien house through a save without
-  the plugin and one with it: 10 of 10. Trigger: ctui-wm session 313's slip, a
+  plugins_test's test_resolve_lane_by_id; the project through a save without
+  the plugin and one with it: 10 of 10. Trigger: session 108's slip, a
   wine-only `plugins --rescan` that left the native bundles out of
-  ~/.cache/ctui-daw/vst3.json (the user's launch rescanned them, 19:19; nothing
+  ~/.cache/ctui-daw/vst3.json (the next launch rescanned them, 19:19; nothing
   saved, nothing lost). "Only the main one shows" was the lane picked to show
-  (WET LAYER 1's shown lane its mixer volume), not a bug.
+  (a synth track's shown lane its mixer volume), not a bug.
 - [x] The same loss for the rest (session 113): MIDI learn, a rack's macro
   mappings and modulation routes onto a placeholder, and its pinned knobs, kept
   by the plugin's ids and bound when it's scanned (control.c's
   daw_control_rebind). The corpus swept with no plugins scanned: nothing lost.
-- [x] The device picker sorted out (the user, 2026-11-03: "very chaotic on the FX
+- [x] The device picker sorted out (2026-11-03: "very chaotic on the FX
   side"; FL's plugin database). It was ~45 built-ins in the registry's order, no
   VSTs. Now ui/picker.c: folding categories (Instruments, MIDI effects, Analyzers,
   Delay & Reverb, Distortion, Dynamics, EQ & Filter, Modulation, Pitch & Creative,
@@ -122,16 +122,16 @@ Daily use, the first list (2026-11-01; uncommitted until the user says):
   searches names and vendors. The menus' Add: a submenu per category, ours only,
   and "All, plugins too..." for the picker. ui_test's test_picker; the screens'
   cases search by name now (and screens.py's list got the 7 cases it missed).
-  Seen headless with the user's cache: Dynamics 114, EQ & Filter 30, Other 3.
+  Seen headless with a real scan cache: Dynamics 114, EQ & Filter 30, Other 3.
 - [x] Several selected tracks dragged together, the Mixer's strips ctrl+click /
   alt+click (session 113); a fader, pan or send of one of several selected
   strips moves them all, each its distance kept, one undo (session 114).
-- [x] Automation curves' tension (the user, 2026-11-07: FL's pseudo-point, its
+- [x] Automation curves' tension (2026-11-07: FL's pseudo-point, its
   types by right click; modwheel basses). A handle per segment, dragged /
   double clicked / right clicked, shift+J; eight types (session 115, HISTORY).
   Left: FL's types and .dawproject's holds onto ours at import.
 - [x] test-wine's "offline, the first question finds it" (0, not 64; there
-  since 5eeb574, wine 11.20 and 11.21 alike, intermittent once rebuilt): a
+  since f61c550, wine 11.20 and 11.21 alike, intermittent once rebuilt): a
   race in the helper. A restart a block asked for (kLatencyChanged from its
   process()) sets edits.relatch; the main loop's flush, woken by the edit,
   could take it and restart on its own thread while the processing thread's
@@ -145,7 +145,7 @@ The pre-beta review (notes/REVIEW.md, 2026-11-01), triaged and worked through
 (the note says what each fix became): Tier 1 done, Tier 2 done but three deferred
 past 0.1 (the UI's blocking send, Xvfb's access, a streamed mp3's whole-file
 read), Tier 3 done in session 114 but the wine helper's orphan when a plugin hangs
-(no death signal under wine). Open from it: the vetting list, the user's.
+(no death signal under wine). Open from it: the vetting list, a decision of its own.
 
 Cheap cleanups: done (session 114; notes/REVIEW.md says what each became).
 Lint's 57 stay (62 less the copies removed), each with its reason. vendor/ctui's unchecked write()s (Ubuntu's
@@ -155,7 +155,7 @@ aren't on the screen; `export --range A-B` stops
 at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's
 "projects".
 
-## Found by the outside meter (ctui-wm session 312; its notes/daw-compare.md)
+## Found by the outside meter (session 107; notes/daw-compare.md)
 
 - **The live xrun count misses late cycles.** `pw.c` counts `clock.xrun` only;
   on the dummy driver a node missing its deadline never moves it: 270 of 1079
@@ -163,8 +163,8 @@ at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's
   reads the skip from the position, or the node's own error count.
 - Convolvers: spikes limit them, not load (64 at q128, ~50 % of a core, p99 ~2000
   of 2667 us); try staggering each instance's long stage (k6 spreads its MACs; partition 0
-  and the transforms at the period's boundary stay in step across instances). Session 108 (ctui-wm
-  313) again against the real kHs Convolver: ours 29 at q64, 128 at q256, the
+  and the transforms at the period's boundary stay in step across instances). Session 108
+  again against the real kHs Convolver: ours 29 at q64, 128 at q256, the
   real one >= 64 at both (its p99 flat, ~40-60 us), the same CPU for both.
 - **The wine bridge: a whole Windows process per instance** (after v0.1, the
   user's call: measure in detail first, then decide). Each real plugin's own
@@ -182,46 +182,46 @@ at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's
   `--threads 4` by default, so that was the round's setup. Rerun at q128
   (ours, 4 / 8 = the default, a physical core each / 16 threads): the Limiter
   2048 / 3968 / 4864, the Distortion 352 / 768 / 1024 -- near linear to the
-  cores, SMT +25-33 %; 1270 % of a core at 16. Left (the user's call: analysis
+  cores, SMT +25-33 %; 1270 % of a core at 16. Left (decided: analysis
   only, then decide on the release): the plan as generated and the threads
   traced over a cycle, if a real project's tail ever shows it.
 - The Saturator's Kilohearts mode: 0.65 % of a core each, no gain from vectors.
 
-## The FL importer: finished for now (the user's call, session 98)
+## The FL importer: finished for now (decided, session 98)
 
-The user hand-tunes the projects from here: no more import work, and
+The test projects are hand-tuned from here: no more import work, and
 never `tools/fl_convert.py --force` over ~/Music/ctui-daw (it would
 overwrite that tuning). The FL items below stay as a record, parked.
 
-## Parked: frozen tracks (the user's, after session 93; session 94 built the first part)
+## Parked: frozen tracks (decided after session 93; session 94 built the first part)
 
 The imported projects' frozen (consolidated) tracks rebuilt from
 scratch. Session 94: FL's Patcher a rack of ours (flp_patcher.c), Ozone
 11's Equalizer alone ours, `import --live` (flp_live.c: consolidated
 parts from their MIDI, their automation and their inserts' effects
 back), `tools/frozen_census.py` (the placeholders on their way). Left
-(ctui-wm's PLAN.md "Next", notes/render-tests.md "Frozen tracks
+(notes/render-tests.md "Frozen tracks
 rebuilt"): SerumFX ours since (daw.serumfx, flp_serumfx.c: 34 of the
 corpus' 36 states; open: the filter's saturated wet path, other filter
 types / modules, Formant-I beyond the corpus' setting); Native
-Instruments under wine -- Kontakt 8, Phasis, Flair; deferred by the
-user, Native Access's login theirs --; then LuxeVerb, LFOTool's other modes, Effector, Ozone's
+Instruments under wine -- Kontakt 8, Phasis, Flair; deferred, Native
+Access's login done by hand --; then LuxeVerb, LFOTool's other modes, Effector, Ozone's
 Clarity / Rebalance / Stabilizer. Open in flp_patcher.c: a plugin
-feeding two or fed by two (Chaos' Frequency Splitter into Fruity
+feeding two or fed by two (a test project's Frequency Splitter into Fruity
 Sends) leaves the whole Patcher a placeholder; the control surface's
 knobs and their automation aren't read.
 
-## State, the offline render's threads (session 112 = ctui-wm 317)
+## State, the offline render's threads (session 112)
 
 The screen's export renders on a thread of its own now (HISTORY.md "Session
 112"); the freeze still in 25 ms slices on the tick (freeze_view.c, the same
 move to make). An offline render's speedup is capped by its longest chain
-(alien house: 2.14x, WET LAYER 1's Serum 2 -> ... -> Serum 2 FX); the way past
-it, blocks pipelined through a chain offline, is ctui-wm's notes/daw-threads.md
+(a test project: 2.14x, a synth's Serum 2 -> ... -> Serum 2 FX); the way past
+it, blocks pipelined through a chain offline, is notes/daw-threads.md
 "o" (o0 on paper first, nothing built). `"threads"` above the core count is
 slower (the SMT siblings: blocks over the deadline in dawbench at 16).
 
-## State, perf (session 110 = ctui-wm 315)
+## State, perf (session 110)
 
 Our devices 16.5 -> 13.4 % of a core over the beta corpus, the same bits
 (HISTORY.md "Session 109"); none slower than the plugin it replaces now. Session
@@ -235,13 +235,13 @@ silence, where zeros take the full read); the Vocoder's per-frame dot product
 stays a sum in band order (any other order moves the bits); the 5-band
 crossover's step isn't inlined (`wave_n`, 15 % of Multipass).
 
-## State, perf (session 103 = ctui-wm 307)
+## State, perf (session 103)
 
-ctui-wm's notes/daw-perf.md. k6 built: engine alone, 32 frames at 4 threads
+notes/daw-perf.md. k6 built: engine alone, 32 frames at 4 threads
 but for block 0 (cause open: not page faults). Plugins' helpers: their
-SCHED_FIFO needs rtprio, the user's limits entry; not through rtkit.
+SCHED_FIFO needs rtprio, a limits entry; not through rtkit.
 
-## State, moves, chasing, search (session 103 = ctui-wm 307)
+## State, moves, chasing, search (session 103)
 
 README, HISTORY.md "Session 103". Open: returns don't move (sends go by their
 order); a device moves along its own chain only, not to another track or a
@@ -249,7 +249,7 @@ rack's chain; notes aren't chased after a count-in or over a loop's wrap; the
 search covers files, not folders, the Plugins or Library places, nor a
 linked folder; browser auto-preview and favourites still to do.
 
-## State, clips' looks and the roll's rubber band (session 102 = ctui-wm 306)
+## State, clips' looks and the roll's rubber band (session 102)
 
 A clip's own name and colour (its menu; saved, undone, kept by splits and
 copies), a rubber band and a clipboard of notes in the roll (HISTORY.md
@@ -259,14 +259,14 @@ tints stay the track's colour; a name has no key of its own (the menu);
 the Arrangement's rubber band is ctrl+drag's time selection, there's no set
 of clips picked apart.
 
-## State, autosave (session 102 = ctui-wm 306)
+## State, autosave (session 102)
 
 README, HISTORY.md "Session 102". Open: a plugin's state is the last one it
 gave (what changed only in its editor isn't in an autosave, nor counts as a
 change: asking would wait, up to 10 s, on the UI's thread); two sessions of
 one project, or two unsaved ones, share a file; only one `.old.json` kept.
 
-## State, audio clips' effects (session 101 = ctui-wm 305)
+## State, audio clips' effects (session 101)
 
 Rev, Invert, Swap, Mono, Norm on audio clips (README, HISTORY.md "Session
 101"), reversing a file of any length. Open: the sampler could stream
@@ -275,7 +275,7 @@ a clip running past its sample's end shows the frames before its stretch
 when reversed; nothing marks a reversed clip on the Arrangement but its
 waveform; no import maps onto them (FL's reversed clips).
 
-## State, the sampler's effects and the granular (session 100 = ctui-wm 304)
+## State, the sampler's effects and the granular (session 100)
 
 The sampler's Sample section and `daw.granular` (README, HISTORY.md
 "Session 100"). Open: a long streamed sample reverses and normalizes over
@@ -285,11 +285,11 @@ knob's position, not modulated or live grains, and isn't draggable; no
 drawn LFOs, unison or glide on the granular; a key's zone map or a loop
 range inside its sample; no FL / .dawproject mapping onto it.
 
-## State, the lanes in pixels (session 99 = ctui-wm 303)
+## State, the lanes in pixels (session 99)
 
 Waveforms and automation 1:1 with the screen in kitty, per-track heights
-and Auto Zoom, the detail view zoomed to samples (ctui-wm's
-notes/daw-pixels.md, steps 1-6 built; HISTORY.md session 99). Automation
+and Auto Zoom, the detail view zoomed to samples
+(notes/daw-pixels.md, steps 1-6 built; HISTORY.md session 99). Automation
 stretches (shapes, trim, copy / paste) and waveforms' log scale and
 vertical zoom too: the study's eight steps are built. Open: a shape's one
 cycle only (no repeats per grid); `s` in a stretch's menu is shared with
@@ -299,7 +299,7 @@ neighbour; the ruler's marks are cells; a clip's title has no room in a
 1-row lane; samples are joined by a line, not a sinc; a hover shape for
 a header's edge; the detail view has no playhead.
 
-## State, the monitors (session 98 = ctui-wm 302)
+## State, the monitors (session 98)
 
 Five monitor devices (README "The monitors", HISTORY.md "Session 98"),
 c-µdsp's r128 meter, true peak and chroma. Open: a full-size
@@ -308,7 +308,7 @@ dragged is all there is); hover readouts on the spectrum (a frequency, a
 note); `render` printing a Loudness Meter's figures; a chord or key name
 is read from a ~0.7 s window, so it lags a fast change.
 
-## State, the library (session 97 = ctui-wm 301)
+## State, the library (session 97)
 
 Import from projects, track presets, the scan, macros from what varies,
 the Library place: built (README "The Library", HISTORY.md "Session
@@ -318,18 +318,19 @@ thread; a macro's name not editable; overlapping runs thinned further if
 the list proves long. Serum 2's
 garbled editor titles: not reproduced, a screenshot needed.
 
-## State, growls live (session 96 = ctui-wm 300)
+## State, growls live (session 96)
 
 `--live` routes a render's parts through its insert and keeps its
 fades (HISTORY.md "Session 96"); daw.vocoder's sidechain modulator; the
-wine bridge on by default (an Xvfb of its own). Next: the user installs
+wine bridge on by default (an Xvfb of its own). Next: installing
 xorg-server-xvfb -> NI's Phasis / Flair / Dirt play in the bridge (a long
-render: NI's demo mode?), then measured to be made ours. Open: ill's
-bar-17 buildup curve (FL's render rises inside the chain, ours flat:
-"BASSES HP FREQ" lands on a band pass going the wrong way; GROWL MODW vs
-GROWL MODW FROZEN), the growls' rhythm (envelope correlation 0.0-0.6).
+render: NI's demo mode?), then measured to be made ours. Open: a test
+project's bar-17 buildup curve (FL's render rises inside the chain, ours
+flat: a bass high-pass's frequency lands on a band pass going the wrong way;
+the modwheel track vs its frozen copy), the growls' rhythm (envelope
+correlation 0.0-0.6).
 
-## State, the screen in the look (session 95 = ctui-wm 299)
+## State, the screen in the look (session 95)
 
 Groups as panels with wells, folded tracks slim, toggles, etched device
 frames, the splitter, the lanes' and the devices' scrollbars (HISTORY.md
@@ -337,35 +338,35 @@ frames, the splitter, the lanes' and the devices' scrollbars (HISTORY.md
 40 runs after this against 0 of 45 before -- not significant, nothing
 new writes in the text tier; if it shows again, record its output's
 timing (CTUI_PTY_RECORD) round the conversion's step.
-Also open (session 95, last): who_are_u_idea_2's bass top end over bars
+Also open (session 95, last): a test project's bass top end over bars
 33-40 above FL's v25 bass stem by more than after bar 46 -- compare with
 a stem from the project as it is now before chasing it (v25 is older).
 
-## State, playing ahead (session 93 = ctui-wm 297)
+## State, playing ahead (session 93)
 
 The tracks that can are rendered 50 ms ahead on a thread of their own
-(ctui-wm's notes/daw-threads.md "a": a1-a4a built; README "Playing
+(notes/daw-threads.md "a": a1-a4a built; README "Playing
 ahead"; on by default, config.json's "ahead" / play --ahead). Next: a4b
 -- tracks back ahead at a stop (the ahead side parks, the live side
 drains the window and runs it inline, any move safe there); until then
 a track played once stays live for the session. Then a5 (the ahead plan
 on a pool: the heaviest projects on one ahead thread may not keep up),
-a6 (the user's other projects live at 64 and 32, Serum-heavy ones).
+a6 (the other test projects live at 64 and 32, Serum-heavy ones).
 
-## State, the caches (session 93 = ctui-wm 297)
+## State, the caches (session 93)
 
 dawbench measures the caches (--census, --evict, --gap [--spin], --pin,
 the pool's work; blocks of the size asked again, --grid for the song's
-grid; HISTORY.md "Session 93", ctui-wm's notes/dsp-cache.md).
+grid; HISTORY.md "Session 93", notes/dsp-cache.md).
 
-## State, the cleanliness pass (session 92 = ctui-wm 296)
+## State, the cleanliness pass (session 92)
 
 The tree in folders by what a file is (README "Layout", CLAUDE.md
 "Files"), every file over ~1100 lines split (HISTORY.md "Session 92").
 Open: bridge_test's plugin text (line 215) can time out under heavy
 load -- a longer wait or a retry there if it shows up again.
 
-## State, FL checked, the Duck (session 91 = ctui-wm 295)
+## State, FL checked, the Duck (session 91)
 
 Muted clips, `tools/flp_verify.py` (clean on the 34), Receive for FL's
 extra routes, the Duck for LFOTool's ducks (HISTORY.md "Session 91").
@@ -375,52 +376,52 @@ no Duck (the rack stays); the Duck's key is post-mixer (a muted kick bus
 ducks nothing); channels' volume automation doesn't reach an audio clip
 channel's "(notes)" track.
 
-## State, projects (session 90 = ctui-wm 294)
+## State, projects (session 90)
 
 Packages (.tar.gz: `pack`, `unpack`, SONG), the Projects view (ctrl+O,
 the start screen; config.json's `"projects"`), FL's sample paths
-re-rooted, `tools/fl_convert.py`: the user's 34 FL projects in
-~/Music/ctui-daw (HISTORY.md "Session 90"). Next (the user's "later"):
+re-rooted, `tools/fl_convert.py`: the 34 FL test projects in
+~/Music/ctui-daw (HISTORY.md "Session 90"). Next (later):
 the Projects view's deep view -- a project's samples, chains, plugins
 (placeholders, what's missing) without opening it. Open: a sample
 search across the browser's places for an FL path that doesn't re-root
-(Project_1's V_RIOT foley, one folder deeper on disk); the list read on
+(one project's foley, one folder deeper on disk); the list read on
 the UI thread (87 ms for 23: a cache by mtime if it grows); packing
 on one thread (~35 MB/s; members are independent, so threads would
 scale); a package isn't re-packed on save (its row says "older").
 
-## State (2026-10-18, session 28 = ctui-wm session 238)
+## State (2026-10-18, session 28)
 
-d6 committed whole (VST3 plugins in the DAW). d7a committed (5188ec7,
+d6 committed whole (VST3 plugins in the DAW). d7a committed (0d239ef,
 c-µdsp 05b404f): warping by a clip's tempo (Re-Pitch). d7b committed
-(d42ab26): warp markers -- a beat of a warped clip pinned to a frame
+(75895d5): warp markers -- a beat of a warped clip pinned to a frame
 of its file, the speed between two what joins them; added, dragged and
 deleted in the clip view (▼), each an undo step, saved. d7c committed
-(72010d6): `.dawproject`'s `<Warps>` imported as warped clips --
+(e43db40): `.dawproject`'s `<Warps>` imported as warped clips --
 two warps their BPM, more warp markers too; the source's algorithm
 reported when it kept pitch: d7 whole.
 
-## State, d8 (session 29 = ctui-wm session 239)
+## State, d8 (session 29)
 
-d8's calls asked (ctui-wm's notes/daw.md "d8: the calls":
+d8's calls asked (notes/daw.md "d8: the calls":
 Operator's shape, its waveforms and partials, its envelopes, a panel
 and an FM view). **d8a and d8b committed**: c-µdsp's
 band-limited tables and FM operator (`wtab.c`) and Operator's envelope
 (`openv.c`; c-µdsp 6d4fdbf, vendored); `daw.fm`, four operators through
 11 algorithms, their waves, envelopes, voices and spread
-(`src/engine/instruments/fm.c`). **d8c committed** (a704e17): FM's filter and its
+(`src/engine/instruments/fm.c`). **d8c committed** (7622d7d): FM's filter and its
 envelope, the pitch envelope, a per-voice LFO, an eight-row matrix,
 factory presets (`presets/daw.fm/`, the browser's Factory place).
-**d8d committed** (5408b1d; d8 whole): FM's panel draws the algorithm, each
+**d8d committed** (3296e8b; d8 whole): FM's panel draws the algorithm, each
 operator's wave and envelope in their groups (a type's `pictures`);
 FM's view (`src/ui/fmedit.c`, `src/ui/screen/fm_view.c`): the
 algorithm as boxes and lines, an operator (or the filter's / pitch
 envelope) picked in it, its envelope dragged by its corners, its 64
 partials painted.
 
-## State, refinements round 2 (session 30 = ctui-wm session 240)
+## State, refinements round 2 (session 30)
 
-**Committed** (f9a2bd5): right-click menus and double clicks across
+**Committed** (fc6b73b): right-click menus and double clicks across
 the Arrangement, the Mixer, the devices and the roll, "+" for tracks
 and devices; the grid per view (adaptive widths or fixed, triplets,
 snap: ctrl+1 .. 5, drawn); the tempo and meter editable (the
@@ -428,47 +429,47 @@ transport, changes from a bar on the ruler), meters with a
 denominator; the song's key and the roll locked to it, draw mode, a
 velocity drag (HISTORY.md "Session 30").
 
-## State, Serum 2 (session 31 = ctui-wm session 241)
+## State, Serum 2 (session 31)
 
-**Committed** (39e6051): the host context's run loop (setHostContext's
+**Committed** (f8ec4ce): the host context's run loop (setHostContext's
 IRunLoop, one a helper process, served with or without an editor):
 Xfer's Serum 2 Linux beta loads, plays, and its editor works --
 authorized from inside ctui-daw (HISTORY.md "Session 31").
 
-## State, tempo automation (session 32 = ctui-wm session 242)
+## State, tempo automation (session 32)
 
-**Committed** (7114793; confirmed by the user): tempo ramps (exact
+**Committed** (ba27772; confirmed by hand): tempo ramps (exact
 steps every 128th, each its middle's tempo, the fraction carried), the
 tempo lane under the ruler (alt+T: points made, dragged, taken out,
 ramped from a right click), `"ramp"` and `"tempo_lane"` saved,
 `.dawproject`'s linear points as ramps (HISTORY.md "Session 32").
 
-## State, d9a (session 33 = ctui-wm session 243)
+## State, d9a (session 33)
 
-d9's calls settled (ctui-wm's notes/daw.md "d9: the calls"). **d9a
-committed (confirmed by the user)**: the live mixer -- nothing
+d9's calls settled (notes/daw.md "d9: the calls"). **d9a
+committed (confirmed by hand)**: the live mixer -- nothing
 heard or not leaves the plan; mute, solo, the selector, a chain's
 mixer and sends from off move gains, gliding 20 ms, no new song
-(HISTORY.md "Session 33"). **d9b committed (confirmed by the
-user)**: delay compensation over the whole graph -- a pass over the
+(HISTORY.md "Session 33"). **d9b committed (confirmed by
+hand)**: delay compensation over the whole graph -- a pass over the
 plan's ops delays the earlier path where two meet, the delay lines kept
 from plan to plan; the render drops the latency's first frames, the
 engine shows the heard playhead, sounds the click with the music and
 places takes the latency later; lanes read at their target's input
 latency (HISTORY.md "Session 33").
 
-## State, d9c (session 34 = ctui-wm session 244)
+## State, d9c (session 34)
 
-**d9c committed (confirmed by the user)**: a latency
+**d9c committed (confirmed by hand)**: a latency
 changing while it plays is seen on the realtime side and the song built
 again for it, its delays resized keeping what they hold; a plugin's
 kLatencyChanged restarts its processing in the helper; Reduced latency
 when monitoring (off by default, a track header's menu); latencies shown
 on the devices' edges and the Mixer (HISTORY.md "Session 34").
 
-## State, FL Studio import (sessions 61-64 = ctui-wm 270-271)
+## State, FL Studio import (sessions 61-64)
 
-fl1 built (ctui-wm's notes/flp.md; HISTORY.md "Session 61"): an .flp
+fl1 built (notes/flp.md; HISTORY.md "Session 61"): an .flp
 or FL's zip read from its events into a project -- a track per channel,
 patterns as clips, audio clips (FL 25's stretch as warping), the
 sampler, VST3s with their FL state as a .vstpreset, the rest
@@ -480,12 +481,12 @@ lanes by FL's index, the tempo's clips onto the tempo map. fl4a built
 (session 64): FL's own effects -- Parametric EQ 2, Limiter, Reeverb 2,
 Delay 2, Compressor, Soft Clipper, Balance, Stereo Enhancer -- made
 ours, their automation by FL's index; EQ Eight widened to +-18 dB with
-a band pass (c-µdsp). Next: the user's VM project as late as possible
+a band pass (c-µdsp). Next: the VM test project as late as possible
 (the curves, tension, shapes, a VST3's index, fl4's scales), then
 what's left of fl4 (Effector / Waveshaper / Maximus need the VM's
 layouts; FPC, Slicex, the arp: few).
 
-v1 built (session 65; ctui-wm's notes/vst-replace.md): `daw.utility`,
+v1 built (session 65; notes/vst-replace.md): `daw.utility`,
 Ableton's Utility; FL's Balance / Stereo Enhancer as one, an automated
 slot's on / mix through two of them. v2 built (session 66): the
 Kilohearts reader (`src/import/khs/khs.c`: the zip in memory, state.json,
@@ -494,15 +495,15 @@ Kilohearts plugins read and reported. v3a built (session 66,
 `khs_build.c`): Disperser, kHs Limiter, kHs Distortion made ours (3326
 instances in the FL 24+ corpus). v3b built: the convolver's feedback
 (baked, c-µdsp's irfb) and fade out, Kilohearts' Convolver onto it (187
-of 193; the user's Grains folder copied in: all of them, session 67).
+of 193; a local Grains folder copied in: all of them, session 67).
 mda Overdrive made ours (session 67): the saturator on c-µdsp's root
 curve, a Utility for its +20 dB. The Convolver's tone (session 68): the
-convolver's own tilt, inside the feedback's loop (the user's call; its
-curve a guess, FL's render to calibrate it). v4's calls in (ctui-wm's
-notes/vst-replace.md "v4"); v4a built (session 68): Multipass and Snap
+convolver's own tilt, inside the feedback's loop (decided; its
+curve a guess, FL's render to calibrate it). v4's calls in
+(notes/vst-replace.md "v4"); v4a built (session 68): Multipass and Snap
 Heap as racks of ours -- all 472 in the corpus; inside, 3656 snap-ins
 ours, 11074 placeholders (Dynamics 5016). Effect racks' own dry / wet and
-gain built (v4b's first part, the user's call; daw.rackmix). v4b's import
+gain built (v4b's first part, decided; daw.rackmix). v4b's import
 built too: the containers' mixes on those knobs, their macros onto our
 racks' (Kilohearts' knob ranges guessed past mix and the macros; the
 modulators left, reported). v4c built (session 69): daw.dynamics,
@@ -510,12 +511,12 @@ Kilohearts' Dynamics over c-µdsp's up / down compressor by its slopes
 (expansion too) and a knee; the import makes all 5016 of the corpus'
 ours, their macros mapped (the high ratio's knob (1 - n)^2 from the
 corpus, the rest guessed; attack and release read as ms -- the FL VM
-to say). v4d built (session 70, the user's calls): the delay's duck and
+to say). v4d built (session 70, the calls made): the delay's duck and
 pan; Filter, Delay, Chorus, Ensemble, Reverb, Stereo onto what exists;
 new daw.eq3 (EQ Three), daw.phaser (Phaser-Flanger), daw.reverser,
 daw.shifter, daw.transient, daw.pitchshift and their Kilohearts
 modules: inside the containers 6058 -> 459 placeholders (Carve EQ 456
-left: not now, the user's call), top-level Transient Shaper / Pitch
+left: not now, decided), top-level Transient Shaper / Pitch
 Shifter / Frequency Shifter / Phaser / Flanger ours (2245). Their knobs'
 scales past mix are guesses -- the FL VM to settle with the rest. v5 built
 (session 71): Xfer's OTT measured under wine (its own displays and
@@ -528,7 +529,7 @@ corpus' ours (its filter / split / pan ones placeholders). v6b built
 (session 73): iZotope's Ozone Imager 2 measured under wine and made a
 Utility -- its width, and a stereoize of the Utility's own (the mid into
 the side through a delay or c-µdsp's velvet-noise diffuser, as much as
-the width is past 100 %). Step 2's triage (session 74, ctui-wm's
+the width is past 100 %). Step 2's triage (session 74,
 notes/vst-replace.md "Step 2"): an empty FL wrapper left out, Ozone
 Imager 1 made ours as Imager 2, LFOTool's split (a rack split into bands
 at 12 dB, c-µdsp's LR2) and pan (the Utility's new pan) ours -- its
@@ -563,7 +564,7 @@ weighted by band, a soft clip; 0.93 dB off on songs) -- all 243 Ozone
 into its lines and a division we lack as ms at the starting tempo, the
 Filter's band pass at its Q, the Limiter's release toward the input's
 level (c-µdsp's UDSP_LIMITER_LEVEL: 1.79 -> 0.016 dB at +20 dB); then
-the render tests (ctui-wm's notes/render-tests.md: eight of the user's
+the render tests (notes/render-tests.md: eight of the test
 projects rendered and measured, FL's start values fixed). Session
 82: FL's mute bit (0x2000, not 0x1000): consolidated parts no longer
 play twice. Sessions 83-85: FL's mixer EQ, kHs Distortion's
@@ -576,24 +577,24 @@ plugins with more than four buses (Multipass), a load failure said,
 bands at linear phase (a rack option), a split's latency
 compensated, a plugin's latency its state moves (or its run loop says
 after: Serum 2) taken before a render plans. Next:
-ctui-wm's notes/vst-replace.md "Next".
+notes/vst-replace.md "Next".
 bridge_test's plugin text came back empty once under `make check`'s
 SAN run (passed alone 5 times, then the whole check again): a reply's
 wait under load, worth a look if it shows again.
 
-## State, quality (session 59 = ctui-wm 268)
+## State, quality (session 59)
 
-ctui-wm's gates ported (HISTORY.md "Session 59"): `make check` (SAN,
-TSAN, SSE2, clang, plain, lint), `make lint` + its baseline, the suites
-side by side, tools/fuzz.py, `make COV=1 coverage`; the files past ~1400
+The gates ported from a sibling project (HISTORY.md "Session 59"):
+`make check` (SAN, TSAN, SSE2, clang, plain, lint), `make lint` + its
+baseline, the suites side by side, tools/fuzz.py, `make COV=1 coverage`; the files past ~1400
 lines split (plan.c into six, screen.c into five, arranger.c, fm.c,
 dawproject.c, chain_view.c, arrange.c). Formatting committed apart,
-lint checks it since. Next: the noted DAW items (folder loads, v2), the user's
-order; u1e built in session 60.
+lint checks it since. Next: the noted DAW items (folder loads, v2), in the
+order decided; u1e built in session 60.
 
-## State, threads (session 55 = ctui-wm 264)
+## State, threads (session 55)
 
-The engine on several cores: ctui-wm's `notes/daw-threads.md`. p0 built
+The engine on several cores: `notes/daw-threads.md`. p0 built
 (the plan's dependencies, `dawbench --graph`; HISTORY.md "Session 55"):
 3.5-4x at most on genproj's songs, the returns waiting for every track
 the path to shorten. p1 built: every buffer its own, the dependencies
@@ -618,7 +619,7 @@ on a loader thread (`src/io/loader.h`) -- audio clips, SFZs / single
 samples / pads, impulse responses as placeholders filled in place (no
 plan plays them meanwhile), plugins not waited for (silent / through
 until their helper's up, settled from the tick), a .dawproject import
-converted and loaded behind, swapped in. Next: ctui-wm's PLAN.md.
+converted and loaded behind, swapped in.
 
 u1e built (session 60): the control channel's requests in flight
 (vst3host.c's queue), a text never waited for past 2 ms, a hung helper
@@ -650,42 +651,42 @@ Open, for later: **the modulators' seed** -- a rack's random
 modulation is seeded by its device id, and ids come from model.c's
 process-wide counter at load, so a project loaded a second time in one
 process (reopened, a second song in dawbench) renders differently.
-The user's call (session 55): seed from **the rack's place in the tree**
+Decided (session 55): seed from **the rack's place in the tree**
 (track, chain, position: stable across reloads, no ids), later, not
 now -- a deliberate change of renders that use random modulators
 (CLAUDE.md "Bits"), its commit saying so.
 
-## State, measuring (sessions 51-54 = ctui-wm 256-263)
+## State, measuring (sessions 51-54)
 
 Real-sized made-up projects (`tools/genproj.c`), the bench (`make
 bench`, `tools/dawbench.c`, its render hash) and the plan's clock (`make
 PROFILE=1`, `src/engine/profile.h`): HISTORY.md "Session 51". Session
 52: EQ Eight, the reverbs and the warped clips (22.3 -> 16.5 % of a
 core, the same bits; needs c-µdsp's uncommitted eq chain / FDN / vsinc,
-then a vendor bump). Then the user's two calls: automation every control period (renders
+then a vendor bump). Then two calls: automation every control period (renders
 block-size independent), effects asleep in silence live (`daw_plan_sleep`,
 -90 dBFS; an `idle` slot). Watched: an upward compressor (OTT) after a
-sleeping effect lifts its -90 dB step (~-55 dB at worst; kept as is, the
-user's call -- ctui-wm's notes/daw.md "The engine's speed: two calls").
+sleeping effect lifts its -90 dB step (~-55 dB at worst; kept as is,
+decided -- notes/daw.md "The engine's speed: two calls").
 Session 53: the synth's and FM's control code (a gliding bitset, the
 matrix's active rows, exp2 memos), Multiband (c-µdsp's crossover
 wavefront, whole blocks), the chorus (runs of reads), the reverb's taps:
 16.8 -> 14.5 % of a core, the same bits (HISTORY.md "Session 53";
-c-µdsp ee8dca4 vendored). Next (ctui-wm's notes/self-improving.md "s7,
+c-µdsp ee8dca4 vendored). Next (notes/self-improving.md "s7,
 next session"): why clang's renders differ from gcc's (before this
 too); the compressors' recurrences side by side (Multiband's three
 bands, the 23 Compressors: c-µdsp dyn.c); the synth's audio half
 (oscillators, envelopes, the cutoff's exp2 while env 2 moves); the
 sampler (7 %); then the reverb, the convolver, the audio clips. Done
-since in ctui-wm 259-262 (its HISTORY.md). Session 54: x86-64-v3 the
+since, between sessions 53 and 54. Session 54: x86-64-v3 the
 default build (SSE2 `make ARCH=`): 12.3-12.5 -> 10.3-10.6 % of a core,
 the same bits (HISTORY.md "Session 54"); the Disperser and the band
 split a whole block once settled (29 -> 19 ms); the delay a chunk at a
 time (69.5 -> 39.7 ms); the Saturator's settled blocks in c-µdsp's lanes
-(56.5 -> 22.4 ms). Next: ctui-wm's
+(56.5 -> 22.4 ms). Next:
 notes/self-improving.md "s7, next session".
 
-## State, speed (session 50 = ctui-wm session 255)
+## State, speed (session 50)
 
 c-µdsp 80fbdd4 vendored (1.3-9x on its kernels, the same bits but the
 import's sinc) and the convolver's third stage (a long tail ~1/3 the
@@ -693,9 +694,9 @@ CPU): HISTORY.md "Session 50". Later: FM feedback across voices (an
 operator of every voice in one c-µdsp call); the VST3 scan at a
 render's start.
 
-## State, polish (session 49 = ctui-wm session 253)
+## State, polish (session 49)
 
-**Committed (the user tried it)**: the live dot on a modulated knob
+**Committed (tried by hand)**: the live dot on a modulated knob
 (ctui 7f068ea's knob dot, vendored), alt+drag of a route's
 depth, envelope slopes, a rack LFO drawn by points (the LFO editor),
 the loop brace in the project (saved, an undo step), cut curves fitted
@@ -703,9 +704,9 @@ the loop brace in the project (saved, an undo step), cut curves fitted
 late; no dot on the synth matrix's knobs; a tempo point off a bar line
 restarts its bars (the tempo map's rule).
 
-## State, the time's edits (session 48 = ctui-wm session 252)
+## State, the time's edits (session 48)
 
-**Committed (the user tried it and confirmed)**: session 47's three open
+**Committed (tried by hand and confirmed)**: session 47's three open
 items -- a range's clipboard carries its tracks' automation (the
 ruler's the tempo too), cut and delete clear the lanes there; Delete
 Time, Insert Silence, Cut / Paste / Duplicate Time over every track
@@ -714,27 +715,27 @@ wheel only once clicked (HISTORY.md "Session 48"). Open: a tempo
 point off a bar line restarts its bars (the tempo map's rule, the tempo
 lane's too). (The curved cut and the loop brace: session 49.)
 
-## State, knobs and a time selection (session 47 = ctui-wm session 251)
+## State, knobs and a time selection (session 47)
 
-**Committed (5efcdba; the user tried it and confirmed)**: the wheel
+**Committed (22f01c8; tried by hand and confirmed)**: the wheel
 turns only a focused knob, a click off the knobs or Esc lets go; a time
 selection (ctrl+drag on the lanes, or the ruler for every track), its
 menus, keys and clipboard (HISTORY.md "Session 47").
 
-## State, d13b envelopes (session 46 = ctui-wm session 250)
+## State, d13b envelopes (session 46)
 
-**Envelopes committed (the user tried them and confirmed): d13 whole**: a modulator
+**Envelopes committed (tried by hand and confirmed): d13 whole**: a modulator
 kind of its own (ADSR, started by the notes a rack hears), Retrig on
 LFOs and random ones, an effect rack's notes from another MIDI track
 (its menu). HISTORY.md "Session 46". d13 whole once committed. Later
-(the user's call): a live dot of the modulated value on a knob, alt+drag
+(decided): a live dot of the modulated value on a knob, alt+drag
 of a route's depth; open: an envelope's curves (linear only), the LFO's
 drawn shape for rack modulators, a modulated MIDI effect's knob a block
 late. (All but the last: session 49.)
 
-## State, d13b screen (session 45 = ctui-wm session 250)
+## State, d13b screen (session 45)
 
-**The strip committed (the user tried it and confirmed)**: a rack's
+**The strip committed (tried by hand and confirmed)**: a rack's
 modulators on its panel -- "+ Mod", a column each (view + knobs), the
 view dragged onto a knob for a route, the knob's menu for depth /
 invert / remove, the rings. HISTORY.md "Session 45". Next: the
@@ -743,9 +744,9 @@ MIDI sidechain). Open: no alt+drag of a route's depth on the knob (the
 menu types it); no live dot of the modulated value on the knob
 (`daw_plan_modulated` is there for it).
 
-## State, d13a (session 44 = ctui-wm session 250)
+## State, d13a (session 44)
 
-**d13a committed (the user found nothing changed, as meant)**: rack
+**d13a committed (tried by hand: nothing changed, as meant)**: rack
 modulators' engine -- eight a rack as its parameters (LFO, random;
 synced or free), routes onto anything a macro reaches and the rack's
 own macros, a tick every 32 frames with each change at its offset,
@@ -758,9 +759,9 @@ depth, the rings: `daw_plan_modulated`). Open: the LFO's drawn shape
 modulator); no retrigger by a note until d13b; `make format` reflows
 the tree under clang-format 23.
 
-## State, d12b (session 43 = ctui-wm session 249)
+## State, d12b (session 43)
 
-**d12b committed (confirmed by the user; 9992f35, c-µdsp 89d148c)**: the
+**d12b committed (confirmed by hand; 9992f35, c-µdsp 89d148c)**: the
 Convolver without latency -- 64 taps direct, partitions of 64 up to
 512, of 512 after; `size` became **stretch** (25-400 %, Kilohearts'
 Stretch: longer and lower) and **pitch** joined it (+-24 st, the
@@ -768,86 +769,86 @@ length kept: c-µdsp's phase vocoder, `stretch.c`); an instance sized
 from its parameters (DAW_SETUP.params). HISTORY.md "Session 43".
 Next: rack modulators, the clip generators, Hybrid Reverb.
 
-## State, d12a (session 42 = ctui-wm session 248)
+## State, d12a (session 42)
 
-d12's calls settled (ctui-wm's notes/daw.md "d12: the calls"). **d12a
-committed (confirmed by the user)**: the Convolver -- uniform
+d12's calls settled (notes/daw.md "d12: the calls"). **d12a
+committed (confirmed by hand)**: the Convolver -- uniform
 partitions, a block of latency, mono / stereo / true stereo, the
 response's knobs, the factory Impulses generated into
 ~/Documents/ctui-daw/Impulses (c-µdsp 050c1ef: conv.c and the inverse
 FFT; HISTORY.md "Session 42"). Next: d12b the zero-latency head; then
 rack modulators, the clip generators, Hybrid Reverb.
 
-## State, d11b (session 41 = ctui-wm session 247)
+## State, d11b (session 41)
 
-**d11b committed (confirmed by the user)**: the MIDI Effect Rack --
+**d11b committed (confirmed by hand)**: the MIDI Effect Rack --
 parallel note chains merged, zones, selector, macros, mute / solo; an
 empty rack chain filled with `a` (HISTORY.md "Session 41"). d11 whole.
 Next session: the convolver (its calls first), then rack modulators,
 the clip generators.
 
-## State, d11a (session 40 = ctui-wm session 247)
+## State, d11a (session 40)
 
-d11's calls settled (ctui-wm's notes/daw.md "d11: the calls"). **d11a
-committed (confirmed by the user)**: the MIDI effects -- a role, the
+d11's calls settled (notes/daw.md "d11: the calls"). **d11a
+committed (confirmed by hand)**: the MIDI effects -- a role, the
 plan's stage, the seven devices, the picker's placement (HISTORY.md
 "Session 40"). Next: a MIDI Effect Rack, the convolver, rack
 modulators, the clip generators.
 
-## State, d10d (session 39 = ctui-wm session 246)
+## State, d10d (session 39)
 
-**d10d committed (confirmed by the user)**: an Audio Effect
+**d10d committed (confirmed by hand)**: an Audio Effect
 Rack's split -- bands (up to five), mid / side, left / right -- from its
 menu, the split points knobs (HISTORY.md "Session 39"). Next: MIDI effects (a new
 session; their calls first), the convolver, rack modulators.
 
-## State, d10b-c (session 38 = ctui-wm session 246)
+## State, d10b-c (session 38)
 
-**d10b and d10c committed (confirmed by the user)**: the Disperser and
+**d10b and d10c committed (confirmed by hand)**: the Disperser and
 Multiband Dynamics with OTT as its preset, over c-µdsp's crossover,
 allpass chain and up / down compressor (HISTORY.md "Session 38"). Left
 from the wishlist: d10d a band split on racks (Multipass-like, on the
 same crossover), MIDI effects, a convolver.
 
-## State, d10a (session 37 = ctui-wm session 245)
+## State, d10a (session 37)
 
-The user's d10+ wishlist written down and ordered (ctui-wm's
-notes/daw.md "d10+: the wishlist"): folding, Disperser, an OTT-like
+The d10+ wishlist written down and ordered
+(notes/daw.md "d10+: the wishlist"): folding, Disperser, an OTT-like
 compressor, a Multipass-like split on racks, MIDI effects, a convolver.
-**d10a committed (confirmed by the user)**: folding devices and their
+**d10a committed (confirmed by hand)**: folding devices and their
 sections (HISTORY.md "Session 37"). Next: d10b the Disperser, d10c the
 OTT-like compressor (its calls asked when there).
 
 ## Next
 
-d9's calls settled (ctui-wm session 243; its notes/daw.md "d9: the
+d9's calls settled (session 33; notes/daw.md "d9: the
 calls"): delay compensation over the whole graph, mute / solo as
 gains, "Reduced Latency When Monitoring" off by default, freeze and
 bounce at d9's end. Steps: d9a the live mixer (nothing left out of
 the plan, mute / solo / sends / chains / selector as gliding gains),
 d9b compensation (OP_DELAY where paths meet, events shifted, the
 total), d9c latency changing live and shown, d9d freeze / flatten /
-bounce (the user's GUI thoughts talked through before d9d is
-built). d9d's look settled with the user (ctui-wm's notes/daw.md
+bounce (the GUI thoughts talked through before d9d is
+built). d9d's look settled (notes/daw.md
 "d9d: the look": Ableton's menus, tint + lock + ❄, a cancellable
 progress box, bounce under the original, the tail shown and settable).
 Next: d9e freeze / unfreeze, then d9f flatten and bounce.
 
-## State, d9e (session 35 = ctui-wm session 244)
+## State, d9e (session 35)
 
-**d9e committed (confirmed by the user)**: Freeze /
+**d9e committed (confirmed by hand)**: Freeze /
 Unfreeze track and Freeze tail in a track header's menu; the render in
 a cancellable box; a frozen track plays its file, its devices out of the
 plan, its clips icy and locked, its devices greyed and locked, ❄
 (HISTORY.md "Session 35").
 
-## State, d9f (session 36 = ctui-wm session 244)
+## State, d9f (session 36)
 
-**d9f committed (confirmed by the user)**: Flatten track
+**d9f committed (confirmed by hand)**: Flatten track
 (a frozen one: an audio track of its file, its devices gone) and Bounce
 to new track (a track or a group onto a new audio track under it), the
 file laid out as clips on the original clips' ticks (HISTORY.md "Session
-36"). d9 whole. Next session: the user's wishlist for d10+ (left from
+36"). d9 whole. Next session: the wishlist for d10+ (left from
 d9's calls too: a session view, an editing round 3, MIDI CC lanes /
 clip envelopes).
 
@@ -881,7 +882,7 @@ clip envelopes).
   and reverse left out, the stretch modes that keep pitch played
   re-pitched (which modes keep it: one knob in the VM), an older file's
   integer stretch time not read; samples looked for only in the zip and
-  beside the .flp (not the user's packs); the import on the loader's
+  beside the .flp (not sample packs elsewhere); the import on the loader's
   thread but whole (no progress).
 
 - Freeze (d9e's leftovers): the file is in frames from the song's start
@@ -914,7 +915,7 @@ clip envelopes).
 
 - Tempo automation (session 32's leftovers): ramps linear in BPM only
   (no curves); not recorded (the transport's moves while recording
-  write nothing: the user's "drawn only for now"); a ramp ends at the
+  write nothing: "drawn only for now", decided); a ramp ends at the
   next point, a meter change too (an import's or the lane's made inside
   one ramps on, one set from the ruler on a later bar of a ramp too);
   the lane's height fixed (three rows), its range the points' (no zoom
@@ -973,7 +974,7 @@ clip envelopes).
   does), no editor inside the terminal (a hidden X server's pixels in
   kitty: weighed, left); a window's edges don't resize it (fixed hints,
   for the WMs to float it; a plugin's own zoom does); under sway a shown
-  window doesn't follow a plugin's resize (ctui-wm's WM does); the ⧉
+  window doesn't follow a plugin's resize (a river WM does); the ⧉
   shows on a plugin without an editor too (asked only when pressed);
   kIoChanged restarts aren't acted on (kLatencyChanged is: d9c); a knob drag faked in a headless run didn't
   take in Dexed (its click did) -- to see live.
@@ -1063,7 +1064,7 @@ clip envelopes).
 - The live mixer (d9a's leftovers): an undo or redo of a mute, a solo
   or a fader builds a song (its gains jump, no glide: the new plan
   starts where the model is); a muted track, chain or one outside the
-  selector costs its devices' CPU (the user's call), and a muted
+  selector costs its devices' CPU (decided), and a muted
   sampler streams on; the selector fades whole chains in and out
   (Ableton's fade ranges between zones aren't there), an instrument
   rack's out-of-zone chain still gets its notes; the master has no
@@ -1128,7 +1129,7 @@ clip envelopes).
   peaks only (no RMS) and a muted track has none; no input gain or
   phase invert; the sources' list refreshes once a second.
 
-- `.dawproject` (d3e's leftovers): no export (the user's call: import
+- `.dawproject` (d3e's leftovers): no export (decided: import
   only); device-parameter automation, per-note expressions, clip
   transpose / formant and a stretch that isn't 1:1 are reported, not
   played (d5, d6+); tempo ramps are stepped; a looped audio clip plays
@@ -1262,9 +1263,9 @@ clip envelopes).
   a knob); the panel is wide (20 columns at
   three rows: it scrolls).
 - The help (session 5): its keys are fixed text (no keymap, nothing
-  rebindable yet); no one-line hints on hover the way ctui-mus's status
-  row has; drawn in text, not the look's dialog frame (ctui-mus's modal
-  draws one under kitty -- promoting that modal to ctui would give both
+  rebindable yet); no one-line hints on hover the way a sibling music
+  player's status row has; drawn in text, not the look's dialog frame (that
+  player's modal draws one under kitty -- promoting that modal to ctui would give both
   the same popup, worth it once a third app wants one).
 - The screen (d2b's leftovers): tools/screens.c's cases run the text
   tier only (no kitty: the look's drawn knobs and meters aren't in

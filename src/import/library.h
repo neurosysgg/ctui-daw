@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The library's scan (ctui-wm's notes/daw-library.md, l3-l4): what recurs
+/* The library's scan (notes/daw-library.md, l3-l4): what recurs
  * through a folder of projects, worth keeping as a preset.
  *
  * Every track's chain of two devices or more, every rack and every device

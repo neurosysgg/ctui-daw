@@ -1,11 +1,11 @@
-/* iZotope's Ozone Imager 2 made ours (ctui-wm's notes/vst-replace.md
+/* iZotope's Ozone Imager 2 made ours (notes/vst-replace.md
  * v6b): a Utility -- its width the band's, its stereoize Ozone's. Ozone
  * Imager 1 too (VST2 "ZOIM"; step 2): the same JSON under another magic,
  * the Stereo Imager's members flat in "ElementChain" ("Stereo ImagerBand 1
  * Width Percent"), one stereoizer -- Imager 2's I to the sample (Ozone 8's
  * Imager, which it came from, measured against it).
  *
- * Measured from the plugin itself (the user's copy under wine): the state,
+ * Measured from the plugin itself (a local copy under wine): the state,
  * the VST2's chunk (FL's record 53 past its 21 bytes) or the VST3's --
  * Steinberg's wrapper of the VST2, its component's record --, is
  * iZotope's: "de 8a 68 00", a version, the compressed and the plain
@@ -25,8 +25,8 @@
  * stereoize follows the width past 100 % in the same way, so the width's
  * automation moves both, as in Ozone.
  *
- * Ozone 11 Imager (a VST3 wrapping VST2 "ZIAZ"; ctui-wm's
- * notes/vst-replace.md "Ozone 11 Imager"): the same module in up to four
+ * Ozone 11 Imager (a VST3 wrapping VST2 "ZIAZ"; notes/vst-replace.md
+ * "Ozone 11 Imager"): the same module in up to four
  * bands -- each band whose "Band k Active" is on (k 0..3, its width "Band
  * k + 1"), in order, split at the first cutoffs ("Num Bands" only the
  * screen's). Its crossover is Linkwitz-Riley's magnitudes at linear phase

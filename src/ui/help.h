@@ -1,7 +1,7 @@
 #ifndef DAW_UI_HELP_H
 #define DAW_UI_HELP_H
 
-/* The keys' help ('?', a popup over the screen), ctui-mus's: the keys by
+/* The keys' help ('?', a popup over the screen): the keys by
  * section, a header line each, in two columns when one is too tall for
  * the window, scrolled when even two are. No drawing here (screen.c
  * draws it, the suites check it): the lines, where the second column

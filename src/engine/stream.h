@@ -7,7 +7,7 @@
 
 #include "model.h"
 
-/* Streaming from disk (d2e, the user's call): a sample longer than its
+/* Streaming from disk (d2e, decided): a sample longer than its
  * head in memory (DAW_SAMPLE.streamed) plays its head from there and the
  * rest from a slot's ring, which a reader outside the engine keeps ahead
  * of the voice (src/io/streamer.c: a thread live, a pump between the
@@ -97,8 +97,8 @@ typedef struct DAW_HOST {
                                     const void *data);
   void (*bridge_close)(void *user, struct DAW_BRIDGE *b);
   void *bridge_user;
-  /* threads an offline render's ops run on (pool.h; ctui-wm's
-   * notes/daw-threads.md p2), NULL one; one render at a time on it */
+  /* threads an offline render's ops run on (pool.h; notes/daw-threads.md
+   * p2), NULL one; one render at a time on it */
   struct DAW_POOL *pool;
 } DAW_HOST;
 

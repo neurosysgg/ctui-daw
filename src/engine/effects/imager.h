@@ -4,8 +4,8 @@
 #include "engine/device.h"
 
 /* daw.imager: a multiband stereo imager at linear phase, Ozone 11
- * Imager's (ctui-wm's notes/vst-replace.md "Ozone 11 Imager", its laws
- * measured; the user's call: a device of its own, linear phase as
+ * Imager's (notes/vst-replace.md "Ozone 11 Imager", its laws
+ * measured; decided: a device of its own, linear phase as
  * Ozone's). Up to four bands, split by Linkwitz-Riley's magnitudes at
  * zero phase (c-µdsp's udsp_xover_fir: bands of low passes' differences,
  * summing to a delay); in each the side scaled by 1 + width / 100 (-100

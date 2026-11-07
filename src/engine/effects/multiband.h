@@ -15,7 +15,7 @@
  * attack and release smoothing it. An upward boost stops at the up max
  * (+30 dB), a band under the floor (-80 dB; at its bottom none) gets
  * none (no endless lift of the noise floor) -- the two appended for
- * Xfer's OTT (ctui-wm's notes/vst-replace.md v5), whose lift goes to +35
+ * Xfer's OTT (notes/vst-replace.md v5), whose lift goes to +35
  * dB with no floor. */
 
 #define MB_BANDS 3

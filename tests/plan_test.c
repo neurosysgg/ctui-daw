@@ -1478,7 +1478,7 @@ static void test_reduced_latency(void) {
   daw_project_free(p);
 }
 
-/* ctui-wm's notes/daw-threads.md p0: what each op would wait for on
+/* notes/daw-threads.md p0: what each op would wait for on
  * other threads -- sibling tracks nothing of each other, their group
  * both, a keyed device its key, a return every track */
 static int op_of(const DAW_PLAN *pl, uint32_t device_id) {
@@ -1638,7 +1638,7 @@ static void test_shuffle(void) {
   daw_project_free(p);
 }
 
-/* playing ahead (ctui-wm's notes/daw-threads.md a1): which tracks can go
+/* playing ahead (notes/daw-threads.md a1): which tracks can go
  * ahead, and the project as two plans -- the ahead tracks first, the
  * rest taking their outputs -- the same bits as one: an ahead group's
  * tracks' sends taken in the whole plan's order, a late track inside it
@@ -1799,7 +1799,7 @@ static void test_threads(void) {
 }
 
 /* a fader's step lands on its frame whatever the plan's latency: the
- * same with another track LATE_N late (who are u's CHOPS CONS: its
+ * same with another track LATE_N late (a chopped vocal's: its
  * volume's step 0.39 s late in one render, on time in the other) */
 static int64_t step_at(int late_too, int grouped) {
   DAW_PROJECT *p = project();

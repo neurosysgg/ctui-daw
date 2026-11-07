@@ -1,7 +1,7 @@
 #ifndef DAW_CPU_H
 #define DAW_CPU_H
 
-/* The machine's cores (ctui-wm's notes/daw-threads.md p2): the threads
+/* The machine's cores (notes/daw-threads.md p2): the threads
  * a render's pool takes by default -- a physical core each, not their
  * SMT siblings (a worker the desktop takes the CPU from mid-task holds
  * the whole block up: 16 threads on 8 cores, a 10 ms block). */

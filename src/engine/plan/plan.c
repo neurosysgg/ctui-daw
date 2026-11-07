@@ -93,6 +93,7 @@ void daw_plan_free(DAW_PLAN *pl) {
     free(pl->autos[i].frame);
     free(pl->autos[i].value);
     free(pl->autos[i].curve);
+    free(pl->autos[i].shape);
   }
   free(pl->autos);
   free(pl->gev);

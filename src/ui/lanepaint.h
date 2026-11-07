@@ -70,6 +70,17 @@ double daw_lane_y_value(int y, int h);
 int daw_lane_point_at(const DAW_ENVELOPE *e, const DAW_ARR_VIEW *v, int cw,
                       int h, int x, int y, int radius);
 
+/* segment at's tension handle's pixel (FL's pseudo-point: envelope.h's
+ * daw_ui_env_handle): 0 none -- no segment, or one under DAW_LANE_HANDLE_PX
+ * wide (its points' diamonds would cover it) */
+#define DAW_LANE_HANDLE_PX 30
+int daw_lane_handle_px(const DAW_ENVELOPE *e, size_t at, const DAW_ARR_VIEW *v,
+                       int cw, int h, int *x, int *y);
+/* the handle nearest pixel (x, y) within radius px: its segment's first
+ * point, -1 none */
+int daw_lane_handle_at(const DAW_ENVELOPE *e, const DAW_ARR_VIEW *v, int cw,
+                       int h, int x, int y, int radius);
+
 /* the clip of t at pixel x, its index, -1 none; *kind DAW_ARR_HIT_CLIP or,
  * within a few pixels of an edge, its _START or _END (a thin clip's edges
  * a third of it each, one under 4 px none: it can still be moved). The

@@ -126,6 +126,10 @@ Daily use, the first list (2026-11-01; uncommitted until the user says):
 - [x] Several selected tracks dragged together, the Mixer's strips ctrl+click /
   alt+click (session 113); a fader, pan or send of one of several selected
   strips moves them all, each its distance kept, one undo (session 114).
+- [x] Automation curves' tension (the user, 2026-11-07: FL's pseudo-point, its
+  types by right click; modwheel basses). A handle per segment, dragged /
+  double clicked / right clicked, shift+J; eight types (session 115, HISTORY).
+  Left: FL's types and .dawproject's holds onto ours at import.
 - [x] test-wine's "offline, the first question finds it" (0, not 64; there
   since 5eeb574, wine 11.20 and 11.21 alike, intermittent once rebuilt): a
   race in the helper. A restart a block asked for (kLatencyChanged from its

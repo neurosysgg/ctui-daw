@@ -6,6 +6,8 @@
 
 #include "control.h"
 
+#define PI 3.14159265358979323846
+
 const DAW_PARAM_INFO daw_mixer_params[3] = {
     {1, "volume", "dB", -60.0f, 6.0f, 0.0f, DAW_SCALE_LINEAR, NULL,
      DAW_PARAM_AUTOMATE, 0, NULL},
@@ -72,6 +74,85 @@ double daw_env_shape(double t, float curve) {
   return curve > 0.0f ? pow(t, k) : 1.0 - pow(1.0 - t, k);
 }
 
+int daw_env_count(float curve) {
+  /* -1 one, 0 nine, 1 thirty-two: finer at the low end, where a count
+   * tells most */
+  const double u = ((double)curve + 1.0) / 2.0;
+  const long n = 1 + lround(31.0 * (u < 0.0 ? 0.0 : (u > 1.0 ? 1.0 : u * u)));
+  return (int)n;
+}
+
+double daw_env_seg(double t, float curve, uint8_t shape) {
+  t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+  switch (shape) {
+  case DAW_AUTO_EXP: {
+    const double a = 12.0 * (double)curve;
+    if (fabs(a) < 1e-6) {
+      return t;
+    }
+    return expm1(a * t) / expm1(a);
+  }
+  case DAW_AUTO_SCURVE:
+    return t < 0.5 ? daw_env_shape(2.0 * t, curve) / 2.0
+                   : 0.5 + daw_env_shape(2.0 * t - 1.0, -curve) / 2.0;
+  case DAW_AUTO_HOLD:
+    return 0.0;
+  case DAW_AUTO_STAIRS: {
+    /* n levels from the first value to the second, each as long */
+    const int n = daw_env_count(curve) + 1;
+    const double k = floor(t * n);
+    return (k >= n ? n - 1 : k) / (double)(n - 1);
+  }
+  case DAW_AUTO_SMOOTH_STAIRS: {
+    const int n = daw_env_count(curve);
+    /* each step flat for its first half, eased up over its second */
+    const double x = t * n, k = floor(x);
+    if (k >= n) {
+      return 1.0;
+    }
+    const double f = 2.0 * (x - k) - 1.0;
+    return (k + (f <= 0.0 ? 0.0 : (1.0 - cos(PI * f)) / 2.0)) / n;
+  }
+  case DAW_AUTO_PULSE: {
+    /* low then high, n times: it ends high, where the next point is */
+    const int n = 2 * daw_env_count(curve);
+    const long k = (long)floor(t * n);
+    return k >= n ? 1.0 : (double)(k & 1);
+  }
+  case DAW_AUTO_WAVE: {
+    /* an odd count of half cycles: it ends at the second value */
+    const int n = 2 * daw_env_count(curve) - 1;
+    return (1.0 - cos(PI * n * t)) / 2.0;
+  }
+  default:
+    return daw_env_shape(t, curve);
+  }
+}
+
+static const char *const SHAPE_ID[DAW_AUTO_SHAPES] = {
+    "curve",  "exp",           "s-curve", "hold",
+    "stairs", "smooth-stairs", "pulse",   "wave"};
+static const char *const SHAPE_LABEL[DAW_AUTO_SHAPES] = {
+    "Single curve", "Exponential",   "Double curve", "Hold",
+    "Stairs",       "Smooth stairs", "Pulse",        "Wave"};
+
+const char *daw_env_shape_id(uint8_t shape) {
+  return SHAPE_ID[shape < DAW_AUTO_SHAPES ? shape : 0];
+}
+
+const char *daw_env_shape_label(uint8_t shape) {
+  return SHAPE_LABEL[shape < DAW_AUTO_SHAPES ? shape : 0];
+}
+
+int daw_env_shape_of(const char *id) {
+  for (int k = 0; id && k < DAW_AUTO_SHAPES; k++) {
+    if (!strcmp(id, SHAPE_ID[k])) {
+      return k;
+    }
+  }
+  return -1;
+}
+
 double daw_env_at(const DAW_ENVELOPE *e, int64_t tick) {
   const size_t n = e->n_points;
   if (!n) {
@@ -96,12 +177,13 @@ double daw_env_at(const DAW_ENVELOPE *e, int64_t tick) {
   }
   const double len = (double)(p[lo + 1].tick - p[lo].tick);
   const double s =
-      daw_env_shape((double)(tick - p[lo].tick) / len, p[lo].curve);
+      daw_env_seg((double)(tick - p[lo].tick) / len, p[lo].curve, p[lo].shape);
   return p[lo].value + (p[lo + 1].value - p[lo].value) * s;
 }
 
 double daw_env_at_frames(const int64_t *frame, const float *value,
-                         const float *curve, size_t n, int64_t at) {
+                         const float *curve, const uint8_t *shape, size_t n,
+                         int64_t at) {
   if (!n) {
     return -1.0;
   }
@@ -121,7 +203,8 @@ double daw_env_at_frames(const int64_t *frame, const float *value,
     return value[lo];
   }
   const double len = (double)(frame[lo + 1] - frame[lo]);
-  const double s = daw_env_shape((double)(at - frame[lo]) / len, curve[lo]);
+  const double s =
+      daw_env_seg((double)(at - frame[lo]) / len, curve[lo], shape[lo]);
   return value[lo] + (value[lo + 1] - value[lo]) * s;
 }
 
@@ -141,11 +224,10 @@ int daw_env_insert(DAW_ENVELOPE *e, int64_t tick, float value) {
   }
   memmove(&e->points[at + 1], &e->points[at],
           (e->n_points - at) * sizeof(*e->points));
-  e->points[at] = (DAW_AUTO_POINT){tick,
-                                   value < 0.0f   ? 0.0f
-                                   : value > 1.0f ? 1.0f
-                                                  : value,
-                                   0.0f};
+  e->points[at] = (DAW_AUTO_POINT){.tick = tick,
+                                   .value = value < 0.0f   ? 0.0f
+                                            : value > 1.0f ? 1.0f
+                                                           : value};
   e->n_points++;
   return (int)at;
 }
@@ -188,8 +270,9 @@ size_t daw_env_thin_range(DAW_ENVELOPE *e, int64_t from, int64_t to,
                                              ((double)(b->tick - a->tick) / len)
                             : a->value;
     if (b->tick >= from && b->tick < to && a->curve == 0.0f &&
-        b->curve == 0.0f && b->tick != a->tick && b->tick != c->tick &&
-        fabs(line - b->value) <= tolerance) {
+        b->curve == 0.0f && a->shape == DAW_AUTO_CURVE &&
+        b->shape == DAW_AUTO_CURVE && b->tick != a->tick &&
+        b->tick != c->tick && fabs(line - b->value) <= tolerance) {
       daw_env_remove(e, i);
       gone++;
     } else {

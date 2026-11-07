@@ -178,6 +178,9 @@ enum {
   DAW_SCREEN_ARR_TIME_DUPLICATE,
   /* + k: DAW_UI_SHAPE k over the selection on its lanes (auto_view.c) */
   DAW_SCREEN_ARR_SHAPE = 200,
+  /* + k: a segment's DAW_AUTO_SHAPE k, + DAW_SCREEN_CURVE_RESET its tension
+   * none (the curve menu's, auto_view.c) */
+  DAW_SCREEN_ARR_CURVE = 224,
   /* + 0: the tracks' colours taken off; + 1 + k: DAW_SCREEN_COLORS[k] */
   DAW_SCREEN_ARR_COLOR = 256,
   /* the same for the clip at the cursor */

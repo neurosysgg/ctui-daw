@@ -1172,6 +1172,77 @@ static void test_sleep(void) {
   daw_project_free(p);
 }
 
+/* the segments' shapes (FL's types): their ends, their counts, a hold
+ * and steps by the tension, the plan's frames the same */
+static void test_env_shapes(void) {
+  int ends = 1;
+  for (int k = 0; k < DAW_AUTO_SHAPES; k++) {
+    for (int ci = -2; ci <= 2; ci++) {
+      const float c = 0.5f * (float)ci;
+      const double a = daw_env_seg(0.0, c, (uint8_t)k),
+                   b = daw_env_seg(1.0, c, (uint8_t)k);
+      if (fabs(a) > 1e-9 || (k != DAW_AUTO_HOLD && fabs(b - 1.0) > 1e-9)) {
+        printf("    (%s at %g: %g .. %g)\n", daw_env_shape_id((uint8_t)k),
+               (double)c, a, b);
+        ends = 0;
+      }
+    }
+  }
+  DAW_TEST_ASSERT(ends, "every shape from the first value to the second (a "
+                        "hold's held)");
+  DAW_TEST_ASSERT(daw_env_count(-1.0f) == 1 && daw_env_count(0.0f) == 9 &&
+                      daw_env_count(1.0f) == 32 && daw_env_count(5.0f) == 32,
+                  "the counts: 1, 9, 32");
+  DAW_TEST_ASSERT(daw_env_seg(0.5, 0.3f, DAW_AUTO_CURVE) ==
+                      daw_env_shape(0.5, 0.3f),
+                  "a curve: the power bend as before");
+  DAW_TEST_ASSERT(
+      daw_env_seg(0.5, 1.0f, DAW_AUTO_EXP) < daw_env_shape(0.5, 1.0f) &&
+          daw_env_seg(0.5, -1.0f, DAW_AUTO_EXP) > daw_env_shape(0.5, -1.0f) &&
+          daw_env_seg(0.5, 0.0f, DAW_AUTO_EXP) == 0.5,
+      "an exponential steeper either way, straight at 0");
+  DAW_TEST_ASSERT(fabs(daw_env_seg(0.5, 0.7f, DAW_AUTO_SCURVE) - 0.5) < 1e-9 &&
+                      daw_env_seg(0.25, 0.7f, DAW_AUTO_SCURVE) < 0.25 &&
+                      daw_env_seg(0.25, -0.7f, DAW_AUTO_SCURVE) > 0.25,
+                  "a double curve through the middle, eased or shelved");
+  /* stairs at -1: two levels; pulses at -1: low, then high */
+  DAW_TEST_ASSERT(daw_env_seg(0.49, -1.0f, DAW_AUTO_STAIRS) == 0.0 &&
+                      daw_env_seg(0.51, -1.0f, DAW_AUTO_STAIRS) == 1.0 &&
+                      daw_env_seg(0.3, -1.0f, DAW_AUTO_PULSE) == 0.0 &&
+                      daw_env_seg(0.7, -1.0f, DAW_AUTO_PULSE) == 1.0 &&
+                      fabs(daw_env_seg(0.5, -1.0f, DAW_AUTO_WAVE) - 0.5) < 1e-9,
+                  "stairs, a pulse, a wave at their fewest");
+  int steps = 0;
+  double last = -1.0;
+  for (int i = 0; i < 1000; i++) {
+    const double v = daw_env_seg(i / 1000.0, 0.0f, DAW_AUTO_STAIRS);
+    steps += v != last;
+    last = v;
+  }
+  DAW_TEST_ASSERT(steps == 10, "nine steps at 0: ten levels (%d)", steps);
+  DAW_TEST_ASSERT(daw_env_shape_of("smooth-stairs") == DAW_AUTO_SMOOTH_STAIRS &&
+                      daw_env_shape_of("spline") == -1 &&
+                      !strcmp(daw_env_shape_id(DAW_AUTO_HOLD), "hold"),
+                  "the file's names both ways");
+  const int64_t frame[2] = {0, 1000};
+  const float value[2] = {0.2f, 0.8f}, curve[2] = {0.0f, 0.0f};
+  const uint8_t shape[2] = {DAW_AUTO_HOLD, DAW_AUTO_CURVE};
+  DAW_TEST_ASSERT(
+      fabs(daw_env_at_frames(frame, value, curve, shape, 2, 999) - 0.2) <
+              1e-6 &&
+          fabs(daw_env_at_frames(frame, value, curve, shape, 2, 1000) - 0.8) <
+              1e-6,
+      "the plan's: a hold held to the next point");
+  DAW_ENVELOPE e = {0};
+  daw_env_insert(&e, 0, 0.0f);
+  daw_env_insert(&e, 50, 0.5f);
+  daw_env_insert(&e, 100, 1.0f);
+  e.points[0].shape = DAW_AUTO_HOLD;
+  DAW_TEST_ASSERT(daw_env_thin(&e, 0.01f) == 0 && e.n_points == 3,
+                  "a held segment's point not thinned out");
+  free(e.points);
+}
+
 static void test_envelopes(void) {
   DAW_ENVELOPE e = {0};
   daw_env_insert(&e, 100, 1.0f);
@@ -1900,6 +1971,7 @@ int main(void) {
   test_latency_moves();
   test_reduced_latency();
   test_envelopes();
+  test_env_shapes();
   test_automation();
   test_automation_blocks();
   test_sleep();

@@ -652,6 +652,8 @@ static void test_automation(void) {
   daw_env_insert(lv, 0, 0.25f);
   daw_env_insert(lv, 960, 0.75f);
   lv->points[0].curve = -0.5f;
+  daw_env_insert(lv, 1920, 0.5f);
+  lv->points[1].shape = DAW_AUTO_STAIRS; /* tension 0: written */
   lv->shown = 1;
   DAW_ENVELOPE *sd = daw_env_get(t, DAW_AUTO_MIXER, 0, DAW_MIXER_SEND + 2);
   daw_env_insert(sd, 480, 0.5f);
@@ -668,15 +670,37 @@ static void test_automation(void) {
       qg ? daw_env_find(qt, DAW_AUTO_DEVICE, qg->id, 1) : NULL;
   const DAW_ENVELOPE *qs =
       qt ? daw_env_find(qt, DAW_AUTO_MIXER, 0, DAW_MIXER_SEND + 2) : NULL;
-  DAW_TEST_ASSERT(qt && qt->n_envs == 2 && ql && ql->n_points == 2 &&
+  DAW_TEST_ASSERT(qt && qt->n_envs == 2 && ql && ql->n_points == 3 &&
                       ql->points[1].tick == 960 &&
                       ql->points[1].value == 0.75f &&
-                      ql->points[0].curve == -0.5f && ql->shown && !ql->off &&
+                      ql->points[0].curve == -0.5f &&
+                      ql->points[0].shape == DAW_AUTO_CURVE &&
+                      ql->points[1].shape == DAW_AUTO_STAIRS &&
+                      ql->points[1].curve == 0.0f && ql->shown && !ql->off &&
                       qs && qs->off && qs->n_points == 1,
-                  "the gain's pan lane (its curve, shown) and send C's (off) "
-                  "back; the empty one and the gone device's not");
+                  "the gain's pan lane (its curve, its stairs, shown) and send "
+                  "C's (off) back; the empty one and the gone device's not");
+  DAW_TEST_ASSERT(text && strstr(text, "[960, 0.75, 0, \"stairs\"]") &&
+                      strstr(text, "[1920, 0.5]"),
+                  "a shape written after its tension, none on the last");
   char *again = q ? text_of(q, "/tmp") : NULL;
   DAW_TEST_ASSERT(again && !strcmp(again, text), "the same text again");
+  /* a later version's shape: read as a curve, its tension kept */
+  char *later = text ? strdup(text) : NULL;
+  char *at = later ? strstr(later, "\"stairs\"") : NULL;
+  if (at) {
+    memcpy(at, "\"spline\"", 8);
+  }
+  DAW_PROJECT *r = at ? parse(later, "/tmp", warn, sizeof warn) : NULL;
+  const DAW_ENVELOPE *rl =
+      r ? daw_env_find(r->tracks[0], DAW_AUTO_DEVICE,
+                       r->tracks[0]->chain.devices[0]->id, 1)
+        : NULL;
+  DAW_TEST_ASSERT(rl && rl->n_points == 3 &&
+                      rl->points[1].shape == DAW_AUTO_CURVE,
+                  "an unknown shape: a curve");
+  daw_project_free(r);
+  free(later);
   free(text);
   free(again);
   daw_project_free(p);

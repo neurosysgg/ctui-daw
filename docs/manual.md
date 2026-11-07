@@ -637,11 +637,32 @@ deletes its lane.
 | `Enter`, click | make a point (Enter on one takes it out) |
 | drag, `shift+←` `→` | move a point (alt: off the grid) |
 | `alt+↑` `↓` | move its value (shift: finer) |
-| alt+drag, `ctrl+alt+↑` `↓` | bend a segment |
+| drag ○, alt+drag, `ctrl+alt+↑` `↓` | bend a segment (its tension) |
+| double click ○ | its tension back to none |
+| right click ○ or the line, `shift+J` | its curve type |
 | `Del`, double click | take a point out |
 | `shift+H` | thin the lane |
 | ctrl+drag | a stretch: its menu's shapes, Del, copy and paste |
 | `alt+↑` `↓`, shift+drag on a stretch | trim it |
+
+### Curves
+
+Between two points, a ○ handle sits on the line: dragging it up or down bends the
+segment, and the line follows the pointer. Each segment has a curve type, picked
+from the handle's menu:
+
+| Type | Tension |
+| --- | --- |
+| Single curve | a power bend (x⁴ at the ends) |
+| Exponential | steeper, as a synth envelope's (e¹²ˣ at the ends) |
+| Double curve | both halves bent, mirrored: eased in and out, or a shelf in the middle |
+| Hold | none: the value holds, then jumps to the next point |
+| Stairs, Smooth stairs | the number of steps, 2 to 33 |
+| Pulse | the number of square cycles between the two values, 1 to 32 |
+| Wave | the number of half sine cycles, 1 to 63 |
+
+The handle hides on segments too narrow to hold it; alt+drag and the keys still
+work there. Pulses and waves end on the next point's value.
 
 ### Overriding and recording
 

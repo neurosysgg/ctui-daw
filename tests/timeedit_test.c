@@ -436,8 +436,28 @@ static void test_curve_cut(void) {
   }
 }
 
+/* a held segment cut by Delete Time: held still, to its next point */
+static void test_shape_cut(void) {
+  CHECK c = {project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_ENVELOPE *v = volume(c.p->tracks[0]);
+  v->points[0].shape = DAW_AUTO_HOLD;
+  start(&c, "Delete Time");
+  daw_time_delete(c.h, c.p, BAR / 2, BAR);
+  int held = 1;
+  for (int64_t t = 0; t < 3 * BAR / 2; t += BEAT / 4) {
+    held &= fabs(daw_env_at(v, t) - 0.2) < 1e-6;
+  }
+  DAW_TEST_ASSERT(held && fabs(daw_env_at(v, 3 * BAR / 2) - 0.8) < 1e-6,
+                  "held at 0.2 across the cut, the jump where the point went");
+  check(&c, "a held segment cut");
+  daw_history_free(c.h);
+  daw_project_free(c.p);
+}
+
 int main(void) {
   test_curve_cut();
+  test_shape_cut();
   test_loop();
   test_env_range();
   test_tempo_range();

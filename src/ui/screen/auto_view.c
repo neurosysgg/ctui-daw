@@ -3,7 +3,9 @@
 /* Automation in the Arrangement (d5c, Ableton's automation mode): A
  * shows each track's envelope over its clips -- a line of braille dots,
  * its points marked -- the header naming it with its value; the keys and
- * the mouse add, move, bend and take out points; a hand move of an
+ * the mouse add, move, bend and take out points -- a segment's tension by
+ * its handle (FL's pseudo-point, between its points: dragged, double
+ * clicked back to none, right clicked for its shape); a hand move of an
  * automated knob overrides its lane until R puts it back. */
 
 #include "screen_internal.h"
@@ -44,6 +46,24 @@ void daw_screen_auto_toggle(SCREEN *s) {
            s->auto_mode ? "Automation: Enter a point, alt+↑ ↓ its value, "
                           "E the next lane, A done (? help)."
                         : "Automation hidden.");
+}
+
+/* segment at's handle in a lane of h rows drawn in cells: its column (of
+ * the timeline) and dot row; 0 none (no segment, or one under 3 columns) */
+static int handle_cell(const SCREEN *s, const DAW_ENVELOPE *e, size_t at, int h,
+                       int *x, int *dot) {
+  const DAW_ARR_VIEW *v = &s->view;
+  double along, value;
+  if (!daw_ui_env_handle(e, at, &along, &value)) {
+    return 0;
+  }
+  const int64_t a = e->points[at].tick, b = e->points[at + 1].tick;
+  if (daw_arr_tick_col(v, b) - daw_arr_tick_col(v, a) < 3) {
+    return 0;
+  }
+  *x = daw_arr_tick_col(v, a + (int64_t)llround((double)(b - a) * along));
+  *dot = daw_ui_env_dot(value, h);
+  return 1;
 }
 
 void daw_screen_auto_lane(SCREEN *s, GCELL *grid, int r0,
@@ -105,6 +125,20 @@ void daw_screen_auto_lane(SCREEN *s, GCELL *grid, int r0,
       const CTUI_CELL st = inked(s, g->st, dim);
       daw_screen_glyph(g, u, &st);
     }
+  }
+  /* the segments' tension handles, then the points over them */
+  for (size_t i = 0; i + 1 < e->n_points; i++) {
+    int x, dot;
+    if (!handle_cell(s, e, i, h, &x, &dot)) {
+      continue;
+    }
+    const int gr = r0 + dot / 4;
+    if (x < 0 || x >= w || gr < 0 || gr >= rows || gr >= r0 + h) {
+      continue;
+    }
+    GCELL *g = &grid[gr * w + x];
+    const CTUI_CELL st = inked(s, g->st, e->off);
+    daw_screen_glyph(g, "○", &st);
   }
   /* its points, marked where they lie */
   for (size_t i = 0; i < e->n_points; i++) {
@@ -228,9 +262,114 @@ static void step_curve(SCREEN *s, int dir) {
     snprintf(s->msg, sizeof s->msg, "No segment after the cursor's point.");
     return;
   }
+  /* up: the handle up (a flat curve's: later) */
+  const int hd = daw_ui_env_handle_dir(e, at);
   daw_screen_edit(s, "Bend automation");
-  daw_ui_env_curve(s->h, e, at, e->points[at].curve + 0.1f * (float)dir);
+  daw_ui_env_curve(s->h, e, at,
+                   e->points[at].curve + 0.1f * (float)(dir * (hd ? hd : -1)));
   edited(s);
+  daw_screen_auto_tension_say(s, e, at);
+}
+
+void daw_screen_auto_tension_say(SCREEN *s, const DAW_ENVELOPE *e, size_t at) {
+  if (at + 1 >= e->n_points) {
+    return;
+  }
+  const DAW_AUTO_POINT *pt = &e->points[at];
+  const int n = daw_env_count(pt->curve);
+  switch (pt->shape) {
+  case DAW_AUTO_HOLD:
+    snprintf(s->msg, sizeof s->msg, "Hold (no tension).");
+    break;
+  case DAW_AUTO_STAIRS:
+  case DAW_AUTO_SMOOTH_STAIRS:
+    snprintf(s->msg, sizeof s->msg, "%s: %d steps.",
+             daw_env_shape_label(pt->shape),
+             pt->shape == DAW_AUTO_STAIRS ? n + 1 : n);
+    break;
+  case DAW_AUTO_PULSE:
+  case DAW_AUTO_WAVE:
+    snprintf(s->msg, sizeof s->msg, "%s: %d %s.",
+             daw_env_shape_label(pt->shape),
+             pt->shape == DAW_AUTO_PULSE ? n : 2 * n - 1,
+             pt->shape == DAW_AUTO_PULSE ? "cycles" : "half cycles");
+    break;
+  default: {
+    /* + its handle over the straight line, - under it */
+    const int dir = daw_ui_env_handle_dir(e, at);
+    snprintf(s->msg, sizeof s->msg,
+             "%s: tension %+.0f%% (double click the handle: none).",
+             daw_env_shape_label(pt->shape),
+             100.0 * pt->curve * (dir ? dir : -1));
+    break;
+  }
+  }
+}
+
+/* the segment at the cursor's next shape (shift+J) */
+static void next_shape(SCREEN *s) {
+  DAW_ENVELOPE *e = lane_env(s, NULL);
+  const int at = e ? daw_ui_env_segment(e, s->cursor) : -1;
+  if (at < 0) {
+    snprintf(s->msg, sizeof s->msg, "No segment at the cursor.");
+    return;
+  }
+  daw_screen_edit(s, "Curve type");
+  daw_ui_env_set_shape(s->h, e, (size_t)at,
+                       (uint8_t)((e->points[at].shape + 1) % DAW_AUTO_SHAPES));
+  edited(s);
+  daw_screen_auto_tension_say(s, e, (size_t)at);
+}
+
+/* the curve menu's labels (DAW_AUTO_SHAPE's order) */
+static const char *const SHAPE_ITEM[DAW_AUTO_SHAPES] = {
+    "&Single curve", "&Exponential",   "&Double curve", "&Hold",
+    "S&tairs",       "Smooth st&airs", "&Pulse",        "&Wave"};
+
+void daw_screen_auto_curve_act(SCREEN *s, int k) {
+  DAW_ENVELOPE *e = lane_env(s, NULL);
+  const int at = e ? daw_ui_env_segment(e, s->menu_tick) : -1;
+  if (at < 0) {
+    return;
+  }
+  if (k == DAW_SCREEN_CURVE_RESET) {
+    daw_screen_edit(s, "Reset tension");
+    daw_ui_env_curve(s->h, e, (size_t)at, 0.0f);
+  } else if (k >= 0 && k < DAW_AUTO_SHAPES) {
+    daw_screen_edit(s, "Curve type");
+    daw_ui_env_set_shape(s->h, e, (size_t)at, (uint8_t)k);
+  } else {
+    return;
+  }
+  edited(s);
+  daw_screen_auto_tension_say(s, e, (size_t)at);
+}
+
+/* segment at's menu (a right click on its handle or its line) */
+static void curve_menu(SCREEN *s, const DAW_ENVELOPE *e, size_t at, int row,
+                       int col) {
+  CTUI_POPMENU_ITEM *it = s->menu_items;
+  int n = 0;
+  for (int k = 0; k < DAW_AUTO_SHAPES; k++) {
+    it[n++] = (CTUI_POPMENU_ITEM){
+        .label = SHAPE_ITEM[k],
+        .keys = k == 0 ? "Shift+J" : NULL,
+        .act = DAW_SCREEN_ACT_ARR,
+        .arg = DAW_SCREEN_ARR_CURVE + k,
+        .flags = CTUI_POPMENU_RADIO |
+                 (e->points[at].shape == k ? CTUI_POPMENU_CHECKED : 0)};
+  }
+  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  it[n++] = (CTUI_POPMENU_ITEM){
+      .label = "&Reset tension",
+      .keys = "Dbl-click",
+      .act = DAW_SCREEN_ACT_ARR,
+      .arg = DAW_SCREEN_ARR_CURVE + DAW_SCREEN_CURVE_RESET,
+      .flags = e->points[at].curve != 0.0f ? 0 : CTUI_POPMENU_OFF};
+  s->menu_tick =
+      e->points[at].tick + (e->points[at + 1].tick - e->points[at].tick) / 2;
+  s->menu_view = 0;
+  daw_screen_menu_show(s, n, row, col);
 }
 
 static void move_point(SCREEN *s, int dir) {
@@ -417,6 +556,10 @@ int daw_screen_auto_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     daw_ui_env_cycle(s->p, t, 1);
     return 1;
   }
+  if (k->ch == 'J' && e) {
+    next_shape(s);
+    return 1;
+  }
   if (k->ch == 'H' && e) {
     daw_screen_edit(s, "Thin automation");
     const size_t gone = daw_ui_env_thin(s->h, e);
@@ -489,16 +632,87 @@ static int grabbed(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
   return at;
 }
 
+/* the tension handle the pointer grabs: its segment's first point, -1
+ * none -- within a few pixels of its ring, else in its cell, a few dots
+ * from it */
+static int handle_grabbed(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                          const DAW_ENVELOPE *e, int lane_top, int h, int x) {
+  int px, py, cw = 0, ch = 0;
+  if (daw_screen_lanes_pointer(s, m, lane_top, &px, &py) &&
+      ctui_drawn_cell_px(&cw, &ch) == 0) {
+    return daw_lane_handle_at(e, &s->view, cw, h * ch, px, py, GRAB_PX);
+  }
+  const int pd = pointer_dot(m, lane_top);
+  for (size_t i = 0; i + 1 < e->n_points; i++) {
+    int hx, hd;
+    if (handle_cell(s, e, i, h, &hx, &hd) && hx == x && abs(hd - pd) <= 3) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+/* whether the pointer is on the line (a few pixels, or dots, from it) */
+static int on_line(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                   const DAW_TRACK *t, const DAW_ENVELOPE *e, int lane_top,
+                   int h, int64_t tick) {
+  const double v = daw_ui_env_value(s->p, t, e, tick);
+  int px, py, cw = 0, ch = 0;
+  if (daw_screen_lanes_pointer(s, m, lane_top, &px, &py) &&
+      ctui_drawn_cell_px(&cw, &ch) == 0) {
+    return abs(daw_lane_value_y(v, h * ch) - py) <= GRAB_PX;
+  }
+  return abs(daw_ui_env_dot(v, h) - pointer_dot(m, lane_top)) <= 4;
+}
+
+/* a right click on a lane: on a handle or the line, its segment's curve
+ * menu (1); else the lane's, as off the mode (0) */
+static int right_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
+                       int lane_top, int col) {
+  const int i = s->lanes[k].track, h = s->lanes[k].h;
+  DAW_TRACK *t = s->p->tracks[i];
+  DAW_ENVELOPE *e = editable(s, t);
+  if (!e || e->n_points < 2 ||
+      (m->mods & (CTUI_MOD_CTRL | CTUI_MOD_SHIFT | CTUI_MOD_ALT))) {
+    return 0;
+  }
+  const int x = col - s->tl_col;
+  int64_t tick;
+  double value;
+  pointer_at(s, m, lane_top, h, &tick, &value);
+  int at = handle_grabbed(s, m, e, lane_top, h, x);
+  if (at < 0 && !daw_screen_range_has(s, i, tick) &&
+      on_line(s, m, t, e, lane_top, h, tick)) {
+    at = daw_ui_env_segment(e, tick);
+  }
+  if (at < 0) {
+    return 0;
+  }
+  daw_screen_range_clear(s);
+  daw_screen_tracks_one(s);
+  daw_screen_select_track(s, i);
+  s->lane_take = -1;
+  s->pane = PANE_ARRANGE;
+  s->n_menu_text = 0;
+  curve_menu(s, e, (size_t)at, m->row, m->col);
+  return 1;
+}
+
 static long long last_click;
 
 int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col) {
   int in = 0;
   const int k = lane_of_row(s, r, &in);
+  if (!s->auto_mode || m->action != CTUI_MOUSE_PRESS || k < 0 ||
+      s->lanes[k].take >= 0 || col < s->tl_col) {
+    return 0;
+  }
+  if (m->button == 2) {
+    return right_click(s, m, k, r - in, col);
+  }
   /* ctrl: a time selection, as off the lanes */
-  if (!s->auto_mode || m->action != CTUI_MOUSE_PRESS || m->button != 0 ||
-      k < 0 || s->lanes[k].take >= 0 || col < s->tl_col ||
-      (m->mods & CTUI_MOD_CTRL)) {
+  if (m->button != 0 || (m->mods & CTUI_MOD_CTRL)) {
     return 0;
   }
   const int i = s->lanes[k].track;
@@ -532,6 +746,8 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   double value;
   pointer_at(s, m, lane_top, h, &free_tick, &value);
   int at = grabbed(s, m, e, lane_top, h, x);
+  /* a point first; then a segment's handle */
+  const int hs = at < 0 ? handle_grabbed(s, m, e, lane_top, h, x) : -1;
   const long long now = daw_screen_now_ms();
   const int twice = now - last_click < DOUBLE_MS;
   last_click = now;
@@ -542,9 +758,21 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     last_click = 0;
     return 1;
   }
+  if (hs >= 0 && twice) {
+    daw_screen_edit(s, "Reset tension");
+    daw_ui_env_curve(s->h, e, (size_t)hs, 0.0f);
+    edited(s);
+    daw_screen_auto_tension_say(s, e, (size_t)hs);
+    last_click = 0;
+    return 1;
+  }
   s->cursor = tick0;
-  daw_screen_edit(s, alt && at < 0 ? "Bend automation" : "Move automation");
-  if (alt && at < 0) {
+  daw_screen_edit(s, (alt && at < 0) || hs >= 0 ? "Bend automation"
+                                                : "Move automation");
+  if (hs >= 0) {
+    at = hs; /* its tension dragged */
+    s->ad.curve = 1;
+  } else if (alt && at < 0) {
     /* a segment bent: the last point before the pointer's */
     size_t seg = 0;
     for (size_t j = 0; j < e->n_points; j++) {
@@ -627,11 +855,16 @@ int daw_screen_auto_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
     if (s->ad.curve) {
       int cw = 0, ch = 0;
       ctui_cell_px(&cw, &ch);
-      const int dy = s->ad.px && m->py >= 0
-                         ? m->py - s->ad.y0
-                         : (m->row - s->ad.y0) * (ch > 0 ? ch : 10);
+      const int up = s->ad.px && m->py >= 0
+                         ? s->ad.y0 - m->py
+                         : (s->ad.y0 - m->row) * (ch > 0 ? ch : 10);
+      /* the handle after the pointer, whichever way the segment goes (a
+       * flat one's: down bends it later) */
+      const int dir = daw_ui_env_handle_dir(e, (size_t)s->ad.point);
       daw_ui_env_curve(s->h, e, (size_t)s->ad.point,
-                       s->ad.c0 + (float)dy / (float)DRAG_PX * 2.0f);
+                       s->ad.c0 + (float)(up * (dir ? dir : -1)) /
+                                      (float)DRAG_PX * 2.0f);
+      daw_screen_auto_tension_say(s, e, (size_t)s->ad.point);
     } else {
       int64_t tick;
       double value;

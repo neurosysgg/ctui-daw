@@ -397,7 +397,7 @@ static void clips(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
 
 /* its automation lanes with points (d5c): a device's parameter (the
  * file's ids; a placeholder's by its index) or its mixer's, overridden,
- * shown, the points [tick, value 0..1, curve] */
+ * shown, the points [tick, value 0..1, curve, shape] */
 static void automation(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   static const char *const MIXER[] = {"volume", "pan", "send"};
   int n = 0;
@@ -440,9 +440,12 @@ static void automation(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
       const DAW_AUTO_POINT *pt = &e->points[j];
       ctui_buf_printf(b, "%s[%" PRId64 ", ", j ? ", " : "", pt->tick);
       daw_devjson_number(b, pt->value);
-      if (pt->curve != 0.0f) {
+      if (pt->curve != 0.0f || pt->shape != DAW_AUTO_CURVE) {
         ctui_buf_printf(b, ", ");
         daw_devjson_number(b, pt->curve);
+      }
+      if (pt->shape != DAW_AUTO_CURVE) {
+        ctui_buf_printf(b, ", \"%s\"", daw_env_shape_id(pt->shape));
       }
       ctui_buf_printf(b, "]");
     }

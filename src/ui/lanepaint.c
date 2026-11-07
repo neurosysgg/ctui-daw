@@ -81,6 +81,42 @@ int daw_lane_point_at(const DAW_ENVELOPE *e, const DAW_ARR_VIEW *v, int cw,
   return best;
 }
 
+int daw_lane_handle_px(const DAW_ENVELOPE *e, size_t at, const DAW_ARR_VIEW *v,
+                       int cw, int h, int *x, int *y) {
+  double along, value;
+  if (!daw_ui_env_handle(e, at, &along, &value)) {
+    return 0;
+  }
+  const int x0 = daw_lane_tick_px(v, cw, e->points[at].tick);
+  const int x1 = daw_lane_tick_px(v, cw, e->points[at + 1].tick);
+  if (x1 - x0 < DAW_LANE_HANDLE_PX) {
+    return 0;
+  }
+  const int64_t len = e->points[at + 1].tick - e->points[at].tick;
+  *x = daw_lane_tick_px(
+      v, cw, e->points[at].tick + (int64_t)llround((double)len * along));
+  *y = daw_lane_value_y(value, h);
+  return 1;
+}
+
+int daw_lane_handle_at(const DAW_ENVELOPE *e, const DAW_ARR_VIEW *v, int cw,
+                       int h, int x, int y, int radius) {
+  int best = -1;
+  int64_t best_d = (int64_t)radius * radius + 1;
+  for (size_t i = 0; i + 1 < e->n_points; i++) {
+    int hx, hy;
+    if (!daw_lane_handle_px(e, i, v, cw, h, &hx, &hy)) {
+      continue;
+    }
+    const int64_t dx = hx - x, dy = hy - y, d = dx * dx + dy * dy;
+    if (d < best_d) {
+      best_d = d;
+      best = (int)i;
+    }
+  }
+  return best;
+}
+
 #define CLIP_EDGE_PX 6
 
 int daw_lane_clip_at(const DAW_TRACK *t, const DAW_ARR_VIEW *v, int cw, int x,
@@ -553,8 +589,26 @@ static void automation(const DAW_LANE_PAINT *lp, const TARGET *tg) {
     }
     prev = y;
   }
-  /* its points: a small diamond, dark around it to read over a wave */
   static const uint8_t HALO[3] = {0x10, 0x10, 0x14};
+  /* the segments' tension handles: a small ring, hollow (the line seen
+   * through it) */
+  for (size_t i = 0; i + 1 < e->n_points; i++) {
+    int cx, cy;
+    if (!daw_lane_handle_px(e, i, v, lp->cw, h, &cx, &cy)) {
+      continue;
+    }
+    for (int dy = -4; dy <= 4; dy++) {
+      for (int dx = -4; dx <= 4; dx++) {
+        const int r2 = dx * dx + dy * dy;
+        if (r2 >= 5 && r2 <= 10) {
+          put(tg, cx + dx, cy + dy, lp->env_ink);
+        } else if (r2 > 10 && r2 <= 17) {
+          put(tg, cx + dx, cy + dy, HALO);
+        }
+      }
+    }
+  }
+  /* its points: a small diamond, dark around it to read over a wave */
   for (size_t i = 0; i < e->n_points; i++) {
     const int cx = daw_lane_tick_px(v, lp->cw, e->points[i].tick);
     const int cy = daw_lane_value_y(e->points[i].value, h);

@@ -484,6 +484,11 @@ static int read_automation(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
         const float c = daw_reader_float(&pt->items[2], 0);
         e->points[at].curve = c < -1.0f ? -1.0f : (c > 1.0f ? 1.0f : c);
       }
+      /* a shape unknown (a later version's): a curve */
+      const int sh = pt->count > 3
+                         ? daw_env_shape_of(ctui_json_str(&pt->items[3], NULL))
+                         : -1;
+      e->points[at].shape = (uint8_t)(sh < 0 ? DAW_AUTO_CURVE : sh);
     }
   }
   return 1;

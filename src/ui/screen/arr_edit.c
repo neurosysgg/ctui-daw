@@ -740,6 +740,10 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
       daw_screen_auto_shape(s, act - DAW_SCREEN_ARR_SHAPE);
       return;
     }
+    if (act >= DAW_SCREEN_ARR_CURVE && act < DAW_SCREEN_ARR_CURVE + 16) {
+      daw_screen_auto_curve_act(s, act - DAW_SCREEN_ARR_CURVE);
+      return;
+    }
     if (act >= DAW_SCREEN_ARR_COLOR &&
         act <= DAW_SCREEN_ARR_COLOR + DAW_SCREEN_N_COLORS) {
       daw_screen_color_tracks(s, act - DAW_SCREEN_ARR_COLOR - 1);

@@ -1906,6 +1906,40 @@ static void test_env_lanes(void) {
   DAW_TEST_ASSERT(v->points[1].tick == 1920 && v->points[1].value == 0.2f &&
                       v->points[0].curve == 0.0f,
                   "undone: as it was");
+  /* the handles: a curve's on its line halfway, the way its tension
+   * moves it; a double curve's at a quarter; a hold's no way */
+  double along = 0.0, hv = 0.0;
+  daw_edit_begin(h, "Bend", 0);
+  daw_ui_env_curve(h, v, 0, 1.0f); /* 0.8 down to 0.2, late */
+  daw_edit_end(h);
+  const int got = daw_ui_env_handle(v, 0, &along, &hv);
+  DAW_TEST_ASSERT(got && along == 0.5 &&
+                      fabs(hv - (0.8 - 0.6 * pow(0.5, 4.0))) < 1e-6 &&
+                      daw_ui_env_handle_dir(v, 0) == 1 &&
+                      daw_ui_env_handle_dir(v, 1) == -1 &&
+                      !daw_ui_env_handle(v, 2, &along, &hv),
+                  "a fall bent late: its handle high, up with more tension; "
+                  "a rise's down; none after the last (%g)",
+                  hv);
+  daw_edit_begin(h, "Type", 0);
+  daw_ui_env_set_shape(h, v, 0, DAW_AUTO_SCURVE);
+  daw_ui_env_set_shape(h, v, 1, DAW_AUTO_HOLD);
+  daw_ui_env_set_shape(h, v, 2, DAW_AUTO_PULSE); /* the last: none */
+  daw_edit_end(h);
+  const int s0 = daw_ui_env_handle(v, 0, &along, &hv);
+  DAW_TEST_ASSERT(
+      s0 && along == 0.25 && v->points[0].curve == 1.0f &&
+          v->points[1].shape == DAW_AUTO_HOLD &&
+          v->points[2].shape == DAW_AUTO_CURVE &&
+          !daw_ui_env_handle_dir(v, 1) && daw_ui_env_segment(v, 1000) == 0 &&
+          daw_ui_env_segment(v, 1920) == 1 &&
+          daw_ui_env_segment(v, 2880) == -1 && daw_ui_env_segment(v, 10) == -1,
+      "shapes set, the tension kept; the segments found by tick");
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(v->points[0].shape == DAW_AUTO_CURVE &&
+                      v->points[1].shape == DAW_AUTO_CURVE,
+                  "the shapes undone");
+  daw_history_undo(h);
   daw_edit_begin(h, "Remove", 0);
   int out = daw_ui_env_toggle(h, v, 960, 0.0f);
   daw_edit_end(h);

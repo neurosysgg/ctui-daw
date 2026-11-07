@@ -103,8 +103,12 @@ An **automation lane**:
   learned controllers and its `shown` knobs keep the plugin's ids as they came,
   written back unchanged until the plugin is found.
 
-If set, `off` and `shown`. Then `points`: `[tick, value, curve]`, value 0 to 1,
-curve written if not 0.
+If set, `off` and `shown`. Then `points`: `[tick, value, curve, shape]`, value
+0 to 1; curve (-1 to 1) the tension of the segment to the next point, written
+if not 0 or a shape follows; shape written if not `"curve"`: `"exp"`,
+`"s-curve"`, `"hold"`, `"stairs"`, `"smooth-stairs"`, `"pulse"`, `"wave"`
+(an unknown one reads as `"curve"`). For stairs, pulses and waves the tension
+sets the count: -1 one, 0 nine, 1 thirty-two.
 
 A **learned controller**: `{"kind": "cc"|"cc14"|"note", "channel", "number",
 "device", "param", "min", "max"}`.

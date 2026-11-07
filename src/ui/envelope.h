@@ -68,6 +68,25 @@ int daw_ui_env_move(DAW_HISTORY *h, DAW_ENVELOPE *e, size_t at, int64_t tick,
                     float value);
 /* the segment after point at bent to curve (-1..1) */
 void daw_ui_env_curve(DAW_HISTORY *h, DAW_ENVELOPE *e, size_t at, float curve);
+/* the segment after point at made shape (DAW_AUTO_SHAPE), its tension
+ * kept */
+void daw_ui_env_set_shape(DAW_HISTORY *h, DAW_ENVELOPE *e, size_t at,
+                          uint8_t shape);
+
+/* a segment's tension handle (FL's): where along it (0..1) and at what
+ * value (0..1) it sits -- on the line where the tension bends it (a
+ * curve's middle, a double curve's first quarter), else halfway between
+ * its ends' values (a count's: steps, cycles); 0 when point at has no
+ * segment after it */
+int daw_ui_env_handle(const DAW_ENVELOPE *e, size_t at, double *along,
+                      double *value);
+/* which way more tension moves that handle: 1 up, -1 down, 0 neither (a
+ * hold; a flat curve) -- so a drag can follow the pointer */
+int daw_ui_env_handle_dir(const DAW_ENVELOPE *e, size_t at);
+/* the segment the tick lies in: its first point, -1 none (before the
+ * first point, at or after the last) */
+int daw_ui_env_segment(const DAW_ENVELOPE *e, int64_t tick);
+
 /* the points in [from, to) out */
 void daw_ui_env_clear(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t from,
                       int64_t to);

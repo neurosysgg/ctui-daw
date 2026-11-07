@@ -39,10 +39,26 @@ typedef enum {
   DAW_AUTO_MIXER,  /* param: DAW_MIXER_* of the track's own mixer */
 } DAW_AUTO_KIND;
 
+/* a segment's shape (FL's types; its tension the point's curve): */
+typedef enum {
+  DAW_AUTO_CURVE,  /* a power bend, x^1..4 (0 straight; > 0 late) */
+  DAW_AUTO_EXP,    /* an exponential one, steeper (e^12x at the ends) */
+  DAW_AUTO_SCURVE, /* both halves bent, mirrored (> 0 eased in and out,
+                    * < 0 a shelf in the middle) */
+  DAW_AUTO_HOLD,   /* the value held, a jump at the next point */
+  DAW_AUTO_STAIRS, /* steps to the next point's value, 2..33 (the tension) */
+  DAW_AUTO_SMOOTH_STAIRS, /* the same, each eased */
+  DAW_AUTO_PULSE,         /* a square between the two, 1..32 cycles */
+  DAW_AUTO_WAVE,          /* a sine between the two, 1..32 half cycles odd */
+  DAW_AUTO_SHAPES
+} DAW_AUTO_SHAPE;
+
 typedef struct {
   int64_t tick;
-  float value; /* 0..1 of the parameter's travel */
-  float curve; /* the segment to the next point: -1..1, 0 straight */
+  float value;   /* 0..1 of the parameter's travel */
+  float curve;   /* the segment to the next point's tension: -1..1, 0
+                  * straight (a curve) or the middle count */
+  uint8_t shape; /* that segment's DAW_AUTO_SHAPE */
 } DAW_AUTO_POINT;
 
 struct DAW_ENVELOPE {
@@ -69,11 +85,25 @@ DAW_ENVELOPE *daw_env_get(DAW_TRACK *t, DAW_AUTO_KIND kind, uint32_t device,
 /* a segment's shape: how far along (0..1) its value is at t (0..1) of
  * its length, for curve -1..1 (0 straight; > 0 late, < 0 early) */
 double daw_env_shape(double t, float curve);
+/* the same for a segment of shape (DAW_AUTO_SHAPE): 0..1 between its
+ * two points' values at t of its length (0 at t = 0 but for a pulse's,
+ * 1 at t = 1 but for a hold's) */
+double daw_env_seg(double t, float curve, uint8_t shape);
+/* the count a stair's, a pulse's or a wave's tension gives (1..32) */
+int daw_env_count(float curve);
+/* "curve", "exp", "s-curve", "hold", "stairs", "smooth-stairs", "pulse",
+ * "wave": the file's names; the shape of one (-1 unknown) */
+const char *daw_env_shape_id(uint8_t shape);
+int daw_env_shape_of(const char *id);
+/* "Single curve", ...: the menus' */
+const char *daw_env_shape_label(uint8_t shape);
+
 /* the lane's value (0..1) at tick, -1 when it has no points */
 double daw_env_at(const DAW_ENVELOPE *e, int64_t tick);
 /* the same over points in frames (the plan's), n of them */
 double daw_env_at_frames(const int64_t *frame, const float *value,
-                         const float *curve, size_t n, int64_t at);
+                         const float *curve, const uint8_t *shape, size_t n,
+                         int64_t at);
 
 /* a point at tick (value 0..1): after any already at tick; its index,
  * -1 out of memory */
@@ -82,7 +112,7 @@ void daw_env_remove(DAW_ENVELOPE *e, size_t at);
 /* the points in [from, to) out */
 void daw_env_clear(DAW_ENVELOPE *e, int64_t from, int64_t to);
 /* points taken out where the line through their neighbours (straight
- * segments) is within tolerance of their value: how many went */
+ * curves' segments) is within tolerance of their value: how many went */
 size_t daw_env_thin(DAW_ENVELOPE *e, float tolerance);
 /* the same for the points in [from, to) only (a recorded stretch) */
 size_t daw_env_thin_range(DAW_ENVELOPE *e, int64_t from, int64_t to,

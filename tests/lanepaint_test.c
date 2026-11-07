@@ -66,6 +66,27 @@ static void test_points_by_pixels(void) {
                   "nothing past the radius");
 }
 
+/* the handles: one on a wide segment, under the pointer; none on one too
+ * narrow for it */
+static void test_handles_by_pixels(void) {
+  DAW_AUTO_POINT pts[3] = {{.tick = 960 + 24 * 40, .value = 0.0f},
+                           {.tick = 960 + 24 * 80, .value = 1.0f},
+                           {.tick = 960 + 24 * 90, .value = 0.0f}};
+  DAW_ENVELOPE e = {.points = pts, .n_points = 3};
+  int x = 0, y = 0;
+  const int wide = daw_lane_handle_px(&e, 0, &VIEW, CW, H, &x, &y);
+  DAW_TEST_ASSERT(wide && x == 60 && y == daw_lane_value_y(0.5, H),
+                  "a 40 px rise's handle halfway, on its line (%d, %d)", x, y);
+  DAW_TEST_ASSERT(!daw_lane_handle_px(&e, 1, &VIEW, CW, H, &x, &y) &&
+                      !daw_lane_handle_px(&e, 2, &VIEW, CW, H, &x, &y),
+                  "none on a 10 px segment, none after the last point");
+  DAW_TEST_ASSERT(daw_lane_handle_at(&e, &VIEW, CW, H, 62,
+                                     daw_lane_value_y(0.5, H) + 2, 7) == 0 &&
+                      daw_lane_handle_at(&e, &VIEW, CW, H, 85,
+                                         daw_lane_value_y(0.5, H), 7) == -1,
+                  "grabbed near it; nothing where it isn't");
+}
+
 static DAW_PROJECT *one_track(DAW_ARR_LANE *L) {
   DAW_PROJECT *p = daw_project_new(48000);
   daw_track_add(p, "t", DAW_TRACK_AUDIO, -1);
@@ -311,6 +332,7 @@ int main(void) {
   test_ticks_and_pixels();
   test_values_and_pixels();
   test_points_by_pixels();
+  test_handles_by_pixels();
   test_spike_kept();
   test_key();
   test_grid_px();

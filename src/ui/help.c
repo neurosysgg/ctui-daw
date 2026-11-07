@@ -90,7 +90,8 @@ static const ITEM AUTOMATION[] = {
                          "picks)"},
     {"Enter", "A point at the cursor / the one there out"},
     {"alt+↑ ↓", "The point at the cursor up / down (shift: finer)"},
-    {"ctrl+alt+↑ ↓", "The segment the cursor's in bent"},
+    {"ctrl+alt+↑ ↓", "The segment the cursor's in bent (its handle up / down)"},
+    {"shift+J", "Its curve type, the next (curves, hold, stairs, pulse, wave)"},
     {"shift+← →", "The point at the cursor a grid step along"},
     {"Del", "The point at the cursor out"},
     {"ctrl+drag",
@@ -98,8 +99,10 @@ static const ITEM AUTOMATION[] = {
     {"alt+↑ ↓  shift+drag it", "Trim the stretch (shift+alt: finer)"},
     {"shift+H", "Thin the lane (points on a straight line out)"},
     {"click  drag", "A point made / moved (alt: off the grid)"},
-    {"alt+drag", "A segment bent"},
-    {"double click", "A point out"},
+    {"drag ○", "A segment's tension: its handle (steps' or cycles' count)"},
+    {"alt+drag", "A segment bent, anywhere along it"},
+    {"double click", "A point out; on ○ the tension back to none"},
+    {"right click ○  the line", "The segment's curve type, its tension reset"},
     {"shift+R  click ↺", "Overridden automation back on (a knob moved by hand "
                          "overrides its lane)"},
     {"alt+F9  click ∿", "Automation Arm: knobs moved while recording (F9) "

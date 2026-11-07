@@ -89,7 +89,8 @@
  *            of its own (ctrl+alt+T in the devices), the first shown, its
  *            Pre; deleted, undone
  *   automation  the same song in automation mode (A): points made by
- *            keys, lowered, a segment bent, a point moved, one clicked;
+ *            keys, lowered, a segment bent (its handle), held, stairs,
+ *            a curve again; a point moved, one clicked;
  *            the next lane; a knob's lane; overridden by a hand move, R
  *   export   the same song's Export Audio: FLAC, 16 bits, -14 LUFS,
  *            stems; exported into the sandbox's ~/Music
@@ -647,6 +648,8 @@ static const CTUI_HARNESS_STEP automation_steps[] = {
     K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN),
     K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN), K(ALT_DOWN), D,
     K(CTUI_HK_LEFT), K(CTRL_ALT_UP), K(CTRL_ALT_UP), K(CTRL_ALT_UP), D,
+    /* its curve type: a hold (J three times), stairs; round to a curve */
+    K("J"), K("J"), K("J"), D, K("J"), D, K("J"), K("J"), K("J"), K("J"), D,
     /* the point moved a step on; a click makes one on the kick's lane */
     K(CTUI_HK_RIGHT), K(SHIFT_RIGHT), D, K("\x1b[<0;60;8M\x1b[<0;60;8m"), D,
     /* E: the sine's pan; the devices' first knob: its lane */

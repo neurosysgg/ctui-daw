@@ -4,6 +4,41 @@ The session log, newest first. The study behind it: ctui-wm's
 `notes/daw.md`; ctui-wm's HISTORY.md has the matching entries (its
 session numbers in brackets).
 
+## Session 115 = ctui-wm 320: automation curves' tension handles and types (2026-11-07)
+
+From daily use (the user: "editable tensions for automation curves ... similarly
+to FL; a pseudo-point on the curve between two concrete points that you can drag
+to change the tension or right click to select different tensioning types";
+their modwheel-played Serum basses). **The model**: DAW_AUTO_POINT has a
+`shape` beside its `curve` (now the segment's tension): Single curve (the power
+bend as before, untouched: existing projects sound the same), Exponential
+(e^12x at the ends), Double curve (both halves bent, mirrored: eased or a shelf),
+Hold, Stairs, Smooth stairs, Pulse, Wave -- for the last four the tension is a
+count, 1 / 9 / 32 at -1 / 0 / 1 (squared: finer low), pulses and waves ending on
+the next point's value. daw_env_seg in automation.c, the plan's AUTO a shape
+array beside the curves. **The file**: a point `[tick, value, curve, "shape"]`,
+the shape only when not a curve (old readers ignore it, an unknown name reads as
+a curve; formats.md). **Edits carry it**: a stretch's replace / copy / paste /
+trim, a held or stepped segment through a stretch's start keeps its shape there;
+the time edits (timeedit.c's pieces: a BEND of tension and shape; a curve's piece
+fitted as before, another shape going on as it was -- a hold exactly); thin
+leaves shaped segments alone. **The screen**: a ring on each segment at least 30
+px wide (○ in the text tier, 3 columns), on the line where the tension moves it
+(a curve's middle, a double curve's first quarter) or halfway between the values
+(a count's, a hold's at its value). Dragging it bends the segment after the
+pointer whichever way it runs (daw_ui_env_handle_dir), the line saying the type
+and tension (+ above the straight line) or the count; a double click resets it;
+a right click on it or on the line opens the curve menu (the types, the current
+dotted; Reset tension), shift+J cycles the cursor's segment's type, ctrl+alt+↑ ↓
+now moves its handle up / down (a fall's went the other way before). alt+drag
+unchanged. Not done: FL's own types onto ours at import (flp_auto.c still samples
+them into curve points; the importer's frozen) and .dawproject's hold points as
+holds (still two points). Tests: plan_test's test_env_shapes, ui_test's handles,
+project_test's round trip and an unknown shape, timeedit_test's held segment
+cut, lanepaint_test's handles; the automation screens case runs shift+J round.
+Seen as pixels through daw_lane_paint (a scratch program): every type at four
+tensions.
+
 ## Session 114 = ctui-wm 319: the review's Tier 3, the cleanups, the Mixer's strips together (2026-11-04)
 
 Items 6-9 of the triage. **CI**: Arch added, Fedora pinned to 44; each image

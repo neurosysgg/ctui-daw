@@ -26,8 +26,8 @@ static double left_of(const DAW_ENVELOPE *e, int64_t tick) {
     return p[n - 1].value;
   }
   const double len = (double)(p[i].tick - p[i - 1].tick);
-  const double s =
-      daw_env_shape((double)(tick - p[i - 1].tick) / len, p[i - 1].curve);
+  const double s = daw_env_seg((double)(tick - p[i - 1].tick) / len,
+                               p[i - 1].curve, p[i - 1].shape);
   return p[i - 1].value + (p[i].value - p[i - 1].value) * s;
 }
 
@@ -57,26 +57,41 @@ float daw_time_sub_curve(float curve, double u0, double u1) {
   return (float)(c < -1.0 ? -1.0 : c > 1.0 ? 1.0 : c);
 }
 
-/* the curve the line goes on with from x0 to x1 (x1 past the segment x0
- * is in: to its end) -- the segment's, fitted to the piece; 0 past the
- * last point, or before the first */
-static float piece(const DAW_ENVELOPE *e, int64_t x0, int64_t x1) {
+/* a segment's tension and shape */
+typedef struct {
+  float curve;
+  uint8_t shape;
+} BEND;
+static const BEND STRAIGHT = {0.0f, DAW_AUTO_CURVE};
+
+static BEND bend_of(const DAW_AUTO_POINT *p) {
+  return (BEND){p->curve, p->shape};
+}
+
+/* the bend the line goes on with from x0 to x1 (x1 past the segment x0
+ * is in: to its end) -- a curve's fitted to the piece (another shape goes
+ * on as it was: a hold exactly, steps and cycles over what's left); straight
+ * past the last point, or before the first */
+static BEND piece(const DAW_ENVELOPE *e, int64_t x0, int64_t x1) {
   size_t i = e->n_points;
   while (i > 0 && e->points[i - 1].tick > x0) {
     i--;
   }
   if (i == 0 || i >= e->n_points) {
-    return 0.0f;
+    return STRAIGHT;
   }
   const DAW_AUTO_POINT *a = &e->points[i - 1], *b = &e->points[i];
   const double len = (double)(b->tick - a->tick);
-  return len > 0.0 ? daw_time_sub_curve(a->curve, (double)(x0 - a->tick) / len,
-                                        (double)(x1 - a->tick) / len)
-                   : a->curve;
+  if (a->shape != DAW_AUTO_CURVE || len <= 0.0) {
+    return bend_of(a);
+  }
+  return (BEND){daw_time_sub_curve(a->curve, (double)(x0 - a->tick) / len,
+                                   (double)(x1 - a->tick) / len),
+                DAW_AUTO_CURVE};
 }
 
-/* the curve the line goes on with from tick to the next point */
-static float curve_at(const DAW_ENVELOPE *e, int64_t tick) {
+/* the bend the line goes on with from tick to the next point */
+static BEND curve_at(const DAW_ENVELOPE *e, int64_t tick) {
   return piece(e, tick, INT64_MAX);
 }
 
@@ -97,7 +112,7 @@ typedef struct {
   int oom;
 } POINTS;
 
-static void push(POINTS *q, int64_t tick, double value, float curve) {
+static void push(POINTS *q, int64_t tick, double value, BEND bend) {
   if (q->oom) {
     return;
   }
@@ -111,22 +126,25 @@ static void push(POINTS *q, int64_t tick, double value, float curve) {
     q->p = p;
     q->cap = cap;
   }
-  q->p[q->n++] = (DAW_AUTO_POINT){tick, (float)value, curve};
+  q->p[q->n++] = (DAW_AUTO_POINT){tick, (float)value, bend.curve, bend.shape};
 }
 
 /* the last point pushed (e's point i - 1) ending at x now: its segment's
  * bend fitted to the piece up to x, when x cuts it */
 static void cut_last(POINTS *q, const DAW_ENVELOPE *e, size_t i, int64_t x) {
   if (q->n && i > 0 && i < e->n_points && e->points[i].tick > x) {
-    q->p[q->n - 1].curve = piece(e, e->points[i - 1].tick, x);
+    const BEND b = piece(e, e->points[i - 1].tick, x);
+    q->p[q->n - 1].curve = b.curve;
+    q->p[q->n - 1].shape = b.shape;
   }
 }
 
 /* the last point pushed bent to curve (it goes on as the segment after
  * an edge did) */
-static void bend_last(POINTS *q, float curve) {
+static void bend_last(POINTS *q, BEND b) {
   if (q->n) {
-    q->p[q->n - 1].curve = curve;
+    q->p[q->n - 1].curve = b.curve;
+    q->p[q->n - 1].shape = b.shape;
   }
 }
 
@@ -165,18 +183,18 @@ static int splice(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t from, int64_t to,
   const int had = e->n_points != 0;
   const double l = had ? left_of(e, from) : old;
   const double r = had ? daw_env_at(e, to) : old;
-  const float c = had ? curve_at(e, to) : 0.0f;
+  const BEND c = had ? curve_at(e, to) : STRAIGHT;
   POINTS q = {0};
   size_t i = 0;
   for (; i < e->n_points && e->points[i].tick < from; i++) {
-    push(&q, e->points[i].tick, e->points[i].value, e->points[i].curve);
+    push(&q, e->points[i].tick, e->points[i].value, bend_of(&e->points[i]));
   }
   cut_last(&q, e, i, from);
   if (!n_mid || mid[0].tick != 0 || (float)l != mid[0].value) {
-    push(&q, from, l, 0.0f);
+    push(&q, from, l, STRAIGHT);
   }
   for (size_t k = 0; k < n_mid; k++) {
-    push(&q, from + mid[k].tick, mid[k].value, mid[k].curve);
+    push(&q, from + mid[k].tick, mid[k].value, bend_of(&mid[k]));
   }
   if (n_mid && mid[n_mid - 1].tick == to - from &&
       mid[n_mid - 1].value == (float)r) {
@@ -188,7 +206,7 @@ static int splice(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t from, int64_t to,
     i++;
   }
   for (; i < e->n_points; i++) {
-    push(&q, e->points[i].tick, e->points[i].value, e->points[i].curve);
+    push(&q, e->points[i].tick, e->points[i].value, bend_of(&e->points[i]));
   }
   return put(h, e, &q);
 }
@@ -229,13 +247,13 @@ int daw_time_env_copy(const DAW_TRACK *t, int64_t a, int64_t b,
     for (; j < e->n_points && e->points[j].tick < b; j++) {
       const DAW_AUTO_POINT *pt = &e->points[j];
       if (pt->tick > a) {
-        push(&q, pt->tick - a, pt->value, pt->curve);
+        push(&q, pt->tick - a, pt->value, bend_of(pt));
       }
     }
     if (j > 0 && e->points[j - 1].tick > a) {
       cut_last(&q, e, j, b);
     }
-    push(&q, b - a, left_of(e, b), 0.0f);
+    push(&q, b - a, left_of(e, b), STRAIGHT);
     if (q.oom) {
       free(q.p);
       daw_time_env_free(got, k);
@@ -284,8 +302,9 @@ int daw_time_env_clear(DAW_HISTORY *h, DAW_TRACK *t, int64_t a, int64_t b) {
     if (!e->n_points || !any_in(e, a, b)) {
       continue;
     }
-    const DAW_AUTO_POINT line[2] = {{0, (float)left_of(e, a), 0.0f},
-                                    {b - a, (float)left_of(e, b), 0.0f}};
+    const DAW_AUTO_POINT line[2] = {
+        {.tick = 0, .value = (float)left_of(e, a)},
+        {.tick = b - a, .value = (float)left_of(e, b)}};
     if (!splice(h, e, a, b, line, 2, 0.0)) {
       return 0;
     }
@@ -526,11 +545,11 @@ static int env_delete(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t a, int64_t b) {
   }
   const int before = e->points[0].tick < a;
   const double l = left_of(e, a), r = daw_env_at(e, b);
-  const float c = curve_at(e, b);
+  const BEND c = curve_at(e, b);
   POINTS q = {0};
   size_t i = 0;
   for (; i < e->n_points && e->points[i].tick < a; i++) {
-    push(&q, e->points[i].tick, e->points[i].value, e->points[i].curve);
+    push(&q, e->points[i].tick, e->points[i].value, bend_of(&e->points[i]));
   }
   cut_last(&q, e, i, a);
   if (before) {
@@ -544,7 +563,7 @@ static int env_delete(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t a, int64_t b) {
   for (; i < e->n_points; i++) {
     if (e->points[i].tick > b) {
       push(&q, e->points[i].tick - (b - a), e->points[i].value,
-           e->points[i].curve);
+           bend_of(&e->points[i]));
     }
   }
   return put(h, e, &q);
@@ -558,15 +577,15 @@ static int env_insert(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t at,
   }
   const int before = e->points[0].tick < at;
   const double l = left_of(e, at), r = daw_env_at(e, at);
-  const float c = curve_at(e, at);
+  const BEND c = curve_at(e, at);
   POINTS q = {0};
   size_t i = 0;
   for (; i < e->n_points && e->points[i].tick < at; i++) {
-    push(&q, e->points[i].tick, e->points[i].value, e->points[i].curve);
+    push(&q, e->points[i].tick, e->points[i].value, bend_of(&e->points[i]));
   }
   cut_last(&q, e, i, at);
   if (before) {
-    push(&q, at, l, 0.0f);
+    push(&q, at, l, STRAIGHT);
     push(&q, at + length, l, c);
     if ((float)r != (float)l) {
       push(&q, at + length, r, c);
@@ -577,7 +596,7 @@ static int env_insert(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t at,
   }
   for (; i < e->n_points; i++) {
     push(&q, e->points[i].tick + length, e->points[i].value,
-         e->points[i].curve);
+         bend_of(&e->points[i]));
   }
   return put(h, e, &q);
 }

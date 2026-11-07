@@ -240,6 +240,70 @@ void daw_ui_env_curve(DAW_HISTORY *h, DAW_ENVELOPE *e, size_t at, float curve) {
   e->points[at].curve = curve < -1.0f ? -1.0f : (curve > 1.0f ? 1.0f : curve);
 }
 
+void daw_ui_env_set_shape(DAW_HISTORY *h, DAW_ENVELOPE *e, size_t at,
+                          uint8_t shape) {
+  if (at + 1 >= e->n_points || shape >= DAW_AUTO_SHAPES) {
+    return;
+  }
+  touch(h, e);
+  e->points[at].shape = shape;
+}
+
+int daw_ui_env_handle(const DAW_ENVELOPE *e, size_t at, double *along,
+                      double *value) {
+  if (at + 1 >= e->n_points) {
+    return 0;
+  }
+  const DAW_AUTO_POINT *a = &e->points[at], *b = &e->points[at + 1];
+  double u = 0.5, s = 0.5;
+  switch (a->shape) {
+  case DAW_AUTO_CURVE:
+  case DAW_AUTO_EXP:
+    s = daw_env_seg(u, a->curve, a->shape);
+    break;
+  case DAW_AUTO_SCURVE:
+    u = 0.25;
+    s = daw_env_seg(u, a->curve, a->shape);
+    break;
+  case DAW_AUTO_HOLD:
+    s = 0.0;
+    break;
+  default:
+    break;
+  }
+  *along = u;
+  *value = a->value + (b->value - a->value) * s;
+  return 1;
+}
+
+int daw_ui_env_handle_dir(const DAW_ENVELOPE *e, size_t at) {
+  if (at + 1 >= e->n_points) {
+    return 0;
+  }
+  const DAW_AUTO_POINT *a = &e->points[at], *b = &e->points[at + 1];
+  switch (a->shape) {
+  case DAW_AUTO_HOLD:
+    return 0;
+  case DAW_AUTO_STAIRS:
+  case DAW_AUTO_SMOOTH_STAIRS:
+  case DAW_AUTO_PULSE:
+  case DAW_AUTO_WAVE:
+    return 1; /* up: more of them */
+  default:
+    /* a bend later (> 0) keeps it near the first value longer: under a
+     * rise's line, over a fall's */
+    return b->value > a->value ? -1 : (b->value < a->value ? 1 : 0);
+  }
+}
+
+int daw_ui_env_segment(const DAW_ENVELOPE *e, int64_t tick) {
+  int at = -1;
+  for (size_t i = 0; i < e->n_points && e->points[i].tick <= tick; i++) {
+    at = (int)i;
+  }
+  return at >= 0 && (size_t)at + 1 < e->n_points ? at : -1;
+}
+
 void daw_ui_env_clear(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t from,
                       int64_t to) {
   touch(h, e);
@@ -351,12 +415,14 @@ static int replace(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
       return 0;
     }
     e->points[k].curve = in[i].curve;
+    e->points[k].shape = in[i].shape;
   }
   const int k = daw_env_insert(e, b, at_b ? keep.value : (float)after);
   if (k < 0) {
     return 0;
   }
   e->points[k].curve = keep.curve;
+  e->points[k].shape = keep.shape;
   return 1;
 }
 
@@ -378,7 +444,8 @@ int daw_ui_env_shape(DAW_HISTORY *h, const DAW_PROJECT *p, const DAW_TRACK *t,
   DAW_AUTO_POINT in[SHAPE_POINTS];
   const int64_t len = b - a;
   size_t n = 0;
-#define PT(at, v) (in[n++] = (DAW_AUTO_POINT){a + (at), (float)(v), 0.0f})
+#define PT(at, v)                                                              \
+  (in[n++] = (DAW_AUTO_POINT){.tick = a + (at), .value = (float)(v)})
   switch (k) {
   case DAW_UI_SHAPE_RAMP_UP:
     PT(0, 0.0);
@@ -427,16 +494,26 @@ static DAW_AUTO_POINT *stretch(const DAW_PROJECT *p, const DAW_TRACK *t,
     return NULL;
   }
   size_t n = 0;
-  q[n++] = (DAW_AUTO_POINT){a, (float)daw_ui_env_value(p, t, e, a), 0.0f};
+  q[n++] =
+      (DAW_AUTO_POINT){.tick = a, .value = (float)daw_ui_env_value(p, t, e, a)};
   for (size_t i = 0; i < e->n_points; i++) {
     if (e->points[i].tick > a && e->points[i].tick < b) {
       q[n++] = e->points[i];
     } else if (e->points[i].tick == a) {
       q[0].curve = e->points[i].curve;
+      q[0].shape = e->points[i].shape;
+    } else if (e->points[i].tick < a && e->points[i].shape != DAW_AUTO_CURVE) {
+      /* a held or stepped segment going through a: the same from there (a
+       * curve's piece straight) */
+      q[0].curve = e->points[i].curve;
+      q[0].shape = e->points[i].shape;
+    } else if (e->points[i].tick < a) {
+      q[0].curve = 0.0f;
+      q[0].shape = DAW_AUTO_CURVE;
     }
   }
   q[n++] = (DAW_AUTO_POINT){
-      b, (float)daw_ui_env_value(p, t, e, b > 0 ? b - 1 : 0), 0.0f};
+      .tick = b, .value = (float)daw_ui_env_value(p, t, e, b > 0 ? b - 1 : 0)};
   *out = n;
   return q;
 }

@@ -423,7 +423,8 @@ void daw_plan_automation(BUILD *b) {
       a->frame = malloc(e->n_points * sizeof(*a->frame));
       a->value = malloc(e->n_points * sizeof(*a->value));
       a->curve = malloc(e->n_points * sizeof(*a->curve));
-      if (!a->frame || !a->value || !a->curve) {
+      a->shape = malloc(e->n_points * sizeof(*a->shape));
+      if (!a->frame || !a->value || !a->curve || !a->shape) {
         daw_plan_fail(b, "out of memory");
         return;
       }
@@ -431,6 +432,7 @@ void daw_plan_automation(BUILD *b) {
         a->frame[j] = daw_tempo_map_frame(&p->tempo, e->points[j].tick);
         a->value[j] = e->points[j].value;
         a->curve[j] = e->points[j].curve;
+        a->shape[j] = e->points[j].shape;
       }
     }
   }

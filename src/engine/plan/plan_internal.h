@@ -203,6 +203,7 @@ typedef struct {
   const DAW_PARAM_INFO *info;
   int64_t *frame;
   float *value, *curve;
+  uint8_t *shape;
   size_t n;
   float last;
   int given;

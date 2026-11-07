@@ -36,6 +36,12 @@ void daw_screen_wave_log(SCREEN *s);
 int daw_screen_range_on(const SCREEN *s, int track);
 /* shape k over the selection on its lanes */
 void daw_screen_auto_shape(SCREEN *s, int k);
+/* the curve menu's (a segment's at s->menu_tick on the selected track):
+ * DAW_AUTO_SHAPE k, or DAW_SCREEN_CURVE_RESET its tension none */
+#define DAW_SCREEN_CURVE_RESET 15
+void daw_screen_auto_curve_act(SCREEN *s, int k);
+/* segment at's shape and tension on the line */
+void daw_screen_auto_tension_say(SCREEN *s, const DAW_ENVELOPE *e, size_t at);
 /* the clip detail view's picture (detail_view.c): on, sent, its memory */
 int daw_screen_detail_on(const SCREEN *s);
 void daw_screen_detail_gfx(SCREEN *s);

@@ -40,8 +40,8 @@ static void midi_stage(DAW_PLAN *pl, uint32_t frames,
  * offset order (the first time jumping: the song starts where its lanes
  * are) */
 static void automate_at(DAW_PLAN *pl, AUTO *a, int64_t frame, uint32_t offset) {
-  const double n =
-      daw_env_at_frames(a->frame, a->value, a->curve, a->n, frame - a->shift);
+  const double n = daw_env_at_frames(a->frame, a->value, a->curve, a->shape,
+                                     a->n, frame - a->shift);
   const float v = daw_param_from_norm(a->info, n);
   if (n < 0.0 || (a->given && v == a->last)) {
     return;

@@ -31,18 +31,26 @@ What didn't come across goes to stderr, whichever command loaded it. See
 ## The screen
 
 ```
-ctui-daw [SONG] [--driver pipewire|null] [--quantum N]
+ctui-daw [SONG] [--driver pipewire|null] [--quantum N] [-w]
 ```
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--driver` | `pipewire` | the audio driver. `null` paces cycles by the clock and drops the output |
 | `--quantum N` | 256 | frames a cycle asked of the graph while playing, 16 to 8192 |
+| `-w`, `--window` | off | a window of its own, drawn by the desktop's ctui-host (ctui-wm) on the GPU; the terminal when there's none |
 
 It needs a running PipeWire unless `--driver null` is given, which runs without sound.
 
 Without a SONG it opens the Projects view if the projects folder has any, else a
 starter project. Run in kitty for the full display and key releases.
+
+On ctui-wm's desktop it needn't be kitty: inside a ctui-term pane it's drawn
+over the pane's link (`$CTUI_TERM_LINK`), and `-w` asks ctui-host for a window
+(`$CTUI_WM_HOST_SOCKET`, else `ctui-wm/ctui-host.sock` in the runtime
+directory). Both show what kitty shows, pixels included, for a fraction of
+the CPU: measured on a full project playing, the display took 1.2-1.6 % of
+a core there against kitty's 7.5-12.9 %.
 
 ```sh
 ctui-daw ~/Music/ctui-daw/song --quantum 128

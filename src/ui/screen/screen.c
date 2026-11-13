@@ -17,6 +17,7 @@
 #include "import/files.h"
 #include "io/cpu.h"
 #include "io/livehint.h"
+#include "link/hostwin.h"
 
 void daw_screen_save_project(SCREEN *s, const char *folder);
 
@@ -748,7 +749,7 @@ static void log_file(char *why, size_t cap) {
 
 int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
                    const char *driver, uint32_t quantum, int projects,
-                   const char *warn) {
+                   int window, const char *warn) {
   static SCREEN s;
   memset(&s, 0, sizeof s);
   s.cv_marker = -1; /* no warp marker picked */
@@ -870,7 +871,33 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   CTUI_GFX_MODE gfx = CTUI_GFX_KITTY;
   char log_why[512];
   log_file(log_why, sizeof log_why);
-  if (ctui_init(E_WRN | E_ERR, &gfx) != 0) {
+  /* drawn by a host when there's one (no terminal: the link is the
+   * input, the screen and kitty's images at exactly the kitty tier,
+   * kitty measured at 10-12.5 % of a core playing): a ctui-term pane's
+   * link, else a window asked for, else the terminal */
+  int rows = 0, cols = 0;
+  char host_why[256] = "";
+  CTUI_HOSTWIN *hw = NULL;
+  const char *pane = getenv(CTUI_HOSTWIN_TERM_ENV);
+  if ((pane && *pane) || window) {
+    ctui_log_init(E_WRN | E_ERR);
+    if (pane && *pane) {
+      hw = ctui_hostwin_term(&rows, &cols, host_why, sizeof host_why);
+    }
+    if (!hw && window) {
+      char t[300];
+      snprintf(t, sizeof t, "%s - ctui-daw", s.title);
+      hw = ctui_hostwin_open(t, "ctui-daw", 1600, 1000, &rows, &cols, host_why,
+                             sizeof host_why);
+    }
+    if (hw) {
+      ctui_logf(E_INF, "[DAW:SCREEN] drawn over a link: %dx%d\n", cols, rows);
+    } else {
+      ctui_logf(E_INF, "[DAW:SCREEN] the terminal: %s\n", host_why);
+      ctui_log_shutdown();
+    }
+  }
+  if (!hw && ctui_init(E_WRN | E_ERR, &gfx) != 0) {
     daw_driver_close(s.d);
     daw_engine_free(s.e);
     run_end(&s);
@@ -878,8 +905,9 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     daw_project_free(p);
     return 1;
   }
-  int rows, cols;
-  ctui_get_termsize(&rows, &cols);
+  if (!hw) {
+    ctui_get_termsize(&rows, &cols);
+  }
   CTUI_SCREEN *screen = ctui_screen_create(rows, cols);
   s.w = ctui_widget_make(0, DAW_SCREEN_BAR_H, cols, rows - DAW_SCREEN_BAR_H, &s,
                          daw_screen_render, daw_screen_layout_full);
@@ -909,6 +937,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   }
   CTUI_WIDGET *widgets[] = {&s.bar_w, &s.w, &s.popup_w, &s.lanes_w};
   if (!screen || ctui_app_init(&s.app, widgets, 4, rows, cols) != 0) {
+    ctui_hostwin_close(hw);
     ctui_shutdown();
     daw_driver_close(s.d);
     daw_engine_free(s.e);
@@ -919,7 +948,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   }
   s.app.quit_on_esc = 0;
   s.look_on = find_look(&s.look);
-  int kitty = (ctui_gfx_detect_caps() & CTUI_GFX_KITTY) != 0;
+  int kitty = hw || (ctui_gfx_detect_caps() & CTUI_GFX_KITTY) != 0;
   ctui_icon_enable(s.look_on && kitty);
   ctui_drawn_set_look(s.look_on ? &s.look : NULL);
   styles(&s);
@@ -936,6 +965,9 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   ctui_kitty_keys_enable_events();
   daw_screen_activity(&s);
   daw_screen_autosave_offer(&s);
+  if (hw) {
+    ctui_hostwin_attach(hw, screen);
+  }
   ctui_app_run(&s.app, screen, 0);
 
   daw_screen_live_end(&s);
@@ -950,6 +982,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_roll_sel_free(&s.rsel);
   daw_screen_roll_free(&s);
   ctui_app_free(&s.app);
+  /* the link gives the screen its sink back: before it's freed */
+  ctui_hostwin_close(hw);
   ctui_screen_free(screen);
   ctui_shutdown();
   daw_driver_close(s.d);

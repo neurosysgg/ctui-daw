@@ -119,7 +119,7 @@ SCREEN_SRC = $(wildcard src/ui/screen/*.c)
 CLI_SRC = $(wildcard src/cli/*.c)
 CTUI_SRC = $(wildcard $(CTUI_DIR)/src/*.c $(CTUI_DIR)/src/core/*.c \
   $(CTUI_DIR)/src/widgets/*.c $(CTUI_DIR)/src/json/*.c \
-  $(CTUI_DIR)/src/look/*.c)
+  $(CTUI_DIR)/src/look/*.c $(CTUI_DIR)/src/link/*.c)
 LIB_SRC = $(ENGINE_SRC) $(IMPORT_SRC) $(IO_SRC) $(UI_SRC)
 
 obj = $(patsubst %.c,$(BUILD)/obj/%.o,$(subst $(UDSP_DIR)/,udsp/,$(1)))

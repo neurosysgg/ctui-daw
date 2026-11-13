@@ -434,8 +434,11 @@ static DAW_PROJECT *starter(void) {
 int daw_cli_cmd_screen(int argc, char **argv) {
   const char *driver = "pipewire", *song = NULL;
   uint32_t quantum = 256;
+  int window = 0;
   for (int i = 0; i < argc; i++) {
-    if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
+    if (strcmp(argv[i], "-w") == 0 || strcmp(argv[i], "--window") == 0) {
+      window = 1;
+    } else if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
       driver = argv[++i];
     } else if (strcmp(argv[i], "--quantum") == 0 && i + 1 < argc) {
       if (!daw_cli_count(argv[i], argv[i + 1], 16, 8192, &quantum)) {
@@ -480,7 +483,7 @@ int daw_cli_cmd_screen(int argc, char **argv) {
   const char *name = project ? dir : song;
   const char *slash = name ? strrchr(name, '/') : NULL;
   return daw_screen_run(p, name ? (slash ? slash + 1 : name) : "new project",
-                        project ? dir : NULL, driver, quantum, !song,
+                        project ? dir : NULL, driver, quantum, !song, window,
                         daw_cli_load_warnings());
 }
 

@@ -88,7 +88,7 @@ def run_side(case, binary, out, runner=None):
     os.makedirs(out, exist_ok=True)
     t0 = time.monotonic()
     p = subprocess.run([runner or RUNNER, "-o", out, binary, case],
-                       stderr=subprocess.PIPE, check=False)
+                       stderr=subprocess.PIPE, check=False, env=CASE_ENV)
     if p.returncode != 0:
         print(f"{case} with {binary}: exit {p.returncode}\n"
               f"{p.stderr.decode(errors='replace')}", end="", flush=True)
@@ -101,6 +101,15 @@ def read(path):
             return f.read()
     except FileNotFoundError:
         return ""
+
+
+# the cases run the text tier: nothing of the terminal or desktop this
+# runs in (ctui takes TERM_PROGRAM=ctui-term or a kitty's window id as
+# kitty, a ctui-term pane's link or ctui-host as its screen)
+CASE_ENV = {k: v for k, v in os.environ.items()
+            if k not in ("TERM_PROGRAM", "TERM_PROGRAM_VERSION",
+                         "KITTY_WINDOW_ID", "CTUI_TERM_LINK",
+                         "CTUI_WM_HOST_SOCKET")}
 
 
 def main():

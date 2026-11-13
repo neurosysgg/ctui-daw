@@ -18,7 +18,7 @@
 
 static void usage_to(FILE *f) {
   fputs(
-      "usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
+      "usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N] [-w]\n"
       "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"
       "                       [--threads N]\n"
       "       ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR]\n"

@@ -2,6 +2,25 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 116: drawn by ctui-host, not kitty (2026-11-13)
+
+The user's call before v0.1: kitty's cost measured first (ctui-wm's
+notes/kittyless.md "z8 step 3"): alien house playing at 1920 x 1080, kitty
+took 10-12.5 % of a core, 40-46 % of ctui-daw + its display, with ctui-daw's
+own side unchanged. **The port**: ctui's `link/hostwin.h` (promoted from
+ctui-wm, ctui b972126; vendor/ctui bumped 49 commits from a1b700e) --
+inside a ctui-term pane the screen goes over the pane's link, `-w` asks
+the desktop's ctui-host for a window of its own, else the terminal as
+before (screen.c's start; docs/cli.md). The Makefile builds ctui's
+src/link/. **Measured** the same way: the screen as kitty's (knobs,
+faders, meters, the pixel lanes), its renderer 1.2-1.6 % against kitty's
+7.5-12.9 %, ctui-daw + renderer 28-46 % lower; the UI thread ~2 pp lower
+(no escapes, no base64); 0 late cycles at q128 and q64 either way. Left:
+the user trying it live; the Mixer's ~290 images/s go as memfd copies
+(4.7 MB/s; a pool in ctui later); whether the host passes key releases
+and the chords kitty keeps (ctrl+shift+E ..., shift+click) -- not
+checked yet.
+
 ## Session 115: automation curves' tension handles and types (2026-11-07)
 
 From daily use ("editable tensions for automation curves ... similarly

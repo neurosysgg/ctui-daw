@@ -721,6 +721,7 @@ typedef struct {
   } tl;
   int64_t menu_tick;
   int menu_view;
+  int menu_point; /* the curve menu's point (auto_view.c), -1 none */
 
   /* the monitors on screen (monitor_view.c) */
   DAW_SCREEN_MON mon[DAW_SCREEN_MONS];

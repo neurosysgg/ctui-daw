@@ -2,6 +2,28 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 117: an automation point's Delete, the lane's paste at the cursor (2026-11-14)
+
+From daily use: "the right click menu for automation points needs a delete
+option"; "we need a way to copy automations" -- it was there (A, ctrl+drag a
+stretch, ctrl+C, ctrl+V onto any lane), "seemingly CTRL+C doesn't work, while
+clicking it in the GUI after selection does". **The copy worked** (headless:
+"Automation copied"); **the paste didn't seem to**: in automation mode a plain
+click on a lane left the selection on, and the lane's ctrl+V pasted at the
+selection's start, so onto what was copied. The menu's Copy is the range's
+(clips with their automation), its paste at the cursor. Now the lane's paste
+goes to the cursor (the selection's start until it moves), the pasted stretch
+selected, the cursor past it (again: end to end); a plain click on a lane drops
+the selection, as off the mode. **The point's menu**: a right click on a point
+(before a handle or the line) opens De&lete point (l: d is Double curve's) over
+the curve menu of the segment it starts; on a lane's last point Delete alone
+(menu_point; DAW_SCREEN_CURVE_DELETE). Help, keys.md, manual.md's Automation.
+The automation screens case: a stretch copied, pasted further on, the pasted
+point deleted from its menu; screens.py: that case and the help's extra row
+(devices, mixer, returns), the rest same but load / meter noise. Left: the
+click that moves the cursor also makes a point there (the paste covers it, but
+it snaps to the grid and the cursor doesn't, so it can sit just before).
+
 ## Session 116: drawn by ctui-host, not kitty (2026-11-13)
 
 The user's call before v0.1: kitty's cost measured first (ctui-wm's

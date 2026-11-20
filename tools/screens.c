@@ -91,7 +91,8 @@
  *   automation  the same song in automation mode (A): points made by
  *            keys, lowered, a segment bent (its handle), held, stairs,
  *            a curve again; a point moved, one clicked;
- *            the next lane; a knob's lane; overridden by a hand move, R
+ *            the next lane; a knob's lane; overridden by a hand move, R;
+ *            a stretch copied, pasted further on, a point's Delete point
  *   export   the same song's Export Audio: FLAC, 16 bits, -14 LUFS,
  *            stems; exported into the sandbox's ~/Music
  *   modulation  the starter project, the synth on a new track: its
@@ -640,6 +641,11 @@ static const CTUI_HARNESS_STEP drumret_steps[] = {
     /* A deleted (B now A), undone */
     K(CTRL_DEL), D, K("\x1a"), D, BYE};
 
+/* a ctrl+drag from (c0, r0) to (c1, r1): a time selection */
+#define CTRL_DRAG(c0, r0, c1, r1)                                              \
+  K("\x1b[<16;" #c0 ";" #r0 "M"), K("\x1b[<48;" #c1 ";" #r1 "M"),              \
+      K("\x1b[<16;" #c1 ";" #r1 "m")
+
 static const CTUI_HARNESS_STEP automation_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
     /* automation on: the sine's volume; a point at 1.1, another four
@@ -658,7 +664,12 @@ static const CTUI_HARNESS_STEP automation_steps[] = {
      * off */
     K(CTUI_HK_TAB), K(CTUI_HK_HOME), K(CTUI_HK_UP), D, K("R"), D,
     /* Automation Arm on (∿), off */
-    K(ALT_F9), D, K(ALT_F9), K(CTUI_HK_TAB), K("A"), D, BYE};
+    K(ALT_F9), D, K(ALT_F9), K(CTUI_HK_TAB), K("A"), D,
+    /* A on: a stretch of the kick's lane copied; a click further on (a
+     * point there, the selection dropped), pasted there; the pasted
+     * point's menu: Delete point */
+    K("A"), CTRL_DRAG(50, 8, 70, 8), K("\x03"), D, CLICK(0, 90, 8), K("\x16"),
+    D, CTUI_HS_RCLICK(102, 8), D, K("l"), D, BYE};
 
 static const CTUI_HARNESS_STEP export_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
@@ -705,11 +716,6 @@ static const CTUI_HARNESS_STEP wheel_steps[] = {
      * the wheel again (nothing) */
     K(CTUI_HK_TAB), K("\x1b[<64;3;9M"), D, CLICK(0, 3, 9), K("\x1b[<64;3;9M"),
     D, CLICK(0, 50, 9), K("\x1b[<64;3;9M"), D, BYE};
-
-/* a ctrl+drag from (c0, r0) to (c1, r1): a time selection */
-#define CTRL_DRAG(c0, r0, c1, r1)                                              \
-  K("\x1b[<16;" #c0 ";" #r0 "M"), K("\x1b[<48;" #c1 ";" #r1 "M"),              \
-      K("\x1b[<16;" #c1 ";" #r1 "m")
 
 /* a time selection: copied and pasted, the ruler's deleted, a clip */
 static const CTUI_HARNESS_STEP range_steps[] = {

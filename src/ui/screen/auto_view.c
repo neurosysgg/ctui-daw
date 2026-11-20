@@ -328,6 +328,16 @@ static const char *const SHAPE_ITEM[DAW_AUTO_SHAPES] = {
 
 void daw_screen_auto_curve_act(SCREEN *s, int k) {
   DAW_ENVELOPE *e = lane_env(s, NULL);
+  if (k == DAW_SCREEN_CURVE_DELETE) {
+    const int pt = s->menu_point;
+    if (e && pt >= 0 && (size_t)pt < e->n_points &&
+        e->points[pt].tick == s->menu_tick) {
+      daw_screen_edit(s, "Delete automation");
+      daw_ui_env_remove(s->h, e, (size_t)pt);
+      edited(s);
+    }
+    return;
+  }
   const int at = e ? daw_ui_env_segment(e, s->menu_tick) : -1;
   if (at < 0) {
     return;
@@ -345,11 +355,27 @@ void daw_screen_auto_curve_act(SCREEN *s, int k) {
   daw_screen_auto_tension_say(s, e, (size_t)at);
 }
 
-/* segment at's menu (a right click on its handle or its line) */
-static void curve_menu(SCREEN *s, const DAW_ENVELOPE *e, size_t at, int row,
-                       int col) {
+/* segment at's menu (a right click on its handle or its line; -1 none:
+ * a lane's last point), point pt's Delete on top (-1: not on one) */
+static void curve_menu(SCREEN *s, const DAW_ENVELOPE *e, int at, int pt,
+                       int row, int col) {
   CTUI_POPMENU_ITEM *it = s->menu_items;
   int n = 0;
+  s->menu_point = pt;
+  if (pt >= 0) {
+    it[n++] = (CTUI_POPMENU_ITEM){.label = "De&lete point",
+                                  .keys = "Del",
+                                  .act = DAW_SCREEN_ACT_ARR,
+                                  .arg = DAW_SCREEN_ARR_CURVE +
+                                         DAW_SCREEN_CURVE_DELETE};
+    s->menu_tick = e->points[pt].tick;
+    s->menu_view = 0;
+    if (at < 0) {
+      daw_screen_menu_show(s, n, row, col);
+      return;
+    }
+    it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  }
   for (int k = 0; k < DAW_AUTO_SHAPES; k++) {
     it[n++] = (CTUI_POPMENU_ITEM){
         .label = SHAPE_ITEM[k],
@@ -366,8 +392,10 @@ static void curve_menu(SCREEN *s, const DAW_ENVELOPE *e, size_t at, int row,
       .act = DAW_SCREEN_ACT_ARR,
       .arg = DAW_SCREEN_ARR_CURVE + DAW_SCREEN_CURVE_RESET,
       .flags = e->points[at].curve != 0.0f ? 0 : CTUI_POPMENU_OFF};
-  s->menu_tick =
-      e->points[at].tick + (e->points[at + 1].tick - e->points[at].tick) / 2;
+  if (pt < 0) {
+    s->menu_tick =
+        e->points[at].tick + (e->points[at + 1].tick - e->points[at].tick) / 2;
+  } /* on a point: its tick, the segment it starts */
   s->menu_view = 0;
   daw_screen_menu_show(s, n, row, col);
 }
@@ -455,14 +483,24 @@ static void range_copy(SCREEN *s, int cut) {
   }
 }
 
+/* the board at the cursor (a selection's start until it moves), the
+ * pasted stretch selected, the cursor past it: pasting again lays them
+ * end to end */
 static void board_paste(SCREEN *s) {
   DAW_TRACK *t;
   DAW_ENVELOPE *e = lane_env(s, &t);
   if (e) {
     daw_screen_edit(s, "Paste automation");
-    const int64_t at = s->rs.on ? s->rs.a : s->cursor;
-    daw_ui_env_paste(s->h, s->p, t, e, &s->env_board, at);
-    s->cursor = at + s->env_board.length;
+    const int64_t at = s->cursor;
+    if (!daw_ui_env_paste(s->h, s->p, t, e, &s->env_board, at)) {
+      snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    }
+    s->rs.on = 1;
+    s->rs.all = 0;
+    s->rs.first = s->rs.last = s->track;
+    s->rs.a = at;
+    s->rs.b = at + s->env_board.length;
+    s->cursor = s->rs.b;
     edited(s);
   }
 }
@@ -665,14 +703,15 @@ static int on_line(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
   return abs(daw_ui_env_dot(v, h) - pointer_dot(m, lane_top)) <= 4;
 }
 
-/* a right click on a lane: on a handle or the line, its segment's curve
- * menu (1); else the lane's, as off the mode (0) */
+/* a right click on a lane: on a point, its Delete and the curve menu of
+ * the segment it starts; on a handle or the line, its segment's (1);
+ * else the lane's, as off the mode (0) */
 static int right_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
                        int lane_top, int col) {
   const int i = s->lanes[k].track, h = s->lanes[k].h;
   DAW_TRACK *t = s->p->tracks[i];
   DAW_ENVELOPE *e = editable(s, t);
-  if (!e || e->n_points < 2 ||
+  if (!e || !e->n_points ||
       (m->mods & (CTUI_MOD_CTRL | CTUI_MOD_SHIFT | CTUI_MOD_ALT))) {
     return 0;
   }
@@ -680,12 +719,18 @@ static int right_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
   int64_t tick;
   double value;
   pointer_at(s, m, lane_top, h, &tick, &value);
-  int at = handle_grabbed(s, m, e, lane_top, h, x);
-  if (at < 0 && !daw_screen_range_has(s, i, tick) &&
-      on_line(s, m, t, e, lane_top, h, tick)) {
-    at = daw_ui_env_segment(e, tick);
+  const int pt = grabbed(s, m, e, lane_top, h, x);
+  int at = -1;
+  if (pt >= 0) {
+    at = daw_ui_env_segment(e, e->points[pt].tick);
+  } else {
+    at = handle_grabbed(s, m, e, lane_top, h, x);
+    if (at < 0 && !daw_screen_range_has(s, i, tick) &&
+        on_line(s, m, t, e, lane_top, h, tick)) {
+      at = daw_ui_env_segment(e, tick);
+    }
   }
-  if (at < 0) {
+  if (at < 0 && pt < 0) {
     return 0;
   }
   daw_screen_range_clear(s);
@@ -694,7 +739,7 @@ static int right_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
   s->lane_take = -1;
   s->pane = PANE_ARRANGE;
   s->n_menu_text = 0;
-  curve_menu(s, e, (size_t)at, m->row, m->col);
+  curve_menu(s, e, at, pt, m->row, m->col);
   return 1;
 }
 
@@ -735,6 +780,7 @@ int daw_screen_auto_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     ctui_pointer_shape("ns-resize");
     return 1;
   }
+  daw_screen_range_clear(s); /* a plain click drops it, as off the mode */
   daw_screen_tracks_one(s);
   daw_screen_select_track(s, i);
   s->lane_take = -1;

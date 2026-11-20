@@ -103,6 +103,7 @@ static const ITEM AUTOMATION[] = {
     {"alt+drag", "A segment bent, anywhere along it"},
     {"double click", "A point out; on ○ the tension back to none"},
     {"right click ○  the line", "The segment's curve type, its tension reset"},
+    {"right click a point", "Delete point; its segment's curve type"},
     {"shift+R  click ↺", "Overridden automation back on (a knob moved by hand "
                          "overrides its lane)"},
     {"alt+F9  click ∿", "Automation Arm: knobs moved while recording (F9) "

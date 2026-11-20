@@ -640,10 +640,15 @@ deletes its lane.
 | drag ○, alt+drag, `ctrl+alt+↑` `↓` | bend a segment (its tension) |
 | double click ○ | its tension back to none |
 | right click ○ or the line, `shift+J` | its curve type |
-| `Del`, double click | take a point out |
+| `Del`, double click, right click a point | take a point out |
 | `shift+H` | thin the lane |
 | ctrl+drag | a stretch: its menu's shapes, Del, copy and paste |
 | `alt+↑` `↓`, shift+drag on a stretch | trim it |
+
+`ctrl+C` on a stretch copies that lane's points alone; `ctrl+V` pastes them at the
+cursor (a click on a lane drops the stretch and puts the cursor there), onto
+whichever lane is showing, another track's or another parameter's too. The stretch's
+menu copies the clips with their automation, as off the mode.
 
 ### Curves
 

@@ -131,6 +131,9 @@ Daily use, the first list (2026-11-01; uncommitted until confirmed):
   types by right click; modwheel basses). A handle per segment, dragged /
   double clicked / right clicked, shift+J; eight types (session 115, HISTORY).
   Left: FL's types and .dawproject's holds onto ours at import.
+- [x] Automation points' right click: Delete point (2026-11-14); a lane's
+  ctrl+V pastes at the cursor, a click drops the selection ("ctrl+C doesn't
+  work": the paste went back onto the copied stretch). Session 117.
 - [x] test-wine's "offline, the first question finds it" (0, not 64; there
   since f61c550, wine 11.20 and 11.21 alike, intermittent once rebuilt): a
   race in the helper. A restart a block asked for (kLatencyChanged from its

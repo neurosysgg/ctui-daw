@@ -37,7 +37,9 @@ int daw_screen_range_on(const SCREEN *s, int track);
 /* shape k over the selection on its lanes */
 void daw_screen_auto_shape(SCREEN *s, int k);
 /* the curve menu's (a segment's at s->menu_tick on the selected track):
- * DAW_AUTO_SHAPE k, or DAW_SCREEN_CURVE_RESET its tension none */
+ * DAW_AUTO_SHAPE k, DAW_SCREEN_CURVE_RESET its tension none, or
+ * DAW_SCREEN_CURVE_DELETE the point right clicked (s->menu_point) out */
+#define DAW_SCREEN_CURVE_DELETE 14
 #define DAW_SCREEN_CURVE_RESET 15
 void daw_screen_auto_curve_act(SCREEN *s, int k);
 /* segment at's shape and tension on the line */

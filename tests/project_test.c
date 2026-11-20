@@ -950,6 +950,66 @@ static void test_track_preset(void) {
   daw_project_free(src);
 }
 
+/* a track preset's devices into a track there already: its effects
+ * alone after the one given, the whole chain onto a MIDI track without
+ * an instrument; nothing of a bad one */
+static void test_track_preset_chain(void) {
+  char err[256], warn[1024];
+  DAW_PROJECT *src = daw_project_new(RATE);
+  DAW_TRACK *lead = daw_track_add(src, "Lead", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&lead->chain, "daw.arpeggiator");
+  daw_chain_add(&lead->chain, "daw.synth");
+  daw_device_set(daw_chain_add(&lead->chain, "daw.compressor"), "ratio", 6.0f);
+  daw_chain_add(&lead->chain, "daw.reverb");
+  const size_t which[] = {0};
+  char *text = daw_track_preset_text(src, which, 1, err, sizeof err);
+  DAW_TEST_ASSERT(text != NULL, "the text written (%s)", text ? "" : err);
+  if (!text) {
+    daw_project_free(src);
+    return;
+  }
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *ret = daw_track_add(p, "Verb", DAW_TRACK_RETURN, -1);
+  daw_chain_add(&ret->chain, "daw.utility");
+  daw_chain_add(&ret->chain, "daw.saturator");
+  const size_t tracks = p->n_tracks;
+  int n = daw_track_preset_chain(p, text, 0, &ret->chain, 1, 0, err, sizeof err,
+                                 warn, sizeof warn);
+  DAW_TEST_ASSERT(n == 2 && ret->chain.n_devices == 4,
+                  "its two effects into the return (%d, %s)", n,
+                  n < 0 ? err : "");
+  if (n == 2) {
+    const DAW_DEVICE *c = ret->chain.devices[1];
+    DAW_TEST_ASSERT(
+        !strcmp(c->type->id, "daw.compressor") &&
+            c->params[daw_param_index(c->type, "ratio")] == 6.0f &&
+            !strcmp(ret->chain.devices[2]->type->id, "daw.reverb") &&
+            !strcmp(ret->chain.devices[3]->type->id, "daw.saturator"),
+        "after the one given, in order, its values");
+  }
+  DAW_TEST_ASSERT(strstr(warn, "2 devices left out") != NULL,
+                  "what plays notes said (%s)", warn);
+  DAW_TEST_ASSERT(p->n_tracks == tracks, "no track added");
+
+  DAW_TRACK *keys = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  n = daw_track_preset_chain(p, text, 0, &keys->chain, 0, 1, err, sizeof err,
+                             warn, sizeof warn);
+  DAW_TEST_ASSERT(n == 4 && keys->chain.n_devices == 4 &&
+                      !strcmp(keys->chain.devices[1]->type->id, "daw.synth") &&
+                      !warn[0],
+                  "the whole chain onto a MIDI track (%d, %s)", n, warn);
+
+  const size_t before = ret->chain.n_devices;
+  DAW_TEST_ASSERT(daw_track_preset_chain(p, "{\"ctui-daw\": \"preset\"}", 0,
+                                         &ret->chain, 0, 0, err, sizeof err,
+                                         warn, sizeof warn) == -1 &&
+                      ret->chain.n_devices == before,
+                  "a device's preset refused, nothing added");
+  free(text);
+  daw_project_free(p);
+  daw_project_free(src);
+}
+
 /* the library: three projects, one rack of two effects in each and a
  * track; a frequency keyed to each song, the next an octave below it */
 static void library_song(const char *root, const char *name, float hz,
@@ -1444,6 +1504,7 @@ int main(void) {
   test_autosave_keep();
   test_import();
   test_track_preset();
+  test_track_preset_chain();
   test_library();
   test_muted();
   test_view();

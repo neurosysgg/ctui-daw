@@ -273,6 +273,94 @@ int daw_track_preset_load(DAW_PROJECT *p, const char *text, uint64_t head,
   return ok ? (int)r.n_added : -1;
 }
 
+/* whether the device in v makes or shapes notes (an instrument, a MIDI
+ * effect, their racks; a plugin not installed by what it was) */
+static int plays_notes(const CTUI_JSON *v) {
+  const char *id = ctui_json_str(ctui_json_get(v, "type"), "");
+  const DAW_DEVICE_TYPE *t = daw_device_type(id);
+  if (!t) {
+    return ctui_json_bool(
+        ctui_json_get(ctui_json_get(v, "plugin"), "instrument"), 0);
+  }
+  return t->role == DAW_ROLE_INSTRUMENT || t->role == DAW_ROLE_MIDI ||
+         (t->role == DAW_ROLE_RACK && strcmp(t->id, DAW_EFFECT_RACK));
+}
+
+int daw_track_preset_chain(DAW_PROJECT *p, const char *text, uint64_t head,
+                           DAW_CHAIN *c, size_t at, int notes, char *err,
+                           size_t errlen, char *warn, size_t warnlen) {
+  if (warnlen) {
+    warn[0] = '\0';
+  }
+  char why[128];
+  CTUI_JSON *root = ctui_json_parse(text, why, sizeof why);
+  if (!root) {
+    snprintf(err, errlen, "not a preset: %s", why);
+    return -1;
+  }
+  const CTUI_JSON *tv = ctui_json_get(root, "tracks");
+  const int count = tv && tv->type == CTUI_JSON_ARRAY ? tv->count : 0;
+  if (strcmp(ctui_json_str(ctui_json_get(root, "ctui-daw"), ""),
+             DAW_TRACK_PRESET_FORMAT) ||
+      ctui_json_int(ctui_json_get(root, "version"), 0) > VERSION ||
+      count <= 0) {
+    snprintf(err, errlen, "not a track preset of this ctui-daw");
+    ctui_json_free(root);
+    return -1;
+  }
+  const CTUI_JSON *devs =
+      ctui_json_get(ctui_json_get(&tv->items[0], "chain"), "devices");
+  const int nd = devs && devs->type == CTUI_JSON_ARRAY ? devs->count : 0;
+  READER r;
+  daw_reader_init(&r, p, NULL, head, err, errlen, warn, warnlen);
+  at = at > c->n_devices ? c->n_devices : at;
+  int n = 0, left = 0, ok = 1;
+  for (int i = 0; ok && i < nd; i++) {
+    if (!notes && plays_notes(&devs->items[i])) {
+      left++;
+      continue;
+    }
+    const size_t before = c->n_devices;
+    if (daw_devjson_build(&r.j, c, at + (size_t)n, &devs->items[i], 0)) {
+      n++;
+    } else {
+      if (c->n_devices > before) {
+        daw_chain_remove(c, at + (size_t)n); /* what was built of it */
+      }
+      ok = 0;
+    }
+  }
+  if (!ok) { /* nothing of it stays */
+    while (n > 0) {
+      daw_chain_remove(c, at + (size_t)--n);
+    }
+    daw_project_prune(p);
+  } else {
+    if (r.n_inputs) {
+      daw_reader_warn(&r, "its sidechains are dropped%s%s\n", "", "");
+    }
+    for (size_t i = 0; i < r.n_inputs; i++) {
+      r.inputs[i].d->notes_from = 0;
+    }
+    char line[64];
+    if (left) {
+      snprintf(line, sizeof line, "%d", left);
+      daw_reader_warn(&r, "%s device%s left out: they play notes\n", line,
+                      left == 1 ? "" : "s");
+    }
+    if (count > 1) {
+      snprintf(line, sizeof line, "%d", count - 1);
+      daw_reader_warn(&r, "its other %s track%s left out\n", line,
+                      count == 2 ? "" : "s");
+    }
+  }
+  free(r.devices);
+  free(r.tracks);
+  free(r.inputs);
+  ctui_json_free(root);
+  return ok ? n : -1;
+}
+
 /* --- a device of another project's --------------------------------------- */
 
 /* the device at path in a chain's JSON: device, chain, device, ... */

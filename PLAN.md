@@ -134,6 +134,9 @@ Daily use, the first list (2026-11-01; uncommitted until confirmed):
 - [x] Automation points' right click: Delete point (2026-11-14); a lane's
   ctrl+V pastes at the cursor, a click drops the selection ("ctrl+C doesn't
   work": the paste went back onto the copied stretch). Session 117.
+- [x] A track preset into the selected track (2026-11-20): shift+Enter in the
+  browser puts its devices on it (Enter still adds tracks: a return's preset
+  came back as a new return). Session 118. Left: a drop onto a track header.
 - [x] test-wine's "offline, the first question finds it" (0, not 64; there
   since f61c550, wine 11.20 and 11.21 alike, intermittent once rebuilt): a
   race in the helper. A restart a block asked for (kLatencyChanged from its

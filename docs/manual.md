@@ -587,6 +587,14 @@ A track header's menu saves the selected tracks' sound as a track preset: chains
 mixer, colour, a group with its tracks, sends by the returns' names. Clips and
 automation aren't included.
 
+Enter on a track preset in the browser adds its tracks, each as the kind it was
+saved from (a return's preset comes back as a return). `shift+Enter` loads it into
+the selected track instead: the first track's devices go after the focused device,
+or at the track's end, and nothing else changes -- not its mixer, colour or sends.
+Onto a MIDI track without an instrument the whole chain comes across; onto any
+other track only the effects do, and the message says how many devices were left
+out. One undo takes them all back.
+
 ## The Mixer
 
 Tab shows the Mixer in the Arrangement's place, with a strip per track and the

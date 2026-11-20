@@ -2,6 +2,26 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 118: a track preset loaded into the selected track (2026-11-20)
+
+From daily use: "I wanted to save a tracks FX chain and load it into an
+existing track / group ... loading automatically loaded it into a new return
+track". A track preset only ever came back as new tracks, each its saved kind
+(a return's preset a new return); nothing put one into a track there already.
+**shift+Enter** on a track preset in the browser now does
+(daw_track_preset_chain, project_import.c; library_view.c's
+daw_screen_load_track_preset_into): the first track's devices after the
+focused device, else at the selected track's end, one undo step; the mixer,
+colour and sends untouched. Onto a MIDI track without an instrument the whole
+chain, else the effects alone (instruments, MIDI effects and their racks left
+out, said in the message); a group preset's own chain (its tracks left out,
+said); sidechains dropped. Enter is as before. project_test's
+test_track_preset_chain; the intotrack screens case (a return's preset,
+seeded, into kick: its old build shows the bug, "1 track from its preset");
+screens.py: the browser's hint line ("shift+Enter a folder, into the track")
+in browser and search, library same. Help, keys.md, manual.md's Presets.
+Left: a drop from the browser onto a track header doing the same.
+
 ## Session 117: an automation point's Delete, the lane's paste at the cursor (2026-11-14)
 
 From daily use: "the right click menu for automation points needs a delete

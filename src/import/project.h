@@ -141,6 +141,15 @@ int daw_track_preset_load(DAW_PROJECT *p, const char *text, uint64_t head,
                           DAW_TRACK ***added, char *err, size_t errlen,
                           char *warn, size_t warnlen);
 
+/* a track preset's first track's devices built into c from at, in their
+ * order: into a track there already. notes 0 leaves out what plays notes
+ * (instruments, MIDI effects, their racks), a line in warn; sidechains
+ * dropped. The number built; -1 with the reason in err and nothing
+ * added */
+int daw_track_preset_chain(DAW_PROJECT *p, const char *text, uint64_t head,
+                           DAW_CHAIN *c, size_t at, int notes, char *err,
+                           size_t errlen, char *warn, size_t warnlen);
+
 /* p's tracks saved as dir/tracks/<name>.json (the folders made), its path
  * in path; 0 with the reason in err */
 int daw_track_preset_save(const DAW_PROJECT *p, const size_t *which, size_t n,

@@ -108,9 +108,12 @@ void daw_screen_load_preset(SCREEN *s, const char *path);
 DAW_TRACK *daw_screen_add_track(SCREEN *s, const char *name, int *reused);
 void daw_screen_took(SCREEN *s, DAW_TRACK *t);
 /* library_view.c: a track preset's tracks added (text the file at path);
- * path inside a project brought in */
+ * its devices into the selected track instead (after the device in
+ * focus); path inside a project brought in */
 void daw_screen_load_track_preset(SCREEN *s, const char *path,
                                   const char *text);
+void daw_screen_load_track_preset_into(SCREEN *s, const char *path,
+                                       const char *text);
 void daw_screen_load_inside(SCREEN *s, const char *path);
 void daw_screen_library_scan(SCREEN *s);
 void daw_screen_library_open(SCREEN *s);

@@ -362,7 +362,8 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
       : s->br_focus && daw_browser_inside(s->br.path, NULL)
           ? "Enter import a track / load a device  → inside  ← up  Esc back  "
             "? help"
-      : s->br_focus ? "Enter open / load  shift+Enter a folder  space preview  "
+      : s->br_focus ? "Enter open / load  shift+Enter a folder, into the track "
+                      " space preview  "
                       "← up  Esc back  ? help"
       : s->pane == PANE_ARRANGE && !s->mixer && s->auto_mode
           ? "Automation: Enter point  alt+↑ ↓ value  ctrl+alt+↑ ↓ bend  "

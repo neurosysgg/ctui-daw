@@ -10,6 +10,7 @@
 
 static void added_tracks(SCREEN *s, const char *name, const char *from, int n,
                          DAW_TRACK **added, const char *err, const char *warn);
+static void say_warned(SCREEN *s, const char *what, const char *warn);
 
 /* a track preset's tracks at the end; one undo step */
 void daw_screen_load_track_preset(SCREEN *s, const char *path,
@@ -26,6 +27,61 @@ void daw_screen_load_track_preset(SCREEN *s, const char *path,
   const int n = daw_track_preset_load(s->p, text, DAW_SAMPLE_HEAD, &added, err,
                                       sizeof err, warn, sizeof warn);
   added_tracks(s, name, "its preset", n, added, err, warn);
+}
+
+/* a track preset's devices into the selected track: after the device in
+ * focus, else at its end; onto a MIDI track without an instrument the
+ * whole chain, else its effects alone. One undo step */
+void daw_screen_load_track_preset_into(SCREEN *s, const char *path,
+                                       const char *text) {
+  DAW_TRACK *t = daw_screen_track(s);
+  if (!t) {
+    daw_screen_fail(s, "No track to load it into.");
+    return;
+  }
+  char name[256], err[512], warn[2048], label[320];
+  snprintf(name, sizeof name, "%s", daw_screen_base_name(path));
+  char *dot = strrchr(name, '.');
+  if (dot && dot != name) {
+    *dot = '\0';
+  }
+  const int notes =
+      t->kind == DAW_TRACK_MIDI && !daw_ui_has_instrument(&t->chain);
+  DAW_DEVICE *f = notes ? NULL : daw_screen_focused(s);
+  size_t at = 0;
+  int owner;
+  DAW_CHAIN *c = f ? daw_project_find(s->p, f, &at, &owner) : NULL;
+  at = c ? at + 1 : 0;
+  if (!c) {
+    c = &t->chain;
+    at = notes ? daw_ui_midi_end(c) : c->n_devices;
+  }
+  snprintf(label, sizeof label, "Load %.120s into %.60s", name, t->name);
+  daw_screen_edit(s, label);
+  const int n =
+      daw_track_preset_chain(s->p, text, DAW_SAMPLE_HEAD, c, at, notes, err,
+                             sizeof err, warn, sizeof warn);
+  int ok = n > 0;
+  for (int i = 0; ok && i < n; i++) {
+    ok = daw_edit_inserted(s->h, c, at + (size_t)i);
+  }
+  if (!ok) {
+    daw_edit_cancel(s->h);
+    if (n < 0) {
+      daw_screen_fail(s, "%s", err);
+    } else if (n == 0) {
+      say_warned(s, "Nothing to load", warn);
+    } else {
+      daw_screen_fail(s, "Out of memory.");
+    }
+    return;
+  }
+  daw_screen_done(s);
+  s->focus_dev = c->devices[at + (size_t)n - 1]->id;
+  daw_screen_reinstall(s);
+  snprintf(label, sizeof label, "%.120s: %d device%s into %.60s", name, n,
+           n == 1 ? "" : "s", t->name);
+  say_warned(s, label, warn);
 }
 
 /* --- from another project (the library, l1) ------------------------------ */

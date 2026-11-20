@@ -129,6 +129,23 @@ void daw_screen_took(SCREEN *s, DAW_TRACK *t) {
   daw_screen_select_track(s, daw_track_index(s->p, t));
 }
 
+/* shift+Enter on a track preset: its devices into the selected track;
+ * 0 when path isn't one (loaded as Enter loads it) */
+static int into_track(SCREEN *s, const char *path) {
+  const size_t len = strlen(path);
+  if (len <= 5 || strcasecmp(path + len - 5, ".json")) {
+    return 0;
+  }
+  char err[512];
+  char *text = daw_preset_read(path, err, sizeof err);
+  const int is = text && daw_track_preset_is(text);
+  if (is) {
+    daw_screen_load_track_preset_into(s, path, text);
+  }
+  free(text);
+  return is;
+}
+
 /* a preset from the browser: a track preset as new tracks; onto the
  * focused device when it's the same
  * type (in its place), else an effect after it, an instrument on a track
@@ -1101,10 +1118,11 @@ int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
       daw_screen_library_run(s, cand);
       return 1;
     }
-    if ((k->mods & (CTUI_MOD_SHIFT | CTUI_MOD_CTRL)) &&
-        (kind == DAW_BROWSER_DIR || kind == DAW_BROWSER_PLACE)) {
+    const int shift = (k->mods & (CTUI_MOD_SHIFT | CTUI_MOD_CTRL)) != 0;
+    if (shift && (kind == DAW_BROWSER_DIR || kind == DAW_BROWSER_PLACE)) {
       daw_screen_load_path(s, path, 1);
-    } else if (daw_browser_enter(b, path, sizeof path) == 0) {
+    } else if (daw_browser_enter(b, path, sizeof path) == 0 &&
+               !(shift && into_track(s, path))) {
       daw_screen_load_path(s, path, 0);
     }
     return 1;

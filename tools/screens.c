@@ -59,6 +59,8 @@
  *            devices, back -- and that track imported (the library, l1)
  *   libplace the Library place: scanned, a candidate's uses, saved as a
  *            preset, brought in (l5)
+ *   intotrack the fixture, a return's track preset (seeded): loaded into
+ *            kick by shift+Enter, its devices after kick's; undone
  *   projects no song, a projects folder (~/Music/ctui-daw: the fixture
  *            saved as a project, a group holding another, a package
  *            alone): the Projects view at the start, the group entered
@@ -893,6 +895,20 @@ static const CTUI_HARNESS_STEP colours_steps[] = {
     /* the song's overview clicked near its end */
     CLICK(0, 100, 18), D, BYE};
 
+/* a return's track preset (Presets/tracks, seeded) loaded into kick by
+ * shift+Enter: its devices after kick's, no track added; undone */
+static const CTUI_HARNESS_STEP intotrack_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q,
+    /* kick; the browser: Presets, tracks, the return's preset */
+    K(CTUI_HK_DOWN), K("\x02"), CTUI_HS_UNTIL("Presets"), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), CTUI_HS_UNTIL("tracks"),
+    K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Space"), K(CTUI_HK_DOWN),
+    D,
+    /* shift+Enter: into kick, after its voice */
+    K("\x1b[13;2u"), CTUI_HS_UNTIL("into kick"), D,
+    /* the devices; undone: kick's voice alone */
+    K(CTUI_HK_ESC), D, K("\x1a"), D, BYE};
+
 /* the menu bar's menus, then tracks picked apart and grouped */
 static const CTUI_HARNESS_STEP select_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), D,
@@ -983,6 +999,7 @@ static const struct {
              {"wheel", wheel_steps, 1, 31, 110},
              {"range", range_steps, 1, 31, 110},
              {"time", time_steps, 1, 31, 110},
+             {"intotrack", intotrack_steps, 1, 31, 110},
              {"colours", colours_steps, 1, 31, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
@@ -1267,6 +1284,26 @@ static int library_dir(const char *sb, const char *bin) {
   return run_bin(sb, save);
 }
 
+/* the intotrack case's: a return's chain saved as a track preset */
+static int intotrack_dir(const char *sb) {
+  static const char *const dirs[] = {
+      "home/.local",
+      "home/.local/share",
+      "home/.local/share/ctui-daw",
+      "home/.local/share/ctui-daw/presets",
+      "home/.local/share/ctui-daw/presets/tracks",
+      NULL};
+  static const char text[] =
+      "{\"ctui-daw\": \"track\", \"version\": 1, \"tracks\": [{\"id\": 1,\n"
+      "  \"name\": \"Space\", \"kind\": \"return\", \"parent\": -1,\n"
+      "  \"chain\": {\"name\": \"Space\", \"devices\": [\n"
+      "    {\"type\": \"daw.chorus\"}, {\"type\": \"daw.reverb\"}]}}]}\n";
+  char path[4096];
+  snprintf(path, sizeof path,
+           "%s/home/.local/share/ctui-daw/presets/tracks/Space.json", sb);
+  return mkdirs(sb, dirs) || put_file(path, text, sizeof text - 1);
+}
+
 /* the Library place's: two projects with the same in them */
 static int libplace_dir(const char *sb, const char *bin) {
   char real[4096], song[4096], a[4096], b[4096];
@@ -1350,7 +1387,8 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
       (cases[c].steps == autosave_steps && autosave_left(sb) != 0) ||
       (cases[c].steps == projects_steps && projects_dir(sb, bin) != 0) ||
       (cases[c].steps == library_steps && library_dir(sb, bin) != 0) ||
-      (cases[c].steps == libplace_steps && libplace_dir(sb, bin) != 0)) {
+      (cases[c].steps == libplace_steps && libplace_dir(sb, bin) != 0) ||
+      (cases[c].steps == intotrack_steps && intotrack_dir(sb) != 0)) {
     fprintf(stderr, "%s: its sandbox failed\n", cases[c].name);
     goto done;
   }

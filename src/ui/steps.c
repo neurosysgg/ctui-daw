@@ -110,7 +110,7 @@ void daw_ui_steps_paint(const DAW_UI_STEPS *s, int off,
     const int y0 = (int)lround((s->hi - st->pitch) * row),
               y1 = (int)lround((s->hi - st->pitch + 1) * row);
     unsigned char c[3];
-    const float v = off ? 0.35f : 0.35f + 0.65f * st->velocity;
+    const float v = off ? 0.35f : 0.5f + 0.5f * st->velocity;
     for (int j = 0; j < 3; j++) {
       c[j] = (unsigned char)(k->bg[j] + (k->note[j] - k->bg[j]) * v);
     }

@@ -163,8 +163,9 @@ Daily use, the first list (2026-11-01; uncommitted until confirmed):
   (its bands live; a group's knobs gathered, every device) session 123 --
   tier 1 done; tier 2 by use in the corpus (the Gain Tool's levels, the
   Transient Shaper's hit and gain, Saturation's curve, the Delay's repeats,
-  the Reverb's decay, Stereo Width's bands) session 124; left of it, Multi FX
-  and the Arpeggiator.
+  the Reverb's decay, Stereo Width's bands, Multi FX's response, the
+  Arpeggiator's pattern) session 124 -- tier 2 done (its leftovers in the
+  note).
   After v0.1 (decided 2026-11-22): g3 a device
   in a window of its own (EQ, analyzers: how is open, the note); g4 the
   window's own frame (needs the link to carry move / resize: ctui's and

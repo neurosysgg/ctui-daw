@@ -21,10 +21,13 @@ its stretch of the time, and a history of its gain, watched (daw_transient_trace
 times across their halves while free. **Reverb** (ui/decay.c): its tail's energy
 by log time, whole and highs (daw_reverb_response, 4 s at most, carried on at the
 decay's slope); predelay and decay handles. **Stereo Width** (ui/widths.c): bands
-over frequency, splits and widths as handles. fx_test (the curve, the levels and
-the trace watched, the responses), ui_test (each picture: handles, hits,
-geometry, readings, pixels); screens cases saturation, gaintool, transient,
-delay, reverb, width; against session 123's build the rest same but intotrack
+over frequency, splits and widths as handles. **Multi FX** (ui/response.c): its
+frequency response (daw_multifx_response: an impulse, FFT'd), shelves as node
+pairs, the filter's frequencies on a row over it. **Arpeggiator** (ui/steps.c):
+its pattern over a Cmaj7 held for two bars (daw_arp_pattern), a piano roll. fx_test (the curve, the levels and
+the trace watched, the responses), midifx_test (the pattern), ui_test (each
+picture: handles, hits, geometry, readings, pixels); screens cases saturation,
+gaintool, transient, delay, reverb, width, multifx, arp; against session 123's build the rest same but intotrack
 (the Reverb's new panel) and the known flakes (bandslp's load, rackmod's LFO dot;
 menus and takes once each by the load figure). Looked at in the real app: the
 Delay's repeats were one-px spikes, too faint -- now against the loudest and

@@ -309,9 +309,23 @@ DAW_FX_METER (one loop over the input a block, as the dynamics').
   time). A group whose parameters are all handles has no slot for a picture:
   it sits in Bands, before the count. No live reading (linear phase, static).
 
-Left: Multi FX and the Arpeggiator (the note's list); the Gain Tool's width,
-mid / side and pan as knobs still; the Saturation's dynamics drawn as a steady
-level sees it; the Delay's duck not in its picture.
+- **Multi FX** (ui/response.h, DAW_PICTURE_RESPONSE): its frequency response --
+  an impulse through its EQ and filter (the Downsample left out: a hold isn't a
+  response), 16 k frames FFT'd (c-µdsp's), each point the loudest bin in its
+  stretch --, raised blue, cut red on ±24 dB; the shelves as node pairs (the
+  Parametric EQ's slots), the filter's frequencies (the comb's, or the five
+  formants') ▼ on a row of their own over it. In the EQ group.
+- **Arpeggiator** (ui/steps.h, DAW_PICTURE_STEPS): what it plays of a Cmaj7
+  held for two bars at 120 BPM (daw_arp_pattern: the device's process() driven
+  with a tempo map, its notes out back into steps), a piano roll in half blocks
+  or pixels, the rows fitted to its pitches (an octave at least), brighter the
+  louder. No handles (rate, gate, style are lists and knobs; a picture alone).
+
+Tier 2 done. Left: the Gain Tool's width, mid / side and pan as knobs still;
+Saturation's dynamics drawn as a steady level sees it; the Delay's duck not in
+its picture; the Arpeggiator's held keys (a playing instance's) not shown, its
+step not live; a live reading for Stereo Width (per band side against mid)
+would need the mid split too.
 
 ## g3: a device in a window of its own (after v0.1)
 

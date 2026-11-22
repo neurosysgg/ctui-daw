@@ -57,6 +57,9 @@
  *            decay clicked longer, the predelay clicked, stepped
  *   width    the same song: Stereo Width from the picker, its bands: two
  *            bands' widths clicked, one stepped; a split clicked
+ *   multifx  the same song: Multi FX from the picker, its response: the
+ *            EQ on, its low shelf dragged; the filter on as formants, one
+ *            clicked
  *   saturation the same song: Saturation from the picker, its curve: the
  *            bias clicked, the keys on to the drive, stepped; the curve
  *            stepped to fold
@@ -594,6 +597,32 @@ static const CTUI_HARNESS_STEP width_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                 CTUI_HS_CLICK(45, 26),
                                                 D,
                                                 BYE};
+
+/* g2: Multi FX (the picker searched), its response -- the EQ on, its low
+ * shelf's node dragged up and down in frequency; the filter on, to the
+ * formants, the first one's frequency clicked up */
+static const CTUI_HARNESS_STEP multifx_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
+                                                  Q,
+                                                  K(F6),
+                                                  K("M"),
+                                                  K("a"),
+                                                  K("multi fx"),
+                                                  D,
+                                                  K(CTUI_HK_ENTER),
+                                                  D,
+                                                  CTUI_HS_CLICK(66, 26),
+                                                  D,
+                                                  K("\x1b[<0;42;31M"),
+                                                  K("\x1b[<32;39;28M"),
+                                                  K("\x1b[<0;39;28m"),
+                                                  D,
+                                                  CTUI_HS_CLICK(75, 26),
+                                                  CTUI_HS_CLICK(75, 30),
+                                                  K(CTUI_HK_UP),
+                                                  D,
+                                                  CTUI_HS_CLICK(56, 26),
+                                                  D,
+                                                  BYE};
 
 /* session 91: the Duck (searched in the picker), its panel;
  * its curve's view clicked: the LFO editor, the built-in duck drawn dim */
@@ -1356,6 +1385,7 @@ static const struct {
              {"delay", delay_steps, 1, 41, 200},
              {"reverb", reverb_steps, 1, 41, 200},
              {"width", width_steps, 1, 41, 200},
+             {"multifx", multifx_steps, 1, 41, 200},
              {"duck", duck_steps, 1, 41, 200},
              {"monitors", monitors_steps, 1, 41, 200},
              {"split", split_steps, 1, 41, 200},

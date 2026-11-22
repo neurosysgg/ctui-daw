@@ -12,6 +12,7 @@
 #include "modmatrix.h"
 #include "onset.h"
 #include "rackmod.h"
+#include "response.h"
 #include "shaper.h"
 #include "taps.h"
 #include "transfer.h"
@@ -218,6 +219,30 @@ static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
     track(lo, panel, fb.gate, r, x, g.plot_w, g.plot_h, DAW_UI_FBANK_LO_DB,
           DAW_UI_FBANK_HI_DB, 0);
     lo->slot[lo->n_slots - 1].axis = 1;
+    return;
+  }
+  DAW_UI_RESPONSE rs;
+  if (daw_ui_response(d, pic, &rs)) {
+    /* a response's: its filter's frequencies across their row, its
+     * shelves' nodes on the plot (frequency across, gain up: a pair) */
+    DAW_UI_RESPONSE_GEO g;
+    daw_ui_response_geo(w, h, &g);
+    const int x = col + g.plot_col;
+    for (int j = 0; j < (rs.bank ? DAW_UI_RESPONSE_FORMANTS : 1); j++) {
+      track(lo, panel, rs.bank ? rs.formant[j] : rs.comb, row + g.strip, x,
+            g.plot_w, 1, DAW_UI_RESPONSE_LO_HZ, DAW_UI_RESPONSE_HI_HZ, 1);
+    }
+    for (int j = 0; j < 2 && lo->n_slots + 2 <= DAW_UI_SLOTS; j++) {
+      track(lo, panel, rs.freq[j], row + g.plot_row, x, g.plot_w, g.plot_h,
+            DAW_UI_RESPONSE_LO_HZ, DAW_UI_RESPONSE_HI_HZ, 1);
+      lo->slot[lo->n_slots - 1].node = 1;
+      lo->slot[lo->n_slots - 1].pair = 1;
+      track(lo, panel, rs.gain[j], row + g.plot_row, x, g.plot_w, g.plot_h,
+            -DAW_UI_RESPONSE_DB, DAW_UI_RESPONSE_DB, 0);
+      lo->slot[lo->n_slots - 1].node = 1;
+      lo->slot[lo->n_slots - 1].axis = 1;
+      lo->slot[lo->n_slots - 1].pair = -1;
+    }
     return;
   }
   DAW_UI_WIDTHS wd;

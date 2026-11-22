@@ -1151,6 +1151,14 @@ aliasing), an EQ of two shelves, and a filter that is a comb or a bank of five
 band-passes. Each module's output is held to +-4, then there's an output gain. No
 latency.
 
+Its EQ section starts with its frequency response: what an impulse comes out as
+through the EQ and the filter as set (the Downsample left out), over 20 Hz ..
+20 kHz on ±24 dB, raised tinted blue and cut red. The shelves are nodes on it, L
+and H (dim while the EQ is off): a node is a pair of handles, its frequency across
+and its gain up, grabbed where it's pressed and dragged both ways, as the
+Parametric EQ's. The filter's frequencies -- the comb's, or the five formants' --
+are ▼ handles on a row over the curve (dim while the filter is off).
+
 <!-- params daw.multifx -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |

@@ -158,10 +158,8 @@ void daw_ui_decay_paint(const DAW_DEVICE *d, const DAW_UI_DECAY *dc,
     for (int x = 0; x < pw; x++) {
       /* (the time at the px: daw_ui_decay_x's, backwards) */
       const double t = ((x + 0.5) / cw - 0.5) / (w - 1);
-      if (t < 0.0 || t > 1.0) {
-        continue;
-      }
-      int i = (int)(t * r->n);
+      /* (the half cells at the ends: the ends' points) */
+      int i = (int)((t < 0.0 ? 0.0 : t) * r->n);
       i = i >= r->n ? r->n - 1 : i;
       const float ms = daw_ui_decay_ms(i, r->n);
       const int carried = ms > r->worked;

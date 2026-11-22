@@ -1,5 +1,9 @@
 #include "multifx.h"
 
+#include <math.h>
+#include <stdlib.h>
+
+#include "base/fft.h"
 #include "base/trig.h"
 #include "fx.h"
 #include "fx/eq.h"
@@ -251,6 +255,69 @@ static uint32_t sfx_tail(const void *st) {
   return (uint32_t)comb_delay(f) + f->rate / 10;
 }
 
+int daw_multifx_response(const float *params, uint32_t rate, int n, float lo_hz,
+                         float hi_hz, float *db) {
+  const DAW_SETUP setup = {.rate = rate, .max_block = DAW_MAX_BLOCK};
+  enum { L = DAW_MULTIFX_RESPONSE };
+  SFX *f = calloc(1, sfx_size(&setup));
+  float *x = calloc(2 * L, sizeof *x), *re = calloc(L, sizeof *re),
+        *im = calloc(L, sizeof *im);
+  if (!f || !x || !re || !im || n < 1 || !(lo_hz > 0.0f) || hi_hz <= lo_hz) {
+    free(f);
+    free(x);
+    free(re);
+    free(im);
+    return 0;
+  }
+  sfx_init(f, &setup, NULL);
+  for (uint32_t i = 0; i < SFX_PARAMS; i++) {
+    sfx_set(f, i, params[i]);
+  }
+  f->p[SFX_DIST_ON] = 0.0f;
+  x[0] = x[1] = 1.0f;
+  sfx_render(f, x, L);
+  for (uint32_t i = 0; i < L; i++) {
+    re[i] = x[2 * i];
+  }
+  udsp_fft_forward(re, im, L);
+  const double span = log((double)hi_hz / lo_hz), bin = (double)rate / L;
+  for (int k = 0; k < n; k++) {
+    const double f0 = lo_hz * exp(span * k / n),
+                 f1 = lo_hz * exp(span * (k + 1.0) / n);
+    int b0 = (int)floor(f0 / bin), b1 = (int)ceil(f1 / bin);
+    b0 = b0 < 0 ? 0 : b0;
+    b1 = b1 > L / 2 ? L / 2 : b1;
+    double top = 0.0;
+    if (b1 <= b0 + 1) {
+      /* narrower than a bin: between the two around it */
+      const double at = 0.5 * (f0 + f1) / bin;
+      const int i0 = (int)at < L / 2 ? (int)at : L / 2 - 1;
+      const double t = at - i0;
+      const double m0 = sqrt((double)re[i0] * re[i0] + (double)im[i0] * im[i0]),
+                   m1 = sqrt((double)re[i0 + 1] * re[i0 + 1] +
+                             (double)im[i0 + 1] * im[i0 + 1]);
+      top = m0 + (m1 - m0) * t;
+    }
+    for (int b = b0; b < b1 && b1 > b0 + 1; b++) {
+      const double m = sqrt((double)re[b] * re[b] + (double)im[b] * im[b]);
+      top = m > top ? m : top;
+    }
+    db[k] = top > 0.0 ? (float)(20.0 * log10(top)) : -INFINITY;
+  }
+  free(f);
+  free(x);
+  free(re);
+  free(im);
+  return 1;
+}
+
+static const uint32_t HANDLES[] = {
+    SFX_LO_FREQ,     SFX_LO_GAIN,    SFX_HI_FREQ,     SFX_HI_GAIN,
+    SFX_COMB_FREQ,   SFX_FORMANT,    SFX_FORMANT + 2, SFX_FORMANT + 4,
+    SFX_FORMANT + 6, SFX_FORMANT + 8};
+static const DAW_PICTURE PICTURES[] = {
+    {G_EQ, DAW_PICTURE_RESPONSE, 0, 2, HANDLES, N(HANDLES), 0, 0}};
+
 const DAW_DEVICE_TYPE daw_multifx_type = {
     .id = "daw.multifx",
     .name = "Multi FX",
@@ -264,4 +331,6 @@ const DAW_DEVICE_TYPE daw_multifx_type = {
     .tail = sfx_tail,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
 };

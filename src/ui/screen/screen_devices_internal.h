@@ -247,6 +247,10 @@ void daw_screen_decay_free(SCREEN *s);
 /* widths_view.c: a stereo imager's bands (ui/widths.h) */
 void daw_screen_widths_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 void daw_screen_widths_free(SCREEN *s);
+/* response_view.c: a device's frequency response (ui/response.h) */
+void daw_screen_response_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
+                                 int k);
+void daw_screen_response_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

@@ -19,6 +19,7 @@
 #include "engine/effects/graphiceq.h"
 #include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
+#include "engine/effects/multifx.h"
 #include "engine/effects/reverb.h"
 #include "engine/effects/transient.h"
 #include "engine/effects/updown.h"
@@ -51,6 +52,7 @@
 #include "ui/paramlist.h"
 #include "ui/picker.h"
 #include "ui/rackmod.h"
+#include "ui/response.h"
 #include "ui/shaper.h"
 #include "ui/taps.h"
 #include "ui/tempolane.h"
@@ -1797,6 +1799,93 @@ static void test_widths(void) {
                   "the first band lit up from the middle, the second red "
                   "down");
 #undef WPX
+  daw_project_free(p);
+}
+
+/* g2: Multi FX's response -- its shelves as node pairs on the plot, its
+ * filter's frequencies across their row (the comb's one, the formants'
+ * five), no knobs; kept until a setting moves; the pixels */
+static void test_response(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.multifx");
+  DAW_UI_RESPONSE rs;
+  DAW_TEST_ASSERT(daw_ui_response(d, &d->type->pictures[0], &rs) &&
+                      rs.freq[0] == SFX_LO_FREQ && rs.gain[1] == SFX_HI_GAIN &&
+                      rs.comb == SFX_COMB_FREQ &&
+                      rs.formant[4] == SFX_FORMANT + 8 && !rs.eq_on && !rs.bank,
+                  "its shelves, comb and formants; all off, the comb");
+  DAW_UI_LAYOUT lo;
+  int strip = 0, pairs = 0, knob = 0, lf = -1, comb = -1;
+#define RESP_COUNT()                                                           \
+  do {                                                                         \
+    daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);                        \
+    strip = pairs = knob = 0;                                                  \
+    lf = comb = -1;                                                            \
+    for (int i = 0; i < lo.n_slots; i++) {                                     \
+      const DAW_UI_SLOT *sl = &lo.slot[i];                                     \
+      if (sl->kind == DAW_UI_SLOT_HANDLE && sl->h == 1) {                      \
+        strip++;                                                               \
+        comb = sl->param == SFX_COMB_FREQ ? i : comb;                          \
+      }                                                                        \
+      pairs += sl->kind == DAW_UI_SLOT_HANDLE && sl->pair == 1;                \
+      lf =                                                                     \
+          sl->kind == DAW_UI_SLOT_HANDLE && sl->param == SFX_LO_FREQ ? i : lf; \
+      knob += sl->kind == DAW_UI_SLOT_KNOB &&                                  \
+              (sl->param == SFX_LO_FREQ || sl->param == SFX_COMB_FREQ ||       \
+               sl->param == SFX_FORMANT);                                      \
+    }                                                                          \
+  } while (0)
+  RESP_COUNT();
+  DAW_TEST_ASSERT(strip == 1 && comb >= 0 && pairs == 2 && !knob && lf >= 0 &&
+                      lo.slot[lf].node && lo.slot[lf + 1].axis &&
+                      lo.slot[lf + 1].param == SFX_LO_GAIN &&
+                      lo.slot[comb].row + 1 == lo.slot[lf].row,
+                  "the comb's on its row, two node pairs on the plot under "
+                  "it, no knobs");
+  d->params[SFX_FIL_TYPE] = SFX_BANK;
+  RESP_COUNT();
+  DAW_TEST_ASSERT(strip == 5 && comb < 0 && pairs == 2,
+                  "the formants: five on the row, no comb");
+#undef RESP_COUNT
+  /* a press by the low node: its frequency's (a pair: both move) */
+  const DAW_UI_SLOT *ls = &lo.slot[lf < 0 ? 0 : lf];
+  const int nx = (int)lround(daw_ui_handle_x(ls, d->params[SFX_LO_FREQ]));
+  const int ny =
+      (int)lround(daw_ui_handle_x(&lo.slot[lf + 1], d->params[SFX_LO_GAIN]));
+  DAW_TEST_ASSERT(
+      daw_ui_hit(&lo, ls->row + ls->h - 1 - ny, ls->col + nx).index == lf,
+      "a press on the low node its");
+  /* kept until a setting moves */
+  static DAW_UI_RESPONSE_KEPT r;
+  d->params[SFX_FIL_TYPE] = SFX_COMB;
+  daw_ui_response_kept(&r, d, 48000, 200);
+  r.db[10] = 99.0f;
+  daw_ui_response_kept(&r, d, 48000, 200);
+  const float kept = r.db[10];
+  d->params[SFX_EQ_ON] = 1.0f;
+  d->params[SFX_LO_GAIN] = 12.0f;
+  daw_ui_response_kept(&r, d, 48000, 200);
+  DAW_TEST_ASSERT(kept == 99.0f && r.db[10] > 10.0f,
+                  "kept; worked out again: the shelf's %.1f dB",
+                  (double)r.db[10]);
+  /* the pixels: the shelf's lift tinted under the curve, its node */
+  enum { W = 31, H = 9, CW = 8, CH = 16 };
+  static unsigned char px[W * CW * H * CH * 4];
+  daw_ui_response(d, &d->type->pictures[0], &rs);
+  daw_ui_response_kept(&r, d, 48000, W * CW);
+  const DAW_UI_RESPONSE_COLORS *k = &daw_ui_response_colors;
+  daw_ui_response_paint(d, &rs, &r, -1, 0, k, W, H, CW, CH, px);
+#define RPX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
+  const int zy = (int)lround((H - 0.5 - daw_ui_response_y(0.0f, H)) * CH);
+  const int nxp =
+      (int)lround((daw_ui_response_x(d->params[SFX_LO_FREQ], W) + 0.5) * CW);
+  const int nyp = (int)lround(
+      (H - 0.5 - daw_ui_response_y(d->params[SFX_LO_GAIN], H)) * CH);
+  DAW_TEST_ASSERT(memcmp(RPX(CW, zy - 3), k->lift, 3) == 0 &&
+                      memcmp(RPX(nxp, nyp), k->node, 3) == 0,
+                  "the lift tinted at the low end, the low node");
+#undef RPX
   daw_project_free(p);
 }
 
@@ -3701,6 +3790,7 @@ int main(void) {
   test_taps();
   test_decay();
   test_widths();
+  test_response();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

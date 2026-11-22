@@ -339,6 +339,7 @@ src/ui/                  the screen's logic, no ctui
   taps.c                 a delay's repeats: handles, its response kept
   decay.c                a reverb's decay: handles, its response kept
   widths.c               a stereo imager's bands: splits and widths
+  response.c             a device's frequency response: nodes, its own kept
   transfer.c             a dynamics device's transfer curve: handles, meter
   paramlist.c            a plugin's parameters
   browser.c              the browser
@@ -379,6 +380,7 @@ src/ui/screen/           the screen itself, on ctui
   taps_view.c            a delay's repeats
   decay_view.c           a reverb's decay
   widths_view.c          a stereo imager's bands
+  response_view.c        a device's frequency response
   transfer_view.c        a dynamics device's transfer curve
   monitor_view.c         a monitor's panel
   browser_view.c         the browser

@@ -3405,6 +3405,42 @@ static void test_reverb_response(void) {
                   (double)fall, (double)hfall, (double)damped);
 }
 
+/* Multi FX's response (its panel's): flat with its modules off; a low shelf
+ * of +12 dB under 100 Hz; the comb's notch half way to its frequency */
+static void test_multifx_response(void) {
+  float params[SFX_PARAMS];
+  for (int i = 0; i < SFX_PARAMS; i++) {
+    params[i] = daw_multifx_type.params[i].def;
+  }
+  enum { NP = 300 };
+  float db[NP];
+  /* point k's stretch: 20 Hz x 1000^(k / NP) on */
+#define AT(hz) (int)(log((hz) / 20.0) / log(1000.0) * NP)
+  DAW_TEST_ASSERT(
+      daw_multifx_response(params, 48000, NP, 20.0f, 20000.0f, db) &&
+          fabsf(db[AT(50.0)]) < 0.01f && fabsf(db[AT(5000.0)]) < 0.01f,
+      "its modules off: flat (%.3f, %.3f dB)", (double)db[AT(50.0)],
+      (double)db[AT(5000.0)]);
+  params[SFX_EQ_ON] = 1;
+  params[SFX_LO_FREQ] = 100;
+  params[SFX_LO_GAIN] = 12;
+  params[SFX_LO_Q] = 0.7071f;
+  daw_multifx_response(params, 48000, NP, 20.0f, 20000.0f, db);
+  DAW_TEST_ASSERT(fabsf(db[AT(25.0)] - 12.0f) < 1.0f &&
+                      fabsf(db[AT(8000.0)]) < 0.2f,
+                  "a +12 dB low shelf at 100 Hz: %.2f dB at 25 Hz, %.2f at "
+                  "8 kHz",
+                  (double)db[AT(25.0)], (double)db[AT(8000.0)]);
+  params[SFX_EQ_ON] = 0;
+  params[SFX_FIL_ON] = 1;
+  params[SFX_COMB_FREQ] = 1000;
+  daw_multifx_response(params, 48000, NP, 20.0f, 20000.0f, db);
+  DAW_TEST_ASSERT(db[AT(500.0)] < -20.0f && fabsf(db[AT(1000.0)]) < 1.0f,
+                  "the comb at 1 kHz: %.1f dB at 500 Hz, %.2f at 1 kHz",
+                  (double)db[AT(500.0)], (double)db[AT(1000.0)]);
+#undef AT
+}
+
 int main(void) {
   printf("fx_test\n");
   test_duck();
@@ -3451,6 +3487,7 @@ int main(void) {
   test_transient_panel();
   test_delay_response();
   test_reverb_response();
+  test_multifx_response();
   test_bands_blocks();
   test_updown();
   test_updown_power();

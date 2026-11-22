@@ -78,6 +78,7 @@
 #include "ui/projects.h"
 #include "ui/rackmod.h"
 #include "ui/record.h"
+#include "ui/response.h"
 #include "ui/roll.h"
 #include "ui/shaper.h"
 #include "ui/taps.h"
@@ -867,6 +868,15 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img;
   } widths[DAW_SCREEN_BANDS];
   long long widths_tick;
+  /* the frequency responses on screen (response_view.c), by device: worked
+   * out once a setting, as an image (kitty) */
+  struct {
+    uint32_t id;
+    long long seen;
+    DAW_UI_RESPONSE_KEPT r;
+    DAW_SCREEN_BAND_IMG img;
+  } responses[DAW_SCREEN_BANDS];
+  long long responses_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

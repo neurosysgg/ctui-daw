@@ -1,5 +1,8 @@
 #include "reverb.h"
 
+#include <math.h>
+#include <stdlib.h>
+
 #include "fx/eq.h"
 #include "fx/fdn.h"
 #include "synth/osc.h"
@@ -192,6 +195,94 @@ static void rev_idle(void *st, uint32_t frames) {
   r->pos = (uint32_t)((r->pos + frames) % DAW_FX_STEP);
 }
 
+int daw_reverb_response(const float *params, uint32_t rate, int n, float lo_ms,
+                        float hi_ms, float *whole_db, float *highs_db,
+                        float *worked) {
+  const DAW_SETUP setup = {.rate = rate, .max_block = DAW_MAX_BLOCK};
+  REV *r = calloc(1, rev_size(&setup));
+  if (!r || n < 1 || !(lo_ms > 0.0f) || hi_ms <= lo_ms) {
+    free(r);
+    return 0;
+  }
+  rev_init(r, &setup, NULL);
+  for (uint32_t i = 0; i < REV_PARAMS; i++) {
+    rev_set(r, i, params[i]);
+  }
+  rev_set(r, REV_MIX, 100.0f);
+  rev_set(r, REV_LAW, 0.0f);
+  float end = params[REV_PREDELAY] + 1200.0f * params[REV_DECAY];
+  end = end > DAW_REVERB_SHOWN_MS ? DAW_REVERB_SHOWN_MS : end;
+  end = end > hi_ms ? hi_ms : end;
+  *worked = end;
+  const uint32_t frames = (uint32_t)((double)end * rate / 1000.0);
+  double *e = calloc(2 * (size_t)n, sizeof *e);
+  uint32_t *cnt = calloc((size_t)n, sizeof *cnt);
+  if (!e || !cnt) {
+    free(e);
+    free(cnt);
+    free(r);
+    return 0;
+  }
+  /* the highs: a one-pole's high pass at 4 kHz */
+  const float a =
+      (float)udsp_exp2(-1.4426950408889634 * 2.0 * 3.14159265 * 4000.0 / rate);
+  float lp[2] = {0.0f, 0.0f};
+  const double span = log((double)hi_ms / lo_ms);
+  float io[2 * DAW_MAX_BLOCK];
+  for (uint32_t f0 = 0; f0 < frames; f0 += DAW_MAX_BLOCK) {
+    const uint32_t c =
+        frames - f0 < DAW_MAX_BLOCK ? frames - f0 : DAW_MAX_BLOCK;
+    memset(io, 0, sizeof io);
+    if (f0 == 0) {
+      io[0] = io[1] = 1.0f;
+    }
+    rev_render(r, io, c);
+    for (uint32_t i = 0; i < c; i++) {
+      const double ms = (f0 + i + 0.5) * 1000.0 / rate;
+      if (ms < lo_ms) {
+        continue;
+      }
+      int k = (int)(log(ms / lo_ms) / span * n);
+      k = k >= n ? n - 1 : k;
+      double w = 0.0, h = 0.0;
+      for (int ch = 0; ch < 2; ch++) {
+        const float x = io[2 * i + ch];
+        lp[ch] = x + a * (lp[ch] - x);
+        w += (double)x * x;
+        h += (double)(x - lp[ch]) * (x - lp[ch]);
+      }
+      e[2 * k] += w;
+      e[2 * k + 1] += h;
+      cnt[k]++;
+    }
+  }
+  double top = 0.0;
+  for (int k = 0; k < n; k++) {
+    if (cnt[k]) {
+      e[2 * k] /= cnt[k];
+      e[2 * k + 1] /= cnt[k];
+      top = e[2 * k] > top ? e[2 * k] : top;
+    }
+  }
+  for (int k = 0; k < n; k++) {
+    const double ms = lo_ms * exp(span * (k + 1.0) / n);
+    const int have = cnt[k] && ms <= end * 1.0001 && top > 0.0;
+    whole_db[k] = have && e[2 * k] > 0.0 ? (float)(10.0 * log10(e[2 * k] / top))
+                                         : -INFINITY;
+    highs_db[k] = have && e[2 * k + 1] > 0.0
+                      ? (float)(10.0 * log10(e[2 * k + 1] / top))
+                      : -INFINITY;
+  }
+  free(e);
+  free(cnt);
+  free(r);
+  return 1;
+}
+
+static const uint32_t REV_HANDLES[] = {REV_PREDELAY, REV_DECAY};
+static const DAW_PICTURE REV_PICTURES[] = {
+    {G_TAIL, DAW_PICTURE_DECAY, 0, 2, REV_HANDLES, N(REV_HANDLES), 0, 0}};
+
 const DAW_DEVICE_TYPE daw_reverb_type = {
     .id = "daw.reverb",
     .name = "Reverb",
@@ -206,4 +297,6 @@ const DAW_DEVICE_TYPE daw_reverb_type = {
     .idle = rev_idle,
     .groups = REV_GROUPS,
     .n_groups = N(REV_GROUPS),
+    .pictures = REV_PICTURES,
+    .n_pictures = N(REV_PICTURES),
 };

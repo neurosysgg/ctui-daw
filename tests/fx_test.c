@@ -29,6 +29,7 @@
 #include "engine/effects/phaser.h"
 #include "engine/effects/pitchshift.h"
 #include "engine/effects/receive.h"
+#include "engine/effects/reverb.h"
 #include "engine/effects/reverser.h"
 #include "engine/effects/shifter.h"
 #include "engine/effects/transient.h"
@@ -3370,6 +3371,40 @@ static void test_delay_response(void) {
                   "synced and linked: a 1/4 at 120 BPM, 500 ms, both sides");
 }
 
+/* the Reverb's decay (its panel's): nothing before its predelay; its
+ * energy falling 60 dB a decay; its highs faster, damped */
+static void test_reverb_response(void) {
+  float params[REV_PARAMS];
+  for (int i = 0; i < REV_PARAMS; i++) {
+    params[i] = daw_reverb_type.params[i].def;
+  }
+  params[REV_PREDELAY] = 100;
+  params[REV_DECAY] = 2;
+  params[REV_DAMPING] = 20000;
+  enum { NP = 240 };
+  float whole[NP], highs[NP], worked = 0.0f;
+  DAW_TEST_ASSERT(daw_reverb_response(params, 48000, NP, 1.0f, 60000.0f, whole,
+                                      highs, &worked) &&
+                      fabsf(worked - 2500.0f) < 0.5f,
+                  "its decay, worked out to %.0f ms (its predelay and 1.2 "
+                  "decays)",
+                  (double)worked);
+  /* point i's stretch ends at 1 ms x 60000^((i + 1) / NP) */
+#define AT(ms) (int)(log((ms) / 1.0) / log(60000.0) * NP)
+  const int before = AT(80.0), a = AT(500.0), b = AT(1500.0);
+#undef AT
+  const float fall = whole[a] - whole[b], hfall = highs[a] - highs[b];
+  DAW_TEST_ASSERT(!isfinite(whole[before]) || whole[before] < -90.0f,
+                  "nothing at 80 ms, before its predelay");
+  params[REV_DAMPING] = 2000;
+  daw_reverb_response(params, 48000, NP, 1.0f, 60000.0f, whole, highs, &worked);
+  const float damped = highs[a] - highs[b];
+  DAW_TEST_ASSERT(fabsf(fall - 30.0f) < 3.0f && damped > hfall + 4.0f,
+                  "undamped, from 0.5 s to 1.5 s it falls %.1f dB (60 a 2 s "
+                  "decay), its highs %.1f; damped at 2 kHz, its highs %.1f",
+                  (double)fall, (double)hfall, (double)damped);
+}
+
 int main(void) {
   printf("fx_test\n");
   test_duck();
@@ -3415,6 +3450,7 @@ int main(void) {
   test_utility_levels();
   test_transient_panel();
   test_delay_response();
+  test_reverb_response();
   test_bands_blocks();
   test_updown();
   test_updown_power();

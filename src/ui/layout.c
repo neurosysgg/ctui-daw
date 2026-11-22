@@ -6,6 +6,7 @@
 #include "bands.h"
 #include "bars.h"
 #include "curve.h"
+#include "decay.h"
 #include "filterbank.h"
 #include "levels.h"
 #include "modmatrix.h"
@@ -216,6 +217,19 @@ static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
     track(lo, panel, fb.gate, r, x, g.plot_w, g.plot_h, DAW_UI_FBANK_LO_DB,
           DAW_UI_FBANK_HI_DB, 0);
     lo->slot[lo->n_slots - 1].axis = 1;
+    return;
+  }
+  DAW_UI_DECAY dc;
+  if (daw_ui_decay(d, pic, &dc)) {
+    /* a reverb's: its predelay across the upper half (ms), its decay
+     * across the lower (s), both by log on the picture's time */
+    DAW_UI_DECAY_GEO g;
+    daw_ui_decay_geo(w, h, &g);
+    const int r = row + g.plot_row, x = col + g.plot_col;
+    track(lo, panel, dc.predelay, r, x, g.plot_w, g.lane_h, DAW_UI_DECAY_LO_MS,
+          DAW_UI_DECAY_HI_MS, 1);
+    track(lo, panel, dc.decay, r + g.lane_h, x, g.plot_w, g.plot_h - g.lane_h,
+          DAW_UI_DECAY_LO_MS / 1000.0f, DAW_UI_DECAY_HI_MS / 1000.0f, 1);
     return;
   }
   DAW_UI_TAPS tp;

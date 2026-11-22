@@ -56,6 +56,7 @@
 #include "ui/bars.h"
 #include "ui/browser.h"
 #include "ui/curve.h"
+#include "ui/decay.h"
 #include "ui/detailpaint.h"
 #include "ui/envelope.h"
 #include "ui/filterbank.h"
@@ -848,6 +849,15 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img;
   } taps[DAW_SCREEN_BANDS];
   long long taps_tick;
+  /* the reverbs' decays on screen (decay_view.c), by device: worked out
+   * once a setting, as an image (kitty) */
+  struct {
+    uint32_t id;
+    long long seen;
+    DAW_UI_DECAY_RESPONSE r;
+    DAW_SCREEN_BAND_IMG img;
+  } decays[DAW_SCREEN_BANDS];
+  long long decays_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

@@ -34,4 +34,15 @@ enum {
 
 extern const DAW_DEVICE_TYPE daw_reverb_type;
 
+/* the Reverb's decay (its panel's picture): an impulse on both sides
+ * through its own tail at rate, the wet alone; n points spaced by log
+ * time from lo_ms to hi_ms, each the energy over its stretch (dB, its
+ * loudest point 0) of the wet whole and of its highs (over 4 kHz), as far
+ * as the first DAW_REVERB_SHOWN_MS of it (past that, -INFINITY); its end
+ * there in *worked (ms). 0: no room for it */
+#define DAW_REVERB_SHOWN_MS 4000.0f
+int daw_reverb_response(const float *params, uint32_t rate, int n, float lo_ms,
+                        float hi_ms, float *whole_db, float *highs_db,
+                        float *worked);
+
 #endif

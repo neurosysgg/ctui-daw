@@ -19,6 +19,7 @@
 #include "engine/effects/graphiceq.h"
 #include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
+#include "engine/effects/reverb.h"
 #include "engine/effects/transient.h"
 #include "engine/effects/updown.h"
 #include "engine/effects/utility.h"
@@ -32,6 +33,7 @@
 #include "ui/bars.h"
 #include "ui/browser.h"
 #include "ui/curve.h"
+#include "ui/decay.h"
 #include "ui/envelope.h"
 #include "ui/filterbank.h"
 #include "ui/fmedit.h"
@@ -1654,6 +1656,73 @@ static void test_taps(void) {
                       memcmp(TPX(xl / 2, 5 * CH - 4), k->bg, 3) == 0,
                   "the left's repeat up, none before it; the right's down");
 #undef TPX
+  daw_project_free(p);
+}
+
+/* g2: the Reverb's decay -- its predelay across the upper half, its decay
+ * the lower, by log time, no knobs; a long decay carried on past what's
+ * worked out; the pixels */
+static void test_decay(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.reverb");
+  DAW_UI_DECAY dc;
+  DAW_TEST_ASSERT(daw_ui_decay(d, &d->type->pictures[0], &dc) &&
+                      dc.predelay == REV_PREDELAY && dc.decay == REV_DECAY,
+                  "its predelay and decay");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int pi = -1, di = -1, knob = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    pi = sl->kind == DAW_UI_SLOT_HANDLE && sl->param == REV_PREDELAY ? i : pi;
+    di = sl->kind == DAW_UI_SLOT_HANDLE && sl->param == REV_DECAY ? i : di;
+    knob += sl->kind == DAW_UI_SLOT_KNOB &&
+            (sl->param == REV_PREDELAY || sl->param == REV_DECAY);
+  }
+  const DAW_UI_SLOT *ps = &lo.slot[pi < 0 ? 0 : pi],
+                    *ds = &lo.slot[di < 0 ? 0 : di];
+  const double one_s = daw_ui_handle_x(ds, 1.0f);
+  DAW_TEST_ASSERT(pi >= 0 && di >= 0 && !knob && ps->log && ds->log &&
+                      ds->row == ps->row + ps->h &&
+                      fabs(daw_ui_handle_x(ps, 1000.0f) - one_s) < 1e-6 &&
+                      fabs(one_s - daw_ui_decay_x(1000.0f, ds->w)) < 1e-6,
+                  "the predelay over the decay, both by log on one time "
+                  "(a second's place the same in ms and s), no knobs");
+  /* a 20 s decay: worked out to 4 s, carried on at 3 dB a second */
+  d->params[REV_DECAY] = 20.0f;
+  static DAW_UI_DECAY_RESPONSE r;
+  enum { NP = 240 };
+  const DAW_UI_DECAY_RESPONSE *rr = daw_ui_decay_response(&r, d, 48000, NP);
+  int a = -1, b = -1;
+  for (int i = 0; i < NP; i++) {
+    a = a < 0 && daw_ui_decay_ms(i, NP) >= 6000.0f ? i : a;
+    b = b < 0 && daw_ui_decay_ms(i, NP) >= 10000.0f ? i : b;
+  }
+  const float slope =
+      rr ? (r.whole[a] - r.whole[b]) /
+               ((daw_ui_decay_ms(b, NP) - daw_ui_decay_ms(a, NP)) / 1000.0f)
+         : 0.0f;
+  DAW_TEST_ASSERT(rr && fabsf(r.worked - 4000.0f) < 0.5f &&
+                      fabsf(slope - 3.0f) < 0.01f,
+                  "20 s: worked out to %.0f ms, on at %.2f dB a second",
+                  (double)r.worked, (double)slope);
+  /* the pixels: the tail's line at 0.5 s, filled under */
+  d->params[REV_DECAY] = 2.5f;
+  enum { W = 31, H = 10, CW = 8, CH = 16 };
+  static unsigned char px[W * CW * H * CH * 4];
+  daw_ui_decay_response(&r, d, 48000, W * CW);
+  const DAW_UI_DECAY_COLORS *k = &daw_ui_decay_colors;
+  daw_ui_decay_paint(d, &dc, &r, -1, 0, k, W, H, 5, CW, CH, px);
+#define DPX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
+  const int x = (int)lround((daw_ui_decay_x(500.0f, W) + 0.5) * CW);
+  const double tt = ((x + 0.5) / CW - 0.5) / (W - 1);
+  const int i = (int)(tt * r.n);
+  const int y = (int)lround((H - 0.5 - daw_ui_decay_y(r.whole[i], H)) * CH);
+  DAW_TEST_ASSERT(memcmp(DPX(x, y), k->tail, 3) == 0 &&
+                      memcmp(DPX(x, H * CH - 2), k->fill, 3) == 0,
+                  "at 0.5 s the tail's line, filled under");
+#undef DPX
   daw_project_free(p);
 }
 
@@ -3556,6 +3625,7 @@ int main(void) {
   test_levels();
   test_onset();
   test_taps();
+  test_decay();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

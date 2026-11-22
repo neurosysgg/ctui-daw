@@ -924,6 +924,14 @@ diffusion, modulation and width, and low and high cuts on the wet. It offers a
 linear or equal-power mix, damping as a low pass or a high shelf, and early
 reflections.
 
+Its Tail section starts with its decay: the energy of what an impulse comes out as
+through its own tail, by log time from 1 ms to 60 s on -72 .. 0 dB, filled under
+its line, its highs (over 4 kHz) a second line under it -- the damping makes them
+fall faster. It's worked out for the first 4 s and carried on past that at the
+decay's slope (dotted). The predelay is a ▼ handle across the upper half and the
+decay a ▲ handle across the lower, both on the picture's time (the decay where the
+tail is 60 dB down); clicking a half moves its handle to the pointer.
+
 <!-- params daw.reverb -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |

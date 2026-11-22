@@ -145,9 +145,17 @@ keeps the focus on the same device's parameter when the slots move under it
 leave the focus on its neighbour).
 
 Width: 11 knobs a band (ratio, knee, attack, release, lim, lim's ratio, knee,
-attack, release, gain, mix), four columns at three rows -- a four-band LP is
-~210 columns. The EQ's "only the selected band's knobs" would answer it here
-too (a band's track clicked picks the band).
+attack, release, gain, mix), four columns at three rows -- a four-band LP was
+~210 columns.
+
+**One band's knobs (session 122).** A band display names its bands' groups
+(DAW_PICTURE.band_group: the low band's, the rest after it) and the panel shows
+only the selected band's (DAW_DEVICE.band, the view's: saved as `"band"`, not an
+undo step, out of the library's hash). The band is picked by focusing one of its
+handles -- a click on its track, or the keys -- (screen_frame.c, before the
+layout); its name lit in the accent. Both multibands: the LP ~120 columns from
+~210, the Multiband Compressor ~86 from 114. The bracket the EQ needs: the same
+selection for its bands.
 
 Next: the Parametric EQ.
 

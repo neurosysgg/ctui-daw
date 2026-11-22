@@ -304,6 +304,10 @@ typedef struct {
    * any); the kind says what each is (src/ui/bands.h's); NULL none */
   const uint32_t *handles;
   uint32_t n_handles;
+  /* a band display's: the low band's group, each band's after it -- of
+   * those only the selected band's (DAW_DEVICE.band) on the panel; 0 none
+   * (a band's group is never a type's first) */
+  uint32_t band_group;
 } DAW_PICTURE;
 
 typedef struct DAW_DEVICE_TYPE {

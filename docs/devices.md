@@ -620,8 +620,10 @@ plays, a band's row shows the level coming in, then the level after its gain:
 what's taken off shaded, what's added lit, with the gain in dB. The bars are in a
 level meter's colours: green, yellow from -12 dB, red from -3 dB. In a terminal
 with kitty's graphics they're drawn to the pixel. The thresholds and
-the splits are set there, not with knobs. A band's knobs are `in`, `down` (the
-above ratio), `up` (the below ratio), attack, release and `out`.
+the splits are set there, not with knobs. Only one band's knobs are on the panel:
+the band whose name is lit. Clicking a band's row, or reaching one of its
+thresholds with the keys, shows that band's knobs. A band's knobs are `in`,
+`down` (the above ratio), `up` (the below ratio), attack, release and `out`.
 
 <!-- params daw.multiband -->
 | Group | ID | Parameter | Range | Default | Automated |
@@ -658,8 +660,8 @@ its limiting stage's threshold as a second ▼ in red, pulled down harder past i
 (▽ and grey while the stage is off: `lim` turns it on). While it plays, a band's
 row shows the level coming out of the crossover, then the level after its
 compressor as its mix takes it. The splits and thresholds are set there, not
-with knobs. Only as many bands as `bands` says are shown, on the display and as
-knobs.
+with knobs. Only as many bands as `bands` says are shown, and only one band's
+knobs, as on the Multiband Compressor: the band whose row was clicked last.
 
 <!-- params daw.mbdynamics -->
 | Group | ID | Parameter | Range | Default | Automated |

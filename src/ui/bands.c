@@ -45,6 +45,50 @@ int daw_ui_bands(const DAW_DEVICE *d, const DAW_PICTURE *pic,
   return 1;
 }
 
+/* d's band display and its parameters, NULL none */
+static const DAW_PICTURE *picture(const DAW_DEVICE *d, DAW_UI_BANDS *b) {
+  for (uint32_t k = 0; d && k < d->type->n_pictures; k++) {
+    if (daw_ui_bands(d, &d->type->pictures[k], b)) {
+      return &d->type->pictures[k];
+    }
+  }
+  return NULL;
+}
+
+int daw_ui_bands_band_of(const DAW_DEVICE *d, uint32_t i) {
+  DAW_UI_BANDS b;
+  if (!picture(d, &b)) {
+    return -1;
+  }
+  for (int k = 0; k < b.n; k++) {
+    if (b.above[k] == i || b.below[k] == i || b.lim[k] == i) {
+      return k;
+    }
+  }
+  return -1;
+}
+
+int daw_ui_bands_selected(const DAW_DEVICE *d) {
+  DAW_UI_BANDS b;
+  const DAW_PICTURE *pic = picture(d, &b);
+  if (!pic || !pic->band_group) {
+    return -1;
+  }
+  return d->band < 0 ? 0 : (d->band >= b.n ? b.n - 1 : d->band);
+}
+
+int daw_ui_bands_hidden(const DAW_DEVICE *d, uint32_t g) {
+  DAW_UI_BANDS b;
+  const DAW_PICTURE *pic = picture(d, &b);
+  if (!pic || !pic->band_group || g < pic->band_group ||
+      g >= pic->band_group + DAW_UI_BANDS_MAX) {
+    return 0;
+  }
+  const int m = (int)(pic->n_handles + 1) / 3; /* the bands it names */
+  const int k = (int)(g - pic->band_group);
+  return k < m && k != daw_ui_bands_selected(d);
+}
+
 const char *daw_ui_bands_name(int band, int n) {
   static const char *const THREE[] = {"Low", "Mid", "High"},
                            *const FOUR[] = {"Low", "LMid", "HMid", "High"},

@@ -556,7 +556,7 @@ static const uint32_t HANDLES[] = {MBD_SPLIT,     MBD_SPLIT + 1, MBD_SPLIT + 2,
                                    THRESHOLDS(3), THRESHOLDS(2), THRESHOLDS(1),
                                    THRESHOLDS(0)};
 static const DAW_PICTURE PICTURES[] = {
-    {G_BANDS, DAW_PICTURE_BANDS, 0, 3, HANDLES, N(HANDLES)}};
+    {G_BANDS, DAW_PICTURE_BANDS, 0, 3, HANDLES, N(HANDLES), G_B1}};
 
 /* its bands past its count: not on its panel */
 static uint32_t mb_unused(const float *p) {

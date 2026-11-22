@@ -430,6 +430,9 @@ typedef struct {
    * not an undo step */
   int folded;
   uint32_t folded_groups;
+  /* the band whose knobs its band display shows (DAW_PICTURE.band_group),
+   * the low one 0; the view's: saved, not an undo step */
+  int band;
   /* a rack's chain list (a drum rack's pads) and its own knobs on its
    * panel: 0 as src/ui/layout.c's daw_ui_rack_list / daw_ui_rack_knobs
    * say, 1 shown, -1 hidden; the view's: saved, not an undo step */

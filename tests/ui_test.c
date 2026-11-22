@@ -836,10 +836,11 @@ static void test_bands(void) {
           sl->param == MB_LOW_SPLIT || sl->param == daw_mb_param(1, MB_ABOVE);
     }
   }
-  DAW_TEST_ASSERT(handles == 8 && knobs == MB_PARAMS - 8 && !split_on_knob &&
-                      first == 0 && daw_ui_slot_knob(&lo.slot[0]),
+  /* (Global's four, the low band's six, Lift's two) */
+  DAW_TEST_ASSERT(handles == 8 && knobs == 12 && !split_on_knob && first == 0 &&
+                      daw_ui_slot_knob(&lo.slot[0]),
                   "8 handles first (the keys reach them before the knobs), "
-                  "%d knobs, none of them a handle's",
+                  "%d knobs (the low band's alone), none of them a handle's",
                   knobs);
   DAW_UI_BANDS_GEO g;
   daw_ui_bands_geo(3, pn->views[0].w, pn->views[0].h, &g);
@@ -855,6 +856,21 @@ static void test_bands(void) {
                   "the picture the panel's height, 5 slots across: the "
                   "crossover's two rows, three a band (the high on top), the "
                   "scale");
+  d->band = 1;
+  {
+    DAW_UI_LAYOUT mid;
+    daw_ui_layout(&mid, &t->chain, 3, NULL, NULL, 0, 0);
+    int low = 0, mids = 0;
+    for (int i = 0; i < mid.n_slots; i++) {
+      low += mid.slot[i].param == daw_mb_param(0, MB_IN);
+      mids += mid.slot[i].param == daw_mb_param(1, MB_IN);
+    }
+    DAW_TEST_ASSERT(!low && mids == 1 && mid.panel[0].n_groups == 3 &&
+                        mid.slot[4].param == lo.slot[4].param,
+                    "the middle band picked: its knobs, the handles where "
+                    "they were");
+  }
+  d->band = 0;
   /* the crossover by log: 20 Hz its first column, 20 kHz its last */
   const double x500 = daw_ui_handle_x(lo_split, 500.0f);
   DAW_TEST_ASSERT(
@@ -967,32 +983,45 @@ static void test_bands_lp(void) {
   DAW_UI_BANDS_GEO g;
   const DAW_UI_PANEL *pn = &lo.panel[0];
   daw_ui_bands_geo(4, pn->views[0].w, pn->views[0].h, &g);
-  DAW_TEST_ASSERT(handles == 11 && knobs == MBD_PARAMS - 11 &&
+  /* (its bands, the low band's eleven, Out's three) */
+  DAW_TEST_ASSERT(handles == 11 && knobs == 15 && lo.panel[0].n_groups == 3 &&
                       lo.slot[3].param == MBD_BAND(3) + MBD_THRESHOLD &&
                       lo.slot[3].row == 1 + g.band[3] &&
                       lo.slot[4].param == MBD_BAND(3) + MBD_LIM_THRESHOLD &&
                       lo.slot[10].param == MBD_BAND(0) + MBD_LIM_THRESHOLD &&
                       lo.slot[10].row == 1 + g.band[0],
-                  "11 handles (%d knobs): the splits, then the high band's "
-                  "two on its track ... the low band's on its",
+                  "11 handles (%d knobs, the low band's alone): the splits, "
+                  "then the high band's two on its track ... the low band's "
+                  "on its",
                   knobs);
-  const int groups = lo.panel[0].n_groups;
+  DAW_TEST_ASSERT(
+      daw_ui_bands_band_of(d, MBD_BAND(2) + MBD_LIM_THRESHOLD) == 2 &&
+          daw_ui_bands_band_of(d, MBD_BAND(0) + MBD_THRESHOLD) == 0 &&
+          daw_ui_bands_band_of(d, MBD_SPLIT) < 0 &&
+          daw_ui_bands_band_of(d, MBD_BAND(1) + MBD_RATIO) < 0,
+      "a threshold's band; a split's and a knob's none");
+  /* the fourth band picked, then two bands: the second's knobs */
+  d->band = 3;
   d->params[MBD_N_BANDS] = 2;
   daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   handles = 0;
-  int past = 0;
+  int others = 0, second = 0;
   for (int i = 0; i < lo.n_slots; i++) {
+    const uint32_t q = lo.slot[i].param;
     handles += lo.slot[i].kind == DAW_UI_SLOT_HANDLE;
-    past |= lo.slot[i].param >= MBD_BAND(2) && lo.slot[i].param < MBD_DETECTOR;
+    others |= lo.slot[i].kind == DAW_UI_SLOT_KNOB && q >= MBD_BAND0 &&
+              q < MBD_DETECTOR && (q < MBD_BAND(1) || q >= MBD_BAND(2));
+    second += q == MBD_BAND(1) + MBD_RATIO;
   }
   daw_ui_bands(d, &d->type->pictures[0], &b);
   DAW_TEST_ASSERT(b.n == 2 && handles == 5 && lo.slot[0].param == MBD_SPLIT &&
                       lo.slot[1].param == MBD_BAND(1) + MBD_THRESHOLD &&
-                      groups == 6 && lo.panel[0].n_groups == 4 && !past &&
+                      daw_ui_bands_selected(d) == 1 && second == 1 && !others &&
+                      lo.panel[0].n_groups == 3 &&
                       !strcmp(daw_ui_bands_name(1, 2), "High") &&
                       !strcmp(daw_ui_bands_name(0, 1), "All"),
-                  "two bands: a split, their four thresholds; the two past "
-                  "them not on the panel");
+                  "two bands: a split, their four thresholds; the fourth "
+                  "picked, the second's knobs (the high one now)");
   /* the pixels: above -30, the limiter's at -10; nothing coming in */
   enum { COLS = 41, CW = 10, CH = 20 };
   static unsigned char px[COLS * CW * 2 * CH * 4];

@@ -228,6 +228,11 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     indent(b, in + 1);
     ctui_buf_printf(b, "\"folded\": true");
   }
+  if (d->band > 0) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"band\": %d", d->band);
+  }
   if (d->show_list || d->show_knobs) {
     ctui_buf_printf(b, ",");
     indent(b, in + 1);
@@ -721,6 +726,10 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
     }
   }
   d->folded = ctui_json_bool(ctui_json_get(v, "folded"), 0);
+  {
+    const double band = ctui_json_num(ctui_json_get(v, "band"), 0.0);
+    d->band = band >= 0.0 && band < 16.0 ? (int)band : 0;
+  }
   const CTUI_JSON *rv = ctui_json_get(v, "rack_view");
   const CTUI_JSON *rl = rv ? ctui_json_get(rv, "list") : NULL,
                   *rk = rv ? ctui_json_get(rv, "knobs") : NULL;

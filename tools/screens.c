@@ -290,8 +290,9 @@ static const CTUI_HARNESS_STEP bands_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
 /* g2: the Multiband Compressor LP (the picker searched), its band
  * display -- four bands, a threshold and a limiter's each: the low band's
  * track clicked at -20 dB (its threshold, the first of the two at 0),
- * stepped down; the keys on to its limiter's, stepped down; the limiter
- * turned on (its band's lim); the bands down to two from their knob */
+ * stepped down; the keys on to its limiter's, twenty steps down; the limiter
+ * turned on (its band's lim); the bands down to two from their knob; the
+ * high band's track clicked (its knobs the ones shown) */
 static const CTUI_HARNESS_STEP bandslp_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"),
     Q,
@@ -306,12 +307,14 @@ static const CTUI_HARNESS_STEP bandslp_steps[] = {
     D,
     K(CTUI_HK_DOWN),
     D,
-    K(CTUI_HK_RIGHT CTUI_HK_DOWN CTUI_HK_DOWN),
+    K(CTUI_HK_RIGHT CTUI_HK_PGDN CTUI_HK_PGDN),
     D,
     CTUI_HS_CLICK(83, 30),
     D,
     CTUI_HS_CLICK(66, 26),
     K(CTUI_HK_DOWN CTUI_HK_DOWN),
+    D,
+    CTUI_HS_CLICK(53, 27),
     D,
     BYE};
 

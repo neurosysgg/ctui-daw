@@ -2,7 +2,7 @@
  * track with its splits, then each band's track on one dB scale, the high
  * band's on top -- its below threshold a ▲ (lifted under it), its above a
  * ▼ (pulled down over it), its limiter's a ▼ in the limit's colour (▽
- * while off), the level coming in as a bar over them, the
+ * while off; past it ┅), the level coming in as a bar over them, the
  * level after its gain under it (what's taken off shaded, what's added
  * lit), its thresholds and gain in figures; the scale under them all. The
  * handles are the layout's slots (DAW_UI_SLOT_HANDLE): drawn here, the
@@ -246,9 +246,14 @@ static void band(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
                   *lift = off ? &s->dim : &s->accent,
                   *squash = off ? &s->dim : &s->warn,
                   *limit = off || th.lim_is == 2 ? &s->dim : &s->zone[2];
+  /* its name: lit while one of its handles is focused, the accent's while
+   * its knobs are the ones shown */
+  const int picked = !off && daw_ui_bands_selected(d) == k;
   daw_screen_area_text(
       s, c, row, col, daw_ui_bands_name(k, b->n), DAW_UI_BANDS_NAME_W - 1,
-      is_focus(s, ia) || is_focus(s, ib) || is_focus(s, il) ? &s->sel : text,
+      is_focus(s, ia) || is_focus(s, ib) || is_focus(s, il) ? &s->sel
+      : picked                                              ? &s->accent
+                                                            : text,
       0);
   const float level = off ? -INFINITY : v->level[k], gain = v->gain[k];
   const DAW_UI_BAND_PAINT bp = {level,
@@ -270,7 +275,11 @@ static void band(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
    * limiter's), the level over it */
   for (int x = 0; x < w; x++) {
     const int zone = x < xb ? 1 : x > xl ? 3 : x > xa ? 2 : 0;
-    daw_screen_area_text(s, c, row, x0 + x, zone ? "┄" : "─", 1,
+    daw_screen_area_text(s, c, row, x0 + x,
+                         zone == 3 ? "┅"
+                         : zone    ? "┄"
+                                   : "─",
+                         1,
                          zone == 1   ? lift
                          : zone == 2 ? squash
                          : zone == 3 ? limit

@@ -22,11 +22,12 @@ static int handle(const DAW_DEVICE *d, uint32_t i) {
 
 /* on the panel as a knob: not hidden, not an editor's, not a matrix's
  * row, not a picture's handle, not in a group its parameters leave
- * unused */
+ * unused, nor a band's not selected */
 static int knob(const DAW_DEVICE *d, uint32_t i) {
   const DAW_MOD_MATRIX *m = d->type->matrix;
   const uint32_t g = d->type->params[i].group;
-  if (d->type->unused && g < 32 && (d->type->unused(d->params) & (1u << g))) {
+  if ((d->type->unused && g < 32 && (d->type->unused(d->params) & (1u << g))) ||
+      daw_ui_bands_hidden(d, g)) {
     return 0;
   }
   if (d->type->role == DAW_ROLE_RACK && daw_rack_split_param(i)) {

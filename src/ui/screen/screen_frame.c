@@ -170,9 +170,17 @@ static void relayout(SCREEN *s, int rows, int cols) {
   uint32_t was_dev = 0, was_param = 0;
   if (s->focus >= 0 && s->focus < s->lo.n_slots) {
     const DAW_UI_SLOT *sl = &s->lo.slot[s->focus];
-    const DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
+    DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
     was_dev = d && daw_ui_slot_knob(sl) ? d->id : 0;
     was_param = sl->param;
+    /* a band's handle focused: its band's knobs the ones shown */
+    const int band = d && sl->kind == DAW_UI_SLOT_HANDLE
+                         ? daw_ui_bands_band_of(d, sl->param)
+                         : -1;
+    d = band >= 0 && daw_ui_bands_selected(d) >= 0 ? d : NULL;
+    if (d) {
+      d->band = band;
+    }
   }
   if (t) {
     /* its sends (d5b): to the returns it reaches (a return's to those

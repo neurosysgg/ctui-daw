@@ -26,6 +26,18 @@ hidden, its pixels with the limiter on and off); a bandslp case in
 tools/screens.c (a threshold clicked and stepped, the keys on to the limiter's,
 `lim` on, two bands); the other cases same but moves. devices.md, manual.md.
 
+Then, in the cells, the limiter's zone ┅ (its red and the squash's ANSI red alike
+in the built-in look). **One band's knobs**: a band display names its bands'
+groups (DAW_PICTURE.band_group) and only the selected band's are on the panel
+(DAW_DEVICE.band; picked by focusing one of its handles, a click on its track or
+the keys; its name in the accent; saved as `"band"`, view state, out of the
+library's hash). Both multibands: the LP ~120 columns from ~210, the Multiband
+Compressor ~86 from 114. ui_test (one band's knobs, a threshold's band, the
+fourth picked then two bands: the second's), preset_test (read back); bandslp's
+last step the high band's track clicked; the bands case's panel narrower;
+rackmod differs HEAD against HEAD too (its LFO's dot by the clock).
+formats.md (`band`), devices.md, manual.md.
+
 ## Session 121: the Multiband Compressor's band display (2026-11-22)
 
 g2's first panel (notes/daw-gui.md): the Multiband Compressor, "barely usable GUI

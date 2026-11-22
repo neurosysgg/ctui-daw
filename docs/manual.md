@@ -506,7 +506,8 @@ Multiband Compressors' thresholds and splits ([devices.md](devices.md)). Tab and
 `→` reach a handle as they reach a knob, and the keys, the menu and the double
 click work the same. Clicking a handle's track moves the nearest handle to the
 pointer, and dragging moves it along. With shift held, a drag moves it finely from
-where it was.
+where it was. On a band display, the band whose handle was reached last is the
+one whose knobs are shown.
 
 ### Racks
 

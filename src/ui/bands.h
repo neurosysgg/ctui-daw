@@ -49,6 +49,17 @@ typedef struct {
 int daw_ui_bands(const DAW_DEVICE *d, const DAW_PICTURE *pic,
                  DAW_UI_BANDS *out);
 
+/* d's band of its parameter i (one of its thresholds), -1 none */
+int daw_ui_bands_band_of(const DAW_DEVICE *d, uint32_t i);
+
+/* the band whose knobs d's panel shows (DAW_DEVICE.band within its bands
+ * shown), -1 none (no band display naming its bands' groups) */
+int daw_ui_bands_selected(const DAW_DEVICE *d);
+
+/* group g of d's: a band's whose knobs aren't shown (not the selected
+ * band's) */
+int daw_ui_bands_hidden(const DAW_DEVICE *d, uint32_t g);
+
 /* a band's name, by its index of n (low first): "All" for one, "Low",
  * "High" for two, "Low", "Mid", "High" for three; "Low", "LMid", "HMid", "High"
  * for four */

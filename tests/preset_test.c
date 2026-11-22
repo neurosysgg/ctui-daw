@@ -309,7 +309,8 @@ static void test_files(void) {
 
 /* folding (d10a): a folded device and its folded groups saved by name
  * and read back; a file without them gets what the type starts folded
- * (FM's unused sections), one with them as it says, even empty */
+ * (FM's unused sections), one with them as it says, even empty; a band
+ * display's band picked, a rack's list and knobs */
 static void test_folds(void) {
   DAW_PROJECT *p = daw_project_new(RATE);
   DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
@@ -342,8 +343,14 @@ static void test_folds(void) {
                   "B at 0 dB: B open, C still folded");
   DAW_DEVICE *eq = daw_chain_add(&t->chain, "daw.eq8");
   char *text = daw_preset_text(eq);
-  DAW_TEST_ASSERT(text && !strstr(text, "fold") && !strstr(text, "rack_view"),
+  DAW_TEST_ASSERT(text && !strstr(text, "fold") && !strstr(text, "rack_view") &&
+                      !strstr(text, "\"band\""),
                   "a device with nothing folded and no start: no fields");
+  /* a band display's band picked (g2): read back; the low one unsaid */
+  DAW_DEVICE *mb = daw_chain_add(&t->chain, "daw.mbdynamics");
+  mb->band = 2;
+  got = reload(p, mb, &t->chain);
+  DAW_TEST_ASSERT(got && got->band == 2, "its third band picked: read back");
   /* a rack's list and knobs shown or hidden: read back; neither said, as
    * its contents say */
   DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_EFFECT_RACK);

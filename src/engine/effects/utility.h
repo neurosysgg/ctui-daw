@@ -2,6 +2,7 @@
 #define DAW_UTILITY_H
 
 #include "engine/device.h"
+#include "fx.h"
 #include "fx/velvet.h"
 
 /* daw.utility (v1, Ableton's Utility): a stereo signal's plumbing, every
@@ -67,6 +68,10 @@ enum { UT_LEFT, UT_STEREO, UT_RIGHT, UT_SWAP };
 #define DAW_UTILITY_FLOOR_DB -70.0f
 
 extern const DAW_DEVICE_TYPE daw_utility_type;
+
+/* its levels in and out (fx.h's DAW_FX_LEVELS: watched, taken while so),
+ * an instance's */
+DAW_FX_LEVELS *daw_utility_levels(const void *st);
 
 /* stereoize's taps for ms (1..20) at rate: the delay's one, the
  * diffuser's drawn (Ozone's law; daw.imager's too) */

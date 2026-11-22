@@ -65,17 +65,20 @@
 #include "ui/keys.h"
 #include "ui/lanepaint.h"
 #include "ui/layout.h"
+#include "ui/levels.h"
 #include "ui/lfoedit.h"
 #include "ui/mapping.h"
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
 #include "ui/monitor.h"
+#include "ui/onset.h"
 #include "ui/paramlist.h"
 #include "ui/picker.h"
 #include "ui/projects.h"
 #include "ui/rackmod.h"
 #include "ui/record.h"
 #include "ui/roll.h"
+#include "ui/shaper.h"
 #include "ui/tempolane.h"
 #include "ui/timeedit.h"
 #include "ui/transfer.h"
@@ -808,6 +811,33 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img;
   } fbanks[DAW_SCREEN_BANDS];
   long long fbanks_tick;
+  /* the saturators' curves on screen (shaper_view.c), by device: their
+   * readings as shown, as an image (kitty) */
+  struct {
+    uint32_t id;
+    long long seen, last_ms;
+    DAW_UI_SHAPER_SHOWN v;
+    DAW_SCREEN_BAND_IMG img;
+  } shapers[DAW_SCREEN_BANDS];
+  long long shapers_tick;
+  /* the gain tools' levels on screen (levels_view.c), by device: their
+   * readings as shown, as an image (kitty) */
+  struct {
+    uint32_t id;
+    long long seen, last_ms;
+    DAW_UI_LEVELS_SHOWN v;
+    DAW_SCREEN_BAND_IMG img;
+  } levels[DAW_SCREEN_BANDS];
+  long long levels_tick;
+  /* the transient shapers' pictures on screen (onset_view.c), by device:
+   * their history as shown, the shape's and the history's images (kitty) */
+  struct {
+    uint32_t id;
+    long long seen, last_ms;
+    DAW_UI_ONSET_SHOWN v;
+    DAW_SCREEN_BAND_IMG img[2];
+  } onsets[DAW_SCREEN_BANDS];
+  long long onsets_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

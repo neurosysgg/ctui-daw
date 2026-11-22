@@ -79,7 +79,9 @@ typedef struct {
   float dry[2 * DAW_MAX_BLOCK];
   float low[2 * DAW_MAX_BLOCK]; /* the bass mono's low band */
   float mid[DAW_MAX_BLOCK], wd[DAW_MAX_BLOCK], wv[DAW_MAX_BLOCK];
-  float mem[]; /* the line's */
+  DAW_FX_LEVELS m; /* in and out: the panel's, while watched */
+  int watched;     /* this block */
+  float mem[];     /* the line's */
 } UT;
 
 static uint32_t ut_line(uint32_t rate) {
@@ -393,6 +395,11 @@ static void ut_run(UT *u, float *io, uint32_t k) {
 
 static void ut_render(void *st, float *io, uint32_t frames) {
   UT *u = st;
+  float *const from = io;
+  const uint32_t all = frames;
+  if (u->watched) {
+    daw_fx_levels_peak(&u->m, DAW_FX_IN_L, io, frames);
+  }
   while (frames) {
     /* the bass mono's frequency retuned a control period at a time, from
      * the instance's start: the same bits at any block size */
@@ -409,6 +416,9 @@ static void ut_render(void *st, float *io, uint32_t frames) {
     frames -= k;
     u->pos = (u->pos + k) % DAW_FX_STEP;
   }
+  if (u->watched) {
+    daw_fx_levels_peak(&u->m, DAW_FX_OUT_L, from, all);
+  }
 }
 
 static const DAW_SPLIT UT_SPLIT = {ut_set, NULL, ut_render};
@@ -416,13 +426,25 @@ static const DAW_SPLIT UT_SPLIT = {ut_set, NULL, ut_render};
 static void ut_process(void *st, const DAW_PROCESS *p) {
   UT *u = st;
   u->live = 1;
+  u->watched = daw_fx_levels_on(&u->m, p->frames);
   daw_process_split(st, p, &UT_SPLIT);
+  if (u->watched) {
+    daw_fx_levels_publish(&u->m);
+  }
+}
+
+DAW_FX_LEVELS *daw_utility_levels(const void *st) {
+  return &((UT *)(uintptr_t)st)->m; /* (the UI side writes its watch) */
 }
 
 static void ut_idle(void *st, uint32_t frames) {
   UT *u = st;
   u->pos = (uint32_t)((u->pos + frames) % DAW_FX_STEP);
 }
+
+static const uint32_t UT_HANDLES[] = {UT_GAIN, UT_BALANCE};
+static const DAW_PICTURE UT_PICTURES[] = {
+    {G_OUTPUT, DAW_PICTURE_LEVELS, 0, 1, UT_HANDLES, N(UT_HANDLES), 0, 0}};
 
 const DAW_DEVICE_TYPE daw_utility_type = {
     .id = "daw.utility",
@@ -437,4 +459,6 @@ const DAW_DEVICE_TYPE daw_utility_type = {
     .idle = ut_idle,
     .groups = UT_GROUPS,
     .n_groups = N(UT_GROUPS),
+    .pictures = UT_PICTURES,
+    .n_pictures = N(UT_PICTURES),
 };

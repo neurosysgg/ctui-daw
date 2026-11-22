@@ -7,8 +7,11 @@
 #include "bars.h"
 #include "curve.h"
 #include "filterbank.h"
+#include "levels.h"
 #include "modmatrix.h"
+#include "onset.h"
 #include "rackmod.h"
+#include "shaper.h"
 #include "transfer.h"
 
 /* a handle of one of d's pictures (drawn there, not a knob) */
@@ -212,6 +215,51 @@ static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
     track(lo, panel, fb.gate, r, x, g.plot_w, g.plot_h, DAW_UI_FBANK_LO_DB,
           DAW_UI_FBANK_HI_DB, 0);
     lo->slot[lo->n_slots - 1].axis = 1;
+    return;
+  }
+  DAW_UI_ONSET on;
+  if (daw_ui_onset(d, pic, &on)) {
+    /* a transient shaper's: its attack, pump and sustain up the shape,
+     * each over its stretch (the pump's down as it deepens) */
+    DAW_UI_ONSET_GEO g;
+    daw_ui_onset_geo(w, h, &g);
+    const int r = row + g.shape_row, x = col + g.col;
+    const uint32_t param[3] = {on.attack, on.pump, on.sustain};
+    const int from[3] = {0, g.pump_col, g.sustain_col},
+              to[3] = {g.pump_col, g.sustain_col, g.w};
+    for (int j = 0; j < 3; j++) {
+      const DAW_PARAM_INFO *pi = &d->type->params[param[j]];
+      track(lo, panel, param[j], r, x + from[j], to[j] - from[j], g.shape_h,
+            j == 1 ? pi->max : pi->min, j == 1 ? pi->min : pi->max, 0);
+      lo->slot[lo->n_slots - 1].axis = 1;
+    }
+    return;
+  }
+  DAW_UI_LEVELS lv;
+  if (daw_ui_levels(d, pic, &lv)) {
+    /* a gain tool's: its gain and balance, each across a track */
+    DAW_UI_LEVELS_GEO g;
+    daw_ui_levels_geo(w, h, &g);
+    if (g.gain >= 0) {
+      track(lo, panel, lv.gain, row + g.gain, col + g.col, g.w, 1, lv.gain_lo,
+            lv.gain_hi, 0);
+    }
+    if (g.balance >= 0) {
+      track(lo, panel, lv.balance, row + g.balance, col + g.col, g.w, 1, -1.0f,
+            1.0f, 0);
+    }
+    return;
+  }
+  DAW_UI_SHAPER sh;
+  if (daw_ui_shaper(d, pic, &sh)) {
+    /* a saturator's: its drive up the plot, its bias across it */
+    DAW_UI_SHAPER_GEO g;
+    daw_ui_shaper_geo(w, h, &g);
+    const int r = row + g.plot_row, x = col + g.plot_col;
+    track(lo, panel, sh.drive, r, x, g.plot_w, g.plot_h, DAW_UI_SHAPER_LO_DB,
+          DAW_UI_SHAPER_HI_DB, 0);
+    lo->slot[lo->n_slots - 1].axis = 1;
+    track(lo, panel, sh.bias, r, x, g.plot_w, g.plot_h, -1.0f, 1.0f, 0);
     return;
   }
   DAW_UI_BARS bars;

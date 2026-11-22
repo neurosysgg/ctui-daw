@@ -3187,6 +3187,156 @@ static void test_dynamics_curves(void) {
                   "the family");
 }
 
+/* the Saturation's curve (its panel's) against what it renders for a ramp
+ * (no dynamics: each frame on it) and a steady square (its dynamics'
+ * follower settled), its DC filter off; its reading the input's peak */
+static void test_saturator_curve(void) {
+  const float set[] = {SAT_CURVE,  3,          SAT_DRIVE, 12,      SAT_BIAS,
+                       0.2f,       SAT_SPREAD, 0.1f,      SAT_MIX, 70,
+                       SAT_OUTPUT, -3,         SAT_DC,    2,       -1};
+  float params[SAT_PARAMS];
+  for (int i = 0; i < SAT_PARAMS; i++) {
+    params[i] = daw_saturator_type.params[i].def;
+  }
+  for (int k = 0; set[k] >= 0; k += 2) {
+    params[(int)set[k]] = set[k + 1];
+  }
+  void *st = inst(&daw_saturator_type, set);
+  const uint32_t len = LEN;
+  const float last = (float)(len - 1);
+  for (uint32_t i = 0; i < len; i++) {
+    g_x[2 * i] = g_x[2 * i + 1] = -1.0f + 2.0f * (float)i / last;
+  }
+  run(&daw_saturator_type, st, g_x, LEN, NULL, 0, 256);
+  double worst = 0.0;
+  for (uint32_t i = 0; i < len; i++) {
+    const float x = -1.0f + 2.0f * (float)i / last;
+    for (int c = 0; c < 2; c++) {
+      const double e = fabs(g_x[2 * i + c] - daw_saturator_curve(params, x, c));
+      worst = e > worst ? e : worst;
+    }
+  }
+  DAW_TEST_ASSERT(worst < 1e-6,
+                  "a ramp through it on its curve, both "
+                  "channels: %.2g off at worst",
+                  worst);
+  DAW_SAT_READING r;
+  daw_saturator_read(st, &r);
+  DAW_TEST_ASSERT(r.blocks > 0 && fabsf(r.level - 1.0f) < 1e-6f,
+                  "its reading the input's peak: %.3f, %u blocks",
+                  (double)r.level, r.blocks);
+  drop(&daw_saturator_type, st);
+  const float dyn[] = {SAT_CURVE, 1,      SAT_DRIVE, 18, SAT_DYNAMICS,
+                       60,        SAT_DC, 2,         -1};
+  for (int i = 0; i < SAT_PARAMS; i++) {
+    params[i] = daw_saturator_type.params[i].def;
+  }
+  for (int k = 0; dyn[k] >= 0; k += 2) {
+    params[(int)dyn[k]] = dyn[k + 1];
+  }
+  st = inst(&daw_saturator_type, dyn);
+  square(g_x, LEN, 0.4f);
+  run(&daw_saturator_type, st, g_x, LEN, NULL, 0, 256);
+  /* (the hard curve's odd: the square's either half the same size) */
+  const float want = daw_saturator_curve(params, 0.4f, 0);
+  DAW_TEST_ASSERT(fabsf(fabsf(g_x[2 * (LEN - 1)]) - want) < 1e-3f,
+                  "a steady 0.4 at 60 %% dynamics: %.4f out, %.4f its curve",
+                  (double)fabsf(g_x[2 * (LEN - 1)]), (double)want);
+  drop(&daw_saturator_type, st);
+}
+
+/* the Gain Tool's levels (its panel's meters): none unwatched; watched,
+ * its input's peaks and its output's after the gain and balance, as long
+ * as the watch lasts; the output the same bits either way */
+static void test_utility_levels(void) {
+  const float set[] = {UT_GAIN, -6, UT_BALANCE, 0.5f, -1};
+  void *st = inst(&daw_utility_type, set);
+  void *st2 = inst(&daw_utility_type, set);
+  DAW_FX_LEVELS *m = daw_utility_levels(st);
+  square(g_x, 4096, 0.5f);
+  memcpy(g_y, g_x, 2 * 4096 * sizeof *g_x);
+  run(&daw_utility_type, st, g_x, 2048, NULL, 0, 256);
+  float l[DAW_FX_LEVELS_N];
+  uint32_t blocks;
+  daw_fx_levels_read(m, l, &blocks);
+  DAW_TEST_ASSERT(blocks == 0 && l[DAW_FX_OUT_L] == 0.0f,
+                  "unwatched: nothing taken");
+  daw_fx_levels_watch(m, 1000);
+  run(&daw_utility_type, st, g_x + 2 * 2048, 2048, NULL, 0, 256);
+  daw_fx_levels_read(m, l, &blocks);
+  DAW_TEST_ASSERT(
+      blocks == 4 && l[DAW_FX_IN_L] == 0.5f && l[DAW_FX_IN_R] == 0.5f &&
+          fabsf(l[DAW_FX_OUT_R] - 0.5f * daw_fx_db(-6.0f)) < 1e-4f &&
+          l[DAW_FX_OUT_L] < l[DAW_FX_OUT_R],
+      "watched for 1000 frames: four blocks of 256, the input "
+      "0.5 both sides, the output at -6 dB, its left lower "
+      "(balance right): %.3f %.3f",
+      (double)l[DAW_FX_OUT_L], (double)l[DAW_FX_OUT_R]);
+  run(&daw_utility_type, st2, g_y, 4096, NULL, 0, 256);
+  DAW_TEST_ASSERT(!memcmp(g_x, g_y, 2 * 4096 * sizeof *g_x),
+                  "the same bits watched or not");
+  drop(&daw_utility_type, st);
+  drop(&daw_utility_type, st2);
+}
+
+/* the Transient Shaper's panel: its response to a hit (flat at its
+ * defaults; raised at the onset by attack, the tail cut by sustain), and
+ * its trace, written only while watched, the output the same bits */
+static void test_transient_panel(void) {
+  float params[TS_PARAMS];
+  for (int i = 0; i < TS_PARAMS; i++) {
+    params[i] = daw_transient_type.params[i].def;
+  }
+  enum { NP = 80 };
+  float hit[NP], shaped[NP];
+  DAW_TEST_ASSERT(
+      daw_transient_response(params, 48000, NP, 400.0f, hit, shaped) &&
+          fabsf(hit[0] + 6.02f) < 0.01f && fabsf(hit[NP - 1] + 30.0f) < 0.4f &&
+          fabsf(shaped[NP / 2] - hit[NP / 2]) < 1e-4f,
+      "a hit at -6 dB falling to %.1f over 0.4 s; flat at its "
+      "defaults",
+      (double)hit[NP - 1]);
+  params[TS_ATTACK] = 100.0f;
+  daw_transient_response(params, 48000, NP, 400.0f, hit, shaped);
+  const float raised = shaped[0] - hit[0];
+  params[TS_ATTACK] = 0.0f;
+  params[TS_SUSTAIN] = -100.0f;
+  daw_transient_response(params, 48000, NP, 400.0f, hit, shaped);
+  DAW_TEST_ASSERT(raised > 10.0f && shaped[NP - 1] - hit[NP - 1] < -12.0f &&
+                      shaped[1] - hit[1] > -3.0f,
+                  "attack +100: the onset %.1f dB up; sustain -100: the tail "
+                  "%.1f dB down, just after the onset barely",
+                  (double)raised, (double)(shaped[NP - 1] - hit[NP - 1]));
+  const float set[] = {TS_ATTACK, 80, TS_SUSTAIN, -40, -1};
+  void *st = inst(&daw_transient_type, set);
+  void *st2 = inst(&daw_transient_type, set);
+  DAW_TS_TRACE_RING *r = daw_transient_trace(st);
+  square(g_x, 8192, 0.25f);
+  for (uint32_t i = 2048; i < 8192; i++) {
+    g_x[2 * i] = g_x[2 * i + 1] = i % 2048 < 64 ? 0.9f : 0.05f;
+  }
+  memcpy(g_y, g_x, 2 * 8192 * sizeof *g_x);
+  run(&daw_transient_type, st, g_x, 4096, NULL, 0, 256);
+  float lv[DAW_TS_TRACE], gn[DAW_TS_TRACE];
+  DAW_TEST_ASSERT(daw_transient_trace_read(r, lv, gn, DAW_TS_TRACE) == 0,
+                  "unwatched: no trace");
+  daw_transient_watch(r, 4096);
+  run(&daw_transient_type, st, g_x + 2 * 4096, 4096, NULL, 0, 256);
+  const uint32_t w = daw_transient_trace_read(r, lv, gn, DAW_TS_TRACE);
+  DAW_TEST_ASSERT(w == 16 && gn[DAW_TS_TRACE - 8] > 10.0f &&
+                      gn[DAW_TS_TRACE - 8] > gn[DAW_TS_TRACE - 2] &&
+                      fabsf(lv[DAW_TS_TRACE - 8] - 0.9f) < 0.05f &&
+                      fabsf(lv[DAW_TS_TRACE - 2] - 0.05f) < 0.01f,
+                  "watched for 4096 frames: 16 entries, an onset's raised "
+                  "%.1f dB, falling after (%.1f); the levels 0.9 and 0.05",
+                  (double)gn[DAW_TS_TRACE - 8], (double)gn[DAW_TS_TRACE - 2]);
+  run(&daw_transient_type, st2, g_y, 8192, NULL, 0, 256);
+  DAW_TEST_ASSERT(!memcmp(g_x, g_y, 2 * 8192 * sizeof *g_x),
+                  "the same bits watched or not");
+  drop(&daw_transient_type, st);
+  drop(&daw_transient_type, st2);
+}
+
 int main(void) {
   printf("fx_test\n");
   test_duck();
@@ -3228,6 +3378,9 @@ int main(void) {
   test_multiband();
   test_multiband_reading();
   test_dynamics_curves();
+  test_saturator_curve();
+  test_utility_levels();
+  test_transient_panel();
   test_bands_blocks();
   test_updown();
   test_updown_power();

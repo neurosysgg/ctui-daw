@@ -333,6 +333,9 @@ src/ui/                  the screen's logic, no ctui
   bars.c                 a graphic EQ's bands as bars
   curve.c                an EQ's curve: its nodes, response, spectrum
   filterbank.c           a vocoder's filterbank: its bands live, handles
+  shaper.c               a saturator's curve: handles, the input swept
+  levels.c               a gain tool's levels in and out: handles
+  onset.c                a transient shaper's hit shaped, its gain live
   transfer.c             a dynamics device's transfer curve: handles, meter
   paramlist.c            a plugin's parameters
   browser.c              the browser
@@ -367,6 +370,9 @@ src/ui/screen/           the screen itself, on ctui
   bars_view.c            a graphic EQ's bars
   curve_view.c           an EQ's curve
   fbank_view.c           a vocoder's filterbank
+  shaper_view.c          a saturator's curve
+  levels_view.c          a gain tool's levels
+  onset_view.c           a transient shaper's hit
   transfer_view.c        a dynamics device's transfer curve
   monitor_view.c         a monitor's panel
   browser_view.c         the browser

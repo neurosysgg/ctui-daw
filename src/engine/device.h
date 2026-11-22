@@ -293,6 +293,9 @@ typedef enum {
   DAW_PICTURE_TRANSFER,   /* a dynamics device's level out against in */
   DAW_PICTURE_BARS,       /* a graphic EQ's bands as bars, drawn */
   DAW_PICTURE_FILTERBANK, /* a vocoder's bands, their envelopes live */
+  DAW_PICTURE_SHAPER,     /* a saturator's curve, a sample out against in */
+  DAW_PICTURE_LEVELS,     /* a gain tool's levels in and out, its gain */
+  DAW_PICTURE_TRANSIENT,  /* a transient shaper's hit shaped, its gain live */
 } DAW_PICTURE_KIND;
 
 typedef struct {

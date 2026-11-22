@@ -14,11 +14,14 @@
 #include "daw_test.h"
 #include "engine/control.h"
 #include "engine/effects/dynamics.h"
+#include "engine/effects/effects.h"
 #include "engine/effects/eq8.h"
 #include "engine/effects/graphiceq.h"
 #include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
+#include "engine/effects/transient.h"
 #include "engine/effects/updown.h"
+#include "engine/effects/utility.h"
 #include "engine/effects/vocoder.h"
 #include "engine/instruments/fm.h"
 #include "engine/instruments/synth.h"
@@ -36,14 +39,17 @@
 #include "ui/inputs.h"
 #include "ui/keys.h"
 #include "ui/layout.h"
+#include "ui/levels.h"
 #include "ui/lfoedit.h"
 #include "ui/mapping.h"
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
 #include "ui/monitor.h"
+#include "ui/onset.h"
 #include "ui/paramlist.h"
 #include "ui/picker.h"
 #include "ui/rackmod.h"
+#include "ui/shaper.h"
 #include "ui/tempolane.h"
 #include "ui/transfer.h"
 
@@ -1277,6 +1283,270 @@ static void test_bars(void) {
  * gate up it; Noise's knobs for the noise carrier, Tracking's for pitch
  * tracking; each group once (its Vocodex knobs gathered into theirs); a
  * band's column; readings falling; the pixels */
+/* g2: the Saturation's curve -- its drive up the plot and its bias across
+ * it as handles, no knobs; the curve against the dry line; the input's
+ * peak falling; the pixels */
+static void test_shaper(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.saturator");
+  DAW_UI_SHAPER sh;
+  DAW_TEST_ASSERT(daw_ui_shaper(d, &d->type->pictures[0], &sh) &&
+                      sh.drive == SAT_DRIVE && sh.bias == SAT_BIAS,
+                  "its drive and bias");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int dr = -1, bi = -1, knob = 0, curve = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    dr = sl->kind == DAW_UI_SLOT_HANDLE && sl->param == SAT_DRIVE ? i : dr;
+    bi = sl->kind == DAW_UI_SLOT_HANDLE && sl->param == SAT_BIAS ? i : bi;
+    knob += sl->kind == DAW_UI_SLOT_KNOB &&
+            (sl->param == SAT_DRIVE || sl->param == SAT_BIAS);
+    curve += sl->kind == DAW_UI_SLOT_KNOB && sl->param == SAT_CURVE;
+  }
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  DAW_UI_SHAPER_GEO g;
+  daw_ui_shaper_geo(pn->views[0].w, pn->views[0].h, &g);
+  DAW_TEST_ASSERT(dr >= 0 && bi >= 0 && !knob && curve == 1 &&
+                      lo.slot[dr].axis && !lo.slot[bi].axis &&
+                      lo.slot[bi].w == g.plot_w && lo.slot[dr].h == g.plot_h &&
+                      pn->n_groups == 2 && g.figures == 0,
+                  "the drive up its plot, the bias across, no knobs; the "
+                  "curve a knob; Shaper and Out");
+  /* a press low on the plot's right edge: the drive, put there */
+  const DAW_UI_SLOT *ds = &lo.slot[dr < 0 ? 0 : dr];
+  DAW_TEST_ASSERT(
+      daw_ui_hit(&lo, ds->row + ds->h - 1, ds->col + g.plot_w - 1).index ==
+              dr &&
+          fabsf(daw_ui_handle_value(ds, 0.0) + 12.0f) < 0.01f,
+      "a press at its foot by the edge the drive's: -12 dB");
+  const DAW_UI_SLOT *bs = &lo.slot[bi < 0 ? 0 : bi];
+  DAW_TEST_ASSERT(daw_ui_hit(&lo, bs->row + 1, bs->col + g.plot_w / 2).index ==
+                      bi,
+                  "one at the head by the middle the bias's");
+  /* the curve: soft at +6 dB, above the dry line right of 0, on it at 0 */
+  enum { W = 20, H = 10 };
+  uint32_t c[W * H], dry[W * H];
+  daw_ui_shaper_braille(d, 0, W, H, c);
+  daw_ui_shaper_braille(d, -1, W, H, dry);
+  const float o = daw_ui_shaper_out(d, 0.25f, 0);
+  DAW_TEST_ASSERT(o > 0.4f && o < 0.6f &&
+                      daw_ui_shaper_out(d, 0.0f, 0) == 0.0f && dry[W - 1] &&
+                      c[(H - 1) * W] && !c[W * H - 1] &&
+                      !daw_ui_shaper_spread(d),
+                  "0.25 in, %.2f out; the dry line to the top right, the "
+                  "curve from the bottom left; one curve",
+                  (double)o);
+  d->params[SAT_SPREAD] = 0.2f;
+  DAW_TEST_ASSERT(daw_ui_shaper_spread(d) && daw_ui_shaper_out(d, 0.1f, 0) !=
+                                                 daw_ui_shaper_out(d, 0.1f, 1),
+                  "spread: two curves");
+  d->params[SAT_SPREAD] = 0.0f;
+  /* the readings: none, a peak falling 24 dB/s once they stop */
+  DAW_UI_SHAPER_SHOWN v = {0};
+  daw_ui_shaper_update(&v, NULL, 0.1);
+  DAW_TEST_ASSERT(!isfinite(v.level) && daw_ui_shaper_peak(&v) == 0.0f,
+                  "nothing playing");
+  v.level = -6.0f;
+  daw_ui_shaper_update(&v, NULL, 0.25);
+  DAW_TEST_ASSERT(fabsf(v.level + 12.0f) < 0.01f &&
+                      fabsf(daw_ui_shaper_peak(&v) - 0.2512f) < 0.001f,
+                  "falling: %.1f dB, %.3f", (double)v.level,
+                  (double)daw_ui_shaper_peak(&v));
+  /* the pixels: the curve's swept stretch in its meter zone, the rest in
+   * the line's colour, the bias's head */
+  enum { CW = 8, CH = 16 };
+  static unsigned char px[W * CW * H * CH * 4];
+  const DAW_UI_SHAPER_COLORS *k = &daw_ui_shaper_colors;
+  daw_ui_shaper_paint(d, &sh, &v, -1, 0, k, W, H, CW, CH, px);
+#define SPX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
+#define SY(s) (int)lround((H - 0.5 - daw_ui_shaper_at((s), H)) * CH)
+#define SX(s) (int)lround((daw_ui_shaper_at((s), W) + 0.5) * CW)
+  DAW_TEST_ASSERT(memcmp(SPX(SX(0.1f), SY(daw_ui_shaper_out(d, 0.1f, 0))),
+                         daw_ui_bands_colors.zone[daw_ui_bands_zone(v.level)],
+                         3) == 0,
+                  "the swept stretch in its meter zone");
+  DAW_TEST_ASSERT(
+      memcmp(SPX(SX(0.8f), SY(daw_ui_shaper_out(d, 0.8f, 0))), k->line, 3) == 0,
+      "past it the line's colour");
+  DAW_TEST_ASSERT(memcmp(SPX(SX(0.0f), 1), k->handle, 3) == 0,
+                  "the bias's head");
+#undef SPX
+#undef SY
+#undef SX
+  daw_project_free(p);
+}
+
+/* g2: the Gain Tool's levels -- its gain and balance as handles across
+ * tracks of their own, no knobs; the bars' fill; readings watched for, and
+ * falling; the pixels */
+static void test_levels(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.utility");
+  DAW_UI_LEVELS lv;
+  DAW_TEST_ASSERT(daw_ui_levels(d, &d->type->pictures[0], &lv) &&
+                      lv.gain == UT_GAIN && lv.balance == UT_BALANCE &&
+                      lv.gain_lo == DAW_UTILITY_FLOOR_DB && lv.gain_hi == 35.0f,
+                  "its gain (-70 .. 35) and balance");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int gi = -1, bi = -1, knob = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    gi = sl->kind == DAW_UI_SLOT_HANDLE && sl->param == UT_GAIN ? i : gi;
+    bi = sl->kind == DAW_UI_SLOT_HANDLE && sl->param == UT_BALANCE ? i : bi;
+    knob += sl->kind == DAW_UI_SLOT_KNOB &&
+            (sl->param == UT_GAIN || sl->param == UT_BALANCE);
+  }
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  int view = -1;
+  for (int v2 = 0; v2 < pn->n_views; v2++) {
+    view = pn->views[v2].pic == 0 ? v2 : view;
+  }
+  DAW_UI_LEVELS_GEO g;
+  daw_ui_levels_geo(pn->views[view < 0 ? 0 : view].w,
+                    pn->views[view < 0 ? 0 : view].h, &g);
+  DAW_TEST_ASSERT(view >= 0 && gi >= 0 && bi >= 0 && !knob &&
+                      lo.slot[gi].h == 1 && lo.slot[bi].h == 1 &&
+                      lo.slot[gi].row != lo.slot[bi].row &&
+                      lo.slot[gi].w == g.w && g.figures == 0 && g.bar[0] == 1 &&
+                      g.bar[3] == 5 && g.scale == 6,
+                  "both across a row of their own, no knobs; the bars in "
+                  "and out, the scale");
+  const DAW_UI_SLOT *gs = &lo.slot[gi < 0 ? 0 : gi];
+  const int zx = (int)lround(daw_ui_handle_x(gs, 0.0f));
+  DAW_TEST_ASSERT(daw_ui_hit(&lo, gs->row, gs->col + gs->w - 1).index == gi &&
+                      fabsf(daw_ui_handle_value(gs, gs->w - 1) - 35.0f) <
+                          0.01f &&
+                      zx == (int)lround(70.0 / 105.0 * (gs->w - 1)),
+                  "a press at its end the gain's: +35; 0 dB two thirds along");
+  DAW_TEST_ASSERT(daw_ui_levels_fill(0.0f, 10) ==
+                          (int)lround(60.0 / 66.0 * 80) &&
+                      daw_ui_levels_fill(-INFINITY, 10) == 0 &&
+                      daw_ui_levels_fill(12.0f, 10) == 80,
+                  "the fill: 0 dB 60 of 66, none, past the top whole");
+  /* the readings: asked for while drawn, the first not shown, then */
+  const DAW_SETUP setup = {.rate = 48000, .max_block = 512};
+  void *st = calloc(1, daw_utility_type.size(&setup));
+  daw_utility_type.init(st, &setup, NULL);
+  DAW_UI_LEVELS_SHOWN v = {0};
+  daw_ui_levels_update(&v, st, 48000, 0.0);
+  DAW_FX_LEVELS *m = daw_utility_levels(st);
+  DAW_TEST_ASSERT(atomic_load(&m->watch) == 24000 && !isfinite(v.level[2]),
+                  "drawn: half a second asked for; nothing yet");
+  m->peak[DAW_FX_OUT_L] = 0.5f;
+  daw_fx_levels_publish(m);
+  daw_ui_levels_update(&v, st, 48000, 0.02);
+  DAW_TEST_ASSERT(fabsf(v.level[2] + 6.02f) < 0.01f, "a peak of 0.5: %.2f dB",
+                  (double)v.level[2]);
+  daw_ui_levels_update(&v, NULL, 48000, 0.25);
+  DAW_TEST_ASSERT(fabsf(v.level[2] + 12.02f) < 0.01f, "falling: %.2f",
+                  (double)v.level[2]);
+  free(st);
+  /* the pixels: a bar lit in its zones to its level, the rest its track */
+  enum { W = 19, H = 5, CW = 8, CH = 16 };
+  static unsigned char px[W * CW * H * CH * 4];
+  const int rows[4] = {0, 1, 3, 4};
+  DAW_UI_LEVELS_SHOWN pv = {{-30.0f, -INFINITY, -1.0f, -INFINITY}, 0, 0, 1};
+  const DAW_UI_LEVELS_COLORS *k = &daw_ui_levels_colors;
+  daw_ui_levels_paint(&pv, rows, 0, k, W, H, CW, CH, px);
+#define LPX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
+  const int mid = CH / 2;
+  DAW_TEST_ASSERT(memcmp(LPX(3, mid), daw_ui_bands_colors.zone[0], 3) == 0 &&
+                      memcmp(LPX(W * CW - 3, mid), k->track, 3) == 0 &&
+                      memcmp(LPX(3, CH + mid), k->track, 3) == 0 &&
+                      memcmp(LPX((int)((daw_ui_levels_x(-2.0f, W) + 0.5) * CW),
+                                 3 * CH + mid),
+                             daw_ui_bands_colors.zone[2], 3) == 0,
+                  "in left lit green from its foot, unlit at its end; in "
+                  "right none; out left red near 0 dB");
+#undef LPX
+  daw_project_free(p);
+}
+
+/* g2: the Transient Shaper's hit -- its attack, pump and sustain up the
+ * shape, each over its stretch (the pump's down as it deepens), no knobs;
+ * a press by the column; the history kept while it comes, gone after; the
+ * pixels */
+static void test_onset(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.transient");
+  DAW_UI_ONSET on;
+  DAW_TEST_ASSERT(daw_ui_onset(d, &d->type->pictures[0], &on) &&
+                      on.attack == TS_ATTACK && on.pump == TS_PUMP &&
+                      on.sustain == TS_SUSTAIN,
+                  "its attack, pump and sustain");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int at[3] = {-1, -1, -1}, knob = 0;
+  const uint32_t want[3] = {TS_ATTACK, TS_PUMP, TS_SUSTAIN};
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    for (int j = 0; j < 3; j++) {
+      at[j] =
+          sl->kind == DAW_UI_SLOT_HANDLE && sl->param == want[j] ? i : at[j];
+      knob += sl->kind == DAW_UI_SLOT_KNOB && sl->param == want[j];
+    }
+  }
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  DAW_UI_ONSET_GEO g;
+  daw_ui_onset_geo(pn->views[0].w, pn->views[0].h, &g);
+  const DAW_UI_SLOT *a = &lo.slot[at[0] < 0 ? 0 : at[0]],
+                    *pm = &lo.slot[at[1] < 0 ? 0 : at[1]],
+                    *su = &lo.slot[at[2] < 0 ? 0 : at[2]];
+  DAW_TEST_ASSERT(at[0] >= 0 && at[1] >= 0 && at[2] >= 0 && !knob && a->axis &&
+                      pm->axis && su->axis && pm->col == a->col + a->w &&
+                      su->col == pm->col + pm->w && a->h == g.shape_h &&
+                      pn->views[0].w == 32 && g.shape_h == 6 && g.hist_h == 4 &&
+                      g.axis == 7,
+                  "the three up the shape side by side, no knobs; the shape "
+                  "6 rows, the history 4, a 32-column picture");
+  DAW_TEST_ASSERT(daw_ui_hit(&lo, a->row, pm->col + 1).index == at[1] &&
+                      daw_ui_hit(&lo, a->row + a->h - 1, su->col + 4).index ==
+                          at[2] &&
+                      daw_ui_handle_value(pm, 0.0) == 100.0f &&
+                      daw_ui_handle_value(pm, pm->h - 1) == 0.0f,
+                  "a press in the pump's stretch its, in the tail's the "
+                  "sustain's; the pump 100 at its foot, 0 at its head");
+  /* the history: none unwatched, kept while it comes, gone after */
+  DAW_UI_ONSET_SHOWN v = {0};
+  daw_ui_onset_update(&v, NULL, 48000, 0.1);
+  DAW_TEST_ASSERT(!v.live && daw_ui_onset_gain_now(&v) == 0.0f,
+                  "nothing playing");
+  v.live = 1;
+  v.gain[DAW_TS_TRACE - 1] = 4.0f;
+  DAW_TEST_ASSERT(daw_ui_onset_gain_now(&v) == 4.0f, "the newest gain");
+  daw_ui_onset_update(&v, NULL, 48000, 0.3);
+  DAW_TEST_ASSERT(!v.live && v.gain[DAW_TS_TRACE - 1] == 0.0f, "stopped: gone");
+  /* the pixels: at the defaults the shaped on the hit (the line's colour);
+   * attack up, the onset in the lift's; the focused handle white */
+  enum { W = 31, H = 6, CW = 8, CH = 16 };
+  static unsigned char px[W * CW * H * CH * 4];
+  const DAW_UI_ONSET_COLORS *k = &daw_ui_onset_colors;
+  float hit[W * CW], shaped[W * CW];
+  daw_ui_onset_response(d, 48000, W * CW, hit, shaped);
+#define OPX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
+#define OY(db) (int)lround((H - 0.5 - daw_ui_onset_y((db), H)) * CH)
+  daw_ui_onset_paint_shape(d, &on, 48000, -1, 0, k, 6, 12, W, H, CW, CH, px);
+  const int lx = W * CW - 10;
+  DAW_TEST_ASSERT(memcmp(OPX(lx, OY(shaped[lx])), k->line, 3) == 0,
+                  "at its defaults the shaped on the hit");
+  d->params[TS_ATTACK] = 100.0f;
+  daw_ui_onset_response(d, 48000, W * CW, hit, shaped);
+  daw_ui_onset_paint_shape(d, &on, 48000, 0, 0, k, 6, 12, W, H, CW, CH, px);
+  DAW_TEST_ASSERT(memcmp(OPX(2, OY(shaped[2])), k->lift, 3) == 0 &&
+                      memcmp(OPX(3 * CW, (int)lround(0.5 * CH)), k->focus, 3) ==
+                          0,
+                  "attack +100: the onset raised; its handle at the top, "
+                  "focused");
+#undef OPX
+#undef OY
+  daw_project_free(p);
+}
+
 static void test_fbank(void) {
   DAW_PROJECT *p = daw_project_new(48000);
   DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
@@ -3172,6 +3442,9 @@ int main(void) {
   test_transfer();
   test_bars();
   test_fbank();
+  test_shaper();
+  test_levels();
+  test_onset();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

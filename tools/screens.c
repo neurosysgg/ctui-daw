@@ -46,6 +46,13 @@
  *   vocoder  the same song: the Vocoder from the picker, its filterbank:
  *            its low, high and gate clicked, the gate stepped; the carrier
  *            to pitch tracking
+ *   gaintool the same song: the Gain Tool from the picker, its levels: the
+ *            gain clicked, stepped; the balance clicked
+ *   transient the same song: the Transient Shaper from the picker, its hit
+ *            shaped: the pump and the sustain clicked, the attack stepped
+ *   saturation the same song: Saturation from the picker, its curve: the
+ *            bias clicked, the keys on to the drive, stepped; the curve
+ *            stepped to fold
  *   nested   the same song: the sine's voice grouped into racks four
  *            deep (on the same rows as the rest), the outer one's list
  *            and knobs shown from its strip, the second folded
@@ -450,6 +457,71 @@ static const CTUI_HARNESS_STEP vocoder_steps[] = {
     D,
     CTUI_HS_CLICK(24, 26),
     K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP),
+    D,
+    BYE};
+
+/* g2: Saturation (the picker searched), its curve -- its bias clicked
+ * right (the nearest handle), the keys back to its drive, stepped up; the
+ * curve stepped to fold */
+static const CTUI_HARNESS_STEP saturation_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K(F6),
+    K("M"),
+    K("a"),
+    K("saturation"),
+    D,
+    K(CTUI_HK_ENTER),
+    D,
+    CTUI_HS_CLICK(37, 26),
+    D,
+    K(CTUI_HK_LEFT),
+    K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP),
+    D,
+    CTUI_HS_CLICK(49, 25),
+    K(CTUI_HK_UP CTUI_HK_UP),
+    D,
+    BYE};
+
+/* g2: the Gain Tool (the picker searched), its levels -- its gain
+ * clicked near its top, stepped down; its balance clicked left */
+static const CTUI_HARNESS_STEP gaintool_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K(F6),
+    K("M"),
+    K("a"),
+    K("gain tool"),
+    D,
+    K(CTUI_HK_ENTER),
+    D,
+    CTUI_HS_CLICK(85, 33),
+    K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN),
+    D,
+    CTUI_HS_CLICK(73, 34),
+    D,
+    BYE};
+
+/* g2: the Transient Shaper (the picker searched), its hit shaped -- the
+ * pump's stretch clicked low (deep), the tail's low (sustain cut), stepped
+ * up; the keys back to the attack, stepped up */
+static const CTUI_HARNESS_STEP transient_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K(F6),
+    K("M"),
+    K("a"),
+    K("transient"),
+    D,
+    K(CTUI_HK_ENTER),
+    D,
+    CTUI_HS_CLICK(31, 30),
+    D,
+    CTUI_HS_CLICK(46, 31),
+    K(CTUI_HK_UP CTUI_HK_UP),
+    D,
+    K(CTUI_HK_LEFT CTUI_HK_LEFT),
+    K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP),
     D,
     BYE};
 
@@ -1208,6 +1280,9 @@ static const struct {
              {"dynamics", dynamics_steps, 1, 41, 200},
              {"geq", geq_steps, 1, 41, 200},
              {"vocoder", vocoder_steps, 1, 41, 200},
+             {"saturation", saturation_steps, 1, 41, 200},
+             {"gaintool", gaintool_steps, 1, 41, 200},
+             {"transient", transient_steps, 1, 41, 200},
              {"duck", duck_steps, 1, 41, 200},
              {"monitors", monitors_steps, 1, 41, 200},
              {"split", split_steps, 1, 41, 200},

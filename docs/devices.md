@@ -605,6 +605,15 @@ Raises or lowers onsets and tails, found by comparing fast and slow followers.
 Pump adds a dip after an onset, speed scales how fast it falls. Clip limits the
 output. An output gain and dry / wet follow.
 
+Its panel starts with what it does to a hit: a level jumping to -6 dB and falling
+60 dB a second, drawn dim, and the same through the device's own followers over
+0.4 s -- blue where it's raised, red where it's cut. The attack, pump and sustain
+are ◆ handles up the picture, each over its own stretch of it (the onset, the dip
+after it, the tail); the pump's goes down as the dip deepens. Under it, while it
+plays and the panel is on screen, a line about the middle shows the gain it has
+put on over the last 0.7 s, the level it follows dim behind; the gain now is shown
+in dB at the top right.
+
 <!-- params daw.transient -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |
@@ -993,18 +1002,26 @@ A drive into one of seven curves, with bias, spread, dynamics, an output gain an
 dry / wet. DC is filtered out after. Off, a hard drive aliases; oversampling runs
 the curve at four times the rate.
 
+Its panel starts with the curve: a sample out against a sample in, -1 .. 1 both
+ways, over the dry line. It includes the drive, bias, dynamics (as a steady level
+sees it), mix and output; with a spread the right channel's curve is drawn dim
+beside the left's. The drive is a ◀ handle up the plot's right edge (-12 .. 36
+dB) and the bias a ▼ handle across it; clicking the plot moves the nearest one to
+the pointer. While it plays, the stretch of the curve the input sweeps (its peak
+either way) is lit in its meter zone, and the peak is shown in dB.
+
 <!-- params daw.saturator -->
-| ID | Parameter | Range | Default | Automated |
-| --- | --- | --- | --- | --- |
-| 1 | drive | -12 .. 36 dB | 6 dB | yes |
-| 2 | curve | soft, hard, fold, tube, root, tanh, quintic | soft | yes |
-| 3 | output | -36 .. 12 dB | 0 dB | yes |
-| 4 | dry/wet | 0 .. 100 % | 100 % | yes |
-| 5 | bias | -1 .. 1 | 0 | yes |
-| 6 | spread | 0 .. 1 | 0 | yes |
-| 7 | dynamics | 0 .. 100 % | 0 % | yes |
-| 8 | dc filter | 10 Hz, 30 Hz, off | 10 Hz | yes |
-| 9 | oversampling | off, 4x, filtered | off | yes |
+| Group | ID | Parameter | Range | Default | Automated |
+| --- | --- | --- | --- | --- | --- |
+| Shaper | 1 | drive | -12 .. 36 dB | 6 dB | yes |
+| Shaper | 2 | curve | soft, hard, fold, tube, root, tanh, quintic | soft | yes |
+| Out | 3 | output | -36 .. 12 dB | 0 dB | yes |
+| Out | 4 | dry/wet | 0 .. 100 % | 100 % | yes |
+| Shaper | 5 | bias | -1 .. 1 | 0 | yes |
+| Shaper | 6 | spread | 0 .. 1 | 0 | yes |
+| Shaper | 7 | dynamics | 0 .. 100 % | 0 % | yes |
+| Out | 8 | dc filter | 10 Hz, 30 Hz, off | 10 Hz | yes |
+| Out | 9 | oversampling | off, 4x, filtered | off | yes |
 <!-- /params -->
 
 #### udsp.clip: Soft Clip
@@ -1148,6 +1165,13 @@ A stereo signal's plumbing: which input channels, either side's phase, a DC
 filter; width (0 to 400 %) or a mid / side knob, mono, bass mono below a
 frequency, stereoize; a gain (-70 dB is silence), balance, mute, a linear level
 and a pan. Switches crossfade, so a mute or phase flip doesn't click.
+
+Its panel's Output section starts with its levels: the peaks coming in and going
+out, left over right, as bars on one scale (-60 .. +6 dB) in their meter zones,
+shown while the panel is on screen (it only measures them then). Under them the
+gain and the balance are ◆ handles on tracks of their own, ┼ marking 0 dB and the
+centre; clicking a track moves its handle to the pointer. The gain is shown in dB
+over the bars, with the louder peak out at the end.
 
 <!-- params daw.utility -->
 | Group | ID | Parameter | Range | Default | Automated |

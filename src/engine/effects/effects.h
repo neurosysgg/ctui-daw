@@ -86,6 +86,20 @@ extern const DAW_DEVICE_TYPE daw_delay_type;
 extern const DAW_DEVICE_TYPE daw_chorus_type;
 extern const DAW_DEVICE_TYPE daw_saturator_type;
 
+/* the Saturation's output for a steady input x (a sample's value, -1..1
+ * full scale) on channel c (0 left, 1 right: the spread's two biases),
+ * from its parameters: drive, curve, bias, dynamics (its follower at |x|),
+ * the mix and the output gain -- its DC filter and oversampling aside */
+float daw_saturator_curve(const float *params, float x, int c);
+
+/* what it published last (its panel's): its input's peak over a block,
+ * the blocks it's made */
+typedef struct {
+  float level;
+  uint32_t blocks;
+} DAW_SAT_READING;
+void daw_saturator_read(const void *st, DAW_SAT_READING *out);
+
 enum { DIS_AMOUNT, DIS_FREQ, DIS_PINCH, DIS_SPREAD, DIS_MIX, DIS_PARAMS };
 
 extern const DAW_DEVICE_TYPE daw_disperser_type;

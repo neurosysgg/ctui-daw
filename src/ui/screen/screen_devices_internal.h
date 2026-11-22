@@ -228,6 +228,16 @@ void daw_screen_bars_free(SCREEN *s);
 /* fbank_view.c: a vocoder's filterbank (ui/filterbank.h), live */
 void daw_screen_fbank_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 void daw_screen_fbank_free(SCREEN *s);
+/* shaper_view.c: a saturator's curve (ui/shaper.h), its input live */
+void daw_screen_shaper_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_shaper_free(SCREEN *s);
+/* levels_view.c: a gain tool's levels (ui/levels.h), live */
+void daw_screen_levels_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_levels_free(SCREEN *s);
+/* onset_view.c: a transient shaper's hit shaped (ui/onset.h), its gain
+ * live */
+void daw_screen_onset_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_onset_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

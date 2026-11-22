@@ -93,6 +93,69 @@ static inline void daw_fx_meter_read(const DAW_FX_METER *m, float *level,
                                  memory_order_relaxed);
 }
 
+/* a device's levels in and out, left and right (its panel's meters), taken
+ * only while watched: the UI side sets watch to the frames it wants them
+ * for yet (half a second, every frame it draws them), process() counts it
+ * down -- unwatched, a load a block. Each block's peaks published at its
+ * end; nothing in the output moves */
+enum { DAW_FX_IN_L, DAW_FX_IN_R, DAW_FX_OUT_L, DAW_FX_OUT_R, DAW_FX_LEVELS_N };
+typedef struct {
+  _Atomic uint32_t watch;
+  float peak[DAW_FX_LEVELS_N];
+  _Atomic uint32_t level[DAW_FX_LEVELS_N], blocks;
+} DAW_FX_LEVELS;
+
+/* the realtime side's, at a block's start: whether it's watched (counted
+ * down by frames) */
+static inline int daw_fx_levels_on(DAW_FX_LEVELS *m, uint32_t frames) {
+  const uint32_t want = atomic_load_explicit(&m->watch, memory_order_relaxed);
+  if (!want) {
+    return 0;
+  }
+  atomic_store_explicit(&m->watch, want > frames ? want - frames : 0,
+                        memory_order_relaxed);
+  return 1;
+}
+
+/* frames of x (interleaved stereo) into the peaks at at (DAW_FX_IN_L or
+ * DAW_FX_OUT_L) and the next */
+static inline void daw_fx_levels_peak(DAW_FX_LEVELS *m, int at, const float *x,
+                                      uint32_t frames) {
+  float l = m->peak[at], r = m->peak[at + 1];
+  for (uint32_t i = 0; i < frames; i++) {
+    const float a = x[2 * i] < 0.0f ? -x[2 * i] : x[2 * i];
+    const float b = x[2 * i + 1] < 0.0f ? -x[2 * i + 1] : x[2 * i + 1];
+    l = a > l ? a : l;
+    r = b > r ? b : r;
+  }
+  m->peak[at] = l;
+  m->peak[at + 1] = r;
+}
+
+/* the block's end: its peaks out, started over */
+static inline void daw_fx_levels_publish(DAW_FX_LEVELS *m) {
+  for (int k = 0; k < DAW_FX_LEVELS_N; k++) {
+    daw_fx_publish(&m->level[k], m->peak[k]);
+    m->peak[k] = 0.0f;
+  }
+  atomic_fetch_add_explicit(&m->blocks, 1, memory_order_relaxed);
+}
+
+/* the UI side's: watched for frames more */
+static inline void daw_fx_levels_watch(DAW_FX_LEVELS *m, uint32_t frames) {
+  atomic_store_explicit(&m->watch, frames, memory_order_relaxed);
+}
+
+/* what it published last, from any thread */
+static inline void daw_fx_levels_read(const DAW_FX_LEVELS *m, float *level,
+                                      uint32_t *blocks) {
+  for (int k = 0; k < DAW_FX_LEVELS_N; k++) {
+    level[k] = daw_fx_reading(&m->level[k]);
+  }
+  *blocks = atomic_load_explicit((_Atomic uint32_t *)&m->blocks,
+                                 memory_order_relaxed);
+}
+
 /* the frames to the control period's next boundary from pos (0..STEP-1),
  * at most n */
 static inline uint32_t daw_fx_chunk(uint32_t pos, uint32_t n) {

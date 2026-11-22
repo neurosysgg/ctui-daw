@@ -706,16 +706,19 @@ static const UDSP_SOS_SECTION KHS_DIST[] = {
  * back after -- g = 1 - dynamics + dynamics * the level, a follower on
  * |x| per channel (the gap halved each millisecond rising, a 36 ms
  * release), so at 100 % the curve sees every level as 1 */
+enum { G_SHAPER, G_SAT_OUT };
+static const char *const SAT_GROUPS[] = {"Shaper", "Out"};
 static const DAW_PARAM_INFO SAT_INFO[SAT_PARAMS] = {
-    {1, "drive", "dB", -12, 36, 6, LIN, NULL, A, 0, NULL},
-    {2, "curve", "", 0, UDSP_SHAPES - 1, 0, LIST, CURVES, A, 0, NULL},
-    {3, "output", "dB", -36, 12, 0, LIN, NULL, A, 0, NULL},
-    {4, "dry/wet", "%", 0, 100, 100, LIN, NULL, A, 0, "mix"},
-    {5, "bias", "", -1, 1, 0, LIN, NULL, A, 0, NULL},
-    {6, "spread", "", 0, 1, 0, LIN, NULL, A, 0, NULL},
-    {7, "dynamics", "%", 0, 100, 0, LIN, NULL, A, 0, "dyn"},
-    {8, "dc filter", "", 0, 2, 0, LIST, SAT_DCS, A, 0, "dc"},
-    {9, "oversampling", "", 0, 2, 0, LIST, SAT_OVERSAMPLINGS, A, 0, "os"},
+    {1, "drive", "dB", -12, 36, 6, LIN, NULL, A, G_SHAPER, NULL},
+    {2, "curve", "", 0, UDSP_SHAPES - 1, 0, LIST, CURVES, A, G_SHAPER, NULL},
+    {3, "output", "dB", -36, 12, 0, LIN, NULL, A, G_SAT_OUT, NULL},
+    {4, "dry/wet", "%", 0, 100, 100, LIN, NULL, A, G_SAT_OUT, "mix"},
+    {5, "bias", "", -1, 1, 0, LIN, NULL, A, G_SHAPER, NULL},
+    {6, "spread", "", 0, 1, 0, LIN, NULL, A, G_SHAPER, NULL},
+    {7, "dynamics", "%", 0, 100, 0, LIN, NULL, A, G_SHAPER, "dyn"},
+    {8, "dc filter", "", 0, 2, 0, LIST, SAT_DCS, A, G_SAT_OUT, "dc"},
+    {9, "oversampling", "", 0, 2, 0, LIST, SAT_OVERSAMPLINGS, A, G_SAT_OUT,
+     "os"},
 };
 
 typedef struct {
@@ -730,6 +733,7 @@ typedef struct {
   int os;          /* SAT_OS_* */
   UDSP_OS ov;
   UDSP_SOS post;               /* Kilohearts': its filters */
+  DAW_FX_METER m;              /* the input's peak: the panel's */
   float hi[8 * DAW_MAX_BLOCK]; /* a block at 4x */
 } SAT;
 
@@ -761,6 +765,7 @@ static void sat_init(void *st, const DAW_SETUP *s, const void *data) {
   t->att4 = (float)udsp_exp2(-1000.0 / (4.0 * s->rate));
   t->rel4 = (float)udsp_exp2(-1.4426950408889634 * 1000.0 / (144.0 * s->rate));
   t->rate = (float)s->rate;
+  daw_fx_meter_init(&t->m);
   sat_dc(t, 0);
 }
 
@@ -876,6 +881,7 @@ static void sat_os(SAT *t, float *io, uint32_t frames) {
 
 static void sat_render(void *st, float *io, uint32_t frames) {
   SAT *t = st;
+  daw_fx_meter_peak(&t->m, io, frames);
   if (t->os != SAT_OS_OFF) {
     for (uint32_t k = 0; k < frames; k += DAW_MAX_BLOCK) {
       const uint32_t n =
@@ -922,9 +928,34 @@ static uint32_t sat_latency(const void *st) {
 }
 
 static void sat_process(void *st, const DAW_PROCESS *p) {
-  ((SAT *)st)->live = 1;
+  SAT *t = st;
+  t->live = 1;
   daw_process_split(st, p, &SAT_SPLIT);
+  daw_fx_meter_publish(&t->m, 1.0f);
 }
+
+float daw_saturator_curve(const float *params, float x, int c) {
+  const UDSP_SHAPE curve = (UDSP_SHAPE)(int)params[SAT_CURVE];
+  const float g = daw_fx_db(params[SAT_DRIVE]);
+  const float o = daw_fx_db(params[SAT_OUTPUT]);
+  const float m = params[SAT_MIX] * 0.01f, d = params[SAT_DYNAMICS] * 0.01f;
+  const float b = c ? params[SAT_BIAS] - params[SAT_SPREAD]
+                    : params[SAT_BIAS] + params[SAT_SPREAD];
+  /* (the follower settled on a steady level: |x|) */
+  const float l = 1.0f - d + d * fabsf(x), lv = l > 1e-6f ? l : 1e-6f;
+  const float w =
+      lv * (udsp_shape1(curve, x * g / lv + b) - udsp_shape1(curve, b));
+  return (x * (1.0f - m) + w * m) * o;
+}
+
+void daw_saturator_read(const void *st, DAW_SAT_READING *out) {
+  float gain;
+  daw_fx_meter_read(&((const SAT *)st)->m, &out->level, &gain, &out->blocks);
+}
+
+static const uint32_t SAT_HANDLES[] = {SAT_DRIVE, SAT_BIAS};
+static const DAW_PICTURE SAT_PICTURES[] = {
+    {G_SHAPER, DAW_PICTURE_SHAPER, 0, 1, SAT_HANDLES, N(SAT_HANDLES), 0, 0}};
 
 const DAW_DEVICE_TYPE daw_saturator_type = {
     .id = "daw.saturator",
@@ -937,6 +968,10 @@ const DAW_DEVICE_TYPE daw_saturator_type = {
     .set_param = sat_set,
     .process = sat_process,
     .latency = sat_latency,
+    .groups = SAT_GROUPS,
+    .n_groups = N(SAT_GROUPS),
+    .pictures = SAT_PICTURES,
+    .n_pictures = N(SAT_PICTURES),
 };
 
 /* --- daw.disperser (d10b) ----------------------------------------------- */

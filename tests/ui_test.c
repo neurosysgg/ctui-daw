@@ -54,6 +54,7 @@
 #include "ui/rackmod.h"
 #include "ui/response.h"
 #include "ui/shaper.h"
+#include "ui/steps.h"
 #include "ui/taps.h"
 #include "ui/tempolane.h"
 #include "ui/transfer.h"
@@ -1886,6 +1887,45 @@ static void test_response(void) {
                       memcmp(RPX(nxp, nyp), k->node, 3) == 0,
                   "the lift tinted at the low end, the low node");
 #undef RPX
+  daw_project_free(p);
+}
+
+/* g2: the Arpeggiator's pattern -- its picture in Style, no handles; the
+ * pattern kept until a setting moves, an octave of rows at least; the
+ * pixels */
+static void test_steps(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.arpeggiator");
+  DAW_TEST_ASSERT(daw_ui_steps_is(d, &d->type->pictures[0]) &&
+                      !d->type->pictures[0].handles,
+                  "its pattern, no handles");
+  static DAW_UI_STEPS st;
+  const DAW_UI_STEPS *a = daw_ui_steps(&st, d, 48000);
+  DAW_TEST_ASSERT(a && st.n == 32 && st.lo <= 60 && st.hi >= 71 &&
+                      st.hi - st.lo >= 11,
+                  "32 notes of C4 .. B4, rows %d .. %d", st.lo, st.hi);
+  st.step[0].pitch = 1;
+  daw_ui_steps(&st, d, 48000);
+  const int kept = st.step[0].pitch;
+  d->params[0] = 1.0f; /* Down */
+  daw_ui_steps(&st, d, 48000);
+  DAW_TEST_ASSERT(kept == 1 && st.step[0].pitch == 71,
+                  "kept; then Down: B4 first");
+  enum { W = 31, H = 10, CW = 8, CH = 16 };
+  static unsigned char px[W * CW * H * CH * 4];
+  const DAW_UI_STEPS_COLORS *k = &daw_ui_steps_colors;
+  daw_ui_steps_paint(&st, 0, k, W, H, CW, CH, px);
+#define SPX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
+  /* the first note: B4 at the top rows, from the left edge */
+  const double row = (double)(H * CH) / (st.hi - st.lo + 1);
+  const int y = (int)lround((st.hi - 71 + 0.5) * row);
+  DAW_TEST_ASSERT(memcmp(SPX(2, y), k->bg, 3) != 0 &&
+                      memcmp(SPX(2, y), k->beat, 3) != 0 &&
+                      memcmp(SPX(2, H * CH - 2), k->octave, 3) == 0,
+                  "the first note lit at B4's row; at the foot then only "
+                  "C4's row's tint");
+#undef SPX
   daw_project_free(p);
 }
 
@@ -3791,6 +3831,7 @@ int main(void) {
   test_decay();
   test_widths();
   test_response();
+  test_steps();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

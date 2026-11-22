@@ -300,6 +300,7 @@ typedef enum {
   DAW_PICTURE_DECAY,      /* a reverb's tail falling, by log time */
   DAW_PICTURE_WIDTHS,     /* a stereo imager's bands, each one's width */
   DAW_PICTURE_RESPONSE,   /* a device's frequency response, its handles */
+  DAW_PICTURE_STEPS,      /* an arpeggiator's pattern over a chord held */
 } DAW_PICTURE_KIND;
 
 typedef struct {

@@ -827,6 +827,10 @@ void daw_screen_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
     daw_screen_fbank_picture(s, c, panel, k);
     return;
   }
+  if (pic->kind == DAW_PICTURE_STEPS) {
+    daw_screen_steps_picture(s, c, panel, k);
+    return;
+  }
   if (pic->kind == DAW_PICTURE_RESPONSE) {
     daw_screen_response_picture(s, c, panel, k);
     return;
@@ -937,7 +941,8 @@ void daw_screen_picture_open(SCREEN *s, int panel, int pic) {
       p->kind == DAW_PICTURE_FILTERBANK || p->kind == DAW_PICTURE_SHAPER ||
       p->kind == DAW_PICTURE_LEVELS || p->kind == DAW_PICTURE_TRANSIENT ||
       p->kind == DAW_PICTURE_TAPS || p->kind == DAW_PICTURE_DECAY ||
-      p->kind == DAW_PICTURE_WIDTHS || p->kind == DAW_PICTURE_RESPONSE) {
+      p->kind == DAW_PICTURE_WIDTHS || p->kind == DAW_PICTURE_RESPONSE ||
+      p->kind == DAW_PICTURE_STEPS) {
     return; /* (its handles take the clicks) */
   }
   if (p->kind == DAW_PICTURE_SAMPLE) {

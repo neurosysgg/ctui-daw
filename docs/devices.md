@@ -295,6 +295,11 @@ Plays the held keys one at a time in one of 18 styles, at a rate synced to the
 tempo map or free, with gate, hold, offset, repeats, retrigger (on a note or a
 beat), transposed steps in semitones or the song's scale, and a velocity decay.
 
+Its panel starts with its pattern: what it plays of a Cmaj7 held for two bars at
+120 BPM, worked out by the device itself, as a small piano roll -- each note a bar
+at its pitch, as long as the gate makes it, brighter the louder. The style is
+named over it. The knobs set it; there are no handles.
+
 <!-- params daw.arpeggiator -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |

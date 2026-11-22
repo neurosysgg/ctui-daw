@@ -31,6 +31,19 @@
  * the state is fixed-size. */
 
 extern const DAW_DEVICE_TYPE daw_arp_type;
+
+/* the Arpeggiator's pattern (its panel's picture): a Cmaj7 (C4 E4 G4 B4)
+ * held from the start through it as set, the song playing at 120 BPM for
+ * `beats` quarter notes; its notes, in order: each one's pitch, velocity
+ * (0..1), start and length (quarter notes; one still on at the end ends
+ * there) -- at most cap of them, how many */
+typedef struct {
+  uint8_t pitch;
+  float velocity;
+  double beat, length;
+} DAW_ARP_STEP;
+size_t daw_arp_pattern(const float *params, uint32_t rate, double beats,
+                       DAW_ARP_STEP *out, size_t cap);
 extern const DAW_DEVICE_TYPE daw_chord_type;
 extern const DAW_DEVICE_TYPE daw_note_length_type;
 extern const DAW_DEVICE_TYPE daw_pitch_type;

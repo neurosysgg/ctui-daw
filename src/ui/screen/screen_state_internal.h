@@ -81,6 +81,7 @@
 #include "ui/response.h"
 #include "ui/roll.h"
 #include "ui/shaper.h"
+#include "ui/steps.h"
 #include "ui/taps.h"
 #include "ui/tempolane.h"
 #include "ui/timeedit.h"
@@ -877,6 +878,15 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img;
   } responses[DAW_SCREEN_BANDS];
   long long responses_tick;
+  /* the arpeggiators' patterns on screen (steps_view.c), by device: worked
+   * out once a setting, as an image (kitty) */
+  struct {
+    uint32_t id;
+    long long seen;
+    DAW_UI_STEPS st;
+    DAW_SCREEN_BAND_IMG img;
+  } steps[DAW_SCREEN_BANDS];
+  long long steps_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

@@ -251,6 +251,9 @@ void daw_screen_widths_free(SCREEN *s);
 void daw_screen_response_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
                                  int k);
 void daw_screen_response_free(SCREEN *s);
+/* steps_view.c: an arpeggiator's pattern (ui/steps.h) */
+void daw_screen_steps_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_steps_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

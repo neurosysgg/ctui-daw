@@ -1,5 +1,7 @@
+#include <stdlib.h>
 #include <string.h>
 
+#include "engine/plan/plan.h"
 #include "engine/tempo.h"
 #include "midifx.h"
 
@@ -601,6 +603,68 @@ static void arp_process(void *st, const DAW_PROCESS *p) {
   a->tr = NULL;
 }
 
+size_t daw_arp_pattern(const float *params, uint32_t rate, double beats,
+                       DAW_ARP_STEP *out, size_t cap) {
+  static const uint8_t CHORD[] = {60, 64, 67, 71};
+  ARP *a = calloc(1, sizeof *a);
+  DAW_TEMPO_MAP m;
+  if (!a || !daw_tempo_map_init(&m, daw_tempo_bpm(120000, rate))) {
+    free(a);
+    return 0;
+  }
+  const DAW_SETUP setup = {.rate = rate, .max_block = DAW_MAX_BLOCK};
+  arp_init(a, &setup, NULL);
+  for (uint32_t i = 0; i < AR_PARAMS; i++) {
+    arp_set(a, i, params[i]);
+  }
+  const double per_beat = 60.0 / 120.0 * rate;
+  const int64_t total = (int64_t)(beats * per_beat);
+  size_t n = 0;
+  for (int64_t f = 0; f < total;) {
+    const uint32_t k =
+        total - f < DAW_MAX_BLOCK ? (uint32_t)(total - f) : DAW_MAX_BLOCK;
+    DAW_NOTE_AT in[4];
+    uint32_t nin = 0;
+    for (uint32_t j = 0; f == 0 && j < sizeof CHORD; j++) {
+      in[nin++] = (DAW_NOTE_AT){0, {1, CHORD[j], 0.8f}};
+    }
+    DAW_TRANSPORT tr;
+    daw_transport_at(&tr, &m, rate, f, 1);
+    DAW_NOTE_AT o[256];
+    DAW_NOTES notes_out = {o, 0, 256};
+    const DAW_PROCESS p = {.frames = k,
+                           .notes = in,
+                           .n_notes = nin,
+                           .transport = &tr,
+                           .notes_out = &notes_out};
+    arp_process(a, &p);
+    for (uint32_t j = 0; j < notes_out.n; j++) {
+      const double at = (double)(f + o[j].offset) / per_beat;
+      if (o[j].ev.on == 1 && n < cap) {
+        out[n++] = (DAW_ARP_STEP){o[j].ev.pitch, o[j].ev.velocity, at, -1.0};
+      } else if (o[j].ev.on == 0) {
+        /* the latest of this pitch's still on */
+        for (size_t q = n; q-- > 0;) {
+          if (out[q].pitch == o[j].ev.pitch && out[q].length < 0.0) {
+            out[q].length = at - out[q].beat;
+            break;
+          }
+        }
+      }
+    }
+    f += k;
+  }
+  for (size_t q = 0; q < n; q++) {
+    out[q].length = out[q].length < 0.0 ? beats - out[q].beat : out[q].length;
+  }
+  daw_tempo_map_fini(&m);
+  free(a);
+  return n;
+}
+
+static const DAW_PICTURE AR_PICTURES[] = {
+    {0, DAW_PICTURE_STEPS, 0, 2, NULL, 0, 0, 0}};
+
 const DAW_DEVICE_TYPE daw_arp_type = {
     .id = "daw.arpeggiator",
     .name = "Arpeggiator",
@@ -613,4 +677,6 @@ const DAW_DEVICE_TYPE daw_arp_type = {
     .process = arp_process,
     .groups = AR_GROUPS,
     .n_groups = sizeof AR_GROUPS / sizeof *AR_GROUPS,
+    .pictures = AR_PICTURES,
+    .n_pictures = sizeof AR_PICTURES / sizeof *AR_PICTURES,
 };

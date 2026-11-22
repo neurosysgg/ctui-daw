@@ -1,5 +1,6 @@
 #include "daw_test.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1029,7 +1030,36 @@ static void test_saved(void) {
   daw_project_free(p);
 }
 
+/* the Arpeggiator's pattern (its panel's): Up at 1/16 over a Cmaj7, two
+ * bars at 120 BPM -- 32 notes, C E G B over and over, half a step each;
+ * a transposed step: the second pass an octave up */
+static void test_arp_pattern(void) {
+  float params[64] = {0};
+  uint32_t steps = 0;
+  for (uint32_t i = 0; i < daw_arp_type.n_params && i < 64; i++) {
+    params[i] = daw_arp_type.params[i].def;
+    steps = strcmp(daw_arp_type.params[i].name, "steps") ? steps : i;
+  }
+  DAW_ARP_STEP s[64];
+  const size_t n = daw_arp_pattern(params, RATE, 8.0, s, 64);
+  DAW_TEST_ASSERT(n == 32 && s[0].pitch == 60 && s[1].pitch == 64 &&
+                      s[3].pitch == 71 && s[4].pitch == 60 &&
+                      fabs(s[1].beat - 0.25) < 1e-6 &&
+                      fabs(s[1].length - 0.125) < 1e-6 &&
+                      fabsf(s[0].velocity - 0.8f) < 1e-6f,
+                  "Up at 1/16: %zu notes, C E G B, a quarter beat apart, "
+                  "half of it long",
+                  n);
+  params[steps] = 1;
+  const size_t m = daw_arp_pattern(params, RATE, 8.0, s, 64);
+  DAW_TEST_ASSERT(m == 32 && s[4].pitch == 72 && s[7].pitch == 83 &&
+                      s[8].pitch == 60,
+                  "a transposed step: the second pass an octave up, then "
+                  "back");
+}
+
 int main(void) {
+  test_arp_pattern();
   test_arp_up();
   test_arp_styles();
   test_arp_transpose();

@@ -340,6 +340,7 @@ src/ui/                  the screen's logic, no ctui
   decay.c                a reverb's decay: handles, its response kept
   widths.c               a stereo imager's bands: splits and widths
   response.c             a device's frequency response: nodes, its own kept
+  steps.c                an arpeggiator's pattern over a chord held
   transfer.c             a dynamics device's transfer curve: handles, meter
   paramlist.c            a plugin's parameters
   browser.c              the browser
@@ -381,6 +382,7 @@ src/ui/screen/           the screen itself, on ctui
   decay_view.c           a reverb's decay
   widths_view.c          a stereo imager's bands
   response_view.c        a device's frequency response
+  steps_view.c           an arpeggiator's pattern
   transfer_view.c        a dynamics device's transfer curve
   monitor_view.c         a monitor's panel
   browser_view.c         the browser

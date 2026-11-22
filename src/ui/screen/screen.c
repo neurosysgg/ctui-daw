@@ -997,6 +997,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_screen_decay_free(&s);
   daw_screen_widths_free(&s);
   daw_screen_response_free(&s);
+  daw_screen_steps_free(&s);
   daw_screen_lanes_free(&s);
   daw_screen_detail_free(&s);
   daw_ui_env_board_free(&s.env_board);

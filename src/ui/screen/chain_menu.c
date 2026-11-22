@@ -881,9 +881,10 @@ void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   if (s->drag_handle) {
     double x, up;
     pointer_on(s, sl, m, &x, &up);
-    x += s->grab_x; /* (a node: from where it was grabbed) */
-    if (!sl->pair) {
-      daw_screen_set_param(s, s->drag_slot, daw_ui_handle_value(sl, x));
+    x += s->grab_x;  /* (a node: from where it was grabbed) */
+    if (!sl->pair) { /* (one up its track alone: by the rows) */
+      daw_screen_set_param(s, s->drag_slot,
+                           daw_ui_handle_value(sl, sl->axis ? up : x));
       return;
     }
     /* a node's other axis too: one step */

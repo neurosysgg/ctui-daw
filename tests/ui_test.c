@@ -13,9 +13,11 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
+#include "engine/effects/dynamics.h"
 #include "engine/effects/eq8.h"
 #include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
+#include "engine/effects/updown.h"
 #include "engine/instruments/fm.h"
 #include "engine/instruments/synth.h"
 #include "engine/model.h"
@@ -39,6 +41,7 @@
 #include "ui/picker.h"
 #include "ui/rackmod.h"
 #include "ui/tempolane.h"
+#include "ui/transfer.h"
 
 static void test_keys(void) {
   DAW_KEYS k;
@@ -1055,6 +1058,140 @@ static void test_bands_lp(void) {
  * a pair of handles (a cut's frequency alone); a press the nearest node's,
  * both ways; the curve first, then Out's knobs, then the picked band's;
  * its response in braille */
+/* g2: the dynamics' transfer curve -- the Compressor's threshold across
+ * its plot, the Dynamics' two, the Limiter's ceiling up it; a press the
+ * nearest; the curve's rows, the way each moves a level, the meter, the
+ * readings falling, the pixels */
+static void test_transfer(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.compressor");
+  DAW_UI_TRANSFER tr;
+  DAW_TEST_ASSERT(daw_ui_transfer(d, &d->type->pictures[0], &tr) && tr.n == 1 &&
+                      tr.param[0] == COMP_THRESHOLD &&
+                      tr.kind[0] == DAW_UI_TRANSFER_ABOVE &&
+                      tr.lo_db == -60.0f && tr.ret == DAW_UI_TRANSFER_NONE,
+                  "the Compressor's: its threshold, on -60 .. 0 dB");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int at = -1, knob = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    at = lo.slot[i].kind == DAW_UI_SLOT_HANDLE ? i : at;
+    knob += lo.slot[i].kind == DAW_UI_SLOT_KNOB &&
+            lo.slot[i].param == COMP_THRESHOLD;
+  }
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  DAW_UI_TRANSFER_GEO g;
+  daw_ui_transfer_geo(pn->views[0].w, pn->views[0].h, &g);
+  DAW_TEST_ASSERT(at >= 0 && !knob && lo.slot[at].param == COMP_THRESHOLD &&
+                      !lo.slot[at].axis && lo.slot[at].w == g.plot_w &&
+                      lo.slot[at].h == g.plot_h && pn->views[0].w == 24 &&
+                      g.plot_w == 20 && g.plot_h == 10 && g.meter_col == 21 &&
+                      g.figures == 0 && g.axis == 11,
+                  "a handle across its 20 x 10 plot, no knob; the meter "
+                  "after it");
+  const DAW_UI_SLOT *sl = &lo.slot[at < 0 ? 0 : at];
+  const int x = (int)lround(daw_ui_handle_x(sl, -30.0f));
+  DAW_TEST_ASSERT(fabsf(daw_ui_handle_value(sl, x) + 30.0f) < 2.0f &&
+                      daw_ui_hit(&lo, sl->row + 4, sl->col + 2).index == at,
+                  "-30 dB halfway across; a press anywhere on it its");
+  /* the curve: 4:1 at -18, a 6 dB knee -- under the unity line at the
+   * top right, on it at the foot */
+  enum { W = 20, H = 10 };
+  uint32_t curve[W * H], unity[W * H];
+  daw_ui_transfer_braille(d, &tr, 0, W, H, curve);
+  daw_ui_transfer_braille(d, &tr, 1, W, H, unity);
+  DAW_TEST_ASSERT(unity[W - 1] && !curve[W - 1] && curve[9 * W] &&
+                      unity[9 * W] && curve[9 * W] == unity[9 * W],
+                  "pulled down over the threshold, the unity line under it");
+  DAW_TEST_ASSERT(daw_ui_transfer_way(d, &tr, 0) == -1 &&
+                      fabsf(daw_ui_transfer_db(d, -40.0f) + 40.0f) < 0.01f,
+                  "it pulls down past it; -40 dB untouched");
+  DAW_TEST_ASSERT(daw_ui_transfer_meter(-12.0f, 8) == 32 &&
+                      daw_ui_transfer_meter(-100.0f, 8) == 64 &&
+                      daw_ui_transfer_meter(3.0f, 8) == 8,
+                  "the meter: 12 dB half of it, a cut past its scale whole, "
+                  "a lift its size");
+  /* the readings: none, a level falling 24 dB/s once they stop */
+  DAW_UI_TRANSFER_SHOWN v = {0};
+  daw_ui_transfer_update(&v, d->type, NULL, 0.1);
+  DAW_TEST_ASSERT(!isfinite(v.level) && v.gain == 0.0f, "nothing playing");
+  v.level = -10.0f;
+  v.gain = -6.0f;
+  daw_ui_transfer_update(&v, d->type, NULL, 0.5);
+  DAW_TEST_ASSERT(fabsf(v.level + 22.0f) < 0.01f &&
+                      fabsf(v.gain + 0.0f) < 0.01f,
+                  "falling: %.1f dB, its gain back to %.1f", (double)v.level,
+                  (double)v.gain);
+  /* the pixels: its threshold's line, the zone past it tinted, the curve */
+  enum { CW = 8, CH = 16, IW = W + 3 };
+  static unsigned char px[IW * CW * H * CH * 4];
+  const DAW_UI_TRANSFER_COLORS *k = &daw_ui_transfer_colors;
+  v.level = -6.0f;
+  v.gain = -6.0f;
+  daw_ui_transfer_paint(d, &tr, &v, -1, 0, k, W, W + 1, IW, H, CW, CH, px);
+#define TPX(x, y) (px + 4 * ((size_t)(y) * IW * CW + (size_t)(x)))
+  const int tx = (int)lround((daw_ui_transfer_at(&tr, -18.0f, W) + 0.5) * CW);
+  const int cy = (int)lround(
+      (H - 0.5 - daw_ui_transfer_at(&tr, daw_ui_transfer_db(d, -40.0f), H)) *
+      CH);
+  const int cx = (int)lround((daw_ui_transfer_at(&tr, -40.0f, W) + 0.5) * CW);
+  DAW_TEST_ASSERT(memcmp(TPX(tx, H * CH / 2), k->squash, 3) == 0 &&
+                      memcmp(TPX(tx + 3 * CW, 2), k->bg, 3) != 0 &&
+                      memcmp(TPX(cx, cy), k->line, 3) == 0 &&
+                      memcmp(TPX((W + 1) * CW + 4, 2), k->squash, 3) == 0 &&
+                      memcmp(TPX((W + 1) * CW + 4, H * CH - 2), k->track, 3) ==
+                          0,
+                  "its line, the squash's tint past it, the curve; the meter "
+                  "lit from its head, unlit at its foot");
+#undef TPX
+  /* the Dynamics: its low and high, a press nearer the low its */
+  DAW_DEVICE *u = daw_chain_add(&t->chain, "daw.dynamics");
+  u->params[UD_LOW_RATIO] = 2.0f;
+  daw_ui_transfer(u, &u->type->pictures[0], &tr);
+  const int up = daw_ui_transfer_way(u, &tr, 0);
+  u->params[UD_LOW_RATIO] = 0.5f;
+  DAW_TEST_ASSERT(tr.n == 2 && tr.kind[0] == DAW_UI_TRANSFER_BELOW &&
+                      tr.kind[1] == DAW_UI_TRANSFER_ABOVE && up == 1 &&
+                      daw_ui_transfer_way(u, &tr, 0) == -1 &&
+                      daw_ui_transfer_way(u, &tr, 1) == 0,
+                  "the Dynamics': under its low a lift at 2:1, a cut at "
+                  "1:2; its high at 1:1 nothing");
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int lo_at = -1, hi_at = -1, views = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    lo_at = lo.slot[i].param == UD_LOW && lo.slot[i].panel == 1 ? i : lo_at;
+    hi_at = lo.slot[i].param == UD_HIGH && lo.slot[i].panel == 1 ? i : hi_at;
+  }
+  for (int v2 = 0; v2 < lo.panel[1].n_views; v2++) {
+    views += lo.panel[1].views[v2].pic == 0;
+  }
+  const DAW_UI_SLOT *ls = &lo.slot[lo_at < 0 ? 0 : lo_at];
+  const int lx = (int)lround(daw_ui_handle_x(ls, -40.0f));
+  DAW_TEST_ASSERT(lo_at >= 0 && hi_at >= 0 && views == 1 &&
+                      daw_ui_hit(&lo, ls->row + 3, ls->col + lx - 1).index ==
+                          lo_at,
+                  "both across; its picture once (its group comes twice); "
+                  "a press by the low its");
+  /* the Limiter: its ceiling up the plot, pressed by the rows */
+  DAW_DEVICE *l = daw_chain_add(&t->chain, "daw.limiter");
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int c_at = -1;
+  for (int i = 0; i < lo.n_slots; i++) {
+    c_at = lo.slot[i].param == LIM_CEILING && lo.slot[i].panel == 2 ? i : c_at;
+  }
+  const DAW_UI_SLOT *cs = &lo.slot[c_at < 0 ? 0 : c_at];
+  DAW_TEST_ASSERT(c_at >= 0 && cs->axis == 1 && !cs->pair &&
+                      daw_ui_hit(&lo, cs->row + 1, cs->col + 3).index == c_at &&
+                      fabsf(daw_ui_handle_value(cs, cs->h - 1) - 0.0f) <
+                          1e-6f &&
+                      fabsf(daw_ui_transfer_db(l, -10.0f) + 10.0f) < 1e-6f &&
+                      fabsf(daw_ui_transfer_db(l, 0.0f) + 0.3f) < 1e-6f,
+                  "the Limiter's ceiling up the plot, pressed; its curve "
+                  "stops at it");
+  daw_project_free(p);
+}
+
 static void test_curve(void) {
   DAW_PROJECT *p = daw_project_new(48000);
   DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
@@ -2850,6 +2987,7 @@ int main(void) {
   test_bands();
   test_bands_lp();
   test_curve();
+  test_transfer();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

@@ -7,6 +7,7 @@
 #include "curve.h"
 #include "modmatrix.h"
 #include "rackmod.h"
+#include "transfer.h"
 
 /* a handle of one of d's pictures (drawn there, not a knob) */
 static int handle(const DAW_DEVICE *d, uint32_t i) {
@@ -196,6 +197,18 @@ static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
     curve_handles(lo, panel, d, &c, row, col, w, h);
     return;
   }
+  DAW_UI_TRANSFER tr;
+  if (daw_ui_transfer(d, pic, &tr)) {
+    /* a transfer curve's: its thresholds across the plot, a ceiling up */
+    DAW_UI_TRANSFER_GEO g;
+    daw_ui_transfer_geo(w, h, &g);
+    for (int k = 0; k < tr.n; k++) {
+      track(lo, panel, tr.param[k], row + g.plot_row, col + g.plot_col,
+            g.plot_w, g.plot_h, tr.lo_db, DAW_UI_TRANSFER_HI_DB, 0);
+      lo->slot[lo->n_slots - 1].axis = tr.kind[k] == DAW_UI_TRANSFER_CEILING;
+    }
+    return;
+  }
   DAW_UI_BANDS b;
   if (!daw_ui_bands(d, pic, &b)) {
     return;
@@ -326,7 +339,12 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
         p->groups[gi].w = gw;
       }
       const int v = source_of(d, group);
-      const int pic = v < 0 ? picture_of(d, group) : -1;
+      int pic = v < 0 ? picture_of(d, group) : -1;
+      /* a group whose parameters come again after another's: its picture
+       * once, at its first */
+      for (int j = 0; pic >= 0 && j < p->n_views; j++) {
+        pic = p->views[j].pic == pic ? -1 : pic;
+      }
       /* a rack's modulator's group (1 + its index) starts with its view */
       const int mod =
           d->type->role == DAW_ROLE_RACK && group >= 1 && group <= DAW_RACK_MODS
@@ -691,12 +709,16 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
         return (DAW_UI_HIT){DAW_UI_HIT_SLOT, s->panel, i};
       }
       /* a node's: by its frequency's slot, both ways (a row two columns);
-       * the first of those level with it: the one the keys reach first */
-      if (s->axis) {
+       * the first of those level with it: the one the keys reach first.
+       * One up its track alone (a ceiling): by the rows, two columns a row */
+      if (s->axis && s->pair) {
         continue;
       }
       double far =
-          fabs(daw_ui_handle_x(s, daw_ui_slot_value(lo, i)) - (col - s->col));
+          s->axis ? 2.0 * fabs(daw_ui_handle_x(s, daw_ui_slot_value(lo, i)) -
+                               (s->row + s->h - 1 - row))
+                  : fabs(daw_ui_handle_x(s, daw_ui_slot_value(lo, i)) -
+                         (col - s->col));
       if (s->pair) {
         const DAW_UI_SLOT *y = &lo->slot[i + s->pair];
         const double dy =

@@ -330,6 +330,8 @@ src/ui/                  the screen's logic, no ctui
   fmedit.c               FM's view
   irview.c               a convolver's response drawn
   bands.c                a multiband's band display: its parts, handles, readings
+  curve.c                an EQ's curve: its nodes, response, spectrum
+  transfer.c             a dynamics device's transfer curve: handles, meter
   paramlist.c            a plugin's parameters
   browser.c              the browser
   projects.c             the Projects view
@@ -360,6 +362,8 @@ src/ui/screen/           the screen itself, on ctui
   fm_view.c              FM's view
   conv_view.c            a convolver's picture
   bands_view.c           a multiband's band display
+  curve_view.c           an EQ's curve
+  transfer_view.c        a dynamics device's transfer curve
   monitor_view.c         a monitor's panel
   browser_view.c         the browser
   library_view.c         the library in the browser

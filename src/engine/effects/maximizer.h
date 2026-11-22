@@ -2,6 +2,7 @@
 #define DAW_MAXIMIZER_H
 
 #include "engine/device.h"
+#include "engine/effects/dynamics.h"
 
 /* daw.maximizer: iZotope Ozone 11's Maximizer in IRC IV (notes/vst-replace.md
  * "Ozone 11's Maximizer, measured and built") as a
@@ -16,5 +17,10 @@
 enum { MX_GAIN, MX_CEILING, MX_PARAMS };
 
 extern const DAW_DEVICE_TYPE daw_maximizer_type;
+
+/* its meter and its static curve (dynamics.h's daw_dynamics_read and
+ * daw_dynamics_curve) */
+void daw_maximizer_read(const void *st, DAW_DYN_READING *out);
+float daw_maximizer_curve(const float *params, float in_db);
 
 #endif

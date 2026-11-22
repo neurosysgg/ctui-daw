@@ -511,6 +511,22 @@ A low, high or band pass state-variable filter with cutoff and resonance.
 
 ### Dynamics
 
+The Compressor, the Gate, the Limiter, the Dynamics, the Feedback Compressor and
+the Mastering Limiter start their panels with a transfer curve: the level out
+against the level in, on one dB scale both ways (-60 .. 0 dB; the Gate and the
+Dynamics -80, the limiters -48), with the unity line under it. The curve includes
+the device's gains, makeup and mix (not the Feedback Compressor's auto gain). Its
+thresholds are handles across the plot: ▼ for one that acts above it, ▲ for one
+that acts below it (the Gate's, the Dynamics' low). A limiter's ceiling is a ◀
+handle up the plot, and the Gate's return shows as a dashed line where it closes.
+Clicking the plot moves the nearest handle to the pointer. Past a handle the plot
+is shaded the way the curve moves a level: down in red, up in blue. While it
+plays, the level coming in is a dot on the curve in its meter zone, and the meter
+beside it (GR) shows the gain the device puts on, from its top down: a cut in
+red, a lift in blue, 24 dB for the whole meter. The handles' values and that gain
+are written above the plot. Under kitty's graphics the plot and the meter are
+drawn to the pixel, cells otherwise.
+
 #### daw.compressor: Compressor
 
 Threshold, ratio, knee, attack and release, a peak or RMS detector, makeup and a
@@ -564,13 +580,13 @@ release law decides what the release moves toward: the gain back to unity, or
 the level toward the input's.
 
 <!-- params daw.limiter -->
-| ID | Parameter | Range | Default | Automated |
-| --- | --- | --- | --- | --- |
-| 1 | gain | 0 .. 24 dB | 0 dB | yes |
-| 2 | ceiling | -24 .. 0 dB | -0.3 dB | yes |
-| 3 | release | 1 .. 1000 ms (log) | 50 ms | yes |
-| 4 | lookahead | 1.5 ms, 3 ms, 6 ms, 2 ms | 3 ms | no |
-| 5 | release law | gain, level | gain | no |
+| Group | ID | Parameter | Range | Default | Automated |
+| --- | --- | --- | --- | --- | --- |
+| Limiter | 1 | gain | 0 .. 24 dB | 0 dB | yes |
+| Limiter | 2 | ceiling | -24 .. 0 dB | -0.3 dB | yes |
+| Limiter | 3 | release | 1 .. 1000 ms (log) | 50 ms | yes |
+| Limiter | 4 | lookahead | 1.5 ms, 3 ms, 6 ms, 2 ms | 3 ms | no |
+| Limiter | 5 | release law | gain, level | gain | no |
 <!-- /params -->
 
 #### daw.transient: Transient Shaper

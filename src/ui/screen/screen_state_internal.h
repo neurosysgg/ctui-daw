@@ -76,6 +76,7 @@
 #include "ui/roll.h"
 #include "ui/tempolane.h"
 #include "ui/timeedit.h"
+#include "ui/transfer.h"
 
 /* the rows the screen gives each part */
 #define DAW_SCREEN_BAR_H                                                       \
@@ -774,6 +775,15 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img;
   } curves[DAW_SCREEN_BANDS];
   long long curves_tick;
+  /* the transfer curves on screen (transfer_view.c), by device: their
+   * readings as shown, as an image (kitty) */
+  struct {
+    uint32_t id;
+    long long seen, last_ms;
+    DAW_UI_TRANSFER_SHOWN v;
+    DAW_SCREEN_BAND_IMG img;
+  } transfers[DAW_SCREEN_BANDS];
+  long long transfers_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

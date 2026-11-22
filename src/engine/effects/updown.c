@@ -61,6 +61,8 @@ typedef struct {
   float key[2 * DAW_MAX_BLOCK], in_g[DAW_MAX_BLOCK], gain[DAW_MAX_BLOCK];
   uint32_t ahead, w; /* the lookahead (frames), its ring's write position */
   float ring[2 * UD_AHEAD_MAX];
+  float last;     /* the gain at the block's end */
+  DAW_FX_METER m; /* the input's peak, the gain: the panel's */
 } UD;
 
 static size_t ud_size(const DAW_SETUP *s) {
@@ -73,20 +75,25 @@ static float slope(float r) {
   return r >= DAW_UPDOWN_RATIO_MAX ? 0.0f : 1.0f / r;
 }
 
-static void ud_tune(UD *u) {
-  const float *p = u->p;
+/* the curve, its detector and times */
+static void ud_slopes(UDSP_UDCOMP *c, const float *p, uint32_t rate) {
   const int det = (int)(p[UD_DETECTOR] + 0.5f), power = det == UD_POWER;
   /* power: Kilohearts' level, UD_POWER_CAL hotter than ours (the
    * thresholds that much lower), held at its floor, no cap on a boost */
   const float cal = power ? UD_POWER_CAL : 0.0f;
-  udsp_udcomp_set_slopes(&u->c, p[UD_HIGH] - cal, slope(p[UD_HIGH_RATIO]),
+  udsp_udcomp_set_slopes(c, p[UD_HIGH] - cal, slope(p[UD_HIGH_RATIO]),
                          p[UD_LOW] - cal, slope(p[UD_LOW_RATIO]), p[UD_KNEE],
                          power ? UD_POWER_UP_MAX : UD_UP_MAX,
                          power ? UD_POWER_FLOOR - cal : UD_FLOOR, p[UD_ATTACK],
-                         p[UD_RELEASE], det, u->rate);
+                         p[UD_RELEASE], det, rate);
   if (power) {
-    udsp_udcomp_set_window(&u->c, UD_POWER_MS, u->rate);
+    udsp_udcomp_set_window(c, UD_POWER_MS, rate);
   }
+}
+
+static void ud_tune(UD *u) {
+  const float *p = u->p;
+  ud_slopes(&u->c, p, u->rate);
   float n = p[UD_LOOKAHEAD] * (float)u->rate / 1000.0f + 0.5f;
   n = n > UD_AHEAD_MAX ? UD_AHEAD_MAX : n < 0.0f ? 0.0f : n;
   if ((uint32_t)n != u->ahead) {
@@ -133,12 +140,15 @@ static void ud_init(void *st, const DAW_SETUP *s, const void *data) {
   udsp_smooth_init(&u->in, 1.0f, f);
   udsp_smooth_init(&u->out, 1.0f, f);
   udsp_smooth_init(&u->mix, 1.0f, f);
+  u->last = 1.0f;
+  daw_fx_meter_init(&u->m);
 }
 
 /* the detector hears the input at its gain; the dry is the input as it
  * came (both the lookahead late) */
 static void ud_render(void *st, float *io, uint32_t frames) {
   UD *u = st;
+  daw_fx_meter_peak(&u->m, io, frames);
   for (uint32_t i = 0; i < frames; i++) {
     const float g = udsp_smooth_next(&u->in);
     u->in_g[i] = g;
@@ -146,6 +156,7 @@ static void ud_render(void *st, float *io, uint32_t frames) {
     u->key[2 * i + 1] = io[2 * i + 1] * g;
   }
   udsp_udcomp_gain(&u->c, u->key, u->gain, frames);
+  u->last = frames ? u->gain[frames - 1] : u->last;
   ud_delay(u, io, frames);
   for (uint32_t i = 0; i < frames; i++) {
     const float m = udsp_smooth_next(&u->mix);
@@ -161,9 +172,15 @@ static uint32_t ud_latency(const void *st) { return ((const UD *)st)->ahead; }
 static const DAW_SPLIT SPLIT = {ud_set, NULL, ud_render};
 
 static void ud_process(void *st, const DAW_PROCESS *p) {
-  ((UD *)st)->live = 1;
+  UD *u = st;
+  u->live = 1;
   daw_process_split(st, p, &SPLIT);
+  daw_fx_meter_publish(&u->m, u->last);
 }
+
+static const uint32_t HANDLES[] = {UD_LOW, UD_HIGH};
+static const DAW_PICTURE PICTURES[] = {
+    {G_DYN, DAW_PICTURE_TRANSFER, 0, 1, HANDLES, N(HANDLES), 0, 0}};
 
 const DAW_DEVICE_TYPE daw_updown_type = {
     .id = "daw.dynamics",
@@ -178,4 +195,23 @@ const DAW_DEVICE_TYPE daw_updown_type = {
     .latency = ud_latency,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
 };
+
+void daw_updown_read(const void *st, DAW_DYN_READING *out) {
+  daw_fx_meter_read(&((const UD *)st)->m, &out->level, &out->gain,
+                    &out->blocks);
+}
+
+float daw_updown_curve(const float *p, float in_db) {
+  UDSP_UDCOMP c;
+  udsp_udcomp_reset(&c);
+  ud_slopes(&c, p, 48000);
+  const float x = in_db + p[UD_IN];
+  const float g = udsp_gain_from_db(udsp_udcomp_curve(&c, x) - x);
+  const float m = p[UD_MIX] * 0.01f;
+  const float y =
+      (1.0f - m) + m * daw_fx_db(p[UD_IN]) * g * daw_fx_db(p[UD_OUT]);
+  return in_db + udsp_db_from_gain(y);
+}

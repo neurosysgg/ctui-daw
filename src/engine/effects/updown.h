@@ -2,6 +2,7 @@
 #define DAW_UPDOWN_H
 
 #include "engine/device.h"
+#include "engine/effects/dynamics.h"
 
 /* daw.dynamics (v4c, notes/vst-replace.md): Kilohearts'
  * Dynamics, one band of c-µdsp's up / down compressor by its slopes --
@@ -45,5 +46,10 @@ enum { UD_PEAK, UD_RMS, UD_POWER };
 #define DAW_UPDOWN_RATIO_MAX 100.0f
 
 extern const DAW_DEVICE_TYPE daw_updown_type;
+
+/* its meter and its static curve (dynamics.h's daw_dynamics_read and
+ * daw_dynamics_curve) */
+void daw_updown_read(const void *st, DAW_DYN_READING *out);
+float daw_updown_curve(const float *params, float in_db);
 
 #endif

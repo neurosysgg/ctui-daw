@@ -66,4 +66,31 @@ extern const DAW_DEVICE_TYPE daw_limiter_type;
  * one) */
 float daw_dynamics_reduction(const DAW_DEVICE_TYPE *t, const void *st);
 
+/* The dynamics family's meters and curves, the panel's transfer curve
+ * (ui/transfer.h): these three, daw.vintagecomp, daw.dynamics and
+ * daw.maximizer. */
+
+/* t is one of them */
+int daw_dynamics_has(const DAW_DEVICE_TYPE *t);
+
+/* what an instance published last (fx.h's DAW_FX_METER), from any thread:
+ * the peak its detector heard over its last block (linear; the key, a
+ * sidechain's when routed, for the compressor and the gate -- the input
+ * before any gain of its own for the rest), the gain it put on at that
+ * block's end (linear: under 1 a reduction, over 1 a lift; makeup and
+ * output gains not in it), and how many blocks it's published (still: it
+ * slept, or isn't played); 0 when t isn't one */
+typedef struct {
+  float level, gain;
+  uint32_t blocks;
+} DAW_DYN_READING;
+int daw_dynamics_read(const DAW_DEVICE_TYPE *t, const void *st,
+                      DAW_DYN_READING *out);
+
+/* the static curve from t's parameters: the level out (dB) for a steady
+ * level in (dB) -- its gains, makeup and mix in it (the feedback
+ * compressor's auto gain not: the curve its transients see) */
+float daw_dynamics_curve(const DAW_DEVICE_TYPE *t, const float *params,
+                         float in_db);
+
 #endif

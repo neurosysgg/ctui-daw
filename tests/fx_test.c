@@ -3110,6 +3110,83 @@ static void test_duck(void) {
   drop(&daw_duck_type, st);
 }
 
+/* the dynamics' static curves (the panel's transfer curve) against what
+ * each renders for a steady square, and their meters: the square's level
+ * and the gain at the end */
+static void dyn_steady(const DAW_DEVICE_TYPE *t, const float *set, double in,
+                       double tol) {
+  void *st = inst(t, set);
+  float params[32];
+  for (uint32_t i = 0; i < t->n_params; i++) {
+    params[i] = t->params[i].def;
+  }
+  for (int k = 0; set[k] >= 0; k += 2) {
+    params[(int)set[k]] = set[k + 1];
+  }
+  square(g_x, LEN, from_db(in));
+  run(t, st, g_x, LEN, NULL, 0, 256);
+  const double out = db(fabs(g_x[2 * (LEN - 1)]));
+  const double want = daw_dynamics_curve(t, params, (float)in);
+  DAW_TEST_ASSERT(fabs(out - want) < tol,
+                  "%s at %.0f dB in: %.2f out, %.2f "
+                  "its curve",
+                  t->name, in, out, want);
+  DAW_DYN_READING r;
+  DAW_TEST_ASSERT(daw_dynamics_read(t, st, &r) && r.blocks > 0,
+                  "  ... read: %u blocks", r.blocks);
+  DAW_TEST_ASSERT(fabs(db(r.level) - in) < 0.01, "  ... its level %.2f dB",
+                  db(r.level));
+  drop(t, st);
+}
+
+static void test_dynamics_curves(void) {
+  const float comp[] = {
+      COMP_THRESHOLD, -20, COMP_RATIO, 4,  COMP_KNEE, 0, COMP_ATTACK, 1,
+      COMP_MAKEUP,    3,   COMP_MIX,   70, -1};
+  dyn_steady(&daw_compressor_type, comp, -8, 0.02);
+  dyn_steady(&daw_compressor_type, comp, -30, 0.02);
+  float params[COMP_PARAMS];
+  for (int i = 0; i < COMP_PARAMS; i++) {
+    params[i] = daw_compressor_type.params[i].def;
+  }
+  params[COMP_THRESHOLD] = -20;
+  params[COMP_KNEE] = 0;
+  params[COMP_MIX] = 100;
+  const float o = daw_dynamics_curve(&daw_compressor_type, params, -8);
+  DAW_TEST_ASSERT(fabsf(o + 17.0f) < 0.01f, "4:1 at -20: -8 in, %.2f", o);
+  const float gate[] = {GATE_THRESHOLD, -30, GATE_FLOOR, -40, -1};
+  dyn_steady(&daw_gate_type, gate, -20, 0.02);
+  dyn_steady(&daw_gate_type, gate, -50, 0.02);
+  const float lim[] = {LIM_GAIN, 6, LIM_CEILING, -3, -1};
+  dyn_steady(&daw_limiter_type, lim, -20, 0.02);
+  dyn_steady(&daw_limiter_type, lim, -4, 0.05);
+  const float ud[] = {UD_HIGH,      -20,  UD_HIGH_RATIO, 2,  UD_LOW, -50,
+                      UD_LOW_RATIO, 0.5f, UD_KNEE,       0,  UD_IN,  2,
+                      UD_OUT,       -1,   UD_MIX,        80, -1};
+  dyn_steady(&daw_updown_type, ud, -6, 0.05);
+  dyn_steady(&daw_updown_type, ud, -35, 0.05);
+  dyn_steady(&daw_updown_type, ud, -60, 0.05);
+  const float vc[] = {VC_THRESHOLD, -24, VC_RATIO,  4, VC_MODE, VC_SHARP,
+                      VC_AUTO_GAIN, 0,   VC_OUTPUT, 2, -1};
+  dyn_steady(&daw_vintagecomp_type, vc, -6, 0.05);
+  dyn_steady(&daw_vintagecomp_type, vc, -40, 0.05);
+  const float mx[] = {MX_GAIN, 8, MX_CEILING, -1, -1};
+  dyn_steady(&daw_maximizer_type, mx, -20, 0.05);
+  dyn_steady(&daw_maximizer_type, mx, -3, 0.05);
+  /* the gain read: the reduction at the end, makeup not in it */
+  void *st = inst(&daw_compressor_type, comp);
+  square(g_x, LEN, from_db(-8));
+  run(&daw_compressor_type, st, g_x, LEN, NULL, 0, 256);
+  DAW_DYN_READING r;
+  daw_dynamics_read(&daw_compressor_type, st, &r);
+  DAW_TEST_ASSERT(fabs(db(r.gain) + 9.0) < 0.02, "its gain read %.2f dB",
+                  db(r.gain));
+  drop(&daw_compressor_type, st);
+  DAW_TEST_ASSERT(!daw_dynamics_has(&daw_eq8_type) &&
+                      daw_dynamics_has(&daw_maximizer_type),
+                  "the family");
+}
+
 int main(void) {
   printf("fx_test\n");
   test_duck();
@@ -3150,6 +3227,7 @@ int main(void) {
   test_disperser();
   test_multiband();
   test_multiband_reading();
+  test_dynamics_curves();
   test_bands_blocks();
   test_updown();
   test_updown_power();

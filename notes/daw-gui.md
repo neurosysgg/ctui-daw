@@ -189,7 +189,34 @@ monitor_test (unwatched nothing; watched its output, the watch run out; fed, a
 tone's level; silence falling), ui_test (its heights, its pixels). Painted with
 noise and a tone and looked at.
 
-Next: the dynamics family (one transfer curve, six devices).
+**The dynamics family (session 123).** One picture for six devices:
+DAW_PICTURE_TRANSFER (ui/transfer.h, screen/transfer_view.c) on the
+Compressor, the Feedback Compressor, the Gate, the Dynamics, the Limiter and
+the Mastering Limiter. The level out against in on one dB scale both ways
+(-60 .. 0; the Gate and the Dynamics -80 for their thresholds' range, the
+limiters -48), the unity line under it, a plot ~square at three knob rows (20 x
+10 cells in a picture of one slot, 24 columns). The curve is the engine's
+(dynamics.h's daw_dynamics_curve, from the parameters: c-µdsp's own static
+curves, the gains, makeup and mix in it; the Feedback Compressor's solved for its
+detector reading the output, short of a steady level by its charge and leak --
+e = v c L / (1 - L + c L) -- its auto gain left out, the curve the transients
+see). fx_test holds each curve to what the device renders for a steady square
+(0.05 dB). Handles: thresholds across the plot (▼ acting above, ▲ under -- the
+Gate's, the Dynamics' low), a ceiling ◀ up it: an axis-1 handle alone, so the
+hit test takes it by the rows and a drag by `up` (layout.c, chain_menu.c). The
+zones past a handle shaded the way the curve moves a level (daw_ui_transfer_way:
+the gain 6 dB past it against at it), the Gate's return dashed. Live: each device
+publishes its detector's peak over a block and its gain at the block's end (fx.h's
+DAW_FX_METER, the float-in-an-atomic helpers; nothing in the output moved, the
+goldens the same); the screen shows the level as a dot on the curve in its meter
+zone and the gain in a GR meter down from its head (24 dB the whole of it; -inf a
+gate shut at no floor, said so). Pixels under kitty as the others. Width: the
+Compressor and the Dynamics 68 columns from 44, the Limiter 42 from 18 (it had no group: one,
+"Limiter", for the picture to sit in). A group whose parameters come again after
+another's (the Dynamics' lookahead after Out) gets its picture once.
+
+Next (tier 1 left): the Graphic EQ (its gains drawn as bars), the Vocoder's band
+levels; then tier 2 by use in the corpus.
 
 ## g3: a device in a window of its own (after v0.1)
 

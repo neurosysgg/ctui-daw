@@ -2,6 +2,34 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 123: the dynamics family's transfer curve (2026-11-22)
+
+g2's next panel (notes/daw-gui.md): one picture for six devices -- the
+Compressor, the Feedback Compressor, the Gate, the Dynamics, the Limiter and the
+Mastering Limiter. **The curve** (ui/transfer.c, screen/transfer_view.c,
+DAW_PICTURE_TRANSFER): the level out against in on one dB scale (-60 .. 0; the
+Gate and the Dynamics -80, the limiters -48), the unity line under it, in braille
+or painted under kitty, the zones past a handle shaded the way it moves a level,
+the Gate's return dashed. Its values from the engine (dynamics.h's
+daw_dynamics_curve, from the parameters; the Feedback Compressor's detector
+reading the output short of a steady level by its charge and leak, its auto gain
+left out). **Handles**: thresholds across the plot (▼ / ▲), a ceiling ◀ up it --
+an axis-1 handle alone, now taken by the rows in the hit test and the drag.
+**Readings**: each device publishes its detector's peak and its gain a block
+(fx.h's DAW_FX_METER; daw_dynamics_read), the output's bits the same (goldens and
+every suite unchanged); the level a dot on the curve in its meter zone, the gain
+a GR meter beside it and in figures ("-inf dB" a gate shut at no floor). The
+Limiter got a group ("Limiter") for its picture; a group coming twice (the
+Dynamics' lookahead after Out) gets its picture once. fx_test (each curve against
+the device's render of a steady square, within 0.05 dB; the meters' level and
+gain), ui_test (the handles, a press, the ceiling up its plot, the curve's rows,
+the way, the meter, readings falling, the pixels); a dynamics case in
+tools/screens.c (a threshold clicked and stepped, the Dynamics' low clicked, the
+keys on to its high, the Limiter's ceiling clicked); latency and moves differ by
+the Limiter's and the Gate's panels, the rest same. Painted to a PNG and looked
+at. devices.md, manual.md, development.md (curve.c's lines too). make check
+clean.
+
 ## Session 122: the Multiband Compressor LP's band display (2026-11-22)
 
 g2's second panel (notes/daw-gui.md): daw.mbdynamics gets the Multiband

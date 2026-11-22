@@ -34,6 +34,7 @@ typedef struct {
   uint32_t rate;
   float p[MX_PARAMS];
   UDSP_MAXIM m;
+  DAW_FX_METER meter; /* the input's peak, the gain: the panel's */
 } MX;
 
 static size_t mx_size(const DAW_SETUP *s) {
@@ -47,6 +48,7 @@ static void mx_init(void *st, const DAW_SETUP *s, const void *data) {
   v->rate = s->rate;
   udsp_maxim_reset(&v->m);
   udsp_maxim_set(&v->m, &FIT, 0.0f, -0.1f, v->rate);
+  daw_fx_meter_init(&v->meter);
 }
 
 static void mx_set(void *st, uint32_t i, float x) {
@@ -56,13 +58,17 @@ static void mx_set(void *st, uint32_t i, float x) {
 }
 
 static void mx_render(void *st, float *io, uint32_t frames) {
-  udsp_maxim_stereo(&((MX *)st)->m, io, frames);
+  MX *v = st;
+  daw_fx_meter_peak(&v->meter, io, frames);
+  udsp_maxim_stereo(&v->m, io, frames);
 }
 
 static const DAW_SPLIT SPLIT = {mx_set, NULL, mx_render};
 
 static void mx_process(void *st, const DAW_PROCESS *p) {
+  MX *v = st;
   daw_process_split(st, p, &SPLIT);
+  daw_fx_meter_publish(&v->meter, udsp_gain_from_db(-v->m.reduction));
 }
 
 static void mx_idle(void *st, uint32_t frames) {
@@ -79,6 +85,10 @@ static uint32_t mx_tail(const void *st) {
   return mx_latency(st) + ((const MX *)st)->rate / 100;
 }
 
+static const uint32_t HANDLES[] = {MX_CEILING};
+static const DAW_PICTURE PICTURES[] = {
+    {0, DAW_PICTURE_TRANSFER, 0, 1, HANDLES, N(HANDLES), 0, 0}};
+
 const DAW_DEVICE_TYPE daw_maximizer_type = {
     .id = "daw.maximizer",
     .name = "Mastering Limiter",
@@ -94,4 +104,17 @@ const DAW_DEVICE_TYPE daw_maximizer_type = {
     .idle = mx_idle,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
 };
+
+void daw_maximizer_read(const void *st, DAW_DYN_READING *out) {
+  daw_fx_meter_read(&((const MX *)st)->meter, &out->level, &out->gain,
+                    &out->blocks);
+}
+
+/* its gain into the ceiling (the soft clip's knee under it left out) */
+float daw_maximizer_curve(const float *p, float in_db) {
+  const float x = in_db + p[MX_GAIN];
+  return x < p[MX_CEILING] ? x : p[MX_CEILING];
+}

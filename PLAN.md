@@ -157,8 +157,9 @@ Daily use, the first list (2026-11-01; uncommitted until confirmed):
   count of bands shown; both multibands showing one band's knobs, picked in
   the picture; the Parametric EQ's curve, its bands nodes dragged both ways,
   and its output's spectrum behind, from a small tap written while watched)
-  session 122; next, in a fresh session (decided 2026-11-22), the dynamics
-  family: one transfer curve for six devices (the note's audit, tiers 1-3).
+  session 122; the dynamics family's transfer curve (six devices, their
+  thresholds and ceilings handles, the level and gain live) session 123; next,
+  the Graphic EQ and the Vocoder (the note's tier 1), then tier 2.
   After v0.1 (decided 2026-11-22): g3 a device
   in a window of its own (EQ, analyzers: how is open, the note); g4 the
   window's own frame (needs the link to carry move / resize: ctui's and

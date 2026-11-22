@@ -215,6 +215,11 @@ void daw_screen_img_drop(DAW_SCREEN_BAND_IMG *im, const char *name);
 /* curve_view.c: an EQ's curve (ui/curve.h), its nodes too */
 void daw_screen_curve_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 void daw_screen_curve_free(SCREEN *s);
+/* transfer_view.c: a dynamics device's transfer curve (ui/transfer.h), its
+ * handles and its meter too */
+void daw_screen_transfer_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
+                                 int k);
+void daw_screen_transfer_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

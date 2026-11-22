@@ -2,6 +2,7 @@
 #define DAW_VINTAGECOMP_H
 
 #include "engine/device.h"
+#include "engine/effects/dynamics.h"
 
 /* daw.vintagecomp: iZotope Ozone 11's Vintage Compressor (notes/vst-replace.md
  * "Ozone 11's Vintage Compressor, measured and
@@ -38,5 +39,10 @@ enum {
 enum { VC_SHARP, VC_BALANCED, VC_SMOOTH };
 
 extern const DAW_DEVICE_TYPE daw_vintagecomp_type;
+
+/* its meter and its static curve (dynamics.h's daw_dynamics_read and
+ * daw_dynamics_curve) */
+void daw_vintagecomp_read(const void *st, DAW_DYN_READING *out);
+float daw_vintagecomp_curve(const float *params, float in_db);
 
 #endif

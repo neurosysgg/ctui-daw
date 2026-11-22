@@ -37,6 +37,9 @@
  *   curve    the same song: the Parametric EQ from the picker, its curve:
  *            a node clicked, dragged, its gain stepped; the first band's
  *            node clicked, turned on
+ *   dynamics the same song: the Compressor, the Dynamics and the Limiter
+ *            from the picker, their transfer curves: a threshold clicked,
+ *            stepped, the keys on to the next; a ceiling clicked
  *   nested   the same song: the sine's voice grouped into racks four
  *            deep (on the same rows as the rest), the outer one's list
  *            and knobs shown from its strip, the second folded
@@ -349,6 +352,39 @@ static const CTUI_HARNESS_STEP curve_steps[] = {
     CTUI_HS_CLICK(33, 30),
     D,
     CTUI_HS_CLICK(99, 26),
+    D,
+    BYE};
+
+/* g2: the dynamics' transfer curves -- the Compressor (the picker
+ * searched): its threshold clicked on its curve, stepped down; the
+ * Dynamics after it: its low threshold clicked, the keys on to its high;
+ * the Limiter: its ceiling clicked */
+static const CTUI_HARNESS_STEP dynamics_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K(F6),
+    K("M"),
+    K("a"),
+    K("compressor"),
+    D,
+    K(CTUI_HK_ENTER),
+    D,
+    CTUI_HS_CLICK(33, 30),
+    K(CTUI_HK_DOWN),
+    D,
+    K("a"),
+    K("dynamics"),
+    K(CTUI_HK_ENTER),
+    D,
+    CTUI_HS_CLICK(98, 31),
+    D,
+    K(CTUI_HK_RIGHT CTUI_HK_UP CTUI_HK_UP),
+    D,
+    K("a"),
+    K("limiter"),
+    K(CTUI_HK_ENTER),
+    D,
+    CTUI_HS_CLICK(170, 28),
     D,
     BYE};
 
@@ -1104,6 +1140,7 @@ static const struct {
              {"bands", bands_steps, 1, 41, 200},
              {"bandslp", bandslp_steps, 1, 41, 200},
              {"curve", curve_steps, 1, 41, 200},
+             {"dynamics", dynamics_steps, 1, 41, 200},
              {"duck", duck_steps, 1, 41, 200},
              {"monitors", monitors_steps, 1, 41, 200},
              {"split", split_steps, 1, 41, 200},

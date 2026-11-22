@@ -6,6 +6,9 @@
 #include "fx/eq.h"
 
 #include "fx.h"
+#include "maximizer.h"
+#include "updown.h"
+#include "vintagecomp.h"
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
 
@@ -44,13 +47,17 @@ typedef struct {
   const float *io_base, *aux_base;
   float key[2 * DAW_MAX_BLOCK], gain_out[DAW_MAX_BLOCK];
   float reduction; /* dB, the last frame's */
+  float last;      /* its gain, linear */
+  DAW_FX_METER m;  /* the key's peak, the gain: the panel's */
 } KEY;
 
 static void key_init(KEY *k, uint32_t rate) {
   k->rate = rate;
   k->gain = 1.0f;
   k->freq = 100.0f;
+  k->last = 1.0f;
   udsp_eq_reset(&k->f);
+  daw_fx_meter_init(&k->m);
 }
 
 static void key_tune(KEY *k) {
@@ -111,6 +118,7 @@ static void key_fetch(KEY *k, const float *io, uint32_t frames) {
   if (k->filter) {
     udsp_eq_stereo(&k->f, k->key, frames);
   }
+  daw_fx_meter_peak(&k->m, k->key, frames);
 }
 
 /* io delayed by the lookahead, in place */
@@ -173,6 +181,13 @@ static void comp_init(void *st, const DAW_SETUP *s, const void *data) {
   udsp_smooth_init(&c->mix, 1.0f, daw_fx_smooth_frames(s->rate));
 }
 
+static void comp_tune(UDSP_COMP *c, const float *p, uint32_t rate) {
+  /* the ratio's top is infinity: a limiter's slope */
+  const float ratio = p[COMP_RATIO] >= 100.0f ? 1e9f : p[COMP_RATIO];
+  udsp_comp_set(c, p[COMP_THRESHOLD], ratio, p[COMP_KNEE], p[COMP_ATTACK],
+                p[COMP_RELEASE], p[COMP_DETECTOR] >= 0.5f, rate);
+}
+
 static void comp_set(void *st, uint32_t i, float x) {
   COMP *c = st;
   c->p[i] = x;
@@ -185,11 +200,7 @@ static void comp_set(void *st, uint32_t i, float x) {
   } else if (i == COMP_LOOKAHEAD) {
     key_ahead(&c->k, (int)x);
   } else {
-    /* the ratio's top is infinity: a limiter's slope */
-    const float ratio = c->p[COMP_RATIO] >= 100.0f ? 1e9f : c->p[COMP_RATIO];
-    udsp_comp_set(&c->c, c->p[COMP_THRESHOLD], ratio, c->p[COMP_KNEE],
-                  c->p[COMP_ATTACK], c->p[COMP_RELEASE],
-                  c->p[COMP_DETECTOR] >= 0.5f, c->k.rate);
+    comp_tune(&c->c, c->p, c->k.rate);
   }
 }
 
@@ -211,7 +222,8 @@ static void comp_render(void *st, float *io, uint32_t frames) {
     }
   }
   if (frames) {
-    k->reduction = udsp_db_from_gain(k->gain_out[frames - 1]);
+    k->last = k->gain_out[frames - 1];
+    k->reduction = udsp_db_from_gain(k->last);
   }
 }
 
@@ -222,11 +234,16 @@ static void comp_process(void *st, const DAW_PROCESS *p) {
   c->live = 1;
   key_begin(&c->k, p);
   daw_process_split(st, p, &COMP_SPLIT);
+  daw_fx_meter_publish(&c->k.m, c->k.last);
 }
 
 static uint32_t comp_latency(const void *st) {
   return ((const COMP *)st)->k.ahead;
 }
+
+static const uint32_t COMP_HANDLES[] = {COMP_THRESHOLD};
+static const DAW_PICTURE COMP_PICTURES[] = {
+    {G_COMP, DAW_PICTURE_TRANSFER, 0, 1, COMP_HANDLES, N(COMP_HANDLES), 0, 0}};
 
 const DAW_DEVICE_TYPE daw_compressor_type = {
     .id = "daw.compressor",
@@ -241,6 +258,8 @@ const DAW_DEVICE_TYPE daw_compressor_type = {
     .latency = comp_latency,
     .groups = COMP_GROUPS,
     .n_groups = N(COMP_GROUPS),
+    .pictures = COMP_PICTURES,
+    .n_pictures = N(COMP_PICTURES),
     .inputs = KEYED_INPUTS,
     .n_inputs = N(KEYED_INPUTS),
 };
@@ -315,6 +334,7 @@ static void gate_render(void *st, float *io, uint32_t frames) {
     }
   }
   if (frames) {
+    k->last = k->gain_out[frames - 1];
     k->reduction = g->g.db;
   }
 }
@@ -326,11 +346,16 @@ static void gate_process(void *st, const DAW_PROCESS *p) {
   g->live = 1;
   key_begin(&g->k, p);
   daw_process_split(st, p, &GATE_SPLIT);
+  daw_fx_meter_publish(&g->k.m, g->k.last);
 }
 
 static uint32_t gate_latency(const void *st) {
   return ((const GATE *)st)->k.ahead;
 }
+
+static const uint32_t GATE_HANDLES[] = {GATE_THRESHOLD};
+static const DAW_PICTURE GATE_PICTURES[] = {
+    {G_GATE, DAW_PICTURE_TRANSFER, 0, 1, GATE_HANDLES, N(GATE_HANDLES), 0, 0}};
 
 const DAW_DEVICE_TYPE daw_gate_type = {
     .id = "daw.gate",
@@ -345,6 +370,8 @@ const DAW_DEVICE_TYPE daw_gate_type = {
     .latency = gate_latency,
     .groups = GATE_GROUPS,
     .n_groups = N(GATE_GROUPS),
+    .pictures = GATE_PICTURES,
+    .n_pictures = N(GATE_PICTURES),
     .inputs = KEYED_INPUTS,
     .n_inputs = N(KEYED_INPUTS),
 };
@@ -362,6 +389,8 @@ static const char *const LIM_LAWS[] = {"gain", "level"};
 /* 6 ms at 192 kHz */
 #define LIM_CAP 1152
 
+static const char *const LIM_GROUPS[] = {"Limiter"};
+
 static const DAW_PARAM_INFO LIM_INFO[LIM_PARAMS] = {
     {1, "gain", "dB", 0, 24, 0, LIN, NULL, A, 0, NULL},
     {2, "ceiling", "dB", -24, 0, -0.3f, LIN, NULL, A, 0, NULL},
@@ -377,6 +406,7 @@ typedef struct {
   UDSP_SMOOTH gain;
   UDSP_LIMITER l;
   float mem[UDSP_LIMITER_FLOATS(LIM_CAP)];
+  DAW_FX_METER m; /* the input's peak, the gain: the panel's */
 } LIM;
 
 static size_t lim_size(const DAW_SETUP *s) {
@@ -390,6 +420,7 @@ static void lim_init(void *st, const DAW_SETUP *s, const void *data) {
   l->rate = s->rate;
   udsp_smooth_init(&l->gain, 1.0f, daw_fx_smooth_frames(s->rate));
   udsp_limiter_init(&l->l, l->mem, LIM_CAP);
+  daw_fx_meter_init(&l->m);
 }
 
 static void lim_set(void *st, uint32_t i, float x) {
@@ -409,6 +440,7 @@ static void lim_set(void *st, uint32_t i, float x) {
 
 static void lim_render(void *st, float *io, uint32_t frames) {
   LIM *l = st;
+  daw_fx_meter_peak(&l->m, io, frames);
   uint32_t i = 0;
   for (; i < frames && !udsp_smooth_settled(&l->gain); i++) {
     const float g = udsp_smooth_next(&l->gain);
@@ -427,13 +459,19 @@ static void lim_render(void *st, float *io, uint32_t frames) {
 static const DAW_SPLIT LIM_SPLIT = {lim_set, NULL, lim_render};
 
 static void lim_process(void *st, const DAW_PROCESS *p) {
-  ((LIM *)st)->live = 1;
+  LIM *l = st;
+  l->live = 1;
   daw_process_split(st, p, &LIM_SPLIT);
+  daw_fx_meter_publish(&l->m, l->l.reduction);
 }
 
 static uint32_t lim_latency(const void *st) {
   return udsp_limiter_latency(&((const LIM *)st)->l);
 }
+
+static const uint32_t LIM_HANDLES[] = {LIM_CEILING};
+static const DAW_PICTURE LIM_PICTURES[] = {
+    {0, DAW_PICTURE_TRANSFER, 0, 1, LIM_HANDLES, N(LIM_HANDLES), 0, 0}};
 
 const DAW_DEVICE_TYPE daw_limiter_type = {
     .id = "daw.limiter",
@@ -446,6 +484,10 @@ const DAW_DEVICE_TYPE daw_limiter_type = {
     .set_param = lim_set,
     .process = lim_process,
     .latency = lim_latency,
+    .groups = LIM_GROUPS,
+    .n_groups = N(LIM_GROUPS),
+    .pictures = LIM_PICTURES,
+    .n_pictures = N(LIM_PICTURES),
 };
 
 float daw_dynamics_reduction(const DAW_DEVICE_TYPE *t, const void *st) {
@@ -459,4 +501,69 @@ float daw_dynamics_reduction(const DAW_DEVICE_TYPE *t, const void *st) {
     return udsp_db_from_gain(((const LIM *)st)->l.reduction);
   }
   return 0.0f;
+}
+
+int daw_dynamics_has(const DAW_DEVICE_TYPE *t) {
+  return t == &daw_compressor_type || t == &daw_gate_type ||
+         t == &daw_limiter_type || t == &daw_vintagecomp_type ||
+         t == &daw_updown_type || t == &daw_maximizer_type;
+}
+
+static void reading(const DAW_FX_METER *m, DAW_DYN_READING *out) {
+  daw_fx_meter_read(m, &out->level, &out->gain, &out->blocks);
+}
+
+int daw_dynamics_read(const DAW_DEVICE_TYPE *t, const void *st,
+                      DAW_DYN_READING *out) {
+  *out = (DAW_DYN_READING){0.0f, 1.0f, 0};
+  if (t == &daw_compressor_type) {
+    reading(&((const COMP *)st)->k.m, out);
+  } else if (t == &daw_gate_type) {
+    reading(&((const GATE *)st)->k.m, out);
+  } else if (t == &daw_limiter_type) {
+    reading(&((const LIM *)st)->m, out);
+  } else if (t == &daw_vintagecomp_type) {
+    daw_vintagecomp_read(st, out);
+  } else if (t == &daw_updown_type) {
+    daw_updown_read(st, out);
+  } else if (t == &daw_maximizer_type) {
+    daw_maximizer_read(st, out);
+  } else {
+    return 0;
+  }
+  return 1;
+}
+
+/* the level out for in_db given a gain g (linear) on it, the makeup mk
+ * (linear) after it and a dry / wet mix (0..1) */
+static float mixed(float in_db, float g, float mk, float mix) {
+  return in_db + udsp_db_from_gain((1.0f - mix) + mix * g * mk);
+}
+
+float daw_dynamics_curve(const DAW_DEVICE_TYPE *t, const float *p,
+                         float in_db) {
+  if (t == &daw_compressor_type) {
+    UDSP_COMP c;
+    udsp_comp_reset(&c);
+    comp_tune(&c, p, 48000);
+    const float g = udsp_gain_from_db(udsp_comp_curve(&c, in_db) - in_db);
+    return mixed(in_db, g, daw_fx_db(p[COMP_MAKEUP]), p[COMP_MIX] * 0.01f);
+  }
+  if (t == &daw_gate_type) { /* open over the threshold, at the floor under */
+    return in_db >= p[GATE_THRESHOLD] ? in_db : in_db + p[GATE_FLOOR];
+  }
+  if (t == &daw_limiter_type) {
+    const float x = in_db + p[LIM_GAIN];
+    return x < p[LIM_CEILING] ? x : p[LIM_CEILING];
+  }
+  if (t == &daw_vintagecomp_type) {
+    return daw_vintagecomp_curve(p, in_db);
+  }
+  if (t == &daw_updown_type) {
+    return daw_updown_curve(p, in_db);
+  }
+  if (t == &daw_maximizer_type) {
+    return daw_maximizer_curve(p, in_db);
+  }
+  return in_db;
 }

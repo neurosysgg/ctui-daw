@@ -255,6 +255,64 @@ the corpus (Saturation's shaper, the
 Transient Shaper's envelope, Stereo Width, Delay's taps, Reverb's decay, Multi
 FX, Arpeggiator, Gain Tool).
 
+**Tier 2 (session 124).** By use in the corpus (its projects' device counts):
+the Gain Tool 595, the Transient Shaper 115, Saturation 90, the Delay 85, the
+Reverb 40, Stereo Width 25, Multi FX 8, the Arpeggiator none. Two ways of
+drawing what the knobs set came out of it: a **closed form** from the engine
+where there is one (Saturation's curve, daw_saturator_curve, held to a render
+of a ramp to the bit), and the **device's own code run on a made-up input**
+on the UI side where there isn't (the Transient Shaper's followers on a hit,
+the Delay's lines and the Reverb's FDN on an impulse: daw_transient_response,
+daw_delay_response, daw_reverb_response -- an instance calloc'd, set, fed,
+freed; never the playing one). The heavy ones (the Delay's 2 s, the Reverb's
+up to 4 s) are kept by the screen and worked out again only when a parameter,
+the tempo, the rate or the picture's width changes. And readings **taken only
+while watched** (the EQ's tap's way: the UI sets a countdown each frame it
+draws, process() counts it down) wherever a device is common enough that a
+block's loop would cost: the Gain Tool's peaks in and out (fx.h's
+DAW_FX_LEVELS), the Transient Shaper's trace. Saturation's input peak is a
+DAW_FX_METER (one loop over the input a block, as the dynamics').
+
+- **Saturation** (ui/shaper.h, DAW_PICTURE_SHAPER): a sample out against in,
+  -1 .. 1, over the dry line; the right's curve dim beside the left's with a
+  spread; drive a ◀ handle up the right edge (-12 .. 36 dB), bias a ▼ across;
+  live, the stretch of the curve the input's peak sweeps lit in its meter zone.
+  It had no groups: Shaper and Out now. 24 columns.
+- **Gain Tool** (ui/levels.h, DAW_PICTURE_LEVELS): peaks in and out, left over
+  right, on -60 .. +6 dB in their meter zones; gain and balance ◆ handles on
+  tracks of their own under them (gain's track its whole -70 .. +35). In the
+  Output section.
+- **Transient Shaper** (ui/onset.h, DAW_PICTURE_TRANSIENT): a hit (-6 dB,
+  falling 60 dB a second) dim and the same through its followers over 0.4 s,
+  raised blue, cut red; attack, pump and sustain handles each up its own
+  stretch of the time (onset, dip, tail; a slot's columns are its hit area, so
+  three axis-1 handles side by side need no pairing), the pump's reversed
+  (down as it deepens: lo 100, hi 0); under it a history of the gain it puts on
+  (an entry each 256 frames, 128 of them: 0.7 s), the level it follows dim
+  behind. 32 columns (cols 2).
+- **Delay** (ui/taps.h, DAW_PICTURE_TAPS): an impulse's repeats over 2 s, the
+  left's up from the middle, the right's down, against the loudest (the band
+  filter lowers an impulse's peak a lot), three px wide at least; feedback ◀ up;
+  the times across their halves only while free, one over both while linked
+  (layout.c places the tracks from the parameters: a synced time has no handle,
+  the divisions' knobs set it). The song's tempo at its start.
+- **Reverb** (ui/decay.h, DAW_PICTURE_DECAY): energy by log time 1 ms .. 60 s,
+  the wet whole and its highs over 4 kHz (a one-pole's high pass) -- damping
+  shows as the highs falling faster; worked out for predelay + 1.2 decays (at
+  most 4 s), carried on at the decay's slope past that, dotted. Predelay ▼
+  across the upper half, decay ▲ across the lower, both log on the one time
+  (the slots' ends in ms and in s). The predelay's knob left Input for it.
+- **Stereo Width** (ui/widths.h, DAW_PICTURE_WIDTHS): the bands over 20 Hz ..
+  20 kHz by log, splits ▼ on a row of their own on top, each band's width a bar
+  from the middle (up blue, down red to mono) with a handle up its own columns
+  (moving with the splits: layout.c lays them out from the parameters each
+  time). A group whose parameters are all handles has no slot for a picture:
+  it sits in Bands, before the count. No live reading (linear phase, static).
+
+Left: Multi FX and the Arpeggiator (the note's list); the Gain Tool's width,
+mid / side and pan as knobs still; the Saturation's dynamics drawn as a steady
+level sees it; the Delay's duck not in its picture.
+
 ## g3: a device in a window of its own (after v0.1)
 
 For the EQ and the analyzers: a VST's editor has one; ours could too.

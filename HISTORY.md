@@ -2,6 +2,36 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 124: the device view's tier 2 (2026-11-23)
+
+g2's second tier (notes/daw-gui.md), by use in the corpus, done autonomously
+with screenshots left for a look (kitty on a private Xvfb, the app driven by
+kitty's remote control). **Saturation** (ui/shaper.c, DAW_PICTURE_SHAPER): its
+curve, a sample out against in, from daw_saturator_curve (fx_test: a ramp through
+the device on it to the bit, a steady level at 60 % dynamics); drive and bias
+handles; its input's peak lit on the curve (DAW_FX_METER); Shaper and Out groups.
+**Gain Tool** (ui/levels.c): peaks in and out per side, taken only while watched
+(fx.h's DAW_FX_LEVELS: a countdown the UI refreshes, the output the same bits
+watched or not), gain and balance handles on tracks. **Transient Shaper**
+(ui/onset.c): its response to a hit (daw_transient_response: the device's own
+followers on a made-up input, UI side), attack / pump / sustain handles each over
+its stretch of the time, and a history of its gain, watched (daw_transient_trace).
+**Delay** (ui/taps.c): an impulse's repeats through its own lines
+(daw_delay_response), kept until a setting or the tempo moves; feedback up, the
+times across their halves while free. **Reverb** (ui/decay.c): its tail's energy
+by log time, whole and highs (daw_reverb_response, 4 s at most, carried on at the
+decay's slope); predelay and decay handles. **Stereo Width** (ui/widths.c): bands
+over frequency, splits and widths as handles. fx_test (the curve, the levels and
+the trace watched, the responses), ui_test (each picture: handles, hits,
+geometry, readings, pixels); screens cases saturation, gaintool, transient,
+delay, reverb, width; against session 123's build the rest same but intotrack
+(the Reverb's new panel) and the known flakes (bandslp's load, rackmod's LFO dot;
+menus and takes once each by the load figure). Looked at in the real app: the
+Delay's repeats were one-px spikes, too faint -- now against the loudest and
+three px wide; a history's 0 dB was drawn as a lift -- grey. bridge_test's
+test_inflight failed once more under make check (PLAN's), passed on the rerun.
+devices.md (each panel), development.md. make check clean.
+
 ## Session 123: the dynamics family's transfer curve (2026-11-22)
 
 g2's next panel (notes/daw-gui.md): one picture for six devices -- the

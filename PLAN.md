@@ -161,8 +161,10 @@ Daily use, the first list (2026-11-01; uncommitted until confirmed):
   thresholds and ceilings handles, the level and gain live) and the Graphic EQ's
   bars (one curve at a time, drawn with the pointer), the Vocoder's filterbank
   (its bands live; a group's knobs gathered, every device) session 123 --
-  tier 1 done; next, in a fresh session (decided 2026-11-22), tier 2 by use
-  in the corpus (the note's list).
+  tier 1 done; tier 2 by use in the corpus (the Gain Tool's levels, the
+  Transient Shaper's hit and gain, Saturation's curve, the Delay's repeats,
+  the Reverb's decay, Stereo Width's bands) session 124; left of it, Multi FX
+  and the Arpeggiator.
   After v0.1 (decided 2026-11-22): g3 a device
   in a window of its own (EQ, analyzers: how is open, the note); g4 the
   window's own frame (needs the link to carry move / resize: ctui's and

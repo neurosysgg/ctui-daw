@@ -329,6 +329,7 @@ src/ui/                  the screen's logic, no ctui
   lfoedit.c              an LFO's drawn shape
   fmedit.c               FM's view
   irview.c               a convolver's response drawn
+  bands.c                a multiband's band display: its parts, handles, readings
   paramlist.c            a plugin's parameters
   browser.c              the browser
   projects.c             the Projects view
@@ -358,6 +359,7 @@ src/ui/screen/           the screen itself, on ctui
   lfo_view.c             an LFO's editor
   fm_view.c              FM's view
   conv_view.c            a convolver's picture
+  bands_view.c           a multiband's band display
   monitor_view.c         a monitor's panel
   browser_view.c         the browser
   library_view.c         the library in the browser

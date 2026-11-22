@@ -640,15 +640,15 @@ static const DAW_MOD_MATRIX MATRIX = {
  * wave and envelope in theirs (the filter's and the pitch envelope are
  * the matrix's sources: drawn as those) */
 static const DAW_PICTURE PICTURES[] = {
-    {G_VOICE, DAW_PICTURE_ALGORITHM, 0, 0},
-    {G_OSC + 0, DAW_PICTURE_WAVE, 0, 0},
-    {G_ENV + 0, DAW_PICTURE_ENVELOPE, 0, 0},
-    {G_OSC + 1, DAW_PICTURE_WAVE, 1, 0},
-    {G_ENV + 1, DAW_PICTURE_ENVELOPE, 1, 0},
-    {G_OSC + 2, DAW_PICTURE_WAVE, 2, 0},
-    {G_ENV + 2, DAW_PICTURE_ENVELOPE, 2, 0},
-    {G_OSC + 3, DAW_PICTURE_WAVE, 3, 0},
-    {G_ENV + 3, DAW_PICTURE_ENVELOPE, 3, 0},
+    {G_VOICE, DAW_PICTURE_ALGORITHM, 0, 0, NULL, 0},
+    {G_OSC + 0, DAW_PICTURE_WAVE, 0, 0, NULL, 0},
+    {G_ENV + 0, DAW_PICTURE_ENVELOPE, 0, 0, NULL, 0},
+    {G_OSC + 1, DAW_PICTURE_WAVE, 1, 0, NULL, 0},
+    {G_ENV + 1, DAW_PICTURE_ENVELOPE, 1, 0, NULL, 0},
+    {G_OSC + 2, DAW_PICTURE_WAVE, 2, 0, NULL, 0},
+    {G_ENV + 2, DAW_PICTURE_ENVELOPE, 2, 0, NULL, 0},
+    {G_OSC + 3, DAW_PICTURE_WAVE, 3, 0, NULL, 0},
+    {G_ENV + 3, DAW_PICTURE_ENVELOPE, 3, 0, NULL, 0},
 };
 
 /* a matrix row takes its modulation from source src */

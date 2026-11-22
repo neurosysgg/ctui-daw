@@ -1,6 +1,7 @@
 #include "multiband.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #include "fx/dyn.h"
@@ -37,7 +38,7 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        NULL,                                                                   \
        A,                                                                      \
        G_LOW + (b),                                                            \
-       "ratio"},                                                               \
+       "down"},                                                                \
       {103 + 20 * (b), "below " #g, "dB",        -80,    0, -80, LIN,          \
        NULL,           A,           G_LOW + (b), "below"},                     \
       {104 + 20 * (b),                                                         \
@@ -50,7 +51,7 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        NULL,                                                                   \
        A,                                                                      \
        G_LOW + (b),                                                            \
-       "ratio"},                                                               \
+       "up"},                                                                  \
       {105 + 20 * (b), "attack " #g, "ms", 0.1f, 300, 10, LOG, NULL, A,        \
        G_LOW + (b),    "attack"},                                              \
       {106 + 20 * (b), "release " #g, "ms", 1, 3000, 100, LOG, NULL, A,        \
@@ -81,7 +82,22 @@ typedef struct {
   UDSP_UDCOMP c[MB_BANDS];
   UDSP_SMOOTH in[MB_BANDS], out[MB_BANDS], output; /* gains */
   float band[MB_BANDS][2 * DAW_MAX_BLOCK], gain[MB_BANDS][DAW_MAX_BLOCK];
+  /* the readings: the realtime side's over a block, then published */
+  float peak[MB_BANDS], last[MB_BANDS];
+  _Atomic uint32_t shown[2 * MB_BANDS], blocks;
 } MB;
+
+static uint32_t bits_of(float v) {
+  uint32_t u;
+  memcpy(&u, &v, sizeof u);
+  return u;
+}
+
+static float float_of(uint32_t u) {
+  float v;
+  memcpy(&v, &u, sizeof v);
+  return v;
+}
 
 static size_t mb_size(const DAW_SETUP *s) {
   (void)s;
@@ -169,6 +185,9 @@ static void mb_init(void *st, const DAW_SETUP *s, const void *data) {
     udsp_udcomp_reset(&m->c[b]);
     udsp_smooth_init(&m->in[b], 1.0f, f);
     udsp_smooth_init(&m->out[b], 1.0f, f);
+    m->last[b] = 1.0f;
+    atomic_store_explicit(&m->shown[MB_BANDS + b], bits_of(1.0f),
+                          memory_order_relaxed);
   }
   udsp_smooth_init(&m->output, 1.0f, f);
 }
@@ -190,18 +209,25 @@ static void mb_render(void *st, float *io, uint32_t frames) {
     udsp_xover_split(&m->x, io, out, k);
     memset(io, 0, 2 * k * sizeof(float));
     for (int b = 0; b < MB_BANDS; b++) {
-      float *x = m->band[b];
+      float *x = m->band[b], peak = m->peak[b];
       for (uint32_t i = 0; i < k; i++) {
         const float g = udsp_smooth_next(&m->in[b]);
         x[2 * i] *= g;
         x[2 * i + 1] *= g;
+        const float l = fabsf(x[2 * i]), r = fabsf(x[2 * i + 1]);
+        peak = l > peak ? l : peak;
+        peak = r > peak ? r : peak;
       }
+      m->peak[b] = peak;
     }
     /* the bands' compressors side by side: their chains overlap */
     UDSP_UDCOMP *c[MB_BANDS] = {&m->c[0], &m->c[1], &m->c[2]};
     const float *key[MB_BANDS] = {m->band[0], m->band[1], m->band[2]};
     float *gain[MB_BANDS] = {m->gain[0], m->gain[1], m->gain[2]};
     udsp_udcomp_gains(c, key, gain, MB_BANDS, k);
+    for (int b = 0; b < MB_BANDS; b++) {
+      m->last[b] = k ? m->gain[b][k - 1] : m->last[b];
+    }
     for (int b = 0; b < MB_BANDS; b++) {
       const float *x = m->band[b];
       for (uint32_t i = 0; i < k; i++) {
@@ -224,14 +250,43 @@ static void mb_render(void *st, float *io, uint32_t frames) {
 static const DAW_SPLIT SPLIT = {mb_set, NULL, mb_render};
 
 static void mb_process(void *st, const DAW_PROCESS *p) {
-  ((MB *)st)->live = 1;
+  MB *m = st;
+  m->live = 1;
   daw_process_split(st, p, &SPLIT);
+  for (int b = 0; b < MB_BANDS; b++) {
+    atomic_store_explicit(&m->shown[b], bits_of(m->peak[b]),
+                          memory_order_relaxed);
+    atomic_store_explicit(&m->shown[MB_BANDS + b], bits_of(m->last[b]),
+                          memory_order_relaxed);
+    m->peak[b] = 0.0f;
+  }
+  atomic_fetch_add_explicit(&m->blocks, 1, memory_order_relaxed);
+}
+
+void daw_multiband_read(const void *state, DAW_MB_READING *out) {
+  const MB *m = state;
+  for (int b = 0; b < MB_BANDS; b++) {
+    out->level[b] =
+        float_of(atomic_load_explicit(&m->shown[b], memory_order_relaxed));
+    out->gain[b] = float_of(
+        atomic_load_explicit(&m->shown[MB_BANDS + b], memory_order_relaxed));
+  }
+  out->blocks = atomic_load_explicit(&m->blocks, memory_order_relaxed);
 }
 
 static void mb_idle(void *st, uint32_t frames) {
   MB *m = st;
   m->pos = (uint32_t)((m->pos + frames) % DAW_FX_STEP);
 }
+
+/* the band display (src/ui/bands.h): the splits, then each band's above
+ * and below thresholds, the high band's first (drawn on top) */
+#define ABOVE_BELOW(b)                                                         \
+  MB_BAND0 + (b) * MB_BAND_N + MB_ABOVE, MB_BAND0 + (b) * MB_BAND_N + MB_BELOW
+static const uint32_t HANDLES[] = {MB_LOW_SPLIT, MB_HIGH_SPLIT, ABOVE_BELOW(2),
+                                   ABOVE_BELOW(1), ABOVE_BELOW(0)};
+static const DAW_PICTURE PICTURES[] = {
+    {G_GLOBAL, DAW_PICTURE_BANDS, 0, 3, HANDLES, N(HANDLES)}};
 
 const DAW_DEVICE_TYPE daw_multiband_type = {
     .id = "daw.multiband",
@@ -246,4 +301,6 @@ const DAW_DEVICE_TYPE daw_multiband_type = {
     .idle = mb_idle,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
 };

@@ -490,7 +490,8 @@ listed under its categories. Backspace takes a letter back, and Esc clears the
 search, then closes the picker. The menus' **Add** entries hold the same
 categories, built-ins only, plus an entry that opens the picker for the plugins. `b` or a click on the device's ● switches it on and off,
 and `x` removes it. `alt+←` `→` or dragging its title moves it along the chain,
-among its own kind. A double click on a title or a section folds it.
+among its own kind. A device's panel is divided into sections by thin lines, each
+named on the bottom edge. A double click on a title or a section folds it.
 
 ### Knobs
 
@@ -499,6 +500,13 @@ step it (shift: finer), `PgUp` `PgDn` take ten steps, and a drag turns it. Enter
 types a value, such as `1.2k` or `-6`. Del or a double click sets its default. A
 right click or `shift+F10` opens its menu, with the default, automation lanes and
 modulation. A knob marked ● has an automation lane.
+
+Some devices draw parameters as handles in a picture instead of knobs, such as the
+Multiband Compressor's thresholds and splits ([devices.md](devices.md)). Tab and
+`→` reach a handle as they reach a knob, and the keys, the menu and the double
+click work the same. Clicking a handle's track moves the nearest handle to the
+pointer, and dragging moves it along. With shift held, a drag moves it finely from
+where it was.
 
 ### Racks
 

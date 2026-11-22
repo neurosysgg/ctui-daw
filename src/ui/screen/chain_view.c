@@ -273,6 +273,19 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *panel) {
     area_put(s, c, r1, c0, "└", f);
     area_put(s, c, r1, c1, "┘", f);
   }
+  /* a thin line between its groups, joining the edges (the look's etch
+   * has no joins: the line alone); the title written over it after */
+  const int drawn = daw_screen_look_drawn(s);
+  for (int g = 1; p->dev && !p->folded && g < p->n_groups; g++) {
+    const int x = p->groups[g].col - DAW_UI_GROUP_GAP;
+    for (int y = r0 + 1; y < r1; y++) {
+      area_put(s, c, y, x, "│", f);
+    }
+    if (!drawn) {
+      area_put(s, c, r0, x, "┬", f);
+      area_put(s, c, r1, x, "┴", f);
+    }
+  }
   if (!p->dev) {
     area_text(s, c, r0, c0 + 1, " Mixer ", p->w - 2,
               p->mixer->mute ? &s->dim : &s->text, 0);
@@ -570,6 +583,9 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
   const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, i, &d);
   int focus = i == s->focus;
   int off = d ? dev_off(s, d) : s->lo.panel[sl->panel].mixer->mute;
+  if (sl->kind == DAW_UI_SLOT_HANDLE) {
+    return; /* its picture's to draw */
+  }
   if (sl->kind != DAW_UI_SLOT_KNOB) {
     daw_screen_mod_part(s, c, i);
     return;

@@ -58,6 +58,12 @@ static void styles(SCREEN *s) {
     s->accent = (CTUI_CELL){.fg = CTUI_COLOR_MAGENTA, .attr = CTUI_ATTR_BOLD};
     s->sel = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = CTUI_COLOR_MAGENTA};
   }
+  static const int ZONES[3] = {CTUI_COLOR_GREEN, CTUI_COLOR_YELLOW,
+                               CTUI_COLOR_RED};
+  for (int k = 0; k < 3; k++) {
+    s->zone[k] = s->look_on ? rgb_fg(daw_ui_bands_colors.zone[k], 0)
+                            : (CTUI_CELL){.fg = ZONES[k]};
+  }
   daw_screen_menu_style(s);
 }
 
@@ -974,6 +980,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   daw_screen_all_notes_off(&s);
   daw_clip_free(s.board);
   daw_screen_monitors_free(&s);
+  daw_screen_bands_free(&s);
   daw_screen_lanes_free(&s);
   daw_screen_detail_free(&s);
   daw_ui_env_board_free(&s.env_board);

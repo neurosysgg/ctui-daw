@@ -57,6 +57,17 @@ static inline uint32_t daw_mb_param(int band, int p) {
   return (uint32_t)(MB_BAND0 + band * MB_BAND_N + p);
 }
 
+/* what its panel shows live (src/ui/bands.h), read from any thread: each
+ * band's peak over its last block after its input gain (the level its
+ * detector reads) and the gain its compressor put on at the block's end,
+ * both plain; blocks, how many it's published (still: it slept, or isn't
+ * played). Relaxed atomics: one written as a whole, never torn */
+typedef struct {
+  float level[MB_BANDS], gain[MB_BANDS];
+  uint32_t blocks;
+} DAW_MB_READING;
+void daw_multiband_read(const void *state, DAW_MB_READING *out);
+
 extern const DAW_DEVICE_TYPE daw_multiband_type;
 
 #endif

@@ -87,6 +87,49 @@ Order: Multiband Compressor first (the complaint), then Parametric EQ,
 then the dynamics family (one picture, six devices), then the rest by use
 in the corpus.
 
+**Multiband Compressor (done, session 121).** A picture's parameters can be
+*handles* now (device.h's DAW_PICTURE.handles): not knobs, but slots of
+their own (layout.h's DAW_UI_SLOT_HANDLE) on a track inside the picture,
+w columns across, its ends' values and log or not in the slot. So the keys,
+the knob's menu, automation, macros, learn and the matrix take them as any
+knob (daw_ui_slot_knob); a press is the nearest handle on that track and
+puts it at the pointer, a drag follows it (shift: the knob's fine drag,
+across). The picture (ui/bands.h, screen/bands_view.c, DAW_PICTURE_BANDS):
+the crossover's track (20 Hz .. 20 kHz by log, the splits ┃, their values
+under them), then a band a track (the high one on top, -80 .. 0 dB): ▲ its
+below, ▼ its above, the zones past them tinted, the level coming in a bar
+over them, under it the level after its gain (taken off ░, added lit), the
+thresholds and the gain in figures, the scale last -- three rows a band at
+three knob rows, two (no figures) at two, one at one. The readings: the
+device publishes each band's peak after its in gain and its compressor's
+gain at the block's end in relaxed atomics (Loudness's way; nothing in the
+output moved), daw_multiband_read; the screen holds the level and lets it
+fall (24 dB/s), and takes readings that stop for 0.25 s as none. A band's
+knobs: in, down, up (the ratios, renamed from two "ratio"s), attack,
+release, out. 114 columns (98 before), the picture 40 of them.
+
+Then, from a look at it: the bars in a level meter's zones (green, yellow
+from -12 dB, red from -3: daw_ui_bands_zone, a cell's colour by the level
+at its middle); under kitty a band's two rows of bars an image
+(daw_ui_bands_paint: the zones past the thresholds tinted, the bars, the
+thresholds as lines with their triangles, the gain's cut grey and its lift
+blue -- a dark well, as the monitors'), a PNG a band flipped between two
+files as monitor_view.c's, the cells when there's no image or it's partly
+off; and every panel's groups apart, a column between them
+(DAW_UI_GROUP_GAP) with a thin line joining the edges (┬ ┴; the look's etch
+the line alone) -- a column a group wider, every device.
+
+**The benchmark (decided 2026-11-22).** The Multiband Compressor's panel
+is the bar the other overhauls are held to: what the knobs set drawn as a
+picture, its parameters there as handles (keys, menus, automation as a
+knob's), what it does live (meter zones, pixels under kitty, cells
+elsewhere), only the knobs a picture can't say left as knobs, the sections
+apart.
+
+Next: the Multiband Compressor LP (daw.mbdynamics: four bands, a threshold
+down only and a limiter a band -- the picture's handles say 3 n - 1, so its
+own reading and maybe a limiter handle), then the Parametric EQ.
+
 ## g3: a device in a window of its own (after v0.1)
 
 For the EQ and the analyzers: a VST's editor has one; ours could too.

@@ -268,7 +268,7 @@ void daw_screen_knob_sweep(SCREEN *s, int i, double norm, int *lo, int *hi) {
   const DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
   double a, b;
   *lo = *hi = 0;
-  if (sl->kind != DAW_UI_SLOT_KNOB || !d) {
+  if (!daw_ui_slot_knob(sl) || !d) {
     return;
   }
   if ((d->type->matrix && daw_ui_mod_range(d, sl->param, norm, &a, &b)) ||
@@ -282,7 +282,7 @@ int daw_screen_knob_now(SCREEN *s, int i, int *at) {
   const DAW_UI_SLOT *sl = &s->lo.slot[i];
   const DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
   float v;
-  if (sl->kind != DAW_UI_SLOT_KNOB || !d ||
+  if (!daw_ui_slot_knob(sl) || !d ||
       !daw_plan_mod_now(daw_engine_plan(s->e), d->id, sl->param, &v)) {
     return 0;
   }
@@ -299,7 +299,7 @@ static int takes(const SCREEN *s, int i, int pi, int v) {
   const DAW_UI_SLOT *sl = &s->lo.slot[i];
   DAW_DEVICE *d = s->lo.panel[pi].dev;
   DAW_DEVICE *to = s->lo.panel[sl->panel].dev;
-  if (sl->kind != DAW_UI_SLOT_KNOB || !d || !to) {
+  if (!daw_ui_slot_knob(sl) || !d || !to) {
     return 0;
   }
   if (v < 0) {
@@ -378,7 +378,7 @@ void daw_screen_modulate(SCREEN *s, DAW_DEVICE *d, int src, uint32_t param) {
   /* the row's amount takes the keys: ↑ ↓ set it */
   for (int i = 0; i < s->lo.n_slots; i++) {
     const DAW_UI_SLOT *sl = &s->lo.slot[i];
-    if (sl->kind == DAW_UI_SLOT_KNOB && s->lo.panel[sl->panel].dev == d &&
+    if (daw_ui_slot_knob(sl) && s->lo.panel[sl->panel].dev == d &&
         sl->param == param) {
       s->focus = i;
     }

@@ -258,7 +258,10 @@ static const CTUI_HARNESS_STEP devices_steps[] = {
     K("?"), D, K(CTUI_HK_ESC), Q, K(CTUI_HK_ESC), D, BYE};
 
 /* d10b, d10c: the Multiband Compressor and the Dispersion after it (the
- * picker searched), their panels */
+ * picker searched), their panels; g2: the band display -- the middle
+ * band's track clicked at -20 dB (its above threshold, the nearer, there),
+ * stepped up twice, the keys on to its below; the crossover clicked at
+ * ~370 Hz (the low split, the nearer) */
 static const CTUI_HARNESS_STEP bands_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                 Q,
                                                 K(F6),
@@ -267,6 +270,14 @@ static const CTUI_HARNESS_STEP bands_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                 K("multiband compressor"),
                                                 D,
                                                 K(CTUI_HK_ENTER),
+                                                D,
+                                                CTUI_HS_CLICK(53, 30),
+                                                D,
+                                                K(CTUI_HK_UP CTUI_HK_UP),
+                                                D,
+                                                K(CTUI_HK_RIGHT),
+                                                D,
+                                                CTUI_HS_CLICK(42, 25),
                                                 D,
                                                 K("a"),
                                                 K("dispersion"),
@@ -329,17 +340,17 @@ static const CTUI_HARNESS_STEP rackmod_steps[] = {
     /* its knobs shown (its strip's toggle) */
     CLICK(0, 23, 27), D,
     /* "+ Mod" (after the rack's Mix): Add an LFO -- before the Mix */
-    CLICK(0, 59, 26), D, K("l"), D,
+    CLICK(0, 60, 26), D, K("l"), D,
     /* its view dragged onto Macro 1 */
-    K("\x1b[<0;51;26M"), K("\x1b[<32;40;29M"), K("\x1b[<32;28;31M"), D,
+    K("\x1b[<0;52;26M"), K("\x1b[<32;40;29M"), K("\x1b[<32;28;31M"), D,
     K("\x1b[<0;28;31m"), D,
     /* the knob's menu: the route's submenu */
     CLICK(2, 28, 31), D, K(CTUI_HK_ESC), D,
     /* its view's menu: Draw its shape -- the LFO editor, a saw up as
      * points (3), back */
-    CLICK(0, 51, 26), D, K("d"), D, K("3"), D, K(CTUI_HK_ESC), D,
+    CLICK(0, 52, 26), D, K("d"), D, K("3"), D, K(CTUI_HK_ESC), D,
     /* the next "+ Mod": an envelope; the rack's menu, its notes from */
-    CLICK(0, 83, 26), D, K("e"), D, CLICK(2, 23, 30), D, K("n"), D,
+    CLICK(0, 85, 26), D, K("e"), D, CLICK(2, 23, 30), D, K("n"), D,
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), D, BYE};
 
 /* d12: a Convolver (searched in the picker), no response yet;
@@ -873,12 +884,12 @@ static const CTUI_HARNESS_STEP modulation_steps[] = {
     K(CTRL_SHIFT_T), K("M"), K("a"), Q, K("synth"), K(CTUI_HK_ENTER), D,
     /* LFO 1 dragged onto the cutoff: a row (its amount 25 %), the ring's
      * mark */
-    DRAG(83, 27, 37, 27), D,
+    DRAG(89, 27, 40, 27), D,
     /* the cutoff's menu (a right click): its lane added; the menu again */
-    K("\x1b[<2;37;27M"), K("\x1b[<2;37;27m"), D, K("a"), D, K("\x1b[<2;37;27M"),
-    K("\x1b[<2;37;27m"), D, K(CTUI_HK_ESC), D,
+    K("\x1b[<2;40;27M"), K("\x1b[<2;40;27m"), D, K("a"), D, K("\x1b[<2;40;27M"),
+    K("\x1b[<2;40;27m"), D, K(CTUI_HK_ESC), D,
     /* the new row's target: its list (a click), grouped by the knobs' */
-    K("\x1b[<0;144;29M\x1b[<0;144;29m"), D, K(CTUI_HK_ESC), BYE};
+    K("\x1b[<0;153;29M\x1b[<0;153;29m"), D, K(CTUI_HK_ESC), BYE};
 
 #define CTRL_UP "\x1b[1;5A"
 
@@ -887,7 +898,7 @@ static const CTUI_HARNESS_STEP lfo_steps[] = {
     /* the synth on a new track; LFO 1's view clicked: its editor, the
      * sine dim */
     K(CTRL_SHIFT_T), K("M"), K("a"), Q, K("synth"), K(CTUI_HK_ENTER), Q,
-    K("\x1b[<0;83;27M\x1b[<0;83;27m"), D,
+    K("\x1b[<0;89;27M\x1b[<0;89;27m"), D,
     /* Enter: the sine as points; at 1/4 its peak lowered, its segment
      * bent; a point clicked in at 9/16, low */
     K(CTUI_HK_ENTER), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT),

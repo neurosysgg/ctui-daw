@@ -44,6 +44,9 @@
 /* a folded panel (DAW_DEVICE.folded) or group: a column this wide, its
  * name upright down the middle (Ableton's folded device) */
 #define DAW_UI_FOLD_W 3
+/* between a panel's groups: a column, a thin line down it (its first
+ * group's has none before it) */
+#define DAW_UI_GROUP_GAP 1
 /* a rack's strip: the bracket's column, then its switch (DAW_UI_STRIP_POWER),
  * its fold, its list's and its knobs' toggles a row each, its name upright
  * below them; a column after it before what's inside */
@@ -79,7 +82,8 @@ typedef struct {
   /* a device whose type names groups (VST3's units): where each starts
    * (its first column, the panel's bottom border naming it) and its
    * columns; every group starts a column of its own -- a folded one
-   * (DAW_DEVICE.folded_groups) DAW_UI_FOLD_W wide, without its knobs */
+   * (DAW_DEVICE.folded_groups) DAW_UI_FOLD_W wide, without its knobs --,
+   * DAW_UI_GROUP_GAP before each but the first */
   struct {
     uint32_t group;
     int col, w;
@@ -104,12 +108,15 @@ typedef struct {
 
 /* what a slot is: a knob (a fader for a mixer's volume), or a part of a
  * matrix's row -- a line DAW_UI_MOD_*_W wide, its parameter the row's
- * source, destination or amount */
+ * source, destination or amount --, or a picture's handle (device.h's
+ * DAW_PICTURE.handles): a mark on a track w columns across and h rows
+ * down, drawn by its picture, set where the pointer is along it */
 typedef enum {
   DAW_UI_SLOT_KNOB,
   DAW_UI_SLOT_MOD_SRC,
   DAW_UI_SLOT_MOD_DST,
   DAW_UI_SLOT_MOD_AMT,
+  DAW_UI_SLOT_HANDLE,
 } DAW_UI_SLOT_KIND;
 
 typedef struct {
@@ -120,11 +127,26 @@ typedef struct {
   DAW_UI_SLOT_KIND kind;
   int w;      /* columns; 0 a knob's DAW_UI_SLOT_W */
   int row_of; /* a matrix part's: its row (0..15) */
+  /* a handle's track: the plain values at its first and last column, by
+   * their logs or not */
+  float lo, hi;
+  int log;
 } DAW_UI_SLOT;
 
 static inline int daw_ui_slot_w(const DAW_UI_SLOT *s) {
   return s->w ? s->w : DAW_UI_SLOT_W;
 }
+
+/* a knob or a handle: a parameter of its own the menus, the matrix and the
+ * macros take as a knob's */
+static inline int daw_ui_slot_knob(const DAW_UI_SLOT *s) {
+  return s->kind == DAW_UI_SLOT_KNOB || s->kind == DAW_UI_SLOT_HANDLE;
+}
+
+/* a handle's place along its track for the value v: 0 its first column,
+ * w - 1 its last (fractional, clamped); and the value at x */
+double daw_ui_handle_x(const DAW_UI_SLOT *s, float v);
+float daw_ui_handle_value(const DAW_UI_SLOT *s, double x);
 
 typedef struct {
   DAW_UI_PANEL panel[DAW_UI_PANELS];
@@ -225,7 +247,8 @@ typedef struct {
 int daw_ui_rack_list(const DAW_DEVICE *rack);
 int daw_ui_rack_knobs(const DAW_DEVICE *rack);
 
-/* what's at the chain area's cell (row, col); the innermost panel */
+/* what's at the chain area's cell (row, col); the innermost panel; of the
+ * handles sharing a track, the nearest */
 DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col);
 
 /* a drum rack's pad on note: its chain's index, -1 none */

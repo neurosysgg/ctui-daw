@@ -305,7 +305,7 @@ int daw_screen_depth_drag_start(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   const DAW_UI_SLOT *sl = &s->lo.slot[s->focus];
   DAW_DEVICE *d = s->lo.panel[sl->panel].dev, *rack;
   const DAW_MOD_ROUTE *r =
-      sl->kind == DAW_UI_SLOT_KNOB && d
+      daw_ui_slot_knob(sl) && d
           ? daw_ui_mod_route_on(s->p, d, sl->param,
                                 s->mroute.dev == d->id &&
                                         s->mroute.param == sl->param
@@ -441,7 +441,7 @@ void daw_screen_menu_open(SCREEN *s, int slot, int row, int col) {
                               .flags = automatable ? 0 : CTUI_POPMENU_OFF};
     }
     const DAW_MOD_MATRIX *m = d ? d->type->matrix : NULL;
-    if (m && sl->kind == DAW_UI_SLOT_KNOB && m->dst_of(sl->param) >= 0) {
+    if (m && daw_ui_slot_knob(sl) && m->dst_of(sl->param) >= 0) {
       /* sources onto it; the rows already on it to drop */
       const DAW_PARAM_INFO *si = &d->type->params[m->row(0)];
       CTUI_POPMENU_ITEM *sub = s->menu_sub[2];
@@ -472,7 +472,7 @@ void daw_screen_menu_open(SCREEN *s, int slot, int row, int col) {
             .arg = rows[j]};
       }
     }
-    if (d && sl->kind == DAW_UI_SLOT_KNOB) {
+    if (d && daw_ui_slot_knob(sl)) {
       n = rack_items(s, d, sl->param, it, n, m != NULL);
     }
   }

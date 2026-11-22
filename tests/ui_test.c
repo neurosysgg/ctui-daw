@@ -13,11 +13,13 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
+#include "engine/effects/multiband.h"
 #include "engine/instruments/fm.h"
 #include "engine/instruments/synth.h"
 #include "engine/model.h"
 #include "engine/modulator.h"
 #include "import/project.h"
+#include "ui/bands.h"
 #include "ui/browser.h"
 #include "ui/envelope.h"
 #include "ui/fmedit.h"
@@ -749,27 +751,32 @@ static void test_groups(void) {
   /* (the LFOs' points are their editor's: no group on the panel) */
   int ok = pn->n_groups == (int)ty->n_groups - 2, cols = 0;
   for (int g = 0; ok && g < 9; g++) {
-    ok &= pn->groups[g].group == ORDER[g] &&
-          pn->groups[g].col == 1 + cols * DAW_UI_SLOT_W &&
-          pn->groups[g].w % DAW_UI_SLOT_W == 0;
+    ok &=
+        pn->groups[g].group == ORDER[g] &&
+        pn->groups[g].col == 1 + cols * DAW_UI_SLOT_W + g * DAW_UI_GROUP_GAP &&
+        pn->groups[g].w % DAW_UI_SLOT_W == 0;
     cols += pn->groups[g].w / DAW_UI_SLOT_W;
   }
-  /* 2 4 2 5 5 4+1 5+1 5+1 5 cells: 1+2+1+2+2+2+2+2+2 columns of three */
+  /* 2 4 2 5 5 4+1 5+1 5+1 5 cells: 1+2+1+2+2+2+2+2+2 columns of three,
+   * a gap before each but the first */
   DAW_TEST_ASSERT(ok && cols == 16,
                   "nine knob groups, each from its own "
                   "column (%d columns)",
                   cols);
-  DAW_TEST_ASSERT(pn->groups[9].group == 8 &&
-                      pn->groups[9].col == 1 + 16 * DAW_UI_SLOT_W &&
-                      pn->groups[9].w == DAW_UI_MOD_W &&
-                      pn->w == 2 + 16 * DAW_UI_SLOT_W + DAW_UI_MOD_W,
-                  "the matrix a table after them, named last (%d wide)", pn->w);
-  DAW_TEST_ASSERT(pn->n_views == 3 && pn->views[0].v == 0 &&
-                      pn->views[0].col == 1 + 8 * DAW_UI_SLOT_W &&
-                      pn->views[0].row == 1 && pn->views[1].v == 1 &&
-                      pn->views[1].col == 1 + 10 * DAW_UI_SLOT_W,
-                  "Env 2 and the LFOs: their views first in their groups");
-  DAW_UI_HIT h = daw_ui_hit(&lo, 2, 1 + 10 * DAW_UI_SLOT_W + 3);
+  DAW_TEST_ASSERT(
+      pn->groups[9].group == 8 &&
+          pn->groups[9].col == 1 + 16 * DAW_UI_SLOT_W + 9 * DAW_UI_GROUP_GAP &&
+          pn->groups[9].w == DAW_UI_MOD_W &&
+          pn->w == 2 + 16 * DAW_UI_SLOT_W + 9 * DAW_UI_GROUP_GAP + DAW_UI_MOD_W,
+      "the matrix a table after them, named last (%d wide)", pn->w);
+  DAW_TEST_ASSERT(
+      pn->n_views == 3 && pn->views[0].v == 0 &&
+          pn->views[0].col == 1 + 8 * DAW_UI_SLOT_W + 5 * DAW_UI_GROUP_GAP &&
+          pn->views[0].row == 1 && pn->views[1].v == 1 &&
+          pn->views[1].col == 1 + 10 * DAW_UI_SLOT_W + 6 * DAW_UI_GROUP_GAP,
+      "Env 2 and the LFOs: their views first in their groups");
+  DAW_UI_HIT h =
+      daw_ui_hit(&lo, 2, 1 + 10 * DAW_UI_SLOT_W + 6 * DAW_UI_GROUP_GAP + 3);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SOURCE && h.index == 1,
                   "a view hit as its source");
   int src = -1, rows = 0;
@@ -796,6 +803,139 @@ static void test_groups(void) {
   DAW_TEST_ASSERT(!strcmp(daw_ui_label(&ty->params[SYN_ENV2_A]), "attack") &&
                       !strcmp(daw_ui_label(&ty->params[SYN_CUTOFF]), "cutoff"),
                   "knobs show the short names");
+  daw_project_free(p);
+}
+
+/* g2: the Multiband Compressor's band display -- its thresholds and splits
+ * handles in the picture, not knobs; a press the nearest's; a track's
+ * places and values; the parts at each height; the readings falling away */
+static void test_bands(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.multiband");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  DAW_UI_BANDS b;
+  DAW_TEST_ASSERT(daw_ui_bands(&d->type->pictures[0], &b) && b.n == 3 &&
+                      b.split[0] == MB_LOW_SPLIT &&
+                      b.split[1] == MB_HIGH_SPLIT &&
+                      b.above[0] == daw_mb_param(0, MB_ABOVE) &&
+                      b.below[2] == daw_mb_param(2, MB_BELOW),
+                  "its handles: the splits, each band's thresholds");
+  int handles = 0, knobs = 0, first = -1, split_on_knob = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    if (sl->kind == DAW_UI_SLOT_HANDLE) {
+      first = first < 0 ? i : first;
+      handles++;
+    } else {
+      knobs++;
+      split_on_knob |=
+          sl->param == MB_LOW_SPLIT || sl->param == daw_mb_param(1, MB_ABOVE);
+    }
+  }
+  DAW_TEST_ASSERT(handles == 8 && knobs == MB_PARAMS - 8 && !split_on_knob &&
+                      first == 0 && daw_ui_slot_knob(&lo.slot[0]),
+                  "8 handles first (the keys reach them before the knobs), "
+                  "%d knobs, none of them a handle's",
+                  knobs);
+  DAW_UI_BANDS_GEO g;
+  daw_ui_bands_geo(3, pn->views[0].w, pn->views[0].h, &g);
+  const DAW_UI_SLOT *lo_split = &lo.slot[0], *mid_above = &lo.slot[4];
+  DAW_TEST_ASSERT(pn->n_views == 1 && pn->views[0].w == 5 * DAW_UI_SLOT_W &&
+                      pn->views[0].h == 3 * DAW_UI_SLOT_H && g.lines == 3 &&
+                      g.labels && g.axis == 11 && g.band[2] == 2 &&
+                      g.band[0] == 8 && lo_split->row == 1 &&
+                      lo_split->h == 2 && lo_split->col == 1 + g.track_col &&
+                      lo_split->w == g.track_w && mid_above->row == 1 + 5 &&
+                      mid_above->param == daw_mb_param(1, MB_ABOVE) &&
+                      mid_above->h == 3,
+                  "the picture the panel's height, 5 slots across: the "
+                  "crossover's two rows, three a band (the high on top), the "
+                  "scale");
+  /* the crossover by log: 20 Hz its first column, 20 kHz its last */
+  const double x500 = daw_ui_handle_x(lo_split, 500.0f);
+  DAW_TEST_ASSERT(
+      daw_ui_handle_x(lo_split, 20.0f) == 0.0 &&
+          daw_ui_handle_x(lo_split, 20000.0f) == lo_split->w - 1 &&
+          fabsf(daw_ui_handle_value(lo_split, x500) - 500.0f) < 0.01f &&
+          fabs(daw_ui_handle_x(mid_above, -40.0f) - (lo_split->w - 1) / 2.0) <
+              1e-9,
+      "a track's places and values: Hz by log, dB straight");
+  /* 500 Hz is nearer the low split (120 Hz) than the high (2.5 kHz) */
+  DAW_UI_HIT h = daw_ui_hit(&lo, 1, lo_split->col + (int)lround(x500));
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SLOT && h.index == 0,
+                  "the crossover pressed: the nearer split (%d)", h.index);
+  h = daw_ui_hit(&lo, 2, lo_split->col + lo_split->w - 2);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SLOT && h.index == 1,
+                  "its labels' row too: near the top, the high split");
+  /* the middle band: -20 dB nearer its above (0 dB) than its below (-80) */
+  h = daw_ui_hit(&lo, mid_above->row + 2,
+                 mid_above->col + (int)lround(daw_ui_handle_x(mid_above, -20)));
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SLOT && h.index == 4,
+                  "a band's rows: its nearer threshold");
+  d->params[daw_mb_param(1, MB_BELOW)] = -30.0f;
+  h = daw_ui_hit(&lo, mid_above->row,
+                 mid_above->col + (int)lround(daw_ui_handle_x(mid_above, -25)));
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SLOT && h.index == 5,
+                  "its below moved to -30: nearer at -25");
+  h = daw_ui_hit(&lo, mid_above->row, 1);
+  DAW_TEST_ASSERT(h.kind != DAW_UI_HIT_SLOT, "its name: no handle");
+  /* lower: two rows a band (no figures), then one */
+  daw_ui_bands_geo(3, 32, 8, &g);
+  DAW_TEST_ASSERT(g.lines == 2 && g.labels && g.axis < 0 && g.band[2] == 2 &&
+                      g.band[0] == 6,
+                  "two knob rows: a band its track and the level after");
+  daw_ui_bands_geo(3, 24, 4, &g);
+  DAW_TEST_ASSERT(g.lines == 1 && !g.labels && g.axis < 0 && g.band[2] == 1 &&
+                      g.band[0] == 3 &&
+                      g.track_w == 24 - DAW_UI_BANDS_NAME_W - 1,
+                  "one: a row each, under the crossover");
+  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0, 0);
+  DAW_TEST_ASSERT(lo.slot[0].kind == DAW_UI_SLOT_HANDLE && lo.slot[0].h == 1 &&
+                      lo.slot[4].row == 1 + 2 && lo.slot[4].h == 1,
+                  "the handles where the picture puts them at one row");
+  /* not playing: nothing; a level shown falls away */
+  DAW_UI_BANDS_SHOWN v = {0};
+  daw_ui_bands_update(&v, d->type, NULL, 0.03);
+  DAW_TEST_ASSERT(v.live && isinf(v.level[0]) && v.gain[0] == 0.0f,
+                  "never played: no level, no gain");
+  v.level[1] = -10.0f;
+  v.gain[1] = -6.0f;
+  daw_ui_bands_update(&v, d->type, NULL, 0.25);
+  DAW_TEST_ASSERT(fabsf(v.level[1] + 16.0f) < 1e-4f && fabsf(v.gain[1]) < 1e-6f,
+                  "stopped: the level falls (%.2f), the gain back to none",
+                  v.level[1]);
+  /* the bars as pixels: 41 cells of 10 x 20 px -- 2 dB a cell, a cell's
+   * middle its dB -- -8 dB coming in, 4 taken off; above -20, below -60 */
+  DAW_TEST_ASSERT(daw_ui_bands_zone(-12.5f) == 0 &&
+                      daw_ui_bands_zone(-12.0f) == 1 &&
+                      daw_ui_bands_zone(-3.0f) == 2,
+                  "the zones: green, yellow from -12 dB, red from -3");
+  enum { COLS = 41, CW = 10, CH = 20 };
+  static unsigned char px[COLS * CW * 2 * CH * 4];
+  const DAW_UI_BANDS_COLORS *bc = &daw_ui_bands_colors;
+  const DAW_UI_BAND_PAINT bp = {-8.0f, -4.0f, -20.0f, -60.0f, 2, 0};
+  daw_ui_bands_paint(&bp, bc, COLS, 2, CW, CH, px);
+  /* the px at dB (a cell's middle), y down */
+#define PX(db, y)                                                              \
+  (px + 4 * ((size_t)(y) * COLS * CW +                                         \
+             (size_t)lround(((db) + 80.0) / 2.0 * CW + CW / 2.0)))
+  const int bar_y = CH / 2 - 2, out_y = CH + CH / 2 - 2;
+  DAW_TEST_ASSERT(!memcmp(PX(-30, bar_y), bc->zone[0], 3) &&
+                      !memcmp(PX(-9, bar_y), bc->zone[1], 3) &&
+                      memcmp(PX(-7, bar_y), bc->zone[1], 3) &&
+                      !memcmp(PX(-13, out_y), bc->zone[0], 3) &&
+                      !memcmp(PX(-10, out_y), bc->taken, 3) &&
+                      memcmp(PX(-7, out_y), bc->taken, 3),
+                  "coming in to -8 dB, yellow past -12; after its gain to "
+                  "-12, the 4 taken off grey");
+  DAW_TEST_ASSERT(!memcmp(PX(-60, 2 * CH - 1), bc->focus, 3) &&
+                      !memcmp(PX(-20, 2 * CH - 1), bc->squash, 3) &&
+                      PX(-20, 0)[3] == 0xff,
+                  "its thresholds lines down it, the focused below lit");
+#undef PX
   daw_project_free(p);
 }
 
@@ -2458,6 +2598,7 @@ int main(void) {
   test_env_knobs();
   test_editing();
   test_pads();
+  test_bands();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

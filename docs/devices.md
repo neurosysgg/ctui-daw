@@ -612,6 +612,17 @@ attack, release and an output gain. Amount scales every ratio's effect, time
 every attack and release. `up max` limits an upward boost, `floor` leaves bands
 under it alone. A factory preset is in `presets/daw.multiband/`.
 
+Its panel starts with a band display. The top row is the crossover, with the two
+splits as handles on a 20 Hz .. 20 kHz scale. Under it is a row for each band, the
+high band on top, on a -80 .. 0 dB scale. Each band has its below threshold as ▲
+(lifted under it) and its above threshold as ▼ (pulled down over it). While it
+plays, a band's row shows the level coming in, then the level after its gain:
+what's taken off shaded, what's added lit, with the gain in dB. The bars are in a
+level meter's colours: green, yellow from -12 dB, red from -3 dB. In a terminal
+with kitty's graphics they're drawn to the pixel. The thresholds and
+the splits are set there, not with knobs. A band's knobs are `in`, `down` (the
+above ratio), `up` (the below ratio), attack, release and `out`.
+
 <!-- params daw.multiband -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |

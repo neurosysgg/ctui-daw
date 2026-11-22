@@ -192,6 +192,12 @@ void daw_screen_monitor_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
                                 int k);
 void daw_screen_monitor_click(SCREEN *s, const DAW_DEVICE *d);
 void daw_screen_monitors_free(SCREEN *s);
+/* d's instance, in the plan or the one ahead of it; NULL none */
+const void *daw_screen_instance(SCREEN *s, const DAW_DEVICE *d);
+/* bands_view.c: a multiband's band display (ui/bands.h), its handles too */
+void daw_screen_bands_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+/* their images' buffers and files let go (the run's end) */
+void daw_screen_bands_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

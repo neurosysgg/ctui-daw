@@ -769,7 +769,8 @@ static uint32_t conv_tail(const void *st) {
 }
 
 /* the response, drawn as heard, opening the Impulses when clicked */
-static const DAW_PICTURE PICTURES[] = {{G_IMPULSE, DAW_PICTURE_SAMPLE, 0, 0}};
+static const DAW_PICTURE PICTURES[] = {
+    {G_IMPULSE, DAW_PICTURE_SAMPLE, 0, 0, NULL, 0}};
 
 const DAW_DEVICE_TYPE daw_convolver_type = {
     .id = "daw.convolver",

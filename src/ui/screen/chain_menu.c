@@ -840,6 +840,20 @@ void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
     return;
   }
   const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->drag_slot, NULL);
+  const DAW_UI_SLOT *sl = &s->lo.slot[s->drag_slot];
+  if (s->drag_handle) {
+    /* the pointer's place along the track, a cell's middle its column
+     * (the track's start maybe scrolled off: still where it would be) */
+    int sr, sc;
+    (void)daw_screen_area_cell(s, sl->row, sl->col, &sr, &sc);
+    int cw = 0, ch = 0;
+    ctui_cell_px(&cw, &ch);
+    const double x = s->drag_px && m->px >= 0 && cw > 0
+                         ? (double)m->px / cw - 0.5 - sc
+                         : (double)(m->col - sc);
+    daw_screen_set_param(s, s->drag_slot, daw_ui_handle_value(sl, x));
+    return;
+  }
   int dy;
   int cw = 0, ch = 0;   /* none when the terminal gives no pixel size */
   if (s->drag_across) { /* right is up */

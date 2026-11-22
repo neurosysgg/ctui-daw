@@ -2,6 +2,39 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 121: the Multiband Compressor's band display (2026-11-22)
+
+g2's first panel (notes/daw-gui.md): the Multiband Compressor, "barely usable GUI
+wise" -- a row read "in below release in below release", the band only in the
+bottom border. **Handles**: a picture's parameters can be drawn in it
+(DAW_PICTURE.handles) as slots of their own (DAW_UI_SLOT_HANDLE, a track's columns
+and its ends' values), not knobs: the keys, the menu, automation, macros and the
+matrix take them as knobs (daw_ui_slot_knob), a press the nearest on its track at
+the pointer, a drag along it (shift: fine, relative). **The picture**
+(ui/bands.c, screen/bands_view.c): the crossover with its two splits, a track a
+band, high on top, on -80 .. 0 dB -- ▲ below, ▼ above, the level in, the level
+after the gain, the figures, the scale; fewer rows a band at fewer knob rows.
+**Readings**: daw.multiband publishes each band's peak and gain a block in relaxed
+atomics (daw_multiband_read; the output's bits the same: every suite and golden
+unchanged); the screen holds and lets the level fall. A band's knobs now in,
+down, up, attack, release, out; 114 columns, from 98. fx_test (the readings of a
+known sine), ui_test (the handles, nearest hit, tracks, heights, readings falling);
+the bands case: a track clicked, stepped, the keys on, the crossover clicked; the
+other cases same. Looked at with readings faked in (the dumps can't play): a
+lift's bar drawn over the level's last cell. devices.md (the panel), manual.md
+(Knobs: handles), development.md. make check clean.
+
+Then three asks from a look at it: the bars in a level meter's zones (green,
+yellow from -12 dB, red from -3); under kitty a band's bars an image painted to
+the pixel (daw_ui_bands_paint: zones, bars, thresholds, the gain's cut and lift;
+a PNG a band as the monitors'), cells otherwise; every panel's groups apart, a
+column and a thin line between them (DAW_UI_GROUP_GAP, ┬ ┴ on the edges). ui_test
+(the zones, the painted pixels; the groups' columns with their gaps); the
+modulation, lfo and rackmod cases' clicks moved with the knobs; the other cases'
+differences the panels a column a group wider (read with the lines and spaces
+taken out: nothing moved but that). Painted to a PNG and looked at.
+make check clean.
+
 ## Session 120: racks drawn as Ableton's; the device view's overhaul planned (2026-11-22)
 
 From daily use: nested racks "slowly slide off screen" (the growl chains, SNARE

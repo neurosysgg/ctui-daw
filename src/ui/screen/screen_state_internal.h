@@ -52,6 +52,7 @@
 #include "io/recorder.h"
 #include "io/streamer.h"
 #include "ui/arrange/arrange.h"
+#include "ui/bands.h"
 #include "ui/browser.h"
 #include "ui/detailpaint.h"
 #include "ui/envelope.h"
@@ -237,6 +238,13 @@ enum {
 /* a monitor on screen: its analysis and the picture last sent (monitor_view.c)
  */
 #define DAW_SCREEN_MONS 16
+#define DAW_SCREEN_BANDS 8
+/* a band display's band as an image (bands_view.c) */
+typedef struct {
+  unsigned char *rgba, *shown;
+  size_t cap;
+  int w, h, flip;
+} DAW_SCREEN_BAND_IMG;
 typedef struct {
   uint32_t id; /* the device's */
   DAW_MON_VIEW *view;
@@ -325,6 +333,7 @@ typedef struct {
   DAW_SCREEN_PX px;
   DAW_SCREEN_DETAIL cz;
   CTUI_CELL text, dim, frame, sel, accent, warn;
+  CTUI_CELL zone[3]; /* a level meter's: green, yellow, red */
 
   int track;       /* the selected one's index */
   int lane_take;   /* its take lane selected (d4d), -1 its own lane */
@@ -351,8 +360,10 @@ typedef struct {
   size_t mini_cap;
   int focus; /* a slot, -1 none */
 
-  /* a knob dragged up / down (a matrix row's amount: across, from x0) */
+  /* a knob dragged up / down (a matrix row's amount: across, from x0; a
+   * picture's handle, drag_handle: to the pointer along its track) */
   int drag, drag_slot, drag_y0, drag_px, drag_fine, drag_across, drag_x0;
+  int drag_handle;
   /* alt held: the depth of mroute's route dragged instead (d13b), from
    * depth0 */
   int drag_depth;
@@ -736,6 +747,17 @@ typedef struct {
 
   /* the monitors on screen (monitor_view.c) */
   DAW_SCREEN_MON mon[DAW_SCREEN_MONS];
+  /* the band displays on screen, their readings as shown (bands_view.c):
+   * by device, the one longest unseen reused */
+  struct {
+    uint32_t id;
+    long long seen, last_ms;
+    DAW_UI_BANDS_SHOWN v;
+    /* a band's bars as an image (kitty): the pixels painted, the ones in
+     * the file last sent (of the two it flips between) */
+    DAW_SCREEN_BAND_IMG img[DAW_UI_BANDS_MAX];
+  } bands[DAW_SCREEN_BANDS];
+  long long bands_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

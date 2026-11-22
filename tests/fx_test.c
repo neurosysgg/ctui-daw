@@ -2486,6 +2486,40 @@ static double mb_gain(int band, double hz, float amp) {
   return db(level(g_x, LEN / 2, LEN) / amp);
 }
 
+/* g2: what its panel shows -- a -10 dBFS sine in the middle band, pulled
+ * down there (as mb_gain's): its level read as the sine's peak, its gain
+ * the pull; the other bands nearly silent and untouched; every block
+ * published */
+static void test_multiband_reading(void) {
+  const DAW_DEVICE_TYPE *t = &daw_multiband_type;
+  const float set[] = {(float)daw_mb_param(1, MB_ABOVE),
+                       -20,
+                       (float)daw_mb_param(1, MB_ABOVE_RATIO),
+                       4,
+                       MB_DETECTOR,
+                       1,
+                       -1};
+  void *st = inst(t, set);
+  DAW_MB_READING r;
+  daw_multiband_read(st, &r);
+  DAW_TEST_ASSERT(r.blocks == 0 && r.gain[1] == 1.0f && r.level[1] == 0.0f,
+                  "before it plays: no level, no gain");
+  sine(g_x, LEN, 600.0, from_db(-10));
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  daw_multiband_read(st, &r);
+  drop(t, st);
+  const double lv = db(r.level[1]), g = db(r.gain[1]);
+  DAW_TEST_ASSERT(fabs(lv + 10.0) < 0.5 && fabs(g + 5.25) < 0.3,
+                  "the middle band: its level %.2f dB, its gain %.2f dB", lv,
+                  g);
+  DAW_TEST_ASSERT(db(r.level[0]) < -30.0 && db(r.level[2]) < -30.0 &&
+                      fabs(db(r.gain[0])) < 0.01 && fabs(db(r.gain[2])) < 0.01,
+                  "the others: %.1f and %.1f dB, untouched", db(r.level[0]),
+                  db(r.level[2]));
+  DAW_TEST_ASSERT(r.blocks == (LEN + 511) / 512, "a reading a block (%u)",
+                  r.blocks);
+}
+
 static void test_multiband(void) {
   /* at its defaults: nothing but the crossover's phase -- flat */
   double worst = 0.0;
@@ -3056,6 +3090,7 @@ int main(void) {
   test_time_blocks();
   test_disperser();
   test_multiband();
+  test_multiband_reading();
   test_bands_blocks();
   test_updown();
   test_updown_power();

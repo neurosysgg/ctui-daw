@@ -288,6 +288,7 @@ typedef enum {
   DAW_PICTURE_ENVELOPE,  /* an envelope's shape */
   DAW_PICTURE_SAMPLE,    /* its sample's level (a convolver's response) */
   DAW_PICTURE_MONITOR,   /* what a monitor shows (engine/monitors/) */
+  DAW_PICTURE_BANDS,     /* a multiband's: the splits, each band's levels */
 } DAW_PICTURE_KIND;
 
 typedef struct {
@@ -298,6 +299,11 @@ typedef struct {
    * many slots across (one more per knob row past the first), ahead of its
    * group's knobs */
   int cols;
+  /* the parameters it draws as handles, in the order the keys go through
+   * them: not knobs on the panel (still automated, mapped, learned as
+   * any); the kind says what each is (src/ui/bands.h's); NULL none */
+  const uint32_t *handles;
+  uint32_t n_handles;
 } DAW_PICTURE;
 
 typedef struct DAW_DEVICE_TYPE {

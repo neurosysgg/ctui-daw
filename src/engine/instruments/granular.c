@@ -813,7 +813,8 @@ static const DAW_MOD_MATRIX MATRIX = {
 
 /* the sample across the panel's height: where it plays from, clicked to
  * pick another */
-static const DAW_PICTURE PICTURES[] = {{G_SOURCE, DAW_PICTURE_SAMPLE, 0, 4}};
+static const DAW_PICTURE PICTURES[] = {
+    {G_SOURCE, DAW_PICTURE_SAMPLE, 0, 4, NULL, 0}};
 
 const DAW_DEVICE_TYPE daw_granular_type = {
     .id = "daw.granular",

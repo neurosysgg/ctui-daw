@@ -3,11 +3,25 @@
 #include <math.h>
 #include <string.h>
 
+#include "bands.h"
 #include "modmatrix.h"
 #include "rackmod.h"
 
+/* a handle of one of d's pictures (drawn there, not a knob) */
+static int handle(const DAW_DEVICE *d, uint32_t i) {
+  for (uint32_t k = 0; k < d->type->n_pictures; k++) {
+    const DAW_PICTURE *pic = &d->type->pictures[k];
+    for (uint32_t j = 0; pic->handles && j < pic->n_handles; j++) {
+      if (pic->handles[j] == i) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
 /* on the panel as a knob: not hidden, not an editor's, not a matrix's
- * row */
+ * row, not a picture's handle */
 static int knob(const DAW_DEVICE *d, uint32_t i) {
   const DAW_MOD_MATRIX *m = d->type->matrix;
   if (d->type->role == DAW_ROLE_RACK && daw_rack_split_param(i)) {
@@ -19,7 +33,7 @@ static int knob(const DAW_DEVICE *d, uint32_t i) {
     return daw_ui_rack_mod_knob(d, i); /* a modulator in use's (d13b) */
   }
   return !(d->type->params[i].flags & (DAW_PARAM_HIDDEN | DAW_PARAM_EDITOR)) &&
-         !(m && d->type->params[i].group == m->group);
+         !(m && d->type->params[i].group == m->group) && !handle(d, i);
 }
 
 int daw_ui_knobbable(const DAW_DEVICE *d, uint32_t i) {
@@ -122,14 +136,14 @@ static int table(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
     const uint32_t b = daw_ui_mod_src(d, shown[j]);
     for (int k = 0; k < 3; k++) {
       DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
-      *s = (DAW_UI_SLOT){panel,
-                         b + (uint32_t)k,
-                         row + 1 + j % fit,
-                         col + (j / fit) * DAW_UI_MOD_W + X[k],
-                         1,
-                         (DAW_UI_SLOT_KIND)(DAW_UI_SLOT_MOD_SRC + k),
-                         W[k],
-                         shown[j]};
+      *s = (DAW_UI_SLOT){.panel = panel,
+                         .param = b + (uint32_t)k,
+                         .row = row + 1 + j % fit,
+                         .col = col + (j / fit) * DAW_UI_MOD_W + X[k],
+                         .h = 1,
+                         .kind = (DAW_UI_SLOT_KIND)(DAW_UI_SLOT_MOD_SRC + k),
+                         .w = W[k],
+                         .row_of = shown[j]};
     }
   }
   if (p->n_groups < DAW_UI_GROUPS) {
@@ -138,6 +152,59 @@ static int table(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
     p->groups[p->n_groups++].w = cols * DAW_UI_MOD_W;
   }
   return cols * DAW_UI_MOD_W;
+}
+
+/* a picture's handles (device.h's DAW_PICTURE.handles), w x h cells from
+ * (row, col): a slot each, on the track its kind puts it on */
+static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_PICTURE *pic,
+                    int row, int col, int w, int h) {
+  DAW_UI_BANDS b;
+  if (!daw_ui_bands(pic, &b)) {
+    return;
+  }
+  DAW_UI_BANDS_GEO g;
+  daw_ui_bands_geo(b.n, w, h, &g);
+  for (uint32_t j = 0; j < pic->n_handles && lo->n_slots < DAW_UI_SLOTS; j++) {
+    DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
+    *s = (DAW_UI_SLOT){.panel = panel, .param = pic->handles[j]};
+    s->kind = DAW_UI_SLOT_HANDLE;
+    s->col = col + g.track_col;
+    s->w = g.track_w;
+    if (j < (uint32_t)b.n - 1) { /* a split: the crossover's, by log */
+      s->row = row + g.xover;
+      s->h = 1 + g.labels;
+      s->lo = DAW_UI_BANDS_LO_HZ;
+      s->hi = DAW_UI_BANDS_HI_HZ;
+      s->log = 1;
+    } else {
+      const int band = b.n - 1 - (int)(j - (uint32_t)b.n + 1) / 2;
+      s->row = row + g.band[band];
+      s->h = g.lines;
+      s->lo = DAW_UI_BANDS_LO_DB;
+      s->hi = DAW_UI_BANDS_HI_DB;
+    }
+  }
+}
+
+double daw_ui_handle_x(const DAW_UI_SLOT *s, float v) {
+  double t;
+  if (s->log) {
+    t = v > 0.0f && s->lo > 0.0f
+            ? log((double)v / s->lo) / log((double)s->hi / s->lo)
+            : 0.0;
+  } else {
+    t = ((double)v - s->lo) / ((double)s->hi - s->lo);
+  }
+  t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+  return t * (daw_ui_slot_w(s) - 1);
+}
+
+float daw_ui_handle_value(const DAW_UI_SLOT *s, double x) {
+  const int w = daw_ui_slot_w(s);
+  double t = w > 1 ? x / (w - 1) : 0.0;
+  t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+  return s->log ? (float)(s->lo * pow((double)s->hi / s->lo, t))
+                : (float)(s->lo + t * ((double)s->hi - s->lo));
 }
 
 /* the knob slots of d's own parameters from (row, col) in rows rows, as
@@ -175,7 +242,7 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
       continue;
     }
     if (named && (!started || pi->group != group)) {
-      x += gw;
+      x += started ? gw + DAW_UI_GROUP_GAP : 0;
       k = 0;
       wide = 0;
       started = 1;
@@ -209,6 +276,8 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
           wide = (cols + rows - 1) * DAW_UI_SLOT_W;
           p->views[p->n_views].w = wide;
           p->views[p->n_views].h = rows * DAW_UI_SLOT_H;
+          handles(lo, panel, &d->type->pictures[pic], row, col + x, wide,
+                  rows * DAW_UI_SLOT_H);
         } else {
           p->views[p->n_views].w = p->views[p->n_views].h = 0;
           k++;
@@ -235,6 +304,7 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
   }
   int w = x + gw;
   if (d->type->matrix && d->type->matrix->rows) { /* (a Duck's has none) */
+    w += w ? DAW_UI_GROUP_GAP : 0;
     w += table(lo, panel, d, row, col + w, rows);
   }
   /* a rack with a modulator to spare: the cell adding it (d13b) */
@@ -543,12 +613,26 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
       col < lo->plus_col + DAW_UI_PLUS_W && row >= 0 && row < lo->h) {
     return (DAW_UI_HIT){DAW_UI_HIT_PLUS, -1, -1};
   }
+  int near = -1;
+  double best = 0.0;
   for (int i = 0; i < lo->n_slots; i++) {
     const DAW_UI_SLOT *s = &lo->slot[i];
     if (row >= s->row && row < s->row + s->h && col >= s->col &&
         col < s->col + daw_ui_slot_w(s)) {
-      return (DAW_UI_HIT){DAW_UI_HIT_SLOT, s->panel, i};
+      if (s->kind != DAW_UI_SLOT_HANDLE) {
+        return (DAW_UI_HIT){DAW_UI_HIT_SLOT, s->panel, i};
+      }
+      /* (the first of those level with it: the one the keys reach first) */
+      const double far =
+          fabs(daw_ui_handle_x(s, daw_ui_slot_value(lo, i)) - (col - s->col));
+      if (near < 0 || far < best) {
+        near = i;
+        best = far;
+      }
     }
+  }
+  if (near >= 0) {
+    return (DAW_UI_HIT){DAW_UI_HIT_SLOT, lo->slot[near].panel, near};
   }
   for (int i = lo->n_panels - 1; i >= 0; i--) {
     const DAW_UI_PANEL *p = &lo->panel[i];

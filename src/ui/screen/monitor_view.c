@@ -60,8 +60,7 @@ static DAW_SCREEN_MON *slot_of(SCREEN *s, const DAW_DEVICE *d) {
   return free_slot;
 }
 
-/* the instance, in the plan or the one ahead of it */
-static const void *instance(SCREEN *s, const DAW_DEVICE *d) {
+const void *daw_screen_instance(SCREEN *s, const DAW_DEVICE *d) {
   const DAW_PLAN *pl = daw_engine_plan(s->e);
   const void *st = pl ? daw_plan_state(pl, d->id) : NULL;
   const DAW_PLAN *with = pl ? daw_plan_with(pl) : NULL;
@@ -178,7 +177,7 @@ void daw_screen_monitor_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
   const double dt = (double)(now - m->last_ms) / 1000.0;
   if (dt >= 0.02 || !m->last_ms) {
     m->last_ms = now;
-    const void *st = d->bypass ? NULL : instance(s, d);
+    const void *st = d->bypass ? NULL : daw_screen_instance(s, d);
     daw_mon_view_update(m->view, st, d->params, daw_engine_rate(s->e),
                         dt > 1.0 ? 1.0 : dt);
   }
@@ -210,7 +209,7 @@ void daw_screen_monitor_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
 
 void daw_screen_monitor_click(SCREEN *s, const DAW_DEVICE *d) {
   if (d->type == &daw_mon_loudness_type) {
-    const void *st = instance(s, d);
+    const void *st = daw_screen_instance(s, d);
     if (st) {
       daw_mon_loudness_reset(st);
       snprintf(s->msg, sizeof s->msg, "Loudness measured afresh.");

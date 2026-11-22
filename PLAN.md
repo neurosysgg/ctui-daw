@@ -150,9 +150,11 @@ Daily use, the first list (2026-11-01; uncommitted until confirmed):
   multiband compressor is barely usable GUI wise"; nested racks "slowly slide
   off screen"): notes/daw-gui.md. g1 racks as Ableton's (a strip, a bracket,
   the devices on the rack's rows; list and knobs shown when they've something
-  to say, toggled, saved) done, session 120. Next g2: the built-ins' panels,
-  the Multiband Compressor first, then the Parametric EQ, the dynamics family
-  (the note's audit, tiers 1-3). After v0.1 (decided 2026-11-22): g3 a device
+  to say, toggled, saved) done, session 120. g2, the built-ins' panels: the
+  Multiband Compressor's band display (splits and thresholds as handles in
+  the picture, its levels and gains live; the benchmark for the others, the
+  note) done, session 121; next its LP,
+  then the Parametric EQ, the dynamics family (the note's audit, tiers 1-3). After v0.1 (decided 2026-11-22): g3 a device
   in a window of its own (EQ, analyzers: how is open, the note); g4 the
   window's own frame (needs the link to carry move / resize: ctui's and
   ctui-wm's first).

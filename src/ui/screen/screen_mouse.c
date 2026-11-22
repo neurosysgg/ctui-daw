@@ -461,7 +461,14 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->drag_slot = hit.index;
     s->drag_px = m->py >= 0;
     s->drag_y0 = s->drag_px ? m->py : m->row;
-    s->drag_across = sl->kind == DAW_UI_SLOT_MOD_AMT;
+    /* a handle: where the pointer is (shift: from where it was, finely) */
+    s->drag_handle =
+        sl->kind == DAW_UI_SLOT_HANDLE && !(m->mods & CTUI_MOD_SHIFT);
+    if (s->drag_handle) {
+      daw_screen_drag_to(s, m);
+    }
+    s->drag_across =
+        sl->kind == DAW_UI_SLOT_MOD_AMT || sl->kind == DAW_UI_SLOT_HANDLE;
     s->drag_x0 = s->drag_px ? m->px : m->col;
     s->drag_fine = (m->mods & CTUI_MOD_SHIFT) != 0;
     s->drag_norm0 = daw_param_to_norm(pi, daw_screen_slot_value(s, hit.index));

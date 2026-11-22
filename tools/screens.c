@@ -43,6 +43,9 @@
  *   geq      the same song: the Graphic EQ from the picker, its bars: a
  *            stroke drawn across them, a band stepped, undone; the Side
  *            tab, a band of it pressed
+ *   vocoder  the same song: the Vocoder from the picker, its filterbank:
+ *            its low, high and gate clicked, the gate stepped; the carrier
+ *            to pitch tracking
  *   nested   the same song: the sine's voice grouped into racks four
  *            deep (on the same rows as the rest), the outer one's list
  *            and knobs shown from its strip, the second folded
@@ -422,6 +425,33 @@ static const CTUI_HARNESS_STEP geq_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                               CTUI_HS_CLICK(30, 34),
                                               D,
                                               BYE};
+
+/* g2: the Vocoder (the picker searched), its filterbank -- its low
+ * clicked up (the nearest handle), its high down; its gate pressed off its
+ * foot, stepped up; the carrier stepped to pitch tracking (Noise's knobs
+ * gone, Tracking's there) */
+static const CTUI_HARNESS_STEP vocoder_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K(F6),
+    K("M"),
+    K("a"),
+    K("vocoder"),
+    D,
+    K(CTUI_HK_ENTER),
+    D,
+    CTUI_HS_CLICK(60, 30),
+    D,
+    CTUI_HS_CLICK(70, 29),
+    D,
+    CTUI_HS_CLICK(65, 34),
+    D,
+    K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP),
+    D,
+    CTUI_HS_CLICK(24, 26),
+    K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP),
+    D,
+    BYE};
 
 /* session 91: the Duck (searched in the picker), its panel;
  * its curve's view clicked: the LFO editor, the built-in duck drawn dim */
@@ -1177,6 +1207,7 @@ static const struct {
              {"curve", curve_steps, 1, 41, 200},
              {"dynamics", dynamics_steps, 1, 41, 200},
              {"geq", geq_steps, 1, 41, 200},
+             {"vocoder", vocoder_steps, 1, 41, 200},
              {"duck", duck_steps, 1, 41, 200},
              {"monitors", monitors_steps, 1, 41, 200},
              {"split", split_steps, 1, 41, 200},

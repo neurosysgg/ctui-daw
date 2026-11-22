@@ -232,7 +232,28 @@ EQ node's pair). A handle up its track takes the shift fine drag vertically now
 (the ceiling's too). Width: ~50 columns, from about 190 (62 knobs past a
 200-column screen).
 
-Next (tier 1 left): the Vocoder's band levels; then tier 2 by use in the corpus.
+**Vocoder (session 123).** DAW_PICTURE_FILTERBANK (ui/filterbank.h,
+screen/fbank_view.c) at the head of its Filterbank section: the bands at their
+centres over 20 Hz .. 20 kHz by log (daw_vocoder_band_hz, the tuning's own
+arithmetic: low and high swapped when crossed, a semitone at least), each a bar
+of the modulator's envelope there on the gate's scale (-70 .. 0 dB), dim under
+the gate (it silences them). The readings: each band's follower envelope at a
+block's end, the louder side's, in relaxed atomics (daw_vocoder_read; the bits
+the same). Handles: low and high across by log, the gate up (shaded outside the
+range, a line once on). **Sections**: its carrier's own knobs in groups of their
+own, appended (a group's index is what a fold is saved by) -- Noise (rate,
+density), Tracking (its range, wave, pitch) -- shown only for their carrier
+(`unused`). And, for every device, **a group's knobs gathered at its first**
+(layout.c's slots(): an order by group of first appearance) -- the Vocodex
+knobs appended after Out came back as second Filterbank, Envelope and Carrier
+sections; the Dynamics' lookahead a second Dynamics; the Reverb's Input / Tail
+alternating five times. Rack types have 919 parameters (the order's buffer
+2048; past it, as they come). Width ~128 (130), its sections each once.
+
+Tier 1 done. Next, in a fresh session (decided 2026-11-22): tier 2 by use in
+the corpus (Saturation's shaper, the
+Transient Shaper's envelope, Stereo Width, Delay's taps, Reverb's decay, Multi
+FX, Arpeggiator, Gain Tool).
 
 ## g3: a device in a window of its own (after v0.1)
 

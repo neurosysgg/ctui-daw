@@ -6,6 +6,7 @@
 #include "bands.h"
 #include "bars.h"
 #include "curve.h"
+#include "filterbank.h"
 #include "modmatrix.h"
 #include "rackmod.h"
 #include "transfer.h"
@@ -198,6 +199,21 @@ static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
     curve_handles(lo, panel, d, &c, row, col, w, h);
     return;
   }
+  DAW_UI_FBANK fb;
+  if (daw_ui_fbank(d, pic, &fb)) {
+    /* a vocoder's: its low and high across the plot, its gate up it */
+    DAW_UI_FBANK_GEO g;
+    daw_ui_fbank_geo(w, h, &g);
+    const int r = row + g.plot_row, x = col + g.plot_col;
+    track(lo, panel, fb.low, r, x, g.plot_w, g.plot_h, DAW_UI_FBANK_LO_HZ,
+          DAW_UI_FBANK_HI_HZ, 1);
+    track(lo, panel, fb.high, r, x, g.plot_w, g.plot_h, DAW_UI_FBANK_LO_HZ,
+          DAW_UI_FBANK_HI_HZ, 1);
+    track(lo, panel, fb.gate, r, x, g.plot_w, g.plot_h, DAW_UI_FBANK_LO_DB,
+          DAW_UI_FBANK_HI_DB, 0);
+    lo->slot[lo->n_slots - 1].axis = 1;
+    return;
+  }
   DAW_UI_BARS bars;
   if (daw_ui_bars(d, pic, &bars)) {
     /* a graphic EQ's: its shown curve's bands, each up its column */
@@ -330,11 +346,37 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
                ? (int)d->type->pictures[p2].group
                : lead;
   }
-  for (uint32_t step = lead >= 0 ? 0 : n; step < 2 * n; step++) {
-    const uint32_t i = step % n;
+  /* the order the knobs go in: a group's parameters together, at its
+   * first's place (one appended to a group after another's joins it; the
+   * leading group's first) */
+  enum { ORDER_MAX = 2048 }; /* (a rack's 919: past it, as they come) */
+  static uint32_t order[ORDER_MAX];
+  const int direct = !named || n > ORDER_MAX;
+  uint32_t n_order = direct ? n : 0;
+  uint64_t seen = 0;
+  for (int pass = lead >= 0 ? 0 : 1; !direct && pass < 2; pass++) {
+    for (uint32_t i = 0; i < n; i++) {
+      const uint32_t g = d->type->params[i].group;
+      if (g >= 64 || (seen >> g & 1u) || (pass == 0) != (g == (uint32_t)lead)) {
+        continue;
+      }
+      seen |= (uint64_t)1 << g;
+      for (uint32_t j = i; j < n; j++) {
+        if (d->type->params[j].group == g) {
+          order[n_order++] = j;
+        }
+      }
+    }
+  }
+  for (uint32_t i = 0; !direct && i < n; i++) { /* (groups past 64) */
+    if (d->type->params[i].group >= 64) {
+      order[n_order++] = i;
+    }
+  }
+  for (uint32_t step = 0; step < n_order; step++) {
+    const uint32_t i = direct ? step : order[step];
     const DAW_PARAM_INFO *pi = &d->type->params[i];
-    if ((lead >= 0 && (step < n) != (pi->group == (uint32_t)lead)) ||
-        !knob(d, i)) {
+    if (!knob(d, i)) {
       continue;
     }
     if (named && (!started || pi->group != group)) {

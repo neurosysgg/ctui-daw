@@ -22,9 +22,12 @@
 #define LIST DAW_SCALE_LIST
 #define TOGGLE DAW_SCALE_TOGGLE
 
-enum { G_CARRIER, G_BANK, G_ENV, G_OUT, G_UNISON, G_PASS };
+/* (Noise and Tracking: the carriers' own, appended -- a group's index is
+ * what a folded group is saved by) */
+enum { G_CARRIER, G_BANK, G_ENV, G_OUT, G_UNISON, G_PASS, G_NOISE, G_TRACK };
 static const char *const GROUPS[] = {"Carrier", "Filterbank", "Envelope",
-                                     "Out",     "Unison",     "Levels"};
+                                     "Out",     "Unison",     "Levels",
+                                     "Noise",   "Tracking"};
 static const char *const CARRIERS[] = {"noise", "external", "modulator",
                                        "pitch tracking"};
 static const char *const SPEEDS[] = {"slow", "fast"};
@@ -42,12 +45,12 @@ static const DAW_PARAM_INFO INFO[VOC_PARAMS] = {
     {3, "unvoiced", "dB", OFF, 12, OFF, LIN, NULL, A, G_CARRIER, "unvoic"},
     {4, "sens", "%", 0, 100, 50, LIN, NULL, A, G_CARRIER, NULL},
     {5, "speed", "", 0, 1, 0, LIST, SPEEDS, A, G_CARRIER, NULL},
-    {6, "noise rate", "%", 1, 100, 100, LOG, NULL, A, G_CARRIER, "rate"},
-    {7, "density", "%", 1, 100, 100, LOG, NULL, A, G_CARRIER, NULL},
-    {8, "track low", "Hz", 20, 2000, 50, LOG, NULL, A, G_CARRIER, "low"},
-    {9, "track high", "Hz", 40, 5000, 1000, LOG, NULL, A, G_CARRIER, "high"},
-    {10, "wave", "", 0, 3, 0, LIST, WAVES, A, G_CARRIER, NULL},
-    {11, "pitch", "st", -36, 36, 0, LIN, NULL, A, G_CARRIER, NULL},
+    {6, "noise rate", "%", 1, 100, 100, LOG, NULL, A, G_NOISE, "rate"},
+    {7, "density", "%", 1, 100, 100, LOG, NULL, A, G_NOISE, NULL},
+    {8, "track low", "Hz", 20, 2000, 50, LOG, NULL, A, G_TRACK, "low"},
+    {9, "track high", "Hz", 40, 5000, 1000, LOG, NULL, A, G_TRACK, "high"},
+    {10, "wave", "", 0, 3, 0, LIST, WAVES, A, G_TRACK, NULL},
+    {11, "pitch", "st", -36, 36, 0, LIN, NULL, A, G_TRACK, NULL},
     {12, "bands", "", 4, DAW_VOCODER_BANDS, 20, INT, NULL, 0, G_BANK, NULL},
     {13, "low", "Hz", 20, 18000, 80, LOG, NULL, A, G_BANK, NULL},
     {14, "high", "Hz", 20, 18000, 12000, LOG, NULL, A, G_BANK, NULL},
@@ -129,6 +132,9 @@ typedef struct {
   float mband[2][RUN * LANES], cband[2][RUN * LANES], cenv[RUN * LANES];
   float pad[2][LANES + 2 * REACH + 2]; /* an envelope frame, zeros round */
   float g[2][LANES];                   /* a frame's band gains, a side each */
+  /* the panel's: each band's modulator envelope at a block's end, the
+   * blocks published */
+  _Atomic uint32_t shown[DAW_VOCODER_BANDS], blocks;
   float mem[]; /* tracking: the ring, the window, YIN's scratch */
 } VOC;
 
@@ -193,17 +199,24 @@ static void voc_norm(VOC *v) {
   v->norm_inc = (float)(8.0 / inc);
 }
 
-static void voc_tune(VOC *v) {
-  float hz[LANES] = {0}, q[LANES] = {0}, gain[LANES] = {0};
-  const int n = v->bands;
-  float lo = v->low, hi = v->high;
+/* the bank's octaves from its lowest centre (*lo) to its highest */
+static float bank_span(float low, float high, float *lo_out) {
+  float lo = low, hi = high;
   if (hi < lo) {
     const float t = lo;
     lo = hi;
     hi = t;
   }
   hi = hi < lo * 1.06f ? lo * 1.06f : hi; /* a semitone at least */
-  const float span = (float)udsp_log2f(hi / lo);
+  *lo_out = lo;
+  return (float)udsp_log2f(hi / lo);
+}
+
+static void voc_tune(VOC *v) {
+  float hz[LANES] = {0}, q[LANES] = {0}, gain[LANES] = {0};
+  const int n = v->bands;
+  float lo;
+  const float span = bank_span(v->low, v->high, &lo);
   v->spacing = span / (float)(n - 1);
   v->low_hz = lo;
   for (int k = 0; k < n; k++) {
@@ -781,6 +794,11 @@ static void voc_process(void *st, const DAW_PROCESS *p) {
   const DAW_BUS *aux = daw_process_input(p, DAW_SIDECHAIN_BUS);
   SPLIT_CTX c = {v, p->io, aux ? aux->data : NULL};
   daw_process_split(&c, p, &VOC_SPLIT);
+  for (int k = 0; k < v->bands; k++) {
+    const float a = v->mf[0].env[k], b = v->mf[1].env[k];
+    daw_fx_publish(&v->shown[k], a > b ? a : b);
+  }
+  atomic_fetch_add_explicit(&v->blocks, 1, memory_order_relaxed);
 }
 
 /* the envelopes' fall, seven times their release past the hold, and
@@ -795,6 +813,18 @@ static const DAW_BUS_INFO INPUTS[] = {
     {"Sidechain", DAW_BUS_AUX, 2, 0},
 };
 
+/* the carriers' own groups: Noise's but for noise, Tracking's but for
+ * pitch tracking */
+static uint32_t voc_unused(const float *p) {
+  const int c = (int)p[VOC_CARRIER];
+  return (c != DAW_VOCODER_NOISE ? 1u << G_NOISE : 0u) |
+         (c != DAW_VOCODER_TRACKING ? 1u << G_TRACK : 0u);
+}
+
+static const uint32_t HANDLES[] = {VOC_LOW, VOC_HIGH, VOC_GATE};
+static const DAW_PICTURE PICTURES[] = {
+    {G_BANK, DAW_PICTURE_FILTERBANK, 0, 2, HANDLES, N(HANDLES), 0, 0}};
+
 const DAW_DEVICE_TYPE daw_vocoder_type = {
     .id = "daw.vocoder",
     .name = "Vocoder",
@@ -808,6 +838,30 @@ const DAW_DEVICE_TYPE daw_vocoder_type = {
     .tail = voc_tail,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
+    .unused = voc_unused,
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
     .inputs = INPUTS,
     .n_inputs = N(INPUTS),
 };
+
+int daw_vocoder_band_hz(const float *p, float *hz) {
+  int n = (int)p[VOC_BANDS];
+  n = n < 2 ? 2 : (n > DAW_VOCODER_BANDS ? DAW_VOCODER_BANDS : n);
+  float lo;
+  const float span = bank_span(p[VOC_LOW], p[VOC_HIGH], &lo);
+  for (int k = 0; k < n; k++) {
+    hz[k] = lo * udsp_exp2f(span * (float)k / (float)(n - 1));
+  }
+  return n;
+}
+
+void daw_vocoder_read(const void *st, DAW_VOC_READING *out) {
+  const VOC *v = st;
+  out->n = v->bands;
+  for (int k = 0; k < v->bands && k < DAW_VOCODER_BANDS; k++) {
+    out->level[k] = daw_fx_reading(&v->shown[k]);
+  }
+  out->blocks = atomic_load_explicit((_Atomic uint32_t *)&v->blocks,
+                                     memory_order_relaxed);
+}

@@ -283,15 +283,16 @@ typedef struct {
  * the type's own view when clicked: what it draws, of what (the screen
  * knows the kinds; daw.fm's, d8d) */
 typedef enum {
-  DAW_PICTURE_ALGORITHM, /* which operators modulate which */
-  DAW_PICTURE_WAVE,      /* an operator's wave, a cycle */
-  DAW_PICTURE_ENVELOPE,  /* an envelope's shape */
-  DAW_PICTURE_SAMPLE,    /* its sample's level (a convolver's response) */
-  DAW_PICTURE_MONITOR,   /* what a monitor shows (engine/monitors/) */
-  DAW_PICTURE_BANDS,     /* a multiband's: the splits, each band's levels */
-  DAW_PICTURE_CURVE,     /* an EQ's response, its bands as nodes on it */
-  DAW_PICTURE_TRANSFER,  /* a dynamics device's level out against in */
-  DAW_PICTURE_BARS,      /* a graphic EQ's bands as bars, drawn */
+  DAW_PICTURE_ALGORITHM,  /* which operators modulate which */
+  DAW_PICTURE_WAVE,       /* an operator's wave, a cycle */
+  DAW_PICTURE_ENVELOPE,   /* an envelope's shape */
+  DAW_PICTURE_SAMPLE,     /* its sample's level (a convolver's response) */
+  DAW_PICTURE_MONITOR,    /* what a monitor shows (engine/monitors/) */
+  DAW_PICTURE_BANDS,      /* a multiband's: the splits, each band's levels */
+  DAW_PICTURE_CURVE,      /* an EQ's response, its bands as nodes on it */
+  DAW_PICTURE_TRANSFER,   /* a dynamics device's level out against in */
+  DAW_PICTURE_BARS,       /* a graphic EQ's bands as bars, drawn */
+  DAW_PICTURE_FILTERBANK, /* a vocoder's bands, their envelopes live */
 } DAW_PICTURE_KIND;
 
 typedef struct {

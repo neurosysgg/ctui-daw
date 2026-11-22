@@ -45,6 +45,22 @@ menus differed once (a piano roll row's highlight; three reruns the same as
 HEAD's), bandslp by the load figure, rackmod by its LFO's dot, the rest same.
 Painted to a PNG and looked at. devices.md, manual.md, development.md.
 
+**The Vocoder's filterbank** (ui/filterbank.c, screen/fbank_view.c,
+DAW_PICTURE_FILTERBANK): its bands at their centres, each a bar of the
+modulator's envelope live (daw_vocoder_read: the followers at a block's end;
+daw_vocoder_band_hz the centres as tuned), dim under the gate; low and high
+handles across, the gate up. Its carriers' own knobs in sections of their own
+(Noise, Tracking: appended groups), shown for their carrier only (`unused`).
+**A group's knobs gathered** at its first, every device (layout.c): the
+Vocoder's repeated sections, the Dynamics' second, the Reverb's alternating
+Input / Tail. vocoder_test (the centres, the readings of a 1 kHz sine),
+ui_test (handles, sections, groups once, a press, columns, falling, pixels); a
+vocoder case in tools/screens.c (low, high and gate clicked, the gate stepped,
+the carrier to tracking); dynamics and intotrack differ by the gathering (the
+Dynamics' lookahead, the Reverb's sections), bandslp by the load figure, the
+rest same. Painted to a PNG and looked at. devices.md (its sections' table
+regenerated), development.md.
+
 ## Session 122: the Multiband Compressor LP's band display (2026-11-22)
 
 g2's second panel (notes/daw-gui.md): daw.mbdynamics gets the Multiband

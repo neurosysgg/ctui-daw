@@ -1058,6 +1058,16 @@ It has gate, formant, depth, attack and release, unison voices, freeze and hold,
 and passes for the modulator and carrier. With `modulator` on sidechain the two
 inputs swap.
 
+Its panel's Filterbank section starts with the bands at their centres, from 20 Hz
+to 20 kHz. While it plays each band is a bar of the modulator's envelope there,
+on the gate's scale (-70 .. 0 dB); a band under the gate is dim, as it's
+silenced. `low` and `high` are ▼ handles across the picture, outside them
+shaded, and the gate is a ◀ handle up it, a line across once it's on. Clicking
+the picture moves the nearest of the three to the pointer. The Noise section
+(rate, density) shows only for the noise carrier, the Tracking section (its
+range, wave and pitch) only for pitch tracking. Under kitty's graphics the bands
+are drawn to the pixel, cells otherwise.
+
 <!-- params daw.vocoder -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |
@@ -1066,12 +1076,12 @@ inputs swap.
 | Carrier | 3 | unvoiced | -70 .. 12 dB | -70 dB | yes |
 | Carrier | 4 | sens | 0 .. 100 % | 50 % | yes |
 | Carrier | 5 | speed | slow, fast | slow | yes |
-| Carrier | 6 | noise rate | 1 .. 100 % (log) | 100 % | yes |
-| Carrier | 7 | density | 1 .. 100 % (log) | 100 % | yes |
-| Carrier | 8 | track low | 20 .. 2000 Hz (log) | 50 Hz | yes |
-| Carrier | 9 | track high | 40 .. 5000 Hz (log) | 1000 Hz | yes |
-| Carrier | 10 | wave | saw, pulse 1/2, pulse 1/4, pulse 1/8 | saw | yes |
-| Carrier | 11 | pitch | -36 .. 36 st | 0 st | yes |
+| Noise | 6 | noise rate | 1 .. 100 % (log) | 100 % | yes |
+| Noise | 7 | density | 1 .. 100 % (log) | 100 % | yes |
+| Tracking | 8 | track low | 20 .. 2000 Hz (log) | 50 Hz | yes |
+| Tracking | 9 | track high | 40 .. 5000 Hz (log) | 1000 Hz | yes |
+| Tracking | 10 | wave | saw, pulse 1/2, pulse 1/4, pulse 1/8 | saw | yes |
+| Tracking | 11 | pitch | -36 .. 36 st | 0 st | yes |
 | Filterbank | 12 | bands | 4 .. 100 (whole) | 20 | no |
 | Filterbank | 13 | low | 20 .. 18000 Hz (log) | 80 Hz | yes |
 | Filterbank | 14 | high | 20 .. 18000 Hz (log) | 12000 Hz | yes |

@@ -369,6 +369,46 @@ static void test_blocks(void) {
   }
 }
 
+/* the panel's readings (its filterbank): a 1 kHz sine's band the loudest,
+ * at about its amplitude, a band far from it quiet; the centres as tuned */
+static void test_reading(void) {
+  float params[VOC_PARAMS] = {0};
+  for (uint32_t i = 0; i < T->n_params; i++) {
+    params[i] = T->params[i].def;
+  }
+  float hz[DAW_VOCODER_BANDS];
+  const int n = daw_vocoder_band_hz(params, hz);
+  DAW_TEST_ASSERT(n == 20 && fabsf(hz[0] - 80.0f) < 0.01f &&
+                      fabsf(hz[19] - 12000.0f) < 1.0f,
+                  "20 bands from 80 Hz to 12 kHz (%.1f .. %.1f)", (double)hz[0],
+                  (double)hz[19]);
+  params[VOC_LOW] = 5000.0f;
+  params[VOC_HIGH] = 200.0f;
+  daw_vocoder_band_hz(params, hz);
+  DAW_TEST_ASSERT(fabsf(hz[0] - 200.0f) < 0.01f, "low and high swapped");
+  void *st = inst(NULL);
+  DAW_VOC_READING r;
+  daw_vocoder_read(st, &r);
+  DAW_TEST_ASSERT(r.blocks == 0 && r.n == 20, "nothing before it plays");
+  sine(g_x, LEN / 4, 1000.0, 0.5f);
+  run(st, g_x, NULL, LEN / 4, NULL, 0, 256);
+  daw_vocoder_read(st, &r);
+  int loud = 0;
+  for (int k = 1; k < r.n; k++) {
+    loud = r.level[k] > r.level[loud] ? k : loud;
+  }
+  params[VOC_LOW] = 80.0f;
+  params[VOC_HIGH] = 12000.0f;
+  daw_vocoder_band_hz(params, hz);
+  DAW_TEST_ASSERT(
+      r.blocks == (LEN / 4 + 255) / 256 &&
+          fabsf(log2f(hz[loud] / 1000.0f)) < 0.3f && r.level[loud] > 0.2f &&
+          r.level[loud] < 0.7f && r.level[0] < 0.01f * r.level[loud],
+      "a 1 kHz sine: band %d (%.0f Hz) at %.3f, the lowest %.5f", loud,
+      (double)hz[loud], (double)r.level[loud], (double)r.level[0]);
+  free(st);
+}
+
 int main(void) {
   printf("vocoder_test\n");
   test_resynth();
@@ -381,5 +421,6 @@ int main(void) {
   test_pass_mix();
   test_swap();
   test_blocks();
+  test_reading();
   return daw_test_summary();
 }

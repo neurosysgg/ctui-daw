@@ -225,6 +225,9 @@ void daw_screen_transfer_free(SCREEN *s);
 void daw_screen_bars_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 int daw_screen_bars_click(SCREEN *s, int panel, int pic, int row, int col);
 void daw_screen_bars_free(SCREEN *s);
+/* fbank_view.c: a vocoder's filterbank (ui/filterbank.h), live */
+void daw_screen_fbank_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_fbank_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

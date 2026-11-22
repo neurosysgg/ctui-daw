@@ -332,6 +332,7 @@ src/ui/                  the screen's logic, no ctui
   bands.c                a multiband's band display: its parts, handles, readings
   bars.c                 a graphic EQ's bands as bars
   curve.c                an EQ's curve: its nodes, response, spectrum
+  filterbank.c           a vocoder's filterbank: its bands live, handles
   transfer.c             a dynamics device's transfer curve: handles, meter
   paramlist.c            a plugin's parameters
   browser.c              the browser
@@ -365,6 +366,7 @@ src/ui/screen/           the screen itself, on ctui
   bands_view.c           a multiband's band display
   bars_view.c            a graphic EQ's bars
   curve_view.c           an EQ's curve
+  fbank_view.c           a vocoder's filterbank
   transfer_view.c        a dynamics device's transfer curve
   monitor_view.c         a monitor's panel
   browser_view.c         the browser

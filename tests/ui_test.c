@@ -19,6 +19,7 @@
 #include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
 #include "engine/effects/updown.h"
+#include "engine/effects/vocoder.h"
 #include "engine/instruments/fm.h"
 #include "engine/instruments/synth.h"
 #include "engine/model.h"
@@ -29,6 +30,7 @@
 #include "ui/browser.h"
 #include "ui/curve.h"
 #include "ui/envelope.h"
+#include "ui/filterbank.h"
 #include "ui/fmedit.h"
 #include "ui/help.h"
 #include "ui/inputs.h"
@@ -1268,6 +1270,107 @@ static void test_bars(void) {
                   "band 4's bar up in the lift's, 20's (focused) down; "
                   "nothing over the flat ones");
 #undef BPX
+  daw_project_free(p);
+}
+
+/* g2: the Vocoder's filterbank -- its low and high across the plot, its
+ * gate up it; Noise's knobs for the noise carrier, Tracking's for pitch
+ * tracking; each group once (its Vocodex knobs gathered into theirs); a
+ * band's column; readings falling; the pixels */
+static void test_fbank(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.vocoder");
+  DAW_UI_FBANK fb;
+  DAW_TEST_ASSERT(daw_ui_fbank(d, &d->type->pictures[0], &fb) &&
+                      fb.low == VOC_LOW && fb.high == VOC_HIGH &&
+                      fb.gate == VOC_GATE,
+                  "its low, high and gate");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int at[3] = {-1, -1, -1}, rate = 0, low = 0, knob = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    for (int j = 0; j < 3; j++) {
+      const uint32_t want = j == 0 ? VOC_LOW : j == 1 ? VOC_HIGH : VOC_GATE;
+      at[j] = sl->kind == DAW_UI_SLOT_HANDLE && sl->param == want ? i : at[j];
+    }
+    knob += sl->kind == DAW_UI_SLOT_KNOB &&
+            (sl->param == VOC_LOW || sl->param == VOC_GATE);
+    rate += sl->param == VOC_RATE;
+    low += sl->param == VOC_TRACK_LOW;
+  }
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  int names = 1;
+  for (int a = 0; a < pn->n_groups; a++) {
+    for (int b = a + 1; b < pn->n_groups; b++) {
+      names &= pn->groups[a].group != pn->groups[b].group;
+    }
+  }
+  DAW_TEST_ASSERT(at[0] >= 0 && at[1] >= 0 && at[2] >= 0 && !knob &&
+                      lo.slot[at[0]].log && !lo.slot[at[0]].axis &&
+                      lo.slot[at[2]].axis == 1 && !lo.slot[at[2]].log &&
+                      rate == 1 && low == 0 && names && pn->n_groups == 7,
+                  "low and high across by log, the gate up; Noise's rate, "
+                  "no Tracking; seven groups, each once (%d)",
+                  pn->n_groups);
+  /* a press: the nearest of the three */
+  const DAW_UI_SLOT *gs = &lo.slot[at[2] < 0 ? 0 : at[2]];
+  const DAW_UI_SLOT *ls = &lo.slot[at[0] < 0 ? 0 : at[0]];
+  const int lx = (int)lround(daw_ui_handle_x(ls, 80.0f));
+  DAW_TEST_ASSERT(
+      daw_ui_hit(&lo, gs->row + gs->h - 1, gs->col + lx + 8).index == at[2] &&
+          daw_ui_hit(&lo, gs->row + 2, gs->col + lx + 1).index == at[0],
+      "at the foot off the lines the gate; by the low's line the low");
+  d->params[VOC_CARRIER] = DAW_VOCODER_TRACKING;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  rate = low = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    rate += lo.slot[i].param == VOC_RATE;
+    low += lo.slot[i].param == VOC_TRACK_LOW;
+  }
+  DAW_TEST_ASSERT(!rate && low == 1, "pitch tracking: Tracking's, not Noise's");
+  /* the columns: 20 bands over 31, the levels shown */
+  DAW_UI_FBANK_SHOWN v = {0};
+  daw_ui_fbank_update(&v, NULL, 0.1);
+  v.n = 20;
+  for (int k = 0; k < 20; k++) {
+    v.level[k] = k == 10 ? -12.0f : -INFINITY;
+  }
+  float db[31];
+  int band[31], bands = 0;
+  daw_ui_fbank_columns(d, &v, 31, db, band);
+  for (int x = 0; x < 31; x++) {
+    bands += band[x];
+  }
+  float hz[DAW_VOCODER_BANDS];
+  daw_vocoder_band_hz(d->params, hz);
+  const int x10 = (int)lround(daw_ui_fbank_x(hz[10], 31));
+  DAW_TEST_ASSERT(bands >= 15 && db[x10] == -12.0f &&
+                      !isfinite(db[(int)lround(daw_ui_fbank_x(hz[0], 31))]),
+                  "the bands' columns (%d), the 11th's level there", bands);
+  daw_ui_fbank_update(&v, NULL, 0.5);
+  DAW_TEST_ASSERT(fabsf(v.level[10] + 24.0f) < 0.01f, "falling: %.1f dB",
+                  (double)v.level[10]);
+  /* the pixels: the 11th's bar up to -12 dB, the gate's line at -40, the
+   * range's outside darker */
+  v.level[10] = -12.0f;
+  d->params[VOC_GATE] = -40.0f;
+  enum { W = 31, H = 10, CW = 8, CH = 16 };
+  static unsigned char px[W * CW * H * CH * 4];
+  const DAW_UI_FBANK_COLORS *k = &daw_ui_fbank_colors;
+  daw_ui_fbank_paint(d, &fb, &v, -1, 0, k, W, H, CW, CH, px);
+#define FPX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
+  const int cx = (int)lround((daw_ui_fbank_x(hz[10], W) + 0.5) * CW);
+  const int y12 = (int)lround((H - 0.5 - daw_ui_fbank_y(-12.0f, H)) * CH);
+  const int y40 = (int)lround((H - 0.5 - daw_ui_fbank_y(-40.0f, H)) * CH);
+  DAW_TEST_ASSERT(memcmp(FPX(cx, y12 + 4), k->bar, 3) == 0 &&
+                      memcmp(FPX(cx, y12 - 4), k->bar, 3) != 0 &&
+                      memcmp(FPX(2, y40), k->gate, 3) == 0 &&
+                      memcmp(FPX(W * CW - 2, 3 * CH), k->outside, 3) == 0,
+                  "the 11th's bar to -12 dB, the gate's line, past the high "
+                  "darker");
+#undef FPX
   daw_project_free(p);
 }
 
@@ -3068,6 +3171,7 @@ int main(void) {
   test_curve();
   test_transfer();
   test_bars();
+  test_fbank();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

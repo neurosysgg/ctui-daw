@@ -58,6 +58,7 @@
 #include "ui/curve.h"
 #include "ui/detailpaint.h"
 #include "ui/envelope.h"
+#include "ui/filterbank.h"
 #include "ui/fmedit.h"
 #include "ui/help.h"
 #include "ui/inputs.h"
@@ -798,6 +799,15 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img;
   } bars[DAW_SCREEN_BANDS];
   long long bars_tick;
+  /* the vocoders' filterbanks on screen (fbank_view.c), by device: their
+   * readings as shown, as an image (kitty) */
+  struct {
+    uint32_t id;
+    long long seen, last_ms;
+    DAW_UI_FBANK_SHOWN v;
+    DAW_SCREEN_BAND_IMG img;
+  } fbanks[DAW_SCREEN_BANDS];
+  long long fbanks_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

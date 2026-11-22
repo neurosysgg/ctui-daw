@@ -101,4 +101,18 @@ enum { DAW_VOCODER_MONO, DAW_VOCODER_STEREO, DAW_VOCODER_LR };
 
 extern const DAW_DEVICE_TYPE daw_vocoder_type;
 
+/* its bands' centres (Hz, low first) from its parameters, as it tunes
+ * them: their count */
+int daw_vocoder_band_hz(const float *params, float *hz);
+
+/* what an instance published last, from any thread: each band's
+ * modulator envelope at its last block's end (linear, on the gate's
+ * scale; the louder side's), its bands then, the blocks published */
+typedef struct {
+  int n;
+  float level[DAW_VOCODER_BANDS];
+  uint32_t blocks;
+} DAW_VOC_READING;
+void daw_vocoder_read(const void *st, DAW_VOC_READING *out);
+
 #endif

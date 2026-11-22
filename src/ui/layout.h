@@ -231,7 +231,8 @@ DAW_ROUTE *daw_ui_route(DAW_DEVICE *d, uint32_t *bus);
 const DAW_TRACK *daw_ui_track_by_id(const DAW_PROJECT *p, uint32_t id);
 /* the sidechain source after the one with id `from` (0 none): the
  * tracks in order but `own` (the device's track's index, -1 the
- * master's), then none again */
+ * master's) and the returns (they play after every send: none keys),
+ * then none again */
 uint32_t daw_ui_route_next(const DAW_PROJECT *p, uint32_t from, int own);
 
 /* --- knobs -------------------------------------------------------------- */

@@ -54,6 +54,9 @@ void daw_screen_bypass(SCREEN *s, DAW_DEVICE *d);
 DAW_DEVICE *daw_screen_focused(SCREEN *s);
 void daw_screen_remove_focused(SCREEN *s);
 void daw_screen_route_next(SCREEN *s, int tap);
+/* d's sidechain from track id (0 none), or the reason it can't (a loop)
+ * on the line; an undo step */
+void daw_screen_route_set(SCREEN *s, DAW_DEVICE *d, uint32_t id);
 void daw_screen_picker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 /* 'a': the effects; the instruments first on a track without one */
 void daw_screen_open_picker(SCREEN *s);

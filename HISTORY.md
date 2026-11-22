@@ -2,6 +2,45 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 119: a return into a group; a sidechain's source from a menu (2026-11-22)
+
+From daily use: "sends/return tracks go straight to the master (i.e., they
+bypass my pre-master)"; "the receiver ... couldn't find a way to actually set
+what it receives from in the GUI". **Returns** always summed into the master
+(daw_track_add refused one with a group). A return now has `into` (a group
+track's id, 0 the master; model.h): its header's menu has **Output** (Master,
+each group), and the plan sums it into that group after the group's tracks,
+before its devices and fader -- Bitwig's group FX tracks. It stays among the
+returns, in the master: the list's order (returns last) is what makes every
+send into it built before it, as for one into the master. daw_track_up is
+where a track's output is summed (a return's group), used by build_children,
+the sidechains' `inside` (a device on such a return keyed by its own group is
+a loop: "a sidechain loop"), the ahead settle (a group with a return into it
+stays live: returns are never ahead) and the heard (soloing the return keeps
+its group heard). daw_send_reaches says which sends are heard: a return into a
+group only from inside it, never from the group itself (a loop), a return from
+one whose output lands in that group or one inside it; the plan emits only
+those, the Mixer and the devices' Mixer panel show only those (layout.c's
+mixer panel takes a mask of sends now, not a range). Saved as the group's file
+id ("into"), back by the new one; a group deleted, the return goes into the
+master (its id dangles: undo brings it back). The .dawproject import makes an
+effect track inside a group a return into it (was: an audio track), sends from
+outside reported and dropped. **The sidechain** was settable (`k` / `shift+K`
+on a focused knob, keyboard off) but nowhere in a menu, and a Receive's title
+too narrow for "← source": the device's title menu has **Sidechain from**
+(none, each track but its own and the returns -- a return never keys, the plan
+skips it -- then After its mixer), and the source goes on the panel's bottom
+edge when the title can't hold it. `k` skips the returns too. plan_test's
+test_return_into (0.75 exact: b's pre send and g's own don't reach;
+daw_send_reaches' cases; the group kept live; the loop), project_test's
+test_return_into (round trip), dawproject_test's test_group_fx, ui_test's
+route_next past a return; the retinto screens case (Output into the group,
+the Mixer's sends, a Receive's Sidechain from: sine, after its mixer); the
+other cases same. dawproject fuzzed 240 s (18196 -> 31227), all replayed
+clean. manual.md (Returns and sends, Sidechains), devices.md, import.md.
+Earlier advice this session was wrong: a Receive keyed by a return doesn't
+work (collect() skips returns), so that wasn't a workaround.
+
 ## Session 118: a track preset loaded into the selected track (2026-11-20)
 
 From daily use: "I wanted to save a tracks FX chain and load it into an

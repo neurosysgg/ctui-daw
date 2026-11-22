@@ -565,9 +565,13 @@ point; the mouse drags points and alt+drag bends segments. Esc goes back.
 
 ### Sidechains
 
-With the keyboard off and a knob of a device with a sidechain input focused, `k`
-takes the sidechain from the next track, and `shift+K` switches it between after the
-source's devices and after its mixer. A muted source still keys.
+A device with a sidechain input (Receive among them) has **Sidechain from** in its
+title's right-click menu: none, or any other track, and **After its mixer** once one
+is picked. With the keyboard off and one of its knobs focused, `k` steps to the next
+track, and `shift+K` switches between after the source's devices and after its
+mixer. The source shows in the title, or on the panel's bottom edge when the title
+is too narrow. A muted source still keys. A return can't be a source: it plays
+after every send.
 
 ### MIDI learn
 

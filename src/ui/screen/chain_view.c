@@ -242,11 +242,19 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   }
   const DAW_ROUTE *r = daw_ui_route(p->dev, NULL);
   const DAW_TRACK *from = r ? daw_ui_track_by_id(s->p, r->track) : NULL;
+  snprintf(name, sizeof name, " %s ", dn);
   if (from) {
-    snprintf(name, sizeof name, " %s ← %s%s ", dn, from->name,
+    char src[300];
+    snprintf(src, sizeof src, "← %s%s", from->name,
              r->tap == DAW_TAP_POST_MIXER ? " (mixer)" : "");
-  } else {
-    snprintf(name, sizeof name, " %s ", dn);
+    if (ctui_utf8_width(dn) + ctui_utf8_width(src) + 3 <= p->w - 3) {
+      snprintf(name, sizeof name, " %s %s ", dn, src);
+    } else { /* too narrow: its source on the bottom edge */
+      char edge[304];
+      snprintf(edge, sizeof edge, " %s ", src);
+      area_text(s, c, r1, c0 + 1, edge, p->w - 2,
+                dev_off(s, p->dev) ? &s->dim : &s->text, 0);
+    }
   }
   area_text(s, c, r0, c0 + 2, name, p->w - 3,
             dev_off(s, p->dev) ? &s->dim : &s->text, 0);

@@ -717,7 +717,7 @@ uint32_t daw_ui_route_next(const DAW_PROJECT *p, uint32_t from, int own) {
     i++; /* past it (or past the end: none) */
   }
   for (; i < p->n_tracks; i++) {
-    if ((int)i != own) {
+    if ((int)i != own && p->tracks[i]->kind != DAW_TRACK_RETURN) {
       return p->tracks[i]->id;
     }
   }

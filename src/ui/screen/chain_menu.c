@@ -154,6 +154,46 @@ static int notes_items(SCREEN *s, const DAW_DEVICE *d) {
   return k;
 }
 
+/* where a device's sidechain comes from: none, each track but its own
+ * and the returns (daw_ui_route_next's; a source that would loop is
+ * refused when picked), then post FX or post mixer -- a submenu in
+ * menu_sub[6]; how many */
+static int sidechain_items(SCREEN *s, DAW_DEVICE *d) {
+  CTUI_POPMENU_ITEM *sub = s->menu_sub[6];
+  DAW_ROUTE *r = daw_ui_route(d, NULL);
+  size_t at;
+  int owner = -1;
+  daw_project_find(s->p, d, &at, &owner);
+  int k = 0;
+  sub[k++] = (CTUI_POPMENU_ITEM){
+      .label = "&None",
+      .act = DAW_SCREEN_ACT_DEV,
+      .arg = DAW_SCREEN_DEV_SIDECHAIN,
+      .flags = CTUI_POPMENU_RADIO | (r->track ? 0 : CTUI_POPMENU_CHECKED)};
+  for (size_t i = 0; i < s->p->n_tracks && k < 61; i++) {
+    const DAW_TRACK *t = s->p->tracks[i];
+    if ((int)i == owner || t->kind == DAW_TRACK_RETURN) {
+      continue;
+    }
+    sub[k++] = (CTUI_POPMENU_ITEM){
+        .label = daw_screen_menu_text(s, "%s", t->name),
+        .act = DAW_SCREEN_ACT_DEV,
+        .arg = DAW_SCREEN_DEV_SIDECHAIN + 1 + (int)i,
+        .flags = CTUI_POPMENU_RADIO |
+                 (t->id == r->track ? CTUI_POPMENU_CHECKED : 0)};
+  }
+  if (r->track) {
+    sub[k++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+    sub[k++] = (CTUI_POPMENU_ITEM){
+        .label = "After its &mixer",
+        .keys = "K",
+        .act = DAW_SCREEN_ACT_DEV,
+        .arg = DAW_SCREEN_DEV_SC_TAP,
+        .flags = r->tap == DAW_TAP_POST_MIXER ? CTUI_POPMENU_CHECKED : 0};
+  }
+  return k;
+}
+
 void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
   s->n_menu_text = 0;
   s->mfor.dev = dev;
@@ -215,6 +255,12 @@ void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
       it[n++] = (CTUI_POPMENU_ITEM){.label = "Modulators' &notes from",
                                     .sub = s->menu_sub[5],
                                     .sub_count = notes_items(s, dev)};
+    }
+    if (daw_ui_route(dev, NULL)) {
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "Sidechain fro&m",
+                                    .keys = "k",
+                                    .sub = s->menu_sub[6],
+                                    .sub_count = sidechain_items(s, dev)};
     }
     it[n++] = (CTUI_POPMENU_ITEM){.label = "&Group into a rack",
                                   .keys = "g",
@@ -354,8 +400,17 @@ void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act) {
       daw_screen_chain_remove(s, dev);
     }
     return;
+  case DAW_SCREEN_DEV_SC_TAP:
+    if (dev) {
+      daw_screen_route_next(s, 1);
+    }
+    return;
   default:
-    if (dev && act >= DAW_SCREEN_DEV_NOTES) {
+    if (dev && act >= DAW_SCREEN_DEV_SIDECHAIN) {
+      const int i = act - DAW_SCREEN_DEV_SIDECHAIN - 1;
+      daw_screen_route_set(
+          s, dev, i >= 0 && i < (int)s->p->n_tracks ? s->p->tracks[i]->id : 0);
+    } else if (dev && act >= DAW_SCREEN_DEV_NOTES) {
       const int i = act - DAW_SCREEN_DEV_NOTES - 1;
       const uint32_t id =
           i >= 0 && i < (int)s->p->n_tracks ? s->p->tracks[i]->id : 0;
@@ -449,6 +504,29 @@ void daw_screen_remove_focused(SCREEN *s) {
     daw_screen_done(s);
     daw_screen_reinstall(s);
   }
+}
+
+void daw_screen_route_set(SCREEN *s, DAW_DEVICE *d, uint32_t id) {
+  DAW_ROUTE *r = d ? daw_ui_route(d, NULL) : NULL;
+  if (!r || r->track == id) {
+    return;
+  }
+  char err[256] = "";
+  const DAW_ROUTE was = *r;
+  daw_screen_edit(s, "Change the sidechain");
+  daw_edit_touch(s->h, r, sizeof *r);
+  r->track = id;
+  if (!id || daw_engine_install(s->e, s->p, err, sizeof err)) {
+    daw_screen_done(s);
+    if (!id) {
+      daw_screen_reinstall(s);
+    }
+    return;
+  }
+  *r = was;
+  daw_screen_done(s); /* nothing changed: nothing to undo */
+  daw_screen_reinstall(s);
+  daw_screen_fail(s, "%s", err);
 }
 
 /* the focused device's sidechain from the next track that builds (none,

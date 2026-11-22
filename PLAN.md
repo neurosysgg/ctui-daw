@@ -23,6 +23,10 @@ render), hash the same on Arch, Ubuntu 24.04, Debian 13 and Fedora 44. Not read 
 sfz/, zip.c (fuzzed), src/vst3/, most devices. musl not tried.
 
 Data safety, first:
+- [ ] daw_track_add (src/engine/model.c) out of memory: when put_at fails it
+  frees the new track (parents_moved undone twice) and still returns it, so
+  the caller gets freed memory. Return NULL, undo parents_moved once; a test
+  with the allocator failing. Seen in session 119, not hit.
 - [x] Missing samples: clips and voices kept silent (DAW_SAMPLE.missing), saved
   naming the file, shown on the line and in ctui.log; save elsewhere not
   stopped by them. Frozen files gone still unfreeze (the track plays its devices).
@@ -137,6 +141,11 @@ Daily use, the first list (2026-11-01; uncommitted until confirmed):
 - [x] A track preset into the selected track (2026-11-20): shift+Enter in the
   browser puts its devices on it (Enter still adds tracks: a return's preset
   came back as a new return). Session 118. Left: a drop onto a track header.
+- [x] Returns into a group (2026-11-22, "returns bypass my pre-master"):
+  a return's Output (its header's menu) the master or a group, fed from
+  inside it alone (Bitwig's group FX tracks); a device's Sidechain from in
+  its title menu ("couldn't find a way to set what Receive receives from").
+  Session 119. Left: the return's output not shown on its strip or header.
 - [x] test-wine's "offline, the first question finds it" (0, not 64; there
   since f61c550, wine 11.20 and 11.21 alike, intermittent once rebuilt): a
   race in the helper. A restart a block asked for (kLatencyChanged from its
@@ -1085,7 +1094,8 @@ clip envelopes).
   on the strips.
 - Returns and sends (d5b's leftovers): a return's sends reach only the
   returns after it (Ableton allows any,
-  off by default); Pre / Post is per return, not per send (a
+  off by default); a return into a group is reached only from inside it,
+  and returns can't key a sidechain (built after every send); Pre / Post is per return, not per send (a
   .dawproject's mix reported); the Mixer's strips show as many sends as
   fit (no scrolling through them); the rack's returns can't be renamed
   or reordered, nor a project return reordered; macros can map into a
@@ -1141,8 +1151,7 @@ clip envelopes).
   only); device-parameter automation, per-note expressions, clip
   transpose / formant and a stretch that isn't 1:1 are reported, not
   played (d5, d6+); tempo ramps are stepped; a looped audio clip plays
-  once; the session view (scenes, clip slots) is dropped; return tracks
-  inside a group become audio tracks (sends: d5b); a deflated
+  once; the session view (scenes, clip slots) is dropped; a deflated
   audio member is inflated whole in memory (the ones seen are stored);
   a project opened from the browser
   keeps the one it replaced in memory until the screen ends (the

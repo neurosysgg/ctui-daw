@@ -89,7 +89,8 @@
  *            dragged, a return's Pre; undone; the help
  *   retinto  the same song, a return (ctrl+alt+T), sine grouped: the
  *            return's Output into the group from its header's menu, the
- *            Mixer's sends (sine's alone)
+ *            Mixer's sends (sine's alone); a Receive on tri, its
+ *            Sidechain from menu: sine, after its mixer
  *   drumret  the starter project, a drum rack on a new track, two returns
  *            of its own (ctrl+alt+T in the devices), the first shown, its
  *            Pre; deleted, undone
@@ -643,7 +644,13 @@ static const CTUI_HARNESS_STEP retinto_steps[] = {
     /* the return's header menu: Output, into the group */
     CTUI_HS_RCLICK(3, 13), D, K("p"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     /* the Mixer: sine's send into A, kick's and tri's none */
-    K(CTUI_HK_TAB), D, BYE};
+    K(CTUI_HK_TAB), D,
+    /* a Receive on tri (the picker); its title's menu: Sidechain from */
+    K(CTUI_HK_TAB), K(CTUI_HK_UP), K(F6), K("a"), K("receive"),
+    K(CTUI_HK_ENTER), D, CTUI_HS_RCLICK(26, 24), D, K("m"), D,
+    /* from sine (its source on the panel's edge); after its mixer */
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    CTUI_HS_RCLICK(26, 24), K("m"), K(CTUI_HK_END), K(CTUI_HK_ENTER), D, BYE};
 
 static const CTUI_HARNESS_STEP drumret_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,

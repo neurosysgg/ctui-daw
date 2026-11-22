@@ -418,9 +418,10 @@ out, with randomness; out of range they are clipped, gated or fixed.
 ## Audio effects
 
 An effect works on a block in place. Those with a side input take another
-track's audio on it: Compressor, Gate, Vocoder, Duck and Receive. With
-the keyboard off, `K` takes the source from the next track and `shift+K`
-switches its tap.
+track's audio on it: Compressor, Gate, Vocoder, Duck and Receive. The
+device's title menu has **Sidechain from** (any track but a return, and
+after its mixer or not); with the keyboard off, `k` takes the source
+from the next track and `shift+K` switches its tap.
 
 ### EQ
 

@@ -1443,6 +1443,9 @@ static void test_editing(void) {
   r = daw_ui_route_next(p, r, 1);
   DAW_TEST_ASSERT(r == c->id, "then past its own (b) to c");
   DAW_TEST_ASSERT(daw_ui_route_next(p, r, 1) == 0, "then none again");
+  daw_track_add(p, "R", DAW_TRACK_RETURN, -1);
+  DAW_TEST_ASSERT(daw_ui_route_next(p, c->id, 1) == 0,
+                  "a return never: it plays after every send");
   DAW_DEVICE *eq8 = daw_chain_add(&b->chain, "daw.eq8");
   DAW_DEVICE *comp = daw_chain_add(&b->chain, "daw.compressor");
   uint32_t bus = 0;

@@ -84,6 +84,7 @@
 #include "ui/tempolane.h"
 #include "ui/timeedit.h"
 #include "ui/transfer.h"
+#include "ui/widths.h"
 
 /* the rows the screen gives each part */
 #define DAW_SCREEN_BAR_H                                                       \
@@ -858,6 +859,14 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img;
   } decays[DAW_SCREEN_BANDS];
   long long decays_tick;
+  /* the stereo imagers' bands on screen (widths_view.c), by device: as an
+   * image (kitty) */
+  struct {
+    uint32_t id;
+    long long seen;
+    DAW_SCREEN_BAND_IMG img;
+  } widths[DAW_SCREEN_BANDS];
+  long long widths_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

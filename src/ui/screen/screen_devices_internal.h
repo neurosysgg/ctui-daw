@@ -244,6 +244,9 @@ void daw_screen_taps_free(SCREEN *s);
 /* decay_view.c: a reverb's decay (ui/decay.h) */
 void daw_screen_decay_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 void daw_screen_decay_free(SCREEN *s);
+/* widths_view.c: a stereo imager's bands (ui/widths.h) */
+void daw_screen_widths_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_widths_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

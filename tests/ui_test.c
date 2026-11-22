@@ -55,6 +55,7 @@
 #include "ui/taps.h"
 #include "ui/tempolane.h"
 #include "ui/transfer.h"
+#include "ui/widths.h"
 
 static void test_keys(void) {
   DAW_KEYS k;
@@ -1723,6 +1724,79 @@ static void test_decay(void) {
                       memcmp(DPX(x, H * CH - 2), k->fill, 3) == 0,
                   "at 0.5 s the tail's line, filled under");
 #undef DPX
+  daw_project_free(p);
+}
+
+/* g2: Stereo Width's bands -- its splits across their row, each band's
+ * width up its own stretch, as many as its bands; the pixels */
+static void test_widths(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.imager");
+  DAW_UI_WIDTHS wd;
+  DAW_TEST_ASSERT(daw_ui_widths(d, &d->type->pictures[0], &wd) && wd.n == 4 &&
+                      wd.split[0] == IM_SPLIT && wd.width[3] == IM_WIDTH + 3,
+                  "four bands: three splits, four widths");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int sp = 0, wi[IM_BANDS] = {-1, -1, -1, -1}, knob = 0, xrow = -1;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    if (sl->kind == DAW_UI_SLOT_HANDLE && sl->param >= IM_SPLIT &&
+        sl->param < IM_WIDTH) {
+      sp++;
+      xrow = sl->row;
+    }
+    for (int b = 0; b < IM_BANDS; b++) {
+      wi[b] =
+          sl->kind == DAW_UI_SLOT_HANDLE && sl->param == IM_WIDTH + (uint32_t)b
+              ? i
+              : wi[b];
+    }
+    knob += sl->kind == DAW_UI_SLOT_KNOB && sl->param >= IM_SPLIT &&
+            sl->param < IM_STEREOIZE;
+  }
+  const DAW_UI_SLOT *w0 = &lo.slot[wi[0] < 0 ? 0 : wi[0]],
+                    *w1 = &lo.slot[wi[1] < 0 ? 0 : wi[1]];
+  DAW_TEST_ASSERT(sp == 3 && wi[3] >= 0 && !knob && w0->axis &&
+                      w1->col > w0->col + w0->w - 1 && w0->row == xrow + 1 &&
+                      daw_ui_handle_value(w0, 0.0) == -100.0f,
+                  "three splits on their row, the widths each over its band "
+                  "under it, mono at their foot; no knobs");
+  DAW_TEST_ASSERT(daw_ui_hit(&lo, w1->row + 1, w1->col + 1).index == wi[1],
+                  "a press in the second band its width's");
+  d->params[IM_N_BANDS] = 2;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  sp = 0;
+  int ws = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    sp += sl->kind == DAW_UI_SLOT_HANDLE && sl->param >= IM_SPLIT &&
+          sl->param < IM_WIDTH;
+    ws += sl->kind == DAW_UI_SLOT_HANDLE && sl->param >= IM_WIDTH &&
+          sl->param < IM_STEREOIZE;
+  }
+  DAW_TEST_ASSERT(sp == 1 && ws == 2, "two bands: a split, two widths");
+  /* the pixels: band 1 widened lit up from the middle, band 2 narrowed red
+   * down from it */
+  d->params[IM_WIDTH] = 80.0f;
+  d->params[IM_WIDTH + 1] = -60.0f;
+  daw_ui_widths(d, &d->type->pictures[0], &wd);
+  enum { W = 31, H = 9, CW = 8, CH = 16 };
+  static unsigned char px[W * CW * H * CH * 4];
+  const DAW_UI_WIDTHS_COLORS *k = &daw_ui_widths_colors;
+  daw_ui_widths_paint(d, &wd, -1, 0, k, W, H, CW, CH, px);
+  int a0, a1, b0, b1;
+  daw_ui_widths_band(d, &wd, 0, W, &a0, &a1);
+  daw_ui_widths_band(d, &wd, 1, W, &b0, &b1);
+#define WPX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
+  const int mid = H * CH / 2;
+  DAW_TEST_ASSERT(memcmp(WPX(a0 * CW + CW, mid - 10), k->wide, 3) == 0 &&
+                      memcmp(WPX(a0 * CW + CW, mid + 10), k->wide, 3) != 0 &&
+                      memcmp(WPX(b1 * CW - CW, mid + 10), k->narrow, 3) == 0,
+                  "the first band lit up from the middle, the second red "
+                  "down");
+#undef WPX
   daw_project_free(p);
 }
 
@@ -3626,6 +3700,7 @@ int main(void) {
   test_onset();
   test_taps();
   test_decay();
+  test_widths();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

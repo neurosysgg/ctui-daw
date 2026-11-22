@@ -386,6 +386,12 @@ static uint32_t im_tail(const void *st) {
   return 2 * im->d + 2 * IM_BLOCK + STZ_MAX_MS * im->rate / 1000;
 }
 
+static const uint32_t HANDLES[] = {IM_SPLIT,    IM_SPLIT + 1, IM_SPLIT + 2,
+                                   IM_WIDTH,    IM_WIDTH + 1, IM_WIDTH + 2,
+                                   IM_WIDTH + 3};
+static const DAW_PICTURE PICTURES[] = {
+    {G_BANDS, DAW_PICTURE_WIDTHS, 0, 2, HANDLES, N(HANDLES), 0, 0}};
+
 const DAW_DEVICE_TYPE daw_imager_type = {
     .id = "daw.imager",
     .name = "Stereo Width",
@@ -402,4 +408,6 @@ const DAW_DEVICE_TYPE daw_imager_type = {
     .prepare = im_prepare,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
 };

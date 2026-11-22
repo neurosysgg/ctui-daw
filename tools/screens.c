@@ -55,6 +55,8 @@
  *            link off, the right's clicked
  *   reverb   the same song: the Reverb from the picker, its decay: the
  *            decay clicked longer, the predelay clicked, stepped
+ *   width    the same song: Stereo Width from the picker, its bands: two
+ *            bands' widths clicked, one stepped; a split clicked
  *   saturation the same song: Saturation from the picker, its curve: the
  *            bias clicked, the keys on to the drive, stepped; the curve
  *            stepped to fold
@@ -571,6 +573,27 @@ static const CTUI_HARNESS_STEP reverb_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                  K(CTUI_HK_UP CTUI_HK_UP),
                                                  D,
                                                  BYE};
+
+/* g2: Stereo Width (the picker searched), its bands -- the second band
+ * clicked high (wider), the first low (narrower), stepped down; the
+ * second split clicked up */
+static const CTUI_HARNESS_STEP width_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
+                                                Q,
+                                                K(F6),
+                                                K("M"),
+                                                K("a"),
+                                                K("stereo width"),
+                                                D,
+                                                K(CTUI_HK_ENTER),
+                                                D,
+                                                CTUI_HS_CLICK(38, 27),
+                                                D,
+                                                CTUI_HS_CLICK(26, 33),
+                                                K(CTUI_HK_DOWN CTUI_HK_DOWN),
+                                                D,
+                                                CTUI_HS_CLICK(45, 26),
+                                                D,
+                                                BYE};
 
 /* session 91: the Duck (searched in the picker), its panel;
  * its curve's view clicked: the LFO editor, the built-in duck drawn dim */
@@ -1332,6 +1355,7 @@ static const struct {
              {"transient", transient_steps, 1, 41, 200},
              {"delay", delay_steps, 1, 41, 200},
              {"reverb", reverb_steps, 1, 41, 200},
+             {"width", width_steps, 1, 41, 200},
              {"duck", duck_steps, 1, 41, 200},
              {"monitors", monitors_steps, 1, 41, 200},
              {"split", split_steps, 1, 41, 200},

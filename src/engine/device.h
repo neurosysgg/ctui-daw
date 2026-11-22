@@ -298,6 +298,7 @@ typedef enum {
   DAW_PICTURE_TRANSIENT,  /* a transient shaper's hit shaped, its gain live */
   DAW_PICTURE_TAPS,       /* a delay's repeats in time */
   DAW_PICTURE_DECAY,      /* a reverb's tail falling, by log time */
+  DAW_PICTURE_WIDTHS,     /* a stereo imager's bands, each one's width */
 } DAW_PICTURE_KIND;
 
 typedef struct {

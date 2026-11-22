@@ -1220,6 +1220,12 @@ through a delay or a diffuser, as far as its width is past 0. Recover puts what 
 narrowed band loses from its side into the mid. It's late by 8 ms, and 17.5 ms
 more with recover. Changing the bands, splits or recover makes a new instance.
 
+Its Bands section starts with a picture of its bands over 20 Hz .. 20 kHz: the
+splits are ▼ handles on a row of their own on top, and each band's width is a bar
+from the middle -- up and blue to twice as wide, down and red to mono -- with a
+◆ handle up the band's own stretch. Clicking a band moves its width to the
+pointer; clicking the splits' row moves the nearest split.
+
 <!-- params daw.imager -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |

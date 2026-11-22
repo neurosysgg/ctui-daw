@@ -15,6 +15,7 @@
 #include "shaper.h"
 #include "taps.h"
 #include "transfer.h"
+#include "widths.h"
 
 /* a handle of one of d's pictures (drawn there, not a knob) */
 static int handle(const DAW_DEVICE *d, uint32_t i) {
@@ -217,6 +218,26 @@ static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
     track(lo, panel, fb.gate, r, x, g.plot_w, g.plot_h, DAW_UI_FBANK_LO_DB,
           DAW_UI_FBANK_HI_DB, 0);
     lo->slot[lo->n_slots - 1].axis = 1;
+    return;
+  }
+  DAW_UI_WIDTHS wd;
+  if (daw_ui_widths(d, pic, &wd)) {
+    /* a stereo imager's: its splits across their row (by log), each
+     * band's width up its own stretch */
+    DAW_UI_WIDTHS_GEO g;
+    daw_ui_widths_geo(w, h, &g);
+    const int x = col + g.plot_col;
+    for (int k = 0; k < wd.n - 1; k++) {
+      track(lo, panel, wd.split[k], row + g.xover, x, g.plot_w, 1,
+            DAW_UI_WIDTHS_LO_HZ, DAW_UI_WIDTHS_HI_HZ, 1);
+    }
+    for (int b = 0; b < wd.n; b++) {
+      int a0, a1;
+      daw_ui_widths_band(d, &wd, b, g.plot_w, &a0, &a1);
+      track(lo, panel, wd.width[b], row + g.plot_row, x + a0, a1 - a0 + 1,
+            g.plot_h, -100.0f, 100.0f, 0);
+      lo->slot[lo->n_slots - 1].axis = 1;
+    }
     return;
   }
   DAW_UI_DECAY dc;

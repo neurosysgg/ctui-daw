@@ -338,6 +338,7 @@ src/ui/                  the screen's logic, no ctui
   onset.c                a transient shaper's hit shaped, its gain live
   taps.c                 a delay's repeats: handles, its response kept
   decay.c                a reverb's decay: handles, its response kept
+  widths.c               a stereo imager's bands: splits and widths
   transfer.c             a dynamics device's transfer curve: handles, meter
   paramlist.c            a plugin's parameters
   browser.c              the browser
@@ -377,6 +378,7 @@ src/ui/screen/           the screen itself, on ctui
   onset_view.c           a transient shaper's hit
   taps_view.c            a delay's repeats
   decay_view.c           a reverb's decay
+  widths_view.c          a stereo imager's bands
   transfer_view.c        a dynamics device's transfer curve
   monitor_view.c         a monitor's panel
   browser_view.c         the browser

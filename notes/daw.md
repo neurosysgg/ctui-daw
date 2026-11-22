@@ -505,6 +505,13 @@ because a flat "track -> inserts -> fader -> master" can't grow into it:
 Third-party plugins (the VST3 bridge) are then one more device kind
 inside a chain; nothing about racks changes for them.
 
+On the screen (session 120, notes/daw-gui.md g1): a rack is drawn as
+Ableton's -- a strip down its left edge and a bracket, the chain it
+shows on the same rows as everything else, its chain list and its own
+knobs shown only when they have something to say (or asked for) -- so
+a chain is as tall six racks deep as it is flat. Before, a rack was a
+box around its chain, a row lower and two taller a level.
+
 ## Order (sound design first)
 
 - **d0** -- the repo (ctui-daw, ctui and c-µdsp as

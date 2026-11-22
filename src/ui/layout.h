@@ -9,10 +9,14 @@
  * framed panel of knob slots -- DAW_UI_SLOT_W x DAW_UI_SLOT_H cells: the
  * name, the knob (two rows), its value -- in up to knob_rows rows, as
  * many columns as that takes, a new column for each of the type's
- * groups. A rack is Ableton's: its chain list (a row
- * each: the name, M and S) and its own knobs (the selector), then the
- * devices of the chain it shows inside its frame, racks in racks the same
- * way. Coordinates are cells of the chain area, from its top left. */
+ * groups. A rack is Ableton's: a strip down its left edge (its switch,
+ * what folds it, what shows its list and its knobs, its name upright),
+ * its own part framed if shown -- its chain list (a row each: the name, M
+ * and S; a drum rack's pads) and its own knobs (the macros, the selector)
+ * --, then the devices of the chain it shows on the same rows as the
+ * rack's own, a bracket closing it; racks in racks the same way, so
+ * nothing moves down however deep. Coordinates are cells of the chain
+ * area, from its top left. */
 
 #define DAW_UI_SLOT_W 8
 #define DAW_UI_SLOT_H 4
@@ -40,6 +44,17 @@
 /* a folded panel (DAW_DEVICE.folded) or group: a column this wide, its
  * name upright down the middle (Ableton's folded device) */
 #define DAW_UI_FOLD_W 3
+/* a rack's strip: the bracket's column, then its switch (DAW_UI_STRIP_POWER),
+ * its fold, its list's and its knobs' toggles a row each, its name upright
+ * below them; a column after it before what's inside */
+#define DAW_UI_STRIP_W 2
+enum {
+  DAW_UI_STRIP_POWER,
+  DAW_UI_STRIP_FOLD,
+  DAW_UI_STRIP_LIST,
+  DAW_UI_STRIP_KNOBS,
+  DAW_UI_STRIP_NAME
+};
 
 typedef struct {
   DAW_DEVICE *dev; /* NULL: the chain's mixer (mixer) */
@@ -48,10 +63,16 @@ typedef struct {
   int folded; /* to its title: DAW_UI_FOLD_W wide, no knobs, no chain */
   int row, col, w, h;
   /* a rack's: the chain shown (its index), NULL for a device or a rack
-   * without chains; its own part's columns (frame, list, knobs) */
+   * without chains; its own part's frame from own_col, own_w across (0:
+   * hidden), its list (list: shown) and its knobs (knobs: shown) inside;
+   * a device's own_w is its w */
   DAW_CHAIN *shown;
   int chain;
-  int own_w;
+  int own_col, own_w;
+  int list, knobs;
+  /* a rack whose shown chain is empty: a "[+]" there (DAW_UI_PLUS_W
+   * across, its middle row the "+") adding into it, -1 none */
+  int plus_col;
   /* a drum rack's grid: its first note (bottom left) and rows; 0 rows
    * for any other panel */
   int pad_lo, pad_rows;
@@ -178,19 +199,31 @@ typedef enum {
   DAW_UI_HIT_RETURN_PRE, /* index: the same, its Pre / Post at its end */
   DAW_UI_HIT_SOURCE,     /* index: a matrix's source view (sources[v]) */
   DAW_UI_HIT_PICTURE,    /* index: the type's pictures[index] */
-  DAW_UI_HIT_PLUS,       /* the "+" after the devices */
+  DAW_UI_HIT_PLUS,       /* the "+" after the devices; a panel's (a rack's
+                          * empty chain's) into its chain */
   DAW_UI_HIT_TITLE,      /* a device's top edge past its switch, or all of a
                           * folded one: what folds it */
   DAW_UI_HIT_GROUP,      /* index: the type's group, by its name in the bottom
                           * edge or anywhere on its folded column */
   DAW_UI_HIT_MODULATOR,  /* index: a rack's modulator, by its view (d13b) */
   DAW_UI_HIT_MOD_ADD,    /* index: the modulator its "+ Mod" adds */
+  DAW_UI_HIT_FOLD,       /* a rack's strip: its fold */
+  DAW_UI_HIT_RACK_LIST,  /* a rack's strip: its list shown or hidden */
+  DAW_UI_HIT_RACK_KNOBS, /* a rack's strip: its own knobs shown or hidden */
 } DAW_UI_HIT_KIND;
 
 typedef struct {
   DAW_UI_HIT_KIND kind;
   int panel, index;
 } DAW_UI_HIT;
+
+/* whether a rack shows its chain list (a drum rack's pads) and its own
+ * knobs: DAW_DEVICE.show_list / show_knobs, or when those say nothing,
+ * the list for more than one chain (a drum rack's pads always), the knobs
+ * when they have something to say -- a macro mapped, a modulator in use,
+ * a knob away from its default */
+int daw_ui_rack_list(const DAW_DEVICE *rack);
+int daw_ui_rack_knobs(const DAW_DEVICE *rack);
 
 /* what's at the chain area's cell (row, col); the innermost panel */
 DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col);

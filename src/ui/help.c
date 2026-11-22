@@ -347,6 +347,9 @@ static const ITEM KEYS_OFF[] = {
     {"double click a section", "Fold / unfold it: its name under its knobs, "
                                "or its ▸ column"},
     {"a rack's menu", "Chains added, deleted; Split: bands, mid / side"},
+    {"click ▾ ≡ ◎ (a rack)", "Fold it; its chain list, its macros shown / "
+                             "hidden (its strip)"},
+    {"click a rack's [+]", "Add a device into its empty chain"},
     {"c", "A plugin's parameters: knobs picked, values"},
     {"shift+C", "The plugin started again (crashed, hung)"},
     {"x", "Remove the knob's device"},

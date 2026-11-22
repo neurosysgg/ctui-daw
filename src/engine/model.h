@@ -430,6 +430,10 @@ typedef struct {
    * not an undo step */
   int folded;
   uint32_t folded_groups;
+  /* a rack's chain list (a drum rack's pads) and its own knobs on its
+   * panel: 0 as src/ui/layout.c's daw_ui_rack_list / daw_ui_rack_knobs
+   * say, 1 shown, -1 hidden; the view's: saved, not an undo step */
+  int show_list, show_knobs;
   /* an effect rack's split (DAW_RACK_SPLIT_MODE; an undo step, saved) */
   int split;
   /* an effect rack's dry (its dry / wet's) through a crossover the same as

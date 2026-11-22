@@ -38,9 +38,9 @@ static uint64_t feed_u64(uint64_t h, uint64_t v) {
 /* what isn't the sound: a device's place and routes, or its children
  * (fed by their own hashes) */
 static int skipped(const char *key) {
-  static const char *const SKIP[] = {"id",         "name",   "inputs",
-                                     "notes_from", "chains", "devices",
-                                     "folded",     "shown",  "folded_groups"};
+  static const char *const SKIP[] = {
+      "id",      "name",   "inputs", "notes_from",    "chains",
+      "devices", "folded", "shown",  "folded_groups", "rack_view"};
   for (size_t i = 0; i < sizeof SKIP / sizeof *SKIP; i++) {
     if (!strcmp(key, SKIP[i])) {
       return 1;

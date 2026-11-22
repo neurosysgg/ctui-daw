@@ -16,6 +16,7 @@
 #include "engine/effects/multiband.h"
 #include "import/folder.h"
 #include "import/preset.h"
+#include "ui/layout.h"
 #include "wav_fixture.h"
 
 #define RATE 48000
@@ -341,8 +342,24 @@ static void test_folds(void) {
                   "B at 0 dB: B open, C still folded");
   DAW_DEVICE *eq = daw_chain_add(&t->chain, "daw.eq8");
   char *text = daw_preset_text(eq);
-  DAW_TEST_ASSERT(text && !strstr(text, "fold"),
+  DAW_TEST_ASSERT(text && !strstr(text, "fold") && !strstr(text, "rack_view"),
                   "a device with nothing folded and no start: no fields");
+  /* a rack's list and knobs shown or hidden: read back; neither said, as
+   * its contents say */
+  DAW_DEVICE *rack = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
+  daw_rack_add_chain(rack, "c");
+  rack->show_list = 1;
+  rack->show_knobs = -1;
+  got = reload(p, rack, &t->chain);
+  DAW_TEST_ASSERT(got && got->show_list == 1 && got->show_knobs == -1 &&
+                      daw_ui_rack_list(got) && !daw_ui_rack_knobs(got),
+                  "its list shown, its knobs hidden: read back");
+  rack->show_list = 0;
+  rack->show_knobs = 1;
+  got = reload(p, rack, &t->chain);
+  DAW_TEST_ASSERT(got && got->show_list == 0 && got->show_knobs == 1 &&
+                      !daw_ui_rack_list(got) && daw_ui_rack_knobs(got),
+                  "the knobs alone said: the list as one chain says (hidden)");
   free(text);
   daw_project_free(p);
 }

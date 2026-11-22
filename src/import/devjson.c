@@ -228,6 +228,19 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     indent(b, in + 1);
     ctui_buf_printf(b, "\"folded\": true");
   }
+  if (d->show_list || d->show_knobs) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"rack_view\": {");
+    if (d->show_list) {
+      ctui_buf_printf(b, "\"list\": %s", d->show_list > 0 ? "true" : "false");
+    }
+    if (d->show_knobs) {
+      ctui_buf_printf(b, "%s\"knobs\": %s", d->show_list ? ", " : "",
+                      d->show_knobs > 0 ? "true" : "false");
+    }
+    ctui_buf_add(b, "}", 1);
+  }
   /* its groups folded, by name; written empty too for a type that starts
    * some folded (absent: as the type starts them) */
   if (t->groups && (d->folded_groups || t->folded)) {
@@ -708,6 +721,11 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
     }
   }
   d->folded = ctui_json_bool(ctui_json_get(v, "folded"), 0);
+  const CTUI_JSON *rv = ctui_json_get(v, "rack_view");
+  const CTUI_JSON *rl = rv ? ctui_json_get(rv, "list") : NULL,
+                  *rk = rv ? ctui_json_get(rv, "knobs") : NULL;
+  d->show_list = rl ? (ctui_json_bool(rl, 0) ? 1 : -1) : 0;
+  d->show_knobs = rk ? (ctui_json_bool(rk, 0) ? 1 : -1) : 0;
   const CTUI_JSON *names = ctui_json_get(v, "macro_names");
   for (int i = 0; names && names->type == CTUI_JSON_OBJECT && i < names->count;
        i++) {

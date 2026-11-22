@@ -146,6 +146,19 @@ Daily use, the first list (2026-11-01; uncommitted until confirmed):
   inside it alone (Bitwig's group FX tracks); a device's Sidechain from in
   its title menu ("couldn't find a way to set what Receive receives from").
   Session 119. Left: the return's output not shown on its strip or header.
+- [ ] The device view's overhaul (2026-11-22, pre-v0.1 polish: "the
+  multiband compressor is barely usable GUI wise"; nested racks "slowly slide
+  off screen"): notes/daw-gui.md. g1 racks as Ableton's (a strip, a bracket,
+  the devices on the rack's rows; list and knobs shown when they've something
+  to say, toggled, saved) done, session 120. Next g2: the built-ins' panels,
+  the Multiband Compressor first, then the Parametric EQ, the dynamics family
+  (the note's audit, tiers 1-3). After v0.1 (decided 2026-11-22): g3 a device
+  in a window of its own (EQ, analyzers: how is open, the note); g4 the
+  window's own frame (needs the link to carry move / resize: ctui's and
+  ctui-wm's first).
+- [ ] bridge_test's test_inflight ("a quick plugin's text in the frame that
+  asks", ""): failed once under make check's ASan stage (every suite side by
+  side), 5 of 5 alone. A text's one-frame budget under load; not looked into.
 - [x] test-wine's "offline, the first question finds it" (0, not 64; there
   since f61c550, wine 11.20 and 11.21 alike, intermittent once rebuilt): a
   race in the helper. A restart a block asked for (kLatencyChanged from its

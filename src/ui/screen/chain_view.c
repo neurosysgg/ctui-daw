@@ -209,8 +209,55 @@ static int etched(SCREEN *s, const DAW_UI_PANEL *p) {
   return 1;
 }
 
-static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
+/* a rack's strip (layout.h's DAW_UI_STRIP_*: the bracket, its switch,
+ * fold, list and knobs toggles, its name upright) and its closing bracket */
+static void strip(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
   const CTUI_CELL *f = &s->frame;
+  const int r0 = p->row, r1 = p->row + p->h - 1, c0 = p->col,
+            c1 = p->col + p->w - 1, off = dev_off(s, p->dev);
+  for (int y = r0 + 1; y < r1; y++) {
+    area_put(s, c, y, c0, "│", f);
+    area_put(s, c, y, c1, "│", f);
+  }
+  area_put(s, c, r0, c0, "┌", f);
+  area_put(s, c, r1, c0, "└", f);
+  area_put(s, c, r0, c1, "┐", f);
+  area_put(s, c, r1, c1, "┘", f);
+  const int x = c0 + 1;
+  area_put(s, c, r0 + DAW_UI_STRIP_POWER, x, off ? "○" : "●",
+           off ? &s->dim : &s->accent);
+  area_put(s, c, r0 + DAW_UI_STRIP_FOLD, x, "▾", &s->text);
+  area_put(s, c, r0 + DAW_UI_STRIP_LIST, x, "≡",
+           p->list ? &s->accent : &s->dim);
+  area_put(s, c, r0 + DAW_UI_STRIP_KNOBS, x, "◎",
+           p->knobs ? &s->accent : &s->dim);
+  char title[300];
+  const char *str = daw_device_title(p->dev, title, sizeof title);
+  for (int r = r0 + DAW_UI_STRIP_NAME; r < r1 && *str; r++) {
+    uint32_t cp;
+    char g[8];
+    str += ctui_utf8_decode(str, &cp);
+    g[ctui_utf8_encode(cp, g)] = '\0';
+    area_put(s, c, r, x, g, off ? &s->dim : &s->text);
+  }
+}
+
+static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *panel) {
+  const CTUI_CELL *f = &s->frame;
+  DAW_UI_PANEL own;
+  const DAW_UI_PANEL *p = panel;
+  /* a rack's own part framed as a device's is, its switch on its strip */
+  const int rack = p->dev && p->dev->type->role == DAW_ROLE_RACK && !p->folded;
+  if (rack) {
+    strip(s, c, p);
+    if (!p->own_w) {
+      return;
+    }
+    own = *p;
+    own.col = p->own_col;
+    own.w = p->own_w;
+    p = &own;
+  }
   int r0 = p->row, r1 = p->row + p->h - 1, c0 = p->col, c1 = p->col + p->w - 1;
   if (!etched(s, p)) {
     for (int x = c0 + 1; x < c1; x++) {
@@ -231,8 +278,10 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
               p->mixer->mute ? &s->dim : &s->text, 0);
     return;
   }
-  area_put(s, c, r0, c0 + 1, dev_off(s, p->dev) ? "○" : "●",
-           dev_off(s, p->dev) ? &s->dim : &s->accent);
+  if (!rack) {
+    area_put(s, c, r0, c0 + 1, dev_off(s, p->dev) ? "○" : "●",
+             dev_off(s, p->dev) ? &s->dim : &s->accent);
+  }
   char name[400], title[300];
   const char *dn = daw_device_title(p->dev, title, sizeof title);
   if (p->folded) { /* its name upright (d10a) */
@@ -302,12 +351,12 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
    * folded one's upright in its column */
   /* a rack's (d13b): none while its macros are all it has, a modulator's
    * by its name ("LFO 1"); an effect rack's Mix (v4b) as it's called */
-  const int rack = p->dev->type->role == DAW_ROLE_RACK;
-  for (int g = 0; g < p->n_groups && (!rack || p->n_groups > 1); g++) {
+  const int any_rack = p->dev->type->role == DAW_ROLE_RACK;
+  for (int g = 0; g < p->n_groups && (!any_rack || p->n_groups > 1); g++) {
     uint32_t k = p->groups[g].group;
     char gname[32];
     const char *gn = k < p->dev->type->n_groups ? p->dev->type->groups[k] : "";
-    if (rack && k >= 1 && k <= DAW_RACK_MODS) {
+    if (any_rack && k >= 1 && k <= DAW_RACK_MODS) {
       gn = daw_ui_rack_mod_name(p->dev, (int)k - 1, gname, sizeof gname);
     }
     if (k < p->dev->type->n_groups && p->groups[g].folded) {
@@ -334,11 +383,12 @@ static void rack_list(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
       foot > p->row + (int)p->dev->n_chains) {
     char what[32];
     snprintf(what, sizeof what, " ◧ %s", SPLITS[p->dev->split]);
-    area_text(s, c, foot, p->col + 1, what, DAW_UI_LIST_W, &s->dim, 0);
+    area_text(s, c, foot, p->own_col + 1, what, DAW_UI_LIST_W, &s->dim, 0);
   }
   for (size_t k = 0; k < p->dev->n_chains; k++) {
     const DAW_CHAIN *ch = p->dev->chains[k];
-    int row = p->row + 1 + (int)k, col = p->col + 1, sel = (int)k == p->chain;
+    int row = p->row + 1 + (int)k, col = p->own_col + 1,
+        sel = (int)k == p->chain;
     const CTUI_CELL *st = sel ? &s->sel : (k >= parts ? &s->dim : &s->text);
     if (sel) {
       for (int x = 0; x < DAW_UI_LIST_W; x++) {
@@ -365,7 +415,7 @@ static void pads(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
       int note = daw_ui_pad_note(p, gx, gy);
       int k = daw_ui_pad_chain(rack, note);
       int row = p->row + 1 + gy * DAW_UI_PAD_H;
-      int col = p->col + 1 + gx * DAW_UI_PAD_W;
+      int col = p->own_col + 1 + gx * DAW_UI_PAD_W;
       int lit = note <= 127 && (s->held[note] > 0 || s->midi_held[note]);
       const CTUI_CELL *st = k >= 0 && k == p->chain ? &s->sel
                             : lit                   ? &s->accent
@@ -392,13 +442,13 @@ static void pads(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
     const int sel = p->chain == (int)(rack->n_chains + r);
     const CTUI_CELL *st = sel ? &s->sel : ch->mixer.mute ? &s->dim : &s->text;
     for (int x = 0; x < w; x++) {
-      area_put(s, c, row, p->col + 1 + x, " ", st);
+      area_put(s, c, row, p->own_col + 1 + x, " ", st);
     }
     char name[96];
     snprintf(name, sizeof name, "%s%c %s", sel ? "▸" : " ", (char)('A' + r),
              ch->name ? ch->name : "Return");
-    area_text(s, c, row, p->col + 1, name, w - 5, st, 0);
-    area_text(s, c, row, p->col + w - 4, ch->pre ? "Pre" : "Pst", 3,
+    area_text(s, c, row, p->own_col + 1, name, w - 5, st, 0);
+    area_text(s, c, row, p->own_col + w - 4, ch->pre ? "Pre" : "Pst", 3,
               ch->pre ? &s->accent : (sel ? st : &s->dim), 0);
   }
 }
@@ -693,13 +743,21 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     if (s->lo.panel[i].pad_rows) {
       pads(s, c, &s->lo.panel[i]);
     } else if (s->lo.panel[i].dev &&
-               s->lo.panel[i].dev->type->role == DAW_ROLE_RACK) {
+               s->lo.panel[i].dev->type->role == DAW_ROLE_RACK &&
+               s->lo.panel[i].list) {
       rack_list(s, c, &s->lo.panel[i]);
     }
   }
   daw_screen_mod_views(s, c);
   for (int i = 0; i < s->lo.n_slots; i++) {
     slot(s, c, i);
+  }
+  for (int i = 0; i < s->lo.n_panels; i++) {
+    const DAW_UI_PANEL *p = &s->lo.panel[i];
+    if (p->plus_col >= 0 && !p->folded) { /* a rack's empty chain */
+      area_text(s, c, p->row + (p->h > 2 ? p->h / 2 : 1), p->plus_col, "[+]",
+                DAW_UI_PLUS_W, &s->dim, 0);
+    }
   }
   if (s->lo.plus_col >= 0) {
     /* a device added there (a click: the picker; a right click: a menu) */
@@ -941,6 +999,7 @@ void daw_screen_open_picker(SCREEN *s) {
   const DAW_DEVICE_TYPE *last = was ? was->type : NULL;
   daw_picker_clear(&s->pk);
   s->picking = 0;
+  s->pick_after = 0;
   if (daw_screen_frozen(s, t)) {
     return; /* its devices locked (d9e) */
   }
@@ -965,9 +1024,14 @@ void daw_screen_open_picker(SCREEN *s) {
 /* the picker's entry k added: after the focused device, an instrument at
  * the head of the track's chain */
 void daw_screen_pick_add(SCREEN *s, size_t k) {
+  /* after the focused device, or into the rack whose [+] opened it */
+  DAW_DEVICE *after =
+      s->pick_after ? daw_project_device(s->p, s->pick_after) : NULL;
+  s->pick_after = 0;
   if (k < s->pk.n) {
     const DAW_PICK_ENTRY *e = &s->pk.e[k];
-    daw_screen_add_device(s, e->type, e->instrument, daw_screen_focused(s));
+    daw_screen_add_device(s, e->type, e->instrument,
+                          after ? after : daw_screen_focused(s));
   }
 }
 

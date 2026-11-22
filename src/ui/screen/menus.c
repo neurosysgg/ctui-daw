@@ -631,6 +631,7 @@ int daw_screen_menus_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
     }
   } else if (act == DAW_SCREEN_ACT_PICKER) {
     daw_screen_open_picker(s);
+    s->pick_after = s->mfor.into && s->mfor.dev ? s->mfor.dev->id : 0;
   } else {
     return 0;
   }

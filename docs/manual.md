@@ -514,7 +514,19 @@ Racks hold chains side by side:
 rack of its own. A rack's menu adds and deletes chains (a rack keeps at least one).
 Clicking a chain shows it, and it has its own M and S.
 
-Racks nest. A rack's **selector** knob picks among chains by their zones. Zones come
+A rack is drawn as a strip down its left edge, then the devices of the chain it
+shows, on the same rows as every other device, and a bracket closing it. The strip
+holds its ● (on / off), ▾ (fold), ≡ (the chain list) and ◎ (its macros and other
+knobs), with its name upright under them. The list and the knobs show in a frame
+between the strip and the devices. By default the list shows when the rack has
+more than one chain (a Pad Rack's pads always), and the knobs show when they have
+something to say: a macro mapped, a modulator in use, a split, or a knob moved from
+its default. ≡ and ◎, or **Show its chain list** and **Show its macros** in the
+rack's menu, show or hide them, and the project keeps that. An empty chain has a
+**[+]** of its own that adds into it.
+
+Racks nest, a strip and a bracket each, so a chain six racks deep stays on the
+same rows. A rack's **selector** knob picks among chains by their zones. Zones come
 with what fills a rack, such as a folder of samples or a preset; there's nowhere to
 edit them on the screen.
 
@@ -541,8 +553,8 @@ inverts it.
 ### Modulators
 
 Every rack has 8 modulators: an LFO, a random one, or an envelope started by the
-rack's notes. Click **+ Mod** on the rack's panel, then drag its ✥ onto a knob
-inside the rack.
+rack's notes. Click **+ Mod** on the rack's panel (◎ shows it), then drag its ✥
+onto a knob inside the rack.
 
 The knob's menu sets depth (Modulate with), or alt+drag on the knob does. The dot
 on a knob's ring shows where the modulators have it now. The knob itself still sets

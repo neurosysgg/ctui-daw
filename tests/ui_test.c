@@ -142,24 +142,67 @@ static void test_layout(void) {
                       lo.panel[2].dev == b->devices[1] &&
                       lo.panel[3].dev == r->chain.devices[1],
                   "the rack, the shown chain's two, then the delay after");
-  DAW_TEST_ASSERT(lo.panel[1].row == 1 && lo.panel[1].col == rp->own_w + 1 &&
-                      lo.panel[1].depth == 1 &&
-                      lo.panel[2].col + lo.panel[2].w + 1 == rp->w &&
-                      rp->h == lo.panel[2].h + 2 &&
+  const int in_col = rp->own_col + rp->own_w + 1;
+  DAW_TEST_ASSERT(rp->list && !rp->knobs && rp->own_col == DAW_UI_STRIP_W + 1 &&
+                      rp->own_w == 2 + DAW_UI_LIST_W && lo.panel[1].row == 0 &&
+                      lo.panel[1].col == in_col && lo.panel[1].depth == 1 &&
+                      lo.panel[2].col + lo.panel[2].w + 2 == rp->w &&
+                      rp->h == 2 + DAW_UI_SLOT_H && rp->h >= lo.panel[2].h &&
                       lo.panel[3].col == rp->w + 1,
-                  "inside its frame, the delay past it");
-  DAW_TEST_ASSERT(lo.slot[0].panel == 0 && lo.slot[0].col == 1 + DAW_UI_LIST_W,
-                  "the selector's knob beside the chain list");
-  h = daw_ui_hit(&lo, 2, 3);
+                  "its strip, its list framed (two chains; no knobs: nothing "
+                  "to say), the shown chain's on the rack's rows, its bracket "
+                  "after them; the delay past it");
+  DAW_TEST_ASSERT(lo.n_slots && lo.slot[0].panel == 1,
+                  "the rack's own knobs hidden: the first slot the voice's");
+  h = daw_ui_hit(&lo, 0, 1);
+  DAW_UI_HIT h2 = daw_ui_hit(&lo, DAW_UI_STRIP_FOLD, 1),
+             h3 = daw_ui_hit(&lo, DAW_UI_STRIP_LIST, 1),
+             h4 = daw_ui_hit(&lo, DAW_UI_STRIP_KNOBS, 1),
+             h5 = daw_ui_hit(&lo, DAW_UI_STRIP_NAME, 1),
+             h6 = daw_ui_hit(&lo, 2, rp->w - 1);
+  DAW_TEST_ASSERT(
+      h.kind == DAW_UI_HIT_POWER && h.panel == 0 &&
+          h2.kind == DAW_UI_HIT_FOLD && h3.kind == DAW_UI_HIT_RACK_LIST &&
+          h4.kind == DAW_UI_HIT_RACK_KNOBS && h5.kind == DAW_UI_HIT_TITLE &&
+          h6.kind == DAW_UI_HIT_PANEL && h6.panel == 0,
+      "the strip: on/off, fold, list, knobs, then its name (the "
+      "title); the bracket the rack's");
+  const int lx = rp->own_col + 1;
+  h = daw_ui_hit(&lo, 2, lx + 2);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_CHAIN && h.panel == 0 && h.index == 1,
                   "the list's second row: Saw");
-  h = daw_ui_hit(&lo, 1, DAW_UI_LIST_W - 3);
+  h = daw_ui_hit(&lo, 1, lx + DAW_UI_LIST_W - 4);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_MUTE && h.index == 0, "Sine's M");
-  h = daw_ui_hit(&lo, 1, DAW_UI_LIST_W - 1);
+  h = daw_ui_hit(&lo, 1, lx + DAW_UI_LIST_W - 2);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SOLO && h.index == 0, "Sine's S");
-  h = daw_ui_hit(&lo, 1, lo.panel[2].col + 1);
+  h = daw_ui_hit(&lo, 0, lo.panel[2].col + 1);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_POWER && h.panel == 2,
                   "the inner SVF's on/off, not the rack's");
+  rack->show_knobs = 1;
+  rack->show_list = -1;
+  daw_ui_layout(&lo, &r->chain, 1, shown_second, NULL, 0, 0);
+  DAW_TEST_ASSERT(!rp->list && rp->knobs && lo.slot[0].panel == 0 &&
+                      lo.slot[0].col == rp->own_col + 1,
+                  "the list hidden, the knobs shown: the selector first in "
+                  "its frame");
+  rack->show_knobs = -1;
+  daw_ui_layout(&lo, &r->chain, 1, shown_second, NULL, 0, 0);
+  DAW_TEST_ASSERT(!rp->own_w && lo.panel[1].col == DAW_UI_STRIP_W + 1,
+                  "both hidden: no frame, the chain right after the strip");
+  /* deep: four racks in each other, the innermost device on row 0 */
+  DAW_TRACK *dt = daw_track_add(p, "Deep", DAW_TRACK_AUDIO, -1);
+  DAW_CHAIN *dc = &dt->chain;
+  for (int k = 0; k < 4; k++) {
+    dc = daw_rack_add_chain(daw_chain_add(dc, DAW_EFFECT_RACK), "c");
+  }
+  daw_chain_add(dc, "udsp.svf");
+  daw_ui_layout(&lo, &dt->chain, 3, NULL, NULL, 0, 0);
+  const DAW_UI_PANEL *last = &lo.panel[lo.n_panels - 1];
+  DAW_TEST_ASSERT(lo.n_panels == 5 && last->depth == 4 && last->row == 0 &&
+                      lo.h == 2 + 3 * DAW_UI_SLOT_H &&
+                      last->col == 4 * (DAW_UI_STRIP_W + 1),
+                  "four racks deep: the device on the top row, the chain as "
+                  "tall as one knob panel, three columns a rack");
   daw_project_free(p);
 }
 
@@ -827,18 +870,20 @@ static void test_pads(void) {
   daw_chain_add(daw_rack_add_pad(rack, "snare", 38), "daw.sampler");
   daw_chain_add(daw_rack_add_pad(rack, "open", 46), "daw.sampler");
   static DAW_UI_LAYOUT lo;
+  rack->show_knobs = 1;
   daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0);
   const DAW_UI_PANEL *pp = &lo.panel[0];
-  DAW_TEST_ASSERT(pp->pad_lo == 36 && pp->pad_rows == 4 &&
+  const int ox = pp->own_col;
+  DAW_TEST_ASSERT(pp->pad_lo == 36 && pp->pad_rows == 4 && pp->list &&
                       pp->own_w ==
-                          1 + DAW_UI_PADS_X * DAW_UI_PAD_W + 6 * DAW_UI_SLOT_W,
+                          2 + DAW_UI_PADS_X * DAW_UI_PAD_W + 6 * DAW_UI_SLOT_W,
                   "a drum rack: a 4x4 grid from 36 in place of the list, its "
                   "selector and macros beside it (9 knobs in two rows), then "
                   "the cell adding a modulator");
-  DAW_UI_HIT h = daw_ui_hit(&lo, 1 + 3 * DAW_UI_PAD_H, 1);
-  DAW_UI_HIT h2 = daw_ui_hit(&lo, 1, 1 + 3 * DAW_UI_PAD_W + 2);
+  DAW_UI_HIT h = daw_ui_hit(&lo, 1 + 3 * DAW_UI_PAD_H, ox + 1);
+  DAW_UI_HIT h2 = daw_ui_hit(&lo, 1, ox + 1 + 3 * DAW_UI_PAD_W + 2);
   DAW_UI_HIT h3 =
-      daw_ui_hit(&lo, 1 + 2 * DAW_UI_PAD_H + 1, 1 + 2 * DAW_UI_PAD_W);
+      daw_ui_hit(&lo, 1 + 2 * DAW_UI_PAD_H + 1, ox + 1 + 2 * DAW_UI_PAD_W);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_PAD && h.index == 36 && h2.index == 51 &&
                       h3.index == 42,
                   "bottom left 36, top right 51, the second row's third 42");
@@ -901,8 +946,9 @@ static void test_rack_returns(void) {
                       t->chain.mixer.send[2] < 0.51f,
                   "a send's knob: off at -60, -6 dB a gain of 0.501");
   const int r0 = 1 + 4 * DAW_UI_PAD_H;
-  DAW_UI_HIT h = daw_ui_hit(&lo, r0 + 1, 2);
-  DAW_UI_HIT h2 = daw_ui_hit(&lo, r0, DAW_UI_PADS_X * DAW_UI_PAD_W - 1);
+  const int ox = lo.panel[0].own_col;
+  DAW_UI_HIT h = daw_ui_hit(&lo, r0 + 1, ox + 2);
+  DAW_UI_HIT h2 = daw_ui_hit(&lo, r0, ox + DAW_UI_PADS_X * DAW_UI_PAD_W - 1);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_RETURN && h.index == 1 &&
                       h2.kind == DAW_UI_HIT_RETURN_PRE && h2.index == 0,
                   "under the pads: B, A's Pre / Post at the end");
@@ -2097,6 +2143,7 @@ static void test_rack_mods(void) {
   DAW_DEVICE *out = daw_chain_add(&t2->chain, "udsp.clip");
   static DAW_UI_LAYOUT lo;
   uint32_t f[DAW_MOD_FIELDS];
+  rack->show_knobs = 1;
   daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0);
   DAW_TEST_ASSERT(view_hit(&lo, DAW_UI_HIT_MOD_ADD, 0) &&
                       mod_knobs(&lo, rack, 0, f) == 0 &&

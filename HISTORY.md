@@ -2,6 +2,44 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 120: racks drawn as Ableton's; the device view's overhaul planned (2026-11-22)
+
+From daily use: nested racks "slowly slide off screen" (the growl chains, SNARE
+six deep in "ill" and "die motherfucker", both copied into the beta corpus), and
+the built-ins are "collections of knobs" -- the Multiband Compressor barely
+usable. Decided: both pre-v0.1 polish, racks first; the study is
+notes/daw-gui.md (g1 racks, g2 the panels, g3 a device in a window, g4 the
+window's frame), with the audit of every built-in's panel.
+
+**Racks** (layout.c, chain_view.c): a rack was a box with its chain inside,
+a row down and two taller a level under knob rows fixed at 3, the chain list's
+14 columns wanted or not. Now a strip down its left edge (bracket, ● on / off,
+▾ fold, ≡ chain list, ◎ its knobs, the name upright), its own part framed only
+if shown, the shown chain's devices on the rack's own rows, a bracket closing
+it: three columns a level, the height never growing with depth. The list
+shows by default for more than one chain (a Pad Rack's pads always), the knobs
+when they have something to say (a macro mapped, a modulator in use, a split, a
+knob off its default): layout.h's daw_ui_rack_list / daw_ui_rack_knobs; the
+strip's toggles or the rack's menu (Show its chain list / pads, Show its
+macros) override, saved as `rack_view` (the view's, no undo step; the library's
+hash skips it). An empty shown chain has a [+] of its own (its add menu, or its
+search, into it): with the knobs hidden there's no knob to focus for `a`. `g`
+keeps the focus on the grouped device's knob (the new rack's first is hidden
+now). Looked at on SNARE through the screens runner: every panel on one row
+band. ui_test (the strip's hits, list / knobs hidden and shown, four deep on
+row 0), preset_test (rack_view round trip, absent as the contents say); the
+split, midirack, rackmod and drumret cases' clicks moved to the strip, the
+[+], the shifted knobs, and a nested case (four deep, the strip's toggles, a
+fold); the other cases same. The two new corpus projects save the same twice.
+manual.md (Racks), formats.md (rack_view), help.c / keys.md.
+
+**vendor/ctui** b972126 -> 8b849c5 (4 commits): xdg-decoration asked for by
+every toplevel, ctui_wl_decorate() for a frame of the app's own, the vk
+painter's 10-bit words, the c23 study. Nothing of ctui-daw's calls them: `-w`
+is ctui-host's window over the link, so its frame is ctui-host's (g4 in the
+note). make check: every stage clean but one bridge_test assertion once under
+the ASan stage, 5 of 5 alone (PLAN.md).
+
 ## Session 119: a return into a group; a sidechain's source from a menu (2026-11-22)
 
 From daily use: "sends/return tracks go straight to the master (i.e., they

@@ -75,6 +75,10 @@ DAW_CHAIN *daw_screen_midi_place(SCREEN *s, DAW_TRACK *t, DAW_DEVICE *f,
 /* d folded to its title (group -1) or its group folded, or back: the
  * view's, no undo step */
 void daw_screen_fold(SCREEN *s, DAW_DEVICE *d, int group);
+/* a rack's chain list (knobs 0) or its own knobs (1) shown or hidden */
+void daw_screen_rack_view(SCREEN *s, DAW_DEVICE *rack, int knobs);
+/* the add menu at (row, col) for rack's empty shown chain: into it */
+void daw_screen_add_menu_in(SCREEN *s, DAW_DEVICE *rack, int row, int col);
 /* a rack's chains (d10d): one added at its end, named for the part of
  * the rack's split it takes, and shown; the shown one taken out; an
  * effect rack's split set (chains added up to what it splits into) */

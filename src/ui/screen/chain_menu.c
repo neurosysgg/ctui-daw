@@ -44,6 +44,17 @@ void daw_screen_fold(SCREEN *s, DAW_DEVICE *d, int group) {
   s->focus_dev = d->folded ? 0 : d->id;
 }
 
+void daw_screen_rack_view(SCREEN *s, DAW_DEVICE *rack, int knobs) {
+  /* the view's, as a fold is: no undo step */
+  if (knobs) {
+    rack->show_knobs = daw_ui_rack_knobs(rack) ? -1 : 1;
+  } else {
+    rack->show_list = daw_ui_rack_list(rack) ? -1 : 1;
+  }
+  s->focus = -1;
+  s->focus_dev = knobs && rack->show_knobs > 0 ? rack->id : 0;
+}
+
 /* a new chain's name: its part of the rack's split, else Chain n */
 static void part_name(const DAW_DEVICE *rack, size_t k, char *buf, size_t n) {
   static const char *const PARTS[][2] = {
@@ -197,6 +208,7 @@ static int sidechain_items(SCREEN *s, DAW_DEVICE *d) {
 void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
   s->n_menu_text = 0;
   s->mfor.dev = dev;
+  s->mfor.into = 0;
   s->mfor.mixer = NULL;
   CTUI_POPMENU_ITEM *it = s->menu_items, *sub = s->menu_sub[3];
   int n = 0;
@@ -235,6 +247,20 @@ void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
     if (k && !dev->folded) {
       it[n++] = (CTUI_POPMENU_ITEM){
           .label = "Fold &sections", .sub = s->menu_sub[2], .sub_count = k};
+    }
+    if (dev->type->role == DAW_ROLE_RACK && !dev->folded) {
+      it[n++] = (CTUI_POPMENU_ITEM){
+          .label = !strcmp(dev->type->id, DAW_DRUM_RACK)
+                       ? "Show its pa&ds"
+                       : "Show its chain &list",
+          .act = DAW_SCREEN_ACT_DEV,
+          .arg = DAW_SCREEN_DEV_RACK_LIST,
+          .flags = daw_ui_rack_list(dev) ? CTUI_POPMENU_CHECKED : 0};
+      it[n++] = (CTUI_POPMENU_ITEM){
+          .label = "Show its &macros",
+          .act = DAW_SCREEN_ACT_DEV,
+          .arg = DAW_SCREEN_DEV_RACK_KNOBS,
+          .flags = daw_ui_rack_knobs(dev) ? CTUI_POPMENU_CHECKED : 0};
     }
     if (dev->type->role == DAW_ROLE_RACK &&
         strcmp(dev->type->id, DAW_DRUM_RACK) != 0) {
@@ -293,10 +319,20 @@ void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
   daw_screen_menu_show(s, n, row, col);
 }
 
+void daw_screen_add_menu_in(SCREEN *s, DAW_DEVICE *rack, int row, int col) {
+  s->n_menu_text = 0;
+  s->mfor.dev = rack; /* "after" an empty-chained rack: into its chain */
+  s->mfor.mixer = NULL;
+  const int n = add_items(s, s->menu_items);
+  s->mfor.into = 1; /* the picker's too, from its Search */
+  daw_screen_menu_show(s, n, row, col);
+}
+
 void daw_screen_add_menu(SCREEN *s, int row, int col) {
   s->n_menu_text = 0;
   s->mfor.dev = NULL; /* at the track's end */
   s->mfor.mixer = NULL;
+  s->mfor.into = 0;
   const int n = add_items(s, s->menu_items);
   if (!n) {
     snprintf(s->msg, sizeof s->msg, "No track to put a device on.");
@@ -388,6 +424,12 @@ void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act) {
   case DAW_SCREEN_DEV_FOLD:
     if (dev) {
       daw_screen_fold(s, dev, -1);
+    }
+    return;
+  case DAW_SCREEN_DEV_RACK_LIST:
+  case DAW_SCREEN_DEV_RACK_KNOBS:
+    if (dev) {
+      daw_screen_rack_view(s, dev, act == DAW_SCREEN_DEV_RACK_KNOBS);
     }
     return;
   case DAW_SCREEN_DEV_CHAIN_ADD:
@@ -649,7 +691,7 @@ void daw_screen_group_focused(SCREEN *s) {
              d ? "Out of memory." : "Focus a device's knob.");
     return;
   }
-  s->focus_dev = r->id;
+  s->focus_dev = d->id; /* its knob still: what 1-8 puts on a macro */
   daw_screen_reinstall(s);
   snprintf(s->msg, sizeof s->msg,
            "%s in an %s: 1-8 on a knob puts it on a macro.", d->type->name,

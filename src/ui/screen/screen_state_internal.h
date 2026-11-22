@@ -220,6 +220,8 @@ enum {
   DAW_SCREEN_DEV_CHAIN_ADD,    /* a rack's: an empty chain at its end */
   DAW_SCREEN_DEV_CHAIN_REMOVE, /* the chain it shows taken out */
   DAW_SCREEN_DEV_SC_TAP,       /* its sidechain post FX <-> post mixer */
+  DAW_SCREEN_DEV_RACK_LIST,    /* a rack's chain list shown or hidden */
+  DAW_SCREEN_DEV_RACK_KNOBS,   /* a rack's own knobs shown or hidden */
   DAW_SCREEN_DEV_SECTION = 64, /* + the type's group: folded or not */
   DAW_SCREEN_DEV_SPLIT = 128,  /* + an effect rack's DAW_RACK_SPLIT_MODE */
   /* + 0: an effect rack's modulators hear its own track; + 1 + i: track
@@ -663,7 +665,11 @@ typedef struct {
     /* the racks whose modulators can move it, innermost first (d13b) */
     DAW_DEVICE *racks[4];
     int n_racks;
+    int into; /* the add menu of dev's empty chain's [+] */
   } mfor;
+  /* the rack a picker opened from its empty chain's [+] adds into (its
+   * id; 0: after the focused device) */
+  uint32_t pick_after;
   /* a rack modulator's route whose depth is typed (d13b): the rack's id,
    * the modulator, the target's id and parameter */
   struct {

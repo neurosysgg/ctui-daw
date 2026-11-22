@@ -32,6 +32,9 @@
  *            picker, their panels
  *   bands    the same song: Multiband Dynamics and the Disperser added
  *            from the picker (d10b, d10c), their panels
+ *   nested   the same song: the sine's voice grouped into racks four
+ *            deep (on the same rows as the rest), the outer one's list
+ *            and knobs shown from its strip, the second folded
  *   roll     the same song's first clip in the piano roll: a note made,
  *            moved, transposed, lengthened; all duplicated, quantized,
  *            deleted; the devices and back; a note by a double click,
@@ -308,12 +311,12 @@ static const CTUI_HARNESS_STEP monitors_steps[] = {
 static const CTUI_HARNESS_STEP split_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K("fx rack"),
     K(CTUI_HK_ENTER), D,
-    /* its menu: Split, Bands */
-    CLICK(2, 30, 27), D, K("t"), D, K("b"), D,
+    /* its menu (a right click on its strip's name): Split, Bands */
+    CLICK(2, 23, 30), D, K("t"), D, K("b"), D,
     /* Add a chain: a fourth band */
-    CLICK(2, 30, 27), K("h"), D,
+    CLICK(2, 23, 30), K("h"), D,
     /* Split, Mid / Side */
-    CLICK(2, 30, 27), K("t"), K("m"), D, BYE};
+    CLICK(2, 23, 30), K("t"), K("m"), D, BYE};
 
 /* d13b: an Audio Effect Rack's modulators: the "+ Mod" cell (an LFO
  * added), its view dragged onto a knob inside (a route: the knob's ring),
@@ -323,18 +326,20 @@ static const CTUI_HARNESS_STEP split_steps[] = {
 static const CTUI_HARNESS_STEP rackmod_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K("fx rack"),
     K(CTUI_HK_ENTER), D,
+    /* its knobs shown (its strip's toggle) */
+    CLICK(0, 23, 27), D,
     /* "+ Mod" (after the rack's Mix): Add an LFO -- before the Mix */
-    CLICK(0, 69, 26), D, K("l"), D,
+    CLICK(0, 59, 26), D, K("l"), D,
     /* its view dragged onto Macro 1 */
-    K("\x1b[<0;61;26M"), K("\x1b[<32;50;29M"), K("\x1b[<32;38;31M"), D,
-    K("\x1b[<0;38;31m"), D,
+    K("\x1b[<0;51;26M"), K("\x1b[<32;40;29M"), K("\x1b[<32;28;31M"), D,
+    K("\x1b[<0;28;31m"), D,
     /* the knob's menu: the route's submenu */
-    CLICK(2, 38, 31), D, K(CTUI_HK_ESC), D,
+    CLICK(2, 28, 31), D, K(CTUI_HK_ESC), D,
     /* its view's menu: Draw its shape -- the LFO editor, a saw up as
      * points (3), back */
-    CLICK(0, 61, 26), D, K("d"), D, K("3"), D, K(CTUI_HK_ESC), D,
+    CLICK(0, 51, 26), D, K("d"), D, K("3"), D, K(CTUI_HK_ESC), D,
     /* the next "+ Mod": an envelope; the rack's menu, its notes from */
-    CLICK(0, 93, 26), D, K("e"), D, CLICK(2, 30, 25), D, K("n"), D,
+    CLICK(0, 83, 26), D, K("e"), D, CLICK(2, 23, 30), D, K("n"), D,
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), D, BYE};
 
 /* d12: a Convolver (searched in the picker), no response yet;
@@ -385,15 +390,26 @@ static const CTUI_HARNESS_STEP midifx_steps[] = {
     /* its style focused (a click), the wheel on it: Down */
     CLICK(0, 5, 26), K("\x1b[<64;5;26M"), D, BYE};
 
+/* racks in racks: the voice grouped four times (g keeps it focused), each
+ * rack a strip and a bracket around the next; the outer one's list and
+ * knobs shown (its strip's toggles), the second folded (its strip's ▾) */
+static const CTUI_HARNESS_STEP nested_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K(CTUI_HK_RIGHT), K("g"),
+    D, K("g"), K("g"), K("g"), D,
+    /* the outer rack's ≡ and ◎ */
+    CLICK(0, 3, 26), D, CLICK(0, 3, 27), D,
+    /* the second rack's ▾ */
+    CLICK(0, 55, 25), D, BYE};
+
 /* d11b: a MIDI Effect Rack (the picker's Note FX Rack), a chain added from its
- * menu, an Arpeggiator into it (the rack focused, its chain empty) */
+ * menu, an Arpeggiator into it (its empty chain's [+], the search) */
 static const CTUI_HARNESS_STEP midirack_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K("note fx"),
     K(CTUI_HK_ENTER), D,
-    /* its menu: Add a chain */
-    CLICK(2, 10, 25), D, K("h"), D,
-    /* the selector focused, a: the Arpeggiator into the empty chain */
-    K(CTUI_HK_RIGHT), K("a"), K("arp"), D, K(CTUI_HK_ENTER), D, BYE};
+    /* its menu (its strip's name): Add a chain */
+    CLICK(2, 3, 30), D, K("h"), D,
+    /* the empty chain's [+]: its menu's search, the Arpeggiator */
+    CLICK(0, 6, 32), D, K("h"), K("arp"), D, K(CTUI_HK_ENTER), D, BYE};
 
 /* after a note heard (a preview's 300 ms): its key no longer lit */
 #define DH CTUI_HS_WAIT(400), D
@@ -657,8 +673,8 @@ static const CTUI_HARNESS_STEP drumret_steps[] = {
     /* a new MIDI track, a drum rack on it (the picker's Pad Rack) */
     K(CTRL_SHIFT_T), K("M"), K("a"), K("pad rack"), K(CTUI_HK_ENTER), D,
     /* the devices: two returns (ctrl+alt+T), the first shown; its Pre */
-    K(F6), K(CTRL_ALT_T), K(CTRL_ALT_T), D, K("\x1b[<0;4;34M\x1b[<0;4;34m"), D,
-    K("\x1b[<0;26;34M\x1b[<0;26;34m"), D,
+    K(F6), K(CTRL_ALT_T), K(CTRL_ALT_T), D, K("\x1b[<0;7;34M\x1b[<0;7;34m"), D,
+    K("\x1b[<0;29;34M\x1b[<0;29;34m"), D,
     /* A deleted (B now A), undone */
     K(CTRL_DEL), D, K("\x1a"), D, BYE};
 
@@ -1011,6 +1027,7 @@ static const struct {
              {"duck", duck_steps, 1, 41, 200},
              {"monitors", monitors_steps, 1, 41, 200},
              {"split", split_steps, 1, 41, 200},
+             {"nested", nested_steps, 1, 41, 200},
              {"midifx", midifx_steps, 1, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},

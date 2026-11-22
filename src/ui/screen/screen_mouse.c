@@ -362,6 +362,10 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (in_area) {
     s->pane = PANE_DEVICES;
     const long long now = daw_screen_now_ms();
+    if (hit.kind == DAW_UI_HIT_PLUS && hit.panel >= 0) {
+      daw_screen_add_menu_in(s, s->lo.panel[hit.panel].dev, m->row, m->col);
+      return 1;
+    }
     if (hit.kind == DAW_UI_HIT_PLUS ||
         (hit.kind == DAW_UI_HIT_NONE && s->click_slot == -7 &&
          now - s->click_ms < DOUBLE_MS)) {
@@ -466,6 +470,14 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   case DAW_UI_HIT_POWER:
     daw_screen_bypass(s, s->lo.panel[hit.panel].dev);
+    return 1;
+  case DAW_UI_HIT_FOLD:
+    daw_screen_fold(s, s->lo.panel[hit.panel].dev, -1);
+    return 1;
+  case DAW_UI_HIT_RACK_LIST:
+  case DAW_UI_HIT_RACK_KNOBS:
+    daw_screen_rack_view(s, s->lo.panel[hit.panel].dev,
+                         hit.kind == DAW_UI_HIT_RACK_KNOBS);
     return 1;
   case DAW_UI_HIT_SOURCE:
     daw_screen_mod_drag_start(s, hit.panel, hit.index, r, col);

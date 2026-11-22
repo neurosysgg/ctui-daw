@@ -1,0 +1,110 @@
+# The device view's overhaul (pre-v0.1, decided 2026-11-22)
+
+Two complaints from daily use, taken as v0.1 polish rather than features
+(contained work, next to no engine): nested racks slide off the screen,
+and the built-ins are "collections of knobs" -- the Multiband Compressor
+barely usable. Plus: the vendored ctui bumped (its windows can ask for
+server-side decorations now, or draw a frame of their own), and a look at
+decorating ctui-daw's own window.
+
+Order: g1 racks (done), g2 the panels, one device at a time, before
+v0.1; g3 a device in a window of its own and g4 the window's frame after
+it (decided 2026-11-22).
+
+## g1: racks drawn as Ableton's (done, session 120)
+
+Before: a rack was a box with its devices inside, one row down and two
+taller per level, with knob rows fixed at most 3. Six deep (SNARE in
+"ill" and "die motherfucker") put the innermost knobs off the bottom; each
+level also cost the chain list's 14 columns, wanted or not.
+
+Now (src/ui/layout.c, chain_view.c's strip()): a strip down the rack's
+left edge -- bracket, ● on / off, ▾ fold, ≡ chain list, ◎ its knobs, the
+name upright -- its own part (list, knobs) framed only if shown, then the
+shown chain's devices on the rack's own rows, a bracket closing it. Three
+columns a level when its part is hidden; the height never grows with
+depth. The list and the knobs are each shown by default when they have
+something to say (layout.h's daw_ui_rack_list / daw_ui_rack_knobs: the list
+for more than one chain, a Pad Rack's pads always; the knobs for a macro
+mapped, a modulator in use, a split, a knob off its default), overridden
+from the strip or the rack's menu and saved (`rack_view`, the view's like
+`folded`: no undo step). An empty shown chain has its own [+] (adds into
+it: with the knobs hidden there's no knob to focus for `a`). `g` keeps the
+focus on the grouped device's knob, not the new rack's first (hidden).
+
+Looked at on the real thing: SNARE (six deep) through the screens runner,
+every panel on one row band. The nested case in tools/screens.c holds it.
+
+Open: the bracket colours by depth (only the panels' tint does now); the
+upright name is cut at the panel's height (the frame's title has it whole
+when shown); a rack with no chains has no [+] (adding needs a chain
+made first, its menu's Add a chain).
+
+## g2: the built-ins' panels
+
+The mechanism exists: a type's `pictures` (device.h's DAW_PICTURE; `cols >
+0` a picture the panel's height, its knobs after it), drawn by the screen
+(FM's algorithm and waves, the convolver's response, the monitors), pixels
+under kitty (monpaint.c / monpng.c), cells elsewhere. What a real panel
+adds: a picture per kind, the knobs placed around it rather than in
+parameter order, and live readings where they matter (read the way the
+monitors read theirs: the UI side looking at the plan's state, nothing
+added to the realtime path).
+
+The audit (visible knobs, from tools/gen_devices.py's dump), each with
+what would help:
+
+Tier 1 -- many knobs, the panel is the problem:
+- Multiband Compressor (32) and its LP (59): a band display -- a row a
+  band, below / above thresholds as handles, the input level, the squash
+  or lift live --, a crossover strip with the splits draggable, then a
+  short column of knobs a band. Today one row reads "in below release in
+  below release": the band only in the bottom border.
+- Parametric EQ (42): the curve, its bands' nodes draggable (frequency,
+  gain; the wheel q), the spectrum behind; only the selected band's knobs
+  (Ableton's EQ Eight) -- 135 columns now. A window candidate (g3).
+- Graphic EQ (65): the 31 gains as a bar graph drawn with the pointer
+  (A / B curves), not 31 knobs.
+- Vocoder (37): the bands' levels live; sections: carrier, bands,
+  envelope, voices, mix.
+- Synth (282 with its matrix), FM, Granular: have their views (FM view,
+  the matrix, the LFO editor); the Synth's envelopes and filter as
+  pictures would follow FM's.
+
+Tier 2 -- a picture says what the knobs can't:
+- Compressor, Feedback Compressor, Dynamics, Gate, Limiter, Mastering
+  Limiter: the transfer curve with the level on it, a gain-reduction
+  meter.
+- Saturation: the shaper's curve. Transient Shaper: the envelope it
+  follows. Stereo Width: the width per band. Delay: the taps in time.
+  Reverb: the decay. Multi FX, Arpeggiator (its steps), Gain Tool (a meter).
+
+Tier 3 -- eight knobs or fewer, fine as they are: Bitcrush, Chorus,
+Ensemble, Dispersion, Shifter, Pitch Shifter, Filter, Simple Delay, Soft
+Clip, Receive, the small MIDI effects.
+
+Order: Multiband Compressor first (the complaint), then Parametric EQ,
+then the dynamics family (one picture, six devices), then the rest by use
+in the corpus.
+
+## g3: a device in a window of its own (after v0.1)
+
+For the EQ and the analyzers: a VST's editor has one; ours could too.
+Open: how. ctui-daw's screen is one CTUI_SCREEN in one ctui_app loop;
+ctui_hostwin_open makes a window over a link to ctui-host, but a second
+screen in the same process is untried in ctui. Choices: a second
+hostwin + screen if ctui can run two (a ctui change, in ../ctui first),
+or a helper process as the plugins' editors are (state over a pipe:
+heavier). Without ctui-host (a plain terminal) there's no window either
+way: the panel stays in the chain, or opens full-size in the detail area.
+
+## g4: the window's frame (after v0.1)
+
+vendor/ctui at 8b849c5 (from b972126): xdg-decoration asked for by every
+toplevel, `ctui_wl_decorate()` for a frame of the app's own. ctui-daw
+doesn't open a Wayland surface itself: `-w` asks ctui-host for a window
+over the link (link/hostwin.h), so the compositor's frame comes through
+ctui-host as rebuilt. A frame of ctui-daw's own (the menu bar as a header
+bar: the project's name, minimize / maximize / close, a drag moving the
+window) needs the link to carry move / resize / minimize / maximize to the
+host -- a hostwin message, ctui and ctui-wm's change before it's ours.

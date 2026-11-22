@@ -133,6 +133,7 @@ A **device**:
 | `type` | its id ([devices.md](devices.md)), or `vst3.CID` for a plugin |
 | `id` | project only: its file id. Devices are numbered as written |
 | `bypass`, `folded`, `folded_groups`, `macro_names`, `macro_notes` | if set |
+| `rack_view` (`{"list": bool, "knobs": bool}`, a rack's chain list and knobs shown or hidden; absent: as the rack's contents say) | if set |
 | `inputs` | project only: `[{"bus", "track", "tap": "post-fx"\|"post-mixer"}]`, its side inputs |
 | `notes_from` | project only: a rack's modulators' notes from a track's id |
 | `plugin` | `{"format", "name", "vendor", "id"}`, for a plugin or its placeholder; `"instrument"` too for a VST3, `"state"` too for a placeholder |

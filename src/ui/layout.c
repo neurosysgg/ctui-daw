@@ -277,10 +277,12 @@ static int panel(DAW_UI_LAYOUT *lo, DAW_DEVICE *d, int row, int col, int depth,
   p->row = row;
   p->col = col;
   p->chain = -1;
+  p->plus_col = -1;
   if (d->folded) {
     /* its title upright: no knobs, a rack's list and chain not shown */
     p->folded = 1;
     p->w = p->own_w = DAW_UI_FOLD_W;
+    p->own_col = col;
     p->h = 2 + rows * DAW_UI_SLOT_H;
     *h = p->h;
     return p->w;
@@ -293,12 +295,14 @@ static int panel(DAW_UI_LAYOUT *lo, DAW_DEVICE *d, int row, int col, int depth,
     p->w = 2 + slots(lo, at, d, row + 1, col + 1, knob_rows);
     p->w = p->w < title_w(d) ? title_w(d) : p->w;
     p->h = 2 + knob_rows * DAW_UI_SLOT_H;
+    p->own_col = col;
     p->own_w = p->w;
     *h = p->h;
     return p->w;
   }
-  /* a rack: the list (a drum rack's pads), its knobs, then the chain
-   * shown */
+  /* a rack: its strip, its own part (the list -- a drum rack's pads --
+   * and its knobs) framed if either's shown, the chain shown beside it on
+   * the same rows, its bracket */
   int list_rows = (int)d->n_chains > 0 ? (int)d->n_chains : 1,
       list_w = DAW_UI_LIST_W;
   if (!strcmp(d->type->id, DAW_DRUM_RACK)) {
@@ -316,9 +320,27 @@ static int panel(DAW_UI_LAYOUT *lo, DAW_DEVICE *d, int row, int col, int depth,
     list_rows = p->pad_rows * DAW_UI_PAD_H + (int)d->n_returns;
     list_w = DAW_UI_PADS_X * DAW_UI_PAD_W;
   }
-  int own = 1 + list_w + slots(lo, at, d, row + 1, col + 1 + list_w, knob_rows);
-  int own_h = knob_rows * DAW_UI_SLOT_H;
-  own_h = own_h < list_rows ? list_rows : own_h;
+  p->list = daw_ui_rack_list(d);
+  p->knobs = daw_ui_rack_knobs(d);
+  if (!p->list) {
+    p->pad_rows = 0; /* (its pads not drawn: none hit) */
+    list_w = 0;
+    list_rows = 0;
+  }
+  int x = col + DAW_UI_STRIP_W + 1;
+  int own_h = 0;
+  p->own_col = x;
+  p->own_w = 0;
+  if (p->list || p->knobs) {
+    const int kw =
+        p->knobs ? slots(lo, at, d, row + 1, x + 1 + list_w, knob_rows) : 0;
+    p = &lo->panel[at]; /* (the array doesn't move; kept for clarity) */
+    p->own_w = 2 + list_w + kw;
+    p->own_w = p->own_w < title_w(d) - 1 ? title_w(d) - 1 : p->own_w;
+    own_h = p->knobs ? knob_rows * DAW_UI_SLOT_H : 0;
+    own_h = own_h < list_rows ? list_rows : own_h;
+    x += p->own_w + 1;
+  }
   int inner_w = 0, inner_h = 0;
   const int n_inner = (int)daw_rack_inner_n(d);
   if (n_inner) {
@@ -327,28 +349,63 @@ static int panel(DAW_UI_LAYOUT *lo, DAW_DEVICE *d, int row, int col, int depth,
     k = k < 0 ? 0 : (k >= n_inner ? n_inner - 1 : k);
     p->chain = k;
     p->shown = daw_rack_inner(d, (size_t)k);
-    inner_w = chain(lo, p->shown, row + 1, col + own + 1, depth + 1, rows,
-                    shown, user, &inner_h);
-    if (p->pad_rows) {
+    inner_w =
+        chain(lo, p->shown, row, x, depth + 1, rows, shown, user, &inner_h);
+    p = &lo->panel[at];
+    if (!p->shown->n_devices) {
+      p->plus_col = x + inner_w + (inner_w ? 1 : 0);
+      inner_w += (inner_w ? 1 : 0) + DAW_UI_PLUS_W;
+    }
+    if (!strcmp(d->type->id, DAW_DRUM_RACK)) {
       /* the pad's (or return's) mixer after its devices: a pad's sends to
        * the rack's returns */
-      const int mcol = col + own + 1 + (inner_w ? inner_w + 1 : 0);
+      const int mcol = x + (inner_w ? inner_w + 1 : 0);
       const uint32_t sends =
           k < (int)d->n_chains ? (1u << d->n_returns) - 1u : 0;
       const int mw =
-          mixer(lo, &p->shown->mixer, row + 1, mcol, depth + 1, rows, sends);
-      inner_w = mw ? mcol + mw - (col + own + 1) : inner_w;
+          mixer(lo, &p->shown->mixer, row, mcol, depth + 1, rows, sends);
+      inner_w = mw ? mcol + mw - x : inner_w;
       const int mh = 2 + rows * DAW_UI_SLOT_H;
       inner_h = inner_h > mh ? inner_h : mh;
     }
   }
-  p = &lo->panel[at]; /* (the array doesn't move; kept for clarity) */
-  p->own_w = own;
-  p->w = own + (inner_w ? inner_w + 2 : 1);
-  p->w = p->w < title_w(d) ? title_w(d) : p->w;
-  p->h = 2 + (own_h > inner_h ? own_h : inner_h);
+  p = &lo->panel[at];
+  /* the bracket a column past what's inside */
+  p->w = x + (inner_w ? inner_w + 1 : 0) + 1 - col;
+  p->h = 2 + rows * DAW_UI_SLOT_H;
+  p->h = p->h < 2 + own_h ? 2 + own_h : p->h;
+  p->h = p->h < inner_h ? inner_h : p->h;
   *h = p->h;
   return p->w;
+}
+
+/* a knob of a rack's own away from its default, or a macro mapped, or a
+ * modulator in use */
+static int rack_says(const DAW_DEVICE *d) {
+  if (d->n_maps || d->split) {
+    return 1;
+  }
+  for (int k = 0; k < DAW_RACK_MODS; k++) {
+    if (daw_ui_rack_mod_kind(d, k) != DAW_MOD_OFF) {
+      return 1;
+    }
+  }
+  for (uint32_t i = 0; i < d->type->n_params; i++) {
+    if (knob(d, i) && d->params[i] != d->type->params[i].def) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int daw_ui_rack_list(const DAW_DEVICE *rack) {
+  return rack->show_list
+             ? rack->show_list > 0
+             : rack->n_chains > 1 || !strcmp(rack->type->id, DAW_DRUM_RACK);
+}
+
+int daw_ui_rack_knobs(const DAW_DEVICE *rack) {
+  return rack->show_knobs ? rack->show_knobs > 0 : rack_says(rack);
 }
 
 static int chain(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int row, int col, int depth,
@@ -392,8 +449,10 @@ static int mixer(DAW_UI_LAYOUT *lo, DAW_MIXER *m, int row, int col, int depth,
   p->row = row;
   p->col = col;
   p->chain = -1;
+  p->plus_col = -1;
   const int cols = (n_knobs + rows - 1) / rows;
   p->w = p->own_w = 2 + (1 + cols) * DAW_UI_SLOT_W;
+  p->own_col = col;
   p->h = 2 + rows * DAW_UI_SLOT_H;
   DAW_UI_SLOT *f = &lo->slot[lo->n_slots++];
   *f = (DAW_UI_SLOT){.panel = at,
@@ -518,7 +577,31 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
     if (!p->dev) {
       return (DAW_UI_HIT){DAW_UI_HIT_PANEL, i, -1};
     }
-    if (row == p->row && col >= p->col + 1 && col <= p->col + 2) {
+    const int rack = p->dev->type->role == DAW_ROLE_RACK && !p->folded;
+    if (rack && col < p->col + DAW_UI_STRIP_W) {
+      /* its strip: the icons in its second column, its name the title */
+      static const DAW_UI_HIT_KIND STRIP[] = {
+          [DAW_UI_STRIP_POWER] = DAW_UI_HIT_POWER,
+          [DAW_UI_STRIP_FOLD] = DAW_UI_HIT_FOLD,
+          [DAW_UI_STRIP_LIST] = DAW_UI_HIT_RACK_LIST,
+          [DAW_UI_STRIP_KNOBS] = DAW_UI_HIT_RACK_KNOBS};
+      const int k = row - p->row;
+      return (DAW_UI_HIT){col == p->col + 1 && k < DAW_UI_STRIP_NAME
+                              ? STRIP[k]
+                              : DAW_UI_HIT_TITLE,
+                          i, -1};
+    }
+    if (rack && p->plus_col >= 0 && col >= p->plus_col &&
+        col < p->plus_col + DAW_UI_PLUS_W) {
+      return (DAW_UI_HIT){DAW_UI_HIT_PLUS, i, -1};
+    }
+    if (rack && (!p->own_w || col >= p->own_col + p->own_w)) {
+      return (DAW_UI_HIT){DAW_UI_HIT_PANEL, i, -1}; /* past its own part */
+    }
+    if (rack && col < p->own_col) {
+      return (DAW_UI_HIT){DAW_UI_HIT_PANEL, i, -1};
+    }
+    if (!rack && row == p->row && col >= p->col + 1 && col <= p->col + 2) {
       return (DAW_UI_HIT){DAW_UI_HIT_POWER, i, -1};
     }
     if (row == p->row || p->folded) {
@@ -531,7 +614,7 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
         return (DAW_UI_HIT){DAW_UI_HIT_GROUP, i, (int)p->groups[g].group};
       }
     }
-    int k = row - p->row - 1, x = col - p->col - 1;
+    int k = row - p->row - 1, x = col - p->own_col - 1;
     if (p->pad_rows && k >= 0 && k < p->pad_rows * DAW_UI_PAD_H && x >= 0 &&
         x < DAW_UI_PADS_X * DAW_UI_PAD_W) {
       return (DAW_UI_HIT){
@@ -545,7 +628,7 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
       return (DAW_UI_HIT){pre ? DAW_UI_HIT_RETURN_PRE : DAW_UI_HIT_RETURN, i,
                           r};
     }
-    if (p->dev->type->role == DAW_ROLE_RACK && !p->pad_rows && k >= 0 &&
+    if (rack && p->list && !p->pad_rows && k >= 0 &&
         k < (int)p->dev->n_chains && x >= 0 && x < DAW_UI_LIST_W) {
       DAW_UI_HIT_KIND kind = x == DAW_UI_LIST_W - 4   ? DAW_UI_HIT_MUTE
                              : x == DAW_UI_LIST_W - 2 ? DAW_UI_HIT_SOLO

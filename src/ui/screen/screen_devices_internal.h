@@ -220,6 +220,11 @@ void daw_screen_curve_free(SCREEN *s);
 void daw_screen_transfer_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
                                  int k);
 void daw_screen_transfer_free(SCREEN *s);
+/* bars_view.c: a graphic EQ's bars (ui/bars.h); a click on picture pic of
+ * panel at (row, col) of the layout: a tab picking its curve (1: its) */
+void daw_screen_bars_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+int daw_screen_bars_click(SCREEN *s, int panel, int pic, int row, int col);
+void daw_screen_bars_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

@@ -14,6 +14,7 @@
 
 #include "analysis/chroma.h"
 #include "engine/effects/eq8.h"
+#include "engine/effects/graphiceq.h"
 #include "engine/model.h"
 #include "engine/monitors/monitor.h"
 #include "engine/plan/plan.h"
@@ -390,6 +391,40 @@ static void test_spectrum(void) {
 /* g2: an EQ's tap (DAW_MON_TAP) -- nothing written unwatched; watched,
  * its output, the watch counted down to none and the writes stopping;
  * all under the realtime guard; its spectrum fed as the Spectrum's */
+/* the Graphic EQ's tap, as the Parametric EQ's: nothing unwatched, its
+ * output while watched */
+static void test_geq_tap(void) {
+  DEV d = dev_new(&daw_graphiceq_type);
+  d.t->set_param(d.st, GEQ_A0 + 20, 8.0f);
+  DAW_MON_TAP *tap = daw_graphiceq_tap(d.st);
+  const int a6[] = {93};
+  float *x = tones(a6, 1, 1, 0.5f, 8 * BLOCK), io[2 * BLOCK];
+  float out[2 * 4 * BLOCK], got[2 * 4 * BLOCK];
+  DAW_TRANSPORT tr = {.rate = RATE, .playing = 1};
+  for (int pass = 0; pass < 2; pass++) {
+    if (pass) {
+      daw_mon_tap_watch(tap, (uint32_t)(4 * BLOCK));
+    }
+    for (int k = 0; k < 4; k++) {
+      memcpy(io, x + 2 * (size_t)(pass * 4 + k) * BLOCK, sizeof io);
+      const DAW_PROCESS p = {.io = io, .frames = BLOCK, .transport = &tr};
+      daw_rt_guarded = 1;
+      d.t->process(d.st, &p);
+      daw_rt_guarded = 0;
+      memcpy(out + 2 * (size_t)k * BLOCK, io, sizeof io);
+    }
+    if (!pass) {
+      DAW_TEST_ASSERT(atomic_load(&tap->written) == 0,
+                      "the Graphic EQ unwatched: nothing written");
+    }
+  }
+  DAW_TEST_ASSERT(daw_mon_tap_read(tap, got, 4 * BLOCK) == 4 * BLOCK &&
+                      !memcmp(got, out, sizeof got),
+                  "watched: its output");
+  free(x);
+  free(d.st);
+}
+
 static void test_eq_tap(void) {
   DEV d = dev_new(&daw_eq8_type);
   d.t->set_param(d.st, EQ8_BAND(2) + EQ8_GAIN, 6.0f);
@@ -681,6 +716,7 @@ int main(void) {
   test_loudness();
   test_spectrum();
   test_eq_tap();
+  test_geq_tap();
   test_notes();
   test_scope();
   test_stereo();

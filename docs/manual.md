@@ -502,15 +502,16 @@ right click or `shift+F10` opens its menu, with the default, automation lanes an
 modulation. A knob marked ● has an automation lane.
 
 Some devices draw parameters as handles in a picture instead of knobs, such as the
-Multiband Compressors' thresholds and splits, or a compressor's threshold on its
-transfer curve ([devices.md](devices.md)). Tab and
+Multiband Compressors' thresholds and splits, a compressor's threshold on its
+transfer curve, or the Graphic EQ's bands ([devices.md](devices.md)). Tab and
 `→` reach a handle as they reach a knob, and the keys, the menu and the double
 click work the same. Clicking a handle's track moves the nearest handle to the
 pointer, and dragging moves it along. With shift held, a drag moves it finely from
 where it was. On a band display, the band whose handle was reached last is the
 one whose knobs are shown. The Parametric EQ's nodes are a pair of handles each
 (frequency across, gain up): a node is grabbed where it's pressed, not moved to
-the pointer, and dragging moves both.
+the pointer, and dragging moves both. The Graphic EQ's bars are drawn: dragging
+across them sets each band the pointer passes.
 
 ### Racks
 

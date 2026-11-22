@@ -291,6 +291,7 @@ typedef enum {
   DAW_PICTURE_BANDS,     /* a multiband's: the splits, each band's levels */
   DAW_PICTURE_CURVE,     /* an EQ's response, its bands as nodes on it */
   DAW_PICTURE_TRANSFER,  /* a dynamics device's level out against in */
+  DAW_PICTURE_BARS,      /* a graphic EQ's bands as bars, drawn */
 } DAW_PICTURE_KIND;
 
 typedef struct {

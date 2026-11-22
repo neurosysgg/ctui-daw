@@ -486,8 +486,8 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     if (s->drag_handle) {
       daw_screen_handle_press(s, m);
     }
-    s->drag_across =
-        sl->kind == DAW_UI_SLOT_MOD_AMT || sl->kind == DAW_UI_SLOT_HANDLE;
+    s->drag_across = sl->kind == DAW_UI_SLOT_MOD_AMT ||
+                     (sl->kind == DAW_UI_SLOT_HANDLE && !sl->axis);
     s->drag_x0 = s->drag_px ? m->px : m->col;
     s->drag_fine = (m->mods & CTUI_MOD_SHIFT) != 0;
     s->drag_norm0 = daw_param_to_norm(pi, daw_screen_slot_value(s, hit.index));
@@ -516,7 +516,9 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
                              r + DAW_SCREEN_BAR_H + 1, col);
     return 1;
   case DAW_UI_HIT_PICTURE:
-    daw_screen_picture_open(s, hit.panel, hit.index);
+    if (!daw_screen_bars_click(s, hit.panel, hit.index, ar, ac)) {
+      daw_screen_picture_open(s, hit.panel, hit.index);
+    }
     return 1;
   case DAW_UI_HIT_CHAIN:
     daw_screen_show_chain(s, s->lo.panel[hit.panel].dev, hit.index);

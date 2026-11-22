@@ -487,6 +487,16 @@ matched bells whose gains are solved so that the response passes through the
 drawn curve at the centres. There are two curves, A and B, as left and right or
 mid and side. Amount scales both in dB; there's an output gain.
 
+Its panel starts with one curve's bands as bars, up or down from 0 dB on ±16 dB:
+a lift in blue, a cut in red. The tabs above them pick the curve shown (Mid and
+Side, or Left and Right by its mode); the other curve is drawn dim behind it.
+Each bar is a handle: clicking a column sets that band to the pointer, and
+dragging across the bars draws the curve, each band it passes set to the
+pointer's level (one undo step for the stroke). Tab and the arrows reach the
+bands one by one; the focused band's frequency and gain are written beside the
+tabs. While it plays, the spectrum of what it puts out is drawn behind the bars.
+Under kitty's graphics they're drawn to the pixel, cells otherwise.
+
 <!-- params daw.graphiceq -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |

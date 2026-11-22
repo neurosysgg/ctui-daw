@@ -15,6 +15,7 @@
 #include "engine/control.h"
 #include "engine/effects/dynamics.h"
 #include "engine/effects/eq8.h"
+#include "engine/effects/graphiceq.h"
 #include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
 #include "engine/effects/updown.h"
@@ -24,6 +25,7 @@
 #include "engine/modulator.h"
 #include "import/project.h"
 #include "ui/bands.h"
+#include "ui/bars.h"
 #include "ui/browser.h"
 #include "ui/curve.h"
 #include "ui/envelope.h"
@@ -1189,6 +1191,83 @@ static void test_transfer(void) {
                       fabsf(daw_ui_transfer_db(l, 0.0f) + 0.3f) < 1e-6f,
                   "the Limiter's ceiling up the plot, pressed; its curve "
                   "stops at it");
+  daw_project_free(p);
+}
+
+/* g2: the Graphic EQ's bars -- the shown curve's 31 bands, each a handle
+ * up its column; B's when picked; the tabs; the bars' eighths; the pixels */
+static void test_bars(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.graphiceq");
+  DAW_UI_BARS b;
+  DAW_TEST_ASSERT(daw_ui_bars(d, &d->type->pictures[0], &b) && b.n == 31 &&
+                      b.curve == 0 && b.param[0] == GEQ_A0 &&
+                      b.other[30] == GEQ_B0 + 30 && b.range == 16.0f &&
+                      !strcmp(daw_ui_bars_name(d, 1), "Side") &&
+                      fabsf(daw_ui_bars_hz(17) - 1000.0f) < 1e-3f,
+                  "curve A's bands shown, B's behind; Mid / Side");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int bars = 0, cols = 1, knobs = 0, first = -1;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    if (sl->kind == DAW_UI_SLOT_HANDLE) {
+      first = first < 0 ? i : first;
+      cols &= sl->axis == 1 && sl->draw && sl->w == 1 &&
+              sl->col == lo.slot[first].col + (i - first) &&
+              sl->param == (uint32_t)(GEQ_A0 + (i - first));
+      bars++;
+    }
+    knobs += sl->kind == DAW_UI_SLOT_KNOB;
+  }
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  DAW_UI_BARS_GEO g;
+  daw_ui_bars_geo(pn->views[0].w, pn->views[0].h, 31, &g);
+  DAW_TEST_ASSERT(bars == 31 && cols && knobs == 3 && pn->views[0].w == 40 &&
+                      g.plot_w == 31 && g.plot_h == 10 && g.plot_col == 4 &&
+                      g.tabs == 0 && g.axis == 11,
+                  "31 bars side by side, drawn; Out's three knobs; 40 "
+                  "columns");
+  const DAW_UI_SLOT *s0 = &lo.slot[first < 0 ? 0 : first];
+  DAW_TEST_ASSERT(daw_ui_hit(&lo, s0->row, s0->col + 5).index == first + 5 &&
+                      fabsf(daw_ui_handle_value(s0, s0->h - 1) - 16.0f) < 1e-6f,
+                  "a press on a column its band; its top +16 dB");
+  DAW_TEST_ASSERT(daw_ui_bars_tab(&g, 0, g.tab_col[1] + 1) == 1 &&
+                      daw_ui_bars_tab(&g, 0, g.tab_col[0]) == 0 &&
+                      daw_ui_bars_tab(&g, 1, g.tab_col[1]) == -1,
+                  "the tabs");
+  d->band = 1;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int b_first = -1;
+  for (int i = 0; i < lo.n_slots && b_first < 0; i++) {
+    b_first = lo.slot[i].kind == DAW_UI_SLOT_HANDLE ? i : -1;
+  }
+  DAW_TEST_ASSERT(b_first >= 0 && lo.slot[b_first].param == GEQ_B0 &&
+                      daw_ui_bands_band_of(d, GEQ_B0 + 3) == 1 &&
+                      daw_ui_bands_band_of(d, GEQ_A0 + 3) == 0,
+                  "B picked: its bands the handles");
+  DAW_TEST_ASSERT(daw_ui_bars_eighths(16.0f, 16.0f, 10) == 36 &&
+                      daw_ui_bars_eighths(-8.0f, 16.0f, 10) == -18 &&
+                      daw_ui_bars_eighths(40.0f, 16.0f, 10) == 36,
+                  "a bar's eighths: the top's middle at +16, half down");
+  /* the pixels: B shown; band 4 lifted 8 dB, band 20 cut 8, A behind */
+  d->params[GEQ_B0 + 4] = 8.0f;
+  d->params[GEQ_B0 + 20] = -8.0f;
+  daw_ui_bars(d, &d->type->pictures[0], &b);
+  enum { CW = 8, CH = 16 };
+  static unsigned char px[31 * CW * 10 * CH * 4];
+  const DAW_UI_BARS_COLORS *k = &daw_ui_bars_colors;
+  daw_ui_bars_paint(d, &b, &g, NULL, 20, 0, k, CW, CH, px);
+#define BPX(x, y) (px + 4 * ((size_t)(y) * 31 * CW + (size_t)(x)))
+  DAW_TEST_ASSERT(memcmp(BPX(4 * CW + 4, 10 * CH / 2 - 20), k->lift, 3) == 0 &&
+                      memcmp(BPX(20 * CW + 4, 10 * CH / 2 + 20), k->focus, 3) ==
+                          0 &&
+                      memcmp(BPX(4 * CW + 4, 10 * CH / 2 + 20), k->lift, 3) &&
+                      memcmp(BPX(10 * CW + 4, 10), k->bg, 3) == 0,
+                  "band 4's bar up in the lift's, 20's (focused) down; "
+                  "nothing over the flat ones");
+#undef BPX
   daw_project_free(p);
 }
 
@@ -2988,6 +3067,7 @@ int main(void) {
   test_bands_lp();
   test_curve();
   test_transfer();
+  test_bars();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

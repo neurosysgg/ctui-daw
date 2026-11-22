@@ -855,6 +855,7 @@ static void pointer_on(const SCREEN *s, const DAW_UI_SLOT *sl,
 void daw_screen_handle_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   const DAW_UI_SLOT *sl = &s->lo.slot[s->drag_slot];
   s->grab_x = s->grab_y = 0.0;
+  s->draw_col = -1;
   if (!sl->node) { /* put at the pointer */
     daw_screen_drag_to(s, m);
     return;
@@ -871,6 +872,33 @@ void daw_screen_handle_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   }
 }
 
+/* a graphic EQ's bars drawn to the pointer (x across from sl's column, up
+ * its rows): each band's column from the last one set to this one at the
+ * height between, one undo step */
+static void draw_bars(SCREEN *s, const DAW_UI_SLOT *sl, double x, double up) {
+  const int at = (int)lround(sl->col + x);
+  const int from = s->draw_col >= 0 ? s->draw_col : at;
+  const double up0 = s->draw_col >= 0 ? s->draw_up : up;
+  s->key_param = s->lo.slot[s->drag_slot].param + 1;
+  for (int c = from;; c += at >= from ? 1 : -1) {
+    const double u =
+        at == from ? up : up0 + (up - up0) * (c - from) / (at - from);
+    for (int i = 0; i < s->lo.n_slots; i++) {
+      const DAW_UI_SLOT *o = &s->lo.slot[i];
+      if (o->panel == sl->panel && o->draw && o->col == c) {
+        daw_screen_set_param(s, i, daw_ui_handle_value(o, u));
+        break; /* (columns shared, too narrow: the first's) */
+      }
+    }
+    if (c == at) {
+      break;
+    }
+  }
+  s->key_param = 0;
+  s->draw_col = at;
+  s->draw_up = up;
+}
+
 void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   if (s->drag_depth) {
     daw_screen_depth_drag(s, m);
@@ -881,7 +909,11 @@ void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   if (s->drag_handle) {
     double x, up;
     pointer_on(s, sl, m, &x, &up);
-    x += s->grab_x;  /* (a node: from where it was grabbed) */
+    x += s->grab_x; /* (a node: from where it was grabbed) */
+    if (sl->draw) {
+      draw_bars(s, sl, x, up);
+      return;
+    }
     if (!sl->pair) { /* (one up its track alone: by the rows) */
       daw_screen_set_param(s, s->drag_slot,
                            daw_ui_handle_value(sl, sl->axis ? up : x));

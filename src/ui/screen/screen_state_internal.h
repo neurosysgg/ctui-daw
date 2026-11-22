@@ -53,6 +53,7 @@
 #include "io/streamer.h"
 #include "ui/arrange/arrange.h"
 #include "ui/bands.h"
+#include "ui/bars.h"
 #include "ui/browser.h"
 #include "ui/curve.h"
 #include "ui/detailpaint.h"
@@ -372,6 +373,10 @@ typedef struct {
    * cells from the pointer to it (across, up) */
   uint32_t key_param;
   double grab_x, grab_y;
+  /* a graphic EQ's bars drawn (.draw handles): the column and the height
+   * set last, -1 none yet */
+  int draw_col;
+  double draw_up;
   /* alt held: the depth of mroute's route dragged instead (d13b), from
    * depth0 */
   int drag_depth;
@@ -784,6 +789,15 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img;
   } transfers[DAW_SCREEN_BANDS];
   long long transfers_tick;
+  /* the graphic EQs' bars on screen (bars_view.c), by device: the
+   * spectrum of what it puts out, as an image (kitty) */
+  struct {
+    uint32_t id;
+    long long seen, last_ms;
+    DAW_MON_VIEW *spectrum;
+    DAW_SCREEN_BAND_IMG img;
+  } bars[DAW_SCREEN_BANDS];
+  long long bars_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

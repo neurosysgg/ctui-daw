@@ -50,8 +50,8 @@ int daw_ui_bands(const DAW_DEVICE *d, const DAW_PICTURE *pic,
                  DAW_UI_BANDS *out);
 
 /* d's band of its parameter i (one of a band display's thresholds, a
- * curve's node's), -1 none; and the band picked (a band display's or a
- * curve's) and the groups hidden for it -- the curve's too */
+ * curve's node's, a graphic EQ's curve's), -1 none; and the band picked (a band
+ * display's or a curve's) and the groups hidden for it -- the curve's too */
 int daw_ui_bands_band_of(const DAW_DEVICE *d, uint32_t i);
 
 /* the band whose knobs d's panel shows (DAW_DEVICE.band within its bands

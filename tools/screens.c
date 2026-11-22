@@ -40,6 +40,9 @@
  *   dynamics the same song: the Compressor, the Dynamics and the Limiter
  *            from the picker, their transfer curves: a threshold clicked,
  *            stepped, the keys on to the next; a ceiling clicked
+ *   geq      the same song: the Graphic EQ from the picker, its bars: a
+ *            stroke drawn across them, a band stepped, undone; the Side
+ *            tab, a band of it pressed
  *   nested   the same song: the sine's voice grouped into racks four
  *            deep (on the same rows as the rest), the outer one's list
  *            and knobs shown from its strip, the second folded
@@ -387,6 +390,38 @@ static const CTUI_HARNESS_STEP dynamics_steps[] = {
     CTUI_HS_CLICK(170, 28),
     D,
     BYE};
+
+/* g2: the Graphic EQ (the picker searched), its bars -- a stroke drawn
+ * across ten bands from high to low; its first band's stepped up twice;
+ * undone, then the stroke (one step); a band pressed high; the Side tab
+ * clicked (that band a dot behind), a band of it pressed low */
+static const CTUI_HARNESS_STEP geq_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
+                                              Q,
+                                              K(F6),
+                                              K("M"),
+                                              K("a"),
+                                              K("graphic eq"),
+                                              D,
+                                              K(CTUI_HK_ENTER),
+                                              D,
+                                              K("\x1b[<0;37;27M"),
+                                              K("\x1b[<32;41;31M"),
+                                              K("\x1b[<32;46;34M"),
+                                              K("\x1b[<0;46;34m"),
+                                              D,
+                                              K(CTUI_HK_UP CTUI_HK_UP),
+                                              D,
+                                              K("\x1a"),
+                                              D,
+                                              K("\x1a"),
+                                              D,
+                                              CTUI_HS_CLICK(50, 27),
+                                              D,
+                                              CTUI_HS_CLICK(33, 25),
+                                              D,
+                                              CTUI_HS_CLICK(30, 34),
+                                              D,
+                                              BYE};
 
 /* session 91: the Duck (searched in the picker), its panel;
  * its curve's view clicked: the LFO editor, the built-in duck drawn dim */
@@ -1141,6 +1176,7 @@ static const struct {
              {"bandslp", bandslp_steps, 1, 41, 200},
              {"curve", curve_steps, 1, 41, 200},
              {"dynamics", dynamics_steps, 1, 41, 200},
+             {"geq", geq_steps, 1, 41, 200},
              {"duck", duck_steps, 1, 41, 200},
              {"monitors", monitors_steps, 1, 41, 200},
              {"split", split_steps, 1, 41, 200},

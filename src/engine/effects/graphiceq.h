@@ -2,6 +2,7 @@
 #define DAW_GRAPHICEQ_H
 
 #include "engine/device.h"
+#include "engine/monitors/monitor.h"
 
 /* daw.graphiceq: a graphic EQ of 31 bands a third of an octave apart,
  * Kilohearts' Carve EQ's (notes/vst-replace.md "Carve EQ,
@@ -27,5 +28,9 @@ enum {
 };
 
 extern const DAW_DEVICE_TYPE daw_graphiceq_type;
+
+/* its output's tap (engine/monitors/monitor.h's DAW_MON_TAP: written while
+ * watched), from daw_plan_state()'s state */
+DAW_MON_TAP *daw_graphiceq_tap(const void *state);
 
 #endif

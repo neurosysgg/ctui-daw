@@ -131,10 +131,11 @@ typedef struct {
    * bottom and top row, axis 1), by their logs or not; pair the offset to
    * the slot of its node's other axis (an EQ's frequency and gain: a
    * press, a drag move both), 0 none; node: an EQ's node's (grabbed where
-   * it's pressed, not put at the pointer) */
+   * it's pressed, not put at the pointer); draw: a graphic EQ's band's (a
+   * drag across its neighbours sets each it passes) */
   float lo, hi;
   int log;
-  int axis, pair, node;
+  int axis, pair, node, draw;
 } DAW_UI_SLOT;
 
 static inline int daw_ui_slot_w(const DAW_UI_SLOT *s) {

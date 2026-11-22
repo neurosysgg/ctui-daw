@@ -215,8 +215,24 @@ Compressor and the Dynamics 68 columns from 44, the Limiter 42 from 18 (it had n
 "Limiter", for the picture to sit in). A group whose parameters come again after
 another's (the Dynamics' lookahead after Out) gets its picture once.
 
-Next (tier 1 left): the Graphic EQ (its gains drawn as bars), the Vocoder's band
-levels; then tier 2 by use in the corpus.
+**Graphic EQ (session 123).** DAW_PICTURE_BARS (ui/bars.h,
+screen/bars_view.c): one curve at a time, its 31 bands as bars up or down from 0
+dB on ±16 (an even number of rows: 0 dB between two), the other curve dim behind
+(dots in the cells, a line in the pixels), the output's spectrum behind both (a
+DAW_MON_TAP as the Parametric EQ's, written while watched). The curve shown is
+DAW_DEVICE.band (the band groups A and B), picked from tabs over the bars named
+by its mode (Mid / Side, Left / Right) -- a picture's click now reaches the
+screen with its place (daw_screen_bars_click); it drops the focus, which would
+pick its curve back. Only the shown curve's bands are handles: a column each
+(axis 1, .draw), so the keys go through 31, not 62. **Drawing**: a press puts the
+band at the pointer; a drag across the bars sets every band whose column the
+pointer passes, the heights between the last column set and this one
+interpolated (a fast stroke leaves no gaps), all one undo step (key_param, as an
+EQ node's pair). A handle up its track takes the shift fine drag vertically now
+(the ceiling's too). Width: ~50 columns, from about 190 (62 knobs past a
+200-column screen).
+
+Next (tier 1 left): the Vocoder's band levels; then tier 2 by use in the corpus.
 
 ## g3: a device in a window of its own (after v0.1)
 

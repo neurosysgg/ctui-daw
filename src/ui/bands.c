@@ -58,7 +58,7 @@ static const DAW_PICTURE *picture(const DAW_DEVICE *d, int *n) {
       *n = b.n;
       return pic;
     }
-    if (pic->kind == DAW_PICTURE_CURVE) {
+    if (pic->kind == DAW_PICTURE_CURVE || pic->kind == DAW_PICTURE_BARS) {
       *n = (int)pic->n_band_groups;
       return pic;
     }
@@ -69,6 +69,14 @@ static const DAW_PICTURE *picture(const DAW_DEVICE *d, int *n) {
 int daw_ui_bands_band_of(const DAW_DEVICE *d, uint32_t i) {
   int n;
   const DAW_PICTURE *pic = picture(d, &n);
+  if (pic && pic->kind == DAW_PICTURE_BARS) { /* a curve's bands each */
+    for (uint32_t j = 0; j < pic->n_handles; j++) {
+      if (pic->handles[j] == i) {
+        return (int)(j / (pic->n_handles / pic->n_band_groups));
+      }
+    }
+    return -1;
+  }
   if (pic && pic->kind == DAW_PICTURE_CURVE) { /* its pairs, by band */
     for (uint32_t j = 0; j < pic->n_handles; j++) {
       if (pic->handles[j] == i) {

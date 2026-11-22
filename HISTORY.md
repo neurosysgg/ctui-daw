@@ -30,6 +30,21 @@ the Limiter's and the Gate's panels, the rest same. Painted to a PNG and looked
 at. devices.md, manual.md, development.md (curve.c's lines too). make check
 clean.
 
+**The Graphic EQ's bars** (ui/bars.c, screen/bars_view.c, DAW_PICTURE_BARS): one
+curve's 31 bands as bars from 0 dB, the other dim behind, the output's spectrum
+behind both (its own tap, daw_graphiceq_tap); tabs over them pick the curve
+(DAW_DEVICE.band; Mid / Side or Left / Right by its mode). Each band a handle up
+its column (.draw): a drag across them draws the curve, the bands between two
+pointer positions interpolated, one undo step. A picture's click reaches the
+screen with its place (the tabs); a handle up its track takes the shift drag
+vertically. About 190 columns (62 knobs) to 50. ui_test (the bands' slots, a
+press, B's when picked, the tabs, the eighths, the pixels), monitor_test (its
+tap); a geq case in tools/screens.c (a stroke across ten bands, a band stepped,
+undone, the stroke undone as one, a band pressed, the Side tab, a band of it);
+menus differed once (a piano roll row's highlight; three reruns the same as
+HEAD's), bandslp by the load figure, rackmod by its LFO's dot, the rest same.
+Painted to a PNG and looked at. devices.md, manual.md, development.md.
+
 ## Session 122: the Multiband Compressor LP's band display (2026-11-22)
 
 g2's second panel (notes/daw-gui.md): daw.mbdynamics gets the Multiband

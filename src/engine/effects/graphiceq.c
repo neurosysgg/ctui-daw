@@ -77,6 +77,7 @@ typedef struct {
   UDSP_EQ_BAND band[2][GEQ_BANDS];
   UDSP_SMOOTH out;
   float other[2 * DAW_MAX_BLOCK]; /* chain 1's copy, split */
+  DAW_MON_TAP tap;                /* what it puts out, for its spectrum */
 } GEQ;
 
 static size_t geq_size(const DAW_SETUP *s) {
@@ -265,6 +266,11 @@ static const DAW_SPLIT SPLIT = {geq_set, NULL, geq_render};
 
 static void geq_process(void *st, const DAW_PROCESS *p) {
   daw_process_split(st, p, &SPLIT);
+  daw_mon_tap_write(&((GEQ *)st)->tap, p->io, p->frames);
+}
+
+DAW_MON_TAP *daw_graphiceq_tap(const void *state) {
+  return &((GEQ *)(uintptr_t)state)->tap;
 }
 
 static void geq_idle(void *st, uint32_t frames) {
@@ -278,6 +284,16 @@ static uint32_t geq_tail(const void *st) {
   const GEQ *e = st;
   return e->rate / 2;
 }
+
+/* both curves' bands, A's first; the selected curve's on the picture */
+#define BANDS(c)                                                               \
+  c + 0, c + 1, c + 2, c + 3, c + 4, c + 5, c + 6, c + 7, c + 8, c + 9,        \
+      c + 10, c + 11, c + 12, c + 13, c + 14, c + 15, c + 16, c + 17, c + 18,  \
+      c + 19, c + 20, c + 21, c + 22, c + 23, c + 24, c + 25, c + 26, c + 27,  \
+      c + 28, c + 29, c + 30
+static const uint32_t HANDLES[] = {BANDS(GEQ_A0), BANDS(GEQ_B0)};
+static const DAW_PICTURE PICTURES[] = {
+    {G_OUT, DAW_PICTURE_BARS, 0, 3, HANDLES, N(HANDLES), G_A, 2}};
 
 const DAW_DEVICE_TYPE daw_graphiceq_type = {
     .id = "daw.graphiceq",
@@ -293,4 +309,6 @@ const DAW_DEVICE_TYPE daw_graphiceq_type = {
     .idle = geq_idle,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
 };

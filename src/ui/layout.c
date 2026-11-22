@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "bands.h"
+#include "bars.h"
 #include "curve.h"
 #include "modmatrix.h"
 #include "rackmod.h"
@@ -195,6 +196,20 @@ static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
   DAW_UI_CURVE c;
   if (daw_ui_curve(d, pic, &c)) {
     curve_handles(lo, panel, d, &c, row, col, w, h);
+    return;
+  }
+  DAW_UI_BARS bars;
+  if (daw_ui_bars(d, pic, &bars)) {
+    /* a graphic EQ's: its shown curve's bands, each up its column */
+    DAW_UI_BARS_GEO g;
+    daw_ui_bars_geo(w, h, bars.n, &g);
+    for (int k = 0; k < bars.n; k++) {
+      track(lo, panel, bars.param[k], row + g.plot_row,
+            col + g.plot_col + daw_ui_bars_col(&g, bars.n, k), 1, g.plot_h,
+            -bars.range, bars.range, 0);
+      lo->slot[lo->n_slots - 1].axis = 1;
+      lo->slot[lo->n_slots - 1].draw = 1;
+    }
     return;
   }
   DAW_UI_TRANSFER tr;

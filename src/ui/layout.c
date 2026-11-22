@@ -12,6 +12,7 @@
 #include "onset.h"
 #include "rackmod.h"
 #include "shaper.h"
+#include "taps.h"
 #include "transfer.h"
 
 /* a handle of one of d's pictures (drawn there, not a knob) */
@@ -214,6 +215,26 @@ static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
           DAW_UI_FBANK_HI_HZ, 1);
     track(lo, panel, fb.gate, r, x, g.plot_w, g.plot_h, DAW_UI_FBANK_LO_DB,
           DAW_UI_FBANK_HI_DB, 0);
+    lo->slot[lo->n_slots - 1].axis = 1;
+    return;
+  }
+  DAW_UI_TAPS tp;
+  if (daw_ui_taps(d, pic, &tp)) {
+    /* a delay's: its times across their halves (one over both while
+     * linked, none while synced), its feedback up the plot */
+    DAW_UI_TAPS_GEO g;
+    daw_ui_taps_geo(w, h, &g);
+    const int r = row + g.plot_row, x = col + g.plot_col;
+    if (!tp.synced) {
+      track(lo, panel, tp.left, r, x, g.plot_w, tp.linked ? g.plot_h : g.lane_h,
+            d->type->params[tp.left].min, DAW_UI_TAPS_SPAN_MS, 0);
+      if (!tp.linked) {
+        track(lo, panel, tp.right, r + g.lane_h, x, g.plot_w,
+              g.plot_h - g.lane_h, d->type->params[tp.right].min,
+              DAW_UI_TAPS_SPAN_MS, 0);
+      }
+    }
+    track(lo, panel, tp.feedback, r, x, g.plot_w, g.plot_h, 0.0f, tp.fb_max, 0);
     lo->slot[lo->n_slots - 1].axis = 1;
     return;
   }

@@ -57,6 +57,11 @@ enum {
 extern const char *const daw_delay_divs[DAW_DELAY_DIVS];
 double daw_delay_beats(int div);
 int daw_delay_division(double beats);
+/* the Delay's repeats (its panel's picture): an impulse on both sides
+ * through its own lines at rate and bpm, the wet alone (no duck); n points
+ * over span_ms, each side's loudest |sample| in each. 0: no room for it */
+int daw_delay_response(const float *params, uint32_t rate, double bpm, int n,
+                       float span_ms, float *left, float *right);
 
 enum {
   CHO_MODE,

@@ -50,6 +50,7 @@
 #include "ui/picker.h"
 #include "ui/rackmod.h"
 #include "ui/shaper.h"
+#include "ui/taps.h"
 #include "ui/tempolane.h"
 #include "ui/transfer.h"
 
@@ -1544,6 +1545,115 @@ static void test_onset(void) {
                   "focused");
 #undef OPX
 #undef OY
+  daw_project_free(p);
+}
+
+/* g2: the Delay's repeats -- synced, only its feedback a handle; free and
+ * linked, one time over both halves; unlinked, each on its half; the
+ * response kept until a setting moves; the pixels */
+static void test_taps(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.delay");
+  DAW_UI_TAPS tp;
+  DAW_TEST_ASSERT(daw_ui_taps(d, &d->type->pictures[0], &tp) &&
+                      tp.left == DLY_MS_L && tp.right == DLY_MS_R &&
+                      tp.feedback == DLY_FEEDBACK && tp.synced && tp.linked &&
+                      tp.fb_max == 95.0f,
+                  "its times and feedback; synced and linked at first");
+  DAW_UI_LAYOUT lo;
+  int n[3];
+  const uint32_t want[3] = {DLY_MS_L, DLY_MS_R, DLY_FEEDBACK};
+  int at[3];
+#define TAPS_COUNT()                                                           \
+  do {                                                                         \
+    daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);                        \
+    for (int j = 0; j < 3; j++) {                                              \
+      n[j] = 0;                                                                \
+      at[j] = -1;                                                              \
+    }                                                                          \
+    for (int i = 0; i < lo.n_slots; i++) {                                     \
+      for (int j = 0; j < 3; j++) {                                            \
+        if (lo.slot[i].param == want[j]) {                                     \
+          n[j]++;                                                              \
+          at[j] = lo.slot[i].kind == DAW_UI_SLOT_HANDLE ? i : at[j];           \
+        }                                                                      \
+      }                                                                        \
+    }                                                                          \
+  } while (0)
+  TAPS_COUNT();
+  DAW_TEST_ASSERT(n[0] == 0 && n[1] == 0 && n[2] == 1 && at[2] >= 0 &&
+                      lo.slot[at[2]].axis,
+                  "synced: no times, the feedback up the plot");
+  d->params[DLY_SYNC] = 0;
+  TAPS_COUNT();
+  DAW_UI_TAPS_GEO g;
+  daw_ui_taps_geo(lo.panel[0].views[0].w, lo.panel[0].views[0].h, &g);
+  DAW_TEST_ASSERT(n[0] == 1 && n[1] == 0 && at[0] >= 0 &&
+                      lo.slot[at[0]].h == g.plot_h && !lo.slot[at[0]].axis,
+                  "free and linked: the left's over both halves");
+  d->params[DLY_LINK] = 0;
+  TAPS_COUNT();
+  const DAW_UI_SLOT *ls = &lo.slot[at[0] < 0 ? 0 : at[0]],
+                    *rs = &lo.slot[at[1] < 0 ? 0 : at[1]];
+  DAW_TEST_ASSERT(
+      n[0] == 1 && n[1] == 1 && ls->h == g.lane_h &&
+          rs->row == ls->row + g.lane_h &&
+          fabsf(daw_ui_handle_value(ls, ls->w - 1) - 2000.0f) < 0.01f &&
+          daw_ui_hit(&lo, rs->row + 1,
+                     rs->col +
+                         (int)lround(daw_ui_handle_x(rs, d->params[DLY_MS_R])))
+                  .index == at[1],
+      "unlinked: each on its half, to 2 s; a press by the "
+      "right's its");
+#undef TAPS_COUNT
+  /* the response: kept until a setting moves (the band off: the repeats
+   * whole) */
+  d->params[DLY_FILTER] = 0.0f;
+  static DAW_UI_TAPS_RESPONSE r;
+  const DAW_UI_TAPS_RESPONSE *a =
+      daw_ui_taps_response(&r, d, 48000, 120.0, 200);
+  const float first = a ? a->left[25] : 0.0f;
+  r.left[25] = 99.0f;
+  daw_ui_taps_response(&r, d, 48000, 120.0, 200);
+  const float kept = r.left[25];
+  d->params[DLY_FEEDBACK] = 10.0f;
+  daw_ui_taps_response(&r, d, 48000, 120.0, 200);
+  DAW_TEST_ASSERT(a && first > 0.9f && kept == 99.0f && r.left[25] == first,
+                  "the left's repeat at 250 ms; kept, then worked out again");
+  DAW_TEST_ASSERT(daw_ui_taps_height(1.0f) == 1.0 &&
+                      fabs(daw_ui_taps_height(0.0631f) - 0.5) < 0.01 &&
+                      daw_ui_taps_height(0.0f) == 0.0,
+                  "heights: 0 dB whole, -24 half, none");
+  /* the pixels: the left's first repeat up from the middle, nothing before
+   * it; the right's down */
+  enum { W = 31, H = 10, CW = 8, CH = 16 };
+  static unsigned char px[W * CW * H * CH * 4];
+  daw_ui_taps(d, &d->type->pictures[0], &tp);
+  daw_ui_taps_response(&r, d, 48000, 120.0, W * CW);
+  const DAW_UI_TAPS_COLORS *k = &daw_ui_taps_colors;
+  daw_ui_taps_paint(d, &tp, &r, -1, 0, k, W, H, 5, CW, CH, px);
+#define TPX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
+  /* (the bars' px for a time: the handles' mapping) */
+  int xl = -1, xr = -1;
+  for (int x = 0; x < W * CW; x++) {
+    const double ms = ((x + 0.5) / CW - 0.5) / (W - 1) * 2000.0;
+    xl = xl < 0 && ms >= 250.0 ? x : xl;
+    xr = xr < 0 && ms >= 375.0 ? x : xr;
+  }
+  const int lx = (int)lround((daw_ui_taps_x(250.0f, W) + 0.5) * CW);
+  /* (a repeat a sample long: its bar a px or two either side) */
+  int up = 0, down = 0;
+  for (int x = xl - 2; x <= xl + 2; x++) {
+    up |= memcmp(TPX(x, 5 * CH - 4), k->tap, 3) == 0;
+  }
+  for (int x = xr - 2; x <= xr + 2; x++) {
+    down |= memcmp(TPX(x, 5 * CH + 4), k->tap, 3) == 0;
+  }
+  DAW_TEST_ASSERT(abs(xl - lx) <= 1 && up && down &&
+                      memcmp(TPX(xl / 2, 5 * CH - 4), k->bg, 3) == 0,
+                  "the left's repeat up, none before it; the right's down");
+#undef TPX
   daw_project_free(p);
 }
 
@@ -3445,6 +3555,7 @@ int main(void) {
   test_shaper();
   test_levels();
   test_onset();
+  test_taps();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

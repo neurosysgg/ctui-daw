@@ -213,7 +213,10 @@ void daw_ui_onset_paint_history(const DAW_UI_ONSET_SHOWN *v, int off,
     double g = v->gain[e] / DAW_UI_ONSET_GAIN_DB;
     g = g < -1.0 ? -1.0 : (g > 1.0 ? 1.0 : g);
     const double y = mid - g * (mid - 1.0);
-    run(&p, x, ly < 0.0 ? y : ly, y, lw, v->gain[e] >= 0.0f ? k->lift : k->cut);
+    run(&p, x, ly < 0.0 ? y : ly, y, lw,
+        v->gain[e] > 0.05f    ? k->lift
+        : v->gain[e] < -0.05f ? k->cut
+                              : k->hit);
     ly = y;
   }
 }

@@ -3337,6 +3337,39 @@ static void test_transient_panel(void) {
   drop(&daw_transient_type, st2);
 }
 
+/* the Delay's repeats (its panel's): free at 250 ms and 400, unlinked, half
+ * fed back, no band: each side's repeats where its time puts them, each
+ * half the last; synced at 120 BPM, a 1/4 at 500 ms */
+static void test_delay_response(void) {
+  float params[DLY_PARAMS];
+  for (int i = 0; i < DLY_PARAMS; i++) {
+    params[i] = daw_delay_type.params[i].def;
+  }
+  params[DLY_SYNC] = 0;
+  params[DLY_LINK] = 0;
+  params[DLY_MS_L] = 250;
+  params[DLY_MS_R] = 400;
+  params[DLY_FEEDBACK] = 50;
+  params[DLY_FILTER] = 0;
+  enum { NP = 200 }; /* 10 ms a point */
+  float l[NP], r[NP];
+  DAW_TEST_ASSERT(daw_delay_response(params, 48000, 120.0, NP, 2000.0f, l, r),
+                  "its response");
+  DAW_TEST_ASSERT(fabsf(l[25] - 1.0f) < 0.01f && fabsf(l[50] - 0.5f) < 0.01f &&
+                      l[10] < 1e-6f && fabsf(r[40] - 1.0f) < 0.01f &&
+                      fabsf(r[80] - 0.5f) < 0.01f && r[25] < 1e-6f,
+                  "the left's at 250 ms (%.2f), 500 (%.2f); the right's at "
+                  "400 (%.2f), 800 (%.2f)",
+                  (double)l[25], (double)l[50], (double)r[40], (double)r[80]);
+  params[DLY_SYNC] = 1;
+  params[DLY_DIV_L] = 8; /* 1/4 */
+  params[DLY_LINK] = 1;
+  daw_delay_response(params, 48000, 120.0, NP, 2000.0f, l, r);
+  DAW_TEST_ASSERT(fabsf(l[50] - 1.0f) < 0.01f && fabsf(r[50] - 1.0f) < 0.01f &&
+                      l[25] < 1e-6f,
+                  "synced and linked: a 1/4 at 120 BPM, 500 ms, both sides");
+}
+
 int main(void) {
   printf("fx_test\n");
   test_duck();
@@ -3381,6 +3414,7 @@ int main(void) {
   test_saturator_curve();
   test_utility_levels();
   test_transient_panel();
+  test_delay_response();
   test_bands_blocks();
   test_updown();
   test_updown_power();

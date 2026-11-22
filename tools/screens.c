@@ -50,6 +50,9 @@
  *            gain clicked, stepped; the balance clicked
  *   transient the same song: the Transient Shaper from the picker, its hit
  *            shaped: the pump and the sustain clicked, the attack stepped
+ *   delay    the same song: the Delay from the picker, its repeats: the
+ *            feedback clicked; sync off, the left's time clicked; the
+ *            link off, the right's clicked
  *   saturation the same song: Saturation from the picker, its curve: the
  *            bias clicked, the keys on to the drive, stepped; the curve
  *            stepped to fold
@@ -524,6 +527,30 @@ static const CTUI_HARNESS_STEP transient_steps[] = {
     K(CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP CTUI_HK_UP),
     D,
     BYE};
+
+/* g2: the Delay (the picker searched), its repeats -- synced: no times'
+ * handles; the feedback clicked high; sync off: the times' handles, the
+ * left's clicked, the link off, the right's clicked */
+static const CTUI_HARNESS_STEP delay_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
+                                                Q,
+                                                K(F6),
+                                                K("M"),
+                                                K("a"),
+                                                K("delay"),
+                                                D,
+                                                K(CTUI_HK_ENTER),
+                                                D,
+                                                CTUI_HS_CLICK(53, 27),
+                                                D,
+                                                CTUI_HS_CLICK(58, 26),
+                                                D,
+                                                CTUI_HS_CLICK(27, 30),
+                                                D,
+                                                CTUI_HS_CLICK(66, 26),
+                                                D,
+                                                CTUI_HS_CLICK(35, 33),
+                                                D,
+                                                BYE};
 
 /* session 91: the Duck (searched in the picker), its panel;
  * its curve's view clicked: the LFO editor, the built-in duck drawn dim */
@@ -1283,6 +1310,7 @@ static const struct {
              {"saturation", saturation_steps, 1, 41, 200},
              {"gaintool", gaintool_steps, 1, 41, 200},
              {"transient", transient_steps, 1, 41, 200},
+             {"delay", delay_steps, 1, 41, 200},
              {"duck", duck_steps, 1, 41, 200},
              {"monitors", monitors_steps, 1, 41, 200},
              {"split", split_steps, 1, 41, 200},

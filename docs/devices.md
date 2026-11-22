@@ -800,6 +800,15 @@ Left and right times as tempo divisions or ms, linked or not, ping-pong, with a
 band filter in the feedback. A time that moves glides, bending the repeats'
 pitch as tape does. The wet can be ducked under the input and panned.
 
+Its panel starts with its repeats: what an impulse comes out as through its own
+lines over 2 s -- feedback, ping pong, the band and the tone included, the duck
+not --, the left side's repeats up from the middle and the right's down, each on
+a dB scale (-48 .. 0). The feedback is a ◀ handle up the picture's right edge.
+Free (sync off), the times are handles across it: ▼ on the left's half and ▲ on
+the right's, or one over both while linked; synced, the divisions' knobs set them
+at the song's tempo. Clicking the picture moves the nearest handle to the
+pointer.
+
 <!-- params daw.delay -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |

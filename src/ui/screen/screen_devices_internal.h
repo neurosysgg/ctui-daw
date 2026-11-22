@@ -238,6 +238,9 @@ void daw_screen_levels_free(SCREEN *s);
  * live */
 void daw_screen_onset_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 void daw_screen_onset_free(SCREEN *s);
+/* taps_view.c: a delay's repeats (ui/taps.h) */
+void daw_screen_taps_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_taps_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

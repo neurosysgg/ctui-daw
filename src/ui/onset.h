@@ -99,7 +99,7 @@ void daw_ui_onset_paint_shape(const DAW_DEVICE *d, const DAW_UI_ONSET *on,
 
 /* the history w x h cells of cw x ch px into rgba (every pixel written,
  * opaque): the newest at the right, the level as bars from the foot, the
- * gain a line about the middle (a boost lit, a cut red) */
+ * gain a line about the middle (a boost lit, a cut red, none grey) */
 void daw_ui_onset_paint_history(const DAW_UI_ONSET_SHOWN *v, int off,
                                 const DAW_UI_ONSET_COLORS *k, int w, int h,
                                 int cw, int ch, unsigned char *rgba);

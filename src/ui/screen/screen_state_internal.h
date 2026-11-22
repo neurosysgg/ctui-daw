@@ -79,6 +79,7 @@
 #include "ui/record.h"
 #include "ui/roll.h"
 #include "ui/shaper.h"
+#include "ui/taps.h"
 #include "ui/tempolane.h"
 #include "ui/timeedit.h"
 #include "ui/transfer.h"
@@ -838,6 +839,15 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img[2];
   } onsets[DAW_SCREEN_BANDS];
   long long onsets_tick;
+  /* the delays' repeats on screen (taps_view.c), by device: worked out
+   * once a setting, as an image (kitty) */
+  struct {
+    uint32_t id;
+    long long seen;
+    DAW_UI_TAPS_RESPONSE r;
+    DAW_SCREEN_BAND_IMG img;
+  } taps[DAW_SCREEN_BANDS];
+  long long taps_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

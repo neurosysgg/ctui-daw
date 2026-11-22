@@ -1,6 +1,7 @@
 #include "effects.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "fx/disperse.h"
@@ -450,6 +451,47 @@ static void dly_process(void *st, const DAW_PROCESS *p) {
   daw_process_split(st, p, &DLY_SPLIT);
 }
 
+int daw_delay_response(const float *params, uint32_t rate, double bpm, int n,
+                       float span_ms, float *left, float *right) {
+  const DAW_SETUP setup = {.rate = rate, .max_block = DAW_MAX_BLOCK};
+  DLY *d = calloc(1, dly_size(&setup));
+  if (!d || n < 1) {
+    free(d);
+    return 0;
+  }
+  dly_init(d, &setup, NULL);
+  d->bpm = bpm > 0.0 ? bpm : 120.0;
+  for (uint32_t i = 0; i < DLY_PARAMS; i++) {
+    dly_set(d, i, params[i]);
+  }
+  /* the wet alone, unducked */
+  dly_set(d, DLY_MIX, 100.0f);
+  dly_set(d, DLY_DUCK, 0.0f);
+  for (int k = 0; k < n; k++) {
+    left[k] = right[k] = 0.0f;
+  }
+  const uint32_t frames = (uint32_t)((double)span_ms * rate / 1000.0);
+  const double per = frames / (double)n;
+  float io[2 * DLY_CHUNK];
+  for (uint32_t f0 = 0; f0 < frames; f0 += DLY_CHUNK) {
+    const uint32_t c = frames - f0 < DLY_CHUNK ? frames - f0 : DLY_CHUNK;
+    memset(io, 0, sizeof io);
+    if (f0 == 0) {
+      io[0] = io[1] = 1.0f;
+    }
+    dly_render(d, io, c);
+    for (uint32_t i = 0; i < c; i++) {
+      int k = (int)((f0 + i) / per);
+      k = k >= n ? n - 1 : k;
+      const float l = fabsf(io[2 * i]), r = fabsf(io[2 * i + 1]);
+      left[k] = l > left[k] ? l : left[k];
+      right[k] = r > right[k] ? r : right[k];
+    }
+  }
+  free(d);
+  return 1;
+}
+
 /* the repeats, until the feedback has taken them 60 dB down */
 static uint32_t dly_tail(const void *st) {
   const DLY *d = st;
@@ -460,6 +502,10 @@ static uint32_t dly_tail(const void *st) {
   }
   return (uint32_t)((-3.0 / log10(fb) + 1.0) * t);
 }
+
+static const uint32_t DLY_HANDLES[] = {DLY_MS_L, DLY_MS_R, DLY_FEEDBACK};
+static const DAW_PICTURE DLY_PICTURES[] = {
+    {G_TIME, DAW_PICTURE_TAPS, 0, 2, DLY_HANDLES, N(DLY_HANDLES), 0, 0}};
 
 const DAW_DEVICE_TYPE daw_delay_type = {
     .id = "daw.delay",
@@ -474,6 +520,8 @@ const DAW_DEVICE_TYPE daw_delay_type = {
     .tail = dly_tail,
     .groups = DLY_GROUPS,
     .n_groups = N(DLY_GROUPS),
+    .pictures = DLY_PICTURES,
+    .n_pictures = N(DLY_PICTURES),
 };
 
 /* --- daw.chorus --------------------------------------------------------- */

@@ -296,6 +296,7 @@ typedef enum {
   DAW_PICTURE_SHAPER,     /* a saturator's curve, a sample out against in */
   DAW_PICTURE_LEVELS,     /* a gain tool's levels in and out, its gain */
   DAW_PICTURE_TRANSIENT,  /* a transient shaper's hit shaped, its gain live */
+  DAW_PICTURE_TAPS,       /* a delay's repeats in time */
 } DAW_PICTURE_KIND;
 
 typedef struct {

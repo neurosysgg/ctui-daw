@@ -336,6 +336,7 @@ src/ui/                  the screen's logic, no ctui
   shaper.c               a saturator's curve: handles, the input swept
   levels.c               a gain tool's levels in and out: handles
   onset.c                a transient shaper's hit shaped, its gain live
+  taps.c                 a delay's repeats: handles, its response kept
   transfer.c             a dynamics device's transfer curve: handles, meter
   paramlist.c            a plugin's parameters
   browser.c              the browser
@@ -373,6 +374,7 @@ src/ui/screen/           the screen itself, on ctui
   shaper_view.c          a saturator's curve
   levels_view.c          a gain tool's levels
   onset_view.c           a transient shaper's hit
+  taps_view.c            a delay's repeats
   transfer_view.c        a dynamics device's transfer curve
   monitor_view.c         a monitor's panel
   browser_view.c         the browser

@@ -585,7 +585,7 @@ static void test_panel(void) {
   DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.mon.spectrum");
   static DAW_UI_LAYOUT lo;
   for (int rows = 1; rows <= 3; rows++) {
-    daw_ui_layout(&lo, &t->chain, rows, NULL, NULL, 0, 0, 0);
+    daw_ui_layout(&lo, &t->chain, rows, NULL, NULL, 0, 0);
     const DAW_UI_PANEL *pn = &lo.panel[0];
     DAW_TEST_ASSERT(pn->dev == d && pn->n_views == 1, "a view");
     const int wide = (8 + rows - 1) * DAW_UI_SLOT_W;

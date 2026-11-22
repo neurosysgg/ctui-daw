@@ -123,13 +123,13 @@ typedef int (*DAW_UI_SHOWN)(void *user, const DAW_DEVICE *rack);
 /* with_mixer: a "+" after the devices (adding one), then the chain's own
  * mixer, a panel of a
  * volume fader (DAW_UI_MIXER_VOLUME), a pan knob (DAW_UI_MIXER_PAN) and
- * a knob for each of its sends send_lo .. send_hi - 1 (d5b; a track's
- * to the project's returns). A drum rack's pad or return shown gets one
- * too, inside the rack after its devices (a pad's sends to the rack's
+ * a knob for each of its sends, bit k of `sends` send k (d5b; a track's
+ * to the project's returns it reaches). A drum rack's pad or return shown gets
+ * one too, inside the rack after its devices (a pad's sends to the rack's
  * returns), and the rack lists its returns under its pads. */
 void daw_ui_layout(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int knob_rows,
-                   DAW_UI_SHOWN shown, void *user, int with_mixer, int send_lo,
-                   int send_hi);
+                   DAW_UI_SHOWN shown, void *user, int with_mixer,
+                   uint32_t sends);
 
 /* a mixer's slots' params: volume in dB (-60 is silence), pan, then send
  * k as DAW_UI_MIXER_SEND + k (dB, -60 off) */

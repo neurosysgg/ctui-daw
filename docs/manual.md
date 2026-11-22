@@ -623,6 +623,13 @@ A strip has a send per return, under its pan. Each return's Pst / Pre, by a clic
 faders; it's set per return rather than per send. A return's strip can send only to
 returns after it. Strips show as many sends as fit.
 
+A return goes into the master unless its header's menu sets **Output** to a group.
+Then it's summed into that group before the group's devices and fader, so a bus
+for everything (a pre-master) also gets its returns. Only tracks inside that group
+can send to such a return. A return can send to it if its own output lands in that
+group or in a group inside it. Sends that can't reach it aren't shown. If the group
+is deleted, the return goes into the master.
+
 ### Latency
 
 Latency from lookaheads and plugins is compensated across the whole graph: tracks

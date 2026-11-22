@@ -96,6 +96,9 @@ extern const DAW_SCREEN_COLOR DAW_SCREEN_COLORS[DAW_SCREEN_N_COLORS];
  * (-1: none, back to the palette's), an undo step */
 void daw_screen_color_tracks(SCREEN *s, int k);
 void daw_screen_color_clip(SCREEN *s, int k);
+/* return t's output into group g (NULL the master), an undo step; the
+ * reason on the line if it can't build (a sidechain through it a loop) */
+void daw_screen_return_into(SCREEN *s, DAW_TRACK *t, const DAW_TRACK *g);
 /* the lines a view's lanes draw (2 a bar, 1 the grid's), and the
  * grid's style */
 void daw_screen_grid_lines(SCREEN *s, const DAW_ARR_VIEW *v, DAW_ARR_GRID g,

@@ -256,7 +256,7 @@ const char *daw_ui_label(const DAW_PARAM_INFO *p) {
 }
 
 static int mixer(DAW_UI_LAYOUT *lo, DAW_MIXER *m, int row, int col, int depth,
-                 int rows, int send_lo, int send_hi);
+                 int rows, uint32_t sends);
 
 /* the panels of chain c from (row, col); the columns they take */
 static int chain(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int row, int col, int depth,
@@ -333,9 +333,10 @@ static int panel(DAW_UI_LAYOUT *lo, DAW_DEVICE *d, int row, int col, int depth,
       /* the pad's (or return's) mixer after its devices: a pad's sends to
        * the rack's returns */
       const int mcol = col + own + 1 + (inner_w ? inner_w + 1 : 0);
-      const int send_hi = k < (int)d->n_chains ? (int)d->n_returns : 0;
-      const int mw = mixer(lo, &p->shown->mixer, row + 1, mcol, depth + 1, rows,
-                           0, send_hi);
+      const uint32_t sends =
+          k < (int)d->n_chains ? (1u << d->n_returns) - 1u : 0;
+      const int mw =
+          mixer(lo, &p->shown->mixer, row + 1, mcol, depth + 1, rows, sends);
       inner_w = mw ? mcol + mw - (col + own + 1) : inner_w;
       const int mh = 2 + rows * DAW_UI_SLOT_H;
       inner_h = inner_h > mh ? inner_h : mh;
@@ -368,11 +369,17 @@ float daw_ui_gain_db(float gain) { return daw_mixer_gain_db(gain); }
 float daw_ui_db_gain(float db) { return daw_mixer_db_gain(db); }
 
 /* a mixer's panel at (row, col): a fader slot as tall as the knobs, the
- * pan's knob beside it, its sends send_lo .. send_hi - 1 after the pan
- * down the knobs' rows, as many columns as they take; its width */
+ * pan's knob beside it, its sends (bit k: send k) after the pan down the
+ * knobs' rows, as many columns as they take; its width */
 static int mixer(DAW_UI_LAYOUT *lo, DAW_MIXER *m, int row, int col, int depth,
-                 int rows, int send_lo, int send_hi) {
-  const int n_knobs = 1 + (send_hi > send_lo ? send_hi - send_lo : 0);
+                 int rows, uint32_t sends) {
+  int send[DAW_SENDS], n_send = 0;
+  for (int k = 0; k < DAW_SENDS; k++) {
+    if (sends >> k & 1u) {
+      send[n_send++] = k;
+    }
+  }
+  const int n_knobs = 1 + n_send;
   if (lo->n_panels == DAW_UI_PANELS ||
       lo->n_slots + 1 + n_knobs > DAW_UI_SLOTS) {
     return 0;
@@ -397,8 +404,8 @@ static int mixer(DAW_UI_LAYOUT *lo, DAW_MIXER *m, int row, int col, int depth,
   for (int j = 0; j < n_knobs; j++) {
     DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
     *s = (DAW_UI_SLOT){.panel = at};
-    s->param = j == 0 ? DAW_UI_MIXER_PAN
-                      : (uint32_t)(DAW_UI_MIXER_SEND + send_lo + j - 1);
+    s->param =
+        j == 0 ? DAW_UI_MIXER_PAN : (uint32_t)(DAW_UI_MIXER_SEND + send[j - 1]);
     s->row = row + 1 + (j % rows) * DAW_UI_SLOT_H;
     s->col = col + 1 + (1 + j / rows) * DAW_UI_SLOT_W;
     s->h = DAW_UI_SLOT_H;
@@ -407,8 +414,8 @@ static int mixer(DAW_UI_LAYOUT *lo, DAW_MIXER *m, int row, int col, int depth,
 }
 
 void daw_ui_layout(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int knob_rows,
-                   DAW_UI_SHOWN shown, void *user, int with_mixer, int send_lo,
-                   int send_hi) {
+                   DAW_UI_SHOWN shown, void *user, int with_mixer,
+                   uint32_t sends) {
   lo->n_panels = lo->n_slots = 0;
   knob_rows = knob_rows < 1 ? 1 : knob_rows;
   lo->w = chain(lo, c, 0, 0, 0, knob_rows, shown, user, &lo->h);
@@ -416,7 +423,7 @@ void daw_ui_layout(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int knob_rows,
   if (with_mixer) {
     lo->plus_col = lo->w ? lo->w + 1 : 0;
     int col = lo->plus_col + DAW_UI_PLUS_W + 1;
-    mixer(lo, &c->mixer, 0, col, 0, knob_rows, send_lo, send_hi);
+    mixer(lo, &c->mixer, 0, col, 0, knob_rows, sends);
     lo->w = col + lo->panel[lo->n_panels - 1].w;
     lo->h = lo->h > lo->panel[lo->n_panels - 1].h
                 ? lo->h

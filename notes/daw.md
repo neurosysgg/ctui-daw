@@ -1459,6 +1459,14 @@ committed (ctui-daw e089500).
 - Left (ctui-daw's PLAN.md "Open"): rack sends not live, Pre / Post per
   return not per send, no send scrolling in a short strip, returns not
   reorderable.
+- **Later (session 119): a return into a group.** Decided: Bitwig's
+  group FX tracks rather than Ableton's (returns into the master only) or
+  a group's own returns (a drum rack's kind): a return's `into` names a
+  group, it's summed there before the group's devices, and only that
+  group's tracks reach it. The returns stay last in the list, in the
+  master, so the plan's order still builds every send before its return;
+  a send from outside would need the graph reordered, so it's not
+  offered. What a pre-master group needed.
 
 ## d5c: the steps (session 19), d5c1-2 built
 

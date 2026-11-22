@@ -600,6 +600,29 @@ static void test_takes(void) {
 }
 
 /* d5b: return tracks, sends, pre, a drum rack's returns */
+/* a return into a group: its group by the file's id, back by the new */
+static void test_return_into(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *g = daw_track_add(p, "Pre", DAW_TRACK_GROUP, -1);
+  daw_track_add(p, "Keys", DAW_TRACK_MIDI, 0);
+  DAW_TRACK *a = daw_track_add(p, "Verb", DAW_TRACK_RETURN, -1);
+  daw_track_add(p, "Delay", DAW_TRACK_RETURN, -1);
+  a->into = g->id;
+  char warn[256] = "";
+  char *text = text_of(p, "/tmp");
+  DAW_PROJECT *q = text ? parse(text, "/tmp", warn, sizeof warn) : NULL;
+  DAW_TEST_ASSERT(q && q->n_tracks == 4 &&
+                      q->tracks[2]->into == q->tracks[0]->id &&
+                      !q->tracks[3]->into && daw_track_up(q, 2) == 0,
+                  "Verb into Pre, Delay into the master");
+  char *again = q ? text_of(q, "/tmp") : NULL;
+  DAW_TEST_ASSERT(again && !strcmp(again, text), "the same text again");
+  free(text);
+  free(again);
+  daw_project_free(q);
+  daw_project_free(p);
+}
+
 static void test_returns(void) {
   DAW_PROJECT *p = daw_project_new(RATE);
   DAW_TRACK *k = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
@@ -1512,6 +1535,7 @@ int main(void) {
   test_clip_looks();
   test_automation();
   test_returns();
+  test_return_into();
   test_inputs();
   test_takes();
   test_audio();

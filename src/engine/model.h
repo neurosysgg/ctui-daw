@@ -497,6 +497,11 @@ typedef struct DAW_TRACK {
   char *name;
   DAW_TRACK_KIND kind;
   int parent; /* a group track's index, -1 for the master */
+  /* a return's output (Bitwig's group FX tracks): summed into the group
+   * track with this id, at the end of its tracks; 0 (or the group gone)
+   * the master. Only that group's tracks reach it (daw_send_reaches).
+   * The return stays among the returns, in the master. */
+  uint32_t into;
   /* its rows in the Arrangement, 0 the view's (the view's, saved; not an
    * undo step) */
   int lane_rows;
@@ -659,6 +664,14 @@ size_t daw_project_first_return(const DAW_PROJECT *p);
 int daw_project_returns(const DAW_PROJECT *p);
 int daw_return_order(const DAW_PROJECT *p, int i);
 int daw_return_track(const DAW_PROJECT *p, int k);
+/* where track i's output is summed: its group's index, a return's the
+ * group it goes into (its `into`, while that's a group track); -1 the
+ * master */
+int daw_track_up(const DAW_PROJECT *p, int i);
+/* track i's send into return k is heard: a return's only into those
+ * after it; one into a group only from inside it (not the group
+ * itself), or from a return into it or into a group inside it */
+int daw_send_reaches(const DAW_PROJECT *p, int i, int k);
 
 /* a device of type id at the end of a chain, its parameters at their
  * defaults; NULL for an unknown id */

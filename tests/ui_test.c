@@ -96,7 +96,7 @@ static void test_layout(void) {
   daw_chain_add(&t->chain, "utrk.voice");
   daw_chain_add(&t->chain, "udsp.svf");
   DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0, 0);
   const DAW_DEVICE_TYPE *voice = t->chain.devices[0]->type;
   DAW_TEST_ASSERT(lo.n_panels == 2 && lo.n_slots == (int)voice->n_params + 3,
                   "two panels, a slot per parameter (%d)", lo.n_slots);
@@ -110,12 +110,12 @@ static void test_layout(void) {
   DAW_TEST_ASSERT(lo.slot[0].row == 1 && lo.slot[0].col == 1 &&
                       lo.slot[1].col == 1 + DAW_UI_SLOT_W,
                   "slots inside the frame, left to right");
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0);
   DAW_TEST_ASSERT(lo.panel[1].h == 2 + 2 * DAW_UI_SLOT_H &&
                       lo.panel[1].w == 2 + 2 * DAW_UI_SLOT_W &&
                       lo.slot[voice->n_params + 1].row == 1 + DAW_UI_SLOT_H,
                   "two knob rows: the SVF's three in two columns, down first");
-  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0, 0);
   int s = (int)voice->n_params;
   DAW_UI_HIT h = daw_ui_hit(&lo, lo.slot[s].row + 2, lo.slot[s].col + 3);
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SLOT && h.index == s && h.panel == 1,
@@ -135,7 +135,7 @@ static void test_layout(void) {
   daw_chain_add(b, "utrk.voice");
   daw_chain_add(b, "udsp.svf");
   daw_chain_add(&r->chain, "udsp.delay");
-  daw_ui_layout(&lo, &r->chain, 1, shown_second, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &r->chain, 1, shown_second, NULL, 0, 0);
   const DAW_UI_PANEL *rp = &lo.panel[0];
   DAW_TEST_ASSERT(lo.n_panels == 4 && rp->shown == b && rp->chain == 1 &&
                       lo.panel[1].dev == b->devices[0] &&
@@ -168,7 +168,7 @@ static void test_mixer(void) {
   DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
   daw_chain_add(&t->chain, "udsp.svf");
   DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 1, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 1, 0);
   const DAW_UI_PANEL *m = &lo.panel[1];
   DAW_TEST_ASSERT(lo.n_panels == 2 && !m->dev && m->mixer == &t->chain.mixer &&
                       lo.plus_col == lo.panel[0].w + 1 &&
@@ -549,7 +549,7 @@ static void test_fm_view(void) {
    * the matrix's envelopes as sources (every section open) */
   d->folded_groups = 0;
   DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   const DAW_UI_PANEL *pn = &lo.panel[0];
   int pics = 0, srcs = 0, voice = -1;
   for (int k = 0; k < pn->n_views; k++) {
@@ -593,14 +593,14 @@ static void test_folding(void) {
 
   DAW_UI_LAYOUT lo;
   d->folded_groups = 0;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   const int open_w = lo.panel[0].w, open_slots = lo.n_slots;
   int bw = 0;
   for (int g = 0; g < lo.panel[0].n_groups; g++) {
     bw = lo.panel[0].groups[g].group == 1 ? lo.panel[0].groups[g].w : bw;
   }
   d->folded_groups = 1u << 1; /* B */
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   const DAW_UI_PANEL *pn = &lo.panel[0];
   int b = -1, b_knobs = 0;
   for (int g = 0; g < pn->n_groups; g++) {
@@ -634,7 +634,7 @@ static void test_folding(void) {
   DAW_CHAIN *ch = daw_rack_add_chain(rack, "One");
   daw_chain_add(ch, "daw.delay");
   rack->folded = 1;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   DAW_TEST_ASSERT(lo.n_panels == 2 && lo.n_slots == 0 && lo.panel[0].folded &&
                       lo.panel[0].w == DAW_UI_FOLD_W &&
                       lo.panel[0].h == 2 + 3 * DAW_UI_SLOT_H &&
@@ -646,7 +646,7 @@ static void test_folding(void) {
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_TITLE && h.panel == 0,
                   "a folded one: its title all down");
   rack->folded = 0;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   DAW_TEST_ASSERT(lo.n_panels == 3 && lo.n_slots > 0,
                   "unfolded: its chain back");
   daw_project_free(p);
@@ -671,18 +671,18 @@ static void test_split_knobs(void) {
     daw_rack_add_chain(rack, "c");
   }
   DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   const int whole = split_knobs(&lo, rack);
   rack->split = DAW_RACK_BANDS;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   const int three = split_knobs(&lo, rack);
   for (int k = 0; k < 3; k++) {
     daw_rack_add_chain(rack, "c");
   }
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   const int six = split_knobs(&lo, rack);
   rack->split = DAW_RACK_MID_SIDE;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   const int ms = split_knobs(&lo, rack);
   DAW_TEST_ASSERT(whole == 0 && three == 2 && six == 4 && ms == 0,
                   "split knobs: none whole, two for three bands, four for "
@@ -699,7 +699,7 @@ static void test_groups(void) {
   DAW_TRACK *t = daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1);
   DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.synth");
   DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   const DAW_UI_PANEL *pn = &lo.panel[0];
   const DAW_DEVICE_TYPE *ty = d->type;
   static const uint32_t ORDER[] = {0, 1, 2, 3, 4, 5, 6, 7, 9};
@@ -746,7 +746,7 @@ static void test_groups(void) {
   DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SLOT && h.index == src + 2,
                   "an amount hit across its width");
   d->params[daw_synth_mod_src(9)] = SYN_SRC_ENV2;
-  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 1, NULL, NULL, 0, 0);
   pn = &lo.panel[0];
   DAW_TEST_ASSERT(pn->mod_cols == 2,
                   "one knob row: three rows a column, the fourth past them");
@@ -827,7 +827,7 @@ static void test_pads(void) {
   daw_chain_add(daw_rack_add_pad(rack, "snare", 38), "daw.sampler");
   daw_chain_add(daw_rack_add_pad(rack, "open", 46), "daw.sampler");
   static DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0);
   const DAW_UI_PANEL *pp = &lo.panel[0];
   DAW_TEST_ASSERT(pp->pad_lo == 36 && pp->pad_rows == 4 &&
                       pp->own_w ==
@@ -848,7 +848,7 @@ static void test_pads(void) {
   /* a wider kit: from 32, six rows */
   daw_rack_add_pad(rack, "kick 2", 35);
   daw_rack_add_pad(rack, "splash", 55);
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0);
   DAW_TEST_ASSERT(lo.panel[0].pad_lo == 32 && lo.panel[0].pad_rows == 6,
                   "35 to 55: from 32 in six rows");
   daw_project_free(p);
@@ -872,7 +872,7 @@ static void test_rack_returns(void) {
   daw_rack_add_return(rack, "Hall");
   static DAW_UI_LAYOUT lo;
   shown_k = 0;
-  daw_ui_layout(&lo, &t->chain, 2, shown_fixed, NULL, 1, 0, 3);
+  daw_ui_layout(&lo, &t->chain, 2, shown_fixed, NULL, 1, 0x7u);
   const DAW_UI_PANEL *pp = &lo.panel[0];
   /* panels: the rack, the kick's sampler, the kick's mixer, the track's */
   const DAW_UI_PANEL *pm = &lo.panel[2], *tm = &lo.panel[3];
@@ -907,7 +907,7 @@ static void test_rack_returns(void) {
                       h2.kind == DAW_UI_HIT_RETURN_PRE && h2.index == 0,
                   "under the pads: B, A's Pre / Post at the end");
   shown_k = 2; /* A, past the pads' chains */
-  daw_ui_layout(&lo, &t->chain, 2, shown_fixed, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 2, shown_fixed, NULL, 0, 0);
   sends = 0;
   for (int i = 0; i < lo.n_slots; i++) {
     sends += !lo.panel[lo.slot[i].panel].dev &&
@@ -1004,7 +1004,7 @@ static void test_plugin_panel(void) {
   t->chain.n_devices = 1;
   daw_device_show(d, 5, 1);
   static DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0);
   DAW_TEST_ASSERT(lo.n_slots == 2 && lo.slot[0].param == 2 &&
                       lo.slot[1].param == 5 && lo.panel[0].n_groups == 0,
                   "the panel: the picked knobs only, no sections");
@@ -1558,7 +1558,7 @@ static void test_mapping(void) {
                   "refused");
   /* the knobs: the EQ's output is the macro's, the macro moves it */
   static DAW_UI_LAYOUT lo;
-  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   int s_out = -1, s_macro = -1, s_sel = -1, s_cut = -1;
   for (int i = 0; i < lo.n_slots; i++) {
     const DAW_DEVICE *d = lo.panel[lo.slot[i].panel].dev;
@@ -2094,7 +2094,7 @@ static void test_rack_mods(void) {
   DAW_DEVICE *out = daw_chain_add(&t2->chain, "udsp.clip");
   static DAW_UI_LAYOUT lo;
   uint32_t f[DAW_MOD_FIELDS];
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0);
   DAW_TEST_ASSERT(view_hit(&lo, DAW_UI_HIT_MOD_ADD, 0) &&
                       mod_knobs(&lo, rack, 0, f) == 0 &&
                       lo.panel[0].n_groups == 2,
@@ -2103,7 +2103,7 @@ static void test_rack_mods(void) {
   DAW_TEST_ASSERT(daw_ui_rack_mod_add(rack, 0, DAW_MOD_LFO) &&
                       !daw_ui_rack_mod_add(rack, 0, DAW_MOD_LFO),
                   "an LFO added (again: nothing to do)");
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0);
   int n = mod_knobs(&lo, rack, 0, f);
   DAW_TEST_ASSERT(view_hit(&lo, DAW_UI_HIT_MODULATOR, 0) &&
                       view_hit(&lo, DAW_UI_HIT_MOD_ADD, 1) && n == 6 &&
@@ -2115,7 +2115,7 @@ static void test_rack_mods(void) {
                   "in a group of its own; the next one's cell after it");
   rack->params[DAW_RACK_MOD(0, DAW_MOD_SYNC)] = 1.0f;
   daw_ui_rack_mod_add(rack, 0, DAW_MOD_RANDOM);
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0);
   n = mod_knobs(&lo, rack, 0, f);
   char name[32];
   DAW_TEST_ASSERT(
@@ -2126,7 +2126,7 @@ static void test_rack_mods(void) {
       "made random, synced (its fields kept): sync, the "
       "division, smooth, unipolar, retrig; \"Random 1\"");
   daw_ui_rack_mod_add(rack, 0, DAW_MOD_ENV);
-  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0, 0);
+  daw_ui_layout(&lo, &t->chain, 2, NULL, NULL, 0, 0);
   n = mod_knobs(&lo, rack, 0, f);
   DAW_TEST_ASSERT(
       n == 7 && f[0] == DAW_MOD_ATTACK && f[1] == DAW_MOD_A_SLOPE &&

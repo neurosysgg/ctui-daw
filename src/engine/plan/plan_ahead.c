@@ -76,10 +76,11 @@ void daw_plan_ahead_tracks(const DAW_PROJECT *p, uint32_t keep,
 }
 
 void daw_plan_ahead_settle(const DAW_PROJECT *p, uint8_t *ahead) {
-  /* a group with a live track inside is live (a parent comes before its
-   * children: from the last up, a grandparent hears of it too) */
+  /* a group with a live track inside is live, a return into it too (a
+   * parent comes before its children, a group before the returns: from
+   * the last up, a grandparent hears of it too) */
   for (size_t i = p->n_tracks; i-- > 0;) {
-    const int parent = p->tracks[i]->parent;
+    const int parent = daw_track_up(p, (int)i);
     if (!ahead[i] && parent >= 0) {
       ahead[parent] = 0;
     }

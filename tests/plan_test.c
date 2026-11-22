@@ -587,6 +587,60 @@ static void test_returns(void) {
   daw_project_free(p);
 }
 
+/* a return into a group (Bitwig's group FX tracks): summed into the
+ * group before its fader, fed from inside it alone -- not from outside,
+ * not by the group itself --, the group kept live; a sidechain through
+ * it back to the group a loop */
+static void test_return_into(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *g = daw_track_add(p, "g", DAW_TRACK_GROUP, -1);
+  DAW_TRACK *a = midi(p, "a", 0, 60, 1.0f);
+  DAW_TRACK *b = midi(p, "b", -1, 60, 1.0f);
+  DAW_TRACK *r = daw_track_add(p, "R", DAW_TRACK_RETURN, -1);
+  DAW_TRACK *r2 = daw_track_add(p, "R2", DAW_TRACK_RETURN, -1);
+  r->into = g->id;
+  r->chain.pre = 1;
+  g->chain.mixer.volume = 0.5f;
+  a->chain.mixer.send[0] = 0.5f;
+  b->chain.mixer.volume = 0.0f;
+  b->chain.mixer.send[0] = 1.0f; /* pre: would be heard if it reached */
+  g->chain.mixer.send[0] = 1.0f; /* a loop if it reached */
+  render(p, &got);
+  alone(&want, 60, 0.75f);
+  DAW_TEST_ASSERT(same(&got, &want),
+                  "a 1 + its send 0.5 in g, at 0.5: 0.75; b's and g's own "
+                  "sends don't reach it");
+  DAW_TEST_ASSERT(
+      daw_track_up(p, 3) == 0 && daw_track_up(p, 4) == -1 &&
+          daw_send_reaches(p, 1, 0) && !daw_send_reaches(p, 2, 0) &&
+          !daw_send_reaches(p, 0, 0) && daw_send_reaches(p, 3, 1) &&
+          daw_send_reaches(p, 0, 1) && daw_send_reaches(p, 2, 1),
+      "R sums into g, R2 into the master; R reached from a alone, R2 "
+      "from all, R too");
+  r2->into = g->id;
+  r->into = 0;
+  DAW_TEST_ASSERT(!daw_send_reaches(p, 3, 1) && daw_send_reaches(p, 1, 1),
+                  "a return into the master can't reach one into a group");
+  r->into = g->id;
+  uint8_t ahead[8];
+  daw_plan_ahead_tracks(p, 0, ahead);
+  const int live = !ahead[0] && ahead[1];
+  r->into = 0;
+  r2->into = 0;
+  daw_plan_ahead_tracks(p, 0, ahead);
+  DAW_TEST_ASSERT(live && ahead[0], "a group with a return into it is live");
+  r->into = 12345; /* a track gone */
+  DAW_TEST_ASSERT(daw_track_up(p, 3) == -1, "into nothing: the master");
+  r->into = g->id;
+  keyed(&r->chain, &KEYED, g, DAW_TAP_POST_FX);
+  char err[256] = "";
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  DAW_TEST_ASSERT(!pl && strstr(err, "loop"),
+                  "keyed by its own group: a loop (%s)", err);
+  daw_plan_free(pl);
+  daw_project_free(p);
+}
+
 /* d5b: a send moved while it plays glides there */
 static void test_live_send(void) {
   DAW_PROJECT *p = project();
@@ -1965,6 +2019,7 @@ int main(void) {
   test_receive();
   test_live_fader();
   test_returns();
+  test_return_into();
   test_live_send();
   test_live_heard();
   test_compensation();

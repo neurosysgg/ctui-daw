@@ -87,6 +87,9 @@
  *   returns  the same song, two return tracks (ctrl+alt+T): their lanes,
  *            the Mixer's strips; a send stepped by keys, another
  *            dragged, a return's Pre; undone; the help
+ *   retinto  the same song, a return (ctrl+alt+T), sine grouped: the
+ *            return's Output into the group from its header's menu, the
+ *            Mixer's sends (sine's alone)
  *   drumret  the starter project, a drum rack on a new track, two returns
  *            of its own (ctrl+alt+T in the devices), the first shown, its
  *            Pre; deleted, undone
@@ -633,6 +636,15 @@ static const CTUI_HARNESS_STEP returns_steps[] = {
     /* undone: Pre, the drag; the help */
     K("\x1a"), K("\x1a"), D, K("?"), D, K(CTUI_HK_ESC), Q, BYE};
 
+static const CTUI_HARNESS_STEP retinto_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("M"),
+    /* a return (ctrl+alt+T); the first track grouped (ctrl+G) */
+    K(CTRL_ALT_T), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K("\x07"), D,
+    /* the return's header menu: Output, into the group */
+    CTUI_HS_RCLICK(3, 13), D, K("p"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    /* the Mixer: sine's send into A, kick's and tri's none */
+    K(CTUI_HK_TAB), D, BYE};
+
 static const CTUI_HARNESS_STEP drumret_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a new MIDI track, a drum rack on it (the picker's Pad Rack) */
@@ -975,6 +987,7 @@ static const struct {
              {"takes", takes_steps, 0, 35, 110},
              {"mixer", mixer_steps, 1, 41, 110},
              {"returns", returns_steps, 1, 41, 110},
+             {"retinto", retinto_steps, 1, 41, 110},
              {"drumret", drumret_steps, 0, 41, 110},
              {"automation", automation_steps, 1, 41, 110},
              {"export", export_steps, 1, 41, 110},

@@ -152,11 +152,11 @@ DAW_MIX_HIT daw_mix_hit(const DAW_MIX_VIEW *v, const DAW_PROJECT *p, int row,
     } else if (v->pan_row >= 0 && row >= v->pan_row && row <= v->pan_text_row) {
       hit.kind = DAW_MIX_HIT_PAN;
     } else if (row >= v->send_row && row < v->send_row + v->n_sends) {
-      /* a send it has: a track's to every return, a return's to those
-       * after it, the master's none */
+      /* a send it has: to a return it reaches (daw_send_reaches), the
+       * master's none */
       const int k = row - v->send_row;
-      const int own = t ? daw_return_order(p, s->track) : DAW_SENDS;
-      hit.kind = t && k > own ? DAW_MIX_HIT_SEND : DAW_MIX_HIT_STRIP;
+      hit.kind = t && daw_send_reaches(p, s->track, k) ? DAW_MIX_HIT_SEND
+                                                       : DAW_MIX_HIT_STRIP;
       hit.send = hit.kind == DAW_MIX_HIT_SEND ? k : -1;
     } else if (row == v->button_row && t) {
       const int ret = t->kind == DAW_TRACK_RETURN;

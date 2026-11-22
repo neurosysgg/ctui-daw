@@ -308,8 +308,14 @@ static void send(CTX *c, DAW_TRACK *t, int s) {
     daw_dp_report(c, "sends to something other than a return track: dropped");
     return;
   }
-  if (k <= daw_return_order(c->p, daw_track_index(c->p, t))) {
+  const int from = daw_track_index(c->p, t);
+  if (k <= daw_return_order(c->p, from)) {
     daw_dp_report(c, "a return's send to itself or one before it: dropped");
+    return;
+  }
+  if (!daw_send_reaches(c->p, from, k)) {
+    daw_dp_report(c, "a send into a group's return from outside the group: "
+                     "dropped");
     return;
   }
   double g = 1;
@@ -403,13 +409,17 @@ void daw_dp_track(CTX *c, int tr, int parent, int *master_seen) {
                         : strstr(content, "audio")   ? DAW_TRACK_AUDIO
                         : !strcmp(content, "tracks") ? DAW_TRACK_GROUP
                                                      : DAW_TRACK_AUDIO;
+  uint32_t into = 0;
   if (!strcmp(role, "effect")) {
-    /* a return (d5b): in the master, twelve at most */
-    if (!nested && parent < 0 && daw_project_returns(c->p) < DAW_SENDS) {
+    /* a return (d5b), twelve at most; one inside a group (Bitwig's
+     * group FX tracks) a return into it */
+    if (!nested && daw_project_returns(c->p) < DAW_SENDS) {
       kind = DAW_TRACK_RETURN;
+      into = parent >= 0 ? c->p->tracks[parent]->id : 0;
+      parent = -1;
     } else {
       daw_dp_report(c,
-                    "return tracks inside a group or past %d: kept as audio "
+                    "return tracks holding tracks or past %d: kept as audio "
                     "tracks",
                     DAW_SENDS);
     }
@@ -430,6 +440,7 @@ void daw_dp_track(CTX *c, int tr, int parent, int *master_seen) {
     c->failed = 1;
     return;
   }
+  t->into = into;
   int index = daw_track_index(c->p, t);
   char color[16];
   daw_dp_attr_str(n, "color", color, sizeof color);

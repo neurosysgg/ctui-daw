@@ -752,8 +752,40 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
         act <= DAW_SCREEN_ARR_CLIP_COLOR + DAW_SCREEN_N_COLORS) {
       daw_screen_color_clip(s, act - DAW_SCREEN_ARR_CLIP_COLOR - 1);
     }
+    if (act >= DAW_SCREEN_ARR_INTO) {
+      const int i = act - DAW_SCREEN_ARR_INTO - 1;
+      daw_screen_return_into(s, daw_screen_track(s),
+                             i >= 0 && i < (int)s->p->n_tracks ? s->p->tracks[i]
+                                                               : NULL);
+    }
     return;
   }
+}
+
+void daw_screen_return_into(SCREEN *s, DAW_TRACK *t, const DAW_TRACK *g) {
+  const uint32_t id = g && g->kind == DAW_TRACK_GROUP ? g->id : 0;
+  if (!t || t->kind != DAW_TRACK_RETURN || t->into == id) {
+    return;
+  }
+  char err[256] = "";
+  const uint32_t was = t->into;
+  daw_screen_edit(s, "Return's output");
+  daw_edit_touch(s->h, &t->into, sizeof t->into);
+  t->into = id;
+  if (daw_engine_install(s->e, s->p, err, sizeof err)) {
+    daw_screen_done(s);
+    if (id) {
+      snprintf(s->msg, sizeof s->msg,
+               "Into %.200s: only its tracks' sends reach it.", g->name);
+    } else {
+      snprintf(s->msg, sizeof s->msg, "Into the master.");
+    }
+    return;
+  }
+  t->into = was;
+  daw_screen_done(s); /* nothing changed: nothing to undo */
+  daw_screen_reinstall(s);
+  daw_screen_fail(s, "%s", err);
 }
 
 void daw_screen_color_clip(SCREEN *s, int k) {

@@ -213,12 +213,12 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
     daw_screen_put_mid(s, c, row0 + v->pan_text_row, x, pan, w,
                        sel && s->mix_ctl == DAW_UI_MIXER_PAN ? &s->sel : st);
   }
-  /* the sends (d5b): the return's letter, a slider of its level; a
-   * return's own and those before it left blank */
-  const int own = t ? daw_return_order(s->p, i) : DAW_SENDS;
+  /* the sends (d5b): the return's letter, a slider of its level; those
+   * it can't reach left blank (a return's own and those before it, one
+   * into a group it isn't inside) */
   for (int snd = 0; snd < v->n_sends; snd++) {
     const int r = row0 + v->send_row + snd;
-    if (snd <= own) {
+    if (!t || !daw_send_reaches(s->p, i, snd)) {
       continue;
     }
     const int on = sel && s->mix_ctl == DAW_SCREEN_MIX_SEND + snd;
@@ -398,12 +398,11 @@ static void walk(SCREEN *s, int dir) {
 }
 
 /* whether the strip with the keys has control what: the volume, the
- * pan, a send to a return there is (a return's: one after it; the
- * master's none) */
+ * pan, a send to a return it reaches (daw_send_reaches; the master's
+ * none) */
 static int track_has(const SCREEN *s, int i, int what) {
   const int k = what - DAW_SCREEN_MIX_SEND;
-  return k < 0 || (i >= 0 && k < daw_project_returns(s->p) &&
-                   k > daw_return_order(s->p, i));
+  return k < 0 || (i >= 0 && daw_send_reaches(s->p, i, k));
 }
 
 static int has_ctl(const SCREEN *s, int what) {

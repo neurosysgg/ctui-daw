@@ -718,13 +718,16 @@ void daw_plan_build_track(BUILD *b, int i, uint32_t buf) {
 }
 
 /* track i's sends from tb (its devices' output) into the returns: before
- * its fader into a return that's pre, else through it too; a return's
- * only into those after it. Every one, off or not (d9a): one at 0 is
- * skipped while it stays there, and turned on it glides in. */
+ * its fader into a return that's pre, else through it too; only those
+ * it reaches (daw_send_reaches: a return's into those after it, one
+ * into a group from inside it). Every one, off or not (d9a): one at 0
+ * is skipped while it stays there, and turned on it glides in. */
 void daw_plan_track_sends(BUILD *b, int i, uint32_t tb) {
   const DAW_TRACK *t = b->p->tracks[i];
-  const int own = t->kind == DAW_TRACK_RETURN ? i - b->first_ret : -1;
-  for (int k = own + 1; k < b->n_ret; k++) {
+  for (int k = 0; k < b->n_ret; k++) {
+    if (!daw_send_reaches(b->p, i, k)) {
+      continue;
+    }
     const int pre = b->p->tracks[b->first_ret + k]->chain.pre;
     daw_plan_emit(
         b, (OP){.kind = OP_MIX,
@@ -738,13 +741,15 @@ void daw_plan_track_sends(BUILD *b, int i, uint32_t tb) {
   }
 }
 
-/* the tracks inside group (-1: the master) summed into buf */
+/* the tracks inside group (-1: the master) summed into buf, then the
+ * returns into it (the returns are the last tracks: every send into
+ * them made by then) */
 static void build_children(BUILD *b, int group, uint32_t buf) {
   const DAW_PROJECT *p = b->p;
   daw_plan_emit(b, (OP){.kind = OP_CLEAR, .dst = buf});
   for (size_t i = 0; i < p->n_tracks && !b->failed; i++) {
     const DAW_TRACK *t = p->tracks[i];
-    if (t->parent != group) {
+    if (daw_track_up(p, (int)i) != group) {
       continue;
     }
     /* a sidechain's source was built ahead, into a buffer of its own */
@@ -793,7 +798,7 @@ static int heard(BUILD *b) {
   for (size_t i = 0; i < p->n_tracks; i++) {
     const DAW_TRACK *t = p->tracks[i];
     pl->heard[i] = (HEARD){.id = t->id,
-                           .parent = t->parent,
+                           .parent = daw_track_up(p, (int)i),
                            .ret = t->kind == DAW_TRACK_RETURN,
                            .mute = (uint8_t)!!t->chain.mixer.mute,
                            .solo = (uint8_t)!!t->chain.mixer.solo};

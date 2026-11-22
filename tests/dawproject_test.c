@@ -530,6 +530,45 @@ static const char *RETURNS =
     "value=\"1\"/></Points>"
     "</Lanes></Lanes></Arrangement></Project>";
 
+/* an effect track inside a group (Bitwig's group FX track): a return
+ * into the group; a send from outside dropped */
+static const char GROUP_FX[] =
+    "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/>"
+    "</Transport><Structure>"
+    "<Track contentType=\"tracks\" name=\"Pre\" id=\"g\"><Channel "
+    "role=\"submix\" id=\"gc\"/>"
+    "<Track contentType=\"notes\" name=\"Keys\" id=\"k\"><Channel "
+    "role=\"regular\" id=\"kc\"><Sends><Send destination=\"fxc\">"
+    "<Volume value=\"0.5\" unit=\"linear\"/></Send></Sends></Channel>"
+    "</Track>"
+    "<Track contentType=\"audio\" name=\"FX\" id=\"fx\"><Channel "
+    "role=\"effect\" id=\"fxc\"/></Track></Track>"
+    "<Track contentType=\"notes\" name=\"Out\" id=\"o\"><Channel "
+    "role=\"regular\" id=\"oc\"><Sends><Send destination=\"fxc\">"
+    "<Volume value=\"1\" unit=\"linear\"/></Send></Sends></Channel>"
+    "</Track></Structure></Project>";
+
+static void test_group_fx(void) {
+  char err[256], *report = NULL;
+  DAW_PROJECT *p = daw_dawproject_parse(GROUP_FX, strlen(GROUP_FX), RATE, NULL,
+                                        &report, err, sizeof err);
+  DAW_TEST_ASSERT(p && p->n_tracks == 4, "read (%s)", p ? "" : err);
+  if (!p) {
+    free(report);
+    return;
+  }
+  const DAW_TRACK *g = p->tracks[0], *k = p->tracks[1], *o = p->tracks[2],
+                  *fx = p->tracks[3];
+  DAW_TEST_ASSERT(fx->kind == DAW_TRACK_RETURN && fx->parent == -1 &&
+                      fx->into == g->id && k->parent == 0 &&
+                      near(k->chain.mixer.send[0], 0.5, 1e-6) &&
+                      o->chain.mixer.send[0] == 0.0f && report &&
+                      strstr(report, "from outside the group"),
+                  "FX a return into Pre, Keys' send kept, Out's dropped");
+  free(report);
+  daw_project_free(p);
+}
+
 static void test_returns(void) {
   char err[256], *report = NULL;
   DAW_PROJECT *p = daw_dawproject_parse(RETURNS, strlen(RETURNS), RATE, NULL,
@@ -823,6 +862,7 @@ static void test_import(void) {
 
 int main(void) {
   test_returns();
+  test_group_fx();
   if (!mkdtemp(dir)) {
     return 1;
   }

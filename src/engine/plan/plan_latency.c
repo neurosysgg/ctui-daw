@@ -8,9 +8,9 @@
  * before a track tapped by its own chain or its children's, before a
  * group whose child it is; a loop fails the build. */
 
-/* t is s or inside it */
+/* t is s or inside it (a return inside the group it goes into) */
 static int inside(const DAW_PROJECT *p, int t, int s) {
-  for (; t >= 0; t = p->tracks[t]->parent) {
+  for (; t >= 0; t = daw_track_up(p, t)) {
     if (t == s) {
       return 1;
     }

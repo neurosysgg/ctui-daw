@@ -185,6 +185,8 @@ enum {
   DAW_SCREEN_ARR_COLOR = 256,
   /* the same for the clip at the cursor */
   DAW_SCREEN_ARR_CLIP_COLOR = 512,
+  /* + 0: a return's output into the master; + 1 + i: into group track i */
+  DAW_SCREEN_ARR_INTO = 1024,
 };
 /* the piano roll's (daw_screen_roll_act) */
 enum {

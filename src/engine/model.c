@@ -232,6 +232,41 @@ int daw_return_track(const DAW_PROJECT *p, int k) {
   return k >= 0 && i < p->n_tracks ? (int)i : -1;
 }
 
+int daw_track_up(const DAW_PROJECT *p, int i) {
+  const DAW_TRACK *t = p->tracks[i];
+  if (t->kind != DAW_TRACK_RETURN || !t->into) {
+    return t->parent;
+  }
+  for (size_t g = 0; g < p->n_tracks; g++) {
+    if (p->tracks[g]->id == t->into) {
+      return p->tracks[g]->kind == DAW_TRACK_GROUP ? (int)g : -1;
+    }
+  }
+  return -1;
+}
+
+int daw_send_reaches(const DAW_PROJECT *p, int i, int k) {
+  const int r = daw_return_track(p, k);
+  if (r < 0 || k <= daw_return_order(p, i)) {
+    return 0;
+  }
+  const int g = daw_track_up(p, r);
+  if (g < 0) {
+    return 1;
+  }
+  /* a return from where its output lands (a group, or itself) */
+  int t = p->tracks[i]->kind == DAW_TRACK_RETURN ? daw_track_up(p, i) : i;
+  if (t == g && p->tracks[i]->kind != DAW_TRACK_RETURN) {
+    return 0; /* the group into its own return: a loop */
+  }
+  for (; t >= 0; t = p->tracks[t]->parent) {
+    if (t == g) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 DAW_TRACK *daw_track_add(DAW_PROJECT *p, const char *name, DAW_TRACK_KIND kind,
                          int parent) {
   const int ret = kind == DAW_TRACK_RETURN;

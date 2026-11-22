@@ -20,7 +20,7 @@ A zip holding `project.xml`, its audio and its plugins' states.
 
 | Comes across | How |
 | --- | --- |
-| Tracks | nested ones as groups, the master, effect tracks as returns (up to 12, not inside a group) |
+| Tracks | nested ones as groups, the master, effect tracks as returns (up to 12). One inside a group becomes a return into that group; sends to it from outside the group are reported and dropped |
 | Mixer | volume, pan, mute, solo, sends to return tracks |
 | Tempo and time signature | with changes; linear points as ramps |
 | Markers | on the ruler |

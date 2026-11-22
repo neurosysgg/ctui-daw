@@ -166,10 +166,14 @@ static void relayout(SCREEN *s, int rows, int cols) {
   knob_rows = knob_rows < 1 ? 1 : (knob_rows > 3 ? 3 : knob_rows);
   DAW_TRACK *t = daw_screen_track(s);
   if (t) {
-    /* its sends (d5b): to every return, a return's to those after it */
+    /* its sends (d5b): to the returns it reaches (a return's to those
+     * after it, one into a group from inside it) */
+    uint32_t sends = 0;
+    for (int k = 0; k < daw_project_returns(s->p); k++) {
+      sends |= (uint32_t)daw_send_reaches(s->p, s->track, k) << k;
+    }
     daw_ui_layout(&s->lo, &t->chain, knob_rows, daw_screen_shown_chain, s, 1,
-                  daw_return_order(s->p, s->track) + 1,
-                  daw_project_returns(s->p));
+                  sends);
   } else {
     s->lo.n_panels = s->lo.n_slots = 0;
     s->lo.w = s->lo.h = 0;

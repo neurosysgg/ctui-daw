@@ -107,6 +107,29 @@ static void header_menu(SCREEN *s, int row, int col) {
       .act = DAW_SCREEN_ACT_ARR,
       .arg = DAW_SCREEN_ARR_SOLO,
       .flags = t->chain.mixer.solo ? CTUI_POPMENU_CHECKED : 0};
+  if (t->kind == DAW_TRACK_RETURN) {
+    /* where it goes: the master or a group (its tracks alone reach it) */
+    CTUI_POPMENU_ITEM *outs = s->menu_sub[6];
+    const int up = daw_track_up(s->p, daw_track_index(s->p, t));
+    int k = 0;
+    outs[k++] = (CTUI_POPMENU_ITEM){
+        .label = "&Master",
+        .act = DAW_SCREEN_ACT_ARR,
+        .arg = DAW_SCREEN_ARR_INTO,
+        .flags = CTUI_POPMENU_RADIO | (up < 0 ? CTUI_POPMENU_CHECKED : 0)};
+    for (size_t i = 0; i < s->p->n_tracks && k < 64; i++) {
+      if (s->p->tracks[i]->kind == DAW_TRACK_GROUP) {
+        outs[k++] = (CTUI_POPMENU_ITEM){
+            .label = daw_screen_menu_text(s, "%s", s->p->tracks[i]->name),
+            .act = DAW_SCREEN_ACT_ARR,
+            .arg = DAW_SCREEN_ARR_INTO + 1 + (int)i,
+            .flags =
+                CTUI_POPMENU_RADIO | (up == (int)i ? CTUI_POPMENU_CHECKED : 0)};
+      }
+    }
+    it[n++] =
+        (CTUI_POPMENU_ITEM){.label = "Out&put", .sub = outs, .sub_count = k};
+  }
   if (t->kind == DAW_TRACK_GROUP) {
     it[n++] =
         (CTUI_POPMENU_ITEM){.label = "&Fold",

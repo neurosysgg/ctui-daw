@@ -500,6 +500,12 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
   if (t->lane_rows) {
     ctui_buf_printf(b, " \"lane_rows\": %d,", t->lane_rows);
   }
+  /* a return into a group: the group's file id (none outside a preset's) */
+  const uint32_t into =
+      t->kind == DAW_TRACK_RETURN && t->into ? file_track(w, t->into) : 0;
+  if (into) {
+    ctui_buf_printf(b, " \"into\": %" PRIu32 ",", into);
+  }
   if (t->kind == DAW_TRACK_AUDIO) {
     static const char *const MONITOR[] = {"auto", "in", "off"};
     indent(b, in + 1);

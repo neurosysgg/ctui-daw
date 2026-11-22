@@ -534,6 +534,10 @@ int daw_reader_tracks(READER *r, const CTUI_JSON *v) {
       fail(r, "%s", "out of memory");
       return 0;
     }
+    /* the group's file id for now, its id once every track's read */
+    t->into = t->kind == DAW_TRACK_RETURN
+                  ? ctui_json_uint(ctui_json_get(tv, "into"), 0)
+                  : 0;
     t->folded = t->kind == DAW_TRACK_GROUP &&
                 ctui_json_bool(ctui_json_get(tv, "folded"), 0);
     t->color = daw_color_parse(ctui_json_str(ctui_json_get(tv, "color"), ""));
@@ -589,6 +593,13 @@ int daw_reader_tracks(READER *r, const CTUI_JSON *v) {
         t->n_takes && ctui_json_bool(ctui_json_get(tv, "takes_shown"), 0);
     if (!read_automation(r, t, ctui_json_get(tv, "automation"))) {
       return 0;
+    }
+  }
+  for (size_t i = 0; i < r->n_tracks; i++) { /* the returns' groups */
+    DAW_TRACK *t = r->tracks[i].obj;
+    if (t->into) {
+      const DAW_TRACK *g = map_find(r->tracks, r->n_tracks, t->into);
+      t->into = g && g->kind == DAW_TRACK_GROUP ? g->id : 0;
     }
   }
   return 1;

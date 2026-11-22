@@ -1,4 +1,6 @@
-/* An EQ's curve on its panel (ui/curve.h): its response in braille over
+/* An EQ's curve on its panel (ui/curve.h): the spectrum of what it puts
+ * out behind (its tap, watched while it's drawn: engine/monitors'
+ * DAW_MON_TAP, analysed as the Spectrum's), its response in braille over
  * 10 Hz .. 22 kHz on +-18 dB, the dB figures before it, the frequencies
  * under it, each band's node its number -- the focused one's selected,
  * the picked band's (its knobs the ones shown) in the accent, one off
@@ -8,6 +10,11 @@
  * (ui/curve.h's paint: to the pixel), as the band display's. */
 
 #include "screen_internal.h"
+
+#include "engine/effects/eq8.h"
+
+/* the eighths of a cell a column's top fills */
+static const char *const BLOCKS[] = {" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇"};
 
 /* d's image slot (the one longest unseen reused) */
 static int curve_slot(SCREEN *s, const DAW_DEVICE *d) {
@@ -25,7 +32,10 @@ static int curve_slot(SCREEN *s, const DAW_DEVICE *d) {
     char name[32];
     snprintf(name, sizeof name, "curve-%d", at);
     daw_screen_img_drop(&s->curves[at].img, name);
+    daw_mon_view_free(s->curves[at].spectrum);
+    s->curves[at].spectrum = daw_mon_view_new(&daw_mon_spectrum_type);
     s->curves[at].id = d->id;
+    s->curves[at].last_ms = daw_screen_now_ms();
   }
   s->curves[at].seen = tick;
   return at;
@@ -36,7 +46,33 @@ void daw_screen_curve_free(SCREEN *s) {
     char name[32];
     snprintf(name, sizeof name, "curve-%d", i);
     daw_screen_img_drop(&s->curves[i].img, name);
+    daw_mon_view_free(s->curves[i].spectrum);
+    s->curves[i].spectrum = NULL;
   }
+}
+
+/* slot's spectrum on: the instance's tap watched for half a second more
+ * and read (none playing: silence, what's shown falling away); its bands,
+ * NULL none */
+static const float *spectrum(SCREEN *s, int slot, const DAW_DEVICE *d,
+                             uint32_t rate) {
+  DAW_MON_VIEW *v = s->curves[slot].spectrum;
+  if (!v) {
+    return NULL;
+  }
+  const long long now = daw_screen_now_ms();
+  double dt = (double)(now - s->curves[slot].last_ms) / 1000.0;
+  dt = dt < 0.0 ? 0.0 : (dt > 1.0 ? 1.0 : dt);
+  s->curves[slot].last_ms = now;
+  const void *st = d->bypass ? NULL : daw_screen_instance(s, d);
+  static float x[2 * DAW_MON_TAP_FRAMES];
+  if (st) {
+    DAW_MON_TAP *tap = daw_eq8_tap(st);
+    daw_mon_tap_watch(tap, rate / 2);
+    daw_mon_tap_read(tap, x, DAW_MON_TAP_FRAMES);
+  }
+  daw_mon_view_feed(v, st ? x : NULL, DAW_MON_TAP_FRAMES, rate, dt);
+  return daw_mon_view_bands(v);
 }
 
 /* the panel's slot for param, -1 none */
@@ -99,13 +135,14 @@ void daw_screen_curve_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
   }
   /* the plot: an image, or the braille */
   const int slot = curve_slot(s, d);
+  const float *bands = spectrum(s, slot, d, rate);
   DAW_SCREEN_BAND_IMG *im = &s->curves[slot].img;
   int cw, ch;
   unsigned char *px = daw_screen_img_pixels(s, im, r0, x0, w, h, &cw, &ch);
   int drawn = 0;
   if (px) {
-    daw_ui_curve_paint(d, &cv, rate, picked, focus, off, &daw_ui_curve_colors,
-                       w, h, cw, ch, px);
+    daw_ui_curve_paint(d, &cv, rate, bands, picked, focus, off,
+                       &daw_ui_curve_colors, w, h, cw, ch, px);
     char name[32];
     snprintf(name, sizeof name, "curve-%d", slot);
     drawn = daw_screen_img_put(s, c, im, name, r0, x0, w, h);
@@ -114,6 +151,20 @@ void daw_screen_curve_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
     uint32_t cells[256 * 64];
     if ((size_t)w * (size_t)h <= sizeof cells / sizeof *cells) {
       daw_ui_curve_braille(d, rate, w, h, cells);
+      /* the spectrum: a column a cell, eighths of block, under the rest */
+      int up[256];
+      if (bands && w <= 256) {
+        daw_ui_curve_spectrum(bands, w, h, up);
+        for (int x = 0; x < w; x++) {
+          for (int y = 0; y < h && up[x] > 0; y++) {
+            const int e = up[x] - 8 * (h - 1 - y);
+            if (e > 0) {
+              daw_screen_area_text(s, c, r0 + y, x0 + x,
+                                   e >= 8 ? "█" : BLOCKS[e], 1, &s->spec, 0);
+            }
+          }
+        }
+      }
       /* the 0 dB row under the curve */
       const int zero = r0 + h - 1 - (int)lround(daw_ui_curve_y(0.0f, h));
       for (int y = 0; y < h; y++) {

@@ -74,6 +74,44 @@ uint64_t daw_mon_ring_read(const DAW_MON_RING *r, float *out, uint32_t frames) {
   return w;
 }
 
+/* --- a device's small tap ------------------------------------------------- */
+
+void daw_mon_tap_write(DAW_MON_TAP *t, const float *io, uint32_t frames) {
+  const uint32_t want = atomic_load_explicit(&t->watch, memory_order_relaxed);
+  if (!want) {
+    return;
+  }
+  atomic_store_explicit(&t->watch, want > frames ? want - frames : 0,
+                        memory_order_relaxed);
+  const uint64_t w = atomic_load_explicit(&t->written, memory_order_relaxed);
+  uint32_t at = 2 * (uint32_t)(w % DAW_MON_TAP_FRAMES);
+  for (uint32_t i = 0; i < 2 * frames; i++) {
+    atomic_store_explicit(&t->data[at], bits_of(io[i]), memory_order_relaxed);
+    at = at + 1 == 2 * DAW_MON_TAP_FRAMES ? 0 : at + 1;
+  }
+  atomic_store_explicit(&t->written, w + frames, memory_order_release);
+}
+
+void daw_mon_tap_watch(DAW_MON_TAP *t, uint32_t frames) {
+  atomic_store_explicit(&t->watch, frames, memory_order_relaxed);
+}
+
+uint64_t daw_mon_tap_read(const DAW_MON_TAP *t, float *out, uint32_t frames) {
+  frames = frames > DAW_MON_TAP_FRAMES ? DAW_MON_TAP_FRAMES : frames;
+  const uint64_t w = atomic_load_explicit((_Atomic uint64_t *)&t->written,
+                                          memory_order_acquire);
+  const uint32_t have = (uint32_t)(w < frames ? w : frames);
+  const uint32_t none = frames - have;
+  memset(out, 0, (size_t)none * 2 * sizeof *out);
+  uint32_t at = 2 * (uint32_t)((w - have) % DAW_MON_TAP_FRAMES);
+  for (uint32_t i = 0; i < 2 * have; i++) {
+    out[2 * none + i] = float_of(atomic_load_explicit(
+        (_Atomic uint32_t *)&t->data[at], memory_order_relaxed));
+    at = at + 1 == 2 * DAW_MON_TAP_FRAMES ? 0 : at + 1;
+  }
+  return w;
+}
+
 /* --- Loudness ------------------------------------------------------------ */
 
 typedef struct {

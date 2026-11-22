@@ -64,6 +64,7 @@ typedef struct {
   int live;
   BAND band[EQ8_BANDS];
   UDSP_SMOOTH scale, out; /* scale a fraction, out a gain */
+  DAW_MON_TAP tap;        /* what it puts out, for its spectrum */
 } EQ8;
 
 static size_t eq8_size(const DAW_SETUP *s) {
@@ -217,8 +218,14 @@ static void eq8_render(void *st, float *io, uint32_t frames) {
 static const DAW_SPLIT SPLIT = {eq8_set, NULL, eq8_render};
 
 static void eq8_process(void *st, const DAW_PROCESS *p) {
-  ((EQ8 *)st)->live = 1;
+  EQ8 *e = st;
+  e->live = 1;
   daw_process_split(st, p, &SPLIT);
+  daw_mon_tap_write(&e->tap, p->io, p->frames);
+}
+
+DAW_MON_TAP *daw_eq8_tap(const void *state) {
+  return &((EQ8 *)(uintptr_t)state)->tap;
 }
 
 static void eq8_idle(void *st, uint32_t frames) {

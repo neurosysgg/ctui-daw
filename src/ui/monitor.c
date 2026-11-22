@@ -375,6 +375,23 @@ void daw_mon_view_update(DAW_MON_VIEW *v, const void *state,
   }
 }
 
+void daw_mon_view_feed(DAW_MON_VIEW *v, const float *x, uint32_t frames,
+                       uint32_t rate, double dt) {
+  float params[SP_PARAMS];
+  for (uint32_t i = 0; i < SP_PARAMS; i++) {
+    params[i] = daw_mon_spectrum_type.params[i].def;
+  }
+  params[SP_SIZE] = 0; /* (its shortest: 4 x 2048 frames, the tap's) */
+  params[SP_FREEZE] = 0;
+  frames = frames > DAW_MON_TAP_FRAMES ? DAW_MON_TAP_FRAMES : frames;
+  memset(v->x, 0, sizeof v->x);
+  if (x) {
+    memcpy(v->x + 2 * (MON_FRAMES - frames), x, 2 * frames * sizeof *x);
+  }
+  v->live = x != NULL;
+  update_spectrum(v, params, rate ? rate : 48000, dt);
+}
+
 /* --- the lines ------------------------------------------------------------ */
 
 DAW_MON_TEXT daw_mon_text(const DAW_DEVICE_TYPE *t) {

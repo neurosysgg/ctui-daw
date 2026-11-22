@@ -175,11 +175,19 @@ the curve comes before the band's knobs though their parameters come first.
 q). Looked at painted to a PNG and in the screens case (the drag, the keys,
 the wheel).
 
-Open: the spectrum behind the curve. The engine would copy the EQ's output
-into a ring the UI reads (the monitors' way), but DAW_MON_RING is 64 k frames
-(512 KB an instance) and written every block; an EQ's wants ~8 k and only
-while it's on screen (a countdown the UI refreshes, the realtime side
-writing while it's non-zero). Weighed before doing.
+**Its spectrum (session 122, decided: the reduced buffer).** The monitors'
+ring is 64 k frames (512 KB an instance) written every block; an EQ's is a
+DAW_MON_TAP (engine/monitors/monitor.h): 8 k frames (64 KB, the Spectrum's
+shortest analysis, 4 x 2048) written only while watched -- the UI sets `watch`
+to half a second of frames every frame it draws the curve, process() counts it
+down (relaxed atomics; a lost refresh is the next frame's) -- so an EQ off
+screen costs a load a block. Its output, after the band's gains. The UI feeds
+the frames to the Spectrum's own analysis (daw_mon_view_feed, at its defaults
+but its size), its 512 bands on their own scale (-90 .. 0 dB, foot to head)
+behind the curve: block eighths in the cells, a column of px under kitty.
+monitor_test (unwatched nothing; watched its output, the watch run out; fed, a
+tone's level; silence falling), ui_test (its heights, its pixels). Painted with
+noise and a tone and looked at.
 
 Next: the dynamics family (one transfer curve, six devices).
 

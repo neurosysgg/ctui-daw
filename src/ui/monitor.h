@@ -42,6 +42,13 @@ void daw_mon_view_free(DAW_MON_VIEW *v);
 void daw_mon_view_update(DAW_MON_VIEW *v, const void *state,
                          const float *params, uint32_t rate, double dt);
 
+/* a spectrum view (daw_mon_view_new(&daw_mon_spectrum_type)) dt seconds
+ * on, of frames (interleaved, <= DAW_MON_TAP_FRAMES; the newest last;
+ * NULL: silence) at the Spectrum's defaults -- a device's own tap's (an
+ * EQ's, behind its curve) */
+void daw_mon_view_feed(DAW_MON_VIEW *v, const float *x, uint32_t frames,
+                       uint32_t rate, double dt);
+
 /* the w x h picture (every pixel written, opaque): key_root and key_scale
  * the song's (scale.h), the keys' overlay marks what's in key */
 void daw_mon_view_paint(const DAW_MON_VIEW *v, const float *params,

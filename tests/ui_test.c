@@ -34,6 +34,7 @@
 #include "ui/mapping.h"
 #include "ui/mixer.h"
 #include "ui/modmatrix.h"
+#include "ui/monitor.h"
 #include "ui/paramlist.h"
 #include "ui/picker.h"
 #include "ui/rackmod.h"
@@ -1140,7 +1141,7 @@ static void test_curve(void) {
   enum { CW = 10, CH = 20 };
   static unsigned char px[W * CW * H * CH * 4];
   const DAW_UI_CURVE_COLORS *k = &daw_ui_curve_colors;
-  daw_ui_curve_paint(d, &cv, 48000, 2, -1, 0, k, W, H, CW, CH, px);
+  daw_ui_curve_paint(d, &cv, 48000, NULL, 2, -1, 0, k, W, H, CW, CH, px);
 #define PX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
   const int nx = (int)lround((daw_ui_curve_x(250.0f, W) + 0.5) * CW),
             ny = (int)lround(H * CH - (daw_ui_curve_y(12.0f, H) + 0.5) * CH),
@@ -1156,6 +1157,26 @@ static void test_curve(void) {
                       !memcmp(PX(n1 + 3, zy + 1), k->off, 3),
                   "the third's disc, ringed, the lift under it; the line on "
                   "0 dB; the first's disc grey");
+  /* the spectrum behind: -45 dB from 1 kHz up (half way up its scale),
+   * nothing under */
+  static float bands[DAW_MON_BANDS];
+  for (int i = 0; i < DAW_MON_BANDS; i++) {
+    bands[i] = daw_mon_band_hz(i) >= 1000.0 ? -45.0f : -200.0f;
+  }
+  int up[W];
+  daw_ui_curve_spectrum(bands, W, H, up);
+  const int at1k = (int)ceil(daw_ui_curve_x(1100.0f, W));
+  DAW_TEST_ASSERT(up[at1k] == 4 * H && up[at1k + 3] == 4 * H && up[2] == 0,
+                  "a column half the plot's height over 1 kHz (%d eighths), "
+                  "none under",
+                  up[at1k]);
+  daw_ui_curve_paint(d, &cv, 48000, bands, 2, -1, 0, k, W, H, CW, CH, px);
+  const int sx = (int)lround((daw_ui_curve_x(4000.0f, W) + 0.5) * CW);
+  DAW_TEST_ASSERT(!memcmp(PX(sx, H * CH - 3), k->spectrum, 3) &&
+                      !memcmp(PX(sx, 3), k->bg, 3) &&
+                      !memcmp(PX(3, H * CH - 3), k->bg, 3),
+                  "painted: the spectrum at its foot over 1 kHz, not above "
+                  "its level, not under 1 kHz");
 #undef PX
   DAW_UI_CURVE_GEO g;
   daw_ui_curve_geo(64, 12, &g);

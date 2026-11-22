@@ -13,6 +13,7 @@
 #include "rt_guard.h"
 
 #include "analysis/chroma.h"
+#include "engine/effects/eq8.h"
 #include "engine/model.h"
 #include "engine/monitors/monitor.h"
 #include "engine/plan/plan.h"
@@ -386,6 +387,71 @@ static void test_spectrum(void) {
   free(d.st);
 }
 
+/* g2: an EQ's tap (DAW_MON_TAP) -- nothing written unwatched; watched,
+ * its output, the watch counted down to none and the writes stopping;
+ * all under the realtime guard; its spectrum fed as the Spectrum's */
+static void test_eq_tap(void) {
+  DEV d = dev_new(&daw_eq8_type);
+  d.t->set_param(d.st, EQ8_BAND(2) + EQ8_GAIN, 6.0f);
+  DAW_MON_TAP *tap = daw_eq8_tap(d.st);
+  const int a6[] = {93}; /* 1760 Hz */
+  const size_t frames = 4 * BLOCK;
+  float *x = tones(a6, 1, 1, 0.5f, 3 * frames), io[2 * BLOCK];
+  float *out = calloc(2 * frames, sizeof *out);
+  DAW_TRANSPORT tr = {.rate = RATE, .playing = 1};
+  /* run frames of x from at through it: its output kept in out */
+  size_t at = 0;
+#define RUN()                                                                  \
+  for (size_t k = 0; k < frames; k += BLOCK) {                                 \
+    memcpy(io, x + 2 * (at + k), sizeof io);                                   \
+    const DAW_PROCESS p = {.io = io, .frames = BLOCK, .transport = &tr};       \
+    daw_rt_guarded = 1;                                                        \
+    d.t->process(d.st, &p);                                                    \
+    daw_rt_guarded = 0;                                                        \
+    memcpy(out + 2 * k, io, sizeof io);                                        \
+  }                                                                            \
+  at += frames
+  RUN();
+  DAW_TEST_ASSERT(atomic_load(&tap->written) == 0,
+                  "unwatched: nothing written");
+  daw_mon_tap_watch(tap, (uint32_t)(3 * BLOCK));
+  RUN();
+  float got[2 * 4 * BLOCK];
+  const uint64_t w = daw_mon_tap_read(tap, got, 3 * BLOCK);
+  DAW_TEST_ASSERT(w == 3 * BLOCK && atomic_load(&tap->watch) == 0 &&
+                      !memcmp(got, out, sizeof(float) * 2 * 3 * BLOCK),
+                  "watched for three blocks: their output, then the watch "
+                  "run out (%llu written)",
+                  (unsigned long long)w);
+  RUN();
+  DAW_TEST_ASSERT(daw_mon_tap_read(tap, got, 4 * BLOCK) == 3 * BLOCK &&
+                      got[0] == 0.0f,
+                  "run out: nothing more; what was never written reads 0");
+#undef RUN
+  /* its spectrum: the tone at its level, 6 dB up (the third band's bell
+   * isn't near it: as it came) */
+  float *long_x = tones(a6, 1, 1, 0.5f, DAW_MON_TAP_FRAMES);
+  DAW_MON_VIEW *v = daw_mon_view_new(&daw_mon_spectrum_type);
+  daw_mon_view_feed(v, long_x, DAW_MON_TAP_FRAMES, RATE, 0.033);
+  const float *b = daw_mon_view_bands(v);
+  const float tilt =
+      daw_mon_spectrum_type.params[SP_TILT].def * (float)log2(1760.0 / 1000.0);
+  DAW_TEST_ASSERT(fabsf(b[daw_mon_band_at(1760.0)] - tilt + 6.0f) < 2.5f &&
+                      b[daw_mon_band_at(300.0)] < -50.0f,
+                  "fed: 1760 Hz at -6 dB and the tilt (%.1f), 300 Hz down",
+                  (double)b[daw_mon_band_at(1760.0)]);
+  for (int i = 0; i < 60; i++) {
+    daw_mon_view_feed(v, NULL, 0, RATE, 0.1);
+  }
+  DAW_TEST_ASSERT(b[daw_mon_band_at(1760.0)] < -80.0f,
+                  "fed silence: it falls away");
+  daw_mon_view_free(v);
+  free(long_x);
+  free(out);
+  free(x);
+  free(d.st);
+}
+
 /* --- notes ---------------------------------------------------------------- */
 
 static void test_notes(void) {
@@ -614,6 +680,7 @@ int main(void) {
   test_ring_threads();
   test_loudness();
   test_spectrum();
+  test_eq_tap();
   test_notes();
   test_scope();
   test_stereo();

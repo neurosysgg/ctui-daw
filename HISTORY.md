@@ -49,7 +49,15 @@ The band display's kitty image code shared (daw_screen_img_pixels / _put /
 _drop). ui_test (the nodes' slots and pairs, a press both ways, the picked
 band's knobs, the braille's rows, the pixels); a curve case in tools/screens.c
 (a node dragged, the wheel, the keys on its gain, the first band clicked and
-turned on). devices.md, manual.md. The spectrum behind it left open (the note).
+turned on). devices.md, manual.md.
+
+**Its spectrum** (decided: the reduced buffer, the note): a DAW_MON_TAP
+(engine/monitors/monitor.h), 8 k frames written only while the screen watches
+(a countdown it refreshes each frame, process() counts down), the EQ's output
+into it (daw_eq8_tap); the UI feeds it to the Spectrum's analysis
+(daw_mon_view_feed) and draws its bands behind the curve. monitor_test (the tap
+unwatched, watched, run out; the feed), ui_test (heights, pixels). make check
+clean (its TSan stage the tap's).
 
 ## Session 121: the Multiband Compressor's band display (2026-11-22)
 

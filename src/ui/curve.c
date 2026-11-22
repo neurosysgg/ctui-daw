@@ -5,6 +5,7 @@
 
 #include "engine/effects/eq8.h"
 #include "fx/eq.h"
+#include "ui/monitor.h"
 
 int daw_ui_curve(const DAW_DEVICE *d, const DAW_PICTURE *pic,
                  DAW_UI_CURVE *out) {
@@ -121,8 +122,27 @@ void daw_ui_curve_braille(const DAW_DEVICE *d, uint32_t rate, int w, int h,
   }
 }
 
+/* the spectrum's level at a place across w cells, as high as h cells go
+ * (0 its foot, h its head) */
+static double spectrum_up(const float *bands, double x, int w, int h) {
+  const float hz = hz_at(x, w);
+  if (hz < 20.0f || hz > 20000.0f) {
+    return 0.0;
+  }
+  const float db = bands[daw_mon_band_at(hz)];
+  const double t = (db - DAW_UI_CURVE_FLOOR_DB) / -DAW_UI_CURVE_FLOOR_DB;
+  return (t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t)) * h;
+}
+
+void daw_ui_curve_spectrum(const float *bands, int w, int h, int *eighths) {
+  for (int x = 0; x < w; x++) {
+    eighths[x] = (int)lround(spectrum_up(bands, x, w, h) * 8.0);
+  }
+}
+
 const DAW_UI_CURVE_COLORS daw_ui_curve_colors = {
     .bg = {0x0c, 0x0e, 0x12},
+    .spectrum = {0x1c, 0x2a, 0x3a},
     .grid = {0x1e, 0x22, 0x2a},
     .zero = {0x3a, 0x40, 0x4c},
     .line = {0xe8, 0xa0, 0x48},
@@ -165,23 +185,29 @@ static const unsigned char DIGITS[9][5] = {{0}, /* (none) */
                                            {2, 5, 2, 5, 2}};
 
 void daw_ui_curve_paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
-                        uint32_t rate, int selected, int focus, int off,
-                        const DAW_UI_CURVE_COLORS *k, int w, int h, int cw,
-                        int ch, unsigned char *rgba) {
+                        uint32_t rate, const float *bands, int selected,
+                        int focus, int off, const DAW_UI_CURVE_COLORS *k, int w,
+                        int h, int cw, int ch, unsigned char *rgba) {
   const int pw = w * cw, ph = h * ch;
   /* px of a place in cells (a cell's middle its whole number), y up */
   const double zy = ph - (daw_ui_curve_y(0.0f, h) + 0.5) * ch;
-  unsigned char lift[3], cut[3];
-  blend(lift, k->lift, k->bg, off ? 0 : 18);
-  blend(cut, k->cut, k->bg, off ? 0 : 18);
   /* the curve's y a column of px */
   for (int x = 0; x < pw; x++) {
     const float db = daw_ui_curve_db(d, hz_at((x + 0.5) / cw - 0.5, w), rate);
     const double up = isfinite(db) ? daw_ui_curve_y(db, h) : 0.0;
     const double y = ph - (up + 0.5) * ch;
+    /* (the spectrum's top, the plot's foot its floor) */
+    const double sy =
+        bands ? ph - spectrum_up(bands, (x + 0.5) / cw - 0.5, w, h) * ch
+              : ph + 1.0;
     for (int py = 0; py < ph; py++) {
       const int between = (py >= y && py < zy) || (py < y && py >= zy);
-      put(rgba, pw, ph, x, py, between ? (y < zy ? lift : cut) : k->bg);
+      const unsigned char *base = py >= sy ? k->spectrum : k->bg;
+      unsigned char tint[3];
+      if (between) {
+        blend(tint, y < zy ? k->lift : k->cut, base, off ? 0 : 18);
+      }
+      put(rgba, pw, ph, x, py, between ? tint : base);
     }
   }
   /* the grid: 100 Hz, 1 k, 10 k; every 6 dB, 0 dB brighter */

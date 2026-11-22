@@ -440,7 +440,9 @@ cut, the notch, the band pass) sits on the curve and moves across only. The
 wheel over the focused node changes its Q. Tab reaches a node's frequency and
 gain as two handles. Only the picked band's other knobs (on, shape, Q) are on
 the panel: the band whose node was clicked or reached last, its figures above
-the curve. Under kitty's graphics the curve is drawn to the pixel, braille
+the curve. While it plays, the spectrum of what it puts out is drawn behind the
+curve (-90 .. 0 dB from its foot to its head, as the Spectrum monitor reads it at
+its fastest). Under kitty's graphics the curve is drawn to the pixel, braille
 otherwise.
 
 <!-- params daw.eq8 -->

@@ -335,6 +335,7 @@ typedef struct {
   DAW_SCREEN_DETAIL cz;
   CTUI_CELL text, dim, frame, sel, accent, warn;
   CTUI_CELL zone[3]; /* a level meter's: green, yellow, red */
+  CTUI_CELL spec;    /* an EQ's spectrum behind its curve */
 
   int track;       /* the selected one's index */
   int lane_take;   /* its take lane selected (d4d), -1 its own lane */
@@ -764,10 +765,12 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img[DAW_UI_BANDS_MAX];
   } bands[DAW_SCREEN_BANDS];
   long long bands_tick;
-  /* the EQ curves on screen as images (kitty; curve_view.c), by device */
+  /* the EQ curves on screen (curve_view.c), by device: the spectrum of
+   * what it puts out, as an image (kitty) */
   struct {
     uint32_t id;
-    long long seen;
+    long long seen, last_ms;
+    DAW_MON_VIEW *spectrum;
     DAW_SCREEN_BAND_IMG img;
   } curves[DAW_SCREEN_BANDS];
   long long curves_tick;

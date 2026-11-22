@@ -44,6 +44,26 @@ uint64_t daw_mon_ring_written(const DAW_MON_RING *r);
 /* a tap monitor's ring, from daw_plan_state()'s state (NULL: not a tap) */
 const DAW_MON_RING *daw_mon_ring(const DAW_DEVICE_TYPE *t, const void *state);
 
+/* a device's own small ring, for a picture of what it puts out (an EQ's
+ * spectrum behind its curve): written only while watched -- the UI side
+ * sets watch to the frames it wants written yet (half a second, every
+ * frame it shows it), the realtime side counts them down -- so a device
+ * no screen shows costs a load a block. The same protocol as the ring's
+ * otherwise; DAW_MON_TAP_FRAMES the spectrum's shortest analysis */
+#define DAW_MON_TAP_FRAMES 8192u
+typedef struct {
+  _Atomic uint64_t written;
+  _Atomic uint32_t watch;
+  _Atomic uint32_t data[2 * DAW_MON_TAP_FRAMES];
+} DAW_MON_TAP;
+
+/* the realtime side's: io's frames (interleaved) in, if watched */
+void daw_mon_tap_write(DAW_MON_TAP *t, const float *io, uint32_t frames);
+/* the UI side's: frames more wanted; the newest frames (<= the tap's) into
+ * out, zeros for what was never written; the frames ever written */
+void daw_mon_tap_watch(DAW_MON_TAP *t, uint32_t frames);
+uint64_t daw_mon_tap_read(const DAW_MON_TAP *t, float *out, uint32_t frames);
+
 /* --- Loudness ------------------------------------------------------------ */
 
 enum { LM_TARGET, LM_HISTORY, LM_RUN, LM_RESET_PLAY, LM_PARAMS };

@@ -2,6 +2,7 @@
 #define DAW_EQ8_H
 
 #include "engine/device.h"
+#include "engine/monitors/monitor.h"
 
 /* daw.eq8: a parametric EQ of eight bands, Ableton's EQ Eight (the
  * user's call, d2f). Each band is on or off, one of sixteen shapes (cuts
@@ -24,6 +25,12 @@ enum { EQ8_ON, EQ8_SHAPE, EQ8_FREQ, EQ8_GAIN, EQ8_Q, EQ8_PER_BAND };
 #define EQ8_PARAMS (EQ8_OUTPUT + 1)
 
 extern const DAW_DEVICE_TYPE daw_eq8_type;
+
+/* what it puts out, for the spectrum behind its curve (monitor.h's
+ * DAW_MON_TAP: written while watched), from daw_plan_state()'s state */
+/* (the UI side's reading of a state it doesn't own but for the tap's
+ * watch, an atomic of that protocol's) */
+DAW_MON_TAP *daw_eq8_tap(const void *state);
 
 /* the curve its parameters (plain, EQ8_PARAMS of them) draw: the gain
  * at hz, linear, every band on and the output in it */

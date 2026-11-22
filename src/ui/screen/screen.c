@@ -64,6 +64,11 @@ static void styles(SCREEN *s) {
     s->zone[k] = s->look_on ? rgb_fg(daw_ui_bands_colors.zone[k], 0)
                             : (CTUI_CELL){.fg = ZONES[k]};
   }
+  /* an EQ's spectrum, behind its curve: faint */
+  static const unsigned char SPEC[3] = {0x2a, 0x3c, 0x52};
+  s->spec = s->look_on
+                ? rgb_fg(SPEC, 0)
+                : (CTUI_CELL){.fg = CTUI_COLOR_BLUE, .attr = CTUI_ATTR_DIM};
   daw_screen_menu_style(s);
 }
 

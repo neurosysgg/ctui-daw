@@ -64,22 +64,30 @@ double daw_ui_curve_y(float db, int h);
 void daw_ui_curve_braille(const DAW_DEVICE *d, uint32_t rate, int w, int h,
                           uint32_t *cells);
 
-/* what it's painted in: the well, the grid, the 0 dB line, the curve, what
- * it lifts and cuts, a band's node on and off, the selected band's ring,
- * a focused node */
+/* the spectrum behind it (ui/monitor.h's bands: DAW_MON_BANDS levels in
+ * dB over 20 Hz .. 20 kHz) on its own scale, DAW_UI_CURVE_FLOOR_DB at the
+ * plot's foot to 0 dB at its head: a column's height, in eighths of a
+ * cell, each of w columns into eighths */
+#define DAW_UI_CURVE_FLOOR_DB (-90.0f)
+void daw_ui_curve_spectrum(const float *bands, int w, int h, int *eighths);
+
+/* what it's painted in: the well, the spectrum, the grid, the 0 dB line,
+ * the curve, what it lifts and cuts, a band's node on and off, the
+ * selected band's ring, a focused node */
 typedef struct {
-  unsigned char bg[3], grid[3], zero[3], line[3], lift[3], cut[3], node[3],
-      off[3], ring[3], focus[3];
+  unsigned char bg[3], spectrum[3], grid[3], zero[3], line[3], lift[3], cut[3],
+      node[3], off[3], ring[3], focus[3];
 } DAW_UI_CURVE_COLORS;
 extern const DAW_UI_CURVE_COLORS daw_ui_curve_colors;
 
 /* the plot w x h cells of cw x ch px into rgba (every pixel written,
- * opaque): the grid (100 Hz, 1 k, 10 k; every 6 dB), the curve and what it
- * lifts and cuts tinted, each band's node numbered -- selected the band
- * with a ring, focus the band whose node's focused (-1 none); off: grey */
+ * opaque): the spectrum behind (bands, NULL none), the grid (100 Hz, 1 k,
+ * 10 k; every 6 dB), the curve and what it lifts and cuts tinted, each
+ * band's node numbered -- selected the band with a ring, focus the band
+ * whose node's focused (-1 none); off: grey */
 void daw_ui_curve_paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
-                        uint32_t rate, int selected, int focus, int off,
-                        const DAW_UI_CURVE_COLORS *k, int w, int h, int cw,
-                        int ch, unsigned char *rgba);
+                        uint32_t rate, const float *bands, int selected,
+                        int focus, int off, const DAW_UI_CURVE_COLORS *k, int w,
+                        int h, int cw, int ch, unsigned char *rgba);
 
 #endif

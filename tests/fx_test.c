@@ -1540,6 +1540,64 @@ static void test_mbdynamics(void) {
                   (unsigned long long)h[0]);
 }
 
+/* g2: what its panel shows -- a 50 Hz sine at -6 dBFS in the low band,
+ * 14 dB over its -20 at 4:1: its level read as the sine's peak, its gain
+ * the 10.5 dB down it's heard at; half its band mix, half the gain; the
+ * others nearly silent and untouched; two bands, the two past read
+ * nothing; a reading a process() that made a block of its own (128) */
+static void test_mbdynamics_reading(void) {
+  const DAW_DEVICE_TYPE *t = &daw_mbdynamics_type;
+  const float b1 = (float)MBD_BAND(0);
+  float set[] = {MBD_SPLIT,
+                 1000,
+                 b1 + MBD_THRESHOLD,
+                 -20,
+                 b1 + MBD_RATIO,
+                 4,
+                 b1 + MBD_RELEASE,
+                 1000,
+                 b1 + MBD_BAND_MIX,
+                 100,
+                 MBD_N_BANDS,
+                 4,
+                 -1};
+  void *st = mb_inst(set);
+  DAW_MBD_READING r;
+  daw_mbdynamics_read(st, &r);
+  DAW_TEST_ASSERT(r.blocks == 0 && r.gain[0] == 1.0f && r.level[0] == 0.0f,
+                  "before it plays: no level, no gain");
+  sine(g_x, LEN, 50, 0.5f);
+  run(t, st, g_x, LEN, NULL, 0, 512);
+  daw_mbdynamics_read(st, &r);
+  drop(t, st);
+  DAW_TEST_ASSERT(fabs(db(r.level[0]) + 6.0) < 0.3 &&
+                      fabs(db(r.gain[0]) + 10.5) < 0.3,
+                  "the low band: its level %.2f dB, its gain %.2f dB",
+                  db(r.level[0]), db(r.gain[0]));
+  DAW_TEST_ASSERT(db(r.level[1]) < -30.0 && db(r.level[3]) < -30.0 &&
+                      fabs(db(r.gain[1])) < 0.01 && fabs(db(r.gain[3])) < 0.01,
+                  "the others: %.1f and %.1f dB, untouched", db(r.level[1]),
+                  db(r.level[3]));
+  DAW_TEST_ASSERT(r.blocks == (LEN + 511) / 512, "a reading a process (%u)",
+                  r.blocks);
+  const double full = r.gain[0];
+  set[9] = 50; /* its band mix */
+  set[11] = 2; /* two bands */
+  st = mb_inst(set);
+  sine(g_x, LEN, 50, 0.5f);
+  run(t, st, g_x, LEN, NULL, 0, 7);
+  daw_mbdynamics_read(st, &r);
+  drop(t, st);
+  DAW_TEST_ASSERT(fabs(r.gain[0] - (0.5 + 0.5 * full)) < 0.01,
+                  "its band mix at half: the gain half way (%.3f of %.3f)",
+                  (double)r.gain[0], full);
+  DAW_TEST_ASSERT(r.level[2] == 0.0f && r.gain[2] == 1.0f &&
+                      r.level[3] == 0.0f && r.gain[3] == 1.0f,
+                  "two bands: the two past them read nothing");
+  DAW_TEST_ASSERT(r.blocks == LEN / 128,
+                  "blocks of 7: a reading a block it made (%u)", r.blocks);
+}
+
 /* --- daw.vintagecomp (Ozone 11's Vintage Compressor) ------------------ */
 
 #define VCOMP_RENDER_HASH 0xaa07f956aa363afdull
@@ -3073,6 +3131,7 @@ int main(void) {
   test_graphiceq();
   test_imager();
   test_mbdynamics();
+  test_mbdynamics_reading();
   test_vintagecomp();
   test_maximizer();
   test_serumfx();

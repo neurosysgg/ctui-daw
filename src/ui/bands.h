@@ -4,18 +4,23 @@
 #include <stdint.h>
 
 #include "engine/device.h"
+#include "engine/model.h"
 
-/* A multiband's band display (device.h's DAW_PICTURE_BANDS; daw.multiband):
- * the crossover's track with its splits on it, then a track a band, the
- * high band's on top, on one dB scale -- its above and below thresholds
+/* A multiband's band display (device.h's DAW_PICTURE_BANDS; daw.multiband,
+ * daw.mbdynamics): the crossover's track with its splits on it, then a
+ * track a band, the high band's on top, on one dB scale -- its thresholds
  * as handles, its level coming in and after its gain, live. Here what the
  * screen and the layout share: which parameter each handle is, where the
  * parts sit in the picture's cells, the readings as shown (a level held
  * and falling). The drawing is src/ui/screen/bands_view.c's.
  *
- * The picture's handles (DAW_PICTURE.handles) are its n - 1 splits, low
- * first, then each band's above and below thresholds, the high band's
- * first: 3 n - 1 of them. */
+ * The picture's handles (DAW_PICTURE.handles) are its m - 1 splits, low
+ * first, then two thresholds a band, the high band's first: 3 m - 1 of
+ * them for m bands. A band's two are its above and below (daw.multiband:
+ * pulled down over the one, lifted under the other) or its threshold and
+ * its limiter's (daw.mbdynamics: pulled down over the first, harder over
+ * the second, while its limiter's on). A device with a count of bands
+ * (daw.mbdynamics's) shows its first that many, their splits between. */
 
 #define DAW_UI_BANDS_MAX 4
 /* the bands' scale and the crossover's */
@@ -26,19 +31,27 @@
 /* a band's name before its track */
 #define DAW_UI_BANDS_NAME_W 5
 
+/* none of a band's: no such parameter */
+#define DAW_UI_BANDS_NONE UINT32_MAX
+
 typedef struct {
-  int n; /* bands */
+  int n; /* bands shown */
   uint32_t split[DAW_UI_BANDS_MAX - 1];
-  /* by band, the low one's first */
+  /* by band, the low one's first: its above threshold (or its only), its
+   * below (NONE: none), its limiter's threshold and the switch turning
+   * the limiter on (NONE: none) */
   uint32_t above[DAW_UI_BANDS_MAX], below[DAW_UI_BANDS_MAX];
+  uint32_t lim[DAW_UI_BANDS_MAX], lim_on[DAW_UI_BANDS_MAX];
 } DAW_UI_BANDS;
 
-/* pic's parameters; 0 when it isn't a band display (or its handles don't
- * say one) */
-int daw_ui_bands(const DAW_PICTURE *pic, DAW_UI_BANDS *out);
+/* the band display pic of d's type: its parameters, its bands as d's
+ * count says; 0 when it isn't one (or its handles don't say one) */
+int daw_ui_bands(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+                 DAW_UI_BANDS *out);
 
-/* a band's name, by its index of n (low first): "Low", "Mid", "High" for
- * three; "Low", "Lo-Mid", ... for four */
+/* a band's name, by its index of n (low first): "All" for one, "Low",
+ * "High" for two, "Low", "Mid", "High" for three; "Low", "LMid", "HMid", "High"
+ * for four */
 const char *daw_ui_bands_name(int band, int n);
 
 /* where the parts sit in a picture w x h cells, rows from its top: the
@@ -64,10 +77,11 @@ int daw_ui_bands_zone(float db);
 
 /* what a band's picture is painted in: the well, the unlit track, the
  * zones' three, the lift (under its below; what its gain adds) and the
- * squash (over its above), what its gain takes off, a focused handle */
+ * squash (over its above), the limit (over its limiter's), what its gain
+ * takes off, a focused handle */
 typedef struct {
-  unsigned char bg[3], track[3], zone[3][3], lift[3], squash[3], taken[3],
-      focus[3];
+  unsigned char bg[3], track[3], zone[3][3], lift[3], squash[3], limit[3],
+      taken[3], focus[3];
 } DAW_UI_BANDS_COLORS;
 extern const DAW_UI_BANDS_COLORS daw_ui_bands_colors;
 
@@ -75,13 +89,16 @@ extern const DAW_UI_BANDS_COLORS daw_ui_bands_colors;
  * level coming in; 2: the level after its gain under it) of cw x ch px
  * into rgba (every pixel written, opaque): the zones past its thresholds
  * tinted, the bars in their meter zones, its below a line and a ▲ at the
- * first row's foot, its above a line and a ▼ at its head -- where the
- * cells' handles would be (a cell's middle its column), focus 1 the
- * above's lit, 2 the below's; off: in the track's grey */
+ * first row's foot, its above a line and a ▼ at its head, its limiter's
+ * too (the zone past it tinted while on) -- where the cells' handles
+ * would be (a cell's middle its column), focus 1 the above's lit, 2 the
+ * below's, 3 the limiter's; off: in the track's grey */
 typedef struct {
-  float level, gain; /* dB; level -INFINITY none */
-  float above, below;
+  float level, gain;  /* dB; level -INFINITY none */
+  float above, below; /* below -INFINITY: none */
   int focus, off;
+  float lim;  /* its limiter's threshold, dB */
+  int lim_is; /* 0 no limiter, 1 one on, 2 one off */
 } DAW_UI_BAND_PAINT;
 void daw_ui_bands_paint(const DAW_UI_BAND_PAINT *b,
                         const DAW_UI_BANDS_COLORS *c, int cols, int rows,

@@ -57,6 +57,18 @@ enum {
 
 #define MBD_CENTRE_MS 8.0
 
+/* what its panel shows live (src/ui/bands.h), read from any thread, as
+ * daw.multiband's: each band's peak over its last block (the band as it
+ * comes out of the crossover, 8 ms late) and the gain its compressor put
+ * on at the block's end as its band mix takes it, both plain; the bands
+ * past its count read nothing (0) and no gain (1); blocks, how many it's
+ * published (still: it slept, or isn't played) */
+typedef struct {
+  float level[MB_LP_BANDS], gain[MB_LP_BANDS];
+  uint32_t blocks;
+} DAW_MBD_READING;
+void daw_mbdynamics_read(const void *state, DAW_MBD_READING *out);
+
 extern const DAW_DEVICE_TYPE daw_mbdynamics_type;
 
 #endif

@@ -361,6 +361,10 @@ typedef struct DAW_DEVICE_TYPE {
    * group: 1u << g), from its parameters -- what they leave unused (FM's
    * silent operators); NULL none */
   uint32_t (*folded)(const float *params);
+  /* the groups its parameters leave without effect, as they are now (a
+   * bit each, by group): not on the panel while so (daw.mbdynamics's
+   * bands past its count); NULL none */
+  uint32_t (*unused)(const float *params);
   /* the UI side's, after init() and every set_param(), before the
    * instance plays: the work its DAW_PARAM_REBUILD parameters shape (a
    * convolver's response transformed); NULL nothing */

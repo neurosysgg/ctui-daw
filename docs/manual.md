@@ -502,7 +502,7 @@ right click or `shift+F10` opens its menu, with the default, automation lanes an
 modulation. A knob marked ● has an automation lane.
 
 Some devices draw parameters as handles in a picture instead of knobs, such as the
-Multiband Compressor's thresholds and splits ([devices.md](devices.md)). Tab and
+Multiband Compressors' thresholds and splits ([devices.md](devices.md)). Tab and
 `→` reach a handle as they reach a knob, and the keys, the menu and the double
 click work the same. Clicking a handle's track moves the nearest handle to the
 pointer, and dragging moves it along. With shift held, a drag moves it finely from

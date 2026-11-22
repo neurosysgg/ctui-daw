@@ -1,7 +1,8 @@
 /* A multiband's band display on its panel (ui/bands.h): the crossover's
  * track with its splits, then each band's track on one dB scale, the high
  * band's on top -- its below threshold a ▲ (lifted under it), its above a
- * ▼ (pulled down over it), the level coming in as a bar over them, the
+ * ▼ (pulled down over it), its limiter's a ▼ in the limit's colour (▽
+ * while off), the level coming in as a bar over them, the
  * level after its gain under it (what's taken off shaded, what's added
  * lit), its thresholds and gain in figures; the scale under them all. The
  * handles are the layout's slots (DAW_UI_SLOT_HANDLE): drawn here, the
@@ -200,10 +201,19 @@ static void crossover(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
   }
 }
 
+/* a band's thresholds as figures: "▲below ▼above", "▼threshold lim
+ * limiter's" (" off" after it while off) */
+typedef struct {
+  float above, below, lim;
+  int lim_is; /* DAW_UI_BAND_PAINT's */
+} THRESHOLDS;
+
 static void figures(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_BANDS_GEO *g,
                     int row, int x0, int w, float level, float gain,
-                    float above, float below, const CTUI_CELL *lift,
+                    const THRESHOLDS *th, const CTUI_CELL *lift,
                     const CTUI_CELL *squash);
+
+static int is_focus(const SCREEN *s, int i) { return i >= 0 && i == s->focus; }
 
 /* band b's rows from row: its track, the level after its gain, figures */
 static void band(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
@@ -213,45 +223,73 @@ static void band(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
   const DAW_DEVICE *d = s->lo.panel[panel].dev;
   const int x0 = col + g->track_col, w = g->track_w;
   const int ia = handle_slot(s, panel, b->above[k]),
-            ib = handle_slot(s, panel, b->below[k]);
-  const float above = d->params[b->above[k]], below = d->params[b->below[k]];
-  const int xa = cell_of(above, w), xb = cell_of(below, w);
+            ib = b->below[k] != DAW_UI_BANDS_NONE
+                     ? handle_slot(s, panel, b->below[k])
+                     : -1,
+            il = b->lim[k] != DAW_UI_BANDS_NONE
+                     ? handle_slot(s, panel, b->lim[k])
+                     : -1;
+  THRESHOLDS th = {d->params[b->above[k]], -INFINITY, 0.0f, 0};
+  if (b->below[k] != DAW_UI_BANDS_NONE) {
+    th.below = d->params[b->below[k]];
+  }
+  if (b->lim[k] != DAW_UI_BANDS_NONE) {
+    th.lim = d->params[b->lim[k]];
+    th.lim_is =
+        b->lim_on[k] == DAW_UI_BANDS_NONE || d->params[b->lim_on[k]] >= 0.5f
+            ? 1
+            : 2;
+  }
+  const int xa = cell_of(th.above, w), xb = cell_of(th.below, w),
+            xl = th.lim_is == 1 ? cell_of(th.lim, w) : w;
   const CTUI_CELL *text = off ? &s->dim : &s->text,
                   *lift = off ? &s->dim : &s->accent,
-                  *squash = off ? &s->dim : &s->warn;
+                  *squash = off ? &s->dim : &s->warn,
+                  *limit = off || th.lim_is == 2 ? &s->dim : &s->zone[2];
   daw_screen_area_text(
       s, c, row, col, daw_ui_bands_name(k, b->n), DAW_UI_BANDS_NAME_W - 1,
-      (ia >= 0 && ia == s->focus) || (ib >= 0 && ib == s->focus) ? &s->sel
-                                                                 : text,
+      is_focus(s, ia) || is_focus(s, ib) || is_focus(s, il) ? &s->sel : text,
       0);
   const float level = off ? -INFINITY : v->level[k], gain = v->gain[k];
   const DAW_UI_BAND_PAINT bp = {level,
                                 gain,
-                                above,
-                                below,
-                                ia >= 0 && ia == s->focus   ? 1
-                                : ib >= 0 && ib == s->focus ? 2
-                                                            : 0,
-                                off};
+                                th.above,
+                                th.below,
+                                is_focus(s, ia)   ? 1
+                                : is_focus(s, ib) ? 2
+                                : is_focus(s, il) ? 3
+                                                  : 0,
+                                off,
+                                th.lim,
+                                th.lim_is};
   if (image(s, c, slot, k, &bp, row, x0, w, g->lines < 2 ? 1 : 2)) {
-    figures(s, c, g, row, x0, w, level, gain, above, below, lift, squash);
+    figures(s, c, g, row, x0, w, level, gain, &th, lift, squash);
     return;
   }
-  /* the track: lifted under ▲, pulled down over ▼, the level over it */
+  /* the track: lifted under ▲, pulled down over ▼ (harder over the
+   * limiter's), the level over it */
   for (int x = 0; x < w; x++) {
-    const int zone = x < xb ? 1 : x > xa ? 2 : 0;
+    const int zone = x < xb ? 1 : x > xl ? 3 : x > xa ? 2 : 0;
     daw_screen_area_text(s, c, row, x0 + x, zone ? "┄" : "─", 1,
                          zone == 1   ? lift
                          : zone == 2 ? squash
+                         : zone == 3 ? limit
                                      : &s->dim,
                          0);
   }
   const CTUI_CELL *zoned = off ? &s->dim : NULL;
   bar(s, c, row, x0, w, level, 0, zoned);
-  daw_screen_area_text(s, c, row, x0 + (xb < 0 ? 0 : xb), "▲", 1,
-                       ib == s->focus ? &s->sel : lift, 0);
+  if (ib >= 0) {
+    daw_screen_area_text(s, c, row, x0 + (xb < 0 ? 0 : xb), "▲", 1,
+                         is_focus(s, ib) ? &s->sel : lift, 0);
+  }
+  if (il >= 0) {
+    daw_screen_area_text(s, c, row, x0 + cell_of(th.lim, w),
+                         th.lim_is == 2 ? "▽" : "▼", 1,
+                         is_focus(s, il) ? &s->sel : limit, 0);
+  }
   daw_screen_area_text(s, c, row, x0 + xa, "▼", 1,
-                       ia == s->focus ? &s->sel : squash, 0);
+                       is_focus(s, ia) ? &s->sel : squash, 0);
   if (g->lines < 2) {
     return;
   }
@@ -269,19 +307,25 @@ static void band(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
       bar(s, c, row + 1, x0, w, out, e_in / 8, lift);
     }
   }
-  figures(s, c, g, row, x0, w, level, gain, above, below, lift, squash);
+  figures(s, c, g, row, x0, w, level, gain, &th, lift, squash);
 }
 
 /* a band's third row: its thresholds, its gain */
 static void figures(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_BANDS_GEO *g,
                     int row, int x0, int w, float level, float gain,
-                    float above, float below, const CTUI_CELL *lift,
+                    const THRESHOLDS *th, const CTUI_CELL *lift,
                     const CTUI_CELL *squash) {
   if (g->lines < 3) {
     return;
   }
   char fig[64], gn[24];
-  snprintf(fig, sizeof fig, "▲%.1f ▼%.1f", (double)below, (double)above);
+  if (th->lim_is) {
+    snprintf(fig, sizeof fig, "▼%.1f lim %.1f%s", (double)th->above,
+             (double)th->lim, th->lim_is == 2 ? " off" : "");
+  } else {
+    snprintf(fig, sizeof fig, "▲%.1f ▼%.1f", (double)th->below,
+             (double)th->above);
+  }
   daw_screen_area_text(s, c, row + 2, x0, fig, w, &s->dim, 0);
   if (isfinite(level) && fabsf(gain) >= 0.05f) {
     snprintf(gn, sizeof gn, "%+.1f dB", (double)gain);
@@ -302,7 +346,7 @@ void daw_screen_bands_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
   const DAW_UI_PANEL *p = &s->lo.panel[panel];
   const DAW_DEVICE *d = p->dev;
   DAW_UI_BANDS b;
-  if (!daw_ui_bands(&d->type->pictures[p->views[k].pic], &b)) {
+  if (!daw_ui_bands(d, &d->type->pictures[p->views[k].pic], &b)) {
     return;
   }
   const int row = p->views[k].row, col = p->views[k].col;

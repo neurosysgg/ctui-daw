@@ -126,9 +126,30 @@ knob's), what it does live (meter zones, pixels under kitty, cells
 elsewhere), only the knobs a picture can't say left as knobs, the sections
 apart.
 
-Next: the Multiband Compressor LP (daw.mbdynamics: four bands, a threshold
-down only and a limiter a band -- the picture's handles say 3 n - 1, so its
-own reading and maybe a limiter handle), then the Parametric EQ.
+**Multiband Compressor LP (done, session 122).** The same picture, a band's
+second threshold its limiting stage's instead of an upward one (ui/bands.h's
+DAW_UI_BANDS: below or lim, NONE the other; the kind of the pair is bands.c's
+knowledge of the type, as its readings are): ▼ its threshold, a second ▼ in
+the limit's red past which the zone is tinted harder, ▽ grey while `lim`'s off
+(still a handle). Its count of bands (1..4) says how many are drawn and get
+handles, the splits between them; the figures "▼-20.0 lim -6.0" (" off"
+after). Readings: daw_mbdynamics_read, each band's peak out of the crossover
+(8 ms late) and its compressor's gain at the block's end as its band mix takes
+it, published only by a process() that made a block (128 frames: one of 64
+would publish none every other time); the shared float-in-an-atomic helpers in
+fx.h now (daw_fx_publish / daw_fx_reading). A type's groups its parameters
+leave unused (device.h's `unused`, from the parameters as they are, so undo
+follows): not on the panel -- the LP's bands past its count. And the screen
+keeps the focus on the same device's parameter when the slots move under it
+(fewer bands, fewer handles; a device moved with alt+arrows, which used to
+leave the focus on its neighbour).
+
+Width: 11 knobs a band (ratio, knee, attack, release, lim, lim's ratio, knee,
+attack, release, gain, mix), four columns at three rows -- a four-band LP is
+~210 columns. The EQ's "only the selected band's knobs" would answer it here
+too (a band's track clicked picks the band).
+
+Next: the Parametric EQ.
 
 ## g3: a device in a window of its own (after v0.1)
 

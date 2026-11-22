@@ -1,7 +1,9 @@
 #ifndef DAW_FX_H
 #define DAW_FX_H
 
+#include <stdatomic.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "synth/pitch.h"
 #include "synth/smooth.h"
@@ -32,6 +34,22 @@ static inline void daw_fx_glide(UDSP_SMOOTH *s, float x, int live) {
 /* dB -> a gain, without libm (udsp_exp2: the same bits everywhere) */
 static inline float daw_fx_db(float db) {
   return (float)udsp_exp2(db * (3.321928094887362 / 20.0));
+}
+
+/* a reading the panel shows (a multiband's levels), a float in a relaxed
+ * atomic: written whole from the realtime thread, read whole from any */
+static inline void daw_fx_publish(_Atomic uint32_t *at, float v) {
+  uint32_t u;
+  memcpy(&u, &v, sizeof u);
+  atomic_store_explicit(at, u, memory_order_relaxed);
+}
+
+static inline float daw_fx_reading(const _Atomic uint32_t *at) {
+  const uint32_t u =
+      atomic_load_explicit((_Atomic uint32_t *)at, memory_order_relaxed);
+  float v;
+  memcpy(&v, &u, sizeof v);
+  return v;
 }
 
 /* the frames to the control period's next boundary from pos (0..STEP-1),

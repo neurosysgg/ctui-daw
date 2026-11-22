@@ -2,6 +2,30 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 122: the Multiband Compressor LP's band display (2026-11-22)
+
+g2's second panel (notes/daw-gui.md): daw.mbdynamics gets the Multiband
+Compressor's picture. A band's pair of handles is its threshold and its limiting
+stage's (ui/bands.h: `below` or `lim`, the other NONE), drawn ▼ and a red ▼ (▽
+grey while `lim`'s off), the zone past the second tinted harder, in cells and in
+the kitty image; "▼-20.0 lim -6.0" its figures. Its `bands` (1..4) says how many
+are drawn, their handles and splits with them ("All" for one; four's names
+LMid / HMid to fit). **Readings**: daw_mbdynamics_read -- each band's peak out of
+the crossover and its gain at the block's end as its band mix takes it,
+published by a process() that made a block (128 frames); the render's bits the
+same (its golden hash and every suite unchanged). The float-in-an-atomic helpers
+moved to fx.h, the multiband's on them too. **Unused groups**: a type's
+`unused(params)` (device.h) leaves groups off the panel as the parameters are --
+the LP's bands past its count (undo follows, nothing saved). **Focus**: a
+relayout keeps the focus on the same device's parameter when its slot moved
+(found from the screens case: fewer bands, fewer handles, the next key on band
+1's attack); alt+arrows moving a device now keep it on that device (the moves
+case's one difference). fx_test (the LP's readings: level, gain, half its mix,
+two bands, blocks of 7), ui_test (its handles at four and two bands, the groups
+hidden, its pixels with the limiter on and off); a bandslp case in
+tools/screens.c (a threshold clicked and stepped, the keys on to the limiter's,
+`lim` on, two bands); the other cases same but moves. devices.md, manual.md.
+
 ## Session 121: the Multiband Compressor's band display (2026-11-22)
 
 g2's first panel (notes/daw-gui.md): the Multiband Compressor, "barely usable GUI

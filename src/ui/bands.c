@@ -1,7 +1,9 @@
 #include "bands.h"
 
 #include <math.h>
+#include <string.h>
 
+#include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
 
 /* how fast a level shown falls, and how long readings may stand before
@@ -9,35 +11,51 @@
 #define FALL_DB_S 24.0f
 #define STILL_S 0.25
 
-int daw_ui_bands(const DAW_PICTURE *pic, DAW_UI_BANDS *out) {
+int daw_ui_bands(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+                 DAW_UI_BANDS *out) {
   if (!pic || pic->kind != DAW_PICTURE_BANDS || !pic->handles ||
       (pic->n_handles + 1) % 3) {
     return 0;
   }
-  const int n = (int)(pic->n_handles + 1) / 3;
-  if (n < 2 || n > DAW_UI_BANDS_MAX) {
+  const int m = (int)(pic->n_handles + 1) / 3;
+  if (m < 2 || m > DAW_UI_BANDS_MAX) {
     return 0;
+  }
+  /* the limiter's a band's second threshold, its count of bands shown */
+  const int lp = d && d->type == &daw_mbdynamics_type;
+  int n = m;
+  if (lp) {
+    n = (int)d->params[MBD_N_BANDS];
+    n = n < 1 ? 1 : (n > m ? m : n);
   }
   out->n = n;
   for (int k = 0; k < n - 1; k++) {
     out->split[k] = pic->handles[k];
   }
-  for (int j = 0; j < n; j++) { /* the high band's first */
-    const int b = n - 1 - j;
-    out->above[b] = pic->handles[n - 1 + 2 * j];
-    out->below[b] = pic->handles[n - 1 + 2 * j + 1];
+  for (int j = 0; j < m; j++) { /* the high band's first */
+    const int b = m - 1 - j;
+    const uint32_t first = pic->handles[m - 1 + 2 * j],
+                   second = pic->handles[m - 1 + 2 * j + 1];
+    out->above[b] = first;
+    out->below[b] = lp ? DAW_UI_BANDS_NONE : second;
+    out->lim[b] = lp ? second : DAW_UI_BANDS_NONE;
+    out->lim_on[b] =
+        lp ? (uint32_t)(MBD_BAND(b) + MBD_LIM_ON) : DAW_UI_BANDS_NONE;
   }
   return 1;
 }
 
 const char *daw_ui_bands_name(int band, int n) {
   static const char *const THREE[] = {"Low", "Mid", "High"},
-                           *const FOUR[] = {"Low", "LoMid", "HiMid", "High"},
+                           *const FOUR[] = {"Low", "LMid", "HMid", "High"},
                            *const TWO[] = {"Low", "High"};
   if (band < 0 || band >= n) {
     return "";
   }
-  return n == 2 ? TWO[band] : n == 3 ? THREE[band] : FOUR[band];
+  return n == 1   ? "All"
+         : n == 2 ? TWO[band]
+         : n == 3 ? THREE[band]
+                  : FOUR[band];
 }
 
 void daw_ui_bands_geo(int n, int w, int h, DAW_UI_BANDS_GEO *g) {
@@ -69,11 +87,26 @@ static float db_of(float gain) {
 
 void daw_ui_bands_update(DAW_UI_BANDS_SHOWN *v, const DAW_DEVICE_TYPE *t,
                          const void *state, double dt) {
-  DAW_MB_READING r = {0};
+  /* (low first, either's) */
+  struct {
+    float level[DAW_UI_BANDS_MAX], gain[DAW_UI_BANDS_MAX];
+    uint32_t blocks;
+  } r = {0};
   int n = 0;
   if (state && t == &daw_multiband_type) {
-    daw_multiband_read(state, &r);
+    DAW_MB_READING m;
+    daw_multiband_read(state, &m);
     n = MB_BANDS;
+    memcpy(r.level, m.level, sizeof m.level);
+    memcpy(r.gain, m.gain, sizeof m.gain);
+    r.blocks = m.blocks;
+  } else if (state && t == &daw_mbdynamics_type) {
+    DAW_MBD_READING m;
+    daw_mbdynamics_read(state, &m);
+    n = MB_LP_BANDS;
+    memcpy(r.level, m.level, sizeof m.level);
+    memcpy(r.gain, m.gain, sizeof m.gain);
+    r.blocks = m.blocks;
   }
   const int moved = n && (!v->live || r.blocks != v->blocks);
   v->still = moved ? 0.0 : v->still + dt;
@@ -110,6 +143,7 @@ const DAW_UI_BANDS_COLORS daw_ui_bands_colors = {
     .zone = {{0x48, 0xc0, 0x60}, {0xe8, 0xc0, 0x38}, {0xf0, 0x48, 0x38}},
     .lift = {0x30, 0x90, 0xe0},
     .squash = {0xd0, 0x60, 0x40},
+    .limit = {0xe0, 0x38, 0x58},
     .taken = {0x5c, 0x62, 0x70},
     .focus = {0xf4, 0xf4, 0xf4},
 };
@@ -166,16 +200,21 @@ void daw_ui_bands_paint(const DAW_UI_BAND_PAINT *b,
                         const DAW_UI_BANDS_COLORS *c, int cols, int rows,
                         int cw, int ch, unsigned char *rgba) {
   const int w = cols * cw, h = rows * ch;
-  const double xa = px_of(b->above, cols, cw), xb = px_of(b->below, cols, cw);
-  unsigned char lift[3], squash[3];
+  const int has_below = isfinite(b->below);
+  const double xa = px_of(b->above, cols, cw),
+               xb = has_below ? px_of(b->below, cols, cw) : -1.0,
+               xlim = b->lim_is == 1 ? px_of(b->lim, cols, cw) : w + 1.0;
+  unsigned char lift[3], squash[3], limit[3];
   blend(lift, c->lift, c->bg, b->off ? 0 : 22);
   blend(squash, c->squash, c->bg, b->off ? 0 : 22);
+  blend(limit, c->limit, c->bg, b->off ? 0 : 34);
   for (int y = 0; y < h; y++) {
     for (int x = 0; x < w; x++) {
       put(rgba, w, h, x, y,
-          x + 0.5 < xb   ? lift
-          : x + 0.5 > xa ? squash
-                         : c->bg);
+          x + 0.5 < xb     ? lift
+          : x + 0.5 > xlim ? limit
+          : x + 0.5 > xa   ? squash
+                           : c->bg);
     }
   }
   /* each row's bar the middle half of it, the unlit track a line */
@@ -205,14 +244,20 @@ void daw_ui_bands_paint(const DAW_UI_BAND_PAINT *b,
     }
   }
   /* the thresholds: a line down the picture, a triangle on the first row
-   * (the above's from its head down, the below's from its foot up) */
+   * (the above's and the limiter's from its head down, the below's from
+   * its foot up); the limiter's while off grey */
   const int lw = cw >= 8 ? 2 : 1, th = ch / 3 > 2 ? ch / 3 : 2;
-  for (int k = 0; k < 2; k++) {
-    const double x = k ? xb : xa;
-    const unsigned char *col = b->focus == (k ? 2 : 1) ? c->focus
-                               : b->off                ? c->track
-                               : k                     ? c->lift
-                                                       : c->squash;
+  for (int k = 0; k < 3; k++) {
+    if ((k == 1 && !has_below) || (k == 2 && !b->lim_is)) {
+      continue;
+    }
+    const double x = k == 1 ? xb : k == 2 ? px_of(b->lim, cols, cw) : xa;
+    const int unlit = b->off || (k == 2 && b->lim_is == 2);
+    const unsigned char *col = b->focus == k + 1 ? c->focus
+                               : unlit           ? c->track
+                               : k == 1          ? c->lift
+                               : k == 2          ? c->limit
+                                                 : c->squash;
     const int x0 = (int)lround(x - lw / 2.0);
     for (int y = 0; y < h; y++) {
       for (int dx = 0; dx < lw; dx++) {
@@ -221,7 +266,7 @@ void daw_ui_bands_paint(const DAW_UI_BAND_PAINT *b,
     }
     for (int t = 0; t < th; t++) {
       const int half = (th - t) * cw / (2 * th) + 1;
-      const int y = k ? ch - 1 - t : t;
+      const int y = k == 1 ? ch - 1 - t : t;
       for (int dx = -half; dx <= half; dx++) {
         put(rgba, w, h, (int)lround(x) + dx, y, col);
       }

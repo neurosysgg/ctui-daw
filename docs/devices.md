@@ -651,6 +651,16 @@ with a quadratic knee, a second limiting stage with its own knee and times, a ga
 and a mix; then a global mix with the dry signal and an output gain. Changing
 the bands or splits makes a new instance.
 
+Its panel starts with a band display, as the Multiband Compressor's: the
+crossover on top with a split between each two bands, then a row for each band,
+the high band on top. Each band has its threshold as ▼ (pulled down over it) and
+its limiting stage's threshold as a second ▼ in red, pulled down harder past it
+(▽ and grey while the stage is off: `lim` turns it on). While it plays, a band's
+row shows the level coming out of the crossover, then the level after its
+compressor as its mix takes it. The splits and thresholds are set there, not
+with knobs. Only as many bands as `bands` says are shown, on the display and as
+knobs.
+
 <!-- params daw.mbdynamics -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |

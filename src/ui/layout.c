@@ -21,9 +21,14 @@ static int handle(const DAW_DEVICE *d, uint32_t i) {
 }
 
 /* on the panel as a knob: not hidden, not an editor's, not a matrix's
- * row, not a picture's handle */
+ * row, not a picture's handle, not in a group its parameters leave
+ * unused */
 static int knob(const DAW_DEVICE *d, uint32_t i) {
   const DAW_MOD_MATRIX *m = d->type->matrix;
+  const uint32_t g = d->type->params[i].group;
+  if (d->type->unused && g < 32 && (d->type->unused(d->params) & (1u << g))) {
+    return 0;
+  }
   if (d->type->role == DAW_ROLE_RACK && daw_rack_split_param(i)) {
     /* an effect rack's split points: those between its bands (d10d) */
     return daw_rack_banded(d->split) &&
@@ -154,35 +159,51 @@ static int table(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
   return cols * DAW_UI_MOD_W;
 }
 
+/* a handle's slot on a track w columns from col, rows h from row: the
+ * plain values at its ends, by their logs or not */
+static void track(DAW_UI_LAYOUT *lo, int panel, uint32_t param, int row,
+                  int col, int w, int h, float lo_v, float hi_v, int log) {
+  if (param == DAW_UI_BANDS_NONE || lo->n_slots >= DAW_UI_SLOTS) {
+    return;
+  }
+  DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
+  *s = (DAW_UI_SLOT){.panel = panel,
+                     .param = param,
+                     .row = row,
+                     .col = col,
+                     .h = h,
+                     .kind = DAW_UI_SLOT_HANDLE,
+                     .w = w,
+                     .lo = lo_v,
+                     .hi = hi_v,
+                     .log = log};
+}
+
 /* a picture's handles (device.h's DAW_PICTURE.handles), w x h cells from
- * (row, col): a slot each, on the track its kind puts it on */
-static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_PICTURE *pic,
-                    int row, int col, int w, int h) {
+ * (row, col): a slot each of those shown (d's bands), on the track its
+ * kind puts it on, in the picture's order -- the splits (the crossover's,
+ * by log), low first; then a band's two, the high band's first */
+static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
+                    const DAW_PICTURE *pic, int row, int col, int w, int h) {
   DAW_UI_BANDS b;
-  if (!daw_ui_bands(pic, &b)) {
+  if (!daw_ui_bands(d, pic, &b)) {
     return;
   }
   DAW_UI_BANDS_GEO g;
   daw_ui_bands_geo(b.n, w, h, &g);
-  for (uint32_t j = 0; j < pic->n_handles && lo->n_slots < DAW_UI_SLOTS; j++) {
-    DAW_UI_SLOT *s = &lo->slot[lo->n_slots++];
-    *s = (DAW_UI_SLOT){.panel = panel, .param = pic->handles[j]};
-    s->kind = DAW_UI_SLOT_HANDLE;
-    s->col = col + g.track_col;
-    s->w = g.track_w;
-    if (j < (uint32_t)b.n - 1) { /* a split: the crossover's, by log */
-      s->row = row + g.xover;
-      s->h = 1 + g.labels;
-      s->lo = DAW_UI_BANDS_LO_HZ;
-      s->hi = DAW_UI_BANDS_HI_HZ;
-      s->log = 1;
-    } else {
-      const int band = b.n - 1 - (int)(j - (uint32_t)b.n + 1) / 2;
-      s->row = row + g.band[band];
-      s->h = g.lines;
-      s->lo = DAW_UI_BANDS_LO_DB;
-      s->hi = DAW_UI_BANDS_HI_DB;
-    }
+  const int x = col + g.track_col;
+  for (int k = 0; k < b.n - 1; k++) {
+    track(lo, panel, b.split[k], row + g.xover, x, g.track_w, 1 + g.labels,
+          DAW_UI_BANDS_LO_HZ, DAW_UI_BANDS_HI_HZ, 1);
+  }
+  for (int band = b.n - 1; band >= 0; band--) {
+    const int r = row + g.band[band];
+    const uint32_t second =
+        b.below[band] != DAW_UI_BANDS_NONE ? b.below[band] : b.lim[band];
+    track(lo, panel, b.above[band], r, x, g.track_w, g.lines,
+          DAW_UI_BANDS_LO_DB, DAW_UI_BANDS_HI_DB, 0);
+    track(lo, panel, second, r, x, g.track_w, g.lines, DAW_UI_BANDS_LO_DB,
+          DAW_UI_BANDS_HI_DB, 0);
   }
 }
 
@@ -276,7 +297,7 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
           wide = (cols + rows - 1) * DAW_UI_SLOT_W;
           p->views[p->n_views].w = wide;
           p->views[p->n_views].h = rows * DAW_UI_SLOT_H;
-          handles(lo, panel, &d->type->pictures[pic], row, col + x, wide,
+          handles(lo, panel, d, &d->type->pictures[pic], row, col + x, wide,
                   rows * DAW_UI_SLOT_H);
         } else {
           p->views[p->n_views].w = p->views[p->n_views].h = 0;

@@ -1,5 +1,7 @@
 #include "mbdynamics.h"
 
+#include <math.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #include "base/fft.h"
@@ -217,6 +219,11 @@ typedef struct {
   float x[2 * MB_BLOCK];    /* the block coming in */
   float out_[2 * MB_BLOCK]; /* the block heard next */
   float band[MB_LP_BANDS][2 * MB_BLOCK], g[MB_LP_BANDS][MB_BLOCK];
+  /* the readings: over the blocks made since the last published, then
+   * published (a process() making none publishes nothing) */
+  float peak[MB_LP_BANDS], last[MB_LP_BANDS];
+  int made;
+  _Atomic uint32_t shown[2 * MB_LP_BANDS], blocks;
   /* carved from mem (layout): each channel's history, the transforms'
    * tables, the kernels' spectra, the inputs' lines and frames, an
    * accumulator, scratch, each channel's low passes' outputs, and the
@@ -326,6 +333,8 @@ static void mb_init(void *st, const DAW_SETUP *s, const void *data) {
     tune(m, b);
     udsp_smooth_init(&m->gain[b], 1.0f, f);
     udsp_smooth_init(&m->bmix[b], 1.0f, f);
+    m->last[b] = 1.0f;
+    daw_fx_publish(&m->shown[MB_LP_BANDS + b], 1.0f);
   }
   udsp_smooth_init(&m->mix, 1.0f, f);
   udsp_smooth_init(&m->out, 1.0f, f);
@@ -394,6 +403,21 @@ static int settled(const MB *m) {
   return udsp_smooth_settled(&m->mix) && udsp_smooth_settled(&m->out);
 }
 
+/* the readings of the block's bands: their peaks, the gain at its end */
+static void measure(MB *m) {
+  for (int b = 0; b < m->nb; b++) {
+    const float *x = m->band[b];
+    float peak = m->peak[b];
+    for (uint32_t i = 0; i < 2 * MB_BLOCK; i++) {
+      const float a = fabsf(x[i]);
+      peak = a > peak ? a : peak;
+    }
+    m->peak[b] = peak;
+    m->last[b] = 1.0f + m->bmix[b].value * (m->g[b][MB_BLOCK - 1] - 1.0f);
+  }
+  m->made = 1;
+}
+
 /* the block in (m->x) made into the block heard next */
 static void block(MB *m) {
   const int nb = m->nb;
@@ -425,6 +449,7 @@ static void block(MB *m) {
   for (int b = 0; b < nb; b++) {
     udsp_comp_gain(&m->comp[b], m->band[b], m->g[b], MB_BLOCK);
   }
+  measure(m);
   if (settled(m)) {
     /* the held values: the same sums, band by band, a band's frames as
      * vectors */
@@ -485,8 +510,29 @@ static void mb_render(void *st, float *io, uint32_t frames) {
 static const DAW_SPLIT SPLIT = {mb_set, NULL, mb_render};
 
 static void mb_process(void *st, const DAW_PROCESS *p) {
-  ((MB *)st)->live = 1;
+  MB *m = st;
+  m->live = 1;
   daw_process_split(st, p, &SPLIT);
+  if (!m->made) {
+    return;
+  }
+  for (int b = 0; b < MB_LP_BANDS; b++) {
+    daw_fx_publish(&m->shown[b], m->peak[b]);
+    daw_fx_publish(&m->shown[MB_LP_BANDS + b], m->last[b]);
+    m->peak[b] = 0.0f;
+  }
+  m->made = 0;
+  atomic_fetch_add_explicit(&m->blocks, 1, memory_order_relaxed);
+}
+
+void daw_mbdynamics_read(const void *state, DAW_MBD_READING *out) {
+  const MB *m = state;
+  for (int b = 0; b < MB_LP_BANDS; b++) {
+    out->level[b] = daw_fx_reading(&m->shown[b]);
+    out->gain[b] = daw_fx_reading(&m->shown[MB_LP_BANDS + b]);
+  }
+  out->blocks = atomic_load_explicit((_Atomic uint32_t *)&m->blocks,
+                                     memory_order_relaxed);
 }
 
 static void mb_idle(void *st, uint32_t frames) {
@@ -500,6 +546,25 @@ static uint32_t mb_latency(const void *st) { return ((const MB *)st)->c; }
 static uint32_t mb_tail(const void *st) {
   const MB *m = st;
   return 2 * m->c + 2 * MB_BLOCK + m->rate * 5;
+}
+
+/* the band display (src/ui/bands.h): the splits, then each band's
+ * threshold and its limiter's, the high band's first (drawn on top) */
+#define THRESHOLDS(b)                                                          \
+  MBD_BAND(b) + MBD_THRESHOLD, MBD_BAND(b) + MBD_LIM_THRESHOLD
+static const uint32_t HANDLES[] = {MBD_SPLIT,     MBD_SPLIT + 1, MBD_SPLIT + 2,
+                                   THRESHOLDS(3), THRESHOLDS(2), THRESHOLDS(1),
+                                   THRESHOLDS(0)};
+static const DAW_PICTURE PICTURES[] = {
+    {G_BANDS, DAW_PICTURE_BANDS, 0, 3, HANDLES, N(HANDLES)}};
+
+/* its bands past its count: not on its panel */
+static uint32_t mb_unused(const float *p) {
+  uint32_t f = 0;
+  for (int b = (int)p[MBD_N_BANDS]; b < MB_LP_BANDS; b++) {
+    f |= 1u << (G_B1 + b);
+  }
+  return f;
 }
 
 const DAW_DEVICE_TYPE daw_mbdynamics_type = {
@@ -518,4 +583,7 @@ const DAW_DEVICE_TYPE daw_mbdynamics_type = {
     .prepare = mb_prepare,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
+    .unused = mb_unused,
 };

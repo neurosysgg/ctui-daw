@@ -13,6 +13,7 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
+#include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
 #include "engine/instruments/fm.h"
 #include "engine/instruments/synth.h"
@@ -817,7 +818,7 @@ static void test_bands(void) {
   daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
   const DAW_UI_PANEL *pn = &lo.panel[0];
   DAW_UI_BANDS b;
-  DAW_TEST_ASSERT(daw_ui_bands(&d->type->pictures[0], &b) && b.n == 3 &&
+  DAW_TEST_ASSERT(daw_ui_bands(d, &d->type->pictures[0], &b) && b.n == 3 &&
                       b.split[0] == MB_LOW_SPLIT &&
                       b.split[1] == MB_HIGH_SPLIT &&
                       b.above[0] == daw_mb_param(0, MB_ABOVE) &&
@@ -916,7 +917,7 @@ static void test_bands(void) {
   enum { COLS = 41, CW = 10, CH = 20 };
   static unsigned char px[COLS * CW * 2 * CH * 4];
   const DAW_UI_BANDS_COLORS *bc = &daw_ui_bands_colors;
-  const DAW_UI_BAND_PAINT bp = {-8.0f, -4.0f, -20.0f, -60.0f, 2, 0};
+  const DAW_UI_BAND_PAINT bp = {-8.0f, -4.0f, -20.0f, -60.0f, 2, 0, 0.0f, 0};
   daw_ui_bands_paint(&bp, bc, COLS, 2, CW, CH, px);
   /* the px at dB (a cell's middle), y down */
 #define PX(db, y)                                                              \
@@ -935,6 +936,85 @@ static void test_bands(void) {
                       !memcmp(PX(-20, 2 * CH - 1), bc->squash, 3) &&
                       PX(-20, 0)[3] == 0xff,
                   "its thresholds lines down it, the focused below lit");
+#undef PX
+  daw_project_free(p);
+}
+
+/* g2: the Multiband Compressor LP's -- a band's threshold and its
+ * limiter's the handles, none below; as many bands as its count, their
+ * splits between; the bands past it not on the panel; the limiter's
+ * zone painted while it's on, its line grey while off */
+static void test_bands_lp(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.mbdynamics");
+  DAW_UI_BANDS b;
+  DAW_TEST_ASSERT(
+      daw_ui_bands(d, &d->type->pictures[0], &b) && b.n == 4 &&
+          b.split[2] == MBD_SPLIT + 2 &&
+          b.above[3] == MBD_BAND(3) + MBD_THRESHOLD &&
+          b.lim[0] == MBD_BAND(0) + MBD_LIM_THRESHOLD &&
+          b.lim_on[1] == MBD_BAND(1) + MBD_LIM_ON &&
+          b.below[0] == DAW_UI_BANDS_NONE,
+      "four bands: its splits, each band's threshold and its limiter's");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int handles = 0, knobs = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    handles += lo.slot[i].kind == DAW_UI_SLOT_HANDLE;
+    knobs += lo.slot[i].kind == DAW_UI_SLOT_KNOB;
+  }
+  DAW_UI_BANDS_GEO g;
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  daw_ui_bands_geo(4, pn->views[0].w, pn->views[0].h, &g);
+  DAW_TEST_ASSERT(handles == 11 && knobs == MBD_PARAMS - 11 &&
+                      lo.slot[3].param == MBD_BAND(3) + MBD_THRESHOLD &&
+                      lo.slot[3].row == 1 + g.band[3] &&
+                      lo.slot[4].param == MBD_BAND(3) + MBD_LIM_THRESHOLD &&
+                      lo.slot[10].param == MBD_BAND(0) + MBD_LIM_THRESHOLD &&
+                      lo.slot[10].row == 1 + g.band[0],
+                  "11 handles (%d knobs): the splits, then the high band's "
+                  "two on its track ... the low band's on its",
+                  knobs);
+  const int groups = lo.panel[0].n_groups;
+  d->params[MBD_N_BANDS] = 2;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  handles = 0;
+  int past = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    handles += lo.slot[i].kind == DAW_UI_SLOT_HANDLE;
+    past |= lo.slot[i].param >= MBD_BAND(2) && lo.slot[i].param < MBD_DETECTOR;
+  }
+  daw_ui_bands(d, &d->type->pictures[0], &b);
+  DAW_TEST_ASSERT(b.n == 2 && handles == 5 && lo.slot[0].param == MBD_SPLIT &&
+                      lo.slot[1].param == MBD_BAND(1) + MBD_THRESHOLD &&
+                      groups == 6 && lo.panel[0].n_groups == 4 && !past &&
+                      !strcmp(daw_ui_bands_name(1, 2), "High") &&
+                      !strcmp(daw_ui_bands_name(0, 1), "All"),
+                  "two bands: a split, their four thresholds; the two past "
+                  "them not on the panel");
+  /* the pixels: above -30, the limiter's at -10; nothing coming in */
+  enum { COLS = 41, CW = 10, CH = 20 };
+  static unsigned char px[COLS * CW * 2 * CH * 4];
+  const DAW_UI_BANDS_COLORS *bc = &daw_ui_bands_colors;
+  DAW_UI_BAND_PAINT bp = {-INFINITY, 0.0f, -30.0f, -INFINITY, 0, 0, -10.0f, 1};
+  daw_ui_bands_paint(&bp, bc, COLS, 2, CW, CH, px);
+#define PX(db, y)                                                              \
+  (px + 4 * ((size_t)(y) * COLS * CW +                                         \
+             (size_t)lround(((db) + 80.0) / 2.0 * CW + CW / 2.0)))
+  const int y = CH / 2 + 3; /* off the track's line */
+  const int past_lim =
+      PX(-6, y)[0] > bc->bg[0] && PX(-6, y)[0] != PX(-20, y)[0];
+  DAW_TEST_ASSERT(!memcmp(PX(-60, y), bc->bg, 3) && past_lim &&
+                      !memcmp(PX(-10, 2 * CH - 1), bc->limit, 3) &&
+                      !memcmp(PX(-30, 2 * CH - 1), bc->squash, 3),
+                  "no lift under; over the threshold tinted, over the "
+                  "limiter's more; their lines");
+  bp.lim_is = 2;
+  daw_ui_bands_paint(&bp, bc, COLS, 2, CW, CH, px);
+  DAW_TEST_ASSERT(!memcmp(PX(-10, 2 * CH - 1), bc->track, 3) &&
+                      !memcmp(PX(-6, y), PX(-20, y), 3),
+                  "its limiter off: its line grey, no zone of its own");
 #undef PX
   daw_project_free(p);
 }
@@ -2599,6 +2679,7 @@ int main(void) {
   test_editing();
   test_pads();
   test_bands();
+  test_bands_lp();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

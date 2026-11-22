@@ -87,18 +87,6 @@ typedef struct {
   _Atomic uint32_t shown[2 * MB_BANDS], blocks;
 } MB;
 
-static uint32_t bits_of(float v) {
-  uint32_t u;
-  memcpy(&u, &v, sizeof u);
-  return u;
-}
-
-static float float_of(uint32_t u) {
-  float v;
-  memcpy(&v, &u, sizeof v);
-  return v;
-}
-
 static size_t mb_size(const DAW_SETUP *s) {
   (void)s;
   return sizeof(MB);
@@ -186,8 +174,7 @@ static void mb_init(void *st, const DAW_SETUP *s, const void *data) {
     udsp_smooth_init(&m->in[b], 1.0f, f);
     udsp_smooth_init(&m->out[b], 1.0f, f);
     m->last[b] = 1.0f;
-    atomic_store_explicit(&m->shown[MB_BANDS + b], bits_of(1.0f),
-                          memory_order_relaxed);
+    daw_fx_publish(&m->shown[MB_BANDS + b], 1.0f);
   }
   udsp_smooth_init(&m->output, 1.0f, f);
 }
@@ -254,10 +241,8 @@ static void mb_process(void *st, const DAW_PROCESS *p) {
   m->live = 1;
   daw_process_split(st, p, &SPLIT);
   for (int b = 0; b < MB_BANDS; b++) {
-    atomic_store_explicit(&m->shown[b], bits_of(m->peak[b]),
-                          memory_order_relaxed);
-    atomic_store_explicit(&m->shown[MB_BANDS + b], bits_of(m->last[b]),
-                          memory_order_relaxed);
+    daw_fx_publish(&m->shown[b], m->peak[b]);
+    daw_fx_publish(&m->shown[MB_BANDS + b], m->last[b]);
     m->peak[b] = 0.0f;
   }
   atomic_fetch_add_explicit(&m->blocks, 1, memory_order_relaxed);
@@ -266,10 +251,8 @@ static void mb_process(void *st, const DAW_PROCESS *p) {
 void daw_multiband_read(const void *state, DAW_MB_READING *out) {
   const MB *m = state;
   for (int b = 0; b < MB_BANDS; b++) {
-    out->level[b] =
-        float_of(atomic_load_explicit(&m->shown[b], memory_order_relaxed));
-    out->gain[b] = float_of(
-        atomic_load_explicit(&m->shown[MB_BANDS + b], memory_order_relaxed));
+    out->level[b] = daw_fx_reading(&m->shown[b]);
+    out->gain[b] = daw_fx_reading(&m->shown[MB_BANDS + b]);
   }
   out->blocks = atomic_load_explicit(&m->blocks, memory_order_relaxed);
 }

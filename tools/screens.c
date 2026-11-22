@@ -32,6 +32,8 @@
  *            picker, their panels
  *   bands    the same song: Multiband Dynamics and the Disperser added
  *            from the picker (d10b, d10c), their panels
+ *   bandslp  the same song: the Multiband Compressor LP from the picker,
+ *            its band display
  *   nested   the same song: the sine's voice grouped into racks four
  *            deep (on the same rows as the rest), the outer one's list
  *            and knobs shown from its strip, the second folded
@@ -284,6 +286,34 @@ static const CTUI_HARNESS_STEP bands_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                 K(CTUI_HK_ENTER),
                                                 D,
                                                 BYE};
+
+/* g2: the Multiband Compressor LP (the picker searched), its band
+ * display -- four bands, a threshold and a limiter's each: the low band's
+ * track clicked at -20 dB (its threshold, the first of the two at 0),
+ * stepped down; the keys on to its limiter's, stepped down; the limiter
+ * turned on (its band's lim); the bands down to two from their knob */
+static const CTUI_HARNESS_STEP bandslp_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K(F6),
+    K("M"),
+    K("a"),
+    K("multiband compressor lp"),
+    D,
+    K(CTUI_HK_ENTER),
+    D,
+    CTUI_HS_CLICK(53, 33),
+    D,
+    K(CTUI_HK_DOWN),
+    D,
+    K(CTUI_HK_RIGHT CTUI_HK_DOWN CTUI_HK_DOWN),
+    D,
+    CTUI_HS_CLICK(83, 30),
+    D,
+    CTUI_HS_CLICK(66, 26),
+    K(CTUI_HK_DOWN CTUI_HK_DOWN),
+    D,
+    BYE};
 
 /* session 91: the Duck (searched in the picker), its panel;
  * its curve's view clicked: the LFO editor, the built-in duck drawn dim */
@@ -1035,6 +1065,7 @@ static const struct {
              {"freeze", freeze_steps, 1, 41, 110},
              {"bounce", bounce_steps, 1, 41, 110},
              {"bands", bands_steps, 1, 41, 200},
+             {"bandslp", bandslp_steps, 1, 41, 200},
              {"duck", duck_steps, 1, 41, 200},
              {"monitors", monitors_steps, 1, 41, 200},
              {"split", split_steps, 1, 41, 200},

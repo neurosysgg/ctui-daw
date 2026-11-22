@@ -165,6 +165,15 @@ static void relayout(SCREEN *s, int rows, int cols) {
   int knob_rows = (s->area_h - 3) / DAW_UI_SLOT_H; /* the scrollbar's row */
   knob_rows = knob_rows < 1 ? 1 : (knob_rows > 3 ? 3 : knob_rows);
   DAW_TRACK *t = daw_screen_track(s);
+  /* the focused knob's device and parameter: still it if the panel's
+   * slots moved (a band display's bands fewer, its handles with them) */
+  uint32_t was_dev = 0, was_param = 0;
+  if (s->focus >= 0 && s->focus < s->lo.n_slots) {
+    const DAW_UI_SLOT *sl = &s->lo.slot[s->focus];
+    const DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
+    was_dev = d && daw_ui_slot_knob(sl) ? d->id : 0;
+    was_param = sl->param;
+  }
   if (t) {
     /* its sends (d5b): to the returns it reaches (a return's to those
      * after it, one into a group from inside it) */
@@ -178,6 +187,17 @@ static void relayout(SCREEN *s, int rows, int cols) {
     s->lo.n_panels = s->lo.n_slots = 0;
     s->lo.w = s->lo.h = 0;
     s->lo.plus_col = -1;
+  }
+  if (was_dev && !s->focus_dev) {
+    for (int i = 0; i < s->lo.n_slots; i++) {
+      const DAW_UI_SLOT *sl = &s->lo.slot[i];
+      const DAW_DEVICE *d = s->lo.panel[sl->panel].dev;
+      if (d && d->id == was_dev && sl->param == was_param &&
+          daw_ui_slot_knob(sl)) {
+        s->focus = i;
+        break;
+      }
+    }
   }
   if (s->focus_dev) {
     for (int i = 0; i < s->lo.n_slots; i++) {

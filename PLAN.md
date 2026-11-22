@@ -155,7 +155,8 @@ Daily use, the first list (2026-11-01; uncommitted until confirmed):
   the picture, its levels and gains live; the benchmark for the others, the
   note) done, session 121; its LP's (a limiter's threshold a band, only its
   count of bands shown; both multibands showing one band's knobs, picked in
-  the picture) session 122; next the Parametric EQ, the dynamics family (the note's audit, tiers 1-3). After v0.1 (decided 2026-11-22): g3 a device
+  the picture; the Parametric EQ's curve, its bands nodes dragged both ways)
+  session 122; open its spectrum behind (the note: a ring's cost); next the dynamics family (the note's audit, tiers 1-3). After v0.1 (decided 2026-11-22): g3 a device
   in a window of its own (EQ, analyzers: how is open, the note); g4 the
   window's own frame (needs the link to carry move / resize: ctui's and
   ctui-wm's first).

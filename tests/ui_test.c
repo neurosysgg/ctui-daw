@@ -13,6 +13,7 @@
 
 #include "daw_test.h"
 #include "engine/control.h"
+#include "engine/effects/eq8.h"
 #include "engine/effects/mbdynamics.h"
 #include "engine/effects/multiband.h"
 #include "engine/instruments/fm.h"
@@ -22,6 +23,7 @@
 #include "import/project.h"
 #include "ui/bands.h"
 #include "ui/browser.h"
+#include "ui/curve.h"
 #include "ui/envelope.h"
 #include "ui/fmedit.h"
 #include "ui/help.h"
@@ -1045,6 +1047,123 @@ static void test_bands_lp(void) {
                       !memcmp(PX(-6, y), PX(-20, y), 3),
                   "its limiter off: its line grey, no zone of its own");
 #undef PX
+  daw_project_free(p);
+}
+
+/* g2: the Parametric EQ's curve -- a node a band, its frequency and gain
+ * a pair of handles (a cut's frequency alone); a press the nearest node's,
+ * both ways; the curve first, then Out's knobs, then the picked band's;
+ * its response in braille */
+static void test_curve(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.eq8");
+  DAW_UI_CURVE cv;
+  DAW_TEST_ASSERT(
+      daw_ui_curve(d, &d->type->pictures[0], &cv) && cv.n == 8 &&
+          cv.freq[2] == EQ8_BAND(2) + EQ8_FREQ &&
+          cv.gain[2] == EQ8_BAND(2) + EQ8_GAIN &&
+          cv.on[7] == EQ8_BAND(7) + EQ8_ON && cv.q[0] == EQ8_BAND(0) + EQ8_Q &&
+          !daw_ui_curve_has_gain(d, &cv, 0) && daw_ui_curve_has_gain(d, &cv, 2),
+      "its nodes' parameters; a cut has no gain, a bell has");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  const DAW_UI_PANEL *pn = &lo.panel[0];
+  int handles = 0, pairs = 0, knobs = 0, out_at = -1, band_at = -1;
+  for (int i = 0; i < lo.n_slots; i++) {
+    const DAW_UI_SLOT *sl = &lo.slot[i];
+    handles += sl->kind == DAW_UI_SLOT_HANDLE;
+    pairs += sl->kind == DAW_UI_SLOT_HANDLE && sl->pair == 1 &&
+             lo.slot[i + 1].axis == 1 && lo.slot[i + 1].pair == -1;
+    knobs += sl->kind == DAW_UI_SLOT_KNOB;
+    out_at = out_at < 0 && sl->param == EQ8_SCALE ? i : out_at;
+    band_at = band_at < 0 && sl->param == EQ8_BAND(0) + EQ8_ON ? i : band_at;
+  }
+  /* (bands 1 and 8 cuts: their frequencies alone) */
+  DAW_TEST_ASSERT(handles == 14 && pairs == 6 && knobs == 5 && out_at == 14 &&
+                      band_at == 16 && pn->views[0].col == 1 &&
+                      lo.slot[out_at].col >
+                          pn->views[0].col + pn->views[0].w - 2,
+                  "14 handles (6 pairs), then Out's two, then the first "
+                  "band's three; the curve first");
+  /* band 3's node at 250 Hz, 0 dB: pressed from a cell up and right */
+  int i3 = 0;
+  while (i3 < lo.n_slots - 1 && lo.slot[i3].param != EQ8_BAND(2) + EQ8_FREQ) {
+    i3++;
+  }
+  const DAW_UI_SLOT *f3 = &lo.slot[i3], *g3 = &lo.slot[i3 + 1];
+  const int x = (int)lround(daw_ui_handle_x(f3, 250.0f)),
+            y = (int)lround(daw_ui_handle_x(g3, 0.0f));
+  DAW_TEST_ASSERT(f3->param == EQ8_BAND(2) + EQ8_FREQ &&
+                      g3->param == EQ8_BAND(2) + EQ8_GAIN && f3->log &&
+                      !g3->log && g3->lo == -18.0f && g3->hi == 18.0f &&
+                      fabs(daw_ui_handle_x(g3, 18.0f) - (g3->h - 1)) < 1e-9,
+                  "its frequency across by log, its gain up");
+  DAW_UI_HIT h = daw_ui_hit(&lo, f3->row + f3->h - 1 - y - 1, f3->col + x + 1);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SLOT && h.index == i3,
+                  "a press beside it: its node, by its frequency's (%d)",
+                  h.index);
+  /* band 4's at 800 Hz: a press nearer it across, but far above */
+  d->params[EQ8_BAND(3) + EQ8_GAIN] = 12.0f;
+  const int x4 = (int)lround(daw_ui_handle_x(f3, 800.0f));
+  h = daw_ui_hit(&lo, f3->row + f3->h - 1 - y, f3->col + (x + x4) / 2 + 1);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_SLOT && h.index == i3,
+                  "nearer the fourth across, but it's 12 dB up: the third");
+  /* the third picked: its knobs */
+  d->band = 2;
+  daw_ui_layout(&lo, &t->chain, 3, NULL, NULL, 0, 0);
+  int third = 0;
+  for (int i = 0; i < lo.n_slots; i++) {
+    third += lo.slot[i].param == EQ8_BAND(2) + EQ8_SHAPE;
+  }
+  DAW_TEST_ASSERT(third == 1 &&
+                      daw_ui_bands_band_of(d, EQ8_BAND(2) + EQ8_GAIN) == 2,
+                  "the third picked: its knobs; its gain's band");
+  /* the response: a flat line, at 0 dB's row; a bell up, higher there */
+  enum { W = 40, H = 9 };
+  uint32_t cells[W * H];
+  d->params[EQ8_BAND(3) + EQ8_GAIN] = 0.0f;
+  daw_ui_curve_braille(d, 48000, W, H, cells);
+  int flat = 1;
+  for (int c = 0; c < W; c++) {
+    flat &= cells[4 * W + c] != 0 && cells[3 * W + c] == 0;
+  }
+  d->params[EQ8_BAND(2) + EQ8_GAIN] = 12.0f;
+  daw_ui_curve_braille(d, 48000, W, H, cells);
+  const int bx = (int)lround(daw_ui_curve_x(250.0f, W));
+  DAW_TEST_ASSERT(flat && cells[4 * W + 1] != 0 && cells[4 * W + bx] == 0 &&
+                      (cells[1 * W + bx] || cells[2 * W + bx]),
+                  "flat: on 0 dB's row; the third up 12 dB: above it there");
+  /* the pixels: 40 x 9 cells of 10 x 20; the third (picked) up 12 dB at
+   * 250 Hz: its disc, its ring, the lift under the curve there; off left
+   * of it the curve on 0 dB; the first band (off) grey */
+  enum { CW = 10, CH = 20 };
+  static unsigned char px[W * CW * H * CH * 4];
+  const DAW_UI_CURVE_COLORS *k = &daw_ui_curve_colors;
+  daw_ui_curve_paint(d, &cv, 48000, 2, -1, 0, k, W, H, CW, CH, px);
+#define PX(x, y) (px + 4 * ((size_t)(y) * W * CW + (size_t)(x)))
+  const int nx = (int)lround((daw_ui_curve_x(250.0f, W) + 0.5) * CW),
+            ny = (int)lround(H * CH - (daw_ui_curve_y(12.0f, H) + 0.5) * CH),
+            zy = (int)lround(H * CH - (daw_ui_curve_y(0.0f, H) + 0.5) * CH),
+            n1 = (int)lround((daw_ui_curve_x(30.0f, W) + 0.5) * CW);
+  int ring = 0;
+  for (int rx = nx; rx < nx + 2 * CW; rx++) {
+    ring |= !memcmp(PX(rx, ny), k->ring, 3);
+  }
+  DAW_TEST_ASSERT(!memcmp(PX(nx + 4, ny + 1), k->node, 3) && ring &&
+                      memcmp(PX(nx, zy - 4), k->bg, 3) &&
+                      !memcmp(PX(5 * CW, zy), k->line, 3) &&
+                      !memcmp(PX(n1 + 3, zy + 1), k->off, 3),
+                  "the third's disc, ringed, the lift under it; the line on "
+                  "0 dB; the first's disc grey");
+#undef PX
+  DAW_UI_CURVE_GEO g;
+  daw_ui_curve_geo(64, 12, &g);
+  DAW_TEST_ASSERT(g.figures == 0 && g.plot_row == 1 && g.plot_h == 9 &&
+                      g.axis == 11 && g.plot_col == DAW_UI_CURVE_LABEL_W &&
+                      g.plot_w == 64 - DAW_UI_CURVE_LABEL_W - 1,
+                  "the figures' row, nine rows of plot (odd), the "
+                  "frequencies'");
   daw_project_free(p);
 }
 
@@ -2709,6 +2828,7 @@ int main(void) {
   test_pads();
   test_bands();
   test_bands_lp();
+  test_curve();
   test_mapping();
   test_tempo_lane();
   return daw_test_summary();

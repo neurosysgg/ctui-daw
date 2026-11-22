@@ -248,6 +248,15 @@ float daw_eq8_curve(const float *params, float hz, uint32_t rate) {
   return g;
 }
 
+/* its curve (src/ui/curve.h), in Out's group, before the bands' knobs:
+ * each band's frequency and gain its node */
+#define NODE(b) EQ8_BAND(b) + EQ8_FREQ, EQ8_BAND(b) + EQ8_GAIN
+static const uint32_t HANDLES[] = {NODE(0), NODE(1), NODE(2), NODE(3),
+                                   NODE(4), NODE(5), NODE(6), NODE(7)};
+static const DAW_PICTURE PICTURES[] = {{EQ8_BANDS /* Out */, DAW_PICTURE_CURVE,
+                                        0, 6, HANDLES, N(HANDLES), 0,
+                                        EQ8_BANDS}};
+
 const DAW_DEVICE_TYPE daw_eq8_type = {
     .id = "daw.eq8",
     .name = "Parametric EQ",
@@ -262,4 +271,6 @@ const DAW_DEVICE_TYPE daw_eq8_type = {
     .idle = eq8_idle,
     .groups = GROUPS,
     .n_groups = N(GROUPS),
+    .pictures = PICTURES,
+    .n_pictures = N(PICTURES),
 };

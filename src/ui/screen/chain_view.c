@@ -37,8 +37,9 @@ void daw_screen_device_param(SCREEN *s, DAW_DEVICE *d, uint32_t param,
   const DAW_PARAM_INFO *pi = &d->type->params[param];
   v = daw_ui_macro_snap(s->p, d, param, v);
   /* the same knob turned on in one gesture: one undo */
+  const uint32_t kp = s->key_param ? s->key_param - 1 : param;
   const uint64_t key = ((uint64_t)d->id * 0x9e3779b97f4a7c15u) ^
-                       ((uint64_t)param << 48) ^ (s->gesture << 1);
+                       ((uint64_t)kp << 48) ^ (s->gesture << 1);
   char label[96];
   snprintf(label, sizeof label, "Change %s", daw_ui_label(pi));
   daw_edit_begin(s->h, label, key | 1);

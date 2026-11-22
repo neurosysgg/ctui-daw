@@ -127,10 +127,14 @@ typedef struct {
   DAW_UI_SLOT_KIND kind;
   int w;      /* columns; 0 a knob's DAW_UI_SLOT_W */
   int row_of; /* a matrix part's: its row (0..15) */
-  /* a handle's track: the plain values at its first and last column, by
-   * their logs or not */
+  /* a handle's track: the plain values at its first and last column (its
+   * bottom and top row, axis 1), by their logs or not; pair the offset to
+   * the slot of its node's other axis (an EQ's frequency and gain: a
+   * press, a drag move both), 0 none; node: an EQ's node's (grabbed where
+   * it's pressed, not put at the pointer) */
   float lo, hi;
   int log;
+  int axis, pair, node;
 } DAW_UI_SLOT;
 
 static inline int daw_ui_slot_w(const DAW_UI_SLOT *s) {
@@ -144,7 +148,8 @@ static inline int daw_ui_slot_knob(const DAW_UI_SLOT *s) {
 }
 
 /* a handle's place along its track for the value v: 0 its first column,
- * w - 1 its last (fractional, clamped); and the value at x */
+ * w - 1 its last (fractional, clamped; axis 1: its bottom row, h - 1 its
+ * top); and the value at x */
 double daw_ui_handle_x(const DAW_UI_SLOT *s, float v);
 float daw_ui_handle_value(const DAW_UI_SLOT *s, double x);
 

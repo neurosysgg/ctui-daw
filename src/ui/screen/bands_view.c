@@ -16,21 +16,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static void img_path(int slot, int band, int flip, char *out, size_t cap) {
-  snprintf(out, cap, "%s/daw-bands-%d-%d-%d-%d.png", ctui_drawn_dir(),
-           (int)getpid(), slot, band, flip);
-}
-
 /* slot's images let go, their files gone */
+static void img_name(int slot, int band, char *out, size_t cap);
 static void slot_drop(SCREEN *s, int slot) {
   for (int b = 0; b < DAW_UI_BANDS_MAX; b++) {
-    free(s->bands[slot].img[b].rgba);
-    free(s->bands[slot].img[b].shown);
-    for (int f = 0; f < 2 && s->bands[slot].img[b].cap; f++) {
-      char path[4096];
-      img_path(slot, b, f, path, sizeof path);
-      unlink(path);
-    }
+    char name[64];
+    img_name(slot, b, name, sizeof name);
+    daw_screen_img_drop(&s->bands[slot].img[b], name);
   }
   memset(&s->bands[slot], 0, sizeof s->bands[slot]);
 }
@@ -118,38 +110,47 @@ static void bar(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col, int w,
   }
 }
 
-/* band b's bars as an image over rows x w cells from (row, x0) of the
- * area: 1 shown so */
-static int image(SCREEN *s, CTUI_COMPOSITOR *c, int slot, int b,
-                 const DAW_UI_BAND_PAINT *bp, int row, int x0, int w,
-                 int rows) {
-  int sr, sc, er, ec, cw, ch;
-  if (!ctui_icon_enabled() || ctui_drawn_cell_px(&cw, &ch) != 0 ||
+unsigned char *daw_screen_img_pixels(SCREEN *s, DAW_SCREEN_BAND_IMG *im,
+                                     int row, int x0, int w, int rows, int *cw,
+                                     int *ch) {
+  int sr, sc, er, ec;
+  if (!ctui_icon_enabled() || ctui_drawn_cell_px(cw, ch) != 0 ||
       !daw_screen_area_cell(s, row, x0, &sr, &sc) ||
       !daw_screen_area_cell(s, row + rows - 1, x0 + w - 1, &er, &ec)) {
-    return 0;
+    return NULL;
   }
-  DAW_SCREEN_BAND_IMG *im = &s->bands[slot].img[b];
-  const int pw = w * cw, ph = rows * ch;
-  const size_t bytes = (size_t)pw * (size_t)ph * 4;
+  const size_t bytes = (size_t)(w * *cw) * (size_t)(rows * *ch) * 4;
   if (bytes > im->cap) {
     unsigned char *x = realloc(im->rgba, bytes), *y = realloc(im->shown, bytes);
     im->rgba = x ? x : im->rgba;
     im->shown = y ? y : im->shown;
     if (!x || !y) {
-      return 0;
+      return NULL;
     }
     im->cap = bytes;
     im->w = 0;
   }
-  daw_ui_bands_paint(bp, &daw_ui_bands_colors, w, rows, cw, ch, im->rgba);
+  return im->rgba;
+}
+
+int daw_screen_img_put(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_BAND_IMG *im,
+                       const char *name, int row, int x0, int w, int rows) {
+  int sr, sc, cw, ch;
+  if (!daw_screen_area_cell(s, row, x0, &sr, &sc) ||
+      ctui_drawn_cell_px(&cw, &ch) != 0) {
+    return 0;
+  }
+  const int pw = w * cw, ph = rows * ch;
+  const size_t bytes = (size_t)pw * (size_t)ph * 4;
   char path[4096];
   unsigned id;
   if (im->w == pw && im->h == ph && !memcmp(im->rgba, im->shown, bytes)) {
-    img_path(slot, b, im->flip, path, sizeof path);
+    snprintf(path, sizeof path, "%s/daw-%s-%d-%d.png", ctui_drawn_dir(), name,
+             (int)getpid(), im->flip);
     id = ctui_icon_id_box(path, w, rows);
   } else {
-    img_path(slot, b, !im->flip, path, sizeof path);
+    snprintf(path, sizeof path, "%s/daw-%s-%d-%d.png", ctui_drawn_dir(), name,
+             (int)getpid(), !im->flip);
     mkdir(ctui_drawn_dir(), 0700);
     if (daw_mon_png_write(path, im->rgba, pw, ph) != 0) {
       return 0;
@@ -165,6 +166,40 @@ static int image(SCREEN *s, CTUI_COMPOSITOR *c, int slot, int b,
   }
   ctui_drawn_put(&s->w, c, sr, sc, id, w, rows, CTUI_COLOR_DEFAULT);
   return 1;
+}
+
+void daw_screen_img_drop(DAW_SCREEN_BAND_IMG *im, const char *name) {
+  for (int f = 0; f < 2 && im->cap; f++) {
+    char path[4096];
+    snprintf(path, sizeof path, "%s/daw-%s-%d-%d.png", ctui_drawn_dir(), name,
+             (int)getpid(), f);
+    unlink(path);
+  }
+  free(im->rgba);
+  free(im->shown);
+  memset(im, 0, sizeof *im);
+}
+
+/* the name band b of slot's image goes by */
+static void img_name(int slot, int band, char *out, size_t cap) {
+  snprintf(out, cap, "bands-%d-%d", slot, band);
+}
+
+/* band b's bars as an image over rows x w cells from (row, x0) of the
+ * area: 1 shown so */
+static int image(SCREEN *s, CTUI_COMPOSITOR *c, int slot, int b,
+                 const DAW_UI_BAND_PAINT *bp, int row, int x0, int w,
+                 int rows) {
+  DAW_SCREEN_BAND_IMG *im = &s->bands[slot].img[b];
+  int cw, ch;
+  unsigned char *px = daw_screen_img_pixels(s, im, row, x0, w, rows, &cw, &ch);
+  if (!px) {
+    return 0;
+  }
+  daw_ui_bands_paint(bp, &daw_ui_bands_colors, w, rows, cw, ch, px);
+  char name[64];
+  img_name(slot, b, name, sizeof name);
+  return daw_screen_img_put(s, c, im, name, row, x0, w, rows);
 }
 
 /* the splits' track at (row, col), their values on the row under it */

@@ -34,6 +34,9 @@
  *            from the picker (d10b, d10c), their panels
  *   bandslp  the same song: the Multiband Compressor LP from the picker,
  *            its band display
+ *   curve    the same song: the Parametric EQ from the picker, its curve:
+ *            a node clicked, dragged, its gain stepped; the first band's
+ *            node clicked, turned on
  *   nested   the same song: the sine's voice grouped into racks four
  *            deep (on the same rows as the rest), the outer one's list
  *            and knobs shown from its strip, the second folded
@@ -315,6 +318,37 @@ static const CTUI_HARNESS_STEP bandslp_steps[] = {
     K(CTUI_HK_DOWN CTUI_HK_DOWN),
     D,
     CTUI_HS_CLICK(53, 27),
+    D,
+    BYE};
+
+/* g2: the Parametric EQ (the picker searched), its curve -- each band a
+ * node on it: the third's dragged up and right (its knobs shown, its
+ * frequency and gain at once), the wheel on it twice (its Q); the keys on
+ * to its gain, up twice;
+ * the first band's node clicked, turned on from its knob */
+static const CTUI_HARNESS_STEP curve_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K(F6),
+    K("M"),
+    K("a"),
+    K("parametric eq"),
+    D,
+    K(CTUI_HK_ENTER),
+    D,
+    K("\x1b[<0;51;30M"),
+    K("\x1b[<32;55;29M"),
+    K("\x1b[<32;58;27M"),
+    D,
+    K("\x1b[<0;58;27m"),
+    D,
+    K("\x1b[<64;58;27M\x1b[<64;58;27M"),
+    D,
+    K(CTUI_HK_RIGHT CTUI_HK_UP CTUI_HK_UP),
+    D,
+    CTUI_HS_CLICK(33, 30),
+    D,
+    CTUI_HS_CLICK(99, 26),
     D,
     BYE};
 
@@ -1069,6 +1103,7 @@ static const struct {
              {"bounce", bounce_steps, 1, 41, 110},
              {"bands", bands_steps, 1, 41, 200},
              {"bandslp", bandslp_steps, 1, 41, 200},
+             {"curve", curve_steps, 1, 41, 200},
              {"duck", duck_steps, 1, 41, 200},
              {"monitors", monitors_steps, 1, 41, 200},
              {"split", split_steps, 1, 41, 200},

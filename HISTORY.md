@@ -38,6 +38,19 @@ last step the high band's track clicked; the bands case's panel narrower;
 rackmod differs HEAD against HEAD too (its LFO's dot by the clock).
 formats.md (`band`), devices.md, manual.md.
 
+**The Parametric EQ's curve** (ui/curve.c, screen/curve_view.c): its response in
+braille, or painted under kitty, each band a numbered node; a node a pair of
+handles (DAW_UI_SLOT.axis / .pair: frequency across, gain up), a cut's frequency
+alone on the curve; pressed: the nearest node both ways, grabbed where it is
+(.node); dragged: both as one undo step (key_param); the wheel over the focused
+one its Q. The curve in Out's group, shown first (a band picture's own group
+leads); one band's knobs (on, shape, q) as the multibands'. 135 columns to ~82.
+The band display's kitty image code shared (daw_screen_img_pixels / _put /
+_drop). ui_test (the nodes' slots and pairs, a press both ways, the picked
+band's knobs, the braille's rows, the pixels); a curve case in tools/screens.c
+(a node dragged, the wheel, the keys on its gain, the first band clicked and
+turned on). devices.md, manual.md. The spectrum behind it left open (the note).
+
 ## Session 121: the Multiband Compressor's band display (2026-11-22)
 
 g2's first panel (notes/daw-gui.md): the Multiband Compressor, "barely usable GUI

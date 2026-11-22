@@ -433,6 +433,16 @@ bells and shelves that stay true near the top of the range), with a frequency, a
 gain of up to 18 dB either way, and a Q. Scale multiplies every band's gain: at
 -100 % a boost becomes the same cut. Stereo only.
 
+Its panel starts with its curve: the response from 10 Hz to 22 kHz on ±18 dB,
+with each band as a numbered node on it (dim while the band is off). Dragging a
+node moves its frequency and gain together; a band whose shape has no gain (a
+cut, the notch, the band pass) sits on the curve and moves across only. The
+wheel over the focused node changes its Q. Tab reaches a node's frequency and
+gain as two handles. Only the picked band's other knobs (on, shape, Q) are on
+the panel: the band whose node was clicked or reached last, its figures above
+the curve. Under kitty's graphics the curve is drawn to the pixel, braille
+otherwise.
+
 <!-- params daw.eq8 -->
 | Group | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- | --- |

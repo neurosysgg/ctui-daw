@@ -507,7 +507,9 @@ Multiband Compressors' thresholds and splits ([devices.md](devices.md)). Tab and
 click work the same. Clicking a handle's track moves the nearest handle to the
 pointer, and dragging moves it along. With shift held, a drag moves it finely from
 where it was. On a band display, the band whose handle was reached last is the
-one whose knobs are shown.
+one whose knobs are shown. The Parametric EQ's nodes are a pair of handles each
+(frequency across, gain up): a node is grabbed where it's pressed, not moved to
+the pointer, and dragging moves both.
 
 ### Racks
 

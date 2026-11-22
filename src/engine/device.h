@@ -289,6 +289,7 @@ typedef enum {
   DAW_PICTURE_SAMPLE,    /* its sample's level (a convolver's response) */
   DAW_PICTURE_MONITOR,   /* what a monitor shows (engine/monitors/) */
   DAW_PICTURE_BANDS,     /* a multiband's: the splits, each band's levels */
+  DAW_PICTURE_CURVE,     /* an EQ's response, its bands as nodes on it */
 } DAW_PICTURE_KIND;
 
 typedef struct {
@@ -304,10 +305,11 @@ typedef struct {
    * any); the kind says what each is (src/ui/bands.h's); NULL none */
   const uint32_t *handles;
   uint32_t n_handles;
-  /* a band display's: the low band's group, each band's after it -- of
-   * those only the selected band's (DAW_DEVICE.band) on the panel; 0 none
-   * (a band's group is never a type's first) */
-  uint32_t band_group;
+  /* its bands' groups (a band display's, an EQ's curve's): n_band_groups
+   * of them from band_group, the low band's first -- of those only the
+   * selected band's (DAW_DEVICE.band) on the panel, after the picture's
+   * own group's; 0 none */
+  uint32_t band_group, n_band_groups;
 } DAW_PICTURE;
 
 typedef struct DAW_DEVICE_TYPE {

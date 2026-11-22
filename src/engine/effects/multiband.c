@@ -269,7 +269,7 @@ static void mb_idle(void *st, uint32_t frames) {
 static const uint32_t HANDLES[] = {MB_LOW_SPLIT, MB_HIGH_SPLIT, ABOVE_BELOW(2),
                                    ABOVE_BELOW(1), ABOVE_BELOW(0)};
 static const DAW_PICTURE PICTURES[] = {
-    {G_GLOBAL, DAW_PICTURE_BANDS, 0, 3, HANDLES, N(HANDLES), G_LOW}};
+    {G_GLOBAL, DAW_PICTURE_BANDS, 0, 3, HANDLES, N(HANDLES), G_LOW, MB_BANDS}};
 
 const DAW_DEVICE_TYPE daw_multiband_type = {
     .id = "daw.multiband",

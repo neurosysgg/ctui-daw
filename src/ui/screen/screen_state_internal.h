@@ -54,6 +54,7 @@
 #include "ui/arrange/arrange.h"
 #include "ui/bands.h"
 #include "ui/browser.h"
+#include "ui/curve.h"
 #include "ui/detailpaint.h"
 #include "ui/envelope.h"
 #include "ui/fmedit.h"
@@ -364,6 +365,11 @@ typedef struct {
    * picture's handle, drag_handle: to the pointer along its track) */
   int drag, drag_slot, drag_y0, drag_px, drag_fine, drag_across, drag_x0;
   int drag_handle;
+  /* a node's two parameters set as one step: the first's index + 1, the
+   * undo's key for both (0: each its own); where a node was grabbed, the
+   * cells from the pointer to it (across, up) */
+  uint32_t key_param;
+  double grab_x, grab_y;
   /* alt held: the depth of mroute's route dragged instead (d13b), from
    * depth0 */
   int drag_depth;
@@ -758,6 +764,13 @@ typedef struct {
     DAW_SCREEN_BAND_IMG img[DAW_UI_BANDS_MAX];
   } bands[DAW_SCREEN_BANDS];
   long long bands_tick;
+  /* the EQ curves on screen as images (kitty; curve_view.c), by device */
+  struct {
+    uint32_t id;
+    long long seen;
+    DAW_SCREEN_BAND_IMG img;
+  } curves[DAW_SCREEN_BANDS];
+  long long curves_tick;
   long long mon_tick;
 
   DAW_ENGINE_STATE st;

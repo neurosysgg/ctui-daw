@@ -288,6 +288,25 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
       m->action == CTUI_MOUSE_SCROLL_DOWN) {
     int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;
+    const DAW_UI_SLOT *hs =
+        hit.kind == DAW_UI_HIT_SLOT ? &s->lo.slot[hit.index] : NULL;
+    if (hs && hs->node && s->focus >= 0 &&
+        (hit.index == s->focus || hit.index + hs->pair == s->focus)) {
+      /* a focused EQ node: its band's Q */
+      DAW_DEVICE *d = s->lo.panel[hs->panel].dev;
+      DAW_UI_CURVE cv;
+      const int b = daw_ui_bands_band_of(d, hs->param);
+      for (uint32_t k = 0; b >= 0 && k < d->type->n_pictures; k++) {
+        if (daw_ui_curve(d, &d->type->pictures[k], &cv) && b < cv.n) {
+          const DAW_PARAM_INFO *qi = &d->type->params[cv.q[b]];
+          daw_screen_device_param(s, d, cv.q[b],
+                                  daw_ui_step(qi, d->params[cv.q[b]], dir,
+                                              (m->mods & CTUI_MOD_SHIFT) != 0));
+          break;
+        }
+      }
+      return 1;
+    }
     if (hit.kind == DAW_UI_HIT_SLOT && hit.index == s->focus) {
       /* only the knob focused (a click): passing over the others the
        * wheel scrolls on */
@@ -465,7 +484,7 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->drag_handle =
         sl->kind == DAW_UI_SLOT_HANDLE && !(m->mods & CTUI_MOD_SHIFT);
     if (s->drag_handle) {
-      daw_screen_drag_to(s, m);
+      daw_screen_handle_press(s, m);
     }
     s->drag_across =
         sl->kind == DAW_UI_SLOT_MOD_AMT || sl->kind == DAW_UI_SLOT_HANDLE;

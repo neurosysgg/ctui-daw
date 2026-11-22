@@ -157,7 +157,31 @@ layout); its name lit in the accent. Both multibands: the LP ~120 columns from
 ~210, the Multiband Compressor ~86 from 114. The bracket the EQ needs: the same
 selection for its bands.
 
-Next: the Parametric EQ.
+**Parametric EQ (session 122).** DAW_PICTURE_CURVE (ui/curve.h,
+screen/curve_view.c): the response (daw_eq8_curve) over 10 Hz .. 22 kHz by log
+on ±18 dB, in braille in the cells (an odd number of rows: 0 dB a row's middle)
+or painted under kitty (the lift and cut tinted, the grid, discs with their
+numbers in a 3 x 5 font, the picked band ringed, the focused white), the
+picked band's figures on a row over it. A node is a pair of handle slots on the
+whole plot (layout.h's DAW_UI_SLOT.axis, .pair: the frequency's across, the
+gain's up from the bottom row); a cut's, a notch's, a band pass's its
+frequency's alone, on the curve. A press takes the nearest node both ways (a
+row two columns) and grabs it where it is (.node: no jump to the cell's
+middle); a drag sets both as one undo step (s->key_param); the wheel over the
+focused node its Q. The picture's in Out's group, and a picture naming its
+bands' groups has its own group's knobs first (layout.c's slots(): lead), so
+the curve comes before the band's knobs though their parameters come first.
+135 columns before, ~82 now (the curve 64, Out, the picked band's on, shape,
+q). Looked at painted to a PNG and in the screens case (the drag, the keys,
+the wheel).
+
+Open: the spectrum behind the curve. The engine would copy the EQ's output
+into a ring the UI reads (the monitors' way), but DAW_MON_RING is 64 k frames
+(512 KB an instance) and written every block; an EQ's wants ~8 k and only
+while it's on screen (a countdown the UI refreshes, the realtime side
+writing while it's non-zero). Weighed before doing.
+
+Next: the dynamics family (one transfer curve, six devices).
 
 ## g3: a device in a window of its own (after v0.1)
 

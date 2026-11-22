@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "bands.h"
+#include "curve.h"
 #include "modmatrix.h"
 #include "rackmod.h"
 
@@ -184,8 +185,17 @@ static void track(DAW_UI_LAYOUT *lo, int panel, uint32_t param, int row,
  * (row, col): a slot each of those shown (d's bands), on the track its
  * kind puts it on, in the picture's order -- the splits (the crossover's,
  * by log), low first; then a band's two, the high band's first */
+static void curve_handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
+                          const DAW_UI_CURVE *c, int row, int col, int w,
+                          int h);
+
 static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
                     const DAW_PICTURE *pic, int row, int col, int w, int h) {
+  DAW_UI_CURVE c;
+  if (daw_ui_curve(d, pic, &c)) {
+    curve_handles(lo, panel, d, &c, row, col, w, h);
+    return;
+  }
   DAW_UI_BANDS b;
   if (!daw_ui_bands(d, pic, &b)) {
     return;
@@ -208,6 +218,31 @@ static void handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
   }
 }
 
+/* an EQ's curve's: each band's node, its frequency across the plot (by
+ * log) and its gain up it -- a pair, the frequency's first; a band whose
+ * shape has no gain its frequency's alone */
+static void curve_handles(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d,
+                          const DAW_UI_CURVE *c, int row, int col, int w,
+                          int h) {
+  DAW_UI_CURVE_GEO g;
+  daw_ui_curve_geo(w, h, &g);
+  const int r = row + g.plot_row, x = col + g.plot_col;
+  for (int b = 0; b < c->n && lo->n_slots + 2 <= DAW_UI_SLOTS; b++) {
+    track(lo, panel, c->freq[b], r, x, g.plot_w, g.plot_h, DAW_UI_CURVE_LO_HZ,
+          DAW_UI_CURVE_HI_HZ, 1);
+    lo->slot[lo->n_slots - 1].node = 1;
+    if (!daw_ui_curve_has_gain(d, c, b)) {
+      continue;
+    }
+    track(lo, panel, c->gain[b], r, x, g.plot_w, g.plot_h, -DAW_UI_CURVE_DB,
+          DAW_UI_CURVE_DB, 0);
+    lo->slot[lo->n_slots - 1].node = 1;
+    lo->slot[lo->n_slots - 1].axis = 1;
+    lo->slot[lo->n_slots - 1].pair = -1;
+    lo->slot[lo->n_slots - 2].pair = 1;
+  }
+}
+
 double daw_ui_handle_x(const DAW_UI_SLOT *s, float v) {
   double t;
   if (s->log) {
@@ -218,11 +253,11 @@ double daw_ui_handle_x(const DAW_UI_SLOT *s, float v) {
     t = ((double)v - s->lo) / ((double)s->hi - s->lo);
   }
   t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
-  return t * (daw_ui_slot_w(s) - 1);
+  return t * ((s->axis ? s->h : daw_ui_slot_w(s)) - 1);
 }
 
 float daw_ui_handle_value(const DAW_UI_SLOT *s, double x) {
-  const int w = daw_ui_slot_w(s);
+  const int w = s->axis ? s->h : daw_ui_slot_w(s);
   double t = w > 1 ? x / (w - 1) : 0.0;
   t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
   return s->log ? (float)(s->lo * pow((double)s->hi / s->lo, t))
@@ -258,9 +293,20 @@ static int slots(DAW_UI_LAYOUT *lo, int panel, const DAW_DEVICE *d, int row,
    * as one) */
   int x = 0, gw = 0, gi = -1, k = 0, fold = 0, started = 0, wide = 0;
   uint32_t group = 0;
-  for (uint32_t i = 0; i < d->type->n_params; i++) {
+  /* a picture naming its bands' groups: its own group's first (an EQ's
+   * curve before its bands, though their parameters come first) */
+  const uint32_t n = d->type->n_params;
+  int lead = -1;
+  for (uint32_t p2 = 0; named && p2 < d->type->n_pictures; p2++) {
+    lead = d->type->pictures[p2].n_band_groups
+               ? (int)d->type->pictures[p2].group
+               : lead;
+  }
+  for (uint32_t step = lead >= 0 ? 0 : n; step < 2 * n; step++) {
+    const uint32_t i = step % n;
     const DAW_PARAM_INFO *pi = &d->type->params[i];
-    if (!knob(d, i)) {
+    if ((lead >= 0 && (step < n) != (pi->group == (uint32_t)lead)) ||
+        !knob(d, i)) {
       continue;
     }
     if (named && (!started || pi->group != group)) {
@@ -644,9 +690,20 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
       if (s->kind != DAW_UI_SLOT_HANDLE) {
         return (DAW_UI_HIT){DAW_UI_HIT_SLOT, s->panel, i};
       }
-      /* (the first of those level with it: the one the keys reach first) */
-      const double far =
+      /* a node's: by its frequency's slot, both ways (a row two columns);
+       * the first of those level with it: the one the keys reach first */
+      if (s->axis) {
+        continue;
+      }
+      double far =
           fabs(daw_ui_handle_x(s, daw_ui_slot_value(lo, i)) - (col - s->col));
+      if (s->pair) {
+        const DAW_UI_SLOT *y = &lo->slot[i + s->pair];
+        const double dy =
+            2.0 * (daw_ui_handle_x(y, daw_ui_slot_value(lo, i + s->pair)) -
+                   (y->row + y->h - 1 - row));
+        far = sqrt(far * far + dy * dy);
+      }
       if (near < 0 || far < best) {
         near = i;
         best = far;

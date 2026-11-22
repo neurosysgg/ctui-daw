@@ -811,6 +811,10 @@ void daw_screen_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
     daw_screen_bands_picture(s, c, panel, k);
     return;
   }
+  if (pic->kind == DAW_PICTURE_CURVE) {
+    daw_screen_curve_picture(s, c, panel, k);
+    return;
+  }
   if (pic->kind == DAW_PICTURE_SAMPLE) { /* a convolver's (d12), a granular's */
     if (pic->cols) {
       daw_screen_grain_picture(s, c, panel, k);
@@ -888,7 +892,7 @@ void daw_screen_picture_open(SCREEN *s, int panel, int pic) {
     daw_screen_monitor_click(s, d);
     return;
   }
-  if (p->kind == DAW_PICTURE_BANDS) {
+  if (p->kind == DAW_PICTURE_BANDS || p->kind == DAW_PICTURE_CURVE) {
     return; /* (its handles take the clicks) */
   }
   if (p->kind == DAW_PICTURE_SAMPLE) {

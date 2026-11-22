@@ -131,6 +131,9 @@ void daw_screen_library_ask(SCREEN *s);
 void daw_screen_library_save(SCREEN *s, const char *name);
 void daw_screen_library_free(SCREEN *s);
 void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* a handle pressed (s->drag_slot): put at the pointer, or a node grabbed
+ * where it's pressed (the drag keeping it as far off the pointer) */
+void daw_screen_handle_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
 /* the chain area's cell (r, col) on the screen (0 outside it), and text
  * there cut at its right edge (centred with centre) */
 int daw_screen_area_cell(const SCREEN *s, int r, int col, int *sr, int *sc);
@@ -198,6 +201,20 @@ const void *daw_screen_instance(SCREEN *s, const DAW_DEVICE *d);
 void daw_screen_bands_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 /* their images' buffers and files let go (the run's end) */
 void daw_screen_bands_free(SCREEN *s);
+/* a picture's pixels as a kitty image (bands_view.c): im's buffer for w x
+ * rows cells from the area's (row, x0), *cw x *ch px a cell (NULL: no
+ * images, or partly off the area); then put there, its file name's part
+ * name (two files it flips between: kitty maybe still reading the last),
+ * 1 shown; and let go, its files gone */
+unsigned char *daw_screen_img_pixels(SCREEN *s, DAW_SCREEN_BAND_IMG *im,
+                                     int row, int x0, int w, int rows, int *cw,
+                                     int *ch);
+int daw_screen_img_put(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_BAND_IMG *im,
+                       const char *name, int row, int x0, int w, int rows);
+void daw_screen_img_drop(DAW_SCREEN_BAND_IMG *im, const char *name);
+/* curve_view.c: an EQ's curve (ui/curve.h), its nodes too */
+void daw_screen_curve_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
+void daw_screen_curve_free(SCREEN *s);
 
 /* --- menus.c: the right-click menus (refinements round 2), the grid, the
  * tempo and meter, the song's key ----------------------------------- */

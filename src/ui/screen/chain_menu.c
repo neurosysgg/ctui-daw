@@ -834,6 +834,43 @@ void daw_screen_save_preset(SCREEN *s, const char *name) {
   }
 }
 
+/* the pointer's place on handle sl's track, a cell's middle its column
+ * (the track's start maybe scrolled off: still where it would be), and up
+ * from its bottom row */
+static void pointer_on(const SCREEN *s, const DAW_UI_SLOT *sl,
+                       const CTUI_MOUSE_EVENT_DATA *m, double *x, double *up) {
+  int sr, sc;
+  (void)daw_screen_area_cell(s, sl->row, sl->col, &sr, &sc);
+  int cw = 0, ch = 0;
+  ctui_cell_px(&cw, &ch);
+  *x = s->drag_px && m->px >= 0 && cw > 0 ? (double)m->px / cw - 0.5 - sc
+                                          : (double)(m->col - sc);
+  /* (the pointer's rows count the menu bar's, the area's don't) */
+  const double at = s->drag_px && m->py >= 0 && ch > 0
+                        ? (double)m->py / ch - 0.5 - DAW_SCREEN_BAR_H
+                        : (double)(m->row - DAW_SCREEN_BAR_H);
+  *up = sr + sl->h - 1 - at;
+}
+
+void daw_screen_handle_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
+  const DAW_UI_SLOT *sl = &s->lo.slot[s->drag_slot];
+  s->grab_x = s->grab_y = 0.0;
+  if (!sl->node) { /* put at the pointer */
+    daw_screen_drag_to(s, m);
+    return;
+  }
+  /* a node: grabbed where it's pressed */
+  double x, up;
+  pointer_on(s, sl, m, &x, &up);
+  s->grab_x = daw_ui_handle_x(sl, daw_ui_slot_value(&s->lo, s->drag_slot)) - x;
+  if (sl->pair) {
+    const int other = s->drag_slot + sl->pair;
+    s->grab_y =
+        daw_ui_handle_x(&s->lo.slot[other], daw_ui_slot_value(&s->lo, other)) -
+        up;
+  }
+}
+
 void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   if (s->drag_depth) {
     daw_screen_depth_drag(s, m);
@@ -842,16 +879,20 @@ void daw_screen_drag_to(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   const DAW_PARAM_INFO *pi = daw_screen_slot_info(s, s->drag_slot, NULL);
   const DAW_UI_SLOT *sl = &s->lo.slot[s->drag_slot];
   if (s->drag_handle) {
-    /* the pointer's place along the track, a cell's middle its column
-     * (the track's start maybe scrolled off: still where it would be) */
-    int sr, sc;
-    (void)daw_screen_area_cell(s, sl->row, sl->col, &sr, &sc);
-    int cw = 0, ch = 0;
-    ctui_cell_px(&cw, &ch);
-    const double x = s->drag_px && m->px >= 0 && cw > 0
-                         ? (double)m->px / cw - 0.5 - sc
-                         : (double)(m->col - sc);
+    double x, up;
+    pointer_on(s, sl, m, &x, &up);
+    x += s->grab_x; /* (a node: from where it was grabbed) */
+    if (!sl->pair) {
+      daw_screen_set_param(s, s->drag_slot, daw_ui_handle_value(sl, x));
+      return;
+    }
+    /* a node's other axis too: one step */
+    const int other = s->drag_slot + sl->pair;
+    s->key_param = sl->param + 1;
     daw_screen_set_param(s, s->drag_slot, daw_ui_handle_value(sl, x));
+    daw_screen_set_param(
+        s, other, daw_ui_handle_value(&s->lo.slot[other], up + s->grab_y));
+    s->key_param = 0;
     return;
   }
   int dy;

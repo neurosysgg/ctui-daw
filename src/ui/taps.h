@@ -10,11 +10,11 @@
  * response to an impulse through its own lines -- feedback, ping pong,
  * the band and the tone in it -- over 0 .. DAW_UI_TAPS_SPAN_MS, the left's
  * repeats up from the middle, the right's down, each its loudest sample
- * on a dB scale (DAW_UI_TAPS_LO_DB .. 0); its times as handles across
- * (layout.h's DAW_UI_SLOT_HANDLE: the left's on the left's half, the
- * right's on the right's -- one over both while linked, none while synced:
- * then the divisions' knobs set them), its feedback one up the plot. Here
- * what the screen and the layout share; the drawing is
+ * on a dB scale (DAW_UI_TAPS_LO_DB .. 0) against the loudest repeat's; its
+ * times as handles across (layout.h's DAW_UI_SLOT_HANDLE: the left's on the
+ * left's half, the right's on the right's -- one over both while linked, none
+ * while synced: then the divisions' knobs set them), its feedback one up the
+ * plot. Here what the screen and the layout share; the drawing is
  * src/ui/screen/taps_view.c's.
  *
  * The picture's handles (DAW_PICTURE.handles) are the left's time, the
@@ -48,7 +48,8 @@ void daw_ui_taps_geo(int w, int h, DAW_UI_TAPS_GEO *g);
  * cells */
 double daw_ui_taps_x(float ms, int n);
 
-/* a repeat's height (0 .. 1) for its loudest sample */
+/* a repeat's height (0 .. 1) for its loudest sample against the loudest
+ * repeat's */
 double daw_ui_taps_height(float peak);
 
 /* d's repeats at n points across (the engine's daw_delay_response), kept:
@@ -75,7 +76,8 @@ extern const DAW_UI_TAPS_COLORS daw_ui_taps_colors;
 
 /* the plot w x h cells of cw x ch px into rgba (every pixel written,
  * opaque), lane_h the left's rows: the grid (every 0.5 s), the middle, the
- * repeats as bars up and down from it (r at w cw points), the times' lines
+ * repeats as bars up and down from it (r at w cw points; three px wide at
+ * least), the times' lines
  * with a triangle at their ends, the feedback's triangle at the plot's end
  * -- focus 0 left, 1 right, 2 feedback (-1 none); off: grey */
 void daw_ui_taps_paint(const DAW_DEVICE *d, const DAW_UI_TAPS *tp,

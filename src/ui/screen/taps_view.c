@@ -74,6 +74,13 @@ static void cells(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_DEVICE *d,
                  ? line_l
                  : (int)lround(daw_ui_taps_x(d->params[tp->right], g->plot_w));
   }
+  /* (heights against the loudest repeat's) */
+  float top = 0.0f;
+  for (int i = 0; r && i < r->n; i++) {
+    top = r->left[i] > top ? r->left[i] : top;
+    top = r->right[i] > top ? r->right[i] : top;
+  }
+  top = top > 0.0f ? top : 1.0f;
   for (int x = 0; x < g->plot_w; x++) {
     float pl = 0.0f, pr = 0.0f;
     if (r) {
@@ -86,8 +93,8 @@ static void cells(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_DEVICE *d,
         pr = r->right[i] > pr ? r->right[i] : pr;
       }
     }
-    const int el = (int)lround(daw_ui_taps_height(pl) * lh * 8),
-              er = (int)lround(daw_ui_taps_height(pr) * rh * 8);
+    const int el = (int)lround(daw_ui_taps_height(pl / top) * lh * 8),
+              er = (int)lround(daw_ui_taps_height(pr / top) * rh * 8);
     for (int y = 0; y < lh; y++) {
       const int left = el - 8 * (lh - 1 - y);
       if (left > 0) {

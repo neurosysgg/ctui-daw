@@ -117,12 +117,19 @@ void daw_ui_taps_paint(const DAW_DEVICE *d, const DAW_UI_TAPS *tp,
   }
   /* the repeats: a px column each of r's points, up for the left, down
    * for the right */
-  if (r && r->n > 0) {
+  /* (heights against the loudest repeat's) */
+  float top = 0.0f;
+  for (int i = 0; r && i < r->n; i++) {
+    top = r->left[i] > top ? r->left[i] : top;
+    top = r->right[i] > top ? r->right[i] : top;
+  }
+  if (r && r->n > 0 && top > 0.0f) {
     for (int x = 0; x < pw; x++) {
       /* the px's points' loudest (the time at the px: daw_ui_taps_x's,
        * backwards) */
-      const double t0 = ((x + 0.0) / cw - 0.5) / (w - 1),
-                   t1 = ((x + 1.0) / cw - 0.5) / (w - 1);
+      /* (a px either side too: a repeat a sample long three px wide) */
+      const double t0 = ((x - 1.0) / cw - 0.5) / (w - 1),
+                   t1 = ((x + 2.0) / cw - 0.5) / (w - 1);
       if (t1 <= 0.0 || t0 >= 1.0) {
         continue;
       }
@@ -134,8 +141,8 @@ void daw_ui_taps_paint(const DAW_DEVICE *d, const DAW_UI_TAPS *tp,
         pl = r->left[i] > pl ? r->left[i] : pl;
         pr = r->right[i] > pr ? r->right[i] : pr;
       }
-      const int up = (int)lround(daw_ui_taps_height(pl) * mid);
-      const int down = (int)lround(daw_ui_taps_height(pr) * (ph - mid));
+      const int up = (int)lround(daw_ui_taps_height(pl / top) * mid);
+      const int down = (int)lround(daw_ui_taps_height(pr / top) * (ph - mid));
       for (int y = mid - up; y < mid; y++) {
         put(rgba, pw, ph, x, y, off ? k->mid : k->tap);
       }

@@ -1123,6 +1123,27 @@ static void test_pen(void) {
   DAW_TEST_ASSERT(!memcmp(PEN_PX(4, 4), b, 3) && PEN_PX(5, 4)[3] > 0 &&
                       PEN_PX(5, 4)[3] < 255,
                   "a slanted line: whole on it, its edge partly covered");
+  /* a ramp a px at a time: one segment, the same px as the line whole;
+   * a point past the tolerance a corner kept */
+  static unsigned char px2[W * H * 4];
+  memset(px, 0, sizeof px);
+  memset(px2, 0, sizeof px2);
+  daw_ui_pen_begin(&pen, px, W, H, 1.5, a);
+  for (int x = 0; x <= 600; x++) {
+    daw_ui_pen_to(&pen, x, 1.0 + 5.0 * x / 600.0);
+  }
+  daw_ui_pen_lift(&pen);
+  daw_ui_pen_line(px2, W, H, 0.0, 1.0, 600.0, 6.0, 1.5, a);
+  const int same = !memcmp(px, px2, sizeof px);
+  daw_ui_pen_begin(&pen, px, W, H, 1.5, a);
+  daw_ui_pen_to(&pen, 0.0, 1.0);
+  daw_ui_pen_to(&pen, 300.0, 1.0 + DAW_UI_PEN_TOL * 3);
+  daw_ui_pen_to(&pen, 600.0, 1.0);
+  DAW_TEST_ASSERT(same && pen.n == 3,
+                  "a ramp a px at a time: the line whole; a bend past %.1f "
+                  "px kept",
+                  DAW_UI_PEN_TOL);
+  daw_ui_pen_lift(&pen);
 #undef PEN_PX
 }
 

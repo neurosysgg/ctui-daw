@@ -29,6 +29,19 @@ round: the old ones had a nub on each axis), Multi FX's shelves, Stereo Width's
 bands, the transfer curve's level and the Transient Shaper's handles. ctui's
 look_test (whole inside, half on the edge, a ring hollow, clipped); screens same
 bar the known flakes (load, menus' meters, rackmod's LFO dot); make check clean.
+Then the arranger's automation lanes (ui/lanepaint.c): the line through the pen
+at 1.5 px (at 1 it read fainter than the old column runs), its y unrounded and
+each point at its place across its px, so a spike under a px still reaches its
+row (lanepaint_test's); the tension rings and the points' diamonds stay crisp
+(anti-aliased, a 7 px ring fills in). A 2400 px lane, 500 paints: 42 us a paint
+before, 177 with the line as it first went; the polyline's segment set up once
+(a division a pixel gone, fminf / fmaxf calls) 138; the pen replacing a point on
+the straight line from the one before the last (DAW_UI_PEN_TOL 0.1 px: a ramp a
+px at a time one segment, the same pixels) 91, the rest the curves' own
+coverage. The polyline also scans a long slanted segment column by column
+(only the rows in reach: the transfer's unity diagonal tested ~48k px for
+~300) and blends only the rows each column reached; same pixels. ui_test's pen
+(a ramp one segment, a bend kept); screens same bar the flakes; make check clean.
 
 ## Session 124: the device view's tier 2 (2026-11-23)
 

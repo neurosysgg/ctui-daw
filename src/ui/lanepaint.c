@@ -4,6 +4,7 @@
 #include "engine/hash.h"
 #include "envelope.h"
 #include "fx/dyn.h"
+#include "pen.h"
 
 #include <math.h>
 #include <string.h>
@@ -559,39 +560,42 @@ static void bar(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c,
        daw_lane_tick_px(v, lp->cw, daw_clip_end(c)), y0, y1, ink);
 }
 
-/* the line: each px from the value at its start through every point in it
- * to the next's, so nothing narrower than a pixel is lost */
+/* a value's y, unrounded (daw_lane_value_y's before its rounding) */
+static double value_fy(double value, int h) {
+  const double y = (1.0 - value) * (h - 1);
+  return y < 0.0 ? 0.0 : (y > h - 1 ? h - 1 : y);
+}
+
+/* the line, anti-aliased: each px's value at its start, then every point
+ * in it where it falls across the px, so nothing narrower than a pixel is
+ * lost */
 static void automation(const DAW_LANE_PAINT *lp, const TARGET *tg) {
   const DAW_ENVELOPE *e = lp->env;
   const DAW_ARR_VIEW *v = lp->view;
   const int h = lp->h;
   size_t next = 0;
-  int prev = -1;
+  DAW_UI_PEN pen; /* (the target's rows from y0) */
+  daw_ui_pen_begin(&pen, tg->rgba, tg->w, tg->h, 1.5, lp->env_ink);
   for (int x = 0; x < lp->w; x++) {
     const int64_t t0 = daw_lane_px_tick(v, lp->cw, x);
     const int64_t t1 = daw_lane_px_tick(v, lp->cw, x + 1);
-    int y = daw_lane_value_y(daw_ui_env_value(lp->p, lp->env_track, e, t0), h);
-    int lo = y, hi = y;
+    daw_ui_pen_to(&pen, x,
+                  value_fy(daw_ui_env_value(lp->p, lp->env_track, e, t0), h) -
+                      tg->y0);
     while (next < e->n_points && e->points[next].tick < t0) {
       next++;
     }
     for (size_t i = next; i < e->n_points && e->points[i].tick < t1; i++) {
-      const int py = daw_lane_value_y(e->points[i].value, h);
-      lo = py < lo ? py : lo;
-      hi = py > hi ? py : hi;
+      daw_ui_pen_to(&pen,
+                    x + (double)(e->points[i].tick - t0) / (double)(t1 - t0),
+                    value_fy(e->points[i].value, h) - tg->y0);
     }
-    if (prev >= 0) {
-      lo = prev < lo ? prev : lo;
-      hi = prev > hi ? prev : hi;
-    }
-    for (int d = lo; d <= hi; d++) {
-      put(tg, x, d, lp->env_ink);
-    }
-    prev = y;
   }
+  daw_ui_pen_lift(&pen);
   static const uint8_t HALO[3] = {0x10, 0x10, 0x14};
   /* the segments' tension handles: a small ring, hollow (the line seen
-   * through it) */
+   * through it); crisp, as the points' diamonds (anti-aliased at this size
+   * it fills in) */
   for (size_t i = 0; i + 1 < e->n_points; i++) {
     int cx, cy;
     if (!daw_lane_handle_px(e, i, v, lp->cw, h, &cx, &cy)) {

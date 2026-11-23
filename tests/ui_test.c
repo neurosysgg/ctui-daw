@@ -50,6 +50,7 @@
 #include "ui/monitor.h"
 #include "ui/onset.h"
 #include "ui/paramlist.h"
+#include "ui/pen.h"
 #include "ui/picker.h"
 #include "ui/rackmod.h"
 #include "ui/response.h"
@@ -1079,6 +1080,52 @@ static void test_bands_lp(void) {
  * its plot, the Dynamics' two, the Limiter's ceiling up it; a press the
  * nearest; the curve's rows, the way each moves a level, the meter, the
  * readings falling, the pixels */
+/* the device views' pen: a line across longer than it holds, whole on
+ * its row; a colour from a point on; a lift a gap */
+static void test_pen(void) {
+  enum { W = 1200, H = 8 };
+  static unsigned char px[W * H * 4];
+  static const unsigned char a[3] = {200, 100, 50}, b[3] = {50, 100, 200};
+  memset(px, 0, sizeof px);
+  DAW_UI_PEN pen;
+  daw_ui_pen_begin(&pen, px, W, H, 1.0, a);
+  for (int x = 0; x < W; x++) {
+    daw_ui_pen_color(&pen, x < 700 ? a : b);
+    daw_ui_pen_to(&pen, x, 3.0);
+  }
+  daw_ui_pen_lift(&pen);
+#define PEN_PX(x, y) (px + 4 * ((size_t)(y) * W + (size_t)(x)))
+  int whole = 1, beside = 0;
+  for (int x = 0; x < W; x++) {
+    whole &=
+        !memcmp(PEN_PX(x, 3), x < 699 ? a : b, 3) && PEN_PX(x, 3)[3] == 255;
+    beside |= PEN_PX(x, 2)[3] || PEN_PX(x, 4)[3];
+  }
+  DAW_TEST_ASSERT(whole && !beside,
+                  "1200 points (the pen holds %d): the row whole, nothing "
+                  "beside; the colour from the last point on (the join "
+                  "the new one's)",
+                  DAW_UI_PEN_MAX);
+  memset(px, 0, sizeof px);
+  daw_ui_pen_begin(&pen, px, W, H, 1.0, a);
+  for (int x = 0; x < 40; x++) {
+    if (x == 20) {
+      daw_ui_pen_lift(&pen);
+    }
+    daw_ui_pen_to(&pen, x < 20 ? x : x + 5, 3.0);
+  }
+  daw_ui_pen_lift(&pen);
+  DAW_TEST_ASSERT(PEN_PX(19, 3)[3] == 255 && PEN_PX(22, 3)[3] == 0 &&
+                      PEN_PX(25, 3)[3] == 255,
+                  "lifted: a gap");
+  memset(px, 0, sizeof px);
+  daw_ui_pen_line(px, W, H, 0.0, 0.0, 7.0, 7.0, 1.0, b);
+  DAW_TEST_ASSERT(!memcmp(PEN_PX(4, 4), b, 3) && PEN_PX(5, 4)[3] > 0 &&
+                      PEN_PX(5, 4)[3] < 255,
+                  "a slanted line: whole on it, its edge partly covered");
+#undef PEN_PX
+}
+
 static void test_transfer(void) {
   DAW_PROJECT *p = daw_project_new(48000);
   DAW_TRACK *t = daw_track_add(p, "Bus", DAW_TRACK_AUDIO, -1);
@@ -1140,7 +1187,8 @@ static void test_transfer(void) {
                       fabsf(v.gain + 0.0f) < 0.01f,
                   "falling: %.1f dB, its gain back to %.1f", (double)v.level,
                   (double)v.gain);
-  /* the pixels: its threshold's line, the zone past it tinted, the curve */
+  /* the pixels: its threshold's line, the zone past it tinted, the curve
+   * (anti-aliased: whole in a pixel by where it passes) */
   enum { CW = 8, CH = 16, IW = W + 3 };
   static unsigned char px[IW * CW * H * CH * 4];
   const DAW_UI_TRANSFER_COLORS *k = &daw_ui_transfer_colors;
@@ -1155,7 +1203,9 @@ static void test_transfer(void) {
   const int cx = (int)lround((daw_ui_transfer_at(&tr, -40.0f, W) + 0.5) * CW);
   DAW_TEST_ASSERT(memcmp(TPX(tx, H * CH / 2), k->squash, 3) == 0 &&
                       memcmp(TPX(tx + 3 * CW, 2), k->bg, 3) != 0 &&
-                      memcmp(TPX(cx, cy), k->line, 3) == 0 &&
+                      (memcmp(TPX(cx, cy - 1), k->line, 3) == 0 ||
+                       memcmp(TPX(cx, cy), k->line, 3) == 0 ||
+                       memcmp(TPX(cx, cy + 1), k->line, 3) == 0) &&
                       memcmp(TPX((W + 1) * CW + 4, 2), k->squash, 3) == 0 &&
                       memcmp(TPX((W + 1) * CW + 4, H * CH - 2), k->track, 3) ==
                           0,
@@ -1528,7 +1578,8 @@ static void test_onset(void) {
   DAW_TEST_ASSERT(daw_ui_onset_gain_now(&v) == 4.0f, "the newest gain");
   daw_ui_onset_update(&v, NULL, 48000, 0.3);
   DAW_TEST_ASSERT(!v.live && v.gain[DAW_TS_TRACE - 1] == 0.0f, "stopped: gone");
-  /* the pixels: at the defaults the shaped on the hit (the line's colour);
+  /* the pixels (anti-aliased: whole in a row by where it passes): at the
+   * defaults the shaped on the hit (the line's colour);
    * attack up, the onset in the lift's; the focused handle white */
   enum { W = 31, H = 6, CW = 8, CH = 16 };
   static unsigned char px[W * CW * H * CH * 4];
@@ -1539,7 +1590,9 @@ static void test_onset(void) {
 #define OY(db) (int)lround((H - 0.5 - daw_ui_onset_y((db), H)) * CH)
   daw_ui_onset_paint_shape(d, &on, 48000, -1, 0, k, 6, 12, W, H, CW, CH, px);
   const int lx = W * CW - 10;
-  DAW_TEST_ASSERT(memcmp(OPX(lx, OY(shaped[lx])), k->line, 3) == 0,
+  DAW_TEST_ASSERT(memcmp(OPX(lx, OY(shaped[lx]) - 1), k->line, 3) == 0 ||
+                      memcmp(OPX(lx, OY(shaped[lx])), k->line, 3) == 0 ||
+                      memcmp(OPX(lx, OY(shaped[lx]) + 1), k->line, 3) == 0,
                   "at its defaults the shaped on the hit");
   d->params[TS_ATTACK] = 100.0f;
   daw_ui_onset_response(d, 48000, W * CW, hit, shaped);
@@ -2108,7 +2161,8 @@ static void test_curve(void) {
                   "flat: on 0 dB's row; the third up 12 dB: above it there");
   /* the pixels: 40 x 9 cells of 10 x 20; the third (picked) up 12 dB at
    * 250 Hz: its disc, its ring, the lift under the curve there; off left
-   * of it the curve on 0 dB; the first band (off) grey */
+   * of it the curve on 0 dB (anti-aliased: whole in a row by it); the first
+   * band (off) grey */
   enum { CW = 10, CH = 20 };
   static unsigned char px[W * CW * H * CH * 4];
   const DAW_UI_CURVE_COLORS *k = &daw_ui_curve_colors;
@@ -2124,7 +2178,9 @@ static void test_curve(void) {
   }
   DAW_TEST_ASSERT(!memcmp(PX(nx + 4, ny + 1), k->node, 3) && ring &&
                       memcmp(PX(nx, zy - 4), k->bg, 3) &&
-                      !memcmp(PX(5 * CW, zy), k->line, 3) &&
+                      (!memcmp(PX(5 * CW, zy - 1), k->line, 3) ||
+                       !memcmp(PX(5 * CW, zy), k->line, 3) ||
+                       !memcmp(PX(5 * CW, zy + 1), k->line, 3)) &&
                       !memcmp(PX(n1 + 3, zy + 1), k->off, 3),
                   "the third's disc, ringed, the lift under it; the line on "
                   "0 dB; the first's disc grey");
@@ -3821,6 +3877,7 @@ int main(void) {
   test_bands();
   test_bands_lp();
   test_curve();
+  test_pen();
   test_transfer();
   test_bars();
   test_fbank();

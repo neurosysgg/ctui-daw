@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "engine/effects/graphiceq.h"
+#include "pen.h"
 #include "ui/monitor.h"
 
 /* the spectrum's scale behind: its foot to 0 dB at the bars' head */
@@ -165,19 +166,12 @@ void daw_ui_bars_paint(const DAW_DEVICE *d, const DAW_UI_BARS *b,
       }
     }
   }
-  /* the other curve: a line through its bands' centres */
-  double lx = -1.0, ly = 0.0;
+  /* the other curve: a line through its bands' centres, anti-aliased */
+  DAW_UI_PEN pen;
+  daw_ui_pen_begin(&pen, p.rgba, p.w, p.h, 1, off ? k->off : k->other);
   for (int j = 0; j < b->n; j++) {
-    const double x = (daw_ui_bars_col(g, b->n, j) + 0.5) * cw,
-                 y = y_of(d->params[b->other[j]], b->range, h, ch);
-    if (lx >= 0.0) {
-      const int n = (int)ceil(fmax(fabs(x - lx), fabs(y - ly))) + 1;
-      for (int i = 0; i <= n; i++) {
-        put(&p, (int)lround(lx + (x - lx) * i / n),
-            (int)lround(ly + (y - ly) * i / n), off ? k->off : k->other);
-      }
-    }
-    lx = x;
-    ly = y;
+    daw_ui_pen_to(&pen, (daw_ui_bars_col(g, b->n, j) + 0.5) * cw,
+                  y_of(d->params[b->other[j]], b->range, h, ch));
   }
+  daw_ui_pen_lift(&pen);
 }

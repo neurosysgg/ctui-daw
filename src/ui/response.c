@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "engine/effects/multifx.h"
+#include "pen.h"
 
 int daw_ui_response(const DAW_DEVICE *d, const DAW_PICTURE *pic,
                     DAW_UI_RESPONSE *out) {
@@ -136,7 +137,8 @@ void daw_ui_response_paint(const DAW_DEVICE *d, const DAW_UI_RESPONSE *rs,
   const int lw = cw >= 8 ? 2 : 1;
   const double zy = PX_Y(0.0f);
   if (r && r->n > 0) {
-    double ly = -1.0;
+    DAW_UI_PEN pen;
+    daw_ui_pen_begin(&pen, rgba, pw, ph, lw, off ? k->zero : k->line);
     for (int x = 0; x < pw; x++) {
       const double t = ((x + 0.5) / cw - 0.5) / (w - 1);
       /* (the half cells at the ends: the ends' points) */
@@ -150,13 +152,10 @@ void daw_ui_response_paint(const DAW_DEVICE *d, const DAW_UI_RESPONSE *rs,
           put(rgba, pw, ph, x, yy, db > 0.0f ? k->lift : k->cut);
         }
       }
-      const double a = ly < 0.0 ? y : ly;
-      for (int yy = (int)floor(fmin(a, y) - lw / 2.0 + 0.5);
-           yy <= (int)floor(fmax(a, y) + lw / 2.0 - 0.5); yy++) {
-        put(rgba, pw, ph, x, yy, off ? k->zero : k->line);
-      }
-      ly = y;
+      /* (a px's centre half a px under its top: its rows from y) */
+      daw_ui_pen_to(&pen, x, y - 0.5);
     }
+    daw_ui_pen_lift(&pen);
   }
   /* the shelves' nodes */
   const double rad = 0.4 * (cw < ch ? cw : ch) + 1.0;

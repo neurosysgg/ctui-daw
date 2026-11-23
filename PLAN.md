@@ -165,7 +165,8 @@ Daily use, the first list (2026-11-01; uncommitted until confirmed):
   Transient Shaper's hit and gain, Saturation's curve, the Delay's repeats,
   the Reverb's decay, Stereo Width's bands, Multi FX's response, the
   Arpeggiator's pattern) session 124 -- tier 2 done (its leftovers in the
-  note).
+  note); the pictures' lines anti-aliased (ctui's polyline through ui/pen.c)
+  session 125, their nodes' discs next.
   After v0.1 (decided 2026-11-22): g3 a device
   in a window of its own (EQ, analyzers: how is open, the note); g4 the
   window's own frame (needs the link to carry move / resize: ctui's and

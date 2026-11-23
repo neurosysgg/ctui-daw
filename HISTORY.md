@@ -2,6 +2,27 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 125: the device views' lines anti-aliased (2026-11-23)
+
+The pictures' curves had stair-steps. Where it belongs: ctui core (look/paint.h
+said "nothing is anti-aliased"), on the CPU -- the Vulkan backend composites the
+pixels the look paints, it doesn't draw lines, and kitty needs the CPU's anyway.
+ctui's `ctui_look_paint_polyline()` (any width, round ends
+and joins, a pixel blended by its distance from the line, one coverage mask a
+line so a join isn't counted twice; a level line on whole rows still exactly its
+colour), its GRAPH control's line drawn through it (ctui-wm's sysview). Here a
+pen (ui/pen.c: points gathered as a painter walks its curve, a run drawn at a
+colour change or a gap, 512 points held, drawn in pieces past that) the only
+file of src/ui/ over ctui (`make boundary`: its look/paint.h, pure pixels, still
+headless); the transfer curve, Saturation's, the Parametric EQ's, Multi FX's
+response, the Reverb's tail and highs, the Graphic EQ's other curve and the
+Transient Shaper's shape and history through it. The handles' lines stay sharp;
+the band display has no slanted line. The old 2 px lines were a column's run
+from the last y, half a px under the curve's y: three ui_test pixel checks now
+take the line's colour on the row or one beside it. ui_test's pen (past its 512
+points, a colour change, a gap, a slanted edge); screens same (bandslp's load
+flake); make check clean against the checkout, then vendor/ctui bumped.
+
 ## Session 124: the device view's tier 2 (2026-11-23)
 
 g2's second tier (notes/daw-gui.md), by use in the corpus, done autonomously

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "engine/effects/reverb.h"
+#include "pen.h"
 
 int daw_ui_decay(const DAW_DEVICE *d, const DAW_PICTURE *pic,
                  DAW_UI_DECAY *out) {
@@ -109,16 +110,6 @@ static void put(unsigned char *rgba, int pw, int ph, int x, int y,
   }
 }
 
-/* a vertical run at x from y0 to y1, lw px wide */
-static void run(unsigned char *rgba, int pw, int ph, int x, double y0,
-                double y1, int lw, const unsigned char c[3]) {
-  const int a = (int)floor(fmin(y0, y1) - lw / 2.0 + 0.5),
-            b = (int)floor(fmax(y0, y1) + lw / 2.0 - 0.5);
-  for (int y = a; y <= b; y++) {
-    put(rgba, pw, ph, x, y, c);
-  }
-}
-
 void daw_ui_decay_paint(const DAW_DEVICE *d, const DAW_UI_DECAY *dc,
                         const DAW_UI_DECAY_RESPONSE *r, int focus, int off,
                         const DAW_UI_DECAY_COLORS *k, int w, int h, int lane_h,
@@ -154,7 +145,10 @@ void daw_ui_decay_paint(const DAW_DEVICE *d, const DAW_UI_DECAY *dc,
   /* the tail: filled under its line, the highs' line over it */
   const int lw = cw >= 8 ? 2 : 1;
   if (r && r->n > 0) {
-    double lt = -1.0, lh = -1.0;
+    /* (a px's centre half a px under its top: its rows from y) */
+    DAW_UI_PEN tail, highs;
+    daw_ui_pen_begin(&tail, rgba, pw, ph, lw, off ? k->line : k->tail);
+    daw_ui_pen_begin(&highs, rgba, pw, ph, 1, off ? k->line : k->highs);
     for (int x = 0; x < pw; x++) {
       /* (the time at the px: daw_ui_decay_x's, backwards) */
       const double t = ((x + 0.5) / cw - 0.5) / (w - 1);
@@ -168,25 +162,25 @@ void daw_ui_decay_paint(const DAW_DEVICE *d, const DAW_UI_DECAY *dc,
         for (int yy = (int)lround(y); yy < ph; yy++) {
           put(rgba, pw, ph, x, yy, k->fill);
         }
-        if (!carried || x % 3 != 2) {
-          run(rgba, pw, ph, x, lt < 0.0 ? y : lt, y, lw,
-              off ? k->line : k->tail);
+        if (carried && x % 3 == 2) {
+          daw_ui_pen_lift(&tail); /* (worked out past here: dashed) */
         }
-        lt = y;
+        daw_ui_pen_to(&tail, x, y - 0.5);
       } else {
-        lt = -1.0;
+        daw_ui_pen_lift(&tail);
       }
       if (isfinite(r->highs[i]) && r->highs[i] > DAW_UI_DECAY_LO_DB) {
         const double y = PX_Y(r->highs[i]);
-        if (!carried || x % 3 != 2) {
-          run(rgba, pw, ph, x, lh < 0.0 ? y : lh, y, 1,
-              off ? k->line : k->highs);
+        if (carried && x % 3 == 2) {
+          daw_ui_pen_lift(&highs);
         }
-        lh = y;
+        daw_ui_pen_to(&highs, x, y - 0.5);
       } else {
-        lh = -1.0;
+        daw_ui_pen_lift(&highs);
       }
     }
+    daw_ui_pen_lift(&tail);
+    daw_ui_pen_lift(&highs);
   }
   /* the handles' triangles: the predelay's at the head, the decay's at
    * the foot */

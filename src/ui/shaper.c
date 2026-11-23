@@ -5,6 +5,7 @@
 
 #include "bands.h"
 #include "engine/effects/effects.h"
+#include "pen.h"
 
 /* how fast a level shown falls, and how long readings may stand before
  * they're taken for none (the band display's) */
@@ -166,21 +167,24 @@ static void line(const PX *p, double x0, double y0, double x1, double y1,
   }
 }
 
-/* channel c's curve a px across at a time, unbroken; only the px whose
+/* channel c's curve a point a px across, anti-aliased; only the px whose
  * input is within +-lim (all: 2) */
 static void curve(const PX *p, const DAW_DEVICE *d, int c, int w, int h, int cw,
                   int ch, int lw, float lim, const unsigned char col[3]) {
-  double ly = -1.0;
+  DAW_UI_PEN pen;
+  daw_ui_pen_begin(&pen, p->rgba, p->w, p->h, lw, col);
   for (int x = 0; x < p->w; x++) {
     const float in = in_at((x + 0.5) / cw - 0.5, w);
     const float out = daw_ui_shaper_out(d, in, c);
     const double y =
         (h - 0.5 - (isfinite(out) ? daw_ui_shaper_at(out, h) : 0.0)) * ch;
     if (fabsf(in) <= lim) {
-      line(p, x, ly < 0.0 ? y : ly, x, y, lw, col);
+      daw_ui_pen_to(&pen, x, y);
+    } else {
+      daw_ui_pen_lift(&pen);
     }
-    ly = y;
   }
+  daw_ui_pen_lift(&pen);
 }
 
 void daw_ui_shaper_paint(const DAW_DEVICE *d, const DAW_UI_SHAPER *sh,
@@ -210,7 +214,8 @@ void daw_ui_shaper_paint(const DAW_DEVICE *d, const DAW_UI_SHAPER *sh,
       put(&p, x, gy, k->grid);
     }
   }
-  line(&p, PX_X(-1.0f), PX_Y(-1.0f), PX_X(1.0f), PX_Y(1.0f), 1, k->dry);
+  daw_ui_pen_line(rgba, p.w, p.h, PX_X(-1.0f), PX_Y(-1.0f), PX_X(1.0f),
+                  PX_Y(1.0f), 1.0, k->dry);
   const int lw = cw >= 8 ? 2 : 1;
   if (daw_ui_shaper_spread(d)) {
     curve(&p, d, 1, w, h, cw, ch, lw, 2.0f, off ? k->dry : k->right);

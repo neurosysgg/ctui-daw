@@ -5,6 +5,7 @@
 
 #include "engine/effects/eq8.h"
 #include "fx/eq.h"
+#include "pen.h"
 #include "ui/monitor.h"
 
 int daw_ui_curve(const DAW_DEVICE *d, const DAW_PICTURE *pic,
@@ -224,22 +225,18 @@ void daw_ui_curve_paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
       put(rgba, pw, ph, x, y, db ? k->grid : k->zero);
     }
   }
-  /* the curve, two px thick where they're more than seven wide */
+  /* the curve, two px thick where they're more than seven wide,
+   * anti-aliased */
   const int lw = cw >= 8 ? 2 : 1;
-  const unsigned char *line = off ? k->off : k->line;
-  int last = -1;
+  DAW_UI_PEN pen;
+  daw_ui_pen_begin(&pen, rgba, pw, ph, lw, off ? k->off : k->line);
   for (int x = 0; x < pw; x++) {
     const float db = daw_ui_curve_db(d, hz_at((x + 0.5) / cw - 0.5, w), rate);
     const double up = isfinite(db) ? daw_ui_curve_y(db, h) : 0.0;
-    int y = (int)lround(ph - (up + 0.5) * ch);
-    y = y < 0 ? 0 : (y > ph - 1 ? ph - 1 : y);
-    const int a = last < 0 ? y : (last < y ? last : y),
-              b = last < 0 ? y : (last > y ? last : y);
-    for (int py = a; py <= b + lw - 1; py++) {
-      put(rgba, pw, ph, x, py, line);
-    }
-    last = y;
+    const double y = ph - (up + 0.5) * ch;
+    daw_ui_pen_to(&pen, x, y < 0.0 ? 0.0 : (y > ph - 1 ? ph - 1 : y));
   }
+  daw_ui_pen_lift(&pen);
   /* the nodes: a disc, its number dark on it; the selected one ringed */
   const int r = (ch < cw * 2 ? ch : cw * 2) * 2 / 5;
   const int scale = r >= 6 ? 2 : 1;

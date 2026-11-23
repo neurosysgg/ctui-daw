@@ -7,6 +7,7 @@
 #include "engine/effects/dynamics.h"
 #include "engine/effects/maximizer.h"
 #include "engine/effects/updown.h"
+#include "pen.h"
 
 /* how fast a level shown falls, and how long readings may stand before
  * they're taken for none (the band display's) */
@@ -275,8 +276,9 @@ void daw_ui_transfer_paint(const DAW_DEVICE *d, const DAW_UI_TRANSFER *tr,
     }
   }
   const int lw = cw >= 8 ? 2 : 1;
-  line(&p, PX_X(tr->lo_db), PX_Y(tr->lo_db), PX_X(DAW_UI_TRANSFER_HI_DB),
-       PX_Y(DAW_UI_TRANSFER_HI_DB), 1, k->unity);
+  daw_ui_pen_line(rgba, p.w, p.h, PX_X(tr->lo_db), PX_Y(tr->lo_db),
+                  PX_X(DAW_UI_TRANSFER_HI_DB), PX_Y(DAW_UI_TRANSFER_HI_DB), 1.0,
+                  k->unity);
   /* the gate's return: where it closes, dashed */
   if (tr->ret != DAW_UI_TRANSFER_NONE) {
     const double x = PX_X(d->params[tr->param[0]] - d->params[tr->ret]);
@@ -286,16 +288,15 @@ void daw_ui_transfer_paint(const DAW_DEVICE *d, const DAW_UI_TRANSFER *tr,
       }
     }
   }
-  /* the curve: a px across at a time, unbroken */
-  const unsigned char *curve = off ? k->unity : k->line;
-  double ly = -1.0;
+  /* the curve: a point a px across, anti-aliased */
+  DAW_UI_PEN pen;
+  daw_ui_pen_begin(&pen, rgba, p.w, p.h, lw, off ? k->unity : k->line);
   for (int x = 0; x < pw; x++) {
     const float in = db_at(tr, (x + 0.5) / cw - 0.5, plot_w);
     const float out = daw_ui_transfer_db(d, in);
-    const double y = isfinite(out) ? PX_Y(out) : p.h - 0.5 * ch;
-    line(&p, x, ly < 0.0 ? y : ly, x, y, lw, curve);
-    ly = y;
+    daw_ui_pen_to(&pen, x, isfinite(out) ? PX_Y(out) : p.h - 0.5 * ch);
   }
+  daw_ui_pen_lift(&pen);
   /* the handles: a threshold a line down with a triangle at its end (the
    * plot's head over it, its foot under), a ceiling one across */
   const int th = ch / 2 > 2 ? ch / 2 : 2;

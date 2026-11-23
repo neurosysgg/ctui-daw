@@ -3,6 +3,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "pen.h"
+
 /* how long the history may stand before it's taken for none */
 #define STILL_S 0.25
 
@@ -104,16 +106,6 @@ static void put(const PX *p, int x, int y, const unsigned char c[3]) {
   }
 }
 
-/* a vertical run of px at x from y0 to y1, lw wide */
-static void run(const PX *p, int x, double y0, double y1, int lw,
-                const unsigned char c[3]) {
-  const int a = (int)floor(fmin(y0, y1) - lw / 2.0 + 0.5),
-            b = (int)floor(fmax(y0, y1) + lw / 2.0 - 0.5);
-  for (int y = a; y <= b; y++) {
-    put(p, x, y, c);
-  }
-}
-
 static void disc(const PX *p, double cx, double cy, double r,
                  const unsigned char c[3]) {
   for (int y = (int)floor(cy - r); y <= (int)ceil(cy + r); y++) {
@@ -149,19 +141,23 @@ void daw_ui_onset_paint_shape(const DAW_DEVICE *d, const DAW_UI_ONSET *on,
   const int n = p.w > 1024 ? 1024 : p.w;
   const int lw = cw >= 8 ? 2 : 1;
   if (daw_ui_onset_response(d, rate, n, hit, shaped)) {
-    double lh = -1.0, ls = -1.0;
+    /* anti-aliased (a px's centre half a px under its top: its rows
+     * from y); the shaped line's colour each px's */
+    DAW_UI_PEN ph, ps;
+    daw_ui_pen_begin(&ph, p.rgba, p.w, p.h, 1, k->hit);
+    daw_ui_pen_begin(&ps, p.rgba, p.w, p.h, lw, k->line);
     for (int x = 0; x < n; x++) {
       const double yh = PX_Y(hit[x]),
                    ys = isfinite(shaped[x]) ? PX_Y(shaped[x]) : p.h - 1.0;
-      run(&p, x, lh < 0.0 ? yh : lh, yh, 1, k->hit);
-      const unsigned char *c = off                          ? k->hit
-                               : shaped[x] > hit[x] + 0.05f ? k->lift
-                               : shaped[x] < hit[x] - 0.05f ? k->cut
-                                                            : k->line;
-      run(&p, x, ls < 0.0 ? ys : ls, ys, lw, c);
-      lh = yh;
-      ls = ys;
+      daw_ui_pen_to(&ph, x, yh - 0.5);
+      daw_ui_pen_color(&ps, off                          ? k->hit
+                            : shaped[x] > hit[x] + 0.05f ? k->lift
+                            : shaped[x] < hit[x] - 0.05f ? k->cut
+                                                         : k->line);
+      daw_ui_pen_to(&ps, x, ys - 0.5);
     }
+    daw_ui_pen_lift(&ph);
+    daw_ui_pen_lift(&ps);
   }
 #undef PX_Y
   /* the handles: discs at their heights in their stretches' middles */
@@ -196,9 +192,11 @@ void daw_ui_onset_paint_history(const DAW_UI_ONSET_SHOWN *v, int off,
   if (!v || off) {
     return;
   }
-  /* the whole history across, the newest at the right */
-  double ly = -1.0;
+  /* the whole history across, the newest at the right; its line
+   * anti-aliased, each px's colour its gain's */
   const int lw = ch >= 16 ? 2 : 1;
+  DAW_UI_PEN pen;
+  daw_ui_pen_begin(&pen, p.rgba, p.w, p.h, lw, k->hit);
   for (int x = 0; x < p.w; x++) {
     const int e = (int)((long)DAW_TS_TRACE * x / p.w);
     const float l = v->level[e];
@@ -213,10 +211,10 @@ void daw_ui_onset_paint_history(const DAW_UI_ONSET_SHOWN *v, int off,
     double g = v->gain[e] / DAW_UI_ONSET_GAIN_DB;
     g = g < -1.0 ? -1.0 : (g > 1.0 ? 1.0 : g);
     const double y = mid - g * (mid - 1.0);
-    run(&p, x, ly < 0.0 ? y : ly, y, lw,
-        v->gain[e] > 0.05f    ? k->lift
-        : v->gain[e] < -0.05f ? k->cut
-                              : k->hit);
-    ly = y;
+    daw_ui_pen_color(&pen, v->gain[e] > 0.05f    ? k->lift
+                           : v->gain[e] < -0.05f ? k->cut
+                                                 : k->hit);
+    daw_ui_pen_to(&pen, x, y - 0.5);
   }
+  daw_ui_pen_lift(&pen);
 }

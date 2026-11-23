@@ -199,6 +199,13 @@ $(BUILD)/obj/src/io/plugins/vst3scan.o $(BUILD)/obj/src/io/livehint.o: \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
+# the device views' pen over ctui's pixel primitives (look/paint.h:
+# an RGBA buffer, no terminal -- still headless, in the suites)
+PAINT_OBJ = $(call obj,src/ui/pen.c)
+$(PAINT_OBJ): $(BUILD)/obj/src/ui/%.o: src/ui/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
+
 $(CLI_OBJ): $(BUILD)/obj/src/cli/%.o: src/cli/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
@@ -298,7 +305,8 @@ boundary:
 	@! grep -rnE --include='*.[ch]' '#include *[<"](sndfile|ctui|pipewire|spa/)' src/engine \
 	  || { echo "src/engine/ includes I/O or ctui"; exit 1; }
 	@! grep -nE '#include *[<"](ctui|core/|look/|widgets/)' src/ui/*.[ch] src/ui/arrange/*.[ch] \
-	  || { echo "src/ui/ (the screen's logic) includes ctui"; exit 1; }
+	  | grep -v '^src/ui/pen.c:[0-9]*:#include "look/paint.h"' \
+	  || { echo "src/ui/ (the screen's logic) includes ctui (bar pen.c's look/paint.h)"; exit 1; }
 	@! grep -rlE --include='*.[ch]' --exclude-dir=vst3 '#include *[<"](vst3_c_api|vst3/)' src \
 	  || { echo "only src/vst3/ (the helper) may include VST3"; exit 1; }
 	@for f in $$(grep -rlE '#include "[a-z_/]+_internal\.h"' src tests tools); do \

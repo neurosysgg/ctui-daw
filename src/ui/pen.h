@@ -1,8 +1,8 @@
 #ifndef DAW_UI_PEN_H
 #define DAW_UI_PEN_H
 
-/* The device views' lines anti-aliased: points gathered as a painter
- * walks its curve, drawn by ctui's polyline (look/paint.h) a run at a
+/* The device views' lines and discs anti-aliased. A line's points gathered as a
+ * painter walks its curve, drawn by ctui's polyline (look/paint.h) a run at a
  * time -- a run ends where the colour changes (the next one starting at
  * its last point) or the pen lifts (a gap). Coordinates in px, a pixel's
  * centre at its whole numbers. No allocation: a run longer than the pen
@@ -33,5 +33,10 @@ void daw_ui_pen_lift(DAW_UI_PEN *p);
 void daw_ui_pen_line(unsigned char *rgba, int w, int h, double x0, double y0,
                      double x1, double y1, double width,
                      const unsigned char rgb[3]);
+
+/* a disc of radius r around (x, y), hollow inside r_in (0: whole; a ring
+ * between the two), anti-aliased */
+void daw_ui_pen_disc(unsigned char *rgba, int w, int h, double x, double y,
+                     double r, double r_in, const unsigned char rgb[3]);
 
 #endif

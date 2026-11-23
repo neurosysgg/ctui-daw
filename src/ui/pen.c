@@ -51,6 +51,13 @@ void daw_ui_pen_lift(DAW_UI_PEN *p) {
   p->n = 0;
 }
 
+void daw_ui_pen_disc(unsigned char *rgba, int w, int h, double x, double y,
+                     double r, double r_in, const unsigned char rgb[3]) {
+  CTUI_LOOK_CANVAS cv = {rgba, w, h};
+  ctui_look_paint_disc(&cv, (float)x, (float)y, (float)r, (float)r_in, NULL,
+                       rgb);
+}
+
 void daw_ui_pen_line(unsigned char *rgba, int w, int h, double x0, double y0,
                      double x1, double y1, double width,
                      const unsigned char rgb[3]) {

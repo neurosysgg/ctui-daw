@@ -336,14 +336,7 @@ void daw_ui_transfer_paint(const DAW_DEVICE *d, const DAW_UI_TRANSFER *tr,
     const double r = 0.4 * (cw < ch ? cw : ch) + 1.0;
     const unsigned char *zc =
         daw_ui_bands_colors.zone[daw_ui_bands_zone(v->level)];
-    for (int y = (int)floor(cy - r); y <= (int)ceil(cy + r); y++) {
-      for (int x = (int)floor(cx - r); x <= (int)ceil(cx + r); x++) {
-        const double ex = x + 0.5 - cx, ey = y + 0.5 - cy;
-        if (ex * ex + ey * ey <= r * r) {
-          put(&p, x, y, zc);
-        }
-      }
-    }
+    daw_ui_pen_disc(rgba, p.w, p.h, cx - 0.5, cy - 0.5, r, 0.0, zc);
   }
   /* the meter: its bar down from its head by the gain, every 6 dB a gap */
   if (meter >= 0 && meter < w) {

@@ -250,16 +250,12 @@ void daw_ui_curve_paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
                       ((isfinite(db) ? daw_ui_curve_y(db, h) : 0.0) + 0.5) * ch;
     const int on = d->params[c->on[b]] >= 0.5f && !off;
     const unsigned char *fill = b == focus ? k->focus : on ? k->node : k->off;
-    for (int dy = -r - 2; dy <= r + 2; dy++) {
-      for (int dx = -r - 2; dx <= r + 2; dx++) {
-        const double dd = sqrt((double)dx * dx + (double)dy * dy);
-        const int x = (int)lround(cx) + dx, y = (int)lround(cy) + dy;
-        if (dd <= r) {
-          put(rgba, pw, ph, x, y, fill);
-        } else if (b == selected && dd <= r + 2 && dd > r + 0.8) {
-          put(rgba, pw, ph, x, y, k->ring);
-        }
-      }
+    /* (round the px its number is centred on; anti-aliased, the ring
+     * half a px clear of the disc) */
+    const double nx = (double)lround(cx), ny = (double)lround(cy);
+    daw_ui_pen_disc(rgba, pw, ph, nx, ny, r + 0.5, 0.0, fill);
+    if (b == selected) {
+      daw_ui_pen_disc(rgba, pw, ph, nx, ny, r + 2.5, r + 1.0, k->ring);
     }
     if (b + 1 <= 8) { /* its number */
       for (int row = 0; row < 5; row++) {

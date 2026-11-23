@@ -22,6 +22,13 @@ from the last y, half a px under the curve's y: three ui_test pixel checks now
 take the line's colour on the row or one beside it. ui_test's pen (past its 512
 points, a colour change, a gap, a slanted edge); screens same (bandslp's load
 flake); make check clean against the checkout, then vendor/ctui bumped.
+Then the discs: ctui's `ctui_look_paint_disc()` (a radius, hollow inside
+another for a ring, blended as the polyline's), through the pen
+(daw_ui_pen_disc): the Parametric EQ's nodes and the picked one's ring (now
+round: the old ones had a nub on each axis), Multi FX's shelves, Stereo Width's
+bands, the transfer curve's level and the Transient Shaper's handles. ctui's
+look_test (whole inside, half on the edge, a ring hollow, clipped); screens same
+bar the known flakes (load, menus' meters, rackmod's LFO dot); make check clean.
 
 ## Session 124: the device view's tier 2 (2026-11-23)
 

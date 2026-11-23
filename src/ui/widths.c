@@ -3,6 +3,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "pen.h"
+
 int daw_ui_widths(const DAW_DEVICE *d, const DAW_PICTURE *pic,
                   DAW_UI_WIDTHS *out) {
   if (!d || !pic || pic->kind != DAW_PICTURE_WIDTHS ||
@@ -126,14 +128,7 @@ void daw_ui_widths_paint(const DAW_DEVICE *d, const DAW_UI_WIDTHS *wd,
     const unsigned char *hc = handles + band == focus ? k->focus
                               : off                   ? k->mid
                                                       : k->handle;
-    for (int y = (int)floor(top - r); y <= (int)ceil(top + r); y++) {
-      for (int x = (int)floor(cx - r); x <= (int)ceil(cx + r); x++) {
-        const double ex = x + 0.5 - cx, ey = y + 0.5 - top;
-        if (ex * ex + ey * ey <= r * r) {
-          put(rgba, pw, ph, x, y, hc);
-        }
-      }
-    }
+    daw_ui_pen_disc(rgba, pw, ph, cx - 0.5, top - 0.5, r, 0.0, hc);
   }
   for (int x = 0; x < pw; x++) {
     put(rgba, pw, ph, x, (int)lround(mid), k->mid);

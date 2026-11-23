@@ -166,14 +166,7 @@ void daw_ui_response_paint(const DAW_DEVICE *d, const DAW_UI_RESPONSE *rs,
     const unsigned char *c = fo                  ? k->focus
                              : rs->eq_on && !off ? k->node
                                                  : k->zero;
-    for (int y = (int)floor(cy - rad); y <= (int)ceil(cy + rad); y++) {
-      for (int x = (int)floor(cx - rad); x <= (int)ceil(cx + rad); x++) {
-        const double ex = x + 0.5 - cx, ey = y + 0.5 - cy;
-        if (ex * ex + ey * ey <= rad * rad) {
-          put(rgba, pw, ph, x, y, c);
-        }
-      }
-    }
+    daw_ui_pen_disc(rgba, pw, ph, cx - 0.5, cy - 0.5, rad, 0.0, c);
   }
 #undef PX_X
 #undef PX_Y

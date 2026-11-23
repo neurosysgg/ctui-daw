@@ -106,16 +106,10 @@ static void put(const PX *p, int x, int y, const unsigned char c[3]) {
   }
 }
 
+/* a disc anti-aliased (a px's centre half a px past its corner) */
 static void disc(const PX *p, double cx, double cy, double r,
                  const unsigned char c[3]) {
-  for (int y = (int)floor(cy - r); y <= (int)ceil(cy + r); y++) {
-    for (int x = (int)floor(cx - r); x <= (int)ceil(cx + r); x++) {
-      const double ex = x + 0.5 - cx, ey = y + 0.5 - cy;
-      if (ex * ex + ey * ey <= r * r) {
-        put(p, x, y, c);
-      }
-    }
-  }
+  daw_ui_pen_disc(p->rgba, p->w, p->h, cx - 0.5, cy - 0.5, r, 0.0, c);
 }
 
 void daw_ui_onset_paint_shape(const DAW_DEVICE *d, const DAW_UI_ONSET *on,

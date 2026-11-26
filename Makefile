@@ -364,6 +364,12 @@ $(BUILD)/bin/genproj: tools/genproj.c $(LIB_OBJ) $(UDSP_OBJ) $(CTUI_LIB)
 $(BUILD)/bin/dawbench: tools/dawbench.c $(LIB_OBJ) $(UDSP_OBJ) $(CTUI_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -o $@ $< $(LIB_OBJ) $(UDSP_OBJ) $(CTUI_LIB) $(LIBS)
+# a heavy dynamics chain's dirt measured (tools/dirt.c, notes/dirt.md):
+# `$(BUILD)/bin/dirt [e1..e5]... [--csv FILE]`
+$(BUILD)/bin/dirt: tools/dirt.c $(LIB_OBJ) $(UDSP_OBJ) $(CTUI_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -o $@ $< $(LIB_OBJ) $(UDSP_OBJ) $(CTUI_LIB) $(LIBS)
+dirt: $(BUILD)/bin/dirt
 genproj: $(BUILD)/bin/genproj $(BUILD)/bin/dawbench
 # the baseline: the three made-up projects made again (the same bytes)
 # and rendered a quantum at a time (BLOCK, default 256)
@@ -443,7 +449,7 @@ coverage: ctui-daw $(TEST_RUN) $(if $(SCREENS),$(BUILD)/bin/screens)
 # compile_commands.json` copies it to the top for clangd
 LINT_BIN = ctui-daw $(BUILD)/bin/ctui-daw-vst3 \
   $(patsubst tools/fuzz/%.c,$(BUILD)/obj/tools/fuzz/%.o,$(FUZZ_SRC)) $(addprefix $(BUILD)/test/,$(TESTS)) \
-  $(BUILD)/bin/screens $(BUILD)/bin/genproj $(BUILD)/bin/dawbench
+  $(BUILD)/bin/screens $(BUILD)/bin/genproj $(BUILD)/bin/dawbench $(BUILD)/bin/dirt
 build/lint/compile_commands.json: Makefile tools/lint.py $(wildcard src src/*/ src/*/*/ tests tests/vst3 tools tools/fuzz)
 	@mkdir -p $(dir $@)
 	$(MAKE) --no-print-directory -nB SAN= TSAN= PROFILE= $(LINT_BIN) | \

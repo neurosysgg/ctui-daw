@@ -87,6 +87,7 @@ TEST_JOBS=1 make test  # one at a time
 | `make COV=1 coverage [T=NAME] [SCREENS=1]` | what the suites reach, per module; HTML in `build/cov/html/` |
 | `make bench [BLOCK=N]` | three made-up projects (`tools/genproj.c`) timed a quantum at a time (`tools/dawbench.c`). `make` doesn't build dawbench: `make build/bin/dawbench` |
 | `make PROFILE=1 bench` | the same, showing where the time goes |
+| `make dirt`, `build/bin/dirt [e1..e5] [--csv FILE]` | a heavy dynamics chain's noise and aliasing measured: the engine's multiband squash and saturator stacked, at the rate and at 4x (`tools/dirt.c`, `notes/dirt.md`) |
 | `tools/utrk_golden.py` | regenerates the goldens |
 
 `tests/rt_guard.h` wraps the allocator and mutexes: a new realtime path gets a

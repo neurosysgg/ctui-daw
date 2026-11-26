@@ -2,6 +2,27 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 126: a stack of squashes' dirt measured (2026-11-26)
+
+A note from a web chat (noise and aliasing in a dubstep chain of ~8
+squashes with distortion between them: f64, oversampling or better
+oscillators?) measured instead of built: tools/dirt.c (`make dirt`) drives
+daw.multiband at 3-Band Squash and daw.saturator directly (as fx_test does),
+at the rate, with the saturators alone at 4x (os.h) or the whole chain at
+4x, measured in doubles (a 7-term Blackman-Harris, floor -152 dB); f64 as a
+perturbation of every stage (linear: 2 eps 6 dB more), the crossover's own
+f32 rounding against a double copy (-162.5 dBFS at 48 kHz, -156.8 at 192).
+What it found (notes/dirt.md): the dirt of a deep stack is the squash's
+makeup compounding -- a band with nothing at its thresholds gets +10.3 dB a
+stage whatever it holds (69.9 dB through 8), its floor stopping the upward
+boost but not that, and crossing the floor makes it jump (C7: -79.7 to -44.4
+in one stage). The saturator's 4x: -37 to -64 dB alone, nothing in a squash
+stack (the next squash lifts the empty band back). The fizz is gain
+modulation (6.0 dB per halving of time, unmoved by 4x). The whole chain at
+4x is worse than per node (cascaded clippers -27 vs -35.3) at 4x the cost.
+None of the note's engine changes taken; PLAN.md has what's after v0.1.
+Lint clean; nothing of the engine changed, no suite touched.
+
 ## Session 125: the device views' lines anti-aliased (2026-11-23)
 
 The pictures' curves had stair-steps. Where it belongs: ctui core (look/paint.h

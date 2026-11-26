@@ -200,6 +200,17 @@ aren't on the screen; `export --range A-B` stops
 at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's
 "projects".
 
+## After v0.1: a stack of squashes' dirt (session 126; notes/dirt.md)
+
+- daw.multiband's floor gating its makeup too (a band under it at unity, not
+  +out): a band with nothing loud in it now gains its out gain every stage
+  (+10.3 dB in 3-Band Squash), from any seed -- f32 rounding, aliases, a
+  sample's noise. Before and after with `make dirt` (e4, e5); the goldens with
+  squashes in them say what moved.
+- A better saw and square at the top octaves (minBLEP or a mipmapped
+  wavetable, c-µdsp's): PolyBLEP is -31 dB off-harmonic at C6.
+- dirt reading a stem (a WAV in), for the measurement on real material.
+
 ## Found by the outside meter (session 107; notes/daw-compare.md)
 
 - **The live xrun count misses late cycles.** `pw.c` counts `clock.xrun` only;

@@ -492,11 +492,18 @@ install: all
 	mkdir -p $(DESTDIR)$(PREFIX)/share/ctui-daw
 	cp -R presets $(DESTDIR)$(PREFIX)/share/ctui-daw/
 	install -Dm644 LICENSE $(DESTDIR)$(PREFIX)/share/doc/ctui-daw/LICENSE
+	install -Dm644 README.md $(DESTDIR)$(PREFIX)/share/doc/ctui-daw/README.md
+	install -Dm644 CHANGELOG.md $(DESTDIR)$(PREFIX)/share/doc/ctui-daw/CHANGELOG.md
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/doc/ctui-daw/docs docs/*.md
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/doc/ctui-daw/docs/images \
+	  docs/images/*.png
+	install -Dm644 docs/ctui-daw.1 $(DESTDIR)$(PREFIX)/share/man/man1/ctui-daw.1
 
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/ctui-daw
 	rm -rf $(DESTDIR)$(PREFIX)/lib/ctui-daw $(DESTDIR)$(PREFIX)/share/ctui-daw \
-	  $(DESTDIR)$(PREFIX)/share/doc/ctui-daw
+	  $(DESTDIR)$(PREFIX)/share/doc/ctui-daw \
+	  $(DESTDIR)$(PREFIX)/share/man/man1/ctui-daw.1
 
 # `make docs`: what's generated in docs/ (keys from help.c, the devices'
 # tables from their types); `make check` fails on a page out of date

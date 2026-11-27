@@ -48,6 +48,8 @@ jobs:
           build/stage/usr/bin/ctui-daw --version
           test -x build/stage/usr/lib/ctui-daw/ctui-daw-vst3
           test -d build/stage/usr/share/ctui-daw/presets
+          test -f build/stage/usr/share/man/man1/ctui-daw.1
+          test -f build/stage/usr/share/doc/ctui-daw/docs/manual.md
       - name: Tarball
         run: |
           t=$(make -s dist)

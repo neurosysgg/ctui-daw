@@ -23,10 +23,11 @@ render), hash the same on Arch, Ubuntu 24.04, Debian 13 and Fedora 44. Not read 
 sfz/, zip.c (fuzzed), src/vst3/, most devices. musl not tried.
 
 Data safety, first:
-- [ ] daw_track_add (src/engine/model.c) out of memory: when put_at fails it
-  frees the new track (parents_moved undone twice) and still returns it, so
-  the caller gets freed memory. Return NULL, undo parents_moved once; a test
-  with the allocator failing. Seen in session 119, not hit.
+- [x] daw_track_add out of memory: put_at's failure was handled all along
+  (NULL, parents_moved undone once); what the allocator failing in turn found
+  was the names: a track's, a take lane's and every chain's unchecked, a track
+  handed back with a NULL name. chain_init says so now, each caller refuses
+  (session 127; plan_test's test_track_add_fails).
 - [x] Missing samples: clips and voices kept silent (DAW_SAMPLE.missing), saved
   naming the file, shown on the line and in ctui.log; save elsewhere not
   stopped by them. Frozen files gone still unfreeze (the track plays its devices).
@@ -49,6 +50,11 @@ Bugs:
   on one thread may not keep up either way.
 - [x] PipeWire: 1.0.5 builds (UMP behind PW_CHECK_VERSION); MIDI in on 1.0 not
   played yet, nor rtkit's message seen.
+
+Release (session 127): a man page (docs/ctui-daw.1), CHANGELOG.md, screenshots
+(docs/images/, kitty on an Xvfb of its own over genproj's house), the docs and
+man page installed. Left, the user's: the repo on GitHub, CHANGELOG's date and
+the `v0.1.0-beta` tag at the push, `make dist`'s tarball attached to the release.
 
 Publishing:
 - [x] c-µdsp pushed; .gitmodules relative to GitHub.

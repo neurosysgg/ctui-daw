@@ -155,8 +155,10 @@ make dist
 ```
 
 `make install` puts the binary in `bin/`, the helper (and `ctui-daw-vst3.exe` if built)
-in `lib/ctui-daw/`, the presets in `share/ctui-daw/` and the licence in
-`share/doc/ctui-daw/`. Don't run it while `make check` runs: that relinks the binaries.
+in `lib/ctui-daw/`, the presets in `share/ctui-daw/`, the licence, README.md,
+CHANGELOG.md and docs/*.md in `share/doc/ctui-daw/`, and `docs/ctui-daw.1` in
+`share/man/man1/`. The man page is written by hand: a change to the command line or
+the config changes it too. Don't run it while `make check` runs: that relinks the binaries.
 
 `make dist` writes `ctui-daw-VERSION.tar.gz`: HEAD and its submodules' pinned commits.
 GitHub's own archives have empty `vendor/` folders, so a release attaches this one. The

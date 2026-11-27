@@ -2,6 +2,25 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 127: the release's extras (2026-11-27)
+
+What v0.1 lacked, audited: the docs had kept up (every UI commit since
+session 120 updated devices.md and the manual; the links resolve), and so had
+the release plumbing (CI's four distros, the tarball built from scratch). Added:
+a man page (docs/ctui-daw.1, by hand from cli.md and config.md: the commands,
+the essential keys, files, environment), CHANGELOG.md (the first release as a
+summary, compatibility, known issues), the docs, images and man page installed
+by `make install` (CI checks two of them), two screenshots in the README --
+kitty on an Xvfb of its own (scratch XDG dirs, keys through kitty's remote
+control on an abstract socket: the scratchpad's path is past a socket's 108
+bytes) playing genproj's house, the Arrangement and the Mixer. The README's
+rough edges gained the master's devices, export's range against play's loop,
+an autosave's plugin state. PLAN's open data-safety item was stale (put_at's
+failure handled since e089500); failing the allocator in turn through
+daw_track_add found the real one, the names unchecked (track, take lane,
+every chain: a track handed back with a NULL name), now refused.
+make check clean.
+
 ## Session 126: a stack of squashes' dirt measured (2026-11-26)
 
 A note from a web chat (noise and aliasing in a dubstep chain of ~8

@@ -8,7 +8,12 @@ hosts VST3 plugins, each in a process of its own so a crash stays there. You
 drive it with the keyboard and the mouse, and it can read `.dawproject` files
 and FL Studio projects.
 
-Version 0.1.0-beta.
+![The Arrangement: groups folded, a synth track's arpeggiator and synth below](docs/images/arrangement.png)
+
+![The Mixer playing, the drum bus's EQ with its spectrum and its compressor's transfer curve below](docs/images/mixer.png)
+
+Version 0.1.0-beta. The screenshots are kitty, playing a project made up by
+`tools/genproj.c`.
 
 ## Status
 
@@ -34,6 +39,13 @@ and FL Studio projects.
   at another rate, the song plays at the wrong speed.
 - ctui-daw doesn't reconnect after PipeWire restarts. Restart it too.
 - Keys can't be rebound.
+- The master track's devices aren't shown on the screen.
+- `export --range A-B` stops at the start of bar B, while `play --loop A-B`
+  plays bar B too.
+- A plugin's state in an autosave is the last one it reported, so a change made
+  only in its editor isn't in an autosave until the plugin reports one.
+
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 **Project files carry a version.** `project.json` has a `"version"` field, 1 in
 this release. A build refuses a file from a newer format rather than misreading
@@ -130,9 +142,10 @@ sudo make install                  # under /usr/local
 make install PREFIX=$HOME/.local   # or anywhere else
 ```
 
-This puts `ctui-daw` in `bin/`, the plugin helper in `lib/ctui-daw/` and the
-factory presets in `share/ctui-daw/`. `DESTDIR` works, and `make uninstall` takes
-them out again.
+This puts `ctui-daw` in `bin/`, the plugin helper in `lib/ctui-daw/`, the
+factory presets in `share/ctui-daw/`, this README and the docs in
+`share/doc/ctui-daw/`, and a man page, `man ctui-daw`. `DESTDIR` works, and
+`make uninstall` takes them out again.
 
 **Release tarballs.** GitHub's "Source code" archives have empty `vendor/`
 folders and won't build. Use the `ctui-daw-VERSION.tar.gz` attached to a release,
@@ -231,6 +244,7 @@ If something goes wrong, the log is at `$XDG_STATE_HOME/ctui-daw/ctui.log`
 ## Documentation
 
 - [docs/manual.md](docs/manual.md): the manual, by task
+- `man ctui-daw`: the command line and the essential keys, once installed
 - [docs/keys.md](docs/keys.md): every key
 - [docs/devices.md](docs/devices.md): the instruments and effects
 - [docs/cli.md](docs/cli.md): the command line

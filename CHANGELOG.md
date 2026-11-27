@@ -1,0 +1,73 @@
+# Changelog
+
+What changed from one release to the next, for people using ctui-daw. The
+project's working log, session by session, is [HISTORY.md](HISTORY.md).
+
+## 0.1.0-beta (unreleased)
+
+The first public release: a beta. It's been used daily for real projects, but it
+hasn't met many other machines yet.
+
+### What's in it
+
+- **Arranging.** An Arrangement of audio, MIDI, group and return tracks (up to 12
+  returns), clips that move, trim, split and duplicate without losing what's
+  trimmed, time selections across tracks, and 500 steps of undo.
+- **MIDI.** A piano roll with draw mode, velocities, quantize, a rubber band and a
+  song key that can lock notes to a scale. MIDI recording with overdub and step
+  input, from every keyboard PipeWire sees, hot plugged.
+- **Audio.** Clips that stream from disk, with gain, fades, reverse, invert, swap,
+  mono and normalize, none of which touch the file; warping by re-pitching, with
+  warp markers; recording with latency correction, count-in and punch, and
+  `ctui-daw latency` to measure an interface's round trip.
+- **Takes.** Take lanes and comping, for audio and MIDI.
+- **Mixing.** A mixer with faders, pans, meters, sends and pre / post returns;
+  returns into groups; delay compensation over the whole graph.
+- **Automation.** Lanes drawn or recorded from a knob, with shapes and eight
+  curve types; tempo and meter changes, with ramps and a tempo lane.
+- **Devices.** A synth, a four-operator FM synth, a sampler that reads SFZ, a
+  granular instrument and a pad rack; EQs, dynamics, delay, reverb, a convolver
+  with factory impulse responses, modulation, saturation, a vocoder and more;
+  MIDI effects; five monitors (loudness, spectrum, notes and key, oscilloscope,
+  vectorscope). The EQs, dynamics, multibands and others draw their parameters as
+  handles in a picture. The full list is [docs/devices.md](docs/devices.md).
+- **Racks.** Parallel chains, a chain selector, 8 macros and 8 modulators; audio
+  racks split by band, mid / side or left / right; racks nest.
+- **Plugins.** VST3 hosting, each plugin in a process of its own so a crash stays
+  there, with its own editor; Windows VST3s under wine.
+- **Import.** `.dawproject` and FL Studio projects (`.flp` and FL's zipped
+  packages), with samples, mixers, plugins' states and automation where they
+  carry over, and a report of what didn't.
+- **Projects.** Plain JSON folders, an autosave every minute with recovery, packages
+  (`.tar.gz`) to move them, presets for devices, racks and tracks, and a library
+  that finds the racks and chains you reuse across projects.
+- **Freeze, bounce, export.** Freezing, flattening and bouncing tracks; export to
+  WAV or FLAC with stems, dither, sample rate conversion and peak or LUFS
+  normalizing.
+- **The command line.** Rendering, exporting, importing, packing and playing
+  without the screen ([docs/cli.md](docs/cli.md)), and a man page.
+
+### Compatibility
+
+- The project format is version 1, promised for the 0.x series: later 0.x
+  releases read every version 1 file ([docs/formats.md](docs/formats.md)). This build refuses a file from a newer
+  format, or one naming a device it doesn't know, without touching it.
+- A render is the same bits on every compiler and on both builds (AVX2 and
+  `make ARCH=`'s SSE2).
+
+### Known issues
+
+- Only VST3 plugins are hosted. CLAP, VST2 and AU plugins in an imported project
+  stay placeholders that keep their data and pass audio through.
+- `.dawproject` is import only. Export writes WAV and FLAC only.
+- The engine runs at the project's sample rate: a PipeWire graph held at another
+  rate plays the song at the wrong speed.
+- ctui-daw doesn't reconnect after PipeWire restarts.
+- Keys can't be rebound.
+- The master track's devices aren't shown on the screen.
+- `export --range A-B` stops at the start of bar B, while `play --loop A-B` plays
+  bar B too.
+- `ctui-daw library` reads `~/Music/ctui-daw`, not the config's `projects`, unless
+  given a ROOT.
+- A plugin's state in an autosave is the last one it reported. What changed only
+  in its editor isn't in an autosave until it reports a change.

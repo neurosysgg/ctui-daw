@@ -1,0 +1,354 @@
+.\" ctui-daw(1). The full reference is docs/ (installed in share/doc/ctui-daw);
+.\" this page is the summary, and every claim in it comes from docs/cli.md,
+.\" docs/config.md and the README.
+.TH CTUI-DAW 1 2026-11-27 "ctui-daw 0.1.0-beta" "User Commands"
+.SH NAME
+ctui-daw \- a digital audio workstation in the terminal
+.SH SYNOPSIS
+.B ctui-daw
+.RI [ SONG ]
+.RB [ \-\-driver
+.BR pipewire | null ]
+.RB [ \-\-quantum
+.IR N ]
+.RB [ \-w ]
+.br
+.B ctui-daw
+.I command
+.RI [ args ...]
+.br
+.B ctui-daw
+.BR \-\-help " | " \-\-version
+.SH DESCRIPTION
+.B ctui-daw
+is a digital audio workstation that runs in a terminal: an Arrangement of
+audio, MIDI, group and return tracks with automation, a piano roll, a mixer,
+recording with take lanes, racks with macros and modulators, its own
+instruments and effects, and VST3 plugins, each hosted in a process of its own.
+It reads
+.B .dawproject
+files and FL Studio projects.
+.PP
+Without a command it opens the screen: the Projects view if the projects folder
+has any, else a starter project. It needs a running PipeWire unless
+.B \-\-driver null
+is given. Run it in kitty for pixel lanes, drawn controls and key releases.
+.PP
+A command does one job and exits. A first word that isn't a command is taken as
+a
+.IR SONG .
+.SH SONG
+Most commands take a
+.IR SONG ,
+which is any of: a project's folder or its
+.BR project.json ;
+a package
+.RB ( NAME.tar.gz ,
+.BR NAME.tgz );
+a
+.BR .dawproject ;
+an FL Studio project
+.RB ( .flp ,
+or FL's zipped package); or a
+.BR .utrk .
+The imported kinds are imported into the cache each time; what didn't come
+across goes to stderr.
+.SH OPTIONS
+.TP
+.BR \-\-driver " " pipewire | null
+The audio driver.
+.B null
+paces cycles by the clock and drops the output. Default
+.BR pipewire .
+.TP
+.BI \-\-quantum " N"
+Frames a cycle asked of the graph while playing, 16 to 8192. Default 256.
+.TP
+.BR \-w ", " \-\-window
+A window of its own, drawn by the desktop's ctui-host; the terminal when there
+is none.
+.TP
+.BR \-h ", " \-\-help
+The usage, then exit.
+.TP
+.BR \-V ", " \-\-version
+The version, then exit.
+.SH COMMANDS
+.TP
+.BI "render " "SONG OUT.wav" " \fR[\fB\-\-tail\-ms \fIN\fR] [\fB\-\-float\fR] [\fB\-\-threads \fIN\fR]"
+Offline, start to end plus a tail (1000 ms), as a WAV at the project's rate:
+16-bit PCM, or 32-bit float with
+.BR \-\-float .
+.TP
+.BI "export " "SONG OUT.wav\fR|\fPOUT.flac"
+Options:
+.RB [ \-\-range
+.IR A\-B ]
+.RB [ \-\-bits " 16|24|32]"
+.RB [ \-\-rate
+.IR HZ ]
+.RB [ \-\-no\-dither ]
+.RB [ \-\-peak
+.I DBFS
+|
+.B \-\-lufs
+.IR LUFS ]
+.RB [ \-\-stems ]
+.RB [ \-\-tail\-ms
+.IR N ]
+.RB [ \-\-threads
+.IR N ].
+The file's kind comes from its extension. 24 bits by default, with TPDF dither
+at 16 and 24.
+.B \-\-range 1\-5
+is four bars, from the start of bar 1 to the start of bar 5.
+.B \-\-stems
+also writes a file for every track, group and return. Normalizing renders twice.
+.IP
+.B render
+and
+.B export
+replace OUT without asking, but write beside it and rename when done, so an
+interrupted run leaves what was there.
+.TP
+.BI "tree " SONG
+The rate and length, the tracks with their devices and racks, and the plan's
+size.
+.TP
+.BI "save " "SONG FOLDER"
+.I SONG
+saved as a project folder; an import's report beside it as
+.BR import.txt .
+.TP
+.BI "import " "FILE FOLDER"
+A
+.BR .dawproject ,
+.B .flp
+or FL zip imported as a project.
+FL Studio's only:
+.B \-\-keep\-plugins
+keeps the third-party VST3s that built-in devices stand in for as themselves;
+.B \-\-live
+plays consolidated parts from their MIDI;
+.BI \-\-map " MAP.json"
+writes what FL's mixer and channels became.
+.TP
+.BI "pack " FOLDER " \fR[\fIOUT.tar.gz\fR]"
+The project packed, as
+.B FOLDER.tar.gz
+beside it unless named.
+.TP
+.BI "unpack " "PACKAGE.tar.gz FOLDER"
+A package unpacked into a FOLDER that is empty or not there.
+.TP
+.BI "take " "FOLDER FROM TRACK" ...
+Another project's tracks, by name or index, brought whole into
+.IR FOLDER 's
+project, which is then saved. A group brings its tracks.
+.TP
+.B "library scan\fR|\fPlist \fR[\fB\-\-kind \fIKIND\fR] [\fIROOT\fR]"
+What recurs through a folder of projects, ranked.
+.I KIND
+is
+.BR tracks ,
+.BR racks ,
+.B devices
+or
+.BR runs .
+.I ROOT
+defaults to
+.BR ~/Music/ctui-daw .
+.TP
+.BI "library save " "N NAME" " \fR[\fB\-\-kind \fIKIND\fR] [\fIROOT\fR]"
+The N-th row of
+.B list
+saved as a preset, with what varies on macros.
+.TP
+.BI "map " FILE.sfz\fR|\fPFOLDER
+What an SFZ or a folder of samples becomes: regions, roots, layers, or a kit's
+pads.
+.TP
+.B "plugins \fR[\fB\-\-rescan\fR]"
+Every VST3 found, scanning what's new;
+.B \-\-rescan
+scans everything again.
+.TP
+.BI "plugins \-\-try " NAME\fR|\fPCID
+One plugin played offline for 2 s, with its load time, buses, latency, block
+times, levels and state size.
+.TP
+.BI "plugins \-\-editor " NAME\fR|\fPCID " \fR[\fISECONDS\fR]"
+Its own editor, until the window is closed or
+.I SECONDS
+pass (600).
+.TP
+.BI "play " SONG
+Options:
+.RB [ \-\-driver " ..."]
+.RB [ \-\-quantum
+.IR N ]
+.RB [ \-\-loop
+.IR A\-B ]
+.RB [ \-\-metronome ]
+.RB [ \-\-seconds
+.IR S ]
+.RB [ \-\-threads
+.IR N ]
+.RB [ \-\-ahead
+.IR MS ]
+.RB [ \-\-stats ].
+The engine live with no screen; this makes sound. Space plays and stops,
+.B 0
+goes to the start,
+.B ,
+and
+.B .
+a bar back and on,
+.B l
+loops,
+.B m
+clicks,
+.B q
+quits.
+.TP
+.B impulses
+Writes the factory impulse responses that are missing into the Impulses folder.
+.TP
+.B "latency \fR[\fB\-\-input \fISOURCE\fR[\fB:\fICHANNEL\fR]] [\fB\-\-driver \fID\fR] [\fB\-\-quantum \fIN\fR]"
+Plays 8 clicks and listens for them on an input (cabled back, or a microphone
+at the speaker), then prints the round trip against the reported latency, as a
+.B record_offset_ms
+for the config. This makes sound.
+.SH THE SCREEN
+.B ?
+shows every key, and a right click opens a menu on nearly everything. F10 opens
+the menu bar.
+.PP
+When it starts, the computer keyboard is a piano:
+.B "a s d f g h j k l"
+are white keys,
+.B "w e t y u o p"
+black ones;
+.B z x
+change the octave and
+.B c v
+the velocity.
+.B shift+M
+switches it off and on; with it off, plain letters are commands
+.RB ( a
+adds a device,
+.B q
+quits).
+.PP
+.B Space
+plays and stops,
+.B Tab
+switches between the Arrangement and the Mixer,
+.B F6
+between the Arrangement and the detail area,
+.B Esc
+returns to the Arrangement.
+.B ctrl+S
+saves,
+.B ctrl+alt+S
+saves elsewhere,
+.B ctrl+O
+lists the projects,
+.B ctrl+B
+opens the browser,
+.B ctrl+alt+E
+exports,
+.B ctrl+Z
+undoes, and
+.B ctrl+Q
+always quits.
+Unsaved changes are autosaved every minute.
+.SH EXIT STATUS
+.TP
+.B 0
+Done.
+.TP
+.B 1
+It failed: a file wouldn't load or write, a plugin wasn't found, no click was
+heard. The reason is on stderr.
+.TP
+.B 2
+Bad usage: an unknown flag, a missing argument, a value out of range. The usage
+is on stderr.
+.SH ENVIRONMENT
+.TP
+.B VST3_PATH
+Colon-separated folders to search for VST3s, instead of the default ones.
+.TP
+.B CTUI_DAW_VST3\fR, \fPCTUI_DAW_VST3_EXE
+The plugin helper, and the Windows one, instead of the installed ones.
+.TP
+.B CTUI_DAW_VST3_LOG
+A file that the plugin helpers' output appends to.
+.TP
+.B CTUI_DAW_WINE
+The wine prefix for Windows VST3s, an absolute path; anything else, such as
+.BR off ,
+turns wine off.
+.TP
+.B CTUI_DAW_WINE_BIN\fR, \fPCTUI_DAW_WINE_DISPLAY
+The wine program, and the X display for helpers under wine instead of an Xvfb
+of ctui-daw's own.
+.TP
+.B CTUI_DAW_FACTORY\fR, \fPCTUI_DAW_IMPULSES
+The factory presets' folder, and the Impulses folder.
+.TP
+.B XDG_CONFIG_HOME\fR, \fPXDG_STATE_HOME\fR, \fPXDG_DATA_HOME\fR, \fPXDG_CACHE_HOME
+Where the files below are.
+.SH FILES
+.TP
+.I ~/.config/ctui-daw/config.json
+The configuration, optional and never written: the projects folder, threads,
+autosave interval, recording offset, browser places, the look.
+.TP
+.I ~/Music/ctui-daw/
+The projects folder, unless the config names another.
+.TP
+.I ~/.local/state/ctui-daw/ctui.log
+The screen's log. Look here when something goes wrong.
+.TP
+.I ~/.local/state/ctui-daw/autosave/
+Autosaves of unsaved changes.
+.TP
+.I ~/.local/share/ctui-daw/presets/
+Your presets.
+.TP
+.I ~/.cache/ctui-daw/
+The plugin scan, imports' work folders, resampled audio, unpacked packages.
+.SH EXAMPLES
+.EX
+ctui-daw ~/Music/ctui-daw/song --quantum 128
+ctui-daw import song.flp ~/Music/ctui-daw/song
+ctui-daw export song master.flac --lufs \-14 \-\-stems
+ctui-daw play song \-\-loop 5\-8 \-\-metronome
+.EE
+.SH SEE ALSO
+The manual and references in
+.I share/doc/ctui-daw/docs/
+under the prefix
+.B make install
+was given
+.RI ( /usr/local
+by default):
+.B manual.md
+by task,
+.B keys.md
+every key,
+.B devices.md
+the instruments and effects,
+.BR cli.md ,
+.BR config.md ,
+.BR formats.md ,
+.BR plugins.md ,
+.BR import.md .
+.SH BUGS
+Only VST3 plugins are hosted.
+.B .dawproject
+is import only. The engine runs at the project's sample rate, and doesn't
+reconnect after PipeWire restarts. Keys can't be rebound. More in the README's
+"Status".

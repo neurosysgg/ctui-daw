@@ -37,7 +37,8 @@ static int grow(void *arr, size_t *cap, size_t n, size_t elem) {
   return 1;
 }
 
-static void chain_init(DAW_CHAIN *c, const char *name) {
+/* 0 when its name couldn't be had (chain_fini still frees it) */
+static int chain_init(DAW_CHAIN *c, const char *name) {
   memset(c, 0, sizeof(*c));
   c->name = dup(name);
   c->mixer.volume = 1.0f;
@@ -48,6 +49,7 @@ static void chain_init(DAW_CHAIN *c, const char *name) {
   c->sel_lo = 0.0f;
   c->sel_hi = 127.0f;
   c->play_note = -1;
+  return c->name != NULL;
 }
 
 static void device_free(DAW_DEVICE *d);
@@ -122,7 +124,11 @@ DAW_PROJECT *daw_project_new(uint32_t rate) {
     free(p);
     return NULL;
   }
-  chain_init(&p->master, "Master");
+  if (!chain_init(&p->master, "Master")) {
+    daw_tempo_map_fini(&p->tempo);
+    free(p);
+    return NULL;
+  }
   p->grid_arrange = p->grid_roll = (DAW_GRIDSET){0, 2, 0, 1};
   return p;
 }
@@ -286,10 +292,14 @@ DAW_TRACK *daw_track_add(DAW_PROJECT *p, const char *name, DAW_TRACK_KIND kind,
   t->parent = parent < 0 ? -1 : parent;
   t->input.channels = 2;
   t->slot[0] = t->slot[1] = -1;
-  chain_init(&t->chain, name);
-  parents_moved(p, at, 1);
-  if (!put_at(&p->tracks, &p->n_tracks, at, t)) {
-    parents_moved(p, at + 1, -1);
+  const int named = chain_init(&t->chain, name) && t->name;
+  if (named) {
+    parents_moved(p, at, 1);
+  }
+  if (!named || !put_at(&p->tracks, &p->n_tracks, at, t)) {
+    if (named) {
+      parents_moved(p, at + 1, -1);
+    }
     chain_fini(&t->chain);
     free(t->name);
     free(t);
@@ -412,7 +422,11 @@ DAW_CHAIN *daw_rack_add_return(DAW_DEVICE *rack, const char *name) {
     free(c);
     return NULL;
   }
-  chain_init(c, name);
+  if (!chain_init(c, name)) {
+    chain_fini(c);
+    free(c);
+    return NULL;
+  }
   if (!put_at(&rack->returns, &rack->n_returns, rack->n_returns, c)) {
     chain_fini(c);
     free(c);
@@ -480,7 +494,13 @@ DAW_TRACK *daw_take_add(DAW_TRACK *t, const char *name) {
   l->parent = -1;
   l->input.channels = 2;
   l->slot[0] = l->slot[1] = -1;
-  chain_init(&l->chain, name);
+  if (!chain_init(&l->chain, name) || !l->name) {
+    take_at(&t->takes, &t->n_takes, t->n_takes - 1);
+    chain_fini(&l->chain);
+    free(l->name);
+    free(l);
+    return NULL;
+  }
   return l;
 }
 
@@ -711,7 +731,11 @@ DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *d, const char *name) {
     free(c);
     return NULL;
   }
-  chain_init(c, name);
+  if (!chain_init(c, name)) {
+    chain_fini(c);
+    free(c);
+    return NULL;
+  }
   d->chains[d->n_chains++] = c;
   return c;
 }

@@ -106,6 +106,40 @@ static void test_groups_nest(void) {
   daw_project_free(p);
 }
 
+/* each allocation of a track's add failed in turn: NULL and the project as
+ * it was, or the track where it belongs (ASan: nothing freed handed back) */
+static void test_track_add_fails(void) {
+  long fired = 0, wrong = 0;
+  for (long n = 1; n < 64; n++) {
+    DAW_PROJECT *p = project();
+    daw_track_add(p, "group", DAW_TRACK_GROUP, -1);
+    daw_track_add(p, "in", DAW_TRACK_MIDI, 0);
+    daw_track_add(p, "ret", DAW_TRACK_RETURN, -1);
+    const size_t had = p->n_tracks;
+    daw_rt_fail_in = n;
+    DAW_TRACK *t = daw_track_add(p, "new", DAW_TRACK_MIDI, 0);
+    const int hit = daw_rt_fail_in == 0;
+    daw_rt_fail_in = 0;
+    if (t) {
+      wrong += p->n_tracks != had + 1 || p->tracks[2] != t || t->parent != 0 ||
+               strcmp(t->name, "new") != 0;
+    } else {
+      wrong += !hit || p->n_tracks != had || p->tracks[0]->parent != -1 ||
+               p->tracks[1]->parent != 0 ||
+               p->tracks[2]->kind != DAW_TRACK_RETURN;
+    }
+    fired += hit;
+    daw_project_free(p);
+    if (!hit) {
+      break;
+    }
+  }
+  DAW_TEST_ASSERT(fired > 0 && !wrong,
+                  "a track's add out of memory: %ld allocations failed in "
+                  "turn, the project as it was each time (%ld wrong)",
+                  fired, wrong);
+}
+
 static void test_sum(void) {
   DAW_PROJECT *p = project();
   midi(p, "a", -1, 60, 1.0f)->chain.mixer.volume = 0.5f;
@@ -2008,6 +2042,7 @@ static void test_grid(void) {
 int main(void) {
   test_empty();
   test_groups_nest();
+  test_track_add_fails();
   test_sum();
   test_mute_and_solo();
   test_instrument_rack_zones();

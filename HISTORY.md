@@ -21,6 +21,24 @@ daw_track_add found the real one, the names unchecked (track, take lane,
 every chain: a track handed back with a NULL name), now refused.
 make check clean.
 
+Then the README's "How it's made" (the AI disclosure: the user's direction,
+architecture, calls and research tangents; the model's code, tests, docs,
+measurements and write-ups, and its proposals; every commit's Co-Authored-By),
+docs/philosophy.md (the principles each with what enforces it) and
+docs/performance.md (the bench today, the s7 and session 109 rounds, the ISA
+ladder, threads, session 108 against the replaced plugins, headroom, the
+method, the weak spots; no plugin names, no claim against another DAW: the
+Bitwig round never ran). Measured for it, 5800X, best of 3: genproj's three
+songs at 256 frames 10.9-11.3 % of a core on one thread, 3.8-3.9 % on 4; at 64
+12.7-13.2 % (block 0 late) and 5.5-5.6 %; SSE2 13.3-13.8 %. Checking the
+hashes across builds found a bug instead: `make bench` (three songs in one
+process) gave house 83d06b00..., house alone 76491291... -- a rack's random
+modulators were seeded with the rack's id, a process-wide count, so a project
+rendered differently after another had been loaded (the screen's second
+project of a session too). Seeded by the rack's index in the plan now (tree
+order); modulator_test's test_random_seed (fails before). No golden moved;
+the three songs' hashes the same at 64 / 256, 1 / 4 threads, AVX2 / SSE2.
+
 ## Session 126: a stack of squashes' dirt measured (2026-11-26)
 
 A note from a web chat (noise and aliasing in a dubstep chain of ~8

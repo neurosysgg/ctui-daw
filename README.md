@@ -241,6 +241,20 @@ If something goes wrong, the log is at `$XDG_STATE_HOME/ctui-daw/ctui.log`
 - A command line for rendering, exporting, importing and packing without the
   screen.
 
+## Performance
+
+On a made-up 48-track song (groups, returns, racks, sidechains, an EQ on nearly
+every track), the engine takes about 11 % of one core at 256 frames, and under
+4 % on 4 threads, on a Ryzen 7 5800X. A render is the same bits on gcc and
+clang, AVX2 and SSE2, at any block size and thread count. That's what lets
+every optimization be checked: the engine roughly halved its cost on those
+songs without moving a sample. ctui-daw's own devices cost less CPU than the
+third-party plugins its FL Studio import replaces with them.
+
+[docs/performance.md](docs/performance.md) has the numbers and the method,
+including what it doesn't do well yet. The full studies are in
+[notes/](notes/).
+
 ## Documentation
 
 - [docs/manual.md](docs/manual.md): the manual, by task
@@ -253,6 +267,23 @@ If something goes wrong, the log is at `$XDG_STATE_HOME/ctui-daw/ctui.log`
 - [docs/plugins.md](docs/plugins.md): VST3 and Windows plugins
 - [docs/import.md](docs/import.md): importing `.dawproject` and FL Studio
 - [docs/development.md](docs/development.md): building, testing, the code
+- [docs/performance.md](docs/performance.md): the benchmarks and how they're measured
+- [docs/philosophy.md](docs/philosophy.md): what ctui-daw holds to, and how it's made
+
+## How it's made
+
+ctui-daw is written by one person working with an AI model, Claude (made by
+Anthropic), through Claude Code. The person sets the direction, designs the
+architecture and its rules, makes the calls, starts most of the research
+tangents and drives it every day. The model writes nearly all of the code, the
+tests and the docs, runs the measurements and writes up the studies, and
+proposes designs for the person to accept, change or turn down. Every commit
+carries a `Co-Authored-By: Claude` line.
+
+What makes that trustworthy is the same as for any code: the tests. Renders are
+compared bit for bit against goldens, the realtime path runs under a wrapper
+that fails on any allocation or lock, and the suites also run under sanitizers,
+fuzzing and a strict lint. More in [docs/philosophy.md](docs/philosophy.md).
 
 ## Contributing
 

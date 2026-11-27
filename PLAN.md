@@ -53,7 +53,9 @@ Bugs:
 
 Release (session 127): a man page (docs/ctui-daw.1), CHANGELOG.md, screenshots
 (docs/images/, kitty on an Xvfb of its own over genproj's house), the docs and
-man page installed. Left, the user's: the repo on GitHub, CHANGELOG's date and
+man page installed; the AI disclosure (README "How it's made"),
+docs/philosophy.md, docs/performance.md (its figures dated: rerun `make bench`
+when the engine's cost moves much). Left, the user's: the repo on GitHub, CHANGELOG's date and
 the `v0.1.0-beta` tag at the push, `make dist`'s tarball attached to the release.
 
 Publishing:

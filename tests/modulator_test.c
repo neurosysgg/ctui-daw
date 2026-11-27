@@ -507,6 +507,33 @@ static void test_rebuild(void) {
   daw_project_free(p);
 }
 
+/* a random modulator: the same project, the same bits, whatever was made
+ * before it in the process (its seed not the rack's id, a process-wide
+ * count) */
+static DAW_PROJECT *random_project(void) {
+  DAW_DEVICE *r, *d;
+  DAW_PROJECT *p = project(&r, &d, 0.25f);
+  r->params[DAW_RACK_MOD(0, DAW_MOD_KIND)] = DAW_MOD_RANDOM;
+  r->params[DAW_RACK_MOD(0, DAW_MOD_RATE)] = 37.0f;
+  return p;
+}
+
+static void test_random_seed(void) {
+  DAW_PROJECT *p = random_project();
+  render(p, out_a, 512);
+  DAW_PROJECT *between = random_project(); /* ids taken in between */
+  DAW_PROJECT *q = random_project();
+  render(q, out_b, 512);
+  DAW_TEST_ASSERT(p->tracks[0]->chain.devices[0]->id !=
+                          q->tracks[0]->chain.devices[0]->id &&
+                      !memcmp(out_a, out_b, sizeof out_a),
+                  "a random modulator: the same project made again, other "
+                  "ids, the same bits");
+  daw_project_free(p);
+  daw_project_free(between);
+  daw_project_free(q);
+}
+
 /* a route taken out while it plays: the plan built again gives the kept
  * instance its own value back */
 static void test_unrouted(void) {
@@ -849,6 +876,7 @@ int main(void) {
   test_lfo();
   test_once();
   test_random();
+  test_random_seed();
   test_sync();
   test_render();
   test_latency();

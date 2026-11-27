@@ -219,7 +219,10 @@ static int modulation(const RACK_AT *ra, size_t n, DAW_PLAN *pl, DAW_PLAN *prev,
         r->from = (uint32_t)(old - (w ? other : prev)->racks);
         old->given = 1; /* undone on failure */
       } else if ((r->mods = malloc(sizeof(DAW_MODS)))) {
-        daw_mods_init(r->mods, r->id);
+        /* seeded by its place in the tree, not its id (a process-wide
+         * count): the same project, the same bits, whatever was loaded
+         * before it */
+        daw_mods_init(r->mods, (uint32_t)e->r.rack);
       } else {
         ok = 0;
       }

@@ -59,6 +59,10 @@ the `v0.1.0-beta` tag at the push, `make dist`'s tarball attached to the release
 Publishing:
 - [x] c-µdsp pushed; .gitmodules relative to GitHub.
 - [ ] The repo on GitHub (a decision of its own: history, device names, what's published).
+- [ ] ctui-wm public too (decided 2026-11-27, its own session: ctui-wm's
+  PLAN.md "ctui-wm goes public"): the docs' `-w`, ctui-term pane and shared
+  config name it. Then the README credits it and the docs link it. v0.1 doesn't
+  wait on it.
 - [x] LICENSE: what's vendored here.
 - [x] `make install`, `--version` (src/version.h), `make dist`, CI (.github/).
 - [x] The log in the state dir. Project format: v1 promised (docs/formats.md).

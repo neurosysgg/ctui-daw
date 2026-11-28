@@ -212,6 +212,11 @@ aren't on the screen; `export --range A-B` stops
 at B's start, `play --loop A-B` takes B in; `ctui-daw library` ignores config's
 "projects".
 
+## After v0.1: the roadmap
+
+notes/roadmap.md: the order proposed (a draft), MPE's study, the inbox for
+new ideas. The sections below are its sources.
+
 ## After v0.1: a stack of squashes' dirt (session 126; notes/dirt.md)
 
 - daw.multiband's floor gating its makeup too (a band under it at unity, not

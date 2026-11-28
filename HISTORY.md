@@ -59,6 +59,17 @@ points, a curve type, undone), and roll_test's test_lanes. The manual
 and formats.md describe the lanes; keys.md is regenerated. make check
 clean; screens.py same for every case but rolllane.
 
+Then recording, which completes m2 (notes/daw.md "m2's recording
+built"). The capture keeps the controllers beside the notes, appended at
+the tick the notes would get. A take puts them into the clip under them
+as held points, a lane's recorded stretch replacing its old points.
+record_test covers the engine's capture (a CC and a bend at a note's
+frame, the pedal not among them, under rt_guard) and a take's lanes (the
+replaced stretch, the kept points either side, one undo). Found on the
+way: a capture whose second allocation failed leaked the first. The
+manual's MIDI recording section describes the lanes. make check clean
+(TSan too: the capture's protocol).
+
 ## Session 128: after the beta, the plan (2026-11-28)
 
 v0.1.0-beta out (tagged, the repo public, the release with the tarball).

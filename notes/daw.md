@@ -2755,6 +2755,18 @@ post-v0.1 order stays a draft there.
   alt+↑ ↓, ctrl+alt+↑ ↓, shift+J, shift+← →, Del; Esc back), a click a
   point, a drag it, a right click a point out or the menu.
 
+## m2's recording built (session 129): m2 whole
+
+- capture.h: the controllers beside the notes (DAW_CAPTURE_CTL: tick, the
+  lane's kind and number, the pass, the lane's value), appended by the
+  engine for midi_track at the notes' tick -- CCs (not the pedal, held into
+  the notes; not 120 / 123), bend, channel pressure, programs.
+- record.c: into the clip under each (none kept where there's no clip: a
+  clip's still made only where a note starts), as held points -- the steps
+  as they were sent -- a lane's recorded stretch (its first event to its
+  last) replacing its points there; a loop's passes' clips each their
+  pass's. One command with the notes.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

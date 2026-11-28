@@ -13,8 +13,9 @@ DAW_CAPTURE *daw_capture_new(uint32_t n, int midi) {
   }
   c->n_lanes = n;
   if (midi &&
-      !(c->notes = malloc((size_t)DAW_CAPTURE_NOTES * sizeof(*c->notes)))) {
-    free(c);
+      (!(c->notes = malloc((size_t)DAW_CAPTURE_NOTES * sizeof(*c->notes))) ||
+       !(c->ctls = malloc((size_t)DAW_CAPTURE_CTLS * sizeof(*c->ctls))))) {
+    daw_capture_free(c); /* its rings not made yet: NULL */
     return NULL;
   }
   for (uint32_t k = 0; k < n; k++) {
@@ -35,6 +36,7 @@ void daw_capture_free(DAW_CAPTURE *c) {
       free(c->lane[k].ring);
     }
     free(c->notes);
+    free(c->ctls);
     free(c);
   }
 }
@@ -77,6 +79,23 @@ int daw_capture_note(DAW_CAPTURE *c, int64_t tick, int on, uint8_t pitch,
   c->notes[n] = (DAW_CAPTURE_NOTE){tick, (uint8_t)(on != 0), pitch,
                                    (uint16_t)(m ? m - 1 : 0), velocity};
   atomic_store_explicit(&c->n_notes, n + 1, memory_order_release);
+  return 1;
+}
+
+int daw_capture_ctl(DAW_CAPTURE *c, int64_t tick, uint8_t kind, uint8_t number,
+                    float value) {
+  if (!c->ctls) {
+    return 0;
+  }
+  const uint32_t n = atomic_load_explicit(&c->n_ctls, memory_order_relaxed);
+  if (n >= DAW_CAPTURE_CTLS) {
+    atomic_fetch_add_explicit(&c->ctls_lost, 1, memory_order_relaxed);
+    return 0;
+  }
+  const uint32_t m = atomic_load_explicit(&c->n_marks, memory_order_relaxed);
+  c->ctls[n] =
+      (DAW_CAPTURE_CTL){tick, kind, number, (uint16_t)(m ? m - 1 : 0), value};
+  atomic_store_explicit(&c->n_ctls, n + 1, memory_order_release);
   return 1;
 }
 

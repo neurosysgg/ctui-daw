@@ -470,6 +470,12 @@ Notes go into the clip under them, merged with what's there, or into a new clip
 across what was played. With punch on, only notes starting in the loop brace are
 kept.
 
+Controllers played (CCs, pitch bend, channel pressure, program changes) go into the
+clip under them as its [controller lanes](#controller-lanes), held from each value
+to the next. In each lane, the stretch recorded replaces what was there. They're
+kept only where there's a clip, so a stretch of knob turns with no notes isn't
+kept. The sustain pedal isn't a lane: it holds the notes longer.
+
 Only one MIDI track records at a time, the first armed.
 
 ### MIDI keyboards

@@ -29,8 +29,9 @@ channel. The order is hardware first:
     Left: no copy / paste of a lane's stretch (the Arrangement's ctrl+drag
     range), no thinning; a 14-bit CC lane only from a file; the lane's
     points can't be made before the clip's start (envelope.h clamps to 0)
-  - [ ] recording fills them (controllers, bend, pressure; the pedal still
-    held into the notes)
+  - [x] recording fills them (session 129: notes/daw.md "m2's recording
+    built"). Left: poly pressure isn't recorded (MPE's, m7); a stretch of
+    controllers with no note makes no clip
 - [ ] m4 MIDI out and the clock (External Instrument, MIDI Out; a
   `make test-pw` loopback) -- the user's Volcas and TD-3 play here
 - [ ] m3 MIDI in per track (port, channel, arm, several recording)

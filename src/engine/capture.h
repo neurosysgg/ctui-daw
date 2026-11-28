@@ -59,6 +59,18 @@ typedef struct {
   int64_t pos;   /* the timeline's frame there */
 } DAW_CAPTURE_MARK;
 
+/* m2: the controllers played on midi_track while the capture runs (not
+ * the pedal: it's held into the notes), each at its tick as the notes
+ * are: a clip lane's kind and number (model.h's DAW_CLIP_CTL) and its
+ * value as the lane holds it (0..1: a bend's rest 0.5, a program n / 127) */
+#define DAW_CAPTURE_CTLS 65536
+typedef struct {
+  int64_t tick;
+  uint8_t kind, number;
+  uint16_t pass;
+  float value;
+} DAW_CAPTURE_CTL;
+
 #define DAW_CAPTURE_NOTES 65536 /* note ons and offs a take holds */
 
 typedef struct {
@@ -88,6 +100,9 @@ typedef struct {
   DAW_CAPTURE_NOTE *notes; /* DAW_CAPTURE_NOTES of them; NULL no MIDI */
   _Atomic uint32_t n_notes;
   _Atomic uint32_t notes_lost;
+  DAW_CAPTURE_CTL *ctls; /* DAW_CAPTURE_CTLS of them, with the notes */
+  _Atomic uint32_t n_ctls;
+  _Atomic uint32_t ctls_lost;
 } DAW_CAPTURE;
 
 /* the UI side's: n lanes (<= DAW_CAPTURE_LANES), their rings, and room
@@ -106,6 +121,10 @@ void daw_capture_write(DAW_CAPTURE *c, const float *const *in, uint32_t frames);
 int daw_capture_note(DAW_CAPTURE *c, int64_t tick, int on, uint8_t pitch,
                      float velocity);
 
+/* realtime: a controller's value at a tick (dropped and counted when the
+ * list is full); 0 dropped */
+int daw_capture_ctl(DAW_CAPTURE *c, int64_t tick, uint8_t kind, uint8_t number,
+                    float value);
 /* the writer's: up to max frames of lane k into out (interleaved, the
  * lane's channels), the ring's room given back; how many */
 size_t daw_capture_read(DAW_CAPTURE *c, uint32_t k, float *out, size_t max);

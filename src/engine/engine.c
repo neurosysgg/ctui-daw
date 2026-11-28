@@ -73,6 +73,24 @@ static void rec_note(DAW_ENGINE *e, uint32_t track, int on, uint8_t p,
   }
 }
 
+/* recording MIDI (m2): a controller of track's as heard while the
+ * capture runs, at the tick the notes would be, as its clip lane's value */
+static void rec_ctl(DAW_ENGINE *e, uint32_t track, const DAW_CTL_EVENT *ev) {
+  DAW_CAPTURE *c = e->cap;
+  if (!c || e->cap_state != CAP_RUN || !c->ctls || !e->song || !track ||
+      track != c->midi_track || ev->kind == DAW_EV_POLY_PRESSURE) {
+    return;
+  }
+  int64_t q = e->pos - c->midi_latency;
+  q = q < e->rec_from ? e->rec_from : q;
+  const int64_t tick = daw_tempo_map_tick(&e->song->score->tempo, q);
+  const float v = ev->kind == DAW_EV_BEND      ? (ev->value + 1.0f) * 0.5f
+                  : ev->kind == DAW_EV_PROGRAM ? (float)ev->number / 127.0f
+                                               : ev->value;
+  daw_capture_ctl(c, tick, ev->kind,
+                  ev->kind == DAW_EV_CC ? (uint8_t)ev->number : 0, v);
+}
+
 /* the playhead about to jump (a loop's end, a locate, a tempo change):
  * the recorded notes sounding ended here, still held */
 static void rec_cut(DAW_ENGINE *e) {
@@ -494,6 +512,7 @@ static void controller(DAW_ENGINE *e, const DAW_MIDI_EVENT *m, DAW_EV_KIND k) {
       c.id = bit(e->live_on, m->data1 & 0x7f) ? e->live_id[m->data1 & 0x7f] : 0;
     }
     daw_plan_ctl(e->song->plan, t, &c);
+    rec_ctl(e, e->midi_track, &c);
   }
 }
 

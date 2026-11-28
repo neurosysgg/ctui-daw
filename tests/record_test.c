@@ -7,9 +7,11 @@
 #include <string.h>
 #include <time.h>
 
+#include "engine/automation.h"
 #include "engine/capture.h"
 #include "engine/edit.h"
 #include "engine/engine.h"
+#include "import/project.h"
 #include "io/driver.h"
 #include "io/latency.h"
 #include "io/recorder.h"
@@ -644,6 +646,8 @@ static void test_midi_engine(void) {
   midi(e, DAW_MIDI_NOTE_ON, 60, 0.5f, 100); /* frame 2660 */
   cycles(e, 10);
   midi(e, DAW_MIDI_NOTE_OFF, 60, 0.0f, 0); /* 5120 */
+  midi(e, DAW_MIDI_CC, 74, 0.5f, 0);       /* m2: a controller, 5120 too */
+  midi(e, DAW_MIDI_BEND, 0, -0.5f, 0);     /* ... a bend */
   cycles(e, 10);
   midi(e, DAW_MIDI_CC, DAW_MIDI_CC_SUSTAIN, 1.0f, 0);
   cycle(e);
@@ -683,6 +687,17 @@ static void test_midi_engine(void) {
   DAW_TEST_ASSERT(atomic_load(&c->done) && c->notes[0].velocity == 0.5f &&
                       c->notes[4].velocity == 0.8f,
                   "done; the velocities kept");
+  const int64_t at = daw_tempo_map_tick(m, 5120 - MLAT);
+  DAW_TEST_ASSERT(atomic_load(&c->n_ctls) == 2 && c->ctls[0].tick == at &&
+                      c->ctls[0].kind == DAW_EV_CC && c->ctls[0].number == 74 &&
+                      c->ctls[0].value == 0.5f && c->ctls[1].tick == at &&
+                      c->ctls[1].kind == DAW_EV_BEND &&
+                      c->ctls[1].value == 0.25f,
+                  "m2: CC 74 and the bend as heard (the bend as its lane "
+                  "holds it), the pedal not among them (%u)",
+                  atomic_load(&c->n_ctls));
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "recorded without allocating or locking");
   daw_capture_free(c);
 
   /* a loop over beats 2-3 (frames 24000-48000) from beat 2 */
@@ -744,6 +759,56 @@ static DAW_CAPTURE *take(const int64_t (*marks)[2], uint32_t nm, int64_t played,
   }
   atomic_store(&c->done, 1);
   return c;
+}
+
+/* m2: a take's controllers into the clip they fall in, as held points --
+ * a lane's recorded stretch replacing what it had there, the rest kept;
+ * a bend as the lane holds it; one undo with the notes */
+static void test_midi_ctls(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *t = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  DAW_HISTORY *h = daw_history_new(p, 10);
+  const int64_t Q = DAW_PPQN;
+  DAW_CLIP *cl = daw_clip_add(t, 0, 4 * Q);
+  daw_clip_ctl_add(cl, DAW_EV_CC, 74, 0, 0.1f);      /* before: kept */
+  daw_clip_ctl_add(cl, DAW_EV_CC, 74, Q + 10, 0.9f); /* inside: replaced */
+  daw_clip_ctl_add(cl, DAW_EV_CC, 74, 3 * Q, 0.3f);  /* after: kept */
+  const int64_t m1[][2] = {{0, 0}};
+  const int64_t n1[][3] = {{1, 60, Q / 2}, {0, 60, Q}};
+  DAW_CAPTURE *c = take(m1, 1, 4 * BEAT, n1, 2);
+  daw_capture_ctl(c, Q, DAW_EV_CC, 74, 0.25f);
+  daw_capture_ctl(c, Q + Q / 2, DAW_EV_CC, 74, 0.5f);
+  daw_capture_ctl(c, 2 * Q, DAW_EV_CC, 74, 0.75f);
+  daw_capture_ctl(c, Q, DAW_EV_BEND, 0, 0.5f);
+  daw_capture_ctl(c, 9 * Q, DAW_EV_CC, 1, 1.0f); /* past every clip */
+  char terr[128];
+  char *before = daw_project_text(p, NULL, terr, sizeof terr);
+  daw_edit_begin(h, "Record", 0);
+  const int n = daw_ui_take_notes(h, p, t, c, NULL, NULL);
+  daw_edit_end(h);
+  size_t f74, fb, f1;
+  const size_t n74 = daw_clip_ctl_lane(cl, DAW_EV_CC, 74, &f74);
+  const size_t nb = daw_clip_ctl_lane(cl, DAW_EV_BEND, 0, &fb);
+  DAW_TEST_ASSERT(
+      n == 5 && n74 == 5 && cl->ctls[f74].tick == 0 &&
+          cl->ctls[f74 + 1].tick == Q && cl->ctls[f74 + 1].value == 0.25f &&
+          cl->ctls[f74 + 1].shape == DAW_AUTO_HOLD &&
+          cl->ctls[f74 + 3].tick == 2 * Q && cl->ctls[f74 + 4].tick == 3 * Q,
+      "CC 74: the take's three held over beat 2-3 (the 0.9 there "
+      "gone), the points either side kept (%d, %zu)",
+      n, n74);
+  DAW_TEST_ASSERT(nb == 1 && cl->ctls[fb].value == 0.5f &&
+                      daw_clip_ctl_lane(cl, DAW_EV_CC, 1, &f1) == 0,
+                  "the bend its lane; past every clip: not kept");
+  daw_history_undo(h);
+  char *undone = daw_project_text(p, NULL, terr, sizeof terr);
+  DAW_TEST_ASSERT(before && undone && !strcmp(before, undone),
+                  "one undo: the notes and the lanes as they were");
+  free(before);
+  free(undone);
+  daw_capture_free(c);
+  daw_history_free(h);
+  daw_project_free(p);
 }
 
 static void test_midi_place(void) {
@@ -965,6 +1030,7 @@ int main(void) {
   test_place();
   test_midi_engine();
   test_midi_place();
+  test_midi_ctls();
   test_lanes();
   test_step();
   test_threads();

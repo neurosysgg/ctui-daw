@@ -66,8 +66,11 @@ int daw_ui_take_note_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
  * it played (a loop's passes one clip), if a note falls in it. With
  * punch (ticks [a, b), NULL: none) only the notes starting inside it,
  * ended at its end; a note still open (the list full) ends where the
- * take did. span (NULL or not) widened to the clips made or played
- * into. Inside a command. How many notes, -1 out of memory. */
+ * take did. Its controllers (m2) go into the clips they fall in as held
+ * points, a lane's recorded stretch replacing what it had there (none
+ * kept where the take made no clip). span (NULL or not) widened to the
+ * clips made or played into. Inside a command. How many notes and
+ * controllers, -1 out of memory. */
 int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                       const DAW_CAPTURE *c, const int64_t *punch,
                       int64_t span[2]);

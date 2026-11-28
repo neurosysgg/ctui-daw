@@ -1,4 +1,4 @@
-# After v0.1: the roadmap (draft, 2026-11-27; the MIDI update decided 2026-11-28)
+# After v0.1: the roadmap (draft, 2026-11-27; the MIDI update decided 2026-11-28, its calls made the same day)
 
 What comes after the beta tag, in a proposed order to argue with. Nothing
 here is decided until it's marked so; a call made moves into PLAN.md (the
@@ -77,13 +77,13 @@ against.
   bend: Serum 2 takes MPE as note expressions -- notes on channel 0 with
   their ids, pitch as Tuning, timbre as Expr. Y, pressure as poly pressure.
   Event buses: 16 channels in, and an event output bus (16 channels).
-- **The roll.** No CC / pitch-bend lanes; the decision so far (d6e) was
-  "clips hold notes; CC lanes would be automation" -- the first call below
-  reopens it.
+- **The roll.** No CC / pitch-bend lanes; d6e's "clips hold notes; CC lanes
+  would be automation", reversed by m0 (controllers live in the clip).
 
-### The steps (a proposed order)
+### The steps (in m0's order: hardware first)
 
-- **m0 the calls** (below), in a session of their own.
+- **m0 the calls**: made (session 129; below, and notes/daw.md "m0: the
+  calls").
 - **m1 the events.** One event stream for a block beside the notes:
   controller (7-bit and 14-bit / NRPN), bend, channel and poly pressure,
   program (with bank select), a note id on every note event, SysEx as a
@@ -96,10 +96,6 @@ against.
   the notes, drawn and edited as the automation lanes are (points,
   tension). Recording fills them (d4c's leftovers: controllers, bend,
   pressure, the pedal).
-- **m3 MIDI in, per track.** A MIDI track's input: a port (or all) and a
-  channel (or all); arm and monitoring as audio tracks have; several MIDI
-  tracks recording at once. Multitimbral hardware and a controller per
-  track need it.
 - **m4 MIDI out.** An output port on the driver (the filter's), linked to
   the ports picked (as MIDI in links itself). Two devices, as Ableton's and
   Bitwig's: **External Instrument** (the track's notes and controllers out
@@ -109,6 +105,10 @@ against.
   MIDI clock and start / stop / song position out (and in, later). Program
   changes from a clip or the track. `make test-pw` gets a loopback (out
   into in) to check the bytes and their timing.
+- **m3 MIDI in, per track.** A MIDI track's input: a port (or all) and a
+  channel (or all); arm and monitoring as audio tracks have; several MIDI
+  tracks recording at once. Multitimbral hardware and a controller per
+  track need it.
 - **m5 SysEx.** Decoded on the way in instead of skipped; sent out; a
   clip's SysEx at a time (a patch sent at the song's start or a bar);
   a dump received into a file and a `.syx` file sent to a port (the browser
@@ -147,34 +147,32 @@ against.
   output bus read, fed to another track or to m4's port (an arpeggiator
   plugin driving hardware).
 
-m1 first: everything after it is events. m3-m5 make the hardware
-playable both ways; m6 is self-contained and could go anywhere after m2;
-m7 needs m1 and m2's lanes in the roll.
+m1 first: everything after it is events. m4 comes before m3 so the user's
+synths (Volca Bass, Volca Kick, TD-3) play after three steps: notes, CCs and
+clock out. m3 and m5 make the hardware playable both ways; m6 is
+self-contained and could go anywhere after m2; m7 needs m1 and m2's lanes
+in the roll. The numbers stay the names.
 
-### Calls to make before building
+### The calls (m0, session 129; all the proposed ones)
 
-- **Where controllers live**: in the clip (m2: they move with it, go out to
-  hardware as MIDI, Ableton's clip envelopes / Bitwig's note-clip
-  expressions) or as the track's automation onto the instrument's
-  parameters (d6e's answer so far; nothing to send to hardware). Proposed:
-  in the clip, automation staying for the devices' knobs.
-- **MPE's curves**: per note, or per clip lane keyed by note id; pitch drawn
-  on the note or in a lane; what a note's expression does when it's split,
-  joined, quantized or transposed.
-- **MIDI 2.0**: its per-note controllers and 32-bit values now (the
-  events' resolution) or later (MIDI 1.0 and MPE on the wire).
-- **MIDI out's shape**: External Instrument and MIDI Out as devices
-  (proposed) or a MIDI track's output setting; one port a device or a
-  routing matrix.
-- **SysEx's reach**: pass-through, dumps and `.syx` files and timed events
-  in clips (proposed) or a per-synth librarian (patch names, editors: not
-  proposed).
-- **The clock**: out only first, or in too (following an outside clock is
-  the tempo map's question).
-- **MIDI files**: a track per SMF track or per channel (type 0); what's
-  exported of automation that has no CC.
-- **The hardware at hand**: which synths (their MPE, SysEx and clock
-  support) decide what's tested by hand first.
+- **Controllers** live in the clip (m2); automation stays for the devices'
+  knobs. d6e reversed.
+- **MIDI out**: External Instrument and MIDI Out as devices, one port and
+  channel each.
+- **The clock**: out only; following one is the tempo map's, later.
+- **SysEx**: generic -- in, out, timed events in clips, `.syx` dumps and
+  sends. No per-synth librarian.
+- **MPE's curves**: per note, relative to its start, in a lane for the
+  selected note; transposed they stay, moved or quantized they travel,
+  split each half keeps its share, joined they're joined.
+- **MIDI 2.0**: later; m1's events wide (floats / 32-bit, note ids) so it's
+  the driver's change.
+- **MIDI files**: type 1 a track per SMF track, type 0 by channel; export
+  drops automation with no CC and lists it.
+- **The hardware**: Volca Bass, Volca Kick, TD-3 (no MPE: m7 tested with a
+  software synth or a controller). The TD-3's slide is two overlapping notes,
+  its accent a velocity: m4 keeps overlaps as they are, offs before ons
+  where notes only touch.
 
 ## Inbox
 

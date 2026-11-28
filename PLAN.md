@@ -8,9 +8,25 @@ its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 
 MPE, MIDI files in and out, MIDI out to hardware, controllers and SysEx:
 one update (notes/roadmap.md "The MIDI update": where the code stands, the
-steps, the calls to make before building). The calls come first, in a
-session of their own. Hardware synths are at hand for testing it (the
-user's), and so is the MIDI-in-on-PipeWire-1.0 check below.
+steps, the calls). The calls are made (m0, session 129; notes/daw.md "m0:
+the calls"): controllers in the clip (d6e reversed), External Instrument
+and MIDI Out as devices, clock out only, SysEx generic, MPE's curves per
+note, MIDI 2.0 later on wide events, SMF type 1 per track / type 0 per
+channel. The order is hardware first:
+
+- [ ] m1 the events (controllers, bend, pressure, program, note ids, SysEx
+  in a pool; wide values; a guarded test)
+- [ ] m2 controllers in clips (lanes in the roll, recording fills them)
+- [ ] m4 MIDI out and the clock (External Instrument, MIDI Out; a
+  `make test-pw` loopback) -- the user's Volcas and TD-3 play here
+- [ ] m3 MIDI in per track (port, channel, arm, several recording)
+- [ ] m5 SysEx (in, out, in clips, `.syx`; fuzzed)
+- [ ] m6 MIDI files (`.mid` in and out; fuzzed `smf`, a golden, a round trip)
+- [ ] m7 MPE (e1-e5)
+- [ ] m8 plugins' MIDI
+
+Hardware synths are at hand for testing it (the user's), and so is the
+MIDI-in-on-PipeWire-1.0 check below.
 
 Beside it, v0.1.x: fixes from use, as they come.
 

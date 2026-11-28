@@ -2,6 +2,18 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 129: the MIDI update's calls (2026-11-28)
+
+m0: the calls in notes/roadmap.md "Calls to make before building", answered
+by the user, all the proposed ones (notes/daw.md "m0: the calls"). Controllers
+live in the clip, which reverses d6e. MIDI out is two devices, External
+Instrument and MIDI Out. The clock goes out only. SysEx is generic (in, out,
+in clips, `.syx`). MPE's curves are per note, in a lane. MIDI 2.0 comes later,
+on wide events. SMF type 1 maps per track and type 0 per channel. The order
+went hardware first: m4 (MIDI out and the clock) before m3, so the user's
+Volca Bass, Volca Kick and TD-3 play after m1, m2 and m4. The TD-3's slide
+(overlapping notes) noted for m4's event order. No code.
+
 ## Session 128: after the beta, the plan (2026-11-28)
 
 v0.1.0-beta out (tagged, the repo public, the release with the tarball).

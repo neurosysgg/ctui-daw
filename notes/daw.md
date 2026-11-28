@@ -153,6 +153,8 @@ can't grow into.
 - **Snap / grid** (bars, beats, divisions, triplets; off), used by every
   editing screen.
 - Sync to others (JACK transport, MIDI clock, Ableton Link): out of v1.
+  (v0.2's MIDI update sends MIDI clock out; following one stays out: "m0:
+  the calls" below.)
 
 ### 3. Duplex I/O with latency compensation (M) -- partly
 
@@ -205,7 +207,7 @@ take where the performer heard it.
   kitty's key release events make it playable).
 - **SMF import / export** (format 0/1, tempo map, tracks -> MIDI
   clips) -- small, a parser that wants a fuzz case.
-- **MIDI out** to hardware / other apps: later.
+- **MIDI out** to hardware / other apps: later (v0.2's MIDI update, m4).
 - MIDI learn (a controller knob -> a parameter): with 7.
 
 ### 6. Instruments (M) -- generators exist, the synth around them doesn't
@@ -2638,8 +2640,43 @@ Out of s7 (notes/self-improving.md "s7, the leads taken"):
 
 v0.2 starts with MIDI as one update: MPE, MIDI files in and out, MIDI out to
 hardware (External Instrument, MIDI Out), controllers in clips and SysEx.
-The steps (m0-m8) and the calls still to make: notes/roadmap.md "The MIDI
-update". The rest of the post-v0.1 order stays a draft there.
+The steps (m0-m8): notes/roadmap.md "The MIDI update". The rest of the
+post-v0.1 order stays a draft there.
+
+## m0: the calls (session 129; all the recommended ones)
+
+- Controllers live in the clip: a clip's own lanes (CC, bend, channel and
+  poly pressure, program), moving, copying and splitting with it, played to
+  the track's instrument and sent out as MIDI. **d6e's "CC lanes would be
+  automation" is reversed**; the track's automation stays for the devices'
+  knobs.
+- MIDI out as two devices, Ableton's and Bitwig's: External Instrument (notes
+  and controllers to a port / channel, the synth's audio back from an input,
+  the round trip compensated) and MIDI Out (no audio back). One port and
+  channel a device; no routing matrix, no per-track output setting.
+- The clock: out only (clock, start / stop, song position, at their frame in
+  the cycle). Following an outside clock waits: it's the tempo map's
+  question.
+- SysEx generic, all four: decoded in, sent out, timed events in clips, dumps
+  received into `.syx` files and `.syx` files sent to a port. Nothing per
+  synth (no librarian, no patch names).
+- MPE's curves per note: pitch (semitones, relative), pressure, timbre, their
+  times relative to the note's start, edited in a lane under the roll for the
+  selected note. Transposed, the curves stay (pitch is relative); moved or
+  quantized, they travel with the note; split, each half keeps its share;
+  joined, they're joined.
+- MIDI 2.0 later: MIDI 1.0 and MPE on the wire, but m1's events are wide
+  (floats or 32-bit values, a note id on every note event), so 2.0 is a
+  driver's change, not the model's.
+- MIDI files: type 1 a track per SMF track, type 0 split by channel. Export
+  leaves out automation with no CC and lists what it dropped.
+- The order, hardware first (the user's Volca Bass, Volca Kick and TD-3: no
+  MPE; DIN in on the Volcas, USB and DIN on the TD-3; CCs and clock in on
+  all three): m1 events, m2 clips' controllers, m4 MIDI out and the clock,
+  m3 MIDI in per track, m5 SysEx, m6 MIDI files, m7 MPE, m8 plugins' MIDI.
+  The TD-3's slide is an overlap of two notes and its accent a velocity, so
+  m4 keeps a note's off after the next one's on when they overlap, and puts
+  offs before ons at one frame when they only touch.
 
 ## Still open
 

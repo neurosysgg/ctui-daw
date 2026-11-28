@@ -276,7 +276,7 @@ void daw_plan_compensate(BUILD *b) {
          * linear phase) every band's */
         INST *in = &pl->inst[o.inst];
         in->in_lat = lat[o.src];
-        lat[o.dst] = lat[o.src] + in->latency;
+        lat[o.dst] = lat[o.src] + in->latency + in->extra;
       }
       break;
     case OP_AUDIO:
@@ -301,7 +301,7 @@ void daw_plan_compensate(BUILD *b) {
              o.key | (uint64_t)ROLE_DST << 56);
       }
       in->in_lat = lat[o.dst] == LAT_NONE ? 0 : lat[o.dst];
-      lat[o.dst] = in->in_lat + in->latency;
+      lat[o.dst] = in->in_lat + in->latency + in->extra;
       break;
     }
     case OP_MIX: {

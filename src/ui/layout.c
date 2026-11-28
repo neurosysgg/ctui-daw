@@ -127,6 +127,9 @@ static int title_w(const DAW_DEVICE *d) {
     const char *port = d->port ? (c && c[1] ? c + 1 : d->port) : "No port";
     const int pw = (int)strlen(port) + 6;
     w = pw > w ? (pw < 30 ? pw : 30) : w;
+    if (d->type->takes_audio) {
+      w = w < 30 ? 30 : w; /* and its input after it (m4c), cut there */
+    }
   }
   return w;
 }
@@ -1089,7 +1092,8 @@ int daw_ui_effects(const DAW_DEVICE_TYPE **out, int cap) {
 }
 
 int daw_ui_instruments(const DAW_DEVICE_TYPE **out, int cap) {
-  static const char *const IDS[] = {"daw.synth", "daw.fm", "daw.granular",
+  static const char *const IDS[] = {"daw.synth",         "daw.fm",
+                                    "daw.granular",      "daw.external",
                                     DAW_INSTRUMENT_RACK, DAW_DRUM_RACK};
   int n = 0;
   for (size_t i = 0; i < sizeof IDS / sizeof *IDS && n < cap; i++) {

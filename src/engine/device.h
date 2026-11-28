@@ -472,11 +472,19 @@ typedef struct DAW_DEVICE_TYPE {
   /* nonzero: it only reads what passes through it (engine/monitors/) and
    * never sleeps -- what it shows follows its input down to silence */
   int monitor;
-  /* nonzero: a MIDI effect sending to hardware (m4's MIDI Out): it gets
-   * its track's controllers as well as its notes, writes midi_out, sends
-   * to the port its device names (model.h's DAW_DEVICE.port) and keeps its
-   * track live (never played ahead) */
+  /* nonzero: a device sending to hardware (m4's MIDI Out, a MIDI effect;
+   * the External Instrument, an instrument): it gets its track's
+   * controllers as well as its notes, writes midi_out, sends to the port
+   * its device names (model.h's DAW_DEVICE.port) and keeps its track live
+   * (never played ahead). An effect's is held back to what's heard; an
+   * instrument's goes out at once, what comes back its latency */
   int sends_midi;
+  /* nonzero: an instrument playing the hardware's audio (m4c's External
+   * Instrument): its io holds its device's audio source (model.h's
+   * DAW_DEVICE.audio_in) as it came in, before process -- silence where
+   * there's none (an offline render) -- and the plan adds that input's
+   * latency (DAW_DEVICE.in_latency) to what latency() says */
+  int takes_audio;
 } DAW_DEVICE_TYPE;
 
 /* a type's buses, its own or the default ones above */

@@ -6,10 +6,11 @@
  * processed) until its frame: the song's latency later (its audio is
  * held back that much to the master) and the graph's output latency
  * (from the node to the speaker), plus each message's own trim -- so the
- * hardware sounds with what's heard. A note's off never goes before its
- * on (a latency or a trim moved while it's held), and what a slot's
- * hardware sounds is kept, by device: a MIDI Out gone from the song (or
- * sending elsewhere) has its notes ended at the switch. */
+ * hardware sounds with what's heard. An External Instrument's (m4c) go
+ * at once: the synth's audio coming back is what the plan waits for. A note's
+ * off never goes before its on (a latency or a trim moved while it's held), and
+ * what a slot's hardware sounds is kept, by device: a MIDI Out gone from the
+ * song (or sending elsewhere) has its notes ended at the switch. */
 
 static int note_on(const uint8_t *b, uint8_t len) {
   return len == 3 && (b[0] & 0xf0) == 0x90 && b[2];
@@ -58,7 +59,8 @@ void daw_engine_mout_take(DAW_ENGINE *e, const DAW_PLAN *pl, uint64_t at) {
   const DAW_PLAN_MIDI *m = daw_plan_midi_out(pl, &n);
   const int64_t base = held_back(e, pl);
   for (size_t i = 0; i < n; i++) {
-    const int64_t d = base + m[i].at.late;
+    /* an instrument's (m4c) at once: what comes back is its latency */
+    const int64_t d = (m[i].direct ? 0 : base) + m[i].at.late;
     MOUT q = {at + m[i].at.offset + (uint64_t)(d > 0 ? d : 0),
               m[i].device,
               (uint8_t)m[i].slot,

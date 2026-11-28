@@ -38,7 +38,7 @@ static void midi_stage(DAW_PLAN *pl, uint32_t frames,
     pl->mout_dropped += mo.dropped;
     for (uint32_t j = 0; sends && pl->nodes[k].out_slot && j < mo.n; j++) {
       pl->mout[pl->n_mout++] =
-          (DAW_PLAN_MIDI){pl->nodes[k].out_slot - 1, in->id, mo.at[j]};
+          (DAW_PLAN_MIDI){pl->nodes[k].out_slot - 1, in->id, mo.at[j], 0};
     }
     for (uint32_t j = 0; j < out.n; j++) {
       daw_plan_deliver(pl, track, (uint32_t)k + 1, out.at[j].offset,
@@ -391,6 +391,18 @@ static void maybe_sleep(const DAW_PLAN *pl, INST *in, float peak,
   }
 }
 
+/* a takes_audio instrument's input (m4c) into io, interleaved stereo (a
+ * mono one on both sides), silence with none (an offline render) */
+static void hardware_in(const DAW_PLAN *pl, const INST *in, float *io,
+                        uint32_t frames) {
+  const float *l = in->hw[0] ? pl->in[in->hw[0] - 1] : NULL;
+  const float *r = in->hw[1] ? pl->in[in->hw[1] - 1] : l;
+  for (uint32_t k = 0; k < frames; k++) {
+    io[2 * k] = l ? l[k] : 0.0f;
+    io[2 * k + 1] = r ? r[k] : 0.0f;
+  }
+}
+
 /* an instance's process up to its type's own: its buses, asleep or not;
  * 0 when it stays asleep (nothing to run) */
 static int run_begin(DAW_PLAN *pl, const SCRATCH *sc, INST *in, float *io,
@@ -414,6 +426,9 @@ static int run_begin(DAW_PLAN *pl, const SCRATCH *sc, INST *in, float *io,
   for (uint32_t k = 0; k < in->n_out; k++) {
     in->out[k].data = k == 0 ? io : sc->discard;
   }
+  if (in->type->takes_audio) {
+    hardware_in(pl, in, io, frames);
+  }
   pk->pr = (DAW_PROCESS){.io = io,
                          .frames = frames,
                          .notes = in->notes,
@@ -426,7 +441,8 @@ static int run_begin(DAW_PLAN *pl, const SCRATCH *sc, INST *in, float *io,
                          .outputs = in->out,
                          .n_outputs = in->n_out,
                          .ctls = in->ctls,
-                         .n_ctls = in->n_ctls};
+                         .n_ctls = in->n_ctls,
+                         .midi_out = in->mo.at ? &in->mo : NULL};
   return 1;
 }
 
@@ -445,6 +461,28 @@ static void run_end(DAW_PLAN *pl, INST *in, const PARK *pk) {
       atomic_store_explicit(&in->now, l, memory_order_relaxed);
       atomic_store_explicit(&pl->moved, 1, memory_order_relaxed);
     }
+  }
+}
+
+/* the instruments' MIDI to hardware (m4c), after the ops (they ran on
+ * any thread, each into its own): after the MIDI effects', in the
+ * instances' order, out at once */
+static void gather_hardware(DAW_PLAN *pl) {
+  for (size_t i = 0; i < pl->n_inst; i++) {
+    INST *in = &pl->inst[i];
+    for (uint32_t j = 0; in->mo.at && j < in->mo.n; j++) {
+      if (!in->out_slot) {
+        break;
+      }
+      if (pl->n_mout == DAW_PLAN_MIDI_OUT) {
+        pl->mout_dropped++;
+        continue;
+      }
+      pl->mout[pl->n_mout++] =
+          (DAW_PLAN_MIDI){in->out_slot - 1, in->id, in->mo.at[j], 1};
+    }
+    pl->mout_dropped += in->mo.dropped;
+    in->mo.n = in->mo.dropped = 0;
   }
 }
 
@@ -990,6 +1028,7 @@ void daw_plan_process(DAW_PLAN *pl, float *out, uint32_t frames,
     }
   }
   memcpy(out, pl->bufs + pl->master * stride, n * sizeof(float));
+  gather_hardware(pl);
 #ifdef DAW_PROFILE
   if (pl->hook) {
     pl->hook(pl->hook_user, pl->prof_op, pl->prof_serial);

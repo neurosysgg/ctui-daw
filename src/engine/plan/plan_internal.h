@@ -213,6 +213,7 @@ typedef struct {
  * IParameterChanges, filled on the realtime thread */
 #define NOTE_QUEUE 128
 #define CTL_QUEUE 128
+#define INST_MOUT 256 /* an instrument's MIDI out a block (m4c) */
 #define PARAM_QUEUE_MIN 64
 
 typedef struct {
@@ -255,6 +256,14 @@ typedef struct {
    * it every value again (a route gone would leave it where it was) */
   uint32_t *modt;
   int reached;
+  /* an instrument sending to hardware (m4c): its blocks' messages until
+   * the plan gathers them (INST_MOUT; at NULL: not one) and its output
+   * slot, 1 + it (0 none); one that takes_audio's input slots, 1 + each
+   * (0 none), and that input's latency, added to its own (`extra`) */
+  DAW_MIDI_OUT mo;
+  uint32_t out_slot;
+  uint32_t hw[2];
+  uint32_t extra;
 #ifdef DAW_PROFILE
   DAW_PROF_COUNT prof; /* its process()'s time (profile.h) */
 #endif

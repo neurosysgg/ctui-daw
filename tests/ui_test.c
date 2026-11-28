@@ -2949,10 +2949,11 @@ static void test_editing(void) {
                   "the compressor found at its new index");
   n = daw_ui_instruments(t, DAW_UI_PICK_MAX);
   DAW_TEST_ASSERT(
-      n == 5 && !strcmp(t[0]->id, "daw.synth") && !strcmp(t[1]->id, "daw.fm") &&
-          !strcmp(t[2]->id, "daw.granular") && !strcmp(t[4]->id, DAW_DRUM_RACK),
-      "an empty track's instruments: the synth, FM, the granular, "
-      "the two racks");
+      n == 6 && !strcmp(t[0]->id, "daw.synth") && !strcmp(t[1]->id, "daw.fm") &&
+          !strcmp(t[2]->id, "daw.granular") &&
+          !strcmp(t[3]->id, "daw.external") && !strcmp(t[5]->id, DAW_DRUM_RACK),
+      "an empty track's instruments: the synth, FM, the granular, the "
+      "External Instrument, the two racks");
   DAW_TEST_ASSERT(!daw_ui_has_instrument(&a->chain) &&
                       !daw_ui_has_instrument(&b->chain),
                   "no devices, effects only: no instrument");

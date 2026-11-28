@@ -238,6 +238,7 @@ enum {
   DAW_SCREEN_DEV_RACK_LIST,    /* a rack's chain list shown or hidden */
   DAW_SCREEN_DEV_RACK_KNOBS,   /* a rack's own knobs shown or hidden */
   DAW_SCREEN_DEV_PORT,         /* a MIDI Out's port picked (m4a) */
+  DAW_SCREEN_DEV_AUDIO,        /* an External Instrument's input (m4c) */
   DAW_SCREEN_DEV_SECTION = 64, /* + the type's group: folded or not */
   DAW_SCREEN_DEV_SPLIT = 128,  /* + an effect rack's DAW_RACK_SPLIT_MODE */
   /* + 0: an effect rack's modulators hear its own track; + 1 + i: track
@@ -459,8 +460,9 @@ typedef struct {
   uint32_t in_device;
   long long mdelay_ms;
   /* the MIDI outputs' list (m4b; the picker's box again): the clock on
-   * or off per port, the box open on it */
-  int in_clock;
+   * or off per port, the box open on it; an External Instrument's Audio
+   * From (m4c: in_device's source, the box the input picker's) */
+  int in_clock, in_audio;
   /* recording (d4b): the record button, the count-in (0 off, 1 or 2
    * bars), punch on the loop brace, the manual offset (config.json's
    * record_offset_ms), the writer and the take it's recording (NULL

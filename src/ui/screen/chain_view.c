@@ -321,9 +321,16 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *panel) {
   }
   if (p->dev->type->sends_midi) {
     /* a MIDI Out's port on the bottom edge (m4a; k picks it) */
-    char port[200], edge[220];
+    char port[200], edge[420];
     daw_ui_port_label(p->dev, s->ui_ports, s->n_ports, port, sizeof port);
     snprintf(edge, sizeof edge, " → %s ", port);
+    if (p->dev->type->takes_audio) {
+      /* and an External Instrument's input (m4c; K picks it) */
+      char input[192];
+      daw_ui_input_label(&p->dev->audio_in, s->ui_srcs, s->n_srcs, input,
+                         sizeof input);
+      snprintf(edge, sizeof edge, " → %s ← %s ", port, input);
+    }
     area_text(s, c, r1, c0 + 1, edge, p->w - 2,
               dev_off(s, p->dev) || !p->dev->port ? &s->dim : &s->text, 0);
   }

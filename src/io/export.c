@@ -473,7 +473,8 @@ float daw_export_gain(const DAW_EXPORT *x, size_t n, int *capped) {
 static int chain_sends(const DAW_CHAIN *c) {
   for (size_t i = 0; i < c->n_devices; i++) {
     const DAW_DEVICE *d = c->devices[i];
-    if (d->type->sends_midi && d->port && !d->bypass) {
+    if (d->type->sends_midi && !d->bypass &&
+        (d->port || (d->type->takes_audio && d->audio_in.source))) {
       return 1;
     }
     for (size_t k = 0; k < daw_rack_inner_n(d); k++) {

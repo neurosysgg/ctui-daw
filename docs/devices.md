@@ -283,6 +283,31 @@ sample, focus it and press Enter on a file in the browser.
 Not on the panel, and not saved: mod wheel, pressure, pitch bend.
 <!-- /params -->
 
+### daw.external: External Instrument
+
+Plays a hardware synth as an instrument. Its notes and controllers go out to
+the synth on its channel, as a MIDI Out's do (overlapping notes kept, a TD-3's
+slide slides), and the synth's audio comes back from an input, always heard,
+through its gain. `k`, or MIDI Port... in its menu, picks the port. `shift+K`,
+or Audio From... in its menu, picks the input from the system's audio sources:
+a stereo pair or one channel. The panel's bottom edge names both.
+
+Its latency is the round trip: the input's latency, as PipeWire reports it,
+plus its hardware latency knob, for the synth and the way there. The rest of
+the song is delayed to meet it, so the synth's audio plays in time with the
+other tracks. Its MIDI goes out at once, ahead of what's heard by that much.
+Moving the channel, removing the device or stopping the song ends the notes it
+holds. Its track always plays live. An export renders it silent and says which
+tracks. Record the synth into an audio track first.
+
+<!-- params daw.external -->
+| ID | Parameter | Range | Default | Automated |
+| --- | --- | --- | --- | --- |
+| 1 | channel | 1 .. 16 (whole) | 1 | no |
+| 2 | gain | -36 .. 36 dB | 0 dB | yes |
+| 3 | hardware latency | 0 .. 500 ms | 0 ms | no |
+<!-- /params -->
+
 ## MIDI effects
 
 Notes in, notes out, no audio. They sit ahead of an instrument, in a track's

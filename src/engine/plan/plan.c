@@ -40,6 +40,7 @@ void daw_plan_free(DAW_PLAN *pl) {
     free(pl->inst[i].shadow);
     free(pl->inst[i].live);
     free(pl->inst[i].modt);
+    free(pl->inst[i].mo.at);
   }
   for (size_t i = 0; i < pl->n_audio; i++) {
     if (!pl->audio[i].borrowed && !pl->audio[i].given) {
@@ -456,7 +457,8 @@ uint32_t daw_plan_device_latency(DAW_PLAN *pl, uint32_t device_id) {
   if (!in && pl && pl->with) {
     return daw_plan_device_latency(pl->with, device_id);
   }
-  return in ? atomic_load_explicit(&in->now, memory_order_relaxed) : 0;
+  return in ? atomic_load_explicit(&in->now, memory_order_relaxed) + in->extra
+            : 0;
 }
 
 int64_t daw_plan_track_latency(const DAW_PLAN *pl, uint32_t track_id) {

@@ -3,7 +3,9 @@
  * track's second header row -- arm, monitoring, its input --, and the
  * input picker. MIDI out's the same way (m4a): the hardware's ports, the
  * MIDI patch from the MIDI Outs, and the picker for a MIDI Out's port; the
- * MIDI outputs' list, the clock on or off per port (m4b), in its box. */
+ * MIDI outputs' list, the clock on or off per port (m4b), in its box; an
+ * External Instrument's Audio From (m4c), the input picker's again, its
+ * slots in the patch with the tracks' and its input's latency kept up. */
 
 #include "screen_internal.h"
 
@@ -23,6 +25,39 @@ void daw_screen_sources(SCREEN *s) {
   s->srcs_ms = daw_screen_now_ms();
 }
 
+/* the External Instruments' input latencies (m4c) from the driver's,
+ * by the slots the patch gave them (inside racks too); whether one moved */
+static int in_latencies(DAW_CHAIN *c, const DAW_DRIVER_INFO *info) {
+  int moved = 0;
+  for (size_t i = 0; i < c->n_devices; i++) {
+    DAW_DEVICE *d = c->devices[i];
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      moved |= in_latencies(daw_rack_inner(d, k), info);
+    }
+    if (!d->type->takes_audio) {
+      continue;
+    }
+    const uint32_t k = d->in_slot[0];
+    const uint32_t l =
+        info && k && k <= DAW_DRIVER_INPUTS ? info->in_latency[k - 1] : 0;
+    moved |= l != d->in_latency;
+    d->in_latency = l;
+  }
+  return moved;
+}
+
+static int all_in_latencies(SCREEN *s) {
+  DAW_DRIVER_INFO info;
+  if (s->d) {
+    daw_driver_info(s->d, &info);
+  }
+  int moved = 0;
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    moved |= in_latencies(&s->p->tracks[i]->chain, s->d ? &info : NULL);
+  }
+  return moved | in_latencies(&s->p->master, s->d ? &info : NULL);
+}
+
 /* the tracks' slots from their inputs, and the driver's links to match
  * (sent only when they change); before every install */
 void daw_screen_patch(SCREEN *s) {
@@ -40,6 +75,7 @@ void daw_screen_patch(SCREEN *s) {
     s->n_patch = n;
   }
   const char *mp[DAW_UI_MIDI_SLOTS] = {0};
+  all_in_latencies(s); /* the slots just given (m4c) */
   uint32_t clock;
   const size_t nm = daw_ui_midi_patch(s->p, mp, DAW_UI_MIDI_SLOTS, &clock);
   daw_engine_midi_clock(s->e, clock);
@@ -60,7 +96,8 @@ void daw_screen_patch(SCREEN *s) {
 }
 
 /* what the hardware's held back by on top of the song's latency: the
- * graph's output latency, as the driver reports it now */
+ * graph's output latency, as the driver reports it now -- and an
+ * External Instrument's input latency moved: the song again (m4c) */
 void daw_screen_midi_delay(SCREEN *s) {
   if (!s->d) {
     return;
@@ -68,6 +105,9 @@ void daw_screen_midi_delay(SCREEN *s) {
   DAW_DRIVER_INFO info;
   daw_driver_info(s->d, &info);
   daw_engine_midi_delay(s->e, info.out_latency);
+  if (all_in_latencies(s)) {
+    daw_screen_reinstall(s);
+  }
 }
 
 /* any track armed with an input: the small quantum while it monitors */
@@ -199,7 +239,23 @@ void daw_screen_open_inputs(SCREEN *s, int i) {
                                      &t->input);
   s->in_track = i;
   s->in_device = 0;
+  s->in_clock = s->in_audio = 0;
+  s->in_picking = 1;
+}
+
+/* an External Instrument's source: the input picker's lines (No input,
+ * the pairs, the channels), at its own */
+void daw_screen_open_audio_from(SCREEN *s, const DAW_DEVICE *d) {
+  daw_screen_sources(s);
+  s->n_in_choices =
+      daw_ui_input_choices(s->ui_srcs, s->n_srcs, s->in_choices,
+                           sizeof s->in_choices / sizeof s->in_choices[0]);
+  s->in_sel = (int)daw_ui_input_find(s->in_choices, s->n_in_choices, s->ui_srcs,
+                                     &d->audio_in);
+  s->in_device = d->id;
+  s->in_track = -1;
   s->in_clock = 0;
+  s->in_audio = 1;
   s->in_picking = 1;
 }
 
@@ -221,7 +277,7 @@ void daw_screen_open_ports(SCREEN *s, const DAW_DEVICE *d) {
   }
   s->in_device = d->id;
   s->in_track = -1;
-  s->in_clock = 0;
+  s->in_clock = s->in_audio = 0;
   s->in_picking = 1;
 }
 
@@ -265,6 +321,7 @@ void daw_screen_open_clock(SCREEN *s) {
   s->in_device = 0;
   s->in_track = -1;
   s->in_clock = 1;
+  s->in_audio = 0;
   s->in_picking = 1;
 }
 
@@ -313,9 +370,31 @@ static void set_port(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
            name ? ch->label : "no port (sends nowhere)");
 }
 
+/* the source picked onto its External Instrument: saved, not an undo
+ * step (its port's way) */
+static void set_audio(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
+  DAW_DEVICE *d = daw_project_device(s->p, s->in_device);
+  if (!d) {
+    return;
+  }
+  const int none = ch->source < 0 || (size_t)ch->source >= s->n_srcs;
+  if (!daw_device_set_audio(d, none ? NULL : s->srcs[ch->source].name,
+                            ch->channel, ch->channels)) {
+    daw_screen_fail(s, "out of memory");
+    return;
+  }
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg, "%s: %s", d->type->name,
+           none ? "no input (hears nothing back)" : ch->label);
+}
+
 static void set_input(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
   if (s->in_clock) {
     clock_toggle(s, ch);
+    return;
+  }
+  if (s->in_audio) {
+    set_audio(s, ch);
     return;
   }
   if (s->in_device) {
@@ -383,6 +462,8 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
       s->in_device ? daw_project_device(s->p, s->in_device) : NULL;
   if (s->in_clock) {
     snprintf(title, sizeof title, " MIDI OUTPUTS: CLOCK ");
+  } else if (dev && s->in_audio) {
+    snprintf(title, sizeof title, " AUDIO FROM: %s ", dev->type->name);
   } else if (dev) {
     snprintf(title, sizeof title, " MIDI TO: %s ", dev->type->name);
   } else {
@@ -399,7 +480,7 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
     daw_screen_put_cut(s, c, y0 + 1 + k, x0 + 2, s->in_choices[i].label, w - 4,
                        st);
   }
-  const int midi = s->in_device || s->in_clock;
+  const int midi = (s->in_device && !s->in_audio) || s->in_clock;
   daw_screen_put_cut(s, c, y1 - 1, x0 + 2,
                      s->in_clock && n ? "Enter clock on / off  Esc close"
                      : (midi ? s->n_ports : s->n_srcs) ? "Enter pick  Esc close"

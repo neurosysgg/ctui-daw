@@ -3,6 +3,43 @@
 #include <stdio.h>
 #include <string.h>
 
+/* in's channels a slot each (a channel already taken shares its slot):
+ * 1 + each slot into slot[] (0 past them) */
+static void patch_input(const DAW_INPUT *in, DAW_UI_PATCH *out, size_t *n,
+                        size_t max, uint32_t slot[2]) {
+  slot[0] = slot[1] = 0;
+  const uint32_t chans = in->channels == 1 ? 1 : 2;
+  for (uint32_t c = 0; in->source && c < chans; c++) {
+    const uint32_t ch = in->channel + c;
+    size_t k = 0;
+    while (k < *n &&
+           (out[k].channel != ch || strcmp(out[k].source, in->source))) {
+      k++;
+    }
+    if (k == *n && *n < max) {
+      out[(*n)++] = (DAW_UI_PATCH){in->source, ch};
+    }
+    slot[c] = k < *n ? (uint32_t)k + 1 : 0;
+  }
+  if (!slot[0]) {
+    slot[1] = 0;
+  }
+}
+
+static void patch_chain(DAW_CHAIN *c, DAW_UI_PATCH *out, size_t *n,
+                        size_t max) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    DAW_DEVICE *d = c->devices[i];
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      patch_chain(daw_rack_inner(d, k), out, n, max);
+    }
+    d->in_slot[0] = d->in_slot[1] = 0;
+    if (d->type->takes_audio) {
+      patch_input(&d->audio_in, out, n, max, d->in_slot);
+    }
+  }
+}
+
 size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max) {
   size_t n = 0;
   for (size_t i = 0; i < p->n_tracks; i++) {
@@ -28,6 +65,10 @@ size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max) {
       t->slot[1] = -1;
     }
   }
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    patch_chain(&p->tracks[i]->chain, out, &n, max);
+  }
+  patch_chain(&p->master, out, &n, max);
   return n;
 }
 

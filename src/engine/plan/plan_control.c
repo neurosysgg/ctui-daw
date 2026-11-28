@@ -773,5 +773,10 @@ int daw_plan_sends(const DAW_PLAN *pl, uint32_t device, uint32_t slot) {
       return 1;
     }
   }
+  for (size_t i = 0; pl && i < pl->n_inst; i++) {
+    if (pl->inst[i].out_slot == slot + 1 && pl->inst[i].id == device) {
+      return 1; /* an instrument's (m4c) */
+    }
+  }
   return 0;
 }

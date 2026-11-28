@@ -5,6 +5,9 @@
  * sounds, a track with one never played ahead; the engine's part under
  * rt_guard. */
 
+#define _POSIX_C_SOURCE 200809L
+
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -438,6 +441,153 @@ static void test_clock(void) {
   daw_project_free(p);
 }
 
+/* --- the External Instrument (m4c) -----------------------------------------
+ */
+
+/* a MIDI track: an External Instrument (port slot 1, the input's slots 1
+ * and 2 its stereo pair, the input 100 frames late, its own knob 10 ms),
+ * a clip at beat 1 with a note a beat long; a second track's MIDI Out
+ * (slot 2) with the same note */
+static DAW_PROJECT *ext_project(DAW_DEVICE **ex, float gain_db) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 16 * BEAT;
+  DAW_TRACK *t = daw_track_add(p, "synth", DAW_TRACK_MIDI, -1);
+  *ex = daw_chain_add(&t->chain, "daw.external");
+  daw_device_set(*ex, "channel", 2.0f);
+  daw_device_set(*ex, "gain", gain_db);
+  daw_device_set(*ex, "hardware latency", 10.0f);
+  daw_device_set_audio(*ex, "mic", 0, 2);
+  (*ex)->out_slot = 1;
+  (*ex)->in_slot[0] = 1;
+  (*ex)->in_slot[1] = 2;
+  (*ex)->in_latency = 100;
+  daw_clip_note(daw_clip_add(t, BEAT, 4 * BEAT), 0, BEAT, 64, 1.0f);
+  DAW_TRACK *u = daw_track_add(p, "hw", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *mo = daw_chain_add(&u->chain, "daw.midi_out");
+  mo->out_slot = 2;
+  daw_clip_note(daw_clip_add(u, BEAT, 4 * BEAT), 0, BEAT, 60, 1.0f);
+  return p;
+}
+
+/* n cycles with the input's two slots at 0.5 and 0.25; the master's last
+ * frame into last[] */
+static void ext_cycles(DAW_ENGINE *e, uint32_t n, float last[2]) {
+  static float out[CYCLE * 2], l[CYCLE], r[CYCLE];
+  for (int k = 0; k < CYCLE; k++) {
+    l[k] = 0.5f;
+    r[k] = 0.25f;
+  }
+  const float *in[2] = {l, r};
+  for (uint32_t i = 0; i < n; i++) {
+    DAW_ENGINE_MIDI_OUT m[64];
+    daw_rt_guarded = 1;
+    daw_engine_input(e, in, 2);
+    daw_engine_process(e, out, CYCLE);
+    const size_t k = daw_engine_midi_out(e, m, 64);
+    daw_rt_guarded = 0;
+    for (size_t j = 0; j < k && n_got < GOT_MAX; j++) {
+      got[n_got++] = (GOT){clock_at + m[j].offset, m[j]};
+    }
+    clock_at += CYCLE;
+  }
+  last[0] = out[CYCLE * 2 - 2];
+  last[1] = out[CYCLE * 2 - 1];
+}
+
+static void test_external(void) {
+  DAW_DEVICE *ex;
+  DAW_PROJECT *p = ext_project(&ex, 0.0f);
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  DAW_TEST_ASSERT(daw_engine_install(e, p, err, sizeof err), "installed (%s)",
+                  err);
+  daw_engine_midi_delay(e, 100);
+  const int64_t round = 100 + RATE / 100; /* the input's and 10 ms */
+  float out[2];
+  n_got = 0;
+  clock_at = 0;
+  ext_cycles(e, 4, out);
+  const DAW_PLAN *pl = daw_engine_plan(e);
+  DAW_TEST_ASSERT(pl && daw_plan_latency(pl) == round,
+                  "its latency the round trip: the input's and its knob's "
+                  "(%lld)",
+                  pl ? (long long)daw_plan_latency(pl) : -1ll);
+  DAW_TEST_ASSERT(out[0] > 0.0f && fabsf(out[0] - 2.0f * out[1]) < 1e-5f,
+                  "stopped, the synth's audio heard: its input's pair, left "
+                  "and right (%g, %g)",
+                  out[0], out[1]);
+  const int before = daw_rt_violations;
+  daw_engine_play(e);
+  n_got = 0;
+  const uint64_t t0 = clock_at;
+  ext_cycles(e, 70, out);
+  const uint64_t beat = RATE / 2;
+  const GOT *on = find(0x91, 64), *mon = find(0x90, 60);
+  DAW_TEST_ASSERT(on && on->m.slot == 0 && on->frame == t0 + beat,
+                  "its note on beat 1 on its channel, out at once: what "
+                  "comes back is the latency (at %lld)",
+                  on ? (long long)(on->frame - t0) : -1ll);
+  DAW_TEST_ASSERT(mon && mon->m.slot == 1 &&
+                      mon->frame == t0 + beat + (uint64_t)round + 100,
+                  "the MIDI Out's held back to meet it: the round trip and "
+                  "the output's (at %lld)",
+                  mon ? (long long)(mon->frame - t0) : -1ll);
+  DAW_TEST_ASSERT(daw_rt_violations == before,
+                  "nothing allocated or locked on the way out");
+  daw_engine_stop(e);
+  ext_cycles(e, 4, out);
+  DAW_TEST_ASSERT(find(0x81, 64) != NULL, "a stop ends its note");
+  daw_engine_collect(e);
+  daw_engine_free(e);
+
+  /* its gain: +6.02 dB twice the level */
+  DAW_DEVICE *ex2;
+  DAW_PROJECT *q = ext_project(&ex2, 20.0f * log10f(2.0f));
+  e = daw_engine_new(RATE);
+  daw_engine_install(e, q, err, sizeof err);
+  float out2[2];
+  ext_cycles(e, 8, out2);
+  DAW_TEST_ASSERT(fabsf(out2[0] - 2.0f * out[0]) < 1e-4f,
+                  "its gain on the synth's audio (%g against %g)", out2[0],
+                  out[0]);
+  daw_engine_collect(e);
+  daw_engine_free(e);
+  daw_project_free(q);
+
+  /* the UI's: the input slots from its source, the file, the export */
+  ex->in_slot[0] = ex->in_slot[1] = 0;
+  DAW_TRACK *a = daw_track_add(p, "vox", DAW_TRACK_AUDIO, -1);
+  a->input.source = strdup("mic");
+  a->input.channel = 1;
+  a->input.channels = 1;
+  DAW_UI_PATCH up[DAW_UI_INPUT_SLOTS];
+  const size_t n = daw_ui_patch(p, up, DAW_UI_INPUT_SLOTS);
+  DAW_TEST_ASSERT(n == 2 && a->slot[0] == 0 && ex->in_slot[0] == 2 &&
+                      ex->in_slot[1] == 1 && up[1].channel == 0,
+                  "its pair a slot each after the tracks', the one a track "
+                  "takes shared (%zu: %u %u)",
+                  n, ex->in_slot[0], ex->in_slot[1]);
+  char hw[128];
+  daw_export_hardware(p, hw, sizeof hw);
+  DAW_TEST_ASSERT(strstr(hw, "synth") != NULL,
+                  "the export names its track as hardware: %s", hw);
+  char warn[256];
+  char *text = daw_project_text(p, NULL, err, sizeof err);
+  DAW_PROJECT *r = text ? daw_project_parse(text, NULL, 0, err, sizeof err,
+                                            warn, sizeof warn)
+                        : NULL;
+  const DAW_DEVICE *rx = r ? r->tracks[0]->chain.devices[0] : NULL;
+  DAW_TEST_ASSERT(rx && rx->audio_in.source &&
+                      !strcmp(rx->audio_in.source, "mic") &&
+                      rx->audio_in.channels == 2 && rx->in_slot[0] == 0 &&
+                      rx->params[2] == 10.0f,
+                  "saved and read back: its source, its knob (its slots the "
+                  "screen's)");
+  free(text);
+  daw_project_free(r);
+  daw_project_free(p);
+}
+
 static void test_ump(void) {
   const uint8_t on[3] = {0x92, 60, 100}, f8[1] = {0xf8}, spp[3] = {0xf2, 9, 1};
   const uint8_t sx[1] = {0xf0};
@@ -551,6 +701,7 @@ int main(void) {
   test_device();
   test_engine();
   test_clock();
+  test_external();
   test_ump();
   test_ahead();
   test_patch_and_file();

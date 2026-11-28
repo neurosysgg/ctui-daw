@@ -171,6 +171,8 @@ void daw_screen_open_inputs(SCREEN *s, int i);
 void daw_screen_open_ports(SCREEN *s, const DAW_DEVICE *d);
 /* the MIDI outputs' list (m4b): the clock on or off per port */
 void daw_screen_open_clock(SCREEN *s);
+/* an External Instrument's Audio From picker (m4c) */
+void daw_screen_open_audio_from(SCREEN *s, const DAW_DEVICE *d);
 void daw_screen_midi_delay(SCREEN *s);
 void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
 void daw_screen_inputs_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);

@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 131: m4b, the MIDI clock (2026-11-28)
+## Session 131: m4b, the MIDI clock; m4c, the External Instrument (2026-11-28)
 
 The clock out (notes/daw.md "m4b built"). 24 clocks a quarter note on the
 tempo map while the transport rolls, held back as the MIDI Outs' notes
@@ -32,6 +32,35 @@ colour once each, timing: the same on a rerun). make check clean on its
 second run (the first had bridge_test's known empty plugin text); fuzz
 all --replay clean, pack 2 minutes clean. No golden moved.
 Not played on the user's hardware yet.
+
+Then m4c (notes/daw.md "m4c: the calls", "m4c built"), the user's picks
+the recommended ones: Audio From on the device, always heard, the synth's
+latency a knob in ms. daw.external plays a hardware synth as an
+instrument. Its notes and controllers go out as a MIDI Out's do, and the
+code doing that is now shared (midisend.c). Its MIDI goes out at once,
+and the synth's audio comes back from its input through a gain. Its
+latency is the round trip (the input's, from the driver, plus the knob),
+so the plan delays the rest of the song to meet it. An instrument runs in the
+audio stage, possibly on the pool's threads, so each sending instrument
+writes its own buffer, and the plan gathers them after the ops in a fixed
+order. On the screen, shift+K (or Audio From...) picks the input. The panel's
+bottom edge names the port and the input. The picker lists it among the instruments.
+Found on the way: the export counted a device as hardware only with a
+port, which missed an External Instrument with just an input.
+
+Tests: midiout_test (71): the round trip as the plan's latency, the
+input's pair heard stopped, the note out at once on its channel while
+another track's MIDI Out is held back the round trip and the output's,
+a stop's off, the gain doubling the level, under rt_guard; the patch's
+slots (one shared with an audio track's), the export's list, the file.
+ui_test: six instruments for an empty track. A screens case, external
+(a MIDI track, the device from the picker, its input and port picked).
+screens.py: external new; starter's picker lists the new instrument;
+every other case the same (bandslp's load meter 0 % against 1 %:
+timing). make check's suites clean (ASan, TSan, SSE2, clang, plain); lint
+found a shadowed name in chain_view.c, renamed. fuzz all --replay clean,
+pack 2 minutes clean. No golden moved. Not played on the user's hardware
+yet.
 
 ## Session 130: m4a, MIDI Out (2026-11-28)
 

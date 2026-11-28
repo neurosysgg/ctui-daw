@@ -156,6 +156,28 @@ static void buses(BUILD *b, INST *in, const DAW_DEVICE *d) {
   }
 }
 
+/* an instrument sending to hardware (m4c): its messages' room, its
+ * slot; the input slots one that takes_audio's reads, their latency */
+static void hardware(BUILD *b, INST *in, const DAW_DEVICE *d) {
+  const DAW_DEVICE_TYPE *t = d->type;
+  if (t->sends_midi && t->role != DAW_ROLE_MIDI) {
+    in->mo = (DAW_MIDI_OUT){malloc(INST_MOUT * sizeof(DAW_MIDI_OUT_AT)), 0,
+                            INST_MOUT, 0};
+    in->out_slot = d->out_slot;
+    if (!in->mo.at) {
+      daw_plan_fail(b, "out of memory");
+    }
+  }
+  if (t->takes_audio) {
+    for (int c = 0; c < 2; c++) {
+      in->hw[c] = d->audio_in.source && d->in_slot[c] <= DAW_PLAN_INPUTS
+                      ? d->in_slot[c]
+                      : 0;
+    }
+    in->extra = d->audio_in.source ? d->in_latency : 0;
+  }
+}
+
 static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
   DAW_PLAN *pl = b->pl;
   const DAW_DEVICE_TYPE *t = d->type;
@@ -190,6 +212,7 @@ static uint32_t instantiate(BUILD *b, const DAW_DEVICE *d) {
                          .live = live};
   pl->n_inst++;
   buses(b, &pl->inst[idx], d);
+  hardware(b, &pl->inst[idx], d);
   if (old) {
     pl->inst[idx].borrowed = 1;
     pl->inst[idx].other = other;

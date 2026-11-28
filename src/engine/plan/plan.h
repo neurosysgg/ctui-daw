@@ -134,9 +134,12 @@ void daw_plan_ctl(DAW_PLAN *pl, size_t track, const DAW_CTL_EVENT *ev);
  * a full buffer dropped so far. A node with no slot sends nowhere. The
  * plan's latency is what the engine holds them back by (with `late`) */
 #define DAW_PLAN_MIDI_OUT 512
+/* An instrument's (m4c: an External Instrument's) are `direct`: out at
+ * once, not held back -- what comes back is its latency. */
 typedef struct {
   uint32_t slot, device;
   DAW_MIDI_OUT_AT at;
+  int direct;
 } DAW_PLAN_MIDI;
 const DAW_PLAN_MIDI *daw_plan_midi_out(const DAW_PLAN *pl, size_t *n);
 uint32_t daw_plan_midi_dropped(const DAW_PLAN *pl);

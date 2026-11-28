@@ -1,0 +1,37 @@
+#ifndef DAW_MIDISEND_H
+#define DAW_MIDISEND_H
+
+#include <stdint.h>
+
+#include "device.h"
+
+/* What a device sending to hardware does with its block (m4a's MIDI Out,
+ * m4c's External Instrument): the notes and controllers it gets out to
+ * its port (the device's, DAW_DEVICE.port) as MIDI 1.0 on its channel.
+ * At one offset: its parameters' changes, then the controllers, then the
+ * offs, then the ons -- a note that only touches the next ends before it
+ * starts; one that overlaps it (a TD-3's slide) ends after, as it came.
+ * It keeps what it holds sounding, so a channel moved ends those notes on
+ * the old one, and a choke (a stop's panic) ends them all. Realtime, no
+ * allocation: the state is the device's. */
+
+typedef struct {
+  uint32_t rate;
+  uint8_t channel; /* 0-15 */
+  int32_t late;    /* frames: each message's trim (DAW_MIDI_OUT_AT's) */
+  uint8_t held[128];
+} DAW_MIDISEND;
+
+void daw_midisend_init(DAW_MIDISEND *m, uint32_t rate);
+/* the channel (1-16, as a parameter has it) and the trim (ms), set */
+void daw_midisend_channel(DAW_MIDISEND *m, float value);
+void daw_midisend_late(DAW_MIDISEND *m, float ms);
+/* the block p (its midi_out, NULL: what it sends goes nowhere): a change
+ * of parameter `channel` at its offset ends what it holds on the old
+ * channel, every other parameter's goes to set(st, index, value) there;
+ * the notes passed on into notes_out as they came (NULL: not) */
+void daw_midisend_block(DAW_MIDISEND *m, const DAW_PROCESS *p, uint32_t channel,
+                        void (*set)(void *, uint32_t, float), void *st,
+                        DAW_NOTES *notes_out);
+
+#endif

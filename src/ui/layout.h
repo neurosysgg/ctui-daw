@@ -271,7 +271,8 @@ int daw_ui_pad_note(const DAW_UI_PANEL *p, int gx, int gy);
 int daw_ui_effects(const DAW_DEVICE_TYPE **out, int cap);
 
 /* the instruments a track without one can take at its head (the
- * synth, the instrument rack, the drum rack: what needs no file) */
+ * synth, FM, the granular, the External Instrument, the instrument
+ * rack, the drum rack: what needs no file) */
 int daw_ui_instruments(const DAW_DEVICE_TYPE **out, int cap);
 /* the MIDI effects (d11), in the registry's order, then the MIDI Effect
  * Rack: how many into out */

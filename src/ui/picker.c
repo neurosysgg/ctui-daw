@@ -54,6 +54,7 @@ static const struct {
     {"daw.fm", DAW_PICK_INSTRUMENTS},
     {"daw.granular", DAW_PICK_INSTRUMENTS},
     {"daw.sampler", DAW_PICK_INSTRUMENTS},
+    {"daw.external", DAW_PICK_INSTRUMENTS},
     {"daw.eq8", DAW_PICK_EQ},
     {"daw.eq3", DAW_PICK_EQ},
     {"daw.graphiceq", DAW_PICK_EQ},

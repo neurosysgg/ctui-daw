@@ -178,6 +178,10 @@
  *   midifx   the fixture (d11): an Arpeggiator and a Chord from the
  *            picker, ahead of the instrument; the Arpeggiator's style
  *            stepped
+ *   external the starter project (m4c): a new MIDI track, an External
+ *            Instrument from the picker, shift+K's input picker (the null
+ *            driver's source's pair picked), k's port picker (its port
+ *            picked): the panel's edge names both
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
  *            the panel's edge names it; its menu's MIDI Port...; Edit's
@@ -988,6 +992,15 @@ static const CTUI_HARNESS_STEP inputs_steps[] = {
     /* disarmed; the input's change undone */
     K(CTRL_SHIFT_R), K("\x1a"), D, BYE};
 
+static const CTUI_HARNESS_STEP external_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* a MIDI track (ctrl+alt+M, as kitty sends it), an instrument */
+    K("\x1b[109;7u"), D, K(F6), K("M"), K("a"), K("external"), K(CTUI_HK_ENTER),
+    D,
+    /* its input, then its port */
+    K("K"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D, K("k"), D, K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER), D, BYE};
+
 static const CTUI_HARNESS_STEP record_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* an audio track armed; the record button, the count-in, punch */
@@ -1447,6 +1460,7 @@ static const struct {
              {"nested", nested_steps, 1, 41, 200},
              {"midifx", midifx_steps, 1, 41, 200},
              {"midiout", midiout_steps, 1, 41, 200},
+             {"external", external_steps, 0, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},
              {"midirack", midirack_steps, 1, 41, 200},

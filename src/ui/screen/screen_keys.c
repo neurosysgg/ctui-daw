@@ -494,6 +494,10 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     if (s->focus >= 0) {
       DAW_DEVICE *d;
       daw_screen_slot_info(s, s->focus, &d);
+      if (d && d->type->takes_audio && k->ch == 'K') {
+        daw_screen_open_audio_from(s, d); /* m4c's Audio From */
+        return 1;
+      }
       if (d && d->type->sends_midi) {
         daw_screen_open_ports(s, d); /* a MIDI Out's port (m4a) */
         return 1;

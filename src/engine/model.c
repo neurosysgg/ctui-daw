@@ -85,6 +85,7 @@ static void device_free(DAW_DEVICE *d) {
   free(d->shown);
   free(d->params);
   free(d->port);
+  free(d->audio_in.source);
   free(d);
 }
 
@@ -95,6 +96,18 @@ int daw_device_set_port(DAW_DEVICE *d, const char *port) {
   }
   free(d->port);
   d->port = c;
+  return 1;
+}
+
+int daw_device_set_audio(DAW_DEVICE *d, const char *source, uint32_t channel,
+                         uint32_t channels) {
+  char *c = source && source[0] ? dup(source) : NULL;
+  if (source && source[0] && !c) {
+    return 0;
+  }
+  free(d->audio_in.source);
+  d->audio_in =
+      (DAW_INPUT){c, c && channel < 64 ? channel : 0, channels == 1 ? 1 : 2};
   return 1;
 }
 

@@ -2862,6 +2862,49 @@ post-v0.1 order stays a draft there.
   bits; an export or a freeze sends none; not tried on the user's
   hardware.
 
+## m4c: the calls (session 131; the recommended ones)
+
+- Audio From on the device (Ableton's), not the track's input: a MIDI
+  track stays one, and External Instruments in a rack each have a synth.
+- Always heard: the device is the instrument (no arm, no monitor).
+- Its own latency a knob in ms (Hardware Latency), the input's added from
+  the driver; a measured ping later.
+
+## m4c built (session 131)
+
+- midisend.h/.c: what MIDI Out did with a block, shared (its held notes,
+  the order at a frame, a channel's move ending them); midi_out.c on it.
+- instruments/external.c, daw.external: channel, gain (dB, glided),
+  hardware latency (ms; its latency()); sends_midi and the new
+  takes_audio (device.h). The picker's instruments list has it.
+- The plan: an instrument that sends gets its own out buffer
+  (INST.mo, INST_MOUT), written on whatever thread runs it and gathered
+  after the ops in the instances' order (deterministic; no race with the
+  pool), `direct` in DAW_PLAN_MIDI; a takes_audio one's io filled from
+  its input slots before process (hardware_in; silence offline), and its
+  input's latency (INST.extra, from DAW_DEVICE.in_latency) added
+  wherever the plan reads an instance's latency -- not to `now`, so the
+  moved-latency check stays the type's own. daw_plan_sends looks at the
+  instruments too (a removed one's notes ended at the switch).
+- The engine: a direct message goes out at once (its late only); the
+  MIDI Outs and the clock are still held back by the plan's latency, which
+  now includes the round trip.
+- The model and file: DAW_DEVICE.audio_in (DAW_INPUT, moved ahead of it),
+  in_slot (1-based), in_latency; "audio_from" in the project and not in a
+  preset (library.c's skip list), daw_device_set_audio. The patch gives
+  the devices' inputs slots after the tracks' (shared when the same
+  channel); the screen sets in_latency from the driver's in_latency at
+  every patch and every second (a move: the song again).
+- The screen: shift+K (and Audio From... in its menu) the input picker
+  for the device; k its port as a MIDI Out's; the panel's bottom edge
+  "→ port ← input", the panel at least 30 wide. The export names its
+  track (one with an input and no port too).
+- Left: a freeze of its track freezes silence, unsaid (as a MIDI Out's);
+  no input meter on the device; the MIDI's own way out (PipeWire's MIDI
+  bridge) is in the knob, not measured; the input's latency follows the
+  driver's per slot, its right channel's assumed the same; not tried on
+  the user's hardware.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

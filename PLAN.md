@@ -43,14 +43,17 @@ channel. The order is hardware first:
   - [ ] by hand: the Volca Bass, Volca Kick and TD-3 played from a clip
     (the user's): notes, a CC lane, the TD-3's slide, stop's offs, the
     delay knob against the speakers; the clock (m4b) driving a Volca's or
-    the TD-3's sequencer: start, a locate, the loop's wrap, stop
+    the TD-3's sequencer: start, a locate, the loop's wrap, stop; an
+    External Instrument (m4c) on one of them, its audio back through the
+    interface, the latency knob set against a drum track
   - [x] m4b the clock (session 131; notes/daw.md "m4b built"): 24 a
     quarter note while rolling, start / song position + continue on a
     sixteenth, a jump's stop and position, Edit > MIDI outputs... per port,
     saved with the project. Left: none while stopped, no trim of its own
-  - [ ] m4c External Instrument: MIDI Out plus the synth's audio back from
-    an input, the round trip (in latency + its own) as its latency in the
-    plan (d9b); an export silent, the same warning
+  - [x] m4c External Instrument (session 131; notes/daw.md "m4c: the
+    calls", "m4c built"): its MIDI out at once, the synth's audio back
+    from the device's own input (shift+K), always heard, the round trip
+    its latency. Left: a freeze freezes silence unsaid, no input meter
 - [ ] m3 MIDI in per track (port, channel, arm, several recording)
 - [ ] m5 SysEx (in, out, in clips, `.syx`; fuzzed)
 - [ ] m6 MIDI files (`.mid` in and out; fuzzed `smf`, a golden, a round trip)

@@ -416,6 +416,15 @@ typedef struct {
   uint8_t by_id;   /* a placeholder's, read from a file (DAW_ENVELOPE's) */
 } DAW_MACRO_MAP;
 
+/* where an audio track's input comes from (d4a; an External Instrument's
+ * audio, m4c): a source by the
+ * driver's name for it (io/driver.h's DAW_DRIVER_SOURCE; NULL: none),
+ * its first channel (0-based) and how many (1 mono, 2 a stereo pair) */
+typedef struct {
+  char *source;
+  uint32_t channel, channels;
+} DAW_INPUT;
+
 typedef struct {
   uint32_t id;
   const DAW_DEVICE_TYPE *type;
@@ -477,6 +486,13 @@ typedef struct {
    * from the patch it made (ui/inputs.h's daw_ui_midi_patch), not saved */
   char *port;
   uint32_t out_slot;
+  /* a type that takes_audio's source (m4c): an input as an audio track's
+   * (saved, not an undo step, as the port), and the UI's -- the driver's
+   * input slots it reads, 1 + each (0 none; ui/inputs.h's daw_ui_patch),
+   * and that input's latency (frames, the driver's), not saved */
+  DAW_INPUT audio_in;
+  uint32_t in_slot[2];
+  uint32_t in_latency;
 } DAW_DEVICE;
 
 struct DAW_CHAIN {
@@ -515,14 +531,6 @@ typedef enum {
   DAW_MONITOR_IN,
   DAW_MONITOR_OFF,
 } DAW_MONITOR;
-
-/* where an audio track's input comes from (d4a): a source by the
- * driver's name for it (io/driver.h's DAW_DRIVER_SOURCE; NULL: none),
- * its first channel (0-based) and how many (1 mono, 2 a stereo pair) */
-typedef struct {
-  char *source;
-  uint32_t channel, channels;
-} DAW_INPUT;
 
 /* a lane of automation (automation.h, d5c) */
 typedef struct DAW_ENVELOPE DAW_ENVELOPE;
@@ -742,6 +750,10 @@ int daw_chain_attach(DAW_CHAIN *c, size_t at, DAW_DEVICE *d);
 void daw_device_free(DAW_DEVICE *d);
 /* d's port (a copy; NULL or "" none); 0 out of memory (d's as it was) */
 int daw_device_set_port(DAW_DEVICE *d, const char *port);
+/* d's audio source (a copy of source; NULL or "" none), its first
+ * channel and how many (1 or 2); 0 out of memory (d's as it was) */
+int daw_device_set_audio(DAW_DEVICE *d, const char *source, uint32_t channel,
+                         uint32_t channels);
 void daw_chain_free(DAW_CHAIN *c);
 void daw_track_free(DAW_TRACK *t);
 void daw_clip_free(DAW_CLIP *c);

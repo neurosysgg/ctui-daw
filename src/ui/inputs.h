@@ -22,9 +22,11 @@ typedef struct {
 } DAW_UI_PATCH;
 
 /* every audio track's input channels a slot each in track order (one
- * channel two tracks take shares its slot), at most max slots; each
- * track's slot[] set to them (-1: no input, a group or MIDI track, or
- * past the slots). How many slots are used. */
+ * channel two tracks take shares its slot), then the External
+ * Instruments' (m4c: device.h's takes_audio, inside racks too), at most
+ * max slots; each track's slot[] set to them (-1: no input, a group or
+ * MIDI track, or past the slots), each such device's in_slot[] (1 + the
+ * slot, 0 none). How many slots are used. */
 size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max);
 
 /* MIDI out (m4a): the output slots there are (io/driver.h's

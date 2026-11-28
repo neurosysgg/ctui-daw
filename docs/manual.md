@@ -498,6 +498,22 @@ The hardware sounds in time with what's heard. What it's sent is held back by
 the song's latency and the output's, and the delay knob trims that for the
 synth. Its audio isn't in an export: record it into an audio track first.
 
+### A hardware synth as an instrument
+
+An External Instrument ([devices.md](devices.md#dawexternal-external-instrument))
+plays a hardware synth like a software one: its notes go out over MIDI and
+the synth's audio comes back through an audio input. Add it to a MIDI track
+(`A`, among the instruments), pick the synth's MIDI port with `k` and the input
+its audio comes back on with `shift+K` (or MIDI Port... and Audio From... in
+its menu). The input is always heard, with no arm needed, and its gain sets the
+level.
+
+The synth plays in time with the rest. Its latency is the round trip, which
+is the input's latency plus its hardware latency knob, and every other track
+is delayed to meet it. Set the knob by ear against the other tracks. The port
+and the input are saved with the project. Its audio isn't in an export: record it into an audio track from the
+same input first.
+
 ### MIDI clock
 
 Edit > MIDI outputs... lists the hardware MIDI ports. Enter (or a click) turns

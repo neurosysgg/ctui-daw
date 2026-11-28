@@ -2,6 +2,7 @@
 
 #include "devjson.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -366,6 +367,14 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     indent(b, in + 1);
     ctui_buf_printf(b, "\"port\": ");
     ctui_json_quote(b, d->port);
+  }
+  if (t->takes_audio && d->audio_in.source) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"audio_from\": {\"source\": ");
+    ctui_json_quote(b, d->audio_in.source);
+    ctui_buf_printf(b, ", \"channel\": %" PRIu32 ", \"channels\": %" PRIu32 "}",
+                    d->audio_in.channel, d->audio_in.channels);
   }
   if (t->role == DAW_ROLE_RACK && d->dry_bands) {
     ctui_buf_printf(b, ",");
@@ -759,6 +768,13 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
   }
   if (t->sends_midi &&
       !daw_device_set_port(d, ctui_json_str(ctui_json_get(v, "port"), NULL))) {
+    return fail(r, "the preset", "out of memory");
+  }
+  const CTUI_JSON *af = t->takes_audio ? ctui_json_get(v, "audio_from") : NULL;
+  if (af &&
+      !daw_device_set_audio(d, ctui_json_str(ctui_json_get(af, "source"), NULL),
+                            ctui_json_uint(ctui_json_get(af, "channel"), 0),
+                            ctui_json_uint(ctui_json_get(af, "channels"), 2))) {
     return fail(r, "the preset", "out of memory");
   }
   d->dry_bands = t->role == DAW_ROLE_RACK &&

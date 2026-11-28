@@ -37,6 +37,7 @@
 #include "engine/effects/utility.h"
 #include "engine/effects/vintagecomp.h"
 #include "engine/effects/vocoder.h"
+#include "engine/instruments/external.h"
 #include "engine/instruments/fm.h"
 #include "engine/instruments/granular.h"
 #include "engine/instruments/sampler_device.h"
@@ -776,6 +777,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_scale_fx_type,
     &daw_velocity_type,
     &daw_midi_out_type,
+    &daw_external_type,
     &INSTRUMENT_RACK,
     &DRUM_RACK,
     &EFFECT_RACK,

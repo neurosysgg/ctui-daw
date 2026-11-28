@@ -56,13 +56,13 @@ void daw_mfx_on(DAW_MFX_SOUNDING *s, DAW_NOTES *out, uint32_t at, uint8_t pitch,
   if (s->n[pitch] < UINT8_MAX) {
     s->n[pitch]++;
   }
-  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, pitch, velocity});
+  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, pitch, velocity, 0});
 }
 
 void daw_mfx_off(DAW_MFX_SOUNDING *s, DAW_NOTES *out, uint32_t at,
                  uint8_t pitch, float velocity) {
   if (s->n[pitch] && --s->n[pitch] == 0) {
-    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, pitch, velocity});
+    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, pitch, velocity, 0});
   }
 }
 
@@ -196,7 +196,7 @@ static void chord_set(void *st, uint32_t i, float x) {
 static void chord_release(CHORD *c, uint32_t at, uint8_t p, float vel,
                           DAW_NOTES *out) {
   if (!c->n_out[p] && vel >= 0.0f) { /* held from before it came in */
-    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, vel});
+    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, vel, 0});
     return;
   }
   for (uint32_t j = 0; j < c->n_out[p]; j++) {
@@ -260,8 +260,8 @@ static void chord_note(void *st, uint32_t at, const DAW_NOTE_EVENT *ev,
     if (d <= 0) {
       daw_mfx_on(&c->snd, out, at, q[j], vel);
     } else {
-      daw_mfx_later(&c->later, c->now + at + d, (DAW_NOTE_EVENT){1, q[j], vel},
-                    p);
+      daw_mfx_later(&c->later, c->now + at + d,
+                    (DAW_NOTE_EVENT){1, q[j], vel, 0}, p);
     }
   }
 }
@@ -357,9 +357,9 @@ static int64_t len_frames(const LEN *l) {
 static void len_play(LEN *l, uint32_t at, uint8_t p, float vel,
                      DAW_NOTES *out) {
   if (l->off_at[p] >= 0) { /* sounding: ended, played again */
-    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, 0.0f});
+    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, 0.0f, 0});
   }
-  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, p, vel});
+  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, p, vel, 0});
   l->off_at[p] = l->now + at + len_frames(l);
 }
 
@@ -396,7 +396,7 @@ static void len_due(void *st, uint32_t to, DAW_NOTES *out) {
   for (int p = 0; p < 128; p++) {
     if (l->off_at[p] >= 0 && l->off_at[p] <= end) {
       daw_notes_put(out, (uint32_t)(l->off_at[p] - l->now),
-                    (DAW_NOTE_EVENT){0, (uint8_t)p, 0.0f});
+                    (DAW_NOTE_EVENT){0, (uint8_t)p, 0.0f, 0});
       l->off_at[p] = -1;
     }
   }

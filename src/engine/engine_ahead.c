@@ -29,7 +29,7 @@ static void all_off(SONG *s) {
     for (int w = 0; w < 2; w++) {
       while (s->held_ahead[t][w]) {
         const int bit = __builtin_ctzll(s->held_ahead[t][w]);
-        const DAW_NOTE_EVENT ev = {0, (uint8_t)(w * 64 + bit), 0.0f};
+        const DAW_NOTE_EVENT ev = {0, (uint8_t)(w * 64 + bit), 0.0f, 0};
         note_at(s, (uint32_t)t, 0, &ev);
       }
     }
@@ -307,9 +307,13 @@ void daw_engine_ahead_run(DAW_ENGINE *e, uint64_t until) {
           daw_score_take(sc, e->a.next, e->a.pos, &span, DAW_PLAN_NOTES_AT);
       for (; e->a.next < to; e->a.next++) {
         const DAW_EVENT *ev = &sc->events[e->a.next];
-        note_at(s, ev->track,
-                ev->frame > e->a.pos ? (uint32_t)(ev->frame - e->a.pos) : 0,
-                &ev->ev);
+        const uint32_t at =
+            ev->frame > e->a.pos ? (uint32_t)(ev->frame - e->a.pos) : 0;
+        if (!ev->ctl) {
+          note_at(s, ev->track, at, &ev->ev);
+        } else if (s->ahead) {
+          daw_plan_ctl_at(s->ahead, ev->track, at, &ev->c);
+        }
       }
     }
     const uint32_t seg = (uint32_t)span;

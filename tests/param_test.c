@@ -141,10 +141,10 @@ static void t_render(void *st, float *io, uint32_t frames) {
 
 static void test_split(void) {
   static float io[64 * 2];
-  const DAW_NOTE_AT notes[] = {{10, {1, 60, 1.0f}}, {20, {0, 60, 0.0f}}};
+  const DAW_NOTE_AT notes[] = {{10, {1, 60, 1.0f, 0}}, {20, {0, 60, 0.0f, 0}}};
   const DAW_PARAM_AT params[] = {{0, 1, 0.5f}, {10, 0, 2.0f}};
-  const DAW_PROCESS p = {io,   64,   notes, 2,    params, 2,
-                         NULL, NULL, 0,     NULL, 0,      NULL};
+  const DAW_PROCESS p = {io,   64, notes, 2, params, 2,    NULL,
+                         NULL, 0,  NULL,  0, NULL,   NULL, 0};
   const DAW_SPLIT s = {t_param, t_note, t_render};
   trace[0] = '\0';
   daw_process_split(NULL, &p, &s);
@@ -238,8 +238,35 @@ static void test_transport(void) {
                   "the delay reports a tail, no latency");
 }
 
+/* m1: an event's VST3 controller number (IMidiMapping's), if it has one */
+static void test_ctl_controller(void) {
+  float v = 0.0f;
+  const DAW_CTL_EVENT cc = {.kind = DAW_EV_CC, .number = 74, .value = 0.5f};
+  const DAW_CTL_EVENT cc14 = {.kind = DAW_EV_CC14, .number = 1, .value = 0.25f};
+  const DAW_CTL_EVENT bad14 = {.kind = DAW_EV_CC14, .number = 40};
+  const DAW_CTL_EVENT bend = {.kind = DAW_EV_BEND, .value = -0.5f};
+  const DAW_CTL_EVENT press = {.kind = DAW_EV_PRESSURE, .value = 1.0f};
+  DAW_TEST_ASSERT(daw_ctl_controller(&cc, &v) == 74 && v == 0.5f,
+                  "a CC its number");
+  DAW_TEST_ASSERT(daw_ctl_controller(&cc14, &v) == 1 && v == 0.25f &&
+                      daw_ctl_controller(&bad14, &v) == -1,
+                  "a 14-bit CC its MSB's number, only 0-31");
+  DAW_TEST_ASSERT(daw_ctl_controller(&bend, &v) == DAW_CTL_BEND && v == -0.5f &&
+                      daw_ctl_controller(&press, &v) == DAW_CTL_PRESSURE,
+                  "the bend and the pressure VST3's numbers past the CCs");
+  const DAW_EV_KIND none[] = {DAW_EV_RPN, DAW_EV_NRPN, DAW_EV_POLY_PRESSURE,
+                              DAW_EV_PROGRAM, DAW_EV_SYSEX};
+  int all = 1;
+  for (size_t i = 0; i < sizeof none / sizeof *none; i++) {
+    const DAW_CTL_EVENT e = {.kind = (uint8_t)none[i]};
+    all &= daw_ctl_controller(&e, &v) == -1;
+  }
+  DAW_TEST_ASSERT(all, "RPN, NRPN, poly pressure, programs, SysEx: none");
+}
+
 int main(void) {
   test_norm();
+  test_ctl_controller();
   test_text();
   test_split();
   test_live_param();

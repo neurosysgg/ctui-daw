@@ -453,10 +453,10 @@ static void test_transport(void) {
   for (int i = 0; i < 20; i++) {
     process(e, buf, BEAT);
   }
-  daw_engine_note(e, 999999, (DAW_NOTE_EVENT){1, 60, 1.0f});
+  daw_engine_note(e, 999999, (DAW_NOTE_EVENT){1, 60, 1.0f, 0});
   process(e, buf, 1024);
   float none = block_peak(buf, 1024);
-  daw_engine_note(e, p->tracks[0]->id, (DAW_NOTE_EVENT){1, 60, 1.0f});
+  daw_engine_note(e, p->tracks[0]->id, (DAW_NOTE_EVENT){1, 60, 1.0f, 0});
   process(e, buf, 1024);
   DAW_TEST_ASSERT(none < 1e-4f && block_peak(buf, 1024) > 0.1f,
                   "a live note on the track's id sounds, an unknown id not "
@@ -495,8 +495,24 @@ static void test_chase(void) {
   }
   const int64_t at = daw_tempo_map_frame(&sc->tempo, 7 * DAW_PPQN);
   DAW_TEST_ASSERT(daw_score_held(sc, at, ev, tr) == 1 && ev[0].pitch == 60 &&
-                      ev[0].on == 1 && tr[0] == 0,
-                  "the long note, the short ones over");
+                      ev[0].on == 1 && tr[0] == 0 && ev[0].id == 1,
+                  "the long note (the first, id 1), the short ones over");
+  /* m1: every note numbered from 1, its off with its on's id */
+  int paired = sc->n_events == 2 * 301;
+  uint32_t ons = 0;
+  for (size_t i = 0; paired && i < sc->n_events; i++) {
+    const DAW_EVENT *o = &sc->events[i];
+    paired = !o->ctl && o->ev.id >= 1 && o->ev.id <= 301;
+    ons += o->ev.on == 1;
+    int found = o->ev.on == 1;
+    for (size_t j = 0; paired && !found && j < i; j++) {
+      found = sc->events[j].ev.on == 1 && sc->events[j].ev.id == o->ev.id &&
+              sc->events[j].ev.pitch == o->ev.pitch;
+    }
+    paired = paired && found;
+  }
+  DAW_TEST_ASSERT(paired && ons == 301,
+                  "301 notes numbered 1-301, each off after its on's id");
   DAW_TEST_ASSERT(
       daw_score_held(sc, daw_tempo_map_frame(&sc->tempo, 8 * DAW_PPQN), ev,
                      tr) == 0 &&

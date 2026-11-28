@@ -59,7 +59,7 @@ static void run(DAW_PLAN *pl, uint32_t at, uint32_t frames) {
 }
 
 static void note(DAW_PLAN *pl, uint8_t pitch, float vel) {
-  DAW_NOTE_EVENT ev = {vel > 0.0f, pitch, vel};
+  DAW_NOTE_EVENT ev = {vel > 0.0f, pitch, vel, 0};
   daw_rt_guarded = 1;
   daw_plan_note(pl, 0, &ev);
   daw_rt_guarded = 0;

@@ -84,7 +84,7 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
                       0,    0, 4, 0.0, NULL,  0, 0};
   double phase = 0;
   for (uint32_t k = 0; k < blocks; k++) {
-    DAW_NOTE_AT n[1] = {{0, {k == 0 ? 1 : 0, 60, 0.8f}}};
+    DAW_NOTE_AT n[1] = {{0, {k == 0 ? 1 : 0, 60, 0.8f, 0}}};
     uint32_t nn =
         t->role == DAW_ROLE_INSTRUMENT && (k == 0 || k == rate / block);
     for (uint32_t i = 0; i < block; i++) {
@@ -96,7 +96,8 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
     }
     tr.frame = (int64_t)k * block;
     tr.beat = tr.frame * 2.0 / rate;
-    DAW_PROCESS p = {io, block, n, nn, NULL, 0, &tr, NULL, 0, NULL, 0, NULL};
+    DAW_PROCESS p = {io,   block, n,    nn, NULL, 0,    &tr,
+                     NULL, 0,     NULL, 0,  NULL, NULL, 0};
     double b0 = secs();
     t->process(st, &p);
     double took = secs() - b0;

@@ -76,6 +76,7 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->inst);
   free(pl->by_id);
   free(pl->note_q);
+  free(pl->ctl_q);
   free(pl->param_q);
   free(pl->ops);
   free(pl->dep_at);
@@ -148,7 +149,8 @@ void daw_plan_start(DAW_PLAN *pl) {
   }
   pl->n_pending = 0;
   for (size_t i = 0; i < pl->n_panic; i++) {
-    queue_note(pl, pl->panic[i], 0, (DAW_NOTE_EVENT){DAW_NOTE_CHOKE, 0, 0.0f});
+    queue_note(pl, pl->panic[i], 0,
+               (DAW_NOTE_EVENT){DAW_NOTE_CHOKE, 0, 0.0f, 0});
   }
   pl->n_panic = 0;
   for (size_t i = 0; i < pl->n_delays; i++) {
@@ -298,7 +300,7 @@ static void choke(DAW_PLAN *pl, const TARGET *t, uint32_t offset) {
     if (u->track == t->track && u->rack == t->rack && u->choke == t->choke &&
         u->pad != t->pad) {
       queue_note(pl, u->inst, offset,
-                 (DAW_NOTE_EVENT){DAW_NOTE_CHOKE, 0, 0.0f});
+                 (DAW_NOTE_EVENT){DAW_NOTE_CHOKE, 0, 0.0f, 0});
     }
   }
 }

@@ -10,16 +10,22 @@
 
 /* A project's notes as the render reads them: every note of every clip
  * as an on and an off stamped with its frame (the tempo map's
- * floor(tick * num / den) from its segment), sorted by frame, an off
- * before an on at the same frame (a note replaced on its last frame),
- * then by track. Built on the UI side with a copy of the tempo map and
- * the tracks' ids; read-only afterwards, so the offline render and the
- * realtime thread (engine.c) share it. */
+ * floor(tick * num / den) from its segment), each note numbered (its on's
+ * and off's id, from 1), sorted by frame, its other MIDI events (a
+ * controller, a program) before its notes, an off before an on at the
+ * same frame (a note replaced on its last frame), then by track. Built on
+ * the UI side with a copy of the tempo map and the tracks' ids; read-only
+ * afterwards, so the offline render and the realtime thread (engine.c)
+ * share it. */
 
 typedef struct {
   int64_t frame;
   uint32_t track; /* the project's index */
-  DAW_NOTE_EVENT ev;
+  uint32_t ctl;   /* 1: c, not ev */
+  union {
+    DAW_NOTE_EVENT ev;
+    DAW_CTL_EVENT c;
+  };
 } DAW_EVENT;
 
 typedef struct {
@@ -32,6 +38,9 @@ typedef struct {
   /* what's sounding, every DAW_SCORE_EVERY events: where a chase starts
    * reading, so it takes a bounded time on the realtime thread */
   struct DAW_SCORE_HELD *held;
+  /* the SysEx events' bytes (their data points in here) */
+  uint8_t *sysex;
+  size_t n_sysex;
 } DAW_SCORE;
 
 /* the most notes a chase starts, and how far apart its marks are */

@@ -673,7 +673,7 @@ static float env_level(DAW_PROJECT *p, size_t track, size_t at) {
     return -1.0f;
   }
   daw_plan_start(pl);
-  const DAW_NOTE_EVENT on = {1, 60, 0.8f}, off = {0, 60, 0.0f};
+  const DAW_NOTE_EVENT on = {1, 60, 0.8f, 0}, off = {0, 60, 0.0f, 0};
   daw_rt_guarded = 1;
   daw_plan_note(pl, track, &on);
   play(pl, p, out_a, 0, 2400, 256);

@@ -12,7 +12,8 @@
  *   VST3                                  here
  *   IAudioProcessor::setupProcessing      DAW_SETUP to size() and init()
  *   IAudioProcessor::process(ProcessData) process(DAW_PROCESS)
- *     inputEvents (IEventList)              notes, each with its offset
+ *     inputEvents (IEventList)              notes, each with its offset,
+ *                                           and controllers (ctls)
  *     inputParameterChanges                 params, each with its offset
  *     processContext                        transport
  *   ParameterInfo (id, title, units,      DAW_PARAM_INFO
@@ -120,7 +121,13 @@ typedef struct {
   uint8_t on;     /* 1 note on, 0 note off, DAW_NOTE_CHOKE */
   uint8_t pitch;  /* MIDI note */
   float velocity; /* 0..1 */
+  /* the note's (VST3's noteId): its off and its expressions carry its on's;
+   * 0 none -- the note is its pitch. A clip's notes are numbered by the
+   * score (from 1), live ones by the engine (DAW_NOTE_ID_LIVE set) */
+  uint32_t id;
 } DAW_NOTE_EVENT;
+
+#define DAW_NOTE_ID_LIVE 0x80000000u
 
 /* events within a block, sorted by offset (frames from its start) */
 typedef struct {
@@ -133,6 +140,49 @@ typedef struct {
   uint32_t index; /* into the type's params */
   float value;    /* plain */
 } DAW_PARAM_AT;
+
+/* MIDI's other events, beside the notes (the MIDI update's m1): what a
+ * clip's controller lanes give and a keyboard sends, for a device to take
+ * as they are (MIDI Out, External Instrument) -- or, where its type maps
+ * one through midi_param, as that parameter's change at its offset, never
+ * both. Values are wide (MIDI 2.0's resolution fits): a 7-bit controller's
+ * 0..1 is n / 127, a 14-bit one's n / 16383. */
+typedef enum {
+  DAW_EV_CC,            /* number 0-127 */
+  DAW_EV_CC14,          /* number 0-31, its LSB number + 32 */
+  DAW_EV_RPN,           /* number 0-16383, the data entry's value */
+  DAW_EV_NRPN,          /* the same */
+  DAW_EV_BEND,          /* value -1..1 */
+  DAW_EV_PRESSURE,      /* the channel's */
+  DAW_EV_POLY_PRESSURE, /* number the pitch, id the note's */
+  DAW_EV_PROGRAM,       /* number 0-127, id the bank (MSB << 7 | LSB) or
+                         * DAW_EV_NO_BANK */
+  DAW_EV_SYSEX,         /* data, len: F0 .. F7, both there */
+} DAW_EV_KIND;
+
+#define DAW_EV_NO_BANK UINT32_MAX
+
+typedef struct {
+  uint8_t kind;    /* DAW_EV_KIND */
+  uint8_t channel; /* 0-15 */
+  uint16_t number;
+  uint32_t id;
+  float value;
+  uint32_t len;
+  /* a SysEx's bytes, in a pool its sender owns for the block at least
+   * (the score's, the cycle's input): read in process(), never kept */
+  const uint8_t *data;
+} DAW_CTL_EVENT;
+
+typedef struct {
+  uint32_t offset;
+  DAW_CTL_EVENT ev;
+} DAW_CTL_AT;
+
+/* VST3's controller number (midi_param's) for ev, its value in *value; -1
+ * for an event no IMidiMapping has (RPN, NRPN, poly pressure, a program,
+ * SysEx: VST3 sends those as events of their own) */
+int daw_ctl_controller(const DAW_CTL_EVENT *ev, float *value);
 
 /* where the block is (VST3's ProcessContext) */
 typedef struct {
@@ -217,6 +267,10 @@ typedef struct {
   uint32_t n_outputs;
   /* a MIDI effect's notes out (NULL for the rest) */
   DAW_NOTES *notes_out;
+  /* the block's other MIDI events, by offset (an instrument's: a MIDI
+   * effect's pass by it to what follows) -- those its type doesn't map */
+  const DAW_CTL_AT *ctls;
+  uint32_t n_ctls;
 } DAW_PROCESS;
 
 /* input bus i if it's there and routed, else NULL: what a device with a

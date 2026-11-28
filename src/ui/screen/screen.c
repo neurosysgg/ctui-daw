@@ -242,7 +242,8 @@ void daw_screen_note(SCREEN *s, int on, uint8_t pitch) {
   if (!s->play_id) {
     return;
   }
-  DAW_NOTE_EVENT ev = {(uint8_t)on, pitch, on ? s->keys.velocity / 127.0f : 0};
+  DAW_NOTE_EVENT ev = {(uint8_t)on, pitch, on ? s->keys.velocity / 127.0f : 0,
+                       0};
   daw_engine_note(s->e, s->play_id, ev);
   daw_screen_step_note(s, on, pitch, ev.velocity);
   s->held[pitch] += on ? 1 : (s->held[pitch] > 0 ? -1 : 0);

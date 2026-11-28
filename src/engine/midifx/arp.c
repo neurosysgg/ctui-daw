@@ -349,16 +349,16 @@ static void arp_play(ARP *a, uint32_t at, uint8_t p, float vel, int64_t gate,
                      DAW_NOTES *out) {
   for (uint32_t i = 0; i < a->n_on; i++) {
     if (a->on[i].pitch == p) {
-      daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, 0.0f});
+      daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, 0.0f, 0});
       a->on[i] = a->on[--a->n_on];
       break;
     }
   }
   if (a->n_on == AR_ON) { /* the oldest ends: room for this one */
-    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, a->on[0].pitch, 0.0f});
+    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, a->on[0].pitch, 0.0f, 0});
     a->on[0] = a->on[--a->n_on];
   }
-  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, p, vel});
+  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, p, vel, 0});
   a->on[a->n_on++] = (SOUNDING){p, a->now + at + (gate > 0 ? gate : 1)};
 }
 
@@ -367,7 +367,7 @@ static void arp_offs(ARP *a, uint32_t to, DAW_NOTES *out) {
   for (uint32_t i = 0; i < a->n_on;) {
     if (a->on[i].off <= a->now + to) {
       daw_notes_put(out, (uint32_t)(a->on[i].off - a->now),
-                    (DAW_NOTE_EVENT){0, a->on[i].pitch, 0.0f});
+                    (DAW_NOTE_EVENT){0, a->on[i].pitch, 0.0f, 0});
       a->on[i] = a->on[--a->n_on];
     } else {
       i++;
@@ -626,7 +626,7 @@ size_t daw_arp_pattern(const float *params, uint32_t rate, double beats,
     DAW_NOTE_AT in[4];
     uint32_t nin = 0;
     for (uint32_t j = 0; f == 0 && j < sizeof CHORD; j++) {
-      in[nin++] = (DAW_NOTE_AT){0, {1, CHORD[j], 0.8f}};
+      in[nin++] = (DAW_NOTE_AT){0, {1, CHORD[j], 0.8f, 0}};
     }
     DAW_TRANSPORT tr;
     daw_transport_at(&tr, &m, rate, f, 1);

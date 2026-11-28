@@ -12,7 +12,22 @@ in clips, `.syx`). MPE's curves are per note, in a lane. MIDI 2.0 comes later,
 on wide events. SMF type 1 maps per track and type 0 per channel. The order
 went hardware first: m4 (MIDI out and the clock) before m3, so the user's
 Volca Bass, Volca Kick and TD-3 play after m1, m2 and m4. The TD-3's slide
-(overlapping notes) noted for m4's event order. No code.
+(overlapping notes) noted for m4's event order.
+
+Then m1, the events (notes/daw.md "m1 built"). Note events carry an id: the
+score numbers notes from 1 and the engine numbers live ones with a high
+bit set. Controllers, bend, the two pressures, programs and SysEx are
+DAW_CTL_EVENTs in a second per-block list, delivered to a track's
+instruments once each, past its MIDI effects. An event the type maps
+through midi_param arrives as that parameter's change at its offset;
+daw_plan_controller is gone, and live controllers take this path at
+their frame. The score carries controllers, but nothing produces them
+until m2. The bridge's block grew with the note, so its version went to 3.
+Tests: plan_test's test_ctl_events (zones, MIDI racks, the mapping, under
+rt_guard; tests/taker_device.h, an instrument that logs what reaches it
+and writes it into its audio), live_test's test_ctls (a keyboard's events
+at their frames, live ids), engine_test's score ids, param_test's
+controller numbers. No golden moved. make check, make test-wine clean.
 
 ## Session 128: after the beta, the plan (2026-11-28)
 

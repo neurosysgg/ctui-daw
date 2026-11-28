@@ -69,15 +69,27 @@ static void render(void *st, float *out, uint32_t frames, int note,
     DAW_NOTE_AT n[2];
     uint32_t nn = 0;
     if (stage == 0) {
-      n[nn++] = (DAW_NOTE_AT){0, {1, (uint8_t)note, 1.0f}};
+      n[nn++] = (DAW_NOTE_AT){0, {1, (uint8_t)note, 1.0f, 0}};
       stage = 1;
     }
     if (stage == 1 && held && held < at + k) {
-      n[nn++] = (DAW_NOTE_AT){held - at, {0, (uint8_t)note, 0.0f}};
+      n[nn++] = (DAW_NOTE_AT){held - at, {0, (uint8_t)note, 0.0f, 0}};
       stage = 2;
     }
-    DAW_PROCESS p = {
-        out + 2 * (size_t)at, k, n, nn, NULL, 0, &tr, NULL, 0, NULL, 0, NULL};
+    DAW_PROCESS p = {out + 2 * (size_t)at,
+                     k,
+                     n,
+                     nn,
+                     NULL,
+                     0,
+                     &tr,
+                     NULL,
+                     0,
+                     NULL,
+                     0,
+                     NULL,
+                     NULL,
+                     0};
     daw_rt_guarded = 1;
     T->process(st, &p);
     daw_rt_guarded = 0;

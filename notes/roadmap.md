@@ -84,7 +84,7 @@ against.
 
 - **m0 the calls**: made (session 129; below, and notes/daw.md "m0: the
   calls").
-- **m1 the events.** One event stream for a block beside the notes:
+- **m1 the events** (built, session 129: notes/daw.md "m1 built"). One event stream for a block beside the notes:
   controller (7-bit and 14-bit / NRPN), bend, channel and poly pressure,
   program (with bank select), a note id on every note event, SysEx as a
   reference into a pool the song owns (allocated when it's built: the

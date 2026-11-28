@@ -65,7 +65,8 @@ static void run(void *st, float *io, const float *aux, uint32_t frames,
         {x, 2, 1, 0},
         {aux ? (float *)aux + 2 * (size_t)at : NULL, 2, aux != NULL, 0}};
     DAW_BUS out[1] = {{x, 2, 1, 0}};
-    DAW_PROCESS p = {x, k, NULL, 0, params, np, &g_tr, in, 2, out, 1, NULL};
+    DAW_PROCESS p = {x,  k, NULL, 0, params, np,   &g_tr,
+                     in, 2, out,  1, NULL,   NULL, 0};
     daw_rt_guarded = 1;
     T->process(st, &p);
     daw_rt_guarded = 0;

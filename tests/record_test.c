@@ -654,10 +654,10 @@ static void test_midi_engine(void) {
   midi(e, DAW_MIDI_CC, DAW_MIDI_CC_SUSTAIN, 0.0f, 50); /* 10290 */
   cycles(e, 10);
   /* the keyboard, and a note on another track */
-  daw_engine_note(e, keys->id, (DAW_NOTE_EVENT){1, 64, 0.8f}); /* 12800 */
-  daw_engine_note(e, p->tracks[0]->id, (DAW_NOTE_EVENT){1, 40, 0.8f});
+  daw_engine_note(e, keys->id, (DAW_NOTE_EVENT){1, 64, 0.8f, 0}); /* 12800 */
+  daw_engine_note(e, p->tracks[0]->id, (DAW_NOTE_EVENT){1, 40, 0.8f, 0});
   cycles(e, 2);
-  daw_engine_note(e, keys->id, (DAW_NOTE_EVENT){0, 64, 0.0f}); /* 13312 */
+  daw_engine_note(e, keys->id, (DAW_NOTE_EVENT){0, 64, 0.0f, 0}); /* 13312 */
   cycles(e, 8);
   midi(e, DAW_MIDI_NOTE_ON, 67, 1.0f, 0); /* 15360, held to the stop */
   cycles(e, 10);

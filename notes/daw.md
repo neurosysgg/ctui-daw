@@ -2678,6 +2678,28 @@ post-v0.1 order stays a draft there.
   m4 keeps a note's off after the next one's on when they overlap, and puts
   offs before ons at one frame when they only touch.
 
+## m1 built (session 129)
+
+- device.h: a note event carries an id (VST3's noteId; 0 none, the note its
+  pitch): the score numbers a project's notes from 1, the engine live ones
+  (DAW_NOTE_ID_LIVE set), an off its on's. Beside the notes, DAW_CTL_EVENT /
+  DAW_CTL_AT (`DAW_PROCESS.ctls`): CC, 14-bit CC, RPN, NRPN, bend, channel
+  and poly pressure (its pitch and note id), program (bank in id), SysEx
+  (bytes by pointer and length, owned by the sender for the block); a
+  channel each; values floats (0..1, bend -1..1).
+- The plan: `daw_plan_ctl_at` gives an event to a track's instruments, each
+  once (a poly pressure to the zones its key is in, played as they play
+  it), past its MIDI effects; a type that maps the event (midi_param, via
+  `daw_ctl_controller`) gets its parameter's change at the offset instead,
+  else the event in its queue (CTL_QUEUE a block). It replaces
+  daw_plan_controller: live controllers take the same path at their frame.
+- The score: an event is a note or a controller (ctl), controllers before
+  notes at a frame; a SysEx pool beside (empty until m5).
+- The engine: live CC, bend, pressures and programs as events (poly with
+  the sounding note's id), the score's controllers to the plan.
+- The bridge's block holds the wider note: DAW_BRIDGE_VERSION 3.
+- No golden moved; nothing a built-in or a plugin hears changed.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

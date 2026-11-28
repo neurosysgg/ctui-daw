@@ -14,8 +14,14 @@ and MIDI Out as devices, clock out only, SysEx generic, MPE's curves per
 note, MIDI 2.0 later on wide events, SMF type 1 per track / type 0 per
 channel. The order is hardware first:
 
-- [ ] m1 the events (controllers, bend, pressure, program, note ids, SysEx
-  in a pool; wide values; a guarded test)
+- [x] m1 the events (session 129; notes/daw.md "m1 built"). Left for later:
+  the score's controllers have no producer until m2 (their chase at a locate
+  is m2's too); RPN / NRPN are kinds, but live CC 99/98/101/100/6/38 aren't
+  assembled into them (m3; m4 writes them out); SysEx is a kind and a score
+  pool nothing fills (m5); MIDI effects pass controllers by and make id-0
+  notes (MPE through them: m7); plugins still get noteId -1 and no
+  controller events (m7, m8); live controllers reach the live plan only, as
+  before (an ahead track's once it's live)
 - [ ] m2 controllers in clips (lanes in the roll, recording fills them)
 - [ ] m4 MIDI out and the clock (External Instrument, MIDI Out; a
   `make test-pw` loopback) -- the user's Volcas and TD-3 play here

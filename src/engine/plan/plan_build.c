@@ -880,12 +880,15 @@ static int finish(DAW_PLAN *pl) {
   pl->by_id = malloc(n * sizeof(uint32_t));
   pl->note_q = malloc(n * NOTE_QUEUE * sizeof(DAW_NOTE_AT));
   pl->node_out = malloc(NOTE_QUEUE * sizeof(DAW_NOTE_AT));
-  if (!pl->by_id || !pl->note_q || !daw_plan_queues(pl) || !pl->node_out) {
+  pl->ctl_q = malloc(n * CTL_QUEUE * sizeof(DAW_CTL_AT));
+  if (!pl->by_id || !pl->note_q || !daw_plan_queues(pl) || !pl->node_out ||
+      !pl->ctl_q) {
     return 0;
   }
   for (size_t i = 0; i < pl->n_inst; i++) {
     pl->by_id[i] = (uint32_t)i;
     pl->inst[i].notes = pl->note_q + i * NOTE_QUEUE;
+    pl->inst[i].ctls = pl->ctl_q + i * CTL_QUEUE;
   }
   sort_plan = pl;
   qsort(pl->by_id, pl->n_inst, sizeof(uint32_t), by_id);

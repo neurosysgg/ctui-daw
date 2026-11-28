@@ -27,7 +27,7 @@ static void all_off(SONG *s) {
     for (int w = 0; w < 2; w++) {
       while (s->held[t][w]) {
         int bit = __builtin_ctzll(s->held[t][w]);
-        DAW_NOTE_EVENT ev = {0, (uint8_t)(w * 64 + bit), 0.0f};
+        DAW_NOTE_EVENT ev = {0, (uint8_t)(w * 64 + bit), 0.0f, 0};
         note(s, (uint32_t)t, &ev);
       }
     }
@@ -480,11 +480,20 @@ static void live_note(DAW_ENGINE *e, uint32_t t, const DAW_NOTE_EVENT *ev) {
   }
 }
 
-/* a live controller to the MIDI track's instruments */
-static void controller(DAW_ENGINE *e, uint32_t ctl, float value) {
+/* a live MIDI event other than a note to the MIDI track's instruments */
+static void controller(DAW_ENGINE *e, const DAW_MIDI_EVENT *m, DAW_EV_KIND k) {
   size_t t;
   if (e->song && daw_engine_track_index(e->song, e->midi_track, &t)) {
-    daw_plan_controller(e->song->plan, t, ctl, value);
+    DAW_CTL_EVENT c = {.kind = (uint8_t)k,
+                       .channel = m->channel,
+                       .number = m->data1,
+                       .value = m->value};
+    if (k == DAW_EV_PROGRAM) {
+      c.id = DAW_EV_NO_BANK;
+    } else if (k == DAW_EV_POLY_PRESSURE) {
+      c.id = bit(e->live_on, m->data1 & 0x7f) ? e->live_id[m->data1 & 0x7f] : 0;
+    }
+    daw_plan_ctl(e->song->plan, t, &c);
   }
 }
 
@@ -494,7 +503,7 @@ static void live_off(DAW_ENGINE *e, uint8_t pitch) {
   bit_set(e->live_on, pitch, 0);
   bit_set(e->sustained, pitch, 0);
   if (e->song && daw_engine_track_index(e->song, e->live_track[pitch], &t)) {
-    DAW_NOTE_EVENT off = {0, pitch, 0.0f};
+    DAW_NOTE_EVENT off = {0, pitch, 0.0f, e->live_id[pitch]};
     live_note(e, (uint32_t)t, &off);
     rec_note(e, e->live_track[pitch], 0, pitch, 0.0f);
   }
@@ -528,7 +537,10 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
       live_off(e, p); /* again before its off (or sustained): restruck */
     }
     if (e->song && daw_engine_track_index(e->song, e->midi_track, &t)) {
-      DAW_NOTE_EVENT on = {1, p, ev->value};
+      e->next_live_id = (e->next_live_id + 1) & ~DAW_NOTE_ID_LIVE;
+      e->next_live_id += !e->next_live_id;
+      e->live_id[p] = DAW_NOTE_ID_LIVE | e->next_live_id;
+      DAW_NOTE_EVENT on = {1, p, ev->value, e->live_id[p]};
       live_note(e, (uint32_t)t, &on);
       rec_note(e, e->midi_track, 1, p, ev->value);
       e->live_track[p] = e->midi_track;
@@ -561,14 +573,20 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
                ev->data1 == DAW_MIDI_CC_ALL_SOUND_OFF) {
       live_all_off(e);
     } else {
-      controller(e, ev->data1, ev->value);
+      controller(e, ev, DAW_EV_CC);
     }
     break;
   case DAW_MIDI_PRESSURE:
-    controller(e, DAW_CTL_PRESSURE, ev->value);
+    controller(e, ev, DAW_EV_PRESSURE);
     break;
   case DAW_MIDI_BEND:
-    controller(e, DAW_CTL_BEND, ev->value);
+    controller(e, ev, DAW_EV_BEND);
+    break;
+  case DAW_MIDI_POLY_PRESSURE:
+    controller(e, ev, DAW_EV_POLY_PRESSURE);
+    break;
+  case DAW_MIDI_PROGRAM:
+    controller(e, ev, DAW_EV_PROGRAM);
     break;
   default:
     break;
@@ -731,9 +749,13 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
           daw_score_take(sc, e->next, e->pos, &span, DAW_PLAN_NOTES_AT);
       for (; e->next < to; e->next++) {
         const DAW_EVENT *ev = &sc->events[e->next];
-        note_at(s, ev->track,
-                ev->frame > e->pos ? (uint32_t)(ev->frame - e->pos) : 0,
-                &ev->ev);
+        const uint32_t at =
+            ev->frame > e->pos ? (uint32_t)(ev->frame - e->pos) : 0;
+        if (ev->ctl) {
+          daw_plan_ctl_at(s->plan, ev->track, at, &ev->c);
+        } else {
+          note_at(s, ev->track, at, &ev->ev);
+        }
       }
     }
     const uint32_t seg = (uint32_t)span;

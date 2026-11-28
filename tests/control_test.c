@@ -254,7 +254,7 @@ static void test_engine(void) {
     DAW_ENGINE *e = daw_engine_new(RATE);
     daw_engine_install(e, r.p, err, sizeof err);
     daw_engine_midi_track(e, r.t->id);
-    daw_engine_note(e, r.t->id, (DAW_NOTE_EVENT){1, 48, 1.0f});
+    daw_engine_note(e, r.t->id, (DAW_NOTE_EVENT){1, 48, 1.0f, 0});
     daw_rt_guarded = 1;
     daw_engine_process(e, out[k], 512);
     daw_rt_guarded = 0;

@@ -11,6 +11,7 @@
 #include "engine/stream.h"
 #include "late_device.h"
 #include "rt_guard.h"
+#include "taker_device.h"
 
 /* The tree: groups, mute and solo, racks with zones and the selector,
  * nested, in the order the plan sums them. Every comparison is exact:
@@ -498,6 +499,96 @@ static void test_sidechain(void) {
 
 /* d5a: a fader moved while it plays glides there (20 ms), on the
  * realtime side's rules; the master's (id 0) too */
+/* m1: MIDI's other events to a track's instruments at their offsets,
+ * in order -- each instrument once, past the track's MIDI effects; a
+ * controller the type maps (CC 74) as its parameter's change instead; a
+ * poly pressure only to the zone its key is in, played as the zone plays
+ * it; the queues empty the next block -- under rt_guard */
+static void test_ctl_events(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *a = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&a->chain, "daw.pitch");
+  DAW_DEVICE *r = daw_chain_add(&a->chain, DAW_INSTRUMENT_RACK);
+  DAW_CHAIN *lo = daw_rack_add_chain(r, "low");
+  DAW_CHAIN *hi = daw_rack_add_chain(r, "high");
+  lo->key_hi = 59;
+  hi->key_lo = 60;
+  const DAW_DEVICE *ta = taker(lo), *tb = taker(hi);
+  DAW_TRACK *b = daw_track_add(p, "b", DAW_TRACK_MIDI, -1);
+  DAW_DEVICE *mr = daw_chain_add(&b->chain, DAW_MIDI_RACK);
+  daw_rack_add_chain(mr, "one");
+  daw_rack_add_chain(mr, "two");
+  const DAW_DEVICE *tc = taker(&b->chain);
+  char err[256];
+  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  DAW_TEST_ASSERT(pl != NULL, "built (%s)", pl ? "" : err);
+  if (!pl) {
+    daw_project_free(p);
+    return;
+  }
+  DAW_TRANSPORT tr;
+  daw_transport_at(&tr, &p->tempo, p->rate, 0, 1);
+  static float out[256 * 2];
+  const DAW_CTL_EVENT cc7 = {.kind = DAW_EV_CC, .number = 7, .value = 0.5f};
+  const DAW_CTL_EVENT cc74 = {
+      .kind = DAW_EV_CC, .number = TAKER_CC, .value = 0.25f};
+  const DAW_CTL_EVENT poly = {
+      .kind = DAW_EV_POLY_PRESSURE, .number = 64, .id = 9, .value = 0.75f};
+  const DAW_CTL_EVENT prog = {
+      .kind = DAW_EV_PROGRAM, .number = 5, .id = 3 << 7 | 1};
+  const DAW_CTL_EVENT wheel = {.kind = DAW_EV_CC, .number = 1, .value = 1.0f};
+  daw_rt_guarded = 1;
+  daw_plan_start(pl);
+  daw_plan_ctl_at(pl, 0, 10, &cc7);
+  daw_plan_ctl_at(pl, 0, 20, &cc74);
+  daw_plan_ctl_at(pl, 0, 30, &poly);
+  daw_plan_ctl(pl, 0, &prog); /* at 0: ahead of the rest */
+  daw_plan_ctl_at(pl, 1, 5, &wheel);
+  daw_plan_process(pl, out, 256, &tr);
+  daw_rt_guarded = 0;
+  const TAKER_ST *sa = daw_plan_state(pl, ta->id);
+  const TAKER_ST *sb = daw_plan_state(pl, tb->id);
+  const TAKER_ST *sc = daw_plan_state(pl, tc->id);
+  DAW_TEST_ASSERT(sa && sb && sc, "the takers in the plan");
+  if (sa && sb && sc) {
+    DAW_TEST_ASSERT(
+        sa->n_ctls == 2 && sa->ctls[0].offset == 0 &&
+            sa->ctls[0].ev.kind == DAW_EV_PROGRAM &&
+            sa->ctls[0].ev.number == 5 && sa->ctls[0].ev.id == (3 << 7 | 1) &&
+            sa->ctls[1].offset == 10 && sa->ctls[1].ev.number == 7 &&
+            sa->ctls[1].ev.value == 0.5f,
+        "the low zone: the program at 0 (its bank), CC 7 at 10 -- "
+        "past the MIDI effect, no poly pressure (%u)",
+        sa->n_ctls);
+    DAW_TEST_ASSERT(sb->n_ctls == 3 && sb->ctls[2].offset == 30 &&
+                        sb->ctls[2].ev.kind == DAW_EV_POLY_PRESSURE &&
+                        sb->ctls[2].ev.number == 64 && sb->ctls[2].ev.id == 9 &&
+                        sb->ctls[2].ev.value == 0.75f,
+                    "the high zone: the same and the poly pressure at 30, its "
+                    "note's id (%u)",
+                    sb->n_ctls);
+    DAW_TEST_ASSERT(sa->n_params == 1 && sa->params[0].offset == 20 &&
+                        sa->params[0].index == 0 &&
+                        sa->params[0].value == 0.25f && sb->n_params == 1,
+                    "CC 74 the type maps: its parameter at 20, not an event");
+    DAW_TEST_ASSERT(
+        sc->n_ctls == 1 && sc->ctls[0].offset == 5 &&
+            sc->ctls[0].ev.number == 1 && sc->n_params == 0,
+        "behind a MIDI rack's two chains: once (%u), track a's none",
+        sc->n_ctls);
+  }
+  daw_rt_guarded = 1;
+  daw_plan_process(pl, out, 256, &tr);
+  daw_rt_guarded = 0;
+  DAW_TEST_ASSERT(sa && sa->n_ctls == 2 && sa->n_params == 1,
+                  "nothing again the next block");
+  DAW_TEST_ASSERT(daw_plan_dropped(pl) == 0, "nothing dropped");
+  DAW_TEST_ASSERT(daw_rt_violations == 0, "no allocation or lock (%d)",
+                  daw_rt_violations);
+  daw_plan_free(pl);
+  daw_project_free(p);
+}
+
 static void test_live_fader(void) {
   DAW_PROJECT *p = project();
   DAW_TRACK *t = daw_track_add(p, "a", DAW_TRACK_MIDI, -1);
@@ -1216,7 +1307,7 @@ static void test_sleep(void) {
     }
     daw_plan_start(pl);
     daw_rt_guarded = 1;
-    const DAW_NOTE_EVENT on = {1, 60, 1.0f}, off = {0, 60, 0.0f};
+    const DAW_NOTE_EVENT on = {1, 60, 1.0f, 0}, off = {0, 60, 0.0f, 0};
     int64_t f = 0;
     g_count = 0;
     daw_plan_note(pl, 0, &on);
@@ -2046,6 +2137,7 @@ int main(void) {
   test_sum();
   test_mute_and_solo();
   test_instrument_rack_zones();
+  test_ctl_events();
   test_selector_and_chain_solo();
   test_effect_rack();
   test_racks_nest();

@@ -264,6 +264,8 @@ struct DAW_ENGINE {
   uint32_t n_live, next_live;
   uint32_t midi_track;
   uint32_t live_track[128];
+  uint32_t live_id[128]; /* a sounding live note's id (its off carries it) */
+  uint32_t next_live_id; /* the last one given, DAW_NOTE_ID_LIVE off */
   uint64_t live_on[2], sustained[2];
   int sustain;
 };

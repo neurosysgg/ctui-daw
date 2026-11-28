@@ -117,11 +117,15 @@ void daw_plan_note(DAW_PLAN *pl, size_t track, const DAW_NOTE_EVENT *ev);
 void daw_plan_note_at(DAW_PLAN *pl, size_t track, uint32_t offset,
                       const DAW_NOTE_EVENT *ev);
 
-/* realtime: a MIDI controller (device.h's numbering) for track's
- * instruments, as the parameter change each one maps it to (midi_param),
- * at the start of the next process */
-void daw_plan_controller(DAW_PLAN *pl, size_t track, uint32_t controller,
-                         float value);
+/* realtime: a MIDI event other than a note (device.h's DAW_CTL_EVENT)
+ * for track's instruments (the project's index), at offset frames into
+ * the next process: each instrument once (a poly pressure to the zones
+ * its key is in) -- as the parameter change its type maps it to
+ * (midi_param), else into its process's ctls. A track's MIDI effects
+ * pass it by. In order of offset, after any at the same one */
+void daw_plan_ctl_at(DAW_PLAN *pl, size_t track, uint32_t offset,
+                     const DAW_CTL_EVENT *ev);
+void daw_plan_ctl(DAW_PLAN *pl, size_t track, const DAW_CTL_EVENT *ev);
 
 /* the UI side's, before the plan plays (the engine's plans; a render's
  * stay awake: offline, every bit computed): an effect whose inputs stay

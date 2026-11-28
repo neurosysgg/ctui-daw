@@ -202,7 +202,8 @@ static void node_run(NODE *nd, float *x, uint32_t frames) {
     in[i] = (DAW_BUS){NULL, 2, 0, 0};
     out[i] = (DAW_BUS){NULL, 2, 0, 0};
   }
-  DAW_PROCESS p = {x, frames, NULL, 0, NULL, 0, &nd->tr, in, ni, out, no, NULL};
+  DAW_PROCESS p = {x,  frames, NULL, 0,  NULL, 0,    &nd->tr,
+                   in, ni,     out,  no, NULL, NULL, 0};
   nd->t->process(nd->st, &p);
   nd->tr.frame += frames;
 }

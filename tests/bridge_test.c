@@ -145,7 +145,8 @@ static DAW_TRANSPORT tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0,
 static void run(const DAW_DEVICE_TYPE *t, void *st, float *io, uint32_t n,
                 const DAW_PARAM_AT *params, uint32_t np,
                 const DAW_NOTE_AT *notes, uint32_t nn) {
-  DAW_PROCESS p = {io, n, notes, nn, params, np, &tr, NULL, 0, NULL, 0, NULL};
+  DAW_PROCESS p = {io,   n, notes, nn, params, np,   &tr,
+                   NULL, 0, NULL,  0,  NULL,   NULL, 0};
   t->process(st, &p);
 }
 
@@ -342,7 +343,7 @@ static void test_behind(void) {
   drop(gain_t, st);
   /* an instrument: silent while it loads */
   st = inst(sine_t, &behind, NULL, 1);
-  DAW_NOTE_AT on = {0, {1, 69, 0.8f}};
+  DAW_NOTE_AT on = {0, {1, 69, 0.8f, 0}};
   ramp(io, FRAMES);
   run(sine_t, st, io, FRAMES, NULL, 0, &on, 1);
   float m = 0.0f;
@@ -460,7 +461,7 @@ static void test_sine(void) {
   void *st = inst(sine_t, &offline, NULL, 1);
   float io[FRAMES * 2];
   memset(io, 0x7f, sizeof io); /* an instrument writes all of it */
-  DAW_NOTE_AT notes[2] = {{10, {1, 69, 1.0f}}, {200, {0, 69, 0.0f}}};
+  DAW_NOTE_AT notes[2] = {{10, {1, 69, 1.0f, 0}}, {200, {0, 69, 0.0f, 0}}};
   run(sine_t, st, io, FRAMES, NULL, 0, notes, 2);
   /* the plugin's own arithmetic, here */
   int ok = 1;
@@ -477,7 +478,7 @@ static void test_sine(void) {
 
   /* a note held while blocks go late isn't left on: let go meanwhile,
    * the plugin's told at the next block it hears */
-  DAW_NOTE_AT on = {0, {1, 60, 1.0f}};
+  DAW_NOTE_AT on = {0, {1, 60, 1.0f, 0}};
   run(sine_t, st, io, FRAMES, NULL, 0, &on, 1);
   DAW_BRIDGE *b = daw_bridge_of(st);
   int heard = 0;
@@ -496,7 +497,7 @@ static void test_sine(void) {
     heard |= io[i] != 0;
   }
   DAW_PARAM_AT stall = {0, 1, 1.0f};
-  DAW_NOTE_AT off = {0, {0, 60, 0.0f}};
+  DAW_NOTE_AT off = {0, {0, 60, 0.0f, 0}};
   run(sine_t, st, io, FRAMES, &stall, 1, NULL, 0);
   run(sine_t, st, io, FRAMES, NULL, 0, &off, 1);
   usleep(100000);
@@ -826,7 +827,7 @@ static void test_realtime(void) {
   }
   void *st = inst(sine_t, &live, NULL, 1);
   float io[FRAMES * 2];
-  DAW_NOTE_AT on = {0, {1, 64, 0.5f}};
+  DAW_NOTE_AT on = {0, {1, 64, 0.5f, 0}};
   DAW_PARAM_AT lv = {5, 0, 0.75f};
   run(sine_t, st, io, FRAMES, NULL, 0, NULL, 0); /* the parameters go */
   atomic_store(&daw_rt_violations, 0);
@@ -906,7 +907,7 @@ static void test_latency_restart(void) {
   DAW_BRIDGE *b = daw_bridge_of(st);
   float io[FRAMES * 2];
   DAW_PARAM_AT late = {0, 4, 1.0f};
-  DAW_NOTE_AT on = {0, {1, 69, 1.0f}};
+  DAW_NOTE_AT on = {0, {1, 69, 1.0f, 0}};
   const int zero = b && daw_bridge_latency(st) == 0;
   run(sine_t, st, io, FRAMES, &late, 1, NULL, 0);
   const int moved = latency_is(st, 64);

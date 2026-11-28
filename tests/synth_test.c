@@ -70,7 +70,7 @@ static void play(void *st, float *out, uint32_t frames, const EV *ev, int n,
       if (ev[next].note >= 0) {
         notes[nn++] = (DAW_NOTE_AT){
             off,
-            {ev[next].value > 0.0f, (uint8_t)ev[next].note, ev[next].value}};
+            {ev[next].value > 0.0f, (uint8_t)ev[next].note, ev[next].value, 0}};
       } else {
         params[np++] = (DAW_PARAM_AT){off, ev[next].param, ev[next].value};
       }
@@ -94,7 +94,9 @@ static void play(void *st, float *out, uint32_t frames, const EV *ev, int n,
                      0,
                      NULL,
                      0,
-                     NULL};
+                     NULL,
+                     NULL,
+                     0};
     daw_rt_guarded = 1;
     T->process(st, &p);
     daw_rt_guarded = 0;

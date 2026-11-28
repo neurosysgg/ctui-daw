@@ -353,7 +353,7 @@ static int stays_asleep(const DAW_PLAN *pl, INST *in, float peak) {
     in->quiet = 0;
     return 0;
   }
-  if (in->n_notes || in->n_params) {
+  if (in->n_notes || in->n_params || in->n_ctls) {
     in->asleep = 0;
     return 0;
   }
@@ -401,9 +401,19 @@ static int run_begin(DAW_PLAN *pl, const SCRATCH *sc, INST *in, float *io,
   for (uint32_t k = 0; k < in->n_out; k++) {
     in->out[k].data = k == 0 ? io : sc->discard;
   }
-  pk->pr = (DAW_PROCESS){io,         frames,       in->notes, in->n_notes,
-                         in->params, in->n_params, transport, in->in,
-                         in->n_in,   in->out,      in->n_out, NULL};
+  pk->pr = (DAW_PROCESS){.io = io,
+                         .frames = frames,
+                         .notes = in->notes,
+                         .n_notes = in->n_notes,
+                         .params = in->params,
+                         .n_params = in->n_params,
+                         .transport = transport,
+                         .inputs = in->in,
+                         .n_inputs = in->n_in,
+                         .outputs = in->out,
+                         .n_outputs = in->n_out,
+                         .ctls = in->ctls,
+                         .n_ctls = in->n_ctls};
   return 1;
 }
 
@@ -413,7 +423,7 @@ static void run_end(DAW_PLAN *pl, INST *in, const PARK *pk) {
     maybe_sleep(pl, in, pk->peak, pk->pr.io, pk->pr.frames,
                 pk->pr.transport->rate);
   }
-  in->n_notes = in->n_params = 0;
+  in->n_notes = in->n_params = in->n_ctls = 0;
   /* its latency moved (a lookahead switched, a plugin's restart): the UI
    * builds the plan again (d9c) */
   if (in->type->latency) {

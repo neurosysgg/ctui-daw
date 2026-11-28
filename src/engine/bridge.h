@@ -28,7 +28,7 @@
 #include "device.h"
 
 #define DAW_BRIDGE_MAGIC 0x33545356u /* "VST3" */
-#define DAW_BRIDGE_VERSION 2
+#define DAW_BRIDGE_VERSION 3
 #define DAW_BRIDGE_NOTES 256    /* note events a block carries */
 #define DAW_BRIDGE_CHANGES 1024 /* parameter changes a block carries */
 #define DAW_BRIDGE_CHANNELS 8   /* a bus's channels the block holds */

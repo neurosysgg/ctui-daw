@@ -138,7 +138,7 @@ static void test_thread(const float *whole) {
   a->tracks[0]->clips[0]->n_notes = 1;
   static float ref[2 * RATE * 4], got[2 * RATE * 4];
   size_t n = render(a, NULL, ref, RATE * 4);
-  DAW_NOTE_EVENT on = {1, 60, 1.0f};
+  DAW_NOTE_EVENT on = {1, 60, 1.0f, 0};
   daw_plan_note(pl, 0, &on);
   DAW_TRANSPORT tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0,
                       0,    0, 4, 0.0, NULL,  0, 0};
@@ -149,7 +149,7 @@ static void test_thread(const float *whole) {
     if (at <= off_at && at + k > off_at) {
       k = off_at - (uint32_t)at; /* the note off on its frame */
       if (k == 0) {
-        DAW_NOTE_EVENT off = {0, 60, 0.0f};
+        DAW_NOTE_EVENT off = {0, 60, 0.0f, 0};
         daw_plan_note(pl, 0, &off);
         k = n - at < 512 ? (uint32_t)(n - at) : 512;
       }
@@ -167,7 +167,7 @@ static void test_thread(const float *whole) {
   (void)whole;
 
   /* an instance freed with a voice still on: fini lets its slot go */
-  DAW_NOTE_EVENT again = {1, 64, 1.0f};
+  DAW_NOTE_EVENT again = {1, 64, 1.0f, 0};
   daw_plan_note(pl, 0, &again);
   daw_plan_process(pl, got, 256, &tr);
   daw_streamer_free(r); /* the thread stopped: the pump's turn */

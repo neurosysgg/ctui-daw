@@ -9,6 +9,7 @@
 #include "daw_test.h"
 #include "engine/engine.h"
 #include "rt_guard.h"
+#include "taker_device.h"
 
 #define RATE 48000
 #define LEN 2048
@@ -75,10 +76,10 @@ static void test_offset(void) {
   DAW_ENGINE *f = engine(p, 0);
   process(f, y, 64);
   process(f, y + 64 * 2, 100);
-  daw_engine_note(f, a, (DAW_NOTE_EVENT){1, 60, 100 / 127.0f});
+  daw_engine_note(f, a, (DAW_NOTE_EVENT){1, 60, 100 / 127.0f, 0});
   process(f, y + 164 * 2, 412);
   process(f, y + 576 * 2, 400);
-  daw_engine_note(f, a, (DAW_NOTE_EVENT){0, 60, 0.0f});
+  daw_engine_note(f, a, (DAW_NOTE_EVENT){0, 60, 0.0f, 0});
   process(f, y + 976 * 2, LEN - 976);
   DAW_TEST_ASSERT(!silent(x, LEN * 2) && memcmp(x, y, sizeof x) == 0,
                   "a live note on its frame: the command's bits at that cut");
@@ -93,7 +94,7 @@ static void test_offset(void) {
   process(e, x + 256 * 2, 256);
   f = engine(p, 0);
   process(f, y, 255);
-  daw_engine_note(f, a, (DAW_NOTE_EVENT){1, 60, 100 / 127.0f});
+  daw_engine_note(f, a, (DAW_NOTE_EVENT){1, 60, 100 / 127.0f, 0});
   process(f, y + 255 * 2, 257);
   DAW_TEST_ASSERT(memcmp(x, y, 512 * 2 * sizeof(float)) == 0,
                   "an offset past the cycle plays at its last frame");
@@ -117,9 +118,9 @@ static int same_as_off_at(DAW_ENGINE *e, const DAW_PROJECT *p, uint32_t t,
   static float x[LEN * 2], y[LEN * 2];
   process(e, x, LEN);
   DAW_ENGINE *f = engine((DAW_PROJECT *)p, 0);
-  daw_engine_note(f, t, (DAW_NOTE_EVENT){1, 60, 100 / 127.0f});
+  daw_engine_note(f, t, (DAW_NOTE_EVENT){1, 60, 100 / 127.0f, 0});
   process(f, y, cut);
-  daw_engine_note(f, t, (DAW_NOTE_EVENT){0, 60, 0.0f});
+  daw_engine_note(f, t, (DAW_NOTE_EVENT){0, 60, 0.0f, 0});
   process(f, y + cut * 2, LEN - cut);
   daw_engine_free(f);
   return !silent(x, LEN * 2) && memcmp(x, y, sizeof x) == 0;
@@ -157,9 +158,9 @@ static void test_pedal_and_tracks(void) {
   midi(e, &off, 1);
   DAW_ENGINE *f = engine(p, 0);
   static float y[LEN * 2];
-  daw_engine_note(f, a, (DAW_NOTE_EVENT){1, 60, 100 / 127.0f});
+  daw_engine_note(f, a, (DAW_NOTE_EVENT){1, 60, 100 / 127.0f, 0});
   process(f, y, 500);
-  daw_engine_note(f, a, (DAW_NOTE_EVENT){0, 60, 0.0f});
+  daw_engine_note(f, a, (DAW_NOTE_EVENT){0, 60, 0.0f, 0});
   process(e, x + 500 * 2, LEN - 500);
   process(f, y + 500 * 2, LEN - 500);
   DAW_TEST_ASSERT(memcmp(x, y, sizeof x) == 0,
@@ -192,8 +193,56 @@ static void test_seen(void) {
   daw_project_free(p);
 }
 
+/* m1: a keyboard's other events reach the MIDI track's instrument at
+ * their frames as they came -- a poly pressure with its note's id, a
+ * program with no bank -- CC 74, which its type maps, as its parameter;
+ * its notes numbered, an off with its on's id, a new note a new one */
+static void test_ctls(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  taker(&t->chain);
+  DAW_ENGINE *e = engine(p, t->id);
+  static float x[256 * 2];
+  DAW_MIDI_EVENT in[] = {ev(4, DAW_MIDI_NOTE_ON, 60, 0.5f),
+                         ev(8, DAW_MIDI_POLY_PRESSURE, 60, 0.25f),
+                         ev(12, DAW_MIDI_CC, TAKER_CC, 0.5f),
+                         ev(16, DAW_MIDI_CC, 7, 0.75f),
+                         ev(20, DAW_MIDI_BEND, 0, -1.0f),
+                         ev(24, DAW_MIDI_PROGRAM, 9, 0.0f),
+                         ev(28, DAW_MIDI_PRESSURE, 0, 0.5f),
+                         ev(30, DAW_MIDI_NOTE_OFF, 60, 0.0f),
+                         ev(40, DAW_MIDI_NOTE_ON, 62, 0.5f)};
+  midi(e, in, 9);
+  process(e, x, 256);
+  const float l[] = {x[8],  x[16], x[24], x[32], x[40],
+                     x[48], x[56], x[60], x[80]};
+  const float r[] = {x[9],  x[17], x[25], x[33], x[41],
+                     x[49], x[57], x[61], x[81]};
+  DAW_TEST_ASSERT(l[0] == 1060 && r[0] == 1 && l[7] == 2060 && r[7] == 1 &&
+                      l[8] == 1062 && r[8] == 2,
+                  "notes numbered live: 60's on and off 1, 62's 2 (%g %g %g)",
+                  r[0], r[7], r[8]);
+  DAW_TEST_ASSERT(
+      l[1] == 10000 * (1 + DAW_EV_POLY_PRESSURE) + 60 && r[1] == 1.25f,
+      "the poly pressure at 8 with its note's id (%g %g)", l[1], r[1]);
+  DAW_TEST_ASSERT(l[2] == 100000 && r[2] == 0.5f,
+                  "CC 74 its parameter's change at 12 (%g)", l[2]);
+  DAW_TEST_ASSERT(l[3] == 10000 * (1 + DAW_EV_CC) + 7 && r[3] == 0.75f &&
+                      l[4] == 10000 * (1 + DAW_EV_BEND) && r[4] == -1.0f &&
+                      l[5] == 10000 * (1 + DAW_EV_PROGRAM) + 9 &&
+                      l[6] == 10000 * (1 + DAW_EV_PRESSURE) && r[6] == 0.5f,
+                  "CC 7, the bend, the program, the pressure at theirs (%g %g "
+                  "%g %g)",
+                  l[3], l[4], l[5], l[6]);
+  DAW_TEST_ASSERT(daw_rt_violations == 0, "no allocation or lock (%d)",
+                  daw_rt_violations);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_offset();
+  test_ctls();
   test_pedal_and_tracks();
   test_seen();
   return daw_test_summary();

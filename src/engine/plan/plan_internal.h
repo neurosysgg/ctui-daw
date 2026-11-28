@@ -212,6 +212,7 @@ typedef struct {
 /* an instance's events for its next process(): VST3's IEventList and
  * IParameterChanges, filled on the realtime thread */
 #define NOTE_QUEUE 128
+#define CTL_QUEUE 128
 #define PARAM_QUEUE_MIN 64
 
 typedef struct {
@@ -220,7 +221,8 @@ typedef struct {
   size_t st_size;       /* st's bytes: its type's size() */
   DAW_NOTE_AT *notes;   /* NOTE_QUEUE */
   DAW_PARAM_AT *params; /* param_cap */
-  uint32_t n_notes, n_params, param_cap;
+  DAW_CTL_AT *ctls;     /* CTL_QUEUE */
+  uint32_t n_notes, n_params, param_cap, n_ctls;
   uint32_t id;      /* the device's */
   const void *data; /* the device's (a sample, a keymap) */
   float *shadow;    /* what the instance was given last (the UI's copy) */
@@ -475,6 +477,7 @@ struct DAW_PLAN {
   size_t n_kept;
   uint32_t *by_id; /* the instances' indices, by device id */
   DAW_NOTE_AT *note_q;
+  DAW_CTL_AT *ctl_q;
   DAW_PARAM_AT *param_q;
   uint32_t dropped; /* events a full queue refused */
   RACK *racks;      /* by id */

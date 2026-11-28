@@ -31,11 +31,8 @@ typedef struct {
   DAW_NOTE_EVENT ev;
 } EV;
 
-#define ON(f, p, v)                                                            \
-  {                                                                            \
-    (f), { 1, (p), (v) }                                                       \
-  }
-#define OFF(f, p) {(f), {0, (p), 0.0f}}
+#define ON(f, p, v) {(f), {1, (p), (v), 0}}
+#define OFF(f, p) {(f), {0, (p), 0.0f, 0}}
 
 static void *make(const DAW_DEVICE_TYPE *t) {
   const DAW_SETUP s = {RATE, DAW_MAX_BLOCK, NULL, t, NULL, NULL};
@@ -904,7 +901,7 @@ static void test_midi_rack(void) {
     at += 256;                                                                 \
   } while (0)
   n_logged = 0;
-  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 60, 0.5f});
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 60, 0.5f, 0});
   BLOCK();
   int got[8];
   const int both =
@@ -915,8 +912,8 @@ static void test_midi_rack(void) {
                   "empty chain's 60, merged into the instrument");
   const DAW_PLAN_CHAIN mute = {1.0f, 0.0f, 1, 0};
   daw_plan_chain(pl, r->id, 0, &mute);
-  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){0, 60, 0.0f});
-  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 62, 0.5f});
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){0, 60, 0.0f, 0});
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 62, 0.5f, 0});
   n_logged = 0;
   BLOCK();
   int offs72 = 0, on74 = 0, on62 = 0;
@@ -936,12 +933,12 @@ static void test_midi_rack(void) {
   r->chains[0]->key_hi = 59;
   pl = daw_plan_build(p, NULL, err, sizeof err);
   n_logged = 0;
-  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 50, 0.5f});
-  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 60, 0.5f});
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 50, 0.5f, 0});
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 60, 0.5f, 0});
   BLOCK();
   const int zoned = ons(logged, n_logged, got, 8) == 1 && got[0] == 62;
   daw_plan_param(pl, r->id, DAW_RACK_SELECTOR, 100);
-  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 61, 0.5f});
+  daw_plan_note(pl, 0, &(DAW_NOTE_EVENT){1, 61, 0.5f, 0});
   n_logged = 0;
   BLOCK();
   const int sel = ons(logged, n_logged, got, 8) == 1 && got[0] == 61;
@@ -985,7 +982,7 @@ static void test_plan_gone(void) {
   daw_transport_at(&tr, &m, RATE, 0, 1);
   float buf[512 * 2];
   n_logged = 0;
-  daw_plan_note(a, 0, &(DAW_NOTE_EVENT){1, 60, 0.8f});
+  daw_plan_note(a, 0, &(DAW_NOTE_EVENT){1, 60, 0.8f, 0});
   daw_plan_process(a, buf, 512, &tr);
   const int on = n_logged == 1 && logged[0].ev.on == 1;
   daw_chain_remove(&p->tracks[0]->chain, 0);

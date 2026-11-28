@@ -669,26 +669,73 @@ int daw_plan_value(const DAW_PLAN *pl, uint32_t device_id, uint32_t index,
   return 1;
 }
 
-void daw_plan_controller(DAW_PLAN *pl, size_t track, uint32_t controller,
-                         float value) {
+/* ev at offset as the parameter in's type maps it to (midi_param); 0 if
+ * it maps none */
+static int mapped(DAW_PLAN *pl, INST *in, uint32_t offset,
+                  const DAW_CTL_EVENT *ev) {
+  float value;
+  const int controller = daw_ctl_controller(ev, &value);
+  const int k = controller >= 0 && in->type->midi_param
+                    ? in->type->midi_param(in->type, (uint32_t)controller)
+                    : -1;
+  if (k < 0 || (uint32_t)k >= in->type->n_params) {
+    return 0;
+  }
+  const DAW_PARAM_INFO *pi = &in->type->params[k];
+  /* a bend (-1..1) onto a parameter of 0..1 or so (a plugin's normalized
+   * one): its middle at rest */
+  if (controller == DAW_CTL_BEND && pi->min >= 0.0f) {
+    value = pi->min + (value + 1.0f) * 0.5f * (pi->max - pi->min);
+  }
+  daw_plan_set_at(pl, in, (uint32_t)k, daw_param_clamp(pi, value), offset);
+  return 1;
+}
+
+/* ev at offset into an instance's queue, after those at or before it */
+static void queue_ctl(DAW_PLAN *pl, INST *in, uint32_t offset,
+                      const DAW_CTL_EVENT *ev) {
+  if (in->n_ctls == CTL_QUEUE) {
+    pl->dropped++;
+    return;
+  }
+  uint32_t k = in->n_ctls++;
+  while (k > 0 && in->ctls[k - 1].offset > offset) {
+    in->ctls[k] = in->ctls[k - 1];
+    k--;
+  }
+  in->ctls[k] = (DAW_CTL_AT){offset, *ev};
+}
+
+void daw_plan_ctl_at(DAW_PLAN *pl, size_t track, uint32_t offset,
+                     const DAW_CTL_EVENT *ev) {
+  const int poly = ev->kind == DAW_EV_POLY_PRESSURE;
   for (size_t i = 0; i < pl->n_targets; i++) {
     const TARGET *t = &pl->targets[i];
-    INST *in = &pl->inst[t->inst];
-    int k = t->track == track && in->type->midi_param
-                ? in->type->midi_param(in->type, controller)
-                : -1;
-    /* an instrument behind several zones of one track: the same change */
-    if (k >= 0 && (uint32_t)k < in->type->n_params) {
-      const DAW_PARAM_INFO *pi = &in->type->params[k];
-      float v = value;
-      /* a bend (-1..1) onto a parameter of 0..1 or so (a plugin's
-       * normalized one): its middle at rest */
-      if (controller == DAW_CTL_BEND && pi->min >= 0.0f) {
-        v = pi->min + (value + 1.0f) * 0.5f * (pi->max - pi->min);
-      }
-      daw_plan_queue_param(pl, in, (uint32_t)k, daw_param_clamp(pi, v));
+    if (t->track != track ||
+        (poly && (ev->number < t->key_lo || ev->number > t->key_hi))) {
+      continue;
     }
+    /* an instrument behind several zones of one track: once (a poly
+     * pressure goes to each zone its key is in, played as the zone plays
+     * it) */
+    int seen = 0;
+    for (size_t j = 0; !poly && !seen && j < i; j++) {
+      seen = pl->targets[j].track == track && pl->targets[j].inst == t->inst;
+    }
+    INST *in = &pl->inst[t->inst];
+    if (seen || mapped(pl, in, offset, ev)) {
+      continue;
+    }
+    DAW_CTL_EVENT e = *ev;
+    if (poly && t->play >= 0) {
+      e.number = (uint16_t)t->play;
+    }
+    queue_ctl(pl, in, offset, &e);
   }
+}
+
+void daw_plan_ctl(DAW_PLAN *pl, size_t track, const DAW_CTL_EVENT *ev) {
+  daw_plan_ctl_at(pl, track, 0, ev);
 }
 
 void daw_plan_shadow(DAW_PLAN *pl, uint32_t device_id, uint32_t index,

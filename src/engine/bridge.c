@@ -181,7 +181,7 @@ static void notes(DEV *d, DAW_BRIDGE_SHM *s, const DAW_PROCESS *p) {
       during |= p->notes[j].ev.pitch == k && p->notes[j].ev.on == 0;
     }
     if (ended && !during) {
-      s->notes[n++] = (DAW_NOTE_AT){0, {0, (uint8_t)k, 0}};
+      s->notes[n++] = (DAW_NOTE_AT){0, {0, (uint8_t)k, 0, 0}};
       d->sent[k] = 0;
     }
   }
@@ -192,7 +192,7 @@ static void notes(DEV *d, DAW_BRIDGE_SHM *s, const DAW_PROCESS *p) {
     if (e->ev.on == DAW_NOTE_CHOKE) {
       for (uint32_t j = 0; j < 128 && n < DAW_BRIDGE_NOTES; j++) {
         if (on[j]) {
-          s->notes[n++] = (DAW_NOTE_AT){e->offset, {0, (uint8_t)j, 0}};
+          s->notes[n++] = (DAW_NOTE_AT){e->offset, {0, (uint8_t)j, 0, 0}};
           on[j] = 0;
         }
       }

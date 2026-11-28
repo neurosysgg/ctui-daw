@@ -736,7 +736,8 @@ static void test_edits(void) {
   void *st = (void *)daw_plan_state(pl, d->id);
   static float io[512 * 2];
   DAW_PARAM_AT pa = {0, 0, 0.7f};
-  DAW_PROCESS pr = {io, 512, NULL, 0, &pa, 1, NULL, NULL, 0, NULL, 0, NULL};
+  DAW_PROCESS pr = {io,   512, NULL, 0, &pa,  1,    NULL,
+                    NULL, 0,   NULL, 0, NULL, NULL, 0};
   DAW_TRANSPORT tr = {48000, 1, 0, 0.0, 120.0, 4, 0, 0,
                       0,     0, 4, 0.0, NULL,  0, 0};
   pr.transport = &tr;
@@ -791,13 +792,14 @@ static void test_controllers(void) {
   daw_plugins_adopt(p, pl);
   int64_t pos = 0;
   daw_plan_start(pl);
-  const DAW_NOTE_EVENT on = {1, 69, 1.0f}; /* held through */
+  const DAW_NOTE_EVENT on = {1, 69, 1.0f, 0}; /* held through */
   daw_plan_note(pl, 0, &on);
   blocks(pl, p, &pos, 2);
   const float full = blocks(pl, p, &pos, 4);
-  daw_plan_controller(pl, 0, 7, 0.25f);
+  daw_plan_ctl(
+      pl, 0, &(DAW_CTL_EVENT){.kind = DAW_EV_CC, .number = 7, .value = 0.25f});
   const float quarter = blocks(pl, p, &pos, 4);
-  daw_plan_controller(pl, 0, DAW_CTL_BEND, 0.0f);
+  daw_plan_ctl(pl, 0, &(DAW_CTL_EVENT){.kind = DAW_EV_BEND});
   const float half = blocks(pl, p, &pos, 4);
   DAW_TEST_ASSERT(full > 0.1f && fabsf(quarter / full - 0.25f) < 0.01f,
                   "CC 7 at 0.25: a quarter as loud (%.3f of %.3f)", quarter,

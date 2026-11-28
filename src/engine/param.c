@@ -184,3 +184,19 @@ int daw_notes_put(DAW_NOTES *out, uint32_t offset, DAW_NOTE_EVENT ev) {
   out->n++;
   return 1;
 }
+
+int daw_ctl_controller(const DAW_CTL_EVENT *ev, float *value) {
+  *value = ev->value;
+  switch (ev->kind) {
+  case DAW_EV_CC:
+    return ev->number < 128 ? ev->number : -1;
+  case DAW_EV_CC14:
+    return ev->number < 32 ? ev->number : -1;
+  case DAW_EV_PRESSURE:
+    return DAW_CTL_PRESSURE;
+  case DAW_EV_BEND:
+    return DAW_CTL_BEND;
+  default:
+    return -1;
+  }
+}

@@ -9,9 +9,11 @@
 
 #include "screen_internal.h"
 
-/* the part's rows: the ruler, the pitches, the velocities */
+/* the part's rows: the ruler, the pitches, the panel (the velocities or
+ * a lane: roll_lane.c) */
 int daw_screen_roll_rows(const SCREEN *s) {
-  return s->area_h - 2 > 0 ? s->area_h - 2 : 0;
+  const int n = s->area_h - 1 - daw_screen_roll_panel(s);
+  return n > 0 ? n : 0;
 }
 
 /* the grid's first column on the screen and its width */
@@ -226,8 +228,12 @@ void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   const int64_t dt = s->nd.on && s->nd.moved ? s->nd.dt : 0;
   const int dp = s->nd.on && s->nd.moved ? s->nd.dp : 0;
   const int vrow = s->area_row + 1 + rows;
-  daw_screen_fill(s, c, vrow, s->area_col, DAW_ROLL_KEYS_W, " ", &s->text);
-  daw_screen_put(s, c, vrow, s->area_col, "vel", &s->dim);
+  if (s->rlane_on) {
+    daw_screen_roll_lane_draw(s, c, vrow); /* a lane instead */
+  } else {
+    daw_screen_fill(s, c, vrow, s->area_col, DAW_ROLL_KEYS_W, " ", &s->text);
+    daw_screen_put(s, c, vrow, s->area_col, "vel", &s->dim);
+  }
   for (size_t i = 0; i < clip->n_notes; i++) {
     const DAW_NOTE *n = &clip->notes[i];
     const int sel = i < s->rsel.n && s->rsel.on[i];
@@ -265,7 +271,7 @@ void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
                        x == first ? "▏" : " ", st);
       }
     }
-    if (first >= 0) {
+    if (first >= 0 && !s->rlane_on) {
       static const char *const BARS[] = {"▁", "▂", "▃", "▄",
                                          "▅", "▆", "▇", "█"};
       int k = (int)(n->velocity * 8.0f);

@@ -432,6 +432,7 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                                       [TYPE_SAVE] = "Save the project in",
                                       [TYPE_RENAME] = "Track name",
                                       [TYPE_CLIP_NAME] = "Clip name",
+                                      [TYPE_LANE_CC] = "Lane's CC (0 .. 127)",
                                       [TYPE_MIXER] = "Volume (dB)",
                                       [TYPE_TEMPO] = "Tempo and meter",
                                       [TYPE_TEMPO_AT] = "Tempo / meter",
@@ -455,7 +456,7 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
         prompt, sizeof prompt, "%s: %s▏  Enter %s  Esc cancel", ask, s->text_in,
         s->typing_for == TYPE_RANGE || s->typing_for == TYPE_MIXER ||
                 s->typing_for == TYPE_TEMPO || s->typing_for == TYPE_TEMPO_AT ||
-                s->typing_for == TYPE_DEPTH
+                s->typing_for == TYPE_DEPTH || s->typing_for == TYPE_LANE_CC
             ? "set"
         : s->typing_for == TYPE_RENAME || s->typing_for == TYPE_CLIP_NAME
             ? "rename"

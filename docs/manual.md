@@ -326,8 +326,37 @@ the selected notes too.
 `b` is draw mode (✎ in the corner): a press draws a note, dragging makes it longer,
 and a press on a note takes it out.
 
-What a note lands on gives way on its pitch. Clips hold notes only: there are no
-controller or pitch-bend lanes.
+What a note lands on gives way on its pitch.
+
+### Controller lanes
+
+A clip also holds controller lanes: pitch bend, channel pressure, program
+changes, and any CC (a 14-bit CC from a file too). They play with the clip, to
+the track's instrument. A built-in device or plugin that maps a controller to a
+parameter gets it as that parameter's change. They move, copy and split with the
+clip, and a locate sends each lane's value there first.
+
+The panel under the notes shows the velocities or one lane. `shift+E` goes
+through them, and past the last opens a menu of new lanes: bend, pressure,
+program, the common CCs by name, and "CC number..." for any other. A lane is
+drawn as automation's line, its name and the value at the cursor on the left.
+
+| Key | Does |
+| --- | --- |
+| `shift+E` | the panel's next lane (past the last: a new one) |
+| `shift+A` | the keys to the lane shown, or back to the notes |
+| `Enter` | (the lane's keys) a point at the cursor, or the one there out |
+| `alt+↑` `↓` | the point's value (shift: finer); `ctrl+alt`: the segment bent |
+| `shift+J` | the segment's curve type (curves, hold, stairs, pulse, wave) |
+| `shift+←` `→` | the point a grid step along |
+| `Del` | the point out |
+
+With the mouse: click in a lane to make a point and drag to move it (alt: off the
+grid); right click a point to take it out, elsewhere to pick a new lane.
+
+A lane sends its value from the clip's start, then each change at its resolution
+(7 bits; 14 for bend), on a 1/64-beat grid along a moving segment. A program
+lane sends only at its points.
 
 ### The song's key
 

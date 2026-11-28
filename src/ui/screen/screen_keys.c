@@ -36,6 +36,8 @@ static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_CLIP_NAME) {
     s->typing = 0;
     daw_screen_rename_clip(s, s->text_in);
+  } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_LANE_CC) {
+    daw_screen_roll_lane_typed(s);
   } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_DEPTH) {
     daw_screen_depth_typed(s);
   } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_MIXER) {

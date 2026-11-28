@@ -1,0 +1,371 @@
+#define _POSIX_C_SOURCE 200809L
+
+/* The piano roll's panel under the notes (the MIDI update's m2): the
+ * velocities, or one of the clip's controller lanes (ui/roll.h's last
+ * section) as automation's line -- braille dots, its points marked, its
+ * name and the value at the cursor in the keyboard's column. shift+E goes
+ * through them (past the last: a menu of new lanes), shift+A gives the
+ * lane the keys (automation's: Enter, alt+arrows, shift+J, Del), the mouse
+ * makes and drags points. Every edit one command: the lane edited as an
+ * envelope, stored back into the clip. */
+
+#include <stdlib.h>
+
+#include "screen_internal.h"
+
+int daw_screen_roll_panel(const SCREEN *s) {
+  if (!s->rlane_on) {
+    return 1;
+  }
+  return s->area_h >= 14 ? 4 : (s->area_h >= 8 ? 2 : 1);
+}
+
+static void lane_changed(SCREEN *s) {
+  daw_screen_reinstall(s);
+  if (s->p->looping) {
+    daw_engine_loop(s->e, 1, s->p->loop[0], s->p->loop[1]);
+  }
+}
+
+/* the lane shown as an envelope (its points the caller's); 0 none or out
+ * of memory */
+static int lane_env(SCREEN *s, DAW_ENVELOPE *e) {
+  DAW_CLIP *c = s->roll_clip;
+  if (!s->rlane_on || !c || c->sample || !daw_roll_lane_env(c, s->rlane, e)) {
+    return 0;
+  }
+  return 1;
+}
+
+/* e stored as the lane, as one command labelled `label`; e freed */
+static void commit(SCREEN *s, DAW_ENVELOPE *e, const char *label,
+                   uint64_t merge) {
+  if (merge) {
+    daw_edit_begin(s->h, label, merge);
+  } else {
+    daw_screen_edit(s, label);
+  }
+  if (!daw_roll_lane_store(s->h, s->roll_clip, s->rlane, e)) {
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+  }
+  daw_screen_done(s);
+  free(e->points);
+  lane_changed(s);
+}
+
+static double lane_value(const DAW_CLIP *c, DAW_ROLL_LANE l, int64_t tick) {
+  size_t first;
+  const size_t n = daw_clip_ctl_lane(c, l.kind, l.number, &first);
+  const double v = daw_clip_ctl_at(c->ctls + first, n, tick);
+  return v < 0.0 ? daw_roll_lane_rest(l) : v;
+}
+
+void daw_screen_roll_lane_draw(SCREEN *s, CTUI_COMPOSITOR *c, int y) {
+  const DAW_CLIP *clip = s->roll_clip;
+  const int h = daw_screen_roll_panel(s), w = daw_screen_roll_w(s),
+            x0 = daw_screen_roll_col(s);
+  const DAW_ARR_VIEW *v = &s->roll.time;
+  char name[32], val[16];
+  daw_roll_lane_name(s->rlane, 1, name, sizeof name);
+  for (int r = 0; r < h; r++) {
+    daw_screen_fill(s, c, y + r, s->area_col, DAW_ROLL_KEYS_W, " ", &s->text);
+    daw_screen_fill(s, c, y + r, x0, w, " ", &s->frame);
+  }
+  daw_screen_put_cut(s, c, y, s->area_col, name, DAW_ROLL_KEYS_W,
+                     s->rlane_keys ? &s->sel : &s->dim);
+  daw_roll_lane_text(s->rlane, lane_value(clip, s->rlane, s->rtick), val,
+                     sizeof val);
+  if (h > 1) {
+    daw_screen_put_cut(s, c, y + 1, s->area_col, val, DAW_ROLL_KEYS_W,
+                       &s->text);
+  }
+  static unsigned char bits[1 << 14];
+  if (w <= 0 || w * h > (int)sizeof bits) {
+    return;
+  }
+  memset(bits, 0, (size_t)w * (size_t)h);
+  size_t first;
+  const size_t n =
+      daw_clip_ctl_lane(clip, s->rlane.kind, s->rlane.number, &first);
+  const DAW_CLIP_CTL *pts = clip->ctls + first;
+  /* two dots a cell, joined down to the last so a steep line stays whole */
+  int prev = -1;
+  for (int x = 0; n && x < 2 * w; x++) {
+    const int64_t tick =
+        daw_arr_col_tick(v, x / 2) + v->zoom * (2 * (x & 1) + 1) / 4;
+    const int d = daw_ui_env_dot(daw_clip_ctl_at(pts, n, tick), h);
+    const int lo = prev < 0 ? d : (prev < d ? prev + 1 : d);
+    const int hi = prev < 0 ? d : (prev > d ? prev - 1 : d);
+    for (int k = lo; k <= hi; k++) {
+      daw_screen_dot(bits, w, x, k);
+    }
+    prev = d;
+  }
+  for (int r = 0; r < h; r++) {
+    for (int x = 0; x < w; x++) {
+      const unsigned b = bits[r * w + x];
+      if (b) {
+        char u[4];
+        daw_screen_braille(u, b);
+        daw_screen_put(s, c, y + r, x0 + x, u, &s->accent);
+      }
+    }
+  }
+  for (size_t i = 0; i < n; i++) {
+    const int x = daw_arr_tick_col(v, pts[i].tick);
+    const int r = daw_ui_env_dot(pts[i].value, h) / 4;
+    if (x >= 0 && x < w && r >= 0 && r < h) {
+      daw_screen_put(s, c, y + r, x0 + x, "◆", &s->accent);
+    }
+  }
+  if (!n) {
+    daw_screen_put_cut(s, c, y + h / 2, x0 + 1,
+                       "empty: shift+A then Enter, or click to make a point",
+                       w - 1, &s->dim);
+  }
+  const int cc = daw_arr_tick_col(v, s->rtick);
+  if (s->rlane_keys && s->pane == PANE_DEVICES && cc >= 0 && cc < w) {
+    const int r = daw_ui_env_dot(lane_value(clip, s->rlane, s->rtick), h) / 4;
+    daw_screen_put(s, c, y + (r < h ? r : h - 1), x0 + cc, "▒", &s->sel);
+  }
+}
+
+static void show(SCREEN *s, DAW_ROLL_LANE l) {
+  char name[48];
+  s->rlane_on = 1;
+  s->rlane = l;
+  daw_roll_lane_name(l, 0, name, sizeof name);
+  snprintf(s->msg, sizeof s->msg,
+           "%s: shift+A its keys (Enter a point), shift+E the next.", name);
+}
+
+void daw_screen_roll_lane_next(SCREEN *s, int dir, int row, int col) {
+  const DAW_CLIP *c = s->roll_clip;
+  DAW_ROLL_LANE ls[64];
+  const int n = daw_roll_lanes(c, ls, 64);
+  int at = -1; /* the velocities */
+  for (int i = 0; s->rlane_on && i < n; i++) {
+    at =
+        ls[i].kind == s->rlane.kind && ls[i].number == s->rlane.number ? i : at;
+  }
+  at += dir;
+  if (at >= n || (dir < 0 && at < -1 && n == 0)) {
+    daw_screen_roll_lane_menu(s, row, col); /* past the last: a new one */
+    return;
+  }
+  if (at < -1) {
+    at = n - 1;
+  }
+  if (at < 0) {
+    s->rlane_on = s->rlane_keys = 0;
+    snprintf(s->msg, sizeof s->msg, "Velocities.");
+    return;
+  }
+  show(s, ls[at]);
+}
+
+void daw_screen_roll_lane_menu(SCREEN *s, int row, int col) {
+  int n;
+  const DAW_ROLL_LANE *ls = daw_roll_lane_menu(&n);
+  CTUI_POPMENU_ITEM *it = s->menu_items;
+  s->n_menu_text = 0;
+  int k = 0;
+  for (int i = 0; i < n && k < 30; i++) {
+    char name[48];
+    daw_roll_lane_name(ls[i], 0, name, sizeof name);
+    size_t first;
+    const int has =
+        daw_clip_ctl_lane(s->roll_clip, ls[i].kind, ls[i].number, &first) > 0;
+    it[k++] = (CTUI_POPMENU_ITEM){.label = daw_screen_menu_text(s, "%s", name),
+                                  .act = DAW_SCREEN_ACT_ROLL,
+                                  .arg = DAW_SCREEN_ROLL_LANE + i,
+                                  .flags = has ? CTUI_POPMENU_CHECKED : 0};
+    if (i == 2) {
+      it[k++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+    }
+  }
+  it[k++] = (CTUI_POPMENU_ITEM){.label = "CC &number...",
+                                .act = DAW_SCREEN_ACT_ROLL,
+                                .arg = DAW_SCREEN_ROLL_LANE_CC};
+  daw_screen_menu_show(s, k, row, col);
+}
+
+void daw_screen_roll_lane_pick(SCREEN *s, int act) {
+  if (act == DAW_SCREEN_ROLL_LANE_CC) {
+    s->text_in[0] = '\0';
+    s->typing = 1;
+    s->typing_for = TYPE_LANE_CC;
+    return;
+  }
+  int n;
+  const DAW_ROLL_LANE *ls = daw_roll_lane_menu(&n);
+  const int k = act - DAW_SCREEN_ROLL_LANE;
+  if (k >= 0 && k < n) {
+    show(s, ls[k]);
+  }
+}
+
+void daw_screen_roll_lane_typed(SCREEN *s) {
+  s->typing = 0;
+  char *end;
+  const long cc = strtol(s->text_in, &end, 10);
+  if (end == s->text_in || *end || cc < 0 || cc > 127) {
+    snprintf(s->msg, sizeof s->msg, "A CC is 0 .. 127.");
+    return;
+  }
+  show(s, (DAW_ROLL_LANE){DAW_EV_CC, (uint8_t)cc});
+}
+
+/* a value step: a 7-bit lane's one step (8 coarse), a 14-bit one's 64 */
+static float step_of(const SCREEN *s, int fine) {
+  const uint32_t steps = daw_clip_ctl_steps(s->rlane.kind);
+  const float one = (steps > 127 ? 64.0f : 1.0f) / (float)steps;
+  return fine ? one : 8.0f * one;
+}
+
+int daw_screen_roll_lane_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  const int shift = (k->mods & CTUI_MOD_SHIFT) != 0;
+  const int alt = (k->mods & CTUI_MOD_ALT) != 0;
+  const int ctrl = (k->mods & CTUI_MOD_CTRL) != 0;
+  DAW_ENVELOPE e;
+  if (!s->rlane_keys || !lane_env(s, &e)) {
+    return 0;
+  }
+  const int64_t zoom = s->roll.time.zoom;
+  const int at = daw_ui_env_point_at(&e, s->rtick, zoom);
+  int done = 1;
+  if (k->type == CTUI_KEY_ENTER && !ctrl) {
+    daw_ui_env_toggle(NULL, &e, s->rtick,
+                      (float)lane_value(s->roll_clip, s->rlane, s->rtick));
+    commit(s, &e, "Lane point", 0);
+    return 1;
+  }
+  if ((k->type == CTUI_KEY_UP || k->type == CTUI_KEY_DOWN) && alt) {
+    const int dir = k->type == CTUI_KEY_UP ? 1 : -1;
+    if (ctrl) {
+      const int seg = daw_ui_env_segment(&e, s->rtick);
+      if (seg >= 0) {
+        float cv = e.points[seg].curve + 0.1f * (float)dir;
+        cv = cv < -1.0f ? -1.0f : (cv > 1.0f ? 1.0f : cv);
+        daw_ui_env_curve(NULL, &e, (size_t)seg, cv);
+        commit(s, &e, "Lane curve", 0);
+        return 1;
+      }
+    } else if (at >= 0) {
+      daw_ui_env_move(NULL, &e, (size_t)at, e.points[at].tick,
+                      e.points[at].value + (float)dir * step_of(s, shift));
+      commit(s, &e, "Lane point value", 0);
+      return 1;
+    }
+    snprintf(s->msg, sizeof s->msg, "No point at the cursor.");
+  } else if ((k->type == CTUI_KEY_LEFT || k->type == CTUI_KEY_RIGHT) && shift &&
+             !alt && !ctrl) {
+    if (at >= 0) {
+      const int dir = k->type == CTUI_KEY_LEFT ? -1 : 1;
+      const int64_t to = daw_screen_roll_step(s, s->rtick, dir);
+      daw_ui_env_move(NULL, &e, (size_t)at, to < 0 ? 0 : to,
+                      e.points[at].value);
+      s->rtick = e.points[at].tick;
+      commit(s, &e, "Move lane point", 0);
+      return 1;
+    }
+    snprintf(s->msg, sizeof s->msg, "No point at the cursor.");
+  } else if (k->type == CTUI_KEY_DELETE ||
+             (k->type == CTUI_KEY_CHAR && (k->ch == 0x7f || k->ch == 0x08))) {
+    if (at >= 0) {
+      daw_ui_env_remove(NULL, &e, (size_t)at);
+      commit(s, &e, "Delete lane point", 0);
+      return 1;
+    }
+    snprintf(s->msg, sizeof s->msg, "No point at the cursor.");
+  } else if (k->type == CTUI_KEY_CHAR && k->ch == 'J') {
+    const int seg = daw_ui_env_segment(&e, s->rtick);
+    if (seg >= 0) {
+      const uint8_t sh = (uint8_t)((e.points[seg].shape + 1) % DAW_AUTO_SHAPES);
+      daw_ui_env_set_shape(NULL, &e, (size_t)seg, sh);
+      snprintf(s->msg, sizeof s->msg, "%s.", daw_env_shape_label(sh));
+      commit(s, &e, "Lane curve type", 0);
+      return 1;
+    }
+    snprintf(s->msg, sizeof s->msg, "Not between two points.");
+  } else if (k->type == CTUI_KEY_ESC) {
+    s->rlane_keys = 0;
+  } else {
+    done = 0;
+  }
+  free(e.points);
+  return done;
+}
+
+/* the value a cell row of the panel stands for (its middle dot) */
+static float row_value(const SCREEN *s, int gr) {
+  const int h = daw_screen_roll_panel(s);
+  return (float)daw_ui_env_dot_value(gr * 4 + 2, h);
+}
+
+void daw_screen_roll_lane_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                                int gr, int gc) {
+  DAW_ENVELOPE e;
+  if (!lane_env(s, &e)) {
+    return;
+  }
+  const DAW_ARR_VIEW *v = &s->roll.time;
+  const int64_t col = daw_arr_col_tick(v, gc);
+  const int at = daw_ui_env_point_at(&e, col, v->zoom);
+  if (m->button == 2) { /* right: the point there out, else a new lane */
+    if (at >= 0) {
+      daw_ui_env_remove(NULL, &e, (size_t)at);
+      commit(s, &e, "Delete lane point", 0);
+    } else {
+      free(e.points);
+      daw_screen_roll_lane_menu(s, m->row, m->col);
+    }
+    return;
+  }
+  const int64_t tick =
+      daw_screen_snaps(s, 1, m->mods) ? daw_screen_roll_snap(s, col, -1) : col;
+  s->rtick = tick;
+  s->gesture++;
+  if (at >= 0) {
+    free(e.points);
+    s->ld.on = 1;
+    s->ld.at = at;
+    ctui_pointer_shape("move");
+    return;
+  }
+  const int k = daw_ui_env_add(NULL, &e, tick, row_value(s, gr));
+  commit(s, &e, "Lane point",
+         ((uint64_t)(uintptr_t)s->roll_clip * 37u) ^ (s->gesture << 1));
+  s->ld.on = k >= 0;
+  s->ld.at = k;
+}
+
+int daw_screen_roll_lane_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                              int col) {
+  daw_screen_roll_check(s);
+  DAW_ENVELOPE e;
+  if (m->action == CTUI_MOUSE_RELEASE || m->button < 0 || !lane_env(s, &e)) {
+    s->ld.on = 0;
+    s->gesture++;
+    ctui_pointer_shape("default");
+    return 1;
+  }
+  if (m->action != CTUI_MOUSE_MOTION || s->ld.at >= (int)e.n_points) {
+    free(e.points);
+    return 1;
+  }
+  const int y0 = s->area_row + 1 + daw_screen_roll_rows(s);
+  const int h = daw_screen_roll_panel(s);
+  int gr = r - y0;
+  gr = gr < 0 ? 0 : (gr >= h ? h - 1 : gr);
+  const int64_t t =
+      daw_arr_col_tick(&s->roll.time, col - daw_screen_roll_col(s));
+  const int64_t tick =
+      daw_screen_snaps(s, 1, m->mods) ? daw_screen_roll_snap(s, t, -1) : t;
+  daw_ui_env_move(NULL, &e, (size_t)s->ld.at, tick < 0 ? 0 : tick,
+                  row_value(s, gr));
+  s->rtick = e.points[s->ld.at].tick;
+  commit(s, &e, "Move lane point",
+         ((uint64_t)(uintptr_t)s->roll_clip * 37u) ^ (s->gesture << 1));
+  return 1;
+}

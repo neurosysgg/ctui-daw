@@ -255,6 +255,9 @@ int daw_screen_roll_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   const int alt = (k->mods & CTUI_MOD_ALT) != 0;
   const int ctrl = (k->mods & CTUI_MOD_CTRL) != 0;
   const int rows = daw_screen_roll_rows(s), w = daw_screen_roll_w(s);
+  if (daw_screen_roll_lane_key(s, k)) {
+    return 1; /* the lane's, while it has the keys */
+  }
   if (daw_screen_grid_key(s, 1, k)) {
     return 1;
   }
@@ -349,6 +352,22 @@ int daw_screen_roll_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   case 'b': /* draw mode (Ableton's B) */
     daw_screen_roll_act(s, DAW_SCREEN_ROLL_DRAW);
     return 1;
+  case 'E': /* the panel's next lane (m2) */
+    daw_screen_roll_lane_next(s, 1, s->area_row + 1 + rows,
+                              daw_screen_roll_col(s));
+    return 1;
+  case 'A': /* the keys to the lane shown / the notes */
+    if (!s->rlane_on) {
+      snprintf(s->msg, sizeof s->msg,
+               "The velocities: shift+E shows a lane first.");
+    } else {
+      s->rlane_keys = !s->rlane_keys;
+      snprintf(s->msg, sizeof s->msg,
+               s->rlane_keys ? "The lane's keys: Enter a point, alt+↑ ↓ its "
+                               "value, shift+J its curve, Esc the notes."
+                             : "The notes' keys.");
+    }
+    return 1;
   case 0x01: /* ctrl+A */
     daw_roll_sel_fit(&s->rsel, c->n_notes);
     if (s->rsel.n) {
@@ -427,6 +446,10 @@ void daw_screen_roll_act(SCREEN *s, int act) {
   daw_screen_roll_check(s);
   DAW_CLIP *c = s->detail == DETAIL_CLIP ? s->roll_clip : NULL;
   if (!c || c->sample) {
+    return;
+  }
+  if (act >= DAW_SCREEN_ROLL_LANE_CC) {
+    daw_screen_roll_lane_pick(s, act); /* the new-lane menu's */
     return;
   }
   daw_roll_sel_fit(&s->rsel, c->n_notes);
@@ -746,6 +769,14 @@ int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       s->roll.top = s->roll.top > 127 ? 127 : s->roll.top;
       s->roll.top = s->roll.top < rows - 1 ? rows - 1 : s->roll.top;
     }
+    return 1;
+  }
+  const int in_panel =
+      gr >= rows && gr < rows + daw_screen_roll_panel(s) && gc >= 0 && gc < w;
+  if (m->action == CTUI_MOUSE_PRESS && in_panel && s->rlane_on &&
+      (m->button == 0 || m->button == 2)) {
+    s->pane = PANE_DEVICES;
+    daw_screen_roll_lane_press(s, m, gr - rows, gc); /* the lane's */
     return 1;
   }
   if (m->action == CTUI_MOUSE_PRESS && m->button == 2) {

@@ -9,8 +9,10 @@
 #include <string.h>
 
 #include "daw_test.h"
+#include "engine/automation.h"
 #include "engine/edit.h"
 #include "import/project.h"
+#include "ui/envelope.h"
 #include "ui/roll.h"
 
 #define RATE 48000
@@ -377,7 +379,81 @@ static void test_band(void) {
   daw_project_free(p);
 }
 
+/* m2: a clip's controller lanes in the roll -- listed in the clip's order,
+ * named, their values as sent, the new-lane menu; edited as an envelope
+ * with no history of its own, stored back as one undo step */
+static void test_lanes(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  DAW_CLIP *c = daw_clip_add(t, 0, 4 * DAW_PPQN);
+  daw_clip_ctl_add(c, DAW_EV_BEND, 0, 0, 0.5f);
+  daw_clip_ctl_add(c, DAW_EV_CC, 74, 0, 0.0f);
+  daw_clip_ctl_add(c, DAW_EV_CC, 74, 960, 1.0f);
+  DAW_ROLL_LANE ls[8];
+  const int n = daw_roll_lanes(c, ls, 8);
+  DAW_TEST_ASSERT(n == 2 && ls[0].kind == DAW_EV_CC && ls[0].number == 74 &&
+                      ls[1].kind == DAW_EV_BEND,
+                  "two lanes, in the clip's order (the CCs first)");
+  char a[48], b[48], v[16], w[16];
+  daw_roll_lane_name(ls[0], 0, a, sizeof a);
+  daw_roll_lane_name(ls[0], 1, b, sizeof b);
+  DAW_TEST_ASSERT(!strcmp(a, "CC 74 Cutoff") && !strcmp(b, "CC74"),
+                  "named: \"%s\", briefly \"%s\"", a, b);
+  daw_roll_lane_name((DAW_ROLL_LANE){DAW_EV_CC, 20}, 0, a, sizeof a);
+  DAW_TEST_ASSERT(!strcmp(a, "CC 20"), "an unnamed CC its number (%s)", a);
+  daw_roll_lane_text(ls[1], 0.5, v, sizeof v);
+  daw_roll_lane_text(ls[1], 0.0, w, sizeof w);
+  daw_roll_lane_text(ls[0], 1.0, a, sizeof a);
+  DAW_TEST_ASSERT(!strcmp(v, "+0") && !strcmp(w, "-8192") && !strcmp(a, "127"),
+                  "values as sent: a bend at rest +0, its low end -8192, a "
+                  "CC's top 127");
+  int m;
+  const DAW_ROLL_LANE *menu = daw_roll_lane_menu(&m);
+  DAW_TEST_ASSERT(m > 3 && menu[0].kind == DAW_EV_BEND &&
+                      menu[2].kind == DAW_EV_PROGRAM && menu[3].number == 1,
+                  "the menu: bend, pressure, program, then the CCs from the "
+                  "mod wheel");
+  DAW_TEST_ASSERT(daw_roll_lane_rest(ls[1]) == 0.5f &&
+                      daw_roll_lane_rest(ls[0]) == 0.0f,
+                  "a new bend at rest, a CC at 0");
+  DAW_HISTORY *h = daw_history_new(p, 8);
+  DAW_ENVELOPE e;
+  DAW_TEST_ASSERT(daw_roll_lane_env(c, ls[0], &e) && e.n_points == 2 &&
+                      e.points[1].tick == 960 && e.points[1].value == 1.0f,
+                  "the lane as an envelope: its two points");
+  daw_ui_env_add(NULL, &e, 480, 0.25f);
+  daw_ui_env_set_shape(NULL, &e, 0, DAW_AUTO_HOLD);
+  daw_edit_begin(h, "Lane point", 0);
+  const int stored = daw_roll_lane_store(h, c, ls[0], &e);
+  daw_edit_end(h);
+  free(e.points);
+  size_t first;
+  DAW_TEST_ASSERT(stored && daw_clip_ctl_lane(c, DAW_EV_CC, 74, &first) == 3 &&
+                      c->ctls[first + 1].tick == 480 &&
+                      c->ctls[first].shape == DAW_AUTO_HOLD && c->n_ctls == 4 &&
+                      c->ctls[3].kind == DAW_EV_BEND,
+                  "stored back: three points, the hold, the bend's lane "
+                  "untouched");
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(daw_clip_ctl_lane(c, DAW_EV_CC, 74, &first) == 2 &&
+                      c->n_ctls == 3 && c->ctls[0].shape == DAW_AUTO_CURVE,
+                  "undone: one step, the lane as it was");
+  DAW_ENVELOPE none;
+  daw_roll_lane_env(c, (DAW_ROLL_LANE){DAW_EV_PRESSURE, 0}, &none);
+  daw_ui_env_add(NULL, &none, 0, 1.0f);
+  daw_edit_begin(h, "Lane point", 0);
+  daw_roll_lane_store(h, c, (DAW_ROLL_LANE){DAW_EV_PRESSURE, 0}, &none);
+  daw_edit_end(h);
+  free(none.points);
+  DAW_TEST_ASSERT(c->n_ctls == 4 && c->ctls[3].kind == DAW_EV_PRESSURE &&
+                      c->ctls[2].kind == DAW_EV_BEND,
+                  "a new lane where its kind goes (after the bend)");
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_lanes();
   test_band();
   test_view();
   test_key();

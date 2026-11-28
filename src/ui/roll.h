@@ -136,4 +136,35 @@ int daw_roll_duplicate(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel);
 int daw_roll_quantize(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel,
                       int64_t step);
 
+/* --- a clip's controller lanes (the MIDI update's m2; model.h's
+ * DAW_CLIP_CTL), rollctl.c ------------------------------------------------
+ * The panel under the notes shows the velocities or one lane; a lane is
+ * edited as an envelope (ui/envelope.h's edits, with no history of their
+ * own) and stored back into the clip, its points touched once. */
+
+typedef struct {
+  uint8_t kind, number; /* DAW_EV_*, a CC's number */
+} DAW_ROLL_LANE;
+
+/* the lanes c has, in its order, into out (at most max): how many */
+int daw_roll_lanes(const DAW_CLIP *c, DAW_ROLL_LANE *out, int max);
+/* "Bend", "Pressure", "Program", "CC 74 Cutoff", "CC 20", "CC14 1 Mod
+ * wheel"; short: what fits the keyboard's 4 columns ("Bend", "Prs",
+ * "Prg", "CC74") */
+void daw_roll_lane_name(DAW_ROLL_LANE l, int brief, char *buf, size_t len);
+/* a value (0..1) as the lane sends it: "64", "-8192" .. "+8191", "9" */
+void daw_roll_lane_text(DAW_ROLL_LANE l, double v, char *buf, size_t len);
+/* the new-lane menu's lanes, in order: bend, pressure, program, then the
+ * common CCs (mod wheel 1 ... cutoff 74 ...); n of them */
+const DAW_ROLL_LANE *daw_roll_lane_menu(int *n);
+/* the lane's points as an envelope's (e zeroed first; its points the
+ * caller's to free): 0 out of memory */
+int daw_roll_lane_env(const DAW_CLIP *c, DAW_ROLL_LANE l, DAW_ENVELOPE *e);
+/* e's points as the lane (c's points touched first: one undo step);
+ * 0 out of memory, the lane as it was */
+int daw_roll_lane_store(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_LANE l,
+                        const DAW_ENVELOPE *e);
+/* a new lane's value: a bend's rest, else 0 */
+float daw_roll_lane_rest(DAW_ROLL_LANE l);
+
 #endif

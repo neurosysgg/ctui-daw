@@ -191,9 +191,13 @@ int daw_ui_env_point_at(const DAW_ENVELOPE *e, int64_t tick, int64_t zoom) {
   return best;
 }
 
+/* h NULL: no history (a clip's lane edited as an envelope, rollctl.c: the
+ * clip's points are what's touched) */
 static void touch(DAW_HISTORY *h, DAW_ENVELOPE *e) {
-  daw_edit_touch_array(h, &e->points, &e->n_points, &e->cap_points,
-                       sizeof(*e->points));
+  if (h) {
+    daw_edit_touch_array(h, &e->points, &e->n_points, &e->cap_points,
+                         sizeof(*e->points));
+  }
 }
 
 int daw_ui_env_add(DAW_HISTORY *h, DAW_ENVELOPE *e, int64_t tick, float value) {

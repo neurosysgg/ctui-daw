@@ -47,6 +47,18 @@ same bits and undo. The analyzer's three findings were answered in the
 code, not baselined. make check clean (bridge_test's known empty plugin
 text once: rerun clean), fuzz all --replay clean, pack 2 minutes clean.
 
+Then the roll's lanes (notes/daw.md "m2's roll: the calls", "m2's roll
+built"). The user picked the recommended layout: a switchable panel at
+the bottom, and a menu for a new lane. A lane is edited as an envelope,
+so automation's edits apply to it unchanged, and it's stored back into
+the clip as one undo step. The keys mirror automation mode's (shift+E,
+shift+A, then Enter, alt+arrows, shift+J). The help's first wording
+widened the keys box, which screens.py showed in three cases; shorter
+entries fixed it. A new screens case, rolllane (the menu, the bend, two
+points, a curve type, undone), and roll_test's test_lanes. The manual
+and formats.md describe the lanes; keys.md is regenerated. make check
+clean; screens.py same for every case but rolllane.
+
 ## Session 128: after the beta, the plan (2026-11-28)
 
 v0.1.0-beta out (tagged, the repo public, the release with the tarball).

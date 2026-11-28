@@ -88,6 +88,9 @@
  *   cliplook the fixture: a clip renamed and coloured from its menu, undone
  *   rollband the fixture's first clip in the roll: notes copied, a rubber
  *            band dragged, pasted, undone
+ *   rolllane the fixture's first clip in the roll: shift+E's new-lane menu,
+ *            the bend picked, its keys (shift+A): two points, one raised,
+ *            its curve type (exponential); the menu again; undone twice
  *   autosave no song, what a session left behind in the state folder:
  *            the menu asking, restored, ctrl+Q asking as it's unsaved
  *   library  the starter project, a project in ~/Music (the fixture
@@ -801,6 +804,21 @@ static const CTUI_HARNESS_STEP roll_steps[] = {
     K("\x1b[<0;41;21M"), K("\x1b[<32;49;23M"), DH, K("\x1b[<0;49;23m"), DH,
     K(CTUI_HK_ESC), K(CTUI_HK_ESC), DH, BYE};
 
+static const CTUI_HARNESS_STEP rolllane_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q,
+    /* the clip opened; shift+E past the velocities: the new-lane menu,
+     * its first (the bend) picked */
+    K(CTUI_HK_ENTER), DH, K("E"), DH, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), DH,
+    /* the lane's keys: a point at the cursor, two steps on another, it
+     * raised, the segment made exponential */
+    K("A"), DH, K(CTUI_HK_ENTER), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT),
+    K(CTUI_HK_ENTER), K("\x1b[1;3A"), K("\x1b[1;3A"), DH, K(CTUI_HK_LEFT),
+    K(CTUI_HK_LEFT), K("J"), DH,
+    /* the notes' keys again; the next lane: past the last, the menu */
+    K(CTUI_HK_ESC), K("E"), DH, K(CTUI_HK_ESC), DH,
+    /* undone: the curve type, then the point raised */
+    K("\x1a"), K("\x1a"), DH, BYE};
+
 static const CTUI_HARNESS_STEP starter_steps[] = {
     CTUI_HS_UNTIL("Layers"), D,
     /* both tracks selected, deleted */
@@ -1373,6 +1391,7 @@ static const struct {
              {"moves", moves_steps, 1, 31, 110},
              {"search", search_steps, 0, 31, 110},
              {"rollband", rollband_steps, 1, 35, 110},
+             {"rolllane", rolllane_steps, 1, 35, 110},
              {"library", library_steps, 0, 31, 110},
              {"libplace", libplace_steps, 0, 31, 110},
              {"inputs", inputs_steps, 0, 31, 110},

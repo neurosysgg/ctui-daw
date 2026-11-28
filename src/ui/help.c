@@ -165,6 +165,15 @@ static const ITEM ROLL[] = {
                     "the grid"},
     {"b  ✎", "Draw mode: a press draws a note (drag: longer), on one: out"},
     {"drag a velocity", "Its row: the note's velocity (the selection's too)"},
+    {"shift+E", "Under the notes: the velocities, each lane, a new lane"},
+    {"shift+A", "The keys to the lane shown / back to the notes"},
+    {"(its keys) Enter", "A point at the cursor / the one there out"},
+    {"alt+↑ ↓  ctrl+alt+↑ ↓",
+     "... its value (shift: finer) / its segment bent"},
+    {"shift+J  shift+← →", "... its curve type / it a grid step along"},
+    {"Del  Esc", "... it out / the notes' keys again"},
+    {"click  drag (a lane)", "A point made / moved (alt: off the grid)"},
+    {"right click (a lane)", "The point there out; elsewhere a new lane"},
     {"(a key locked)", "Rows out of it dark; the cursor, moves, new notes "
                        "stay in it"},
 };

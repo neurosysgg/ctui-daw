@@ -25,7 +25,10 @@ channel. The order is hardware first:
 - m2 controllers in clips:
   - [x] the lanes' data (session 129; notes/daw.md "m2's data built"): the
     model, the file, the score's events and their chase, the clips' edits
-  - [ ] the roll's lanes (drawn and edited as automation's)
+  - [x] the roll's lanes (session 129; notes/daw.md "m2's roll built").
+    Left: no copy / paste of a lane's stretch (the Arrangement's ctrl+drag
+    range), no thinning; a 14-bit CC lane only from a file; the lane's
+    points can't be made before the clip's start (envelope.h clamps to 0)
   - [ ] recording fills them (controllers, bend, pressure; the pedal still
     held into the notes)
 - [ ] m4 MIDI out and the clock (External Instrument, MIDI Out; a

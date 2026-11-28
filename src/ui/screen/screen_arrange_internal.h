@@ -269,6 +269,22 @@ int daw_screen_roll_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
  * the song's grid; the song's key while it has one, locked or not; a
  * pitch for a new note (itself, or the nearest in key when locked) */
 int daw_screen_roll_rows(const SCREEN *s);
+/* --- roll_lane.c: the panel under the notes (m2) -- its rows (1 the
+ * velocities'), drawn from row y; shift+E's next lane (past the last the
+ * new-lane menu at row, col), the keys while it has them, a press in it
+ * (gr its row, gc the grid's column) and the drag, the menu's lane, the
+ * CC typed */
+int daw_screen_roll_panel(const SCREEN *s);
+void daw_screen_roll_lane_draw(SCREEN *s, CTUI_COMPOSITOR *c, int y);
+void daw_screen_roll_lane_next(SCREEN *s, int dir, int row, int col);
+int daw_screen_roll_lane_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+void daw_screen_roll_lane_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                                int gr, int gc);
+int daw_screen_roll_lane_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                              int col);
+void daw_screen_roll_lane_menu(SCREEN *s, int row, int col);
+void daw_screen_roll_lane_pick(SCREEN *s, int act);
+void daw_screen_roll_lane_typed(SCREEN *s);
 int daw_screen_roll_col(const SCREEN *s);
 int daw_screen_roll_w(const SCREEN *s);
 DAW_ARR_GRID daw_screen_roll_grid(const SCREEN *s);

@@ -2726,6 +2726,35 @@ post-v0.1 order stays a draft there.
 - The offline render reads the score too: it gives the controllers to the
   plans (it starts at 0, so it needs no chase).
 
+## m2's roll: the calls (session 129; the recommended ones)
+
+- The lanes in a panel at the roll's bottom, where the velocity row was: a
+  few rows, one lane at a time -- the velocities, or a clip lane drawn as
+  automation's braille line, its name and value in the keyboard's column --
+  E going through them (vel, each lane the clip has, a new one), as E goes
+  through the Arrangement's lanes. Not stacked lanes, not drawn over the
+  notes.
+- A new lane from a menu: bend, pressure, program, the common CCs by name
+  (mod wheel, volume, pan, expression, cutoff ...) and "CC number..." for
+  any other (the Volcas' and the TD-3's through it). No learning from the
+  input yet.
+
+## m2's roll built (session 129)
+
+- ui/rollctl.c (roll.h's last section): a clip's lanes listed, named
+  ("CC 74 Cutoff", briefly "CC74"), their values as sent (a bend's -8192 ..
+  +8191), the new-lane menu (bend, pressure, program, 15 named CCs); a lane
+  loaded into a DAW_ENVELOPE and stored back -- so envelope.h's point,
+  curve and shape edits work on it unchanged, run with no history (its
+  touch skips a NULL one) and the clip's points touched once on the way
+  back: one undo step.
+- screen/roll_lane.c: the panel (4 rows when the part has 14, 2 from 8,
+  else 1), the line as automation's braille, ◆ its points, ▒ the cursor
+  while it has the keys; shift+E through the lanes (past the last the menu,
+  "CC number..." typed), shift+A its keys (automation mode's: Enter,
+  alt+↑ ↓, ctrl+alt+↑ ↓, shift+J, shift+← →, Del; Esc back), a click a
+  point, a drag it, a right click a point out or the menu.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

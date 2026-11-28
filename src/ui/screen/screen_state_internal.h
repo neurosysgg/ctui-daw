@@ -219,6 +219,8 @@ enum {
   DAW_SCREEN_ROLL_PASTE,
   DAW_SCREEN_ROLL_FIT,       /* out of key into it (the selected, else all) */
   DAW_SCREEN_ROLL_VEL = 100, /* + the velocity in 1/8ths (1 .. 8) */
+  DAW_SCREEN_ROLL_LANE_CC = 199, /* a new lane: its CC number typed */
+  DAW_SCREEN_ROLL_LANE = 200,    /* + k: the new-lane menu's lane k */
 };
 /* a device's (daw_screen_device_act) */
 enum {
@@ -413,7 +415,8 @@ typedef struct {
     TYPE_DEPTH,    /* a rack modulator's route's depth (mroute, d13b) */
     TYPE_TRACK_PRESET,
     TYPE_LIBRARY_PRESET,
-    TYPE_CLIP_NAME
+    TYPE_CLIP_NAME,
+    TYPE_LANE_CC /* the roll's new lane: a CC's number (roll_lane.c) */
   } typing_for;
   int64_t tempo_at;
   char text_in[1024];
@@ -592,6 +595,14 @@ typedef struct {
     int on, note, px, y0;
     float v0;
   } vd;
+  /* the roll's panel (m2, roll_lane.c): a clip lane shown instead of the
+   * velocities (rlane_on), the keys its (shift+A), a point dragged (its
+   * index in the lane) */
+  int rlane_on, rlane_keys;
+  DAW_ROLL_LANE rlane;
+  struct {
+    int on, at;
+  } ld;
   /* where it is: the ruler's row, the lanes' first row and their rows,
    * the timeline's first column and width; the separator's row over the
    * devices, their rows (-1: as many as three rows of knobs take) */

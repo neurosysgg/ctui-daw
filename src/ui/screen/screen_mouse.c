@@ -147,6 +147,9 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (s->vd.on) {
     return daw_screen_roll_vel_drag(s, m, m->row - self->y);
   }
+  if (s->ld.on) {
+    return daw_screen_roll_lane_drag(s, m, m->row - self->y, m->col - self->x);
+  }
   if (s->cv_mdrag) {
     return daw_screen_clip_mdrag(s, m, m->row - self->y, m->col - self->x);
   }

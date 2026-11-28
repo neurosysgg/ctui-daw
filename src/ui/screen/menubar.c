@@ -18,6 +18,7 @@ enum {
   BAR_QUIT,
   BAR_UNDO,
   BAR_REDO,
+  BAR_MIDI_OUTS,
   BAR_BROWSER,
   BAR_MIXER,
   BAR_FOLLOW,
@@ -98,6 +99,8 @@ static int build(SCREEN *s, int k) {
     n = arr_item(it, n, "&Delete the tracks", "Ctrl+Del",
                  DAW_SCREEN_ARR_DELETE_TRACKS,
                  s->p->n_tracks ? 0 : CTUI_POPMENU_OFF);
+    it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+    n = bar_item(it, n, "MIDI &outputs...", NULL, BAR_MIDI_OUTS, 0);
     break;
   }
   case 2:
@@ -162,6 +165,9 @@ void daw_screen_bar_do(SCREEN *s, int arg) {
     break;
   case BAR_REDO:
     daw_screen_undo(s, 1);
+    break;
+  case BAR_MIDI_OUTS:
+    daw_screen_open_clock(s);
     break;
   case BAR_BROWSER:
     s->br_on = s->br_focus = !s->br_on;

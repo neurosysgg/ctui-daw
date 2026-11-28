@@ -2826,6 +2826,42 @@ post-v0.1 order stays a draft there.
   no program on the device itself (a clip's lane sends it); not played on
   the user's hardware yet.
 
+## m4b built (session 131)
+
+- The calls made on the way (the user's to revisit): the clock runs only
+  while the transport rolls (not stopped, not in a count-in); 24 a
+  quarter note whatever the meter (MIDI's beat), on the tempo map's ticks,
+  ramps included; the ports it goes to saved with the project
+  ("midi_clock", by alias; not an undo step), as a MIDI Out's port is,
+  not in config.json.
+- midi.h: the clock's messages, daw_midi_song_position (sixteenths, 14
+  bits held), daw_midi_ump_word -- a system message a type-1 packet (pw.c
+  sent everything as type 2 before: a clock would have been a malformed
+  channel voice packet).
+- engine_midiout.c's daw_engine_mout_clock, the live side per segment,
+  before the plan's messages (a clock before a note at a frame), held back
+  as they are: each slot started on a sixteenth -- a start at 0, else the
+  song position and a continue, the first clock at once (a device plays
+  that position on it); a jump (locate, the loop's wrap: R_JUMPED) a stop,
+  then the same at the next sixteenth (a locate between them: no clocks
+  until it); stopped or counting in a stop; a slot taken off a stop, one
+  turned on joining at the next sixteenth in step with the others. A new
+  song's map moving the next clock behind the playhead goes on from the
+  playhead, no position sent. daw_engine_midi_clock (an atomic mask).
+- The model: DAW_PROJECT.clock_ports, daw_project_clock / _set_clock;
+  daw_ui_midi_patch gives the clock's ports a slot after the MIDI Outs'
+  (shared when one names it) and the mask, sent to the engine with the
+  patch.
+- The screen: Edit > MIDI outputs..., the picker's box listing the
+  hardware's ports, ● clock / ○ off, Enter, space or a click toggling (the
+  box stays); a port the clock goes to that's unplugged listed "(not
+  here)", to be turned off.
+- Left: no clock while stopped (an arpeggiator following the tempo
+  stopped); no per-port trim of the clock's timing (the MIDI Out's delay
+  is its notes'); the song position past 1024 bars of 4/4 held at 14
+  bits; an export or a freeze sends none; not tried on the user's
+  hardware.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

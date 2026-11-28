@@ -60,6 +60,7 @@ then.
 | `loop` | object | `{"start", "end", "on"}`, if set |
 | `reduced_latency_monitoring` | true | if set |
 | `freeze_tail_ms` | number | if set |
+| `midi_clock` | array | the MIDI ports the clock goes to, by alias, if set |
 | `tracks` | array | tracks in arranger order |
 | `master` | object | the master's chain |
 | `learn` | array | learned controllers |

@@ -46,12 +46,17 @@ static void push(DAW_ENGINE *e, MOUT m) {
   e->mq[k] = m;
 }
 
+/* what everything sent is held back by: the song's latency and the
+ * graph's */
+static int64_t held_back(DAW_ENGINE *e, const DAW_PLAN *pl) {
+  return daw_plan_latency(pl) +
+         atomic_load_explicit(&e->mout_delay, memory_order_relaxed);
+}
+
 void daw_engine_mout_take(DAW_ENGINE *e, const DAW_PLAN *pl, uint64_t at) {
   size_t n;
   const DAW_PLAN_MIDI *m = daw_plan_midi_out(pl, &n);
-  const int64_t base =
-      daw_plan_latency(pl) +
-      atomic_load_explicit(&e->mout_delay, memory_order_relaxed);
+  const int64_t base = held_back(e, pl);
   for (size_t i = 0; i < n; i++) {
     const int64_t d = base + m[i].at.late;
     MOUT q = {at + m[i].at.offset + (uint64_t)(d > 0 ? d : 0),
@@ -77,6 +82,81 @@ void daw_engine_mout_switch(DAW_ENGINE *e, const DAW_PLAN *pl) {
   }
 }
 
+/* --- the clock (m4b) ------------------------------------------------------
+ * 24 clocks a quarter note on the tempo map's ticks, the plan's frames
+ * held back as its notes are (so the hardware's sequencer is in time
+ * with what's heard). Each slot it goes to is started on a sixteenth --
+ * a start at the song's beginning, else its song position and a continue
+ * -- the first clock right after (a device plays that position on it); a
+ * jump (a locate, the loop's wrap) is a stop, then the same at the next
+ * sixteenth; a stop where the transport stops, or where a slot is taken
+ * off. Nothing while stopped or counting in. */
+
+#define CLOCK_TICKS (DAW_PPQN / DAW_MIDI_CLOCKS_QN)
+#define SIXTEENTH (DAW_PPQN / 4)
+
+static void clock_to(DAW_ENGINE *e, uint32_t slots, uint64_t due,
+                     DAW_MIDI_MSG m) {
+  for (uint8_t k = 0; k < DAW_ENGINE_MIDI_OUTS; k++) {
+    if (slots >> k & 1) {
+      push(e, (MOUT){due, 0, k, m.len, {m.b[0], m.b[1], m.b[2]}});
+    }
+  }
+}
+
+void daw_engine_mout_clock(DAW_ENGINE *e, const DAW_PLAN *pl,
+                           const DAW_TEMPO_MAP *map, int rolling, int64_t pos,
+                           uint32_t frames, uint64_t at) {
+  const int64_t late = held_back(e, pl);
+  const uint64_t base = at + (uint64_t)(late > 0 ? late : 0);
+  const uint32_t want =
+      rolling ? atomic_load_explicit(&e->clk_slots, memory_order_relaxed) &
+                    ((1u << DAW_ENGINE_MIDI_OUTS) - 1)
+              : 0;
+  if (!rolling) {
+    e->clk_placed = 0;
+  }
+  const uint32_t stop = e->clk_on & (e->clk_placed ? ~want : ~0u);
+  if (stop) {
+    clock_to(e, stop, base, (DAW_MIDI_MSG){1, {DAW_MIDI_STOP}});
+    e->clk_on &= ~stop;
+  }
+  if (!want) {
+    e->clk_placed = 0; /* a slot turned on finds the playhead again */
+    return;
+  }
+  if (!e->clk_placed) {
+    const int64_t tick = daw_tempo_map_tick(map, pos);
+    e->clk_next = (tick > 0 ? (tick + SIXTEENTH - 1) / SIXTEENTH : 0) *
+                  SIXTEENTH / CLOCK_TICKS;
+    e->clk_placed = 1;
+  }
+  int64_t f = daw_tempo_map_frame(map, e->clk_next * CLOCK_TICKS);
+  if (f < pos) {
+    /* the tempo moved under it (a new song's map): on from the playhead,
+     * the clocks between dropped */
+    const int64_t tick = daw_tempo_map_tick(map, pos);
+    e->clk_next = (tick + CLOCK_TICKS - 1) / CLOCK_TICKS;
+    f = daw_tempo_map_frame(map, e->clk_next * CLOCK_TICKS);
+  }
+  const int64_t per16 = SIXTEENTH / CLOCK_TICKS;
+  for (; f < pos + (int64_t)frames;
+       f = daw_tempo_map_frame(map, ++e->clk_next * CLOCK_TICKS)) {
+    const uint64_t due = base + (uint64_t)(f > pos ? f - pos : 0);
+    const uint32_t join = want & ~e->clk_on;
+    if (join && e->clk_next % per16 == 0) {
+      if (e->clk_next == 0) {
+        clock_to(e, join, due, (DAW_MIDI_MSG){1, {DAW_MIDI_START}});
+      } else {
+        clock_to(e, join, due, daw_midi_song_position(e->clk_next / per16));
+        clock_to(e, join, due, (DAW_MIDI_MSG){1, {DAW_MIDI_CONTINUE}});
+      }
+      e->clk_on |= join;
+    }
+    clock_to(e, e->clk_on, due, (DAW_MIDI_MSG){1, {DAW_MIDI_CLOCK}});
+  }
+}
+
 size_t daw_engine_midi_out(DAW_ENGINE *e, DAW_ENGINE_MIDI_OUT *out,
                            size_t max) {
   size_t n = 0;
@@ -96,4 +176,8 @@ size_t daw_engine_midi_out(DAW_ENGINE *e, DAW_ENGINE_MIDI_OUT *out,
 
 void daw_engine_midi_delay(DAW_ENGINE *e, uint32_t frames) {
   atomic_store_explicit(&e->mout_delay, frames, memory_order_relaxed);
+}
+
+void daw_engine_midi_clock(DAW_ENGINE *e, uint32_t slots) {
+  atomic_store_explicit(&e->clk_slots, slots, memory_order_relaxed);
 }

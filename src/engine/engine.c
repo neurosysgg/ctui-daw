@@ -635,6 +635,7 @@ static void changes(DAW_ENGINE *e, const REC *r) {
   }
   if (r->flags & R_JUMPED) {
     all_off(e->song);
+    e->clk_placed = 0; /* the clock's song position sent again */
     if (e->cap && e->cap_state == CAP_RUN) {
       rec_cut(e);
     }
@@ -810,6 +811,8 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       }
       daw_plan_inputs(s->plan, in);
       daw_plan_process(s->plan, o, seg, &tr);
+      daw_engine_mout_clock(e, s->plan, &s->score->tempo, rolling, e->pos, seg,
+                            e->clock + done);
       daw_engine_mout_take(e, s->plan, e->clock + done);
     } else {
       memset(o, 0, (size_t)seg * 2 * sizeof(float));

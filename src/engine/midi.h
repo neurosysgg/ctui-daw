@@ -72,4 +72,20 @@ size_t daw_midi_note_bytes(const DAW_NOTE_EVENT *ev, uint8_t channel,
 size_t daw_midi_ctl_bytes(const DAW_CTL_EVENT *ev, uint8_t channel,
                           DAW_MIDI_MSG *out);
 
+/* the clock's (m4b): 24 clocks a quarter note, start (from the song's
+ * first beat), continue (from the song position), stop, and the song
+ * position itself -- sixteenth notes from the start, 14 bits */
+#define DAW_MIDI_CLOCK 0xf8
+#define DAW_MIDI_START 0xfa
+#define DAW_MIDI_CONTINUE 0xfb
+#define DAW_MIDI_STOP 0xfc
+#define DAW_MIDI_SONG_POSITION 0xf2
+#define DAW_MIDI_CLOCKS_QN 24
+/* a song position message at sixteenth n (clamped to 14 bits) */
+DAW_MIDI_MSG daw_midi_song_position(int64_t n);
+/* a message of at most 3 bytes as a MIDI 1.0 packet of group 0: a
+ * channel voice one's (type 2), a system one's (type 1: the clock, the
+ * song position); 0 for what isn't one (SysEx's are m5's) */
+uint32_t daw_midi_ump_word(const uint8_t *b, uint8_t len);
+
 #endif

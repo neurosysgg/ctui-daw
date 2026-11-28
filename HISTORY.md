@@ -2,6 +2,37 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 131: m4b, the MIDI clock (2026-11-28)
+
+The clock out (notes/daw.md "m4b built"). 24 clocks a quarter note on the
+tempo map while the transport rolls, held back as the MIDI Outs' notes
+are, so a hardware sequencer is in time with what's heard. Each port it
+goes to starts on a sixteenth: a start at the song's beginning, otherwise
+the song position and a continue. A locate or the loop's wrap sends a
+stop, then the next sixteenth's position. Stop sends a stop. The ports
+are set in Edit > MIDI outputs... (the picker's box: ● clock / ○ off per
+hardware port, an unplugged one "(not here)") and saved with the project
+as "midi_clock". The calls made without asking: no clock while stopped,
+the setting in the project rather than config.json.
+Found on the way: pw.c sent every message as a channel voice packet
+(UMP type 2), so a clock would have gone out malformed. System messages
+are type 1 now (midi.c's daw_midi_ump_word).
+
+Tests: midiout_test (60): the start and the first clock at their frame,
+24 a beat, the note on beat 1 with the clock's beat and after it, a
+locate between sixteenths (stop, position 9, continue, the clock from
+the sixteenth's frame), a slot taken off stopped and one turned on
+joining in step, a stop to each, a loop's three starts, all under
+rt_guard; the packets; the patch's clock slots and mask; the file's
+round trip. driver_test (`make test-pw`, PipeWire 1.6): a clock at
+frame 9 and a song position reach the test synth. screens.py: midiout
+gets the new list (the null driver's port turned on); select shows Edit's
+new item; every other case the same (menus and rackmod differed in a
+colour once each, timing: the same on a rerun). make check clean on its
+second run (the first had bridge_test's known empty plugin text); fuzz
+all --replay clean, pack 2 minutes clean. No golden moved.
+Not played on the user's hardware yet.
+
 ## Session 130: m4a, MIDI Out (2026-11-28)
 
 m4's calls (notes/daw.md "m4: the calls"), the recommended ones: MIDI Out

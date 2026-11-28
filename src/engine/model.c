@@ -219,7 +219,48 @@ void daw_project_free(DAW_PROJECT *p) {
     free(p->markers[i].name);
   }
   free(p->markers);
+  for (size_t i = 0; i < p->n_clock_ports; i++) {
+    free(p->clock_ports[i]);
+  }
+  free(p->clock_ports);
   free(p);
+}
+
+static size_t clock_find(const DAW_PROJECT *p, const char *port) {
+  size_t i = 0;
+  while (i < p->n_clock_ports && strcmp(p->clock_ports[i], port)) {
+    i++;
+  }
+  return i;
+}
+
+int daw_project_clock(const DAW_PROJECT *p, const char *port) {
+  return port && clock_find(p, port) < p->n_clock_ports;
+}
+
+int daw_project_set_clock(DAW_PROJECT *p, const char *port, int on) {
+  if (!port || !port[0]) {
+    return 1;
+  }
+  const size_t i = clock_find(p, port);
+  if (!on && i < p->n_clock_ports) {
+    free(p->clock_ports[i]);
+    memmove(p->clock_ports + i, p->clock_ports + i + 1,
+            (p->n_clock_ports - i - 1) * sizeof *p->clock_ports);
+    p->n_clock_ports--;
+  } else if (on && i == p->n_clock_ports) {
+    char *c = dup(port);
+    char **a = c ? realloc(p->clock_ports,
+                           (p->n_clock_ports + 1) * sizeof *p->clock_ports)
+                 : NULL;
+    if (!a) {
+      free(c);
+      return 0;
+    }
+    p->clock_ports = a;
+    p->clock_ports[p->n_clock_ports++] = c;
+  }
+  return 1;
 }
 
 static int put_at(void *arr, size_t *n, size_t at, void *x);

@@ -779,6 +779,14 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
     ctui_buf_printf(&b, "\n  \"freeze_tail_ms\": %" PRIu32 ",",
                     p->freeze_tail_ms);
   }
+  if (p->n_clock_ports) {
+    ctui_buf_printf(&b, "\n  \"midi_clock\": [");
+    for (size_t i = 0; i < p->n_clock_ports; i++) {
+      ctui_buf_printf(&b, i ? ", " : "");
+      ctui_json_quote(&b, p->clock_ports[i]);
+    }
+    ctui_buf_printf(&b, "],");
+  }
   ctui_buf_printf(&b, "\n  \"tracks\": [");
   for (size_t i = 0; i < p->n_tracks; i++) {
     indent(&b, 2);

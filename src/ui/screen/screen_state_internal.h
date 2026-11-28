@@ -458,6 +458,9 @@ typedef struct {
   size_t n_mpatch;
   uint32_t in_device;
   long long mdelay_ms;
+  /* the MIDI outputs' list (m4b; the picker's box again): the clock on
+   * or off per port, the box open on it */
+  int in_clock;
   /* recording (d4b): the record button, the count-in (0 off, 1 or 2
    * bars), punch on the loop brace, the manual offset (config.json's
    * record_offset_ms), the writer and the take it's recording (NULL

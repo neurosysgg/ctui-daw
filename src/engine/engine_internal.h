@@ -293,6 +293,15 @@ struct DAW_ENGINE {
   uint32_t n_mq;
   MOUT_HELD held_out[DAW_ENGINE_MIDI_OUTS][16][128];
   uint32_t mout_dropped;
+  /* the clock (m4b): the slots it goes to (daw_engine_midi_clock's),
+   * those started (a start or continue sent, a stop owed), the next
+   * clock (24 a quarter note from the song's start), and whether it's
+   * placed (0 after a stop or a jump: found again from the playhead, its
+   * song position sent) */
+  _Atomic uint32_t clk_slots;
+  uint32_t clk_on;
+  int64_t clk_next;
+  int clk_placed;
 };
 
 /* engine_midiout.c's, the live side's: what pl's last process sent,
@@ -301,6 +310,14 @@ struct DAW_ENGINE {
  * longer in it (or sending elsewhere) holds, ended now */
 void daw_engine_mout_take(DAW_ENGINE *e, const DAW_PLAN *pl, uint64_t at);
 void daw_engine_mout_switch(DAW_ENGINE *e, const DAW_PLAN *pl);
+/* and the clock over the plan's frames [pos, pos + frames) of the song
+ * whose tempo is map, from the output's frame `at`, before what the
+ * plan sent there: started where it rolls, stopped where it doesn't
+ * (rolling 0), and its song position sent again where it moved
+ * (e->clk_placed 0: a jump's) -- held back as the notes are */
+void daw_engine_mout_clock(DAW_ENGINE *e, const DAW_PLAN *pl,
+                           const DAW_TEMPO_MAP *map, int rolling, int64_t pos,
+                           uint32_t frames, uint64_t at);
 
 /* engine.c's, the two sides': track id's index in s (1, or 0 none);
  * whether two tempo maps are the same; a command for a plan (a

@@ -169,6 +169,8 @@ void daw_screen_open_inputs(SCREEN *s, int i);
 /* a MIDI Out's port picker (m4a), and the hardware's delay kept up with
  * the graph's output latency */
 void daw_screen_open_ports(SCREEN *s, const DAW_DEVICE *d);
+/* the MIDI outputs' list (m4b): the clock on or off per port */
+void daw_screen_open_clock(SCREEN *s);
 void daw_screen_midi_delay(SCREEN *s);
 void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
 void daw_screen_inputs_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);

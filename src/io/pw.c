@@ -167,10 +167,11 @@ static void midi_write(PW *p, int k, uint32_t frames) {
     }
     const uint32_t at = m->offset < frames ? m->offset : frames - 1;
 #if PW_CHECK_VERSION(1, 1, 0)
-    /* a MIDI 1.0 channel voice packet, group 0 */
-    const uint32_t w = 0x20000000u | (uint32_t)m->b[0] << 16 |
-                       (uint32_t)(m->len > 1 ? m->b[1] : 0) << 8 |
-                       (m->len > 2 ? m->b[2] : 0);
+    /* a MIDI 1.0 packet, group 0: channel voice, or the clock's */
+    const uint32_t w = daw_midi_ump_word(m->b, m->len);
+    if (!w) {
+      continue;
+    }
     spa_pod_builder_control(&bld, at, SPA_CONTROL_UMP);
     spa_pod_builder_bytes(&bld, &w, sizeof w);
 #else

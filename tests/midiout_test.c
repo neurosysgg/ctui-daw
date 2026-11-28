@@ -204,7 +204,8 @@ typedef struct {
   DAW_ENGINE_MIDI_OUT m;
 } GOT;
 
-static GOT got[256];
+#define GOT_MAX 4096
+static GOT got[GOT_MAX];
 static size_t n_got;
 static uint64_t clock_at;
 
@@ -216,7 +217,7 @@ static void cycles(DAW_ENGINE *e, uint32_t n) {
     daw_engine_process(e, out, CYCLE);
     const size_t k = daw_engine_midi_out(e, m, 64);
     daw_rt_guarded = 0;
-    for (size_t j = 0; j < k && n_got < 256; j++) {
+    for (size_t j = 0; j < k && n_got < GOT_MAX; j++) {
       got[n_got++] = (GOT){clock_at + m[j].offset, m[j]};
     }
     clock_at += CYCLE;
@@ -305,6 +306,157 @@ static void test_engine(void) {
   daw_project_free(p);
 }
 
+/* --- the clock (m4b) -------------------------------------------------------
+ */
+
+/* the n-th message on slot from got[from] with status b0 (-1: none) */
+static long nth(size_t from, uint8_t slot, uint8_t b0, int n) {
+  for (size_t i = from; i < n_got; i++) {
+    if (got[i].m.slot == slot && got[i].m.b[0] == b0 && n-- == 0) {
+      return (long)i;
+    }
+  }
+  return -1;
+}
+
+static int count(uint8_t slot, uint8_t b0) {
+  int n = 0;
+  for (size_t i = 0; i < n_got; i++) {
+    n += got[i].m.slot == slot && got[i].m.b[0] == b0;
+  }
+  return n;
+}
+
+static void test_clock(void) {
+  DAW_DEVICE *mo;
+  DAW_PROJECT *p = project(&mo); /* its notes on slot 1 */
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  DAW_TEST_ASSERT(daw_engine_install(e, p, err, sizeof err), "installed (%s)",
+                  err);
+  daw_engine_midi_delay(e, 100);
+  daw_engine_midi_clock(e, 0x3);                   /* slots 0 and 1 */
+  const uint64_t beat = RATE / 2, clk = beat / 24; /* 120 BPM: 1000 */
+  n_got = 0;
+  clock_at = 0;
+  cycles(e, 10);
+  DAW_TEST_ASSERT(n_got == 0, "stopped: no clock (%zu)", n_got);
+
+  const int before = daw_rt_violations;
+  daw_engine_play(e);
+  n_got = 0;
+  cycles(e, 60); /* past beat 1 (24000) */
+  const long s0 = nth(0, 0, DAW_MIDI_START, 0), c0 = nth(0, 0, 0xf8, 0);
+  const long c1 = nth(0, 0, 0xf8, 1), c24 = nth(0, 0, 0xf8, 24);
+  const uint64_t t0 = s0 >= 0 ? got[s0].frame : 0;
+  DAW_TEST_ASSERT(s0 >= 0 && c0 == s0 + 2 && got[c0].frame == t0 &&
+                      nth(0, 1, DAW_MIDI_START, 0) == s0 + 1,
+                  "a start at the song's beginning on both slots, then the "
+                  "first clock at its frame");
+  DAW_TEST_ASSERT(c1 >= 0 && got[c1].frame == t0 + clk && c24 >= 0 &&
+                      got[c24].frame == t0 + beat,
+                  "24 clocks a beat: the next a 24th of one later, the 25th on "
+                  "beat 1 (%llu, %llu)",
+                  c1 >= 0 ? (unsigned long long)(got[c1].frame - t0) : 0ull,
+                  c24 >= 0 ? (unsigned long long)(got[c24].frame - t0) : 0ull);
+  const long on = nth(0, 1, 0x92, 0), c24s1 = nth(0, 1, 0xf8, 24);
+  DAW_TEST_ASSERT(on >= 0 && c24s1 >= 0 && got[on].frame == got[c24s1].frame &&
+                      c24s1 < on && got[on].frame == t0 + beat &&
+                      t0 == 10 * CYCLE + 100,
+                  "held back as the notes are: the start 100 frames late, the "
+                  "clip's note on beat 1 with the clock's beat, after it");
+  DAW_TEST_ASSERT(count(2, 0xf8) == 0 && count(2, DAW_MIDI_START) == 0,
+                  "nothing to a slot it isn't on");
+
+  /* a locate between sixteenths, playing: stopped there, the next
+   * sixteenth's position and a continue, the clocks from it */
+  daw_engine_locate(e, 2 * BEAT + 100); /* 6th sixteenth past 100 ticks */
+  n_got = 0;
+  cycles(e, 20);
+  const long st = nth(0, 0, DAW_MIDI_STOP, 0);
+  const long sp = nth(0, 0, DAW_MIDI_SONG_POSITION, 0);
+  const long ct = nth(0, 0, DAW_MIDI_CONTINUE, 0);
+  const long first = ct >= 0 ? nth((size_t)ct, 0, 0xf8, 0) : -1;
+  DAW_TEST_ASSERT(st >= 0 && sp > st && got[sp].m.b[1] == 9 &&
+                      got[sp].m.b[2] == 0 && ct == sp + 2 && first == ct + 2,
+                  "a locate: stop, song position 9 (sixteenths), continue, "
+                  "then the clock (slot 1's each after slot 0's)");
+  DAW_TEST_ASSERT(first >= 0 && got[first].frame == got[ct].frame &&
+                      got[first].frame - got[st].frame ==
+                          (9 * BEAT / 4 - (2 * BEAT + 100)) * 25,
+                  "the position's clock on its sixteenth, the playhead's "
+                  "frames past the locate (%llu)",
+                  first >= 0 && st >= 0
+                      ? (unsigned long long)(got[first].frame - got[st].frame)
+                      : 0ull);
+
+  /* slot 1 taken off: stopped; slot 2 turned on: in on a sixteenth */
+  daw_engine_midi_clock(e, 0x5);
+  n_got = 0;
+  cycles(e, 20);
+  const long sp2 = nth(0, 2, DAW_MIDI_SONG_POSITION, 0);
+  const long c2 = nth(0, 2, 0xf8, 0);
+  DAW_TEST_ASSERT(count(1, DAW_MIDI_STOP) == 1 && count(1, 0xf8) == 0 &&
+                      count(0, DAW_MIDI_STOP) == 0,
+                  "a slot taken off stopped, the others going on");
+  DAW_TEST_ASSERT(sp2 >= 0 && nth(0, 2, DAW_MIDI_CONTINUE, 0) == sp2 + 1 &&
+                      c2 == sp2 + 3 && count(2, DAW_MIDI_START) == 0,
+                  "one turned on joins on a sixteenth: its position, a "
+                  "continue, the clock with the others'");
+  DAW_TEST_ASSERT(c2 >= 1 && got[c2 - 1].m.slot == 0 &&
+                      got[c2 - 1].m.b[0] == 0xf8 &&
+                      got[c2 - 1].frame == got[c2].frame,
+                  "in step with slot 0's clock");
+
+  daw_engine_stop(e);
+  n_got = 0;
+  cycles(e, 10);
+  DAW_TEST_ASSERT(count(0, DAW_MIDI_STOP) == 1 && count(2, DAW_MIDI_STOP) == 1,
+                  "a stop to each slot it's on");
+  const long last = nth(0, 0, DAW_MIDI_STOP, 0);
+  DAW_TEST_ASSERT(last >= 0 && nth((size_t)last, 0, 0xf8, 0) < 0,
+                  "and no clock after it");
+
+  /* a loop over beats 0..1: its wrap a stop and a start again */
+  daw_engine_loop(e, 1, 0, BEAT);
+  daw_engine_locate(e, 0);
+  daw_engine_play(e);
+  n_got = 0;
+  cycles(e, 120); /* two and a half passes */
+  DAW_TEST_ASSERT(count(0, DAW_MIDI_START) == 3 &&
+                      count(0, DAW_MIDI_STOP) == 2 && count(0, 0xf8) >= 2 * 24,
+                  "each pass started from the top (%d starts, %d stops, %d "
+                  "clocks)",
+                  count(0, DAW_MIDI_START), count(0, DAW_MIDI_STOP),
+                  count(0, 0xf8));
+  DAW_TEST_ASSERT(daw_rt_violations == before,
+                  "nothing allocated or locked for the clock");
+  daw_engine_stop(e);
+  cycles(e, 2);
+  daw_engine_collect(e);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
+static void test_ump(void) {
+  const uint8_t on[3] = {0x92, 60, 100}, f8[1] = {0xf8}, spp[3] = {0xf2, 9, 1};
+  const uint8_t sx[1] = {0xf0};
+  DAW_MIDI_MSG m = daw_midi_song_position(9 + 128);
+  DAW_TEST_ASSERT(daw_midi_ump_word(on, 3) == 0x20923c64u &&
+                      daw_midi_ump_word(f8, 1) == 0x10f80000u &&
+                      daw_midi_ump_word(spp, 3) == 0x10f20901u &&
+                      daw_midi_ump_word(sx, 1) == 0 && is(&m, 3, 0xf2, 9, 1),
+                  "packets: a note's type 2, the clock's and the song "
+                  "position's type 1, a SysEx none");
+  m = daw_midi_song_position(1 << 20);
+  DAW_TEST_ASSERT(is(&m, 3, 0xf2, 0x7f, 0x7f), "a position past 14 bits held");
+  DAW_MIDI_EVENT ev[4];
+  const uint32_t w[2] = {0x10f80000u, 0x20923c64u};
+  DAW_TEST_ASSERT(daw_midi_from_ump(w, 2, 0, ev, 4) == 1 &&
+                      ev[0].kind == DAW_MIDI_NOTE_ON,
+                  "the decoder steps over a clock");
+}
+
 static void test_ahead(void) {
   DAW_DEVICE *mo;
   DAW_PROJECT *p = project(&mo);
@@ -333,14 +485,31 @@ static void test_patch_and_file(void) {
   DAW_DEVICE *none = daw_chain_add(&b->chain, "daw.midi_out");
   none->out_slot = 5;
   const char *names[DAW_UI_MIDI_SLOTS];
-  const size_t n = daw_ui_midi_patch(p, names, DAW_UI_MIDI_SLOTS);
-  DAW_TEST_ASSERT(n == 2 && !strcmp(names[0], "TD-3:TD-3 MIDI 1") &&
+  uint32_t clk = 1;
+  size_t n = daw_ui_midi_patch(p, names, DAW_UI_MIDI_SLOTS, &clk);
+  DAW_TEST_ASSERT(n == 2 && clk == 0 && !strcmp(names[0], "TD-3:TD-3 MIDI 1") &&
                       !strcmp(names[1], "USB MIDI:USB MIDI 1") &&
                       mo->out_slot == 1 && bass->out_slot == 2 &&
                       inner->out_slot == 1 && none->out_slot == 0,
                   "a slot a port, shared by the devices naming it, a rack's "
                   "too; no port, no slot (%zu)",
                   n);
+  /* the clock to the TD-3 (its slot already) and to a Volca no MIDI Out
+   * sends to (a slot of its own); one turned on and off again gone */
+  DAW_TEST_ASSERT(daw_project_set_clock(p, "TD-3:TD-3 MIDI 1", 1) &&
+                      daw_project_set_clock(p, "volca kick:volca kick", 1) &&
+                      daw_project_set_clock(p, "x:y", 1) &&
+                      daw_project_set_clock(p, "x:y", 0) &&
+                      daw_project_set_clock(p, "TD-3:TD-3 MIDI 1", 1),
+                  "the clock's ports set");
+  n = daw_ui_midi_patch(p, names, DAW_UI_MIDI_SLOTS, &clk);
+  DAW_TEST_ASSERT(n == 3 && !strcmp(names[2], "volca kick:volca kick") &&
+                      clk == 5 && p->n_clock_ports == 2 &&
+                      daw_project_clock(p, "TD-3:TD-3 MIDI 1") &&
+                      !daw_project_clock(p, "x:y"),
+                  "the clock's slots: the TD-3's shared, the Volca's after "
+                  "the devices' (%zu, %u)",
+                  n, clk);
   const DAW_UI_PORT ports[] = {{"TD-3:TD-3 MIDI 1", "TD-3 MIDI 1"}};
   char label[128];
   daw_ui_port_label(mo, ports, 1, label, sizeof label);
@@ -367,9 +536,11 @@ static void test_patch_and_file(void) {
   DAW_TEST_ASSERT(qa && qa->port && !strcmp(qa->port, "TD-3:TD-3 MIDI 1") &&
                       qb && qb->port &&
                       !strcmp(qb->port, "USB MIDI:USB MIDI 1") && qn &&
-                      !qn->port && qa->out_slot == 0 && qa->params[0] == 3.0f,
-                  "saved and read back: the ports, their channel (the slots "
-                  "the screen's, not saved)");
+                      !qn->port && qa->out_slot == 0 && qa->params[0] == 3.0f &&
+                      q->n_clock_ports == 2 &&
+                      daw_project_clock(q, "volca kick:volca kick"),
+                  "saved and read back: the ports, their channel, the "
+                  "clock's (the slots the screen's, not saved)");
   free(text);
   daw_project_free(q);
   daw_project_free(p);
@@ -379,6 +550,8 @@ int main(void) {
   test_bytes();
   test_device();
   test_engine();
+  test_clock();
+  test_ump();
   test_ahead();
   test_patch_and_file();
   return daw_test_summary();

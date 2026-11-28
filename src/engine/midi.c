@@ -256,3 +256,18 @@ size_t daw_midi_ctl_bytes(const DAW_CTL_EVENT *ev, uint8_t channel,
     return 0;
   }
 }
+
+DAW_MIDI_MSG daw_midi_song_position(int64_t n) {
+  const uint32_t v = n < 0 ? 0 : n > 16383 ? 16383 : (uint32_t)n;
+  return (DAW_MIDI_MSG){
+      3, {DAW_MIDI_SONG_POSITION, (uint8_t)(v & 0x7f), (uint8_t)(v >> 7)}};
+}
+
+uint32_t daw_midi_ump_word(const uint8_t *b, uint8_t len) {
+  if (len == 0 || len > 3 || b[0] < 0x80 || b[0] == 0xf0 || b[0] == 0xf7) {
+    return 0;
+  }
+  const uint32_t type = b[0] >= 0xf0 ? 0x10000000u : 0x20000000u;
+  return type | (uint32_t)b[0] << 16 | (uint32_t)(len > 1 ? b[1] : 0) << 8 |
+         (len > 2 ? b[2] : 0);
+}

@@ -206,6 +206,12 @@ DAW_METER daw_engine_input_meter(DAW_ENGINE *e, size_t track);
  * song's own -- so the hardware sounds with what's heard. Set any time. */
 #define DAW_ENGINE_MIDI_OUTS 8
 void daw_engine_midi_delay(DAW_ENGINE *e, uint32_t frames);
+/* the slots the clock goes to (bit k slot k; m4b): 24 a quarter note
+ * from the tempo map while the transport rolls, a start (from the song's
+ * start) or a song position and continue where it starts and wherever
+ * it jumps, a stop where it stops (and to a slot taken off) -- each
+ * held back as the notes are. Set any time. */
+void daw_engine_midi_clock(DAW_ENGINE *e, uint32_t slots);
 
 /* the realtime side ---------------------------------------------------- */
 

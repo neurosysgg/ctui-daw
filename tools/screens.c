@@ -180,7 +180,8 @@
  *            stepped
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
- *            the panel's edge names it; its menu's MIDI Port...
+ *            the panel's edge names it; its menu's MIDI Port...; Edit's
+ *            MIDI outputs... (m4b), the clock turned on at the port
  *   convolver  the fixture (d12): a Convolver from the picker; its
  *            picture clicked, the browser at ~/Documents/ctui-daw/
  *            Impulses (written at start), Halls' Large Hall TS loaded
@@ -769,24 +770,13 @@ static const CTUI_HARNESS_STEP midifx_steps[] = {
 
 /* m4a: a MIDI Out (searched) ahead of the instrument; k's picker, its
  * port (the null driver's) picked; the picker again, Esc */
-static const CTUI_HARNESS_STEP midiout_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
-                                                  Q,
-                                                  K(F6),
-                                                  K("M"),
-                                                  K("a"),
-                                                  K("midi out"),
-                                                  K(CTUI_HK_ENTER),
-                                                  D,
-                                                  K("k"),
-                                                  D,
-                                                  K(CTUI_HK_DOWN),
-                                                  K(CTUI_HK_ENTER),
-                                                  D,
-                                                  K("k"),
-                                                  D,
-                                                  K(CTUI_HK_ESC),
-                                                  D,
-                                                  BYE};
+static const CTUI_HARNESS_STEP midiout_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K("midi out"),
+    K(CTUI_HK_ENTER), D, K("k"), D, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    K("k"), D, K(CTUI_HK_ESC), D,
+    /* F10, Edit, MIDI outputs */
+    K("\x1b[21~"), K(CTUI_HK_RIGHT), D, K("o"), D, K(CTUI_HK_ENTER), D,
+    K(CTUI_HK_ESC), D, BYE};
 
 /* racks in racks: the voice grouped four times (g keeps it focused), each
  * rack a strip and a bracket around the next; the outer one's list and

@@ -438,6 +438,7 @@ before the next note's on. Overlapping notes stay as they were played, so a
 TD-3's slide still slides. Moving the channel, removing the device or
 stopping the song ends the notes it holds. A track with a MIDI Out always plays
 live, never ahead. An export renders the hardware silent and says which tracks.
+The clock to a port is set in Edit > MIDI outputs... (the manual's "MIDI clock").
 
 <!-- params daw.midi_out -->
 | ID | Parameter | Range | Default | Automated |

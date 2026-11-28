@@ -33,10 +33,12 @@ size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max);
 
 /* every MIDI Out's port (device.h's sends_midi; inside racks too, the
  * master's) a slot each in track order -- one port two devices name
- * shares its slot --, at most max; each device's out_slot set to it (0
- * none: no port, or past the slots). out[k] the port of slot k (the
- * project's). How many slots are used. */
-size_t daw_ui_midi_patch(DAW_PROJECT *p, const char **out, size_t max);
+ * shares its slot --, then the clock's ports no MIDI Out names (m4b), at
+ * most max; each device's out_slot set to it (0 none: no port, or past
+ * the slots). out[k] the port of slot k (the project's); *clock the
+ * slots the clock goes to (bit k slot k). How many slots are used. */
+size_t daw_ui_midi_patch(DAW_PROJECT *p, const char **out, size_t max,
+                         uint32_t *clock);
 
 /* a MIDI Out's port as its panel shows it: the port's description,
  * "No port", or "(not here)" after it when the port isn't there now */

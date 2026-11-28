@@ -2,7 +2,8 @@
  * driver, the patch sent to it from the tracks (ui/inputs.c), an audio
  * track's second header row -- arm, monitoring, its input --, and the
  * input picker. MIDI out's the same way (m4a): the hardware's ports, the
- * MIDI patch from the MIDI Outs, and the picker for a MIDI Out's port. */
+ * MIDI patch from the MIDI Outs, and the picker for a MIDI Out's port; the
+ * MIDI outputs' list, the clock on or off per port (m4b), in its box. */
 
 #include "screen_internal.h"
 
@@ -39,7 +40,9 @@ void daw_screen_patch(SCREEN *s) {
     s->n_patch = n;
   }
   const char *mp[DAW_UI_MIDI_SLOTS] = {0};
-  const size_t nm = daw_ui_midi_patch(s->p, mp, DAW_UI_MIDI_SLOTS);
+  uint32_t clock;
+  const size_t nm = daw_ui_midi_patch(s->p, mp, DAW_UI_MIDI_SLOTS, &clock);
+  daw_engine_midi_clock(s->e, clock);
   char names[DAW_DRIVER_MIDI_OUTS][96];
   memset(names, 0, sizeof names);
   for (size_t k = 0; k < nm && k < DAW_DRIVER_MIDI_OUTS; k++) {
@@ -196,6 +199,7 @@ void daw_screen_open_inputs(SCREEN *s, int i) {
                                      &t->input);
   s->in_track = i;
   s->in_device = 0;
+  s->in_clock = 0;
   s->in_picking = 1;
 }
 
@@ -217,7 +221,77 @@ void daw_screen_open_ports(SCREEN *s, const DAW_DEVICE *d) {
   }
   s->in_device = d->id;
   s->in_track = -1;
+  s->in_clock = 0;
   s->in_picking = 1;
+}
+
+/* the clock's lines: the hardware's ports (source: its index), then the
+ * ports it goes to that aren't here now (source -1, channel: its index
+ * in the project's) -- so they can be turned off */
+static void clock_lines(SCREEN *s) {
+  const size_t max = sizeof s->in_choices / sizeof s->in_choices[0];
+  s->n_in_choices = 0;
+  for (size_t i = 0; i < s->n_ports && s->n_in_choices < max; i++) {
+    DAW_UI_INPUT_CHOICE *c = &s->in_choices[s->n_in_choices++];
+    *c = (DAW_UI_INPUT_CHOICE){(int)i, 0, 0, ""};
+    snprintf(c->label, sizeof c->label, "%s %s",
+             daw_project_clock(s->p, s->ports[i].name) ? "● clock" : "○ off  ",
+             s->ports[i].desc);
+  }
+  for (size_t k = 0; k < s->p->n_clock_ports && s->n_in_choices < max; k++) {
+    const char *name = s->p->clock_ports[k];
+    size_t i = 0;
+    while (i < s->n_ports && strcmp(s->ports[i].name, name)) {
+      i++;
+    }
+    if (i < s->n_ports) {
+      continue;
+    }
+    DAW_UI_INPUT_CHOICE *c = &s->in_choices[s->n_in_choices++];
+    *c = (DAW_UI_INPUT_CHOICE){-1, (uint32_t)k, 0, ""};
+    const char *dev = strchr(name, ':');
+    snprintf(c->label, sizeof c->label, "● clock %s (not here)",
+             dev && dev[1] ? dev + 1 : name);
+  }
+  if (s->in_sel >= (int)s->n_in_choices) {
+    s->in_sel = s->n_in_choices ? (int)s->n_in_choices - 1 : 0;
+  }
+}
+
+void daw_screen_open_clock(SCREEN *s) {
+  daw_screen_sources(s);
+  s->in_sel = 0;
+  clock_lines(s);
+  s->in_device = 0;
+  s->in_track = -1;
+  s->in_clock = 1;
+  s->in_picking = 1;
+}
+
+/* the clock turned on or off at the line's port: saved, not an undo step;
+ * the patch sent again (the box stays) */
+static void clock_toggle(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
+  const char *name = ch->source >= 0 && (size_t)ch->source < s->n_ports
+                         ? s->ports[ch->source].name
+                     : ch->source < 0 && ch->channel < s->p->n_clock_ports
+                         ? s->p->clock_ports[ch->channel]
+                         : NULL;
+  if (!name) {
+    return;
+  }
+  char label[160];
+  snprintf(label, sizeof label, "%s",
+           ch->source >= 0 ? s->ports[ch->source].desc : ch->label);
+  const int on = !daw_project_clock(s->p, name);
+  if (!daw_project_set_clock(s->p, name, on)) {
+    daw_screen_fail(s, "out of memory");
+    return;
+  }
+  daw_screen_patch(s);
+  clock_lines(s);
+  snprintf(s->msg, sizeof s->msg, "%s: %s", label,
+           on ? "the clock goes there (start, stop, song position)"
+              : "no clock");
 }
 
 /* the port picked onto its MIDI Out: saved, not an undo step (an input's
@@ -240,6 +314,10 @@ static void set_port(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
 }
 
 static void set_input(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
+  if (s->in_clock) {
+    clock_toggle(s, ch);
+    return;
+  }
   if (s->in_device) {
     set_port(s, ch);
     return;
@@ -303,7 +381,9 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   char title[160];
   const DAW_DEVICE *dev =
       s->in_device ? daw_project_device(s->p, s->in_device) : NULL;
-  if (dev) {
+  if (s->in_clock) {
+    snprintf(title, sizeof title, " MIDI OUTPUTS: CLOCK ");
+  } else if (dev) {
     snprintf(title, sizeof title, " MIDI TO: %s ", dev->type->name);
   } else {
     snprintf(title, sizeof title, " AUDIO FROM: %s ",
@@ -319,20 +399,30 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
     daw_screen_put_cut(s, c, y0 + 1 + k, x0 + 2, s->in_choices[i].label, w - 4,
                        st);
   }
+  const int midi = s->in_device || s->in_clock;
   daw_screen_put_cut(s, c, y1 - 1, x0 + 2,
-                     (s->in_device ? s->n_ports : s->n_srcs)
-                         ? "Enter pick  Esc close"
-                     : s->in_device ? "No MIDI ports: plug one in.  Esc close"
-                                    : "No sources: plug one in.  Esc close",
+                     s->in_clock && n ? "Enter clock on / off  Esc close"
+                     : (midi ? s->n_ports : s->n_srcs) ? "Enter pick  Esc close"
+                     : midi ? "No MIDI ports: plug one in.  Esc close"
+                            : "No sources: plug one in.  Esc close",
                      w - 4, &s->dim);
 }
 
 void daw_screen_inputs_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   const int n = (int)s->n_in_choices;
-  switch (k->type) {
-  case CTUI_KEY_ESC:
+  if (k->type == CTUI_KEY_ESC) {
     s->in_picking = 0;
     return;
+  }
+  if (n == 0) {
+    return;
+  }
+  if (s->in_clock && (k->type == CTUI_KEY_ENTER ||
+                      (k->type == CTUI_KEY_CHAR && k->ch == ' '))) {
+    clock_toggle(s, &s->in_choices[s->in_sel]); /* the box stays */
+    return;
+  }
+  switch (k->type) {
   case CTUI_KEY_UP:
     s->in_sel = (s->in_sel + n - 1) % n;
     return;
@@ -377,6 +467,6 @@ void daw_screen_inputs_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     return;
   }
   s->in_sel = b.top + line;
-  s->in_picking = 0;
+  s->in_picking = s->in_clock; /* the clock's list stays open */
   set_input(s, &s->in_choices[s->in_sel]);
 }

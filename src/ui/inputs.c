@@ -52,12 +52,24 @@ static void midi_chain(DAW_CHAIN *c, const char **out, size_t *n, size_t max) {
   }
 }
 
-size_t daw_ui_midi_patch(DAW_PROJECT *p, const char **out, size_t max) {
+size_t daw_ui_midi_patch(DAW_PROJECT *p, const char **out, size_t max,
+                         uint32_t *clock) {
   size_t n = 0;
   for (size_t i = 0; i < p->n_tracks; i++) {
     midi_chain(&p->tracks[i]->chain, out, &n, max);
   }
   midi_chain(&p->master, out, &n, max);
+  *clock = 0;
+  for (size_t c = 0; c < p->n_clock_ports; c++) {
+    size_t k = 0;
+    while (k < n && strcmp(out[k], p->clock_ports[c])) {
+      k++;
+    }
+    if (k == n && n < max) {
+      out[n++] = p->clock_ports[c];
+    }
+    *clock |= k < n && k < 32 ? 1u << k : 0;
+  }
   return n;
 }
 

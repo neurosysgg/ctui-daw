@@ -42,10 +42,12 @@ channel. The order is hardware first:
     Out, held back the whole latency; no program on the device
   - [ ] by hand: the Volca Bass, Volca Kick and TD-3 played from a clip
     (the user's): notes, a CC lane, the TD-3's slide, stop's offs, the
-    delay knob against the speakers
-  - [ ] m4b the clock: 24 a beat from the tempo map, start / stop /
-    continue, song position at a locate; on / off per port (a list of the
-    MIDI outputs on the screen), held back as the notes are
+    delay knob against the speakers; the clock (m4b) driving a Volca's or
+    the TD-3's sequencer: start, a locate, the loop's wrap, stop
+  - [x] m4b the clock (session 131; notes/daw.md "m4b built"): 24 a
+    quarter note while rolling, start / song position + continue on a
+    sixteenth, a jump's stop and position, Edit > MIDI outputs... per port,
+    saved with the project. Left: none while stopped, no trim of its own
   - [ ] m4c External Instrument: MIDI Out plus the synth's audio back from
     an input, the round trip (in latency + its own) as its latency in the
     plan (d9b); an export silent, the same warning

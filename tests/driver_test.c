@@ -329,8 +329,21 @@ typedef struct {
   struct pw_filter *filter;
   void *port;
   atomic_int ons, on_offset, on_pitch, on_status, cc_offset, cc_value;
+  atomic_int clocks, clock_offset, position; /* the clock's (m4b) */
   uint8_t status;
 } SYNTH;
+
+/* a system message's bytes, as they came (the decoder steps over them):
+ * a clock's frame counted, a song position's value kept */
+static void synth_system(SYNTH *y, const uint8_t *b, uint32_t len,
+                         uint32_t offset) {
+  if (len >= 1 && b[0] == DAW_MIDI_CLOCK) {
+    atomic_store(&y->clock_offset, (int)offset);
+    atomic_fetch_add(&y->clocks, 1);
+  } else if (len >= 3 && b[0] == DAW_MIDI_SONG_POSITION) {
+    atomic_store(&y->position, b[1] | b[2] << 7);
+  }
+}
 
 static void synth_process(void *data, struct spa_io_position *position) {
   (void)position;
@@ -354,10 +367,17 @@ static void synth_process(void *data, struct spa_io_position *position) {
 #if PW_CHECK_VERSION(1, 1, 0)
       if (c->type == SPA_CONTROL_UMP) {
         n = daw_midi_from_ump(body, size / 4, c->offset, ev, 4);
+        const uint32_t w = size >= 4 ? *(const uint32_t *)body : 0;
+        const uint8_t sys[3] = {(uint8_t)(w >> 16), (uint8_t)(w >> 8),
+                                (uint8_t)w};
+        if (w >> 28 == 0x1) {
+          synth_system(y, sys, 3, c->offset);
+        }
       } else
 #endif
           if (c->type == SPA_CONTROL_Midi) {
         n = daw_midi_from_bytes(body, size, c->offset, &y->status, ev, 4);
+        synth_system(y, body, size, c->offset);
       }
       for (size_t i = 0; i < n; i++) {
         if (ev[i].kind == DAW_MIDI_NOTE_ON) {
@@ -431,8 +451,9 @@ static void synth_close(SYNTH *y) {
   pw_deinit();
 }
 
-/* the cycle sends, when asked, CC 74 at frame 5 and a note on at 17 on
- * slot 2, channel 3 */
+/* the cycle sends, when asked, CC 74 at frame 5, a clock at 9, a song
+ * position (sixteenth 137) at 11 and a note on at 17 on slot 2, channel
+ * 3 */
 typedef struct {
   atomic_int send;
 } SENDER;
@@ -442,10 +463,13 @@ static void on_send_cycle(void *user, float *out, uint32_t frames,
   SENDER *s = user;
   daw_rt_guarded = 1;
   memset(out, 0, (size_t)frames * 2 * sizeof(float));
-  if (atomic_exchange(&s->send, 0) && c->midi_out && c->midi_out_cap >= 2) {
+  if (atomic_exchange(&s->send, 0) && c->midi_out && c->midi_out_cap >= 4) {
     c->midi_out[0] = (DAW_DRIVER_MIDI_OUT){5, 2, 3, {0xb2, 74, 100}};
-    c->midi_out[1] = (DAW_DRIVER_MIDI_OUT){17, 2, 3, {0x92, 60, 90}};
-    *c->n_midi_out = 2;
+    c->midi_out[1] = (DAW_DRIVER_MIDI_OUT){9, 2, 1, {DAW_MIDI_CLOCK}};
+    c->midi_out[2] =
+        (DAW_DRIVER_MIDI_OUT){11, 2, 3, {DAW_MIDI_SONG_POSITION, 9, 1}};
+    c->midi_out[3] = (DAW_DRIVER_MIDI_OUT){17, 2, 3, {0x92, 60, 90}};
+    *c->n_midi_out = 4;
   }
   daw_rt_guarded = 0;
 }
@@ -493,6 +517,13 @@ static void test_pipewire_midi_out(void) {
                       atomic_load(&y.cc_value) == 100,
                   "its CC 74 before it, at frame 5 (offset %d, value %d)",
                   atomic_load(&y.cc_offset), atomic_load(&y.cc_value));
+  DAW_TEST_ASSERT(atomic_load(&y.clocks) > 0 &&
+                      atomic_load(&y.clock_offset) == 9 &&
+                      atomic_load(&y.position) == 137,
+                  "a clock at frame 9 and a song position (137) reach it too "
+                  "(%d clocks, offset %d, position %d)",
+                  atomic_load(&y.clocks), atomic_load(&y.clock_offset),
+                  atomic_load(&y.position));
   /* unpatched: nothing more */
   daw_driver_midi_patch(d, NULL, 0);
   sleep_ms(100);

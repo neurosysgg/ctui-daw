@@ -498,6 +498,20 @@ The hardware sounds in time with what's heard. What it's sent is held back by
 the song's latency and the output's, and the delay knob trims that for the
 synth. Its audio isn't in an export: record it into an audio track first.
 
+### MIDI clock
+
+Edit > MIDI outputs... lists the hardware MIDI ports. Enter (or a click) turns
+the clock on or off at one, whether a MIDI Out sends there or not, so a drum
+machine's or a synth's sequencer can follow the song. The clock is 24 pulses a
+quarter note from the tempo, ramps included. It runs while the song plays, not
+while it's stopped or counting in. Play sends a start from the song's beginning,
+or else the song position (in sixteenths) and a continue. A locate or the
+loop's wrap sends a stop, then the next sixteenth's position and a continue,
+and the clock goes on from that sixteenth. Stop sends a stop. The clock is held
+back as the notes are, so the hardware's sequencer is in time with what's heard.
+The ports are saved with the project, and an unplugged one stays in the list as
+"(not here)" until it's turned off. The clock and MIDI Outs share the 8 ports.
+
 ### Step input
 
 Stop, arm the track and open the piano roll. A note played goes in at the cursor, a

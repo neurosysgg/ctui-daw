@@ -680,11 +680,19 @@ typedef struct {
   size_t n_bridges;
   DAW_MARKER *markers; /* by tick */
   size_t n_markers, cap_markers;
+  /* the MIDI outputs the clock goes to (m4b), by port name, whether a
+   * MIDI Out sends there or not (saved, not an undo step) */
+  char **clock_ports;
+  size_t n_clock_ports;
 } DAW_PROJECT;
 
 /* 120 BPM in 4/4, nothing in it; NULL out of memory */
 DAW_PROJECT *daw_project_new(uint32_t rate);
 void daw_project_free(DAW_PROJECT *p);
+/* whether the clock goes to port; it turned on or off there (0 out of
+ * memory, p as it was) */
+int daw_project_clock(const DAW_PROJECT *p, const char *port);
+int daw_project_set_clock(DAW_PROJECT *p, const char *port, int on);
 
 /* a track at the end, inside group `parent` (-1: the master); NULL if
  * parent isn't a group track. A return track goes at the very end (in

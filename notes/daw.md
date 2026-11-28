@@ -3045,6 +3045,40 @@ post-v0.1 order stays a draft there.
   folder); the CLI waits 300 ms for a link rather than knowing it's made;
   not tried on the user's hardware.
 
+## m5c built (session 133): m5 whole
+
+- model.h: a MIDI clip's `sysex` (DAW_CLIP_SYSEX: tick, at, len) by tick,
+  the order put in at one tick, their bytes in the clip's `sx_data` in the
+  same order (engine/clipsx.c: add -- checked whole --, remove, move either
+  way with its bytes rotated along, copy over a range, keep before a tick).
+  Two plain arrays, so an edit's undo is daw_edit_touch_array's and nothing
+  points outside the clip.
+- The score: each message an event (DAW_EV_SYSEX) at its frame, its bytes
+  copied into the score's pool (`sysex`, sized first), cut at the clip's
+  end, a muted clip's none; not a lane, so a chase never sends one (a dump
+  isn't a value held: started mid-song, the one at the start isn't sent).
+  The plan gives it to the MIDI Outs and instruments as any controller
+  event; midisend sends it, engine_midiout copies it at take.
+- The file: a clip's "sysex", [tick, the bytes as one hex string], only when
+  it has some; one that isn't a whole message skipped.
+- The edits: a message goes where it starts (daw_arr_copy_midi, split,
+  trim, a start moved: as the notes), touched with the clip.
+- Recording: the capture's DAW_CAPTURE_SYSEX (4096 messages, 1 MB of bytes,
+  allocated with the notes), filled by rec_ctl from the cycle's bytes;
+  the take puts each into the clip under it (none where there's none, as
+  the controllers), a loop's pass into its pass's clip.
+- The roll (rollctl.c, screen/roll_sysex.c): the lane {DAW_EV_SYSEX, 0},
+  listed after the controllers' when the clip has any, in the new-lane menu
+  after the program. Markers labelled "41 12B" ("+n" more in the cell), the
+  bytes at the cursor under it; Enter the SysEx folder's .syx files (24 at
+  most, by name) as a menu, the picked one's messages from the cursor on, each after
+  the last would have gone at DIN's 3125 bytes a second and sysex_gap_ms;
+  shift+← → a grid step, Del, a drag, a right click. The browser's send box
+  takes `c`: the file into the open clip at the roll's cursor.
+- Left: SysEx recorded with no note makes no clip (as the controllers); the
+  Arrangement doesn't draw a clip's SysEx; the menu shows the first 24 .syx
+  by name; m6's export will need to write them.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

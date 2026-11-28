@@ -285,6 +285,21 @@ int daw_screen_roll_lane_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 void daw_screen_roll_lane_menu(SCREEN *s, int row, int col);
 void daw_screen_roll_lane_pick(SCREEN *s, int act);
 void daw_screen_roll_lane_typed(SCREEN *s);
+/* --- roll_sysex.c: the panel's SysEx lane (m5c) -- the same parts as
+ * roll_lane.c's for it (that file hands them on); the menu of the SysEx
+ * folder's files at row, col and the one picked (act DAW_SCREEN_ROLL_SYX
+ * + k); a .syx's messages put in at the roll's cursor (the browser's send
+ * box's c) */
+int daw_screen_roll_sysex_on(const SCREEN *s);
+void daw_screen_roll_sysex_draw(SCREEN *s, CTUI_COMPOSITOR *c, int y);
+int daw_screen_roll_sysex_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+void daw_screen_roll_sysex_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                                 int gc);
+int daw_screen_roll_sysex_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                               int col);
+void daw_screen_roll_sysex_files(SCREEN *s, int row, int col);
+void daw_screen_roll_sysex_pick(SCREEN *s, int act);
+int daw_screen_roll_sysex_put(SCREEN *s, const DAW_SYX *x, double gap_ms);
 int daw_screen_roll_col(const SCREEN *s);
 int daw_screen_roll_w(const SCREEN *s);
 DAW_ARR_GRID daw_screen_roll_grid(const SCREEN *s);

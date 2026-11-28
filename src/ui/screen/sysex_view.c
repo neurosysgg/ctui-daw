@@ -203,6 +203,9 @@ void daw_screen_sysex_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
         (k->ch == '+' || k->ch == '=' || k->ch == '-')) {
       const double g = s->sx.gap_ms + (k->ch == '-' ? -5.0 : 5.0);
       s->sx.gap_ms = g < 0 ? 0 : g > 1000 ? 1000 : g;
+    } else if (s->sx.send && !s->sx.sending && k->ch == 'c' &&
+               daw_screen_roll_sysex_put(s, &s->sx.syx, s->sx.gap_ms)) {
+      close_box(s); /* m5c: into the open clip at the roll's cursor */
     }
     return;
   default:
@@ -281,12 +284,12 @@ void daw_screen_sysex_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   }
   daw_screen_put_cut(s, c, ys, x0 + 2, line, w - 4,
                      s->sx.naming || s->sx.sending ? &s->accent : &s->text);
-  daw_screen_put_cut(s, c, y1 - 1, x0 + 2,
-                     s->sx.naming    ? "Enter save  Esc back"
-                     : s->sx.sending ? "Esc stop"
-                     : s->sx.send    ? "↑↓ port  + - gap  Enter send  Esc close"
-                     : s->sx.dump.msgs
-                         ? "↑↓ port  Enter save  Esc drop"
-                         : "↑↓ port  start the dump on the synth  Esc close",
-                     w - 4, &s->dim);
+  daw_screen_put_cut(
+      s, c, y1 - 1, x0 + 2,
+      s->sx.naming      ? "Enter save  Esc back"
+      : s->sx.sending   ? "Esc stop"
+      : s->sx.send      ? "↑↓ port  + - gap  Enter send  c clip  Esc close"
+      : s->sx.dump.msgs ? "↑↓ port  Enter save  Esc drop"
+                        : "↑↓ port  start the dump on the synth  Esc close",
+      w - 4, &s->dim);
 }

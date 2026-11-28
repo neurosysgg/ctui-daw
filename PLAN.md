@@ -74,7 +74,10 @@ channel. The order is hardware first:
   - [x] m5b the librarian (session 132; notes/daw.md "m5b built"):
     Edit > SysEx... receives a dump into a .syx, a .syx from the browser
     sent a message at a time, `ctui-daw sysex`; fuzzed (`syx`)
-  - [ ] m5c SysEx in clips: the lane of markers, recorded, played, saved
+  - [x] m5c SysEx in clips (session 133; notes/daw.md "m5c built"): the
+    roll's lane of markers, a .syx put in at the cursor, recorded, played
+    to the MIDI Outs, saved. Left: SysEx recorded with no note makes no
+    clip; the Arrangement doesn't draw them; m6's export writes them
 - [ ] m6 MIDI files (`.mid` in and out; fuzzed `smf`, a golden, a round trip)
 - [ ] m7 MPE (e1-e5)
 - [ ] m8 plugins' MIDI

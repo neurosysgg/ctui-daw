@@ -403,6 +403,25 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
     indent(b, in + 1);
     ctui_buf_printf(b, "]");
   }
+  /* its SysEx (m5c): [tick, the bytes as hex], only when it has some */
+  if (c->n_sysex) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"sysex\": [");
+  }
+  for (size_t i = 0; i < c->n_sysex; i++) {
+    const uint8_t *m = daw_clip_sysex_bytes(c, i);
+    indent(b, in + 2);
+    ctui_buf_printf(b, "[%" PRId64 ", \"", c->sysex[i].tick);
+    for (uint32_t k = 0; k < c->sysex[i].len; k++) {
+      ctui_buf_printf(b, "%02X", m[k]);
+    }
+    ctui_buf_printf(b, "\"]%s", i + 1 < c->n_sysex ? "," : "");
+  }
+  if (c->n_sysex) {
+    indent(b, in + 1);
+    ctui_buf_printf(b, "]");
+  }
   indent(b, in);
   ctui_buf_printf(b, "}");
 }

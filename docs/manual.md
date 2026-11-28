@@ -338,7 +338,7 @@ clip, and a locate sends each lane's value there first.
 
 The panel under the notes shows the velocities or one lane. `shift+E` goes
 through them, and past the last opens a menu of new lanes: bend, pressure,
-program, the common CCs by name, and "CC number..." for any other. A lane is
+program, SysEx, the common CCs by name, and "CC number..." for any other. A lane is
 drawn as automation's line, its name and the value at the cursor on the left.
 
 | Key | Does |
@@ -357,6 +357,20 @@ grid); right click a point to take it out, elsewhere to pick a new lane.
 A lane sends its value from the clip's start, then each change at its resolution
 (7 bits; 14 for bend), on a 1/64-beat grid along a moving segment. A program
 lane sends only at its points.
+
+The SysEx lane (in the new-lane menu after the program) holds SysEx messages, a
+patch sent at the song's start or a bar, say. Each is a marker at its time,
+labelled with its maker's ID and its length (`41 12B`; `+1` when another shares
+its cell); with the cursor on one, its bytes show under it. With the lane's keys,
+`Enter` lists the `.syx` files in the SysEx folder and puts the one picked in at
+the cursor. A file's messages are spaced out: each next one after the one before
+would have gone at MIDI's speed, and the gap after it (config.json's
+`sysex_gap_ms`). `shift+←` `→` moves the one at the cursor a grid step, `Del`
+takes it out. A `.syx` elsewhere goes in from the browser: Enter on it, then `c`
+in the send box. With the mouse: drag a marker to move it, right click it to take
+it out. A message's bytes aren't edited here. The messages play to the track's
+MIDI Out or External Instrument at their times, and move, copy and split with the
+clip. A locate doesn't send the ones before it again.
 
 ### The song's key
 
@@ -496,7 +510,8 @@ Controllers played (CCs, pitch bend, channel pressure, program changes) go into 
 clip under them as its [controller lanes](#controller-lanes), held from each value
 to the next. In each lane, the stretch recorded replaces what was there. They're
 kept only where there's a clip, so a stretch of knob turns with no notes isn't
-kept. The sustain pedal isn't a lane: it holds the notes longer.
+kept. The sustain pedal isn't a lane: it holds the notes longer. SysEx played in
+goes into the clip under it as its SysEx lane's messages, the same way.
 
 Up to 16 MIDI tracks record at once.
 
@@ -569,7 +584,10 @@ It doesn't know any synth's own messages.
   many went, and Esc stops after the one going out.
 - A SysEx played into an armed MIDI track goes on to its MIDI Out, as its notes
   do, and a long one goes out over several cycles with the track's other
-  messages after it.
+  messages after it. Recording, it goes into the clip (below).
+- **In a clip:** a clip's SysEx lane holds messages to send at their times
+  ([controller lanes](#controller-lanes)); `c` in the send box puts the file in at
+  the piano roll's cursor.
 
 The same from the command line: `ctui-daw sysex` ([cli.md](cli.md#sysex)).
 

@@ -3122,6 +3122,33 @@ static void test_sysex_ui(void) {
                       !strcmp(p3, "/x/SysEx/Dump.syx") &&
                       !daw_ui_sysex_path(dir, "n", p1, 8),
                   "the files: %s, %s, %s", p1, p2, p3);
+  /* m5c: the folder's .syx, the first by name */
+  char tmp[] = "/tmp/ctui-daw-syx-XXXXXX";
+  if (!mkdtemp(tmp)) {
+    DAW_TEST_ASSERT(0, "a scratch folder");
+    return;
+  }
+  const char *files[] = {"b.syx",     "A.SYX",  "c.syx",
+                         "notes.txt", ".h.syx", "d.syx"};
+  for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+    snprintf(p1, sizeof p1, "%s/%s", tmp, files[i]);
+    FILE *f = fopen(p1, "w");
+    if (f) {
+      fclose(f);
+    }
+  }
+  static char names[3][DAW_UI_SYSEX_NAME];
+  const int n = daw_ui_sysex_files(tmp, names, 3);
+  DAW_TEST_ASSERT(n == 3 && !strcmp(names[0], "A.SYX") &&
+                      !strcmp(names[1], "b.syx") && !strcmp(names[2], "c.syx"),
+                  "the .syx in it, the first three by name, the hidden and "
+                  "the text left out (%d: %s %s %s)",
+                  n, names[0], names[1], names[2]);
+  for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+    snprintf(p1, sizeof p1, "%s/%s", tmp, files[i]);
+    unlink(p1);
+  }
+  rmdir(tmp);
 }
 
 /* m3: the MIDI tracks' ports a slot each, who hears the MIDI in and

@@ -410,7 +410,8 @@ static void test_lanes(void) {
   int m;
   const DAW_ROLL_LANE *menu = daw_roll_lane_menu(&m);
   DAW_TEST_ASSERT(m > 3 && menu[0].kind == DAW_EV_BEND &&
-                      menu[2].kind == DAW_EV_PROGRAM && menu[3].number == 1,
+                      menu[2].kind == DAW_EV_PROGRAM &&
+                      menu[3].kind == DAW_EV_SYSEX && menu[4].number == 1,
                   "the menu: bend, pressure, program, then the CCs from the "
                   "mod wheel");
   DAW_TEST_ASSERT(daw_roll_lane_rest(ls[1]) == 0.5f &&

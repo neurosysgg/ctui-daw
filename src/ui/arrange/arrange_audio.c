@@ -62,12 +62,13 @@ static int64_t audio_last(const DAW_PROJECT *p, const DAW_CLIP *c) {
   return daw_clip_tick_of(c, &p->tempo, (int64_t)c->sample->total);
 }
 
-/* c keeps the notes starting before `before` and its lanes up to it
+/* c keeps the notes and SysEx starting before `before` and its lanes up to it
  * (touched first; out of memory, its lanes whole: what's past its end is
  * never played) */
 static void keep_before(DAW_HISTORY *h, DAW_CLIP *c, int64_t before) {
   daw_arr_touch_clip(h, c);
   daw_clip_ctl_keep_before(c, before);
+  daw_clip_sysex_keep_before(c, before);
   size_t k = 0;
   for (size_t i = 0; i < c->n_notes; i++) {
     if (c->notes[i].start < before) {
@@ -88,6 +89,9 @@ static void shift_start(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
   }
   for (size_t i = 0; i < c->n_ctls; i++) {
     c->ctls[i].tick -= d;
+  }
+  for (size_t i = 0; i < c->n_sysex; i++) {
+    c->sysex[i].tick -= d;
   }
   if (c->sample) {
     c->offset = daw_clip_offset_at(c, &p->tempo, tick);

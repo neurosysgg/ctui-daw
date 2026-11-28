@@ -167,4 +167,28 @@ int daw_roll_lane_store(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_LANE l,
 /* a new lane's value: a bend's rest, else 0 */
 float daw_roll_lane_rest(DAW_ROLL_LANE l);
 
+/* --- the SysEx lane (m5c; model.h's DAW_CLIP_SYSEX), rollctl.c -----------
+ * DAW_ROLL_LANE {DAW_EV_SYSEX, 0}: listed after the controllers' when the
+ * clip has any, in the new-lane menu after the program; its messages are
+ * markers, put in from a .syx, moved and deleted, never edited byte by
+ * byte. */
+
+/* message i as its marker says it: its maker and length, "41 12B" */
+void daw_roll_sysex_label(const DAW_CLIP *c, size_t i, char *buf, size_t len);
+/* ... and as the status line does: "SysEx 41, 12 bytes: F0 41 10 .. F7"
+ * (its first bytes) */
+void daw_roll_sysex_text(const DAW_CLIP *c, size_t i, char *buf, size_t len);
+/* n messages (bytes + at[k], len[k] each: a .syx's) into c from tick on,
+ * one command's: the first at tick, each next once the one before has
+ * gone at DIN's rate (3125 bytes a second) and gap_ms after it, on the
+ * tempo map (c's start on it); how many, -1 out of memory (c's touched
+ * first) */
+int daw_roll_sysex_put(DAW_HISTORY *h, DAW_CLIP *c, int64_t tick,
+                       const uint8_t *bytes, const size_t *at,
+                       const size_t *len, size_t n, const DAW_TEMPO_MAP *tm,
+                       uint32_t rate, double gap_ms);
+/* message i to tick (not before the clip's start): its index now */
+size_t daw_roll_sysex_move(DAW_HISTORY *h, DAW_CLIP *c, size_t i, int64_t tick);
+void daw_roll_sysex_remove(DAW_HISTORY *h, DAW_CLIP *c, size_t i);
+
 #endif

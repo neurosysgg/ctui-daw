@@ -91,6 +91,10 @@
  *   rolllane the fixture's first clip in the roll: shift+E's new-lane menu,
  *            the bend picked, its keys (shift+A): two points, one raised,
  *            its curve type (exponential); the menu again; undone twice
+ *   rollsysex the fixture's first clip in the roll (m5c): the new-lane
+ *            menu's SysEx, its keys: Enter's files (the SysEx folder's
+ *            patch.syx) put in at the cursor, the first moved a step,
+ *            deleted; undone twice
  *   autosave no song, what a session left behind in the state folder:
  *            the menu asking, restored, ctrl+Q asking as it's unsaved
  *   library  the starter project, a project in ~/Music (the fixture
@@ -843,6 +847,18 @@ static const CTUI_HARNESS_STEP rolllane_steps[] = {
     /* undone: the curve type, then the point raised */
     K("\x1a"), K("\x1a"), DH, BYE};
 
+static const CTUI_HARNESS_STEP rollsysex_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q,
+    /* the clip opened; shift+E past the velocities: the menu, SysEx */
+    K(CTUI_HK_ENTER), DH, K("E"), DH, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), DH,
+    /* its keys: Enter's files, patch.syx put in at the cursor */
+    K("A"), K(CTUI_HK_ENTER), DH, K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), DH,
+    /* the first a step along, then out */
+    K("\x1b[1;2C"), DH, K(CTUI_HK_DELETE), DH,
+    /* undone twice: moved back, then there again */
+    K("\x1a"), DH, K("\x1a"), DH, BYE};
+
 static const CTUI_HARNESS_STEP starter_steps[] = {
     CTUI_HS_UNTIL("Layers"), D,
     /* both tracks selected, deleted */
@@ -1465,6 +1481,7 @@ static const struct {
              {"search", search_steps, 0, 31, 110},
              {"rollband", rollband_steps, 1, 35, 110},
              {"rolllane", rolllane_steps, 1, 35, 110},
+             {"rollsysex", rollsysex_steps, 1, 35, 110},
              {"library", library_steps, 0, 31, 110},
              {"libplace", libplace_steps, 0, 31, 110},
              {"inputs", inputs_steps, 0, 31, 110},
@@ -1741,6 +1758,18 @@ static int sysex_dir(const char *sb) {
   return ok ? 0 : -1;
 }
 
+/* m5c: the same .syx in the SysEx folder, for the roll's lane */
+static int rollsysex_dir(const char *sb) {
+  static const char *const dirs[] = {"home/Documents",
+                                     "home/Documents/ctui-daw",
+                                     "home/Documents/ctui-daw/SysEx", NULL};
+  static const uint8_t two[] = {0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0xf7,
+                                0xf0, 0x00, 0x20, 0x32, 0x01, 0x7f, 0xf7};
+  char path[4096];
+  snprintf(path, sizeof path, "%s/home/Documents/ctui-daw/SysEx/patch.syx", sb);
+  return mkdirs(sb, dirs) || put_file(path, two, sizeof two);
+}
+
 /* bin run with argv (its cwd sb: its ctui.log there); 0 if it exited 0 */
 static int run_bin(const char *sb, const char *const *argv) {
   pid_t pid = fork();
@@ -1921,7 +1950,8 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
       (cases[c].steps == library_steps && library_dir(sb, bin) != 0) ||
       (cases[c].steps == libplace_steps && libplace_dir(sb, bin) != 0) ||
       (cases[c].steps == intotrack_steps && intotrack_dir(sb) != 0) ||
-      (cases[c].steps == sysex_steps && sysex_dir(sb) != 0)) {
+      (cases[c].steps == sysex_steps && sysex_dir(sb) != 0) ||
+      (cases[c].steps == rollsysex_steps && rollsysex_dir(sb) != 0)) {
     fprintf(stderr, "%s: its sandbox failed\n", cases[c].name);
     goto done;
   }

@@ -223,6 +223,7 @@ enum {
   DAW_SCREEN_ROLL_VEL = 100, /* + the velocity in 1/8ths (1 .. 8) */
   DAW_SCREEN_ROLL_LANE_CC = 199, /* a new lane: its CC number typed */
   DAW_SCREEN_ROLL_LANE = 200,    /* + k: the new-lane menu's lane k */
+  DAW_SCREEN_ROLL_SYX = 300,     /* + k: the SysEx lane's file k (m5c) */
 };
 /* a device's (daw_screen_device_act) */
 enum {
@@ -650,6 +651,11 @@ typedef struct {
   struct {
     int on, at;
   } ld;
+  /* the SysEx lane's (m5c, roll_sysex.c): the .syx files its Enter
+   * offered, from the SysEx folder */
+  char rsx_dir[4096];
+  char rsx_file[24][DAW_UI_SYSEX_NAME];
+  int n_rsx_file;
   /* where it is: the ruler's row, the lanes' first row and their rows,
    * the timeline's first column and width; the separator's row over the
    * devices, their rows (-1: as many as three rows of knobs take) */

@@ -795,6 +795,56 @@ static void test_sysex(void) {
   daw_project_free(p);
 }
 
+/* m5c: a clip's SysEx out on the MIDI Out's slot at its tick, held back
+ * as the clip's notes are, before the note at its frame; not sent again
+ * by a locate past it (no chase); under rt_guard */
+static void test_clip_sysex(void) {
+  DAW_DEVICE *mo;
+  DAW_PROJECT *p = project(&mo);
+  static const uint8_t patch[] = {0xf0, 0x41, 0x10, 0x00, 0x12, 0x55, 0xf7};
+  daw_clip_sysex_add(p->tracks[0]->clips[0], 0, patch, sizeof patch);
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_midi_delay(e, 100);
+  daw_engine_play(e);
+  const int before = daw_rt_violations;
+  n_got = n_sx_log = 0;
+  clock_at = 0;
+  cycles(e, 120);
+  const uint64_t beat = RATE / 2;
+  const GOT *on = find(0x92, 60);
+  long sx = -1, n_sx = 0;
+  for (size_t i = 0; i < n_got; i++) {
+    if (got[i].m.len == 0) {
+      sx = sx < 0 ? (long)i : sx;
+      n_sx++;
+    }
+  }
+  DAW_TEST_ASSERT(sx >= 0 && n_sx == 1 && got[sx].frame == beat + 100 &&
+                      got[sx].m.slot == 1 && got[sx].m.sx_len == sizeof patch &&
+                      !memcmp(sx_log, patch, sizeof patch) && on &&
+                      on > &got[sx] && on->frame == got[sx].frame,
+                  "the clip's SysEx at its start, 100 late, on slot 2, whole, "
+                  "before the note there (%ld sent)",
+                  n_sx);
+  n_got = n_sx_log = 0;
+  daw_engine_locate(e, BEAT + BEAT / 2);
+  cycles(e, 20);
+  n_sx = 0;
+  for (size_t i = 0; i < n_got; i++) {
+    n_sx += got[i].m.len == 0;
+  }
+  DAW_TEST_ASSERT(n_sx == 0, "a locate past it: not sent again (%ld)", n_sx);
+  DAW_TEST_ASSERT(daw_rt_violations == before,
+                  "nothing allocated or locked on the way");
+  daw_engine_stop(e);
+  cycles(e, 2);
+  daw_engine_collect(e);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
 /* m5b: the librarian's send -- a message at a time on its slot, each a
  * gap after the last one's end, straight out, done after the last --;
  * cancelled; what comes in kept for the UI with its port; all under
@@ -892,6 +942,7 @@ int main(void) {
   test_device();
   test_engine();
   test_sysex();
+  test_clip_sysex();
   test_librarian();
   test_clock();
   test_external();

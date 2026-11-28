@@ -15,6 +15,7 @@
 #include "audio_clip.h"
 #include "devjson.h"
 #include "engine/automation.h"
+#include "engine/midi.h"
 #include "engine/scale.h"
 #include "files.h"
 #include "io/wav.h"
@@ -403,6 +404,50 @@ static int clip_ctls(READER *r, DAW_CLIP *c, const CTUI_JSON *v) {
   return 1;
 }
 
+static int hex(char ch) {
+  return ch >= '0' && ch <= '9'   ? ch - '0'
+         : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10
+         : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10
+                                  : -1;
+}
+
+/* a clip's SysEx (m5c): [tick, the bytes as hex]; one that isn't a whole
+ * message skipped */
+static int clip_sysex(READER *r, DAW_CLIP *c, const CTUI_JSON *v) {
+  for (int k = 0; v && v->type == CTUI_JSON_ARRAY && k < v->count; k++) {
+    const CTUI_JSON *m = &v->items[k];
+    const char *x = m->type == CTUI_JSON_ARRAY && m->count >= 2
+                        ? ctui_json_str(&m->items[1], NULL)
+                        : NULL;
+    const size_t n = x ? strlen(x) : 0;
+    if (!x || n % 2 || n / 2 > DAW_MIDI_SYSEX_MAX) {
+      continue;
+    }
+    uint8_t *msg = malloc(n / 2 + 1);
+    if (!msg) {
+      fail(r, "%s", "out of memory");
+      return 0;
+    }
+    size_t i = 0;
+    for (; i < n / 2; i++) {
+      const int hi = hex(x[2 * i]), lo = hex(x[2 * i + 1]);
+      if (hi < 0 || lo < 0) {
+        break;
+      }
+      msg[i] = (uint8_t)(hi << 4 | lo);
+    }
+    const int ok = i == n / 2 && daw_midi_sysex_ok(msg, i);
+    if (ok && daw_clip_sysex_add(c, ctui_json_llong(&m->items[0], 0), msg,
+                                 (uint32_t)i) < 0) {
+      free(msg);
+      fail(r, "%s", "out of memory");
+      return 0;
+    }
+    free(msg);
+  }
+  return 1;
+}
+
 static int read_clips(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
   for (int i = 0; v && v->type == CTUI_JSON_ARRAY && i < v->count; i++) {
     const CTUI_JSON *cv = &v->items[i];
@@ -441,7 +486,8 @@ static int read_clips(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
         return 0;
       }
     }
-    if (!clip_ctls(r, c, ctui_json_get(cv, "ctls"))) {
+    if (!clip_ctls(r, c, ctui_json_get(cv, "ctls")) ||
+        !clip_sysex(r, c, ctui_json_get(cv, "sysex"))) {
       return 0;
     }
   }

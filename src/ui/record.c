@@ -317,6 +317,45 @@ static int put_take_ctls(DAW_HISTORY *h, DAW_TRACK *t, const TAKE_CTL *v,
   return 1;
 }
 
+/* --- SysEx (m5c) -------------------------------------------------------- */
+
+/* MIDI lane `lane`'s SysEx (pass < 0: every pass's) with ticks in [a, b)
+ * -- punch's too -- into `only`, else t's clip under each (none: not
+ * kept), `span` grown by those clips; how many, -1 out of memory */
+static long put_sysex(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *only,
+                      const DAW_CAPTURE *c, int lane, int pass, int64_t a,
+                      int64_t b, const int64_t *punch, int64_t *span) {
+  const uint32_t n =
+      c->sx ? atomic_load_explicit(&c->n_sx, memory_order_acquire) : 0;
+  long got = 0;
+  for (uint32_t i = 0; i < n; i++) {
+    const DAW_CAPTURE_SYSEX *e = &c->sx[i];
+    if (e->lane != lane || (pass >= 0 && e->pass != pass) || e->tick < a ||
+        e->tick >= b ||
+        (punch && (e->tick < punch[0] || e->tick >= punch[1]))) {
+      continue;
+    }
+    const int at = only ? 0 : clip_under(t, e->tick);
+    DAW_CLIP *cl = only ? only : (at >= 0 ? t->clips[at] : NULL);
+    if (!cl) {
+      continue;
+    }
+    daw_edit_touch_array(h, &cl->sysex, &cl->n_sysex, &cl->cap_sysex,
+                         sizeof(*cl->sysex));
+    daw_edit_touch_array(h, &cl->sx_data, &cl->n_sx_data, &cl->cap_sx_data, 1);
+    if (daw_clip_sysex_add(cl, e->tick - cl->start, c->sx_bytes + e->at,
+                           e->len) < 0) {
+      return -1;
+    }
+    got++;
+    if (span) {
+      span[0] = cl->start < span[0] ? cl->start : span[0];
+      span[1] = daw_clip_end(cl) > span[1] ? daw_clip_end(cl) : span[1];
+    }
+  }
+  return got;
+}
+
 int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                       const DAW_CAPTURE *c, const int64_t *punch,
                       int64_t span[2]) {
@@ -398,7 +437,15 @@ int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
     span[1] = daw_clip_end(cl) > span[1] ? daw_clip_end(cl) : span[1];
   }
   free(cv);
-  return placed < 0 ? -1 : placed + (int)(nc > 0 ? nc : 0);
+  /* the SysEx the same way */
+  const long ns = placed < 0 ? 0
+                             : put_sysex(h, t, NULL, c, lane, -1, INT64_MIN,
+                                         INT64_MAX, punch, span);
+  if (ns < 0) {
+    placed = -1;
+  }
+  return placed < 0 ? -1
+                    : placed + (int)(nc > 0 ? nc : 0) + (int)(ns > 0 ? ns : 0);
 }
 
 /* --- take lanes (d4d) ---------------------------------------------------- */
@@ -533,6 +580,9 @@ int daw_ui_take_note_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
       cl = NULL;
     }
     free(cv);
+    if (cl && put_sysex(h, t, cl, c, ml, (int)m, a, b, punch, NULL) < 0) {
+      cl = NULL;
+    }
     made = cl ? made + 1 : -1;
   }
   free(v);

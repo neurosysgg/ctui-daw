@@ -116,10 +116,48 @@ static int lanes_of(DAW_SCORE *s, size_t *cap, const DAW_PROJECT *p,
   return 1;
 }
 
+/* a clip's SysEx before end (ticks from its start) as events, their
+ * bytes copied into the score's pool at *used */
+static int sysex_of(DAW_SCORE *s, size_t *cap, const DAW_PROJECT *p,
+                    uint32_t track, const DAW_CLIP *clip, int64_t end,
+                    size_t *used) {
+  for (size_t i = 0; i < clip->n_sysex; i++) {
+    const DAW_CLIP_SYSEX *m = &clip->sysex[i];
+    if (m->tick < 0 || m->tick >= end) {
+      continue;
+    }
+    memcpy(s->sysex + *used, clip->sx_data + m->at, m->len);
+    const DAW_CTL_EVENT ev = {
+        .kind = DAW_EV_SYSEX, .len = m->len, .data = s->sysex + *used};
+    *used += m->len;
+    if (!push_ctl(s, cap, daw_tempo_map_frame(&p->tempo, clip->start + m->tick),
+                  track, &ev)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* the SysEx pool: every played clip's bytes; 0 out of memory */
+static int sysex_pool(DAW_SCORE *s, const DAW_PROJECT *p) {
+  size_t n = 0;
+  for (size_t t = 0; t < p->n_tracks; t++) {
+    for (size_t c = 0; c < p->tracks[t]->n_clips; c++) {
+      const DAW_CLIP *clip = p->tracks[t]->clips[c];
+      n += clip->muted ? 0 : clip->n_sx_data;
+    }
+  }
+  s->n_sysex = n;
+  return !n || (s->sysex = malloc(n)) != NULL;
+}
+
 /* every note of every clip, cut at its clip's end and the song's */
 static int collect(DAW_SCORE *s, const DAW_PROJECT *p) {
-  size_t cap = 0;
+  size_t cap = 0, used = 0;
   uint32_t id = 0;
+  if (!sysex_pool(s, p)) {
+    return 0;
+  }
   for (size_t t = 0; t < p->n_tracks; t++) {
     const DAW_TRACK *tr = p->tracks[t];
     for (size_t c = 0; c < tr->n_clips; c++) {
@@ -129,7 +167,9 @@ static int collect(DAW_SCORE *s, const DAW_PROJECT *p) {
       }
       int64_t clip_end = clip->start + clip->length;
       clip_end = clip_end < p->length ? clip_end : p->length;
-      if (!lanes_of(s, &cap, p, (uint32_t)t, clip, clip_end - clip->start)) {
+      if (!lanes_of(s, &cap, p, (uint32_t)t, clip, clip_end - clip->start) ||
+          !sysex_of(s, &cap, p, (uint32_t)t, clip, clip_end - clip->start,
+                    &used)) {
         return 0;
       }
       for (size_t n = 0; n < clip->n_notes; n++) {
@@ -232,11 +272,16 @@ static int by_lane(const void *a, const void *b) {
   return x->at < y->at ? -1 : (x->at > y->at);
 }
 
+/* a SysEx isn't a lane's: a chase never sends one */
+static int is_lane(const DAW_EVENT *e) {
+  return e->ctl && e->c.kind != DAW_EV_SYSEX;
+}
+
 /* the controllers' events grouped by lane, each lane's by frame */
 static int lanes_index(DAW_SCORE *s) {
   size_t n = 0;
   for (size_t e = 0; e < s->n_events; e++) {
-    n += s->events[e].ctl;
+    n += is_lane(&s->events[e]);
   }
   if (!n) {
     return 1;
@@ -251,7 +296,7 @@ static int lanes_index(DAW_SCORE *s) {
   size_t k = 0;
   for (size_t e = 0; e < s->n_events; e++) {
     const DAW_EVENT *ev = &s->events[e];
-    if (ev->ctl) {
+    if (is_lane(ev)) {
       b[k++] = (BY_LANE){ev->track, (uint32_t)e, ev->c.kind,
                          (uint8_t)lane_number(&ev->c)};
     }

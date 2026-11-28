@@ -14,7 +14,9 @@ DAW_CAPTURE *daw_capture_new(uint32_t n, int midi) {
   c->n_lanes = n;
   if (midi &&
       (!(c->notes = malloc((size_t)DAW_CAPTURE_NOTES * sizeof(*c->notes))) ||
-       !(c->ctls = malloc((size_t)DAW_CAPTURE_CTLS * sizeof(*c->ctls))))) {
+       !(c->ctls = malloc((size_t)DAW_CAPTURE_CTLS * sizeof(*c->ctls))) ||
+       !(c->sx = malloc((size_t)DAW_CAPTURE_SX * sizeof(*c->sx))) ||
+       !(c->sx_bytes = malloc(DAW_CAPTURE_SX_BYTES)))) {
     daw_capture_free(c); /* its rings not made yet: NULL */
     return NULL;
   }
@@ -37,6 +39,8 @@ void daw_capture_free(DAW_CAPTURE *c) {
     }
     free(c->notes);
     free(c->ctls);
+    free(c->sx);
+    free(c->sx_bytes);
     free(c);
   }
 }
@@ -106,6 +110,25 @@ int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
   c->ctls[n] = (DAW_CAPTURE_CTL){
       tick, kind, number, (uint16_t)(m ? m - 1 : 0), value, (uint8_t)lane};
   atomic_store_explicit(&c->n_ctls, n + 1, memory_order_release);
+  return 1;
+}
+
+int daw_capture_sysex(DAW_CAPTURE *c, uint32_t lane, int64_t tick,
+                      const uint8_t *data, uint32_t len) {
+  if (!c->sx || !c->sx_bytes) {
+    return 0;
+  }
+  const uint32_t n = atomic_load_explicit(&c->n_sx, memory_order_relaxed);
+  if (n >= DAW_CAPTURE_SX || len > DAW_CAPTURE_SX_BYTES - c->sx_used) {
+    atomic_fetch_add_explicit(&c->sx_lost, 1, memory_order_relaxed);
+    return 0;
+  }
+  memcpy(c->sx_bytes + c->sx_used, data, len);
+  const uint32_t m = atomic_load_explicit(&c->n_marks, memory_order_relaxed);
+  c->sx[n] = (DAW_CAPTURE_SYSEX){tick, c->sx_used, len,
+                                 (uint16_t)(m ? m - 1 : 0), (uint8_t)lane};
+  c->sx_used += len;
+  atomic_store_explicit(&c->n_sx, n + 1, memory_order_release);
   return 1;
 }
 

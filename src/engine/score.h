@@ -23,7 +23,8 @@
  * resolution (daw_clip_ctl_steps) -- at its points, and between them on a
  * grid of DAW_SCORE_CTL_GRID ticks where a segment moves (a held one, a
  * program's, jumps at the next point) -- up to its clip's end or the
- * song's. */
+ * song's. A clip's SysEx (m5c) are events at their ticks, their bytes in
+ * the score's pool; a chase leaves them out (a dump isn't a value held). */
 #define DAW_SCORE_CTL_GRID (DAW_PPQN / 64)
 
 typedef struct {

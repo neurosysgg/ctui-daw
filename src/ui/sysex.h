@@ -25,4 +25,10 @@ int daw_ui_sysex_dir(char *out, size_t cap);
  * once, "Dump" for none); 0 when it doesn't fit */
 int daw_ui_sysex_path(const char *dir, const char *name, char *buf, size_t cap);
 
+/* the .syx files in dir (not below it), the first max by name, in order
+ * (a name of DAW_UI_SYSEX_NAME or longer left out): how many */
+#define DAW_UI_SYSEX_NAME 256
+int daw_ui_sysex_files(const char *dir, char (*names)[DAW_UI_SYSEX_NAME],
+                       int max);
+
 #endif

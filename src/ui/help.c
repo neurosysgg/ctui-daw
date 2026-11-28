@@ -174,6 +174,10 @@ static const ITEM ROLL[] = {
     {"Del  Esc", "... it out / the notes' keys again"},
     {"click  drag (a lane)", "A point made / moved (alt: off the grid)"},
     {"right click (a lane)", "The point there out; elsewhere a new lane"},
+    {"(the SysEx lane) Enter", "A .syx from the SysEx folder in at the cursor"},
+    {"(the SysEx lane) shift+← →  Del",
+     "The message there a grid step along / out"},
+    {"(the SysEx lane) drag  right click", "A message moved / out"},
     {"(a key locked)", "Rows out of it dark; the cursor, moves, new notes "
                        "stay in it"},
 };
@@ -224,6 +228,7 @@ static const ITEM RECORD[] = {
     {"(SysEx box) ↑ ↓", "The port: listened to, or sent to"},
     {"(SysEx box) + -", "Sending: the gap between messages, 5 ms"},
     {"(SysEx box) Enter", "Save the dump (named) / send the .syx"},
+    {"(SysEx box) c", "The .syx into the open clip at the roll's cursor"},
     {"shift+F9", "Count-in: off / 1 bar / 2 bars"},
     {"ctrl+F9", "Punch: keep only what's inside the loop brace"},
     {"ctrl+alt+U", "Take lanes: a loop's passes, takes over clips"},

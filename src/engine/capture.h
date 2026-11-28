@@ -76,6 +76,18 @@ typedef struct {
   uint8_t lane; /* the MIDI lane's (midi_track's index) */
 } DAW_CAPTURE_CTL;
 
+/* m5c: the SysEx played into a MIDI lane's track while the capture runs,
+ * at its tick as the notes are, its bytes in the capture's pool (`len` of
+ * them from `at`): DAW_CAPTURE_SX messages, DAW_CAPTURE_SX_BYTES bytes */
+#define DAW_CAPTURE_SX 4096
+#define DAW_CAPTURE_SX_BYTES (1u << 20)
+typedef struct {
+  int64_t tick;
+  uint32_t at, len;
+  uint16_t pass;
+  uint8_t lane;
+} DAW_CAPTURE_SYSEX;
+
 #define DAW_CAPTURE_NOTES 65536 /* note ons and offs a take holds */
 
 typedef struct {
@@ -111,6 +123,11 @@ typedef struct {
   DAW_CAPTURE_CTL *ctls; /* DAW_CAPTURE_CTLS of them, with the notes */
   _Atomic uint32_t n_ctls;
   _Atomic uint32_t ctls_lost;
+  DAW_CAPTURE_SYSEX *sx; /* DAW_CAPTURE_SX of them, with the notes */
+  uint8_t *sx_bytes;     /* DAW_CAPTURE_SX_BYTES */
+  uint32_t sx_used;      /* the engine's */
+  _Atomic uint32_t n_sx;
+  _Atomic uint32_t sx_lost;
 } DAW_CAPTURE;
 
 /* the UI side's: n lanes (<= DAW_CAPTURE_LANES), their rings, and room
@@ -136,6 +153,10 @@ int daw_capture_note(DAW_CAPTURE *c, uint32_t lane, int64_t tick, int on,
  * and counted when the list is full); 0 dropped */
 int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
                     uint8_t number, float value);
+/* realtime: a SysEx (len bytes, copied) on MIDI lane `lane` at a tick
+ * (dropped and counted when there's no room); 0 dropped */
+int daw_capture_sysex(DAW_CAPTURE *c, uint32_t lane, int64_t tick,
+                      const uint8_t *data, uint32_t len);
 /* the writer's: up to max frames of lane k into out (interleaved, the
  * lane's channels), the ring's room given back; how many */
 size_t daw_capture_read(DAW_CAPTURE *c, uint32_t k, float *out, size_t max);

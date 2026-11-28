@@ -184,6 +184,8 @@ void daw_clip_free(DAW_CLIP *c) {
   }
   free(c->notes);
   free(c->ctls);
+  free(c->sysex);
+  free(c->sx_data);
   free(c->markers);
   free(c);
 }

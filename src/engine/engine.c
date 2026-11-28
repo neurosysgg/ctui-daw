@@ -79,17 +79,24 @@ static void rec_note(DAW_ENGINE *e, uint32_t track, int on, uint8_t p,
 }
 
 /* recording MIDI (m2): a controller of track's as heard while the
- * capture runs, at the tick the notes would be, as its clip lane's value */
+ * capture runs, at the tick the notes would be, as its clip lane's value
+ * (a SysEx, m5c, as its bytes) */
 static void rec_ctl(DAW_ENGINE *e, uint32_t track, const DAW_CTL_EVENT *ev) {
   DAW_CAPTURE *c = e->cap;
   const int lane = c ? daw_capture_midi_lane(c, track) : -1;
   if (lane < 0 || e->cap_state != CAP_RUN || !c->ctls || !e->song ||
-      ev->kind == DAW_EV_POLY_PRESSURE || ev->kind == DAW_EV_SYSEX) {
+      ev->kind == DAW_EV_POLY_PRESSURE) {
     return;
   }
   int64_t q = e->pos - c->midi_latency;
   q = q < e->rec_from ? e->rec_from : q;
   const int64_t tick = daw_tempo_map_tick(&e->song->score->tempo, q);
+  if (ev->kind == DAW_EV_SYSEX) { /* m5c: its bytes kept */
+    if (ev->data) {
+      daw_capture_sysex(c, (uint32_t)lane, tick, ev->data, ev->len);
+    }
+    return;
+  }
   const float v = ev->kind == DAW_EV_BEND      ? (ev->value + 1.0f) * 0.5f
                   : ev->kind == DAW_EV_PROGRAM ? (float)ev->number / 127.0f
                                                : ev->value;

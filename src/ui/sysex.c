@@ -1,5 +1,6 @@
 #include "sysex.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,4 +51,31 @@ int daw_ui_sysex_path(const char *dir, const char *name, char *buf,
   const int has = len > 4 && !strcasecmp(clean + len - 4, ".syx");
   const int n = snprintf(buf, cap, "%s/%s%s", dir, clean, has ? "" : ".syx");
   return n > 0 && (size_t)n < cap;
+}
+
+int daw_ui_sysex_files(const char *dir, char (*names)[DAW_UI_SYSEX_NAME],
+                       int max) {
+  DIR *d = opendir(dir);
+  int n = 0;
+  for (struct dirent *e; d && max > 0 && (e = readdir(d));) {
+    const size_t len = strlen(e->d_name);
+    if (e->d_name[0] == '.' || len <= 4 || len >= DAW_UI_SYSEX_NAME ||
+        strcasecmp(e->d_name + len - 4, ".syx")) {
+      continue;
+    }
+    /* the first max by name, kept in order */
+    int k = n < max ? n : max - 1;
+    if (n == max && strcasecmp(e->d_name, names[k]) >= 0) {
+      continue;
+    }
+    for (; k > 0 && strcasecmp(e->d_name, names[k - 1]) < 0; k--) {
+      memcpy(names[k], names[k - 1], DAW_UI_SYSEX_NAME);
+    }
+    memcpy(names[k], e->d_name, len + 1);
+    n += n < max;
+  }
+  if (d) {
+    closedir(d);
+  }
+  return n;
 }

@@ -59,6 +59,16 @@ typedef struct {
   int64_t tick;
 } DAW_CLIP_CTL;
 
+/* A MIDI clip's SysEx (the MIDI update's m5c): each message whole (F0 ..
+ * F7, engine/midi.h's daw_midi_sysex_ok) at its tick from the clip's
+ * start, its bytes `len` of the clip's sx_data from `at`. The clip keeps
+ * them by tick, the order they were put in at one tick; its sx_data holds
+ * theirs alone, in that order (clipsx.c). */
+typedef struct {
+  int64_t tick;
+  uint32_t at, len;
+} DAW_CLIP_SYSEX;
+
 /* the warp markers a clip holds at most (its map is on the stack where
  * it's read) */
 #define DAW_CLIP_MARKERS_MAX 1024
@@ -105,6 +115,11 @@ typedef struct {
   /* a MIDI clip's controller lanes' points (above), by lane and tick */
   DAW_CLIP_CTL *ctls;
   size_t n_ctls, cap_ctls;
+  /* its SysEx (above), by tick, and their bytes */
+  DAW_CLIP_SYSEX *sysex;
+  size_t n_sysex, cap_sysex;
+  uint8_t *sx_data;
+  size_t n_sx_data, cap_sx_data;
   /* an audio clip's (NULL sample: a MIDI clip) */
   const DAW_SAMPLE *sample;
   int64_t offset;            /* the sample's frame at the clip's start */
@@ -923,6 +938,27 @@ uint32_t daw_clip_ctl_steps(uint8_t kind);
  * value in ev (a bend -1..1, 0 at rest; a program's number); the step */
 uint32_t daw_clip_ctl_event(uint8_t kind, uint8_t number, double v,
                             DAW_CTL_EVENT *ev);
+
+/* --- a clip's SysEx (DAW_CLIP_SYSEX), clipsx.c --- */
+
+/* the message b (len bytes, checked whole) at tick, after any already
+ * there; its index, -1 not one or out of memory */
+int daw_clip_sysex_add(DAW_CLIP *c, int64_t tick, const uint8_t *b,
+                       uint32_t len);
+void daw_clip_sysex_remove(DAW_CLIP *c, size_t i);
+/* message i to tick (after any already there): its index now */
+size_t daw_clip_sysex_move(DAW_CLIP *c, size_t i, int64_t tick);
+/* message i's bytes */
+const uint8_t *daw_clip_sysex_bytes(const DAW_CLIP *c, size_t i);
+/* the message nearest tick within `near` ticks of it (the first of those
+ * at one tick), -1 none */
+int daw_clip_sysex_at(const DAW_CLIP *c, int64_t tick, int64_t near);
+/* from's messages at ticks in [lo, hi) into to, `shift` earlier; 0 out of
+ * memory */
+int daw_clip_sysex_copy(DAW_CLIP *to, const DAW_CLIP *from, int64_t lo,
+                        int64_t hi, int64_t shift);
+/* c's messages from tick on dropped */
+void daw_clip_sysex_keep_before(DAW_CLIP *c, int64_t tick);
 
 /* takes frames (malloc'd, interleaved) into the project, freeing them on
  * failure */

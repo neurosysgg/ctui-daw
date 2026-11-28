@@ -2,6 +2,39 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 133: m5c, SysEx in clips (2026-11-28)
+
+m5c (notes/daw.md "m5c built"), on m5's calls (session 132): a lane of
+markers in clips, recorded, played, saved, no byte editor. A MIDI clip
+holds SysEx messages at ticks, their bytes beside them in the clip, so undo,
+copies, splits and trims treat them as they treat the notes. The score
+sends each at its frame to the track's MIDI Outs and instruments; a locate
+doesn't send one again (they aren't a value the chase holds). The file
+writes a clip's as [tick, hex]. Played into a recording MIDI track, a SysEx
+goes into the capture (its bytes copied on the realtime thread into room
+made with the notes) and from there into the clip under it. The roll's
+panel has a SysEx lane: markers labelled by maker and length, the bytes
+under the cursor, Enter's menu of the SysEx folder's .syx files put in at
+the cursor (spaced as the librarian would send them: DIN's rate and the
+gap), moved, deleted, dragged; the browser's send box puts a .syx in with c.
+Found on the way: a move back past one message compared the message with
+itself going forward (clipsx_test caught it).
+
+Tests: clipsx_test (new, 32): the model (by tick, bytes packed, moves either
+way, refused ones, copy, cut), the score (frames, the pool, past the clip's
+end, no chase, muted), the file (round trip to the byte, broken ones
+skipped, lowercase read, none written when none), the edits (a split's
+halves, a trimmed start's hidden one not played, undone to the byte), the
+engine recording one under rt_guard and the take putting it in (one undo),
+the roll's spacing, labels, lanes and moves. midiout_test (84): a clip's
+SysEx out on the MIDI Out's slot at its start, held back, before the note
+there, not again after a locate, under rt_guard. ui_test (796): the
+folder's files by name. roll_test: the menu's order. screens.py: a new
+case, rollsysex (the menu's SysEx, Enter's files, put in, moved, deleted,
+undone twice); rolllane shows the menu's new item, sysex the send box's c;
+rackmod its LFO dot (the known flake); the rest same. make check clean. No
+golden moved.
+
 ## Session 132: m3, MIDI in per track; m5a-b, SysEx on the wire and the librarian (2026-11-28)
 
 m3 (notes/daw.md "m3: the calls", "m3 built"). The user picked the

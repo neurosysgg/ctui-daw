@@ -31,7 +31,8 @@ static void lane_changed(SCREEN *s) {
  * of memory */
 static int lane_env(SCREEN *s, DAW_ENVELOPE *e) {
   DAW_CLIP *c = s->roll_clip;
-  if (!s->rlane_on || !c || c->sample || !daw_roll_lane_env(c, s->rlane, e)) {
+  if (!s->rlane_on || !c || c->sample || s->rlane.kind == DAW_EV_SYSEX ||
+      !daw_roll_lane_env(c, s->rlane, e)) {
     return 0;
   }
   return 1;
@@ -61,6 +62,10 @@ static double lane_value(const DAW_CLIP *c, DAW_ROLL_LANE l, int64_t tick) {
 }
 
 void daw_screen_roll_lane_draw(SCREEN *s, CTUI_COMPOSITOR *c, int y) {
+  if (daw_screen_roll_sysex_on(s)) {
+    daw_screen_roll_sysex_draw(s, c, y);
+    return;
+  }
   const DAW_CLIP *clip = s->roll_clip;
   const int h = daw_screen_roll_panel(s), w = daw_screen_roll_w(s),
             x0 = daw_screen_roll_col(s);
@@ -136,7 +141,11 @@ static void show(SCREEN *s, DAW_ROLL_LANE l) {
   s->rlane = l;
   daw_roll_lane_name(l, 0, name, sizeof name);
   snprintf(s->msg, sizeof s->msg,
-           "%s: shift+A its keys (Enter a point), shift+E the next.", name);
+           l.kind == DAW_EV_SYSEX
+               ? "%s: shift+A its keys (Enter puts a .syx in), shift+E the "
+                 "next."
+               : "%s: shift+A its keys (Enter a point), shift+E the next.",
+           name);
 }
 
 void daw_screen_roll_lane_next(SCREEN *s, int dir, int row, int col) {
@@ -174,13 +183,15 @@ void daw_screen_roll_lane_menu(SCREEN *s, int row, int col) {
     char name[48];
     daw_roll_lane_name(ls[i], 0, name, sizeof name);
     size_t first;
-    const int has =
-        daw_clip_ctl_lane(s->roll_clip, ls[i].kind, ls[i].number, &first) > 0;
+    const int has = ls[i].kind == DAW_EV_SYSEX
+                        ? s->roll_clip->n_sysex > 0
+                        : daw_clip_ctl_lane(s->roll_clip, ls[i].kind,
+                                            ls[i].number, &first) > 0;
     it[k++] = (CTUI_POPMENU_ITEM){.label = daw_screen_menu_text(s, "%s", name),
                                   .act = DAW_SCREEN_ACT_ROLL,
                                   .arg = DAW_SCREEN_ROLL_LANE + i,
                                   .flags = has ? CTUI_POPMENU_CHECKED : 0};
-    if (i == 2) {
+    if (i == 3) { /* after the SysEx */
       it[k++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     }
   }
@@ -191,6 +202,10 @@ void daw_screen_roll_lane_menu(SCREEN *s, int row, int col) {
 }
 
 void daw_screen_roll_lane_pick(SCREEN *s, int act) {
+  if (act >= DAW_SCREEN_ROLL_SYX) {
+    daw_screen_roll_sysex_pick(s, act); /* the SysEx lane's file */
+    return;
+  }
   if (act == DAW_SCREEN_ROLL_LANE_CC) {
     s->text_in[0] = '\0';
     s->typing = 1;
@@ -227,6 +242,9 @@ int daw_screen_roll_lane_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   const int shift = (k->mods & CTUI_MOD_SHIFT) != 0;
   const int alt = (k->mods & CTUI_MOD_ALT) != 0;
   const int ctrl = (k->mods & CTUI_MOD_CTRL) != 0;
+  if (daw_screen_roll_sysex_on(s)) {
+    return daw_screen_roll_sysex_key(s, k);
+  }
   DAW_ENVELOPE e;
   if (!s->rlane_keys || !lane_env(s, &e)) {
     return 0;
@@ -305,6 +323,10 @@ static float row_value(const SCREEN *s, int gr) {
 
 void daw_screen_roll_lane_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
                                 int gr, int gc) {
+  if (daw_screen_roll_sysex_on(s)) {
+    daw_screen_roll_sysex_press(s, m, gc);
+    return;
+  }
   DAW_ENVELOPE e;
   if (!lane_env(s, &e)) {
     return;
@@ -343,6 +365,9 @@ void daw_screen_roll_lane_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
 int daw_screen_roll_lane_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                               int col) {
   daw_screen_roll_check(s);
+  if (daw_screen_roll_sysex_on(s)) {
+    return daw_screen_roll_sysex_drag(s, m, col);
+  }
   DAW_ENVELOPE e;
   if (m->action == CTUI_MOUSE_RELEASE || m->button < 0 || !lane_env(s, &e)) {
     s->ld.on = 0;

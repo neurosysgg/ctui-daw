@@ -570,6 +570,9 @@ void daw_arr_touch_clip(DAW_HISTORY *h, DAW_CLIP *c) {
   daw_edit_touch_array(h, &c->notes, &c->n_notes, &c->cap_notes,
                        sizeof(*c->notes));
   daw_edit_touch_array(h, &c->ctls, &c->n_ctls, &c->cap_ctls, sizeof(*c->ctls));
+  daw_edit_touch_array(h, &c->sysex, &c->n_sysex, &c->cap_sysex,
+                       sizeof(*c->sysex));
+  daw_edit_touch_array(h, &c->sx_data, &c->n_sx_data, &c->cap_sx_data, 1);
   if (c->sample) {
     daw_edit_touch(h, &c->offset, sizeof c->offset);
     daw_edit_touch(h, &c->gain, sizeof c->gain);
@@ -608,11 +611,12 @@ DAW_CLIP *daw_arr_add_clip(DAW_HISTORY *h, DAW_TRACK *t, int64_t start,
   return c && daw_edit_clip_added(h, t, t->n_clips - 1) ? c : NULL;
 }
 
-/* from's notes starting in [lo, hi) into to, shift earlier, and its
- * controller lanes over [lo, hi) (model.h's daw_clip_ctl_copy) */
+/* from's notes and SysEx starting in [lo, hi) into to, shift earlier, and
+ * its controller lanes over [lo, hi) (model.h's daw_clip_ctl_copy) */
 int daw_arr_copy_midi(DAW_CLIP *to, const DAW_CLIP *from, int64_t lo,
                       int64_t hi, int64_t shift) {
-  if (!daw_clip_ctl_copy(to, from, lo, hi, shift)) {
+  if (!daw_clip_ctl_copy(to, from, lo, hi, shift) ||
+      !daw_clip_sysex_copy(to, from, lo, hi, shift)) {
     return 0;
   }
   for (size_t i = 0; i < from->n_notes; i++) {

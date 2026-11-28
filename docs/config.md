@@ -29,7 +29,7 @@ It's read when the program starts and never written.
 
 ### Shared with the desktop shell
 
-If `look` or `browser.places` isn't in ctui-daw's file, ctui-daw reads that key
+The desktop shell is [ctui-wm](https://github.com/neurosysgg/ctui-wm). If `look` or `browser.places` isn't in ctui-daw's file, ctui-daw reads that key
 from `$XDG_CONFIG_HOME/ctui-wm/config.json`, else
 `~/.config/ctui-wm/config.json`. The other keys are ctui-daw's alone.
 

@@ -55,15 +55,17 @@ Release (session 127): a man page (docs/ctui-daw.1), CHANGELOG.md, screenshots
 (docs/images/, kitty on an Xvfb of its own over genproj's house), the docs and
 man page installed; the AI disclosure (README "How it's made"),
 docs/philosophy.md, docs/performance.md (its figures dated: rerun `make bench`
-when the engine's cost moves much). Left, the user's: the repo on GitHub, CHANGELOG's date and
-the `v0.1.0-beta` tag at the push, `make dist`'s tarball attached to the release.
+when the engine's cost moves much). CHANGELOG dated, `make check` and
+`make dist`'s tarball (built and tested on its own) on 2026-11-28, `v0.1.0-beta`
+tagged. Left, the user's: both repos public, the tag pushed, the release
+with the tarball.
 
 Publishing:
 - [x] c-µdsp pushed; .gitmodules relative to GitHub.
-- [ ] The repo on GitHub (a decision of its own: history, device names, what's published).
+- [ ] The repo on GitHub: pushed private (2026-11-27); public is the user's flip.
 - [ ] ctui-wm public too (decided 2026-11-27, its own session: ctui-wm's
   PLAN.md "ctui-wm goes public"): the docs' `-w`, ctui-term pane and shared
-  config name it. Then the README credits it and the docs link it. v0.1 doesn't
+  config name it. The README credits it and the docs link it (2026-11-28). v0.1 doesn't
   wait on it.
 - [x] LICENSE: what's vendored here.
 - [x] `make install`, `--version` (src/version.h), `make dist`, CI (.github/).

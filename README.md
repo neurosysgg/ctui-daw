@@ -298,6 +298,8 @@ ctui-daw is released under the MIT license; see [LICENSE](LICENSE).
 It is built on:
 
 - [ctui](https://github.com/neurosysgg/ctui), the terminal UI library (MIT)
+- [ctui-wm](https://github.com/neurosysgg/ctui-wm), the desktop shell it was made in: its look, ctui-host's
+  windows and ctui-term's panes (MIT; optional, not built in)
 - [c-µdsp](https://github.com/neurosysgg/c-udsp), the DSP library (MIT)
 - [minimp3](https://github.com/lieff/minimp3), MP3 decoding (public domain, CC0)
 - Steinberg's [VST3 C API](https://github.com/steinbergmedia/vst3_c_api), under

@@ -2634,6 +2634,13 @@ Out of s7 (notes/self-improving.md "s7, the leads taken"):
    at full upward compression, the largest step at the wake), then a
    short fade on wake or a lower threshold before the upward stages.
 
+## After v0.1: the MIDI update (decided 2026-11-28)
+
+v0.2 starts with MIDI as one update: MPE, MIDI files in and out, MIDI out to
+hardware (External Instrument, MIDI Out), controllers in clips and SysEx.
+The steps (m0-m8) and the calls still to make: notes/roadmap.md "The MIDI
+update". The rest of the post-v0.1 order stays a draft there.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

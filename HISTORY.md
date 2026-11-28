@@ -2,6 +2,23 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 128: after the beta, the plan (2026-11-28)
+
+v0.1.0-beta out (tagged, the repo public, the release with the tarball).
+PLAN.md brought up to date and slimmed (1385 -> 723 lines): the beta's done
+items gone, its open ones gathered under "Open from the beta" (bridge_test's
+empty plugin text, seen in sessions 87, 92 and the beta's check, now one
+item), the 50-odd "State, session N" sections folded into one line each of
+what they left open (the narration is in the sessions below; the modulators'
+seed, done in session 127, dropped). The MIDI update decided as v0.2's first
+step (notes/daw.md, notes/roadmap.md "The MIDI update"): MPE widened with MIDI
+files, MIDI out to hardware, controllers in clips and SysEx -- where the code
+stands (MIDI in only, SysEx skipped, no .mid, no out), steps m0-m8, the calls
+to make first. Serum 2 probed for it (its note expressions, its
+IMidiMapping: notes/roadmap.md "Where it stands"): MPE reaches it as VST3
+note expressions, not channel-per-note -- its bend is one parameter on every
+channel.
+
 ## Session 127: the release's extras (2026-11-27)
 
 What v0.1 lacked, audited: the docs had kept up (every UI commit since

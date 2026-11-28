@@ -19,6 +19,7 @@ enum {
   BAR_UNDO,
   BAR_REDO,
   BAR_MIDI_OUTS,
+  BAR_SYSEX,
   BAR_BROWSER,
   BAR_MIXER,
   BAR_FOLLOW,
@@ -101,6 +102,7 @@ static int build(SCREEN *s, int k) {
                  s->p->n_tracks ? 0 : CTUI_POPMENU_OFF);
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     n = bar_item(it, n, "MIDI &outputs...", NULL, BAR_MIDI_OUTS, 0);
+    n = bar_item(it, n, "Sys&Ex...", NULL, BAR_SYSEX, 0);
     break;
   }
   case 2:
@@ -131,7 +133,7 @@ static int build(SCREEN *s, int k) {
 /* what can't be left for a menu: a popup of its own, a prompt */
 static int blocked(const SCREEN *s) {
   return s->help || s->pj_on || s->plist_on || s->in_picking || s->ex.on ||
-         s->fz.f || s->picking || s->typing || s->drag;
+         s->sx.on || s->fz.f || s->picking || s->typing || s->drag;
 }
 
 static void open_title(SCREEN *s, int k) {
@@ -168,6 +170,9 @@ void daw_screen_bar_do(SCREEN *s, int arg) {
     break;
   case BAR_MIDI_OUTS:
     daw_screen_open_clock(s);
+    break;
+  case BAR_SYSEX:
+    daw_screen_sysex_open(s);
     break;
   case BAR_BROWSER:
     s->br_on = s->br_focus = !s->br_on;

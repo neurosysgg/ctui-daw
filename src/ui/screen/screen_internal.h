@@ -172,6 +172,16 @@ void daw_screen_open_inputs(SCREEN *s, int i);
 /* a MIDI Out's port picker (m4a), and the hardware's delay kept up with
  * the graph's output latency */
 void daw_screen_open_ports(SCREEN *s, const DAW_DEVICE *d);
+/* the librarian's box (m5b; sysex_view.c): Edit > SysEx... (a dump
+ * received), a .syx sent (the browser's); the incoming SysEx drained
+ * every frame; freed at the end, after the engine */
+void daw_screen_sysex_open(SCREEN *s);
+void daw_screen_sysex_send_open(SCREEN *s, const char *path);
+void daw_screen_sysex_tick(SCREEN *s);
+void daw_screen_sysex_free(SCREEN *s);
+void daw_screen_sysex_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+void daw_screen_sysex_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+
 /* the MIDI outputs' list (m4b): the clock on or off per port */
 void daw_screen_open_clock(SCREEN *s);
 /* an External Instrument's Audio From picker (m4c) */

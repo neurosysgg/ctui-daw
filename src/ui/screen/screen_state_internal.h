@@ -41,6 +41,7 @@
 #include "import/project.h"
 #include "import/sample_load.h"
 #include "import/sfz/sfz.h"
+#include "import/syx.h"
 #include "io/audio.h"
 #include "io/driver.h"
 #include "io/export.h"
@@ -82,6 +83,7 @@
 #include "ui/roll.h"
 #include "ui/shaper.h"
 #include "ui/steps.h"
+#include "ui/sysex.h"
 #include "ui/taps.h"
 #include "ui/tempolane.h"
 #include "ui/timeedit.h"
@@ -471,6 +473,22 @@ typedef struct {
   char mipatch[DAW_MIDI_IN_SLOTS][96];
   size_t n_mipatch;
   int in_midi, in_midi_port;
+  /* the librarian (m5b; sysex_view.c): its box open, receiving a port's
+   * dump or sending a .syx (its messages, the job the engine sends,
+   * whether it's going: the messages kept until it's done); the port's
+   * line and name, the slot the patch gave it (0xff none: an in slot
+   * 1-based, an out slot 0-based); the name typed to save under */
+  struct {
+    int on, send, sel, naming, sending;
+    uint8_t slot;
+    char port[96];
+    DAW_UI_DUMP dump;
+    DAW_SYX syx;
+    char file[1024];
+    DAW_ENGINE_SYSEX job;
+    double gap_ms;
+    char name[128];
+  } sx;
   /* the MIDI outputs' list (m4b; the picker's box again): the clock on
    * or off per port, the box open on it; an External Instrument's Audio
    * From (m4c: in_device's source, the box the input picker's) */

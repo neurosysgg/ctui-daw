@@ -214,6 +214,14 @@ quits.
 .B impulses
 Writes the factory impulse responses that are missing into the Impulses folder.
 .TP
+.B "sysex ports \fR|\fB send \fIFILE.syx PORT\fR [\fB\-\-gap \fIMS\fR] |\fB receive \fIFILE.syx PORT\fR [\fB\-\-idle \fIS\fR]"
+A synth's SysEx: the MIDI ports listed, a file sent a message at a time (each
+.I MS
+after the last, 20 by default), or a dump received into a file (ended by
+ctrl+C, or
+.I S
+seconds after the last message, 3 by default).
+.TP
 .B "latency \fR[\fB\-\-input \fISOURCE\fR[\fB:\fICHANNEL\fR]] [\fB\-\-driver \fID\fR] [\fB\-\-quantum \fIN\fR]"
 Plays 8 clicks and listens for them on an input (cabled back, or a microphone
 at the speaker), then prints the round trip against the reported latency, as a

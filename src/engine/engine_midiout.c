@@ -54,12 +54,13 @@ static int64_t held_back(DAW_ENGINE *e, const DAW_PLAN *pl) {
          atomic_load_explicit(&e->mout_delay, memory_order_relaxed);
 }
 
-/* a SysEx (m5) into the queue, its bytes into the pool (full: dropped) */
-static void push_sysex(DAW_ENGINE *e, MOUT m, const uint8_t *b, uint32_t n) {
+/* a SysEx (m5) into the queue, its bytes into the pool; 0 dropped (the
+ * pool or the queue full) */
+static int push_sysex(DAW_ENGINE *e, MOUT m, const uint8_t *b, uint32_t n) {
   if (m.slot >= DAW_ENGINE_MIDI_OUTS || !b || n < 2 ||
       n > SX_POOL - e->sx_used || e->n_mq == MOUT_QUEUE) {
     e->mout_dropped++;
-    return;
+    return 0;
   }
   memcpy(e->sx_pool + e->sx_used, b, n);
   m.len = 0;
@@ -68,7 +69,34 @@ static void push_sysex(DAW_ENGINE *e, MOUT m, const uint8_t *b, uint32_t n) {
   m.sx_begun = 0;
   e->sx_used += n;
   e->sx_pending++;
+  e->sx_slot_n[m.slot]++;
   push(e, m);
+  return 1;
+}
+
+/* the librarian's send (m5b): its next message queued once its slot's
+ * last SysEx has gone and the gap after it passed; done after its last,
+ * or cancelled */
+static void sysex_job(DAW_ENGINE *e) {
+  DAW_ENGINE_SYSEX *j = e->sx_job;
+  if (!j) {
+    return;
+  }
+  const uint32_t sent = atomic_load_explicit(&j->sent, memory_order_relaxed);
+  if (sent >= j->n || j->slot >= DAW_ENGINE_MIDI_OUTS ||
+      atomic_load_explicit(&j->cancel, memory_order_acquire)) {
+    atomic_store_explicit(&j->done, 1, memory_order_release);
+    e->sx_job = NULL;
+    return;
+  }
+  const uint8_t k = (uint8_t)j->slot;
+  if (e->sx_slot_n[k] || (sent && e->clock < e->sx_slot_end[k] + j->gap)) {
+    return;
+  }
+  const MOUT m = {e->cycle_from, 0, k, 0, {0}, 0, 0, 0};
+  if (push_sysex(e, m, j->bytes + j->at[sent], (uint32_t)j->len[sent])) {
+    atomic_store_explicit(&j->sent, sent + 1, memory_order_release);
+  }
 }
 
 void daw_engine_mout_take(DAW_ENGINE *e, const DAW_PLAN *pl, uint64_t at) {
@@ -202,6 +230,7 @@ size_t daw_engine_midi_out(DAW_ENGINE *e, DAW_ENGINE_MIDI_OUT *out,
                            size_t max) {
   /* in order of time; a slot with a SysEx part sent takes nothing else
    * but real-time messages until its end, and one piece a cycle */
+  sysex_job(e);
   size_t n = 0, keep = 0;
   uint32_t busy = 0;
   for (uint32_t i = 0; i < e->n_mq; i++) {
@@ -230,8 +259,12 @@ size_t daw_engine_midi_out(DAW_ENGINE *e, DAW_ENGINE_MIDI_OUT *out,
       m->sx_begun = 1;
       busy |= bit;
       e->mq[keep++] = *m;
-    } else if (--e->sx_pending == 0) {
-      e->sx_used = 0; /* read by the driver this cycle, before any push */
+    } else {
+      e->sx_slot_n[m->slot]--;
+      e->sx_slot_end[m->slot] = e->clock;
+      if (--e->sx_pending == 0) {
+        e->sx_used = 0; /* read by the driver this cycle, before any push */
+      }
     }
   }
   e->n_mq = keep;

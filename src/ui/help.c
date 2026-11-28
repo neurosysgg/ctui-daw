@@ -220,6 +220,10 @@ static const ITEM RECORD[] = {
     {"(no MIDI armed)", "The selected MIDI track plays its input"},
     {"(none armed)", "The selected MIDI track records (its ● lit)"},
     {"F9  click ●", "Record: the armed tracks (playing: from now)"},
+    {"Edit > SysEx...", "A synth's dump received, saved as a .syx"},
+    {"(SysEx box) ↑ ↓", "The port: listened to, or sent to"},
+    {"(SysEx box) + -", "Sending: the gap between messages, 5 ms"},
+    {"(SysEx box) Enter", "Save the dump (named) / send the .syx"},
     {"shift+F9", "Count-in: off / 1 bar / 2 bars"},
     {"ctrl+F9", "Punch: keep only what's inside the loop brace"},
     {"ctrl+alt+U", "Take lanes: a loop's passes, takes over clips"},
@@ -343,6 +347,7 @@ static const ITEM BROWSER[] = {
     {"r", "Library: scan the projects for what recurs"},
     {"Enter", "Library: a candidate (★) brought in; → where it's used"},
     {"s", "Library: saved as a preset, what varies on macros"},
+    {"Enter", "A .syx (▦): sent to a synth (the librarian's box)"},
     {"space", "Preview the file"},
     {"Esc", "Back to the devices"},
 };

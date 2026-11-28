@@ -3014,6 +3014,37 @@ post-v0.1 order stays a draft there.
   fix; driver_test sends it whole.
 - Left: plugins get no SysEx (m8); a SysEx in a MIDI clip m5c's.
 
+## m5b built (session 132)
+
+- import/syx.c: a .syx's messages (each F0, 7-bit data, F7, at most
+  64 KB; bytes outside one skipped, one cut short or too long dropped,
+  both counted; a file at most 64 MB), written whole; a message's maker
+  (one byte, or 00 xx yy). Fuzzed: tools/fuzz/syx.c.
+- The engine: DAW_ENGINE_SYSEX, the librarian's send -- the next message
+  queued once its slot's last SysEx has gone whole and `gap` frames
+  after it, straight out (not held back), done after its last, cancelled,
+  or replaced by another; its bytes copied as each is queued. What comes
+  in goes to a ring for the UI too (DAW_ENGINE_SYSEX_SEEN, 1 MB, a
+  message whole or not at all) with its input slot:
+  daw_engine_sysex_seen.
+- ui/sysex.c: the dump kept as it came; the SysEx folder
+  ($CTUI_DAW_SYSEX, else ~/Documents/ctui-daw/SysEx), a name's file.
+- The screen (sysex_view.c): Edit > SysEx... the receive box (the
+  sources, the one under the cursor patched to a slot while it's open,
+  the dump counted, Enter names and saves it, Esc drops it); a .syx in
+  the browser (▦) the send box (the outputs, + / - the gap 5 ms a step
+  from config.json's sysex_gap_ms, Enter sends, the count as it goes,
+  Esc stops it); the incoming SysEx drained every frame.
+- The command line: ctui-daw sysex ports / send FILE PORT [--gap MS] /
+  receive FILE PORT [--idle S] (cli_sysex.c: the driver and an engine
+  with an empty song; a port by its alias, or a part of one).
+- Docs: manual (SysEx), cli.md, config.md (sysex_gap_ms), formats.md
+  (.syx; and m3's midi_in and a MIDI track's monitor, missed then), the
+  man page.
+- Left: no place of its own in the browser (~/Documents reached as any
+  folder); the CLI waits 300 ms for a link rather than knowing it's made;
+  not tried on the user's hardware.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

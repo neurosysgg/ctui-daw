@@ -353,6 +353,12 @@ static void commands(DAW_ENGINE *e) {
       }
       break;
     }
+    case CMD_SYSEX:
+      if (e->sx_job && e->sx_job != c->sysex) {
+        atomic_store_explicit(&e->sx_job->done, 1, memory_order_release);
+      }
+      e->sx_job = c->sysex;
+      break;
     case CMD_MIDI_LISTEN:
       if (c->k && c->index < DAW_ENGINE_LISTENERS) {
         e->listen_next[c->index] = (DAW_ENGINE_LISTENER){
@@ -729,6 +735,15 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
     break;
   case DAW_MIDI_SYSEX:
     if (m.data && daw_midi_sysex_ok(m.data, m.len)) {
+      /* the UI's too (m5b: a dump received), whole or not at all */
+      if (daw_ring_space(&e->sx_seen) >= m.len &&
+          daw_ring_space(&e->sx_seen_len) > 0) {
+        for (uint32_t i = 0; i < m.len; i++) {
+          daw_ring_push(&e->sx_seen, &m.data[i]);
+        }
+        const SX_SEEN h = {m.len, port};
+        daw_ring_push(&e->sx_seen_len, &h);
+      }
       controller(e, &m, DAW_EV_SYSEX);
     }
     break;

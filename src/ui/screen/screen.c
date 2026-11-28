@@ -381,7 +381,8 @@ void daw_screen_automated_knobs(SCREEN *s) {
 
 int daw_screen_look_drawn(const SCREEN *s) {
   return s->look_on && ctui_drawn_on() && !s->pj_on && !s->help &&
-         !s->picking && !s->plist_on && !s->in_picking && !s->ex.on;
+         !s->picking && !s->plist_on && !s->in_picking && !s->ex.on &&
+         !s->sx.on;
 }
 
 int daw_screen_under(SCREEN *s, int row, int col, const CTUI_LOOK_CONTROL *ctl,
@@ -708,6 +709,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       }
     }
   }
+  daw_screen_sysex_tick(s);
   daw_screen_auto_tick(s);
   daw_screen_autosave_tick(s, t);
   daw_screen_export_tick(s);
@@ -1061,6 +1063,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   ctui_shutdown();
   daw_driver_close(s.d);
   daw_engine_free(s.e);
+  daw_screen_sysex_free(&s);
   run_end(&s);
   daw_history_free(s.h);
   daw_project_free(s.p);

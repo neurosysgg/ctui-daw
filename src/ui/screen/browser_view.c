@@ -1,7 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 
 /* The browser (ctrl+B): its column drawn, its keys, and what it loads
- * -- samples, SFZs, folders, presets -- onto tracks and pads. */
+ * -- samples, SFZs, folders, presets -- onto tracks and pads; a .syx to
+ * the librarian (m5b). */
 
 #include "screen_internal.h"
 
@@ -10,6 +11,7 @@
 
 #include "engine/instruments/granular.h"
 #include "engine/instruments/sampler_device.h"
+#include "import/files.h"
 
 const char *daw_screen_base_name(const char *path) {
   const char *b = strrchr(path, '/');
@@ -67,7 +69,7 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
   daw_browser_move(b, 0, n);
   static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ ", "◆ ",
                                      "▣ ", "◇ ", "◈ ", "≡ ", "◆ ", "▤ ",
-                                     "▸ ", "★ ", "· ", "  "};
+                                     "▸ ", "★ ", "· ", "  ", "▦ "};
   for (int i = 0; i < n && b->scroll + i < (int)b->n; i++) {
     const DAW_BROWSER_ENTRY *e = &b->e[b->scroll + i];
     int cur = b->scroll + i == b->cursor;
@@ -78,7 +80,7 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
         : e->kind == DAW_BROWSER_SFZ || e->kind == DAW_BROWSER_PRESET ||
                 e->kind == DAW_BROWSER_PROJECT ||
                 e->kind == DAW_BROWSER_PLUGIN || e->kind == DAW_BROWSER_SONG ||
-                e->kind == DAW_BROWSER_CANDIDATE
+                e->kind == DAW_BROWSER_CANDIDATE || e->kind == DAW_BROWSER_SYSEX
             ? &s->accent
             : &s->text;
     if (cur && s->br_focus) {
@@ -834,6 +836,10 @@ static int load_grains(SCREEN *s, const char *path) {
 void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   char err[512];
   size_t len = strlen(path);
+  if (!folder && daw_file_has_ext(path, ".syx")) {
+    daw_screen_sysex_send_open(s, path); /* m5b: to a synth */
+    return;
+  }
   if (daw_screen_frozen(s, daw_screen_track(s))) {
     return; /* its devices and clips locked (d9e) */
   }

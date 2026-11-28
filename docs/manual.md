@@ -552,6 +552,27 @@ back as the notes are, so the hardware's sequencer is in time with what's heard.
 The ports are saved with the project, and an unplugged one stays in the list as
 "(not here)" until it's turned off. The clock and MIDI Outs share the 8 ports.
 
+### SysEx
+
+Synths keep patches and patterns in SysEx messages. ctui-daw sends and
+receives them, and saves them as `.syx` files in `~/Documents/ctui-daw/SysEx`.
+It doesn't know any synth's own messages.
+
+- **Receiving a dump:** Edit > SysEx... opens a box listing the MIDI inputs.
+  The one under the cursor is listened to; start the dump on the synth, and the
+  box counts the messages and bytes as they come. Enter names the file and
+  saves it, and Esc drops it. Moving to another port starts again.
+- **Sending a file:** Enter on a `.syx` in the browser opens the box listing the
+  MIDI outputs. `+` and `-` set the gap between messages (5 ms a step, from
+  config.json's `sysex_gap_ms`, 20 ms by default): each message goes whole, and
+  the next once it has and the gap has passed. Enter sends; the box shows how
+  many went, and Esc stops after the one going out.
+- A SysEx played into an armed MIDI track goes on to its MIDI Out, as its notes
+  do, and a long one goes out over several cycles with the track's other
+  messages after it.
+
+The same from the command line: `ctui-daw sysex` ([cli.md](cli.md#sysex)).
+
 ### Step input
 
 Stop, arm the track and open the piano roll. A note played goes in at the cursor, a

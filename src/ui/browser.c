@@ -328,6 +328,7 @@ static int by_kind_name(const void *a, const void *b) {
 static int file_kind(const char *name) {
   return daw_file_has_ext(name, ".sfz")    ? DAW_BROWSER_SFZ
          : daw_file_has_ext(name, ".json") ? DAW_BROWSER_PRESET
+         : daw_file_has_ext(name, ".syx")  ? DAW_BROWSER_SYSEX
          : daw_file_has_ext(name, ".dawproject") ||
                  daw_file_has_ext(name, ".flp")
              ? DAW_BROWSER_PROJECT
@@ -554,6 +555,8 @@ int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select) {
         add(b, de->d_name, DAW_BROWSER_SFZ);
       } else if (daw_file_has_ext(de->d_name, ".json")) {
         add(b, de->d_name, DAW_BROWSER_PRESET);
+      } else if (daw_file_has_ext(de->d_name, ".syx")) {
+        add(b, de->d_name, DAW_BROWSER_SYSEX);
       } else if (daw_file_has_ext(de->d_name, ".dawproject") ||
                  daw_file_has_ext(de->d_name, ".flp") ||
                  (daw_file_has_ext(de->d_name, ".zip") && daw_flp_is(full))) {
@@ -739,6 +742,7 @@ int daw_browser_enter(DAW_BROWSER *b, char *buf, size_t cap) {
   case DAW_BROWSER_RACK:
   case DAW_BROWSER_CANDIDATE:
   case DAW_BROWSER_USE:
+  case DAW_BROWSER_SYSEX:
     return 0;
   default:
     return -1;

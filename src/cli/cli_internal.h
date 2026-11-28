@@ -8,7 +8,8 @@
 /* the command line's files' shared state (CLAUDE.md "Files"): main.c
  * the usage and the dispatch, cli_project.c the project's commands and
  * the loading, cli_render.c render and export, cli_play.c the live ones
- * (play, the screen, latency), cli_plugins.c plugins */
+ * (play, the screen, latency), cli_plugins.c plugins, cli_sysex.c the
+ * librarian */
 
 /* main.c */
 void daw_cli_usage(void);
@@ -50,5 +51,8 @@ int daw_cli_cmd_latency(int argc, char **argv);
 
 /* cli_plugins.c */
 int daw_cli_cmd_plugins(int argc, char **argv);
+
+/* cli_sysex.c: sysex ports / send FILE PORT / receive FILE PORT (m5b) */
+int daw_cli_cmd_sysex(int argc, char **argv);
 
 #endif

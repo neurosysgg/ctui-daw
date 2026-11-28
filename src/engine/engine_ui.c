@@ -32,7 +32,11 @@ DAW_ENGINE *daw_engine_new(uint32_t rate) {
       !daw_ring_init(&e->seen, sizeof(DAW_MIDI_EVENT), SEEN_RING) ||
       !daw_ring_init(&e->played, sizeof(DAW_PREVIEW *), PREVIEW_RING) ||
       !daw_ring_init(&e->a.in, sizeof(CMD), CMD_RING) ||
-      !daw_ring_init(&e->recs, sizeof(REC), REC_RING)) {
+      !daw_ring_init(&e->recs, sizeof(REC), REC_RING) ||
+      !daw_ring_init(&e->sx_seen, 1, DAW_ENGINE_SYSEX_SEEN) ||
+      !daw_ring_init(&e->sx_seen_len, sizeof(SX_SEEN), 1024)) {
+    daw_ring_fini(&e->sx_seen);
+    daw_ring_fini(&e->sx_seen_len);
     daw_ring_fini(&e->cmds);
     daw_ring_fini(&e->garbage);
     daw_ring_fini(&e->seen);
@@ -270,6 +274,11 @@ void daw_engine_free(DAW_ENGINE *e) {
   daw_ring_fini(&e->garbage);
   daw_ring_fini(&e->seen);
   daw_ring_fini(&e->played);
+  daw_ring_fini(&e->sx_seen);
+  daw_ring_fini(&e->sx_seen_len);
+  if (e->sx_job) {
+    atomic_store(&e->sx_job->done, 1);
+  }
   free(e);
 }
 
@@ -389,6 +398,33 @@ int daw_engine_midi_listen(DAW_ENGINE *e, const DAW_ENGINE_LISTENER *l,
                .on = l[i].port | l[i].channel << 8 | (l[i].play != 0) << 16});
   }
   return n || send(e, (CMD){.kind = CMD_MIDI_LISTEN});
+}
+
+int daw_engine_sysex_send(DAW_ENGINE *e, DAW_ENGINE_SYSEX *s) {
+  atomic_store(&s->sent, 0);
+  atomic_store(&s->done, 0);
+  return send(e, (CMD){.kind = CMD_SYSEX, .sysex = s});
+}
+
+size_t daw_engine_sysex_seen(DAW_ENGINE *e, uint8_t *buf, size_t cap,
+                             uint8_t *port) {
+  const SX_SEEN *h = daw_ring_peek(&e->sx_seen_len);
+  if (!h) {
+    return 0;
+  }
+  const SX_SEEN m = *h;
+  for (uint32_t i = 0; i < m.len; i++) {
+    const uint8_t *b = daw_ring_peek(&e->sx_seen);
+    if (b && i < cap) {
+      buf[i] = *b;
+    }
+    daw_ring_pop(&e->sx_seen);
+  }
+  daw_ring_pop(&e->sx_seen_len);
+  if (port) {
+    *port = m.port;
+  }
+  return m.len < cap ? m.len : cap;
 }
 
 int daw_engine_midi_track(DAW_ENGINE *e, uint32_t track_id) {

@@ -795,11 +795,104 @@ static void test_sysex(void) {
   daw_project_free(p);
 }
 
+/* m5b: the librarian's send -- a message at a time on its slot, each a
+ * gap after the last one's end, straight out, done after the last --;
+ * cancelled; what comes in kept for the UI with its port; all under
+ * rt_guard */
+static void test_librarian(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_midi_delay(e, 100); /* not for these */
+  n_got = n_sx_log = 0;
+  clock_at = 0;
+  cycles(e, 1);
+  static uint8_t bytes[620];
+  static const size_t at[] = {0, 10, 610}, len[] = {10, 600, 10};
+  for (size_t m = 0; m < 3; m++) {
+    bytes[at[m]] = 0xf0;
+    for (size_t i = 1; i + 1 < len[m]; i++) {
+      bytes[at[m] + i] = (uint8_t)(m + 1);
+    }
+    bytes[at[m] + len[m] - 1] = 0xf7;
+  }
+  static DAW_ENGINE_SYSEX job;
+  job = (DAW_ENGINE_SYSEX){bytes, at, len, 3, 3, 1000, 0, 0, 0};
+  const int before = daw_rt_violations;
+  daw_engine_sysex_send(e, &job);
+  cycles(e, 20);
+  uint64_t start[3] = {0}, end[3] = {0};
+  int seen[3] = {0}, other = 0;
+  for (size_t i = 0; i < n_got; i++) {
+    const GOT *g = &got[i];
+    if (g->m.len || g->m.slot != 3 || !g->m.sx_len) {
+      other = 1;
+      continue;
+    }
+    const int m = sx_log[g->sx_at] == 0xf0 ? sx_log[g->sx_at + 1] - 1
+                                           : sx_log[g->sx_at] - 1;
+    if (m < 0 || m > 2) {
+      other = 1;
+      continue;
+    }
+    start[m] = seen[m]++ ? start[m] : g->frame;
+    end[m] = g->frame;
+  }
+  DAW_TEST_ASSERT(!other && seen[0] == 1 && seen[1] == 3 && seen[2] == 1 &&
+                      n_sx_log == sizeof bytes &&
+                      !memcmp(sx_log, bytes, sizeof bytes),
+                  "three messages on slot 4, the long one in three pieces, "
+                  "their bytes in order");
+  DAW_TEST_ASSERT(start[0] == CYCLE && start[1] >= end[0] + 1000 &&
+                      start[1] < end[0] + 1000 + CYCLE &&
+                      start[2] >= end[1] + 1000,
+                  "the first at once (not held back), each next a gap after "
+                  "the last one's end (%llu, %llu, %llu)",
+                  (unsigned long long)start[0], (unsigned long long)start[1],
+                  (unsigned long long)start[2]);
+  DAW_TEST_ASSERT(atomic_load(&job.done) && atomic_load(&job.sent) == 3,
+                  "done, all sent");
+  /* cancelled after the first */
+  job = (DAW_ENGINE_SYSEX){bytes, at, len, 3, 3, 1000, 0, 0, 0};
+  daw_engine_sysex_send(e, &job);
+  n_got = n_sx_log = 0;
+  cycles(e, 1);
+  atomic_store(&job.cancel, 1);
+  cycles(e, 10);
+  DAW_TEST_ASSERT(atomic_load(&job.done) && atomic_load(&job.sent) == 1 &&
+                      n_sx_log == 10,
+                  "cancelled: done after the one that went");
+  /* what comes in, for the UI */
+  static uint8_t in1[] = {0xf0, 0x00, 0x20, 0x32, 0x01, 0xf7};
+  static uint8_t in2[] = {0xf0, 0x7e, 0xf7};
+  const DAW_MIDI_EVENT ev[] = {
+      {0, DAW_MIDI_SYSEX, 0, 0, 0.0f, 2, sizeof in1, in1},
+      {5, DAW_MIDI_SYSEX, 0, 0, 0.0f, 0, sizeof in2, in2}};
+  daw_rt_guarded = 1;
+  daw_engine_midi(e, ev, 2);
+  daw_rt_guarded = 0;
+  cycles(e, 1);
+  uint8_t buf[16], port = 9;
+  const size_t n1 = daw_engine_sysex_seen(e, buf, sizeof buf, &port);
+  const int ok1 = n1 == sizeof in1 && !memcmp(buf, in1, n1) && port == 2;
+  const size_t n2 = daw_engine_sysex_seen(e, buf, 2, &port);
+  DAW_TEST_ASSERT(ok1 && n2 == 2 && buf[1] == 0x7e && port == 0 &&
+                      daw_engine_sysex_seen(e, buf, sizeof buf, NULL) == 0,
+                  "what came in kept for the UI, with its port, cut to the "
+                  "room given");
+  DAW_TEST_ASSERT(daw_rt_violations == before,
+                  "nothing allocated or locked on the realtime side");
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_bytes();
   test_device();
   test_engine();
   test_sysex();
+  test_librarian();
   test_clock();
   test_external();
   test_ump();

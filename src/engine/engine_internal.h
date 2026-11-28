@@ -123,6 +123,7 @@ typedef enum {
   CMD_CHAIN,
   CMD_CHAIN_SEND,
   CMD_THREADS,
+  CMD_SYSEX,
 } CMD_KIND;
 
 typedef struct {
@@ -141,7 +142,8 @@ typedef struct {
   DAW_NOTE_EVENT ev;
   DAW_PREVIEW *preview;
   DAW_CAPTURE *capture;
-  struct DAW_POOL *pool; /* CMD_THREADS' */
+  struct DAW_POOL *pool;   /* CMD_THREADS' */
+  DAW_ENGINE_SYSEX *sysex; /* CMD_SYSEX's */
 } CMD;
 
 /* MIDI going out (m4a; engine_midiout.c): a message waiting for its
@@ -160,6 +162,12 @@ typedef struct {
 /* the SysEx bytes waiting in the queue (m5): a pool filled as they're
  * queued, emptied once none waits */
 #define SX_POOL (1u << 18)
+
+/* a SysEx come in, for the UI (its bytes in sx_seen) */
+typedef struct {
+  uint32_t len;
+  uint8_t port;
+} SX_SEEN;
 
 /* a live MIDI note sounding (m3): the port, channel and pitch it came
  * on, the track it plays (its id) and its id there, whether it's heard
@@ -320,6 +328,14 @@ struct DAW_ENGINE {
    * the queue holding some */
   uint8_t sx_pool[SX_POOL];
   uint32_t sx_used, sx_pending;
+  /* by slot, the SysEx in the queue and when the last one ended going
+   * out (the output's clock); the librarian's send going (m5b, NULL
+   * none); what came in for the UI (its bytes, and a length and port
+   * a message: SX_SEEN) */
+  uint32_t sx_slot_n[DAW_ENGINE_MIDI_OUTS];
+  uint64_t sx_slot_end[DAW_ENGINE_MIDI_OUTS];
+  DAW_ENGINE_SYSEX *sx_job;
+  DAW_RING sx_seen, sx_seen_len;
   /* the clock (m4b): the slots it goes to (daw_engine_midi_clock's),
    * those started (a start or continue sent, a stop owed), the next
    * clock (24 a quarter note from the song's start), and whether it's

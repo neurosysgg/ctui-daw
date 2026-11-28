@@ -278,6 +278,32 @@ ctui-daw impulses
 Writes whichever factory impulse responses are missing into the Impulses folder
 ([config.md](config.md)).
 
+## sysex
+
+```
+ctui-daw sysex ports [--driver D]
+ctui-daw sysex send FILE.syx PORT [--gap MS] [--driver D]
+ctui-daw sysex receive FILE.syx PORT [--idle S] [--driver D]
+```
+
+A synth's SysEx, without opening a project. `ports` lists the MIDI outputs (to
+send to) and inputs (to receive from) by their aliases. PORT is an alias, or a
+part of exactly one alias or description, in any case (`TD-3`).
+
+`send` sends the file's messages one at a time, each once the one before has
+gone and `--gap` ms after it (config.json's `sysex_gap_ms`, else 20), and
+prints how many went. ctrl+C stops after the message going out. Exit 1 if the
+file has no message, the port isn't there, or it was stopped.
+
+`receive` listens to the port and writes what comes into FILE.syx: start the
+dump on the synth after it says it's listening. It ends on ctrl+C, or `--idle`
+seconds (default 3; 0 never) after the last message. Exit 1 if nothing came.
+
+```sh
+ctui-daw sysex receive td3-patterns.syx TD-3
+ctui-daw sysex send td3-patterns.syx TD-3 --gap 50
+```
+
 ## latency
 
 ```

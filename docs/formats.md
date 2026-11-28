@@ -79,7 +79,8 @@ A **track**:
 | `parent` | its group's index, -1 none |
 | `folded`, `color` (`"#rrggbb"`), `lane_rows`, `arm` | if set |
 | `input` | audio tracks: `null` or `{"source", "channel", "channels"}` |
-| `monitor` | audio tracks: `"auto"`, `"in"`, `"off"` |
+| `monitor` | audio tracks: `"auto"`, `"in"`, `"off"`; MIDI tracks: the same, if not `"auto"` |
+| `midi_in` | MIDI tracks, if not every port's every channel: `{"port", "channel"}`, `port` a MIDI port's alias, `"@keys"` the computer keyboard alone, `"@none"` no input, or `null` every port; `channel` 0 for all, else 1 to 16 |
 | `frozen` | `{"sample", "frames"}`, if frozen |
 | `chain` | its chain |
 | `clips` | clips |
@@ -197,6 +198,14 @@ Absolute paths and `..` are refused. Links and devices in a package aren't creat
 `ctui-daw unpack` says how many were left out. The target must be empty or not exist.
 
 Packing, a link to a file goes in as the file, and a link to a folder is refused.
+
+## SysEx files
+
+A `.syx` holds SysEx messages one after another, each `F0`, its data bytes and
+`F7`, as librarians save a synth's dump. Reading one, bytes outside a message
+are skipped and a message cut short or longer than 64 KiB is left out; both are
+counted. The librarian's box and `ctui-daw sysex` write them the same way, the
+messages as they came. A file is at most 64 MiB.
 
 ## project.json.bak
 

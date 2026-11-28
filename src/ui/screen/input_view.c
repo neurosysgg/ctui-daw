@@ -82,7 +82,19 @@ void daw_screen_patch(SCREEN *s) {
   const char *mp[DAW_UI_MIDI_SLOTS] = {0};
   all_in_latencies(s); /* the slots just given (m4c) */
   uint32_t clock;
-  const size_t nm = daw_ui_midi_patch(s->p, mp, DAW_UI_MIDI_SLOTS, &clock);
+  size_t nm = daw_ui_midi_patch(s->p, mp, DAW_UI_MIDI_SLOTS, &clock);
+  /* the librarian's port (m5b) a slot too while its box is open */
+  s->sx.slot = 0xff;
+  if (s->sx.on && s->sx.send && s->sx.port[0]) {
+    size_t k = 0;
+    while (k < nm && strcmp(mp[k], s->sx.port)) {
+      k++;
+    }
+    if (k == nm && nm < DAW_UI_MIDI_SLOTS) {
+      mp[nm++] = s->sx.port;
+    }
+    s->sx.slot = k < nm ? (uint8_t)k : 0xff;
+  }
   daw_engine_midi_clock(s->e, clock);
   char names[DAW_DRIVER_MIDI_OUTS][96];
   memset(names, 0, sizeof names);
@@ -100,7 +112,17 @@ void daw_screen_patch(SCREEN *s) {
   }
   /* MIDI in (m3): the MIDI tracks' ports a slot each */
   const char *ip[DAW_MIDI_IN_SLOTS] = {0};
-  const size_t ni = daw_ui_midi_in_patch(s->p, ip, DAW_MIDI_IN_SLOTS);
+  size_t ni = daw_ui_midi_in_patch(s->p, ip, DAW_MIDI_IN_SLOTS);
+  if (s->sx.on && !s->sx.send && s->sx.port[0]) {
+    size_t k = 0;
+    while (k < ni && strcmp(ip[k], s->sx.port)) {
+      k++;
+    }
+    if (k == ni && ni < DAW_MIDI_IN_SLOTS) {
+      ip[ni++] = s->sx.port;
+    }
+    s->sx.slot = k < ni ? (uint8_t)(k + 1) : 0xff;
+  }
   char in_names[DAW_MIDI_IN_SLOTS][96];
   memset(in_names, 0, sizeof in_names);
   for (size_t k = 0; k < ni; k++) {

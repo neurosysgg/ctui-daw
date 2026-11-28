@@ -1,10 +1,15 @@
+#define _POSIX_C_SOURCE 200809L
+
 /* MIDI in decoded (src/engine/midi.c): MIDI 1.0 bytes and UMP */
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "daw_test.h"
 #include "engine/midi.h"
+#include "import/syx.h"
 
 static void test_bytes(void) {
   DAW_MIDI_EVENT ev[16];
@@ -166,9 +171,55 @@ static void test_sysex(void) {
                   "a message is F0, data, F7");
 }
 
+/* m5b: a .syx's messages, the junk between skipped, one cut short or
+ * unended dropped; a maker's ID; a file's round trip */
+static void test_syx(void) {
+  const uint8_t f[] = {0x00, 0xf0, 0x41, 0x10, 0xf7,       /* junk, one */
+                       0xf0, 0x00, 0x20, 0x32, 0x01, 0xf7, /* Behringer */
+                       0xf0, 0x01, 0x90, 0x3c,             /* cut short */
+                       0xf0, 0x7e, 0xf7, 0xf0, 0x02};      /* one, unended */
+  DAW_SYX x;
+  DAW_TEST_ASSERT(daw_syx_parse(f, sizeof f, &x) && x.n == 3 && x.len[0] == 4 &&
+                      x.len[1] == 6 && x.len[2] == 3 && x.at[2] == 10 &&
+                      x.n_bytes == 13 && x.skipped == 3 && x.dropped == 2,
+                  "three messages, three bytes skipped, two dropped (%zu, "
+                  "%zu, %zu)",
+                  x.n, x.skipped, x.dropped);
+  char m1[16], m2[16], m3[16];
+  daw_syx_maker(x.bytes + x.at[0], x.len[0], m1, sizeof m1);
+  daw_syx_maker(x.bytes + x.at[1], x.len[1], m2, sizeof m2);
+  daw_syx_maker(x.bytes + x.at[2], x.len[2], m3, sizeof m3);
+  DAW_TEST_ASSERT(!strcmp(m1, "41") && !strcmp(m2, "00 20 32") &&
+                      !strcmp(m3, "7E"),
+                  "the makers: %s, %s, %s", m1, m2, m3);
+  char path[] = "/tmp/ctui-daw-syx-XXXXXX", err[256];
+  const int fd = mkstemp(path);
+  if (fd >= 0) {
+    close(fd);
+  }
+  DAW_SYX y;
+  const int ok = fd >= 0 &&
+                 daw_syx_write(path, x.bytes, x.n_bytes, err, sizeof err) &&
+                 daw_syx_read(path, &y, err, sizeof err);
+  DAW_TEST_ASSERT(ok && y.n == 3 && y.n_bytes == x.n_bytes &&
+                      !memcmp(y.bytes, x.bytes, x.n_bytes) && !y.skipped,
+                  "written and read back the same (%s)", ok ? "" : err);
+  if (ok) {
+    daw_syx_free(&y);
+  }
+  const uint8_t none[] = {0x90, 60, 100};
+  daw_syx_write(path, none, sizeof none, err, sizeof err);
+  DAW_TEST_ASSERT(!daw_syx_read(path, &y, err, sizeof err) &&
+                      strstr(err, "no SysEx"),
+                  "a file with none: refused (%s)", err);
+  unlink(path);
+  daw_syx_free(&x);
+}
+
 int main(void) {
   test_bytes();
   test_ump();
   test_sysex();
+  test_syx();
   return daw_test_summary();
 }

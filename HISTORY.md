@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 132: m3, MIDI in per track; m5a, SysEx on the wire (2026-11-28)
+## Session 132: m3, MIDI in per track; m5a-b, SysEx on the wire and the librarian (2026-11-28)
 
 m3 (notes/daw.md "m3: the calls", "m3 built"). The user picked the
 recommended options: armed tracks hear their input, several at once,
@@ -46,27 +46,39 @@ Not tried on the user's hardware yet.
 
 m3 committed (f89d37d), then m5's calls, the user's picks the recommended
 ones: a gap between messages sent (20 ms, set), a box to receive a dump
-into, a lane of markers in clips. m5a (notes/daw.md "m5a built"): SysEx
-decoded on the way in -- a port's own assembly across buffers, UMP's 7-bit
-packets -- and sent out, a long one a piece a cycle (254 bytes: whole
-packets), the port's other messages after its end and the clock between
-its pieces. A SysEx played into an armed MIDI track goes on to its MIDI
-Out.
+into, a lane of markers in clips (m5c, next). m5a (notes/daw.md "m5a
+built"): SysEx decoded on the way in -- a port's own assembly across
+buffers, UMP's 7-bit packets -- and sent out, a long one a piece a cycle
+(254 bytes: whole packets), the port's other messages after its end and
+the clock between its pieces. A SysEx played into an armed MIDI track goes
+on to its MIDI Out. m5b (notes/daw.md "m5b built"): .syx files read and
+written. The engine sends a file's messages one at a time with the gap
+after each one's end, and keeps what comes in for the UI. Edit > SysEx...
+receives a dump into ~/Documents/ctui-daw/SysEx; a .syx in the browser opens
+the send box; `ctui-daw sysex ports / send / receive` does the same without
+a project.
 Found on the way: midisend's put() filled a message field by field into a
 malloc'd list, so the new SysEx pointer kept garbage and every note looked
 like a SysEx (midiout_test caught it). PipeWire 1.6's own conversion of a
 raw-MIDI port to a UMP one doesn't carry a SysEx across buffers. That is
-outside us: a source sending UMP, or bytes whole, comes through.
+outside us: a source sending UMP, or bytes whole, comes through. m3 never
+put `midi_in` or a MIDI track's `monitor` into formats.md; they're there now.
 
-Tests: midi_test (23): bytes across buffers, a clock byte inside, cut short
+Tests: midi_test (27): bytes across buffers, a clock byte inside, cut short
 by a note, past 64 KB, no room; UMP start / continue / end and back; the
-plain decoder skipping as before. midiout_test (75): a SysEx in to a MIDI
-Out, out whole before the note at its frame; 1000 bytes in four pieces,
-the note after its end, the clock between; under rt_guard. driver_test
-(`make test-pw`, PipeWire 1.6, 40): the test keyboard's SysEx whole in our
-cycle; one whole and one in two pieces reaching the test synth as they
-were. Fuzzed: `midi` 3 minutes (9079 inputs), replayed clean. screens.py:
-every case the same. make check clean. No golden moved.
+plain decoder skipping as before; .syx parsing (junk skipped, broken
+dropped, makers) and a file's round trip. midiout_test (81): a SysEx in to
+a MIDI Out, out whole before the note at its frame; 1000 bytes in four
+pieces, the note after its end, the clock between; the librarian's three
+messages a gap after each one's end, straight out, done; cancelled after
+one; what comes in kept with its port; all under rt_guard. ui_test: the
+dump, the folder, the names. driver_test (`make test-pw`, PipeWire 1.6, 40):
+the test keyboard's SysEx whole in our cycle; one whole and one in two
+pieces reaching the test synth as they were. Fuzzed: `midi` 3 minutes
+(9079 inputs), `syx` 3 minutes (786), both replayed clean. screens.py: a
+new case, sysex (the receive box, patch.syx sent from the browser with its
+gap up); midiout and select show Edit's new item; intotrack's load meter
+(timing); every other case the same. make check clean. No golden moved.
 Not tried on the user's hardware yet.
 
 ## Session 131: m4b, the MIDI clock; m4c, the External Instrument (2026-11-28)

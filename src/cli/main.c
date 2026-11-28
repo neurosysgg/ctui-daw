@@ -60,6 +60,9 @@ static void usage_to(FILE *f) {
       "                     [--threads N] [--ahead MS] [--stats]\n"
       "       ctui-daw impulses  (the factory impulse responses, where\n"
       "                        missing: ~/Documents/ctui-daw/Impulses)\n"
+      "       ctui-daw sysex ports | send FILE.syx PORT [--gap MS] |\n"
+      "                        receive FILE.syx PORT [--idle S]  (a synth's\n"
+      "                        SysEx: sent a message at a time, a dump saved)\n"
       "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
       "                        [--quantum N]  (clicks out, back in: the\n"
       "                        round trip vs the reported latency)\n"
@@ -98,6 +101,9 @@ static int run(int argc, char **argv) {
     printf("%s: %d written, %zu in the factory set\n", dir, n,
            daw_irgen_count());
     return 0;
+  }
+  if (argc >= 3 && strcmp(argv[1], "sysex") == 0) {
+    return daw_cli_cmd_sysex(argc - 2, argv + 2);
   }
   if (argc >= 2 && strcmp(argv[1], "latency") == 0) {
     return daw_cli_cmd_latency(argc - 2, argv + 2);

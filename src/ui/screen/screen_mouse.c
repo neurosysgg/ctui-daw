@@ -202,8 +202,8 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
                             self->w);
     return 1;
   }
-  if (s->ex.on || s->fz.f) {
-    return 1; /* the export's or the freeze's keys only */
+  if (s->ex.on || s->fz.f || s->sx.on) {
+    return 1; /* the export's, the freeze's or the librarian's keys only */
   }
   if (s->picking) {
     daw_screen_picker_mouse(s, m, self->h, self->w);

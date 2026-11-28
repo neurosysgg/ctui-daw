@@ -31,7 +31,8 @@ vstpreset (a .vstpreset's chunks), flp (an FL Studio project's events),
 khs (a Kilohearts plugin's state: its zip, state.json, the snap-ins),
 pack (a packed project: its gzip members, the tar's entries),
 wav (an audio file: a WAVE's chunks, Vorbis inside one, an AIFF),
-midi (MIDI in: bytes and UMP in pieces, the SysEx assembled).
+midi (MIDI in: bytes and UMP in pieces, the SysEx assembled),
+syx (a .syx file's SysEx messages).
 """
 import argparse
 import glob

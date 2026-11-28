@@ -40,6 +40,8 @@ channel. The order is hardware first:
     loopback. Left: a freeze of a MIDI Out track freezes silence unsaid;
     an armed track under reduced latency, and the keyboard through a MIDI
     Out, held back the whole latency; no program on the device
+  - [ ] by hand, m5 too: a TD-3 pattern dump received (`ctui-daw sysex
+    receive` or Edit > SysEx...) and sent back
   - [ ] by hand, m3 too: a track's input set to the TD-3's port and a
     channel (only it plays the track), two tracks armed on two channels
     of one keyboard recording at once
@@ -69,8 +71,9 @@ channel. The order is hardware first:
   - [x] m5a the wire (session 132; notes/daw.md "m5a built"): decoded in
     across buffers and UMP packets, out a piece a cycle, the slot's other
     messages after it; fuzzed (`midi`)
-  - [ ] m5b the librarian: a dump received into a .syx, a .syx sent a
-    message at a time (the screen, the browser, the CLI); fuzzed
+  - [x] m5b the librarian (session 132; notes/daw.md "m5b built"):
+    Edit > SysEx... receives a dump into a .syx, a .syx from the browser
+    sent a message at a time, `ctui-daw sysex`; fuzzed (`syx`)
   - [ ] m5c SysEx in clips: the lane of markers, recorded, played, saved
 - [ ] m6 MIDI files (`.mid` in and out; fuzzed `smf`, a golden, a round trip)
 - [ ] m7 MPE (e1-e5)

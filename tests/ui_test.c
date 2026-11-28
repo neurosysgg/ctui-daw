@@ -56,6 +56,7 @@
 #include "ui/response.h"
 #include "ui/shaper.h"
 #include "ui/steps.h"
+#include "ui/sysex.h"
 #include "ui/taps.h"
 #include "ui/tempolane.h"
 #include "ui/transfer.h"
@@ -3100,6 +3101,29 @@ static void test_mapping(void) {
 }
 
 /* the inputs (d4a): the patch from the tracks, the labels, the picker */
+/* m5b: a dump kept as it came; the SysEx folder and a file's name */
+static void test_sysex_ui(void) {
+  DAW_UI_DUMP d = {0};
+  const uint8_t a[] = {0xf0, 0x41, 0xf7}, b[] = {0xf0, 0x7e, 0x01, 0xf7};
+  DAW_TEST_ASSERT(daw_ui_dump_add(&d, a, 3) && daw_ui_dump_add(&d, b, 4) &&
+                      d.msgs == 2 && d.n == 7 && !memcmp(d.bytes + 3, b, 4),
+                  "two messages, one after the other");
+  daw_ui_dump_clear(&d);
+  DAW_TEST_ASSERT(!d.bytes && !d.msgs, "cleared");
+  char dir[256], p1[300], p2[300], p3[300];
+  setenv("CTUI_DAW_SYSEX", "/x/SysEx", 1);
+  const int ok = daw_ui_sysex_dir(dir, sizeof dir);
+  unsetenv("CTUI_DAW_SYSEX");
+  daw_ui_sysex_path(dir, "TD-3/A", p1, sizeof p1);
+  daw_ui_sysex_path(dir, "bank.SYX", p2, sizeof p2);
+  daw_ui_sysex_path(dir, "", p3, sizeof p3);
+  DAW_TEST_ASSERT(ok && !strcmp(p1, "/x/SysEx/TD-3-A.syx") &&
+                      !strcmp(p2, "/x/SysEx/bank.SYX") &&
+                      !strcmp(p3, "/x/SysEx/Dump.syx") &&
+                      !daw_ui_sysex_path(dir, "n", p1, 8),
+                  "the files: %s, %s, %s", p1, p2, p3);
+}
+
 /* m3: the MIDI tracks' ports a slot each, who hears the MIDI in and
  * the keyboard, who records, and the header's label */
 static void test_midi_in(void) {
@@ -3956,6 +3980,7 @@ int main(void) {
   test_mix_view();
   test_inputs();
   test_midi_in();
+  test_sysex_ui();
   test_keys();
   test_layout();
   test_groups();

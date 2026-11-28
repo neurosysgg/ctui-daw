@@ -185,6 +185,9 @@
  *   midiin   the starter project (m3): a new MIDI track, its input
  *            picker (All ins, the keyboard, the null driver's port, No
  *            input), the port picked, then channel 2; armed, In; In undone
+ *   sysex    the starter project (m5b): Edit > SysEx... (the receive
+ *            box), closed; ~/Music/patch.syx from the browser: the send
+ *            box, the gap up 5 ms, sent to the null driver's port
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
  *            the panel's edge names it; its menu's MIDI Port...; Edit's
@@ -1005,6 +1008,36 @@ static const CTUI_HARNESS_STEP midiin_steps[] = {
     /* armed, its monitoring In; that undone (the input stays) */
     K(CTRL_SHIFT_R), K(CTRL_SHIFT_O), D, K("\x1a"), D, BYE};
 
+/* m5b: Edit > SysEx... (receiving: the null driver's keyboard listened
+ * to), closed; the browser's patch.syx: the send box, the gap up, sent
+ * to the null driver's port, closed */
+static const CTUI_HARNESS_STEP sysex_steps[] = {CTUI_HS_UNTIL("Layers"),
+                                                Q,
+                                                K("\x1b[21~"),
+                                                K(CTUI_HK_RIGHT),
+                                                D,
+                                                K("e"),
+                                                D,
+                                                K(CTUI_HK_ESC),
+                                                D,
+                                                K("\x02"),
+                                                CTUI_HS_UNTIL("Music"),
+                                                K(CTUI_HK_DOWN),
+                                                K(CTUI_HK_ENTER),
+                                                CTUI_HS_UNTIL("patch.syx"),
+                                                K(CTUI_HK_DOWN),
+                                                K(CTUI_HK_DOWN),
+                                                K(CTUI_HK_ENTER),
+                                                D,
+                                                K("+"),
+                                                D,
+                                                K(CTUI_HK_ENTER),
+                                                CTUI_HS_UNTIL("messages sent"),
+                                                D,
+                                                K(CTUI_HK_ESC),
+                                                D,
+                                                BYE};
+
 static const CTUI_HARNESS_STEP external_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a MIDI track (ctrl+alt+M, as kitty sends it), an instrument */
@@ -1475,6 +1508,7 @@ static const struct {
              {"midiout", midiout_steps, 1, 41, 200},
              {"external", external_steps, 0, 41, 200},
              {"midiin", midiin_steps, 0, 41, 200},
+             {"sysex", sysex_steps, 0, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},
              {"midirack", midirack_steps, 1, 41, 200},
@@ -1692,6 +1726,21 @@ static int sandbox(const char *sb, int song) {
   return song ? put_song(file, path) : 0;
 }
 
+/* m5b: a .syx of two messages in ~/Music (the sysex case's alone: the
+ * other cases' browser lists stay as they were) */
+static int sysex_dir(const char *sb) {
+  static const uint8_t two[] = {0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0xf7,
+                                0xf0, 0x00, 0x20, 0x32, 0x01, 0x7f, 0xf7};
+  char path[4096];
+  snprintf(path, sizeof path, "%s/home/Music/patch.syx", sb);
+  FILE *f = fopen(path, "wb");
+  const int ok = f && fwrite(two, 1, sizeof two, f) == sizeof two;
+  if (f) {
+    fclose(f);
+  }
+  return ok ? 0 : -1;
+}
+
 /* bin run with argv (its cwd sb: its ctui.log there); 0 if it exited 0 */
 static int run_bin(const char *sb, const char *const *argv) {
   pid_t pid = fork();
@@ -1871,7 +1920,8 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
       (cases[c].steps == projects_steps && projects_dir(sb, bin) != 0) ||
       (cases[c].steps == library_steps && library_dir(sb, bin) != 0) ||
       (cases[c].steps == libplace_steps && libplace_dir(sb, bin) != 0) ||
-      (cases[c].steps == intotrack_steps && intotrack_dir(sb) != 0)) {
+      (cases[c].steps == intotrack_steps && intotrack_dir(sb) != 0) ||
+      (cases[c].steps == sysex_steps && sysex_dir(sb) != 0)) {
     fprintf(stderr, "%s: its sandbox failed\n", cases[c].name);
     goto done;
   }

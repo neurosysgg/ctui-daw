@@ -230,6 +230,33 @@ void daw_engine_midi_delay(DAW_ENGINE *e, uint32_t frames);
  * held back as the notes are. Set any time. */
 void daw_engine_midi_clock(DAW_ENGINE *e, uint32_t slots);
 
+/* SysEx, the librarian's (m5b) -------------------------------------------
+ * A .syx's messages (each F0 .. F7, at most DAW_MIDI_SYSEX_MAX) out on an
+ * output slot one at a time: each once the one before has gone whole
+ * and `gap` frames after it, straight out (not held back for the song).
+ * The UI's to make, and to free once `done` is set -- all of them sent,
+ * cancelled (after the one going), another send taking its place, or
+ * the engine freed; the bytes aren't read after a message is queued. */
+typedef struct {
+  const uint8_t *bytes;
+  const size_t *at, *len;
+  size_t n;
+  uint32_t slot, gap;
+  _Atomic uint32_t sent; /* the engine's: messages queued so far */
+  _Atomic int cancel;    /* the UI's */
+  _Atomic int done;      /* the engine's */
+} DAW_ENGINE_SYSEX;
+/* from the next cycle; 0 if the commands are full */
+int daw_engine_sysex_send(DAW_ENGINE *e, DAW_ENGINE_SYSEX *s);
+/* the SysEx that came in (from every input slot, heard by a track or
+ * not), oldest first: the next one's bytes into buf (at most cap: past
+ * it the rest dropped), its input slot in *port (NULL not asked); its
+ * length, 0 none. DAW_ENGINE_SYSEX_SEEN bytes wait at most, the next
+ * that wouldn't fit dropped. */
+#define DAW_ENGINE_SYSEX_SEEN (1u << 20)
+size_t daw_engine_sysex_seen(DAW_ENGINE *e, uint8_t *buf, size_t cap,
+                             uint8_t *port);
+
 /* the realtime side ---------------------------------------------------- */
 
 /* this cycle's live MIDI (offsets into its frames: one past the end

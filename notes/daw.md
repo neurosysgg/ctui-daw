@@ -2700,6 +2700,32 @@ post-v0.1 order stays a draft there.
 - The bridge's block holds the wider note: DAW_BRIDGE_VERSION 3.
 - No golden moved; nothing a built-in or a plugin hears changed.
 
+## m2's data built (session 129)
+
+- model.h: a clip's `ctls`, DAW_CLIP_CTL -- one flat array of points by
+  lane (kind, number) then tick, so undo (daw_edit_touch_array), copies and
+  cuts treat it as they treat the notes. Lanes: CC (0-127), 14-bit CC
+  (0-31), bend (0.5 at rest), channel pressure, program (n / 127, held).
+  A point is automation's (curve, shape); a tick has two at most.
+- The score: a lane sends its value at its clip's start, then each change
+  at its resolution (7 bits; 14 for the bend and a 14-bit CC) at its points
+  and on a 1/64-beat grid inside a moving segment, cut at the clip's end;
+  a program only at its points. The sort is total now (by track, then the
+  event's kind and lane number -- a bank's CC ahead of its program -- then
+  the order made: what glibc's sort gave the notes before, so no golden
+  moved). A lane index per (track, kind, number) gives the chase: each
+  lane's last value before a locate, sent before the held notes.
+- The edits: a note goes where it starts, a lane is continuous -- a range
+  copied takes the points inside it and a point at each cut with the value
+  there (a curved segment cut is bent over its new length: close, not
+  exact); a start trimmed keeps the points before it hidden, as the notes.
+  A split plays the same bits as the clip whole (on the grid).
+- The file: a clip's "ctls", [kind, number, tick, value, curve, shape],
+  written only when there are some; a lane it can't have or a kind unknown
+  skipped.
+- The offline render reads the score too: it gives the controllers to the
+  plans (it starts at 0, so it needs no chase).
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

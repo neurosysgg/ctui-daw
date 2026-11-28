@@ -41,6 +41,24 @@ typedef struct {
 
 typedef struct DAW_SAMPLE DAW_SAMPLE;
 
+/* A point of a MIDI clip's controller lanes (the MIDI update's m2: Ableton's
+ * clip envelopes, Bitwig's note-clip expressions): the lane is its kind
+ * (device.h's DAW_EV_CC, DAW_EV_CC14, DAW_EV_BEND, DAW_EV_PRESSURE,
+ * DAW_EV_PROGRAM) and number (a CC's: 0-127, a 14-bit one's 0-31; 0 for
+ * the rest); the point as automation's (automation.h's DAW_AUTO_POINT:
+ * the curve and shape of the segment after it), its tick from the clip's
+ * start, its value 0..1 -- a bend's 0.5 at rest, a program's n / 127. A
+ * program's lane holds each value to the next point whatever its shape.
+ * The clip keeps them by lane (kind, then number) and by tick; one tick
+ * has two at most (a jump). */
+typedef struct {
+  uint8_t kind, number;
+  uint8_t shape; /* DAW_AUTO_SHAPE */
+  float value;
+  float curve;
+  int64_t tick;
+} DAW_CLIP_CTL;
+
 /* the warp markers a clip holds at most (its map is on the stack where
  * it's read) */
 #define DAW_CLIP_MARKERS_MAX 1024
@@ -84,6 +102,9 @@ typedef struct {
   int64_t length; /* ticks; notes past it are cut there */
   DAW_NOTE *notes;
   size_t n_notes, cap_notes;
+  /* a MIDI clip's controller lanes' points (above), by lane and tick */
+  DAW_CLIP_CTL *ctls;
+  size_t n_ctls, cap_ctls;
   /* an audio clip's (NULL sample: a MIDI clip) */
   const DAW_SAMPLE *sample;
   int64_t offset;            /* the sample's frame at the clip's start */
@@ -819,6 +840,44 @@ int daw_clip_marker_add(DAW_CLIP *c, int64_t tick, int64_t frame);
 void daw_clip_marker_remove(DAW_CLIP *c, size_t i);
 int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,
                   float velocity);
+
+/* a lane's kind as the file names it ("cc", "cc14", "bend", "pressure",
+ * "program"; NULL another), and back (-1 unknown) */
+const char *daw_clip_ctl_kind_id(uint8_t kind);
+int daw_clip_ctl_kind_of(const char *id);
+/* whether (kind, number) is a controller lane a clip can have */
+int daw_clip_ctl_lane_ok(uint8_t kind, uint8_t number);
+/* a point at tick in the lane (kind, number), value 0..1 (clamped), a
+ * straight segment after it: after any already at tick, a third at one
+ * tick replacing the second; its index, -1 a lane it can't have or out of
+ * memory */
+int daw_clip_ctl_add(DAW_CLIP *c, uint8_t kind, uint8_t number, int64_t tick,
+                     float value);
+void daw_clip_ctl_remove(DAW_CLIP *c, size_t i);
+/* the lane's points: the first's index, how many (0: none, *first where
+ * they'd go) */
+size_t daw_clip_ctl_lane(const DAW_CLIP *c, uint8_t kind, uint8_t number,
+                         size_t *first);
+/* a lane's value (0..1) at tick from its n points -- the first's before
+ * it, the last's after it, a program's held -- -1 when it has none */
+double daw_clip_ctl_at(const DAW_CLIP_CTL *pts, size_t n, int64_t tick);
+/* from's lanes over [lo, hi) of its ticks into to, `shift` earlier: the
+ * points inside, and where a cut falls inside a lane (points either side
+ * of it) a point there with the value there (approached from inside the
+ * range), its segment's shape and curve carried on -- a curve cut is
+ * bent over its new length. INT64_MIN / INT64_MAX: no cut. 0 out of
+ * memory */
+int daw_clip_ctl_copy(DAW_CLIP *to, const DAW_CLIP *from, int64_t lo,
+                      int64_t hi, int64_t shift);
+/* c's lanes cut at tick: the points before it kept, a point at it where a
+ * lane goes on past it; 0 out of memory (c as it was) */
+int daw_clip_ctl_keep_before(DAW_CLIP *c, int64_t tick);
+/* the resolution a lane's kind is sent at: 127 or 16383 steps */
+uint32_t daw_clip_ctl_steps(uint8_t kind);
+/* a lane's value v (0..1) as the event it sends: its step's (0..steps)
+ * value in ev (a bend -1..1, 0 at rest; a program's number); the step */
+uint32_t daw_clip_ctl_event(uint8_t kind, uint8_t number, double v,
+                            DAW_CTL_EVENT *ev);
 
 /* takes frames (malloc'd, interleaved) into the project, freeing them on
  * failure */

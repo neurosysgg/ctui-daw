@@ -635,6 +635,14 @@ static void changes(DAW_ENGINE *e, const REC *r) {
   e->flags = r->flags;
   e->counting = r->counting;
   if ((r->flags & R_CHASE) && e->song) {
+    /* the controllers' values first: a bend in place for its note */
+    DAW_CTL_EVENT c[DAW_SCORE_CHASE];
+    uint32_t ct[DAW_SCORE_CHASE];
+    const size_t nc =
+        daw_score_ctls(e->song->score, r->pos, c, ct, DAW_SCORE_CHASE);
+    for (size_t i = 0; i < nc; i++) {
+      daw_plan_ctl(e->song->plan, ct[i], &c[i]);
+    }
     DAW_NOTE_EVENT ev[DAW_SCORE_CHASE];
     uint32_t tracks[DAW_SCORE_CHASE];
     const size_t n = daw_score_held(e->song->score, r->pos, ev, tracks);

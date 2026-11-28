@@ -355,6 +355,42 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
   return 1;
 }
 
+/* a clip's controller lanes' points (m2): [kind, number, tick, value 0..1,
+ * curve, shape]; a lane it can't have, or a kind unknown (a later
+ * version's), skipped; a shape unknown a curve */
+static int clip_ctls(READER *r, DAW_CLIP *c, const CTUI_JSON *v) {
+  for (int k = 0; v && v->type == CTUI_JSON_ARRAY && k < v->count; k++) {
+    const CTUI_JSON *pt = &v->items[k];
+    if (pt->type != CTUI_JSON_ARRAY || pt->count < 4) {
+      continue;
+    }
+    const int kind = daw_clip_ctl_kind_of(ctui_json_str(&pt->items[0], NULL));
+    const int number = ctui_json_int(&pt->items[1], -1);
+    const double value = ctui_json_num(&pt->items[3], -1);
+    if (kind < 0 || number < 0 || number > 127 ||
+        !daw_clip_ctl_lane_ok((uint8_t)kind, (uint8_t)number) ||
+        !(value >= 0 && value <= 1)) {
+      continue;
+    }
+    const int at =
+        daw_clip_ctl_add(c, (uint8_t)kind, (uint8_t)number,
+                         ctui_json_llong(&pt->items[2], 0), (float)value);
+    if (at < 0) {
+      fail(r, "%s", "out of memory");
+      return 0;
+    }
+    if (pt->count > 4) {
+      const float cv = daw_reader_float(&pt->items[4], 0);
+      c->ctls[at].curve = cv < -1.0f ? -1.0f : (cv > 1.0f ? 1.0f : cv);
+    }
+    const int sh = pt->count > 5
+                       ? daw_env_shape_of(ctui_json_str(&pt->items[5], NULL))
+                       : -1;
+    c->ctls[at].shape = (uint8_t)(sh < 0 ? DAW_AUTO_CURVE : sh);
+  }
+  return 1;
+}
+
 static int read_clips(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
   for (int i = 0; v && v->type == CTUI_JSON_ARRAY && i < v->count; i++) {
     const CTUI_JSON *cv = &v->items[i];
@@ -392,6 +428,9 @@ static int read_clips(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
         fail(r, "%s", "out of memory");
         return 0;
       }
+    }
+    if (!clip_ctls(r, c, ctui_json_get(cv, "ctls"))) {
+      return 0;
     }
   }
   return 1;

@@ -24,7 +24,11 @@
  *                "parent": -1,                             a group's index
  *                "chain": {...},                          a preset's chain
  *                "clips": [{"start": 0, "length": 3840,
- *                           "notes": [[0, 240, 60, 0.8], ...]},
+ *                           "notes": [[0, 240, 60, 0.8], ...],
+ *                           "ctls": [["cc", 74, 0, 0.5], m2's lanes:
+ *                                    ["bend", 0, 480, 0.5, 0.3, "hold"],
+ *                                    ...]},  kind, number, tick, value
+ *                                            0..1, curve, shape
  *                          {"start": 0, "length": 3840,     an audio clip's
  *                           "sample": "samples/take.wav", "offset": 0,
  *                           "gain": -3.5, "fade_in": 192,  dB, frames

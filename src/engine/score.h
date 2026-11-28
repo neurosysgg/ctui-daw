@@ -11,17 +11,26 @@
 /* A project's notes as the render reads them: every note of every clip
  * as an on and an off stamped with its frame (the tempo map's
  * floor(tick * num / den) from its segment), each note numbered (its on's
- * and off's id, from 1), sorted by frame, its other MIDI events (a
- * controller, a program) before its notes, an off before an on at the
- * same frame (a note replaced on its last frame), then by track. Built on
- * the UI side with a copy of the tempo map and the tracks' ids; read-only
- * afterwards, so the offline render and the realtime thread (engine.c)
- * share it. */
+ * and off's id, from 1), and its clips' controller lanes as the events
+ * they send (m2: below); sorted by frame, the other MIDI events before
+ * the notes, an off before an on at the same frame (a note replaced on
+ * its last frame), then by track (the events by kind and number: a bank's
+ * CC ahead of its program), then as they were made. Built on the UI side
+ * with a copy of the tempo map and the tracks' ids; read-only afterwards,
+ * so the offline render and the realtime thread (engine.c) share it.
+ *
+ * A lane sends its value at its clip's start, then each change at its
+ * resolution (daw_clip_ctl_steps) -- at its points, and between them on a
+ * grid of DAW_SCORE_CTL_GRID ticks where a segment moves (a held one, a
+ * program's, jumps at the next point) -- up to its clip's end or the
+ * song's. */
+#define DAW_SCORE_CTL_GRID (DAW_PPQN / 64)
 
 typedef struct {
   int64_t frame;
   uint32_t track; /* the project's index */
   uint32_t ctl;   /* 1: c, not ev */
+  uint32_t seq;   /* made in this order: the sort's last word */
   union {
     DAW_NOTE_EVENT ev;
     DAW_CTL_EVENT c;
@@ -41,6 +50,12 @@ typedef struct {
   /* the SysEx events' bytes (their data points in here) */
   uint8_t *sysex;
   size_t n_sysex;
+  /* the controllers' lanes, a track's (kind, number) each: their events'
+   * indices by frame, lanes[k]'s from at[lane_first[k]] (n_lanes + 1 of
+   * them) -- what a chase reads */
+  struct DAW_SCORE_LANE *lanes;
+  size_t n_lanes;
+  uint32_t *lane_at;
 } DAW_SCORE;
 
 /* the most notes a chase starts, and how far apart its marks are */
@@ -60,6 +75,12 @@ size_t daw_score_find(const DAW_SCORE *s, int64_t frame);
  * walk */
 size_t daw_score_held(const DAW_SCORE *s, int64_t frame, DAW_NOTE_EVENT *out,
                       uint32_t *tracks);
+
+/* the controllers' values across frame: each lane's last event before it
+ * into out (at most max, the first lanes' kept), its track in tracks; how
+ * many. Realtime: a binary search a lane */
+size_t daw_score_ctls(const DAW_SCORE *s, int64_t frame, DAW_CTL_EVENT *out,
+                      uint32_t *tracks, size_t max);
 
 /* what a process of up to *frames frames from frame `from` takes, from
  * events[next] on (p5: its notes at their offsets inside it): the index

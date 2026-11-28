@@ -1,8 +1,15 @@
 #include "score.h"
 
+#include "automation.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* an event's lane's number: a program's is its own number, its lane 0 */
+static uint16_t lane_number(const DAW_CTL_EVENT *c) {
+  return c->kind == DAW_EV_PROGRAM ? 0 : c->number;
+}
 
 static int event_cmp(const void *a, const void *b) {
   const DAW_EVENT *x = a, *y = b;
@@ -18,7 +25,13 @@ static int event_cmp(const void *a, const void *b) {
   if (x->track != y->track) {
     return x->track < y->track ? -1 : 1;
   }
-  return 0;
+  if (x->ctl &&
+      (x->c.kind != y->c.kind || lane_number(&x->c) != lane_number(&y->c))) {
+    return x->c.kind != y->c.kind
+               ? (int)x->c.kind - (int)y->c.kind
+               : (int)lane_number(&x->c) - (int)lane_number(&y->c);
+  }
+  return x->seq < y->seq ? -1 : (x->seq > y->seq);
 }
 
 static int push(DAW_SCORE *s, size_t *cap, int64_t frame, uint32_t track,
@@ -32,8 +45,74 @@ static int push(DAW_SCORE *s, size_t *cap, int64_t frame, uint32_t track,
     s->events = e;
     *cap = c;
   }
-  s->events[s->n_events++] =
-      (DAW_EVENT){.frame = frame, .track = track, .ev = ev};
+  s->events[s->n_events] = (DAW_EVENT){
+      .frame = frame, .track = track, .seq = (uint32_t)s->n_events, .ev = ev};
+  s->n_events++;
+  return 1;
+}
+
+static int push_ctl(DAW_SCORE *s, size_t *cap, int64_t frame, uint32_t track,
+                    const DAW_CTL_EVENT *c) {
+  if (!push(s, cap, frame, track, (DAW_NOTE_EVENT){0})) {
+    return 0;
+  }
+  DAW_EVENT *e = &s->events[s->n_events - 1];
+  e->ctl = 1;
+  e->c = *c;
+  return 1;
+}
+
+/* a lane's n points (ticks from its clip's start, at `start` on the
+ * timeline) as events, up to `end` (ticks from the clip's start) */
+static int lane(DAW_SCORE *s, size_t *cap, const DAW_PROJECT *p, uint32_t track,
+                int64_t start, const DAW_CLIP_CTL *pts, size_t n, int64_t end) {
+  const uint8_t kind = pts[0].kind, number = pts[0].number;
+  int64_t last = -1;
+  size_t k = 0; /* the first point after tick */
+  for (int64_t tick = 0; tick < end;) {
+    while (k < n && pts[k].tick <= tick) {
+      k++;
+    }
+    DAW_CTL_EVENT ev;
+    const int64_t q =
+        daw_clip_ctl_event(kind, number, daw_clip_ctl_at(pts, n, tick), &ev);
+    if (q != last &&
+        !push_ctl(s, cap, daw_tempo_map_frame(&p->tempo, start + tick), track,
+                  &ev)) {
+      return 0;
+    }
+    last = q;
+    if (k >= n) {
+      break; /* held from the last point on */
+    }
+    /* the next tick a change could come: the next point, or the grid's
+     * next inside a segment that moves */
+    const int moves = k > 0 && kind != DAW_EV_PROGRAM &&
+                      pts[k - 1].shape != DAW_AUTO_HOLD &&
+                      (pts[k - 1].value != pts[k].value ||
+                       pts[k - 1].shape >= DAW_AUTO_PULSE);
+    const int64_t grid = (tick / DAW_SCORE_CTL_GRID + 1) * DAW_SCORE_CTL_GRID;
+    tick = moves && grid < pts[k].tick ? grid : pts[k].tick;
+  }
+  return 1;
+}
+
+/* a clip's controller lanes, cut at end (ticks from its start) */
+static int lanes_of(DAW_SCORE *s, size_t *cap, const DAW_PROJECT *p,
+                    uint32_t track, const DAW_CLIP *clip, int64_t end) {
+  for (size_t i = 0; i < clip->n_ctls;) {
+    size_t n = 1;
+    while (i + n < clip->n_ctls &&
+           clip->ctls[i + n].kind == clip->ctls[i].kind &&
+           clip->ctls[i + n].number == clip->ctls[i].number) {
+      n++;
+    }
+    if (daw_clip_ctl_lane_ok(clip->ctls[i].kind, clip->ctls[i].number) &&
+        !lane(s, cap, p, track, clip->start, clip->ctls + i, n, end)) {
+      return 0;
+    }
+    i += n;
+  }
   return 1;
 }
 
@@ -50,6 +129,9 @@ static int collect(DAW_SCORE *s, const DAW_PROJECT *p) {
       }
       int64_t clip_end = clip->start + clip->length;
       clip_end = clip_end < p->length ? clip_end : p->length;
+      if (!lanes_of(s, &cap, p, (uint32_t)t, clip, clip_end - clip->start)) {
+        return 0;
+      }
       for (size_t n = 0; n < clip->n_notes; n++) {
         const DAW_NOTE *note = &clip->notes[n];
         int64_t on = clip->start + note->start;
@@ -127,6 +209,70 @@ static int marks(DAW_SCORE *s) {
   return 1;
 }
 
+struct DAW_SCORE_LANE {
+  uint32_t track;
+  uint8_t kind, number;
+  size_t first, n; /* into lane_at */
+};
+
+typedef struct {
+  uint32_t track, at;
+  uint8_t kind, number;
+} BY_LANE;
+
+static int by_lane(const void *a, const void *b) {
+  const BY_LANE *x = a, *y = b;
+  if (x->track != y->track) {
+    return x->track < y->track ? -1 : 1;
+  }
+  if (x->kind != y->kind || x->number != y->number) {
+    return x->kind != y->kind ? (int)x->kind - (int)y->kind
+                              : (int)x->number - (int)y->number;
+  }
+  return x->at < y->at ? -1 : (x->at > y->at);
+}
+
+/* the controllers' events grouped by lane, each lane's by frame */
+static int lanes_index(DAW_SCORE *s) {
+  size_t n = 0;
+  for (size_t e = 0; e < s->n_events; e++) {
+    n += s->events[e].ctl;
+  }
+  if (!n) {
+    return 1;
+  }
+  BY_LANE *b = malloc(n * sizeof *b);
+  s->lane_at = malloc(n * sizeof *s->lane_at);
+  s->lanes = malloc(n * sizeof *s->lanes); /* at most one an event */
+  if (!b || !s->lane_at || !s->lanes) {
+    free(b);
+    return 0;
+  }
+  size_t k = 0;
+  for (size_t e = 0; e < s->n_events; e++) {
+    const DAW_EVENT *ev = &s->events[e];
+    if (ev->ctl) {
+      b[k++] = (BY_LANE){ev->track, (uint32_t)e, ev->c.kind,
+                         (uint8_t)lane_number(&ev->c)};
+    }
+  }
+  qsort(b, n, sizeof *b, by_lane);
+  s->n_lanes = 0;
+  for (size_t i = 0; i < n; i++) {
+    s->lane_at[i] = b[i].at;
+    struct DAW_SCORE_LANE *l = s->n_lanes ? &s->lanes[s->n_lanes - 1] : NULL;
+    if (!l || l->track != b[i].track || l->kind != b[i].kind ||
+        l->number != b[i].number) {
+      s->lanes[s->n_lanes++] =
+          (struct DAW_SCORE_LANE){b[i].track, b[i].kind, b[i].number, i, 0};
+      l = &s->lanes[s->n_lanes - 1];
+    }
+    l->n++;
+  }
+  free(b);
+  return 1;
+}
+
 DAW_SCORE *daw_score_build(const DAW_PROJECT *p, char *err, size_t errlen) {
   if (p->tempo.n == 0 || p->tempo.segs[0].rate.num == 0) {
     snprintf(err, errlen, "the project has no tempo");
@@ -145,7 +291,7 @@ DAW_SCORE *daw_score_build(const DAW_PROJECT *p, char *err, size_t errlen) {
   }
   s->n_tracks = p->n_tracks;
   s->end = daw_tempo_map_frame(&p->tempo, p->length);
-  if (!marks(s)) {
+  if (!marks(s) || !lanes_index(s)) {
     snprintf(err, errlen, "out of memory");
     daw_score_free(s);
     return NULL;
@@ -160,6 +306,8 @@ void daw_score_free(DAW_SCORE *s) {
   free(s->events);
   free(s->held);
   free(s->sysex);
+  free(s->lanes);
+  free(s->lane_at);
   free(s->track_ids);
   daw_tempo_map_fini(&s->tempo);
   free(s);
@@ -198,6 +346,29 @@ size_t daw_score_held(const DAW_SCORE *s, int64_t frame, DAW_NOTE_EVENT *out,
     if (!ends) {
       tracks[n] = o->track;
       out[n++] = o->ev;
+    }
+  }
+  return n;
+}
+
+size_t daw_score_ctls(const DAW_SCORE *s, int64_t frame, DAW_CTL_EVENT *out,
+                      uint32_t *tracks, size_t max) {
+  size_t n = 0;
+  for (size_t k = 0; k < s->n_lanes && n < max; k++) {
+    const struct DAW_SCORE_LANE *l = &s->lanes[k];
+    const uint32_t *at = s->lane_at + l->first;
+    size_t lo = 0, hi = l->n; /* the first at or after frame */
+    while (lo < hi) {
+      const size_t mid = (lo + hi) / 2;
+      if (s->events[at[mid]].frame < frame) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo > 0) {
+      tracks[n] = l->track;
+      out[n++] = s->events[at[lo - 1]].c;
     }
   }
   return n;

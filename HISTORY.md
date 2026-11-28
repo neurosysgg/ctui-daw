@@ -29,6 +29,24 @@ and writes it into its audio), live_test's test_ctls (a keyboard's events
 at their frames, live ids), engine_test's score ids, param_test's
 controller numbers. No golden moved. make check, make test-wine clean.
 
+Then m2's data half (notes/daw.md "m2's data built"). A clip's controller
+lanes are one flat array of points, by lane and then tick, with
+automation's curves and shapes. The score turns them into events: the
+value at the clip's start, then each change at 7 or 14 bits on a 1/64-beat
+grid, and a program only at its points. The sort is now total; it gives
+the order glibc already did, so no golden moved. A lane index lets a
+locate chase each lane's last value before the held notes. Clip edits
+carry the lanes (a cut puts a point holding the value there; a trimmed
+start keeps what's hidden), and the file has "ctls".
+Found on the way: the offline render read every score event as a note.
+The lanes' tests caught a CC heard as "note off, pitch 0", and the score's
+program events were grouped by program number rather than as one lane.
+New suite tests/lanes_test.c (32): the model's order, values, the score's
+events, the chase through the engine under rt_guard, the file, a split's
+same bits and undo. The analyzer's three findings were answered in the
+code, not baselined. make check clean (bridge_test's known empty plugin
+text once: rerun clean), fuzz all --replay clean, pack 2 minutes clean.
+
 ## Session 128: after the beta, the plan (2026-11-28)
 
 v0.1.0-beta out (tagged, the repo public, the release with the tarball).

@@ -377,6 +377,32 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
     indent(b, in + 1);
   }
   ctui_buf_printf(b, "]");
+  /* its controller lanes (m2): only when it has some, older files' text
+   * unchanged */
+  if (c->n_ctls) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"ctls\": [");
+  }
+  for (size_t i = 0; i < c->n_ctls; i++) {
+    const DAW_CLIP_CTL *k = &c->ctls[i];
+    indent(b, in + 2);
+    ctui_buf_printf(b, "[\"%s\", %u, %" PRId64 ", ",
+                    daw_clip_ctl_kind_id(k->kind), k->number, k->tick);
+    daw_devjson_number(b, k->value);
+    if (k->curve != 0.0f || k->shape != DAW_AUTO_CURVE) {
+      ctui_buf_printf(b, ", ");
+      daw_devjson_number(b, k->curve);
+    }
+    if (k->shape != DAW_AUTO_CURVE) {
+      ctui_buf_printf(b, ", \"%s\"", daw_env_shape_id(k->shape));
+    }
+    ctui_buf_printf(b, "]%s", i + 1 < c->n_ctls ? "," : "");
+  }
+  if (c->n_ctls) {
+    indent(b, in + 1);
+    ctui_buf_printf(b, "]");
+  }
   indent(b, in);
   ctui_buf_printf(b, "}");
 }

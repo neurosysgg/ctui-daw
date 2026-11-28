@@ -29,11 +29,18 @@ static uint32_t block(DAW_RENDER *r, float *out, float *const *at, size_t n,
   const int64_t in = r->pos + r->lat;
   int64_t seg = block_len(r);
   seg = seg < cap ? seg : cap;
-  /* the notes inside it at their frames (p5) */
+  /* the notes and the controllers inside it at their frames (p5) */
   const size_t to = daw_score_take(s, r->next, in, &seg, DAW_PLAN_NOTES_AT);
   for (; r->next < to; r->next++) {
     const DAW_EVENT *e = &s->events[r->next];
     const uint32_t off = e->frame > in ? (uint32_t)(e->frame - in) : 0;
+    if (e->ctl) {
+      daw_plan_ctl_at(r->plan, e->track, off, &e->c);
+      if (r->ahead) {
+        daw_plan_ctl_at(r->ahead, e->track, off, &e->c);
+      }
+      continue;
+    }
     daw_plan_note_at(r->plan, e->track, off, &e->ev);
     if (r->ahead) {
       daw_plan_note_at(r->ahead, e->track, off, &e->ev);

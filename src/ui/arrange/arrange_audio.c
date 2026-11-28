@@ -40,9 +40,9 @@ static int copy_body(const DAW_PROJECT *p, DAW_CLIP *to, const DAW_CLIP *from,
     return 1;
   }
   /* from its start: every note, the hidden ones before it too */
-  return daw_arr_copy_notes(to, from,
-                            at == from->start ? INT64_MIN : at - from->start,
-                            INT64_MAX, shift);
+  return daw_arr_copy_midi(to, from,
+                           at == from->start ? INT64_MIN : at - from->start,
+                           INT64_MAX, shift);
 }
 
 /* the earliest start c's audio can be trimmed out to (its offset 0), and
@@ -62,9 +62,12 @@ static int64_t audio_last(const DAW_PROJECT *p, const DAW_CLIP *c) {
   return daw_clip_tick_of(c, &p->tempo, (int64_t)c->sample->total);
 }
 
-/* c keeps the notes starting before `before` (touched first) */
+/* c keeps the notes starting before `before` and its lanes up to it
+ * (touched first; out of memory, its lanes whole: what's past its end is
+ * never played) */
 static void keep_before(DAW_HISTORY *h, DAW_CLIP *c, int64_t before) {
   daw_arr_touch_clip(h, c);
+  daw_clip_ctl_keep_before(c, before);
   size_t k = 0;
   for (size_t i = 0; i < c->n_notes; i++) {
     if (c->notes[i].start < before) {
@@ -82,6 +85,9 @@ static void shift_start(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
   const int64_t d = tick - c->start, end = daw_clip_end(c);
   for (size_t i = 0; i < c->n_notes; i++) {
     c->notes[i].start -= d;
+  }
+  for (size_t i = 0; i < c->n_ctls; i++) {
+    c->ctls[i].tick -= d;
   }
   if (c->sample) {
     c->offset = daw_clip_offset_at(c, &p->tempo, tick);
@@ -259,7 +265,7 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c) {
   d->muted = c->muted;
   memcpy(d->name, c->name, sizeof d->name);
   d->color = c->color;
-  if (!daw_arr_copy_notes(d, c, INT64_MIN, INT64_MAX, 0) ||
+  if (!daw_arr_copy_midi(d, c, INT64_MIN, INT64_MAX, 0) ||
       !daw_arr_copy_markers(d, c, 0)) {
     daw_clip_free(d);
     return NULL;
@@ -462,8 +468,8 @@ int daw_arr_comp(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
       daw_arr_audio_from(p, d, c, x);
       d->fade_in = x > cs ? daw_arr_declick(p) : d->fade_in;
       d->fade_out = y < ce ? daw_arr_declick(p) : d->fade_out;
-    } else if (!daw_arr_copy_notes(d, c, x == cs ? INT64_MIN : x - cs,
-                                   y == ce ? INT64_MAX : y - cs, x - cs)) {
+    } else if (!daw_arr_copy_midi(d, c, x == cs ? INT64_MIN : x - cs,
+                                  y == ce ? INT64_MAX : y - cs, x - cs)) {
       return 0;
     }
   }

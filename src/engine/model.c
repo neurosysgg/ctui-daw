@@ -158,6 +158,7 @@ void daw_clip_free(DAW_CLIP *c) {
     return;
   }
   free(c->notes);
+  free(c->ctls);
   free(c->markers);
   free(c);
 }
@@ -844,6 +845,256 @@ int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,
   }
   c->notes[c->n_notes++] = (DAW_NOTE){start, length, pitch, velocity};
   return 1;
+}
+
+static const struct {
+  uint8_t kind;
+  const char *id;
+} CTL_KINDS[] = {{DAW_EV_CC, "cc"},
+                 {DAW_EV_CC14, "cc14"},
+                 {DAW_EV_BEND, "bend"},
+                 {DAW_EV_PRESSURE, "pressure"},
+                 {DAW_EV_PROGRAM, "program"}};
+
+const char *daw_clip_ctl_kind_id(uint8_t kind) {
+  for (size_t i = 0; i < sizeof CTL_KINDS / sizeof *CTL_KINDS; i++) {
+    if (CTL_KINDS[i].kind == kind) {
+      return CTL_KINDS[i].id;
+    }
+  }
+  return NULL;
+}
+
+int daw_clip_ctl_kind_of(const char *id) {
+  for (size_t i = 0; id && i < sizeof CTL_KINDS / sizeof *CTL_KINDS; i++) {
+    if (!strcmp(CTL_KINDS[i].id, id)) {
+      return CTL_KINDS[i].kind;
+    }
+  }
+  return -1;
+}
+
+int daw_clip_ctl_lane_ok(uint8_t kind, uint8_t number) {
+  switch (kind) {
+  case DAW_EV_CC:
+    return number < 128;
+  case DAW_EV_CC14:
+    return number < 32;
+  case DAW_EV_BEND:
+  case DAW_EV_PRESSURE:
+  case DAW_EV_PROGRAM:
+    return number == 0;
+  default:
+    return 0;
+  }
+}
+
+/* a point's lane against (kind, number): < 0 before it, 0 it, > 0 after */
+static int lane_cmp(const DAW_CLIP_CTL *a, uint8_t kind, uint8_t number) {
+  return a->kind != kind ? (int)a->kind - (int)kind
+                         : (int)a->number - (int)number;
+}
+
+size_t daw_clip_ctl_lane(const DAW_CLIP *c, uint8_t kind, uint8_t number,
+                         size_t *first) {
+  size_t lo = 0, hi = c->n_ctls;
+  while (lo < hi) {
+    const size_t mid = (lo + hi) / 2;
+    if (lane_cmp(&c->ctls[mid], kind, number) < 0) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  *first = lo;
+  size_t n = 0;
+  while (lo + n < c->n_ctls && !lane_cmp(&c->ctls[lo + n], kind, number)) {
+    n++;
+  }
+  return n;
+}
+
+int daw_clip_ctl_add(DAW_CLIP *c, uint8_t kind, uint8_t number, int64_t tick,
+                     float value) {
+  if (!daw_clip_ctl_lane_ok(kind, number)) {
+    return -1;
+  }
+  value = value > 0.0f ? (value < 1.0f ? value : 1.0f) : 0.0f;
+  size_t first;
+  const size_t n = daw_clip_ctl_lane(c, kind, number, &first);
+  if (n && !c->ctls) {
+    return -1; /* never: a lane's points are in the array */
+  }
+  size_t j = 0; /* the lane's points at or before tick */
+  while (j < n && c->ctls[first + j].tick <= tick) {
+    j++;
+  }
+  if (j >= 2 && c->ctls[first + j - 1].tick == tick &&
+      c->ctls[first + j - 2].tick == tick) {
+    c->ctls[first + j - 1].value = value; /* a jump's second, replaced */
+    return (int)(first + j - 1);
+  }
+  const size_t at = first + j;
+  if (!grow(&c->ctls, &c->cap_ctls, c->n_ctls, sizeof(*c->ctls))) {
+    return -1;
+  }
+  memmove(c->ctls + at + 1, c->ctls + at, (c->n_ctls - at) * sizeof(*c->ctls));
+  c->ctls[at] = (DAW_CLIP_CTL){kind, number, 0, value, 0.0f, tick};
+  c->n_ctls++;
+  return (int)at;
+}
+
+void daw_clip_ctl_remove(DAW_CLIP *c, size_t i) {
+  if (i < c->n_ctls) {
+    memmove(c->ctls + i, c->ctls + i + 1,
+            (c->n_ctls - i - 1) * sizeof(*c->ctls));
+    c->n_ctls--;
+  }
+}
+
+double daw_clip_ctl_at(const DAW_CLIP_CTL *p, size_t n, int64_t tick) {
+  if (!n) {
+    return -1.0;
+  }
+  if (tick < p[0].tick) {
+    return p[0].value;
+  }
+  size_t lo = 0, hi = n; /* the last at or before tick */
+  while (hi - lo > 1) {
+    const size_t mid = (lo + hi) / 2;
+    if (p[mid].tick <= tick) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  if (lo + 1 >= n || p[lo].kind == DAW_EV_PROGRAM) {
+    return p[lo].value;
+  }
+  const double len = (double)(p[lo + 1].tick - p[lo].tick);
+  const double s =
+      daw_env_seg((double)(tick - p[lo].tick) / len, p[lo].curve, p[lo].shape);
+  return p[lo].value + (p[lo + 1].value - p[lo].value) * s;
+}
+
+/* a lane's value approaching tick from before it (a jump at tick: its
+ * first side) */
+static double ctl_left(const DAW_CLIP_CTL *p, size_t n, int64_t tick) {
+  size_t a = 0;
+  while (a < n && p[a].tick < tick) {
+    a++;
+  }
+  if (a == 0) {
+    return p[0].value;
+  }
+  const DAW_CLIP_CTL *x = &p[a - 1];
+  if (a >= n || x->kind == DAW_EV_PROGRAM) {
+    return x->value;
+  }
+  const DAW_CLIP_CTL *y = &p[a];
+  const double s =
+      daw_env_seg((double)(tick - x->tick) / (double)(y->tick - x->tick),
+                  x->curve, x->shape);
+  return x->value + (y->value - x->value) * s;
+}
+
+/* the point a cut at tick makes: the value there, the shape and curve of
+ * the segment it's in */
+static DAW_CLIP_CTL ctl_cut(const DAW_CLIP_CTL *p, size_t n, int64_t tick,
+                            double value) {
+  DAW_CLIP_CTL c = p[0];
+  for (size_t i = 0; i < n && p[i].tick <= tick; i++) {
+    c = p[i];
+  }
+  c.tick = tick;
+  c.value = (float)value;
+  return c;
+}
+
+static int ctl_put(DAW_CLIP *to, const DAW_CLIP_CTL *k) {
+  const int at = daw_clip_ctl_add(to, k->kind, k->number, k->tick, k->value);
+  if (at < 0) {
+    return 0;
+  }
+  to->ctls[at].shape = k->shape;
+  to->ctls[at].curve = k->curve;
+  return 1;
+}
+
+int daw_clip_ctl_copy(DAW_CLIP *to, const DAW_CLIP *from, int64_t lo,
+                      int64_t hi, int64_t shift) {
+  for (size_t i = 0; i < from->n_ctls;) {
+    const DAW_CLIP_CTL *p = from->ctls + i;
+    size_t n = 1;
+    while (i + n < from->n_ctls && p[n].kind == p[0].kind &&
+           p[n].number == p[0].number) {
+      n++;
+    }
+    i += n;
+    const int before = p[0].tick < lo, after = p[n - 1].tick >= hi;
+    DAW_CLIP_CTL k;
+    if (lo != INT64_MIN && before) {
+      k = ctl_cut(p, n, lo, daw_clip_ctl_at(p, n, lo));
+      k.tick -= shift;
+      if (!ctl_put(to, &k)) {
+        return 0;
+      }
+    }
+    for (size_t j = 0; j < n; j++) {
+      if (p[j].tick >= lo && p[j].tick < hi) {
+        k = p[j];
+        k.tick -= shift;
+        if (!ctl_put(to, &k)) {
+          return 0;
+        }
+      }
+    }
+    if (hi != INT64_MAX && after && (before || p[0].tick < hi)) {
+      k = ctl_cut(p, n, hi, ctl_left(p, n, hi));
+      k.tick -= shift;
+      k.shape = DAW_AUTO_CURVE;
+      k.curve = 0.0f;
+      if (!ctl_put(to, &k)) {
+        return 0;
+      }
+    }
+  }
+  return 1;
+}
+
+int daw_clip_ctl_keep_before(DAW_CLIP *c, int64_t tick) {
+  DAW_CLIP keep = {0};
+  if (!daw_clip_ctl_copy(&keep, c, INT64_MIN, tick, 0)) {
+    free(keep.ctls);
+    return 0;
+  }
+  free(c->ctls);
+  c->ctls = keep.ctls;
+  c->n_ctls = keep.n_ctls;
+  c->cap_ctls = keep.cap_ctls;
+  return 1;
+}
+
+uint32_t daw_clip_ctl_steps(uint8_t kind) {
+  return kind == DAW_EV_CC14 || kind == DAW_EV_BEND ? 16383 : 127;
+}
+
+uint32_t daw_clip_ctl_event(uint8_t kind, uint8_t number, double v,
+                            DAW_CTL_EVENT *ev) {
+  const uint32_t steps = daw_clip_ctl_steps(kind);
+  v = v > 0.0 ? (v < 1.0 ? v : 1.0) : 0.0;
+  const uint32_t q = (uint32_t)floor(v * steps + 0.5);
+  *ev = (DAW_CTL_EVENT){.kind = kind, .number = number};
+  if (kind == DAW_EV_PROGRAM) {
+    ev->number = (uint16_t)q;
+    ev->id = DAW_EV_NO_BANK;
+  } else if (kind == DAW_EV_BEND) { /* 8192 at rest, either way to its end */
+    ev->value = q >= 8192 ? (float)(q - 8192) / 8191.0f
+                          : (float)((double)q - 8192.0) / 8192.0f;
+  } else {
+    ev->value = (float)q / (float)steps;
+  }
+  return q;
 }
 
 DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,

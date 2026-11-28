@@ -22,7 +22,12 @@ channel. The order is hardware first:
   notes (MPE through them: m7); plugins still get noteId -1 and no
   controller events (m7, m8); live controllers reach the live plan only, as
   before (an ahead track's once it's live)
-- [ ] m2 controllers in clips (lanes in the roll, recording fills them)
+- m2 controllers in clips:
+  - [x] the lanes' data (session 129; notes/daw.md "m2's data built"): the
+    model, the file, the score's events and their chase, the clips' edits
+  - [ ] the roll's lanes (drawn and edited as automation's)
+  - [ ] recording fills them (controllers, bend, pressure; the pedal still
+    held into the notes)
 - [ ] m4 MIDI out and the clock (External Instrument, MIDI Out; a
   `make test-pw` loopback) -- the user's Volcas and TD-3 play here
 - [ ] m3 MIDI in per track (port, channel, arm, several recording)

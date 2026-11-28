@@ -54,6 +54,23 @@ static int64_t held_back(DAW_ENGINE *e, const DAW_PLAN *pl) {
          atomic_load_explicit(&e->mout_delay, memory_order_relaxed);
 }
 
+/* a SysEx (m5) into the queue, its bytes into the pool (full: dropped) */
+static void push_sysex(DAW_ENGINE *e, MOUT m, const uint8_t *b, uint32_t n) {
+  if (m.slot >= DAW_ENGINE_MIDI_OUTS || !b || n < 2 ||
+      n > SX_POOL - e->sx_used || e->n_mq == MOUT_QUEUE) {
+    e->mout_dropped++;
+    return;
+  }
+  memcpy(e->sx_pool + e->sx_used, b, n);
+  m.len = 0;
+  m.sx_at = e->sx_used;
+  m.sx_len = n;
+  m.sx_begun = 0;
+  e->sx_used += n;
+  e->sx_pending++;
+  push(e, m);
+}
+
 void daw_engine_mout_take(DAW_ENGINE *e, const DAW_PLAN *pl, uint64_t at) {
   size_t n;
   const DAW_PLAN_MIDI *m = daw_plan_midi_out(pl, &n);
@@ -65,9 +82,16 @@ void daw_engine_mout_take(DAW_ENGINE *e, const DAW_PLAN *pl, uint64_t at) {
               m[i].device,
               (uint8_t)m[i].slot,
               m[i].at.len,
-              {0}};
+              {0},
+              0,
+              0,
+              0};
     memcpy(q.b, m[i].at.b, sizeof q.b);
-    push(e, q);
+    if (m[i].at.sx) {
+      push_sysex(e, q, m[i].at.sx, m[i].at.sx_len);
+    } else {
+      push(e, q);
+    }
   }
 }
 
@@ -77,7 +101,9 @@ void daw_engine_mout_switch(DAW_ENGINE *e, const DAW_PLAN *pl) {
       for (uint8_t p = 0; p < 128; p++) {
         const MOUT_HELD *h = &e->held_out[s][c][p];
         if (h->device && !daw_plan_sends(pl, h->device, s)) {
-          push(e, (MOUT){e->clock, 0, s, 3, {(uint8_t)(0x80 | c), p, 64}});
+          push(
+              e,
+              (MOUT){e->clock, 0, s, 3, {(uint8_t)(0x80 | c), p, 64}, 0, 0, 0});
         }
       }
     }
@@ -101,7 +127,7 @@ static void clock_to(DAW_ENGINE *e, uint32_t slots, uint64_t due,
                      DAW_MIDI_MSG m) {
   for (uint8_t k = 0; k < DAW_ENGINE_MIDI_OUTS; k++) {
     if (slots >> k & 1) {
-      push(e, (MOUT){due, 0, k, m.len, {m.b[0], m.b[1], m.b[2]}});
+      push(e, (MOUT){due, 0, k, m.len, {m.b[0], m.b[1], m.b[2]}, 0, 0, 0});
     }
   }
 }
@@ -159,23 +185,58 @@ void daw_engine_mout_clock(DAW_ENGINE *e, const DAW_PLAN *pl,
   }
 }
 
-size_t daw_engine_midi_out(DAW_ENGINE *e, DAW_ENGINE_MIDI_OUT *out,
-                           size_t max) {
-  size_t n = 0;
-  while (n < e->n_mq && n < max && e->mq[n].due < e->clock) {
-    const MOUT *m = &e->mq[n];
-    out[n] = (DAW_ENGINE_MIDI_OUT){
-        m->due > e->cycle_from ? (uint32_t)(m->due - e->cycle_from) : 0,
-        m->slot,
-        m->len,
-        {m->b[0], m->b[1], m->b[2]}};
-    n++;
+/* a real-time message: may go inside a SysEx being sent */
+static int realtime(const MOUT *m) { return m->len == 1 && m->b[0] >= 0xf8; }
+
+/* the next piece of SysEx m (at most the cycle's bytes, its data cut in
+ * sixes but for its last: whole packets), m moved on past it */
+static uint32_t piece(const MOUT *m) {
+  if (m->sx_len <= DAW_ENGINE_SYSEX_CYCLE) {
+    return m->sx_len;
   }
-  memmove(e->mq, e->mq + n, (e->n_mq - n) * sizeof(MOUT));
-  e->n_mq -= (uint32_t)n;
-  return n;
+  const uint32_t lead = m->sx_begun ? 0 : 1; /* its F0 */
+  return lead + (DAW_ENGINE_SYSEX_CYCLE - 1) / 6 * 6;
 }
 
+size_t daw_engine_midi_out(DAW_ENGINE *e, DAW_ENGINE_MIDI_OUT *out,
+                           size_t max) {
+  /* in order of time; a slot with a SysEx part sent takes nothing else
+   * but real-time messages until its end, and one piece a cycle */
+  size_t n = 0, keep = 0;
+  uint32_t busy = 0;
+  for (uint32_t i = 0; i < e->n_mq; i++) {
+    MOUT *m = &e->mq[i];
+    const uint32_t bit = 1u << m->slot;
+    const int due = m->due < e->clock;
+    const int sx = m->len == 0;
+    if (!due || n == max || (busy & bit && !realtime(m))) {
+      busy |= sx && m->sx_begun ? bit : 0;
+      e->mq[keep++] = *m;
+      continue;
+    }
+    const uint32_t at =
+        m->due > e->cycle_from ? (uint32_t)(m->due - e->cycle_from) : 0;
+    if (!sx) {
+      out[n++] = (DAW_ENGINE_MIDI_OUT){
+          at, m->slot, m->len, {m->b[0], m->b[1], m->b[2]}, 0, NULL};
+      continue;
+    }
+    const uint32_t k = piece(m);
+    out[n++] =
+        (DAW_ENGINE_MIDI_OUT){at, m->slot, 0, {0}, k, e->sx_pool + m->sx_at};
+    if (k < m->sx_len) { /* the rest next cycle, the slot held */
+      m->sx_at += k;
+      m->sx_len -= k;
+      m->sx_begun = 1;
+      busy |= bit;
+      e->mq[keep++] = *m;
+    } else if (--e->sx_pending == 0) {
+      e->sx_used = 0; /* read by the driver this cycle, before any push */
+    }
+  }
+  e->n_mq = keep;
+  return n;
+}
 void daw_engine_midi_delay(DAW_ENGINE *e, uint32_t frames) {
   atomic_store_explicit(&e->mout_delay, frames, memory_order_relaxed);
 }

@@ -738,7 +738,8 @@ static void on_cycle(void *user, float *out, uint32_t frames,
     const size_t n = daw_engine_midi_out(e, m, cap);
     for (size_t i = 0; i < n; i++) {
       c->midi_out[i] = (DAW_DRIVER_MIDI_OUT){
-          m[i].offset, m[i].slot, m[i].len, {m[i].b[0], m[i].b[1], m[i].b[2]}};
+          m[i].offset, m[i].slot, m[i].len, {m[i].b[0], m[i].b[1], m[i].b[2]},
+          m[i].sx_len, m[i].sx};
     }
     *c->n_midi_out = (uint32_t)n;
   }

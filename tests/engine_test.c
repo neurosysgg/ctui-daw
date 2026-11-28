@@ -888,7 +888,7 @@ static void test_handover(void) {
       sleep_ms(0);
     }
     if (k == 20) {
-      const DAW_MIDI_EVENT on = {0, DAW_MIDI_NOTE_ON, 0, 60, 1.0f, 0};
+      const DAW_MIDI_EVENT on = {0, DAW_MIDI_NOTE_ON, 0, 60, 1.0f, 0, 0, NULL};
       daw_engine_midi(e, &on, 1);
     }
     process(e, buf, 256);
@@ -917,14 +917,14 @@ static void test_handover(void) {
                   "(cycle %d), the other track still ahead",
                   gone);
   /* live now: a note on the other pitch heard in its own cycle */
-  const DAW_MIDI_EVENT off = {0, DAW_MIDI_NOTE_OFF, 0, 60, 0.0f, 0};
+  const DAW_MIDI_EVENT off = {0, DAW_MIDI_NOTE_OFF, 0, 60, 0.0f, 0, 0, NULL};
   daw_engine_midi(e, &off, 1);
   for (int k = 0; k < 41; k++) {
     for (int spin = 0; !daw_engine_ahead_ready(e) && spin < 100000; spin++) {
       sleep_ms(0);
     }
     if (k == 40) {
-      const DAW_MIDI_EVENT on = {0, DAW_MIDI_NOTE_ON, 0, 64, 1.0f, 0};
+      const DAW_MIDI_EVENT on = {0, DAW_MIDI_NOTE_ON, 0, 64, 1.0f, 0, 0, NULL};
       daw_engine_midi(e, &on, 1);
     }
     process(e, buf, 256);

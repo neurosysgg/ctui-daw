@@ -260,6 +260,9 @@ typedef struct {
   int32_t late;
   uint8_t len;
   uint8_t b[3];
+  /* a SysEx (m5; len 0): its bytes, F0 .. F7, the block's (the event's) */
+  uint32_t sx_len;
+  const uint8_t *sx;
 } DAW_MIDI_OUT_AT;
 
 typedef struct {

@@ -600,7 +600,7 @@ static DAW_CAPTURE *midi_capture(uint32_t track) {
 
 static void midi(DAW_ENGINE *e, uint8_t kind, uint8_t data1, float value,
                  uint32_t offset) {
-  DAW_MIDI_EVENT ev = {offset, kind, 0, data1, value, 0};
+  DAW_MIDI_EVENT ev = {offset, kind, 0, data1, value, 0, 0, NULL};
   daw_engine_midi(e, &ev, 1);
 }
 
@@ -1046,15 +1046,15 @@ static void test_midi_several(void) {
   cycles(e, 10);
   /* port 1, channel 1: a's; port 1, channel 2: both; port 2's channel
    * 2: b's */
-  DAW_MIDI_EVENT in[] = {{100, DAW_MIDI_NOTE_ON, 0, 60, 0.5f, 1},
-                         {100, DAW_MIDI_NOTE_ON, 1, 62, 0.5f, 1},
-                         {100, DAW_MIDI_NOTE_ON, 1, 64, 0.5f, 2}};
+  DAW_MIDI_EVENT in[] = {{100, DAW_MIDI_NOTE_ON, 0, 60, 0.5f, 1, 0, NULL},
+                         {100, DAW_MIDI_NOTE_ON, 1, 62, 0.5f, 1, 0, NULL},
+                         {100, DAW_MIDI_NOTE_ON, 1, 64, 0.5f, 2, 0, NULL}};
   daw_engine_midi(e, in, 3); /* frame 2660 */
   cycles(e, 10);
-  DAW_MIDI_EVENT out[] = {{0, DAW_MIDI_NOTE_OFF, 0, 60, 0, 1},
-                          {0, DAW_MIDI_NOTE_OFF, 1, 62, 0, 1},
-                          {0, DAW_MIDI_NOTE_OFF, 1, 64, 0, 2},
-                          {0, DAW_MIDI_CC, 1, 74, 0.5f, 2}};
+  DAW_MIDI_EVENT out[] = {{0, DAW_MIDI_NOTE_OFF, 0, 60, 0, 1, 0, NULL},
+                          {0, DAW_MIDI_NOTE_OFF, 1, 62, 0, 1, 0, NULL},
+                          {0, DAW_MIDI_NOTE_OFF, 1, 64, 0, 2, 0, NULL},
+                          {0, DAW_MIDI_CC, 1, 74, 0.5f, 2, 0, NULL}};
   daw_engine_midi(e, out, 4); /* 5120 */
   cycles(e, 2);
   daw_engine_note(e, b->id, (DAW_NOTE_EVENT){1, 67, 0.8f, 0}); /* 5632 */

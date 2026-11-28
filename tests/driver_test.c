@@ -163,6 +163,24 @@ static void test_pipewire(void) {
                   "nothing allocated or locked in our cycle");
 }
 
+/* m5: a SysEx of n bytes, its data i & 0x7f; whether b is one */
+static void sx_make(uint8_t *b, size_t n) {
+  b[0] = 0xf0;
+  for (size_t i = 1; i + 1 < n; i++) {
+    b[i] = (uint8_t)(i & 0x7f);
+  }
+  b[n - 1] = 0xf7;
+}
+
+static int sx_is(const uint8_t *b, size_t n, size_t want) {
+  static uint8_t x[1024];
+  if (n != want || n > sizeof x) {
+    return 0;
+  }
+  sx_make(x, n);
+  return memcmp(b, x, n) == 0;
+}
+
 /* --- MIDI in: a keyboard of the test's own --------------------------- */
 
 /* a Midi/Bridge node with one raw-MIDI output port, as the ALSA
@@ -175,6 +193,10 @@ typedef struct {
   struct pw_filter *filter;
   void *port;
   atomic_int send;
+  /* m5: a 300-byte SysEx in one buffer (PipeWire 1.6's own conversion
+   * of this raw-MIDI port to our UMP one carries none across buffers;
+   * our assembly across them is midi_test's) */
+  atomic_int send_sx;
 } KEYS;
 
 /* gcc -O2 sees spa_pod_builder_pad()'s 8-byte zeroes copied for up to
@@ -202,6 +224,12 @@ static void keys_process(void *data, struct spa_io_position *position) {
     const uint8_t on[] = {0x90, 60, 100};
     spa_pod_builder_control(&bld, 17, SPA_CONTROL_Midi);
     spa_pod_builder_bytes(&bld, on, sizeof on);
+  }
+  if (atomic_exchange(&k->send_sx, 0)) {
+    static uint8_t msg[300];
+    sx_make(msg, sizeof msg);
+    spa_pod_builder_control(&bld, 4, SPA_CONTROL_Midi);
+    spa_pod_builder_bytes(&bld, msg, sizeof msg);
   }
   spa_pod_builder_pop(&bld, &f);
   d->chunk->offset = 0;
@@ -263,7 +291,8 @@ static void keys_close(KEYS *k) {
 
 typedef struct {
   atomic_int notes, offset, pitch;
-  atomic_int port; /* the last note's input slot (m3) */
+  atomic_int port;             /* the last note's input slot (m3) */
+  atomic_int sx_len, sx_right; /* the last SysEx's (m5) */
 } HEARD;
 
 static void on_midi_cycle(void *user, float *out, uint32_t frames,
@@ -276,6 +305,9 @@ static void on_midi_cycle(void *user, float *out, uint32_t frames,
       atomic_store(&h->pitch, c->midi[i].data1);
       atomic_store(&h->port, c->midi[i].port);
       atomic_fetch_add(&h->notes, 1);
+    } else if (c->midi[i].kind == DAW_MIDI_SYSEX) {
+      atomic_store(&h->sx_right, sx_is(c->midi[i].data, c->midi[i].len, 300));
+      atomic_store(&h->sx_len, (int)c->midi[i].len);
     }
   }
 }
@@ -339,6 +371,14 @@ static void test_pipewire_midi(void) {
   }
   DAW_TEST_ASSERT(atomic_load(&h.port) == 0, "unnamed: back on 0 (%d)",
                   atomic_load(&h.port));
+  /* m5: a SysEx from it, whole in our cycle */
+  for (int i = 0; i < 100 && !atomic_load(&h.sx_len); i++) {
+    atomic_store(&k.send_sx, 1);
+    sleep_ms(30);
+  }
+  DAW_TEST_ASSERT(atomic_load(&h.sx_len) == 300 && atomic_load(&h.sx_right),
+                  "its SysEx reaches our cycle whole (%d bytes)",
+                  atomic_load(&h.sx_len));
   keys_close(&k);
   for (int i = 0; i < 100 && names[0]; i++) {
     sleep_ms(20);
@@ -360,7 +400,9 @@ typedef struct {
   void *port;
   atomic_int ons, on_offset, on_pitch, on_status, cc_offset, cc_value;
   atomic_int clocks, clock_offset, position; /* the clock's (m4b) */
-  uint8_t status;
+  atomic_int sysex, sx200, sx401;            /* the SysEx whole (m5) */
+  DAW_MIDI_IN in;
+  uint8_t sx[4096];
 } SYNTH;
 
 /* a system message's bytes, as they came (the decoder steps over them):
@@ -393,10 +435,11 @@ static void synth_process(void *data, struct spa_io_position *position) {
       const void *body = SPA_POD_BODY(&c->value);
       const uint32_t size = SPA_POD_BODY_SIZE(&c->value);
       DAW_MIDI_EVENT ev[4];
-      size_t n = 0;
+      size_t n = 0, used = 0;
 #if PW_CHECK_VERSION(1, 1, 0)
       if (c->type == SPA_CONTROL_UMP) {
-        n = daw_midi_from_ump(body, size / 4, c->offset, ev, 4);
+        n = daw_midi_in_ump(&y->in, body, size / 4, c->offset, ev, 4, y->sx,
+                            sizeof y->sx, &used);
         const uint32_t w = size >= 4 ? *(const uint32_t *)body : 0;
         const uint8_t sys[3] = {(uint8_t)(w >> 16), (uint8_t)(w >> 8),
                                 (uint8_t)w};
@@ -406,7 +449,8 @@ static void synth_process(void *data, struct spa_io_position *position) {
       } else
 #endif
           if (c->type == SPA_CONTROL_Midi) {
-        n = daw_midi_from_bytes(body, size, c->offset, &y->status, ev, 4);
+        n = daw_midi_in_bytes(&y->in, body, size, c->offset, ev, 4, y->sx,
+                              sizeof y->sx, &used);
         synth_system(y, body, size, c->offset);
       }
       for (size_t i = 0; i < n; i++) {
@@ -415,6 +459,10 @@ static void synth_process(void *data, struct spa_io_position *position) {
           atomic_store(&y->on_pitch, ev[i].data1);
           atomic_store(&y->on_status, 0x90 | ev[i].channel);
           atomic_fetch_add(&y->ons, 1);
+        } else if (ev[i].kind == DAW_MIDI_SYSEX) {
+          atomic_fetch_add(&y->sysex, 1);
+          atomic_fetch_add(&y->sx200, sx_is(ev[i].data, ev[i].len, 200));
+          atomic_fetch_add(&y->sx401, sx_is(ev[i].data, ev[i].len, 401));
         } else if (ev[i].kind == DAW_MIDI_CC && ev[i].data1 == 74) {
           atomic_store(&y->cc_offset, (int)ev[i].offset);
           atomic_store(&y->cc_value, (int)(ev[i].value * 127.0f + 0.5f));
@@ -486,6 +534,7 @@ static void synth_close(SYNTH *y) {
  * 3 */
 typedef struct {
   atomic_int send;
+  atomic_int send_sx; /* m5: 1 a whole SysEx, then two pieces of one */
 } SENDER;
 
 static void on_send_cycle(void *user, float *out, uint32_t frames,
@@ -494,12 +543,25 @@ static void on_send_cycle(void *user, float *out, uint32_t frames,
   daw_rt_guarded = 1;
   memset(out, 0, (size_t)frames * 2 * sizeof(float));
   if (atomic_exchange(&s->send, 0) && c->midi_out && c->midi_out_cap >= 4) {
-    c->midi_out[0] = (DAW_DRIVER_MIDI_OUT){5, 2, 3, {0xb2, 74, 100}};
-    c->midi_out[1] = (DAW_DRIVER_MIDI_OUT){9, 2, 1, {DAW_MIDI_CLOCK}};
-    c->midi_out[2] =
-        (DAW_DRIVER_MIDI_OUT){11, 2, 3, {DAW_MIDI_SONG_POSITION, 9, 1}};
-    c->midi_out[3] = (DAW_DRIVER_MIDI_OUT){17, 2, 3, {0x92, 60, 90}};
+    c->midi_out[0] = (DAW_DRIVER_MIDI_OUT){5, 2, 3, {0xb2, 74, 100}, 0, NULL};
+    c->midi_out[1] = (DAW_DRIVER_MIDI_OUT){9, 2, 1, {DAW_MIDI_CLOCK}, 0, NULL};
+    c->midi_out[2] = (DAW_DRIVER_MIDI_OUT){
+        11, 2, 3, {DAW_MIDI_SONG_POSITION, 9, 1}, 0, NULL};
+    c->midi_out[3] = (DAW_DRIVER_MIDI_OUT){17, 2, 3, {0x92, 60, 90}, 0, NULL};
     *c->n_midi_out = 4;
+  }
+  /* m5: a 200-byte SysEx whole; then a 401-byte one in two pieces, the
+   * engine's way: F0 and 252 data bytes, then the rest and F7 */
+  static uint8_t a[200], b[401];
+  const int sx = atomic_load(&s->send_sx);
+  if (sx && c->midi_out && c->midi_out_cap >= 1) {
+    sx_make(a, sizeof a);
+    sx_make(b, sizeof b);
+    const uint8_t *at = sx == 1 ? a : sx == 2 ? b : b + 253;
+    const uint32_t len = sx == 1 ? 200 : sx == 2 ? 253 : 401 - 253;
+    c->midi_out[*c->n_midi_out] = (DAW_DRIVER_MIDI_OUT){3, 2, 0, {0}, len, at};
+    (*c->n_midi_out)++;
+    atomic_store(&s->send_sx, sx == 3 ? 0 : sx + 1);
   }
   daw_rt_guarded = 0;
 }
@@ -508,7 +570,7 @@ static void test_pipewire_midi_out(void) {
   if (!getenv("DAW_TEST_PIPEWIRE")) {
     return;
   }
-  SYNTH y = {0};
+  static SYNTH y;
   DAW_TEST_ASSERT(synth_open(&y), "a test synth (a Midi/Bridge node)");
   SENDER s = {0};
   char err[128];
@@ -554,6 +616,16 @@ static void test_pipewire_midi_out(void) {
                   "(%d clocks, offset %d, position %d)",
                   atomic_load(&y.clocks), atomic_load(&y.clock_offset),
                   atomic_load(&y.position));
+  /* m5: SysEx, whole and in pieces across two cycles */
+  atomic_store(&s.send_sx, 1);
+  for (int i = 0; i < 100 && atomic_load(&y.sysex) < 2; i++) {
+    sleep_ms(20);
+  }
+  DAW_TEST_ASSERT(atomic_load(&y.sysex) == 2 && atomic_load(&y.sx200) == 1 &&
+                      atomic_load(&y.sx401) == 1,
+                  "a SysEx whole and one in two pieces reach it, each as it "
+                  "was (%d)",
+                  atomic_load(&y.sysex));
   /* unpatched: nothing more */
   daw_driver_midi_patch(d, NULL, 0);
   sleep_ms(100);

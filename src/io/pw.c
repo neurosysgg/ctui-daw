@@ -119,6 +119,7 @@ typedef struct {
   uint64_t xrun_ns;
   DAW_DRIVER_CYCLE cycle;
   DAW_MIDI_EVENT midi_buf[DAW_DRIVER_MIDI];
+  uint8_t sx_buf[2 * DAW_MIDI_SYSEX_MAX]; /* the cycle's SysEx bytes (m5) */
   DAW_DRIVER_MIDI_OUT mout[DAW_DRIVER_MIDI];
   uint32_t n_mout;
   float *buf; /* PW_MAX_FRAMES interleaved stereo */
@@ -162,10 +163,28 @@ static void midi_write(PW *p, int k, uint32_t frames) {
   spa_pod_builder_push_sequence(&bld, &f, 0);
   for (uint32_t i = 0; i < p->n_mout; i++) {
     const DAW_DRIVER_MIDI_OUT *m = &p->mout[i];
-    if (m->slot != k || m->len == 0 || m->len > 3) {
+    if (m->slot != k) {
       continue;
     }
     const uint32_t at = m->offset < frames ? m->offset : frames - 1;
+    if (m->len == 0 && m->sx && m->sx_len) { /* a SysEx's piece (m5) */
+#if PW_CHECK_VERSION(1, 1, 0)
+      uint32_t w[2 * ((DAW_MIDI_SYSEX_PIECE + 5) / 6 + 1)];
+      const size_t nw =
+          daw_midi_sysex_ump(m->sx, m->sx_len, w, sizeof w / sizeof w[0]);
+      for (size_t j = 0; j < nw; j += 2) {
+        spa_pod_builder_control(&bld, at, SPA_CONTROL_UMP);
+        spa_pod_builder_bytes(&bld, &w[j], 2 * sizeof w[0]);
+      }
+#else
+      spa_pod_builder_control(&bld, at, SPA_CONTROL_Midi);
+      spa_pod_builder_bytes(&bld, m->sx, m->sx_len);
+#endif
+      continue;
+    }
+    if (m->len == 0 || m->len > 3) {
+      continue;
+    }
 #if PW_CHECK_VERSION(1, 1, 0)
     /* a MIDI 1.0 packet, group 0: channel voice, or the clock's */
     const uint32_t w = daw_midi_ump_word(m->b, m->len);
@@ -215,7 +234,9 @@ static void on_process(void *data, struct spa_io_position *pos) {
     p->cycle.in[k] = pw_filter_get_dsp_buffer(p->in[k], n);
   }
   p->cycle.n_midi =
-      p->midi ? daw_pw_midi_take(p->midi, p->midi_buf, DAW_DRIVER_MIDI) : 0;
+      p->midi ? daw_pw_midi_take(p->midi, p->midi_buf, DAW_DRIVER_MIDI,
+                                 p->sx_buf, sizeof p->sx_buf)
+              : 0;
   p->cycle.midi = p->midi_buf;
   p->n_mout = 0;
   p->cycle.midi_out = p->mout;

@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 132: m3, MIDI in per track (2026-11-28)
+## Session 132: m3, MIDI in per track; m5a, SysEx on the wire (2026-11-28)
 
 m3 (notes/daw.md "m3: the calls", "m3 built"). The user picked the
 recommended options: armed tracks hear their input, several at once,
@@ -42,6 +42,31 @@ new case, midiin (the picker, the channel, armed, In). Every other case
 differs only in a MIDI track's second row ("● Auto All ins"; the
 monitoring shown), and bandslp and intotrack in their load meters (0 %
 against 1 %). make check clean, make test-pw clean. No golden moved.
+Not tried on the user's hardware yet.
+
+m3 committed (f89d37d), then m5's calls, the user's picks the recommended
+ones: a gap between messages sent (20 ms, set), a box to receive a dump
+into, a lane of markers in clips. m5a (notes/daw.md "m5a built"): SysEx
+decoded on the way in -- a port's own assembly across buffers, UMP's 7-bit
+packets -- and sent out, a long one a piece a cycle (254 bytes: whole
+packets), the port's other messages after its end and the clock between
+its pieces. A SysEx played into an armed MIDI track goes on to its MIDI
+Out.
+Found on the way: midisend's put() filled a message field by field into a
+malloc'd list, so the new SysEx pointer kept garbage and every note looked
+like a SysEx (midiout_test caught it). PipeWire 1.6's own conversion of a
+raw-MIDI port to a UMP one doesn't carry a SysEx across buffers. That is
+outside us: a source sending UMP, or bytes whole, comes through.
+
+Tests: midi_test (23): bytes across buffers, a clock byte inside, cut short
+by a note, past 64 KB, no room; UMP start / continue / end and back; the
+plain decoder skipping as before. midiout_test (75): a SysEx in to a MIDI
+Out, out whole before the note at its frame; 1000 bytes in four pieces,
+the note after its end, the clock between; under rt_guard. driver_test
+(`make test-pw`, PipeWire 1.6, 40): the test keyboard's SysEx whole in our
+cycle; one whole and one in two pieces reaching the test synth as they
+were. Fuzzed: `midi` 3 minutes (9079 inputs), replayed clean. screens.py:
+every case the same. make check clean. No golden moved.
 Not tried on the user's hardware yet.
 
 ## Session 131: m4b, the MIDI clock; m4c, the External Instrument (2026-11-28)

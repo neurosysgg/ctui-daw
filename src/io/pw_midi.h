@@ -25,8 +25,11 @@ PW_MIDI *daw_pw_midi_new(struct pw_core *core, const char *name);
 /* the thread loop locked */
 void daw_pw_midi_free(PW_MIDI *m);
 
-/* the data thread's: the events since the last take, at most max */
-uint32_t daw_pw_midi_take(PW_MIDI *m, DAW_MIDI_EVENT *out, uint32_t max);
+/* the data thread's: the events since the last take, at most max -- a
+ * SysEx's bytes copied into sx (cap; one past it waits for the next
+ * take) */
+uint32_t daw_pw_midi_take(PW_MIDI *m, DAW_MIDI_EVENT *out, uint32_t max,
+                          uint8_t *sx, size_t cap);
 
 /* the hardware's MIDI sources there are now (driver.h's
  * daw_driver_midi_sources), *n of them; the thread loop locked */

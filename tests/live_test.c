@@ -46,7 +46,7 @@ static DAW_ENGINE *engine(DAW_PROJECT *p, uint32_t midi_track) {
 
 static DAW_MIDI_EVENT ev(uint32_t offset, DAW_MIDI_KIND kind, uint8_t d1,
                          float value) {
-  return (DAW_MIDI_EVENT){offset, (uint8_t)kind, 0, d1, value, 0};
+  return (DAW_MIDI_EVENT){offset, (uint8_t)kind, 0, d1, value, 0, 0, NULL};
 }
 
 static int silent(const float *x, size_t n) {
@@ -243,7 +243,8 @@ static void test_ctls(void) {
 /* m3: a port's events, a channel's */
 static DAW_MIDI_EVENT pev(uint32_t offset, DAW_MIDI_KIND kind, uint8_t d1,
                           float value, uint8_t port, uint8_t channel) {
-  return (DAW_MIDI_EVENT){offset, (uint8_t)kind, channel, d1, value, port};
+  return (DAW_MIDI_EVENT){offset, (uint8_t)kind, channel, d1,
+                          value,  port,          0,       NULL};
 }
 
 /* the engine with listeners l (n of them) after the events in (one LEN

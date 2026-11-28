@@ -3079,9 +3079,9 @@ static void test_mapping(void) {
                       daw_ui_mapping(p, eq, out, &n, name, sizeof name) ==
                           DAW_UI_MAP_NONE,
                   "3 again: off it (\"%s\")", msg);
-  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 0, 74, 1.0f, 0};
+  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 0, 74, 1.0f, 0, 0, NULL};
   daw_learn_set(p, lone, cut, &cc, NULL);
-  DAW_MIDI_EVENT sel = {0, DAW_MIDI_CC, 0, 75, 0.0f, 0};
+  DAW_MIDI_EVENT sel = {0, DAW_MIDI_CC, 0, 75, 0.0f, 0, 0, NULL};
   DAW_TEST_ASSERT(!daw_learn_set(p, inner, DAW_RACK_SELECTOR, &sel, NULL),
                   "the selector's on Macro 1: not learned");
   daw_ui_macro_key(p, inner, DAW_RACK_SELECTOR, 0, msg, sizeof msg);

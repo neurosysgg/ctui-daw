@@ -588,9 +588,9 @@ static void test_engine_controllers(void) {
   daw_engine_install(e, p, err, sizeof err);
   daw_engine_midi_track(e, t->id);
   int before = atomic_load(&daw_rt_violations);
-  DAW_MIDI_EVENT ev[] = {{10, DAW_MIDI_NOTE_ON, 0, 69, 1.0f, 0},
-                         {0, DAW_MIDI_BEND, 0, 0, 1.0f, 0},
-                         {0, DAW_MIDI_CC, 0, 1, 1.0f, 0}};
+  DAW_MIDI_EVENT ev[] = {{10, DAW_MIDI_NOTE_ON, 0, 69, 1.0f, 0, 0, NULL},
+                         {0, DAW_MIDI_BEND, 0, 0, 1.0f, 0, 0, NULL},
+                         {0, DAW_MIDI_CC, 0, 1, 1.0f, 0, 0, NULL}};
   uint32_t at = 0;
   for (int c = 0; c < 3; c++) {
     daw_rt_guarded = 1;

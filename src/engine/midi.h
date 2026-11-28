@@ -22,6 +22,7 @@ typedef enum {
   DAW_MIDI_PROGRAM,       /* data1 the program */
   DAW_MIDI_PRESSURE,      /* the channel's */
   DAW_MIDI_BEND,          /* value -1..1 */
+  DAW_MIDI_SYSEX,         /* m5: data, len -- F0 .. F7, both there */
 } DAW_MIDI_KIND;
 
 /* the input slots a driver tags MIDI with (m3): a port the patch names
@@ -35,6 +36,10 @@ typedef struct {
   uint8_t data1;   /* the note, the controller, the program */
   float value;     /* a velocity, a controller, a pressure: 0..1 */
   uint8_t port;    /* the input slot it came in on (0: a port unnamed) */
+  /* a SysEx's bytes and how many (m5): its decoder's caller's, for the
+   * cycle (the driver's) */
+  uint32_t len;
+  const uint8_t *data;
 } DAW_MIDI_EVENT;
 
 /* the controllers the engine acts on */
@@ -50,6 +55,46 @@ size_t daw_midi_from_bytes(const uint8_t *b, size_t n, uint32_t offset,
 /* the same for n 32-bit words of packets */
 size_t daw_midi_from_ump(const uint32_t *w, size_t n, uint32_t offset,
                          DAW_MIDI_EVENT *out, size_t max);
+
+/* --- SysEx (m5) ----------------------------------------------------------
+ * A message F0, its data (7-bit bytes), F7: at most DAW_MIDI_SYSEX_MAX
+ * bytes. Coming in it's assembled across calls -- a long one comes a
+ * buffer or a packet at a time, real-time bytes inside it -- a port's
+ * state each (DAW_MIDI_IN). One cut short by another status byte, or
+ * longer than the most, is dropped. */
+#define DAW_MIDI_SYSEX_MAX 65536
+/* the most of one a cycle sends (F0, 42 packets' data, F7:
+ * DAW_ENGINE_MIDI_OUT's pieces) */
+#define DAW_MIDI_SYSEX_PIECE 254
+
+typedef struct {
+  uint8_t status; /* MIDI 1.0's running status */
+  uint32_t len;   /* the SysEx being assembled: its bytes so far (0 none) */
+  int over;       /* past DAW_MIDI_SYSEX_MAX: dropped at its end */
+  uint8_t buf[DAW_MIDI_SYSEX_MAX];
+} DAW_MIDI_IN;
+
+/* the same as daw_midi_from_bytes / _from_ump, in's state carried --
+ * and a SysEx that ends in them a DAW_MIDI_SYSEX event, at the offset,
+ * its bytes copied into sx at *sx_used (moved on; no room in cap: the
+ * message dropped) */
+size_t daw_midi_in_bytes(DAW_MIDI_IN *in, const uint8_t *b, size_t n,
+                         uint32_t offset, DAW_MIDI_EVENT *out, size_t max,
+                         uint8_t *sx, size_t cap, size_t *sx_used);
+size_t daw_midi_in_ump(DAW_MIDI_IN *in, const uint32_t *w, size_t n,
+                       uint32_t offset, DAW_MIDI_EVENT *out, size_t max,
+                       uint8_t *sx, size_t cap, size_t *sx_used);
+
+/* whether b (n bytes) is one SysEx: F0, data, F7 */
+int daw_midi_sysex_ok(const uint8_t *b, size_t n);
+
+/* a SysEx's piece as UMP's 7-bit SysEx packets (type 3, group 0: two
+ * words each, six data bytes at most) into w (max words); how many words
+ * (0: it doesn't fit). A piece is a whole message or a part of one: F0
+ * first if it starts one, F7 last if it ends it, its data cut in sixes
+ * but for the last (what the engine sends, daw_engine_midi_out) -- the
+ * packets' status from them (complete, start, continue, end). */
+size_t daw_midi_sysex_ump(const uint8_t *b, size_t n, uint32_t *w, size_t max);
 
 /* --- going out (m4) ------------------------------------------------------
  * The events back into MIDI 1.0's bytes, for a port (MIDI Out's): a

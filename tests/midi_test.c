@@ -1,6 +1,7 @@
 /* MIDI in decoded (src/engine/midi.c): MIDI 1.0 bytes and UMP */
 
 #include <math.h>
+#include <string.h>
 
 #include "daw_test.h"
 #include "engine/midi.h"
@@ -77,8 +78,97 @@ static void test_ump(void) {
                   "a packet cut short: none");
 }
 
+/* m5: SysEx assembled from bytes -- across buffers, real-time bytes
+ * inside, cut short by a status, past the most, out of room -- and from
+ * UMP's 7-bit packets; the packets made from a message and its pieces */
+static DAW_MIDI_IN in; /* 64 KB: not on the stack */
+
+static void test_sysex(void) {
+  DAW_MIDI_EVENT ev[8];
+  static uint8_t sx[DAW_MIDI_SYSEX_MAX + 16];
+  size_t used = 0;
+  const uint8_t a[] = {0x90, 60, 100, 0xf0, 0x41, 0x10};
+  const uint8_t b[] = {0x42, 0xf8, 0x12, 0xf7, 0x80, 60, 0};
+  memset(&in, 0, sizeof in);
+  size_t n =
+      daw_midi_in_bytes(&in, a, sizeof a, 3, ev, 8, sx, sizeof sx, &used);
+  DAW_TEST_ASSERT(n == 1 && ev[0].kind == DAW_MIDI_NOTE_ON && in.len == 3,
+                  "a note, then a SysEx begun (3 bytes so far)");
+  n = daw_midi_in_bytes(&in, b, sizeof b, 9, ev, 8, sx, sizeof sx, &used);
+  const uint8_t want[] = {0xf0, 0x41, 0x10, 0x42, 0x12, 0xf7};
+  DAW_TEST_ASSERT(n == 2 && ev[0].kind == DAW_MIDI_SYSEX && ev[0].offset == 9 &&
+                      ev[0].len == 6 && !memcmp(ev[0].data, want, 6) &&
+                      ev[0].data == sx && used == 6 &&
+                      ev[1].kind == DAW_MIDI_NOTE_OFF && ev[1].data1 == 60,
+                  "its end in the next buffer: whole, the clock byte inside "
+                  "it skipped, the note after it");
+  const uint8_t cut[] = {0xf0, 0x7e, 0x01, 0x90, 61, 90, 0xf7};
+  n = daw_midi_in_bytes(&in, cut, sizeof cut, 0, ev, 8, sx, sizeof sx, &used);
+  DAW_TEST_ASSERT(n == 1 && ev[0].kind == DAW_MIDI_NOTE_ON &&
+                      ev[0].data1 == 61 && used == 6 && in.len == 0,
+                  "cut short by a note on: dropped, the note kept, a lone F7 "
+                  "nothing");
+  /* past the most: dropped at its end; the next one whole */
+  static uint8_t big[DAW_MIDI_SYSEX_MAX + 2];
+  memset(big, 0x11, sizeof big);
+  big[0] = 0xf0;
+  big[sizeof big - 1] = 0xf7;
+  n = daw_midi_in_bytes(&in, big, sizeof big, 0, ev, 8, sx, sizeof sx, &used);
+  const uint8_t small[] = {0xf0, 0x01, 0xf7};
+  const size_t m =
+      daw_midi_in_bytes(&in, small, 3, 0, ev, 8, sx, sizeof sx, &used);
+  DAW_TEST_ASSERT(n == 0 && m == 1 && ev[0].len == 3 && used == 9,
+                  "one past the most dropped; the next whole");
+  used = sizeof sx - 2;
+  n = daw_midi_in_bytes(&in, small, 3, 0, ev, 8, sx, sizeof sx, &used);
+  DAW_TEST_ASSERT(n == 0 && used == sizeof sx - 2,
+                  "no room left in the caller's bytes: dropped");
+  DAW_TEST_ASSERT(daw_midi_from_bytes(want, 6, 0, &in.status, ev, 8) == 0,
+                  "the plain decoder skips it, as before");
+
+  /* the packets: a message of 13 data bytes is a start, a continue, an
+   * end; the pieces of one the same; and back */
+  uint8_t msg[15] = {0xf0};
+  for (int i = 1; i < 14; i++) {
+    msg[i] = (uint8_t)i;
+  }
+  msg[14] = 0xf7;
+  uint32_t w[16];
+  size_t nw = daw_midi_sysex_ump(msg, 15, w, 16);
+  DAW_TEST_ASSERT(nw == 6 && (w[0] >> 20) == 0x301 && (w[2] >> 20) == 0x302 &&
+                      (w[4] >> 20) == 0x303 && ((w[0] >> 16) & 0xf) == 6 &&
+                      ((w[4] >> 16) & 0xf) == 1 && (w[4] & 0xff00) == 13 << 8,
+                  "13 data bytes: start, continue, end (1 byte)");
+  uint32_t p1[4], p2[4];
+  const size_t n1 = daw_midi_sysex_ump(msg, 7, p1, 4);     /* F0 + 6 */
+  const size_t n2 = daw_midi_sysex_ump(msg + 7, 8, p2, 4); /* 7 + F7 */
+  DAW_TEST_ASSERT(n1 == 2 && n2 == 4 && (p1[0] >> 20) == 0x301 &&
+                      (p2[0] >> 20) == 0x302 && (p2[2] >> 20) == 0x303,
+                  "its pieces: a start, then a continue and an end");
+  const uint8_t two[] = {0xf0, 0x7d, 0xf7};
+  DAW_TEST_ASSERT(daw_midi_sysex_ump(two, 3, w, 2) == 2 &&
+                      (w[0] >> 20) == 0x300 &&
+                      daw_midi_sysex_ump(msg, 15, w, 4) == 0,
+                  "a short one complete in a packet; no room: none");
+  memset(&in, 0, sizeof in);
+  used = 0;
+  nw = daw_midi_sysex_ump(msg, 15, w, 16);
+  n = daw_midi_in_ump(&in, w, nw - 2, 5, ev, 8, sx, sizeof sx, &used);
+  const size_t n3 =
+      daw_midi_in_ump(&in, w + 4, 2, 6, ev, 8, sx, sizeof sx, &used);
+  DAW_TEST_ASSERT(n == 0 && n3 == 1 && ev[0].len == 15 &&
+                      !memcmp(ev[0].data, msg, 15) && ev[0].offset == 6,
+                  "and back: whole once its end came");
+  n = daw_midi_in_ump(&in, w + 2, 4, 0, ev, 8, sx, sizeof sx, &used);
+  DAW_TEST_ASSERT(n == 0, "a continue and an end of none: nothing");
+  DAW_TEST_ASSERT(daw_midi_sysex_ok(msg, 15) && !daw_midi_sysex_ok(msg, 14) &&
+                      !daw_midi_sysex_ok(a, sizeof a),
+                  "a message is F0, data, F7");
+}
+
 int main(void) {
   test_bytes();
   test_ump();
+  test_sysex();
   return daw_test_summary();
 }

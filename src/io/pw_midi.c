@@ -12,7 +12,8 @@
 
 #include "engine/ring.h"
 
-#define MIDI_RING 1024 /* events between two takes */
+#define MIDI_RING 1024     /* events between two takes */
+#define SX_RING (1u << 18) /* SysEx bytes between two takes */
 #define MAX_NODES 128
 #define MAX_PORTS 512
 #define MAX_LINKS 32
@@ -56,9 +57,13 @@ struct PW_MIDI {
   LINK links[MAX_LINKS];
   int n_links;
   char patch[DAW_MIDI_IN_SLOTS][96]; /* the slots' ports, by alias */
-  /* the data thread's */
-  uint8_t status[SLOTS]; /* MIDI 1.0's running status, a port's */
+  /* the data thread's: a port's decoding (running status, the SysEx
+   * being assembled), the SysEx ended in a buffer's control; the events
+   * and their SysEx bytes, in order, for the stream's cycle */
+  DAW_MIDI_IN in[SLOTS];
+  uint8_t sx[DAW_MIDI_SYSEX_MAX];
   DAW_RING ring;
+  DAW_RING sx_ring;
 };
 
 /* --- the data thread: what came in -------------------------------------- */
@@ -79,19 +84,32 @@ static void take_port(PW_MIDI *m, int k) {
     struct spa_pod_control *c;
     SPA_POD_SEQUENCE_FOREACH((struct spa_pod_sequence *)pod, c) {
       DAW_MIDI_EVENT ev[16];
-      size_t n = 0;
+      size_t n = 0, used = 0;
       const void *body = SPA_POD_BODY(&c->value);
       uint32_t size = SPA_POD_BODY_SIZE(&c->value);
 #if PW_CHECK_VERSION(1, 1, 0)
       if (c->type == SPA_CONTROL_UMP) {
-        n = daw_midi_from_ump(body, size / 4, c->offset, ev, 16);
+        n = daw_midi_in_ump(&m->in[k], body, size / 4, c->offset, ev, 16, m->sx,
+                            sizeof m->sx, &used);
       } else
 #endif
           if (c->type == SPA_CONTROL_Midi) {
-        n = daw_midi_from_bytes(body, size, c->offset, &m->status[k], ev, 16);
+        n = daw_midi_in_bytes(&m->in[k], body, size, c->offset, ev, 16, m->sx,
+                              sizeof m->sx, &used);
       }
       for (size_t i = 0; i < n; i++) {
         ev[i].port = (uint8_t)k;
+        if (ev[i].kind == DAW_MIDI_SYSEX) {
+          /* its bytes beside it, the event its count (no room: dropped) */
+          if (daw_ring_space(&m->sx_ring) < ev[i].len ||
+              daw_ring_space(&m->ring) == 0) {
+            continue;
+          }
+          for (uint32_t j = 0; j < ev[i].len; j++) {
+            daw_ring_push(&m->sx_ring, &ev[i].data[j]);
+          }
+          ev[i].data = NULL;
+        }
         daw_ring_push(&m->ring, &ev[i]); /* full: dropped */
       }
     }
@@ -107,12 +125,26 @@ static void on_process(void *data, struct spa_io_position *position) {
   }
 }
 
-uint32_t daw_pw_midi_take(PW_MIDI *m, DAW_MIDI_EVENT *out, uint32_t max) {
+uint32_t daw_pw_midi_take(PW_MIDI *m, DAW_MIDI_EVENT *out, uint32_t max,
+                          uint8_t *sx, size_t cap) {
   uint32_t n = 0;
+  size_t used = 0;
   const DAW_MIDI_EVENT *ev;
   while (n < max && (ev = daw_ring_peek(&m->ring))) {
-    out[n++] = *ev;
+    if (ev->kind == DAW_MIDI_SYSEX && used + ev->len > cap) {
+      break; /* the next cycle's */
+    }
+    out[n] = *ev;
+    if (ev->kind == DAW_MIDI_SYSEX) {
+      for (uint32_t j = 0; j < ev->len; j++) {
+        sx[used + j] = *(const uint8_t *)daw_ring_peek(&m->sx_ring);
+        daw_ring_pop(&m->sx_ring);
+      }
+      out[n].data = sx + used;
+      used += ev->len;
+    }
     daw_ring_pop(&m->ring);
+    n++;
   }
   return n;
 }
@@ -324,6 +356,11 @@ PW_MIDI *daw_pw_midi_new(struct pw_core *core, const char *name) {
     free(m);
     return NULL;
   }
+  if (!daw_ring_init(&m->sx_ring, 1, SX_RING)) {
+    daw_ring_fini(&m->ring);
+    free(m);
+    return NULL;
+  }
   m->core = core;
   char node[96];
   snprintf(node, sizeof node, "%s-midi", name);
@@ -338,6 +375,7 @@ PW_MIDI *daw_pw_midi_new(struct pw_core *core, const char *name) {
                         PW_KEY_NODE_ALWAYS_PROCESS, "true", NULL));
   if (!m->filter) {
     daw_ring_fini(&m->ring);
+    daw_ring_fini(&m->sx_ring);
     free(m);
     return NULL;
   }
@@ -380,6 +418,7 @@ void daw_pw_midi_free(PW_MIDI *m) {
     pw_filter_destroy(m->filter);
   }
   daw_ring_fini(&m->ring);
+  daw_ring_fini(&m->sx_ring);
   free(m);
 }
 

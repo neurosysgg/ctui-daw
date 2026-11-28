@@ -84,7 +84,7 @@ static void rec_ctl(DAW_ENGINE *e, uint32_t track, const DAW_CTL_EVENT *ev) {
   DAW_CAPTURE *c = e->cap;
   const int lane = c ? daw_capture_midi_lane(c, track) : -1;
   if (lane < 0 || e->cap_state != CAP_RUN || !c->ctls || !e->song ||
-      ev->kind == DAW_EV_POLY_PRESSURE) {
+      ev->kind == DAW_EV_POLY_PRESSURE || ev->kind == DAW_EV_SYSEX) {
     return;
   }
   int64_t q = e->pos - c->midi_latency;
@@ -560,6 +560,11 @@ static void controller(DAW_ENGINE *e, const DAW_MIDI_EVENT *m, DAW_EV_KIND k) {
                        .channel = m->channel,
                        .number = m->data1,
                        .value = m->value};
+    if (k == DAW_EV_SYSEX) { /* m5: the cycle's bytes, the driver's */
+      c.number = 0;
+      c.len = m->len;
+      c.data = m->data;
+    }
     if (k == DAW_EV_PROGRAM) {
       c.id = DAW_EV_NO_BANK;
     } else if (k == DAW_EV_POLY_PRESSURE) {
@@ -654,12 +659,15 @@ static int lnote_any(const DAW_ENGINE *e, uint8_t channel, uint8_t pitch) {
 }
 
 static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
-  daw_ring_push(&e->seen, ev); /* full: the UI misses it, nothing else */
+  DAW_MIDI_EVENT seen = *ev;
+  seen.data = NULL; /* the driver's bytes: gone by the time the UI looks */
+  daw_ring_push(&e->seen, &seen); /* full: the UI misses it, nothing else */
   const uint8_t p = ev->data1 & 0x7f;
   const uint8_t port = ev->port < LIVE_PORTS ? ev->port : 0;
   const uint8_t ch = ev->channel & 15;
-  const DAW_MIDI_EVENT m = {ev->offset, ev->kind,  ch,
-                            ev->data1,  ev->value, port};
+  DAW_MIDI_EVENT m = *ev;
+  m.channel = ch;
+  m.port = port;
   /* a learned controller is its mapping's alone -- but a note's off goes
    * where its on went, when that was before the note was learned */
   if (e->song && !(m.kind == DAW_MIDI_NOTE_OFF && lnote_any(e, ch, p))) {
@@ -718,6 +726,11 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
     break;
   case DAW_MIDI_PROGRAM:
     controller(e, &m, DAW_EV_PROGRAM);
+    break;
+  case DAW_MIDI_SYSEX:
+    if (m.data && daw_midi_sysex_ok(m.data, m.len)) {
+      controller(e, &m, DAW_EV_SYSEX);
+    }
     break;
   default:
     break;

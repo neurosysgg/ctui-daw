@@ -1,5 +1,7 @@
 #include "midi.h"
 
+#include <string.h>
+
 /* a channel voice message (status 0x80-0xef) with its data bytes */
 static int voice(uint8_t status, uint8_t d1, uint8_t d2, uint32_t offset,
                  DAW_MIDI_EVENT *ev) {
@@ -50,8 +52,37 @@ static int data_bytes(uint8_t status) {
   return hi == 0xc || hi == 0xd ? 1 : 2;
 }
 
-size_t daw_midi_from_bytes(const uint8_t *b, size_t n, uint32_t offset,
-                           uint8_t *status, DAW_MIDI_EVENT *out, size_t max) {
+/* a SysEx's byte into in's message (the most past: kept counting, over) */
+static void sx_put(DAW_MIDI_IN *in, uint8_t c) {
+  if (in->len < DAW_MIDI_SYSEX_MAX) {
+    in->buf[in->len] = c;
+  } else {
+    in->over = 1;
+  }
+  in->len += in->len < UINT32_MAX;
+}
+
+/* in's message ended (F7 put): an event, its bytes into sx */
+static size_t sx_end(DAW_MIDI_IN *in, uint32_t offset, DAW_MIDI_EVENT *out,
+                     size_t room, uint8_t *sx, size_t cap, size_t *used) {
+  const uint32_t len = in->len;
+  const int whole = !in->over && room && sx && *used + len <= cap;
+  in->len = 0;
+  in->over = 0;
+  if (!whole) {
+    return 0;
+  }
+  memcpy(sx + *used, in->buf, len);
+  *out =
+      (DAW_MIDI_EVENT){offset, DAW_MIDI_SYSEX, 0, 0, 0.0f, 0, len, sx + *used};
+  *used += len;
+  return 1;
+}
+
+/* the bytes' messages: in NULL, SysEx skipped (status alone carried) */
+static size_t from_bytes(DAW_MIDI_IN *in, uint8_t *status, const uint8_t *b,
+                         size_t n, uint32_t offset, DAW_MIDI_EVENT *out,
+                         size_t max, uint8_t *sx, size_t cap, size_t *used) {
   size_t got = 0, i = 0;
   uint8_t st = *status;
   while (i < n) {
@@ -60,12 +91,29 @@ size_t daw_midi_from_bytes(const uint8_t *b, size_t n, uint32_t offset,
       i++;
       continue;
     }
-    if (c == 0xf0) { /* SysEx to its end (or the buffer's) */
-      while (i < n && b[i] != 0xf7) {
+    if (in && in->len) { /* inside a SysEx (begun here or before) */
+      if (c < 0x80 || c == 0xf7) {
+        sx_put(in, c);
+        i++;
+        if (c == 0xf7) {
+          got += sx_end(in, offset, &out[got], got < max, sx, cap, used);
+        }
+        continue;
+      }
+      in->len = 0; /* cut short by a status: dropped */
+      in->over = 0;
+    }
+    if (c == 0xf0) {
+      st = 0;
+      i++;
+      if (in) {
+        sx_put(in, c);
+        continue;
+      }
+      while (i < n && b[i] != 0xf7) { /* skipped to its end (or the buffer's) */
         i++;
       }
       i += i < n;
-      st = 0;
       continue;
     }
     if (c >= 0xf1) { /* system common: cancels running status */
@@ -102,6 +150,17 @@ size_t daw_midi_from_bytes(const uint8_t *b, size_t n, uint32_t offset,
   return got;
 }
 
+size_t daw_midi_from_bytes(const uint8_t *b, size_t n, uint32_t offset,
+                           uint8_t *status, DAW_MIDI_EVENT *out, size_t max) {
+  return from_bytes(NULL, status, b, n, offset, out, max, NULL, 0, NULL);
+}
+
+size_t daw_midi_in_bytes(DAW_MIDI_IN *in, const uint8_t *b, size_t n,
+                         uint32_t offset, DAW_MIDI_EVENT *out, size_t max,
+                         uint8_t *sx, size_t cap, size_t *sx_used) {
+  return from_bytes(in, &in->status, b, n, offset, out, max, sx, cap, sx_used);
+}
+
 /* a packet's words, by its type (the UMP spec's table) */
 static size_t ump_words(uint32_t w0) {
   static const uint8_t SIZE[16] = {1, 1, 1, 2, 2, 4, 1, 1,
@@ -109,8 +168,34 @@ static size_t ump_words(uint32_t w0) {
   return SIZE[w0 >> 28];
 }
 
-size_t daw_midi_from_ump(const uint32_t *w, size_t n, uint32_t offset,
-                         DAW_MIDI_EVENT *out, size_t max) {
+/* a 7-bit SysEx packet (type 3) into in's message */
+static size_t sysex7(DAW_MIDI_IN *in, uint32_t w0, uint32_t w1, uint32_t offset,
+                     DAW_MIDI_EVENT *out, size_t room, uint8_t *sx, size_t cap,
+                     size_t *used) {
+  const uint32_t st = (w0 >> 20) & 0xf, k = (w0 >> 16) & 0xf;
+  const uint8_t d[6] = {(uint8_t)(w0 >> 8),  (uint8_t)w0,
+                        (uint8_t)(w1 >> 24), (uint8_t)(w1 >> 16),
+                        (uint8_t)(w1 >> 8),  (uint8_t)w1};
+  if (st == 0 || st == 1) { /* complete, start: a new one */
+    in->len = 0;
+    in->over = 0;
+    sx_put(in, 0xf0);
+  } else if (!in->len || st > 3) {
+    return 0; /* a continue or an end of none */
+  }
+  for (uint32_t i = 0; i < k && i < 6; i++) {
+    sx_put(in, d[i] & 0x7f);
+  }
+  if (st == 0 || st == 3) {
+    sx_put(in, 0xf7);
+    return sx_end(in, offset, out, room, sx, cap, used);
+  }
+  return 0;
+}
+
+static size_t from_ump(DAW_MIDI_IN *in, const uint32_t *w, size_t n,
+                       uint32_t offset, DAW_MIDI_EVENT *out, size_t max,
+                       uint8_t *sx, size_t cap, size_t *used) {
   size_t got = 0;
   for (size_t i = 0; i < n && got < max;) {
     uint32_t w0 = w[i];
@@ -119,7 +204,10 @@ size_t daw_midi_from_ump(const uint32_t *w, size_t n, uint32_t offset,
       break;
     }
     uint8_t status = (uint8_t)(w0 >> 16), d1 = (uint8_t)(w0 >> 8);
-    if (w0 >> 28 == 0x2) {
+    if (w0 >> 28 == 0x3 && in) {
+      got +=
+          sysex7(in, w0, w[i + 1], offset, &out[got], got < max, sx, cap, used);
+    } else if (w0 >> 28 == 0x2) {
       got += (size_t)voice(status, d1, (uint8_t)w0, offset, &out[got]);
     } else if (w0 >> 28 == 0x4 && status >= 0x80) {
       /* MIDI 2.0: the same opcodes, their values wider in word 1 */
@@ -156,6 +244,51 @@ size_t daw_midi_from_ump(const uint32_t *w, size_t n, uint32_t offset,
     i += len;
   }
   return got;
+}
+
+size_t daw_midi_from_ump(const uint32_t *w, size_t n, uint32_t offset,
+                         DAW_MIDI_EVENT *out, size_t max) {
+  return from_ump(NULL, w, n, offset, out, max, NULL, 0, NULL);
+}
+
+size_t daw_midi_in_ump(DAW_MIDI_IN *in, const uint32_t *w, size_t n,
+                       uint32_t offset, DAW_MIDI_EVENT *out, size_t max,
+                       uint8_t *sx, size_t cap, size_t *sx_used) {
+  return from_ump(in, w, n, offset, out, max, sx, cap, sx_used);
+}
+
+int daw_midi_sysex_ok(const uint8_t *b, size_t n) {
+  if (n < 2 || n > DAW_MIDI_SYSEX_MAX || b[0] != 0xf0 || b[n - 1] != 0xf7) {
+    return 0;
+  }
+  for (size_t i = 1; i + 1 < n; i++) {
+    if (b[i] & 0x80) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+size_t daw_midi_sysex_ump(const uint8_t *b, size_t n, uint32_t *w, size_t max) {
+  const int start = n && b[0] == 0xf0, end = n && b[n - 1] == 0xf7;
+  const uint8_t *d = b + start;
+  const size_t nd = n - (size_t)start - (size_t)(end && n > (size_t)start);
+  const size_t packets = nd ? (nd + 5) / 6 : 1;
+  if (packets * 2 > max) {
+    return 0;
+  }
+  for (size_t p = 0; p < packets; p++) {
+    const int first = p == 0 && start, last = p + 1 == packets && end;
+    const uint32_t st = first && last ? 0 : first ? 1 : last ? 3 : 2;
+    const size_t k = nd - p * 6 < 6 ? nd - p * 6 : 6;
+    uint8_t x[6] = {0};
+    memcpy(x, d + p * 6, k);
+    w[2 * p] =
+        0x30000000u | st << 20 | (uint32_t)k << 16 | (uint32_t)x[0] << 8 | x[1];
+    w[2 * p + 1] = (uint32_t)x[2] << 24 | (uint32_t)x[3] << 16 |
+                   (uint32_t)x[4] << 8 | x[5];
+  }
+  return packets * 2;
 }
 
 /* --- going out ------------------------------------------------------------ */

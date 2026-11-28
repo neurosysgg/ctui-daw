@@ -218,7 +218,7 @@ static DAW_PROJECT *everything(const char *wav) {
   p->loop[1] = 12 * DAW_PPQN;
   p->looping = 1;
   daw_chain_add(&p->master, "daw.limiter");
-  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 3, 74, 0.5f, 0};
+  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 3, 74, 0.5f, 0, 0, NULL};
   DAW_LEARN *l = daw_learn_set(
       p, syn, (uint32_t)daw_param_index(syn->type, "cutoff"), &cc, NULL);
   l->min = 400.0f;

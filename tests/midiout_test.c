@@ -205,12 +205,26 @@ static void test_device(void) {
 typedef struct {
   uint64_t frame;
   DAW_ENGINE_MIDI_OUT m;
+  size_t sx_at; /* a SysEx piece's bytes in sx_log (m5) */
 } GOT;
 
 #define GOT_MAX 4096
 static GOT got[GOT_MAX];
 static size_t n_got;
 static uint64_t clock_at;
+static uint8_t sx_log[1 << 16];
+static size_t n_sx_log;
+
+/* m[0..k) taken at clock_at: into got, a SysEx piece's bytes logged */
+static void log_out(const DAW_ENGINE_MIDI_OUT *m, size_t k) {
+  for (size_t j = 0; j < k && n_got < GOT_MAX; j++) {
+    got[n_got++] = (GOT){clock_at + m[j].offset, m[j], n_sx_log};
+    if (m[j].sx && n_sx_log + m[j].sx_len <= sizeof sx_log) {
+      memcpy(sx_log + n_sx_log, m[j].sx, m[j].sx_len);
+      n_sx_log += m[j].sx_len;
+    }
+  }
+}
 
 static void cycles(DAW_ENGINE *e, uint32_t n) {
   static float out[CYCLE * 2];
@@ -220,9 +234,7 @@ static void cycles(DAW_ENGINE *e, uint32_t n) {
     daw_engine_process(e, out, CYCLE);
     const size_t k = daw_engine_midi_out(e, m, 64);
     daw_rt_guarded = 0;
-    for (size_t j = 0; j < k && n_got < GOT_MAX; j++) {
-      got[n_got++] = (GOT){clock_at + m[j].offset, m[j]};
-    }
+    log_out(m, k);
     clock_at += CYCLE;
   }
 }
@@ -485,9 +497,7 @@ static void ext_cycles(DAW_ENGINE *e, uint32_t n, float last[2]) {
     daw_engine_process(e, out, CYCLE);
     const size_t k = daw_engine_midi_out(e, m, 64);
     daw_rt_guarded = 0;
-    for (size_t j = 0; j < k && n_got < GOT_MAX; j++) {
-      got[n_got++] = (GOT){clock_at + m[j].offset, m[j]};
-    }
+    log_out(m, k);
     clock_at += CYCLE;
   }
   last[0] = out[CYCLE * 2 - 2];
@@ -696,10 +706,100 @@ static void test_patch_and_file(void) {
   daw_project_free(p);
 }
 
+/* m5: SysEx played into a MIDI Out's track goes out on its slot, held
+ * back as its notes are; a long one a piece a cycle -- whole packets, the
+ * note after it waiting for its end, the clock between its pieces --;
+ * all under rt_guard */
+static void test_sysex(void) {
+  DAW_DEVICE *mo;
+  DAW_PROJECT *p = project(&mo);
+  p->tracks[0]->clips[0]->n_notes = 0; /* the clip's note out of the way */
+  p->tracks[0]->clips[0]->n_ctls = 0;
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_midi_delay(e, 100);
+  daw_engine_midi_track(e, p->tracks[0]->id);
+  n_got = n_sx_log = 0;
+  clock_at = 0;
+  cycles(e, 1);
+  const int before = daw_rt_violations;
+  static uint8_t small[] = {0xf0, 0x41, 0x10, 0x00, 0x7f, 0xf7};
+  const DAW_MIDI_EVENT ev[] = {
+      {100, DAW_MIDI_SYSEX, 0, 0, 0.0f, 0, sizeof small, small},
+      {100, DAW_MIDI_NOTE_ON, 0, 60, 1.0f, 0, 0, NULL}};
+  daw_rt_guarded = 1;
+  daw_engine_midi(e, ev, 2);
+  daw_rt_guarded = 0;
+  cycles(e, 2);
+  const GOT *on = find(0x92, 60);
+  DAW_TEST_ASSERT(n_got == 2 && got[0].m.len == 0 && got[0].m.slot == 1 &&
+                      got[0].m.sx_len == sizeof small &&
+                      !memcmp(sx_log, small, sizeof small) &&
+                      got[0].frame == CYCLE + 100 + 100 && on == &got[1] &&
+                      on->frame == got[0].frame,
+                  "a SysEx played in: out on slot 2 whole, 100 late, before "
+                  "the note at its frame (%zu out, at %llu)",
+                  n_got, n_got ? (unsigned long long)got[0].frame : 0ull);
+  /* 1000 bytes: 253, 252, 252, 243, a cycle each, the clock between */
+  static uint8_t big[1000];
+  big[0] = 0xf0;
+  for (int i = 1; i < 999; i++) {
+    big[i] = (uint8_t)(i & 0x7f);
+  }
+  big[999] = 0xf7;
+  daw_engine_midi_clock(e, 1u << 1);
+  daw_engine_play(e);
+  cycles(e, 1);
+  n_got = n_sx_log = 0;
+  const DAW_MIDI_EVENT ev2[] = {
+      {0, DAW_MIDI_SYSEX, 0, 0, 0.0f, 0, sizeof big, big},
+      {0, DAW_MIDI_NOTE_ON, 0, 62, 1.0f, 0, 0, NULL}};
+  daw_rt_guarded = 1;
+  daw_engine_midi(e, ev2, 2);
+  daw_rt_guarded = 0;
+  cycles(e, 8);
+  size_t pieces[8] = {0}, np = 0;
+  long first = -1, last = -1, note = -1, clocks = 0;
+  for (size_t i = 0; i < n_got; i++) {
+    if (got[i].m.len == 0 && np < 8) {
+      pieces[np++] = got[i].m.sx_len;
+      first = first < 0 ? (long)i : first;
+      last = (long)i;
+    } else if (got[i].m.b[0] == 0x92 && got[i].m.b[1] == 62) {
+      note = (long)i;
+    }
+  }
+  for (long i = first; i >= 0 && i < last; i++) {
+    clocks += got[i].m.b[0] == DAW_MIDI_CLOCK && got[i].m.len == 1;
+  }
+  const uint64_t spread = first >= 0 ? got[last].frame - got[first].frame : 0;
+  DAW_TEST_ASSERT(np == 4 && pieces[0] == 253 && pieces[1] == 252 &&
+                      pieces[2] == 252 && pieces[3] == 243 &&
+                      n_sx_log == sizeof big &&
+                      !memcmp(sx_log, big, sizeof big) && spread > 2 * CYCLE,
+                  "a long one a piece a cycle, the pieces its bytes (%zu: "
+                  "%zu %zu %zu %zu, %zu bytes, over %llu frames)",
+                  np, pieces[0], pieces[1], pieces[2], pieces[3], n_sx_log,
+                  (unsigned long long)spread);
+  DAW_TEST_ASSERT(note > last && clocks > 0,
+                  "the note played with it after its end; the clock between "
+                  "its pieces (%ld)",
+                  clocks);
+  DAW_TEST_ASSERT(daw_rt_violations == before,
+                  "nothing allocated or locked on the way");
+  daw_engine_stop(e);
+  cycles(e, 2);
+  daw_engine_collect(e);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_bytes();
   test_device();
   test_engine();
+  test_sysex();
   test_clock();
   test_external();
   test_ump();

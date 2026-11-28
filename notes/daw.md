@@ -2967,6 +2967,53 @@ post-v0.1 order stays a draft there.
   does; MPE zones (e5) and an outside clock not yet; not tried on the
   user's hardware.
 
+## m5: the calls (session 132; the recommended ones)
+
+- The parts: m5a the wire (in and out), m5b the librarian (.syx to a
+  port, a dump into a .syx), m5c SysEx in clips.
+- A .syx sent to a synth goes a message at a time with a gap between
+  (20 ms by default, set at the send and in config.json).
+- A dump comes in through a box (Edit > SysEx...): its port picked, the
+  messages and bytes counted as they come, Enter saves them to a .syx
+  named then, Esc drops them.
+- In clips, a lane of markers under the notes: each message at its time,
+  labelled by its maker's ID and length; a .syx's messages put in at the
+  cursor, moved, deleted; recording fills it. No byte editor.
+
+## m5a built (session 132)
+
+- midi.h: DAW_MIDI_SYSEX, an event's bytes (len, data: the caller's for
+  the cycle); DAW_MIDI_IN, a port's decoding state (running status, the
+  SysEx assembled, at most DAW_MIDI_SYSEX_MAX = 64 KB);
+  daw_midi_in_bytes / _in_ump (the SysEx across calls, real-time bytes
+  inside it, one cut short by a status or past the most dropped; UMP's
+  7-bit packets, type 3); daw_midi_sysex_ok; daw_midi_sysex_ump (a
+  message or a piece of one as packets: start, continue, end, complete
+  from its F0 and F7). The plain decoders skip SysEx as before.
+- device.h: DAW_MIDI_OUT_AT's sx / sx_len (len 0). midisend: a
+  DAW_EV_SYSEX out as it came, on no channel (a MIDI Out, an External
+  Instrument). Found on the way: put() filled a message field by field
+  into a malloc'd list, so a new field kept garbage -- it writes the
+  whole message now.
+- The engine: a SysEx in to the tracks hearing it as a DAW_EV_SYSEX
+  (the driver's bytes for the cycle; not recorded, m5c's; the UI's ring
+  gets the event without its pointer). Out: the bytes copied into a pool
+  (SX_POOL 256 KB, emptied once none waits), a long one a piece a cycle
+  (DAW_ENGINE_SYSEX_CYCLE = 254: F0, 42 packets' data, F7), the slot's
+  other messages after its end, real-time ones (the clock) between its
+  pieces; DAW_ENGINE_MIDI_OUT's sx / sx_len.
+- The driver: pw_midi.c a DAW_MIDI_IN a port, a byte ring beside the
+  events, daw_pw_midi_take copying a SysEx's bytes into the cycle's
+  buffer (one that doesn't fit waits for the next); pw.c writes a piece
+  as UMP packets (bytes before PipeWire 1.1); DAW_DRIVER_MIDI_OUT's sx.
+- tools/fuzz/midi.c: the decoder fed in pieces, every SysEx one, its
+  packets decoding back to it.
+- Found: PipeWire 1.6's own conversion of a raw-MIDI port to a UMP one
+  doesn't carry a SysEx across buffers (a source sending bytes in
+  pieces); one sending UMP, or bytes whole, comes through. Not ours to
+  fix; driver_test sends it whole.
+- Left: plugins get no SysEx (m8); a SysEx in a MIDI clip m5c's.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

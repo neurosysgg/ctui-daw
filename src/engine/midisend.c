@@ -26,11 +26,9 @@ static void put(DAW_MIDISEND *m, DAW_MIDI_OUT *out, uint32_t offset,
       out->dropped++;
       continue;
     }
-    DAW_MIDI_OUT_AT *a = &out->at[out->n++];
-    a->offset = offset;
-    a->late = m->late;
-    a->len = msg[i].len;
-    memcpy(a->b, msg[i].b, sizeof a->b);
+    out->at[out->n++] = (DAW_MIDI_OUT_AT){
+        offset, m->late, msg[i].len, {msg[i].b[0], msg[i].b[1], msg[i].b[2]},
+        0,      NULL};
   }
 }
 
@@ -91,6 +89,18 @@ void daw_midisend_block(DAW_MIDISEND *m, const DAW_PROCESS *p, uint32_t channel,
       }
     }
     for (; ic < p->n_ctls && p->ctls[ic].offset == at; ic++) {
+      const DAW_CTL_EVENT *c = &p->ctls[ic].ev;
+      if (c->kind == DAW_EV_SYSEX) { /* m5: as it came, on no channel */
+        if (out && c->data && daw_midi_sysex_ok(c->data, c->len)) {
+          if (out->n == out->cap) {
+            out->dropped++;
+          } else {
+            out->at[out->n++] =
+                (DAW_MIDI_OUT_AT){at, m->late, 0, {0}, c->len, c->data};
+          }
+        }
+        continue;
+      }
       DAW_MIDI_MSG msg[DAW_MIDI_MSGS] = {{0}};
       put(m, out, at, msg,
           daw_midi_ctl_bytes(&p->ctls[ic].ev, m->channel, msg));

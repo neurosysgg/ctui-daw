@@ -63,7 +63,15 @@ channel. The order is hardware first:
   the selected one), Off records unheard; several record at once. Left:
   a ninth port across the project hears nothing; MIDI learn takes every
   port's; an armed MIDI track doesn't ask for the small quantum
-- [ ] m5 SysEx (in, out, in clips, `.syx`; fuzzed)
+- m5 SysEx (session 132's calls: notes/daw.md "m5: the calls" -- a gap
+  between messages sent, a box to receive a dump into, a lane of markers
+  in clips):
+  - [x] m5a the wire (session 132; notes/daw.md "m5a built"): decoded in
+    across buffers and UMP packets, out a piece a cycle, the slot's other
+    messages after it; fuzzed (`midi`)
+  - [ ] m5b the librarian: a dump received into a .syx, a .syx sent a
+    message at a time (the screen, the browser, the CLI); fuzzed
+  - [ ] m5c SysEx in clips: the lane of markers, recorded, played, saved
 - [ ] m6 MIDI files (`.mid` in and out; fuzzed `smf`, a golden, a round trip)
 - [ ] m7 MPE (e1-e5)
 - [ ] m8 plugins' MIDI

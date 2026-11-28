@@ -151,7 +151,15 @@ typedef struct {
   uint64_t due;
   uint32_t device;
   uint8_t slot, len, b[3];
+  /* a SysEx (m5; len 0): its bytes left to send in sx_pool, from sx_at,
+   * whether a piece of it has gone */
+  uint32_t sx_at, sx_len;
+  uint8_t sx_begun;
 } MOUT;
+
+/* the SysEx bytes waiting in the queue (m5): a pool filled as they're
+ * queued, emptied once none waits */
+#define SX_POOL (1u << 18)
 
 /* a live MIDI note sounding (m3): the port, channel and pitch it came
  * on, the track it plays (its id) and its id there, whether it's heard
@@ -308,6 +316,10 @@ struct DAW_ENGINE {
   uint32_t n_mq;
   MOUT_HELD held_out[DAW_ENGINE_MIDI_OUTS][16][128];
   uint32_t mout_dropped;
+  /* SysEx going out (m5): the pool, its bytes used and the messages in
+   * the queue holding some */
+  uint8_t sx_pool[SX_POOL];
+  uint32_t sx_used, sx_pending;
   /* the clock (m4b): the slots it goes to (daw_engine_midi_clock's),
    * those started (a start or continue sent, a stop owed), the next
    * clock (24 a quarter note from the song's start), and whether it's

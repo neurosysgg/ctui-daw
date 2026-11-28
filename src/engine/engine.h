@@ -257,7 +257,16 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames);
 typedef struct {
   uint32_t offset;
   uint8_t slot, len, b[3];
+  /* a SysEx's piece (m5; len 0): sx_len bytes, F0 first if it begins
+   * the message, F7 last if it ends it, its data cut in sixes but for the
+   * last piece (UMP's packets: midi.h's daw_midi_sysex_ump) -- valid until
+   * the next daw_engine_process. A long one goes DAW_ENGINE_SYSEX_CYCLE
+   * bytes a cycle, the slot's other messages after it (real-time ones,
+   * the clock's, between its pieces) */
+  uint32_t sx_len;
+  const uint8_t *sx;
 } DAW_ENGINE_MIDI_OUT;
+#define DAW_ENGINE_SYSEX_CYCLE DAW_MIDI_SYSEX_PIECE
 size_t daw_engine_midi_out(DAW_ENGINE *e, DAW_ENGINE_MIDI_OUT *out, size_t max);
 /* the driver's view of the cycle before: published with the state */
 void daw_engine_report(DAW_ENGINE *e, float load, uint32_t xruns);

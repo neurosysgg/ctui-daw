@@ -37,6 +37,10 @@
 typedef struct {
   uint32_t offset;
   uint8_t slot, len, b[3];
+  /* a SysEx's piece (m5; len 0): the engine's (DAW_ENGINE_MIDI_OUT's),
+   * for the cycle */
+  uint32_t sx_len;
+  const uint8_t *sx;
 } DAW_DRIVER_MIDI_OUT;
 /* input slots: the mono channels a cycle carries at most (the patch's) */
 #define DAW_DRIVER_INPUTS 16

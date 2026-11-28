@@ -298,7 +298,7 @@ int daw_screen_roll_new_pitch(const SCREEN *s, int pitch);
 void daw_screen_sources(SCREEN *s);
 void daw_screen_patch(SCREEN *s);
 int daw_screen_armed(const SCREEN *s);
-uint32_t daw_screen_midi_rec(const SCREEN *s);
+int daw_screen_midi_rec(const SCREEN *s, uint32_t id);
 void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
                           const DAW_TRACK *t, const CTUI_CELL *st);
 void daw_screen_arm(SCREEN *s, int i, int several);

@@ -236,15 +236,21 @@ void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b) {
   daw_engine_loop(s->e, on, a, b);
 }
 
-/* a note on the track the notes play (its off to the track its on went
- * to: the route changes only with every note off) */
+/* a note on the tracks hearing the keyboard (its off to the tracks its
+ * on went to: the route changes only with every note off) */
 void daw_screen_note(SCREEN *s, int on, uint8_t pitch) {
-  if (!s->play_id) {
-    return;
-  }
   DAW_NOTE_EVENT ev = {(uint8_t)on, pitch, on ? s->keys.velocity / 127.0f : 0,
                        0};
-  daw_engine_note(s->e, s->play_id, ev);
+  int any = 0;
+  for (size_t i = 0; i < s->n_listen; i++) {
+    if (daw_ui_hears_keys(s->p, &s->listen[i])) {
+      daw_engine_note(s->e, s->listen[i].track_id, ev);
+      any = 1;
+    }
+  }
+  if (!any) {
+    return;
+  }
   daw_screen_step_note(s, on, pitch, ev.velocity);
   s->held[pitch] += on ? 1 : (s->held[pitch] > 0 ? -1 : 0);
 }
@@ -270,22 +276,45 @@ void daw_screen_all_notes_off(SCREEN *s) {
   s->n_pending = 0;
 }
 
-/* the track the keyboard and MIDI in play, and MIDI is recorded on: an
- * armed MIDI track (Ableton's: arming routes the input), else the
- * selected one */
+/* the tracks the keyboard and MIDI in play (m3: ui/inputs.h's
+ * daw_ui_midi_listen -- the armed MIDI tracks, those on In, else the
+ * selected one), their ports' slots given first */
 void daw_screen_route(SCREEN *s) {
-  uint32_t id = s->sel_id;
-  for (size_t i = 0; i < s->p->n_tracks; i++) {
-    if (s->p->tracks[i]->kind == DAW_TRACK_MIDI && s->p->tracks[i]->arm) {
-      id = s->p->tracks[i]->id;
-      break;
+  const char *names[DAW_MIDI_IN_SLOTS];
+  daw_ui_midi_in_patch(s->p, names, DAW_MIDI_IN_SLOTS);
+  DAW_ENGINE_LISTENER l[DAW_ENGINE_LISTENERS];
+  const size_t n = daw_ui_midi_listen(s->p, s->sel_id, l, DAW_ENGINE_LISTENERS);
+  if (n != s->n_listen || memcmp(l, s->listen, n * sizeof *l)) {
+    daw_screen_all_notes_off(s);
+    memcpy(s->listen, l, n * sizeof *l);
+    s->n_listen = n;
+  }
+  daw_engine_midi_listen(s->e, s->listen, s->n_listen);
+}
+
+/* whether track id hears the MIDI in at all */
+int daw_screen_listens(const SCREEN *s, uint32_t id) {
+  for (size_t i = 0; i < s->n_listen; i++) {
+    if (s->listen[i].track_id == id) {
+      return 1;
     }
   }
-  if (id != s->play_id) {
-    daw_screen_all_notes_off(s);
-    s->play_id = id;
+  return 0;
+}
+
+/* whether track id hears what came on port and channel (0-15; port 0xff
+ * the keyboard) */
+int daw_screen_hears(const SCREEN *s, uint32_t id, uint8_t port,
+                     uint8_t channel) {
+  for (size_t i = 0; i < s->n_listen; i++) {
+    const DAW_ENGINE_LISTENER *l = &s->listen[i];
+    if (l->track_id == id) {
+      return port == 0xff ? daw_ui_hears_keys(s->p, l)
+                          : (l->port == DAW_MIDI_PORT_ANY || l->port == port) &&
+                                (!l->channel || l->channel == channel + 1);
+    }
   }
-  daw_engine_midi_track(s->e, id);
+  return 0;
 }
 
 /* the small quantum while anything may sound live */
@@ -657,7 +686,9 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       s->midi_seen_ms = t;
       if (me->kind == DAW_MIDI_NOTE_ON || me->kind == DAW_MIDI_NOTE_OFF) {
         s->midi_held[me->data1 & 0x7f] = me->kind == DAW_MIDI_NOTE_ON;
-        if (!s->learning) {
+        const DAW_TRACK *sel = daw_screen_track(s);
+        if (!s->learning && sel &&
+            daw_screen_hears(s, sel->id, me->port, me->channel)) {
           daw_screen_step_note(s, me->kind == DAW_MIDI_NOTE_ON,
                                me->data1 & 0x7f, me->value);
         }

@@ -184,7 +184,7 @@ void daw_screen_step_note(SCREEN *s, int on, uint8_t pitch, float velocity) {
   DAW_TRACK *t = daw_screen_track(s);
   DAW_CLIP *c = s->roll_clip;
   if (s->detail != DETAIL_CLIP || !c || c->sample || !t || !t->arm ||
-      t->id != s->play_id || s->st.playing || s->rec ||
+      !daw_screen_listens(s, t->id) || s->st.playing || s->rec ||
       daw_arr_clip_index(t, c) < 0) {
     s->step = (DAW_UI_STEP){0};
     return;

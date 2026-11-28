@@ -136,6 +136,17 @@ size_t daw_driver_midi_ports(DAW_DRIVER *d, DAW_DRIVER_PORT *out, size_t max);
  * port's name each, "" or NULL unused), as the ports come and go */
 void daw_driver_midi_patch(DAW_DRIVER *d, const char *const *names, size_t n);
 
+/* MIDI in (m3): the hardware's MIDI outputs there are now -- a
+ * keyboard's, a synth's: what a MIDI track's input names -- at most max
+ * (not Midi Through); 0 without any, or a driver without MIDI in */
+size_t daw_driver_midi_sources(DAW_DRIVER *d, DAW_DRIVER_PORT *out, size_t max);
+/* the MIDI input slots as names says (n <= DAW_MIDI_IN_SLOTS, a port's
+ * name each, "" or NULL unused), as the ports come and go: what a port
+ * named sends comes in on its slot (DAW_MIDI_EVENT.port 1 + k), every
+ * other port's on 0 */
+void daw_driver_midi_in_patch(DAW_DRIVER *d, const char *const *names,
+                              size_t n);
+
 /* the sources there are now (at most max); 0 without any (or a driver
  * without inputs) */
 size_t daw_driver_sources(DAW_DRIVER *d, DAW_DRIVER_SOURCE *out, size_t max);
@@ -177,6 +188,9 @@ typedef struct {
   /* MIDI out (m4a); NULL: none */
   size_t (*midi_ports)(void *d, DAW_DRIVER_PORT *out, size_t max);
   void (*midi_patch)(void *d, const char *const *names, size_t n);
+  /* MIDI in's ports (m3); NULL: none */
+  size_t (*midi_sources)(void *d, DAW_DRIVER_PORT *out, size_t max);
+  void (*midi_in_patch)(void *d, const char *const *names, size_t n);
 } DAW_DRIVER_KIND;
 
 extern const DAW_DRIVER_KIND daw_driver_null;

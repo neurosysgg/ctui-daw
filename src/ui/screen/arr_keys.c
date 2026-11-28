@@ -272,17 +272,11 @@ static void header_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
     return;
   }
   s->lane_take = -1;
-  /* the second row of an audio track's: ●, its monitoring, its input; a
-   * MIDI track's ● */
+  /* the second row of an audio or MIDI track's: ●, its monitoring, its
+   * input */
   const int row2 = r - s->lane_row + s->view.top - s->lanes[k].row == 1;
-  if (row2 && t->kind == DAW_TRACK_MIDI && x >= tri) {
-    daw_screen_select_track(s, i);
-    if (x == tri) {
-      daw_screen_arm(s, i, (m->mods & CTUI_MOD_CTRL) != 0);
-    }
-    return;
-  }
-  if (row2 && t->kind == DAW_TRACK_AUDIO && x >= tri) {
+  if (row2 && (t->kind == DAW_TRACK_AUDIO || t->kind == DAW_TRACK_MIDI) &&
+      x >= tri) {
     daw_screen_select_track(s, i);
     if (x == tri) {
       daw_screen_arm(s, i, (m->mods & CTUI_MOD_CTRL) != 0);

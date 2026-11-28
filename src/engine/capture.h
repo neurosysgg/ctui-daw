@@ -28,8 +28,9 @@
  * speakers, back through the interface): daw_capture_segments puts lane
  * frame j + latency at pos(j).
  *
- * MIDI (d4c): the notes the engine plays live on `midi_track` while the
- * capture runs, as heard -- a note's off when it ended, the sustain
+ * MIDI (d4c): the notes the engine plays live on each of `midi_track`
+ * (m3: every MIDI track recording, a lane each) while the capture runs,
+ * as heard -- a note's off when it ended, the sustain
  * pedal's release included -- each at the timeline's tick, in the tempo
  * it played at: where the performer heard the song when they played it
  * (the frame it sounded from less `midi_latency`, not before the pass
@@ -59,7 +60,10 @@ typedef struct {
   int64_t pos;   /* the timeline's frame there */
 } DAW_CAPTURE_MARK;
 
-/* m2: the controllers played on midi_track while the capture runs (not
+/* the MIDI tracks a take records at most (m3), a MIDI lane each */
+#define DAW_CAPTURE_MIDI 16
+
+/* m2: the controllers played on a MIDI lane's track while the capture runs (not
  * the pedal: it's held into the notes), each at its tick as the notes
  * are: a clip lane's kind and number (model.h's DAW_CLIP_CTL) and its
  * value as the lane holds it (0..1: a bend's rest 0.5, a program n / 127) */
@@ -69,6 +73,7 @@ typedef struct {
   uint8_t kind, number;
   uint16_t pass;
   float value;
+  uint8_t lane; /* the MIDI lane's (midi_track's index) */
 } DAW_CAPTURE_CTL;
 
 #define DAW_CAPTURE_NOTES 65536 /* note ons and offs a take holds */
@@ -79,6 +84,7 @@ typedef struct {
   uint8_t pitch;
   uint16_t pass;  /* the mark it came after (a loop's pass: d4d's lanes) */
   float velocity; /* 0..1 */
+  uint8_t lane;   /* the MIDI lane's (midi_track's index) */
 } DAW_CAPTURE_NOTE;
 
 typedef struct {
@@ -92,10 +98,12 @@ typedef struct {
   _Atomic uint32_t n_marks;
   _Atomic uint64_t played;
   _Atomic uint32_t done;
-  /* MIDI: the track (0 none) and its latency, the caller's to fill (what
-   * the performer heard of a frame q left the engine `midi_latency`
-   * frames earlier: the driver's out); the notes the engine's */
-  uint32_t midi_track;
+  /* MIDI: the tracks recorded (n_midi of them, a lane each) and their
+   * latency, the caller's to fill (what the performer heard of a frame q
+   * left the engine `midi_latency` frames earlier: the driver's out); the
+   * notes the engine's, every lane's in one list */
+  uint32_t midi_track[DAW_CAPTURE_MIDI];
+  uint32_t n_midi;
   int64_t midi_latency;
   DAW_CAPTURE_NOTE *notes; /* DAW_CAPTURE_NOTES of them; NULL no MIDI */
   _Atomic uint32_t n_notes;
@@ -115,16 +123,19 @@ void daw_capture_free(DAW_CAPTURE *c);
 /* realtime: frames of each lane from the input slots in (NULL silent) */
 void daw_capture_write(DAW_CAPTURE *c, const float *const *in, uint32_t frames);
 
-/* realtime: a note on or off at a tick (dropped and counted
- * when the list is full; an off always fits after its on: the list keeps
- * room for 128 of them); 0 dropped */
-int daw_capture_note(DAW_CAPTURE *c, int64_t tick, int on, uint8_t pitch,
-                     float velocity);
+/* the MIDI lane recording track (its id), -1 none */
+int daw_capture_midi_lane(const DAW_CAPTURE *c, uint32_t track);
 
-/* realtime: a controller's value at a tick (dropped and counted when the
- * list is full); 0 dropped */
-int daw_capture_ctl(DAW_CAPTURE *c, int64_t tick, uint8_t kind, uint8_t number,
-                    float value);
+/* realtime: a note on or off of MIDI lane `lane` at a tick (dropped and
+ * counted when the list is full; an off always fits after its on: the
+ * list keeps room for 128 of them a lane); 0 dropped */
+int daw_capture_note(DAW_CAPTURE *c, uint32_t lane, int64_t tick, int on,
+                     uint8_t pitch, float velocity);
+
+/* realtime: a controller's value on MIDI lane `lane` at a tick (dropped
+ * and counted when the list is full); 0 dropped */
+int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
+                    uint8_t number, float value);
 /* the writer's: up to max frames of lane k into out (interleaved, the
  * lane's channels), the ring's room given back; how many */
 size_t daw_capture_read(DAW_CAPTURE *c, uint32_t k, float *out, size_t max);

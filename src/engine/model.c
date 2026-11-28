@@ -174,6 +174,7 @@ void daw_track_free(DAW_TRACK *t) {
   free(t->envs);
   free(t->name);
   free(t->input.source);
+  free(t->midi_in);
   free(t);
 }
 

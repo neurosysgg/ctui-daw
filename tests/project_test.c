@@ -218,7 +218,7 @@ static DAW_PROJECT *everything(const char *wav) {
   p->loop[1] = 12 * DAW_PPQN;
   p->looping = 1;
   daw_chain_add(&p->master, "daw.limiter");
-  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 3, 74, 0.5f};
+  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 3, 74, 0.5f, 0};
   DAW_LEARN *l = daw_learn_set(
       p, syn, (uint32_t)daw_param_index(syn->type, "cutoff"), &cc, NULL);
   l->min = 400.0f;
@@ -547,7 +547,7 @@ static void test_inputs(void) {
                       qb->slot[0] == -1,
                   "no input, Off, not armed; no slots from a file");
   DAW_TEST_ASSERT(text && !strstr(strstr(text, "\"Keys\""), "monitor"),
-                  "a MIDI track says nothing of them");
+                  "a MIDI track on Auto says nothing of them");
   /* an older file: b's lines about them cut out */
   char *cut =
       text ? strstr(text, "\"input\": null, \"monitor\": \"off\",") : NULL;
@@ -567,6 +567,48 @@ static void test_inputs(void) {
   daw_project_free(p);
   daw_project_free(q);
   daw_project_free(old);
+}
+
+/* m3: a MIDI track's input, monitoring and arm; a default one says
+ * nothing */
+static void test_midi_in(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *a = daw_track_add(p, "Bass", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *b = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *c = daw_track_add(p, "Pads", DAW_TRACK_MIDI, -1);
+  daw_track_add(p, "Plain", DAW_TRACK_MIDI, -1);
+  a->midi_in = strdup("TD-3:TD-3 MIDI 1");
+  a->midi_channel = 2;
+  a->monitor = DAW_MONITOR_IN;
+  a->arm = 1;
+  b->midi_in = strdup(DAW_MIDI_IN_KEYS);
+  b->monitor = DAW_MONITOR_OFF;
+  c->midi_channel = 16;
+  char warn[256] = "";
+  char *text = text_of(p, "/tmp");
+  DAW_PROJECT *q = text ? parse(text, "/tmp", warn, sizeof warn) : NULL;
+  const DAW_TRACK *const *t = q ? (const DAW_TRACK *const *)q->tracks : NULL;
+  DAW_TEST_ASSERT(t && t[0]->midi_in &&
+                      !strcmp(t[0]->midi_in, "TD-3:TD-3 MIDI 1") &&
+                      t[0]->midi_channel == 2 &&
+                      t[0]->monitor == DAW_MONITOR_IN && t[0]->arm,
+                  "a port and a channel, In, armed");
+  DAW_TEST_ASSERT(t && t[1]->midi_in &&
+                      !strcmp(t[1]->midi_in, DAW_MIDI_IN_KEYS) &&
+                      !t[1]->midi_channel && t[1]->monitor == DAW_MONITOR_OFF &&
+                      !t[1]->arm && !t[2]->midi_in && t[2]->midi_channel == 16,
+                  "the keyboard alone, Off; every port's channel 16");
+  DAW_TEST_ASSERT(t && !t[3]->midi_in && !t[3]->midi_channel &&
+                      t[3]->monitor == DAW_MONITOR_AUTO && text &&
+                      !strstr(strstr(text, "\"Plain\""), "midi_in") &&
+                      !strstr(strstr(text, "\"Plain\""), "monitor"),
+                  "every port's every channel, Auto: nothing said");
+  char *again = q ? text_of(q, "/tmp") : NULL;
+  DAW_TEST_ASSERT(again && !strcmp(again, text), "the same text again");
+  free(text);
+  free(again);
+  daw_project_free(p);
+  daw_project_free(q);
 }
 
 /* take lanes (d4d): saved with their names and clips, shown or not */
@@ -1537,6 +1579,7 @@ int main(void) {
   test_returns();
   test_return_into();
   test_inputs();
+  test_midi_in();
   test_takes();
   test_audio();
   test_golden("fixture");

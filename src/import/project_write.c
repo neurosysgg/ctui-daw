@@ -547,6 +547,26 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
     }
     ctui_buf_printf(b, ", \"monitor\": \"%s\",%s", MONITOR[t->monitor],
                     t->arm && !w->take ? " \"arm\": true," : "");
+  } else if (t->kind == DAW_TRACK_MIDI) {
+    /* m3: its input when not every port's every channel, its monitoring
+     * when not Auto */
+    static const char *const MONITOR[] = {"auto", "in", "off"};
+    if (t->midi_in || t->midi_channel) {
+      indent(b, in + 1);
+      ctui_buf_printf(b, "\"midi_in\": {\"port\": ");
+      if (t->midi_in) {
+        ctui_json_quote(b, t->midi_in);
+      } else {
+        ctui_buf_printf(b, "null");
+      }
+      ctui_buf_printf(b, ", \"channel\": %u},", t->midi_channel);
+    }
+    if (t->monitor != DAW_MONITOR_AUTO) {
+      ctui_buf_printf(b, " \"monitor\": \"%s\",", MONITOR[t->monitor]);
+    }
+    if (t->arm && !w->take) {
+      ctui_buf_printf(b, " \"arm\": true,");
+    }
   } else if (t->arm && !w->take) {
     ctui_buf_printf(b, " \"arm\": true,");
   }

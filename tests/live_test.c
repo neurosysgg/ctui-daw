@@ -46,7 +46,7 @@ static DAW_ENGINE *engine(DAW_PROJECT *p, uint32_t midi_track) {
 
 static DAW_MIDI_EVENT ev(uint32_t offset, DAW_MIDI_KIND kind, uint8_t d1,
                          float value) {
-  return (DAW_MIDI_EVENT){offset, (uint8_t)kind, 0, d1, value};
+  return (DAW_MIDI_EVENT){offset, (uint8_t)kind, 0, d1, value, 0};
 }
 
 static int silent(const float *x, size_t n) {
@@ -240,10 +240,136 @@ static void test_ctls(void) {
   daw_project_free(p);
 }
 
+/* m3: a port's events, a channel's */
+static DAW_MIDI_EVENT pev(uint32_t offset, DAW_MIDI_KIND kind, uint8_t d1,
+                          float value, uint8_t port, uint8_t channel) {
+  return (DAW_MIDI_EVENT){offset, (uint8_t)kind, channel, d1, value, port};
+}
+
+/* the engine with listeners l (n of them) after the events in (one LEN
+ * cycle) against notes as commands: on at 0 on each of ta (na of them),
+ * each's off at its cut (LEN: none) */
+static int heard_cuts(const DAW_PROJECT *p, const DAW_ENGINE_LISTENER *l,
+                      size_t n, const DAW_MIDI_EVENT *in, uint32_t nin,
+                      const uint32_t *ta, size_t na, const uint32_t *cut) {
+  static float x[LEN * 2], y[LEN * 2];
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  daw_engine_midi_listen(e, l, n);
+  process(e, x, 1); /* the listeners in place */
+  midi(e, in, nin);
+  process(e, x + 2, LEN - 1);
+  DAW_ENGINE *f = engine((DAW_PROJECT *)p, 0);
+  process(f, y, 1);
+  for (size_t i = 0; i < na; i++) {
+    daw_engine_note(f, ta[i], (DAW_NOTE_EVENT){1, 60, 100 / 127.0f, 0});
+  }
+  uint32_t at = 0;
+  while (at < LEN - 1) {
+    uint32_t next = LEN - 1;
+    for (size_t i = 0; i < na; i++) {
+      next = cut[i] > at && cut[i] < next ? cut[i] : next;
+    }
+    process(f, y + 2 + at * 2, next - at);
+    for (size_t i = 0; i < na; i++) {
+      if (cut[i] == next) {
+        daw_engine_note(f, ta[i], (DAW_NOTE_EVENT){0, 60, 0.0f, 0});
+      }
+    }
+    at = next;
+  }
+  daw_engine_free(e);
+  daw_engine_free(f);
+  return memcmp(x, y, sizeof x) == 0;
+}
+
+static int heard_as(const DAW_PROJECT *p, const DAW_ENGINE_LISTENER *l,
+                    size_t n, const DAW_MIDI_EVENT *in, uint32_t nin,
+                    const uint32_t *ta, size_t na, uint32_t cut) {
+  const uint32_t cuts[2] = {cut, cut};
+  return heard_cuts(p, l, n, in, nin, ta, na, cuts);
+}
+
+/* m3: the tracks hearing the MIDI in -- by port and channel, a note on
+ * several, recorded only, the pedal and CC 123 a port's channel's; all
+ * under rt_guard */
+static void test_listeners(void) {
+  DAW_PROJECT *p = project();
+  const uint32_t a = p->tracks[0]->id, b = p->tracks[1]->id;
+  const uint32_t ab[] = {a, b};
+  const float v = 100 / 127.0f;
+  const int before = daw_rt_violations;
+  /* a on port 2's channel 3, b on everything */
+  const DAW_ENGINE_LISTENER l[] = {{a, 2, 3, 1}, {b, DAW_MIDI_PORT_ANY, 0, 1}};
+  DAW_MIDI_EVENT n1[] = {pev(0, DAW_MIDI_NOTE_ON, 60, v, 1, 2),
+                         pev(300, DAW_MIDI_NOTE_OFF, 60, 0, 1, 2)};
+  DAW_TEST_ASSERT(heard_as(p, l, 2, n1, 2, &b, 1, 300),
+                  "port 1's note: b's alone (a takes port 2)");
+  DAW_MIDI_EVENT n2[] = {pev(0, DAW_MIDI_NOTE_ON, 60, v, 2, 2),
+                         pev(300, DAW_MIDI_NOTE_OFF, 60, 0, 2, 2)};
+  DAW_TEST_ASSERT(heard_as(p, l, 2, n2, 2, ab, 2, 300),
+                  "port 2's channel 3: both play it, its off ends both");
+  DAW_MIDI_EVENT n3[] = {pev(0, DAW_MIDI_NOTE_ON, 60, v, 2, 0),
+                         pev(300, DAW_MIDI_NOTE_OFF, 60, 0, 2, 0)};
+  DAW_TEST_ASSERT(heard_as(p, l, 2, n3, 2, &b, 1, 300),
+                  "port 2's channel 1: not a's (channel 3)");
+  const DAW_ENGINE_LISTENER none[] = {{a, DAW_MIDI_PORT_NONE, 0, 1},
+                                      {b, DAW_MIDI_PORT_ANY, 0, 0}};
+  DAW_TEST_ASSERT(heard_as(p, none, 2, n2, 2, NULL, 0, 300),
+                  "no port (the keyboard's alone) hears none, a track "
+                  "recording only plays none");
+  /* the pedal on channel 2 holds channel 2's off, not channel 1's */
+  DAW_MIDI_EVENT pd[] = {pev(0, DAW_MIDI_NOTE_ON, 60, v, 0, 0),
+                         pev(10, DAW_MIDI_CC, DAW_MIDI_CC_SUSTAIN, 1, 0, 1),
+                         pev(200, DAW_MIDI_NOTE_OFF, 60, 0, 0, 0),
+                         pev(700, DAW_MIDI_CC, DAW_MIDI_CC_SUSTAIN, 0, 0, 1)};
+  const DAW_ENGINE_LISTENER all[] = {{a, DAW_MIDI_PORT_ANY, 0, 1}};
+  DAW_TEST_ASSERT(heard_as(p, all, 1, pd, 4, &a, 1, 200),
+                  "another channel's pedal holds nothing");
+  pd[1].channel = pd[3].channel = 0;
+  DAW_TEST_ASSERT(heard_as(p, all, 1, pd, 4, &a, 1, 700),
+                  "its own channel's pedal holds it to 700");
+  /* one pitch from two ports: port 1's off ends port 1's, CC 123 on
+   * port 3 ends port 3's */
+  DAW_MIDI_EVENT two[] = {
+      pev(0, DAW_MIDI_NOTE_ON, 60, v, 1, 0),
+      pev(0, DAW_MIDI_NOTE_ON, 60, v, 3, 0),
+      pev(200, DAW_MIDI_NOTE_OFF, 60, 0, 1, 0),
+      pev(500, DAW_MIDI_CC, DAW_MIDI_CC_ALL_NOTES_OFF, 0, 3, 1)};
+  const DAW_ENGINE_LISTENER one[] = {{a, 1, 0, 1}, {b, 3, 0, 1}};
+  const uint32_t c200[] = {200, LEN}, c500[] = {200, 500};
+  DAW_TEST_ASSERT(heard_cuts(p, one, 2, two, 3, ab, 2, c200),
+                  "a pitch from two ports a note each: port 1's off ends "
+                  "a's alone");
+  DAW_TEST_ASSERT(heard_cuts(p, one, 2, two, 4, ab, 2, c200),
+                  "CC 123 on another channel of port 3: b's held; ...");
+  two[3].channel = 0;
+  DAW_TEST_ASSERT(heard_cuts(p, one, 2, two, 4, ab, 2, c500),
+                  "... on its own channel: ended at 500");
+  /* the patch moved port 1 to slot 4 under a held key: its off, on 4,
+   * still ends it -- but not while 4's own note of that pitch sounds */
+  DAW_MIDI_EVENT moved[] = {pev(0, DAW_MIDI_NOTE_ON, 60, v, 1, 0),
+                            pev(300, DAW_MIDI_NOTE_OFF, 60, 0, 4, 0)};
+  DAW_TEST_ASSERT(heard_as(p, all, 1, moved, 2, &a, 1, 300),
+                  "an off from another port ends the one it missed");
+  const DAW_ENGINE_LISTENER by[] = {{a, 1, 0, 1}, {b, 4, 0, 1}};
+  DAW_MIDI_EVENT both[] = {pev(0, DAW_MIDI_NOTE_ON, 60, v, 1, 0),
+                           pev(0, DAW_MIDI_NOTE_ON, 60, v, 4, 0),
+                           pev(300, DAW_MIDI_NOTE_OFF, 60, 0, 4, 0)};
+  const uint32_t c300[] = {LEN, 300};
+  DAW_TEST_ASSERT(heard_cuts(p, by, 2, both, 3, ab, 2, c300),
+                  "... its own port's first: a's held");
+  DAW_TEST_ASSERT(daw_rt_violations == before,
+                  "none of it allocated or locked on the realtime side");
+  daw_project_free(p);
+}
+
 int main(void) {
   test_offset();
   test_ctls();
   test_pedal_and_tracks();
   test_seen();
+  test_listeners();
   return daw_test_summary();
 }

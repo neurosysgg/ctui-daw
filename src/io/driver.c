@@ -91,6 +91,18 @@ void daw_driver_midi_patch(DAW_DRIVER *d, const char *const *names, size_t n) {
   }
 }
 
+size_t daw_driver_midi_sources(DAW_DRIVER *d, DAW_DRIVER_PORT *out,
+                               size_t max) {
+  return d->kind->midi_sources ? d->kind->midi_sources(d->impl, out, max) : 0;
+}
+
+void daw_driver_midi_in_patch(DAW_DRIVER *d, const char *const *names,
+                              size_t n) {
+  if (d->kind->midi_in_patch) {
+    d->kind->midi_in_patch(d->impl, names, n);
+  }
+}
+
 void daw_driver_rt_thread(void) {
 #if defined(__SSE__) || defined(__x86_64__)
   _mm_setcsr(_mm_getcsr() | 0x8040); /* FTZ | DAZ */
@@ -290,7 +302,20 @@ static void null_midi_patch(void *d, const char *const *names, size_t n) {
   (void)n;
 }
 
+/* one MIDI source, always there, sending nothing (tools/screens.c) */
+static size_t null_midi_sources(void *d, DAW_DRIVER_PORT *out, size_t max) {
+  (void)d;
+  if (max == 0) {
+    return 0;
+  }
+  memset(out, 0, sizeof *out);
+  snprintf(out->name, sizeof out->name, "null:No keyboard");
+  snprintf(out->desc, sizeof out->desc, "No keyboard");
+  return 1;
+}
+
 const DAW_DRIVER_KIND daw_driver_null = {
-    null_open, null_close,      null_active,    null_info,
-    NULL,      null_sources,    null_patch,     NULL,
-    NULL,      null_midi_ports, null_midi_patch};
+    null_open,      null_close,      null_active,     null_info,
+    NULL,           null_sources,    null_patch,      NULL,
+    NULL,           null_midi_ports, null_midi_patch, null_midi_sources,
+    null_midi_patch};

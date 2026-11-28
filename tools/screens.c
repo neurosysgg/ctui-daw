@@ -182,6 +182,9 @@
  *            Instrument from the picker, shift+K's input picker (the null
  *            driver's source's pair picked), k's port picker (its port
  *            picked): the panel's edge names both
+ *   midiin   the starter project (m3): a new MIDI track, its input
+ *            picker (All ins, the keyboard, the null driver's port, No
+ *            input), the port picked, then channel 2; armed, In; In undone
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
  *            the panel's edge names it; its menu's MIDI Port...; Edit's
@@ -992,6 +995,16 @@ static const CTUI_HARNESS_STEP inputs_steps[] = {
     /* disarmed; the input's change undone */
     K(CTRL_SHIFT_R), K("\x1a"), D, BYE};
 
+/* m3: a MIDI track's input -- the picker's ports (the null driver's
+ * keyboard), its channels, channel 2 picked; armed, In; In undone */
+static const CTUI_HARNESS_STEP midiin_steps[] = {
+    CTUI_HS_UNTIL("Layers"), Q,
+    /* a MIDI track (ctrl+alt+M, as kitty sends it): All ins */
+    K("\x1b[109;7u"), D, K(CTRL_SHIFT_I), D, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER), D, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
+    /* armed, its monitoring In; that undone (the input stays) */
+    K(CTRL_SHIFT_R), K(CTRL_SHIFT_O), D, K("\x1a"), D, BYE};
+
 static const CTUI_HARNESS_STEP external_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a MIDI track (ctrl+alt+M, as kitty sends it), an instrument */
@@ -1461,6 +1474,7 @@ static const struct {
              {"midifx", midifx_steps, 1, 41, 200},
              {"midiout", midiout_steps, 1, 41, 200},
              {"external", external_steps, 0, 41, 200},
+             {"midiin", midiin_steps, 0, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},
              {"midirack", midirack_steps, 1, 41, 200},

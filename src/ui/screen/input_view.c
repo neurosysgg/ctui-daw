@@ -22,6 +22,11 @@ void daw_screen_sources(SCREEN *s) {
   for (size_t i = 0; i < s->n_ports; i++) {
     s->ui_ports[i] = (DAW_UI_PORT){s->ports[i].name, s->ports[i].desc};
   }
+  s->n_msrcs =
+      s->d ? daw_driver_midi_sources(s->d, s->msrcs, DAW_DRIVER_PORTS) : 0;
+  for (size_t i = 0; i < s->n_msrcs; i++) {
+    s->ui_msrcs[i] = (DAW_UI_PORT){s->msrcs[i].name, s->msrcs[i].desc};
+  }
   s->srcs_ms = daw_screen_now_ms();
 }
 
@@ -93,6 +98,24 @@ void daw_screen_patch(SCREEN *s) {
     memcpy(s->mpatch, names, sizeof names);
     s->n_mpatch = nm;
   }
+  /* MIDI in (m3): the MIDI tracks' ports a slot each */
+  const char *ip[DAW_MIDI_IN_SLOTS] = {0};
+  const size_t ni = daw_ui_midi_in_patch(s->p, ip, DAW_MIDI_IN_SLOTS);
+  char in_names[DAW_MIDI_IN_SLOTS][96];
+  memset(in_names, 0, sizeof in_names);
+  for (size_t k = 0; k < ni; k++) {
+    snprintf(in_names[k], sizeof in_names[k], "%s", ip[k]);
+  }
+  if (s->d &&
+      (ni != s->n_mipatch || memcmp(in_names, s->mipatch, sizeof in_names))) {
+    const char *send[DAW_MIDI_IN_SLOTS];
+    for (size_t k = 0; k < DAW_MIDI_IN_SLOTS; k++) {
+      send[k] = in_names[k];
+    }
+    daw_driver_midi_in_patch(s->d, send, DAW_MIDI_IN_SLOTS);
+    memcpy(s->mipatch, in_names, sizeof in_names);
+    s->n_mipatch = ni;
+  }
 }
 
 /* what the hardware's held back by on top of the song's latency: the
@@ -122,32 +145,37 @@ int daw_screen_armed(const SCREEN *s) {
   return 0;
 }
 
-/* the MIDI track a take records notes on (d4c): the one the notes play,
- * armed -- or selected while no track is (Ableton's auto-arm); 0 none */
-uint32_t daw_screen_midi_rec(const SCREEN *s) {
-  int any = 0;
-  const DAW_TRACK *play = NULL;
-  for (size_t i = 0; i < s->p->n_tracks; i++) {
-    const DAW_TRACK *t = s->p->tracks[i];
-    any |= t->arm;
-    play = t->id == s->play_id ? t : play;
+/* whether a take would record MIDI track id (d4c, m3: ui/inputs.h's
+ * daw_ui_midi_rec -- the armed MIDI tracks, or the selected one while
+ * no track is: Ableton's auto-arm) */
+int daw_screen_midi_rec(const SCREEN *s, uint32_t id) {
+  uint32_t ids[DAW_CAPTURE_MIDI];
+  const size_t n = daw_ui_midi_rec(s->p, s->sel_id, ids, DAW_CAPTURE_MIDI);
+  for (size_t i = 0; i < n; i++) {
+    if (ids[i] == id) {
+      return 1;
+    }
   }
-  return play && play->kind == DAW_TRACK_MIDI && (play->arm || !any) ? play->id
-                                                                     : 0;
+  return 0;
 }
 
 /* a track's second header row: ● (armed; a MIDI track recorded on
- * unarmed, Ableton's auto-arm, in the accent), an audio track's
- * monitoring and input, a MIDI track's "All ins" */
+ * unarmed, Ableton's auto-arm, in the accent), its monitoring and its
+ * input (an audio track's source, a MIDI track's port and channel) */
 void daw_screen_input_row(SCREEN *s, CTUI_COMPOSITOR *c, int row, int x0, int w,
                           const DAW_TRACK *t, const CTUI_CELL *st) {
   const CTUI_CELL *off = st == &s->sel ? st : &s->dim; /* as M and S */
   if (t->kind == DAW_TRACK_MIDI) {
     daw_screen_toggle(s, c, row, x0, "●", t->arm,
-                      t->arm                            ? &s->warn
-                      : daw_screen_midi_rec(s) == t->id ? &s->accent
-                                                        : off);
-    daw_screen_put_cut(s, c, row, x0 + 2, "All ins", w - 2, off);
+                      t->arm                          ? &s->warn
+                      : daw_screen_midi_rec(s, t->id) ? &s->accent
+                                                      : off);
+    daw_screen_put(s, c, row, x0 + 2, MONITOR[t->monitor],
+                   t->monitor == DAW_MONITOR_AUTO ? off : &s->accent);
+    char label[192];
+    daw_ui_midi_in_label(t, s->ui_msrcs, s->n_msrcs, label, sizeof label);
+    daw_screen_put_cut(s, c, row, x0 + 7, label, w - 7,
+                       t->midi_in || t->midi_channel ? st : off);
     return;
   }
   daw_screen_toggle(s, c, row, x0, "●", t->arm, t->arm ? &s->warn : off);
@@ -187,7 +215,7 @@ void daw_screen_arm(SCREEN *s, int i, int several) {
 
 void daw_screen_monitor_next(SCREEN *s, int i) {
   DAW_TRACK *t = s->p->tracks[i];
-  if (t->kind != DAW_TRACK_AUDIO) {
+  if (t->kind != DAW_TRACK_AUDIO && t->kind != DAW_TRACK_MIDI) {
     return;
   }
   char label[32];
@@ -197,6 +225,7 @@ void daw_screen_monitor_next(SCREEN *s, int i) {
   daw_edit_touch(s->h, &t->monitor, sizeof t->monitor);
   t->monitor = next;
   daw_screen_done(s);
+  daw_screen_route(s);
   daw_screen_reinstall(s);
 }
 
@@ -225,10 +254,83 @@ void daw_screen_input_default(SCREEN *s, DAW_TRACK *t) {
   }
 }
 
+/* a MIDI track's input (m3), the picker's first lines: every port, the
+ * computer keyboard, each hardware source, a port it names that isn't
+ * here, no input -- the cursor on its own */
+#define MIDI_ALL (-1)
+#define MIDI_KEYS (-2)
+#define MIDI_OFF (-3)
+#define MIDI_GONE (-4)
+
+static void midi_port_lines(SCREEN *s, const DAW_TRACK *t) {
+  const size_t max = sizeof s->in_choices / sizeof s->in_choices[0];
+  s->n_in_choices = 0;
+  s->in_sel = 0;
+  s->in_choices[s->n_in_choices++] = (DAW_UI_INPUT_CHOICE){
+      MIDI_ALL, 0, 0, "All ins (every port, the keyboard)"};
+  s->in_choices[s->n_in_choices++] =
+      (DAW_UI_INPUT_CHOICE){MIDI_KEYS, 0, 0, "Computer keyboard"};
+  if (t->midi_in && !strcmp(t->midi_in, DAW_MIDI_IN_KEYS)) {
+    s->in_sel = 1;
+  }
+  int here = !t->midi_in || !strcmp(t->midi_in, DAW_MIDI_IN_KEYS) ||
+             !strcmp(t->midi_in, DAW_MIDI_IN_OFF);
+  for (size_t i = 0; i < s->n_msrcs && s->n_in_choices < max - 2; i++) {
+    DAW_UI_INPUT_CHOICE *c = &s->in_choices[s->n_in_choices];
+    *c = (DAW_UI_INPUT_CHOICE){(int)i, 0, 0, ""};
+    snprintf(c->label, sizeof c->label, "%s", s->msrcs[i].desc);
+    if (t->midi_in && !strcmp(t->midi_in, s->msrcs[i].name)) {
+      s->in_sel = (int)s->n_in_choices;
+      here = 1;
+    }
+    s->n_in_choices++;
+  }
+  if (!here) {
+    DAW_UI_INPUT_CHOICE *c = &s->in_choices[s->n_in_choices];
+    *c = (DAW_UI_INPUT_CHOICE){MIDI_GONE, 0, 0, ""};
+    const char *dev = strchr(t->midi_in, ':');
+    snprintf(c->label, sizeof c->label, "%s (not here)",
+             dev && dev[1] ? dev + 1 : t->midi_in);
+    s->in_sel = (int)s->n_in_choices++;
+  }
+  s->in_choices[s->n_in_choices] =
+      (DAW_UI_INPUT_CHOICE){MIDI_OFF, 0, 0, "No input"};
+  if (t->midi_in && !strcmp(t->midi_in, DAW_MIDI_IN_OFF)) {
+    s->in_sel = (int)s->n_in_choices;
+  }
+  s->n_in_choices++;
+}
+
+/* ... then its channel's: every one, 1 to 16 */
+static void midi_channel_lines(SCREEN *s, const DAW_TRACK *t) {
+  s->n_in_choices = 0;
+  for (uint32_t ch = 0; ch <= 16; ch++) {
+    DAW_UI_INPUT_CHOICE *c = &s->in_choices[s->n_in_choices++];
+    *c = (DAW_UI_INPUT_CHOICE){s->in_midi_port, ch, 0, ""};
+    if (ch) {
+      snprintf(c->label, sizeof c->label, "Channel %u", ch);
+    } else {
+      snprintf(c->label, sizeof c->label, "All channels");
+    }
+  }
+  s->in_sel = t->midi_channel <= 16 ? t->midi_channel : 0;
+}
+
 void daw_screen_open_inputs(SCREEN *s, int i) {
   DAW_TRACK *t = s->p->tracks[i];
+  if (t->kind == DAW_TRACK_MIDI) {
+    daw_screen_sources(s);
+    midi_port_lines(s, t);
+    s->in_track = i;
+    s->in_device = 0;
+    s->in_clock = s->in_audio = 0;
+    s->in_midi = 1;
+    s->in_picking = 1;
+    return;
+  }
   if (t->kind != DAW_TRACK_AUDIO) {
-    snprintf(s->msg, sizeof s->msg, "Only an audio track has an input.");
+    snprintf(s->msg, sizeof s->msg,
+             "Only an audio or a MIDI track has an input.");
     return;
   }
   daw_screen_sources(s);
@@ -239,7 +341,7 @@ void daw_screen_open_inputs(SCREEN *s, int i) {
                                      &t->input);
   s->in_track = i;
   s->in_device = 0;
-  s->in_clock = s->in_audio = 0;
+  s->in_clock = s->in_audio = s->in_midi = 0;
   s->in_picking = 1;
 }
 
@@ -254,7 +356,7 @@ void daw_screen_open_audio_from(SCREEN *s, const DAW_DEVICE *d) {
                                      &d->audio_in);
   s->in_device = d->id;
   s->in_track = -1;
-  s->in_clock = 0;
+  s->in_clock = s->in_midi = 0;
   s->in_audio = 1;
   s->in_picking = 1;
 }
@@ -277,7 +379,7 @@ void daw_screen_open_ports(SCREEN *s, const DAW_DEVICE *d) {
   }
   s->in_device = d->id;
   s->in_track = -1;
-  s->in_clock = s->in_audio = 0;
+  s->in_clock = s->in_audio = s->in_midi = 0;
   s->in_picking = 1;
 }
 
@@ -321,7 +423,7 @@ void daw_screen_open_clock(SCREEN *s) {
   s->in_device = 0;
   s->in_track = -1;
   s->in_clock = 1;
-  s->in_audio = 0;
+  s->in_audio = s->in_midi = 0;
   s->in_picking = 1;
 }
 
@@ -388,7 +490,47 @@ static void set_audio(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
            none ? "no input (hears nothing back)" : ch->label);
 }
 
+/* a MIDI track's port picked: its channel next (the box stays) -- or,
+ * no input, that at once; the channel picked: both onto the track, an
+ * undo step (an audio track's input's way) */
+static void set_midi_in(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
+  if (s->in_track < 0 || s->in_track >= (int)s->p->n_tracks) {
+    return;
+  }
+  DAW_TRACK *t = s->p->tracks[s->in_track];
+  if (s->in_midi == 1 && ch->source != MIDI_OFF) {
+    s->in_midi_port = ch->source;
+    s->in_midi = 2;
+    midi_channel_lines(s, t);
+    s->in_picking = 1;
+    return;
+  }
+  const char *name = ch->source == MIDI_OFF    ? DAW_MIDI_IN_OFF
+                     : ch->source == MIDI_KEYS ? DAW_MIDI_IN_KEYS
+                     : ch->source == MIDI_GONE ? t->midi_in
+                     : ch->source >= 0 && (size_t)ch->source < s->n_msrcs
+                         ? s->msrcs[ch->source].name
+                         : NULL;
+  char keep[96] = "";
+  if (name == t->midi_in && name) {
+    snprintf(keep, sizeof keep, "%s", name); /* edit_name frees it */
+    name = keep;
+  }
+  daw_screen_edit(s, "Change the MIDI input");
+  daw_edit_touch(s->h, &t->midi_channel, sizeof t->midi_channel);
+  daw_edit_name(s->h, &t->midi_in, name);
+  t->midi_channel = ch->source == MIDI_OFF ? 0 : (uint8_t)ch->channel;
+  daw_screen_done(s);
+  s->in_midi = 0;
+  daw_screen_route(s);
+  daw_screen_reinstall(s);
+}
+
 static void set_input(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
+  if (s->in_midi) {
+    set_midi_in(s, ch);
+    return;
+  }
   if (s->in_clock) {
     clock_toggle(s, ch);
     return;
@@ -460,17 +602,20 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   char title[160];
   const DAW_DEVICE *dev =
       s->in_device ? daw_project_device(s->p, s->in_device) : NULL;
-  if (s->in_clock) {
+  const char *tname = s->in_track >= 0 && s->in_track < (int)s->p->n_tracks
+                          ? s->p->tracks[s->in_track]->name
+                          : "";
+  if (s->in_midi) {
+    snprintf(title, sizeof title, " MIDI FROM: %.100s%s ", tname,
+             s->in_midi == 2 ? " · CHANNEL" : "");
+  } else if (s->in_clock) {
     snprintf(title, sizeof title, " MIDI OUTPUTS: CLOCK ");
   } else if (dev && s->in_audio) {
     snprintf(title, sizeof title, " AUDIO FROM: %s ", dev->type->name);
   } else if (dev) {
     snprintf(title, sizeof title, " MIDI TO: %s ", dev->type->name);
   } else {
-    snprintf(title, sizeof title, " AUDIO FROM: %s ",
-             s->in_track >= 0 && s->in_track < (int)s->p->n_tracks
-                 ? s->p->tracks[s->in_track]->name
-                 : "");
+    snprintf(title, sizeof title, " AUDIO FROM: %s ", tname);
   }
   daw_screen_put_cut(s, c, y0, x0 + 2, title, w - 4, &s->accent);
   for (int k = 0; k < shown && top + k < n; k++) {
@@ -483,7 +628,8 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   const int midi = (s->in_device && !s->in_audio) || s->in_clock;
   daw_screen_put_cut(s, c, y1 - 1, x0 + 2,
                      s->in_clock && n ? "Enter clock on / off  Esc close"
-                     : (midi ? s->n_ports : s->n_srcs) ? "Enter pick  Esc close"
+                     : s->in_midi || (midi ? s->n_ports : s->n_srcs)
+                         ? "Enter pick  Esc close"
                      : midi ? "No MIDI ports: plug one in.  Esc close"
                             : "No sources: plug one in.  Esc close",
                      w - 4, &s->dim);

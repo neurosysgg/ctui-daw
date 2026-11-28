@@ -2905,6 +2905,68 @@ post-v0.1 order stays a draft there.
   driver's per slot, its right channel's assumed the same; not tried on
   the user's hardware.
 
+## m3: the calls (session 132; the recommended ones)
+
+- Who hears the MIDI in: every armed MIDI track whose port and channel
+  match (several armed at once), every one on Monitor In armed or not;
+  with no MIDI track armed, the selected one as if it were. Monitor Off:
+  recorded, not heard. Monitoring decides what a MIDI track hears, not
+  whether its clips play (made without asking).
+- A new MIDI track's input: every port's every channel ("All ins").
+- Several armed MIDI tracks record at once, each what it heard into its
+  own clips and take lanes.
+- The computer keyboard is a port of its own: "Computer keyboard" in a
+  track's list, and All ins includes it.
+
+## m3 built (session 132)
+
+- midi.h: DAW_MIDI_EVENT.port, the input slot it came in on (0 a port
+  no slot names, 1..DAW_MIDI_IN_SLOTS = 8); the decoder leaves it 0.
+- The driver: daw_driver_midi_sources (the hardware's MIDI outputs,
+  pw_midi.c's) and daw_driver_midi_in_patch (the slots by alias).
+  pw_midi.c's filter has 9 input ports, midi_in for the unnamed and
+  midi_in_1..8; each source is linked to exactly one, moved when the
+  patch names it or stops naming it; events tagged with the port they
+  came on, running status per port. The null driver a "No keyboard".
+- The engine: daw_engine_midi_listen (DAW_ENGINE_LISTENER: track, port
+  -- a slot, ANY, NONE --, channel 0 / 1-16, play), staged command by
+  command and put in place with the last (daw_engine_midi_track is one
+  listener on everything). The live notes a pool (LIVE_NOTES 256: port,
+  channel, pitch, track, id, play, sustained) instead of by pitch: a note
+  from a port's channel to every listener hearing it, an id each; its off
+  ends exactly those; a restrike ends them first. The pedal and CC
+  120 / 123 a port's channel's. Controllers to every listener hearing
+  them (poly pressure with its note's id on that track). A keyboard note
+  (CMD_NOTE) to a listener with play 0 is recorded, not played.
+- The capture: midi_track[DAW_CAPTURE_MIDI = 16] and n_midi, a lane each;
+  a note and a controller carry their lane; the room kept for offs is
+  128 a lane; daw_capture_midi_lane. rec_held / rec_vel per lane.
+- The plan: a MIDI track on In is live (never ahead) and monitored for
+  Reduced Latency (In, or Auto armed; armed and Off isn't).
+- The model and file: DAW_TRACK.midi_in (alias, DAW_MIDI_IN_KEYS
+  "@keys", DAW_MIDI_IN_OFF "@none", NULL all), midi_channel, midi_slot
+  (the UI's); "midi_in" {port, channel} and "monitor" written when not
+  the default. Found on the way: a MIDI track's "arm" was written but
+  never read back.
+- ui/inputs.c: daw_ui_midi_in_patch (a slot a port, shared),
+  daw_ui_midi_listen, daw_ui_hears_keys, daw_ui_midi_rec,
+  daw_ui_midi_in_label. ui/record.c: daw_ui_capture takes the MIDI
+  tracks; a take's reader takes its track's lane.
+- The screen: daw_screen_route sends the listeners (play_id gone); the
+  keyboard's notes to each listener hearing it; step input only from
+  what the selected track hears; a MIDI track's second row ● monitoring
+  input, clicked as an audio track's; ctrl+shift+I the picker (All ins,
+  Computer keyboard, the sources, a port not here, No input), then the
+  channel; an undo step. ctrl+shift+O cycles a MIDI track's monitoring.
+  A note off matching none from its port ends the channel's pitch from
+  any port: a source the patch moved to another slot under a held key
+  (its off on the new slot) leaves nothing stuck.
+- Left: a ninth port across the project hears nothing (NONE); MIDI
+  learn takes every port's; an armed MIDI track doesn't ask for the
+  small quantum (as before); the roll's previews go where the keyboard
+  does; MPE zones (e5) and an outside clock not yet; not tried on the
+  user's hardware.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

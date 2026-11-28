@@ -263,6 +263,7 @@ static void keys_close(KEYS *k) {
 
 typedef struct {
   atomic_int notes, offset, pitch;
+  atomic_int port; /* the last note's input slot (m3) */
 } HEARD;
 
 static void on_midi_cycle(void *user, float *out, uint32_t frames,
@@ -273,6 +274,7 @@ static void on_midi_cycle(void *user, float *out, uint32_t frames,
     if (c->midi[i].kind == DAW_MIDI_NOTE_ON) {
       atomic_store(&h->offset, (int)c->midi[i].offset);
       atomic_store(&h->pitch, c->midi[i].data1);
+      atomic_store(&h->port, c->midi[i].port);
       atomic_fetch_add(&h->notes, 1);
     }
   }
@@ -309,6 +311,34 @@ static void test_pipewire_midi(void) {
                   "its note on reaches our cycle, at frame 17 (%d notes, "
                   "offset %d)",
                   atomic_load(&h.notes), atomic_load(&h.offset));
+  DAW_TEST_ASSERT(atomic_load(&h.port) == 0,
+                  "on the unnamed ports' slot, 0 (%d)", atomic_load(&h.port));
+  /* m3: the keyboard listed among the sources, then named on slot 3 --
+   * its link moved there, its notes tagged 3; unnamed again, back to 0 */
+  DAW_DRIVER_PORT src[DAW_DRIVER_PORTS];
+  const size_t ns = daw_driver_midi_sources(d, src, DAW_DRIVER_PORTS);
+  size_t at = ns;
+  for (size_t i = 0; i < ns; i++) {
+    at = !strcmp(src[i].name, "Test Keys:Test Keys MIDI 1") ? i : at;
+  }
+  DAW_TEST_ASSERT(at < ns && !strcmp(src[at].desc, "Test Keys MIDI 1"),
+                  "the keyboard among the MIDI sources (%zu of them)", ns);
+  const char *patch[DAW_MIDI_IN_SLOTS] = {"", "", "Test Keys:Test Keys MIDI 1"};
+  daw_driver_midi_in_patch(d, patch, DAW_MIDI_IN_SLOTS);
+  for (int i = 0; i < 100 && atomic_load(&h.port) != 3; i++) {
+    atomic_store(&k.send, 1);
+    sleep_ms(30);
+  }
+  DAW_TEST_ASSERT(atomic_load(&h.port) == 3 && atomic_load(&h.offset) == 17,
+                  "named on slot 3: its notes on 3 (%d), still at frame 17",
+                  atomic_load(&h.port));
+  daw_driver_midi_in_patch(d, NULL, 0);
+  for (int i = 0; i < 100 && atomic_load(&h.port) != 0; i++) {
+    atomic_store(&k.send, 1);
+    sleep_ms(30);
+  }
+  DAW_TEST_ASSERT(atomic_load(&h.port) == 0, "unnamed: back on 0 (%d)",
+                  atomic_load(&h.port));
   keys_close(&k);
   for (int i = 0; i < 100 && names[0]; i++) {
     sleep_ms(20);

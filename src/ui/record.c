@@ -13,8 +13,8 @@
 
 DAW_CAPTURE *daw_ui_capture(const DAW_PROJECT *p,
                             const int64_t latency[DAW_CAPTURE_LANES],
-                            uint32_t tail, uint32_t midi, int64_t midi_latency,
-                            uint32_t *armed) {
+                            uint32_t tail, const uint32_t *midi, size_t n_midi,
+                            int64_t midi_latency, uint32_t *armed) {
   const DAW_TRACK *on[DAW_CAPTURE_LANES];
   uint32_t n = 0;
   *armed = 0;
@@ -28,7 +28,8 @@ DAW_CAPTURE *daw_ui_capture(const DAW_PROJECT *p,
       (*armed)++;
     }
   }
-  DAW_CAPTURE *c = n || midi ? daw_capture_new(n, midi != 0) : NULL;
+  n_midi = n_midi < DAW_CAPTURE_MIDI ? n_midi : DAW_CAPTURE_MIDI;
+  DAW_CAPTURE *c = n || n_midi ? daw_capture_new(n, n_midi != 0) : NULL;
   for (uint32_t k = 0; c && k < n; k++) {
     DAW_CAPTURE_LANE *l = &c->lane[k];
     l->track_id = on[k]->id;
@@ -39,7 +40,10 @@ DAW_CAPTURE *daw_ui_capture(const DAW_PROJECT *p,
   }
   if (c) {
     c->tail = tail;
-    c->midi_track = midi;
+    for (size_t k = 0; k < n_midi; k++) {
+      c->midi_track[k] = midi[k];
+    }
+    c->n_midi = (uint32_t)n_midi;
     c->midi_latency = midi_latency;
   }
   return c;
@@ -119,8 +123,9 @@ typedef struct {
   float velocity;
 } TAKE_NOTE;
 
-/* the ons and offs paired into notes; how many, -1 out of memory */
-static long pair_notes(const DAW_CAPTURE *c, TAKE_NOTE **out) {
+/* MIDI lane `lane`'s ons and offs paired into notes; how many, -1 out
+ * of memory */
+static long pair_notes(const DAW_CAPTURE *c, int lane, TAKE_NOTE **out) {
   const uint32_t n = atomic_load_explicit(&c->n_notes, memory_order_acquire);
   TAKE_NOTE *v = malloc(((size_t)n / 2 + 129) * sizeof(*v));
   if (!v) {
@@ -134,6 +139,9 @@ static long pair_notes(const DAW_CAPTURE *c, TAKE_NOTE **out) {
   }
   for (uint32_t i = 0; i < n; i++) {
     const DAW_CAPTURE_NOTE *e = &c->notes[i];
+    if (e->lane != lane) {
+      continue;
+    }
     const uint8_t pi = e->pitch & 0x7f;
     last = e->tick > last ? e->tick : last;
     if (open[pi] >= 0) { /* its off, or struck again without one */
@@ -253,11 +261,11 @@ static int put_ctls(DAW_HISTORY *h, DAW_CLIP *cl, const TAKE_CTL *v, size_t n) {
   return 1;
 }
 
-/* the take's controllers (pass < 0: every pass's) with ticks in [a, b) --
- * punch's too -- each into the clip `clip` gives it (-1 none); out (n of
- * them) by clip, lane and tick; how many, -1 out of memory */
-static long take_ctls(const DAW_CAPTURE *c, int pass, int64_t a, int64_t b,
-                      const int64_t *punch,
+/* MIDI lane `lane`'s controllers (pass < 0: every pass's) with ticks in
+ * [a, b) -- punch's too -- each into the clip `clip` gives it (-1 none);
+ * out (n of them) by clip, lane and tick; how many, -1 out of memory */
+static long take_ctls(const DAW_CAPTURE *c, int lane, int pass, int64_t a,
+                      int64_t b, const int64_t *punch,
                       int (*clip)(const void *u, int64_t tick), const void *u,
                       TAKE_CTL **out) {
   const uint32_t n =
@@ -269,7 +277,8 @@ static long take_ctls(const DAW_CAPTURE *c, int pass, int64_t a, int64_t b,
   long got = 0;
   for (uint32_t i = 0; i < n; i++) {
     const DAW_CAPTURE_CTL *e = &c->ctls[i];
-    if ((pass >= 0 && e->pass != pass) || e->tick < a || e->tick >= b ||
+    if (e->lane != lane || (pass >= 0 && e->pass != pass) || e->tick < a ||
+        e->tick >= b ||
         (punch && (e->tick < punch[0] || e->tick >= punch[1]))) {
       continue;
     }
@@ -311,12 +320,13 @@ static int put_take_ctls(DAW_HISTORY *h, DAW_TRACK *t, const TAKE_CTL *v,
 int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                       const DAW_CAPTURE *c, const int64_t *punch,
                       int64_t span[2]) {
-  if (!c->notes || t->kind != DAW_TRACK_MIDI) {
+  const int lane = daw_capture_midi_lane(c, t->id);
+  if (!c->notes || t->kind != DAW_TRACK_MIDI || lane < 0) {
     return 0;
   }
   static int64_t run[DAW_CAPTURE_MARKS][2];
   TAKE_NOTE *v;
-  const long n = pair_notes(c, &v);
+  const long n = pair_notes(c, lane, &v);
   if (n < 0) {
     return -1;
   }
@@ -377,8 +387,8 @@ int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
    * note started: a stretch of knobs alone is played, not kept) */
   TAKE_CTL *cv = NULL;
   const long nc = placed < 0 ? 0
-                             : take_ctls(c, -1, INT64_MIN, INT64_MAX, punch,
-                                         clip_of_track, t, &cv);
+                             : take_ctls(c, lane, -1, INT64_MIN, INT64_MAX,
+                                         punch, clip_of_track, t, &cv);
   if (nc < 0 || (nc > 0 && !put_take_ctls(h, t, cv, nc))) {
     placed = -1;
   }
@@ -465,7 +475,8 @@ int daw_ui_take_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
 
 int daw_ui_take_note_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                            const DAW_CAPTURE *c, const int64_t *punch) {
-  if (!c->notes || t->kind != DAW_TRACK_MIDI) {
+  const int ml = daw_capture_midi_lane(c, t->id);
+  if (!c->notes || t->kind != DAW_TRACK_MIDI || ml < 0) {
     return 0;
   }
   /* each mark's stretch in ticks */
@@ -491,7 +502,7 @@ int daw_ui_take_note_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
     return 0;
   }
   TAKE_NOTE *v;
-  const long n = pair_notes(c, &v);
+  const long n = pair_notes(c, ml, &v);
   if (n < 0 || !keep_old(h, t, lo, hi)) {
     free(n < 0 ? NULL : v);
     return -1;
@@ -517,7 +528,7 @@ int daw_ui_take_note_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
     }
     TAKE_CTL *cv = NULL;
     const long nc =
-        cl ? take_ctls(c, (int)m, a, b, punch, the_clip, NULL, &cv) : 0;
+        cl ? take_ctls(c, ml, (int)m, a, b, punch, the_clip, NULL, &cv) : 0;
     if (nc < 0 || (nc > 0 && !put_ctls(h, cl, cv, (size_t)nc))) {
       cl = NULL;
     }

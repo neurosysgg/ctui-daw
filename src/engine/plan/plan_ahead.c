@@ -70,11 +70,12 @@ void daw_plan_ahead_tracks(const DAW_PROJECT *p, uint32_t keep,
                            uint8_t *ahead) {
   for (size_t i = 0; i < p->n_tracks; i++) {
     const DAW_TRACK *t = p->tracks[i];
-    /* an input (armed, monitored: an audio track with one routed), the
-     * MIDI keyboard's, a return (every track's sends meet there), a MIDI
-     * Out's */
+    /* an input (armed, monitored: an audio track with one routed, a
+     * MIDI track on In), the MIDI keyboard's, a return (every track's
+     * sends meet there), a MIDI Out's */
     ahead[i] = t->kind != DAW_TRACK_RETURN && !t->arm && t->id != keep &&
                !(t->kind == DAW_TRACK_AUDIO && t->input.source) &&
+               !(t->kind == DAW_TRACK_MIDI && t->monitor == DAW_MONITOR_IN) &&
                !chain_sends(&t->chain);
   }
   for (size_t i = 0; i < p->n_tracks; i++) {

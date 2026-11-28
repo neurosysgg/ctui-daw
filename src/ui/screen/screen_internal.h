@@ -107,6 +107,9 @@ uint32_t *daw_screen_mini(SCREEN *s, int w, int h);
 int daw_screen_scroll_at(int pos, int len, int total, int shown);
 void daw_screen_select_track(SCREEN *s, int i);
 void daw_screen_route(SCREEN *s);
+int daw_screen_listens(const SCREEN *s, uint32_t id);
+int daw_screen_hears(const SCREEN *s, uint32_t id, uint8_t port,
+                     uint8_t channel);
 /* a level with a held peak, METER_W cells */
 void daw_screen_meter(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                       DAW_METER m);

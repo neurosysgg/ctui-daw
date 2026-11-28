@@ -471,6 +471,24 @@ static int read_input(DAW_TRACK *t, const CTUI_JSON *tv) {
   return 1;
 }
 
+/* a MIDI track's input and monitoring (m3; none in older files: every
+ * port's every channel, Auto) */
+static int read_midi_in(DAW_TRACK *t, const CTUI_JSON *tv) {
+  const CTUI_JSON *in = ctui_json_get(tv, "midi_in");
+  const char *port = ctui_json_str(ctui_json_get(in, "port"), "");
+  if (port[0] && !(t->midi_in = strdup(port))) {
+    return 0;
+  }
+  const uint32_t ch = ctui_json_uint(ctui_json_get(in, "channel"), 0);
+  t->midi_channel = (uint8_t)(ch <= 16 ? ch : 0);
+  const char *mon = ctui_json_str(ctui_json_get(tv, "monitor"), "auto");
+  t->monitor = !strcmp(mon, "in")    ? DAW_MONITOR_IN
+               : !strcmp(mon, "off") ? DAW_MONITOR_OFF
+                                     : DAW_MONITOR_AUTO;
+  t->arm = ctui_json_bool(ctui_json_get(tv, "arm"), 0);
+  return 1;
+}
+
 /* a track's automation lanes (d5c): a target gone, or a broken entry,
  * skipped */
 static int read_automation(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
@@ -594,7 +612,8 @@ int daw_reader_tracks(READER *r, const CTUI_JSON *v) {
     t->color = daw_color_parse(ctui_json_str(ctui_json_get(tv, "color"), ""));
     const int lane_rows = ctui_json_int(ctui_json_get(tv, "lane_rows"), 0);
     t->lane_rows = lane_rows < 0 ? 0 : lane_rows > 64 ? 64 : lane_rows;
-    if (t->kind == DAW_TRACK_AUDIO && !read_input(t, tv)) {
+    if ((t->kind == DAW_TRACK_AUDIO && !read_input(t, tv)) ||
+        (t->kind == DAW_TRACK_MIDI && !read_midi_in(t, tv))) {
       fail(r, "%s", "out of memory");
       return 0;
     }

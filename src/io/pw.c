@@ -944,6 +944,28 @@ static void pw_realtime(void *v, pthread_t t) {
   pw_thread_loop_unlock(p->loop);
 }
 
+static size_t pw_midi_sources(void *d, DAW_DRIVER_PORT *out, size_t max) {
+  PW *p = d;
+  size_t n = 0;
+  pw_thread_loop_lock(p->loop);
+  if (p->midi) {
+    daw_pw_midi_sources(p->midi, out, max, &n);
+  }
+  pw_thread_loop_unlock(p->loop);
+  return n;
+}
+
+static void pw_midi_in_patch(void *d, const char *const *names, size_t n) {
+  PW *p = d;
+  pw_thread_loop_lock(p->loop);
+  if (p->midi) {
+    daw_pw_midi_patch(p->midi, names, n);
+  }
+  pw_thread_loop_unlock(p->loop);
+}
+
 const DAW_DRIVER_KIND daw_driver_pipewire = {
-    pw_open,  pw_close,  pw_active,   pw_info,       pw_midi_inputs, pw_sources,
-    pw_patch, pw_thread, pw_realtime, pw_midi_ports, pw_midi_patch};
+    pw_open,         pw_close,      pw_active,     pw_info,
+    pw_midi_inputs,  pw_sources,    pw_patch,      pw_thread,
+    pw_realtime,     pw_midi_ports, pw_midi_patch, pw_midi_sources,
+    pw_midi_in_patch};

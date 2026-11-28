@@ -114,7 +114,7 @@ typedef enum {
   CMD_METRONOME,
   CMD_NOTE,
   CMD_PARAM,
-  CMD_MIDI_TRACK,
+  CMD_MIDI_LISTEN,
   CMD_PREVIEW,
   CMD_RECORD,
   CMD_MIXER,
@@ -127,13 +127,14 @@ typedef enum {
 
 typedef struct {
   CMD_KIND kind;
-  int on;
+  int on; /* CMD_MIDI_LISTEN's port | channel << 8 | play << 16 */
   SONG *song;
   int64_t a, b;      /* CMD_LOCATE's tick, CMD_LOOP's range */
   uint32_t track_id; /* CMD_NOTE's, CMD_MIXER's; CMD_PARAM's device id;
                       * CMD_CHAIN's and CMD_CHAIN_SEND's rack id */
-  uint32_t index;    /* CMD_PARAM's; CMD_SEND's return; a chain's */
-  uint32_t k;        /* CMD_CHAIN_SEND's return */
+  uint32_t index;    /* CMD_PARAM's; CMD_SEND's return; a chain's;
+                      * CMD_MIDI_LISTEN's listener */
+  uint32_t k;        /* CMD_CHAIN_SEND's return; CMD_MIDI_LISTEN's count */
   float value;       /* CMD_PARAM's; CMD_MIXER's and CMD_CHAIN's volume */
   float pan;         /* CMD_MIXER's, CMD_CHAIN's */
   int solo;          /* CMD_TRACK's and CMD_CHAIN's (on: mute) */
@@ -151,6 +152,18 @@ typedef struct {
   uint32_t device;
   uint8_t slot, len, b[3];
 } MOUT;
+
+/* a live MIDI note sounding (m3): the port, channel and pitch it came
+ * on, the track it plays (its id) and its id there, whether it's heard
+ * (else recorded only) and held by its channel's sustain pedal */
+#define LIVE_NOTES 256
+typedef struct {
+  uint32_t track, id;
+  uint8_t port, channel, pitch, play, sustained;
+} LIVE_NOTE;
+
+/* the ports live MIDI comes on: the unnamed ones' 0, the slots' */
+#define LIVE_PORTS (DAW_MIDI_IN_SLOTS + 1)
 
 /* a note a slot's hardware is sounding: whose, and when its on went */
 typedef struct {
@@ -254,9 +267,9 @@ struct DAW_ENGINE {
   enum { CAP_WAIT, CAP_RUN, CAP_TAIL } cap_state;
   uint32_t cap_tail;
   /* the notes recorded and sounding (d4c), their velocities: struck
-   * again after a jump */
-  uint64_t rec_held[2];
-  float rec_vel[128];
+   * again after a jump; a MIDI lane's each (m3) */
+  uint64_t rec_held[DAW_CAPTURE_MIDI][2];
+  float rec_vel[DAW_CAPTURE_MIDI][128];
   UDSP_OSC click;
   UDSP_RAMP click_env;
   float load;
@@ -272,17 +285,19 @@ struct DAW_ENGINE {
   DAW_PREVIEW *preview;
   UDSP_SAMPLE preview_smp;
   UDSP_SAMPLER_VOICE preview_voice;
-  /* live MIDI: this cycle's events (daw_engine_midi), the track they
-   * play (an id), and by pitch the track each sounding note went to, so
-   * its note off follows it there; the sustain pedal's held offs */
+  /* live MIDI: this cycle's events (daw_engine_midi), the tracks
+   * hearing them (m3; those staged by CMD_MIDI_LISTEN until the last),
+   * the notes sounding -- each on its track until its off --, and the
+   * sustain pedals down (a port's, a bit a channel) */
   DAW_MIDI_EVENT live[DAW_ENGINE_MIDI];
   uint32_t n_live, next_live;
-  uint32_t midi_track;
-  uint32_t live_track[128];
-  uint32_t live_id[128]; /* a sounding live note's id (its off carries it) */
+  DAW_ENGINE_LISTENER listen[DAW_ENGINE_LISTENERS],
+      listen_next[DAW_ENGINE_LISTENERS];
+  uint32_t n_listen;
+  LIVE_NOTE lnote[LIVE_NOTES];
+  uint32_t n_lnote;
   uint32_t next_live_id; /* the last one given, DAW_NOTE_ID_LIVE off */
-  uint64_t live_on[2], sustained[2];
-  int sustain;
+  uint16_t sustain[LIVE_PORTS];
   /* MIDI going out (m4a): the output's clock (frames processed; the
    * last cycle's first frame), the graph's output latency
    * (daw_engine_midi_delay's), the queue by due, what each slot's

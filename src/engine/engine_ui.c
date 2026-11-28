@@ -372,8 +372,28 @@ int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev) {
   return send(e, (CMD){.kind = CMD_NOTE, .track_id = track_id, .ev = ev});
 }
 
+/* a listener a command, staged (index); the last (k of them, index k -
+ * 1; none: index 0, k 0) puts them in place at once */
+int daw_engine_midi_listen(DAW_ENGINE *e, const DAW_ENGINE_LISTENER *l,
+                           size_t n) {
+  n = n < DAW_ENGINE_LISTENERS ? n : DAW_ENGINE_LISTENERS;
+  if (daw_ring_space(&e->cmds) < (n ? n : 1)) {
+    return 0;
+  }
+  for (size_t i = 0; i < n; i++) {
+    send(e,
+         (CMD){.kind = CMD_MIDI_LISTEN,
+               .track_id = l[i].track_id,
+               .index = (uint32_t)i,
+               .k = (uint32_t)n,
+               .on = l[i].port | l[i].channel << 8 | (l[i].play != 0) << 16});
+  }
+  return n || send(e, (CMD){.kind = CMD_MIDI_LISTEN});
+}
+
 int daw_engine_midi_track(DAW_ENGINE *e, uint32_t track_id) {
-  return send(e, (CMD){.kind = CMD_MIDI_TRACK, .track_id = track_id});
+  const DAW_ENGINE_LISTENER l = {track_id, DAW_MIDI_PORT_ANY, 0, 1};
+  return daw_engine_midi_listen(e, &l, track_id ? 1 : 0);
 }
 
 size_t daw_engine_midi_seen(DAW_ENGINE *e, DAW_MIDI_EVENT *out, size_t max) {

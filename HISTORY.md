@@ -2,6 +2,48 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 132: m3, MIDI in per track (2026-11-28)
+
+m3 (notes/daw.md "m3: the calls", "m3 built"). The user picked the
+recommended options: armed tracks hear their input, several at once,
+and so do tracks on Monitor In; with no MIDI track armed, the selected one
+does. A new track takes All ins. Each armed track records its own take.
+The computer keyboard is a port of its own. Each MIDI track has an input
+now: a port (or All ins, the computer keyboard, none) and a channel
+(or all). ctrl+shift+I picks the port, then the channel.
+Monitoring works on MIDI tracks too: Off records without playing. The
+driver tags every event with the port it came on. PipeWire's MIDI-in filter
+has a port for each of 8 named slots beside the catch-all one, and moves a
+source's link when the patch names it. The engine's live notes are a pool
+keyed by port, channel and pitch, so one keyboard can play two tracks
+(each note its own id), and two keyboards the same pitch. The pedal and
+All Notes Off act per port and channel. The capture has a MIDI lane per
+recording track.
+Found on the way: a MIDI track's arm was saved but never loaded back.
+A note off from a source whose slot moved under a held key would have
+left the note stuck. An off that matches no note from its own port now
+ends the channel's pitch from any port. plan_test's "a MIDI track on In,
+unarmed: not monitored" was the old meaning, and now says monitored.
+
+Tests: live_test (26): a port's note to the track taking it alone, port 2's
+channel 3 to both tracks, another channel not, the keyboard-only and
+record-only listeners silent, the pedal of another channel holding
+nothing and its own to its release, one pitch from two ports a note each,
+CC 123 per port and channel, an off from a moved port, all under
+rt_guard. record_test: two tracks recording from two ports, each lane
+what its track heard, the keyboard's on its track, each take its own
+notes. ui_test: the slots (one port shared), who listens (nothing armed:
+the selected; armed and In; Off record-only; an audio track armed: the
+selected plays, unrecorded; No input nothing), who records, the labels.
+project_test: the round trip, the defaults saying nothing. driver_test
+(`make test-pw`, PipeWire 1.6): the test keyboard among the sources, its
+notes on slot 0, then on 3 once named, then on 0 again. screens.py: a
+new case, midiin (the picker, the channel, armed, In). Every other case
+differs only in a MIDI track's second row ("● Auto All ins"; the
+monitoring shown), and bandslp and intotrack in their load meters (0 %
+against 1 %). make check clean, make test-pw clean. No golden moved.
+Not tried on the user's hardware yet.
+
 ## Session 131: m4b, the MIDI clock; m4c, the External Instrument (2026-11-28)
 
 The clock out (notes/daw.md "m4b built"). 24 clocks a quarter note on the

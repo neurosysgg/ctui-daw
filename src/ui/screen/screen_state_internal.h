@@ -355,9 +355,10 @@ typedef struct {
   int track;       /* the selected one's index */
   int lane_take;   /* its take lane selected (d4d), -1 its own lane */
   uint32_t sel_id; /* its id */
-  /* where the keyboard's and MIDI's notes go (daw_screen_route): an
-   * armed MIDI track, else the selected one */
-  uint32_t play_id;
+  /* the tracks hearing the MIDI in and the keyboard (daw_screen_route,
+   * m3: ui/inputs.h's daw_ui_midi_listen), as last sent */
+  DAW_ENGINE_LISTENER listen[DAW_ENGINE_LISTENERS];
+  size_t n_listen;
   uint32_t ahead_kept; /* the track last asked to be kept live (a4) */
   struct {
     uint32_t id;
@@ -459,6 +460,17 @@ typedef struct {
   size_t n_mpatch;
   uint32_t in_device;
   long long mdelay_ms;
+  /* MIDI in (m3): the hardware's MIDI sources (refreshed with the
+   * sources), the input patch last sent; the picker for a MIDI track's
+   * input (in_track's; the box's), its port picked first (in_midi 1),
+   * then its channel (2: in_midi_port the port's choice, -1 every port,
+   * -2 the keyboard) */
+  DAW_DRIVER_PORT msrcs[DAW_DRIVER_PORTS];
+  DAW_UI_PORT ui_msrcs[DAW_DRIVER_PORTS];
+  size_t n_msrcs;
+  char mipatch[DAW_MIDI_IN_SLOTS][96];
+  size_t n_mipatch;
+  int in_midi, in_midi_port;
   /* the MIDI outputs' list (m4b; the picker's box again): the clock on
    * or off per port, the box open on it; an External Instrument's Audio
    * From (m4c: in_device's source, the box the input picker's) */

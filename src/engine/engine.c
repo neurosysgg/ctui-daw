@@ -52,24 +52,29 @@ static void bit_set(uint64_t *set, uint8_t pitch, int on) {
 
 /* recording MIDI (capture.h): track's notes as heard while the capture
  * runs, at the tick the performer heard (the latency back, not before
- * the pass began) */
+ * the pass began), on the track's MIDI lane (none: not recorded) */
 static void rec_note(DAW_ENGINE *e, uint32_t track, int on, uint8_t p,
                      float velocity) {
   DAW_CAPTURE *c = e->cap;
-  if (!c || e->cap_state != CAP_RUN || !c->notes || !e->song || !track ||
-      track != c->midi_track || (!on && !bit(e->rec_held, p))) {
+  const int lane = c ? daw_capture_midi_lane(c, track) : -1;
+  if (lane < 0 || e->cap_state != CAP_RUN || !c->notes || !e->song) {
+    return;
+  }
+  uint64_t *held = e->rec_held[lane];
+  if (!on && !bit(held, p)) {
     return;
   }
   int64_t q = e->pos - c->midi_latency;
   q = q < e->rec_from ? e->rec_from : q;
   const int64_t tick = daw_tempo_map_tick(&e->song->score->tempo, q);
-  if (bit(e->rec_held, p)) {
-    daw_capture_note(c, tick, 0, p, 0.0f); /* struck again: its off first */
-    bit_set(e->rec_held, p, 0);
+  if (bit(held, p)) {
+    /* struck again: its off first */
+    daw_capture_note(c, (uint32_t)lane, tick, 0, p, 0.0f);
+    bit_set(held, p, 0);
   }
   if (on) {
-    bit_set(e->rec_held, p, daw_capture_note(c, tick, 1, p, velocity));
-    e->rec_vel[p] = velocity;
+    bit_set(held, p, daw_capture_note(c, (uint32_t)lane, tick, 1, p, velocity));
+    e->rec_vel[lane][p] = velocity;
   }
 }
 
@@ -77,8 +82,9 @@ static void rec_note(DAW_ENGINE *e, uint32_t track, int on, uint8_t p,
  * capture runs, at the tick the notes would be, as its clip lane's value */
 static void rec_ctl(DAW_ENGINE *e, uint32_t track, const DAW_CTL_EVENT *ev) {
   DAW_CAPTURE *c = e->cap;
-  if (!c || e->cap_state != CAP_RUN || !c->ctls || !e->song || !track ||
-      track != c->midi_track || ev->kind == DAW_EV_POLY_PRESSURE) {
+  const int lane = c ? daw_capture_midi_lane(c, track) : -1;
+  if (lane < 0 || e->cap_state != CAP_RUN || !c->ctls || !e->song ||
+      ev->kind == DAW_EV_POLY_PRESSURE) {
     return;
   }
   int64_t q = e->pos - c->midi_latency;
@@ -87,7 +93,7 @@ static void rec_ctl(DAW_ENGINE *e, uint32_t track, const DAW_CTL_EVENT *ev) {
   const float v = ev->kind == DAW_EV_BEND      ? (ev->value + 1.0f) * 0.5f
                   : ev->kind == DAW_EV_PROGRAM ? (float)ev->number / 127.0f
                                                : ev->value;
-  daw_capture_ctl(c, tick, ev->kind,
+  daw_capture_ctl(c, (uint32_t)lane, tick, ev->kind,
                   ev->kind == DAW_EV_CC ? (uint8_t)ev->number : 0, v);
 }
 
@@ -98,9 +104,11 @@ static void rec_cut(DAW_ENGINE *e) {
     return;
   }
   const int64_t tick = daw_tempo_map_tick(&e->song->score->tempo, e->pos);
-  for (int p = 0; p < 128; p++) {
-    if (bit(e->rec_held, (uint8_t)p)) {
-      daw_capture_note(e->cap, tick, 0, (uint8_t)p, 0.0f);
+  for (uint32_t l = 0; l < e->cap->n_midi && l < DAW_CAPTURE_MIDI; l++) {
+    for (int p = 0; p < 128; p++) {
+      if (bit(e->rec_held[l], (uint8_t)p)) {
+        daw_capture_note(e->cap, l, tick, 0, (uint8_t)p, 0.0f);
+      }
     }
   }
 }
@@ -112,10 +120,13 @@ static void rec_resume(DAW_ENGINE *e) {
     return;
   }
   const int64_t tick = daw_tempo_map_tick(&e->song->score->tempo, e->pos);
-  for (int p = 0; p < 128; p++) {
-    if (bit(e->rec_held, (uint8_t)p)) {
-      bit_set(e->rec_held, (uint8_t)p,
-              daw_capture_note(e->cap, tick, 1, (uint8_t)p, e->rec_vel[p]));
+  for (uint32_t l = 0; l < e->cap->n_midi && l < DAW_CAPTURE_MIDI; l++) {
+    for (int p = 0; p < 128; p++) {
+      if (bit(e->rec_held[l], (uint8_t)p)) {
+        bit_set(
+            e->rec_held[l], (uint8_t)p,
+            daw_capture_note(e->cap, l, tick, 1, (uint8_t)p, e->rec_vel[l][p]));
+      }
     }
   }
 }
@@ -322,7 +333,16 @@ static void commands(DAW_ENGINE *e) {
         return;
       }
       if (e->song && daw_engine_track_index(e->song, c->track_id, &t)) {
-        note(e->song, (uint32_t)t, &c->ev);
+        /* a track hearing the keyboard with its monitoring off: recorded,
+         * not played (m3) */
+        int play = 1;
+        for (uint32_t i = 0; i < e->n_listen; i++) {
+          play =
+              e->listen[i].track_id == c->track_id ? e->listen[i].play : play;
+        }
+        if (play || c->ev.on > 1) {
+          note(e->song, (uint32_t)t, &c->ev);
+        }
         if (c->ev.on <= 1) {
           rec_note(e, c->track_id, c->ev.on, c->ev.pitch, c->ev.velocity);
         }
@@ -333,8 +353,16 @@ static void commands(DAW_ENGINE *e) {
       }
       break;
     }
-    case CMD_MIDI_TRACK:
-      e->midi_track = c->track_id;
+    case CMD_MIDI_LISTEN:
+      if (c->k && c->index < DAW_ENGINE_LISTENERS) {
+        e->listen_next[c->index] = (DAW_ENGINE_LISTENER){
+            c->track_id, (uint8_t)(c->on & 0xff),
+            (uint8_t)((c->on >> 8) & 0xff), (uint8_t)((c->on >> 16) & 1)};
+      }
+      if (c->index + 1 >= c->k) { /* the last: the list in place */
+        e->n_listen = c->k < DAW_ENGINE_LISTENERS ? c->k : DAW_ENGINE_LISTENERS;
+        memcpy(e->listen, e->listen_next, e->n_listen * sizeof *e->listen);
+      }
       break;
     case CMD_PREVIEW:
       /* the one playing goes back first: wait for room */
@@ -499,10 +527,35 @@ static void live_note(DAW_ENGINE *e, uint32_t t, const DAW_NOTE_EVENT *ev) {
   }
 }
 
-/* a live MIDI event other than a note to the MIDI track's instruments */
+/* whether listener l hears what came on port and channel (0-15) */
+static int hears(const DAW_ENGINE_LISTENER *l, uint8_t port, uint8_t channel) {
+  return (l->port == DAW_MIDI_PORT_ANY || l->port == port) &&
+         (l->channel == 0 || l->channel == channel + 1);
+}
+
+/* the live note of track's from port, channel and pitch; -1 none */
+static int lnote_find(const DAW_ENGINE *e, uint8_t port, uint8_t channel,
+                      uint8_t pitch, uint32_t track) {
+  for (uint32_t i = 0; i < e->n_lnote; i++) {
+    const LIVE_NOTE *n = &e->lnote[i];
+    if (n->port == port && n->channel == channel && n->pitch == pitch &&
+        n->track == track) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+/* a live MIDI event other than a note to the instruments of the tracks
+ * hearing it (recorded on those recording) */
 static void controller(DAW_ENGINE *e, const DAW_MIDI_EVENT *m, DAW_EV_KIND k) {
-  size_t t;
-  if (e->song && daw_engine_track_index(e->song, e->midi_track, &t)) {
+  for (uint32_t i = 0; e->song && i < e->n_listen; i++) {
+    const DAW_ENGINE_LISTENER *l = &e->listen[i];
+    size_t t;
+    if (!hears(l, m->port, m->channel) ||
+        !daw_engine_track_index(e->song, l->track_id, &t)) {
+      continue;
+    }
     DAW_CTL_EVENT c = {.kind = (uint8_t)k,
                        .channel = m->channel,
                        .number = m->data1,
@@ -510,103 +563,161 @@ static void controller(DAW_ENGINE *e, const DAW_MIDI_EVENT *m, DAW_EV_KIND k) {
     if (k == DAW_EV_PROGRAM) {
       c.id = DAW_EV_NO_BANK;
     } else if (k == DAW_EV_POLY_PRESSURE) {
-      c.id = bit(e->live_on, m->data1 & 0x7f) ? e->live_id[m->data1 & 0x7f] : 0;
+      const int n =
+          lnote_find(e, m->port, m->channel, m->data1 & 0x7f, l->track_id);
+      c.id = n >= 0 ? e->lnote[n].id : 0;
     }
-    daw_plan_ctl(e->song->plan, t, &c);
-    rec_ctl(e, e->midi_track, &c);
+    if (l->play) {
+      daw_plan_ctl(e->song->plan, t, &c);
+    }
+    rec_ctl(e, l->track_id, &c);
   }
 }
 
-/* a live note off, to the track its note on went to */
-static void live_off(DAW_ENGINE *e, uint8_t pitch) {
+/* live note i ended: its off to its track (heard there if it was), the
+ * take's, and its place given up */
+static void lnote_end(DAW_ENGINE *e, uint32_t i) {
+  const LIVE_NOTE n = e->lnote[i];
+  e->lnote[i] = e->lnote[--e->n_lnote];
   size_t t;
-  bit_set(e->live_on, pitch, 0);
-  bit_set(e->sustained, pitch, 0);
-  if (e->song && daw_engine_track_index(e->song, e->live_track[pitch], &t)) {
-    DAW_NOTE_EVENT off = {0, pitch, 0.0f, e->live_id[pitch]};
-    live_note(e, (uint32_t)t, &off);
-    rec_note(e, e->live_track[pitch], 0, pitch, 0.0f);
+  if (e->song && daw_engine_track_index(e->song, n.track, &t)) {
+    if (n.play) {
+      DAW_NOTE_EVENT off = {0, n.pitch, 0.0f, n.id};
+      live_note(e, (uint32_t)t, &off);
+    }
+    rec_note(e, n.track, 0, n.pitch, 0.0f);
   }
 }
 
-static void live_all_off(DAW_ENGINE *e) {
-  for (int p = 0; p < 128; p++) {
-    if (bit(e->live_on, (uint8_t)p)) {
-      live_off(e, (uint8_t)p);
+/* the live notes from port and channel (and pitch: < 0 every one; only
+ * those its pedal holds: sustained) ended */
+static void lnote_end_all(DAW_ENGINE *e, uint8_t port, uint8_t channel,
+                          int pitch, int sustained) {
+  for (uint32_t i = e->n_lnote; i-- > 0;) {
+    const LIVE_NOTE *n = &e->lnote[i];
+    if (n->port == port && n->channel == channel &&
+        (pitch < 0 || n->pitch == pitch) && (!sustained || n->sustained)) {
+      lnote_end(e, i);
     }
   }
-  e->sustain = 0;
+}
+
+/* a live note on: to each track hearing it, an id each */
+static void live_on(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev, uint8_t p) {
+  /* again before its off (or sustained): restruck */
+  lnote_end_all(e, ev->port, ev->channel, p, 0);
+  for (uint32_t i = 0; e->song && i < e->n_listen; i++) {
+    const DAW_ENGINE_LISTENER *l = &e->listen[i];
+    size_t t;
+    if (!hears(l, ev->port, ev->channel) || e->n_lnote == LIVE_NOTES ||
+        !daw_engine_track_index(e->song, l->track_id, &t)) {
+      continue; /* full: that one's missed */
+    }
+    e->next_live_id = (e->next_live_id + 1) & ~DAW_NOTE_ID_LIVE;
+    e->next_live_id += !e->next_live_id;
+    LIVE_NOTE *n = &e->lnote[e->n_lnote++];
+    *n = (LIVE_NOTE){l->track_id,
+                     DAW_NOTE_ID_LIVE | e->next_live_id,
+                     ev->port,
+                     ev->channel,
+                     p,
+                     l->play,
+                     0};
+    if (l->play) {
+      DAW_NOTE_EVENT on = {1, p, ev->value, n->id};
+      live_note(e, (uint32_t)t, &on);
+    }
+    rec_note(e, l->track_id, 1, p, ev->value);
+  }
+}
+
+/* whether a live note from port and channel sounds at pitch */
+static int lnote_from(const DAW_ENGINE *e, uint8_t port, uint8_t channel,
+                      uint8_t pitch) {
+  for (uint32_t i = 0; i < e->n_lnote; i++) {
+    const LIVE_NOTE *n = &e->lnote[i];
+    if (n->port == port && n->channel == channel && n->pitch == pitch) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* ... from any port */
+static int lnote_any(const DAW_ENGINE *e, uint8_t channel, uint8_t pitch) {
+  for (uint32_t i = 0; i < e->n_lnote; i++) {
+    if (e->lnote[i].channel == channel && e->lnote[i].pitch == pitch) {
+      return 1;
+    }
+  }
+  return 0;
 }
 
 static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
   daw_ring_push(&e->seen, ev); /* full: the UI misses it, nothing else */
-  uint8_t p = ev->data1 & 0x7f;
+  const uint8_t p = ev->data1 & 0x7f;
+  const uint8_t port = ev->port < LIVE_PORTS ? ev->port : 0;
+  const uint8_t ch = ev->channel & 15;
+  const DAW_MIDI_EVENT m = {ev->offset, ev->kind,  ch,
+                            ev->data1,  ev->value, port};
   /* a learned controller is its mapping's alone -- but a note's off goes
    * where its on went, when that was before the note was learned */
-  if (e->song && !(ev->kind == DAW_MIDI_NOTE_OFF && bit(e->live_on, p))) {
+  if (e->song && !(m.kind == DAW_MIDI_NOTE_OFF && lnote_any(e, ch, p))) {
     /* a learned controller's device is a live track's (plan.h's
      * daw_plan_ahead_tracks) */
-    if (daw_plan_learn(e->song->plan, ev)) {
+    if (daw_plan_learn(e->song->plan, &m)) {
       return;
     }
   }
-  switch (ev->kind) {
-  case DAW_MIDI_NOTE_ON: {
-    size_t t;
-    if (bit(e->live_on, p)) {
-      live_off(e, p); /* again before its off (or sustained): restruck */
-    }
-    if (e->song && daw_engine_track_index(e->song, e->midi_track, &t)) {
-      e->next_live_id = (e->next_live_id + 1) & ~DAW_NOTE_ID_LIVE;
-      e->next_live_id += !e->next_live_id;
-      e->live_id[p] = DAW_NOTE_ID_LIVE | e->next_live_id;
-      DAW_NOTE_EVENT on = {1, p, ev->value, e->live_id[p]};
-      live_note(e, (uint32_t)t, &on);
-      rec_note(e, e->midi_track, 1, p, ev->value);
-      e->live_track[p] = e->midi_track;
-      bit_set(e->live_on, p, 1);
+  const uint16_t pedal = (uint16_t)(1u << ch);
+  switch (m.kind) {
+  case DAW_MIDI_NOTE_ON:
+    live_on(e, &m, p);
+    break;
+  case DAW_MIDI_NOTE_OFF: {
+    /* none from its port: its on came before the port moved slot (the
+     * patch changed under a held key) -- the channel's pitch from any */
+    const int any = !lnote_from(e, port, ch, p);
+    for (uint32_t i = e->n_lnote; i-- > 0;) {
+      LIVE_NOTE *n = &e->lnote[i];
+      if ((!any && n->port != port) || n->channel != ch || n->pitch != p) {
+        continue;
+      }
+      if (e->sustain[port] & pedal) {
+        n->sustained = 1;
+      } else {
+        lnote_end(e, i);
+      }
     }
     break;
   }
-  case DAW_MIDI_NOTE_OFF:
-    if (!bit(e->live_on, p)) {
-      break;
-    }
-    if (e->sustain) {
-      bit_set(e->sustained, p, 1);
-    } else {
-      live_off(e, p);
-    }
-    break;
   case DAW_MIDI_CC:
-    if (ev->data1 == DAW_MIDI_CC_SUSTAIN) {
-      int down = ev->value >= 0.5f;
-      if (e->sustain && !down) {
-        for (int k = 0; k < 128; k++) {
-          if (bit(e->sustained, (uint8_t)k)) {
-            live_off(e, (uint8_t)k);
-          }
-        }
+    if (m.data1 == DAW_MIDI_CC_SUSTAIN) {
+      if (m.value >= 0.5f) {
+        e->sustain[port] |= pedal;
+      } else {
+        e->sustain[port] &= (uint16_t)~pedal;
+        lnote_end_all(e, port, ch, -1, 1);
       }
-      e->sustain = down;
-    } else if (ev->data1 == DAW_MIDI_CC_ALL_NOTES_OFF ||
-               ev->data1 == DAW_MIDI_CC_ALL_SOUND_OFF) {
-      live_all_off(e);
+    } else if (m.data1 == DAW_MIDI_CC_ALL_NOTES_OFF ||
+               m.data1 == DAW_MIDI_CC_ALL_SOUND_OFF) {
+      e->sustain[port] &= (uint16_t)~pedal;
+      lnote_end_all(e, port, ch, -1, 0);
     } else {
-      controller(e, ev, DAW_EV_CC);
+      controller(e, &m, DAW_EV_CC);
     }
     break;
   case DAW_MIDI_PRESSURE:
-    controller(e, ev, DAW_EV_PRESSURE);
+    controller(e, &m, DAW_EV_PRESSURE);
     break;
   case DAW_MIDI_BEND:
-    controller(e, ev, DAW_EV_BEND);
+    controller(e, &m, DAW_EV_BEND);
     break;
   case DAW_MIDI_POLY_PRESSURE:
-    controller(e, ev, DAW_EV_POLY_PRESSURE);
+    controller(e, &m, DAW_EV_POLY_PRESSURE);
     break;
   case DAW_MIDI_PROGRAM:
-    controller(e, ev, DAW_EV_PROGRAM);
+    controller(e, &m, DAW_EV_PROGRAM);
     break;
   default:
     break;

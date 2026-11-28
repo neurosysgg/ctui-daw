@@ -50,9 +50,11 @@ static int begin_take(SCREEN *s) {
     most = lat[k] > most ? lat[k] : most;
   }
   uint32_t armed;
-  const uint32_t midi = daw_screen_midi_rec(s);
+  uint32_t midi_ids[DAW_CAPTURE_MIDI];
+  const size_t midi =
+      daw_ui_midi_rec(s->p, s->sel_id, midi_ids, DAW_CAPTURE_MIDI);
   DAW_CAPTURE *c = daw_ui_capture(s->p, lat, (uint32_t)most + info.quantum,
-                                  midi, out, &armed);
+                                  midi_ids, midi, out, &armed);
   if (!c && !armed && !midi && s->auto_arm) {
     /* nothing to take: the automation alone recorded (d5c3) */
     snprintf(s->msg, sizeof s->msg, "Recording automation (no track armed).");
@@ -169,8 +171,7 @@ static void place(SCREEN *s, DAW_TAKE *t) {
   int64_t span[2] = {INT64_MAX, INT64_MIN};
   const char *name = "";
   int notes = 0, takes = 0;
-  daw_screen_edit(s, c->n_lanes + (c->midi_track != 0) > 1 ? "Record tracks"
-                                                           : "Record");
+  daw_screen_edit(s, c->n_lanes + c->n_midi > 1 ? "Record tracks" : "Record");
   for (uint32_t k = 0; k < c->n_lanes; k++) {
     DAW_TRACK *tr = track_by_id(s, c->lane[k].track_id);
     lost += atomic_load(&c->lane[k].lost);
@@ -199,15 +200,22 @@ static void place(SCREEN *s, DAW_TAKE *t) {
     tracks += made > 0;
     name = tr->name;
   }
-  DAW_TRACK *mt = c->midi_track ? track_by_id(s, c->midi_track) : NULL;
-  if (mt && !t->failed) {
+  for (uint32_t k = 0; k < c->n_midi && !t->failed; k++) {
+    DAW_TRACK *mt = track_by_id(s, c->midi_track[k]);
+    if (!mt) {
+      continue;
+    }
     const int lanes = daw_ui_take_note_lanes(s->h, s->p, mt, c, punch);
     takes += lanes > 0 ? lanes : 0;
-    notes = lanes >= 0 ? daw_ui_take_notes(s->h, s->p, mt, c, punch, span) : -1;
-    if (notes < 0) {
+    const int got =
+        lanes >= 0 ? daw_ui_take_notes(s->h, s->p, mt, c, punch, span) : -1;
+    if (got < 0) {
       failed = 1;
       snprintf(err, sizeof err, "out of memory");
-    } else if (notes > 0) {
+      break;
+    }
+    if (got > 0) {
+      notes += got;
       clips++;
       tracks++;
       name = mt->name;
@@ -277,7 +285,7 @@ int daw_screen_recording(const SCREEN *s, uint32_t id) {
     return 0;
   }
   const DAW_CAPTURE *c = s->take->capture;
-  if (c->midi_track == id) {
+  if (daw_capture_midi_lane(c, id) >= 0) {
     return 1;
   }
   for (uint32_t k = 0; k < c->n_lanes; k++) {

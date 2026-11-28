@@ -4,6 +4,7 @@
 static int voice(uint8_t status, uint8_t d1, uint8_t d2, uint32_t offset,
                  DAW_MIDI_EVENT *ev) {
   ev->offset = offset;
+  ev->port = 0; /* the driver's to tag */
   ev->channel = status & 0x0f;
   ev->data1 = d1 & 0x7f;
   d2 &= 0x7f;

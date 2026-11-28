@@ -29,10 +29,15 @@ typedef struct {
   uint32_t id, node;
   int out, midi, physical;
   char alias[96];
+  char name[64]; /* the port's own name: the filter's "midi_in_3" */
 } PORT;
+
+/* the filter's ports: what no slot names (0), then the slots' (m3) */
+#define SLOTS (DAW_MIDI_IN_SLOTS + 1)
 
 typedef struct {
   uint32_t from; /* the source port's id */
+  int to;        /* the filter's port it goes to: 0, or a slot's */
   struct pw_proxy *proxy;
 } LINK;
 
@@ -42,7 +47,7 @@ struct PW_MIDI {
   struct spa_hook registry_listener;
   struct pw_filter *filter;
   struct spa_hook filter_listener;
-  void *port;
+  void *port[SLOTS];
   /* the loop thread's: what the registry showed */
   NODE nodes[MAX_NODES];
   int n_nodes;
@@ -50,17 +55,18 @@ struct PW_MIDI {
   int n_ports;
   LINK links[MAX_LINKS];
   int n_links;
+  char patch[DAW_MIDI_IN_SLOTS][96]; /* the slots' ports, by alias */
   /* the data thread's */
-  uint8_t status; /* MIDI 1.0's running status */
+  uint8_t status[SLOTS]; /* MIDI 1.0's running status, a port's */
   DAW_RING ring;
 };
 
 /* --- the data thread: what came in -------------------------------------- */
 
-static void on_process(void *data, struct spa_io_position *position) {
-  (void)position;
-  PW_MIDI *m = data;
-  struct pw_buffer *b = pw_filter_dequeue_buffer(m->port);
+/* what came on the filter's port k: each event tagged with it */
+static void take_port(PW_MIDI *m, int k) {
+  struct pw_buffer *b =
+      m->port[k] ? pw_filter_dequeue_buffer(m->port[k]) : NULL;
   if (!b) {
     return;
   }
@@ -82,14 +88,23 @@ static void on_process(void *data, struct spa_io_position *position) {
       } else
 #endif
           if (c->type == SPA_CONTROL_Midi) {
-        n = daw_midi_from_bytes(body, size, c->offset, &m->status, ev, 16);
+        n = daw_midi_from_bytes(body, size, c->offset, &m->status[k], ev, 16);
       }
       for (size_t i = 0; i < n; i++) {
+        ev[i].port = (uint8_t)k;
         daw_ring_push(&m->ring, &ev[i]); /* full: dropped */
       }
     }
   }
-  pw_filter_queue_buffer(m->port, b);
+  pw_filter_queue_buffer(m->port[k], b);
+}
+
+static void on_process(void *data, struct spa_io_position *position) {
+  (void)position;
+  PW_MIDI *m = data;
+  for (int k = 0; k < SLOTS; k++) {
+    take_port(m, k);
+  }
 }
 
 uint32_t daw_pw_midi_take(PW_MIDI *m, DAW_MIDI_EVENT *out, uint32_t max) {
@@ -113,13 +128,32 @@ static NODE *node(PW_MIDI *m, uint32_t id) {
   return NULL;
 }
 
-static int linked(const PW_MIDI *m, uint32_t from) {
+/* the link from a source port; -1 none */
+static int link_of(const PW_MIDI *m, uint32_t from) {
   for (int i = 0; i < m->n_links; i++) {
     if (m->links[i].from == from) {
-      return 1;
+      return i;
+    }
+  }
+  return -1;
+}
+
+/* the filter's port a source goes to: the slot naming it, else 0 */
+static int slot_for(const PW_MIDI *m, const PORT *p) {
+  for (int k = 0; k < DAW_MIDI_IN_SLOTS; k++) {
+    if (m->patch[k][0] && !strcmp(m->patch[k], p->alias)) {
+      return k + 1;
     }
   }
   return 0;
+}
+
+static void port_name(int k, char *buf, size_t len) {
+  if (k) {
+    snprintf(buf, len, "midi_in_%d", k);
+  } else {
+    snprintf(buf, len, "midi_in");
+  }
 }
 
 static int source(PW_MIDI *m, const PORT *p, uint32_t self) {
@@ -128,30 +162,46 @@ static int source(PW_MIDI *m, const PORT *p, uint32_t self) {
          (p->physical || (n && n->bridge)) && !strstr(p->alias, "Midi Through");
 }
 
-/* every source not linked yet, once the filter's own port is known */
+/* every source linked to the filter's port its slot says (a link to
+ * another undone first), once the filter's own ports are known */
 static void link_all(PW_MIDI *m) {
-  uint32_t self = pw_filter_get_node_id(m->filter), in = SPA_ID_INVALID;
+  uint32_t self = pw_filter_get_node_id(m->filter), in[SLOTS];
   if (self == SPA_ID_INVALID) {
     return;
   }
-  for (int i = 0; i < m->n_ports; i++) {
-    if (m->ports[i].node == self && !m->ports[i].out) {
-      in = m->ports[i].id;
+  for (int k = 0; k < SLOTS; k++) {
+    char want[32];
+    port_name(k, want, sizeof want);
+    in[k] = SPA_ID_INVALID;
+    for (int i = 0; i < m->n_ports; i++) {
+      if (m->ports[i].node == self && !m->ports[i].out &&
+          !strcmp(m->ports[i].name, want)) {
+        in[k] = m->ports[i].id;
+      }
     }
   }
-  if (in == SPA_ID_INVALID) {
-    return;
-  }
-  for (int i = 0; i < m->n_ports && m->n_links < MAX_LINKS; i++) {
+  for (int i = 0; i < m->n_ports; i++) {
     const PORT *p = &m->ports[i];
-    if (!source(m, p, self) || linked(m, p->id)) {
+    if (!source(m, p, self)) {
       continue;
+    }
+    const int to = slot_for(m, p);
+    const int l = link_of(m, p->id);
+    if (l >= 0 && m->links[l].to == to) {
+      continue;
+    }
+    if (l >= 0) { /* to another port of ours: undone */
+      pw_proxy_destroy(m->links[l].proxy);
+      m->links[l] = m->links[--m->n_links];
+    }
+    if (in[to] == SPA_ID_INVALID || m->n_links == MAX_LINKS) {
+      continue; /* its port not shown yet: linked once it is */
     }
     char out_node[16], out_port[16], in_node[16], in_port[16];
     snprintf(out_node, sizeof out_node, "%u", p->node);
     snprintf(out_port, sizeof out_port, "%u", p->id);
     snprintf(in_node, sizeof in_node, "%u", self);
-    snprintf(in_port, sizeof in_port, "%u", in);
+    snprintf(in_port, sizeof in_port, "%u", in[to]);
     struct pw_properties *props = pw_properties_new(
         PW_KEY_LINK_OUTPUT_NODE, out_node, PW_KEY_LINK_OUTPUT_PORT, out_port,
         PW_KEY_LINK_INPUT_NODE, in_node, PW_KEY_LINK_INPUT_PORT, in_port,
@@ -162,6 +212,7 @@ static void link_all(PW_MIDI *m) {
     pw_properties_free(props);
     if (proxy) {
       m->links[m->n_links].from = p->id;
+      m->links[m->n_links].to = to;
       m->links[m->n_links].proxy = proxy;
       m->n_links++;
     }
@@ -201,9 +252,10 @@ static void on_global(void *data, uint32_t id, uint32_t perms, const char *type,
     const char *dir = spa_dict_lookup(props, PW_KEY_PORT_DIRECTION);
     const char *dsp = spa_dict_lookup(props, PW_KEY_FORMAT_DSP);
     const char *phys = spa_dict_lookup(props, PW_KEY_PORT_PHYSICAL);
+    const char *pname = spa_dict_lookup(props, PW_KEY_PORT_NAME);
     const char *alias = spa_dict_lookup(props, PW_KEY_PORT_ALIAS);
     if (!alias) {
-      alias = spa_dict_lookup(props, PW_KEY_PORT_NAME);
+      alias = pname;
     }
     if (!nid || !dir || !has_midi(dsp)) {
       return;
@@ -215,6 +267,7 @@ static void on_global(void *data, uint32_t id, uint32_t perms, const char *type,
     p->midi = 1;
     p->physical = phys && strcmp(phys, "true") == 0;
     snprintf(p->alias, sizeof p->alias, "%s", alias ? alias : "MIDI");
+    snprintf(p->name, sizeof p->name, "%s", pname ? pname : "");
   } else {
     return;
   }
@@ -289,12 +342,18 @@ PW_MIDI *daw_pw_midi_new(struct pw_core *core, const char *name) {
     return NULL;
   }
   pw_filter_add_listener(m->filter, &m->filter_listener, &FILTER, m);
-  m->port = pw_filter_add_port(
-      m->filter, PW_DIRECTION_INPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, 0,
-      pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit raw UMP", PW_KEY_PORT_NAME,
-                        "midi_in", NULL),
-      NULL, 0);
-  if (!m->port ||
+  int ports = 1;
+  for (int k = 0; k < SLOTS; k++) {
+    char pname[32];
+    port_name(k, pname, sizeof pname);
+    m->port[k] = pw_filter_add_port(
+        m->filter, PW_DIRECTION_INPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, 0,
+        pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit raw UMP", PW_KEY_PORT_NAME,
+                          pname, NULL),
+        NULL, 0);
+    ports = ports && m->port[k];
+  }
+  if (!ports ||
       pw_filter_connect(m->filter, PW_FILTER_FLAG_RT_PROCESS, NULL, 0) < 0) {
     daw_pw_midi_free(m);
     return NULL;
@@ -360,4 +419,32 @@ void daw_pw_midi_names(PW_MIDI *m, char *buf, size_t len) {
       break;
     }
   }
+}
+
+void daw_pw_midi_sources(PW_MIDI *m, DAW_DRIVER_PORT *out, size_t max,
+                         size_t *n) {
+  const uint32_t self = pw_filter_get_node_id(m->filter);
+  *n = 0;
+  for (int i = 0; i < m->n_ports && *n < max; i++) {
+    const PORT *p = &m->ports[i];
+    const NODE *nd = node(m, p->node);
+    if (!source(m, p, self) || (nd && nd->server)) {
+      continue; /* this machine's own Bluetooth endpoint: no device */
+    }
+    snprintf(out[*n].name, sizeof out[*n].name, "%s", p->alias);
+    /* "USB MIDI Keyboard:USB MIDI Keyboard MIDI 1": past the device's
+     * name (pw.c's outputs' way) */
+    const char *c = strchr(p->alias, ':');
+    snprintf(out[*n].desc, sizeof out[*n].desc, "%s",
+             c && c[1] ? c + 1 : p->alias);
+    (*n)++;
+  }
+}
+
+void daw_pw_midi_patch(PW_MIDI *m, const char *const *names, size_t n) {
+  for (size_t k = 0; k < DAW_MIDI_IN_SLOTS; k++) {
+    snprintf(m->patch[k], sizeof m->patch[k], "%s",
+             k < n && names[k] ? names[k] : "");
+  }
+  link_all(m);
 }

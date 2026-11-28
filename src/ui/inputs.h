@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "engine/engine.h"
 #include "engine/model.h"
 
 /* Audio inputs on the screen (d4a): the driver's patch made from the
@@ -49,6 +50,42 @@ typedef struct {
 } DAW_UI_PORT;
 void daw_ui_port_label(const DAW_DEVICE *d, const DAW_UI_PORT *ports, size_t n,
                        char *buf, size_t cap);
+
+/* --- MIDI in (m3) ------------------------------------------------------- */
+
+/* the MIDI input slots there are (engine/midi.h's DAW_MIDI_IN_SLOTS) */
+#define DAW_UI_MIDI_IN_SLOTS DAW_MIDI_IN_SLOTS
+
+/* every MIDI track's port (DAW_TRACK.midi_in, not the keyboard's or
+ * none) a slot each in track order -- one port two tracks name shares
+ * its slot --, at most max; each MIDI track's midi_slot set to it (1 +
+ * the slot, 0 none: no port named, or past the slots). out[k] the port
+ * of slot k (the project's). How many slots are used. */
+size_t daw_ui_midi_in_patch(DAW_PROJECT *p, const char **out, size_t max);
+
+/* the MIDI tracks hearing the MIDI in (after daw_ui_midi_in_patch), in
+ * track order, at most max: every armed one (played unless its monitor
+ * is Off), every one on In; with no MIDI track armed, the selected one
+ * (selected: its id) as if it were. Each with its port (its slot, every
+ * port, or none: the keyboard's alone, a port past the slots) and
+ * channel; a frozen track or one with no input hears nothing. How many. */
+size_t daw_ui_midi_listen(const DAW_PROJECT *p, uint32_t selected,
+                          DAW_ENGINE_LISTENER *out, size_t max);
+/* whether a listener's track hears the computer keyboard: every port,
+ * or the keyboard alone (its track's midi_in) */
+int daw_ui_hears_keys(const DAW_PROJECT *p, const DAW_ENGINE_LISTENER *l);
+
+/* the MIDI tracks a take records (their ids, at most max): every armed
+ * one with an input, or -- no track armed at all -- the selected one,
+ * a MIDI track (Ableton's auto-arm). How many. */
+size_t daw_ui_midi_rec(const DAW_PROJECT *p, uint32_t selected, uint32_t *out,
+                       size_t max);
+
+/* a MIDI track's input as its header shows it: "All ins", "Keyboard",
+ * "No input", a port's description ("(not here)" when it isn't there);
+ * a channel after it ("TD-3 MIDI 1 · 2") */
+void daw_ui_midi_in_label(const DAW_TRACK *t, const DAW_UI_PORT *ports,
+                          size_t n, char *buf, size_t cap);
 
 /* a source as the screen has it from the driver */
 typedef struct {

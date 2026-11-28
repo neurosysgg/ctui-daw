@@ -3079,9 +3079,9 @@ static void test_mapping(void) {
                       daw_ui_mapping(p, eq, out, &n, name, sizeof name) ==
                           DAW_UI_MAP_NONE,
                   "3 again: off it (\"%s\")", msg);
-  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 0, 74, 1.0f};
+  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 0, 74, 1.0f, 0};
   daw_learn_set(p, lone, cut, &cc, NULL);
-  DAW_MIDI_EVENT sel = {0, DAW_MIDI_CC, 0, 75, 0.0f};
+  DAW_MIDI_EVENT sel = {0, DAW_MIDI_CC, 0, 75, 0.0f, 0};
   DAW_TEST_ASSERT(!daw_learn_set(p, inner, DAW_RACK_SELECTOR, &sel, NULL),
                   "the selector's on Macro 1: not learned");
   daw_ui_macro_key(p, inner, DAW_RACK_SELECTOR, 0, msg, sizeof msg);
@@ -3100,6 +3100,83 @@ static void test_mapping(void) {
 }
 
 /* the inputs (d4a): the patch from the tracks, the labels, the picker */
+/* m3: the MIDI tracks' ports a slot each, who hears the MIDI in and
+ * the keyboard, who records, and the header's label */
+static void test_midi_in(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *a = daw_track_add(p, "A", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *b = daw_track_add(p, "B", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *c = daw_track_add(p, "C", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *au = daw_track_add(p, "Audio", DAW_TRACK_AUDIO, -1);
+  a->midi_in = strdup("TD-3:TD-3 MIDI 1");
+  a->midi_channel = 2;
+  b->midi_in = strdup(DAW_MIDI_IN_KEYS);
+  c->midi_in = strdup("TD-3:TD-3 MIDI 1");
+  const char *names[DAW_UI_MIDI_IN_SLOTS];
+  size_t n = daw_ui_midi_in_patch(p, names, DAW_UI_MIDI_IN_SLOTS);
+  DAW_TEST_ASSERT(n == 1 && !strcmp(names[0], "TD-3:TD-3 MIDI 1") &&
+                      a->midi_slot == 1 && c->midi_slot == 1 &&
+                      b->midi_slot == 0,
+                  "one port two tracks name: one slot, shared; the keyboard "
+                  "none");
+  DAW_ENGINE_LISTENER l[8];
+  n = daw_ui_midi_listen(p, b->id, l, 8);
+  DAW_TEST_ASSERT(n == 1 && l[0].track_id == b->id &&
+                      l[0].port == DAW_MIDI_PORT_NONE && l[0].play &&
+                      daw_ui_hears_keys(p, &l[0]),
+                  "nothing armed: the selected track, the keyboard's alone");
+  n = daw_ui_midi_listen(p, au->id, l, 8);
+  DAW_TEST_ASSERT(n == 0, "an audio track selected: no MIDI track hears");
+  a->arm = c->arm = 1;
+  c->monitor = DAW_MONITOR_OFF;
+  b->monitor = DAW_MONITOR_IN;
+  n = daw_ui_midi_listen(p, b->id, l, 8);
+  DAW_TEST_ASSERT(n == 3 && l[0].track_id == a->id && l[0].port == 1 &&
+                      l[0].channel == 2 && l[0].play &&
+                      !daw_ui_hears_keys(p, &l[0]) && l[1].track_id == b->id &&
+                      l[2].track_id == c->id && !l[2].play,
+                  "the armed ones (Off: recorded only) and the one on In");
+  uint32_t ids[8];
+  n = daw_ui_midi_rec(p, b->id, ids, 8);
+  DAW_TEST_ASSERT(n == 2 && ids[0] == a->id && ids[1] == c->id,
+                  "the armed ones record, the one on In doesn't");
+  a->arm = c->arm = 0;
+  b->monitor = DAW_MONITOR_AUTO;
+  au->arm = 1;
+  DAW_TEST_ASSERT(daw_ui_midi_rec(p, b->id, ids, 8) == 0 &&
+                      daw_ui_midi_listen(p, b->id, l, 8) == 1,
+                  "an audio track armed: the selected MIDI track plays, "
+                  "not recorded");
+  au->arm = 0;
+  DAW_TEST_ASSERT(daw_ui_midi_rec(p, a->id, ids, 8) == 1 && ids[0] == a->id,
+                  "nothing armed: the selected one records (auto-arm)");
+  free(a->midi_in);
+  a->midi_in = strdup(DAW_MIDI_IN_OFF);
+  a->arm = 1;
+  DAW_TEST_ASSERT(daw_ui_midi_listen(p, a->id, l, 8) == 0 &&
+                      daw_ui_midi_rec(p, a->id, ids, 8) == 0,
+                  "no input: hears nothing, records nothing");
+  free(a->midi_in);
+  a->midi_in = NULL;
+  daw_ui_midi_in_patch(p, names, DAW_UI_MIDI_IN_SLOTS);
+  n = daw_ui_midi_listen(p, a->id, l, 8);
+  DAW_TEST_ASSERT(n == 1 && l[0].port == DAW_MIDI_PORT_ANY &&
+                      daw_ui_hears_keys(p, &l[0]),
+                  "All ins: every port and the keyboard");
+  const DAW_UI_PORT ports[] = {{"TD-3:TD-3 MIDI 1", "TD-3 MIDI 1"}};
+  char label[64];
+  daw_ui_midi_in_label(a, ports, 1, label, sizeof label);
+  char l2[64], l3[64], l4[64];
+  daw_ui_midi_in_label(c, ports, 1, l2, sizeof l2);
+  daw_ui_midi_in_label(c, NULL, 0, l3, sizeof l3);
+  daw_ui_midi_in_label(b, ports, 1, l4, sizeof l4);
+  DAW_TEST_ASSERT(!strcmp(label, "All ins · 2") && !strcmp(l2, "TD-3 MIDI 1") &&
+                      !strcmp(l3, "TD-3 MIDI 1 (not here)") &&
+                      !strcmp(l4, "Keyboard"),
+                  "the labels (%s; %s; %s; %s)", label, l2, l3, l4);
+  daw_project_free(p);
+}
+
 static void test_inputs(void) {
   DAW_PROJECT *p = daw_project_new(48000);
   DAW_TRACK *a = daw_track_add(p, "A", DAW_TRACK_AUDIO, -1);
@@ -3878,6 +3955,7 @@ int main(void) {
   test_mix_returns();
   test_mix_view();
   test_inputs();
+  test_midi_in();
   test_keys();
   test_layout();
   test_groups();

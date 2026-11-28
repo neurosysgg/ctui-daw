@@ -184,8 +184,25 @@ int daw_engine_preview(DAW_ENGINE *e, DAW_PREVIEW *p);
 /* a note played live on a track (its id), at the next cycle's start */
 int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev);
 
-/* the track (its id; 0 none) live MIDI notes play from the next cycle;
- * a note sounding keeps its track until its note off */
+/* the tracks hearing the MIDI in (m3): each a track (its id), the port
+ * it takes (an input slot, midi.h's; DAW_MIDI_PORT_ANY every port,
+ * DAW_MIDI_PORT_NONE none: the computer keyboard's alone, a port not
+ * there), the channel (0 every one, else 1-16), and whether it plays
+ * what it hears (0: recorded only, its monitoring off). From the next
+ * cycle; a note sounding keeps its tracks until its note off. A note
+ * from a port and channel two tracks take plays on both, each its own
+ * id. At most DAW_ENGINE_LISTENERS (the rest left out); 0 if the
+ * commands are full. */
+#define DAW_MIDI_PORT_ANY 0xff
+#define DAW_MIDI_PORT_NONE 0xfe
+#define DAW_ENGINE_LISTENERS 32
+typedef struct {
+  uint32_t track_id;
+  uint8_t port, channel, play;
+} DAW_ENGINE_LISTENER;
+int daw_engine_midi_listen(DAW_ENGINE *e, const DAW_ENGINE_LISTENER *l,
+                           size_t n);
+/* one track (0 none) playing every port's every channel */
 int daw_engine_midi_track(DAW_ENGINE *e, uint32_t track_id);
 /* the MIDI events the realtime side played since the last call, oldest
  * first (at most max; a slow reader misses some, 512 at most wait):
@@ -218,10 +235,11 @@ void daw_engine_midi_clock(DAW_ENGINE *e, uint32_t slots);
 /* this cycle's live MIDI (offsets into its frames: one past the end
  * plays at its last frame), before daw_engine_process: the project's
  * learned controllers first (their parameters moved at their frames,
- * the events theirs alone), then notes to the MIDI track at their
- * frames, the sustain pedal (CC 64) holding their offs, CC 120 / 123
- * ending them. The UI side moves its model from the same events
- * (daw_engine_midi_seen, control.h's daw_learn_apply). */
+ * the events theirs alone), then notes and controllers to the tracks
+ * hearing them (daw_engine_midi_listen) at their frames, the sustain
+ * pedal (CC 64, a port's channel's) holding their offs, CC 120 / 123
+ * ending them (the port's channel's). The UI side moves its model from the same
+ * events (daw_engine_midi_seen, control.h's daw_learn_apply). */
 void daw_engine_midi(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev, uint32_t n);
 
 /* this cycle's audio inputs, before daw_engine_process: n mono frame

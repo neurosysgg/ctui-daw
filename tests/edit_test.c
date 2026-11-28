@@ -144,7 +144,7 @@ static void test_data(void) {
   start(&c);
   daw_edit_begin(c.h, "MIDI learn", 0);
   daw_edit_touch_mappings(c.h);
-  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 0, 21, 0.0f};
+  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 0, 21, 0.0f, 0};
   daw_learn_set(c.p, syn, cutoff, &cc, NULL);
   DAW_DEVICE *inner = rack->chains[1]->devices[0];
   daw_macro_map(c.p, rack, 3, inner, cutoff);
@@ -190,7 +190,7 @@ static void test_structure(void) {
   /* removed with the mappings and the learned controller onto it */
   DAW_DEVICE *rack = b->chain.devices[0];
   DAW_DEVICE *inner = rack->chains[0]->devices[0];
-  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 0, 22, 0.0f};
+  DAW_MIDI_EVENT cc = {0, DAW_MIDI_CC, 0, 22, 0.0f, 0};
   daw_learn_set(c.p, inner, 3, &cc, NULL);
   const uint32_t id = rack->id;
   start(&c);

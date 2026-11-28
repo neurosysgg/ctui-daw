@@ -396,7 +396,7 @@ static void test_ui_capture(void) {
   lat[3] = 700;
   lat[5] = 900;
   uint32_t armed;
-  DAW_CAPTURE *c = daw_ui_capture(p, lat, 1200, 0, 0, &armed);
+  DAW_CAPTURE *c = daw_ui_capture(p, lat, 1200, NULL, 0, 0, &armed);
   DAW_TEST_ASSERT(c && armed == 2 && c->n_lanes == 2 && c->tail == 1200,
                   "the armed audio tracks a lane each (%u)", armed);
   DAW_TEST_ASSERT(c && c->lane[0].track_id == p->tracks[0]->id &&
@@ -405,14 +405,15 @@ static void test_ui_capture(void) {
                       c->lane[1].slot[0] == 5 && c->lane[1].slot[1] == 6 &&
                       c->lane[1].latency == 900,
                   "mono and stereo as their inputs, each its slot's latency");
-  DAW_TEST_ASSERT(c && !c->notes && !c->midi_track, "no MIDI asked: none");
+  DAW_TEST_ASSERT(c && !c->notes && !c->n_midi, "no MIDI asked: none");
   daw_capture_free(c);
   p->tracks[0]->arm = st->arm = 0;
-  DAW_TEST_ASSERT(!daw_ui_capture(p, lat, 0, 0, 0, &armed) && armed == 0,
+  DAW_TEST_ASSERT(!daw_ui_capture(p, lat, 0, NULL, 0, 0, &armed) && armed == 0,
                   "nothing armed: no capture");
-  c = daw_ui_capture(p, lat, 0, p->tracks[3]->id, 256, &armed);
-  DAW_TEST_ASSERT(c && c->n_lanes == 0 && c->notes &&
-                      c->midi_track == p->tracks[3]->id &&
+  const uint32_t mid = p->tracks[3]->id;
+  c = daw_ui_capture(p, lat, 0, &mid, 1, 256, &armed);
+  DAW_TEST_ASSERT(c && c->n_lanes == 0 && c->notes && c->n_midi == 1 &&
+                      c->midi_track[0] == p->tracks[3]->id &&
                       c->midi_latency == 256,
                   "a MIDI track alone: no lanes, room for its notes");
   daw_capture_free(c);
@@ -591,14 +592,15 @@ static void test_place(void) {
 
 static DAW_CAPTURE *midi_capture(uint32_t track) {
   DAW_CAPTURE *c = daw_capture_new(0, 1);
-  c->midi_track = track;
+  c->midi_track[0] = track;
+  c->n_midi = 1;
   c->midi_latency = MLAT;
   return c;
 }
 
 static void midi(DAW_ENGINE *e, uint8_t kind, uint8_t data1, float value,
                  uint32_t offset) {
-  DAW_MIDI_EVENT ev = {offset, kind, 0, data1, value};
+  DAW_MIDI_EVENT ev = {offset, kind, 0, data1, value, 0};
   daw_engine_midi(e, &ev, 1);
 }
 
@@ -745,16 +747,19 @@ static void test_midi_engine(void) {
 
 /* a take by hand: marks (file frame, timeline frame) and notes (on,
  * pitch, tick) */
-static DAW_CAPTURE *take(const int64_t (*marks)[2], uint32_t nm, int64_t played,
-                         const int64_t (*notes)[3], uint32_t nn) {
+static DAW_CAPTURE *take(uint32_t track, const int64_t (*marks)[2], uint32_t nm,
+                         int64_t played, const int64_t (*notes)[3],
+                         uint32_t nn) {
   DAW_CAPTURE *c = daw_capture_new(0, 1);
+  c->midi_track[0] = track;
+  c->n_midi = 1;
   for (uint32_t i = 0; i < nm; i++) {
     c->mark[i] = (DAW_CAPTURE_MARK){(uint64_t)marks[i][0], marks[i][1]};
   }
   atomic_store(&c->n_marks, nm);
   atomic_store(&c->played, (uint64_t)played);
   for (uint32_t i = 0; i < nn; i++) {
-    daw_capture_note(c, notes[i][2], (int)notes[i][0], (uint8_t)notes[i][1],
+    daw_capture_note(c, 0, notes[i][2], (int)notes[i][0], (uint8_t)notes[i][1],
                      0.5f);
   }
   atomic_store(&c->done, 1);
@@ -775,12 +780,12 @@ static void test_midi_ctls(void) {
   daw_clip_ctl_add(cl, DAW_EV_CC, 74, 3 * Q, 0.3f);  /* after: kept */
   const int64_t m1[][2] = {{0, 0}};
   const int64_t n1[][3] = {{1, 60, Q / 2}, {0, 60, Q}};
-  DAW_CAPTURE *c = take(m1, 1, 4 * BEAT, n1, 2);
-  daw_capture_ctl(c, Q, DAW_EV_CC, 74, 0.25f);
-  daw_capture_ctl(c, Q + Q / 2, DAW_EV_CC, 74, 0.5f);
-  daw_capture_ctl(c, 2 * Q, DAW_EV_CC, 74, 0.75f);
-  daw_capture_ctl(c, Q, DAW_EV_BEND, 0, 0.5f);
-  daw_capture_ctl(c, 9 * Q, DAW_EV_CC, 1, 1.0f); /* past every clip */
+  DAW_CAPTURE *c = take(t->id, m1, 1, 4 * BEAT, n1, 2);
+  daw_capture_ctl(c, 0, Q, DAW_EV_CC, 74, 0.25f);
+  daw_capture_ctl(c, 0, Q + Q / 2, DAW_EV_CC, 74, 0.5f);
+  daw_capture_ctl(c, 0, 2 * Q, DAW_EV_CC, 74, 0.75f);
+  daw_capture_ctl(c, 0, Q, DAW_EV_BEND, 0, 0.5f);
+  daw_capture_ctl(c, 0, 9 * Q, DAW_EV_CC, 1, 1.0f); /* past every clip */
   char terr[128];
   char *before = daw_project_text(p, NULL, terr, sizeof terr);
   daw_edit_begin(h, "Record", 0);
@@ -820,7 +825,7 @@ static void test_midi_place(void) {
   const int64_t m1[][2] = {{0, 0}};
   const int64_t n1[][3] = {
       {1, 60, Q / 2}, {0, 60, Q}, {1, 64, 2 * Q}, {0, 64, 3 * Q}};
-  DAW_CAPTURE *c = take(m1, 1, 4 * BEAT, n1, 4);
+  DAW_CAPTURE *c = take(t->id, m1, 1, 4 * BEAT, n1, 4);
   int64_t span[2] = {INT64_MAX, INT64_MIN};
   daw_edit_begin(h, "Record", 0);
   int n = daw_ui_take_notes(h, p, t, c, NULL, span);
@@ -842,7 +847,7 @@ static void test_midi_place(void) {
                            {0, 60, 2 * Q + Q / 2},
                            {1, 67, 5 * Q},
                            {0, 67, 5 * Q + 10}};
-  c = take(m2, 1, 4 * BEAT, n2, 4);
+  c = take(t->id, m2, 1, 4 * BEAT, n2, 4);
   daw_edit_begin(h, "Record", 0);
   n = daw_ui_take_notes(h, p, t, c, NULL, NULL);
   daw_edit_end(h);
@@ -865,7 +870,7 @@ static void test_midi_place(void) {
   const int64_t n3[][3] = {{1, 60, Q / 4},     {0, 60, Q / 2},
                            {1, 62, Q + 10},    {0, 62, Q + 100},
                            {1, 64, Q + Q / 2}, {0, 64, 2 * Q - 1}};
-  c = take(m3, 3, 4 * BEAT, n3, 6);
+  c = take(t->id, m3, 3, 4 * BEAT, n3, 6);
   daw_edit_begin(h, "Record", 0);
   n = daw_ui_take_notes(h, p, t, c, NULL, NULL);
   daw_edit_end(h);
@@ -879,7 +884,7 @@ static void test_midi_place(void) {
   const int64_t punch[2] = {Q, 2 * Q};
   const int64_t n4[][3] = {
       {1, 60, Q / 2}, {0, 60, Q + 5}, {1, 62, Q + Q / 2}, {0, 62, 3 * Q}};
-  c = take(m1, 1, 4 * BEAT, n4, 4);
+  c = take(t->id, m1, 1, 4 * BEAT, n4, 4);
   daw_edit_begin(h, "Record", 0);
   n = daw_ui_take_notes(h, p, t, c, punch, NULL);
   daw_edit_end(h);
@@ -892,7 +897,7 @@ static void test_midi_place(void) {
   daw_history_undo(h);
 
   /* nothing played: no clip */
-  c = take(m1, 1, 4 * BEAT, NULL, 0);
+  c = take(t->id, m1, 1, 4 * BEAT, NULL, 0);
   daw_edit_begin(h, "Record", 0);
   n = daw_ui_take_notes(h, p, t, c, NULL, NULL);
   daw_edit_end(h);
@@ -966,7 +971,7 @@ static void test_lanes(void) {
   const int64_t n3[][3] = {{1, 60, Q / 4},     {0, 60, Q / 2},
                            {1, 62, Q + 10},    {0, 62, Q + 100},
                            {1, 64, Q + Q / 2}, {0, 64, 2 * Q - 1}};
-  DAW_CAPTURE *c = take(m3, 3, 4 * BEAT, n3, 6);
+  DAW_CAPTURE *c = take(k->id, m3, 3, 4 * BEAT, n3, 6);
   const uint16_t pass[6] = {0, 0, 1, 1, 2, 2};
   for (int i = 0; i < 6; i++) {
     c->notes[i].pass = pass[i];
@@ -989,7 +994,7 @@ static void test_lanes(void) {
                   "each lane its pass's notes");
   daw_capture_free(c);
   const int64_t m1[][2] = {{0, 0}};
-  c = take(m1, 1, 4 * BEAT, n3, 2);
+  c = take(k->id, m1, 1, 4 * BEAT, n3, 2);
   daw_edit_begin(h, "Record", 0);
   lanes = daw_ui_take_note_lanes(h, p, k, c, NULL);
   daw_edit_end(h);
@@ -1016,6 +1021,81 @@ static void test_step(void) {
                   "a pitch past 127 kept in range");
 }
 
+/* m3: two MIDI tracks recording at once, each what it heard -- a's
+ * port 1, b's every port's channel 2 --, a lane each; the keyboard's
+ * note on b's; each track's take its own notes */
+static void test_midi_several(void) {
+  DAW_PROJECT *p = project();
+  DAW_TRACK *a = daw_track_add(p, "A", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *b = daw_track_add(p, "B", DAW_TRACK_MIDI, -1);
+  const DAW_TEMPO_MAP *m = &p->tempo;
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  const DAW_ENGINE_LISTENER l[] = {{a->id, 1, 0, 1},
+                                   {b->id, DAW_MIDI_PORT_ANY, 2, 0}};
+  daw_engine_midi_listen(e, l, 2);
+  const int before = atomic_load(&daw_rt_violations);
+  DAW_CAPTURE *c = daw_capture_new(0, 1);
+  c->midi_track[0] = a->id;
+  c->midi_track[1] = b->id;
+  c->n_midi = 2;
+  c->midi_latency = MLAT;
+  daw_engine_record(e, c);
+  daw_engine_play(e);
+  cycles(e, 10);
+  /* port 1, channel 1: a's; port 1, channel 2: both; port 2's channel
+   * 2: b's */
+  DAW_MIDI_EVENT in[] = {{100, DAW_MIDI_NOTE_ON, 0, 60, 0.5f, 1},
+                         {100, DAW_MIDI_NOTE_ON, 1, 62, 0.5f, 1},
+                         {100, DAW_MIDI_NOTE_ON, 1, 64, 0.5f, 2}};
+  daw_engine_midi(e, in, 3); /* frame 2660 */
+  cycles(e, 10);
+  DAW_MIDI_EVENT out[] = {{0, DAW_MIDI_NOTE_OFF, 0, 60, 0, 1},
+                          {0, DAW_MIDI_NOTE_OFF, 1, 62, 0, 1},
+                          {0, DAW_MIDI_NOTE_OFF, 1, 64, 0, 2},
+                          {0, DAW_MIDI_CC, 1, 74, 0.5f, 2}};
+  daw_engine_midi(e, out, 4); /* 5120 */
+  cycles(e, 2);
+  daw_engine_note(e, b->id, (DAW_NOTE_EVENT){1, 67, 0.8f, 0}); /* 5632 */
+  cycles(e, 2);
+  daw_engine_note(e, b->id, (DAW_NOTE_EVENT){0, 67, 0.0f, 0}); /* 6144 */
+  cycles(e, 4);
+  daw_engine_stop(e);
+  cycles(e, 2);
+  const int64_t on = daw_tempo_map_tick(m, 2660 - MLAT),
+                off = daw_tempo_map_tick(m, 5120 - MLAT);
+  int got[2][128] = {{0}};
+  int bad = 0;
+  for (uint32_t i = 0; i < atomic_load(&c->n_notes); i++) {
+    const DAW_CAPTURE_NOTE *n = &c->notes[i];
+    got[n->lane][n->pitch]++;
+    bad |= n->pitch < 67 && n->tick != (n->on ? on : off);
+  }
+  DAW_TEST_ASSERT(atomic_load(&c->done) && !bad && got[0][60] == 2 &&
+                      got[0][62] == 2 && got[0][64] == 0 && got[1][60] == 0 &&
+                      got[1][62] == 2 && got[1][64] == 2 && got[1][67] == 2 &&
+                      atomic_load(&c->n_notes) == 10,
+                  "each lane what its track heard (b recording only, its "
+                  "monitoring off), the keyboard's on b's");
+  DAW_TEST_ASSERT(atomic_load(&c->n_ctls) == 1 && c->ctls[0].lane == 1,
+                  "the controller on b's lane alone");
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "recorded without allocating or locking");
+  DAW_HISTORY *h = daw_history_new(p, 10);
+  daw_edit_begin(h, "Record tracks", 0);
+  const int na = daw_ui_take_notes(h, p, a, c, NULL, NULL);
+  const int nb = daw_ui_take_notes(h, p, b, c, NULL, NULL);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(na == 2 && nb == 4 && a->n_clips == 1 && b->n_clips == 1 &&
+                      a->clips[0]->n_notes == 2 && b->clips[0]->n_notes == 3,
+                  "each track's take its own notes (%d, %d)", na, nb);
+  daw_history_free(h);
+  daw_capture_free(c);
+  daw_engine_free(e);
+  daw_project_free(p);
+}
+
 int main(void) {
   if (!mkdtemp(dir)) {
     return 1;
@@ -1029,6 +1109,7 @@ int main(void) {
   test_recorder();
   test_place();
   test_midi_engine();
+  test_midi_several();
   test_midi_place();
   test_midi_ctls();
   test_lanes();

@@ -24,12 +24,17 @@ typedef enum {
   DAW_MIDI_BEND,          /* value -1..1 */
 } DAW_MIDI_KIND;
 
+/* the input slots a driver tags MIDI with (m3): a port the patch names
+ * comes in on its slot, 1..DAW_MIDI_IN_SLOTS; every other port on 0 */
+#define DAW_MIDI_IN_SLOTS 8
+
 typedef struct {
   uint32_t offset; /* frames into the cycle */
   uint8_t kind;    /* DAW_MIDI_KIND */
   uint8_t channel; /* 0-15 */
   uint8_t data1;   /* the note, the controller, the program */
   float value;     /* a velocity, a controller, a pressure: 0..1 */
+  uint8_t port;    /* the input slot it came in on (0: a port unnamed) */
 } DAW_MIDI_EVENT;
 
 /* the controllers the engine acts on */

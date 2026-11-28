@@ -204,14 +204,17 @@ static void delay_put(BUILD *b, int64_t *lat, uint32_t buf, int64_t by,
 
 /* Reduced Latency When Monitoring (d9c, Ableton's; the project's
  * option, live plans only): a monitored track -- an audio track on In,
- * or on Auto armed; a MIDI track armed -- isn't delayed where it meets
- * the rest, and the rest isn't delayed for it: heard early. */
+ * or on Auto armed; a MIDI track on In, or armed and not Off (m3) --
+ * isn't delayed where it meets the rest, and the rest isn't delayed for
+ * it: heard early. */
 static int monitored(const DAW_TRACK *t) {
   if (t->kind == DAW_TRACK_AUDIO) {
     return t->monitor == DAW_MONITOR_IN ||
            (t->monitor == DAW_MONITOR_AUTO && t->arm);
   }
-  return t->kind == DAW_TRACK_MIDI && t->arm;
+  return t->kind == DAW_TRACK_MIDI &&
+         (t->monitor == DAW_MONITOR_IN ||
+          (t->monitor == DAW_MONITOR_AUTO && t->arm));
 }
 
 /* an op's source is a monitored track's way out or send */

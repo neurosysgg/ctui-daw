@@ -64,26 +64,36 @@ void daw_capture_write(DAW_CAPTURE *c, const float *const *in,
   }
 }
 
-int daw_capture_note(DAW_CAPTURE *c, int64_t tick, int on, uint8_t pitch,
-                     float velocity) {
+int daw_capture_midi_lane(const DAW_CAPTURE *c, uint32_t track) {
+  for (uint32_t k = 0; track && k < c->n_midi && k < DAW_CAPTURE_MIDI; k++) {
+    if (c->midi_track[k] == track) {
+      return (int)k;
+    }
+  }
+  return -1;
+}
+
+int daw_capture_note(DAW_CAPTURE *c, uint32_t lane, int64_t tick, int on,
+                     uint8_t pitch, float velocity) {
   if (!c->notes) {
     return 0;
   }
   const uint32_t n = atomic_load_explicit(&c->n_notes, memory_order_relaxed);
   /* an on leaves room for the offs of every note that may be held */
-  if (n >= DAW_CAPTURE_NOTES - (on ? 128u : 0u)) {
+  if (n >= DAW_CAPTURE_NOTES - (on ? 128u * DAW_CAPTURE_MIDI : 0u)) {
     atomic_fetch_add_explicit(&c->notes_lost, 1, memory_order_relaxed);
     return 0;
   }
   const uint32_t m = atomic_load_explicit(&c->n_marks, memory_order_relaxed);
-  c->notes[n] = (DAW_CAPTURE_NOTE){tick, (uint8_t)(on != 0), pitch,
-                                   (uint16_t)(m ? m - 1 : 0), velocity};
+  c->notes[n] = (DAW_CAPTURE_NOTE){tick,     (uint8_t)(on != 0),
+                                   pitch,    (uint16_t)(m ? m - 1 : 0),
+                                   velocity, (uint8_t)lane};
   atomic_store_explicit(&c->n_notes, n + 1, memory_order_release);
   return 1;
 }
 
-int daw_capture_ctl(DAW_CAPTURE *c, int64_t tick, uint8_t kind, uint8_t number,
-                    float value) {
+int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
+                    uint8_t number, float value) {
   if (!c->ctls) {
     return 0;
   }
@@ -93,8 +103,8 @@ int daw_capture_ctl(DAW_CAPTURE *c, int64_t tick, uint8_t kind, uint8_t number,
     return 0;
   }
   const uint32_t m = atomic_load_explicit(&c->n_marks, memory_order_relaxed);
-  c->ctls[n] =
-      (DAW_CAPTURE_CTL){tick, kind, number, (uint16_t)(m ? m - 1 : 0), value};
+  c->ctls[n] = (DAW_CAPTURE_CTL){
+      tick, kind, number, (uint16_t)(m ? m - 1 : 0), value, (uint8_t)lane};
   atomic_store_explicit(&c->n_ctls, n + 1, memory_order_release);
   return 1;
 }

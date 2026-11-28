@@ -223,3 +223,116 @@ int daw_ui_input_default(const DAW_UI_SOURCE *src, size_t n,
   choice(out, &k, 1, (int)at, 0, src[at].channels > 1 ? 2 : 1, src[at].desc);
   return 1;
 }
+
+/* --- MIDI in (m3) ------------------------------------------------------- */
+
+/* t's port is a port's (not every port, the keyboard or none) */
+static int names_port(const DAW_TRACK *t) {
+  return t->midi_in && strcmp(t->midi_in, DAW_MIDI_IN_KEYS) &&
+         strcmp(t->midi_in, DAW_MIDI_IN_OFF);
+}
+
+size_t daw_ui_midi_in_patch(DAW_PROJECT *p, const char **out, size_t max) {
+  size_t n = 0;
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    DAW_TRACK *t = p->tracks[i];
+    t->midi_slot = 0;
+    if (t->kind != DAW_TRACK_MIDI || !names_port(t)) {
+      continue;
+    }
+    size_t k = 0;
+    while (k < n && strcmp(out[k], t->midi_in)) {
+      k++;
+    }
+    if (k == n && n < max) {
+      out[n++] = t->midi_in;
+    }
+    t->midi_slot = k < n ? (uint8_t)(k + 1) : 0;
+  }
+  return n;
+}
+
+static int hears_nothing(const DAW_TRACK *t) {
+  return t->kind != DAW_TRACK_MIDI || t->frozen ||
+         (t->midi_in && !strcmp(t->midi_in, DAW_MIDI_IN_OFF));
+}
+
+size_t daw_ui_midi_listen(const DAW_PROJECT *p, uint32_t selected,
+                          DAW_ENGINE_LISTENER *out, size_t max) {
+  int armed = 0;
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    armed |= p->tracks[i]->kind == DAW_TRACK_MIDI && p->tracks[i]->arm;
+  }
+  size_t n = 0;
+  for (size_t i = 0; i < p->n_tracks && n < max; i++) {
+    const DAW_TRACK *t = p->tracks[i];
+    const int as_armed = t->arm || (!armed && t->id == selected);
+    if (hears_nothing(t) || !(as_armed || t->monitor == DAW_MONITOR_IN)) {
+      continue;
+    }
+    out[n++] =
+        (DAW_ENGINE_LISTENER){t->id,
+                              !t->midi_in    ? DAW_MIDI_PORT_ANY
+                              : t->midi_slot ? t->midi_slot
+                                             : DAW_MIDI_PORT_NONE,
+                              t->midi_channel <= 16 ? t->midi_channel : 0,
+                              t->monitor != DAW_MONITOR_OFF};
+  }
+  return n;
+}
+
+int daw_ui_hears_keys(const DAW_PROJECT *p, const DAW_ENGINE_LISTENER *l) {
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    const DAW_TRACK *t = p->tracks[i];
+    if (t->id == l->track_id) {
+      return !t->midi_in || !strcmp(t->midi_in, DAW_MIDI_IN_KEYS);
+    }
+  }
+  return 0;
+}
+
+size_t daw_ui_midi_rec(const DAW_PROJECT *p, uint32_t selected, uint32_t *out,
+                       size_t max) {
+  int any = 0;
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    any |= p->tracks[i]->arm;
+  }
+  size_t n = 0;
+  for (size_t i = 0; i < p->n_tracks && n < max; i++) {
+    const DAW_TRACK *t = p->tracks[i];
+    if (!hears_nothing(t) && (any ? t->arm : t->id == selected)) {
+      out[n++] = t->id;
+    }
+  }
+  return n;
+}
+
+void daw_ui_midi_in_label(const DAW_TRACK *t, const DAW_UI_PORT *ports,
+                          size_t n, char *buf, size_t cap) {
+  char port[128];
+  if (!t->midi_in) {
+    snprintf(port, sizeof port, "All ins");
+  } else if (!strcmp(t->midi_in, DAW_MIDI_IN_KEYS)) {
+    snprintf(port, sizeof port, "Keyboard");
+  } else if (!strcmp(t->midi_in, DAW_MIDI_IN_OFF)) {
+    snprintf(buf, cap, "No input");
+    return;
+  } else {
+    size_t i = 0;
+    while (i < n && strcmp(ports[i].name, t->midi_in)) {
+      i++;
+    }
+    const char *c = strchr(t->midi_in, ':');
+    if (i < n) {
+      snprintf(port, sizeof port, "%s", ports[i].desc);
+    } else {
+      snprintf(port, sizeof port, "%s (not here)",
+               c && c[1] ? c + 1 : t->midi_in);
+    }
+  }
+  if (t->midi_channel) {
+    snprintf(buf, cap, "%s · %u", port, t->midi_channel);
+  } else {
+    snprintf(buf, cap, "%s", port);
+  }
+}

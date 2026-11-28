@@ -523,6 +523,10 @@ typedef enum {
   DAW_TRACK_RETURN,
 } DAW_TRACK_KIND;
 
+/* a MIDI track's input that isn't a port (DAW_TRACK.midi_in) */
+#define DAW_MIDI_IN_KEYS "@keys"
+#define DAW_MIDI_IN_OFF "@none"
+
 /* what an armed track hears of its input while it plays (Ableton's): In
  * always (its clips silent), Auto while armed -- unless it's playing
  * back, not recording --, Off never (the interface monitors) */
@@ -566,6 +570,18 @@ typedef struct DAW_TRACK {
   /* the driver's input slots its channels come in on (-1 none): the
    * UI's, from the patch it made (ui/inputs.h), not saved */
   int slot[2];
+  /* a MIDI track's input (m3): a port by the driver's alias (io/driver.h's
+   * DAW_DRIVER_PORT name; NULL every port and the computer keyboard,
+   * DAW_MIDI_IN_KEYS the keyboard alone, DAW_MIDI_IN_OFF none) and a
+   * channel (0 every one, else 1-16); saved, an undo step (an audio
+   * track's input's way). Its monitor above: Auto hears it armed (or
+   * selected, no MIDI track armed), In always, Off never (recorded
+   * still); its clips play whatever it hears. */
+  char *midi_in;
+  uint8_t midi_channel;
+  /* the driver's MIDI input slot its port comes in on (1-based, 0
+   * none): the UI's, from daw_ui_midi_in_patch, not saved */
+  uint8_t midi_slot;
   /* take lanes (d4d, Ableton 12's): the takes recorded on it, each a
    * lane of clips that never play -- a track of its kind, held here and
    * not in the project's list (no chain used, never in a plan) --

@@ -16,7 +16,7 @@
 #define RATE 48000
 
 static DAW_MIDI_EVENT ev(DAW_MIDI_KIND kind, uint8_t ch, uint8_t d1, float v) {
-  return (DAW_MIDI_EVENT){0, (uint8_t)kind, ch, d1, v};
+  return (DAW_MIDI_EVENT){0, (uint8_t)kind, ch, d1, v, 0};
 }
 
 static int near(double a, double b) { return fabs(a - b) < 1e-3 * fabs(b); }

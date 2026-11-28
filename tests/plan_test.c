@@ -1634,8 +1634,12 @@ static void test_reduced_latency(void) {
                   on);
   a->arm = 0;
   a->monitor = DAW_MONITOR_IN;
+  DAW_TEST_ASSERT(live_latency(p, &on) == 0 && on == 0,
+                  "a MIDI track on In, unarmed: monitored, heard early (m3)");
+  a->arm = 1;
+  a->monitor = DAW_MONITOR_OFF;
   DAW_TEST_ASSERT(live_latency(p, &on) == LATE_N && on == 2,
-                  "a MIDI track on In, unarmed: not monitored, aligned");
+                  "armed with its monitoring off: not monitored, aligned");
   daw_project_free(p);
 
   /* an audio track on In, in a group with a late sibling */

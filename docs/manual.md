@@ -460,11 +460,33 @@ ctui-daw latency [--input SOURCE[:CHANNEL]]
 the latency reported and the difference. Put that difference in
 [config.json](config.md) as `"record_offset_ms"`.
 
+### MIDI inputs
+
+A MIDI track's second row shows its arm, its monitoring and its input, for
+example `● Auto All ins` or `● In TD-3 MIDI 1 · 2`. Click the input or press
+`ctrl+shift+I` to pick one: **All ins** (every MIDI port and the computer
+keyboard, what a new track takes), **Computer keyboard** alone, one of the
+system's MIDI ports, or **No input**. Picking a port then asks for a channel:
+all of them, or 1 to 16. A port that's unplugged shows "(not here)" and takes
+nothing until it's back. Up to 8 ports can be picked across the project; a
+track's input is saved with it, and changing it is an undo step.
+
+Which MIDI tracks hear their input:
+
+- every armed one (ctrl+click arms several). Several tracks can take one port,
+  each on its own channel, for a multitimbral synth, or the same notes layered;
+- every one on **In**, armed or not;
+- with no MIDI track armed, the selected one, as if it were.
+
+Monitoring **Off** means an armed track records what it hears without playing
+it. Monitoring decides only what a track hears from its input: its clips play
+either way.
+
 ### Recording MIDI
 
-MIDI tracks arm the same way (● on their second row). An armed track takes the
-computer keyboard and MIDI in whichever track is selected. With no track armed, the
-selected MIDI track records, and its ● lights.
+Every armed MIDI track records what its input brings, each into its own clips
+and take lanes. With no track armed at all, the selected MIDI track records,
+and its ● lights.
 
 Notes go into the clip under them, merged with what's there, or into a new clip
 across what was played. With punch on, only notes starting in the loop brace are
@@ -476,13 +498,15 @@ to the next. In each lane, the stretch recorded replaces what was there. They're
 kept only where there's a clip, so a stretch of knob turns with no notes isn't
 kept. The sustain pedal isn't a lane: it holds the notes longer.
 
-Only one MIDI track records at a time, the first armed.
+Up to 16 MIDI tracks record at once.
 
 ### MIDI keyboards
 
 ctui-daw connects itself to every MIDI keyboard the system has, as they come and go.
 The transport bar names the keyboard and flashes with what it sends, and the piano
-strip lights its notes. Every channel plays the selected track, or the armed one.
+strip lights its notes. What a keyboard sends goes to the tracks whose input takes
+its port and channel ([MIDI inputs](#midi-inputs)). The sustain pedal and All
+Notes Off act on the notes from their own port and channel.
 
 ### MIDI out to hardware
 
@@ -745,8 +769,8 @@ into groups, sends, sidechains, a rack's chains. Each device's latency shows on 
 panel's edge, and each track's and the song's on the Mixer.
 
 **Reduced latency when monitoring**, in a track header's menu and off by default,
-stops armed tracks and audio tracks on In from being delayed to match the others
-while you play.
+stops armed tracks (unless their monitoring is Off) and tracks on In from being
+delayed to match the others while you play.
 
 ## Automation
 

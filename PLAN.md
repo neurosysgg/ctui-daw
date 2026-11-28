@@ -40,6 +40,9 @@ channel. The order is hardware first:
     loopback. Left: a freeze of a MIDI Out track freezes silence unsaid;
     an armed track under reduced latency, and the keyboard through a MIDI
     Out, held back the whole latency; no program on the device
+  - [ ] by hand, m3 too: a track's input set to the TD-3's port and a
+    channel (only it plays the track), two tracks armed on two channels
+    of one keyboard recording at once
   - [ ] by hand: the Volca Bass, Volca Kick and TD-3 played from a clip
     (the user's): notes, a CC lane, the TD-3's slide, stop's offs, the
     delay knob against the speakers; the clock (m4b) driving a Volca's or
@@ -54,7 +57,12 @@ channel. The order is hardware first:
     calls", "m4c built"): its MIDI out at once, the synth's audio back
     from the device's own input (shift+K), always heard, the round trip
     its latency. Left: a freeze freezes silence unsaid, no input meter
-- [ ] m3 MIDI in per track (port, channel, arm, several recording)
+- [x] m3 MIDI in per track (session 132; notes/daw.md "m3: the calls",
+  "m3 built"): a port and channel a MIDI track, All ins by default, the
+  computer keyboard a port of its own; armed and In tracks hear it (else
+  the selected one), Off records unheard; several record at once. Left:
+  a ninth port across the project hears nothing; MIDI learn takes every
+  port's; an armed MIDI track doesn't ask for the small quantum
 - [ ] m5 SysEx (in, out, in clips, `.syx`; fuzzed)
 - [ ] m6 MIDI files (`.mid` in and out; fuzzed `smf`, a golden, a round trip)
 - [ ] m7 MPE (e1-e5)

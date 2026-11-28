@@ -18,13 +18,14 @@
  * (its slots, mono or stereo as its input; its latency latency[] by
  * its first slot -- out + in + the manual offset: the input slots are
  * as many as the lanes) and tail frames after the stop, and the notes of
- * MIDI track midi (its id, 0 none: d4c) at midi_latency; *armed how many
+ * the MIDI tracks midi (n_midi ids, a MIDI lane each: d4c, m3) at
+ * midi_latency; *armed how many
  * audio tracks there were (past DAW_CAPTURE_LANES: those first). NULL
  * when there's nothing to record, or out of memory. */
 DAW_CAPTURE *daw_ui_capture(const DAW_PROJECT *p,
                             const int64_t latency[DAW_CAPTURE_LANES],
-                            uint32_t tail, uint32_t midi, int64_t midi_latency,
-                            uint32_t *armed);
+                            uint32_t tail, const uint32_t *midi, size_t n_midi,
+                            int64_t midi_latency, uint32_t *armed);
 
 /* a take's file for track `name` in dir: "dir/NAME N.wav", N the first
  * from 1 that isn't there ('/' in the name as '-'); 0 if it doesn't
@@ -59,7 +60,8 @@ int daw_ui_take_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
 int daw_ui_take_note_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                            const DAW_CAPTURE *c, const int64_t *punch);
 
-/* a finished take's notes (capture.h's) on t, a MIDI track -- Ableton's
+/* a finished take's notes (capture.h's: t's MIDI lane's) on t, a MIDI
+ * track -- Ableton's
  * arrangement overdub: a note goes into the clip under its start,
  * merged with what's there (the roll's rule for a pitch: roll.h);
  * where the take played over no clip, one is made across the stretch

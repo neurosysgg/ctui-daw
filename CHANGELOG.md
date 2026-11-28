@@ -3,7 +3,7 @@
 What changed from one release to the next, for people using ctui-daw. The
 project's working log, session by session, is [HISTORY.md](HISTORY.md).
 
-## 0.1.0-beta (unreleased)
+## 0.1.0-beta (2026-11-28)
 
 The first public release: a beta. It's been used daily for real projects, but it
 hasn't met many other machines yet.

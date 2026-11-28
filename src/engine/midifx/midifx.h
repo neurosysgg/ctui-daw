@@ -50,6 +50,9 @@ extern const DAW_DEVICE_TYPE daw_pitch_type;
 extern const DAW_DEVICE_TYPE daw_random_type;
 extern const DAW_DEVICE_TYPE daw_scale_fx_type;
 extern const DAW_DEVICE_TYPE daw_velocity_type;
+/* MIDI Out (m4a, midi_out.c): its notes and controllers to a port of the
+ * hardware's on a channel, its notes passed on */
+extern const DAW_DEVICE_TYPE daw_midi_out_type;
 /* not offered: the plan's own, where a MIDI Effect Rack's chains meet --
  * every note in goes out as it came */
 extern const DAW_DEVICE_TYPE daw_notes_type;

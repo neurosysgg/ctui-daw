@@ -8,6 +8,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "engine/midi.h"
 #include "engine/pool.h"
 #include "io/driver.h"
 #include "rt_guard.h"
@@ -16,6 +17,7 @@
 #include <pipewire/pipewire.h>
 #include <spa/control/control.h>
 #include <spa/pod/builder.h>
+#include <spa/pod/iter.h>
 
 /* The drivers: the null one always; the PipeWire one against a PipeWire
  * of the test's own (tools/pw-private.sh sets DAW_TEST_PIPEWIRE; `make
@@ -316,6 +318,196 @@ static void test_pipewire_midi(void) {
   daw_driver_close(d);
 }
 
+/* --- MIDI out: a synth of the test's own (m4a) -------------------------- */
+
+/* a Midi/Bridge node with one MIDI input port, as the ALSA sequencer
+ * bridge shows a USB synth: what reaches it, decoded */
+typedef struct {
+  struct pw_thread_loop *loop;
+  struct pw_context *context;
+  struct pw_core *core;
+  struct pw_filter *filter;
+  void *port;
+  atomic_int ons, on_offset, on_pitch, on_status, cc_offset, cc_value;
+  uint8_t status;
+} SYNTH;
+
+static void synth_process(void *data, struct spa_io_position *position) {
+  (void)position;
+  SYNTH *y = data;
+  struct pw_buffer *b = pw_filter_dequeue_buffer(y->port);
+  if (!b) {
+    return;
+  }
+  struct spa_data *d = &b->buffer->datas[0];
+  struct spa_pod *pod =
+      d->data ? spa_pod_from_data(d->data, d->maxsize, d->chunk->offset,
+                                  d->chunk->size)
+              : NULL;
+  if (pod && spa_pod_is_sequence(pod)) {
+    struct spa_pod_control *c;
+    SPA_POD_SEQUENCE_FOREACH((struct spa_pod_sequence *)pod, c) {
+      const void *body = SPA_POD_BODY(&c->value);
+      const uint32_t size = SPA_POD_BODY_SIZE(&c->value);
+      DAW_MIDI_EVENT ev[4];
+      size_t n = 0;
+#if PW_CHECK_VERSION(1, 1, 0)
+      if (c->type == SPA_CONTROL_UMP) {
+        n = daw_midi_from_ump(body, size / 4, c->offset, ev, 4);
+      } else
+#endif
+          if (c->type == SPA_CONTROL_Midi) {
+        n = daw_midi_from_bytes(body, size, c->offset, &y->status, ev, 4);
+      }
+      for (size_t i = 0; i < n; i++) {
+        if (ev[i].kind == DAW_MIDI_NOTE_ON) {
+          atomic_store(&y->on_offset, (int)ev[i].offset);
+          atomic_store(&y->on_pitch, ev[i].data1);
+          atomic_store(&y->on_status, 0x90 | ev[i].channel);
+          atomic_fetch_add(&y->ons, 1);
+        } else if (ev[i].kind == DAW_MIDI_CC && ev[i].data1 == 74) {
+          atomic_store(&y->cc_offset, (int)ev[i].offset);
+          atomic_store(&y->cc_value, (int)(ev[i].value * 127.0f + 0.5f));
+        }
+      }
+    }
+  }
+  pw_filter_queue_buffer(y->port, b);
+}
+
+static const struct pw_filter_events SYNTH_EVENTS = {
+    PW_VERSION_FILTER_EVENTS,
+    .process = synth_process,
+};
+
+static int synth_open(SYNTH *y) {
+  pw_init(NULL, NULL);
+  y->loop = pw_thread_loop_new("test-synth", NULL);
+  pw_thread_loop_lock(y->loop);
+  y->context = pw_context_new(pw_thread_loop_get_loop(y->loop), NULL, 0);
+  y->core = pw_context_connect(y->context, NULL, 0);
+  if (!y->core) {
+    pw_thread_loop_unlock(y->loop);
+    return 0;
+  }
+  y->filter = pw_filter_new(y->core, "test-synth",
+                            pw_properties_new(PW_KEY_MEDIA_TYPE, "Midi",
+                                              PW_KEY_MEDIA_CLASS, "Midi/Bridge",
+                                              PW_KEY_NODE_ALWAYS_PROCESS,
+                                              "true", NULL));
+  static struct spa_hook listener;
+  pw_filter_add_listener(y->filter, &listener, &SYNTH_EVENTS, y);
+  y->port = pw_filter_add_port(
+      y->filter, PW_DIRECTION_INPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, 0,
+      pw_properties_new(PW_KEY_FORMAT_DSP,
+#if PW_CHECK_VERSION(1, 1, 0)
+                        "32 bit raw UMP",
+#else
+                        "8 bit raw midi",
+#endif
+                        PW_KEY_PORT_NAME, "playback_0", PW_KEY_PORT_ALIAS,
+                        "Test Synth:Test Synth MIDI 1", PW_KEY_PORT_PHYSICAL,
+                        "true", NULL),
+      NULL, 0);
+  int ok =
+      pw_filter_connect(y->filter, PW_FILTER_FLAG_RT_PROCESS, NULL, 0) >= 0;
+  pw_thread_loop_unlock(y->loop);
+  return ok && pw_thread_loop_start(y->loop) >= 0;
+}
+
+static void synth_close(SYNTH *y) {
+  if (!y->loop) {
+    return;
+  }
+  pw_thread_loop_stop(y->loop);
+  if (y->filter) {
+    pw_filter_destroy(y->filter);
+  }
+  if (y->core) {
+    pw_core_disconnect(y->core);
+  }
+  pw_context_destroy(y->context);
+  pw_thread_loop_destroy(y->loop);
+  pw_deinit();
+}
+
+/* the cycle sends, when asked, CC 74 at frame 5 and a note on at 17 on
+ * slot 2, channel 3 */
+typedef struct {
+  atomic_int send;
+} SENDER;
+
+static void on_send_cycle(void *user, float *out, uint32_t frames,
+                          const DAW_DRIVER_CYCLE *c) {
+  SENDER *s = user;
+  daw_rt_guarded = 1;
+  memset(out, 0, (size_t)frames * 2 * sizeof(float));
+  if (atomic_exchange(&s->send, 0) && c->midi_out && c->midi_out_cap >= 2) {
+    c->midi_out[0] = (DAW_DRIVER_MIDI_OUT){5, 2, 3, {0xb2, 74, 100}};
+    c->midi_out[1] = (DAW_DRIVER_MIDI_OUT){17, 2, 3, {0x92, 60, 90}};
+    *c->n_midi_out = 2;
+  }
+  daw_rt_guarded = 0;
+}
+
+static void test_pipewire_midi_out(void) {
+  if (!getenv("DAW_TEST_PIPEWIRE")) {
+    return;
+  }
+  SYNTH y = {0};
+  DAW_TEST_ASSERT(synth_open(&y), "a test synth (a Midi/Bridge node)");
+  SENDER s = {0};
+  char err[128];
+  DAW_DRIVER_CONFIG cfg = {"ctui-daw-test", 48000, 256, on_send_cycle, &s, 0};
+  DAW_DRIVER *d = daw_driver_open("pipewire", &cfg, err, sizeof(err));
+  DAW_TEST_ASSERT(d != NULL, "the stream opens (%s)", d ? "" : err);
+  if (!d) {
+    synth_close(&y);
+    return;
+  }
+  DAW_DRIVER_PORT ports[DAW_DRIVER_PORTS];
+  size_t n = 0;
+  for (int i = 0; i < 150 && n == 0; i++) {
+    sleep_ms(20);
+    n = daw_driver_midi_ports(d, ports, DAW_DRIVER_PORTS);
+  }
+  DAW_TEST_ASSERT(n == 1 &&
+                      !strcmp(ports[0].name, "Test Synth:Test Synth MIDI 1") &&
+                      !strcmp(ports[0].desc, "Test Synth MIDI 1"),
+                  "the synth's input listed, by its alias (%zu: \"%s\")", n,
+                  n ? ports[0].name : "");
+  const char *patch[3] = {NULL, NULL, ports[0].name};
+  const int before = atomic_load(&daw_rt_violations);
+  daw_driver_midi_patch(d, patch, 3);
+  for (int i = 0; i < 100 && !atomic_load(&y.ons); i++) {
+    atomic_store(&s.send, 1);
+    sleep_ms(30);
+  }
+  DAW_TEST_ASSERT(atomic_load(&y.ons) > 0 && atomic_load(&y.on_pitch) == 60 &&
+                      atomic_load(&y.on_status) == 0x92 &&
+                      atomic_load(&y.on_offset) == 17,
+                  "slot 2's note on reaches it, channel 3, at frame 17 (%d "
+                  "ons, offset %d)",
+                  atomic_load(&y.ons), atomic_load(&y.on_offset));
+  DAW_TEST_ASSERT(atomic_load(&y.cc_offset) == 5 &&
+                      atomic_load(&y.cc_value) == 100,
+                  "its CC 74 before it, at frame 5 (offset %d, value %d)",
+                  atomic_load(&y.cc_offset), atomic_load(&y.cc_value));
+  /* unpatched: nothing more */
+  daw_driver_midi_patch(d, NULL, 0);
+  sleep_ms(100);
+  const int ons = atomic_load(&y.ons);
+  for (int i = 0; i < 5; i++) {
+    atomic_store(&s.send, 1);
+    sleep_ms(30);
+  }
+  DAW_TEST_ASSERT(atomic_load(&y.ons) == ons, "unpatched: no more reach it");
+  DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
+                  "nothing allocated or locked in our cycle");
+  daw_driver_close(d);
+  synth_close(&y);
+}
+
 /* --- audio in: a microphone of the test's own --------------------------- */
 
 /* a filter playing a constant on each of its two outputs into
@@ -534,6 +726,7 @@ int main(void) {
   test_no_pipewire();
   test_pipewire();
   test_pipewire_midi();
+  test_pipewire_midi_out();
   test_pipewire_capture();
   return daw_test_summary();
 }

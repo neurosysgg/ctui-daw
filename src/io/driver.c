@@ -81,6 +81,16 @@ void daw_driver_patch(DAW_DRIVER *d, const DAW_DRIVER_PATCH *patch, size_t n) {
   }
 }
 
+size_t daw_driver_midi_ports(DAW_DRIVER *d, DAW_DRIVER_PORT *out, size_t max) {
+  return d->kind->midi_ports ? d->kind->midi_ports(d->impl, out, max) : 0;
+}
+
+void daw_driver_midi_patch(DAW_DRIVER *d, const char *const *names, size_t n) {
+  if (d->kind->midi_patch) {
+    d->kind->midi_patch(d->impl, names, n);
+  }
+}
+
 void daw_driver_rt_thread(void) {
 #if defined(__SSE__) || defined(__x86_64__)
   _mm_setcsr(_mm_getcsr() | 0x8040); /* FTZ | DAZ */
@@ -168,8 +178,15 @@ static void *null_run(void *arg) {
   NULLDRV *n = arg;
   daw_driver_rt_thread();
   DAW_DRIVER_CYCLE c = {0};
+  /* MIDI out written and dropped */
+  DAW_DRIVER_MIDI_OUT mout[DAW_DRIVER_MIDI];
+  uint32_t n_mout = 0;
+  c.midi_out = mout;
+  c.midi_out_cap = DAW_DRIVER_MIDI;
+  c.n_midi_out = &n_mout;
   int64_t due = ns_now();
   while (!atomic_load(&n->stop)) {
+    n_mout = 0;
     uint32_t q = atomic_load(&n->active) ? n->cfg.quantum : NULL_IDLE_QUANTUM;
     int64_t period = (int64_t)q * 1000000000 / n->cfg.rate;
     int64_t t0 = ns_now();
@@ -255,6 +272,25 @@ static void null_patch(void *d, const DAW_DRIVER_PATCH *patch, size_t n) {
   (void)n;
 }
 
-const DAW_DRIVER_KIND daw_driver_null = {null_open,  null_close, null_active,
-                                         null_info,  NULL,       null_sources,
-                                         null_patch, NULL,       NULL};
+/* one MIDI port, always there, taking nothing (tools/screens.c) */
+static size_t null_midi_ports(void *d, DAW_DRIVER_PORT *out, size_t max) {
+  (void)d;
+  if (max == 0) {
+    return 0;
+  }
+  memset(out, 0, sizeof *out);
+  snprintf(out->name, sizeof out->name, "null:No device");
+  snprintf(out->desc, sizeof out->desc, "No device");
+  return 1;
+}
+
+static void null_midi_patch(void *d, const char *const *names, size_t n) {
+  (void)d;
+  (void)names;
+  (void)n;
+}
+
+const DAW_DRIVER_KIND daw_driver_null = {
+    null_open, null_close,      null_active,    null_info,
+    NULL,      null_sources,    null_patch,     NULL,
+    NULL,      null_midi_ports, null_midi_patch};

@@ -97,7 +97,8 @@ static void play(void *st, float *out, uint32_t frames, const EV *ev, int n,
                      0,
                      NULL,
                      NULL,
-                     0};
+                     0,
+                     NULL};
     daw_rt_guarded = 1;
     T->process(st, &p);
     daw_rt_guarded = 0;

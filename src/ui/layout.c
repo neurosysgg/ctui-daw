@@ -119,7 +119,16 @@ static int source_of(const DAW_DEVICE *d, uint32_t g) {
 static int title_w(const DAW_DEVICE *d) {
   /* "┌● Name ┐": the frame, the switch, the name with a space each side */
   char buf[300];
-  return (int)strlen(daw_device_title(d, buf, sizeof buf)) + 6;
+  int w = (int)strlen(daw_device_title(d, buf, sizeof buf)) + 6;
+  if (d->type->sends_midi) {
+    /* a MIDI Out's port on its bottom edge, "└ → TD-3 MIDI 1 ┘" (the
+     * port's name past its device's, as the driver shows it), at most 30 */
+    const char *c = d->port ? strchr(d->port, ':') : NULL;
+    const char *port = d->port ? (c && c[1] ? c + 1 : d->port) : "No port";
+    const int pw = (int)strlen(port) + 6;
+    w = pw > w ? (pw < 30 ? pw : 30) : w;
+  }
+  return w;
 }
 
 /* a matrix's table from (row, col), rows of knob rows high: its rows

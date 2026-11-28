@@ -5,17 +5,25 @@
  * instruments have them this process */
 static void midi_stage(DAW_PLAN *pl, uint32_t frames,
                        const DAW_TRANSPORT *transport) {
+  pl->n_mout = 0;
   for (size_t k = 0; k < pl->n_nodes; k++) {
     const size_t track = pl->nodes[k].track;
     INST *in = &pl->inst[pl->nodes[k].inst];
     DAW_NOTES out = {pl->node_out, 0, NOTE_QUEUE};
+    /* a MIDI Out's (m4a) block, its room what's left of the process's */
+    DAW_MIDI_OUT mo = {pl->mout_node, 0,
+                       (uint32_t)(DAW_PLAN_MIDI_OUT - pl->n_mout), 0};
+    const int sends = in->type->sends_midi;
     const DAW_PROCESS pr = {.frames = frames,
                             .notes = in->notes,
                             .n_notes = in->n_notes,
                             .params = in->params,
                             .n_params = in->n_params,
                             .transport = transport,
-                            .notes_out = &out};
+                            .notes_out = &out,
+                            .ctls = sends ? in->ctls : NULL,
+                            .n_ctls = sends ? in->n_ctls : 0,
+                            .midi_out = sends ? &mo : NULL};
 #ifdef DAW_PROFILE
     const uint64_t t0 = daw_prof_now();
     in->type->process(in->st, &pr);
@@ -26,7 +34,12 @@ static void midi_stage(DAW_PLAN *pl, uint32_t frames,
 #else
     in->type->process(in->st, &pr);
 #endif
-    in->n_notes = in->n_params = 0;
+    in->n_notes = in->n_params = in->n_ctls = 0;
+    pl->mout_dropped += mo.dropped;
+    for (uint32_t j = 0; sends && pl->nodes[k].out_slot && j < mo.n; j++) {
+      pl->mout[pl->n_mout++] =
+          (DAW_PLAN_MIDI){pl->nodes[k].out_slot - 1, in->id, mo.at[j]};
+    }
     for (uint32_t j = 0; j < out.n; j++) {
       daw_plan_deliver(pl, track, (uint32_t)k + 1, out.at[j].offset,
                        &out.at[j].ev);

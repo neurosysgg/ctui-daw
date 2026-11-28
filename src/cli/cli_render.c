@@ -257,6 +257,13 @@ int daw_cli_cmd_export(int argc, char **argv) {
   daw_plugins_bridge(&host, 1);
   DAW_EXPORT *x = daw_export_open(p, &set, &host, err, sizeof err);
   int r = x ? 1 : -1;
+  char hw[512];
+  if (x && daw_export_hardware(p, hw, sizeof hw)) {
+    fprintf(stderr,
+            "ctui-daw: sending to hardware, not in the file: %s (record it "
+            "first)\n",
+            hw);
+  }
   catch_stop();
   while (r > 0 && !stop_asked) {
     r = daw_export_step(x, 4096, err, sizeof err);

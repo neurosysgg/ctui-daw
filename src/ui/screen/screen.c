@@ -685,6 +685,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_driver_midi_inputs(s->d, s->midi_names, sizeof s->midi_names);
     s->midi_names_ms = t;
     daw_screen_sources(s);
+    daw_screen_midi_delay(s);
   }
   release_pending(s, t);
   daw_screen_takes(s);
@@ -699,7 +700,22 @@ static void on_cycle(void *user, float *out, uint32_t frames,
   daw_engine_midi(e, c->midi, c->n_midi);
   daw_engine_input(e, c->in, DAW_DRIVER_INPUTS);
   daw_engine_process(e, out, frames);
+  if (c->midi_out && c->n_midi_out) {
+    DAW_ENGINE_MIDI_OUT m[DAW_DRIVER_MIDI];
+    const size_t cap =
+        c->midi_out_cap < DAW_DRIVER_MIDI ? c->midi_out_cap : DAW_DRIVER_MIDI;
+    const size_t n = daw_engine_midi_out(e, m, cap);
+    for (size_t i = 0; i < n; i++) {
+      c->midi_out[i] = (DAW_DRIVER_MIDI_OUT){
+          m[i].offset, m[i].slot, m[i].len, {m[i].b[0], m[i].b[1], m[i].b[2]}};
+    }
+    *c->n_midi_out = (uint32_t)n;
+  }
 }
+
+_Static_assert(DAW_DRIVER_MIDI_OUTS == DAW_ENGINE_MIDI_OUTS &&
+                   DAW_ENGINE_MIDI_OUTS == DAW_UI_MIDI_SLOTS,
+               "one count of MIDI output slots from the driver to the screen");
 
 _Static_assert(DAW_DRIVER_INPUTS == DAW_ENGINE_INPUTS &&
                    DAW_ENGINE_INPUTS == DAW_PLAN_INPUTS &&

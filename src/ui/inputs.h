@@ -27,6 +27,25 @@ typedef struct {
  * past the slots). How many slots are used. */
 size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max);
 
+/* MIDI out (m4a): the output slots there are (io/driver.h's
+ * DAW_DRIVER_MIDI_OUTS) */
+#define DAW_UI_MIDI_SLOTS 8
+
+/* every MIDI Out's port (device.h's sends_midi; inside racks too, the
+ * master's) a slot each in track order -- one port two devices name
+ * shares its slot --, at most max; each device's out_slot set to it (0
+ * none: no port, or past the slots). out[k] the port of slot k (the
+ * project's). How many slots are used. */
+size_t daw_ui_midi_patch(DAW_PROJECT *p, const char **out, size_t max);
+
+/* a MIDI Out's port as its panel shows it: the port's description,
+ * "No port", or "(not here)" after it when the port isn't there now */
+typedef struct {
+  const char *name, *desc;
+} DAW_UI_PORT;
+void daw_ui_port_label(const DAW_DEVICE *d, const DAW_UI_PORT *ports, size_t n,
+                       char *buf, size_t cap);
+
 /* a source as the screen has it from the driver */
 typedef struct {
   const char *name; /* what a track's input names */

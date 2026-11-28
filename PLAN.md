@@ -32,8 +32,23 @@ channel. The order is hardware first:
   - [x] recording fills them (session 129: notes/daw.md "m2's recording
     built"). Left: poly pressure isn't recorded (MPE's, m7); a stretch of
     controllers with no note makes no clip
-- [ ] m4 MIDI out and the clock (External Instrument, MIDI Out; a
-  `make test-pw` loopback) -- the user's Volcas and TD-3 play here
+- m4 MIDI out and the clock (session 130's calls: notes/daw.md "m4: the
+  calls" -- MIDI Out a MIDI effect, lined up with what's heard, the clock
+  per port, an export silent with a warning):
+  - [x] m4a MIDI Out (session 130; notes/daw.md "m4a built"): the device,
+    the delay queue, 8 output ports, the port picker, the `make test-pw`
+    loopback. Left: a freeze of a MIDI Out track freezes silence unsaid;
+    an armed track under reduced latency, and the keyboard through a MIDI
+    Out, held back the whole latency; no program on the device
+  - [ ] by hand: the Volca Bass, Volca Kick and TD-3 played from a clip
+    (the user's): notes, a CC lane, the TD-3's slide, stop's offs, the
+    delay knob against the speakers
+  - [ ] m4b the clock: 24 a beat from the tempo map, start / stop /
+    continue, song position at a locate; on / off per port (a list of the
+    MIDI outputs on the screen), held back as the notes are
+  - [ ] m4c External Instrument: MIDI Out plus the synth's audio back from
+    an input, the round trip (in latency + its own) as its latency in the
+    plan (d9b); an export silent, the same warning
 - [ ] m3 MIDI in per track (port, channel, arm, several recording)
 - [ ] m5 SysEx (in, out, in clips, `.syx`; fuzzed)
 - [ ] m6 MIDI files (`.mid` in and out; fuzzed `smf`, a golden, a round trip)

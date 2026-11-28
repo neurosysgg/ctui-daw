@@ -71,6 +71,11 @@ const char *daw_export_file(const DAW_EXPORT *x, size_t n);
 /* the gain (dB) normalizing gave file n, and whether it was held back to
  * keep it under 0 dBFS */
 float daw_export_gain(const DAW_EXPORT *x, size_t n, int *capped);
+/* the tracks sending to hardware (a MIDI Out with a port: m4a), whose
+ * hardware an offline render can't play -- how many, their names ", "-
+ * joined into buf; what they play rendered silent, the rest of them as
+ * ever */
+size_t daw_export_hardware(const DAW_PROJECT *p, char *buf, size_t cap);
 /* closed: a finished export's files kept, an unfinished one's removed */
 void daw_export_close(DAW_EXPORT *x);
 

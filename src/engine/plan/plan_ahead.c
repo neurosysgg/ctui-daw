@@ -49,14 +49,33 @@ static int chain_has(const DAW_CHAIN *c, uint32_t id) {
   return 0;
 }
 
+/* a MIDI Out in c (or in a rack inside it): what it sends goes out as
+ * it plays, never a window early */
+static int chain_sends(const DAW_CHAIN *c) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    const DAW_DEVICE *d = c->devices[i];
+    if (d->type->sends_midi) {
+      return 1;
+    }
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      if (chain_sends(daw_rack_inner(d, k))) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
 void daw_plan_ahead_tracks(const DAW_PROJECT *p, uint32_t keep,
                            uint8_t *ahead) {
   for (size_t i = 0; i < p->n_tracks; i++) {
     const DAW_TRACK *t = p->tracks[i];
     /* an input (armed, monitored: an audio track with one routed), the
-     * MIDI keyboard's, a return (every track's sends meet there) */
+     * MIDI keyboard's, a return (every track's sends meet there), a MIDI
+     * Out's */
     ahead[i] = t->kind != DAW_TRACK_RETURN && !t->arm && t->id != keep &&
-               !(t->kind == DAW_TRACK_AUDIO && t->input.source);
+               !(t->kind == DAW_TRACK_AUDIO && t->input.source) &&
+               !chain_sends(&t->chain);
   }
   for (size_t i = 0; i < p->n_tracks; i++) {
     keyed(p, &p->tracks[i]->chain, (int)i, ahead);

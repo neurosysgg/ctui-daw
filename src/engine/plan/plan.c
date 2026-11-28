@@ -104,6 +104,8 @@ void daw_plan_free(DAW_PLAN *pl) {
   free(pl->nodes);
   free(pl->links);
   free(pl->node_out);
+  free(pl->mout);
+  free(pl->mout_node);
   free(pl->panic);
   free(pl->bufs);
   free(pl->pending);

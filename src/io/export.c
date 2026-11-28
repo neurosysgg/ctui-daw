@@ -469,3 +469,36 @@ float daw_export_gain(const DAW_EXPORT *x, size_t n, int *capped) {
   }
   return n < x->n_out ? x->out[n].gain_db : 0.0f;
 }
+
+static int chain_sends(const DAW_CHAIN *c) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    const DAW_DEVICE *d = c->devices[i];
+    if (d->type->sends_midi && d->port && !d->bypass) {
+      return 1;
+    }
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      if (chain_sends(daw_rack_inner(d, k))) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+size_t daw_export_hardware(const DAW_PROJECT *p, char *buf, size_t cap) {
+  size_t n = 0, at = 0;
+  if (cap) {
+    buf[0] = '\0';
+  }
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    if (!chain_sends(&p->tracks[i]->chain)) {
+      continue;
+    }
+    const int w = snprintf(buf + at, cap > at ? cap - at : 0, "%s%s",
+                           n ? ", " : "", p->tracks[i]->name);
+    at += w > 0 ? (size_t)w : 0;
+    at = at < cap ? at : cap;
+    n++;
+  }
+  return n;
+}

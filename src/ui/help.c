@@ -362,7 +362,7 @@ static const ITEM KEYS_OFF[] = {
     {"c", "A plugin's parameters: knobs picked, values"},
     {"shift+C", "The plugin started again (crashed, hung)"},
     {"x", "Remove the knob's device"},
-    {"k", "Its sidechain: from the next track"},
+    {"k", "Its sidechain: from the next track; a MIDI Out's port"},
     {"shift+K", "Its sidechain: post FX / post mixer"},
     {"m s", "Mute / solo the track"},
     {"q", "Quit"},

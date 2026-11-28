@@ -66,8 +66,8 @@ src/io/plugins/vst3scan.c: Read function called when stream is in EOF state. Fun
 
 # output arrays read only as far as the callee or the loop filled them
 src/import/folder.c: Uninitialized variable: layers [cppcheck:uninitvar]
-src/io/pw.c: Uninitialized variables: cp[p->patch[k].channel]->id.id, cp[p->patch[k].channel]->id.node, cp[p->patch[k].channel]->id.index, cp[p->patch[k].channel]->id.out [cppcheck:uninitvar]
-src/io/pw.c: Uninitialized variables: ports.id, ports.node, ports.index, ports.out [cppcheck:uninitvar]
+src/io/pw.c: Uninitialized variables: cp[p->patch[k].channel]->id.id, cp[p->patch[k].channel]->id.node, cp[p->patch[k].channel]->id.index, cp[p->patch[k].channel]->id.out, cp[p->patch[k].channel]->id.midi, cp[p->patch[k].channel]->id.physical [cppcheck:uninitvar]
+src/io/pw.c: Uninitialized variables: ports.id, ports.node, ports.index, ports.out, ports.midi, ports.physical [cppcheck:uninitvar]
 src/ui/screen/record_view.c: Uninitialized variable: pp [cppcheck:uninitvar]
 src/vst3/hostcore.c: Uninitialized variable: a_in [cppcheck:legacyUninitvar]
 src/vst3/hostcore.c: Uninitialized variable: a_out [cppcheck:legacyUninitvar]

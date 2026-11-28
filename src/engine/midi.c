@@ -156,3 +156,103 @@ size_t daw_midi_from_ump(const uint32_t *w, size_t n, uint32_t offset,
   }
   return got;
 }
+
+/* --- going out ------------------------------------------------------------ */
+
+static uint8_t bits7(float v) {
+  const float r = v * 127.0f + 0.5f;
+  return r <= 0.0f ? 0 : r >= 127.0f ? 127 : (uint8_t)r;
+}
+
+static uint16_t bits14(float v) {
+  const float r = v * 16383.0f + 0.5f;
+  return r <= 0.0f ? 0 : r >= 16383.0f ? 16383 : (uint16_t)r;
+}
+
+static DAW_MIDI_MSG msg(uint8_t status, uint8_t d1, uint8_t d2, uint8_t len) {
+  return (DAW_MIDI_MSG){len,
+                        {status, (uint8_t)(d1 & 0x7f), (uint8_t)(d2 & 0x7f)}};
+}
+
+size_t daw_midi_note_bytes(const DAW_NOTE_EVENT *ev, uint8_t channel,
+                           DAW_MIDI_MSG *out) {
+  const uint8_t ch = channel & 0x0f;
+  if (ev->on == 1) {
+    const uint8_t v = bits7(ev->velocity);
+    *out = msg((uint8_t)(0x90 | ch), ev->pitch, v ? v : 1, 3);
+    return 1;
+  }
+  if (ev->on == 0) {
+    const uint8_t v = bits7(ev->velocity);
+    *out = msg((uint8_t)(0x80 | ch), ev->pitch, v ? v : 64, 3);
+    return 1;
+  }
+  return 0;
+}
+
+size_t daw_midi_ctl_bytes(const DAW_CTL_EVENT *ev, uint8_t channel,
+                          DAW_MIDI_MSG *out) {
+  const uint8_t cc = (uint8_t)(0xb0 | (channel & 0x0f));
+  switch (ev->kind) {
+  case DAW_EV_CC:
+    if (ev->number > 127) {
+      return 0;
+    }
+    out[0] = msg(cc, (uint8_t)ev->number, bits7(ev->value), 3);
+    return 1;
+  case DAW_EV_CC14: {
+    if (ev->number > 31) {
+      return 0;
+    }
+    const uint16_t v = bits14(ev->value);
+    out[0] = msg(cc, (uint8_t)ev->number, (uint8_t)(v >> 7), 3);
+    out[1] = msg(cc, (uint8_t)(ev->number + 32), (uint8_t)v, 3);
+    return 2;
+  }
+  case DAW_EV_RPN:
+  case DAW_EV_NRPN: {
+    if (ev->number > 16383) {
+      return 0;
+    }
+    const int rpn = ev->kind == DAW_EV_RPN;
+    const uint16_t v = bits14(ev->value);
+    out[0] = msg(cc, rpn ? 101 : 99, (uint8_t)(ev->number >> 7), 3);
+    out[1] = msg(cc, rpn ? 100 : 98, (uint8_t)ev->number, 3);
+    out[2] = msg(cc, 6, (uint8_t)(v >> 7), 3);
+    out[3] = msg(cc, 38, (uint8_t)v, 3);
+    return 4;
+  }
+  case DAW_EV_BEND: {
+    const float r = ev->value * 8192.0f + 8192.5f;
+    const uint16_t v = r <= 0.0f ? 0 : r >= 16383.0f ? 16383 : (uint16_t)r;
+    out[0] = msg((uint8_t)(0xe0 | (channel & 0x0f)), (uint8_t)v,
+                 (uint8_t)(v >> 7), 3);
+    return 1;
+  }
+  case DAW_EV_PRESSURE:
+    out[0] = msg((uint8_t)(0xd0 | (channel & 0x0f)), bits7(ev->value), 0, 2);
+    return 1;
+  case DAW_EV_POLY_PRESSURE:
+    if (ev->number > 127) {
+      return 0;
+    }
+    out[0] = msg((uint8_t)(0xa0 | (channel & 0x0f)), (uint8_t)ev->number,
+                 bits7(ev->value), 3);
+    return 1;
+  case DAW_EV_PROGRAM: {
+    if (ev->number > 127) {
+      return 0;
+    }
+    size_t n = 0;
+    if (ev->id != DAW_EV_NO_BANK) {
+      out[n++] = msg(cc, 0, (uint8_t)(ev->id >> 7), 3);
+      out[n++] = msg(cc, 32, (uint8_t)ev->id, 3);
+    }
+    out[n++] =
+        msg((uint8_t)(0xc0 | (channel & 0x0f)), (uint8_t)ev->number, 0, 2);
+    return n;
+  }
+  default:
+    return 0;
+  }
+}

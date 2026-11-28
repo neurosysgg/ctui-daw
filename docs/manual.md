@@ -484,6 +484,20 @@ ctui-daw connects itself to every MIDI keyboard the system has, as they come and
 The transport bar names the keyboard and flashes with what it sends, and the piano
 strip lights its notes. Every channel plays the selected track, or the armed one.
 
+### MIDI out to hardware
+
+A MIDI Out device ([devices.md](devices.md#dawmidi_out-midi-out)) sends a
+track's notes and controllers to a hardware synth. Add it to a MIDI track (`a`,
+among the MIDI effects), then pick its port with `k` or MIDI Port... in its menu
+(the hardware MIDI inputs the system has, not Midi Through). Its channel knob
+sets the channel. The panel's bottom edge names the port. The port is saved
+with the project, and an unplugged one shows "(not here)" and links again when it
+comes back. Up to 8 ports at once: devices naming the same port share it.
+
+The hardware sounds in time with what's heard. What it's sent is held back by
+the song's latency and the output's, and the delay knob trims that for the
+synth. Its audio isn't in an export: record it into an audio track first.
+
 ### Step input
 
 Stop, arm the track and open the piano roll. A note played goes in at the cursor, a

@@ -420,6 +420,32 @@ out, with randomness; out of range they are clipped, gated or fixed.
 | In | 9 | operation | Velocity, Rel. Vel., Both | Velocity | yes |
 <!-- /params -->
 
+### daw.midi_out: MIDI Out
+
+Sends its notes and controllers to a hardware synth, as MIDI on its channel,
+and passes the notes on unchanged. On its own on a track it only sends. Put
+ahead of an instrument, the hardware and the instrument play together. The
+controllers it sends are the clip's lanes and the keyboard's CCs, bend,
+pressures and program changes. `k`, or MIDI Port... in its menu, picks the port
+from the hardware MIDI inputs the system has. The panel's bottom edge names the
+port, with "(not here)" when it's unplugged.
+
+What it sends is held back as long as the song's audio is (the latency of the
+plugins on the way to the master) plus the output's own latency, so the
+hardware sounds in time with what's heard. Its delay shifts that by up to
+100 ms either way, for the synth's own lag. At one frame, a note's off goes
+before the next note's on. Overlapping notes stay as they were played, so a
+TD-3's slide still slides. Moving the channel, removing the device or
+stopping the song ends the notes it holds. A track with a MIDI Out always plays
+live, never ahead. An export renders the hardware silent and says which tracks.
+
+<!-- params daw.midi_out -->
+| ID | Parameter | Range | Default | Automated |
+| --- | --- | --- | --- | --- |
+| 1 | channel | 1 .. 16 (whole) | 1 | no |
+| 2 | delay | -100 .. 100 ms | 0 ms | no |
+<!-- /params -->
+
 ## Audio effects
 
 An effect works on a block in place. Those with a side input take another

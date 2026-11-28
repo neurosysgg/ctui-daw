@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "device.h"
+
 /* MIDI coming in, decoded: what a driver hands the engine each cycle
  * (src/io/driver.h) and the engine hands back to the screen. From the
  * wire's two forms: MIDI 1.0 bytes (running status, real-time bytes
@@ -43,5 +45,31 @@ size_t daw_midi_from_bytes(const uint8_t *b, size_t n, uint32_t offset,
 /* the same for n 32-bit words of packets */
 size_t daw_midi_from_ump(const uint32_t *w, size_t n, uint32_t offset,
                          DAW_MIDI_EVENT *out, size_t max);
+
+/* --- going out (m4) ------------------------------------------------------
+ * The events back into MIDI 1.0's bytes, for a port (MIDI Out's): a
+ * message at most 3 bytes; an event a few messages (a 14-bit controller
+ * its MSB then its LSB, an RPN or NRPN its number then its data entry, a
+ * program its bank select first). Values rounded to their bits: a 7-bit
+ * one's n / 127, a 14-bit one's n / 16383, a bend's -1..1 over -8192 ..
+ * 8191 (the decoder's). */
+
+typedef struct {
+  uint8_t len; /* 1..3 */
+  uint8_t b[3];
+} DAW_MIDI_MSG;
+
+/* the most messages an event becomes (an RPN: 101, 100, 6, 38) */
+#define DAW_MIDI_MSGS 4
+
+/* a note on (velocity at least 1: 0 is an off) or off (velocity 0: the
+ * spec's 64, "none") on channel (0-15); DAW_NOTE_CHOKE makes none: 0,
+ * else 1 */
+size_t daw_midi_note_bytes(const DAW_NOTE_EVENT *ev, uint8_t channel,
+                           DAW_MIDI_MSG *out);
+/* ev on channel (its own ignored) into out (DAW_MIDI_MSGS); how many -- 0
+ * for a SysEx (m5) or a number past its kind's */
+size_t daw_midi_ctl_bytes(const DAW_CTL_EVENT *ev, uint8_t channel,
+                          DAW_MIDI_MSG *out);
 
 #endif

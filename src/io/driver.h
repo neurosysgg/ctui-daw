@@ -29,6 +29,15 @@
 
 /* MIDI events a cycle carries at most */
 #define DAW_DRIVER_MIDI 256
+/* MIDI output slots (m4a): ports of the driver's, each linked to the
+ * hardware port the patch names (daw_driver_midi_patch) */
+#define DAW_DRIVER_MIDI_OUTS 8
+
+/* a MIDI 1.0 message going out on a slot at its frame in the cycle */
+typedef struct {
+  uint32_t offset;
+  uint8_t slot, len, b[3];
+} DAW_DRIVER_MIDI_OUT;
 /* input slots: the mono channels a cycle carries at most (the patch's) */
 #define DAW_DRIVER_INPUTS 16
 
@@ -42,6 +51,12 @@ typedef struct {
   /* the input slots' frames this cycle (mono each; NULL: silent -- not
    * patched, or not linked yet) */
   const float *in[DAW_DRIVER_INPUTS];
+  /* the MIDI to send this cycle, process's to fill (m4a): at most
+   * midi_out_cap into midi_out, by offset, *n_midi_out of them (0 when
+   * it says nothing) -- sent on their slots' ports at their frames */
+  DAW_DRIVER_MIDI_OUT *midi_out;
+  uint32_t midi_out_cap;
+  uint32_t *n_midi_out;
 } DAW_DRIVER_CYCLE;
 
 /* frames interleaved stereo into out */
@@ -106,6 +121,21 @@ void daw_driver_info(DAW_DRIVER *d, DAW_DRIVER_INFO *info);
  * none */
 void daw_driver_midi_inputs(DAW_DRIVER *d, char *buf, size_t len);
 
+/* a hardware MIDI input the system has (a synth's port: a USB one's,
+ * a DIN interface's) -- what a MIDI Out names (`name`, kept in the
+ * project) and the screen shows (`desc`) */
+#define DAW_DRIVER_PORTS 32
+typedef struct {
+  char name[96]; /* the port's alias: "TD-3:TD-3 MIDI 1" */
+  char desc[96]; /* "TD-3 MIDI 1" */
+} DAW_DRIVER_PORT;
+/* the hardware MIDI inputs there are now (at most max; not Midi
+ * Through); 0 without any, or a driver without MIDI out */
+size_t daw_driver_midi_ports(DAW_DRIVER *d, DAW_DRIVER_PORT *out, size_t max);
+/* the output slots linked as names says (n <= DAW_DRIVER_MIDI_OUTS, a
+ * port's name each, "" or NULL unused), as the ports come and go */
+void daw_driver_midi_patch(DAW_DRIVER *d, const char *const *names, size_t n);
+
 /* the sources there are now (at most max); 0 without any (or a driver
  * without inputs) */
 size_t daw_driver_sources(DAW_DRIVER *d, DAW_DRIVER_SOURCE *out, size_t max);
@@ -144,6 +174,9 @@ typedef struct {
    * later); NULL: pthread_create's, never */
   int (*thread)(void *d, pthread_t *t, void *(*fn)(void *), void *arg);
   void (*realtime)(void *d, pthread_t t);
+  /* MIDI out (m4a); NULL: none */
+  size_t (*midi_ports)(void *d, DAW_DRIVER_PORT *out, size_t max);
+  void (*midi_patch)(void *d, const char *const *names, size_t n);
 } DAW_DRIVER_KIND;
 
 extern const DAW_DRIVER_KIND daw_driver_null;

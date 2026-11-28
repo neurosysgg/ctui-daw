@@ -470,6 +470,13 @@ typedef struct {
    * track's -- or this track's (by id: a MIDI sidechain; 0 none, gone:
    * its own) */
   uint32_t notes_from;
+  /* a type that sends_midi's port (m4a): the driver's name for a
+   * hardware MIDI input (io/driver.h's DAW_DRIVER_PORT; NULL none),
+   * saved, not an undo step (an audio track's input's way) -- and the
+   * driver's output slot it goes out on, 1 + the slot (0 none): the UI's,
+   * from the patch it made (ui/inputs.h's daw_ui_midi_patch), not saved */
+  char *port;
+  uint32_t out_slot;
 } DAW_DEVICE;
 
 struct DAW_CHAIN {
@@ -725,6 +732,8 @@ int daw_chain_attach(DAW_CHAIN *c, size_t at, DAW_DEVICE *d);
 /* a device, a chain (a rack's, malloc'd), a track, a clip freed with all
  * they hold: what's detached and no longer wanted (a NULL clip: nothing) */
 void daw_device_free(DAW_DEVICE *d);
+/* d's port (a copy; NULL or "" none); 0 out of memory (d's as it was) */
+int daw_device_set_port(DAW_DEVICE *d, const char *port);
 void daw_chain_free(DAW_CHAIN *c);
 void daw_track_free(DAW_TRACK *t);
 void daw_clip_free(DAW_CLIP *c);

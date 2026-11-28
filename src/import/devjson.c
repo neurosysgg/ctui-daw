@@ -361,6 +361,12 @@ void daw_devjson_device(DAW_DEVJSON *j, CTUI_BUF *b, const DAW_DEVICE *d,
     ctui_buf_printf(b, "\"split\": ");
     ctui_json_quote(b, SPLITS[d->split]);
   }
+  if (t->sends_midi && d->port) {
+    ctui_buf_printf(b, ",");
+    indent(b, in + 1);
+    ctui_buf_printf(b, "\"port\": ");
+    ctui_json_quote(b, d->port);
+  }
   if (t->role == DAW_ROLE_RACK && d->dry_bands) {
     ctui_buf_printf(b, ",");
     indent(b, in + 1);
@@ -750,6 +756,10 @@ DAW_DEVICE *daw_devjson_build(DAW_DEVJSON *r, DAW_CHAIN *c, size_t at,
        t->role == DAW_ROLE_RACK && k < (int)(sizeof SPLITS / sizeof *SPLITS);
        k++) {
     d->split = strcmp(split, SPLITS[k]) ? d->split : k;
+  }
+  if (t->sends_midi &&
+      !daw_device_set_port(d, ctui_json_str(ctui_json_get(v, "port"), NULL))) {
+    return fail(r, "the preset", "out of memory");
   }
   d->dry_bands = t->role == DAW_ROLE_RACK &&
                  !strcmp(ctui_json_str(ctui_json_get(v, "dry"), ""), "bands");

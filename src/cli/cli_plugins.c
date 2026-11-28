@@ -96,8 +96,8 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
     }
     tr.frame = (int64_t)k * block;
     tr.beat = tr.frame * 2.0 / rate;
-    DAW_PROCESS p = {io,   block, n,    nn, NULL, 0,    &tr,
-                     NULL, 0,     NULL, 0,  NULL, NULL, 0};
+    DAW_PROCESS p = {io, block, n, nn,   NULL, 0, &tr, NULL,
+                     0,  NULL,  0, NULL, NULL, 0, NULL};
     double b0 = secs();
     t->process(st, &p);
     double took = secs() - b0;

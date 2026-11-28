@@ -1,7 +1,8 @@
 /* Audio inputs on the screen (d4a): the sources kept up from the
  * driver, the patch sent to it from the tracks (ui/inputs.c), an audio
  * track's second header row -- arm, monitoring, its input --, and the
- * input picker. */
+ * input picker. MIDI out's the same way (m4a): the hardware's ports, the
+ * MIDI patch from the MIDI Outs, and the picker for a MIDI Out's port. */
 
 #include "screen_internal.h"
 
@@ -12,6 +13,11 @@ void daw_screen_sources(SCREEN *s) {
   for (size_t i = 0; i < s->n_srcs; i++) {
     s->ui_srcs[i] = (DAW_UI_SOURCE){s->srcs[i].name, s->srcs[i].desc,
                                     s->srcs[i].channels, s->srcs[i].is_default};
+  }
+  s->n_ports =
+      s->d ? daw_driver_midi_ports(s->d, s->ports, DAW_DRIVER_PORTS) : 0;
+  for (size_t i = 0; i < s->n_ports; i++) {
+    s->ui_ports[i] = (DAW_UI_PORT){s->ports[i].name, s->ports[i].desc};
   }
   s->srcs_ms = daw_screen_now_ms();
 }
@@ -32,6 +38,33 @@ void daw_screen_patch(SCREEN *s) {
     memcpy(s->patch, dp, sizeof dp);
     s->n_patch = n;
   }
+  const char *mp[DAW_UI_MIDI_SLOTS] = {0};
+  const size_t nm = daw_ui_midi_patch(s->p, mp, DAW_UI_MIDI_SLOTS);
+  char names[DAW_DRIVER_MIDI_OUTS][96];
+  memset(names, 0, sizeof names);
+  for (size_t k = 0; k < nm && k < DAW_DRIVER_MIDI_OUTS; k++) {
+    snprintf(names[k], sizeof names[k], "%s", mp[k]);
+  }
+  if (s->d && (nm != s->n_mpatch || memcmp(names, s->mpatch, sizeof names))) {
+    const char *send[DAW_DRIVER_MIDI_OUTS];
+    for (size_t k = 0; k < DAW_DRIVER_MIDI_OUTS; k++) {
+      send[k] = names[k];
+    }
+    daw_driver_midi_patch(s->d, send, DAW_DRIVER_MIDI_OUTS);
+    memcpy(s->mpatch, names, sizeof names);
+    s->n_mpatch = nm;
+  }
+}
+
+/* what the hardware's held back by on top of the song's latency: the
+ * graph's output latency, as the driver reports it now */
+void daw_screen_midi_delay(SCREEN *s) {
+  if (!s->d) {
+    return;
+  }
+  DAW_DRIVER_INFO info;
+  daw_driver_info(s->d, &info);
+  daw_engine_midi_delay(s->e, info.out_latency);
 }
 
 /* any track armed with an input: the small quantum while it monitors */
@@ -162,10 +195,55 @@ void daw_screen_open_inputs(SCREEN *s, int i) {
   s->in_sel = (int)daw_ui_input_find(s->in_choices, s->n_in_choices, s->ui_srcs,
                                      &t->input);
   s->in_track = i;
+  s->in_device = 0;
   s->in_picking = 1;
 }
 
+/* a MIDI Out's port picked: "No port", then the hardware's ports */
+void daw_screen_open_ports(SCREEN *s, const DAW_DEVICE *d) {
+  daw_screen_sources(s);
+  const size_t max = sizeof s->in_choices / sizeof s->in_choices[0];
+  s->n_in_choices = 0;
+  s->in_sel = 0;
+  s->in_choices[s->n_in_choices++] = (DAW_UI_INPUT_CHOICE){-1, 0, 0, "No port"};
+  for (size_t i = 0; i < s->n_ports && s->n_in_choices < max; i++) {
+    DAW_UI_INPUT_CHOICE *c = &s->in_choices[s->n_in_choices];
+    *c = (DAW_UI_INPUT_CHOICE){(int)i, 0, 0, ""};
+    snprintf(c->label, sizeof c->label, "%s", s->ports[i].desc);
+    if (d->port && !strcmp(d->port, s->ports[i].name)) {
+      s->in_sel = (int)s->n_in_choices;
+    }
+    s->n_in_choices++;
+  }
+  s->in_device = d->id;
+  s->in_track = -1;
+  s->in_picking = 1;
+}
+
+/* the port picked onto its MIDI Out: saved, not an undo step (an input's
+ * way) */
+static void set_port(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
+  DAW_DEVICE *d = daw_project_device(s->p, s->in_device);
+  if (!d) {
+    return;
+  }
+  const char *name = ch->source >= 0 && (size_t)ch->source < s->n_ports
+                         ? s->ports[ch->source].name
+                         : NULL;
+  if (!daw_device_set_port(d, name)) {
+    daw_screen_fail(s, "out of memory");
+    return;
+  }
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg, "%s: %s", d->type->name,
+           name ? ch->label : "no port (sends nowhere)");
+}
+
 static void set_input(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
+  if (s->in_device) {
+    set_port(s, ch);
+    return;
+  }
   if (s->in_track < 0 || s->in_track >= (int)s->p->n_tracks) {
     return;
   }
@@ -223,10 +301,16 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   daw_screen_put(s, c, y1, x0, "└", &s->accent);
   daw_screen_put(s, c, y1, x0 + w - 1, "┘", &s->accent);
   char title[160];
-  snprintf(title, sizeof title, " AUDIO FROM: %s ",
-           s->in_track >= 0 && s->in_track < (int)s->p->n_tracks
-               ? s->p->tracks[s->in_track]->name
-               : "");
+  const DAW_DEVICE *dev =
+      s->in_device ? daw_project_device(s->p, s->in_device) : NULL;
+  if (dev) {
+    snprintf(title, sizeof title, " MIDI TO: %s ", dev->type->name);
+  } else {
+    snprintf(title, sizeof title, " AUDIO FROM: %s ",
+             s->in_track >= 0 && s->in_track < (int)s->p->n_tracks
+                 ? s->p->tracks[s->in_track]->name
+                 : "");
+  }
   daw_screen_put_cut(s, c, y0, x0 + 2, title, w - 4, &s->accent);
   for (int k = 0; k < shown && top + k < n; k++) {
     const int i = top + k;
@@ -236,8 +320,10 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
                        st);
   }
   daw_screen_put_cut(s, c, y1 - 1, x0 + 2,
-                     s->n_srcs ? "Enter pick  Esc close"
-                               : "No sources: plug one in.  Esc close",
+                     (s->in_device ? s->n_ports : s->n_srcs)
+                         ? "Enter pick  Esc close"
+                     : s->in_device ? "No MIDI ports: plug one in.  Esc close"
+                                    : "No sources: plug one in.  Esc close",
                      w - 4, &s->dim);
 }
 

@@ -89,8 +89,8 @@ static void run_aux(const DAW_DEVICE_TYPE *t, void *st, float *io, float *aux,
     DAW_BUS in[2] = {{x, 2, 1, 0},
                      {aux ? aux + 2 * (size_t)at : NULL, 2, aux != NULL, 0}};
     DAW_BUS out[1] = {{x, 2, 1, 0}};
-    DAW_PROCESS p = {x,  k, NULL, 0, params, np,   &g_tr,
-                     in, 2, out,  1, NULL,   NULL, 0};
+    DAW_PROCESS p = {x, k,   NULL, 0,    params, np, &g_tr, in,
+                     2, out, 1,    NULL, NULL,   0,  NULL};
     daw_rt_guarded = 1;
     t->process(st, &p);
     daw_rt_guarded = 0;

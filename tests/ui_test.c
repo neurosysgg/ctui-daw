@@ -2963,13 +2963,14 @@ static void test_editing(void) {
                   "a synth, a drum rack at the head: one");
   /* d11: the MIDI effects, where one goes */
   n = daw_ui_midi_effects(t, DAW_UI_PICK_MAX);
-  int midi = n == 8 && !strcmp(t[7]->id, DAW_MIDI_RACK);
-  for (int i = 0; i < 7 && midi; i++) {
+  int midi = n == 9 && !strcmp(t[8]->id, DAW_MIDI_RACK) &&
+             !strcmp(t[7]->id, "daw.midi_out");
+  for (int i = 0; i < 8 && midi; i++) {
     midi &= t[i]->role == DAW_ROLE_MIDI;
   }
   DAW_TEST_ASSERT(midi && !strcmp(t[0]->id, "daw.arpeggiator"),
-                  "seven MIDI effects, the Arpeggiator first, then the MIDI "
-                  "Effect Rack");
+                  "eight MIDI effects, the Arpeggiator first, MIDI Out last, "
+                  "then the MIDI Effect Rack");
   daw_chain_insert(&a->chain, 0, "daw.arpeggiator");
   DAW_TEST_ASSERT(daw_ui_has_instrument(&a->chain) &&
                       daw_ui_midi_end(&a->chain) == 1 &&

@@ -143,6 +143,21 @@ typedef struct {
   struct DAW_POOL *pool; /* CMD_THREADS' */
 } CMD;
 
+/* MIDI going out (m4a; engine_midiout.c): a message waiting for its
+ * frame on the output's clock, its slot and its device */
+#define MOUT_QUEUE 2048
+typedef struct {
+  uint64_t due;
+  uint32_t device;
+  uint8_t slot, len, b[3];
+} MOUT;
+
+/* a note a slot's hardware is sounding: whose, and when its on went */
+typedef struct {
+  uint32_t device; /* 0 none */
+  uint64_t due;
+} MOUT_HELD;
+
 struct DAW_ENGINE {
   uint32_t rate;
   DAW_RING cmds;    /* CMD, UI -> realtime */
@@ -268,7 +283,24 @@ struct DAW_ENGINE {
   uint32_t next_live_id; /* the last one given, DAW_NOTE_ID_LIVE off */
   uint64_t live_on[2], sustained[2];
   int sustain;
+  /* MIDI going out (m4a): the output's clock (frames processed; the
+   * last cycle's first frame), the graph's output latency
+   * (daw_engine_midi_delay's), the queue by due, what each slot's
+   * hardware sounds, what a full queue dropped */
+  uint64_t clock, cycle_from;
+  _Atomic uint32_t mout_delay;
+  MOUT mq[MOUT_QUEUE];
+  uint32_t n_mq;
+  MOUT_HELD held_out[DAW_ENGINE_MIDI_OUTS][16][128];
+  uint32_t mout_dropped;
 };
+
+/* engine_midiout.c's, the live side's: what pl's last process sent,
+ * from the output's frame `at` (its first), held back by its latency and
+ * the graph's; and a song switched to pl -- the notes a MIDI Out no
+ * longer in it (or sending elsewhere) holds, ended now */
+void daw_engine_mout_take(DAW_ENGINE *e, const DAW_PLAN *pl, uint64_t at);
+void daw_engine_mout_switch(DAW_ENGINE *e, const DAW_PLAN *pl);
 
 /* engine.c's, the two sides': track id's index in s (1, or 0 none);
  * whether two tempo maps are the same; a command for a plan (a

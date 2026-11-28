@@ -603,7 +603,8 @@ static ZONE build_chain(BUILD *b, const DAW_CHAIN *c, uint32_t buf,
       return z;
     }
     DAW_PLAN *pl = b->pl;
-    const TARGET t = target_of(b, track, inst, z);
+    TARGET t = target_of(b, track, inst, z);
+    t.out_slot = d->type->sends_midi ? d->out_slot : 0;
     if (d->type->role == DAW_ROLE_MIDI) {
       /* a MIDI effect (d11): no op, the stage runs it; what's after it
        * in the chain hears it, through the zones still to come only */
@@ -881,8 +882,10 @@ static int finish(DAW_PLAN *pl) {
   pl->note_q = malloc(n * NOTE_QUEUE * sizeof(DAW_NOTE_AT));
   pl->node_out = malloc(NOTE_QUEUE * sizeof(DAW_NOTE_AT));
   pl->ctl_q = malloc(n * CTL_QUEUE * sizeof(DAW_CTL_AT));
+  pl->mout = malloc(DAW_PLAN_MIDI_OUT * sizeof(DAW_PLAN_MIDI));
+  pl->mout_node = malloc(DAW_PLAN_MIDI_OUT * sizeof(DAW_MIDI_OUT_AT));
   if (!pl->by_id || !pl->note_q || !daw_plan_queues(pl) || !pl->node_out ||
-      !pl->ctl_q) {
+      !pl->ctl_q || !pl->mout || !pl->mout_node) {
     return 0;
   }
   for (size_t i = 0; i < pl->n_inst; i++) {

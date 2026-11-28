@@ -84,7 +84,18 @@ static void device_free(DAW_DEVICE *d) {
   free(d->routes);
   free(d->shown);
   free(d->params);
+  free(d->port);
   free(d);
+}
+
+int daw_device_set_port(DAW_DEVICE *d, const char *port) {
+  char *c = port && port[0] ? dup(port) : NULL;
+  if (port && port[0] && !c) {
+    return 0;
+  }
+  free(d->port);
+  d->port = c;
+  return 1;
 }
 
 int daw_device_shown(const DAW_DEVICE *d, uint32_t i) {

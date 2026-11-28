@@ -237,6 +237,7 @@ enum {
   DAW_SCREEN_DEV_SC_TAP,       /* its sidechain post FX <-> post mixer */
   DAW_SCREEN_DEV_RACK_LIST,    /* a rack's chain list shown or hidden */
   DAW_SCREEN_DEV_RACK_KNOBS,   /* a rack's own knobs shown or hidden */
+  DAW_SCREEN_DEV_PORT,         /* a MIDI Out's port picked (m4a) */
   DAW_SCREEN_DEV_SECTION = 64, /* + the type's group: folded or not */
   DAW_SCREEN_DEV_SPLIT = 128,  /* + an effect rack's DAW_RACK_SPLIT_MODE */
   /* + 0: an effect rack's modulators hear its own track; + 1 + i: track
@@ -446,6 +447,17 @@ typedef struct {
   int in_picking, in_sel, in_track;
   DAW_UI_INPUT_CHOICE in_choices[96];
   size_t n_in_choices;
+  /* MIDI out (m4a): the hardware's MIDI ports (refreshed with the
+   * sources), the MIDI patch last sent; the picker for a MIDI Out's port
+   * (the input picker's box, in_device its device's id; 0 an audio
+   * track's input) */
+  DAW_DRIVER_PORT ports[DAW_DRIVER_PORTS];
+  DAW_UI_PORT ui_ports[DAW_DRIVER_PORTS];
+  size_t n_ports;
+  char mpatch[DAW_DRIVER_MIDI_OUTS][96];
+  size_t n_mpatch;
+  uint32_t in_device;
+  long long mdelay_ms;
   /* recording (d4b): the record button, the count-in (0 off, 1 or 2
    * bars), punch on the loop brace, the manual offset (config.json's
    * record_offset_ms), the writer and the take it's recording (NULL

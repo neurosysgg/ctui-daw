@@ -178,6 +178,9 @@
  *   midifx   the fixture (d11): an Arpeggiator and a Chord from the
  *            picker, ahead of the instrument; the Arpeggiator's style
  *            stepped
+ *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
+ *            instrument, k's port picker, the null driver's port picked:
+ *            the panel's edge names it; its menu's MIDI Port...
  *   convolver  the fixture (d12): a Convolver from the picker; its
  *            picture clicked, the browser at ~/Documents/ctui-daw/
  *            Impulses (written at start), Halls' Large Hall TS loaded
@@ -763,6 +766,27 @@ static const CTUI_HARNESS_STEP midifx_steps[] = {
     K(CTUI_HK_ENTER), D, K("a"), K("chord"), K(CTUI_HK_ENTER), D,
     /* its style focused (a click), the wheel on it: Down */
     CLICK(0, 5, 26), K("\x1b[<64;5;26M"), D, BYE};
+
+/* m4a: a MIDI Out (searched) ahead of the instrument; k's picker, its
+ * port (the null driver's) picked; the picker again, Esc */
+static const CTUI_HARNESS_STEP midiout_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
+                                                  Q,
+                                                  K(F6),
+                                                  K("M"),
+                                                  K("a"),
+                                                  K("midi out"),
+                                                  K(CTUI_HK_ENTER),
+                                                  D,
+                                                  K("k"),
+                                                  D,
+                                                  K(CTUI_HK_DOWN),
+                                                  K(CTUI_HK_ENTER),
+                                                  D,
+                                                  K("k"),
+                                                  D,
+                                                  K(CTUI_HK_ESC),
+                                                  D,
+                                                  BYE};
 
 /* racks in racks: the voice grouped four times (g keeps it focused), each
  * rack a strip and a bracket around the next; the outer one's list and
@@ -1432,6 +1456,7 @@ static const struct {
              {"split", split_steps, 1, 41, 200},
              {"nested", nested_steps, 1, 41, 200},
              {"midifx", midifx_steps, 1, 41, 200},
+             {"midiout", midiout_steps, 1, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},
              {"midirack", midirack_steps, 1, 41, 200},

@@ -200,6 +200,13 @@ DAW_METER daw_engine_meter(DAW_ENGINE *e, size_t i);
  * input, whether heard or not -- what an armed track's meter shows */
 DAW_METER daw_engine_input_meter(DAW_ENGINE *e, size_t track);
 
+/* MIDI out (m4a): the driver's output slots (io/driver.h's
+ * DAW_DRIVER_MIDI_OUTS), and what's held back for the graph's output
+ * latency (frames: the driver's info's out_latency) on top of the
+ * song's own -- so the hardware sounds with what's heard. Set any time. */
+#define DAW_ENGINE_MIDI_OUTS 8
+void daw_engine_midi_delay(DAW_ENGINE *e, uint32_t frames);
+
 /* the realtime side ---------------------------------------------------- */
 
 /* this cycle's live MIDI (offsets into its frames: one past the end
@@ -219,6 +226,15 @@ void daw_engine_input(DAW_ENGINE *e, const float *const *in, uint32_t n);
 
 /* frames (any number) of interleaved stereo into out */
 void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames);
+/* after it, the MIDI that goes out in that cycle (at most max; the rest
+ * waits, a frame late): the MIDI Outs' messages, each at its frame in
+ * the cycle (one already late at 0), its output slot, in order of time
+ * (one frame's in the order sent) */
+typedef struct {
+  uint32_t offset;
+  uint8_t slot, len, b[3];
+} DAW_ENGINE_MIDI_OUT;
+size_t daw_engine_midi_out(DAW_ENGINE *e, DAW_ENGINE_MIDI_OUT *out, size_t max);
 /* the driver's view of the cycle before: published with the state */
 void daw_engine_report(DAW_ENGINE *e, float load, uint32_t xruns);
 

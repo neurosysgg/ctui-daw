@@ -166,6 +166,10 @@ int daw_screen_frozen_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 int daw_screen_freeze_tail_items(SCREEN *s, CTUI_POPMENU_ITEM *sub);
 void daw_screen_input_default(SCREEN *s, DAW_TRACK *t);
 void daw_screen_open_inputs(SCREEN *s, int i);
+/* a MIDI Out's port picker (m4a), and the hardware's delay kept up with
+ * the graph's output latency */
+void daw_screen_open_ports(SCREEN *s, const DAW_DEVICE *d);
+void daw_screen_midi_delay(SCREEN *s);
 void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
 void daw_screen_inputs_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 void daw_screen_inputs_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,

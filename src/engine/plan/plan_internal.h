@@ -306,6 +306,9 @@ typedef struct {
   /* a MIDI Effect Rack chain's way out (d11b): 1 + its CHAIN_HEARD,
    * whose `on` lets note ons through; 0 always */
   uint32_t gate;
+  /* a MIDI effect that sends_midi's: its device's output slot, 1 + it
+   * (0 none: what it sends goes nowhere) */
+  uint32_t out_slot;
 } TARGET;
 
 /* Macros and learned controllers (control.h), compiled. Racks aren't
@@ -460,6 +463,12 @@ struct DAW_PLAN {
   TARGET *links;
   size_t n_links, cap_links;
   DAW_NOTE_AT *node_out;
+  /* what the MIDI Outs sent this process (m4a), in the order sent, and
+   * a node's own block's before it's put there (DAW_PLAN_MIDI_OUT) */
+  DAW_PLAN_MIDI *mout;
+  size_t n_mout;
+  DAW_MIDI_OUT_AT *mout_node;
+  uint32_t mout_dropped;
   int key_root, key_scale; /* the song's key, in the transport */
   float sleep;             /* daw_plan_sleep's threshold, linear; 0 off */
   /* the instruments a MIDI effect gone since prev fed (the notes it held

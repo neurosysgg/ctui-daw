@@ -199,6 +199,7 @@ static void switch_song(DAW_ENGINE *e, const REC *r) {
     rec_cut(e); /* in the old tempo */
   }
   e->song = s;
+  daw_engine_mout_switch(e, s->plan);
   e->pos = r->pos;
   seek(e);
   if (e->wants && !daw_plan_ahead_has(s->ahead, e->wants)) {
@@ -809,6 +810,7 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
       }
       daw_plan_inputs(s->plan, in);
       daw_plan_process(s->plan, o, seg, &tr);
+      daw_engine_mout_take(e, s->plan, e->clock + done);
     } else {
       memset(o, 0, (size_t)seg * 2 * sizeof(float));
     }
@@ -878,6 +880,8 @@ void daw_engine_process(DAW_ENGINE *e, float *out, uint32_t frames) {
     daw_pool_ring(&e->bell);
   }
   e->n_live = e->next_live = 0;
+  e->cycle_from = e->clock;
+  e->clock += frames; /* what's due before it goes out (daw_engine_midi_out) */
   daw_engine_input(e, NULL, 0); /* the driver's buffers: this cycle's only */
   meters(e, frames);
   publish(e);

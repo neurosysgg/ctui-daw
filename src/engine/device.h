@@ -251,6 +251,22 @@ typedef struct {
  * (the plan counts it dropped) */
 int daw_notes_put(DAW_NOTES *out, uint32_t offset, DAW_NOTE_EVENT ev);
 
+/* a MIDI Out's messages for a block (m4): MIDI 1.0's bytes at their
+ * offsets, each `late` frames more (its trim: what the host adds to its
+ * own delay, never below none), in order; at most cap -- past it dropped
+ * (the host counts them) */
+typedef struct {
+  uint32_t offset;
+  int32_t late;
+  uint8_t len;
+  uint8_t b[3];
+} DAW_MIDI_OUT_AT;
+
+typedef struct {
+  DAW_MIDI_OUT_AT *at;
+  uint32_t n, cap, dropped;
+} DAW_MIDI_OUT;
+
 typedef struct {
   float *io; /* frames interleaved stereo frames: in place, or written */
   uint32_t frames;
@@ -271,6 +287,9 @@ typedef struct {
    * effect's pass by it to what follows) -- those its type doesn't map */
   const DAW_CTL_AT *ctls;
   uint32_t n_ctls;
+  /* a type that sends_midi's way out to its port (NULL: nowhere -- an
+   * offline render, a test) */
+  DAW_MIDI_OUT *midi_out;
 } DAW_PROCESS;
 
 /* input bus i if it's there and routed, else NULL: what a device with a
@@ -453,6 +472,11 @@ typedef struct DAW_DEVICE_TYPE {
   /* nonzero: it only reads what passes through it (engine/monitors/) and
    * never sleeps -- what it shows follows its input down to silence */
   int monitor;
+  /* nonzero: a MIDI effect sending to hardware (m4's MIDI Out): it gets
+   * its track's controllers as well as its notes, writes midi_out, sends
+   * to the port its device names (model.h's DAW_DEVICE.port) and keeps its
+   * track live (never played ahead) */
+  int sends_midi;
 } DAW_DEVICE_TYPE;
 
 /* a type's buses, its own or the default ones above */

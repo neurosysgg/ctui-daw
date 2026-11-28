@@ -2,6 +2,41 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 130: m4a, MIDI Out (2026-11-28)
+
+m4's calls (notes/daw.md "m4: the calls"), the recommended ones: MIDI Out
+is a MIDI effect that passes its notes on; what it sends is lined up with
+what's heard (the plan's latency and the output's, plus a trim); the clock
+set per port (m4b); an export renders hardware silent and names it. m4
+split in three: m4a MIDI Out, m4b the clock, m4c External Instrument.
+
+Then m4a (notes/daw.md "m4a built"). The events go back into MIDI 1.0
+bytes (midi.c). daw.midi_out sends its notes and its track's controllers
+on its channel, offs before ons at a frame and overlaps as they came (the
+TD-3's slide). The plan collects what it sends, and the engine holds each
+message on the output's clock until its frame, the latency later. An off
+never goes before its on, and what each port sounds is kept by device, so
+a MIDI Out taken out of the song ends its notes at the switch. The
+PipeWire node has 8 MIDI output ports (UMP on 1.1 and later), linked by
+alias to the hardware inputs the MIDI Outs name. On the screen, k (or
+MIDI Port... in the menu) picks the port in the input picker's box, and
+the panel's bottom edge names it. A track with a MIDI Out never plays
+ahead.
+
+Tests: tests/midiout_test.c (40): the bytes (and a bend decoded back), the
+device's order, channel, choke and full buffer, the engine's out under
+rt_guard -- a clip's CC and note on 100 frames late (the output's latency
+given), the off a beat later, a stop's off, a removed device's note ended
+--, a MIDI Out track kept live, the patch's slots, the port's label, the
+file, the export's list. driver_test's test_pipewire_midi_out (`make
+test-pw`): a Midi/Bridge synth of the test's own gets slot 2's CC at frame
+5 and note on at frame 17, nothing once unpatched, no allocation in the
+cycle. ui_test's MIDI effects count went to eight. A screens case,
+midiout. screens.py same for every other case (intotrack's load meter
+0 % against 1 %: timing). make check clean (lint: two baselined pw.c
+findings reworded by PORT's new fields), fuzz all --replay clean. No
+golden moved. Not played on the user's hardware yet.
+
 ## Session 129: the MIDI update's calls (2026-11-28)
 
 m0: the calls in notes/roadmap.md "Calls to make before building", answered

@@ -31,6 +31,53 @@ size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max) {
   return n;
 }
 
+static void midi_chain(DAW_CHAIN *c, const char **out, size_t *n, size_t max) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    DAW_DEVICE *d = c->devices[i];
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      midi_chain(daw_rack_inner(d, k), out, n, max);
+    }
+    d->out_slot = 0;
+    if (!d->type->sends_midi || !d->port) {
+      continue;
+    }
+    size_t k = 0;
+    while (k < *n && strcmp(out[k], d->port)) {
+      k++;
+    }
+    if (k == *n && *n < max) {
+      out[(*n)++] = d->port;
+    }
+    d->out_slot = k < *n ? (uint32_t)k + 1 : 0;
+  }
+}
+
+size_t daw_ui_midi_patch(DAW_PROJECT *p, const char **out, size_t max) {
+  size_t n = 0;
+  for (size_t i = 0; i < p->n_tracks; i++) {
+    midi_chain(&p->tracks[i]->chain, out, &n, max);
+  }
+  midi_chain(&p->master, out, &n, max);
+  return n;
+}
+
+void daw_ui_port_label(const DAW_DEVICE *d, const DAW_UI_PORT *ports, size_t n,
+                       char *buf, size_t cap) {
+  if (!d->port) {
+    snprintf(buf, cap, "No port");
+    return;
+  }
+  for (size_t i = 0; i < n; i++) {
+    if (!strcmp(ports[i].name, d->port)) {
+      snprintf(buf, cap, "%s", ports[i].desc);
+      return;
+    }
+  }
+  /* "TD-3:TD-3 MIDI 1": past the device's name, as the driver shows it */
+  const char *c = strchr(d->port, ':');
+  snprintf(buf, cap, "%s (not here)", c && c[1] ? c + 1 : d->port);
+}
+
 void daw_ui_input_channels(const DAW_INPUT *in, char *buf, size_t cap) {
   if (!in->source) {
     snprintf(buf, cap, "%s", "");

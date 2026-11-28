@@ -282,6 +282,12 @@ void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
                                     .sub = s->menu_sub[5],
                                     .sub_count = notes_items(s, dev)};
     }
+    if (dev->type->sends_midi) {
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "MIDI po&rt...",
+                                    .keys = "k",
+                                    .act = DAW_SCREEN_ACT_DEV,
+                                    .arg = DAW_SCREEN_DEV_PORT};
+    }
     if (daw_ui_route(dev, NULL)) {
       it[n++] = (CTUI_POPMENU_ITEM){.label = "Sidechain fro&m",
                                     .keys = "k",
@@ -402,6 +408,9 @@ void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act) {
     return;
   case DAW_SCREEN_DEV_GROUP:
     daw_screen_group_focused(s);
+    return;
+  case DAW_SCREEN_DEV_PORT:
+    daw_screen_open_ports(s, dev);
     return;
   case DAW_SCREEN_DEV_PRESET:
     daw_screen_begin_preset(s);

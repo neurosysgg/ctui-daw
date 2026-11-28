@@ -2767,6 +2767,65 @@ post-v0.1 order stays a draft there.
   last) replacing its points there; a loop's passes' clips each their
   pass's. One command with the notes.
 
+## m4: the calls (session 130; the recommended ones)
+
+- MIDI Out is a MIDI effect: it sits ahead of the instrument and passes
+  its notes on (hardware layered with a synth on one track); alone on a
+  track it only sends. External Instrument (m4c) is an instrument.
+- Timing: what goes out is lined up with what's heard -- held back by
+  what the plan delays the track's audio (its latency against the
+  master's) plus the graph's output latency, with a trim of the device's
+  own (ms) for the synth.
+- The clock (m4b): set per output port (on / off, song position with it)
+  in the MIDI outputs' list, whether a track sends there or not.
+- An offline export renders hardware silent and says which tracks; a
+  bounce through the hardware in real time later.
+- The parts: m4a MIDI Out (the driver's output ports, the device, the
+  delay queue, the loopback), m4b the clock, m4c External Instrument.
+
+## m4a built (session 130)
+
+- midi.h: the events back into MIDI 1.0 (daw_midi_note_bytes,
+  daw_midi_ctl_bytes): a 14-bit CC its MSB then LSB, an RPN / NRPN
+  101/100 (99/98) then 6/38, a program its bank's CC 0 / 32 first, a bend
+  over -8192 .. 8191 as the decoder reads it; an on never at velocity 0, an
+  off with none at 64.
+- device.h: a type's `sends_midi` and DAW_PROCESS.midi_out (DAW_MIDI_OUT:
+  messages at offsets, each with a `late` of its own). midifx/midi_out.c,
+  daw.midi_out: channel and delay (+-100 ms); at a frame its parameters,
+  the controllers, the offs, then the ons; it keeps what it holds, so a
+  channel moved or a choke ends it; notes passed on as they came.
+- The plan: a sender node gets its track's controllers too (beside the
+  instruments) and its slot (TARGET.out_slot, from DAW_DEVICE.out_slot);
+  midi_stage collects what it sends (DAW_PLAN_MIDI_OUT a process). A track
+  with one is never ahead.
+- The engine (engine_midiout.c): a queue on the output's clock (frames
+  processed), each message due at its frame + the plan's latency + the
+  graph's output latency (daw_engine_midi_delay) + its late; an off never
+  before its on; what each slot's hardware sounds kept by device, so a
+  MIDI Out gone from the song (or moved to another port) has its notes
+  ended at the switch. daw_engine_midi_out after daw_engine_process gives
+  the cycle's.
+- The driver: 8 MIDI output ports on the audio node (midi_out_1..8, UMP
+  from PipeWire 1.1, bytes before), each linked to the hardware input its
+  patch names by alias (physical or bridge, not Midi Through); written in
+  the cycle the process made them, at their frames. daw_driver_midi_ports,
+  daw_driver_midi_patch; the null driver a "No device" port.
+- The model and file: DAW_DEVICE.port (saved as "port", not an undo step,
+  as an input), out_slot (the screen's, ui/inputs.c's daw_ui_midi_patch: a
+  slot a port, shared).
+- The screen: k (and the menu's MIDI Port...) the input picker's box
+  listing the ports; the panel's bottom edge "→ port" ("(not here)"
+  unplugged), the panel as wide as it; the delay kept up with the driver's
+  out_latency each second. An export names the tracks sending to hardware
+  (rendered silent: the offline render gives no midi_out).
+- Left: a freeze of a MIDI Out track freezes its hardware as silence,
+  unsaid; an armed track under Reduced Latency When Monitoring still has
+  its MIDI held back the whole latency, and so does the keyboard played
+  through a MIDI Out (thru to the hardware heard as late as the song);
+  no program on the device itself (a clip's lane sends it); not played on
+  the user's hardware yet.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

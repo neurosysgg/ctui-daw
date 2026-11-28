@@ -491,6 +491,14 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   case 'k':
   case 'K':
+    if (s->focus >= 0) {
+      DAW_DEVICE *d;
+      daw_screen_slot_info(s, s->focus, &d);
+      if (d && d->type->sends_midi) {
+        daw_screen_open_ports(s, d); /* a MIDI Out's port (m4a) */
+        return 1;
+      }
+    }
     daw_screen_route_next(s, k->ch == 'K');
     return 1;
   case 'g':

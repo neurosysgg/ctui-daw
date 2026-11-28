@@ -40,7 +40,7 @@ static uint64_t feed_u64(uint64_t h, uint64_t v) {
 static int skipped(const char *key) {
   static const char *const SKIP[] = {
       "id",     "name",  "inputs",        "notes_from", "chains", "devices",
-      "folded", "shown", "folded_groups", "rack_view",  "band"};
+      "folded", "shown", "folded_groups", "rack_view",  "band",   "port"};
   for (size_t i = 0; i < sizeof SKIP / sizeof *SKIP; i++) {
     if (!strcmp(key, SKIP[i])) {
       return 1;

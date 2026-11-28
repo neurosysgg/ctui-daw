@@ -319,6 +319,14 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *panel) {
                 dev_off(s, p->dev) ? &s->dim : &s->text, 0);
     }
   }
+  if (p->dev->type->sends_midi) {
+    /* a MIDI Out's port on the bottom edge (m4a; k picks it) */
+    char port[200], edge[220];
+    daw_ui_port_label(p->dev, s->ui_ports, s->n_ports, port, sizeof port);
+    snprintf(edge, sizeof edge, " → %s ", port);
+    area_text(s, c, r1, c0 + 1, edge, p->w - 2,
+              dev_off(s, p->dev) || !p->dev->port ? &s->dim : &s->text, 0);
+  }
   area_text(s, c, r0, c0 + 2, name, p->w - 3,
             dev_off(s, p->dev) ? &s->dim : &s->text, 0);
   const int name_w = ctui_utf8_width(name);

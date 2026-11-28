@@ -775,6 +775,7 @@ static const DAW_DEVICE_TYPE *const TYPES[] = {
     &daw_random_type,
     &daw_scale_fx_type,
     &daw_velocity_type,
+    &daw_midi_out_type,
     &INSTRUMENT_RACK,
     &DRUM_RACK,
     &EFFECT_RACK,

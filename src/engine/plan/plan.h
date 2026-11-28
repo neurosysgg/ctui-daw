@@ -61,6 +61,7 @@ void daw_plan_hand_back(DAW_PLAN *pl, DAW_PLAN *prev, DAW_PLAN *other);
  * one, everything else in the other. Which can: ahead[i] 1 (p->n_tracks
  * of them) for a track with no input (not armed, no audio input routed),
  * not keep (a track's id: the MIDI keyboard's, 0 none), not a return,
+ * no MIDI Out in it (what it sends goes out as it plays),
  * keying no device outside it and keyed by none, no device of it moved
  * by a learned controller, and a group only with every track inside it
  * so. */
@@ -126,6 +127,21 @@ void daw_plan_note_at(DAW_PLAN *pl, size_t track, uint32_t offset,
 void daw_plan_ctl_at(DAW_PLAN *pl, size_t track, uint32_t offset,
                      const DAW_CTL_EVENT *ev);
 void daw_plan_ctl(DAW_PLAN *pl, size_t track, const DAW_CTL_EVENT *ev);
+
+/* MIDI going out (m4a): what the MIDI Outs (device.h's sends_midi) sent
+ * in the plan's last process, in the order sent -- each message at its
+ * offset, its device's (by id) and output slot (0-based) -- and how many
+ * a full buffer dropped so far. A node with no slot sends nowhere. The
+ * plan's latency is what the engine holds them back by (with `late`) */
+#define DAW_PLAN_MIDI_OUT 512
+typedef struct {
+  uint32_t slot, device;
+  DAW_MIDI_OUT_AT at;
+} DAW_PLAN_MIDI;
+const DAW_PLAN_MIDI *daw_plan_midi_out(const DAW_PLAN *pl, size_t *n);
+uint32_t daw_plan_midi_dropped(const DAW_PLAN *pl);
+/* whether device id (a MIDI Out) is in the plan sending to slot (0-based) */
+int daw_plan_sends(const DAW_PLAN *pl, uint32_t device, uint32_t slot);
 
 /* the UI side's, before the plan plays (the engine's plans; a render's
  * stay awake: offline, every bit computed): an effect whose inputs stay

@@ -225,7 +225,13 @@ void daw_screen_export_tick(SCREEN *s) {
     const size_t n = daw_export_count(s->ex.x);
     const char *f = daw_export_file(s->ex.x, 0);
     const char *base = strrchr(f, '/');
-    if (n > 1) {
+    char hw[256];
+    if (daw_export_hardware(s->p, hw, sizeof hw)) {
+      snprintf(s->msg, sizeof s->msg,
+               "Exported %.200s -- without the hardware %.200s sends to "
+               "(record it first).",
+               base ? base + 1 : f, hw);
+    } else if (n > 1) {
       snprintf(s->msg, sizeof s->msg,
                "Exported %.300s and %zu stems beside it.", base ? base + 1 : f,
                n - 1);

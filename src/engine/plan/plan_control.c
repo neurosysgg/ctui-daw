@@ -709,6 +709,15 @@ static void queue_ctl(DAW_PLAN *pl, INST *in, uint32_t offset,
 void daw_plan_ctl_at(DAW_PLAN *pl, size_t track, uint32_t offset,
                      const DAW_CTL_EVENT *ev) {
   const int poly = ev->kind == DAW_EV_POLY_PRESSURE;
+  /* a MIDI Out takes them as they come, beside the instruments */
+  for (size_t i = 0; i < pl->n_nodes; i++) {
+    const TARGET *t = &pl->nodes[i];
+    INST *in = &pl->inst[t->inst];
+    if (t->track == track && in->type->sends_midi &&
+        !(poly && (ev->number < t->key_lo || ev->number > t->key_hi))) {
+      queue_ctl(pl, in, offset, ev);
+    }
+  }
   for (size_t i = 0; i < pl->n_targets; i++) {
     const TARGET *t = &pl->targets[i];
     if (t->track != track ||
@@ -749,3 +758,20 @@ void daw_plan_shadow(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
 }
 
 uint32_t daw_plan_dropped(const DAW_PLAN *pl) { return pl->dropped; }
+
+const DAW_PLAN_MIDI *daw_plan_midi_out(const DAW_PLAN *pl, size_t *n) {
+  *n = pl->n_mout;
+  return pl->mout;
+}
+
+uint32_t daw_plan_midi_dropped(const DAW_PLAN *pl) { return pl->mout_dropped; }
+
+int daw_plan_sends(const DAW_PLAN *pl, uint32_t device, uint32_t slot) {
+  for (size_t i = 0; pl && i < pl->n_nodes; i++) {
+    if (pl->nodes[i].out_slot == slot + 1 &&
+        pl->inst[pl->nodes[i].inst].id == device) {
+      return 1;
+    }
+  }
+  return 0;
+}

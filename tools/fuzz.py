@@ -32,7 +32,8 @@ khs (a Kilohearts plugin's state: its zip, state.json, the snap-ins),
 pack (a packed project: its gzip members, the tar's entries),
 wav (an audio file: a WAVE's chunks, Vorbis inside one, an AIFF),
 midi (MIDI in: bytes and UMP in pieces, the SysEx assembled),
-syx (a .syx file's SysEx messages).
+syx (a .syx file's SysEx messages),
+smf (a MIDI file: its chunks, events, and the project made of it).
 """
 import argparse
 import glob

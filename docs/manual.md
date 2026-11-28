@@ -960,6 +960,9 @@ What Enter does depends on the file and what's selected:
   audio track as a clip; else on the picked pad; else into a sampler on a track of
   its own.
 - **An SFZ** makes a track.
+- **A MIDI file** goes into the song at the cursor: one track's onto the selected
+  MIDI track, more tracks as new ones, each with the Synth
+  ([import.md](import.md#midi-files)).
 - **A preset** goes on the focused device of its type, else it's added.
 - **A plugin** goes after the focused device, or an instrument on its own track.
 - **A `.dawproject`, `.flp` or FL zip** is imported into a new folder under the

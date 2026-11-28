@@ -49,7 +49,9 @@ a
 .BR .dawproject ;
 an FL Studio project
 .RB ( .flp ,
-or FL's zipped package); or a
+or FL's zipped package); a MIDI file
+.RB ( .mid );
+or a
 .BR .utrk .
 The imported kinds are imported into the cache each time; what didn't come
 across goes to stderr.
@@ -123,8 +125,8 @@ saved as a project folder; an import's report beside it as
 .BI "import " "FILE FOLDER"
 A
 .BR .dawproject ,
-.B .flp
-or FL zip imported as a project.
+.BR .flp ,
+FL zip or MIDI file imported as a project.
 FL Studio's only:
 .B \-\-keep\-plugins
 keeps the third-party VST3s that built-in devices stand in for as themselves;

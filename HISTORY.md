@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 133: m5c, SysEx in clips (2026-11-28)
+## Session 133: m5c, SysEx in clips; m6a, MIDI files in (2026-11-28..29)
 
 m5c (notes/daw.md "m5c built"), on m5's calls (session 132): a lane of
 markers in clips, recorded, played, saved, no byte editor. A MIDI clip
@@ -34,6 +34,28 @@ case, rollsysex (the menu's SysEx, Enter's files, put in, moved, deleted,
 undone twice); rolllane shows the menu's new item, sysex the send box's c;
 rackmod its LFO dot (the known flake); the rest same. make check clean. No
 golden moved.
+
+m5c committed (eb8b83f), then m6's calls (notes/daw.md "m6: the calls"),
+the user's picks the recommended ones: a Synth on each imported track, a
+.mid from the browser into the song (its beats kept), export in three places
+(m6b), one clip a track. m6a (notes/daw.md "m6a built"): the reader and the
+project made of a file, through SONG, `ctui-daw import` and the browser.
+Found on the way: the browser's Enter returned "not a file" for a kind it
+didn't list (the screen case caught it); a chunk cut short counted twice.
+
+Tests: smf_test (new, 24): the reader (refused kinds, running status across
+a meta, an on at 0, packets joined, an escape and a stray byte skipped, cut
+short, ticks rounded, SMPTE), the project (an exact tempo, 3/4, a marker,
+the conductor no track, channels merged and said, first on first off, held
+lanes, a 3/4 bar's clip; format 0 a track a channel, the pedal, all notes
+off, poly pressure said), tests/data/smf/song.mid against its golden summary
+(song.txt: division 384 rounding, a tempo of 428571 us, 7/8, a retrigger, the
+pedal, CC 123, SysEx in packets, a UTF-8 name) and saved and read back the
+same, and into a song (two tracks new at bar 2, the song's tempo kept; one
+track onto the selected with a Synth; undone to the byte). Fuzzed: `smf` 3
+minutes (5276 inputs); `all --replay` clean. screens.py: a new case,
+midifile (song.mid from the browser into the song, undone); the rest same.
+make check clean. No golden moved.
 
 ## Session 132: m3, MIDI in per track; m5a-b, SysEx on the wire and the librarian (2026-11-28)
 

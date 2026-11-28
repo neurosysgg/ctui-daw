@@ -78,7 +78,17 @@ channel. The order is hardware first:
     roll's lane of markers, a .syx put in at the cursor, recorded, played
     to the MIDI Outs, saved. Left: SysEx recorded with no note makes no
     clip; the Arrangement doesn't draw them; m6's export writes them
-- [ ] m6 MIDI files (`.mid` in and out; fuzzed `smf`, a golden, a round trip)
+- m6 MIDI files (session 133's calls: notes/daw.md "m6: the calls" -- a
+  Synth on each imported track, the browser's into the song, export in
+  three places, one clip a track):
+  - [x] m6a in (session 133; notes/daw.md "m6a built"): the reader (fuzzed
+    `smf`), SONG, `ctui-daw import`, the browser's Enter into the song, a
+    golden. Left: no "open as a project" on the screen; RPN / NRPN as raw
+    CCs; key signatures not taken
+  - [ ] m6b out: `ctui-daw export SONG OUT.mid`, File > Export MIDI..., a
+    clip's menu; SMF type 1 with the tempo map, controllers, SysEx,
+    automation as CCs where they map, what's dropped listed; a round trip
+    through m6a
 - [ ] m7 MPE (e1-e5)
 - [ ] m8 plugins' MIDI
 

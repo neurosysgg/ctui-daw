@@ -23,6 +23,7 @@ Most commands take a SONG, which is any of:
 | `NAME.tar.gz`, `NAME.tgz` | a package: unpacked into the cache and read from there. On the screen it's unpacked into the folder beside it, which then is the project |
 | `NAME.dawproject` | imported each time, into the cache ([import.md](import.md)) |
 | `NAME.flp`, or a zip holding one | imported the same way |
+| `NAME.mid`, `.midi`, `.smf`, `.kar` | a MIDI file, imported the same way |
 | `NAME.utrk` | imported the same way |
 
 What didn't come across goes to stderr, whichever command loaded it. See
@@ -142,7 +143,7 @@ ctui-daw save tune.utrk tune
 ## import
 
 ```
-ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER
+ctui-daw import FILE.dawproject|FILE.flp|FL.zip|FILE.mid FOLDER
 ctui-daw import [--keep-plugins] [--live] FILE.flp|FL.zip FOLDER
 ctui-daw import --map MAP.json FILE.flp|FL.zip FOLDER
 ```

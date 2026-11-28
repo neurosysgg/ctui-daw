@@ -3079,6 +3079,49 @@ post-v0.1 order stays a draft there.
   Arrangement doesn't draw a clip's SysEx; the menu shows the first 24 .syx
   by name; m6's export will need to write them.
 
+## m6: the calls (session 133; the recommended ones)
+
+- The parts: m6a the reader (import/smf.c, fuzzed `smf`) and a file into a
+  project -- `ctui-daw import`, SONG, the browser --, m6b the writer.
+- An imported track gets the built-in Synth, so the file plays at once.
+- A .mid in the browser goes into the song at the playhead: a one-track
+  file a clip on the selected MIDI track, more tracks new ones; the file's
+  tempo ignored there, its beats kept. As its own project (its tempo map,
+  meters, markers): `ctui-daw import` and SONG.
+- Export in three places: `ctui-daw export SONG OUT.mid` (by the
+  extension), File > Export MIDI... for the song, a clip's menu for one
+  clip.
+- One clip a track on import: bar 1 to the bar after its last event.
+
+## m6a built (session 133)
+
+- import/smf/smf.c: the reader -- MThd (format 0-2, ticks a quarter or
+  SMPTE's), every MTrk chunk whatever the count says; channel messages
+  with running status (kept across metas, cleared by SysEx), SysEx whole
+  or in packets (F0 then F7s, joined while nothing came between), other
+  F7s skipped, system common and real-time bytes skipped and counted;
+  ticks to DAW_PPQN rounded (SMPTE's seconds at 120 BPM); a track cut short
+  kept to the cut, counted once; at most 4M events, 2^40 ticks.
+- import/smf/smf_build.c: the project -- the tempo map exact (frames a tick
+  rate * us / (10^6 * DAW_PPQN), reduced), meters, markers; a track a
+  voice (format 0's a channel, "NAME N" / "Channel N"; format 1's and 2's a
+  track, its channels merged and said; a conductor no track), the Synth on
+  each; one clip from 0 to the bar line after its last event; notes first
+  on first off, eight a channel's pitch at once (a ninth ends the oldest),
+  the pedal held into them as recording does (a struck again ends the
+  held one), CC 120 / 123 ending them, the rest ended at the track's end;
+  the controllers as held points, sorted once into the clip (two a tick
+  at most), the notes sorted by start; SysEx into the clip's lane.
+- In: SONG and `ctui-daw import FILE.mid FOLDER` (its warnings the
+  import.txt), the browser's Enter (ui/midifile.c: one track's onto the
+  selected MIDI track, a Synth on it if empty, more tracks new ones, each
+  clip pasted at the cursor, the song's tempo kept). Fuzzed:
+  tools/fuzz/smf.c (the reader's invariants, then the project's text
+  written, read and written the same).
+- Left: a .mid isn't opened as its own project from the screen (the CLI's);
+  RPN / NRPN come in as their raw CCs; key signatures and text metas
+  aren't taken; m6b the writer.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

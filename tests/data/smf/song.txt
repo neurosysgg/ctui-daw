@@ -1,0 +1,28 @@
+length 7680
+tempo 0 25/1 4/4
+tempo 3840 428571/20000 4/4
+tempo 7680 20/1 7/8
+marker 0 Intro
+marker 3840 Verse
+track Lead ♪: daw.synth
+ clip 0 7680
+  note 0 480 60 0.7874
+  note 0 960 64 0.7087
+  note 480 3 60 0.6299
+  note 1453 250 67 0.5512
+  note 1703 1500 67 0.4724
+  note 3203 960 72 1.0000
+  ctl cc 0 0 0.0079
+  ctl cc 7 0 0.7874
+  ctl bend 0 960 0.5000
+  ctl bend 0 1200 0.6250
+  ctl bend 0 1440 0.9922
+  ctl pressure 0 1440 0.5039
+  ctl program 0 0 0.6378
+  sysex 1440 F0 41 10 42 12 00 F7
+track Kit: daw.synth
+ clip 0 7680
+  note 0 240 36 1.0000
+  note 480 240 38 0.8661
+  note 5720 1 36 0.3937
+  ctl cc 10 720 0.0000

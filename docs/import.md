@@ -7,7 +7,8 @@ are three ways in, the same for each file:
 - as SONG on any command ([cli.md](cli.md)), which imports into the cache each time;
 - `ctui-daw import FILE FOLDER` (`save` for a `.utrk`);
 - the browser's Enter, which imports into a new folder under the projects folder
-  and opens it.
+  and opens it. A MIDI file is the exception: Enter puts it into the open song
+  (below).
 
 ## import.txt
 
@@ -182,6 +183,38 @@ Everything else (modulation, CC triggers, effects, curves) is skipped and counte
 number an index; words like `soft` or `pp` a layer. One sound becomes one instrument
 across the keys, its roots from the files' `smpl` chunks or found by pitch detection.
 Several sounds become a kit, on General MIDI's notes by name, for a Pad Rack.
+
+## MIDI files
+
+A Standard MIDI File (`.mid`, `.midi`, `.smf`, `.kar`), format 0, 1 or 2.
+
+- **Tracks.** Each of the file's tracks that plays something becomes a MIDI track
+  with the built-in Synth on it, named by the track's name (else its instrument's
+  name, else "Track N"). A format 0 file is split by channel ("Channel N"). In a
+  format 1 file a track's channels play as one, and the report says so. A track
+  of tempos and markers alone (a conductor track) makes no track.
+- **Clips.** One clip a track, from the start to the end of the bar its last
+  event is in.
+- **Notes.** A note off ends the earliest note on of its pitch and channel, and
+  an on at velocity 0 is an off. While the sustain pedal (CC 64) is down, notes
+  are held to its release, the way recording does it; CC 120 and 123 end what's
+  sounding. A note still on at its track's end ends there.
+- **Controllers.** CCs (not the pedal or the channel modes, 120 and up), pitch
+  bend, channel pressure and program changes go into the clip's
+  [controller lanes](manual.md#controller-lanes), each value held to the next.
+  Bank select is CC 0 and 32 lanes. Poly pressure isn't taken (the report counts it).
+- **SysEx** goes into the clip's SysEx lane. A message sent in packets (an `F0`
+  event, then `F7` ones) is joined; other `F7` events (escapes) are skipped.
+- **Time.** The tempo map comes across exactly, with its time signatures. Markers
+  become markers. A file timed in SMPTE frames plays at 120 BPM, its tempos
+  ignored.
+- **Damage.** A track cut short keeps what came before the cut. Bytes that make no
+  event are skipped. The report counts both.
+
+From the browser, Enter puts the file into the open song at the cursor. A file of
+one track becomes a clip on the selected MIDI track, or on a new track if none is
+selected. The Synth goes on the track if its chain is empty. A file with more tracks
+adds each as a new track. The song's tempo stays: the notes keep their beats.
 
 ## .utrk
 

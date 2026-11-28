@@ -41,6 +41,7 @@ typedef enum {
   DAW_BROWSER_USE,
   DAW_BROWSER_NOTE,
   DAW_BROWSER_SYSEX, /* a .syx (m5b): Enter sends it to a synth */
+  DAW_BROWSER_MIDI,  /* a MIDI file (m6): Enter puts it into the song */
 } DAW_BROWSER_KIND;
 
 typedef struct {

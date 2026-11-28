@@ -11,6 +11,7 @@
 #include "import/flp/flp.h"
 #include "import/impulses.h"
 #include "import/project.h"
+#include "import/smf/smf.h"
 #include "io/plugins/plugins.h"
 
 /* ctui-daw's command line: the screen (d2b), or a song rendered, shown
@@ -27,7 +28,7 @@ static void usage_to(FILE *f) {
       "                       [--tail-ms N] [--threads N]\n"
       "       ctui-daw tree SONG\n"
       "       ctui-daw save SONG FOLDER\n"
-      "       ctui-daw import FILE.dawproject|FILE.flp|FL.zip FOLDER\n"
+      "       ctui-daw import FILE.dawproject|FILE.flp|FL.zip|FILE.mid FOLDER\n"
       "       ctui-daw pack FOLDER [OUT.tar.gz]  (the project packed:\n"
       "                       FOLDER.tar.gz beside it unless named)\n"
       "       ctui-daw unpack PACKAGE.tar.gz FOLDER\n"
@@ -157,7 +158,8 @@ static int run(int argc, char **argv) {
   }
   if (argc == 4 && (strcmp(argv[1], "save") == 0 ||
                     (strcmp(argv[1], "import") == 0 &&
-                     (daw_dawproject_is(argv[2]) || daw_flp_is(argv[2]))))) {
+                     (daw_dawproject_is(argv[2]) || daw_flp_is(argv[2]) ||
+                      daw_smf_is(argv[2]))))) {
     return daw_cli_cmd_save(argv[2], argv[3]);
   }
   if (argc >= 2 &&

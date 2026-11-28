@@ -69,7 +69,7 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
   daw_browser_move(b, 0, n);
   static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ ", "◆ ",
                                      "▣ ", "◇ ", "◈ ", "≡ ", "◆ ", "▤ ",
-                                     "▸ ", "★ ", "· ", "  ", "▦ "};
+                                     "▸ ", "★ ", "· ", "  ", "▦ ", "♫ "};
   for (int i = 0; i < n && b->scroll + i < (int)b->n; i++) {
     const DAW_BROWSER_ENTRY *e = &b->e[b->scroll + i];
     int cur = b->scroll + i == b->cursor;
@@ -80,7 +80,8 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
         : e->kind == DAW_BROWSER_SFZ || e->kind == DAW_BROWSER_PRESET ||
                 e->kind == DAW_BROWSER_PROJECT ||
                 e->kind == DAW_BROWSER_PLUGIN || e->kind == DAW_BROWSER_SONG ||
-                e->kind == DAW_BROWSER_CANDIDATE || e->kind == DAW_BROWSER_SYSEX
+                e->kind == DAW_BROWSER_CANDIDATE ||
+                e->kind == DAW_BROWSER_SYSEX || e->kind == DAW_BROWSER_MIDI
             ? &s->accent
             : &s->text;
     if (cur && s->br_focus) {
@@ -833,6 +834,43 @@ static int load_grains(SCREEN *s, const char *path) {
   return 1;
 }
 
+/* a MIDI file into the song at the cursor (m6: ui/midifile.h) */
+static void load_midi(SCREEN *s, const char *path) {
+  char err[512], warn[2048];
+  DAW_PROJECT *from =
+      daw_smf_import(path, s->p->rate, err, sizeof err, warn, sizeof warn);
+  if (!from) {
+    daw_screen_fail(s, "%.500s", err);
+    return;
+  }
+  const int64_t at =
+      daw_arr_snap(s->p, daw_arr_grid(s->p, &s->view), s->cursor, -1);
+  char label[320];
+  snprintf(label, sizeof label, "Insert %s", daw_screen_base_name(path));
+  daw_screen_edit(s, label);
+  DAW_TRACK *first;
+  const size_t tracks = from->n_tracks;
+  const int n =
+      daw_ui_midi_into(s->h, s->p, from, daw_screen_track(s), at, &first);
+  daw_project_free(from);
+  if (n < 0 || !first) {
+    daw_edit_cancel(s->h);
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  daw_screen_done(s);
+  s->cursor = at;
+  s->reveal = 1;
+  daw_screen_took(s, first);
+  char *nl = strchr(warn, '\n');
+  if (nl) {
+    *nl = '\0';
+  }
+  snprintf(s->msg, sizeof s->msg, "%s: %zu track%s%s%.200s",
+           daw_screen_base_name(path), tracks, tracks == 1 ? "" : "s",
+           warn[0] ? "; " : "", warn);
+}
+
 void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   char err[512];
   size_t len = strlen(path);
@@ -845,6 +883,10 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   }
   if (daw_browser_inside(path, NULL)) {
     daw_screen_load_inside(s, path);
+    return;
+  }
+  if (!folder && daw_smf_is(path)) {
+    load_midi(s, path);
     return;
   }
   if (!strncmp(path, DAW_BROWSER_PLUGINS, strlen(DAW_BROWSER_PLUGINS))) {

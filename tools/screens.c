@@ -192,6 +192,8 @@
  *   sysex    the starter project (m5b): Edit > SysEx... (the receive
  *            box), closed; ~/Music/patch.syx from the browser: the send
  *            box, the gap up 5 ms, sent to the null driver's port
+ *   midifile the starter project (m6): ~/Music/song.mid from the browser:
+ *            into the song, its two tracks each with a Synth; undone
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
  *            the panel's edge names it; its menu's MIDI Port...; Edit's
@@ -1054,6 +1056,24 @@ static const CTUI_HARNESS_STEP sysex_steps[] = {CTUI_HS_UNTIL("Layers"),
                                                 D,
                                                 BYE};
 
+/* m6: the browser's song.mid into the song; undone */
+static const CTUI_HARNESS_STEP midifile_steps[] = {CTUI_HS_UNTIL("Layers"),
+                                                   Q,
+                                                   K("\x02"),
+                                                   CTUI_HS_UNTIL("Music"),
+                                                   K(CTUI_HK_DOWN),
+                                                   K(CTUI_HK_ENTER),
+                                                   CTUI_HS_UNTIL("song.mid"),
+                                                   K(CTUI_HK_DOWN),
+                                                   K(CTUI_HK_DOWN),
+                                                   K(CTUI_HK_ENTER),
+                                                   D,
+                                                   K(CTUI_HK_ESC),
+                                                   D,
+                                                   K("\x1a"),
+                                                   D,
+                                                   BYE};
+
 static const CTUI_HARNESS_STEP external_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a MIDI track (ctrl+alt+M, as kitty sends it), an instrument */
@@ -1526,6 +1546,7 @@ static const struct {
              {"external", external_steps, 0, 41, 200},
              {"midiin", midiin_steps, 0, 41, 200},
              {"sysex", sysex_steps, 0, 41, 200},
+             {"midifile", midifile_steps, 0, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},
              {"midirack", midirack_steps, 1, 41, 200},
@@ -1758,6 +1779,19 @@ static int sysex_dir(const char *sb) {
   return ok ? 0 : -1;
 }
 
+/* m6: tests/data/smf/song.mid in ~/Music (the midifile case's alone) */
+static int midifile_dir(const char *sb) {
+  char path[4096];
+  snprintf(path, sizeof path, "%s/home/Music/song.mid", sb);
+  FILE *in = fopen("tests/data/smf/song.mid", "rb");
+  static uint8_t b[4096];
+  const size_t n = in ? fread(b, 1, sizeof b, in) : 0;
+  if (in) {
+    fclose(in);
+  }
+  return n ? put_file(path, b, n) : -1;
+}
+
 /* m5c: the same .syx in the SysEx folder, for the roll's lane */
 static int rollsysex_dir(const char *sb) {
   static const char *const dirs[] = {"home/Documents",
@@ -1951,7 +1985,8 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
       (cases[c].steps == libplace_steps && libplace_dir(sb, bin) != 0) ||
       (cases[c].steps == intotrack_steps && intotrack_dir(sb) != 0) ||
       (cases[c].steps == sysex_steps && sysex_dir(sb) != 0) ||
-      (cases[c].steps == rollsysex_steps && rollsysex_dir(sb) != 0)) {
+      (cases[c].steps == rollsysex_steps && rollsysex_dir(sb) != 0) ||
+      (cases[c].steps == midifile_steps && midifile_dir(sb) != 0)) {
     fprintf(stderr, "%s: its sandbox failed\n", cases[c].name);
     goto done;
   }

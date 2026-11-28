@@ -5,8 +5,8 @@ It has an Arrangement view with audio and MIDI tracks, groups, returns and
 automation; racks with macros and modulators; its own instruments and effects
 for sound design; a piano roll and a mixer; recording with take lanes; and it
 hosts VST3 plugins, each in a process of its own so a crash stays there. You
-drive it with the keyboard and the mouse, and it can read `.dawproject` files
-and FL Studio projects.
+drive it with the keyboard and the mouse, and it can read `.dawproject` files,
+FL Studio projects and MIDI files.
 
 ![The Arrangement: groups folded, a synth track's arpeggiator and synth below](docs/images/arrangement.png)
 
@@ -24,7 +24,7 @@ machines yet.
 recording audio and MIDI, comping, the mixer, automation, tempo and meter
 changes, freezing and bouncing, export, the built-in instruments and effects,
 racks, presets, the project library, VST3 plugins, and importing `.dawproject`
-and FL Studio projects.
+files, FL Studio projects and MIDI files.
 
 **What's rough:**
 
@@ -180,8 +180,8 @@ always quits.
 **Save.** ctrl+S asks for a folder the first time and offers one under
 `~/Music/ctui-daw`. ctui-daw also autosaves unsaved changes every minute.
 
-**Open something else.** Pass a project's folder, or a `.dawproject`, an `.flp`
-or FL Studio's zipped package:
+**Open something else.** Pass a project's folder, or a `.dawproject`, an `.flp`,
+FL Studio's zipped package or a MIDI file:
 
 ```sh
 ./ctui-daw "$HOME/Music/ctui-daw/My Song"

@@ -18,6 +18,7 @@
 #include "import/preset.h"
 #include "import/project.h"
 #include "import/sfz/sfz.h"
+#include "import/smf/smf.h"
 #include "import/utrk.h"
 #include "io/plugins/plugins.h"
 #include "ui/projects.h"
@@ -65,8 +66,8 @@ static DAW_PROJECT *imported(const char *path, int flp, uint64_t head,
   return p;
 }
 
-/* a project's folder, a .dawproject, an FL project or a .utrk; samples'
- * heads of head frames (0: whole) */
+/* a project's folder, a .dawproject, an FL project, a MIDI file or a .utrk;
+ * samples' heads of head frames (0: whole) */
 static char load_warn[8192];
 
 const char *daw_cli_load_warnings(void) { return load_warn; }
@@ -87,8 +88,9 @@ DAW_PROJECT *daw_cli_load_head(const char *path, uint64_t head) {
       daw_project_is(path, dir, sizeof dir)
           ? daw_project_load(path, head, err, sizeof err, warn, warnlen)
       : daw_dawproject_is(path) ? imported(path, 0, head, err, sizeof err)
-      : daw_flp_is(path)
-          ? imported(path, 1, head, err, sizeof err)
+      : daw_flp_is(path)        ? imported(path, 1, head, err, sizeof err)
+      : daw_smf_is(path)
+          ? daw_smf_import(path, 48000, err, sizeof err, warn, warnlen)
           : daw_utrk_import(path, err, sizeof(err), warn, warnlen);
   if (!p) {
     fprintf(stderr, "ctui-daw: %s\n", err);
@@ -115,10 +117,14 @@ int daw_cli_cmd_save(const char *song, const char *dir) {
     return 1;
   }
   int ok = daw_project_save(p, dir, err, sizeof err);
-  if (ok && import_report && import_report[0]) {
+  /* a MIDI file's warnings are its report (m6) */
+  const char *report = import_report && import_report[0]  ? import_report
+                       : daw_smf_is(song) && load_warn[0] ? load_warn
+                                                          : NULL;
+  if (ok && report) {
     char file[4200];
     snprintf(file, sizeof file, "%s/import.txt", dir);
-    ok = daw_file_put(file, import_report, err, sizeof err);
+    ok = daw_file_put(file, report, err, sizeof err);
   }
   free(import_report);
   import_report = NULL;

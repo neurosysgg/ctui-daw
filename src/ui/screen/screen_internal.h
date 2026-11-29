@@ -262,6 +262,13 @@ void daw_screen_projects_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 void daw_screen_projects_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
                                int row, int col);
 
+/* midiexport_view.c: Export MIDI (m6b), the song's or the selected clip's */
+void daw_screen_midi_export_open(SCREEN *s);
+void daw_screen_midi_export_clip(SCREEN *s);
+void daw_screen_midi_export_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
+                                 int cols);
+void daw_screen_midi_export_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+
 /* export_view.c: export (d5d) */
 void daw_screen_export_open(SCREEN *s);
 void daw_screen_export_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);

@@ -188,8 +188,9 @@ typedef struct {
 } VOICE;
 
 static void note_out(VOICE *v, uint8_t pitch, const OPEN *o, int64_t end) {
-  if (v->ok && !daw_clip_note(v->c, o->tick, end > o->tick ? end - o->tick : 1,
-                              pitch, o->velocity)) {
+  end = end > o->tick ? end : o->tick + 1; /* a tick long at least */
+  if (v->ok && !daw_clip_note(v->c, o->tick, end - o->tick, pitch,
+                              o->velocity)) {
     v->ok = 0;
   }
   v->last = end > v->last ? end : v->last;

@@ -93,7 +93,8 @@ ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR] [--bits 16|24|32]
                 [--stems] [--tail-ms N] [--threads N]
 ```
 
-The file's kind comes from its extension: `.flac` is FLAC, anything else WAV.
+The file's kind comes from its extension: `.flac` is FLAC, `.mid` (`.midi`,
+`.smf`, `.kar`) a MIDI file (below), anything else WAV.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
@@ -112,6 +113,20 @@ the gain normalizing gave it.
 
 ```sh
 ctui-daw export song master.flac --bits 24 --lufs -14 --stems
+```
+
+```
+ctui-daw export SONG OUT.mid [--range BAR-BAR]
+```
+
+The song's MIDI as a Standard MIDI File, the way File > Export MIDI... writes it
+([manual.md](manual.md#midi-files)). `--range` works as above. Nothing is
+rendered, and no other flag applies. What was left out (muted clips, audio
+tracks, automation with no learned CC, MIDI effects not applied) goes to stderr
+a line each, and the file's path to stdout. Exit 1 if there is no MIDI to write.
+
+```sh
+ctui-daw export song song.mid --range 9-17
 ```
 
 ## tree

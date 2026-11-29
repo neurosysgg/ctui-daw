@@ -216,6 +216,11 @@ one track becomes a clip on the selected MIDI track, or on a new track if none i
 selected. The Synth goes on the track if its chain is empty. A file with more tracks
 adds each as a new track. The song's tempo stays: the notes keep their beats.
 
+The other way, File > Export MIDI... and `ctui-daw export SONG OUT.mid` write a
+MIDI file ([manual.md](manual.md#midi-files)). Read back in, it gives the same
+notes, controllers, SysEx and tempo map, though a lane's first value now comes
+at its clip's start.
+
 ## .utrk
 
 utracker's songs. A MIDI track per lane with a tracker voice (oscillator or

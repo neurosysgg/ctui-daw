@@ -367,10 +367,67 @@ static void test_into(void) {
   daw_project_free(from);
 }
 
+/* an on as a track's last event: a tick long, inside its clip (the
+ * fuzzer's: its clip ended on it, so it never played) */
+static void test_last_on(void) {
+  static const uint8_t t0[] = {0x00, 0x90, 60, 100, 0x60, 0x80, 60,   0,
+                               0x00, 0x90, 62, 1,   0x00, 0xff, 0x2f, 0};
+  const uint8_t *tr[] = {t0};
+  size_t n = sizeof t0;
+  static uint8_t b[256];
+  const size_t len = file(b, 0, 96, tr, &n, 1);
+  DAW_SMF s;
+  char err[256];
+  const int ok = daw_smf_parse(b, len, &s, err, sizeof err);
+  DAW_PROJECT *p =
+      ok ? daw_smf_project(&s, RATE, err, sizeof err, NULL, 0) : NULL;
+  const DAW_CLIP *c = p ? p->tracks[0]->clips[0] : NULL;
+  const DAW_NOTE *last = c && c->n_notes == 2 ? &c->notes[1] : NULL;
+  DAW_TEST_ASSERT(last && last->pitch == 62 && last->length == 1 &&
+                      last->start + last->length <= c->length,
+                  "an on at the track's end: a tick long, inside its clip");
+  daw_project_free(p);
+  if (ok) {
+    daw_smf_free(&s);
+  }
+}
+
+/* ticks past DAW_SMF_TICKS in DAW_PPQN, not the file's: a file at 96 a
+ * quarter cut where ten times its ticks pass the most (the fuzzer's: a
+ * project no file could hold) */
+static void test_far(void) {
+  static uint8_t t0[4 + 420 * 7 + 8], b[sizeof t0 + 64];
+  size_t k = 0;
+  t0[k++] = 0x00, t0[k++] = 0x90, t0[k++] = 60, t0[k++] = 100;
+  for (int i = 0; i < 420; i++) { /* 2^28 - 1 file ticks each, a text */
+    t0[k++] = 0xff, t0[k++] = 0xff, t0[k++] = 0xff, t0[k++] = 0x7f;
+    t0[k++] = 0xff, t0[k++] = 0x01, t0[k++] = 0x00;
+  }
+  t0[k++] = 0x00, t0[k++] = 0x80, t0[k++] = 60, t0[k++] = 0;
+  t0[k++] = 0x00, t0[k++] = 0xff, t0[k++] = 0x2f, t0[k++] = 0;
+  const uint8_t *tr[] = {t0};
+  const size_t len = file(b, 0, 96, tr, &k, 1);
+  DAW_SMF s;
+  char err[256];
+  const int ok = daw_smf_parse(b, len, &s, err, sizeof err);
+  int64_t last = 0;
+  for (size_t i = 0; ok && i < s.tracks[0].n; i++) {
+    last = s.tracks[0].ev[i].tick;
+  }
+  DAW_TEST_ASSERT(ok && s.cut == 1 && last <= DAW_SMF_TICKS,
+                  "past the most in DAW_PPQN: cut there (%lld)",
+                  (long long)last);
+  if (ok) {
+    daw_smf_free(&s);
+  }
+}
+
 int main(void) {
   test_reader();
   test_build();
   test_golden();
   test_into();
+  test_last_on();
+  test_far();
   return daw_test_summary();
 }

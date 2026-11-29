@@ -2,6 +2,42 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 134: m6b, MIDI files out (2026-11-29)
+
+m6b's calls (notes/daw.md "m6b: the calls"), the user's picks the
+recommended ones: a track's channel is its MIDI Out's or External
+Instrument's, else its MIDI input's, else 1; the clips as written (muted
+clips out, mute and solo not looked at, MIDI effects not applied but
+named); automation only where a learned CC drives the parameter. m6b
+(notes/daw.md "m6b built"): import/smf/smf_write.c writes format 1 at 960:
+the conductor (tempos, meters, a ramp's steps, markers), a track a MIDI
+track (notes, the clips' lanes walked as the score plays them, SysEx,
+learned automation as CCs), what's left out said. `ctui-daw export SONG
+OUT.mid [--range]`, File > Export MIDI... (the song or the loop) and a
+MIDI clip's menu's Export MIDI... (ui/screen/midiexport_view.c's box)
+write it. Read back through m6a the score is the same event for event.
+Found on the way, by the fuzzer: a gap past 2^28 ticks written as a
+five-byte delta (split now); an End of Track past the reader's limit;
+m6a's on at a track's last tick left outside its clip; m6a's tick limit
+counted in the file's ticks, not ours.
+
+Tests: smfout_test (new, 15): the song (format 1, 960, the channels --
+the MIDI Out's 3, the input's 5 --, the conductor's tempo, meters and
+marker, an off before an on, what's left out said, read back the same
+score, tempo map and marker), a ramp (each step's tempo to 2e-6, read
+back within a frame a point), learned automation (CC 20 on channel 2, 0
+then 127; half the range: 127 past it; the unlearned lane said), bars 2-3
+(three notes, the lane's value at the start, the marker at 0), one clip
+(from 0, named, its MIDI effects said), an audio clip and an empty song
+refused, a note 401596350 ticks in read back there. smf_test (26): an on
+as a track's last event inside its clip; a file past the most in
+DAW_PPQN cut there. Fuzzed: `smf` 3 + 3 + 4 + 4 minutes (8002 inputs; the
+crashes above, then clean); `all --replay` clean. screens.py: a new case,
+midiexport (the box from File, exported; a clip's, its bars, exported);
+menus, select and cliplook show the menus' new items; starter and
+bandslp their load meters; the rest same. make check clean. No golden
+moved.
+
 ## Session 133: m5c, SysEx in clips; m6a, MIDI files in (2026-11-28..29)
 
 m5c (notes/daw.md "m5c built"), on m5's calls (session 132): a lane of

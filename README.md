@@ -6,7 +6,7 @@ automation; racks with macros and modulators; its own instruments and effects
 for sound design; a piano roll and a mixer; recording with take lanes; and it
 hosts VST3 plugins, each in a process of its own so a crash stays there. You
 drive it with the keyboard and the mouse, and it can read `.dawproject` files,
-FL Studio projects and MIDI files.
+FL Studio projects and MIDI files, and write MIDI files.
 
 ![The Arrangement: groups folded, a synth track's arpeggiator and synth below](docs/images/arrangement.png)
 
@@ -23,8 +23,8 @@ machines yet.
 **What works:** arranging, MIDI and audio clips, warping by re-pitching,
 recording audio and MIDI, comping, the mixer, automation, tempo and meter
 changes, freezing and bouncing, export, the built-in instruments and effects,
-racks, presets, the project library, VST3 plugins, and importing `.dawproject`
-files, FL Studio projects and MIDI files.
+racks, presets, the project library, VST3 plugins, importing `.dawproject`
+files, FL Studio projects and MIDI files, and exporting MIDI files.
 
 **What's rough:**
 

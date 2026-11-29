@@ -26,6 +26,7 @@ static void usage_to(FILE *f) {
       "                       [--bits 16|24|32] [--rate HZ] [--no-dither]\n"
       "                       [--peak DBFS | --lufs LUFS] [--stems]\n"
       "                       [--tail-ms N] [--threads N]\n"
+      "       ctui-daw export SONG OUT.mid [--range BAR-BAR]  (its MIDI)\n"
       "       ctui-daw tree SONG\n"
       "       ctui-daw save SONG FOLDER\n"
       "       ctui-daw import FILE.dawproject|FILE.flp|FL.zip|FILE.mid FOLDER\n"

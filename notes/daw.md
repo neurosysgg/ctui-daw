@@ -3122,6 +3122,68 @@ post-v0.1 order stays a draft there.
   RPN / NRPN come in as their raw CCs; key signatures and text metas
   aren't taken; m6b the writer.
 
+## m6b: the calls (session 134; the recommended ones)
+
+- A track's channel: its MIDI Out's or External Instrument's (the first in
+  its chain), else its MIDI input's channel when one is set, else 1.
+- The clips as written: every MIDI track's, muted clips left out, the
+  tracks' mute and solo not looked at; MIDI effects not applied (the
+  tracks that have them listed).
+- Automation as CCs through MIDI learn: a lane on a parameter a learned CC
+  (or 14-bit pair) drives is written as that CC on the learned channel,
+  mapped back over the learn's range; every other lane listed as dropped.
+  The clips' own controller lanes are written as they are.
+
+## m6b built (session 134): m6 whole
+
+- import/smf/smf_write.c: daw_smf_write (bytes) and daw_smf_export (a
+  file, path.tmp renamed): format 1 at DAW_PPQN, no running status. The
+  conductor: a meter and a tempo (us rounded from the rational) wherever
+  either changes -- a ramp's steps each a tempo --, the markers; for the
+  whole song every point and marker, past the song's end too. A track a
+  MIDI track with something in the range, its name a meta: the clips'
+  notes (velocity n / 127 rounded, 1 at least; an off at 64), their lanes
+  walked as score.c's lane() walks them (the value at the clip's or
+  range's start, then each change of the kind's steps, on
+  DAW_SCORE_CTL_GRID inside a moving segment; written from the step, not
+  the float: a 14-bit CC its MSB then LSB), their SysEx (F0, its length,
+  the rest); at one tick controllers and SysEx first (by kind and number),
+  then offs, then ons. The channel: the first sends_midi device's
+  "channel" param, else midi_channel, else 1. Automation: a device lane
+  whose parameter a DAW_LEARN (CC or CC14, not a placeholder's) drives, as
+  that CC on the learn's channel, its value (norm - n0) / (n1 - n0) over
+  the learn's min and max, walked the same way; the rest counted. Said: MIDI
+  effects (a role-MIDI device not a sender, racks too) by track, automation
+  lanes with no learned CC, muted clips, audio tracks with clips. Refused:
+  nothing written ("no MIDI in it"), an audio clip.
+- A range: a note written when it starts in it; a clip export from its
+  start to its end, no markers or automation, named by the clip (else its
+  track).
+- Out: `ctui-daw export SONG OUT.mid [--range BAR-BAR]` (by daw_smf_is:
+  .mid .midi .smf .kar; any other flag refused), what's left out a line
+  each on stderr. The screen: File > Export MIDI... and a MIDI clip's menu's
+  Export MIDI... open ui/screen/midiexport_view.c's box (the range -- song,
+  loop, or the clip with its bars --, Save as, Export; Export Audio's keys),
+  written at once, a file there replaced on a second Enter, the status line
+  naming what was left out.
+- Read back (m6a): the same score event for event (smfout_test), the tempo
+  exact where the tempo's a whole microsecond; a lane's first value comes at
+  its clip's start (where the score sent it anyway).
+- Found by the fuzzer (`smf`, its harness now writing each project out and
+  reading it back): a gap past a delta's four bytes (2^28 - 1 ticks) was
+  written as five -- split with empty text metas now; an End of Track is
+  kept to DAW_SMF_TICKS. m6a's: an on as a track's last event made a note
+  at its clip's end, never played (a note's end is a tick past its start
+  now, and the clip holds it); the reader's tick limit counted the file's
+  ticks, not DAW_PPQN's, so a file at 96 a quarter made a project ten
+  times past what a file holds (cut in DAW_PPQN now).
+- Left: a ramp read back as its steps' points loses up to a frame a point
+  (the map floors a point's start, not a ramp's steps: 60 frames over a
+  bar's ramp of 130 steps); a 14-bit CC lane reads back as two 7-bit ones,
+  a CC 64 lane as the pedal; same-pitch overlaps pair first-on first-off
+  as any MIDI file does; no "open a .mid as a project" on the screen yet
+  (m6a's).
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

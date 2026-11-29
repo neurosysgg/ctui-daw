@@ -193,6 +193,7 @@ enum {
   DAW_SCREEN_ARR_TIME_CUT,
   DAW_SCREEN_ARR_TIME_PASTE,
   DAW_SCREEN_ARR_TIME_DUPLICATE,
+  DAW_SCREEN_ARR_CLIP_MIDI, /* the clip as a MIDI file (m6b) */
   /* + k: DAW_UI_SHAPE k over the selection on its lanes (auto_view.c) */
   DAW_SCREEN_ARR_SHAPE = 200,
   /* + k: a segment's DAW_AUTO_SHAPE k, + DAW_SCREEN_CURVE_RESET its tension
@@ -738,6 +739,15 @@ typedef struct {
     atomic_uint done_ppm;
     char err[512];
   } ex;
+  /* Export MIDI (m6b, midiexport_view.c): its box open, the row with the
+   * keys, the range picked (1 the loop), the path (being typed), the clip
+   * it's for (NULL the song) and the path asked about replacing */
+  struct {
+    int on, row, editing, pick;
+    const DAW_CLIP *clip;
+    char path[4096];
+    char over[4096];
+  } mx;
 
   /* a freeze rendering (d9e): its track, its file, its own streamer as
    * the export's */

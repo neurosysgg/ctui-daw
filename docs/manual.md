@@ -945,6 +945,35 @@ none. LUFS normalizing is held under 0 dBFS.
 `ctui-daw export` does the same from the command line ([cli.md](cli.md)). A render
 uses several threads, a core each by default, and gives the same bits as on one.
 
+### MIDI files
+
+File > Export MIDI... writes the song, or the loop if there is one, as a Standard
+MIDI File. A MIDI clip's menu (right click) has Export MIDI... for that clip
+alone, from its start. The box has the range, Save as (the path, by default
+`Exports/` with a `.mid`) and Export. The keys are Export Audio's. The file is
+written at once, nothing rendered. The status line says what was left out.
+
+The file is format 1 at 960 ticks a quarter note:
+
+- **The first track** holds the tempo map with its time signatures, and the
+  markers (not for a clip). A tempo ramp is written as its steps, a tempo each.
+- **Every MIDI track** with something in the range gets a track of its own,
+  named as it is: its clips' notes, their [controller lanes](#controller-lanes) as
+  they play (each lane's value at its clip's start, then each change), and their
+  SysEx. A note is written when it starts in the range and ends where its clip
+  does, if not before.
+- **The channel** is the track's MIDI Out's or External Instrument's, else its
+  MIDI input's channel if one is set, else 1.
+- **Automation** goes in only where a [learned](#midi-learn) CC drives the
+  parameter: the lane becomes that CC on the learned channel, scaled back over
+  the learned range. Other lanes are left out.
+- **Left out:** muted clips, audio tracks, and other automation. Track mute and
+  solo are ignored. MIDI effects such as the Arpeggiator aren't applied: the
+  clip's own notes are written, and the status line names the tracks that have
+  them.
+
+`ctui-daw export SONG OUT.mid` does the same from the command line.
+
 ## The browser and the library
 
 ctrl+B opens the browser, gives it the keys, or closes it. Its places are Home,

@@ -651,6 +651,9 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
   case DAW_SCREEN_ARR_CLIP_RENAME:
     daw_screen_begin_clip_rename(s);
     return;
+  case DAW_SCREEN_ARR_CLIP_MIDI:
+    daw_screen_midi_export_clip(s);
+    return;
   case DAW_SCREEN_ARR_CLIP_MUTE:
     daw_screen_mute_clip(s);
     return;

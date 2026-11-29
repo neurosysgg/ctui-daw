@@ -106,6 +106,12 @@ at 16 and 24.
 is four bars, from the start of bar 1 to the start of bar 5.
 .B \-\-stems
 also writes a file for every track, group and return. Normalizing renders twice.
+.TP
+.BI "export " "SONG OUT.mid"
+.RB [ \-\-range
+.IR A\-B ].
+The song's MIDI as a Standard MIDI File (format 1): the tempo map, markers, a
+track for each MIDI track on its channel. What was left out goes to stderr.
 .IP
 .B render
 and

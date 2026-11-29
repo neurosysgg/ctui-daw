@@ -191,8 +191,8 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   }
   if (k->type == CTUI_KEY_CHAR && k->ch == 0x0f &&
-      !(k->mods & CTUI_MOD_SHIFT) && !s->typing && !s->ex.on && !s->fz.f &&
-      !s->sx.on) {
+      !(k->mods & CTUI_MOD_SHIFT) && !s->typing && !s->ex.on && !s->mx.on &&
+      !s->fz.f && !s->sx.on) {
     daw_screen_projects_open(s); /* ctrl+O: the Projects view */
     return 1;
   }
@@ -206,6 +206,10 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (s->ex.on) {
     daw_screen_export_key(s, k);
+    return 1;
+  }
+  if (s->mx.on) {
+    daw_screen_midi_export_key(s, k);
     return 1;
   }
   if (s->sx.on) {

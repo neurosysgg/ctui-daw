@@ -85,10 +85,12 @@ channel. The order is hardware first:
     `smf`), SONG, `ctui-daw import`, the browser's Enter into the song, a
     golden. Left: no "open as a project" on the screen; RPN / NRPN as raw
     CCs; key signatures not taken
-  - [ ] m6b out: `ctui-daw export SONG OUT.mid`, File > Export MIDI..., a
-    clip's menu; SMF type 1 with the tempo map, controllers, SysEx,
-    automation as CCs where they map, what's dropped listed; a round trip
-    through m6a
+  - [x] m6b out (session 134; notes/daw.md "m6b: the calls", "m6b
+    built"): `ctui-daw export SONG OUT.mid`, File > Export MIDI..., a MIDI
+    clip's menu; format 1, a track's channel its MIDI Out's / input's / 1,
+    the clips as written, learned automation as its CC. Left: a ramp read
+    back drifts a frame a step; a 14-bit lane reads back as two, CC 64 as
+    the pedal
 - [ ] m7 MPE (e1-e5)
 - [ ] m8 plugins' MIDI
 

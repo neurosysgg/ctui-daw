@@ -107,6 +107,10 @@ static int track(READ *r, const uint8_t *b, size_t n) {
       break;
     }
     const int64_t tick = ticks(s, at);
+    if (tick > DAW_SMF_TICKS) { /* in DAW_PPQN, as it's kept */
+      s->cut++;
+      break;
+    }
     uint8_t st = b[i];
     if (st == 0xff) { /* a meta */
       if (i + 2 > n) {

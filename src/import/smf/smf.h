@@ -90,4 +90,35 @@ DAW_PROJECT *daw_smf_project(const DAW_SMF *s, uint32_t rate, char *err,
 DAW_PROJECT *daw_smf_import(const char *path, uint32_t rate, char *err,
                             size_t errlen, char *warn, size_t warnlen);
 
+/* --- smf_write.c: a project's MIDI as a file (m6b) -----------------------
+ * Format 1 at DAW_PPQN ticks a quarter note: a conductor track (the
+ * tempo map -- a ramp's steps each a tempo --, meters, markers) and a
+ * track for each MIDI track with something in the range, named as it is:
+ * its clips' notes (an off before an on at one tick, controllers before
+ * both), their controller lanes as the score plays them (a value at each
+ * point and on its grid where a segment moves; the value at the range's
+ * or clip's start), their SysEx, and its automation where a learned CC
+ * drives the parameter (that CC, on the learned channel, over the learn's
+ * range). On the track's channel: its first MIDI Out's or External
+ * Instrument's, else its MIDI input's when it has one, else 1. Muted
+ * clips are left out, the tracks' mute and solo not looked at, MIDI
+ * effects not applied; a note is written when it starts in the range,
+ * ended at its clip's end, the range's and the song's. What's left out is
+ * said a line each in warn, if given. */
+typedef struct {
+  int64_t from, to;     /* the song's ticks; to <= from: [0, its length) */
+  const DAW_CLIP *clip; /* this clip alone (from its start to its end, on
+                         * its track's channel): no markers, no automation */
+} DAW_SMF_OUT;
+
+/* the file's bytes (malloc'd) in *out, *n; 0 with the reason in err (out
+ * of memory, nothing to write) */
+int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
+                  size_t *n, char *err, size_t errlen, char *warn,
+                  size_t warnlen);
+/* the same written whole to path (path.tmp renamed over it) */
+int daw_smf_export(const DAW_PROJECT *p, const DAW_SMF_OUT *o,
+                   const char *path, char *err, size_t errlen, char *warn,
+                   size_t warnlen);
+
 #endif

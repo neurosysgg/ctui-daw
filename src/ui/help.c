@@ -399,6 +399,8 @@ static const ITEM PROJECT[] = {
     {"ctrl+O", "The projects: open one, p pack it"},
     {"ctrl+alt+E", "Export audio: the song or the loop, WAV / FLAC, "
                    "stems, normalized"},
+    {"File > Export MIDI...", "The song or the loop as a .mid"},
+    {"(a MIDI clip's menu) Export MIDI...", "That clip as a .mid"},
 };
 
 static const ITEM WINDOW[] = {

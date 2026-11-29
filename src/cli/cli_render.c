@@ -15,6 +15,7 @@
 #include "engine/render.h"
 #include "engine/stream.h"
 #include "import/project.h"
+#include "import/smf/smf.h"
 #include "io/cpu.h"
 #include "io/export.h"
 #include "io/plugins/plugins.h"
@@ -186,8 +187,49 @@ int daw_cli_cmd_render(int argc, char **argv) {
   return ok ? 0 : 1;
 }
 
+/* export to a MIDI file (m6b): the song's, or --range's bars */
+static int export_midi(int argc, char **argv) {
+  int from_bar = 0, to_bar = 0;
+  for (int i = 2; i < argc; i++) {
+    if (!strcmp(argv[i], "--range") && i + 1 < argc &&
+        sscanf(argv[i + 1], "%d-%d", &from_bar, &to_bar) == 2) {
+      i++;
+    } else {
+      fprintf(stderr, "ctui-daw: %s: a MIDI file takes --range only\n",
+              argv[i]);
+      return 2;
+    }
+  }
+  DAW_PROJECT *p = daw_cli_load(argv[0]);
+  if (!p) {
+    return 1;
+  }
+  DAW_SMF_OUT o = {0, 0, NULL};
+  if (to_bar > from_bar && from_bar >= 1) {
+    o.from = daw_cli_bar_tick(p, from_bar);
+    o.to = daw_cli_bar_tick(p, to_bar);
+  }
+  char err[512], warn[1024];
+  const int ok =
+      daw_smf_export(p, &o, argv[1], err, sizeof err, warn, sizeof warn);
+  if (!ok) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+  } else {
+    for (char *w = warn, *nl; *w; w = nl + 1) {
+      nl = strchr(w, '\n');
+      fprintf(stderr, "ctui-daw: %.*s\n", (int)(nl - w), w);
+    }
+    printf("%s\n", argv[1]);
+  }
+  daw_project_free(p);
+  return ok ? 0 : 1;
+}
+
 /* export (d5d): the file's kind from its extension, the rest as asked */
 int daw_cli_cmd_export(int argc, char **argv) {
+  if (daw_smf_is(argv[1])) {
+    return export_midi(argc, argv);
+  }
   DAW_EXPORT_SET set;
   daw_export_defaults(&set, argv[1]);
   const char *dot = strrchr(argv[1], '.');

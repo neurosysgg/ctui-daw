@@ -194,6 +194,9 @@
  *            box, the gap up 5 ms, sent to the null driver's port
  *   midifile the starter project (m6): ~/Music/song.mid from the browser:
  *            into the song, its two tracks each with a Synth; undone
+ *   midiexport the fixture (m6b): File > Export MIDI... (the box),
+ *            exported; the sine's clip's menu's Export MIDI... (its own
+ *            box: the clip's bars, its name), exported
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
  *            the panel's edge names it; its menu's MIDI Port...; Edit's
@@ -1074,6 +1077,14 @@ static const CTUI_HARNESS_STEP midifile_steps[] = {CTUI_HS_UNTIL("Layers"),
                                                    D,
                                                    BYE};
 
+/* m6b: File > Export MIDI..., exported; a clip's menu's, exported */
+static const CTUI_HARNESS_STEP midiexport_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("\x1b[21~"), D, K("m"), D,
+    K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Exported"), D,
+    /* the sine's clip's menu: Export MIDI...; its box, exported */
+    CTUI_HS_RCLICK(35, 6), D, K("x"), D, K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("sine.mid"), D, BYE};
+
 static const CTUI_HARNESS_STEP external_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a MIDI track (ctrl+alt+M, as kitty sends it), an instrument */
@@ -1547,6 +1558,7 @@ static const struct {
              {"midiin", midiin_steps, 0, 41, 200},
              {"sysex", sysex_steps, 0, 41, 200},
              {"midifile", midifile_steps, 0, 41, 200},
+             {"midiexport", midiexport_steps, 1, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},
              {"midirack", midirack_steps, 1, 41, 200},

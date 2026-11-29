@@ -288,6 +288,11 @@ static void lane_menu(SCREEN *s, int row, int col) {
                                   .keys = "Ctrl+L",
                                   .act = DAW_SCREEN_ACT_ARR,
                                   .arg = DAW_SCREEN_ARR_LOOP};
+    if (!c->sample) {
+      it[n++] = (CTUI_POPMENU_ITEM){.label = "E&xport MIDI...",
+                                    .act = DAW_SCREEN_ACT_ARR,
+                                    .arg = DAW_SCREEN_ARR_CLIP_MIDI};
+    }
   } else {
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     n = track_items(it, n);

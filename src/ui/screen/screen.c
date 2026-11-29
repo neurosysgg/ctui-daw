@@ -382,7 +382,7 @@ void daw_screen_automated_knobs(SCREEN *s) {
 int daw_screen_look_drawn(const SCREEN *s) {
   return s->look_on && ctui_drawn_on() && !s->pj_on && !s->help &&
          !s->picking && !s->plist_on && !s->in_picking && !s->ex.on &&
-         !s->sx.on;
+         !s->mx.on && !s->sx.on;
 }
 
 int daw_screen_under(SCREEN *s, int row, int col, const CTUI_LOOK_CONTROL *ctl,

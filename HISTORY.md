@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 134: m6b, MIDI files out (2026-11-29)
+## Session 134: m6b, MIDI files out; m7 e1-e3, MPE played (2026-11-29)
 
 m6b's calls (notes/daw.md "m6b: the calls"), the user's picks the
 recommended ones: a track's channel is its MIDI Out's or External
@@ -37,6 +37,34 @@ midiexport (the box from File, exported; a clip's, its bars, exported);
 menus, select and cliplook show the menus' new items; starter and
 bandslp their load meters; the rest same. make check clean. No golden
 moved.
+
+m6b committed (b01fef9), then m7's calls (notes/daw.md "m7: the calls"),
+the user's picks the recommended ones: e1-e3 first (heard before edited), a
+note's pitch always bending its voice with pressure and timbre routed (the
+Synth's matrix, the others a fixed pair), the MIDI effects carrying
+expression. e1-e3 (notes/daw.md "m7 e1-e3 built"): a note's curves in the
+clip (by a key of the clip's own, copied with the note, saved as "expr"),
+the score's DAW_EV_EXPR events after the notes at a frame and chased for
+held notes, note ids carried through every MIDI effect, a DAW_SPLIT hook,
+and the four built-ins voicing them (instruments/voice_expr.h). Found on
+the way: the Synth's source knobs stopped at 7, so the two new sources
+would have been clamped away (a test setting the parameter directly hid
+it; the test goes through the clamp now).
+
+Tests: noteex_test (new, 15): keys made once, kept by key, dimension and
+tick, a jump's two, values clamped and along a segment, copies into their
+own clip and another (their own curves), pruned; saved and read back the
+same, a skipped note not shifting the rest, none written with none; a clip
+copied, a split's second half, the roll's duplicate and a move keeping
+them, undone to the byte. mpe_test (new, 15): the score's 33 pitch values
+rising on the grid and the timbre once, after the on, none past the off; a
+chase halfway (no lane's, the note's own); rendered and played (rt_guard)
+to the instrument by id; a chord's copies and an arpeggio's steps the
+source's id; Synth, FM, Sampler and Granular each a +12 curve as the
+channel's bend of +12 to the bit, full pressure twice the level (the
+Synth's through its matrix), the Sampler's timbre opening its filter.
+screens.py (devices, modulation, lfo, roll, midifx, arp): same. make check
+clean. No golden moved.
 
 ## Session 133: m5c, SysEx in clips; m6a, MIDI files in (2026-11-28..29)
 

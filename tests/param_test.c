@@ -145,7 +145,7 @@ static void test_split(void) {
   const DAW_PARAM_AT params[] = {{0, 1, 0.5f}, {10, 0, 2.0f}};
   const DAW_PROCESS p = {io, 64,   notes, 2,    params, 2, NULL, NULL,
                          0,  NULL, 0,     NULL, NULL,   0, NULL};
-  const DAW_SPLIT s = {t_param, t_note, t_render};
+  const DAW_SPLIT s = {t_param, t_note, t_render, NULL};
   trace[0] = '\0';
   daw_process_split(NULL, &p, &s);
   DAW_TEST_ASSERT(strcmp(trace, "p1=0.5 r10 p0=2 n60+ r10 n60- r44 ") == 0,

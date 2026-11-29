@@ -93,7 +93,11 @@ A **clip**: `start`, `length`, and if set `muted`, `name`, `color`.
   `ctls`, its controller lanes' points: `[kind, number, tick, value]` each, then
   the segment's `curve` and shape as automation's if set. `kind` is `cc`,
   `cc14`, `bend`, `pressure` or `program`, `number` the CC's (0 for the rest),
-  `value` 0..1 (a bend's rest 0.5, a program n / 127). If any, `sysex`: its SysEx
+  `value` 0..1 (a bend's rest 0.5, a program n / 127). If any, `expr`: its notes'
+  expressions (MPE), `[note, dimension, tick, value]` each, then the segment's
+  `curve` and shape as automation's if set. `note` is the note's index in
+  `notes`, `dimension` `pitch` (semitones from the note's, -48..48), `pressure`
+  or `timbre` (0..1), `tick` from the note's start. If any, `sysex`: its SysEx
   messages, `[tick, bytes]` each, the bytes a hex string from `F0` to `F7`
   (`"F041104212F7"`); one that isn't a whole message is skipped.
 - An audio clip has `sample`, `offset` (frames), `gain` (dB), `fade_in`, `fade_out`

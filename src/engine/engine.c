@@ -816,6 +816,14 @@ static void changes(DAW_ENGINE *e, const REC *r) {
     for (size_t i = 0; i < n; i++) {
       note_at(e->song, tracks[i], 0, &ev[i]);
     }
+    /* then their expressions (m7), their voices there now */
+    DAW_CTL_EVENT x[DAW_SCORE_CHASE * DAW_EXPRS];
+    uint32_t xt[DAW_SCORE_CHASE * DAW_EXPRS];
+    const size_t nx = daw_score_expr(e->song->score, r->pos, ev, tracks, n, x,
+                                     xt, DAW_SCORE_CHASE * DAW_EXPRS);
+    for (size_t i = 0; i < nx; i++) {
+      daw_plan_ctl(e->song->plan, xt[i], &x[i]);
+    }
   }
 }
 

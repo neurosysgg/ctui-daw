@@ -63,7 +63,7 @@ static void receive_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT_AT = {receive_set, NULL, receive_render};
+static const DAW_SPLIT SPLIT_AT = {receive_set, NULL, receive_render, NULL};
 
 static void receive_process(void *st, const DAW_PROCESS *p) {
   RECEIVE *r = st;

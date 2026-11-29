@@ -147,7 +147,8 @@ int daw_param_by_id(const DAW_DEVICE_TYPE *t, uint32_t id) {
 }
 
 void daw_process_split(void *st, const DAW_PROCESS *p, const DAW_SPLIT *s) {
-  uint32_t pos = 0, np = 0, nn = 0;
+  uint32_t pos = 0, np = 0, nn = 0, nc = 0;
+  const uint32_t n_ctls = s->ctl ? p->n_ctls : 0;
   while (pos < p->frames) {
     while (np < p->n_params && p->params[np].offset <= pos) {
       s->param(st, p->params[np].index, p->params[np].value);
@@ -159,12 +160,19 @@ void daw_process_split(void *st, const DAW_PROCESS *p, const DAW_SPLIT *s) {
       }
       nn++;
     }
+    while (nc < n_ctls && p->ctls[nc].offset <= pos) {
+      s->ctl(st, &p->ctls[nc].ev);
+      nc++;
+    }
     uint32_t end = p->frames;
     if (np < p->n_params && p->params[np].offset < end) {
       end = p->params[np].offset;
     }
     if (nn < p->n_notes && p->notes[nn].offset < end) {
       end = p->notes[nn].offset;
+    }
+    if (nc < n_ctls && p->ctls[nc].offset < end) {
+      end = p->ctls[nc].offset;
     }
     s->render(st, p->io + (size_t)pos * 2, end - pos);
     pos = end;

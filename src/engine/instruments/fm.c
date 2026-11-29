@@ -11,6 +11,7 @@
 #include "synth/wtab.h"
 
 #include "cr.h"
+#include "voice_expr.h"
 
 /* --- the algorithms ------------------------------------------------------ */
 
@@ -153,6 +154,7 @@ typedef struct {
   DAW_MEMO cutoff;
   float cutoff_was, res_was;
   int mode_was;
+  DAW_VOICE_EXPR ex; /* its note's expressions (m7) */
 } FM_VOICE;
 
 typedef struct {
@@ -502,7 +504,8 @@ static void voice_control(FM *s, FM_VOICE *v, uint32_t pos) {
   float dst[FM_DSTS];
   matrix(s, v, dst);
   const uint64_t m = s->mask;
-  pitch += s->p[FM_TRANSPOSE] + (double)val(s, FM_BEND) * s->p[FM_BEND_RANGE];
+  pitch += s->p[FM_TRANSPOSE] + (double)val(s, FM_BEND) * s->p[FM_BEND_RANGE] +
+           daw_vex(&v->ex, DAW_EXPR_PITCH);
   if (m & BIT(FM_DST_PITCH)) {
     pitch += 24.0 * dst[FM_DST_PITCH];
   }
@@ -564,7 +567,8 @@ static void voice_control(FM *s, FM_VOICE *v, uint32_t pos) {
                         p[FM_P_KEY] / 100.0f * (float)(v->cur - 60.0) * 0.5f);
     }
     if (heard & (1u << k)) {
-      g *= vol; /* the volume the matrix moves: the carriers' */
+      g *= vol * daw_vex_gain(&v->ex); /* the carriers': the matrix's
+                                        * volume, the note's pressure */
     }
     ramp_to(&v->gain[k], g, pos);
   }
@@ -574,9 +578,10 @@ static void voice_control(FM *s, FM_VOICE *v, uint32_t pos) {
                            ? mod_lin(FM_FILTER_ENV, val(s, FM_FILTER_ENV),
                                      dst[FM_DST_FILTER_ENV])
                            : val(s, FM_FILTER_ENV);
-    const double semis =
-        (double)famt * v->fenv.value + val(s, FM_FILTER_KEY) * (v->cur - 60.0) +
-        s->p[FM_FILTER_VEL] * v->velocity + 60.0 * dst[FM_DST_CUTOFF];
+    const double semis = (double)famt * v->fenv.value +
+                         val(s, FM_FILTER_KEY) * (v->cur - 60.0) +
+                         s->p[FM_FILTER_VEL] * v->velocity +
+                         60.0 * dst[FM_DST_CUTOFF] + daw_vex_cutoff(&v->ex);
     if (!daw_memo_hit(&v->cutoff, semis / 12.0)) {
       v->cutoff.y = udsp_exp2(semis / 12.0);
     }
@@ -650,6 +655,7 @@ static void control(FM *s) {
       repeats(s, v, beat);
       udsp_lfo_advance(&v->lfo, FM_CR);
       v->lfo_now = udsp_lfo_value(&v->lfo);
+      daw_vex_step(&v->ex);
       voice_control(s, v, 0);
     }
   }
@@ -780,6 +786,17 @@ static void stack_remove(FM *s, int note) {
   }
 }
 
+/* a note's expression (m7) to the voices playing it */
+static void fm_ctl(void *st, const DAW_CTL_EVENT *ev) {
+  FM *s = st;
+  for (int i = 0; i < FM_VOICES; i++) {
+    FM_VOICE *v = &s->v[i];
+    if (v->note >= 0 && daw_vex_take(&v->ex, ev) == 2) {
+      voice_control(s, v, s->pos); /* there from now */
+    }
+  }
+}
+
 static void fm_note(void *st, const DAW_NOTE_EVENT *ev) {
   FM *s = st;
   if (ev->on == DAW_NOTE_CHOKE) {
@@ -789,7 +806,9 @@ static void fm_note(void *st, const DAW_NOTE_EVENT *ev) {
   const int mode = (int)s->p[FM_MODE];
   if (mode == FM_MODE_POLY) {
     if (ev->on) {
-      voice_go(s, voice_for(s, ev->pitch), ev->pitch, ev->velocity, 1, 1);
+      FM_VOICE *v = voice_for(s, ev->pitch);
+      daw_vex_start(&v->ex, ev->id, daw_vex_steps(s->rate, FM_CR));
+      voice_go(s, v, ev->pitch, ev->velocity, 1, 1);
     } else {
       for (int i = 0; i < FM_VOICES; i++) {
         if (s->v[i].note == ev->pitch && s->v[i].held) {
@@ -805,6 +824,7 @@ static void fm_note(void *st, const DAW_NOTE_EVENT *ev) {
     stack_remove(s, ev->pitch);
     s->stack[s->n_stack++] = ev->pitch;
     const int legato = mode == FM_MODE_LEGATO && overlap;
+    daw_vex_start(&v->ex, ev->id, daw_vex_steps(s->rate, FM_CR));
     voice_go(s, v, ev->pitch, ev->velocity, !legato,
              mode == FM_MODE_MONO || legato);
   } else {
@@ -985,7 +1005,7 @@ static void fm_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {daw_fm_set, fm_note, fm_render};
+static const DAW_SPLIT SPLIT = {daw_fm_set, fm_note, fm_render, fm_ctl};
 
 void daw_fm_process(void *st, const DAW_PROCESS *p) {
   FM *s = st;

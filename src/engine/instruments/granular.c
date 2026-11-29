@@ -17,6 +17,7 @@
 #include "cr.h"
 #include "engine/model.h"
 #include "engine/modulator.h"
+#include "voice_expr.h"
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
 
@@ -172,7 +173,8 @@ typedef struct {
   DAW_CR_RAMP amp;  /* the matrix's */
   UDSP_ADSR env, mod;
   UDSP_ZDF filter[2];
-  uint64_t active; /* bit i: grain[i] plays */
+  DAW_VOICE_EXPR ex; /* its note's expressions (m7) */
+  uint64_t active;   /* bit i: grain[i] plays */
   UDSP_GRAIN grain[GRANULAR_GRAINS];
 } GVOICE;
 
@@ -317,7 +319,8 @@ static void voice_control(GRANULAR *s, GVOICE *v) {
                     0.0f, 24.0f);
 
   const double bend = (double)val(s, GRN_BEND) * s->p[GRN_BEND_RANGE] +
-                      (double)m[GRN_DST_PITCH] * 24.0;
+                      (double)m[GRN_DST_PITCH] * 24.0 +
+                      daw_vex(&v->ex, DAW_EXPR_PITCH);
   const double shift =
       (double)s->p[GRN_TRANSPOSE] + (double)val(s, GRN_FINE) / 100.0;
   const int timing = (int)s->p[GRN_TIMING];
@@ -360,14 +363,20 @@ static void voice_control(GRANULAR *s, GVOICE *v) {
     if (m[GRN_DST_CUTOFF] != 0.0f) {
       hzc *= udsp_exp2((double)m[GRN_DST_CUTOFF] * 5.0);
     }
+    const float up = daw_vex_cutoff(&v->ex); /* the note's timbre */
+    if (up != 0.0f) {
+      hzc *= udsp_exp2(up / 12.0);
+    }
     const float cut = clamp((float)hzc, 20.0f, 20000.0f);
     const float res = clamp(val(s, GRN_RES) + m[GRN_DST_RES], 0.0f, 1.0f);
     for (int c = 0; c < 2; c++) {
       udsp_zdf_set(&v->filter[c], cut, res, (UDSP_ZDF_MODE)(mode - 1), s->rate);
     }
   }
-  daw_cr_to(&v->amp, clamp(1.0f + m[GRN_DST_AMP], 0.0f, 2.0f), s->pos,
-            GRANULAR_CR);
+  /* the matrix's, the note's pressure on it */
+  daw_cr_to(&v->amp,
+            clamp(1.0f + m[GRN_DST_AMP], 0.0f, 2.0f) * daw_vex_gain(&v->ex),
+            s->pos, GRANULAR_CR);
 }
 
 static void control(GRANULAR *s) {
@@ -405,6 +414,7 @@ static void control(GRANULAR *s) {
     v->scan += scan;
     v->scan -= n * floor(v->scan / n);
     daw_cr_next(&v->amp, GRANULAR_CR);
+    daw_vex_step(&v->ex);
     voice_control(s, v);
   }
 }
@@ -428,7 +438,7 @@ static GVOICE *voice_for(GRANULAR *s) {
   return released ? released : oldest;
 }
 
-static void voice_start(GRANULAR *s, int note, float velocity) {
+static void voice_start(GRANULAR *s, int note, float velocity, uint32_t id) {
   if (s->pos == GRANULAR_CR) {
     control(s);
   }
@@ -438,6 +448,7 @@ static void voice_start(GRANULAR *s, int note, float velocity) {
   }
   /* a stolen voice starts afresh, as the sampler's */
   memset(v, 0, offsetof(GVOICE, grain));
+  daw_vex_start(&v->ex, id, daw_vex_steps(s->rate, GRANULAR_CR));
   v->on = 1;
   v->note = note;
   v->held = 1;
@@ -463,6 +474,17 @@ static void voice_start(GRANULAR *s, int note, float velocity) {
   voice_control(s, v);
 }
 
+/* a note's expression (m7) to the voices playing it */
+static void granular_ctl(void *st, const DAW_CTL_EVENT *ev) {
+  GRANULAR *s = st;
+  for (int i = 0; i < GRANULAR_VOICES; i++) {
+    GVOICE *v = &s->v[i];
+    if (v->on && daw_vex_take(&v->ex, ev) == 2) {
+      voice_control(s, v); /* there from now */
+    }
+  }
+}
+
 static void granular_note(void *st, const DAW_NOTE_EVENT *ev) {
   GRANULAR *s = st;
   if (!s->smp) {
@@ -482,7 +504,7 @@ static void granular_note(void *st, const DAW_NOTE_EVENT *ev) {
   }
   const int note = ev->pitch & 127;
   if (ev->on) {
-    voice_start(s, note, ev->velocity);
+    voice_start(s, note, ev->velocity, ev->id);
     return;
   }
   for (int i = 0; i < GRANULAR_VOICES; i++) {
@@ -679,7 +701,8 @@ static void granular_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {granular_set, granular_note, granular_render};
+static const DAW_SPLIT SPLIT = {granular_set, granular_note, granular_render,
+                                granular_ctl};
 
 static void granular_process(void *st, const DAW_PROCESS *p) {
   GRANULAR *s = st;

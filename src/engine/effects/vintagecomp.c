@@ -126,7 +126,7 @@ static void vc_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {vc_set, NULL, vc_render};
+static const DAW_SPLIT SPLIT = {vc_set, NULL, vc_render, NULL};
 
 static void vc_process(void *st, const DAW_PROCESS *p) {
   VC *v = st;

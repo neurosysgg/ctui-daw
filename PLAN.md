@@ -91,7 +91,18 @@ channel. The order is hardware first:
     the clips as written, learned automation as its CC. Left: a ramp read
     back drifts a frame a step; a 14-bit lane reads back as two, CC 64 as
     the pedal
-- [ ] m7 MPE (e1-e5)
+- m7 MPE (session 134's calls: notes/daw.md "m7: the calls" -- e1-e3
+  first, pitch always and pressure / timbre routed, MIDI effects carrying
+  expression):
+  - [x] e1-e3 (session 134; notes/daw.md "m7 e1-e3 built"): a note's
+    curves in the model and the file, played by id through the MIDI
+    effects, voiced by the Synth, FM, Sampler and Granular. Left: the roll's
+    clipboard drops them; nothing makes them but the file yet
+  - [ ] e4 the roll's lane: the selected note's curves drawn, its points
+    moved (the clipboard carrying them)
+  - [ ] e5 in and out: an MPE zone in (recorded), MPE out on a MIDI Out,
+    plugins' note expressions (the scan), .dawproject's and MIDI files'
+    expressions
 - [ ] m8 plugins' MIDI
 
 Hardware synths are at hand for testing it (the user's), and so is the

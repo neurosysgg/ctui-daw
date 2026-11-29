@@ -215,7 +215,7 @@ static void eq8_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {eq8_set, NULL, eq8_render};
+static const DAW_SPLIT SPLIT = {eq8_set, NULL, eq8_render, NULL};
 
 static void eq8_process(void *st, const DAW_PROCESS *p) {
   EQ8 *e = st;

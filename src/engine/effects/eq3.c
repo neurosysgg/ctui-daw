@@ -228,7 +228,7 @@ static void eq3_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {eq3_set, NULL, eq3_render};
+static const DAW_SPLIT SPLIT = {eq3_set, NULL, eq3_render, NULL};
 
 static void eq3_process(void *st, const DAW_PROCESS *p) {
   ((EQ3 *)st)->live = 1;

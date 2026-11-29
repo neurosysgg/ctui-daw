@@ -3184,6 +3184,69 @@ post-v0.1 order stays a draft there.
   as any MIDI file does; no "open a .mid as a project" on the screen yet
   (m6a's).
 
+## m7: the calls (session 134; the recommended ones)
+
+- The order: e1 the model, e2 the engine, e3 the built-ins first (heard,
+  render-tested, the curves from the file); then e4 the roll's lane; then
+  e5 in and out (no MPE controller at hand: last).
+- The built-ins: a note's pitch curve (semitones, +-48: MPE's default)
+  bends its voice on every built-in, over the channel's bend, always.
+  Pressure and timbre are per-voice sources in the Synth's mod matrix; FM,
+  Sampler and Granular get a fixed pair, pressure to level and timbre to
+  their filter or brightness.
+- MIDI effects carry expression: a note made from a note keeps its curves
+  (a chord's copies bend together, an arp's step plays the held note's
+  curve from where it is at the step).
+
+## m7 e1-e3 built (session 134)
+
+- e1, the model (engine/noteex.c, model.h's DAW_NOTE_EXPR): a clip's flat
+  array of points by note key, dimension (device.h's DAW_EXPR_PITCH,
+  _PRESSURE, _TIMBRE: semitones +-48, 0..1, 0..1, all at rest 0) and tick
+  from the note's start, automation's shapes and curves, a jump's two at a
+  tick; the key a note's DAW_NOTE.ex (0 none), the clip's own, made the
+  highest + 1, never saved. A note moved or transposed keeps it (the key
+  travels in the notes array); daw_clip_note_copy gives a copy a new key
+  and its points, which is what daw_arr_copy_midi (split, duplicate,
+  paste, range copy, the clip's clone) and the roll's duplicate use.
+  Deleted notes leave their points (pruned by daw_note_ex_prune; the file
+  writes only the notes'). Undo: the array touched with the notes
+  (daw_arr_touch_clip, the roll's touch). The file: a clip's "expr",
+  [note index, dimension, tick, value(, curve, shape)], the index the
+  note's in "notes" (a note the reader skips doesn't shift the rest), none
+  written without points; an older build reads the notes and ignores it.
+- e2, the engine: DAW_EV_EXPR (number the dimension, id the note's). The
+  score walks each curve from the note's on to its off as a lane is
+  walked (its value at the on, each change on DAW_SCORE_CTL_GRID inside a
+  moving segment); at a frame the order is controllers, offs, ons, then
+  the expressions (event_cmp's order_of), so a voice is there first.
+  They're no lane's (is_lane) and a chase of lanes never gives them; the
+  score's ex_at indexes them by note id, dimension and frame, and
+  daw_score_expr gives a held note's last before a locate, sent after the
+  chased ons (engine.c, engine_ahead.c). The plan queues them to a track's
+  instruments as any unmapped controller (past its MIDI effects). The MIDI
+  effects carry ids: DAW_MFX_SOUNDING keeps each output pitch's (an on
+  carries its source's, the off its latest's), Chord's copies and strums,
+  Note Length's notes, the movers' (Pitch, Random, Scale), the
+  Arpeggiator's steps (a key's id kept with it). DAW_SPLIT has a ctl hook,
+  called at its offset after the notes. MIDI Out sends none (e5).
+- e3, the built-ins (instruments/voice_expr.h, shared): a voice's id and a
+  UDSP_SMOOTH a dimension, gliding 8 ms (DAW_VOICE_EXPR_MS) a control
+  period a step, the first after its on a jump (then voice_control at
+  once). Synth: pitch onto p1 beside the channel's bend; matrix sources
+  `note press` and `timbre` appended (SYN_SRC_NOTE_PRESSURE, _TIMBRE; the
+  knob's range now SYN_SRCS - 1). FM: pitch with transpose and bend, the
+  carriers' gain times 1 + pressure, the filter's semitones + 24 x timbre.
+  Sampler: the same on its step, its voices' gains and its filter's cutoff
+  (20 kHz at most); a release-triggered region's voice takes no id.
+  Granular: pitch in its bend, pressure on its matrix's amp, timbre on its
+  cutoff. At rest each adds 0 or multiplies by 1: no golden moved.
+- Left: the roll's clipboard (copy / paste of notes) drops the curves (its
+  notes are plain DAW_NOTEs: e4's); a note split in the roll isn't a thing
+  yet; a mono / legato voice going back to a key still down keeps the last
+  note's id; MIDI files and .dawproject don't carry curves either way yet
+  (e5); plugins get none (e5).
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

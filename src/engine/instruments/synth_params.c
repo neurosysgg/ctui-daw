@@ -20,8 +20,9 @@ static const char *const DIVS[] = {"2 bars", "1 bar", "1/2",  "1/4",
                                    "1/8T",   "1/16T", "1/4.", "1/8."};
 const double daw_synth_div_beats[] = {
     8, 4, 2, 1, 0.5, 0.25, 0.125, 2.0 / 3, 1.0 / 3, 1.0 / 6, 1.5, 0.75};
-static const char *const SRCS[] = {"off", "lfo 1", "lfo 2", "env 2",
-                                   "vel", "key",   "wheel", "pressure"};
+static const char *const SRCS[] = {"off",        "lfo 1", "lfo 2", "env 2",
+                                   "vel",        "key",   "wheel", "pressure",
+                                   "note press", "timbre"};
 static const char *const DSTS[] = {
     "pitch",    "pitch 2",  "fm",        "cutoff",    "res",      "amp",
     "level 1",  "level 2",  "fine 2",    "filt env",  "filt key", "attack",
@@ -41,7 +42,8 @@ static const char *const MODES[] = {"poly", "mono", "legato"};
 
 /* rows 5-16 of the matrix: off, onto pitch, nothing */
 #define MOD_ROW(id, n)                                                         \
-  {id, "mod" #n " src", "", 0, 7, 0, LIST, SRCS, A, G_MATRIX, "src " #n},      \
+  {id, "mod" #n " src", "",       0, SYN_SRCS - 1, 0, LIST, SRCS,              \
+   A,  G_MATRIX,        "src " #n},                                            \
       {id + 1, "mod" #n " dst", "",       0, DST_MAX, 0, LIST, DSTS,           \
        A,      G_MATRIX,        "dst " #n},                                    \
   {                                                                            \
@@ -86,16 +88,16 @@ const DAW_PARAM_INFO daw_synth_params[SYN_PARAMS] = {
     {31, "lfo2 div", "", 0, 11, 1, LIST, DIVS, A, G_LFO2, "div"},
     {32, "lfo2 retrig", "", 0, 1, 0, DAW_SCALE_TOGGLE, NULL, A, G_LFO2,
      "retrig"},
-    {33, "mod1 src", "", 0, 7, 1, LIST, SRCS, A, G_MATRIX, "src 1"},
+    {33, "mod1 src", "", 0, SYN_SRCS - 1, 1, LIST, SRCS, A, G_MATRIX, "src 1"},
     {34, "mod1 dst", "", 0, DST_MAX, 0, LIST, DSTS, A, G_MATRIX, "dst 1"},
     {35, "mod1 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 1"},
-    {36, "mod2 src", "", 0, 7, 6, LIST, SRCS, A, G_MATRIX, "src 2"},
+    {36, "mod2 src", "", 0, SYN_SRCS - 1, 6, LIST, SRCS, A, G_MATRIX, "src 2"},
     {37, "mod2 dst", "", 0, DST_MAX, 3, LIST, DSTS, A, G_MATRIX, "dst 2"},
     {38, "mod2 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 2"},
-    {39, "mod3 src", "", 0, 7, 0, LIST, SRCS, A, G_MATRIX, "src 3"},
+    {39, "mod3 src", "", 0, SYN_SRCS - 1, 0, LIST, SRCS, A, G_MATRIX, "src 3"},
     {40, "mod3 dst", "", 0, DST_MAX, 0, LIST, DSTS, A, G_MATRIX, "dst 3"},
     {41, "mod3 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 3"},
-    {42, "mod4 src", "", 0, 7, 0, LIST, SRCS, A, G_MATRIX, "src 4"},
+    {42, "mod4 src", "", 0, SYN_SRCS - 1, 0, LIST, SRCS, A, G_MATRIX, "src 4"},
     {43, "mod4 dst", "", 0, DST_MAX, 0, LIST, DSTS, A, G_MATRIX, "dst 4"},
     {44, "mod4 amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX, "amt 4"},
     {45, "mode", "", 0, 2, 0, LIST, MODES, A, G_VOICE, NULL},

@@ -154,6 +154,7 @@ DAW_ROLL_HIT daw_roll_hit(const DAW_CLIP *c, const DAW_ROLL_VIEW *v, int row,
 static void touch(DAW_HISTORY *h, DAW_CLIP *c) {
   daw_edit_touch_array(h, &c->notes, &c->n_notes, &c->cap_notes,
                        sizeof(*c->notes));
+  daw_edit_touch_array(h, &c->ex, &c->n_ex, &c->cap_ex, sizeof(*c->ex));
 }
 
 /* the notes flagged in gone[] out, the selection in step */
@@ -420,7 +421,7 @@ int daw_roll_duplicate(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel) {
   for (size_t i = 0; i < n; i++) {
     if (sel->on[i]) {
       const DAW_NOTE m = c->notes[i];
-      if (!daw_clip_note(c, m.start + (b - a), m.length, m.pitch, m.velocity)) {
+      if (!daw_clip_note_copy(c, c, m, m.start + (b - a))) {
         return 0;
       }
     }

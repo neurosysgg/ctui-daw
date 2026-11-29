@@ -63,7 +63,7 @@ static void mx_render(void *st, float *io, uint32_t frames) {
   udsp_maxim_stereo(&v->m, io, frames);
 }
 
-static const DAW_SPLIT SPLIT = {mx_set, NULL, mx_render};
+static const DAW_SPLIT SPLIT = {mx_set, NULL, mx_render, NULL};
 
 static void mx_process(void *st, const DAW_PROCESS *p) {
   MX *v = st;

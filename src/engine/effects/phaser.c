@@ -416,7 +416,7 @@ static void ph_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {ph_set, NULL, ph_render};
+static const DAW_SPLIT SPLIT = {ph_set, NULL, ph_render, NULL};
 
 static void ph_process(void *st, const DAW_PROCESS *p) {
   ((PH *)st)->live = 1;

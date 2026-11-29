@@ -507,7 +507,7 @@ static void mb_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {mb_set, NULL, mb_render};
+static const DAW_SPLIT SPLIT = {mb_set, NULL, mb_render, NULL};
 
 static void mb_process(void *st, const DAW_PROCESS *p) {
   MB *m = st;

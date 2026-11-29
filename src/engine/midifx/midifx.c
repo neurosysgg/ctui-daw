@@ -52,17 +52,18 @@ int daw_mfx_step(const DAW_TRANSPORT *t, int p, int steps, int in_scale) {
 }
 
 void daw_mfx_on(DAW_MFX_SOUNDING *s, DAW_NOTES *out, uint32_t at, uint8_t pitch,
-                float velocity) {
+                float velocity, uint32_t id) {
   if (s->n[pitch] < UINT8_MAX) {
     s->n[pitch]++;
   }
-  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, pitch, velocity, 0});
+  s->id[pitch] = id;
+  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, pitch, velocity, id});
 }
 
 void daw_mfx_off(DAW_MFX_SOUNDING *s, DAW_NOTES *out, uint32_t at,
                  uint8_t pitch, float velocity) {
   if (s->n[pitch] && --s->n[pitch] == 0) {
-    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, pitch, velocity, 0});
+    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, pitch, velocity, s->id[pitch]});
   }
 }
 
@@ -258,10 +259,10 @@ static void chord_note(void *st, uint32_t at, const DAW_NOTE_EVENT *ev,
         vel_clamp(v[j] * (m > 1 ? 1.0f + cresc * ((float)x - 0.5f) : 1.0f));
     c->out[p][c->n_out[p]++] = q[j];
     if (d <= 0) {
-      daw_mfx_on(&c->snd, out, at, q[j], vel);
+      daw_mfx_on(&c->snd, out, at, q[j], vel, ev->id);
     } else {
       daw_mfx_later(&c->later, c->now + at + d,
-                    (DAW_NOTE_EVENT){1, q[j], vel, 0}, p);
+                    (DAW_NOTE_EVENT){1, q[j], vel, ev->id}, p);
     }
   }
 }
@@ -271,7 +272,7 @@ static void chord_due(void *st, uint32_t to, DAW_NOTES *out) {
   DAW_MFX_EVENT e;
   while (daw_mfx_next(&c->later, c->now + to, &e)) {
     daw_mfx_on(&c->snd, out, (uint32_t)(e.at - c->now), e.ev.pitch,
-               e.ev.velocity);
+               e.ev.velocity, e.ev.id);
   }
 }
 
@@ -323,6 +324,7 @@ typedef struct {
   int64_t off_at[128];     /* -1: not sounding */
   int64_t held_at[128];    /* Note Off's: when its key went down, -1 up */
   float held_vel[128];
+  uint32_t held_id[128], id[128]; /* a key's id down, a sounding one's */
 } LEN;
 
 static size_t len_size(const DAW_SETUP *s) {
@@ -354,12 +356,13 @@ static int64_t len_frames(const LEN *l) {
   return n > 0 ? n : 1;
 }
 
-static void len_play(LEN *l, uint32_t at, uint8_t p, float vel,
+static void len_play(LEN *l, uint32_t at, uint8_t p, float vel, uint32_t id,
                      DAW_NOTES *out) {
   if (l->off_at[p] >= 0) { /* sounding: ended, played again */
-    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, 0.0f, 0});
+    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, 0.0f, l->id[p]});
   }
-  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, p, vel, 0});
+  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, p, vel, id});
+  l->id[p] = id;
   l->off_at[p] = l->now + at + len_frames(l);
 }
 
@@ -372,8 +375,9 @@ static void len_note(void *st, uint32_t at, const DAW_NOTE_EVENT *ev,
     if (on_off) {
       l->held_at[p] = l->now + at;
       l->held_vel[p] = ev->velocity;
+      l->held_id[p] = ev->id;
     } else {
-      len_play(l, at, p, ev->velocity, out);
+      len_play(l, at, p, ev->velocity, ev->id, out);
     }
   } else if (ev->on == 0 && !on_off && l->off_at[p] < 0) {
     daw_notes_put(out, at, *ev); /* held from before it came in */
@@ -385,7 +389,8 @@ static void len_note(void *st, uint32_t at, const DAW_NOTE_EVENT *ev,
     const double k = decay > 0.0 ? 1.0 - held / decay : 1.0;
     l->held_at[p] = -1;
     if (k > 0.0) {
-      len_play(l, at, p, vel_clamp((float)(l->held_vel[p] * k)), out);
+      len_play(l, at, p, vel_clamp((float)(l->held_vel[p] * k)), l->held_id[p],
+               out);
     }
   }
 }
@@ -396,7 +401,7 @@ static void len_due(void *st, uint32_t to, DAW_NOTES *out) {
   for (int p = 0; p < 128; p++) {
     if (l->off_at[p] >= 0 && l->off_at[p] <= end) {
       daw_notes_put(out, (uint32_t)(l->off_at[p] - l->now),
-                    (DAW_NOTE_EVENT){0, (uint8_t)p, 0.0f, 0});
+                    (DAW_NOTE_EVENT){0, (uint8_t)p, 0.0f, l->id[p]});
       l->off_at[p] = -1;
     }
   }
@@ -459,7 +464,7 @@ static void moved_note(MOVED *m, uint32_t at, const DAW_NOTE_EVENT *ev, int q,
   m->map[p] = -1;
   if (ev->on && q >= 0 && q <= 127) {
     m->map[p] = (int16_t)q;
-    daw_mfx_on(&m->snd, out, at, (uint8_t)q, ev->velocity);
+    daw_mfx_on(&m->snd, out, at, (uint8_t)q, ev->velocity, ev->id);
   } else if (ev->on) {
     m->map[p] = MOVED_DROPPED;
   }

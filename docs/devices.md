@@ -44,7 +44,10 @@ then an amp envelope. A second envelope and two LFOs (free or synced to the
 tempo, with a drawn shape as an option) reach nearly any knob through a
 sixteen-row modulation matrix; drag a source from the panel onto a knob to make
 a row. Up to 16 voices, or one (mono or legato) with glide. The mod wheel,
-channel pressure and pitch bend come from MIDI.
+channel pressure and pitch bend come from MIDI. A note's own expressions (MPE,
+saved with its clip) reach only its voice: its pitch curve bends it on top of the
+channel's bend, and its pressure and timbre are the matrix's `note press` and
+`timbre` sources.
 
 <!-- params daw.synth -->
 | Group | ID | Parameter | Range | Default | Automated |
@@ -76,7 +79,7 @@ channel pressure and pitch bend come from MIDI.
 | LFO 1, LFO 2 | 25 .. 30 (+5) | lfoN sync | off, on | off | yes |
 | LFO 1, LFO 2 | 26 .. 31 (+5) | lfoN div | 2 bars, 1 bar, 1/2, 1/4, 1/8, 1/16, 1/32, 1/4T, 1/8T, 1/16T, 1/4., 1/8. | 1/4, 1 bar | yes |
 | LFO 1, LFO 2 | 27 .. 32 (+5) | lfoN retrig | off, on | off | yes |
-| Matrix | 33, 36, 39, 42, 53, 56, 59, 62, 65, 68, 71, 74, 77, 80, 83, 86 | modN src | off, lfo 1, lfo 2, env 2, vel, key, wheel, pressure | lfo 1, wheel, off, off, off, off, off, off, off, off, off, off, off, off, off, off | yes |
+| Matrix | 33, 36, 39, 42, 53, 56, 59, 62, 65, 68, 71, 74, 77, 80, 83, 86 | modN src | off, lfo 1, lfo 2, env 2, vel, key, wheel, pressure, note press, timbre | lfo 1, wheel, off, off, off, off, off, off, off, off, off, off, off, off, off, off | yes |
 | Matrix | 34, 37, 40, 43, 54, 57, 60, 63, 66, 69, 72, 75, 78, 81, 84, 87 | modN dst | pitch, pitch 2, fm, cutoff, res, amp, level 1, level 2, fine 2, filt env, filt key, attack, decay, sustain, release, vel sens, env2 att, env2 dec, env2 sus, env2 rel, lfo1 rate, lfo2 rate, glide, volume, amt 1, amt 2, amt 3, amt 4, amt 5, amt 6, amt 7, amt 8, amt 9, amt 10, amt 11, amt 12, amt 13, amt 14, amt 15, amt 16 | pitch, cutoff, pitch, pitch, pitch, pitch, pitch, pitch, pitch, pitch, pitch, pitch, pitch, pitch, pitch, pitch | yes |
 | Matrix | 35, 38, 41, 44, 55, 58, 61, 64, 67, 70, 73, 76, 79, 82, 85, 88 | modN amount | -1 .. 1 | 0 | yes |
 | Voice | 45 | mode | poly, mono, legato | poly | yes |
@@ -100,6 +103,8 @@ envelope, a per-voice LFO and an eight-row modulation matrix. Up to 16 voices or
 one (mono or legato), with glide; spread plays each note twice, detuned, left
 and right. A click on its pictures, or `E`, opens its view: the algorithm, the
 envelopes and the partials. Factory presets are in `presets/daw.fm/`.
+A note's own expressions (MPE, saved with its clip) reach only its voice: its
+pitch curve bends it, its pressure raises its level up to 6 dB and its timbre raises the filter's cutoff up to two octaves.
 
 <!-- params daw.fm -->
 | Group | ID | Parameter | Range | Default | Automated |
@@ -194,7 +199,9 @@ random layers, release triggers and choke groups. Up to 64 voices through a
 cubic resampler, a filter and an amp envelope. Its Sample section works live and
 leaves the file alone: reverse, invert, swap sides, mono, normalize, and fades
 at either end. A long sample streams from disk past its head, so a streamed
-sample reverses and normalizes over its head only.
+sample reverses and normalizes over its head only. A note's own expressions (MPE, saved with its clip) reach only its voice: its
+pitch curve bends it, its pressure raises its level up to 6 dB and its timbre raises the
+filter's cutoff up to two octaves (release-triggered regions don't follow them).
 
 <!-- params daw.sampler -->
 | Group | ID | Parameter | Range | Default | Automated |
@@ -233,7 +240,9 @@ grains read is the formants) or by a division of the tempo. Pitch, pan and level
 can be sprayed. A grain's level follows its overlap, so density moves the
 texture and not the loudness. A filter and amp envelope follow; a second
 envelope and two LFOs reach the sound through an eight-row matrix. To give it a
-sample, focus it and press Enter on a file in the browser.
+sample, focus it and press Enter on a file in the browser. A note's own expressions (MPE, saved with its clip) reach only its voice: its
+pitch curve bends it, its pressure raises its level up to 6 dB and its timbre raises
+the filter's cutoff up to two octaves.
 
 <!-- params daw.granular -->
 | Group | ID | Parameter | Range | Default | Automated |
@@ -312,7 +321,9 @@ tracks. Record the synth into an audio track first.
 
 Notes in, notes out, no audio. They sit ahead of an instrument, in a track's
 chain or a rack chain's, and run first each block. A note's off goes where its on
-went, whatever moved in between.
+went, whatever moved in between. A note made from a note keeps its expressions
+(MPE): a chord's notes bend together, and an arpeggio's steps follow the curve
+of the key they play from where it is at each step.
 
 ### daw.arpeggiator: Arpeggiator
 

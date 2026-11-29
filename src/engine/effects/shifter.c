@@ -138,7 +138,7 @@ static void sh_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {sh_set, NULL, sh_render};
+static const DAW_SPLIT SPLIT = {sh_set, NULL, sh_render, NULL};
 
 static void sh_process(void *st, const DAW_PROCESS *p) {
   ((SH *)st)->live = 1;

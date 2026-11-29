@@ -173,7 +173,7 @@ static void ens_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT ENS_SPLIT = {ens_set, NULL, ens_render};
+static const DAW_SPLIT ENS_SPLIT = {ens_set, NULL, ens_render, NULL};
 
 static void ens_process(void *st, const DAW_PROCESS *p) {
   ((ENS *)st)->live = 1;

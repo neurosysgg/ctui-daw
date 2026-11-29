@@ -436,7 +436,7 @@ static void dly_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT DLY_SPLIT = {dly_set, NULL, dly_render};
+static const DAW_SPLIT DLY_SPLIT = {dly_set, NULL, dly_render, NULL};
 
 static void dly_process(void *st, const DAW_PROCESS *p) {
   DLY *d = st;
@@ -687,7 +687,7 @@ static void cho_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT CHO_SPLIT = {cho_set, NULL, cho_render};
+static const DAW_SPLIT CHO_SPLIT = {cho_set, NULL, cho_render, NULL};
 
 static void cho_process(void *st, const DAW_PROCESS *p) {
   ((CHO *)st)->live = 1;
@@ -966,7 +966,7 @@ static void sat_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SAT_SPLIT = {sat_set, NULL, sat_render};
+static const DAW_SPLIT SAT_SPLIT = {sat_set, NULL, sat_render, NULL};
 
 static uint32_t sat_latency(const void *st) {
   const int os = ((const SAT *)st)->os;
@@ -1123,7 +1123,7 @@ static void dis_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT DIS_SPLIT = {dis_set, NULL, dis_render};
+static const DAW_SPLIT DIS_SPLIT = {dis_set, NULL, dis_render, NULL};
 
 static void dis_process(void *st, const DAW_PROCESS *p) {
   ((DIS *)st)->live = 1;

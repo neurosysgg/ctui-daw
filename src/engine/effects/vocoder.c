@@ -786,7 +786,7 @@ static void split_render(void *st, float *io, uint32_t frames) {
   voc_render_aux(c->v, io, aux, frames);
 }
 
-static const DAW_SPLIT VOC_SPLIT = {split_set, NULL, split_render};
+static const DAW_SPLIT VOC_SPLIT = {split_set, NULL, split_render, NULL};
 
 static void voc_process(void *st, const DAW_PROCESS *p) {
   VOC *v = st;

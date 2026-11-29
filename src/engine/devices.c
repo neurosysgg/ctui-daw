@@ -176,7 +176,8 @@ static void voice_render(void *st, float *io, uint32_t frames) {
   udsp_ramp_stereo(&v->env, io, frames);
 }
 
-static const DAW_SPLIT VOICE_SPLIT = {voice_set, voice_note, voice_render};
+static const DAW_SPLIT VOICE_SPLIT = {voice_set, voice_note, voice_render,
+                                      NULL};
 
 static void voice_process(void *st, const DAW_PROCESS *p) {
   daw_process_split(st, p, &VOICE_SPLIT);
@@ -261,7 +262,7 @@ static void gain_render(void *st, float *io, uint32_t frames) {
   udsp_gain_stereo(io + 2 * i, frames - i, g->gl.value, g->gr.value);
 }
 
-static const DAW_SPLIT GAIN_SPLIT = {gain_set, NULL, gain_render};
+static const DAW_SPLIT GAIN_SPLIT = {gain_set, NULL, gain_render, NULL};
 
 static void gain_process(void *st, const DAW_PROCESS *p) {
   ((GAIN *)st)->live = 1;
@@ -336,7 +337,7 @@ static void svf_render(void *st, float *io, uint32_t frames) {
   udsp_svf_stereo(&s->svf, io, frames);
 }
 
-static const DAW_SPLIT SVF_SPLIT = {svf_set, NULL, svf_render};
+static const DAW_SPLIT SVF_SPLIT = {svf_set, NULL, svf_render, NULL};
 
 static void svf_process(void *st, const DAW_PROCESS *p) {
   ((SVF *)st)->live = 1;
@@ -410,7 +411,7 @@ static void delay_render(void *st, float *io, uint32_t frames) {
   udsp_delay_stereo(&d->d, io, frames, d->len, d->feedback.value, d->mix.value);
 }
 
-static const DAW_SPLIT DELAY_SPLIT = {delay_set, NULL, delay_render};
+static const DAW_SPLIT DELAY_SPLIT = {delay_set, NULL, delay_render, NULL};
 
 static void delay_process(void *st, const DAW_PROCESS *p) {
   ((DELAY *)st)->live = 1;
@@ -472,7 +473,7 @@ static void clip_render(void *st, float *io, uint32_t frames) {
   udsp_softclip(io, (size_t)frames * 2, c->drive.value);
 }
 
-static const DAW_SPLIT CLIP_SPLIT = {clip_set, NULL, clip_render};
+static const DAW_SPLIT CLIP_SPLIT = {clip_set, NULL, clip_render, NULL};
 
 static void clip_process(void *st, const DAW_PROCESS *p) {
   ((CLIP *)st)->live = 1;

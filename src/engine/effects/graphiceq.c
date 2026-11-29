@@ -262,7 +262,7 @@ static void geq_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {geq_set, NULL, geq_render};
+static const DAW_SPLIT SPLIT = {geq_set, NULL, geq_render, NULL};
 
 static void geq_process(void *st, const DAW_PROCESS *p) {
   daw_process_split(st, p, &SPLIT);

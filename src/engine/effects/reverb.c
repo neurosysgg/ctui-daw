@@ -175,7 +175,7 @@ static void rev_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT REV_SPLIT = {rev_set, NULL, rev_render};
+static const DAW_SPLIT REV_SPLIT = {rev_set, NULL, rev_render, NULL};
 
 static void rev_process(void *st, const DAW_PROCESS *p) {
   ((REV *)st)->live = 1;

@@ -184,7 +184,7 @@ static void duck_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT_AT = {duck_set, NULL, duck_render};
+static const DAW_SPLIT SPLIT_AT = {duck_set, NULL, duck_render, NULL};
 
 static void duck_process(void *st, const DAW_PROCESS *p) {
   DUCK *d = st;

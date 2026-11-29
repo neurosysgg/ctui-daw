@@ -72,7 +72,7 @@ static int first_sel(const SCREEN *s) {
 static int move_sel(SCREEN *s, int64_t dt, int dp) {
   const DAW_CLIP *c = s->roll_clip;
   const int f = first_sel(s);
-  const DAW_NOTE was = f >= 0 ? c->notes[f] : (DAW_NOTE){0, 0, 0, 0};
+  const DAW_NOTE was = f >= 0 ? c->notes[f] : (DAW_NOTE){0};
   int did = daw_roll_move(s->h, s->roll_clip, &s->rsel, dt, dp);
   const int g = first_sel(s);
   if (did && f >= 0 && g >= 0) {
@@ -88,7 +88,7 @@ static int move_sel(SCREEN *s, int64_t dt, int dp) {
 static int move_sel_key(SCREEN *s, int64_t dt, int steps) {
   const DAW_CLIP *c = s->roll_clip;
   const int f = first_sel(s);
-  const DAW_NOTE was = f >= 0 ? c->notes[f] : (DAW_NOTE){0, 0, 0, 0};
+  const DAW_NOTE was = f >= 0 ? c->notes[f] : (DAW_NOTE){0};
   int did = daw_roll_move_key(s->h, s->roll_clip, &s->rsel, dt, steps,
                               s->p->key_root, s->p->key_scale);
   const int g = first_sel(s);

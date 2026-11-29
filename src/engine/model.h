@@ -37,7 +37,30 @@ typedef struct {
   int64_t length; /* ticks, > 0 */
   uint8_t pitch;
   float velocity; /* 0..1 */
+  /* its expressions' key in its clip (DAW_NOTE_EXPR.note; 0 none): the
+   * clip's alone, never saved, a copy's a new one */
+  uint32_t ex;
 } DAW_NOTE;
+
+/* A note's expressions (MPE, the MIDI update's m7 e1; Bitwig's note
+ * expressions): curves of its own, each a dimension -- pitch in semitones
+ * from the note's (+-DAW_EXPR_PITCH_MAX, 0 at rest), pressure and timbre
+ * 0..1 (0 at rest) -- of points as automation's (DAW_AUTO_POINT's shapes
+ * and curves), their ticks from the note's start. Before a curve's first
+ * point it holds the first's value, after its last the last's; a
+ * dimension with no points is at rest. The clip keeps them in one array
+ * by note key, dimension and tick (one tick has two at most: a jump),
+ * the key its DAW_NOTE.ex (noteex.c). Transposed, the curves stay; moved,
+ * they go with the note; a note copied, its curves are copied. The
+ * dimensions are device.h's (DAW_EXPR_*). */
+typedef struct {
+  uint32_t note; /* its note's key */
+  uint8_t dim;   /* DAW_EXPR_* */
+  uint8_t shape; /* DAW_AUTO_SHAPE */
+  float value;
+  float curve;
+  int64_t tick; /* from its note's start */
+} DAW_NOTE_EXPR;
 
 typedef struct DAW_SAMPLE DAW_SAMPLE;
 
@@ -115,6 +138,9 @@ typedef struct {
   /* a MIDI clip's controller lanes' points (above), by lane and tick */
   DAW_CLIP_CTL *ctls;
   size_t n_ctls, cap_ctls;
+  /* its notes' expressions (above), by note key, dimension and tick */
+  DAW_NOTE_EXPR *ex;
+  size_t n_ex, cap_ex;
   /* its SysEx (above), by tick, and their bytes */
   DAW_CLIP_SYSEX *sysex;
   size_t n_sysex, cap_sysex;
@@ -938,6 +964,41 @@ uint32_t daw_clip_ctl_steps(uint8_t kind);
  * value in ev (a bend -1..1, 0 at rest; a program's number); the step */
 uint32_t daw_clip_ctl_event(uint8_t kind, uint8_t number, double v,
                             DAW_CTL_EVENT *ev);
+
+/* --- its notes' expressions (DAW_NOTE_EXPR), noteex.c --- */
+
+/* "pitch", "pressure", "timbre" (the file's); -1 for none */
+const char *daw_expr_id(uint8_t dim);
+int daw_expr_of(const char *id);
+/* a dimension's value clamped to its range */
+float daw_expr_clamp(uint8_t dim, float value);
+/* note i's key, a new one made when it has none (the clip's highest + 1) */
+uint32_t daw_note_ex_key(DAW_CLIP *c, size_t i);
+/* key's points of dimension dim: how many, the first's index in *first
+ * (where they'd go when none) */
+size_t daw_note_ex_lane(const DAW_CLIP *c, uint32_t key, uint8_t dim,
+                        size_t *first);
+/* a point at tick (from the note's start) of note key's dim, its value
+ * clamped, a straight segment after it: after any at tick, a third at one
+ * tick replacing the second; its index, -1 a dimension that isn't one or
+ * out of memory */
+int daw_note_ex_add(DAW_CLIP *c, uint32_t key, uint8_t dim, int64_t tick,
+                    float value);
+void daw_note_ex_remove(DAW_CLIP *c, size_t i);
+/* a curve's value at tick of its n points; its rest (0) for none */
+double daw_note_ex_at(const DAW_NOTE_EXPR *pts, size_t n, int64_t tick);
+/* note's value of dim at tick, its rest when it has none */
+double daw_note_ex_value(const DAW_CLIP *c, const DAW_NOTE *note, uint8_t dim,
+                         int64_t tick);
+/* whether note has a curve at all */
+int daw_note_ex_has(const DAW_CLIP *c, const DAW_NOTE *note);
+/* n (a note of from, by value: from may be to) into to at start with its
+ * curves, under a new key of to's; 0 out of memory */
+int daw_clip_note_copy(DAW_CLIP *to, const DAW_CLIP *from, DAW_NOTE n,
+                       int64_t start);
+/* the points no note of c has a key for taken out (what deleted notes
+ * left); how many */
+size_t daw_note_ex_prune(DAW_CLIP *c);
 
 /* --- a clip's SysEx (DAW_CLIP_SYSEX), clipsx.c --- */
 

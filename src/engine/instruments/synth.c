@@ -9,6 +9,7 @@
 #include "synth/osc.h"
 #include "synth/pitch.h"
 #include "synth/smooth.h"
+#include "voice_expr.h"
 
 #include "cr.h"
 
@@ -87,6 +88,7 @@ typedef struct {
   DAW_MEMO inc[2];
   float cutoff_was, res_was;
   int mode_was;
+  DAW_VOICE_EXPR ex; /* its note's expressions (m7) */
 } SYN_VOICE;
 
 typedef struct {
@@ -171,7 +173,7 @@ static void lfo_rate(SYNTH *s, int k) {
 
 /* a row's source is one (source() gives it) */
 static int source_on(int src) {
-  return src >= SYN_SRC_LFO1 && src <= SYN_SRC_PRESSURE;
+  return src >= SYN_SRC_LFO1 && src <= SYN_SRC_TIMBRE;
 }
 
 /* which destinations the rows with a source move; the rows with one */
@@ -260,6 +262,10 @@ static float source(const SYNTH *s, const SYN_VOICE *v, float env2, int src,
     return s->g.wheel;
   case SYN_SRC_PRESSURE:
     return s->g.pressure;
+  case SYN_SRC_NOTE_PRESSURE:
+    return daw_vex(&v->ex, DAW_EXPR_PRESSURE);
+  case SYN_SRC_TIMBRE:
+    return daw_vex(&v->ex, DAW_EXPR_TIMBRE);
   default:
     *on = 0;
     return 0.0f;
@@ -373,7 +379,8 @@ static void voice_control(SYNTH *s, SYN_VOICE *v, uint32_t pos) {
 
   const uint64_t m = s->mask;
   const double bend = (double)val(s, SYN_BEND) * s->p[SYN_BEND_RANGE];
-  const double p1 = pitch + bend + 24.0 * dst[SYN_DST_PITCH];
+  const double p1 = pitch + bend + daw_vex(&v->ex, DAW_EXPR_PITCH) +
+                    24.0 * dst[SYN_DST_PITCH];
   const float fine =
       m & BIT(SYN_DST_FINE2)
           ? mod_lin(SYN_OSC2_FINE, val(s, SYN_OSC2_FINE), dst[SYN_DST_FINE2])
@@ -523,6 +530,7 @@ static void control(SYNTH *s) {
       ramp_next(&v->gain);
       ramp_next(&v->lv[0]);
       ramp_next(&v->lv[1]);
+      daw_vex_step(&v->ex); /* a period a step */
       voice_control(s, v, 0);
     }
   }
@@ -631,6 +639,22 @@ static void stack_remove(SYNTH *s, int note) {
   }
 }
 
+/* v's note now id's: its expressions at rest */
+static void ex_start(const SYNTH *s, SYN_VOICE *v, uint32_t id) {
+  daw_vex_start(&v->ex, id, daw_vex_steps(s->rate, SYNTH_CR));
+}
+
+/* a note's expression (m7) to the voices playing it */
+static void synth_ctl(void *st, const DAW_CTL_EVENT *ev) {
+  SYNTH *s = st;
+  for (int i = 0; i < SYNTH_VOICES; i++) {
+    SYN_VOICE *v = &s->v[i];
+    if (v->note >= 0 && daw_vex_take(&v->ex, ev) == 2) {
+      voice_control(s, v, s->pos); /* there from now */
+    }
+  }
+}
+
 static void synth_note(void *st, const DAW_NOTE_EVENT *ev) {
   SYNTH *s = st;
   if (ev->on == DAW_NOTE_CHOKE) {
@@ -640,7 +664,9 @@ static void synth_note(void *st, const DAW_NOTE_EVENT *ev) {
   const int mode = (int)s->p[SYN_MODE];
   if (mode == SYN_MODE_POLY) {
     if (ev->on) {
-      voice_go(s, voice_for(s, ev->pitch), ev->pitch, ev->velocity, 1, 1);
+      SYN_VOICE *v = voice_for(s, ev->pitch);
+      ex_start(s, v, ev->id);
+      voice_go(s, v, ev->pitch, ev->velocity, 1, 1);
     } else {
       for (int i = 0; i < SYNTH_VOICES; i++) {
         if (s->v[i].note == ev->pitch && s->v[i].held) {
@@ -657,6 +683,7 @@ static void synth_note(void *st, const DAW_NOTE_EVENT *ev) {
       stack_remove(s, ev->pitch);
       s->stack[s->n_stack++] = ev->pitch;
       const int legato = mode == SYN_MODE_LEGATO && overlap;
+      ex_start(s, v, ev->id);
       voice_go(s, v, ev->pitch, ev->velocity, !legato,
                mode == SYN_MODE_MONO || legato);
     } else {
@@ -846,7 +873,7 @@ static void synth_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {synth_set, synth_note, synth_render};
+static const DAW_SPLIT SPLIT = {synth_set, synth_note, synth_render, synth_ctl};
 
 static void synth_process(void *st, const DAW_PROCESS *p) {
   SYNTH *s = st;

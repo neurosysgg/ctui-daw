@@ -364,7 +364,7 @@ static void im_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {im_set, NULL, im_render};
+static const DAW_SPLIT SPLIT = {im_set, NULL, im_render, NULL};
 
 static void im_process(void *st, const DAW_PROCESS *p) {
   ((IM *)st)->live = 1;

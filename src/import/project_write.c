@@ -403,6 +403,39 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
     indent(b, in + 1);
     ctui_buf_printf(b, "]");
   }
+  /* its notes' expressions (m7): [note, dimension, tick, value, curve,
+   * shape], the note its index in "notes"; only when it has some */
+  int ex = 0;
+  for (size_t i = 0; i < c->n_notes; i++) {
+    size_t first;
+    for (uint8_t d = 0; c->notes[i].ex && d < DAW_EXPRS; d++) {
+      const size_t n = daw_note_ex_lane(c, c->notes[i].ex, d, &first);
+      for (size_t j = 0; j < n; j++) {
+        const DAW_NOTE_EXPR *k = &c->ex[first + j];
+        ctui_buf_printf(b, ",");
+        if (++ex == 1) {
+          indent(b, in + 1);
+          ctui_buf_printf(b, "\"expr\": [");
+        }
+        indent(b, in + 2);
+        ctui_buf_printf(b, "[%zu, \"%s\", %" PRId64 ", ", i, daw_expr_id(d),
+                        k->tick);
+        daw_devjson_number(b, k->value);
+        if (k->curve != 0.0f || k->shape != DAW_AUTO_CURVE) {
+          ctui_buf_printf(b, ", ");
+          daw_devjson_number(b, k->curve);
+        }
+        if (k->shape != DAW_AUTO_CURVE) {
+          ctui_buf_printf(b, ", \"%s\"", daw_env_shape_id(k->shape));
+        }
+        ctui_buf_printf(b, "]");
+      }
+    }
+  }
+  if (ex) {
+    indent(b, in + 1);
+    ctui_buf_printf(b, "]");
+  }
   /* its SysEx (m5c): [tick, the bytes as hex], only when it has some */
   if (c->n_sysex) {
     ctui_buf_printf(b, ",");

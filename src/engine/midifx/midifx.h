@@ -26,7 +26,9 @@
  *
  * A note's off goes where its on went whatever moved in between (the
  * pitch it was turned into is kept), and an output pitch two inputs
- * reach sounds until the last of them lets go; an off for a note it
+ * reach sounds until the last of them lets go. A note made from a note
+ * carries its id (m7: its expressions with it -- a chord's copies, an
+ * arpeggio's steps of a key, a moved or lengthened note); an off for a note it
  * never saw (held from before it was put in) goes on as it is. No allocation:
  * the state is fixed-size. */
 
@@ -80,10 +82,12 @@ int daw_mfx_step(const DAW_TRANSPORT *t, int p, int steps, int in_scale);
  * always goes out (a second one retriggers), an off only with the last */
 typedef struct {
   uint8_t n[128];
+  uint32_t id[128]; /* the note id its latest on carried */
 } DAW_MFX_SOUNDING;
 
+/* an on carrying id (its source note's), the off after it its latest's */
 void daw_mfx_on(DAW_MFX_SOUNDING *s, DAW_NOTES *out, uint32_t at, uint8_t pitch,
-                float velocity);
+                float velocity, uint32_t id);
 void daw_mfx_off(DAW_MFX_SOUNDING *s, DAW_NOTES *out, uint32_t at,
                  uint8_t pitch, float velocity);
 

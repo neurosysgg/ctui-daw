@@ -241,7 +241,7 @@ static void sfx_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {sfx_set, NULL, sfx_render};
+static const DAW_SPLIT SPLIT = {sfx_set, NULL, sfx_render, NULL};
 
 static void sfx_process(void *st, const DAW_PROCESS *p) {
   SFX *f = st;

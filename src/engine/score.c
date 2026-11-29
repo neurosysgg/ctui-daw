@@ -11,16 +11,19 @@ static uint16_t lane_number(const DAW_CTL_EVENT *c) {
   return c->kind == DAW_EV_PROGRAM ? 0 : c->number;
 }
 
+/* the order at a frame: controllers, offs, ons, then the notes'
+ * expressions (their voices there first) */
+static int order_of(const DAW_EVENT *e) {
+  return e->ctl ? (e->c.kind == DAW_EV_EXPR ? 3 : 0) : (e->ev.on ? 2 : 1);
+}
+
 static int event_cmp(const void *a, const void *b) {
   const DAW_EVENT *x = a, *y = b;
   if (x->frame != y->frame) {
     return x->frame < y->frame ? -1 : 1;
   }
-  if (x->ctl != y->ctl) {
-    return x->ctl ? -1 : 1;
-  }
-  if (!x->ctl && x->ev.on != y->ev.on) {
-    return x->ev.on ? 1 : -1;
+  if (order_of(x) != order_of(y)) {
+    return order_of(x) - order_of(y);
   }
   if (x->track != y->track) {
     return x->track < y->track ? -1 : 1;
@@ -93,6 +96,44 @@ static int lane(DAW_SCORE *s, size_t *cap, const DAW_PROJECT *p, uint32_t track,
                        pts[k - 1].shape >= DAW_AUTO_PULSE);
     const int64_t grid = (tick / DAW_SCORE_CTL_GRID + 1) * DAW_SCORE_CTL_GRID;
     tick = moves && grid < pts[k].tick ? grid : pts[k].tick;
+  }
+  return 1;
+}
+
+/* note's expressions (its id, on at `on` on the timeline, ending at off)
+ * as events, a dimension at a time as lane() walks a lane */
+static int expr_of(DAW_SCORE *s, size_t *cap, const DAW_PROJECT *p,
+                   uint32_t track, const DAW_CLIP *clip, const DAW_NOTE *note,
+                   uint32_t id, int64_t on, int64_t off) {
+  for (int d = 0; d < DAW_EXPRS; d++) {
+    size_t first;
+    const size_t n = daw_note_ex_lane(clip, note->ex, (uint8_t)d, &first);
+    const DAW_NOTE_EXPR *pts = clip->ex + first;
+    float last = 0.0f;
+    size_t k = 0;
+    for (int64_t tick = 0; n && on + tick < off;) {
+      while (k < n && pts[k].tick <= tick) {
+        k++;
+      }
+      const float v = (float)daw_note_ex_at(pts, n, tick);
+      if (tick == 0 || v != last) {
+        const DAW_CTL_EVENT ev = {
+            .kind = DAW_EV_EXPR, .number = (uint16_t)d, .id = id, .value = v};
+        if (!push_ctl(s, cap, daw_tempo_map_frame(&p->tempo, on + tick), track,
+                      &ev)) {
+          return 0;
+        }
+      }
+      last = v;
+      if (k >= n) {
+        break; /* held from the last point on */
+      }
+      const int moves = k > 0 && pts[k - 1].shape != DAW_AUTO_HOLD &&
+                        (pts[k - 1].value != pts[k].value ||
+                         pts[k - 1].shape >= DAW_AUTO_PULSE);
+      const int64_t grid = (tick / DAW_SCORE_CTL_GRID + 1) * DAW_SCORE_CTL_GRID;
+      tick = moves && grid < pts[k].tick ? grid : pts[k].tick;
+    }
   }
   return 1;
 }
@@ -182,7 +223,9 @@ static int collect(DAW_SCORE *s, const DAW_PROJECT *p) {
         }
         DAW_NOTE_EVENT ev = {1, note->pitch, note->velocity, ++id};
         if (!push(s, &cap, daw_tempo_map_frame(&p->tempo, on), (uint32_t)t,
-                  ev)) {
+                  ev) ||
+            (note->ex &&
+             !expr_of(s, &cap, p, (uint32_t)t, clip, note, id, on, off))) {
           return 0;
         }
         ev.on = 0;
@@ -274,7 +317,87 @@ static int by_lane(const void *a, const void *b) {
 
 /* a SysEx isn't a lane's: a chase never sends one */
 static int is_lane(const DAW_EVENT *e) {
-  return e->ctl && e->c.kind != DAW_EV_SYSEX;
+  return e->ctl && e->c.kind != DAW_EV_SYSEX && e->c.kind != DAW_EV_EXPR;
+}
+
+/* --- the expressions' index ------------------------------------------- */
+
+typedef struct {
+  uint32_t id, dim, at;
+} BY_NOTE;
+
+static int by_note(const void *a, const void *b) {
+  const BY_NOTE *x = a, *y = b;
+  if (x->id != y->id) {
+    return x->id < y->id ? -1 : 1;
+  }
+  if (x->dim != y->dim) {
+    return x->dim < y->dim ? -1 : 1;
+  }
+  return x->at < y->at ? -1 : (x->at > y->at); /* by frame: the events' */
+}
+
+static int expr_index(DAW_SCORE *s) {
+  size_t n = 0;
+  for (size_t e = 0; e < s->n_events; e++) {
+    n += s->events[e].ctl && s->events[e].c.kind == DAW_EV_EXPR;
+  }
+  if (!n) {
+    return 1;
+  }
+  BY_NOTE *b = malloc(n * sizeof *b);
+  s->ex_at = malloc(n * sizeof *s->ex_at);
+  if (!b || !s->ex_at) {
+    free(b);
+    return 0;
+  }
+  for (size_t e = 0; e < s->n_events; e++) {
+    const DAW_EVENT *ev = &s->events[e];
+    if (ev->ctl && ev->c.kind == DAW_EV_EXPR) {
+      b[s->n_ex++] = (BY_NOTE){ev->c.id, ev->c.number, (uint32_t)e};
+    }
+  }
+  qsort(b, s->n_ex, sizeof *b, by_note);
+  for (size_t i = 0; i < s->n_ex; i++) {
+    s->ex_at[i] = b[i].at;
+  }
+  free(b);
+  return 1;
+}
+
+size_t daw_score_expr(const DAW_SCORE *s, int64_t frame,
+                      const DAW_NOTE_EVENT *held, const uint32_t *tracks,
+                      size_t n, DAW_CTL_EVENT *out, uint32_t *out_tracks,
+                      size_t max) {
+  size_t m = 0;
+  for (size_t h = 0; h < n && s->n_ex; h++) {
+    const uint32_t id = held[h].id;
+    size_t lo = 0, hi = s->n_ex; /* the note's first */
+    while (lo < hi) {
+      const size_t mid = (lo + hi) / 2;
+      if (s->events[s->ex_at[mid]].c.id < id) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    /* each dimension's last before frame */
+    for (size_t i = lo; i < s->n_ex && m < max; i++) {
+      const DAW_EVENT *e = &s->events[s->ex_at[i]];
+      if (e->c.id != id) {
+        break;
+      }
+      const DAW_EVENT *nx =
+          i + 1 < s->n_ex ? &s->events[s->ex_at[i + 1]] : NULL;
+      const int last_of_dim = !nx || nx->c.id != id ||
+                              nx->c.number != e->c.number || nx->frame >= frame;
+      if (e->frame < frame && last_of_dim) {
+        out_tracks[m] = tracks[h];
+        out[m++] = e->c;
+      }
+    }
+  }
+  return m;
 }
 
 /* the controllers' events grouped by lane, each lane's by frame */
@@ -336,7 +459,7 @@ DAW_SCORE *daw_score_build(const DAW_PROJECT *p, char *err, size_t errlen) {
   }
   s->n_tracks = p->n_tracks;
   s->end = daw_tempo_map_frame(&p->tempo, p->length);
-  if (!marks(s) || !lanes_index(s)) {
+  if (!marks(s) || !lanes_index(s) || !expr_index(s)) {
     snprintf(err, errlen, "out of memory");
     daw_score_free(s);
     return NULL;
@@ -353,6 +476,7 @@ void daw_score_free(DAW_SCORE *s) {
   free(s->sysex);
   free(s->lanes);
   free(s->lane_at);
+  free(s->ex_at);
   free(s->track_ids);
   daw_tempo_map_fini(&s->tempo);
   free(s);

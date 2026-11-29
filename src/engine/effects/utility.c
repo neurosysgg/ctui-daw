@@ -421,7 +421,7 @@ static void ut_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT UT_SPLIT = {ut_set, NULL, ut_render};
+static const DAW_SPLIT UT_SPLIT = {ut_set, NULL, ut_render, NULL};
 
 static void ut_process(void *st, const DAW_PROCESS *p) {
   UT *u = st;

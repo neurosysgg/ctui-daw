@@ -265,7 +265,7 @@ static void bc_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT BC_SPLIT = {bc_set, NULL, bc_render};
+static const DAW_SPLIT BC_SPLIT = {bc_set, NULL, bc_render, NULL};
 
 static void bc_process(void *st, const DAW_PROCESS *p) {
   ((BC *)st)->live = 1;

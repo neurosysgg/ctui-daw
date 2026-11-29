@@ -136,7 +136,7 @@ static void rv_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {rv_set, NULL, rv_render};
+static const DAW_SPLIT SPLIT = {rv_set, NULL, rv_render, NULL};
 
 static void rv_process(void *st, const DAW_PROCESS *p) {
   RV *r = st;

@@ -158,9 +158,20 @@ typedef enum {
   DAW_EV_PROGRAM,       /* number 0-127, id the bank (MSB << 7 | LSB) or
                          * DAW_EV_NO_BANK */
   DAW_EV_SYSEX,         /* data, len: F0 .. F7, both there */
+  DAW_EV_EXPR,          /* a note's expression (m7, MPE; model.h's
+                         * DAW_NOTE_EXPR): number its dimension
+                         * (DAW_EXPR_*), id the note's, value pitch's
+                         * semitones from the note or pressure's, timbre's
+                         * 0..1 -- VST3's note expressions */
 } DAW_EV_KIND;
 
 #define DAW_EV_NO_BANK UINT32_MAX
+
+/* a note's expressions' dimensions (DAW_EV_EXPR's number; model.h's
+ * DAW_NOTE_EXPR): pitch in semitones from the note's, +-DAW_EXPR_PITCH_MAX
+ * (MPE's default), pressure and timbre 0..1; all at rest 0 */
+enum { DAW_EXPR_PITCH, DAW_EXPR_PRESSURE, DAW_EXPR_TIMBRE, DAW_EXPRS };
+#define DAW_EXPR_PITCH_MAX 48.0f
 
 typedef struct {
   uint8_t kind;    /* DAW_EV_KIND */
@@ -551,14 +562,17 @@ int daw_param_by_id(const DAW_DEVICE_TYPE *t, uint32_t id);
 
 /* --- the block split at its events (param.c) -----------------------------
  * For a device whose parameters and notes act at their frames: param()
- * for each change and note() for each note at its offset (changes
- * before notes at the same offset), render() for the frames between, in
- * order -- the block cut where something happens. A device working per
- * sample anyway can read p->notes and p->params itself. */
+ * for each change, note() for each note and ctl() for each of its other
+ * events (p->ctls: a note's expressions, m7) at its offset -- changes,
+ * then notes, then the rest at the same offset --, render() for the
+ * frames between, in order -- the block cut where something happens. A
+ * device working per sample anyway can read p->notes and p->params
+ * itself. */
 typedef struct {
   void (*param)(void *st, uint32_t index, float value);
   void (*note)(void *st, const DAW_NOTE_EVENT *ev);
   void (*render)(void *st, float *io, uint32_t frames);
+  void (*ctl)(void *st, const DAW_CTL_EVENT *ev); /* NULL: none taken */
 } DAW_SPLIT;
 
 void daw_process_split(void *st, const DAW_PROCESS *p, const DAW_SPLIT *s);

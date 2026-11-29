@@ -24,7 +24,11 @@
  * grid of DAW_SCORE_CTL_GRID ticks where a segment moves (a held one, a
  * program's, jumps at the next point) -- up to its clip's end or the
  * song's. A clip's SysEx (m5c) are events at their ticks, their bytes in
- * the score's pool; a chase leaves them out (a dump isn't a value held). */
+ * the score's pool; a chase leaves them out (a dump isn't a value held).
+ * A note's expressions (m7) are DAW_EV_EXPR events with its id, from its
+ * on to its off as a lane's are (its value at the on, then each change on
+ * the grid), after the notes at a frame (its voice there first); a chase
+ * gives a held note's own (daw_score_expr). */
 #define DAW_SCORE_CTL_GRID (DAW_PPQN / 64)
 
 typedef struct {
@@ -57,6 +61,10 @@ typedef struct {
   struct DAW_SCORE_LANE *lanes;
   size_t n_lanes;
   uint32_t *lane_at;
+  /* the notes' expressions' events, by note id, dimension and frame: what
+   * a chase reads for a held note */
+  uint32_t *ex_at;
+  size_t n_ex;
 } DAW_SCORE;
 
 /* the most notes a chase starts, and how far apart its marks are */
@@ -82,6 +90,15 @@ size_t daw_score_held(const DAW_SCORE *s, int64_t frame, DAW_NOTE_EVENT *out,
  * many. Realtime: a binary search a lane */
 size_t daw_score_ctls(const DAW_SCORE *s, int64_t frame, DAW_CTL_EVENT *out,
                       uint32_t *tracks, size_t max);
+
+/* the expressions of the n held notes (daw_score_held's, their tracks in
+ * tracks) across frame: each one's dimensions' last event before it into
+ * out (at most max), its track in out_tracks; how many. Realtime: a
+ * binary search a note */
+size_t daw_score_expr(const DAW_SCORE *s, int64_t frame,
+                      const DAW_NOTE_EVENT *held, const uint32_t *tracks,
+                      size_t n, DAW_CTL_EVENT *out, uint32_t *out_tracks,
+                      size_t max);
 
 /* what a process of up to *frames frames from frame `from` takes, from
  * events[next] on (p5: its notes at their offsets inside it): the index

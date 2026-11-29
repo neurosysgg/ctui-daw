@@ -227,7 +227,7 @@ static void comp_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT COMP_SPLIT = {comp_set, NULL, comp_render};
+static const DAW_SPLIT COMP_SPLIT = {comp_set, NULL, comp_render, NULL};
 
 static void comp_process(void *st, const DAW_PROCESS *p) {
   COMP *c = st;
@@ -339,7 +339,7 @@ static void gate_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT GATE_SPLIT = {gate_set, NULL, gate_render};
+static const DAW_SPLIT GATE_SPLIT = {gate_set, NULL, gate_render, NULL};
 
 static void gate_process(void *st, const DAW_PROCESS *p) {
   GATE *g = st;
@@ -456,7 +456,7 @@ static void lim_render(void *st, float *io, uint32_t frames) {
   udsp_limiter_stereo(&l->l, io, frames);
 }
 
-static const DAW_SPLIT LIM_SPLIT = {lim_set, NULL, lim_render};
+static const DAW_SPLIT LIM_SPLIT = {lim_set, NULL, lim_render, NULL};
 
 static void lim_process(void *st, const DAW_PROCESS *p) {
   LIM *l = st;

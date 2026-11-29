@@ -147,7 +147,7 @@ static void ps_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {ps_set, NULL, ps_render};
+static const DAW_SPLIT SPLIT = {ps_set, NULL, ps_render, NULL};
 
 static void ps_process(void *st, const DAW_PROCESS *p) {
   ((PS *)st)->live = 1;

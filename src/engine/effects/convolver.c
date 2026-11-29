@@ -755,7 +755,7 @@ static void conv_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {conv_set, NULL, conv_render};
+static const DAW_SPLIT SPLIT = {conv_set, NULL, conv_render, NULL};
 
 static void conv_process(void *st, const DAW_PROCESS *p) {
   ((CONV *)st)->live = 1;

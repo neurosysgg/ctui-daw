@@ -115,6 +115,8 @@ enum {
   SYN_SRC_KEY, /* the note from C4, -1..1 over five octaves */
   SYN_SRC_WHEEL,
   SYN_SRC_PRESSURE,
+  SYN_SRC_NOTE_PRESSURE, /* the voice's note's own (m7, MPE) */
+  SYN_SRC_TIMBRE,        /* the same, its timbre (MPE's CC 74) */
   SYN_SRCS,
 };
 

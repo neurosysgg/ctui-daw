@@ -330,7 +330,7 @@ static void ts_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {ts_set, NULL, ts_render};
+static const DAW_SPLIT SPLIT = {ts_set, NULL, ts_render, NULL};
 
 static void ts_process(void *st, const DAW_PROCESS *p) {
   TS *t = st;

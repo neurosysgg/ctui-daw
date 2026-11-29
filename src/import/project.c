@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <float.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -404,6 +405,43 @@ static int clip_ctls(READER *r, DAW_CLIP *c, const CTUI_JSON *v) {
   return 1;
 }
 
+/* a clip's notes' expressions (m7): [note, dimension, tick, value, curve,
+ * shape], the note its index in the file's "notes" (at[] its index in the
+ * clip, -1 skipped); a dimension unknown (a later version's) or a note
+ * that isn't one skipped, a shape unknown a curve */
+static int clip_expr(READER *r, DAW_CLIP *c, const CTUI_JSON *v, const long *at,
+                     int n_at) {
+  for (int k = 0; v && v->type == CTUI_JSON_ARRAY && k < v->count; k++) {
+    const CTUI_JSON *pt = &v->items[k];
+    if (pt->type != CTUI_JSON_ARRAY || pt->count < 4) {
+      continue;
+    }
+    const long note = ctui_json_llong(&pt->items[0], -1);
+    const int dim = daw_expr_of(ctui_json_str(&pt->items[1], NULL));
+    const double value = ctui_json_num(&pt->items[3], NAN);
+    if (note < 0 || note >= n_at || at[note] < 0 || dim < 0 ||
+        !isfinite(value)) {
+      continue;
+    }
+    const uint32_t key = daw_note_ex_key(c, (size_t)at[note]);
+    const int i = daw_note_ex_add(
+        c, key, (uint8_t)dim, ctui_json_llong(&pt->items[2], 0), (float)value);
+    if (i < 0) {
+      fail(r, "%s", "out of memory");
+      return 0;
+    }
+    if (pt->count > 4) {
+      const float cv = daw_reader_float(&pt->items[4], 0);
+      c->ex[i].curve = cv < -1.0f ? -1.0f : (cv > 1.0f ? 1.0f : cv);
+    }
+    const int sh = pt->count > 5
+                       ? daw_env_shape_of(ctui_json_str(&pt->items[5], NULL))
+                       : -1;
+    c->ex[i].shape = (uint8_t)(sh < 0 ? DAW_AUTO_CURVE : sh);
+  }
+  return 1;
+}
+
 static int hex(char ch) {
   return ch >= '0' && ch <= '9'   ? ch - '0'
          : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10
@@ -468,9 +506,17 @@ static int read_clips(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
     }
     clip_looks(c, cv);
     const CTUI_JSON *notes = ctui_json_get(cv, "notes");
-    for (int k = 0; notes && notes->type == CTUI_JSON_ARRAY && k < notes->count;
-         k++) {
+    const int nn = notes && notes->type == CTUI_JSON_ARRAY ? notes->count : 0;
+    /* each of the file's notes' index in the clip (-1 skipped): what
+     * "expr" names them by */
+    long *at = nn ? malloc((size_t)nn * sizeof *at) : NULL;
+    if (nn && !at) {
+      fail(r, "%s", "out of memory");
+      return 0;
+    }
+    for (int k = 0; k < nn; k++) {
       const CTUI_JSON *n = &notes->items[k];
+      at[k] = -1;
       if (n->type != CTUI_JSON_ARRAY || n->count != 4) {
         continue;
       }
@@ -482,11 +528,15 @@ static int read_clips(READER *r, DAW_TRACK *t, const CTUI_JSON *v) {
       int64_t len = ctui_json_llong(&n->items[1], 0);
       if (len > 0 && !daw_clip_note(c, ctui_json_llong(&n->items[0], 0), len,
                                     (uint8_t)pitch, (float)vel)) {
+        free(at);
         fail(r, "%s", "out of memory");
         return 0;
       }
+      at[k] = len > 0 ? (long)c->n_notes - 1 : -1;
     }
-    if (!clip_ctls(r, c, ctui_json_get(cv, "ctls")) ||
+    const int ok = clip_expr(r, c, ctui_json_get(cv, "expr"), at, nn);
+    free(at);
+    if (!ok || !clip_ctls(r, c, ctui_json_get(cv, "ctls")) ||
         !clip_sysex(r, c, ctui_json_get(cv, "sysex"))) {
       return 0;
     }

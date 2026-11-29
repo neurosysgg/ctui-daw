@@ -12,6 +12,7 @@
 #include "cr.h"
 #include "engine/model.h"
 #include "engine/stream.h"
+#include "voice_expr.h"
 
 #define N(a) (uint32_t)(sizeof(a) / sizeof((a)[0]))
 
@@ -85,6 +86,7 @@ typedef struct {
   float gl, gr;   /* volume, pan, velocity */
   UDSP_ADSR amp;
   UDSP_ZDF filter[2];
+  DAW_VOICE_EXPR ex; /* its note's expressions (m7) */
 } SVOICE;
 
 typedef struct {
@@ -101,6 +103,7 @@ typedef struct {
   uint8_t velocity[128];        /* each key's last note on: release triggers */
   uint8_t turn[DAW_KEYMAP_MAX]; /* round robin: notes each region answered */
   uint32_t pos;                 /* into the control period */
+  uint32_t on_id;               /* the note on starting voices: its id */
   int started;
   DAW_CR_RAMP volume;
   DAW_MEMO volume_db;
@@ -171,15 +174,22 @@ static void voice_control(SAMPLER *s, SVOICE *v) {
   const DAW_SAMPLE *smp = v->r->sample;
   const double semis = v->semis + s->p[SMP_TRANSPOSE] +
                        val(s, SMP_FINE) / 100.0 +
-                       (double)val(s, SMP_BEND) * s->p[SMP_BEND_RANGE];
+                       (double)val(s, SMP_BEND) * s->p[SMP_BEND_RANGE] +
+                       daw_vex(&v->ex, DAW_EXPR_PITCH);
   if (semis != v->step_of) {
     v->step = udsp_sampler_step_q32(semis, smp->rate, s->rate);
     v->step_of = semis;
   }
   const int mode = (int)s->p[SMP_FILTER_MODE];
   if (mode != SMP_FILTER_OFF) {
+    float cut = val(s, SMP_CUTOFF);
+    const float up = daw_vex_cutoff(&v->ex); /* the note's timbre */
+    if (up != 0.0f) {
+      cut = (float)(cut * udsp_exp2(up / 12.0));
+      cut = cut < 20000.0f ? cut : 20000.0f;
+    }
     for (int c = 0; c < 2; c++) {
-      udsp_zdf_set(&v->filter[c], val(s, SMP_CUTOFF), val(s, SMP_RES),
+      udsp_zdf_set(&v->filter[c], cut, val(s, SMP_RES),
                    (UDSP_ZDF_MODE)(mode - SMP_FILTER_LOW), s->rate);
     }
   }
@@ -207,7 +217,9 @@ static void control(SAMPLER *s) {
   s->pos = 0;
   daw_cr_to(&s->volume, volume_gain(s), 0, SAMPLER_CR);
   for (uint64_t m = s->playing; m; m &= m - 1) {
-    voice_control(s, &s->v[__builtin_ctzll(m)]);
+    SVOICE *v = &s->v[__builtin_ctzll(m)];
+    daw_vex_step(&v->ex);
+    voice_control(s, v);
   }
 }
 
@@ -321,6 +333,8 @@ static void voice_start(SAMPLER *s, const DAW_REGION *r, int note, int vel) {
     v->slot = daw_stream_claim(s->streams, r->sample, r->sample->frame_count);
   }
   v->r = r;
+  daw_vex_start(&v->ex, r->trigger == DAW_TRIGGER_ATTACK ? s->on_id : 0,
+                daw_vex_steps(s->rate, SAMPLER_CR));
   s->playing |= 1ull << (v - s->v);
   v->step_of = NAN;
   v->note = note;
@@ -354,6 +368,17 @@ static int answers(const DAW_REGION *r, int note, int vel, DAW_TRIGGER t) {
          vel >= r->lovel && vel <= r->hivel;
 }
 
+/* a note's expression (m7) to the voices playing it */
+static void sampler_ctl(void *st, const DAW_CTL_EVENT *ev) {
+  SAMPLER *s = st;
+  for (uint64_t m = s->playing; m; m &= m - 1) {
+    SVOICE *v = &s->v[__builtin_ctzll(m)];
+    if (daw_vex_take(&v->ex, ev) == 2) {
+      voice_control(s, v); /* there from now */
+    }
+  }
+}
+
 static void sampler_note(void *st, const DAW_NOTE_EVENT *ev) {
   SAMPLER *s = st;
   if (!s->map) {
@@ -368,6 +393,7 @@ static void sampler_note(void *st, const DAW_NOTE_EVENT *ev) {
     int vel = (int)(ev->velocity * 127.0f + 0.5f);
     vel = vel < 1 ? 1 : (vel > 127 ? 127 : vel);
     s->velocity[note] = (uint8_t)vel;
+    s->on_id = ev->id;
     const float rnd = draw(s);
     for (size_t i = 0; i < s->map->n_regions; i++) {
       const DAW_REGION *r = &s->map->regions[i];
@@ -586,9 +612,11 @@ static void voice_render(SAMPLER *s, SVOICE *v, float *mix, uint32_t k) {
   }
 
   udsp_adsr_render(&v->amp, s->env, k);
+  const float pg = daw_vex_gain(&v->ex); /* the note's pressure */
+  const float gl = v->gl * pg, gr = v->gr * pg;
   for (uint32_t i = 0; i < k; i++) {
-    mix[2 * i] += s->out[2 * i] * s->env[i] * v->gl;
-    mix[2 * i + 1] += s->out[2 * i + 1] * s->env[i] * v->gr;
+    mix[2 * i] += s->out[2 * i] * s->env[i] * gl;
+    mix[2 * i + 1] += s->out[2 * i + 1] * s->env[i] * gr;
   }
   if (udsp_adsr_idle(&v->amp) ||
       (!looping(v) && (v->pos >> 32) >= voice_end(s, v))) {
@@ -627,7 +655,8 @@ static void sampler_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT = {sampler_set, sampler_note, sampler_render};
+static const DAW_SPLIT SPLIT = {sampler_set, sampler_note, sampler_render,
+                                sampler_ctl};
 
 static void sampler_process(void *st, const DAW_PROCESS *p) {
   SAMPLER *s = st;

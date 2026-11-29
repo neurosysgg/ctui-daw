@@ -288,7 +288,7 @@ static void bands_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT_AT = {bands_set, NULL, bands_render};
+static const DAW_SPLIT SPLIT_AT = {bands_set, NULL, bands_render, NULL};
 
 static void bands_process(void *st, const DAW_PROCESS *p) {
   BANDS *b = st;

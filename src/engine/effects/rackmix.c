@@ -72,7 +72,7 @@ static void rackmix_render(void *st, float *io, uint32_t frames) {
   }
 }
 
-static const DAW_SPLIT SPLIT_AT = {rackmix_set, NULL, rackmix_render};
+static const DAW_SPLIT SPLIT_AT = {rackmix_set, NULL, rackmix_render, NULL};
 
 static void rackmix_process(void *st, const DAW_PROCESS *p) {
   RACKMIX *m = st;

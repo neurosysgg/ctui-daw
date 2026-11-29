@@ -184,6 +184,7 @@ void daw_clip_free(DAW_CLIP *c) {
   }
   free(c->notes);
   free(c->ctls);
+  free(c->ex);
   free(c->sysex);
   free(c->sx_data);
   free(c->markers);
@@ -911,7 +912,7 @@ int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,
       !grow(&c->notes, &c->cap_notes, c->n_notes, sizeof(*c->notes))) {
     return 0;
   }
-  c->notes[c->n_notes++] = (DAW_NOTE){start, length, pitch, velocity};
+  c->notes[c->n_notes++] = (DAW_NOTE){start, length, pitch, velocity, 0};
   return 1;
 }
 

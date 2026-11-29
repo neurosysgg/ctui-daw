@@ -169,7 +169,7 @@ static void ud_render(void *st, float *io, uint32_t frames) {
 
 static uint32_t ud_latency(const void *st) { return ((const UD *)st)->ahead; }
 
-static const DAW_SPLIT SPLIT = {ud_set, NULL, ud_render};
+static const DAW_SPLIT SPLIT = {ud_set, NULL, ud_render, NULL};
 
 static void ud_process(void *st, const DAW_PROCESS *p) {
   UD *u = st;

@@ -57,6 +57,15 @@ static void chase(DAW_ENGINE *e) {
   for (size_t i = 0; i < n; i++) {
     note_at(s, tracks[i], 0, &ev[i]);
   }
+  if (s->ahead) { /* then their expressions (m7) */
+    DAW_CTL_EVENT x[DAW_SCORE_CHASE * DAW_EXPRS];
+    uint32_t xt[DAW_SCORE_CHASE * DAW_EXPRS];
+    const size_t nx = daw_score_expr(s->score, e->a.pos, ev, tracks, n, x, xt,
+                                     DAW_SCORE_CHASE * DAW_EXPRS);
+    for (size_t i = 0; i < nx; i++) {
+      daw_plan_ctl(s->ahead, xt[i], &x[i]);
+    }
+  }
 }
 
 /* the next click at or after pos */

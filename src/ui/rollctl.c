@@ -24,6 +24,15 @@ int daw_roll_lanes(const DAW_CLIP *c, DAW_ROLL_LANE *out, int max) {
   if (c->n_sysex && n < max) {
     out[n++] = (DAW_ROLL_LANE){DAW_EV_SYSEX, 0};
   }
+  int has[DAW_EXPRS] = {0};
+  for (size_t i = 0; i < c->n_ex; i++) {
+    has[c->ex[i].dim < DAW_EXPRS ? c->ex[i].dim : 0] = 1;
+  }
+  for (int d = 0; d < DAW_EXPRS && n < max; d++) {
+    if (has[d]) {
+      out[n++] = (DAW_ROLL_LANE){DAW_EV_EXPR, (uint8_t)d};
+    }
+  }
   return n;
 }
 
@@ -61,6 +70,14 @@ void daw_roll_lane_name(DAW_ROLL_LANE l, int brief, char *buf, size_t len) {
   case DAW_EV_SYSEX:
     snprintf(buf, len, brief ? "SysX" : "SysEx");
     break;
+  case DAW_EV_EXPR: {
+    static const char *const FULL[DAW_EXPRS] = {"Note pitch", "Note pressure",
+                                                "Note timbre"};
+    static const char *const BRIEF[DAW_EXPRS] = {"NPtch", "NPrs", "NTmbr"};
+    const uint8_t d = l.number < DAW_EXPRS ? l.number : 0;
+    snprintf(buf, len, "%s", brief ? BRIEF[d] : FULL[d]);
+    break;
+  }
   case DAW_EV_CC14:
     snprintf(buf, len, brief ? "C%u" : "CC14 %u%s%s", l.number,
              nm && !brief ? " " : "", nm && !brief ? nm : "");
@@ -83,15 +100,18 @@ void daw_roll_lane_text(DAW_ROLL_LANE l, double v, char *buf, size_t len) {
 }
 
 const DAW_ROLL_LANE *daw_roll_lane_menu(int *n) {
-  static DAW_ROLL_LANE menu[4 + N_CC_NAMES];
+  static DAW_ROLL_LANE menu[4 + DAW_EXPRS + N_CC_NAMES];
   menu[0] = (DAW_ROLL_LANE){DAW_EV_BEND, 0};
   menu[1] = (DAW_ROLL_LANE){DAW_EV_PRESSURE, 0};
   menu[2] = (DAW_ROLL_LANE){DAW_EV_PROGRAM, 0};
   menu[3] = (DAW_ROLL_LANE){DAW_EV_SYSEX, 0};
-  for (size_t i = 0; i < N_CC_NAMES; i++) {
-    menu[4 + i] = (DAW_ROLL_LANE){DAW_EV_CC, CC_NAMES[i].number};
+  for (int d = 0; d < DAW_EXPRS; d++) {
+    menu[4 + d] = (DAW_ROLL_LANE){DAW_EV_EXPR, (uint8_t)d};
   }
-  *n = (int)(4 + N_CC_NAMES);
+  for (size_t i = 0; i < N_CC_NAMES; i++) {
+    menu[4 + DAW_EXPRS + i] = (DAW_ROLL_LANE){DAW_EV_CC, CC_NAMES[i].number};
+  }
+  *n = (int)(4 + DAW_EXPRS + N_CC_NAMES);
   return menu;
 }
 
@@ -140,6 +160,133 @@ int daw_roll_lane_store(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_LANE l,
         (DAW_CLIP_CTL){l.kind, l.number, p->shape, p->value, p->curve, p->tick};
   }
   c->n_ctls = total;
+  return 1;
+}
+
+/* --- a note's expressions (m7 e4) --------------------------------------- */
+
+int daw_roll_expr_note(const DAW_CLIP *c, const DAW_ROLL_SEL *sel, int pitch,
+                       int64_t tick) {
+  size_t k = 0, one = 0;
+  for (size_t i = 0; sel && i < sel->n && i < c->n_notes; i++) {
+    if (sel->on[i]) {
+      k++;
+      one = i;
+    }
+  }
+  return k == 1 ? (int)one : daw_roll_note_at(c, pitch, tick);
+}
+
+#define PITCH_SPAN 12.0f
+
+/* the pitch lane's semitones either way */
+static float span_of(const DAW_CLIP *c, const DAW_NOTE *n) {
+  size_t first;
+  const size_t k = daw_note_ex_lane(c, n->ex, DAW_EXPR_PITCH, &first);
+  for (size_t i = 0; i < k; i++) {
+    const float v = c->ex[first + i].value;
+    if (v > PITCH_SPAN || v < -PITCH_SPAN) {
+      return DAW_EXPR_PITCH_MAX;
+    }
+  }
+  return PITCH_SPAN;
+}
+
+static double norm_of(uint8_t dim, float span, double v) {
+  return dim == DAW_EXPR_PITCH ? 0.5 + v / (2.0 * span) : v;
+}
+
+static float real_of(uint8_t dim, float span, double x) {
+  return daw_expr_clamp(
+      dim, dim == DAW_EXPR_PITCH ? (float)((x - 0.5) * 2.0 * span) : (float)x);
+}
+
+double daw_roll_expr_at(const DAW_CLIP *c, size_t note, uint8_t dim,
+                        int64_t tick) {
+  const DAW_NOTE *n = &c->notes[note];
+  return norm_of(dim, span_of(c, n),
+                 daw_note_ex_value(c, n, dim, tick - n->start));
+}
+
+void daw_roll_expr_text(const DAW_CLIP *c, size_t note, uint8_t dim,
+                        int64_t tick, char *buf, size_t len) {
+  const DAW_NOTE *n = &c->notes[note];
+  const double v = daw_note_ex_value(c, n, dim, tick - n->start);
+  if (dim == DAW_EXPR_PITCH) {
+    snprintf(buf, len, "%+.1f", v);
+  } else {
+    snprintf(buf, len, "%d%%", (int)(v * 100.0 + 0.5));
+  }
+}
+
+float daw_roll_expr_step(const DAW_CLIP *c, size_t note, uint8_t dim,
+                         int fine) {
+  if (dim != DAW_EXPR_PITCH) {
+    return (fine ? 1.0f : 8.0f) / 127.0f;
+  }
+  return (fine ? 0.125f : 1.0f) / (2.0f * span_of(c, &c->notes[note]));
+}
+
+int daw_roll_expr_env(const DAW_CLIP *c, size_t note, uint8_t dim,
+                      DAW_ENVELOPE *e) {
+  memset(e, 0, sizeof *e);
+  const DAW_NOTE *n = &c->notes[note];
+  size_t first;
+  const size_t k = daw_note_ex_lane(c, n->ex, dim, &first);
+  if (!k) {
+    return 1;
+  }
+  e->points = malloc(k * sizeof *e->points);
+  if (!e->points) {
+    return 0;
+  }
+  const float span = span_of(c, n);
+  for (size_t i = 0; i < k; i++) {
+    const DAW_NOTE_EXPR *x = &c->ex[first + i];
+    e->points[i] = (DAW_AUTO_POINT){n->start + x->tick,
+                                    (float)norm_of(dim, span, x->value),
+                                    x->curve, x->shape};
+  }
+  e->n_points = e->cap_points = k;
+  return 1;
+}
+
+int daw_roll_expr_store(DAW_HISTORY *h, DAW_CLIP *c, size_t note, uint8_t dim,
+                        const DAW_ENVELOPE *e) {
+  if (note >= c->n_notes || dim >= DAW_EXPRS) {
+    return 0;
+  }
+  const float span = span_of(c, &c->notes[note]);
+  size_t first;
+  const size_t had = daw_note_ex_lane(c, c->notes[note].ex, dim, &first);
+  const size_t total = c->n_ex - had + e->n_points;
+  if (total > c->cap_ex) { /* room first: the adds below can't fail */
+    DAW_NOTE_EXPR *a = realloc(c->ex, total * sizeof *a);
+    if (!a) {
+      return 0;
+    }
+    c->ex = a;
+    c->cap_ex = total;
+  }
+  daw_edit_touch_array(h, &c->notes, &c->n_notes, &c->cap_notes,
+                       sizeof(*c->notes));
+  daw_edit_touch_array(h, &c->ex, &c->n_ex, &c->cap_ex, sizeof(*c->ex));
+  const DAW_NOTE n = c->notes[note];
+  const uint32_t key = n.ex ? n.ex : daw_note_ex_key(c, note);
+  memmove(c->ex + first, c->ex + first + had,
+          (c->n_ex - first - had) * sizeof *c->ex);
+  c->n_ex -= had;
+  for (size_t i = 0; i < e->n_points; i++) {
+    const DAW_AUTO_POINT *p = &e->points[i];
+    int64_t t = p->tick - n.start;
+    t = t < 0 ? 0 : (t > n.length ? n.length : t);
+    const int at =
+        daw_note_ex_add(c, key, dim, t, real_of(dim, span, p->value));
+    if (at >= 0) {
+      c->ex[at].shape = p->shape;
+      c->ex[at].curve = p->curve;
+    }
+  }
   return 1;
 }
 

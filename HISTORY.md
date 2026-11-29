@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 134: m6b, MIDI files out; m7 e1-e3, MPE played (2026-11-29)
+## Session 134: m6b, MIDI files out; m7 e1-e4, MPE played and drawn (2026-11-29)
 
 m6b's calls (notes/daw.md "m6b: the calls"), the user's picks the
 recommended ones: a track's channel is its MIDI Out's or External
@@ -65,6 +65,27 @@ channel's bend of +12 to the bit, full pressure twice the level (the
 Synth's through its matrix), the Sampler's timbre opening its filter.
 screens.py (devices, modulation, lfo, roll, midifx, arp): same. make check
 clean. No golden moved.
+
+e1-e3 committed (0124f6c), then e4 on calls of mine (the user said to
+continue; notes/daw.md "m7 e4: the calls"): the roll's Note pitch, Note
+pressure and Note timbre lanes, a controller lane's keys and mouse on one
+note's curve (the one selected alone, else the cursor's; an edit selects
+it), drawn along the note, the pitch +-12 across (+-48 past 12), a note
+with curves marked `~`; the roll's clipboard a clip of its own so the
+curves go with copied notes, and a deleted note's pruned. Found on the
+way: with no note under it, the lane's Enter fell through to the notes'
+and made one (its edit keys are kept now); the help line first written
+was too wide for the help's two columns (ui_test caught it).
+
+Tests: roll_test's test_expr (new, 13): the lane's note (alone selected,
+else the cursor's), an empty curve at rest, a curve stored from the clip's
+ticks kept to the note, undone and redone to the byte, +12 the top and +-48
+once past 12, a pressure's text, the lanes listed by dimension, copied and
+pasted with both curves, a deleted note's curves gone and back on undo;
+test_band and test_lanes moved to the new clipboard and menu. screens.py:
+rollexpr (new; no note, then a note's two points), rolllane and rollsysex
+the menu's three new entries only, roll and rollband same. make check
+clean.
 
 ## Session 133: m5c, SysEx in clips; m6a, MIDI files in (2026-11-28..29)
 

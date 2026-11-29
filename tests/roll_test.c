@@ -356,14 +356,14 @@ static void test_band(void) {
   DAW_TEST_ASSERT(daw_roll_band(c, &sel, &base, 0, 1, 60, 60) == 2 &&
                       sel.on[0] && sel.on[2],
                   "over what was selected");
-  size_t n;
-  DAW_NOTE *notes = daw_roll_copy(c, &sel, &n);
-  DAW_TEST_ASSERT(n == 2 && notes && notes[0].start == 0 &&
-                      notes[1].start == 2 * DAW_PPQN && notes[1].pitch == 72,
+  DAW_CLIP *board = daw_roll_copy(c, &sel);
+  DAW_TEST_ASSERT(board && board->n_notes == 2 && board->notes[0].start == 0 &&
+                      board->notes[1].start == 2 * DAW_PPQN &&
+                      board->notes[1].pitch == 72,
                   "a copy, from the first note's start");
   daw_edit_begin(h, "Paste", 0);
   daw_roll_sel_fit(&to, d->n_notes);
-  DAW_TEST_ASSERT(daw_roll_paste(h, d, &to, notes, n, DAW_PPQN) &&
+  DAW_TEST_ASSERT(daw_roll_paste(h, d, &to, board, DAW_PPQN) &&
                       d->n_notes == 2 && daw_roll_sel_count(&to) == 2 &&
                       d->notes[0].start == DAW_PPQN &&
                       d->notes[1].start == 3 * DAW_PPQN,
@@ -371,7 +371,7 @@ static void test_band(void) {
   daw_edit_end(h);
   daw_history_undo(h);
   DAW_TEST_ASSERT(d->n_notes == 0, "undone");
-  free(notes);
+  daw_clip_free(board);
   daw_roll_sel_free(&sel);
   daw_roll_sel_free(&base);
   daw_roll_sel_free(&to);
@@ -409,11 +409,13 @@ static void test_lanes(void) {
                   "CC's top 127");
   int m;
   const DAW_ROLL_LANE *menu = daw_roll_lane_menu(&m);
-  DAW_TEST_ASSERT(m > 3 && menu[0].kind == DAW_EV_BEND &&
-                      menu[2].kind == DAW_EV_PROGRAM &&
-                      menu[3].kind == DAW_EV_SYSEX && menu[4].number == 1,
-                  "the menu: bend, pressure, program, then the CCs from the "
-                  "mod wheel");
+  DAW_TEST_ASSERT(
+      m > 3 && menu[0].kind == DAW_EV_BEND && menu[2].kind == DAW_EV_PROGRAM &&
+          menu[3].kind == DAW_EV_SYSEX && menu[4].kind == DAW_EV_EXPR &&
+          menu[4].number == 0 && menu[4 + DAW_EXPRS].kind == DAW_EV_CC &&
+          menu[4 + DAW_EXPRS].number == 1,
+      "the menu: bend, pressure, program, SysEx, a note's "
+      "curves, then the CCs from the mod wheel");
   DAW_TEST_ASSERT(daw_roll_lane_rest(ls[1]) == 0.5f &&
                       daw_roll_lane_rest(ls[0]) == 0.0f,
                   "a new bend at rest, a CC at 0");
@@ -453,7 +455,105 @@ static void test_lanes(void) {
   daw_project_free(p);
 }
 
+/* m7 e4: a note's curves in the roll -- the note the lane shows, its
+ * curve as an envelope (the clip's ticks, values 0..1) stored back as one
+ * undo step and kept to the note, the pitch's span, the clipboard carrying
+ * them, a deleted note's going with it */
+static void test_expr(void) {
+  DAW_PROJECT *p = project(); /* C3 @0+1, E3 @1+2, G3 @3+1 (beats) */
+  DAW_HISTORY *h = daw_history_new(p, 16);
+  DAW_CLIP *c = p->tracks[0]->clips[0];
+  DAW_TRACK *t = p->tracks[0];
+  DAW_CLIP *d = daw_clip_add(t, 4 * BAR, BAR);
+  DAW_ROLL_SEL sel = {0}, to = {0};
+  daw_roll_sel_fit(&sel, c->n_notes);
+  DAW_TEST_ASSERT(daw_roll_expr_note(c, &sel, 64, BEAT + 10) == 1 &&
+                      daw_roll_expr_note(c, &sel, 64, 10) == -1,
+                  "nothing selected: the note at the cursor, or none");
+  sel.on[0] = 1;
+  DAW_TEST_ASSERT(daw_roll_expr_note(c, &sel, 64, BEAT + 10) == 0,
+                  "one selected: it, wherever the cursor is");
+  sel.on[2] = 1;
+  DAW_TEST_ASSERT(daw_roll_expr_note(c, &sel, 64, BEAT + 10) == 1,
+                  "two: the cursor's again");
+  daw_roll_sel_clear(&sel);
+
+  DAW_ENVELOPE e;
+  DAW_TEST_ASSERT(daw_roll_expr_env(c, 1, DAW_EXPR_PITCH, &e) && !e.n_points &&
+                      daw_roll_expr_at(c, 1, DAW_EXPR_PITCH, BEAT) == 0.5,
+                  "an empty curve: no points, at rest (a pitch's middle)");
+  daw_ui_env_add(NULL, &e, BEAT, 1.0f);           /* its start, +12 */
+  daw_ui_env_add(NULL, &e, 3 * BEAT + 100, 0.5f); /* past its end, 0 */
+  CHECK k = {p, h, NULL};
+  start(&k, "Curve");
+  DAW_TEST_ASSERT(daw_roll_expr_store(h, c, 1, DAW_EXPR_PITCH, &e), "stored");
+  check(&k, "a curve stored");
+  free(e.points);
+  size_t first;
+  const size_t n = daw_note_ex_lane(c, c->notes[1].ex, DAW_EXPR_PITCH, &first);
+  DAW_TEST_ASSERT(c->notes[1].ex && n == 2 && c->ex[first].tick == 0 &&
+                      c->ex[first].value == 12.0f &&
+                      c->ex[first + 1].tick == 2 * BEAT &&
+                      c->ex[first + 1].value == 0.0f,
+                  "from the note's start: +12 at it, 0 at its end (kept to "
+                  "it)");
+  char v[16];
+  daw_roll_expr_text(c, 1, DAW_EXPR_PITCH, BEAT, v, sizeof v);
+  DAW_TEST_ASSERT(daw_roll_expr_at(c, 1, DAW_EXPR_PITCH, BEAT) == 1.0 &&
+                      !strcmp(v, "+12.0") &&
+                      daw_roll_expr_step(c, 1, DAW_EXPR_PITCH, 0) ==
+                          1.0f / 24.0f,
+                  "+-12 across: +12 the top (\"%s\"), a semitone a 24th", v);
+  daw_note_ex_add(c, c->notes[1].ex, DAW_EXPR_PITCH, BEAT, 24.0f);
+  DAW_TEST_ASSERT(daw_roll_expr_at(c, 1, DAW_EXPR_PITCH, 2 * BEAT) == 0.75 &&
+                      daw_roll_expr_step(c, 1, DAW_EXPR_PITCH, 1) ==
+                          0.125f / 96.0f,
+                  "a point past 12: +-48 across");
+  daw_note_ex_add(c, c->notes[1].ex, DAW_EXPR_PRESSURE, 0, 0.5f);
+  daw_roll_expr_text(c, 1, DAW_EXPR_PRESSURE, BEAT, v, sizeof v);
+  DAW_TEST_ASSERT(!strcmp(v, "50%") &&
+                      daw_roll_expr_at(c, 1, DAW_EXPR_PRESSURE, BEAT) == 0.5,
+                  "a pressure as it is (\"%s\")", v);
+  DAW_ROLL_LANE ls[8];
+  char a[32], b[32];
+  const int nl = daw_roll_lanes(c, ls, 8);
+  daw_roll_lane_name(ls[0], 0, a, sizeof a);
+  daw_roll_lane_name(ls[1], 1, b, sizeof b);
+  DAW_TEST_ASSERT(
+      nl == 2 && ls[0].kind == DAW_EV_EXPR && ls[0].number == DAW_EXPR_PITCH &&
+          ls[1].number == DAW_EXPR_PRESSURE && !strcmp(a, "Note pitch") &&
+          !strcmp(b, "NPrs"),
+      "listed by the dimensions any note has (\"%s\", \"%s\")", a, b);
+
+  sel.on[1] = 1;
+  DAW_CLIP *board = daw_roll_copy(c, &sel);
+  daw_edit_begin(h, "Paste", 0);
+  daw_roll_sel_fit(&to, d->n_notes);
+  const int pasted = board && daw_roll_paste(h, d, &to, board, BEAT);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(
+      pasted && board->n_ex == 4 && d->n_notes == 1 && d->n_ex == 4 &&
+          d->notes[0].ex &&
+          daw_note_ex_value(d, &d->notes[0], DAW_EXPR_PITCH, 0) == 12.0 &&
+          daw_note_ex_value(d, &d->notes[0], DAW_EXPR_PRESSURE, 0) == 0.5,
+      "copied and pasted with its curves");
+  daw_clip_free(board);
+
+  start(&k, "Delete");
+  daw_roll_remove(h, c, &sel);
+  check(&k, "a note with curves deleted");
+  DAW_TEST_ASSERT(c->n_notes == 2 && c->n_ex == 0, "its curves gone with it");
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(c->n_notes == 3 && c->n_ex == 4 && c->notes[1].ex,
+                  "undone: back with them");
+  daw_roll_sel_free(&sel);
+  daw_roll_sel_free(&to);
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_expr();
   test_lanes();
   test_band();
   test_view();

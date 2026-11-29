@@ -636,8 +636,8 @@ typedef struct {
     int64_t t0, t1;
     DAW_ROLL_SEL base;
   } band;
-  DAW_NOTE *notes_board; /* notes copied (ctrl+C in the roll) */
-  size_t n_notes_board;
+  /* notes copied (ctrl+C in the roll), their curves with them */
+  DAW_CLIP *notes_board;
   /* the roll's draw mode (b, Ableton's B: a press draws a note, a press
    * on one takes it out); a velocity dragged in its row -- the note, where
    * from (px or rows), its velocity then */

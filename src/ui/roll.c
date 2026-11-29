@@ -171,6 +171,7 @@ static void compact(DAW_CLIP *c, DAW_ROLL_SEL *sel, const uint8_t *gone) {
   }
   c->n_notes = k;
   sel->n = k < sel->n ? k : sel->n;
+  daw_note_ex_prune(c); /* the gone ones' curves */
 }
 
 /* Ableton's rule for the notes selected: another of the same pitch
@@ -451,39 +452,37 @@ size_t daw_roll_band(const DAW_CLIP *c, DAW_ROLL_SEL *sel,
   return daw_roll_sel_count(sel);
 }
 
-DAW_NOTE *daw_roll_copy(const DAW_CLIP *c, const DAW_ROLL_SEL *sel, size_t *n) {
-  *n = 0;
-  size_t k = 0;
+DAW_CLIP *daw_roll_copy(const DAW_CLIP *c, const DAW_ROLL_SEL *sel) {
   int64_t first = INT64_MAX;
   for (size_t i = 0; i < c->n_notes && i < sel->n; i++) {
     if (sel->on[i]) {
-      k++;
       first = c->notes[i].start < first ? c->notes[i].start : first;
     }
   }
-  DAW_NOTE *out = k ? malloc(k * sizeof *out) : NULL;
+  DAW_CLIP *out = first < INT64_MAX ? calloc(1, sizeof *out) : NULL;
   if (!out) {
     return NULL;
   }
   for (size_t i = 0; i < c->n_notes && i < sel->n; i++) {
-    if (sel->on[i]) {
-      out[*n] = c->notes[i];
-      out[(*n)++].start -= first;
+    if (sel->on[i] &&
+        !daw_clip_note_copy(out, c, c->notes[i], c->notes[i].start - first)) {
+      daw_clip_free(out);
+      return NULL;
     }
   }
   return out;
 }
 
 int daw_roll_paste(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel,
-                   const DAW_NOTE *notes, size_t n, int64_t at) {
-  if (!n) {
+                   const DAW_CLIP *board, int64_t at) {
+  if (!board || !board->n_notes) {
     return 0;
   }
   touch(h, c);
   const size_t had = c->n_notes;
-  for (size_t i = 0; i < n; i++) {
-    const DAW_NOTE *m = &notes[i];
-    if (!daw_clip_note(c, at + m->start, m->length, m->pitch, m->velocity)) {
+  for (size_t i = 0; i < board->n_notes; i++) {
+    const DAW_NOTE m = board->notes[i];
+    if (!daw_clip_note_copy(c, board, m, at + m.start)) {
       return 0;
     }
   }

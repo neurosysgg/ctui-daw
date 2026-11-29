@@ -96,10 +96,11 @@ channel. The order is hardware first:
   expression):
   - [x] e1-e3 (session 134; notes/daw.md "m7 e1-e3 built"): a note's
     curves in the model and the file, played by id through the MIDI
-    effects, voiced by the Synth, FM, Sampler and Granular. Left: the roll's
-    clipboard drops them; nothing makes them but the file yet
-  - [ ] e4 the roll's lane: the selected note's curves drawn, its points
-    moved (the clipboard carrying them)
+    effects, voiced by the Synth, FM, Sampler and Granular
+  - [x] e4 (session 134; notes/daw.md "m7 e4 built"): the roll's Note
+    pitch / pressure / timbre lanes, one note's curve (the one selected,
+    else the cursor's) edited as a controller lane; the clipboard carries
+    them, a deleted note's go. Left: recorded (e5), drawn on the note
   - [ ] e5 in and out: an MPE zone in (recorded), MPE out on a MIDI Out,
     plugins' note expressions (the scan), .dawproject's and MIDI files'
     expressions

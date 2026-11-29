@@ -27,15 +27,37 @@ static void lane_changed(SCREEN *s) {
   }
 }
 
+static int is_expr(const SCREEN *s) {
+  return s->rlane_on && s->rlane.kind == DAW_EV_EXPR;
+}
+
+/* an expression lane's note (roll.h's daw_roll_expr_note), -1 none */
+static int expr_note(const SCREEN *s) {
+  return daw_roll_expr_note(s->roll_clip, &s->rsel, s->rpitch, s->rtick);
+}
+
 /* the lane shown as an envelope (its points the caller's); 0 none or out
- * of memory */
+ * of memory. An expression lane's note is selected alone: an edit keeps
+ * to it wherever the cursor goes. */
 static int lane_env(SCREEN *s, DAW_ENVELOPE *e) {
   DAW_CLIP *c = s->roll_clip;
-  if (!s->rlane_on || !c || c->sample || s->rlane.kind == DAW_EV_SYSEX ||
-      !daw_roll_lane_env(c, s->rlane, e)) {
+  if (!s->rlane_on || !c || c->sample || s->rlane.kind == DAW_EV_SYSEX) {
     return 0;
   }
-  return 1;
+  if (!is_expr(s)) {
+    return daw_roll_lane_env(c, s->rlane, e);
+  }
+  const int note = expr_note(s);
+  if (note < 0) {
+    snprintf(s->msg, sizeof s->msg,
+             "No note: select one, or put the cursor on one.");
+    return 0;
+  }
+  if (daw_roll_sel_fit(&s->rsel, c->n_notes)) {
+    daw_roll_sel_clear(&s->rsel);
+    s->rsel.on[note] = 1;
+  }
+  return daw_roll_expr_env(c, (size_t)note, s->rlane.number, e);
 }
 
 /* e stored as the lane, as one command labelled `label`; e freed */
@@ -46,7 +68,11 @@ static void commit(SCREEN *s, DAW_ENVELOPE *e, const char *label,
   } else {
     daw_screen_edit(s, label);
   }
-  if (!daw_roll_lane_store(s->h, s->roll_clip, s->rlane, e)) {
+  const int note = is_expr(s) ? expr_note(s) : -1;
+  if (is_expr(s)
+          ? note < 0 || !daw_roll_expr_store(s->h, s->roll_clip, (size_t)note,
+                                             s->rlane.number, e)
+          : !daw_roll_lane_store(s->h, s->roll_clip, s->rlane, e)) {
     snprintf(s->msg, sizeof s->msg, "Out of memory.");
   }
   daw_screen_done(s);
@@ -54,7 +80,14 @@ static void commit(SCREEN *s, DAW_ENVELOPE *e, const char *label,
   lane_changed(s);
 }
 
-static double lane_value(const DAW_CLIP *c, DAW_ROLL_LANE l, int64_t tick) {
+/* the lane's value (0..1) at tick, its rest's when it has no points (an
+ * expression lane's of note) */
+static double lane_value(const SCREEN *s, int note, int64_t tick) {
+  const DAW_CLIP *c = s->roll_clip;
+  const DAW_ROLL_LANE l = s->rlane;
+  if (l.kind == DAW_EV_EXPR) {
+    return note < 0 ? 0.0 : daw_roll_expr_at(c, (size_t)note, l.number, tick);
+  }
   size_t first;
   const size_t n = daw_clip_ctl_lane(c, l.kind, l.number, &first);
   const double v = daw_clip_ctl_at(c->ctls + first, n, tick);
@@ -70,6 +103,7 @@ void daw_screen_roll_lane_draw(SCREEN *s, CTUI_COMPOSITOR *c, int y) {
   const int h = daw_screen_roll_panel(s), w = daw_screen_roll_w(s),
             x0 = daw_screen_roll_col(s);
   const DAW_ARR_VIEW *v = &s->roll.time;
+  const int expr = is_expr(s), note = expr ? expr_note(s) : -1;
   char name[32], val[16];
   daw_roll_lane_name(s->rlane, 1, name, sizeof name);
   for (int r = 0; r < h; r++) {
@@ -78,59 +112,83 @@ void daw_screen_roll_lane_draw(SCREEN *s, CTUI_COMPOSITOR *c, int y) {
   }
   daw_screen_put_cut(s, c, y, s->area_col, name, DAW_ROLL_KEYS_W,
                      s->rlane_keys ? &s->sel : &s->dim);
-  daw_roll_lane_text(s->rlane, lane_value(clip, s->rlane, s->rtick), val,
-                     sizeof val);
+  if (expr && note < 0) {
+    daw_screen_put_cut(s, c, y + h / 2, x0 + 1,
+                       "no note: select one, or put the cursor on one", w - 1,
+                       &s->dim);
+    return;
+  }
+  if (expr) {
+    daw_roll_expr_text(clip, (size_t)note, s->rlane.number, s->rtick, val,
+                       sizeof val);
+  } else {
+    daw_roll_lane_text(s->rlane, lane_value(s, note, s->rtick), val,
+                       sizeof val);
+  }
   if (h > 1) {
     daw_screen_put_cut(s, c, y + 1, s->area_col, val, DAW_ROLL_KEYS_W,
                        &s->text);
   }
   static unsigned char bits[1 << 14];
-  if (w <= 0 || w * h > (int)sizeof bits) {
+  DAW_ENVELOPE e;
+  if (w <= 0 || w * h > (int)sizeof bits ||
+      !(expr ? daw_roll_expr_env(clip, (size_t)note, s->rlane.number, &e)
+             : daw_roll_lane_env(clip, s->rlane, &e))) {
     return;
   }
+  /* an expression's line along its note alone */
+  const int64_t lo = expr ? clip->notes[note].start : INT64_MIN;
+  const int64_t hi = expr ? lo + clip->notes[note].length : INT64_MAX;
   memset(bits, 0, (size_t)w * (size_t)h);
-  size_t first;
-  const size_t n =
-      daw_clip_ctl_lane(clip, s->rlane.kind, s->rlane.number, &first);
-  const DAW_CLIP_CTL *pts = clip->ctls + first;
   /* two dots a cell, joined down to the last so a steep line stays whole */
   int prev = -1;
-  for (int x = 0; n && x < 2 * w; x++) {
+  for (int x = 0; e.n_points && x < 2 * w; x++) {
     const int64_t tick =
         daw_arr_col_tick(v, x / 2) + v->zoom * (2 * (x & 1) + 1) / 4;
-    const int d = daw_ui_env_dot(daw_clip_ctl_at(pts, n, tick), h);
-    const int lo = prev < 0 ? d : (prev < d ? prev + 1 : d);
-    const int hi = prev < 0 ? d : (prev > d ? prev - 1 : d);
-    for (int k = lo; k <= hi; k++) {
+    if (tick < lo || tick >= hi) {
+      prev = -1;
+      continue;
+    }
+    const int d = daw_ui_env_dot(lane_value(s, note, tick), h);
+    const int a = prev < 0 ? d : (prev < d ? prev + 1 : d);
+    const int b = prev < 0 ? d : (prev > d ? prev - 1 : d);
+    for (int k = a; k <= b; k++) {
       daw_screen_dot(bits, w, x, k);
     }
     prev = d;
   }
   for (int r = 0; r < h; r++) {
     for (int x = 0; x < w; x++) {
-      const unsigned b = bits[r * w + x];
-      if (b) {
+      const unsigned bb = bits[r * w + x];
+      if (bb) {
         char u[4];
-        daw_screen_braille(u, b);
+        daw_screen_braille(u, bb);
         daw_screen_put(s, c, y + r, x0 + x, u, &s->accent);
       }
     }
   }
-  for (size_t i = 0; i < n; i++) {
-    const int x = daw_arr_tick_col(v, pts[i].tick);
-    const int r = daw_ui_env_dot(pts[i].value, h) / 4;
+  for (size_t i = 0; i < e.n_points; i++) {
+    const int x = daw_arr_tick_col(v, e.points[i].tick);
+    const int r = daw_ui_env_dot(e.points[i].value, h) / 4;
     if (x >= 0 && x < w && r >= 0 && r < h) {
       daw_screen_put(s, c, y + r, x0 + x, "◆", &s->accent);
     }
   }
-  if (!n) {
-    daw_screen_put_cut(s, c, y + h / 2, x0 + 1,
-                       "empty: shift+A then Enter, or click to make a point",
-                       w - 1, &s->dim);
+  if (!e.n_points) {
+    char nm[8];
+    if (expr) {
+      daw_roll_name(clip->notes[note].pitch, nm, sizeof nm);
+    }
+    char line[96];
+    snprintf(line, sizeof line,
+             "%s%sempty: shift+A then Enter, or click to make a point",
+             expr ? nm : "", expr ? "'s curve: " : "");
+    daw_screen_put_cut(s, c, y + h / 2, x0 + 1, line, w - 1, &s->dim);
   }
+  free(e.points);
   const int cc = daw_arr_tick_col(v, s->rtick);
   if (s->rlane_keys && s->pane == PANE_DEVICES && cc >= 0 && cc < w) {
-    const int r = daw_ui_env_dot(lane_value(clip, s->rlane, s->rtick), h) / 4;
+    const int r = daw_ui_env_dot(lane_value(s, note, s->rtick), h) / 4;
     daw_screen_put(s, c, y + (r < h ? r : h - 1), x0 + cc, "▒", &s->sel);
   }
 }
@@ -144,6 +202,9 @@ static void show(SCREEN *s, DAW_ROLL_LANE l) {
            l.kind == DAW_EV_SYSEX
                ? "%s: shift+A its keys (Enter puts a .syx in), shift+E the "
                  "next."
+           : l.kind == DAW_EV_EXPR
+               ? "%s of the note selected (or at the cursor): shift+A its "
+                 "keys (Enter a point), shift+E the next."
                : "%s: shift+A its keys (Enter a point), shift+E the next.",
            name);
 }
@@ -183,15 +244,22 @@ void daw_screen_roll_lane_menu(SCREEN *s, int row, int col) {
     char name[48];
     daw_roll_lane_name(ls[i], 0, name, sizeof name);
     size_t first;
-    const int has = ls[i].kind == DAW_EV_SYSEX
-                        ? s->roll_clip->n_sysex > 0
-                        : daw_clip_ctl_lane(s->roll_clip, ls[i].kind,
-                                            ls[i].number, &first) > 0;
+    int has = 0;
+    if (ls[i].kind == DAW_EV_SYSEX) {
+      has = s->roll_clip->n_sysex > 0;
+    } else if (ls[i].kind == DAW_EV_EXPR) {
+      for (size_t j = 0; j < s->roll_clip->n_ex && !has; j++) {
+        has = s->roll_clip->ex[j].dim == ls[i].number;
+      }
+    } else {
+      has =
+          daw_clip_ctl_lane(s->roll_clip, ls[i].kind, ls[i].number, &first) > 0;
+    }
     it[k++] = (CTUI_POPMENU_ITEM){.label = daw_screen_menu_text(s, "%s", name),
                                   .act = DAW_SCREEN_ACT_ROLL,
                                   .arg = DAW_SCREEN_ROLL_LANE + i,
                                   .flags = has ? CTUI_POPMENU_CHECKED : 0};
-    if (i == 3) { /* after the SysEx */
+    if (i == 3 || i == 3 + DAW_EXPRS) { /* after the SysEx, the curves */
       it[k++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     }
   }
@@ -233,6 +301,11 @@ void daw_screen_roll_lane_typed(SCREEN *s) {
 
 /* a value step: a 7-bit lane's one step (8 coarse), a 14-bit one's 64 */
 static float step_of(const SCREEN *s, int fine) {
+  const int note = is_expr(s) ? expr_note(s) : -1;
+  if (note >= 0) {
+    return daw_roll_expr_step(s->roll_clip, (size_t)note, s->rlane.number,
+                              fine);
+  }
   const uint32_t steps = daw_clip_ctl_steps(s->rlane.kind);
   const float one = (steps > 127 ? 64.0f : 1.0f) / (float)steps;
   return fine ? one : 8.0f * one;
@@ -246,15 +319,39 @@ int daw_screen_roll_lane_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     return daw_screen_roll_sysex_key(s, k);
   }
   DAW_ENVELOPE e;
-  if (!s->rlane_keys || !lane_env(s, &e)) {
+  if (!s->rlane_keys) {
     return 0;
+  }
+  if (!lane_env(s, &e)) {
+    if (!is_expr(s)) {
+      return 0;
+    }
+    /* a note's lane with none: its keys still its own (lane_env said so),
+     * plain arrows the cursor's to go onto one */
+    if (k->type == CTUI_KEY_ESC) {
+      s->rlane_keys = 0;
+      return 1;
+    }
+    const int arrow = k->type == CTUI_KEY_LEFT || k->type == CTUI_KEY_RIGHT;
+    return k->type == CTUI_KEY_ENTER || k->type == CTUI_KEY_DELETE ||
+           (k->type == CTUI_KEY_CHAR &&
+            (k->ch == 'J' || k->ch == 0x7f || k->ch == 0x08)) ||
+           ((k->type == CTUI_KEY_UP || k->type == CTUI_KEY_DOWN) && alt) ||
+           (arrow && shift && !alt && !ctrl);
   }
   const int64_t zoom = s->roll.time.zoom;
   const int at = daw_ui_env_point_at(&e, s->rtick, zoom);
   int done = 1;
   if (k->type == CTUI_KEY_ENTER && !ctrl) {
-    daw_ui_env_toggle(NULL, &e, s->rtick,
-                      (float)lane_value(s->roll_clip, s->rlane, s->rtick));
+    int64_t t = s->rtick;
+    const int note = is_expr(s) ? expr_note(s) : -1;
+    if (note >= 0) { /* kept to the note */
+      const DAW_NOTE *n = &s->roll_clip->notes[note];
+      t = t < n->start ? n->start
+                       : (t > n->start + n->length ? n->start + n->length : t);
+      s->rtick = t;
+    }
+    daw_ui_env_toggle(NULL, &e, t, (float)lane_value(s, note, t));
     commit(s, &e, "Lane point", 0);
     return 1;
   }

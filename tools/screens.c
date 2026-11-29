@@ -91,6 +91,10 @@
  *   rolllane the fixture's first clip in the roll: shift+E's new-lane menu,
  *            the bend picked, its keys (shift+A): two points, one raised,
  *            its curve type (exponential); the menu again; undone twice
+ *   rollexpr the fixture's first clip in the roll (m7 e4): the new-lane
+ *            menu's Note pitch with no note at the cursor (Enter kept), a
+ *            note made, its keys: two points, the second raised three
+ *            semitones, the note marked; undone
  *   rollsysex the fixture's first clip in the roll (m5c): the new-lane
  *            menu's SysEx, its keys: Enter's files (the SysEx folder's
  *            patch.syx) put in at the cursor, the first moved a step,
@@ -852,6 +856,23 @@ static const CTUI_HARNESS_STEP rolllane_steps[] = {
     /* undone: the curve type, then the point raised */
     K("\x1a"), K("\x1a"), DH, BYE};
 
+static const CTUI_HARNESS_STEP rollexpr_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q,
+    /* the clip opened: no note at the cursor, the menu's Note pitch (past
+     * the bend, pressure, program and SysEx) saying so, Enter kept */
+    K(CTUI_HK_ENTER), DH, K("E"), DH, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), DH,
+    K("A"), K(CTUI_HK_ENTER), DH,
+    /* the notes' keys: a note there, four steps long (selected alone) */
+    K(CTUI_HK_ESC), K(CTUI_HK_ENTER), K("\x1b[1;3C"), K("\x1b[1;3C"),
+    K("\x1b[1;3C"), DH,
+    /* the lane's keys: a point at the cursor, another two steps on,
+     * raised three semitones */
+    K("A"), K(CTUI_HK_ENTER), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT),
+    K(CTUI_HK_ENTER), K("\x1b[1;3A"), K("\x1b[1;3A"), K("\x1b[1;3A"), DH,
+    /* the notes' keys again; undone: the last step */
+    K(CTUI_HK_ESC), DH, K("\x1a"), DH, BYE};
+
 static const CTUI_HARNESS_STEP rollsysex_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q,
     /* the clip opened; shift+E past the velocities: the menu, SysEx */
@@ -1512,6 +1533,7 @@ static const struct {
              {"search", search_steps, 0, 31, 110},
              {"rollband", rollband_steps, 1, 35, 110},
              {"rolllane", rolllane_steps, 1, 35, 110},
+             {"rollexpr", rollexpr_steps, 1, 35, 110},
              {"rollsysex", rollsysex_steps, 1, 35, 110},
              {"library", library_steps, 0, 31, 110},
              {"libplace", libplace_steps, 0, 31, 110},

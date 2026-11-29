@@ -338,7 +338,8 @@ clip, and a locate sends each lane's value there first.
 
 The panel under the notes shows the velocities or one lane. `shift+E` goes
 through them, and past the last opens a menu of new lanes: bend, pressure,
-program, SysEx, the common CCs by name, and "CC number..." for any other. A lane is
+program, SysEx, a note's pitch, pressure and timbre, the common CCs by name, and
+"CC number..." for any other. A lane is
 drawn as automation's line, its name and the value at the cursor on the left.
 
 | Key | Does |
@@ -371,6 +372,24 @@ in the send box. With the mouse: drag a marker to move it, right click it to tak
 it out. A message's bytes aren't edited here. The messages play to the track's
 MIDI Out or External Instrument at their times, and move, copy and split with the
 clip. A locate doesn't send the ones before it again.
+
+### A note's expressions
+
+A note can have curves of its own (MPE's per-note expressions): pitch, in
+semitones from the note's (up to 48 either way), pressure and timbre (0 to
+100%). The Note pitch, Note pressure and Note timbre lanes (in the new-lane
+menu after the SysEx; listed by `shift+E` once any note has one) show the curve
+of one note: the one selected alone, else the one at the cursor. Editing a
+curve selects its note, so moving the cursor away doesn't lose it. The lane's
+keys and the mouse are a controller lane's. A curve is drawn along its note
+only, and its points stay within the note. The pitch lane spans 12 semitones
+either way (`alt+↑` `↓` a semitone, shift an eighth), 48 once a point is past
+12. A note with curves shows `~` after its start.
+
+The curves belong to the note: they move, transpose, copy, paste and duplicate
+with it, and go when it's deleted. What each instrument does with them is in
+[devices](devices.md) (the Synth, FM, Sampler and Granular). Plugins and MIDI
+Outs don't get them yet.
 
 ### The song's key
 

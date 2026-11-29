@@ -96,12 +96,14 @@ int daw_roll_add(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel, int64_t start,
 size_t daw_roll_band(const DAW_CLIP *c, DAW_ROLL_SEL *sel,
                      const DAW_ROLL_SEL *base, int64_t t0, int64_t t1, int p0,
                      int p1);
-/* the notes selected as a copy of their own, in order, starts from the
- * first's, *n of them (free()d by the caller); NULL with none */
-DAW_NOTE *daw_roll_copy(const DAW_CLIP *c, const DAW_ROLL_SEL *sel, size_t *n);
-/* copies of notes (daw_roll_copy's) from tick at of c, selected instead */
+/* the notes selected copied into a clip of their own, in order, their
+ * curves with them, starts from the first's (daw_clip_free()d by the
+ * caller); NULL with none or out of memory */
+DAW_CLIP *daw_roll_copy(const DAW_CLIP *c, const DAW_ROLL_SEL *sel);
+/* copies of board's notes (daw_roll_copy's) and their curves from tick at
+ * of c, selected instead */
 int daw_roll_paste(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel,
-                   const DAW_NOTE *notes, size_t n, int64_t at);
+                   const DAW_CLIP *board, int64_t at);
 /* the notes selected taken out */
 int daw_roll_remove(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel);
 /* the notes selected dt ticks along and dp semitones up (both clamped
@@ -190,5 +192,38 @@ int daw_roll_sysex_put(DAW_HISTORY *h, DAW_CLIP *c, int64_t tick,
 /* message i to tick (not before the clip's start): its index now */
 size_t daw_roll_sysex_move(DAW_HISTORY *h, DAW_CLIP *c, size_t i, int64_t tick);
 void daw_roll_sysex_remove(DAW_HISTORY *h, DAW_CLIP *c, size_t i);
+
+/* --- a note's expressions (m7 e4; model.h's DAW_NOTE_EXPR), rollctl.c ---
+ * DAW_ROLL_LANE {DAW_EV_EXPR, dim}: one note's curve of a dimension, the
+ * note the one selected alone, else the one at the cursor. Listed after
+ * the SysEx when any note has a curve of it, in the new-lane menu after
+ * the SysEx. Edited as an envelope like a controller's: its ticks the
+ * clip's (kept to the note's span when stored), its values 0..1 -- a
+ * pressure's or timbre's as they are, a pitch's +-12 semitones across
+ * (+-DAW_EXPR_PITCH_MAX when a point is past 12). */
+
+/* the note the lane shows: the one selected alone, else the one at
+ * (pitch, tick); -1 none */
+int daw_roll_expr_note(const DAW_CLIP *c, const DAW_ROLL_SEL *sel, int pitch,
+                       int64_t tick);
+/* the curve's value at tick (the clip's) as the lane's 0..1, its rest's
+ * when it has no points */
+double daw_roll_expr_at(const DAW_CLIP *c, size_t note, uint8_t dim,
+                        int64_t tick);
+/* ... and as the status line says it: "+2.5" semitones, "40%" */
+void daw_roll_expr_text(const DAW_CLIP *c, size_t note, uint8_t dim,
+                        int64_t tick, char *buf, size_t len);
+/* a step of the lane's keys (0..1): a semitone (fine an eighth) of a
+ * pitch, 8 of 127 (fine 1) of the others */
+float daw_roll_expr_step(const DAW_CLIP *c, size_t note, uint8_t dim, int fine);
+/* the curve as an envelope (e zeroed first; its points the caller's to
+ * free): 0 out of memory */
+int daw_roll_expr_env(const DAW_CLIP *c, size_t note, uint8_t dim,
+                      DAW_ENVELOPE *e);
+/* e's points as the curve (the clip's notes and curves touched first: one
+ * undo step), their ticks kept to the note's span; 0 out of memory, the
+ * curve as it was */
+int daw_roll_expr_store(DAW_HISTORY *h, DAW_CLIP *c, size_t note, uint8_t dim,
+                        const DAW_ENVELOPE *e);
 
 #endif

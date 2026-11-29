@@ -19,9 +19,8 @@ static void notes_changed(SCREEN *s) {
 /* the rubber band's and the notes' clipboard's memory, the program's end */
 void daw_screen_roll_free(SCREEN *s) {
   daw_roll_sel_free(&s->band.base);
-  free(s->notes_board);
+  daw_clip_free(s->notes_board);
   s->notes_board = NULL;
-  s->n_notes_board = 0;
 }
 
 /* the notes an edit takes: the selected, else the one at the cursor
@@ -212,14 +211,13 @@ static void copy_notes(SCREEN *s, int cut) {
   if (!targets(s)) {
     return;
   }
-  size_t n;
-  DAW_NOTE *notes = daw_roll_copy(c, &s->rsel, &n);
-  if (!notes) {
+  DAW_CLIP *board = daw_roll_copy(c, &s->rsel);
+  if (!board) {
     return;
   }
-  free(s->notes_board);
-  s->notes_board = notes;
-  s->n_notes_board = n;
+  daw_clip_free(s->notes_board);
+  s->notes_board = board;
+  const size_t n = board->n_notes;
   if (cut) {
     remove_notes(s);
   }
@@ -229,13 +227,12 @@ static void copy_notes(SCREEN *s, int cut) {
 
 /* at the cursor, the copies selected */
 static void paste_notes(SCREEN *s) {
-  if (!s->n_notes_board) {
+  if (!s->notes_board) {
     snprintf(s->msg, sizeof s->msg, "No notes copied.");
     return;
   }
   daw_screen_edit(s, "Paste notes");
-  daw_roll_paste(s->h, s->roll_clip, &s->rsel, s->notes_board, s->n_notes_board,
-                 s->rtick);
+  daw_roll_paste(s->h, s->roll_clip, &s->rsel, s->notes_board, s->rtick);
   daw_screen_done(s);
   notes_changed(s);
 }
@@ -607,12 +604,11 @@ static void roll_menu(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int gr,
                                 .act = DAW_SCREEN_ACT_ROLL,
                                 .arg = DAW_SCREEN_ROLL_CUT,
                                 .flags = some};
-  it[n++] =
-      (CTUI_POPMENU_ITEM){.label = "&Paste",
-                          .keys = "Ctrl+V",
-                          .act = DAW_SCREEN_ACT_ROLL,
-                          .arg = DAW_SCREEN_ROLL_PASTE,
-                          .flags = s->n_notes_board ? 0 : CTUI_POPMENU_OFF};
+  it[n++] = (CTUI_POPMENU_ITEM){.label = "&Paste",
+                                .keys = "Ctrl+V",
+                                .act = DAW_SCREEN_ACT_ROLL,
+                                .arg = DAW_SCREEN_ROLL_PASTE,
+                                .flags = s->notes_board ? 0 : CTUI_POPMENU_OFF};
   CTUI_POPMENU_ITEM *tr = s->menu_sub[2];
   const int lk = daw_screen_roll_locked(s);
   tr[0] = (CTUI_POPMENU_ITEM){.label = lk ? "&Up a degree" : "&Up a semitone",

@@ -3242,10 +3242,38 @@ post-v0.1 order stays a draft there.
   Granular: pitch in its bend, pressure on its matrix's amp, timbre on its
   cutoff. At rest each adds 0 or multiplies by 1: no golden moved.
 - Left: the roll's clipboard (copy / paste of notes) drops the curves (its
-  notes are plain DAW_NOTEs: e4's); a note split in the roll isn't a thing
+  notes are plain DAW_NOTEs: done in e4, below); a note split in the roll isn't a thing
   yet; a mono / legato voice going back to a key still down keeps the last
   note's id; MIDI files and .dawproject don't carry curves either way yet
   (e5); plugins get none (e5).
+
+## m7 e4: the calls (session 134; mine, the user's "continue")
+
+- The lane is a controller lane's (roll.h's DAW_ROLL_LANE {DAW_EV_EXPR,
+  dim}): the same panel, keys, mouse and envelope edit, so nothing new to
+  learn; one note's curve at a time, not every note's overlaid (a panel 4
+  rows high can't tell them apart).
+- Its note: the one selected alone, else the one at the cursor. An edit
+  selects it alone, so the cursor walking off it along the lane keeps it.
+- The pitch lane is +-12 semitones across (a slide's usual reach, a
+  semitone a step), +-48 once a point is past 12, so a file's wide bend
+  isn't clamped when it's stored back.
+- The clipboard is a clip of its own (daw_roll_copy's), so the curves go
+  with the notes through daw_clip_note_copy as everywhere else.
+
+## m7 e4 built (session 134)
+
+- ui/rollctl.c: daw_roll_expr_note / _at / _text / _step / _env / _store,
+  the lanes listed when any note has a curve of the dimension, the menu's
+  three after the SysEx; the store makes the note's key, keeps the ticks
+  to its span, touches notes and curves (one undo step). ui/roll.c: the
+  clipboard a DAW_CLIP; a compact (delete, what a note lands on) prunes
+  the gone notes' points. screen/roll_lane.c: the lane drawn along its
+  note alone, "no note" when there's none (the lane's edit keys kept from
+  the notes' then, plain arrows the cursor's); roll_view.c marks a note
+  with curves `~` in its second column.
+- Left: a curve isn't recorded (e5); a note's curves aren't drawn on the
+  note itself, only the `~`; several notes' curves aren't edited at once.
 
 ## Still open
 

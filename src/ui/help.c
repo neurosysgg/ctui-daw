@@ -178,6 +178,8 @@ static const ITEM ROLL[] = {
     {"(the SysEx lane) shift+← →  Del",
      "The message there a grid step along / out"},
     {"(the SysEx lane) drag  right click", "A message moved / out"},
+    {"(a note's lane)", "One note's curve: the one selected, else the "
+                        "cursor's"},
     {"(a key locked)", "Rows out of it dark; the cursor, moves, new notes "
                        "stay in it"},
 };

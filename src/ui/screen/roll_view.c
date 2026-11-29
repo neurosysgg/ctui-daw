@@ -266,9 +266,12 @@ void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     a = a < 0 ? 0 : a;
     b = b >= w ? w - 1 : b;
     if (r >= 0 && r < rows) {
+      /* a note with curves (m7) marked in its second column */
+      const int curved = daw_note_ex_has(clip, n);
       for (int x = a; x <= b; x++) {
-        daw_screen_put(s, c, s->area_row + 1 + r, x0 + x,
-                       x == first ? "▏" : " ", st);
+        daw_screen_put(
+            s, c, s->area_row + 1 + r, x0 + x,
+            x == first ? "▏" : (curved && x == first + 1 ? "~" : " "), st);
       }
     }
     if (first >= 0 && !s->rlane_on) {

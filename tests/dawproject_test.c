@@ -860,7 +860,69 @@ static void test_import(void) {
   }
 }
 
+/* m7 e5b: a note's expressions -- transpose, pressure, timbre -- its
+ * curves, timed from its start (in seconds too), hold a step, a percent's
+ * / 100; another said */
+static void test_expressions(void) {
+  static const char *DOC =
+      "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/></Transport>"
+      "<Structure><Track contentType=\"notes\" id=\"t\" name=\"Lead\">"
+      "<Channel id=\"tc\"/></Track></Structure><Arrangement>"
+      "<Lanes timeUnit=\"beats\"><Lanes track=\"t\"><Clips>"
+      "<Clip time=\"4\" duration=\"4\"><Notes>"
+      "<Note time=\"1\" duration=\"2\" key=\"60\" vel=\"1\">"
+      "<Points unit=\"semitones\"><Target expression=\"transpose\"/>"
+      "<RealPoint time=\"0\" value=\"0\" interpolation=\"linear\"/>"
+      "<RealPoint time=\"1\" value=\"12\" interpolation=\"hold\"/>"
+      "<RealPoint time=\"1.5\" value=\"7\" interpolation=\"hold\"/></Points>"
+      "<Points unit=\"percent\"><Target expression=\"timbre\"/>"
+      "<RealPoint time=\"0\" value=\"50\"/></Points>"
+      "<Points timeUnit=\"seconds\"><Target expression=\"pressure\"/>"
+      "<RealPoint time=\"0.5\" value=\"0.75\"/></Points></Note>"
+      "<Note time=\"0\" duration=\"1\" key=\"64\" vel=\"1\">"
+      "<Points><Target expression=\"gain\"/><RealPoint time=\"0\" "
+      "value=\"0.5\"/></Points></Note>"
+      "</Notes></Clip></Clips></Lanes></Lanes></Arrangement></Project>";
+  char err[256], *report = NULL;
+  DAW_PROJECT *p = daw_dawproject_parse(DOC, strlen(DOC), RATE, &FAKE, &report,
+                                        err, sizeof err);
+  const DAW_CLIP *c = p && p->n_tracks >= 1 && p->tracks[0]->n_clips == 1
+                          ? p->tracks[0]->clips[0]
+                          : NULL;
+  const DAW_NOTE *a = NULL, *b = NULL;
+  for (size_t i = 0; c && i < c->n_notes; i++) {
+    a = c->notes[i].pitch == 60 ? &c->notes[i] : a;
+    b = c->notes[i].pitch == 64 ? &c->notes[i] : b;
+  }
+  DAW_TEST_ASSERT(a && b, "the clip and its two notes (%s)", p ? "" : err);
+  if (a && b) {
+    const double q = DAW_PPQN;
+    DAW_TEST_ASSERT(daw_note_ex_value(c, a, DAW_EXPR_PITCH, 0) == 0.0 &&
+                        daw_note_ex_value(c, a, DAW_EXPR_PITCH, q / 2) == 6.0 &&
+                        daw_note_ex_value(c, a, DAW_EXPR_PITCH, q) == 12.0 &&
+                        daw_note_ex_value(c, a, DAW_EXPR_PITCH, 1.25 * q) ==
+                            12.0 &&
+                        daw_note_ex_value(c, a, DAW_EXPR_PITCH, 1.5 * q) == 7.0,
+                    "transpose: 0 to 12 over a beat from the note's start, "
+                    "held, then 7");
+    size_t first;
+    const size_t np = daw_note_ex_lane(c, a->ex, DAW_EXPR_PRESSURE, &first);
+    DAW_TEST_ASSERT(
+        near(daw_note_ex_value(c, a, DAW_EXPR_TIMBRE, 0), 0.5, 1e-6) &&
+            np == 1 && c->ex[first].tick == DAW_PPQN &&
+            near(c->ex[first].value, 0.75, 1e-6),
+        "timbre 50%% a half; pressure half a second (a beat) in");
+    DAW_TEST_ASSERT(
+        !daw_note_ex_has(c, b) && report &&
+            strstr(report, "per-note expressions (gain): not imported"),
+        "a note's gain: said, not taken");
+  }
+  free(report);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_expressions();
   test_returns();
   test_group_fx();
   if (!mkdtemp(dir)) {

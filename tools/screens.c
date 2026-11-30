@@ -205,7 +205,8 @@
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
  *            the panel's edge names it; its menu's MIDI Port...; Edit's
- *            MIDI outputs... (m4b), the clock turned on at the port
+ *            MIDI outputs... (m4b), the clock turned on at the port;
+ *            its mpe knob up a step (m7 e5b): lower
  *   convolver  the fixture (d12): a Convolver from the picker; its
  *            picture clicked, the browser at ~/Documents/ctui-daw/
  *            Impulses (written at start), Halls' Large Hall TS loaded
@@ -800,7 +801,9 @@ static const CTUI_HARNESS_STEP midiout_steps[] = {
     K("k"), D, K(CTUI_HK_ESC), D,
     /* F10, Edit, MIDI outputs */
     K("\x1b[21~"), K(CTUI_HK_RIGHT), D, K("o"), D, K(CTUI_HK_ENTER), D,
-    K(CTUI_HK_ESC), D, BYE};
+    K(CTUI_HK_ESC), D,
+    /* m7 e5b: its mpe knob clicked, the wheel up: the lower zone */
+    CLICK(0, 5, 34), K("\x1b[<64;5;34M"), D, BYE};
 
 /* racks in racks: the voice grouped four times (g keeps it focused), each
  * rack a strip and a bracket around the next; the outer one's list and

@@ -26,6 +26,7 @@ A zip holding `project.xml`, its audio and its plugins' states.
 | Tempo and time signature | with changes; linear points as ramps |
 | Markers | on the ruler |
 | MIDI clips | nested clips flattened into the outer one's window, loops unrolled |
+| Per-note expressions | transpose, pressure (and poly pressure) and timbre as the note's [curves](manual.md#a-notes-expressions); a hold point a step, the rest linear |
 | Audio clips | placed, with gain and fades, converted to the project's rate. Warped ones play Re-Pitch |
 | Automation | a mixer's volume, pan and sends, as lanes |
 | Equalizer, Compressor, NoiseGate, Limiter | Parametric EQ, Compressor, Gate, Limiter |
@@ -36,7 +37,7 @@ A zip holding `project.xml`, its audio and its plugins' states.
 | --- | --- |
 | Other automation, the master's clips and automation | not imported |
 | A clip's own envelopes | not imported; a gain envelope gives its first value |
-| Per-note expressions | not imported |
+| Other per-note expressions (gain, pan, formant, pitch bend) | not imported |
 | Pitch-keeping warps | played Re-Pitch |
 | A looped audio clip's repeats | played once |
 | Disabled clips, video, clip slots, scenes | dropped |
@@ -203,6 +204,13 @@ A Standard MIDI File (`.mid`, `.midi`, `.smf`, `.kar`), format 0, 1 or 2.
   bend, channel pressure and program changes go into the clip's
   [controller lanes](manual.md#controller-lanes), each value held to the next.
   Bank select is CC 0 and 32 lanes. Poly pressure isn't taken (the report counts it).
+- **MPE.** A file that has MPE's configuration message (RPN 6 on channel 1 or 16)
+  is read as that zone: the zone's note channels' pitch bend (over the bend range
+  an RPN 0 on one of them sets, else 48), pressure (channel or poly) and CC 74
+  become the [curves](manual.md#a-notes-expressions) of the notes sounding there,
+  starting from the channel's values at each note's on. The master channel's
+  messages are lanes as above, and the configuration makes none. A format 0
+  file's zone is one track ("MPE"). The report names the zone.
 - **SysEx** goes into the clip's SysEx lane. A message sent in packets (an `F0`
   event, then `F7` ones) is joined; other `F7` events (escapes) are skipped.
 - **Time.** The tempo map comes across exactly, with its time signatures. Markers
@@ -218,8 +226,8 @@ adds each as a new track. The song's tempo stays: the notes keep their beats.
 
 The other way, File > Export MIDI... and `ctui-daw export SONG OUT.mid` write a
 MIDI file ([manual.md](manual.md#midi-files)). Read back in, it gives the same
-notes, controllers, SysEx and tempo map, though a lane's first value now comes
-at its clip's start.
+notes, controllers, SysEx, note expressions and tempo map, though a lane's first
+value now comes at its clip's start.
 
 ## .utrk
 

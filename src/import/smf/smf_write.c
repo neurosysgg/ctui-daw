@@ -32,7 +32,9 @@ static void say(char *warn, size_t len, const char *fmt, ...) {
 
 /* --- a track's events ------------------------------------------------------ */
 
-enum { CLS_CTL, CLS_OFF, CLS_ON }; /* the order at one tick */
+/* the order at one tick: controllers, offs, an MPE note's starting values
+ * (m7 e5b), ons */
+enum { CLS_CTL, CLS_OFF, CLS_PRE, CLS_ON };
 
 typedef struct {
   int64_t tick;
@@ -158,10 +160,26 @@ static void lane(EVS *v, uint8_t ch, int64_t at, const DAW_CLIP_CTL *pts,
   }
 }
 
-/* a clip's notes, lanes and SysEx from lo to end (ticks from its start),
- * at `at` + its ticks; what it wrote */
-static size_t clip_out(EVS *v, uint8_t ch, const DAW_CLIP *c, int64_t at,
-                       int64_t lo, int64_t end) {
+/* a note to write, at the song's ticks less the range's start (seq: the
+ * order collected) */
+typedef struct {
+  int64_t on, off;
+  const DAW_CLIP *clip;
+  const DAW_NOTE *note;
+  size_t seq;
+} NOTE_OUT;
+
+typedef struct {
+  NOTE_OUT *e;
+  size_t n, cap;
+  int ok;
+} NOTES_OUT;
+
+/* a clip's lanes and SysEx from lo to end (ticks from its start), at `at`
+ * + its ticks, on ch; its notes there into nl (notes() writes them); how
+ * many of both */
+static size_t clip_out(EVS *v, NOTES_OUT *nl, uint8_t ch, const DAW_CLIP *c,
+                       int64_t at, int64_t lo, int64_t end) {
   const size_t was = v->n;
   for (size_t i = 0; i < c->n_ctls;) {
     size_t n = 1;
@@ -186,20 +204,152 @@ static size_t clip_out(EVS *v, uint8_t ch, const DAW_CLIP *c, int64_t at,
       e->len = m->len;
     }
   }
-  for (size_t i = 0; i < c->n_notes; i++) {
+  const size_t had = nl->n;
+  for (size_t i = 0; i < c->n_notes && nl->ok; i++) {
     const DAW_NOTE *nt = &c->notes[i];
     int64_t off = nt->start + nt->length;
     off = off < end ? off : end;
     if (nt->start < lo || nt->start >= off || nt->pitch > 127) {
       continue;
     }
-    long vel = lroundf(nt->velocity * 127.0f);
-    vel = vel < 1 ? 1 : vel > 127 ? 127 : vel;
-    msg(v, at + nt->start, CLS_ON, 0, nt->pitch, 0x90 | ch, nt->pitch,
-        (uint8_t)vel, 3);
-    msg(v, at + off, CLS_OFF, 0, nt->pitch, 0x80 | ch, nt->pitch, 64, 3);
+    if (nl->n == nl->cap) {
+      const size_t cap = nl->cap ? 2 * nl->cap : 256;
+      NOTE_OUT *a = realloc(nl->e, cap * sizeof *a);
+      if (!a) {
+        nl->ok = 0;
+        break;
+      }
+      nl->e = a;
+      nl->cap = cap;
+    }
+    nl->e[nl->n] = (NOTE_OUT){at + nt->start, at + off, c, nt, nl->n};
+    nl->n++;
   }
-  return v->n - was;
+  return v->n - was + nl->n - had;
+}
+
+/* the track's notes collected (notes()) */
+static int by_on(const void *a, const void *b) {
+  const NOTE_OUT *x = a, *y = b;
+  if (x->on != y->on) {
+    return x->on < y->on ? -1 : 1;
+  }
+  return x->seq < y->seq ? -1 : (x->seq > y->seq);
+}
+
+/* expression d's value v as its message's value: a bend's 14 bits over
+ * MPE's 48 semitones (midi.c's rounding), a pressure's or CC 74's 7 */
+static uint32_t expr_q(int d, float v) {
+  if (d == DAW_EXPR_PITCH) {
+    const float r = v / DAW_EXPR_PITCH_MAX * 8192.0f + 8192.5f;
+    return r <= 0.0f ? 0 : r >= 16383.0f ? 16383 : (uint32_t)r;
+  }
+  const float r = v * 127.0f + 0.5f;
+  return r <= 0.0f ? 0 : r >= 127.0f ? 127 : (uint32_t)r;
+}
+
+static void expr_msg(EVS *v, int64_t tick, uint8_t cls, uint8_t ch, int d,
+                     uint32_t q) {
+  if (d == DAW_EXPR_PITCH) {
+    msg(v, tick, cls, DAW_EV_BEND, 0, 0xe0 | ch, (uint8_t)(q & 0x7f),
+        (uint8_t)(q >> 7), 3);
+  } else if (d == DAW_EXPR_PRESSURE) {
+    msg(v, tick, cls, DAW_EV_PRESSURE, 0, 0xd0 | ch, (uint8_t)q, 0, 2);
+  } else {
+    msg(v, tick, cls, DAW_EV_CC, 74, 0xb0 | ch, 74, (uint8_t)q, 3);
+  }
+}
+
+/* RPN n's data entry v (MSB; the LSB 0 where lsb) on ch at tick 0, then
+ * the null RPN */
+static void rpn(EVS *v, uint8_t ch, uint8_t n, uint8_t val, int lsb) {
+  const uint8_t cc[][2] = {{101, 0}, {100, n}, {6, val}, {38, 0},
+                           {101, 127}, {100, 127}};
+  for (int i = 0; i < 6; i++) {
+    if (i != 3 || lsb) {
+      msg(v, 0, CLS_CTL, DAW_EV_CC, 0, 0xb0 | ch, cc[i][0], cc[i][1], 3);
+    }
+  }
+}
+
+/* the collected notes out: on ch as they came, or -- one has curves -- as
+ * MPE's lower zone (m7 e5b): its configuration first (15 note channels,
+ * their bend 48), each note on a channel of 2-16 of its own (the one
+ * free longest, else the one ending first), its curves that channel's
+ * bend, pressure and CC 74 -- its start just before its on, a value the
+ * channel already has not again; 1 if MPE */
+static int notes(EVS *v, uint8_t ch, NOTE_OUT *e, size_t n) {
+  int mpe = 0;
+  for (size_t i = 0; i < n && !mpe; i++) {
+    mpe = daw_note_ex_has(e[i].clip, e[i].note);
+  }
+  if (mpe) {
+    /* the track's controllers onto the master channel */
+    for (size_t i = 0; i < v->n; i++) {
+      EV *x = &v->e[i];
+      if (!x->meta && !x->data && x->n && (x->msg[0] & 0x0f) == ch) {
+        x->msg[0] &= 0xf0;
+      }
+    }
+    rpn(v, 0, 6, 15, 0);
+    rpn(v, 1, 0, (uint8_t)DAW_EXPR_PITCH_MAX, 1);
+    if (n > 1) {
+      qsort(e, n, sizeof *e, by_on);
+    }
+  }
+  int64_t until[16];
+  uint32_t has[16][DAW_EXPRS];
+  for (int c = 0; c < 16; c++) {
+    until[c] = INT64_MIN;
+    for (int d = 0; d < DAW_EXPRS; d++) {
+      has[c][d] = expr_q(d, 0.0f);
+    }
+  }
+  for (size_t i = 0; i < n; i++) {
+    const NOTE_OUT *o = &e[i];
+    uint8_t c = ch;
+    if (mpe) {
+      c = 1;
+      for (uint8_t k = 2; k < 16; k++) {
+        const int free_k = until[k] <= o->on, free_c = until[c] <= o->on;
+        c = free_k != free_c ? (free_k ? k : c) : until[k] < until[c] ? k : c;
+      }
+      until[c] = o->off > until[c] ? o->off : until[c];
+      for (int d = 0; d < DAW_EXPRS; d++) {
+        size_t first;
+        const size_t np =
+            daw_note_ex_lane(o->clip, o->note->ex, (uint8_t)d, &first);
+        const DAW_NOTE_EXPR *pts = o->clip->ex + first;
+        size_t k = 0;
+        for (int64_t tick = 0; o->on + tick < o->off;) {
+          while (k < np && pts[k].tick <= tick) {
+            k++;
+          }
+          const uint32_t q =
+              expr_q(d, np ? (float)daw_note_ex_at(pts, np, tick) : 0.0f);
+          if (q != has[c][d]) {
+            expr_msg(v, o->on + tick, tick ? CLS_CTL : CLS_PRE, c, d, q);
+            has[c][d] = q;
+          }
+          if (k >= np) {
+            break;
+          }
+          const int moves = k > 0 && pts[k - 1].shape != DAW_AUTO_HOLD &&
+                            (pts[k - 1].value != pts[k].value ||
+                             pts[k - 1].shape >= DAW_AUTO_PULSE);
+          const int64_t grid =
+              (tick / DAW_SCORE_CTL_GRID + 1) * DAW_SCORE_CTL_GRID;
+          tick = moves && grid < pts[k].tick ? grid : pts[k].tick;
+        }
+      }
+    }
+    const uint8_t pitch = o->note->pitch;
+    long vel = lroundf(o->note->velocity * 127.0f);
+    vel = vel < 1 ? 1 : vel > 127 ? 127 : vel;
+    msg(v, o->on, CLS_ON, 0, pitch, 0x90 | c, pitch, (uint8_t)vel, 3);
+    msg(v, o->off, CLS_OFF, 0, pitch, 0x80 | c, pitch, 64, 3);
+  }
+  return mpe;
 }
 
 /* an automation lane driven by learned controller l, from `from` to `to`
@@ -459,8 +609,9 @@ static void name(EVS *v, const char *s) {
 }
 
 /* track t's song events over [from, to) into v; what it wrote of them */
-static size_t track_out(EVS *v, const DAW_PROJECT *p, const DAW_TRACK *t,
-                        int64_t from, int64_t to, LEFT *left) {
+static size_t track_out(EVS *v, NOTES_OUT *nl, const DAW_PROJECT *p,
+                        const DAW_TRACK *t, int64_t from, int64_t to,
+                        LEFT *left) {
   const uint8_t ch = channel_of(t);
   size_t made = 0;
   for (size_t c = 0; c < t->n_clips; c++) {
@@ -474,7 +625,7 @@ static size_t track_out(EVS *v, const DAW_PROJECT *p, const DAW_TRACK *t,
     end = end < to ? end : to;
     const int64_t lo = from > cl->start ? from - cl->start : 0;
     if (end - cl->start > lo) {
-      made += clip_out(v, ch, cl, cl->start - from, lo, end - cl->start);
+      made += clip_out(v, nl, ch, cl, cl->start - from, lo, end - cl->start);
     }
   }
   for (size_t i = 0; i < t->n_envs; i++) {
@@ -494,6 +645,13 @@ static size_t track_out(EVS *v, const DAW_PROJECT *p, const DAW_TRACK *t,
     made += v->n - was;
   }
   return made;
+}
+
+/* a track's notes collected written, the list emptied for the next; *mpe
+ * counts the tracks written as MPE */
+static void notes_out(EVS *v, NOTES_OUT *nl, uint8_t ch, size_t *mpe) {
+  *mpe += (size_t)notes(v, ch, nl->e, nl->n);
+  nl->n = 0;
 }
 
 int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
@@ -525,6 +683,8 @@ int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
   }
   BUF b = {NULL, 0, 0, 1};
   EVS v = {NULL, 0, 0, 1};
+  NOTES_OUT nl = {NULL, 0, 0, 1};
+  size_t mpe = 0;
   LEFT left = {0};
   size_t tracks = 1, wrote = 0;
   put(&b, "MThd", 4);
@@ -538,7 +698,7 @@ int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
     cend = v.e[i].tick > cend ? v.e[i].tick : cend;
   }
   chunk(&b, &v, cend);
-  for (size_t ti = 0; ti < p->n_tracks && b.ok && v.ok; ti++) {
+  for (size_t ti = 0; ti < p->n_tracks && b.ok && v.ok && nl.ok; ti++) {
     const DAW_TRACK *t = p->tracks[ti];
     if (only && t != owner) {
       continue;
@@ -552,12 +712,14 @@ int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
     }
     v.n = 0;
     name(&v, only && only->name[0] ? only->name : t->name);
-    const size_t made =
-        only ? clip_out(&v, channel_of(t), only, 0, 0, only->length)
-             : track_out(&v, p, t, from, to, &left);
-    if (!made) {
+    const uint8_t ch = channel_of(t);
+    size_t made = only ? clip_out(&v, &nl, ch, only, 0, 0, only->length)
+                       : track_out(&v, &nl, p, t, from, to, &left);
+    if (!made || !nl.ok) {
+      nl.n = 0;
       continue;
     }
+    notes_out(&v, &nl, ch, &mpe);
     if (midi_fx(&t->chain)) {
       const size_t u = strlen(left.fx);
       snprintf(left.fx + u, sizeof left.fx - u, "%s%s", u ? ", " : "",
@@ -571,8 +733,9 @@ int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
     tracks++;
     wrote += made;
   }
-  const int ok = b.ok && v.ok;
+  const int ok = b.ok && v.ok && nl.ok;
   free(v.e);
+  free(nl.e);
   if (!ok) {
     free(b.b);
     snprintf(err, errlen, "out of memory");
@@ -587,6 +750,12 @@ int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
   }
   b.b[10] = (uint8_t)(tracks >> 8);
   b.b[11] = (uint8_t)tracks;
+  if (mpe) {
+    say(warn, warnlen,
+        "%zu track%s with note expressions written as MPE (lower zone, "
+        "channels 2-16)",
+        mpe, mpe == 1 ? "" : "s");
+  }
   if (left.fx[0]) {
     say(warn, warnlen, "MIDI effects not applied: %s", left.fx);
   }

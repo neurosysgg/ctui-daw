@@ -84,7 +84,12 @@ int daw_smf_is(const char *path);
  * channel; the sustain pedal held into them, as recording does; one left
  * on ended at its track's end), its controllers as held lanes (CCs but
  * the pedal, bend, channel pressure, programs) and its SysEx. Poly
- * pressure isn't taken (said). Warnings a line each into warn, if given. */
+ * pressure isn't taken (said). MPE (m7 e5b): a file with a configuration
+ * message (RPN 6 on channel 1 or 16) read as that zone -- its note
+ * channels' bend (over an RPN 0's range there, else 48), pressure (poly
+ * too) and CC 74 the curves of the notes sounding on them, from the
+ * channel's values at each on; the configuration no lane; format 0's zone
+ * one track ("MPE"). Warnings a line each into warn, if given. */
 DAW_PROJECT *daw_smf_project(const DAW_SMF *s, uint32_t rate, char *err,
                              size_t errlen, char *warn, size_t warnlen);
 DAW_PROJECT *daw_smf_import(const char *path, uint32_t rate, char *err,
@@ -103,8 +108,14 @@ DAW_PROJECT *daw_smf_import(const char *path, uint32_t rate, char *err,
  * Instrument's, else its MIDI input's when it has one, else 1. Muted
  * clips are left out, the tracks' mute and solo not looked at, MIDI
  * effects not applied; a note is written when it starts in the range,
- * ended at its clip's end, the range's and the song's. What's left out is
- * said a line each in warn, if given. */
+ * ended at its clip's end, the range's and the song's. A track whose notes
+ * have curves is MPE's lower zone instead (m7 e5b): its configuration (15
+ * note channels, bend 48) at the start, its controllers on channel 1,
+ * each note on a channel of 2-16 of its own (the one free longest, else
+ * the one ending first) with its curves as that channel's bend, pressure
+ * and CC 74, the values it starts with between the offs and the ons at its
+ * tick. What's left out (and the MPE tracks) is said a line each in warn,
+ * if given. */
 typedef struct {
   int64_t from, to;     /* the song's ticks; to <= from: [0, its length) */
   const DAW_CLIP *clip; /* this clip alone (from its start to its end, on

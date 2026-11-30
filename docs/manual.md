@@ -389,8 +389,9 @@ either way (`alt+↑` `↓` a semitone, shift an eighth), 48 once a point is pas
 The curves belong to the note: they move, transpose, copy, paste and duplicate
 with it, and go when it's deleted. What each instrument does with them is in
 [devices](devices.md) (the Synth, FM, Sampler and Granular). Played from an MPE
-controller, they're [recorded](#recording-midi). Plugins and MIDI Outs don't get
-them yet.
+controller, they're [recorded](#recording-midi). A MIDI Out set to MPE
+[sends them to hardware](#mpe-out), and [MIDI files](#midi-files) carry them both
+ways. Plugins don't get them yet.
 
 ### The song's key
 
@@ -527,7 +528,7 @@ messages reach the track as any channel's do. A controller that announces its
 zone (MPE's configuration message, RPN 6) sets it on the tracks hearing it,
 and one that announces its notes' bend range (RPN 0 on a note channel) sets
 that; each is an undo step. The track's instruments get the expressions as
-they come; a plugin or a MIDI Out on the track doesn't yet.
+they come, and so does a MIDI Out set to MPE; a plugin on the track doesn't yet.
 
 ### Recording MIDI
 
@@ -572,6 +573,20 @@ comes back. Up to 8 ports at once: devices naming the same port share it.
 The hardware sounds in time with what's heard. What it's sent is held back by
 the song's latency and the output's, and the delay knob trims that for the
 synth. Its audio isn't in an export: record it into an audio track first.
+
+#### MPE out
+
+For an MPE synth, set the MIDI Out's **mpe** knob to lower (master channel 1,
+notes on 2 up) or upper (master 16, notes on 15 down); its channel knob is then
+not used. **voices** is how many note channels the zone has (15 at most) and
+**bend range** their pitch bend's range in semitones (48, MPE's default). Each
+note goes out on a note channel of its own (the free one that has waited
+longest, else the one that's been busy longest), and its
+[expressions](#a-notes-expressions) are that channel's pitch bend, channel
+pressure and CC 74, starting just before its note on. The track's other
+controllers go to the master channel. The zone's configuration (RPN 6, then the
+bend range as RPN 0) is sent when MPE is turned on and whenever a knob of it
+changes, after ending the notes that are sounding.
 
 ### A hardware synth as an instrument
 
@@ -1003,6 +1018,12 @@ The file is format 1 at 960 ticks a quarter note:
 - **Automation** goes in only where a [learned](#midi-learn) CC drives the
   parameter: the lane becomes that CC on the learned channel, scaled back over
   the learned range. Other lanes are left out.
+- **MPE.** A track whose notes have [expressions](#a-notes-expressions) is
+  written as MPE's lower zone: its configuration first (15 note channels, a
+  bend range of 48), the track's controllers on channel 1, and each note on a
+  channel of 2 to 16 of its own with its curves as that channel's bend,
+  pressure and CC 74. The channel setting above isn't used for it, and the
+  status line says which tracks went out this way.
 - **Left out:** muted clips, audio tracks, and other automation. Track mute and
   solo are ignored. MIDI effects such as the Arpeggiator aren't applied: the
   clip's own notes are written, and the status line names the tracks that have

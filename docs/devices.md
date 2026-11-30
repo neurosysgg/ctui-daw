@@ -476,11 +476,22 @@ stopping the song ends the notes it holds. A track with a MIDI Out always plays
 live, never ahead. An export renders the hardware silent and says which tracks.
 The clock to a port is set in Edit > MIDI outputs... (the manual's "MIDI clock").
 
+Its mpe knob sends MPE instead (the manual's "MPE out"): a zone, lower (master
+channel 1) or upper (master 16), of `voices` note channels. Each note goes out
+on a channel of its own, with its expressions as that channel's bend (over
+`bend range` semitones), channel pressure and CC 74, the values it starts with
+just before its on. Every other controller goes to the master channel, and the
+channel knob isn't used. The zone's configuration (RPN 6, the bend range as
+RPN 0) goes out when it's turned on or changed.
+
 <!-- params daw.midi_out -->
 | ID | Parameter | Range | Default | Automated |
 | --- | --- | --- | --- | --- |
 | 1 | channel | 1 .. 16 (whole) | 1 | no |
 | 2 | delay | -100 .. 100 ms | 0 ms | no |
+| 3 | mpe | off, lower, upper | off | no |
+| 4 | voices | 1 .. 15 (whole) | 15 | no |
+| 5 | bend range | 1 .. 96 st (whole) | 48 st | no |
 <!-- /params -->
 
 ## Audio effects

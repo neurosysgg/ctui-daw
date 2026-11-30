@@ -2,6 +2,37 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 135: m7 e5b, MPE out and in files (2026-11-30)
+
+Session 134's e5a committed (ea5ad17; its make check clean, a comment in
+ui/inputs.h put back over its declaration). e5b's MIDI Out calls mine
+(notes/daw.md "m7 e5b: the MIDI Out's calls"): three knobs, a note a
+channel the one free longest, start values before the on, the
+configuration on change. Built (notes/daw.md "m7 e5b built"): the sender's
+zone (engine/midisend.c), the MIDI file's writer and reader, .dawproject's
+note Points. Found on the way: a read note's curve held its first change
+from its start -- now each starts at its channel's values. And a chord's
+copies share their source's id: an off by id alone ended the wrong copy,
+an expression bent only the first -- offs now by id and pitch,
+expressions onto every note of the id. The MIDI Out's
+knobs in their own column on the panel (groups) wrote over the port's name
+on its edge: left in parameter order instead.
+
+Tests: midiout_test's test_mpe (the configuration's bytes, each note's
+channel and start, the master's CC, a channel reused at rest, a choke and
+the zone off, a chord's two copies of one id each bent and each ended on
+its own channel) and test_engine_mpe (rt_guard: a clip's pitch curve rising
+to +12 on channel 2, its timbre before its on); smfout_test's test_mpe
+(the configuration, channels, read back, written again the same bytes);
+smf_test's test_mpe (a format 0 upper zone of 3, bend 24, poly pressure, a
+channel outside it); dawproject_test's test_expressions. screens.py:
+midiout the three knobs and a step turning mpe to lower; menus flickers
+(a highlight's timing: same, differs, same on three runs). Fuzzed smf and
+dawproject 3 minutes each, every corpus replayed:
+clean. make check clean (bridge_test's quick-text frame failed once under
+TSan while the fuzzer loaded the machine; three runs alone clean). Lint
+found two unsequenced `n++` in an initializer (smf_build.c, smf_write.c).
+
 ## Session 134: m6b, MIDI files out; m7 e1-e5a, MPE played, drawn and recorded (2026-11-29)
 
 m6b's calls (notes/daw.md "m6b: the calls"), the user's picks the

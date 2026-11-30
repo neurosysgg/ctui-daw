@@ -199,6 +199,135 @@ static void test_device(void) {
                   "past its room: dropped and counted");
 }
 
+/* m7 e5b: MPE out -- the rig's sends against what's expected, in order */
+typedef struct {
+  uint32_t offset;
+  uint8_t b[3];
+} WANT;
+
+static int sends(const RIG *r, const WANT *w, uint32_t n) {
+  if (r->out.n != n) {
+    fprintf(stderr, "  %u sent, %u wanted\n", r->out.n, n);
+    return 0;
+  }
+  for (uint32_t i = 0; i < n; i++) {
+    if (!sent(r, i, w[i].offset, w[i].b[0], w[i].b[1], w[i].b[2])) {
+      fprintf(stderr, "  %u: %u %02x %02x %02x, wanted %u %02x %02x %02x\n", i,
+              r->at[i].offset, r->at[i].b[0], r->at[i].b[1], r->at[i].b[2],
+              w[i].offset, w[i].b[0], w[i].b[1], w[i].b[2]);
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static DAW_CTL_AT expr(uint32_t offset, uint32_t id, int d, float v) {
+  return (DAW_CTL_AT){
+      offset,
+      {.kind = DAW_EV_EXPR, .number = (uint16_t)d, .id = id, .value = v}};
+}
+
+static void test_mpe(void) {
+  RIG r;
+  rig_init(&r, 2.0f);
+  daw_midi_out_type.set_param(r.st, 2, 1.0f);  /* lower */
+  daw_midi_out_type.set_param(r.st, 3, 3.0f);  /* three note channels */
+  daw_midi_out_type.set_param(r.st, 4, 48.0f); /* MPE's bend range */
+  const DAW_NOTE_AT n[] = {{0, {1, 60, 1.0f, 1}},   {0, {1, 64, 1.0f, 2}},
+                           {150, {0, 60, 0.5f, 1}}, {200, {1, 67, 1.0f, 3}},
+                           {210, {1, 69, 1.0f, 4}}, {220, {1, 71, 1.0f, 5}}};
+  const DAW_CTL_AT c[] = {
+      expr(0, 1, DAW_EXPR_PITCH, 12.0f),
+      expr(0, 1, DAW_EXPR_PRESSURE, 0.5f),
+      expr(100, 1, DAW_EXPR_PITCH, 24.0f),
+      {100, {.kind = DAW_EV_CC, .number = 7, .value = 1.0f}},
+      expr(100, 9, DAW_EXPR_PITCH, 3.0f), /* no such note */
+  };
+  rig_run(&r, n, 6, c, 5, NULL, 0);
+  const WANT w[] = {
+      /* the configuration: 3 note channels on master 1, their bend 48 */
+      {0, {0xb0, 101, 0}},
+      {0, {0xb0, 100, 6}},
+      {0, {0xb0, 6, 3}},
+      {0, {0xb0, 101, 127}},
+      {0, {0xb0, 100, 127}},
+      {0, {0xb1, 101, 0}},
+      {0, {0xb1, 100, 0}},
+      {0, {0xb1, 6, 48}},
+      {0, {0xb1, 38, 0}},
+      {0, {0xb1, 101, 127}},
+      {0, {0xb1, 100, 127}},
+      /* 60 on channel 2 at +12 (a quarter of 48) and half pressure */
+      {0, {0xe1, 0, 0x50}},
+      {0, {0xd1, 64, 0}},
+      {0, {0xb1, 74, 0}},
+      {0, {0x91, 60, 127}},
+      /* 64 on channel 3, at rest */
+      {0, {0xe2, 0, 0x40}},
+      {0, {0xd2, 0, 0}},
+      {0, {0xb2, 74, 0}},
+      {0, {0x92, 64, 127}},
+      /* the controller on the master, then 60's bend to +24 */
+      {100, {0xb0, 7, 127}},
+      {100, {0xe1, 0, 0x60}},
+      {150, {0x81, 60, 64}},
+      /* 67 on the channel never used, 69 on the one freed (put back to
+       * rest: its timbre's already there), 71 on the busy one given its
+       * note longest ago (at rest: nothing to send) */
+      {200, {0xe3, 0, 0x40}},
+      {200, {0xd3, 0, 0}},
+      {200, {0xb3, 74, 0}},
+      {200, {0x93, 67, 127}},
+      {210, {0xe1, 0, 0x40}},
+      {210, {0xd1, 0, 0}},
+      {210, {0x91, 69, 127}},
+      {220, {0x92, 71, 127}},
+  };
+  DAW_TEST_ASSERT(sends(&r, w, sizeof w / sizeof w[0]),
+                  "MPE: the configuration, each note on a channel of its own "
+                  "with its start before its on, its curve there, the "
+                  "controllers on the master channel");
+  DAW_TEST_ASSERT(r.notes.n == 6, "its notes passed on as they came");
+  /* a choke ends the four held, each on its channel; the zone off says so */
+  const DAW_NOTE_AT n2[] = {{0, {DAW_NOTE_CHOKE, 0, 0.0f, 0}},
+                            {20, {1, 60, 1.0f, 6}}};
+  const DAW_PARAM_AT pa[] = {{10, 2, 0.0f}};
+  rig_run(&r, n2, 2, NULL, 0, pa, 1);
+  int offs = 0;
+  for (uint32_t i = 0; i < 4 && i < r.out.n; i++) {
+    offs += r.at[i].offset == 0 && (r.at[i].b[0] & 0xf0) == 0x80;
+  }
+  const WANT w2[] = {{10, {0xb0, 101, 0}},   {10, {0xb0, 100, 6}},
+                     {10, {0xb0, 6, 0}},     {10, {0xb0, 101, 127}},
+                     {10, {0xb0, 100, 127}}, {20, {0x91, 60, 127}}};
+  RIG tail = r;
+  tail.out.n = r.out.n >= 4 ? r.out.n - 4 : 0;
+  memmove(tail.at, r.at + 4, tail.out.n * sizeof r.at[0]);
+  DAW_TEST_ASSERT(offs == 4 && sends(&tail, w2, sizeof w2 / sizeof w2[0]),
+                  "a choke ends every note on its own channel; MPE off: "
+                  "the zone's note channels 0, then the channel again");
+  /* a chord's copies share their source's id: each bends, each off its
+   * own */
+  RIG c2;
+  rig_init(&c2, 1.0f);
+  daw_midi_out_type.set_param(c2.st, 2, 1.0f);
+  const DAW_NOTE_AT ch[] = {
+      {0, {1, 60, 1.0f, 7}}, {0, {1, 64, 1.0f, 7}}, {50, {0, 64, 0.0f, 7}}};
+  const DAW_CTL_AT cc[] = {expr(20, 7, DAW_EXPR_PITCH, 12.0f)};
+  rig_run(&c2, ch, 3, cc, 1, NULL, 0);
+  int bent = 0, off64 = 0;
+  for (uint32_t i = 0; i < c2.out.n; i++) {
+    bent += c2.at[i].offset == 20 && (c2.at[i].b[0] & 0xf0) == 0xe0 &&
+            c2.at[i].b[2] == 0x50;
+    off64 +=
+        c2.at[i].offset == 50 && c2.at[i].b[0] == 0x82 && c2.at[i].b[1] == 64;
+  }
+  DAW_TEST_ASSERT(bent == 2 && off64 == 1,
+                  "a chord's two copies of one id: both bent, 64's off on "
+                  "64's channel (%d, %d)",
+                  bent, off64);
+}
+
 /* --- the engine ------------------------------------------------------------
  */
 
@@ -340,6 +469,57 @@ static int count(uint8_t slot, uint8_t b0) {
     n += got[i].m.slot == slot && got[i].m.b[0] == b0;
   }
   return n;
+}
+
+/* m7 e5b: a clip's note curves out as MPE, through the engine */
+static void test_engine_mpe(void) {
+  DAW_DEVICE *mo;
+  DAW_PROJECT *p = project(&mo);
+  daw_device_set(mo, "mpe", 1.0f);
+  DAW_CLIP *c = p->tracks[0]->clips[0];
+  const uint32_t k = daw_note_ex_key(c, 0);
+  daw_note_ex_add(c, k, DAW_EXPR_PITCH, 0, 0.0f);
+  daw_note_ex_add(c, k, DAW_EXPR_PITCH, BEAT / 2, 12.0f);
+  daw_note_ex_add(c, k, DAW_EXPR_TIMBRE, 0, 0.5f);
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  DAW_TEST_ASSERT(daw_engine_install(e, p, err, sizeof err), "installed (%s)",
+                  err);
+  daw_engine_play(e);
+  const int before = daw_rt_violations;
+  n_got = 0;
+  clock_at = 0;
+  cycles(e, 120);
+  const GOT *mcm = find(0xb0, 6), *on = find(0x91, 60), *cc = find(0xb0, 74),
+            *tb = find(0xb1, 74), *off = find(0x81, 60);
+  const GOT *bend = NULL;
+  int bends = 0, rising = 1;
+  for (size_t i = 0; i < n_got; i++) {
+    if (got[i].m.b[0] == 0xe1) {
+      const int v = got[i].m.b[1] | got[i].m.b[2] << 7;
+      rising &= !bend || v >= (bend->m.b[1] | bend->m.b[2] << 7);
+      bend = &got[i];
+      bends++;
+    }
+  }
+  DAW_TEST_ASSERT(mcm && mcm->m.b[2] == 15 && mcm->m.slot == 1,
+                  "the zone's configuration out first: 15 note channels");
+  DAW_TEST_ASSERT(on && cc && cc->m.b[2] == 64 && tb && tb->m.b[2] == 64 &&
+                      tb < on,
+                  "the clip's CC 74 on the master channel, the note's timbre "
+                  "on its own before its on");
+  DAW_TEST_ASSERT(bend && bends > 4 && rising && bend->m.b[1] == 0 &&
+                      bend->m.b[2] == 0x50 && off && bend < off,
+                  "its pitch curve its channel's bend, rising to +12 of 48 "
+                  "(%d bends)",
+                  bends);
+  DAW_TEST_ASSERT(daw_rt_violations == before,
+                  "nothing allocated or locked on the way out");
+  daw_engine_stop(e);
+  cycles(e, 2);
+  daw_engine_collect(e);
+  daw_engine_free(e);
+  daw_project_free(p);
 }
 
 static void test_clock(void) {
@@ -940,7 +1120,9 @@ static void test_librarian(void) {
 int main(void) {
   test_bytes();
   test_device();
+  test_mpe();
   test_engine();
+  test_engine_mpe();
   test_sysex();
   test_clip_sysex();
   test_librarian();

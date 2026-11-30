@@ -3330,6 +3330,66 @@ post-v0.1 order stays a draft there.
   expression reaches the live plan only (an ahead track's once it's live,
   controllers' way); poly pressure off an MPE input still isn't recorded.
 
+## m7 e5b: the MIDI Out's calls (session 135; mine, the user's "continue")
+
+- MPE out is a setting of the MIDI Out (mpe: off / lower / upper; voices,
+  the zone's note channels, 15; bend range, 48), its channel not looked at
+  while it's on. Off, nothing it sends changes.
+- A note on a channel of its own: the free one given or freed a note
+  longest ago, else the one with the fewest notes, given one longest ago.
+  Its start values just before its on, a value its channel already has
+  not sent again; the controllers on the master channel.
+- The configuration (RPN 6 on the master, the bend range as RPN 0 on the
+  first note channel, each followed by the null RPN) when it's turned on
+  and whenever one of the three changes, what it holds ended first; the
+  zone turned off says so (RPN 6 of 0).
+- MIDI files: a track is MPE when a note written has curves, the lower
+  zone always (15 channels, bend 48: a curve's whole reach); its
+  controllers moved onto channel 1. A file is read as MPE when any track
+  has the configuration (the file's zone, not a track's).
+- .dawproject: a Note's Points on transpose (semitones), pressure /
+  polyPressure and timbre are its curves, timed from its start; pitchBend
+  inside a note stays reported (its scale isn't pinned down).
+
+## m7 e5b built (session 135)
+
+- engine/midisend.c (MIDI Out's and External Instrument's sender):
+  DAW_MIDISEND's zone, voices and bend as sent and as wanted
+  (daw_midisend_mpe), applied at a block's start and after a parameter's
+  offset (mpe_apply: all off, the old zone's RPN 6 of 0, the new one's
+  configuration, every channel's sent values forgotten). Notes by id in a
+  table of 128 (DAW_MIDISEND_NOTES; past it an on isn't sent), each
+  channel's notes and stamp; an on scans the block's controllers at its
+  offset for its id's DAW_EV_EXPR to send its start (put_expr: bend over
+  the range through daw_midi_ctl_bytes, a channel's last 14 / 7 bits kept
+  in `sent`, -1 unknown); the expressions after the ons, by id. Off, the
+  EXPR events are skipped as before. MIDI Out's params 3-5 (mpe, voices,
+  bend range); External Instrument has none yet.
+- import/smf/smf_write.c: the notes collected per track (NOTE_OUT, across
+  its clips) and written after the lanes (notes()): as before, or MPE --
+  the lanes' channel moved to 1, the configuration at 0, channels by start
+  (the free one with the earliest end, else the one ending first), each
+  dimension walked as the score walks it (expr_q's quantizing, the
+  channel's last value kept), a new class CLS_PRE between the offs and the
+  ons for a note's start. Said in warn.
+- import/smf/smf_build.c: zone_of (the first RPN 6 on 1 or 16 in any
+  track, an RPN 0 on a note channel its bend), voice() by a channel mask;
+  on a note channel bend / pressure / poly pressure / CC 74 are expr_in's
+  (the channel's value, a point on each of its sounding notes), a note's
+  start the channel's values; curves() sorts them in (the last at a tick,
+  repeats and all-rest curves dropped, a note with none keyless); the
+  zone's RPN CCs no lane; format 0's zone one track "MPE".
+- import/dawproject/dawproject_clips.c: note_points.
+- Found on the way: the reader first gave a note only the values that
+  changed after its on, so a curve held its first change from the start
+  (the round trip's bytes differed); a note's start is now each
+  dimension's channel value, rest included.
+- Left: External Instrument sends no MPE; one zone a MIDI Out (no split
+  of two zones on a port); a MIDI file's MPE track the lower zone always,
+  the zone's channel count not kept on reading; the configuration isn't
+  sent again on a stop (hardware switched on later doesn't hear it until
+  a knob moves); a note sharing a channel (all busy) bends its neighbour.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

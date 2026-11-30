@@ -415,6 +415,58 @@ static float gain_of(CTX *c, int pts, const char *track) {
   return v > 0 ? (float)(20 * log10(v)) : -150.0f;
 }
 
+/* a Note's Points (pn) as note k of into's curve: its times from the
+ * note's start (at tick s, `len` long; seconds: its timeline's unit), a
+ * hold point a step, the rest linear; transpose in semitones, pressure
+ * and timbre 0..1 (a percent's / 100). Another expression said. */
+static void note_points(CTX *c, int pn, DAW_CLIP *into, size_t k, int seconds,
+                        int64_t s, int64_t len) {
+  int pts = 0;
+  FOR_CHILDREN(c, pn, i) { pts += daw_dp_is(daw_dp_node(c, i), "RealPoint"); }
+  if (!pts) {
+    return;
+  }
+  const int tg = daw_dp_child(c, pn, "Target");
+  char ex[64] = "";
+  if (tg >= 0) {
+    daw_dp_attr_str(daw_dp_node(c, tg), "expression", ex, sizeof ex);
+  }
+  const int dim = !strcmp(ex, "transpose") ? DAW_EXPR_PITCH
+                  : !strcmp(ex, "pressure") || !strcmp(ex, "polyPressure")
+                      ? DAW_EXPR_PRESSURE
+                  : !strcmp(ex, "timbre") ? DAW_EXPR_TIMBRE
+                                          : -1;
+  if (dim < 0) {
+    daw_dp_report(c, "per-note expressions (%s): not imported",
+                  ex[0] ? ex : "?");
+    return;
+  }
+  const NODE *pnode = daw_dp_node(c, pn);
+  const MAP m = daw_dp_map_unit(c, pnode, daw_dp_map_at(c, seconds, s, 0));
+  const double scale = daw_dp_attr_is(pnode, "unit", "percent") ? 0.01 : 1.0;
+  const uint32_t key = daw_note_ex_key(into, k);
+  FOR_CHILDREN(c, pn, i) {
+    const NODE *pt = daw_dp_node(c, i);
+    if (!daw_dp_is(pt, "RealPoint")) {
+      continue;
+    }
+    int64_t tick = daw_dp_at(c, m, daw_dp_attr_num(pt, "time", 0)) - s;
+    if (tick > len) {
+      continue;
+    }
+    tick = tick > 0 ? tick : 0;
+    const double v = daw_dp_attr_num(pt, "value", 0) * scale;
+    const int at = daw_note_ex_add(into, key, (uint8_t)dim, tick, (float)v);
+    if (at < 0) {
+      c->failed = 1;
+      return;
+    }
+    if (daw_dp_attr_is(pt, "interpolation", "hold")) {
+      into->ex[at].shape = DAW_AUTO_HOLD;
+    }
+  }
+}
+
 static void notes(CTX *c, int nn, DAW_TRACK *t, MAP m, PLACE pl,
                   DAW_CLIP *into) {
   if (!into) {
@@ -445,23 +497,16 @@ static void notes(CTX *c, int nn, DAW_TRACK *t, MAP m, PLACE pl,
       c->failed = 1;
       return;
     }
-    /* per-note expressions: Points with points in them */
+    /* per-note expressions (m7 e5b): Points on transpose, pressure,
+     * timbre its curves; the rest said */
     FOR_CHILDREN(c, i, k) {
-      if (!daw_dp_is(daw_dp_node(c, k), "Points")) {
-        continue;
+      if (daw_dp_is(daw_dp_node(c, k), "Points")) {
+        note_points(c, k, into, into->n_notes - 1, nm.seconds, s,
+                    e > s ? e - s : 1);
       }
-      FOR_CHILDREN(c, k, q) {
-        if (!daw_dp_is(daw_dp_node(c, q), "Target")) {
-          int tg = daw_dp_child(c, k, "Target");
-          char ex[64] = "";
-          if (tg >= 0) {
-            daw_dp_attr_str(daw_dp_node(c, tg), "expression", ex, sizeof ex);
-          }
-          daw_dp_report(c, "per-note expressions (%s): not imported",
-                        ex[0] ? ex : "?");
-          break;
-        }
-      }
+    }
+    if (c->failed) {
+      return;
     }
   }
 }

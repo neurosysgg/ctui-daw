@@ -106,8 +106,9 @@ channel. The order is hardware first:
       zone, set or from the controller's RPN 6 / RPN 0, played live by
       note id, recorded into the notes' curves, thinned. Left: one zone a
       track, no bend range line in the picker
-    - [ ] e5b MPE out on a MIDI Out; MIDI files' MPE both ways;
-      .dawproject's expressions read
+    - [x] e5b (session 135; notes/daw.md "m7 e5b built"): MPE out on a
+      MIDI Out; MIDI files' MPE both ways; .dawproject's expressions read.
+      Left: External Instrument's MPE; a file's zone always lower out
     - [ ] e5c plugins' note expressions (the scan's version bump)
 - [ ] m8 plugins' MIDI
 

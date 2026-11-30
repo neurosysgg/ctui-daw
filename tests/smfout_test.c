@@ -6,6 +6,7 @@
  * same event for event; learned automation as its CC, other lanes said;
  * the loop's range and one clip; nothing to write refused. */
 #define _POSIX_C_SOURCE 200809L
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -419,11 +420,109 @@ static void test_gap(void) {
   daw_project_free(p);
 }
 
+/* m7 e5b: a track with note curves out as MPE (the configuration, its
+ * controllers on channel 1, its notes each on a channel of 2-16 with its
+ * bend, pressure and CC 74) and back in as the notes' curves: written
+ * again, the same bytes */
+static int has3(const DAW_SMF_TRACK *t, int64_t tick, uint8_t a, uint8_t b,
+                uint8_t c) {
+  for (size_t i = 0; i < t->n; i++) {
+    const DAW_SMF_EVENT *e = &t->ev[i];
+    if (e->tick == tick && e->status == a && e->d1 == b && e->d2 == c) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void test_mpe(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = p ? daw_track_add(p, "Lead", DAW_TRACK_MIDI, -1) : NULL;
+  DAW_CLIP *c = t ? daw_clip_add(t, 0, BAR) : NULL;
+  if (!c) {
+    DAW_TEST_ASSERT(0, "made");
+    daw_project_free(p);
+    return;
+  }
+  p->length = BAR;
+  daw_clip_note(c, 0, 2 * DAW_PPQN, 60, 0.8f);
+  daw_clip_note(c, 0, DAW_PPQN, 64, 0.8f);
+  daw_clip_note(c, 2 * DAW_PPQN, DAW_PPQN, 67, 0.8f);
+  daw_clip_ctl_add(c, DAW_EV_CC, 7, 0, 0.5f);
+  uint32_t k = daw_note_ex_key(c, 0);
+  daw_note_ex_add(c, k, DAW_EXPR_PITCH, 0, 0.0f);
+  daw_note_ex_add(c, k, DAW_EXPR_PITCH, DAW_PPQN, 12.0f);
+  daw_note_ex_add(c, k, DAW_EXPR_PRESSURE, 0, 0.5f);
+  k = daw_note_ex_key(c, 2);
+  daw_note_ex_add(c, k, DAW_EXPR_TIMBRE, 0, 0.25f);
+  uint8_t *b = NULL, *b2 = NULL;
+  size_t n = 0, n2 = 0;
+  char err[256], warn[1024];
+  DAW_SMF s;
+  int ok = daw_smf_write(p, NULL, &b, &n, err, sizeof err, warn, sizeof warn);
+  DAW_TEST_ASSERT(ok && strstr(warn, "1 track with note expressions written "
+                                     "as MPE"),
+                  "written, said (%s)", ok ? warn : err);
+  ok = ok && daw_smf_parse(b, n, &s, err, sizeof err);
+  if (!ok) {
+    free(b);
+    daw_project_free(p);
+    return;
+  }
+  const DAW_SMF_TRACK *mt = &s.tracks[1];
+  DAW_TEST_ASSERT(has3(mt, 0, 0xb0, 101, 0) && has3(mt, 0, 0xb0, 100, 6) &&
+                      has3(mt, 0, 0xb0, 6, 15) && has3(mt, 0, 0xb1, 100, 0) &&
+                      has3(mt, 0, 0xb1, 6, 48),
+                  "the configuration: 15 note channels, their bend 48");
+  DAW_TEST_ASSERT(has3(mt, 0, 0xb0, 7, 64), "the lane on the master channel");
+  DAW_TEST_ASSERT(has3(mt, 0, 0x91, 60, 102) && has3(mt, 0, 0xd1, 64, 0) &&
+                      has3(mt, DAW_PPQN, 0xe1, 0, 0x50) &&
+                      has3(mt, 0, 0x92, 64, 102) &&
+                      has3(mt, 2 * DAW_PPQN, 0xb3, 74, 32) &&
+                      has3(mt, 2 * DAW_PPQN, 0x93, 67, 102),
+                  "each note on a channel of its own, its curves there: 60's "
+                  "bend to +12 of 48, 67's timbre on the one never used");
+  DAW_PROJECT *q =
+      daw_smf_project(&s, RATE, err, sizeof err, warn, sizeof warn);
+  const DAW_CLIP *qc = q && q->n_tracks == 1 && q->tracks[0]->n_clips == 1
+                           ? q->tracks[0]->clips[0]
+                           : NULL;
+  DAW_TEST_ASSERT(
+      qc && strstr(warn, "MPE (lower zone, 15 note channels)") &&
+          qc->n_notes == 3 && qc->n_ctls == 1 && qc->ctls[0].number == 7,
+      "read back: one track, its CC 7 lane alone, said (%s)", q ? warn : err);
+  if (qc) {
+    const DAW_NOTE *a = &qc->notes[0], *e = &qc->notes[1], *g = &qc->notes[2];
+    DAW_TEST_ASSERT(
+        a->pitch == 60 && daw_note_ex_value(qc, a, DAW_EXPR_PITCH, 0) == 0.0 &&
+            daw_note_ex_value(qc, a, DAW_EXPR_PITCH, DAW_PPQN) == 12.0 &&
+            daw_note_ex_value(qc, a, DAW_EXPR_PITCH, DAW_PPQN / 2) > 5.9 &&
+            daw_note_ex_value(qc, a, DAW_EXPR_PITCH, DAW_PPQN / 2) < 6.1 &&
+            fabs(daw_note_ex_value(qc, a, DAW_EXPR_PRESSURE, 0) - 0.5) < 0.005,
+        "60's curves back: 0 to +12 semitones, its pressure");
+    DAW_TEST_ASSERT(
+        e->pitch == 64 && !daw_note_ex_has(qc, e) && g->pitch == 67 &&
+            fabs(daw_note_ex_value(qc, g, DAW_EXPR_TIMBRE, 0) - 0.25) < 0.005 &&
+            !daw_note_ex_value(qc, g, DAW_EXPR_PITCH, 0),
+        "64 at rest has none; 67's timbre alone");
+    ok = daw_smf_write(q, NULL, &b2, &n2, err, sizeof err, NULL, 0);
+
+    DAW_TEST_ASSERT(ok && n2 == n && !memcmp(b, b2, n),
+                    "written again: the same bytes (%zu against %zu)", n2, n);
+  }
+  free(b2);
+  daw_project_free(q);
+  daw_smf_free(&s);
+  free(b);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_song();
   test_ramp();
   test_learn();
   test_parts();
   test_gap();
+  test_mpe();
   return daw_test_summary();
 }

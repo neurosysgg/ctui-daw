@@ -4,13 +4,19 @@
 
 /* daw.midi_out (m4a): the notes and controllers it gets out to its port
  * (midisend.h's way), the notes passed on as they came; its delay a trim
- * on top of what the engine holds it back by. */
+ * on top of what the engine holds it back by. MPE (m7 e5b): a zone, its
+ * note channels and their bend range -- the channel then not looked at. */
 
-enum { MO_CHANNEL, MO_DELAY, MO_PARAMS };
+enum { MO_CHANNEL, MO_DELAY, MO_MPE, MO_VOICES, MO_BEND, MO_PARAMS };
+
+static const char *const MPE_ZONES[] = {"off", "lower", "upper"};
 
 static const DAW_PARAM_INFO MO_INFO[MO_PARAMS] = {
     {1, "channel", "", 1, 16, 1, DAW_SCALE_INT, NULL, 0, 0, "chan"},
     {2, "delay", "ms", -100, 100, 0, DAW_SCALE_LINEAR, NULL, 0, 0, NULL},
+    {3, "mpe", "", 0, 2, 0, DAW_SCALE_LIST, MPE_ZONES, 0, 0, NULL},
+    {4, "voices", "", 1, 15, 15, DAW_SCALE_INT, NULL, 0, 0, NULL},
+    {5, "bend range", "st", 1, 96, 48, DAW_SCALE_INT, NULL, 0, 0, "bend"},
 };
 
 static size_t mo_size(const DAW_SETUP *s) {
@@ -24,6 +30,12 @@ static void mo_set(void *st, uint32_t index, float value) {
     daw_midisend_channel(m, value);
   } else if (index == MO_DELAY) {
     daw_midisend_late(m, value);
+  } else if (index == MO_MPE) {
+    daw_midisend_mpe(m, DAW_MIDISEND_ZONE, value);
+  } else if (index == MO_VOICES) {
+    daw_midisend_mpe(m, DAW_MIDISEND_VOICES, value);
+  } else if (index == MO_BEND) {
+    daw_midisend_mpe(m, DAW_MIDISEND_BEND, value);
   }
 }
 

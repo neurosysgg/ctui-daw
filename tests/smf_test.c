@@ -9,6 +9,7 @@
  * golden summary (song.txt); and a file put into a song (ui/midifile.h),
  * undone to the byte. */
 #define _POSIX_C_SOURCE 200809L
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -422,6 +423,61 @@ static void test_far(void) {
   }
 }
 
+/* m7 e5b: a file with MPE's configuration -- an upper zone of three note
+ * channels, their bend range 24 -- format 0: the zone's channels one
+ * track, their bend, pressure (poly too) and CC 74 the notes' curves, the
+ * master's controllers its lanes, the configuration none; a channel out
+ * of the zone its own track, as ever */
+static void test_mpe(void) {
+  static uint8_t b[512];
+  static const uint8_t tr[] = {
+      0x00, 0xbf, 101,  0,    0x00, 0xbf, 100,  6,    0x00, 0xbf, 6,  3,
+      0x00, 0xbe, 101,  0,    0x00, 0xbe, 100,  0,    0x00, 0xbe, 6,  24,
+      0x00, 0x90, 48,   100,  0x00, 0xee, 0x00, 0x60, 0x00, 0x9e, 60, 100,
+      0x00, 0x9d, 64,   100,  0x60, 0xad, 64,   64,   0x00, 0xbf, 7,  127,
+      0x00, 0xee, 0x00, 0x40, 0x60, 0x8e, 60,   64,   0x00, 0x8d, 64, 64,
+      0x00, 0x80, 48,   64,   0x00, 0xff, 0x2f, 0x00};
+  const uint8_t *t[] = {tr};
+  const size_t n[] = {sizeof tr};
+  const size_t len = file(b, 0, 96, t, n, 1);
+  char warn[512];
+  DAW_PROJECT *p = project_of(b, len, warn, sizeof warn);
+  if (!p) {
+    return;
+  }
+  DAW_TEST_ASSERT(strstr(warn, "MPE (upper zone, 3 note channels)") &&
+                      !strstr(warn, "poly"),
+                  "the zone said, its poly pressure taken (%s)", warn);
+  const DAW_CLIP *one = p->n_tracks == 2 ? p->tracks[0]->clips[0] : NULL;
+  const DAW_CLIP *z = p->n_tracks == 2 ? p->tracks[1]->clips[0] : NULL;
+  DAW_TEST_ASSERT(one && z && !strcmp(p->tracks[0]->name, "Channel 1") &&
+                      !strcmp(p->tracks[1]->name, "MPE") && one->n_notes == 1 &&
+                      !one->notes[0].ex && z->n_notes == 2,
+                  "two tracks: channel 1's note, the zone's two");
+  if (!z || z->n_notes != 2) {
+    daw_project_free(p);
+    return;
+  }
+  const DAW_NOTE *a = &z->notes[0], *e = &z->notes[1];
+  DAW_TEST_ASSERT(
+      z->n_ctls == 1 && z->ctls[0].kind == DAW_EV_CC && z->ctls[0].number == 7,
+      "the master's CC 7 a lane, the configuration none (%zu)", z->n_ctls);
+  DAW_TEST_ASSERT(a->pitch == 60 &&
+                      daw_note_ex_value(z, a, DAW_EXPR_PITCH, 0) == 12.0 &&
+                      daw_note_ex_value(z, a, DAW_EXPR_PITCH, 959) == 12.0 &&
+                      daw_note_ex_value(z, a, DAW_EXPR_PITCH, 960) == 0.0 &&
+                      !daw_note_ex_value(z, a, DAW_EXPR_PRESSURE, 960),
+                  "60: the bend before its on its start, +12 of 24, back to "
+                  "0 a beat in");
+  DAW_TEST_ASSERT(e->pitch == 64 &&
+                      !daw_note_ex_value(z, e, DAW_EXPR_PRESSURE, 0) &&
+                      fabs(daw_note_ex_value(z, e, DAW_EXPR_PRESSURE, 960) -
+                           64.0 / 127.0) < 1e-6 &&
+                      !daw_note_ex_value(z, e, DAW_EXPR_PITCH, 960),
+                  "64: its poly pressure its curve; 60's bend not its");
+  daw_project_free(p);
+}
+
 int main(void) {
   test_reader();
   test_build();
@@ -429,5 +485,6 @@ int main(void) {
   test_into();
   test_last_on();
   test_far();
+  test_mpe();
   return daw_test_summary();
 }

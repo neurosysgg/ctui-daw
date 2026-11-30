@@ -199,6 +199,13 @@ int daw_engine_note(DAW_ENGINE *e, uint32_t track_id, DAW_NOTE_EVENT ev);
 typedef struct {
   uint32_t track_id;
   uint8_t port, channel, play;
+  /* m7 e5a: an MPE zone (model.h's DAW_MPE_*; the channel then not looked
+   * at): a note on a member channel gets that channel's bend (times
+   * `bend` semitones, 0 DAW_MPE_BEND), pressure (channel or poly) and CC
+   * 74 as its own expressions (DAW_EV_EXPR, recorded into its curves),
+   * those sent before its on with it; the master channel's go to the
+   * track as ever */
+  uint8_t mpe, bend;
 } DAW_ENGINE_LISTENER;
 int daw_engine_midi_listen(DAW_ENGINE *e, const DAW_ENGINE_LISTENER *l,
                            size_t n);

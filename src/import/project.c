@@ -577,6 +577,13 @@ static int read_midi_in(DAW_TRACK *t, const CTUI_JSON *tv) {
   }
   const uint32_t ch = ctui_json_uint(ctui_json_get(in, "channel"), 0);
   t->midi_channel = (uint8_t)(ch <= 16 ? ch : 0);
+  /* m7 e5a: an MPE zone and its notes' bend range (none in older files) */
+  const char *mpe = ctui_json_str(ctui_json_get(in, "mpe"), "");
+  t->midi_mpe = !strcmp(mpe, "lower")   ? DAW_MPE_LOWER
+                : !strcmp(mpe, "upper") ? DAW_MPE_UPPER
+                                        : DAW_MPE_OFF;
+  const uint32_t bend = ctui_json_uint(ctui_json_get(in, "mpe_bend"), 0);
+  t->mpe_bend = (uint8_t)(bend <= 96 ? bend : 0);
   const char *mon = ctui_json_str(ctui_json_get(tv, "monitor"), "auto");
   t->monitor = !strcmp(mon, "in")    ? DAW_MONITOR_IN
                : !strcmp(mon, "off") ? DAW_MONITOR_OFF

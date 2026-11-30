@@ -276,7 +276,9 @@ size_t daw_ui_midi_listen(const DAW_PROJECT *p, uint32_t selected,
                               : t->midi_slot ? t->midi_slot
                                              : DAW_MIDI_PORT_NONE,
                               t->midi_channel <= 16 ? t->midi_channel : 0,
-                              t->monitor != DAW_MONITOR_OFF};
+                              t->monitor != DAW_MONITOR_OFF,
+                              t->midi_mpe <= DAW_MPE_UPPER ? t->midi_mpe : 0,
+                              t->mpe_bend};
   }
   return n;
 }
@@ -330,9 +332,77 @@ void daw_ui_midi_in_label(const DAW_TRACK *t, const DAW_UI_PORT *ports,
                c && c[1] ? c + 1 : t->midi_in);
     }
   }
-  if (t->midi_channel) {
+  if (t->midi_mpe == DAW_MPE_LOWER || t->midi_mpe == DAW_MPE_UPPER) {
+    snprintf(buf, cap, "%s · MPE%s", port,
+             t->midi_mpe == DAW_MPE_UPPER ? " upper" : "");
+  } else if (t->midi_channel) {
     snprintf(buf, cap, "%s · %u", port, t->midi_channel);
   } else {
     snprintf(buf, cap, "%s", port);
   }
+}
+
+/* --- MPE's configuration (m7 e5a) ---------------------------------------- */
+
+int daw_ui_mpe_seen(DAW_UI_MPE_SEEN *st, const DAW_MIDI_EVENT *ev,
+                    uint8_t *zone, uint8_t *n) {
+  if (ev->kind != DAW_MIDI_CC) {
+    return DAW_UI_MPE_NONE;
+  }
+  const uint8_t port = ev->port <= DAW_MIDI_IN_SLOTS ? ev->port : 0;
+  const uint8_t ch = ev->channel & 15;
+  const uint8_t v = (uint8_t)(ev->value * 127.0f + 0.5f);
+  switch (ev->data1) {
+  case 101: /* the RPN's MSB, then its LSB */
+    st->msb[port][ch] = v;
+    st->on[port][ch] = 1;
+    return DAW_UI_MPE_NONE;
+  case 100:
+    st->lsb[port][ch] = v;
+    st->on[port][ch] = 1;
+    return DAW_UI_MPE_NONE;
+  case 6:
+    break;
+  default:
+    return DAW_UI_MPE_NONE;
+  }
+  if (!st->on[port][ch] || st->msb[port][ch] != 0) {
+    return DAW_UI_MPE_NONE;
+  }
+  if (st->lsb[port][ch] == 6 && (ch == 0 || ch == 15)) {
+    *zone = ch == 0 ? DAW_MPE_LOWER : DAW_MPE_UPPER;
+    *n = v > 15 ? 15 : v;
+    return DAW_UI_MPE_ZONE;
+  }
+  if (st->lsb[port][ch] == 0 && ch != 0 && ch != 15) {
+    *zone = DAW_MPE_OFF;
+    *n = v;
+    return DAW_UI_MPE_BEND;
+  }
+  return DAW_UI_MPE_NONE; /* a master's own range: the instrument's */
+}
+
+int daw_ui_mpe_apply(DAW_TRACK *t, int what, uint8_t zone, uint8_t n) {
+  if (t->kind != DAW_TRACK_MIDI) {
+    return 0;
+  }
+  if (what == DAW_UI_MPE_ZONE) {
+    const uint8_t to =
+        n ? zone : (t->midi_mpe == zone ? DAW_MPE_OFF : t->midi_mpe);
+    if (to == t->midi_mpe) {
+      return 0;
+    }
+    t->midi_mpe = to;
+    return 1;
+  }
+  if (what == DAW_UI_MPE_BEND && t->midi_mpe != DAW_MPE_OFF && n >= 1 &&
+      n <= 96) {
+    const uint8_t b = n == DAW_MPE_BEND ? 0 : n;
+    if (b == t->mpe_bend) {
+      return 0;
+    }
+    t->mpe_bend = b;
+    return 1;
+  }
+  return 0;
 }

@@ -323,7 +323,8 @@ static void midi_port_lines(SCREEN *s, const DAW_TRACK *t) {
   s->n_in_choices++;
 }
 
-/* ... then its channel's: every one, 1 to 16 */
+/* ... then its channel's: every one, 1 to 16, then MPE's two zones (m7
+ * e5a: `channels` the zone) */
 static void midi_channel_lines(SCREEN *s, const DAW_TRACK *t) {
   s->n_in_choices = 0;
   for (uint32_t ch = 0; ch <= 16; ch++) {
@@ -335,7 +336,16 @@ static void midi_channel_lines(SCREEN *s, const DAW_TRACK *t) {
       snprintf(c->label, sizeof c->label, "All channels");
     }
   }
-  s->in_sel = t->midi_channel <= 16 ? t->midi_channel : 0;
+  s->in_choices[s->n_in_choices++] =
+      (DAW_UI_INPUT_CHOICE){s->in_midi_port, 0, DAW_MPE_LOWER,
+                            "MPE, lower zone (master 1, notes on 2-16)"};
+  s->in_choices[s->n_in_choices++] =
+      (DAW_UI_INPUT_CHOICE){s->in_midi_port, 0, DAW_MPE_UPPER,
+                            "MPE, upper zone (master 16, notes on 15-1)"};
+  s->in_sel = t->midi_mpe == DAW_MPE_LOWER   ? 17
+              : t->midi_mpe == DAW_MPE_UPPER ? 18
+              : t->midi_channel <= 16        ? t->midi_channel
+                                             : 0;
 }
 
 void daw_screen_open_inputs(SCREEN *s, int i) {
@@ -540,8 +550,12 @@ static void set_midi_in(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
   }
   daw_screen_edit(s, "Change the MIDI input");
   daw_edit_touch(s->h, &t->midi_channel, sizeof t->midi_channel);
+  daw_edit_touch(s->h, &t->midi_mpe, sizeof t->midi_mpe);
   daw_edit_name(s->h, &t->midi_in, name);
   t->midi_channel = ch->source == MIDI_OFF ? 0 : (uint8_t)ch->channel;
+  t->midi_mpe = ch->source == MIDI_OFF || s->in_midi != 2
+                    ? DAW_MPE_OFF
+                    : (uint8_t)ch->channels;
   daw_screen_done(s);
   s->in_midi = 0;
   daw_screen_route(s);

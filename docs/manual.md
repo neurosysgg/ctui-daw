@@ -388,8 +388,9 @@ either way (`alt+↑` `↓` a semitone, shift an eighth), 48 once a point is pas
 
 The curves belong to the note: they move, transpose, copy, paste and duplicate
 with it, and go when it's deleted. What each instrument does with them is in
-[devices](devices.md) (the Synth, FM, Sampler and Granular). Plugins and MIDI
-Outs don't get them yet.
+[devices](devices.md) (the Synth, FM, Sampler and Granular). Played from an MPE
+controller, they're [recorded](#recording-midi). Plugins and MIDI Outs don't get
+them yet.
 
 ### The song's key
 
@@ -500,7 +501,7 @@ example `● Auto All ins` or `● In TD-3 MIDI 1 · 2`. Click the input or pres
 `ctrl+shift+I` to pick one: **All ins** (every MIDI port and the computer
 keyboard, what a new track takes), **Computer keyboard** alone, one of the
 system's MIDI ports, or **No input**. Picking a port then asks for a channel:
-all of them, or 1 to 16. A port that's unplugged shows "(not here)" and takes
+all of them, 1 to 16, or an MPE zone (below). A port that's unplugged shows "(not here)" and takes
 nothing until it's back. Up to 8 ports can be picked across the project; a
 track's input is saved with it, and changing it is an undo step.
 
@@ -514,6 +515,19 @@ Which MIDI tracks hear their input:
 Monitoring **Off** means an armed track records what it hears without playing
 it. Monitoring decides only what a track hears from its input: its clips play
 either way.
+
+An MPE controller gives each note a channel of its own, so each note bends,
+presses and slides on its own. Pick **MPE, lower zone** (master channel 1,
+notes on 2 to 16) or **MPE, upper zone** (master 16, notes on 15 to 1); the
+input then shows `· MPE`. A note channel's pitch bend, pressure (channel or
+polyphonic) and CC 74 become that note's own [expressions](#a-notes-expressions):
+its pitch (48 semitones of bend, MPE's default), pressure and timbre. What the
+channel sent just before the note is where it starts. The master channel's
+messages reach the track as any channel's do. A controller that announces its
+zone (MPE's configuration message, RPN 6) sets it on the tracks hearing it,
+and one that announces its notes' bend range (RPN 0 on a note channel) sets
+that; each is an undo step. The track's instruments get the expressions as
+they come; a plugin or a MIDI Out on the track doesn't yet.
 
 ### Recording MIDI
 
@@ -530,7 +544,10 @@ clip under them as its [controller lanes](#controller-lanes), held from each val
 to the next. In each lane, the stretch recorded replaces what was there. They're
 kept only where there's a clip, so a stretch of knob turns with no notes isn't
 kept. The sustain pedal isn't a lane: it holds the notes longer. SysEx played in
-goes into the clip under it as its SysEx lane's messages, the same way.
+goes into the clip under it as its SysEx lane's messages, the same way. On an
+MPE input, each note's expressions go into its own curves, thinned (points a
+straight line passes within a twentieth of a semitone or half a percent of are
+left out); a curve that never left its rest isn't kept.
 
 Up to 16 MIDI tracks record at once.
 

@@ -192,7 +192,8 @@
  *            picked): the panel's edge names both
  *   midiin   the starter project (m3): a new MIDI track, its input
  *            picker (All ins, the keyboard, the null driver's port, No
- *            input), the port picked, then channel 2; armed, In; In undone
+ *            input), the port picked, then channel 2; armed, In; In undone;
+ *            the port again, MPE's lower zone (m7 e5a)
  *   sysex    the starter project (m5b): Edit > SysEx... (the receive
  *            box), closed; ~/Music/patch.syx from the browser: the send
  *            box, the gap up 5 ms, sent to the null driver's port
@@ -1048,7 +1049,14 @@ static const CTUI_HARNESS_STEP midiin_steps[] = {
     K("\x1b[109;7u"), D, K(CTRL_SHIFT_I), D, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
     K(CTUI_HK_ENTER), D, K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER), D,
     /* armed, its monitoring In; that undone (the input stays) */
-    K(CTRL_SHIFT_R), K(CTRL_SHIFT_O), D, K("\x1a"), D, BYE};
+    K(CTRL_SHIFT_R), K(CTRL_SHIFT_O), D, K("\x1a"), D,
+    /* m7 e5a: the picker again, its port, the lower MPE zone (15 lines
+     * past channel 2) */
+    K(CTRL_SHIFT_I), K(CTUI_HK_ENTER), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), D, K(CTUI_HK_ENTER), D, BYE};
 
 /* m5b: Edit > SysEx... (receiving: the null driver's keyboard listened
  * to), closed; the browser's patch.syx: the send box, the gap up, sent

@@ -63,6 +63,26 @@ void daw_ui_port_label(const DAW_DEVICE *d, const DAW_UI_PORT *ports, size_t n,
  * of slot k (the project's). How many slots are used. */
 size_t daw_ui_midi_in_patch(DAW_PROJECT *p, const char **out, size_t max);
 
+/* m7 e5a: MPE's configuration as a controller sends it -- RPN 6 on a
+ * zone's master channel (1 the lower's, 16 the upper's), its data entry
+ * the zone's note channels (0: the zone off), and RPN 0 on a note channel
+ * (the notes' bend range, semitones) -- picked out of the events heard,
+ * each port's channels' RPN selected as they come (the null RPN, 127 /
+ * 127, at first: DAW_UI_MPE_SEEN zeroed means none selected yet). */
+typedef struct {
+  uint8_t msb[DAW_MIDI_IN_SLOTS + 1][16], lsb[DAW_MIDI_IN_SLOTS + 1][16];
+  uint8_t on[DAW_MIDI_IN_SLOTS + 1][16]; /* one selected */
+} DAW_UI_MPE_SEEN;
+enum { DAW_UI_MPE_NONE, DAW_UI_MPE_ZONE, DAW_UI_MPE_BEND };
+/* what ev says: DAW_UI_MPE_ZONE (*zone the zone, DAW_MPE_*; *n its note
+ * channels, 0 it's off), DAW_UI_MPE_BEND (*n the semitones, *zone none),
+ * else DAW_UI_MPE_NONE */
+int daw_ui_mpe_seen(DAW_UI_MPE_SEEN *st, const DAW_MIDI_EVENT *ev,
+                    uint8_t *zone, uint8_t *n);
+/* what it does to t, which hears it: 1 t's zone or bend range changed
+ * (the caller's undo step around it), 0 nothing to do */
+int daw_ui_mpe_apply(DAW_TRACK *t, int what, uint8_t zone, uint8_t n);
+
 /* the MIDI tracks hearing the MIDI in (after daw_ui_midi_in_patch), in
  * track order, at most max: every armed one (played unless its monitor
  * is Off), every one on In; with no MIDI track armed, the selected one

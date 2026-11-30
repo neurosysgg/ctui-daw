@@ -309,12 +309,55 @@ int daw_screen_hears(const SCREEN *s, uint32_t id, uint8_t port,
   for (size_t i = 0; i < s->n_listen; i++) {
     const DAW_ENGINE_LISTENER *l = &s->listen[i];
     if (l->track_id == id) {
-      return port == 0xff ? daw_ui_hears_keys(s->p, l)
-                          : (l->port == DAW_MIDI_PORT_ANY || l->port == port) &&
-                                (!l->channel || l->channel == channel + 1);
+      return port == 0xff
+                 ? daw_ui_hears_keys(s->p, l)
+                 : (l->port == DAW_MIDI_PORT_ANY || l->port == port) &&
+                       (l->mpe || !l->channel || l->channel == channel + 1);
     }
   }
   return 0;
+}
+
+/* m7 e5a: MPE's configuration from a controller onto the tracks hearing
+ * it (inputs.h's daw_ui_mpe_seen): one undo step */
+static void mpe_heard(SCREEN *s, const DAW_MIDI_EVENT *me) {
+  uint8_t zone, n;
+  const int what = daw_ui_mpe_seen(&s->mpe_seen, me, &zone, &n);
+  if (what == DAW_UI_MPE_NONE) {
+    return;
+  }
+  int changed = 0;
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    DAW_TRACK *t = s->p->tracks[i];
+    DAW_TRACK probe = {
+        .kind = t->kind, .midi_mpe = t->midi_mpe, .mpe_bend = t->mpe_bend};
+    if (!daw_screen_hears(s, t->id, me->port, me->channel) ||
+        !daw_ui_mpe_apply(&probe, what, zone, n)) {
+      continue;
+    }
+    if (!changed++) {
+      daw_screen_edit(s, "MPE from the controller");
+    }
+    daw_edit_touch(s->h, &t->midi_mpe, sizeof t->midi_mpe);
+    daw_edit_touch(s->h, &t->mpe_bend, sizeof t->mpe_bend);
+    daw_ui_mpe_apply(t, what, zone, n);
+    if (what == DAW_UI_MPE_ZONE) {
+      snprintf(s->msg, sizeof s->msg, "%s: MPE %s from the controller.",
+               t->name,
+               t->midi_mpe == DAW_MPE_OFF     ? "off"
+               : t->midi_mpe == DAW_MPE_LOWER ? "lower zone"
+                                              : "upper zone");
+    } else {
+      snprintf(s->msg, sizeof s->msg,
+               "%s: MPE notes' bend range %u semitones, from the controller.",
+               t->name, n);
+    }
+  }
+  if (changed) {
+    daw_screen_done(s);
+    daw_screen_route(s);
+    daw_screen_reinstall(s);
+  }
 }
 
 /* the small quantum while anything may sound live */
@@ -685,6 +728,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
         daw_screen_learn_event(s, me);
       }
       s->midi_seen_ms = t;
+      mpe_heard(s, me);
       if (me->kind == DAW_MIDI_NOTE_ON || me->kind == DAW_MIDI_NOTE_OFF) {
         s->midi_held[me->data1 & 0x7f] = me->kind == DAW_MIDI_NOTE_ON;
         const DAW_TRACK *sel = daw_screen_track(s);

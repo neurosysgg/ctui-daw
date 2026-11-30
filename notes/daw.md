@@ -3275,6 +3275,61 @@ post-v0.1 order stays a draft there.
 - Left: a curve isn't recorded (e5); a note's curves aren't drawn on the
   note itself, only the `~`; several notes' curves aren't edited at once.
 
+## m7 e5: the calls (session 134; the recommended ones)
+
+- Split three ways: e5a MPE in (played live and recorded); e5b MPE out on
+  a MIDI Out, MIDI files' MPE both ways and `.dawproject`'s expressions
+  read; e5c plugins' note expressions (the scan's version bump; make
+  test-x / test-wine), last.
+- MPE in is a setting of a MIDI track's input: off, the lower zone
+  (master 1, notes on 2-16) or the upper (master 16, notes on 15-1); a
+  controller's configuration message (RPN 6) sets it on the tracks
+  hearing it, its notes' bend range (RPN 0 on a note channel) too.
+- A take's curves are thinned, as recorded automation is, to a small
+  tolerance.
+- MIDI files: a clip with curves written as MPE (the configuration
+  message, notes spread over channels 2-16, each with its bend, pressure
+  and CC 74), the rest as now; a file read as MPE only when it has the
+  configuration message.
+
+## m7 e5a built (session 134)
+
+- The engine (engine.c): DAW_ENGINE_LISTENER's mpe and bend (the command's
+  `on` carries them: bits 17-18, 19-25); a zone's listener hears every
+  channel. On a note channel (mpe_member: the lower's 2-16, the upper's
+  15-1) a bend (times the bend range, DAW_MPE_BEND 48 when 0), a channel
+  or poly pressure and CC 74 are the expressions (mpe_dim) of the live
+  notes sounding there on that port, sent to the plan as DAW_EV_EXPR with
+  the note's id and recorded (rec_expr: while the note's being recorded),
+  never as the channel's controllers; each port's channel's last values
+  (mpe_last, mpe_has) are a note's start at its on, the ones at rest left
+  out. The master channel's go as before. capture.h: DAW_CAPTURE_CTL's
+  pitch, daw_capture_expr (an entry whole before it's published).
+- The model: DAW_TRACK.midi_mpe (DAW_MPE_OFF, _LOWER, _UPPER) and mpe_bend
+  (0: 48), saved in "midi_in" ("mpe": "lower" | "upper", "mpe_bend"), an
+  undo step; the input picker's channel lines end with the two zones; the
+  input's label "· MPE" / "· MPE upper".
+- The configuration (ui/inputs.c): daw_ui_mpe_seen keeps each port's
+  channels' RPN selected (CC 101 / 100) and reads a data entry (CC 6):
+  RPN 6 on channel 1 or 16 a zone (0 note channels: off), RPN 0 on another
+  the notes' bend range; daw_ui_mpe_apply onto a track (a zone off turns
+  off only a track in that zone). screen.c's mpe_heard: from the events
+  seen, onto the tracks hearing them, one undo step ("MPE from the
+  controller"), the listeners sent again.
+- Recording (ui/record.c): the controllers' lanes leave the expressions
+  out; put_exprs puts each onto the note of its pitch sounding at its tick
+  in the clip under it (the take lane's clip), a curve the take made
+  replacing what it had, straight segments; thin_curve thins each with
+  daw_env_thin in its units (0.05 semitone, 0.005), the points left kept
+  exactly as they were, a curve that never left its rest dropped.
+- Left: one zone per track and its notes on every other channel (a
+  configuration's channel count isn't kept: a split of two zones on one
+  port needs two tracks, each its zone); no picker line for the bend range
+  (the file, or the controller's RPN 0); two notes of one pitch at once on
+  two channels record as one restruck (the take pairs by pitch); a live
+  expression reaches the live plan only (an ahead track's once it's live,
+  controllers' way); poly pressure off an MPE input still isn't recorded.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

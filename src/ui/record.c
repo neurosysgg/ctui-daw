@@ -279,7 +279,8 @@ static long take_ctls(const DAW_CAPTURE *c, int lane, int pass, int64_t a,
     const DAW_CAPTURE_CTL *e = &c->ctls[i];
     if (e->lane != lane || (pass >= 0 && e->pass != pass) || e->tick < a ||
         e->tick >= b ||
-        (punch && (e->tick < punch[0] || e->tick >= punch[1]))) {
+        (punch && (e->tick < punch[0] || e->tick >= punch[1])) ||
+        e->kind == DAW_EV_EXPR) { /* a note's: put_exprs' */
       continue;
     }
     const int k = clip(u, e->tick);
@@ -315,6 +316,141 @@ static int put_take_ctls(DAW_HISTORY *h, DAW_TRACK *t, const TAKE_CTL *v,
     i += k;
   }
   return 1;
+}
+
+/* --- a note's expressions (m7 e5a) ------------------------------------- */
+
+/* the note of pitch in cl sounding at tick (from its start; its end's
+ * tick too: an off and a last value together), the latest started; -1 */
+static int note_under(const DAW_CLIP *cl, uint8_t pitch, int64_t tick) {
+  int best = -1;
+  for (size_t i = 0; i < cl->n_notes; i++) {
+    const DAW_NOTE *n = &cl->notes[i];
+    if (n->pitch == pitch && n->start <= tick && tick <= n->start + n->length &&
+        (best < 0 || n->start >= cl->notes[best].start)) {
+      best = (int)i;
+    }
+  }
+  return best;
+}
+
+/* the thinning's tolerance in a dimension's units: a twentieth of a
+ * semitone, half a percent (recorded automation's) */
+static float tolerance(uint8_t dim) {
+  return dim == DAW_EXPR_PITCH ? 0.05f : 0.005f;
+}
+
+/* key's curve of dim in cl thinned (daw_env_thin) -- none left when it
+ * never left its rest; 0 out of memory */
+static int thin_curve(DAW_CLIP *cl, uint32_t key, uint8_t dim) {
+  size_t first;
+  const size_t n = daw_note_ex_lane(cl, key, dim, &first);
+  if (n < 2) {
+    return 1;
+  }
+  DAW_ENVELOPE e = {0};
+  e.points = malloc(n * sizeof *e.points);
+  if (!e.points) {
+    return 0;
+  }
+  const float tol = tolerance(dim);
+  int moved = 0;
+  for (size_t i = 0; i < n; i++) {
+    const DAW_NOTE_EXPR *x = &cl->ex[first + i];
+    /* scaled so the tolerance is the envelope's 0.005 */
+    e.points[i] = (DAW_AUTO_POINT){x->tick, x->value * (0.005f / tol), x->curve,
+                                   x->shape};
+    moved |= x->value > tol || x->value < -tol;
+  }
+  e.n_points = e.cap_points = n;
+  daw_env_thin(&e, 0.005f);
+  /* those left kept as they were (both by tick, a jump's two in order) */
+  size_t k = 0, j = 0;
+  for (size_t i = 0; i < n; i++) {
+    if (moved && j < e.n_points && e.points[j].tick == cl->ex[first + i].tick) {
+      cl->ex[first + k++] = cl->ex[first + i];
+      j++;
+    }
+  }
+  memmove(cl->ex + first + k, cl->ex + first + n,
+          (cl->n_ex - first - n) * sizeof *cl->ex);
+  cl->n_ex -= n - k;
+  free(e.points);
+  return 1;
+}
+
+/* MIDI lane `lane`'s expressions (pass < 0: every pass's) with ticks in
+ * [a, b) -- punch's too -- onto the notes they came with: in `only`, else
+ * t's clip under each, the note of their pitch sounding there; the curves
+ * they made thinned. How many points, -1 out of memory. */
+static long put_exprs(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *only,
+                      const DAW_CAPTURE *c, int lane, int pass, int64_t a,
+                      int64_t b, const int64_t *punch) {
+  const uint32_t n =
+      c->ctls ? atomic_load_explicit(&c->n_ctls, memory_order_acquire) : 0;
+  /* the curves made: their clip, key and dimension */
+  typedef struct {
+    DAW_CLIP *cl;
+    uint32_t key;
+    uint8_t dim;
+  } MADE;
+  MADE *made = NULL;
+  size_t n_made = 0;
+  long got = 0;
+  for (uint32_t i = 0; i < n && got >= 0; i++) {
+    const DAW_CAPTURE_CTL *e = &c->ctls[i];
+    if (e->kind != DAW_EV_EXPR || e->number >= DAW_EXPRS || e->lane != lane ||
+        (pass >= 0 && e->pass != pass) || e->tick < a || e->tick >= b ||
+        (punch && (e->tick < punch[0] || e->tick >= punch[1]))) {
+      continue;
+    }
+    const int at = only ? 0 : clip_under(t, e->tick);
+    DAW_CLIP *cl = only ? only : (at >= 0 ? t->clips[at] : NULL);
+    const int k = cl ? note_under(cl, e->pitch, e->tick - cl->start) : -1;
+    if (k < 0) {
+      continue;
+    }
+    daw_edit_touch_array(h, &cl->notes, &cl->n_notes, &cl->cap_notes,
+                         sizeof(*cl->notes));
+    daw_edit_touch_array(h, &cl->ex, &cl->n_ex, &cl->cap_ex, sizeof(*cl->ex));
+    const uint32_t key = daw_note_ex_key(cl, (size_t)k);
+    size_t m = 0;
+    while (m < n_made && (made[m].cl != cl || made[m].key != key ||
+                          made[m].dim != e->number)) {
+      m++;
+    }
+    if (m == n_made) {
+      MADE *v = realloc(made, (n_made + 1) * sizeof *v);
+      if (!v) {
+        got = -1;
+        break;
+      }
+      made = v;
+      made[n_made++] = (MADE){cl, key, e->number};
+      /* what the curve had before is the take's to replace */
+      size_t first;
+      const size_t old = daw_note_ex_lane(cl, key, e->number, &first);
+      if (old) {
+        memmove(cl->ex + first, cl->ex + first + old,
+                (cl->n_ex - first - old) * sizeof *cl->ex);
+        cl->n_ex -= old;
+      }
+    }
+    if (daw_note_ex_add(cl, key, e->number,
+                        e->tick - cl->start - cl->notes[k].start,
+                        e->value) < 0) {
+      got = -1;
+      break;
+    }
+    got++;
+  }
+  for (size_t m = 0; m < n_made && got >= 0; m++) {
+    if (!thin_curve(made[m].cl, made[m].key, made[m].dim)) {
+      got = -1;
+    }
+  }
+  free(made);
+  return got;
 }
 
 /* --- SysEx (m5c) -------------------------------------------------------- */
@@ -442,6 +578,11 @@ int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                              : put_sysex(h, t, NULL, c, lane, -1, INT64_MIN,
                                          INT64_MAX, punch, span);
   if (ns < 0) {
+    placed = -1;
+  }
+  /* the notes' own expressions (MPE's) onto them */
+  if (placed >= 0 &&
+      put_exprs(h, t, NULL, c, lane, -1, INT64_MIN, INT64_MAX, punch) < 0) {
     placed = -1;
   }
   return placed < 0 ? -1
@@ -581,6 +722,9 @@ int daw_ui_take_note_lanes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
     }
     free(cv);
     if (cl && put_sysex(h, t, cl, c, ml, (int)m, a, b, punch, NULL) < 0) {
+      cl = NULL;
+    }
+    if (cl && put_exprs(h, t, cl, c, ml, (int)m, a, b, punch) < 0) {
       cl = NULL;
     }
     made = cl ? made + 1 : -1;

@@ -66,14 +66,18 @@ typedef struct {
 /* m2: the controllers played on a MIDI lane's track while the capture runs (not
  * the pedal: it's held into the notes), each at its tick as the notes
  * are: a clip lane's kind and number (model.h's DAW_CLIP_CTL) and its
- * value as the lane holds it (0..1: a bend's rest 0.5, a program n / 127) */
+ * value as the lane holds it (0..1: a bend's rest 0.5, a program n / 127).
+ * m7 e5a: a note's expression (MPE's) too -- kind DAW_EV_EXPR, number its
+ * dimension, value as its curve holds it (a pitch in semitones), and the
+ * note's pitch (a recorded note's, sounding at the tick) */
 #define DAW_CAPTURE_CTLS 65536
 typedef struct {
   int64_t tick;
   uint8_t kind, number;
   uint16_t pass;
   float value;
-  uint8_t lane; /* the MIDI lane's (midi_track's index) */
+  uint8_t lane;  /* the MIDI lane's (midi_track's index) */
+  uint8_t pitch; /* an expression's note's */
 } DAW_CAPTURE_CTL;
 
 /* m5c: the SysEx played into a MIDI lane's track while the capture runs,
@@ -153,6 +157,10 @@ int daw_capture_note(DAW_CAPTURE *c, uint32_t lane, int64_t tick, int on,
  * and counted when the list is full); 0 dropped */
 int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
                     uint8_t number, float value);
+/* realtime: the expression dim of MIDI lane `lane`'s note of pitch at a
+ * tick (as daw_capture_ctl); 0 dropped */
+int daw_capture_expr(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t pitch,
+                     uint8_t dim, float value);
 /* realtime: a SysEx (len bytes, copied) on MIDI lane `lane` at a tick
  * (dropped and counted when there's no room); 0 dropped */
 int daw_capture_sysex(DAW_CAPTURE *c, uint32_t lane, int64_t tick,

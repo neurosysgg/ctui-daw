@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 134: m6b, MIDI files out; m7 e1-e4, MPE played and drawn (2026-11-29)
+## Session 134: m6b, MIDI files out; m7 e1-e5a, MPE played, drawn and recorded (2026-11-29)
 
 m6b's calls (notes/daw.md "m6b: the calls"), the user's picks the
 recommended ones: a track's channel is its MIDI Out's or External
@@ -86,6 +86,27 @@ test_band and test_lanes moved to the new clipboard and menu. screens.py:
 rollexpr (new; no note, then a note's two points), rolllane and rollsysex
 the menu's three new entries only, roll and rollband same. make check
 clean.
+
+e4 committed (14226ce), then e5's calls (notes/daw.md "m7 e5: the
+calls"), the user's picks the recommended ones: in, then out and files,
+then plugins; MPE a setting of a track's input (the controller's RPN 6 / 0
+setting it too); takes thinned; MIDI files' MPE written where there are
+curves and read where the file says so. e5a (notes/daw.md "m7 e5a
+built"): the listener's zone and bend range, a note channel's bend,
+pressure and CC 74 the notes' expressions there (what came before an on
+its start), recorded with their note's pitch and put onto the take's
+notes, thinned; the input picker's two zones; the configuration picked
+out of the events seen. Found on the way: thinning through a scaled
+envelope gave 12.000001 back for 12 -- the points left are kept as they
+were now.
+
+Tests: mpe_test's test_live (rt_guard: a lower zone's values before an on,
++24 and 0.7 on the first note, -12 on the second's alone, the master's
+bend the track's, the take's curves, one undo), test_thin (282 points to
+3, a pressure at rest none), test_config (RPN 6 and 0 read, onto a track
+once, a zone off, saved and read back). screens.py: midiin the picker's
+zones and "· MPE" (a step added), inputs, midirec, record, takes and
+midiout same.
 
 ## Session 133: m5c, SysEx in clips; m6a, MIDI files in (2026-11-28..29)
 

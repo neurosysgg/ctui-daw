@@ -302,7 +302,8 @@ static void test_listeners(void) {
   const float v = 100 / 127.0f;
   const int before = daw_rt_violations;
   /* a on port 2's channel 3, b on everything */
-  const DAW_ENGINE_LISTENER l[] = {{a, 2, 3, 1}, {b, DAW_MIDI_PORT_ANY, 0, 1}};
+  const DAW_ENGINE_LISTENER l[] = {{a, 2, 3, 1, 0, 0},
+                                   {b, DAW_MIDI_PORT_ANY, 0, 1, 0, 0}};
   DAW_MIDI_EVENT n1[] = {pev(0, DAW_MIDI_NOTE_ON, 60, v, 1, 2),
                          pev(300, DAW_MIDI_NOTE_OFF, 60, 0, 1, 2)};
   DAW_TEST_ASSERT(heard_as(p, l, 2, n1, 2, &b, 1, 300),
@@ -315,8 +316,8 @@ static void test_listeners(void) {
                          pev(300, DAW_MIDI_NOTE_OFF, 60, 0, 2, 0)};
   DAW_TEST_ASSERT(heard_as(p, l, 2, n3, 2, &b, 1, 300),
                   "port 2's channel 1: not a's (channel 3)");
-  const DAW_ENGINE_LISTENER none[] = {{a, DAW_MIDI_PORT_NONE, 0, 1},
-                                      {b, DAW_MIDI_PORT_ANY, 0, 0}};
+  const DAW_ENGINE_LISTENER none[] = {{a, DAW_MIDI_PORT_NONE, 0, 1, 0, 0},
+                                      {b, DAW_MIDI_PORT_ANY, 0, 0, 0, 0}};
   DAW_TEST_ASSERT(heard_as(p, none, 2, n2, 2, NULL, 0, 300),
                   "no port (the keyboard's alone) hears none, a track "
                   "recording only plays none");
@@ -325,7 +326,7 @@ static void test_listeners(void) {
                          pev(10, DAW_MIDI_CC, DAW_MIDI_CC_SUSTAIN, 1, 0, 1),
                          pev(200, DAW_MIDI_NOTE_OFF, 60, 0, 0, 0),
                          pev(700, DAW_MIDI_CC, DAW_MIDI_CC_SUSTAIN, 0, 0, 1)};
-  const DAW_ENGINE_LISTENER all[] = {{a, DAW_MIDI_PORT_ANY, 0, 1}};
+  const DAW_ENGINE_LISTENER all[] = {{a, DAW_MIDI_PORT_ANY, 0, 1, 0, 0}};
   DAW_TEST_ASSERT(heard_as(p, all, 1, pd, 4, &a, 1, 200),
                   "another channel's pedal holds nothing");
   pd[1].channel = pd[3].channel = 0;
@@ -338,7 +339,7 @@ static void test_listeners(void) {
       pev(0, DAW_MIDI_NOTE_ON, 60, v, 3, 0),
       pev(200, DAW_MIDI_NOTE_OFF, 60, 0, 1, 0),
       pev(500, DAW_MIDI_CC, DAW_MIDI_CC_ALL_NOTES_OFF, 0, 3, 1)};
-  const DAW_ENGINE_LISTENER one[] = {{a, 1, 0, 1}, {b, 3, 0, 1}};
+  const DAW_ENGINE_LISTENER one[] = {{a, 1, 0, 1, 0, 0}, {b, 3, 0, 1, 0, 0}};
   const uint32_t c200[] = {200, LEN}, c500[] = {200, 500};
   DAW_TEST_ASSERT(heard_cuts(p, one, 2, two, 3, ab, 2, c200),
                   "a pitch from two ports a note each: port 1's off ends "
@@ -354,7 +355,7 @@ static void test_listeners(void) {
                             pev(300, DAW_MIDI_NOTE_OFF, 60, 0, 4, 0)};
   DAW_TEST_ASSERT(heard_as(p, all, 1, moved, 2, &a, 1, 300),
                   "an off from another port ends the one it missed");
-  const DAW_ENGINE_LISTENER by[] = {{a, 1, 0, 1}, {b, 4, 0, 1}};
+  const DAW_ENGINE_LISTENER by[] = {{a, 1, 0, 1, 0, 0}, {b, 4, 0, 1, 0, 0}};
   DAW_MIDI_EVENT both[] = {pev(0, DAW_MIDI_NOTE_ON, 60, v, 1, 0),
                            pev(0, DAW_MIDI_NOTE_ON, 60, v, 4, 0),
                            pev(300, DAW_MIDI_NOTE_OFF, 60, 0, 4, 0)};

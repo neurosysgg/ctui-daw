@@ -390,12 +390,12 @@ int daw_engine_midi_listen(DAW_ENGINE *e, const DAW_ENGINE_LISTENER *l,
     return 0;
   }
   for (size_t i = 0; i < n; i++) {
-    send(e,
-         (CMD){.kind = CMD_MIDI_LISTEN,
-               .track_id = l[i].track_id,
-               .index = (uint32_t)i,
-               .k = (uint32_t)n,
-               .on = l[i].port | l[i].channel << 8 | (l[i].play != 0) << 16});
+    send(e, (CMD){.kind = CMD_MIDI_LISTEN,
+                  .track_id = l[i].track_id,
+                  .index = (uint32_t)i,
+                  .k = (uint32_t)n,
+                  .on = l[i].port | l[i].channel << 8 | (l[i].play != 0) << 16 |
+                        (l[i].mpe & 3) << 17 | (l[i].bend & 0x7f) << 19});
   }
   return n || send(e, (CMD){.kind = CMD_MIDI_LISTEN});
 }
@@ -428,7 +428,7 @@ size_t daw_engine_sysex_seen(DAW_ENGINE *e, uint8_t *buf, size_t cap,
 }
 
 int daw_engine_midi_track(DAW_ENGINE *e, uint32_t track_id) {
-  const DAW_ENGINE_LISTENER l = {track_id, DAW_MIDI_PORT_ANY, 0, 1};
+  const DAW_ENGINE_LISTENER l = {track_id, DAW_MIDI_PORT_ANY, 0, 1, 0, 0};
   return daw_engine_midi_listen(e, &l, track_id ? 1 : 0);
 }
 

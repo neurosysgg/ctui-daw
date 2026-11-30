@@ -1,4 +1,5 @@
 #include "capture.h"
+#include "device.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -96,8 +97,9 @@ int daw_capture_note(DAW_CAPTURE *c, uint32_t lane, int64_t tick, int on,
   return 1;
 }
 
-int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
-                    uint8_t number, float value) {
+/* an entry whole, then published */
+static int put_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
+                   uint8_t number, float value, uint8_t pitch) {
   if (!c->ctls) {
     return 0;
   }
@@ -107,10 +109,21 @@ int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
     return 0;
   }
   const uint32_t m = atomic_load_explicit(&c->n_marks, memory_order_relaxed);
-  c->ctls[n] = (DAW_CAPTURE_CTL){
-      tick, kind, number, (uint16_t)(m ? m - 1 : 0), value, (uint8_t)lane};
+  c->ctls[n] =
+      (DAW_CAPTURE_CTL){tick,  kind,          number, (uint16_t)(m ? m - 1 : 0),
+                        value, (uint8_t)lane, pitch};
   atomic_store_explicit(&c->n_ctls, n + 1, memory_order_release);
   return 1;
+}
+
+int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
+                    uint8_t number, float value) {
+  return put_ctl(c, lane, tick, kind, number, value, 0);
+}
+
+int daw_capture_expr(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t pitch,
+                     uint8_t dim, float value) {
+  return put_ctl(c, lane, tick, DAW_EV_EXPR, dim, value, pitch & 0x7f);
 }
 
 int daw_capture_sysex(DAW_CAPTURE *c, uint32_t lane, int64_t tick,

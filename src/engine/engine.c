@@ -104,6 +104,23 @@ static void rec_ctl(DAW_ENGINE *e, uint32_t track, const DAW_CTL_EVENT *ev) {
                   ev->kind == DAW_EV_CC ? (uint8_t)ev->number : 0, v);
 }
 
+/* m7 e5a: an MPE note's expression as heard while the capture runs, at
+ * the tick the notes would be -- only while its note's being recorded */
+static void rec_expr(DAW_ENGINE *e, uint32_t track, uint8_t pitch, int dim,
+                     float v) {
+  DAW_CAPTURE *c = e->cap;
+  const int lane = c ? daw_capture_midi_lane(c, track) : -1;
+  if (lane < 0 || e->cap_state != CAP_RUN || !c->ctls || !e->song ||
+      !bit(e->rec_held[lane], pitch & 0x7f)) {
+    return;
+  }
+  int64_t q = e->pos - c->midi_latency;
+  q = q < e->rec_from ? e->rec_from : q;
+  daw_capture_expr(c, (uint32_t)lane,
+                   daw_tempo_map_tick(&e->song->score->tempo, q), pitch,
+                   (uint8_t)dim, v);
+}
+
 /* the playhead about to jump (a loop's end, a locate, a tempo change):
  * the recorded notes sounding ended here, still held */
 static void rec_cut(DAW_ENGINE *e) {
@@ -368,9 +385,13 @@ static void commands(DAW_ENGINE *e) {
       break;
     case CMD_MIDI_LISTEN:
       if (c->k && c->index < DAW_ENGINE_LISTENERS) {
-        e->listen_next[c->index] = (DAW_ENGINE_LISTENER){
-            c->track_id, (uint8_t)(c->on & 0xff),
-            (uint8_t)((c->on >> 8) & 0xff), (uint8_t)((c->on >> 16) & 1)};
+        e->listen_next[c->index] =
+            (DAW_ENGINE_LISTENER){c->track_id,
+                                  (uint8_t)(c->on & 0xff),
+                                  (uint8_t)((c->on >> 8) & 0xff),
+                                  (uint8_t)((c->on >> 16) & 1),
+                                  (uint8_t)((c->on >> 17) & 3),
+                                  (uint8_t)((c->on >> 19) & 0x7f)};
       }
       if (c->index + 1 >= c->k) { /* the last: the list in place */
         e->n_listen = c->k < DAW_ENGINE_LISTENERS ? c->k : DAW_ENGINE_LISTENERS;
@@ -540,10 +561,58 @@ static void live_note(DAW_ENGINE *e, uint32_t t, const DAW_NOTE_EVENT *ev) {
   }
 }
 
-/* whether listener l hears what came on port and channel (0-15) */
+/* whether listener l hears what came on port and channel (0-15): an MPE
+ * zone's every channel (its master and its notes') */
 static int hears(const DAW_ENGINE_LISTENER *l, uint8_t port, uint8_t channel) {
   return (l->port == DAW_MIDI_PORT_ANY || l->port == port) &&
-         (l->channel == 0 || l->channel == channel + 1);
+         (l->mpe || l->channel == 0 || l->channel == channel + 1);
+}
+
+/* --- MPE (m7 e5a) ------------------------------------------------------- */
+
+/* whether channel ch (0-15) is one of l's MPE zone's notes' */
+static int mpe_member(const DAW_ENGINE_LISTENER *l, uint8_t ch) {
+  return l->mpe == DAW_MPE_LOWER   ? ch != 0
+         : l->mpe == DAW_MPE_UPPER ? ch != 15
+                                   : 0;
+}
+
+/* the expression a message is on a member channel (DAW_EXPR_*), -1 none */
+static int mpe_dim(const DAW_MIDI_EVENT *m) {
+  switch (m->kind) {
+  case DAW_MIDI_BEND:
+    return DAW_EXPR_PITCH;
+  case DAW_MIDI_PRESSURE:
+  case DAW_MIDI_POLY_PRESSURE:
+    return DAW_EXPR_PRESSURE;
+  case DAW_MIDI_CC:
+    return m->data1 == 74 ? DAW_EXPR_TIMBRE : -1;
+  default:
+    return -1;
+  }
+}
+
+/* a message's value (a bend's -1..1) as l's dimension's */
+static float mpe_value(const DAW_ENGINE_LISTENER *l, int dim, float v) {
+  return daw_expr_clamp((uint8_t)dim,
+                        dim == DAW_EXPR_PITCH
+                            ? v * (float)(l->bend ? l->bend : DAW_MPE_BEND)
+                            : v);
+}
+
+/* live note n's expression: to its track's instruments (track index t,
+ * if heard) and the take */
+static void mpe_send(DAW_ENGINE *e, const LIVE_NOTE *n, size_t t, int dim,
+                     float v) {
+  const DAW_CTL_EVENT c = {.kind = DAW_EV_EXPR,
+                           .channel = n->channel,
+                           .number = (uint16_t)dim,
+                           .value = v,
+                           .id = n->id};
+  if (n->play) {
+    daw_plan_ctl(e->song->plan, t, &c);
+  }
+  rec_expr(e, n->track, n->pitch, dim, v);
 }
 
 /* the live note of track's from port, channel and pitch; -1 none */
@@ -567,6 +636,19 @@ static void controller(DAW_ENGINE *e, const DAW_MIDI_EVENT *m, DAW_EV_KIND k) {
     size_t t;
     if (!hears(l, m->port, m->channel) ||
         !daw_engine_track_index(e->song, l->track_id, &t)) {
+      continue;
+    }
+    const int dim = mpe_member(l, m->channel) ? mpe_dim(m) : -1;
+    if (dim >= 0) { /* a note's own: to those sounding on its channel */
+      for (uint32_t j = 0; j < e->n_lnote; j++) {
+        const LIVE_NOTE *n = &e->lnote[j];
+        if (n->track == l->track_id && n->port == m->port &&
+            n->channel == m->channel &&
+            (m->kind != DAW_MIDI_POLY_PRESSURE ||
+             n->pitch == (m->data1 & 0x7f))) {
+          mpe_send(e, n, t, dim, mpe_value(l, dim, m->value));
+        }
+      }
       continue;
     }
     DAW_CTL_EVENT c = {.kind = (uint8_t)k,
@@ -646,6 +728,16 @@ static void live_on(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev, uint8_t p) {
       live_note(e, (uint32_t)t, &on);
     }
     rec_note(e, l->track_id, 1, p, ev->value);
+    if (mpe_member(l, ev->channel)) {
+      /* what its channel sent before it: where it starts (rest left be) */
+      const uint8_t has = e->mpe_has[ev->port][ev->channel];
+      for (int d = 0; d < DAW_EXPRS; d++) {
+        const float v = mpe_value(l, d, e->mpe_last[ev->port][ev->channel][d]);
+        if ((has >> d & 1) && v != 0.0f) {
+          mpe_send(e, n, t, d, v);
+        }
+      }
+    }
   }
 }
 
@@ -689,6 +781,11 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
     if (daw_plan_learn(e->song->plan, &m)) {
       return;
     }
+  }
+  const int dim = m.kind == DAW_MIDI_POLY_PRESSURE ? -1 : mpe_dim(&m);
+  if (dim >= 0) { /* an MPE note struck next takes it */
+    e->mpe_last[port][ch][dim] = m.value;
+    e->mpe_has[port][ch] |= (uint8_t)(1u << dim);
   }
   const uint16_t pedal = (uint16_t)(1u << ch);
   switch (m.kind) {

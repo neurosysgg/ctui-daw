@@ -442,6 +442,7 @@ typedef struct {
   char midi_names[128];
   long long midi_names_ms, midi_seen_ms;
   int midi_held[128];
+  DAW_UI_MPE_SEEN mpe_seen; /* m7 e5a: MPE's configuration heard */
   char midi_last[32];
   /* audio inputs (d4a): the sources the driver has (refreshed each
    * second) and as the screen's logic takes them; the patch last sent;

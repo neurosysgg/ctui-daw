@@ -101,9 +101,14 @@ channel. The order is hardware first:
     pitch / pressure / timbre lanes, one note's curve (the one selected,
     else the cursor's) edited as a controller lane; the clipboard carries
     them, a deleted note's go. Left: recorded (e5), drawn on the note
-  - [ ] e5 in and out: an MPE zone in (recorded), MPE out on a MIDI Out,
-    plugins' note expressions (the scan), .dawproject's and MIDI files'
-    expressions
+  - e5 in and out (session 134's calls: notes/daw.md "m7 e5: the calls"):
+    - [x] e5a (session 134; notes/daw.md "m7 e5a built"): an input's MPE
+      zone, set or from the controller's RPN 6 / RPN 0, played live by
+      note id, recorded into the notes' curves, thinned. Left: one zone a
+      track, no bend range line in the picker
+    - [ ] e5b MPE out on a MIDI Out; MIDI files' MPE both ways;
+      .dawproject's expressions read
+    - [ ] e5c plugins' note expressions (the scan's version bump)
 - [ ] m8 plugins' MIDI
 
 Hardware synths are at hand for testing it (the user's), and so is the

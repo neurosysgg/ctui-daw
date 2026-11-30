@@ -14,11 +14,16 @@
 #include <string.h>
 
 #include "daw_test.h"
+#include "engine/capture.h"
+#include "engine/edit.h"
 #include "engine/engine.h"
 #include "engine/instruments/synth.h"
 #include "engine/render.h"
 #include "engine/score.h"
+#include "import/project.h"
 #include "rt_guard.h"
+#include "ui/inputs.h"
+#include "ui/record.h"
 
 #define RATE 48000
 #define FPT 25 /* frames a tick at 120 BPM */
@@ -466,7 +471,239 @@ static void test_others(void) {
   free(b);
 }
 
+/* --- MPE in (e5a) ------------------------------------------------------ */
+
+static DAW_MIDI_EVENT mev(uint32_t at, uint8_t kind, uint8_t ch, uint8_t d1,
+                          float v) {
+  return (DAW_MIDI_EVENT){at, kind, ch, d1, v, 0, 0, NULL};
+}
+
+/* the logged expression of note id in dimension dim with value v */
+static int got_expr(uint32_t id, int dim, float v) {
+  for (size_t i = 0; i < n_logged; i++) {
+    const DAW_CTL_EVENT *c = &logged[i].c;
+    if (logged[i].ctl && c->kind == DAW_EV_EXPR && c->id == id &&
+        c->number == dim && fabsf(c->value - v) < 1e-4f) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* the logged on of pitch's id, 0 none */
+static uint32_t on_id(uint8_t pitch) {
+  for (size_t i = 0; i < n_logged; i++) {
+    if (!logged[i].ctl && logged[i].ev.on == 1 && logged[i].ev.pitch == pitch) {
+      return logged[i].ev.id;
+    }
+  }
+  return 0;
+}
+
+/* a lower zone played live and recorded: the values sent before a note
+ * its start, a note channel's bend (48 semitones), pressure and CC 74 its
+ * own, the master's bend the track's, two notes apart; the take's curves
+ * on its notes, thinned */
+static void test_live(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  log_device(&t->chain);
+  p->length = 16 * DAW_PPQN;
+  char err[128];
+  DAW_ENGINE *e = daw_engine_new(RATE);
+  daw_engine_install(e, p, err, sizeof err);
+  const DAW_ENGINE_LISTENER l = {t->id, DAW_MIDI_PORT_ANY, 0,
+                                 1,     DAW_MPE_LOWER,     0};
+  daw_engine_midi_listen(e, &l, 1);
+  DAW_CAPTURE *cap = daw_capture_new(0, 1);
+  cap->midi_track[0] = t->id;
+  cap->n_midi = 1;
+  daw_engine_record(e, cap);
+  daw_engine_play(e);
+  static float out[512];
+  const int before = daw_rt_violations;
+  n_logged = 0;
+  /* cycle k's events, then the cycle */
+  const DAW_MIDI_EVENT ev[][4] = {
+      {mev(0, DAW_MIDI_BEND, 1, 0, 0.25f), mev(0, DAW_MIDI_CC, 1, 74, 0.5f),
+       mev(10, DAW_MIDI_NOTE_ON, 1, 60, 1.0f)},
+      {mev(0, DAW_MIDI_BEND, 1, 0, 0.5f), mev(0, DAW_MIDI_PRESSURE, 1, 0, 0.7f),
+       mev(5, DAW_MIDI_BEND, 0, 0, 0.1f)},
+      {mev(0, DAW_MIDI_NOTE_ON, 2, 64, 1.0f),
+       mev(5, DAW_MIDI_BEND, 2, 0, -0.25f)},
+      {mev(0, DAW_MIDI_NOTE_OFF, 1, 60, 0.0f),
+       mev(0, DAW_MIDI_NOTE_OFF, 2, 64, 0.0f)}};
+  const uint32_t nev[] = {3, 3, 2, 2};
+  for (int i = 0; i < 12; i++) {
+    daw_rt_guarded = 1;
+    if (i >= 4 && i < 8) {
+      daw_engine_midi(e, ev[i - 4], nev[i - 4]);
+    }
+    daw_engine_process(e, out, 256);
+    daw_rt_guarded = 0;
+  }
+  daw_engine_stop(e);
+  daw_engine_process(e, out, 256);
+  DAW_TEST_ASSERT(daw_rt_violations == before,
+                  "nothing allocated or locked on the way");
+  const uint32_t a = on_id(60), b = on_id(64);
+  DAW_TEST_ASSERT(a && b && a != b && got_expr(a, DAW_EXPR_PITCH, 12.0f) &&
+                      got_expr(a, DAW_EXPR_TIMBRE, 0.5f),
+                  "what its channel sent before it: its start (+12, timbre "
+                  "0.5)");
+  DAW_TEST_ASSERT(got_expr(a, DAW_EXPR_PITCH, 24.0f) &&
+                      got_expr(a, DAW_EXPR_PRESSURE, 0.7f) &&
+                      got_expr(b, DAW_EXPR_PITCH, -12.0f) &&
+                      !got_expr(a, DAW_EXPR_PITCH, -12.0f),
+                  "each note's channel its own: +24 and 0.7 the first's, -12 "
+                  "the second's alone");
+  size_t bends = 0, master = 0;
+  for (size_t i = 0; i < n_logged; i++) {
+    if (logged[i].ctl && logged[i].c.kind == DAW_EV_BEND) {
+      bends++;
+      master += logged[i].c.channel == 0;
+    }
+  }
+  DAW_TEST_ASSERT(bends == 1 && master == 1,
+                  "the master's bend the track's, no note channel's (%zu)",
+                  bends);
+  daw_engine_free(e);
+
+  DAW_HISTORY *h = daw_history_new(p, 10);
+  daw_edit_begin(h, "Record", 0);
+  const int n = daw_ui_take_notes(h, p, t, cap, NULL, NULL);
+  daw_edit_end(h);
+  const DAW_CLIP *cl = t->n_clips ? t->clips[0] : NULL;
+  const DAW_NOTE *na = NULL, *nb = NULL;
+  for (size_t i = 0; cl && i < cl->n_notes; i++) {
+    na = cl->notes[i].pitch == 60 ? &cl->notes[i] : na;
+    nb = cl->notes[i].pitch == 64 ? &cl->notes[i] : nb;
+  }
+  size_t first;
+  const size_t pa =
+      na ? daw_note_ex_lane(cl, na->ex, DAW_EXPR_PITCH, &first) : 0;
+  DAW_TEST_ASSERT(n > 0 && na && nb && pa == 2 && cl->ex[first].tick == 0 &&
+                      cl->ex[first].value == 12.0f &&
+                      cl->ex[first + 1].value == 24.0f,
+                  "the take: the first note's pitch from its start, +12 then "
+                  "+24 (%zu points)",
+                  pa);
+  DAW_TEST_ASSERT(na && nb &&
+                      daw_note_ex_value(cl, na, DAW_EXPR_PRESSURE, 1000) ==
+                          (double)0.7f &&
+                      daw_note_ex_value(cl, na, DAW_EXPR_TIMBRE, 0) == 0.5 &&
+                      daw_note_ex_value(cl, nb, DAW_EXPR_PITCH, 1000) == -12.0,
+                  "its pressure and timbre, the second's own pitch");
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(t->n_clips == 0, "one undo");
+  daw_history_free(h);
+  daw_capture_free(cap);
+  daw_project_free(p);
+}
+
+/* a take's curves thinned: a straight ramp and a flat stretch to their
+ * corners, a pressure that never left its rest none */
+static void test_thin(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  daw_clip_add(t, 0, 4 * DAW_PPQN);
+  DAW_CAPTURE *cap = daw_capture_new(0, 1);
+  cap->midi_track[0] = t->id;
+  cap->n_midi = 1;
+  daw_capture_note(cap, 0, 100, 1, 60, 1.0f);
+  for (int k = 0; k <= 140; k++) { /* 0 to 9 over 900 ticks, then held */
+    const int64_t tick = 100 + 10 * k;
+    const float v = k <= 90 ? (float)k * 0.1f : 9.0f;
+    daw_capture_expr(cap, 0, tick, 60, DAW_EXPR_PITCH, v);
+    daw_capture_expr(cap, 0, tick, 60, DAW_EXPR_PRESSURE, 0.001f);
+  }
+  daw_capture_note(cap, 0, 1600, 0, 60, 0.0f);
+  DAW_HISTORY *h = daw_history_new(p, 10);
+  daw_edit_begin(h, "Record", 0);
+  daw_ui_take_notes(h, p, t, cap, NULL, NULL);
+  daw_edit_end(h);
+  const DAW_CLIP *cl = t->clips[0];
+  size_t first;
+  const size_t n = cl->n_notes ? daw_note_ex_lane(cl, cl->notes[0].ex,
+                                                  DAW_EXPR_PITCH, &first)
+                               : 0;
+  size_t pf;
+  DAW_TEST_ASSERT(
+      n == 3 && cl->ex[first + 1].tick == 900 &&
+          daw_note_ex_lane(cl, cl->notes[0].ex, DAW_EXPR_PRESSURE, &pf) == 0,
+      "282 points to 3 (the ramp's corner at 900), the pressure "
+      "at rest none (%zu)",
+      n);
+  daw_history_free(h);
+  daw_capture_free(cap);
+  daw_project_free(p);
+}
+
+/* MPE's configuration from a controller: RPN 6 on a master channel (the
+ * zone, 0 off), RPN 0 on a note channel (the bend range); a track's zone
+ * saved and read back */
+static void test_config(void) {
+  DAW_UI_MPE_SEEN st;
+  memset(&st, 0, sizeof st);
+  uint8_t zone = 9, n = 9;
+  const DAW_MIDI_EVENT six = mev(0, DAW_MIDI_CC, 0, 6, 15.0f / 127.0f);
+  DAW_TEST_ASSERT(daw_ui_mpe_seen(&st, &six, &zone, &n) == DAW_UI_MPE_NONE,
+                  "a data entry with no RPN selected: nothing");
+  const DAW_MIDI_EVENT sel[] = {mev(0, DAW_MIDI_CC, 0, 101, 0.0f),
+                                mev(0, DAW_MIDI_CC, 0, 100, 6.0f / 127.0f)};
+  daw_ui_mpe_seen(&st, &sel[0], &zone, &n);
+  daw_ui_mpe_seen(&st, &sel[1], &zone, &n);
+  DAW_TEST_ASSERT(daw_ui_mpe_seen(&st, &six, &zone, &n) == DAW_UI_MPE_ZONE &&
+                      zone == DAW_MPE_LOWER && n == 15,
+                  "RPN 6 on channel 1: the lower zone, 15 note channels");
+  DAW_TRACK t = {.kind = DAW_TRACK_MIDI};
+  DAW_TEST_ASSERT(daw_ui_mpe_apply(&t, DAW_UI_MPE_ZONE, zone, n) &&
+                      t.midi_mpe == DAW_MPE_LOWER &&
+                      !daw_ui_mpe_apply(&t, DAW_UI_MPE_ZONE, zone, n),
+                  "onto a track: once");
+  const DAW_MIDI_EVENT bsel[] = {mev(0, DAW_MIDI_CC, 3, 101, 0.0f),
+                                 mev(0, DAW_MIDI_CC, 3, 100, 0.0f),
+                                 mev(0, DAW_MIDI_CC, 3, 6, 24.0f / 127.0f)};
+  daw_ui_mpe_seen(&st, &bsel[0], &zone, &n);
+  daw_ui_mpe_seen(&st, &bsel[1], &zone, &n);
+  DAW_TEST_ASSERT(
+      daw_ui_mpe_seen(&st, &bsel[2], &zone, &n) == DAW_UI_MPE_BEND && n == 24 &&
+          daw_ui_mpe_apply(&t, DAW_UI_MPE_BEND, zone, n) && t.mpe_bend == 24,
+      "RPN 0 on a note channel: its bend range, 24");
+  const DAW_MIDI_EVENT up[] = {mev(0, DAW_MIDI_CC, 15, 101, 0.0f),
+                               mev(0, DAW_MIDI_CC, 15, 100, 6.0f / 127.0f),
+                               mev(0, DAW_MIDI_CC, 15, 6, 0.0f)};
+  for (int i = 0; i < 2; i++) {
+    daw_ui_mpe_seen(&st, &up[i], &zone, &n);
+  }
+  DAW_TEST_ASSERT(daw_ui_mpe_seen(&st, &up[2], &zone, &n) == DAW_UI_MPE_ZONE &&
+                      zone == DAW_MPE_UPPER && n == 0 &&
+                      !daw_ui_mpe_apply(&t, DAW_UI_MPE_ZONE, zone, n) &&
+                      daw_ui_mpe_apply(&t, DAW_UI_MPE_ZONE, DAW_MPE_LOWER, 0) &&
+                      t.midi_mpe == DAW_MPE_OFF,
+                  "a zone off: the other zone's track kept, its own's off");
+
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_TRACK *pt = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  pt->midi_mpe = DAW_MPE_UPPER;
+  pt->mpe_bend = 24;
+  char err[128];
+  char *text = daw_project_text(p, NULL, err, sizeof err);
+  DAW_PROJECT *q =
+      text ? daw_project_parse(text, NULL, 0, err, sizeof err, NULL, 0) : NULL;
+  DAW_TEST_ASSERT(q && q->n_tracks == 1 &&
+                      q->tracks[0]->midi_mpe == DAW_MPE_UPPER &&
+                      q->tracks[0]->mpe_bend == 24 && strstr(text, "\"mpe\""),
+                  "saved and read back: the upper zone, 24 semitones");
+  free(text);
+  daw_project_free(q);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_live();
+  test_thin();
+  test_config();
   test_score();
   test_plan();
   test_synth();

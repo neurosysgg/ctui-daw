@@ -564,6 +564,11 @@ typedef enum {
   DAW_TRACK_RETURN,
 } DAW_TRACK_KIND;
 
+/* a MIDI track's MPE zone (DAW_TRACK.midi_mpe): the lower's master
+ * channel 1, its notes on 2-16; the upper's master 16, its notes on 15-1 */
+enum { DAW_MPE_OFF, DAW_MPE_LOWER, DAW_MPE_UPPER };
+#define DAW_MPE_BEND 48 /* MPE's notes' bend range, semitones */
+
 /* a MIDI track's input that isn't a port (DAW_TRACK.midi_in) */
 #define DAW_MIDI_IN_KEYS "@keys"
 #define DAW_MIDI_IN_OFF "@none"
@@ -620,6 +625,11 @@ typedef struct DAW_TRACK {
    * still); its clips play whatever it hears. */
   char *midi_in;
   uint8_t midi_channel;
+  /* m7 e5a: an MPE zone (DAW_MPE_*: the channel above not looked at) --
+   * a note's own channel's bend, pressure and CC 74 its expressions, the
+   * master channel's the track's -- and the notes' bend range in
+   * semitones (0: MPE's 48); saved, an undo step */
+  uint8_t midi_mpe, mpe_bend;
   /* the driver's MIDI input slot its port comes in on (1-based, 0
    * none): the UI's, from daw_ui_midi_in_patch, not saved */
   uint8_t midi_slot;

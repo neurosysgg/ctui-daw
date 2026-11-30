@@ -128,7 +128,9 @@ typedef enum {
 
 typedef struct {
   CMD_KIND kind;
-  int on; /* CMD_MIDI_LISTEN's port | channel << 8 | play << 16 */
+  /* CMD_MIDI_LISTEN's port | channel << 8 | play << 16 | mpe << 17 |
+   * bend << 19 */
+  int on;
   SONG *song;
   int64_t a, b;      /* CMD_LOCATE's tick, CMD_LOOP's range */
   uint32_t track_id; /* CMD_NOTE's, CMD_MIXER's; CMD_PARAM's device id;
@@ -314,6 +316,11 @@ struct DAW_ENGINE {
   uint32_t n_lnote;
   uint32_t next_live_id; /* the last one given, DAW_NOTE_ID_LIVE off */
   uint16_t sustain[LIVE_PORTS];
+  /* m7 e5a: each port's channel's last bend (-1..1), pressure and CC 74
+   * (0..1), by DAW_EXPR_* (an MPE note takes them at its on), and which
+   * were sent (bit k dimension k) */
+  float mpe_last[LIVE_PORTS][16][DAW_EXPRS];
+  uint8_t mpe_has[LIVE_PORTS][16];
   /* MIDI going out (m4a): the output's clock (frames processed; the
    * last cycle's first frame), the graph's output latency
    * (daw_engine_midi_delay's), the queue by due, what each slot's

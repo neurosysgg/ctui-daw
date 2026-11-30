@@ -603,7 +603,7 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
     /* m3: its input when not every port's every channel, its monitoring
      * when not Auto */
     static const char *const MONITOR[] = {"auto", "in", "off"};
-    if (t->midi_in || t->midi_channel) {
+    if (t->midi_in || t->midi_channel || t->midi_mpe) {
       indent(b, in + 1);
       ctui_buf_printf(b, "\"midi_in\": {\"port\": ");
       if (t->midi_in) {
@@ -611,7 +611,15 @@ static void track(WRITER *w, CTUI_BUF *b, const DAW_TRACK *t, int in) {
       } else {
         ctui_buf_printf(b, "null");
       }
-      ctui_buf_printf(b, ", \"channel\": %u},", t->midi_channel);
+      ctui_buf_printf(b, ", \"channel\": %u", t->midi_channel);
+      if (t->midi_mpe == DAW_MPE_LOWER || t->midi_mpe == DAW_MPE_UPPER) {
+        ctui_buf_printf(b, ", \"mpe\": \"%s\"",
+                        t->midi_mpe == DAW_MPE_UPPER ? "upper" : "lower");
+      }
+      if (t->mpe_bend) {
+        ctui_buf_printf(b, ", \"mpe_bend\": %u", t->mpe_bend);
+      }
+      ctui_buf_printf(b, "},");
     }
     if (t->monitor != DAW_MONITOR_AUTO) {
       ctui_buf_printf(b, " \"monitor\": \"%s\",", MONITOR[t->monitor]);

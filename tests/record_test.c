@@ -1032,8 +1032,8 @@ static void test_midi_several(void) {
   char err[128];
   DAW_ENGINE *e = daw_engine_new(RATE);
   daw_engine_install(e, p, err, sizeof err);
-  const DAW_ENGINE_LISTENER l[] = {{a->id, 1, 0, 1},
-                                   {b->id, DAW_MIDI_PORT_ANY, 2, 0}};
+  const DAW_ENGINE_LISTENER l[] = {{a->id, 1, 0, 1, 0, 0},
+                                   {b->id, DAW_MIDI_PORT_ANY, 2, 0, 0, 0}};
   daw_engine_midi_listen(e, l, 2);
   const int before = atomic_load(&daw_rt_violations);
   DAW_CAPTURE *c = daw_capture_new(0, 1);

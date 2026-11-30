@@ -205,18 +205,28 @@ static void notes(DEV *d, DAW_BRIDGE_SHM *s, const DAW_PROCESS *p) {
   s->n_notes = n;
 }
 
-/* the block's note expressions (m7 e5c), as they came; past the block's
- * room, dropped */
-static void exprs(DAW_BRIDGE_SHM *s, const DAW_PROCESS *p) {
-  uint32_t n = 0;
-  for (uint32_t k = 0; k < p->n_ctls && n < DAW_BRIDGE_EXPRS; k++) {
+/* the block's other events as they came: its notes' expressions (m7
+ * e5c), poly pressures and SysEx (m8a); past the block's room, dropped */
+static void events(DAW_BRIDGE_SHM *s, const DAW_PROCESS *p) {
+  uint32_t n = 0, sx = 0;
+  for (uint32_t k = 0; k < p->n_ctls && n < DAW_BRIDGE_EVENTS; k++) {
     const DAW_CTL_EVENT *c = &p->ctls[k].ev;
+    const uint32_t at = p->ctls[k].offset;
     if (c->kind == DAW_EV_EXPR && c->id && c->number < DAW_EXPRS) {
-      s->exprs[n++] =
-          (DAW_BRIDGE_EXPR){p->ctls[k].offset, c->id, c->number, c->value};
+      s->events[n++] =
+          (DAW_BRIDGE_EVENT){at, DAW_EV_EXPR, c->id, c->number, c->value};
+    } else if (c->kind == DAW_EV_POLY_PRESSURE && c->number < 128) {
+      s->events[n++] = (DAW_BRIDGE_EVENT){at, DAW_EV_POLY_PRESSURE, c->id,
+                                          c->number, c->value};
+    } else if (c->kind == DAW_EV_SYSEX && c->data && c->len >= 2 &&
+               c->len <= DAW_BRIDGE_SYSEX - sx) {
+      memcpy(s->sx + sx, c->data, c->len);
+      s->events[n++] = (DAW_BRIDGE_EVENT){at, DAW_EV_SYSEX, sx, c->len, 0.0f};
+      sx += c->len;
     }
   }
-  s->n_exprs = n;
+  s->n_events = n;
+  s->n_sx = sx;
 }
 
 /* the block's parameter changes: what's waiting at its start, then its
@@ -259,6 +269,20 @@ static void changes(DEV *d, DAW_BRIDGE_SHM *s, const DAW_PROCESS *p) {
                                             norm(pl, i, p->params[k].value)};
     } else {
       mark(b, i);
+    }
+  }
+  /* m8a: a program change, its program parameter's (the bank aside) */
+  const int32_t pg = pl->program;
+  for (uint32_t k = 0; pg >= 0 && (uint32_t)pg < pl->n_params &&
+                       k < p->n_ctls && n < DAW_BRIDGE_CHANGES;
+       k++) {
+    const DAW_CTL_EVENT *c = &p->ctls[k].ev;
+    if (c->kind == DAW_EV_PROGRAM) {
+      const int32_t steps = pl->steps[pg];
+      const float v = (float)(c->number < steps ? c->number : steps);
+      b->value[pg] = v;
+      s->changes[n++] = (DAW_BRIDGE_CHANGE){p->ctls[k].offset, pl->ids[pg],
+                                            norm(pl, (uint32_t)pg, v)};
     }
   }
   s->n_changes = n;
@@ -331,7 +355,7 @@ int daw_bridge_start(void *st, const DAW_PROCESS *p) {
     put(b, k, b->in_ch[k], src, frames);
   }
   notes(d, s, p);
-  exprs(s, p);
+  events(s, p);
   changes(d, s, p);
   d->seq++;
   atomic_store_explicit(&s->request, d->seq, memory_order_release);

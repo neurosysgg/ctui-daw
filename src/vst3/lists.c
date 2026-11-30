@@ -198,7 +198,7 @@ static struct Steinberg_Vst_Event *ev_next(DAW_VST3_EVENTS *e,
 
 /* expression a onto every note of its id */
 static void nx_expr(DAW_VST3_EVENTS *e, const DAW_VST3_NX *x,
-                    const DAW_BRIDGE_EXPR *a) {
+                    const DAW_BRIDGE_EVENT *a) {
   for (uint32_t k = 0; a->dim < 3 && k < x->n; k++) {
     if (x->note[k].id != a->id) {
       continue;
@@ -245,6 +245,58 @@ static uint8_t ch_pick(const DAW_VST3_NX *x) {
   return best;
 }
 
+/* one of the block's other events: an expression as the plugin takes it
+ * (nx: as note expressions; chans: the channels' way; else none), a poly
+ * pressure (its note's noteId and channel where it has them), a SysEx as
+ * a data event of its bytes inside F0 .. F7 (JUCE's way: it adds them) */
+static void other(DAW_VST3_EVENTS *e, const DAW_BRIDGE_SHM *s, DAW_VST3_NX *x,
+                  DAW_VST3_CHANGES *c, int nx, int chans,
+                  const DAW_BRIDGE_EVENT *b) {
+  if (b->kind == DAW_EV_EXPR) {
+    if (nx) {
+      nx_expr(e, x, b);
+    }
+    for (uint32_t f = 0; chans && f < x->n; f++) {
+      if (x->note[f].id == b->id && b->dim < 3) {
+        ch_put(x, c, b->offset, x->note[f].ch, (int)b->dim, b->value);
+      }
+    }
+  } else if (b->kind == DAW_EV_POLY_PRESSURE && b->dim < 128) {
+    struct Steinberg_Vst_Event *v = ev_next(e, b->offset);
+    if (!v) {
+      return;
+    }
+    int32_t id = -1;
+    uint8_t ch = 0;
+    for (uint32_t f = 0; x && f < x->n; f++) {
+      if (x->note[f].pitch == b->dim && (!b->id || x->note[f].id == b->id)) {
+        id = x->note[f].vst;
+        ch = x->note[f].ch;
+        break;
+      }
+    }
+    v->type = Steinberg_Vst_Event_EventTypes_kPolyPressureEvent;
+    v->Steinberg_Vst_Event_polyPressure.channel = ch;
+    v->Steinberg_Vst_Event_polyPressure.pitch = (Steinberg_int16)b->dim;
+    v->Steinberg_Vst_Event_polyPressure.pressure = b->value < 0.0f   ? 0.0f
+                                                   : b->value > 1.0f ? 1.0f
+                                                                     : b->value;
+    v->Steinberg_Vst_Event_polyPressure.noteId = id;
+  } else if (b->kind == DAW_EV_SYSEX && b->dim >= 2 &&
+             b->id < DAW_BRIDGE_SYSEX && b->dim <= DAW_BRIDGE_SYSEX - b->id &&
+             s->sx[b->id] == 0xf0 && s->sx[b->id + b->dim - 1] == 0xf7) {
+    struct Steinberg_Vst_Event *v = ev_next(e, b->offset);
+    if (!v) {
+      return;
+    }
+    v->type = Steinberg_Vst_Event_EventTypes_kDataEvent;
+    v->Steinberg_Vst_Event_data.type =
+        Steinberg_Vst_DataEvent_DataTypes_kMidiSysEx;
+    v->Steinberg_Vst_Event_data.size = b->dim - 2;
+    v->Steinberg_Vst_Event_data.bytes = s->sx + b->id + 1;
+  }
+}
+
 void daw_vst3_events_from(DAW_VST3_EVENTS *e, const DAW_BRIDGE_SHM *s,
                           DAW_VST3_NX *x, DAW_VST3_CHANGES *c) {
   e->n = 0;
@@ -252,25 +304,15 @@ void daw_vst3_events_from(DAW_VST3_EVENTS *e, const DAW_BRIDGE_SHM *s,
   const int chans = x && !x->on && x->chans && c;
   const uint32_t nn =
       s->n_notes <= DAW_BRIDGE_NOTES ? s->n_notes : DAW_BRIDGE_NOTES;
-  const uint32_t ne = !nx && !chans                    ? 0
-                      : s->n_exprs <= DAW_BRIDGE_EXPRS ? s->n_exprs
-                                                       : DAW_BRIDGE_EXPRS;
+  const uint32_t ne =
+      s->n_events <= DAW_BRIDGE_EVENTS ? s->n_events : DAW_BRIDGE_EVENTS;
   uint32_t j = 0;
   for (uint32_t k = 0; k <= nn; k++) {
-    /* the expressions before this note's offset (all of them, past the
+    /* the other events before this note's offset (all of them, past the
      * last note) */
-    for (; j < ne && (k == nn || s->exprs[j].offset < s->notes[k].offset);
+    for (; j < ne && (k == nn || s->events[j].offset < s->notes[k].offset);
          j++) {
-      if (nx) {
-        nx_expr(e, x, &s->exprs[j]);
-        continue;
-      }
-      for (uint32_t f = 0; f < x->n; f++) {
-        if (x->note[f].id == s->exprs[j].id && s->exprs[j].dim < 3) {
-          ch_put(x, c, s->exprs[j].offset, x->note[f].ch, (int)s->exprs[j].dim,
-                 s->exprs[j].value);
-        }
-      }
+      other(e, s, x, c, nx, chans, &s->events[j]);
     }
     if (k == nn) {
       break;
@@ -289,10 +331,12 @@ void daw_vst3_events_from(DAW_VST3_EVENTS *e, const DAW_BRIDGE_SHM *s,
       /* the channels' way: only a note its expressions start with */
       float start[3] = {0.0f, 0.0f, 0.0f};
       int with = nx;
-      for (uint32_t q = j; chans && q < ne && s->exprs[q].offset == a->offset;
+      for (uint32_t q = j; chans && q < ne && s->events[q].offset == a->offset;
            q++) {
-        if (s->exprs[q].id == a->ev.id && a->ev.id && s->exprs[q].dim < 3) {
-          start[s->exprs[q].dim] = s->exprs[q].value;
+        const DAW_BRIDGE_EVENT *b = &s->events[q];
+        if (b->kind == DAW_EV_EXPR && b->id == a->ev.id && a->ev.id &&
+            b->dim < 3) {
+          start[b->dim] = b->value;
           with = 1;
         }
       }

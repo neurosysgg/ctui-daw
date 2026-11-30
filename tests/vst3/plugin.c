@@ -43,7 +43,9 @@ typedef unsigned useconds_t;
  *   onto the three; $DAW_TEST_PLUGIN_MPE set, none, but each channel's
  *   bend, aftertouch and CC 74 a parameter of its own, JUCE's way, the
  *   note's channel's bend and aftertouch its tuning and pressure), and
- *   "MIDI CC 7", the parameter its IMidiMapping gives
+ *   "MIDI CC 7", Program (m8a; hidden: VST3's program change, three, its
+ *   output divided by 1 + the program; a SysEx 7D 01 vv sets its level to
+ *   vv / 127), the parameter its IMidiMapping gives
  *   CC 7 (and pitch bend) on every channel, as JUCE's plugins have 2080
  *   of: its volume (1 until a change of it comes). Initialized, it ticks
  *   a timer on the host context's run loop (setHostContext's IRunLoop,
@@ -93,6 +95,7 @@ enum { P_GAIN, P_BYPASS, P_CRASH, P_HANG, P_LINKED, N_GAIN_PARAMS };
        Steinberg_Vst_NoteExpressionTypeIDs_kCustomStart)
 #define P_TICKS 13
 #define P_LATE 14
+#define P_PROGRAM 16 /* m8a: VST3's program change, three programs */
 #define SINE_LATE 64 /* the frames it says Late is */
 
 static struct Steinberg_FUnknown *host_context;
@@ -968,6 +971,7 @@ typedef struct {
    * channel, CH_PRESS + channel), as the block last sets them */
   int chans, ch;
   double ch_bend[16], ch_press[16];
+  int program;       /* m8a: its output divided by 1 + it */
   int late, latency; /* Late as processed; the frames it says, as active */
   int late_tick;     /* a state's Late, asked for at the next tick */
 } SINE;
@@ -1181,6 +1185,10 @@ static Steinberg_tresult sp_process(void *s,
   if (cc7 >= 0) {
     n->volume = cc7; /* CC 7 through its stand-in: the volume */
   }
+  const double prog = last_value(d->inputParameterChanges, P_PROGRAM);
+  if (prog >= 0) {
+    n->program = (int)(prog * 2 + 0.5);
+  }
   if (last_value(d->inputParameterChanges, P_STALL) > 0.5) {
     usleep(50000);
   }
@@ -1229,6 +1237,14 @@ static Steinberg_tresult sp_process(void *s,
         } else if (t == NX_PRESSURE) {
           n->press = v;
         }
+      } else if (x.type == Steinberg_Vst_Event_EventTypes_kDataEvent &&
+                 x.Steinberg_Vst_Event_data.type ==
+                     Steinberg_Vst_DataEvent_DataTypes_kMidiSysEx &&
+                 x.Steinberg_Vst_Event_data.size == 3 &&
+                 x.Steinberg_Vst_Event_data.bytes[0] == 0x7d &&
+                 x.Steinberg_Vst_Event_data.bytes[1] == 0x01) {
+        /* m8a: its SysEx (inside F0 .. F7): 7D 01 vv, the level vv / 127 */
+        n->level = x.Steinberg_Vst_Event_data.bytes[2] / 127.0;
       } else if (x.type == Steinberg_Vst_Event_EventTypes_kPolyPressureEvent &&
                  x.Steinberg_Vst_Event_polyPressure.pitch == n->pitch) {
         n->press = x.Steinberg_Vst_Event_polyPressure.pressure;
@@ -1244,8 +1260,8 @@ static Steinberg_tresult sp_process(void *s,
       n->press = n->ch_press[n->ch];
     }
     if (n->on && n->rate > 0) {
-      y = (float)(n->level * n->volume * n->velocity * (1 - n->press / 2) *
-                  sin(n->phase));
+      y = (float)(n->level * n->volume * n->velocity * (1 - n->press / 2) /
+                  (1 + n->program) * sin(n->phase));
       n->phase +=
           2 * M_PI * 440 * pow(2, (n->pitch + n->tune - 69) / 12.0) / n->rate;
     }
@@ -1275,16 +1291,25 @@ static Steinberg_uint32 se_rel(void *s) {
 
 static Steinberg_int32 se_count(void *s) {
   (void)s;
-  return 5;
+  return 6;
 }
 
 static Steinberg_tresult se_info(void *s, Steinberg_int32 i,
                                  struct Steinberg_Vst_ParameterInfo *p) {
   (void)s;
-  if (i < 0 || i > 4) {
+  if (i < 0 || i > 5) {
     return Steinberg_kInvalidArgument;
   }
   memset(p, 0, sizeof(*p));
+  if (i == 5) {
+    p->id = P_PROGRAM;
+    str16(p->title, "Program", 128);
+    p->stepCount = 2;
+    p->flags = Steinberg_Vst_ParameterInfo_ParameterFlags_kIsProgramChange |
+               Steinberg_Vst_ParameterInfo_ParameterFlags_kIsList |
+               Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden;
+    return Steinberg_kResultOk;
+  }
   if (i == 4) {
     p->id = P_LATE;
     str16(p->title, "Late", 128);

@@ -113,7 +113,11 @@ channel. The order is hardware first:
       expressions -- VST3's where listed, else MPE over the channels JUCE's
       MIDI mapping gives, asked at load. Left: the plugin's own MPE mode
       and bend range
-- [ ] m8 plugins' MIDI
+- m8 plugins' MIDI (session 135's calls: notes/daw.md "m8: the calls"):
+  - [x] m8a (session 135; notes/daw.md "m8a built"): poly pressure, SysEx
+    and program changes to plugins
+  - [ ] m8b a plugin's MIDI output down its chain; note-effect plugins as
+    MIDI effects
 
 Hardware synths are at hand for testing it (the user's), and so is the
 MIDI-in-on-PipeWire-1.0 check below.

@@ -98,7 +98,7 @@ static void test_types(void) {
           (p[4].flags & DAW_PARAM_HIDDEN),
       "the plugin's parameters: ids, scales, flags");
   const DAW_BRIDGE_PLUGIN *sp = sine_t->plugin;
-  DAW_TEST_ASSERT(sine_t->n_params == 5 && sp->ids[2] == 12 &&
+  DAW_TEST_ASSERT(sine_t->n_params == 6 && sp->ids[2] == 12 &&
                       (sine_t->params[2].flags & DAW_PARAM_HIDDEN) &&
                       sp->send[2] == DAW_BRIDGE_CONTROLLER && sp->send[0],
                   "a controller's stand-in (IMidiMapping's CC 7): hidden, "
@@ -646,6 +646,54 @@ static void test_sine_channels(void) {
   drop(sine_t, st);
 }
 
+/* m8a: what else a plugin's given -- a SysEx (inside F0 .. F7) at its
+ * offset, a poly pressure at its, a program change as its program
+ * parameter's (the plugin's own, VST3's kIsProgramChange) */
+static void test_sine_midi(void) {
+  if (!sine_t) {
+    return;
+  }
+  const DAW_BRIDGE_PLUGIN *pl = sine_t->plugin;
+  DAW_TEST_ASSERT(pl->program == 5, "its program parameter found (%d)",
+                  pl->program);
+  void *st = inst(sine_t, &offline, NULL, 1);
+  static float io[2][FRAMES * 2];
+  static const uint8_t SX[] = {0xf0, 0x7d, 0x01, 0x40, 0xf7};
+  const DAW_NOTE_AT on = {0, {1, 69, 1.0f, 1}};
+  const DAW_CTL_AT c1[] = {
+      {50, {.kind = DAW_EV_SYSEX, .len = sizeof SX, .data = SX}},
+      {150,
+       {.kind = DAW_EV_POLY_PRESSURE, .number = 69, .id = 1, .value = 1.0f}}};
+  const DAW_CTL_AT c2[] = {
+      {0, {.kind = DAW_EV_PROGRAM, .number = 1, .id = DAW_EV_NO_BANK}}};
+  DAW_PROCESS p = {.io = io[0],
+                   .frames = FRAMES,
+                   .notes = &on,
+                   .n_notes = 1,
+                   .transport = &tr,
+                   .ctls = c1,
+                   .n_ctls = 2};
+  sine_t->process(st, &p);
+  p = (DAW_PROCESS){
+      .io = io[1], .frames = FRAMES, .transport = &tr, .ctls = c2, .n_ctls = 1};
+  sine_t->process(st, &p);
+  int ok = 1;
+  double phase = 0;
+  for (int b = 0; b < 2; b++) {
+    for (uint32_t i = 0; i < FRAMES; i++) {
+      const double level = b || i >= 50 ? 0x40 / 127.0 : 0.5;
+      const double press = b || i >= 150 ? 1.0 : 0.0;
+      const float y =
+          (float)(level * 1.0 * 1.0 * (1 - press / 2) / (1 + b) * sin(phase));
+      phase += 2 * M_PI * 440 * pow(2, (69 - 69) / 12.0) / RATE;
+      ok &= io[b][i * 2] == y;
+    }
+  }
+  DAW_TEST_ASSERT(ok, "a SysEx and a poly pressure at their offsets, a "
+                      "program change its parameter: to the bit");
+  drop(sine_t, st);
+}
+
 /* gain plugin on a track after a voice, at x1: the track as without it;
  * at x0.5: half (a power of two: exact through the mixer) */
 #define RFRAMES 4096
@@ -1004,7 +1052,7 @@ static void test_run_loop(void) {
   }
   void *st = inst(sine_t, &offline, NULL, 1);
   DAW_BRIDGE *b = daw_bridge_of(st);
-  float plain[5] = {0};
+  float plain[6] = {0};
   int ok = 0;
   for (int i = 0; b && !ok && i < 200; i++) {
     ok = daw_vst3_bridge_get_params(b, sine_t, plain) && plain[3] == 1.0f;
@@ -1357,6 +1405,7 @@ int main(void) {
     test_sine();
     test_sine_expr();
     test_sine_channels();
+    test_sine_midi();
     test_render();
     test_overlap();
     test_realtime();
@@ -1379,6 +1428,7 @@ int main(void) {
   test_sine();
   test_sine_expr();
   test_sine_channels();
+  test_sine_midi();
   test_render();
   test_overlap();
   test_failures();

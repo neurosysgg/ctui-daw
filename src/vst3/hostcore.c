@@ -353,7 +353,7 @@ int daw_vst3_core_start(DAW_VST3_HOSTED *h, char *err, size_t cap) {
   /* the notes, and the expressions each fanned out to a chord's copies */
   if (!sync_init(h) ||
       !daw_vst3_events_init(&h->events,
-                            DAW_BRIDGE_NOTES + 2 * DAW_BRIDGE_EXPRS) ||
+                            DAW_BRIDGE_NOTES + 2 * DAW_BRIDGE_EVENTS) ||
       !daw_vst3_events_init(&h->out_events, 1024) ||
       !daw_vst3_changes_init(&h->changes, DAW_BRIDGE_CHANGES, 64) ||
       !daw_vst3_changes_init(&h->out_changes, 256, 64)) {

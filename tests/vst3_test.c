@@ -195,7 +195,7 @@ static void check_test_bundle(const DAW_VST3_BUNDLE *b, const char *how) {
                   how, linked ? linked->def : -1);
   DAW_TEST_ASSERT(strcmp(s->name, "ctui-daw Test Sine") == 0 && s->instrument &&
                       s->events == 1 && s->n_inputs == 0 && s->n_outputs == 1 &&
-                      s->n_params == 5 && s->params[0].id == 10 &&
+                      s->n_params == 6 && s->params[0].id == 10 &&
                       strcmp(s->params[0].title, "Level") == 0,
                   "%s: the sine, an instrument and its own controller", how);
   DAW_TEST_ASSERT(s->n_midi == 32 && s->midi[0].channel == 0 &&
@@ -472,10 +472,11 @@ static void test_lists(void) {
   s->notes[0] = (DAW_NOTE_AT){0, {1, 60, 1.0f, 3}};
   s->notes[1] = (DAW_NOTE_AT){0, {1, 64, 1.0f, 3}};
   s->notes[2] = (DAW_NOTE_AT){20, {0, 64, 0.0f, 3}};
-  s->n_exprs = 3;
-  s->exprs[0] = (DAW_BRIDGE_EXPR){10, 3, DAW_EXPR_PRESSURE, 0.5f};
-  s->exprs[1] = (DAW_BRIDGE_EXPR){10, 3, DAW_EXPR_PITCH, 12.0f};
-  s->exprs[2] = (DAW_BRIDGE_EXPR){10, 3, DAW_EXPR_TIMBRE, 0.5f};
+  s->n_events = 3;
+  s->events[0] =
+      (DAW_BRIDGE_EVENT){10, DAW_EV_EXPR, 3, DAW_EXPR_PRESSURE, 0.5f};
+  s->events[1] = (DAW_BRIDGE_EVENT){10, DAW_EV_EXPR, 3, DAW_EXPR_PITCH, 12.0f};
+  s->events[2] = (DAW_BRIDGE_EVENT){10, DAW_EV_EXPR, 3, DAW_EXPR_TIMBRE, 0.5f};
   daw_vst3_events_from(&e, s, &x, NULL);
   const struct Steinberg_Vst_Event *v = e.ev;
   const int ons = e.n == 7 &&

@@ -28,10 +28,11 @@
 #include "device.h"
 
 #define DAW_BRIDGE_MAGIC 0x33545356u /* "VST3" */
-#define DAW_BRIDGE_VERSION 4
+#define DAW_BRIDGE_VERSION 5
 #define DAW_BRIDGE_NOTES 256    /* note events a block carries */
 #define DAW_BRIDGE_CHANGES 1024 /* parameter changes a block carries */
-#define DAW_BRIDGE_EXPRS 512    /* note expressions a block carries */
+#define DAW_BRIDGE_EVENTS 512   /* other events a block carries */
+#define DAW_BRIDGE_SYSEX 65536  /* their SysEx's bytes, all told */
 #define DAW_BRIDGE_CHANNELS 8   /* a bus's channels the block holds */
 #define DAW_BRIDGE_CONTROLLER 2 /* DAW_BRIDGE_PLUGIN.send's: a stand-in */
 
@@ -49,14 +50,18 @@ typedef struct {
   double value;
 } DAW_BRIDGE_CHANGE;
 
-/* a note's expression (m7 e5c): its note's id (DAW_NOTE_EVENT.id), its
- * dimension (DAW_EXPR_*) and value (semitones; 0..1) */
+/* an event beside the notes, kind a DAW_EV_KIND: a note's expression (m7
+ * e5c; DAW_EV_EXPR: id its note's, dim its dimension, value semitones or
+ * 0..1), a poly pressure (m8a; DAW_EV_POLY_PRESSURE: id the note's, dim
+ * its pitch, value 0..1), a SysEx (m8a; DAW_EV_SYSEX: F0 .. F7 whole, its
+ * bytes at id in the block's sx, dim of them) */
 typedef struct {
   uint32_t offset;
+  uint32_t kind;
   uint32_t id;
   uint32_t dim;
   float value;
-} DAW_BRIDGE_EXPR;
+} DAW_BRIDGE_EVENT;
 
 /* the shared block, at the start of the mapping, the audio after it */
 typedef struct {
@@ -81,10 +86,12 @@ typedef struct {
   DAW_NOTE_AT notes[DAW_BRIDGE_NOTES];
   uint32_t n_changes;
   DAW_BRIDGE_CHANGE changes[DAW_BRIDGE_CHANGES];
-  /* the notes' expressions, in offset order: at one offset after the
-   * notes (the helper's to send as the plugin takes them) */
-  uint32_t n_exprs;
-  DAW_BRIDGE_EXPR exprs[DAW_BRIDGE_EXPRS];
+  /* the other events, in offset order: at one offset after the notes
+   * (the helper's to send as the plugin takes them), the SysEx's bytes */
+  uint32_t n_events;
+  DAW_BRIDGE_EVENT events[DAW_BRIDGE_EVENTS];
+  uint32_t n_sx;
+  uint8_t sx[DAW_BRIDGE_SYSEX];
   /* the answer: the helper's */
   uint64_t out_silence[DAW_MAX_BUSES];
 } DAW_BRIDGE_SHM;
@@ -114,6 +121,9 @@ typedef struct {
    * sent only as a block's own change (a live controller moved it),
    * never from the model (its value there is no patch's) */
   const uint8_t *send;
+  /* m8a: the parameter VST3 flags kIsProgramChange (a list of the
+   * programs), a program change's; -1 none */
+  int32_t program;
 } DAW_BRIDGE_PLUGIN;
 
 /* a bridged device's data (DAW_DEVICE.data, init's; the project's,

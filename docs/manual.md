@@ -333,7 +333,9 @@ What a note lands on gives way on its pitch.
 A clip also holds controller lanes: pitch bend, channel pressure, program
 changes, and any CC (a 14-bit CC from a file too). They play with the clip, to
 the track's instrument. A built-in device or plugin that maps a controller to a
-parameter gets it as that parameter's change. They move, copy and split with the
+parameter gets it as that parameter's change, and a plugin with a program
+parameter takes a program change as its program
+([plugins](plugins.md#midi-to-a-plugin)). They move, copy and split with the
 clip, and a locate sends each lane's value there first.
 
 The panel under the notes shows the velocities or one lane. `shift+E` goes
@@ -370,7 +372,7 @@ would have gone at MIDI's speed, and the gap after it (config.json's
 takes it out. A `.syx` elsewhere goes in from the browser: Enter on it, then `c`
 in the send box. With the mouse: drag a marker to move it, right click it to take
 it out. A message's bytes aren't edited here. The messages play to the track's
-MIDI Out or External Instrument at their times, and move, copy and split with the
+MIDI Out, External Instrument or plugin at their times, and move, copy and split with the
 clip. A locate doesn't send the ones before it again.
 
 ### A note's expressions

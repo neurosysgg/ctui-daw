@@ -3433,6 +3433,37 @@ post-v0.1 order stays a draft there.
   on other channels or buses than the first; a type's own value range
   (its valueDesc) not read; a late block's expressions dropped.
 
+## m8: the calls (session 135; the recommended ones)
+
+- In first, then out: m8a what a plugin is sent (poly pressure, SysEx,
+  program changes; the clips' and the controller's CCs, bend and channel
+  pressure already reach it through IMidiMapping, m2-m3), m8b what it sends.
+- A plugin's MIDI output goes down its chain, as a built-in MIDI effect's
+  notes do (a MIDI Out after it sends them to the hardware, an instrument
+  after it plays them); a plugin with an event output and no audio output
+  is a MIDI effect. Another track taking it as its input: not now.
+- A program change goes to the plugin as its program parameter (VST3's
+  kIsProgramChange); a plugin without one keeps its patch.
+
+## m8a built (session 135)
+
+- The bridge (engine/bridge.h, bridge.c; DAW_BRIDGE_VERSION 5): the
+  block's DAW_BRIDGE_EXPR list became DAW_BRIDGE_EVENT {offset, kind, id,
+  dim, value} -- expressions, poly pressures (dim the pitch), SysEx (id its
+  bytes' place in the block's sx pool of 64 KiB, dim their count) -- 512 a
+  block. A DAW_EV_PROGRAM is the program parameter's change at its offset
+  (DAW_BRIDGE_PLUGIN.program: the first parameter the scan's flags mark
+  kIsProgramChange with steps, sent; the number clamped to its steps, the
+  bank not sent).
+- The helper (vst3/lists.c's other()): a poly pressure as VST3's, its
+  note's noteId and channel where the table has it; a SysEx as a data
+  event of kMidiSysEx, its bytes inside F0 .. F7 (JUCE's way: its wrapper
+  adds them back), one not so framed dropped.
+- The suites' plugin: Test Sine's Program (hidden, 3, its output / (1 +
+  it)) and its SysEx 7D 01 vv (the level vv / 127).
+- Left: RPN / NRPN / 14-bit CCs and SysEx to an audio effect plugin (only
+  the instruments are the track's targets); the bank of a program change.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

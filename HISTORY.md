@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 135: m7 e5b-e5c, MPE out, in files and to plugins (2026-11-30)
+## Session 135: m7 e5b-e5c, MPE out, in files and to plugins; m8a, MIDI to plugins (2026-11-30)
 
 Session 134's e5a committed (ea5ad17; its make check clean, a comment in
 ui/inputs.h put back over its declaration). e5b's MIDI Out calls mine
@@ -53,6 +53,21 @@ clamped; none taken: no ids). tools/plugin_null.py: Surge XT's +48 curve
 at 147.5 Hz as its notes +2, 130.0 plain.
 make check clean (after make format on the suites' plugin), make test-x,
 make test-wine and tools/plugin_null.py (40 checks) clean.
+
+e5c committed (7db7ca3), then m8's calls (notes/daw.md "m8: the
+calls"), the user's picks the recommended ones: in first, then out; a
+plugin's output down its chain; a program change its program parameter.
+m8a (notes/daw.md "m8a built"): the bridge's events (version 5) carry poly
+pressure and SysEx beside the expressions, a program change the program
+parameter's change; the helper sends them as VST3's. The clips' CCs, bend
+and channel pressure were already a plugin's through IMidiMapping.
+
+Tests: bridge_test's test_sine_midi (the program parameter found; a SysEx
+at 50 and a poly pressure at 150, a program change halving the next block,
+to the bit); the sine's parameters 6 now (bridge_test, vst3_test; ASan
+caught bridge_test's and plugins_test's arrays of the sine's values still
+5 long). Lint caught the SysEx bound off by one (an id of the pool's size
+read past it). make check, test-x and test-wine clean.
 
 ## Session 134: m6b, MIDI files out; m7 e1-e5a, MPE played, drawn and recorded (2026-11-29)
 

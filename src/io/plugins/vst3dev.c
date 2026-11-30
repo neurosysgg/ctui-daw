@@ -183,8 +183,15 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
       }
     }
   }
+  int32_t program = -1;
+  for (uint32_t i = 0; i < n && program < 0; i++) {
+    program = c->params[i].flags & DAW_VST3_PROGRAM_CHANGE &&
+                      c->params[i].steps > 0 && v->send[i] == 1
+                  ? (int32_t)i
+                  : -1;
+  }
   v->pl = (DAW_BRIDGE_PLUGIN){v->bundle, v->cid,   v->vendor, n,
-                              v->ids,    v->steps, v->send};
+                              v->ids,    v->steps, v->send,   program};
   DAW_DEVICE_TYPE *t = &v->t;
   t->id = v->id;
   t->name = v->name;

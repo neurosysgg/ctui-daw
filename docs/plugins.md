@@ -59,6 +59,20 @@ Parameters that VST3's `IMidiMapping` stands in for MIDI controllers are never s
 as values. Live MIDI reaches them instead: CCs, the mod wheel, channel pressure and
 pitch bend. `ctui-daw plugins` lists what each maps.
 
+## MIDI to a plugin
+
+Besides its notes, an instrument plugin is sent:
+
+- **Controllers** (a clip's lanes, a controller's CCs, pitch bend and channel
+  pressure) as the parameters its `IMidiMapping` names for them, on channel 1.
+  RPNs, NRPNs and 14-bit CCs don't reach it.
+- **Poly pressure** as VST3's poly pressure events.
+- **SysEx** (a clip's, one played in) as VST3's SysEx data events, the bytes
+  between `F0` and `F7`, the way JUCE's plugins take them.
+- **Program changes** as its program parameter (the one VST3 marks as the
+  program change), the program's number its value; the bank is not sent. A
+  plugin without one keeps its patch.
+
 ## Note expressions
 
 A note's [expressions](manual.md#a-notes-expressions) (its pitch, pressure and

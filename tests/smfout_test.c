@@ -13,6 +13,7 @@
 
 #include "daw_test.h"
 #include "engine/automation.h"
+#include "engine/scale.h"
 #include "engine/score.h"
 #include "import/smf/smf.h"
 
@@ -517,8 +518,74 @@ static void test_mpe(void) {
   daw_project_free(p);
 }
 
+/* the song's key: every root, Major and Minor, out as a key signature and
+ * back the same; another scale writes none and reads back as none; a
+ * file's later key change said, its first key kept */
+static void test_key(void) {
+  const int major = daw_scale_find("Major"), minor = daw_scale_find("Minor");
+  int same = 0, metas = 0;
+  for (int k = 0; k < 26; k++) {
+    DAW_PROJECT *p = daw_project_new(RATE);
+    DAW_TRACK *t = p ? daw_track_add(p, "T", DAW_TRACK_MIDI, -1) : NULL;
+    DAW_CLIP *c = t ? daw_clip_add(t, 0, BAR) : NULL;
+    if (!c) {
+      DAW_TEST_ASSERT(0, "made");
+      daw_project_free(p);
+      return;
+    }
+    p->length = BAR;
+    daw_clip_note(c, 0, DAW_PPQN, 60, 0.5f);
+    p->key_root = k % 12;
+    p->key_scale = k < 12 ? major : k < 24 ? minor : daw_scale_find("Dorian");
+    uint8_t *b = NULL;
+    size_t n = 0;
+    char err[256], warn[256];
+    DAW_SMF s;
+    const int ok =
+        daw_smf_write(p, NULL, &b, &n, err, sizeof err, warn, sizeof warn) &&
+        daw_smf_parse(b, n, &s, err, sizeof err);
+    for (size_t i = 0; ok && i < s.tracks[0].n; i++) {
+      metas += s.tracks[0].ev[i].d1 == DAW_SMF_META_KEY;
+    }
+    DAW_PROJECT *q =
+        ok ? daw_smf_project(&s, RATE, err, sizeof err, NULL, 0) : NULL;
+    same += q &&
+            (k < 24 ? q->key_root == p->key_root && q->key_scale == p->key_scale
+                    : q->key_scale == 0);
+    daw_project_free(q);
+    if (ok) {
+      daw_smf_free(&s);
+    }
+    free(b);
+    daw_project_free(p);
+  }
+  DAW_TEST_ASSERT(same == 26 && metas == 24,
+                  "the key: %d of 26 back the same, %d of 24 written", same,
+                  metas);
+
+  /* C minor (3 flats), a note, then G major (1 sharp) */
+  static const uint8_t F[] = {
+      'M',  'T',  'h',  'd', 0,   0,    0,    6,    0,    0,    0,    1,
+      0,    0x60, 'M',  'T', 'r', 'k',  0,    0,    0,    0x18, 0,    0xff,
+      0x59, 2,    0xfd, 1,   0,   0x90, 0x3c, 0x40, 0x60, 0x80, 0x3c, 0,
+      0,    0xff, 0x59, 2,   1,   0,    0,    0xff, 0x2f, 0};
+  char err[256], warn[256] = "";
+  DAW_SMF s;
+  const int ok = daw_smf_parse(F, sizeof F, &s, err, sizeof err);
+  DAW_PROJECT *q =
+      ok ? daw_smf_project(&s, RATE, err, sizeof err, warn, sizeof warn) : NULL;
+  DAW_TEST_ASSERT(q && q->key_root == 0 && q->key_scale == minor &&
+                      strstr(warn, "1 key change"),
+                  "a key change: the first kept (C minor), said: \"%s\"", warn);
+  daw_project_free(q);
+  if (ok) {
+    daw_smf_free(&s);
+  }
+}
+
 int main(void) {
   test_song();
+  test_key();
   test_ramp();
   test_learn();
   test_parts();

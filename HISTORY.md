@@ -2,6 +2,35 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 136: small items -- bar ranges, library's root, MIDI files' key (2026-11-30)
+
+Session 135's m8b committed (2a808a9). Then three of the plan's small
+items and a sweep of its stale entries:
+
+- Bar ranges: `export --range A-B` took B as the end's bar start, `play
+  --loop A-B` took B in. The user's call: inclusive for both
+  (cli_play.c's daw_cli_bar_range, used by the audio and MIDI exports and
+  play); `A-A` a bar for both (play refused it). Checked by hand on a beta
+  corpus project at 140 BPM: 1-1 and 3-3 1.714 s, 1-2 3.429 s.
+- `ctui-daw library` without a ROOT reads config's "projects", as the
+  screen does (daw_screen_projects_root moved from screen_internal.h to
+  screen.h). Checked with a scratch XDG_CONFIG_HOME: 35 projects read; none
+  configured, ~/Music/ctui-daw as before.
+- MIDI files' key: the first key signature becomes the song's key (major
+  or minor; a later change counted in the report); out, a Major or Minor
+  key as a key signature at 0 (other scales none), sharps -5 .. 6.
+  Into the song from the browser takes no key, as it takes no tempo.
+- PLAN.md's oldest leftovers checked against the code: offset-0 events,
+  the control port, duplex, tails, tempo ramps / count-in / punch, the
+  roll's CC lanes, the one recording track, All Channels gone (done since);
+  the delay's maximum 4 s now.
+
+Tests: smfout_test's test_key (24 keys round trip, Dorian writes none and
+reads none; a hand-made file's G major after C minor: the first kept,
+said). `tools/fuzz.py smf` 180 s (8359 -> 9510), `all --replay` clean.
+CHANGELOG.md has an Unreleased section now (the range is a change a script
+notices).
+
 ## Session 135: m7 e5b-e5c, MPE out, in files and to plugins; m8, plugins' MIDI (2026-11-30)
 
 Session 134's e5a committed (ea5ad17; its make check clean, a comment in

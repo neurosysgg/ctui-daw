@@ -102,8 +102,8 @@ Options:
 .IR N ].
 The file's kind comes from its extension. 24 bits by default, with TPDF dither
 at 16 and 24.
-.B \-\-range 1\-5
-is four bars, from the start of bar 1 to the start of bar 5.
+.B \-\-range 1\-4
+is four bars, bar 1 through bar 4.
 .B \-\-stems
 also writes a file for every track, group and return. Normalizing renders twice.
 .TP
@@ -164,7 +164,9 @@ is
 or
 .BR runs .
 .I ROOT
-defaults to
+defaults to the projects folder: config.json's
+.BR projects ,
+else
 .BR ~/Music/ctui-daw .
 .TP
 .BI "library save " "N NAME" " \fR[\fB\-\-kind \fIKIND\fR] [\fIROOT\fR]"

@@ -216,17 +216,20 @@ A Standard MIDI File (`.mid`, `.midi`, `.smf`, `.kar`), format 0, 1 or 2.
 - **Time.** The tempo map comes across exactly, with its time signatures. Markers
   become markers. A file timed in SMPTE frames plays at 120 BPM, its tempos
   ignored.
+- **Key.** The first key signature becomes the song's
+  [key](manual.md#the-songs-key), major or minor. The song has one key, so a
+  later change of key is left out, and the report counts it.
 - **Damage.** A track cut short keeps what came before the cut. Bytes that make no
   event are skipped. The report counts both.
 
 From the browser, Enter puts the file into the open song at the cursor. A file of
 one track becomes a clip on the selected MIDI track, or on a new track if none is
 selected. The Synth goes on the track if its chain is empty. A file with more tracks
-adds each as a new track. The song's tempo stays: the notes keep their beats.
+adds each as a new track. The song's tempo and key stay: the notes keep their beats.
 
 The other way, File > Export MIDI... and `ctui-daw export SONG OUT.mid` write a
 MIDI file ([manual.md](manual.md#midi-files)). Read back in, it gives the same
-notes, controllers, SysEx, note expressions and tempo map, though a lane's first
+notes, controllers, SysEx, note expressions, tempo map and key, though a lane's first
 value now comes at its clip's start.
 
 ## .utrk

@@ -98,7 +98,7 @@ The file's kind comes from its extension: `.flac` is FLAC, `.mid` (`.midi`,
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--range A-B` | the whole song, with its tail | from the start of bar A to the start of bar B, so `1-5` is four bars. If B isn't after A, or A is under 1, the whole song |
+| `--range A-B` | the whole song, with its tail | bar A through bar B, inclusive, so `1-4` is four bars. If B is before A, or A is under 1, the whole song |
 | `--bits` | 24 | 16, 24, or 32 for float, which is WAV only |
 | `--rate HZ` | the project's | converted to this rate |
 | `--no-dither` | dither on | TPDF dither applies at 16 and 24 bits |
@@ -126,7 +126,7 @@ tracks, automation with no learned CC, MIDI effects not applied) goes to stderr
 a line each, and the file's path to stdout. Exit 1 if there is no MIDI to write.
 
 ```sh
-ctui-daw export song song.mid --range 9-17
+ctui-daw export song song.mid --range 9-16
 ```
 
 ## tree
@@ -214,8 +214,8 @@ ctui-daw library save N NAME [--kind KIND] [ROOT]
 ```
 
 What recurs through a folder of projects, ranked. KIND is `tracks`, `racks`,
-`devices` or `runs`; anything else means all of them. ROOT defaults to
-`~/Music/ctui-daw` (these commands don't read config.json's `projects`). `save`
+`devices` or `runs`; anything else means all of them. ROOT defaults to the
+projects folder: config.json's `projects`, else `~/Music/ctui-daw`. `save`
 writes the N-th row of `list`, for the same KIND, as a preset, with what varies
 on macros.
 

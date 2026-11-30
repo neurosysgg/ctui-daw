@@ -11,6 +11,7 @@
 
 #include "engine/automation.h"
 #include "engine/midi.h"
+#include "engine/scale.h"
 
 static void say(char *warn, size_t len, const char *fmt, ...) {
   if (!warn || !len) {
@@ -90,8 +91,8 @@ static int by_tick(const void *a, const void *b) {
   return x->order < y->order ? -1 : (x->order > y->order);
 }
 
-/* every track's tempos, meters and markers, in the order they come; 0 out
- * of memory */
+/* every track's tempos, meters, markers and its first key signature (the
+ * song has one key), in the order they come; 0 out of memory */
 static int conductor(DAW_PROJECT *p, const DAW_SMF *s, char *warn,
                      size_t warnlen) {
   size_t n = 0;
@@ -100,7 +101,8 @@ static int conductor(DAW_PROJECT *p, const DAW_SMF *s, char *warn,
       const DAW_SMF_EVENT *e = &s->tracks[t].ev[i];
       n += e->status == 0xff && (e->d1 == DAW_SMF_META_TEMPO ||
                                  e->d1 == DAW_SMF_META_METER ||
-                                 e->d1 == DAW_SMF_META_MARKER);
+                                 e->d1 == DAW_SMF_META_MARKER ||
+                                 e->d1 == DAW_SMF_META_KEY);
     }
   }
   TIMED *v = malloc((n ? n : 1) * sizeof *v);
@@ -113,7 +115,8 @@ static int conductor(DAW_PROJECT *p, const DAW_SMF *s, char *warn,
       const DAW_SMF_EVENT *e = &s->tracks[t].ev[i];
       if (e->status == 0xff && (e->d1 == DAW_SMF_META_TEMPO ||
                                 e->d1 == DAW_SMF_META_METER ||
-                                e->d1 == DAW_SMF_META_MARKER)) {
+                                e->d1 == DAW_SMF_META_MARKER ||
+                                e->d1 == DAW_SMF_META_KEY)) {
         v[n] = (TIMED){e->tick, (uint32_t)n, e};
         n++;
       }
@@ -121,7 +124,7 @@ static int conductor(DAW_PROJECT *p, const DAW_SMF *s, char *warn,
   }
   qsort(v, n, sizeof *v, by_tick);
   uint32_t us = 500000, num = 4, den = 4;
-  int ok = 1, bad_meter = 0, tempos = 0;
+  int ok = 1, bad_meter = 0, tempos = 0, key = -1, key_changes = 0;
   for (size_t i = 0; ok && i < n;) {
     const int64_t tick = v[i].tick;
     const uint32_t was_us = us, was_num = num, was_den = den;
@@ -144,6 +147,14 @@ static int conductor(DAW_PROJECT *p, const DAW_SMF *s, char *warn,
         char name[128];
         text_of(s, e, name, sizeof name);
         ok = daw_marker_add(p, tick, name[0] ? name : "Marker");
+      } else if (e->d1 == DAW_SMF_META_KEY && e->len >= 2) {
+        /* sharps (+) or flats (-), then major (0) or minor (1) */
+        const int sf = (int8_t)d[0], mi = d[1];
+        if (sf >= -7 && sf <= 7 && mi <= 1) {
+          const int k = mi << 4 | ((sf * 7 % 12 + 12 + (mi ? 9 : 0)) % 12);
+          key_changes += key >= 0 && k != key;
+          key = key < 0 ? k : key;
+        }
       }
     }
     if (ok && (tick == 0 || us != was_us || num != was_num || den != was_den)) {
@@ -152,6 +163,15 @@ static int conductor(DAW_PROJECT *p, const DAW_SMF *s, char *warn,
     }
   }
   free(v);
+  if (key >= 0) {
+    const int sc = daw_scale_find(key >> 4 ? "Minor" : "Major");
+    p->key_root = key & 15;
+    p->key_scale = sc > 0 ? sc : 0;
+  }
+  if (key_changes) {
+    say(warn, warnlen, "%d key change%s: the first key kept", key_changes,
+        key_changes == 1 ? "" : "s");
+  }
   if (s->smpte) {
     say(warn, warnlen, "timed in SMPTE frames: played at 120 BPM%s",
         tempos ? " (its tempos ignored)" : "");

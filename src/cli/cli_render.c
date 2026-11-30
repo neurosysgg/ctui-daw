@@ -205,9 +205,10 @@ static int export_midi(int argc, char **argv) {
     return 1;
   }
   DAW_SMF_OUT o = {0, 0, NULL};
-  if (to_bar > from_bar && from_bar >= 1) {
-    o.from = daw_cli_bar_tick(p, from_bar);
-    o.to = daw_cli_bar_tick(p, to_bar);
+  int64_t span[2];
+  if (daw_cli_bar_range(p, from_bar, to_bar, span)) {
+    o.from = span[0];
+    o.to = span[1];
   }
   char err[512], warn[1024];
   const int ok =
@@ -290,9 +291,10 @@ int daw_cli_cmd_export(int argc, char **argv) {
   if (!p) {
     return 1;
   }
-  if (to_bar > from_bar && from_bar >= 1) {
-    set.from = daw_cli_bar_tick(p, from_bar);
-    set.to = daw_cli_bar_tick(p, to_bar);
+  int64_t span[2];
+  if (daw_cli_bar_range(p, from_bar, to_bar, span)) {
+    set.from = span[0];
+    set.to = span[1];
   }
   char err[512];
   DAW_HOST host = {.pool = render_pool(threads)};

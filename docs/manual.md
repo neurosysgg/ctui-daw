@@ -1009,8 +1009,9 @@ written at once, nothing rendered. The status line says what was left out.
 
 The file is format 1 at 960 ticks a quarter note:
 
-- **The first track** holds the tempo map with its time signatures, and the
-  markers (not for a clip). A tempo ramp is written as its steps, a tempo each.
+- **The first track** holds the tempo map with its time signatures, the song's
+  key if its scale is Major or Minor (a key signature can't say the others),
+  and the markers (not for a clip). A tempo ramp is written as its steps, a tempo each.
 - **Every MIDI track** with something in the range gets a track of its own,
   named as it is: its clips' notes, their [controller lanes](#controller-lanes) as
   they play (each lane's value at its clip's start, then each change), and their

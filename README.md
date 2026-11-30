@@ -40,8 +40,6 @@ files, FL Studio projects and MIDI files, and exporting MIDI files.
 - ctui-daw doesn't reconnect after PipeWire restarts. Restart it too.
 - Keys can't be rebound.
 - The master track's devices aren't shown on the screen.
-- `export --range A-B` stops at the start of bar B, while `play --loop A-B`
-  plays bar B too.
 - A plugin's state in an autosave is the last one it reported, so a change made
   only in its editor isn't in an autosave until the plugin reports one.
 

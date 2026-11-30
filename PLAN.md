@@ -84,7 +84,7 @@ channel. The order is hardware first:
   - [x] m6a in (session 133; notes/daw.md "m6a built"): the reader (fuzzed
     `smf`), SONG, `ctui-daw import`, the browser's Enter into the song, a
     golden. Left: no "open as a project" on the screen; RPN / NRPN as raw
-    CCs; key signatures not taken
+    CCs; a key change past the first
   - [x] m6b out (session 134; notes/daw.md "m6b: the calls", "m6b
     built"): `ctui-daw export SONG OUT.mid`, File > Export MIDI..., a MIDI
     clip's menu; format 1, a track's channel its MIDI Out's / input's / 1,
@@ -175,8 +175,7 @@ Open from the beta:
   output not shown on its strip or header; context-dependent menus (a
   major feature).
 - Rough edges (the README says them): the master's devices aren't on the
-  screen; `export --range A-B` stops at B's start, `play --loop A-B` takes B
-  in; `ctui-daw library` ignores config's "projects".
+  screen.
 - The device view (notes/daw-gui.md): g1-g2 done (sessions 120-125); g3 a
   device in a window of its own (EQ, analyzers: how is open, the note), g4
   the window's own frame (needs the link to carry move / resize: ctui's and
@@ -491,8 +490,7 @@ From the steps' leftovers:
 - Live controllers to plugins (d6e's leftovers): they go only to the
   MIDI track's instruments (as the built-ins' do), on channel 1's
   mappings, never from clips (clips hold notes; CC lanes would be
-  automation); sustain stays the DAW's (held notes), not sent; poly
-  pressure and VST3's note expressions not sent.
+  automation); sustain stays the DAW's (held notes), not sent.
 
 - The plugins' editors (d6d's leftovers): no Wayland view yet (a
   plugin offering `WaylandSurfaceID` would be asked first: none here
@@ -632,10 +630,8 @@ From the steps' leftovers:
   the notes); the main lane's clips carry no take colour; a MIDI loop's
   passes become lanes beside the overdub (Ableton's overdub switch
   isn't there: both kept); take lanes come in from no .dawproject.
-- MIDI recording (d4c's leftovers): notes only -- controllers, pitch
-  bend, pressure and the pedal aren't recorded (the pedal's held into
-  the notes' lengths; clip envelopes are d5); only one MIDI track
-  records (the first armed); MIDI in's own filter makes its notes up to
+- MIDI recording (d4c's leftovers): the pedal isn't recorded (it's held
+  into the notes' lengths); MIDI in's own filter makes its notes up to
   a cycle late, not compensated (the keyboard's are on time); a take
   over no clip with no notes makes none (Ableton makes an empty one);
   a take's notes are drawn once it's done (the lanes show it red
@@ -750,14 +746,9 @@ From the steps' leftovers:
   loaded with a sampler focused (not a pad) makes a new track rather
   than replacing its keymap; FL's .fst presets aren't read.
 
-- MIDI in (d2c's leftovers): every channel of every keyboard plays the
-  selected track (Ableton's "All Channels", no arm or per-track input
-  yet); poly pressure isn't routed (no event for it, no keyboard here sends
-  it);
-  stop and locate end live notes too (they share the held set); a note
+- MIDI in (d2c's leftovers): stop and locate end live notes too (they share the held set); a note
   lands a cycle late when the graph runs the MIDI filter after the
-  stream (same offsets: steady, not jittery); no MIDI clock, no
-  recording (d4). The screen's MIDI path itself is checked on the
+  stream (same offsets: steady, not jittery). The screen's MIDI path itself is checked on the
   private PipeWire through the driver (`make test-pw`), not the screen.
 
 - The LFO editor (session 23): 32 points an LFO; one point selected at a
@@ -799,8 +790,7 @@ From the steps' leftovers:
   console's taper later); notes go to the selected track only, a switch
   ends the held ones.
 
-- The piano roll (d3c's leftovers): no CC / pitch-bend lanes (with
-  automation, d5), no fold to the keys in use (or to the song's scale),
+- The piano roll (d3c's leftovers): no fold to the keys in use (or to the song's scale),
   one clip at a time, the clip's length not set from it (its end trims in the
   Arrangement); a pitch a row, so an octave and a bit in view at the
   default height (the line over it drags taller).
@@ -808,28 +798,16 @@ From the steps' leftovers:
   (Ableton's rule); trimmed notes stay in the clip, hidden (a start
   before 0 or past its length); a split partitions them. The `.utrk`
   importer still makes one clip per lane for the whole song.
-- utracker's automation (per-pattern breakpoints) isn't imported; it
-  comes with automation lanes (d5).
-- Tails are reported but nothing uses them yet (stopping a silent
-  tail, freeze: d9d).
-- The delay's maximum (2 s) is fixed by its type's `size()`.
-- Events reach devices at offset 0 only (the engine cuts its blocks at
-  notes); the offsets are there for MIDI in (d2c) and automation (d5).
-  A full queue (128 notes, 64+ changes an instance a block) drops and
-  counts (daw_plan_dropped), shown nowhere yet.
-- MIDI in (d2): the PipeWire node's control port (UMP,
-  `spa/control/ump-utils.h`) into the cycle; live notes now come only
-  through daw_engine_note, at the next cycle's start.
-- Duplex for recording (d4): the driver is a playback pw_stream, since
-  WirePlumber doesn't link a pw_filter (HISTORY.md session 2). Capture
-  in the same cycle wants either a filter that links its own ports to
-  the default devices (JACK-style, following the default) or a capture
-  stream in the same driver group. Weigh at d4.
+- utracker's automation (per-pattern breakpoints) isn't imported (the
+  import says so).
+- The delay's maximum (4 s) is fixed by its type's `size()`.
+- A full event queue (128 notes, 64+ changes an instance a block) drops
+  and counts (daw_plan_dropped), shown nowhere yet.
 - `make test-pw` can't see the session manager's side (its script links
   the ports): a driver change gets a check on the real graph with a
   silent probe too.
 - The driver doesn't reconnect after a PipeWire restart; the engine
   runs only at the project's rate (the node asks for it with
   node.rate; resampling later).
-- The engine publishes meters for 256 tracks (DAW_ENGINE_METERS).
-- Tempo ramps; pre-roll / count-in and punch (d4).
+- The engine publishes meters for 256 tracks and the master
+  (DAW_ENGINE_METERS).

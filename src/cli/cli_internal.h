@@ -45,6 +45,9 @@ int daw_cli_cmd_export(int argc, char **argv);
 
 /* cli_play.c */
 int64_t daw_cli_bar_tick(const DAW_PROJECT *p, int64_t bar);
+/* --range / --loop's A-B: bar A's start to bar B's end, B included; 0
+ * (out untouched) when A is under 1 or B before A */
+int daw_cli_bar_range(const DAW_PROJECT *p, int a, int b, int64_t out[2]);
 int daw_cli_cmd_play(int argc, char **argv);
 int daw_cli_cmd_screen(int argc, char **argv);
 int daw_cli_cmd_latency(int argc, char **argv);

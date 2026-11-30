@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "engine/automation.h"
+#include "engine/scale.h"
 #include "engine/score.h"
 #include "import/files.h"
 
@@ -559,9 +560,19 @@ static uint32_t us_of(DAW_TEMPO t, uint32_t rate) {
   return us < 1 ? 1 : us > 0xffffff ? 0xffffff : (uint32_t)us;
 }
 
-/* the tempo map over [from, to) and the markers there (markers: 1) */
+/* the tempo map over [from, to), the song's key (Major or Minor: what a
+ * key signature says) and the markers there (markers: 1) */
 static void conductor(EVS *v, const DAW_PROJECT *p, int64_t from, int64_t to,
                       int markers) {
+  const int minor = p->key_scale == daw_scale_find("Minor");
+  if ((minor || p->key_scale == daw_scale_find("Major")) &&
+      p->key_root >= 0 && p->key_root < 12) {
+    /* its major's sharps, -5 (Db) .. 6 (F#): 7 a fifth, its own inverse */
+    const int major = (p->key_root + (minor ? 3 : 0)) % 12;
+    const int sf = (major * 7 + 5) % 12 - 5;
+    const uint8_t d[2] = {(uint8_t)(int8_t)sf, (uint8_t)minor};
+    meta(v, 0, DAW_SMF_META_KEY, d, 2, 1);
+  }
   uint32_t us = 0, num = 0, den = 0;
   for (size_t i = 0; i < p->tempo.n; i++) {
     const DAW_TEMPO_SEG *g = &p->tempo.segs[i];

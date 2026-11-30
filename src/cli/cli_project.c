@@ -22,6 +22,7 @@
 #include "import/utrk.h"
 #include "io/plugins/plugins.h"
 #include "ui/projects.h"
+#include "ui/screen/screen.h"
 
 /* the project's commands: save, import, tree, pack, unpack, map, and the
  * loading they and the others share */
@@ -372,7 +373,11 @@ int daw_cli_cmd_library(int argc, char **argv) {
     }
   }
   char root[4096], cache[4096], err[512];
-  daw_projects_root(root_arg, root, sizeof root);
+  if (root_arg) {
+    daw_projects_root(root_arg, root, sizeof root);
+  } else {
+    daw_screen_projects_root(root, sizeof root);
+  }
   const int cached = daw_library_cache(cache, sizeof cache);
   DAW_LIBRARY *l =
       daw_library_scan(root, cached ? cache : NULL, err, sizeof err);

@@ -10,6 +10,7 @@
  * Arrangement's files' functions are in screen_devices_internal.h and
  * screen_arrange_internal.h, included below in their place */
 
+#include "screen.h"
 #include "screen_state_internal.h"
 
 /* --- screen.c ---------------------------------------------------------- */
@@ -28,8 +29,6 @@ void daw_screen_loads_wait(SCREEN *s);
 #define SEARCH_KEY 3
 /* ... of a project packed behind (the Projects view's p) */
 #define PACK_KEY 2
-/* the projects folder: config.json's "projects", else ~/Music/ctui-daw */
-void daw_screen_projects_root(char *out, size_t cap);
 /* the browser's Plugins place given what's known now (at start, when the
  * scan behind finishes) */
 void daw_screen_plugins(SCREEN *s);

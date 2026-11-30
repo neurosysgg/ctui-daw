@@ -3,6 +3,15 @@
 What changed from one release to the next, for people using ctui-daw. The
 project's working log, session by session, is [HISTORY.md](HISTORY.md).
 
+## Unreleased
+
+### Changed
+
+- `export --range A-B` includes bar B, as `play --loop A-B` does: four bars from
+  the top are `1-4` (they were `1-5`). A single bar, `A-A`, is a range for both.
+- `ctui-daw library` without a ROOT reads the config's `projects` folder, as the
+  screen does.
+
 ## 0.1.0-beta (2026-11-28)
 
 The first public release: a beta. It's been used daily for real projects, but it

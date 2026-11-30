@@ -132,6 +132,15 @@ int64_t daw_cli_bar_tick(const DAW_PROJECT *p, int64_t bar) {
   return lo;
 }
 
+int daw_cli_bar_range(const DAW_PROJECT *p, int a, int b, int64_t out[2]) {
+  if (a < 1 || b < a) {
+    return 0;
+  }
+  out[0] = daw_cli_bar_tick(p, a);
+  out[1] = daw_cli_bar_tick(p, (int64_t)b + 1);
+  return 1;
+}
+
 static float db(float a) { return udsp_analyze_dbfs(a); }
 
 /* a line rewritten in place on a terminal, else a line a second */
@@ -274,11 +283,9 @@ int daw_cli_cmd_play(int argc, char **argv) {
   }
 
   const double cpu0 = cpu_s();
-  int looping = loop_to > loop_from && loop_from >= 1;
   int64_t loop[2] = {0, p->length};
+  int looping = daw_cli_bar_range(p, loop_from, loop_to, loop);
   if (looping) {
-    loop[0] = daw_cli_bar_tick(p, loop_from);
-    loop[1] = daw_cli_bar_tick(p, loop_to + 1);
     daw_engine_loop(e, 1, loop[0], loop[1]);
   }
   daw_engine_metronome(e, metronome);

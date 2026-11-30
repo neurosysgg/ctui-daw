@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 135: m7 e5b, MPE out and in files (2026-11-30)
+## Session 135: m7 e5b-e5c, MPE out, in files and to plugins (2026-11-30)
 
 Session 134's e5a committed (ea5ad17; its make check clean, a comment in
 ui/inputs.h put back over its declaration). e5b's MIDI Out calls mine
@@ -32,6 +32,27 @@ dawproject 3 minutes each, every corpus replayed:
 clean. make check clean (bridge_test's quick-text frame failed once under
 TSan while the fuzzer loaded the machine; three runs alone clean). Lint
 found two unsequenced `n++` in an initializer (smf_build.c, smf_write.c).
+
+e5b committed (c71a4eb), then e5c's calls (notes/daw.md "m7 e5c: the
+calls"), the user's picks the recommended ones: both kinds (VST3 note
+expressions, else MPE over JUCE's per-channel MIDI mapping), asked by the
+helper at load. Built (notes/daw.md "m7 e5c built"): the bridge's
+expressions (version 4), the helper's DAW_VST3_NX, the suites' plugin's
+note expressions and its $DAW_TEST_PLUGIN_MPE variant. Found on the way:
+Surge XT, expected to take note expressions, is JUCE's and lists none; it
+took the channels' way, its bend range its own 2 (+12 of 48 came out a
+half semitone: 134.6 Hz for 130.8) -- so the real-plugin check is a +48
+curve against notes +2 by frequency, Surge's drift ruling a null out.
+
+Tests: bridge_test's test_sine_expr (tuning and pressure by id through
+the helper, to the bit; another id's to none) and test_sine_channels (a
+note's bend and aftertouch on its own channel, to the bit; a plain note
+on 1); vst3_test's test_lists (a chord of one id: two noteIds, poly
+pressure and tuning each, the timbre dropped, the off its own; values
+clamped; none taken: no ids). tools/plugin_null.py: Surge XT's +48 curve
+at 147.5 Hz as its notes +2, 130.0 plain.
+make check clean (after make format on the suites' plugin), make test-x,
+make test-wine and tools/plugin_null.py (40 checks) clean.
 
 ## Session 134: m6b, MIDI files out; m7 e1-e5a, MPE played, drawn and recorded (2026-11-29)
 

@@ -513,6 +513,139 @@ static void test_sine(void) {
   drop(sine_t, st);
 }
 
+/* m7 e5c: a note's expressions to a plugin that lists them -- its pitch
+ * as tuning (0.5 + semitones / 240), its pressure as the plugin's own
+ * type (its physical mapping's) -- by the note's id, after its on; one of
+ * another id heard by no note */
+static void test_sine_expr(void) {
+  if (!sine_t) {
+    return;
+  }
+  void *st = inst(sine_t, &offline, NULL, 1);
+  static float io[FRAMES * 2];
+  const DAW_NOTE_AT notes[2] = {{10, {1, 69, 1.0f, 5}},
+                                {200, {0, 69, 0.0f, 5}}};
+  const DAW_CTL_AT ctls[] = {{10,
+                              {.kind = DAW_EV_EXPR,
+                               .number = DAW_EXPR_PITCH,
+                               .id = 5,
+                               .value = 12.0f}},
+                             {10,
+                              {.kind = DAW_EV_EXPR,
+                               .number = DAW_EXPR_PRESSURE,
+                               .id = 5,
+                               .value = 1.0f}},
+                             {50,
+                              {.kind = DAW_EV_EXPR,
+                               .number = DAW_EXPR_PITCH,
+                               .id = 9,
+                               .value = -12.0f}},
+                             {100,
+                              {.kind = DAW_EV_EXPR,
+                               .number = DAW_EXPR_PITCH,
+                               .id = 5,
+                               .value = 0.0f}}};
+  DAW_PROCESS p = {.io = io,
+                   .frames = FRAMES,
+                   .notes = notes,
+                   .n_notes = 2,
+                   .transport = &tr,
+                   .ctls = ctls,
+                   .n_ctls = 4};
+  sine_t->process(st, &p);
+  /* the plugin's arithmetic */
+  int ok = 1;
+  double phase = 0, tune = 0, press = 0;
+  for (uint32_t i = 0; i < FRAMES; i++) {
+    if (i == 10) {
+      tune = ((0.5 + 12.0 / 240.0) - 0.5) * 240;
+      press = 1.0;
+    } else if (i == 100) {
+      tune = (0.5 - 0.5) * 240;
+    }
+    float y = 0;
+    if (i >= 10 && i < 200) {
+      y = (float)(0.5 * 1.0 * 1.0 * (1 - press / 2) * sin(phase));
+      phase += 2 * M_PI * 440 * pow(2, (69 + tune - 69) / 12.0) / RATE;
+    }
+    ok &= io[i * 2] == y && io[i * 2 + 1] == y;
+  }
+  DAW_TEST_ASSERT(ok, "a note's tuning and pressure to the plugin by its id, "
+                      "to the bit; another id's to none");
+  drop(sine_t, st);
+}
+
+/* e5c2: a plugin with no note expressions whose MIDI mapping gives each
+ * channel its own bend and aftertouch ($DAW_TEST_PLUGIN_MPE's sine): a
+ * note with expressions on a channel of its own, its pitch that channel's
+ * bend (0.5 + semitones / 96) and its pressure its aftertouch; a note
+ * with none on channel 1 as ever */
+static void test_sine_channels(void) {
+  if (!sine_t) {
+    return;
+  }
+  setenv("DAW_TEST_PLUGIN_MPE", "1", 1);
+  void *st = inst(sine_t, &offline, NULL, 1);
+  unsetenv("DAW_TEST_PLUGIN_MPE");
+  static float io[3][FRAMES * 2];
+  const DAW_NOTE_AT on = {10, {1, 69, 1.0f, 5}};
+  const DAW_CTL_AT start[] = {{10,
+                               {.kind = DAW_EV_EXPR,
+                                .number = DAW_EXPR_PITCH,
+                                .id = 5,
+                                .value = 12.0f}},
+                              {10,
+                               {.kind = DAW_EV_EXPR,
+                                .number = DAW_EXPR_PRESSURE,
+                                .id = 5,
+                                .value = 1.0f}}};
+  const DAW_NOTE_AT off = {200, {0, 69, 0.0f, 5}};
+  const DAW_CTL_AT back = {
+      0, {.kind = DAW_EV_EXPR, .number = DAW_EXPR_PITCH, .id = 5, .value = 0}};
+  const DAW_NOTE_AT plain = {0, {1, 69, 1.0f, 6}};
+  DAW_PROCESS p = {.io = io[0],
+                   .frames = FRAMES,
+                   .notes = &on,
+                   .n_notes = 1,
+                   .transport = &tr,
+                   .ctls = start,
+                   .n_ctls = 2};
+  sine_t->process(st, &p);
+  p = (DAW_PROCESS){.io = io[1],
+                    .frames = FRAMES,
+                    .notes = &off,
+                    .n_notes = 1,
+                    .transport = &tr,
+                    .ctls = &back,
+                    .n_ctls = 1};
+  sine_t->process(st, &p);
+  p = (DAW_PROCESS){.io = io[2],
+                    .frames = FRAMES,
+                    .notes = &plain,
+                    .n_notes = 1,
+                    .transport = &tr};
+  sine_t->process(st, &p);
+  /* the plugin's arithmetic: a block's channel values from its start */
+  int ok = 1;
+  double phase = 0;
+  for (int b = 0; b < 3; b++) {
+    const double tune = b == 0 ? ((0.5 + 12.0 / 96.0) - 0.5) * 96 : 0;
+    const double press = b < 2 ? 1.0 : 0.0;
+    phase = b == 2 ? 0 : phase;
+    for (uint32_t i = 0; i < FRAMES; i++) {
+      float y = 0;
+      if ((b == 0 && i >= 10) || (b == 1 && i < 200) || b == 2) {
+        y = (float)(0.5 * 1.0 * 1.0 * (1 - press / 2) * sin(phase));
+        phase += 2 * M_PI * 440 * pow(2, (69 + tune - 69) / 12.0) / RATE;
+      }
+      ok &= io[b][i * 2] == y;
+    }
+  }
+  DAW_TEST_ASSERT(ok, "the channels' way: a note's bend and aftertouch on "
+                      "its own channel, to the bit; a plain note on 1");
+  drop(sine_t, st);
+}
+
 /* gain plugin on a track after a voice, at x1: the track as without it;
  * at x0.5: half (a power of two: exact through the mixer) */
 #define RFRAMES 4096
@@ -1222,6 +1355,8 @@ int main(void) {
     test_behind();
     test_inflight();
     test_sine();
+    test_sine_expr();
+    test_sine_channels();
     test_render();
     test_overlap();
     test_realtime();
@@ -1242,6 +1377,8 @@ int main(void) {
   test_behind();
   test_inflight();
   test_sine();
+  test_sine_expr();
+  test_sine_channels();
   test_render();
   test_overlap();
   test_failures();

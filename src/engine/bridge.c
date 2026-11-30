@@ -205,6 +205,20 @@ static void notes(DEV *d, DAW_BRIDGE_SHM *s, const DAW_PROCESS *p) {
   s->n_notes = n;
 }
 
+/* the block's note expressions (m7 e5c), as they came; past the block's
+ * room, dropped */
+static void exprs(DAW_BRIDGE_SHM *s, const DAW_PROCESS *p) {
+  uint32_t n = 0;
+  for (uint32_t k = 0; k < p->n_ctls && n < DAW_BRIDGE_EXPRS; k++) {
+    const DAW_CTL_EVENT *c = &p->ctls[k].ev;
+    if (c->kind == DAW_EV_EXPR && c->id && c->number < DAW_EXPRS) {
+      s->exprs[n++] =
+          (DAW_BRIDGE_EXPR){p->ctls[k].offset, c->id, c->number, c->value};
+    }
+  }
+  s->n_exprs = n;
+}
+
 /* the block's parameter changes: what's waiting at its start, then its
  * own at their offsets (one waiting that the block moves again is sent
  * at the start as it stands: still in order) */
@@ -317,6 +331,7 @@ int daw_bridge_start(void *st, const DAW_PROCESS *p) {
     put(b, k, b->in_ch[k], src, frames);
   }
   notes(d, s, p);
+  exprs(s, p);
   changes(d, s, p);
   d->seq++;
   atomic_store_explicit(&s->request, d->seq, memory_order_release);

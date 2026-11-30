@@ -37,7 +37,13 @@ typedef unsigned useconds_t;
  * - "Test Sine", an instrument that is its own controller (a "single
  *   component" plugin): one voice of a sine, notes from its event bus,
  *   Level, Stall (hidden: a block it's set in takes 50 ms more -- a late
- *   block, once), and "MIDI CC 7", the parameter its IMidiMapping gives
+ *   block, once), note expressions (m7 e5c: tuning bends its note,
+ *   brightness taken unheard, a pressure of its own -- or poly pressure --
+ *   takes its level down to half; a finger's X, Y and pressure mapped
+ *   onto the three; $DAW_TEST_PLUGIN_MPE set, none, but each channel's
+ *   bend, aftertouch and CC 74 a parameter of its own, JUCE's way, the
+ *   note's channel's bend and aftertouch its tuning and pressure), and
+ *   "MIDI CC 7", the parameter its IMidiMapping gives
  *   CC 7 (and pitch bend) on every channel, as JUCE's plugins have 2080
  *   of: its volume (1 until a change of it comes). Initialized, it ticks
  *   a timer on the host context's run loop (setHostContext's IRunLoop,
@@ -77,6 +83,14 @@ enum { P_GAIN, P_BYPASS, P_CRASH, P_HANG, P_LINKED, N_GAIN_PARAMS };
 #define P_LEVEL 10 /* the sine's parameters' ids */
 #define P_STALL 11
 #define P_CC7 12 /* CC 7's stand-in, JUCE's way (IMidiMapping) */
+/* $DAW_TEST_PLUGIN_MPE's channels' parameters, + the channel (e5c2) */
+#define CH_BEND 100
+#define CH_PRESS 120
+#define CH_TIMBRE 140
+/* the sine's pressure, a note expression of its own (m7 e5c) */
+#define NX_PRESSURE                                                            \
+  ((Steinberg_Vst_NoteExpressionTypeID)                                        \
+       Steinberg_Vst_NoteExpressionTypeIDs_kCustomStart)
 #define P_TICKS 13
 #define P_LATE 14
 #define SINE_LATE 64 /* the frames it says Late is */
@@ -935,6 +949,8 @@ typedef struct {
   struct Steinberg_Vst_IAudioProcessor proc;
   struct Steinberg_Vst_IEditController ctl;
   struct Steinberg_Vst_IMidiMapping midi;
+  struct Steinberg_Vst_INoteExpressionController nx;
+  struct Steinberg_Vst_INoteExpressionPhysicalUIMapping pui;
   struct Steinberg_Linux_ITimerHandler timer;
   struct Steinberg_Linux_IRunLoop *loop; /* the host context's */
   struct Steinberg_Vst_IComponentHandler *handler;
@@ -942,6 +958,16 @@ typedef struct {
   double rate, level, volume, cc7_shown;
   int on, pitch, ticks;
   double phase, velocity;
+  /* its note's id and expressions (m7 e5c): tuning in semitones, pressure
+   * 0..1 (the level times 1 - pressure / 2) */
+  int32_t note_id;
+  double tune, press;
+  /* $DAW_TEST_PLUGIN_MPE (e5c2): no note expressions, JUCE's MIDI
+   * channels instead -- each channel's bend (+-48) and aftertouch its
+   * note's, through the parameters its IMidiMapping gives them (CH_BEND +
+   * channel, CH_PRESS + channel), as the block last sets them */
+  int chans, ch;
+  double ch_bend[16], ch_press[16];
   int late, latency; /* Late as processed; the frames it says, as active */
   int late_tick;     /* a state's Late, asked for at the next tick */
 } SINE;
@@ -957,6 +983,12 @@ static Steinberg_tresult sine_qi(SINE *n, const Steinberg_TUID iid,
     *obj = &n->ctl;
   } else if (EQ(iid, Steinberg_Vst_IMidiMapping_iid)) {
     *obj = &n->midi;
+  } else if (EQ(iid, Steinberg_Vst_INoteExpressionController_iid) &&
+             !n->chans) {
+    *obj = &n->nx;
+  } else if (EQ(iid, Steinberg_Vst_INoteExpressionPhysicalUIMapping_iid) &&
+             !n->chans) {
+    *obj = &n->pui;
   } else if (EQ(iid, Steinberg_Linux_ITimerHandler_iid)) {
     *obj = &n->timer;
   } else {
@@ -1163,6 +1195,12 @@ static Steinberg_tresult sp_process(void *s,
   if (d->numSamples <= 0 || d->numOutputs < 1) {
     return Steinberg_kResultOk;
   }
+  for (int c = 1; n->chans && c < 16; c++) {
+    const double b = last_value(d->inputParameterChanges, CH_BEND + c);
+    const double a = last_value(d->inputParameterChanges, CH_PRESS + c);
+    n->ch_bend[c] = b >= 0 ? (b - 0.5) * 96 : n->ch_bend[c];
+    n->ch_press[c] = a >= 0 ? a : n->ch_press[c];
+  }
   struct Steinberg_Vst_IEventList *ev = d->inputEvents;
   int32_t ne = ev ? ev->lpVtbl->getEventCount(ev) : 0, e = 0;
   float **out = d->outputs[0].Steinberg_Vst_AudioBusBuffers_channelBuffers32;
@@ -1174,7 +1212,26 @@ static Steinberg_tresult sp_process(void *s,
         n->on = 1;
         n->pitch = x.Steinberg_Vst_Event_noteOn.pitch;
         n->velocity = x.Steinberg_Vst_Event_noteOn.velocity;
+        n->note_id = x.Steinberg_Vst_Event_noteOn.noteId;
+        n->ch = x.Steinberg_Vst_Event_noteOn.channel & 15;
+        n->tune = n->press = 0;
         n->phase = 0;
+      } else if (x.type ==
+                     Steinberg_Vst_Event_EventTypes_kNoteExpressionValueEvent &&
+                 x.Steinberg_Vst_Event_noteExpressionValue.noteId ==
+                     n->note_id &&
+                 n->note_id != -1) {
+        const double v = x.Steinberg_Vst_Event_noteExpressionValue.value;
+        const Steinberg_Vst_NoteExpressionTypeID t =
+            x.Steinberg_Vst_Event_noteExpressionValue.typeId;
+        if (t == Steinberg_Vst_NoteExpressionTypeIDs_kTuningTypeID) {
+          n->tune = (v - 0.5) * 240;
+        } else if (t == NX_PRESSURE) {
+          n->press = v;
+        }
+      } else if (x.type == Steinberg_Vst_Event_EventTypes_kPolyPressureEvent &&
+                 x.Steinberg_Vst_Event_polyPressure.pitch == n->pitch) {
+        n->press = x.Steinberg_Vst_Event_polyPressure.pressure;
       } else if (x.type == Steinberg_Vst_Event_EventTypes_kNoteOffEvent &&
                  x.Steinberg_Vst_Event_noteOff.pitch == n->pitch) {
         n->on = 0;
@@ -1182,9 +1239,15 @@ static Steinberg_tresult sp_process(void *s,
       e++;
     }
     float y = 0;
+    if (n->chans && n->ch) {
+      n->tune = n->ch_bend[n->ch];
+      n->press = n->ch_press[n->ch];
+    }
     if (n->on && n->rate > 0) {
-      y = (float)(n->level * n->volume * n->velocity * sin(n->phase));
-      n->phase += 2 * M_PI * 440 * pow(2, (n->pitch - 69) / 12.0) / n->rate;
+      y = (float)(n->level * n->volume * n->velocity * (1 - n->press / 2) *
+                  sin(n->phase));
+      n->phase +=
+          2 * M_PI * 440 * pow(2, (n->pitch + n->tune - 69) / 12.0) / n->rate;
     }
     out[0][i] = out[1][i] = y;
   }
@@ -1332,7 +1395,19 @@ static Steinberg_tresult sm_assign(void *s, Steinberg_int32 bus,
                                    Steinberg_int16 channel,
                                    Steinberg_Vst_CtrlNumber cc,
                                    Steinberg_Vst_ParamID *id) {
-  (void)s;
+  SINE *n = SELF(SINE, midi, s);
+  /* e5c2: a channel of its own's bend, aftertouch and CC 74 (JUCE's) */
+  if (n->chans && bus == 0 && channel >= 1 && channel <= 15 &&
+      (cc == Steinberg_Vst_ControllerNumbers_kPitchBend ||
+       cc == Steinberg_Vst_ControllerNumbers_kAfterTouch || cc == 74)) {
+    *id =
+        (Steinberg_Vst_ParamID)((cc == Steinberg_Vst_ControllerNumbers_kPitchBend
+                                     ? CH_BEND
+                                 : cc == 74 ? CH_TIMBRE
+                                            : CH_PRESS) +
+                                channel);
+    return Steinberg_kResultOk;
+  }
   /* CC 7, and pitch bend too (its middle heard as half: what a host's
    * bend onto a normalized parameter must give) */
   if (bus != 0 || channel < 0 || channel > 15 ||
@@ -1349,6 +1424,115 @@ static struct Steinberg_Vst_IMidiMappingVtbl sine_midi_vt = {
     sm_rel,
     sm_assign,
 };
+
+/* its note expressions (m7 e5c): tuning, brightness (taken, unheard) and
+ * a pressure of its own; a finger's X, Y and pressure mapped onto them */
+static Steinberg_tresult snx_qi(void *s, const Steinberg_TUID iid, void **o) {
+  return sine_qi(SELF(SINE, nx, s), iid, o);
+}
+static Steinberg_uint32 snx_ref(void *s) { return ++SELF(SINE, nx, s)->refs; }
+static Steinberg_uint32 snx_rel(void *s) {
+  return sine_release(SELF(SINE, nx, s));
+}
+
+static const Steinberg_Vst_NoteExpressionTypeID NX_TYPES[] = {
+    Steinberg_Vst_NoteExpressionTypeIDs_kTuningTypeID,
+    Steinberg_Vst_NoteExpressionTypeIDs_kBrightnessTypeID, NX_PRESSURE};
+
+static Steinberg_int32 snx_count(void *s, Steinberg_int32 bus,
+                                 Steinberg_int16 channel) {
+  (void)s;
+  (void)channel;
+  return bus == 0 ? 3 : 0;
+}
+
+static Steinberg_tresult
+snx_info(void *s, Steinberg_int32 bus, Steinberg_int16 channel,
+         Steinberg_int32 i, struct Steinberg_Vst_NoteExpressionTypeInfo *x) {
+  (void)s;
+  (void)channel;
+  if (bus != 0 || i < 0 || i > 2 || !x) {
+    return Steinberg_kInvalidArgument;
+  }
+  memset(x, 0, sizeof *x);
+  static const char *const names[] = {"Tuning", "Brightness", "Pressure"};
+  x->typeId = NX_TYPES[i];
+  str16(x->title, names[i], 128);
+  str16(x->shortTitle, names[i], 128);
+  x->valueDesc.defaultValue = i == 0 ? 0.5 : 0.0;
+  x->valueDesc.maximum = 1.0;
+  x->associatedParameterId = (Steinberg_Vst_ParamID)-1;
+  x->flags =
+      i == 0
+          ? Steinberg_Vst_NoteExpressionTypeInfo_NoteExpressionTypeFlags_kIsBipolar
+          : 0;
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_tresult snx_str(void *s, Steinberg_int32 bus,
+                                 Steinberg_int16 channel,
+                                 Steinberg_Vst_NoteExpressionTypeID id,
+                                 Steinberg_Vst_NoteExpressionValue v,
+                                 Steinberg_Vst_String128 out) {
+  (void)s;
+  (void)bus;
+  (void)channel;
+  (void)id;
+  char t[32];
+  snprintf(t, sizeof t, "%.3f", v);
+  str16(out, t, 128);
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_tresult snx_val(void *s, Steinberg_int32 bus,
+                                 Steinberg_int16 channel,
+                                 Steinberg_Vst_NoteExpressionTypeID id,
+                                 const Steinberg_Vst_TChar *str,
+                                 Steinberg_Vst_NoteExpressionValue *v) {
+  (void)s;
+  (void)bus;
+  (void)channel;
+  (void)id;
+  (void)str;
+  (void)v;
+  return Steinberg_kResultFalse;
+}
+
+static struct Steinberg_Vst_INoteExpressionControllerVtbl sine_nx_vt = {
+    snx_qi, snx_ref, snx_rel, snx_count, snx_info, snx_str, snx_val};
+
+static Steinberg_tresult spu_qi(void *s, const Steinberg_TUID iid, void **o) {
+  return sine_qi(SELF(SINE, pui, s), iid, o);
+}
+static Steinberg_uint32 spu_ref(void *s) { return ++SELF(SINE, pui, s)->refs; }
+static Steinberg_uint32 spu_rel(void *s) {
+  return sine_release(SELF(SINE, pui, s));
+}
+
+static Steinberg_tresult spu_map(void *s, Steinberg_int32 bus,
+                                 Steinberg_int16 channel,
+                                 struct Steinberg_Vst_PhysicalUIMapList *l) {
+  (void)s;
+  (void)channel;
+  if (bus != 0 || !l) {
+    return Steinberg_kInvalidArgument;
+  }
+  for (Steinberg_uint32 i = 0; i < l->count; i++) {
+    const Steinberg_Vst_PhysicalUITypeID u = l->map[i].physicalUITypeID;
+    l->map[i].noteExpressionTypeID =
+        u == Steinberg_Vst_PhysicalUITypeIDs_kPUIXMovement
+            ? Steinberg_Vst_NoteExpressionTypeIDs_kTuningTypeID
+        : u == Steinberg_Vst_PhysicalUITypeIDs_kPUIYMovement
+            ? Steinberg_Vst_NoteExpressionTypeIDs_kBrightnessTypeID
+        : u == Steinberg_Vst_PhysicalUITypeIDs_kPUIPressure
+            ? NX_PRESSURE
+            : Steinberg_Vst_NoteExpressionTypeIDs_kInvalidTypeID;
+  }
+  return Steinberg_kResultOk;
+}
+
+static struct Steinberg_Vst_INoteExpressionPhysicalUIMappingVtbl sine_pui_vt = {
+    spu_qi, spu_ref, spu_rel, spu_map};
 
 static Steinberg_tresult st_qi(void *s, const Steinberg_TUID iid, void **o) {
   return sine_qi(SELF(SINE, timer, s), iid, o);
@@ -1375,6 +1559,10 @@ static void *sine_new(void) {
     n->proc.lpVtbl = &sine_proc_vt;
     n->ctl.lpVtbl = &sine_ctl_vt;
     n->midi.lpVtbl = &sine_midi_vt;
+    n->nx.lpVtbl = &sine_nx_vt;
+    n->pui.lpVtbl = &sine_pui_vt;
+    n->note_id = -1;
+    n->chans = getenv("DAW_TEST_PLUGIN_MPE") != NULL;
     n->timer.lpVtbl = &sine_timer_vt;
     n->refs = 1;
     n->level = 0.5;

@@ -58,6 +58,7 @@ struct DAW_VST3_HOSTED {
   DAW_BRIDGE_SHM *shm;
   DAW_VST3_INSTANCE in;
   DAW_VST3_EVENTS events, out_events;
+  DAW_VST3_NX nx; /* what the plugin takes of notes' expressions (m7 e5c) */
   DAW_VST3_CHANGES changes, out_changes;
   struct Steinberg_Vst_AudioBusBuffers ins[DAW_VST3_BUSES],
       outs[DAW_VST3_BUSES];

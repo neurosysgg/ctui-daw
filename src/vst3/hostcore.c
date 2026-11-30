@@ -350,13 +350,17 @@ static int arrange(DAW_VST3_HOSTED *h, char *err, size_t cap) {
 }
 
 int daw_vst3_core_start(DAW_VST3_HOSTED *h, char *err, size_t cap) {
-  if (!sync_init(h) || !daw_vst3_events_init(&h->events, DAW_BRIDGE_NOTES) ||
+  /* the notes, and the expressions each fanned out to a chord's copies */
+  if (!sync_init(h) ||
+      !daw_vst3_events_init(&h->events,
+                            DAW_BRIDGE_NOTES + 2 * DAW_BRIDGE_EXPRS) ||
       !daw_vst3_events_init(&h->out_events, 1024) ||
       !daw_vst3_changes_init(&h->changes, DAW_BRIDGE_CHANGES, 64) ||
       !daw_vst3_changes_init(&h->out_changes, 256, 64)) {
     snprintf(err, cap, "out of memory");
     return 0;
   }
+  daw_vst3_nx_ask(&h->nx, h->in.ctl);
   struct Steinberg_Vst_IComponent *c = h->in.comp;
   struct Steinberg_Vst_IAudioProcessor *p = h->in.proc;
   if (!arrange(h, err, cap)) {
@@ -456,8 +460,8 @@ void daw_vst3_core_settled(DAW_VST3_HOSTED *h) {
 void daw_vst3_core_process(DAW_VST3_HOSTED *h) {
   DAW_BRIDGE_SHM *s = h->shm;
   const uint32_t frames = s->frames <= s->max_block ? s->frames : s->max_block;
-  daw_vst3_events_from(&h->events, s);
   daw_vst3_changes_from(&h->changes, s);
+  daw_vst3_events_from(&h->events, s, &h->nx, &h->changes);
   h->out_events.n = 0;
   daw_vst3_changes_clear(&h->out_changes);
   context(h);

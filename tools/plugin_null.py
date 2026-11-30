@@ -105,15 +105,16 @@ class Plugins:
                 "params": params, **({} if params else {"fresh": True})}
 
 
-def project(devices):
+def project(devices, notes=None, expr=None):
     chain = {"name": "T", "volume": 0.5, "pan": 0, "mute": False,
              "solo": False, "devices": devices}
+    clip = {"start": 0, "length": LENGTH, "notes": notes or NOTES}
+    if expr:
+        clip["expr"] = expr
     return {"ctui-daw": "project", "version": 1, "rate": 48000,
             "length": LENGTH, "tempo": TEMPO,
             "tracks": [{"id": 1, "name": "T", "kind": "midi", "parent": -1,
-                        "chain": chain,
-                        "clips": [{"start": 0, "length": LENGTH,
-                                   "notes": NOTES}]}]}
+                        "chain": chain, "clips": [clip]}]}
 
 
 class Run:
@@ -264,6 +265,43 @@ def steady_case(run, plugins, dry, case, i):
     return out
 
 
+# m7 e5c: note expressions into a plugin, as a pitch: each case's notes
+# bent by a pitch curve against the notes moved by what that bend comes
+# to there, by the first note's loudest partial (a drifting plugin can't
+# null). Surge XT lists no VST3 note expressions but maps each channel's
+# bend (JUCE's), so its notes go on channels of their own; its MPE off,
+# its bend range is its own 2 semitones: a curve of +48 (all of MPE's
+# bend) moves a note up 2, and a curve of 0 none.
+EXPRESSIONS = [("Surge XT", 48, 2)]
+
+
+def partial(x):
+    """The first note's loudest partial, Hz (its first 0.4 s)."""
+    y = x[:int(48000 * 0.4), 0]
+    f = np.abs(np.fft.rfft(y * np.hanning(len(y))))
+    return float(np.fft.rfftfreq(len(y), 1 / 48000)[np.argmax(f[5:]) + 5])
+
+
+def expression_case(run, plugins, case, i):
+    name, curve, moved = case
+    if name not in plugins.by_name:
+        return [("skip", name + ": note expressions", "not installed")]
+    dev = plugins.device(name, 1, {})
+    up = [[n[0], n[1], n[2] + moved, n[3]] for n in NOTES]
+    ans = partial(run.render(run.folder(project([dev], up), f"x{i}a"),
+                             f"x{i}a"))
+    plain = partial(run.render(run.folder(project([dev]), f"x{i}p"),
+                               f"x{i}p"))
+    expr = [[k, "pitch", 0, curve] for k in range(len(NOTES))]
+    got = partial(run.render(run.folder(project([dev], NOTES, expr),
+                                        f"x{i}c"), f"x{i}c"))
+    bin_hz = 48000 / int(48000 * 0.4)
+    good = abs(got - ans) <= bin_hz and abs(got - plain) > 4 * bin_hz
+    return [("ok" if good else "FAIL",
+             f"{name}: a pitch curve of {curve:+} as notes {moved:+}",
+             f"{got:.1f} Hz, moved notes {ans:.1f}, plain {plain:.1f}")]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--bin", default="./ctui-daw")
@@ -297,6 +335,10 @@ def main():
             if args.only.lower() in c[0].lower():
                 jobs.append(pool.submit(guarded, steady_case, c[0], run,
                                         plugins, dry, c, i))
+        for i, c in enumerate(EXPRESSIONS):
+            if args.only.lower() in (c[0] + " expressions").lower():
+                jobs.append(pool.submit(guarded, expression_case, c[0], run,
+                                        plugins, c, i))
         for j in jobs:
             results += j.result()
     for state, what, note in results:

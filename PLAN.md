@@ -109,7 +109,10 @@ channel. The order is hardware first:
     - [x] e5b (session 135; notes/daw.md "m7 e5b built"): MPE out on a
       MIDI Out; MIDI files' MPE both ways; .dawproject's expressions read.
       Left: External Instrument's MPE; a file's zone always lower out
-    - [ ] e5c plugins' note expressions (the scan's version bump)
+    - [x] e5c (session 135; notes/daw.md "m7 e5c built"): plugins' note
+      expressions -- VST3's where listed, else MPE over the channels JUCE's
+      MIDI mapping gives, asked at load. Left: the plugin's own MPE mode
+      and bend range
 - [ ] m8 plugins' MIDI
 
 Hardware synths are at hand for testing it (the user's), and so is the

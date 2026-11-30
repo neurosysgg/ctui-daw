@@ -28,9 +28,10 @@
 #include "device.h"
 
 #define DAW_BRIDGE_MAGIC 0x33545356u /* "VST3" */
-#define DAW_BRIDGE_VERSION 3
+#define DAW_BRIDGE_VERSION 4
 #define DAW_BRIDGE_NOTES 256    /* note events a block carries */
 #define DAW_BRIDGE_CHANGES 1024 /* parameter changes a block carries */
+#define DAW_BRIDGE_EXPRS 512    /* note expressions a block carries */
 #define DAW_BRIDGE_CHANNELS 8   /* a bus's channels the block holds */
 #define DAW_BRIDGE_CONTROLLER 2 /* DAW_BRIDGE_PLUGIN.send's: a stand-in */
 
@@ -47,6 +48,15 @@ typedef struct {
   uint32_t id;
   double value;
 } DAW_BRIDGE_CHANGE;
+
+/* a note's expression (m7 e5c): its note's id (DAW_NOTE_EVENT.id), its
+ * dimension (DAW_EXPR_*) and value (semitones; 0..1) */
+typedef struct {
+  uint32_t offset;
+  uint32_t id;
+  uint32_t dim;
+  float value;
+} DAW_BRIDGE_EXPR;
 
 /* the shared block, at the start of the mapping, the audio after it */
 typedef struct {
@@ -71,6 +81,10 @@ typedef struct {
   DAW_NOTE_AT notes[DAW_BRIDGE_NOTES];
   uint32_t n_changes;
   DAW_BRIDGE_CHANGE changes[DAW_BRIDGE_CHANGES];
+  /* the notes' expressions, in offset order: at one offset after the
+   * notes (the helper's to send as the plugin takes them) */
+  uint32_t n_exprs;
+  DAW_BRIDGE_EXPR exprs[DAW_BRIDGE_EXPRS];
   /* the answer: the helper's */
   uint64_t out_silence[DAW_MAX_BUSES];
 } DAW_BRIDGE_SHM;

@@ -59,6 +59,27 @@ Parameters that VST3's `IMidiMapping` stands in for MIDI controllers are never s
 as values. Live MIDI reaches them instead: CCs, the mod wheel, channel pressure and
 pitch bend. `ctui-daw plugins` lists what each maps.
 
+## Note expressions
+
+A note's [expressions](manual.md#a-notes-expressions) (its pitch, pressure and
+timbre curves, drawn or played from an MPE controller) reach an instrument plugin
+in one of two ways. The helper asks the plugin which one when it loads it.
+
+- **VST3 note expressions**, for a plugin that lists them: the pitch goes as
+  what the plugin maps a finger's sideways movement to (else tuning, 120
+  semitones either way), the timbre as its up-down movement's (else
+  brightness), the pressure as its pressure's, else as poly pressure. Each note
+  is sent with an id of its own.
+- **MPE over MIDI channels**, for a plugin that lists none but maps pitch bend
+  on each of the channels 2 to 16 to a parameter of its own, as JUCE's plugins
+  do: a note with expressions goes on a channel of its own, its pitch as that
+  channel's bend (48 semitones either way: set the plugin's MPE bend range to
+  48), its pressure as its aftertouch and its timbre as its CC 74. Notes
+  without expressions stay on channel 1, as before. The plugin's own MPE
+  setting has to be on.
+
+A plugin that does neither gets the notes alone.
+
 ## Editors
 
 `E` on a plugin's knob, or a click on the ⧉ at its panel's top edge, opens the

@@ -3390,6 +3390,49 @@ post-v0.1 order stays a draft there.
   sent again on a stop (hardware switched on later doesn't hear it until
   a knob moves); a note sharing a channel (all busy) bends its neighbour.
 
+## m7 e5c: the calls (session 135; the recommended ones)
+
+- Both kinds: VST3 note expressions where the plugin lists them, else MPE
+  over MIDI channels where its IMidiMapping gives each channel a bend
+  parameter of its own (JUCE's), else the notes alone.
+- The helper asks the plugin at load (its controller's
+  INoteExpressionController, its physical mapping, its IMidiMapping):
+  nothing new in the scan, no version bump.
+- Mine on the way: only a note with expressions at its on goes on a
+  channel of its own; the rest stay on channel 1, so a plugin listening
+  on one channel plays as before.
+
+## m7 e5c built (session 135)
+
+- The bridge (engine/bridge.h, bridge.c; DAW_BRIDGE_VERSION 4): the
+  block's DAW_EV_EXPR events as DAW_BRIDGE_EXPR {offset, id, dim, value},
+  512 a block, after the notes at an offset.
+- The helper (vst3/lists.c, the portable half; hostcore.c asks at start):
+  DAW_VST3_NX. Note expressions: the X / Y / pressure physical mapping's
+  types, else tuning (0.5 + semitones / 240) and brightness, pressure
+  else poly pressure; a type that isn't tuning takes pitch over +-48.
+  Each on given a noteId of the helper's (a table of 128 by the DAW's
+  id), an off by id and pitch (a chord's copies share an id), by pitch
+  alone only for the bridge's own offs (id 0); an expression onto every
+  note of its id. The channels' way (e5c2): channels 2-16 each with a
+  bend parameter of its own (checked distinct) -- a note with an
+  expression at its on offset onto the free channel given or freed a
+  note longest ago, its start and then its curve as the channel's bend
+  (0.5 + v / 96), aftertouch and CC 74 parameters' changes (into the
+  block's changes after the DAW's), a value the channel has not again.
+- The suites' plugin: Test Sine lists tuning, brightness and a pressure
+  of its own (kCustomStart), mapped onto X, Y and pressure, its voice
+  tuned and pressed by its note's id; $DAW_TEST_PLUGIN_MPE makes it list
+  none and map each channel's bend / aftertouch / CC 74 to parameters of
+  their own (100 / 120 / 140 + channel).
+- A real plugin: Surge XT's VST3 (JUCE) lists none and maps the channels,
+  so it gets the channels' way; with its MPE off its bend range is 2, so a
+  +48 curve is +2 semitones (tools/plugin_null.py's expression case).
+- Left: the plugin's MPE mode and bend range are its own to set (no RPN
+  reaches a JUCE plugin through parameters); a plugin's note expressions
+  on other channels or buses than the first; a type's own value range
+  (its valueDesc) not read; a late block's expressions dropped.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

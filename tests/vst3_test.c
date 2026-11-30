@@ -16,6 +16,7 @@
 #include "io/plugins/vst3_bundle.h"
 #include "io/plugins/vst3scan.h"
 #include "vst3/host.h"
+#include "vst3/lists.h"
 #include "vst3/runloop.h"
 #include "vst3/scan.h"
 #include "json/json.h"
@@ -449,7 +450,78 @@ static void test_scan_child(void) {
                   "the cache under $XDG_CACHE_HOME");
 }
 
+/* m7 e5c: the block's notes and expressions as the plugin's events --
+ * ids given where it takes expressions, a chord's copies of one id each
+ * its own, an off by id and pitch; pitch as tuning, pressure (no type
+ * for it) as poly pressure, timbre (none) dropped; a plugin with none
+ * plain notes */
+static void test_lists(void) {
+  DAW_BRIDGE_SHM *s = calloc(1, sizeof *s);
+  DAW_VST3_EVENTS e;
+  if (!s || !daw_vst3_events_init(&e, 64)) {
+    DAW_TEST_ASSERT(0, "made");
+    free(s);
+    return;
+  }
+  DAW_VST3_NX x;
+  memset(&x, 0, sizeof x);
+  x.on = 1;
+  x.type[DAW_EXPR_PITCH] = Steinberg_Vst_NoteExpressionTypeIDs_kTuningTypeID;
+  x.type[DAW_EXPR_PRESSURE] = x.type[DAW_EXPR_TIMBRE] = -1;
+  s->n_notes = 3;
+  s->notes[0] = (DAW_NOTE_AT){0, {1, 60, 1.0f, 3}};
+  s->notes[1] = (DAW_NOTE_AT){0, {1, 64, 1.0f, 3}};
+  s->notes[2] = (DAW_NOTE_AT){20, {0, 64, 0.0f, 3}};
+  s->n_exprs = 3;
+  s->exprs[0] = (DAW_BRIDGE_EXPR){10, 3, DAW_EXPR_PRESSURE, 0.5f};
+  s->exprs[1] = (DAW_BRIDGE_EXPR){10, 3, DAW_EXPR_PITCH, 12.0f};
+  s->exprs[2] = (DAW_BRIDGE_EXPR){10, 3, DAW_EXPR_TIMBRE, 0.5f};
+  daw_vst3_events_from(&e, s, &x, NULL);
+  const struct Steinberg_Vst_Event *v = e.ev;
+  const int ons = e.n == 7 &&
+                  v[0].type == Steinberg_Vst_Event_EventTypes_kNoteOnEvent &&
+                  v[0].Steinberg_Vst_Event_noteOn.noteId == 0 &&
+                  v[1].Steinberg_Vst_Event_noteOn.noteId == 1;
+  const int press =
+      ons && v[2].type == Steinberg_Vst_Event_EventTypes_kPolyPressureEvent &&
+      v[2].sampleOffset == 10 &&
+      v[2].Steinberg_Vst_Event_polyPressure.pitch == 60 &&
+      v[2].Steinberg_Vst_Event_polyPressure.noteId == 0 &&
+      v[3].Steinberg_Vst_Event_polyPressure.pitch == 64 &&
+      v[3].Steinberg_Vst_Event_polyPressure.pressure == 0.5f;
+  const int tune =
+      ons &&
+      v[4].type == Steinberg_Vst_Event_EventTypes_kNoteExpressionValueEvent &&
+      v[4].Steinberg_Vst_Event_noteExpressionValue.value == 0.5 + 12.0 / 240 &&
+      v[5].Steinberg_Vst_Event_noteExpressionValue.noteId == 1;
+  const int off =
+      ons && v[6].type == Steinberg_Vst_Event_EventTypes_kNoteOffEvent &&
+      v[6].sampleOffset == 20 && v[6].Steinberg_Vst_Event_noteOff.noteId == 1 &&
+      x.n == 1 && x.note[0].pitch == 60;
+  DAW_TEST_ASSERT(ons && press && tune && off,
+                  "a chord of one id: two noteIds, both pressed (poly "
+                  "pressure) and tuned, the timbre dropped, 64's off its "
+                  "own (%d events)",
+                  (int)e.n);
+  DAW_TEST_ASSERT(
+      daw_vst3_nx_value(Steinberg_Vst_NoteExpressionTypeIDs_kTuningTypeID,
+                        DAW_EXPR_PITCH, 200.0f) == 1.0 &&
+          daw_vst3_nx_value(100000, DAW_EXPR_PITCH, -24.0f) == 0.25 &&
+          daw_vst3_nx_value(100000, DAW_EXPR_TIMBRE, 0.3f) == (double)0.3f,
+      "values: tuning clamped, another type's pitch over +-48, "
+      "a timbre as it is");
+  x.on = 0;
+  x.n = 0;
+  daw_vst3_events_from(&e, s, &x, NULL);
+  DAW_TEST_ASSERT(e.n == 3 && e.ev[0].Steinberg_Vst_Event_noteOn.noteId == -1 &&
+                      e.ev[2].Steinberg_Vst_Event_noteOff.noteId == -1,
+                  "none taken: the notes alone, no ids");
+  daw_vst3_events_free(&e);
+  free(s);
+}
+
 int main(void) {
+  test_lists();
   if (!mkdtemp(dir)) {
     return 1;
   }

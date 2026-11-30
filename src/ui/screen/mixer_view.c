@@ -218,6 +218,14 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
    * into a group it isn't inside) */
   for (int snd = 0; snd < v->n_sends; snd++) {
     const int r = row0 + v->send_row + snd;
+    char out[160];
+    if (snd == daw_return_order(s->p, i) &&
+        daw_mix_out_label(s->p, i, out, sizeof out)) {
+      /* a return's own row (no send to itself): where it goes */
+      daw_screen_put_cut(s, c, r, x, out, w,
+                         daw_track_up(s->p, i) >= 0 ? st : &s->dim);
+      continue;
+    }
     if (!t || !daw_send_reaches(s->p, i, snd)) {
       continue;
     }

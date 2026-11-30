@@ -30,8 +30,7 @@ channel. The order is hardware first:
     range), no thinning; a 14-bit CC lane only from a file; the lane's
     points can't be made before the clip's start (envelope.h clamps to 0)
   - [x] recording fills them (session 129: notes/daw.md "m2's recording
-    built"). Left: poly pressure isn't recorded (MPE's, m7); a stretch of
-    controllers with no note makes no clip
+    built"). Left: poly pressure isn't recorded (MPE's, m7)
 - m4 MIDI out and the clock (session 130's calls: notes/daw.md "m4: the
   calls" -- MIDI Out a MIDI effect, lined up with what's heard, the clock
   per port, an export silent with a warning):
@@ -76,15 +75,13 @@ channel. The order is hardware first:
     sent a message at a time, `ctui-daw sysex`; fuzzed (`syx`)
   - [x] m5c SysEx in clips (session 133; notes/daw.md "m5c built"): the
     roll's lane of markers, a .syx put in at the cursor, recorded, played
-    to the MIDI Outs, saved. Left: SysEx recorded with no note makes no
-    clip; the Arrangement doesn't draw them; m6's export writes them
+    to the MIDI Outs, saved
 - m6 MIDI files (session 133's calls: notes/daw.md "m6: the calls" -- a
   Synth on each imported track, the browser's into the song, export in
   three places, one clip a track):
   - [x] m6a in (session 133; notes/daw.md "m6a built"): the reader (fuzzed
     `smf`), SONG, `ctui-daw import`, the browser's Enter into the song, a
-    golden. Left: no "open as a project" on the screen; RPN / NRPN as raw
-    CCs; a key change past the first
+    golden. Left: RPN / NRPN as raw CCs; a key change past the first
   - [x] m6b out (session 134; notes/daw.md "m6b: the calls", "m6b
     built"): `ctui-daw export SONG OUT.mid`, File > Export MIDI..., a MIDI
     clip's menu; format 1, a track's channel its MIDI Out's / input's / 1,
@@ -160,19 +157,14 @@ Open from the beta:
   "Serum 2 - TRACK"` at that moment (does X have the window at all), and
   CTUI_DAW_VST3_LOG=FILE keeps the plugin's own output. Serum 2's garbled
   editor titles (session 97): not reproduced either, a screenshot needed.
-- [ ] bridge_test's plugin text ("a quick plugin's text in the frame that
-  asks", test_inflight) came back empty under load: sessions 87 and 92 under
-  `make check`'s SAN stage, and the beta's ASan stage (every suite side by
-  side); always passes alone (5 of 5). A text's one-frame budget under load:
-  a longer wait or a retry there; not looked into.
 - Not yet: an unknown device id refuses the project, cleanly, nothing lost.
   It takes a rename of ours: an alias then, or a version bump.
 - Not a bug: a plugin's editor moves and its presets reach undo (param_view.c's
   EV_PERFORM, EV_RESTART), so quit asks. What changes only its state, reporting
   nothing, isn't seen; and the autosave's state is the last taken.
 - Daily use's leftovers: FL's tension types and .dawproject's holds onto
-  ours at import; a track preset dropped onto a track header; a return's
-  output not shown on its strip or header; context-dependent menus (a
+  ours at import; a track preset dropped onto a track header;
+  context-dependent menus (a
   major feature).
 - Rough edges (the README says them): the master's devices aren't on the
   screen.
@@ -633,7 +625,7 @@ From the steps' leftovers:
 - MIDI recording (d4c's leftovers): the pedal isn't recorded (it's held
   into the notes' lengths); MIDI in's own filter makes its notes up to
   a cycle late, not compensated (the keyboard's are on time); a take
-  over no clip with no notes makes none (Ableton makes an empty one);
+  over no clip with nothing played makes none (Ableton makes an empty one);
   a take's notes are drawn once it's done (the lanes show it red
   meanwhile); notes before the take's first pass (played in the
   count-in) are dropped; a tempo change while recording ends and

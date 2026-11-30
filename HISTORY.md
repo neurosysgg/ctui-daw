@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 136: small items -- bar ranges, library's root, MIDI files' key (2026-11-30)
+## Session 136: small items -- ranges, library, MIDI files' key, SysEx shown, returns' output (2026-11-30)
 
 Session 135's m8b committed (2a808a9). Then three of the plan's small
 items and a sweep of its stale entries:
@@ -29,7 +29,34 @@ Tests: smfout_test's test_key (24 keys round trip, Dorian writes none and
 reads none; a hand-made file's G major after C minor: the first kept,
 said). `tools/fuzz.py smf` 180 s (8359 -> 9510), `all --replay` clean.
 CHANGELOG.md has an Unreleased section now (the range is a change a script
-notices).
+notices). Committed (a032906; make check's suites clean, its lint's
+clang-format caught the test's byte table, formatted, lint clean).
+
+Then the rest of the small list:
+
+- bridge_test's flaky text (sessions 87, 92, the beta): the product's
+  right (a slow text comes a frame later); the test asked for it in one
+  frame's wait. It asks frame by frame now (up to 2 s), as its own "going
+  on" check did. The SAN stage side by side 3 of 3 clean. (Twelve copies
+  of bridge_test at once failed earlier, at the scan's 5 s: not this.)
+- SysEx on the Arrangement's clips: a ◆ each on the title row, the cell's
+  own colours; the cursor's mark, drawn only over blank cells, colours a ◆
+  under it (it had hidden the cursor).
+- Recording: controllers or SysEx with no note make the clip a note would
+  (record.c's kept_in); a note's expression alone makes none.
+- A return's output: `→ Master` / `→ Group` in its header's second row
+  (the input's place) and on its strip in its own send's row (a return
+  never sends to itself), from mixer.c's daw_mix_out_label.
+- shift+Enter on a MIDI file in the browser: imported as a project of its
+  own (screen_file.c's import job, a third kind: no work folder, its
+  warnings the import.txt) and opened; the unsaved-changes ask shared
+  with .dawproject's (browser_view.c's import_open).
+
+Tests: record_test (a CC alone, a SysEx alone, outside a punch, an
+expression alone); ui_test (the output's label). screens.py: rollsysex
+(the ◆s), returns and retinto (the output), midifile (a step more: the
+project opened, its report line), the rest same but bandslp's load % and
+rackmod (once in two runs): timing.
 
 ## Session 135: m7 e5b-e5c, MPE out, in files and to plugins; m8, plugins' MIDI (2026-11-30)
 

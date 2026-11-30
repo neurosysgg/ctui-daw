@@ -903,6 +903,46 @@ static void test_midi_place(void) {
   daw_edit_end(h);
   DAW_TEST_ASSERT(n == 0 && t->n_clips == 0, "no notes: no clip");
   daw_capture_free(c);
+
+  /* a knob turned with no note: a clip across what was played, the CC in
+   * it; a note's expression alone makes none */
+  c = take(t->id, m1, 1, 4 * BEAT, NULL, 0);
+  daw_capture_ctl(c, 0, Q, DAW_EV_CC, 74, 0.25f);
+  daw_edit_begin(h, "Record", 0);
+  n = daw_ui_take_notes(h, p, t, c, NULL, NULL);
+  daw_edit_end(h);
+  size_t f74 = 0;
+  DAW_TEST_ASSERT(n == 1 && t->n_clips == 1 && t->clips[0]->start == 0 &&
+                      t->clips[0]->length == 4 * Q &&
+                      daw_clip_ctl_lane(t->clips[0], DAW_EV_CC, 74, &f74) == 1,
+                  "a controller alone: its clip made, the CC in it (%d)", n);
+  daw_capture_free(c);
+  daw_history_undo(h);
+  c = take(t->id, m1, 1, 4 * BEAT, NULL, 0);
+  daw_capture_expr(c, 0, Q, 60, 0, 1.0f);
+  daw_edit_begin(h, "Record", 0);
+  n = daw_ui_take_notes(h, p, t, c, NULL, NULL);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(n >= 0 && t->n_clips == 0,
+                  "a note's expression alone: no clip");
+  daw_capture_free(c);
+
+  /* a SysEx dump with no note: its clip; outside a punch: none */
+  static const uint8_t dump[] = {0xf0, 0x41, 0x10, 0x00, 0xf7};
+  c = take(t->id, m1, 1, 4 * BEAT, NULL, 0);
+  daw_capture_sysex(c, 0, 2 * Q, dump, sizeof dump);
+  daw_edit_begin(h, "Record", 0);
+  n = daw_ui_take_notes(h, p, t, c, punch, NULL);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(n == 0 && t->n_clips == 0,
+                  "a SysEx outside the punch: no clip");
+  daw_edit_begin(h, "Record", 0);
+  n = daw_ui_take_notes(h, p, t, c, NULL, NULL);
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(n == 1 && t->n_clips == 1 && t->clips[0]->n_sysex == 1 &&
+                      t->clips[0]->sysex[0].tick == 2 * Q,
+                  "a SysEx alone: its clip made, the message in it (%d)", n);
+  daw_capture_free(c);
   daw_history_free(h);
   daw_project_free(p);
 }

@@ -226,6 +226,9 @@ From the browser, Enter puts the file into the open song at the cursor. A file o
 one track becomes a clip on the selected MIDI track, or on a new track if none is
 selected. The Synth goes on the track if its chain is empty. A file with more tracks
 adds each as a new track. The song's tempo and key stay: the notes keep their beats.
+shift+Enter imports the file as a project of its own, with its tempo map and key,
+into a new folder under the projects folder, and opens it. From the command line,
+`ctui-daw import FILE.mid FOLDER` makes the project in FOLDER.
 
 The other way, File > Export MIDI... and `ctui-daw export SONG OUT.mid` write a
 MIDI file ([manual.md](manual.md#midi-files)). Read back in, it gives the same

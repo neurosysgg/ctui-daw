@@ -106,6 +106,9 @@ static inline int daw_mix_clipped(const DAW_MIX_HOLD *h) {
 /* track i's name as a strip shows it: a return's after its letter ("A
  * Reverb"), -1 "Master" */
 void daw_mix_label(const DAW_PROJECT *p, int i, char *buf, size_t cap);
+/* where return i goes ("→ Master", "→ Bus": the group its output is
+ * summed into); 0 (buf empty) when i isn't a return */
+int daw_mix_out_label(const DAW_PROJECT *p, int i, char *buf, size_t cap);
 
 /* a pan's text: "C", "37L", "100R" */
 void daw_mix_pan_text(float pan, char *buf, size_t cap);

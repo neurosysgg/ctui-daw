@@ -373,7 +373,8 @@ takes it out. A `.syx` elsewhere goes in from the browser: Enter on it, then `c`
 in the send box. With the mouse: drag a marker to move it, right click it to take
 it out. A message's bytes aren't edited here. The messages play to the track's
 MIDI Out, External Instrument or plugin at their times, and move, copy and split with the
-clip. A locate doesn't send the ones before it again.
+clip. A locate doesn't send the ones before it again. In the Arrangement each
+shows as a `◆` on its clip's title bar.
 
 ### A note's expressions
 
@@ -545,9 +546,9 @@ kept.
 
 Controllers played (CCs, pitch bend, channel pressure, program changes) go into the
 clip under them as its [controller lanes](#controller-lanes), held from each value
-to the next. In each lane, the stretch recorded replaces what was there. They're
-kept only where there's a clip, so a stretch of knob turns with no notes isn't
-kept. The sustain pedal isn't a lane: it holds the notes longer. SysEx played in
+to the next. In each lane, the stretch recorded replaces what was there. Where
+there's no clip, one is made across what was played, as for notes, so knob turns
+with no notes are kept too. The sustain pedal isn't a lane: it holds the notes longer. SysEx played in
 goes into the clip under it as its SysEx lane's messages, the same way. On an
 MPE input, each note's expressions go into its own curves, thinned (points a
 straight line passes within a twentieth of a semitone or half a percent of are
@@ -853,7 +854,9 @@ Then it's summed into that group before the group's devices and fader, so a bus
 for everything (a pre-master) also gets its returns. Only tracks inside that group
 can send to such a return. A return can send to it if its own output lands in that
 group or in a group inside it. Sends that can't reach it aren't shown. If the group
-is deleted, the return goes into the master.
+is deleted, the return goes into the master. Where a return goes (`→ Master`,
+`→ Bus`) shows under its name in the Arrangement and on its strip, in the row its
+own send would take.
 
 ### Latency
 
@@ -1052,7 +1055,8 @@ What Enter does depends on the file and what's selected:
 - **An SFZ** makes a track.
 - **A MIDI file** goes into the song at the cursor: one track's onto the selected
   MIDI track, more tracks as new ones, each with the Synth
-  ([import.md](import.md#midi-files)).
+  ([import.md](import.md#midi-files)). shift+Enter imports it as a project of its
+  own instead, opened as a `.dawproject` is.
 - **A preset** goes on the focused device of its type, else it's added.
 - **A plugin** goes after the focused device, or an instrument on its own track.
 - **A `.dawproject`, `.flp` or FL zip** is imported into a new folder under the

@@ -198,7 +198,9 @@
  *            box), closed; ~/Music/patch.syx from the browser: the send
  *            box, the gap up 5 ms, sent to the null driver's port
  *   midifile the starter project (m6): ~/Music/song.mid from the browser:
- *            into the song, its two tracks each with a Synth; undone
+ *            into the song, its two tracks each with a Synth; undone;
+ *            shift+Enter on it: imported as a project of its own
+ *            (~/Music/ctui-daw/song), opened
  *   midiexport the fixture (m6b): File > Export MIDI... (the box),
  *            exported; the sine's clip's menu's Export MIDI... (its own
  *            box: the clip's bars, its name), exported
@@ -1106,6 +1108,10 @@ static const CTUI_HARNESS_STEP midifile_steps[] = {CTUI_HS_UNTIL("Layers"),
                                                    K(CTUI_HK_ESC),
                                                    D,
                                                    K("\x1a"),
+                                                   D,
+                                                   K("\x02"),
+                                                   K("\x1b[13;2u"),
+                                                   CTUI_HS_UNTIL("Imported"),
                                                    D,
                                                    BYE};
 

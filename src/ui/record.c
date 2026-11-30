@@ -492,6 +492,34 @@ static long put_sysex(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *only,
   return got;
 }
 
+/* whether MIDI lane `lane` took a controller (not a note's expression) or
+ * a SysEx with its tick in [a, b), inside punch if there's one: what a
+ * clip is made for as a note is */
+static int kept_in(const DAW_CAPTURE *c, int lane, int64_t a, int64_t b,
+                   const int64_t *punch) {
+  if (punch) {
+    a = a > punch[0] ? a : punch[0];
+    b = b < punch[1] ? b : punch[1];
+  }
+  const uint32_t nc =
+      c->ctls ? atomic_load_explicit(&c->n_ctls, memory_order_acquire) : 0;
+  for (uint32_t i = 0; i < nc; i++) {
+    const DAW_CAPTURE_CTL *e = &c->ctls[i];
+    if (e->lane == lane && e->kind != DAW_EV_EXPR && e->tick >= a &&
+        e->tick < b) {
+      return 1;
+    }
+  }
+  const uint32_t ns =
+      c->sx ? atomic_load_explicit(&c->n_sx, memory_order_acquire) : 0;
+  for (uint32_t i = 0; i < ns; i++) {
+    if (c->sx[i].lane == lane && c->sx[i].tick >= a && c->sx[i].tick < b) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                       const DAW_CAPTURE *c, const int64_t *punch,
                       int64_t span[2]) {
@@ -509,7 +537,7 @@ int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
   int placed = 0;
   DAW_ROLL_SEL sel = {0};
   /* a clip made where the take played over none, across the gap, if a
-   * note starts inside it */
+   * note starts inside it, or a controller or SysEx came there */
   for (size_t r = 0; r < nr && placed >= 0; r++) {
     int64_t a = run[r][0];
     while (a < run[r][1]) {
@@ -520,13 +548,12 @@ int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
       }
       const int64_t next = daw_arr_clip_edge(t, a, 1);
       const int64_t b = next > a && next < run[r][1] ? next : run[r][1];
-      for (long i = 0; i < n; i++) {
-        if (v[i].start >= a && v[i].start < b) {
-          if (!daw_arr_new_clip(h, p, t, a, b - a)) {
-            placed = -1;
-          }
-          break;
-        }
+      int want = kept_in(c, lane, a, b, punch);
+      for (long i = 0; i < n && !want; i++) {
+        want = v[i].start >= a && v[i].start < b;
+      }
+      if (want && !daw_arr_new_clip(h, p, t, a, b - a)) {
+        placed = -1;
       }
       a = b;
     }
@@ -558,8 +585,7 @@ int daw_ui_take_notes(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
   }
   daw_roll_sel_free(&sel);
   free(v);
-  /* the controllers into the clips they fell in (made above only where a
-   * note started: a stretch of knobs alone is played, not kept) */
+  /* the controllers into the clips they fell in (made above) */
   TAKE_CTL *cv = NULL;
   const long nc = placed < 0 ? 0
                              : take_ctls(c, lane, -1, INT64_MIN, INT64_MAX,

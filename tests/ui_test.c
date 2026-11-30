@@ -3465,6 +3465,17 @@ static void test_mix_returns(void) {
   DAW_TEST_ASSERT(!strcmp(a, "A Verb") && !strcmp(b, "Synth") &&
                       !strcmp(m, "Master"),
                   "labels: %s, %s, %s", a, b, m);
+  /* a return's output: the master, then a group; none for a track */
+  char o1[64], o2[64], o3[64] = "x";
+  const int r1 = daw_mix_out_label(p, 6, o1, sizeof o1);
+  DAW_TRACK *g = daw_track_add(p, "Bus", DAW_TRACK_GROUP, -1);
+  const int ret = daw_return_track(p, 0);
+  p->tracks[ret]->into = g->id;
+  const int r2 = daw_mix_out_label(p, ret, o2, sizeof o2);
+  const int r3 = daw_mix_out_label(p, 0, o3, sizeof o3);
+  DAW_TEST_ASSERT(r1 && !strcmp(o1, "→ Master") && r2 && !strcmp(o2, "→ Bus") &&
+                      !r3 && !o3[0],
+                  "a return's output: \"%s\", \"%s\"; a track's none", o1, o2);
   daw_project_free(p);
 }
 

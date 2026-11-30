@@ -872,11 +872,28 @@ static void load_midi(SCREEN *s, const char *path) {
            warn[0] ? "; " : "", warn);
 }
 
+/* a .dawproject, an FL project, or (shift+Enter) a MIDI file imported
+ * into a new project and opened -- loaded again to drop unsaved changes */
+static void import_open(SCREEN *s, const char *path) {
+  if (daw_history_dirty(s->h) && strcmp(s->import_ask, path)) {
+    snprintf(s->import_ask, sizeof s->import_ask, "%s", path);
+    snprintf(s->msg, sizeof s->msg,
+             "Unsaved changes: load it again to import without them.");
+    return;
+  }
+  s->import_ask[0] = '\0';
+  daw_screen_import(s, path);
+}
+
 void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   char err[512];
   size_t len = strlen(path);
   if (!folder && daw_file_has_ext(path, ".syx")) {
     daw_screen_sysex_send_open(s, path); /* m5b: to a synth */
+    return;
+  }
+  if (folder && daw_smf_is(path)) {
+    import_open(s, path); /* m6: a MIDI file as a project of its own */
     return;
   }
   if (daw_screen_frozen(s, daw_screen_track(s))) {
@@ -927,14 +944,7 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     return;
   }
   if (daw_dawproject_is(path) || daw_flp_is(path)) {
-    if (daw_history_dirty(s->h) && strcmp(s->import_ask, path)) {
-      snprintf(s->import_ask, sizeof s->import_ask, "%s", path);
-      snprintf(s->msg, sizeof s->msg,
-               "Unsaved changes: load it again to import without them.");
-      return;
-    }
-    s->import_ask[0] = '\0';
-    daw_screen_import(s, path);
+    import_open(s, path);
     return;
   }
   if (len > 4 && !strcasecmp(path + len - 4, ".sfz")) {
@@ -1172,7 +1182,8 @@ int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
       daw_screen_load_path(s, path, 1);
     } else if (daw_browser_enter(b, path, sizeof path) == 0 &&
                !(shift && into_track(s, path))) {
-      daw_screen_load_path(s, path, 0);
+      /* shift+Enter on a MIDI file: opened as a project of its own */
+      daw_screen_load_path(s, path, shift && daw_smf_is(path));
     }
     return 1;
   }

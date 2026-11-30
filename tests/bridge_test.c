@@ -398,10 +398,19 @@ static void test_inflight(void) {
   void *st2 = inst(gain_t, &offline, NULL, 0);
   DAW_BRIDGE *b = daw_bridge_of(st), *b2 = daw_bridge_of(st2);
   char t[64] = "";
-  DAW_TEST_ASSERT(b && b2 &&
-                      daw_vst3_bridge_text(b, gain_t, 0, 0.25f, t, sizeof t) &&
-                      !strcmp(t, "-6.0 dB"),
-                  "a quick plugin's text in the frame that asks (\"%s\")", t);
+  /* a frame's wait each ask, as the screen's: under load (the suites side
+   * by side, sanitized) the reply may come a frame or more later */
+  DAW_VST3_EVENT ev[4];
+  int got = 0;
+  for (int i = 0;
+       b && b2 && i < 2000 &&
+       !(got = daw_vst3_bridge_text(b, gain_t, 0, 0.25f, t, sizeof t));
+       i++) {
+    daw_vst3_bridge_events(b, ev, 4);
+    usleep(1000);
+  }
+  DAW_TEST_ASSERT(b && b2 && got && !strcmp(t, "-6.0 dB"),
+                  "a quick plugin's text, asked frame by frame (\"%s\")", t);
   if (!b || !b2) {
     drop(gain_t, st);
     drop(gain_t, st2);
@@ -444,7 +453,6 @@ static void test_inflight(void) {
                   "(%.1f ms)",
                   (secs() - t0) * 1e3);
   kill(daw_vst3_bridge_pid(b), SIGCONT);
-  DAW_VST3_EVENT ev[4];
   for (int i = 0;
        i < 200 && !daw_vst3_bridge_text(b, gain_t, 0, 0.5f, t, sizeof t); i++) {
     daw_vst3_bridge_events(b, ev, 4); /* the tick's: replies read */

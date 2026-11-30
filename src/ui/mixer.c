@@ -125,6 +125,18 @@ void daw_mix_label(const DAW_PROJECT *p, int i, char *buf, size_t cap) {
   }
 }
 
+int daw_mix_out_label(const DAW_PROJECT *p, int i, char *buf, size_t cap) {
+  if (cap) {
+    buf[0] = 0;
+  }
+  if (daw_return_order(p, i) < 0) {
+    return 0;
+  }
+  const int up = daw_track_up(p, i);
+  snprintf(buf, cap, "→ %s", up >= 0 ? p->tracks[up]->name : "Master");
+  return 1;
+}
+
 int daw_mix_strip_of(const DAW_MIX_VIEW *v, int track) {
   for (int i = 0; i < v->n; i++) {
     if (v->strip[i].track == track) {

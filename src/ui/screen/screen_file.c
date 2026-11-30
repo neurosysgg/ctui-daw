@@ -3,6 +3,7 @@
 #include "import/autosave.h"
 #include "import/files.h"
 #include "import/pack.h"
+#include "import/smf/smf.h"
 #include "io/cpu.h"
 #include "io/livehint.h"
 #include "screen.h"
@@ -202,6 +203,7 @@ typedef struct {
   char path[4096], work[4096], cache[4096];
   uint32_t rate;
   int flp;     /* an FL Studio project's (flp.h), else a .dawproject's */
+  int smf;     /* a MIDI file's (smf.h): no samples, so no work folder */
   int open;    /* a project's folder (or a package) opened, not imported */
   int recover; /* path is an autosave's, of dir, named name */
   char name[256], dir[4096];
@@ -314,13 +316,24 @@ static void import_run(DAW_JOB *j) {
     return;
   }
   char err[512], *report = NULL;
-  DAW_PROJECT *p =
-      m->flp ? daw_flp_import(m->path, m->rate, m->work, m->cache,
-                              DAW_SAMPLE_HEAD, 0, &report, err, sizeof err)
-             : daw_dawproject_import(m->path, m->rate, m->work, m->cache,
-                                     DAW_SAMPLE_HEAD, &report, err, sizeof err);
+  DAW_PROJECT *p;
+  if (m->smf) { /* its warnings, a line each, the report */
+    report = calloc(1, 4096);
+    p = report ? daw_smf_import(m->path, m->rate, err, sizeof err, report, 4096)
+               : NULL;
+    if (!report) {
+      snprintf(err, sizeof err, "out of memory");
+    }
+  } else if (m->flp) {
+    p = daw_flp_import(m->path, m->rate, m->work, m->cache, DAW_SAMPLE_HEAD, 0,
+                       &report, err, sizeof err);
+  } else {
+    p = daw_dawproject_import(m->path, m->rate, m->work, m->cache,
+                              DAW_SAMPLE_HEAD, &report, err, sizeof err);
+  }
   if (!p) {
     snprintf(m->err, sizeof m->err, "Not imported: %.600s", err);
+    free(report);
     return;
   }
   if (atomic_load(&j->cancelled)) {
@@ -411,8 +424,9 @@ static void post(SCREEN *s, const char *path, int open) {
     return;
   }
   m->open = open;
-  m->flp = !open && !daw_dawproject_is(path);
-  if (!open &&
+  m->smf = !open && daw_smf_is(path);
+  m->flp = !open && !m->smf && !daw_dawproject_is(path);
+  if (!open && !m->smf &&
       (!(m->flp ? daw_flp_work_dir(path, m->work, sizeof m->work)
                 : daw_dawproject_work_dir(path, m->work, sizeof m->work)) ||
        !daw_clip_cache_dir(m->cache, sizeof m->cache))) {

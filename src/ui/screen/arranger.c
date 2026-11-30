@@ -756,6 +756,20 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
         }
       }
     }
+    /* its SysEx (m5c) a ◆ each on the title row, over the name, in the
+     * cell's own colours */
+    if (h >= 2 && r0 >= 0 && r0 < rows) {
+      for (size_t k = 0; k < c->n_sysex; k++) {
+        const int64_t tick = c->sysex[k].tick;
+        const int x = tick >= 0 && tick < c->length
+                          ? daw_arr_tick_col(v, c->start + tick)
+                          : -1;
+        if (x >= c0 && x <= c1) {
+          GCELL *g = &grid[r0 * s->tl_w + x];
+          snprintf(g->g, sizeof g->g, "%s", "◆");
+        }
+      }
+    }
     if (px) {
       continue;
     }
@@ -901,6 +915,13 @@ static void header(SCREEN *s, CTUI_COMPOSITOR *c, int row, int lane_k) {
   } else if ((t->kind == DAW_TRACK_MIDI || t->kind == DAW_TRACK_AUDIO) &&
              s->lanes[lane_k].h > 1 && row + 1 < s->lane_row + s->lane_rows) {
     daw_screen_input_row(s, c, row + 1, x + 1 + ind, TRACKS_W - 2 - ind, t, st);
+  } else if (t->kind == DAW_TRACK_RETURN && s->lanes[lane_k].h > 1 &&
+             row + 1 < s->lane_row + s->lane_rows) {
+    /* a return's output in the input's place */
+    char out[160];
+    daw_mix_out_label(s->p, i, out, sizeof out);
+    daw_screen_put_cut(s, c, row + 1, x + 1 + ind, out, TRACKS_W - 2 - ind,
+                       daw_track_up(s->p, i) >= 0 ? st : &s->dim);
   }
   daw_screen_toggle(s, c, row, x + TRACKS_W - 4, "M", t->chain.mixer.mute,
                     t->chain.mixer.mute ? &s->accent : (sel ? st : &s->dim));
@@ -1183,6 +1204,8 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
       } else if (!strcmp(g->g, " ") || !strcmp(g->g, "┊") ||
                  !strcmp(g->g, "╎")) {
         daw_screen_glyph(g, "▏", &s->accent);
+      } else if (!strcmp(g->g, "◆")) {
+        g->st = s->accent; /* a clip's SysEx under it, in its colour */
       }
     }
   }

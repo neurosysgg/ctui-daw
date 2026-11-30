@@ -11,6 +11,13 @@ project's working log, session by session, is [HISTORY.md](HISTORY.md).
   the top are `1-4` (they were `1-5`). A single bar, `A-A`, is a range for both.
 - `ctui-daw library` without a ROOT reads the config's `projects` folder, as the
   screen does.
+- A track that sends to hardware (a MIDI Out or External Instrument with a port)
+  no longer freezes; it froze silence. A bounce of one says the hardware is
+  missing from the file.
+- A 14-bit controller lane written to a MIDI file reads back as one lane, not
+  two.
+- With `-w`, closing the window from the desktop asks about unsaved changes
+  first, as quitting does, and the window's title follows the project.
 
 ## 0.1.0-beta (2026-11-28)
 

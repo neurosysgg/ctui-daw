@@ -193,7 +193,8 @@
  *   midiin   the starter project (m3): a new MIDI track, its input
  *            picker (All ins, the keyboard, the null driver's port, No
  *            input), the port picked, then channel 2; armed, In; In undone;
- *            the port again, MPE's lower zone (m7 e5a)
+ *            the port again, MPE's lower zone (m7 e5a), its bend range
+ *            24
  *   sysex    the starter project (m5b): Edit > SysEx... (the receive
  *            box), closed; ~/Music/patch.syx from the browser: the send
  *            box, the gap up 5 ms, sent to the null driver's port
@@ -1047,7 +1048,8 @@ static const CTUI_HARNESS_STEP inputs_steps[] = {
     K(CTRL_SHIFT_R), K("\x1a"), D, BYE};
 
 /* m3: a MIDI track's input -- the picker's ports (the null driver's
- * keyboard), its channels, channel 2 picked; armed, In; In undone */
+ * keyboard), its channels, channel 2 picked; armed, In; In undone; an MPE
+ * zone and its bend range */
 static const CTUI_HARNESS_STEP midiin_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a MIDI track (ctrl+alt+M, as kitty sends it): All ins */
@@ -1061,7 +1063,9 @@ static const CTUI_HARNESS_STEP midiin_steps[] = {
     K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
     K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
     K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
-    K(CTUI_HK_DOWN), D, K(CTUI_HK_ENTER), D, BYE};
+    K(CTUI_HK_DOWN), D, K(CTUI_HK_ENTER), D,
+    /* its bend range: 24 semitones, a step above MPE's 48 */
+    K(CTUI_HK_UP), K(CTUI_HK_ENTER), D, BYE};
 
 /* m5b: Edit > SysEx... (receiving: the null driver's keyboard listened
  * to), closed; the browser's patch.syx: the send box, the gap up, sent

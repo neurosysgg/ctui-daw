@@ -23,7 +23,8 @@
 static const uint8_t SYSEX[] = {0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0xf7};
 
 /* Bass on a MIDI Out's channel 3: two notes back to back, one past its
- * clip's end, a CC 74 ramp, a bend, a program, a SysEx, a muted clip;
+ * clip's end, a CC 74 ramp, a bend, a program, a 14-bit mod wheel, a
+ * SysEx, a muted clip;
  * Keys on its input's channel 5 behind an arpeggiator; an audio track with
  * a clip; 120 BPM, 3/4 from bar 3, a marker */
 static DAW_PROJECT *song(void) {
@@ -60,6 +61,8 @@ static DAW_PROJECT *song(void) {
   daw_clip_ctl_add(c, DAW_EV_BEND, 0, 0, 0.5f);
   daw_clip_ctl_add(c, DAW_EV_BEND, 0, 2 * DAW_PPQN, 0.25f);
   daw_clip_ctl_add(c, DAW_EV_PROGRAM, 0, 0, 5.0f / 127.0f);
+  daw_clip_ctl_add(c, DAW_EV_CC14, 1, 0, 1000.0f / 16383.0f);
+  daw_clip_ctl_add(c, DAW_EV_CC14, 1, BAR, 9000.0f / 16383.0f);
   daw_clip_sysex_add(c, DAW_PPQN / 2, SYSEX, sizeof SYSEX);
   daw_clip_note(m, 0, DAW_PPQN, 50, 0.5f);
   m->muted = 1;
@@ -169,6 +172,17 @@ static void test_song(void) {
                               q->tempo.segs[0].rate.den &&
                       q->n_markers == 1 && !strcmp(q->tracks[0]->name, "Bass"),
                   "read back: the same score, tempo map and marker (%s)", why);
+  const DAW_CLIP *qc =
+      q && q->tracks[0]->n_clips ? q->tracks[0]->clips[0] : NULL;
+  size_t wide = 0, lsb = 0;
+  for (size_t i = 0; qc && i < qc->n_ctls; i++) {
+    wide += qc->ctls[i].kind == DAW_EV_CC14 && qc->ctls[i].number == 1;
+    lsb += qc->ctls[i].kind == DAW_EV_CC && qc->ctls[i].number == 33;
+  }
+  DAW_TEST_ASSERT(
+      wide >= 2 && !lsb,
+      "the 14-bit lane read back as one (its ramp's %zu steps; %zu CC 33)",
+      wide, lsb);
   daw_score_free(sa);
   daw_score_free(sb);
   daw_project_free(q);

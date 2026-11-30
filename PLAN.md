@@ -36,20 +36,23 @@ channel. The order is hardware first:
   per port, an export silent with a warning):
   - [x] m4a MIDI Out (session 130; notes/daw.md "m4a built"): the device,
     the delay queue, 8 output ports, the port picker, the `make test-pw`
-    loopback. Left: a freeze of a MIDI Out track freezes silence unsaid;
-    an armed track under reduced latency, and the keyboard through a MIDI
-    Out, held back the whole latency; no program on the device
+    loopback. Left: an armed track under reduced latency, and the
+    keyboard through a MIDI Out, held back the whole latency; no program on
+    the device
   - [ ] by hand, m5 too: a TD-3 pattern dump received (`ctui-daw sysex
     receive` or Edit > SysEx...) and sent back
   - [ ] by hand, m3 too: a track's input set to the TD-3's port and a
     channel (only it plays the track), two tracks armed on two channels
     of one keyboard recording at once
   - [ ] by hand: the Volca Bass, Volca Kick and TD-3 played from a clip
-    (the user's): notes, a CC lane, the TD-3's slide, stop's offs, the
-    delay knob against the speakers; the clock (m4b) driving a Volca's or
-    the TD-3's sequencer: start, a locate, the loop's wrap, stop; an
-    External Instrument (m4c) on one of them, its audio back through the
-    interface, the latency knob set against a drum track
+    (the user's). Done (2026-11-30, the user): notes out to two synths at
+    once, on time and in step with each other; the TD-3's slide on held
+    (overlapping) notes, as its monophonic legato. Left: a CC lane, stop's
+    offs, the delay knob against the speakers; the clock
+    (m4b) driving a Volca's or the TD-3's sequencer: start, a locate, the
+    loop's wrap, stop; an External Instrument (m4c) on one of them, its
+    audio back through the interface, the latency knob set against a drum
+    track
   - [x] m4b the clock (session 131; notes/daw.md "m4b built"): 24 a
     quarter note while rolling, start / song position + continue on a
     sixteenth, a jump's stop and position, Edit > MIDI outputs... per port,
@@ -57,13 +60,13 @@ channel. The order is hardware first:
   - [x] m4c External Instrument (session 131; notes/daw.md "m4c: the
     calls", "m4c built"): its MIDI out at once, the synth's audio back
     from the device's own input (shift+K), always heard, the round trip
-    its latency. Left: a freeze freezes silence unsaid, no input meter
+    its latency. Left: no input meter
 - [x] m3 MIDI in per track (session 132; notes/daw.md "m3: the calls",
   "m3 built"): a port and channel a MIDI track, All ins by default, the
   computer keyboard a port of its own; armed and In tracks hear it (else
   the selected one), Off records unheard; several record at once. Left:
-  a ninth port across the project hears nothing; MIDI learn takes every
-  port's; an armed MIDI track doesn't ask for the small quantum
+  a ninth port across the project hears nothing (said since, session
+  138); MIDI learn takes every port's
 - m5 SysEx (session 132's calls: notes/daw.md "m5: the calls" -- a gap
   between messages sent, a box to receive a dump into, a lane of markers
   in clips):
@@ -81,13 +84,18 @@ channel. The order is hardware first:
   three places, one clip a track):
   - [x] m6a in (session 133; notes/daw.md "m6a built"): the reader (fuzzed
     `smf`), SONG, `ctui-daw import`, the browser's Enter into the song, a
-    golden. Left: RPN / NRPN as raw CCs; a key change past the first
+    golden. Left: RPN / NRPN as raw CCs -- clips have no RPN / NRPN lane
+    (a lane's number is 8 bits through the model, the file, the roll,
+    capture and the writer; an NRPN's is 14): a lane kind of its own, live
+    input's assembly with it (m1's leftover); a key change past the first
+    (the song has one key: keys by position would be a model change)
   - [x] m6b out (session 134; notes/daw.md "m6b: the calls", "m6b
     built"): `ctui-daw export SONG OUT.mid`, File > Export MIDI..., a MIDI
     clip's menu; format 1, a track's channel its MIDI Out's / input's / 1,
     the clips as written, learned automation as its CC. Left: a ramp read
-    back drifts a frame a step; a 14-bit lane reads back as two, CC 64 as
-    the pedal
+    back drifts a frame a step; CC 64 reads back as
+    the pedal (live input's way too: the pedal lengthens recorded notes,
+    so only a drawn CC 64 lane meets it)
 - m7 MPE (session 134's calls: notes/daw.md "m7: the calls" -- e1-e3
   first, pitch always and pressure / timbre routed, MIDI effects carrying
   expression):
@@ -102,7 +110,7 @@ channel. The order is hardware first:
     - [x] e5a (session 134; notes/daw.md "m7 e5a built"): an input's MPE
       zone, set or from the controller's RPN 6 / RPN 0, played live by
       note id, recorded into the notes' curves, thinned. Left: one zone a
-      track, no bend range line in the picker
+      track
     - [x] e5b (session 135; notes/daw.md "m7 e5b built"): MPE out on a
       MIDI Out; MIDI files' MPE both ways; .dawproject's expressions read.
       Left: External Instrument's MPE; a file's zone always lower out
@@ -134,10 +142,11 @@ CTUI_HOST, not ctui-host's link), its menu bar the header bar
 - [x] g4b ctui-daw in a window of its own (session 137): vk/ and wl/
   linked where their dependencies are (`make HOST=` leaves them out); `-w`
   takes ctui-host when there is one, else its own
-- [x] g4c the frame (session 137): the menu bar the header bar. Left: by
-  hand on the user's compositor (maximize: sway ignores it for floating
-  windows, untested); the compositor's own close (a key) ends without
-  asking; the window's title isn't renamed with the project
+- [x] g4c the frame (session 137): the menu bar the header bar; the
+  compositor's close asks as quit does, the title follows the project
+  (session 138; ctui's ctui_host_ask_close()). Left: by hand on the user's
+  compositor (maximize: sway ignores it for floating windows, untested);
+  ctui-host's window (over the link) still ends on its close unasked
 
 ## Then: Windows (v0.3; decided 2026-11-30)
 

@@ -486,6 +486,18 @@ static int chain_sends(const DAW_CHAIN *c) {
   return 0;
 }
 
+int daw_export_track_hardware(const DAW_PROJECT *p, size_t i) {
+  if (chain_sends(&p->tracks[i]->chain)) {
+    return 1;
+  }
+  for (size_t k = i + 1; k < p->n_tracks; k++) {
+    if (p->tracks[k]->parent == (int)i && daw_export_track_hardware(p, k)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 size_t daw_export_hardware(const DAW_PROJECT *p, char *buf, size_t cap) {
   size_t n = 0, at = 0;
   if (cap) {

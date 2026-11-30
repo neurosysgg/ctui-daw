@@ -3533,6 +3533,32 @@ post-v0.1 order stays a draft there.
   moved the window by the drag, the corner resized it, the close button
   lit and quit; maximize sent, but sway ignores it for floating windows.
 
+## Session 138's small items (v0.2's leftovers)
+
+- The window: ctui's `ctui_host_ask_close(host, 1)` makes the
+  compositor's close a CTUI_CLOSE_EVENT (ev_source "terminal") instead of
+  the loop's end, ctui_wl_keep() clearing the flag; ctui-daw answers it
+  with daw_screen_quit (asks once when unsaved). The title (own window or
+  ctui-host's) is "• NAME - ctui-daw" while unsaved, set again from the
+  tick when it changes.
+- A track sending to hardware (export.c's daw_export_track_hardware: its
+  chain, or a group's tracks) doesn't freeze -- the call: refused, not
+  warned, since frozen its devices leave the plan and the hardware would
+  stop as well as the file being silent. A bounce goes ahead and says
+  what's missing, as an export does.
+- An armed (or In) MIDI track asks for the small quantum, as an audio
+  track with an input does.
+- A port past the 8 input slots: its track's label "(past 8 ports:
+  unheard)", and picking it says so.
+- MIDI files: an MSB (CC 0-31) with its LSB straight after, same channel
+  and tick, reads as one 14-bit point (smf_write's pairs); a lone one
+  stays a 7-bit lane.
+- The input picker's MPE zone asks for the notes' bend range next (2, 12,
+  24, 48, 96; another set by a controller or a file shown as it is), an
+  undo step with the zone.
+- Not small, so left (PLAN.md): RPN / NRPN lanes (an 8-bit lane number
+  everywhere), a MIDI file's key changes (one key a song).
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

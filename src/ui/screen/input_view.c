@@ -155,12 +155,14 @@ void daw_screen_midi_delay(SCREEN *s) {
   }
 }
 
-/* any track armed with an input: the small quantum while it monitors */
+/* any track armed with an input (a MIDI track's: All ins without one), or
+ * monitoring it: the small quantum while it may be played */
 int daw_screen_armed(const SCREEN *s) {
   for (size_t i = 0; i < s->p->n_tracks; i++) {
     const DAW_TRACK *t = s->p->tracks[i];
-    if (t->kind == DAW_TRACK_AUDIO && t->input.source &&
-        (t->arm || t->monitor == DAW_MONITOR_IN)) {
+    const int input = t->kind == DAW_TRACK_MIDI ||
+                      (t->kind == DAW_TRACK_AUDIO && t->input.source);
+    if (input && (t->arm || t->monitor == DAW_MONITOR_IN)) {
       return 1;
     }
   }
@@ -346,6 +348,34 @@ static void midi_channel_lines(SCREEN *s, const DAW_TRACK *t) {
               : t->midi_mpe == DAW_MPE_UPPER ? 18
               : t->midi_channel <= 16        ? t->midi_channel
                                              : 0;
+}
+
+/* ... and an MPE zone's: its notes' bend range (e5a; what a controller's
+ * RPN 0 sets too), the track's selected */
+static void midi_bend_lines(SCREEN *s, const DAW_TRACK *t) {
+  static const uint32_t RANGES[] = {2, 12, 24, DAW_MPE_BEND, 96};
+  const uint32_t now = t->mpe_bend ? t->mpe_bend : DAW_MPE_BEND;
+  s->n_in_choices = 0;
+  s->in_sel = -1;
+  for (size_t k = 0; k < sizeof RANGES / sizeof *RANGES; k++) {
+    DAW_UI_INPUT_CHOICE *c = &s->in_choices[s->n_in_choices];
+    *c = (DAW_UI_INPUT_CHOICE){s->in_midi_port, RANGES[k],
+                               (uint32_t)s->in_midi_zone, ""};
+    snprintf(c->label, sizeof c->label, "Bend range %u semitones%s", RANGES[k],
+             RANGES[k] == DAW_MPE_BEND ? " (MPE's default)" : "");
+    if (RANGES[k] == now) {
+      s->in_sel = (int)s->n_in_choices;
+    }
+    s->n_in_choices++;
+  }
+  if (s->in_sel < 0) { /* another, from a controller or the file */
+    DAW_UI_INPUT_CHOICE *c = &s->in_choices[s->n_in_choices];
+    *c = (DAW_UI_INPUT_CHOICE){s->in_midi_port, now, (uint32_t)s->in_midi_zone,
+                               ""};
+    snprintf(c->label, sizeof c->label, "Bend range %u semitones (as set)",
+             now);
+    s->in_sel = (int)s->n_in_choices++;
+  }
 }
 
 void daw_screen_open_inputs(SCREEN *s, int i) {
@@ -537,6 +567,13 @@ static void set_midi_in(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
     s->in_picking = 1;
     return;
   }
+  if (s->in_midi == 2 && ch->channels) {
+    s->in_midi_zone = (int)ch->channels; /* a zone: its bend range next */
+    s->in_midi = 3;
+    midi_bend_lines(s, t);
+    s->in_picking = 1;
+    return;
+  }
   const char *name = ch->source == MIDI_OFF    ? DAW_MIDI_IN_OFF
                      : ch->source == MIDI_KEYS ? DAW_MIDI_IN_KEYS
                      : ch->source == MIDI_GONE ? t->midi_in
@@ -551,15 +588,25 @@ static void set_midi_in(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
   daw_screen_edit(s, "Change the MIDI input");
   daw_edit_touch(s->h, &t->midi_channel, sizeof t->midi_channel);
   daw_edit_touch(s->h, &t->midi_mpe, sizeof t->midi_mpe);
+  daw_edit_touch(s->h, &t->mpe_bend, sizeof t->mpe_bend);
   daw_edit_name(s->h, &t->midi_in, name);
-  t->midi_channel = ch->source == MIDI_OFF ? 0 : (uint8_t)ch->channel;
-  t->midi_mpe = ch->source == MIDI_OFF || s->in_midi != 2
-                    ? DAW_MPE_OFF
-                    : (uint8_t)ch->channels;
+  const int zone = s->in_midi == 3 && ch->source != MIDI_OFF;
+  t->midi_channel = ch->source == MIDI_OFF || zone ? 0 : (uint8_t)ch->channel;
+  t->midi_mpe = zone ? (uint8_t)ch->channels : DAW_MPE_OFF;
+  if (zone) {
+    t->mpe_bend = ch->channel == DAW_MPE_BEND ? 0 : (uint8_t)ch->channel;
+  }
   daw_screen_done(s);
   s->in_midi = 0;
   daw_screen_route(s);
   daw_screen_reinstall(s);
+  if (t->midi_in && !t->midi_slot && strcmp(t->midi_in, DAW_MIDI_IN_KEYS) &&
+      strcmp(t->midi_in, DAW_MIDI_IN_OFF)) {
+    snprintf(s->msg, sizeof s->msg,
+             "%.200s: the project's tracks already listen to %d ports, the "
+             "most there are -- this one's unheard.",
+             t->name, DAW_UI_MIDI_IN_SLOTS);
+  }
 }
 
 static void set_input(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
@@ -643,7 +690,9 @@ void daw_screen_inputs_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
                           : "";
   if (s->in_midi) {
     snprintf(title, sizeof title, " MIDI FROM: %.100s%s ", tname,
-             s->in_midi == 2 ? " · CHANNEL" : "");
+             s->in_midi == 2   ? " · CHANNEL"
+             : s->in_midi == 3 ? " · MPE BEND RANGE"
+                               : "");
   } else if (s->in_clock) {
     snprintf(title, sizeof title, " MIDI OUTPUTS: CLOCK ");
   } else if (dev && s->in_audio) {

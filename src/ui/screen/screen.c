@@ -669,6 +669,29 @@ static void release_pending(SCREEN *s, long long t) {
   }
 }
 
+/* the window's title: the project's name, a dot before it while unsaved
+ * (the status bar's), given again when either changes */
+static void window_title(SCREEN *s) {
+  if (!s->window && !s->hostwin) {
+    return;
+  }
+  char t[300];
+  snprintf(t, sizeof t, "%s%.255s - ctui-daw",
+           daw_history_dirty(s->h) ? "\u2022 " : "", s->title);
+  if (!strcmp(t, s->win_title)) {
+    return;
+  }
+  snprintf(s->win_title, sizeof s->win_title, "%s", t);
+  if (s->hostwin) {
+    ctui_hostwin_title(s->hostwin, t);
+  }
+#ifdef DAW_OWN_WINDOW
+  if (s->window) {
+    ctui_host_title(s->window, t);
+  }
+#endif
+}
+
 static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   (void)ev;
@@ -684,6 +707,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     return 1;
   }
   daw_screen_open_imported(s); /* one held through a save's wait (u1f) */
+  window_title(s);
   /* the scan behind finished: its types in -- not while a project's
    * loaded behind, which looks them up (u1f) */
   if (!daw_loader_has(s->loader, IMPORT_KEY) && daw_plugins_poll()) {
@@ -891,6 +915,15 @@ static int frame_caption(void *ctx, int row, int col) {
 }
 #endif
 
+/* the window's close asked for (the compositor's, its key): quit's own
+ * way, asking once when there's anything unsaved */
+#ifdef DAW_OWN_WINDOW
+static int on_close(CTUI_WIDGET *self, CTUI_EVENT *ev) {
+  (void)ev;
+  return daw_screen_quit(self->widget_data);
+}
+#endif
+
 /* the window's keyboard focus: its frame dimmed without it */
 static int on_focus(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
@@ -1062,6 +1095,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
         /* the menu bar its header bar: before the first frame, so the
          * compositor's never shows */
         ctui_host_frame(s.window, frame_caption, &s);
+        ctui_host_ask_close(s.window, 1);
         ctui_gfx_set_mode(gfx);
         ctui_logf(E_INF, "[DAW:SCREEN] a window of its own: %dx%d\n", cols,
                   rows);
@@ -1140,6 +1174,9 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   ctui_event_register("input", CTUI_MOUSE_EVENT, &s.w, daw_screen_on_mouse);
   s.win_active = 1;
   ctui_event_register("input", CTUI_FOCUS_EVENT, &s.w, on_focus);
+#ifdef DAW_OWN_WINDOW
+  ctui_event_register("terminal", CTUI_CLOSE_EVENT, &s.w, on_close);
+#endif
   ctui_timer_register(33, &s.w, on_tick);
   if (s.loader) {
     ctui_io_watch(daw_loader_fd(s.loader), CTUI_IO_READ, &s.w, on_loaded);
@@ -1152,6 +1189,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   if (hw) {
     ctui_hostwin_attach(hw, screen);
   }
+  s.hostwin = hw;
+  snprintf(s.win_title, sizeof s.win_title, "%s - ctui-daw", s.title);
 #ifdef DAW_OWN_WINDOW
   if (s.window) {
     ctui_host_attach(s.window, screen);

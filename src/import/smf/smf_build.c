@@ -527,6 +527,14 @@ static int voice(VOICE *v, HELD *h, const DAW_SMF *s, const DAW_SMF_TRACK *t,
         lane = 0;
       } else if (e->d1 >= 120) {
         lane = 0; /* the channel's modes: no lane */
+      } else if (e->d1 < 32 && i + 1 < t->n &&
+                 t->ev[i + 1].status == e->status &&
+                 t->ev[i + 1].tick == tick && t->ev[i + 1].d1 == e->d1 + 32) {
+        /* an MSB, its LSB straight after: one 14-bit point (a lane's
+         * pair as written) */
+        point(v, DAW_EV_CC14, e->d1, tick,
+              (float)(e->d2 << 7 | t->ev[i + 1].d2) / 16383.0f);
+        i++;
       } else {
         point(v, DAW_EV_CC, e->d1, tick, (float)e->d2 / 127.0f);
       }

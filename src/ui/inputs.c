@@ -325,7 +325,14 @@ void daw_ui_midi_in_label(const DAW_TRACK *t, const DAW_UI_PORT *ports,
       i++;
     }
     const char *c = strchr(t->midi_in, ':');
-    if (i < n) {
+    if (!t->midi_slot) {
+      /* a slot each, in track order: a ninth port's has none */
+      snprintf(port, sizeof port, "%s (past %d ports: unheard)",
+               i < n       ? ports[i].desc
+               : c && c[1] ? c + 1
+                           : t->midi_in,
+               DAW_UI_MIDI_IN_SLOTS);
+    } else if (i < n) {
       snprintf(port, sizeof port, "%s", ports[i].desc);
     } else {
       snprintf(port, sizeof port, "%s (not here)",

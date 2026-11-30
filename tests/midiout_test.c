@@ -808,6 +808,28 @@ static void test_ahead(void) {
   daw_project_free(p);
 }
 
+/* what a freeze or a bounce can't render: a track sending to hardware, a
+ * group with one in it; not a MIDI Out without a port */
+static void test_track_hardware(void) {
+  DAW_DEVICE *mo;
+  DAW_PROJECT *p = project(&mo);
+  DAW_TEST_ASSERT(!daw_export_track_hardware(p, 0), "no port: nothing sent");
+  daw_device_set_port(mo, "TD-3:TD-3 MIDI 1");
+  DAW_TEST_ASSERT(daw_export_track_hardware(p, 0), "a port: it sends");
+  daw_track_add(p, "G", DAW_TRACK_GROUP, -1);
+  const int g = (int)p->n_tracks - 1;
+  daw_track_add(p, "soft", DAW_TRACK_MIDI, g);
+  DAW_TEST_ASSERT(!daw_export_track_hardware(p, (size_t)g),
+                  "a group of a soft track: not");
+  DAW_TRACK *v = daw_track_add(p, "volca", DAW_TRACK_MIDI, g);
+  daw_device_set_port(daw_chain_add(&v->chain, "daw.midi_out"),
+                      "volca kick:volca kick");
+  DAW_TEST_ASSERT(daw_export_track_hardware(p, (size_t)g) &&
+                      !daw_export_track_hardware(p, (size_t)g + 1),
+                  "the group with a Volca's track in it: it sends");
+  daw_project_free(p);
+}
+
 /* the UI's side: the slots from the devices' ports, a port's label, the
  * file, the export's list */
 static void test_patch_and_file(void) {
@@ -1131,5 +1153,6 @@ int main(void) {
   test_ump();
   test_ahead();
   test_patch_and_file();
+  test_track_hardware();
   return daw_test_summary();
 }

@@ -2,6 +2,40 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 138: v0.2's small leftovers -- the window's close and title, hardware freezes, MIDI in, 14-bit lanes, MPE's bend range (2026-11-30)
+
+The user asked for small things to fold into v0.2 and took the list of
+nine from PLAN.md's leftovers. By hand (the user's): MIDI out from clips
+to two synths at once, on time and in step; the TD-3's slide on held
+notes (it plays them legato, monophonic); SysEx and CC lanes not tried
+yet.
+
+Done (notes/daw.md "Session 138's small items"): the compositor's close
+asks as quit does (ctui: ctui_host_ask_close, CTUI_CLOSE_EVENT; present_test
+45 -> 50 checks, sway's `kill` asked twice and refused, then the loop's
+end unasked); the window's title the project's, a dot while unsaved
+(checked in a private headless sway: "new project - ctui-daw" in its tree,
+a clean project quitting on `kill`; the unsaved path is quit's own, not
+driven there: no keyboard into the headless window); a track sending to
+hardware refuses to freeze, a bounce of one says so; an armed MIDI track
+asks for the small quantum; a ninth input port's track says it's unheard;
+MIDI files' 14-bit pairs read back as one lane; the MPE zone's bend range
+picked after the zone.
+
+Two of the nine weren't small: RPN / NRPN lanes from a MIDI file (no such
+lane kind; a lane's number is 8 bits throughout) and a file's key changes
+past the first (one key a song). Both left in PLAN.md for the user's
+call. CC 64 reading back as the pedal stays: live input does the same.
+
+Tests: midiout_test's test_track_hardware, ui_test's ninth port,
+smfout_test's 14-bit lane (fails without the reader's change), the
+screens case midiin's bend range step. `tools/fuzz.py smf` 240 s (9510 ->
+10103), `all --replay` clean. `make CTUI_DIR=../ctui check` clean: 58
+suites, 7319 passed; lint 0 new. tools/screens.py: midiin differs by the
+new step (read), intotrack by the load figure, the rest same. ctui's
+change sits uncommitted in ../ctui; vendor/ctui needs its commit and a
+bump before ctui-daw's.
+
 ## Session 137: the frame into v0.2, Windows planned for v0.3, g4 built (2026-11-30)
 
 The user's two wishes for after the MIDI update: a window frame of

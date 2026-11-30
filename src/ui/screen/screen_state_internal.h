@@ -345,6 +345,10 @@ typedef struct {
   /* the window of its own (-w with no ctui-host: ctui's vk/host.h, built
    * in with DAW_OWN_WINDOW), NULL in a terminal or over a link */
   struct CTUI_HOST *window;
+  /* or ctui-host's over a link (a ctui-term pane's too); the title either
+   * was last given (the project's name, a dot while unsaved) */
+  struct CTUI_HOSTWIN *hostwin;
+  char win_title[300];
   /* its frame on the menu bar's row (winframe.h): drawn this frame (the
    * frame ours, not fullscreen), the window maximized, its keyboard
    * focus; the row's layout; the button under the pointer and the one
@@ -482,13 +486,14 @@ typedef struct {
    * sources), the input patch last sent; the picker for a MIDI track's
    * input (in_track's; the box's), its port picked first (in_midi 1),
    * then its channel (2: in_midi_port the port's choice, -1 every port,
-   * -2 the keyboard) */
+   * -2 the keyboard), an MPE zone's bend range last (3: in_midi_zone the
+   * zone picked) */
   DAW_DRIVER_PORT msrcs[DAW_DRIVER_PORTS];
   DAW_UI_PORT ui_msrcs[DAW_DRIVER_PORTS];
   size_t n_msrcs;
   char mipatch[DAW_MIDI_IN_SLOTS][96];
   size_t n_mipatch;
-  int in_midi, in_midi_port;
+  int in_midi, in_midi_port, in_midi_zone;
   /* the librarian (m5b; sysex_view.c): its box open, receiving a port's
    * dump or sending a .syx (its messages, the job the engine sends,
    * whether it's going: the messages kept until it's done); the port's

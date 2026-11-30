@@ -113,7 +113,9 @@ SFZ instruments and sample folders stay where they are and are named by path, so
 - **ctrl+alt+S** saves into another folder. If that folder already holds a
   project, you're asked first: Enter again replaces it, Esc keeps it.
 - **ctrl+Q** quits. With unsaved changes it warns once; ctrl+Q or `q` again quits
-  without saving.
+  without saving. In a window it opened itself (`-w` without ctui-host), its
+  close button or the desktop's close does the same. A window's title is the
+  project's name, with a • while there are unsaved changes.
 
 Saves are written to a temporary file and renamed, so a crash can't leave half a
 `project.json`. Before each save, the previous `project.json` is copied to
@@ -508,6 +510,7 @@ keyboard, what a new track takes), **Computer keyboard** alone, one of the
 system's MIDI ports, or **No input**. Picking a port then asks for a channel:
 all of them, 1 to 16, or an MPE zone (below). A port that's unplugged shows "(not here)" and takes
 nothing until it's back. Up to 8 ports can be picked across the project; a
+ninth hears nothing, and its track's input says "(past 8 ports: unheard)". A
 track's input is saved with it, and changing it is an undo step.
 
 Which MIDI tracks hear their input:
@@ -523,10 +526,11 @@ either way.
 
 An MPE controller gives each note a channel of its own, so each note bends,
 presses and slides on its own. Pick **MPE, lower zone** (master channel 1,
-notes on 2 to 16) or **MPE, upper zone** (master 16, notes on 15 to 1); the
-input then shows `· MPE`. A note channel's pitch bend, pressure (channel or
+notes on 2 to 16) or **MPE, upper zone** (master 16, notes on 15 to 1), then
+the notes' bend range (2, 12, 24, 48 or 96 semitones; 48 is MPE's default);
+the input then shows `· MPE`. A note channel's pitch bend, pressure (channel or
 polyphonic) and CC 74 become that note's own [expressions](#a-notes-expressions):
-its pitch (48 semitones of bend, MPE's default), pressure and timbre. What the
+its pitch (over the bend range), pressure and timbre. What the
 channel sent just before the note is where it starts. The master channel's
 messages reach the track as any channel's do. A controller that announces its
 zone (MPE's configuration message, RPN 6) sets it on the tracks hearing it,
@@ -958,7 +962,10 @@ All of these are in a track header's menu.
 song's start, in a box that Esc cancels. Frozen, the track plays that file and its
 devices use no CPU. Its clips and devices are locked and shown with ❄, while its
 fader, pan, sends, mute and solo stay live. **Unfreeze track** thaws it. Only MIDI
-and audio tracks freeze; a group's tracks freeze one by one.
+and audio tracks freeze; a group's tracks freeze one by one. A track that sends
+to hardware (a MIDI Out or External Instrument with a port) doesn't freeze,
+since the file would be silent and the hardware would stop playing: record
+what the hardware plays instead.
 
 **Freeze tail** sets how much comes after the song's end: Auto (until it's quiet),
 or 1, 2, 4, 8 or 16 seconds.
@@ -971,7 +978,8 @@ its devices go.
 
 **Bounce to new track** renders a track or group onto a new audio track under it,
 leaving the original as it was. The new track gets the volume and pan but no sends.
-Returns don't bounce.
+Returns don't bounce. What hardware plays isn't in the file, and the message
+says so.
 
 Each works on the whole song. Files go to the project's `samples/frozen/` or
 `samples/bounced/`, or under `$XDG_DATA_HOME/ctui-daw/` until the project is saved.

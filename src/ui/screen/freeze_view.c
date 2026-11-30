@@ -133,6 +133,15 @@ void daw_screen_freeze_toggle(SCREEN *s, int i) {
     snprintf(s->msg, sizeof s->msg, "Only a MIDI or audio track freezes.");
     return;
   }
+  if (daw_export_track_hardware(s->p, (size_t)i)) {
+    /* frozen, its devices would be out of the plan: the hardware silent
+     * for good, and the file silence */
+    snprintf(s->msg, sizeof s->msg,
+             "%.200s sends to hardware (MIDI Out, External Instrument): it "
+             "doesn't freeze. Record what the hardware plays instead.",
+             t->name);
+    return;
+  }
   render(s, i, 0);
 }
 
@@ -229,6 +238,13 @@ static void bounced(SCREEN *s, DAW_TRACK *t, int64_t frames) {
   daw_screen_reinstall(s);
   daw_screen_select_track(s, at);
   s->reveal = 1;
+  if (daw_export_track_hardware(s->p, (size_t)daw_track_index(s->p, t))) {
+    snprintf(s->msg, sizeof s->msg,
+             "%.150s bounced to %.200s -- without the hardware it sends to "
+             "(record it first).",
+             t->name, s->p->tracks[at]->name);
+    return;
+  }
   snprintf(s->msg, sizeof s->msg,
            "%.150s bounced to %.200s (its volume and pan, no sends; the "
            "original left as it was).",

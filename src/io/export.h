@@ -77,6 +77,9 @@ float daw_export_gain(const DAW_EXPORT *x, size_t n, int *capped);
  * joined into buf; what they play rendered silent, the rest of them as
  * ever */
 size_t daw_export_hardware(const DAW_PROJECT *p, char *buf, size_t cap);
+/* track i does (its own chain, or a track in it when it's a group): what
+ * a freeze or a bounce of it can't render */
+int daw_export_track_hardware(const DAW_PROJECT *p, size_t i);
 /* closed: a finished export's files kept, an unfinished one's removed */
 void daw_export_close(DAW_EXPORT *x);
 

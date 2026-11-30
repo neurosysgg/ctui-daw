@@ -306,8 +306,9 @@ plus its hardware latency knob, for the synth and the way there. The rest of
 the song is delayed to meet it, so the synth's audio plays in time with the
 other tracks. Its MIDI goes out at once, ahead of what's heard by that much.
 Moving the channel, removing the device or stopping the song ends the notes it
-holds. Its track always plays live. An export renders it silent and says which
-tracks. Record the synth into an audio track first.
+holds. Its track always plays live. An export or a bounce renders it silent and
+says so, and its track doesn't freeze. Record the synth into an audio track
+first.
 
 <!-- params daw.external -->
 | ID | Parameter | Range | Default | Automated |
@@ -473,7 +474,8 @@ hardware sounds in time with what's heard. Its delay shifts that by up to
 before the next note's on. Overlapping notes stay as they were played, so a
 TD-3's slide still slides. Moving the channel, removing the device or
 stopping the song ends the notes it holds. A track with a MIDI Out always plays
-live, never ahead. An export renders the hardware silent and says which tracks.
+live, never ahead. An export or a bounce renders the hardware silent and says
+so, and the track doesn't freeze.
 The clock to a port is set in Edit > MIDI outputs... (the manual's "MIDI clock").
 
 Its mpe knob sends MPE instead (the manual's "MPE out"): a zone, lower (master

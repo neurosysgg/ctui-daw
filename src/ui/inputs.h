@@ -102,7 +102,8 @@ size_t daw_ui_midi_rec(const DAW_PROJECT *p, uint32_t selected, uint32_t *out,
                        size_t max);
 
 /* a MIDI track's input as its header shows it: "All ins", "Keyboard",
- * "No input", a port's description ("(not here)" when it isn't there);
+ * "No input", a port's description ("(not here)" when it isn't there, "(past 8
+ * ports: unheard)" when it has no slot: daw_ui_midi_in_patch());
  * a channel after it ("TD-3 MIDI 1 · 2") */
 void daw_ui_midi_in_label(const DAW_TRACK *t, const DAW_UI_PORT *ports,
                           size_t n, char *buf, size_t cap);

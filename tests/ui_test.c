@@ -3233,6 +3233,23 @@ static void test_midi_in(void) {
                       !strcmp(l3, "TD-3 MIDI 1 (not here)") &&
                       !strcmp(l4, "Keyboard"),
                   "the labels (%s; %s; %s; %s)", label, l2, l3, l4);
+  /* eight more ports: c's TD-3 the first slot, the ninth port none */
+  DAW_TRACK *last = NULL;
+  for (int k = 0; k < DAW_UI_MIDI_IN_SLOTS; k++) {
+    char name[32];
+    snprintf(name, sizeof name, "synth %d:in", k);
+    last = daw_track_add(p, "X", DAW_TRACK_MIDI, -1);
+    last->midi_in = strdup(name);
+  }
+  DAW_TEST_ASSERT(daw_ui_midi_in_patch(p, names, DAW_UI_MIDI_IN_SLOTS) ==
+                          DAW_UI_MIDI_IN_SLOTS &&
+                      !last->midi_slot,
+                  "a ninth port: no slot");
+  daw_ui_midi_in_label(last, ports, 1, label, sizeof label);
+  daw_ui_midi_in_label(c, ports, 1, l2, sizeof l2);
+  DAW_TEST_ASSERT(!strcmp(label, "in (past 8 ports: unheard)") &&
+                      !strcmp(l2, "TD-3 MIDI 1"),
+                  "its label says so (%s; %s)", label, l2);
   daw_project_free(p);
 }
 

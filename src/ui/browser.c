@@ -120,7 +120,7 @@ static void vendor_name(const char *v, char *out, size_t cap) {
 /* the Plugins place's lists: the kinds, a kind's vendors, a vendor's
  * plugins */
 static void list_plugins(DAW_BROWSER *b, const char *rest) {
-  static const char *const KINDS[] = {"Instruments", "Effects"};
+  static const char *const KINDS[] = {"Instruments", "Effects", "MIDI Effects"};
   char kind[4096] = "", vendor[4096] = "";
   const char *slash = strchr(rest, '/');
   if (slash) {
@@ -129,13 +129,15 @@ static void list_plugins(DAW_BROWSER *b, const char *rest) {
   } else {
     snprintf(kind, sizeof kind, "%s", rest);
   }
-  int inst = !strcmp(kind, KINDS[0]);
+  const int want = !strcmp(kind, KINDS[0])   ? 0
+                   : !strcmp(kind, KINDS[2]) ? 2
+                                             : 1;
   for (size_t i = 0; i < b->n_plugins; i++) {
     const DAW_BROWSER_PLUGIN_INFO *p = &b->plugins[i];
     char v[256];
     vendor_name(p->vendor, v, sizeof v);
     if (!kind[0]) {
-      const char *k = KINDS[p->instrument ? 0 : 1];
+      const char *k = KINDS[p->instrument ? 0 : p->midi ? 2 : 1];
       int seen = 0;
       for (size_t j = 0; j < b->n; j++) {
         seen |= !strcmp(b->e[j].name, k);
@@ -143,7 +145,7 @@ static void list_plugins(DAW_BROWSER *b, const char *rest) {
       if (!seen) {
         add(b, k, DAW_BROWSER_DIR);
       }
-    } else if (!p->instrument != !inst) {
+    } else if ((p->instrument ? 0 : p->midi ? 2 : 1) != want) {
       continue;
     } else if (!vendor[0]) {
       int seen = 0;

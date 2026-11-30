@@ -24,7 +24,7 @@ extern char **environ;
 
 #define CACHE_FORMAT "vst3-cache"
 #define CACHE_VERSION 1
-#define SCAN_VERSION 2 /* src/vst3/scan.h's DAW_VST3_SCAN_VERSION */
+#define SCAN_VERSION 3 /* src/vst3/scan.h's DAW_VST3_SCAN_VERSION */
 
 static char *dup_str(const CTUI_JSON *v) {
   return strdup(ctui_json_str(v, ""));
@@ -76,6 +76,7 @@ static int read_class(const CTUI_JSON *c, DAW_VST3_CLASS *x) {
     return 0;
   }
   x->events = ctui_json_uint(ctui_json_get(c, "events"), 0);
+  x->events_out = ctui_json_uint(ctui_json_get(c, "events_out"), 0);
   const CTUI_JSON *p = ctui_json_get(c, "params");
   if (p && p->type == CTUI_JSON_ARRAY && p->count) {
     x->params = calloc((size_t)p->count, sizeof(*x->params));
@@ -551,4 +552,9 @@ int daw_vst3_cache_path(char *out, size_t cap) {
     return snprintf(out, cap, "%s/.cache/ctui-daw/vst3.json", home) < (int)cap;
   }
   return 0;
+}
+
+int daw_vst3_class_note_fx(const DAW_VST3_CLASS *c) {
+  return !c->instrument && c->events > 0 && c->events_out > 0 &&
+         c->n_outputs == 0;
 }

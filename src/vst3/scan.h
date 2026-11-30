@@ -28,6 +28,6 @@
 int daw_vst3_scan(const char *bundle, CTUI_BUF *b,
                   void (*flush)(CTUI_BUF *b, void *ctx), void *ctx);
 
-#define DAW_VST3_SCAN_VERSION 2
+#define DAW_VST3_SCAN_VERSION 3
 
 #endif

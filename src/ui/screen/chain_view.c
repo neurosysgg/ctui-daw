@@ -1014,11 +1014,15 @@ static int pick_fill(SCREEN *s, const DAW_TRACK *t) {
     char id[64];
     snprintf(id, sizeof id, "%s%s", DAW_VST3_TYPE_PREFIX, pi->id);
     const DAW_DEVICE_TYPE *pt = daw_device_type(id);
-    const int role_ok = pt && (pt->role == DAW_ROLE_EFFECT ||
-                               (inst && pt->role == DAW_ROLE_INSTRUMENT));
+    const int role_ok =
+        pt && (pt->role == DAW_ROLE_EFFECT ||
+               (inst && pt->role == DAW_ROLE_INSTRUMENT) ||
+               (t && t->kind == DAW_TRACK_MIDI && pt->role == DAW_ROLE_MIDI));
     if (role_ok) {
       ok &= daw_picker_add(pk, pt, pi->vendor ? pi->vendor : "",
-                           daw_pick_cat_of_sub(pi->sub, pi->instrument),
+                           pt->role == DAW_ROLE_MIDI
+                               ? DAW_PICK_MIDI
+                               : daw_pick_cat_of_sub(pi->sub, pi->instrument),
                            pt->role == DAW_ROLE_INSTRUMENT);
     }
   }

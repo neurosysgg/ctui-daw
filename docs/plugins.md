@@ -48,7 +48,7 @@ On the screen the rest are scanned behind while it runs. `ctui-daw plugins
 ## In a project
 
 A scanned class is a device, `vst3.CID`. The browser's Plugins place lists them
-by Instruments / Effects and vendor; Enter puts one on. A plugin just added keeps
+by Instruments / Effects / MIDI Effects and vendor; Enter puts one on. A plugin just added keeps
 its own patch.
 
 The panel's knobs are the parameters picked, in the order picked: all of them for
@@ -93,6 +93,17 @@ in one of two ways. The helper asks the plugin which one when it loads it.
   setting has to be on.
 
 A plugin that does neither gets the notes alone.
+
+## MIDI effect plugins
+
+A plugin with a MIDI input and output and no audio output (an arpeggiator, a
+chord or scale plugin) is a MIDI effect: the Plugins place lists it under MIDI
+Effects, and it goes on a MIDI track with the built-in ones. The notes it sends
+go on to the devices after it, as a built-in MIDI effect's do: the instrument
+after it plays them, and a MIDI Out after it sends them to a hardware synth.
+Only its notes are passed on, not its controllers. While it's loading, or if it
+stops answering, the notes it's given pass through and the ones it was holding
+end.
 
 ## Editors
 

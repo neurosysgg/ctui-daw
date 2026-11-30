@@ -56,7 +56,8 @@ typedef struct {
   int instrument; /* "Instrument" among its subcategories */
   DAW_VST3_BUS *inputs, *outputs;
   uint32_t n_inputs, n_outputs;
-  uint32_t events; /* event (MIDI) inputs */
+  uint32_t events;     /* event (MIDI) inputs */
+  uint32_t events_out; /* event outputs (m8b; scan version 3) */
   DAW_VST3_PARAM *params;
   uint32_t n_params;
   DAW_VST3_UNIT *units;
@@ -97,6 +98,9 @@ typedef struct {
 int daw_vst3_scan_bundles(DAW_VST3_PLUGINS *out, const char *const *bundles,
                           const DAW_VST3_SCAN_OPTS *o, uint32_t *scanned);
 void daw_vst3_plugins_free(DAW_VST3_PLUGINS *p);
+/* m8b: whether c is a note effect -- not an instrument, MIDI in and out,
+ * no audio out: a MIDI effect */
+int daw_vst3_class_note_fx(const DAW_VST3_CLASS *c);
 
 /* one scan's JSON (the helper's output) read into b; 0 and why into err
  * if it isn't one */

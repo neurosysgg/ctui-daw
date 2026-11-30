@@ -116,8 +116,9 @@ channel. The order is hardware first:
 - m8 plugins' MIDI (session 135's calls: notes/daw.md "m8: the calls"):
   - [x] m8a (session 135; notes/daw.md "m8a built"): poly pressure, SysEx
     and program changes to plugins
-  - [ ] m8b a plugin's MIDI output down its chain; note-effect plugins as
-    MIDI effects
+  - [x] m8b (session 135; notes/daw.md "m8b built"): note-effect plugins
+    as MIDI effects, their notes down the chain. Left: controllers out, an
+    instrument's MIDI out, track-to-track MIDI
 
 Hardware synths are at hand for testing it (the user's), and so is the
 MIDI-in-on-PipeWire-1.0 check below.

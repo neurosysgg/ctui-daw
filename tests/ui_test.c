@@ -2596,23 +2596,25 @@ static void test_env_knobs(void) {
  * same way back */
 static void test_browser_plugins(void) {
   static const DAW_BROWSER_PLUGIN_INFO P[] = {
-      {"Surge XT", "Surge Synth Team", "AAA", 1, NULL},
-      {"Surge XT Effects", "Surge Synth Team", "BBB", 0, NULL},
-      {"Dexed", "Digital Suburban", "CCC", 1, NULL},
-      {"Odd", "A/B", "DDD", 0, NULL},
+      {"Surge XT", "Surge Synth Team", "AAA", 1, NULL, 0},
+      {"Surge XT Effects", "Surge Synth Team", "BBB", 0, NULL, 0},
+      {"Dexed", "Digital Suburban", "CCC", 1, NULL, 0},
+      {"Odd", "A/B", "DDD", 0, NULL, 0},
+      {"Arp", "Notes Co", "EEE", 0, NULL, 1}, /* a note effect (m8b) */
   };
   DAW_BROWSER b;
   memset(&b, 0, sizeof b);
   daw_browser_open(&b, "", NULL);
   DAW_TEST_ASSERT(daw_browser_add_place(&b, "Plugins", DAW_BROWSER_PLUGINS),
                   "the Plugins place: not a folder, a place all the same");
-  daw_browser_set_plugins(&b, P, 4);
+  daw_browser_set_plugins(&b, P, 5);
   char buf[4096];
   daw_browser_enter(&b, buf, sizeof buf);
-  DAW_TEST_ASSERT(b.n == 3 && b.e[0].kind == DAW_BROWSER_UP &&
+  DAW_TEST_ASSERT(b.n == 4 && b.e[0].kind == DAW_BROWSER_UP &&
                       !strcmp(b.e[1].name, "Effects") &&
-                      !strcmp(b.e[2].name, "Instruments"),
-                  "its top: Effects, Instruments");
+                      !strcmp(b.e[2].name, "Instruments") &&
+                      !strcmp(b.e[3].name, "MIDI Effects"),
+                  "its top: Effects, Instruments, MIDI Effects");
   daw_browser_move(&b, 2, 10);
   daw_browser_enter(&b, buf, sizeof buf);
   DAW_TEST_ASSERT(!strcmp(b.path, "vst3:Instruments") && b.n == 3 &&
@@ -2641,9 +2643,13 @@ static void test_browser_plugins(void) {
   daw_browser_up(&b);
   DAW_TEST_ASSERT(b.path[0] == 0 && !strcmp(b.e[b.cursor].name, "Plugins"),
                   "up: the places, on Plugins");
+  daw_browser_open(&b, "vst3:MIDI Effects", NULL);
+  DAW_TEST_ASSERT(b.n == 2 && !strcmp(b.e[1].name, "Notes Co"),
+                  "the note effect's vendor under MIDI Effects");
   daw_browser_open(&b, "vst3:Effects", NULL);
   DAW_TEST_ASSERT(b.n == 3 && !strcmp(b.e[1].name, "A-B"),
-                  "a vendor with a slash: a folder's name all the same");
+                  "a vendor with a slash: a folder's name all the same; the "
+                  "note effect's not among the effects");
   daw_browser_set_plugins(&b, P, 2);
   DAW_TEST_ASSERT(b.n == 2 && !strcmp(b.e[1].name, "Surge Synth Team"),
                   "the list replaced: shown again from it");

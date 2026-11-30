@@ -28,7 +28,7 @@
 #include "device.h"
 
 #define DAW_BRIDGE_MAGIC 0x33545356u /* "VST3" */
-#define DAW_BRIDGE_VERSION 5
+#define DAW_BRIDGE_VERSION 6
 #define DAW_BRIDGE_NOTES 256    /* note events a block carries */
 #define DAW_BRIDGE_CHANGES 1024 /* parameter changes a block carries */
 #define DAW_BRIDGE_EVENTS 512   /* other events a block carries */
@@ -94,6 +94,10 @@ typedef struct {
   uint8_t sx[DAW_BRIDGE_SYSEX];
   /* the answer: the helper's */
   uint64_t out_silence[DAW_MAX_BUSES];
+  /* m8b: the notes the plugin sent (its event output), in offset order:
+   * a MIDI effect's, passed on (read as untrusted: checked) */
+  uint32_t n_out_notes;
+  DAW_NOTE_AT out_notes[DAW_BRIDGE_NOTES];
 } DAW_BRIDGE_SHM;
 
 /* the bytes a block for max_block frames maps */

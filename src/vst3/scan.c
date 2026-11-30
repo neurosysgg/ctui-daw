@@ -173,9 +173,11 @@ static void scan_class(CTUI_BUF *b, const DAW_VST3_MODULE *m,
   ctui_buf_add(b, ", \"outputs\": ", 13);
   buses(b, c, Steinberg_Vst_BusDirections_kOutput);
   ctui_buf_printf(
-      b, ", \"events\": %d",
+      b, ", \"events\": %d, \"events_out\": %d",
       (int)c->lpVtbl->getBusCount(c, Steinberg_Vst_MediaTypes_kEvent,
-                                  Steinberg_Vst_BusDirections_kInput));
+                                  Steinberg_Vst_BusDirections_kInput),
+      (int)c->lpVtbl->getBusCount(c, Steinberg_Vst_MediaTypes_kEvent,
+                                  Steinberg_Vst_BusDirections_kOutput));
   ctui_buf_add(b, ", \"params\": ", 12);
   params(b, in.ctl);
   ctui_buf_add(b, ", \"units\": ", 11);

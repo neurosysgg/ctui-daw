@@ -734,8 +734,9 @@ void daw_screen_plugins(SCREEN *s) {
       const DAW_VST3_CLASS *c = &b->classes[k];
       if (!c->error) {
         info[n++] = (DAW_BROWSER_PLUGIN_INFO){
-            c->name, c->vendor && c->vendor[0] ? c->vendor : b->vendor, c->cid,
-            c->instrument, c->sub};
+            c->name, c->vendor && c->vendor[0] ? c->vendor : b->vendor,
+            c->cid,  c->instrument,
+            c->sub,  daw_vst3_class_note_fx(c)};
       }
     }
   }

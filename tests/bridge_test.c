@@ -43,6 +43,7 @@
 #define TEST_BUNDLE VST3_TEST "/ctui-daw-test.vst3"
 #define GAIN_CID "C7D1A0E16A2B4C3D9E8F706152433A01"
 #define SINE_CID "C7D1A0E16A2B4C3D9E8F706152433A03"
+#define FIFTH_CID "C7D1A0E16A2B4C3D9E8F706152433A04"
 #define FRAMES 256
 
 static double secs(void) {
@@ -52,7 +53,7 @@ static double secs(void) {
 }
 
 static DAW_VST3_PLUGINS plugins;
-static DAW_DEVICE_TYPE *gain_t, *sine_t;
+static DAW_DEVICE_TYPE *gain_t, *sine_t, *fifth_t;
 static DAW_VST3_HOST offline_host, live_host;
 static DAW_HOST offline, live;
 
@@ -80,6 +81,11 @@ static void test_types(void) {
   const DAW_VST3_CLASS *s = daw_vst3_class(&plugins, SINE_CID, NULL);
   gain_t = g ? daw_vst3_type_new(b, g) : NULL;
   sine_t = s ? daw_vst3_type_new(b, s) : NULL;
+  const DAW_VST3_CLASS *f = daw_vst3_class(&plugins, FIFTH_CID, NULL);
+  fifth_t = f ? daw_vst3_type_new(b, f) : NULL;
+  DAW_TEST_ASSERT(fifth_t && fifth_t->role == DAW_ROLE_MIDI &&
+                      !fifth_t->n_inputs && !fifth_t->n_outputs,
+                  "a note effect's type: a MIDI effect, no audio");
   DAW_TEST_ASSERT(gain_t && sine_t, "a type for each class scanned");
   if (!gain_t || !sine_t) {
     return;
@@ -120,6 +126,9 @@ static void test_types(void) {
   }
   DAW_TEST_ASSERT(!listed && daw_device_runtime_at(0) == gain_t,
                   "not among the built-ins' list");
+  if (fifth_t && !daw_device_type_add(fifth_t)) {
+    DAW_TEST_ASSERT(0, "the fifth added");
+  }
 }
 
 /* an instance on a host, its parameters at their defaults */
@@ -777,6 +786,58 @@ static void test_render(void) {
                   "sounding");
 }
 
+/* m8b: a note effect's notes passed on -- its own and a fifth above,
+ * at their offsets; through a plan, what follows it plays them */
+static void test_fifth(void) {
+  if (!fifth_t || !sine_t) {
+    return;
+  }
+  void *st = inst(fifth_t, &offline, NULL, 1);
+  const DAW_NOTE_AT in[] = {{10, {1, 60, 1.0f, 4}}, {100, {0, 60, 0.0f, 4}}};
+  DAW_NOTE_AT got[16];
+  DAW_NOTES out = {got, 0, 16};
+  DAW_PROCESS p = {.frames = FRAMES,
+                   .notes = in,
+                   .n_notes = 2,
+                   .transport = &tr,
+                   .notes_out = &out};
+  fifth_t->process(st, &p);
+  DAW_TEST_ASSERT(out.n == 4 && got[0].offset == 10 && got[0].ev.on == 1 &&
+                      got[0].ev.pitch == 60 && got[1].ev.pitch == 67 &&
+                      got[1].offset == 10 && got[2].offset == 100 &&
+                      !got[2].ev.on && got[3].ev.pitch == 67 && !got[3].ev.id,
+                  "its notes passed on: 60 and 67 at 10, both off at 100 "
+                  "(%u)",
+                  out.n);
+  drop(fifth_t, st);
+  /* a song: the fifth ahead of the sine (one voice: the last on, 67) is
+   * the sine playing 67 */
+  static float a[RFRAMES * 2], b[RFRAMES * 2], c[RFRAMES * 2];
+  float *outs[3] = {a, b, c};
+  for (int k = 0; k < 3; k++) {
+    DAW_PROJECT *s = daw_project_new(RATE);
+    s->length = 4 * DAW_PPQN;
+    DAW_TRACK *t = daw_track_add(s, "t", DAW_TRACK_MIDI, -1);
+    if (k == 0) {
+      daw_chain_add(&t->chain, "vst3." FIFTH_CID);
+    }
+    daw_chain_add(&t->chain, "vst3." SINE_CID);
+    DAW_CLIP *cl = daw_clip_add(t, 0, s->length);
+    daw_clip_note(cl, 0, DAW_PPQN, k == 1 ? 67 : 60, 1.0f);
+    render(s, outs[k]);
+    daw_project_free(s);
+  }
+  int same = 1, differs = 0, heard = 0;
+  for (uint32_t i = 0; i < RFRAMES * 2; i++) {
+    same &= a[i] == b[i];
+    differs |= a[i] != c[i];
+    heard |= a[i] != 0;
+  }
+  DAW_TEST_ASSERT(heard && same && differs,
+                  "the fifth ahead of the sine: what follows it plays its "
+                  "notes (the sine's 67, to the bit)");
+}
+
 /* p4 (notes/daw-threads.md): the plugins' round trips
  * overlapped -- a task reaching a plugin parks while its helper works, its
  * thread taking other tasks meanwhile, on one thread as on a pool. Six
@@ -1406,6 +1467,7 @@ int main(void) {
     test_sine_expr();
     test_sine_channels();
     test_sine_midi();
+    test_fifth();
     test_render();
     test_overlap();
     test_realtime();
@@ -1415,8 +1477,10 @@ int main(void) {
     test_latency_state();
     daw_device_type_remove(gain_t);
     daw_device_type_remove(sine_t);
+    daw_device_type_remove(fifth_t);
     daw_vst3_type_free(gain_t);
     daw_vst3_type_free(sine_t);
+    daw_vst3_type_free(fifth_t);
     daw_vst3_plugins_free(&plugins);
     return daw_test_summary();
   }
@@ -1429,6 +1493,7 @@ int main(void) {
   test_sine_expr();
   test_sine_channels();
   test_sine_midi();
+  test_fifth();
   test_render();
   test_overlap();
   test_failures();
@@ -1445,8 +1510,12 @@ int main(void) {
   if (sine_t) {
     daw_device_type_remove(sine_t);
   }
+  if (fifth_t) {
+    daw_device_type_remove(fifth_t);
+  }
   daw_vst3_type_free(gain_t);
   daw_vst3_type_free(sine_t);
+  daw_vst3_type_free(fifth_t);
   daw_vst3_plugins_free(&plugins);
   return daw_test_summary();
 }

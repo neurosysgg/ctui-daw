@@ -159,14 +159,22 @@ static const DAW_VST3_PARAM *param(const DAW_VST3_CLASS *c, const char *t) {
   return NULL;
 }
 
-/* the test plugin's two classes, as a scan gives them */
+/* the test plugin's three classes, as a scan gives them */
 static void check_test_bundle(const DAW_VST3_BUNDLE *b, const char *how) {
-  DAW_TEST_ASSERT(!b->error && b->n_classes == 2 &&
+  DAW_TEST_ASSERT(!b->error && b->n_classes == 3 &&
                       strcmp(b->vendor, "ctui-daw tests") == 0,
-                  "%s: its two audio classes (not the controller)", how);
-  if (b->n_classes != 2) {
+                  "%s: its three audio classes (not the controller)", how);
+  if (b->n_classes != 3) {
     return;
   }
+  const DAW_VST3_CLASS *f = &b->classes[2];
+  DAW_TEST_ASSERT(
+      strcmp(f->name, "ctui-daw Test Fifth") == 0 && !f->instrument &&
+          f->events == 1 && f->events_out == 1 && f->n_inputs == 0 &&
+          f->n_outputs == 0 && daw_vst3_class_note_fx(f) &&
+          !daw_vst3_class_note_fx(&b->classes[1]) &&
+          !daw_vst3_class_note_fx(&b->classes[0]),
+      "%s: the fifth, a note effect: MIDI in and out, no audio", how);
   const DAW_VST3_CLASS *g = &b->classes[0], *s = &b->classes[1];
   DAW_TEST_ASSERT(strcmp(g->name, "ctui-daw Test Gain") == 0 &&
                       strcmp(g->cid, "C7D1A0E16A2B4C3D9E8F706152433A01") == 0 &&
@@ -194,7 +202,8 @@ static void check_test_bundle(const DAW_VST3_BUNDLE *b, const char *how) {
                   "message (the host made it; Linked %g)",
                   how, linked ? linked->def : -1);
   DAW_TEST_ASSERT(strcmp(s->name, "ctui-daw Test Sine") == 0 && s->instrument &&
-                      s->events == 1 && s->n_inputs == 0 && s->n_outputs == 1 &&
+                      s->events == 1 && s->events_out == 0 &&
+                      s->n_inputs == 0 && s->n_outputs == 1 &&
                       s->n_params == 6 && s->params[0].id == 10 &&
                       strcmp(s->params[0].title, "Level") == 0,
                   "%s: the sine, an instrument and its own controller", how);

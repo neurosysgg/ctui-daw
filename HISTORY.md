@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 135: m7 e5b-e5c, MPE out, in files and to plugins; m8a, MIDI to plugins (2026-11-30)
+## Session 135: m7 e5b-e5c, MPE out, in files and to plugins; m8, plugins' MIDI (2026-11-30)
 
 Session 134's e5a committed (ea5ad17; its make check clean, a comment in
 ui/inputs.h put back over its declaration). e5b's MIDI Out calls mine
@@ -68,6 +68,24 @@ to the bit); the sine's parameters 6 now (bridge_test, vst3_test; ASan
 caught bridge_test's and plugins_test's arrays of the sine's values still
 5 long). Lint caught the SysEx bound off by one (an id of the pool's size
 read past it). make check, test-x and test-wine clean.
+
+m8a committed (7e87e82), then m8b (notes/daw.md "m8b built"): the scan
+(version 3) records a class's event outputs; a note effect (MIDI in and
+out, no audio out) is a MIDI effect, its notes through the bridge's answer
+(version 6) passed down its chain, checked, ended when it stops answering;
+the Plugins place's MIDI Effects; `ctui-daw plugins` names them, --try
+counts the notes sent on. Found on the way: m8a's sixth sine parameter
+left tools/screens.c's plugins case waiting on "Test Sine: 5 parameters"
+(fixed); HEAD's screens build filed the new Test Fifth among the effects
+and picked it in the gain's place -- the diff read, the new dump right.
+
+Tests: bridge_test's test_fifth (60 and 67 passed on at their offsets;
+the fifth ahead of the sine renders as the sine playing 67, to the bit);
+vst3_test's check of the bundle's three classes (the fifth a note effect,
+the others not); ui_test's MIDI Effects kind. `ctui-daw plugins --try
+"ctui-daw Test Fifth"`: 4 notes sent on. screens.py: plugins (MIDI
+Effects listed; the gain picked again), menus flickering as before. make
+check, test-x and test-wine clean.
 
 ## Session 134: m6b, MIDI files out; m7 e1-e5a, MPE played, drawn and recorded (2026-11-29)
 

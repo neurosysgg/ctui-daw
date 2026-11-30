@@ -457,6 +457,39 @@ void daw_vst3_core_settled(DAW_VST3_HOSTED *h) {
   }
 }
 
+/* m8b: the notes the plugin sent into the block's answer, in offset
+ * order (a plugin's order kept at one offset); past its room, dropped */
+static void out_notes(DAW_VST3_HOSTED *h, uint32_t frames) {
+  DAW_BRIDGE_SHM *s = h->shm;
+  uint32_t n = 0;
+  for (int32_t i = 0; i < h->out_events.n && n < DAW_BRIDGE_NOTES; i++) {
+    const struct Steinberg_Vst_Event *e = &h->out_events.ev[i];
+    const int on = e->type == Steinberg_Vst_Event_EventTypes_kNoteOnEvent;
+    if (!on && e->type != Steinberg_Vst_Event_EventTypes_kNoteOffEvent) {
+      continue;
+    }
+    const int16_t pitch = on ? e->Steinberg_Vst_Event_noteOn.pitch
+                             : e->Steinberg_Vst_Event_noteOff.pitch;
+    float vel = on ? e->Steinberg_Vst_Event_noteOn.velocity
+                   : e->Steinberg_Vst_Event_noteOff.velocity;
+    if (pitch < 0 || pitch > 127) {
+      continue;
+    }
+    if (on && !(vel > 0.0f)) {
+      vel = 0.0f; /* VST3's on at 0 is still an on: kept one */
+    }
+    uint32_t at = e->sampleOffset > 0 ? (uint32_t)e->sampleOffset : 0;
+    at = at < frames ? at : (frames ? frames - 1 : 0);
+    uint32_t k = n++;
+    while (k > 0 && s->out_notes[k - 1].offset > at) {
+      s->out_notes[k] = s->out_notes[k - 1];
+      k--;
+    }
+    s->out_notes[k] = (DAW_NOTE_AT){at, {(uint8_t)on, (uint8_t)pitch, vel, 0}};
+  }
+  s->n_out_notes = n;
+}
+
 void daw_vst3_core_process(DAW_VST3_HOSTED *h) {
   DAW_BRIDGE_SHM *s = h->shm;
   const uint32_t frames = s->frames <= s->max_block ? s->frames : s->max_block;
@@ -498,6 +531,7 @@ void daw_vst3_core_process(DAW_VST3_HOSTED *h) {
   for (int32_t i = 0; i < (int32_t)s->n_out; i++) {
     s->out_silence[i] = h->outs[i].silenceFlags;
   }
+  out_notes(h, frames);
   /* what the controller hasn't seen: the DAW's changes, the processor's
    * own (each queue's last point) */
   const uint32_t nc =

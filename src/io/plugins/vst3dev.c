@@ -195,7 +195,11 @@ DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
   DAW_DEVICE_TYPE *t = &v->t;
   t->id = v->id;
   t->name = v->name;
-  t->role = c->instrument ? DAW_ROLE_INSTRUMENT : DAW_ROLE_EFFECT;
+  /* m8b: a note effect -- events in and out, no audio out -- a MIDI
+   * effect, its notes out passed on */
+  t->role = c->instrument               ? DAW_ROLE_INSTRUMENT
+            : daw_vst3_class_note_fx(c) ? DAW_ROLE_MIDI
+                                        : DAW_ROLE_EFFECT;
   t->n_params = n;
   t->params = v->params;
   t->size = daw_bridge_size;

@@ -29,8 +29,9 @@ static double secs(void) {
 }
 
 /* a class through the bridge, offline: 2 s of 1024-frame blocks -- an
- * instrument a C4 for the first second, an effect a sweep at -12 dBFS
- * -- and what came out */
+ * instrument a C4 for the first second, an effect a sweep at -12 dBFS, a
+ * MIDI effect the C4 (m8b: the notes it sends counted) -- and what came
+ * out */
 static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
                       const char *helper) {
   DAW_DEVICE_TYPE *t = daw_vst3_type_new(b, c);
@@ -83,10 +84,14 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
   DAW_TRANSPORT tr = {rate, 1, 0, 0.0, 120.0, 4, 0, 0,
                       0,    0, 4, 0.0, NULL,  0, 0};
   double phase = 0;
+  const int midi = t->role == DAW_ROLE_MIDI;
+  uint32_t notes_out = 0;
   for (uint32_t k = 0; k < blocks; k++) {
     DAW_NOTE_AT n[1] = {{0, {k == 0 ? 1 : 0, 60, 0.8f, 0}}};
-    uint32_t nn =
-        t->role == DAW_ROLE_INSTRUMENT && (k == 0 || k == rate / block);
+    uint32_t nn = (t->role == DAW_ROLE_INSTRUMENT || midi) &&
+                  (k == 0 || k == rate / block);
+    static DAW_NOTE_AT got[DAW_BRIDGE_NOTES];
+    DAW_NOTES out = {got, 0, DAW_BRIDGE_NOTES};
     for (uint32_t i = 0; i < block; i++) {
       /* a sweep 100 Hz .. 10 kHz over the two seconds */
       double f = 100 * pow(100, (double)(k * block + i) / (blocks * block));
@@ -98,12 +103,15 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
     tr.beat = tr.frame * 2.0 / rate;
     DAW_PROCESS p = {io, block, n, nn,   NULL, 0, &tr, NULL,
                      0,  NULL,  0, NULL, NULL, 0, NULL};
+    p.io = midi ? NULL : io;
+    p.notes_out = midi ? &out : NULL;
     double b0 = secs();
     t->process(st, &p);
+    notes_out += out.n;
     double took = secs() - b0;
     sum += took;
     worst = took > worst ? took : worst;
-    for (uint32_t i = 0; i < block * 2; i++) {
+    for (uint32_t i = 0; !midi && i < block * 2; i++) {
       double x = fabs(io[i]);
       peak = x > peak ? x : peak;
       sq += x * x;
@@ -113,9 +121,13 @@ static int try_plugin(const DAW_VST3_BUNDLE *b, const DAW_VST3_CLASS *c,
          "ms); %u late%s\n",
          blocks, block, sum / blocks * 1e3, worst * 1e3, block * 1e3 / rate,
          br->late, br->dead ? ", its helper gone" : "");
-  printf("  peak %.1f dBFS, RMS %.1f dBFS\n",
-         peak > 0 ? 20 * log10(peak) : -INFINITY,
-         sq > 0 ? 10 * log10(sq / (blocks * block * 2)) : -INFINITY);
+  if (midi) {
+    printf("  %u notes sent on\n", notes_out);
+  } else {
+    printf("  peak %.1f dBFS, RMS %.1f dBFS\n",
+           peak > 0 ? 20 * log10(peak) : -INFINITY,
+           sq > 0 ? 10 * log10(sq / (blocks * block * 2)) : -INFINITY);
+  }
   void *blob = NULL;
   size_t len = 0;
   double s0 = secs();
@@ -265,7 +277,9 @@ int daw_cli_cmd_plugins(int argc, char **argv) {
       }
       /* a class without a vendor of its own has the factory's (Serum 2) */
       printf("  %s (%s, %s) -- %s, %u parameters, %u in / %u out", c->name,
-             c->instrument ? "instrument" : "effect",
+             c->instrument               ? "instrument"
+             : daw_vst3_class_note_fx(c) ? "MIDI effect"
+                                         : "effect",
              c->vendor && *c->vendor ? c->vendor
              : b->vendor             ? b->vendor
                                      : "",

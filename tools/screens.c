@@ -1446,7 +1446,7 @@ static const CTUI_HARNESS_STEP plugins_steps[] = {
     K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
     CTUI_HS_UNTIL("ctui-daw tests"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),
     CTUI_HS_UNTIL("Test Sine"), K(CTUI_HK_DOWN), D, K(CTUI_HK_ENTER),
-    CTUI_HS_UNTIL("Test Sine: 5 parameters"), D,
+    CTUI_HS_UNTIL("Test Sine: 6 parameters"), D,
     /* the effects: the gain after the sine */
     K(CTUI_HK_LEFT), K(CTUI_HK_LEFT), K(CTUI_HK_UP), K(CTUI_HK_ENTER),
     CTUI_HS_UNTIL("ctui-daw tests"), K(CTUI_HK_DOWN), K(CTUI_HK_ENTER),

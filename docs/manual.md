@@ -1105,7 +1105,7 @@ that crashes or hangs takes only itself down.
 `/usr/local/lib/vst3`, or `$VST3_PATH`. New plugins are scanned in the background,
 and results are cached. `ctui-daw plugins` lists them, with any failures, and
 `--rescan` scans again. The browser's Plugins place shows them by Instruments /
-Effects and vendor.
+Effects / MIDI Effects and vendor ([MIDI effect plugins](plugins.md#midi-effect-plugins)).
 
 **Using them.** Enter in the browser puts a plugin on, with its own default patch.
 A plugin of 32 parameters or fewer shows all of them as knobs; a bigger one shows

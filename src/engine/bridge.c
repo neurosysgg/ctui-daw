@@ -59,6 +59,7 @@ typedef struct {
   int settled;       /* offline_settle has run */
   uint8_t held[128]; /* the notes on, as the DAW plays them */
   uint8_t sent[128]; /* as the plugin was told */
+  uint8_t out[128];  /* m8b: a MIDI effect's, as passed on by it */
 } DEV;
 
 size_t daw_bridge_size(const DAW_SETUP *s) {
@@ -107,7 +108,40 @@ static double norm(const DAW_BRIDGE_PLUGIN *pl, uint32_t i, float v) {
 
 /* what a block the plugin doesn't answer sounds like: an effect's input
  * as it came, an instrument's silence */
-static void fallback(const DEV *d, const DAW_PROCESS *p) {
+/* ev at offset into out, after those at or before it (param.c's
+ * daw_notes_put: the helper links this file alone) */
+static void note_put(DAW_NOTES *out, uint32_t offset, DAW_NOTE_EVENT ev) {
+  if (!out || out->n == out->cap) {
+    return;
+  }
+  uint32_t k = out->n;
+  while (k > 0 && out->at[k - 1].offset > offset) {
+    out->at[k] = out->at[k - 1];
+    k--;
+  }
+  out->at[k] = (DAW_NOTE_AT){offset, ev};
+  out->n++;
+}
+
+/* m8b: a MIDI effect not answering (loading, late, gone): what it had
+ * passed on ended, the notes it's given passed through */
+static void midi_fallback(DEV *d, const DAW_PROCESS *p) {
+  for (int k = 0; k < 128 && p->notes_out; k++) {
+    if (d->out[k]) {
+      note_put(p->notes_out, 0, (DAW_NOTE_EVENT){0, (uint8_t)k, 0, 0});
+      d->out[k] = 0;
+    }
+  }
+  for (uint32_t k = 0; k < p->n_notes && p->notes_out; k++) {
+    note_put(p->notes_out, p->notes[k].offset, p->notes[k].ev);
+  }
+}
+
+static void fallback(DEV *d, const DAW_PROCESS *p) {
+  if (d->role == DAW_ROLE_MIDI) {
+    midi_fallback(d, p);
+    return;
+  }
   if (d->role == DAW_ROLE_INSTRUMENT) {
     memset(p->io, 0, (size_t)p->frames * 2 * sizeof(float));
   }
@@ -368,6 +402,39 @@ int daw_bridge_ready(const void *st) {
   return atomic_load_explicit(&d->b->shm->done, memory_order_acquire) == d->seq;
 }
 
+/* m8b: a MIDI effect's answer, its notes passed on -- checked, the block's
+ * mapping being the plugin's to scribble on: in range, in order -- then a
+ * choke it was given */
+static void midi_out(DEV *d, const DAW_PROCESS *p, uint32_t frames) {
+  const DAW_BRIDGE_SHM *s = d->b->shm;
+  uint32_t n = s->n_out_notes;
+  n = n < DAW_BRIDGE_NOTES ? n : DAW_BRIDGE_NOTES;
+  uint32_t last = 0;
+  for (uint32_t k = 0; k < n && p->notes_out; k++) {
+    DAW_NOTE_AT a = s->out_notes[k];
+    if (a.ev.pitch > 127 || a.ev.on > 1) {
+      continue;
+    }
+    a.offset = a.offset < frames ? a.offset : frames - 1;
+    a.offset = a.offset > last ? a.offset : last;
+    last = a.offset;
+    const float v = a.ev.velocity;
+    a.ev.velocity = v > 0.0f ? (v < 1.0f ? v : 1.0f) : 0.0f; /* NaN: 0 */
+    a.ev.id = 0;
+    if (!a.ev.on && !d->out[a.ev.pitch]) {
+      continue;
+    }
+    d->out[a.ev.pitch] += a.ev.on ? d->out[a.ev.pitch] < UINT8_MAX : -1;
+    note_put(p->notes_out, a.offset, a.ev);
+  }
+  for (uint32_t k = 0; k < p->n_notes && p->notes_out; k++) {
+    if (p->notes[k].ev.on == DAW_NOTE_CHOKE) {
+      memset(d->out, 0, sizeof d->out);
+      note_put(p->notes_out, p->notes[k].offset, p->notes[k].ev);
+    }
+  }
+}
+
 void daw_bridge_finish(void *st, const DAW_PROCESS *p) {
   DEV *d = st;
   DAW_BRIDGE *b = d->b;
@@ -384,6 +451,10 @@ void daw_bridge_finish(void *st, const DAW_PROCESS *p) {
   }
   atomic_fetch_add_explicit(&b->blocks, 1, memory_order_relaxed);
   const uint32_t frames = p->frames < b->max_block ? p->frames : b->max_block;
+  if (d->role == DAW_ROLE_MIDI) {
+    midi_out(d, p, frames);
+    return;
+  }
   for (uint32_t k = 0; k < p->n_outputs || (k == 0 && !p->outputs); k++) {
     float *dst = k == 0 ? p->io : p->outputs[k].data;
     if (!dst) {

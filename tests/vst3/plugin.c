@@ -64,6 +64,9 @@ typedef unsigned useconds_t;
  * to 360 x 240 (10) and loads a "preset" (15: the values changed);
  * what a host's window, run loop and resizeView are tested with.
  *
+ * - "Test Fifth" (m8b), a note effect: MIDI in and out, no audio, no
+ *   controller -- each note sent on with a fifth above it.
+ *
  * DAW_TEST_PLUGIN_CRASH / _HANG build a variant whose component aborts /
  * hangs in initialize(): what a scan must survive. $DAW_TEST_PLUGIN_SLOW
  * (milliseconds) holds any build's initialize() back that long: a load
@@ -78,6 +81,8 @@ static const Steinberg_TUID CID_GAIN_CTL =
     SMTG_INLINE_UID(0xC7D1A0E1, 0x6A2B4C3D, 0x9E8F7061, 0x52433A02);
 static const Steinberg_TUID CID_SINE =
     SMTG_INLINE_UID(0xC7D1A0E1, 0x6A2B4C3D, 0x9E8F7061, 0x52433A03);
+static const Steinberg_TUID CID_FIFTH =
+    SMTG_INLINE_UID(0xC7D1A0E1, 0x6A2B4C3D, 0x9E8F7061, 0x52433A04);
 
 #define STEREO 3 /* SpeakerArr::kStereo: L | R */
 
@@ -1596,6 +1601,151 @@ static void *sine_new(void) {
   return n ? &n->comp : NULL;
 }
 
+/* --- the fifth: a note effect (m8b) --------------------------------------
+ * MIDI in, MIDI out, no audio and no controller: each note it's given
+ * sent on, and a fifth above it, at its offset. */
+
+typedef struct {
+  struct Steinberg_Vst_IComponent comp;
+  struct Steinberg_Vst_IAudioProcessor proc;
+  uint32_t refs;
+} FIFTH;
+
+static Steinberg_tresult fifth_qi(FIFTH *f, const Steinberg_TUID iid,
+                                  void **obj) {
+  if (EQ(iid, Steinberg_FUnknown_iid) || EQ(iid, Steinberg_IPluginBase_iid) ||
+      EQ(iid, Steinberg_Vst_IComponent_iid)) {
+    *obj = &f->comp;
+  } else if (EQ(iid, Steinberg_Vst_IAudioProcessor_iid)) {
+    *obj = &f->proc;
+  } else {
+    *obj = NULL;
+    return Steinberg_kNoInterface;
+  }
+  f->refs++;
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_uint32 fifth_release(FIFTH *f) {
+  if (--f->refs) {
+    return f->refs;
+  }
+  free(f);
+  return 0;
+}
+
+static Steinberg_tresult fc_qi(void *s, const Steinberg_TUID iid, void **o) {
+  return fifth_qi(SELF(FIFTH, comp, s), iid, o);
+}
+static Steinberg_uint32 fc_ref(void *s) { return ++SELF(FIFTH, comp, s)->refs; }
+static Steinberg_uint32 fc_rel(void *s) {
+  return fifth_release(SELF(FIFTH, comp, s));
+}
+
+static Steinberg_tresult fc_init(void *s, struct Steinberg_FUnknown *ctx) {
+  (void)s;
+  return ctx ? Steinberg_kResultOk : Steinberg_kInvalidArgument;
+}
+
+static Steinberg_tresult fc_term(void *s) {
+  (void)s;
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_int32 fc_bus_count(void *s, Steinberg_Vst_MediaType t,
+                                    Steinberg_Vst_BusDirection d) {
+  (void)s;
+  (void)d;
+  return t == Steinberg_Vst_MediaTypes_kEvent ? 1 : 0;
+}
+
+static Steinberg_tresult fc_bus_info(void *s, Steinberg_Vst_MediaType t,
+                                     Steinberg_Vst_BusDirection d,
+                                     Steinberg_int32 i,
+                                     struct Steinberg_Vst_BusInfo *b) {
+  if (i != 0 || !fc_bus_count(s, t, d)) {
+    return Steinberg_kInvalidArgument;
+  }
+  bus_info(b, t, d, 1,
+           d == Steinberg_Vst_BusDirections_kInput ? "MIDI In" : "MIDI Out", 0,
+           1);
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_tresult fc_activate_bus(void *s, Steinberg_Vst_MediaType t,
+                                         Steinberg_Vst_BusDirection d,
+                                         Steinberg_int32 i,
+                                         Steinberg_TBool on) {
+  (void)on;
+  return i == 0 && fc_bus_count(s, t, d) ? Steinberg_kResultOk
+                                         : Steinberg_kInvalidArgument;
+}
+
+static Steinberg_tresult fc_state(void *s, struct Steinberg_IBStream *st) {
+  (void)s;
+  (void)st;
+  return Steinberg_kResultOk;
+}
+
+static struct Steinberg_Vst_IComponentVtbl fifth_comp_vt = {
+    fc_qi,           fc_ref,        fc_rel,       fc_init,     fc_term,
+    sc_no_ctl,       gc_io_mode,    fc_bus_count, fc_bus_info, gc_routing,
+    fc_activate_bus, gc_set_active, fc_state,     fc_state,
+};
+
+static Steinberg_tresult fp_qi(void *s, const Steinberg_TUID iid, void **o) {
+  return fifth_qi(SELF(FIFTH, proc, s), iid, o);
+}
+static Steinberg_uint32 fp_ref(void *s) { return ++SELF(FIFTH, proc, s)->refs; }
+static Steinberg_uint32 fp_rel(void *s) {
+  return fifth_release(SELF(FIFTH, proc, s));
+}
+
+static Steinberg_tresult fp_process(void *s,
+                                    struct Steinberg_Vst_ProcessData *d) {
+  (void)s;
+  struct Steinberg_Vst_IEventList *in = d->inputEvents, *out = d->outputEvents;
+  const int32_t n = in ? in->lpVtbl->getEventCount(in) : 0;
+  for (int32_t i = 0; out && i < n; i++) {
+    struct Steinberg_Vst_Event e;
+    if (in->lpVtbl->getEvent(in, i, &e) != Steinberg_kResultOk) {
+      continue;
+    }
+    const int on = e.type == Steinberg_Vst_Event_EventTypes_kNoteOnEvent;
+    if (!on && e.type != Steinberg_Vst_Event_EventTypes_kNoteOffEvent) {
+      continue;
+    }
+    out->lpVtbl->addEvent(out, &e);
+    if (on) {
+      e.Steinberg_Vst_Event_noteOn.pitch += 7;
+    } else {
+      e.Steinberg_Vst_Event_noteOff.pitch += 7;
+    }
+    out->lpVtbl->addEvent(out, &e);
+  }
+  return Steinberg_kResultOk;
+}
+
+static Steinberg_uint32 fp_latency(void *s) {
+  (void)s;
+  return 0;
+}
+
+static struct Steinberg_Vst_IAudioProcessorVtbl fifth_proc_vt = {
+    fp_qi,      fp_ref, fp_rel,         arrangements, get_arrangement, can_size,
+    fp_latency, setup,  set_processing, fp_process,   zero_samples,
+};
+
+static void *fifth_new(void) {
+  FIFTH *f = calloc(1, sizeof(*f));
+  if (f) {
+    f->comp.lpVtbl = &fifth_comp_vt;
+    f->proc.lpVtbl = &fifth_proc_vt;
+    f->refs = 1;
+  }
+  return f ? &f->comp : NULL;
+}
+
 /* --- the factory ---------------------------------------------------------- */
 
 static const struct {
@@ -1609,6 +1759,7 @@ static const struct {
      gain_ctl_new},
     {CID_SINE, "Audio Module Class", "ctui-daw Test Sine", "Instrument|Synth",
      sine_new},
+    {CID_FIFTH, "Audio Module Class", "ctui-daw Test Fifth", "Fx", fifth_new},
 };
 #define N_CLASSES ((int)(sizeof CLASSES / sizeof CLASSES[0]))
 

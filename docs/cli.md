@@ -249,7 +249,7 @@ ctui-daw plugins --editor NAME|CID [SECONDS]
 | --- | --- |
 | no flag | lists every VST3 found, each with its classes, scanning what's new |
 | `--rescan` | deletes the cache first, so everything is scanned |
-| `--try` | plays one offline for 2 s, a note or a sweep, and prints its load time, buses, latency, block times, levels and state size |
+| `--try` | plays one offline for 2 s, a note or a sweep, and prints its load time, buses, latency, block times, levels (a MIDI effect: the notes it sent on) and state size |
 | `--editor` | opens its own editor until the window is closed or SECONDS pass (600 by default), printing what its helper tells |
 
 NAME ignores case; CID is the class id in hex. See [plugins.md](plugins.md).

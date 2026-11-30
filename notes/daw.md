@@ -3464,6 +3464,32 @@ post-v0.1 order stays a draft there.
 - Left: RPN / NRPN / 14-bit CCs and SysEx to an audio effect plugin (only
   the instruments are the track's targets); the bank of a program change.
 
+## m8b built (session 135)
+
+- The scan (scan version 3: every plugin scanned again once) records a
+  class's event outputs ("events_out"); daw_vst3_class_note_fx: not an
+  instrument, MIDI in and out, no audio out. vst3dev.c makes its type
+  DAW_ROLE_MIDI: the plan runs it in its MIDI stage (synchronously, the
+  bridge's process), what's after it hears what it sends.
+- The bridge (version 6): the helper's out_notes -- the plugin's output
+  note-ons and offs, in offset order, at most DAW_BRIDGE_NOTES -- and the
+  device's midi_out: each checked (pitch, on 0/1, offset in the block and
+  never before the last, a NaN velocity 0), ids none, an off for a note it
+  never passed on dropped; a choke it's given passed on. Its out[128]
+  counts what it passed on; not answering (loading, late, gone) its
+  midi_fallback ends those and passes the input through. bridge.c's own
+  note_put: the helper links bridge.c alone.
+- The UI: the Plugins place's third kind, MIDI Effects (the browser
+  info's midi); the picker lists a note-effect plugin among the MIDI
+  effects of a MIDI track. `ctui-daw plugins` says "MIDI effect"; --try
+  gives it the C4 and counts the notes it sends on.
+- The suites' plugin: Test Fifth (no audio, no controller; each note on
+  and a fifth above).
+- Left: a plugin's controllers, poly pressure and SysEx out (notes only);
+  an instrument's or effect's event output (only a note effect's is read);
+  another track taking a track's MIDI as its input; a note effect's
+  output notes carry no ids, so its notes' expressions don't follow.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

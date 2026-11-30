@@ -39,7 +39,7 @@ ctui-daw [SONG] [--driver pipewire|null] [--quantum N] [-w]
 | --- | --- | --- |
 | `--driver` | `pipewire` | the audio driver. `null` paces cycles by the clock and drops the output |
 | `--quantum N` | 256 | frames a cycle asked of the graph while playing, 16 to 8192 |
-| `-w`, `--window` | off | a window of its own, drawn by the desktop's ctui-host ([ctui-wm](https://github.com/neurosysgg/ctui-wm)) on the GPU; the terminal when there's none |
+| `-w`, `--window` | off | a window of its own on the GPU (Vulkan): the desktop's ctui-host's ([ctui-wm](https://github.com/neurosysgg/ctui-wm)) when there's one, else one it opens itself on Wayland; the terminal when neither can be had |
 
 It needs a running PipeWire unless `--driver null` is given, which runs without sound.
 
@@ -52,6 +52,16 @@ over the pane's link (`$CTUI_TERM_LINK`), and `-w` asks ctui-host for a window
 directory). Both show what kitty shows, pixels included, for a fraction of
 the CPU: measured on a full project playing, the display took 1.2-1.6 % of
 a core there against kitty's 7.5-12.9 %.
+
+Without ctui-host, `-w` opens a Wayland window itself (when built with
+Vulkan, glslc, xxd, wayland-client and its protocols, and xkbcommon at
+hand: `make` finds them, `make HOST=` leaves the window out). Its menu bar
+is the window's title bar: the project's name in the middle (a dot after
+it while unsaved), minimize, maximize and close at the right. A drag on
+the bar's empty part or the name moves the window and a double click
+maximizes it; the window's outer 4 pixels resize it. Close asks about
+unsaved changes as quit does. A compositor that insists on its own frame
+gets its own, and fullscreen has none.
 
 ```sh
 ctui-daw ~/Music/ctui-daw/song --quantum 128

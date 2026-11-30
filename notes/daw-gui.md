@@ -338,7 +338,7 @@ or a helper process as the plugins' editors are (state over a pipe:
 heavier). Without ctui-host (a plain terminal) there's no window either
 way: the panel stays in the chain, or opens full-size in the detail area.
 
-## g4: the window's frame (after v0.1)
+## g4: the window's frame (v0.2, moved up 2026-11-30)
 
 vendor/ctui at 8b849c5 (from b972126): xdg-decoration asked for by every
 toplevel, `ctui_wl_decorate()` for a frame of the app's own. ctui-daw
@@ -348,3 +348,8 @@ ctui-host as rebuilt. A frame of ctui-daw's own (the menu bar as a header
 bar: the project's name, minimize / maximize / close, a drag moving the
 window) needs the link to carry move / resize / minimize / maximize to the
 host -- a hostwin message, ctui and ctui-wm's change before it's ours.
+
+Moved up to v0.2 (2026-11-30) by going round the link: ctui-daw opens its
+own window through ctui's CTUI_HOST (vk/host.h, ctui-mus's way) when no
+ctui-host is there, and draws its frame on that; the link's frame waits on
+ctui-wm as before. The steps g4a-g4c: notes/roadmap.md "The frame".

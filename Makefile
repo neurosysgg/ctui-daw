@@ -129,6 +129,44 @@ SCREEN_OBJ = $(call obj,$(SCREEN_SRC))
 CLI_OBJ = $(call obj,$(CLI_SRC))
 CTUI_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(CTUI_SRC))
 CTUI_LIB = $(BUILD)/libctui.a
+# the window of its own (`-w` with no ctui-host to ask): ctui's
+# src/vk/host.h, src/vk/ painting into a Wayland window (ctui-mus's way).
+# Built where Vulkan, glslc, xxd, wayland-client and its scanner and
+# protocols, and xkbcommon are; without them, or with `make HOST=`, -w
+# is ctui-host's or nothing, as before. The protocols' glue, the
+# painter's shaders and its font are generated under $(BUILD)/host-gen/,
+# never inside vendor/ctui; only the binary links them
+HOST ?= auto
+HOST_PKGS = vulkan wayland-client wayland-protocols xkbcommon
+ifeq ($(HOST),auto)
+HOST_OK := $(shell command -v glslc >/dev/null && \
+  command -v wayland-scanner >/dev/null && command -v xxd >/dev/null && \
+  pkg-config --exists $(HOST_PKGS) && echo 1)
+endif
+ifeq ($(HOST_OK),1)
+WL_PROTOCOLS := $(shell pkg-config --variable=pkgdatadir wayland-protocols)
+HOST_XML = $(addprefix $(WL_PROTOCOLS)/,stable/xdg-shell/xdg-shell.xml \
+  stable/viewporter/viewporter.xml staging/fractional-scale/fractional-scale-v1.xml \
+  staging/cursor-shape/cursor-shape-v1.xml stable/tablet/tablet-v2.xml \
+  stable/presentation-time/presentation-time.xml \
+  unstable/xdg-decoration/xdg-decoration-unstable-v1.xml)
+HOST_GEN = $(BUILD)/host-gen
+HOST_NAMES = $(basename $(notdir $(HOST_XML)))
+HOST_H = $(patsubst %,$(HOST_GEN)/%-client-protocol.h,$(HOST_NAMES))
+HOST_PROTO_C = $(patsubst %,$(HOST_GEN)/%-protocol.c,$(HOST_NAMES))
+HOST_SPV = $(HOST_GEN)/vk/shaders/cells.spv.h \
+  $(HOST_GEN)/vk/shaders/cells_direct.spv.h
+HOST_FONT = $(HOST_GEN)/vk/fonts/JetBrainsMono-Regular.ttf.h
+HOST_CTUI_SRC = $(addprefix $(CTUI_DIR)/src/,vk/vk.c vk/ttf.c vk/present.c \
+  vk/host.c wl/wl.c wl/dnd.c)
+HOST_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(HOST_CTUI_SRC)) \
+  $(patsubst $(HOST_GEN)/%.c,$(BUILD)/obj/host-gen/%.o,$(HOST_PROTO_C))
+HOST_INC = -I$(HOST_GEN) -I$(HOST_GEN)/vk \
+  $(shell pkg-config --cflags vulkan wayland-client xkbcommon)
+HOST_LIBS = $(shell pkg-config --libs vulkan wayland-client xkbcommon)
+# screen.c opens the window when it's built in
+HOST_SCREEN_CFLAGS = -DDAW_OWN_WINDOW $(HOST_INC)
+endif
 # ctui's headers for the screen, ctui's own sources and the presets (its
 # JSON) only
 SCREEN_CFLAGS = -I$(CTUI_DIR)/src
@@ -155,8 +193,8 @@ $(FLAVOUR): FORCE
 	@[ "$$(cat $@ 2>/dev/null)" = "$(BUILD)" ] || echo "$(BUILD)" > $@
 
 ctui-daw: $(FLAVOUR) $(CLI_OBJ) $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) \
-  $(UDSP_OBJ)
-	$(CC) $(CFLAGS) -o $@ $(filter-out $(FLAVOUR),$^) $(LIBS)
+  $(UDSP_OBJ) $(HOST_OBJ)
+	$(CC) $(CFLAGS) -o $@ $(filter-out $(FLAVOUR),$^) $(LIBS) $(HOST_LIBS)
 
 ctui-daw-vst3: $(FLAVOUR) $(HELPER_OBJ) $(CTUI_LIB)
 	$(CC) $(CFLAGS) -o $@ $(filter-out $(FLAVOUR),$^) -ldl -lxcb -pthread \
@@ -172,7 +210,7 @@ $(BUILD)/obj/src/vst3/%.o: src/vst3/%.c
 
 $(BUILD)/obj/src/ui/screen/%.o: src/ui/screen/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
+	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) $(HOST_SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
 # the importers over ctui's JSON, XML and inflate: presets, the project
 # file, .dawproject (a zip), Kilohearts' states (a zip of JSON),
@@ -219,7 +257,36 @@ $(BUILD)/obj/src/%.o: src/%.c
 $(BUILD)/obj/ctui/%.o: $(CTUI_DIR)/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) -std=c11 -O2 -g $(ARCH) $(filter -fsanitize%,$(CFLAGS)) \
-	  -fno-omit-frame-pointer -I$(CTUI_DIR)/src -MMD -MP -c -o $@ $<
+	  -fno-omit-frame-pointer -I$(CTUI_DIR)/src $(CTUI_HOST_INC) -MMD -MP -c -o $@ $<
+
+ifeq ($(HOST_OK),1)
+# the window's half of ctui, over the generated glue
+$(HOST_OBJ): CTUI_HOST_INC = $(HOST_INC)
+$(BUILD)/obj/ctui/wl/wl.o $(BUILD)/obj/ctui/wl/dnd.o: $(HOST_H)
+$(BUILD)/obj/ctui/vk/vk.o: $(HOST_SPV) $(HOST_FONT)
+$(BUILD)/obj/src/ui/screen/screen.o: $(HOST_H)
+$(BUILD)/obj/host-gen/%.o: $(HOST_GEN)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) -std=c11 -O2 -g $(ARCH) $(filter -fsanitize%,$(CFLAGS)) \
+	  -fno-omit-frame-pointer $(HOST_INC) -c -o $@ $<
+vpath %.xml $(sort $(dir $(HOST_XML)))
+$(HOST_GEN)/%-client-protocol.h: %.xml
+	@mkdir -p $(dir $@)
+	wayland-scanner client-header $< $@
+$(HOST_GEN)/%-protocol.c: %.xml
+	@mkdir -p $(dir $@)
+	wayland-scanner private-code $< $@
+$(HOST_GEN)/vk/shaders/cells.spv.h: $(CTUI_DIR)/src/vk/shaders/cells.comp
+	@mkdir -p $(dir $@)
+	glslc --target-env=vulkan1.0 -O -mfmt=c -o $@ $<
+$(HOST_GEN)/vk/shaders/cells_direct.spv.h: $(CTUI_DIR)/src/vk/shaders/cells.comp
+	@mkdir -p $(dir $@)
+	glslc --target-env=vulkan1.0 -O -mfmt=c -DDIRECT -o $@ $<
+$(HOST_FONT): $(CTUI_DIR)/src/vk/fonts/JetBrainsMono-Regular.ttf
+	@mkdir -p $(dir $@)
+	xxd -i -n ctui_vk_font_ttf $< | sed 's/^unsigned/static const unsigned/' > $@
+.SECONDARY: $(HOST_PROTO_C)
+endif
 
 $(BUILD)/obj/udsp/%.o: $(UDSP_DIR)/src/%.c
 	@mkdir -p $(dir $@)

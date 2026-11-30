@@ -122,6 +122,39 @@ MIDI-in-on-PipeWire-1.0 check below.
 
 Beside it, v0.1.x: fixes from use, as they come.
 
+## Next: the window's frame (v0.2; decided 2026-11-30)
+
+g4, moved up from v0.3: ctui-daw in a Vulkan window of its own (ctui's
+CTUI_HOST, not ctui-host's link), its menu bar the header bar
+(notes/roadmap.md "The frame": the code, the steps, the calls left):
+
+- [x] g4a ctui's host frame (session 137; notes/daw.md "g4 built"):
+  ctui_host_frame() -- the edges ctui's, a caption callback the app's
+  (ctui a17e489, vendor/ctui bumped)
+- [x] g4b ctui-daw in a window of its own (session 137): vk/ and wl/
+  linked where their dependencies are (`make HOST=` leaves them out); `-w`
+  takes ctui-host when there is one, else its own
+- [x] g4c the frame (session 137): the menu bar the header bar. Left: by
+  hand on the user's compositor (maximize: sway ignores it for floating
+  windows, untested); the compositor's own close (a key) ends without
+  asking; the window's title isn't renamed with the project
+
+## Then: Windows (v0.3; decided 2026-11-30)
+
+Windowed only, clang (llvm-mingw from Linux, the suites under wine), WASAPI
+and ASIO, WinMM MIDI, Windows VST3s natively in a helper each; the last
+step a build on the user's Windows VM (notes/roadmap.md "Windows": the
+code, the calls, w0-w5):
+
+- [ ] w0 measure: the headless library and suites cross-built, run under
+  wine (what doesn't build; which goldens move: libm)
+- [ ] w1 the platform layer (threads, time, spawn / pipes / shared
+  memory, dlopen, folders, UTF-8 paths; the bits as w0 says)
+- [ ] w2 the window (ctui's CTUI_HOST on Win32 + Vulkan; g4's frame)
+- [ ] w3 audio and MIDI (WASAPI, ASIO; WinMM)
+- [ ] w4 plugins (the helper on Windows, the scan, the editors)
+- [ ] w5 the build, and the user's VM by hand
+
 ## v0.1.0-beta: out (2026-11-28)
 
 Tagged `v0.1.0-beta`, the repo public, released with `make dist`'s tarball
@@ -169,9 +202,8 @@ Open from the beta:
 - Rough edges (the README says them): the master's devices aren't on the
   screen.
 - The device view (notes/daw-gui.md): g1-g2 done (sessions 120-125); g3 a
-  device in a window of its own (EQ, analyzers: how is open, the note), g4
-  the window's own frame (needs the link to carry move / resize: ctui's and
-  ctui-wm's first) -- the roadmap's v0.3.
+  device in a window of its own (EQ, analyzers: how is open, the note) --
+  the roadmap's v0.3; g4 the frame moved to v0.2 (above).
 - From the pre-beta review (notes/REVIEW.md): three deferred (the UI's
   blocking send, Xvfb's access, a streamed mp3's whole-file read) and the
   wine helper's orphan when a plugin hangs (no death signal under wine).

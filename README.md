@@ -117,7 +117,19 @@ sudo pacman -S base-devel git libsndfile flac opusfile libvorbis libpipewire \
 ```
 
 libxcb is for the plugin helper only (a plugin's editor window): `ctui-daw` itself
-doesn't link it. At run time, add the terminal and, for Windows plugins, wine
+doesn't link it. Optional, for `-w`'s window of its own on Wayland (without them
+`make` leaves it out):
+
+```sh
+sudo apt install libvulkan-dev glslc libwayland-dev wayland-protocols \
+  libxkbcommon-dev xxd                                  # Ubuntu / Debian
+sudo dnf install vulkan-loader-devel glslc wayland-devel \
+  wayland-protocols-devel libxkbcommon-devel xxd        # Fedora
+sudo pacman -S vulkan-headers vulkan-icd-loader shaderc wayland \
+  wayland-protocols libxkbcommon vim                    # Arch (vim: xxd)
+```
+
+At run time, add the terminal and, for Windows plugins, wine
 and Xvfb:
 
 ```sh

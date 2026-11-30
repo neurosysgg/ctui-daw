@@ -18,6 +18,9 @@
 #include "io/cpu.h"
 #include "io/livehint.h"
 #include "link/hostwin.h"
+#ifdef DAW_OWN_WINDOW
+#include "vk/host.h"
+#endif
 
 void daw_screen_save_project(SCREEN *s, const char *folder);
 
@@ -853,6 +856,58 @@ static void log_file(char *why, size_t cap) {
   ctui_log_set_path(path);
 }
 
+void daw_screen_frame_sync(SCREEN *s) {
+#ifdef DAW_OWN_WINDOW
+  s->framed = s->window && ctui_host_own_frame(s->window);
+  s->maximized =
+      s->window && (ctui_host_states(s->window) & CTUI_HOST_MAXIMIZED) != 0;
+#else
+  s->framed = s->maximized = 0;
+#endif
+}
+
+void daw_screen_frame_act(SCREEN *s, int part) {
+  if (part == DAW_UI_FRAME_CLOSE) {
+    daw_screen_quit(s);
+    return;
+  }
+#ifdef DAW_OWN_WINDOW
+  if (s->window && part == DAW_UI_FRAME_MIN) {
+    ctui_host_minimize(s->window);
+  } else if (s->window && part == DAW_UI_FRAME_MAX) {
+    ctui_host_maximize(s->window, !s->maximized);
+  }
+#endif
+}
+
+#ifdef DAW_OWN_WINDOW
+/* the host asks: is (row, col) the title bar's? Not while a menu's open
+ * (that press closes it) */
+static int frame_caption(void *ctx, int row, int col) {
+  SCREEN *s = ctx;
+  return row == 0 && s->framed && s->bar_open < 0 &&
+         !ctui_popmenu_is_open(&s->menu) &&
+         daw_ui_frame_hit(&s->winframe, col) == DAW_UI_FRAME_CAPTION;
+}
+#endif
+
+/* the window's keyboard focus: its frame dimmed without it */
+static int on_focus(CTUI_WIDGET *self, CTUI_EVENT *ev) {
+  SCREEN *s = self->widget_data;
+  const CTUI_FOCUS_EVENT_DATA *f = ev->event_data;
+  s->win_active = f->focused;
+  return s->framed;
+}
+
+/* the window of our own closed: the screen's sink and the input given
+ * back (before the screen's freed) */
+static void screen_host_close(SCREEN *s) {
+#ifdef DAW_OWN_WINDOW
+  ctui_host_close(s->window);
+#endif
+  s->window = NULL;
+}
+
 int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
                    const char *driver, uint32_t quantum, int projects,
                    int window, const char *warn) {
@@ -980,7 +1035,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   /* drawn by a host when there's one (no terminal: the link is the
    * input, the screen and kitty's images at exactly the kitty tier,
    * kitty measured at 10-12.5 % of a core playing): a ctui-term pane's
-   * link, else a window asked for, else the terminal */
+   * link, else a window asked for -- ctui-host's over the link, else one
+   * of our own (DAW_OWN_WINDOW) -- else the terminal */
   int rows = 0, cols = 0;
   char host_why[256] = "";
   CTUI_HOSTWIN *hw = NULL;
@@ -996,14 +1052,33 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
       hw = ctui_hostwin_open(t, "ctui-daw", 1600, 1000, &rows, &cols, host_why,
                              sizeof host_why);
     }
+#ifdef DAW_OWN_WINDOW
+    if (!hw && window) {
+      char t[300], why[256];
+      snprintf(t, sizeof t, "%s - ctui-daw", s.title);
+      s.window = ctui_host_open(t, "ctui-daw", 1600, 1000, &rows, &cols, why,
+                                sizeof why);
+      if (s.window) {
+        /* the menu bar its header bar: before the first frame, so the
+         * compositor's never shows */
+        ctui_host_frame(s.window, frame_caption, &s);
+        ctui_gfx_set_mode(gfx);
+        ctui_logf(E_INF, "[DAW:SCREEN] a window of its own: %dx%d\n", cols,
+                  rows);
+      } else {
+        ctui_logf(E_WRN, "[DAW:SCREEN] no window of its own: %s\n", why);
+      }
+    }
+#endif
     if (hw) {
       ctui_logf(E_INF, "[DAW:SCREEN] drawn over a link: %dx%d\n", cols, rows);
-    } else {
+    } else if (!s.window) {
       ctui_logf(E_INF, "[DAW:SCREEN] the terminal: %s\n", host_why);
       ctui_log_shutdown();
     }
   }
-  if (!hw && ctui_init(E_WRN | E_ERR, &gfx) != 0) {
+  int hosted = hw || s.window;
+  if (!hosted && ctui_init(E_WRN | E_ERR, &gfx) != 0) {
     daw_driver_close(s.d);
     daw_engine_free(s.e);
     run_end(&s);
@@ -1011,7 +1086,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     daw_project_free(p);
     return 1;
   }
-  if (!hw) {
+  if (!hosted) {
     ctui_get_termsize(&rows, &cols);
   }
   CTUI_SCREEN *screen = ctui_screen_create(rows, cols);
@@ -1044,6 +1119,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   CTUI_WIDGET *widgets[] = {&s.bar_w, &s.w, &s.popup_w, &s.lanes_w};
   if (!screen || ctui_app_init(&s.app, widgets, 4, rows, cols) != 0) {
     ctui_hostwin_close(hw);
+    screen_host_close(&s);
     ctui_shutdown();
     daw_driver_close(s.d);
     daw_engine_free(s.e);
@@ -1054,7 +1130,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   }
   s.app.quit_on_esc = 0;
   s.look_on = find_look(&s.look);
-  int kitty = hw || (ctui_gfx_detect_caps() & CTUI_GFX_KITTY) != 0;
+  int kitty = hosted || (ctui_gfx_detect_caps() & CTUI_GFX_KITTY) != 0;
   ctui_icon_enable(s.look_on && kitty);
   ctui_drawn_set_look(s.look_on ? &s.look : NULL);
   styles(&s);
@@ -1062,6 +1138,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   ctui_event_register("input", CTUI_KEYRELEASE_EVENT, &s.w,
                       daw_screen_on_release);
   ctui_event_register("input", CTUI_MOUSE_EVENT, &s.w, daw_screen_on_mouse);
+  s.win_active = 1;
+  ctui_event_register("input", CTUI_FOCUS_EVENT, &s.w, on_focus);
   ctui_timer_register(33, &s.w, on_tick);
   if (s.loader) {
     ctui_io_watch(daw_loader_fd(s.loader), CTUI_IO_READ, &s.w, on_loaded);
@@ -1074,6 +1152,11 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   if (hw) {
     ctui_hostwin_attach(hw, screen);
   }
+#ifdef DAW_OWN_WINDOW
+  if (s.window) {
+    ctui_host_attach(s.window, screen);
+  }
+#endif
   ctui_app_run(&s.app, screen, 0);
 
   daw_screen_live_end(&s);
@@ -1103,6 +1186,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   ctui_app_free(&s.app);
   /* the link gives the screen its sink back: before it's freed */
   ctui_hostwin_close(hw);
+  screen_host_close(&s);
   ctui_screen_free(screen);
   ctui_shutdown();
   daw_driver_close(s.d);

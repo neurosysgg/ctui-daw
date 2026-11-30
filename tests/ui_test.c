@@ -2,7 +2,8 @@
 
 /* the screen's logic without a screen (src/ui/keys.c, layout.c): the
  * computer keyboard's notes, where a chain's panels and knobs go, what a
- * click hits, knob drags and steps */
+ * click hits, knob drags and steps, the window's own frame on the menu
+ * bar's row */
 
 #include <math.h>
 #include <stdio.h>
@@ -61,6 +62,7 @@
 #include "ui/tempolane.h"
 #include "ui/transfer.h"
 #include "ui/widths.h"
+#include "ui/winframe.h"
 
 static void test_keys(void) {
   DAW_KEYS k;
@@ -4011,7 +4013,52 @@ static void test_picker(void) {
   daw_picker_free(&pk);
 }
 
+/* the header bar (winframe.c): a 120-cell row, the menus at [11, 45) */
+static void test_winframe(void) {
+  DAW_UI_FRAME f;
+  daw_ui_frame_layout(&f, 120, 11, 45, 20);
+  DAW_TEST_ASSERT(f.buttons == 111 && f.title_col == 50 && f.title_w == 20,
+                  "the buttons in the last 9 cells, the title centred: %d, "
+                  "%d+%d",
+                  f.buttons, f.title_col, f.title_w);
+  DAW_TEST_ASSERT(daw_ui_frame_hit(&f, 0) == DAW_UI_FRAME_CAPTION &&
+                      daw_ui_frame_hit(&f, 11) == DAW_UI_FRAME_NONE &&
+                      daw_ui_frame_hit(&f, 44) == DAW_UI_FRAME_NONE &&
+                      daw_ui_frame_hit(&f, 45) == DAW_UI_FRAME_CAPTION &&
+                      daw_ui_frame_hit(&f, 60) == DAW_UI_FRAME_CAPTION &&
+                      daw_ui_frame_hit(&f, 110) == DAW_UI_FRAME_CAPTION,
+                  "the app's name, the gaps and the title move the window; "
+                  "the menus don't");
+  DAW_TEST_ASSERT(daw_ui_frame_hit(&f, 111) == DAW_UI_FRAME_MIN &&
+                      daw_ui_frame_hit(&f, 113) == DAW_UI_FRAME_MIN &&
+                      daw_ui_frame_hit(&f, 114) == DAW_UI_FRAME_MAX &&
+                      daw_ui_frame_hit(&f, 117) == DAW_UI_FRAME_CLOSE &&
+                      daw_ui_frame_hit(&f, 119) == DAW_UI_FRAME_CLOSE &&
+                      daw_ui_frame_hit(&f, 120) == DAW_UI_FRAME_NONE &&
+                      daw_ui_frame_hit(&f, -1) == DAW_UI_FRAME_NONE,
+                  "minimize, maximize, close: three cells each");
+  DAW_TEST_ASSERT(daw_ui_frame_button_col(&f, DAW_UI_FRAME_MIN) == 111 &&
+                      daw_ui_frame_button_col(&f, DAW_UI_FRAME_CLOSE) == 117,
+                  "the buttons' columns");
+  /* a long title: pushed right of the menus, cut before the buttons */
+  daw_ui_frame_layout(&f, 120, 11, 45, 100);
+  DAW_TEST_ASSERT(f.title_col == 46 && f.title_w == 64,
+                  "a long title from the menus' gap to the buttons': %d+%d",
+                  f.title_col, f.title_w);
+  /* too narrow for a title: none; the buttons never over the menus */
+  daw_ui_frame_layout(&f, 56, 11, 45, 20);
+  DAW_TEST_ASSERT(f.title_w == 0 && f.buttons == 47,
+                  "no room: no title (%d), the buttons at %d", f.title_w,
+                  f.buttons);
+  daw_ui_frame_layout(&f, 40, 11, 45, 20);
+  DAW_TEST_ASSERT(f.buttons == 45 && f.title_w == 0 &&
+                      daw_ui_frame_hit(&f, 30) == DAW_UI_FRAME_NONE,
+                  "narrower than the menus: the buttons after them, off "
+                  "the row");
+}
+
 int main(void) {
+  test_winframe();
   test_picker();
   test_browser_search();
   test_browser_project();

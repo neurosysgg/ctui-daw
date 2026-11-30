@@ -91,6 +91,7 @@
 #include "ui/timeedit.h"
 #include "ui/transfer.h"
 #include "ui/widths.h"
+#include "ui/winframe.h"
 
 /* the rows the screen gives each part */
 #define DAW_SCREEN_BAR_H                                                       \
@@ -341,6 +342,16 @@ typedef struct {
   char dir[4096];
   char title[256];
   int quit_asked;
+  /* the window of its own (-w with no ctui-host: ctui's vk/host.h, built
+   * in with DAW_OWN_WINDOW), NULL in a terminal or over a link */
+  struct CTUI_HOST *window;
+  /* its frame on the menu bar's row (winframe.h): drawn this frame (the
+   * frame ours, not fullscreen), the window maximized, its keyboard
+   * focus; the row's layout; the button under the pointer and the one
+   * pressed (DAW_UI_FRAME_*) */
+  int framed, maximized, win_active;
+  DAW_UI_FRAME winframe;
+  int frame_hover, frame_pressed;
   CTUI_APP app;
   CTUI_WIDGET w;
   int look_on;

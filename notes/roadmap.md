@@ -1,4 +1,4 @@
-# After v0.1: the roadmap (draft, 2026-11-27; the MIDI update decided 2026-11-28, its calls made the same day)
+# After v0.1: the roadmap (draft, 2026-11-27; the MIDI update decided 2026-11-28, its calls made the same day; the frame into v0.2 and Windows as v0.3 decided 2026-11-30)
 
 What comes after the beta tag, in a proposed order to argue with. Nothing
 here is decided until it's marked so; a call made moves into PLAN.md (the
@@ -15,13 +15,17 @@ sections and leftovers, notes/REVIEW.md's deferrals, notes/daw-gui.md.
 3. **v0.2: the dirt.** daw.multiband's floor gating its makeup; a better
    saw and square at the top octaves (c-µdsp); dirt reading a stem
    (notes/dirt.md). Moves goldens: one deliberate commit.
-4. **v0.3: the device view's windows.** g3 a device in a window of its own,
-   g4 the window's frame (notes/daw-gui.md; g4 waits on ctui / ctui-wm).
-5. **Measure, then decide:** the wine bridge's process per instance
+4. **v0.2: the window's frame (decided 2026-11-30).** g4, moved up from
+   v0.3: ctui-daw in a Vulkan window of its own, its menu bar the header
+   bar (below, "The frame").
+5. **v0.3: Windows (decided 2026-11-30).** Windowed only, built with
+   clang (below, "Windows"). g3, a device in a window of its own, stays
+   v0.3 too (notes/daw-gui.md).
+6. **Measure, then decide:** the wine bridge's process per instance
    (yabridge's groups if it's per-process cost); the three devices slower
    than what they replace (Bitcrush, Transient Shaper, Reverb); the live
    xrun count missing late cycles; convolvers' spikes.
-6. **The review's deferrals** (notes/REVIEW.md): the UI's blocking send to a
+7. **The review's deferrals** (notes/REVIEW.md): the UI's blocking send to a
    helper (a deadline to decide), a streaming mp3 reader, Xvfb's access,
    wine's orphaned helper.
 
@@ -173,6 +177,123 @@ in the roll. The numbers stay the names.
   software synth or a controller). The TD-3's slide is two overlapping notes,
   its accent a velocity: m4 keeps overlaps as they are, offs before ons
   where notes only touch.
+
+## The frame (v0.2; decided 2026-11-30)
+
+Wanted: a window frame of ctui-daw's own when it runs windowed (`-w`) --
+the menu bar as the header bar, the project's name, minimize / maximize /
+close, a drag on it moving the window.
+
+### Where it stands (the code, 2026-11-30)
+
+- `-w` opens no window itself: it asks ctui-wm's ctui-host for one over
+  the link (vendor/ctui/src/link/hostwin.h; screen.c's
+  ctui_hostwin_open), the compositor's frame around it. Linux only
+  (SCM_RIGHTS, memfd). The link carries no move / resize / minimize /
+  maximize, so a frame drawn by ctui-daw couldn't act (notes/daw-gui.md
+  g4: why it was v0.3, waiting on ctui-wm).
+- ctui has a window inside the app as well: vendor/ctui/src/vk/host.h
+  (ctui-mus uses it; its Makefile builds it only where Vulkan, glslc,
+  wayland-client / -scanner / -protocols and xkbcommon are). Its Wayland
+  half already asks for xdg-decoration and offers a frame of the app's
+  own (wl.h: ctui_wl_decorate, _own_frame, _states, _move, _resize,
+  _minimize, _maximize), but CTUI_HOST doesn't pass them on: host.h has
+  no frame call. ctui-daw links neither vk/ nor wl/.
+
+### The steps
+
+- **g4a ctui's host frame** (in ../ctui, its tests; then the pointer
+  bumped here): CTUI_HOST asks for the app's own frame before its first
+  present and passes the states, move (from the press being handled),
+  resize by edges, minimize and maximize through. A frame stays the
+  app's to draw: ctui draws none.
+- **g4b ctui-daw in a window of its own**: vk/ and wl/ linked where their
+  dependencies are (ctui-mus's way: without them the binary is what it is
+  now); `-w` takes ctui-host over the link when there is one (as now),
+  else opens its own window through CTUI_HOST. The same screen either
+  way; `make check` builds both.
+- **g4c the frame**: the menu bar as the header bar -- the project's name
+  (unsaved marked), minimize / maximize / close at its right, a drag on
+  its empty part moving the window, a double click maximizing; the edges
+  resizing; dimmed when not active, square when maximized or tiled, none
+  when fullscreen. Close asks as quit does. Over ctui-host's link the
+  compositor's frame stays (until the link carries the messages: ctui-wm's).
+  Its logic headless in the suites (where a click lands: a part of the bar,
+  an edge), the screen's cases in tools/screens.c.
+
+g4a before g4b before g4c. Windows' window (w2) is the same CTUI_HOST
+with a Win32 half, so the frame goes there unchanged.
+
+### The calls (g4c, session 137; mine, the user's "get going")
+
+- The frame is always ours in our own window (no key for the
+  compositor's: one that insists on its own frame gets it anyway).
+- The header bar is the menu bar's row: no row of its own.
+- The window's buttons work whatever's open (a dialog, the Projects
+  list): close asks as quit does.
+
+Built: notes/daw.md "g4 built".
+
+## Windows (v0.3; decided 2026-11-30)
+
+Wanted: ctui-daw on Windows, windowed. Built and tested from Linux;
+shipped at the end to the user's Windows VM for a test by hand.
+
+### Where it stands (the code, 2026-11-30)
+
+- **The compiler.** About 30 files (with c-µdsp's) use GCC / clang vector
+  extensions (vector_size, __builtin_shufflevector / _convertvector,
+  __builtin_shuffle) and attributes: MSVC can't build them; clang can,
+  for Windows. The portable half of src/vst3/ already builds with mingw
+  (tools/winhost/, `make test-wine`).
+- **The engine.** Free of the OS but for pool.c / engine_internal.h
+  (pthreads, a syscall for the thread's id, its core).
+- **The bits.** -ffp-contract=off holds on clang; but the engine and c-µdsp
+  call libm (sin, cos, tan, pow, exp, log, log2, log10: ~100 places), and
+  Windows' libm (UCRT / mingw's) may round otherwise than glibc: the
+  goldens could move. Not measured yet (w0).
+- **The OS's calls** (src/io/, src/io/plugins/, src/vst3/, src/cli/,
+  src/import/, src/ui/screen/): pthreads, poll, pipe2, socketpair,
+  eventfd, posix_spawn, mmap, dlopen, clock_gettime, XDG paths.
+- **Audio and MIDI**: PipeWire only (io/pw*.c).
+- **The screen**: a terminal (termios, poll, kitty's graphics) or a
+  window through ctui-host (Linux only). Windows' terminals have no
+  kitty graphics, so windowed only.
+
+### The calls (2026-11-30, the user's)
+
+- **clang, not MSVC**: llvm-mingw, cross-built from Linux, the suites run
+  under wine (a prefix of our own, as `make test-wine`'s); the vector
+  code stays as it is.
+- **Windowed only**: CTUI_HOST with a Win32 half (ctui's); no terminal
+  mode on Windows for now.
+- **Audio**: WASAPI and ASIO (Steinberg's SDK, opened up: its licence
+  checked at w3). **MIDI**: WinMM (1.0); Windows MIDI Services (UMP)
+  later.
+- **Plugins**: Windows VST3s natively, still a helper process each (a
+  crash stays the helper's); no wine bridge there.
+- **The bits**: the same renders as Linux is the aim; w0 says what it
+  takes.
+- **The last step**: a build to the user's Windows VM, by hand.
+
+### The steps
+
+- **w0 measure**: the headless library and its suites cross-built with
+  llvm-mingw, run under wine: what fails to build (the shim's size), and
+  which goldens move (libm). Nothing of ctui's needed.
+- **w1 the platform layer**: threads (the pool, MMCSS for the realtime
+  ones), time, spawn / pipes / shared memory for the helpers, dlopen,
+  the config's and cache's folders (%APPDATA% / %LOCALAPPDATA%), UTF-8
+  paths (the manifest's code page). The bits fixed as w0 says.
+- **w2 the window**: ctui's CTUI_HOST on Win32 + Vulkan (keys, the mouse,
+  resizes, drops, the clipboard), g4's frame on it (WM_NCHITTEST).
+- **w3 audio and MIDI**: WASAPI (shared and exclusive), ASIO; WinMM MIDI
+  in and out; the driver's tests against what wine offers, the rest by
+  hand.
+- **w4 plugins**: the helper as a Windows process, the scan of Windows'
+  VST3 folders, the editors' windows parented to ours.
+- **w5 the build**: a zip or an installer, the shaders and fonts inside;
+  the user's VM, by hand.
 
 ## Inbox
 

@@ -3490,6 +3490,49 @@ post-v0.1 order stays a draft there.
   another track taking a track's MIDI as its input; a note effect's
   output notes carry no ids, so its notes' expressions don't follow.
 
+## The frame and Windows: the calls (session 137, the user's)
+
+- **The frame is v0.2** (g4, from v0.3): ctui-daw's own window through
+  ctui's CTUI_HOST when there's no ctui-host, its frame drawn there; the
+  link's waits on ctui-wm (notes/roadmap.md "The frame").
+- **Windows is v0.3**: windowed only; clang (llvm-mingw, cross-built, the
+  suites under wine), never MSVC (the vector extensions stay); WASAPI and
+  ASIO, WinMM MIDI; Windows VST3s native, a helper process each; the same
+  renders as Linux is the aim (w0 measures libm's part); a build to the
+  user's Windows VM last (notes/roadmap.md "Windows").
+
+## g4 built (session 137): the window's frame
+
+- ctui (a17e489): `ctui_wl_frame_edges(wl, band)` -- within
+  band logical px of an edge (4 bands' reach along each side at a
+  corner) the pointer takes the edge's resize shape and a left press is
+  xdg_toplevel_resize, neither queued for the app (its release neither),
+  while the frame's the app's and the window isn't maximized, tiled or
+  fullscreen. `ctui_host_frame(host, caption, ctx)`: the app's frame
+  asked for, the edges at CTUI_HOST_EDGE (4), a left press on a cell
+  caption() says is the title bar's a move (a second within 400 ms
+  maximize / restore), its release swallowed; focus events on.
+  ctui_host_own_frame / _states / _minimize / _maximize. present_test
+  presses it in its headless sway with a virtual pointer (protocols/'s
+  wlr-virtual-pointer, test-only): inside the app's, the edge a resize
+  (wider, not heard), the title row a move (the old spot now inside the
+  window's top rows), the frame given back.
+- ctui-daw: the Makefile builds ctui's vk/ and wl/ (the protocols' glue,
+  the shaders, the font generated in $(BUILD)/host-gen/) where Vulkan,
+  glslc, xxd, wayland-client / -scanner / -protocols and xkbcommon are
+  (HOST=auto; `make HOST=` none); screen.c (-DDAW_OWN_WINDOW) opens a
+  CTUI_HOST when `-w` finds no ctui-host, its frame asked for before the
+  first present. ui/winframe.c lays the row out (headless, ui_test): the
+  title centred, pushed right of the menus, cut before the buttons,
+  none under 4 cells; three 3-cell buttons at the right; the app's name
+  and the gaps the caption, the menus not. menubar.c draws it (the
+  title dim without the keyboard, a dot while unsaved; close lit red,
+  the others as a menu's title) and takes the buttons' presses, acting
+  on a release over the one pressed.
+- Checked in a headless sway with ctui-wm's vptr: the title dragged
+  moved the window by the drag, the corner resized it, the close button
+  lit and quit; maximize sent, but sway ignores it for floating windows.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

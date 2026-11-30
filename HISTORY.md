@@ -2,6 +2,36 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 137: the frame into v0.2, Windows planned for v0.3, g4 built (2026-11-30)
+
+The user's two wishes for after the MIDI update: a window frame of
+ctui-daw's own, and Windows. Looked at what Windows touches (vector
+extensions in ~30 files: clang, never MSVC; the engine's only OS calls in
+pool.c; libm in ~100 places the goldens may feel; PipeWire, the
+terminal, posix_spawn / socketpair / eventfd / mmap / dlopen in io and
+vst3). The user's calls: the frame in v0.2, Windows as v0.3, windowed
+only, ASIO with WASAPI, a build to their Windows VM last
+(notes/roadmap.md "The frame", "Windows"; notes/daw.md).
+
+Then g4a-g4c (notes/daw.md "g4 built"): the frame needed no ctui-wm
+change once ctui-daw opens its own window through ctui's CTUI_HOST.
+ctui got the edges and a caption callback (Win32's WM_NCHITTEST asks
+the same question, for w2); present_test 35 -> 45 checks with a virtual
+pointer in its headless sway. ctui-daw links the window where its
+dependencies are and draws the header bar on the menu row. In a
+headless sway: a title drag moved the window by +200,+100, a corner drag
+resized it by -300,-200, close lit red and quit.
+
+The first try had the buttons dead while the Projects list was open (a
+modal blocks the bar): they work over anything now.
+
+ctui committed (a17e489) and vendor/ctui bumped. `make check`: ASan's
+bridge_test once missed the helper's second text answer (passed 3 of 3
+alone, under load only); the other stages clean.
+tools/screens.py: same, but rackmod's red modulation marker moves
+between runs (styles only, two rows). `make test` 58 suites, 7312
+passed; lint clean.
+
 ## Session 136: small items -- ranges, library, MIDI files' key, SysEx shown, returns' output (2026-11-30)
 
 Session 135's m8b committed (2a808a9). Then three of the plan's small

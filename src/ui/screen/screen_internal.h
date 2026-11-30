@@ -55,6 +55,11 @@ void daw_screen_popup_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
 void daw_screen_popup_layout(CTUI_WIDGET *self, CTUI_COMPOSITOR *c);
 int daw_screen_bar_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 int daw_screen_bar_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
+/* the window's own frame (screen.c; nothing without DAW_OWN_WINDOW):
+ * s->framed and s->maximized as the window is now, and a button's act
+ * (DAW_UI_FRAME_MIN, _MAX, _CLOSE) */
+void daw_screen_frame_sync(SCREEN *s);
+void daw_screen_frame_act(SCREEN *s, int part);
 void daw_screen_bar_do(SCREEN *s, int arg);
 /* the loop brace at [a, b) and looping or not: an undo step, played */
 void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b);

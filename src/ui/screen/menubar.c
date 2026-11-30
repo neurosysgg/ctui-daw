@@ -6,7 +6,12 @@
  * Right walk them, a press on another title while one's open or a drag along
  * the titles goes there. Its own widget over the screen's (s->w starts a row
  * down), so nothing else counts rows for it. A menu's items are what the keys
- * do; what depends on where the keys are stays with the right clicks. */
+ * do; what depends on where the keys are stays with the right clicks.
+ *
+ * In a window of its own it's the window's header bar too (winframe.h):
+ * the project's name in the middle, minimize / maximize / close at the
+ * right, a drag on the rest moving the window (the host's: those presses
+ * never come here). */
 
 #include "screen_internal.h"
 
@@ -216,7 +221,40 @@ int daw_screen_bar_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   return 0;
 }
 
+/* the frame's buttons: lit under the pointer, acting on a release over the
+ * one pressed. 1 when m was theirs */
+static int frame_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
+  const int part =
+      m->row == 0 ? daw_ui_frame_hit(&s->winframe, m->col) : DAW_UI_FRAME_NONE;
+  const int button = part >= DAW_UI_FRAME_MIN ? part : DAW_UI_FRAME_NONE;
+  if (m->action == CTUI_MOUSE_MOTION) {
+    const int was = s->frame_hover;
+    s->frame_hover = button;
+    return button || was;
+  }
+  if (m->button != 0) {
+    return button != DAW_UI_FRAME_NONE;
+  }
+  if (m->action == CTUI_MOUSE_PRESS) {
+    s->frame_pressed = button;
+    return button != DAW_UI_FRAME_NONE;
+  }
+  if (m->action == CTUI_MOUSE_RELEASE && s->frame_pressed) {
+    const int was = s->frame_pressed;
+    s->frame_pressed = DAW_UI_FRAME_NONE;
+    if (button == was) {
+      daw_screen_frame_act(s, was);
+    }
+    return 1;
+  }
+  return 0;
+}
+
 int daw_screen_bar_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
+  /* the window's buttons whatever's open: close asks as quit does */
+  if (s->framed && !is_open(s) && frame_mouse(s, m)) {
+    return 1;
+  }
   if (m->row != 0) {
     return 0;
   }
@@ -247,8 +285,40 @@ int daw_screen_bar_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   return 1;
 }
 
+/* the frame on the row: the project's name (unsaved: a dot after it),
+ * the buttons; dim while the window hasn't the keyboard */
+static void frame_render(SCREEN *s, CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
+  char t[300];
+  snprintf(t, sizeof t, "%s%s", s->title,
+           daw_history_dirty(s->h) ? " \u2022" : "");
+  daw_ui_frame_layout(&s->winframe, self->w, title_col(0), title_col(N_TITLES),
+                      ctui_utf8_width(t));
+  const CTUI_CELL *style = s->win_active ? &s->text : &s->dim;
+  if (s->winframe.title_w > 0) {
+    ctui_util_truncate_str(t, (size_t)s->winframe.title_w, "...");
+    ctui_widget_puts_cell(self, c, 0, s->winframe.title_col, t, (size_t)-1,
+                          style);
+  }
+  /* close lit red, the others as the menus' titles are */
+  CTUI_CELL close = {.fg = CTUI_COLOR_WHITE, .bg = CTUI_COLOR_RED};
+  for (int part = DAW_UI_FRAME_MIN; part <= DAW_UI_FRAME_CLOSE; part++) {
+    const char *glyph = part == DAW_UI_FRAME_MIN ? " ─ "
+                        : part == DAW_UI_FRAME_MAX
+                            ? (s->maximized ? " ■ " : " □ ")
+                            : " ✕ ";
+    const int lit = s->frame_hover == part || s->frame_pressed == part;
+    ctui_widget_puts_cell(self, c, 0,
+                          daw_ui_frame_button_col(&s->winframe, part), glyph,
+                          (size_t)-1,
+                          !lit                         ? style
+                          : part == DAW_UI_FRAME_CLOSE ? &close
+                                                       : &s->sel);
+  }
+}
+
 void daw_screen_bar_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   SCREEN *s = self->widget_data;
+  daw_screen_frame_sync(s);
   CTUI_CELL name = s->text;
   name.attr |= CTUI_ATTR_BOLD;
   for (int col = 0; col < self->w; col++) {
@@ -260,6 +330,9 @@ void daw_screen_bar_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     snprintf(t, sizeof t, " %s ", TITLES[k]);
     ctui_widget_puts_cell(self, c, 0, title_col(k), t, (size_t)-1,
                           is_open(s) && s->bar_open == k ? &s->sel : &s->text);
+  }
+  if (s->framed) {
+    frame_render(s, self, c);
   }
 }
 

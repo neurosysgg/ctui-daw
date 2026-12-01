@@ -463,7 +463,8 @@ Sends its notes and controllers to a hardware synth, as MIDI on its channel,
 and passes the notes on unchanged. On its own on a track it only sends. Put
 ahead of an instrument, the hardware and the instrument play together. The
 controllers it sends are the clip's lanes and the keyboard's CCs, bend,
-pressures and program changes. `k`, or MIDI Port... in its menu, picks the port
+pressures, program changes, RPNs and NRPNs (each with its number, then its data
+entry). `k`, or MIDI Port... in its menu, picks the port
 from the hardware MIDI inputs the system has. The panel's bottom edge names the
 port, with "(not here)" when it's unplugged.
 

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "engine/automation.h"
 #include "engine/midi.h"
@@ -46,13 +47,21 @@ static const struct {
                 {74, "Cutoff"},     {91, "Reverb"},  {93, "Chorus"}};
 #define N_CC_NAMES (sizeof CC_NAMES / sizeof *CC_NAMES)
 
-static const char *cc_name(uint8_t number) {
+static const char *cc_name(uint16_t number) {
   for (size_t i = 0; i < N_CC_NAMES; i++) {
     if (CC_NAMES[i].number == number) {
       return CC_NAMES[i].name;
     }
   }
   return NULL;
+}
+
+/* the registered parameters MIDI 1.0 names (the MPE one MPE's) */
+static const char *rpn_name(uint16_t number) {
+  static const char *const NAMES[] = {
+      "Bend range",  "Fine tune", "Coarse tune", "Tuning program",
+      "Tuning bank", "Mod depth", "MPE"};
+  return number < sizeof NAMES / sizeof *NAMES ? NAMES[number] : NULL;
 }
 
 void daw_roll_lane_name(DAW_ROLL_LANE l, int brief, char *buf, size_t len) {
@@ -82,6 +91,26 @@ void daw_roll_lane_name(DAW_ROLL_LANE l, int brief, char *buf, size_t len) {
     snprintf(buf, len, brief ? "C%u" : "CC14 %u%s%s", l.number,
              nm && !brief ? " " : "", nm && !brief ? nm : "");
     break;
+  case DAW_EV_RPN: {
+    const char *r = rpn_name(l.number);
+    if (brief) {
+      snprintf(buf, len, "R%u", l.number);
+    } else if (l.number >> 7) {
+      snprintf(buf, len, "RPN %u (%u:%u)", l.number, (unsigned)l.number >> 7,
+               l.number & 127u);
+    } else {
+      snprintf(buf, len, "RPN %u%s%s", l.number, r ? " " : "", r ? r : "");
+    }
+    break;
+  }
+  case DAW_EV_NRPN:
+    if (brief) {
+      snprintf(buf, len, "N%u", l.number);
+    } else {
+      snprintf(buf, len, "NRPN %u (%u:%u)", l.number, (unsigned)l.number >> 7,
+               l.number & 127u);
+    }
+    break;
   default:
     snprintf(buf, len, brief ? "CC%u" : "CC %u%s%s", l.number,
              nm && !brief ? " " : "", nm && !brief ? nm : "");
@@ -94,6 +123,10 @@ void daw_roll_lane_text(DAW_ROLL_LANE l, double v, char *buf, size_t len) {
   const uint32_t q = daw_clip_ctl_event(l.kind, l.number, v, &ev);
   if (l.kind == DAW_EV_BEND) {
     snprintf(buf, len, "%+d", (int)q - 8192);
+  } else if ((l.kind == DAW_EV_RPN || l.kind == DAW_EV_NRPN) && q & 127u) {
+    snprintf(buf, len, "%u:%u", q >> 7, q & 127u);
+  } else if (l.kind == DAW_EV_RPN || l.kind == DAW_EV_NRPN) {
+    snprintf(buf, len, "%u", q >> 7);
   } else {
     snprintf(buf, len, "%u", q);
   }
@@ -113,6 +146,64 @@ const DAW_ROLL_LANE *daw_roll_lane_menu(int *n) {
   }
   *n = (int)(4 + DAW_EXPRS + N_CC_NAMES);
   return menu;
+}
+
+/* a number at *s (spaces before it skipped), or MSB:LSB where colon:
+ * *s moved past it; -1 none, or past max */
+static long lane_number(const char **s, int colon, long max) {
+  while (**s == ' ') {
+    (*s)++;
+  }
+  char *end;
+  long n = strtol(*s, &end, 10);
+  if (end == *s || n < 0) {
+    return -1;
+  }
+  if (colon && *end == ':') {
+    const char *l = end + 1;
+    const long lsb = strtol(l, &end, 10);
+    if (end == l || n > 127 || lsb < 0 || lsb > 127) {
+      return -1;
+    }
+    n = n << 7 | lsb;
+  }
+  *s = end;
+  return n > max ? -1 : n;
+}
+
+int daw_roll_lane_parse(const char *s, DAW_ROLL_LANE *out) {
+  static const struct {
+    const char *word;
+    uint8_t kind;
+    long max;
+  } KINDS[] = {{"cc14", DAW_EV_CC14, 31},
+               {"cc", DAW_EV_CC, 127},
+               {"nrpn", DAW_EV_NRPN, 16383},
+               {"rpn", DAW_EV_RPN, 16383}};
+  while (*s == ' ') {
+    s++;
+  }
+  uint8_t kind = DAW_EV_CC;
+  long max = 127;
+  for (size_t i = 0; i < sizeof KINDS / sizeof *KINDS; i++) {
+    const size_t n = strlen(KINDS[i].word);
+    if (!strncasecmp(s, KINDS[i].word, n)) {
+      kind = KINDS[i].kind;
+      max = KINDS[i].max;
+      s += n;
+      break;
+    }
+  }
+  const long n =
+      lane_number(&s, kind == DAW_EV_RPN || kind == DAW_EV_NRPN, max);
+  while (*s == ' ') {
+    s++;
+  }
+  if (n < 0 || *s) {
+    return 0;
+  }
+  *out = (DAW_ROLL_LANE){kind, (uint16_t)n};
+  return 1;
 }
 
 float daw_roll_lane_rest(DAW_ROLL_LANE l) {

@@ -291,6 +291,47 @@ size_t daw_midi_sysex_ump(const uint8_t *b, size_t n, uint32_t *w, size_t max) {
   return packets * 2;
 }
 
+/* --- RPN / NRPN coming in ------------------------------------------------ */
+
+int daw_midi_param_in(DAW_MIDI_PARAM *p, uint8_t cc, uint8_t v,
+                      DAW_CTL_EVENT *ev) {
+  v &= 0x7f;
+  switch (cc) {
+  case 101:
+  case 99:
+    p->msb[cc == 99] = v;
+    p->on = (uint8_t)(cc == 99 ? 2 : 1);
+    p->data = 0;
+    return DAW_MIDI_PARAM_TAKEN;
+  case 100:
+  case 98:
+    p->lsb[cc == 98] = v;
+    p->on = (uint8_t)(cc == 98 ? 2 : 1);
+    p->data = 0;
+    return DAW_MIDI_PARAM_TAKEN;
+  case 6:
+  case 38:
+    break;
+  default:
+    return DAW_MIDI_PARAM_CC;
+  }
+  const int k = p->on - 1;
+  if (k < 0 || (p->msb[k] == 127 && p->lsb[k] == 127)) {
+    return DAW_MIDI_PARAM_CC; /* none selected, or the null one */
+  }
+  uint16_t value;
+  if (cc == 6) {
+    p->data = v;
+    value = (uint16_t)(v << 7);
+  } else {
+    value = (uint16_t)(p->data << 7 | v);
+  }
+  *ev = (DAW_CTL_EVENT){.kind = (uint8_t)(k ? DAW_EV_NRPN : DAW_EV_RPN),
+                        .number = (uint16_t)(p->msb[k] << 7 | p->lsb[k]),
+                        .value = (float)value / 16383.0f};
+  return DAW_MIDI_PARAM_EVENT;
+}
+
 /* --- going out ------------------------------------------------------------ */
 
 static uint8_t bits7(float v) {
@@ -328,12 +369,19 @@ size_t daw_midi_ctl_bytes(const DAW_CTL_EVENT *ev, uint8_t channel,
                           DAW_MIDI_MSG *out) {
   const uint8_t cc = (uint8_t)(0xb0 | (channel & 0x0f));
   switch (ev->kind) {
-  case DAW_EV_CC:
+  case DAW_EV_CC: {
     if (ev->number > 127) {
       return 0;
     }
-    out[0] = msg(cc, (uint8_t)ev->number, bits7(ev->value), 3);
-    return 1;
+    size_t n = 0;
+    if (ev->number == 6 || ev->number == 38 || ev->number == 96 ||
+        ev->number == 97) { /* a data entry of its own: the null RPN first */
+      out[n++] = msg(cc, 101, 127, 3);
+      out[n++] = msg(cc, 100, 127, 3);
+    }
+    out[n++] = msg(cc, (uint8_t)ev->number, bits7(ev->value), 3);
+    return n;
+  }
   case DAW_EV_CC14: {
     if (ev->number > 31) {
       return 0;

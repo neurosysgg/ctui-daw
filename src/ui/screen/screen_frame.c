@@ -432,7 +432,8 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                                       [TYPE_SAVE] = "Save the project in",
                                       [TYPE_RENAME] = "Track name",
                                       [TYPE_CLIP_NAME] = "Clip name",
-                                      [TYPE_LANE_CC] = "Lane's CC (0 .. 127)",
+                                      [TYPE_LANE_CC] =
+                                          "Lane (74, cc14 1, rpn 0, nrpn 9:82)",
                                       [TYPE_MIXER] = "Volume (dB)",
                                       [TYPE_TEMPO] = "Tempo and meter",
                                       [TYPE_TEMPO_AT] = "Tempo / meter",

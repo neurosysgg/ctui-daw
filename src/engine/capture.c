@@ -99,7 +99,7 @@ int daw_capture_note(DAW_CAPTURE *c, uint32_t lane, int64_t tick, int on,
 
 /* an entry whole, then published */
 static int put_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
-                   uint8_t number, float value, uint8_t pitch) {
+                   uint16_t number, float value, uint8_t pitch) {
   if (!c->ctls) {
     return 0;
   }
@@ -117,7 +117,7 @@ static int put_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
 }
 
 int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
-                    uint8_t number, float value) {
+                    uint16_t number, float value) {
   return put_ctl(c, lane, tick, kind, number, value, 0);
 }
 

@@ -333,7 +333,8 @@ What a note lands on gives way on its pitch.
 ### Controller lanes
 
 A clip also holds controller lanes: pitch bend, channel pressure, program
-changes, and any CC (a 14-bit CC from a file too). They play with the clip, to
+changes, any CC or 14-bit CC, and RPNs and NRPNs (a synth's parameters by
+number, sent as its number then the value's data entry). They play with the clip, to
 the track's instrument. A built-in device or plugin that maps a controller to a
 parameter gets it as that parameter's change, and a plugin with a program
 parameter takes a program change as its program
@@ -343,8 +344,12 @@ clip, and a locate sends each lane's value there first.
 The panel under the notes shows the velocities or one lane. `shift+E` goes
 through them, and past the last opens a menu of new lanes: bend, pressure,
 program, SysEx, a note's pitch, pressure and timbre, the common CCs by name, and
-"CC number..." for any other. A lane is
-drawn as automation's line, its name and the value at the cursor on the left.
+"CC, RPN or NRPN number..." for any other: type a CC's number (`74`), `cc14 1`,
+`rpn 0`, or `nrpn 1234` (`nrpn 9:82` the same, as MSB:LSB, the way synth manuals
+list them). A lane is
+drawn as automation's line, its name and the value at the cursor on the left. An
+RPN's or NRPN's value is its data entry's: the MSB (`12`), with the LSB after it
+when that isn't 0 (`64:5`); `alt+↑` `↓` steps it 8 MSBs (shift: one).
 
 | Key | Does |
 | --- | --- |
@@ -360,8 +365,11 @@ With the mouse: click in a lane to make a point and drag to move it (alt: off th
 grid); right click a point to take it out, elsewhere to pick a new lane.
 
 A lane sends its value from the clip's start, then each change at its resolution
-(7 bits; 14 for bend), on a 1/64-beat grid along a moving segment. A program
-lane sends only at its points.
+(7 bits; 14 for bend, a 14-bit CC, an RPN and an NRPN), on a 1/64-beat grid
+along a moving segment. A program lane sends only at its points. An RPN or NRPN
+sends its number every time, then the value's MSB and LSB (CC 101 / 100 or 99 /
+98, then 6 and 38); a CC 6 or 38 lane of its own sends the null RPN first, so a
+synth doesn't take it for the last parameter's.
 
 The SysEx lane (in the new-lane menu after the program) holds SysEx messages, a
 patch sent at the song's start or a bar, say. Each is a marker at its time,
@@ -548,9 +556,13 @@ Notes go into the clip under them, merged with what's there, or into a new clip
 across what was played. With punch on, only notes starting in the loop brace are
 kept.
 
-Controllers played (CCs, pitch bend, channel pressure, program changes) go into the
+Controllers played (CCs, pitch bend, channel pressure, program changes, RPNs and
+NRPNs) go into the
 clip under them as its [controller lanes](#controller-lanes), held from each value
-to the next. In each lane, the stretch recorded replaces what was there. Where
+to the next. An RPN's or NRPN's number CCs (101 / 100, 99 / 98) select it and
+its data entry (CC 6, then 38) is its lane's value, an MSB alone a value whose
+LSB is 0; a data entry with none selected (or after the null RPN) is a CC 6 or
+38 as it is. Increment and decrement (CC 96, 97) stay CCs. In each lane, the stretch recorded replaces what was there. Where
 there's no clip, one is made across what was played, as for notes, so knob turns
 with no notes are kept too. The sustain pedal isn't a lane: it holds the notes longer. SysEx played in
 goes into the clip under it as its SysEx lane's messages, the same way. On an

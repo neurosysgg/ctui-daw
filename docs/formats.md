@@ -92,7 +92,8 @@ A **clip**: `start`, `length`, and if set `muted`, `name`, `color`.
 - A MIDI clip has `notes`: `[start, length, pitch, velocity]` each, and if any
   `ctls`, its controller lanes' points: `[kind, number, tick, value]` each, then
   the segment's `curve` and shape as automation's if set. `kind` is `cc`,
-  `cc14`, `bend`, `pressure` or `program`, `number` the CC's (0 for the rest),
+  `cc14`, `rpn`, `nrpn`, `bend`, `pressure` or `program`, `number` the CC's or
+  the parameter's (an RPN's or NRPN's, 0-16383; 0 for the rest),
   `value` 0..1 (a bend's rest 0.5, a program n / 127). If any, `expr`: its notes'
   expressions (MPE), `[note, dimension, tick, value]` each, then the segment's
   `curve` and shape as automation's if set. `note` is the note's index in

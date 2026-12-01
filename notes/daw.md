@@ -3559,6 +3559,40 @@ post-v0.1 order stays a draft there.
 - Not small, so left (PLAN.md): RPN / NRPN lanes (an 8-bit lane number
   everywhere), a MIDI file's key changes (one key a song).
 
+## RPN / NRPN lanes built (session 139)
+
+The calls (session 139, made while building; the user agreed to build the
+lanes and leave key changes until after v0.2):
+
+- Put together where they come in, not where they're sent: live input
+  (engine.c, a DAW_MIDI_PARAM per port and channel) and the MIDI file
+  reader (smf_build.c, per track and channel) share midi.c's
+  daw_midi_param_in. The number CCs (101 / 100, 99 / 98) are the state's
+  alone and reach nothing; a data entry (6, 38) with one selected is a
+  DAW_EV_RPN / DAW_EV_NRPN, to the instruments, the MIDI Outs and the
+  take; with none (or the null one, 127 / 127) a CC as it came. Nothing
+  is lost for hardware: a MIDI Out sends the number and the data entry
+  again (midi.c already did).
+- The value is 14 bits: an MSB alone a value whose LSB is 0, an LSB after
+  it the whole value (live: two points at one tick, a jump; the reader
+  takes an LSB straight after its MSB as one point).
+- Out (MIDI Out, MIDI files): the number every time, then 6 and 38 --
+  robust to a locate, a loop, a synth switched on late. A CC 6 / 38 / 96 /
+  97 lane of its own gets the null RPN first, so it reads back (and plays)
+  as itself, not as the last parameter's.
+- The lane's number is 16 bits through the model (DAW_CLIP_CTL), the file
+  ("rpn", "nrpn", 0-16383), the score's lanes, capture and the writer.
+  Old files read the same; an older build skips "rpn" / "nrpn" lanes (a
+  kind unknown).
+- The roll: the menu's "CC, RPN or NRPN number..." takes `74`, `cc14 1`,
+  `rpn 0`, `nrpn 1234` or `nrpn 9:82` (MSB:LSB, as synth manuals list
+  them); the lane "NRPN 1234 (9:82)", RPNs 0-6 named; the value the data
+  entry's MSB, ":LSB" when not 0; alt+up / down 8 MSBs, shift one.
+- Left: increment / decrement stay CCs (they'd need the parameter's value
+  kept); MIDI 2.0's RPN / NRPN messages (UMP type 4) aren't decoded;
+  plugins get no RPN / NRPN (VST3 has no event for them; before, their
+  raw CCs went through IMidiMapping, which maps none of them usefully).
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

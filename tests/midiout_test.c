@@ -104,6 +104,55 @@ static void test_bytes(void) {
                   "a program with a bank: CC 0, CC 32, then the change");
   c = (DAW_CTL_EVENT){.kind = DAW_EV_SYSEX};
   DAW_TEST_ASSERT(daw_midi_ctl_bytes(&c, 0, m) == 0, "a SysEx: not yet (m5)");
+  c = (DAW_CTL_EVENT){.kind = DAW_EV_CC, .number = 6, .value = 1.0f};
+  DAW_TEST_ASSERT(
+      daw_midi_ctl_bytes(&c, 1, m) == 3 && is(&m[0], 3, 0xb1, 101, 127) &&
+          is(&m[1], 3, 0xb1, 100, 127) && is(&m[2], 3, 0xb1, 6, 127),
+      "a data entry CC of its own: the null RPN first");
+}
+
+/* RPN / NRPN coming in (midi.h's DAW_MIDI_PARAM): the number CCs taken,
+ * the data entry the parameter's value */
+static void test_params_in(void) {
+  DAW_MIDI_PARAM p = {0};
+  DAW_CTL_EVENT ev = {0};
+  DAW_TEST_ASSERT(daw_midi_param_in(&p, 6, 64, &ev) == DAW_MIDI_PARAM_CC &&
+                      daw_midi_param_in(&p, 74, 1, &ev) == DAW_MIDI_PARAM_CC,
+                  "none selected: a data entry, CC 74 are CCs");
+  DAW_TEST_ASSERT(
+      daw_midi_param_in(&p, 99, 9, &ev) == DAW_MIDI_PARAM_TAKEN &&
+          daw_midi_param_in(&p, 98, 82, &ev) == DAW_MIDI_PARAM_TAKEN &&
+          daw_midi_param_in(&p, 6, 64, &ev) == DAW_MIDI_PARAM_EVENT &&
+          ev.kind == DAW_EV_NRPN && ev.number == (9 << 7 | 82) &&
+          ev.value == (float)(64 << 7) / 16383.0f,
+      "NRPN 9:82 (1234), an MSB of 64: 8192 (%u)", ev.number);
+  DAW_TEST_ASSERT(daw_midi_param_in(&p, 38, 5, &ev) == DAW_MIDI_PARAM_EVENT &&
+                      ev.value == (float)(64 << 7 | 5) / 16383.0f,
+                  "its LSB after it: the whole value");
+  daw_midi_param_in(&p, 101, 0, &ev);
+  daw_midi_param_in(&p, 100, 0, &ev);
+  DAW_TEST_ASSERT(daw_midi_param_in(&p, 6, 12, &ev) == DAW_MIDI_PARAM_EVENT &&
+                      ev.kind == DAW_EV_RPN && ev.number == 0 &&
+                      ev.value == (float)(12 << 7) / 16383.0f,
+                  "RPN 0 (the bend range) of 12: the last selected");
+  daw_midi_param_in(&p, 101, 127, &ev);
+  daw_midi_param_in(&p, 100, 127, &ev);
+  DAW_TEST_ASSERT(daw_midi_param_in(&p, 6, 12, &ev) == DAW_MIDI_PARAM_CC &&
+                      daw_midi_param_in(&p, 96, 0, &ev) == DAW_MIDI_PARAM_CC,
+                  "the null RPN: a data entry a CC again; increment a CC");
+  /* what goes out comes back */
+  const DAW_CTL_EVENT out = {
+      .kind = DAW_EV_NRPN, .number = 16000, .value = 9999 / 16383.0f};
+  DAW_MIDI_MSG m[DAW_MIDI_MSGS];
+  const size_t n = daw_midi_ctl_bytes(&out, 0, m);
+  DAW_MIDI_PARAM q = {0};
+  int r = DAW_MIDI_PARAM_CC;
+  for (size_t i = 0; i < n; i++) {
+    r = daw_midi_param_in(&q, m[i].b[1], m[i].b[2], &ev);
+  }
+  DAW_TEST_ASSERT(r == DAW_MIDI_PARAM_EVENT && ev.kind == DAW_EV_NRPN &&
+                      ev.number == 16000 && ev.value == out.value,
+                  "an NRPN sent reads back as itself");
 }
 
 /* --- the device ---------------------------------------------------------- */
@@ -1141,6 +1190,7 @@ static void test_librarian(void) {
 
 int main(void) {
   test_bytes();
+  test_params_in();
   test_device();
   test_mpe();
   test_engine();

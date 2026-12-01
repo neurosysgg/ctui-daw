@@ -203,7 +203,11 @@ A Standard MIDI File (`.mid`, `.midi`, `.smf`, `.kar`), format 0, 1 or 2.
 - **Controllers.** CCs (not the pedal or the channel modes, 120 and up), pitch
   bend, channel pressure and program changes go into the clip's
   [controller lanes](manual.md#controller-lanes), each value held to the next.
-  Bank select is CC 0 and 32 lanes. Poly pressure isn't taken (the report counts it).
+  Bank select is CC 0 and 32 lanes. A CC 0-31 with its LSB (32 up) straight
+  after it is one 14-bit lane. An RPN's or NRPN's number (CC 101 / 100, 99 / 98)
+  and its data entry (CC 6, its LSB 38 straight after it) are that parameter's
+  lane, as [recording](manual.md#recording-midi) reads them. Poly pressure isn't
+  taken (the report counts it).
 - **MPE.** A file that has MPE's configuration message (RPN 6 on channel 1 or 16)
   is read as that zone: the zone's note channels' pitch bend (over the bend range
   an RPN 0 on one of them sets, else 48), pressure (channel or poly) and CC 74

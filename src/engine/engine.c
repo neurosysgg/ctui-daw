@@ -100,8 +100,10 @@ static void rec_ctl(DAW_ENGINE *e, uint32_t track, const DAW_CTL_EVENT *ev) {
   const float v = ev->kind == DAW_EV_BEND      ? (ev->value + 1.0f) * 0.5f
                   : ev->kind == DAW_EV_PROGRAM ? (float)ev->number / 127.0f
                                                : ev->value;
-  daw_capture_ctl(c, (uint32_t)lane, tick, ev->kind,
-                  ev->kind == DAW_EV_CC ? (uint8_t)ev->number : 0, v);
+  const int numbered = ev->kind == DAW_EV_CC || ev->kind == DAW_EV_CC14 ||
+                       ev->kind == DAW_EV_RPN || ev->kind == DAW_EV_NRPN;
+  daw_capture_ctl(c, (uint32_t)lane, tick, ev->kind, numbered ? ev->number : 0,
+                  v);
 }
 
 /* m7 e5a: an MPE note's expression as heard while the capture runs, at
@@ -629,8 +631,10 @@ static int lnote_find(const DAW_ENGINE *e, uint8_t port, uint8_t channel,
 }
 
 /* a live MIDI event other than a note to the instruments of the tracks
- * hearing it (recorded on those recording) */
-static void controller(DAW_ENGINE *e, const DAW_MIDI_EVENT *m, DAW_EV_KIND k) {
+ * hearing it (recorded on those recording) -- as pe when it's an RPN or
+ * NRPN put together (its kind, number and value) */
+static void controller(DAW_ENGINE *e, const DAW_MIDI_EVENT *m, DAW_EV_KIND k,
+                       const DAW_CTL_EVENT *pe) {
   for (uint32_t i = 0; e->song && i < e->n_listen; i++) {
     const DAW_ENGINE_LISTENER *l = &e->listen[i];
     size_t t;
@@ -655,6 +659,11 @@ static void controller(DAW_ENGINE *e, const DAW_MIDI_EVENT *m, DAW_EV_KIND k) {
                        .channel = m->channel,
                        .number = m->data1,
                        .value = m->value};
+    if (pe) {
+      c.kind = pe->kind;
+      c.number = pe->number;
+      c.value = pe->value;
+    }
     if (k == DAW_EV_SYSEX) { /* m5: the cycle's bytes, the driver's */
       c.number = 0;
       c.len = m->len;
@@ -822,20 +831,31 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
       e->sustain[port] &= (uint16_t)~pedal;
       lnote_end_all(e, port, ch, -1, 0);
     } else {
-      controller(e, &m, DAW_EV_CC);
+      DAW_CTL_EVENT pe;
+      switch (daw_midi_param_in(&e->param[port][ch], m.data1,
+                                (uint8_t)(m.value * 127.0f + 0.5f), &pe)) {
+      case DAW_MIDI_PARAM_EVENT:
+        controller(e, &m, (DAW_EV_KIND)pe.kind, &pe);
+        break;
+      case DAW_MIDI_PARAM_CC:
+        controller(e, &m, DAW_EV_CC, NULL);
+        break;
+      default: /* a number's part: the state's alone */
+        break;
+      }
     }
     break;
   case DAW_MIDI_PRESSURE:
-    controller(e, &m, DAW_EV_PRESSURE);
+    controller(e, &m, DAW_EV_PRESSURE, NULL);
     break;
   case DAW_MIDI_BEND:
-    controller(e, &m, DAW_EV_BEND);
+    controller(e, &m, DAW_EV_BEND, NULL);
     break;
   case DAW_MIDI_POLY_PRESSURE:
-    controller(e, &m, DAW_EV_POLY_PRESSURE);
+    controller(e, &m, DAW_EV_POLY_PRESSURE, NULL);
     break;
   case DAW_MIDI_PROGRAM:
-    controller(e, &m, DAW_EV_PROGRAM);
+    controller(e, &m, DAW_EV_PROGRAM, NULL);
     break;
   case DAW_MIDI_SYSEX:
     if (m.data && daw_midi_sysex_ok(m.data, m.len)) {
@@ -848,7 +868,7 @@ static void live_event(DAW_ENGINE *e, const DAW_MIDI_EVENT *ev) {
         const SX_SEEN h = {m.len, port};
         daw_ring_push(&e->sx_seen_len, &h);
       }
-      controller(e, &m, DAW_EV_SYSEX);
+      controller(e, &m, DAW_EV_SYSEX, NULL);
     }
     break;
   default:

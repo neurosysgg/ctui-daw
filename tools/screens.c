@@ -90,7 +90,9 @@
  *            band dragged, pasted, undone
  *   rolllane the fixture's first clip in the roll: shift+E's new-lane menu,
  *            the bend picked, its keys (shift+A): two points, one raised,
- *            its curve type (exponential); the menu again; undone twice
+ *            its curve type (exponential); the menu again; undone twice;
+ *            "nrpn 9:82" typed into the menu's number...: its lane, a
+ *            point an MSB up
  *   rollexpr the fixture's first clip in the roll (m7 e4): the new-lane
  *            menu's Note pitch with no note at the cursor (Enter kept), a
  *            note made, its keys: two points, the second raised three
@@ -861,7 +863,11 @@ static const CTUI_HARNESS_STEP rolllane_steps[] = {
     /* the notes' keys again; the next lane: past the last, the menu */
     K(CTUI_HK_ESC), K("E"), DH, K(CTUI_HK_ESC), DH,
     /* undone: the curve type, then the point raised */
-    K("\x1a"), K("\x1a"), DH, BYE};
+    K("\x1a"), K("\x1a"), DH,
+    /* the menu's number..., an NRPN typed as MSB:LSB: its lane, a point
+     * an MSB up */
+    K("E"), DH, K("E"), DH, K("n"), DH, K("nrpn 9:82"), DH, K(CTUI_HK_ENTER),
+    DH, K("A"), K(CTUI_HK_ENTER), K("\x1b[1;3A"), DH, BYE};
 
 static const CTUI_HARNESS_STEP rollexpr_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"), Q,

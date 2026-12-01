@@ -145,17 +145,24 @@ int daw_roll_quantize(DAW_HISTORY *h, DAW_CLIP *c, DAW_ROLL_SEL *sel,
  * own) and stored back into the clip, its points touched once. */
 
 typedef struct {
-  uint8_t kind, number; /* DAW_EV_*, a CC's number */
+  uint8_t kind;    /* DAW_EV_* */
+  uint16_t number; /* a CC's, an RPN's or NRPN's number */
 } DAW_ROLL_LANE;
 
 /* the lanes c has, in its order, into out (at most max): how many */
 int daw_roll_lanes(const DAW_CLIP *c, DAW_ROLL_LANE *out, int max);
 /* "Bend", "Pressure", "Program", "CC 74 Cutoff", "CC 20", "CC14 1 Mod
  * wheel"; short: what fits the keyboard's 4 columns ("Bend", "Prs",
- * "Prg", "CC74") */
+ * "Prg", "CC74"); an RPN "RPN 0 Bend range" ("R0"), an NRPN "NRPN 1234
+ * (9:82)" -- its number's MSB:LSB -- ("N1234") */
 void daw_roll_lane_name(DAW_ROLL_LANE l, int brief, char *buf, size_t len);
-/* a value (0..1) as the lane sends it: "64", "-8192" .. "+8191", "9" */
+/* a value (0..1) as the lane sends it: "64", "-8192" .. "+8191", "9"; an
+ * RPN's or NRPN's its data entry, the MSB ("12") with the LSB after it
+ * where that's not 0 ("64:5") */
 void daw_roll_lane_text(DAW_ROLL_LANE l, double v, char *buf, size_t len);
+/* a lane as typed: a CC's number ("74", "cc 74"), "cc14 1", "rpn 0",
+ * "nrpn 1234" or "nrpn 9:82" (its number's MSB:LSB); 0 none of those */
+int daw_roll_lane_parse(const char *s, DAW_ROLL_LANE *out);
 /* the new-lane menu's lanes, in order: bend, pressure, program, then the
  * common CCs (mod wheel 1 ... cutoff 74 ...); n of them */
 const DAW_ROLL_LANE *daw_roll_lane_menu(int *n);

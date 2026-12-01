@@ -263,7 +263,7 @@ void daw_screen_roll_lane_menu(SCREEN *s, int row, int col) {
       it[k++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     }
   }
-  it[k++] = (CTUI_POPMENU_ITEM){.label = "CC &number...",
+  it[k++] = (CTUI_POPMENU_ITEM){.label = "CC, RPN or NRPN &number...",
                                 .act = DAW_SCREEN_ACT_ROLL,
                                 .arg = DAW_SCREEN_ROLL_LANE_CC};
   daw_screen_menu_show(s, k, row, col);
@@ -290,16 +290,18 @@ void daw_screen_roll_lane_pick(SCREEN *s, int act) {
 
 void daw_screen_roll_lane_typed(SCREEN *s) {
   s->typing = 0;
-  char *end;
-  const long cc = strtol(s->text_in, &end, 10);
-  if (end == s->text_in || *end || cc < 0 || cc > 127) {
-    snprintf(s->msg, sizeof s->msg, "A CC is 0 .. 127.");
+  DAW_ROLL_LANE l;
+  if (!daw_roll_lane_parse(s->text_in, &l)) {
+    snprintf(s->msg, sizeof s->msg,
+             "A CC 0 .. 127, cc14 0 .. 31, rpn or nrpn 0 .. 16383 (or "
+             "MSB:LSB).");
     return;
   }
-  show(s, (DAW_ROLL_LANE){DAW_EV_CC, (uint8_t)cc});
+  show(s, l);
 }
 
-/* a value step: a 7-bit lane's one step (8 coarse), a 14-bit one's 64 */
+/* a value step: a 7-bit lane's one step (8 coarse), a 14-bit one's 64, an
+ * RPN's or NRPN's its data entry's MSB (128) */
 static float step_of(const SCREEN *s, int fine) {
   const int note = is_expr(s) ? expr_note(s) : -1;
   if (note >= 0) {
@@ -307,7 +309,11 @@ static float step_of(const SCREEN *s, int fine) {
                               fine);
   }
   const uint32_t steps = daw_clip_ctl_steps(s->rlane.kind);
-  const float one = (steps > 127 ? 64.0f : 1.0f) / (float)steps;
+  const int param = s->rlane.kind == DAW_EV_RPN || s->rlane.kind == DAW_EV_NRPN;
+  const float one = (param         ? 128.0f
+                     : steps > 127 ? 64.0f
+                                   : 1.0f) /
+                    (float)steps;
   return fine ? one : 8.0f * one;
 }
 

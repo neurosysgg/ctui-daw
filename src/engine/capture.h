@@ -73,7 +73,8 @@ typedef struct {
 #define DAW_CAPTURE_CTLS 65536
 typedef struct {
   int64_t tick;
-  uint8_t kind, number;
+  uint8_t kind;
+  uint16_t number;
   uint16_t pass;
   float value;
   uint8_t lane;  /* the MIDI lane's (midi_track's index) */
@@ -156,7 +157,7 @@ int daw_capture_note(DAW_CAPTURE *c, uint32_t lane, int64_t tick, int on,
 /* realtime: a controller's value on MIDI lane `lane` at a tick (dropped
  * and counted when the list is full); 0 dropped */
 int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
-                    uint8_t number, float value);
+                    uint16_t number, float value);
 /* realtime: the expression dim of MIDI lane `lane`'s note of pitch at a
  * tick (as daw_capture_ctl); 0 dropped */
 int daw_capture_expr(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t pitch,

@@ -96,11 +96,36 @@ int daw_midi_sysex_ok(const uint8_t *b, size_t n);
  * packets' status from them (complete, start, continue, end). */
 size_t daw_midi_sysex_ump(const uint8_t *b, size_t n, uint32_t *w, size_t max);
 
+/* --- RPN / NRPN coming in ------------------------------------------------
+ * A channel's parameter number (CC 101 / 100 an RPN's MSB / LSB, 99 / 98
+ * an NRPN's) and its data entry (CC 6 the MSB, 38 the LSB) put together
+ * as one DAW_EV_RPN / DAW_EV_NRPN: what live input and a MIDI file give a
+ * clip's lane. The number CCs are the state's alone; a data entry with
+ * none selected (never, or the null one, 127 / 127) is a CC as it came.
+ * The MSB is a value whose LSB is 0 (MIDI 1.0's 14-bit controllers), an
+ * LSB after it the whole value. The increment / decrement CCs (96, 97)
+ * stay CCs. A channel's state, zeroed: none selected. */
+typedef struct {
+  uint8_t msb[2], lsb[2]; /* [0] the RPN's, [1] the NRPN's */
+  uint8_t on;             /* the one selected last: 1 RPN, 2 NRPN, 0 none */
+  uint8_t data;           /* the data entry's MSB */
+} DAW_MIDI_PARAM;
+
+enum {
+  DAW_MIDI_PARAM_CC,    /* not the state's: the CC as it came */
+  DAW_MIDI_PARAM_TAKEN, /* a number's part: nothing to send */
+  DAW_MIDI_PARAM_EVENT, /* *ev the parameter's value (channel 0, id 0) */
+};
+/* CC cc of value v (0..127) on p's channel: DAW_MIDI_PARAM_* */
+int daw_midi_param_in(DAW_MIDI_PARAM *p, uint8_t cc, uint8_t v,
+                      DAW_CTL_EVENT *ev);
+
 /* --- going out (m4) ------------------------------------------------------
  * The events back into MIDI 1.0's bytes, for a port (MIDI Out's): a
  * message at most 3 bytes; an event a few messages (a 14-bit controller
  * its MSB then its LSB, an RPN or NRPN its number then its data entry, a
- * program its bank select first). Values rounded to their bits: a 7-bit
+ * data entry CC of its own (6, 38, 96, 97) the null RPN first, a program
+ * its bank select first). Values rounded to their bits: a 7-bit
  * one's n / 127, a 14-bit one's n / 16383, a bend's -1..1 over -8192 ..
  * 8191 (the decoder's). */
 

@@ -650,6 +650,10 @@ static void test_midi_engine(void) {
   midi(e, DAW_MIDI_NOTE_OFF, 60, 0.0f, 0); /* 5120 */
   midi(e, DAW_MIDI_CC, 74, 0.5f, 0);       /* m2: a controller, 5120 too */
   midi(e, DAW_MIDI_BEND, 0, -0.5f, 0);     /* ... a bend */
+  midi(e, DAW_MIDI_CC, 99, 9 / 127.0f, 0); /* ... NRPN 9:82, 64 then 5 */
+  midi(e, DAW_MIDI_CC, 98, 82 / 127.0f, 0);
+  midi(e, DAW_MIDI_CC, 6, 64 / 127.0f, 0);
+  midi(e, DAW_MIDI_CC, 38, 5 / 127.0f, 0);
   cycles(e, 10);
   midi(e, DAW_MIDI_CC, DAW_MIDI_CC_SUSTAIN, 1.0f, 0);
   cycle(e);
@@ -690,14 +694,18 @@ static void test_midi_engine(void) {
                       c->notes[4].velocity == 0.8f,
                   "done; the velocities kept");
   const int64_t at = daw_tempo_map_tick(m, 5120 - MLAT);
-  DAW_TEST_ASSERT(atomic_load(&c->n_ctls) == 2 && c->ctls[0].tick == at &&
-                      c->ctls[0].kind == DAW_EV_CC && c->ctls[0].number == 74 &&
-                      c->ctls[0].value == 0.5f && c->ctls[1].tick == at &&
-                      c->ctls[1].kind == DAW_EV_BEND &&
-                      c->ctls[1].value == 0.25f,
-                  "m2: CC 74 and the bend as heard (the bend as its lane "
-                  "holds it), the pedal not among them (%u)",
-                  atomic_load(&c->n_ctls));
+  DAW_TEST_ASSERT(
+      atomic_load(&c->n_ctls) == 4 && c->ctls[0].tick == at &&
+          c->ctls[0].kind == DAW_EV_CC && c->ctls[0].number == 74 &&
+          c->ctls[0].value == 0.5f && c->ctls[1].tick == at &&
+          c->ctls[1].kind == DAW_EV_BEND && c->ctls[1].value == 0.25f &&
+          c->ctls[2].kind == DAW_EV_NRPN && c->ctls[2].number == 1234 &&
+          c->ctls[2].value == 8192.0f / 16383.0f && c->ctls[3].number == 1234 &&
+          c->ctls[3].value == 8197.0f / 16383.0f,
+      "m2: CC 74 and the bend as heard (the bend as its lane "
+      "holds it), NRPN 1234's MSB then its whole value -- its "
+      "number's CCs and the pedal not among them (%u)",
+      atomic_load(&c->n_ctls));
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "recorded without allocating or locking");
   daw_capture_free(c);

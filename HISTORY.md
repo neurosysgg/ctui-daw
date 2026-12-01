@@ -2,6 +2,37 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 139: RPN / NRPN lanes (2026-12-01)
+
+Of session 138's two items left for the user's call, the user took RPN /
+NRPN lanes for v0.2 and left a MIDI file's key changes for after it. The
+user does change keys; FL projects imported so far do it by pitching a
+pattern down, so no key change ever showed in an import.
+
+Built (notes/daw.md "RPN / NRPN lanes built"): a lane's number 16 bits
+through the model, the file ("rpn", "nrpn"), the score, capture and the
+MIDI file writer; midi.c's daw_midi_param_in puts CC 101 / 100 / 99 / 98
+and the data entry (6, 38) together, for live input (per port and
+channel) and the MIDI file reader; out, the number every time, then the
+data entry, and a CC 6 / 38 / 96 / 97 of its own after the null RPN; the
+roll's "CC, RPN or NRPN number..." (`nrpn 9:82`, `cc14 1` too), the
+lanes named and their values as the data entry's MSB (":LSB" when it has
+one).
+
+Tests: lanes_test's test_params (two NRPNs alike in their low byte kept
+apart, played, saved, read back); midiout_test's test_params_in (the
+assembler; an NRPN sent reads back as itself; CC 6 alone after the null
+RPN); record_test's engine take (NRPN 9:82 played as 99, 98, 6, 38: its
+MSB then its whole value, the number's CCs not recorded); smfout_test's
+song (an NRPN ramp, RPN 0 and a CC 6 lane: the same score read back,
+none of the number's CCs as lanes); roll_test (names, values, typed
+lanes). screens case rolllane: a step typing `nrpn 9:82` (read: its lane,
+a point 8 MSBs up); rollexpr / rollsysex differ by the menu's wider last
+item (read); the rest same (eight first differed while the fuzzer ran
+beside them; same on a quiet rerun). `tools/fuzz.py smf` 180 s (10103 ->
+10820), `all --replay` clean. `make check`: 58 suites, 7334 passed;
+lint's one new finding (a %u given an int) fixed, then clean.
+
 ## Session 138: v0.2's small leftovers -- the window's close and title, hardware freezes, MIDI in, 14-bit lanes, MPE's bend range (2026-11-30)
 
 The user asked for small things to fold into v0.2 and took the list of

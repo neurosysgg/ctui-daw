@@ -40,7 +40,8 @@ enum { CLS_CTL, CLS_OFF, CLS_PRE, CLS_ON };
 typedef struct {
   int64_t tick;
   uint8_t cls;
-  uint8_t kind, number; /* a controller's lane, for the order */
+  uint8_t kind;
+  uint16_t number; /* a controller's lane, for the order */
   uint32_t seq;
   uint8_t msg[3], n;   /* a channel message's bytes */
   uint8_t meta;        /* a meta's type (0 none) */
@@ -76,7 +77,7 @@ static EV *add(EVS *v, int64_t tick, uint8_t cls) {
 }
 
 static void msg(EVS *v, int64_t tick, uint8_t cls, uint8_t kind,
-                uint8_t number, uint8_t st, uint8_t d1, uint8_t d2, int n) {
+                uint16_t number, uint8_t st, uint8_t d1, uint8_t d2, int n) {
   EV *e = add(v, tick, cls);
   if (e) {
     e->kind = kind;
@@ -103,13 +104,31 @@ static int ev_cmp(const void *a, const void *b) {
   return x->seq < y->seq ? -1 : (x->seq > y->seq);
 }
 
-/* a lane's value q (daw_clip_ctl_event's: the kind's steps) on ch at tick */
-static void ctl(EVS *v, int64_t tick, uint8_t ch, uint8_t kind, uint8_t number,
+/* a lane's value q (daw_clip_ctl_event's: the kind's steps) on ch at tick:
+ * an RPN / NRPN its number then its data entry, every time; a data entry
+ * CC of its own after the null RPN, so it reads back as itself */
+static void ctl(EVS *v, int64_t tick, uint8_t ch, uint8_t kind, uint16_t number,
                 uint32_t q) {
+  const uint8_t cc = (uint8_t)(0xb0 | ch);
   switch (kind) {
   case DAW_EV_CC:
-    msg(v, tick, CLS_CTL, kind, number, 0xb0 | ch, number, (uint8_t)q, 3);
+    if (number == 6 || number == 38 || number == 96 || number == 97) {
+      msg(v, tick, CLS_CTL, kind, number, cc, 101, 127, 3);
+      msg(v, tick, CLS_CTL, kind, number, cc, 100, 127, 3);
+    }
+    msg(v, tick, CLS_CTL, kind, number, cc, (uint8_t)number, (uint8_t)q, 3);
     break;
+  case DAW_EV_RPN:
+  case DAW_EV_NRPN: {
+    const int r = kind == DAW_EV_RPN;
+    msg(v, tick, CLS_CTL, kind, number, cc, r ? 101 : 99,
+        (uint8_t)(number >> 7 & 0x7f), 3);
+    msg(v, tick, CLS_CTL, kind, number, cc, r ? 100 : 98,
+        (uint8_t)(number & 0x7f), 3);
+    msg(v, tick, CLS_CTL, kind, number, cc, 6, (uint8_t)(q >> 7 & 0x7f), 3);
+    msg(v, tick, CLS_CTL, kind, number, cc, 38, (uint8_t)(q & 0x7f), 3);
+    break;
+  }
   case DAW_EV_CC14: /* its MSB, then its LSB */
     msg(v, tick, CLS_CTL, kind, number, 0xb0 | ch, number,
         (uint8_t)(q >> 7 & 0x7f), 3);
@@ -135,7 +154,8 @@ static void ctl(EVS *v, int64_t tick, uint8_t ch, uint8_t kind, uint8_t number,
  * lo to end (ticks from the clip's start), at `at` + its ticks */
 static void lane(EVS *v, uint8_t ch, int64_t at, const DAW_CLIP_CTL *pts,
                  size_t n, int64_t lo, int64_t end) {
-  const uint8_t kind = pts[0].kind, number = pts[0].number;
+  const uint8_t kind = pts[0].kind;
+  const uint16_t number = pts[0].number;
   int64_t last = -1;
   size_t k = 0;
   for (int64_t tick = lo; tick < end;) {

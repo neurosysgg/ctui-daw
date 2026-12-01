@@ -321,6 +321,8 @@ struct DAW_ENGINE {
    * were sent (bit k dimension k) */
   float mpe_last[LIVE_PORTS][16][DAW_EXPRS];
   uint8_t mpe_has[LIVE_PORTS][16];
+  /* each port's channel's RPN / NRPN selected (midi.h's DAW_MIDI_PARAM) */
+  DAW_MIDI_PARAM param[LIVE_PORTS][16];
   /* MIDI going out (m4a): the output's clock (frames processed; the
    * last cycle's first frame), the graph's output latency
    * (daw_engine_midi_delay's), the queue by due, what each slot's

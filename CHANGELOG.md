@@ -16,6 +16,11 @@ project's working log, session by session, is [HISTORY.md](HISTORY.md).
   missing from the file.
 - A 14-bit controller lane written to a MIDI file reads back as one lane, not
   two.
+- RPN and NRPN lanes in MIDI clips: recorded from a controller, read from and
+  written to MIDI files, drawn in the piano roll ("CC, RPN or NRPN number..."
+  takes `rpn 0` or `nrpn 9:82`; `cc14 1` makes a 14-bit CC lane by hand too), and
+  sent to MIDI Outs. A controller's or file's CC 99 / 98 / 101 / 100 and data
+  entry no longer make separate CC lanes.
 - With `-w`, closing the window from the desktop asks about unsaved changes
   first, as quitting does, and the window's title follows the project.
 

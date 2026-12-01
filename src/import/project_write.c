@@ -388,7 +388,8 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
     const DAW_CLIP_CTL *k = &c->ctls[i];
     indent(b, in + 2);
     ctui_buf_printf(b, "[\"%s\", %u, %" PRId64 ", ",
-                    daw_clip_ctl_kind_id(k->kind), k->number, k->tick);
+                    daw_clip_ctl_kind_id(k->kind), (unsigned)k->number,
+                    k->tick);
     daw_devjson_number(b, k->value);
     if (k->curve != 0.0f || k->shape != DAW_AUTO_CURVE) {
       ctui_buf_printf(b, ", ");

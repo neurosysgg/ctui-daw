@@ -407,6 +407,40 @@ static void test_lanes(void) {
   DAW_TEST_ASSERT(!strcmp(v, "+0") && !strcmp(w, "-8192") && !strcmp(a, "127"),
                   "values as sent: a bend at rest +0, its low end -8192, a "
                   "CC's top 127");
+  /* RPN / NRPN lanes: named by number (an NRPN's MSB:LSB too), their
+   * values the data entry's MSB, the LSB after it where there is one */
+  daw_roll_lane_name((DAW_ROLL_LANE){DAW_EV_RPN, 0}, 0, a, sizeof a);
+  daw_roll_lane_name((DAW_ROLL_LANE){DAW_EV_NRPN, 1234}, 0, b, sizeof b);
+  daw_roll_lane_text((DAW_ROLL_LANE){DAW_EV_RPN, 0}, 1536.0 / 16383.0, v,
+                     sizeof v);
+  daw_roll_lane_text((DAW_ROLL_LANE){DAW_EV_NRPN, 1234}, 8197.0 / 16383.0, w,
+                     sizeof w);
+  DAW_TEST_ASSERT(!strcmp(a, "RPN 0 Bend range") &&
+                      !strcmp(b, "NRPN 1234 (9:82)") && !strcmp(v, "12") &&
+                      !strcmp(w, "64:5"),
+                  "\"%s\", \"%s\": values \"%s\", \"%s\"", a, b, v, w);
+  DAW_ROLL_LANE typed[6];
+  const char *const TYPED[6] = {"74",    "cc 74",     " CC14 1 ",
+                                "rpn 0", "nrpn 9:82", "NRPN 1234"};
+  int parsed = 1;
+  for (int i = 0; i < 6; i++) {
+    parsed &= daw_roll_lane_parse(TYPED[i], &typed[i]);
+  }
+  DAW_ROLL_LANE no;
+  DAW_TEST_ASSERT(
+      parsed && typed[0].kind == DAW_EV_CC && typed[0].number == 74 &&
+          typed[1].number == 74 && typed[2].kind == DAW_EV_CC14 &&
+          typed[2].number == 1 && typed[3].kind == DAW_EV_RPN &&
+          typed[3].number == 0 && typed[4].kind == DAW_EV_NRPN &&
+          typed[4].number == 1234 && typed[5].number == 1234 &&
+          !daw_roll_lane_parse("128", &no) &&
+          !daw_roll_lane_parse("cc14 32", &no) &&
+          !daw_roll_lane_parse("nrpn 16384", &no) &&
+          !daw_roll_lane_parse("nrpn 128:0", &no) &&
+          !daw_roll_lane_parse("cc 74:1", &no) &&
+          !daw_roll_lane_parse("rpn", &no) && !daw_roll_lane_parse("", &no),
+      "typed: a CC, cc14, rpn, nrpn by number or MSB:LSB; "
+      "past their ranges refused");
   int m;
   const DAW_ROLL_LANE *menu = daw_roll_lane_menu(&m);
   DAW_TEST_ASSERT(

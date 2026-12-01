@@ -16,8 +16,7 @@ channel. The order is hardware first:
 
 - [x] m1 the events (session 129; notes/daw.md "m1 built"). Left for later:
   the score's controllers have no producer until m2 (their chase at a locate
-  is m2's too); RPN / NRPN are kinds, but live CC 99/98/101/100/6/38 aren't
-  assembled into them (m3; m4 writes them out); SysEx is a kind and a score
+  is m2's too); SysEx is a kind and a score
   pool nothing fills (m5); MIDI effects pass controllers by and make id-0
   notes (MPE through them: m7); plugins still get noteId -1 and no
   controller events (m7, m8); live controllers reach the live plan only, as
@@ -27,8 +26,8 @@ channel. The order is hardware first:
     model, the file, the score's events and their chase, the clips' edits
   - [x] the roll's lanes (session 129; notes/daw.md "m2's roll built").
     Left: no copy / paste of a lane's stretch (the Arrangement's ctrl+drag
-    range), no thinning; a 14-bit CC lane only from a file; the lane's
-    points can't be made before the clip's start (envelope.h clamps to 0)
+    range), no thinning; the lane's points can't be made before the clip's
+    start (envelope.h clamps to 0)
   - [x] recording fills them (session 129: notes/daw.md "m2's recording
     built"). Left: poly pressure isn't recorded (MPE's, m7)
 - m4 MIDI out and the clock (session 130's calls: notes/daw.md "m4: the
@@ -84,11 +83,14 @@ channel. The order is hardware first:
   three places, one clip a track):
   - [x] m6a in (session 133; notes/daw.md "m6a built"): the reader (fuzzed
     `smf`), SONG, `ctui-daw import`, the browser's Enter into the song, a
-    golden. Left: RPN / NRPN as raw CCs -- clips have no RPN / NRPN lane
-    (a lane's number is 8 bits through the model, the file, the roll,
-    capture and the writer; an NRPN's is 14): a lane kind of its own, live
-    input's assembly with it (m1's leftover); a key change past the first
-    (the song has one key: keys by position would be a model change)
+    golden. RPN / NRPN lanes since (session 139; notes/daw.md "RPN / NRPN
+    lanes built"). Left: a key change past the first (the song has one key:
+    keys by position would be a model change) -- after v0.2 (session 139's
+    call). The user does change keys; FL projects imported so far do it by
+    pitching a pattern (notes transposed), not by a key, so none showed it.
+    RPN / NRPN's own leftovers: increment / decrement (CC 96 / 97) stay
+    CCs; MIDI 2.0's RPN / NRPN messages (UMP type 4) aren't decoded;
+    plugins get none (VST3 has no such event)
   - [x] m6b out (session 134; notes/daw.md "m6b: the calls", "m6b
     built"): `ctui-daw export SONG OUT.mid`, File > Export MIDI..., a MIDI
     clip's menu; format 1, a track's channel its MIDI Out's / input's / 1,

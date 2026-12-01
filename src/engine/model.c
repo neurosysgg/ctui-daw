@@ -919,10 +919,9 @@ int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,
 static const struct {
   uint8_t kind;
   const char *id;
-} CTL_KINDS[] = {{DAW_EV_CC, "cc"},
-                 {DAW_EV_CC14, "cc14"},
-                 {DAW_EV_BEND, "bend"},
-                 {DAW_EV_PRESSURE, "pressure"},
+} CTL_KINDS[] = {{DAW_EV_CC, "cc"},          {DAW_EV_CC14, "cc14"},
+                 {DAW_EV_RPN, "rpn"},        {DAW_EV_NRPN, "nrpn"},
+                 {DAW_EV_BEND, "bend"},      {DAW_EV_PRESSURE, "pressure"},
                  {DAW_EV_PROGRAM, "program"}};
 
 const char *daw_clip_ctl_kind_id(uint8_t kind) {
@@ -943,12 +942,15 @@ int daw_clip_ctl_kind_of(const char *id) {
   return -1;
 }
 
-int daw_clip_ctl_lane_ok(uint8_t kind, uint8_t number) {
+int daw_clip_ctl_lane_ok(uint8_t kind, uint16_t number) {
   switch (kind) {
   case DAW_EV_CC:
     return number < 128;
   case DAW_EV_CC14:
     return number < 32;
+  case DAW_EV_RPN:
+  case DAW_EV_NRPN:
+    return number < 16384;
   case DAW_EV_BEND:
   case DAW_EV_PRESSURE:
   case DAW_EV_PROGRAM:
@@ -959,12 +961,12 @@ int daw_clip_ctl_lane_ok(uint8_t kind, uint8_t number) {
 }
 
 /* a point's lane against (kind, number): < 0 before it, 0 it, > 0 after */
-static int lane_cmp(const DAW_CLIP_CTL *a, uint8_t kind, uint8_t number) {
+static int lane_cmp(const DAW_CLIP_CTL *a, uint8_t kind, uint16_t number) {
   return a->kind != kind ? (int)a->kind - (int)kind
                          : (int)a->number - (int)number;
 }
 
-size_t daw_clip_ctl_lane(const DAW_CLIP *c, uint8_t kind, uint8_t number,
+size_t daw_clip_ctl_lane(const DAW_CLIP *c, uint8_t kind, uint16_t number,
                          size_t *first) {
   size_t lo = 0, hi = c->n_ctls;
   while (lo < hi) {
@@ -983,7 +985,7 @@ size_t daw_clip_ctl_lane(const DAW_CLIP *c, uint8_t kind, uint8_t number,
   return n;
 }
 
-int daw_clip_ctl_add(DAW_CLIP *c, uint8_t kind, uint8_t number, int64_t tick,
+int daw_clip_ctl_add(DAW_CLIP *c, uint8_t kind, uint16_t number, int64_t tick,
                      float value) {
   if (!daw_clip_ctl_lane_ok(kind, number)) {
     return -1;
@@ -1145,10 +1147,13 @@ int daw_clip_ctl_keep_before(DAW_CLIP *c, int64_t tick) {
 }
 
 uint32_t daw_clip_ctl_steps(uint8_t kind) {
-  return kind == DAW_EV_CC14 || kind == DAW_EV_BEND ? 16383 : 127;
+  return kind == DAW_EV_CC14 || kind == DAW_EV_RPN || kind == DAW_EV_NRPN ||
+                 kind == DAW_EV_BEND
+             ? 16383
+             : 127;
 }
 
-uint32_t daw_clip_ctl_event(uint8_t kind, uint8_t number, double v,
+uint32_t daw_clip_ctl_event(uint8_t kind, uint16_t number, double v,
                             DAW_CTL_EVENT *ev) {
   const uint32_t steps = daw_clip_ctl_steps(kind);
   v = v > 0.0 ? (v < 1.0 ? v : 1.0) : 0.0;

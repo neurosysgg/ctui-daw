@@ -198,6 +198,8 @@ typedef struct {
   OPEN at[16][128][RING];
   uint8_t n[16][128];
   uint8_t pedal[16];
+  /* each channel's RPN / NRPN selected */
+  DAW_MIDI_PARAM param[16];
   /* MPE (m7 e5b): each note channel's bend, pressure and CC 74 as they
    * are (at rest before any) */
   float ex[16][DAW_EXPRS];
@@ -324,7 +326,7 @@ static void end_all(VOICE *v, HELD *h, int ch, int released, int64_t tick) {
   }
 }
 
-static void point(VOICE *v, uint8_t kind, uint8_t number, int64_t tick,
+static void point(VOICE *v, uint8_t kind, uint16_t number, int64_t tick,
                   float value) {
   if (!v->ok) {
     return;
@@ -341,6 +343,31 @@ static void point(VOICE *v, uint8_t kind, uint8_t number, int64_t tick,
   }
   v->pts[v->n_pts++] =
       (DAW_CLIP_CTL){kind, number, DAW_AUTO_HOLD, value, 0.0f, tick};
+}
+
+/* track t's CC at *i through its channel's RPN / NRPN state: 0 not the
+ * state's (a CC as it came), 1 a parameter number's part, 2 a data entry
+ * -- a point of its parameter's lane, an LSB straight after its MSB (same
+ * channel and tick) taken with it, *i moved past it */
+static int rpn(VOICE *v, HELD *h, const DAW_SMF_TRACK *t, size_t *i,
+               int64_t tick) {
+  const DAW_SMF_EVENT *e = &t->ev[*i];
+  DAW_MIDI_PARAM *p = &h->param[e->status & 0x0f];
+  DAW_CTL_EVENT ev;
+  const int r = daw_midi_param_in(p, e->d1, e->d2, &ev);
+  if (r == DAW_MIDI_PARAM_CC) {
+    return 0;
+  }
+  if (r == DAW_MIDI_PARAM_EVENT) {
+    if (e->d1 == 6 && *i + 1 < t->n && t->ev[*i + 1].status == e->status &&
+        t->ev[*i + 1].tick == tick && t->ev[*i + 1].d1 == 38) {
+      (*i)++;
+      daw_midi_param_in(p, 38, t->ev[*i].d2, &ev);
+    }
+    point(v, ev.kind, ev.number, tick, ev.value);
+    return 2;
+  }
+  return 1;
 }
 
 static int by_lane(const void *a, const void *b) {
@@ -489,6 +516,7 @@ static int voice(VOICE *v, HELD *h, const DAW_SMF *s, const DAW_SMF_TRACK *t,
     const int64_t tick = e->tick;
     const int member = (z->members >> c) & 1;
     int lane = 1; /* past the last event: for the clip's end */
+    int taken;
     switch (e->status & 0xf0) {
     case 0x80:
     case 0x90: /* an on at velocity 0 is an off */
@@ -527,6 +555,8 @@ static int voice(VOICE *v, HELD *h, const DAW_SMF *s, const DAW_SMF_TRACK *t,
         lane = 0;
       } else if (e->d1 >= 120) {
         lane = 0; /* the channel's modes: no lane */
+      } else if ((taken = rpn(v, h, t, &i, tick)) != 0) {
+        lane = taken == 2; /* a number's part alone sends nothing */
       } else if (e->d1 < 32 && i + 1 < t->n &&
                  t->ev[i + 1].status == e->status &&
                  t->ev[i + 1].tick == tick && t->ev[i + 1].d1 == e->d1 + 32) {

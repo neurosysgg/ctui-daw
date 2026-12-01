@@ -93,14 +93,16 @@ static void test_model(void) {
                   "a program its number, no bank");
   DAW_TEST_ASSERT(!strcmp(daw_clip_ctl_kind_id(DAW_EV_CC14), "cc14") &&
                       daw_clip_ctl_kind_of("pressure") == DAW_EV_PRESSURE &&
-                      daw_clip_ctl_kind_of("nrpn") == -1 &&
+                      daw_clip_ctl_kind_of("nrpn") == DAW_EV_NRPN &&
+                      !strcmp(daw_clip_ctl_kind_id(DAW_EV_RPN), "rpn") &&
+                      daw_clip_ctl_kind_of("aftertouch") == -1 &&
                       !daw_clip_ctl_kind_id(DAW_EV_SYSEX),
                   "the kinds' names in the file");
   free(c.ctls);
 }
 
 /* the score's events of a lane (kind, number), into ev / frame */
-static size_t lane_events(const DAW_SCORE *s, uint8_t kind, uint8_t number,
+static size_t lane_events(const DAW_SCORE *s, uint8_t kind, uint16_t number,
                           DAW_CTL_EVENT *ev, int64_t *frame, size_t max) {
   size_t n = 0;
   for (size_t i = 0; i < s->n_events && n < max; i++) {
@@ -340,7 +342,8 @@ static void test_file(void) {
   char *at = text ? strstr(text, mark) : NULL;
   if (at) {
     const size_t head = (size_t)(at - text) + strlen(mark);
-    const char *bad = "[\"nrpn\", 0, 0, 0.5], [\"cc\", 200, 0, 0.5], "
+    const char *bad = "[\"aftertouch\", 0, 0, 0.5], [\"nrpn\", 16384, 0, "
+                      "0.5], [\"cc\", 200, 0, 0.5], "
                       "[\"cc\", 3, 0, 1.5], [\"cc\", 4, 0, 0.5, 0, \"nope\"], ";
     char *t = malloc(strlen(text) + strlen(bad) + 1);
     memcpy(t, text, head);
@@ -350,8 +353,8 @@ static void test_file(void) {
     d = q && q->tracks[0]->n_clips ? q->tracks[0]->clips[0] : NULL;
     DAW_TEST_ASSERT(d && d->n_ctls == 4 && d->ctls[0].number == 4 &&
                         d->ctls[0].shape == DAW_AUTO_CURVE,
-                    "an NRPN, CC 200, a value of 1.5: left out; a shape "
-                    "unknown a curve");
+                    "a kind unknown, NRPN 16384, CC 200, a value of 1.5: "
+                    "left out; a shape unknown a curve");
     daw_project_free(q);
     free(t);
   }
@@ -359,8 +362,65 @@ static void test_file(void) {
   daw_project_free(p);
 }
 
+/* RPN and NRPN lanes: a 14-bit number (978 and 1234 the same in their low
+ * byte: kept apart), a 14-bit data entry, played and saved as they are */
+static void test_params(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  p->length = 4 * BAR;
+  DAW_TRACK *tr = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  daw_chain_add(&tr->chain, "utrk.voice"); /* a type the file finds */
+  DAW_CLIP *c = daw_clip_add(tr, BAR, 4 * BEAT);
+  DAW_TEST_ASSERT(daw_clip_ctl_lane_ok(DAW_EV_NRPN, 16383) &&
+                      daw_clip_ctl_lane_ok(DAW_EV_RPN, 0) &&
+                      !daw_clip_ctl_lane_ok(DAW_EV_NRPN, 16384) &&
+                      daw_clip_ctl_add(c, DAW_EV_RPN, 16384, 0, 0.5f) < 0,
+                  "an RPN's or NRPN's number 0 .. 16383");
+  daw_clip_ctl_add(c, DAW_EV_NRPN, 1234, 0, 0.0f);
+  daw_clip_ctl_add(c, DAW_EV_NRPN, 1234, BEAT, 1.0f);
+  daw_clip_ctl_add(c, DAW_EV_NRPN, 978, 0, 0.5f);
+  daw_clip_ctl_add(c, DAW_EV_RPN, 0, 0, 1536.0f / 16383.0f); /* 12, 0 */
+  size_t first;
+  DAW_TEST_ASSERT(daw_clip_ctl_lane(c, DAW_EV_NRPN, 1234, &first) == 2 &&
+                      daw_clip_ctl_lane(c, DAW_EV_NRPN, 978, &first) == 1 &&
+                      c->ctls[first].number == 978,
+                  "NRPN 1234 and 978: two lanes");
+  DAW_CTL_EVENT one;
+  DAW_TEST_ASSERT(
+      daw_clip_ctl_steps(DAW_EV_RPN) == 16383 &&
+          daw_clip_ctl_event(DAW_EV_RPN, 0, 1536.0 / 16383.0, &one) == 1536 &&
+          one.kind == DAW_EV_RPN && one.number == 0,
+      "a data entry at 14 bits: 12 is 1536");
+  char err[256], warn[256];
+  DAW_SCORE *s = daw_score_build(p, err, sizeof err);
+  static DAW_CTL_EVENT ev[1024];
+  static int64_t fr[1024];
+  const size_t n = s ? lane_events(s, DAW_EV_NRPN, 1234, ev, fr, 1024) : 0;
+  const size_t m = s ? lane_events(s, DAW_EV_NRPN, 978, ev + n, fr, 1) : 0;
+  DAW_TEST_ASSERT(n == BEAT / DAW_SCORE_CTL_GRID + 1 && ev[0].value == 0.0f &&
+                      ev[n - 1].value == 1.0f && ev[n - 1].number == 1234 &&
+                      m == 1 && ev[n].value == 8192.0f / 16383.0f,
+                  "played: NRPN 1234's ramp (%zu events), 978's point", n);
+  daw_score_free(s);
+  char *text = daw_project_text(p, NULL, err, sizeof err);
+  DAW_PROJECT *q = text ? daw_project_parse(text, NULL, 0, err, sizeof err,
+                                            warn, sizeof warn)
+                        : NULL;
+  const DAW_CLIP *d =
+      q && q->tracks[0]->n_clips ? q->tracks[0]->clips[0] : NULL;
+  DAW_TEST_ASSERT(text && strstr(text, "[\"nrpn\", 1234, 0, 0") &&
+                      strstr(text, "[\"rpn\", 0, 0, ") && d &&
+                      d->n_ctls == c->n_ctls &&
+                      daw_clip_ctl_lane(d, DAW_EV_NRPN, 1234, &first) == 2 &&
+                      daw_clip_ctl_lane(d, DAW_EV_NRPN, 978, &first) == 1,
+                  "saved and read back: \"rpn\", \"nrpn\", their numbers");
+  daw_project_free(q);
+  free(text);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_model();
+  test_params();
   test_score();
   test_render_and_edits();
   test_chase();

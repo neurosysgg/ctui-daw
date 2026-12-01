@@ -381,13 +381,13 @@ static int clip_ctls(READER *r, DAW_CLIP *c, const CTUI_JSON *v) {
     const int kind = daw_clip_ctl_kind_of(ctui_json_str(&pt->items[0], NULL));
     const int number = ctui_json_int(&pt->items[1], -1);
     const double value = ctui_json_num(&pt->items[3], -1);
-    if (kind < 0 || number < 0 || number > 127 ||
-        !daw_clip_ctl_lane_ok((uint8_t)kind, (uint8_t)number) ||
+    if (kind < 0 || number < 0 || number > 16383 ||
+        !daw_clip_ctl_lane_ok((uint8_t)kind, (uint16_t)number) ||
         !(value >= 0 && value <= 1)) {
       continue;
     }
     const int at =
-        daw_clip_ctl_add(c, (uint8_t)kind, (uint8_t)number,
+        daw_clip_ctl_add(c, (uint8_t)kind, (uint16_t)number,
                          ctui_json_llong(&pt->items[2], 0), (float)value);
     if (at < 0) {
       fail(r, "%s", "out of memory");

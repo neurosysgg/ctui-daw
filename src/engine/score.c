@@ -69,7 +69,8 @@ static int push_ctl(DAW_SCORE *s, size_t *cap, int64_t frame, uint32_t track,
  * timeline) as events, up to `end` (ticks from the clip's start) */
 static int lane(DAW_SCORE *s, size_t *cap, const DAW_PROJECT *p, uint32_t track,
                 int64_t start, const DAW_CLIP_CTL *pts, size_t n, int64_t end) {
-  const uint8_t kind = pts[0].kind, number = pts[0].number;
+  const uint8_t kind = pts[0].kind;
+  const uint16_t number = pts[0].number;
   int64_t last = -1;
   size_t k = 0; /* the first point after tick */
   for (int64_t tick = 0; tick < end;) {
@@ -294,13 +295,15 @@ static int marks(DAW_SCORE *s) {
 
 struct DAW_SCORE_LANE {
   uint32_t track;
-  uint8_t kind, number;
+  uint8_t kind;
+  uint16_t number;
   size_t first, n; /* into lane_at */
 };
 
 typedef struct {
   uint32_t track, at;
-  uint8_t kind, number;
+  uint8_t kind;
+  uint16_t number;
 } BY_LANE;
 
 static int by_lane(const void *a, const void *b) {
@@ -420,8 +423,8 @@ static int lanes_index(DAW_SCORE *s) {
   for (size_t e = 0; e < s->n_events; e++) {
     const DAW_EVENT *ev = &s->events[e];
     if (is_lane(ev)) {
-      b[k++] = (BY_LANE){ev->track, (uint32_t)e, ev->c.kind,
-                         (uint8_t)lane_number(&ev->c)};
+      b[k++] =
+          (BY_LANE){ev->track, (uint32_t)e, ev->c.kind, lane_number(&ev->c)};
     }
   }
   qsort(b, n, sizeof *b, by_lane);

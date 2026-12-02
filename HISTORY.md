@@ -2,6 +2,66 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 140: v0.2's state, the frame's status (2026-12-02)
+
+The user's calls: the frame checked by hand on their compositor (minimize,
+maximize, close from its buttons); the hardware checks stay open for a few
+days and Windows (v0.3) doesn't wait on them; the dirt deferred past v0.2.
+The frame worked but looked "the normal" one for the WM: the user wanted it
+"slightly cooler", in the app's style, showing something of the DAW's. Of
+three ways offered (a status in the middle, the transport moved up into it,
+accents alone) the user took the status.
+
+Built: the header bar's title is the transport's state (▶ in the accent, ●
+recording in red, ■), bar.beat, the tempo (whole: no decimals) and the
+project's name with its dot; when that won't fit uncut, the name alone. A
+load meter before the buttons (winframe.c lays it out: 9 cells, a cell's gap,
+left out unless a title's least still fits): the look's LEDs over 4 cells,
+else ▂▃▅▇ lit in the accent (red from 75 %), the percentage after it red once
+there are xruns. The buttons are the look's caption chips (95's minimize /
+maximize / restore / close glyphs, close tinted red under the pointer), the
+old glyphs as text. The transport row leaves out its copy of the name when
+framed. The bar widget has its own drawn-under list (the screen's is begun
+and ended inside the screen's render). ui_test's winframe checks the meter's
+layout; tools/screens.py same (the text tier has no window: the frame isn't
+in its cases), bar a load reading's jitter.
+
+The user's screenshot showed ctui-wm's frame, not ours: `-w` took ctui-host
+over the link whenever it ran, and on the user's desktop it always does (the
+earlier "confirmed" was ctui-wm's buttons too). The user's call: `-w` opens
+our own window first, ctui-host's when it can't (not built, or none to be
+had); `--ctui-host` the old order (notes/daw.md, "Reversed 2026-12-02").
+
+Also found in ctui.log: 11873 lines of "the engine is busy" in one run --
+the engine's command ring full, every reinstall refused. The likeliest
+per-tick caller is on_tick's latency check: a plan whose device latency
+moved asks for a reinstall each tick, and while installs fail the latest
+plan (still moved) never changes. Why the engine stopped taking commands
+isn't in the log (no times, nothing else around it). daw_screen_fail now
+logs a repeated failure once, then its count when it changes.
+
+The user's look at our window: black where kitty's gray was, two glyphs
+missing before the tempo (♩ ↺), the tempo twice. ctui-host asks kitty for
+its theme and draws what JetBrains Mono lacks from fontconfig's fonts; our
+window (ctui's CTUI_HOST) did neither. Of the UI's literals 15 glyphs
+aren't in the font (↺ ∿ ▣ ▤ ▦ ▬ ★ ♩ ♪ ♫ ⚿ ✎ ✥ ❄ ⧉). Now: io/kitty.c asks
+`kitty +runpy` for color0-15, foreground and background (ctui-wm's script;
+51 ms, background #161616 here) into ctui_host_set_palette / _set_default;
+ui/screen/glyphs.c finds a font with the codepoint through fontconfig
+(glyf only: ctui's ttf.h reads no CFF) and draws it with ttf.h, shrunk to
+fit the cell -- all 15 drawn here, checked with a scratch harness. ctui
+gets ctui_host_set_glyph_fn() (host.h's passthrough to vk.h's), so the
+build needs ctui's commit; fontconfig joins the window's packages. The
+header's title drops the tempo (the transport row keeps it: it's dragged
+there).
+
+Last of the frame (the user's): a line under the header bar (the look's
+solid box edge along the row's bottom, under the chips; none as text), and
+the buttons at the left in macOS's and ctui-wm's order -- close, minimize,
+maximize -- the app's name and the menus after them (menubar.c's columns
+offset by winframe.h's DAW_UI_FRAME_LEFT when framed), the meter at the
+row's end.
+
 ## Session 139: RPN / NRPN lanes (2026-12-01)
 
 Of session 138's two items left for the user's call, the user took RPN /

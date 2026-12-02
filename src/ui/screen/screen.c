@@ -16,6 +16,7 @@
 
 #include "import/files.h"
 #include "io/cpu.h"
+#include "io/kitty.h"
 #include "io/livehint.h"
 #include "link/hostwin.h"
 #ifdef DAW_OWN_WINDOW
@@ -378,6 +379,17 @@ void daw_screen_fail(SCREEN *s, const char *fmt, ...) {
   va_start(ap, fmt);
   vsnprintf(s->msg, sizeof s->msg, fmt, ap);
   va_end(ap);
+  /* logged once while it repeats (a retry every tick), its count once it
+   * stops */
+  if (!strcmp(s->msg, s->fail_last)) {
+    s->fail_repeats++;
+    return;
+  }
+  if (s->fail_repeats) {
+    ctui_logf(E_WRN, "[DAW:SCREEN] (%u times more)\n", s->fail_repeats);
+  }
+  s->fail_repeats = 0;
+  snprintf(s->fail_last, sizeof s->fail_last, "%s", s->msg);
   ctui_logf(E_WRN, "[DAW:SCREEN] %s\n", s->msg);
 }
 
@@ -843,6 +855,7 @@ static void run_end(SCREEN *s) {
   daw_browser_free(&s->br);
   daw_screen_library_free(s);
   ctui_drawn_under_clear(&s->under);
+  ctui_drawn_under_clear(&s->bar_under);
   free(s->plugin_info);
   free(s->md.from);
   daw_picker_free(&s->pk);
@@ -932,13 +945,46 @@ static int on_focus(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   return s->framed;
 }
 
+#ifdef DAW_OWN_WINDOW
+/* our own window drawn as kitty would: kitty's colours (the default
+ * background its, not black), the glyphs its font lacks from the
+ * system's fonts as a terminal's fallbacks would */
+static void window_look(SCREEN *s) {
+  uint32_t pal[DAW_KITTY_COLOURS];
+  char why[256];
+  if (daw_kitty_palette(pal, why, sizeof why)) {
+    ctui_host_set_palette(s->window, pal);
+    ctui_host_set_default(s->window, pal[DAW_KITTY_FG], pal[DAW_KITTY_BG]);
+  } else {
+    ctui_logf(E_WRN, "[DAW:SCREEN] no colours from kitty: %s\n", why);
+  }
+  s->glyphs = daw_screen_glyphs_new();
+  if (s->glyphs) {
+    ctui_host_set_glyph_fn(s->window, daw_screen_glyph_provide, s->glyphs);
+  } else {
+    ctui_logf(E_WRN, "[DAW:SCREEN] no fontconfig: no fallback glyphs\n");
+  }
+}
+#endif
+
 /* the window of our own closed: the screen's sink and the input given
  * back (before the screen's freed) */
 static void screen_host_close(SCREEN *s) {
 #ifdef DAW_OWN_WINDOW
   ctui_host_close(s->window);
+  daw_screen_glyphs_free(s->glyphs);
 #endif
   s->window = NULL;
+  s->glyphs = NULL;
+}
+
+/* a window asked of the desktop's ctui-host (over the link), NULL when
+ * there's none (why in why) */
+static CTUI_HOSTWIN *host_window(const SCREEN *s, int *rows, int *cols,
+                                 char *why, size_t cap) {
+  char t[300];
+  snprintf(t, sizeof t, "%s - ctui-daw", s->title);
+  return ctui_hostwin_open(t, "ctui-daw", 1600, 1000, rows, cols, why, cap);
 }
 
 int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
@@ -1068,8 +1114,9 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   /* drawn by a host when there's one (no terminal: the link is the
    * input, the screen and kitty's images at exactly the kitty tier,
    * kitty measured at 10-12.5 % of a core playing): a ctui-term pane's
-   * link, else a window asked for -- ctui-host's over the link, else one
-   * of our own (DAW_OWN_WINDOW) -- else the terminal */
+   * link, else a window asked for -- one of our own (DAW_OWN_WINDOW: our
+   * frame), else ctui-host's over the link; --ctui-host the other way
+   * round -- else the terminal */
   int rows = 0, cols = 0;
   char host_why[256] = "";
   CTUI_HOSTWIN *hw = NULL;
@@ -1079,11 +1126,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     if (pane && *pane) {
       hw = ctui_hostwin_term(&rows, &cols, host_why, sizeof host_why);
     }
-    if (!hw && window) {
-      char t[300];
-      snprintf(t, sizeof t, "%s - ctui-daw", s.title);
-      hw = ctui_hostwin_open(t, "ctui-daw", 1600, 1000, &rows, &cols, host_why,
-                             sizeof host_why);
+    if (!hw && window == DAW_SCREEN_WINDOW_HOST) {
+      hw = host_window(&s, &rows, &cols, host_why, sizeof host_why);
     }
 #ifdef DAW_OWN_WINDOW
     if (!hw && window) {
@@ -1096,6 +1140,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
          * compositor's never shows */
         ctui_host_frame(s.window, frame_caption, &s);
         ctui_host_ask_close(s.window, 1);
+        window_look(&s);
         ctui_gfx_set_mode(gfx);
         ctui_logf(E_INF, "[DAW:SCREEN] a window of its own: %dx%d\n", cols,
                   rows);
@@ -1104,6 +1149,11 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
       }
     }
 #endif
+    /* ctui-host's when there's no window of our own (not built, or none
+     * could be had) */
+    if (!hw && !s.window && window == DAW_SCREEN_WINDOW_OWN) {
+      hw = host_window(&s, &rows, &cols, host_why, sizeof host_why);
+    }
     if (hw) {
       ctui_logf(E_INF, "[DAW:SCREEN] drawn over a link: %dx%d\n", cols, rows);
     } else if (!s.window) {

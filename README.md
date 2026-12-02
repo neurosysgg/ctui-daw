@@ -122,12 +122,16 @@ doesn't link it. Optional, for `-w`'s window of its own on Wayland (without them
 
 ```sh
 sudo apt install libvulkan-dev glslc libwayland-dev wayland-protocols \
-  libxkbcommon-dev xxd                                  # Ubuntu / Debian
+  libxkbcommon-dev libfontconfig-dev xxd                # Ubuntu / Debian
 sudo dnf install vulkan-loader-devel glslc wayland-devel \
-  wayland-protocols-devel libxkbcommon-devel xxd        # Fedora
+  wayland-protocols-devel libxkbcommon-devel fontconfig-devel xxd  # Fedora
 sudo pacman -S vulkan-headers vulkan-icd-loader shaderc wayland \
-  wayland-protocols libxkbcommon vim                    # Arch (vim: xxd)
+  wayland-protocols libxkbcommon fontconfig vim         # Arch (vim: xxd)
 ```
+
+The window takes kitty's colours when kitty is installed (asked of it at
+start) and the symbols its font lacks from the system's TrueType fonts
+(fontconfig's).
 
 At run time, add the terminal and, for Windows plugins, wine
 and Xvfb:

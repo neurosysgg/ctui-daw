@@ -59,6 +59,16 @@ int daw_screen_bar_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
  * s->framed and s->maximized as the window is now, and a button's act
  * (DAW_UI_FRAME_MIN, _MAX, _CLOSE) */
 void daw_screen_frame_sync(SCREEN *s);
+/* the window's fallback glyphs (glyphs.c): fontconfig's fonts for what
+ * its own lacks, daw_screen_glyph_provide() its provider
+ * (ctui_host_set_glyph_fn) */
+typedef struct DAW_SCREEN_GLYPHS DAW_SCREEN_GLYPHS;
+#ifdef DAW_OWN_WINDOW
+#include "vk/vk.h"
+DAW_SCREEN_GLYPHS *daw_screen_glyphs_new(void);
+void daw_screen_glyphs_free(DAW_SCREEN_GLYPHS *g);
+int daw_screen_glyph_provide(void *ctx, const CTUI_VK_GLYPH_ASK *a);
+#endif
 void daw_screen_frame_act(SCREEN *s, int part);
 void daw_screen_bar_do(SCREEN *s, int arg);
 /* the loop brace at [a, b) and looping or not: an undo step, played */

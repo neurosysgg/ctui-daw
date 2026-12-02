@@ -444,7 +444,9 @@ int daw_cli_cmd_screen(int argc, char **argv) {
   int window = 0;
   for (int i = 0; i < argc; i++) {
     if (strcmp(argv[i], "-w") == 0 || strcmp(argv[i], "--window") == 0) {
-      window = 1;
+      window = window ? window : DAW_SCREEN_WINDOW_OWN;
+    } else if (strcmp(argv[i], "--ctui-host") == 0) {
+      window = DAW_SCREEN_WINDOW_HOST;
     } else if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
       driver = argv[++i];
     } else if (strcmp(argv[i], "--quantum") == 0 && i + 1 < argc) {

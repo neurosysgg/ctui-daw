@@ -345,6 +345,8 @@ typedef struct {
   /* the window of its own (-w with no ctui-host: ctui's vk/host.h, built
    * in with DAW_OWN_WINDOW), NULL in a terminal or over a link */
   struct CTUI_HOST *window;
+  /* the glyphs its font lacks, from the system's (glyphs.c), NULL none */
+  struct DAW_SCREEN_GLYPHS *glyphs;
   /* or ctui-host's over a link (a ctui-term pane's too); the title either
    * was last given (the project's name, a dot while unsaved) */
   struct CTUI_HOSTWIN *hostwin;
@@ -352,10 +354,12 @@ typedef struct {
   /* its frame on the menu bar's row (winframe.h): drawn this frame (the
    * frame ours, not fullscreen), the window maximized, its keyboard
    * focus; the row's layout; the button under the pointer and the one
-   * pressed (DAW_UI_FRAME_*) */
+   * pressed (DAW_UI_FRAME_*); the look's pictures under it (the
+   * buttons, the load meter: the bar's widget's, not the screen's) */
   int framed, maximized, win_active;
   DAW_UI_FRAME winframe;
   int frame_hover, frame_pressed;
+  CTUI_DRAWN_UNDER bar_under;
   CTUI_APP app;
   CTUI_WIDGET w;
   int look_on;
@@ -984,6 +988,9 @@ typedef struct {
 
   DAW_ENGINE_STATE st;
   char msg[640];
+  /* the last failure logged (daw_screen_fail), how often since */
+  char fail_last[640];
+  unsigned fail_repeats;
   char save_over[4096];   /* the project a save was warned it'd replace */
   char opened_warn[8192]; /* what loading the one opened left to say */
   char import_ask[4096];  /* the file an import was warned about */

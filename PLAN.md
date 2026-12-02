@@ -128,7 +128,9 @@ channel. The order is hardware first:
     instrument's MIDI out, track-to-track MIDI
 
 Hardware synths are at hand for testing it (the user's), and so is the
-MIDI-in-on-PipeWire-1.0 check below.
+MIDI-in-on-PipeWire-1.0 check below. The by-hand checks above stay open
+until the user has the time (a few days from 2026-12-02); Windows (v0.3)
+doesn't wait on them.
 
 Beside it, v0.1.x: fixes from use, as they come.
 
@@ -146,9 +148,23 @@ CTUI_HOST, not ctui-host's link), its menu bar the header bar
   takes ctui-host when there is one, else its own
 - [x] g4c the frame (session 137): the menu bar the header bar; the
   compositor's close asks as quit does, the title follows the project
-  (session 138; ctui's ctui_host_ask_close()). Left: by hand on the user's
-  compositor (maximize: sway ignores it for floating windows, untested);
-  ctui-host's window (over the link) still ends on its close unasked
+  (session 138; ctui's ctui_host_ask_close()); by hand on the user's
+  compositor (2026-12-02: minimize, maximize and close from the frame's
+  buttons). Left: ctui-host's window (over the link) still ends on its
+  close unasked
+- [x] g4d a frame of our own look (the user, 2026-12-02: "the normal" frame
+  for the WM, wanted "slightly cooler" -- in the app's style, showing
+  something of the DAW's). Built (session 140): the title the transport's
+  state, bar.beat, tempo, name (the name alone when narrow; the transport
+  row's copy gone when framed), the load meter (the look's LEDs, else
+  bars), the buttons the look's chips; `-w` our own window first now
+  (`--ctui-host` the link's); kitty's colours and fallback glyphs in it,
+  no tempo in the title; a line under the bar, the buttons at the left.
+  Seen live by the user (2026-12-02); ctui 872a5e9 (ctui_host_set_glyph_fn)
+- [ ] "The engine is busy" every tick for minutes in one run (ctui.log,
+  seen 2026-12-02; HISTORY.md "Session 140"): the command ring full, the
+  latency check likely retrying. Why the engine stopped draining it: not
+  known -- next time, what was playing / open and whether sound stopped
 
 ## Then: Windows (v0.3; decided 2026-11-30)
 
@@ -226,7 +242,7 @@ notes/roadmap.md: the order proposed (a draft past the MIDI update), the
 MIDI update's study, the inbox for new ideas. The sections below are its
 sources.
 
-## After v0.1: a stack of squashes' dirt (session 126; notes/dirt.md)
+## Later: a stack of squashes' dirt (session 126; notes/dirt.md; not v0.2, the user's call 2026-12-02)
 
 - daw.multiband's floor gating its makeup too (a band under it at unity, not
   +out): a band with nothing loud in it now gains its out gain every stage

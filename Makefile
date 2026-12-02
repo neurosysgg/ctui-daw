@@ -129,15 +129,15 @@ SCREEN_OBJ = $(call obj,$(SCREEN_SRC))
 CLI_OBJ = $(call obj,$(CLI_SRC))
 CTUI_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(CTUI_SRC))
 CTUI_LIB = $(BUILD)/libctui.a
-# the window of its own (`-w` with no ctui-host to ask): ctui's
-# src/vk/host.h, src/vk/ painting into a Wayland window (ctui-mus's way).
-# Built where Vulkan, glslc, xxd, wayland-client and its scanner and
-# protocols, and xkbcommon are; without them, or with `make HOST=`, -w
-# is ctui-host's or nothing, as before. The protocols' glue, the
+# the window of its own (`-w`): ctui's src/vk/host.h, src/vk/ painting
+# into a Wayland window (ctui-mus's way). Built where Vulkan, glslc, xxd,
+# wayland-client and its scanner and protocols, xkbcommon and fontconfig
+# (the glyphs its font lacks) are; without them, or with `make HOST=`, -w
+# is ctui-host's or nothing. The protocols' glue, the
 # painter's shaders and its font are generated under $(BUILD)/host-gen/,
 # never inside vendor/ctui; only the binary links them
 HOST ?= auto
-HOST_PKGS = vulkan wayland-client wayland-protocols xkbcommon
+HOST_PKGS = vulkan wayland-client wayland-protocols xkbcommon fontconfig
 ifeq ($(HOST),auto)
 HOST_OK := $(shell command -v glslc >/dev/null && \
   command -v wayland-scanner >/dev/null && command -v xxd >/dev/null && \
@@ -162,8 +162,8 @@ HOST_CTUI_SRC = $(addprefix $(CTUI_DIR)/src/,vk/vk.c vk/ttf.c vk/present.c \
 HOST_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(HOST_CTUI_SRC)) \
   $(patsubst $(HOST_GEN)/%.c,$(BUILD)/obj/host-gen/%.o,$(HOST_PROTO_C))
 HOST_INC = -I$(HOST_GEN) -I$(HOST_GEN)/vk \
-  $(shell pkg-config --cflags vulkan wayland-client xkbcommon)
-HOST_LIBS = $(shell pkg-config --libs vulkan wayland-client xkbcommon)
+  $(shell pkg-config --cflags vulkan wayland-client xkbcommon fontconfig)
+HOST_LIBS = $(shell pkg-config --libs vulkan wayland-client xkbcommon fontconfig)
 # screen.c opens the window when it's built in
 HOST_SCREEN_CFLAGS = -DDAW_OWN_WINDOW $(HOST_INC)
 endif

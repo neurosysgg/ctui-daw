@@ -31,6 +31,7 @@
 #include "engine/model.h"
 #include "engine/modulator.h"
 #include "import/project.h"
+#include "io/kitty.h"
 #include "ui/bands.h"
 #include "ui/bars.h"
 #include "ui/browser.h"
@@ -4030,52 +4031,90 @@ static void test_picker(void) {
   daw_picker_free(&pk);
 }
 
-/* the header bar (winframe.c): a 120-cell row, the menus at [11, 45) */
+/* the header bar (winframe.c): a 120-cell row, the buttons in its first 9
+ * cells, the menus at [21, 55) */
 static void test_winframe(void) {
   DAW_UI_FRAME f;
-  daw_ui_frame_layout(&f, 120, 11, 45, 20);
-  DAW_TEST_ASSERT(f.buttons == 111 && f.title_col == 50 && f.title_w == 20,
-                  "the buttons in the last 9 cells, the title centred: %d, "
-                  "%d+%d",
-                  f.buttons, f.title_col, f.title_w);
-  DAW_TEST_ASSERT(daw_ui_frame_hit(&f, 0) == DAW_UI_FRAME_CAPTION &&
-                      daw_ui_frame_hit(&f, 11) == DAW_UI_FRAME_NONE &&
-                      daw_ui_frame_hit(&f, 44) == DAW_UI_FRAME_NONE &&
-                      daw_ui_frame_hit(&f, 45) == DAW_UI_FRAME_CAPTION &&
-                      daw_ui_frame_hit(&f, 60) == DAW_UI_FRAME_CAPTION &&
-                      daw_ui_frame_hit(&f, 110) == DAW_UI_FRAME_CAPTION,
-                  "the app's name, the gaps and the title move the window; "
-                  "the menus don't");
-  DAW_TEST_ASSERT(daw_ui_frame_hit(&f, 111) == DAW_UI_FRAME_MIN &&
-                      daw_ui_frame_hit(&f, 113) == DAW_UI_FRAME_MIN &&
-                      daw_ui_frame_hit(&f, 114) == DAW_UI_FRAME_MAX &&
-                      daw_ui_frame_hit(&f, 117) == DAW_UI_FRAME_CLOSE &&
-                      daw_ui_frame_hit(&f, 119) == DAW_UI_FRAME_CLOSE &&
+  daw_ui_frame_layout(&f, 120, 21, 55, 20, 0);
+  DAW_TEST_ASSERT(f.title_col == 56 && f.title_w == 20 && f.meter_w == 0,
+                  "the title centred, pushed right of the menus: %d+%d",
+                  f.title_col, f.title_w);
+  DAW_TEST_ASSERT(daw_ui_frame_hit(&f, 0) == DAW_UI_FRAME_CLOSE &&
+                      daw_ui_frame_hit(&f, 2) == DAW_UI_FRAME_CLOSE &&
+                      daw_ui_frame_hit(&f, 3) == DAW_UI_FRAME_MIN &&
+                      daw_ui_frame_hit(&f, 6) == DAW_UI_FRAME_MAX &&
+                      daw_ui_frame_hit(&f, 8) == DAW_UI_FRAME_MAX,
+                  "close, minimize, maximize at the left: three cells each");
+  DAW_TEST_ASSERT(daw_ui_frame_button_col(&f, DAW_UI_FRAME_CLOSE) == 0 &&
+                      daw_ui_frame_button_col(&f, DAW_UI_FRAME_MIN) == 3 &&
+                      daw_ui_frame_button_col(&f, DAW_UI_FRAME_MAX) == 6,
+                  "the buttons' columns");
+  DAW_TEST_ASSERT(daw_ui_frame_hit(&f, 9) == DAW_UI_FRAME_CAPTION &&
+                      daw_ui_frame_hit(&f, 12) == DAW_UI_FRAME_CAPTION &&
+                      daw_ui_frame_hit(&f, 21) == DAW_UI_FRAME_NONE &&
+                      daw_ui_frame_hit(&f, 54) == DAW_UI_FRAME_NONE &&
+                      daw_ui_frame_hit(&f, 55) == DAW_UI_FRAME_CAPTION &&
+                      daw_ui_frame_hit(&f, 119) == DAW_UI_FRAME_CAPTION &&
                       daw_ui_frame_hit(&f, 120) == DAW_UI_FRAME_NONE &&
                       daw_ui_frame_hit(&f, -1) == DAW_UI_FRAME_NONE,
-                  "minimize, maximize, close: three cells each");
-  DAW_TEST_ASSERT(daw_ui_frame_button_col(&f, DAW_UI_FRAME_MIN) == 111 &&
-                      daw_ui_frame_button_col(&f, DAW_UI_FRAME_CLOSE) == 117,
-                  "the buttons' columns");
-  /* a long title: pushed right of the menus, cut before the buttons */
-  daw_ui_frame_layout(&f, 120, 11, 45, 100);
-  DAW_TEST_ASSERT(f.title_col == 46 && f.title_w == 64,
-                  "a long title from the menus' gap to the buttons': %d+%d",
+                  "the gap, the app's name and the rest move the window; the "
+                  "menus don't");
+  /* a long title: pushed right of the menus, cut at the row's end */
+  daw_ui_frame_layout(&f, 120, 21, 55, 100, 0);
+  DAW_TEST_ASSERT(f.title_col == 56 && f.title_w == 63,
+                  "a long title from the menus' gap to the end: %d+%d",
                   f.title_col, f.title_w);
-  /* too narrow for a title: none; the buttons never over the menus */
-  daw_ui_frame_layout(&f, 56, 11, 45, 20);
-  DAW_TEST_ASSERT(f.title_w == 0 && f.buttons == 47,
-                  "no room: no title (%d), the buttons at %d", f.title_w,
-                  f.buttons);
-  daw_ui_frame_layout(&f, 40, 11, 45, 20);
-  DAW_TEST_ASSERT(f.buttons == 45 && f.title_w == 0 &&
-                      daw_ui_frame_hit(&f, 30) == DAW_UI_FRAME_NONE,
-                  "narrower than the menus: the buttons after them, off "
-                  "the row");
+  daw_ui_frame_layout(&f, 59, 21, 55, 20, 0);
+  DAW_TEST_ASSERT(f.title_w == 0, "no room: no title (%d)", f.title_w);
+  /* the load meter: a cell before the row's end, the title left of it */
+  daw_ui_frame_layout(&f, 120, 21, 55, 30, 9);
+  DAW_TEST_ASSERT(f.meter_col == 110 && f.meter_w == 9 && f.title_col == 56 &&
+                      f.title_w == 30 &&
+                      daw_ui_frame_hit(&f, 112) == DAW_UI_FRAME_CAPTION,
+                  "the meter at %d+%d, the title at %d+%d, the meter moves "
+                  "the window",
+                  f.meter_col, f.meter_w, f.title_col, f.title_w);
+  daw_ui_frame_layout(&f, 120, 21, 55, 60, 9);
+  DAW_TEST_ASSERT(f.title_col == 56 && f.title_w == 53,
+                  "a long title cut before the meter: %d+%d", f.title_col,
+                  f.title_w);
+  daw_ui_frame_layout(&f, 160, 21, 55, 40, 9);
+  DAW_TEST_ASSERT(f.title_col == 60 && f.meter_col == 150,
+                  "room enough: the title centred on the window: %d",
+                  f.title_col);
+  daw_ui_frame_layout(&f, 71, 21, 55, 20, 9);
+  DAW_TEST_ASSERT(f.meter_w == 9 && f.title_col == 56 && f.title_w == 4,
+                  "the meter while a title's least fits: %d, %d+%d", f.meter_w,
+                  f.title_col, f.title_w);
+  daw_ui_frame_layout(&f, 70, 21, 55, 20, 9);
+  DAW_TEST_ASSERT(f.meter_w == 0 && f.meter_col == 70 && f.title_w == 13,
+                  "no room for both: the title, no meter (%d, %d)", f.meter_w,
+                  f.title_w);
+}
+
+/* kitty's theme for our own window (io/kitty.c): 18 "#rrggbb" lines */
+static void test_kitty_palette(void) {
+  char out[18 * 8 + 1];
+  for (int i = 0; i < 18; i++) {
+    snprintf(out + i * 8, 9, "#%06x\n", i == 17 ? 0x161616 : i * 0x010101);
+  }
+  uint32_t pal[DAW_KITTY_COLOURS] = {0};
+  DAW_TEST_ASSERT(daw_kitty_palette_parse(out, 18 * 8, pal) &&
+                      pal[DAW_KITTY_BG] == 0x161616 && pal[5] == 0x050505,
+                  "the background and an indexed colour: %06x %06x",
+                  pal[DAW_KITTY_BG], pal[5]);
+  uint32_t keep[DAW_KITTY_COLOURS] = {7};
+  out[17 * 8 + 3] = 'g';
+  DAW_TEST_ASSERT(!daw_kitty_palette_parse(out, 18 * 8, keep) && keep[0] == 7,
+                  "a bad digit: refused, the palette left alone");
+  DAW_TEST_ASSERT(!daw_kitty_palette_parse(out, 17 * 8, keep) &&
+                      !daw_kitty_palette_parse("#161616\n", 8, keep),
+                  "too few lines: refused");
 }
 
 int main(void) {
   test_winframe();
+  test_kitty_palette();
   test_picker();
   test_browser_search();
   test_browser_project();

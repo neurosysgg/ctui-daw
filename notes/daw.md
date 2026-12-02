@@ -3495,6 +3495,11 @@ post-v0.1 order stays a draft there.
 - **The frame is v0.2** (g4, from v0.3): ctui-daw's own window through
   ctui's CTUI_HOST when there's no ctui-host, its frame drawn there; the
   link's waits on ctui-wm (notes/roadmap.md "The frame").
+- **Reversed 2026-12-02 (session 140, the user's):** `-w` opens our own
+  window first (our frame) and falls back to ctui-host's; `--ctui-host`
+  asks ctui-host first. On the user's desktop ctui-host always runs, so
+  the frame had never shown there. Teaching ctui-host the frame (ctui-wm's
+  side) stays possible, not planned.
 - **Windows is v0.3**: windowed only; clang (llvm-mingw, cross-built, the
   suites under wine), never MSVC (the vector extensions stay); WASAPI and
   ASIO, WinMM MIDI; Windows VST3s native, a helper process each; the same

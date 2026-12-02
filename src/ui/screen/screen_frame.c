@@ -88,7 +88,11 @@ static void transport(SCREEN *s, CTUI_COMPOSITOR *c, int cols) {
            st->xruns);
   daw_screen_put(s, c, 0, col, buf, st->xruns ? &s->warn : &s->dim);
   col += ctui_utf8_width(buf) + 2;
-  /* the project's name, a dot while it has unsaved changes */
+  /* the project's name, a dot while it has unsaved changes (in a frame
+   * of our own the header bar says it) */
+  if (s->framed) {
+    return;
+  }
   char name[300];
   snprintf(name, sizeof name, "%s%s", daw_history_dirty(s->h) ? "• " : "",
            s->title);

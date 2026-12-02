@@ -32,14 +32,15 @@ What didn't come across goes to stderr, whichever command loaded it. See
 ## The screen
 
 ```
-ctui-daw [SONG] [--driver pipewire|null] [--quantum N] [-w]
+ctui-daw [SONG] [--driver pipewire|null] [--quantum N] [-w | --ctui-host]
 ```
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--driver` | `pipewire` | the audio driver. `null` paces cycles by the clock and drops the output |
 | `--quantum N` | 256 | frames a cycle asked of the graph while playing, 16 to 8192 |
-| `-w`, `--window` | off | a window of its own on the GPU (Vulkan): the desktop's ctui-host's ([ctui-wm](https://github.com/neurosysgg/ctui-wm)) when there's one, else one it opens itself on Wayland; the terminal when neither can be had |
+| `-w`, `--window` | off | a window of its own on the GPU (Vulkan), with its own frame: one it opens itself on Wayland, else the desktop's ctui-host's ([ctui-wm](https://github.com/neurosysgg/ctui-wm)) when there's one; the terminal when neither can be had |
+| `--ctui-host` | off | `-w`, but ctui-host's window first (the compositor's frame round it) |
 
 It needs a running PipeWire unless `--driver null` is given, which runs without sound.
 
@@ -47,17 +48,21 @@ Without a SONG it opens the Projects view if the projects folder has any, else a
 starter project. Run in kitty for the full display and key releases.
 
 On [ctui-wm](https://github.com/neurosysgg/ctui-wm)'s desktop it needn't be kitty: inside a ctui-term pane it's drawn
-over the pane's link (`$CTUI_TERM_LINK`), and `-w` asks ctui-host for a window
+over the pane's link (`$CTUI_TERM_LINK`), and `--ctui-host` (or `-w` when it
+can't open a window itself) asks ctui-host for a window
 (`$CTUI_WM_HOST_SOCKET`, else `ctui-wm/ctui-host.sock` in the runtime
 directory). Both show what kitty shows, pixels included, for a fraction of
 the CPU: measured on a full project playing, the display took 1.2-1.6 % of
 a core there against kitty's 7.5-12.9 %.
 
-Without ctui-host, `-w` opens a Wayland window itself (when built with
-Vulkan, glslc, xxd, wayland-client and its protocols, and xkbcommon at
-hand: `make` finds them, `make HOST=` leaves the window out). Its menu bar
-is the window's title bar: the project's name in the middle (a dot after
-it while unsaved), minimize, maximize and close at the right. A drag on
+`-w` opens a Wayland window itself (when built with
+Vulkan, glslc, xxd, wayland-client and its protocols, xkbcommon and
+fontconfig at hand: `make` finds them, `make HOST=` leaves the window out).
+Its menu bar is the window's title bar, a line under it: close, minimize and
+maximize at the left, then the menus; in the middle the transport (▶ playing,
+● recording, ■ stopped), the bar and beat and the project's name (a dot after
+it while unsaved; the name alone when the window is narrow); the audio load at
+the right. A drag on
 the bar's empty part or the name moves the window and a double click
 maximizes it; the window's outer 4 pixels resize it. Close asks about
 unsaved changes as quit does. A compositor that insists on its own frame

@@ -12,10 +12,13 @@
  * at quantum frames a cycle while the keyboard or the transport is on.
  * Takes p (frees it); title names it on the transport bar, dir is the
  * project's folder ctrl+S saves into (NULL: not saved yet, asked);
- * projects opens the Projects view over it at the start; window asks
- * the desktop's ctui-host for a window of its own (ctui's
- * link/hostwin.h), the terminal when there's none. Inside a ctui-term
- * pane it's drawn over the pane's link either way. 0 on a clean exit. */
+ * projects opens the Projects view over it at the start; window
+ * (DAW_SCREEN_WINDOW_*) a window of its own: OWN opens one itself (ctui's
+ * vk/host.h, built with DAW_OWN_WINDOW), else asks the desktop's ctui-host
+ * (ctui's link/hostwin.h); HOST asks ctui-host first; the terminal when
+ * neither can be had. Inside a ctui-term pane it's drawn over the pane's
+ * link either way. 0 on a clean exit. */
+enum { DAW_SCREEN_TERMINAL, DAW_SCREEN_WINDOW_OWN, DAW_SCREEN_WINDOW_HOST };
 /* warn: what loading p left to say, NULL none */
 int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
                    const char *driver, uint32_t quantum, int projects,

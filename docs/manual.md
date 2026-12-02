@@ -113,7 +113,7 @@ SFZ instruments and sample folders stay where they are and are named by path, so
 - **ctrl+alt+S** saves into another folder. If that folder already holds a
   project, you're asked first: Enter again replaces it, Esc keeps it.
 - **ctrl+Q** quits. With unsaved changes it warns once; ctrl+Q or `q` again quits
-  without saving. In a window it opened itself (`-w` without ctui-host), its
+  without saving. In a window it opened itself (`-w`), its
   close button or the desktop's close does the same. A window's title is the
   project's name, with a • while there are unsaved changes.
 

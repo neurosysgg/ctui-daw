@@ -9,9 +9,9 @@
  * do; what depends on where the keys are stays with the right clicks.
  *
  * In a window of its own it's the window's header bar too (winframe.h):
- * the project's name in the middle, minimize / maximize / close at the
- * right, a drag on the rest moving the window (the host's: those presses
- * never come here). */
+ * close / minimize / maximize at the left, the menus after them, the
+ * status in the middle, the load meter at the right, a drag on the rest
+ * moving the window (the host's: those presses never come here). */
 
 #include "screen_internal.h"
 
@@ -37,17 +37,23 @@ static const char *const TITLES[] = {"File", "Edit", "Create", "View", "Help"};
 #define N_TITLES (int)(sizeof TITLES / sizeof *TITLES)
 #define APP_NAME " ctui-daw "
 
-static int title_col(int k) {
-  int col = (int)strlen(APP_NAME) + 1;
+/* where the app's name starts: after the window's buttons when it's
+ * framed */
+static int bar_left(const SCREEN *s) {
+  return s->framed ? DAW_UI_FRAME_LEFT : 0;
+}
+
+static int title_col(const SCREEN *s, int k) {
+  int col = bar_left(s) + (int)strlen(APP_NAME) + 1;
   for (int i = 0; i < k; i++) {
     col += (int)strlen(TITLES[i]) + 2;
   }
   return col;
 }
 
-static int title_at(int col) {
+static int title_at(const SCREEN *s, int col) {
   for (int k = 0; k < N_TITLES; k++) {
-    const int a = title_col(k);
+    const int a = title_col(s, k);
     if (col >= a && col < a + (int)strlen(TITLES[k]) + 2) {
       return k;
     }
@@ -144,7 +150,7 @@ static int blocked(const SCREEN *s) {
 }
 
 static void open_title(SCREEN *s, int k) {
-  daw_screen_menu_show(s, build(s, k), 1, title_col(k));
+  daw_screen_menu_show(s, build(s, k), 1, title_col(s, k));
   s->bar_open = k; /* after: every other opening says it isn't the bar's */
 }
 
@@ -258,7 +264,7 @@ int daw_screen_bar_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   if (m->row != 0) {
     return 0;
   }
-  const int k = title_at(m->col);
+  const int k = title_at(s, m->col);
   if (!is_open(s) && m->action != CTUI_MOUSE_PRESS) {
     return 0; /* a drag that strayed up here stays that drag's */
   }
@@ -285,32 +291,141 @@ int daw_screen_bar_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
   return 1;
 }
 
-/* the frame on the row: the project's name (unsaved: a dot after it),
- * the buttons; dim while the window hasn't the keyboard */
-static void frame_render(SCREEN *s, CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
-  char t[300];
-  snprintf(t, sizeof t, "%s%s", s->title,
-           daw_history_dirty(s->h) ? " \u2022" : "");
-  daw_ui_frame_layout(&s->winframe, self->w, title_col(0), title_col(N_TITLES),
-                      ctui_utf8_width(t));
-  const CTUI_CELL *style = s->win_active ? &s->text : &s->dim;
-  if (s->winframe.title_w > 0) {
-    ctui_util_truncate_str(t, (size_t)s->winframe.title_w, "...");
-    ctui_widget_puts_cell(self, c, 0, s->winframe.title_col, t, (size_t)-1,
-                          style);
+/* the title's cells: the transport's state (▶, ● recording, ■), the
+ * position's bar and beat, the project's name and a dot while it's
+ * unsaved (the tempo is the transport row's); short: the name alone */
+static void frame_status(SCREEN *s, char *out, size_t cap, int full) {
+  const char *name = s->title;
+  const char *dirty = daw_history_dirty(s->h) ? " •" : "";
+  if (!full) {
+    snprintf(out, cap, "%s%s", name, dirty);
+    return;
   }
+  int64_t bar, beat, rest;
+  daw_tempo_map_bbt(&s->p->tempo, daw_tempo_map_tick(&s->p->tempo, s->st.frame),
+                    &bar, &beat, &rest);
+  snprintf(out, cap, "  %lld.%lld · %s%s", (long long)bar, (long long)beat,
+           name, dirty);
+}
+
+/* the load meter's cells: the look's LEDs (green, amber, red), else bars
+ * rising; the percentage after them, warned once there are xruns */
+#define FRAME_LEDS 4
+#define FRAME_METER_W (FRAME_LEDS + 5) /* "▂▃▅▇ 100%" */
+static void frame_meter(SCREEN *s, CTUI_WIDGET *self, CTUI_COMPOSITOR *c,
+                        const CTUI_CELL *style) {
+  const DAW_UI_FRAME *f = &s->winframe;
+  if (!f->meter_w) {
+    return;
+  }
+  double load = s->st.load;
+  load = load < 0.0 ? 0.0 : (load > 1.0 ? 1.0 : load);
+  const int lit = (int)(load * FRAME_LEDS + 0.999);
+  CTUI_LOOK_CONTROL m = {.kind = CTUI_LOOK_CTL_METER,
+                         .value = (int)(load * 4 * FRAME_LEDS + 0.5),
+                         .max = 4 * FRAME_LEDS};
+  if (daw_screen_look_drawn(s) &&
+      ctui_drawn_under_z(&s->bar_under, self, 0, f->meter_col, &m, FRAME_LEDS,
+                         1, CTUI_DRAWN_UNDER_Z)) {
+    const CTUI_CELL clear = daw_screen_clear_bg(style);
+    for (int i = 0; i < FRAME_LEDS; i++) {
+      ctui_widget_puts_cell(self, c, 0, f->meter_col + i, " ", (size_t)-1,
+                            &clear);
+    }
+  } else {
+    static const char *const BARS[FRAME_LEDS] = {"▂", "▃", "▅", "▇"};
+    const CTUI_CELL *on = load >= 0.75 ? &s->warn : &s->accent;
+    for (int i = 0; i < FRAME_LEDS; i++) {
+      ctui_widget_puts_cell(self, c, 0, f->meter_col + i, BARS[i], (size_t)-1,
+                            i < lit && s->win_active ? on : &s->dim);
+    }
+  }
+  char pct[8];
+  snprintf(pct, sizeof pct, "%3.0f%%", load * 100.0);
+  ctui_widget_puts_cell(self, c, 0, f->meter_col + FRAME_LEDS + 1, pct,
+                        (size_t)-1, s->st.xruns ? &s->warn : style);
+}
+
+/* the frame on the row: the buttons at the left (the look's chips, else
+ * glyphs), the status in the middle, the load meter at the right, a line
+ * under it all parting it from the window's body (the look's: none as
+ * text); dim while the window hasn't the keyboard */
+static void frame_render(SCREEN *s, CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
+  CTUI_LOOK_CONTROL line = {.kind = CTUI_LOOK_CTL_BOX,
+                            .box = CTUI_LOOK_BOX_SOLID,
+                            .sides = 1u << 2, /* the bottom alone */
+                            .place = CTUI_LOOK_BOX_BOTTOM | CTUI_LOOK_BOX_FLUSH,
+                            .span = self->w};
+  if (daw_screen_look_drawn(s)) {
+    /* under the chips */
+    ctui_drawn_under_z(&s->bar_under, self, 0, 0, &line, self->w, 1,
+                       CTUI_DRAWN_UNDER_Z - 1);
+  }
+  char t[400];
+  frame_status(s, t, sizeof t, 1);
+  int full = 1;
+  daw_ui_frame_layout(&s->winframe, self->w, title_col(s, 0),
+                      title_col(s, N_TITLES), ctui_utf8_width(t),
+                      FRAME_METER_W);
+  if (s->winframe.title_w < ctui_utf8_width(t)) {
+    full = 0;
+    frame_status(s, t, sizeof t, 0);
+    daw_ui_frame_layout(&s->winframe, self->w, title_col(s, 0),
+                        title_col(s, N_TITLES), ctui_utf8_width(t),
+                        FRAME_METER_W);
+  }
+  const CTUI_CELL *style = s->win_active ? &s->text : &s->dim;
+  const DAW_UI_FRAME *f = &s->winframe;
+  if (f->title_w > 0) {
+    int col = f->title_col, w = f->title_w;
+    if (full) {
+      /* the state lit: recording's red, playing's the accent */
+      const int rec = s->rec, play = s->st.playing;
+      const CTUI_CELL *st = !s->win_active ? &s->dim
+                            : rec          ? &s->warn
+                            : play         ? &s->accent
+                                           : &s->dim;
+      ctui_widget_puts_cell(self, c, 0, col,
+                            rec    ? "●"
+                            : play ? "▶"
+                                   : "■",
+                            (size_t)-1, st);
+    }
+    ctui_util_truncate_str(t, (size_t)w, "...");
+    ctui_widget_puts_cell(self, c, 0, col + full, t + full, (size_t)-1, style);
+  }
+  frame_meter(s, self, c, style);
   /* close lit red, the others as the menus' titles are */
   CTUI_CELL close = {.fg = CTUI_COLOR_WHITE, .bg = CTUI_COLOR_RED};
   for (int part = DAW_UI_FRAME_MIN; part <= DAW_UI_FRAME_CLOSE; part++) {
+    const int col = daw_ui_frame_button_col(f, part); /* close first */
+    const int hover = s->frame_hover == part, down = s->frame_pressed == part;
+    CTUI_LOOK_CONTROL chip = {
+        .kind = CTUI_LOOK_CTL_CHIP,
+        .flags = (hover ? CTUI_LOOK_CTL_HOVER : 0) |
+                 (down ? CTUI_LOOK_CTL_PRESSED : 0) |
+                 (s->win_active ? 0 : CTUI_LOOK_CTL_OFF),
+        .glyph = part == DAW_UI_FRAME_MIN ? CTUI_LOOK_GLYPH_MINIMIZE
+                 : part == DAW_UI_FRAME_MAX
+                     ? (s->maximized ? CTUI_LOOK_GLYPH_RESTORE
+                                     : CTUI_LOOK_GLYPH_MAXIMIZE)
+                     : CTUI_LOOK_GLYPH_CLOSE,
+        .tint = part == DAW_UI_FRAME_CLOSE && (hover || down)
+                    ? CTUI_LOOK_CTL_TINT | 0xe04040u
+                    : 0};
+    if (daw_screen_look_drawn(s) &&
+        ctui_drawn_under_z(&s->bar_under, self, 0, col, &chip,
+                           DAW_UI_FRAME_BUTTON, 1, CTUI_DRAWN_UNDER_Z)) {
+      const CTUI_CELL clear = daw_screen_clear_bg(style);
+      ctui_widget_puts_cell(self, c, 0, col, "   ", (size_t)-1, &clear);
+      continue;
+    }
     const char *glyph = part == DAW_UI_FRAME_MIN ? " ─ "
                         : part == DAW_UI_FRAME_MAX
                             ? (s->maximized ? " ■ " : " □ ")
                             : " ✕ ";
-    const int lit = s->frame_hover == part || s->frame_pressed == part;
-    ctui_widget_puts_cell(self, c, 0,
-                          daw_ui_frame_button_col(&s->winframe, part), glyph,
-                          (size_t)-1,
-                          !lit                         ? style
+    ctui_widget_puts_cell(self, c, 0, col, glyph, (size_t)-1,
+                          !(hover || down)             ? style
                           : part == DAW_UI_FRAME_CLOSE ? &close
                                                        : &s->sel);
   }
@@ -324,16 +439,18 @@ void daw_screen_bar_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   for (int col = 0; col < self->w; col++) {
     ctui_widget_puts_cell(self, c, 0, col, " ", (size_t)-1, &s->text);
   }
-  ctui_widget_puts_cell(self, c, 0, 0, APP_NAME, (size_t)-1, &name);
+  ctui_widget_puts_cell(self, c, 0, bar_left(s), APP_NAME, (size_t)-1, &name);
   for (int k = 0; k < N_TITLES; k++) {
     char t[16];
     snprintf(t, sizeof t, " %s ", TITLES[k]);
-    ctui_widget_puts_cell(self, c, 0, title_col(k), t, (size_t)-1,
+    ctui_widget_puts_cell(self, c, 0, title_col(s, k), t, (size_t)-1,
                           is_open(s) && s->bar_open == k ? &s->sel : &s->text);
   }
+  ctui_drawn_under_begin(&s->bar_under);
   if (s->framed) {
     frame_render(s, self, c);
   }
+  ctui_drawn_under_end(&s->bar_under);
 }
 
 /* the popup menus: cells of the whole terminal, as the mouse reports them, so

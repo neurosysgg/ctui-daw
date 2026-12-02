@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 140: v0.2's state, the frame's status (2026-12-02)
+## Session 140: the frame finished, v0.2.0-beta out (2026-12-02)
 
 The user's calls: the frame checked by hand on their compositor (minimize,
 maximize, close from its buttons); the hardware checks stay open for a few
@@ -61,6 +61,14 @@ the buttons at the left in macOS's and ctui-wm's order -- close, minimize,
 maximize -- the app's name and the menus after them (menubar.c's columns
 offset by winframe.h's DAW_UI_FRAME_LEFT when framed), the meter at the
 row's end.
+
+Released: ctui's ctui_host_set_glyph_fn committed and pushed (872a5e9, its
+two frame commits before it went up with it), vendor/ctui bumped, and v0.2
+called (the user's): v0.2.0-beta, as v0.1 was -- src/version.h, the README,
+the man page (-w's order, --ctui-host), CHANGELOG.md's 0.2.0-beta section
+(the MIDI update's features weren't in Unreleased: written from the commits
+since v0.1.0-beta), PLAN.md on to Windows with the hardware checks kept open;
+tagged, pushed, released with `make dist`'s tarball as a pre-release.
 
 ## Session 139: RPN / NRPN lanes (2026-12-01)
 

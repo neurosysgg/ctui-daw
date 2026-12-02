@@ -9,13 +9,13 @@ sections and leftovers, notes/REVIEW.md's deferrals, notes/daw-gui.md.
 
 1. **v0.1.x: what daily use finds.** Fixes only, from the beta's users,
    beside everything below.
-2. **v0.2: the MIDI update (decided 2026-11-28).** MPE, MIDI files in and
+2. **v0.2: the MIDI update (decided 2026-11-28; out as v0.2.0-beta 2026-12-02).** MPE, MIDI files in and
    out, MIDI out to hardware, controllers and SysEx (below). The CC /
    pitch-bend lanes in the roll come with it.
 3. **The dirt (deferred past v0.2, 2026-12-02).** daw.multiband's floor
    gating its makeup; a better saw and square at the top octaves (c-µdsp);
    dirt reading a stem (notes/dirt.md). Moves goldens: one deliberate commit.
-4. **v0.2: the window's frame (decided 2026-11-30).** g4, moved up from
+4. **v0.2: the window's frame (decided 2026-11-30; out with it).** g4, moved up from
    v0.3: ctui-daw in a Vulkan window of its own, its menu bar the header
    bar (below, "The frame").
 5. **v0.3: Windows (decided 2026-11-30).** Windowed only, built with

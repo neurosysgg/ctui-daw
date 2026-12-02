@@ -5,6 +5,39 @@ project's working log, session by session, is [HISTORY.md](HISTORY.md).
 
 ## Unreleased
 
+## 0.2.0-beta (2026-12-02)
+
+The MIDI update: hardware synths, MIDI files, MPE and controllers. Also a window
+of its own.
+
+### New
+
+- **MIDI out to hardware.** A MIDI Out device sends a track's notes and
+  controllers to a synth, lined up with what's heard; MIDI clock (start, stop,
+  song position) per output port; an External Instrument plays a hardware synth
+  as an instrument, its audio back through an input with the round trip as its
+  latency.
+- **MIDI in per track.** A MIDI track takes a port and channel (all by default),
+  so several tracks hear and record different keyboards or channels at once.
+- **Controller lanes in MIDI clips.** CC, pitch bend, pressure, program, 14-bit
+  CC, RPN and NRPN lanes, drawn in the piano roll under the notes and recorded
+  from a controller.
+- **SysEx.** Edit > SysEx... (or `ctui-daw sysex`) receives a synth's dump into a
+  `.syx` and sends one back a message at a time; SysEx markers in clips, recorded
+  and played to MIDI Outs.
+- **MIDI files.** `.mid` files open as projects, import into the song from the
+  browser or `ctui-daw import`, and export with `ctui-daw export SONG OUT.mid`,
+  File > Export MIDI... or a clip's menu.
+- **MPE.** Per-note pitch, pressure and timbre curves in clips, edited in the
+  piano roll, played by the Synth, FM, Sampler and Granular; recorded from an MPE
+  controller; sent to MIDI Outs and plugins (VST3 note expressions, else MPE); in
+  MIDI files both ways and read from `.dawproject`.
+- **Plugins' MIDI.** Poly pressure, SysEx and program changes reach plugins;
+  note-effect plugins work as MIDI effects.
+- **A window of its own.** `-w` opens a Wayland window with ctui-daw's own frame:
+  close, minimize and maximize, the menus, the transport and project in the
+  middle, the audio load; kitty's colours when kitty is installed.
+
 ### Changed
 
 - `export --range A-B` includes bar B, as `play --loop A-B` does: four bars from
@@ -23,6 +56,10 @@ project's working log, session by session, is [HISTORY.md](HISTORY.md).
   entry no longer make separate CC lanes.
 - With `-w`, closing the window from the desktop asks about unsaved changes
   first, as quitting does, and the window's title follows the project.
+- With `-w`, ctui-daw opens a window of its own first, with its own frame (the
+  desktop's ctui-host window with `--ctui-host` instead, or when it can't open
+  one).
+
 
 ## 0.1.0-beta (2026-11-28)
 

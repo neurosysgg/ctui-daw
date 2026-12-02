@@ -12,7 +12,7 @@ FL Studio projects and MIDI files, and write MIDI files.
 
 ![The Mixer playing, the drum bus's EQ with its spectrum and its compressor's transfer curve below](docs/images/mixer.png)
 
-Version 0.1.0-beta. The screenshots are kitty, playing a project made up by
+Version 0.2.0-beta. The screenshots are kitty, playing a project made up by
 `tools/genproj.c`.
 
 ## Status

@@ -1,7 +1,7 @@
 .\" ctui-daw(1). The full reference is docs/ (installed in share/doc/ctui-daw);
 .\" this page is the summary, and every claim in it comes from docs/cli.md,
 .\" docs/config.md and the README.
-.TH CTUI-DAW 1 2026-11-27 "ctui-daw 0.1.0-beta" "User Commands"
+.TH CTUI-DAW 1 2026-12-02 "ctui-daw 0.2.0-beta" "User Commands"
 .SH NAME
 ctui-daw \- a digital audio workstation in the terminal
 .SH SYNOPSIS
@@ -11,7 +11,7 @@ ctui-daw \- a digital audio workstation in the terminal
 .BR pipewire | null ]
 .RB [ \-\-quantum
 .IR N ]
-.RB [ \-w ]
+.RB [ \-w " | " \-\-ctui\-host ]
 .br
 .B ctui-daw
 .I command
@@ -67,8 +67,13 @@ paces cycles by the clock and drops the output. Default
 Frames a cycle asked of the graph while playing, 16 to 8192. Default 256.
 .TP
 .BR \-w ", " \-\-window
-A window of its own, drawn by the desktop's ctui-host; the terminal when there
-is none.
+A window of its own on Wayland, with ctui-daw's own frame; else the desktop's
+ctui-host's; the terminal when neither can be had.
+.TP
+.B \-\-ctui\-host
+As
+.BR \-w ,
+but the desktop's ctui-host's window first.
 .TP
 .BR \-h ", " \-\-help
 The usage, then exit.

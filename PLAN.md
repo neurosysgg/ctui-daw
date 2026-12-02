@@ -4,169 +4,7 @@ Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 `notes/roadmap.md`.
 
-## Next: the MIDI update (v0.2; decided 2026-11-28)
-
-MPE, MIDI files in and out, MIDI out to hardware, controllers and SysEx:
-one update (notes/roadmap.md "The MIDI update": where the code stands, the
-steps, the calls). The calls are made (m0, session 129; notes/daw.md "m0:
-the calls"): controllers in the clip (d6e reversed), External Instrument
-and MIDI Out as devices, clock out only, SysEx generic, MPE's curves per
-note, MIDI 2.0 later on wide events, SMF type 1 per track / type 0 per
-channel. The order is hardware first:
-
-- [x] m1 the events (session 129; notes/daw.md "m1 built"). Left for later:
-  the score's controllers have no producer until m2 (their chase at a locate
-  is m2's too); SysEx is a kind and a score
-  pool nothing fills (m5); MIDI effects pass controllers by and make id-0
-  notes (MPE through them: m7); plugins still get noteId -1 and no
-  controller events (m7, m8); live controllers reach the live plan only, as
-  before (an ahead track's once it's live)
-- m2 controllers in clips:
-  - [x] the lanes' data (session 129; notes/daw.md "m2's data built"): the
-    model, the file, the score's events and their chase, the clips' edits
-  - [x] the roll's lanes (session 129; notes/daw.md "m2's roll built").
-    Left: no copy / paste of a lane's stretch (the Arrangement's ctrl+drag
-    range), no thinning; the lane's points can't be made before the clip's
-    start (envelope.h clamps to 0)
-  - [x] recording fills them (session 129: notes/daw.md "m2's recording
-    built"). Left: poly pressure isn't recorded (MPE's, m7)
-- m4 MIDI out and the clock (session 130's calls: notes/daw.md "m4: the
-  calls" -- MIDI Out a MIDI effect, lined up with what's heard, the clock
-  per port, an export silent with a warning):
-  - [x] m4a MIDI Out (session 130; notes/daw.md "m4a built"): the device,
-    the delay queue, 8 output ports, the port picker, the `make test-pw`
-    loopback. Left: an armed track under reduced latency, and the
-    keyboard through a MIDI Out, held back the whole latency; no program on
-    the device
-  - [ ] by hand, m5 too: a TD-3 pattern dump received (`ctui-daw sysex
-    receive` or Edit > SysEx...) and sent back
-  - [ ] by hand, m3 too: a track's input set to the TD-3's port and a
-    channel (only it plays the track), two tracks armed on two channels
-    of one keyboard recording at once
-  - [ ] by hand: the Volca Bass, Volca Kick and TD-3 played from a clip
-    (the user's). Done (2026-11-30, the user): notes out to two synths at
-    once, on time and in step with each other; the TD-3's slide on held
-    (overlapping) notes, as its monophonic legato. Left: a CC lane, stop's
-    offs, the delay knob against the speakers; the clock
-    (m4b) driving a Volca's or the TD-3's sequencer: start, a locate, the
-    loop's wrap, stop; an External Instrument (m4c) on one of them, its
-    audio back through the interface, the latency knob set against a drum
-    track
-  - [x] m4b the clock (session 131; notes/daw.md "m4b built"): 24 a
-    quarter note while rolling, start / song position + continue on a
-    sixteenth, a jump's stop and position, Edit > MIDI outputs... per port,
-    saved with the project. Left: none while stopped, no trim of its own
-  - [x] m4c External Instrument (session 131; notes/daw.md "m4c: the
-    calls", "m4c built"): its MIDI out at once, the synth's audio back
-    from the device's own input (shift+K), always heard, the round trip
-    its latency. Left: no input meter
-- [x] m3 MIDI in per track (session 132; notes/daw.md "m3: the calls",
-  "m3 built"): a port and channel a MIDI track, All ins by default, the
-  computer keyboard a port of its own; armed and In tracks hear it (else
-  the selected one), Off records unheard; several record at once. Left:
-  a ninth port across the project hears nothing (said since, session
-  138); MIDI learn takes every port's
-- m5 SysEx (session 132's calls: notes/daw.md "m5: the calls" -- a gap
-  between messages sent, a box to receive a dump into, a lane of markers
-  in clips):
-  - [x] m5a the wire (session 132; notes/daw.md "m5a built"): decoded in
-    across buffers and UMP packets, out a piece a cycle, the slot's other
-    messages after it; fuzzed (`midi`)
-  - [x] m5b the librarian (session 132; notes/daw.md "m5b built"):
-    Edit > SysEx... receives a dump into a .syx, a .syx from the browser
-    sent a message at a time, `ctui-daw sysex`; fuzzed (`syx`)
-  - [x] m5c SysEx in clips (session 133; notes/daw.md "m5c built"): the
-    roll's lane of markers, a .syx put in at the cursor, recorded, played
-    to the MIDI Outs, saved
-- m6 MIDI files (session 133's calls: notes/daw.md "m6: the calls" -- a
-  Synth on each imported track, the browser's into the song, export in
-  three places, one clip a track):
-  - [x] m6a in (session 133; notes/daw.md "m6a built"): the reader (fuzzed
-    `smf`), SONG, `ctui-daw import`, the browser's Enter into the song, a
-    golden. RPN / NRPN lanes since (session 139; notes/daw.md "RPN / NRPN
-    lanes built"). Left: a key change past the first (the song has one key:
-    keys by position would be a model change) -- after v0.2 (session 139's
-    call). The user does change keys; FL projects imported so far do it by
-    pitching a pattern (notes transposed), not by a key, so none showed it.
-    RPN / NRPN's own leftovers: increment / decrement (CC 96 / 97) stay
-    CCs; MIDI 2.0's RPN / NRPN messages (UMP type 4) aren't decoded;
-    plugins get none (VST3 has no such event)
-  - [x] m6b out (session 134; notes/daw.md "m6b: the calls", "m6b
-    built"): `ctui-daw export SONG OUT.mid`, File > Export MIDI..., a MIDI
-    clip's menu; format 1, a track's channel its MIDI Out's / input's / 1,
-    the clips as written, learned automation as its CC. Left: a ramp read
-    back drifts a frame a step; CC 64 reads back as
-    the pedal (live input's way too: the pedal lengthens recorded notes,
-    so only a drawn CC 64 lane meets it)
-- m7 MPE (session 134's calls: notes/daw.md "m7: the calls" -- e1-e3
-  first, pitch always and pressure / timbre routed, MIDI effects carrying
-  expression):
-  - [x] e1-e3 (session 134; notes/daw.md "m7 e1-e3 built"): a note's
-    curves in the model and the file, played by id through the MIDI
-    effects, voiced by the Synth, FM, Sampler and Granular
-  - [x] e4 (session 134; notes/daw.md "m7 e4 built"): the roll's Note
-    pitch / pressure / timbre lanes, one note's curve (the one selected,
-    else the cursor's) edited as a controller lane; the clipboard carries
-    them, a deleted note's go. Left: recorded (e5), drawn on the note
-  - e5 in and out (session 134's calls: notes/daw.md "m7 e5: the calls"):
-    - [x] e5a (session 134; notes/daw.md "m7 e5a built"): an input's MPE
-      zone, set or from the controller's RPN 6 / RPN 0, played live by
-      note id, recorded into the notes' curves, thinned. Left: one zone a
-      track
-    - [x] e5b (session 135; notes/daw.md "m7 e5b built"): MPE out on a
-      MIDI Out; MIDI files' MPE both ways; .dawproject's expressions read.
-      Left: External Instrument's MPE; a file's zone always lower out
-    - [x] e5c (session 135; notes/daw.md "m7 e5c built"): plugins' note
-      expressions -- VST3's where listed, else MPE over the channels JUCE's
-      MIDI mapping gives, asked at load. Left: the plugin's own MPE mode
-      and bend range
-- m8 plugins' MIDI (session 135's calls: notes/daw.md "m8: the calls"):
-  - [x] m8a (session 135; notes/daw.md "m8a built"): poly pressure, SysEx
-    and program changes to plugins
-  - [x] m8b (session 135; notes/daw.md "m8b built"): note-effect plugins
-    as MIDI effects, their notes down the chain. Left: controllers out, an
-    instrument's MIDI out, track-to-track MIDI
-
-Hardware synths are at hand for testing it (the user's), and so is the
-MIDI-in-on-PipeWire-1.0 check below. The by-hand checks above stay open
-until the user has the time (a few days from 2026-12-02); Windows (v0.3)
-doesn't wait on them.
-
-Beside it, v0.1.x: fixes from use, as they come.
-
-## Next: the window's frame (v0.2; decided 2026-11-30)
-
-g4, moved up from v0.3: ctui-daw in a Vulkan window of its own (ctui's
-CTUI_HOST, not ctui-host's link), its menu bar the header bar
-(notes/roadmap.md "The frame": the code, the steps, the calls left):
-
-- [x] g4a ctui's host frame (session 137; notes/daw.md "g4 built"):
-  ctui_host_frame() -- the edges ctui's, a caption callback the app's
-  (ctui a17e489, vendor/ctui bumped)
-- [x] g4b ctui-daw in a window of its own (session 137): vk/ and wl/
-  linked where their dependencies are (`make HOST=` leaves them out); `-w`
-  takes ctui-host when there is one, else its own
-- [x] g4c the frame (session 137): the menu bar the header bar; the
-  compositor's close asks as quit does, the title follows the project
-  (session 138; ctui's ctui_host_ask_close()); by hand on the user's
-  compositor (2026-12-02: minimize, maximize and close from the frame's
-  buttons). Left: ctui-host's window (over the link) still ends on its
-  close unasked
-- [x] g4d a frame of our own look (the user, 2026-12-02: "the normal" frame
-  for the WM, wanted "slightly cooler" -- in the app's style, showing
-  something of the DAW's). Built (session 140): the title the transport's
-  state, bar.beat, tempo, name (the name alone when narrow; the transport
-  row's copy gone when framed), the load meter (the look's LEDs, else
-  bars), the buttons the look's chips; `-w` our own window first now
-  (`--ctui-host` the link's); kitty's colours and fallback glyphs in it,
-  no tempo in the title; a line under the bar, the buttons at the left.
-  Seen live by the user (2026-12-02); ctui 872a5e9 (ctui_host_set_glyph_fn)
-- [ ] "The engine is busy" every tick for minutes in one run (ctui.log,
-  seen 2026-12-02; HISTORY.md "Session 140"): the command ring full, the
-  latency check likely retrying. Why the engine stopped draining it: not
-  known -- next time, what was playing / open and whether sound stopped
-
-## Then: Windows (v0.3; decided 2026-11-30)
+## Next: Windows (v0.3; decided 2026-11-30)
 
 Windowed only, clang (llvm-mingw from Linux, the suites under wine), WASAPI
 and ASIO, WinMM MIDI, Windows VST3s natively in a helper each; the last
@@ -181,6 +19,35 @@ code, the calls, w0-w5):
 - [ ] w3 audio and MIDI (WASAPI, ASIO; WinMM)
 - [ ] w4 plugins (the helper on Windows, the scan, the editors)
 - [ ] w5 the build, and the user's VM by hand
+
+## v0.2.0-beta: out (2026-12-02)
+
+The MIDI update (m1-m8) and the window's frame (g4a-g4d), tagged
+`v0.2.0-beta` and released with `make dist`'s tarball (HISTORY.md "Session
+140"); the steps and what each left are in notes/daw.md ("m1 built" ...
+"g4 built") and HISTORY.md. The dirt waits past it ("Later" below).
+
+Open from it, by hand with the user's synths (the Volca Bass, Volca Kick,
+TD-3) when there's time:
+- [ ] m5: a TD-3 pattern dump received (`ctui-daw sysex receive` or Edit >
+  SysEx...) and sent back
+- [ ] m3: a track's input set to the TD-3's port and a channel (only it
+  plays the track), two tracks armed on two channels of one keyboard
+  recording at once
+- [ ] m4: a CC lane, stop's offs, the delay knob against the speakers; the
+  clock driving a Volca's or the TD-3's sequencer (start, a locate, the
+  loop's wrap, stop); an External Instrument on one of them, its audio back
+  through the interface, the latency knob set against a drum track
+- [ ] "The engine is busy" every tick for minutes in one run (ctui.log,
+  seen 2026-12-02; HISTORY.md "Session 140"): the command ring full, the
+  latency check likely retrying. Why the engine stopped draining it: not
+  known -- next time, what was playing / open and whether sound stopped
+
+Left by its steps, for after it: a MIDI file's key changes past the first
+(a model change); ctui-host's window (over the link) still ends on its
+close unasked; the rest per step in notes/daw.md.
+
+Beside it, v0.2.x: fixes from use, as they come.
 
 ## v0.1.0-beta: out (2026-11-28)
 

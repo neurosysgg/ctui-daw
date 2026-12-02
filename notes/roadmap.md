@@ -295,6 +295,77 @@ shipped at the end to the user's Windows VM for a test by hand.
 - **w5 the build**: a zip or an installer, the shaders and fonts inside;
   the user's VM, by hand.
 
+### w0 measured (2026-12-02)
+
+The toolchain: the system's clang (`--target=x86_64-w64-mingw32`) over the
+mingw-w64 packages already here (headers, crt, winpthreads, gcc's libgcc)
+builds and links; llvm-mingw isn't needed. It links against UCRT
+(api-ms-win-crt-*). winpthreads must be linked static (`-static`), or wine
+can't find libwinpthread-1.dll.
+
+**What fails to build** (`-fsyntax-only` over every source, the POSIX
+headers stubbed so the first missing one doesn't hide the rest): 291 of 340
+files build as they are, all of src/engine/ but pool.c and all of c-µdsp's
+vector code included. The 49 that don't, by kind:
+- *the engine*: pool.c only (futex, gettid).
+- *files* (import/, io/wav.c, ui/projects.c, ui/browser.c): `st_mtim` (32
+  uses), `mkdir(p, mode)`, `O_CLOEXEC` / `O_DIRECTORY`, fsync, lstat,
+  realpath, readlink (`/proc/self/exe`), symlink / link, utimensat, pread,
+  strcasestr, strndup.
+- *memory*: `aligned_alloc` / `posix_memalign` (10 places): UCRT has neither,
+  and its `_aligned_malloc` needs `_aligned_free`, not free() -- each place's
+  free must change with it.
+- *processes and pipes* (io/loader.c, io/kitty.c, io/plugins/, the helper's
+  side): posix_spawn (5 sites), pipe / pipe2, poll (11), socketpair,
+  eventfd, mmap / shm_open / memfd_create, waitpid / kill, sigaction.
+- *threads and scheduling*: io/driver.c's sched_getscheduler, io/cpu.c's
+  sysconf.
+- *ctui*: json.c's `locale_t` / newlocale / strtod_l, jsonedit.c's fchmod /
+  realpath, look/drawn.c's getuid, and core/io.h's `fd_set` (json/buf.c and
+  look/ include it); core/term.c, input.c, gfx.c are the terminal (not
+  wanted on Windows). These are ../ctui's changes.
+- *the tests*: the same calls, plus `system("rm -rf ...")` for cleanup in 20
+  suites, and M_PI (mpe_test).
+- *the names*: mingw's sys/stat.h pulls in io.h, whose `dup` clashes with
+  edit.c's and model.c's static `dup`; `windows.h` anywhere shared breaks
+  OUT, POINTS, ERROR, send (enum and type names of ours): the platform layer
+  keeps windows.h inside its own .c files.
+
+**What runs** (a throwaway shim -- futex on WaitOnAddress, the stat fields,
+every allocation of ours on `_aligned_malloc` -- with libsndfile, libFLAC,
+vorbisfile and opusfile stubbed out, and the realtime guard too): 45 of
+the 58 suites link; under wine (11.23) 33 pass whole, and every failure in
+the other 12 is the shim's: the stubbed codecs (an .ogg, a .flac, a WAV
+written through sndfile: audio, convolver, freeze, export), the stubbed
+guard (engine's and plan's out-of-memory runs), the `rm -rf` cleanups
+(behind, flp, khs, record, monitor), one mkdtemp. utrk_test's goldens,
+smf_test's, stream_test pass. The 13 that don't link are the processes,
+pipes, mmap and PipeWire suites (bridge, driver, loader, plugins,
+projects, threads, ui, vst3...): w1's.
+
+**The bits.** Wine's libm (UCRT's under wine: musl's code, not
+Microsoft's) against glibc's, a million inputs each, in the ranges the
+engine uses: exp2, expf, logf, log2f, powf agree on every one; log, log2,
+exp, pow, expm1 on all but a few hundred (glibc and musl share ARM's
+optimized-routines there); sin, cos, tan, atan, log10, sinf, cosf, log10f
+differ by 1 ulp on 1-4 % of inputs, tanh on 4 % (up to 2 ulps), hypot on
+14 %. Yet 11 of the user's projects rendered (60 s each, no plugins, the
+default x86-64-v3 build) came out the same bits on both, but one, whose
+.flac sample the stubbed decoder refused: the engine computes those
+functions in double and keeps floats, and a 1-ulp double rarely survives
+the rounding to float. So the goldens hold under wine; what Microsoft's own
+UCRT (on the VM, not wine) does is still unmeasured, and the suites alone
+wouldn't show it: their only render goldens are utracker's fixtures
+(sample playback, hardly any libm).
+
+So for w1: the platform layer's list is the one above; the codecs need
+mingw builds (libsndfile, libFLAC, libogg, libvorbis, opus / opusfile)
+cross-built or taken prebuilt; the tests' cleanups go through a function of
+ours instead of a shell. For the bits: the libm comparison and a render
+harness run on the VM's real UCRT first -- if it agrees as wine does, the
+engine's libm stays; if not, the functions that differ get our own
+implementation, the same on every platform.
+
 ## Inbox
 
 New ideas land here first, one line each, then get a place above.

@@ -2,6 +2,32 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 141: w0, Windows measured (2026-12-02)
+
+Windows (v0.3) begun with w0's measure (notes/roadmap.md "w0 measured").
+The system's clang targeting x86_64-w64-mingw32 over the mingw-w64
+packages already installed builds and links (UCRT); llvm-mingw isn't
+needed. Every source checked `-fsyntax-only` with the POSIX headers
+stubbed: 291 of 340 build as they are (all of src/engine/ but pool.c, all
+of c-µdsp); the other 49 want files' calls (`st_mtim`, two-argument mkdir,
+O_CLOEXEC, realpath...), aligned memory (UCRT has no aligned_alloc, and
+`_aligned_malloc` needs its own free), processes, pipes and shared memory,
+and from ctui json's locale and core/io.h's fd_set. mingw's sys/stat.h
+declares `dup` (clashing with edit.c's and model.c's static one) and
+windows.h's names clash with ours: the platform layer keeps it in its .c
+files.
+
+With a throwaway shim (scratch, not kept) and the codecs and the realtime
+guard stubbed, 45 of 58 suites link and run under wine: 33 pass whole, the
+other 12 fail only where the shim stubs (codecs, the guard, `rm -rf`
+cleanups); utrk's goldens pass. Wine's libm against glibc's, a million
+inputs each: exp, log, pow, expf, logf, powf agree all but never-to-rarely;
+sin, cos, tan, atan, log10 and the float sin / cos differ by an ulp on
+1-4 % of inputs, hypot on 14 %. Still 10 of 11 of the user's projects
+rendered 60 s on both the same bits (the 11th's .flac wasn't decoded: the
+stub) -- the doubles' ulp doesn't survive the floats. Microsoft's own UCRT
+is still unmeasured: the next step, on the user's VM.
+
 ## Session 140: the frame finished, v0.2.0-beta out (2026-12-02)
 
 The user's calls: the frame checked by hand on their compositor (minimize,

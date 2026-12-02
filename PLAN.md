@@ -6,15 +6,19 @@ its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 
 ## Next: Windows (v0.3; decided 2026-11-30)
 
-Windowed only, clang (llvm-mingw from Linux, the suites under wine), WASAPI
+Windowed only, clang (the system's, over mingw-w64's packages; the suites under wine), WASAPI
 and ASIO, WinMM MIDI, Windows VST3s natively in a helper each; the last
 step a build on the user's Windows VM (notes/roadmap.md "Windows": the
-code, the calls, w0-w5):
+code, the calls, w0-w5; w0's measure in "w0 measured": what to shim, and
+the goldens held under wine):
 
-- [ ] w0 measure: the headless library and suites cross-built, run under
-  wine (what doesn't build; which goldens move: libm)
+- [ ] the bits on the real UCRT: wine's libm differs from glibc's by an
+  ulp (sin, cos, tan, log10, hypot...), the renders didn't move under wine;
+  a libm comparison and a render harness run on the user's VM decide
+  whether the engine needs libm functions of its own
 - [ ] w1 the platform layer (threads, time, spawn / pipes / shared
-  memory, dlopen, folders, UTF-8 paths; the bits as w0 says)
+  memory, dlopen, folders, UTF-8 paths, aligned memory, the stat fields;
+  the codecs cross-built; the tests' `rm -rf` as a function)
 - [ ] w2 the window (ctui's CTUI_HOST on Win32 + Vulkan; g4's frame)
 - [ ] w3 audio and MIDI (WASAPI, ASIO; WinMM)
 - [ ] w4 plugins (the helper on Windows, the scan, the editors)

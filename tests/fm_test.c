@@ -11,7 +11,6 @@
 
 #define _DEFAULT_SOURCE
 
-#include <dirent.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +21,7 @@
 #include "engine/instruments/fm.h"
 #include "engine/model.h"
 #include "import/preset.h"
+#include "os/os.h"
 #include "rt_guard.h"
 
 #define RATE 48000
@@ -481,7 +481,7 @@ static void test_lfo_matrix(void) {
 /* presets/daw.fm: each builds onto a track and sounds -- a chord held,
  * released: heard, finite, under +12 dB, silent after its release */
 static void test_factory(void) {
-  DIR *dir = opendir("../presets/daw.fm");
+  DAW_OS_DIR *dir = daw_os_opendir("../presets/daw.fm");
   DAW_TEST_ASSERT(dir != NULL, "the factory presets' folder");
   if (!dir) {
     return;
@@ -490,8 +490,8 @@ static void test_factory(void) {
   DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
   int n = 0, ok = 1;
   char bad[256] = "";
-  struct dirent *de;
-  while ((de = readdir(dir)) != NULL) {
+  const DAW_OS_DIRENT *de;
+  while ((de = daw_os_readdir(dir)) != NULL) {
     const size_t len = strlen(de->d_name);
     if (len < 5 || strcmp(de->d_name + len - 5, ".json") != 0) {
       continue;
@@ -527,7 +527,7 @@ static void test_factory(void) {
     ok &= good;
     n++;
   }
-  closedir(dir);
+  daw_os_closedir(dir);
   daw_project_free(p);
   DAW_TEST_ASSERT(n >= 7 && ok,
                   "%d factory presets, each heard and done "

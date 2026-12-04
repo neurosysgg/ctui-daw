@@ -108,6 +108,8 @@ def dump():
         for top in ("build/obj/src/engine", "build/obj/udsp")
         for p in (ROOT / top).rglob("*.o")
     ]
+    # the engine's one call outside itself: the platform layer's threads
+    objects += [str(ROOT / "build/obj/src/os" / f) for f in ("os_posix.o", "os.o")]
     if not objects:
         sys.exit("no objects in build/obj: run make first")
     with tempfile.TemporaryDirectory() as tmp:

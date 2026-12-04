@@ -1,26 +1,22 @@
 #ifndef DAW_INSTALLED_H
 #define DAW_INSTALLED_H
 
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE /* readlink under -std=c11 */
-#endif
-
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
+#include "os/os.h"
+
 /* A file that comes with the program: beside the binary (the build tree),
  * else under its prefix as `make install` lays it out -- BIN/../SUB/ctui-daw
  * (SUB "lib" or "share"). The path in out; 0 not there. No I/O beyond the
- * checks, and in a header: the helper links none of src/io/. */
+ * checks, and in a header: the helper links none of src/io/ (src/os/ only). */
 static inline int daw_installed(const char *sub, const char *name, char *out,
                                 size_t cap) {
   char self[4096];
-  const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
-  if (n <= 0) {
+  if (!daw_os_exe_path(self, sizeof self)) {
     return 0;
   }
-  self[n] = '\0';
   char *slash = strrchr(self, '/');
   if (!slash) {
     return 0;

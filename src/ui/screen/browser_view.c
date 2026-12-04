@@ -12,6 +12,7 @@
 #include "engine/instruments/granular.h"
 #include "engine/instruments/sampler_device.h"
 #include "import/files.h"
+#include "os/os.h"
 
 const char *daw_screen_base_name(const char *path) {
   const char *b = strrchr(path, '/');
@@ -36,7 +37,7 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
     where = inside;
   }
   /* home as ~ */
-  const char *home = getenv("HOME");
+  const char *home = daw_os_home();
   char tilde[4096];
   const size_t hl = home ? strlen(home) : 0;
   if (hl > 1 && !strncmp(where, home, hl) &&
@@ -1217,17 +1218,12 @@ int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
 /* the browser's places from the config ("browser": {"places": [{"name",
  * "path"}]}, ~ for home): ctui-daw's, else the desktop shell's */
 void daw_screen_browser_places(DAW_BROWSER *b) {
-  const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-  char path[1024];
+  const char *home = daw_os_home();
+  char config[900], path[1024];
   const char *const apps[] = {"ctui-daw", "ctui-wm"};
-  for (int i = 0; i < 2; i++) {
-    if (xdg && xdg[0]) {
-      snprintf(path, sizeof path, "%s/%s/config.json", xdg, apps[i]);
-    } else if (home) {
-      snprintf(path, sizeof path, "%s/.config/%s/config.json", home, apps[i]);
-    } else {
-      continue;
-    }
+  const int has = daw_os_folder(DAW_OS_CONFIG, config, sizeof config);
+  for (int i = 0; has && i < 2; i++) {
+    snprintf(path, sizeof path, "%s/%s/config.json", config, apps[i]);
     CTUI_JSON *v = daw_screen_read_json(path);
     const CTUI_JSON *pl = ctui_json_get(ctui_json_get(v, "browser"), "places");
     for (int k = 0; pl && pl->type == CTUI_JSON_ARRAY && k < pl->count; k++) {

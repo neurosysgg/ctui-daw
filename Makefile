@@ -25,6 +25,20 @@ CC = clang
 FUZZ_CFLAGS = -fsanitize=fuzzer-no-link,address,undefined \
   -fno-sanitize-recover=all -fno-omit-frame-pointer
 endif
+# `make WIN=1`: Windows (x86-64, UCRT), cross-built: clang targeting
+# mingw-w64, static, the codecs from tools/win-deps.sh's prefix; objects in
+# build-win*/, the suites as .exe run under wine (a prefix of our own).
+# No PipeWire (w3 brings Windows' audio); the window Win32's (w2)
+WIN ?=
+PKG_CONFIG = pkg-config
+ifneq ($(WIN),)
+ifneq ($(SAN)$(TSAN)$(COV)$(FUZZ),)
+$(error WIN can't be combined with SAN, TSAN, COV or FUZZ)
+endif
+CC = clang --target=x86_64-w64-mingw32
+WIN_DEPS ?= $(HOME)/.cache/ctui-daw/mingw
+PKG_CONFIG = PKG_CONFIG_LIBDIR=$(WIN_DEPS)/lib/pkgconfig pkg-config --static
+endif
 UDSP_DIR = vendor/c-µdsp
 CTUI_DIR = vendor/ctui
 # Steinberg's generated C API of VST3 (the helper and the test plugin only)
@@ -40,15 +54,17 @@ CFLAGS += -Wstrict-prototypes -Wold-style-definition -Wpointer-arith -Wundef \
 ifneq ($(shell $(CC) --version 2>/dev/null | grep -c 'Free Software'),0)
 CFLAGS += -Wduplicated-cond -Wduplicated-branches
 endif
-SNDFILE_CFLAGS := $(shell pkg-config --cflags sndfile)
-SNDFILE_LIBS := $(shell pkg-config --libs sndfile)
+SNDFILE_CFLAGS := $(shell $(PKG_CONFIG) --cflags sndfile)
+SNDFILE_LIBS := $(shell $(PKG_CONFIG) --libs sndfile)
+ifeq ($(WIN),)
 PW_CFLAGS := $(shell pkg-config --cflags libpipewire-0.3)
 PW_LIBS := $(shell pkg-config --libs libpipewire-0.3)
+endif
 # the decoders (src/io/decode/, lifted): libFLAC, minimp3 (vendored),
 # libvorbisfile / libopusfile
-DECODE_CFLAGS := $(shell pkg-config --cflags flac opusfile vorbisfile) \
+DECODE_CFLAGS := $(shell $(PKG_CONFIG) --cflags flac opusfile vorbisfile) \
   -Ivendor/minimp3
-DECODE_LIBS := $(shell pkg-config --libs flac opusfile vorbisfile)
+DECODE_LIBS := $(shell $(PKG_CONFIG) --libs flac opusfile vorbisfile)
 CFLAGS += $(SNDFILE_CFLAGS) $(PW_CFLAGS) $(DECODE_CFLAGS) -pthread
 LIBS = $(SNDFILE_LIBS) $(PW_LIBS) $(DECODE_LIBS) -lm -pthread $(ARCH_LDFLAGS)
 
@@ -62,7 +78,16 @@ LIBS = $(SNDFILE_LIBS) $(PW_LIBS) $(DECODE_LIBS) -lm -pthread $(ARCH_LDFLAGS)
 ARCH ?= -march=x86-64-v3
 CFLAGS += $(ARCH)
 ifeq ($(strip $(ARCH)),-march=x86-64-v3)
+ifeq ($(WIN),)
 ARCH_LDFLAGS = -Wl,-z,x86-64-v3
+endif
+endif
+# Windows: stat's and lseek's 64-bit sizes; files binary unless asked
+# (mingw's binmode.o), WaitOnAddress's library (os_win.c's futex)
+ifneq ($(WIN),)
+CFLAGS += -D_FILE_OFFSET_BITS=64
+LIBS += -static -lsynchronization \
+  $(shell $(firstword $(CC)) $(wordlist 2,9,$(CC)) -print-file-name=binmode.o)
 endif
 
 # `make SAN=1 test`: ASan + UBSan, objects of their own
@@ -100,6 +125,9 @@ ifneq ($(FUZZ),)
 CFLAGS += $(FUZZ_CFLAGS)
 BUILD = build-fuzz
 endif
+ifneq ($(WIN),)
+BUILD = build-win
+endif
 ifeq ($(strip $(ARCH)),)
 BUILD := $(BUILD)-sse2
 endif
@@ -109,6 +137,15 @@ endif
 ENGINE_SRC = $(wildcard src/engine/*.c src/engine/*/*.c)
 IMPORT_SRC = $(wildcard src/import/*.c src/import/*/*.c)
 IO_SRC = $(wildcard src/io/*.c src/io/*/*.c)
+# Windows: no PipeWire (w3: WASAPI, ASIO), no wine bridge, and no plugin
+# helper started yet (w4): vst3host_none.c in vst3host.c's place. Elsewhere
+# that stand-in isn't built
+ifneq ($(WIN),)
+IO_SRC := $(filter-out src/io/pw.c src/io/pw_midi.c src/io/plugins/wine.c \
+  src/io/plugins/vst3host.c,$(IO_SRC))
+else
+IO_SRC := $(filter-out src/io/plugins/vst3host_none.c,$(IO_SRC))
+endif
 UDSP_SRC = $(wildcard $(UDSP_DIR)/src/*/*.c)
 # the screen's logic (keys, layout: no ctui, in the suites) and the
 # screen itself (ctui: only the binary links it)
@@ -117,14 +154,37 @@ SCREEN_SRC = $(wildcard src/ui/screen/*.c)
 # the command line (src/cli/: main and the commands): only the binary
 # links it
 CLI_SRC = $(wildcard src/cli/*.c)
+# Windows, until its audio (w3): cli_win.c in cli_play.c's place
+ifneq ($(WIN),)
+CLI_SRC := $(filter-out src/cli/cli_play.c,$(CLI_SRC))
+else
+CLI_SRC := $(filter-out src/cli/cli_win.c,$(CLI_SRC))
+endif
 CTUI_SRC = $(wildcard $(CTUI_DIR)/src/*.c $(CTUI_DIR)/src/core/*.c \
   $(CTUI_DIR)/src/widgets/*.c $(CTUI_DIR)/src/json/*.c \
   $(CTUI_DIR)/src/look/*.c $(CTUI_DIR)/src/link/*.c)
-LIB_SRC = $(ENGINE_SRC) $(IMPORT_SRC) $(IO_SRC) $(UI_SRC)
+# the platform layer (src/os/): what POSIX and Windows do differently
+OS_SRC = src/os/os.c $(if $(WIN),src/os/os_win.c,src/os/os_posix.c)
+LIB_SRC = $(ENGINE_SRC) $(IMPORT_SRC) $(IO_SRC) $(UI_SRC) $(OS_SRC)
+# Windows: not ctui-link (the Linux window host's wire), but src/win/'s
+# loop wait and the hostwin that says there's no host
+ifneq ($(WIN),)
+CTUI_SRC := $(filter-out $(CTUI_DIR)/src/link/%.c,$(CTUI_SRC)) \
+  $(CTUI_DIR)/src/win/wait.c $(CTUI_DIR)/src/win/hostwin_none.c
+endif
 
 obj = $(patsubst %.c,$(BUILD)/obj/%.o,$(subst $(UDSP_DIR)/,udsp/,$(1)))
 LIB_OBJ = $(call obj,$(LIB_SRC))
 UDSP_OBJ = $(patsubst $(UDSP_DIR)/src/%.c,$(BUILD)/obj/udsp/%.o,$(UDSP_SRC))
+# Windows: the manifest (UTF-8 as the code page, long paths) in every
+# program, the suites too
+ifneq ($(WIN),)
+WIN_RES = $(BUILD)/obj/src/os/ctui-daw.res.o
+LIB_OBJ += $(WIN_RES)
+$(WIN_RES): src/os/ctui-daw.rc src/os/ctui-daw.manifest
+	@mkdir -p $(dir $@)
+	x86_64-w64-mingw32-windres -I src/os -o $@ $<
+endif
 SCREEN_OBJ = $(call obj,$(SCREEN_SRC))
 CLI_OBJ = $(call obj,$(CLI_SRC))
 CTUI_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(CTUI_SRC))
@@ -136,27 +196,41 @@ CTUI_LIB = $(BUILD)/libctui.a
 # is ctui-host's or nothing. The protocols' glue, the
 # painter's shaders and its font are generated under $(BUILD)/host-gen/,
 # never inside vendor/ctui; only the binary links them
+# Windows (w2): src/vk/ into a Win32 window (ctui's src/win/), Vulkan's
+# loader Windows' own (its headers and import library tools/win-deps.sh's)
 HOST ?= auto
 HOST_PKGS = vulkan wayland-client wayland-protocols xkbcommon fontconfig
 ifeq ($(HOST),auto)
+ifneq ($(WIN),)
+HOST_OK := $(shell command -v glslc >/dev/null && command -v xxd >/dev/null && \
+  test -f $(WIN_DEPS)/lib/libvulkan-1.a && echo 1)
+else
 HOST_OK := $(shell command -v glslc >/dev/null && \
   command -v wayland-scanner >/dev/null && command -v xxd >/dev/null && \
   pkg-config --exists $(HOST_PKGS) && echo 1)
 endif
+endif
 ifeq ($(HOST_OK),1)
+HOST_GEN = $(BUILD)/host-gen
+HOST_SPV = $(HOST_GEN)/vk/shaders/cells.spv.h \
+  $(HOST_GEN)/vk/shaders/cells_direct.spv.h
+HOST_FONT = $(HOST_GEN)/vk/fonts/JetBrainsMono-Regular.ttf.h
+ifneq ($(WIN),)
+HOST_CTUI_SRC = $(addprefix $(CTUI_DIR)/src/,vk/vk.c vk/ttf.c vk/present.c \
+  vk/host.c win/win32.c)
+HOST_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(HOST_CTUI_SRC))
+HOST_INC = -I$(HOST_GEN) -I$(HOST_GEN)/vk -isystem $(WIN_DEPS)/include
+HOST_LIBS = -L$(WIN_DEPS)/lib -lvulkan-1 -lgdi32
+else
 WL_PROTOCOLS := $(shell pkg-config --variable=pkgdatadir wayland-protocols)
 HOST_XML = $(addprefix $(WL_PROTOCOLS)/,stable/xdg-shell/xdg-shell.xml \
   stable/viewporter/viewporter.xml staging/fractional-scale/fractional-scale-v1.xml \
   staging/cursor-shape/cursor-shape-v1.xml stable/tablet/tablet-v2.xml \
   stable/presentation-time/presentation-time.xml \
   unstable/xdg-decoration/xdg-decoration-unstable-v1.xml)
-HOST_GEN = $(BUILD)/host-gen
 HOST_NAMES = $(basename $(notdir $(HOST_XML)))
 HOST_H = $(patsubst %,$(HOST_GEN)/%-client-protocol.h,$(HOST_NAMES))
 HOST_PROTO_C = $(patsubst %,$(HOST_GEN)/%-protocol.c,$(HOST_NAMES))
-HOST_SPV = $(HOST_GEN)/vk/shaders/cells.spv.h \
-  $(HOST_GEN)/vk/shaders/cells_direct.spv.h
-HOST_FONT = $(HOST_GEN)/vk/fonts/JetBrainsMono-Regular.ttf.h
 HOST_CTUI_SRC = $(addprefix $(CTUI_DIR)/src/,vk/vk.c vk/ttf.c vk/present.c \
   vk/host.c wl/wl.c wl/dnd.c)
 HOST_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(HOST_CTUI_SRC)) \
@@ -164,6 +238,7 @@ HOST_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(HOST_CTUI_SRC)
 HOST_INC = -I$(HOST_GEN) -I$(HOST_GEN)/vk \
   $(shell pkg-config --cflags vulkan wayland-client xkbcommon fontconfig)
 HOST_LIBS = $(shell pkg-config --libs vulkan wayland-client xkbcommon fontconfig)
+endif
 # screen.c opens the window when it's built in
 HOST_SCREEN_CFLAGS = -DDAW_OWN_WINDOW $(HOST_INC)
 endif
@@ -172,17 +247,37 @@ endif
 SCREEN_CFLAGS = -I$(CTUI_DIR)/src
 
 TESTS = $(patsubst tests/%.c,%,$(wildcard tests/*_test.c))
+# Windows: the suites are .exe (the linker names them so), run under wine
+# in a prefix of our own; those over the plugin helper wait for w4, the
+# driver's (PipeWire's cases) for w3
+EXE = $(if $(WIN),.exe)
+ifneq ($(WIN),)
+TESTS := $(filter-out vst3_test bridge_test plugins_test driver_test,$(TESTS))
+# (no debugger: a crash ends the suite instead of waiting in winedbg)
+export TEST_WRAP = env WINEPREFIX=$(or $(WINHOST_PREFIX),$(HOME)/.cache/ctui-daw/winhost) \
+  WINEDEBUG=-all WINEDLLOVERRIDES=winedbg.exe=d wine
+endif
 
 # ctui-daw-vst3, the process a VST3 plugin lives in (src/vst3/: the only
 # code that includes the VST3 header or loads a plugin), over ctui's JSON
 VST3_SRC = $(filter-out src/vst3/main.c src/vst3/%_win.c,$(wildcard src/vst3/*.c))
 VST3_OBJ = $(call obj,$(VST3_SRC))
 VST3_CFLAGS = -isystem $(VST3_DIR) $(SCREEN_CFLAGS)
-HELPER_OBJ = $(BUILD)/obj/src/vst3/main.o $(VST3_OBJ) \
+OS_OBJ = $(call obj,$(OS_SRC))
+HELPER_OBJ = $(BUILD)/obj/src/vst3/main.o $(VST3_OBJ) $(OS_OBJ) \
   $(BUILD)/obj/src/io/plugins/vst3_bundle.o $(BUILD)/obj/src/io/plugins/wine.o \
   $(BUILD)/obj/src/engine/bridge.o
 
+ifneq ($(WIN),)
+# Windows: the command line and the screen in a window of its own, no
+# helper yet (w4)
+all: ctui-daw.exe
+ctui-daw.exe: $(CLI_OBJ) $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) $(UDSP_OBJ) \
+  $(HOST_OBJ)
+	$(CC) $(CFLAGS) -o $@ $^ $(LIBS) $(HOST_LIBS)
+else
 all: ctui-daw ctui-daw-vst3
+endif
 
 # ./ctui-daw is one file whichever flavour links it (ARCH=, SAN=1, TSAN=1...,
 # objects in BUILD): a change of flavour relinks it, else make sees it newer
@@ -296,9 +391,14 @@ $(BUILD)/obj/udsp/%.o: $(UDSP_DIR)/src/%.c
 # mutexes: under rt_guard, the realtime side calling any of them counts
 # as a violation (tests/rt_guard.h)
 RT_WRAP = -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free \
-  -Wl,--wrap=pthread_mutex_lock,--wrap=aligned_alloc,--wrap=posix_memalign
+  -Wl,--wrap=pthread_mutex_lock
+ifneq ($(WIN),)
+RT_WRAP += -Wl,--wrap=_aligned_malloc,--wrap=_aligned_free
+else
+RT_WRAP += -Wl,--wrap=aligned_alloc,--wrap=posix_memalign
+endif
 
-$(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c $(LIB_OBJ) \
+$(BUILD)/test/%$(EXE): tests/%.c tests/daw_test.h tests/rt_guard.c $(LIB_OBJ) \
   $(UDSP_OBJ) $(CTUI_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Itests -o $@ $< tests/rt_guard.c $(LIB_OBJ) $(UDSP_OBJ) \
@@ -329,12 +429,10 @@ $(VST3_SUITES): $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c \
 	  $(RT_WRAP) $(LIBS) -ldl -lxcb
 
 # its zips are made with ctui's deflate (tests/zip_write.h)
-$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test $(BUILD)/test/flp_test \
-  $(BUILD)/test/khs_test: \
-  CFLAGS += $(SCREEN_CFLAGS)
-$(BUILD)/test/dawproject_test $(BUILD)/test/plugins_test $(BUILD)/test/flp_test \
-  $(BUILD)/test/khs_test: \
-  tests/zip_write.h
+ZIP_SUITES = $(patsubst %,$(BUILD)/test/%$(EXE),dawproject_test plugins_test \
+  flp_test khs_test)
+$(ZIP_SUITES): CFLAGS += $(SCREEN_CFLAGS)
+$(ZIP_SUITES): tests/zip_write.h
 
 # ctui as an archive for the suites: the presets' JSON (src/import/
 # preset.c) pulls in only what it needs
@@ -345,8 +443,8 @@ $(CTUI_LIB): $(CTUI_OBJ)
 # T=NAME: only the suites whose name has NAME in it. Side by side, a line
 # each, a failed one's whole output (tools/run_tests.sh); every suite's
 # output in build/test-out/. TEST_JOBS=1: one after the other
-TEST_RUN = $(addprefix $(BUILD)/test/,$(if $(T),$(foreach t,$(TESTS),\
-  $(if $(findstring $(T),$(t)),$(t))),$(TESTS)))
+TEST_RUN = $(addprefix $(BUILD)/test/,$(addsuffix $(EXE),$(if $(T),$(foreach t,$(TESTS),\
+  $(if $(findstring $(T),$(t)),$(t))),$(TESTS))))
 TEST_JOBS ?= $(shell nproc)
 test: boundary $(TEST_RUN)
 	@tools/run_tests.sh $(TEST_JOBS) $(TEST_RUN)
@@ -374,6 +472,11 @@ boundary:
 	@! grep -nE '#include *[<"](ctui|core/|look/|widgets/)' src/ui/*.[ch] src/ui/arrange/*.[ch] \
 	  | grep -v '^src/ui/pen.c:[0-9]*:#include "look/paint.h"' \
 	  || { echo "src/ui/ (the screen's logic) includes ctui (bar pen.c's look/paint.h)"; exit 1; }
+	@! grep -rnE --include='*.[ch]' '#include *"os/' src/engine | grep -v '"os/thread.h"' \
+	  || { echo "src/engine/ may include os/thread.h only (no files)"; exit 1; }
+	@! grep -rlE --include='*.[ch]' '#include *<windows\.h>' src \
+	  | grep -vE '^src/os/os_win\.c$$|^src/vst3/[a-z_]+_win\.c$$' \
+	  || { echo "windows.h only in src/os/os_win.c (its names clash with ours)"; exit 1; }
 	@! grep -rlE --include='*.[ch]' --exclude-dir=vst3 '#include *[<"](vst3_c_api|vst3/)' src \
 	  || { echo "only src/vst3/ (the helper) may include VST3"; exit 1; }
 	@for f in $$(grep -rlE '#include "[a-z_/]+_internal\.h"' src tests tools); do \
@@ -387,7 +490,7 @@ boundary:
 # ctui's style (.clang-format): `make format` rewrites our sources in
 # place, lint fails on one that isn't (the lifted code keeps its own:
 # src/import/utrk/'s utracker files, src/io/decode/'s lifted decoders)
-FMT_SRC = $(wildcard src/cli/*.[ch] src/engine/*.[ch] src/engine/*/*.[ch] \
+FMT_SRC = $(wildcard src/cli/*.[ch] src/os/*.[ch] src/engine/*.[ch] src/engine/*/*.[ch] \
   src/import/*.[ch] $(patsubst %,src/import/%/*.[ch],flp khs dawproject sfz) \
   src/io/*.[ch] src/io/plugins/*.[ch] src/ui/*.[ch] src/ui/*/*.[ch] src/vst3/*.[ch] \
   src/import/utrk/fx_names.c tests/*.[ch] tests/vst3/*.c tools/*.c \

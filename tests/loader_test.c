@@ -2,7 +2,6 @@
 
 #include "daw_test.h"
 
-#include <poll.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,10 +55,9 @@ static TJOB *job(int n, uint64_t key, int held) {
   return t;
 }
 
-/* waits up to 2 s for the fd, then collects */
+/* waits up to 2 s for a done job, then collects */
 static size_t collect(DAW_LOADER *l) {
-  struct pollfd p = {daw_loader_fd(l), POLLIN, 0};
-  if (poll(&p, 1, 2000) != 1) {
+  if (!daw_loader_wait(l, 2000)) {
     return 0;
   }
   return daw_loader_collect(l, NULL);
@@ -121,8 +119,7 @@ static void test_cancel(void) {
   /* done, not yet collected, then cancelled */
   daw_loader_post(l, &job(3, 13, 0)->job);
   for (int i = 0; i < 2000 && daw_loader_has(l, 13); i++) {
-    struct pollfd p = {daw_loader_fd(l), POLLIN, 0};
-    if (poll(&p, 1, 1) == 1) {
+    if (daw_loader_wait(l, 1)) {
       break;
     }
   }

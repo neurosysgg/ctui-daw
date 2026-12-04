@@ -8,17 +8,17 @@
 #include "screen_internal.h"
 
 #include "import/files.h"
+#include "os/os.h"
 
 static const char *const COUNT[] = {"", "1 bar", "2 bars"};
 
 /* where takes go: the project's samples/recorded once it's saved, else
  * $XDG_DATA_HOME/ctui-daw/recorded (a save collects them) */
 static int take_dir(const SCREEN *s, char *buf, size_t cap) {
-  const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
-  int n = s->dir[0]       ? snprintf(buf, cap, "%s/samples/recorded", s->dir)
-          : xdg && xdg[0] ? snprintf(buf, cap, "%s/ctui-daw/recorded", xdg)
-          : home && home[0]
-              ? snprintf(buf, cap, "%s/.local/share/ctui-daw/recorded", home)
+  char data[4000];
+  int n = s->dir[0] ? snprintf(buf, cap, "%s/samples/recorded", s->dir)
+          : daw_os_folder(DAW_OS_DATA, data, sizeof data)
+              ? snprintf(buf, cap, "%s/ctui-daw/recorded", data)
               : -1;
   return n > 0 && (size_t)n < cap;
 }

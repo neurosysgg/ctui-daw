@@ -5,10 +5,8 @@
 
 #define _DEFAULT_SOURCE
 
-#include <dirent.h>
 #include <fcntl.h>
 #include <math.h>
-#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -21,6 +19,7 @@
 #include "io/loader.h"
 #include "io/wav.h"
 #include "offline/sinc.h"
+#include "os/os.h"
 #include "wav_fixture.h"
 
 #define RATE 48000
@@ -147,14 +146,13 @@ static void test_convert(void) {
                   worst);
   free(want);
 
-  struct stat a, b;
-  stat(conv, &a);
+  struct timespec a = {0, 0}, b = {0, 1};
+  daw_os_mtime(conv, &a);
   DAW_PROJECT *q = daw_project_new(RATE);
   DAW_SAMPLE *again = daw_clip_sample(q, mono, cache, 0, err, sizeof err);
-  stat(conv, &b);
-  DAW_TEST_ASSERT(again && again->total == n && a.st_ino == b.st_ino &&
-                      a.st_mtim.tv_nsec == b.st_mtim.tv_nsec &&
-                      a.st_mtim.tv_sec == b.st_mtim.tv_sec,
+  daw_os_mtime(conv, &b);
+  DAW_TEST_ASSERT(again && again->total == n && a.tv_nsec == b.tv_nsec &&
+                      a.tv_sec == b.tv_sec,
                   "another project: the copy in the cache taken as it is");
   daw_project_free(q);
 
@@ -170,8 +168,7 @@ static void test_convert(void) {
   char before[512];
   daw_clip_cache_path(mono, cache, RATE, before, sizeof before);
   fx_wav(mono, 44100, 1000, 500.0, 0.5, -1);
-  struct timespec t[2] = {{0, UTIME_NOW}, {12345, 0}};
-  utimensat(AT_FDCWD, mono, t, 0);
+  daw_os_set_mtime(mono, 12345);
   daw_clip_cache_path(mono, cache, RATE, conv, sizeof conv);
   DAW_TEST_ASSERT(strcmp(before, conv) != 0, "an edited file: another name");
 
@@ -220,15 +217,15 @@ static size_t regions(DAW_PROJECT *p, DAW_SAMPLE *s) {
 
 /* files in the cache whose name ends in end */
 static int in_cache(const char *end) {
-  DIR *d = opendir(cache);
+  DAW_OS_DIR *d = daw_os_opendir(cache);
   int n = 0;
-  struct dirent *e;
-  while (d && (e = readdir(d))) {
+  const DAW_OS_DIRENT *e;
+  while (d && (e = daw_os_readdir(d))) {
     size_t a = strlen(e->d_name), b = strlen(end);
     n += a >= b && !strcmp(e->d_name + a - b, end);
   }
   if (d) {
-    closedir(d);
+    daw_os_closedir(d);
   }
   return n;
 }
@@ -262,9 +259,8 @@ static void test_behind(void) {
   j->load = load;
   daw_loader_post(l, &j->job);
   int ok = 0;
-  struct pollfd fd = {daw_loader_fd(l), POLLIN, 0};
   for (int i = 0; i < 50 && daw_loader_pending(l, NULL); i++) {
-    if (poll(&fd, 1, 100) == 1) {
+    if (daw_loader_wait(l, 100)) {
       daw_loader_collect(l, &ok);
     }
   }
@@ -311,9 +307,7 @@ int main(void) {
   test_same_rate();
   test_convert();
   test_behind();
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     return 1;
   }
   return daw_test_summary();

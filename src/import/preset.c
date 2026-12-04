@@ -12,6 +12,7 @@
 
 #include "devjson.h"
 #include "files.h"
+#include "os/os.h"
 
 #define FORMAT "preset"
 #define VERSION 1
@@ -86,15 +87,11 @@ int daw_preset_type(const char *text, char *type, size_t cap) {
 /* --- files ------------------------------------------------------------- */
 
 int daw_preset_dir(char *out, size_t cap) {
-  const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
-  int n;
-  if (xdg && xdg[0] == '/') {
-    n = snprintf(out, cap, "%s/ctui-daw/presets", xdg);
-  } else if (home && home[0]) {
-    n = snprintf(out, cap, "%s/.local/share/ctui-daw/presets", home);
-  } else {
+  char data[4000];
+  if (!daw_os_folder(DAW_OS_DATA, data, sizeof data)) {
     return 0;
   }
+  const int n = snprintf(out, cap, "%s/ctui-daw/presets", data);
   return n > 0 && (size_t)n < cap;
 }
 

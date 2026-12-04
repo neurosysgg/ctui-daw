@@ -5,6 +5,7 @@
 
 #include "monitor_internal.h"
 
+#include "os/os.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,7 +132,7 @@ int daw_mon_png_write(const char *path, const unsigned char *rgba, int w,
   if (f) {
     r = fwrite(b, 1, n, f) == n ? 0 : -1;
     r = fclose(f) == 0 ? r : -1;
-    r = r == 0 ? rename(tmp, path) : r;
+    r = r == 0 ? daw_os_rename(tmp, path) : r;
   }
   free(b);
   return r;

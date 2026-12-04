@@ -3,7 +3,6 @@
 #include "library.h"
 #include "library_internal.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
@@ -14,6 +13,7 @@
 
 #include "engine/hash.h"
 #include "files.h"
+#include "os/os.h"
 #include "project.h"
 #include "project_internal.h"
 #include "json/json.h"
@@ -404,11 +404,10 @@ static void write_cache(const char *cache, const LIB_PROJECT *ps, size_t n) {
 }
 
 int daw_library_cache(char *out, size_t cap) {
-  const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
-  const int n =
-      xdg && xdg[0] ? snprintf(out, cap, "%s/ctui-daw/library.json", xdg)
-      : home ? snprintf(out, cap, "%s/.cache/ctui-daw/library.json", home)
-             : -1;
+  char cache[4000];
+  const int n = daw_os_folder(DAW_OS_CACHE, cache, sizeof cache)
+                    ? snprintf(out, cap, "%s/ctui-daw/library.json", cache)
+                    : -1;
   return n > 0 && (size_t)n < cap;
 }
 
@@ -434,9 +433,9 @@ static int found_add(FOUND *f, const char *dir, const struct stat *st) {
 
 /* the projects in dir, a group's below it (depth more levels) */
 static void find_projects(FOUND *f, const char *dir, int depth) {
-  DIR *d = opendir(dir);
-  struct dirent *e;
-  while (d && (e = readdir(d))) {
+  DAW_OS_DIR *d = daw_os_opendir(dir);
+  const DAW_OS_DIRENT *e;
+  while (d && (e = daw_os_readdir(d))) {
     if (e->d_name[0] == '.') {
       continue;
     }
@@ -453,7 +452,7 @@ static void find_projects(FOUND *f, const char *dir, int depth) {
     }
   }
   if (d) {
-    closedir(d);
+    daw_os_closedir(d);
   }
 }
 

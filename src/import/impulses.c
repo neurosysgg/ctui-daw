@@ -8,13 +8,14 @@
 #include "engine/effects/irgen.h"
 #include "files.h"
 #include "io/wav.h"
+#include "os/os.h"
 
 #define RATE 48000
 
 int daw_impulses_dir(char *out, size_t cap) {
-  const char *env = getenv("CTUI_DAW_IMPULSES"), *home = getenv("HOME");
+  const char *env = getenv("CTUI_DAW_IMPULSES"), *home = daw_os_home();
   int n;
-  if (env && env[0] == '/') {
+  if (env && daw_os_is_absolute(env)) {
     n = snprintf(out, cap, "%s", env);
   } else if (home && home[0]) {
     n = snprintf(out, cap, "%s/Documents/ctui-daw/Impulses", home);

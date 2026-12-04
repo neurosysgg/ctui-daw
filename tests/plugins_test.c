@@ -8,7 +8,6 @@
 
 #define _GNU_SOURCE
 
-#include <dirent.h>
 #include <inttypes.h>
 #include <math.h>
 #include <signal.h>
@@ -33,6 +32,7 @@
 #include "io/plugins/vst3dev.h"
 #include "io/plugins/vst3host.h"
 #include "io/plugins/vstpreset.h"
+#include "os/os.h"
 #include "zip_write.h"
 
 #define TEST_BUNDLE VST3_TEST "/ctui-daw-test.vst3"
@@ -149,17 +149,17 @@ static DAW_PROJECT *gain_project(DAW_HOST *host, DAW_PLAN **pl,
 static int state_files(const char *pdir, char *last, size_t cap) {
   char path[700];
   snprintf(path, sizeof path, "%s/plugins", pdir);
-  DIR *dp = opendir(path);
-  struct dirent *e;
+  DAW_OS_DIR *dp = daw_os_opendir(path);
+  const DAW_OS_DIRENT *e;
   int n = 0;
-  while (dp && (e = readdir(dp))) {
+  while (dp && (e = daw_os_readdir(dp))) {
     if (strstr(e->d_name, ".vst3state")) {
       n++;
       snprintf(last, cap, "%s", e->d_name);
     }
   }
   if (dp) {
-    closedir(dp);
+    daw_os_closedir(dp);
   }
   return n;
 }
@@ -836,9 +836,7 @@ int main(void) {
   test_edits();
   test_controllers();
   daw_plugins_fini();
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     return 1;
   }
   return daw_test_summary();

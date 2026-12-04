@@ -436,9 +436,7 @@ int main(void) {
   test_flatten();
   test_bounce();
   test_parts();
-  char cmd[128];
-  snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     printf("  (%s left)\n", dir);
   }
   return daw_test_summary();

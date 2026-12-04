@@ -6,7 +6,8 @@
  * cell (ctui-host's way, its own provider fontconfig's too). glyf fonts
  * only: ttf.h reads no CFF outlines, so an .otf is passed over for the next
  * font that has the codepoint. Called on the window's frame thread, alone:
- * nothing here is shared with the screen. Built with the window. */
+ * nothing here is shared with the screen. Built with the window. Windows
+ * has no fontconfig: its own fonts that have these, in turn (FALLBACK). */
 
 #include "screen_internal.h"
 
@@ -14,7 +15,9 @@
 
 #include "vk/ttf.h"
 
+#ifndef _WIN32
 #include <fontconfig/fontconfig.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,8 +30,19 @@ typedef struct {
   CTUI_TTF ttf;
 } FONT;
 
+#ifdef _WIN32
+/* Windows' fonts under %WINDIR%\\Fonts with the symbols, glyf outlines */
+static const char *const FALLBACK[] = {
+    "seguisym.ttf", "segoeui.ttf", "arial.ttf", "cambria.ttc", "seguiemj.ttf"};
+#define N_FALLBACK (int)(sizeof FALLBACK / sizeof *FALLBACK)
+#endif
+
 struct DAW_SCREEN_GLYPHS {
+#ifdef _WIN32
+  int tried; /* FALLBACK's fonts loaded or found unreadable */
+#else
   FcConfig *fc;
+#endif
   FONT font[FONTS];
   int n_font;
   char path[FONTS][1024];
@@ -38,6 +52,7 @@ struct DAW_SCREEN_GLYPHS {
 
 DAW_SCREEN_GLYPHS *daw_screen_glyphs_new(void) {
   DAW_SCREEN_GLYPHS *g = calloc(1, sizeof *g);
+#ifndef _WIN32
   if (g) {
     g->fc = FcInitLoadConfigAndFonts();
   }
@@ -45,6 +60,7 @@ DAW_SCREEN_GLYPHS *daw_screen_glyphs_new(void) {
     free(g);
     return NULL;
   }
+#endif
   return g;
 }
 
@@ -55,7 +71,9 @@ void daw_screen_glyphs_free(DAW_SCREEN_GLYPHS *g) {
   for (int i = 0; i < g->n_font; i++) {
     free(g->font[i].data);
   }
+#ifndef _WIN32
   FcConfigDestroy(g->fc);
+#endif
   free(g);
 }
 
@@ -106,6 +124,18 @@ static int font_for(DAW_SCREEN_GLYPHS *g, uint32_t cp, uint16_t *glyph) {
     }
   }
   int found = -1;
+#ifdef _WIN32
+  const char *win = getenv("WINDIR");
+  for (; g->tried < N_FALLBACK && found < 0; g->tried++) {
+    char path[1024];
+    snprintf(path, sizeof path, "%s/Fonts/%s", win ? win : "C:/Windows",
+             FALLBACK[g->tried]);
+    const int k = load(g, path);
+    if (k >= 0 && (*glyph = ctui_ttf_glyph(&g->font[k].ttf, cp))) {
+      found = k;
+    }
+  }
+#else
   FcPattern *p = FcPatternCreate();
   FcCharSet *cs = FcCharSetCreate();
   FcFontSet *set = NULL;
@@ -139,6 +169,7 @@ static int font_for(DAW_SCREEN_GLYPHS *g, uint32_t cp, uint16_t *glyph) {
   if (p) {
     FcPatternDestroy(p);
   }
+#endif
   if (found < 0 && g->n_miss < MISSES) {
     g->miss[g->n_miss++] = cp;
   }

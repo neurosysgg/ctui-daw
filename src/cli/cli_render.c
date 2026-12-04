@@ -27,6 +27,38 @@
 /* --tail-ms at most: a minute of reverb tail */
 #define TAIL_MAX 60000u
 
+/* the bar a tick is in, from 1, and back */
+int64_t daw_cli_bar_of(const DAW_PROJECT *p, int64_t tick) {
+  int64_t bar, beat, rest;
+  daw_tempo_map_bbt(&p->tempo, tick, &bar, &beat, &rest);
+  return bar;
+}
+
+int64_t daw_cli_bar_tick(const DAW_PROJECT *p, int64_t bar) {
+  int64_t lo = 0, hi = 1;
+  while (daw_cli_bar_of(p, hi) < bar && hi < ((int64_t)1 << 40)) {
+    hi *= 2;
+  }
+  while (lo < hi) { /* the first tick of the bar */
+    int64_t mid = lo + (hi - lo) / 2;
+    if (daw_cli_bar_of(p, mid) < bar) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+int daw_cli_bar_range(const DAW_PROJECT *p, int a, int b, int64_t out[2]) {
+  if (a < 1 || b < a) {
+    return 0;
+  }
+  out[0] = daw_cli_bar_tick(p, a);
+  out[1] = daw_cli_bar_tick(p, (int64_t)b + 1);
+  return 1;
+}
+
 int daw_cli_threads(const char *text, int *out) {
   char *end;
   errno = 0;

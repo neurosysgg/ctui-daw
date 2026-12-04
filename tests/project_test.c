@@ -172,9 +172,7 @@ static void test_folder(void) {
   DAW_TEST_ASSERT(saved && exists(file),
                   "a different kick.wav there: copied as kick-2.wav");
   daw_project_free(p);
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
-  DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
+  DAW_TEST_ASSERT(daw_test_rm_rf(tmp) == 0, "(cleaned up)");
 }
 
 /* everything the model has, once */
@@ -299,9 +297,7 @@ static void test_everything(void) {
   free(a);
   daw_project_free(q);
   daw_project_free(p);
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
-  DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
+  DAW_TEST_ASSERT(daw_test_rm_rf(tmp) == 0, "(cleaned up)");
 }
 
 static void test_missing(void) {
@@ -378,9 +374,7 @@ static void test_missing_clips(void) {
   free(old);
   free(there);
   daw_project_free(p);
-  char cmd[128];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
-  DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
+  DAW_TEST_ASSERT(daw_test_rm_rf(tmp) == 0, "(cleaned up)");
 }
 
 /* a device's id from before it was renamed loads as the device it is */
@@ -512,9 +506,7 @@ static void test_audio(void) {
   free(b);
   daw_project_free(q);
   daw_project_free(p);
-  char cmd[700];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(tmp) != 0) {
     printf("    (can't remove %s)\n", tmp);
   }
 }
@@ -1100,7 +1092,7 @@ static void test_library(void) {
   if (!mkdtemp(tmp)) {
     return;
   }
-  char cache[512], presets[512], err[256], warn[1024], path[1024], cmd[600];
+  char cache[512], presets[512], err[256], warn[1024], path[1024];
   snprintf(cache, sizeof cache, "%s/cache/library.json", tmp);
   snprintf(presets, sizeof presets, "%s/presets", tmp);
   char root[512];
@@ -1196,8 +1188,7 @@ static void test_library(void) {
   }
   DAW_TEST_ASSERT(run != NULL, "the run found");
   daw_library_free(l);
-  snprintf(cmd, sizeof cmd, "rm -rf %s", tmp);
-  DAW_TEST_ASSERT(system(cmd) == 0, "cleaned up");
+  DAW_TEST_ASSERT(daw_test_rm_rf(tmp) == 0, "cleaned up");
 }
 
 static void test_import(void) {
@@ -1205,7 +1196,7 @@ static void test_import(void) {
   if (!mkdtemp(tmp)) {
     return;
   }
-  char dir[512], err[256], warn[1024], cmd[600];
+  char dir[512], err[256], warn[1024];
   snprintf(dir, sizeof dir, "%s/Source", tmp);
   /* the source: Drums (a group) > Kick; Bass, sidechained from Kick,
    * sending into Verb; the returns Verb and Delay */
@@ -1326,8 +1317,7 @@ static void test_import(void) {
 
   daw_project_free(src);
   daw_project_free(p);
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
-  DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
+  DAW_TEST_ASSERT(daw_test_rm_rf(tmp) == 0, "(cleaned up)");
 }
 
 /* a Granular's sample and knobs through a project's folder */
@@ -1359,9 +1349,7 @@ static void test_granular(void) {
                   "its sample back, whole");
   daw_project_free(p);
   daw_project_free(q);
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
-  (void)!system(cmd);
+  (void)!daw_test_rm_rf(tmp);
 }
 
 #define CHECK(c) DAW_TEST_ASSERT(c, #c)
@@ -1386,16 +1374,15 @@ static void test_autosave(void) {
   CHECK(strcmp(path, other) != 0);
   CHECK(!daw_autosave_pending(dir, old, sizeof old, &when));
 
-  struct stat before, after;
+  struct timespec before, after;
   char file[600];
   snprintf(file, sizeof file, "%s/project.json", dir);
-  CHECK(!stat(file, &before));
+  CHECK(!daw_os_mtime(file, &before));
   struct timespec pause = {0, 20000000};
   nanosleep(&pause, NULL); /* a later mtime than the save's */
   CHECK(daw_autosave_write(p, path, err, sizeof err));
-  CHECK(!stat(file, &after));
-  CHECK(before.st_mtim.tv_sec == after.st_mtim.tv_sec &&
-        before.st_mtim.tv_nsec == after.st_mtim.tv_nsec);
+  CHECK(!daw_os_mtime(file, &after));
+  CHECK(before.tv_sec == after.tv_sec && before.tv_nsec == after.tv_nsec);
 
   CHECK(daw_autosave_pending(dir, old, sizeof old, &when));
   CHECK(when > 0);
@@ -1473,7 +1460,7 @@ static void test_bak_states(void) {
     return;
   }
   snprintf(sub, sizeof sub, "%s/plugins", dir);
-  mkdir(sub, 0755);
+  daw_os_mkdir(sub, 0755);
   put_file(dir, "plugins/before.vst3state", "x");
   put_file(dir, "plugins/nobody.vst3state", "x");
   put_file(dir, "project.json", "{\"state\": \"plugins/before.vst3state\"}");
@@ -1484,9 +1471,7 @@ static void test_bak_states(void) {
   CHECK(daw_project_save(p, dir, err, sizeof err));
   CHECK(!has_file(dir, "plugins/before.vst3state")); /* two steps back */
   daw_project_free(p);
-  char cmd[128];
-  snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
-  CHECK(!system(cmd));
+  CHECK(!daw_test_rm_rf(dir));
 }
 
 /* read to the byte: what a save accepts, a load takes back */

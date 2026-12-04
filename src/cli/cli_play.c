@@ -25,6 +25,7 @@
 #include "io/latency.h"
 #include "io/livehint.h"
 #include "io/plugins/plugins.h"
+#include "os/os.h"
 #include "ui/screen/screen.h"
 
 /* the live commands: play from the terminal, the screen, latency */
@@ -107,38 +108,6 @@ static void tty_restore(void) {
   if (raw_tty) {
     tcsetattr(0, TCSANOW, &saved_tty);
   }
-}
-
-/* the bar a tick is in, from 1, and back */
-static int64_t bar_of(const DAW_PROJECT *p, int64_t tick) {
-  int64_t bar, beat, rest;
-  daw_tempo_map_bbt(&p->tempo, tick, &bar, &beat, &rest);
-  return bar;
-}
-
-int64_t daw_cli_bar_tick(const DAW_PROJECT *p, int64_t bar) {
-  int64_t lo = 0, hi = 1;
-  while (bar_of(p, hi) < bar && hi < ((int64_t)1 << 40)) {
-    hi *= 2;
-  }
-  while (lo < hi) { /* the first tick of the bar */
-    int64_t mid = lo + (hi - lo) / 2;
-    if (bar_of(p, mid) < bar) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  return lo;
-}
-
-int daw_cli_bar_range(const DAW_PROJECT *p, int a, int b, int64_t out[2]) {
-  if (a < 1 || b < a) {
-    return 0;
-  }
-  out[0] = daw_cli_bar_tick(p, a);
-  out[1] = daw_cli_bar_tick(p, (int64_t)b + 1);
-  return 1;
 }
 
 static float db(float a) { return udsp_analyze_dbfs(a); }
@@ -338,7 +307,7 @@ int daw_cli_cmd_play(int argc, char **argv) {
       break;
     case ',':
     case '.': {
-      int64_t bar = bar_of(p, tick) + (key == '.' ? 1 : -1);
+      int64_t bar = daw_cli_bar_of(p, tick) + (key == '.' ? 1 : -1);
       daw_engine_locate(e, daw_cli_bar_tick(p, bar < 1 ? 1 : bar));
       break;
     }
@@ -403,98 +372,6 @@ int daw_cli_cmd_play(int argc, char **argv) {
 }
 
 /* --- the screen ------------------------------------------------------- */
-
-/* what the screen opens without a song: a synth track (the synth into a
- * delay) and a rack layering two chains of tracker voices */
-static DAW_PROJECT *starter(void) {
-  DAW_PROJECT *p = daw_project_new(48000);
-  if (!p) {
-    return NULL;
-  }
-  DAW_TRACK *t = daw_track_add(p, "Synth", DAW_TRACK_MIDI, -1);
-  DAW_TRACK *l = daw_track_add(p, "Layers", DAW_TRACK_MIDI, -1);
-  if (!t || !l) {
-    daw_project_free(p);
-    return NULL;
-  }
-  t->chain.mixer.volume = 0.5f;
-  daw_chain_add(&t->chain, "daw.synth");
-  DAW_DEVICE *d = daw_chain_add(&t->chain, "udsp.delay");
-  daw_device_set(d, "mix", 0.2f);
-
-  l->chain.mixer.volume = 0.4f;
-  DAW_DEVICE *rack = daw_chain_add(&l->chain, DAW_INSTRUMENT_RACK);
-  DAW_CHAIN *a = rack ? daw_rack_add_chain(rack, "Sine") : NULL;
-  DAW_CHAIN *b = rack ? daw_rack_add_chain(rack, "Square") : NULL;
-  if (a && b) {
-    daw_chain_add(a, "utrk.voice");
-    d = daw_chain_add(b, "utrk.voice");
-    daw_device_set(d, "wave", 1.0f); /* square */
-    d = daw_chain_add(b, "udsp.svf");
-    daw_device_set(d, "cutoff", 800.0f);
-    b->mixer.volume = 0.5f;
-  }
-  daw_chain_add(&l->chain, "udsp.delay");
-  return p;
-}
-
-int daw_cli_cmd_screen(int argc, char **argv) {
-  const char *driver = "pipewire", *song = NULL;
-  uint32_t quantum = 256;
-  int window = 0;
-  for (int i = 0; i < argc; i++) {
-    if (strcmp(argv[i], "-w") == 0 || strcmp(argv[i], "--window") == 0) {
-      window = window ? window : DAW_SCREEN_WINDOW_OWN;
-    } else if (strcmp(argv[i], "--ctui-host") == 0) {
-      window = DAW_SCREEN_WINDOW_HOST;
-    } else if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {
-      driver = argv[++i];
-    } else if (strcmp(argv[i], "--quantum") == 0 && i + 1 < argc) {
-      if (!daw_cli_count(argv[i], argv[i + 1], 16, 8192, &quantum)) {
-        return 2;
-      }
-      i++;
-    } else if (argv[i][0] != '-' && !song) {
-      song = argv[i];
-    } else {
-      daw_cli_usage();
-      return 2;
-    }
-  }
-  /* a package opens as the folder beside it, unpacked there first */
-  char beside[4096];
-  if (song && daw_pack_is(song)) {
-    char err[512];
-    if (!daw_pack_open_beside(song, beside, sizeof beside, err, sizeof err)) {
-      fprintf(stderr, "ctui-daw: %s\n", err);
-      return 1;
-    }
-    song = beside;
-  }
-  /* a project's folder whole: an autosave names its files as the model
-   * does, and may be read from elsewhere */
-  char whole[4096], found[4096];
-  if (song && daw_project_is(song, found, sizeof found) &&
-      realpath(found, whole)) {
-    song = whole;
-  }
-  DAW_PROJECT *p = song ? daw_cli_load_head(song, DAW_SAMPLE_HEAD) : starter();
-  if (!p) {
-    if (!song) {
-      fprintf(stderr, "ctui-daw: out of memory\n");
-    }
-    return 1;
-  }
-  /* a project's folder is where ctrl+S saves; a .utrk's song is named
-   * by the file */
-  char dir[4096];
-  const int project = song && daw_project_is(song, dir, sizeof dir);
-  const char *name = project ? dir : song;
-  const char *slash = name ? strrchr(name, '/') : NULL;
-  return daw_screen_run(p, name ? (slash ? slash + 1 : name) : "new project",
-                        project ? dir : NULL, driver, quantum, !song, window,
-                        daw_cli_load_warnings());
-}
 
 /* --- latency: clicks out, found again in an input ----------------------- */
 

@@ -2,7 +2,6 @@
 
 #include "browser.h"
 
-#include <dirent.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +14,7 @@
 #include "import/project.h"
 #include "import/smf/smf.h"
 #include "io/audio.h"
+#include "os/os.h"
 
 static int is_dir(const char *path) {
   struct stat st;
@@ -273,7 +273,7 @@ void daw_browser_set_plugins(DAW_BROWSER *b,
 
 void daw_browser_init(DAW_BROWSER *b) {
   memset(b, 0, sizeof(*b));
-  const char *home = getenv("HOME");
+  const char *home = daw_os_home();
   if (home && home[0]) {
     char music[1024];
     daw_browser_add_place(b, "Home", home);
@@ -386,9 +386,10 @@ static int walk_add(WALK *w, const char *name, int kind) {
 
 /* folder's files; each named from `from` bytes into its whole path */
 static void walk(WALK *w, const char *folder, size_t from, int depth) {
-  DIR *d = depth < 16 ? opendir(folder) : NULL;
-  struct dirent *de;
-  while (d && (de = readdir(d)) != NULL && w->x->n < DAW_BROWSER_INDEX_MAX &&
+  DAW_OS_DIR *d = depth < 16 ? daw_os_opendir(folder) : NULL;
+  const DAW_OS_DIRENT *de;
+  while (d && (de = daw_os_readdir(d)) != NULL &&
+         w->x->n < DAW_BROWSER_INDEX_MAX &&
          !(w->cancelled && atomic_load(w->cancelled))) {
     char full[4096];
     if (de->d_name[0] == '.' || snprintf(full, sizeof full, "%s/%s", folder,
@@ -396,7 +397,7 @@ static void walk(WALK *w, const char *folder, size_t from, int depth) {
       continue;
     }
     struct stat st;
-    if (lstat(full, &st)) {
+    if (daw_os_lstat(full, &st)) {
       continue;
     }
     if (S_ISDIR(st.st_mode)) {
@@ -412,7 +413,7 @@ static void walk(WALK *w, const char *folder, size_t from, int depth) {
     }
   }
   if (d) {
-    closedir(d);
+    daw_os_closedir(d);
   }
 }
 
@@ -461,7 +462,7 @@ static int matches(const char *name, const char *words) {
       n++;
     }
     w[n] = '\0';
-    if (n && !strcasestr(name, w)) {
+    if (n && !daw_os_strcasestr(name, w)) {
       return 0;
     }
     p += n;
@@ -531,7 +532,7 @@ int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select) {
   if (path[0] && !is_dir(path)) {
     return 0;
   }
-  DIR *d = path[0] ? opendir(path) : NULL;
+  DAW_OS_DIR *d = path[0] ? daw_os_opendir(path) : NULL;
   if (path[0] && !d) {
     return 0;
   }
@@ -543,8 +544,8 @@ int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select) {
     }
   } else {
     add(b, "..", DAW_BROWSER_UP);
-    struct dirent *de;
-    while ((de = readdir(d)) != NULL) {
+    const DAW_OS_DIRENT *de;
+    while ((de = daw_os_readdir(d)) != NULL) {
       if (de->d_name[0] == '.') {
         continue;
       }
@@ -571,7 +572,7 @@ int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select) {
         add(b, de->d_name, DAW_BROWSER_AUDIO);
       }
     }
-    closedir(d);
+    daw_os_closedir(d);
     qsort(b->e, b->n, sizeof(*b->e), by_kind_name);
   }
   b->cursor = b->scroll = 0;

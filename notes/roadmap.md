@@ -286,7 +286,7 @@ shipped at the end to the user's Windows VM for a test by hand.
   the config's and cache's folders (%APPDATA% / %LOCALAPPDATA%), UTF-8
   paths (the manifest's code page). The bits fixed as w0 says.
 - **w2 the window**: ctui's CTUI_HOST on Win32 + Vulkan (keys, the mouse,
-  resizes, drops, the clipboard), g4's frame on it (WM_NCHITTEST).
+  resizes), g4's frame on it (WM_NCHITTEST).
 - **w3 audio and MIDI**: WASAPI (shared and exclusive), ASIO; WinMM MIDI
   in and out; the driver's tests against what wine offers, the rest by
   hand.
@@ -365,6 +365,79 @@ ours instead of a shell. For the bits: the libm comparison and a render
 harness run on the VM's real UCRT first -- if it agrees as wine does, the
 engine's libm stays; if not, the functions that differ get our own
 implementation, the same on every platform.
+
+### w1 built (2026-12-03)
+
+The platform layer is src/os/ (`daw_os_*`; os.h, thread.h, os_posix.c,
+os_win.c, os.c): files (mkdir, lstat, mtime to the nanosecond, same_file,
+set_mtime, fsync, rename replacing, pread), paths (realpath, is_absolute,
+exe_path), folders' entries (opendir's: mingw's own take no path past
+MAX_PATH), the user's folders (XDG's, absolute only, as the spec says; on
+Windows %APPDATA% for config and data, %LOCALAPPDATA% for cache and state,
+an absolute XDG variable still first: the suites set them), a wake
+(eventfd; an event), aligned memory, cores, the futex (WaitOnAddress),
+gettid, an absolute sleep (a high-resolution waitable timer), whether a
+thread is realtime, strcasestr, memmem. windows.h stays in os_win.c. The
+engine takes thread.h alone (`make boundary`). Windows' paths go in and
+come out UTF-8 with '/': the manifest (src/os/ctui-daw.manifest) makes UTF-8
+the code page for the C runtime's own calls, the layer's go through the W
+calls, and a long absolute path gets `\\?\` (Windows lifts MAX_PATH
+without it only where a registry switch is on).
+
+The codecs: tools/win-deps.sh cross-builds libogg, libvorbis, FLAC, opus,
+opusfile and libsndfile (the versions this machine has, each tarball's hash
+pinned) into ~/.cache/ctui-daw/mingw, and Vulkan's headers and import
+library for w2. `make WIN=1` builds build-win/ and ctui-daw.exe; `make
+WIN=1 test` runs the suites under wine in our own prefix: 54 suites pass
+(the plugin helper's three and the driver's wait for w4 and w3). The tests'
+`rm -rf` is daw_test_rm_rf().
+
+Stand-ins until their step: src/io/plugins/vst3host_none.c (w4: every
+bridge call says there's no plugin hosting yet), src/cli/cli_win.c (w3:
+play and latency say they aren't there yet), kitty's palette none. Spawn,
+pipes and shared memory, and loading a library, are only the plugin
+helper's: they move to w4. MMCSS for the realtime threads moves to w3,
+with the audio that runs them.
+
+**The bits, the kit.** `tools/winbits.py kit` builds what the VM runs
+(build/winbits/winbits-kit.zip, run.bat): libm_bits.exe (25 functions,
+2^18 inputs each, against this machine's glibc by hash) and ctui-daw.exe
+rendering seven of the user's projects (no plugins on either side: VST3_PATH
+and the wine bridge off here), each render's data chunk hashed against
+this machine's. Under wine all seven come out the same bits; the real
+UCRT's answer waits for the VM.
+
+### w2 built (2026-12-03)
+
+ctui's window host on Windows (ctui's src/win/, uncommitted there with the
+rest): win32.c gives the calls of wl.h that vk/host.c and present.c make,
+over a Win32 window, so those two take either; present.c makes a Win32
+surface, host.c's loop waits on a waitable timer and the thread's messages.
+ctui's core loop on Windows waits with MsgWaitForMultipleObjectsEx
+(win/wait.c: the source's handle, the io watches' handles -- a watch's fd is
+a HANDLE's value there --, the messages). term.c, gfx.c and drawn.c build on
+Windows with the terminal's parts off (no terminal there: ctui_init() says
+so); win/hostwin_none.c says there's no ctui host.
+
+Keys go through Windows' translation (WM_CHAR: the layout, dead keys,
+AltGr), a chord that types nothing (ctrl+1) by ToUnicode with shift alone;
+ctrl+letter its control byte, Backspace 0x7f, shift+Tab BACKTAB, as wl.c
+gives them; `base` the US place by scancode. The mouse by cell, a drag kept
+past the window's edge (SetCapture). The frame ours: WM_NCCALCSIZE takes
+Windows' away, WM_NCHITTEST makes the edges resize, a caption drag is
+Windows' own move (its snapping). Scale per monitor (per-monitor DPI aware
+v2). The glyphs the window's font lacks come from Windows' own fonts
+(Segoe UI Symbol first). The screen opens its own window by default on
+Windows, the null driver until w3.
+
+Checked under wine (`tools/win-screen.sh`: sway's private X server, lavapipe,
+tools/winsend.c's SendInput, grim's pictures): the screen as on Linux, Esc,
+`?` (shift through WM_CHAR), a click on the menu bar, the frame's close; 0 %
+of a core idle. The clipboard and drops aren't the screen's on Linux either:
+nothing to port. Not yet seen: the real Windows (the VM: the frame without
+wine's caption, DPI, the console window a double click opens -- w5's), and
+the window's contents while Windows moves or resizes it (its modal loop:
+they follow when it's let go).
 
 ## Inbox
 

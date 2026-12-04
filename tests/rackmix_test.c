@@ -200,9 +200,7 @@ static void test_saved(void) {
                   qr ? (double)qr->params[DAW_RACK_GAIN] : -1.0);
   daw_project_free(q);
   daw_project_free(p);
-  char cmd[700];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     printf("  %s left behind\n", dir);
   }
 }

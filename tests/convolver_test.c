@@ -643,9 +643,7 @@ static void test_files(void) {
   daw_project_free(r);
   daw_project_free(q);
   daw_project_free(p);
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmp);
-  DAW_TEST_ASSERT(system(cmd) == 0, "the scratch folder removed");
+  DAW_TEST_ASSERT(daw_test_rm_rf(tmp) == 0, "the scratch folder removed");
 }
 
 /* the panel's picture: an impulse at the start, at the end reversed */

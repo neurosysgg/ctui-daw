@@ -2,6 +2,42 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 142: w1 and w2, Windows' platform layer and window (2026-12-03)
+
+The user's calls: the UCRT results don't block the port (they decide only
+whether the engine needs libm functions of its own), so the VM kit first
+and the w items meanwhile; the VM has CPU passthrough (a 5800X as it is).
+
+w1 (notes/roadmap.md "w1 built"): src/os/ is the platform layer, every
+call site moved onto it; the codecs cross-built by tools/win-deps.sh (hashes
+pinned); `make WIN=1 test` runs 54 suites under wine, all passing, Linux's
+58 unchanged. Found on the way: Windows' rename refuses to replace, its
+stat has no inode and whole-second mtimes, mingw's opendir stops at
+MAX_PATH (pack_test's deep folders: the layer's own, with `\\?\` past 248),
+winpthreads' clock_nanosleep ignores TIMER_ABSTIME on CLOCK_MONOTONIC (the
+null driver spun: a waitable timer now), a crash under wine waits in
+winedbg unless it's turned off, wine prints its totals with `\r`.
+
+The kit: `tools/winbits.py kit` (libm's 25 functions, and ctui-daw.exe
+rendering seven of the user's projects, each render's data chunk hashed:
+a float WAV's PEAK chunk holds the time). Under wine 7 of 7 the same bits as
+here, once both sides play without plugins (with them here and none there,
+nearly every sample differed).
+
+w2 (notes/roadmap.md "w2 built"): ctui's window host on Win32 (ctui's
+src/win/, behind wl.h's calls; the core loop's wait on Windows' messages and
+handles; term, gfx and drawn building with no terminal), present.c's Win32
+surface, Vulkan's headers and import library from win-deps. The screen in
+ctui-daw.exe: its own window by default, the null driver, Windows' fonts for
+the missing glyphs; cli_screen.c holds the screen's command now (both
+platforms), cli_win.c only play and latency. tools/win-screen.sh drives it
+under wine on a private X server (sway's: river's window manager showed
+nothing without a zone; grim, as XWayland's root is empty) with
+tools/winsend.c's SendInput: the screen as on Linux, keys, `?`, a menu
+click, the frame's close, 0 % idle. tools/screens.py same (menus, bandslp,
+intotrack vary between runs on HEAD too). `make check` passes against
+../ctui; ctui's own 40 suites pass.
+
 ## Session 141: w0, Windows measured (2026-12-02)
 
 Windows (v0.3) begun with w0's measure (notes/roadmap.md "w0 measured").

@@ -1,4 +1,3 @@
-#define _GNU_SOURCE /* memmem */
 #define _POSIX_C_SOURCE 200809L
 #include "import/autosave.h"
 #include "import/files.h"
@@ -6,9 +5,9 @@
 #include "import/smf/smf.h"
 #include "io/cpu.h"
 #include "io/livehint.h"
+#include "os/os.h"
 #include "screen.h"
 #include "screen_internal.h"
-#include <poll.h>
 #include <sys/stat.h>
 
 static void restored(SCREEN *s) {
@@ -53,7 +52,7 @@ void daw_screen_undo(SCREEN *s, int redo) {
 /* where a typed folder goes: ~ for home; a bare name under the
  * projects folder (config.json's "projects", ~/Music/ctui-daw) */
 static void folder_of(const char *typed, char *out, size_t cap) {
-  const char *home = getenv("HOME");
+  const char *home = daw_os_home();
   if (typed[0] == '~' && home) {
     snprintf(out, cap, "%s%s", home, typed + 1);
   } else if (!strchr(typed, '/')) {
@@ -222,7 +221,7 @@ void daw_screen_load_warnings(SCREEN *s, const char *warn) {
     const char *end = strchr(l, '\n');
     const int len = end ? (int)(end - l) : (int)strlen(l);
     ctui_logf(E_WRN, "[DAW:LOAD] %.*s\n", len, l);
-    const int gone = memmem(l, (size_t)len, "missing", 7) != NULL;
+    const int gone = daw_os_memmem(l, (size_t)len, "missing", 7) != NULL;
     if (!n || (gone && !sample)) {
       shown = l;
       shown_len = len;
@@ -508,7 +507,7 @@ void daw_screen_begin_save(SCREEN *s, int as) {
     }
     char root[4096], shown[4096];
     daw_screen_projects_root(root, sizeof root);
-    const char *home = getenv("HOME");
+    const char *home = daw_os_home();
     const size_t hl = home ? strlen(home) : 0;
     if (hl && !strncmp(root, home, hl) && root[hl] == '/') {
       snprintf(shown, sizeof shown, "~%s", root + hl); /* as typed */

@@ -7,7 +7,6 @@
 
 #define _POSIX_C_SOURCE 200809L
 
-#include <dirent.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,36 +18,36 @@
 #include "import/files.h"
 #include "import/pack.h"
 #include "import/project.h"
+#include "os/os.h"
 #include "ui/projects.h"
 
 static char root[256];
 
 static void rm_tree(const char *dir) {
-  DIR *d = opendir(dir);
+  DAW_OS_DIR *d = daw_os_opendir(dir);
   if (!d) {
     return;
   }
-  struct dirent *de;
-  while ((de = readdir(d)) != NULL) {
+  const DAW_OS_DIRENT *de;
+  while ((de = daw_os_readdir(d)) != NULL) {
     if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) {
       continue;
     }
     char full[4400];
     snprintf(full, sizeof full, "%s/%s", dir, de->d_name);
     struct stat s;
-    if (!lstat(full, &s) && S_ISDIR(s.st_mode)) {
+    if (!daw_os_lstat(full, &s) && S_ISDIR(s.st_mode)) {
       rm_tree(full);
     } else {
       unlink(full);
     }
   }
-  closedir(d);
+  daw_os_closedir(d);
   rmdir(dir);
 }
 
 static void stamp(const char *path, time_t t) {
-  const struct timespec ts[2] = {{t, 0}, {t, 0}};
-  utimensat(AT_FDCWD, path, ts, 0);
+  daw_os_set_mtime(path, (int64_t)t);
 }
 
 /* a project of n tracks at bpm saved into root/rel, its project.json at
@@ -79,16 +78,16 @@ static const DAW_PROJ_ENTRY *named(const DAW_PROJECTS *l, const char *name) {
 
 int main(void) {
   snprintf(root, sizeof root, "/tmp/daw-projects-test-%d", (int)getpid());
-  mkdir(root, 0755);
+  daw_os_mkdir(root, 0755);
   const time_t t = 1790000000;
   project("old", 2, 120, t);
   project("new", 5, 150, t + 100);
   project("EP/inside", 1, 90, t + 50);
   char path[600], err[256];
   snprintf(path, sizeof path, "%s/empty", root);
-  mkdir(path, 0755); /* no projects: not a group */
+  daw_os_mkdir(path, 0755); /* no projects: not a group */
   snprintf(path, sizeof path, "%s/Exports", root);
-  mkdir(path, 0755);
+  daw_os_mkdir(path, 0755);
   /* old packed (up to date), new packed then saved again (older) */
   char dir[600], pkg[700];
   snprintf(dir, sizeof dir, "%s/old", root);

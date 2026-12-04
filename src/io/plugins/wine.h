@@ -23,8 +23,34 @@
  * the helper's ends are named as the DAW's (Z:\proc\PID\fd\N), the DAW
  * keeping them until the helper's up. A round trip ~7 us. */
 
-#include <spawn.h>
 #include <stddef.h>
+
+#ifdef _WIN32
+/* Windows runs its plugins itself (w4), never under wine: no prefix, no
+ * module that wants one (wine.c isn't built) */
+static inline int daw_wine_prefix(char *out, size_t cap) {
+  (void)out;
+  (void)cap;
+  return 0;
+}
+static inline int daw_wine_display(char *out, size_t cap) {
+  (void)out;
+  (void)cap;
+  return 0;
+}
+static inline int daw_wine_vst3_dir(char *out, size_t cap) {
+  (void)out;
+  (void)cap;
+  return 0;
+}
+static inline int daw_wine_module(const char *bundle, char *out, size_t cap) {
+  (void)bundle;
+  (void)out;
+  (void)cap;
+  return 0;
+}
+#else
+#include <spawn.h>
 #include <sys/types.h>
 
 /* the prefix ($CTUI_DAW_WINE, else ctui-daw's own) into out; 0 none */
@@ -43,5 +69,6 @@ int daw_wine_module(const char *bundle, char *out, size_t cap);
  * and the prefix's environment; -1 if no prefix, no helper or no wine */
 pid_t daw_wine_spawn(const char *verb, const char *bundle, const char *cid,
                      const char *fds, const posix_spawn_file_actions_t *fa);
+#endif
 
 #endif

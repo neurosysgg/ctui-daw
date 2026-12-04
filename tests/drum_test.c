@@ -212,9 +212,7 @@ static void test_kit_folder(void) {
   }
   daw_folder_free(&f);
   daw_project_free(p);
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     printf("left %s\n", dir);
   }
 }

@@ -352,12 +352,12 @@ static void test_meter(void) {
   free(report);
   daw_project_free(p);
   /* the fuzzer's: a numerator past any unsigned (UB under SAN=1 once) */
-  static const char *HUGE =
+  static const char *HUGE_TS =
       "<Project version=\"1.0\"><Transport><Tempo value=\"120\"/>"
       "<TimeSignature numerator=\"6.66667e62\" denominator=\"1e40\"/>"
       "</Transport><Structure/></Project>";
   report = NULL;
-  p = daw_dawproject_parse(HUGE, strlen(HUGE), RATE, &FAKE, &report, err,
+  p = daw_dawproject_parse(HUGE_TS, strlen(HUGE_TS), RATE, &FAKE, &report, err,
                            sizeof err);
   DAW_TEST_ASSERT(p && p->tempo.segs[0].beats_per_bar == 4 &&
                       p->tempo.segs[0].beat_unit == 4,
@@ -756,7 +756,12 @@ static void test_zip(void) {
   snprintf(path, sizeof path, "%s/t0.zip", dir);
   size_t len;
   char *bytes = file_bytes(path, &len);
-  char *hit = memmem(bytes, len, "stored bytes", 12);
+  char *hit = bytes ? daw_os_memmem(bytes, len, "stored bytes", 12) : NULL;
+  DAW_TEST_ASSERT(hit != NULL, "the stored member's bytes are in the zip");
+  if (!hit) {
+    free(bytes);
+    return;
+  }
   hit[0] = 'S';
   FILE *f = fopen(path, "wb");
   fwrite(bytes, 1, len, f);
@@ -935,9 +940,7 @@ int main(void) {
   test_odd();
   test_zip();
   test_import();
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     return 1;
   }
   return daw_test_summary();

@@ -14,6 +14,7 @@
 #include "io/audio.h"
 #include "io/wav.h"
 #include "offline/sinc.h"
+#include "os/os.h"
 #include "sample_load.h"
 
 /* --- the waveform ------------------------------------------------------- */
@@ -137,11 +138,10 @@ static int peaks_finish(PEAK_BUILD *b) {
 /* --- the cache's names ---------------------------------------------------- */
 
 int daw_clip_cache_dir(char *buf, size_t cap) {
-  const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
-  int n = xdg && *xdg ? snprintf(buf, cap, "%s/ctui-daw/resampled", xdg)
-          : home && *home
-              ? snprintf(buf, cap, "%s/.cache/ctui-daw/resampled", home)
-              : -1;
+  char cache[4000];
+  const int n = daw_os_folder(DAW_OS_CACHE, cache, sizeof cache)
+                    ? snprintf(buf, cap, "%s/ctui-daw/resampled", cache)
+                    : -1;
   return n > 0 && (size_t)n < cap;
 }
 
@@ -156,8 +156,10 @@ int daw_clip_cache_path(const char *path, const char *cache, uint32_t rate,
   for (const char *c = path; *c; c++) {
     h = (h ^ (unsigned char)*c) * 1099511628211ull;
   }
-  const uint64_t more[3] = {(uint64_t)st.st_size, (uint64_t)st.st_mtim.tv_sec,
-                            (uint64_t)st.st_mtim.tv_nsec};
+  struct timespec mt = {0, 0};
+  daw_os_mtime(path, &mt);
+  const uint64_t more[3] = {(uint64_t)st.st_size, (uint64_t)mt.tv_sec,
+                            (uint64_t)mt.tv_nsec};
   for (int i = 0; i < 3; i++) {
     for (int k = 0; k < 8; k++) {
       h = (h ^ ((more[i] >> (8 * k)) & 0xff)) * 1099511628211ull;
@@ -333,7 +335,7 @@ static int convert(const char *path, const char *out, uint32_t rate,
     snprintf(err, errlen, "%s: out of memory", path);
     ok = 0;
   }
-  if (ok && rename(tmp, out) != 0) {
+  if (ok && daw_os_rename(tmp, out) != 0) {
     snprintf(err, errlen, "%s: can't rename", tmp);
     ok = 0;
   }

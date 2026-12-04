@@ -176,7 +176,7 @@ static void test_load(void) {
   }
   char path[512], sub[512];
   snprintf(sub, sizeof sub, "%s/samples", dir);
-  mkdir(sub, 0755);
+  daw_os_mkdir(sub, 0755);
   snprintf(path, sizeof path, "%s/samples/a.wav", dir);
   fx_wav(path, 44100, 4410, 440.0, 0.5, -1);
   snprintf(path, sizeof path, "%s/inst.sfz", dir);

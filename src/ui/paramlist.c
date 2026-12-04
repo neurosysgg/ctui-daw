@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "layout.h"
+#include "os/os.h"
 
 static const char *group_name(const DAW_DEVICE *d, uint32_t g) {
   return d->type->groups && g < d->type->n_groups ? d->type->groups[g] : "";
@@ -34,7 +35,7 @@ static int matches(const DAW_DEVICE *d, uint32_t i, const char *filter) {
   const char *group = group_name(d, d->type->params[i].group);
   for (char *save = NULL, *w = strtok_r(f, " ", &save); w;
        w = strtok_r(NULL, " ", &save)) {
-    if (!strcasestr(name, w) && !strcasestr(group, w)) {
+    if (!daw_os_strcasestr(name, w) && !daw_os_strcasestr(group, w)) {
       return 0;
     }
   }

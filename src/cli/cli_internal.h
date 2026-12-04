@@ -42,15 +42,19 @@ int daw_cli_cmd_map(const char *path);
 /* cli_render.c */
 int daw_cli_cmd_render(int argc, char **argv);
 int daw_cli_cmd_export(int argc, char **argv);
-
-/* cli_play.c */
+/* the bar a tick is in, from 1, and a bar's first tick (play's too) */
+int64_t daw_cli_bar_of(const DAW_PROJECT *p, int64_t tick);
 int64_t daw_cli_bar_tick(const DAW_PROJECT *p, int64_t bar);
 /* --range / --loop's A-B: bar A's start to bar B's end, B included; 0
  * (out untouched) when A is under 1 or B before A */
 int daw_cli_bar_range(const DAW_PROJECT *p, int a, int b, int64_t out[2]);
+
+/* cli_play.c (Windows, until its audio: cli_win.c) */
 int daw_cli_cmd_play(int argc, char **argv);
-int daw_cli_cmd_screen(int argc, char **argv);
 int daw_cli_cmd_latency(int argc, char **argv);
+
+/* cli_screen.c */
+int daw_cli_cmd_screen(int argc, char **argv);
 
 /* cli_plugins.c */
 int daw_cli_cmd_plugins(int argc, char **argv);

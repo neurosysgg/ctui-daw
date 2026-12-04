@@ -3,7 +3,6 @@
 #include "folder.h"
 
 #include <ctype.h>
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +12,7 @@
 
 #include "import/sfz/sfz.h"
 #include "io/audio.h"
+#include "os/os.h"
 #include "sample_load.h"
 
 /* --- names --------------------------------------------------------------- */
@@ -649,15 +649,15 @@ static int kit(DAW_PROJECT *p, ENTRY *e, int n, DAW_FOLDER *out) {
 int daw_folder_load(DAW_PROJECT *p, const char *dir, uint64_t head,
                     DAW_FOLDER *out, char *err, size_t errlen) {
   memset(out, 0, sizeof(*out));
-  DIR *d = opendir(dir);
+  DAW_OS_DIR *d = daw_os_opendir(dir);
   if (!d) {
     snprintf(err, errlen, "%s: can't open it", dir);
     return 0;
   }
   ENTRY *e = NULL;
   size_t n = 0, cap = 0;
-  struct dirent *de;
-  while ((de = readdir(d)) != NULL) {
+  const DAW_OS_DIRENT *de;
+  while ((de = daw_os_readdir(d)) != NULL) {
     if (de->d_name[0] == '.' || !daw_audio_is_audio(de->d_name)) {
       continue;
     }
@@ -677,7 +677,7 @@ int daw_folder_load(DAW_PROJECT *p, const char *dir, uint64_t head,
       n++;
     }
   }
-  closedir(d);
+  daw_os_closedir(d);
   if (n) { /* e is NULL for a folder without audio: qsort wants an array */
     qsort(e, n, sizeof(*e), by_path);
   }

@@ -15,17 +15,17 @@
 #include "import/audio_clip.h"
 #include "import/files.h"
 #include "io/plugins/plugins.h"
+#include "os/os.h"
 #include "screen_internal.h"
 
 /* where frozen (bounced) files go: the project's samples/frozen
  * (/bounced) once it's saved, else $XDG_DATA_HOME/ctui-daw/frozen (a save
  * collects them), as takes */
 static int freeze_dir(const SCREEN *s, const char *sub, char *buf, size_t cap) {
-  const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
-  int n = s->dir[0]       ? snprintf(buf, cap, "%s/samples/%s", s->dir, sub)
-          : xdg && xdg[0] ? snprintf(buf, cap, "%s/ctui-daw/%s", xdg, sub)
-          : home && home[0]
-              ? snprintf(buf, cap, "%s/.local/share/ctui-daw/%s", home, sub)
+  char data[4000];
+  int n = s->dir[0] ? snprintf(buf, cap, "%s/samples/%s", s->dir, sub)
+          : daw_os_folder(DAW_OS_DATA, data, sizeof data)
+              ? snprintf(buf, cap, "%s/ctui-daw/%s", data, sub)
               : -1;
   return n > 0 && (size_t)n < cap;
 }

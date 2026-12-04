@@ -1,5 +1,6 @@
 /build*/
 /ctui-daw
+/ctui-daw.exe
 compile_commands.json
 ctui.log
 /ctui-daw-vst3

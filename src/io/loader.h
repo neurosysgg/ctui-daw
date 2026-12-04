@@ -7,9 +7,10 @@
 /* The screen's slow work off its thread (notes/daw-threads.md
  * u1): a job's run() on the loader's one thread -- a file read, a sample
  * converted, a project loaded -- then its apply() back on the UI thread,
- * which owns the model, when the UI collects it. The fd turns readable
- * while a done job waits: ctui's loop watches it (ctui_io_watch) and its
- * handler calls daw_loader_collect.
+ * which owns the model, when the UI collects it. Its waitable (os.h's
+ * wake: an fd, Windows an event) is set while a done job waits: ctui's
+ * loop watches it (ctui_io_watch) and its handler calls
+ * daw_loader_collect.
  *
  * A job names what it's for (key: a clip's, a device's id); an edit that
  * takes that away meanwhile cancels the key, and the job is freed
@@ -36,8 +37,11 @@ DAW_LOADER *daw_loader_new(void);
  * none applied, the thread ended, l freed */
 void daw_loader_free(DAW_LOADER *l);
 
-/* readable while a done job waits to be collected */
-int daw_loader_fd(const DAW_LOADER *l);
+/* set while a done job waits to be collected: POSIX an fd (readable),
+ * Windows an event's HANDLE; -1 without l */
+intptr_t daw_loader_waitable(const DAW_LOADER *l);
+/* until a done job waits, at most ms (-1: no limit): 1 one does, else 0 */
+int daw_loader_wait(DAW_LOADER *l, int ms);
 
 /* j queued (the loader owns it from here); 0 if l is NULL (j freed) */
 int daw_loader_post(DAW_LOADER *l, DAW_JOB *j);

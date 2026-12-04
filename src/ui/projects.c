@@ -4,7 +4,7 @@
 
 #include "import/pack.h"
 
-#include <dirent.h>
+#include "os/os.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +15,7 @@
 #define GROUP_DEPTH 4
 
 void daw_projects_root(const char *configured, char *out, size_t cap) {
-  const char *home = getenv("HOME");
+  const char *home = daw_os_home();
   if (configured && configured[0]) {
     if (configured[0] == '~' && home) {
       snprintf(out, cap, "%s%s", home, configured + 1);
@@ -39,20 +39,20 @@ static int is_project(const char *dir, struct stat *json) {
 
 /* a folder's files' bytes, its subfolders' too */
 static uint64_t bytes_of(const char *dir, int depth) {
-  DIR *d = opendir(dir);
+  DAW_OS_DIR *d = daw_os_opendir(dir);
   if (!d) {
     return 0;
   }
   uint64_t sum = 0;
-  struct dirent *de;
-  while ((de = readdir(d)) != NULL) {
+  const DAW_OS_DIRENT *de;
+  while ((de = daw_os_readdir(d)) != NULL) {
     if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) {
       continue;
     }
     char full[8200];
     snprintf(full, sizeof full, "%s/%s", dir, de->d_name);
     struct stat s;
-    if (lstat(full, &s) != 0) {
+    if (daw_os_lstat(full, &s) != 0) {
       continue;
     }
     if (S_ISDIR(s.st_mode) && depth < 8) {
@@ -61,20 +61,20 @@ static uint64_t bytes_of(const char *dir, int depth) {
       sum += (uint64_t)s.st_size;
     }
   }
-  closedir(d);
+  daw_os_closedir(d);
   return sum;
 }
 
 /* the projects under a folder (folders and lone packages), its newest
  * one's time into *newest */
 static size_t projects_in(const char *dir, int depth, int64_t *newest) {
-  DIR *d = opendir(dir);
+  DAW_OS_DIR *d = daw_os_opendir(dir);
   if (!d) {
     return 0;
   }
   size_t n = 0;
-  struct dirent *de;
-  while ((de = readdir(d)) != NULL) {
+  const DAW_OS_DIRENT *de;
+  while ((de = daw_os_readdir(d)) != NULL) {
     if (de->d_name[0] == '.') {
       continue;
     }
@@ -87,8 +87,8 @@ static size_t projects_in(const char *dir, int depth, int64_t *newest) {
     if (S_ISDIR(s.st_mode)) {
       if (is_project(full, &json)) {
         n++;
-        if (json.st_mtim.tv_sec > *newest) {
-          *newest = json.st_mtim.tv_sec;
+        if (json.st_mtime > *newest) {
+          *newest = json.st_mtime;
         }
       } else if (depth < GROUP_DEPTH) {
         n += projects_in(full, depth + 1, newest);
@@ -98,13 +98,13 @@ static size_t projects_in(const char *dir, int depth, int64_t *newest) {
       if (daw_pack_beside(full, beside, sizeof beside) &&
           !is_project(beside, &json)) {
         n++;
-        if (s.st_mtim.tv_sec > *newest) {
-          *newest = s.st_mtim.tv_sec;
+        if (s.st_mtime > *newest) {
+          *newest = s.st_mtime;
         }
       }
     }
   }
-  closedir(d);
+  daw_os_closedir(d);
   return n;
 }
 
@@ -152,13 +152,13 @@ int daw_projects_open(DAW_PROJECTS *l, const char *root, const char *path,
   if (path != l->path) {
     snprintf(l->path, sizeof l->path, "%s", path);
   }
-  DIR *d = opendir(l->path);
+  DAW_OS_DIR *d = daw_os_opendir(l->path);
   if (!d) {
     l->cursor = l->scroll = 0;
     return 0;
   }
-  struct dirent *de;
-  while ((de = readdir(d)) != NULL) {
+  const DAW_OS_DIRENT *de;
+  while ((de = daw_os_readdir(d)) != NULL) {
     if (de->d_name[0] == '.') {
       continue;
     }
@@ -178,7 +178,7 @@ int daw_projects_open(DAW_PROJECTS *l, const char *root, const char *path,
       ; /* gone, or a broken link */
     } else if (S_ISDIR(s.st_mode) && is_project(e->path, &json)) {
       e->kind = DAW_PROJ_FOLDER;
-      e->mtime = json.st_mtim.tv_sec;
+      e->mtime = json.st_mtime;
       e->bytes = bytes_of(e->path, 0);
       char err[256], pkg[4200];
       e->has_info = daw_project_peek(e->path, &e->info, err, sizeof err);
@@ -186,7 +186,7 @@ int daw_projects_open(DAW_PROJECTS *l, const char *root, const char *path,
       struct stat ps;
       if (stat(pkg, &ps) == 0) {
         e->packed = 1;
-        e->stale = json.st_mtim.tv_sec > ps.st_mtim.tv_sec;
+        e->stale = json.st_mtime > ps.st_mtime;
       }
       keep = 1;
     } else if (S_ISDIR(s.st_mode)) {
@@ -198,7 +198,7 @@ int daw_projects_open(DAW_PROJECTS *l, const char *root, const char *path,
       keep = daw_pack_beside(e->path, beside, sizeof beside) &&
              !is_project(beside, &json);
       e->kind = DAW_PROJ_PACKAGE;
-      e->mtime = s.st_mtim.tv_sec;
+      e->mtime = s.st_mtime;
       e->bytes = (uint64_t)s.st_size;
       daw_pack_beside(de->d_name, e->name, sizeof e->name); /* its name */
     }
@@ -208,7 +208,7 @@ int daw_projects_open(DAW_PROJECTS *l, const char *root, const char *path,
     }
     free(e);
   }
-  closedir(d);
+  daw_os_closedir(d);
   sort_by = l->sort;
   if (l->e && l->n) {
     qsort(l->e, l->n, sizeof *l->e, by_order);

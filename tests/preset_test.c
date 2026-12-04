@@ -302,9 +302,7 @@ static void test_files(void) {
       !daw_preset_save(d, where, "..", path, sizeof path, err, sizeof err),
       "no name: refused (%s)", err);
   daw_project_free(p);
-  char cmd[700];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-  DAW_TEST_ASSERT(system(cmd) == 0, "(cleaned up)");
+  DAW_TEST_ASSERT(daw_test_rm_rf(dir) == 0, "(cleaned up)");
 }
 
 /* folding (d10a): a folded device and its folded groups saved by name

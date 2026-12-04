@@ -6,7 +6,7 @@
 #include "files.h"
 #include "zip.h"
 
-#include <dirent.h>
+#include "os/os.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -236,16 +236,16 @@ static int add_dir(GZ *g, const char *dir, const char *rel, const char *top,
                    DAW_PACK_STATS *st, char *err, size_t errlen) {
   char here[4096];
   snprintf(here, sizeof here, "%s%s%s", dir, rel[0] ? "/" : "", rel);
-  DIR *d = opendir(here);
+  DAW_OS_DIR *d = daw_os_opendir(here);
   if (!d) {
     snprintf(err, errlen, "%s: %s", here, strerror(errno));
     return 0;
   }
   char **names = NULL;
   size_t n = 0;
-  struct dirent *de;
+  const DAW_OS_DIRENT *de;
   int ok = 1;
-  while (ok && (de = readdir(d)) != NULL) {
+  while (ok && (de = daw_os_readdir(d)) != NULL) {
     /* dot files (the live hint's, an editor's) and half-written files
      * aren't the project's */
     if (de->d_name[0] == '.' || daw_file_has_ext(de->d_name, ".tmp") ||
@@ -260,7 +260,7 @@ static int add_dir(GZ *g, const char *dir, const char *rel, const char *top,
       n += ok;
     }
   }
-  closedir(d);
+  daw_os_closedir(d);
   if (!ok) {
     snprintf(err, errlen, "out of memory");
   }
@@ -276,7 +276,7 @@ static int add_dir(GZ *g, const char *dir, const char *rel, const char *top,
     if (stat(full, &s) != 0) {
       continue; /* gone meanwhile, or a broken link */
     }
-    if (S_ISDIR(s.st_mode) && !lstat(full, &l) && S_ISLNK(l.st_mode)) {
+    if (S_ISDIR(s.st_mode) && !daw_os_lstat(full, &l) && daw_os_is_link(&l)) {
       /* a link to a file goes in as the file; to a folder it could take
        * anything, a library or the whole home, or never end */
       snprintf(err, errlen, "%s is a link to a folder: not packed", sub);
@@ -286,7 +286,7 @@ static int add_dir(GZ *g, const char *dir, const char *rel, const char *top,
     if (S_ISDIR(s.st_mode)) {
       char slashed[4402];
       snprintf(slashed, sizeof slashed, "%s/", in_tar);
-      entry(g, slashed, '5', 0, (uint64_t)s.st_mtim.tv_sec, 0755);
+      entry(g, slashed, '5', 0, (uint64_t)s.st_mtime, 0755);
       ok = add_dir(g, dir, sub, top, st, err, errlen);
       continue;
     }
@@ -299,7 +299,7 @@ static int add_dir(GZ *g, const char *dir, const char *rel, const char *top,
       ok = 0;
       break;
     }
-    entry(g, in_tar, '0', (uint64_t)s.st_size, (uint64_t)s.st_mtim.tv_sec,
+    entry(g, in_tar, '0', (uint64_t)s.st_size, (uint64_t)s.st_mtime,
           s.st_mode & 0111 ? 0755 : 0644);
     unsigned char buf[65536];
     uint64_t left = (uint64_t)s.st_size;
@@ -362,8 +362,7 @@ int daw_pack_write(const char *dir, const char *out, DAW_PACK_STATS *st,
   char topdir[1100];
   snprintf(topdir, sizeof topdir, "%s/", name);
   struct stat s;
-  entry(&g, topdir, '5', 0, stat(dir, &s) ? 0 : (uint64_t)s.st_mtim.tv_sec,
-        0755);
+  entry(&g, topdir, '5', 0, stat(dir, &s) ? 0 : (uint64_t)s.st_mtime, 0755);
   int ok = add_dir(&g, top, "", name, st, err, errlen);
   static const char end[1024];
   gz_put(&g, end, sizeof end); /* the end of the archive: two zero blocks */
@@ -375,7 +374,7 @@ int daw_pack_write(const char *dir, const char *out, DAW_PACK_STATS *st,
   }
   const int was = ok;
   ok = !fclose(g.out) && ok;
-  if (!ok || rename(tmp, out)) {
+  if (!ok || daw_os_rename(tmp, out)) {
     if (was) {
       snprintf(err, errlen, "%s: %s", out, strerror(errno));
     }
@@ -503,8 +502,7 @@ static void close_file(TAR *t) {
     fail(t, strerror(errno), "a file of the package");
   }
   t->f = NULL;
-  const struct timespec ts[2] = {{(time_t)t->mtime, 0}, {(time_t)t->mtime, 0}};
-  utimensat(AT_FDCWD, t->file, ts, 0);
+  daw_os_set_mtime(t->file, (int64_t)t->mtime);
 }
 
 static int tar_header(TAR *t) {
@@ -822,14 +820,14 @@ static int unpack(SRC *s, const char *dir, DAW_PACK_STATS *st, char *err,
   DAW_PACK_STATS mine = {0};
   st = st ? st : &mine;
   *st = (DAW_PACK_STATS){0};
-  DIR *d = opendir(dir);
+  DAW_OS_DIR *d = daw_os_opendir(dir);
   if (d) {
-    struct dirent *de;
+    const DAW_OS_DIRENT *de;
     int empty = 1;
-    while (empty && (de = readdir(d)) != NULL) {
+    while (empty && (de = daw_os_readdir(d)) != NULL) {
       empty = !strcmp(de->d_name, ".") || !strcmp(de->d_name, "..");
     }
-    closedir(d);
+    daw_os_closedir(d);
     if (!empty) {
       snprintf(err, errlen, "%s: not empty", dir);
       return 0;
@@ -885,26 +883,26 @@ int daw_pack_read_mem(const unsigned char *data, size_t n, const char *dir,
 
 /* a work folder's contents removed (an unpack cut short) */
 static void clear(const char *dir) {
-  DIR *d = opendir(dir);
+  DAW_OS_DIR *d = daw_os_opendir(dir);
   if (!d) {
     return;
   }
-  struct dirent *de;
-  while ((de = readdir(d)) != NULL) {
+  const DAW_OS_DIRENT *de;
+  while ((de = daw_os_readdir(d)) != NULL) {
     if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) {
       continue;
     }
     char full[8200];
     snprintf(full, sizeof full, "%s/%s", dir, de->d_name);
     struct stat s;
-    if (!lstat(full, &s) && S_ISDIR(s.st_mode)) {
+    if (!daw_os_lstat(full, &s) && S_ISDIR(s.st_mode)) {
       clear(full);
       rmdir(full);
     } else {
       unlink(full);
     }
   }
-  closedir(d);
+  daw_os_closedir(d);
 }
 
 int daw_pack_unpacked(const char *pkg, char *dir, size_t cap, char *err,
@@ -959,7 +957,7 @@ int daw_pack_open_beside(const char *pkg, char *dir, size_t cap, char *err,
     return 0;
   }
   rmdir(dir); /* an empty one in the way */
-  if (rename(part, dir)) {
+  if (daw_os_rename(part, dir)) {
     snprintf(err, errlen, "%s: %s", dir, strerror(errno));
     clear(part);
     rmdir(part);

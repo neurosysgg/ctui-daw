@@ -13,16 +13,21 @@ code, the calls, w0-w5; w0's measure in "w0 measured": what to shim, and
 the goldens held under wine):
 
 - [ ] the bits on the real UCRT: wine's libm differs from glibc's by an
-  ulp (sin, cos, tan, log10, hypot...), the renders didn't move under wine;
-  a libm comparison and a render harness run on the user's VM decide
+  ulp (sin, cos, tan, log10, hypot...), the renders didn't move under wine
+  (7 of 7 of the user's projects the same bits, the codecs real). The kit is
+  ready for the user's VM: `tools/winbits.py kit` (build/winbits/
+  winbits-kit.zip: run.bat there, results.txt and results.bin back;
+  `tools/winbits.py compare build/winbits/linux.bin results.bin`). Its
+  run.ps1 hasn't run anywhere yet (no PowerShell here or in wine). Decides
   whether the engine needs libm functions of its own
-- [ ] w1 the platform layer (threads, time, spawn / pipes / shared
-  memory, dlopen, folders, UTF-8 paths, aligned memory, the stat fields;
-  the codecs cross-built; the tests' `rm -rf` as a function)
-- [ ] w2 the window (ctui's CTUI_HOST on Win32 + Vulkan; g4's frame)
-- [ ] w3 audio and MIDI (WASAPI, ASIO; WinMM)
-- [ ] w4 plugins (the helper on Windows, the scan, the editors)
-- [ ] w5 the build, and the user's VM by hand
+- [ ] w3 audio and MIDI (WASAPI, ASIO; WinMM; MMCSS for the realtime
+  threads; then play and latency in place of cli_win.c's)
+- [ ] w4 plugins (the helper on Windows: spawn, pipes, shared memory,
+  LoadLibrary; the scan, the editors)
+- [ ] w5 the build, and the user's VM by hand (the console window a
+  double click opens: a GUI program, or FreeConsole when started bare; w2's
+  window there: its frame without wine's caption, DPI, a move or resize's
+  contents -- notes/roadmap.md "w2 built")
 
 ## v0.2.0-beta: out (2026-12-02)
 

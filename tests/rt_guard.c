@@ -12,16 +12,27 @@ void *__real_malloc(size_t n);
 void *__real_calloc(size_t n, size_t size);
 void *__real_realloc(void *p, size_t n);
 void __real_free(void *p);
+#ifdef _WIN32
+/* UCRT's aligned memory (os_win.c's daw_os_aligned_alloc) */
+void *__real__aligned_malloc(size_t n, size_t align);
+void __real__aligned_free(void *p);
+#else
 void *__real_aligned_alloc(size_t align, size_t n);
 int __real_posix_memalign(void **p, size_t align, size_t n);
+#endif
 int __real_pthread_mutex_lock(pthread_mutex_t *m);
 
 void *__wrap_malloc(size_t n);
 void *__wrap_calloc(size_t n, size_t size);
 void *__wrap_realloc(void *p, size_t n);
 void __wrap_free(void *p);
+#ifdef _WIN32
+void *__wrap__aligned_malloc(size_t n, size_t align);
+void __wrap__aligned_free(void *p);
+#else
 void *__wrap_aligned_alloc(size_t align, size_t n);
 int __wrap_posix_memalign(void **p, size_t align, size_t n);
+#endif
 int __wrap_pthread_mutex_lock(pthread_mutex_t *m);
 
 static void check(void) {
@@ -68,6 +79,20 @@ void __wrap_free(void *p) {
   __real_free(p);
 }
 
+#ifdef _WIN32
+void *__wrap__aligned_malloc(size_t n, size_t align) {
+  check();
+  if (refused()) {
+    return NULL;
+  }
+  return __real__aligned_malloc(n, align);
+}
+
+void __wrap__aligned_free(void *p) {
+  check();
+  __real__aligned_free(p);
+}
+#else
 void *__wrap_aligned_alloc(size_t align, size_t n) {
   check();
   if (refused()) {
@@ -80,6 +105,7 @@ int __wrap_posix_memalign(void **p, size_t align, size_t n) {
   check();
   return __real_posix_memalign(p, align, n);
 }
+#endif
 
 int __wrap_pthread_mutex_lock(pthread_mutex_t *m) {
   check();

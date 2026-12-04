@@ -4,7 +4,6 @@
 #include "io/livehint.h"
 #include "screen.h"
 #include "screen_internal.h"
-#include <poll.h>
 #include <sys/stat.h>
 
 /* a press or the wheel on a frozen track's devices or notes (d9e):

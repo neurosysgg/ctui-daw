@@ -7,7 +7,6 @@
 #include "project.h"
 #include "project_internal.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +15,7 @@
 #include <unistd.h>
 
 #include "files.h"
+#include "os/os.h"
 #include "json/json.h"
 
 int daw_project_is(const char *path, char *dir, size_t cap) {
@@ -37,16 +37,16 @@ int daw_project_is(const char *path, char *dir, size_t cap) {
 }
 
 int daw_folder_used(const char *path) {
-  DIR *d = opendir(path);
+  DAW_OS_DIR *d = daw_os_opendir(path);
   if (!d) {
     return 0;
   }
-  const struct dirent *e;
+  const DAW_OS_DIRENT *e;
   int used = 0;
-  while (!used && (e = readdir(d))) {
+  while (!used && (e = daw_os_readdir(d))) {
     used = strcmp(e->d_name, ".") && strcmp(e->d_name, "..");
   }
-  closedir(d);
+  daw_os_closedir(d);
   return used;
 }
 
@@ -61,9 +61,9 @@ static void prune_states(const char *dir, const char *text, const char *bak) {
   }
   char folder[4096];
   snprintf(folder, sizeof folder, "%s/%s", dir, PLUGINS);
-  DIR *dp = opendir(folder);
-  struct dirent *e;
-  while (dp && (e = readdir(dp))) {
+  DAW_OS_DIR *dp = daw_os_opendir(folder);
+  const DAW_OS_DIRENT *e;
+  while (dp && (e = daw_os_readdir(dp))) {
     size_t n = strlen(e->d_name), x = strlen(STATE_EXT);
     char quoted[600], file[4096 + 300];
     if (n <= x || strcmp(e->d_name + n - x, STATE_EXT) ||
@@ -77,7 +77,7 @@ static void prune_states(const char *dir, const char *text, const char *bak) {
     }
   }
   if (dp) {
-    closedir(dp);
+    daw_os_closedir(dp);
   }
   free(before);
 }

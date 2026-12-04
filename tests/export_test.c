@@ -5,7 +5,6 @@
  * loudness normalized to, another rate, a range, dither the same twice,
  * FLAC, an unfinished export's files gone */
 
-#include <dirent.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +17,7 @@
 #include "engine/render.h"
 #include "io/export.h"
 #include "io/wav.h"
+#include "os/os.h"
 
 #define BEAT DAW_PPQN
 
@@ -306,13 +306,13 @@ static void test_unfinished(DAW_PROJECT *p) {
   DAW_TEST_ASSERT(!stat(f, &st) && st.st_size > 9, "finished: replaced");
   unlink(f);
   /* what's left beside it */
-  DIR *d = opendir(dir);
+  DAW_OS_DIR *d = daw_os_opendir(dir);
   int parts = 0;
-  for (struct dirent *e; d && (e = readdir(d));) {
+  for (const DAW_OS_DIRENT *e; d && (e = daw_os_readdir(d));) {
     parts += strstr(e->d_name, ".part") != NULL;
   }
   if (d) {
-    closedir(d);
+    daw_os_closedir(d);
   }
   DAW_TEST_ASSERT(!parts, "no part file left");
 }
@@ -336,9 +336,7 @@ int main(void) {
   test_rate_and_range(p);
   test_unfinished(p);
   daw_project_free(p);
-  char cmd[128];
-  snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     printf("    (%s left)\n", dir);
   }
   return daw_test_summary();

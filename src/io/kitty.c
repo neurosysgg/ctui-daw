@@ -1,29 +1,19 @@
 #define _POSIX_C_SOURCE 200809L
 #include "io/kitty.h"
 
+#include <stdio.h>
+#include <string.h>
+
+#ifndef _WIN32
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
-#include <stdio.h>
-#include <string.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-
-extern char **environ;
-
-#define TIMEOUT_MS 5000
-#define OUT_CAP 512 /* 18 lines of 8 */
-
-static const char PALETTE_PY[] =
-    "from kitty.cli import create_default_opts\n"
-    "o = create_default_opts()\n"
-    "for n in ['color%d' % i for i in range(16)] + ['foreground', "
-    "'background']:\n"
-    "    c = getattr(o, n)\n"
-    "    print('#%02x%02x%02x' % (c.red, c.green, c.blue))\n";
+#endif
 
 static int hex(char c) {
   return c >= '0' && c <= '9'   ? c - '0'
@@ -57,6 +47,26 @@ int daw_kitty_palette_parse(const char *out, size_t n,
   memcpy(pal, p, sizeof p);
   return 1;
 }
+
+#ifdef _WIN32
+int daw_kitty_palette(uint32_t pal[DAW_KITTY_COLOURS], char *why, size_t cap) {
+  (void)pal;
+  snprintf(why, cap, "no kitty on Windows");
+  return 0;
+}
+#else
+extern char **environ;
+
+#define TIMEOUT_MS 5000
+#define OUT_CAP 512 /* 18 lines of 8 */
+
+static const char PALETTE_PY[] =
+    "from kitty.cli import create_default_opts\n"
+    "o = create_default_opts()\n"
+    "for n in ['color%d' % i for i in range(16)] + ['foreground', "
+    "'background']:\n"
+    "    c = getattr(o, n)\n"
+    "    print('#%02x%02x%02x' % (c.red, c.green, c.blue))\n";
 
 static long long now_ms(void) {
   struct timespec t;
@@ -122,3 +132,4 @@ int daw_kitty_palette(uint32_t pal[DAW_KITTY_COLOURS], char *why, size_t cap) {
   }
   return 1;
 }
+#endif

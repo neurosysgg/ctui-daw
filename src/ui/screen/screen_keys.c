@@ -4,7 +4,6 @@
 #include "io/livehint.h"
 #include "screen.h"
 #include "screen_internal.h"
-#include <poll.h>
 #include <sys/stat.h>
 
 static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {

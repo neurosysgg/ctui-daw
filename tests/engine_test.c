@@ -180,6 +180,21 @@ static int16_t *play_song(DAW_PROJECT *p, size_t total, uint32_t block,
 
 static void sleep_ms(int ms);
 
+/* until the ahead side's caught up, at most 5 s (by the clock: a sleep of
+ * 0 is a syscall's time on Linux, next to nothing under wine) */
+static void wait_ready(DAW_ENGINE *e) {
+  struct timespec t0, t;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  while (!daw_engine_ahead_ready(e)) {
+    sleep_ms(0);
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    if ((t.tv_sec - t0.tv_sec) * 1000000000L + (t.tv_nsec - t0.tv_nsec) >
+        5000000000L) {
+      break;
+    }
+  }
+}
+
 /* a3: the ahead side on a thread of its own, ms ahead: the song played
  * in cycles of block (each when it's caught up, so none finds a record
  * missing) into total frames and the window more -- what came before the
@@ -201,9 +216,7 @@ static int16_t *play_ahead(DAW_PROJECT *p, size_t total, uint32_t block,
   *late = 0;
   for (size_t done = 0; done < all;) {
     const uint32_t k = all - done < block ? (uint32_t)(all - done) : block;
-    for (int spin = 0; !daw_engine_ahead_ready(e) && spin < 100000; spin++) {
-      sleep_ms(0);
-    }
+    wait_ready(e);
     *late |= !daw_engine_ahead_ready(e);
     process(e, buf, k);
     daw_pcm16(buf, pcm + done * 2, (size_t)k * 2);
@@ -884,9 +897,7 @@ static void test_handover(void) {
   const uint32_t w = daw_engine_window(e);
   int heard_at = -1, gone = -1;
   for (int k = 0; k < 400; k++) {
-    for (int spin = 0; !daw_engine_ahead_ready(e) && spin < 100000; spin++) {
-      sleep_ms(0);
-    }
+    wait_ready(e);
     if (k == 20) {
       const DAW_MIDI_EVENT on = {0, DAW_MIDI_NOTE_ON, 0, 60, 1.0f, 0, 0, NULL};
       daw_engine_midi(e, &on, 1);
@@ -920,9 +931,7 @@ static void test_handover(void) {
   const DAW_MIDI_EVENT off = {0, DAW_MIDI_NOTE_OFF, 0, 60, 0.0f, 0, 0, NULL};
   daw_engine_midi(e, &off, 1);
   for (int k = 0; k < 41; k++) {
-    for (int spin = 0; !daw_engine_ahead_ready(e) && spin < 100000; spin++) {
-      sleep_ms(0);
-    }
+    wait_ready(e);
     if (k == 40) {
       const DAW_MIDI_EVENT on = {0, DAW_MIDI_NOTE_ON, 0, 64, 1.0f, 0, 0, NULL};
       daw_engine_midi(e, &on, 1);

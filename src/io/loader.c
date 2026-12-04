@@ -1,12 +1,10 @@
-#define _GNU_SOURCE /* eventfd */
-
 #include "loader.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
-#include <sys/eventfd.h>
-#include <unistd.h>
+
+#include "os/os.h"
 
 struct DAW_LOADER {
   pthread_t thread;
@@ -15,7 +13,7 @@ struct DAW_LOADER {
   DAW_JOB *queue, *queue_end; /* to run */
   DAW_JOB *running;
   DAW_JOB *done, *done_end; /* to apply */
-  int fd;                   /* eventfd: done jobs waiting */
+  DAW_OS_WAKE *ready;       /* done jobs waiting */
   int stop;
 };
 
@@ -60,8 +58,7 @@ static void *run(void *arg) {
     pthread_mutex_lock(&l->lock);
     l->running = NULL;
     push(&l->done, &l->done_end, j);
-    const uint64_t one = 1;
-    (void)!write(l->fd, &one, sizeof one);
+    daw_os_wake_signal(l->ready);
   }
   pthread_mutex_unlock(&l->lock);
   return NULL;
@@ -72,8 +69,8 @@ DAW_LOADER *daw_loader_new(void) {
   if (!l) {
     return NULL;
   }
-  l->fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-  if (l->fd < 0) {
+  l->ready = daw_os_wake_new();
+  if (!l->ready) {
     free(l);
     return NULL;
   }
@@ -82,7 +79,7 @@ DAW_LOADER *daw_loader_new(void) {
   if (pthread_create(&l->thread, NULL, run, l) != 0) {
     pthread_cond_destroy(&l->wake);
     pthread_mutex_destroy(&l->lock);
-    close(l->fd);
+    daw_os_wake_free(l->ready);
     free(l);
     return NULL;
   }
@@ -116,11 +113,17 @@ void daw_loader_free(DAW_LOADER *l) {
   free_list(l->done);
   pthread_cond_destroy(&l->wake);
   pthread_mutex_destroy(&l->lock);
-  close(l->fd);
+  daw_os_wake_free(l->ready);
   free(l);
 }
 
-int daw_loader_fd(const DAW_LOADER *l) { return l ? l->fd : -1; }
+intptr_t daw_loader_waitable(const DAW_LOADER *l) {
+  return l ? daw_os_wake_waitable(l->ready) : -1;
+}
+
+int daw_loader_wait(DAW_LOADER *l, int ms) {
+  return l && daw_os_wake_wait(l->ready, ms);
+}
 
 int daw_loader_post(DAW_LOADER *l, DAW_JOB *j) {
   if (!l) {
@@ -161,8 +164,7 @@ size_t daw_loader_collect(DAW_LOADER *l, void *ui) {
   if (!l) {
     return 0;
   }
-  uint64_t n;
-  (void)!read(l->fd, &n, sizeof n);
+  daw_os_wake_drain(l->ready);
   pthread_mutex_lock(&l->lock);
   DAW_JOB *j = l->done;
   l->done = l->done_end = NULL;

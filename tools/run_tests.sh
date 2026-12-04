@@ -32,7 +32,7 @@ for t in "$@"; do
 	n=$(basename "$t")
 	read -r rc ms < "$out/$n.rc" 2>/dev/null || rc="?" ms=0
 	# daw_test.h's last line: "N passed, M failed"
-	last=$(tail -n 1 "$out/$n.out")
+	last=$(tail -n 1 "$out/$n.out" | tr -d '\r') # wine's lines end in CR LF
 	last=${last#-- }
 	last=${last% --}
 	case $last in

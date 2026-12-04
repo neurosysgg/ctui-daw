@@ -1,13 +1,10 @@
-#define _GNU_SOURCE /* syscall() */
 #include "pool.h"
 
-#include <limits.h>
-#include <linux/futex.h>
 #include <pthread.h>
 #include <stdlib.h>
-#include <sys/syscall.h>
 #include <time.h>
-#include <unistd.h>
+
+#include "os/thread.h"
 
 /* how long a worker spins for the next job before it sleeps (ns): a
  * block's next process comes within a block's time while rendering */
@@ -50,14 +47,6 @@ struct DAW_POOL {
   } *workers;
 };
 
-static void futex_wait(_Atomic uint32_t *w, uint32_t old) {
-  syscall(SYS_futex, (uint32_t *)w, FUTEX_WAIT_PRIVATE, old, NULL, NULL, 0);
-}
-
-static void futex_wake_all(_Atomic uint32_t *w) {
-  syscall(SYS_futex, (uint32_t *)w, FUTEX_WAKE_PRIVATE, INT_MAX, NULL, NULL, 0);
-}
-
 static void nap(void) {
   const struct timespec ts = {0, 20000};
   nanosleep(&ts, NULL);
@@ -66,7 +55,7 @@ static void nap(void) {
 static void *work(void *v) {
   struct WORKER *w = v;
   DAW_POOL *p = w->pool;
-  atomic_store(&w->tid, (int)syscall(SYS_gettid));
+  atomic_store(&w->tid, daw_os_tid());
   if (p->start) {
     p->start(p->start_user, w->i);
   }
@@ -78,7 +67,7 @@ static void *work(void *v) {
     if (w->i >= use) {
       /* not in use: parked until daw_pool_use, the jobs meanwhile not
        * its own */
-      futex_wait(&p->use, use);
+      daw_os_futex_wait(&p->use, use);
       slept = daw_pool_now();
       seen = atomic_load(&p->gen);
       continue;
@@ -107,7 +96,7 @@ static void *work(void *v) {
                    atomic_load_explicit(&p->resting, memory_order_relaxed)) {
           atomic_fetch_add(&p->sleepers, 1);
           if (atomic_load(&p->gen) == seen && !atomic_load(&p->quit)) {
-            futex_wait(&p->gen, seen);
+            daw_os_futex_wait(&p->gen, seen);
           }
           atomic_fetch_sub(&p->sleepers, 1);
           slept = daw_pool_now();
@@ -172,8 +161,8 @@ void daw_pool_free(DAW_POOL *p) {
   }
   atomic_store(&p->quit, 1);
   atomic_fetch_add(&p->gen, 1);
-  futex_wake_all(&p->gen);
-  futex_wake_all(&p->use);
+  daw_os_futex_wake_all(&p->gen);
+  daw_os_futex_wake_all(&p->use);
   for (unsigned i = 1; i < p->n; i++) {
     pthread_join(p->workers[i].thread, NULL);
   }
@@ -195,7 +184,7 @@ void daw_pool_wake(DAW_POOL *p) {
   }
   atomic_store_explicit(&p->resting, 0, memory_order_relaxed);
   if (atomic_load(&p->sleepers)) {
-    futex_wake_all(&p->gen);
+    daw_os_futex_wake_all(&p->gen);
   }
 }
 
@@ -205,9 +194,11 @@ void daw_pool_rest(DAW_POOL *p) {
   }
 }
 
-void daw_pool_sleep(_Atomic uint32_t *w, uint32_t old) { futex_wait(w, old); }
+void daw_pool_sleep(_Atomic uint32_t *w, uint32_t old) {
+  daw_os_futex_wait(w, old);
+}
 
-void daw_pool_ring(_Atomic uint32_t *w) { futex_wake_all(w); }
+void daw_pool_ring(_Atomic uint32_t *w) { daw_os_futex_wake_all(w); }
 
 unsigned daw_pool_threads(const DAW_POOL *p) { return p ? p->n : 1; }
 
@@ -223,7 +214,7 @@ unsigned daw_pool_run(DAW_POOL *p, void (*fn)(void *arg, unsigned i),
   atomic_store(&p->open, 1);
   atomic_fetch_add(&p->gen, 1);
   if (atomic_load(&p->sleepers)) {
-    futex_wake_all(&p->gen);
+    daw_os_futex_wake_all(&p->gen);
   }
   fn(arg, 0);
   atomic_store(&p->open, 0);
@@ -240,7 +231,7 @@ void daw_pool_use(DAW_POOL *p, unsigned threads) {
   }
   const uint32_t use = threads < 1 ? 1 : threads > p->n ? p->n : threads;
   if (atomic_exchange(&p->use, use) < use) {
-    futex_wake_all(&p->use); /* the parked ones wanted again */
+    daw_os_futex_wake_all(&p->use); /* the parked ones wanted again */
   }
 }
 

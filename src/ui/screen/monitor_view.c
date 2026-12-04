@@ -6,6 +6,7 @@
 
 #include "screen_internal.h"
 
+#include "os/os.h"
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -105,7 +106,7 @@ static int image(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_MON *m,
   } else {
     /* the other file: kitty may not have read the last one yet */
     mon_path(slot, !m->flip, path, sizeof path);
-    mkdir(ctui_drawn_dir(), 0700);
+    daw_os_mkdir(ctui_drawn_dir(), 0700);
     if (daw_mon_png_write(path, m->rgba, w, h) != 0) {
       return 0;
     }

@@ -10,6 +10,7 @@
 
 #include "engine/adapt.h"
 #include "io/livehint.h"
+#include "os/os.h"
 
 /* The live pool's count (notes/daw-threads.md p3): adapt.h's
  * arithmetic -- one thread until a cycle nears the deadline, every
@@ -104,8 +105,8 @@ static void test_hint(void) {
   snprintf(cache, sizeof cache, "%s/cache", root);
   snprintf(song, sizeof song, "%s/Song", root);
   snprintf(other, sizeof other, "%s/Other", root);
-  mkdir(song, 0755);
-  mkdir(other, 0755);
+  daw_os_mkdir(song, 0755);
+  daw_os_mkdir(other, 0755);
   const char *was = getenv("XDG_CACHE_HOME");
   char *saved = was ? strdup(was) : NULL;
   setenv("XDG_CACHE_HOME", cache, 1);
@@ -126,18 +127,18 @@ static void test_hint(void) {
   DAW_TEST_ASSERT(daw_live_hint(song, 64, 8) == 1, "one: the last saved");
 
   /* the file found by its name: the only one in live/ */
-  char dir[600], cmd[1400], path[1200];
+  char dir[600], path[1200];
   snprintf(dir, sizeof dir, "%s/ctui-daw/live", cache);
-  snprintf(cmd, sizeof cmd, "ls %s", dir);
-  FILE *ls = popen(cmd, "r");
   char name[256] = "";
-  if (ls) {
-    if (!fgets(name, sizeof name, ls)) {
-      name[0] = '\0';
+  DAW_OS_DIR *ls = daw_os_opendir(dir);
+  for (const DAW_OS_DIRENT *e; ls && (e = daw_os_readdir(ls));) {
+    if (e->d_name[0] != '.') {
+      snprintf(name, sizeof name, "%s", e->d_name);
     }
-    pclose(ls);
   }
-  name[strcspn(name, "\n")] = '\0';
+  if (ls) {
+    daw_os_closedir(ls);
+  }
   snprintf(path, sizeof path, "%s/%s", dir, name);
   write_file(path, "{\"project\": \"/somewhere/else\", \"quantum\": 64, "
                    "\"threads\": 4}");
@@ -146,9 +147,9 @@ static void test_hint(void) {
   write_file(path, "{\"project\": \"");
   DAW_TEST_ASSERT(daw_live_hint(song, 64, 8) == 0, "broken JSON: not taken");
   char text[1024], real[4096];
-  if (!realpath(song, real)) {
-    real[0] = '\0';
-  }
+  char *r = daw_os_realpath(song);
+  snprintf(real, sizeof real, "%s", r ? r : "");
+  free(r);
   snprintf(text, sizeof text,
            "{\"project\": \"%.700s\", \"quantum\": 64, \"threads\": 0}", real);
   write_file(path, text);
@@ -170,8 +171,7 @@ static void test_hint(void) {
   } else {
     unsetenv("XDG_CACHE_HOME");
   }
-  snprintf(cmd, sizeof cmd, "rm -rf %s", root);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(root) != 0) {
     printf("  (scratch %s left)\n", root);
   }
 }

@@ -1,4 +1,3 @@
-#define _GNU_SOURCE /* realpath */
 #include "livehint.h"
 
 #include <stdint.h>
@@ -9,12 +8,13 @@
 #include <unistd.h>
 
 #include "engine/hash.h"
+#include "os/os.h"
 #include "json/json.h"
 
 /* the hint's file for project, its real path in real; 0 without one */
 static int hint_path(const char *project, char *out, size_t cap, char *real,
                      size_t real_cap) {
-  char *r = project && *project ? realpath(project, NULL) : NULL;
+  char *r = project && *project ? daw_os_realpath(project) : NULL;
   if (!r || strlen(r) >= real_cap) {
     free(r);
     return 0;
@@ -22,15 +22,12 @@ static int hint_path(const char *project, char *out, size_t cap, char *real,
   snprintf(real, real_cap, "%s", r);
   free(r);
   const uint64_t h = daw_fnv_str(DAW_FNV_BASIS, real);
-  const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
-  int n = -1;
-  if (xdg && *xdg == '/') {
-    n = snprintf(out, cap, "%s/ctui-daw/live/%016llx.json", xdg,
-                 (unsigned long long)h);
-  } else if (home && *home) {
-    n = snprintf(out, cap, "%s/.cache/ctui-daw/live/%016llx.json", home,
-                 (unsigned long long)h);
+  char cache[4096];
+  if (!daw_os_folder(DAW_OS_CACHE, cache, sizeof cache)) {
+    return 0;
   }
+  const int n = snprintf(out, cap, "%s/ctui-daw/live/%016llx.json", cache,
+                         (unsigned long long)h);
   return n > 0 && (size_t)n < cap;
 }
 
@@ -68,7 +65,7 @@ void daw_live_hint_save(const char *project, unsigned quantum,
   for (char *s = path + 1; *s; s++) {
     if (*s == '/') {
       *s = '\0';
-      mkdir(path, 0755);
+      daw_os_mkdir(path, 0755);
       *s = '/';
     }
   }
@@ -85,7 +82,7 @@ void daw_live_hint_save(const char *project, unsigned quantum,
   int ok = b.s && fwrite(b.s, 1, b.len, f) == b.len;
   ok = fclose(f) == 0 && ok;
   free(b.s);
-  if (!ok || rename(tmp, path) != 0) {
+  if (!ok || daw_os_rename(tmp, path) != 0) {
     unlink(tmp);
   }
 }

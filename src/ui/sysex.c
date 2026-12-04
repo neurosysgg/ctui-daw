@@ -1,6 +1,6 @@
 #include "sysex.h"
 
-#include <dirent.h>
+#include "os/os.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,9 +28,9 @@ void daw_ui_dump_clear(DAW_UI_DUMP *d) {
 }
 
 int daw_ui_sysex_dir(char *out, size_t cap) {
-  const char *env = getenv("CTUI_DAW_SYSEX"), *home = getenv("HOME");
+  const char *env = getenv("CTUI_DAW_SYSEX"), *home = daw_os_home();
   int n;
-  if (env && env[0] == '/') {
+  if (env && daw_os_is_absolute(env)) {
     n = snprintf(out, cap, "%s", env);
   } else if (home && home[0]) {
     n = snprintf(out, cap, "%s/Documents/ctui-daw/SysEx", home);
@@ -55,9 +55,9 @@ int daw_ui_sysex_path(const char *dir, const char *name, char *buf,
 
 int daw_ui_sysex_files(const char *dir, char (*names)[DAW_UI_SYSEX_NAME],
                        int max) {
-  DIR *d = opendir(dir);
+  DAW_OS_DIR *d = daw_os_opendir(dir);
   int n = 0;
-  for (struct dirent *e; d && max > 0 && (e = readdir(d));) {
+  for (const DAW_OS_DIRENT *e; d && max > 0 && (e = daw_os_readdir(d));) {
     const size_t len = strlen(e->d_name);
     if (e->d_name[0] == '.' || len <= 4 || len >= DAW_UI_SYSEX_NAME ||
         strcasecmp(e->d_name + len - 4, ".syx")) {
@@ -75,7 +75,7 @@ int daw_ui_sysex_files(const char *dir, char (*names)[DAW_UI_SYSEX_NAME],
     n += n < max;
   }
   if (d) {
-    closedir(d);
+    daw_os_closedir(d);
   }
   return n;
 }

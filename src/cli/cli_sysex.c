@@ -12,6 +12,7 @@
 #include "engine/engine.h"
 #include "import/syx.h"
 #include "io/driver.h"
+#include "os/os.h"
 #include "ui/screen/screen.h"
 
 /* The librarian on the command line (m5b): the system's MIDI ports, a
@@ -112,7 +113,8 @@ static const DAW_DRIVER_PORT *find(DAW_DRIVER *d, int outputs, const char *want,
     if (!strcmp(list[i].name, want)) {
       return &list[i];
     }
-    if (strcasestr(list[i].name, want) || strcasestr(list[i].desc, want)) {
+    if (daw_os_strcasestr(list[i].name, want) ||
+        daw_os_strcasestr(list[i].desc, want)) {
       hit = &list[i];
       hits++;
     }

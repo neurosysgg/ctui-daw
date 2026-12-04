@@ -13,9 +13,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "os/os.h"
+
 void daw_wav_part(const char *path, char *out, size_t cap) {
   struct stat st;
-  if (!lstat(path, &st) && !S_ISREG(st.st_mode)) {
+  if (!daw_os_lstat(path, &st) && !S_ISREG(st.st_mode)) {
     snprintf(out, cap, "%s", path);
   } else {
     snprintf(out, cap, "%s.%d.part", path, (int)getpid());
@@ -27,13 +29,9 @@ int daw_wav_commit(const char *part, const char *path, char *err,
   if (!strcmp(part, path)) {
     return 1;
   }
-  const int fd = open(part, O_RDONLY | O_CLOEXEC);
-  const int ok = fd >= 0 && !fsync(fd);
+  const int ok = !daw_os_fsync_path(part);
   const int e = errno;
-  if (fd >= 0) {
-    close(fd);
-  }
-  if (!ok || rename(part, path)) {
+  if (!ok || daw_os_rename(part, path)) {
     snprintf(err, errlen, "%s: %s", path, strerror(ok ? errno : e));
     unlink(part);
     return 0;

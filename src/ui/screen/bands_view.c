@@ -13,6 +13,7 @@
 
 #include "screen_internal.h"
 
+#include "os/os.h"
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -151,7 +152,7 @@ int daw_screen_img_put(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_BAND_IMG *im,
   } else {
     snprintf(path, sizeof path, "%s/daw-%s-%d-%d.png", ctui_drawn_dir(), name,
              (int)getpid(), !im->flip);
-    mkdir(ctui_drawn_dir(), 0700);
+    daw_os_mkdir(ctui_drawn_dir(), 0700);
     if (daw_mon_png_write(path, im->rgba, pw, ph) != 0) {
       return 0;
     }

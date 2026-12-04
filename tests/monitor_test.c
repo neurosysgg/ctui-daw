@@ -630,9 +630,7 @@ static void test_saved(void) {
     daw_project_free(q);
   }
   daw_project_free(p);
-  char cmd[128];
-  snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
-  DAW_TEST_ASSERT(system(cmd) == 0, "cleaned");
+  DAW_TEST_ASSERT(daw_test_rm_rf(dir) == 0, "cleaned");
 }
 
 /* --- the file ------------------------------------------------------------ */

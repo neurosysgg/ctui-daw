@@ -9,6 +9,7 @@
 #include "analysis/ballistics.h"
 #include "analysis/scope.h"
 #include "engine/scale.h"
+#include "os/os.h"
 #include "ui/keys.h"
 
 #define TIER_HZ 700.0
@@ -28,7 +29,7 @@ const DAW_MON_COLORS daw_mon_colors = {
 };
 
 DAW_MON_VIEW *daw_mon_view_new(const DAW_DEVICE_TYPE *t) {
-  DAW_MON_VIEW *v = aligned_alloc(64, (sizeof *v + 63) & ~(size_t)63);
+  DAW_MON_VIEW *v = daw_os_aligned_alloc(64, sizeof *v);
   if (!v) {
     return NULL;
   }
@@ -46,7 +47,7 @@ DAW_MON_VIEW *daw_mon_view_new(const DAW_DEVICE_TYPE *t) {
   return v;
 }
 
-void daw_mon_view_free(DAW_MON_VIEW *v) { free(v); }
+void daw_mon_view_free(DAW_MON_VIEW *v) { daw_os_aligned_free(v); }
 
 double daw_mon_note_hz(int note) {
   return 440.0 * pow(2.0, (note - 69) / 12.0);

@@ -8,7 +8,7 @@
 
 #include "screen_internal.h"
 
-#include "io/plugins/vst3proto.h" /* the helpers' events' kinds */
+#include "io/plugins/vst3proto_kinds.h" /* the helpers' events' kinds */
 
 #define BOX_W 72
 #define MARK_W 2 /* "● " */

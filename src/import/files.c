@@ -12,6 +12,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "os/os.h"
+
 char *daw_file_bytes(const char *path, size_t max, size_t *len,
                      const char *what, char *err, size_t errlen) {
   FILE *f = fopen(path, "rb");
@@ -70,13 +72,13 @@ int daw_file_mkdirs(const char *path) {
   for (char *s = p + 1; *s; s++) {
     if (*s == '/') {
       *s = '\0';
-      if (mkdir(p, 0755) && errno != EEXIST) {
+      if (daw_os_mkdir(p, 0755) && errno != EEXIST) {
         return 0;
       }
       *s = '/';
     }
   }
-  return !mkdir(p, 0755) || errno == EEXIST;
+  return !daw_os_mkdir(p, 0755) || errno == EEXIST;
 }
 
 int daw_file_put(const char *path, const char *text, char *err, size_t errlen) {
@@ -91,7 +93,7 @@ static void tmp_of(const char *path, char *tmp, size_t cap) {
 /* f's bytes on the disk, f closed: a rename after this can't leave an
  * empty file behind a power cut */
 static int finish(FILE *f, int ok) {
-  ok = ok && !fflush(f) && !fsync(fileno(f));
+  ok = ok && !fflush(f) && !daw_os_fsync(fileno(f));
   return !fclose(f) && ok;
 }
 
@@ -104,11 +106,7 @@ static void sync_folder(const char *path) {
   if (slash) {
     *slash = '\0';
   }
-  const int fd = open(slash ? dir : ".", O_RDONLY | O_DIRECTORY);
-  if (fd >= 0) {
-    fsync(fd);
-    close(fd);
-  }
+  daw_os_sync_dir(slash ? dir : ".");
 }
 
 int daw_file_write(const char *path, const void *data, size_t len, char *err,
@@ -117,7 +115,7 @@ int daw_file_write(const char *path, const void *data, size_t len, char *err,
   tmp_of(path, tmp, sizeof tmp);
   FILE *f = fopen(tmp, "wb");
   const int ok = f && finish(f, fwrite(data, 1, len, f) == len);
-  if (!ok || rename(tmp, path)) {
+  if (!ok || daw_os_rename(tmp, path)) {
     snprintf(err, errlen, "%s: %s", path, strerror(errno));
     remove(tmp);
     return 0;
@@ -144,7 +142,7 @@ int daw_file_copy(const char *src, const char *dst, char *err, size_t errlen) {
   ok = ok && !ferror(in);
   fclose(in);
   ok = out && finish(out, ok);
-  if (!ok || rename(tmp, dst)) {
+  if (!ok || daw_os_rename(tmp, dst)) {
     snprintf(err, errlen, "%s: %s", dst, strerror(errno));
     remove(tmp);
     return 0;
@@ -163,7 +161,7 @@ int daw_file_same(const char *a, const char *b) {
   if (stat(a, &sa) || stat(b, &sb) || sa.st_size != sb.st_size) {
     return 0;
   }
-  if (sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino) {
+  if (daw_os_same_file(a, b)) {
     return 1;
   }
   FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
@@ -188,16 +186,19 @@ int daw_file_same(const char *a, const char *b) {
 int daw_file_work_dir(const char *path, const char *kind, const char *ext,
                       char *buf, size_t cap) {
   struct stat st;
-  const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
-  if (stat(path, &st) != 0 || (!(xdg && *xdg) && !(home && *home))) {
+  char cache[4096];
+  if (stat(path, &st) != 0 ||
+      !daw_os_folder(DAW_OS_CACHE, cache, sizeof cache)) {
     return 0;
   }
+  struct timespec mt = {0, 0};
+  daw_os_mtime(path, &mt);
   uint64_t h = 1469598103934665603ull;
   for (const char *c = path; *c; c++) {
     h = (h ^ (unsigned char)*c) * 1099511628211ull;
   }
-  const uint64_t more[3] = {(uint64_t)st.st_size, (uint64_t)st.st_mtim.tv_sec,
-                            (uint64_t)st.st_mtim.tv_nsec};
+  const uint64_t more[3] = {(uint64_t)st.st_size, (uint64_t)mt.tv_sec,
+                            (uint64_t)mt.tv_nsec};
   for (int i = 0; i < 3; i++) {
     for (int k = 0; k < 8; k++) {
       h = (h ^ ((more[i] >> (8 * k)) & 0xff)) * 1099511628211ull;
@@ -209,9 +210,7 @@ int daw_file_work_dir(const char *path, const char *kind, const char *ext,
   if (stem > e && strcasecmp(name + stem - e, ext) == 0) {
     stem -= e;
   }
-  int n = xdg && *xdg ? snprintf(buf, cap, "%s/ctui-daw/%s/%.*s-%016llx", xdg,
-                                 kind, stem, name, (unsigned long long)h)
-                      : snprintf(buf, cap, "%s/.cache/ctui-daw/%s/%.*s-%016llx",
-                                 home, kind, stem, name, (unsigned long long)h);
+  int n = snprintf(buf, cap, "%s/ctui-daw/%s/%.*s-%016llx", cache, kind, stem,
+                   name, (unsigned long long)h);
   return n > 0 && (size_t)n < cap;
 }

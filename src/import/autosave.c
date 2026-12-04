@@ -1,4 +1,3 @@
-#define _GNU_SOURCE /* realpath */
 #include "autosave.h"
 
 #include <errno.h>
@@ -9,21 +8,18 @@
 
 #include "engine/hash.h"
 #include "files.h"
+#include "os/os.h"
 #include "project.h"
 #include "project_internal.h"
 
 int daw_autosave_path(const char *dir, char *out, size_t cap) {
-  const char *xdg = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
-  char root[4096], key[32] = "untitled";
-  if (xdg && *xdg == '/') {
-    snprintf(root, sizeof root, "%.4000s/ctui-daw/autosave", xdg);
-  } else if (home && *home) {
-    snprintf(root, sizeof root, "%.4000s/.local/state/ctui-daw/autosave", home);
-  } else {
+  char state[4000], root[4096], key[32] = "untitled";
+  if (!daw_os_folder(DAW_OS_STATE, state, sizeof state)) {
     return 0;
   }
+  snprintf(root, sizeof root, "%s/ctui-daw/autosave", state);
   if (dir && *dir) {
-    char *real = realpath(dir, NULL);
+    char *real = daw_os_realpath(dir);
     const uint64_t h = daw_fnv_str(DAW_FNV_BASIS, real ? real : dir);
     free(real);
     snprintf(key, sizeof key, "%016llx", (unsigned long long)h);
@@ -61,15 +57,15 @@ int daw_autosave_write(const DAW_PROJECT *p, const char *path, char *err,
 /* path newer than dir's project.json (or there's none to compare) */
 static int newer(const char *path, const char *dir, struct stat *a) {
   char saved[4200];
-  struct stat b;
-  if (stat(path, a)) {
+  struct timespec ta, tb;
+  if (stat(path, a) || daw_os_mtime(path, &ta)) {
     return 0;
   }
   if (dir && *dir) {
     snprintf(saved, sizeof saved, "%s/%s", dir, FILE_NAME);
-    if (!stat(saved, &b) && (b.st_mtim.tv_sec > a->st_mtim.tv_sec ||
-                             (b.st_mtim.tv_sec == a->st_mtim.tv_sec &&
-                              b.st_mtim.tv_nsec >= a->st_mtim.tv_nsec))) {
+    if (!daw_os_mtime(saved, &tb) &&
+        (tb.tv_sec > ta.tv_sec ||
+         (tb.tv_sec == ta.tv_sec && tb.tv_nsec >= ta.tv_nsec))) {
       return 0; /* saved since: what's there is older */
     }
   }
@@ -87,7 +83,7 @@ int daw_autosave_pending(const char *dir, char *out, size_t cap, time_t *when) {
   if (len <= 0 || (size_t)len >= cap) {
     return 0;
   }
-  if (newer(path, dir, &a) ? rename(path, out) : !newer(out, dir, &a)) {
+  if (newer(path, dir, &a) ? daw_os_rename(path, out) : !newer(out, dir, &a)) {
     return 0; /* else: one moved aside before and never answered */
   }
   *when = a.st_mtime;
@@ -98,14 +94,14 @@ void daw_autosave_keep(const char *path) {
   char kept[4200];
   const size_t n = strlen(path) - strlen(".json");
   snprintf(kept, sizeof kept, "%.*s.kept.json", (int)n, path);
-  rename(path, kept);
+  daw_os_rename(path, kept);
 }
 
 void daw_autosave_answered(const char *old) {
   char kept[4200];
   const size_t n = strlen(old) - strlen(".old.json");
   snprintf(kept, sizeof kept, "%.*s.kept.json", (int)n, old);
-  rename(old, kept);
+  daw_os_rename(old, kept);
 }
 
 DAW_PROJECT *daw_autosave_load(const char *file, uint64_t head, char *err,

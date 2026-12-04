@@ -5,22 +5,27 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifndef _WIN32
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#endif
 
+#include "os/os.h"
 #include "vst3_bundle.h"
 #include "wine.h"
 #include "json/json.h"
 
+#ifndef _WIN32
 extern char **environ;
+#endif
 
 #define CACHE_FORMAT "vst3-cache"
 #define CACHE_VERSION 1
@@ -247,11 +252,13 @@ const DAW_VST3_CLASS *daw_vst3_class(const DAW_VST3_PLUGINS *p, const char *cid,
 
 /* --- the helper run ------------------------------------------------------- */
 
+#ifndef _WIN32
 static int64_t now_ms(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
   return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
+#endif
 
 /* an error scan for a bundle the helper didn't scan */
 static char *error_scan(const char *bundle, const char *why) {
@@ -277,6 +284,16 @@ static int wine_bundle(const char *bundle) {
          daw_wine_module(bundle, NULL, 0);
 }
 
+#ifdef _WIN32
+/* the helper isn't started on Windows yet (w4) */
+static char *run_scan(const char *helper, const char *bundle,
+                      unsigned timeout_ms, int *timed) {
+  (void)helper;
+  (void)timeout_ms;
+  *timed = 0;
+  return error_scan(bundle, "no plugin helper on Windows yet");
+}
+#else
 static char *run_scan(const char *helper, const char *bundle,
                       unsigned timeout_ms, int *timed) {
   int fd[2];
@@ -359,6 +376,7 @@ static char *run_scan(const char *helper, const char *bundle,
   free(out.s);
   return error_scan(bundle, why);
 }
+#endif
 
 /* --- the cache ------------------------------------------------------------ */
 
@@ -373,8 +391,10 @@ static int module_stamp(const char *bundle, char *out, size_t cap) {
       stat(so, &st) != 0) {
     return 0;
   }
-  snprintf(out, cap, "%lld.%09ld %lld", (long long)st.st_mtim.tv_sec,
-           (long)st.st_mtim.tv_nsec, (long long)st.st_size);
+  struct timespec mt = {0, 0};
+  daw_os_mtime(so, &mt);
+  snprintf(out, cap, "%lld.%09ld %lld", (long long)mt.tv_sec, (long)mt.tv_nsec,
+           (long long)st.st_size);
   return 1;
 }
 
@@ -417,7 +437,7 @@ static void make_dirs(const char *path) {
   for (char *s = p + 1; *s; s++) {
     if (*s == '/') {
       *s = 0;
-      mkdir(p, 0755);
+      daw_os_mkdir(p, 0755);
       *s = '/';
     }
   }
@@ -436,7 +456,7 @@ static void write_cache(const char *path, const CTUI_BUF *b) {
   }
   int ok = fwrite(b->s, 1, b->len, f) == b->len;
   ok = fclose(f) == 0 && ok;
-  if (!ok || rename(tmp, path) != 0) {
+  if (!ok || daw_os_rename(tmp, path) != 0) {
     unlink(tmp);
   }
 }
@@ -543,15 +563,9 @@ int daw_vst3_helper_path(char *out, size_t cap) {
 }
 
 int daw_vst3_cache_path(char *out, size_t cap) {
-  const char *xdg = getenv("XDG_CACHE_HOME");
-  const char *home = getenv("HOME");
-  if (xdg && *xdg == '/') {
-    return snprintf(out, cap, "%s/ctui-daw/vst3.json", xdg) < (int)cap;
-  }
-  if (home && *home) {
-    return snprintf(out, cap, "%s/.cache/ctui-daw/vst3.json", home) < (int)cap;
-  }
-  return 0;
+  char cache[4096];
+  return daw_os_folder(DAW_OS_CACHE, cache, sizeof cache) &&
+         snprintf(out, cap, "%s/ctui-daw/vst3.json", cache) < (int)cap;
 }
 
 int daw_vst3_class_note_fx(const DAW_VST3_CLASS *c) {

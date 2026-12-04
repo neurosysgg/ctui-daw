@@ -4,15 +4,22 @@
 
 #include "wine.h"
 
-#include <dirent.h>
+#include "os/os.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifndef _WIN32
 #include <sys/utsname.h>
+#endif
 
 /* the bundle's directory for this machine: VST3's "x86_64-linux",
- * "aarch64-linux", ... */
+ * "aarch64-linux", ...; Windows' "x86_64-win" */
+#ifdef _WIN32
+static void arch_dir(char *out, size_t cap) {
+  snprintf(out, cap, "x86_64-win");
+}
+#else
 static void arch_dir(char *out, size_t cap) {
   struct utsname u;
   const char *m = uname(&u) == 0 ? u.machine : "x86_64";
@@ -21,6 +28,7 @@ static void arch_dir(char *out, size_t cap) {
   }
   snprintf(out, cap, "%s-linux", m);
 }
+#endif
 
 static int ends_with(const char *s, size_t n, const char *tail) {
   size_t t = strlen(tail);
@@ -58,10 +66,10 @@ int daw_vst3_bundle_so(const char *path, char *out, size_t cap) {
     return 1;
   }
   /* else the only .so there (a bundle renamed) */
-  DIR *d = opendir(dir);
+  DAW_OS_DIR *d = daw_os_opendir(dir);
   int found = 0;
-  struct dirent *e;
-  while (d && (e = readdir(d))) {
+  const DAW_OS_DIRENT *e;
+  while (d && (e = daw_os_readdir(d))) {
     if (ends_with(e->d_name, strlen(e->d_name), ".so")) {
       found++;
       if (snprintf(out, cap, "%s/%s", dir, e->d_name) >= (int)cap) {
@@ -70,7 +78,7 @@ int daw_vst3_bundle_so(const char *path, char *out, size_t cap) {
     }
   }
   if (d) {
-    closedir(d);
+    daw_os_closedir(d);
   }
   return found == 1;
 }
@@ -125,7 +133,7 @@ char **daw_vst3_search_paths(void) {
     wine_dir(&l);
     return done(&l);
   }
-  const char *home = getenv("HOME");
+  const char *home = daw_os_home();
   if (home && *home) {
     char p[4096];
     snprintf(p, sizeof p, "%s/.vst3", home);
@@ -139,9 +147,9 @@ char **daw_vst3_search_paths(void) {
 
 /* depth: vendor folders nest, a few levels at most */
 static void find_in(LIST *l, const char *dir, int depth) {
-  DIR *d = opendir(dir);
-  struct dirent *e;
-  while (d && (e = readdir(d))) {
+  DAW_OS_DIR *d = daw_os_opendir(dir);
+  const DAW_OS_DIRENT *e;
+  while (d && (e = daw_os_readdir(d))) {
     if (e->d_name[0] == '.') {
       continue;
     }
@@ -160,7 +168,7 @@ static void find_in(LIST *l, const char *dir, int depth) {
     }
   }
   if (d) {
-    closedir(d);
+    daw_os_closedir(d);
   }
 }
 

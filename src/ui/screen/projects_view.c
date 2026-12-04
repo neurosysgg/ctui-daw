@@ -11,6 +11,7 @@
 #include "screen_internal.h"
 
 #include "import/pack.h"
+#include "os/os.h"
 
 /* the box's edges: a cell off the screen's sides, the status line kept */
 #define MARGIN_X 2
@@ -174,7 +175,7 @@ static void tempo_text(char *buf, size_t cap, uint32_t milli) {
 
 /* the path below home as ~ */
 static void shown_path(char *buf, size_t cap, const char *path) {
-  const char *home = getenv("HOME");
+  const char *home = daw_os_home();
   const size_t hl = home ? strlen(home) : 0;
   if (hl && !strncmp(path, home, hl) && (path[hl] == '/' || !path[hl])) {
     snprintf(buf, cap, "~%s", path + hl);

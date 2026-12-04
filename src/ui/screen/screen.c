@@ -9,7 +9,6 @@
 #include "screen_internal.h"
 
 #include <errno.h>
-#include <poll.h>
 #include <stdarg.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -20,6 +19,7 @@
 #include "io/livehint.h"
 #include "link/hostwin.h"
 #ifdef DAW_OWN_WINDOW
+#include "os/os.h"
 #include "vk/host.h"
 #endif
 
@@ -123,15 +123,11 @@ static int look_from(const char *path, CTUI_LOOK *out) {
 
 /* a number from ctui-daw's config.json, fallback when it isn't there */
 double daw_screen_config_number(const char *key, double fallback) {
-  const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-  char path[4096];
-  if (xdg && xdg[0]) {
-    snprintf(path, sizeof path, "%s/ctui-daw/config.json", xdg);
-  } else if (home) {
-    snprintf(path, sizeof path, "%s/.config/ctui-daw/config.json", home);
-  } else {
+  char config[4000], path[4096];
+  if (!daw_os_folder(DAW_OS_CONFIG, config, sizeof config)) {
     return fallback;
   }
+  snprintf(path, sizeof path, "%s/ctui-daw/config.json", config);
   CTUI_JSON *v = daw_screen_read_json(path);
   double n = ctui_json_num(ctui_json_get(v, key), fallback);
   ctui_json_free(v);
@@ -139,14 +135,10 @@ double daw_screen_config_number(const char *key, double fallback) {
 }
 
 void daw_screen_projects_root(char *out, size_t cap) {
-  const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-  char path[4096];
+  char config[4000], path[4096];
   CTUI_JSON *v = NULL;
-  if (xdg && xdg[0]) {
-    snprintf(path, sizeof path, "%s/ctui-daw/config.json", xdg);
-    v = daw_screen_read_json(path);
-  } else if (home) {
-    snprintf(path, sizeof path, "%s/.config/ctui-daw/config.json", home);
+  if (daw_os_folder(DAW_OS_CONFIG, config, sizeof config)) {
+    snprintf(path, sizeof path, "%s/ctui-daw/config.json", config);
     v = daw_screen_read_json(path);
   }
   daw_projects_root(ctui_json_str(ctui_json_get(v, "projects"), ""), out, cap);
@@ -154,17 +146,11 @@ void daw_screen_projects_root(char *out, size_t cap) {
 }
 
 static int find_look(CTUI_LOOK *out) {
-  const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-  char path[4096];
+  char config[4000], path[4096];
   const char *const apps[] = {"ctui-daw", "ctui-wm"};
-  for (int i = 0; i < 2; i++) {
-    if (xdg && xdg[0]) {
-      snprintf(path, sizeof path, "%s/%s/config.json", xdg, apps[i]);
-    } else if (home) {
-      snprintf(path, sizeof path, "%s/.config/%s/config.json", home, apps[i]);
-    } else {
-      continue;
-    }
+  const int has = daw_os_folder(DAW_OS_CONFIG, config, sizeof config);
+  for (int i = 0; has && i < 2; i++) {
+    snprintf(path, sizeof path, "%s/%s/config.json", config, apps[i]);
     if (look_from(path, out)) {
       return 1;
     }
@@ -644,8 +630,7 @@ void daw_screen_loads_wait(SCREEN *s) {
   while (daw_loader_pending(s->loader, NULL) >
          (size_t)daw_loader_has(s->loader, IMPORT_KEY) +
              (size_t)daw_loader_has(s->loader, PACK_KEY)) {
-    struct pollfd fd = {daw_loader_fd(s->loader), POLLIN, 0};
-    if (poll(&fd, 1, 100) == 1) {
+    if (daw_loader_wait(s->loader, 100)) {
       daw_loader_collect(s->loader, s);
     }
   }
@@ -866,20 +851,16 @@ static void run_end(SCREEN *s) {
  * why (empty when it's there) */
 static void log_file(char *why, size_t cap) {
   static char path[4096];
-  const char *xdg = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
-  char dir[4000];
+  char state[3900], dir[4000];
   /* ctui's own fallback: ./ctui.log, else stderr (under the screen) */
   const char *instead =
       access(".", W_OK) == 0 ? "./ctui.log" : "nowhere (stderr)";
   why[0] = 0;
-  if (xdg && *xdg == '/') {
-    snprintf(dir, sizeof dir, "%.3900s/ctui-daw", xdg);
-  } else if (home && *home) {
-    snprintf(dir, sizeof dir, "%.3900s/.local/state/ctui-daw", home);
-  } else {
+  if (!daw_os_folder(DAW_OS_STATE, state, sizeof state)) {
     snprintf(why, cap, "The log is %s: no state folder (HOME unset)", instead);
     return;
   }
+  snprintf(dir, sizeof dir, "%s/ctui-daw", state);
   if (!daw_file_mkdirs(dir)) {
     snprintf(why, cap, "The log is %s: %.300s: %s", instead, dir,
              strerror(errno));
@@ -1229,7 +1210,8 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
 #endif
   ctui_timer_register(33, &s.w, on_tick);
   if (s.loader) {
-    ctui_io_watch(daw_loader_fd(s.loader), CTUI_IO_READ, &s.w, on_loaded);
+    ctui_io_watch((int)daw_loader_waitable(s.loader), CTUI_IO_READ, &s.w,
+                  on_loaded);
   }
   ctui_mouse_enable(CTUI_MOUSE_TRACK_DRAG);
   ctui_mouse_pixels_enable();

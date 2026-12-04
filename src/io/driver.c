@@ -5,14 +5,13 @@
 #include "engine/pool.h"
 
 #include <pthread.h>
-#include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/syscall.h>
 #include <time.h>
-#include <unistd.h>
+
+#include "os/thread.h"
 #if defined(__SSE__) || defined(__x86_64__)
 #include <xmmintrin.h>
 #endif
@@ -27,10 +26,16 @@ DAW_DRIVER *daw_driver_open(const char *kind, const DAW_DRIVER_CONFIG *cfg,
   const DAW_DRIVER_KIND *k = NULL;
   if (strcmp(kind, "null") == 0) {
     k = &daw_driver_null;
+#ifndef _WIN32
   } else if (strcmp(kind, "pipewire") == 0) {
     k = &daw_driver_pipewire;
+#endif
   } else {
+#ifdef _WIN32
+    snprintf(err, errlen, "no driver \"%s\" (null)", kind);
+#else
     snprintf(err, errlen, "no driver \"%s\" (pipewire, null)", kind);
+#endif
     return NULL;
   }
   DAW_DRIVER *d = calloc(1, sizeof(*d));
@@ -129,12 +134,7 @@ static void start(void *user, unsigned i) {
   daw_driver_rt_thread();
 }
 
-int daw_driver_is_realtime(int tid) {
-  /* the system call: musl's sched_getscheduler is a stub */
-  const long policy = syscall(SYS_sched_getscheduler, tid);
-  return policy >= 0 && ((policy & ~SCHED_RESET_ON_FORK) == SCHED_FIFO ||
-                         (policy & ~SCHED_RESET_ON_FORK) == SCHED_RR);
-}
+int daw_driver_is_realtime(int tid) { return daw_os_thread_realtime(tid); }
 
 DAW_POOL *daw_driver_pool(DAW_DRIVER *d, unsigned threads, unsigned *realtime) {
   DAW_POOL *pool =
@@ -210,8 +210,7 @@ static void *null_run(void *arg) {
     atomic_store(&n->quantum, q);
     atomic_fetch_add(&n->cycles, 1);
     due += period;
-    struct timespec ts = {(time_t)(due / 1000000000), (long)(due % 1000000000)};
-    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+    daw_os_sleep_until(due);
   }
   return NULL;
 }

@@ -4,6 +4,7 @@
 
 #include "core/deflate.h"
 
+#include "os/os.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -216,7 +217,7 @@ static int read_at(const DAW_ZIP *z, void *buf, size_t n, uint64_t at) {
   }
   unsigned char *p = buf;
   while (n) {
-    ssize_t r = pread(z->fd, p, n, (off_t)at);
+    const long r = daw_os_pread(z->fd, p, n, (int64_t)at);
     if (r < 0 && errno == EINTR) {
       continue;
     }
@@ -265,7 +266,7 @@ static int directory(DAW_ZIP *z, char *err, size_t errlen) {
 
 int daw_zip_open(DAW_ZIP *z, const char *path, char *err, size_t errlen) {
   memset(z, 0, sizeof *z);
-  z->fd = open(path, O_RDONLY | O_CLOEXEC);
+  z->fd = open(path, O_RDONLY | DAW_O_CLOEXEC);
   struct stat st;
   if (z->fd < 0 || fstat(z->fd, &st) != 0) {
     snprintf(err, errlen, "%s: %s", path, strerror(errno));
@@ -456,7 +457,7 @@ int daw_zip_extract(const DAW_ZIP *z, const DAW_ZIP_ENTRY *e, const char *path,
     snprintf(err, errlen, "%s: %s", tmp, strerror(errno));
     ok = 0;
   }
-  if (ok && rename(tmp, path) != 0) {
+  if (ok && daw_os_rename(tmp, path) != 0) {
     snprintf(err, errlen, "%s: %s", path, strerror(errno));
     ok = 0;
   }

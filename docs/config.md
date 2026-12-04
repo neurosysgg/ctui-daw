@@ -62,27 +62,28 @@ naming a valid one, it's `nt-dark`.
 
 ## Paths
 
-Where a row says "absolute", a relative `XDG_*` value is ignored and the fallback
-is used. `$CACHE` is `$XDG_CACHE_HOME/ctui-daw`, else `~/.cache/ctui-daw`.
+A relative `XDG_*` value is ignored and the fallback is used, as the XDG spec says;
+so is a relative `CTUI_DAW_IMPULSES`. `$CACHE` is `$XDG_CACHE_HOME/ctui-daw`, else
+`~/.cache/ctui-daw`.
 
 | Path | Fallback | Read / written | What |
 | --- | --- | --- | --- |
 | `$XDG_CONFIG_HOME/ctui-daw/config.json` | `~/.config/ctui-daw/config.json` | read | the config |
 | `$XDG_CONFIG_HOME/ctui-wm/config.json` | `~/.config/ctui-wm/config.json` | read | `look` and `browser.places` |
-| `$XDG_STATE_HOME/ctui-daw/ctui.log` (absolute) | `~/.local/state/ctui-daw/ctui.log` | written | the screen's log; removed at start past 16 MiB |
-| `$XDG_STATE_HOME/ctui-daw/autosave/` (absolute) | `~/.local/state/ctui-daw/autosave/` | both | autosaves ([formats.md](formats.md)) |
-| `$XDG_DATA_HOME/ctui-daw/presets/` (absolute) | `~/.local/share/ctui-daw/presets/` | both | your presets, by device id; `tracks/` for track presets |
+| `$XDG_STATE_HOME/ctui-daw/ctui.log` | `~/.local/state/ctui-daw/ctui.log` | written | the screen's log; removed at start past 16 MiB |
+| `$XDG_STATE_HOME/ctui-daw/autosave/` | `~/.local/state/ctui-daw/autosave/` | both | autosaves ([formats.md](formats.md)) |
+| `$XDG_DATA_HOME/ctui-daw/presets/` | `~/.local/share/ctui-daw/presets/` | both | your presets, by device id; `tracks/` for track presets |
 | `$XDG_DATA_HOME/ctui-daw/recorded/` | `~/.local/share/ctui-daw/recorded/` | written | takes before a project has a folder |
 | `$XDG_DATA_HOME/ctui-daw/frozen/`, `bounced/` | `~/.local/share/ctui-daw/` the same | written | freezes and bounces before a project has a folder |
 | the config's `projects` | `~/Music/ctui-daw/` | both | the projects folder |
-| `$CTUI_DAW_IMPULSES` (absolute) | `~/Documents/ctui-daw/Impulses/` | both | impulse responses: `Factory/` written where missing when the screen starts, `User/` yours. `User/Kilohearts` is where the FL import looks for that factory content |
-| `$CACHE/vst3.json` (absolute) | | both | the plugin scan ([plugins.md](plugins.md)) |
+| `$CTUI_DAW_IMPULSES` | `~/Documents/ctui-daw/Impulses/` | both | impulse responses: `Factory/` written where missing when the screen starts, `User/` yours. `User/Kilohearts` is where the FL import looks for that factory content |
+| `$CACHE/vst3.json` | | both | the plugin scan ([plugins.md](plugins.md)) |
 | `$CACHE/resampled/` | | both | audio files converted to a project's rate |
 | `$CACHE/dawproject/`, `flp/` | | both | an import's work folder, one per file |
 | `$CACHE/packages/` | | both | a package opened as a SONG, unpacked |
 | `$CACHE/library.json` | | both | the library's scan |
-| `$CACHE/live/` (absolute) | | both | the thread count each project was left on, per quantum; only a hint |
-| `$CACHE/winhost/` (absolute) | | read | the default wine prefix, used when it has a `drive_c` |
+| `$CACHE/live/` | | both | the thread count each project was left on, per quantum; only a hint |
+| `$CACHE/winhost/` | | read | the default wine prefix, used when it has a `drive_c` |
 
 The program finds its own files beside the binary, else under its prefix as `make
 install` lays them out: `lib/ctui-daw/ctui-daw-vst3` and `.exe`,

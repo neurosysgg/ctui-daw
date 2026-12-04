@@ -2666,9 +2666,9 @@ static void test_browser(void) {
   }
   char p[512];
   snprintf(p, sizeof p, "%s/Kits", dir);
-  mkdir(p, 0755);
+  daw_os_mkdir(p, 0755);
   snprintf(p, sizeof p, "%s/b dir", dir);
-  mkdir(p, 0755);
+  daw_os_mkdir(p, 0755);
   touch(dir, "z.wav");
   touch(dir, "A.SFZ");
   touch(dir, "Mid.flac");
@@ -2726,9 +2726,7 @@ static void test_browser(void) {
                       !strcmp(b.path, dir),
                   "a folder that won't open: the list stays");
   daw_browser_free(&b);
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     printf("left %s\n", dir);
   }
 }
@@ -2905,9 +2903,7 @@ static void test_browser_project(void) {
   DAW_TEST_ASSERT(!strcmp(b.path, dir) && b.cursor == 1,
                   "up out of it: its folder, on it");
   daw_browser_free(&b);
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     printf("left %s\n", dir);
   }
 }
@@ -3869,9 +3865,9 @@ static void test_browser_search(void) {
   }
   char p[256];
   snprintf(p, sizeof p, "%s/Kicks", tmp);
-  mkdir(p, 0755);
+  daw_os_mkdir(p, 0755);
   snprintf(p, sizeof p, "%s/Song", tmp);
-  mkdir(p, 0755);
+  daw_os_mkdir(p, 0755);
   static const char *const files[] = {"Kicks/Deep Kick 01.wav",
                                       "Kicks/snare.wav",
                                       "kick.flac",

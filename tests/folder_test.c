@@ -77,7 +77,7 @@ static void wav(const char *sub, const char *name, double hz, int root,
                 double level) {
   char path[512];
   snprintf(path, sizeof path, "%s/%s", dir, sub);
-  mkdir(path, 0755);
+  daw_os_mkdir(path, 0755);
   snprintf(path, sizeof path, "%s/%s/%s", dir, sub, name);
   fx_wav(path, 44100, 44100 / 2, hz, level, root);
 }
@@ -213,9 +213,7 @@ int main(void) {
   test_gm();
   test_instrument();
   test_kit();
-  char cmd[600];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     printf("left %s\n", dir);
   }
   return daw_test_summary();

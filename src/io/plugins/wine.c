@@ -3,6 +3,7 @@
 #include "wine.h"
 #include "io/installed.h"
 
+#include "os/os.h"
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
@@ -21,7 +22,7 @@ int daw_wine_prefix(char *out, size_t cap) {
     return *p == '/' && snprintf(out, cap, "%s", p) < (int)cap;
   }
   /* unset: ctui-daw's own, when it's there */
-  const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
+  const char *xdg = getenv("XDG_CACHE_HOME"), *home = daw_os_home();
   char dir[4096], c[4200];
   if (xdg && *xdg == '/') {
     snprintf(dir, sizeof dir, "%s/ctui-daw/winhost", xdg);

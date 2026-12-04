@@ -6,7 +6,6 @@
 
 #define _POSIX_C_SOURCE 200809L
 
-#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -16,6 +15,7 @@
 #include "import/files.h"
 #include "import/pack.h"
 #include "import/zip.h"
+#include "os/os.h"
 
 static char root[256];
 
@@ -38,25 +38,25 @@ static int same(const char *a, const char *b) {
 }
 
 static void rm_tree(const char *dir) {
-  DIR *d = opendir(dir);
+  DAW_OS_DIR *d = daw_os_opendir(dir);
   if (!d) {
     return;
   }
-  struct dirent *de;
-  while ((de = readdir(d)) != NULL) {
+  const DAW_OS_DIRENT *de;
+  while ((de = daw_os_readdir(d)) != NULL) {
     if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) {
       continue;
     }
     char full[4400];
     snprintf(full, sizeof full, "%s/%s", dir, de->d_name);
     struct stat s;
-    if (!lstat(full, &s) && S_ISDIR(s.st_mode)) {
+    if (!daw_os_lstat(full, &s) && S_ISDIR(s.st_mode)) {
       rm_tree(full);
     } else {
       unlink(full);
     }
   }
-  closedir(d);
+  daw_os_closedir(d);
   rmdir(dir);
 }
 
@@ -266,6 +266,7 @@ static void cut_short(void) {
 
 /* links: to a file, the file goes in; to a folder, refused -- it could take
  * the whole home, or never end */
+#ifndef _WIN32 /* no symbolic links of ours to make there */
 static void links(void) {
   char dir[300], pkg[300], link[320], err[512] = "";
   snprintf(dir, sizeof dir, "%s/linked", root);
@@ -287,12 +288,15 @@ static void links(void) {
                       strstr(err, "lib"),
                   "a link to a folder: refused, named (%s)", err);
 }
+#endif
 
 int main(void) {
   snprintf(root, sizeof root, "/tmp/daw-pack-test-%d", (int)getpid());
-  mkdir(root, 0755);
+  daw_os_mkdir(root, 0755);
   round_trip();
+#ifndef _WIN32
   links();
+#endif
   outside();
   pax_short();
   cut_short();

@@ -1164,9 +1164,7 @@ int main(void) {
   test_step();
   test_threads();
   test_latency();
-  char cmd[256];
-  snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-  if (system(cmd) != 0) {
+  if (daw_test_rm_rf(dir) != 0) {
     return 1;
   }
   return daw_test_summary();

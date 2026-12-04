@@ -42,6 +42,12 @@ void daw_screen_auto_shape(SCREEN *s, int k);
 #define DAW_SCREEN_CURVE_DELETE 14
 #define DAW_SCREEN_CURVE_RESET 15
 void daw_screen_auto_curve_act(SCREEN *s, int k);
+/* the automation lane's chooser (auto_menu.c) for the selected track: at
+ * row, col; under its header's lane name; its target k shown
+ * (DAW_SCREEN_ARR_LANE + k) */
+void daw_screen_auto_lanes_menu(SCREEN *s, int row, int col);
+void daw_screen_auto_lanes_open(SCREEN *s);
+void daw_screen_auto_pick(SCREEN *s, int k);
 /* segment at's shape and tension on the line */
 void daw_screen_auto_tension_say(SCREEN *s, const DAW_ENVELOPE *e, size_t at);
 /* the clip detail view's picture (detail_view.c): on, sent, its memory */

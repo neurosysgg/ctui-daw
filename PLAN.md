@@ -61,6 +61,8 @@ Left by its steps, for after it: a MIDI file's key changes past the first
 close unasked; the rest per step in notes/daw.md.
 
 Beside it, v0.2.x: fixes from use, as they come.
+- [ ] the automation lane's chooser (session 144: alt+E, a click on the
+  lane's name): tried by the user on their FL imports with many lanes
 - [ ] the .dawproject import's slow input (session 143's fuzz, a 10 s
   timeout: ~/.cache/ctui-daw/fuzz/crash/dawproject/timeout-31001e2c...):
   4.9 s under the fuzz build in project.xml's parse (daw_dp_at,

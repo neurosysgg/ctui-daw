@@ -70,6 +70,88 @@ DAW_ENVELOPE *daw_ui_env_cycle(const DAW_PROJECT *p, DAW_TRACK *t, int dir) {
   return next;
 }
 
+static void target(DAW_UI_ENV_TARGET *out, size_t cap, size_t *n, DAW_TRACK *t,
+                   uint8_t kind, uint32_t device, uint32_t param,
+                   uint32_t group) {
+  if (*n < cap) {
+    out[*n] = (DAW_UI_ENV_TARGET){kind, device, param, group,
+                                  daw_env_find(t, kind, device, param)};
+  }
+  (*n)++;
+}
+
+static void chain_targets(DAW_CHAIN *c, DAW_TRACK *t, DAW_UI_ENV_TARGET *out,
+                          size_t cap, size_t *n, uint32_t *group) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    const DAW_DEVICE *d = c->devices[i];
+    const uint32_t g = ++*group;
+    for (uint32_t k = 0; k < d->type->n_params; k++) {
+      const unsigned f = d->type->params[k].flags;
+      const DAW_ENVELOPE *e = daw_env_find(t, DAW_AUTO_DEVICE, d->id, k);
+      if ((e && e->n_points) ||
+          ((f & DAW_PARAM_AUTOMATE) &&
+           !(f & (DAW_PARAM_HIDDEN | DAW_PARAM_REBUILD)))) {
+        target(out, cap, n, t, DAW_AUTO_DEVICE, d->id, k, g);
+      }
+    }
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      chain_targets(daw_rack_inner(d, k), t, out, cap, n, group);
+    }
+  }
+}
+
+/* whether the device with id is in c, at any depth */
+static int chain_holds(const DAW_CHAIN *c, uint32_t id) {
+  for (size_t i = 0; i < c->n_devices; i++) {
+    const DAW_DEVICE *d = c->devices[i];
+    if (d->id == id) {
+      return 1;
+    }
+    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
+      if (chain_holds(daw_rack_inner(d, k), id)) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+size_t daw_ui_env_targets(const DAW_PROJECT *p, DAW_TRACK *t,
+                          DAW_UI_ENV_TARGET *out, size_t cap) {
+  size_t n = 0;
+  uint32_t group = 0;
+  target(out, cap, &n, t, DAW_AUTO_MIXER, 0, DAW_MIXER_VOLUME, 0);
+  target(out, cap, &n, t, DAW_AUTO_MIXER, 0, DAW_MIXER_PAN, 0);
+  const int sends = daw_project_returns(p);
+  for (int k = 0; k < sends && k < DAW_SENDS; k++) {
+    target(out, cap, &n, t, DAW_AUTO_MIXER, 0, DAW_MIXER_SEND + (uint32_t)k, 0);
+  }
+  chain_targets(&t->chain, t, out, cap, &n, &group);
+  /* lanes with points on a device elsewhere (or a send past the returns):
+   * a group of their own, last */
+  for (size_t i = 0, g = 0; i < t->n_envs; i++) {
+    DAW_ENVELOPE *e = t->envs[i];
+    const int listed =
+        e->kind == DAW_AUTO_MIXER
+            ? e->param < DAW_MIXER_SEND +
+                             (uint32_t)(sends < DAW_SENDS ? sends : DAW_SENDS)
+            : chain_holds(&t->chain, e->device);
+    if (!listed && e->n_points && daw_env_info(p, t, e, NULL)) {
+      g = g ? g : ++group;
+      target(out, cap, &n, t, e->kind, e->device, e->param, (uint32_t)g);
+    }
+  }
+  return n;
+}
+
+DAW_ENVELOPE *daw_ui_env_pick(DAW_TRACK *t, const DAW_UI_ENV_TARGET *g) {
+  DAW_ENVELOPE *e = daw_env_get(t, (DAW_AUTO_KIND)g->kind, g->device, g->param);
+  if (e) {
+    daw_ui_env_show(t, e);
+  }
+  return e;
+}
+
 int daw_ui_env_moving(const DAW_TRACK *t, const DAW_ENVELOPE *e, int *at) {
   int n = 0;
   *at = 0;

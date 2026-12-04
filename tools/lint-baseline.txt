@@ -76,9 +76,7 @@ src/vst3/hostcore.c: Uninitialized variable: s [cppcheck:uninitvar]
 tools/dawbench.c: Uninitialized variable: g->n_blocks [cppcheck:uninitvar]
 
 # a path the screen rules out: no track, no chain (an instrument's d NULL
-# first); daw_ui_fm_is checks d; FOLD / MUTE hits only on a real track;
-# envs[] never holds NULL (inferred from an == e)
-src/ui/envelope.c: Access to field 'shown' results in a dereference of a null pointer [core.NullDereference]
+# first); daw_ui_fm_is checks d; FOLD / MUTE hits only on a real track
 src/ui/screen/chain_view.c: Access to field 'name' results in a dereference of a null pointer (loaded from variable 't') [core.NullDereference]
 src/ui/screen/fm_view.c: Access to field 'id' results in a dereference of a null pointer (loaded from variable 'd') [core.NullDereference]
 src/ui/screen/mixer_view.c: Access to field 'folded' results in a dereference of a null pointer (loaded from variable 't') [core.NullDereference]

@@ -273,8 +273,15 @@ static void header_click(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int k,
   }
   s->lane_take = -1;
   /* the second row of an audio or MIDI track's: ●, its monitoring, its
-   * input */
+   * input; in automation mode any track's lane name: its chooser */
   const int row2 = r - s->lane_row + s->view.top - s->lanes[k].row == 1;
+  if (row2 && s->auto_mode && x >= tri) {
+    daw_screen_tracks_one(s);
+    daw_screen_select_track(s, i);
+    s->n_menu_text = 0;
+    daw_screen_auto_lanes_menu(s, m->row + 1, m->col);
+    return;
+  }
   if (row2 && (t->kind == DAW_TRACK_AUDIO || t->kind == DAW_TRACK_MIDI) &&
       x >= tri) {
     daw_screen_select_track(s, i);

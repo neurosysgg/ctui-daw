@@ -86,6 +86,7 @@ static const ITEM ARRANGE[] = {
 static const ITEM AUTOMATION[] = {
     {"shift+A", "Automation on / off: each track's lane over its clips"},
     {"shift+E", "The track's next lane (volume, pan, those with points)"},
+    {"alt+E  click its name", "A menu of the track's lanes: each device's"},
     {"(a knob's focus)", "Its lane the track's (the Mixer's: what alt+↑ ↓ "
                          "picks)"},
     {"Enter", "A point at the cursor / the one there out"},

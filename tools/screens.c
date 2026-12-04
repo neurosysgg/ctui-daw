@@ -146,7 +146,8 @@
  *   automation  the same song in automation mode (A): points made by
  *            keys, lowered, a segment bent (its handle), held, stairs,
  *            a curve again; a point moved, one clicked;
- *            the next lane; a knob's lane; overridden by a hand move, R;
+ *            the next lane; the lanes' menu (alt+E), the volume from
+ *            its Mixer's; a knob's lane; overridden by a hand move, R;
  *            a stretch copied, pasted further on, a point's Delete point
  *   export   the same song's Export Audio: FLAC, 16 bits, -14 LUFS,
  *            stems; exported into the sandbox's ~/Music
@@ -1281,7 +1282,12 @@ static const CTUI_HARNESS_STEP automation_steps[] = {
     /* the point moved a step on; a click makes one on the kick's lane */
     K(CTUI_HK_RIGHT), K(SHIFT_RIGHT), D, K("\x1b[<0;60;8M\x1b[<0;60;8m"), D,
     /* E: the sine's pan; the devices' first knob: its lane */
-    K(CTUI_HK_UP), K("E"), D, K(F6), D, K(CTUI_HK_ESC), D,
+    K(CTUI_HK_UP), K("E"), D,
+    /* alt+E: its lanes' menu; the Mixer's, the volume picked; E: the pan
+     * again */
+    K("\x1b"
+      "e"),
+    D, K("m"), D, K(CTUI_HK_ENTER), D, K("E"), K(F6), D, K(CTUI_HK_ESC), D,
     /* the sine's fader moved in the Mixer: overridden (↺), R back; A
      * off */
     K(CTUI_HK_TAB), K(CTUI_HK_HOME), K(CTUI_HK_UP), D, K("R"), D,

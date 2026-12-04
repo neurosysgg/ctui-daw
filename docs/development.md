@@ -362,6 +362,7 @@ src/ui/screen/           the screen itself, on ctui
   arr_edit.c, arr_keys.c, arr_menu.c   its edits, keys, menus
   lane_view.c            lanes in pixels
   auto_view.c            automation
+  auto_menu.c            the automation lane's chooser
   range_view.c           time selections
   tempo_view.c           the tempo lane
   mixer_view.c           the Mixer

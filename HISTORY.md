@@ -2,6 +2,27 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 144: the automation lane's chooser (2026-12-04)
+
+The user's ask, from use: a menu to change the lane a track shows; on FL
+imports with several lanes on a track most parameters couldn't be found
+(shift+E alone cycled them, and a click on the lane's name in the header
+fell through to the track's input dialog).
+
+Built: src/ui/screen/auto_menu.c, opened by alt+E, a click on the lane's
+name in the header (automation mode), or the header's menu ("Choose its
+automation lane..."). On top the lanes with points by their full name
+("Synth: cutoff"; a submenu of them past half a screen); then the Mixer and
+each device of the track as a submenu of its parameters, those with points
+first and marked ●, the one shown checked; a long plugin's in runs that fit
+the screen ("attack … cutoff", ctui's popmenu doesn't scroll). Picking one
+with no lane makes it empty (Enter adds points). The list is envelope.c's
+daw_ui_env_targets (headless, tests/ui_test.c's test_env_targets): the
+mixer's volume, pan and a send per return, the devices in chain order
+(racks' insides after them, hidden parameters only with points), lanes on
+a device elsewhere last as a group of their own. Not tried on the user's
+FL projects here: theirs to try.
+
 ## Session 143: w1-w2 committed, project info (2026-12-04)
 
 w1 and w2 committed (ctui's src/win/ first, the pointer bumped; `make

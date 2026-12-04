@@ -3601,6 +3601,60 @@ static void test_env_lanes(void) {
   daw_project_free(p);
 }
 
+/* the lane chooser's list: the mixer's (a send per return), each device's
+ * in the chain's order, a rack's insides after it, the lanes elsewhere
+ * last; one picked made and shown */
+static void test_env_targets(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "Keys", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *o = daw_track_add(p, "Other", DAW_TRACK_MIDI, -1);
+  daw_track_add(p, "Verb", DAW_TRACK_RETURN, -1);
+  DAW_DEVICE *in = daw_chain_add(&t->chain, "utrk.gain");
+  DAW_DEVICE *rack = daw_chain_group(&t->chain, 0);
+  DAW_DEVICE *after = daw_chain_add(&t->chain, "utrk.gain");
+  DAW_DEVICE *far = daw_chain_add(&o->chain, "utrk.gain");
+  if (!in || !rack || !after || !far) {
+    DAW_TEST_ASSERT(0, "the devices made");
+    daw_project_free(p);
+    return;
+  }
+  DAW_ENVELOPE *lv = daw_env_get(t, DAW_AUTO_DEVICE, in->id, 0);
+  DAW_ENVELOPE *el = daw_env_get(t, DAW_AUTO_DEVICE, far->id, 1);
+  daw_env_insert(lv, 0, 0.5f);
+  daw_env_insert(el, 0, 0.5f);
+  DAW_UI_ENV_TARGET g[256];
+  const size_t n = daw_ui_env_targets(p, t, g, 256);
+  size_t rk = 0, inner = 0, outer = 0, last = n ? n - 1 : 0;
+  for (size_t i = 0; i < n; i++) {
+    rk += g[i].device == rack->id && g[i].group == 1;
+    inner += g[i].device == in->id && g[i].group == 2;
+    outer += g[i].device == after->id && g[i].group == 3;
+  }
+  DAW_TEST_ASSERT(
+      n > 3 && g[0].kind == DAW_AUTO_MIXER && g[0].param == DAW_MIXER_VOLUME &&
+          g[1].param == DAW_MIXER_PAN && g[2].param == DAW_MIXER_SEND &&
+          g[2].group == 0 && g[3].group == 1,
+      "the mixer's volume, pan and one send (one return), then "
+      "the first device");
+  DAW_TEST_ASSERT(rk > 0 && inner == 2 && outer == 2 && g[last].env == el &&
+                      g[last].group == 4 && g[last].device == far->id,
+                  "the rack, the gain inside it, the one after; the lane on "
+                  "the other track's gain last, a group of its own");
+  size_t at = 0;
+  while (at < n && !(g[at].device == after->id && g[at].param == 1)) {
+    at++;
+  }
+  DAW_ENVELOPE *e = at < n && !g[at].env ? daw_ui_env_pick(t, &g[at]) : NULL;
+  DAW_TEST_ASSERT(e && e->shown && !e->n_points && !lv->shown &&
+                      daw_ui_env_shown(t) == e &&
+                      daw_env_find(t, DAW_AUTO_DEVICE, after->id, 1) == e,
+                  "the pan of the gain after the rack picked: its lane made, "
+                  "empty, the one shown");
+  DAW_TEST_ASSERT(daw_ui_env_targets(p, t, g, 2) == n,
+                  "two asked for: the count all the same");
+  daw_project_free(p);
+}
+
 /* the tempo lane: its range and line, points made, moved, ramped and
  * taken out, each undone whole */
 static void test_tempo_lane(void) {
@@ -4171,6 +4225,7 @@ int main(void) {
   test_macro_notes();
   test_env_record();
   test_env_lanes();
+  test_env_targets();
   test_rack_returns();
   test_mix_returns();
   test_mix_view();

@@ -731,6 +731,9 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
   case DAW_SCREEN_ARR_TIME_DUPLICATE:
     daw_screen_range_act(s, act);
     return;
+  case DAW_SCREEN_ARR_LANES:
+    daw_screen_auto_lanes_open(s);
+    return;
   case DAW_SCREEN_ARR_BROWSE:
     s->fill.on = 0;
     s->br_on = s->br_focus = 1;
@@ -745,6 +748,10 @@ void daw_screen_arranger_act(SCREEN *s, int act) {
     }
     if (act >= DAW_SCREEN_ARR_CURVE && act < DAW_SCREEN_ARR_CURVE + 16) {
       daw_screen_auto_curve_act(s, act - DAW_SCREEN_ARR_CURVE);
+      return;
+    }
+    if (act >= DAW_SCREEN_ARR_LANE && act < DAW_SCREEN_ARR_LANE_END) {
+      daw_screen_auto_pick(s, act - DAW_SCREEN_ARR_LANE);
       return;
     }
     if (act >= DAW_SCREEN_ARR_COLOR &&

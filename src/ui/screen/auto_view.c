@@ -44,7 +44,8 @@ void daw_screen_auto_toggle(SCREEN *s) {
   }
   snprintf(s->msg, sizeof s->msg,
            s->auto_mode ? "Automation: Enter a point, alt+↑ ↓ its value, "
-                          "E the next lane, A done (? help)."
+                          "E the next lane, alt+E or a click on its name "
+                          "all of them, A done (? help)."
                         : "Automation hidden.");
 }
 
@@ -589,6 +590,10 @@ int daw_screen_auto_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     break;
   default:
     return 0;
+  }
+  if (k->ch == 'e' && alt && !ctrl && t) {
+    daw_screen_auto_lanes_open(s);
+    return 1;
   }
   if (k->ch == 'E' && t) {
     daw_ui_env_cycle(s->p, t, 1);

@@ -196,6 +196,7 @@ enum {
   DAW_SCREEN_ARR_TIME_PASTE,
   DAW_SCREEN_ARR_TIME_DUPLICATE,
   DAW_SCREEN_ARR_CLIP_MIDI, /* the clip as a MIDI file (m6b) */
+  DAW_SCREEN_ARR_LANES,     /* the automation lane's chooser (auto_menu.c) */
   /* + k: DAW_UI_SHAPE k over the selection on its lanes (auto_view.c) */
   DAW_SCREEN_ARR_SHAPE = 200,
   /* + k: a segment's DAW_AUTO_SHAPE k, + DAW_SCREEN_CURVE_RESET its tension
@@ -207,6 +208,9 @@ enum {
   DAW_SCREEN_ARR_CLIP_COLOR = 512,
   /* + 0: a return's output into the master; + 1 + i: into group track i */
   DAW_SCREEN_ARR_INTO = 1024,
+  /* + k: the lane chooser's target k shown (auto_menu.c) */
+  DAW_SCREEN_ARR_LANE = 4096,
+  DAW_SCREEN_ARR_LANE_END = 8192,
 };
 /* the piano roll's (daw_screen_roll_act) */
 enum {

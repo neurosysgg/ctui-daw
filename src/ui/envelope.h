@@ -23,6 +23,26 @@ void daw_ui_env_show(DAW_TRACK *t, DAW_ENVELOPE *e);
  * its mixer's volume and pan, shown; the one shown */
 DAW_ENVELOPE *daw_ui_env_cycle(const DAW_PROJECT *p, DAW_TRACK *t, int dir);
 
+/* a lane track t can show (the lane menu's, Ableton's chooser under the
+ * track's name): its mixer's parameter or one of its devices', the
+ * envelope there now (NULL: none yet) */
+typedef struct {
+  uint8_t kind;    /* DAW_AUTO_KIND */
+  uint32_t device; /* its id; 0 the mixer's */
+  uint32_t param;
+  uint32_t group; /* 0 the mixer, 1 + the device's place among t's */
+  DAW_ENVELOPE *env;
+} DAW_UI_ENV_TARGET;
+/* t's lanes into out (cap of them): the mixer's volume, pan and a send
+ * per return track, then each device's automatable parameters in the
+ * chain's order (a rack's insides after it; the hidden ones only with
+ * points); how many there are (more than cap: the rest left out) */
+size_t daw_ui_env_targets(const DAW_PROJECT *p, DAW_TRACK *t,
+                          DAW_UI_ENV_TARGET *out, size_t cap);
+/* g's lane the one t shows (made, empty, when it has none); NULL out of
+ * memory */
+DAW_ENVELOPE *daw_ui_env_pick(DAW_TRACK *t, const DAW_UI_ENV_TARGET *g);
+
 /* how many of t's envelopes have points; *at e's place among them
  * (from 1, 0 when it has none) -- the header's "2/3" */
 int daw_ui_env_moving(const DAW_TRACK *t, const DAW_ENVELOPE *e, int *at);

@@ -720,7 +720,10 @@ From the steps' leftovers:
   rebindable yet); no one-line hints on hover the way a sibling music
   player's status row has; drawn in text, not the look's dialog frame (that
   player's modal draws one under kitty -- promoting that modal to ctui would give both
-  the same popup, worth it once a third app wants one).
+  the same popup, worth it once a third app wants one). The dialogs sit on a
+  background of their own over the drawn look (session 145); a dimmed or
+  blurred backdrop behind them would need a snapshot (the window's painter
+  only), not done.
 - The screen (d2b's leftovers): tools/screens.c's cases run the text
   tier only (no kitty: the look's drawn knobs and meters aren't in
   them); a rack chain's own volume

@@ -712,10 +712,9 @@ void daw_screen_menu_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   ctui_popmenu_render(&w, c);
 }
 
-/* its colours: the look's text on its groove a step lighter (painted:
- * the groups' wells under the text don't show through it -- kitty leaves
- * a cell of the terminal's own background clear, and that's often the
- * groove), the cursor in the accent, as the rest of the screen; without
+/* its colours: the look's text on the dialogs' background (screen.c's
+ * styles(): the groups' wells under the text don't show through it), the
+ * cursor in the accent, as the rest of the screen; without
  * one the picker's */
 void daw_screen_menu_style(SCREEN *s) {
   CTUI_STYLE *st = &s->menu_style;
@@ -730,14 +729,9 @@ void daw_screen_menu_style(SCREEN *s) {
   const unsigned char *a = s->look.color[CTUI_LOOK_ACCENT],
                       *at = s->look.color[CTUI_LOOK_ACCENT_TEXT],
                       *dis = s->look.color[CTUI_LOOK_DISABLED],
-                      *g = s->look.color[CTUI_LOOK_GROOVE],
-                      *tx = s->look.color[CTUI_LOOK_TEXT];
+                      *bg = s->dialog_bg, *tx = s->look.color[CTUI_LOOK_TEXT];
   st->rgb[CTUI_STYLE_FG] =
       CTUI_STYLE_RGB | (uint32_t)tx[0] << 16 | (uint32_t)tx[1] << 8 | tx[2];
-  unsigned char bg[3];
-  for (int i = 0; i < 3; i++) {
-    bg[i] = (unsigned char)(g[i] < 255 ? g[i] + 1 : 254);
-  }
   st->rgb[CTUI_STYLE_BG] =
       CTUI_STYLE_RGB | (uint32_t)bg[0] << 16 | (uint32_t)bg[1] << 8 | bg[2];
   st->rgb[CTUI_STYLE_SEL_BG] =

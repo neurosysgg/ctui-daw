@@ -471,6 +471,7 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
                      : (s->typing && s->typing_for != TYPE_VALUE) || s->learning
                          ? &s->accent
                          : &s->dim);
+  s->dialog = 1; /* the overlays, on their own background */
   if (s->picking) {
     daw_screen_picker_view(s, c, rows, cols);
   }
@@ -499,6 +500,7 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   if (s->help) {
     help_view(s, c, rows, cols);
   }
+  s->dialog = 0;
   daw_screen_mod_ghost(s, c);
   ctui_drawn_under_end(&s->under);
 }

@@ -58,6 +58,12 @@ static void styles(SCREEN *s) {
     s->sel.bg_r = a[0];
     s->sel.bg_g = a[1];
     s->sel.bg_b = a[2];
+    /* the dialogs': the groove a step lighter -- kitty leaves a cell on
+     * the terminal's own colour clear, and that's often the groove */
+    const unsigned char *g = s->look.color[CTUI_LOOK_GROOVE];
+    for (int i = 0; i < 3; i++) {
+      s->dialog_bg[i] = (unsigned char)(g[i] < 255 ? g[i] + 1 : 254);
+    }
   } else {
     s->accent = (CTUI_CELL){.fg = CTUI_COLOR_MAGENTA, .attr = CTUI_ATTR_BOLD};
     s->sel = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = CTUI_COLOR_MAGENTA};
@@ -379,14 +385,52 @@ void daw_screen_fail(SCREEN *s, const char *fmt, ...) {
   ctui_logf(E_WRN, "[DAW:SCREEN] %s\n", s->msg);
 }
 
+/* st in a dialog under the look: on its own background where it'd be on
+ * the terminal's. The look's pictures under the text (the groups' wells,
+ * frames, buttons) show through every cell on the terminal's background
+ * -- kitty's placement under the cells, the window's painter the same --
+ * so a dialog left on it would have them through its text; on its own
+ * they're hidden, and the look stays drawn around it. A basic colour
+ * becomes its RGB: the look's text, a warning the meters' red */
+static const CTUI_CELL *dialog_cell(const SCREEN *s, const CTUI_CELL *st,
+                                    CTUI_CELL *out) {
+  if (!s->dialog || !s->look_on) {
+    return st;
+  }
+  if (st->color_mode == CTUI_COLOR_MODE_BASIC && st->bg == CTUI_COLOR_DEFAULT) {
+    const unsigned char *fg =
+        st->fg == CTUI_COLOR_RED      ? daw_ui_bands_colors.zone[2]
+        : st->fg == CTUI_COLOR_YELLOW ? daw_ui_bands_colors.zone[1]
+                                      : s->look.color[CTUI_LOOK_TEXT];
+    *out = *st;
+    out->fg_r = fg[0];
+    out->fg_g = fg[1];
+    out->fg_b = fg[2];
+  } else if (st->color_mode == CTUI_COLOR_MODE_RGB_FG &&
+             st->bg == CTUI_COLOR_DEFAULT) {
+    *out = *st;
+  } else {
+    return st;
+  }
+  out->color_mode = CTUI_COLOR_MODE_RGB;
+  out->bg_r = s->dialog_bg[0];
+  out->bg_g = s->dialog_bg[1];
+  out->bg_b = s->dialog_bg[2];
+  return out;
+}
+
 void daw_screen_put(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                     const char *str, const CTUI_CELL *st) {
-  ctui_widget_puts_cell(&s->w, c, row, col, str, (size_t)-1, st);
+  CTUI_CELL d;
+  ctui_widget_puts_cell(&s->w, c, row, col, str, (size_t)-1,
+                        dialog_cell(s, st, &d));
 }
 
 void daw_screen_put_cut(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                         const char *str, int width, const CTUI_CELL *st) {
-  ctui_widget_puts_cut_cell(&s->w, c, row, col, str, width, st);
+  CTUI_CELL d;
+  ctui_widget_puts_cut_cell(&s->w, c, row, col, str, width,
+                            dialog_cell(s, st, &d));
 }
 
 /* str centred in width cells from col, cut */
@@ -423,10 +467,10 @@ void daw_screen_automated_knobs(SCREEN *s) {
   }
 }
 
+/* the dialogs over the screen don't turn it off: they're drawn on a
+ * background of their own (dialog_cell) */
 int daw_screen_look_drawn(const SCREEN *s) {
-  return s->look_on && ctui_drawn_on() && !s->pj_on && !s->help &&
-         !s->picking && !s->plist_on && !s->in_picking && !s->ex.on &&
-         !s->mx.on && !s->nf.on && !s->sx.on;
+  return s->look_on && ctui_drawn_on();
 }
 
 int daw_screen_under(SCREEN *s, int row, int col, const CTUI_LOOK_CONTROL *ctl,

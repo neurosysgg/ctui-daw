@@ -379,6 +379,10 @@ typedef struct {
   DAW_SCREEN_PX px;
   DAW_SCREEN_DETAIL cz;
   CTUI_CELL text, dim, frame, sel, accent, warn;
+  /* a dialog being drawn (the overlays, screen_frame.c): its cells on
+   * dialog_bg where they'd be on the terminal's (daw_screen_put) */
+  int dialog;
+  unsigned char dialog_bg[3];
   CTUI_CELL zone[3]; /* a level meter's: green, yellow, red */
   CTUI_CELL spec;    /* an EQ's spectrum behind its curve */
 

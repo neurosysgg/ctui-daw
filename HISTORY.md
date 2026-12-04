@@ -2,6 +2,41 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 145: the look stays drawn behind a dialog (2026-12-04)
+
+The user's report: a dialog (the export's) dropped the whole screen from
+the look's pixels to its text tier. That was daw_screen_look_drawn's
+overlay flags (session 96), with no reason written down: the look's
+pictures under the text (the wells, etched frames, buttons:
+ctui_drawn_under_z, below CTUI_GFX_KITTY_Z_UNDER_BG) show through every
+cell on the terminal's background, and the dialogs were drawn on it. The
+drawn knobs, meters and scrollbars are placeholder cells, which a dialog
+just overwrites; nothing is placed over the text. The window's painter
+(ctui's vk.c) composites the same way as kitty, so both had it.
+
+The user's idea, a snapshot of the frame with the dialog drawn over it
+(easy under Vulkan: vk.h's surface buffer; under kitty no readback), was
+weighed against this and not taken: the backdrop would freeze (meters,
+the playhead while it plays), and the two backends would part ways.
+
+Built: the dialogs drawn on a background of their own. screen_frame.c
+sets `s->dialog` around the overlays; daw_screen_put / put_cut turn a cell
+on the terminal's background into RGB on `dialog_bg` (the groove a step
+lighter, as the popup menu has had: kitty leaves a cell on the
+terminal's own colour clear), its default fg the look's text, red and
+yellow the meters'. daw_screen_look_drawn is the look and kitty alone;
+the popup menu takes its background from `dialog_bg`. The freeze dialog
+wasn't in the flags and had the wells through it; it's fixed with the
+rest.
+
+Checked in a private headless sway on a copy of one of the user's
+projects (null driver, scratch home): ctrl+alt+E and ? in kitty, File >
+Export audio... in `--window` (ctui-wm's vptr clicking): the look stays
+around the dialog, the wells stop at its edges, the help hides the knob
+and fader under it. Screens: text the same (bar a load reading), styles
+differ only inside the dialogs (every cell compared: their background
+#171717, the default fg #dcdcdc).
+
 ## Session 144: the automation lane's chooser (2026-12-04)
 
 The user's ask, from use: a menu to change the lane a track shows; on FL

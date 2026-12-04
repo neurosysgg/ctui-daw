@@ -3598,6 +3598,14 @@ lanes and leave key changes until after v0.2):
   plugins get no RPN / NRPN (VST3 has no event for them; before, their
   raw CCs went through IMidiMapping, which maps none of them usefully).
 
+## Project info: the call (2026-12-04, the user's)
+
+A song's info (title, artist, album, genre, year, track, comment,
+copyright) in project.json, a window to set it, written into exports
+and read from .dawproject and FL's projects: into v0.3 beside Windows
+(notes/roadmap.md "Project info"). A library over tags and an index of
+samples waits until after it ("The library by tags").
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

@@ -28,6 +28,9 @@ sections and leftovers, notes/REVIEW.md's deferrals, notes/daw-gui.md.
 7. **The review's deferrals** (notes/REVIEW.md): the UI's blocking send to a
    helper (a deadline to decide), a streaming mp3 reader, Xvfb's access,
    wine's orphaned helper.
+8. **The library by tags (an idea, 2026-12-04).** The browser over an
+   index of samples and projects instead of their folders (below, "The
+   library by tags"); after Windows.
 
 ## The MIDI update
 
@@ -438,6 +441,67 @@ nothing to port. Not yet seen: the real Windows (the VM: the frame without
 wine's caption, DPI, the console window a double click opens -- w5's), and
 the window's contents while Windows moves or resizes it (its modal loop:
 they follow when it's let go).
+
+## Project info (v0.3, beside Windows; decided 2026-12-04)
+
+The user's: FL's project info window -- the common tags, set per song.
+What's there (2026-12-04):
+- The decoders read the tags (io/decode/format.h: title, artist, album,
+  album artist, genre, date; ID3, FLAC, Ogg, RIFF); nothing writes them.
+- The export writes WAV and FLAC through libsndfile (io/wav.c), whose
+  sf_set_string covers both (LIST/INFO; Vorbis comments). No MP3 out: ID3
+  only if that comes.
+- .dawproject carries metadata.xml (title, artist, album, genre, comment,
+  ...); dawproject/ doesn't read it. FL's project info is events the flp/
+  parser skips.
+
+The shape: a block on the song (title, artist, album, genre, year, track,
+comment, copyright; BPM and key from the song where a format has them),
+project.json's, absent in older files; File > Project info...; the export
+and `ctui-daw render` (options over the block); both importers. A parser
+change: fuzz.
+
+## The library by tags (an idea, 2026-12-04; after Windows)
+
+The user's: project info (above) as the start of a library -- the
+browser over what's known about the files rather than where they are;
+sample packs make it large. And an indexing engine of our own, from
+ctui-files' (ctui-wm's notes/files-search.md, f6).
+
+What's been measured:
+- The user's places (2026-12-04, warm): 21 816 audio files in 950 folders
+  (the FL packs, the two sample drives' folders, the projects); found by
+  `find` in ~60 ms all told.
+- ctui-files (f6, built, session 204 there): a name index doesn't pay
+  while the cache is warm; the fields worth computing are what's worth
+  keeping. Its index: one JSON file in sections (the folder tree, names,
+  dense and sparse columns, a posting list per tag), mmap'd, a section
+  parsed only when a query names it, by a scalar record reader; fresh
+  without a daemon (folders' mtimes stat'ed, a change file appended, a
+  rebuild past a share); tags in xattrs (`user.xdg.tags`, Dolphin's
+  rating and comment), so they follow a move. Whole: fileindex.c,
+  ixbuild.c, ixchanges.c, ixsearch.c, xtags.c; a fuzz target.
+- Not built anywhere: ctui-wm's notes/json-cache-engine.md (a SIMD
+  structural pass, a tape); files-search.md measured it as not needed
+  behind a walk.
+
+What that says for a DAW's library (to argue with):
+- At ~20k files a walk is cheap; what's dear is what a sample's file
+  doesn't say: its length, loop or one-shot, BPM and key, loudness, a
+  kind (kick, hat, pad...), a fingerprint for duplicates across packs.
+  Those are the "smart" part, worth an index: computed once per file
+  (mtime + size keyed) in the background, read in milliseconds.
+- Projects join it through their info block (above) and the library
+  scan's per-project cache (import/library.c), already keyed the same
+  way.
+- f6's layout and freshness fit as they are. Lift them (as utrk/ was,
+  keeping their names) or move them into ctui for both: to decide when
+  it starts. xattrs aren't on Windows' NTFS as user.* (alternate data
+  streams), nor on exFAT drives: a tags file of our own beside them
+  there.
+- The browser keeps the folders under it (a place stays a place); the
+  index adds views: by kind, BPM, key, pack, tag, and a query line
+  (ctui-mus's language or files-search's).
 
 ## Inbox
 

@@ -29,6 +29,15 @@ the goldens held under wine):
   window there: its frame without wine's caption, DPI, a move or resize's
   contents -- notes/roadmap.md "w2 built")
 
+Beside it in v0.3, small (decided 2026-12-04; notes/roadmap.md "Project
+info"):
+- [ ] project info: the song's title, artist, album, genre, year, track,
+  comment and copyright, saved in project.json; File > Project info...
+  (a form, as SysEx...'s); written into an export (WAV's LIST/INFO,
+  FLAC's Vorbis comments, through sf_set_string) and render's options;
+  .dawproject's metadata.xml both ways, the FL import's project info
+  (title, genre, author, comments) -- a fuzz run after
+
 ## v0.2.0-beta: out (2026-12-02)
 
 The MIDI update (m1-m8) and the window's frame (g4a-g4d), tagged

@@ -29,14 +29,9 @@ the goldens held under wine):
   window there: its frame without wine's caption, DPI, a move or resize's
   contents -- notes/roadmap.md "w2 built")
 
-Beside it in v0.3, small (decided 2026-12-04; notes/roadmap.md "Project
-info"):
-- [ ] project info: the song's title, artist, album, genre, year, track,
-  comment and copyright, saved in project.json; File > Project info...
-  (a form, as SysEx...'s); written into an export (WAV's LIST/INFO,
-  FLAC's Vorbis comments, through sf_set_string) and render's options;
-  .dawproject's metadata.xml both ways, the FL import's project info
-  (title, genre, author, comments) -- a fuzz run after
+Beside it in v0.3: project info, built (HISTORY.md "Session 143").
+Left from it: the projects view and the library by tags reading it
+(notes/roadmap.md "The library by tags").
 
 ## v0.2.0-beta: out (2026-12-02)
 
@@ -66,6 +61,11 @@ Left by its steps, for after it: a MIDI file's key changes past the first
 close unasked; the rest per step in notes/daw.md.
 
 Beside it, v0.2.x: fixes from use, as they come.
+- [ ] the .dawproject import's slow input (session 143's fuzz, a 10 s
+  timeout: ~/.cache/ctui-daw/fuzz/crash/dawproject/timeout-31001e2c...):
+  4.9 s under the fuzz build in project.xml's parse (daw_dp_at,
+  daw_tempo_tick), a looped clip unrolled at 3 BPM; not metadata.xml's.
+  Cap the unrolling or make the mapping cheaper, then a regression test
 
 ## v0.1.0-beta: out (2026-11-28)
 

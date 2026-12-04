@@ -53,6 +53,7 @@ then.
 | `length` | number | ticks |
 | `tempo` | array | tempo points, below |
 | `markers` | array | `{"tick", "name"}`, if set |
+| `info` | object | the song's info, each field a string if set: `title`, `artist`, `album`, `genre`, `year`, `track`, `comment`, `copyright`, `url` |
 | `key` | object | `{"root", "scale", "lock"}`, if set |
 | `grids` | object | `{"arrange": GRID, "roll": GRID}`, each `{"fixed", "width", "triplet", "snap"}`, if set |
 | `lane_zoom`, `wave_log`, `tempo_lane` | true | if set |

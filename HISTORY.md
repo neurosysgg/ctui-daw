@@ -2,6 +2,31 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 143: w1-w2 committed, project info (2026-12-04)
+
+w1 and w2 committed (ctui's src/win/ first, the pointer bumped; `make
+check` and `make WIN=1 test` passed). The user's ask: FL's project info
+window, the common tags, maybe the start of a library by tags; and
+ctui-files' index for it. Planned (notes/roadmap.md "Project info", "The
+library by tags": the user's places hold 21 816 audio files in 950
+folders, ~60 ms to walk warm; ctui-files' f6 index is built, only
+json-cache-engine.md's SIMD pass isn't). ctui-wm's CLAUDE.md:76, PLAN.md's
+old f2 entry and json-cache-engine.md still call f6 unbuilt: left for a
+session there.
+
+Project info built (notes/daw.md "Project info built"): model.h's
+DAW_INFO (title, artist, album, genre, year, track, comment, copyright,
+url), project.json's "info"; File > Project info... (src/ui/projinfo.c,
+screen/info_view.c: UTF-8 typed, each field an undo step); an export's
+tags through sf_set_string (WAV's LIST/INFO, FLAC's Vorbis comments, a
+stem's title its track's name, "ctui-daw VERSION" the software);
+`ctui-daw info SONG [KEY=VALUE...]`, `export --tag`; .dawproject's
+metadata.xml; FL's events 194 / 207 / 206 / 197 / 195 / 198 (the ids
+checked on 400 of the user's .flp: 2 titles, 2 genres, 2 authors, 1 URL,
+1 plain comment, 30 RTF comments all empty). FL ends a comment's lines
+with CR alone. Of the user's FL projects with info, three came across
+whole (the plain comment's 25 line ends kept).
+
 ## Session 142: w1 and w2, Windows' platform layer and window (2026-12-03)
 
 The user's calls: the UCRT results don't block the port (they decide only

@@ -207,6 +207,9 @@
  *   midiexport the fixture (m6b): File > Export MIDI... (the box),
  *            exported; the sine's clip's menu's Export MIDI... (its own
  *            box: the clip's bars, its name), exported
+ *   info     the fixture: File > Project info... (the box), the title
+ *            typed, the artist typed in UTF-8, closed; ctrl+Z: the artist
+ *            undone, the box again
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
  *            the panel's edge names it; its menu's MIDI Port...; Edit's
@@ -1133,6 +1136,31 @@ static const CTUI_HARNESS_STEP midiexport_steps[] = {
     CTUI_HS_RCLICK(35, 6), D, K("x"), D, K(CTUI_HK_ENTER),
     CTUI_HS_UNTIL("sine.mid"), D, BYE};
 
+/* File > Project info...: two fields typed, closed, one undone */
+static const CTUI_HARNESS_STEP info_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
+                                               Q,
+                                               K("\x1b[21~"),
+                                               D,
+                                               K("i"),
+                                               D,
+                                               K(CTUI_HK_ENTER),
+                                               K("Night Bus"),
+                                               D,
+                                               K(CTUI_HK_ENTER),
+                                               K(CTUI_HK_DOWN),
+                                               K(CTUI_HK_ENTER),
+                                               K("n\xc3\xa9uro \xe2\x9c\x93"),
+                                               K(CTUI_HK_ENTER),
+                                               D,
+                                               K(CTUI_HK_ESC),
+                                               K("\x1a"),
+                                               D,
+                                               K("\x1b[21~"),
+                                               D,
+                                               K("i"),
+                                               D,
+                                               BYE};
+
 static const CTUI_HARNESS_STEP external_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a MIDI track (ctrl+alt+M, as kitty sends it), an instrument */
@@ -1608,6 +1636,7 @@ static const struct {
              {"sysex", sysex_steps, 0, 41, 200},
              {"midifile", midifile_steps, 0, 41, 200},
              {"midiexport", midiexport_steps, 1, 41, 200},
+             {"info", info_steps, 1, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},
              {"midirack", midirack_steps, 1, 41, 200},

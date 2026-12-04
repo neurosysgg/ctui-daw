@@ -67,4 +67,9 @@ int daw_dawproject_is(const char *path);
  * fit or path can't be stat'ed */
 int daw_dawproject_work_dir(const char *path, char *buf, size_t cap);
 
+/* metadata.xml (MetaData.xsd: Title, Artist, Album, Genre, Year, Comment,
+ * Copyright, Website; the rest left) as p's info, over what it had; a
+ * document that isn't one changes nothing. 0 out of memory. */
+int daw_dawproject_metadata(DAW_PROJECT *p, const char *xml, size_t n);
+
 #endif

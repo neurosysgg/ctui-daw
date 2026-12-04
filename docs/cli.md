@@ -105,7 +105,7 @@ when they've finished, so ctrl+C or a failure leaves what was there.
 ```
 ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR] [--bits 16|24|32]
                 [--rate HZ] [--no-dither] [--peak DBFS | --lufs LUFS]
-                [--stems] [--tail-ms N] [--threads N]
+                [--stems] [--tail-ms N] [--threads N] [--tag KEY=VALUE]
 ```
 
 The file's kind comes from its extension: `.flac` is FLAC, `.mid` (`.midi`,
@@ -122,6 +122,7 @@ The file's kind comes from its extension: `.flac` is FLAC, `.mid` (`.midi`,
 | `--stems` | off | also a file for every track, group and return, named `OUT N NAME.ext` |
 | `--tail-ms N` | 1000 | the song's only: ms past its end |
 | `--threads N` | config's `threads` | as `render` |
+| `--tag KEY=VALUE` | the song's info | one of the files' tags in place of the song's (KEY as for `info`, below; empty unsets it); repeatable |
 
 Normalizing renders twice: once to measure. It prints each file written, with
 the gain normalizing gave it.
@@ -155,6 +156,22 @@ size of the plan. Exit 1 if the plan won't build.
 
 ```sh
 ctui-daw tree song
+```
+
+## info
+
+```
+ctui-daw info SONG [KEY=VALUE...]
+```
+
+Prints the song's [project info](manual.md#project-info), a `key: value` line
+for each field set. KEY is `title`, `artist`, `album`, `genre`, `year`, `track`,
+`comment`, `copyright` or `url`. Given KEY=VALUEs, it sets those (an empty value
+unsets one), saves the project in place and prints the result. Setting needs a
+project's folder, not a file to import. Exit 2 for a KEY that isn't one.
+
+```sh
+ctui-daw info song title="Night Bus" artist=me year=2026
 ```
 
 ## save

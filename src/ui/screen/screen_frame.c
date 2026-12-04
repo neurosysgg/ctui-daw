@@ -483,6 +483,9 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   if (s->mx.on) {
     daw_screen_midi_export_view(s, c, rows, cols);
   }
+  if (s->nf.on) {
+    daw_screen_info_view(s, c, rows, cols);
+  }
   if (s->sx.on) {
     daw_screen_sysex_view(s, c, rows, cols);
   }

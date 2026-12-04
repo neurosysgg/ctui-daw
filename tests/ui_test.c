@@ -54,6 +54,7 @@
 #include "ui/paramlist.h"
 #include "ui/pen.h"
 #include "ui/picker.h"
+#include "ui/projinfo.h"
 #include "ui/rackmod.h"
 #include "ui/response.h"
 #include "ui/shaper.h"
@@ -4108,7 +4109,59 @@ static void test_kitty_palette(void) {
                   "too few lines: refused");
 }
 
+/* Project info's box: typing in UTF-8 (control characters refused, a
+ * full buffer kept), backspace a whole character, a field put in as an
+ * undo step (trimmed; the same again: no step; empty: unset) */
+static void test_projinfo(void) {
+  char t[8] = "";
+  daw_ui_text_type(t, sizeof t, 'C');
+  daw_ui_text_type(t, sizeof t, 0xe9);
+  daw_ui_text_type(t, sizeof t, 0x20ac);
+  DAW_TEST_ASSERT(!strcmp(t, "C\xc3\xa9\xe2\x82\xac"), "typed in UTF-8");
+  DAW_TEST_ASSERT(!daw_ui_text_type(t, sizeof t, 0x1f3b5) &&
+                      !daw_ui_text_type(t, sizeof t, '\n') &&
+                      !strcmp(t, "C\xc3\xa9\xe2\x82\xac"),
+                  "past the buffer and a line feed: refused");
+  daw_ui_text_back(t);
+  DAW_TEST_ASSERT(!strcmp(t, "C\xc3\xa9"), "backspace: the whole euro sign");
+  daw_ui_text_back(t);
+  daw_ui_text_back(t);
+  daw_ui_text_back(t);
+  DAW_TEST_ASSERT(!t[0], "back to nothing, and past it");
+  DAW_TEST_ASSERT(!strcmp(daw_ui_info_label(DAW_INFO_URL), "URL") &&
+                      !daw_ui_info_label(DAW_INFO_FIELDS)[0],
+                  "the labels");
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_HISTORY *h = daw_history_new(p, 16);
+  daw_edit_begin(h, "Project info", 0);
+  DAW_TEST_ASSERT(daw_ui_info_set(h, p, DAW_INFO_ARTIST, "  neuro.SYS "),
+                  "set");
+  daw_edit_end(h);
+  daw_edit_begin(h, "Project info", 0);
+  const int again = daw_ui_info_set(h, p, DAW_INFO_ARTIST, "neuro.SYS");
+  DAW_TEST_ASSERT(!again && !daw_edit_end(h) && daw_history_undos(h) == 1 &&
+                      !strcmp(p->info[DAW_INFO_ARTIST], "neuro.SYS"),
+                  "trimmed; the same again: no step");
+  daw_edit_begin(h, "Project info", 0);
+  daw_ui_info_set(h, p, DAW_INFO_ARTIST, " ");
+  daw_edit_end(h);
+  DAW_TEST_ASSERT(!p->info[DAW_INFO_ARTIST], "blank: unset");
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(p->info[DAW_INFO_ARTIST] &&
+                      !strcmp(p->info[DAW_INFO_ARTIST], "neuro.SYS"),
+                  "undone: back");
+  daw_history_undo(h);
+  DAW_TEST_ASSERT(!p->info[DAW_INFO_ARTIST], "undone again: none");
+  daw_history_redo(h);
+  DAW_TEST_ASSERT(p->info[DAW_INFO_ARTIST] &&
+                      !strcmp(p->info[DAW_INFO_ARTIST], "neuro.SYS"),
+                  "redone");
+  daw_history_free(h);
+  daw_project_free(p);
+}
+
 int main(void) {
+  test_projinfo();
   test_winframe();
   test_kitty_palette();
   test_picker();

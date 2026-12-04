@@ -426,6 +426,63 @@ void daw_dp_markers(CTX *c, int list, MAP parent) {
 
 /* --- the whole ---------------------------------------------------------- */
 
+/* a metadata.xml field's bytes at most (the rest cut) */
+#define META_MAX 4096
+
+int daw_dawproject_metadata(DAW_PROJECT *p, const char *xml, size_t n) {
+  static const struct {
+    const char *tag;
+    DAW_INFO field;
+  } TAGS[] = {
+      {"Title", DAW_INFO_TITLE},         {"Artist", DAW_INFO_ARTIST},
+      {"Album", DAW_INFO_ALBUM},         {"Genre", DAW_INFO_GENRE},
+      {"Year", DAW_INFO_YEAR},           {"Comment", DAW_INFO_COMMENT},
+      {"Copyright", DAW_INFO_COPYRIGHT}, {"Website", DAW_INFO_URL},
+  };
+  const size_t n_tags = sizeof TAGS / sizeof TAGS[0];
+  CTUI_XML x;
+  ctui_xml_init(&x, xml, n);
+  int k = ctui_xml_next(&x);
+  while (k != CTUI_XML_END && k != CTUI_XML_OPEN) {
+    k = ctui_xml_next(&x);
+  }
+  if (k != CTUI_XML_OPEN || !ctui_xml_is(&x, "MetaData") || x.self) {
+    return 1;
+  }
+  while ((k = ctui_xml_next(&x)) != CTUI_XML_END && k != CTUI_XML_CLOSE) {
+    if (k != CTUI_XML_OPEN) {
+      continue;
+    }
+    size_t t = 0;
+    while (t < n_tags && !ctui_xml_is(&x, TAGS[t].tag)) {
+      t++;
+    }
+    if (t == n_tags) {
+      if (!x.self) {
+        ctui_xml_skip(&x);
+      }
+      continue;
+    }
+    CTUI_BUF b = {0};
+    if (!x.self) {
+      ctui_xml_content(&x, 0, &b);
+    }
+    if (b.len > META_MAX) { /* cut at a character's start */
+      size_t cut = META_MAX;
+      while (cut && ((unsigned char)b.s[cut] & 0xc0) == 0x80) {
+        cut--;
+      }
+      b.s[cut] = '\0';
+    }
+    const int ok = daw_project_set_info(p, TAGS[t].field, b.s);
+    free(b.s);
+    if (!ok) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 static char *report_text(const CTX *c) {
   CTUI_BUF b = {0};
   for (size_t i = 0; i < c->n_lines; i++) {

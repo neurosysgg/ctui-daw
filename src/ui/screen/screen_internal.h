@@ -282,6 +282,10 @@ void daw_screen_midi_export_clip(SCREEN *s);
 void daw_screen_midi_export_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
                                  int cols);
 void daw_screen_midi_export_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* Project info (info_view.c): File > Project info...'s box */
+void daw_screen_info_open(SCREEN *s);
+void daw_screen_info_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+void daw_screen_info_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 
 /* export_view.c: export (d5d) */
 void daw_screen_export_open(SCREEN *s);

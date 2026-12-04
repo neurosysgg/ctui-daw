@@ -442,7 +442,7 @@ wine's caption, DPI, the console window a double click opens -- w5's), and
 the window's contents while Windows moves or resizes it (its modal loop:
 they follow when it's let go).
 
-## Project info (v0.3, beside Windows; decided 2026-12-04)
+## Project info (v0.3, beside Windows; decided 2026-12-04; built, session 143)
 
 The user's: FL's project info window -- the common tags, set per song.
 What's there (2026-12-04):

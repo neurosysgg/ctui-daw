@@ -404,6 +404,8 @@ static const ITEM PROJECT[] = {
                    "stems, normalized"},
     {"File > Export MIDI...", "The song or the loop as a .mid"},
     {"(a MIDI clip's menu) Export MIDI...", "That clip as a .mid"},
+    {"File > Project info...", "The song's title, artist, genre...: tags "
+                               "in its exports"},
 };
 
 static const ITEM WINDOW[] = {

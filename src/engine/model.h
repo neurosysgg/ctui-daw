@@ -701,6 +701,23 @@ typedef struct {
   char *name;
 } DAW_MARKER;
 
+/* the song's info (FL's project info; the tags an export carries): a
+ * string each, NULL unset. The year and the track number are text as
+ * typed. Saved; set with daw_edit_name (an undo step) or, building a
+ * project, daw_project_set_info. */
+typedef enum {
+  DAW_INFO_TITLE,
+  DAW_INFO_ARTIST,
+  DAW_INFO_ALBUM,
+  DAW_INFO_GENRE,
+  DAW_INFO_YEAR,
+  DAW_INFO_TRACK,
+  DAW_INFO_COMMENT,
+  DAW_INFO_COPYRIGHT,
+  DAW_INFO_URL,
+  DAW_INFO_FIELDS,
+} DAW_INFO;
+
 /* a view's grid (ui/arrange/arrange.h's, Ableton's): adaptive, its lines at
  * least a width's columns apart (0 narrowest .. 4 widest), or fixed (> 0
  * a 1/fixed note, < 0 -fixed bars); triplets; snapping. The project keeps
@@ -761,11 +778,17 @@ typedef struct {
    * MIDI Out sends there or not (saved, not an undo step) */
   char **clock_ports;
   size_t n_clock_ports;
+  char *info[DAW_INFO_FIELDS];
 } DAW_PROJECT;
 
 /* 120 BPM in 4/4, nothing in it; NULL out of memory */
 DAW_PROJECT *daw_project_new(uint32_t rate);
 void daw_project_free(DAW_PROJECT *p);
+/* field's key in project.json ("title", "artist", ...); NULL past them */
+const char *daw_info_key(DAW_INFO field);
+/* field set to a copy of s, blanks at its ends trimmed (empty: unset); 0
+ * out of memory, the field as it was */
+int daw_project_set_info(DAW_PROJECT *p, DAW_INFO field, const char *s);
 /* whether the clock goes to port; it turned on or off there (0 out of
  * memory, p as it was) */
 int daw_project_clock(const DAW_PROJECT *p, const char *port);

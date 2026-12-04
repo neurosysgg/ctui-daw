@@ -2819,6 +2819,76 @@ static void test_imager1(void) {
 }
 
 /* an older file: text as bytes, the tempo in two events, 32-byte items */
+/* the project info: 194 title, 207 author, 206 genre, 197 URL, as UTF-16
+ * (FL 11 on); the comment from 198's RTF (the font table, \* and control
+ * words left, \par a line, \'hh Windows-1252, \u its code point and the
+ * stand-in skipped) over 195's plain one, which keeps its lines (CR) when
+ * it's all there is */
+/* an FL 20 project with its info: 1 a comment as RTF, 2 an empty RTF one,
+ * besides a plain one (but at 1) */
+static unsigned char *info_flp(int rtf, size_t *n) {
+  BUF e = {0};
+  static const char ver[] = "20.8.4";
+  ev_data(&e, 199, ver, sizeof ver);
+  ev_wide(&e, 194, "Night Bus");
+  ev_wide(&e, 207, "neuro.SYS");
+  ev_wide(&e, 206, " Future Bass ");
+  ev_wide(&e, 197, "https://example.org");
+  if (rtf != 1) {
+    ev_wide(&e, 195, "plain\rtwo\r\nthree");
+  }
+  static const char doc[] =
+      "{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss Arial;}}"
+      "{\\*\\generator Riched20;}\r\n\\viewkind4\\uc1\\pard\\f0\\fs16 "
+      "Caf\\'e9 \\{x\\}\\par\r\n2\\'80 \\u8364?!\\par\r\n}\r\n";
+  static const char empty[] =
+      "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\fswiss Arial;}}\r\n"
+      "\\viewkind4\\uc1\\pard\\f0\\fs16\\par\r\n}\r\n";
+  if (rtf) {
+    ev_data(&e, 198, rtf == 2 ? empty : doc,
+            rtf == 2 ? sizeof empty : sizeof doc);
+  }
+  unsigned char *f = flp_of(&e, n);
+  free(e.b);
+  return f;
+}
+
+static unsigned char *info_song(size_t *n) { return info_flp(1, n); }
+
+static void test_info(void) {
+  for (int rtf = 0; rtf < 3; rtf++) {
+    size_t n;
+    unsigned char *f = info_flp(rtf, &n);
+    char err[256], *report = NULL;
+    DAW_PROJECT *p = daw_flp_parse(f, n, RATE, NULL, &report, err, sizeof err);
+    const char *const *in = p ? (const char *const *)p->info : NULL;
+    if (rtf == 0) {
+      DAW_TEST_ASSERT(in && !strcmp(in[DAW_INFO_TITLE], "Night Bus") &&
+                          !strcmp(in[DAW_INFO_ARTIST], "neuro.SYS") &&
+                          !strcmp(in[DAW_INFO_GENRE], "Future Bass") &&
+                          !strcmp(in[DAW_INFO_URL], "https://example.org") &&
+                          !in[DAW_INFO_ALBUM],
+                      "title, author as the artist, genre (trimmed), URL");
+      DAW_TEST_ASSERT(in && !strcmp(in[DAW_INFO_COMMENT], "plain\ntwo\nthree"),
+                      "a plain comment's lines: CR and CR LF each one (%s)",
+                      in && in[DAW_INFO_COMMENT] ? in[DAW_INFO_COMMENT] : "");
+    } else if (rtf == 1) {
+      DAW_TEST_ASSERT(
+          in && in[DAW_INFO_COMMENT] &&
+              !strcmp(in[DAW_INFO_COMMENT],
+                      "Caf\xc3\xa9 {x}\n2\xe2\x82\xac \xe2\x82\xac!"),
+          "the RTF comment as text (%s)",
+          in && in[DAW_INFO_COMMENT] ? in[DAW_INFO_COMMENT] : "");
+    } else {
+      DAW_TEST_ASSERT(in && !strcmp(in[DAW_INFO_COMMENT], "plain\ntwo\nthree"),
+                      "an empty RTF comment: the plain one stays");
+    }
+    daw_project_free(p);
+    free(report);
+    free(f);
+  }
+}
+
 static void test_older(void) {
   BUF e = {0};
   static const char ver[] = "10.0.9";
@@ -3064,11 +3134,11 @@ static void seeds(const char *to) {
   unsigned char *(*const extra[])(size_t *) = {
       auto_song,    fx_song,      mda_song,      lfotool_song, imager_song,
       imager1_song, vocodex_song, imager11_song, ozone_song,   patcher_song,
-      live_song,    serumfx_song, ott_song};
+      live_song,    serumfx_song, ott_song,      info_song};
   static const char *const names[] = {
       "automation", "effects", "vst2",     "lfotool", "imager",
       "imager1",    "vocodex", "imager11", "ozone11", "patcher",
-      "live",       "serumfx", "ott"};
+      "live",       "serumfx", "ott",      "info"};
   for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
     n = 0;
     unsigned char *f = extra[i](&n);
@@ -3900,6 +3970,7 @@ int main(void) {
   test_ozone();
   test_serumfx();
   test_older();
+  test_info();
   test_odd();
   test_import();
   test_khs_files();

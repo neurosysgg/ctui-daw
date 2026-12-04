@@ -809,6 +809,17 @@ char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
     }
     ctui_buf_printf(&b, "\n  ],");
   }
+  int infos = 0;
+  for (int i = 0; i < DAW_INFO_FIELDS; i++) {
+    if (p->info[i]) {
+      ctui_buf_printf(&b, "%s\"%s\": ", infos++ ? ", " : "\n  \"info\": {",
+                      daw_info_key((DAW_INFO)i));
+      ctui_json_quote(&b, p->info[i]);
+    }
+  }
+  if (infos) {
+    ctui_buf_printf(&b, "},");
+  }
   if (p->key_scale || p->key_lock) {
     ctui_buf_printf(
         &b,

@@ -1019,8 +1019,24 @@ when the export has finished, so a stopped or failed export leaves what was ther
 Stems are files beside the main one, from the same start. It's all the tracks or
 none. LUFS normalizing is held under 0 dBFS.
 
+Every file carries the [project info](#project-info) as tags: a WAV's LIST/INFO
+chunk, a FLAC's Vorbis comments. A stem's title is its track's name. The URL has
+no tag in either format.
+
 `ctui-daw export` does the same from the command line ([cli.md](cli.md)). A render
 uses several threads, a core each by default, and gives the same bits as on one.
+
+### Project info
+
+File > Project info... holds the song's title, artist, album, genre, year,
+track number, comment, copyright and URL. They're saved with the song and become
+an export's tags; the FL Studio and `.dawproject` imports fill them in
+([import.md](import.md)). `↑` `↓` pick a field, Enter types it (UTF-8), and Enter
+again puts it in, which is an undo step. While typing, Esc leaves the field as it
+was and `ctrl+U` clears it. Del clears the field picked. Esc, or Enter on Done,
+closes the box. A comment's lines show on one row. One over 8 KB is shown and
+can't be edited here. `ctui-daw info` reads and sets them from the command line
+([cli.md](cli.md)).
 
 ### MIDI files
 

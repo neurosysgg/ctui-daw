@@ -25,6 +25,7 @@ A zip holding `project.xml`, its audio and its plugins' states.
 | Mixer | volume, pan, mute, solo, sends to return tracks |
 | Tempo and time signature | with changes; linear points as ramps |
 | Markers | on the ruler |
+| `metadata.xml` | the [project info](manual.md#project-info): title, artist, album, genre, year, comment, copyright, website (others, such as the composer, are left out) |
 | MIDI clips | nested clips flattened into the outer one's window, loops unrolled |
 | Per-note expressions | transpose, pressure (and poly pressure) and timbre as the note's [curves](manual.md#a-notes-expressions); a hold point a step, the rest linear |
 | Audio clips | placed, with gain and fades, converted to the project's rate. Warped ones play Re-Pitch |
@@ -56,6 +57,7 @@ dropped.
 | Comes across | How |
 | --- | --- |
 | Tempo, time signature and its changes, markers | |
+| Project info | the [project info](manual.md#project-info): title, author as the artist, genre, URL, the comments as text |
 | Channels | a track each |
 | Patterns on the first arrangement's playlist | a MIDI clip per channel; a layer's notes on each of its channels |
 | Audio clip channels | audio tracks: offset, fades, gain; a stretched one as a warped clip |

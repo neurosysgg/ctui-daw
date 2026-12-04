@@ -129,6 +129,31 @@ DAW_WAV_WRITER *daw_wav_create_file(const char *path, uint32_t rate,
   return w;
 }
 
+int daw_wav_tags(DAW_WAV_WRITER *w, char *const info[DAW_INFO_FIELDS],
+                 const char *title, const char *software) {
+  static const int STR[DAW_INFO_FIELDS] = {
+      [DAW_INFO_TITLE] = SF_STR_TITLE,
+      [DAW_INFO_ARTIST] = SF_STR_ARTIST,
+      [DAW_INFO_ALBUM] = SF_STR_ALBUM,
+      [DAW_INFO_GENRE] = SF_STR_GENRE,
+      [DAW_INFO_YEAR] = SF_STR_DATE,
+      [DAW_INFO_TRACK] = SF_STR_TRACKNUMBER,
+      [DAW_INFO_COMMENT] = SF_STR_COMMENT,
+      [DAW_INFO_COPYRIGHT] = SF_STR_COPYRIGHT,
+  };
+  int ok = 1;
+  for (int i = 0; i < DAW_INFO_FIELDS; i++) {
+    const char *v = i == DAW_INFO_TITLE && title ? title : info[i];
+    if (STR[i] && v && v[0]) {
+      ok &= sf_set_string(w->f, STR[i], v) == 0;
+    }
+  }
+  if (software && software[0]) {
+    ok &= sf_set_string(w->f, SF_STR_SOFTWARE, software) == 0;
+  }
+  return ok;
+}
+
 int daw_wav_write(DAW_WAV_WRITER *w, const float *frames, size_t n) {
   if (w->fmt == DAW_WAV_FLOAT) {
     w->ok &= sf_writef_float(w->f, frames, (sf_count_t)n) == (sf_count_t)n;

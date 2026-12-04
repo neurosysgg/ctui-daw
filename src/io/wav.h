@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "engine/model.h"
+
 /* A sample decoded whole (audio.h's decoders) and a render (libsndfile)
  * written as it comes. Outside the engine (src/engine/ does no I/O). */
 
@@ -47,6 +49,12 @@ void daw_wav_part(const char *path, char *out, size_t cap);
 /* part on disk and over path; 0 with the reason in err and part removed */
 int daw_wav_commit(const char *part, const char *path, char *err,
                    size_t errlen);
+/* the song's info as w's tags (model.h's DAW_INFO; a WAV's LIST/INFO
+ * chunk, a FLAC's Vorbis comments; the URL has no place in either), title
+ * in place of its own (NULL: its own), software the program's name; before
+ * the first frames. 0 if one was refused */
+int daw_wav_tags(DAW_WAV_WRITER *w, char *const info[DAW_INFO_FIELDS],
+                 const char *title, const char *software);
 /* frames interleaved frames (its channels each); 0 on a write error */
 int daw_wav_write(DAW_WAV_WRITER *w, const float *frames, size_t n);
 /* 0 if anything failed on the way */

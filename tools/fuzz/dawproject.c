@@ -1,7 +1,8 @@
 /* libFuzzer on the .dawproject import (src/import/dawproject/dawproject.c,
  * zip.c): files from outside. The first byte picks: even, the rest is a
  * project.xml (its audio files silence, an eighth of a second to a
- * second by their path's length; no states read); odd, a zip's end and
+ * second by their path's length; no states read), then a metadata.xml;
+ * odd, a zip's end and
  * central directory. `tools/fuzz.py dawproject` builds and runs it
  * (seeds in tools/fuzz/seeds/dawproject/). */
 
@@ -87,6 +88,22 @@ static void project(const char *xml, size_t n) {
   daw_project_free(p);
 }
 
+/* the same bytes as a metadata.xml: each field short and trimmed */
+static void metadata(const char *xml, size_t n) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  if (!p || !daw_dawproject_metadata(p, xml, n)) {
+    abort(); /* nothing allocated big enough to fail */
+  }
+  for (int i = 0; i < DAW_INFO_FIELDS; i++) {
+    const char *v = p->info[i];
+    if (v &&
+        (!v[0] || strlen(v) > 4096 || v[0] == ' ' || v[strlen(v) - 1] == ' ')) {
+      abort();
+    }
+  }
+  daw_project_free(p);
+}
+
 static void directory(const unsigned char *d, size_t n) {
   uint64_t at, len;
   char err[256];
@@ -113,6 +130,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     directory(data + 1, size - 1);
   } else {
     project((const char *)data + 1, size - 1);
+    metadata((const char *)data + 1, size - 1);
   }
   return 0;
 }

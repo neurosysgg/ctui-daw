@@ -79,6 +79,7 @@
 #include "ui/paramlist.h"
 #include "ui/picker.h"
 #include "ui/projects.h"
+#include "ui/projinfo.h"
 #include "ui/rackmod.h"
 #include "ui/record.h"
 #include "ui/response.h"
@@ -769,6 +770,12 @@ typedef struct {
     char path[4096];
     char over[4096];
   } mx;
+  /* Project info (info_view.c): its box open, the row with the keys, the
+   * field being typed (its text, put in on Enter) */
+  struct {
+    int on, row, editing;
+    char text[DAW_UI_INFO_TEXT];
+  } nf;
 
   /* a freeze rendering (d9e): its track, its file, its own streamer as
    * the export's */

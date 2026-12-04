@@ -158,6 +158,16 @@ DAW_PROJECT *daw_dawproject_import(const char *path, uint32_t rate,
   DAW_PROJECT *p =
       daw_dawproject_parse(xml, n, rate, &files, report, err, errlen);
   free(xml);
+  const DAW_ZIP_ENTRY *meta = p ? daw_zip_find(&f.zip, "metadata.xml") : NULL;
+  char merr[256];
+  char *mxml =
+      meta ? daw_zip_read(&f.zip, meta, XML_MAX, &n, merr, sizeof merr) : NULL;
+  if (mxml && !daw_dawproject_metadata(p, mxml, n)) {
+    snprintf(err, errlen, "out of memory");
+    daw_project_free(p);
+    p = NULL;
+  }
+  free(mxml);
   daw_zip_close(&f.zip);
   return p;
 }

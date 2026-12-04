@@ -7,6 +7,8 @@
 
 #include "flp.h"
 
+#include "engine/model.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -198,7 +200,11 @@ typedef struct {
   int ppq;
   int major; /* FL's version (0 unknown) */
   char *version;
-  double tempo; /* 0: none said */
+  /* the project info (model.h's DAW_INFO; 194 title, 207 author, 206
+   * genre, 197 URL, 195 the comment or 198's as RTF) */
+  char *info[DAW_INFO_FIELDS];
+  int rtf_comment; /* the comment 198's: a plain 195 doesn't replace it */
+  double tempo;    /* 0: none said */
   int tempo_coarse, tempo_fine;
   int num, den;
   FLP_CHANNEL *ch;

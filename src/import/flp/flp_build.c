@@ -97,6 +97,11 @@ static void tempo(FLP_BUILD *b) {
           unit)) {
     daw_flp_failed(b);
   }
+  for (int i = 0; i < DAW_INFO_FIELDS; i++) {
+    if (d->info[i] && !daw_project_set_info(b->p, (DAW_INFO)i, d->info[i])) {
+      daw_flp_failed(b);
+    }
+  }
   /* the signature's changes and the tempo's automation, by tick */
   size_t n_auto = 0, n = 0;
   FLP_TEMPO *ta = daw_flp_tempo_auto(b, &n_auto);

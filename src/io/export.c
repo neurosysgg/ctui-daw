@@ -12,6 +12,7 @@
 #include "io/wav.h"
 #include "offline/dither.h"
 #include "offline/sinc.h"
+#include "version.h"
 
 /* frames a step renders at most, the outputs the resampler makes at a
  * time */
@@ -122,6 +123,14 @@ static int open_writers(DAW_EXPORT *x, char *err, size_t errlen) {
     o->w = daw_wav_create_file(o->part, rate, 2, fmt,
                                x->set.file == DAW_EXPORT_FLAC, err, errlen);
     if (!o->w) {
+      return 0;
+    }
+    /* a stem's title its track's name, the rest the song's */
+    const DAW_PROJECT *p = x->p;
+    if (!daw_wav_tags(o->w, p->info,
+                      o->track >= 0 ? p->tracks[o->track]->name : NULL,
+                      "ctui-daw " DAW_VERSION)) {
+      snprintf(err, errlen, "%s: the tags refused", o->path);
       return 0;
     }
   }

@@ -240,7 +240,43 @@ void daw_project_free(DAW_PROJECT *p) {
     free(p->clock_ports[i]);
   }
   free(p->clock_ports);
+  for (int i = 0; i < DAW_INFO_FIELDS; i++) {
+    free(p->info[i]);
+  }
   free(p);
+}
+
+const char *daw_info_key(DAW_INFO field) {
+  static const char *const KEYS[DAW_INFO_FIELDS] = {
+      "title", "artist",  "album",     "genre", "year",
+      "track", "comment", "copyright", "url"};
+  return (unsigned)field < DAW_INFO_FIELDS ? KEYS[field] : NULL;
+}
+
+int daw_project_set_info(DAW_PROJECT *p, DAW_INFO field, const char *s) {
+  if ((unsigned)field >= DAW_INFO_FIELDS) {
+    return 1;
+  }
+  while (s && (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r')) {
+    s++;
+  }
+  size_t n = s ? strlen(s) : 0;
+  while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\n' ||
+               s[n - 1] == '\r')) {
+    n--;
+  }
+  char *c = NULL;
+  if (n) {
+    c = malloc(n + 1);
+    if (!c) {
+      return 0;
+    }
+    memcpy(c, s, n);
+    c[n] = '\0';
+  }
+  free(p->info[field]);
+  p->info[field] = c;
+  return 1;
 }
 
 static size_t clock_find(const DAW_PROJECT *p, const char *port) {

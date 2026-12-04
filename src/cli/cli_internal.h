@@ -38,6 +38,9 @@ int daw_cli_cmd_unpack(const char *pkg, const char *folder);
 int daw_cli_cmd_take(int argc, char **argv);
 int daw_cli_cmd_library(int argc, char **argv);
 int daw_cli_cmd_map(const char *path);
+/* `info SONG [KEY=VALUE...]`; KEY=VALUE's DAW_INFO field (-1 none) */
+int daw_cli_cmd_info(int argc, char **argv);
+int daw_cli_info_pair(const char *arg, const char **value);
 
 /* cli_render.c */
 int daw_cli_cmd_render(int argc, char **argv);

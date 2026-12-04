@@ -6,6 +6,7 @@
  * FLAC, an unfinished export's files gone */
 
 #include <math.h>
+#include <sndfile.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -185,6 +186,81 @@ static void test_stems(DAW_PROJECT *p) {
   }
 }
 
+/* file's tag k ("" none) */
+static void tag_of(const char *file, int k, char *out, size_t cap) {
+  SF_INFO info = {0};
+  SNDFILE *f = sf_open(file, SFM_READ, &info);
+  const char *v = f ? sf_get_string(f, k) : NULL;
+  snprintf(out, cap, "%s", v ? v : "");
+  if (f) {
+    sf_close(f);
+  }
+}
+
+/* the song's info as the files' tags (WAV's LIST/INFO, FLAC's comments),
+ * a stem's title its track's name; the samples as without them */
+static void test_tags(DAW_PROJECT *p) {
+  daw_project_set_info(p, DAW_INFO_TITLE, "Nacht Bus");
+  daw_project_set_info(p, DAW_INFO_ARTIST, "Ünïcödé");
+  daw_project_set_info(p, DAW_INFO_ALBUM, "LP");
+  daw_project_set_info(p, DAW_INFO_GENRE, "UK garage");
+  daw_project_set_info(p, DAW_INFO_YEAR, "2026");
+  daw_project_set_info(p, DAW_INFO_TRACK, "3");
+  daw_project_set_info(p, DAW_INFO_COMMENT, "first line");
+  daw_project_set_info(p, DAW_INFO_COPYRIGHT, "(c) me");
+  daw_project_set_info(p, DAW_INFO_URL, "https://example.org");
+  static const struct {
+    int k;
+    const char *want;
+  } TAGS[] = {{SF_STR_TITLE, "Nacht Bus"},    {SF_STR_ARTIST, "Ünïcödé"},
+              {SF_STR_ALBUM, "LP"},           {SF_STR_GENRE, "UK garage"},
+              {SF_STR_DATE, "2026"},          {SF_STR_TRACKNUMBER, "3"},
+              {SF_STR_COMMENT, "first line"}, {SF_STR_COPYRIGHT, "(c) me"}};
+  for (int flac = 0; flac < 2; flac++) {
+    DAW_EXPORT_SET set;
+    char f[256], v[256];
+    path(f, sizeof f, flac ? "tagged.flac" : "tagged.wav");
+    daw_export_defaults(&set, f);
+    set.tail_ms = 0;
+    set.bits = flac ? 16 : 32;
+    set.file = flac ? DAW_EXPORT_FLAC : DAW_EXPORT_WAV;
+    set.stems = 1;
+    int ok = run(p, &set, NULL), all = ok;
+    for (size_t i = 0; ok && i < sizeof TAGS / sizeof *TAGS; i++) {
+      tag_of(f, TAGS[i].k, v, sizeof v);
+      if (strcmp(v, TAGS[i].want)) {
+        printf("    (%d: \"%s\")\n", TAGS[i].k, v);
+        all = 0;
+      }
+    }
+    tag_of(f, SF_STR_SOFTWARE, v, sizeof v);
+    DAW_TEST_ASSERT(all && !strncmp(v, "ctui-daw ", 9),
+                    "%s: every field a tag, ctui-daw the software",
+                    flac ? "FLAC" : "WAV");
+    char stem[300];
+    snprintf(stem, sizeof stem, "%s/tagged 02 Two-Three.%s", dir,
+             flac ? "flac" : "wav");
+    char t[256], a[256];
+    tag_of(stem, SF_STR_TITLE, t, sizeof t);
+    tag_of(stem, SF_STR_ARTIST, a, sizeof a);
+    DAW_TEST_ASSERT(!strcmp(t, "Two/Three") && !strcmp(a, "Ünïcödé"),
+                    "%s: a stem's title its track's name (%s), the rest the "
+                    "song's",
+                    flac ? "FLAC" : "WAV", t);
+    if (!flac) {
+      uint32_t n, rate;
+      float *a2 = load(f, &n, &rate);
+      DAW_TEST_ASSERT(a2 && n == mix_n &&
+                          !memcmp(a2, mix, n * 2 * sizeof(float)),
+                      "the samples as without tags");
+      free(a2);
+    }
+  }
+  for (int i = 0; i < DAW_INFO_FIELDS; i++) {
+    daw_project_set_info(p, (DAW_INFO)i, NULL);
+  }
+}
+
 static void test_normalize(DAW_PROJECT *p) {
   DAW_EXPORT_SET set;
   char f[256];
@@ -332,6 +408,7 @@ int main(void) {
   daw_render_close(&r);
   test_formats(p);
   test_stems(p);
+  test_tags(p);
   test_normalize(p);
   test_rate_and_range(p);
   test_unfinished(p);

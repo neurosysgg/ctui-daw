@@ -216,6 +216,18 @@ static void *fail(READER *r, const char *fmt, const char *what) {
 }
 
 /* the ports the clock goes to (m4b): names, what isn't one skipped */
+static int read_info(READER *r, const CTUI_JSON *v) {
+  for (int i = 0; v && i < DAW_INFO_FIELDS; i++) {
+    const char *t =
+        ctui_json_str(ctui_json_get(v, daw_info_key((DAW_INFO)i)), NULL);
+    if (t && !daw_project_set_info(r->j.p, (DAW_INFO)i, t)) {
+      fail(r, "%s", "out of memory");
+      return 0;
+    }
+  }
+  return 1;
+}
+
 static int read_clock(READER *r, const CTUI_JSON *v) {
   for (int i = 0; v && v->type == CTUI_JSON_ARRAY && i < v->count; i++) {
     const char *port = ctui_json_str(&v->items[i], NULL);
@@ -977,7 +989,8 @@ DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,
          (!master || daw_devjson_chain_fields(&r.j, &p->master, master, 0)) &&
          read_learn(&r, ctui_json_get(root, "learn")) &&
          read_markers(&r, ctui_json_get(root, "markers")) &&
-         read_clock(&r, ctui_json_get(root, "midi_clock"));
+         read_clock(&r, ctui_json_get(root, "midi_clock")) &&
+         read_info(&r, ctui_json_get(root, "info"));
   } else {
     snprintf(err, errlen, "out of memory");
   }

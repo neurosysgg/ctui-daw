@@ -21,6 +21,7 @@ enum {
   BAR_SAVE_AS,
   BAR_EXPORT,
   BAR_EXPORT_MIDI,
+  BAR_INFO,
   BAR_QUIT,
   BAR_UNDO,
   BAR_REDO,
@@ -95,6 +96,8 @@ static int build(SCREEN *s, int k) {
     n = bar_item(it, n, "&Export audio...", "Ctrl+Alt+E", BAR_EXPORT, 0);
     n = bar_item(it, n, "Export &MIDI...", NULL, BAR_EXPORT_MIDI, 0);
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+    n = bar_item(it, n, "Project &info...", NULL, BAR_INFO, 0);
+    it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     n = bar_item(it, n, "&Quit", "Ctrl+Q", BAR_QUIT, 0);
     break;
   case 1: {
@@ -146,7 +149,8 @@ static int build(SCREEN *s, int k) {
 /* what can't be left for a menu: a popup of its own, a prompt */
 static int blocked(const SCREEN *s) {
   return s->help || s->pj_on || s->plist_on || s->in_picking || s->ex.on ||
-         s->mx.on || s->sx.on || s->fz.f || s->picking || s->typing || s->drag;
+         s->mx.on || s->nf.on || s->sx.on || s->fz.f || s->picking ||
+         s->typing || s->drag;
 }
 
 static void open_title(SCREEN *s, int k) {
@@ -174,6 +178,9 @@ void daw_screen_bar_do(SCREEN *s, int arg) {
     break;
   case BAR_EXPORT_MIDI:
     daw_screen_midi_export_open(s);
+    break;
+  case BAR_INFO:
+    daw_screen_info_open(s);
     break;
   case BAR_QUIT:
     daw_screen_quit(s);

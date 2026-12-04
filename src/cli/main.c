@@ -26,9 +26,12 @@ static void usage_to(FILE *f) {
       "       ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR]\n"
       "                       [--bits 16|24|32] [--rate HZ] [--no-dither]\n"
       "                       [--peak DBFS | --lufs LUFS] [--stems]\n"
-      "                       [--tail-ms N] [--threads N]\n"
+      "                       [--tail-ms N] [--threads N] [--tag KEY=VALUE]\n"
       "       ctui-daw export SONG OUT.mid [--range BAR-BAR]  (its MIDI)\n"
       "       ctui-daw tree SONG\n"
+      "       ctui-daw info SONG [KEY=VALUE...]  (the song's title, artist,\n"
+      "                       album, genre, year, track, comment, copyright,\n"
+      "                       url; set in a project's folder)\n"
       "       ctui-daw save SONG FOLDER\n"
       "       ctui-daw import FILE.dawproject|FILE.flp|FL.zip|FILE.mid FOLDER\n"
       "       ctui-daw pack FOLDER [OUT.tar.gz]  (the project packed:\n"
@@ -117,6 +120,9 @@ static int run(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "tree") == 0) {
     return daw_cli_cmd_tree(argv[2]);
   }
+  if (argc >= 3 && strcmp(argv[1], "info") == 0) {
+    return daw_cli_cmd_info(argc - 2, argv + 2);
+  }
   if (argc == 3 && strcmp(argv[1], "map") == 0) {
     return daw_cli_cmd_map(argv[2]);
   }
@@ -170,7 +176,8 @@ static int run(int argc, char **argv) {
        strcmp(argv[1], "save") == 0 || strcmp(argv[1], "import") == 0 ||
        strcmp(argv[1], "pack") == 0 || strcmp(argv[1], "unpack") == 0 ||
        strcmp(argv[1], "take") == 0 || strcmp(argv[1], "library") == 0 ||
-       strcmp(argv[1], "export") == 0 || strcmp(argv[1], "impulses") == 0)) {
+       strcmp(argv[1], "export") == 0 || strcmp(argv[1], "impulses") == 0 ||
+       strcmp(argv[1], "info") == 0)) {
     daw_cli_usage();
     return 2;
   }

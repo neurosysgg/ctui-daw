@@ -79,6 +79,9 @@ void daw_flp_report(FLP_DOC *doc, const char *fmt, ...) {
 
 void daw_flp_doc_free(FLP_DOC *doc) {
   free(doc->version);
+  for (int i = 0; i < DAW_INFO_FIELDS; i++) {
+    free(doc->info[i]);
+  }
   for (size_t i = 0; i < doc->n_ch; i++) {
     free(doc->ch[i].name);
     free(doc->ch[i].sample);
@@ -183,9 +186,12 @@ static size_t utf8_len(const uint8_t *p, size_t n) {
 
 /* an event's text as UTF-8 (malloc'd; NULL out of memory): UTF-16LE from
  * FL 11 on, before it bytes -- UTF-8 where they're valid, else Latin-1.
- * Up to the first NUL, control characters dropped. */
-static char *text_as(FLP_DOC *doc, const uint8_t *p, size_t n, int wide) {
+ * Up to the first NUL, control characters dropped (lines: but line feeds,
+ * a comment's). */
+static char *text_as(FLP_DOC *doc, const uint8_t *p, size_t n, int wide,
+                     int lines) {
   char *o = malloc(n * 2 + 1); /* a UTF-16 unit is at most 3, a pair 4 */
+  int cr = 0;                  /* the last character a CR (lines) */
   if (!o) {
     doc->failed = 1;
     return NULL;
@@ -208,7 +214,13 @@ static char *text_as(FLP_DOC *doc, const uint8_t *p, size_t n, int wide) {
       } else if (c >= 0xd800 && c < 0xe000) {
         c = 0xfffd;
       }
-      if (c >= 0x20) {
+      if (lines && (c == '\r' || c == '\n')) { /* CR, LF, CR LF: one */
+        c = c == '\n' && cr ? 0 : '\n';
+        cr = c && u16(p + i) == '\r';
+      } else {
+        cr = 0;
+      }
+      if (c >= 0x20 || c == '\n') {
         put_utf8(o, &k, c);
       }
     }
@@ -216,9 +228,15 @@ static char *text_as(FLP_DOC *doc, const uint8_t *p, size_t n, int wide) {
     for (size_t i = 0; i < n && p[i];) {
       size_t len = utf8_len(p + i, n - i);
       if (len) {
-        if (p[i] >= 0x20) {
+        if (lines && (p[i] == '\r' || p[i] == '\n')) {
+          if (!(p[i] == '\n' && cr)) {
+            o[k++] = '\n';
+          }
+          cr = p[i] == '\r';
+        } else if (p[i] >= 0x20) {
           memcpy(o + k, p + i, len);
           k += len;
+          cr = 0;
         }
         i += len;
       } else {
@@ -230,12 +248,145 @@ static char *text_as(FLP_DOC *doc, const uint8_t *p, size_t n, int wide) {
   return o;
 }
 
+/* Windows-1252's 0x80-0x9f (0: unused there) */
+static const uint16_t CP1252[32] = {
+    0x20ac, 0,      0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021,
+    0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0,      0x017d, 0,
+    0,      0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
+    0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0,      0x017e, 0x0178};
+
+static int hex_digit(uint8_t h) {
+  return h >= '0' && h <= '9'   ? h - '0'
+         : h >= 'a' && h <= 'f' ? h - 'a' + 10
+         : h >= 'A' && h <= 'F' ? h - 'A' + 10
+                                : -1;
+}
+
+/* the deepest groups RTF's text is followed into (deeper: skipped) */
+#define RTF_DEPTH 32
+
+/* FL's comment as RTF (event 198, bytes: \ansicpg1252) as plain UTF-8
+ * (malloc'd; NULL out of memory): the text, \par and \line as line ends,
+ * \'hh as Windows-1252, \uN as its code point (the \ucN characters after
+ * it skipped); a destination's group (the font and colour tables, \*\...,
+ * \info, \pict) and every other control word left out. */
+static char *rtf_text(FLP_DOC *doc, const uint8_t *p, size_t n) {
+  static const char *const SKIP[] = {"fonttbl", "colortbl",  "stylesheet",
+                                     "info",    "pict",      "header",
+                                     "footer",  "listtable", "themedata"};
+  char *o = malloc(n * 3 + 1);
+  if (!o) {
+    doc->failed = 1;
+    return NULL;
+  }
+  size_t k = 0;
+  int skip[RTF_DEPTH + 1] = {0}, depth = 0, start = 0, uc = 1, owed = 0;
+  for (size_t i = 0; i < n && p[i];) {
+    uint32_t c = 0; /* a character to put, 0 none */
+    const uint8_t b = p[i];
+    if (b == '{' || b == '}') {
+      if (b == '{') { /* past the deepest: skipped */
+        skip[depth < RTF_DEPTH ? depth + 1 : RTF_DEPTH] =
+            depth < RTF_DEPTH ? skip[depth] : 1;
+      }
+      depth += b == '{' ? 1 : depth > 0 ? -1 : 0;
+      start = b == '{';
+      i++;
+      continue;
+    }
+    const int lvl = depth < RTF_DEPTH ? depth : RTF_DEPTH;
+    if (b == '\\' && i + 1 < n &&
+        ((p[i + 1] | 0x20) >= 'a' && (p[i + 1] | 0x20) <= 'z')) {
+      char word[16];
+      size_t w = 0;
+      for (i++; i < n && ((p[i] | 0x20) >= 'a' && (p[i] | 0x20) <= 'z'); i++) {
+        word[w < sizeof word - 1 ? w++ : w] = (char)p[i];
+      }
+      word[w] = '\0';
+      long arg = 0;
+      int neg = i < n && p[i] == '-', has = 0;
+      for (i += neg; i < n && p[i] >= '0' && p[i] <= '9'; i++) {
+        arg = arg < 100000 ? arg * 10 + (p[i] - '0') : arg;
+        has = 1;
+      }
+      arg = neg ? -arg : arg;
+      if (i < n && p[i] == ' ') {
+        i++;
+      }
+      for (size_t d = 0; start && d < sizeof SKIP / sizeof SKIP[0]; d++) {
+        skip[lvl] |= !strcmp(word, SKIP[d]);
+      }
+      start = 0;
+      if (!strcmp(word, "par") || !strcmp(word, "line")) {
+        c = '\n';
+      } else if (!strcmp(word, "tab")) {
+        c = ' ';
+      } else if (!strcmp(word, "uc") && has && arg >= 0 && arg < 8) {
+        uc = (int)arg;
+      } else if (!strcmp(word, "u") && has) {
+        const long u = arg < 0 ? arg + 65536 : arg;
+        c = u < 0 || u > 0x10ffff || (u >= 0xd800 && u < 0xe000) ? 0xfffd
+                                                                 : (uint32_t)u;
+        if (!skip[lvl] && c >= 0x20) {
+          put_utf8(o, &k, c);
+        }
+        owed = uc;
+        continue;
+      }
+      if (c && !skip[lvl]) {
+        put_utf8(o, &k, c);
+      }
+      continue;
+    }
+    start = 0;
+    if (b == '\\' && i + 1 < n) {
+      const uint8_t e = p[i + 1];
+      i += 2;
+      if (e == '*') {
+        skip[lvl] = 1;
+        continue;
+      }
+      const int hi = i + 1 < n ? hex_digit(p[i]) : -1;
+      const int lo = i + 1 < n ? hex_digit(p[i + 1]) : -1;
+      if (e == '\'' && hi >= 0 && lo >= 0) {
+        const uint32_t v = (uint32_t)(hi << 4 | lo);
+        i += 2;
+        c = v >= 0x80 && v < 0xa0 ? CP1252[v - 0x80] : v;
+      } else if (e == '\\' || e == '{' || e == '}') {
+        c = e;
+      } else if (e == '\n' || e == '\r') {
+        c = '\n';
+      } else if (e == '~') {
+        c = 0xa0;
+      }
+    } else {
+      i++;
+      c = b == '\r' || b == '\n' ? 0 : b; /* a byte past ASCII: Latin-1 */
+    }
+    if (c && owed > 0) {
+      owed--; /* a \u's stand-in */
+    } else if (c && !skip[lvl] && (c >= 0x20 || c == '\n')) {
+      put_utf8(o, &k, c);
+    }
+  }
+  o[k] = '\0';
+  return o;
+}
+
+/* field set to t (malloc'd, taken; NULL leaves it) */
+static void set_info(FLP_DOC *doc, DAW_INFO field, char *t) {
+  if (t) {
+    free(doc->info[field]);
+    doc->info[field] = t;
+  }
+}
+
 static char *text(FLP_DOC *doc, const uint8_t *p, size_t n) {
-  return text_as(doc, p, n, doc->major >= 11 && n % 2 == 0);
+  return text_as(doc, p, n, doc->major >= 11 && n % 2 == 0, 0);
 }
 
 char *daw_flp_text16(FLP_DOC *doc, const uint8_t *p, size_t n) {
-  return text_as(doc, p, n, 1);
+  return text_as(doc, p, n, 1, 0);
 }
 
 static void set_text(FLP_DOC *doc, char **dst, const uint8_t *p, size_t n) {
@@ -767,6 +918,38 @@ static void event(FLP_DOC *doc, STATE *s, int id, const uint8_t *p, size_t n,
     }
   }
   switch (id) {
+  case 194:
+    set_info(doc, DAW_INFO_TITLE, text(doc, p, n));
+    return;
+  case 207:
+    set_info(doc, DAW_INFO_ARTIST, text(doc, p, n));
+    return;
+  case 206:
+    set_info(doc, DAW_INFO_GENRE, text(doc, p, n));
+    return;
+  case 197:
+    set_info(doc, DAW_INFO_URL, text(doc, p, n));
+    return;
+  case 195:
+    if (!doc->rtf_comment) {
+      set_info(doc, DAW_INFO_COMMENT,
+               text_as(doc, p, n, doc->major >= 11 && n % 2 == 0, 1));
+    }
+    return;
+  case 198: {
+    char *t = rtf_text(doc, p, n);
+    size_t at = 0;
+    while (t && t[at] && (t[at] == ' ' || t[at] == '\n')) {
+      at++;
+    }
+    if (t && t[at]) {
+      set_info(doc, DAW_INFO_COMMENT, t);
+      doc->rtf_comment = 1;
+    } else {
+      free(t);
+    }
+    return;
+  }
   case 199:
     if (!doc->version) {
       doc->version = text(doc, p, n);

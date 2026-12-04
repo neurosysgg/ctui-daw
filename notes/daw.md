@@ -3606,6 +3606,33 @@ and read from .dawproject and FL's projects: into v0.3 beside Windows
 (notes/roadmap.md "Project info"). A library over tags and an index of
 samples waits until after it ("The library by tags").
 
+## Project info built (session 143)
+
+- model.h's DAW_INFO: nine strings on the song (NULL unset; year and
+  track text as typed), daw_project_set_info (trimmed, empty unsets) for
+  builders, daw_edit_name for the screen (an undo step a field).
+  project.json's "info" object, only the fields set.
+- File > Project info... (screen/info_view.c; its logic src/ui/projinfo.c,
+  headless: UTF-8 typing and backspace, the field put in, the same again
+  no step). Enter types, Enter puts in, Esc leaves, ctrl+U clears, Del
+  clears the field picked. A field past 8 KB (an import's comment) is
+  shown, not edited.
+- Exports: io/wav.c's daw_wav_tags before the first frames (libsndfile
+  writes WAV's LIST/INFO ahead of the data, FLAC's Vorbis comments); the
+  URL has no tag in either. A stem's title is its track's name. The
+  samples don't move (export_test reads them back).
+- `ctui-daw info SONG [KEY=VALUE...]` (a project's folder to set, saved in
+  place); `export --tag KEY=VALUE` over the song's for that file.
+- .dawproject: metadata.xml read with ctui's XML tokenizer
+  (daw_dawproject_metadata, each field cut at 4096 bytes); MetaData.xsd's
+  Composer, Songwriter, Producer, Arranger, OriginalArtist have no place.
+  The fuzz harness runs every even input through it too.
+- FL: 194 title, 207 author (the artist), 206 genre, 197 URL; the comment
+  from 198 (RTF: destinations' groups left, \par a line, \'hh
+  Windows-1252, \uN with its stand-in skipped) when it has text, else 195
+  (its lines kept: CR, LF, CR LF each one). A seed (info.flp) from
+  flp_test's builder.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

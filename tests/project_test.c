@@ -809,6 +809,57 @@ static void test_view(void) {
   daw_project_free(p);
 }
 
+/* the song's info: "info" only when a field's set, each field back as
+ * it was (a comment's lines, quotes, UTF-8), blanks trimmed, empty unset,
+ * an unknown key and a value that isn't text left */
+static void test_info(void) {
+  DAW_PROJECT *p = daw_project_new(RATE);
+  char *plain = text_of(p, NULL);
+  DAW_TEST_ASSERT(plain && !strstr(plain, "\"info\""),
+                  "a new project's text has no info");
+  daw_project_set_info(p, DAW_INFO_TITLE, "  Nacht \"Bus\"  ");
+  daw_project_set_info(p, DAW_INFO_ARTIST, "Ünïcödé ✓");
+  daw_project_set_info(p, DAW_INFO_COMMENT, "two\nlines\n");
+  daw_project_set_info(p, DAW_INFO_GENRE, " \t ");
+  daw_project_set_info(p, DAW_INFO_URL, "https://example.org");
+  DAW_TEST_ASSERT(!strcmp(p->info[DAW_INFO_TITLE], "Nacht \"Bus\"") &&
+                      !strcmp(p->info[DAW_INFO_COMMENT], "two\nlines") &&
+                      !p->info[DAW_INFO_GENRE],
+                  "trimmed; only blanks: unset");
+  char *t = text_of(p, NULL);
+  DAW_PROJECT *q = t ? parse(t, NULL, NULL, 0) : NULL;
+  int same = q != NULL;
+  for (int i = 0; q && i < DAW_INFO_FIELDS; i++) {
+    same &= p->info[i] ? q->info[i] && !strcmp(p->info[i], q->info[i])
+                       : !q->info[i];
+  }
+  DAW_TEST_ASSERT(same, "every field back as it was");
+  char *t2 = q ? text_of(q, NULL) : NULL;
+  DAW_TEST_ASSERT(t2 && !strcmp(t, t2), "the same text back");
+  daw_project_free(q);
+  char *bad = t ? malloc(strlen(t) + 64) : NULL;
+  char *at = bad ? (strcpy(bad, t), strstr(bad, "\"info\": {")) : NULL;
+  if (at) {
+    at += strlen("\"info\": {");
+    const char *ins = "\"mood\": \"x\", \"year\": 2026, ";
+    memmove(at + strlen(ins), at, strlen(at) + 1);
+    memcpy(at, ins, strlen(ins));
+    q = parse(bad, NULL, NULL, 0);
+    DAW_TEST_ASSERT(q && !q->info[DAW_INFO_YEAR] &&
+                        !strcmp(q->info[DAW_INFO_URL], "https://example.org"),
+                    "an unknown key and a number for the year: left");
+    daw_project_free(q);
+  }
+  DAW_TEST_ASSERT(!strcmp(daw_info_key(DAW_INFO_COPYRIGHT), "copyright") &&
+                      !daw_info_key(DAW_INFO_FIELDS),
+                  "the keys");
+  free(bad);
+  free(t);
+  free(t2);
+  free(plain);
+  daw_project_free(p);
+}
+
 /* a track's colour (session 97): "color": "#rrggbb" only when it has
  * one; a group's shown by its tracks without; text that isn't one none */
 /* a clip's own name and colour: written only when set, kept by a split */
@@ -1558,6 +1609,7 @@ int main(void) {
   test_library();
   test_muted();
   test_view();
+  test_info();
   test_colors();
   test_clip_looks();
   test_automation();

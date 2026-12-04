@@ -617,6 +617,49 @@ static void test_returns(void) {
   free(report);
 }
 
+/* metadata.xml: its fields (entities, CDATA, a comment's lines), the
+ * ones without a place left, an empty one unset, a root that isn't
+ * MetaData changing nothing, a long one cut at a character */
+static void test_metadata(void) {
+  static const char xml[] =
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<MetaData>\n"
+      "  <Title>Night &amp; Day</Title>\n  <Artist> neuro.SYS </Artist>\n"
+      "  <Album/>\n  <Composer>x</Composer>\n"
+      "  <Genre><![CDATA[UK <garage>]]></Genre>\n  <Year>2026</Year>\n"
+      "  <Comment>two\nlines</Comment>\n  <Copyright>(c)</Copyright>\n"
+      "  <Website>https://example.org</Website>\n</MetaData>\n";
+  DAW_PROJECT *p = daw_project_new(RATE);
+  daw_project_set_info(p, DAW_INFO_ALBUM, "was");
+  DAW_TEST_ASSERT(daw_dawproject_metadata(p, xml, sizeof xml - 1) &&
+                      !strcmp(p->info[DAW_INFO_TITLE], "Night & Day") &&
+                      !strcmp(p->info[DAW_INFO_ARTIST], "neuro.SYS") &&
+                      !strcmp(p->info[DAW_INFO_GENRE], "UK <garage>") &&
+                      !strcmp(p->info[DAW_INFO_YEAR], "2026") &&
+                      !strcmp(p->info[DAW_INFO_COMMENT], "two\nlines") &&
+                      !strcmp(p->info[DAW_INFO_COPYRIGHT], "(c)") &&
+                      !strcmp(p->info[DAW_INFO_URL], "https://example.org") &&
+                      !p->info[DAW_INFO_ALBUM] && !p->info[DAW_INFO_TRACK],
+                  "every field with a place, entities and CDATA decoded, an "
+                  "empty one unset");
+  static const char other[] = "<Project><Title>no</Title></Project>";
+  DAW_TEST_ASSERT(daw_dawproject_metadata(p, other, sizeof other - 1) &&
+                      !strcmp(p->info[DAW_INFO_TITLE], "Night & Day"),
+                  "another root: nothing changed");
+  const size_t n = 5000 * 2 + 64;
+  char *big = malloc(n);
+  size_t at = (size_t)sprintf(big, "<MetaData><Comment>a");
+  for (int i = 0; i < 5000; i++) {
+    at += (size_t)sprintf(big + at, "\xc3\xa9");
+  }
+  at += (size_t)sprintf(big + at, "</Comment></MetaData>");
+  DAW_TEST_ASSERT(daw_dawproject_metadata(p, big, at) &&
+                      strlen(p->info[DAW_INFO_COMMENT]) == 4095,
+                  "a comment past 4096 bytes cut at a character (%zu)",
+                  strlen(p->info[DAW_INFO_COMMENT]));
+  free(big);
+  daw_project_free(p);
+}
+
 static void test_odd(void) {
   char err[256], *report = NULL;
   DAW_TEST_ASSERT(
@@ -804,14 +847,16 @@ static void test_import(void) {
   size_t wlen;
   char *w = file_bytes(wav, &wlen);
   const unsigned char state[] = "a plugin's state";
+  static const char meta[] = "<MetaData><Artist>neuro.SYS</Artist></MetaData>";
   MEMBER m[] = {
       {"project.xml", (const unsigned char *)SMALL, strlen(SMALL), 1},
+      {"metadata.xml", (const unsigned char *)meta, sizeof meta - 1, 1},
       {"audio/tone.wav", (const unsigned char *)w, wlen, 0},
       {"plugins/verb.clap-preset", state, sizeof state - 1, 0},
       {"../escape.wav", (const unsigned char *)w, wlen, 0},
   };
   snprintf(zip, sizeof zip, "%s/song.dawproject", dir);
-  zip_write(zip, m, 4, 0, "");
+  zip_write(zip, m, 5, 0, "");
   free(w);
   snprintf(work, sizeof work, "%s/work", dir);
   snprintf(cache, sizeof cache, "%s/cache", dir);
@@ -826,6 +871,9 @@ static void test_import(void) {
     if (!p) {
       continue;
     }
+    DAW_TEST_ASSERT(p->info[DAW_INFO_ARTIST] &&
+                        !strcmp(p->info[DAW_INFO_ARTIST], "neuro.SYS"),
+                    "metadata.xml's artist");
     const DAW_CLIP *c = p->tracks[0]->clips[0];
     /* a second at 44.1 kHz, at 48 kHz: 48000 frames, 1920 ticks */
     DAW_TEST_ASSERT(c->sample && c->sample->total == RATE &&
@@ -938,6 +986,7 @@ int main(void) {
   test_meter();
   test_warps();
   test_odd();
+  test_metadata();
   test_zip();
   test_import();
   if (daw_test_rm_rf(dir) != 0) {

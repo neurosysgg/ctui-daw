@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #include "engine/plan/plan.h"
 #include "import/audio_clip.h"
@@ -439,4 +440,65 @@ int daw_cli_cmd_library(int argc, char **argv) {
   }
   daw_library_free(l);
   return code;
+}
+
+/* KEY=VALUE's field (daw_info_key's), -1 not one; *value after the '=' */
+int daw_cli_info_pair(const char *arg, const char **value) {
+  const char *eq = strchr(arg, '=');
+  for (int i = 0; eq && i < DAW_INFO_FIELDS; i++) {
+    const char *key = daw_info_key((DAW_INFO)i);
+    if (strlen(key) == (size_t)(eq - arg) && !strncmp(arg, key, strlen(key))) {
+      *value = eq + 1;
+      return i;
+    }
+  }
+  return -1;
+}
+
+/* the song's info printed, a line a field set; with KEY=VALUEs (an empty
+ * value unsets) those set and the project (a folder) saved in place */
+int daw_cli_cmd_info(int argc, char **argv) {
+  for (int i = 1; i < argc; i++) {
+    const char *v;
+    if (daw_cli_info_pair(argv[i], &v) < 0) {
+      fprintf(stderr, "ctui-daw: not KEY=VALUE with KEY one of");
+      for (int k = 0; k < DAW_INFO_FIELDS; k++) {
+        fprintf(stderr, " %s", daw_info_key((DAW_INFO)k));
+      }
+      fprintf(stderr, ": %s\n", argv[i]);
+      return 2;
+    }
+  }
+  char file[4200];
+  snprintf(file, sizeof file, "%s/project.json", argv[0]);
+  struct stat st;
+  if (argc > 1 && stat(file, &st)) {
+    fprintf(stderr, "ctui-daw: %s: not a project's folder (import it first)\n",
+            argv[0]);
+    return 1;
+  }
+  DAW_PROJECT *p = daw_cli_load(argv[0]);
+  if (!p) {
+    return 1;
+  }
+  int ok = 1;
+  for (int i = 1; ok && i < argc; i++) {
+    const char *v = NULL;
+    const int f = daw_cli_info_pair(argv[i], &v);
+    ok = f < 0 || daw_project_set_info(p, (DAW_INFO)f, v);
+  }
+  char err[512] = "out of memory";
+  if (ok && argc > 1) {
+    ok = daw_project_save(p, argv[0], err, sizeof err);
+  }
+  if (!ok) {
+    fprintf(stderr, "ctui-daw: %s\n", err);
+  }
+  for (int i = 0; ok && i < DAW_INFO_FIELDS; i++) {
+    if (p->info[i]) {
+      printf("%s: %s\n", daw_info_key((DAW_INFO)i), p->info[i]);
+    }
+  }
+  daw_project_free(p);
+  return ok ? 0 : 1;
 }

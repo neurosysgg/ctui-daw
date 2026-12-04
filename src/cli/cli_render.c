@@ -269,9 +269,16 @@ int daw_cli_cmd_export(int argc, char **argv) {
   set.file =
       dot && !strcasecmp(dot, ".flac") ? DAW_EXPORT_FLAC : DAW_EXPORT_WAV;
   int from_bar = 0, to_bar = 0, threads = -1;
+  const char *tags[DAW_INFO_FIELDS] = {0}; /* --tag's, over the song's */
   for (int i = 2; i < argc; i++) {
+    const char *v;
+    int f;
     if (!strcmp(argv[i], "--range") && i + 1 < argc &&
         sscanf(argv[i + 1], "%d-%d", &from_bar, &to_bar) == 2) {
+      i++;
+    } else if (!strcmp(argv[i], "--tag") && i + 1 < argc &&
+               (f = daw_cli_info_pair(argv[i + 1], &v)) >= 0) {
+      tags[f] = v;
       i++;
     } else if (!strcmp(argv[i], "--bits") && i + 1 < argc) {
       uint32_t bits;
@@ -327,6 +334,13 @@ int daw_cli_cmd_export(int argc, char **argv) {
   if (daw_cli_bar_range(p, from_bar, to_bar, span)) {
     set.from = span[0];
     set.to = span[1];
+  }
+  for (int i = 0; i < DAW_INFO_FIELDS; i++) {
+    if (tags[i] && !daw_project_set_info(p, (DAW_INFO)i, tags[i])) {
+      fprintf(stderr, "ctui-daw: out of memory\n");
+      daw_project_free(p);
+      return 1;
+    }
   }
   char err[512];
   DAW_HOST host = {.pool = render_pool(threads)};

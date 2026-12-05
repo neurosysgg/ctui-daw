@@ -212,6 +212,10 @@ unsigned char *daw_screen_img_pixels(SCREEN *s, DAW_SCREEN_BAND_IMG *im,
 int daw_screen_img_put(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_BAND_IMG *im,
                        const char *name, int row, int x0, int w, int rows);
 void daw_screen_img_drop(DAW_SCREEN_BAND_IMG *im, const char *name);
+/* 1 when key (everything the picture is drawn from, its size included) is
+ * what im last showed: put it again without painting it; else key kept
+ * for the paint that follows */
+int daw_screen_img_same(DAW_SCREEN_BAND_IMG *im, uint64_t key);
 /* curve_view.c: an EQ's curve (ui/curve.h), its nodes too */
 void daw_screen_curve_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 void daw_screen_curve_free(SCREEN *s);

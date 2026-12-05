@@ -272,6 +272,8 @@ typedef struct {
   unsigned char *rgba, *shown;
   size_t cap;
   int w, h, flip;
+  uint64_t key; /* daw_screen_img_same()'s: what was last painted */
+  int same;     /* this frame's is that: no paint, no compare */
 } DAW_SCREEN_BAND_IMG;
 typedef struct {
   uint32_t id; /* the device's */
@@ -1053,7 +1055,13 @@ typedef struct {
 
 static inline void daw_screen_glyph(GCELL *g, const char *str,
                                     const CTUI_CELL *st) {
-  snprintf(g->g, sizeof g->g, "%s", str);
+  /* snprintf's cut, without its cost a cell */
+  char *o = g->g;
+  const char *end = g->g + sizeof g->g - 1;
+  while (*str && o < end) {
+    *o++ = *str++;
+  }
+  *o = '\0';
   g->st = *st;
 }
 

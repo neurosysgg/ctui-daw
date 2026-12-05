@@ -12,6 +12,11 @@
 #include "screen_internal.h"
 
 #include "engine/effects/eq8.h"
+#include "engine/hash.h"
+
+/* the spectrum behind a curve analysed at most this often: a meter, not
+ * the frame's */
+#define SPECTRUM_MS 16
 
 /* the eighths of a cell a column's top fills */
 static const char *const BLOCKS[] = {" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇"};
@@ -61,6 +66,10 @@ static const float *spectrum(SCREEN *s, int slot, const DAW_DEVICE *d,
     return NULL;
   }
   const long long now = daw_screen_now_ms();
+  if (now - s->curves[slot].last_ms < SPECTRUM_MS &&
+      now >= s->curves[slot].last_ms) {
+    return daw_mon_view_bands(v);
+  }
   double dt = (double)(now - s->curves[slot].last_ms) / 1000.0;
   dt = dt < 0.0 ? 0.0 : (dt > 1.0 ? 1.0 : dt);
   s->curves[slot].last_ms = now;
@@ -137,12 +146,23 @@ void daw_screen_curve_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
   const int slot = curve_slot(s, d);
   const float *bands = spectrum(s, slot, d, rate);
   DAW_SCREEN_BAND_IMG *im = &s->curves[slot].img;
-  int cw, ch;
+  int cw = 0, ch = 0;
   unsigned char *px = daw_screen_img_pixels(s, im, r0, x0, w, h, &cw, &ch);
   int drawn = 0;
   if (px) {
-    daw_ui_curve_paint(d, &cv, rate, bands, picked, focus, off,
-                       &daw_ui_curve_colors, w, h, cw, ch, px);
+    const int64_t geo[9] = {picked, focus, off, w, h, cw, ch, rate, cv.n};
+    uint64_t key = DAW_FNV_BASIS;
+    for (int i = 0; i < 9; i++) {
+      key = (key ^ (uint64_t)geo[i]) * 0x100000001b3ull;
+    }
+    key = daw_fnv(key, d->params, d->type->n_params * sizeof *d->params);
+    if (bands) {
+      key = daw_fnv(key, bands, DAW_MON_BANDS * sizeof *bands);
+    }
+    if (!daw_screen_img_same(im, key)) {
+      daw_ui_curve_paint(d, &cv, rate, bands, picked, focus, off,
+                         &daw_ui_curve_colors, w, h, cw, ch, px);
+    }
     char name[32];
     snprintf(name, sizeof name, "curve-%d", slot);
     drawn = daw_screen_img_put(s, c, im, name, r0, x0, w, h);

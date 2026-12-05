@@ -13,8 +13,13 @@ CROP_CAN). The Arrangement next, in this order:
 - [ ] the Arrangement on scroll layers (step 3): the lanes both ways, the
   headers down, the ruler across; the eased position per axis, the spill
   row and column drawn, hit tests through the offset
-- [ ] then: the cells' 1.5-2 ms a frame at 4K (not looked into), the piano
-  roll the same way, the DAW's own lists, a smooth playhead follow
+- [ ] the frame's cells (3.4 ms on who_are_u_idea_2 at 4K, 240 Hz's frame
+  4.2): the scrollbars' thumb apart from their map (ctui's look: today the
+  whole map hashed and the bar painted anew a step), the device row not
+  redrawn while nothing in it changed, the Arrangement's cells put whole
+  rows at a time (HISTORY.md "Session 146")
+- [ ] then: the piano roll the same way, the DAW's own lists, a smooth
+  playhead follow
 
 ## Next: Windows (v0.3; decided 2026-11-30)
 

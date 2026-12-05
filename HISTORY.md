@@ -82,6 +82,36 @@ and a held image, link_test CROP_CAN both ways); ctui-wm's 123 suites
 against it (a worktree in scratch: its own tree had another session's
 edit); the DAW's suites plain and under ASan+UBSan against ../ctui.
 
+Then the user's report on the tiles: the devices' row smooth at any
+speed now, the Arrangement still bogging down on who_are_u_idea_2 (70
+tracks, 549 clips) on the 4K screen at 240 Hz, and the GPU's fans up.
+Measured there (a copy, the samples linked; per thread from /proc, the
+frame's parts by scratch timers): the main thread 99 % of a core
+scrolling, the card at 116 W scrolling down against 35 W idle.
+
+- The GPU: ctui's painter tested every placement at every pixel (~700
+  tiles now, 8.3 M pixels a repaint). A tile's workgroup now tests them
+  once into a bitmask: 116 W -> 39 W, the pixels the same.
+- The cells were 7.1 ms a frame: the device row 4.8 of it, nearly all
+  the Parametric EQ's curves (five, 0.77 ms each: a spectrum analysis
+  and the curve painted every frame, stopped or not). The curve's image
+  is keyed on what it's drawn from (the EQ's parameters, the spectrum's
+  bands, the picked and focused band, the size) and put again unpainted
+  while it holds; the spectrum analysed at most every 16 ms. The row 1.6
+  ms.
+- The Arrangement's grid: 0.9 ms of it setting every cell's glyph by
+  snprintf. A row built and copied down, daw_screen_glyph a plain
+  bounded copy: 0.11 ms.
+
+The frame's cells 7.1 -> 3.4 ms; the main thread 99 -> 60 % across
+(idle 23 -> 11 %). Left: the Arrangement's scrollbars (0.7 ms: ctui's
+drawn control hashes the whole song's map at every call and paints the
+bar anew at each thumb position: the thumb apart from the map, in ctui's
+look), its cells written one by one (0.35 ms), the device row's knobs
+and modulators (1.4 ms, redrawn though nothing in them moved); and the
+engine's eight workers at 3-4 % each while stopped (the project's DSP:
+not the screen's).
+
 ## Session 145: the look stays drawn behind a dialog (2026-12-04)
 
 The user's report: a dialog (the export's) dropped the whole screen from

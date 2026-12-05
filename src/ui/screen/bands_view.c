@@ -145,7 +145,8 @@ int daw_screen_img_put(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_BAND_IMG *im,
   const size_t bytes = (size_t)pw * (size_t)ph * 4;
   char path[4096];
   unsigned id;
-  if (im->w == pw && im->h == ph && !memcmp(im->rgba, im->shown, bytes)) {
+  if (im->w == pw && im->h == ph &&
+      (im->same || !memcmp(im->rgba, im->shown, bytes))) {
     snprintf(path, sizeof path, "%s/daw-%s-%d-%d.png", ctui_drawn_dir(), name,
              (int)getpid(), im->flip);
     id = ctui_icon_id_box(path, w, rows);
@@ -167,6 +168,12 @@ int daw_screen_img_put(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_BAND_IMG *im,
   }
   ctui_drawn_put(&s->w, c, sr, sc, id, w, rows, CTUI_COLOR_DEFAULT);
   return 1;
+}
+
+int daw_screen_img_same(DAW_SCREEN_BAND_IMG *im, uint64_t key) {
+  im->same = im->w > 0 && im->key == key;
+  im->key = key;
+  return im->same;
 }
 
 void daw_screen_img_drop(DAW_SCREEN_BAND_IMG *im, const char *name) {

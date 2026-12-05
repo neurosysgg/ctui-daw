@@ -1125,12 +1125,13 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   uint8_t lines[1024] = {0};
   daw_screen_grid_lines(s, v, step, w < 1024 ? w : 1024, lines);
   const CTUI_CELL fine = daw_screen_fine_line(s);
-  for (int r = 0; r < rows; r++) {
-    for (int x = 0; x < w; x++) {
-      const int l = x < 1024 ? lines[x] : 0;
-      daw_screen_glyph(&grid[r * w + x], l == 2 ? "┊" : (l ? "╎" : " "),
-                       l == 1 ? &fine : &s->frame);
-    }
+  for (int x = 0; x < w; x++) { /* a row, then copies of it */
+    const int l = x < 1024 ? lines[x] : 0;
+    daw_screen_glyph(&grid[x], l == 2 ? "┊" : (l ? "╎" : " "),
+                     l == 1 ? &fine : &s->frame);
+  }
+  for (int r = 1; r < rows; r++) {
+    memcpy(&grid[r * w], grid, (size_t)w * sizeof *grid);
   }
   groups(s, c); /* first: a selected header's bar over a guide */
   for (int k = 0; k < s->n_lanes; k++) {

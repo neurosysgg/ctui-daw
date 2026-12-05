@@ -6,12 +6,10 @@ its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 
 ## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")
 
-Fine scroll, the tilt, the lanes as tiles and the Arrangement gliding on
-scroll layers are in (in a window of its own or ctui-wm; kitty by cells).
+Fine scroll, the tilt, the lanes as tiles and the Arrangement and the
+devices' row gliding on scroll layers are in (in a window of its own or ctui-wm; kitty by cells).
 Left, in this order:
 
-- [ ] tried by the user on the 4K screen at 240 Hz (who_are_u_idea_2):
-  the glide, a scrollbar dragged, quick scrolls both ways
 - [ ] the frame's cells (3.4 ms on who_are_u_idea_2 at 4K, 240 Hz's frame
   4.2): the scrollbars' thumb apart from their map (ctui's look: today the
   whole map hashed and the bar painted anew a step), the device row not
@@ -21,8 +19,8 @@ Left, in this order:
 - [ ] left by the glide (HISTORY.md "Session 147"): a tile starting on the
   spill column is left out (a column short that frame); a fine scroll's
   rest short of a row could show as the offset (follows the finger)
-- [ ] then: the device row on a layer (its pictures crop now), the piano
-  roll the same way, the DAW's own lists, a smooth playhead follow
+- [ ] then: the piano roll the same way, the DAW's own lists, a smooth
+  playhead follow
 
 ## Next: Windows (v0.3; decided 2026-11-30)
 

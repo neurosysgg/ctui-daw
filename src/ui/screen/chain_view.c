@@ -792,6 +792,9 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     daw_screen_put(s, c, s->area_row, s->area_col, "No tracks.", &s->dim);
     return;
   }
+  daw_screen_chain_glide_step(s, c);
+  daw_screen_chain_glide_begin(s); /* moving: the columns on its way, one
+                                    * more (the layer's spill) */
   for (int i = 0; i < s->lo.n_panels; i++) {
     frame(s, c, &s->lo.panel[i]);
     if (s->lo.panel[i].folded) {
@@ -821,6 +824,9 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     const int r = s->lo.h > 2 ? s->lo.h / 2 : 1;
     area_text(s, c, r, s->lo.plus_col, "[+]", DAW_UI_PLUS_W, &s->dim, 0);
   }
+  daw_screen_chain_glide_end(s);
+  daw_screen_chain_glide_layer(
+      s, c, s->area_h > 1 && s->lo.w > s->area_w ? s->area_h - 1 : s->area_h);
 
   /* more left or right: a scrollbar along the area's last row (a click
    * or a drag there scrolls), an arrow either side */

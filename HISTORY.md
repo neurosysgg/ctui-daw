@@ -58,6 +58,19 @@ had gone a row down onto the device line (the arranger's tail read the
 taller rows: fixed). Screens the same bar the known flakes (info's
 wait, rackmod's LFO dot); make check clean.
 
+The user, on the 4K screen at 240 Hz: "buttery"; the devices' row
+next. It glides the same way across (arr_glide.c's cglide): s->scroll's
+columns eased in px, the area a column wider while the chain's drawn
+(the pictures cropped at its left edge since this morning), one layer
+over the area above its scrollbar row, the column past it into the
+spill (vk resolves a placeholder cell there from the layer's last
+column), the scrollbar and the arrows from the real position; an under
+placement starting on the spill column isn't put that frame (outside
+the layer it wouldn't move); another track lands at once. A frame held
+50 px on its way (a scratch hold, taken out): knobs and the EQ's curve
+cut by the pixel at the left, the scrollbar and the arrow still.
+Screens the same bar load readings; make check clean.
+
 The rig, for next time: kitty under a headless sway needs sway's GLES
 renderer, not pixman (EGL has no device otherwise), and runs outside
 the sandbox; `kitty @ send-text` gets keys through but not SGR mouse

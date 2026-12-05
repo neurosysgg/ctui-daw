@@ -642,6 +642,15 @@ typedef struct {
     int live, ext, dx, dy, land;
     DAW_ARR_VIEW shown, keep;
   } glide;
+  /* the devices' row the same way across (arr_glide.c): its position in
+   * px (scroll columns), the track it was for (another lands at once),
+   * this frame's columns as drawn and the pixels left of them */
+  struct {
+    double x;
+    uint64_t at_ns;
+    int on, cw, track;
+    int live, ext, dx, land, shown, keep;
+  } cglide;
   /* a fine scroll (screen_mouse.c): its rest short of a whole click for
    * everything else, the event itself while its clicks go round (the
    * Arrangement takes it as it is, once) */

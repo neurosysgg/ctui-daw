@@ -188,6 +188,16 @@ void daw_screen_glide_end(SCREEN *s);
 int daw_screen_glide_spill_row(const SCREEN *s, int row);
 void daw_screen_glide_layers(SCREEN *s, CTUI_COMPOSITOR *c);
 void daw_screen_glide_land(SCREEN *s);
+/* the devices' row the same across: its columns eased (step), the
+ * columns as drawn swapped in, the area a column wider (begin .. end);
+ * whether (row, col) is that column past the area then (an under
+ * placement there isn't put: outside the layer it wouldn't move with
+ * it); after end, its layer over the area's first rows */
+void daw_screen_chain_glide_step(SCREEN *s, CTUI_COMPOSITOR *c);
+void daw_screen_chain_glide_begin(SCREEN *s);
+void daw_screen_chain_glide_end(SCREEN *s);
+int daw_screen_glide_spill_col(const SCREEN *s, int row, int col);
+void daw_screen_chain_glide_layer(SCREEN *s, CTUI_COMPOSITOR *c, int rows);
 /* the Arrangement's keys while it has them: 1 taken */
 int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 /* a press or the wheel at the screen's (r, col) over the Arrangement's

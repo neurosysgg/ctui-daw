@@ -248,7 +248,8 @@ a touchpad, and a hi-res wheel's or a touchpad's finer steps move the lanes a ro
 a time and the timeline by part of a column. There the Arrangement also glides to
 wherever it scrolls (the wheel, the keys, a scrollbar, the playhead followed): the
 lanes, their headers, the ruler and the tempo lane move by the pixel, and a click
-lands it at once; in a terminal it moves by whole cells. `ctrl+F` turns following
+lands it at once; the devices' row glides along the same way. In a terminal they
+move by whole cells. `ctrl+F` turns following
 the playhead on and off.
 
 Mute and solo are live. A muted track still uses the CPU its devices need. A solo

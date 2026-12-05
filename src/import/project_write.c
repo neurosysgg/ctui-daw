@@ -343,6 +343,14 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
     daw_devjson_number(b, c->gain);
     ctui_buf_printf(b, ", \"fade_in\": %" PRId64 ", \"fade_out\": %" PRId64,
                     c->fade_in, c->fade_out);
+    if (c->curve_in != 0.0f) { /* the fades' curves, when not linear */
+      ctui_buf_printf(b, ", \"curve_in\": ");
+      daw_devjson_number(b, c->curve_in);
+    }
+    if (c->curve_out != 0.0f) {
+      ctui_buf_printf(b, ", \"curve_out\": ");
+      daw_devjson_number(b, c->curve_out);
+    }
     if (c->bpm_milli) { /* warped (d7): its audio's tempo, thousandths */
       ctui_buf_printf(b, ", \"warp\": %s, \"bpm_milli\": %" PRIu32,
                       c->warp ? "true" : "false", c->bpm_milli);

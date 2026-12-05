@@ -4,6 +4,22 @@ Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 `notes/roadmap.md`.
 
+## Next: the sample editor's overhaul (2026-12-05, the user's; notes/daw.md "The sample editor's overhaul")
+
+Fade handles and curves, start / end markers and a Crop, offline
+high-quality stretch and transpose following the whole tempo map:
+
+- [ ] se2 the whole sample: start / end handles, Crop to a new file
+- [ ] se3 the offline render (mode, transpose; through the clip's map; cached)
+- [ ] se4 c-µdsp: transients kept in the phase vocoder (Complex)
+- [ ] se5 formant-preserving shift
+
+Left by se1 (HISTORY.md "Session 149"): the controls' row no longer fits
+at 110 columns (it scrolls to the one picked, as ever); the Arrangement's
+clips don't show the fades' handles (only the clip view); .dawproject and
+FL fades come in linear (dawproject's Clip has no curve; FL's not read).
+tools/screens.py's info case fails its wait on HEAD too.
+
 ## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")
 
 Fine scroll, the tilt, the lanes as tiles and the Arrangement and the

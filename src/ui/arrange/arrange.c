@@ -633,6 +633,7 @@ void daw_arr_touch_clip(DAW_HISTORY *h, DAW_CLIP *c) {
     daw_edit_touch(h, &c->offset, sizeof c->offset);
     daw_edit_touch(h, &c->gain, sizeof c->gain);
     daw_edit_touch(h, &c->fade_in, 2 * sizeof(int64_t)); /* in, out */
+    daw_edit_touch(h, &c->curve_in, 2 * sizeof(float));  /* their curves */
     daw_edit_touch(h, &c->warp, sizeof c->warp);
     daw_edit_touch(h, &c->fx, sizeof c->fx);
     daw_edit_touch(h, &c->bpm_milli, sizeof c->bpm_milli);

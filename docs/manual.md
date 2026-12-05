@@ -442,13 +442,20 @@ Audio clips move, trim, split, copy and paste like MIDI clips.
 Press Enter on an audio clip to open it. `←` `→` pick a setting, and `↑` `↓` or the
 wheel change it (shift: finer). Del puts it back to its default.
 
-- **Gain**, **Fade in**, **Fade out**.
+- **Gain**, **Fade in**, **In curve**, **Fade out**, **Out curve**. A curve goes
+  from -0.95 to 0.95. At 0 (`lin`) the fade is a straight line. Above 0 it's fuller,
+  rising fast and then levelling off (+0.4 is close to equal power). Below 0 it's
+  slower, like an exponential.
 - **Warp** and **BPM**: see below.
 - **Rev**, **Invert**, **Swap**, **Mono**, **Norm**: reverse, invert the phase, swap
   the channels, sum to mono, normalize to the whole file's loudest frame. These are
   live and undoable, and the file isn't touched.
 
-In kitty the waveform is pixels. Zoom with ctrl+wheel or `-` `=`, down to the
+With the mouse, each fade has a handle (◆) on the waveform's top row, where the fade
+ends. Drag it to set the fade's length. Drag up or down anywhere inside a fade to set
+its curve: up is fuller, down is slower. A drag is one undo.
+
+In kitty the waveform is pixels, and the fades are drawn as lines over it. Zoom with ctrl+wheel or `-` `=`, down to the
 samples; move along with shift+wheel or `[` `]`; `0` shows the whole clip again.
 
 ### Warping

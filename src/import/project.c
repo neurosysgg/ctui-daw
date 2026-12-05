@@ -363,6 +363,14 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
   }
   c->fade_in = ctui_json_llong(ctui_json_get(cv, "fade_in"), c->fade_in);
   c->fade_out = ctui_json_llong(ctui_json_get(cv, "fade_out"), c->fade_out);
+  c->curve_in = daw_reader_float(ctui_json_get(cv, "curve_in"), 0.0f);
+  c->curve_out = daw_reader_float(ctui_json_get(cv, "curve_out"), 0.0f);
+  c->curve_in = c->curve_in < -DAW_CLIP_CURVE_MAX  ? -DAW_CLIP_CURVE_MAX
+                : c->curve_in > DAW_CLIP_CURVE_MAX ? DAW_CLIP_CURVE_MAX
+                                                   : c->curve_in;
+  c->curve_out = c->curve_out < -DAW_CLIP_CURVE_MAX  ? -DAW_CLIP_CURVE_MAX
+                 : c->curve_out > DAW_CLIP_CURVE_MAX ? DAW_CLIP_CURVE_MAX
+                                                     : c->curve_out;
   const uint32_t bpm = ctui_json_uint(ctui_json_get(cv, "bpm_milli"), 0);
   c->bpm_milli = bpm >= 1000 && bpm <= 999000 ? bpm : 0;
   c->warp = c->bpm_milli && ctui_json_bool(ctui_json_get(cv, "warp"), 0);

@@ -50,6 +50,8 @@ int daw_arr_range_copy(const DAW_PROJECT *p, const DAW_TRACK *t, int64_t a,
       daw_arr_audio_from(p, d, c, x);
       d->fade_in = x > cs ? daw_arr_declick(p) : d->fade_in;
       d->fade_out = y < ce ? daw_arr_declick(p) : d->fade_out;
+      d->curve_in = x > cs ? 0.0f : d->curve_in;
+      d->curve_out = y < ce ? 0.0f : d->curve_out;
     } else if (!daw_arr_copy_midi(d, c, x == cs ? INT64_MIN : x - cs,
                                   y == ce ? INT64_MAX : y - cs, x - cs)) {
       daw_arr_range_free(got, k);

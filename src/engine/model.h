@@ -118,7 +118,7 @@ typedef struct {
  * it to frames of the sample: between two the speed is what joins them,
  * before the first and past the last its BPM's, from that marker (the
  * offset then follows them). Its gain and fades shape it: linear fades
- * in frames, from either edge.
+ * in frames, from either edge, each with a curve (daw_clip_fade).
  *
  * Its effects (the sampler's Sample section's; live, the file untouched)
  * are `fx`. Reversed it reads its sample mirrored: frame f of everything
@@ -131,6 +131,23 @@ enum {
   DAW_CLIP_MONO = 1u << 3,      /* its sides summed */
   DAW_CLIP_NORMALIZE = 1u << 4, /* to its file's loudest frame */
 };
+
+/* a fade's curve (DAW_CLIP.curve_in, curve_out): -1 .. 1, held inside
+ * DAW_CLIP_CURVE_MAX. Its gain at x (0 .. 1 of the way in from the
+ * silent end) is x / (x + k (1 - x)), k = (1 - curve) / (1 + curve):
+ * 0 is x itself (k is 1: the bits of a linear fade), + fuller (rises
+ * fast, about equal power at +0.4), - slower (exponential-like); no libm,
+ * so the same bits on every libc */
+#define DAW_CLIP_CURVE_MAX 0.95f
+static inline float daw_clip_fade_k(float curve) {
+  const float c = curve < -DAW_CLIP_CURVE_MAX  ? -DAW_CLIP_CURVE_MAX
+                  : curve > DAW_CLIP_CURVE_MAX ? DAW_CLIP_CURVE_MAX
+                                               : curve;
+  return (1.0f - c) / (1.0f + c);
+}
+static inline float daw_clip_fade(float x, float k) {
+  return k == 1.0f ? x : x / (x + k * (1.0f - x));
+}
 
 typedef struct {
   int64_t start;  /* ticks on the timeline */
@@ -153,6 +170,7 @@ typedef struct {
   int64_t offset;            /* the sample's frame at the clip's start */
   float gain;                /* dB */
   int64_t fade_in, fade_out; /* frames */
+  float curve_in, curve_out; /* -1 .. 1, 0 linear (daw_clip_fade) */
   int warp;                  /* follows the song's tempo (d7) */
   uint32_t bpm_milli;        /* its audio's tempo, thousandths of a BPM */
   DAW_WARP_MARKER *markers;  /* by tick and by frame, both rising */

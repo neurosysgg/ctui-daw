@@ -388,6 +388,8 @@ int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
       g->fx = c->fx;
       g->fade_in = c->fade_in;
       g->fade_out = c->fade_out;
+      g->k_in = daw_clip_fade_k(c->curve_in);
+      g->k_out = daw_clip_fade_k(c->curve_out);
       g->clip_start = cs;
       g->clip_end = sounds_to;
     }
@@ -680,10 +682,10 @@ static float gain_at(const DAW_AUDIO_REGION *g, int64_t t) {
   float v = g->gain;
   const int64_t in = t - g->clip_start, out = g->clip_end - t;
   if (in < g->fade_in) {
-    v *= (float)in / (float)g->fade_in;
+    v *= daw_clip_fade((float)in / (float)g->fade_in, g->k_in);
   }
   if (out < g->fade_out) {
-    v *= (float)out / (float)g->fade_out;
+    v *= daw_clip_fade((float)out / (float)g->fade_out, g->k_out);
   }
   return v;
 }

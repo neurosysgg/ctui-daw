@@ -1,7 +1,9 @@
 /* An audio clip in the part under the Arrangement (d3d; decided:
  * gain, fades and trims): what it plays, its waveform as it sounds --
  * the gain and the fades applied -- across the part, and its controls:
- * its gain, fades, and warping (d7: Re-Pitch -- on, it follows the
+ * its gain, fades and their curves (a fade's handle ◆ on the waveform's
+ * top row dragged for its length, a drag up or down inside a fade for its
+ * curve), and warping (d7: Re-Pitch -- on, it follows the
  * song's tempo from its own BPM). ← → picks one, ↑ ↓ (shift: finer) or
  * the wheel moves it, Del puts it back, * and / double and halve the
  * BPM; a run of moves is one undo. Rev, Invert, Swap, Mono and Norm are
@@ -23,7 +25,9 @@
 enum {
   CV_GAIN,
   CV_FADE_IN,
+  CV_CURVE_IN,
   CV_FADE_OUT,
+  CV_CURVE_OUT,
   CV_WARP,
   CV_BPM,
   CV_REV, /* its effects, FX's order, from here */
@@ -40,13 +44,30 @@ enum {
 #define BPM_MAX 999000u
 #define MARK_GRID (DAW_PPQN / 4) /* a 16th: where a marker snaps */
 
-static const char *const NAMES[CV_N] = {"Gain", "Fade in", "Fade out", "Warp",
-                                        "BPM",  "Rev",     "Invert",   "Swap",
-                                        "Mono", "Norm"};
+static const char *const NAMES[CV_N] = {
+    "Gain", "Fade in", "In curve", "Fade out", "Out curve", "Warp",
+    "BPM",  "Rev",     "Invert",   "Swap",     "Mono",      "Norm"};
+
+/* what a mouse drag in the clip view moves (s->cv_mdrag) */
+enum {
+  DRAG_NONE,
+  DRAG_MARKER,
+  DRAG_FADE_IN,
+  DRAG_FADE_OUT,
+  DRAG_CURVE_IN,
+  DRAG_CURVE_OUT
+};
 
 static const uint32_t FX[CV_N - CV_REV] = {DAW_CLIP_REVERSE, DAW_CLIP_INVERT,
                                            DAW_CLIP_SWAP, DAW_CLIP_MONO,
                                            DAW_CLIP_NORMALIZE};
+
+/* a curve held inside its range */
+static float curve_held(float v) {
+  return v < -DAW_CLIP_CURVE_MAX  ? -DAW_CLIP_CURVE_MAX
+         : v > DAW_CLIP_CURVE_MAX ? DAW_CLIP_CURVE_MAX
+                                  : v;
+}
 
 /* the frames the clip plays: its length, or up to the sample's end */
 int64_t daw_screen_clip_frames(const SCREEN *s, const DAW_CLIP *c) {
@@ -69,6 +90,13 @@ static void value_text(const SCREEN *s, const DAW_CLIP *c, int k, char *buf,
     snprintf(buf, cap, "%s", c->fx & FX[k - CV_REV] ? "on" : "");
   } else if (k == CV_GAIN) {
     snprintf(buf, cap, "%+.1f dB", (double)c->gain);
+  } else if (k == CV_CURVE_IN || k == CV_CURVE_OUT) {
+    const float v = k == CV_CURVE_IN ? c->curve_in : c->curve_out;
+    if (v == 0.0f) {
+      snprintf(buf, cap, "lin");
+    } else {
+      snprintf(buf, cap, "%+.2f", (double)v);
+    }
   } else if (k == CV_WARP) {
     snprintf(buf, cap, "%s", c->warp ? "On" : "Off");
   } else if (k == CV_BPM) {
@@ -303,6 +331,16 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
       daw_screen_put(s, cc, s->area_row + 1 + r, x0 + x, u, &st);
     }
   }
+  /* its fades' handles: where each ends inside the clip */
+  for (int k = 0; k < 2; k++) {
+    const int64_t f = k ? n - c->fade_out : c->fade_in;
+    int x = (int)(f * w / n);
+    x = x < 0 ? 0 : (x >= w ? w - 1 : x);
+    const int held = s->cv_mdrag == (k ? DRAG_FADE_OUT : DRAG_FADE_IN) ||
+                     s->cv_mdrag == (k ? DRAG_CURVE_OUT : DRAG_CURVE_IN);
+    daw_screen_put(s, cc, s->area_row + 1, x0 + x, "◆",
+                   held ? &s->sel : &s->accent);
+  }
   /* its warp markers over the waveform's top row */
   for (size_t i = 0; c->warp && i < c->n_markers; i++) {
     const int x = cell_of(s, c, c->start + c->markers[i].tick);
@@ -336,6 +374,11 @@ static void move(SCREEN *s, int k, int dir, int fine) {
     float g = dir ? c->gain + (float)dir * (fine ? 0.1f : 0.5f) : 0.0f;
     g = roundf(g * 10.0f) / 10.0f;
     c->gain = g < GAIN_MIN ? GAIN_MIN : (g > GAIN_MAX ? GAIN_MAX : g);
+  } else if (k == CV_CURVE_IN || k == CV_CURVE_OUT) {
+    float *v = k == CV_CURVE_IN ? &c->curve_in : &c->curve_out;
+    daw_edit_touch(s->h, v, sizeof *v);
+    const float g = dir ? *v + (float)dir * (fine ? 0.01f : 0.05f) : 0.0f;
+    *v = curve_held(roundf(g * 100.0f) / 100.0f);
   } else if (k == CV_WARP) { /* on (Re-Pitch) or off; on: a BPM first */
     daw_edit_touch(s->h, &c->warp, sizeof c->warp);
     daw_edit_touch(s->h, &c->bpm_milli, sizeof c->bpm_milli);
@@ -503,16 +546,145 @@ static int pointer_marker(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
                                         : marker_at(s, c, col);
 }
 
+/* the clip's frame (from its start, 0 .. its frames) under the pointer:
+ * a pixel's in the picture */
+static int64_t pointer_frame(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                             const DAW_CLIP *c, int col) {
+  const int64_t n = daw_screen_clip_frames(s, c), w = s->area_w - 2;
+  int x;
+  int64_t f;
+  if (daw_screen_detail_px(s, m, &x)) {
+    f = (int64_t)llround(daw_screen_detail_frame(s, x));
+  } else {
+    f = (n * (col - (s->area_col + 1)) + n / 2) / w;
+  }
+  return f < 0 ? 0 : (f > n ? n : f);
+}
+
+/* the fade whose handle is under the pointer (DRAG_FADE_IN, _OUT), the
+ * nearer of the two; DRAG_NONE */
+static int pointer_fade(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                        const DAW_CLIP *c, int col) {
+  const int64_t n = daw_screen_clip_frames(s, c), w = s->area_w - 2;
+  int x, reach, at[2];
+  const int64_t f[2] = {c->fade_in, n - c->fade_out};
+  if (n <= 0) {
+    return DRAG_NONE;
+  }
+  if (daw_screen_detail_px(s, m, &x)) {
+    reach = 6;
+    for (int k = 0; k < 2; k++) {
+      at[k] = daw_screen_detail_frame_x(s, (double)f[k]);
+    }
+  } else {
+    x = col - (s->area_col + 1);
+    reach = 1;
+    for (int k = 0; k < 2; k++) {
+      const int64_t v = f[k] * w / n;
+      at[k] = (int)(v < 0 ? 0 : (v >= w ? w - 1 : v));
+    }
+  }
+  const int din = abs(x - at[0]), dout = abs(x - at[1]);
+  if (din > reach && dout > reach) {
+    return DRAG_NONE;
+  }
+  return din < dout || (din == dout && x <= at[0]) ? DRAG_FADE_IN
+                                                   : DRAG_FADE_OUT;
+}
+
+/* how far down the waveform the pointer is, in its heights (a pixel's
+ * in the picture): a curve's drag reads how far it moved */
+static double pointer_y(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
+  int cw = 0, ch = 0;
+  const int h = s->area_h - 2 > 0 ? s->area_h - 2 : 1;
+  if (daw_screen_detail_on(s) && m->py >= 0 &&
+      ctui_drawn_cell_px(&cw, &ch) == 0 && ch > 0) {
+    return (double)m->py / (double)(h * ch);
+  }
+  return (double)r / (double)h;
+}
+
+/* control k (a fade or a curve) to v by a drag: a run of them one undo */
+static void drag_set(SCREEN *s, int k, double v) {
+  DAW_CLIP *c = s->roll_clip;
+  daw_edit_begin(s->h, NAMES[k],
+                 ((uint64_t)(uintptr_t)c * 31u) ^ (s->gesture << 3) ^
+                     (uint64_t)(k + 1));
+  if (k == CV_FADE_IN || k == CV_FADE_OUT) {
+    int64_t *f = k == CV_FADE_IN ? &c->fade_in : &c->fade_out;
+    daw_edit_touch(s->h, f, sizeof *f);
+    *f = (int64_t)v;
+  } else {
+    float *g = k == CV_CURVE_IN ? &c->curve_in : &c->curve_out;
+    daw_edit_touch(s->h, g, sizeof *g);
+    *g = curve_held(roundf((float)v * 100.0f) / 100.0f);
+  }
+  daw_screen_done(s);
+  daw_screen_clips_changed(s);
+}
+
+/* a fade's handle or curve picked up (DRAG_*): its control selected */
+static void drag_start(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                       int what) {
+  const DAW_CLIP *c = s->roll_clip;
+  s->cv_mdrag = what;
+  s->cv_sel = what == DRAG_FADE_IN    ? CV_FADE_IN
+              : what == DRAG_FADE_OUT ? CV_FADE_OUT
+              : what == DRAG_CURVE_IN ? CV_CURVE_IN
+                                      : CV_CURVE_OUT;
+  s->cv_y0 = pointer_y(s, m, r);
+  s->cv_curve0 = what == DRAG_CURVE_IN ? c->curve_in : c->curve_out;
+  s->gesture++;
+  ctui_pointer_shape(what == DRAG_CURVE_IN || what == DRAG_CURVE_OUT
+                         ? "ns-resize"
+                         : "ew-resize");
+}
+
+/* a fade or curve's drag moved to the pointer: a fade ends under it (no
+ * further than the clip), a curve rises with it -- the waveform's height
+ * up is +2 */
+static void drag_fade(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
+                      int col) {
+  const DAW_CLIP *c = s->roll_clip;
+  const int64_t n = daw_screen_clip_frames(s, c);
+  const int64_t f = pointer_frame(s, m, c, col);
+  switch (s->cv_mdrag) {
+  case DRAG_FADE_IN:
+    if (f != c->fade_in) {
+      drag_set(s, CV_FADE_IN, (double)f);
+    }
+    break;
+  case DRAG_FADE_OUT:
+    if (n - f != c->fade_out) {
+      drag_set(s, CV_FADE_OUT, (double)(n - f));
+    }
+    break;
+  default: {
+    const int in = s->cv_mdrag == DRAG_CURVE_IN;
+    const double v = s->cv_curve0 + 2.0 * (s->cv_y0 - pointer_y(s, m, r));
+    const float was = in ? c->curve_in : c->curve_out;
+    if (curve_held(roundf((float)v * 100.0f) / 100.0f) != was) {
+      drag_set(s, in ? CV_CURVE_IN : CV_CURVE_OUT, v);
+    }
+    break;
+  }
+  }
+}
+
 int daw_screen_clip_mdrag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col) {
   DAW_CLIP *c = s->roll_clip;
-  (void)r;
-  if (!c || !c->sample || s->cv_marker < 0 ||
-      (size_t)s->cv_marker >= c->n_markers) {
+  const int marker = s->cv_mdrag == DRAG_MARKER;
+  if (!c || !c->sample ||
+      (marker && (s->cv_marker < 0 || (size_t)s->cv_marker >= c->n_markers))) {
     s->cv_mdrag = 0;
     return 1;
   }
   if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
+    if (!marker) {
+      drag_fade(s, m, r, col);
+      return 1;
+    }
     const int64_t t = pointer_tick(s, m, c, col);
     if (t != c->start + c->markers[s->cv_marker].tick) {
       marker_move(s, t);
@@ -531,22 +703,29 @@ int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col) {
   DAW_CLIP *c = s->roll_clip;
   const int wave = r >= s->area_row + 1 && r < s->area_row + s->area_h - 1;
-  if (m->action == CTUI_MOUSE_PRESS && wave && c->warp) {
-    const int k = pointer_marker(s, m, c, col);
+  const int top = r == s->area_row + 1;
+  if (m->action == CTUI_MOUSE_PRESS && wave) {
+    const int k = c->warp ? pointer_marker(s, m, c, col) : -1;
     if (k >= 0 && m->button == 2) { /* a right click: taken out */
       marker_delete(s, k);
       return 1;
     }
-    if (k >= 0 && m->button == 0 && r == s->area_row + 1) {
+    if (k >= 0 && m->button == 0 && top) {
       s->cv_marker = k; /* picked, and dragged as the mouse moves */
-      s->cv_mdrag = 1;
+      s->cv_mdrag = DRAG_MARKER;
       s->gesture++;
       ctui_pointer_shape("ew-resize");
       return 1;
     }
+    const int fade = m->button == 0 && top ? pointer_fade(s, m, c, col) : 0;
+    if (fade) { /* a fade's handle: its length dragged */
+      drag_start(s, m, r, fade);
+      return 1;
+    }
     if (m->button == 0) {
       const long long t = daw_screen_now_ms();
-      if (t - s->click_ms < DOUBLE_MS && abs(col - s->click_col) <= 1) {
+      if (c->warp && t - s->click_ms < DOUBLE_MS &&
+          abs(col - s->click_col) <= 1) {
         marker_add(s, pointer_tick(s, m, c, col));
         s->click_ms = 0;
         return 1;
@@ -554,6 +733,17 @@ int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       s->click_ms = t;
       s->click_col = col;
       s->cv_marker = -1;
+      /* inside a fade: its curve dragged up or down */
+      const int64_t f = pointer_frame(s, m, c, col);
+      const int64_t n = daw_screen_clip_frames(s, c);
+      if (f < c->fade_in) {
+        drag_start(s, m, r, DRAG_CURVE_IN);
+        return 1;
+      }
+      if (f > n - c->fade_out) {
+        drag_start(s, m, r, DRAG_CURVE_OUT);
+        return 1;
+      }
     }
   }
   int at[CV_N][2];

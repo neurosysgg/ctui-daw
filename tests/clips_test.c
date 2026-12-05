@@ -127,6 +127,24 @@ static void test_memory(void) {
                   "the sample's end: the fade out's last frame, then "
                   "silence");
 
+  /* the fades' curves: halfway is x / (x + k (1 - x)), k = (1 - c) /
+   * (1 + c) -- fuller in (+0.5: 3/4 of the gain), slower out (-0.5: 1/4) */
+  c->curve_in = 0.5f;
+  c->curve_out = -0.5f;
+  render(p, NULL, out, RATE * 4);
+  half = out[2 * (BEAT + 50)];
+  want = x[2 * 1050] * g * 0.75f;
+  const float tail = out[2 * (end - 100)];
+  const float want_tail = x[2 * (RATE - 100)] * g * 0.25f;
+  DAW_TEST_ASSERT(fabsf(half - want) < 1e-6f && fabsf(tail - want_tail) < 1e-6f,
+                  "curved fades halfway: +0.5 in 3/4 the gain (%g, %g), -0.5 "
+                  "out 1/4 (%g, %g)",
+                  half, want, tail, want_tail);
+  mid = out[2 * (BEAT + 5000)];
+  DAW_TEST_ASSERT(fabsf(mid - x[2 * 6000] * g) < 1e-6f,
+                  "curved fades: the inside untouched");
+  c->curve_in = c->curve_out = 0.0f;
+
   /* a mono sample on both sides; a clip cut by the song's end */
   float *m = malloc(RATE * sizeof(float));
   for (int i = 0; i < RATE; i++) {

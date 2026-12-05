@@ -34,6 +34,7 @@ typedef struct {
   uint64_t step;
   float gain; /* linear */
   int64_t fade_in, fade_out;
+  float k_in, k_out;            /* their curves' (daw_clip_fade_k) */
   int64_t clip_start, clip_end; /* the clip's frames: its fades' edges */
   uint32_t fx; /* DAW_CLIP_*: reversed, offset's a frame of the mirror */
 } DAW_AUDIO_REGION;

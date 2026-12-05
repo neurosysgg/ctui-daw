@@ -79,7 +79,8 @@
  *            loaded onto it from the browser (the track named after it)
  *   audio    the starter project, an audio track, a 44.1 kHz file put on
  *            it as a clip (converted), opened: its gain and fade in
- *            moved, put back, undone; split, the lanes taller
+ *            moved, put back, undone; its fades' curves, the fade out
+ *            longer; split, the lanes taller
  *   import   the starter project, ~/Music/song.dawproject opened from the
  *            browser (imported into ~/Music/ctui-daw/song): its markers,
  *            a group, a placeholder for a CLAP synth, an audio clip
@@ -936,11 +937,18 @@ static const CTUI_HARNESS_STEP audio_steps[] = {
     K(CTUI_HK_ESC), K(CTUI_HK_ENTER), D, K(CTUI_HK_UP), K(CTUI_HK_UP),
     K(CTUI_HK_RIGHT), K(CTUI_HK_UP), K(CTUI_HK_UP), D, K(CTUI_HK_DELETE), D,
     K("\x1a"), D,
+    /* its fade in's curve fuller (+0.10), its fade out's 100 ms longer and
+     * its curve slower (-0.20) */
+    K(CTUI_HK_RIGHT), K(CTUI_HK_UP), K(CTUI_HK_UP), D, K(CTUI_HK_RIGHT),
+    K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP),
+    K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP),
+    K(CTUI_HK_RIGHT), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), D,
     /* its warp (d7: on, the loop's BPM guessed): off, on again; its BPM
      * doubled (read at half the speed on the song's 120: an octave
      * down, half as much of it in the clip) */
-    K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_DOWN), D, K(CTUI_HK_UP),
-    K(CTUI_HK_RIGHT), K("*"), D,
+    K(CTUI_HK_RIGHT), K(CTUI_HK_DOWN), D, K(CTUI_HK_UP), K(CTUI_HK_RIGHT),
+    K("*"), D,
     /* a warp marker (d7b) at the playhead, moved two 16ths on */
     K("m"), D, K("\x1b[1;3C"), K("\x1b[1;3C"), D,
     /* reversed (the marker mirrored with it), inverted; both undone */

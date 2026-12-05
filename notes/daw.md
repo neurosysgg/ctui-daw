@@ -3633,6 +3633,73 @@ samples waits until after it ("The library by tags").
   (its lines kept: CR, LF, CR LF each one). A seed (info.flp) from
   flp_test's builder.
 
+## The sample editor's overhaul: the calls (2026-12-05, the user's)
+
+The clip view (clip_view.c, detail_view.c) made more useful for the
+user's projects. The calls, all the recommended ones but the algorithms
+(the user picked three):
+
+1. **Fades: handles and a curve.** Each fade's length dragged from a
+   handle on the waveform; a curve each, -1 .. +1 (0 linear: the bits of
+   today's), dragged up and down inside the fade or set as a control
+   (Ableton's, Bitwig's). The shape is a rational one, x / (x + k (1 - x)),
+   k = (1 - c) / (1 + c): no libm (the UCRT question), one divide a frame
+   inside a fade; + fuller (rises fast: about equal power at +0.4), -
+   slower (exponential-like), the same sense on both ends.
+2. **Crop: markers, then an optional Crop.** The whole sample shown with
+   the stretch the clip plays between a start and an end handle
+   (non-destructive: its offset and length; the start keeps the clip's
+   place on the timeline and the end's frame, Ableton's sample start);
+   a Crop command writes just that stretch to a new file beside the
+   project's samples and points the clip at it, the original untouched.
+3. **Stretch and transpose: offline, high quality.** Wanted: Tonal /
+   Complex (the phase vocoder with transients kept), a transpose in
+   semitones and cents apart from the tempo, and a formant-preserving
+   shift (vocals). Re-Pitch stays as it is, realtime. Not wanted now:
+   Beats (slices at the transients).
+4. **It follows the whole tempo map.** A clip in a mode other than
+   Re-Pitch (or transposed) is rendered offline through its own map --
+   the song's tempo segments and its warp markers -- into a sample of its
+   own that then plays as an unwarped clip does (gain and fades on top);
+   rendered again when the clip moves on a changing tempo, its markers or
+   settings change. Cached by a hash of what it depends on.
+
+The steps:
+
+- se1 the fades' curves (model, engine, project.json, the pictures) and
+  their handles on the waveform; In curve / Out curve controls
+- se2 the whole sample: a view of the file with the start / end handles,
+  Start / End controls, a Crop (a new WAV of the stretch)
+- se3 the offline render: the clip's mode (Re-Pitch, Tonal), transpose
+  (st, cents), a render through its map on a thread of the UI's side,
+  cached; Re-Pitch plays until it's ready; stream_test's rule (the same
+  bits streamed or whole) for the rendered sample too
+- se4 c-µdsp's stretch.c: transients kept (a phase reset at an onset,
+  the frames there shorter: Complex), its known values and bench
+- se5 formants: the spectral envelope (cepstrum, through fft.h's inverse)
+  held while the pitch moves, a Formant knob
+
+## se1 built (session 149): the fades' curves
+
+- model.h: DAW_CLIP.curve_in, curve_out (-1 .. 1 held to
+  DAW_CLIP_CURVE_MAX, 0.95: k from 0.026 to 39); daw_clip_fade_k,
+  daw_clip_fade inline there for the engine and the pictures alike. The
+  region carries k (clips.h's k_in, k_out; a frozen track's 1), gain_at a
+  divide more a frame inside a fade only.
+- project.json: "curve_in", "curve_out", written when not 0.
+- Edits: daw_arr_touch_clip touches them; a copy, a split's or range's
+  pieces carry them; a declick edge (a split, a cut, a range copy's inner
+  edges) gets 0.
+- clip_view.c: In curve / Out curve controls (0.05, shift 0.01; Del: 0,
+  shown "lin"). The mouse: a ◆ on the waveform's top row where each fade
+  ends (within a cell; in kitty 6 px), dragged for its length (free, in
+  frames); a press inside a fade below or beside it drags the curve, up
+  +2 over the waveform's height. A drag is one undo (the knobs' gesture
+  key). Warp markers win over a handle under the same cell.
+- detailpaint.c: the fades as their gain from the foot to the top edge,
+  anti-aliased (pen.h, 1.5 px, a point a px), a 7x7 handle where each
+  ends, the dragged one white.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

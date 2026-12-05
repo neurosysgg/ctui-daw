@@ -26,6 +26,9 @@ typedef struct {
   const float *raw;
   int64_t raw_base, raw_n;
   int picked; /* the warp marker picked, -1 none */
+  /* a fade being dragged: 2 / 3 its length, in / out, 4 / 5 its curve
+   * (clip_view.c's DRAG_*): its line and handle marker_sel's colour */
+  int held;
   uint8_t bg[3], line[4], marker[3], marker_sel[3];
 } DAW_DETAIL_PAINT;
 
@@ -41,6 +44,8 @@ double daw_detail_source(const DAW_PROJECT *p, const DAW_CLIP *c, double t);
  * pixel covers too many for raw frames to matter */
 int daw_detail_raw_span(const DAW_DETAIL_PAINT *lp, int64_t *base,
                         int64_t *count);
+/* the pixel of frame f of the clip (off the view too) */
+int daw_detail_frame_px(const DAW_DETAIL_PAINT *lp, double f);
 /* the pixel of warp marker i (off the view too) */
 int daw_detail_marker_px(const DAW_DETAIL_PAINT *lp, size_t i);
 

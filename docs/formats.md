@@ -103,7 +103,9 @@ A **clip**: `start`, `length`, and if set `muted`, `name`, `color`.
   messages, `[tick, bytes]` each, the bytes a hex string from `F0` to `F7`
   (`"F041104212F7"`); one that isn't a whole message is skipped.
 - An audio clip has `sample`, `offset` (frames), `gain` (dB), `fade_in`, `fade_out`
-  (frames). If warped: `warp` and `bpm_milli` (thousandths of a BPM). If any:
+  (frames). If not linear, the fades' curves `curve_in`, `curve_out` (-0.95 .. 0.95;
+  + fuller, - slower: halfway through a fade its gain is 1 / (1 + k),
+  k = (1 - curve) / (1 + curve)). If warped: `warp` and `bpm_milli` (thousandths of a BPM). If any:
   `markers`, `[tick, frame]` each. Its effects, if on: `reverse`, `invert`, `swap`,
   `mono`, `normalize`.
 

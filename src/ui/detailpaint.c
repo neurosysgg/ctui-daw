@@ -2,6 +2,7 @@
 
 #include "engine/clips.h"
 #include "engine/hash.h"
+#include "pen.h"
 
 #include <math.h>
 #include <string.h>
@@ -50,13 +51,17 @@ int daw_detail_raw_span(const DAW_DETAIL_PAINT *lp, int64_t *base,
   return 1;
 }
 
+int daw_detail_frame_px(const DAW_DETAIL_PAINT *lp, double f) {
+  const double x = (f - lp->from) / lp->fpp;
+  return x < -1e6 ? -1000000 : (x > 1e6 ? 1000000 : (int)floor(x));
+}
+
 int daw_detail_marker_px(const DAW_DETAIL_PAINT *lp, size_t i) {
   const DAW_TEMPO_MAP *m = &lp->p->tempo;
   const int64_t f =
       daw_tempo_map_frame(m, lp->c->start + lp->c->markers[i].tick) -
       daw_tempo_map_frame(m, lp->c->start);
-  const double x = ((double)f - lp->from) / lp->fpp;
-  return x < -1e6 ? -1000000 : (x > 1e6 ? 1000000 : (int)floor(x));
+  return daw_detail_frame_px(lp, (double)f);
 }
 
 uint64_t daw_detail_key(const DAW_DETAIL_PAINT *lp) {
@@ -69,6 +74,7 @@ uint64_t daw_detail_key(const DAW_DETAIL_PAINT *lp) {
   HASH(lp->fpp);
   HASH(lp->n);
   HASH(lp->picked);
+  HASH(lp->held);
   HASH(lp->raw_base);
   HASH(lp->raw_n);
   HASH(lp->bg);
@@ -80,6 +86,8 @@ uint64_t daw_detail_key(const DAW_DETAIL_PAINT *lp) {
   HASH(c->gain);
   HASH(c->fade_in);
   HASH(c->fade_out);
+  HASH(c->curve_in);
+  HASH(c->curve_out);
   HASH(c->warp);
   HASH(c->fx);
   HASH(c->bpm_milli);
@@ -240,6 +248,48 @@ static void beats(const DAW_DETAIL_PAINT *lp, const PIC *p) {
   }
 }
 
+/* the fades as their gain from the bottom (silent) to the top, an
+ * anti-aliased line (pen.h), and each one's handle on the top edge where
+ * it ends: a square */
+static void fades(const DAW_DETAIL_PAINT *lp, const PIC *p) {
+  const DAW_CLIP *c = lp->c;
+  for (int k = 0; k < 2; k++) {
+    const int64_t len = k ? c->fade_out : c->fade_in;
+    const double a = (double)(k ? lp->n - len : 0);
+    const double b = (double)(k ? lp->n : len);
+    const int held = lp->held == (k ? 3 : 2) || lp->held == (k ? 5 : 4);
+    const uint8_t *ink = held ? lp->marker_sel : lp->marker;
+    const float kk = daw_clip_fade_k(k ? c->curve_out : c->curve_in);
+    /* the fade's span in px (fractional), cut to the view and a px past */
+    const double xa = (a - lp->from) / lp->fpp, xb = (b - lp->from) / lp->fpp;
+    const double x0 = xa > -1.0 ? xa : -1.0;
+    const double x1 = xb < (double)lp->w ? xb : (double)lp->w;
+    if (len > 0 && x0 < x1) {
+      DAW_UI_PEN pen;
+      daw_ui_pen_begin(&pen, p->rgba, p->w, p->h, 1.5, ink);
+      for (double x = x0;; x = x + 1.0 < x1 ? floor(x) + 1.0 : x1) {
+        const double t = lp->from + x * lp->fpp;
+        float u = (float)((k ? b - t : t - a) / (double)len);
+        u = u < 0.0f ? 0.0f : (u > 1.0f ? 1.0f : u);
+        daw_ui_pen_to(
+            &pen, x,
+            (double)((1.0f - daw_clip_fade(u, kk)) * (float)(lp->h - 1)));
+        if (x >= x1) {
+          break;
+        }
+      }
+      daw_ui_pen_lift(&pen);
+    }
+    const double hx = k ? xa : xb;
+    const int hi = hx < -1e6 ? -1000000 : (hx > 1e6 ? 1000000 : (int)floor(hx));
+    for (int dy = 0; dy < 7; dy++) {
+      for (int dx = -3; dx <= 3; dx++) {
+        set(p, hi + dx, dy, ink);
+      }
+    }
+  }
+}
+
 void daw_detail_paint(const DAW_DETAIL_PAINT *lp, unsigned char *rgba) {
   const PIC p = {rgba, lp->w, lp->h};
   for (int y = 0; y < lp->h; y++) {
@@ -258,6 +308,7 @@ void daw_detail_paint(const DAW_DETAIL_PAINT *lp, unsigned char *rgba) {
   beats(lp, &p);
   wave(lp, &p);
   dots(lp, &p);
+  fades(lp, &p);
   for (size_t i = 0; lp->c->warp && i < lp->c->n_markers; i++) {
     const int x = daw_detail_marker_px(lp, i);
     const uint8_t *ink = (int)i == lp->picked ? lp->marker_sel : lp->marker;

@@ -59,6 +59,9 @@ void daw_screen_detail_free(SCREEN *s);
 int daw_screen_detail_px(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int *x);
 int64_t daw_screen_detail_tick(SCREEN *s, int x);
 int daw_screen_detail_marker(SCREEN *s, int x);
+/* the clip's frame (from its start) at picture pixel x, and back */
+double daw_screen_detail_frame(SCREEN *s, int x);
+int daw_screen_detail_frame_x(SCREEN *s, double f);
 /* zoomed about pixel x (-1 the middle), scrolled, back to the whole clip;
  * what's in view as text ("" the whole clip) */
 void daw_screen_detail_zoom(SCREEN *s, int in, int x);

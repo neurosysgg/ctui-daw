@@ -151,6 +151,7 @@ void daw_screen_detail_gfx(SCREEN *s) {
                          .fpp = d->fpp,
                          .n = n,
                          .picked = s->cv_marker,
+                         .held = s->cv_mdrag,
                          .bg = {0x18, 0x18, 0x1c},
                          .line = {txt[0], txt[1], txt[2], 40},
                          .marker = {accent[0], accent[1], accent[2]},
@@ -222,6 +223,25 @@ int64_t daw_screen_detail_tick(SCREEN *s, int x) {
   const double t = s->cz.from + x * s->cz.fpp;
   return daw_tempo_map_tick(m, daw_tempo_map_frame(m, c->start) +
                                    (int64_t)(t < 0.0 ? 0.0 : t));
+}
+
+double daw_screen_detail_frame(SCREEN *s, int x) {
+  int w, h;
+  int64_t n;
+  if (!geometry(s, &w, &h, &n)) {
+    return 0.0;
+  }
+  return s->cz.from + x * s->cz.fpp;
+}
+
+int daw_screen_detail_frame_x(SCREEN *s, double f) {
+  int w, h;
+  int64_t n;
+  if (!geometry(s, &w, &h, &n)) {
+    return 0;
+  }
+  return daw_detail_frame_px(
+      &(DAW_DETAIL_PAINT){.from = s->cz.from, .fpp = s->cz.fpp}, f);
 }
 
 int daw_screen_detail_marker(SCREEN *s, int x) {

@@ -827,6 +827,8 @@ static void test_audio_clips(void) {
   DAW_TRACK *au = c.p->tracks[0], *au2 = c.p->tracks[1], *m = c.p->tracks[2];
   const int64_t click = RATE * DAW_CLIP_FADE_MS / 1000;
 
+  au->clips[0]->curve_in = 0.3f;
+  au->clips[0]->curve_out = -0.4f;
   start(&c, "Split");
   DAW_CLIP *tail = daw_arr_split(c.h, c.p, au, au->clips[0], BAR + BEAT);
   DAW_CLIP *head = au->clips[0];
@@ -835,8 +837,15 @@ static void test_audio_clips(void) {
                       head->fade_out == click && tail->fade_in == click,
                   "split a beat in: the tail from frame 25000, a declick "
                   "either side of the cut");
+  DAW_TEST_ASSERT(tail && head->curve_in == 0.3f && head->curve_out == 0.0f &&
+                      tail->curve_in == 0.0f && tail->curve_out == -0.4f,
+                  "split: the outer fades keep their curves, the declicks "
+                  "linear");
   check(&c, "an audio split");
   daw_history_undo(c.h);
+  DAW_TEST_ASSERT(au->clips[0]->curve_out == -0.4f,
+                  "split undone: the fade out's curve back");
+  au->clips[0]->curve_in = au->clips[0]->curve_out = 0.0f;
 
   /* the cut's fades taken off, the halves play on as the whole did */
   DAW_CLIP *w = au->clips[0];

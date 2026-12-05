@@ -2,6 +2,29 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 149: the sample editor's overhaul planned; se1, the fades' curves (2026-12-05)
+
+The user asked for the clip view to be more useful: editable fades with
+curves, a crop (the sample's start / end), and more stretch / transpose
+algorithms, offline and high quality. Their calls (asked, the recommended
+ones but the algorithms: Tonal / Complex, an independent transpose, a
+formant-preserving shift; not Beats) are in notes/daw.md "The sample
+editor's overhaul", the steps se1-se5 in PLAN.md.
+
+se1 built (notes/daw.md "se1 built"): a curve each on a clip's fades,
+-0.95 .. 0.95, the rational x / (x + k (1 - x)); 0 is the very division
+of a linear fade, so every golden stayed (make check: the suites under
+every build). In the clip view as In curve / Out curve, and with the
+mouse: a ◆ handle where each fade ends (its length), a drag up or down
+inside a fade (its curve); in kitty the fades drawn as anti-aliased lines
+over the waveform (pen.h; the user's ask once it was in). Splits and range cuts leave the declick edges linear.
+
+- ui_test's help check failed: help.c's lines had reached DAW_HELP_MAX
+  (320) with the two new ones -- the last were being cut; now 400.
+- screens.py: audio's new steps read; rackmod differed once (the LFO dot,
+  the same on a second run); info's wait fails on both builds (not this
+  change: open).
+
 ## Session 148: the frame's cells halved (2026-12-05)
 
 PLAN's "the frame's cells", measured with scratch timers round the

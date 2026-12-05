@@ -268,10 +268,12 @@ float daw_lane_wave_scale(const DAW_PROJECT *p, float v) {
 float daw_lane_clip_gain(const DAW_CLIP *c, int64_t t, int64_t n) {
   float v = daw_clip_level(c);
   if (t < c->fade_in) {
-    v *= (float)t / (float)c->fade_in;
+    v *= daw_clip_fade((float)t / (float)c->fade_in,
+                       daw_clip_fade_k(c->curve_in));
   }
   if (n - t < c->fade_out) {
-    v *= (float)(n - t) / (float)c->fade_out;
+    v *= daw_clip_fade((float)(n - t) / (float)c->fade_out,
+                       daw_clip_fade_k(c->curve_out));
   }
   return v;
 }
@@ -313,6 +315,8 @@ static uint64_t hash_clip(uint64_t h, const DAW_CLIP *c) {
   HASH(h, c->gain);
   HASH(h, c->fade_in);
   HASH(h, c->fade_out);
+  HASH(h, c->curve_in);
+  HASH(h, c->curve_out);
   HASH(h, c->muted);
   HASH(h, c->color);
   HASH(h, c->warp);

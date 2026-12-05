@@ -20,6 +20,8 @@ void daw_arr_audio_from(const DAW_PROJECT *p, DAW_CLIP *to,
   to->gain = from->gain;
   to->fade_in = from->fade_in;
   to->fade_out = from->fade_out;
+  to->curve_in = from->curve_in;
+  to->curve_out = from->curve_out;
   to->warp = from->warp;
   to->fx = from->fx;
   to->bpm_milli = from->bpm_milli;
@@ -129,14 +131,17 @@ int daw_arr_clear(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, int64_t a,
       c->length = a - cs;
       if (c->sample) {
         c->fade_out = tail->fade_in = daw_arr_declick(p);
+        c->curve_out = tail->curve_in = 0.0f; /* a declick's: linear */
       }
     } else if (cs < a) {
       daw_arr_touch_clip(h, c);
       c->length = a - cs;
       c->fade_out = c->sample ? daw_arr_declick(p) : c->fade_out;
+      c->curve_out = c->sample ? 0.0f : c->curve_out;
     } else {
       shift_start(h, p, c, b);
       c->fade_in = c->sample ? daw_arr_declick(p) : c->fade_in;
+      c->curve_in = c->sample ? 0.0f : c->curve_in;
     }
   }
   return 1;
@@ -227,6 +232,7 @@ DAW_CLIP *daw_arr_split(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
   c->length = rel;
   if (c->sample) {
     c->fade_out = tail->fade_in = daw_arr_declick(p);
+    c->curve_out = tail->curve_in = 0.0f; /* a declick's: linear */
   }
   return tail;
 }
@@ -263,6 +269,8 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c) {
   d->gain = c->gain;
   d->fade_in = c->fade_in;
   d->fade_out = c->fade_out;
+  d->curve_in = c->curve_in;
+  d->curve_out = c->curve_out;
   d->warp = c->warp;
   d->fx = c->fx;
   d->bpm_milli = c->bpm_milli;
@@ -472,6 +480,8 @@ int daw_arr_comp(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
       daw_arr_audio_from(p, d, c, x);
       d->fade_in = x > cs ? daw_arr_declick(p) : d->fade_in;
       d->fade_out = y < ce ? daw_arr_declick(p) : d->fade_out;
+      d->curve_in = x > cs ? 0.0f : d->curve_in;
+      d->curve_out = y < ce ? 0.0f : d->curve_out;
     } else if (!daw_arr_copy_midi(d, c, x == cs ? INT64_MIN : x - cs,
                                   y == ce ? INT64_MAX : y - cs, x - cs)) {
       return 0;

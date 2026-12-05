@@ -666,6 +666,8 @@ static int frozen_region(const DAW_TRACK *t, DAW_AUDIO_REGION **out,
                                .sample = t->frozen,
                                .step = DAW_CLIP_STEP_ONE,
                                .gain = 1.0f,
+                               .k_in = 1.0f,
+                               .k_out = 1.0f,
                                .clip_end = t->frozen_frames};
   }
   return *out != NULL;

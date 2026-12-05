@@ -703,8 +703,12 @@ typedef struct {
   enum { DETAIL_DEVICES, DETAIL_CLIP, DETAIL_LFO, DETAIL_FM } detail;
   DAW_CLIP *roll_clip;
   int cv_sel; /* an audio clip's control picked (clip_view.c) */
-  /* its warp marker picked (-1 none), one being dragged (d7b) */
+  /* its warp marker picked (-1 none), what a drag moves (d7b: a marker;
+   * a fade's length or curve: clip_view.c's DRAG_*); a curve's drag's
+   * start: the pointer (in the waveform's heights) and the curve */
   int cv_marker, cv_mdrag;
+  double cv_y0;
+  float cv_curve0;
   DAW_ROLL_VIEW roll;
   DAW_ROLL_SEL rsel;
   int rpitch;

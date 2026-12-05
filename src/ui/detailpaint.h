@@ -29,6 +29,12 @@ typedef struct {
   /* a fade being dragged: 2 / 3 its length, in / out, 4 / 5 its curve
    * (clip_view.c's DRAG_*): its line and handle marker_sel's colour */
   int held;
+  /* the whole sample (the start / end editor): from, fpp and n in the
+   * sample's frames (its mirror's when reversed), what the clip plays
+   * [first, last) lit, the rest dimmed, a handle at each end (held 6 / 7:
+   * the start's, the end's dragged); no fades, markers or beats */
+  int whole;
+  int64_t first, last;
   uint8_t bg[3], line[4], marker[3], marker_sel[3];
 } DAW_DETAIL_PAINT;
 
@@ -38,6 +44,9 @@ void daw_detail_clamp(double *from, double *fpp, int64_t n, int w);
 /* fpp scaled by factor about pixel x */
 void daw_detail_zoom(double *from, double *fpp, double factor, int x, int64_t n,
                      int w);
+/* the sample's frames (fractional) under frame t of the clip (the whole
+ * sample's view: t itself) */
+double daw_detail_frame_src(const DAW_DETAIL_PAINT *lp, double t);
 /* the sample's frames (fractional) under frame t of the clip */
 double daw_detail_source(const DAW_PROJECT *p, const DAW_CLIP *c, double t);
 /* the sample's frames lp's view needs: [*base, *base + *count); 0 when a

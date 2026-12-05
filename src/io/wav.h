@@ -60,4 +60,11 @@ int daw_wav_write(DAW_WAV_WRITER *w, const float *frames, size_t n);
 /* 0 if anything failed on the way */
 int daw_wav_close(DAW_WAV_WRITER *w);
 
+/* sample smp's frames [first, first + count) of its file into a new float
+ * WAV at path (its rate and channels: the same values, bit for bit) --
+ * from memory when it holds them, else read from its file; written beside
+ * path and renamed when whole. 0 with the reason in err */
+int daw_wav_crop(const DAW_SAMPLE *smp, uint64_t first, uint64_t count,
+                 const char *path, char *err, size_t errlen);
+
 #endif

@@ -333,6 +333,7 @@ typedef struct {
 /* an audio clip's waveform in pixels (detail_view.c) */
 typedef struct {
   const DAW_CLIP *clip; /* what from and fpp are of */
+  int whole;            /* of its whole sample (cv_whole) */
   double from, fpp;     /* fpp 0: fit */
   CTUI_GFX_KITTY_IMAGE *img;
   uint64_t key;
@@ -707,6 +708,7 @@ typedef struct {
    * a fade's length or curve: clip_view.c's DRAG_*); a curve's drag's
    * start: the pointer (in the waveform's heights) and the curve */
   int cv_marker, cv_mdrag;
+  int cv_whole; /* the whole sample shown: its start / end edited (se2) */
   double cv_y0;
   float cv_curve0;
   DAW_ROLL_VIEW roll;

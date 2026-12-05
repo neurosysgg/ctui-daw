@@ -9,7 +9,6 @@ its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 Fade handles and curves, start / end markers and a Crop, offline
 high-quality stretch and transpose following the whole tempo map:
 
-- [ ] se2 the whole sample: start / end handles, Crop to a new file
 - [ ] se3 the offline render (mode, transpose; through the clip's map; cached)
 - [ ] se4 c-µdsp: transients kept in the phase vocoder (Complex)
 - [ ] se5 formant-preserving shift
@@ -19,6 +18,14 @@ at 110 columns (it scrolls to the one picked, as ever); the Arrangement's
 clips don't show the fades' handles (only the clip view); .dawproject and
 FL fades come in linear (dawproject's Clip has no curve; FL's not read).
 tools/screens.py's info case fails its wait on HEAD too.
+
+Left by se2 (HISTORY.md "Session 150"): a warped clip with markers moves
+its start on whole ticks (a 10 ms step ~10.1 ms); a warped clip cropped
+keeps its sound but for the sinc's few frames at the cut's edges (they
+read silence past the new file's ends; an unwarped one is the same bits);
+a normalized clip cropped keeps its level through its gain (close, not
+bits); the whole sample's view shows no fades or markers; Crop is keys
+only (no clip menu to put it in yet).
 
 ## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")
 

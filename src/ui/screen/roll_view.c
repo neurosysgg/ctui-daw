@@ -69,6 +69,7 @@ void daw_screen_roll_open(SCREEN *s, DAW_CLIP *c) {
     s->roll_clip = c;
     s->cv_marker = -1;
     s->cv_mdrag = 0;
+    s->cv_whole = 0;
     const DAW_ARR_GRIDSET g = s->roll.time.grid; /* the roll's, kept */
     daw_roll_view_init(&s->roll, c, daw_screen_roll_rows(s),
                        daw_screen_roll_w(s));

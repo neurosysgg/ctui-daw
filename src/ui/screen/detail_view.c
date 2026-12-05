@@ -28,10 +28,11 @@ static int geometry(SCREEN *s, int *w, int *h, int64_t *n) {
   }
   *w = (s->area_w - 2) * cw;
   *h = (s->area_h - 2) * ch;
-  *n = daw_screen_clip_frames(s, c);
+  *n = s->cv_whole ? (int64_t)c->sample->total : daw_screen_clip_frames(s, c);
   DAW_SCREEN_DETAIL *d = &s->cz;
-  if (d->clip != c) {
+  if (d->clip != c || d->whole != s->cv_whole) {
     d->clip = c;
+    d->whole = s->cv_whole;
     d->fpp = 0.0;
     d->from = 0.0;
   }
@@ -152,10 +153,14 @@ void daw_screen_detail_gfx(SCREEN *s) {
                          .n = n,
                          .picked = s->cv_marker,
                          .held = s->cv_mdrag,
+                         .whole = s->cv_whole,
                          .bg = {0x18, 0x18, 0x1c},
                          .line = {txt[0], txt[1], txt[2], 40},
                          .marker = {accent[0], accent[1], accent[2]},
                          .marker_sel = {0xf4, 0xf4, 0xf4}};
+  if (s->cv_whole) {
+    daw_arr_clip_span(s->p, c, &lp.first, &lp.last);
+  }
   int64_t base, count;
   if (daw_detail_raw_span(&lp, &base, &count) && raw_clip(s, c, base, count)) {
     lp.raw = d->raw;
@@ -199,7 +204,8 @@ static DAW_DETAIL_PAINT view_of(SCREEN *s, int w, int h, int64_t n) {
                             .h = h,
                             .from = s->cz.from,
                             .fpp = s->cz.fpp,
-                            .n = n};
+                            .n = n,
+                            .whole = s->cv_whole};
 }
 
 int daw_screen_detail_px(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int *x) {

@@ -299,6 +299,57 @@ static void test_behind(void) {
   daw_project_free(p);
 }
 
+/* se2's crop: frames of a sample into a file of their own, the same bits,
+ * from memory or (streamed: past its head) from its file */
+static void test_crop(void) {
+  char src[300], out[300], err[256];
+  snprintf(src, sizeof src, "%s/long.wav", dir);
+  snprintf(out, sizeof out, "%s/crop.wav", dir);
+  const int n = RATE * 30 + 17;
+  DAW_WAV_WRITER *w =
+      daw_wav_create_channels(src, RATE, 2, DAW_WAV_FLOAT, err, sizeof err);
+  for (int i = 0; i < n; i++) {
+    const float f[2] = {(float)(0.4 * sin(i * 0.013)),
+                        (float)(0.3 * sin(i * 0.0071))};
+    daw_wav_write(w, f, 1);
+  }
+  daw_wav_close(w);
+  DAW_PROJECT *p = daw_project_new(RATE);
+  DAW_SAMPLE *whole = daw_clip_sample(p, src, cache, 0, err, sizeof err);
+  DAW_PROJECT *q = daw_project_new(RATE);
+  DAW_SAMPLE *head =
+      daw_clip_sample(q, src, cache, DAW_SAMPLE_HEAD, err, sizeof err);
+  const uint64_t from[2] = {12345, (uint64_t)RATE * 25};
+  for (int k = 0; k < 2 && whole && head; k++) {
+    const DAW_SAMPLE *s = k ? head : whole;
+    const uint64_t count = k ? (uint64_t)RATE * 3 : 90001;
+    const int wrote = daw_wav_crop(s, from[k], count, out, err, sizeof err);
+    float *x = NULL;
+    uint32_t frames = 0, rate = 0, ch = 0;
+    const int read =
+        wrote && daw_wav_load(out, &x, &frames, &rate, &ch, err, sizeof err);
+    DAW_TEST_ASSERT(
+        read && frames == count && rate == RATE && ch == 2 &&
+            !memcmp(x, whole->frames + from[k] * 2, count * 2 * sizeof(float)),
+        "cropped %s: %llu frames from %llu, the same bits (%s)",
+        k ? "past a streamed head, from the file" : "from memory",
+        (unsigned long long)count, (unsigned long long)from[k],
+        read ? "" : err);
+    DAW_TEST_ASSERT(!k || head->streamed,
+                    "(the second one was streamed: frames past its head)");
+    free(x);
+  }
+  DAW_TEST_ASSERT(
+      whole && !daw_wav_crop(whole, (uint64_t)n - 10, 20, out, err, sizeof err),
+      "past the file's end: refused");
+  DAW_TEST_ASSERT(whole && !daw_wav_crop(whole, (uint64_t)-1100, 16800, out,
+                                         err, sizeof err),
+                  "a first frame before the file (a negative one cast): "
+                  "refused, not wrapped round");
+  daw_project_free(q);
+  daw_project_free(p);
+}
+
 int main(void) {
   if (!mkdtemp(dir)) {
     return 1;
@@ -307,6 +358,7 @@ int main(void) {
   test_same_rate();
   test_convert();
   test_behind();
+  test_crop();
   if (daw_test_rm_rf(dir) != 0) {
     return 1;
   }

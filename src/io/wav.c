@@ -184,3 +184,70 @@ int daw_wav_close(DAW_WAV_WRITER *w) {
   free(w);
   return ok;
 }
+
+int daw_wav_crop(const DAW_SAMPLE *smp, uint64_t first, uint64_t count,
+                 const char *path, char *err, size_t errlen) {
+  enum { CHUNK = 4096 };
+  const uint32_t ch = smp->channels ? smp->channels : 1;
+  const uint64_t have = smp->total ? smp->total : UINT64_MAX;
+  if (!count || first >= have || count > have - first) {
+    snprintf(err, errlen, "nothing to write there");
+    return 0;
+  }
+  const int held = !smp->streamed && smp->frames &&
+                   first < (uint64_t)smp->frame_count &&
+                   count <= (uint64_t)smp->frame_count - first;
+  DAW_AUDIO_INFO in;
+  DAW_AUDIO_FILE *f = NULL;
+  if (!held) {
+    f = smp->path ? daw_audio_open(smp->path, &in, err, errlen) : NULL;
+    if (!f) {
+      if (!smp->path) {
+        snprintf(err, errlen, "its frames aren't in a file");
+      }
+      return 0;
+    }
+    if (in.channels < ch || !daw_audio_seek(f, first)) {
+      snprintf(err, errlen, "%s: can't read there", smp->path);
+      daw_audio_close(f);
+      return 0;
+    }
+  }
+  char part[4200];
+  daw_wav_part(path, part, sizeof part);
+  DAW_WAV_WRITER *w =
+      daw_wav_create_channels(part, smp->rate, ch, DAW_WAV_FLOAT, err, errlen);
+  float *buf = f ? malloc((size_t)CHUNK * in.channels * sizeof(float)) : NULL;
+  int ok = w && (!f || buf);
+  for (uint64_t at = 0; ok && at < count;) {
+    const size_t n = count - at < CHUNK ? (size_t)(count - at) : CHUNK;
+    if (held) {
+      ok = daw_wav_write(w, smp->frames + (size_t)(first + at) * ch, n);
+    } else {
+      const size_t got = daw_audio_read(f, buf, n);
+      for (size_t i = 0; i < got; i++) { /* its first ch channels */
+        memmove(buf + i * ch, buf + i * in.channels, ch * sizeof(float));
+      }
+      ok = got == n && daw_wav_write(w, buf, n);
+      if (got != n) {
+        snprintf(err, errlen, "%s: ended early", smp->path);
+      }
+    }
+    at += n;
+  }
+  free(buf);
+  if (f) {
+    daw_audio_close(f);
+  }
+  if (w && !daw_wav_close(w) && ok) {
+    snprintf(err, errlen, "%s: not written", part);
+    ok = 0;
+  }
+  if (!ok) {
+    if (w) {
+      remove(part);
+    }
+    return 0;
+  }
+  return daw_wav_commit(part, path, err, errlen);
+}

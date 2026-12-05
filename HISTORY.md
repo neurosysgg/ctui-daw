@@ -2,6 +2,31 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 150: se2, the whole sample -- start, end, Crop (2026-12-06)
+
+The user's ask in session 149, carried on (notes/daw.md "se2 built").
+shift+W in the clip view shows the whole sample, what the clip plays lit
+between [ and ] (dragged; Start / End controls too), shift+C crops: a
+float WAV of just those frames (io/wav.c's daw_wav_crop, from memory or
+the file past a streamed head), the clip on it, the same bits (an
+unwarped clip's, reversed too: arrange_test renders before and after).
+
+- First tried as plain w and C: the keyboard's notes (shift+M) take
+  unmodified letters before the clip view, w is a black key; shift+ ones
+  get past (screens.py's audio case showed it).
+- screens.py caught a real bug: a warped clip whose marker had moved it to
+  start before its file (offset -1100) cropped from frame -1100 cast to
+  unsigned, which wrapped past daw_wav_crop's check and read before the
+  sample's buffer. Crop now takes what's inside the file (the silence
+  kept by the offset), the check can't wrap; a test for each.
+- The same clip's Start, stepped up from -0.125 s, jumped to 0 (held to
+  the file's first frame): a start already before it may stay there.
+- clang-tidy: sizeof on the sample pointer the undo saves, written as
+  the type.
+- screens.py: audio's new steps read (the old build fails its wait for
+  "Cropped": it has no Crop); bandslp and rackmod differed once, the same
+  on a second run.
+
 ## Session 149: the sample editor's overhaul planned; se1, the fades' curves (2026-12-05)
 
 The user asked for the clip view to be more useful: editable fades with

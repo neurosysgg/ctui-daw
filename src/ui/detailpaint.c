@@ -38,10 +38,21 @@ double daw_detail_source(const DAW_PROJECT *p, const DAW_CLIP *c, double t) {
   return frac > 0.0 ? a + frac * (daw_clip_source(c, m, f + 1) - a) : a;
 }
 
+double daw_detail_frame_src(const DAW_DETAIL_PAINT *lp, double t) {
+  return lp->whole ? t : daw_detail_source(lp->p, lp->c, t);
+}
+
+/* the gain frame t of the view is drawn at: the clip's with its fades;
+ * the whole sample's its level */
+static float view_gain(const DAW_DETAIL_PAINT *lp, double t) {
+  return lp->whole ? daw_clip_level(lp->c)
+                   : daw_lane_clip_gain(lp->c, (int64_t)t, lp->n);
+}
+
 int daw_detail_raw_span(const DAW_DETAIL_PAINT *lp, int64_t *base,
                         int64_t *count) {
-  const double a = daw_detail_source(lp->p, lp->c, lp->from);
-  const double b = daw_detail_source(lp->p, lp->c, lp->from + lp->w * lp->fpp);
+  const double a = daw_detail_frame_src(lp, lp->from);
+  const double b = daw_detail_frame_src(lp, lp->from + lp->w * lp->fpp);
   if (b - a >= DAW_DETAIL_RAW_SPP * lp->w || b <= a) {
     return 0;
   }
@@ -75,6 +86,9 @@ uint64_t daw_detail_key(const DAW_DETAIL_PAINT *lp) {
   HASH(lp->n);
   HASH(lp->picked);
   HASH(lp->held);
+  HASH(lp->whole);
+  HASH(lp->first);
+  HASH(lp->last);
   HASH(lp->raw_base);
   HASH(lp->raw_n);
   HASH(lp->bg);
@@ -148,10 +162,10 @@ static void raw_extent(const DAW_DETAIL_PAINT *lp, double a, double b,
 static void wave(const DAW_DETAIL_PAINT *lp, const PIC *p) {
   const float mid = (float)(lp->h - 1) * 0.5f;
   int prev = -1;
-  double src = daw_detail_source(lp->p, lp->c, lp->from);
+  double src = daw_detail_frame_src(lp, lp->from);
   for (int x = 0; x < lp->w; x++) {
     const double t0 = lp->from + x * lp->fpp, t1 = t0 + lp->fpp;
-    const double next = daw_detail_source(lp->p, lp->c, t1);
+    const double next = daw_detail_frame_src(lp, t1);
     if (t0 >= (double)lp->n) {
       break;
     }
@@ -168,9 +182,15 @@ static void wave(const DAW_DETAIL_PAINT *lp, const PIC *p) {
       prev = -1;
       continue;
     }
-    const float g = daw_lane_clip_gain(lp->c, (int64_t)t0, lp->n);
+    const float g = view_gain(lp, t0);
     uint8_t outer[3], inner[3];
     daw_lane_column_rgb(&col, outer, inner);
+    if (lp->whole && (b <= (double)lp->first || a >= (double)lp->last)) {
+      for (int i = 0; i < 3; i++) { /* not played: dimmed to a third */
+        outer[i] = (uint8_t)((outer[i] + 2 * lp->bg[i]) / 3);
+        inner[i] = (uint8_t)((inner[i] + 2 * lp->bg[i]) / 3);
+      }
+    }
     if (lp->raw && spp < 1.0) { /* a line through the samples */
       const int y = y_of(lp, raw_at(lp, a) * g, mid);
       const int lo = prev < 0 || prev > y ? y : prev;
@@ -199,8 +219,8 @@ static void wave(const DAW_DETAIL_PAINT *lp, const PIC *p) {
 
 /* a dot on every sample in view, when they're that far apart */
 static void dots(const DAW_DETAIL_PAINT *lp, const PIC *p) {
-  const double a = daw_detail_source(lp->p, lp->c, lp->from);
-  const double b = daw_detail_source(lp->p, lp->c, lp->from + lp->w * lp->fpp);
+  const double a = daw_detail_frame_src(lp, lp->from);
+  const double b = daw_detail_frame_src(lp, lp->from + lp->w * lp->fpp);
   if (!lp->raw || b <= a || (b - a) / lp->w >= DAW_DETAIL_DOT_SPP) {
     return;
   }
@@ -213,7 +233,7 @@ static void dots(const DAW_DETAIL_PAINT *lp, const PIC *p) {
     }
     const int x = (int)floor(((double)f - a) * px);
     const double t = lp->from + x * lp->fpp;
-    const float g = daw_lane_clip_gain(lp->c, (int64_t)t, lp->n);
+    const float g = view_gain(lp, t);
     const int y = y_of(lp, lp->raw[f - lp->raw_base] * g, mid);
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
@@ -290,6 +310,25 @@ static void fades(const DAW_DETAIL_PAINT *lp, const PIC *p) {
   }
 }
 
+/* the whole sample's: a line down each end of what the clip plays, a
+ * handle off its top inward (a bracket's) */
+static void span(const DAW_DETAIL_PAINT *lp, const PIC *p) {
+  for (int k = 0; k < 2; k++) {
+    const int x = daw_detail_frame_px(lp, (double)(k ? lp->last : lp->first));
+    const uint8_t *ink = lp->held == 6 + k ? lp->marker_sel : lp->marker;
+    for (int y = 0; y < lp->h; y++) {
+      set(p, x, y, ink);
+      set(p, x + (k ? -1 : 1), y, ink);
+    }
+    for (int dy = 0; dy < 4; dy++) {
+      for (int dx = 0; dx < 9; dx++) {
+        set(p, k ? x - dx : x + dx, dy, ink);
+        set(p, k ? x - dx : x + dx, lp->h - 1 - dy, ink);
+      }
+    }
+  }
+}
+
 void daw_detail_paint(const DAW_DETAIL_PAINT *lp, unsigned char *rgba) {
   const PIC p = {rgba, lp->w, lp->h};
   for (int y = 0; y < lp->h; y++) {
@@ -305,9 +344,15 @@ void daw_detail_paint(const DAW_DETAIL_PAINT *lp, unsigned char *rgba) {
                           (uint8_t)(q[2] + 24)};
     set(&p, x, lp->h / 2, c);
   }
-  beats(lp, &p);
+  if (!lp->whole) {
+    beats(lp, &p);
+  }
   wave(lp, &p);
   dots(lp, &p);
+  if (lp->whole) {
+    span(lp, &p);
+    return;
+  }
   fades(lp, &p);
   for (size_t i = 0; lp->c->warp && i < lp->c->n_markers; i++) {
     const int x = daw_detail_marker_px(lp, i);

@@ -70,6 +70,12 @@ void daw_screen_detail_fit(SCREEN *s);
 void daw_screen_detail_status(SCREEN *s, char *out, size_t cap);
 /* the frames a clip plays */
 int64_t daw_screen_clip_frames(const SCREEN *s, const DAW_CLIP *c);
+/* a new file's path, "WHAT NAME-N.wav" (the first N not there), in the
+ * project's samples/SUB once it's saved, else the data folder's
+ * ctui-daw/SUB (a save collects it), the folder made (freeze_view.c);
+ * 0 none */
+int daw_screen_new_file(const SCREEN *s, const char *sub, const char *what,
+                        const char *name, char *buf, size_t cap);
 /* the lanes as the project is now */
 void daw_screen_lanes_make(SCREEN *s);
 /* the selected tracks dir rows taller */

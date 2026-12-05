@@ -3700,6 +3700,30 @@ The steps:
   anti-aliased (pen.h, 1.5 px, a point a px), a 7x7 handle where each
   ends, the dragged one white.
 
+## se2 built (session 150): the whole sample, start, end, Crop
+
+- arrange: daw_arr_clip_span (the frames it plays: offset to where it
+  stops, a reversed clip's the mirror's), daw_arr_clip_start (Ableton's
+  sample start: the clip stays put, its last frame kept, its length
+  follows and replaces what it grows over; an unwarped clip's offset to
+  the frame, a warped one with markers slides them by the ticks that bring
+  the frame to its start), daw_arr_clip_stop (trim_end on the tick that
+  reaches the frame), daw_arr_clip_crop (the clip on a new sample: its
+  offset and markers back by the first frame, its normalizing kept by
+  its gain). Held to the file's first frame, or where it starts when
+  that's already before it (a warped clip's silence).
+- io/wav.c's daw_wav_crop: float WAV, the sample's rate and channels;
+  from memory when it holds the frames, else its file read past a
+  streamed head; written beside and renamed.
+- The screen: Start / End controls (10 ms, shift 1 ms; Del the file's
+  ends); shift+W the whole sample (braille: the played part lit, [ ] at
+  its ends; kitty: detailpaint's `whole`, the rest dimmed to a third, a
+  bracket at each end, the dragged one white) with its own zoom (reset
+  when the mode or clip changes); shift+C Crop into samples/cropped
+  ("Crop NAME-N.wav", freeze_view.c's new-file helper shared:
+  daw_screen_new_file), one undo. Crop takes what's inside the file.
+  Keys with shift: the computer keyboard's notes take bare letters.
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

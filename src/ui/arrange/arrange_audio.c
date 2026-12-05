@@ -1,5 +1,7 @@
 #include "arrange_internal.h"
 #include "engine/clips.h"
+
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -425,6 +427,85 @@ int daw_arr_clip_reverse(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c) {
   c->offset = total - last;
   if (c->n_markers) {
     marker_offset(p, c);
+  }
+  return 1;
+}
+
+void daw_arr_clip_span(const DAW_PROJECT *p, const DAW_CLIP *c, int64_t *first,
+                       int64_t *last) {
+  const int64_t total =
+      c->sample && c->sample->total ? (int64_t)c->sample->total : INT64_MAX;
+  int64_t e = daw_clip_offset_at(c, &p->tempo, daw_clip_end(c));
+  e = e > total ? total : e;
+  *first = c->offset;
+  *last = e > *first ? e : *first + 1;
+}
+
+int daw_arr_clip_start(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                       DAW_CLIP *c, int64_t frame) {
+  if (!c->sample) {
+    return 0;
+  }
+  int64_t first, last;
+  daw_arr_clip_span(p, c, &first, &last);
+  frame = frame >= last ? last - 1 : frame;
+  /* not before the file's first frame -- or, a warped clip that starts
+   * before it already (silence first), before where it starts now */
+  const int64_t low = first < 0 ? first : 0;
+  frame = frame < low ? low : frame;
+  if (frame == first) {
+    return 0;
+  }
+  const DAW_TEMPO_MAP *m = &p->tempo;
+  const int64_t end = daw_clip_end(c);
+  daw_arr_touch_clip(h, c);
+  if (c->warp && c->n_markers) {
+    /* its audio slid along under it: the markers by the ticks that
+     * bring frame to its start */
+    const int64_t d = daw_clip_tick_of(c, m, frame) - c->start;
+    for (size_t i = 0; i < c->n_markers; i++) {
+      c->markers[i].tick -= d;
+    }
+    marker_offset(p, c);
+  } else {
+    c->offset = frame;
+  }
+  int64_t stop = daw_clip_tick_of(c, m, last);
+  stop = stop <= c->start ? c->start + 1 : stop;
+  c->length = stop - c->start;
+  if (stop > end && !daw_arr_clear(h, p, t, end, stop, c)) {
+    return 0;
+  }
+  daw_arr_fit(h, p);
+  return 1;
+}
+
+int daw_arr_clip_stop(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, DAW_CLIP *c,
+                      int64_t frame) {
+  if (!c->sample) {
+    return 0;
+  }
+  return daw_arr_trim_end(h, p, t, c, daw_clip_tick_of(c, &p->tempo, frame));
+}
+
+int daw_arr_clip_crop(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
+                      const DAW_SAMPLE *to, int64_t first) {
+  if (!c->sample || !to || !to->total) {
+    return 0;
+  }
+  (void)p;
+  /* normalized: to the old file's loudest, the gain makes up the change */
+  const float was = c->sample->peak, now = to->peak;
+  daw_arr_touch_clip(h, c);
+  /* the pointer itself */
+  daw_edit_touch(h, &c->sample, sizeof(const DAW_SAMPLE *));
+  if ((c->fx & DAW_CLIP_NORMALIZE) && was > 1e-5f && now > 1e-5f) {
+    c->gain += 20.0f * log10f(now / was);
+  }
+  c->sample = to;
+  c->offset -= first;
+  for (size_t i = 0; i < c->n_markers; i++) {
+    c->markers[i].frame -= first;
   }
   return 1;
 }

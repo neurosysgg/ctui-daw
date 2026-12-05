@@ -821,6 +821,141 @@ static DAW_PROJECT *audio_project(void) {
   return p;
 }
 
+/* frames [a, b) of s (mono) as a sample of their own, turned around */
+static DAW_SAMPLE *cut_of(DAW_PROJECT *p, const DAW_SAMPLE *s, int64_t a,
+                          int64_t b) {
+  float *x = malloc((size_t)(b - a) * sizeof(float));
+  for (int64_t i = a; i < b; i++) {
+    x[i - a] = s->frames[i];
+  }
+  DAW_SAMPLE *d =
+      daw_sample_add(p, "/x/cut.wav", x, (uint32_t)(b - a), RATE, 1);
+  d->total = (uint64_t)(b - a);
+  d->peak = s->peak;
+  return d;
+}
+
+/* se2: the sample's start and end edited, the file cropped */
+static void test_clip_span(void) {
+  CHECK c = {audio_project(), NULL, NULL};
+  c.h = daw_history_new(c.p, 100);
+  DAW_TRACK *au = c.p->tracks[0];
+  DAW_CLIP *k = au->clips[0];
+  int64_t a, b;
+  daw_arr_clip_span(c.p, k, &a, &b);
+  DAW_TEST_ASSERT(a == 1000 && b == 1000 + 96000,
+                  "its span: its offset to its end's frame (%lld, %lld)",
+                  (long long)a, (long long)b);
+
+  start(&c, "Start");
+  int ok = daw_arr_clip_start(c.h, c.p, au, k, 5000);
+  daw_arr_clip_span(c.p, k, &a, &b);
+  DAW_TEST_ASSERT(ok && k->start == BAR && a == 5000 && b == 97000 &&
+                      k->length == (97000 - 5000) / 25,
+                  "start later: the clip where it was, its last frame kept, "
+                  "shorter (%lld ticks)",
+                  (long long)k->length);
+  check(&c, "a later start");
+  start(&c, "Start");
+  ok = daw_arr_clip_start(c.h, c.p, au, k, -50);
+  daw_arr_clip_span(c.p, k, &a, &b);
+  DAW_TEST_ASSERT(ok && k->start == BAR && a == 0 && b == 97000 &&
+                      k->length == 97000 / 25,
+                  "start before the file: held to its first frame, longer");
+  check(&c, "an earlier start");
+  DAW_TEST_ASSERT(!daw_arr_clip_start(c.h, c.p, au, k, 0),
+                  "the same start again: nothing to do");
+
+  start(&c, "End");
+  ok = daw_arr_clip_stop(c.h, c.p, au, k, 50000);
+  daw_arr_clip_span(c.p, k, &a, &b);
+  DAW_TEST_ASSERT(ok && a == 0 && b == 50000 && k->length == 50000 / 25,
+                  "end earlier: on its frame (%lld)", (long long)b);
+  check(&c, "an earlier end");
+  start(&c, "End");
+  ok = daw_arr_clip_stop(c.h, c.p, au, k, RATE * 9);
+  daw_arr_clip_span(c.p, k, &a, &b);
+  DAW_TEST_ASSERT(ok && b == RATE * 4,
+                  "end past the file: held to its last frame");
+  check(&c, "an end at the file's");
+
+  /* cropped: the clip on a file of just its frames, the same bits */
+  daw_arr_clip_start(c.h, c.p, au, k, 3000);
+  daw_arr_clip_stop(c.h, c.p, au, k, 60000);
+  k->fade_in = 500;
+  k->fade_out = 700;
+  k->curve_in = 0.4f;
+  daw_arr_clip_span(c.p, k, &a, &b);
+  size_t n0, n1;
+  float *before = render_all(c.p, &n0);
+  const DAW_SAMPLE *old = k->sample;
+  DAW_SAMPLE *cut = cut_of(c.p, old, a, b);
+  start(&c, "Crop");
+  ok = daw_arr_clip_crop(c.h, c.p, k, cut, a);
+  DAW_TEST_ASSERT(ok && k->sample == cut && k->offset == 0,
+                  "cropped: on the new file from its first frame");
+  float *after = render_all(c.p, &n1);
+  DAW_TEST_ASSERT(before && after && n0 == n1 &&
+                      !memcmp(before, after, n0 * 2 * sizeof(float)),
+                  "cropped: the same bits");
+  free(before);
+  free(after);
+  check(&c, "a crop");
+  daw_history_undo(c.h);
+  DAW_TEST_ASSERT(k->sample == old && k->offset == a,
+                  "the crop undone: the old file, its offset");
+
+  /* reversed: the span is the mirror's, the file's frames the other end */
+  daw_arr_clip_reverse(c.h, c.p, k);
+  daw_arr_clip_span(c.p, k, &a, &b);
+  before = render_all(c.p, &n0);
+  const int64_t total = (int64_t)old->total;
+  cut = cut_of(c.p, old, total - b, total - a);
+  ok = daw_arr_clip_crop(c.h, c.p, k, cut, a);
+  after = render_all(c.p, &n1);
+  DAW_TEST_ASSERT(ok && before && after && n0 == n1 &&
+                      !memcmp(before, after, n0 * 2 * sizeof(float)),
+                  "reversed and cropped: the same bits");
+  free(before);
+  free(after);
+
+  /* warped with markers: they slide with its audio, then shift with the
+   * crop */
+  daw_history_undo(c.h);
+  daw_arr_clip_reverse(c.h, c.p, k);
+  k->warp = 1;
+  k->bpm_milli = 120000;
+  daw_arr_marker_add(c.h, c.p, k, k->start + DAW_PPQN);
+  daw_arr_marker_move(c.h, c.p, k, 0, k->start + DAW_PPQN + 120);
+  const int64_t mf = k->markers[0].frame, mt = k->markers[0].tick;
+  daw_arr_clip_span(c.p, k, &a, &b);
+  ok = daw_arr_clip_start(c.h, c.p, au, k, a + 24000);
+  int64_t a2, b2;
+  daw_arr_clip_span(c.p, k, &a2, &b2);
+  DAW_TEST_ASSERT(ok && k->markers[0].frame == mf && k->markers[0].tick < mt &&
+                      llabs(a2 - (a + 24000)) < 50,
+                  "warped with a marker: the audio slid under it, the marker "
+                  "with it (%lld -> %lld ticks; start %lld)",
+                  (long long)mt, (long long)k->markers[0].tick, (long long)a2);
+  cut = cut_of(c.p, old, a2, b2);
+  daw_arr_clip_crop(c.h, c.p, k, cut, a2);
+  DAW_TEST_ASSERT(k->markers[0].frame == mf - a2,
+                  "cropped: its marker's frame back by as many");
+
+  /* a warped clip starting before its file (a marker moved: silence
+   * first) steps on from there, not to the file's first frame */
+  daw_arr_marker_move(c.h, c.p, k, 0, k->start + k->markers[0].tick + 960);
+  daw_arr_clip_span(c.p, k, &a, &b);
+  ok = a < 0 && daw_arr_clip_start(c.h, c.p, au, k, a + 480);
+  daw_arr_clip_span(c.p, k, &a2, &b2);
+  DAW_TEST_ASSERT(ok && a2 < 0 && a2 > a && a2 - a < 480 + 25,
+                  "a start before the file, stepped: from there (%lld -> "
+                  "%lld)",
+                  (long long)a, (long long)a2);
+  daw_history_free(c.h);
+  daw_project_free(c.p);
+}
+
 static void test_audio_clips(void) {
   CHECK c = {audio_project(), NULL, NULL};
   c.h = daw_history_new(c.p, 100);
@@ -1443,6 +1578,7 @@ int main(void) {
   test_ruler();
   test_hit();
   test_clips();
+  test_clip_span();
   test_range();
   test_tracks();
   return daw_test_summary();

@@ -285,6 +285,31 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c);
  * its other end, in its mirror (DAW_CLIP.fx) or back out of it, its warp
  * markers with it, its fades where they are. 0 if its length isn't known */
 int daw_arr_clip_reverse(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c);
+/* the sample's frames audio clip c plays: [*first, *last) -- its offset to
+ * where it stops, its end or the sample's (a reversed clip's in its
+ * mirror's frames, DAW_CLIP.fx) */
+void daw_arr_clip_span(const DAW_PROJECT *p, const DAW_CLIP *c, int64_t *first,
+                       int64_t *last);
+/* the frame c starts on to frame (the sample's start editor: Ableton's
+ * sample start), c staying where it is on the timeline and its last frame
+ * kept -- its length follows, replacing what it grows over; held between
+ * the sample's first frame (or where it starts, when that's before it) and
+ * a frame short of its last. A warped clip
+ * with markers moves them with its audio (on whole ticks). 0 nothing to
+ * do, out of memory */
+int daw_arr_clip_start(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+                       DAW_CLIP *c, int64_t frame);
+/* the frame c stops before to frame (on the tick that reaches it; not
+ * past the sample's end): daw_arr_trim_end's */
+int daw_arr_clip_stop(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, DAW_CLIP *c,
+                      int64_t frame);
+/* c plays sample `to` instead, a copy of its sample's frames from `first`
+ * on (in its frames: its mirror's when reversed, the file's turned around
+ * then): its offset and markers back by first, its normalizing kept to
+ * the old file's loudest frame by its gain -- it sounds as it did. 0 if
+ * to isn't loaded */
+int daw_arr_clip_crop(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
+                      const DAW_SAMPLE *to, int64_t first);
 /* an empty clip on t (a MIDI track), replacing what's there */
 DAW_CLIP *daw_arr_new_clip(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
                            int64_t start, int64_t length);

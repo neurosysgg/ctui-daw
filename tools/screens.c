@@ -80,7 +80,8 @@
  *   audio    the starter project, an audio track, a 44.1 kHz file put on
  *            it as a clip (converted), opened: its gain and fade in
  *            moved, put back, undone; its fades' curves, the fade out
- *            longer; split, the lanes taller
+ *            longer; the whole sample, its start and end moved, cropped;
+ *            split, the lanes taller
  *   import   the starter project, ~/Music/song.dawproject opened from the
  *            browser (imported into ~/Music/ctui-daw/song): its markers,
  *            a group, a placeholder for a CLAP synth, an audio clip
@@ -952,8 +953,17 @@ static const CTUI_HARNESS_STEP audio_steps[] = {
     /* a warp marker (d7b) at the playhead, moved two 16ths on */
     K("m"), D, K("\x1b[1;3C"), K("\x1b[1;3C"), D,
     /* reversed (the marker mirrored with it), inverted; both undone */
-    K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K(CTUI_HK_UP), D, K(CTUI_HK_RIGHT),
-    K(CTUI_HK_UP), D, K("\x1a"), K("\x1a"), D,
+    K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT),
+    K(CTUI_HK_UP), D, K(CTUI_HK_RIGHT), K(CTUI_HK_UP), D, K("\x1a"), K("\x1a"),
+    D,
+    /* se2: the whole sample; its start 100 ms later, its end 50 ms
+     * earlier; cropped to a new file; the clip again */
+    K("W"), D, K(CTUI_HK_LEFT), K(CTUI_HK_LEFT), K(CTUI_HK_LEFT), K(CTUI_HK_UP),
+    K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP),
+    K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), D,
+    K(CTUI_HK_RIGHT), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), D, K("C"), CTUI_HS_UNTIL("Cropped"), D,
+    K("W"), D,
     /* the Arrangement: the clip split a beat in, the lanes taller */
     K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K("\x05"), K("\x1b="), K("\x1b="), D,
     BYE};

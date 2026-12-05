@@ -54,6 +54,13 @@ static int freeze_path(const char *dir, const char *what, const char *name,
   return 0;
 }
 
+int daw_screen_new_file(const SCREEN *s, const char *sub, const char *what,
+                        const char *name, char *buf, size_t cap) {
+  char dir[4096];
+  return freeze_dir(s, sub, dir, sizeof dir) && daw_file_mkdirs(dir) &&
+         freeze_path(dir, what, name, buf, cap);
+}
+
 static DAW_TRACK *track_by_id(SCREEN *s, uint32_t id) {
   for (size_t i = 0; i < s->p->n_tracks; i++) {
     if (s->p->tracks[i]->id == id) {
@@ -89,11 +96,9 @@ static void unfreeze(SCREEN *s, DAW_TRACK *t) {
 /* track i's render started, for a freeze or a bounce */
 static void render(SCREEN *s, int i, int bounce) {
   DAW_TRACK *t = s->p->tracks[i];
-  char dir[4096];
-  if (!freeze_dir(s, bounce ? "bounced" : "frozen", dir, sizeof dir) ||
-      !daw_file_mkdirs(dir) ||
-      !freeze_path(dir, bounce ? "Bounce" : "Freeze", t->name, s->fz.path,
-                   sizeof s->fz.path)) {
+  if (!daw_screen_new_file(s, bounce ? "bounced" : "frozen",
+                           bounce ? "Bounce" : "Freeze", t->name, s->fz.path,
+                           sizeof s->fz.path)) {
     snprintf(s->msg, sizeof s->msg, "%s: no folder for its file.",
              bounce ? "Bounce" : "Freeze");
     return;

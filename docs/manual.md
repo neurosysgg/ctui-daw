@@ -447,6 +447,8 @@ wheel change it (shift: finer). Del puts it back to its default.
   rising fast and then levelling off (+0.4 is close to equal power). Below 0 it's
   slower, like an exponential.
 - **Warp** and **BPM**: see below.
+- **Start** and **End**: where in the file it starts and stops (`↑` `↓` 10 ms,
+  shift 1 ms; Del: the file's first or last frame). See below.
 - **Rev**, **Invert**, **Swap**, **Mono**, **Norm**: reverse, invert the phase, swap
   the channels, sum to mono, normalize to the whole file's loudest frame. These are
   live and undoable, and the file isn't touched.
@@ -455,7 +457,18 @@ With the mouse, each fade has a handle (◆) on the waveform's top row, where th
 ends. Drag it to set the fade's length. Drag up or down anywhere inside a fade to set
 its curve: up is fuller, down is slower. A drag is one undo.
 
-In kitty the waveform is pixels, and the fades are drawn as lines over it. Zoom with ctrl+wheel or `-` `=`, down to the
+In kitty the waveform is pixels, and the fades are drawn as lines over it.
+
+Press shift+W to see the whole sample. What the clip plays is lit and the rest is dimmed,
+with `[` and `]` at its start and end; drag them to change those. Moving the start
+keeps the clip where it is on the timeline and keeps its last frame, so the clip
+gets shorter or longer. It can grow over what comes after it on the track, and
+replaces it. Shift+W goes back to the clip.
+
+Shift+C crops: what the clip plays is written to a new file, and the clip plays that
+file, sounding exactly as before. The original file isn't touched. The new file goes in
+the project's `samples/cropped/` (before the first save, in the data folder; saving
+collects it). It's one undo step, and undoing it puts the clip back on the old file. Zoom with ctrl+wheel or `-` `=`, down to the
 samples; move along with shift+wheel or `[` `]`; `0` shows the whole clip again.
 
 ### Warping

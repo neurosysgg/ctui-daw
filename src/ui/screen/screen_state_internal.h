@@ -322,6 +322,7 @@ typedef struct {
   size_t bytes;  /* its pixels' */
   int put;       /* shown, by its put: where (row col cols rows, the crop) */
   int at[8];
+  int spill; /* the put's in the lanes' layer's spill row (arr_glide.c) */
 } DAW_SCREEN_TILE;
 typedef struct {
   CTUI_GFX_KITTY_IMAGE *img;
@@ -626,6 +627,21 @@ typedef struct {
    * part has the keys, the playhead followed (the loop's the project's) */
   DAW_ARR_VIEW view;
   DAW_ARR_WHEEL wheel; /* the Arrangement's: the wheel's rests */
+  /* the Arrangement gliding to its view on scroll layers (arr_glide.c):
+   * the position drawn, in px (the view's left / zoom columns, top
+   * rows), its last step, what it was measured in (another zoom, cell or
+   * lane height lands at once); this frame's view as drawn (moving: on
+   * layers, a row and a column wider -- swapped in while it's drawn,
+   * ext) and the pixels it's drawn left and up by; land: a press, the
+   * next frame there at once */
+  struct {
+    double x, y;
+    uint64_t at_ns;
+    int on, cw, ch, lane_h;
+    int64_t zoom;
+    int live, ext, dx, dy, land;
+    DAW_ARR_VIEW shown, keep;
+  } glide;
   /* a fine scroll (screen_mouse.c): its rest short of a whole click for
    * everything else, the event itself while its clicks go round (the
    * Arrangement takes it as it is, once) */

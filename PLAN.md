@@ -4,22 +4,25 @@ Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 `notes/roadmap.md`.
 
-## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146")
+## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")
 
-Fine scroll, the tilt and the lanes as tiles are in (the tiles where the
-terminal crops a put: ctui's `ctui_gfx_kitty_put_src()`, a host that says
-CROP_CAN). The Arrangement next, in this order:
+Fine scroll, the tilt, the lanes as tiles and the Arrangement gliding on
+scroll layers are in (in a window of its own or ctui-wm; kitty by cells).
+Left, in this order:
 
-- [ ] the Arrangement on scroll layers (step 3): the lanes both ways, the
-  headers down, the ruler across; the eased position per axis, the spill
-  row and column drawn, hit tests through the offset
+- [ ] tried by the user on the 4K screen at 240 Hz (who_are_u_idea_2):
+  the glide, a scrollbar dragged, quick scrolls both ways
 - [ ] the frame's cells (3.4 ms on who_are_u_idea_2 at 4K, 240 Hz's frame
   4.2): the scrollbars' thumb apart from their map (ctui's look: today the
   whole map hashed and the bar painted anew a step), the device row not
   redrawn while nothing in it changed, the Arrangement's cells put whole
-  rows at a time (HISTORY.md "Session 146")
-- [ ] then: the piano roll the same way, the DAW's own lists, a smooth
-  playhead follow
+  rows at a time (HISTORY.md "Session 146"). A glide's frames draw the
+  whole Arrangement each: measure there too
+- [ ] left by the glide (HISTORY.md "Session 147"): a tile starting on the
+  spill column is left out (a column short that frame); a fine scroll's
+  rest short of a row could show as the offset (follows the finger)
+- [ ] then: the device row on a layer (its pictures crop now), the piano
+  roll the same way, the DAW's own lists, a smooth playhead follow
 
 ## Next: Windows (v0.3; decided 2026-11-30)
 

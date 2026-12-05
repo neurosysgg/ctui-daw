@@ -245,8 +245,11 @@ scrolls down (shift: along), and so do `PgUp` `PgDn`. Tilting the wheel moves al
 the timeline, and along the devices, the Mixer's strips, the notes and a clip's
 waveform too. In a window of its own or in ctui-wm, so does scrolling sideways on
 a touchpad, and a hi-res wheel's or a touchpad's finer steps move the lanes a row at
-a time and the timeline by part of a column. `ctrl+F` turns following the playhead on
-and off.
+a time and the timeline by part of a column. There the Arrangement also glides to
+wherever it scrolls (the wheel, the keys, a scrollbar, the playhead followed): the
+lanes, their headers, the ruler and the tempo lane move by the pixel, and a click
+lands it at once; in a terminal it moves by whole cells. `ctrl+F` turns following
+the playhead on and off.
 
 Mute and solo are live. A muted track still uses the CPU its devices need. A solo
 leaves the returns playing.

@@ -176,6 +176,18 @@ void daw_screen_tempo_ramp(SCREEN *s, int64_t tick, int on);
 /* the lanes from the project, the view kept in range (each frame) */
 void daw_screen_arranger_layout(SCREEN *s);
 void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c);
+/* arr_glide.c: the Arrangement's view eased this frame (layers drawn
+ * here, nothing else: none); the view as drawn swapped in, the lanes a row
+ * and the timeline a column wider, while the frame's drawn (begin) and
+ * back (end); whether row is the lanes' row past them then (the spill's:
+ * its pixel placements carry CTUI_GFX_PUT_SPILL); after end, the layers
+ * made, the edges moved into their spills; a press: there at once */
+void daw_screen_glide_step(SCREEN *s, CTUI_COMPOSITOR *c);
+void daw_screen_glide_begin(SCREEN *s);
+void daw_screen_glide_end(SCREEN *s);
+int daw_screen_glide_spill_row(const SCREEN *s, int row);
+void daw_screen_glide_layers(SCREEN *s, CTUI_COMPOSITOR *c);
+void daw_screen_glide_land(SCREEN *s);
 /* the Arrangement's keys while it has them: 1 taken */
 int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 /* a press or the wheel at the screen's (r, col) over the Arrangement's

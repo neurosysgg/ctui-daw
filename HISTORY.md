@@ -2,6 +2,68 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 147: pictures cropped at the area's edge; the Arrangement glides (2026-12-05)
+
+The user's question first: the devices' pictures drop to text (half
+blocks, braille, text bars) when a device is scrolled partly off -- can
+the new crop help? They're kitty placeholder cells, not placements, and
+a placeholder cell can name its own row and column of the image: only
+ctui never wrote a column past 0, so the block's left edge had to show
+and every caller checked "whole in the area?". ctui (f3cd8f4):
+`ctui_widget_put_kitty_placeholder_part()`, a block from one of its cells
+on (each row's first naming its column, up to 254, every row its own),
+`ctui_drawn_put_part()` for a drawn control; core-api.md says it
+(4c68774). Here chain_view.c's daw_screen_area_any / _area_pic /
+_area_drawn put a picture as far as it's in the device area; the plots'
+shared image put (bands_view.c: curve, taps, transfer, ... 14 views),
+the monitors, the knobs, the mixer fader, a modulator's slider go
+through them. Seen in kitty in a headless sway on a genproj house
+project: the Parametric EQ scrolled half off on the left, its curve the
+image cut at the area's edge, where HEAD drew braille. Screens the same
+(the text tier has no images).
+
+Then step 3 of the smooth scrolling: the Arrangement on ctui's scroll
+layers (arr_glide.c). The view (keys, wheel, scrollbars, the playhead
+followed) jumps as ever; the screen draws it from a position easing
+after it per axis, in px (left / zoom columns, top rows; ctui's
+ctui_glide_ease, its tau; two pages or more, another zoom, cell or lane
+height: there at once). While it moves the frame is drawn from the view
+at that position (daw_arr_view_at(), pure, arrange_test's test_shown:
+whole rows, whole columns on from the view's left so the ticks' phase in
+a column stays and the tiles are the same ones) swapped into s->view,
+the lanes a row and the timeline a column wider, so every draw helper
+draws the incoming edge unchanged; then three layers (lanes both ways,
+headers down, ruler + tempo lane across) and the edges past them moved
+into their spills, blanked where they were (the scrollbars and the
+Master line are drawn after). Placements: the lanes' tiles and the
+groups' wells and the headers' buttons on the spill row carry
+CTUI_GFX_PUT_SPILL (daw_screen_under sets the widget's layer_spill
+there; a tile whose spill state changes is unput under its old id); a
+tile starting on the spill column is left out (vk moves a placement by
+its top-left cell, and that one's outside the layer: a column short for
+that frame), the cursor and playhead marks there too. Settled it's the
+view itself and no layers: an idle frame as before. A press lands the
+glide first, so a hit is on what's there. Where the screen draws no
+layers (kitty) nothing glides.
+
+Seen in the DAW's own window (`-w`) in a headless sway (ctui-wm's vptr
+and vkbd: a click down, a shift+click across): a click down eases its
+two rows in ~15 frames, across its eight columns likewise; the first
+step was most of the way at first (the step's clock from the last frame
+drawn, seconds before: now from the frame it starts, as ctui's follow).
+Frames held mid-glide by a scratch hold (taken out): headers only down,
+the ruler and tempo lane only across, lanes both, clips' pictures under
+their text, the rows and columns coming in at the edges; the Master line
+had gone a row down onto the device line (the arranger's tail read the
+taller rows: fixed). Screens the same bar the known flakes (info's
+wait, rackmod's LFO dot); make check clean.
+
+The rig, for next time: kitty under a headless sway needs sway's GLES
+renderer, not pixman (EGL has no device otherwise), and runs outside
+the sandbox; `kitty @ send-text` gets keys through but not SGR mouse
+escapes (F6 and tabs scrolled the device row instead); grim is too slow
+for a 75 ms glide (a trace or a hold instead).
+
 ## Session 146: fine scroll and the tilt; the lanes as tiles (2026-12-05)
 
 The user's ask: how big ctui's smooth scrolling (ctui-wm's notes/mouse.md

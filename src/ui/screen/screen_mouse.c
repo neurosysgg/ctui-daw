@@ -111,6 +111,10 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (daw_screen_bar_mouse(s, m) || daw_screen_menu_mouse(s, m)) {
     return 1;
   }
+  if (m->action == CTUI_MOUSE_PRESS) {
+    daw_screen_glide_land(s); /* the click's on what's there, not on the
+                               * way to it */
+  }
   /* pixels from the screen's top from here, as rows are from self->y */
   int cell_w = 0, cell_h = 0;
   ctui_cell_px(&cell_w, &cell_h);

@@ -49,7 +49,8 @@ static void hide_from(SCREEN *s, int slot) {
 /* tile i's put taken away; its pixels stay at the terminal */
 static void tile_hide(DAW_SCREEN_PX *ls, int i) {
   if (ls->tile[i].put) {
-    ctui_gfx_kitty_unput(IMG_TILE + (unsigned)i, 1);
+    ctui_gfx_kitty_unput(IMG_TILE + (unsigned)i,
+                         1 | (ls->tile[i].spill ? CTUI_GFX_PUT_SPILL : 0));
     ls->tile[i].put = 0;
   }
 }
@@ -94,7 +95,7 @@ static void mark_place(SCREEN *s, DAW_SCREEN_MARK *m, unsigned id, int on,
                        int64_t t, int row, int rows, const uint8_t rgb[3],
                        int cw, int ch, int z) {
   const int x = on ? daw_lane_tick_px(&s->view, cw, t) : -1;
-  if (x < 0 || x >= s->tl_w * cw || rows <= 0) {
+  if (x < 0 || x >= (s->tl_w - s->glide.ext) * cw || rows <= 0) {
     mark_hide(m, id);
     return;
   }
@@ -363,9 +364,15 @@ static void lanes_tiled(SCREEN *s, int cw, int ch, int64_t play,
         t->put = 0; /* new pixels: put again */
       }
       DAW_SCREEN_TILE *t = &ls->tile[i];
-      t->used = ls->frame;
       /* its columns in view, their crop */
       const int64_t c0 = (j0 + j) * tc > col0 ? (j0 + j) * tc : col0;
+      if (c0 - col0 >= s->tl_w - s->glide.ext) {
+        continue; /* from the gliding layer's spill column: outside it, so
+                   * not moved with it -- a column short meanwhile */
+      }
+      t->used = ls->frame;
+      /* the lanes' layer's spill row: the put goes with the layer */
+      const int spill = s->glide.ext && a == rows - 1;
       const int64_t e = (j0 + j + 1) * tc, ve = col0 + s->tl_w;
       const int64_t c1 = e < ve ? e : ve;
       const int at[8] = {s->lane_row + a + DAW_SCREEN_BAR_H + 1,
@@ -376,12 +383,17 @@ static void lanes_tiled(SCREEN *s, int cw, int ch, int64_t play,
                          (a - r0) * ch,
                          (int)(c1 - c0) * cw,
                          (b - a) * ch};
-      if (t->put && !memcmp(t->at, at, sizeof at)) {
+      if (t->put && t->spill == spill && !memcmp(t->at, at, sizeof at)) {
         continue;
       }
-      t->put = ctui_gfx_kitty_put_src(IMG_TILE + (unsigned)i, 1, at[0], at[1],
-                                      at[2], at[3], Z_LANE, at[4], at[5], at[6],
-                                      at[7]) == 0;
+      if (t->put && t->spill != spill) {
+        tile_hide(ls, i); /* another placement id: the old one goes */
+      }
+      t->spill = spill;
+      t->put = ctui_gfx_kitty_put_src(IMG_TILE + (unsigned)i,
+                                      1 | (spill ? CTUI_GFX_PUT_SPILL : 0),
+                                      at[0], at[1], at[2], at[3], Z_LANE, at[4],
+                                      at[5], at[6], at[7]) == 0;
       memcpy(t->at, at, sizeof at);
     }
   }
@@ -428,8 +440,10 @@ void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     ls->tiled = tiled;
   }
   if (tiled) {
+    daw_screen_glide_begin(s);
     lanes_tiled(s, cw, ch, play, sel);
     marks(s, cw, ch, play);
+    daw_screen_glide_end(s);
     return;
   }
   if (w > ls->lines_cap) {
@@ -497,6 +511,7 @@ static void marks(SCREEN *s, int cw, int ch, int64_t play) {
     const int e = r0 + s->lanes[ks].h;
     crow = r0 < 0 ? 0 : r0;
     crows = (e > rows ? rows : e) - crow;
+    crows = crow >= rows - s->glide.ext ? 0 : crows; /* the spill row's */
   }
   mark_place(s, &ls->cursor, IMG_CURSOR, ks >= 0, s->cursor, s->lane_row + crow,
              crows,

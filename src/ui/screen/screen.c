@@ -475,8 +475,14 @@ int daw_screen_look_drawn(const SCREEN *s) {
 
 int daw_screen_under(SCREEN *s, int row, int col, const CTUI_LOOK_CONTROL *ctl,
                      int cols, int z) {
-  return daw_screen_look_drawn(s) &&
-         ctui_drawn_under_z(&s->under, &s->w, row, col, ctl, cols, 1, z);
+  if (!daw_screen_look_drawn(s)) {
+    return 0;
+  }
+  s->w.layer_spill = daw_screen_glide_spill_row(s, row);
+  const int on =
+      ctui_drawn_under_z(&s->under, &s->w, row, col, ctl, cols, 1, z);
+  s->w.layer_spill = 0;
+  return on;
 }
 
 CTUI_CELL daw_screen_clear_bg(const CTUI_CELL *st) {

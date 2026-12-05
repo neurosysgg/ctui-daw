@@ -1109,17 +1109,19 @@ void daw_screen_track_drop_view(SCREEN *s, CTUI_COMPOSITOR *c) {
 }
 
 void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
+  daw_screen_glide_step(s, c);
+  daw_screen_glide_begin(s); /* moving: the view as drawn, a row and a
+                              * column more (their layers' spills) */
   const DAW_ARR_VIEW *v = &s->view;
   const int64_t play = daw_tempo_map_tick(&s->p->tempo, s->st.frame);
   ruler(s, c, play);
   daw_screen_tempo_lane_view(s, c, play);
   const int rows = s->lane_rows, w = s->tl_w;
-  if (rows <= 0 || w <= 0) {
-    return;
-  }
   const DAW_ARR_GRID step = daw_screen_grid(s);
-  GCELL *grid = calloc((size_t)rows * (size_t)w, sizeof *grid);
+  GCELL *grid =
+      rows > 0 && w > 0 ? calloc((size_t)rows * (size_t)w, sizeof *grid) : NULL;
   if (!grid) {
+    daw_screen_glide_end(s);
     return;
   }
   uint8_t lines[1024] = {0};
@@ -1238,11 +1240,13 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     }
   }
   free(grid);
+  daw_screen_glide_end(s);
+  daw_screen_glide_layers(s, c);
   /* more lanes above or below, more song left or right: the scrollbars
    * over their overviews */
   overviews(s, c);
   daw_screen_arranger_plus(s, c);
-  const int mrow = s->lane_row + rows;
+  const int mrow = s->lane_row + s->lane_rows;
   daw_screen_put(s, c, mrow, daw_screen_left(s) + 1, "Master", &s->dim);
   daw_screen_meter(s, c, mrow, daw_screen_left(s) + TRACKS_W - 11,
                    daw_engine_meter(s->e, 0));

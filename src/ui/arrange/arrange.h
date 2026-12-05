@@ -83,6 +83,13 @@ typedef struct {
  * range) or eight columns on (left never before 0), a finer amount its
  * share */
 void daw_arr_wheel(DAW_ARR_VIEW *v, DAW_ARR_WHEEL *w, int v120x, int v120y);
+/* the view as drawn from a position x px across and y px down (v's left
+ * and top as cw x ch px cells: left / zoom columns, top rows), on its way
+ * to v: its top the whole rows, its left whole columns on from v's (the
+ * ticks' phase in a column kept, never before 0), the rest the pixels
+ * it's drawn left (*dx) and up (*dy) by, each below a cell */
+void daw_arr_view_at(const DAW_ARR_VIEW *v, double x, double y, int cw, int ch,
+                     DAW_ARR_VIEW *out, int *dx, int *dy);
 /* the whole clicks in v120 (a zoom's steps), the rest kept; turning round
  * drops the old way's rest */
 int daw_arr_wheel_clicks(DAW_ARR_WHEEL *w, int v120);

@@ -176,6 +176,34 @@ static void test_wheel(void) {
                   "whole clicks for the zooms: two halves one, three back");
 }
 
+/* the view drawn on its way: whole rows and columns, the rest in pixels */
+static void test_shown(void) {
+  DAW_ARR_VIEW v, o;
+  int dx, dy;
+  daw_arr_view_init(&v);
+  v.top = 10;
+  v.left = 40 * v.zoom;
+  daw_arr_view_at(&v, 40.0 * 13, 10.0 * 27, 13, 27, &o, &dx, &dy);
+  DAW_TEST_ASSERT(o.top == 10 && o.left == v.left && dx == 0 && dy == 0,
+                  "there: the view itself, nothing to draw by");
+  daw_arr_view_at(&v, 37.5 * 13, 8.0 * 27 + 20, 13, 27, &o, &dx, &dy);
+  DAW_TEST_ASSERT(o.top == 8 && dy == 20 && o.left == 37 * v.zoom && dx == 6,
+                  "on its way: 8 rows and 20 px down, 37 columns and 6 px "
+                  "across (%d %d %lld %d)",
+                  o.top, dy, (long long)(o.left / v.zoom), dx);
+  v.left = 40 * v.zoom + v.zoom / 4;
+  daw_arr_view_at(&v, (40.25 - 2.5) * 13, 0, 13, 27, &o, &dx, &dy);
+  DAW_TEST_ASSERT(o.left == 37 * v.zoom + v.zoom / 4 && dx == 6,
+                  "a column's ticks' phase kept: 3 columns back, half a "
+                  "column across (%lld %d)",
+                  (long long)(o.left - 37 * v.zoom), dx);
+  daw_arr_view_at(&v, 0.1 * 13, 0, 13, 27, &o, &dx, &dy);
+  DAW_TEST_ASSERT(o.left == 0 && dx == 1, "never before 0: from 0 by the rest");
+  daw_arr_view_at(&v, 1e9, 1e9, 0, 0, &o, &dx, &dy);
+  DAW_TEST_ASSERT(o.left == v.left && o.top == v.top && !dx && !dy,
+                  "no cell size: the view");
+}
+
 static void test_view(void) {
   DAW_ARR_VIEW v;
   daw_arr_view_init(&v);
@@ -1397,6 +1425,7 @@ int main(void) {
   test_takes();
   test_view();
   test_wheel();
+  test_shown();
   test_lanes();
   test_lane_heights();
   test_grid();

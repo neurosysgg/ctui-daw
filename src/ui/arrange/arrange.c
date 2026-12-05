@@ -1,5 +1,6 @@
 #include "arrange_internal.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +69,30 @@ void daw_arr_wheel(DAW_ARR_VIEW *v, DAW_ARR_WHEEL *w, int v120x, int v120y) {
       w->ticks = 0;
     }
   }
+}
+
+void daw_arr_view_at(const DAW_ARR_VIEW *v, double x, double y, int cw, int ch,
+                     DAW_ARR_VIEW *out, int *dx, int *dy) {
+  *out = *v;
+  *dx = *dy = 0;
+  if (cw <= 0 || ch <= 0 || v->zoom <= 0) {
+    return;
+  }
+  const double top = floor(y / ch);
+  out->top = top < 0.0 ? 0 : (int)top;
+  *dy = top < 0.0 ? 0 : (int)(y - top * ch);
+  /* whole columns on from v's left, so the ticks' phase in a column stays */
+  const double rel = x - (double)v->left * cw / (double)v->zoom;
+  const double k = floor(rel / cw);
+  out->left = v->left + (int64_t)k * v->zoom;
+  double px = rel - k * cw;
+  if (out->left < 0) {
+    out->left = 0;
+    px = x;
+  }
+  *dx = px < 0.0 ? 0 : (int)px;
+  *dx = *dx >= cw ? cw - 1 : *dx;
+  *dy = *dy >= ch ? ch - 1 : *dy;
 }
 
 int daw_arr_wheel_clicks(DAW_ARR_WHEEL *w, int v120) {

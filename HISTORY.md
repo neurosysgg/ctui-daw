@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 146: fine scroll and the tilt; the scrolling measured (2026-12-05)
+## Session 146: fine scroll and the tilt; the lanes as tiles (2026-12-05)
 
 The user's ask: how big ctui's smooth scrolling (ctui-wm's notes/mouse.md
 s1-s5) would be here, and the G502's tilt. The overview: the ctui bump,
@@ -51,6 +51,36 @@ and a margin.
 Checks: arrange_test's test_wheel; ctui's input_test (66, 67 + shift,
 64); make check clean; screens the same bar the help's wheel line and the
 known flakes (load, rackmod's LFO dot, menus' one style frame).
+
+Then A and the tiles (same day). ctui: `ctui_gfx_kitty_put_src()`, a
+put of an image's pixel rect alone (kitty's x y w h on a=p); the card's
+placement keeps the rect and draws the whole image around it at that
+scale, clipped to the cells (no shader change); the link carries it in
+the put's own x y w h, sent only to a host that says `CROP_CAN` (an
+older one drops nothing it doesn't know, the app falls back); and a
+commit of 0 x 0 cells holds an image without placing it (a=t), so a
+tile is shown by its cropped put alone. ctui-wm's ctui-term passes both
+on for its panes. The lanes: where the terminal crops, strips of ~512 px
+(40 columns at 4K) of a lane's whole height at the timeline's columns,
+each painted from a view whose left is its first column (the same pixels
+as that strip of the lane whole: lanepaint_test's test_tiles; the
+automation line now drawn a pixel past either edge so the segments
+across a tile's edge aren't lost), keyed by the lane's key, the tile's
+place and grid and its part of the tints (a take recording repaints the
+tile at the playhead, not the lane), up to 1024 tiles and 96 MB, the
+longest unseen going first; elsewhere the image a lane as before.
+
+Measured at 3840x2160 against the cap build of this morning, the same
+rig today: across 100 % of a core -> 48 % (lanes 4.7 -> 0.25 ms a
+frame; ~1.4 tiles painted a frame); down 51 % -> 45-48 % (lanes 0.13
+ms, the puts 0.02 ms). The headless sway's own CPU rose (12 -> 49 %
+across): it composites in software the frames the DAW now makes. The
+cells are what's left: 1.6-2.1 ms a frame.
+
+Checks: ctui's suites (kitty_protocol_test the escape, vk_test the crop
+and a held image, link_test CROP_CAN both ways); ctui-wm's 123 suites
+against it (a worktree in scratch: its own tree had another session's
+edit); the DAW's suites plain and under ASan+UBSan against ../ctui.
 
 ## Session 145: the look stays drawn behind a dialog (2026-12-04)
 

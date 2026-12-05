@@ -328,6 +328,79 @@ static void test_wave_scale(void) {
   daw_project_free(p);
 }
 
+/* a lane in tiles (screen/lane_view.c's): a strip painted from a view whose
+ * left is its first column is that strip of the lane painted whole -- the
+ * clips, the grid, a tint and the automation line across the strips' edges */
+static int tiles_differ(DAW_LANE_PAINT *lp, const uint8_t *lines, int tc,
+                        int tol) {
+  unsigned char *whole = malloc((size_t)W * H * 4);
+  unsigned char *tile = malloc((size_t)tc * CW * H * 4);
+  daw_lane_paint(lp, whole);
+  int bad = 0;
+  for (int j = 0; j * tc * CW < W; j++) {
+    DAW_LANE_PAINT tp = *lp;
+    DAW_ARR_VIEW tv = VIEW;
+    tv.left = VIEW.left + (int64_t)j * tc * VIEW.zoom;
+    tp.view = &tv;
+    tp.w = tc * CW;
+    tp.lines = lines + j * tc * CW;
+    daw_lane_paint(&tp, tile);
+    for (int y = 0; y < H; y++) {
+      for (int x = 0; x < tp.w && j * tp.w + x < W; x++) {
+        const uint8_t *a = at(whole, j * tp.w + x, y);
+        const uint8_t *b = tile + ((size_t)y * (size_t)tp.w + (size_t)x) * 4;
+        for (int c = 0; c < 4; c++) {
+          if (abs(a[c] - b[c]) > tol) {
+            bad++;
+            break;
+          }
+        }
+      }
+    }
+  }
+  free(tile);
+  free(whole);
+  return bad;
+}
+
+static void test_tiles(void) {
+  DAW_ARR_LANE L;
+  DAW_PROJECT *p = one_track(&L);
+  DAW_TRACK *t = p->tracks[0];
+  /* clips across the strips' edges (pixels 100, 200, 300), one inside */
+  daw_clip_add(t, 960 + 24 * 60, 24 * 80);
+  daw_clip_add(t, 960 + 24 * 150, 24 * 160);
+  daw_clip_add(t, 960 + 24 * 330, 24 * 20);
+  uint8_t lines[W] = {0};
+  for (int x = 0; x < W; x += 25) {
+    lines[x] = x % 100 ? 1 : 2;
+  }
+  DAW_LANE_PAINT lp;
+  paint_base(&lp, p, &L, lines);
+  lp.tint[0] = (DAW_LANE_TINT){960 + 24 * 90, 960 + 24 * 210, {9, 9, 9, 90}};
+  int bad = tiles_differ(&lp, lines, 10, 0);
+  DAW_TEST_ASSERT(bad == 0,
+                  "clips, grid and a tint in strips of 10 columns: "
+                  "the lane whole (%d pixels differ)",
+                  bad);
+  DAW_AUTO_POINT pts[4] = {{.tick = 960 + 24 * 40, .value = 0.1f},
+                           {.tick = 960 + 24 * 130, .value = 0.9f},
+                           {.tick = 960 + 24 * 199, .value = 0.3f},
+                           {.tick = 960 + 24 * 380, .value = 0.6f}};
+  DAW_ENVELOPE e = {.points = pts, .n_points = 4};
+  lp.env = &e;
+  lp.env_track = t;
+  memcpy(lp.env_ink, (uint8_t[3]){1, 2, 3}, 3);
+  /* the pen merges points in a line from where it starts: a step of
+   * anti-aliasing apart here and there */
+  bad = tiles_differ(&lp, lines, 10, 2);
+  DAW_TEST_ASSERT(bad == 0,
+                  "an automation line over them: the same, its "
+                  "segments across the edges drawn (%d differ)",
+                  bad);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_ticks_and_pixels();
   test_values_and_pixels();
@@ -338,6 +411,7 @@ int main(void) {
   test_grid_px();
   test_column();
   test_clip_at();
+  test_tiles();
   test_wave_scale();
   test_detail_zoom();
   test_detail_samples();

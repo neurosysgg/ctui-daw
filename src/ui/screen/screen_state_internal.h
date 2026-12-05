@@ -304,6 +304,23 @@ typedef struct {
   uint64_t key;
   int shown;
 } DAW_SCREEN_LANE_IMG;
+/* where the terminal crops a put (ctui_gfx_kitty_put_src_ok()): a lane as
+ * tiles instead, strips DAW_SCREEN_TILE_PX wide of the whole lane's height
+ * at the timeline's columns, held at the terminal and shown by a cropped
+ * put each -- moving along or down the timeline puts them again, paints
+ * only the tiles coming into view; the ones out of it stay, while they fit
+ * DAW_SCREEN_TILE_BYTES, for coming back */
+#define DAW_SCREEN_TILES 1024
+#define DAW_SCREEN_TILE_PX 512
+#define DAW_SCREEN_TILE_BYTES (96u << 20)
+typedef struct {
+  CTUI_GFX_KITTY_IMAGE *img;
+  uint64_t key;  /* what it shows: the lane's, the tile's place (0 none) */
+  unsigned used; /* the frame it was last shown in */
+  size_t bytes;  /* its pixels' */
+  int put;       /* shown, by its put: where (row col cols rows, the crop) */
+  int at[8];
+} DAW_SCREEN_TILE;
 typedef struct {
   CTUI_GFX_KITTY_IMAGE *img;
   int shown, col, off, row, rows;
@@ -327,8 +344,12 @@ typedef struct {
   int on; /* kitty: the terminal takes them */
   DAW_SCREEN_LANE_IMG img[DAW_SCREEN_LANE_IMAGES];
   DAW_SCREEN_MARK cursor, playhead;
-  uint8_t *lines; /* the grid's, per px */
+  uint8_t *lines; /* the grid's, per px (tiles: a tile's, per tile in view) */
   int lines_cap;
+  DAW_SCREEN_TILE tile[DAW_SCREEN_TILES];
+  unsigned frame;    /* lane_view.c's, counting */
+  size_t tile_bytes; /* every tile's pixels */
+  int tiled;         /* the last frame's lanes were tiles */
 } DAW_SCREEN_PX;
 
 typedef struct {

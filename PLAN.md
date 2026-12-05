@@ -6,17 +6,10 @@ its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 
 ## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146")
 
-Fine scroll and the tilt are in. The Arrangement next, in this order:
+Fine scroll, the tilt and the lanes as tiles are in (the tiles where the
+terminal crops a put: ctui's `ctui_gfx_kitty_put_src()`, a host that says
+CROP_CAN). The Arrangement next, in this order:
 
-- [ ] a source rect on ctui's placements (decided: A): the kitty escape's
-  x,y,w,h, the sink's put, the link's wire behind a capability (an older
-  host whole images), the Vulkan host's placement, ctui-term forwarding
-  it (ctui-wm)
-- [ ] the lanes as tiles: each lane cut into strips (~512 px) at the zoom,
-  painted when they come into view and kept while the zoom and the lane's
-  contents hold, moved by puts, cropped at the timeline's edges; an edit
-  repaints its lane's; the view and a margin held (~30-50 MB at 4K).
-  Measure as session 146 did (lanes 4.7 ms a frame across at 4K)
 - [ ] the Arrangement on scroll layers (step 3): the lanes both ways, the
   headers down, the ruler across; the eased position per axis, the spill
   row and column drawn, hit tests through the offset

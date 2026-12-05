@@ -2,10 +2,12 @@
 
 /* The Arrangement's lanes in pixels (ui/lanepaint.h paints them): in kitty
  * an image a lane, sent only when its picture changes, so a point dragged
- * sends one lane and not the timeline; the playhead and the cursor thin
- * images of their own, so moving them sends none. All under any cell with
- * a background: a menu covers them, the clips' titles are text over them.
- * Elsewhere arranger.c's cells draw the same lanes. */
+ * sends one lane and not the timeline; where the terminal crops a put, a
+ * lane's tiles instead (screen_state_internal.h's DAW_SCREEN_TILE), so
+ * moving along the timeline paints only what comes into view. The playhead
+ * and the cursor thin images of their own, so moving them sends none. All
+ * under any cell with a background: a menu covers them, the clips' titles
+ * are text over them. Elsewhere arranger.c's cells draw the same lanes. */
 
 #include "engine/hash.h"
 #include "screen_internal.h"
@@ -14,6 +16,7 @@
 #define IMG_LANE 0xDA0100u
 #define IMG_CURSOR 0xDA00F0u
 #define IMG_PLAYHEAD 0xDA00F1u
+#define IMG_TILE 0xDA1000u /* + DAW_SCREEN_TILES */
 
 int daw_screen_lanes_on(const SCREEN *s) {
   int cw = 0, ch = 0;
@@ -43,9 +46,41 @@ static void hide_from(SCREEN *s, int slot) {
   }
 }
 
+/* tile i's put taken away; its pixels stay at the terminal */
+static void tile_hide(DAW_SCREEN_PX *ls, int i) {
+  if (ls->tile[i].put) {
+    ctui_gfx_kitty_unput(IMG_TILE + (unsigned)i, 1);
+    ls->tile[i].put = 0;
+  }
+}
+
+/* tile i gone, its pixels with it */
+static void tile_drop(DAW_SCREEN_PX *ls, int i) {
+  DAW_SCREEN_TILE *t = &ls->tile[i];
+  if (t->img) {
+    ctui_gfx_kitty_image_free(t->img);
+    ctui_gfx_kitty_delete(IMG_TILE + (unsigned)i);
+  }
+  ls->tile_bytes -= t->bytes;
+  *t = (DAW_SCREEN_TILE){0};
+}
+
+static void tiles_hide(DAW_SCREEN_PX *ls, int drop) {
+  for (int i = 0; i < DAW_SCREEN_TILES; i++) {
+    if (drop && ls->tile[i].img) {
+      tile_drop(ls, i);
+    } else {
+      tile_hide(ls, i);
+    }
+  }
+}
+
 void daw_screen_lanes_free(SCREEN *s) {
   for (int i = 0; i < DAW_SCREEN_LANE_IMAGES; i++) {
     ctui_gfx_kitty_image_free(s->px.img[i].img);
+  }
+  for (int i = 0; i < DAW_SCREEN_TILES; i++) {
+    ctui_gfx_kitty_image_free(s->px.tile[i].img);
   }
   ctui_gfx_kitty_image_free(s->px.cursor.img);
   ctui_gfx_kitty_image_free(s->px.playhead.img);
@@ -143,6 +178,230 @@ static void tints(const SCREEN *s, int k, DAW_LANE_PAINT *lp, int64_t play) {
   }
 }
 
+/* lane k's painting as v shows it, w px wide, the whole lane's height */
+static void lane_paint_of(const SCREEN *s, int k, const DAW_ARR_VIEW *v, int w,
+                          int cw, int ch, int64_t play, const DAW_CLIP *sel,
+                          DAW_LANE_PAINT *lp) {
+  const DAW_ARR_LANE *L = &s->lanes[k];
+  const unsigned char *txt = s->look.color[CTUI_LOOK_TEXT];
+  *lp = (DAW_LANE_PAINT){.p = s->p,
+                         .view = v,
+                         .lane = L,
+                         .w = w,
+                         .h = L->h * ch,
+                         .cw = cw,
+                         .ch = ch,
+                         .y0 = 0,
+                         .vis_h = L->h * ch,
+                         .line_bar = {txt[0], txt[1], txt[2], 64},
+                         .line_fine = {txt[0], txt[1], txt[2], 26}};
+  lp->selected = L->track == s->track && L->take == s->lane_take ? sel : NULL;
+  daw_screen_lane_inks(s, L->track, &lp->ink, &lp->ink_sel, &lp->ink_muted);
+  if (!s->p->tracks[L->track]->frozen) {
+    lp->clip_ink = daw_screen_clip_ink;
+    lp->ink_user = (void *)s;
+  }
+  tints(s, k, lp, play);
+  DAW_TRACK *t = s->p->tracks[L->track];
+  if (s->auto_mode && L->take < 0 && !L->slim) {
+    const DAW_ENVELOPE *e = daw_ui_env_shown(t);
+    if (e) {
+      const int dim = !e->n_points || e->off;
+      memcpy(lp->env_ink,
+             s->look.color[dim ? CTUI_LOOK_DISABLED : CTUI_LOOK_ACCENT], 3);
+      lp->env = e;
+      lp->env_track = t;
+    }
+  }
+}
+
+/* --- tiles ---------------------------------------------------------------- */
+
+/* what every tile's picture depends on but its lane and place */
+static uint64_t tile_seed(const SCREEN *s, int cw, int ch) {
+  const DAW_ARR_VIEW *v = &s->view;
+  uint64_t h = DAW_FNV_BASIS;
+  h = daw_lane_hash(h, &v->zoom, sizeof v->zoom);
+  h = daw_lane_hash(h, &cw, sizeof cw);
+  h = daw_lane_hash(h, &ch, sizeof ch);
+  const unsigned clears = ctui_screen_clears();
+  h = daw_lane_hash(h, &clears, sizeof clears);
+  h = daw_lane_hash(h, &s->auto_mode, sizeof s->auto_mode);
+  h = daw_lane_hash(h, &s->p->wave_zoom, sizeof s->p->wave_zoom);
+  h = daw_lane_hash(h, &s->p->wave_log, sizeof s->p->wave_log);
+  const DAW_TEMPO_MAP *m = &s->p->tempo;
+  for (const DAW_TEMPO_SEG *g = m->segs; g; g = daw_tempo_map_next(m, g)) {
+    h = daw_lane_hash(h, &g->tick, sizeof g->tick);
+    h = daw_lane_hash(h, &g->rate, sizeof g->rate);
+  }
+  return h;
+}
+
+/* the tile showing key, -1 none */
+static int tile_find(const DAW_SCREEN_PX *ls, uint64_t key) {
+  for (int i = 0; i < DAW_SCREEN_TILES; i++) {
+    if (ls->tile[i].key == key) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/* a tile to paint into: an empty one, else the one shown longest ago (not
+ * this frame); -1 none */
+static int tile_room(const DAW_SCREEN_PX *ls) {
+  int best = -1;
+  for (int i = 0; i < DAW_SCREEN_TILES; i++) {
+    const DAW_SCREEN_TILE *t = &ls->tile[i];
+    if (!t->key) {
+      return i;
+    }
+    if (t->used != ls->frame &&
+        (best < 0 || ls->frame - t->used > ls->frame - ls->tile[best].used)) {
+      best = i;
+    }
+  }
+  return best;
+}
+
+/* the tints of lp cut to [a, b): a tile's key changes with its part alone */
+static void tints_within(DAW_LANE_TINT *to, const DAW_LANE_TINT *from,
+                         int64_t a, int64_t b) {
+  for (int i = 0; i < DAW_LANE_TINTS; i++) {
+    to[i] = from[i];
+    to[i].a = to[i].a < a ? a : to[i].a;
+    to[i].b = to[i].b > b ? b : to[i].b;
+    if (to[i].b <= to[i].a || !to[i].rgba[3]) {
+      to[i] = (DAW_LANE_TINT){0};
+    }
+  }
+}
+
+/* the lanes as tiles: tile j of the timeline its columns [j tc, j tc + tc)
+ * from the view's left (as the columns go: its ticks' phase in a column
+ * kept), painted from a view of its own whose left is its first column */
+static void lanes_tiled(SCREEN *s, int cw, int ch, int64_t play,
+                        const DAW_CLIP *sel) {
+  DAW_SCREEN_PX *ls = &s->px;
+  const DAW_ARR_VIEW *v = &s->view;
+  const int rows = s->lane_rows;
+  int tc = (DAW_SCREEN_TILE_PX + cw - 1) / cw;
+  tc = tc < 8 ? 8 : (tc > 1024 ? 1024 : tc);
+  const int tw = tc * cw;
+  const int64_t left = v->left < 0 ? 0 : v->left;
+  const int64_t phase = left % v->zoom, col0 = left / v->zoom;
+  const int64_t j0 = col0 / tc, j1 = (col0 + s->tl_w - 1) / tc;
+  const int nj = (int)(j1 - j0 + 1);
+  if ((size_t)nj * (size_t)tw > (size_t)ls->lines_cap) {
+    uint8_t *b = realloc(ls->lines, (size_t)nj * (size_t)tw);
+    if (!b) {
+      return;
+    }
+    ls->lines = b;
+    ls->lines_cap = nj * tw;
+  }
+  ls->frame++;
+  const DAW_ARR_GRID step = daw_screen_grid(s);
+  const uint64_t seed = tile_seed(s, cw, ch);
+  uint64_t jkey[64];
+  if (nj > (int)(sizeof jkey / sizeof *jkey)) {
+    return;
+  }
+  for (int j = 0; j < nj; j++) { /* each tile's grid, the same down the lanes */
+    DAW_ARR_VIEW tv = *v;
+    tv.left = phase + (j0 + j) * tc * v->zoom;
+    uint8_t cols[1024] = {0};
+    uint8_t *lines = ls->lines + (size_t)j * (size_t)tw;
+    daw_screen_grid_lines(s, &tv, step, tc, cols);
+    daw_lane_grid_px(s->p, &tv, step, cols, tc, cw, tw, lines);
+    jkey[j] = daw_lane_hash(daw_lane_hash(seed, &tv.left, sizeof tv.left),
+                            lines, (size_t)tw);
+  }
+  for (int k = 0; k < s->n_lanes; k++) {
+    const DAW_ARR_LANE *L = &s->lanes[k];
+    const int r0 = L->row - v->top;
+    const int a = r0 < 0 ? 0 : r0, b = r0 + L->h > rows ? rows : r0 + L->h;
+    if (b <= a) {
+      continue;
+    }
+    DAW_LANE_PAINT lp;
+    lane_paint_of(s, k, v, tw, cw, ch, play, sel, &lp);
+    DAW_LANE_TINT all[DAW_LANE_TINTS];
+    memcpy(all, lp.tint, sizeof all);
+    memset(lp.tint, 0, sizeof lp.tint);
+    const uint64_t lane = daw_lane_key(&lp, DAW_FNV_BASIS);
+    for (int j = 0; j < nj; j++) {
+      DAW_ARR_VIEW tv = *v;
+      tv.left = phase + (j0 + j) * tc * v->zoom;
+      tints_within(lp.tint, all, tv.left, tv.left + (int64_t)tc * v->zoom);
+      uint64_t key = daw_lane_hash(lane, &jkey[j], sizeof jkey[j]);
+      key = daw_lane_hash(key, lp.tint, sizeof lp.tint);
+      key = key ? key : 1;
+      int i = tile_find(ls, key);
+      if (i < 0) {
+        if ((i = tile_room(ls)) < 0) {
+          continue; /* more in view than tiles: this one blank */
+        }
+        DAW_SCREEN_TILE *t = &ls->tile[i];
+        t->key = 0; /* until it's painted */
+        if (!t->img &&
+            !(t->img = ctui_gfx_kitty_image_new(IMG_TILE + (unsigned)i))) {
+          continue;
+        }
+        unsigned char *px = ctui_gfx_kitty_image_begin(t->img, tw, lp.h, 0);
+        if (!px) {
+          continue; /* the terminal's behind: next frame */
+        }
+        lp.view = &tv;
+        lp.lines = ls->lines + (size_t)j * (size_t)tw;
+        daw_lane_paint(&lp, px);
+        ctui_gfx_kitty_image_commit(t->img, 1, 1, 0, 0, Z_LANE);
+        ls->tile_bytes -= t->bytes;
+        t->bytes = (size_t)tw * (size_t)lp.h * 4;
+        ls->tile_bytes += t->bytes;
+        t->key = key;
+        t->put = 0; /* new pixels: put again */
+      }
+      DAW_SCREEN_TILE *t = &ls->tile[i];
+      t->used = ls->frame;
+      /* its columns in view, their crop */
+      const int64_t c0 = (j0 + j) * tc > col0 ? (j0 + j) * tc : col0;
+      const int64_t e = (j0 + j + 1) * tc, ve = col0 + s->tl_w;
+      const int64_t c1 = e < ve ? e : ve;
+      const int at[8] = {s->lane_row + a + DAW_SCREEN_BAR_H + 1,
+                         s->tl_col + 1 + (int)(c0 - col0),
+                         (int)(c1 - c0),
+                         b - a,
+                         (int)(c0 - (j0 + j) * tc) * cw,
+                         (a - r0) * ch,
+                         (int)(c1 - c0) * cw,
+                         (b - a) * ch};
+      if (t->put && !memcmp(t->at, at, sizeof at)) {
+        continue;
+      }
+      t->put = ctui_gfx_kitty_put_src(IMG_TILE + (unsigned)i, 1, at[0], at[1],
+                                      at[2], at[3], Z_LANE, at[4], at[5], at[6],
+                                      at[7]) == 0;
+      memcpy(t->at, at, sizeof at);
+    }
+  }
+  for (int i = 0; i < DAW_SCREEN_TILES; i++) {
+    if (ls->tile[i].used != ls->frame) {
+      tile_hide(ls, i);
+    }
+  }
+  /* past the budget: the ones shown longest ago go */
+  while (ls->tile_bytes > DAW_SCREEN_TILE_BYTES) {
+    const int i = tile_room(ls);
+    if (i < 0 || !ls->tile[i].key) {
+      break;
+    }
+    tile_drop(ls, i);
+  }
+}
+
+static void marks(SCREEN *s, int cw, int ch, int64_t play);
+
 void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   (void)c;
   SCREEN *s = self->widget_data;
@@ -150,6 +409,7 @@ void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   daw_screen_detail_gfx(s);
   if (!daw_screen_lanes_on(s)) {
     hide_from(s, 0);
+    tiles_hide(ls, 0);
     mark_hide(&ls->cursor, IMG_CURSOR);
     mark_hide(&ls->playhead, IMG_PLAYHEAD);
     return;
@@ -158,6 +418,20 @@ void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   ctui_drawn_cell_px(&cw, &ch);
   const DAW_ARR_VIEW *v = &s->view;
   const int w = s->tl_w * cw, rows = s->lane_rows;
+  const int64_t play = daw_tempo_map_tick(&s->p->tempo, s->st.frame);
+  const DAW_CLIP *sel =
+      s->lane_take < 0 ? daw_screen_clip(s) : daw_screen_take_clip(s);
+  const int tiled = ctui_gfx_kitty_put_src_ok();
+  if (tiled != ls->tiled) {
+    hide_from(s, 0);
+    tiles_hide(ls, 1);
+    ls->tiled = tiled;
+  }
+  if (tiled) {
+    lanes_tiled(s, cw, ch, play, sel);
+    marks(s, cw, ch, play);
+    return;
+  }
   if (w > ls->lines_cap) {
     uint8_t *b = realloc(ls->lines, (size_t)w);
     if (!b) {
@@ -171,11 +445,7 @@ void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   const int ncols = s->tl_w < 1024 ? s->tl_w : 1024;
   daw_screen_grid_lines(s, v, step, ncols, cols);
   daw_lane_grid_px(s->p, v, step, cols, ncols, cw, w, ls->lines);
-  const int64_t play = daw_tempo_map_tick(&s->p->tempo, s->st.frame);
   const uint64_t seed = seed_of(s, w);
-  const unsigned char *txt = s->look.color[CTUI_LOOK_TEXT];
-  const DAW_CLIP *sel =
-      s->lane_take < 0 ? daw_screen_clip(s) : daw_screen_take_clip(s);
   int slot = 0;
   for (int k = 0; k < s->n_lanes && slot < DAW_SCREEN_LANE_IMAGES; k++) {
     const DAW_ARR_LANE *L = &s->lanes[k];
@@ -184,36 +454,11 @@ void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     if (b <= a) {
       continue;
     }
-    DAW_LANE_PAINT lp = {.p = s->p,
-                         .view = v,
-                         .lane = L,
-                         .w = w,
-                         .h = L->h * ch,
-                         .cw = cw,
-                         .ch = ch,
-                         .y0 = (a - r0) * ch,
-                         .vis_h = (b - a) * ch,
-                         .lines = ls->lines,
-                         .line_bar = {txt[0], txt[1], txt[2], 64},
-                         .line_fine = {txt[0], txt[1], txt[2], 26}};
-    lp.selected = L->track == s->track && L->take == s->lane_take ? sel : NULL;
-    daw_screen_lane_inks(s, L->track, &lp.ink, &lp.ink_sel, &lp.ink_muted);
-    if (!s->p->tracks[L->track]->frozen) {
-      lp.clip_ink = daw_screen_clip_ink;
-      lp.ink_user = s;
-    }
-    tints(s, k, &lp, play);
-    DAW_TRACK *t = s->p->tracks[L->track];
-    if (s->auto_mode && L->take < 0 && !L->slim) {
-      const DAW_ENVELOPE *e = daw_ui_env_shown(t);
-      if (e) {
-        const int dim = !e->n_points || e->off;
-        memcpy(lp.env_ink,
-               s->look.color[dim ? CTUI_LOOK_DISABLED : CTUI_LOOK_ACCENT], 3);
-        lp.env = e;
-        lp.env_track = t;
-      }
-    }
+    DAW_LANE_PAINT lp;
+    lane_paint_of(s, k, v, w, cw, ch, play, sel, &lp);
+    lp.y0 = (a - r0) * ch;
+    lp.vis_h = (b - a) * ch;
+    lp.lines = ls->lines;
     DAW_SCREEN_LANE_IMG *im = &ls->img[slot];
     const unsigned id = IMG_LANE + (unsigned)slot;
     slot++;
@@ -236,7 +481,14 @@ void daw_screen_lanes_gfx(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     im->key = key;
   }
   hide_from(s, slot);
-  /* the cursor down the selected lane, the playhead down them all */
+  marks(s, cw, ch, play);
+}
+
+/* the cursor down the selected lane, the playhead down them all */
+static void marks(SCREEN *s, int cw, int ch, int64_t play) {
+  DAW_SCREEN_PX *ls = &s->px;
+  const DAW_ARR_VIEW *v = &s->view;
+  const int rows = s->lane_rows;
   const int ks =
       daw_arr_lane_find(s->lanes, s->n_lanes, s->track, s->lane_take);
   int crow = 0, crows = 0;

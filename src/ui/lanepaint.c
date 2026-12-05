@@ -576,7 +576,9 @@ static void automation(const DAW_LANE_PAINT *lp, const TARGET *tg) {
   size_t next = 0;
   DAW_UI_PEN pen; /* (the target's rows from y0) */
   daw_ui_pen_begin(&pen, tg->rgba, tg->w, tg->h, 1.5, lp->env_ink);
-  for (int x = 0; x < lp->w; x++) {
+  /* a pixel past either edge: the segments crossing them drawn (a tile's
+   * neighbour draws the rest of them) */
+  for (int x = -1; x <= lp->w; x++) {
     const int64_t t0 = daw_lane_px_tick(v, lp->cw, x);
     const int64_t t1 = daw_lane_px_tick(v, lp->cw, x + 1);
     daw_ui_pen_to(&pen, x,

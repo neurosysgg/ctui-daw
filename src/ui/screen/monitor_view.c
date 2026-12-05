@@ -1,8 +1,8 @@
 /* A monitor's panel (engine/monitors/, ui/monitor.h): its lines as text,
  * its picture as an image in the cells' placeholders (so it scrolls and is
- * covered as cells are) -- a file per picture, as ctui's live images: two,
- * kitty maybe still reading the last -- or, without images or with its
- * left edge scrolled off, as half blocks of the same paint. */
+ * covered as cells are, a side scrolled off cropped) -- a file per
+ * picture, as ctui's live images: two, kitty maybe still reading the last
+ * -- or, without images, as half blocks of the same paint. */
 
 #include "screen_internal.h"
 
@@ -75,7 +75,7 @@ static void colors(const SCREEN *s, DAW_MON_COLORS *out) {
   }
 }
 
-/* m's picture over cols x rows cells from (row, col) of the screen, in
+/* m's picture over cols x rows cells from (row, col) of the area, in
  * cw x ch px a cell: 1 shown as an image */
 static int image(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_MON *m,
                  const DAW_DEVICE *d, int row, int col, int cols, int rows,
@@ -117,11 +117,7 @@ static int image(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_MON *m,
     memcpy(m->shown, m->rgba, bytes);
     id = ctui_icon_id_again(path, cols, rows);
   }
-  if (!id) {
-    return 0;
-  }
-  ctui_drawn_put(&s->w, c, row, col, id, cols, rows, CTUI_COLOR_DEFAULT);
-  return 1;
+  return daw_screen_area_pic(s, c, row, col, id, cols, rows);
 }
 
 /* the same as half blocks, clipped to the area: 2 px a cell down */
@@ -197,12 +193,12 @@ void daw_screen_monitor_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
   if (pic_w < 1 || pic_h < 1) {
     return;
   }
-  int sr, sc, er, ec, cw, ch;
-  const int whole = daw_screen_area_cell(s, pic_row, pic_col, &sr, &sc) &&
-                    daw_screen_area_cell(s, pic_row + pic_h - 1,
-                                         pic_col + pic_w - 1, &er, &ec);
-  if (whole && ctui_icon_enabled() && ctui_drawn_cell_px(&cw, &ch) == 0 &&
-      image(s, c, m, d, sr, sc, pic_w, pic_h, cw, ch)) {
+  int cw, ch;
+  if (!daw_screen_area_any(s, pic_row, pic_col, pic_w, pic_h)) {
+    return;
+  }
+  if (ctui_icon_enabled() && ctui_drawn_cell_px(&cw, &ch) == 0 &&
+      image(s, c, m, d, pic_row, pic_col, pic_w, pic_h, cw, ch)) {
     return;
   }
   blocks(s, c, m, d, pic_row, pic_col, pic_w, pic_h);

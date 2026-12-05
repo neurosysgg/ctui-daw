@@ -243,10 +243,7 @@ void daw_screen_mod_part(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
                            .max = 1000,
                            .flags = (d->bypass ? CTUI_LOOK_CTL_OFF : 0) |
                                     (focus ? CTUI_LOOK_CTL_FOCUSED : 0)};
-  int sr, sc;
-  if (!daw_screen_area_cell(s, sl->row, sl->col, &sr, &sc) ||
-      sc + bar_w > s->area_col + s->area_w ||
-      !daw_screen_drawn_put(s, c, sr, sc, &ctl, bar_w, 1)) {
+  if (!daw_screen_area_drawn(s, c, sl->row, sl->col, &ctl, bar_w, 1)) {
     /* "──●──": the dot where the amount is */
     const int at = (int)lround((a + 1.0f) * 0.5f * (bar_w - 1));
     for (int x = 0; x < bar_w; x++) {

@@ -9,7 +9,7 @@
  * focused one selected. The bars in a level meter's zones; under kitty a
  * band's two rows of bars are an image (ui/bands.h's paint: to the pixel),
  * a file per band as the monitors' (two, kitty maybe still reading the
- * last), cells when there's no image or it's partly scrolled off. */
+ * last), as far as it's in view; cells when there's no image. */
 
 #include "screen_internal.h"
 
@@ -114,10 +114,8 @@ static void bar(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col, int w,
 unsigned char *daw_screen_img_pixels(SCREEN *s, DAW_SCREEN_BAND_IMG *im,
                                      int row, int x0, int w, int rows, int *cw,
                                      int *ch) {
-  int sr, sc, er, ec;
   if (!ctui_icon_enabled() || ctui_drawn_cell_px(cw, ch) != 0 ||
-      !daw_screen_area_cell(s, row, x0, &sr, &sc) ||
-      !daw_screen_area_cell(s, row + rows - 1, x0 + w - 1, &er, &ec)) {
+      !daw_screen_area_any(s, row, x0, w, rows)) {
     return NULL;
   }
   const size_t bytes = (size_t)(w * *cw) * (size_t)(rows * *ch) * 4;
@@ -136,8 +134,8 @@ unsigned char *daw_screen_img_pixels(SCREEN *s, DAW_SCREEN_BAND_IMG *im,
 
 int daw_screen_img_put(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_BAND_IMG *im,
                        const char *name, int row, int x0, int w, int rows) {
-  int sr, sc, cw, ch;
-  if (!daw_screen_area_cell(s, row, x0, &sr, &sc) ||
+  int cw, ch;
+  if (!daw_screen_area_any(s, row, x0, w, rows) ||
       ctui_drawn_cell_px(&cw, &ch) != 0) {
     return 0;
   }
@@ -163,11 +161,7 @@ int daw_screen_img_put(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_BAND_IMG *im,
     memcpy(im->shown, im->rgba, bytes);
     id = ctui_icon_id_again(path, w, rows);
   }
-  if (!id) {
-    return 0;
-  }
-  ctui_drawn_put(&s->w, c, sr, sc, id, w, rows, CTUI_COLOR_DEFAULT);
-  return 1;
+  return daw_screen_area_pic(s, c, row, x0, id, w, rows);
 }
 
 int daw_screen_img_same(DAW_SCREEN_BAND_IMG *im, uint64_t key) {

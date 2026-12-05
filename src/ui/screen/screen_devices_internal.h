@@ -137,6 +137,16 @@ void daw_screen_handle_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m);
 /* the chain area's cell (r, col) on the screen (0 outside it), and text
  * there cut at its right edge (centred with centre) */
 int daw_screen_area_cell(const SCREEN *s, int r, int col, int *sr, int *sc);
+/* whether any of cols x rows cells from the area's (r, col) is in it; a
+ * picture there (image id, 0 none) put as far as it's in the area -- its
+ * cells cropped as text is, a side scrolled off included -- 1 when some of
+ * it was; the look's control ctl drawn so (0: none of it, or not drawn
+ * here: the caller's text) */
+int daw_screen_area_any(const SCREEN *s, int r, int col, int cols, int rows);
+int daw_screen_area_pic(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
+                        unsigned id, int cols, int rows);
+int daw_screen_area_drawn(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
+                          const CTUI_LOOK_CONTROL *ctl, int cols, int rows);
 void daw_screen_area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
                           const char *str, int width, const CTUI_CELL *st,
                           int centre);
@@ -203,7 +213,7 @@ void daw_screen_bands_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k);
 void daw_screen_bands_free(SCREEN *s);
 /* a picture's pixels as a kitty image (bands_view.c): im's buffer for w x
  * rows cells from the area's (row, x0), *cw x *ch px a cell (NULL: no
- * images, or partly off the area); then put there, its file name's part
+ * images, or none of it in the area); then put there, its file name's part
  * name (two files it flips between: kitty maybe still reading the last),
  * 1 shown; and let go, its files gone */
 unsigned char *daw_screen_img_pixels(SCREEN *s, DAW_SCREEN_BAND_IMG *im,

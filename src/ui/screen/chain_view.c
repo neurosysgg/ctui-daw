@@ -159,6 +159,36 @@ int daw_screen_area_cell(const SCREEN *s, int r, int col, int *sr, int *sc) {
   return area_cell(s, r, col, sr, sc);
 }
 
+int daw_screen_area_any(const SCREEN *s, int r, int col, int cols, int rows) {
+  const int x = col - s->scroll;
+  return cols > 0 && rows > 0 && r < s->area_h && r + rows > 0 &&
+         x < s->area_w && x + cols > 0;
+}
+
+int daw_screen_area_pic(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
+                        unsigned id, int cols, int rows) {
+  const int x = col - s->scroll;
+  const int c0 = x < 0 ? -x : 0, r0 = r < 0 ? -r : 0;
+  const int c1 = x + cols > s->area_w ? s->area_w - x : cols;
+  const int r1 = r + rows > s->area_h ? s->area_h - r : rows;
+  if (!id || c0 >= c1 || r0 >= r1) {
+    return 0;
+  }
+  return ctui_drawn_put_part(&s->w, c, s->area_row + r + r0,
+                             s->area_col + x + c0, id, rows, r0, c0, c1 - c0,
+                             r1 - r0, CTUI_COLOR_DEFAULT);
+}
+
+int daw_screen_area_drawn(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
+                          const CTUI_LOOK_CONTROL *ctl, int cols, int rows) {
+  if (!ctui_drawn_on() || !daw_screen_area_any(s, r, col, cols, rows)) {
+    return 0;
+  }
+  return daw_screen_area_pic(s, c, r, col,
+                             ctui_drawn_id(ctl, ctui_drawn_look(), cols, rows),
+                             cols, rows);
+}
+
 void daw_screen_area_text(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
                           const char *str, int width, const CTUI_CELL *st,
                           int centre) {
@@ -562,15 +592,12 @@ static void fader(SCREEN *s, CTUI_COMPOSITOR *c, int i, int focus, int off) {
   double norm = daw_param_to_norm(pi, daw_screen_slot_value(s, i));
   area_text(s, c, sl->row, sl->col, pi->name, DAW_UI_SLOT_W,
             focus ? &s->sel : (off ? &s->dim : &s->text), 1);
-  int rows = sl->h - 2, fr, fc, fcol = sl->col + (DAW_UI_SLOT_W - 2) / 2;
-  int fits = area_cell(s, sl->row + 1, fcol, &fr, &fc) &&
-             fc + 2 <= s->area_col + s->area_w &&
-             sl->row + 1 + rows <= s->area_h;
+  int rows = sl->h - 2, fcol = sl->col + (DAW_UI_SLOT_W - 2) / 2;
   CTUI_LOOK_CONTROL ctl = {.kind = CTUI_LOOK_CTL_SLIDER,
                            .value = (int)lround(norm * 1000),
                            .max = 1000,
                            .flags = off ? CTUI_LOOK_CTL_OFF : 0};
-  if (!fits || !daw_screen_drawn_put(s, c, fr, fc, &ctl, 2, rows)) {
+  if (!daw_screen_area_drawn(s, c, sl->row + 1, fcol, &ctl, 2, rows)) {
     static const char *const LOWER[] = {" ", "▁", "▂", "▃", "▄",
                                         "▅", "▆", "▇", "█"};
     int eighths = (int)lround(norm * rows * 8);
@@ -652,19 +679,17 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
     area_text(s, c, sl->row, sl->col + DAW_UI_SLOT_W - 2, tag, 2, &s->accent,
               0);
   }
-  int kr, kc, kcol = sl->col + (DAW_UI_SLOT_W - KNOB_COLS) / 2;
-  int fits = area_cell(s, sl->row + 1, kcol, &kr, &kc) &&
-             kc + KNOB_COLS <= s->area_col + s->area_w &&
-             sl->row + 1 + KNOB_ROWS <= s->area_h;
+  const int kr = sl->row + 1, kc = sl->col + (DAW_UI_SLOT_W - KNOB_COLS) / 2;
   int drawn = 0;
-  if (fits) {
+  if (daw_screen_area_any(s, kr, kc, KNOB_COLS,
+                          pi->scale == DAW_SCALE_TOGGLE ? 1 : KNOB_ROWS)) {
     CTUI_LOOK_CONTROL ctl = {0};
     unsigned flags =
         (off ? CTUI_LOOK_CTL_OFF : 0) | (focus ? CTUI_LOOK_CTL_FOCUSED : 0);
     if (pi->scale == DAW_SCALE_TOGGLE) {
       ctl.kind = CTUI_LOOK_CTL_TOGGLE;
       ctl.flags = flags | (norm >= 0.5 ? CTUI_LOOK_CTL_CHECKED : 0);
-      drawn = daw_screen_drawn_put(s, c, kr, kc, &ctl, KNOB_COLS, 1);
+      drawn = daw_screen_area_drawn(s, c, kr, kc, &ctl, KNOB_COLS, 1);
     } else {
       ctl.kind = CTUI_LOOK_CTL_KNOB;
       ctl.value = (int)lround(norm * 1000);
@@ -677,7 +702,7 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
       if (daw_screen_knob_now(s, i, &ctl.mod_at)) {
         ctl.flags |= CTUI_LOOK_CTL_MOD_AT;
       }
-      drawn = daw_screen_drawn_put(s, c, kr, kc, &ctl, KNOB_COLS, KNOB_ROWS);
+      drawn = daw_screen_area_drawn(s, c, kr, kc, &ctl, KNOB_COLS, KNOB_ROWS);
     }
   }
   if (!drawn) {

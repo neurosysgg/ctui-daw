@@ -2,6 +2,56 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 146: fine scroll and the tilt; the scrolling measured (2026-12-05)
+
+The user's ask: how big ctui's smooth scrolling (ctui-wm's notes/mouse.md
+s1-s5) would be here, and the G502's tilt. The overview: the ctui bump,
+fine scroll and the tilt (steps 1-2), then the Arrangement on scroll
+layers (step 3: three layers, the lanes both ways, the headers down, the
+ruler across), the piano roll and the lists after.
+
+Built: vendor/ctui to 872ec4e (fine scroll, layers, the glide), then to
+2b5dc82 with two ctui changes of this session: a terminal's horizontal
+wheel (SGR 66/67) as a sideways CTUI_MOUSE_SCROLL, and the loop's frames
+capped for motion and scrolling (CTUI_APP_FRAME_MS, 7 ms; keys, clicks,
+I/O and timers still at once: harness_test reads their frame as soon as
+it's answered, an all-event cap failed it). Here the screen asks for fine
+scroll; screen_mouse.c's fine_scroll() hands every view whole clicks down
+(they know nothing else) and then the sideways part or a rest short of a
+click once as itself; the Arrangement takes the amounts as they are, once
+(daw_arr_wheel(): a click a lane's rows or eight columns as before, an
+eighth its share, the rest kept per axis; the zooms by whole clicks). The
+tilt moves along the timeline, the tempo lane, the devices, the Mixer's
+strips, the notes and a clip's waveform (daw_screen_wheel_x()); the user
+found the devices missing at first.
+
+Measured, in a private headless sway on a copy of the user's "Chaos" (64
+tracks), its own window, the wheel's eighths through a virtual pointer
+(a scratch variant of ctui-wm's vptr; perf isn't allowed here, so timers
+compiled in for the runs and taken out). Idle 27 % of a core (meters, the
+engine). At 2560x1440 before the cap: vertical at 250 events/s 51 %,
+sideways 73 %, sideways at 1 kHz (the G502's rate) 99 %, ~470 frames a
+second; the cells 0.8-1.1 ms a frame, the lane images 0.27 ms down but
+1.7 ms across (every visible lane repainted). With the cap: 40 %, 58 %,
+57 % (930 frames -> 248). At 3840x2160 with the cap: sideways 83 % (lanes
+4.7 ms + cells 2.1 ms a frame, ~135 frames a second: CPU-bound),
+vertical 33 %, the time scrollbar dragged 50 % (lanes 2.7 ms), the lanes'
+31 %. The user, on the 4K monitor: better, still choppy on quick scrolls
+and scrollbar drags -- the lanes' repaint across, and the view moving by
+whole cells (27 px rows, 13 px columns at 4K), which only the layers fix.
+
+Decided (the user): the lanes as tiles painted once and moved, cropped at
+the timeline's edges by a source rect on ctui's placements (A), over
+repainting the edges' slivers in the DAW alone (B). The user's own idea,
+the whole song painted once at the zoom, weighed: 104 MB for Chaos at the
+default zoom, 834 MB and 81,000 px wide fully zoomed in (past a texture's
+limit), a full repaint per zoom step or edit; tiles keep it to the view
+and a margin.
+
+Checks: arrange_test's test_wheel; ctui's input_test (66, 67 + shift,
+64); make check clean; screens the same bar the help's wheel line and the
+known flakes (load, rackmod's LFO dot, menus' one style frame).
+
 ## Session 145: the look stays drawn behind a dialog (2026-12-04)
 
 The user's report: a dialog (the export's) dropped the whole screen from

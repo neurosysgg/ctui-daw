@@ -60,7 +60,7 @@ static const ITEM ARRANGE[] = {
     {"alt+Z", "Auto Zoom: the selected track enlarged / off"},
     {"alt+wheel  alt+G", "Waveforms taller / lower, by dB or linear"},
     {"drag a header's edge", "The track lower / taller"},
-    {"wheel", "Scroll the lanes (shift: along)"},
+    {"wheel", "Scroll the lanes (shift, a tilt: along)"},
     {"ctrl+F", "Follow the playhead on / off"},
     {"Tab", "The Mixer in its place / back"},
     {"right click", "A clip's, a lane's, a header's menu (a strip's too)"},

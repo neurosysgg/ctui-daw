@@ -242,13 +242,17 @@ int daw_screen_tempo_lane_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
   DAW_ARR_VIEW *v = &s->view;
   const int x = col - s->tl_col;
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
-      m->action == CTUI_MOUSE_SCROLL_DOWN) {
-    const int dir = m->action == CTUI_MOUSE_SCROLL_UP ? -1 : 1;
+      m->action == CTUI_MOUSE_SCROLL_DOWN || m->action == CTUI_MOUSE_SCROLL) {
+    /* along the timeline, either way of the wheel (the ruler's way) */
+    const int y = m->action == CTUI_MOUSE_SCROLL      ? m->scroll_y
+                  : m->action == CTUI_MOUSE_SCROLL_UP ? -CTUI_SCROLL_CLICK
+                                                      : CTUI_SCROLL_CLICK;
+    const int sx = m->action == CTUI_MOUSE_SCROLL ? m->scroll_x : 0;
     if (m->mods & CTUI_MOD_CTRL) {
-      daw_arr_zoom(v, -dir, x >= 0 ? x : 0);
+      daw_arr_zoom(v, -daw_arr_wheel_clicks(&s->wheel, y), x >= 0 ? x : 0);
+      daw_arr_wheel(v, &s->wheel, sx, 0);
     } else {
-      v->left += (int64_t)dir * 8 * v->zoom;
-      v->left = v->left < 0 ? 0 : v->left;
+      daw_arr_wheel(v, &s->wheel, sx + y, 0);
     }
     return 1;
   }

@@ -130,6 +130,52 @@ static DAW_PROJECT *project(void) {
   return p;
 }
 
+/* the wheel: a click as before (a lane's rows down, eight columns on), a
+ * hi-res wheel's eighths and a touchpad's amounts their share, nothing lost
+ * between them */
+static void test_wheel(void) {
+  DAW_ARR_VIEW v;
+  DAW_ARR_WHEEL w = {0};
+  daw_arr_view_init(&v);
+  daw_arr_wheel(&v, &w, 0, DAW_ARR_CLICK);
+  DAW_TEST_ASSERT(v.top == v.lane_h, "a click down: a lane's rows");
+  daw_arr_wheel(&v, &w, DAW_ARR_CLICK, 0);
+  DAW_TEST_ASSERT(v.left == DAW_ARR_WHEEL_COLS * v.zoom,
+                  "a click right: eight columns on");
+  daw_arr_wheel(&v, &w, -DAW_ARR_CLICK, -DAW_ARR_CLICK);
+  DAW_TEST_ASSERT(v.top == 0 && v.left == 0, "and back, both at once");
+
+  for (int i = 0; i < 8; i++) {
+    daw_arr_wheel(&v, &w, 0, DAW_ARR_CLICK / 8);
+  }
+  DAW_TEST_ASSERT(v.top == v.lane_h && w.rows == 0,
+                  "eight eighths: one click's rows, no rest");
+  daw_arr_view_init(&v);
+  daw_arr_wheel(&v, &w, 0, DAW_ARR_CLICK / v.lane_h - 1);
+  DAW_TEST_ASSERT(v.top == 0, "short of a row: nothing yet");
+  daw_arr_wheel(&v, &w, 0, 1);
+  DAW_TEST_ASSERT(v.top == 1, "the rest made up: the row");
+  daw_arr_wheel(&v, &w, 0, -1);
+  DAW_TEST_ASSERT(v.top == 1 && w.rows < 0,
+                  "turned round: the old way's rest dropped");
+
+  daw_arr_view_init(&v);
+  w = (DAW_ARR_WHEEL){0};
+  daw_arr_wheel(&v, &w, 15, 0);
+  DAW_TEST_ASSERT(v.left == v.zoom, "an eighth across: a column");
+  daw_arr_wheel(&v, &w, 1, 0);
+  DAW_TEST_ASSERT(v.left == v.zoom + DAW_ARR_WHEEL_COLS * v.zoom / 120,
+                  "finer: its share of the ticks");
+  daw_arr_wheel(&v, &w, -10 * DAW_ARR_CLICK, 0);
+  DAW_TEST_ASSERT(v.left == 0 && w.ticks == 0,
+                  "never before 0, no rest left there");
+
+  DAW_TEST_ASSERT(daw_arr_wheel_clicks(&w, 60) == 0 &&
+                      daw_arr_wheel_clicks(&w, 60) == 1 &&
+                      daw_arr_wheel_clicks(&w, -3 * DAW_ARR_CLICK) == -3,
+                  "whole clicks for the zooms: two halves one, three back");
+}
+
 static void test_view(void) {
   DAW_ARR_VIEW v;
   daw_arr_view_init(&v);
@@ -1350,6 +1396,7 @@ int main(void) {
   test_audio_clips();
   test_takes();
   test_view();
+  test_wheel();
   test_lanes();
   test_lane_heights();
   test_grid();

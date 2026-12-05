@@ -1259,6 +1259,9 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   }
   ctui_mouse_enable(CTUI_MOUSE_TRACK_DRAG);
   ctui_mouse_pixels_enable();
+  /* a hi-res wheel's, a touchpad's and a tilt's amounts where the window
+   * or the host has them (screen_mouse.c's fine_scroll) */
+  ctui_mouse_scroll_fine();
   ctui_kitty_keys_enable_events();
   daw_screen_activity(&s);
   daw_screen_autosave_offer(&s);

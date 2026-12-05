@@ -602,6 +602,14 @@ typedef struct {
    * selected), the other end of the tracks selected (-1: the one), which
    * part has the keys, the playhead followed (the loop's the project's) */
   DAW_ARR_VIEW view;
+  DAW_ARR_WHEEL wheel; /* the Arrangement's: the wheel's rests */
+  /* a fine scroll (screen_mouse.c): its rest short of a whole click for
+   * everything else, the event itself while its clicks go round (the
+   * Arrangement takes it as it is, once) */
+  int wheel_rest;
+  int wheel_x_rest; /* sideways, short of a step (daw_screen_wheel_x()) */
+  const CTUI_MOUSE_EVENT_DATA *fine;
+  int fine_took;
   DAW_ARR_LANE lanes[DAW_SCREEN_LANES];
   int n_lanes;
   int zoomed;                 /* the track Auto Zoom enlarged, + 1 */

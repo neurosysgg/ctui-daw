@@ -254,11 +254,11 @@ void daw_screen_detail_zoom(SCREEN *s, int in, int x) {
   }
 }
 
-void daw_screen_detail_scroll(SCREEN *s, int dir) {
+void daw_screen_detail_scroll(SCREEN *s, double clicks) {
   int w, h;
   int64_t n;
   if (geometry(s, &w, &h, &n)) {
-    s->cz.from += dir * s->cz.fpp * w / 8.0;
+    s->cz.from += clicks * s->cz.fpp * w / 8.0;
     daw_detail_clamp(&s->cz.from, &s->cz.fpp, n, w);
   }
 }

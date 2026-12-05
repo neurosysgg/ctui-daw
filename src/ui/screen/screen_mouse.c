@@ -66,9 +66,48 @@ static void scroll_to(SCREEN *s, int r, int col) {
   }
 }
 
+/* a fine scroll (a hi-res wheel's eighths, a touchpad, a tilt: amounts in
+ * 120ths of a click): the views know whole clicks down, so its vertical
+ * part goes round as those; then, sideways or short of a click, once as
+ * itself, for what moves across (daw_screen_wheel_x()). The Arrangement
+ * takes its amounts as they are, once, whichever reaches it first */
+static int fine_scroll(CTUI_WIDGET *self, CTUI_EVENT *ev) {
+  SCREEN *s = self->widget_data;
+  CTUI_MOUSE_EVENT_DATA *m = ev->event_data;
+  const CTUI_MOUSE_EVENT_DATA fine = *m;
+  const int n = ctui_scroll_clicks(&s->wheel_rest, fine.scroll_y);
+  s->fine = &fine;
+  s->fine_took = 0;
+  int r = 0;
+  for (int i = 0; i < (n < 0 ? -n : n) && !s->fine_took; i++) {
+    *m = fine;
+    m->action = n < 0 ? CTUI_MOUSE_SCROLL_UP : CTUI_MOUSE_SCROLL_DOWN;
+    m->scroll_x = m->scroll_y = 0;
+    r |= daw_screen_on_mouse(self, ev);
+  }
+  if (!s->fine_took && (n == 0 || fine.scroll_x)) {
+    *m = fine;
+    r |= daw_screen_on_mouse(self, ev);
+  }
+  *m = fine;
+  s->fine = NULL;
+  return r;
+}
+
+int daw_screen_wheel_x(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                       int per_click) {
+  if (m->action != CTUI_MOUSE_SCROLL || !m->scroll_x) {
+    return 0;
+  }
+  return ctui_scroll_clicks(&s->wheel_x_rest, m->scroll_x * per_click);
+}
+
 int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   CTUI_MOUSE_EVENT_DATA *m = ev->event_data;
+  if (m->action == CTUI_MOUSE_SCROLL && !s->fine) {
+    return fine_scroll(self, ev);
+  }
   if (daw_screen_bar_mouse(s, m) || daw_screen_menu_mouse(s, m)) {
     return 1;
   }
@@ -248,6 +287,18 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   if (r >= s->ruler_row && r < s->sep_row && col >= daw_screen_left(s)) {
     s->msg[0] = '\0';
+    if (s->fine && !s->mixer) {
+      /* a fine scroll's clicks: the Arrangement takes the amounts */
+      if (s->fine_took) {
+        return 1;
+      }
+      s->fine_took = 1;
+      CTUI_MOUSE_EVENT_DATA f = *m;
+      f.action = CTUI_MOUSE_SCROLL;
+      f.scroll_x = s->fine->scroll_x;
+      f.scroll_y = s->fine->scroll_y;
+      return daw_screen_arranger_mouse(s, &f, r, col);
+    }
     return s->mixer ? daw_screen_mixer_mouse(s, m, r, col)
                     : daw_screen_arranger_mouse(s, m, r, col);
   }
@@ -288,6 +339,12 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
                 acol < s->area_col + s->area_w;
   DAW_UI_HIT hit = in_area ? daw_ui_hit(&s->lo, ar, ac)
                            : (DAW_UI_HIT){DAW_UI_HIT_NONE, -1, -1};
+  if (in_area && m->action == CTUI_MOUSE_SCROLL) {
+    /* sideways (a tilt): along the devices, as the wheel does */
+    s->scroll += daw_screen_wheel_x(s, m, 4);
+    s->scroll = s->scroll < 0 ? 0 : s->scroll;
+    return 1;
+  }
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
       m->action == CTUI_MOUSE_SCROLL_DOWN) {
     int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;

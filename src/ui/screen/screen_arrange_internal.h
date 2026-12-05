@@ -62,7 +62,7 @@ int daw_screen_detail_marker(SCREEN *s, int x);
 /* zoomed about pixel x (-1 the middle), scrolled, back to the whole clip;
  * what's in view as text ("" the whole clip) */
 void daw_screen_detail_zoom(SCREEN *s, int in, int x);
-void daw_screen_detail_scroll(SCREEN *s, int dir);
+void daw_screen_detail_scroll(SCREEN *s, double clicks);
 void daw_screen_detail_fit(SCREEN *s);
 void daw_screen_detail_status(SCREEN *s, char *out, size_t cap);
 /* the frames a clip plays */
@@ -180,6 +180,10 @@ void daw_screen_arranger_view(SCREEN *s, CTUI_COMPOSITOR *c);
 int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 /* a press or the wheel at the screen's (r, col) over the Arrangement's
  * rows: 1 taken; a clip's drag going on: its motion and its release */
+/* a fine scroll's sideways amount in steps, per_click of them a click
+ * (right positive), the rest kept; 0 for anything else */
+int daw_screen_wheel_x(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                       int per_click);
 int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                               int col);
 /* the tracks selected (first..last), the lane at the screen's row r (-1

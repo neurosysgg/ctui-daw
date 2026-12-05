@@ -752,6 +752,11 @@ int daw_screen_roll_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (c->sample) {
     return daw_screen_clip_mouse(s, m, r, col);
   }
+  if (m->action == CTUI_MOUSE_SCROLL) {
+    /* sideways (a tilt): along, as shift+wheel; finer amounts their share */
+    daw_arr_wheel(&s->roll.time, &s->wheel, m->scroll_x, 0);
+    return 1;
+  }
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
       m->action == CTUI_MOUSE_SCROLL_DOWN) {
     const int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;

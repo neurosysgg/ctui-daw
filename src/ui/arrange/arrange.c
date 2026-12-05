@@ -44,6 +44,36 @@ void daw_arr_zoom(DAW_ARR_VIEW *v, int in, int col) {
   v->left = v->left < 0 ? 0 : v->left;
 }
 
+/* n (in 120ths of a step) added to *rest: the whole steps out, the
+ * remainder kept; a turn drops the old way's remainder */
+static int64_t wheel_steps(int *rest, int64_t n) {
+  if ((n > 0 && *rest < 0) || (n < 0 && *rest > 0)) {
+    *rest = 0;
+  }
+  const int64_t sum = *rest + n;
+  const int64_t steps = sum / DAW_ARR_CLICK;
+  *rest = (int)(sum - steps * DAW_ARR_CLICK);
+  return steps;
+}
+
+void daw_arr_wheel(DAW_ARR_VIEW *v, DAW_ARR_WHEEL *w, int v120x, int v120y) {
+  if (v120y) {
+    v->top += (int)wheel_steps(&w->rows, (int64_t)v120y * v->lane_h);
+  }
+  if (v120x) {
+    v->left +=
+        wheel_steps(&w->ticks, (int64_t)v120x * DAW_ARR_WHEEL_COLS * v->zoom);
+    if (v->left < 0) {
+      v->left = 0;
+      w->ticks = 0;
+    }
+  }
+}
+
+int daw_arr_wheel_clicks(DAW_ARR_WHEEL *w, int v120) {
+  return (int)wheel_steps(&w->clicks, v120);
+}
+
 void daw_arr_follow(DAW_ARR_VIEW *v, int64_t tick, int cols) {
   int c = daw_arr_tick_col(v, tick);
   if (c < 0 || c >= cols) {

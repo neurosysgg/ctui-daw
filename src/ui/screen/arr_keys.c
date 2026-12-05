@@ -381,17 +381,26 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   }
   const int tc = col - s->tl_col;
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
-      m->action == CTUI_MOUSE_SCROLL_DOWN) {
-    const int dir = m->action == CTUI_MOUSE_SCROLL_UP ? -1 : 1;
+      m->action == CTUI_MOUSE_SCROLL_DOWN || m->action == CTUI_MOUSE_SCROLL) {
+    /* a click is 120 (down and right positive), a hi-res wheel's or a
+     * touchpad's amounts their share; sideways (a tilt, a touchpad) moves
+     * along the timeline whatever the keys */
+    const int y = m->action == CTUI_MOUSE_SCROLL      ? m->scroll_y
+                  : m->action == CTUI_MOUSE_SCROLL_UP ? -CTUI_SCROLL_CLICK
+                                                      : CTUI_SCROLL_CLICK;
+    const int x = m->action == CTUI_MOUSE_SCROLL ? m->scroll_x : 0;
     if (m->mods & CTUI_MOD_ALT) {
-      daw_screen_wave_zoom(s, dir < 0);
+      for (int n = daw_arr_wheel_clicks(&s->wheel, y); n; n -= n < 0 ? -1 : 1) {
+        daw_screen_wave_zoom(s, n < 0);
+      }
+      daw_arr_wheel(v, &s->wheel, x, 0);
     } else if (m->mods & CTUI_MOD_CTRL) {
-      daw_arr_zoom(v, -dir, tc >= 0 ? tc : 0);
+      daw_arr_zoom(v, -daw_arr_wheel_clicks(&s->wheel, y), tc >= 0 ? tc : 0);
+      daw_arr_wheel(v, &s->wheel, x, 0);
     } else if (m->mods & CTUI_MOD_SHIFT || r == s->ruler_row) {
-      v->left += (int64_t)dir * 8 * v->zoom;
-      v->left = v->left < 0 ? 0 : v->left;
+      daw_arr_wheel(v, &s->wheel, x + y, 0);
     } else {
-      v->top += dir * v->lane_h;
+      daw_arr_wheel(v, &s->wheel, x, y);
     }
     return 1;
   }

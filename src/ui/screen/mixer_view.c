@@ -684,6 +684,12 @@ int daw_screen_mixer_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       daw_mix_hit(&s->mix, s->p, r - s->lane_row, col - daw_screen_left(s));
   const int wheel =
       m->action == CTUI_MOUSE_SCROLL_UP || m->action == CTUI_MOUSE_SCROLL_DOWN;
+  if (m->action == CTUI_MOUSE_SCROLL) {
+    /* sideways (a tilt): the strips along, as the wheel off a control */
+    s->mix.first += daw_screen_wheel_x(s, m, 1);
+    s->mix.first = s->mix.first < 0 ? 0 : s->mix.first;
+    return 1;
+  }
   if (wheel) {
     const int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;
     const int what = h.kind == DAW_MIX_HIT_PAN    ? DAW_UI_MIXER_PAN

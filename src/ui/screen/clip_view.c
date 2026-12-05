@@ -562,6 +562,13 @@ int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   for (int k = 0; k < CV_N && r == s->area_row + s->area_h - 1; k++) {
     under = col >= at[k][0] && col <= at[k][1] ? k : under;
   }
+  if (m->action == CTUI_MOUSE_SCROLL) {
+    /* sideways (a tilt): along the zoomed waveform, as shift+wheel */
+    if (wave && daw_screen_detail_on(s) && m->scroll_x) {
+      daw_screen_detail_scroll(s, m->scroll_x / (double)CTUI_SCROLL_CLICK);
+    }
+    return 1;
+  }
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
       m->action == CTUI_MOUSE_SCROLL_DOWN) {
     const int up = m->action == CTUI_MOUSE_SCROLL_UP;

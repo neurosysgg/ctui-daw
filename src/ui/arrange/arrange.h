@@ -67,6 +67,26 @@ void daw_arr_follow(DAW_ARR_VIEW *v, int64_t tick, int cols);
  * from the edges when there's room */
 void daw_arr_reveal(DAW_ARR_VIEW *v, int64_t tick, int cols, int margin);
 
+/* a wheel's amounts are 120ths of a click (ctui's CTUI_SCROLL_CLICK): a
+ * plain wheel's clicks, a hi-res wheel's eighths, a touchpad's run; what
+ * falls short of a step waits here for the next */
+#define DAW_ARR_CLICK 120
+#define DAW_ARR_WHEEL_COLS 8 /* columns a click across */
+typedef struct {
+  int rows;   /* toward a row, in 120ths of one */
+  int ticks;  /* toward a tick, in 120ths of one */
+  int clicks; /* toward a whole click (the zooms) */
+} DAW_ARR_WHEEL;
+
+/* the view scrolled by a wheel's amounts (v120y down, v120x right; both
+ * 120 a click): a click a lane's rows down (the layout keeps the top in
+ * range) or eight columns on (left never before 0), a finer amount its
+ * share */
+void daw_arr_wheel(DAW_ARR_VIEW *v, DAW_ARR_WHEEL *w, int v120x, int v120y);
+/* the whole clicks in v120 (a zoom's steps), the rest kept; turning round
+ * drops the old way's rest */
+int daw_arr_wheel_clicks(DAW_ARR_WHEEL *w, int v120);
+
 /* --- the lanes ----------------------------------------------------------- */
 
 typedef struct {

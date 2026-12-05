@@ -10,12 +10,10 @@ Fine scroll, the tilt, the lanes as tiles and the Arrangement and the
 devices' row gliding on scroll layers are in (in a window of its own or ctui-wm; kitty by cells).
 Left, in this order:
 
-- [ ] the frame's cells (3.4 ms on who_are_u_idea_2 at 4K, 240 Hz's frame
-  4.2): the scrollbars' thumb apart from their map (ctui's look: today the
-  whole map hashed and the bar painted anew a step), the device row not
-  redrawn while nothing in it changed, the Arrangement's cells put whole
-  rows at a time (HISTORY.md "Session 146"). A glide's frames draw the
-  whole Arrangement each: measure there too
+- [ ] the frame's cells, what's left (1.1 ms on who_are_u_idea_2 at 4K
+  now, HISTORY.md "Session 148"): the Arrangement's grid built (~0.3 ms)
+  and put cell by cell (0.14); the song's scrollbar across still painted
+  whole a step (0.18 while scrolling across: its pixels, not its map)
 - [ ] left by the glide (HISTORY.md "Session 147"): a tile starting on the
   spill column is left out (a column short that frame); a fine scroll's
   rest short of a row could show as the offset (follows the finger)

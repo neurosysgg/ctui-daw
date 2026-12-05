@@ -2,6 +2,36 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 148: the frame's cells halved (2026-12-05)
+
+PLAN's "the frame's cells", measured with scratch timers round the
+frame's parts (removed after) in the DAW's own window at 3840x2160 (scale
+1.5) in a headless sway, on a copy of who_are_u_idea_2, 60 wheel clicks
+each way 15 ms apart (vptr; vkbd's shift for across). Before: a frame
+2.5 ms idle, 2.2-2.3 scrolling; the device row 1.3-1.7 of it (the
+modulators' and pictures' views 0.55, the knobs 0.65: every one drawn,
+and analysed, however far scrolled off; the panels' frames 0.04), the
+Arrangement 0.65 down and 0.85 across (grid built ~0.3, its cells put
+0.14, the scrollbars 0.19 down and 0.38 across; the minimaps themselves
+0.02 of it).
+
+- The device row draws only the slots and views with something in the
+  area (daw_screen_area_any; a view without a size is a slot's): chain_view
+  1.31 -> 0.32 ms. A view scrolled off isn't analysed either (its spectrum
+  fed again when back, its dt capped at a second, as ever).
+- The scrollbars: ctui's CTUI_LOOK_CONTROL.map_key (ctui
+  4fca138): a map named by its caller is keyed by that name,
+  not by hashing every colour, and the map squeezed into the trough is
+  kept (four, least recently used), so a thumb moved repaints without
+  reading the map. lanes_map() returns the key: each run it paints, where
+  and in what colour, in order. Down 0.19 -> 0.06 ms, across 0.36 -> 0.19
+  (painting a bar 3000 px wide, the rest).
+
+After: 1.07 ms idle, 1.10 down, 1.17 across -- a quarter of 240 Hz's 4.2.
+Screens the same (bar the load figure and rackmod's LFO dot, the known
+flakes); a first version skipped the modulators' views outright (theirs
+have w = h = 0) and screens.py caught it.
+
 ## Session 147: pictures cropped at the area's edge; the Arrangement glides (2026-12-05)
 
 The user's question first: the devices' pictures drop to text (half

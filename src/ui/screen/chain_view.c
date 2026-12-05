@@ -809,8 +809,12 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     }
   }
   daw_screen_mod_views(s, c);
-  for (int i = 0; i < s->lo.n_slots; i++) {
-    slot(s, c, i);
+  for (int i = 0; i < s->lo.n_slots; i++) { /* those scrolled away skipped */
+    const DAW_UI_SLOT *sl = &s->lo.slot[i];
+    if (daw_screen_area_any(s, sl->row, sl->col - 2, daw_ui_slot_w(sl) + 4,
+                            sl->h > 0 ? sl->h : 1)) {
+      slot(s, c, i);
+    }
   }
   for (int i = 0; i < s->lo.n_panels; i++) {
     const DAW_UI_PANEL *p = &s->lo.panel[i];
@@ -837,7 +841,7 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     }
     daw_screen_overview(s, c, s->area_row + s->area_h - 1, s->area_col,
                         s->area_w, 0, s->scroll, s->lo.w, s->area_w, m,
-                        m ? s->lo.w : 0, m ? s->lo.h : 0);
+                        m ? s->lo.w : 0, m ? s->lo.h : 0, 0);
   }
   if (s->scroll > 0) {
     daw_screen_put(s, c, s->area_row + s->area_h / 2, s->area_col - 1, "◀",

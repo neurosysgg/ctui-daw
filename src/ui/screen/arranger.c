@@ -9,6 +9,7 @@
 
 #include "screen_internal.h"
 
+#include "engine/hash.h"
 #include "fx/dyn.h"
 
 /* a clip's colour by its track (Ableton gives tracks theirs) */
@@ -423,13 +424,24 @@ static uint32_t tint(const unsigned char rgb[3]) {
 
 /* the lanes' clips in miniature over the song (cols of the timeline's
  * columns) into m, mw buckets across: each lane its row (per_lane) or
- * its rows as the lanes show them; a group's header row its colour, dark */
-static void lanes_map(SCREEN *s, uint32_t *m, int mw, int mh, int cols,
-                      int per_lane) {
+ * its rows as the lanes show them; a group's header row its colour, dark.
+ * Its key: what was painted where, in order (the same, the same map) */
+static uint64_t run_key(uint64_t k, int a, int b, int c, int d, uint32_t ink) {
+  const uint64_t f[3] = {(uint64_t)(uint32_t)a << 32 | (uint32_t)b,
+                         (uint64_t)(uint32_t)c << 32 | (uint32_t)d, ink};
+  for (int i = 0; i < 3; i++) {
+    k = (k ^ f[i]) * 0x100000001b3ull;
+  }
+  return k;
+}
+
+static uint64_t lanes_map(SCREEN *s, uint32_t *m, int mw, int mh, int cols,
+                          int per_lane) {
   static const unsigned char DARK[3] = {0x10, 0x10, 0x14},
                              GREY[3] = {0x6c, 0x6c, 0x74};
   const int64_t ticks = (int64_t)cols * s->view.zoom;
   int row = 0;
+  uint64_t key = run_key(DAW_FNV_BASIS, mw, mh, cols, per_lane, 0);
   for (int k = 0; k < s->n_lanes && ticks > 0; k++) {
     const DAW_ARR_LANE *L = &s->lanes[k];
     if (per_lane && L->take >= 0) {
@@ -448,6 +460,7 @@ static void lanes_map(SCREEN *s, uint32_t *m, int mw, int mh, int cols,
       for (int x = 0; x < mw; x++) {
         m[(size_t)r0 * (size_t)mw + (size_t)x] = tint(dark);
       }
+      key = run_key(key, r0, r0 + 1, 0, mw, tint(dark));
       continue;
     }
     const uint32_t on = tint(rgb), off = tint(GREY);
@@ -457,6 +470,7 @@ static void lanes_map(SCREEN *s, uint32_t *m, int mw, int mh, int cols,
           b1 = (int)((daw_clip_end(c) - 1) * mw / ticks);
       b0 = b0 < 0 ? 0 : b0;
       b1 = b1 >= mw ? mw - 1 : b1;
+      key = run_key(key, r0, r1, b0, b1, c->muted ? off : on);
       for (int y = r0; y < r1 && y < mh; y++) {
         for (int x = b0; x <= b1; x++) {
           m[(size_t)y * (size_t)mw + (size_t)x] = c->muted ? off : on;
@@ -464,6 +478,7 @@ static void lanes_map(SCREEN *s, uint32_t *m, int mw, int mh, int cols,
       }
     }
   }
+  return key ? key : 1;
 }
 
 /* the lanes' scrollbar (the timeline's last column) and the song's
@@ -475,12 +490,10 @@ static void overviews(SCREEN *s, CTUI_COMPOSITOR *c) {
   if (total > s->lane_rows) {
     const int mw = 32;
     uint32_t *m = daw_screen_mini(s, mw, total);
-    if (m) {
-      lanes_map(s, m, mw, total, cols, 0);
-    }
+    const uint64_t key = m ? lanes_map(s, m, mw, total, cols, 0) : 0;
     daw_screen_overview(s, c, s->lane_row, s->tl_col + s->tl_w, s->lane_rows, 1,
                         v->top, total, s->lane_rows, m, m ? mw : 0,
-                        m ? total : 0);
+                        m ? total : 0, key);
   }
   const int first = v->zoom > 0 ? (int)(v->left / v->zoom) : 0;
   int lanes = 0;
@@ -490,11 +503,10 @@ static void overviews(SCREEN *s, CTUI_COMPOSITOR *c) {
   if (cols > s->tl_w && lanes) {
     const int mw = cols < 2048 ? cols : 2048;
     uint32_t *m = daw_screen_mini(s, mw, lanes);
-    if (m) {
-      lanes_map(s, m, mw, lanes, cols, 1);
-    }
+    const uint64_t key = m ? lanes_map(s, m, mw, lanes, cols, 1) : 0;
     daw_screen_overview(s, c, s->lane_row + s->lane_rows, s->tl_col, s->tl_w, 0,
-                        first, cols, s->tl_w, m, m ? mw : 0, m ? lanes : 0);
+                        first, cols, s->tl_w, m, m ? mw : 0, m ? lanes : 0,
+                        key);
   }
 }
 

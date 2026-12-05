@@ -173,6 +173,13 @@ void daw_screen_mod_views(SCREEN *s, CTUI_COMPOSITOR *c) {
   for (int i = 0; i < s->lo.n_panels; i++) {
     const DAW_UI_PANEL *p = &s->lo.panel[i];
     for (int k = 0; k < p->n_views; k++) {
+      /* scrolled away: nothing of it to draw or analyse (no size: a slot) */
+      const int vw = p->views[k].w > 0 ? p->views[k].w : DAW_UI_SLOT_W,
+                vh = p->views[k].h > 0 ? p->views[k].h : DAW_UI_SLOT_H;
+      if (!daw_screen_area_any(s, p->views[k].row, p->views[k].col - 1, vw + 2,
+                               vh)) {
+        continue;
+      }
       if (p->views[k].mod) {
         rack_view(s, c, i, k);
       } else if (p->views[k].pic >= 0) {

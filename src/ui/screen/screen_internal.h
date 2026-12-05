@@ -109,10 +109,11 @@ void daw_screen_toggle(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
 /* ... over a miniature of all it scrolls over (an overview, Ableton's):
  * mw x mh colours, rows first (0xRRGGBB with CTUI_LOOK_CTL_TINT: one
  * there), the first along its axis at 0 -- ctui's drawn control, else
- * half blocks, dimmed outside the thumb; NULL map: the plain one */
+ * half blocks, dimmed outside the thumb; NULL map: the plain one. key
+ * names the map's contents (0: none, ctui reads them each time) */
 void daw_screen_overview(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                          int len, int vertical, int first, int total, int shown,
-                         const uint32_t *map, int mw, int mh);
+                         const uint32_t *map, int mw, int mh, uint64_t key);
 /* the overviews' map, w x h cleared (the screen's, until the next
  * one); NULL out of memory or empty */
 uint32_t *daw_screen_mini(SCREEN *s, int w, int h);

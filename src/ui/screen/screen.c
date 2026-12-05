@@ -569,7 +569,7 @@ static void map_rgb(unsigned char out[3], uint32_t v, int in) {
 
 void daw_screen_overview(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                          int len, int vertical, int first, int total, int shown,
-                         const uint32_t *map, int mw, int mh) {
+                         const uint32_t *map, int mw, int mh, uint64_t key) {
   if (len <= 0 || total <= shown) {
     return;
   }
@@ -580,7 +580,8 @@ void daw_screen_overview(SCREEN *s, CTUI_COMPOSITOR *c, int row, int col,
                            .span = shown,
                            .map = map,
                            .map_w = mw,
-                           .map_h = mh};
+                           .map_h = mh,
+                           .map_key = map ? key : 0};
   if (daw_screen_look_drawn(s) &&
       daw_screen_drawn_put(s, c, row, col, &ctl, vertical ? 1 : len,
                            vertical ? len : 1)) {

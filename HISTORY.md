@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 157: settings and the start screen, the study; st1 the config written and the Settings view; st2 the palette and themes (2026-12-06)
+## Session 157: settings and the start screen, the study; st1 the config written and the Settings view; st2 the palette and themes; st3 the global commands' keys (2026-12-06)
 
 The user asked for a settings menu for everything configurable (themes,
 the palette, keybinds among the additions) and a start screen with recent
@@ -67,6 +67,44 @@ st2, after st1's commit (notes/settings.md "Themes"):
 
 Not tried: a theme by eye (dusk, ember) in kitty or a window; a light
 theme (the tints shift, they don't invert).
+
+st3, after st2's commit (notes/settings.md "Keybinds"):
+
+- ui/actions.c: 55 commands (26 anywhere: the file's, the transport's,
+  the views', the tracks' and the keyboard's; 29 the Arrangement's: the
+  clips' and tracks' edits, zoom, lanes), each a config name, a label and
+  up to 3 default keys; a key parsed as the help writes it, normalised as
+  terminals send it (control characters, shift in a character, kitty's
+  ctrl+letter, a US layout's shifted symbols: alt++ is alt+shift+=), spelled
+  back for the help, the menus and config.json; the keymap (find, set,
+  bind with take-over, reset, config.json's `keys` read, a fault skipped
+  and said). Where a command had two keys the menus showed the kitty-safe
+  ctrl+alt one: that's now its first.
+- The dispatch kept the old order and guards: the command found on the key
+  as it came, else as chord() made it (ctrl+alt+S its own key; ctrl+alt+D
+  still the range's ctrl+shift+D), each check where its key was. New: a
+  command on a plain character waits for the views (and for the notes);
+  a chord's or a named key's goes first. Dropped: undocumented shift
+  variants (ctrl+shift+D/C/X/V/G/L/F did what their ctrl+ did; alt+G/H/Z
+  capitals).
+- io/config.c: a dotted key ("keys.save") is a member's path, the object
+  made when missing. help.c's rows carry their command(s) (A1/A2): a
+  rebound one shows its keys (defaults: the rows as written, the help's
+  layout the same); gen_keys.py skips the field and adds keys.md's table
+  of the commands from actions.c. The menus' shortcuts come from the map.
+- Settings: a Keys section (keys_view.c): Enter and a key, + / Insert one
+  more, a key another command has said and taken over on a second Enter,
+  Del the defaults, Backspace none; each written as `"keys": {"save":
+  [...]}`. The box 12 rows of keys tall in every section.
+- tests/actions_test.c (39), config_test 22 (the dotted key); screens.c's
+  "keys" case (Save given ctrl+W, Save as taking it, the File menu and the
+  help following, Save reset). screens.py against HEAD: settings differs as
+  meant (the box, Keys); bandslp and rackmod the usual noise. make check:
+  lint two new (a cppcheck uninit on a partly filled array, a test's
+  shadowed name), fixed.
+
+Not tried by hand: rebinding in kitty (its ctrl+shift+ keys are its own:
+the Settings take what it sends, ctrl+alt+ for those).
 
 ## Session 156: the loudness meter at the display's rate; input under the monitors; frames by the display, idle at rest (2026-12-06)
 

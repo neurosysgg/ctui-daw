@@ -46,7 +46,8 @@ int daw_config_bool(const DAW_CONFIG *c, const char *key, int fallback);
 const char *daw_config_str(const DAW_CONFIG *c, const char *key,
                            const char *fallback);
 
-/* key set to v (NULL: removed, the default again) and the file written
+/* key set to v (NULL: removed, the default again; "a.b": a's member b, a
+ * made when missing) and the file written
  * (made, its folder too, when there was none): 1, or 0 with why in err
  * -- the change then held for the session */
 int daw_config_set(DAW_CONFIG *c, const char *key, const CTUI_JSON *v,

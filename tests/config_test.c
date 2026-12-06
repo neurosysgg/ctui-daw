@@ -8,6 +8,7 @@
 
 #include "daw_test.h"
 #include "io/config.h"
+#include "json/json.h"
 
 static char dir[256];
 
@@ -97,6 +98,19 @@ static void test_in_place(void) {
   DAW_TEST_ASSERT(daw_config_set_str(&c, "driver", "null", err, sizeof err) &&
                       !strcmp(daw_config_str(&c, "driver", ""), "null"),
                   "a string set");
+  const CTUI_JSON none = {.type = CTUI_JSON_ARRAY};
+  DAW_TEST_ASSERT(
+      daw_config_set_str(&c, "keys.save", "ctrl+w", err, sizeof err) &&
+          daw_config_set(&c, "keys.metronome", &none, err, sizeof err) &&
+          daw_config_get(&c, "keys") &&
+          !strcmp(ctui_json_str(
+                      ctui_json_get(daw_config_get(&c, "keys"), "save"), ""),
+                  "ctrl+w"),
+      "a.b: the member of an object made for it (%s)", err);
+  DAW_TEST_ASSERT(daw_config_set(&c, "keys.save", NULL, err, sizeof err) &&
+                      !ctui_json_get(daw_config_get(&c, "keys"), "save") &&
+                      ctui_json_get(daw_config_get(&c, "keys"), "metronome"),
+                  "... removed, its sibling kept");
   daw_config_free(&c);
 }
 

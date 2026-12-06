@@ -168,11 +168,133 @@ static void chord(CTUI_KEYPRESS_EVENT_DATA *k) {
   k->mods = (k->mods & ~(unsigned)CTUI_MOD_ALT) | CTUI_MOD_SHIFT;
 }
 
+/* a global command (ui/actions.h) run; the Arrangement's are arr_keys.c's.
+ * What a key handler returns. */
+static int command(SCREEN *s, int act) {
+  DAW_TRACK *t = daw_screen_track(s);
+  switch (act) {
+  case DAW_ACT_SETTINGS:
+    daw_screen_settings_open(s);
+    return 1;
+  case DAW_ACT_PROJECTS:
+    daw_screen_projects_open(s);
+    return 1;
+  case DAW_ACT_EXPORT:
+    daw_screen_export_open(s);
+    return 1;
+  case DAW_ACT_HELP:
+    s->help = 1;
+    s->help_scroll = 0;
+    return 1;
+  case DAW_ACT_BROWSER:
+    if (!s->br_on) {
+      s->br_on = s->br_focus = 1;
+    } else if (s->br_focus) {
+      s->br_on = s->br_focus = 0;
+    } else {
+      s->br_focus = 1;
+    }
+    return 1;
+  case DAW_ACT_UNDO:
+  case DAW_ACT_REDO:
+    daw_screen_undo(s, act == DAW_ACT_REDO);
+    return 1;
+  case DAW_ACT_SAVE:
+  case DAW_ACT_SAVE_AS:
+    daw_screen_begin_save(s, act == DAW_ACT_SAVE_AS);
+    return 1;
+  case DAW_ACT_QUIT:
+    return daw_screen_quit(s);
+  case DAW_ACT_PANE:
+    s->pane = s->pane == PANE_ARRANGE ? PANE_DEVICES : PANE_ARRANGE;
+    if (s->pane == PANE_DEVICES && s->focus < 0 && s->detail != DETAIL_CLIP) {
+      daw_screen_move_focus(s, 1);
+    }
+    return 1;
+  case DAW_ACT_RECORD: /* Ableton's arrangement record */
+    daw_screen_record(s);
+    return 1;
+  case DAW_ACT_COUNT_IN:
+    daw_screen_count_next(s);
+    return 1;
+  case DAW_ACT_PUNCH:
+    daw_screen_punch(s);
+    return 1;
+  case DAW_ACT_AUTO_ARM:
+    daw_screen_auto_arm(s);
+    return 1;
+  case DAW_ACT_DETAIL: /* Ableton's shift+Tab: the clip's notes, the devices */
+    if (s->detail == DETAIL_CLIP || s->detail == DETAIL_LFO ||
+        s->detail == DETAIL_FM) {
+      s->detail = DETAIL_DEVICES;
+    } else if (daw_screen_clip(s) || s->roll_clip) {
+      daw_screen_roll_open(s, daw_screen_clip(s) ? daw_screen_clip(s)
+                                                 : s->roll_clip);
+      daw_screen_roll_check(s);
+    } else {
+      snprintf(s->msg, sizeof s->msg, "No clip at the cursor.");
+    }
+    return 1;
+  case DAW_ACT_PLAY:
+  case DAW_ACT_PLAY_ON:
+    if (s->st.playing) {
+      daw_engine_stop(s->e);
+      daw_screen_record_stop(s);
+    } else {
+      daw_screen_play(s, act == DAW_ACT_PLAY); /* on: where it stopped */
+    }
+    return 1;
+  case DAW_ACT_TEMPO: /* the tempo and meter, typed */
+    daw_screen_tempo_prompt(s, -1);
+    return 1;
+  case DAW_ACT_KEYBOARD:
+    s->keys_on = !s->keys_on;
+    if (!s->keys_on) {
+      daw_screen_all_notes_off(s);
+    }
+    daw_screen_activity(s);
+    return 1;
+  case DAW_ACT_TRACK_PREV:
+  case DAW_ACT_TRACK_NEXT:
+    daw_screen_tracks_one(s);
+    daw_screen_select_track(
+        s,
+        daw_arr_step_track(s->p, s->track, act == DAW_ACT_TRACK_PREV ? -1 : 1));
+    s->reveal = 1;
+    return 1;
+  case DAW_ACT_REENABLE:
+    daw_screen_auto_reenable(s); /* Ableton's Re-Enable Automation */
+    return 1;
+  case DAW_ACT_METRONOME:
+    daw_engine_metronome(s->e, !s->st.metronome);
+    return 1;
+  case DAW_ACT_MUTE:
+  case DAW_ACT_SOLO:
+    if (t) {
+      daw_screen_mute(s, &t->chain.mixer, act == DAW_ACT_SOLO);
+    }
+    return 1;
+  default:
+    return 0;
+  }
+}
+
 int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   CTUI_KEYPRESS_EVENT_DATA *k = ev->event_data;
   s->msg[0] = '\0';
+  /* the command it is: as it came, else as chord() makes it (ctrl+alt+S is
+   * a key of its own; ctrl+alt+D reaches the views as ctrl+shift+D) */
+  s->key_ok = daw_screen_key_of(k, &s->key);
+  s->act = daw_screen_key_act(s, k);
   chord(k);
+  if (s->act < 0) {
+    s->act = daw_screen_key_act(s, k);
+  }
+  /* a plain character's command waits for the views (theirs come first,
+   * the keyboard's notes too); a chord's or a named key's goes first */
+  const int plain = k->type == CTUI_KEY_CHAR && k->ch >= 0x20 &&
+                    !(k->mods & (CTUI_MOD_CTRL | CTUI_MOD_ALT));
   if (daw_screen_bar_key(s, k) || daw_screen_menu_key(s, k)) {
     return 1;
   }
@@ -193,17 +315,10 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_projects_key(s, k);
     return 1;
   }
-  if (k->type == CTUI_KEY_CHAR && k->ch == ',' && (k->mods & CTUI_MOD_CTRL) &&
+  if ((s->act == DAW_ACT_SETTINGS || s->act == DAW_ACT_PROJECTS) && !plain &&
       !s->typing && !s->ex.on && !s->mx.on && !s->nf.on && !s->fz.f &&
       !s->fz.waiting && !s->sx.on) {
-    daw_screen_settings_open(s); /* ctrl+,: the Settings view */
-    return 1;
-  }
-  if (k->type == CTUI_KEY_CHAR && k->ch == 0x0f &&
-      !(k->mods & CTUI_MOD_SHIFT) && !s->typing && !s->ex.on && !s->mx.on &&
-      !s->nf.on && !s->fz.f && !s->fz.waiting && !s->sx.on) {
-    daw_screen_projects_open(s); /* ctrl+O: the Projects view */
-    return 1;
+    return command(s, s->act); /* over the dialogs too */
   }
   if (s->plist_on) {
     daw_screen_params_key(s, k);
@@ -233,45 +348,25 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_freeze_key(s, k);
     return 1;
   }
-  if (k->type == CTUI_KEY_CHAR && k->ch == 0x05 && (k->mods & CTUI_MOD_SHIFT)) {
-    daw_screen_export_open(s); /* ctrl+shift+E: Export Audio */
-    return 1;
+  if (s->act == DAW_ACT_EXPORT && !plain) {
+    return command(s, s->act);
   }
   if (s->picking) {
     daw_screen_picker_key(s, k);
     return 1;
   }
-  if (k->type == CTUI_KEY_CHAR && k->ch == '?' && !s->typing) {
-    s->help = 1;
-    s->help_scroll = 0;
-    return 1;
+  /* the help (? as ever: the browser's and the notes' keys after it) */
+  if (s->act == DAW_ACT_HELP && !s->typing) {
+    return command(s, s->act);
   }
-  if (k->type == CTUI_KEY_CHAR && k->ch == 0x02 && !s->typing) { /* ctrl+B */
-    if (!s->br_on) {
-      s->br_on = s->br_focus = 1;
-    } else if (s->br_focus) {
-      s->br_on = s->br_focus = 0;
-    } else {
-      s->br_focus = 1;
-    }
-    return 1;
+  if (s->act == DAW_ACT_BROWSER && !plain && !s->typing) {
+    return command(s, s->act);
   }
-  if (k->type == CTUI_KEY_CHAR && !s->typing && !s->drag) {
-    switch (k->ch) {
-    case 0x1a: /* ctrl+Z, ctrl+shift+Z */
-      daw_screen_undo(s, (k->mods & CTUI_MOD_SHIFT) != 0);
-      return 1;
-    case 0x19: /* ctrl+Y */
-      daw_screen_undo(s, 1);
-      return 1;
-    case 0x13: /* ctrl+S, ctrl+shift+S */
-      daw_screen_begin_save(s, (k->mods & CTUI_MOD_SHIFT) != 0);
-      return 1;
-    case 0x11: /* ctrl+Q */
-      return daw_screen_quit(s);
-    default:
-      break;
-    }
+  if ((s->act == DAW_ACT_UNDO || s->act == DAW_ACT_REDO ||
+       s->act == DAW_ACT_SAVE || s->act == DAW_ACT_SAVE_AS ||
+       s->act == DAW_ACT_QUIT) &&
+      !plain && !s->typing && !s->drag) {
+    return command(s, s->act);
   }
   if (s->br_focus && !s->typing && daw_screen_browser_key(s, k, self->h)) {
     return 1;
@@ -299,42 +394,12 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       return 1;
     }
   }
-  DAW_TRACK *t = daw_screen_track(s);
   int fine = (k->mods & CTUI_MOD_SHIFT) != 0;
-  if (k->type == CTUI_KEY_F6) {
-    s->pane = s->pane == PANE_ARRANGE ? PANE_DEVICES : PANE_ARRANGE;
-    if (s->pane == PANE_DEVICES && s->focus < 0 && s->detail != DETAIL_CLIP) {
-      daw_screen_move_focus(s, 1);
-    }
-    return 1;
-  }
-  if (k->type == CTUI_KEY_F9) {
-    /* Ableton's arrangement record; shift: the count-in, ctrl: punch,
-     * alt: Automation Arm */
-    if (k->mods & CTUI_MOD_ALT) {
-      daw_screen_auto_arm(s);
-    } else if (k->mods & CTUI_MOD_CTRL) {
-      daw_screen_punch(s);
-    } else if (k->mods & CTUI_MOD_SHIFT) {
-      daw_screen_count_next(s);
-    } else {
-      daw_screen_record(s);
-    }
-    return 1;
-  }
-  if (k->type == CTUI_KEY_BACKTAB) {
-    /* Ableton's shift+Tab: the clip's notes <-> the devices */
-    if (s->detail == DETAIL_CLIP || s->detail == DETAIL_LFO ||
-        s->detail == DETAIL_FM) {
-      s->detail = DETAIL_DEVICES;
-    } else if (daw_screen_clip(s) || s->roll_clip) {
-      daw_screen_roll_open(s, daw_screen_clip(s) ? daw_screen_clip(s)
-                                                 : s->roll_clip);
-      daw_screen_roll_check(s);
-    } else {
-      snprintf(s->msg, sizeof s->msg, "No clip at the cursor.");
-    }
-    return 1;
+  if ((s->act == DAW_ACT_PANE || s->act == DAW_ACT_RECORD ||
+       s->act == DAW_ACT_COUNT_IN || s->act == DAW_ACT_PUNCH ||
+       s->act == DAW_ACT_AUTO_ARM || s->act == DAW_ACT_DETAIL) &&
+      !plain) {
+    return command(s, s->act);
   }
   if (s->pane == PANE_ARRANGE && s->mixer && daw_screen_mixer_key(s, k)) {
     return 1;
@@ -362,6 +427,35 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       (k->type == CTUI_KEY_LEFT || k->type == CTUI_KEY_RIGHT)) {
     daw_screen_device_step(s, k->type == CTUI_KEY_LEFT ? -1 : 1);
     return 1;
+  }
+  /* the views had it: the commands left (the transport's, the keyboard's
+   * and the tracks' whatever plays; the rest not while the keyboard's
+   * letters are notes) and a plain character's of those above */
+  switch (s->act) {
+  case DAW_ACT_PLAY:
+  case DAW_ACT_PLAY_ON:
+  case DAW_ACT_TEMPO:
+  case DAW_ACT_KEYBOARD:
+  case DAW_ACT_TRACK_PREV:
+  case DAW_ACT_TRACK_NEXT:
+    return command(s, s->act);
+  case DAW_ACT_REENABLE:
+  case DAW_ACT_METRONOME:
+  case DAW_ACT_MUTE:
+  case DAW_ACT_SOLO:
+    if (!(plain && s->keys_on)) {
+      return command(s, s->act);
+    }
+    return 0;
+  default: {
+    const int edit = s->act == DAW_ACT_UNDO || s->act == DAW_ACT_REDO ||
+                     s->act == DAW_ACT_SAVE || s->act == DAW_ACT_SAVE_AS;
+    if (plain && s->act >= 0 && !s->keys_on && !daw_actions[s->act].arrange &&
+        !(edit && s->drag)) {
+      return command(s, s->act); /* q among them */
+    }
+    break;
+  }
   }
   switch (k->type) {
   case CTUI_KEY_TAB:
@@ -421,47 +515,10 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_rack_return_new(s); /* ctrl+alt+T: a drum rack's return */
     return 1;
   }
-  switch (k->ch) {
-  case ' ':
-    if (s->st.playing) {
-      daw_engine_stop(s->e);
-      daw_screen_record_stop(s);
-    } else {
-      daw_screen_play(s, !fine); /* shift: on from where it stopped */
-    }
-    return 1;
-  case 'T': /* the tempo and meter, typed */
-    daw_screen_tempo_prompt(s, -1);
-    return 1;
-  case 'M':
-    s->keys_on = !s->keys_on;
-    if (!s->keys_on) {
-      daw_screen_all_notes_off(s);
-    }
-    daw_screen_activity(s);
-    return 1;
-  case '[':
-  case ']':
-    daw_screen_tracks_one(s);
-    daw_screen_select_track(
-        s, daw_arr_step_track(s->p, s->track, k->ch == '[' ? -1 : 1));
-    s->reveal = 1;
-    return 1;
-  default:
-    break;
-  }
   if (s->keys_on) {
     return 0; /* the letters are notes then */
   }
   switch (k->ch) {
-  case 'R':
-    daw_screen_auto_reenable(s); /* Ableton's Re-Enable Automation */
-    return 1;
-  case 'q':
-    return daw_screen_quit(s);
-  case 'o':
-    daw_engine_metronome(s->e, !s->st.metronome);
-    return 1;
   case 'b':
   case 'a':
   case 'c':
@@ -557,16 +614,6 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   case '7':
   case '8':
     daw_screen_macro_key(s, (uint32_t)(k->ch - '1'));
-    return 1;
-  case 'm':
-    if (t) {
-      daw_screen_mute(s, &t->chain.mixer, 0);
-    }
-    return 1;
-  case 's':
-    if (t) {
-      daw_screen_mute(s, &t->chain.mixer, 1);
-    }
     return 1;
   default:
     return 0;

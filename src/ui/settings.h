@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 
+#include "actions.h"
+
 /* The Settings view's logic (notes/settings.md st1): config.json's keys
  * as rows under sections, each with its kind (a number in a range, on /
  * off, one of a few choices, a text), its default, and when a change
@@ -24,6 +26,7 @@ typedef enum {
   DAW_SET_GENERAL,
   DAW_SET_AUDIO,
   DAW_SET_LOOK,
+  DAW_SET_KEYS, /* the global commands' keys: no rows of daw_settings[] */
   DAW_SET_SECTIONS
 } DAW_SET_SECTION;
 
@@ -66,6 +69,12 @@ typedef struct {
   /* typing a value (Enter): the text so far */
   int typing;
   char typed[1024];
+  /* the Keys section: the command picked and the first shown; capture: 1
+   * waiting for a key to put in place of its keys, 2 beside them; taker:
+   * the command that has the key pressed (taken), waiting for a second
+   * Enter to take it over, -1 none */
+  int act, act_top, capture, taker;
+  DAW_KEY taken;
 } DAW_SETTINGS;
 
 /* every row at its default, the cursor on the first */

@@ -600,6 +600,14 @@ typedef struct {
   int set_on, set_x, set_y, set_w, set_h; /* the box, as drawn */
   unsigned look_serial; /* a look changed in the session: pictures again */
   DAW_SETTINGS set;
+  /* the global commands' keys (keys_view.c: config.json's "keys" over
+   * ui/actions.h's defaults); act: the key being handled's command (-1
+   * none), key: it before chord() (what the Keys section takes); act_menu:
+   * each command's first key as the menus spell it */
+  DAW_ACTMAP keymap;
+  int act, key_ok;
+  DAW_KEY key;
+  char act_menu[DAW_ACTS][32];
   DAW_TAKE *take;
 
   /* the keys' help ('?'): shown over everything while help is set */

@@ -216,6 +216,9 @@
  *   settings the fixture: File > Settings... (General), autosave a
  *            step on, Audio's threads typed, the theme stepped and back to
  *            its default, closed; ctrl+, again (on Look)
+ *   keys     the fixture: Settings > Keys, Save given ctrl+W, Save as
+ *            taking it over (asked, then Enter); the File menu, the help;
+ *            Save back to its defaults
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
  *            the panel's edge names it; its menu's MIDI Port...; Edit's
@@ -1222,6 +1225,45 @@ static const CTUI_HARNESS_STEP settings_steps[] = {
     K(CTUI_HK_ESC),
     BYE};
 
+/* Settings > Keys: Save given ctrl+W, then Save as asking for it too --
+ * Save's, a second Enter takes it over (Save left with none); the File
+ * menu's and the help's keys follow; Save back to its defaults (Del) */
+static const CTUI_HARNESS_STEP keys_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K("\x1b[44;5u"),
+    K(CTUI_HK_TAB),
+    K(CTUI_HK_TAB),
+    K(CTUI_HK_TAB),
+    D,
+    K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN
+          CTUI_HK_DOWN CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    D,
+    K("\x17"),
+    D,
+    K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    K("\x17"),
+    D,
+    K(CTUI_HK_ENTER),
+    D,
+    K(CTUI_HK_ESC),
+    K("\x1b[21~"),
+    D,
+    K(CTUI_HK_ESC),
+    K(CTUI_HK_ESC),
+    K("?"),
+    K(CTUI_HK_END),
+    D,
+    K(CTUI_HK_ESC),
+    K("\x1b[44;5u"),
+    K(CTUI_HK_UP),
+    K(CTUI_HK_DELETE),
+    D,
+    K(CTUI_HK_ESC),
+    BYE};
+
 static const CTUI_HARNESS_STEP external_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a MIDI track (ctrl+alt+M, as kitty sends it), an instrument */
@@ -1728,6 +1770,7 @@ static const struct {
              {"midiexport", midiexport_steps, 1, 41, 200},
              {"info", info_steps, 1, 41, 200},
              {"settings", settings_steps, 1, 41, 200},
+             {"keys", keys_steps, 1, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},
              {"midirack", midirack_steps, 1, 41, 200},

@@ -1184,7 +1184,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   s.roll.time.grid = s.p->grid_roll;
   daw_keys_init(&s.keys);
   s.keys_on = 1;
-  s.help_n = daw_help_lines(s.help_lines, DAW_HELP_MAX);
+  daw_screen_keys_load(&s); /* the commands' keys, the help's lines */
   s.pad_note = -1;
   daw_browser_init(&s.br);
   daw_screen_browser_places(&s.br);

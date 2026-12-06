@@ -111,7 +111,7 @@ built-in in its place. The look's order: config.json's `look`, the theme's,
 ctui-wm's, nt-dark. A theme change: the palette set, the look found again,
 the styles and the pictures (look_serial) made again.
 
-### Keybinds (st3)
+### Keybinds (st3, built: HISTORY.md "Session 157")
 
 An action table (`src/ui/actions.c`: id, name, the default keys, help
 section and text) for the global commands; the top-level key handler maps
@@ -120,6 +120,19 @@ binding. config.json's `keys`: `{"action": ["ctrl+s", ...]}`. The Keys
 section lists actions with their keys; Enter waits for a key; a key already
 bound says which action has it and swaps on a second Enter. help.c's rows
 for these come from the table (defaults), so keys.md stays generated.
+
+As built (calls of mine, 2026-12-06): 55 commands, the menus' and the
+top-level keys' (26 anywhere, 29 the Arrangement's); a view's own keys
+(the roll's, the devices' letters, a dialog's, the arrows, Enter, Del) stay.
+The old dispatch order is kept: each check sits where its key was, the
+command looked up on the key as it came and else as chord() makes it. A
+command on a plain character waits for the views and the notes (so a user's
+letter never takes the roll's or the keyboard's); while the keyboard plays,
+only play, the tempo, the keyboard, the track keys and the help take a
+plain character that isn't a note. help.c's rows carry their command and
+show its keys once rebound; keys.md gets the commands' table from
+actions.c. Undocumented shift variants were dropped (ctrl+shift+D did
+ctrl+D's).
 
 ### The start screen (st4)
 

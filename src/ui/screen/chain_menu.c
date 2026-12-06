@@ -325,7 +325,7 @@ void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
                                   .sub_count = k};
   }
   it[n++] = (CTUI_POPMENU_ITEM){.label = "&Browse presets, samples, plugins...",
-                                .keys = "Ctrl+B",
+                                .keys = daw_screen_act_keys(s, DAW_ACT_BROWSER),
                                 .act = DAW_SCREEN_ACT_ARR,
                                 .arg = DAW_SCREEN_ARR_BROWSE};
   daw_screen_menu_show(s, n, row, col);

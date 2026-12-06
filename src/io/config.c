@@ -154,7 +154,20 @@ int daw_config_set(DAW_CONFIG *c, const char *key, const CTUI_JSON *v,
     }
     return 0;
   }
-  const char *path[] = {key, NULL};
+  char parts[sizeof c->held[0].key];
+  const char *path[5] = {key, NULL};
+  if (strchr(key, '.') && strlen(key) < sizeof parts) {
+    snprintf(parts, sizeof parts, "%s", key); /* "keys.save": a member's */
+    int n = 0;
+    for (char *at = parts; at && n < 4; n++) {
+      path[n] = at;
+      at = strchr(at, '.');
+      if (at) {
+        *at++ = '\0';
+      }
+    }
+    path[n] = NULL;
+  }
   const char *text = c->text ? c->text : "{\n}\n";
   char why[256];
   char *next = v ? ctui_json_edit_set(text, path, v, why, sizeof why)

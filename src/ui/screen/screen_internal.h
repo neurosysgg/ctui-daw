@@ -298,6 +298,26 @@ float daw_screen_auto_value(const SCREEN *s, const DAW_TRACK *t,
 
 /* settings_view.c: the Settings view (notes/settings.md st1) */
 void daw_screen_settings_open(SCREEN *s);
+/* --- keys_view.c: the global commands' keys ----------------------------- */
+/* config.json's "keys" over the defaults (a fault said in the message) */
+void daw_screen_keys_load(SCREEN *s);
+/* what shows the keys made again: the menus' text, the help */
+void daw_screen_keys_changed(SCREEN *s);
+/* k as a key (its modifiers in; 0 for one that isn't: super, a release)
+ * and the command it is, -1 for none */
+int daw_screen_key_of(const CTUI_KEYPRESS_EVENT_DATA *k, DAW_KEY *out);
+int daw_screen_key_act(const SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+/* a command's first key as the menus spell it, NULL for none */
+const char *daw_screen_act_keys(const SCREEN *s, int act);
+/* the Settings' Keys section: its rows from y (rows of them), its line on
+ * the picked command, its keys and clicks (r: the row clicked, wheel -1 /
+ * 1 / 0) */
+void daw_screen_keys_rows(SCREEN *s, CTUI_COMPOSITOR *c, int x, int y, int w,
+                          int rows);
+void daw_screen_keys_line(const SCREEN *s, char *out, size_t cap);
+const char *daw_screen_keys_hint(const SCREEN *s);
+void daw_screen_keys_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+void daw_screen_keys_click(SCREEN *s, int r, int wheel);
 void daw_screen_settings_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
                               int cols);
 void daw_screen_settings_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);

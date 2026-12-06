@@ -91,18 +91,24 @@ static int build(SCREEN *s, int k) {
   s->menu_view = 0;
   switch (k) {
   case 0:
-    n = bar_item(it, n, "&Open...", "Ctrl+O", BAR_OPEN, 0);
-    n = bar_item(it, n, "&Save", "Ctrl+S", BAR_SAVE, 0);
-    n = bar_item(it, n, "Save &as...", "Ctrl+Alt+S", BAR_SAVE_AS, 0);
+    n = bar_item(it, n, "&Open...", daw_screen_act_keys(s, DAW_ACT_PROJECTS),
+                 BAR_OPEN, 0);
+    n = bar_item(it, n, "&Save", daw_screen_act_keys(s, DAW_ACT_SAVE), BAR_SAVE,
+                 0);
+    n = bar_item(it, n, "Save &as...", daw_screen_act_keys(s, DAW_ACT_SAVE_AS),
+                 BAR_SAVE_AS, 0);
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-    n = bar_item(it, n, "&Export audio...", "Ctrl+Alt+E", BAR_EXPORT, 0);
+    n = bar_item(it, n, "&Export audio...",
+                 daw_screen_act_keys(s, DAW_ACT_EXPORT), BAR_EXPORT, 0);
     n = bar_item(it, n, "Export &MIDI...", NULL, BAR_EXPORT_MIDI, 0);
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     n = bar_item(it, n, "Project &info...", NULL, BAR_INFO, 0);
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-    n = bar_item(it, n, "Se&ttings...", "Ctrl+,", BAR_SETTINGS, 0);
+    n = bar_item(it, n, "Se&ttings...",
+                 daw_screen_act_keys(s, DAW_ACT_SETTINGS), BAR_SETTINGS, 0);
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-    n = bar_item(it, n, "&Quit", "Ctrl+Q", BAR_QUIT, 0);
+    n = bar_item(it, n, "&Quit", daw_screen_act_keys(s, DAW_ACT_QUIT), BAR_QUIT,
+                 0);
     break;
   case 1: {
     const char *undo = daw_history_next_undo(s->h);
@@ -115,7 +121,8 @@ static int build(SCREEN *s, int k) {
                  "Ctrl+Y", BAR_REDO, redo ? 0 : CTUI_POPMENU_OFF);
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     n = arr_item(
-        it, n, "&Group the tracks", "Ctrl+G", DAW_SCREEN_ARR_GROUP,
+        it, n, "&Group the tracks", daw_screen_act_keys(s, DAW_ACT_GROUP),
+        DAW_SCREEN_ARR_GROUP,
         s->p->n_tracks && daw_screen_tracks_level(s) ? 0 : CTUI_POPMENU_OFF);
     n = arr_item(it, n, "&Delete the tracks", "Ctrl+Del",
                  DAW_SCREEN_ARR_DELETE_TRACKS,
@@ -126,21 +133,26 @@ static int build(SCREEN *s, int k) {
     break;
   }
   case 2:
-    n = arr_item(it, n, "&Audio track", "Ctrl+T", DAW_SCREEN_ARR_AUDIO_TRACK,
-                 0);
-    n = arr_item(it, n, "&MIDI track", "Ctrl+Alt+M", DAW_SCREEN_ARR_MIDI_TRACK,
-                 0);
-    n = arr_item(it, n, "&Return track", "Ctrl+Alt+T", DAW_SCREEN_ARR_RETURN,
-                 0);
+    n = arr_item(it, n, "&Audio track",
+                 daw_screen_act_keys(s, DAW_ACT_AUDIO_TRACK),
+                 DAW_SCREEN_ARR_AUDIO_TRACK, 0);
+    n = arr_item(it, n, "&MIDI track",
+                 daw_screen_act_keys(s, DAW_ACT_MIDI_TRACK),
+                 DAW_SCREEN_ARR_MIDI_TRACK, 0);
+    n = arr_item(it, n, "&Return track",
+                 daw_screen_act_keys(s, DAW_ACT_RETURN_TRACK),
+                 DAW_SCREEN_ARR_RETURN, 0);
     break;
   case 3:
-    n = bar_item(it, n, "&Browser", "Ctrl+B", BAR_BROWSER,
-                 s->br_on ? CTUI_POPMENU_CHECKED : 0);
+    n = bar_item(it, n, "&Browser", daw_screen_act_keys(s, DAW_ACT_BROWSER),
+                 BAR_BROWSER, s->br_on ? CTUI_POPMENU_CHECKED : 0);
     n = bar_item(it, n, "&Mixer", "Tab", BAR_MIXER,
                  s->mixer ? CTUI_POPMENU_CHECKED : 0);
-    n = bar_item(it, n, "&Automation", "Shift+A", BAR_AUTOMATION,
+    n = bar_item(it, n, "&Automation",
+                 daw_screen_act_keys(s, DAW_ACT_AUTOMATION), BAR_AUTOMATION,
                  s->auto_mode ? CTUI_POPMENU_CHECKED : 0);
-    n = bar_item(it, n, "&Follow the playhead", "Ctrl+F", BAR_FOLLOW,
+    n = bar_item(it, n, "&Follow the playhead",
+                 daw_screen_act_keys(s, DAW_ACT_FOLLOW), BAR_FOLLOW,
                  s->follow ? CTUI_POPMENU_CHECKED : 0);
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     /* a window of its own's: elsewhere the terminal's or ctui-wm's */
@@ -150,7 +162,8 @@ static int build(SCREEN *s, int k) {
                                    : CTUI_POPMENU_CHECKED);
     break;
   default:
-    n = bar_item(it, n, "The &keys", "?", BAR_HELP, 0);
+    n = bar_item(it, n, "The &keys", daw_screen_act_keys(s, DAW_ACT_HELP),
+                 BAR_HELP, 0);
     break;
   }
   return n;

@@ -2,9 +2,10 @@
 
 /* The Settings view (notes/settings.md st1): File > Settings... (ctrl+,)
  * over everything -- config.json's keys under General / Audio / Look
- * (ui/settings.h), each change written into the file at once (in place,
- * the user's comments kept: io/config.h) and applied to the session where
- * it can be; the rest say they wait for the next start. */
+ * (ui/settings.h), the commands' keys under Keys (keys_view.c), each change
+ * written into the file at once (in place, the user's comments kept:
+ * io/config.h) and applied to the session where it can be; the rest say they
+ * wait for the next start. */
 
 #include "screen_internal.h"
 
@@ -14,6 +15,7 @@
 #define W_SECTIONS 14 /* the sections' column */
 #define W_LABEL 20
 #define W_MAX 96 /* the box's widest */
+#define KEYS_ROWS 12
 
 /* the box, centred: as wide as reads well, as tall as the longest
  * section with the lines under it (a row's help, the file, the keys) */
@@ -24,6 +26,10 @@ static void box(int rows, int cols, int *x0, int *y0, int *w, int *h) {
     daw_settings_first(k, &n);
     most = n > most ? n : most;
   }
+  /* the Keys section's commands want more rows than any other's: as
+   * many as the window has, up to KEYS_ROWS */
+  const int keys = rows - 8 < KEYS_ROWS ? rows - 8 : KEYS_ROWS;
+  most = keys > most ? keys : most;
   *w = cols - 8 < W_MAX ? cols - 8 : W_MAX;
   *h = most + 7;
   *x0 = (cols - *w) / 2;
@@ -67,7 +73,10 @@ static const char *theme_names[DAW_THEMES];
 
 void daw_screen_settings_open(SCREEN *s) {
   const int section = s->set.section; /* where it was left */
+  const int act = s->set.act, act_top = s->set.act_top;
   daw_settings_init(&s->set);
+  s->set.act = act;
+  s->set.act_top = act_top;
   const int n = daw_theme_list(themes, DAW_THEMES);
   for (int i = 0; i < n; i++) {
     theme_names[i] = themes[i].name;
@@ -173,6 +182,20 @@ static const char *tail(const char *v, int w) {
   return v;
 }
 
+/* where the file is, or why it isn't written */
+static void where(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_CONFIG *cfg, int x,
+                  int y, int w) {
+  char text[4200];
+  if (cfg->error[0]) {
+    snprintf(text, sizeof text, "%.3800s doesn't parse: %.300s", cfg->path,
+             cfg->error);
+  } else {
+    snprintf(text, sizeof text, "Written to %s",
+             cfg->path[0] ? cfg->path : "(no home: this session only)");
+  }
+  daw_screen_put_cut(s, c, y, x, text, w, cfg->error[0] ? &s->warn : &s->dim);
+}
+
 void daw_screen_settings_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
                               int cols) {
   int x0, y0, w, h;
@@ -196,6 +219,17 @@ void daw_screen_settings_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
   }
   const int x = x0 + W_SECTIONS + 2, iw = x0 + w - 2 - x;
   const int vx = x + W_LABEL + 1, vw = iw - W_LABEL - 13;
+  const DAW_CONFIG *cfg = daw_config_user();
+  if (s->set.section == DAW_SET_KEYS) {
+    char line[256];
+    daw_screen_keys_rows(s, c, x, y0 + 1, iw, y1 - 5 - y0);
+    daw_screen_keys_line(s, line, sizeof line);
+    daw_screen_put_cut(s, c, y1 - 4, x, line, iw, &s->dim);
+    where(s, c, cfg, x, y1 - 3, iw);
+    daw_screen_put_cut(s, c, y1 - 1, x0 + 2, daw_screen_keys_hint(s), w - 4,
+                       &s->dim);
+    return;
+  }
   int n;
   const int first = daw_settings_first(s->set.section, &n);
   for (int r = 0; r < n && y0 + 1 + r < y1 - 4; r++) {
@@ -230,17 +264,7 @@ void daw_screen_settings_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
   /* the row's line on what it does, where the file is */
   const DAW_SETTING *d = &daw_settings[s->set.cursor];
   daw_screen_put_cut(s, c, y1 - 4, x, d->help, iw, &s->dim);
-  const DAW_CONFIG *cfg = daw_config_user();
-  char where[4200];
-  if (cfg->error[0]) {
-    snprintf(where, sizeof where, "%.3800s doesn't parse: %.300s", cfg->path,
-             cfg->error);
-  } else {
-    snprintf(where, sizeof where, "Written to %s",
-             cfg->path[0] ? cfg->path : "(no home: this session only)");
-  }
-  daw_screen_put_cut(s, c, y1 - 3, x, where, iw,
-                     cfg->error[0] ? &s->warn : &s->dim);
+  where(s, c, cfg, x, y1 - 3, iw);
   daw_screen_put_cut(s, c, y1 - 1, x0 + 2,
                      s->set.typing
                          ? "Type  Enter put it in  Esc leave it"
@@ -298,6 +322,10 @@ static void typing_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
 }
 
 void daw_screen_settings_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  if (s->set.section == DAW_SET_KEYS) {
+    daw_screen_keys_key(s, k);
+    return;
+  }
   if (s->set.typing) {
     typing_key(s, k);
     return;
@@ -356,7 +384,9 @@ void daw_screen_settings_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
   if (m->action == CTUI_MOUSE_SCROLL_UP ||
       m->action == CTUI_MOUSE_SCROLL_DOWN) {
     const int up = m->action == CTUI_MOUSE_SCROLL_UP;
-    if (x > W_SECTIONS) {
+    if (x > W_SECTIONS && s->set.section == DAW_SET_KEYS) {
+      daw_screen_keys_click(s, 0, up ? -1 : 1);
+    } else if (x > W_SECTIONS) {
       step(s, up ? 1 : -1); /* the wheel on the rows: the value */
     } else {
       daw_settings_section(&s->set, up ? -1 : 1);
@@ -376,6 +406,12 @@ void daw_screen_settings_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
   if (x < W_SECTIONS) {
     if (r < DAW_SET_SECTIONS) {
       daw_settings_section(&s->set, r - s->set.section);
+    }
+    return;
+  }
+  if (s->set.section == DAW_SET_KEYS) {
+    if (r < s->set_h - 6) {
+      daw_screen_keys_click(s, r, 0);
     }
     return;
   }

@@ -2267,7 +2267,7 @@ static void test_curve(void) {
 
 static void test_help(void) {
   DAW_HELP_LINE l[DAW_HELP_MAX];
-  int n = daw_help_lines(l, DAW_HELP_MAX);
+  int n = daw_help_lines(l, DAW_HELP_MAX, NULL);
   DAW_TEST_ASSERT(n > 20 && n < DAW_HELP_MAX && l[0].header &&
                       !strcmp(l[0].what, "Transport") && !l[1].header &&
                       !strcmp(l[1].keys, "Space"),

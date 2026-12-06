@@ -25,6 +25,7 @@ that doesn't parse isn't written.
 | `quantum` | number | 256 | frames a cycle the screen asks for, 16 to 8192. `--quantum` overrides it |
 | `window` | true / false | false | start in a window of its own, as `-w`. `--terminal` overrides it |
 | `desktop_scaling` | true / false | true | in a window of its own (`-w`), the text at the desktop's scale for the screen; false draws it at 100 %, more of it fitting. View → Desktop scaling changes it for the session |
+| `keys` | object | none | the global commands' keys: `{"save": ["ctrl+w"], "play": "space", "metronome": []}`, a key or a list of up to 3 (none: the command has no key). A key is written as the help writes it, case aside: `ctrl+shift+s`, `alt+=`, `shift+f9`, `T` (shift+t), `?`; names `space`, `tab`, `enter`, `esc`, `del`, `backspace`, `home`, `end`, `pgup`, `pgdn`, `up`, `down`, `left`, `right`, `f1` to `f12`. The commands and their defaults: [keys.md](keys.md#the-commands-configjson-rebinds). An unknown command or a key that isn't one is said at the start and skipped |
 
 ```json
 {

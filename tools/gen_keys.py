@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""docs/keys.md from the tables in src/ui/help.c, what `?` shows on the screen.
+"""docs/keys.md from the tables in src/ui/help.c, what `?` shows on the screen,
+and the commands config.json's "keys" rebinds from src/ui/actions.c.
 
   tools/gen_keys.py [--check]
 
@@ -13,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "src/ui/help.c"
+ACTIONS = ROOT / "src/ui/actions.c"
 TARGET = ROOT / "docs/keys.md"
 
 TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|/\*.*?\*/|//[^\n]*|[{},]|\S', re.S)
@@ -25,10 +27,13 @@ def c_string(token):
 
 
 def items(body, name):
-    """A table's {"keys", "what"} rows from the text between its braces."""
+    """A table's {"keys", "what"} rows from the text between its braces; a
+    third field (the row's command, A1(SAVE)) is the screen's, skipped."""
     rows, fields, text, depth = [], [], None, 0
     for token in TOKEN.findall(body):
         if token.startswith(("/*", "//")):
+            continue
+        if depth == 1 and len(fields) == 2 and text is None and token != "}":
             continue
         if token.startswith('"'):
             text = (text or "") + c_string(token)
@@ -77,7 +82,23 @@ def keys_cell(keys):
     return ", ".join("`" + part.replace("|", "\\|") + "`" for part in parts)
 
 
-def markdown(source):
+def actions(source):
+    """daw_actions[]'s rows: (name, label, arrange, [default keys])."""
+    body = re.search(r"const DAW_ACTION daw_actions\[DAW_ACTS\] = \{(.*?)\n\};",
+                     source, re.S)
+    if not body:
+        sys.exit(f"{ACTIONS}: no daw_actions")
+    rows = []
+    for m in re.finditer(r"\[DAW_ACT_\w+\]\s*=\s*\{(.*?)\}\s*\}", body.group(1), re.S):
+        strings = [c_string(t) for t in re.findall(r'"(?:[^"\\]|\\.)*"', m.group(1))]
+        arrange = re.search(r'"\s*,\s*([01])\s*,', m.group(1))
+        if len(strings) < 2 or not arrange:
+            sys.exit(f"{ACTIONS}: a row I can't read: {m.group(0)[:60]}")
+        rows.append((strings[0], strings[1], arrange.group(1) == "1", strings[2:]))
+    return rows
+
+
+def markdown(source, acts):
     """The whole page."""
     table = tables(source)
     out = [
@@ -93,6 +114,22 @@ def markdown(source):
         out += [f"## {title}", "", "| Keys | What |", "| --- | --- |"]
         out += [f"| {keys_cell(k)} | {cell(w)} |" for k, w in table[name]]
         out.append("")
+    out += [
+        "## The commands config.json rebinds",
+        "",
+        "Generated from src/ui/actions.c. config.json's `\"keys\"` gives a command"
+        " its keys in place of these (`\"keys\": {\"save\": [\"ctrl+w\"],"
+        " \"metronome\": []}`), and so does the Settings' Keys section; the menus"
+        " and `?` show them. Keys inside a view (the roll's, a dialog's) aren't"
+        " commands: they stay as above.",
+        "",
+        "| Command | What | Keys |",
+        "| --- | --- | --- |",
+    ]
+    for name, label, arrange, keys in acts:
+        what = cell(label) + (" (the Arrangement)" if arrange else "")
+        out.append(f"| `{name}` | {what} | {keys_cell('  '.join(keys))} |")
+    out.append("")
     return "\n".join(out[:-1]) + "\n"
 
 
@@ -100,7 +137,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    text = markdown(SOURCE.read_text(encoding="utf-8"))
+    text = markdown(SOURCE.read_text(encoding="utf-8"),
+                    actions(ACTIONS.read_text(encoding="utf-8")))
     if not args.check:
         TARGET.write_text(text, encoding="utf-8")
     elif not TARGET.exists() or TARGET.read_text(encoding="utf-8") != text:

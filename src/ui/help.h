@@ -5,8 +5,10 @@
  * section, a header line each, in two columns when one is too tall for
  * the window, scrolled when even two are. No drawing here (screen.c
  * draws it, the suites check it): the lines, where the second column
- * starts, the box's size. The keys are fixed (no keymap yet), so the
- * lines are static. */
+ * starts, the box's size. The rows of the global commands (ui/actions.h)
+ * follow their keys; the rest are fixed. */
+
+#include "actions.h"
 
 #define DAW_HELP_MAX 400
 #define DAW_HELP_KEYS 24
@@ -18,8 +20,10 @@ typedef struct {
   const char *what;         /* static */
 } DAW_HELP_LINE;
 
-/* the lines, sections in order (a header, its keys); their count */
-int daw_help_lines(DAW_HELP_LINE *out, int cap);
+/* the lines, sections in order (a header, its keys); their count. km: the
+ * global commands' keys -- a row of one that's rebound shows its keys --
+ * or NULL (every row as written) */
+int daw_help_lines(DAW_HELP_LINE *out, int cap, const DAW_ACTMAP *km);
 
 /* where a second column starts: the header that evens the two columns'
  * heights best (the taller as short as can be); n when there's none */

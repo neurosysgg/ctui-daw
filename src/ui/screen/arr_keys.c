@@ -5,17 +5,109 @@
 
 /* --- keys --------------------------------------------------------------- */
 
+/* an Arrangement's command (ui/actions.h) run: 1, 0 for none */
+static int command(SCREEN *s, int act) {
+  DAW_ARR_VIEW *v = &s->view;
+  switch (act) {
+  case DAW_ACT_COPY:
+  case DAW_ACT_CUT:
+    daw_screen_copy_clip(s, act == DAW_ACT_CUT);
+    return 1;
+  case DAW_ACT_MUTE_CLIP: /* Ableton's clip activator */
+    daw_screen_mute_clip(s);
+    return 1;
+  case DAW_ACT_PASTE:
+    daw_screen_paste(s);
+    return 1;
+  case DAW_ACT_DUPLICATE:
+    daw_screen_duplicate(s);
+    return 1;
+  case DAW_ACT_SPLIT:
+    daw_screen_do_split(s);
+    return 1;
+  case DAW_ACT_NEW_CLIP:
+    daw_screen_new_clip(s);
+    return 1;
+  case DAW_ACT_AUDIO_TRACK:
+  case DAW_ACT_MIDI_TRACK:
+    daw_screen_new_track(s, act == DAW_ACT_MIDI_TRACK ? DAW_TRACK_MIDI
+                                                      : DAW_TRACK_AUDIO);
+    return 1;
+  case DAW_ACT_RETURN_TRACK: /* Ableton's ctrl+alt+T */
+    daw_screen_new_return(s);
+    return 1;
+  case DAW_ACT_GROUP:
+    daw_screen_group(s);
+    return 1;
+  case DAW_ACT_RENAME:
+    daw_screen_begin_rename(s);
+    return 1;
+  case DAW_ACT_ARM:
+    daw_screen_arm_selected(s);
+    return 1;
+  case DAW_ACT_MONITOR:
+    daw_screen_monitor_next(s, s->track);
+    return 1;
+  case DAW_ACT_INPUTS:
+    daw_screen_open_inputs(s, s->track);
+    return 1;
+  case DAW_ACT_LOOP:
+    daw_screen_loop_toggle(s, 0);
+    return 1;
+  case DAW_ACT_TAKES:
+    daw_screen_takes_toggle(s);
+    return 1;
+  case DAW_ACT_FOLLOW:
+    s->follow = !s->follow;
+    snprintf(s->msg, sizeof s->msg, "Follow the playhead: %s",
+             s->follow ? "on" : "off");
+    return 1;
+  case DAW_ACT_WAVE_LOG:
+    daw_screen_wave_log(s);
+    return 1;
+  case DAW_ACT_LANE_FIT:
+    daw_screen_lane_fit(s);
+    return 1;
+  case DAW_ACT_AUTO_ZOOM:
+    s->p->lane_zoom = !s->p->lane_zoom;
+    s->reveal = 1;
+    snprintf(s->msg, sizeof s->msg, "Auto Zoom: %s",
+             s->p->lane_zoom ? "the selected track enlarged" : "off");
+    return 1;
+  case DAW_ACT_ROWS_FEWER:
+  case DAW_ACT_ROWS_MORE:
+    daw_screen_track_rows(s, act == DAW_ACT_ROWS_MORE ? 1 : -1);
+    return 1;
+  case DAW_ACT_LANES_LOWER:
+  case DAW_ACT_LANES_TALLER:
+    s->fit_back = 0;
+    daw_screen_lane_h(s, v->lane_h + (act == DAW_ACT_LANES_TALLER ? 1 : -1),
+                      -1);
+    s->reveal = 1;
+    return 1;
+  case DAW_ACT_ZOOM_OUT:
+  case DAW_ACT_ZOOM_IN: {
+    int col = daw_arr_tick_col(v, s->cursor);
+    col = col < 0 || col >= s->tl_w ? s->tl_w / 2 : col;
+    daw_arr_zoom(v, act == DAW_ACT_ZOOM_IN ? 1 : -1, col);
+    return 1;
+  }
+  default:
+    return 0;
+  }
+}
+
 int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   DAW_TRACK *t = daw_screen_track(s);
   const int shift = (k->mods & CTUI_MOD_SHIFT) != 0;
   const int alt = (k->mods & CTUI_MOD_ALT) != 0;
   const int ctrl = (k->mods & CTUI_MOD_CTRL) != 0;
   DAW_ARR_VIEW *v = &s->view;
-  if (k->type == CTUI_KEY_CHAR && k->ch == 'A') {
+  if (s->act == DAW_ACT_AUTOMATION) {
     daw_screen_auto_toggle(s); /* Ableton's automation mode */
     return 1;
   }
-  if (k->type == CTUI_KEY_CHAR && k->ch == 't' && alt && !ctrl) {
+  if (s->act == DAW_ACT_TEMPO_LANE) {
     daw_screen_tempo_lane_toggle(s);
     return 1;
   }
@@ -27,6 +119,9 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   }
   if (daw_screen_range_key(s, k)) {
     return 1; /* the time selection's */
+  }
+  if (s->act >= 0 && daw_actions[s->act].arrange && command(s, s->act)) {
+    return 1;
   }
   switch (k->type) {
   case CTUI_KEY_UP:
@@ -144,111 +239,6 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       daw_screen_delete_clip(s);
     }
     return 1;
-  case 0x03: /* ctrl+C */
-  case 0x18: /* ctrl+X */
-    daw_screen_copy_clip(s, k->ch == 0x18);
-    return 1;
-  case '0': /* Ableton's clip activator */
-    daw_screen_mute_clip(s);
-    return 1;
-  case 0x16: /* ctrl+V */
-    daw_screen_paste(s);
-    return 1;
-  case 0x04: /* ctrl+D */
-    daw_screen_duplicate(s);
-    return 1;
-  case 0x05: /* ctrl+E */
-    daw_screen_do_split(s);
-    return 1;
-  case 0x0d: /* ctrl+shift+M (kitty's: ctrl+M alone is Enter elsewhere) */
-    if (shift) {
-      daw_screen_new_clip(s);
-    }
-    return 1;
-  case 0x14: /* ctrl+T, ctrl+shift+T; ctrl+alt+T a return (Ableton's) */
-    if (k->mods & CTUI_MOD_ALT) {
-      daw_screen_new_return(s);
-    } else {
-      daw_screen_new_track(s, shift ? DAW_TRACK_MIDI : DAW_TRACK_AUDIO);
-    }
-    return 1;
-  case 0x07: /* ctrl+G */
-    daw_screen_group(s);
-    return 1;
-  case 0x12: /* ctrl+R; ctrl+shift+R arms the tracks selected */
-    if (shift) {
-      daw_screen_arm_selected(s);
-    } else {
-      daw_screen_begin_rename(s);
-    }
-    return 1;
-  case 0x0f: /* ctrl+shift+O: the track's monitoring */
-    if (shift) {
-      daw_screen_monitor_next(s, s->track);
-    }
-    return 1;
-  case 0x09: /* ctrl+shift+I (kitty's: ctrl+I alone is Tab elsewhere) */
-    if (shift) {
-      daw_screen_open_inputs(s, s->track);
-    }
-    return 1;
-  case 0x0c: /* ctrl+L */
-    daw_screen_loop_toggle(s, 0);
-    return 1;
-  case 0x15: /* ctrl+alt+U: the take lanes */
-    if (alt) {
-      daw_screen_takes_toggle(s);
-    }
-    return 1;
-  case 0x06: /* ctrl+F */
-    s->follow = !s->follow;
-    snprintf(s->msg, sizeof s->msg, "Follow the playhead: %s",
-             s->follow ? "on" : "off");
-    return 1;
-  case 'g':
-  case 'G':
-    if (!alt) {
-      return 0;
-    }
-    daw_screen_wave_log(s);
-    return 1;
-  case 'h':
-  case 'H':
-    if (!alt) {
-      return 0;
-    }
-    daw_screen_lane_fit(s);
-    return 1;
-  case 'z':
-  case 'Z':
-    if (!alt) {
-      return 0;
-    }
-    s->p->lane_zoom = !s->p->lane_zoom;
-    s->reveal = 1;
-    snprintf(s->msg, sizeof s->msg, "Auto Zoom: %s",
-             s->p->lane_zoom ? "the selected track enlarged" : "off");
-    return 1;
-  case '-':
-  case '_':
-  case '=':
-  case '+': {
-    const int in = k->ch == '=' || k->ch == '+';
-    if (alt && (k->ch == '+' || k->ch == '_' || shift)) {
-      daw_screen_track_rows(s, in ? 1 : -1);
-      return 1;
-    }
-    if (alt) {
-      s->fit_back = 0;
-      daw_screen_lane_h(s, v->lane_h + (in ? 1 : -1), -1);
-      s->reveal = 1;
-      return 1;
-    }
-    int col = daw_arr_tick_col(v, s->cursor);
-    col = col < 0 || col >= s->tl_w ? s->tl_w / 2 : col;
-    daw_arr_zoom(v, in ? 1 : -1, col);
-    return 1;
-  }
   default:
     return 0;
   }

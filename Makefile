@@ -333,8 +333,9 @@ $(BUILD)/obj/src/io/plugins/vst3scan.o $(BUILD)/obj/src/io/livehint.o \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
-# the themes' files, in ctui's JSON
-$(BUILD)/obj/src/ui/theme.o: src/ui/theme.c
+# the themes' files and config.json's keys, in ctui's JSON
+$(BUILD)/obj/src/ui/theme.o $(BUILD)/obj/src/ui/actions.o: \
+  $(BUILD)/obj/src/ui/%.o: src/ui/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
@@ -440,8 +441,8 @@ ZIP_SUITES = $(patsubst %,$(BUILD)/test/%$(EXE),dawproject_test plugins_test \
 $(ZIP_SUITES): CFLAGS += $(SCREEN_CFLAGS)
 $(ZIP_SUITES): tests/zip_write.h
 # the config file's suite reads it with ctui's JSON
-$(BUILD)/test/config_test$(EXE) $(BUILD)/test/theme_test$(EXE): \
-  CFLAGS += $(SCREEN_CFLAGS)
+$(BUILD)/test/config_test$(EXE) $(BUILD)/test/theme_test$(EXE) \
+  $(BUILD)/test/actions_test$(EXE): CFLAGS += $(SCREEN_CFLAGS)
 
 # ctui as an archive for the suites: the presets' JSON (src/import/
 # preset.c) pulls in only what it needs
@@ -684,7 +685,7 @@ uninstall:
 	  $(DESTDIR)$(PREFIX)/share/doc/ctui-daw \
 	  $(DESTDIR)$(PREFIX)/share/man/man1/ctui-daw.1
 
-# `make docs`: what's generated in docs/ (keys from help.c, the devices'
+# `make docs`: what's generated in docs/ (keys from help.c and actions.c, the devices'
 # tables from their types); `make check` fails on a page out of date
 docs: all
 	tools/gen_keys.py

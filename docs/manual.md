@@ -86,12 +86,25 @@ In a terminal or in ctui-wm, the text size is theirs and the entry is greyed out
 **File → Settings...** (`ctrl+,`) lists what [config.json](config.md) can set,
 under General (autosave, the projects folder, the SysEx gap), Audio (the driver,
 the buffer size, threads, rendering ahead, the record offset) and Look (the theme,
-the look, desktop scaling, opening in a window). A theme is a look and the DAW's
+the look, desktop scaling, opening in a window) and Keys (the global commands'
+keys). A theme is a look and the DAW's
 own colours together; [config.md](config.md#themes) has the built-ins and how to
 make your own. `↑ ↓` picks a row, `← →` changes it
 (shift: ten steps), Enter types a value or flips one, Del puts it back to its
 default, Tab moves to the next section, Esc closes it. The wheel over a row changes
 it too.
+
+Keys lists the commands that work anywhere or across the Arrangement (play,
+save, undo, the views, the tracks' and clips' edits: [keys.md](keys.md#the-commands-configjson-rebinds)
+has them). Enter on one, then a key, gives it that key in place of its own;
+`+` (or Insert) adds a key beside them. A key another command has is said first:
+a second Enter takes it from that command, Esc leaves it. Del puts a command's
+keys back, Backspace leaves it with none. The menus and `?` show the keys as
+they are. A command on a plain character (a letter, a digit, a symbol) waits
+for the part with the keys: its own key of that character comes first. While
+the computer keyboard plays notes, its letters are notes, and of the other
+plain characters only play, the tempo, the keyboard, the track keys' and the help's
+commands take one. Keys inside a view stay as they are.
 
 A change is written to config.json at once, only that key's text: your comments
 and the rest of the file stay as they are, and the file before the change is kept

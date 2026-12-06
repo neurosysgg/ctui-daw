@@ -1,10 +1,21 @@
 #include "help.h"
 
 #include <stdio.h>
+#include <string.h>
 
+/* act: the global command(s) the row's keys are (A1, A2), whose keys it
+ * shows instead once they're rebound; 0 for a view's own keys */
 typedef struct {
   const char *keys, *what;
+  int act;
 } ITEM;
+
+/* a row without act is a view's: zero, as C has it */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+
+#define A1(x) (DAW_ACT_##x + 1)
+#define A2(x, y) (A1(x) | A1(y) << 8)
 
 typedef struct {
   const char *name;
@@ -13,12 +24,12 @@ typedef struct {
 } SECTION;
 
 static const ITEM TRANSPORT[] = {
-    {"Space", "Play from the cursor / stop"},
-    {"shift+Space", "Play on from where it stopped"},
+    {"Space", "Play from the cursor / stop", A1(PLAY)},
+    {"shift+Space", "Play on from where it stopped", A1(PLAY_ON)},
     {"click ▶ ● ♩", "Play / stop, record, the metronome"},
     {"click the ruler", "The playhead (and the cursor) there"},
     {"shift+T  click the BPM",
-     "Type the tempo and / or meter (\"128\", \"6/8\")"},
+     "Type the tempo and / or meter (\"128\", \"6/8\")", A1(TEMPO)},
     {"drag  wheel the BPM",
      "The tempo (a BPM a column / step; shift: a tenth)"},
     {"wheel the meter", "Its beats a bar; a click types it"},
@@ -47,23 +58,26 @@ static const ITEM ARRANGE[] = {
     {"drag a clip", "Move it (onto another track too; alt: off the grid)"},
     {"drag its edge", "Trim it (its notes / audio stay: drag it out)"},
     {"drag ■ ○ (selected)", "An audio clip's fade: its length, its curve"},
-    {"ctrl+D", "Duplicate the clip after itself"},
-    {"ctrl+C ctrl+X", "Copy / cut the clip"},
-    {"ctrl+V", "Paste it at the cursor (again: after it)"},
-    {"ctrl+E", "Split the clip at the cursor"},
-    {"ctrl+shift+M", "A new MIDI clip, a bar long"},
+    {"ctrl+D", "Duplicate the clip after itself", A1(DUPLICATE)},
+    {"ctrl+C ctrl+X", "Copy / cut the clip", A2(COPY, CUT)},
+    {"ctrl+V", "Paste it at the cursor (again: after it)", A1(PASTE)},
+    {"ctrl+E", "Split the clip at the cursor", A1(SPLIT)},
+    {"ctrl+shift+M", "A new MIDI clip, a bar long", A1(NEW_CLIP)},
     {"Del", "Delete the clip"},
-    {"0", "Mute / unmute the clip (kept, not played)"},
-    {"ctrl+L", "Loop the clip (or its bar) / off"},
-    {"- =", "Zoom out / in (ctrl+wheel: at the pointer)"},
-    {"alt+- alt+=", "Lanes lower / taller (ctrl+shift+wheel: at the pointer)"},
-    {"alt+H", "Lanes as tall as shows every track / back"},
-    {"alt+shift+- =", "The selected tracks lower / taller"},
-    {"alt+Z", "Auto Zoom: the selected track enlarged / off"},
+    {"0", "Mute / unmute the clip (kept, not played)", A1(MUTE_CLIP)},
+    {"ctrl+L", "Loop the clip (or its bar) / off", A1(LOOP)},
+    {"- =", "Zoom out / in (ctrl+wheel: at the pointer)",
+     A2(ZOOM_OUT, ZOOM_IN)},
+    {"alt+- alt+=", "Lanes lower / taller (ctrl+shift+wheel: at the pointer)",
+     A2(LANES_LOWER, LANES_TALLER)},
+    {"alt+H", "Lanes as tall as shows every track / back", A1(LANE_FIT)},
+    {"alt+shift+- =", "The selected tracks lower / taller",
+     A2(ROWS_FEWER, ROWS_MORE)},
+    {"alt+Z", "Auto Zoom: the selected track enlarged / off", A1(AUTO_ZOOM)},
     {"alt+wheel  alt+G", "Waveforms taller / lower, by dB or linear"},
     {"drag a header's edge", "The track lower / taller"},
     {"wheel", "Scroll the lanes (shift, a tilt: along)"},
-    {"ctrl+F", "Follow the playhead on / off"},
+    {"ctrl+F", "Follow the playhead on / off", A1(FOLLOW)},
     {"Tab", "The Mixer in its place / back"},
     {"right click", "A clip's, a lane's, a header's menu (a strip's too)"},
     {"double click a lane", "A MIDI clip there, a bar long (an audio track: "
@@ -86,7 +100,8 @@ static const ITEM ARRANGE[] = {
 };
 
 static const ITEM AUTOMATION[] = {
-    {"shift+A", "Automation on / off: each track's lane over its clips"},
+    {"shift+A", "Automation on / off: each track's lane over its clips",
+     A1(AUTOMATION)},
     {"shift+E", "The track's next lane (volume, pan, those with points)"},
     {"alt+E  click its name", "A menu of the track's lanes: each device's"},
     {"(a knob's focus)", "Its lane the track's (the Mixer's: what alt+↑ ↓ "
@@ -107,14 +122,16 @@ static const ITEM AUTOMATION[] = {
     {"double click", "A point out; on ○ the tension back to none"},
     {"right click ○  the line", "The segment's curve type, its tension reset"},
     {"right click a point", "Delete point; its segment's curve type"},
-    {"shift+R  click ↺", "Overridden automation back on (a knob moved by hand "
-                         "overrides its lane)"},
+    {"shift+R  click ↺",
+     "Overridden automation back on (a knob moved by hand "
+     "overrides its lane)",
+     A1(REENABLE)},
     {"alt+F9  click ∿", "Automation Arm: knobs moved while recording (F9) "
                         "write their lanes"},
 };
 
 static const ITEM TEMPO_LANE[] = {
-    {"alt+T  menus", "The tempo lane under the ruler on / off"},
+    {"alt+T  menus", "The tempo lane under the ruler on / off", A1(TEMPO_LANE)},
     {"click  drag", "A tempo point made / moved (alt: off the grid; shift: "
                     "hundredths)"},
     {"double click", "A point out (the first stays)"},
@@ -147,7 +164,7 @@ static const ITEM MIXER[] = {
 
 static const ITEM ROLL[] = {
     {"Enter  double click", "A clip's notes under the Arrangement"},
-    {"shift+Tab", "The notes / the devices"},
+    {"shift+Tab", "The notes / the devices", A1(DETAIL)},
     {"↑ ↓ ← →", "The cursor: a pitch, a grid step (ctrl+← →: notes)"},
     {"Enter", "A note at the cursor / the one there out"},
     {"shift+arrows", "Move the notes selected (else the cursor's)"},
@@ -212,14 +229,15 @@ static const ITEM AUDIO[] = {
 };
 
 static const ITEM ARRANGE_TRACKS[] = {
-    {"ctrl+T", "A new audio track after the selected one"},
-    {"ctrl+alt+M", "A new MIDI track after the selected one"},
-    {"ctrl+alt+T", "A new return track (A, B, ...: after them all)"},
-    {"ctrl+G", "The tracks selected into a group"},
+    {"ctrl+T", "A new audio track after the selected one", A1(AUDIO_TRACK)},
+    {"ctrl+alt+M", "A new MIDI track after the selected one", A1(MIDI_TRACK)},
+    {"ctrl+alt+T", "A new return track (A, B, ...: after them all)",
+     A1(RETURN_TRACK)},
+    {"ctrl+G", "The tracks selected into a group", A1(GROUP)},
     {"ctrl+alt+↑ ↓", "The tracks selected moved (or drag one's name)"},
     {"alt+← →", "The device in focus moved (or drag its title)"},
     {"Enter  click ▾", "Fold / unfold a group"},
-    {"ctrl+R", "Rename the track"},
+    {"ctrl+R", "Rename the track", A1(RENAME)},
     {"ctrl+Del", "Delete the tracks selected"},
     {"ctrl+click", "One more track selected, or one less (either button)"},
     {"alt+click", "A run of tracks (shift+click where the terminal passes it)"},
@@ -227,30 +245,32 @@ static const ITEM ARRANGE_TRACKS[] = {
 };
 
 static const ITEM RECORD[] = {
-    {"click ●  ctrl+alt+R", "Arm the track (the others off; ctrl+click: more)"},
-    {"click Auto  ctrl+alt+O", "Monitoring: Auto / In / Off"},
-    {"click its input  ctrl+shift+I", "Its input: a source's channel or pair"},
+    {"click ●  ctrl+alt+R", "Arm the track (the others off; ctrl+click: more)",
+     A1(ARM)},
+    {"click Auto  ctrl+alt+O", "Monitoring: Auto / In / Off", A1(MONITOR)},
+    {"click its input  ctrl+shift+I", "Its input: a source's channel or pair",
+     A1(INPUTS)},
     {"(armed)", "Its meter shows the input"},
     {"(MIDI) its input", "A port and channel, All ins, the keyboard, none"},
     {"(MIDI, armed or In)", "Its input plays it, selected or not"},
     {"(no MIDI armed)", "The selected MIDI track plays its input"},
     {"(none armed)", "The selected MIDI track records (its ● lit)"},
-    {"F9  click ●", "Record: the armed tracks (playing: from now)"},
+    {"F9  click ●", "Record: the armed tracks (playing: from now)", A1(RECORD)},
     {"Edit > SysEx...", "A synth's dump received, saved as a .syx"},
     {"(SysEx box) ↑ ↓", "The port: listened to, or sent to"},
     {"(SysEx box) + -", "Sending: the gap between messages, 5 ms"},
     {"(SysEx box) Enter", "Save the dump (named) / send the .syx"},
     {"(SysEx box) c", "The .syx into the open clip at the roll's cursor"},
-    {"shift+F9", "Count-in: off / 1 bar / 2 bars"},
-    {"ctrl+F9", "Punch: keep only what's inside the loop brace"},
-    {"ctrl+alt+U", "Take lanes: a loop's passes, takes over clips"},
+    {"shift+F9", "Count-in: off / 1 bar / 2 bars", A1(COUNT_IN)},
+    {"ctrl+F9", "Punch: keep only what's inside the loop brace", A1(PUNCH)},
+    {"ctrl+alt+U", "Take lanes: a loop's passes, takes over clips", A1(TAKES)},
     {"Enter  click (a take)", "Comp: that take into the track there"},
     {"ctrl+Enter  drag", "... a grid step (the cursor on) / a range"},
     {"Del  ctrl+Del (a take)", "Its clip there / the take lane"},
 };
 
 static const ITEM KEYBOARD[] = {
-    {"shift+M", "The keyboard on / off (its letters play)"},
+    {"shift+M", "The keyboard on / off (its letters play)", A1(KEYBOARD)},
     {"A S D F … '", "White keys, from the octave's C"},
     {"w e t y u o p", "Black keys"},
     {"z x", "Octave down / up"},
@@ -258,7 +278,7 @@ static const ITEM KEYBOARD[] = {
 };
 
 static const ITEM KNOBS[] = {
-    {"F6  click", "The devices take the keys"},
+    {"F6  click", "The devices take the keys", A1(PANE)},
     {"Tab →", "Next knob"},
     {"←", "Previous knob"},
     {"↑ ↓", "Step it (shift: finer)"},
@@ -337,7 +357,7 @@ static const ITEM FM_VIEW[] = {
 };
 
 static const ITEM TRACKS[] = {
-    {"[ ]", "Previous / next track"},
+    {"[ ]", "Previous / next track", A2(TRACK_PREV, TRACK_NEXT)},
     {"click", "A track, its M / S"},
     {"a", "An empty track: an instrument first"},
     {"click ●", "A device on / off"},
@@ -348,7 +368,7 @@ static const ITEM TRACKS[] = {
 };
 
 static const ITEM BROWSER[] = {
-    {"ctrl+B", "The browser: open, its keys, closed"},
+    {"ctrl+B", "The browser: open, its keys, closed", A1(BROWSER)},
     {"↑ ↓ PgUp PgDn", "Move through it"},
     {"Enter → ←", "Open a folder; up (also Backspace)"},
     {"Enter", "Load: a clip, a pad's sample, else a track"},
@@ -371,7 +391,7 @@ static const ITEM BROWSER[] = {
 };
 
 static const ITEM KEYS_OFF[] = {
-    {"o", "Metronome on / off"},
+    {"o", "Metronome on / off", A1(METRONOME)},
     {"b", "The knob's device on / off"},
     {"a", "Add an effect after the knob's device"},
     {"a, then → ←", "The picker: a category unfolded, folded"},
@@ -390,8 +410,8 @@ static const ITEM KEYS_OFF[] = {
     {"k", "Its sidechain: from the next track; a MIDI Out's port"},
     {"shift+K", "Its sidechain: post FX / post mixer; an External "
                 "Instrument's input"},
-    {"m s", "Mute / solo the track"},
-    {"q", "Quit"},
+    {"m s", "Mute / solo the track", A2(MUTE, SOLO)},
+    {"q", "Quit", A1(QUIT)},
 };
 
 static const ITEM MACROS[] = {
@@ -405,13 +425,15 @@ static const ITEM MACROS[] = {
 };
 
 static const ITEM PROJECT[] = {
-    {"ctrl+Z", "Undo"},
-    {"ctrl+Y ctrl+shift+Z", "Redo"},
-    {"ctrl+S", "Save (the first time: asks for its folder)"},
-    {"ctrl+alt+S", "Save in another folder"},
-    {"ctrl+O", "The projects: open one, p pack it"},
-    {"ctrl+alt+E", "Export audio: the song or the loop, WAV / FLAC, "
-                   "stems, normalized"},
+    {"ctrl+Z", "Undo", A1(UNDO)},
+    {"ctrl+Y ctrl+shift+Z", "Redo", A1(REDO)},
+    {"ctrl+S", "Save (the first time: asks for its folder)", A1(SAVE)},
+    {"ctrl+alt+S", "Save in another folder", A1(SAVE_AS)},
+    {"ctrl+O", "The projects: open one, p pack it", A1(PROJECTS)},
+    {"ctrl+alt+E",
+     "Export audio: the song or the loop, WAV / FLAC, "
+     "stems, normalized",
+     A1(EXPORT)},
     {"File > Export MIDI...", "The song or the loop as a .mid"},
     {"(a MIDI clip's menu) Export MIDI...", "That clip as a .mid"},
     {"File > Project info...", "The song's title, artist, genre...: tags "
@@ -419,12 +441,16 @@ static const ITEM PROJECT[] = {
 };
 
 static const ITEM WINDOW[] = {
-    {"?", "These keys"},
+    {"?", "These keys", A1(HELP)},
     {"F10  click a title", "The menu bar; ← → its menus"},
-    {"ctrl+,  File > Settings...", "The settings: autosave, audio, the look "
-                                   "(written to config.json)"},
-    {"ctrl+Q", "Quit (unsaved changes: asked once)"},
+    {"ctrl+,  File > Settings...",
+     "The settings: autosave, audio, the look "
+     "(written to config.json)",
+     A1(SETTINGS)},
+    {"ctrl+Q", "Quit (unsaved changes: asked once)", A1(QUIT)},
 };
+
+#pragma GCC diagnostic pop
 
 #define SEC(name, items) {name, items, (int)(sizeof items / sizeof *items)}
 
@@ -453,16 +479,40 @@ static const SECTION SECTIONS[] = {
     SEC("The window", WINDOW),
 };
 
-int daw_help_lines(DAW_HELP_LINE *out, int cap) {
+/* a row's command(s) not at their defaults */
+static int rebound(const DAW_ACTMAP *km, int act) {
+  for (; act; act >>= 8) {
+    if (!daw_actmap_is_default(km, (act & 0xff) - 1)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* the row's command(s) keys as they are ("—" for none) */
+static void keys_of(const DAW_ACTMAP *km, int act, char *out, size_t cap) {
+  out[0] = '\0';
+  for (; act; act >>= 8) {
+    char one[64];
+    daw_actmap_text(km, (act & 0xff) - 1, 0, one, sizeof one);
+    const size_t at = strlen(out);
+    snprintf(out + at, cap - at, "%s%s", at ? "  " : "", one[0] ? one : "—");
+  }
+}
+
+int daw_help_lines(DAW_HELP_LINE *out, int cap, const DAW_ACTMAP *km) {
   int n = 0;
   for (size_t s = 0; s < sizeof SECTIONS / sizeof *SECTIONS; s++) {
     if (n < cap) {
       out[n++] = (DAW_HELP_LINE){.header = 1, .what = SECTIONS[s].name};
     }
     for (int i = 0; i < SECTIONS[s].count && n < cap; i++) {
-      out[n] = (DAW_HELP_LINE){.what = SECTIONS[s].items[i].what};
-      snprintf(out[n].keys, sizeof out[n].keys, "%s",
-               SECTIONS[s].items[i].keys);
+      const ITEM *it = &SECTIONS[s].items[i];
+      out[n] = (DAW_HELP_LINE){.what = it->what};
+      snprintf(out[n].keys, sizeof out[n].keys, "%s", it->keys);
+      if (km && rebound(km, it->act)) {
+        keys_of(km, it->act, out[n].keys, sizeof out[n].keys);
+      }
       n++;
     }
   }

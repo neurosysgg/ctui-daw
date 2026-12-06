@@ -7,7 +7,7 @@
 #include <strings.h>
 
 const char *const daw_set_section_names[DAW_SET_SECTIONS] = {"General", "Audio",
-                                                             "Look"};
+                                                             "Look", "Keys"};
 
 /* step 0: a number doubled and halved (the quantum) */
 const DAW_SETTING daw_settings[] = {
@@ -144,6 +144,7 @@ void daw_settings_reset(DAW_SETTINGS *st, int i) {
 
 void daw_settings_init(DAW_SETTINGS *st) {
   memset(st, 0, sizeof *st);
+  st->taker = -1;
   for (int i = 0; i < daw_settings_n; i++) {
     daw_settings_reset(st, i);
     memcpy(st->choices[i], daw_settings[i].choices, sizeof st->choices[i]);

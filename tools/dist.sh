@@ -5,6 +5,15 @@
 set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+# the pinned commits, and only what's committed
+if git submodule status --recursive | grep -q '^[-+U]'; then
+  echo "dist: a submodule isn't at its pinned commit (git submodule status)" >&2
+  exit 1
+fi
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "dist: tracked files have changes not committed (git status)" >&2
+  exit 1
+fi
 version=$(sed -n 's/^#define DAW_VERSION "\(.*\)"/\1/p' src/version.h)
 name=ctui-daw-$version
 tmp=$(mktemp -d)

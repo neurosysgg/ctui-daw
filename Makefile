@@ -679,11 +679,11 @@ uninstall:
 # tables from their types); `make check` fails on a page out of date
 docs: all
 	tools/gen_keys.py
-	tools/gen_devices.py
+	tools/gen_devices.py --build $(BUILD)
 
 docs-check: all
 	tools/gen_keys.py --check
-	tools/gen_devices.py --check
+	tools/gen_devices.py --check --build $(BUILD)
 
 # `make dist`: the release's source, submodules in it (GitHub's own archives
 # leave them out)
@@ -691,11 +691,12 @@ dist:
 	tools/dist.sh
 
 clean:
-	rm -rf build build-* ctui-daw ctui-daw-vst3
+	rm -rf build build-* ctui-daw ctui-daw-vst3 ctui-daw.exe ctui-daw-vst3.exe \
+	  compile_commands.json
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
 FORCE:
 
-.PHONY: FORCE docs docs-check install uninstall dist fuzz all test test-pw test-wine winhost boundary format clean screens check lint coverage \
+.PHONY: FORCE docs docs-check install uninstall dist fuzz all test test-pw test-wine test-x dirt winhost boundary format clean screens check lint coverage \
 	genproj bench

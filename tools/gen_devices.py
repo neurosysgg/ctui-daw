@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The parameter tables in docs/devices.md, from the device table itself.
 
-  tools/gen_devices.py [--check]
+  tools/gen_devices.py [--check] [--build DIR]
 
 A small C program (below) is linked with the engine's objects (`make` first)
 and prints every built-in type as JSON: this script only lays that out. The
@@ -101,17 +101,16 @@ COLLAPSE_BY_TYPE = {
 }
 
 
-def dump():
-    """Every built-in type, from the engine's objects."""
+def dump(build):
+    """Every built-in type, from the engine's objects in build/obj."""
+    obj = ROOT / build / "obj"
     objects = [
-        str(p)
-        for top in ("build/obj/src/engine", "build/obj/udsp")
-        for p in (ROOT / top).rglob("*.o")
+        str(p) for top in ("src/engine", "udsp") for p in (obj / top).rglob("*.o")
     ]
-    # the engine's one call outside itself: the platform layer's threads
-    objects += [str(ROOT / "build/obj/src/os" / f) for f in ("os_posix.o", "os.o")]
     if not objects:
-        sys.exit("no objects in build/obj: run make first")
+        sys.exit(f"no objects in {build}/obj: run make first")
+    # the engine's one call outside itself: the platform layer's threads
+    objects += [str(obj / "src/os" / f) for f in ("os_posix.o", "os.o")]
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "dump.c"
         source.write_text(DUMP, encoding="utf-8")
@@ -250,9 +249,10 @@ def fill(page, types):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--build", default="build", help="the build's folder")
     args = parser.parse_args()
     page = TARGET.read_text(encoding="utf-8")
-    text = fill(page, dump())
+    text = fill(page, dump(args.build))
     if not args.check:
         TARGET.write_text(text, encoding="utf-8")
     elif text != page:

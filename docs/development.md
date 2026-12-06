@@ -392,6 +392,7 @@ src/ui/                  the screen's logic, no ctui
   browser.c              the browser
   projects.c             the Projects view
   recent.c               the recent projects (recent.json)
+  templates.c            the templates
   help.c                 the keys
   lanepaint.c            a lane as pixels
   detailpaint.c          a clip's waveform as pixels

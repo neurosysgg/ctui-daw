@@ -196,14 +196,23 @@ in it.
 **The start screen** is what ctui-daw opens on when it's started with no song and
 there's a project to offer. It lists the recent projects (the last 20 opened or
 saved here, newest first) beside New project, Open a project... (the Projects
-view) and Settings..., with a Templates column that's empty for now. ↑ ↓ pick,
-Tab moves between the columns, Enter opens, and Esc leaves it for the starter
-project under it. A recent project whose folder is gone shows `(gone)`. Del
+view) and Settings..., and under them your templates. ↑ ↓ pick, Tab moves
+between the columns, Enter opens, and Esc leaves it for the starter project
+under it. A recent project whose folder is gone shows `(gone)`. Del
 removes the one picked from the list, and leaves the project itself alone. File
 → Start screen... opens it again, and File → New starts a new project. Either
 asks once first when there are unsaved changes. The list is kept in
 `$XDG_STATE_HOME/ctui-daw/recent.json` (by default
 `~/.local/state/ctui-daw/recent.json`).
+
+**Templates**: File → Save as template... asks for a name (the project's is
+offered) and saves the project as that template. A name that's taken asks once
+before replacing it. A template is a project folder in
+`$XDG_DATA_HOME/ctui-daw/templates/` (by default
+`~/.local/share/ctui-daw/templates/`), so you can rename or delete one there. On
+the start screen, Enter on a template starts a new, untitled project from it:
+the first ctrl+S asks where to save it and copies its samples there. The
+template is left as it was.
 
 **ctrl+O** opens the Projects view: a row for each project in the projects folder,
 with its tempo, length, tracks, size, the date it was saved and the state of its

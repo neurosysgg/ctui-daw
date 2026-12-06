@@ -256,10 +256,11 @@ typedef struct {
   DAW_JOB job;
   char path[4096], work[4096], cache[4096];
   uint32_t rate;
-  int flp;     /* an FL Studio project's (flp.h), else a .dawproject's */
-  int smf;     /* a MIDI file's (smf.h): no samples, so no work folder */
-  int open;    /* a project's folder (or a package) opened, not imported */
-  int recover; /* path is an autosave's, of dir, named name */
+  int flp;      /* an FL Studio project's (flp.h), else a .dawproject's */
+  int smf;      /* a MIDI file's (smf.h): no samples, so no work folder */
+  int open;     /* a project's folder (or a package) opened, not imported */
+  int recover;  /* path is an autosave's, of dir, named name */
+  int untitled; /* a template's folder: opened as a new project */
   char name[256], dir[4096];
   DAW_PROJECT *p; /* the one loaded */
   size_t lines;   /* what didn't come across */
@@ -302,6 +303,15 @@ void daw_screen_open_imported(SCREEN *s) {
   daw_plugins_resolve(p, NULL, 0); /* its VST3s, those installed */
   const int recovered = s->opened_recovered;
   s->opened_recovered = 0;
+  if (s->opened_untitled) {
+    s->opened_untitled = 0;
+    if (daw_screen_open_project(s, p, "new project", NULL)) {
+      snprintf(s->msg, sizeof s->msg, "A new project from the template %.300s.",
+               s->opened_name);
+      daw_screen_load_warnings(s, s->opened_warn);
+    }
+    return;
+  }
   if (daw_screen_open_project(s, p, s->opened_name, s->opened_dir)) {
     if (recovered) {
       daw_autosave_answered(s->auto_old);
@@ -456,6 +466,7 @@ static void import_apply(DAW_JOB *j, void *ui) {
   snprintf(s->opened_warn, sizeof s->opened_warn, "%s", m->warn);
   s->opened_as_is = m->open;
   s->opened_recovered = m->recover;
+  s->opened_untitled = m->untitled;
   if (!s->in_wait) {
     daw_screen_open_imported(s);
   }
@@ -467,7 +478,7 @@ static void import_free(DAW_JOB *j) {
 }
 
 /* an import, or a project opened as it is (open), posted behind */
-static void post(SCREEN *s, const char *path, int open) {
+static void post(SCREEN *s, const char *path, int open, int untitled) {
   if (daw_loader_has(s->loader, IMPORT_KEY)) {
     snprintf(s->msg, sizeof s->msg, "Already opening one (Esc stops it).");
     return;
@@ -478,6 +489,7 @@ static void post(SCREEN *s, const char *path, int open) {
     return;
   }
   m->open = open;
+  m->untitled = untitled;
   m->smf = !open && daw_smf_is(path);
   m->flp = !open && !m->smf && !daw_dawproject_is(path);
   if (!open && !m->smf &&
@@ -509,9 +521,59 @@ static void post(SCREEN *s, const char *path, int open) {
            base ? base + 1 : path);
 }
 
-void daw_screen_import(SCREEN *s, const char *path) { post(s, path, 0); }
+void daw_screen_import(SCREEN *s, const char *path) { post(s, path, 0, 0); }
 
-void daw_screen_open_folder(SCREEN *s, const char *path) { post(s, path, 1); }
+void daw_screen_open_folder(SCREEN *s, const char *path) {
+  post(s, path, 1, 0);
+}
+
+void daw_screen_open_template(SCREEN *s, const char *path) {
+  post(s, path, 1, 1);
+}
+
+void daw_screen_begin_template(SCREEN *s) {
+  s->tpl_over[0] = '\0';
+  snprintf(s->text_in, sizeof s->text_in, "%.255s", s->title);
+  char *dot = strrchr(s->text_in, '.');
+  if (dot && dot != s->text_in) {
+    *dot = '\0'; /* a .utrk's name */
+  }
+  s->typing = 1;
+  s->typing_for = TYPE_TEMPLATE;
+}
+
+void daw_screen_save_template(SCREEN *s, const char *name) {
+  char root[4096], dir[4400], found[4400], err[512];
+  if (!daw_templates_name_ok(name)) {
+    snprintf(s->msg, sizeof s->msg,
+             "A template's name: not empty, no /, not starting with a dot.");
+    return; /* still being typed */
+  }
+  if (!daw_templates_dir(root, sizeof root)) {
+    daw_screen_fail(s, "No folder for templates (no home).");
+    s->typing = 0;
+    return;
+  }
+  snprintf(dir, sizeof dir, "%s/%s", root, name);
+  if (daw_project_is(dir, found, sizeof found) && strcmp(name, s->tpl_over)) {
+    snprintf(s->tpl_over, sizeof s->tpl_over, "%s", name);
+    snprintf(s->msg, sizeof s->msg,
+             "There's a template %.300s: Enter again replaces it, Esc keeps "
+             "it.",
+             name);
+    return;
+  }
+  s->tpl_over[0] = '\0';
+  s->typing = 0;
+  daw_screen_loads_wait(s); /* what's read behind, whole first */
+  daw_plugins_keep(s->p, daw_engine_plan(s->e), 1); /* their states now */
+  if (!daw_project_save(s->p, dir, err, sizeof err)) {
+    daw_screen_fail(s, "Template not saved: %s", err);
+    return;
+  }
+  snprintf(s->msg, sizeof s->msg,
+           "Saved as the template %.300s (the start screen lists it).", name);
+}
 
 /* the autosave in file as the project now, in its folder under its name */
 void daw_screen_recover(SCREEN *s, const char *file) {

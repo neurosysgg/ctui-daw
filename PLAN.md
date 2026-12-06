@@ -51,25 +51,22 @@ bits); the whole sample's view shows no fades or markers.
   still on the timer
 - [ ] screens.py: a --udsp flag (MAKEFLAGS meanwhile)
 
-## Next: settings and the start screen (notes/settings.md; decided 2026-12-06)
+## Settings and the start screen: built (notes/settings.md; HISTORY.md "Session 157", "Session 158")
 
-st1-st4 built (HISTORY.md "Session 157", "Session 158"): config.json
-written in place, File > Settings... (ctrl+,); the palette and themes; the
-global commands' keys (Settings > Keys, config.json's `keys`); the start
-screen and recent projects (recent.json), File > New. Left, in this order:
+st1-st5: config.json written in place, File > Settings... (ctrl+,); the
+palette and themes; the global commands' keys (Settings > Keys,
+config.json's `keys`); the start screen and recent projects (recent.json),
+File > New; templates (File > Save as template..., the start screen). The
+themes and the start screen tried by the user (2026-12-06). Left, the
+user's when they need them:
 
-- [ ] by hand: the look and a theme (dusk, ember) switched live in a window
-  of its own and in kitty (the lanes' and pictures' colours follow); st2
-  built (HISTORY.md "Session 157"), only text dumps read
-- [ ] a light theme: untried (the tints shift with their role, they don't
-  invert)
 - [ ] by hand: a command rebound in kitty and in a window (Settings > Keys
   takes what the terminal sends; kitty keeps ctrl+shift+ for itself)
-- [ ] by hand: the start screen in kitty and a window (the mouse: a click on
-  an action does it, a double click opens a recent one); only text dumps read
-- [ ] st5 templates (File > Save as template..., New from one)
+- [ ] by hand: a template made and used (one with plugins too)
+- [ ] a light theme: untried (the tints shift with their role, they don't
+  invert)
 
-## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")
+## Next: smooth scrolling, the next session's (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")
 
 Fine scroll, the tilt, the lanes as tiles and the Arrangement and the
 devices' row gliding on scroll layers are in (in a window of its own or ctui-wm; kitty by cells).

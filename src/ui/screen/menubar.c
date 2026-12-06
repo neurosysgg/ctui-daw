@@ -21,6 +21,7 @@ enum {
   BAR_OPEN,
   BAR_SAVE,
   BAR_SAVE_AS,
+  BAR_TEMPLATE,
   BAR_EXPORT,
   BAR_EXPORT_MIDI,
   BAR_INFO,
@@ -101,6 +102,7 @@ static int build(SCREEN *s, int k) {
                  0);
     n = bar_item(it, n, "Save &as...", daw_screen_act_keys(s, DAW_ACT_SAVE_AS),
                  BAR_SAVE_AS, 0);
+    n = bar_item(it, n, "Save as tem&plate...", NULL, BAR_TEMPLATE, 0);
     it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
     n = bar_item(it, n, "&Export audio...",
                  daw_screen_act_keys(s, DAW_ACT_EXPORT), BAR_EXPORT, 0);
@@ -213,6 +215,9 @@ void daw_screen_bar_do(SCREEN *s, int arg) {
     break;
   case BAR_SAVE_AS:
     daw_screen_begin_save(s, 1);
+    break;
+  case BAR_TEMPLATE:
+    daw_screen_begin_template(s);
     break;
   case BAR_EXPORT:
     daw_screen_export_open(s);

@@ -436,6 +436,7 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
     static const char *const ASK[] = {[TYPE_RANGE] = "Range (min .. max)",
                                       [TYPE_PRESET] = "Preset name",
                                       [TYPE_SAVE] = "Save the project in",
+                                      [TYPE_TEMPLATE] = "Template name",
                                       [TYPE_RENAME] = "Track name",
                                       [TYPE_CLIP_NAME] = "Clip name",
                                       [TYPE_LANE_CC] =

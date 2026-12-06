@@ -154,11 +154,19 @@ start screen left for it); Settings opens over it. File gained New (the
 starter, asked once over unsaved changes) and Start screen.... Not built:
 the start screen as a command of its own (a key): a menu item only.
 
-### Templates (st5, later)
+### Templates (st5, built: HISTORY.md "Session 158")
 
 A project saved as a template into `$XDG_DATA_HOME/ctui-daw/templates/`
 (File > Save as template...), listed on the start screen; New from one
 copies it into a new untitled project.
+
+As built: a template is a project's folder, named by the folder (the name
+typed, the project's offered; one taken asked over once). New from one
+loads the folder as an open does and opens it untitled ("new project", no
+folder): nothing is copied until the first save, which copies the samples
+from the template's folder as Save as does. The start screen's actions
+column lists them under Templates (as many as fit). Not built: deleting or
+renaming one from the screen (the folder's the user's).
 
 ## Steps
 

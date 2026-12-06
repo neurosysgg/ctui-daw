@@ -114,19 +114,27 @@
  *            kick by shift+Enter, its devices after kick's; undone
  *   projects no song, a projects folder (~/Music/ctui-daw: the fixture
  *            saved as a project, a group holding another, a package
- *            alone): the start screen's Open, the Projects view, the group
- * entered and left, sorted by name; the package opened (unpacked beside it);
- * ctrl+O over it, the open one marked start    no song, a project in the
- * projects folder and the recent projects (it and one gone): the start screen
- * at the start, the gone one's Enter and Del; the project opened; File > Start
- * screen, the open one marked; New (st4) inputs   the starter project, an audio
- * track (the null driver's silent source its input), armed, monitoring In; the
- * input picker: its second channel picked; disarmed; undone record   the
- * starter project, an audio track armed, the record button on, the count-in and
- * punch shown; a bar's brace, punched: played past it, stopped, the take a
- * bar's clip (the null driver's silence), undone midirec  the starter project,
- * its MIDI track armed, two notes played on the keyboard while recording (the
- * take's message waited for, undone); a new clip's notes: two by step input,
+ *            alone): the start screen's Open, the Projects view, the
+ *            group entered and left, sorted by name; the package opened
+ *            (unpacked beside it); ctrl+O over it, the open one marked
+ *   start    no song, a project in the projects folder and the recent
+ *            projects (it and one gone): the start screen at the start,
+ *            the gone one's Enter and Del; left; File > Start screen,
+ *            the project opened; File > New (st4)
+ *   templates the fixture saved as a template (File > Save as
+ *            template..., its name offered); File > Start screen lists
+ *            it, a new project from it (untitled); saved as it again:
+ *            asked over, Esc keeps it (st5)
+ *   inputs   the starter project, an audio track (the null driver's
+ *            silent source its input), armed, monitoring In; the input
+ *            picker: its second channel picked; disarmed; undone
+ *   record   the starter project, an audio track armed, the record
+ *            button on, the count-in and punch shown; a bar's brace,
+ *            punched: played past it, stopped, the take a bar's clip
+ *            (the null driver's silence), undone
+ *   midirec  the starter project, its MIDI track armed, two notes played
+ *            on the keyboard while recording (the take's message
+ *            waited for, undone); a new clip's notes: two by step input,
  *            undone
  *   takes    the starter project, an audio track armed, a bar looped
  *            and recorded 2.5 times (the null driver's silence): three
@@ -1107,6 +1115,18 @@ static const CTUI_HARNESS_STEP start_steps[] = {
     D,
     BYE};
 
+/* st5: the fixture saved as a template (its name offered); the start
+ * screen lists it, a new project from it (untitled); saved as it again:
+ * asked over, kept */
+static const CTUI_HARNESS_STEP templates_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K("\x1b[21~"), K("p"), D,
+    K(CTUI_HK_ENTER), CTUI_HS_UNTIL("Saved as the template"), D, K("\x1b[21~"),
+    K("r"), CTUI_HS_UNTIL("Recent projects"), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN), D, K(CTUI_HK_ENTER), CTUI_HS_UNTIL("from the template"), D,
+    /* its name offered "new project": typed over as fixture's */
+    K("\x1b[21~"), K("p"), K("\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f"),
+    K("fixture"), K(CTUI_HK_ENTER), D, K(CTUI_HK_ESC), D, BYE};
+
 static const CTUI_HARNESS_STEP inputs_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* an audio track: its input the default source's 1/2; armed, In */
@@ -1745,6 +1765,7 @@ static const struct {
              {"import", import_steps, 0, 31, 110},
              {"projects", projects_steps, 0, 31, 130},
              {"start", start_steps, 0, 31, 130},
+             {"templates", templates_steps, 1, 31, 130},
              {"autosave", autosave_steps, 0, 31, 110},
              {"cliplook", cliplook_steps, 1, 31, 110},
              {"moves", moves_steps, 1, 31, 110},

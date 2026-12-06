@@ -4,9 +4,9 @@
  * song is named and there's a project to offer, and File > Start screen
  * later -- the recent projects (ui/recent.h: opened or saved here, newest
  * first; one gone dimmed, Del forgets it) beside the actions (New, the
- * Projects view, the Settings) and the templates (none yet: st5). Enter
- * opens what's picked (asking first over unsaved changes); Esc leaves it
- * for the project under it. */
+ * Projects view, the Settings) and the templates (ui/templates.h: a new
+ * project from one, st5). Enter opens what's picked (asking first over
+ * unsaved changes); Esc leaves it for the project under it. */
 
 #include "screen_internal.h"
 
@@ -29,6 +29,7 @@ void daw_screen_start_open(SCREEN *s) {
     daw_recent_load(&s->sv_recent, file);
   }
   daw_recent_check(&s->sv_recent);
+  s->sv_n_tpl = s->sv_tpl_shown = daw_templates_list(s->sv_tpl, DAW_TEMPLATES);
   s->sv_on = 1;
   s->sv_ask = 0;
   s->sv_cur[COL_RECENT] = s->sv_scroll = 0;
@@ -185,8 +186,27 @@ void daw_screen_start_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
     }
   }
   daw_screen_put_cut(s, c, y0 + 4 + N_ACTS, ax, "Templates", aw, &s->dim);
-  daw_screen_put_cut(s, c, y0 + 5 + N_ACTS, ax + 2, "none yet", aw - 2,
-                     &s->dim);
+  const int fit = h - 7 - N_ACTS;
+  s->sv_tpl_shown = s->sv_n_tpl < fit ? s->sv_n_tpl : fit > 0 ? fit : 0;
+  if (s->sv_cur[COL_ACTIONS] >= N_ACTS + s->sv_tpl_shown) {
+    s->sv_cur[COL_ACTIONS] = N_ACTS + s->sv_tpl_shown - 1;
+  }
+  for (int i = 0; i < s->sv_tpl_shown; i++) {
+    const int y = y0 + 5 + N_ACTS + i;
+    const int sel =
+        s->sv_col == COL_ACTIONS && N_ACTS + i == s->sv_cur[COL_ACTIONS];
+    daw_screen_fill(s, c, y, ax - 1, aw + 1, " ", sel ? &s->sel : &s->text);
+    daw_screen_put_cut(s, c, y, ax + 2, s->sv_tpl[i].name, aw - 2,
+                       sel ? &s->sel : &s->text);
+  }
+  if (!s->sv_n_tpl) {
+    daw_screen_put_cut(s, c, y0 + 5 + N_ACTS, ax + 2, "none yet", aw - 2,
+                       &s->dim);
+    daw_screen_put_cut(s, c, y0 + 6 + N_ACTS, ax + 2, "(File > Save as", aw - 2,
+                       &s->dim);
+    daw_screen_put_cut(s, c, y0 + 7 + N_ACTS, ax + 2, " template...)", aw - 2,
+                       &s->dim);
+  }
   daw_screen_put_cut(
       s, c, y1 - 1, x0 + 2,
       s->sv_col == COL_RECENT ? "↑ ↓ pick  Tab the actions  Enter open  Del "
@@ -251,8 +271,20 @@ static void act(SCREEN *s, int a) {
     daw_screen_settings_open(s); /* over it */
     return;
   default:
+    break;
+  }
+  const int t = a - N_ACTS;
+  if (t < 0 || t >= s->sv_n_tpl) {
     return;
   }
+  char what[400], path[4096];
+  snprintf(what, sizeof what, "starts one from %.300s", s->sv_tpl[t].name);
+  if (ask(s, what)) {
+    return;
+  }
+  snprintf(path, sizeof path, "%s", s->sv_tpl[t].path);
+  s->sv_on = s->sv_ask = 0;
+  daw_screen_open_template(s, path);
 }
 
 static void enter(SCREEN *s) {
@@ -292,8 +324,9 @@ static void move(SCREEN *s, int delta) {
     follow(s);
     return;
   }
+  const int last = N_ACTS + s->sv_tpl_shown - 1;
   int a = s->sv_cur[COL_ACTIONS] + delta;
-  a = a < 0 ? 0 : a >= N_ACTS ? N_ACTS - 1 : a;
+  a = a < 0 ? 0 : a > last ? last : a;
   s->sv_cur[COL_ACTIONS] = a;
 }
 
@@ -370,11 +403,12 @@ void daw_screen_start_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
       col_at >= s->sv_x + s->sv_w - 1 || col_at == s->sv_split) {
     return;
   }
-  if (col_at > s->sv_split) { /* an action: a click does it */
-    if (r < N_ACTS) {
+  if (col_at > s->sv_split) {             /* an action: a click does it */
+    const int a = r < N_ACTS ? r : r - 2; /* past the templates' heading */
+    if (r < N_ACTS || (r >= N_ACTS + 2 && a < N_ACTS + s->sv_tpl_shown)) {
       s->sv_col = COL_ACTIONS;
-      s->sv_cur[COL_ACTIONS] = r;
-      act(s, r);
+      s->sv_cur[COL_ACTIONS] = a;
+      act(s, a);
     }
     return;
   }

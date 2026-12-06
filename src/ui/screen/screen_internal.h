@@ -63,6 +63,13 @@ void daw_screen_import(SCREEN *s, const char *path);
 /* a project's folder, or a package (unpacked into the folder beside it
  * first), loaded behind and opened as it is */
 void daw_screen_open_folder(SCREEN *s, const char *path);
+/* a template's folder (ui/templates.h) loaded behind and opened as a new
+ * project: untitled, its first save asking where */
+void daw_screen_open_template(SCREEN *s, const char *path);
+/* File > Save as template...: its name asked (the project's offered), then
+ * the project saved as that template (asked once over one of that name) */
+void daw_screen_begin_template(SCREEN *s);
+void daw_screen_save_template(SCREEN *s, const char *name);
 void daw_screen_recover(SCREEN *s, const char *file);
 /* what a load left in its warn: said on the line, each logged */
 void daw_screen_load_warnings(SCREEN *s, const char *warn);

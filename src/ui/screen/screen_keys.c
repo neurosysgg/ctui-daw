@@ -24,6 +24,8 @@ static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     daw_screen_range_set(s, s->text_in);
   } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_SAVE) {
     daw_screen_save_project(s, s->text_in);
+  } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_TEMPLATE) {
+    daw_screen_save_template(s, s->text_in);
   } else if (k->type == CTUI_KEY_ENTER && s->typing_for == TYPE_RENAME) {
     DAW_TRACK *t = daw_screen_track(s);
     s->typing = 0;

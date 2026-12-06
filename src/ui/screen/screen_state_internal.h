@@ -90,6 +90,7 @@
 #include "ui/steps.h"
 #include "ui/sysex.h"
 #include "ui/taps.h"
+#include "ui/templates.h"
 #include "ui/tempolane.h"
 #include "ui/timeedit.h"
 #include "ui/transfer.h"
@@ -484,7 +485,8 @@ typedef struct {
     TYPE_TRACK_PRESET,
     TYPE_LIBRARY_PRESET,
     TYPE_CLIP_NAME,
-    TYPE_LANE_CC /* the roll's new lane: a CC's number (roll_lane.c) */
+    TYPE_LANE_CC, /* the roll's new lane: a CC's number (roll_lane.c) */
+    TYPE_TEMPLATE /* File > Save as template...: its name */
   } typing_for;
   int64_t tempo_at;
   char text_in[1024];
@@ -583,6 +585,7 @@ typedef struct {
   size_t opened_lines;
   int opened_as_is;     /* a project's folder opened, not an import */
   int opened_recovered; /* an autosave's: unsaved from the start */
+  int opened_untitled;  /* a template's: a new project, no folder */
   /* the autosave (autosave_view.c): every auto_ms (config.json's
    * "autosave", seconds; 0 never), the command it was written at, its
    * file while there is one, one left over and offered */
@@ -600,9 +603,14 @@ typedef struct {
    * Start screen): over everything while sv_on -- the recent projects
    * (ui/recent.h) and the actions, the column picked (0 the recent, 1 the
    * actions) and each's cursor; sv_ask once Enter met unsaved changes; a
-   * click's time and row (a double click opens); the box as drawn */
+   * click's time and row (a double click opens); the box as drawn; the
+   * templates (ui/templates.h), as many as the box shows */
   int sv_on, sv_col, sv_cur[2], sv_scroll, sv_ask, sv_rows;
   DAW_RECENT sv_recent;
+  DAW_TEMPLATE sv_tpl[DAW_TEMPLATES];
+  int sv_n_tpl, sv_tpl_shown;
+  /* File > Save as template...: the name a template has, asked over once */
+  char tpl_over[256];
   long long sv_click_ms;
   int sv_click_row;
   int sv_x, sv_y, sv_w, sv_h, sv_split;

@@ -133,6 +133,7 @@ so is a relative `CTUI_DAW_IMPULSES` or `CTUI_DAW_SYSEX`. `$CACHE` is
 | `$XDG_STATE_HOME/ctui-daw/autosave/` | `~/.local/state/ctui-daw/autosave/` | both | autosaves ([formats.md](formats.md)) |
 | `$XDG_STATE_HOME/ctui-daw/recent.json` | `~/.local/state/ctui-daw/recent.json` | both | the start screen's recent projects: `{"recent": [{"path": ..., "name": ..., "when": SECONDS}]}`, newest first, at most 20 |
 | `$XDG_DATA_HOME/ctui-daw/themes/` | `~/.local/share/ctui-daw/themes/` | read | your themes ([Themes](#themes)) |
+| `$XDG_DATA_HOME/ctui-daw/templates/` | `~/.local/share/ctui-daw/templates/` | both | your templates: a project's folder each, named by the folder (File → Save as template..., the start screen) |
 | `$XDG_DATA_HOME/ctui-daw/presets/` | `~/.local/share/ctui-daw/presets/` | both | your presets, by device id; `tracks/` for track presets |
 | `$XDG_DATA_HOME/ctui-daw/recorded/` | `~/.local/share/ctui-daw/recorded/` | written | takes before a project has a folder |
 | `$XDG_DATA_HOME/ctui-daw/frozen/`, `bounced/`, `cropped/` | `~/.local/share/ctui-daw/` the same | written | freezes, bounces and cropped clips' files before a project has a folder |

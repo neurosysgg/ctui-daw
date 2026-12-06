@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 158: st3 committed; st4 the start screen and recent projects (2026-12-06)
+## Session 158: st3 committed; st4 the start screen and recent projects; st5 templates (2026-12-06)
 
 st3 (session 157's keybinds) committed after a make check (every build's
 suites, lint 0 new, docs current). Then st4 (notes/settings.md "The start
@@ -38,6 +38,39 @@ screen"):
   rest the same. make check: every build's suites pass, lint 0 new.
 
 Not tried by hand: the start screen in kitty or a window, the mouse on it.
+
+st4 committed; then st5 (notes/settings.md "Templates"):
+
+- ui/templates.c: $XDG_DATA_HOME/ctui-daw/templates/, a project's folder
+  each, listed by name (case aside; hidden ones and folders without a
+  project left out); a name's check (not empty, no slash, no dot first).
+- File > Save as template...: the name asked (the project's offered), one
+  taken asked over once, the project saved there as a save does (its
+  plugins' states taken, what's read behind waited for).
+- The start screen's actions column lists the templates under Templates
+  (as many as fit; "none yet" and how to make one otherwise); Enter or a
+  click starts a new project from one: the folder loaded behind as an open
+  is, opened untitled ("new project", no folder, not in the recent ones).
+  Its first save copies the samples out of the template's folder (checked:
+  a project saved from a project's folder by `ctui-daw save` carries its
+  samples).
+- tests/templates_test.c (9); screens.c's "templates" case (saved as a
+  template, listed, a new project from it, saved as it again: asked over,
+  Esc), the same dump on a second run.
+- screens.py against HEAD: select, settings, keys, info, midiexport differ
+  by File's new row; projects and start by the Templates column's hint;
+  bandslp the usual noise; the rest the same. make check: 65 suites pass in
+  every build, lint 0 new.
+- tools/screens.c's case list: `make format` had reflowed st4's lines in
+  its comment into the neighbouring cases' (a line past 80 columns): set
+  right.
+
+Not tried by hand: a template with plugins (their states go through the
+save as a project's do).
+
+The user tried the themes and the start screen (2026-12-06); keybinds and
+templates left for when they need them. Next session: smooth scrolling's
+remainders.
 
 ## Session 157: settings and the start screen, the study; st1 the config written and the Settings view; st2 the palette and themes; st3 the global commands' keys (2026-12-06)
 

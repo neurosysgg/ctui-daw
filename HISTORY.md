@@ -2,6 +2,67 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 159: smooth scrolling's remainders -- the spill column, the rest as pixels, the piano roll and the lists glide (2026-12-06)
+
+PLAN's three: the glide's leftovers, then the piano roll and the DAW's own
+lists; the frame's cells left.
+
+- ctui (vk.c, gfx.h): a CTUI_GFX_PUT_SPILL placement is the layer's spill
+  in either part -- the row below it (its corner too) or the column right
+  of it; before, the column's wasn't matched (outside the layer, put where
+  it was). vk_test's test_layer_places: an image on the spill column drawn
+  7 px left inside the rect, not right of it, the column's own still
+  (fails without the change). ctui's suites pass; ctui-wm passes the flag
+  through as it is.
+- The lanes' tile starting on the spill column is put with the flag
+  instead of left out, as are the under-placements there (headers'
+  buttons, wells, the devices' controls: daw_screen_glide_spill_col() now
+  the lanes' and the ruler's column too, the devices' above their
+  scrollbar); the cursor and playhead marks there are two cells wide from
+  the layer's last column (inside it, so they move, no ctui change).
+- A fine scroll's rest short of a row (s->wheel.rows, 120ths of one) is
+  drawn as its share of a row down from the top, on layers, settled too;
+  DAW_SCREEN_REST_MS (150) after the last scroll, or at a press, it
+  rounds to the nearest row (past half: a row on) and the view glides
+  there. None past either end (arranger.c drops it). glide.moving apart
+  from glide.live: a settled offset isn't moving, so the round-off eases
+  from its own frame, not from the one 150 ms back.
+- The piano roll on layers both ways (arr_glide.c's rglide): its time view
+  eased as the Arrangement's, its pitch as rows down from 127, through
+  daw_arr_view_at(); the notes' rows drawn one more and the area a column
+  wider while it moves; layers over the notes (both ways), the keyboard
+  with its │ (down) and the ruler (across) made before the panel, whose
+  first row is the notes' spill; then the panel (the velocities, or a
+  lane, or SysEx) across. The velocities drawn in a loop of their own
+  after the notes for that (the same bars). Another clip or zoom lands at
+  once; a press lands it.
+- The DAW's lists: daw_screen_list_glide() / daw_screen_list_layer() on
+  ctui's CTUI_GLIDE (the tables' ease): the entry to draw from and one row
+  more while it moves, drawn on the row under the list, moved into the
+  layer's spill and that row's cells put back (a dialog's background and
+  border stay). Another length (a folder, a search) or a press lands it.
+  The browser, the projects dialog, the start screen's recent projects,
+  the parameter list, Settings > Keys.
+
+Seen in the DAW's own window (`-w`) in a private headless sway at
+1920x1080 on a genproj house project, ctui-wm's vptr and vkbd (a scratch
+vptr sending a touchpad's axis amounts), frames held by a scratch hold
+(the glide pinned N px short; taken out): the notes 12 px short of a
+wheel click down (keyboard with them, the ruler and velocities still) and
+of a shift+wheel across (ruler and velocities with them, the keyboard
+still); a frame where a tile started on the lanes' spill column, the
+lanes reaching the layer's edge; three quarter-click touchpad events
+drawn 1.5 rows on, then eased to the 2nd row ~150 ms later; the browser
+8 px short of a page (the entry cut under the path, the incoming one at
+the bottom, the help row under it intact). The roll's ▲ ▼ are in its
+layer's last column and ride it while it moves (PLAN).
+
+Checks: screens.py --ctui ../ctui the same bar the known flakes (load,
+rackmod's LFO dot, bandslp); make check CTUI_DIR=../ctui: every suite in
+every build, lint 0 new (after make format), docs-check; ctui's make
+test. docs/manual.md says the rest, the roll and the lists;
+development.md arr_glide.c's line.
+
 ## Session 158: st3 committed; st4 the start screen and recent projects; st5 templates (2026-12-06)
 
 st3 (session 157's keybinds) committed after a make check (every build's

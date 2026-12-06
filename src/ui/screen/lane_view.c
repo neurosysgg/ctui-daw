@@ -92,16 +92,18 @@ void daw_screen_lanes_free(SCREEN *s) {
 }
 
 /* a thin image: one cell wide, its column of pixels at tick t; rows rows
- * from row of the screen */
+ * from row of the screen. On a gliding layer's spill column two wide from
+ * the layer's last one: its top-left cell inside, it moves with it */
 static void mark_place(SCREEN *s, DAW_SCREEN_MARK *m, unsigned id, int on,
                        int64_t t, int row, int rows, const uint8_t rgb[3],
                        int cw, int ch, int z) {
   const int x = on ? daw_lane_tick_px(&s->view, cw, t) : -1;
-  if (x < 0 || x >= (s->tl_w - s->glide.ext) * cw || rows <= 0) {
+  if (x < 0 || x >= s->tl_w * cw || rows <= 0) {
     mark_hide(m, id);
     return;
   }
-  const int col = x / cw, off = x % cw;
+  const int wide = s->glide.ext && x / cw == s->tl_w - 1;
+  const int col = x / cw - wide, off = x % cw + wide * cw;
   const unsigned clears = ctui_screen_clears();
   if (m->shown && m->col == col + s->tl_col && m->off == off && m->row == row &&
       m->rows == rows && m->clears == clears && !memcmp(m->rgb, rgb, 3)) {
@@ -111,20 +113,21 @@ static void mark_place(SCREEN *s, DAW_SCREEN_MARK *m, unsigned id, int on,
     return;
   }
   const int ph = rows * ch;
-  unsigned char *px = ctui_gfx_kitty_image_begin(m->img, cw, ph, 0);
+  const int pw = cw * (1 + wide);
+  unsigned char *px = ctui_gfx_kitty_image_begin(m->img, pw, ph, 0);
   if (!px) {
     return;
   }
-  memset(px, 0, (size_t)cw * (size_t)ph * 4);
+  memset(px, 0, (size_t)pw * (size_t)ph * 4);
   for (int y = 0; y < ph; y++) {
-    unsigned char *p = px + ((size_t)y * (size_t)cw + (size_t)off) * 4;
+    unsigned char *p = px + ((size_t)y * (size_t)pw + (size_t)off) * 4;
     p[0] = rgb[0];
     p[1] = rgb[1];
     p[2] = rgb[2];
     p[3] = 255;
   }
   ctui_gfx_kitty_image_commit(m->img, row + DAW_SCREEN_BAR_H + 1,
-                              col + s->tl_col + 1, 1, rows, z);
+                              col + s->tl_col + 1, 1 + wide, rows, z);
   m->shown = 1;
   m->col = col + s->tl_col;
   m->off = off;
@@ -378,13 +381,11 @@ static void lanes_tiled(SCREEN *s, int cw, int ch, int64_t play,
       DAW_SCREEN_TILE *t = &ls->tile[i];
       /* its columns in view, their crop */
       const int64_t c0 = (j0 + j) * tc > col0 ? (j0 + j) * tc : col0;
-      if (c0 - col0 >= s->tl_w - s->glide.ext) {
-        continue; /* from the gliding layer's spill column: outside it, so
-                   * not moved with it -- a column short meanwhile */
-      }
       t->used = ls->frame;
-      /* the lanes' layer's spill row: the put goes with the layer */
-      const int spill = s->glide.ext && a == rows - 1;
+      /* the lanes' layer's spill row or column: the put goes with the
+       * layer */
+      const int spill =
+          s->glide.ext && (a == rows - 1 || c0 - col0 == s->tl_w - 1);
       const int64_t e = (j0 + j + 1) * tc, ve = col0 + s->tl_w;
       const int64_t c1 = e < ve ? e : ve;
       const int at[8] = {s->lane_row + a + DAW_SCREEN_BAR_H + 1,

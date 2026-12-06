@@ -179,17 +179,49 @@ static void keyboard(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
   }
 }
 
+/* the notes' velocities along row y, a bar at each one's start (moved
+ * by a drag while it goes on) */
+static void velocities(SCREEN *s, CTUI_COMPOSITOR *c, int y, int w,
+                       int64_t dt) {
+  static const char *const BARS[] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
+  const DAW_CLIP *clip = s->roll_clip;
+  const int x0 = daw_screen_roll_col(s);
+  for (size_t i = 0; i < clip->n_notes; i++) {
+    const DAW_NOTE *n = &clip->notes[i];
+    const int sel = i < s->rsel.n && s->rsel.on[i];
+    int64_t start = n->start;
+    if (sel && s->nd.kind == DAW_ROLL_HIT_NOTE_START) {
+      start += dt < n->length ? dt : n->length - 1;
+    } else if (sel && s->nd.kind != DAW_ROLL_HIT_NOTE_END) {
+      start += dt;
+    }
+    const int first = daw_arr_tick_col(&s->roll.time, start);
+    if (first < 0 || first >= w) {
+      continue;
+    }
+    const NOTE_STYLE ns = note_style(s, n->velocity);
+    int k = (int)(n->velocity * 8.0f);
+    k = k > 7 ? 7 : (k < 0 ? 0 : k);
+    daw_screen_put(s, c, y, x0 + first, BARS[k], sel ? &ns.vel_sel : &ns.vel);
+  }
+}
+
 void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   const DAW_CLIP *clip = s->roll_clip;
   if (clip && clip->sample) {
     daw_screen_clip_view(s, c); /* an audio clip: clip_view.c */
     return;
   }
-  const int rows = daw_screen_roll_rows(s), w = daw_screen_roll_w(s),
-            x0 = daw_screen_roll_col(s);
-  if (!clip || s->area_h < 3 || w <= 0) {
+  if (!clip || s->area_h < 3 || daw_screen_roll_w(s) <= 0) {
     return;
   }
+  daw_screen_roll_glide_step(s, c);
+  daw_screen_roll_glide_begin(s); /* moving: the view on its way, a row
+                                   * and a column more (the spills) */
+  /* the notes' rows (one more gliding: the panel's first row, moved into
+   * the layer's spill before the panel's drawn) */
+  const int vrows = daw_screen_roll_rows(s), rows = vrows + s->rglide.ext;
+  const int w = daw_screen_roll_w(s), x0 = daw_screen_roll_col(s);
   const DAW_ARR_VIEW *v = &s->roll.time;
   /* the ruler: the song's bars over the clip */
   DAW_ARR_VIEW song = *v;
@@ -235,13 +267,6 @@ void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   /* the notes, the selection lit (moved by a drag while it goes on) */
   const int64_t dt = s->nd.on && s->nd.moved ? s->nd.dt : 0;
   const int dp = s->nd.on && s->nd.moved ? s->nd.dp : 0;
-  const int vrow = s->area_row + 1 + rows;
-  if (s->rlane_on) {
-    daw_screen_roll_lane_draw(s, c, vrow); /* a lane instead */
-  } else {
-    daw_screen_fill(s, c, vrow, s->area_col, DAW_ROLL_KEYS_W, " ", &s->text);
-    daw_screen_put(s, c, vrow, s->area_col, "vel", &s->dim);
-  }
   for (size_t i = 0; i < clip->n_notes; i++) {
     const DAW_NOTE *n = &clip->notes[i];
     const int sel = i < s->rsel.n && s->rsel.on[i];
@@ -281,14 +306,6 @@ void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
             s, c, s->area_row + 1 + r, x0 + x,
             x == first ? "▏" : (curved && x == first + 1 ? "~" : " "), st);
       }
-    }
-    if (first >= 0 && !s->rlane_on) {
-      static const char *const BARS[] = {"▁", "▂", "▃", "▄",
-                                         "▅", "▆", "▇", "█"};
-      int k = (int)(n->velocity * 8.0f);
-      k = k > 7 ? 7 : (k < 0 ? 0 : k);
-      daw_screen_put(s, c, vrow, x0 + first, BARS[k],
-                     sel ? &ns.vel_sel : &ns.vel);
     }
   }
   /* a rubber band's outline */
@@ -338,10 +355,23 @@ void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
       daw_screen_put(s, c, s->area_row, x0 + ph, "▼", &s->accent);
     }
   }
-  if (s->roll.top < 127) {
-    daw_screen_put(s, c, s->area_row + 1, x0 + w - 1, "▲", &s->accent);
+  daw_screen_roll_glide_layers(s, c);
+  /* the panel: the velocities (or a lane) */
+  const int vrow = s->area_row + 1 + vrows;
+  if (s->rlane_on) {
+    daw_screen_roll_lane_draw(s, c, vrow); /* a lane instead */
+  } else {
+    daw_screen_fill(s, c, vrow, s->area_col, DAW_ROLL_KEYS_W, " ", &s->text);
+    daw_screen_put(s, c, vrow, s->area_col, "vel", &s->dim);
+    velocities(s, c, vrow, w, dt);
   }
-  if (s->roll.top - rows + 1 > 0) {
-    daw_screen_put(s, c, s->area_row + rows, x0 + w - 1, "▼", &s->accent);
+  daw_screen_roll_glide_panel(s, c, vrow, daw_screen_roll_panel(s));
+  daw_screen_roll_glide_end(s);
+  const int rw = daw_screen_roll_w(s);
+  if (s->roll.top < 127) {
+    daw_screen_put(s, c, s->area_row + 1, x0 + rw - 1, "▲", &s->accent);
+  }
+  if (s->roll.top - vrows + 1 > 0) {
+    daw_screen_put(s, c, s->area_row + vrows, x0 + rw - 1, "▼", &s->accent);
   }
 }

@@ -554,10 +554,9 @@ int daw_screen_under(SCREEN *s, int row, int col, const CTUI_LOOK_CONTROL *ctl,
   if (!daw_screen_look_drawn(s)) {
     return 0;
   }
-  if (daw_screen_glide_spill_col(s, row, col)) {
-    return 1; /* a frame's column coming in: its text alone meanwhile */
-  }
-  s->w.layer_spill = daw_screen_glide_spill_row(s, row);
+  /* a gliding layer's row or column coming in: the put goes with it */
+  s->w.layer_spill = daw_screen_glide_spill_row(s, row) ||
+                     daw_screen_glide_spill_col(s, row, col);
   const int on =
       ctui_drawn_under_z(&s->under, &s->w, row, col, ctl, cols, 1, z);
   s->w.layer_spill = 0;

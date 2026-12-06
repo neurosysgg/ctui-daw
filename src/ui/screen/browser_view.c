@@ -71,9 +71,12 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
   static const char *const MARK[] = {"⌂ ", "↑ ", "▸ ", "  ", "♪ ", "◆ ",
                                      "▣ ", "◇ ", "◈ ", "≡ ", "◆ ", "▤ ",
                                      "▸ ", "★ ", "· ", "  ", "▦ ", "♫ "};
-  for (int i = 0; i < n && b->scroll + i < (int)b->n; i++) {
-    const DAW_BROWSER_ENTRY *e = &b->e[b->scroll + i];
-    int cur = b->scroll + i == b->cursor;
+  int first = b->scroll;
+  const int drawn = daw_screen_list_glide(s, c, &s->br_glide, b->scroll, 3, 0,
+                                          n, BROWSER_W, (int)b->n, &first);
+  for (int i = 0; i < drawn && first + i < (int)b->n; i++) {
+    const DAW_BROWSER_ENTRY *e = &b->e[first + i];
+    int cur = first + i == b->cursor;
     const CTUI_CELL *st =
         cur && s->br_focus             ? &s->sel
         : cur                          ? &s->accent
@@ -99,6 +102,7 @@ void daw_screen_browser_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
     }
     daw_screen_put_cut(s, c, 3 + i, 1, line, BROWSER_W - 2, st);
   }
+  daw_screen_list_layer(s, c, &s->br_glide);
   for (int r = 2; r < rows - 1; r++) {
     daw_screen_put(s, c, r, BROWSER_W, "│", &s->frame);
   }

@@ -317,6 +317,7 @@ typedef struct {
  * only the tiles coming into view; the ones out of it stay, while they fit
  * DAW_SCREEN_TILE_BYTES, for coming back */
 #define DAW_SCREEN_TILES 1024
+#define DAW_SCREEN_REST_MS 150 /* a wheel's rest rounds off, still */
 #define DAW_SCREEN_TILE_PX 512
 #define DAW_SCREEN_TILE_BYTES (96u << 20)
 typedef struct {
@@ -334,6 +335,19 @@ typedef struct {
   unsigned clears;
   uint8_t rgb[3];
 } DAW_SCREEN_MARK;
+/* a list the DAW draws itself gliding to its first row (arr_glide.c's
+ * daw_screen_list_glide()): ctui's ease, the length it was for (another,
+ * a folder or a search: there at once), the press it last landed at;
+ * while it moves this frame's pixels up, where it is, and the cells of
+ * the row under it (the incoming entry's drawn there meanwhile) */
+#define DAW_SCREEN_LIST_W 512 /* the widest list that glides */
+typedef struct {
+  CTUI_GLIDE g;
+  int n;
+  unsigned land;
+  int dy, live, row, col, rows, cols;
+  CTUI_CELL under[DAW_SCREEN_LIST_W]; /* the row under it, put back */
+} DAW_SCREEN_LGLIDE;
 /* an audio clip's waveform in pixels (detail_view.c) */
 typedef struct {
   const DAW_CLIP *clip; /* what from and fpp are of */
@@ -596,6 +610,7 @@ typedef struct {
    * song): over everything while pj_on; pj_ask once Enter met unsaved
    * changes; a click's time and row (a double click opens) */
   int pj_on, pj_ask, pj_rows;
+  DAW_SCREEN_LGLIDE pj_glide;
   DAW_PROJECTS pj;
   long long pj_click_ms;
   int pj_click_row;
@@ -606,6 +621,7 @@ typedef struct {
    * click's time and row (a double click opens); the box as drawn; the
    * templates (ui/templates.h), as many as the box shows */
   int sv_on, sv_col, sv_cur[2], sv_scroll, sv_ask, sv_rows;
+  DAW_SCREEN_LGLIDE sv_glide;
   DAW_RECENT sv_recent;
   DAW_TEMPLATE sv_tpl[DAW_TEMPLATES];
   int sv_n_tpl, sv_tpl_shown;
@@ -619,6 +635,7 @@ typedef struct {
   int set_on, set_x, set_y, set_w, set_h; /* the box, as drawn */
   unsigned look_serial; /* a look changed in the session: pictures again */
   DAW_SETTINGS set;
+  DAW_SCREEN_LGLIDE keys_glide; /* Settings > Keys' list */
   /* the global commands' keys (keys_view.c: config.json's "keys" over
    * ui/actions.h's defaults); act: the key being handled's command (-1
    * none), key: it before chord() (what the Keys section takes); act_menu:
@@ -637,6 +654,7 @@ typedef struct {
   /* the browser (ctrl+B): open, the keys its, an empty pad picked for
    * the next sample (-1 none) */
   DAW_BROWSER br;
+  DAW_SCREEN_LGLIDE br_glide; /* its entries gliding (browser_view.c) */
   int br_on, br_focus;
   int pad_note;
   long long preview_until; /* the driver kept going while a preview plays */
@@ -662,6 +680,7 @@ typedef struct {
   int plist_on;
   uint32_t plist_dev;
   DAW_UI_PLIST plist;
+  DAW_SCREEN_LGLIDE plist_glide;
   /* the Plugins place's list (io/plugins/plugins.c's, as the browser shows it)
    */
   DAW_BROWSER_PLUGIN_INFO *plugin_info;
@@ -681,19 +700,22 @@ typedef struct {
    * part has the keys, the playhead followed (the loop's the project's) */
   DAW_ARR_VIEW view;
   DAW_ARR_WHEEL wheel; /* the Arrangement's: the wheel's rests */
+  uint64_t wheel_at;   /* its last scroll down or up (arr_glide.c's rest) */
   /* the Arrangement gliding to its view on scroll layers (arr_glide.c):
    * the position drawn, in px (the view's left / zoom columns, top
    * rows), its last step, what it was measured in (another zoom, cell or
    * lane height lands at once); this frame's view as drawn (moving: on
    * layers, a row and a column wider -- swapped in while it's drawn,
    * ext) and the pixels it's drawn left and up by; land: a press, the
-   * next frame there at once */
+   * next frame there at once. A wheel's rest short of a row is drawn as
+   * pixels down from the top (on layers, settled too) until it rounds to
+   * a row, DAW_SCREEN_REST_MS after the last scroll or at a press */
   struct {
     double x, y;
     uint64_t at_ns;
     int on, cw, ch, lane_h;
     int64_t zoom;
-    int live, ext, dx, dy, land;
+    int live, moving, ext, dx, dy, land;
     DAW_ARR_VIEW shown, keep;
   } glide;
   /* the devices' row the same way across (arr_glide.c): its position in
@@ -705,6 +727,20 @@ typedef struct {
     int on, cw, track;
     int live, ext, dx, land, shown, keep;
   } cglide;
+  /* the piano roll the same way both ways (arr_glide.c): its position in
+   * px (the time's left / zoom columns, rows down from pitch 127), the
+   * clip and what it was measured in (another lands at once), this
+   * frame's view as drawn and the pixels left and up of it */
+  struct {
+    double x, y;
+    uint64_t at_ns;
+    int on, cw, ch;
+    int64_t zoom;
+    const DAW_CLIP *clip;
+    int live, ext, dx, dy, land;
+    DAW_ROLL_VIEW shown, keep;
+  } rglide;
+  unsigned list_land; /* a press: every list's glide there at once */
   /* a fine scroll (screen_mouse.c): its rest short of a whole click for
    * everything else, the event itself while its clicks go round (the
    * Arrangement takes it as it is, once) */

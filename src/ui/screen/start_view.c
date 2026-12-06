@@ -150,14 +150,19 @@ void daw_screen_start_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   const int rx = x0 + 2, rw = split - rx - 1;
   daw_screen_put_cut(s, c, y0 + 2, rx + 2, "Recent projects", rw - 2,
                      s->sv_col == COL_RECENT ? &s->accent : &s->dim);
-  for (int r = 0; r < s->sv_rows; r++) {
-    const int i = s->sv_scroll + r;
+  int top = s->sv_scroll;
+  const int drawn =
+      daw_screen_list_glide(s, c, &s->sv_glide, s->sv_scroll, y0 + 3, rx,
+                            s->sv_rows, rw, s->sv_recent.n, &top);
+  for (int r = 0; r < drawn; r++) {
+    const int i = top + r;
     if (i >= s->sv_recent.n) {
       break;
     }
     recent_row(s, c, y0 + 3 + r, rx, rw, &s->sv_recent.e[i],
                s->sv_col == COL_RECENT && i == s->sv_cur[COL_RECENT]);
   }
+  daw_screen_list_layer(s, c, &s->sv_glide);
   if (!s->sv_recent.n) {
     daw_screen_put_cut(s, c, y0 + 4, rx + 2,
                        "None yet: a project opened or saved here is listed.",

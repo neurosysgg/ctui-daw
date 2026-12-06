@@ -314,8 +314,12 @@ a touchpad, and a hi-res wheel's or a touchpad's finer steps move the lanes a ro
 a time and the timeline by part of a column. There the Arrangement also glides to
 wherever it scrolls (the wheel, the keys, a scrollbar, the playhead followed): the
 lanes, their headers, the ruler and the tempo lane move by the pixel, and a click
-lands it at once; the devices' row glides along the same way. In a terminal they
-move by whole cells. `ctrl+F` turns following
+lands it at once. A finer step short of a row moves the lanes by its share of one,
+and once the wheel's still for a moment they settle on the nearest row (a click
+settles them at once). The devices' row glides along the same way, the notes both
+ways (the keyboard down with them, the ruler and the velocities along), and the
+browser's, the projects', the start screen's, the parameter list's and Settings >
+Keys' lists down. In a terminal they move by whole cells. `ctrl+F` turns following
 the playhead on and off.
 
 While the song plays, an input's monitored or anything sounds (and a few seconds

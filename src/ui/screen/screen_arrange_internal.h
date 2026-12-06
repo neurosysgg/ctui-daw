@@ -205,14 +205,37 @@ void daw_screen_glide_layers(SCREEN *s, CTUI_COMPOSITOR *c);
 void daw_screen_glide_land(SCREEN *s);
 /* the devices' row the same across: its columns eased (step), the
  * columns as drawn swapped in, the area a column wider (begin .. end);
- * whether (row, col) is that column past the area then (an under
- * placement there isn't put: outside the layer it wouldn't move with
- * it); after end, its layer over the area's first rows */
+ * whether (row, col) is that column past the area then, or the lanes' and
+ * the ruler's past the timeline (a spill's: its pixel placements carry
+ * CTUI_GFX_PUT_SPILL); after end, its layer over the area's first rows */
 void daw_screen_chain_glide_step(SCREEN *s, CTUI_COMPOSITOR *c);
 void daw_screen_chain_glide_begin(SCREEN *s);
 void daw_screen_chain_glide_end(SCREEN *s);
 int daw_screen_glide_spill_col(const SCREEN *s, int row, int col);
 void daw_screen_chain_glide_layer(SCREEN *s, CTUI_COMPOSITOR *c, int rows);
+/* the piano roll the same both ways: its view eased (step), the view as
+ * drawn swapped in and the area a column wider (begin .. end; the notes'
+ * rows drawn one more, daw_screen_roll_rows() + rglide.ext); while it's
+ * swapped in, the layers over the notes (both ways), the keyboard (down)
+ * and the ruler (across), drawn before the panel under them (the notes'
+ * spill row is the panel's first), then the panel's h rows from y
+ * (across) */
+void daw_screen_roll_glide_step(SCREEN *s, CTUI_COMPOSITOR *c);
+void daw_screen_roll_glide_begin(SCREEN *s);
+void daw_screen_roll_glide_end(SCREEN *s);
+void daw_screen_roll_glide_layers(SCREEN *s, CTUI_COMPOSITOR *c);
+void daw_screen_roll_glide_panel(SCREEN *s, CTUI_COMPOSITOR *c, int y, int h);
+/* a list the DAW draws itself, rows rows of cols columns from the
+ * screen's (row, col), gliding to its first entry `scroll` (n entries:
+ * another n lands at once, as a press does): the entry to draw from into
+ * *first and the rows to draw from it, rows or one more while it moves
+ * (on the row under the list, kept); then (layer) the list on a layer,
+ * that row moved into its spill and what was there put back */
+int daw_screen_list_glide(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_LGLIDE *l,
+                          int scroll, int row, int col, int rows, int cols,
+                          int n, int *first);
+void daw_screen_list_layer(SCREEN *s, CTUI_COMPOSITOR *c,
+                           const DAW_SCREEN_LGLIDE *l);
 /* the Arrangement's keys while it has them: 1 taken */
 int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 /* a press or the wheel at the screen's (r, col) over the Arrangement's

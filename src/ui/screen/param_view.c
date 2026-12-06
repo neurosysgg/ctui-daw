@@ -217,8 +217,12 @@ void daw_screen_params_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
   const int n = list_rows(h);
   daw_ui_plist_move(&s->plist, 0, n);
   const int name_w = w - 4 - MARK_W - BAR_W - 2 - 16;
-  for (int i = 0; i < n && s->plist.scroll + i < s->plist.n; i++) {
-    const int r = s->plist.scroll + i;
+  int top = s->plist.scroll;
+  const int drawn =
+      daw_screen_list_glide(s, c, &s->plist_glide, s->plist.scroll, y0 + 3,
+                            x0 + 1, n, w - 2, s->plist.n, &top);
+  for (int i = 0; i < drawn && top + i < s->plist.n; i++) {
+    const int r = top + i;
     const DAW_UI_PLIST_ROW *row = &s->plist.rows[r];
     const int y = y0 + 3 + i;
     if (row->header) {
@@ -253,6 +257,7 @@ void daw_screen_params_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
     daw_screen_put_cut(s, c, y, x0 + w - 2 - BAR_W, bar, BAR_W,
                        cur ? st : &s->accent);
   }
+  daw_screen_list_layer(s, c, &s->plist_glide);
   if (!s->plist.n) {
     daw_screen_put_cut(s, c, y0 + 3, x0 + 2, "Nothing matches.", w - 4,
                        &s->dim);

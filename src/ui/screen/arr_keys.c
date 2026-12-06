@@ -502,6 +502,7 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       daw_arr_wheel(v, &s->wheel, x + y, 0);
     } else {
       daw_arr_wheel(v, &s->wheel, x, y);
+      s->wheel_at = y ? ctui_glide_now() : s->wheel_at;
     }
     return 1;
   }

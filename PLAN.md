@@ -66,21 +66,25 @@ user's when they need them:
 - [ ] a light theme: untried (the tints shift with their role, they don't
   invert)
 
-## Next: smooth scrolling, the next session's (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")
+## Next: smooth scrolling's last bits (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146" to "Session 148", "Session 159")
 
-Fine scroll, the tilt, the lanes as tiles and the Arrangement and the
-devices' row gliding on scroll layers are in (in a window of its own or ctui-wm; kitty by cells).
-Left, in this order:
+Fine scroll, the tilt, the lanes as tiles; the Arrangement, the devices'
+row, the piano roll and the DAW's lists gliding on scroll layers, a fine
+scroll's rest shown and rounded off (in a window of its own or ctui-wm;
+kitty by cells). Needs ctui's spill column (session 159's, the submodule
+bumped with it). Left:
 
-- [ ] the frame's cells, what's left (1.1 ms on who_are_u_idea_2 at 4K
-  now, HISTORY.md "Session 148"): the Arrangement's grid built (~0.3 ms)
-  and put cell by cell (0.14); the song's scrollbar across still painted
-  whole a step (0.18 while scrolling across: its pixels, not its map)
-- [ ] left by the glide (HISTORY.md "Session 147"): a tile starting on the
-  spill column is left out (a column short that frame); a fine scroll's
-  rest short of a row could show as the offset (follows the finger)
-- [ ] then: the piano roll the same way, the DAW's own lists, a smooth
-  playhead follow
+- [ ] the frame's cells (1.1 ms on who_are_u_idea_2 at 4K, HISTORY.md
+  "Session 148"): the Arrangement's grid built (~0.3 ms) and put cell by
+  cell (0.14); the song's scrollbar across still painted whole a step
+  (0.18 while scrolling across: its pixels, not its map)
+- [ ] later (the user, 2026-12-06): a continuous follow, the song moving
+  under a still playhead (a page turn glides now)
+- [ ] lists not yet gliding: the help, Settings' sections, the library
+  view
+- [ ] the piano roll's ▲ ▼ ride its layer's last column while it moves
+  (back when settled)
+- [ ] a clip's waveform (clip_view.c) doesn't glide (the notes do)
 
 ## Next: Windows (v0.3; decided 2026-11-30)
 

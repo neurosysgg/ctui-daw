@@ -146,8 +146,11 @@ void daw_screen_keys_rows(SCREEN *s, CTUI_COMPOSITOR *c, int x, int y, int w,
   st->act_top =
       st->act >= st->act_top + rows ? st->act - rows + 1 : st->act_top;
   const int kx = x + W_ACT + 1, kw = w - W_ACT - 13;
-  for (int r = 0; r < rows && st->act_top + r < DAW_ACTS; r++) {
-    const int i = st->act_top + r, sel = i == st->act;
+  int top = st->act_top;
+  const int drawn = daw_screen_list_glide(s, c, &s->keys_glide, st->act_top, y,
+                                          x - 1, rows, w + 1, DAW_ACTS, &top);
+  for (int r = 0; r < drawn && top + r < DAW_ACTS; r++) {
+    const int i = top + r, sel = i == st->act;
     const CTUI_CELL *style = sel ? &s->sel : &s->text;
     char keys[128];
     daw_screen_fill(s, c, y + r, x - 1, w + 1, " ", style);
@@ -168,6 +171,7 @@ void daw_screen_keys_rows(SCREEN *s, CTUI_COMPOSITOR *c, int x, int y, int w,
                          sel ? style : &s->dim);
     }
   }
+  daw_screen_list_layer(s, c, &s->keys_glide);
 }
 
 void daw_screen_keys_line(const SCREEN *s, char *out, size_t cap) {

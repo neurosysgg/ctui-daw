@@ -407,7 +407,8 @@ src/ui/screen/           the screen itself, on ctui
   menus.c                the grid's, tempo's and key's menus
   arranger.c             the Arrangement drawn
   arr_edit.c, arr_keys.c, arr_menu.c   its edits, keys, menus
-  arr_glide.c            the Arrangement gliding on scroll
+  arr_glide.c            the Arrangement, the devices, the notes and the
+                         lists gliding on scroll
   lane_view.c            lanes in pixels
   auto_view.c            automation
   auto_menu.c            the automation lane's chooser

@@ -287,13 +287,18 @@ void daw_screen_projects_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
   daw_screen_put(s, c, y0 + 1, at + W_TEMPO + W_LENGTH + W_TRACKS + W_SIZE,
                  s->pj.sort == DAW_PROJ_BY_DATE ? "Saved ▾" : "Saved", &s->dim);
   daw_screen_put(s, c, y0 + 1, at + W_RIGHT - W_PACK, "Packed", &s->dim);
-  for (int r = 0; r < list; r++) {
-    const size_t i = (size_t)s->pj.scroll + (size_t)r;
+  int top = s->pj.scroll;
+  const int drawn =
+      daw_screen_list_glide(s, c, &s->pj_glide, s->pj.scroll, y0 + 2, x, list,
+                            iw, (int)s->pj.n, &top);
+  for (int r = 0; r < drawn; r++) {
+    const size_t i = (size_t)top + (size_t)r;
     if (i >= s->pj.n) {
       break;
     }
     row(s, c, y0 + 2 + r, x, iw, &s->pj.e[i], (int)i == s->pj.cursor);
   }
+  daw_screen_list_layer(s, c, &s->pj_glide);
   if (!s->pj.n) {
     daw_screen_put_cut(s, c, y0 + 3, x + 3,
                        "No projects here: ctrl+S saves a song into this "

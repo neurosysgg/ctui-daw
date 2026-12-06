@@ -394,6 +394,10 @@ void daw_screen_arranger_layout(SCREEN *s) {
   const int most = total - s->lane_rows;
   v->top = v->top > most ? most : v->top;
   v->top = v->top < 0 ? 0 : v->top;
+  if ((s->wheel.rows > 0 && v->top >= most) ||
+      (s->wheel.rows < 0 && v->top <= 0)) {
+    s->wheel.rows = 0; /* no rest past either end */
+  }
   if (s->follow && s->st.playing) {
     daw_arr_follow(v, daw_tempo_map_tick(&s->p->tempo, s->st.frame), s->tl_w);
   }

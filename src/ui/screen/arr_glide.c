@@ -11,16 +11,30 @@
  * A press lands it first, so what a click hits is what's there. The
  * devices' row glides the same way across: its columns (s->scroll) eased,
  * the area a column wider while it's drawn, one layer over it above its
- * scrollbar. */
+ * scrollbar. A wheel's rest short of a row shows as pixels too, until it
+ * rounds off. The piano roll glides both ways as the Arrangement does
+ * (the notes, the keyboard down, the ruler and the panel across), and
+ * the lists the DAW draws itself down, on ctui's CTUI_GLIDE as its
+ * tables (daw_screen_list_glide()). */
 
 #include "screen_internal.h"
 
 #include <math.h>
 
+/* the wheel's rest short of a row onto the nearest: the view a row on
+ * past half of one */
+static void rest_round(SCREEN *s) {
+  const int r = s->wheel.rows;
+  s->view.top += r >= DAW_ARR_CLICK / 2 ? 1 : r <= -DAW_ARR_CLICK / 2 ? -1 : 0;
+  s->view.top = s->view.top < 0 ? 0 : s->view.top;
+  s->wheel.rows = 0;
+}
+
 void daw_screen_glide_step(SCREEN *s, CTUI_COMPOSITOR *c) {
   const DAW_ARR_VIEW *v = &s->view;
   int cw = 0, ch = 0;
-  const int was = s->glide.live; /* moving at the last frame */
+  const int was = s->glide.moving; /* moving at the last frame */
+  s->glide.moving = 0;
   s->glide.live = 0;
   s->glide.dx = s->glide.dy = 0;
   s->glide.shown = *v;
@@ -29,9 +43,16 @@ void daw_screen_glide_step(SCREEN *s, CTUI_COMPOSITOR *c) {
     s->glide.on = 0;
     return;
   }
-  const double tx = (double)v->left * cw / (double)v->zoom;
-  const double ty = (double)v->top * ch;
   const uint64_t now = ctui_glide_now();
+  /* a wheel's rest: drawn as its share of a row, rounded off once the
+   * wheel's still */
+  const uint64_t rest_ns = (uint64_t)DAW_SCREEN_REST_MS * 1000000u;
+  if (s->wheel.rows && now - s->wheel_at >= rest_ns) {
+    rest_round(s);
+  }
+  const int rest = s->wheel.rows;
+  const double tx = (double)v->left * cw / (double)v->zoom;
+  const double ty = (double)v->top * ch + (double)rest * ch / DAW_ARR_CLICK;
   /* two pages or more away, or measured otherwise: there at once */
   if (!s->glide.on || s->glide.land || s->glide.zoom != v->zoom ||
       s->glide.cw != cw || s->glide.ch != ch || s->glide.lane_h != v->lane_h ||
@@ -46,25 +67,40 @@ void daw_screen_glide_step(SCREEN *s, CTUI_COMPOSITOR *c) {
     s->glide.ch = ch;
     s->glide.lane_h = v->lane_h;
     s->glide.at_ns = now;
-    return;
+    if (!rest) {
+      return;
+    }
   }
   /* starting now: from this frame as it was, not from the last one drawn */
   const uint64_t dt = was && now > s->glide.at_ns ? now - s->glide.at_ns : 0;
   s->glide.at_ns = now;
   s->glide.x = ctui_glide_ease(s->glide.x, tx, dt);
   s->glide.y = ctui_glide_ease(s->glide.y, ty, dt);
-  if (s->glide.x == tx && s->glide.y == ty) {
+  const int there = s->glide.x == tx && s->glide.y == ty;
+  if (there && !rest) {
     return;
   }
   daw_arr_view_at(v, s->glide.x, s->glide.y, cw, ch, &s->glide.shown,
                   &s->glide.dx, &s->glide.dy);
   s->glide.live = 1;
-  ctui_timer_frame(CTUI_GLIDE_STEP_MS);
+  if (!there) {
+    s->glide.moving = 1;
+    ctui_timer_frame(CTUI_GLIDE_STEP_MS);
+  } else {
+    /* still, short of a row: a frame when it's to round off */
+    const uint64_t left = s->wheel_at + rest_ns - now;
+    ctui_timer_frame((int)(left / 1000000u) + 1);
+  }
 }
 
 void daw_screen_glide_land(SCREEN *s) {
+  if (s->glide.on && s->wheel.rows) {
+    rest_round(s); /* what's hit is the row mostly shown */
+  }
   s->glide.land = 1;
   s->cglide.land = 1;
+  s->rglide.land = 1;
+  s->list_land++;
 }
 
 void daw_screen_glide_begin(SCREEN *s) {
@@ -93,8 +129,15 @@ int daw_screen_glide_spill_row(const SCREEN *s, int row) {
 }
 
 int daw_screen_glide_spill_col(const SCREEN *s, int row, int col) {
+  if (s->glide.ext && col == s->tl_col + s->tl_w - 1 && row >= s->ruler_row &&
+      row < s->lane_row + s->lane_rows) {
+    return 1; /* the lanes' and the ruler's layers' */
+  }
+  /* the devices' layer's, above the scrollbar (chain_view.c's rows) */
+  const int h =
+      s->area_h > 1 && s->lo.w > s->area_w - 1 ? s->area_h - 1 : s->area_h;
   return s->cglide.ext && col == s->area_col + s->area_w - 1 &&
-         row >= s->area_row && row < s->area_row + s->area_h;
+         row >= s->area_row && row < s->area_row + h;
 }
 
 void daw_screen_chain_glide_step(SCREEN *s, CTUI_COMPOSITOR *c) {
@@ -220,5 +263,147 @@ void daw_screen_glide_layers(SCREEN *s, CTUI_COMPOSITOR *c) {
   if (s->lane_row > s->ruler_row) {
     layer(s, c, s->ruler_row, s->tl_col, s->lane_row - s->ruler_row, s->tl_w, 0,
           1, dx, 0);
+  }
+}
+
+void daw_screen_roll_glide_step(SCREEN *s, CTUI_COMPOSITOR *c) {
+  const DAW_ROLL_VIEW *v = &s->roll;
+  int cw = 0, ch = 0;
+  const int was = s->rglide.live;
+  s->rglide.live = 0;
+  s->rglide.dx = s->rglide.dy = 0;
+  s->rglide.shown = *v;
+  if (!c->layers || !s->roll_clip || v->time.zoom <= 0 ||
+      daw_screen_roll_rows(s) <= 0 || daw_screen_roll_w(s) <= 0 ||
+      ctui_drawn_cell_px(&cw, &ch) != 0 || cw <= 0 || ch <= 0) {
+    s->rglide.on = 0;
+    return;
+  }
+  const double tx = (double)v->time.left * cw / (double)v->time.zoom;
+  const double ty = (double)(127 - v->top) * ch;
+  const uint64_t now = ctui_glide_now();
+  if (!s->rglide.on || s->rglide.land || s->rglide.clip != s->roll_clip ||
+      s->rglide.zoom != v->time.zoom || s->rglide.cw != cw ||
+      s->rglide.ch != ch ||
+      fabs(tx - s->rglide.x) > 2.0 * daw_screen_roll_w(s) * cw ||
+      fabs(ty - s->rglide.y) > 2.0 * daw_screen_roll_rows(s) * ch) {
+    s->rglide.x = tx;
+    s->rglide.y = ty;
+    s->rglide.on = 1;
+    s->rglide.land = 0;
+    s->rglide.clip = s->roll_clip;
+    s->rglide.zoom = v->time.zoom;
+    s->rglide.cw = cw;
+    s->rglide.ch = ch;
+    s->rglide.at_ns = now;
+    return;
+  }
+  const uint64_t dt = was && now > s->rglide.at_ns ? now - s->rglide.at_ns : 0;
+  s->rglide.at_ns = now;
+  s->rglide.x = ctui_glide_ease(s->rglide.x, tx, dt);
+  s->rglide.y = ctui_glide_ease(s->rglide.y, ty, dt);
+  if (s->rglide.x == tx && s->rglide.y == ty) {
+    return;
+  }
+  /* the Arrangement's walk: the rows down from 127 as its top */
+  DAW_ARR_VIEW tv = v->time, out;
+  tv.top = 127 - v->top;
+  daw_arr_view_at(&tv, s->rglide.x, s->rglide.y, cw, ch, &out, &s->rglide.dx,
+                  &s->rglide.dy);
+  s->rglide.shown.time.left = out.left;
+  s->rglide.shown.top = 127 - out.top;
+  s->rglide.live = 1;
+  ctui_timer_frame(CTUI_GLIDE_STEP_MS);
+}
+
+void daw_screen_roll_glide_begin(SCREEN *s) {
+  if (!s->rglide.live || s->rglide.ext) {
+    return;
+  }
+  s->rglide.keep = s->roll;
+  s->roll = s->rglide.shown;
+  s->area_w++;
+  s->rglide.ext = 1;
+}
+
+void daw_screen_roll_glide_end(SCREEN *s) {
+  if (!s->rglide.ext) {
+    return;
+  }
+  s->roll = s->rglide.keep;
+  s->area_w--;
+  s->rglide.ext = 0;
+}
+
+void daw_screen_roll_glide_layers(SCREEN *s, CTUI_COMPOSITOR *c) {
+  if (!s->rglide.ext) {
+    return;
+  }
+  const int rows = daw_screen_roll_rows(s), w = daw_screen_roll_w(s) - 1;
+  const int x0 = daw_screen_roll_col(s), dx = s->rglide.dx, dy = s->rglide.dy;
+  layer(s, c, s->area_row + 1, x0, rows, w, 1, 1, dx, dy); /* the notes */
+  layer(s, c, s->area_row + 1, s->area_col, rows, DAW_ROLL_KEYS_W + 1, 1, 0, 0,
+        dy);                                       /* the keyboard */
+  layer(s, c, s->area_row, x0, 1, w, 0, 1, dx, 0); /* the ruler */
+}
+
+void daw_screen_roll_glide_panel(SCREEN *s, CTUI_COMPOSITOR *c, int y, int h) {
+  if (s->rglide.ext && h > 0) {
+    layer(s, c, y, daw_screen_roll_col(s), h, daw_screen_roll_w(s) - 1, 0, 1,
+          s->rglide.dx, 0);
+  }
+}
+
+int daw_screen_list_glide(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_LGLIDE *l,
+                          int scroll, int row, int col, int rows, int cols,
+                          int n, int *first) {
+  int cw = 0, ch = 0;
+  *first = scroll;
+  l->live = 0;
+  l->dy = 0;
+  const int on = c->layers && rows > 0 && cols > 0 &&
+                 cols <= DAW_SCREEN_LIST_W &&
+                 ctui_drawn_cell_px(&cw, &ch) == 0 && ch > 0;
+  if (!on || n != l->n || l->land != s->list_land) {
+    ctui_glide_reset(&l->g);
+    l->n = n;
+    l->land = s->list_land;
+  }
+  if (!on) {
+    return rows;
+  }
+  int at = scroll, dy = 0;
+  ctui_glide_follow(&l->g, scroll, ch, rows, &at, &dy);
+  if (at == scroll && !dy) {
+    return rows;
+  }
+  for (int k = 0; k < cols; k++) {
+    const CTUI_CELL *u = cell_at(s, c, row + rows, col + k);
+    if (!u) {
+      return rows; /* no row under it on the screen: whole rows */
+    }
+    l->under[k] = *u;
+  }
+  *first = at;
+  l->dy = dy;
+  l->live = 1;
+  l->row = row;
+  l->col = col;
+  l->rows = rows;
+  l->cols = cols;
+  return rows + 1;
+}
+
+void daw_screen_list_layer(SCREEN *s, CTUI_COMPOSITOR *c,
+                           const DAW_SCREEN_LGLIDE *l) {
+  if (!l->live) {
+    return;
+  }
+  layer(s, c, l->row, l->col, l->rows, l->cols, 1, 0, 0, l->dy);
+  for (int k = 0; k < l->cols; k++) {
+    CTUI_CELL *u = cell_at(s, c, l->row + l->rows, l->col + k);
+    if (u) {
+      *u = l->under[k];
+    }
   }
 }

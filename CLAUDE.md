@@ -12,6 +12,7 @@ replaced on import, daw-threads.md the engine on several cores,
 render-tests.md and flp.md the FL import, dsp-cache.md, daw-perf.md,
 daw-compare.md, daw-library.md, daw-pixels.md, daw-gui.md the device view's overhaul, self-improving.md's s7,
 dirt.md the noise and aliasing of a stack of squashes,
+settings.md the settings, themes, keybinds and the start screen,
 roadmap.md what comes after v0.1);
 `notes/REVIEW.md` the pre-release review.
 

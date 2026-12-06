@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "import/files.h"
+#include "io/config.h"
 #include "io/cpu.h"
 #include "io/kitty.h"
 #include "io/livehint.h"
@@ -82,74 +83,31 @@ static void styles(SCREEN *s) {
   daw_screen_menu_style(s);
 }
 
-/* the look: ctui-daw's config, else the desktop shell's, else
- * nt-dark */
-/* a config file's JSON, NULL when it isn't there or doesn't parse */
-CTUI_JSON *daw_screen_read_json(const char *path) {
-  FILE *f = fopen(path, "rb");
-  if (!f) {
-    return NULL;
+void daw_screen_look_apply(SCREEN *s) {
+  char why[300];
+  s->look_on = daw_screen_find_look(&s->look, why, sizeof why);
+  ctui_drawn_set_look(s->look_on ? &s->look : NULL);
+  styles(s);
+  s->look_serial++;
+  if (why[0]) {
+    snprintf(s->msg, sizeof s->msg, "%s", why);
   }
-  char *buf = NULL;
-  size_t len = 0, cap = 0;
-  for (;;) {
-    if (len + 4096 + 1 > cap) {
-      cap = cap ? cap * 2 : 16384;
-      char *nb = realloc(buf, cap);
-      if (!nb) {
-        break;
-      }
-      buf = nb;
-    }
-    size_t n = fread(buf + len, 1, 4096, f);
-    len += n;
-    if (n < 4096) {
-      break;
-    }
-  }
-  fclose(f);
-  if (!buf) {
-    return NULL;
-  }
-  buf[len] = '\0';
-  char err[256];
-  CTUI_JSON *v = ctui_json_parse(buf, err, sizeof err);
-  free(buf);
-  return v;
-}
-
-static int look_from(const char *path, CTUI_LOOK *out) {
-  CTUI_JSON *v = daw_screen_read_json(path);
-  char err[256];
-  int ok =
-      v && ctui_look_parse(ctui_json_get(v, "look"), out, err, sizeof err) == 1;
-  ctui_json_free(v);
-  return ok;
 }
 
 /* a number from ctui-daw's config.json, fallback when it isn't there */
 double daw_screen_config_number(const char *key, double fallback) {
-  char config[4000], path[4096];
-  if (!daw_os_folder(DAW_OS_CONFIG, config, sizeof config)) {
-    return fallback;
-  }
-  snprintf(path, sizeof path, "%s/ctui-daw/config.json", config);
-  CTUI_JSON *v = daw_screen_read_json(path);
-  double n = ctui_json_num(ctui_json_get(v, key), fallback);
-  ctui_json_free(v);
-  return n;
+  return daw_config_number(daw_config_user(), key, fallback);
 }
 
 int daw_screen_config_bool(const char *key, int fallback) {
-  char config[4000], path[4096];
-  if (!daw_os_folder(DAW_OS_CONFIG, config, sizeof config)) {
-    return fallback;
-  }
-  snprintf(path, sizeof path, "%s/ctui-daw/config.json", config);
-  CTUI_JSON *v = daw_screen_read_json(path);
-  const int b = ctui_json_bool(ctui_json_get(v, key), fallback);
-  ctui_json_free(v);
-  return b;
+  return daw_config_bool(daw_config_user(), key, fallback);
+}
+
+/* key from ctui-daw's config, else the desktop shell's (look,
+ * browser.places) */
+const CTUI_JSON *daw_screen_config_shared(const char *key) {
+  const CTUI_JSON *v = daw_config_get(daw_config_user(), key);
+  return v ? v : daw_config_get(daw_config_shell(), key);
 }
 
 void daw_screen_desktop_scaling(SCREEN *s, int on) {
@@ -168,24 +126,24 @@ void daw_screen_desktop_scaling(SCREEN *s, int on) {
 }
 
 void daw_screen_projects_root(char *out, size_t cap) {
-  char config[4000], path[4096];
-  CTUI_JSON *v = NULL;
-  if (daw_os_folder(DAW_OS_CONFIG, config, sizeof config)) {
-    snprintf(path, sizeof path, "%s/ctui-daw/config.json", config);
-    v = daw_screen_read_json(path);
-  }
-  daw_projects_root(ctui_json_str(ctui_json_get(v, "projects"), ""), out, cap);
-  ctui_json_free(v);
+  daw_projects_root(daw_config_str(daw_config_user(), "projects", ""), out,
+                    cap);
 }
 
-static int find_look(CTUI_LOOK *out) {
-  char config[4000], path[4096];
-  const char *const apps[] = {"ctui-daw", "ctui-wm"};
-  const int has = daw_os_folder(DAW_OS_CONFIG, config, sizeof config);
-  for (int i = 0; has && i < 2; i++) {
-    snprintf(path, sizeof path, "%s/%s/config.json", config, apps[i]);
-    if (look_from(path, out)) {
+/* the look: ctui-daw's config, else the desktop shell's, else nt-dark
+ * (a broken one in either says why in why) */
+int daw_screen_find_look(CTUI_LOOK *out, char *why, size_t cap) {
+  const DAW_CONFIG *const cs[] = {daw_config_user(), daw_config_shell()};
+  why[0] = '\0';
+  for (int i = 0; i < 2; i++) {
+    const CTUI_JSON *v = daw_config_get(cs[i], "look");
+    char err[256];
+    const int r = v ? ctui_look_parse(v, out, err, sizeof err) : 0;
+    if (r == 1) {
       return 1;
+    }
+    if (r < 0 && !why[0]) {
+      snprintf(why, cap, "look: %.200s", err);
     }
   }
   return ctui_look_builtin("nt-dark", out) == 0;
@@ -1400,7 +1358,11 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     return 1;
   }
   s.app.quit_on_esc = 0;
-  s.look_on = find_look(&s.look);
+  char look_why[300];
+  s.look_on = daw_screen_find_look(&s.look, look_why, sizeof look_why);
+  if (look_why[0]) {
+    snprintf(s.msg, sizeof s.msg, "%s", look_why);
+  }
   int kitty = hosted || (ctui_gfx_detect_caps() & CTUI_GFX_KITTY) != 0;
   ctui_icon_enable(s.look_on && kitty);
   ctui_drawn_set_look(s.look_on ? &s.look : NULL);

@@ -15,7 +15,10 @@
 
 /* --- screen.c ---------------------------------------------------------- */
 long long daw_screen_now_ms(void);
-CTUI_JSON *daw_screen_read_json(const char *path);
+const CTUI_JSON *daw_screen_config_shared(const char *key);
+int daw_screen_find_look(CTUI_LOOK *out, char *why, size_t cap);
+/* the look found again (the config changed) and every style from it */
+void daw_screen_look_apply(SCREEN *s);
 DAW_TRACK *daw_screen_track(SCREEN *s);
 int daw_screen_shown_chain(void *user, const DAW_DEVICE *rack);
 void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain);
@@ -289,6 +292,14 @@ int daw_screen_auto_any_off(const SCREEN *s);
 float daw_screen_auto_value(const SCREEN *s, const DAW_TRACK *t,
                             DAW_AUTO_KIND kind, uint32_t device, uint32_t param,
                             float v);
+
+/* settings_view.c: the Settings view (notes/settings.md st1) */
+void daw_screen_settings_open(SCREEN *s);
+void daw_screen_settings_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
+                              int cols);
+void daw_screen_settings_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+void daw_screen_settings_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                               int row, int col);
 
 /* projects_view.c: the Projects view (session 90) */
 void daw_screen_projects_open(SCREEN *s);

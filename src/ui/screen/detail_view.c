@@ -176,6 +176,7 @@ void daw_screen_detail_gfx(SCREEN *s) {
   const unsigned clears = ctui_screen_clears();
   uint64_t key = daw_detail_key(&lp);
   key = daw_lane_hash(key, &clears, sizeof clears);
+  key = daw_lane_hash(key, &s->look_serial, sizeof s->look_serial);
   key = daw_lane_hash(key, &s->area_row, sizeof s->area_row);
   key = daw_lane_hash(key, &s->area_col, sizeof s->area_col);
   if (d->shown && d->key == key) {

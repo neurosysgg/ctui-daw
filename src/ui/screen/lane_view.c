@@ -141,6 +141,7 @@ static uint64_t seed_of(const SCREEN *s, int w) {
   h = daw_lane_hash(h, s->px.lines, (size_t)w);
   const unsigned clears = ctui_screen_clears();
   h = daw_lane_hash(h, &clears, sizeof clears);
+  h = daw_lane_hash(h, &s->look_serial, sizeof s->look_serial);
   h = daw_lane_hash(h, &s->tl_col, sizeof s->tl_col);
   h = daw_lane_hash(h, &s->lane_row, sizeof s->lane_row);
   h = daw_lane_hash(h, &s->auto_mode, sizeof s->auto_mode);
@@ -229,6 +230,7 @@ static uint64_t tile_seed(const SCREEN *s, int cw, int ch) {
   h = daw_lane_hash(h, &ch, sizeof ch);
   const unsigned clears = ctui_screen_clears();
   h = daw_lane_hash(h, &clears, sizeof clears);
+  h = daw_lane_hash(h, &s->look_serial, sizeof s->look_serial);
   h = daw_lane_hash(h, &s->auto_mode, sizeof s->auto_mode);
   h = daw_lane_hash(h, &s->p->wave_zoom, sizeof s->p->wave_zoom);
   h = daw_lane_hash(h, &s->p->wave_log, sizeof s->p->wave_log);

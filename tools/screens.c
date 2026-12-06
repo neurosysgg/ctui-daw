@@ -213,6 +213,9 @@
  *   info     the fixture: File > Project info... (the box), the title
  *            typed, the artist typed in UTF-8, closed; ctrl+Z: the artist
  *            undone, the box again
+ *   settings the fixture: File > Settings... (General), autosave a
+ *            step on, Audio's threads typed, the look stepped and back to
+ *            its default, closed; ctrl+, again
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
  *            the panel's edge names it; its menu's MIDI Port...; Edit's
@@ -1187,6 +1190,38 @@ static const CTUI_HARNESS_STEP info_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                K(CTUI_HK_ESC),
                                                BYE};
 
+/* File > Settings...: autosave a step on, Audio's threads typed, the
+ * look stepped live and back to its default, closed; ctrl+, opens it
+ * again on the section it was left on */
+static const CTUI_HARNESS_STEP settings_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K("\x1b[21~"),
+    D,
+    K("t"),
+    D,
+    K(CTUI_HK_RIGHT),
+    D,
+    K(CTUI_HK_TAB),
+    K(CTUI_HK_DOWN),
+    K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    K("\x15"),
+    K("4"),
+    K(CTUI_HK_ENTER),
+    D,
+    K(CTUI_HK_TAB),
+    K(" "),
+    D,
+    K(CTUI_HK_DELETE),
+    D,
+    K(CTUI_HK_ESC),
+    D,
+    K("\x1b[44;5u"),
+    D,
+    K(CTUI_HK_ESC),
+    BYE};
+
 static const CTUI_HARNESS_STEP external_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
     /* a MIDI track (ctrl+alt+M, as kitty sends it), an instrument */
@@ -1692,6 +1727,7 @@ static const struct {
              {"midifile", midifile_steps, 0, 41, 200},
              {"midiexport", midiexport_steps, 1, 41, 200},
              {"info", info_steps, 1, 41, 200},
+             {"settings", settings_steps, 1, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},
              {"midirack", midirack_steps, 1, 41, 200},

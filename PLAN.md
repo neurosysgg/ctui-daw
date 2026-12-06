@@ -51,6 +51,21 @@ bits); the whole sample's view shows no fades or markers.
   still on the timer
 - [ ] screens.py: a --udsp flag (MAKEFLAGS meanwhile)
 
+## Next: settings and the start screen (notes/settings.md; decided 2026-12-06)
+
+st1 built (HISTORY.md "Session 157"): config.json written in place, File >
+Settings... (ctrl+,). Left, in this order:
+
+- [ ] by hand: the look switched live in a window of its own and in kitty
+  (the lanes' and pictures' colours follow)
+- [ ] st2 the palette collected (~170 RGB literals in src/ui/, screens.py
+  "same"), then themes: look + palette, built-ins, the user's folder, live
+- [ ] st3 keybinds for the global commands (an action table, config.json's
+  `keys`, the Keys section, help.c's rows from it)
+- [ ] st4 the start screen and recent projects (recent.json), in the
+  Projects view's place at start; File > Start screen
+- [ ] st5 templates (File > Save as template..., New from one)
+
 ## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")
 
 Fine scroll, the tilt, the lanes as tiles and the Arrangement and the

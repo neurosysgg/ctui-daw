@@ -20,7 +20,7 @@
 static void usage_to(FILE *f) {
   fputs(
       "usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
-      "                [-w | --window | --ctui-host]\n"
+      "                [-w | --window | --ctui-host | --terminal]\n"
       "       ctui-daw --version | -V\n"
       "       ctui-daw --help | -h\n"
       "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"

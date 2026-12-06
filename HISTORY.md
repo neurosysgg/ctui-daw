@@ -2,6 +2,43 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 157: settings and the start screen, the study; st1 the config written and the Settings view (2026-12-06)
+
+The user asked for a settings menu for everything configurable (themes,
+the palette, keybinds among the additions) and a start screen with recent
+projects and room for templates. Their calls (2026-12-06): the global
+commands rebindable (not every view's keys yet); a theme is the look plus
+the DAW's own colours; the start screen replaces the Projects view at
+start; this session the study and st1. The study: notes/settings.md (what
+there is, the calls, st1-st5).
+
+- io/config.c: config.json read once into memory and written a key at a
+  time through ctui's jsonedit (the member's bytes only, comments and
+  layout kept, config.json.bak beside it); a broken file never written
+  over, the change held for the session. daw_config_user() replaces every
+  re-read of the file (each daw_screen_config_number() parsed it again);
+  the desktop shell's file read once too, for `look` and `browser.places`.
+  A broken look now says why on the status line at start.
+- ui/settings.c: the rows (General: autosave, projects folder, SysEx gap;
+  Audio: driver, buffer size, threads, render ahead, record offset; Look:
+  look, desktop scaling, open in a window), stepping (the buffer size on
+  its doublings), typing, defaults. settings_view.c: File > Settings...,
+  ctrl+, (kitty's keys only: ctrl+, isn't sent otherwise), a centred box;
+  each change written and applied (autosave, record offset, SysEx gap,
+  desktop scaling, the look live: daw_screen_look_apply, a look_serial in
+  the lanes' and the clip picture's keys so their pixels are made again);
+  the rest marked "next start".
+- New keys: `driver`, `quantum`, `window` (the screen's defaults; the
+  flags over them, `--terminal` new against `window`).
+- tests/config_test.c (20), tests/settings_test.c (32); screens.c's
+  "settings" case. screens.py against HEAD: select, info and midiexport
+  differ by File's new row only; bandslp by the load meter (1 % / 0 %);
+  rackmod same on a second run. make check: every build's suites pass;
+  lint one new (an unchecked fopen in the test), fixed.
+
+Not tried by hand: the look switched live in a window of its own and in
+kitty (the pixels' colours; only the text dumps were read).
+
 ## Session 156: the loudness meter at the display's rate; input under the monitors; frames by the display, idle at rest (2026-12-06)
 
 The user's report on session 155: with who_are_u_idea_2's analyzers on the

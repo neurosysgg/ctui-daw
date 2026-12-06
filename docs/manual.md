@@ -81,6 +81,23 @@ on a 4K screen at 150 %, half as many rows and columns again. It's on again the
 same way. `"desktop_scaling": false` in [config.json](config.md) starts at 100 %.
 In a terminal or in ctui-wm, the text size is theirs and the entry is greyed out.
 
+### Settings
+
+**File → Settings...** (`ctrl+,`) lists what [config.json](config.md) can set,
+under General (autosave, the projects folder, the SysEx gap), Audio (the driver,
+the buffer size, threads, rendering ahead, the record offset) and Look (the look,
+desktop scaling, opening in a window). `↑ ↓` picks a row, `← →` changes it
+(shift: ten steps), Enter types a value or flips one, Del puts it back to its
+default, Tab moves to the next section, Esc closes it. The wheel over a row changes
+it too.
+
+A change is written to config.json at once, only that key's text: your comments
+and the rest of the file stay as they are, and the file before the change is kept
+as `config.json.bak`. Most changes apply at once; a row marked *next start*
+applies the next time ctui-daw starts, and `--driver` and `--quantum` on the
+command line still win over it. If config.json doesn't parse, the settings say
+so and changes last only for the session: the file isn't touched.
+
 ### Terminals
 
 kitty gets pixel lanes and drawn controls; a terminal with the kitty keyboard
@@ -139,7 +156,8 @@ and leaves the last save in place.
 While there are unsaved changes, ctui-daw writes them every minute to one file per
 project under `$XDG_STATE_HOME/ctui-daw/autosave` (by default
 `~/.local/state/ctui-daw/autosave`). `project.json` is left alone. Change the
-interval with `"autosave"` in config.json, in seconds; 0 turns it off.
+interval in File → Settings... (`"autosave"` in config.json, in seconds); 0 turns
+it off.
 
 Saving or quitting removes the autosave. So if one is left, a session ended early,
 and the next time you open that project (or start with a new one, for work that

@@ -421,6 +421,8 @@ static const ITEM PROJECT[] = {
 static const ITEM WINDOW[] = {
     {"?", "These keys"},
     {"F10  click a title", "The menu bar; ← → its menus"},
+    {"ctrl+,  File > Settings...", "The settings: autosave, audio, the look "
+                                   "(written to config.json)"},
     {"ctrl+Q", "Quit (unsaved changes: asked once)"},
 };
 

@@ -84,6 +84,7 @@
 #include "ui/record.h"
 #include "ui/response.h"
 #include "ui/roll.h"
+#include "ui/settings.h"
 #include "ui/shaper.h"
 #include "ui/steps.h"
 #include "ui/sysex.h"
@@ -594,6 +595,11 @@ typedef struct {
   DAW_PROJECTS pj;
   long long pj_click_ms;
   int pj_click_row;
+  /* the Settings view (settings_view.c; File > Settings..., ctrl+,): over
+   * everything while set_on */
+  int set_on, set_x, set_y, set_w, set_h; /* the box, as drawn */
+  unsigned look_serial; /* a look changed in the session: pictures again */
+  DAW_SETTINGS set;
   DAW_TAKE *take;
 
   /* the keys' help ('?'): shown over everything while help is set */

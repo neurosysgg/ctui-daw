@@ -11,7 +11,7 @@ ctui-daw \- a digital audio workstation in the terminal
 .BR pipewire | null ]
 .RB [ \-\-quantum
 .IR N ]
-.RB [ \-w " | " \-\-window " | " \-\-ctui\-host ]
+.RB [ \-w " | " \-\-window " | " \-\-ctui\-host " | " \-\-terminal ]
 .br
 .B ctui-daw
 .I command
@@ -60,11 +60,16 @@ across goes to stderr.
 .BR \-\-driver " " pipewire | null
 The audio driver.
 .B null
-paces cycles by the clock and drops the output. Default
+paces cycles by the clock and drops the output. Default config.json's
+.BR driver ,
+else
 .BR pipewire .
 .TP
 .BI \-\-quantum " N"
-Frames a cycle asked of the graph while playing, 16 to 8192. Default 256.
+Frames a cycle asked of the graph while playing, 16 to 8192. Default
+config.json's
+.BR quantum ,
+else 256.
 .TP
 .BR \-w ", " \-\-window
 A window of its own on Wayland, with ctui-daw's own frame; else the desktop's
@@ -74,6 +79,11 @@ ctui-host's; the terminal when neither can be had.
 As
 .BR \-w ,
 but the desktop's ctui-host's window first.
+.TP
+.B \-\-terminal
+The terminal, when config.json's
+.B window
+asks for a window.
 .TP
 .BR \-h ", " \-\-help
 The usage, then exit.

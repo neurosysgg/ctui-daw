@@ -5,7 +5,10 @@ Everything here is optional: ctui-daw runs with no config file.
 ## config.json
 
 `$XDG_CONFIG_HOME/ctui-daw/config.json`, else `~/.config/ctui-daw/config.json`.
-It's read when the program starts and never written.
+It's read when the program starts. File → Settings... in the screen writes it: only
+the changed key's text, the comments and the rest of the file kept, the file before
+the change kept as `config.json.bak` ([manual.md](manual.md#settings)). A file
+that doesn't parse isn't written.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -17,6 +20,9 @@ It's read when the program starts and never written.
 | `sysex_gap_ms` | number | 20 | ms between two SysEx messages sent from a `.syx` (the librarian's box starts there; `ctui-daw sysex send` too) |
 | `browser` | object | none | `{"places": [{"name": "...", "path": "..."}]}`, extra places in the browser. `~` is home; without a name, the folder's. At most 16 places in all |
 | `look` | string or object | see below | how the panels are drawn |
+| `driver` | string | `pipewire` | the audio driver the screen starts with: `pipewire` or `null`. `--driver` overrides it |
+| `quantum` | number | 256 | frames a cycle the screen asks for, 16 to 8192. `--quantum` overrides it |
+| `window` | true / false | false | start in a window of its own, as `-w`. `--terminal` overrides it |
 | `desktop_scaling` | true / false | true | in a window of its own (`-w`), the text at the desktop's scale for the screen; false draws it at 100 %, more of it fitting. View → Desktop scaling changes it for the session |
 
 ```json
@@ -70,7 +76,7 @@ so is a relative `CTUI_DAW_IMPULSES` or `CTUI_DAW_SYSEX`. `$CACHE` is
 
 | Path | Fallback | Read / written | What |
 | --- | --- | --- | --- |
-| `$XDG_CONFIG_HOME/ctui-daw/config.json` | `~/.config/ctui-daw/config.json` | read | the config |
+| `$XDG_CONFIG_HOME/ctui-daw/config.json` | `~/.config/ctui-daw/config.json` | both | the config; the settings write it, `config.json.bak` beside it |
 | `$XDG_CONFIG_HOME/ctui-wm/config.json` | `~/.config/ctui-wm/config.json` | read | `look` and `browser.places` |
 | `$XDG_STATE_HOME/ctui-daw/ctui.log` | `~/.local/state/ctui-daw/ctui.log` | written | the screen's log; removed at start past 16 MiB |
 | `$XDG_STATE_HOME/ctui-daw/autosave/` | `~/.local/state/ctui-daw/autosave/` | both | autosaves ([formats.md](formats.md)) |

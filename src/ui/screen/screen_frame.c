@@ -500,6 +500,9 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   if (s->pj_on) {
     daw_screen_projects_view(s, c, rows, cols);
   }
+  if (s->set_on) {
+    daw_screen_settings_view(s, c, rows, cols);
+  }
   if (s->help) {
     help_view(s, c, rows, cols);
   }

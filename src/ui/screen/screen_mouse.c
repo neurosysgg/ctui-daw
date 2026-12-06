@@ -230,6 +230,10 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     }
     return 1;
   }
+  if (s->set_on) {
+    daw_screen_settings_mouse(s, m, m->row - self->y, m->col - self->x);
+    return 1;
+  }
   if (s->pj_on) {
     daw_screen_projects_mouse(s, m, m->row - self->y, m->col - self->x);
     return 1;

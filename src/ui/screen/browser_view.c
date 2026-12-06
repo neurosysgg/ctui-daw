@@ -1219,29 +1219,17 @@ int daw_screen_browser_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k,
  * "path"}]}, ~ for home): ctui-daw's, else the desktop shell's */
 void daw_screen_browser_places(DAW_BROWSER *b) {
   const char *home = daw_os_home();
-  char config[900], path[1024];
-  const char *const apps[] = {"ctui-daw", "ctui-wm"};
-  const int has = daw_os_folder(DAW_OS_CONFIG, config, sizeof config);
-  for (int i = 0; has && i < 2; i++) {
-    snprintf(path, sizeof path, "%s/%s/config.json", config, apps[i]);
-    CTUI_JSON *v = daw_screen_read_json(path);
-    const CTUI_JSON *pl = ctui_json_get(ctui_json_get(v, "browser"), "places");
-    for (int k = 0; pl && pl->type == CTUI_JSON_ARRAY && k < pl->count; k++) {
-      const char *name =
-          ctui_json_str(ctui_json_get(&pl->items[k], "name"), "");
-      const char *at = ctui_json_str(ctui_json_get(&pl->items[k], "path"), "");
-      char full[1024];
-      if (at[0] == '~' && home) {
-        snprintf(full, sizeof full, "%s%s", home, at + 1);
-      } else {
-        snprintf(full, sizeof full, "%s", at);
-      }
-      daw_browser_add_place(b, name[0] ? name : daw_screen_base_name(full),
-                            full);
+  const CTUI_JSON *pl =
+      ctui_json_get(daw_screen_config_shared("browser"), "places");
+  for (int k = 0; pl && pl->type == CTUI_JSON_ARRAY && k < pl->count; k++) {
+    const char *name = ctui_json_str(ctui_json_get(&pl->items[k], "name"), "");
+    const char *at = ctui_json_str(ctui_json_get(&pl->items[k], "path"), "");
+    char full[1024];
+    if (at[0] == '~' && home) {
+      snprintf(full, sizeof full, "%s%s", home, at + 1);
+    } else {
+      snprintf(full, sizeof full, "%s", at);
     }
-    ctui_json_free(v);
-    if (pl) {
-      return;
-    }
+    daw_browser_add_place(b, name[0] ? name : daw_screen_base_name(full), full);
   }
 }

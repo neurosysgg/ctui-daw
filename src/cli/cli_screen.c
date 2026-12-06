@@ -11,6 +11,7 @@
 #include "import/pack.h"
 #include "import/project.h"
 #include "import/sample_load.h"
+#include "io/config.h"
 #include "os/os.h"
 #include "ui/screen/screen.h"
 
@@ -54,15 +55,27 @@ int daw_cli_cmd_screen(int argc, char **argv) {
 #else
   const char *driver = "pipewire", *song = NULL;
 #endif
-  uint32_t quantum = 256;
+  /* config.json's defaults (the Settings view's Audio and Look), the
+   * flags over them */
+  const DAW_CONFIG *cfg = daw_config_user();
+  static char cfg_driver[32];
+  if (daw_config_has(cfg, "driver")) {
+    snprintf(cfg_driver, sizeof cfg_driver, "%s",
+             daw_config_str(cfg, "driver", driver));
+    driver = cfg_driver;
+  }
+  const double q = daw_config_number(cfg, "quantum", 256);
+  uint32_t quantum = q >= 16 && q <= 8192 ? (uint32_t)q : 256;
 #ifdef _WIN32
   int window = DAW_SCREEN_WINDOW_OWN; /* no terminal to draw in */
 #else
-  int window = 0;
+  int window = daw_config_bool(cfg, "window", 0) ? DAW_SCREEN_WINDOW_OWN : 0;
 #endif
   for (int i = 0; i < argc; i++) {
     if (strcmp(argv[i], "-w") == 0 || strcmp(argv[i], "--window") == 0) {
       window = window ? window : DAW_SCREEN_WINDOW_OWN;
+    } else if (strcmp(argv[i], "--terminal") == 0) {
+      window = 0; /* over config.json's "window" */
     } else if (strcmp(argv[i], "--ctui-host") == 0) {
       window = DAW_SCREEN_WINDOW_HOST;
     } else if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {

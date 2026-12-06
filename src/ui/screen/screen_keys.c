@@ -185,8 +185,18 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     help_key(s, k);
     return 1;
   }
+  if (s->set_on) {
+    daw_screen_settings_key(s, k);
+    return 1;
+  }
   if (s->pj_on) {
     daw_screen_projects_key(s, k);
+    return 1;
+  }
+  if (k->type == CTUI_KEY_CHAR && k->ch == ',' && (k->mods & CTUI_MOD_CTRL) &&
+      !s->typing && !s->ex.on && !s->mx.on && !s->nf.on && !s->fz.f &&
+      !s->fz.waiting && !s->sx.on) {
+    daw_screen_settings_open(s); /* ctrl+,: the Settings view */
     return 1;
   }
   if (k->type == CTUI_KEY_CHAR && k->ch == 0x0f &&

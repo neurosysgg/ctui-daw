@@ -5,6 +5,64 @@ project's working log, session by session, is [HISTORY.md](HISTORY.md).
 
 ## Unreleased
 
+## 0.2.1-beta (2026-12-06)
+
+The sample editor: an audio clip's fades, start and end, cropping, Tonal warping
+and transposing. Also project info, and smoother scrolling.
+
+### New
+
+- **Fade curves.** An audio clip's fades bend fuller or slower, with handles on
+  the waveform in the clip view, and in kitty or a window of its own on the
+  selected clip in the Arrangement: drag a handle for the fade's length, up or
+  down inside a fade for its curve.
+- **The whole sample.** shift+W in the clip view shows the whole file, what the
+  clip plays lit, with its start and end dragged.
+- **Crop.** shift+C in the clip view, or Crop to what it plays in a clip's menu,
+  writes what the clip plays to a new file (`samples/cropped/`) and plays that,
+  sounding the same; the original isn't touched, and it's one undo step.
+- **Tonal, Pitch and Formants.** A warped clip's Mode can be Tonal: its pitch
+  kept whatever the tempo, rendered offline at high quality in the background.
+  Pitch transposes a clip by semitones and cents with its speed kept, and
+  Formants keeps the voice's character through it. The Arrangement and the clip
+  view draw the render's waveform, and the clip's title shows its mode and pitch.
+- **Project info.** File > Project info... holds the song's title, artist,
+  album, genre, year, track, comment, copyright and URL. Exports carry them as
+  tags (WAV's LIST/INFO, FLAC's Vorbis comments), `export --tag KEY=VALUE`
+  overrides one, `ctui-daw info` reads and sets them, and the `.dawproject` and
+  FL Studio imports fill them in.
+- **The automation lane's chooser.** alt+E, a click on the lane's name in the
+  track's header, or Choose its automation lane... in its menu lists every lane
+  of the track: those with points first, then the mixer and each device's
+  parameters.
+- **Smoother scrolling.** In a window of its own or in ctui-wm, a hi-res wheel's
+  or a touchpad's finer steps scroll by less than a row, scrolling sideways
+  works, and the Arrangement and the devices' row glide to where they scroll.
+  Tilting the wheel moves along the timeline, the devices, the Mixer, the notes
+  and a clip's waveform.
+
+### Changed
+
+- Dialogs and menus sit on a background of their own, with the look still
+  drawn behind them.
+- Export, freeze and bounce wait for samples and renders still loading with the
+  screen answering, saying how many are left; Esc cancels before they start.
+  They used to hold the screen meanwhile.
+- `ctui-daw sysex` with no subcommand prints the usage and exits 2; it used to
+  open the screen with "sysex" as the song. The usage lists `--window`,
+  `--version`, `--help` and sysex's `--driver`.
+- The help writes `e` for the LFO editor and FM's view (it said `E`), and lists
+  Formants among an audio clip's controls.
+
+### Fixed
+
+- A `.dawproject` with loops nested inside looped clips took seconds to open.
+  Loops are now limited across the whole file, and a cut is reported.
+- When the audio driver stops running ctui-daw, the status line says so, with
+  the driver's state, instead of "The engine is busy".
+- The quit prompt no longer names `q` alone: any quit (ctrl+Q, File > Quit, the
+  window's close) asked again leaves without saving.
+
 ## 0.2.0-beta (2026-12-02)
 
 The MIDI update: hardware synths, MIDI files, MPE and controllers. Also a window

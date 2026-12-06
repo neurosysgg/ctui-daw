@@ -2,6 +2,79 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 154: the polish pass, v0.2.1-beta out (2026-12-06)
+
+A work order from a read-only audit of 2ed449e (user docs, CLI and format
+docs, developer docs and tooling, code); the user's calls: the release is
+0.2.1-beta, utrk/ and decode/ credited as the author's own lifted code,
+the two never-called functions removed, the changelog drafted here, the
+bump, commits, pushes and tag ours for this release (the GitHub release
+the user's).
+
+- src/import/smf/ joined FMT_SRC (clang-format had 59 warnings there),
+  formatted in a commit of its own.
+- Code: the help's `E` rows (LFO editor, FM's view) are `e`; Formants in
+  the audio clip's `← →` row -- which had to stay within the help's widest
+  row (71 columns; ui_test's two-column case fails past it), so the row
+  dropped "/ effects" (the switches' row names them). `ctui-daw sysex`
+  alone prints the usage (exit 2) instead of opening the screen as a
+  song; the usage gained --window, --version, --help, sysex's --driver,
+  .tgz and MIDI files, one continuation indent. daw_wav_crop writes its
+  reason on a failed allocation or write, the caller's err starts empty.
+  Status lines capitalised and ended alike, one wording for a busy
+  engine ("The engine is busy: try again."), "right click", "waiting for
+  N loads (Esc stops it)", the quit prompt "quitting again leaves
+  without" (any quit asks: q, ctrl+Q, File > Quit, the window's close).
+  daw_note_ex_remove and daw_plan_midi_dropped removed, and the plan's
+  mout_dropped with it (nothing else read it); LEVEL_BITS, N_PARAMS
+  gone; fx/dyn.h dropped from five screen files (math.h where used).
+  Skipped: Crop's `.keys` hint in the Arrangement's clip menu (shift+C
+  crops only in the clip view; there shift+C is nothing, so the hint
+  would mislead).
+- tools/screens.py: every case "same" but rackmod (the "right click"
+  status line) and intotrack (the load meter's 0 % / 1 %: timing).
+- Tooling: `test-x` and `dirt` phony; `clean` takes the .exe files and
+  compile_commands.json; tools/dist.sh refuses a submodule off its pin
+  or a tracked file changed; gen_devices.py --build (the Makefile passes
+  $(BUILD), so `make ARCH= docs-check` reads build-sse2).
+- Docs: the wrong keys (manual's `A`, plugins.md's `C` and `E`,
+  devices.md's `A` and `E`); the zoom keys moved to the pixel waveform's
+  paragraph; the suites' count dropped, the EQ sections seven (what was
+  measured); the README's features (Tonal, Pitch, Formants, Start / End,
+  crop, project info, MIDI files imported); cli.md's ranges; the man page
+  (info, --tag, sysex --driver, --window, CTUI_DAW_SYSEX); config.md's
+  CTUI_DAW_SYSEX and cropped/; formats.md (tonal / transpose / formants,
+  mpe / mpe_bend, into, cropped/); import.md (fades linear, loops cut);
+  the manual's lane chooser, stopped driver, export and freeze waiting.
+  Credits: JetBrains Mono (OFL, embedded in -w builds), src/import/utrk/
+  (utracker's song model, the author's hobby OS, MIT) and src/io/decode/
+  (the author's music player, MIT; that repo is private, so not linked).
+  docs/development.md: the source files missing from the layout added
+  (src/os/, src/import/smf/, the MIDI update's and the sample editor's),
+  flp_serumfx.c, the fuzzers midi / syx / smf, WIN= and HOST=, the
+  targets, docs-check, the two boundary rules, CI's packages (python3,
+  tar and gzip, Arch), the tools. CLAUDE.md: push when asked, the wav
+  fuzzer, the prefixes (daw_flp_, daw_synth_, daw_mon_; library's LIB_
+  types), Layout's page, check's docs-check. PLAN.md: done items out (the
+  clip CCs do reach a plugin, through daw_plan_ctl_at and its MIDI
+  mapping, so "never from clips" went); ctui-wm public (linked where
+  named; the manual's one mention linked too).
+- CHANGELOG.md's 0.2.1-beta: the fixes to Pitch's renders and Crop's
+  error text left out (both features are new in this release); the rest
+  as the order listed.
+- The bump: src/version.h, the README, the man page's .TH.
+
+Left out on purpose (the order's list): files past the size rule
+(model.c 1454, screen.c 1363, arranger.c 1288, browser_view.c 1247,
+chain_view.c 1235, clip_view.c 1163; src/ui/screen/ 59 modules, src/ui/
+44) -- in PLAN.md; out-of-memory paths suspected, not verified
+(tonal_jobs.c retrying a failed in-memory source on every reinstall,
+tonal_src.c's underflow on an unknown length, daw_arr_clip_start
+half-changed when daw_arr_clear fails); `--bits 20` and `.flac` with
+`--bits 32` pass the range check and exit 1 in export.c, not 2; the
+tarball ships everything tracked (notes/REVIEW.md: intentional); no
+`make help`; notes/REVIEW.md's deferred items.
+
 ## Session 153: v0.2.1's fixes (2026-12-06)
 
 The user tried Tonal / Pitch / Formants on who_are_u (confirmed working)

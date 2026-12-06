@@ -4,15 +4,19 @@ Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 `notes/roadmap.md`.
 
-## Next: v0.2.1 (the user's call 2026-12-06: the fixes, some polish, then tag; Windows stays v0.3)
+## v0.2.1-beta: out (2026-12-06)
 
-Done for it (HISTORY.md "Session 153"): the .dawproject import's nested
-loops budgeted; "the engine is busy" told apart from a stopped driver;
-stale clip renders cancelled, failed ones not asked for again; export
-and freeze wait for the loads with the screen answering; screens.py's
-info case; Crop in the clip's menu; the clip view's controls in rows.
-Left before the tag: more polish if the user names any, CHANGELOG.md,
-the tag and `make dist`.
+The sample editor (se1-se5), project info, the lane chooser, smooth
+scrolling's first part and session 153's fixes, then a polish pass;
+tagged `v0.2.1-beta` with `make dist`'s tarball (HISTORY.md "Session
+154"). Left: the GitHub release itself (publishing it, the tarball
+attached), the user's.
+
+Left by the polish pass, not done (HISTORY.md "Session 154"): files past
+the size rule (src/engine/model.c 1454 lines, screen.c 1363, arranger.c
+1288, browser_view.c 1247, chain_view.c 1235, clip_view.c 1163;
+src/ui/screen/ at 59 modules, src/ui/ at 44): splits, a refactor of
+their own.
 
 ## Left by the sample editor's overhaul (se1-se5 built; notes/daw.md "The sample editor's overhaul")
 

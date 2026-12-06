@@ -280,6 +280,21 @@ static void test_loudness(void) {
                   (double)l.true_peak);
   DAW_TEST_ASSERT(l.range < 0.2f, "LRA %.2f", (double)l.range);
 
+  /* M a frame's step on, not a 100 ms hop's: louder, a block on shows */
+  {
+    float *loud = malloc(2 * BLOCK * sizeof *loud);
+    for (size_t i = 0; i < 2 * BLOCK; i++) {
+      loud[i] = x[i] * 4.0f;
+    }
+    const float was = l.momentary;
+    dev_run(&d, loud, BLOCK, 1);
+    daw_mon_loudness_read(d.st, &l);
+    DAW_TEST_ASSERT(l.momentary > was + 0.05f,
+                    "a block louder: M up at once (%.3f -> %.3f)", (double)was,
+                    (double)l.momentary);
+    free(loud);
+  }
+
   /* stopped, the program holds; M and S go on */
   float *quiet = calloc(2 * RATE, sizeof *quiet);
   dev_run(&d, quiet, RATE, 0);
@@ -313,6 +328,39 @@ static void test_loudness(void) {
   DAW_TEST_ASSERT(strstr(line, "-23.") != NULL, "its line: %s", line);
   unsigned char rgba[4 * 64 * 32];
   daw_mon_view_paint(v, params, 0, 0, &daw_mon_colors, rgba, 64, 32);
+  daw_mon_view_free(v);
+
+  /* the history slides between its points: a step from quiet to -23
+   * moves left as time goes on, before the next point is taken */
+  v = daw_mon_view_new(d.t);
+  params[LM_HISTORY] = 3.0f;     /* 30 points over 64 px */
+  for (int i = 0; i < 70; i++) { /* quiet past S's 3 s, then -23 */
+    dev_run(&d, i < 60 ? quiet : x, RATE / 10, 1);
+    daw_mon_view_update(v, d.st, params, RATE, 0.1);
+  }
+  static unsigned char a[sizeof rgba], b[sizeof rgba];
+  daw_mon_view_paint(v, params, 0, 0, &daw_mon_colors, a, 64, 32);
+  daw_mon_view_update(v, NULL, params, RATE, 0.05);
+  daw_mon_view_paint(v, params, 0, 0, &daw_mon_colors, b, 64, 32);
+  /* the step's column: the first with a curve in it (the quiet's under
+   * the plot's floor) */
+  int step_a = -1, step_b = -1;
+  const DAW_MON_COLORS *mc = &daw_mon_colors;
+  for (int xx = 0; xx < 64; xx++) {
+    for (int yy = 0; yy < 32; yy++) {
+      const size_t at = 4 * ((size_t)yy * 64 + (size_t)xx);
+      for (int k = 0; k < 2; k++) {
+        const unsigned char *p = k ? b + at : a + at;
+        const int curve = memcmp(p, mc->bg, 3) && memcmp(p, mc->grid, 3) &&
+                          memcmp(p, mc->warm, 3);
+        int *step = k ? &step_b : &step_a;
+        *step = *step < 0 && curve ? xx : *step;
+      }
+    }
+  }
+  DAW_TEST_ASSERT(step_a > 0 && step_b > 0 && step_b < step_a,
+                  "half a point on, the history's step moved left (%d -> %d)",
+                  step_a, step_b);
   daw_mon_view_free(v);
   free(x);
   free(quiet);

@@ -1350,7 +1350,10 @@ half blocks.
 
 EBU R128 momentary, short-term and integrated loudness, loudness range, true
 peak and the maxima, with a history against a target. It measures every frame on
-the realtime side. It counts while playing or always, and forgets at Play.
+the realtime side; momentary and short-term move every 2.5 ms, integrated and
+the range every 100 ms (the standard's step), and the history slides on
+smoothly between its points. It counts while playing or always, and forgets at
+Play.
 
 <!-- params daw.mon.loudness -->
 | Group | ID | Parameter | Range | Default | Automated |

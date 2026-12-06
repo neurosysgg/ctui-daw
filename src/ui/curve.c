@@ -185,10 +185,14 @@ static const unsigned char DIGITS[9][5] = {{0}, /* (none) */
                                            {7, 1, 2, 2, 2},
                                            {2, 5, 2, 5, 2}};
 
-void daw_ui_curve_paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
-                        uint32_t rate, const float *bands, int selected,
-                        int focus, int off, const DAW_UI_CURVE_COLORS *k, int w,
-                        int h, int cw, int ch, unsigned char *rgba) {
+/* the spectrum painted under the curve: per bands, none, or everywhere
+ * (daw_ui_curve_layers()'s over) */
+enum { SPEC_BANDS, SPEC_ALL };
+
+static void paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c, uint32_t rate,
+                  const float *bands, int spec, int selected, int focus,
+                  int off, const DAW_UI_CURVE_COLORS *k, int w, int h, int cw,
+                  int ch, unsigned char *rgba) {
   const int pw = w * cw, ph = h * ch;
   /* px of a place in cells (a cell's middle its whole number), y up */
   const double zy = ph - (daw_ui_curve_y(0.0f, h) + 0.5) * ch;
@@ -199,8 +203,9 @@ void daw_ui_curve_paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
     const double y = ph - (up + 0.5) * ch;
     /* (the spectrum's top, the plot's foot its floor) */
     const double sy =
-        bands ? ph - spectrum_up(bands, (x + 0.5) / cw - 0.5, w, h) * ch
-              : ph + 1.0;
+        spec == SPEC_ALL ? -1.0
+        : bands ? ph - spectrum_up(bands, (x + 0.5) / cw - 0.5, w, h) * ch
+                : ph + 1.0;
     for (int py = 0; py < ph; py++) {
       const int between = (py >= y && py < zy) || (py < y && py >= zy);
       const unsigned char *base = py >= sy ? k->spectrum : k->bg;
@@ -273,6 +278,56 @@ void daw_ui_curve_paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
           }
         }
       }
+    }
+  }
+}
+
+void daw_ui_curve_paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
+                        uint32_t rate, const float *bands, int selected,
+                        int focus, int off, const DAW_UI_CURVE_COLORS *k, int w,
+                        int h, int cw, int ch, unsigned char *rgba) {
+  paint(d, c, rate, bands, SPEC_BANDS, selected, focus, off, k, w, h, cw, ch,
+        rgba);
+}
+
+void daw_ui_curve_layers(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
+                         uint32_t rate, int selected, int focus, int off,
+                         const DAW_UI_CURVE_COLORS *k, int w, int h, int cw,
+                         int ch, unsigned char *under, unsigned char *over) {
+  paint(d, c, rate, NULL, SPEC_BANDS, selected, focus, off, k, w, h, cw, ch,
+        under);
+  paint(d, c, rate, NULL, SPEC_ALL, selected, focus, off, k, w, h, cw, ch,
+        over);
+}
+
+void daw_ui_curve_tops(const float *bands, int w, int h, int cw, int ch,
+                       int *top) {
+  const int pw = w * cw, ph = h * ch;
+  for (int x = 0; x < pw; x++) {
+    /* paint()'s test, py >= sy, for whole py */
+    const double sy =
+        bands ? ph - spectrum_up(bands, (x + 0.5) / cw - 0.5, w, h) * ch
+              : ph + 1.0;
+    const double t = ceil(sy);
+    top[x] = t < 0.0 ? 0 : (t > ph ? ph : (int)t);
+  }
+}
+
+void daw_ui_curve_compose(const unsigned char *under, const unsigned char *over,
+                          int pw, int ph, const int *top, int *was,
+                          unsigned char *rgba) {
+  for (int x = 0; x < pw; x++) {
+    int a = 0, b = ph;
+    if (was && was[x] >= 0) {
+      a = was[x] < top[x] ? was[x] : top[x];
+      b = was[x] < top[x] ? top[x] : was[x];
+    }
+    for (int y = a; y < b; y++) {
+      const size_t i = 4 * ((size_t)y * (size_t)pw + (size_t)x);
+      memcpy(rgba + i, (y < top[x] ? under : over) + i, 4);
+    }
+    if (was) {
+      was[x] = top[x];
     }
   }
 }

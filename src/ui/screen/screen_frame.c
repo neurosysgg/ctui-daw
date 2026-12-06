@@ -328,6 +328,9 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   SCREEN *s = self->widget_data;
   int rows = self->h, cols = self->w;
   const int x = daw_screen_left(s);
+  daw_screen_moving(s);
+  s->idle_ms = daw_screen_now_ms();
+  s->live_drawn = 0; /* what's drawn below says again */
   relayout(s, rows, cols);
   ctui_drawn_under_begin(&s->under);
   transport(s, c, cols);

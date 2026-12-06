@@ -32,10 +32,15 @@ static void mix(unsigned char *out, const unsigned char *a,
 }
 
 static void fill(const CANVAS *g, const unsigned char *c) {
-  for (int y = 0; y < g->h; y++) {
-    for (int x = 0; x < g->w; x++) {
-      px(g, x, y, c);
-    }
+  if (g->w <= 0 || g->h <= 0) {
+    return;
+  }
+  for (int x = 0; x < g->w; x++) {
+    px(g, x, 0, c);
+  }
+  const size_t row = 4 * (size_t)g->w;
+  for (int y = 1; y < g->h; y++) {
+    memcpy(g->rgba + (size_t)y * row, g->rgba, row);
   }
 }
 
@@ -131,17 +136,23 @@ static float spec_lit(const void *user, int note) {
   return t * t;
 }
 
+#define MON_ROWS_MAX 4096 /* bars this tall at most (a 4K screen's) */
+
 static void bars(const DAW_MON_VIEW *v, const CANVAS *g, int y0, int y1,
                  float floor_db, const DAW_MON_COLORS *c) {
   const int h = y1 - y0;
+  /* a row's colour, the same in every column: once a row */
+  static unsigned char rows[MON_ROWS_MAX][3];
+  const int y_lo = y0 > y1 - MON_ROWS_MAX ? y0 : y1 - MON_ROWS_MAX;
+  for (int y = y_lo; y < y1; y++) {
+    heat(c, 0.2f + 0.8f * (float)(y1 - y) / (float)h, rows[y1 - 1 - y]);
+  }
   for (int x = 0; x < g->w; x++) {
     const int b = (int)((long long)x * DAW_MON_BANDS / g->w);
     const float t = (v->level[b] - floor_db) / (0.0f - floor_db);
     const int top = y1 - (int)(t * (float)h);
-    for (int y = top < y0 ? y0 : top; y < y1; y++) {
-      unsigned char col[3];
-      heat(c, 0.2f + 0.8f * (float)(y1 - y) / (float)h, col);
-      px(g, x, y, col);
+    for (int y = top < y_lo ? y_lo : top; y < y1; y++) {
+      px(g, x, y, rows[y1 - 1 - y]);
     }
     const float p = (v->peak[b] - floor_db) / (0.0f - floor_db);
     if (p > 0.0f) {
@@ -152,6 +163,11 @@ static void bars(const DAW_MON_VIEW *v, const CANVAS *g, int y0, int y1,
 
 static void waterfall(const DAW_MON_VIEW *v, const CANVAS *g, int y0, int y1,
                       const DAW_MON_COLORS *c) {
+  /* a level's colour: once a level */
+  unsigned char lut[256][3];
+  for (int i = 0; i < 256; i++) {
+    heat(c, (float)i / 255.0f, lut[i]);
+  }
   for (int y = y0; y < y1; y++) {
     /* the newest at the top, a line a row until the history runs out */
     const int age = y - y0;
@@ -161,10 +177,8 @@ static void waterfall(const DAW_MON_VIEW *v, const CANVAS *g, int y0, int y1,
     const unsigned char *line =
         v->fall[(v->line + DAW_MON_LINES - 1 - age) % DAW_MON_LINES];
     for (int x = 0; x < g->w; x++) {
-      unsigned char col[3];
       const int band = (int)((long long)x * DAW_MON_BANDS / g->w);
-      heat(c, (float)line[band] / 255.0f, col);
-      px(g, x, y, col);
+      px(g, x, y, lut[line[band]]);
     }
   }
 }
@@ -313,6 +327,29 @@ static int loud_y(const CANVAS *g, float lufs) {
   return (int)((1.0f - t) * (float)(g->h - 1));
 }
 
+/* history y (live reading now) tb tenths of a second back: the points
+ * since + 0, since + 1, ... back (since: the tenths since the newest), a
+ * straight line between them and from now to the newest -- so the plot
+ * slides by the pixel; -inf in a gap */
+static float hist_back(const DAW_MON_VIEW *v, const float *y, float now,
+                       double tb, double since) {
+#define PT(j) y[(v->hist_at + 2 * DAW_MON_HISTORY - 1 - (j)) % DAW_MON_HISTORY]
+  float a, b;
+  double f;
+  if (tb < since) {
+    a = now;
+    b = PT(0);
+    f = tb / since;
+  } else {
+    const int j = (int)(tb - since);
+    a = PT(j);
+    b = PT(j + 1);
+    f = tb - since - j;
+  }
+#undef PT
+  return isinf(a) || isinf(b) ? (f < 0.5 ? a : b) : a + (b - a) * (float)f;
+}
+
 static void paint_loudness(const DAW_MON_VIEW *v, const float *params,
                            const DAW_MON_COLORS *c, const CANVAS *g) {
   for (int db = -48; db < 0; db += 12) {
@@ -320,14 +357,17 @@ static void paint_loudness(const DAW_MON_VIEW *v, const float *params,
   }
   hline(g, loud_y(g, params[LM_TARGET]), c->warm);
   int points = (int)(params[LM_HISTORY] * 10.0f);
-  points = points > DAW_MON_HISTORY ? DAW_MON_HISTORY : points;
+  points =
+      points > DAW_MON_HISTORY ? DAW_MON_HISTORY : (points < 3 ? 3 : points);
+  const double since = v->hist_due / 0.1;
   for (int s = 0; s < 2; s++) {
     const float *y = s ? v->hist_s : v->hist_m;
+    const float now = s ? v->loud.shortterm : v->loud.momentary;
     int prev = -1;
     for (int x = 0; x < g->w; x++) {
-      const int back = (g->w - 1 - x) * points / g->w;
-      const float l =
-          y[(v->hist_at + DAW_MON_HISTORY - 1 - back) % DAW_MON_HISTORY];
+      const double tb =
+          (double)(g->w - 1 - x) * (points - 2) / (g->w > 1 ? g->w - 1 : 1);
+      const float l = hist_back(v, y, now, tb, since);
       if (isinf(l) || l < -60.0f) {
         prev = -1;
         continue;

@@ -79,7 +79,7 @@ A **track**:
 | `name` | |
 | `kind` | `"midi"`, `"audio"`, `"group"`, `"return"` |
 | `parent` | its group's index, -1 none |
-| `folded`, `color` (`"#rrggbb"`), `lane_rows`, `arm` | if set |
+| `folded`, `color` (`"#rrggbb"`), `lane_rows` (its height in the Arrangement, in rows at the default zoom), `arm` | if set |
 | `into` | a return inside a group: the group's `id` |
 | `input` | audio tracks: `null` or `{"source", "channel", "channels"}` |
 | `monitor` | audio tracks: `"auto"`, `"in"`, `"off"`; MIDI tracks: the same, if not `"auto"` |

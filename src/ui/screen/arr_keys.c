@@ -212,6 +212,13 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     }
     daw_screen_wave_log(s);
     return 1;
+  case 'h':
+  case 'H':
+    if (!alt) {
+      return 0;
+    }
+    daw_screen_lane_fit(s);
+    return 1;
   case 'z':
   case 'Z':
     if (!alt) {
@@ -232,10 +239,8 @@ int daw_screen_arranger_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       return 1;
     }
     if (alt) {
-      v->lane_h += in ? 1 : -1;
-      v->lane_h = v->lane_h < 1                  ? 1
-                  : v->lane_h > DAW_ARR_LANE_MAX ? DAW_ARR_LANE_MAX
-                                                 : v->lane_h;
+      s->fit_back = 0;
+      daw_screen_lane_h(s, v->lane_h + (in ? 1 : -1), -1);
       s->reveal = 1;
       return 1;
     }
@@ -490,6 +495,14 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     if (m->mods & CTUI_MOD_ALT) {
       for (int n = daw_arr_wheel_clicks(&s->wheel, y); n; n -= n < 0 ? -1 : 1) {
         daw_screen_wave_zoom(s, n < 0);
+      }
+      daw_arr_wheel(v, &s->wheel, x, 0);
+    } else if ((m->mods & CTUI_MOD_CTRL) && (m->mods & CTUI_MOD_SHIFT)) {
+      const int n = -daw_arr_wheel_clicks(&s->wheel, y);
+      if (n) {
+        s->fit_back = 0;
+        daw_screen_lane_h(s, v->lane_h + n,
+                          r >= s->lane_row ? r - s->lane_row : -1);
       }
       daw_arr_wheel(v, &s->wheel, x, 0);
     } else if (m->mods & CTUI_MOD_CTRL) {

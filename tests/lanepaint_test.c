@@ -623,6 +623,32 @@ static void test_tiles(void) {
   daw_project_free(p);
 }
 
+/* a lane a row high has no header: its clips' bottom px the edge, so the
+ * lane under it parts from it; two rows: the body to the bottom */
+static void test_row_edge(void) {
+  DAW_ARR_LANE L;
+  DAW_PROJECT *p = one_track(&L);
+  daw_clip_add(p->tracks[0], 960, 3840); /* px 0 .. 160, no notes */
+  uint8_t lines[W] = {0};
+  DAW_LANE_PAINT lp;
+  paint_base(&lp, p, &L, lines);
+  unsigned char *rgba = malloc((size_t)W * H * 4);
+  daw_lane_paint(&lp, rgba);
+  DAW_TEST_ASSERT(at(rgba, 50, H - 1)[0] == 50 && at(rgba, 50, H - 1)[2] == 0,
+                  "two rows: the body down to the bottom");
+  lp.h = lp.vis_h = CH;
+  L.h = 1;
+  daw_lane_paint(&lp, rgba);
+  const unsigned char *b = at(rgba, 50, CH - 1), *u = at(rgba, 50, CH - 2);
+  DAW_TEST_ASSERT(b[0] == 0x10 && b[1] == 0x10 && b[2] == 0x14 && b[3] == 255,
+                  "a row: the bottom px the edge (%d %d %d)", b[0], b[1], b[2]);
+  DAW_TEST_ASSERT(u[0] == 50 && at(rgba, 50, 0)[0] == 50,
+                  "the body above it, from the top");
+  DAW_TEST_ASSERT(at(rgba, 200, CH - 1)[3] == 0, "no clip there: clear");
+  free(rgba);
+  daw_project_free(p);
+}
+
 int main(void) {
   test_ticks_and_pixels();
   test_values_and_pixels();
@@ -641,5 +667,6 @@ int main(void) {
   test_detail_zoom();
   test_detail_samples();
   test_detail_render();
+  test_row_edge();
   return daw_test_summary();
 }

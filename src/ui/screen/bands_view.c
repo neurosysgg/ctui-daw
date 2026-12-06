@@ -143,6 +143,22 @@ int daw_screen_img_put(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_BAND_IMG *im,
   const size_t bytes = (size_t)pw * (size_t)ph * 4;
   char path[4096];
   unsigned id;
+  if (ctui_gfx_sunk()) {
+    /* to a graphics sink (a window, ctui-wm): one slot, the pixels sent
+     * when they change (or the slot went to another image), no file */
+    snprintf(path, sizeof path, "daw-%s-%d", name, (int)getpid());
+    int fresh;
+    id = ctui_icon_slot(path, &fresh);
+    if (id && (fresh || im->w != pw || im->h != ph ||
+               (!im->same && memcmp(im->rgba, im->shown, bytes)))) {
+      ctui_gfx_place_rgba(id, im->rgba, pw, ph, w, rows);
+      s->live_drawn = 1;
+      im->w = pw;
+      im->h = ph;
+      memcpy(im->shown, im->rgba, bytes);
+    }
+    return id ? daw_screen_area_pic(s, c, row, x0, id, w, rows) : 0;
+  }
   if (im->w == pw && im->h == ph &&
       (im->same || !memcmp(im->rgba, im->shown, bytes))) {
     snprintf(path, sizeof path, "%s/daw-%s-%d-%d.png", ctui_drawn_dir(), name,
@@ -156,6 +172,7 @@ int daw_screen_img_put(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_BAND_IMG *im,
       return 0;
     }
     im->flip = !im->flip;
+    s->live_drawn = 1;
     im->w = pw;
     im->h = ph;
     memcpy(im->shown, im->rgba, bytes);

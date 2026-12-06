@@ -118,7 +118,8 @@ typedef struct {
   UDSP_R128_METER meter;
   UDSP_TRUEPEAK peak;
   float params[LM_PARAMS];
-  uint64_t hops; /* the meter's when last published */
+  uint64_t ticks, hops;    /* the meter's when last published */
+  float integrated, range; /* the program's, at the last hop */
   float max_m, max_s;
   int was_playing;
   uint32_t resets; /* the requests seen */
@@ -131,20 +132,21 @@ static size_t loud_size(const DAW_SETUP *s) {
   return sizeof(LOUD);
 }
 
+/* M and S every tick (a display frame's), the program's figures every hop */
 static void publish(LOUD *l) {
+  if (l->meter.r.hops != l->hops) {
+    l->hops = l->meter.r.hops;
+    l->integrated = (float)udsp_r128_integrated(&l->meter.program);
+    l->range = (float)udsp_r128_range(&l->meter.range);
+  }
+  l->ticks = l->meter.ticks;
   const float m = (float)udsp_r128_meter_momentary(&l->meter);
   const float s = (float)udsp_r128_meter_short(&l->meter);
   l->max_m = m > l->max_m ? m : l->max_m;
   l->max_s = s > l->max_s ? s : l->max_s;
   const float tp =
       l->peak.peak > 0.0f ? 20.0f * log10f(l->peak.peak) : -INFINITY;
-  const float v[7] = {m,
-                      s,
-                      (float)udsp_r128_integrated(&l->meter.program),
-                      (float)udsp_r128_range(&l->meter.range),
-                      tp,
-                      l->max_m,
-                      l->max_s};
+  const float v[7] = {m, s, l->integrated, l->range, tp, l->max_m, l->max_s};
   for (int i = 0; i < 7; i++) {
     atomic_store_explicit(&l->shown[i], bits_of(v[i]), memory_order_relaxed);
   }
@@ -154,6 +156,7 @@ static void loud_forget(LOUD *l) {
   udsp_r128_meter_reset(&l->meter);
   l->peak.peak = 0.0f;
   l->max_m = l->max_s = -INFINITY;
+  l->hops = UINT64_MAX; /* the program's figures read again */
 }
 
 static void loud_init(void *st, const DAW_SETUP *s, const void *data) {
@@ -191,8 +194,7 @@ static void loud_process(void *st, const DAW_PROCESS *p) {
   if (!l->meter.hold) {
     udsp_truepeak_add(&l->peak, p->io, p->frames);
   }
-  if (l->meter.r.hops != l->hops) {
-    l->hops = l->meter.r.hops;
+  if (l->meter.ticks != l->ticks) {
     publish(l);
   }
 }

@@ -260,6 +260,37 @@ static void test_lane_heights(void) {
   daw_arr_lanes(p, 2, 3, l, 16);
   DAW_TEST_ASSERT(l[3].h == DAW_ARR_LANE_ZOOM + 5,
                   "a track taller than that keeps its height");
+  p->tracks[3]->lane_rows = 0;
+  n = daw_arr_lanes(p, 4, -1, l, 16);
+  DAW_TEST_ASSERT(l[1].h == 14 && l[0].h == 4 &&
+                      daw_arr_lanes_rows(l, n) == 4 * 5 + 14 &&
+                      daw_arr_lanes_height(p, 4, -1) == 4 * 5 + 14,
+                  "zoomed in: its own height doubled with the others");
+  daw_arr_lanes(p, 1, -1, l, 16);
+  DAW_TEST_ASSERT(l[1].h == 4 && l[0].h == 1,
+                  "zoomed out: halved (rounded up), the others a row");
+  p->tracks[1]->lane_rows = 1;
+  daw_arr_lanes(p, 1, -1, l, 16);
+  DAW_TEST_ASSERT(l[1].h == 1, "never under a row");
+  DAW_TEST_ASSERT(daw_arr_own_rows(14, 4) == 7 && daw_arr_own_rows(3, 1) == 6 &&
+                      daw_arr_own_rows(0, 3) == 1 &&
+                      daw_arr_own_rows(500, 1) == DAW_ARR_TRACK_MAX,
+                  "rows shown back to an own height, within its range");
+  daw_project_free(p);
+}
+
+static void test_lane_fit(void) {
+  DAW_PROJECT *p = project(); /* six lanes */
+  DAW_TEST_ASSERT(daw_arr_lane_fit(p, -1, 100) == DAW_ARR_LANE_MAX,
+                  "room to spare: as tall as they go");
+  DAW_TEST_ASSERT(daw_arr_lane_fit(p, -1, 18) == 3 &&
+                      daw_arr_lanes_height(p, 3, -1) == 18,
+                  "the tallest that fits, exactly");
+  DAW_TEST_ASSERT(daw_arr_lane_fit(p, -1, 17) == 2, "a row short: lower");
+  DAW_TEST_ASSERT(daw_arr_lane_fit(p, -1, 3) == 1, "none fits: a row each");
+  DAW_TEST_ASSERT(daw_arr_lane_fit(p, 0, 15) == 1 &&
+                      daw_arr_lanes_height(p, 1, 0) == DAW_ARR_LANE_ZOOM + 5,
+                  "the enlarged track counted");
   daw_project_free(p);
 }
 
@@ -1572,6 +1603,7 @@ int main(void) {
   test_shown();
   test_lanes();
   test_lane_heights();
+  test_lane_fit();
   test_grid();
   test_grid_set();
   test_tempo_parse();

@@ -2230,6 +2230,30 @@ static void test_curve(void) {
                       !memcmp(PX(3, H * CH - 3), k->bg, 3),
                   "painted: the spectrum at its foot over 1 kHz, not above "
                   "its level, not under 1 kHz");
+  {
+    static unsigned char under[sizeof px], over[sizeof px], out[sizeof px];
+    static int top[W * CW], was[W * CW];
+    daw_ui_curve_layers(d, &cv, 48000, 2, -1, 0, k, W, H, CW, CH, under, over);
+    daw_ui_curve_tops(bands, W, H, CW, CH, top);
+    daw_ui_curve_compose(under, over, W * CW, H * CH, top, NULL, out);
+    DAW_TEST_ASSERT(!memcmp(out, px, sizeof px),
+                    "the layers composed: the same bytes as painted whole");
+    daw_ui_curve_tops(NULL, W, H, CW, CH, top);
+    memset(was, 0xff, sizeof was);
+    daw_ui_curve_compose(under, over, W * CW, H * CH, top, was, out);
+    static float louder[DAW_MON_BANDS];
+    for (int i = 0; i < DAW_MON_BANDS; i++) {
+      louder[i] = bands[i] + (i % 3 ? 20.0f : -30.0f);
+    }
+    daw_ui_curve_paint(d, &cv, 48000, louder, 2, -1, 0, k, W, H, CW, CH, px);
+    daw_ui_curve_tops(bands, W, H, CW, CH, top);
+    daw_ui_curve_compose(under, over, W * CW, H * CH, top, was, out);
+    daw_ui_curve_tops(louder, W, H, CW, CH, top);
+    daw_ui_curve_compose(under, over, W * CW, H * CH, top, was, out);
+    DAW_TEST_ASSERT(!memcmp(out, px, sizeof px),
+                    "... and step by step, only the rows that moved: the same "
+                    "bytes again");
+  }
 #undef PX
   DAW_UI_CURVE_GEO g;
   daw_ui_curve_geo(64, 12, &g);

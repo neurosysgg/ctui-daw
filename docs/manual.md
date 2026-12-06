@@ -238,7 +238,10 @@ Bounce and Choose its automation lane.
 
 ### Heights and zoom
 
-`-` `=` or ctrl+wheel zoom time. `alt+-` `alt+=` change every lane's height;
+`-` `=` or ctrl+wheel zoom time. `alt+-` `alt+=`, or ctrl+shift+wheel at the
+pointer, zoom the lanes' height, from a row a lane to eight; a track with a height of
+its own grows and shrinks with the rest. `alt+H` makes the lanes as tall as shows
+every track (a row each when even that's too many), and `alt+H` again puts them back.
 `alt+shift+-` `alt+shift+=`, or dragging a header's bottom edge, change the selected
 tracks'. `alt+Z` is Auto Zoom, which enlarges the selected track. alt+wheel changes
 the waveforms' height and `alt+G` switches them between dB and linear. The wheel
@@ -252,6 +255,13 @@ lanes, their headers, the ruler and the tempo lane move by the pixel, and a clic
 lands it at once; the devices' row glides along the same way. In a terminal they
 move by whole cells. `ctrl+F` turns following
 the playhead on and off.
+
+While the song plays, an input's monitored or anything sounds (and a few seconds
+after, while the meters fall), the screen is drawn up to 240 times a second in a
+window of its own or in ctui-wm: the playhead, the meters, the analyzers and the
+monitors move at the display's rate, and a window of its own draws once for each
+frame its display shows. In a terminal it's about 30 times a second. Otherwise
+the screen is drawn when something on it changes, and a few times a second.
 
 Mute and solo are live. A muted track still uses the CPU its devices need. A solo
 leaves the returns playing.

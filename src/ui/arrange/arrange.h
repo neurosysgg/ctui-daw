@@ -27,8 +27,9 @@
 #define DAW_ARR_ZOOM_MIN 30 /* ticks a column: a 32nd four columns */
 #define DAW_ARR_ZOOM_MAX (DAW_PPQN * 64)
 #define DAW_ARR_ZOOM_DEF (DAW_PPQN / 4) /* a beat four columns */
-#define DAW_ARR_LANE_MAX 4              /* rows a lane */
-#define DAW_ARR_TRACK_MAX 32            /* rows a track of its own */
+#define DAW_ARR_LANE_DEF 2              /* rows a lane at first */
+#define DAW_ARR_LANE_MAX 8              /* rows a lane, zoomed in all the way */
+#define DAW_ARR_TRACK_MAX 32            /* a track's own height, at most */
 #define DAW_ARR_LANE_ZOOM 10            /* rows the selected one enlarged */
 
 /* how a view's grid is set (Ableton's: the Arrangement and the piano roll
@@ -44,7 +45,7 @@ typedef struct {
   int64_t zoom; /* ticks a column */
   int64_t left; /* the tick at the timeline's first column */
   int top;      /* rows of lanes scrolled off the top */
-  int lane_h;   /* rows a lane, 1..DAW_ARR_LANE_MAX */
+  int lane_h;   /* rows a lane, 1..DAW_ARR_LANE_MAX: the vertical zoom */
   DAW_ARR_GRIDSET grid;
 } DAW_ARR_VIEW;
 
@@ -114,10 +115,18 @@ int daw_arr_hidden(const DAW_PROJECT *p, int i);
  * (no take lanes); how many went into out */
 int daw_arr_lanes(const DAW_PROJECT *p, int lane_h, int enlarge,
                   DAW_ARR_LANE *out, int cap);
-/* a track's rows of its own, or lane_h */
+/* a track's rows: lane_h, or its own height (in DAW_ARR_LANE_DEF's
+ * rows) zoomed as lane_h is, a row at least */
 int daw_arr_track_rows(const DAW_TRACK *t, int lane_h);
+/* the own height that shows as rows at lane_h (the nearest, 1 at least,
+ * DAW_ARR_TRACK_MAX at most) */
+int daw_arr_own_rows(int rows, int lane_h);
 /* the lanes' rows together */
 int daw_arr_lanes_rows(const DAW_ARR_LANE *l, int n);
+/* the rows every lane would take at lane_h (as daw_arr_lanes, no cap) */
+int daw_arr_lanes_height(const DAW_PROJECT *p, int lane_h, int enlarge);
+/* the tallest lane_h that shows every lane in rows, 1 when none does */
+int daw_arr_lane_fit(const DAW_PROJECT *p, int enlarge, int rows);
 /* the lane at row r from the lanes' top (scrolling counted), -1 none; a
  * slim one's folded group's (what a click there is on) */
 int daw_arr_lane_at(const DAW_PROJECT *p, const DAW_ARR_LANE *l, int n, int r);

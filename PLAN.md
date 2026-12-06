@@ -13,7 +13,7 @@ tagged `v0.2.1-beta` with `make dist`'s tarball (HISTORY.md "Session
 attached), the user's.
 
 Left by the polish pass, not done (HISTORY.md "Session 154"): files past
-the size rule (src/engine/model.c 1454 lines, screen.c 1363, arranger.c
+the size rule (src/engine/model.c 1454 lines, screen.c 1452, arranger.c
 1288, browser_view.c 1247, chain_view.c 1235, clip_view.c 1163;
 src/ui/screen/ at 59 modules, src/ui/ at 44): splits, a refactor of
 their own.
@@ -42,6 +42,18 @@ keeps its sound but for the sinc's few frames at the cut's edges (they
 read silence past the new file's ends; an unwarped one is the same bits);
 a normalized clip cropped keeps its level through its gain (close, not
 bits); the whole sample's view shows no fades or markers.
+
+## Left by sessions 155-156 (HISTORY.md "Session 155", "Session 156")
+
+- [ ] commit ../c-µdsp (the R128 ticks) and ../ctui (CTUI_APP_FRAME_MS 4,
+  the drain, ctui_timer_frame_vsync), push both, bump both pointers here
+  (the user's go-ahead); until then the DAW builds only with
+  `CTUI_DIR=../ctui UDSP_DIR=../c-µdsp`
+- [ ] 1-row lanes in a terminal (cells, no pictures): clips one under
+  another still run together (the window's have an edge now)
+- [ ] ctui-wm's link (src/link/) doesn't pace by the display: its frames
+  still on the timer
+- [ ] screens.py: a --udsp flag (MAKEFLAGS meanwhile)
 
 ## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")
 

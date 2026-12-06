@@ -776,6 +776,9 @@ static void clip(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c) {
   } else {
     notes(lp, t, c, head + 1, lp->h - 1, fg);
   }
+  if (!head) { /* no header to part it from the lane below: its edge */
+    rect(t, x0, x1, lp->h - 1, lp->h, EDGE);
+  }
   if (lp->lane->take >= 0 && c != lp->selected) {
     take_dim(lp, t, c, x0 < 0 ? 0 : x0, x1 > lp->w ? lp->w : x1);
   }

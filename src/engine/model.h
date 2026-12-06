@@ -631,8 +631,8 @@ typedef struct DAW_TRACK {
    * the master. Only that group's tracks reach it (daw_send_reaches).
    * The return stays among the returns, in the master. */
   uint32_t into;
-  /* its rows in the Arrangement, 0 the view's (the view's, saved; not an
-   * undo step) */
+  /* its rows in the Arrangement at the default zoom (zoomed with the
+   * others), 0 the view's (the view's, saved; not an undo step) */
   int lane_rows;
   /* a group's tracks folded away in the Arrangement (the view's, saved
    * with the project; not an undo step) */

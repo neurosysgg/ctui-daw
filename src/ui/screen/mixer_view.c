@@ -333,6 +333,8 @@ static void hold(SCREEN *s) {
         *h = (DAW_MIX_HOLD){.id = id};
       }
       daw_mix_hold(h, mt.peak[ch], now);
+      /* a meter up or a hold to fall: frames on, stopped too */
+      s->live_drawn |= mt.peak[ch] > 1e-4f || h->held > 1e-4f;
     }
   }
 }

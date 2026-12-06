@@ -80,6 +80,12 @@ int daw_screen_new_file(const SCREEN *s, const char *sub, const char *what,
 void daw_screen_lanes_make(SCREEN *s);
 /* the selected tracks dir rows taller */
 void daw_screen_track_rows(SCREEN *s, int dir);
+/* the lanes h rows (the vertical zoom), the lane at row at of the lanes'
+ * area kept where it is (-1: the selected one) */
+void daw_screen_lane_h(SCREEN *s, int h, int at);
+/* the lanes as tall as shows every track (Ableton's Optimize Height), or,
+ * fitted, back as they were */
+void daw_screen_lane_fit(SCREEN *s);
 /* a header's bottom edge pressed: its drag begun, 1; the drag's events */
 int daw_screen_lane_edge(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                          int col);

@@ -2,6 +2,145 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 156: the loudness meter at the display's rate; input under the monitors; frames by the display, idle at rest (2026-12-06)
+
+The user's report on session 155: with who_are_u_idea_2's analyzers on the
+pre master (Loudness Meter, Oscilloscope, Spectrum, EQ), mouse input slowed
+the UI down to taking seconds to catch up; the Loudness Meter still moved
+slower than the rest. The leftovers of session 155 asked for too.
+
+- Loudness Meter: c-µdsp's R128 meter (../c-µdsp, not committed) adds 2.5 ms
+  ticks (UDSP_R128_TICKS 40 a 100 ms hop): momentary and short-term are
+  taken over the last 160 / 1200 ticks, so they move every tick, not every
+  hop; integrated and LRA stay on the standard's 100 ms hops and blocks.
+  tests/r128_test.c's test_meter_ticks (33/33), DESIGN.md. monitor.c
+  publishes on a new tick and recomputes integrated / range on a new hop
+  only; monpaint.c's history slides between its points (hist_back: the live
+  value to the newest point, then point to point) instead of stepping each
+  100 ms. tests/monitor_test.c: M up at once on a louder block (-22.99 ->
+  -22.25 within a tick), the history's step moves left half a point on.
+- The monitors' pictures go to the graphics sink as pixels (ctui_icon_slot +
+  ctui_gfx_place_rgba, as the bands' since session 155) instead of a PNG a
+  change; a terminal keeps the files.
+- The input: in the rig (who_are_u_idea_2's copy with the monitors first in
+  the pre master's chain, 4K at 240 Hz, a 1 kHz pointer wiggle over the
+  oscilloscope for 4 s while playing; scratchpad's wiggle, a vptr with a
+  motion-only mode) no backlog showed, before or after: the pointer's
+  events handled at the rate they came (~213 a second after ctui's
+  coalescing) and none after the wiggle stopped; frames 2.1-2.5 ms of
+  the 4.17 there, 230-250 a second. Even with every frame 6 ms slower,
+  none piled up. Not reproduced, so not proven fixed. What was found and
+  changed:
+  - the Spectrum's paint was the heaviest thing on screen, 2.1 ms a frame
+    (of the monitors' 2.24; the analysis 0.14): heat() per pixel. Now a
+    row's colour once (bars) and a 256-entry table (waterfall), fill() by
+    rows: 0.65 ms, byte-identical (24 pictures, four monitors, three
+    modes, two sizes, compared with HEAD's paint)
+  - ../ctui app.c: the pointer's streamed frames wait also for 1 ms past
+    the last frame's end (CTUI_APP_DRAIN_US), microsecond clock: a frame
+    slower than 4 ms leaves the loop time to read what queued
+- Frames by the display (leftover): ../ctui timer.c's
+  ctui_timer_frame_vsync() and ctui_timer_set_vsync(); vk/host.c sets it,
+  asks the frame at the next frame callback when one's in flight (100 ms
+  fallback: a hidden window sends none). daw_screen_moving uses it: in
+  the rig 220-228 frames a second drawn on callbacks (was ~265 on the
+  4 ms timer, the extra held unseen). ctui's tests/timer_test.c: the
+  fallback without a host, the timer with none in flight, the callback.
+- Idle at rest (leftover): on_tick reports a change only when what it
+  shows changed (idle_sig: the engine's state as shown, load as a whole
+  percent, the message, MIDI shown, notes held and pending, the project
+  and the plan), when the last frame drew something live that changed
+  (live_drawn: a picture's pixels sent, an LFO's place, a modulated knob,
+  a mixer meter or hold up), or 250 ms on. Idle 30 -> 7-14 frames a
+  second, the main thread 7.25 -> 2.25 % of a core (the rig); after a
+  stop 30 a second for ~27 s while the Loudness Meter's history scrolls
+  silence in, then back.
+- The other pictures (leftover): measured with the monitors first in the
+  chain: per frame Loudness 0.13 ms, Oscilloscope 0.23, Spectrum 0.65
+  (after), EQ 0.19. None needs layering now.
+- The user's word: the lag's gone with this build. Then an addendum: at
+  1-row lanes the clips of lanes one under another ran together (no
+  header under 2 rows). lanepaint.c: a header-less clip's bottom pixel
+  row is the edge its right side already had (0x101014);
+  tests/lanepaint_test.c's test_row_edge (2 rows: body to the bottom; 1
+  row: the edge under the body). Seen in the rig on who_are_u_idea_2's
+  melody group at 1 row. The terminal's cells (text, no pictures) still
+  run together at 1 row.
+- The user's report: who_are_u_idea_2's "[Serum 2] VR - SYN Summit" lane
+  blank (text and colour black) unless selected. Reproduced on a copy of
+  the user's current project at 1-row lanes: the lane's picture gone,
+  its grid too. Cause: the lanes' tiles (lane_view.c's lanes_tiled,
+  since the tiles went in) are keyed by what they show, and a tile has
+  one placement; the track's own colour (#8a6ad8) is its group's
+  (MELODY), and STR - String Layer two lanes on has the same 31 clips:
+  the same key, the same tile, put at the later lane -- the first left
+  blank (selected: lit, another key). Now the key has the lane's track
+  and take too. Seen fixed in the rig; not reachable by the suites (the
+  tiles are src/ui/screen/'s).
+- Docs: manual.md (a window draws once a frame its display shows; idle
+  when something changes), devices.md's Loudness Meter (the rates).
+- Checks: make check against ../ctui and ../c-µdsp (59 suites, 8811);
+  ctui's suites; screens.py --ctui ../ctui (UDSP_DIR through MAKEFLAGS):
+  roll lit a previewed key too long first (the tick's note release wasn't
+  in idle_sig: now it is), then the same; rackmod's LFO column flips
+  between runs (timing); monitors and menus differ only because HEAD
+  aborts against the new c-µdsp -- HEAD with its own pins is the same;
+  the rest session 155's and the load figure.
+
+## Session 155: vertical zoom; the widgets at the display's rate (2026-12-06)
+
+The user's asks: vertical zoom for big projects (who_are_u_idea_2's 70
+tracks), and whether the widgets (devices' pictures, analyzers) update at
+the 240 Hz display's rate. The user's calls: whole rows plus a fit (no
+lanes thinner than a row), and the display's rate while something moves.
+
+- Vertical zoom: lane_h 1..8 rows (was 1..4); a track's own height is now
+  in rows at the default zoom (DAW_ARR_LANE_DEF, 2) and zooms with the rest
+  (daw_arr_track_rows; alt+shift+- = steps it in its own units, a header's
+  drag converts, daw_arr_own_rows). alt+H fits every lane in the window
+  (daw_arr_lane_fit, the tallest that fits, a row each when none does;
+  Auto Zoom's track counted), again goes back. ctrl+shift+wheel zooms at
+  the pointer; every lane-height change keeps the lane under the pointer
+  (or the selected one) where it is on the screen (daw_screen_lane_h), and
+  says "Lanes: N rows." alt+H in automation mode no longer thins (shift+H
+  does, as before).
+- The refresh, measured in the DAW's own window in a private headless sway
+  at 3840x2160@240 (scale 1.5) on a copy of who_are_u_idea_2 (null
+  driver, the selected track "pre master group": two EQ Eights, three
+  monitors), renders a second counted and their parts timed by scratch
+  timers (taken out): HEAD drew 30 frames a second whatever happened (the
+  33 ms tick is what redraws; idle too), 75 % CPU playing, 33 % idle.
+  Drawing every frame showed the cost: 66 fps playing, the EQ's picture
+  13.5 ms a frame. Two causes, both fixed:
+  - every picture (curves, bands, levels, monitors...) went to ctui as a
+    PNG file written per change; through a graphics sink (a window,
+    ctui-wm's link) daw_screen_img_put now places the pixels (ctui_icon_slot
+    + ctui_gfx_place_rgba, as ctui's drawn.c does), the terminal keeps the
+    files: 13.5 -> 5.2 ms.
+  - the EQ's curve was repainted whole with every spectrum (its response
+    twice a pixel column, a blend a pixel): now two layers painted when the
+    curve changes (daw_ui_curve_layers: no spectrum, spectrum everywhere)
+    and per frame only the rows each column's spectrum top moved through
+    copied from them (daw_ui_curve_tops, _compose; ui_test: the same bytes
+    as painted whole, at once and step by step): 5.2 -> 0.32 ms.
+  - Frames: daw_screen_moving at each frame reads the engine's state and,
+    while it plays, records, monitors an audio input or the master's meter
+    is over -60 dB (the meters' floor; it has a release, ~13 dB/s) and 2 s
+    after, asks for the next frame in daw_screen_frame_ms (4 through a
+    sink, 33 in a terminal); the monitors' 20 ms and the EQ spectrum's
+    16 ms floors are that too. "Active" alone wouldn't do: the computer
+    keys are on by default, and a MIDI track counts as armed.
+  - After: playing ~265 fps at 78 % CPU (the null driver's engine
+    included), idle 30 fps at 31 %, after a stop ~265 fps for ~5 s then 30.
+- ../ctui: CTUI_APP_FRAME_MS 7 -> 4 (the wheel's and motion's frames up to
+  250 a second; a window's presenter holds what's faster than its
+  display), docs/core-api.md; its suites pass. Not committed: the pointer
+  isn't bumped (the DAW's playback frames don't go through that cap).
+- Checks: make check; screens.py: a new case, lanezoom (5 rows, alt+H fit
+  and back, 1 row, ctrl+shift+wheel); arrange's status line, mixer's and
+  returns' help rows, colours' lanes 5 rows (the cap was 4), audio's view
+  kept on the selected lane, intotrack's load figure (noise).
+
 ## Session 154: the polish pass, v0.2.1-beta out (2026-12-06)
 
 A work order from a read-only audit of 2ed449e (user docs, CLI and format

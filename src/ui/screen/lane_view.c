@@ -332,7 +332,12 @@ static void lanes_tiled(SCREEN *s, int cw, int ch, int64_t play,
     DAW_LANE_TINT all[DAW_LANE_TINTS];
     memcpy(all, lp.tint, sizeof all);
     memset(lp.tint, 0, sizeof lp.tint);
-    const uint64_t lane = daw_lane_key(&lp, DAW_FNV_BASIS);
+    /* which lane too, not only what it shows: a tile is put in one place,
+     * so two lanes alike (a layer of the same notes in the group's
+     * colour) each need their own -- one shared, the other went blank */
+    uint64_t lane = daw_lane_key(&lp, DAW_FNV_BASIS);
+    lane = daw_lane_hash(lane, &L->track, sizeof L->track);
+    lane = daw_lane_hash(lane, &L->take, sizeof L->take);
     for (int j = 0; j < nj; j++) {
       DAW_ARR_VIEW tv = *v;
       tv.left = phase + (j0 + j) * tc * v->zoom;
@@ -566,10 +571,10 @@ int daw_screen_lanes_pointer(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
 
 /* --- a track's height ----------------------------------------------------- */
 
-static void set_rows(SCREEN *s, int i, int rows) {
-  DAW_TRACK *t = s->p->tracks[i];
-  rows = rows < 1 ? 1 : (rows > DAW_ARR_TRACK_MAX ? DAW_ARR_TRACK_MAX : rows);
-  t->lane_rows = rows == s->view.lane_h ? 0 : rows;
+/* track i's own height (DAW_ARR_LANE_DEF's rows), none when it's that */
+static void set_own(SCREEN *s, int i, int own) {
+  own = own < 1 ? 1 : (own > DAW_ARR_TRACK_MAX ? DAW_ARR_TRACK_MAX : own);
+  s->p->tracks[i]->lane_rows = own == DAW_ARR_LANE_DEF ? 0 : own;
 }
 
 void daw_screen_track_rows(SCREEN *s, int dir) {
@@ -577,10 +582,67 @@ void daw_screen_track_rows(SCREEN *s, int dir) {
   daw_screen_arr_range(s, &first, &last);
   for (int i = first; i <= last && i < (int)s->p->n_tracks; i++) {
     if (daw_screen_track_selected(s, i)) {
-      set_rows(s, i, daw_arr_track_rows(s->p->tracks[i], s->view.lane_h) + dir);
+      const DAW_TRACK *t = s->p->tracks[i];
+      const int own = t->lane_rows > 0 ? t->lane_rows : DAW_ARR_LANE_DEF;
+      set_own(s, i, own + dir);
     }
   }
   s->reveal = 1;
+}
+
+void daw_screen_lane_h(SCREEN *s, int h, int at) {
+  h = h < 1 ? 1 : (h > DAW_ARR_LANE_MAX ? DAW_ARR_LANE_MAX : h);
+  daw_screen_lanes_make(s);
+  /* the lane at row at of the lanes' area (-1: the selected one) stays
+   * where it is on the screen: the row at the same share down it, or its
+   * top */
+  int track = s->track, take = s->lane_take, y = 0;
+  double frac = 0.0;
+  const int k =
+      at >= 0 ? daw_arr_lane_at(s->p, s->lanes, s->n_lanes, at + s->view.top)
+              : -1;
+  if (k >= 0) {
+    track = s->lanes[k].track;
+    take = s->lanes[k].take;
+    frac = (double)(at + s->view.top - s->lanes[k].row) / s->lanes[k].h;
+    y = at;
+  } else {
+    const int j = daw_arr_lane_find(s->lanes, s->n_lanes, track, take);
+    y = j >= 0 ? s->lanes[j].row - s->view.top : 0;
+  }
+  s->view.lane_h = h;
+  daw_screen_lanes_make(s);
+  const int b = daw_arr_lane_find(s->lanes, s->n_lanes, track, take);
+  if (b >= 0) {
+    s->view.top = s->lanes[b].row + (int)(frac * s->lanes[b].h) - y;
+    s->view.top = s->view.top < 0 ? 0 : s->view.top;
+  }
+  snprintf(s->msg, sizeof s->msg, "Lanes: %d row%s.", h, h == 1 ? "" : "s");
+}
+
+void daw_screen_lane_fit(SCREEN *s) {
+  const int enlarge = s->p->lane_zoom ? s->track : -1;
+  const int fit = daw_arr_lane_fit(s->p, enlarge, s->lane_rows);
+  if (s->fit_back && s->view.lane_h == fit) {
+    const int back = s->fit_back;
+    s->fit_back = 0;
+    daw_screen_lane_h(s, back, -1);
+    s->reveal = 1;
+    return;
+  }
+  s->fit_back = s->view.lane_h;
+  s->view.lane_h = fit;
+  s->view.top = 0;
+  const int need = daw_arr_lanes_height(s->p, fit, enlarge);
+  if (need <= s->lane_rows) {
+    snprintf(s->msg, sizeof s->msg,
+             "Lanes: %d row%s, every track in view (alt+H again: back).", fit,
+             fit == 1 ? "" : "s");
+  } else {
+    snprintf(s->msg, sizeof s->msg,
+             "Lanes: 1 row, %d of %d in view (alt+H again: back).",
+             s->lane_rows, need);
+  }
 }
 
 #define EDGE_PX 5 /* of a header's bottom: where a drag sets its height */
@@ -617,8 +679,8 @@ int daw_screen_lane_edge_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
       s->he.track < (int)s->p->n_tracks && ctui_drawn_cell_px(&cw, &ch) == 0 &&
       ch > 0) {
     const int dy = m->py - s->he.y0;
-    set_rows(s, s->he.track,
-             s->he.rows0 + (dy + (dy < 0 ? -ch / 2 : ch / 2)) / ch);
+    const int rows = s->he.rows0 + (dy + (dy < 0 ? -ch / 2 : ch / 2)) / ch;
+    set_own(s, s->he.track, daw_arr_own_rows(rows, s->view.lane_h));
     return 1;
   }
   if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {

@@ -1,8 +1,9 @@
 /* A monitor's panel (engine/monitors/, ui/monitor.h): its lines as text,
  * its picture as an image in the cells' placeholders (so it scrolls and is
- * covered as cells are, a side scrolled off cropped) -- a file per
- * picture, as ctui's live images: two, kitty maybe still reading the last
- * -- or, without images, as half blocks of the same paint. */
+ * covered as cells are, a side scrolled off cropped) -- through a graphics
+ * sink the pixels, in a terminal a file per picture, as ctui's live
+ * images: two, kitty maybe still reading the last -- or, without images,
+ * as half blocks of the same paint. */
 
 #include "screen_internal.h"
 
@@ -99,6 +100,23 @@ static int image(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_MON *m,
   const int slot = (int)(m - s->mon);
   char path[4096];
   unsigned id;
+  if (ctui_gfx_sunk()) {
+    /* to a graphics sink (a window, ctui-wm): one slot, the pixels sent
+     * when they change, no file */
+    snprintf(path, sizeof path, "daw-mon-%d-%d", (int)getpid(), slot);
+    int fresh;
+    id = ctui_icon_slot(path, &fresh);
+    if (id && (fresh || m->w != w || m->h != h || m->cols != cols ||
+               memcmp(m->rgba, m->shown, bytes))) {
+      ctui_gfx_place_rgba(id, m->rgba, w, h, cols, rows);
+      s->live_drawn = 1;
+      m->w = w;
+      m->h = h;
+      m->cols = cols;
+      memcpy(m->shown, m->rgba, bytes);
+    }
+    return id ? daw_screen_area_pic(s, c, row, col, id, cols, rows) : 0;
+  }
   if (m->w == w && m->h == h && m->cols == cols &&
       !memcmp(m->rgba, m->shown, bytes)) {
     mon_path(slot, m->flip, path, sizeof path);
@@ -111,6 +129,7 @@ static int image(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_MON *m,
       return 0;
     }
     m->flip = !m->flip;
+    s->live_drawn = 1;
     m->w = w;
     m->h = h;
     m->cols = cols;
@@ -172,7 +191,7 @@ void daw_screen_monitor_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
   }
   const long long now = daw_screen_now_ms();
   const double dt = (double)(now - m->last_ms) / 1000.0;
-  if (dt >= 0.02 || !m->last_ms) {
+  if (dt * 1000.0 >= daw_screen_frame_ms(s) || !m->last_ms) {
     m->last_ms = now;
     const void *st = d->bypass ? NULL : daw_screen_instance(s, d);
     daw_mon_view_update(m->view, st, d->params, daw_engine_rate(s->e),

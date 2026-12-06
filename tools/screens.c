@@ -1598,6 +1598,30 @@ static const CTUI_HARNESS_STEP picks_steps[] = {
      * from where it was; one undo puts them all back */
     DRAG(3, 8, 3, 10), D, K("\x1a"), D, K("\t"), D, BYE};
 
+/* the vertical zoom: the lanes taller to 5 rows, fitted to the window
+ * (alt+H) and back, down to a row each, then up a row with ctrl+shift+wheel
+ * over the second lane */
+static const CTUI_HARNESS_STEP lanezoom_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    D,
+    K("\x1b="),
+    K("\x1b="),
+    K("\x1b="),
+    D,
+    K("\x1bh"),
+    D,
+    K("\x1bh"),
+    D,
+    K("\x1b-"),
+    K("\x1b-"),
+    K("\x1b-"),
+    K("\x1b-"),
+    K("\x1b-"),
+    D,
+    K("\x1b[<84;40;7M"),
+    D,
+    BYE};
+
 static const struct {
   const char *name;
   const CTUI_HARNESS_STEP *steps;
@@ -1676,7 +1700,8 @@ static const struct {
              {"range", range_steps, 1, 31, 110},
              {"time", time_steps, 1, 31, 110},
              {"intotrack", intotrack_steps, 1, 31, 110},
-             {"colours", colours_steps, 1, 31, 110}};
+             {"colours", colours_steps, 1, 31, 110},
+             {"lanezoom", lanezoom_steps, 1, 31, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
 static int put_file(const char *path, const void *data, size_t n) {

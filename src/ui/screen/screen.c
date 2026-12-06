@@ -383,12 +383,51 @@ static void mpe_heard(SCREEN *s, const DAW_MIDI_EVENT *me) {
 }
 
 /* the small quantum while anything may sound live */
+/* how long frames go on after the sound stops: the meters' hold and fall,
+ * the analyzers' */
+#define MOVING_TAIL_MS 2000
+
 void daw_screen_activity(SCREEN *s) {
   int want = s->keys_on || s->st.playing || daw_screen_armed(s) ||
              daw_screen_now_ms() < s->preview_until;
   if (want != s->active) {
     daw_driver_active(s->d, want);
     s->active = want;
+  }
+}
+
+int daw_screen_frame_ms(const SCREEN *s) {
+  (void)s;
+  return ctui_gfx_sunk() ? 4 : 33;
+}
+
+/* an audio track's input monitored: its meter moves with no song playing */
+static int audio_in(const SCREEN *s) {
+  for (size_t i = 0; i < s->p->n_tracks; i++) {
+    const DAW_TRACK *t = s->p->tracks[i];
+    if (t->kind == DAW_TRACK_AUDIO && t->input.source &&
+        (t->arm || t->monitor == DAW_MONITOR_IN)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+void daw_screen_moving(SCREEN *s) {
+  const long long now = daw_screen_now_ms();
+  daw_engine_state(s->e, &s->st);
+  /* the master's meter over the meters' floor: something sounding (the
+   * keys played, MIDI in, a tail ringing out after a stop), or the meter
+   * itself still falling */
+  const DAW_METER m = daw_engine_meter(s->e, 0);
+  const float floor = 1e-3f; /* -60 dB, ui/levels.h's DAW_UI_LEVELS_LO_DB */
+  const int sound = s->active && (m.peak[0] > floor || m.peak[1] > floor);
+  if (s->st.playing || s->st.recording || audio_in(s) ||
+      now < s->preview_until || sound) {
+    s->moving_until = now + MOVING_TAIL_MS;
+  }
+  if (now < s->moving_until) {
+    ctui_timer_frame_vsync(daw_screen_frame_ms(s));
   }
 }
 
@@ -774,6 +813,56 @@ static void window_title(SCREEN *s) {
 #endif
 }
 
+/* what the tick's work shows, hashed: a frame when it changes */
+static uint64_t idle_mix(uint64_t h, uint64_t v) {
+  return (h ^ v) * 1099511628211ull;
+}
+
+static uint64_t idle_text(uint64_t h, const char *t) {
+  for (; *t; t++) {
+    h = idle_mix(h, (unsigned char)*t);
+  }
+  return h;
+}
+
+static uint64_t idle_sig(const SCREEN *s) {
+  const DAW_ENGINE_STATE *st = &s->st;
+  uint64_t h = 1469598103934665603ull;
+  h = idle_mix(h, (uint64_t)st->frame);
+  h = idle_mix(h, (uint64_t)st->song_end);
+  h = idle_mix(h, st->generation);
+  h = idle_mix(h, st->playing | st->looping << 1 | st->metronome << 2 |
+                      st->recording << 3);
+  h = idle_mix(h, st->counting);
+  h = idle_mix(h, st->xruns);
+  h = idle_mix(h, st->threads);
+  h = idle_mix(h, (uint64_t)lround(st->load * 100.0)); /* as shown */
+  h = idle_mix(h, (uint64_t)daw_history_dirty(s->h));
+  h = idle_mix(h, (uint64_t)(uintptr_t)s->p);
+  h = idle_mix(h, (uint64_t)(uintptr_t)daw_engine_plan(s->e));
+  h = idle_mix(h, daw_screen_now_ms() - s->midi_seen_ms < 150); /* lit */
+  for (int i = 0; i < 128; i++) { /* the keys lit: notes on, off */
+    h = idle_mix(h,
+                 (uint64_t)(s->held[i] > 0) | (uint64_t)s->midi_held[i] << 1);
+  }
+  h = idle_mix(h, (uint64_t)s->n_pending);
+  h = idle_text(h, s->msg);
+  h = idle_text(h, s->midi_last);
+  return idle_text(h, s->midi_names);
+}
+
+/* the tick's frame: drawn when what it shows changed, the last frame had
+ * something live in it that moved, or IDLE_MS on (what's missed here
+ * shows that late at worst) -- not 30 times a second for nothing */
+#define IDLE_MS 250
+static int idle_due(SCREEN *s, long long t) {
+  const uint64_t sig = idle_sig(s);
+  const int due = s->live_drawn || sig != s->idle_sig ||
+                  t - s->idle_ms >= IDLE_MS || t < s->moving_until;
+  s->idle_sig = sig;
+  return due;
+}
+
 static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   SCREEN *s = self->widget_data;
   (void)ev;
@@ -876,7 +965,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   release_pending(s, t);
   daw_screen_takes(s);
   daw_screen_activity(s);
-  return 1;
+  return idle_due(s, t);
 }
 
 static void on_cycle(void *user, float *out, uint32_t frames,

@@ -604,6 +604,13 @@ typedef struct {
   int br_on, br_focus;
   int pad_note;
   long long preview_until; /* the driver kept going while a preview plays */
+  long long moving_until;  /* frames drawn on till then: meters falling */
+  /* idle (nothing moving): the tick draws when what it handles changed
+   * (idle_sig), the last frame showed something live that changed (a
+   * picture's pixels, an LFO: live), or idle_ms ago at the latest */
+  int live_drawn;
+  long long idle_ms;
+  uint64_t idle_sig;
   DAW_STREAMS *streams;
   DAW_STREAMER *streamer;
   DAW_HOST host;
@@ -672,6 +679,7 @@ typedef struct {
   DAW_ARR_LANE lanes[DAW_SCREEN_LANES];
   int n_lanes;
   int zoomed;                 /* the track Auto Zoom enlarged, + 1 */
+  int fit_back;               /* the lanes' rows before alt+H fitted them */
   DAW_UI_ENV_BOARD env_board; /* a stretch of automation copied */
   /* a track's height dragged by its header's edge */
   struct {
@@ -972,11 +980,19 @@ typedef struct {
   long long bands_tick;
   /* the EQ curves on screen (curve_view.c), by device: the spectrum of
    * what it puts out, as an image (kitty) */
-  struct {
+  struct DAW_SCREEN_CURVE {
     uint32_t id;
     long long seen, last_ms;
     DAW_MON_VIEW *spectrum;
     DAW_SCREEN_BAND_IMG img;
+    /* the curve's two layers (ui/curve.h), what they were painted from,
+     * the spectrum's tops the image shows (-1: not known) and the image
+     * they're in */
+    unsigned char *under, *over;
+    int *top, *was;
+    size_t cap;
+    uint64_t layers_key;
+    const unsigned char *composed;
   } curves[DAW_SCREEN_BANDS];
   long long curves_tick;
   /* the transfer curves on screen (transfer_view.c), by device: their

@@ -90,4 +90,23 @@ void daw_ui_curve_paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
                         int focus, int off, const DAW_UI_CURVE_COLORS *k, int w,
                         int h, int cw, int ch, unsigned char *rgba);
 
+/* the same in two layers, painted once while the curve holds: under with
+ * no spectrum, over with it everywhere -- each pixel's colour hangs on its
+ * own base alone, so a spectrum's picture is per column the one above its
+ * top and the other from it on (daw_ui_curve_compose()) */
+void daw_ui_curve_layers(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
+                         uint32_t rate, int selected, int focus, int off,
+                         const DAW_UI_CURVE_COLORS *k, int w, int h, int cw,
+                         int ch, unsigned char *under, unsigned char *over);
+/* bands' top a px column, w * cw of them: the first row of spectrum (h *
+ * ch: none; bands NULL, none anywhere) */
+void daw_ui_curve_tops(const float *bands, int w, int h, int cw, int ch,
+                       int *top);
+/* the picture of tops into rgba from the layers: was the tops rgba shows
+ * now (only the rows between them and top copied; NULL, or a column's -1:
+ * the whole column), top's after */
+void daw_ui_curve_compose(const unsigned char *under, const unsigned char *over,
+                          int pw, int ph, const int *top, int *was,
+                          unsigned char *rgba);
+
 #endif

@@ -603,7 +603,7 @@ int daw_screen_auto_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
     next_shape(s);
     return 1;
   }
-  if (k->ch == 'H' && e) {
+  if (k->ch == 'H' && e && !alt) {
     daw_screen_edit(s, "Thin automation");
     const size_t gone = daw_ui_env_thin(s->h, e);
     edited(s);

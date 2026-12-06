@@ -14,12 +14,21 @@
 #include "engine/effects/eq8.h"
 #include "engine/hash.h"
 
-/* the spectrum behind a curve analysed at most this often: a meter, not
- * the frame's */
-#define SPECTRUM_MS 16
-
 /* the eighths of a cell a column's top fills */
 static const char *const BLOCKS[] = {" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇"};
+
+/* slot's layers let go */
+static void layers_free(SCREEN *s, int slot) {
+  free(s->curves[slot].under);
+  free(s->curves[slot].over);
+  free(s->curves[slot].top);
+  free(s->curves[slot].was);
+  s->curves[slot].under = s->curves[slot].over = NULL;
+  s->curves[slot].top = s->curves[slot].was = NULL;
+  s->curves[slot].cap = 0;
+  s->curves[slot].layers_key = 0;
+  s->curves[slot].composed = NULL;
+}
 
 /* d's image slot (the one longest unseen reused) */
 static int curve_slot(SCREEN *s, const DAW_DEVICE *d) {
@@ -37,6 +46,7 @@ static int curve_slot(SCREEN *s, const DAW_DEVICE *d) {
     char name[32];
     snprintf(name, sizeof name, "curve-%d", at);
     daw_screen_img_drop(&s->curves[at].img, name);
+    layers_free(s, at);
     daw_mon_view_free(s->curves[at].spectrum);
     s->curves[at].spectrum = daw_mon_view_new(&daw_mon_spectrum_type);
     s->curves[at].id = d->id;
@@ -51,6 +61,7 @@ void daw_screen_curve_free(SCREEN *s) {
     char name[32];
     snprintf(name, sizeof name, "curve-%d", i);
     daw_screen_img_drop(&s->curves[i].img, name);
+    layers_free(s, i);
     daw_mon_view_free(s->curves[i].spectrum);
     s->curves[i].spectrum = NULL;
   }
@@ -66,7 +77,7 @@ static const float *spectrum(SCREEN *s, int slot, const DAW_DEVICE *d,
     return NULL;
   }
   const long long now = daw_screen_now_ms();
-  if (now - s->curves[slot].last_ms < SPECTRUM_MS &&
+  if (now - s->curves[slot].last_ms < daw_screen_frame_ms(s) &&
       now >= s->curves[slot].last_ms) {
     return daw_mon_view_bands(v);
   }
@@ -94,6 +105,43 @@ static int slot_of(const SCREEN *s, int panel, uint32_t param) {
     }
   }
   return -1;
+}
+
+/* slot's picture into px (pw x ph): its layers painted again when what
+ * they're drawn from (key) moved, then only the spectrum's rows that moved
+ * copied from them; painted whole when there's no memory for them */
+static void curve_paint(SCREEN *s, int slot, uint64_t key, const DAW_DEVICE *d,
+                        const DAW_UI_CURVE *cv, uint32_t rate,
+                        const float *bands, int picked, int focus, int off,
+                        int w, int h, int cw, int ch, unsigned char *px) {
+  const int pw = w * cw, ph = h * ch;
+  const size_t bytes = (size_t)pw * (size_t)ph * 4;
+  struct DAW_SCREEN_CURVE *k = &s->curves[slot];
+  if (bytes > k->cap) {
+    layers_free(s, slot);
+    k->under = malloc(bytes);
+    k->over = malloc(bytes);
+    k->top = malloc((size_t)pw * sizeof *k->top);
+    k->was = malloc((size_t)pw * sizeof *k->was);
+    if (!k->under || !k->over || !k->top || !k->was) {
+      layers_free(s, slot);
+      daw_ui_curve_paint(d, cv, rate, bands, picked, focus, off,
+                         &daw_ui_curve_colors, w, h, cw, ch, px);
+      return;
+    }
+    k->cap = bytes;
+  }
+  if (k->layers_key != key || k->composed != px) {
+    if (k->layers_key != key) {
+      daw_ui_curve_layers(d, cv, rate, picked, focus, off, &daw_ui_curve_colors,
+                          w, h, cw, ch, k->under, k->over);
+      k->layers_key = key;
+    }
+    memset(k->was, 0xff, (size_t)pw * sizeof *k->was);
+    k->composed = px;
+  }
+  daw_ui_curve_tops(bands, w, h, cw, ch, k->top);
+  daw_ui_curve_compose(k->under, k->over, pw, ph, k->top, k->was, px);
 }
 
 /* a code point as UTF-8 */
@@ -156,12 +204,13 @@ void daw_screen_curve_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
       key = (key ^ (uint64_t)geo[i]) * 0x100000001b3ull;
     }
     key = daw_fnv(key, d->params, d->type->n_params * sizeof *d->params);
+    const uint64_t layers = key;
     if (bands) {
       key = daw_fnv(key, bands, DAW_MON_BANDS * sizeof *bands);
     }
     if (!daw_screen_img_same(im, key)) {
-      daw_ui_curve_paint(d, &cv, rate, bands, picked, focus, off,
-                         &daw_ui_curve_colors, w, h, cw, ch, px);
+      curve_paint(s, slot, layers, d, &cv, rate, bands, picked, focus, off, w,
+                  h, cw, ch, px);
     }
     char name[32];
     snprintf(name, sizeof name, "curve-%d", slot);

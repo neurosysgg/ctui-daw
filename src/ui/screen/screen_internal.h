@@ -82,6 +82,15 @@ void daw_screen_bar_do(SCREEN *s, int arg);
 void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b);
 void daw_screen_done(SCREEN *s);
 void daw_screen_activity(SCREEN *s);
+/* the ms between frames while something moves: through a graphics sink
+ * (a window, ctui-wm) a 240 Hz display's (its presenter holds what comes
+ * faster), in a terminal the tick's (its pictures go as PNG files) */
+int daw_screen_frame_ms(const SCREEN *s);
+/* at a frame's start: the engine's state read again; while it plays,
+ * records, monitors an input or sounds (and a while after, the meters
+ * falling), the next frame asked for: at the display's next in a window
+ * of its own, else in daw_screen_frame_ms() */
+void daw_screen_moving(SCREEN *s);
 /* a failure on the status line, and in ctui.log (the line's gone at the
  * next message) */
 void daw_screen_fail(SCREEN *s, const char *fmt, ...)

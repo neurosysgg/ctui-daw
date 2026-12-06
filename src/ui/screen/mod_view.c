@@ -144,6 +144,7 @@ static void rack_view(SCREEN *s, CTUI_COMPOSITOR *c, int pi, int k) {
         fmod(phase + d->params[DAW_RACK_MOD(m, DAW_MOD_PHASE)] / 360.0, 1.0);
     lit = (int)(t * W);
     lit = lit < 0 ? 0 : lit >= W ? W - 1 : lit;
+    s->live_drawn = 1; /* it moves stopped too */
   }
   for (int r = 0; r < 2; r++) {
     for (int x = 0; x < W; x++) {
@@ -291,6 +292,7 @@ int daw_screen_knob_now(SCREEN *s, int i, int *at) {
     return 0;
   }
   *at = (int)lround(daw_param_to_norm(&d->type->params[sl->param], v) * 1000);
+  s->live_drawn = 1; /* modulated: it may move stopped too */
   return 1;
 }
 

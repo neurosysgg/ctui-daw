@@ -59,7 +59,8 @@ typedef struct {
   unsigned char bg[3], grid[3], mid[3], alt[3], wide[3], narrow[3], line[3],
       handle[3], focus[3];
 } DAW_UI_WIDTHS_COLORS;
-extern const DAW_UI_WIDTHS_COLORS daw_ui_widths_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_WIDTHS_COLORS daw_ui_widths_colors;
 
 /* the widths' rows w x h cells of cw x ch px into rgba (every pixel
  * written, opaque): every other band tinted, the grid (100 Hz, 1 k, 10

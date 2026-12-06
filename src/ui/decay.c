@@ -88,7 +88,7 @@ const DAW_UI_DECAY_RESPONSE *daw_ui_decay_response(DAW_UI_DECAY_RESPONSE *r,
   return r;
 }
 
-const DAW_UI_DECAY_COLORS daw_ui_decay_colors = {
+DAW_UI_DECAY_COLORS daw_ui_decay_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .grid = {0x1e, 0x22, 0x2a},
     .tail = {0x70, 0xa8, 0xe0},

@@ -12,6 +12,8 @@
 #include "engine/hash.h"
 #include "screen_internal.h"
 
+#include "ui/palette.h"
+
 #define Z_LANE (CTUI_DRAWN_UNDER_Z - 8)
 #define IMG_LANE 0xDA0100u
 #define IMG_CURSOR 0xDA00F0u
@@ -168,15 +170,16 @@ static void tints(const SCREEN *s, int k, DAW_LANE_PAINT *lp, int64_t play) {
             : daw_arr_lane_of(s->lanes, s->n_lanes, s->cd.to_track);
     if (to == k) {
       lp->tint[n++] =
-          (DAW_LANE_TINT){s->cd.to_start, s->cd.to_end, {0xf4, 0xf4, 0xf4, 90}};
+          (DAW_LANE_TINT){s->cd.to_start, s->cd.to_end, {0, 0, 0, 90}};
+      memcpy(lp->tint[n - 1].rgba, daw_ui_pal_get(DAW_PAL_WHITE), 3);
     }
   }
   if (s->st.recording && L->take < 0 &&
       daw_screen_recording(s, s->p->tracks[L->track]->id)) {
-    lp->tint[n++] =
-        (DAW_LANE_TINT){daw_tempo_map_tick(&s->p->tempo, s->st.rec_from),
-                        play,
-                        {0xe0, 0x30, 0x30, 110}};
+    lp->tint[n++] = (DAW_LANE_TINT){
+        daw_tempo_map_tick(&s->p->tempo, s->st.rec_from), play, {0, 0, 0, 110}};
+    daw_ui_pal((const unsigned char[3]){0xe0, 0x30, 0x30},
+               lp->tint[n - 1].rgba);
   }
 }
 
@@ -524,7 +527,7 @@ static void marks(SCREEN *s, int cw, int ch, int64_t play) {
   }
   mark_place(s, &ls->cursor, IMG_CURSOR, ks >= 0, s->cursor, s->lane_row + crow,
              crows,
-             s->pane == PANE_ARRANGE ? (const uint8_t[3]){0xf4, 0xf4, 0xf4}
+             s->pane == PANE_ARRANGE ? daw_ui_pal_get(DAW_PAL_WHITE)
                                      : s->look.color[CTUI_LOOK_ACCENT],
              cw, ch, Z_LANE + 1);
   mark_place(s, &ls->playhead, IMG_PLAYHEAD, s->st.playing, play, s->lane_row,

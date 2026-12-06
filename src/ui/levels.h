@@ -70,7 +70,8 @@ void daw_ui_levels_update(DAW_UI_LEVELS_SHOWN *v, const void *state,
 typedef struct {
   unsigned char bg[3], grid[3], track[3], line[3], handle[3], focus[3];
 } DAW_UI_LEVELS_COLORS;
-extern const DAW_UI_LEVELS_COLORS daw_ui_levels_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_LEVELS_COLORS daw_ui_levels_colors;
 
 /* the bars' rows (from the first bar's to the last's) w x h cells of cw x
  * ch px into rgba (every pixel written, opaque), the bars' columns only:

@@ -17,6 +17,9 @@
 long long daw_screen_now_ms(void);
 const CTUI_JSON *daw_screen_config_shared(const char *key);
 int daw_screen_find_look(CTUI_LOOK *out, char *why, size_t cap);
+/* config.json's theme into the palette (and the look it brings): 1, or 0
+ * with why (the default palette then) */
+int daw_screen_theme_load(char *why, size_t cap);
 /* the look found again (the config changed) and every style from it */
 void daw_screen_look_apply(SCREEN *s);
 DAW_TRACK *daw_screen_track(SCREEN *s);

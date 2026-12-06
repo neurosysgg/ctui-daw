@@ -72,7 +72,8 @@ typedef struct {
   unsigned char bg[3], grid[3], foot[3], bar[3], gated[3], gate[3], range[3],
       outside[3], focus[3];
 } DAW_UI_FBANK_COLORS;
-extern const DAW_UI_FBANK_COLORS daw_ui_fbank_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_FBANK_COLORS daw_ui_fbank_colors;
 
 /* the plot w x h cells of cw x ch px into rgba (every pixel written,
  * opaque): outside the bank's range shaded, the grid (100 Hz, 1 k,

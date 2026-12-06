@@ -83,7 +83,8 @@ typedef struct {
   unsigned char bg[3], grid[3], hit[3], line[3], lift[3], cut[3], level[3],
       zone[3], handle[3], focus[3];
 } DAW_UI_ONSET_COLORS;
-extern const DAW_UI_ONSET_COLORS daw_ui_onset_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_ONSET_COLORS daw_ui_onset_colors;
 
 /* the shape w x h cells of cw x ch px into rgba (every pixel written,
  * opaque): the pump's stretch tinted, the grid (every 12 dB), the hit dim,

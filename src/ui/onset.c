@@ -78,7 +78,7 @@ float daw_ui_onset_gain_now(const DAW_UI_ONSET_SHOWN *v) {
   return v && v->live ? v->gain[DAW_TS_TRACE - 1] : 0.0f;
 }
 
-const DAW_UI_ONSET_COLORS daw_ui_onset_colors = {
+DAW_UI_ONSET_COLORS daw_ui_onset_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .grid = {0x1e, 0x22, 0x2a},
     .hit = {0x4a, 0x52, 0x60},

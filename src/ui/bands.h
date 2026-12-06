@@ -96,7 +96,8 @@ typedef struct {
   unsigned char bg[3], track[3], zone[3][3], lift[3], squash[3], limit[3],
       taken[3], focus[3];
 } DAW_UI_BANDS_COLORS;
-extern const DAW_UI_BANDS_COLORS daw_ui_bands_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_BANDS_COLORS daw_ui_bands_colors;
 
 /* a band's bars as pixels, its track's cols x rows cells (rows 1: the
  * level coming in; 2: the level after its gain under it) of cw x ch px

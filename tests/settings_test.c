@@ -30,7 +30,8 @@ static void test_defaults(void) {
                       !strcmp(text(&st, row("ahead")), "50 ms") &&
                       !strcmp(text(&st, row("threads")), "one per core") &&
                       !strcmp(text(&st, row("quantum")), "256 frames") &&
-                      !strcmp(text(&st, row("look")), "nt-dark") &&
+                      !strcmp(text(&st, row("look")), "theme's") &&
+                      !strcmp(text(&st, row("theme")), "default") &&
                       !strcmp(text(&st, row("desktop_scaling")), "on") &&
                       !strcmp(text(&st, row("projects")), "~/Music/ctui-daw"),
                   "every row at the default docs/config.md gives");
@@ -85,6 +86,9 @@ static void test_step(void) {
                   "on / off flipped");
   const int l = row("look");
   daw_settings_step(&st, l, 1);
+  DAW_TEST_ASSERT(!strcmp(st.v[l].text, "nt-dark"),
+                  "the theme's look: stepping starts the list");
+  daw_settings_step(&st, l, 1);
   DAW_TEST_ASSERT(!strcmp(st.v[l].text, "win95"), "a choice the next");
   daw_settings_step(&st, l, -2);
   DAW_TEST_ASSERT(!strcmp(st.v[l].text, "flat"), "... round both ways");
@@ -94,6 +98,30 @@ static void test_step(void) {
                   "a look of the user's own: stepping starts the list");
   DAW_TEST_ASSERT(!daw_settings_step(&st, row("projects"), 1),
                   "a text isn't stepped");
+}
+
+/* the Theme row's choices given by the screen (the themes found) */
+static void test_choices(void) {
+  DAW_SETTINGS st;
+  daw_settings_init(&st);
+  const int t = row("theme");
+  DAW_TEST_ASSERT(!daw_settings_step(&st, t, 1),
+                  "one theme alone: nothing to step to");
+  static const char *const names[] = {"default", "dusk", "mine"};
+  daw_settings_choices(&st, t, names, 3);
+  daw_settings_step(&st, t, 1);
+  DAW_TEST_ASSERT(!strcmp(st.v[t].text, "dusk"), "the choices given");
+  char err[256];
+  DAW_TEST_ASSERT(daw_settings_parse(&st, t, "MINE", err, sizeof err) &&
+                      !strcmp(st.v[t].text, "mine"),
+                  "... typed by name");
+  DAW_TEST_ASSERT(!daw_settings_parse(&st, t, "other", err, sizeof err) &&
+                      strstr(err, "dusk"),
+                  "... the others refused, the choices said: %s", err);
+  DAW_SETTINGS other;
+  daw_settings_init(&other);
+  DAW_TEST_ASSERT(!daw_settings_step(&other, t, 1),
+                  "another's choices its own");
 }
 
 static void test_parse(void) {
@@ -152,5 +180,6 @@ int main(void) {
   test_cursor();
   test_step();
   test_parse();
+  test_choices();
   return daw_test_summary();
 }

@@ -333,6 +333,11 @@ $(BUILD)/obj/src/io/plugins/vst3scan.o $(BUILD)/obj/src/io/livehint.o \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
+# the themes' files, in ctui's JSON
+$(BUILD)/obj/src/ui/theme.o: src/ui/theme.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
+
 # the device views' pen over ctui's pixel primitives (look/paint.h:
 # an RGBA buffer, no terminal -- still headless, in the suites)
 PAINT_OBJ = $(call obj,src/ui/pen.c)
@@ -435,7 +440,8 @@ ZIP_SUITES = $(patsubst %,$(BUILD)/test/%$(EXE),dawproject_test plugins_test \
 $(ZIP_SUITES): CFLAGS += $(SCREEN_CFLAGS)
 $(ZIP_SUITES): tests/zip_write.h
 # the config file's suite reads it with ctui's JSON
-$(BUILD)/test/config_test$(EXE): CFLAGS += $(SCREEN_CFLAGS)
+$(BUILD)/test/config_test$(EXE) $(BUILD)/test/theme_test$(EXE): \
+  CFLAGS += $(SCREEN_CFLAGS)
 
 # ctui as an archive for the suites: the presets' JSON (src/import/
 # preset.c) pulls in only what it needs

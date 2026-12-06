@@ -27,7 +27,7 @@ typedef enum {
   DAW_SET_SECTIONS
 } DAW_SET_SECTION;
 
-#define DAW_SET_CHOICES 12
+#define DAW_SET_CHOICES 33 /* the themes' 32 and the end */
 
 typedef struct {
   const char *key; /* config.json's */
@@ -54,8 +54,13 @@ extern const DAW_SETTING daw_settings[];
 extern const int daw_settings_n;
 extern const char *const daw_set_section_names[DAW_SET_SECTIONS];
 
+#define DAW_SET_ROWS 32
+
 typedef struct {
-  DAW_SET_VALUE v[32];
+  DAW_SET_VALUE v[DAW_SET_ROWS];
+  /* a CHOICE's choices: the row's own, or what the screen gave it
+   * (daw_settings_choices: the themes found) */
+  const char *choices[DAW_SET_ROWS][DAW_SET_CHOICES];
   int section; /* the section shown */
   int cursor;  /* a row of daw_settings[], in the section */
   /* typing a value (Enter): the text so far */
@@ -75,6 +80,11 @@ int daw_settings_first(int section, int *count);
  * cursor to its first row) */
 void daw_settings_move(DAW_SETTINGS *st, int delta);
 void daw_settings_section(DAW_SETTINGS *st, int delta);
+
+/* row i's choices from names (n of them, the caller's: kept while
+ * they're shown), the value kept */
+void daw_settings_choices(DAW_SETTINGS *st, int i, const char *const *names,
+                          int n);
 
 /* row i a step on (delta steps; a choice the next, on / off flipped):
  * 1 when it changed */

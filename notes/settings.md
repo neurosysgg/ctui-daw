@@ -84,16 +84,32 @@ project's tempo, the metronome's level, ...).
 Opened from File > Settings... (ctrl+, as most programs) and from the start
 screen.
 
-### Themes (st2)
+### Themes (st2, built: HISTORY.md "Session 157")
 
-The palette first: the DAW's colours by role into one `DAW_UI_PALETTE`
-(src/ui/palette.h: track colours, meter zones, spectrum, waveform, grid,
-playhead, selection, ...), every literal read from it, the defaults the
-bits they are now (screens.py "same"). Then a theme: `{"look": ...,
-"palette": {...}}`, built-ins compiled in (one per ctui look to start), the
-user's from the themes folder; config.json's `theme` names one, its `look`
-still wins over the theme's look when given. The Look section lists them,
-live.
+What the survey found: 66 distinct colours over 30 files, 14 of the device
+pictures' colour sets (src/ui/*.c's DAW_UI_*_COLORS, every field an RGB
+triple) and ~25 literals in the screen's files. 17 of them make up most
+uses (the pictures' background, grid, mid line, focus, the blue, the
+amber, the meters' zones...); the rest are one place's tints.
+
+The call (2026-12-06, mine): a role per shared colour (palette.h, 19 roles
+and the 8 track colours) and **no annotation for the tints**: each follows
+the role nearest it in the default palette, moved by as much as that role
+moved (clamped). The default palette is then the identity (the bits as
+before, without a field-by-field map), and a theme that moves `bg` brings
+the pictures' darker shades along. A colour set's fields are all triples, so
+daw_ui_palette_set() remaps every set's bytes from its defaults (kept the
+first time); a screen literal goes through daw_ui_pal() or a role read. A
+light theme is possible but untried: the tints only shift, they don't
+invert.
+
+A theme (src/ui/theme.c) is `{"look": ..., "palette": {role: "#rrggbb",
+"tracks": [...]}}`; built-ins `default` (no look: config.json's, ctui-wm's,
+nt-dark as before; the default palette), `classic`, `flat`, `dusk`, `ember`;
+the user's in `$XDG_DATA_HOME/ctui-daw/themes/*.json`, one named as a
+built-in in its place. The look's order: config.json's `look`, the theme's,
+ctui-wm's, nt-dark. A theme change: the palette set, the look found again,
+the styles and the pictures (look_serial) made again.
 
 ### Keybinds (st3)
 

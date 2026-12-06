@@ -19,7 +19,7 @@
 #define CHORD_HZ_LO 100.0f /* a chord read over the bass, under the air */
 #define CHORD_HZ_HI 2000.0f
 
-const DAW_MON_COLORS daw_mon_colors = {
+DAW_MON_COLORS daw_mon_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .grid = {0x2a, 0x30, 0x3a},
     .text = {0xd8, 0xdc, 0xe4},

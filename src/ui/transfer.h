@@ -108,7 +108,8 @@ typedef struct {
   unsigned char bg[3], grid[3], unity[3], line[3], squash[3], lift[3], limit[3],
       track[3], focus[3];
 } DAW_UI_TRANSFER_COLORS;
-extern const DAW_UI_TRANSFER_COLORS daw_ui_transfer_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_TRANSFER_COLORS daw_ui_transfer_colors;
 
 /* the plot and the meter, from the plot's first column to the meter's
  * last (w cells; the meter's past plot_w), h cells of cw x ch px into

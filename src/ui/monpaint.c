@@ -2,6 +2,7 @@
  * and the device's parameters; nothing keeps state here. */
 
 #include "monitor_internal.h"
+#include "palette.h"
 
 #include <math.h>
 #include <string.h>
@@ -83,8 +84,9 @@ static int note_x(const CANVAS *g, int note) {
 typedef float (*KEY_LIT)(const void *user, int note);
 static void piano(const CANVAS *g, int y0, int y1, const DAW_MON_COLORS *c,
                   int key_root, int key_scale, KEY_LIT lit, const void *user) {
-  static const unsigned char WHITE[3] = {0xe4, 0xe6, 0xea},
-                             BLACK[3] = {0x18, 0x1a, 0x20};
+  unsigned char WHITE[3], BLACK[3];
+  daw_ui_pal((const unsigned char[3]){0xe4, 0xe6, 0xea}, WHITE);
+  daw_ui_pal((const unsigned char[3]){0x18, 0x1a, 0x20}, BLACK);
   const int mid = y0 + (y1 - y0) * 3 / 5;
   for (int pass = 0; pass < 2; pass++) { /* the black keys over the white */
     for (int n = 0; n < 132; n++) {

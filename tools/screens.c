@@ -214,8 +214,8 @@
  *            typed, the artist typed in UTF-8, closed; ctrl+Z: the artist
  *            undone, the box again
  *   settings the fixture: File > Settings... (General), autosave a
- *            step on, Audio's threads typed, the look stepped and back to
- *            its default, closed; ctrl+, again
+ *            step on, Audio's threads typed, the theme stepped and back to
+ *            its default, closed; ctrl+, again (on Look)
  *   midiout  the fixture (m4a): a MIDI Out from the picker ahead of the
  *            instrument, k's port picker, the null driver's port picked:
  *            the panel's edge names it; its menu's MIDI Port...; Edit's
@@ -1191,8 +1191,8 @@ static const CTUI_HARNESS_STEP info_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                BYE};
 
 /* File > Settings...: autosave a step on, Audio's threads typed, the
- * look stepped live and back to its default, closed; ctrl+, opens it
- * again on the section it was left on */
+ * theme stepped live (classic: win95's look) and back to its default,
+ * closed; ctrl+, opens it again on the section it was left on */
 static const CTUI_HARNESS_STEP settings_steps[] = {
     CTUI_HS_UNTIL("fixture.utrk"),
     Q,

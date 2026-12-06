@@ -89,7 +89,7 @@ void daw_ui_fbank_columns(const DAW_DEVICE *d, const DAW_UI_FBANK_SHOWN *v,
   }
 }
 
-const DAW_UI_FBANK_COLORS daw_ui_fbank_colors = {
+DAW_UI_FBANK_COLORS daw_ui_fbank_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .grid = {0x1e, 0x22, 0x2a},
     .foot = {0x3a, 0x40, 0x4c},

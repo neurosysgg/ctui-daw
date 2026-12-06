@@ -60,7 +60,7 @@ void daw_ui_widths_band(const DAW_DEVICE *d, const DAW_UI_WIDTHS *wd, int band,
   *b = *b < *a ? *a : *b;
 }
 
-const DAW_UI_WIDTHS_COLORS daw_ui_widths_colors = {
+DAW_UI_WIDTHS_COLORS daw_ui_widths_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .grid = {0x1e, 0x22, 0x2a},
     .mid = {0x3a, 0x40, 0x4c},

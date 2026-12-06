@@ -207,7 +207,7 @@ int daw_ui_bands_zone(float db) {
   return db >= DAW_UI_BANDS_HOT_DB ? 2 : db >= DAW_UI_BANDS_WARM_DB ? 1 : 0;
 }
 
-const DAW_UI_BANDS_COLORS daw_ui_bands_colors = {
+DAW_UI_BANDS_COLORS daw_ui_bands_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .track = {0x3a, 0x40, 0x4c},
     .zone = {{0x48, 0xc0, 0x60}, {0xe8, 0xc0, 0x38}, {0xf0, 0x48, 0x38}},

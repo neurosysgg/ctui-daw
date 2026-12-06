@@ -1,5 +1,7 @@
 #include "detailpaint.h"
 
+#include "palette.h"
+
 #include "engine/clips.h"
 #include "engine/hash.h"
 #include "pen.h"
@@ -234,7 +236,8 @@ static void dots(const DAW_DETAIL_PAINT *lp, const PIC *p) {
   if (!lp->raw || b <= a || (b - a) / lp->w >= DAW_DETAIL_DOT_SPP) {
     return;
   }
-  static const uint8_t WHITE[3] = {0xf4, 0xf4, 0xf4};
+  uint8_t WHITE[3];
+  daw_ui_pal((const unsigned char[3]){0xf4, 0xf4, 0xf4}, WHITE);
   const float mid = (float)(lp->h - 1) * 0.5f;
   const double px = lp->w / (b - a);
   for (int64_t f = (int64_t)ceil(a); (double)f < b; f++) {

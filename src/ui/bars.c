@@ -75,7 +75,7 @@ int daw_ui_bars_eighths(float db, float range, int h) {
   return (int)lroundf(t * (float)(h - 1) * 0.5f * 8.0f);
 }
 
-const DAW_UI_BARS_COLORS daw_ui_bars_colors = {
+DAW_UI_BARS_COLORS daw_ui_bars_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .spectrum = {0x24, 0x2c, 0x38},
     .grid = {0x1e, 0x22, 0x2a},

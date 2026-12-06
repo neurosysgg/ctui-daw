@@ -2,7 +2,7 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
-## Session 157: settings and the start screen, the study; st1 the config written and the Settings view (2026-12-06)
+## Session 157: settings and the start screen, the study; st1 the config written and the Settings view; st2 the palette and themes (2026-12-06)
 
 The user asked for a settings menu for everything configurable (themes,
 the palette, keybinds among the additions) and a start screen with recent
@@ -38,6 +38,35 @@ there is, the calls, st1-st5).
 
 Not tried by hand: the look switched live in a window of its own and in
 kitty (the pixels' colours; only the text dumps were read).
+
+st2, after st1's commit (notes/settings.md "Themes"):
+
+- The survey: 66 distinct colours, 14 picture colour sets (all RGB
+  triples) and ~25 literals in the screen's files; 17 colours most of the
+  uses. ui/palette.c: 19 roles and the track colours; a tint follows the
+  role nearest it in the default palette, shifted as far as it moved, so
+  the default palette is the identity and nothing is mapped by hand. The
+  colour sets lost their const: daw_ui_palette_set() remaps them from their
+  defaults; the screen's literals go through daw_ui_pal() / role reads
+  (arranger's track palette, the frozen tint, the keys, the overview's
+  trough, the lanes' tints, the clip's background...; monpaint's heat
+  white stays white).
+- ui/theme.c: built-ins default / classic / flat / dusk / ember, the user's
+  themes folder; config.json's `theme`; the look's order config > theme >
+  ctui-wm > nt-dark. Settings' Look section: Theme first (its choices the
+  themes found: per-row choices in ui/settings.c), Look "theme's" by
+  default. The settings table in designated initializers (clang-format had
+  spread the positional one a field a line).
+- tests/theme_test.c (28): identity, a role moved and its tints, the bits
+  back, hex, the built-ins, parse errors, the user's folder (sorted, over a
+  built-in). settings_test 38. tools/screens.py's CASES lacked st1's
+  "settings": added. screens.py against st1: settings differs as meant (the
+  Theme row); plugins, midifile, bandslp by the load meter, rackmod timing.
+  make check: suites pass in every build; lint one new (an int cast to a
+  pointer in the test), fixed.
+
+Not tried: a theme by eye (dusk, ember) in kitty or a window; a light
+theme (the tints shift, they don't invert).
 
 ## Session 156: the loudness meter at the display's rate; input under the monitors; frames by the display, idle at rest (2026-12-06)
 

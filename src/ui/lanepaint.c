@@ -1,5 +1,7 @@
 #include "lanepaint.h"
 
+#include "palette.h"
+
 #include "engine/clips.h"
 #include "engine/hash.h"
 #include "envelope.h"
@@ -678,8 +680,10 @@ static void fades(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c,
  * its curve's ring (hollow, as automation's), the one dragged lit */
 static void fade_handles(const DAW_LANE_PAINT *lp, const TARGET *t,
                          const DAW_CLIP *c, int head, const uint8_t ink[3]) {
-  static const uint8_t HALO[3] = {0x10, 0x10, 0x14};
-  static const uint8_t LIT[3] = {0xf4, 0xf4, 0xf4};
+  uint8_t HALO[3];
+  daw_ui_pal((const unsigned char[3]){0x10, 0x10, 0x14}, HALO);
+  uint8_t LIT[3];
+  daw_ui_pal((const unsigned char[3]){0xf4, 0xf4, 0xf4}, LIT);
   for (int k = 0; k < 2; k++) {
     DAW_LANE_FADE f;
     if (!daw_lane_fade(lp->p, lp->view, lp->cw, c, k, head, lp->h, &f)) {
@@ -758,7 +762,8 @@ static void clip(const DAW_LANE_PAINT *lp, const TARGET *t, const DAW_CLIP *c) {
   rect(t, x0, x1, 0, head, ink->head);
   rect(t, x0, x1, head, lp->h, ink->body);
   /* the clip's edge, so neighbours part */
-  static const uint8_t EDGE[3] = {0x10, 0x10, 0x14};
+  uint8_t EDGE[3];
+  daw_ui_pal((const unsigned char[3]){0x10, 0x10, 0x14}, EDGE);
   rect(t, x1 - 1, x1, 0, lp->h, EDGE);
   uint8_t wash[3];
   for (int i = 0; i < 3; i++) { /* the line alone reads over a dim clip */
@@ -826,7 +831,8 @@ static void automation(const DAW_LANE_PAINT *lp, const TARGET *tg) {
     }
   }
   daw_ui_pen_lift(&pen);
-  static const uint8_t HALO[3] = {0x10, 0x10, 0x14};
+  uint8_t HALO[3];
+  daw_ui_pal((const unsigned char[3]){0x10, 0x10, 0x14}, HALO);
   /* the segments' tension handles: a small ring, hollow (the line seen
    * through it); crisp, as the points' diamonds (anti-aliased at this size
    * it fills in) */

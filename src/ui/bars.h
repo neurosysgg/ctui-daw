@@ -70,7 +70,8 @@ typedef struct {
   unsigned char bg[3], spectrum[3], grid[3], zero[3], lift[3], cut[3], other[3],
       focus[3], off[3];
 } DAW_UI_BARS_COLORS;
-extern const DAW_UI_BARS_COLORS daw_ui_bars_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_BARS_COLORS daw_ui_bars_colors;
 
 /* the bars w x h cells of cw x ch px into rgba (every pixel written,
  * opaque): the spectrum behind (bands, ui/monitor.h's; NULL none), the

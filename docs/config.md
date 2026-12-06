@@ -19,7 +19,8 @@ that doesn't parse isn't written.
 | `record_offset_ms` | number | 0 | added to the recording latency; `ctui-daw latency` prints the value |
 | `sysex_gap_ms` | number | 20 | ms between two SysEx messages sent from a `.syx` (the librarian's box starts there; `ctui-daw sysex send` too) |
 | `browser` | object | none | `{"places": [{"name": "...", "path": "..."}]}`, extra places in the browser. `~` is home; without a name, the folder's. At most 16 places in all |
-| `look` | string or object | see below | how the panels are drawn |
+| `theme` | string | `default` | a theme: the look and the DAW's own colours ([Themes](#themes)) |
+| `look` | string or object | see below | how the panels are drawn, over the theme's |
 | `driver` | string | `pipewire` | the audio driver the screen starts with: `pipewire` or `null`. `--driver` overrides it |
 | `quantum` | number | 256 | frames a cycle the screen asks for, 16 to 8192. `--quantum` overrides it |
 | `window` | true / false | false | start in a window of its own, as `-w`. `--terminal` overrides it |
@@ -46,8 +47,57 @@ from `$XDG_CONFIG_HOME/ctui-wm/config.json`, else
 `look` is the name of a built-in look (`win95`, `nt-dark`, `flat`), or an object
 with a `base` name, `colors` by role (`face`, `highlight`, `light`, `shadow`,
 `dark`, `accent`, `accent_text`, `groove`, `disabled`, `text`, `warm`), `filter`
-and the look's other fields (ctui's `src/look/lookconf.c`). With neither file
-naming a valid one, it's `nt-dark`.
+and the look's other fields (ctui's `src/look/lookconf.c`). The look used is
+ctui-daw's config's `look`, else the theme's, else ctui-wm's, else `nt-dark`.
+
+## Themes
+
+A theme is a look and the DAW's own colours: the device pictures, the meters,
+the track colours, the piano keys. `theme` in config.json names one (File →
+Settings... → Look). The built-ins are `default` (no look of its own, the
+colours as they've always been), `classic` (win95's look), `flat`, `dusk`
+(violet) and `ember` (amber).
+
+Yours are the `.json` files in `$XDG_DATA_HOME/ctui-daw/themes/` (by default
+`~/.local/share/ctui-daw/themes/`), named by the file; one named like a built-in
+is used in its place. A theme has a `look` (as config.json's) and a `palette`:
+colours by name, `"#rrggbb"`, over the default ones, and `tracks`, a list of up
+to eight for the tracks that have no colour of their own. Comments and trailing
+commas are allowed.
+
+```json
+{
+  "look": {"base": "nt-dark", "colors": {"accent": "#8a6ad8"}},
+  "palette": {"bg": "#100c16", "grid": "#241e2e", "cold": "#8a6ad8",
+              "tracks": ["#e08a4f", "#d9b84a"]}
+}
+```
+
+| Colour | Default | Where |
+| --- | --- | --- |
+| `bg` | `#0c0e12` | the pictures' background |
+| `grid` | `#1e222a` | their grid |
+| `mid` | `#3a404c` | zero and unity lines, a picture's tracks |
+| `line` | `#c8d0dc` | light lines |
+| `white` | `#f4f4f4` | the focused, the lit, the Arrangement's cursor |
+| `dark` | `#101014` | edges and halos, text on a light colour |
+| `panel` | `#18181c` | a clip's waveform background |
+| `grey` | `#6c6c74` | the muted |
+| `off` | `#5c6270` | a part switched off or taken |
+| `cold` | `#3090e0` | lift, handles, the pictures' accent |
+| `deep` | `#306090` | darker blue lines |
+| `hot` | `#d06040` | cut, squash |
+| `amber` | `#e8b040` | handles, response lines |
+| `orange` | `#e8a048` | the EQ's curve |
+| `green` | `#48c060` | the meters' safe zone, notes |
+| `yellow` | `#e8c038` | the meters' warm zone, a gate |
+| `red` | `#f04838` | the meters' hot zone |
+| `limit` | `#e03858` | a limiter's ceiling |
+| `frozen` | `#a8d8f0` | a frozen track's clips |
+
+A colour used in one place only follows the one nearest it in this table, moved
+by as much as that one moved, so a theme that changes `bg` brings the pictures'
+darker shades along.
 
 ## Environment
 
@@ -80,6 +130,7 @@ so is a relative `CTUI_DAW_IMPULSES` or `CTUI_DAW_SYSEX`. `$CACHE` is
 | `$XDG_CONFIG_HOME/ctui-wm/config.json` | `~/.config/ctui-wm/config.json` | read | `look` and `browser.places` |
 | `$XDG_STATE_HOME/ctui-daw/ctui.log` | `~/.local/state/ctui-daw/ctui.log` | written | the screen's log; removed at start past 16 MiB |
 | `$XDG_STATE_HOME/ctui-daw/autosave/` | `~/.local/state/ctui-daw/autosave/` | both | autosaves ([formats.md](formats.md)) |
+| `$XDG_DATA_HOME/ctui-daw/themes/` | `~/.local/share/ctui-daw/themes/` | read | your themes ([Themes](#themes)) |
 | `$XDG_DATA_HOME/ctui-daw/presets/` | `~/.local/share/ctui-daw/presets/` | both | your presets, by device id; `tracks/` for track presets |
 | `$XDG_DATA_HOME/ctui-daw/recorded/` | `~/.local/share/ctui-daw/recorded/` | written | takes before a project has a folder |
 | `$XDG_DATA_HOME/ctui-daw/frozen/`, `bounced/`, `cropped/` | `~/.local/share/ctui-daw/` the same | written | freezes, bounces and cropped clips' files before a project has a folder |

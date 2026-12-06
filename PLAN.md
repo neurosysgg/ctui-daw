@@ -53,13 +53,14 @@ bits); the whole sample's view shows no fades or markers.
 
 ## Next: settings and the start screen (notes/settings.md; decided 2026-12-06)
 
-st1 built (HISTORY.md "Session 157"): config.json written in place, File >
-Settings... (ctrl+,). Left, in this order:
+st1 and st2 built (HISTORY.md "Session 157"): config.json written in place,
+File > Settings... (ctrl+,); the palette and themes. Left, in this order:
 
-- [ ] by hand: the look switched live in a window of its own and in kitty
-  (the lanes' and pictures' colours follow)
-- [ ] st2 the palette collected (~170 RGB literals in src/ui/, screens.py
-  "same"), then themes: look + palette, built-ins, the user's folder, live
+- [ ] by hand: the look and a theme (dusk, ember) switched live in a window
+  of its own and in kitty (the lanes' and pictures' colours follow); st2
+  built (HISTORY.md "Session 157"), only text dumps read
+- [ ] a light theme: untried (the tints shift with their role, they don't
+  invert)
 - [ ] st3 keybinds for the global commands (an action table, config.json's
   `keys`, the Keys section, help.c's rows from it)
 - [ ] st4 the start screen and recent projects (recent.json), in the

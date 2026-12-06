@@ -53,7 +53,8 @@ int daw_ui_steps_half(const DAW_UI_STEPS *s, int pitch, int h);
 typedef struct {
   unsigned char bg[3], beat[3], bar[3], octave[3], note[3];
 } DAW_UI_STEPS_COLORS;
-extern const DAW_UI_STEPS_COLORS daw_ui_steps_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_STEPS_COLORS daw_ui_steps_colors;
 
 /* the roll w x h cells of cw x ch px into rgba (every pixel written,
  * opaque); off: grey */

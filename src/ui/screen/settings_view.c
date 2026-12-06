@@ -9,6 +9,7 @@
 #include "screen_internal.h"
 
 #include "io/config.h"
+#include "ui/theme.h"
 
 #define W_SECTIONS 14 /* the sections' column */
 #define W_LABEL 20
@@ -35,9 +36,6 @@ static void load_row(DAW_SETTINGS *st, int i) {
   const DAW_CONFIG *cfg = daw_config_user();
   daw_settings_reset(st, i);
   const CTUI_JSON *v = daw_config_get(cfg, d->key);
-  if (!v && !strcmp(d->key, "look")) {
-    v = daw_screen_config_shared("look"); /* the desktop shell's */
-  }
   if (!v) {
     return;
   }
@@ -63,9 +61,18 @@ static void load_row(DAW_SETTINGS *st, int i) {
   sv->set = daw_config_has(cfg, d->key);
 }
 
+/* the themes found, the Theme row's choices (the UI thread's) */
+static DAW_THEME_ENTRY themes[DAW_THEMES];
+static const char *theme_names[DAW_THEMES];
+
 void daw_screen_settings_open(SCREEN *s) {
-  const int section = s->set_on ? s->set.section : 0;
+  const int section = s->set.section; /* where it was left */
   daw_settings_init(&s->set);
+  const int n = daw_theme_list(themes, DAW_THEMES);
+  for (int i = 0; i < n; i++) {
+    theme_names[i] = themes[i].name;
+  }
+  daw_settings_choices(&s->set, daw_settings_find("theme"), theme_names, n);
   for (int i = 0; i < daw_settings_n; i++) {
     load_row(&s->set, i);
   }
@@ -93,6 +100,13 @@ static void apply(SCREEN *s, const char *key) {
     daw_screen_desktop_scaling(s, daw_config_bool(cfg, key, 1));
   } else if (!strcmp(key, "look")) {
     daw_screen_look_apply(s);
+  } else if (!strcmp(key, "theme")) {
+    char why[600];
+    const int ok = daw_screen_theme_load(why, sizeof why);
+    daw_screen_look_apply(s);
+    if (!ok) {
+      snprintf(s->msg, sizeof s->msg, "%s", why);
+    }
   }
 }
 
@@ -315,7 +329,6 @@ void daw_screen_settings_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
   case CTUI_KEY_DELETE:
     daw_settings_reset(&s->set, s->set.cursor);
     commit(s, s->set.cursor);
-    load_row(&s->set, s->set.cursor); /* the shell's look, if it has one */
     return;
   case CTUI_KEY_TAB:
     daw_settings_section(&s->set, (k->mods & CTUI_MOD_SHIFT) ? -1 : 1);

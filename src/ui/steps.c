@@ -62,7 +62,7 @@ int daw_ui_steps_half(const DAW_UI_STEPS *s, int pitch, int h) {
   return (int)lround(t * (2 * h - 1));
 }
 
-const DAW_UI_STEPS_COLORS daw_ui_steps_colors = {
+DAW_UI_STEPS_COLORS daw_ui_steps_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .beat = {0x18, 0x1c, 0x24},
     .bar = {0x3a, 0x40, 0x4c},

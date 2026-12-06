@@ -85,8 +85,10 @@ In a terminal or in ctui-wm, the text size is theirs and the entry is greyed out
 
 **File → Settings...** (`ctrl+,`) lists what [config.json](config.md) can set,
 under General (autosave, the projects folder, the SysEx gap), Audio (the driver,
-the buffer size, threads, rendering ahead, the record offset) and Look (the look,
-desktop scaling, opening in a window). `↑ ↓` picks a row, `← →` changes it
+the buffer size, threads, rendering ahead, the record offset) and Look (the theme,
+the look, desktop scaling, opening in a window). A theme is a look and the DAW's
+own colours together; [config.md](config.md#themes) has the built-ins and how to
+make your own. `↑ ↓` picks a row, `← →` changes it
 (shift: ten steps), Enter types a value or flips one, Del puts it back to its
 default, Tab moves to the next section, Esc closes it. The wheel over a row changes
 it too.

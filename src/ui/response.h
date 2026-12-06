@@ -72,7 +72,8 @@ typedef struct {
   unsigned char bg[3], grid[3], zero[3], line[3], lift[3], cut[3], mark[3],
       node[3], focus[3];
 } DAW_UI_RESPONSE_COLORS;
-extern const DAW_UI_RESPONSE_COLORS daw_ui_response_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_RESPONSE_COLORS daw_ui_response_colors;
 
 /* the plot w x h cells of cw x ch px into rgba (every pixel written,
  * opaque): the grid (100 Hz, 1 k, 10 k; every 12 dB), the filter's

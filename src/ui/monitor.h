@@ -31,7 +31,8 @@ typedef struct {
 } DAW_MON_COLORS;
 
 /* the fixed ones (no look) */
-extern const DAW_MON_COLORS daw_mon_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_MON_COLORS daw_mon_colors;
 
 /* NULL out of memory */
 DAW_MON_VIEW *daw_mon_view_new(const DAW_DEVICE_TYPE *t);

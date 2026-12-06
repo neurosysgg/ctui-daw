@@ -72,7 +72,7 @@ const DAW_UI_RESPONSE_KEPT *daw_ui_response_kept(DAW_UI_RESPONSE_KEPT *r,
   return r->valid ? r : NULL;
 }
 
-const DAW_UI_RESPONSE_COLORS daw_ui_response_colors = {
+DAW_UI_RESPONSE_COLORS daw_ui_response_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .grid = {0x1e, 0x22, 0x2a},
     .zero = {0x3a, 0x40, 0x4c},

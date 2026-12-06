@@ -6,6 +6,8 @@
 
 #include "screen_internal.h"
 
+#include "ui/palette.h"
+
 /* the bridge of a plugin device's instance in the plan playing, NULL */
 static DAW_BRIDGE *bridge(const SCREEN *s, const DAW_DEVICE *d) {
   const DAW_PLAN *pl = d->type->plugin ? daw_engine_plan(s->e) : NULL;
@@ -740,10 +742,11 @@ static void slot(SCREEN *s, CTUI_COMPOSITOR *c, int i) {
  * colour, darker outside its knobs (deeper in racks lighter, the focused
  * device's the accent, one switched off grey) */
 static void chain_map(SCREEN *s, uint32_t *m, int mw, int mh) {
-  static const unsigned char DARK[3] = {0x10, 0x10, 0x14},
-                             WHITE[3] = {0xf4, 0xf4, 0xf4},
-                             GREY[3] = {0x6c, 0x6c, 0x74},
-                             MIXER[3] = {0x80, 0x88, 0x98};
+  const unsigned char *DARK = daw_ui_pal_get(DAW_PAL_DARK),
+                      *WHITE = daw_ui_pal_get(DAW_PAL_WHITE),
+                      *GREY = daw_ui_pal_get(DAW_PAL_GREY);
+  unsigned char MIXER[3];
+  daw_ui_pal((const unsigned char[3]){0x80, 0x88, 0x98}, MIXER);
   unsigned char base[3];
   memcpy(base, daw_screen_track_rgb(s, s->track), 3);
   DAW_DEVICE *focus = daw_screen_focused(s);

@@ -78,7 +78,8 @@ typedef struct {
   unsigned char bg[3], spectrum[3], grid[3], zero[3], line[3], lift[3], cut[3],
       node[3], off[3], ring[3], focus[3];
 } DAW_UI_CURVE_COLORS;
-extern const DAW_UI_CURVE_COLORS daw_ui_curve_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_CURVE_COLORS daw_ui_curve_colors;
 
 /* the plot w x h cells of cw x ch px into rgba (every pixel written,
  * opaque): the spectrum behind (bands, NULL none), the grid (100 Hz, 1 k,

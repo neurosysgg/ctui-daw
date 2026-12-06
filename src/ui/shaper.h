@@ -80,7 +80,8 @@ typedef struct {
   unsigned char bg[3], grid[3], dry[3], line[3], right[3], swept[3], handle[3],
       focus[3];
 } DAW_UI_SHAPER_COLORS;
-extern const DAW_UI_SHAPER_COLORS daw_ui_shaper_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_SHAPER_COLORS daw_ui_shaper_colors;
 
 /* the plot w x h cells of cw x ch px into rgba (every pixel written,
  * opaque): the grid (0 and +-0.5 both ways), the dry line, the stretch the

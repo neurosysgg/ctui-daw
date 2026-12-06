@@ -6,6 +6,8 @@
 
 #include "screen_internal.h"
 
+#include "ui/palette.h"
+
 #include "io/audio.h"
 
 #define IMG_DETAIL 0xDA00F2u
@@ -158,10 +160,12 @@ void daw_screen_detail_gfx(SCREEN *s) {
                          .picked = s->cv_marker,
                          .held = s->cv_mdrag,
                          .whole = s->cv_whole,
-                         .bg = {0x18, 0x18, 0x1c},
+                         .bg = {0},
                          .line = {txt[0], txt[1], txt[2], 40},
                          .marker = {accent[0], accent[1], accent[2]},
-                         .marker_sel = {0xf4, 0xf4, 0xf4}};
+                         .marker_sel = {0}};
+  memcpy(lp.bg, daw_ui_pal_get(DAW_PAL_PANEL), 3);
+  memcpy(lp.marker_sel, daw_ui_pal_get(DAW_PAL_WHITE), 3);
   if (s->cv_whole) {
     daw_arr_clip_span(s->p, c, &lp.first, &lp.last);
   }

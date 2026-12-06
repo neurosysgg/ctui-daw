@@ -20,6 +20,8 @@
 
 #include "screen_internal.h"
 
+#include "ui/palette.h"
+
 #include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
@@ -369,10 +371,10 @@ static void whole_view(SCREEN *s, CTUI_COMPOSITOR *cc, const DAW_CLIP *c) {
           (unsigned char)((x & 1) ? R[y % 4] : L[y % 4]);
     }
   }
-  const CTUI_CELL lit =
-      s->look_on ? daw_screen_rgb(daw_screen_track_rgb(s, s->track),
-                                  (const unsigned char[3]){0x18, 0x18, 0x1c}, 0)
-                 : s->text;
+  const CTUI_CELL lit = s->look_on
+                            ? daw_screen_rgb(daw_screen_track_rgb(s, s->track),
+                                             daw_ui_pal_get(DAW_PAL_PANEL), 0)
+                            : s->text;
   for (int r = 0; r < h; r++) {
     for (int x = 0; x < w; x++) {
       const unsigned v = bits[r * w + x];
@@ -494,10 +496,10 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
           (unsigned char)((x & 1) ? R[y % 4] : L[y % 4]);
     }
   }
-  const CTUI_CELL st =
-      s->look_on ? daw_screen_rgb(daw_screen_track_rgb(s, s->track),
-                                  (const unsigned char[3]){0x18, 0x18, 0x1c}, 0)
-                 : s->text;
+  const CTUI_CELL st = s->look_on
+                           ? daw_screen_rgb(daw_screen_track_rgb(s, s->track),
+                                            daw_ui_pal_get(DAW_PAL_PANEL), 0)
+                           : s->text;
   for (int r = 0; r < h; r++) {
     for (int x = 0; x < w; x++) {
       const unsigned b = bits[r * w + x];

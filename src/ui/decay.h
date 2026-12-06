@@ -72,7 +72,8 @@ typedef struct {
   unsigned char bg[3], grid[3], tail[3], highs[3], fill[3], line[3], handle[3],
       focus[3];
 } DAW_UI_DECAY_COLORS;
-extern const DAW_UI_DECAY_COLORS daw_ui_decay_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_DECAY_COLORS daw_ui_decay_colors;
 
 /* the plot w x h cells of cw x ch px into rgba (every pixel written,
  * opaque), lane_h the upper half's rows: the grid (every decade, every 24

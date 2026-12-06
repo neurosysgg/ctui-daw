@@ -11,161 +11,121 @@ const char *const daw_set_section_names[DAW_SET_SECTIONS] = {"General", "Audio",
 
 /* step 0: a number doubled and halved (the quantum) */
 const DAW_SETTING daw_settings[] = {
-    {"autosave",
-     "Autosave every",
-     "Seconds between autosaves of unsaved changes",
-     DAW_SET_GENERAL,
-     DAW_SET_NUMBER,
-     DAW_SET_NOW,
-     60,
-     0,
-     3600,
-     10,
-     "s",
-     "off",
-     NULL,
-     {NULL}},
-    {"projects",
-     "Projects folder",
-     "Where projects are saved and the Projects view lists (~ is home)",
-     DAW_SET_GENERAL,
-     DAW_SET_TEXT,
-     DAW_SET_NOW,
-     0,
-     0,
-     0,
-     0,
-     "",
-     NULL,
-     "~/Music/ctui-daw",
-     {NULL}},
-    {"sysex_gap_ms",
-     "SysEx gap",
-     "Between two SysEx messages sent from a .syx",
-     DAW_SET_GENERAL,
-     DAW_SET_NUMBER,
-     DAW_SET_NOW,
-     20,
-     0,
-     1000,
-     1,
-     "ms",
-     NULL,
-     NULL,
-     {NULL}},
-    {"driver",
-     "Audio driver",
-     "--driver overrides it",
-     DAW_SET_AUDIO,
-     DAW_SET_CHOICE,
-     DAW_SET_RESTART,
-     0,
-     0,
-     0,
-     0,
-     "",
-     NULL,
-     "pipewire",
-     {"pipewire", "null", NULL}},
-    {"quantum",
-     "Buffer size",
-     "Frames a cycle: lower is less latency, more load (--quantum "
-     "overrides it)",
-     DAW_SET_AUDIO,
-     DAW_SET_NUMBER,
-     DAW_SET_RESTART,
-     256,
-     16,
-     8192,
-     0,
-     "frames",
-     NULL,
-     NULL,
-     {NULL}},
-    {"threads",
-     "Threads",
-     "For renders, exports, freezes and live play; live, a limit",
-     DAW_SET_AUDIO,
-     DAW_SET_NUMBER,
-     DAW_SET_RESTART,
-     0,
-     0,
-     256,
-     1,
-     "",
-     "one per core",
-     NULL,
-     {NULL}},
-    {"ahead",
-     "Render ahead",
-     "Tracks that can are rendered this far ahead of the realtime cycle",
-     DAW_SET_AUDIO,
-     DAW_SET_NUMBER,
-     DAW_SET_RESTART,
-     50,
-     0,
-     200,
-     5,
-     "ms",
-     "off",
-     NULL,
-     {NULL}},
-    {"record_offset_ms",
-     "Record offset",
-     "Added to the recording latency (`ctui-daw latency` measures it)",
-     DAW_SET_AUDIO,
-     DAW_SET_NUMBER,
-     DAW_SET_NOW,
-     0,
-     -1000,
-     1000,
-     0.5,
-     "ms",
-     NULL,
-     NULL,
-     {NULL}},
-    {"look",
-     "Look",
-     "How the panels are drawn",
-     DAW_SET_LOOK,
-     DAW_SET_CHOICE,
-     DAW_SET_NOW,
-     0,
-     0,
-     0,
-     0,
-     "",
-     NULL,
-     "nt-dark",
-     {"nt-dark", "win95", "flat", NULL}},
-    {"desktop_scaling",
-     "Desktop scaling",
-     "In a window of its own, the text at the desktop's scale (off: 100 %)",
-     DAW_SET_LOOK,
-     DAW_SET_BOOL,
-     DAW_SET_NOW,
-     1,
-     0,
-     1,
-     1,
-     "",
-     NULL,
-     NULL,
-     {NULL}},
-    {"window",
-     "Open in a window",
-     "A window of its own when started from a terminal (as -w)",
-     DAW_SET_LOOK,
-     DAW_SET_BOOL,
-     DAW_SET_RESTART,
-     0,
-     0,
-     1,
-     1,
-     "",
-     NULL,
-     NULL,
-     {NULL}},
+    {.key = "autosave",
+     .label = "Autosave every",
+     .help = "Seconds between autosaves of unsaved changes",
+     .section = DAW_SET_GENERAL,
+     .kind = DAW_SET_NUMBER,
+     .def = 60,
+     .max = 3600,
+     .step = 10,
+     .unit = "s",
+     .zero = "off"},
+    {.key = "projects",
+     .label = "Projects folder",
+     .help = "Where projects are saved and the Projects view lists (~ is "
+             "home)",
+     .section = DAW_SET_GENERAL,
+     .kind = DAW_SET_TEXT,
+     .unit = "",
+     .def_text = "~/Music/ctui-daw"},
+    {.key = "sysex_gap_ms",
+     .label = "SysEx gap",
+     .help = "Between two SysEx messages sent from a .syx",
+     .section = DAW_SET_GENERAL,
+     .kind = DAW_SET_NUMBER,
+     .def = 20,
+     .max = 1000,
+     .step = 1,
+     .unit = "ms"},
+    {.key = "driver",
+     .label = "Audio driver",
+     .help = "--driver overrides it",
+     .section = DAW_SET_AUDIO,
+     .kind = DAW_SET_CHOICE,
+     .when = DAW_SET_RESTART,
+     .unit = "",
+     .def_text = "pipewire",
+     .choices = {"pipewire", "null"}},
+    {.key = "quantum",
+     .label = "Buffer size",
+     .help = "Frames a cycle: lower is less latency, more load (--quantum "
+             "overrides it)",
+     .section = DAW_SET_AUDIO,
+     .kind = DAW_SET_NUMBER,
+     .when = DAW_SET_RESTART,
+     .def = 256,
+     .min = 16,
+     .max = 8192,
+     .unit = "frames"},
+    {.key = "threads",
+     .label = "Threads",
+     .help = "For renders, exports, freezes and live play; live, a limit",
+     .section = DAW_SET_AUDIO,
+     .kind = DAW_SET_NUMBER,
+     .when = DAW_SET_RESTART,
+     .max = 256,
+     .step = 1,
+     .unit = "",
+     .zero = "one per core"},
+    {.key = "ahead",
+     .label = "Render ahead",
+     .help = "Tracks that can are rendered this far ahead of the realtime "
+             "cycle",
+     .section = DAW_SET_AUDIO,
+     .kind = DAW_SET_NUMBER,
+     .when = DAW_SET_RESTART,
+     .def = 50,
+     .max = 200,
+     .step = 5,
+     .unit = "ms",
+     .zero = "off"},
+    {.key = "record_offset_ms",
+     .label = "Record offset",
+     .help = "Added to the recording latency (`ctui-daw latency` measures "
+             "it)",
+     .section = DAW_SET_AUDIO,
+     .kind = DAW_SET_NUMBER,
+     .min = -1000,
+     .max = 1000,
+     .step = 0.5,
+     .unit = "ms"},
+    {.key = "theme",
+     .label = "Theme",
+     .help = "The look and the DAW's colours (yours: "
+             "~/.local/share/ctui-daw/themes/)",
+     .section = DAW_SET_LOOK,
+     .kind = DAW_SET_CHOICE,
+     .unit = "",
+     .def_text = "default",
+     .choices = {"default"}},
+    {.key = "look",
+     .label = "Look",
+     .help = "How the panels are drawn, over the theme's",
+     .section = DAW_SET_LOOK,
+     .kind = DAW_SET_CHOICE,
+     .unit = "",
+     .def_text = "theme's",
+     .choices = {"nt-dark", "win95", "flat"}},
+    {.key = "desktop_scaling",
+     .label = "Desktop scaling",
+     .help = "In a window of its own, the text at the desktop's scale (off: "
+             "100 %)",
+     .section = DAW_SET_LOOK,
+     .kind = DAW_SET_BOOL,
+     .def = 1,
+     .max = 1,
+     .step = 1,
+     .unit = ""},
+    {.key = "window",
+     .label = "Open in a window",
+     .help = "A window of its own when started from a terminal (as -w)",
+     .section = DAW_SET_LOOK,
+     .kind = DAW_SET_BOOL,
+     .when = DAW_SET_RESTART,
+     .max = 1,
+     .step = 1,
+     .unit = ""},
 };
 const int daw_settings_n = (int)(sizeof daw_settings / sizeof *daw_settings);
 
@@ -186,6 +146,15 @@ void daw_settings_init(DAW_SETTINGS *st) {
   memset(st, 0, sizeof *st);
   for (int i = 0; i < daw_settings_n; i++) {
     daw_settings_reset(st, i);
+    memcpy(st->choices[i], daw_settings[i].choices, sizeof st->choices[i]);
+  }
+}
+
+void daw_settings_choices(DAW_SETTINGS *st, int i, const char *const *names,
+                          int n) {
+  n = n < DAW_SET_CHOICES - 1 ? n : DAW_SET_CHOICES - 1;
+  for (int k = 0; k < DAW_SET_CHOICES; k++) {
+    st->choices[i][k] = k < n ? names[k] : NULL;
   }
 }
 
@@ -241,9 +210,9 @@ double daw_settings_clamp(const DAW_SETTING *d, double n) {
   return n < d->min ? d->min : n > d->max ? d->max : n;
 }
 
-static int choice_at(const DAW_SETTING *d, const char *text) {
-  for (int k = 0; k < DAW_SET_CHOICES && d->choices[k]; k++) {
-    if (!strcasecmp(d->choices[k], text)) {
+static int choice_at(const char *const *ch, const char *text) {
+  for (int k = 0; k < DAW_SET_CHOICES && ch[k]; k++) {
+    if (!strcasecmp(ch[k], text)) {
       return k;
     }
   }
@@ -270,18 +239,19 @@ int daw_settings_step(DAW_SETTINGS *st, int i, int delta) {
     return 1;
   case DAW_SET_CHOICE: {
     int n = 0;
-    while (n < DAW_SET_CHOICES && d->choices[n]) {
+    const char *const *ch = st->choices[i];
+    while (n < DAW_SET_CHOICES && ch[n]) {
       n++;
     }
     if (n == 0) {
       return 0;
     }
-    int k = choice_at(d, v->text);
+    int k = choice_at(ch, v->text);
     k = k < 0 ? 0 : ((k + delta) % n + n) % n;
-    if (!strcmp(v->text, d->choices[k])) {
+    if (!strcmp(v->text, ch[k])) {
       return 0;
     }
-    snprintf(v->text, sizeof v->text, "%s", d->choices[k]);
+    snprintf(v->text, sizeof v->text, "%s", ch[k]);
     v->set = 1;
     return 1;
   }
@@ -346,17 +316,17 @@ int daw_settings_parse(DAW_SETTINGS *st, int i, const char *text, char *err,
     return 1;
   }
   case DAW_SET_CHOICE: {
-    const int k = choice_at(d, text);
+    const char *const *ch = st->choices[i];
+    const int k = choice_at(ch, text);
     if (k < 0) {
       int n = snprintf(err, cap, "%s: one of", d->label);
-      for (int c = 0;
-           c < DAW_SET_CHOICES && d->choices[c] && n > 0 && (size_t)n < cap;
+      for (int c = 0; c < DAW_SET_CHOICES && ch[c] && n > 0 && (size_t)n < cap;
            c++) {
-        n += snprintf(err + n, cap - (size_t)n, " %s", d->choices[c]);
+        n += snprintf(err + n, cap - (size_t)n, " %s", ch[c]);
       }
       return 0;
     }
-    snprintf(v->text, sizeof v->text, "%s", d->choices[k]);
+    snprintf(v->text, sizeof v->text, "%s", ch[k]);
     v->set = 1;
     return 1;
   }

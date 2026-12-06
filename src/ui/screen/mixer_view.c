@@ -7,6 +7,8 @@
 
 #include "screen_internal.h"
 
+#include "ui/palette.h"
+
 static const DAW_PARAM_INFO *info(int what) {
   return what >= DAW_SCREEN_MIX_SEND ? &daw_ui_send_param
                                      : &daw_ui_mixer_params[what];
@@ -173,8 +175,10 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, int k, int row0, int col0) {
   if (v->name_row >= 0) {
     CTUI_CELL head = picked ? s->sel : s->frame;
     if (t && s->look_on) {
-      static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
-      static const unsigned char WHITE[3] = {0xf4, 0xf4, 0xf4};
+      unsigned char BLACK[3];
+      daw_ui_pal((const unsigned char[3]){0x10, 0x10, 0x14}, BLACK);
+      unsigned char WHITE[3];
+      daw_ui_pal((const unsigned char[3]){0xf4, 0xf4, 0xf4}, WHITE);
       unsigned char lit[3];
       daw_screen_mix(lit, daw_screen_track_rgb(s, i), WHITE, 55);
       head = daw_screen_rgb(BLACK, picked ? lit : daw_screen_track_rgb(s, i),

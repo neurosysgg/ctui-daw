@@ -88,7 +88,7 @@ void daw_ui_levels_update(DAW_UI_LEVELS_SHOWN *v, const void *state,
   v->live = 1;
 }
 
-const DAW_UI_LEVELS_COLORS daw_ui_levels_colors = {
+DAW_UI_LEVELS_COLORS daw_ui_levels_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .grid = {0x1e, 0x22, 0x2a},
     .track = {0x1a, 0x1e, 0x26},

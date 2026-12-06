@@ -141,7 +141,7 @@ void daw_ui_curve_spectrum(const float *bands, int w, int h, int *eighths) {
   }
 }
 
-const DAW_UI_CURVE_COLORS daw_ui_curve_colors = {
+DAW_UI_CURVE_COLORS daw_ui_curve_colors = {
     .bg = {0x0c, 0x0e, 0x12},
     .spectrum = {0x1c, 0x2a, 0x3a},
     .grid = {0x1e, 0x22, 0x2a},

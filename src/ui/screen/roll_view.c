@@ -9,6 +9,8 @@
 
 #include "screen_internal.h"
 
+#include "ui/palette.h"
+
 /* the part's rows: the ruler, the pitches, the panel (the velocities or
  * a lane: roll_lane.c) */
 int daw_screen_roll_rows(const SCREEN *s) {
@@ -118,8 +120,10 @@ static NOTE_STYLE note_style(const SCREEN *s, float velocity) {
     ns.vel_sel = (CTUI_CELL){.fg = CTUI_COLOR_WHITE};
     return ns;
   }
-  static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
-  static const unsigned char WHITE[3] = {0xf4, 0xf4, 0xf4};
+  unsigned char BLACK[3];
+  daw_ui_pal((const unsigned char[3]){0x10, 0x10, 0x14}, BLACK);
+  unsigned char WHITE[3];
+  daw_ui_pal((const unsigned char[3]){0xf4, 0xf4, 0xf4}, WHITE);
   const unsigned char *col = daw_screen_track_rgb(s, s->track);
   unsigned char body[3], lit[3], dim[3];
   /* quieter notes darker: down to 55 % black at velocity 0 */
@@ -137,10 +141,11 @@ static NOTE_STYLE note_style(const SCREEN *s, float velocity) {
 }
 
 static void keyboard(SCREEN *s, CTUI_COMPOSITOR *c, int rows) {
-  static const unsigned char W[3] = {0xd8, 0xd8, 0xd4},
-                             WT[3] = {0x30, 0x30, 0x30};
-  static const unsigned char B[3] = {0x2a, 0x2a, 0x30},
-                             BT[3] = {0xb0, 0xb0, 0xb0};
+  unsigned char W[3], WT[3], B[3], BT[3];
+  daw_ui_pal((const unsigned char[3]){0xd8, 0xd8, 0xd4}, W);
+  daw_ui_pal((const unsigned char[3]){0x30, 0x30, 0x30}, WT);
+  daw_ui_pal((const unsigned char[3]){0x2a, 0x2a, 0x30}, B);
+  daw_ui_pal((const unsigned char[3]){0xb0, 0xb0, 0xb0}, BT);
   const CTUI_CELL white =
       s->look_on ? daw_screen_rgb(WT, W, 0)
                  : (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = CTUI_COLOR_WHITE};
@@ -201,9 +206,11 @@ void daw_screen_roll_view(SCREEN *s, CTUI_COMPOSITOR *c) {
   keyboard(s, c, rows);
   /* the grid: black keys' rows shaded, bar lines, past the clip dim */
   const CTUI_CELL shade =
-      s->look_on ? daw_screen_rgb((const unsigned char[3]){0x50, 0x50, 0x58},
-                                  (const unsigned char[3]){0x1a, 0x1a, 0x20}, 0)
-                 : s->dim;
+      s->look_on
+          ? daw_screen_rgb(
+                daw_ui_pal_c((const unsigned char[3]){0x50, 0x50, 0x58}),
+                daw_ui_pal_c((const unsigned char[3]){0x1a, 0x1a, 0x20}), 0)
+          : s->dim;
   const int end_col = daw_arr_tick_col(v, clip->length);
   daw_screen_grid_lines(s, &song, daw_screen_roll_grid(s), w < 1024 ? w : 1024,
                         lines);

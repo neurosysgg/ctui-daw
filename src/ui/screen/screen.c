@@ -8,6 +8,8 @@
 
 #include "screen_internal.h"
 
+#include "ui/palette.h"
+
 #include <errno.h>
 #include <stdarg.h>
 #include <sys/stat.h>
@@ -19,6 +21,7 @@
 #include "io/kitty.h"
 #include "io/livehint.h"
 #include "link/hostwin.h"
+#include "ui/theme.h"
 #ifdef DAW_OWN_WINDOW
 #include "os/os.h"
 #include "vk/host.h"
@@ -78,7 +81,7 @@ static void styles(SCREEN *s) {
   /* an EQ's spectrum, behind its curve: faint */
   static const unsigned char SPEC[3] = {0x2a, 0x3c, 0x52};
   s->spec = s->look_on
-                ? rgb_fg(SPEC, 0)
+                ? rgb_fg(daw_ui_pal_c(SPEC), 0)
                 : (CTUI_CELL){.fg = CTUI_COLOR_BLUE, .attr = CTUI_ATTR_DIM};
   daw_screen_menu_style(s);
 }
@@ -130,13 +133,36 @@ void daw_screen_projects_root(char *out, size_t cap) {
                     cap);
 }
 
-/* the look: ctui-daw's config, else the desktop shell's, else nt-dark
- * (a broken one in either says why in why) */
-int daw_screen_find_look(CTUI_LOOK *out, char *why, size_t cap) {
-  const DAW_CONFIG *const cs[] = {daw_config_user(), daw_config_shell()};
+/* the theme's look (config.json's "theme" named one), NULL without */
+static CTUI_JSON *theme_look;
+
+int daw_screen_theme_load(char *why, size_t cap) {
+  const char *name =
+      daw_config_str(daw_config_user(), "theme", DAW_THEME_DEFAULT);
+  DAW_UI_PALETTE pal = daw_ui_palette_default;
+  CTUI_JSON *look = NULL;
+  char err[512];
   why[0] = '\0';
-  for (int i = 0; i < 2; i++) {
-    const CTUI_JSON *v = daw_config_get(cs[i], "look");
+  if (!daw_theme_load(name, &pal, &look, err, sizeof err)) {
+    snprintf(why, cap, "Theme: %.400s", err);
+    pal = daw_ui_palette_default;
+    look = NULL;
+  }
+  daw_ui_palette_set(&pal);
+  ctui_json_free(theme_look);
+  theme_look = look;
+  return !why[0];
+}
+
+/* the look: config.json's own, else the theme's, else the desktop
+ * shell's, else nt-dark (a broken one says why in why) */
+int daw_screen_find_look(CTUI_LOOK *out, char *why, size_t cap) {
+  const CTUI_JSON *const vs[] = {daw_config_get(daw_config_user(), "look"),
+                                 theme_look,
+                                 daw_config_get(daw_config_shell(), "look")};
+  why[0] = '\0';
+  for (int i = 0; i < 3; i++) {
+    const CTUI_JSON *v = vs[i];
     char err[256];
     const int r = v ? ctui_look_parse(v, out, err, sizeof err) : 0;
     if (r == 1) {
@@ -606,8 +632,9 @@ static uint32_t map_first(const uint32_t *map, int mw, int mh, int x0, int x1,
 /* a colour of the map as a cell's half: lit inside the thumb, dimmed
  * outside it; nothing there the trough's (lighter in the thumb) */
 static void map_rgb(unsigned char out[3], uint32_t v, int in) {
-  static const unsigned char TROUGH[3] = {0x1c, 0x1c, 0x22},
-                             WINDOW[3] = {0x3a, 0x3a, 0x44};
+  unsigned char TROUGH[3], WINDOW[3];
+  daw_ui_pal((const unsigned char[3]){0x1c, 0x1c, 0x22}, TROUGH);
+  daw_ui_pal((const unsigned char[3]){0x3a, 0x3a, 0x44}, WINDOW);
   if (!v) {
     memcpy(out, in ? WINDOW : TROUGH, 3);
     return;
@@ -987,6 +1014,8 @@ _Static_assert(DAW_DRIVER_INPUTS == DAW_ENGINE_INPUTS &&
  * stopped, the slots, the browser freed -- before the project (the
  * reader reads its samples' files) */
 static void run_end(SCREEN *s) {
+  ctui_json_free(theme_look);
+  theme_look = NULL;
   daw_screen_export_end(s);   /* one still running: its files removed */
   daw_loader_free(s->loader); /* what's still loading dropped */
   free(s->tonal);
@@ -1358,7 +1387,10 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     return 1;
   }
   s.app.quit_on_esc = 0;
-  char look_why[300];
+  char look_why[600];
+  if (!daw_screen_theme_load(look_why, sizeof look_why)) {
+    snprintf(s.msg, sizeof s.msg, "%s", look_why);
+  }
   s.look_on = daw_screen_find_look(&s.look, look_why, sizeof look_why);
   if (look_why[0]) {
     snprintf(s.msg, sizeof s.msg, "%s", look_why);

@@ -11,14 +11,8 @@
 
 #include "engine/hash.h"
 #include "engine/tonal.h"
+#include "ui/palette.h"
 
-/* a clip's colour by its track (Ableton gives tracks theirs) */
-static const unsigned char PALETTE[][3] = {
-    {0xe0, 0x8a, 0x4f}, {0xd9, 0xb8, 0x4a}, {0x8d, 0xc2, 0x5a},
-    {0x4f, 0xb8, 0xa8}, {0x5a, 0x9b, 0xd8}, {0x9b, 0x7f, 0xd8},
-    {0xd8, 0x6f, 0xa8}, {0xb5, 0x8f, 0x6c},
-};
-#define N_PALETTE (sizeof PALETTE / sizeof *PALETTE)
 static const int ANSI[] = {CTUI_COLOR_YELLOW,  CTUI_COLOR_GREEN,
                            CTUI_COLOR_CYAN,    CTUI_COLOR_BLUE,
                            CTUI_COLOR_MAGENTA, CTUI_COLOR_RED};
@@ -67,7 +61,8 @@ const unsigned char *daw_screen_track_rgb(const SCREEN *s, int i) {
                            ? daw_track_color(s->p, (size_t)i)
                            : 0;
   if (!own) {
-    return PALETTE[(size_t)(i < 0 ? 0 : i) % N_PALETTE];
+    /* a clip's colour by its track (Ableton gives tracks theirs) */
+    return daw_ui_palette.track[(size_t)(i < 0 ? 0 : i) % DAW_PAL_TRACKS];
   }
   unsigned char *out = ring[at++ & 3];
   out[0] = (unsigned char)(own >> 16);
@@ -111,7 +106,6 @@ typedef struct {
 } CLIP_STYLE;
 
 /* a frozen track's clips (d9e, Ableton's): icy */
-static const unsigned char ICE[3] = {0xa8, 0xd8, 0xf0};
 
 /* the clips' cells in a colour: col with a look, c without */
 static CLIP_STYLE style_in(const SCREEN *s, const unsigned char *col, int c) {
@@ -124,8 +118,10 @@ static CLIP_STYLE style_in(const SCREEN *s, const unsigned char *col, int c) {
     cs.mark = (CTUI_CELL){.fg = c};
     return cs;
   }
-  static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
-  static const unsigned char WHITE[3] = {0xf4, 0xf4, 0xf4};
+  unsigned char BLACK[3];
+  daw_ui_pal((const unsigned char[3]){0x10, 0x10, 0x14}, BLACK);
+  unsigned char WHITE[3];
+  daw_ui_pal((const unsigned char[3]){0xf4, 0xf4, 0xf4}, WHITE);
   unsigned char dark[3], lit[3], lit_dark[3];
   daw_screen_mix(dark, col, BLACK, 72);
   daw_screen_mix(lit, col, WHITE, 55);
@@ -142,8 +138,9 @@ static CLIP_STYLE style_in(const SCREEN *s, const unsigned char *col, int c) {
 static CLIP_STYLE clip_style(const SCREEN *s, int i) {
   const int ice =
       i >= 0 && (size_t)i < s->p->n_tracks && s->p->tracks[i]->frozen;
-  return style_in(s, ice ? ICE : daw_screen_track_rgb(s, i),
-                  ice ? CTUI_COLOR_CYAN : daw_screen_track_ansi(s, i));
+  return style_in(
+      s, ice ? daw_ui_pal_get(DAW_PAL_FROZEN) : daw_screen_track_rgb(s, i),
+      ice ? CTUI_COLOR_CYAN : daw_screen_track_ansi(s, i));
 }
 
 /* a clip with a colour of its own */
@@ -156,7 +153,8 @@ static CLIP_STYLE own_style(const SCREEN *s, uint32_t color) {
 
 /* a muted clip's (Ableton greys a deactivated one) */
 static CLIP_STYLE muted_style(const SCREEN *s) {
-  static const unsigned char GREY[3] = {0x6c, 0x6c, 0x74};
+  unsigned char GREY[3];
+  daw_ui_pal((const unsigned char[3]){0x6c, 0x6c, 0x74}, GREY);
   CLIP_STYLE cs = clip_style(s, 0);
   if (!s->look_on) {
     cs.title = (CTUI_CELL){.fg = CTUI_COLOR_BLACK, .bg = CTUI_COLOR_WHITE};
@@ -164,7 +162,8 @@ static CLIP_STYLE muted_style(const SCREEN *s) {
     cs.mark = (CTUI_CELL){.fg = CTUI_COLOR_WHITE};
     return cs;
   }
-  static const unsigned char BLACK[3] = {0x10, 0x10, 0x14};
+  unsigned char BLACK[3];
+  daw_ui_pal((const unsigned char[3]){0x10, 0x10, 0x14}, BLACK);
   unsigned char dark[3];
   daw_screen_mix(dark, GREY, BLACK, 72);
   cs.title = daw_screen_rgb(BLACK, GREY, 0);
@@ -437,8 +436,8 @@ static uint64_t run_key(uint64_t k, int a, int b, int c, int d, uint32_t ink) {
 
 static uint64_t lanes_map(SCREEN *s, uint32_t *m, int mw, int mh, int cols,
                           int per_lane) {
-  static const unsigned char DARK[3] = {0x10, 0x10, 0x14},
-                             GREY[3] = {0x6c, 0x6c, 0x74};
+  const unsigned char *DARK = daw_ui_pal_get(DAW_PAL_DARK),
+                      *GREY = daw_ui_pal_get(DAW_PAL_GREY);
   const int64_t ticks = (int64_t)cols * s->view.zoom;
   int row = 0;
   uint64_t key = run_key(DAW_FNV_BASIS, mw, mh, cols, per_lane, 0);

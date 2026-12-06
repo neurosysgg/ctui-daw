@@ -72,7 +72,8 @@ const DAW_UI_TAPS_RESPONSE *daw_ui_taps_response(DAW_UI_TAPS_RESPONSE *r,
 typedef struct {
   unsigned char bg[3], grid[3], mid[3], tap[3], line[3], handle[3], focus[3];
 } DAW_UI_TAPS_COLORS;
-extern const DAW_UI_TAPS_COLORS daw_ui_taps_colors;
+/* the palette's (palette.c: made again when it changes) */
+extern DAW_UI_TAPS_COLORS daw_ui_taps_colors;
 
 /* the plot w x h cells of cw x ch px into rgba (every pixel written,
  * opaque), lane_h the left's rows: the grid (every 0.5 s), the middle, the

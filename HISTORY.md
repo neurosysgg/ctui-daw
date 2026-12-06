@@ -77,6 +77,24 @@ slower than the rest. The leftovers of session 155 asked for too.
   blank (selected: lit, another key). Now the key has the lane's track
   and take too. Seen fixed in the rig; not reachable by the suites (the
   tiles are src/ui/screen/'s).
+- Committed (the user's go-ahead): c-µdsp 3373d1e, ctui c525c76, the
+  pointers bumped from the local checkouts, ctui-daw e061df4; not pushed.
+- Then the user's ask: the text at 100 % on the 4K screen at 150 %, a
+  toggle. ../ctui (not committed): ctui_host_glyph_scale() -- the glyphs
+  rasterised at a scale of the app's instead of the compositor's, the
+  buffer still real pixels (sharp), applied as a resize on the loop's
+  next round; vk/present.c's ctui_vk_win_glyph_scale(). Its
+  present_test (headless sway at 1.5): 100 % gives ~1.5 times the
+  cells, 0 the first grid again (57 passed). ctui-daw: View -> Desktop
+  scaling (a window of its own's, greyed elsewhere), config.json's
+  "desktop_scaling" the start's (the DAW reads its config, never writes
+  it: the menu's choice is the session's). In the rig on the user's
+  project: 25 bars across instead of 16, two more devices in the row,
+  the text sharp; the menu's toggle live. manual.md "Text size in a
+  window", config.md's key. make check against ../ctui; screens.py the
+  same (menus and rackmod flip between runs).
+- Committed and pushed (the user's go-ahead): ctui 06e2121 (and c525c76),
+  c-µdsp 3373d1e (and the commit before it), ctui-daw with the pointers.
 - Docs: manual.md (a window draws once a frame its display shows; idle
   when something changes), devices.md's Loudness Meter (the rates).
 - Checks: make check against ../ctui and ../c-µdsp (59 suites, 8811);

@@ -72,6 +72,15 @@ triplets. `ctrl+1` and `ctrl+2` make it narrower and wider, `ctrl+3` is triplets
 again. Clicking the grid's name opens its menu. Holding alt while dragging does the
 opposite of the snap setting.
 
+### Text size in a window
+
+A window of its own (`-w`) draws its text at the desktop's scale for the screen:
+on a 4K screen at 150 %, the same size as other programs. **View → Desktop
+scaling** turns that off and draws the text at 100 %, still sharp, so more fits:
+on a 4K screen at 150 %, half as many rows and columns again. It's on again the
+same way. `"desktop_scaling": false` in [config.json](config.md) starts at 100 %.
+In a terminal or in ctui-wm, the text size is theirs and the entry is greyed out.
+
 ### Terminals
 
 kitty gets pixel lanes and drawn controls; a terminal with the kitty keyboard

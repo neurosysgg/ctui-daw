@@ -77,6 +77,11 @@ void daw_screen_glyphs_free(DAW_SCREEN_GLYPHS *g);
 int daw_screen_glyph_provide(void *ctx, const CTUI_VK_GLYPH_ASK *a);
 #endif
 void daw_screen_frame_act(SCREEN *s, int part);
+/* a window of its own: its text at the desktop's scale for the output
+ * (on) or at 100 % (off: more cells); nothing elsewhere */
+void daw_screen_desktop_scaling(SCREEN *s, int on);
+/* a true / false from ctui-daw's config.json, fallback when it isn't one */
+int daw_screen_config_bool(const char *key, int fallback);
 void daw_screen_bar_do(SCREEN *s, int arg);
 /* the loop brace at [a, b) and looping or not: an undo step, played */
 void daw_screen_loop_set(SCREEN *s, int on, int64_t a, int64_t b);

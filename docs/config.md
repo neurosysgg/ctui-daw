@@ -17,6 +17,7 @@ It's read when the program starts and never written.
 | `sysex_gap_ms` | number | 20 | ms between two SysEx messages sent from a `.syx` (the librarian's box starts there; `ctui-daw sysex send` too) |
 | `browser` | object | none | `{"places": [{"name": "...", "path": "..."}]}`, extra places in the browser. `~` is home; without a name, the folder's. At most 16 places in all |
 | `look` | string or object | see below | how the panels are drawn |
+| `desktop_scaling` | true / false | true | in a window of its own (`-w`), the text at the desktop's scale for the screen; false draws it at 100 %, more of it fitting. View → Desktop scaling changes it for the session |
 
 ```json
 {

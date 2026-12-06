@@ -30,6 +30,7 @@ enum {
   BAR_BROWSER,
   BAR_MIXER,
   BAR_FOLLOW,
+  BAR_SCALING,
   BAR_AUTOMATION,
   BAR_HELP,
 };
@@ -138,6 +139,12 @@ static int build(SCREEN *s, int k) {
                  s->auto_mode ? CTUI_POPMENU_CHECKED : 0);
     n = bar_item(it, n, "&Follow the playhead", "Ctrl+F", BAR_FOLLOW,
                  s->follow ? CTUI_POPMENU_CHECKED : 0);
+    it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+    /* a window of its own's: elsewhere the terminal's or ctui-wm's */
+    n = bar_item(it, n, "Desktop &scaling", NULL, BAR_SCALING,
+                 !s->window        ? CTUI_POPMENU_OFF
+                 : s->native_scale ? 0
+                                   : CTUI_POPMENU_CHECKED);
     break;
   default:
     n = bar_item(it, n, "The &keys", "?", BAR_HELP, 0);
@@ -208,6 +215,9 @@ void daw_screen_bar_do(SCREEN *s, int arg) {
     break;
   case BAR_FOLLOW:
     s->follow = !s->follow;
+    break;
+  case BAR_SCALING:
+    daw_screen_desktop_scaling(s, s->native_scale);
     break;
   case BAR_HELP:
     s->help = 1;

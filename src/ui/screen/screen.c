@@ -140,6 +140,33 @@ double daw_screen_config_number(const char *key, double fallback) {
   return n;
 }
 
+int daw_screen_config_bool(const char *key, int fallback) {
+  char config[4000], path[4096];
+  if (!daw_os_folder(DAW_OS_CONFIG, config, sizeof config)) {
+    return fallback;
+  }
+  snprintf(path, sizeof path, "%s/ctui-daw/config.json", config);
+  CTUI_JSON *v = daw_screen_read_json(path);
+  const int b = ctui_json_bool(ctui_json_get(v, key), fallback);
+  ctui_json_free(v);
+  return b;
+}
+
+void daw_screen_desktop_scaling(SCREEN *s, int on) {
+#ifdef DAW_OWN_WINDOW
+  if (!s->window) {
+    return;
+  }
+  s->native_scale = !on;
+  ctui_host_glyph_scale(s->window, on ? 0 : 120);
+  snprintf(s->msg, sizeof s->msg, "Desktop scaling %s.",
+           on ? "on" : "off: the text at 100 %");
+#else
+  (void)s;
+  (void)on;
+#endif
+}
+
 void daw_screen_projects_root(char *out, size_t cap) {
   char config[4000], path[4096];
   CTUI_JSON *v = NULL;
@@ -1296,6 +1323,10 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
          * compositor's never shows */
         ctui_host_frame(s.window, frame_caption, &s);
         ctui_host_ask_close(s.window, 1);
+        if (!daw_screen_config_bool("desktop_scaling", 1)) {
+          s.native_scale = 1; /* a resize on the loop's first round */
+          ctui_host_glyph_scale(s.window, 120);
+        }
         window_look(&s);
         ctui_gfx_set_mode(gfx);
         ctui_logf(E_INF, "[DAW:SCREEN] a window of its own: %dx%d\n", cols,

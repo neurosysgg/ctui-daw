@@ -376,6 +376,9 @@ typedef struct {
   /* the window of its own (-w with no ctui-host: ctui's vk/host.h, built
    * in with DAW_OWN_WINDOW), NULL in a terminal or over a link */
   struct CTUI_HOST *window;
+  /* its text at 100 %, not the desktop's scale for the output (View's
+   * Desktop scaling off; config.json's "desktop_scaling": false) */
+  int native_scale;
   /* the glyphs its font lacks, from the system's (glyphs.c), NULL none */
   struct DAW_SCREEN_GLYPHS *glyphs;
   /* or ctui-host's over a link (a ctui-term pane's too); the title either

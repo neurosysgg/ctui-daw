@@ -45,10 +45,6 @@ bits); the whole sample's view shows no fades or markers.
 
 ## Left by sessions 155-156 (HISTORY.md "Session 155", "Session 156")
 
-- [ ] commit ../c-µdsp (the R128 ticks) and ../ctui (CTUI_APP_FRAME_MS 4,
-  the drain, ctui_timer_frame_vsync), push both, bump both pointers here
-  (the user's go-ahead); until then the DAW builds only with
-  `CTUI_DIR=../ctui UDSP_DIR=../c-µdsp`
 - [ ] 1-row lanes in a terminal (cells, no pictures): clips one under
   another still run together (the window's have an edge now)
 - [ ] ctui-wm's link (src/link/) doesn't pace by the display: its frames

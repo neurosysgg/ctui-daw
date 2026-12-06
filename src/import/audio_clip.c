@@ -135,6 +135,21 @@ static int peaks_finish(PEAK_BUILD *b) {
   return 1;
 }
 
+DAW_PEAKS *daw_peaks_of(const float *x, uint64_t frames, uint32_t ch,
+                        uint32_t rate) {
+  PEAK_BUILD b = {.pk = calloc(1, sizeof(DAW_PEAKS))};
+  if (!b.pk || !ch) {
+    free(b.pk);
+    return NULL;
+  }
+  peaks_rate(&b, rate);
+  if (!peaks_add(&b, x, (size_t)frames, ch) || !peaks_finish(&b)) {
+    daw_peaks_free(b.pk);
+    return NULL;
+  }
+  return b.pk;
+}
+
 /* --- the cache's names ---------------------------------------------------- */
 
 int daw_clip_cache_dir(char *buf, size_t cap) {

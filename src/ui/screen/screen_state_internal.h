@@ -758,11 +758,15 @@ typedef struct {
   int chain_h, sep_drag;
   /* a clip dragged: how (a DAW_ARR_HIT_CLIP* kind), the clip and its
    * track, where it was and the tick taken, where it would go; on a take
-   * lane (take >= 0) a range comped, to_start .. to_end */
+   * lane (take >= 0) a range comped, to_start .. to_end; a fade's handle
+   * instead (fade: lanepaint.h's DAW_LANE_FADE_* + 1, 0 none), the
+   * pointer's y and the curve when it was taken, the body's px high */
   struct {
     int on, kind, track, to_track, moved, take;
     DAW_CLIP *clip;
     int64_t tick0, start0, end0, to_start, to_end;
+    int fade, fade_y0, fade_body;
+    float curve0;
   } cd;
   /* a track's header dragged: where it'd land (to, parent as
    * daw_arr_tracks_move), the screen row of the line drawn, the track a

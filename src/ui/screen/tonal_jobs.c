@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "import/audio_clip.h"
 #include "io/tonal_src.h"
 
 typedef struct {
@@ -24,7 +25,8 @@ typedef struct {
   char *path;     /* else the file's */
   DAW_SAMPLE smp; /* what reading the file needs of the sample */
   int reversed;
-  float *frames; /* run()'s */
+  float *frames;    /* run()'s */
+  DAW_PEAKS *peaks; /* their waveform, run()'s */
   char err[512];
 } TONAL_JOB;
 
@@ -39,6 +41,9 @@ static void tonal_run(DAW_JOB *j) {
     r->frames = daw_tonal_render(&r->sp, r->src);
     if (!r->frames) {
       snprintf(r->err, sizeof r->err, "out of memory");
+    } else { /* the Arrangement's waveform (none: drawn from the sample) */
+      r->peaks = daw_peaks_of(r->frames, (uint64_t)r->sp.frames, r->sp.channels,
+                              r->sp.rate);
     }
   }
 }
@@ -55,9 +60,14 @@ static void tonal_apply(DAW_JOB *j, void *ui) {
   }
   float *f = r->frames;
   r->frames = NULL;
-  if (!daw_tonal_keep(s->p, r->key, &r->sp, f)) {
+  DAW_TONAL_RENDER *kept = daw_tonal_keep(s->p, r->key, &r->sp, f);
+  if (!kept) {
     daw_screen_fail(s, "A clip's render: out of memory");
     return;
+  }
+  if (!kept->sample->peaks) {
+    kept->sample->peaks = r->peaks;
+    r->peaks = NULL;
   }
   daw_screen_reinstall(s);
 }
@@ -68,6 +78,7 @@ static void tonal_free(DAW_JOB *j) {
   free(r->src);
   free(r->path);
   free(r->frames);
+  daw_peaks_free(r->peaks);
   free(r);
 }
 

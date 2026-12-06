@@ -26,6 +26,11 @@
 DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path, const char *cache,
                             uint64_t head, char *err, size_t errlen);
 
+/* the waveform of frames frames of ch channels (interleaved) at rate, as
+ * a file's is counted; NULL out of memory */
+DAW_PEAKS *daw_peaks_of(const float *x, uint64_t frames, uint32_t ch,
+                        uint32_t rate);
+
 /* --- loaded behind (u1b: notes/daw-threads.md u1) ------------
  * daw_clip_sample in three: the UI's placeholder at once, the reading on
  * the loader's thread (it touches only the job), the result into the

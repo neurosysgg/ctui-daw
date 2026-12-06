@@ -231,6 +231,7 @@ DAW_TONAL_RENDER *daw_tonal_keep(DAW_PROJECT *p, uint64_t key,
 }
 
 static void render_free(DAW_TONAL_RENDER *r) {
+  daw_peaks_free(r->sample->peaks);
   free(r->sample->frames);
   free(r->sample);
 }

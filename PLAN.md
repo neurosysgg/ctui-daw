@@ -14,13 +14,14 @@ Left by se3-se5 (HISTORY.md "Session 151"): a render job runs to its end
 when its clip has changed again meanwhile (not cancelled; its result
 then freed unused); a render that failed is asked for again at every
 install; every change re-renders the whole clip; renders are in memory
-(not streamed) and made again on opening; the waveforms show the source,
-not the render; an export or freeze from the screen waits for the renders
+(not streamed) and made again on opening; between a change and its
+render the waveforms show the source (session 152); an export or freeze from the screen waits for the renders
 with the UI held (loads_wait, as for samples).
 
 Left by se1 (HISTORY.md "Session 149"): the controls' row no longer fits
 at 110 columns (it scrolls to the one picked, as ever); the Arrangement's
-clips don't show the fades' handles (only the clip view); .dawproject and
+fade handles are the pixels' only (the text tier has none, and they're
+not in screens.py's runs); .dawproject and
 FL fades come in linear (dawproject's Clip has no curve; FL's not read).
 tools/screens.py's info case fails its wait on HEAD too.
 

@@ -969,9 +969,10 @@ static const CTUI_HARNESS_STEP audio_steps[] = {
     K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP),
     K(CTUI_HK_UP), CTUI_HS_GONE("rendering"), D, K(CTUI_HK_LEFT), K(CTUI_HK_UP),
     CTUI_HS_GONE("rendering"), D,
-    /* the Arrangement: the clip split a beat in, the lanes taller */
+    /* the Arrangement: the clip split a beat in, the lanes taller; zoomed
+     * in, its title says Tonal (cut at its end) */
     K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K("\x05"), K("\x1b="), K("\x1b="), D,
-    BYE};
+    K("="), K("="), K("="), D, BYE};
 
 static const CTUI_HARNESS_STEP import_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,

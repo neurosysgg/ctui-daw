@@ -10,6 +10,7 @@
 #include "screen_internal.h"
 
 #include "engine/hash.h"
+#include "engine/tonal.h"
 #include "fx/dyn.h"
 
 /* a clip's colour by its track (Ableton gives tracks theirs) */
@@ -578,8 +579,8 @@ static void clip_notes(const DAW_ARR_VIEW *v, GCELL *grid, int stride,
 
 /* an audio clip's body as clip_notes' is: its waveform -- each half
  * column the lowest and highest sample under it (from the peaks' level
- * that fits so many frames), times the clip's gain, as a bar of dots
- * through the middle */
+ * that fits so many frames; its render's once made), times the clip's
+ * gain and fades, as a bar of dots through the middle */
 static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
                       int body_rows, const DAW_CLIP *c, int c0, int c1,
                       const CTUI_CELL *st) {
@@ -594,7 +595,8 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
   const DAW_PEAKS *pk = smp->peaks;
   const DAW_TEMPO_MAP *m = &s->p->tempo;
   const int64_t end = daw_clip_end(c);
-  const float g = daw_clip_level(c);
+  const int64_t cf = daw_tempo_map_frame(m, c->start);
+  const int64_t n = daw_screen_clip_frames(s, c); /* its fade out's end */
   const int64_t base = daw_arr_col_tick(v, c0);
   for (int x = 0; pk && x < 2 * w; x++) {
     int64_t t0 = base + x * v->zoom / 2, t1 = base + (x + 1) * v->zoom / 2;
@@ -603,14 +605,12 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
     if (t1 <= t0) {
       continue;
     }
-    /* the sample's frames there (a warped clip's at its speed) */
-    const int64_t f0 = daw_clip_offset_at(c, m, t0);
-    int64_t f1 = daw_clip_offset_at(c, m, t1);
-    f1 = f1 <= f0 ? f0 + 1 : f1;
+    /* the frames there: its render's, else the sample's at its speed */
     float lo, hi;
-    if (!daw_lane_clip_range(c, f0, f1, &lo, &hi)) {
+    if (!daw_lane_clip_range_at(c, m, t0, t1, &lo, &hi)) {
       continue;
     }
+    const float g = daw_lane_clip_gain(c, daw_tempo_map_frame(m, t0) - cf, n);
     lo *= g;
     hi *= g;
     lo = lo < -1.0f ? -1.0f : lo;
@@ -622,6 +622,25 @@ static void clip_wave(const SCREEN *s, GCELL *grid, int grid_rows, int body0,
     }
   }
   put_dots(grid, s->tl_w, grid_rows, body0, body_rows, c0, w, bits, st);
+}
+
+/* a Tonal or transposed clip's title (engine/tonal.h): its name, its mode
+ * and pitch, and while its render is being made, so */
+static void clip_tonal_title(const DAW_CLIP *c, const char *name, char *out,
+                             size_t cap) {
+  const int32_t ct = c->transpose;
+  const int tonal = c->tonal && c->warp;
+  char pitch[32] = "";
+  if (ct && ct % 100 == 0) {
+    snprintf(pitch, sizeof pitch, "%s%+d st", tonal ? " " : "",
+             (int)(ct / 100));
+  } else if (ct) {
+    snprintf(pitch, sizeof pitch, "%s%+.2f st", tonal ? " " : "",
+             (double)ct / 100.0);
+  }
+  snprintf(out, cap, "%.280s [%s%s%s]%s", name, tonal ? "Tonal" : "", pitch,
+           c->formants && ct ? ", formants" : "",
+           c->render ? "" : " (rendering)");
 }
 
 /* a take lane's clip dimmed where the track doesn't play it (d4d: the
@@ -751,6 +770,9 @@ static void lane(SCREEN *s, GCELL *grid, int r0, const DAW_ARR_LANE *L) {
           name = title;
         } else if (c->muted) {
           snprintf(title, sizeof title, "%.300s (muted)", name);
+          name = title;
+        } else if (c->sample && daw_tonal_needs(c)) {
+          clip_tonal_title(c, name, title, sizeof title);
           name = title;
         }
         int x = first + 1;

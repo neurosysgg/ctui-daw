@@ -10,6 +10,7 @@
 
 #include "engine/automation.h"
 #include "engine/model.h"
+#include "import/audio_clip.h"
 #include "ui/detailpaint.h"
 #include "ui/lanepaint.h"
 
@@ -200,6 +201,227 @@ static void test_column(void) {
   DAW_TEST_ASSERT(c.band[0] == 0.5f && c.band[2] == 0.5f && c.lo == -0.5f,
                   "their shares, their extent");
   DAW_TEST_ASSERT(!daw_lane_column(&smp, 256, 300, &c), "none past the end");
+}
+
+/* a Tonal or transposed clip drawn from its render once that has its
+ * waveform (engine/tonal.h), its sample's meanwhile; the lane's key moves
+ * when it comes */
+static void test_render_drawn(void) {
+  enum { N = 96000 }; /* 2 s: 3840 ticks at 120 BPM, 160 px */
+  DAW_ARR_LANE L;
+  DAW_PROJECT *p = one_track(&L);
+  static float quiet[N], loud[N];
+  for (int i = 0; i < N; i++) {
+    loud[i] = i & 1 ? -0.8f : 0.8f;
+  }
+  DAW_SAMPLE smp = {.frames = quiet, .total = N, .rate = 48000, .channels = 1};
+  DAW_SAMPLE rnd = {.frames = loud, .total = N, .rate = 48000, .channels = 1};
+  smp.peaks = daw_peaks_of(quiet, N, 1, 48000);
+  DAW_CLIP *c = daw_clip_add(p->tracks[0], 960, 3840);
+  c->sample = &smp;
+  c->transpose = 700;
+  uint8_t lines[W] = {0};
+  DAW_LANE_PAINT lp;
+  paint_base(&lp, p, &L, lines);
+  const uint64_t k0 = daw_lane_key(&lp, 1);
+  DAW_LANE_COLUMN col;
+  DAW_TEST_ASSERT(daw_lane_clip_column_at(c, &p->tempo, 1200, 1224, &col) &&
+                      col.hi == 0.0f,
+                  "no render: the sample's (silent)");
+  c->render = &rnd;
+  DAW_TEST_ASSERT(daw_lane_clip_column_at(c, &p->tempo, 1200, 1224, &col) &&
+                      col.hi == 0.0f,
+                  "a render without its waveform: still the sample's");
+  const uint64_t k1 = daw_lane_key(&lp, 1);
+  rnd.peaks = daw_peaks_of(loud, N, 1, 48000);
+  DAW_TEST_ASSERT(daw_lane_key(&lp, 1) != k1 && k1 != k0,
+                  "the render, then its waveform: another key each");
+  DAW_TEST_ASSERT(daw_lane_clip_column_at(c, &p->tempo, 1200, 1224, &col) &&
+                      col.hi == 0.8f && col.lo == -0.8f,
+                  "with it: the render's");
+  c->fx |= DAW_CLIP_REVERSE | DAW_CLIP_INVERT;
+  float lo = 0.0f, hi = 0.0f;
+  DAW_TEST_ASSERT(
+      daw_lane_clip_range_at(c, &p->tempo, 960 + 3800, 960 + 3840, &lo, &hi) &&
+          hi == 0.8f,
+      "reversed, read forwards (it's reversed already)");
+  DAW_TEST_ASSERT(
+      !daw_lane_clip_range_at(c, &p->tempo, 960 + 3840, 960 + 3900, &lo, &hi),
+      "nothing past its end");
+  c->fx = 0;
+  c->render = NULL;
+  daw_peaks_free(rnd.peaks);
+  daw_peaks_free(smp.peaks);
+  daw_project_free(p);
+}
+
+/* a fade drawn over the clip as its curve: from the bottom at its start to
+ * the top where it ends; a cut's few frames of declick not at all */
+static int ink_in_column(const unsigned char *rgba, int x, int y0, int y1) {
+  for (int y = y0; y <= y1; y++) {
+    if (at(rgba, x, y)[0] > 150 && at(rgba, x, y)[1] == 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void test_fades_drawn(void) {
+  enum { N = 96000 };
+  DAW_ARR_LANE L;
+  DAW_PROJECT *p = one_track(&L);
+  static float quiet[N];
+  DAW_SAMPLE smp = {.frames = quiet, .total = N, .rate = 48000, .channels = 1};
+  smp.peaks = daw_peaks_of(quiet, N, 1, 48000);
+  DAW_CLIP *c = daw_clip_add(p->tracks[0], 960, 3840);
+  c->sample = &smp;
+  uint8_t lines[W] = {0};
+  DAW_LANE_PAINT lp;
+  paint_base(&lp, p, &L, lines);
+  unsigned char *rgba = malloc((size_t)W * H * 4);
+  /* the body rows 31..58 (28 px): a quarter in, a linear fade's line at
+   * 0.25 up from the bottom (~row 51) */
+  daw_lane_paint(&lp, rgba);
+  DAW_TEST_ASSERT(!ink_in_column(rgba, 10, 48, 54), "no fade, no line");
+  c->fade_in = 24000; /* 0.5 s: 40 px */
+  daw_lane_paint(&lp, rgba);
+  DAW_TEST_ASSERT(ink_in_column(rgba, 10, 49, 53) &&
+                      !ink_in_column(rgba, 10, 31, 44),
+                  "a fade's line where its gain is");
+  c->curve_in = 0.9f; /* fast up: well above the linear's at a quarter */
+  daw_lane_paint(&lp, rgba);
+  DAW_TEST_ASSERT(!ink_in_column(rgba, 10, 49, 53) &&
+                      ink_in_column(rgba, 10, 31, 44),
+                  "its curve bends it");
+  c->curve_in = 0.0f;
+  c->fade_in = 0;
+  c->fade_out = 96; /* a declick: 2 ms, under a px */
+  daw_lane_paint(&lp, rgba);
+  int any = 0;
+  for (int x = 150; x < 160; x++) {
+    any |= ink_in_column(rgba, x, 31, 58);
+  }
+  DAW_TEST_ASSERT(!any, "a declick isn't drawn");
+  free(rgba);
+  daw_peaks_free(smp.peaks);
+  daw_project_free(p);
+}
+
+/* the selected clip's fade handles: where they are, what a press finds,
+ * drawn on it alone; a fade out ends where the sample does */
+static void test_fade_handles(void) {
+  enum { N = 96000 };
+  DAW_ARR_LANE L;
+  DAW_PROJECT *p = one_track(&L);
+  static float quiet[N];
+  DAW_SAMPLE smp = {.frames = quiet, .total = N, .rate = 48000, .channels = 1};
+  smp.peaks = daw_peaks_of(quiet, N, 1, 48000);
+  DAW_CLIP *c = daw_clip_add(p->tracks[0], 960, 3840); /* px 0 .. 160 */
+  c->sample = &smp;
+  const int head = daw_lane_head_px(H, CH);
+  DAW_LANE_FADE f;
+  DAW_TEST_ASSERT(head == CH &&
+                      daw_lane_fade(p, &VIEW, CW, c, 0, head, H, &f) &&
+                      f.len_x == 9 && f.len_y == head + 4 && !f.has_curve,
+                  "no fade: its square inside the corner, clear of the trim");
+  DAW_TEST_ASSERT(daw_lane_fade_at(p, &VIEW, CW, c, head, H, 10, 33) ==
+                      DAW_LANE_FADE_IN,
+                  "a press there takes the fade in");
+  DAW_TEST_ASSERT(daw_lane_fade_at(p, &VIEW, CW, c, head, H, 9, 50) == -1,
+                  "below it: the clip's (its trim)");
+  c->fade_in = 24000; /* 0.5 s: 40 px */
+  DAW_TEST_ASSERT(
+      daw_lane_fade(p, &VIEW, CW, c, 0, head, H, &f) && f.len_x == 40 &&
+          f.has_curve && f.curve_x == 20 && f.curve_y == 45,
+      "a fade's square where it ends, its ring halfway on its line");
+  DAW_TEST_ASSERT(daw_lane_fade_at(p, &VIEW, CW, c, head, H, 21, 45) ==
+                      DAW_LANE_CURVE_IN,
+                  "the ring takes its curve");
+  c->curve_in = 0.9f;
+  DAW_TEST_ASSERT(daw_lane_fade(p, &VIEW, CW, c, 0, head, H, &f) &&
+                      f.curve_y < 40,
+                  "a fuller curve: its ring higher");
+  DAW_TEST_ASSERT(daw_lane_clip_frame_px(p, &VIEW, CW, c, 40) == 24000 &&
+                      daw_lane_clip_frame_px(p, &VIEW, CW, c, -5) == 0,
+                  "the frame under a px, none before the clip");
+  DAW_TEST_ASSERT(daw_lane_fade(p, &VIEW, CW, c, 1, head, H, &f) &&
+                      f.len_x == 150,
+                  "the fade out's square inside the end");
+  smp.total = N / 2; /* the sample runs out a second in: there */
+  DAW_TEST_ASSERT(daw_lane_fade(p, &VIEW, CW, c, 1, head, H, &f) &&
+                      f.len_x == 80,
+                  "a fade out ends where the sound does");
+  DAW_TEST_ASSERT(daw_lane_clip_frame_px(p, &VIEW, CW, c, 120) == N / 2,
+                  "no frame past it");
+  smp.total = N;
+  uint8_t lines[W] = {0};
+  DAW_LANE_PAINT lp;
+  paint_base(&lp, p, &L, lines);
+  unsigned char *rgba = malloc((size_t)W * H * 4);
+  daw_lane_paint(&lp, rgba);
+  const int bare = at(rgba, 40, head + 4)[0];
+  lp.selected = c;
+  lp.ink_sel = lp.ink;
+  daw_lane_paint(&lp, rgba);
+  DAW_TEST_ASSERT(bare != 255 && at(rgba, 40, head + 4)[0] == 255 &&
+                      at(rgba, 40, head + 4)[1] == 0,
+                  "the handles on the selected clip alone");
+  lp.fade_held = 1 + DAW_LANE_FADE_IN;
+  const uint64_t k = daw_lane_key(&lp, 1);
+  daw_lane_paint(&lp, rgba);
+  DAW_TEST_ASSERT(at(rgba, 40, head + 4)[1] == 0xf4 &&
+                      k != (lp.fade_held = 0, daw_lane_key(&lp, 1)),
+                  "the one dragged lit, another key");
+  free(rgba);
+  daw_peaks_free(smp.peaks);
+  daw_project_free(p);
+}
+
+/* the clip view draws a Tonal or transposed clip from its render once made
+ * (its own frames, one to one); the whole sample's view the sample */
+static void test_detail_render(void) {
+  enum { N = 48000, PW = 200, PH = 41 };
+  DAW_PROJECT *p = daw_project_new(48000);
+  static float quiet[N], loud[N];
+  for (int i = 0; i < N; i++) {
+    loud[i] = i & 1 ? -0.9f : 0.9f;
+  }
+  DAW_SAMPLE smp = {.frames = quiet, .total = N, .rate = 48000, .channels = 1};
+  DAW_SAMPLE rnd = {.frames = loud, .total = N, .rate = 48000, .channels = 1};
+  smp.peaks = daw_peaks_of(quiet, N, 1, 48000);
+  rnd.peaks = daw_peaks_of(loud, N, 1, 48000);
+  DAW_CLIP c = {.length = 1 << 20, .offset = 500, .sample = &smp};
+  DAW_DETAIL_PAINT lp = {.p = p,
+                         .c = &c,
+                         .w = PW,
+                         .h = PH,
+                         .fpp = (double)N / PW,
+                         .n = N,
+                         .picked = -1,
+                         .bg = {1, 2, 3}};
+  static unsigned char rgba[PW * PH * 4];
+  const size_t top = ((size_t)3 * PW + 100) * 4;
+  daw_detail_paint(&lp, rgba);
+  DAW_TEST_ASSERT(!daw_detail_render(&lp) && rgba[top] == 1 &&
+                      daw_detail_frame_src(&lp, 1000.0) == 1500.0,
+                  "no render: the sample's (silent), along its offset");
+  c.render = &rnd;
+  const uint64_t k = daw_detail_key(&lp);
+  c.render = NULL;
+  DAW_TEST_ASSERT(k != daw_detail_key(&lp), "a render: another key");
+  c.render = &rnd;
+  daw_detail_paint(&lp, rgba);
+  DAW_TEST_ASSERT(daw_detail_render(&lp) == &rnd && rgba[top] != 1 &&
+                      daw_detail_frame_src(&lp, 1000.0) == 1000.0,
+                  "with it: the render's, its own frames");
+  lp.whole = 1;
+  lp.first = 0;
+  lp.last = N;
+  DAW_TEST_ASSERT(!daw_detail_render(&lp), "the whole sample: the sample");
+  c.render = NULL;
+  daw_peaks_free(rnd.peaks);
+  daw_peaks_free(smp.peaks);
+  daw_project_free(p);
 }
 
 static void test_detail_zoom(void) {
@@ -410,10 +632,14 @@ int main(void) {
   test_key();
   test_grid_px();
   test_column();
+  test_render_drawn();
+  test_fades_drawn();
+  test_fade_handles();
   test_clip_at();
   test_tiles();
   test_wave_scale();
   test_detail_zoom();
   test_detail_samples();
+  test_detail_render();
   return daw_test_summary();
 }

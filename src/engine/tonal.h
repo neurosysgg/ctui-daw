@@ -34,7 +34,9 @@
 #define DAW_TONAL_GRID 64 /* frames between the map's points */
 
 typedef struct DAW_TONAL_RENDER {
-  DAW_SAMPLE *sample; /* its frames the clip's from its start */
+  /* its frames the clip's from its start; its peaks (the waveform the
+   * Arrangement draws) the caller's to give it, freed with it */
+  DAW_SAMPLE *sample;
   uint64_t key;
   uint32_t used; /* the last song (generation) that played it */
 } DAW_TONAL_RENDER;

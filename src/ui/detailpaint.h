@@ -22,7 +22,8 @@ typedef struct {
   int w, h;
   double from, fpp; /* the frame of the clip at px 0, frames a px */
   int64_t n;        /* the frames it plays */
-  /* the sample's frames [raw_base, raw_base + raw_n), mono; NULL none */
+  /* the frames [raw_base, raw_base + raw_n) of what it draws (the sample
+   * or its render: daw_detail_frame_src's), mono; NULL none */
   const float *raw;
   int64_t raw_base, raw_n;
   int picked; /* the warp marker picked, -1 none */
@@ -44,8 +45,12 @@ void daw_detail_clamp(double *from, double *fpp, int64_t n, int w);
 /* fpp scaled by factor about pixel x */
 void daw_detail_zoom(double *from, double *fpp, double factor, int x, int64_t n,
                      int w);
-/* the sample's frames (fractional) under frame t of the clip (the whole
- * sample's view: t itself) */
+/* the render the view draws (a Tonal or transposed clip's, once made:
+ * lanepaint.h's daw_lane_clip_render), NULL the sample (and in the whole
+ * sample's view) */
+const DAW_SAMPLE *daw_detail_render(const DAW_DETAIL_PAINT *lp);
+/* the frames (fractional) of what it draws under frame t of the clip: the
+ * sample's, the render's (t itself), the whole sample's view's (t) */
 double daw_detail_frame_src(const DAW_DETAIL_PAINT *lp, double t);
 /* the sample's frames (fractional) under frame t of the clip */
 double daw_detail_source(const DAW_PROJECT *p, const DAW_CLIP *c, double t);

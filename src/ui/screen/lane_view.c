@@ -197,6 +197,8 @@ static void lane_paint_of(const SCREEN *s, int k, const DAW_ARR_VIEW *v, int w,
                          .line_bar = {txt[0], txt[1], txt[2], 64},
                          .line_fine = {txt[0], txt[1], txt[2], 26}};
   lp->selected = L->track == s->track && L->take == s->lane_take ? sel : NULL;
+  lp->fade_held =
+      s->cd.on && lp->selected && lp->selected == s->cd.clip ? s->cd.fade : 0;
   daw_screen_lane_inks(s, L->track, &lp->ink, &lp->ink_sel, &lp->ink_muted);
   if (!s->p->tracks[L->track]->frozen) {
     lp->clip_ink = daw_screen_clip_ink;

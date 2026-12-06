@@ -38,8 +38,14 @@ double daw_detail_source(const DAW_PROJECT *p, const DAW_CLIP *c, double t) {
   return frac > 0.0 ? a + frac * (daw_clip_source(c, m, f + 1) - a) : a;
 }
 
+const DAW_SAMPLE *daw_detail_render(const DAW_DETAIL_PAINT *lp) {
+  return lp->whole ? NULL : daw_lane_clip_render(lp->c);
+}
+
 double daw_detail_frame_src(const DAW_DETAIL_PAINT *lp, double t) {
-  return lp->whole ? t : daw_detail_source(lp->p, lp->c, t);
+  return lp->whole || daw_detail_render(lp)
+             ? t
+             : daw_detail_source(lp->p, lp->c, t);
 }
 
 /* the gain frame t of the view is drawn at: the clip's with its fades;
@@ -105,7 +111,9 @@ uint64_t daw_detail_key(const DAW_DETAIL_PAINT *lp) {
   HASH(c->warp);
   HASH(c->fx);
   HASH(c->bpm_milli);
-  const uintptr_t u[2] = {(uintptr_t)c->sample, (uintptr_t)c->sample->peaks};
+  const DAW_SAMPLE *r = daw_detail_render(lp);
+  const uintptr_t u[4] = {(uintptr_t)c->sample, (uintptr_t)c->sample->peaks,
+                          (uintptr_t)r, (uintptr_t)(r ? r->peaks : NULL)};
   HASH(u);
 #undef HASH
   return daw_lane_hash(h, c->markers, c->n_markers * sizeof *c->markers);
@@ -162,6 +170,7 @@ static void raw_extent(const DAW_DETAIL_PAINT *lp, double a, double b,
 static void wave(const DAW_DETAIL_PAINT *lp, const PIC *p) {
   const float mid = (float)(lp->h - 1) * 0.5f;
   int prev = -1;
+  const int rnd = daw_detail_render(lp) != NULL;
   double src = daw_detail_frame_src(lp, lp->from);
   for (int x = 0; x < lp->w; x++) {
     const double t0 = lp->from + x * lp->fpp, t1 = t0 + lp->fpp;
@@ -178,7 +187,8 @@ static void wave(const DAW_DETAIL_PAINT *lp, const PIC *p) {
     int64_t f1 = (int64_t)ceil(b);
     f1 = f1 <= f0 ? f0 + 1 : f1;
     DAW_LANE_COLUMN col;
-    if (!daw_lane_clip_column(lp->c, f0, f1, &col)) {
+    if (!(rnd ? daw_lane_render_column(lp->c, f0, f1, &col)
+              : daw_lane_clip_column(lp->c, f0, f1, &col))) {
       prev = -1;
       continue;
     }

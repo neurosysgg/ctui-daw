@@ -3763,6 +3763,29 @@ The steps:
   semitone, shift a cent; +-24 st), Formants; a click flips the switches.
   project.json: "tonal", "transpose" (cents), "formants".
 
+## In the Arrangement (session 152)
+
+- A render's waveform: its peaks counted on the loader after the render
+  (import/audio_clip.c's daw_peaks_of), given to the kept render's sample
+  and freed with it. A render made without the loader (the command line,
+  a screen without one) has none: the lanes draw the sample then.
+- lanepaint.c: daw_lane_clip_column_at / _range_at read the render's
+  frames (the clip's timeline frames from its start, forwards: REVERSE
+  already in it, INVERT not) once it has peaks, else the sample's along
+  the map; both tiers use them. hash_clip has the render, its peaks and
+  the settings: a render arriving repaints.
+- The pixels' lanes draw each fade's curve (pen.h, 1.25 px, the clip's
+  ink) when it spans 3 px or more; the text tier's waveform has the
+  fades' gain.
+- The title: `[Tonal +7 st, formants]`, ` (rendering)` while missing.
+- Then the clip view the same (detailpaint.c's daw_detail_render: the
+  render's frames one to one, its raw samples from memory; the whole
+  sample's view the file), and fade handles on the selected clip in the
+  pixels' lanes (lanepaint.h's daw_lane_fade / _fade_at: a square for
+  the length, a ring on the curve halfway, as automation's tension; the
+  drag arr_keys.c's, one undo a drag). The lanes' fade out ends at the
+  sample's end when that's first, as the engine's (clips.c's sounds_to).
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

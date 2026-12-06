@@ -368,6 +368,103 @@ int daw_screen_track_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
   return 1;
 }
 
+/* the selected audio clip's fade handle under the pointer (pixels only:
+ * lanepaint.h's daw_lane_fade_at), taken for a drag; 0 none */
+static int fade_press(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
+                      const DAW_ARR_HIT *h) {
+  int cw = 0, ch = 0, x, y;
+  if (h->lane < 0 || h->clip < 0 || h->take >= 0 || h->track != s->track ||
+      s->lane_take >= 0 || ctui_drawn_cell_px(&cw, &ch) != 0 || cw <= 0 ||
+      ch <= 0) {
+    return 0;
+  }
+  DAW_TRACK *t = s->p->tracks[h->track];
+  DAW_CLIP *c = t->clips[h->clip];
+  const DAW_ARR_LANE *L = &s->lanes[h->lane];
+  const int top = s->lane_row + L->row - s->view.top;
+  if (!c->sample || t->frozen || c != daw_screen_clip(s) ||
+      !daw_screen_lanes_pointer(s, m, top, &x, &y)) {
+    return 0;
+  }
+  const int hpx = L->h * ch, head = daw_lane_head_px(hpx, ch);
+  const int k = daw_lane_fade_at(s->p, &s->view, cw, c, head, hpx, x, y);
+  if (k < 0) {
+    return 0;
+  }
+  s->cd = (__typeof__(s->cd)){.on = 1,
+                              .kind = DAW_ARR_HIT_NONE,
+                              .track = h->track,
+                              .to_track = h->track,
+                              .take = -1,
+                              .clip = c,
+                              .fade = k + 1,
+                              .fade_y0 = m->py,
+                              .fade_body = hpx - head - 2,
+                              .curve0 = k == DAW_LANE_CURVE_IN ? c->curve_in
+                                                               : c->curve_out};
+  s->gesture++;
+  s->click_ms = 0;
+  ctui_pointer_shape(k <= DAW_LANE_FADE_OUT ? "ew-resize" : "ns-resize");
+  return 1;
+}
+
+/* a fade's handle dragged to the pointer: its length ends under it, its
+ * curve rises with it (the body's height up is +2, as the clip view's) --
+ * a drag's run of them one undo, the song installed at each */
+static void fade_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
+  int cw = 0, ch = 0, x, y;
+  DAW_TRACK *t =
+      s->cd.track < (int)s->p->n_tracks ? s->p->tracks[s->cd.track] : NULL;
+  DAW_CLIP *c = s->cd.clip;
+  if (!t || daw_arr_clip_index(t, c) < 0 || m->py < 0 ||
+      ctui_drawn_cell_px(&cw, &ch) != 0 ||
+      !daw_screen_lanes_pointer(s, m, 0, &x, &y)) {
+    return; /* gone meanwhile, or no pixels */
+  }
+  const int k = s->cd.fade - 1;
+  const int64_t n = daw_screen_clip_frames(s, c);
+  void *field;
+  size_t size;
+  int64_t len = 0;
+  float curve = 0.0f;
+  if (k <= DAW_LANE_FADE_OUT) {
+    const int64_t f = daw_lane_clip_frame_px(s->p, &s->view, cw, c, x);
+    len = k == DAW_LANE_FADE_IN ? f : n - f;
+    len = len < 0 ? 0 : len;
+    field = k == DAW_LANE_FADE_IN ? (void *)&c->fade_in : (void *)&c->fade_out;
+    size = sizeof len;
+    if (len == *(int64_t *)field) {
+      return;
+    }
+  } else {
+    const int body = s->cd.fade_body > 1 ? s->cd.fade_body : 1;
+    float v = s->cd.curve0 + 2.0f * (float)(s->cd.fade_y0 - m->py) / body;
+    v = roundf(v * 100.0f) / 100.0f;
+    curve = v < -DAW_CLIP_CURVE_MAX  ? -DAW_CLIP_CURVE_MAX
+            : v > DAW_CLIP_CURVE_MAX ? DAW_CLIP_CURVE_MAX
+                                     : v;
+    field =
+        k == DAW_LANE_CURVE_IN ? (void *)&c->curve_in : (void *)&c->curve_out;
+    size = sizeof curve;
+    if (curve == *(float *)field) {
+      return;
+    }
+  }
+  static const char *const NAMES[4] = {"Fade in", "Fade out", "In curve",
+                                       "Out curve"};
+  daw_edit_begin(s->h, NAMES[k],
+                 ((uint64_t)(uintptr_t)c * 31u) ^ (s->gesture << 3) ^
+                     (uint64_t)(k + 1));
+  daw_edit_touch(s->h, field, size);
+  if (k <= DAW_LANE_FADE_OUT) {
+    *(int64_t *)field = len;
+  } else {
+    *(float *)field = curve;
+  }
+  daw_screen_done(s);
+  daw_screen_clips_changed(s);
+}
+
 int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                               int col) {
   DAW_ARR_VIEW *v = &s->view;
@@ -486,6 +583,10 @@ int daw_screen_arranger_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     return 1;
   }
   DAW_ARR_HIT h = daw_screen_arr_hit(s, m, r, tc);
+  if (fade_press(s, m, &h)) {
+    return 1;
+  }
+  s->cd.fade = 0; /* a clip's drag, a comp's: not a fade's */
   daw_screen_tracks_one(s);
   if (h.track != s->track) {
     daw_screen_select_track(s, h.track);
@@ -607,7 +708,11 @@ static void drag_target(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 int daw_screen_arranger_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                              int col) {
   if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
-    drag_target(s, m, r, col);
+    if (s->cd.fade) {
+      fade_drag(s, m);
+    } else {
+      drag_target(s, m, r, col);
+    }
     return 1;
   }
   if (m->action != CTUI_MOUSE_RELEASE && m->button >= 0) {
@@ -615,6 +720,10 @@ int daw_screen_arranger_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   }
   s->cd.on = 0;
   ctui_pointer_shape("default");
+  if (s->cd.fade) { /* each move made its change */
+    s->cd.fade = 0;
+    return 1;
+  }
   const int n = (int)s->p->n_tracks;
   if (s->cd.take >= 0) {
     const DAW_TRACK *t = s->cd.track < n ? s->p->tracks[s->cd.track] : NULL;

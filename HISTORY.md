@@ -2,6 +2,56 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 152: the sample editor's changes in the Arrangement; fade handles there (2026-12-06)
+
+The user's ask after trying se1-se5: the changes should show in the
+Arrangement, live if possible (notes/daw.md "In the Arrangement").
+
+- A render gets its waveform on the loader, after the render
+  (daw_peaks_of: a file's peaks counted from memory), handed to the
+  project's render with it and freed with it. The lanes draw a clip
+  from its render once that has its peaks (daw_lane_clip_column_at /
+  _range_at: the clip's timeline frames, forwards, the sign still
+  flipped), the sample's along its map meanwhile; the lane's key has the
+  render and its peaks, so the picture changes the moment it comes.
+  Live as it was: every clip-view change reinstalls, the sync clears or
+  assigns the render.
+- The pixels' lanes draw each fade over a few px as its curve (pen.h,
+  the clip view's line); a cut's declick isn't drawn. The text tier's
+  waveform takes the fades too (it had only the gain).
+- A Tonal or transposed clip's title: `[Tonal +7 st, formants]`,
+  ` (rendering)` while it's made.
+- lanepaint_test: the render's column only once it has peaks, the keys,
+  reversed read forwards, nothing past its end; a fade's line where its
+  gain is, bent by its curve, a declick not drawn.
+- screens.py: audio differs where meant (a take's declick now shapes the
+  text waveform's first column; a new step zooms in on the Tonal clip's
+  title); plugins' load figure, info's wait: the known ones.
+- make check: every variant's suites pass; lint clean after make format.
+
+Then, the user's (confirmed working, "the last two as well"):
+
+- The clip view draws from the render too (detailpaint.c's
+  daw_detail_render: the frames one to one, the peaks, the samples zoomed
+  in read from the render in memory, the braille's); the whole sample's
+  view keeps the file. In the audio case a warped clip starting before its
+  file now shows the vocoder's faint smear there (a sine's render measured
+  first: full level from its first ms, so no ramp of the render's own).
+- The Arrangement's fade handles, the selected audio clip's in pixels: a
+  square where each fade ends on the body's top row (none: inside the
+  corner, clear of the trims), a ring halfway on its curve once it's 16 px
+  wide (automation's tension handle's look); a drag sets the length or
+  the curve (the body's height is +2, the clip view's), one undo a drag,
+  installed at each move, the one held lit. The text tier has none.
+- The lanes' fade out now ends where the engine's does, at the sample's
+  end when that comes first (the waveform's gain, the line, the handle).
+- lanepaint_test: the handles' places, what a press finds, drawn on the
+  selected clip alone, lit when held; the fade out at the sample's end;
+  the clip view's render (its key, its frames, the whole view's sample).
+- screens.py: the help's new line (devices, mixer, returns), audio's
+  render in the clip view; info's wait as before. Not driven by a mouse
+  in pixels (the harness is the text tier).
+
 ## Session 151: se3-se5, Tonal, Pitch and Formants (2026-12-06)
 
 The user's ask carried on overnight (notes/daw.md "se3-se5 built"). A

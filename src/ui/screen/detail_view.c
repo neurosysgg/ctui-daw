@@ -95,22 +95,26 @@ static int raw_load(SCREEN *s, const DAW_SAMPLE *smp, int64_t base,
   return got > 0;
 }
 
-/* the same as clip c plays frames [base, base + count): its mirror's
- * reversed, its sign inverted (d->raw_base in those frames) */
-static int raw_clip(SCREEN *s, const DAW_CLIP *c, int64_t base, int64_t count) {
+/* the same as clip c plays frames [base, base + count) of src: the
+ * sample's, its mirror's reversed, or its render's (forwards already);
+ * the sign inverted (d->raw_base in those frames) */
+static int raw_clip(SCREEN *s, const DAW_CLIP *c, const DAW_SAMPLE *src,
+                    int64_t base, int64_t count) {
   DAW_SCREEN_DETAIL *d = &s->cz;
-  const uint32_t fx = c->fx & (DAW_CLIP_REVERSE | DAW_CLIP_INVERT);
-  if (d->raw_smp == c->sample && d->raw_fx == fx && d->raw_ask == base &&
+  const uint32_t fx =
+      c->fx &
+      (src == c->sample ? DAW_CLIP_REVERSE | DAW_CLIP_INVERT : DAW_CLIP_INVERT);
+  if (d->raw_smp == src && d->raw_fx == fx && d->raw_ask == base &&
       d->raw_ask_n == count) {
     return 1;
   }
-  const int64_t total = (int64_t)c->sample->total;
+  const int64_t total = (int64_t)src->total;
   const int back = (fx & DAW_CLIP_REVERSE) != 0;
   const int64_t last = back ? total - base : 0;
   const int64_t first = back ? (last > count ? last - count : 0) : base;
   const int64_t n = back ? last - first : count;
   d->raw_smp = NULL;
-  if (n <= 0 || !raw_load(s, c->sample, first, n)) {
+  if (n <= 0 || !raw_load(s, src, first, n)) {
     return 0;
   }
   if (back) {
@@ -162,7 +166,9 @@ void daw_screen_detail_gfx(SCREEN *s) {
     daw_arr_clip_span(s->p, c, &lp.first, &lp.last);
   }
   int64_t base, count;
-  if (daw_detail_raw_span(&lp, &base, &count) && raw_clip(s, c, base, count)) {
+  const DAW_SAMPLE *rnd = daw_detail_render(&lp);
+  if (daw_detail_raw_span(&lp, &base, &count) &&
+      raw_clip(s, c, rnd ? rnd : c->sample, base, count)) {
     lp.raw = d->raw;
     lp.raw_base = d->raw_base;
     lp.raw_n = d->raw_n;

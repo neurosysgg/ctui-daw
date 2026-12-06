@@ -408,16 +408,23 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
   const float mid = (float)(dots_h - 1) * 0.5f;
   const DAW_TEMPO_MAP *m = &s->p->tempo;
   const int64_t cf = daw_tempo_map_frame(m, c->start);
+  const int rendered = daw_lane_clip_render(c) != NULL;
   for (int x = 0; x < 2 * w; x++) {
     const int64_t t0 = n * x / (2 * w), t1 = n * (x + 1) / (2 * w);
-    /* the sample's frames under the column (a warped clip's at its
-     * speed) */
-    const int64_t f0 = (int64_t)daw_clip_source(c, m, cf + t0);
-    int64_t f1 = (int64_t)daw_clip_source(c, m, cf + (t1 > t0 ? t1 : t0 + 1));
-    f1 = f1 > f0 ? f1 : f0 + 1;
     float lo, hi;
-    if (!daw_lane_peak_range(smp, f0, f1, &lo, &hi)) {
-      continue;
+    if (rendered) { /* its render's own frames (engine/tonal.h) */
+      if (!daw_lane_render_range(c, t0, t1 > t0 ? t1 : t0 + 1, &lo, &hi)) {
+        continue;
+      }
+    } else {
+      /* the sample's frames under the column (a warped clip's at its
+       * speed) */
+      const int64_t f0 = (int64_t)daw_clip_source(c, m, cf + t0);
+      int64_t f1 = (int64_t)daw_clip_source(c, m, cf + (t1 > t0 ? t1 : t0 + 1));
+      f1 = f1 > f0 ? f1 : f0 + 1;
+      if (!daw_lane_peak_range(smp, f0, f1, &lo, &hi)) {
+        continue;
+      }
     }
     const float e = daw_lane_clip_gain(c, t0, n);
     lo = lo * e < -1.0f ? -1.0f : lo * e;

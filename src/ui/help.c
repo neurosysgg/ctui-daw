@@ -46,6 +46,7 @@ static const ITEM ARRANGE[] = {
     {"alt+↑ ↓", "... onto the track of its kind above / below"},
     {"drag a clip", "Move it (onto another track too; alt: off the grid)"},
     {"drag its edge", "Trim it (its notes / audio stay: drag it out)"},
+    {"drag ■ ○ (selected)", "An audio clip's fade: its length, its curve"},
     {"ctrl+D", "Duplicate the clip after itself"},
     {"ctrl+C ctrl+X", "Copy / cut the clip"},
     {"ctrl+V", "Paste it at the cursor (again: after it)"},

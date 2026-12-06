@@ -277,6 +277,7 @@ menu loops a bar; to loop anything else, select it (below) and press ctrl+L.
 | `ctrl+shift+M` | new MIDI clip, a bar long |
 | drag a clip | move it, onto another track of its kind too |
 | drag its edge | trim it |
+| drag ■ ○ on the selected audio clip | its fade's length, its curve |
 | `shift+←` `→` | move it a grid step |
 | `alt+↑` `↓` | move it onto the track of its kind above / below |
 | `ctrl+D` | duplicate after itself |
@@ -289,6 +290,12 @@ Trimming never loses anything: trimmed notes and audio come back when you drag t
 edge out. Clips don't overlap: what a clip lands on is cut back, split or replaced.
 A muted clip is drawn grey and marked "(muted)", and is kept, copied and saved like
 any other, but never played.
+
+In kitty the selected audio clip shows a square handle (■) at the top of its
+body where each fade ends (with no fade, just inside the clip's corner). Drag it
+left or right to set the fade's length. Once a fade is wide enough, a ring (○) sits
+halfway along its curve: drag it up for a fuller curve, down for a slower one. Each
+drag is one undo, and the clip view follows it as it moves.
 
 A clip's menu has Rename and Colour. Empty, or None, makes it follow its track.
 Splits and copies keep them.
@@ -460,7 +467,10 @@ With the mouse, each fade has a handle (◆) on the waveform's top row, where th
 ends. Drag it to set the fade's length. Drag up or down anywhere inside a fade to set
 its curve: up is fuller, down is slower. A drag is one undo.
 
-In kitty the waveform is pixels, and the fades are drawn as lines over it.
+In kitty the waveform is pixels, and the fades are drawn as lines over it. The
+Arrangement shows the same: each clip's waveform with its gain and fades, and in
+kitty a fade longer than a few pixels as its curve, with handles on the selected
+clip (see Editing clips).
 
 Press shift+W to see the whole sample. What the clip plays is lit and the rest is dimmed,
 with `[` and `]` at its start and end; drag them to change those. Moving the start
@@ -487,7 +497,10 @@ A Tonal clip, and any clip with **Pitch** not at 0, plays a render: the clip wor
 out offline, at high quality, following the song's tempo map and its warp markers.
 A render is made in the background after each change, and the info line says
 `(rendering...)` meanwhile. Until it's ready the clip plays Re-Pitch, without its
-transpose. A render follows the clip around: moving the clip on a steady tempo keeps
+transpose. In the Arrangement the clip's title shows its mode and pitch, such as
+`[Tonal +7 st]`, with `(rendering)` after it while the render is being made. Once
+it's ready the clip's waveform is the render's, in the Arrangement and in the clip
+view alike (the whole sample's view still shows the file). A render follows the clip around: moving the clip on a steady tempo keeps
 it, but changing the tempo under it, its markers or its settings makes a new one.
 Renders live in memory and aren't saved; opening the project makes them again. An
 export, a freeze and the command line's `render` wait for them.

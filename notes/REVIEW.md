@@ -455,8 +455,8 @@ the pool's wakeups, the memfd + socketpair IPC — hold up to adversarial readin
 - [x] No secrets, keys, tokens or emails in the tree or any added line of
   history (checked); no blob over 1 MB ever committed; packed since the
   rewrite (one pack, 3.95 MiB).
-- [ ] `https://github.com/neurosysgg/ctui-daw` doesn't exist yet and the repo
-  has no `origin`. `.gitmodules`' relative URLs resolve to
+- [x] `https://github.com/neurosysgg/ctui-daw` is public and `origin` (it
+  wasn't when this was written). `.gitmodules`' relative URLs resolve to
   `github.com/neurosysgg/ctui` and `/c-udsp` for the GitHub clone — correct,
   both have `main` at the pinned commits (f09a7659, f55b0904). A *local*
   `git clone --recursive ~/Projects/ctui-daw X` fails on `../c-udsp` (the

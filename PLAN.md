@@ -127,9 +127,6 @@ read line by line in the beta's audit: flp/, khs/, dawproject/, sfz/, zip.c
 (fuzzed), src/vst3/, most devices. musl not tried.
 
 Open from the beta:
-- [ ] ctui-wm public too (decided 2026-11-27, its own session: ctui-wm's
-  PLAN.md "ctui-wm goes public"): the docs' `-w`, ctui-term pane and shared
-  config name it; the README credits it and the docs link it.
 - [ ] By hand: real plugins under wine through tools/plugin_null.py --wine;
   hardware -- MIDI in on PipeWire 1.0 (not played yet), rtkit's message seen.
 - [ ] Serum 2's editor stops opening: NOT reproduced. 24 opens headless, closed
@@ -169,7 +166,7 @@ Open from the beta:
 - From the pre-beta review (notes/REVIEW.md): three deferred (the UI's
   blocking send, Xvfb's access, a streamed mp3's whole-file read) and the
   wine helper's orphan when a plugin hangs (no death signal under wine).
-  Lint's 57 stay, each with its reason.
+  Lint's 56 stay, each with its reason.
 
 ## After v0.1: the roadmap
 
@@ -343,8 +340,8 @@ From the sessions' states (what each built: HISTORY.md, by session):
   slowest's time, 10 s at most for all); a folder's load (instrument or kit)
   still on the UI thread (a kit's drum rack is shaped by its names); a lossy
   clip's length is the decoder's guess until read (the clip keeps it); a file
-  that won't read leaves its silent placeholder (the reason shown); a save,
-  export or freeze waits for the loads in flight.
+  that won't read leaves its silent placeholder (the reason shown); a save
+  waits for the loads in flight.
 - The threads (p3-p5, sessions 56-58): live MIDI in (the driver's events)
   still cuts the cycle at each, the metronome's clicks and the loop's end too
   (rare); the helpers aren't realtime (rtkit's defaults allow 15 processes /
@@ -354,13 +351,12 @@ From the sessions' states (what each built: HISTORY.md, by session):
   (`DAW_ENGINE_STATE.threads` carries it); a `.dawproject` / `.utrk` opened
   as such has no folder, so no hint; the estimate on the pool reads about
   twice one thread's (why the step down is a try, not a reading); 16 threads
-  (SMT siblings) not tried live; `make format` under clang-format 23
-  reformats ~50 untouched files (the tree's format is older's).
+  (SMT siblings) not tried live.
 - Modulation (sessions 44-49): a modulated MIDI effect's knob is a block
   late; no live dot on the synth matrix's knobs; a tempo point off a bar
   line restarts its bars (the tempo map's rule, the tempo lane's too).
-- Left from d9's calls (session 36): a session view, an editing round 3
-  (MIDI CC lanes / clip envelopes: the MIDI update).
+- Left from d9's calls (session 36): a session view; an audio clip's
+  envelopes.
 
 From the steps' leftovers:
 
@@ -466,7 +462,7 @@ From the steps' leftovers:
   free); no "warp from here" helpers (Ableton's straight / auto-warp);
   the markers drawn only in the clip view, not on the Arrangement's
   clip; a marker can't be moved past a neighbour (held a tick inside).
-- Warping (d7a's leftovers): Re-Pitch only (Beats / Tones / Complex not
+- Warping (d7a's leftovers): Re-Pitch and Tonal (Beats / Complex not
   wanted now); past 8x a warped
   stretch is silent, past 4x the kernel stays 4x wide; a split of a
   warped clip drops its position's fraction (under a frame); the BPM is
@@ -475,8 +471,8 @@ From the steps' leftovers:
 
 - Live controllers to plugins (d6e's leftovers): they go only to the
   MIDI track's instruments (as the built-ins' do), on channel 1's
-  mappings, never from clips (clips hold notes; CC lanes would be
-  automation); sustain stays the DAW's (held notes), not sent.
+  mappings (a clip's CC lanes the same way); sustain stays the DAW's
+  (held notes), not sent.
 
 - The plugins' editors (d6d's leftovers): no Wayland view yet (a
   plugin offering `WaylandSurfaceID` would be asked first: none here
@@ -560,9 +556,8 @@ From the steps' leftovers:
 - Delay compensation (d9b's leftovers): a device's latency is read when
   its song is built -- a lookahead switched or a plugin's latency
   changing live isn't followed until the next song (d9c), and a kept
-  instance keeps its first figure; nothing shows the latency yet (d9c);
-  a monitored input is always compensated (d9c's option); notes aren't
-  shifted (an instrument after a latent device hears them early: none
+  instance keeps its first figure; a monitored input is always
+  compensated (d9c's option); notes aren't shifted (an instrument after a latent device hears them early: none
   of ours sits there); the count-in's clicks aren't delayed (its last
   bar the latency early against the music); lanes are read once a block
   as before (at their target's input latency: a rack's macro lanes not
@@ -655,10 +650,8 @@ From the steps' leftovers:
   peaks file beside it, Ableton's .asd); a clip whose sample is missing
   on load is left out (a warning) and so lost on the next save; a
   locate while playing into a clip past its head waits for the reader
-  (a few ms of silence, counted as underruns); fades are linear and
-  only set in the clip's view (no handles on the clip in the
-  Arrangement); no warping, transposing, reversing or looping a clip
-  (d6+); an audio file dropped elsewhere than on an audio track still
+  (a few ms of silence, counted as underruns); no looping a clip; an
+  audio file dropped elsewhere than on an audio track still
   loads a sampler (Ableton makes an audio track for it); the cache
   isn't cleaned (old copies stay in ~/.cache/ctui-daw/resampled).
 - Macros and learn (d2g's leftovers): 8 macros (16 later); their names
@@ -674,16 +667,12 @@ From the steps' leftovers:
   instance: its tail is cut); FL's .fst and VST's .vstpreset aren't
   read.
 
-- The effects (d2f's leftovers): no meters on the screen (a compressor's
-  reduction, a limiter's: `daw_dynamics_reduction` reads the instance,
-  the engine would have to publish it through its atomics); no EQ curve
-  drawn; EQ Eight is stereo only (no L / R, M / S), no adaptive Q, a band
+- The effects (d2f's leftovers): EQ Eight is stereo only (no L / R, M / S), no adaptive Q, a band
   switched on or off steps; the compressor's ratio top shows "100.00"
   for infinity, no auto makeup or release, no expander; changing a
   lookahead clears its delay (a click), and the plan's compensation
   follows it only at the next song built (d9c); the delay has no modulation, freeze or fade / jump modes,
-  its filter jumps; the saturator doesn't oversample (a hard drive
-  aliases); the reverb has no early reflections, freeze or plate (the
+  its filter jumps; the reverb has no early reflections, freeze or plate (the
   user's "later"), costs 73 ns a frame, and its size steps a period at
   a time.
 - Sidechains: only tracks are sources (not a rack's chains), stereo
@@ -692,16 +681,14 @@ From the steps' leftovers:
   source; a project file holding one loads, but the screen won't start
   on it).
 - The screen's editing: effects, and an instrument on a track without
-  one (the synth, the racks); no racks' chains added, no devices moved;
+  one (the synth, the racks); no racks' chains added;
   the help scrolls below ~60 rows (two columns).
 - The Arrangement (d3b's leftovers): one clip selected at a time (the one
   under the cursor; a time selection takes a range); no ungrouping; the song's end isn't marked on the ruler, the length
   only grows (deleting the last clip leaves it); a clip dragged moves at
   the column's resolution (zoom in for finer), a press on a narrow clip
   can't trim its start; the follow and the folds aren't undo steps (the
-  folds are saved; the loop is both since session 49); no scrollbars (the wheel,
-  the arrows); the lanes are drawn whole each frame (a few thousand
-  cells, no kitty images yet).
+  folds are saved; the loop is both since session 49).
 - The project file and undo (d3a's leftovers): only single files are
   collected (an SFZ or a sample folder
   stays where it is: a "collect all" later); after a save the model

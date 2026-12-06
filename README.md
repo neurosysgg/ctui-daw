@@ -20,7 +20,7 @@ Version 0.2.0-beta. The screenshots are kitty, playing a project made up by
 This is a beta. It is used for real projects, but it hasn't met many other
 machines yet.
 
-**What works:** arranging, MIDI and audio clips, warping by re-pitching,
+**What works:** arranging, MIDI and audio clips, warping (re-pitched or tonal),
 recording audio and MIDI, comping, the mixer, automation, tempo and meter
 changes, freezing and bouncing, export, the built-in instruments and effects,
 racks, presets, the project library, VST3 plugins, importing `.dawproject`
@@ -221,9 +221,12 @@ If something goes wrong, the log is at `$XDG_STATE_HOME/ctui-daw/ctui.log`
 - Undo for every edit, 500 steps.
 - Piano roll with draw mode, velocities, quantize, a rubber band and a song key
   that can lock notes to a scale.
-- Audio clips that stream from disk, with gain, fades, reverse, invert, swap,
-  mono and normalize. None of these touch the file.
-- Warping by re-pitching, with warp markers.
+- Audio clips that stream from disk, with gain, fades with curves, reverse,
+  invert, swap, mono, normalize, a start and end in the sample, and a transpose
+  that can keep the formants. None of these touch the file; cropping a clip to
+  what it plays writes a new one.
+- Warping by re-pitching, or Tonal (the pitch kept, the clip stretched in time),
+  with warp markers.
 - Audio recording with latency correction, count-in, punch, and a tool that
   measures your interface's round trip.
 - MIDI recording with overdub and step input.
@@ -236,6 +239,8 @@ If something goes wrong, the log is at `$XDG_STATE_HOME/ctui-daw/ctui.log`
 - Freezing a track, flattening it, and bouncing to a new track.
 - Export to WAV or FLAC with stems, dither, sample rate conversion and peak or
   LUFS normalizing.
+- Project info (title, artist, album and the rest), set in a window or with
+  `ctui-daw info`, written into exports as tags and read from imports.
 - Instruments: a synth, a four-operator FM synth, a sampler with SFZ support, a
   granular instrument and a pad rack.
 - Effects: EQs, dynamics, delay, reverb, a convolver with factory impulse
@@ -248,7 +253,7 @@ If something goes wrong, the log is at `$XDG_STATE_HOME/ctui-daw/ctui.log`
 - MIDI learn, sidechains, and presets for devices, racks and tracks.
 - VST3 hosting with the plugin's own editor, and Windows VST3s under wine.
 - Import of `.dawproject` and FL Studio projects, with samples, mixers, plugins'
-  states and automation where they can be carried over.
+  states and automation where they can be carried over, and of MIDI files.
 - A library: bring tracks and devices in from other projects, and scan your
   projects for the racks and chains you reuse.
 - Plain JSON project folders, packed into `.tar.gz` packages to move them.
@@ -279,7 +284,7 @@ including what it doesn't do well yet. The full studies are in
 - [docs/config.md](docs/config.md): `config.json`, environment, paths
 - [docs/formats.md](docs/formats.md): project files, presets, packages
 - [docs/plugins.md](docs/plugins.md): VST3 and Windows plugins
-- [docs/import.md](docs/import.md): importing `.dawproject` and FL Studio
+- [docs/import.md](docs/import.md): importing `.dawproject`, FL Studio and MIDI files
 - [docs/development.md](docs/development.md): building, testing, the code
 - [docs/performance.md](docs/performance.md): the benchmarks and how they're measured
 - [docs/philosophy.md](docs/philosophy.md): what ctui-daw holds to, and how it's made
@@ -318,6 +323,14 @@ It is built on:
 - [minimp3](https://github.com/lieff/minimp3), MP3 decoding (public domain, CC0)
 - Steinberg's [VST3 C API](https://github.com/steinbergmedia/vst3_c_api), under
   its own license (`vendor/vst3_c_api/LICENSE.txt`)
+- [JetBrains Mono](https://www.jetbrains.com/lp/mono/), the font of the `-w`
+  window, embedded in builds that have it (SIL Open Font License 1.1,
+  `vendor/ctui/src/vk/fonts/LICENSE.jetbrains-mono`)
+
+Two parts are lifted from the author's own projects, written the same way (with
+an AI model) and under the same MIT license: `src/import/utrk/`, utracker's song
+model from a hobby OS, and `src/io/decode/`, the audio decoders from a music
+player.
 
 Third-party product names belong to their owners and are used here only to
 describe compatibility.

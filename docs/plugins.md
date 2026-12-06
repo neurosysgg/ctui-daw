@@ -52,7 +52,7 @@ by Instruments / Effects / MIDI Effects and vendor; Enter puts one on. A plugin 
 its own patch.
 
 The panel's knobs are the parameters picked, in the order picked: all of them for
-a plugin of 32 or fewer until it's configured, none for a bigger one. `C` (with the
+a plugin of 32 or fewer until it's configured, none for a bigger one. `c` (with the
 keyboard off) opens the list of every parameter.
 
 Parameters that VST3's `IMidiMapping` stands in for MIDI controllers are never sent
@@ -107,8 +107,8 @@ end.
 
 ## Editors
 
-`E` on a plugin's knob, or a click on the ⧉ at its panel's top edge, opens the
-plugin's own window. `E` again or the window's close button closes it.
+`e` on a plugin's knob, or a click on the ⧉ at its panel's top edge, opens the
+plugin's own window. `e` again or the window's close button closes it.
 
 The window is an X11 one of the helper's, through XWayland on Wayland. It needs an
 X display (`DISPLAY`). A plugin without an X11 view has no editor here. Windows

@@ -15,7 +15,7 @@ It holds because the code is written for it. The build uses
 `-ffp-contract=off`, so the compiler never fuses a multiply and an add on one
 target but not on another. Sums happen in a fixed order, whichever thread
 finishes first. Vector code does exactly the operations of the scalar code, in
-the same order, lane by lane. When eight EQ sections in a row needed to go
+the same order, lane by lane. When seven EQ sections in a row needed to go
 faster, they became a wavefront through vector lanes rather than a
 reassociated sum.
 
@@ -37,7 +37,7 @@ Files, devices and screens belong to `src/io/`, `src/import/` and `src/ui/`.
 The screen's logic is kept headless too: only `src/ui/screen/` draws.
 
 So the code the realtime thread runs is the code the offline render runs, and
-the code the 51 test suites run, with no audio device and no terminal. A bug
+the code the test suites run, with no audio device and no terminal. A bug
 heard live can be reproduced as a test.
 
 ## Realtime means realtime

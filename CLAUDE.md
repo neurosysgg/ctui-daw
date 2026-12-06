@@ -104,7 +104,7 @@ before measuring; its --pin with --plugins pins every helper to one core.
 
 `make check` before a commit of C: the suites under ASan+UBSan, under
 TSan, the SSE2 build's and clang's (the same bits, below), the plain
-build and its suites, then `make lint` (~75 s). `make test` alone runs
+build and its suites, then `make lint`, then `docs-check` (~3 min). `make test` alone runs
 the suites side by side (tools/run_tests.sh; `T=NAME` narrows,
 `TEST_JOBS=1` one at a time, outputs in build/test-out/). Lint
 (tools/lint.py): clang's warnings with
@@ -120,8 +120,9 @@ A change to a parser of outside input -- the SFZ parser, the
 .dawproject import (src/import/dawproject/, zip.c), the FL Studio import
 (src/import/flp/), the .vstpreset reader, the package reader (pack.c), the MIDI
 in decoder (midi.c), the .syx reader (syx.c), the MIDI file reader
-(src/import/smf/) -- gets a few minutes of
-`tools/fuzz.py NAME` (sfz, dawproject, flp, vstpreset, khs, pack, midi, syx, smf; `all`) and a `tools/fuzz.py all --replay` (every corpus
+(src/import/smf/), the audio file reader (src/io/audio.c over
+src/io/decode/: WAVE, Vorbis inside one, AIFF) -- gets a few minutes of
+`tools/fuzz.py NAME` (sfz, dawproject, flp, vstpreset, khs, pack, wav, midi, syx, smf; `all`) and a `tools/fuzz.py all --replay` (every corpus
 input once). The harnesses are tools/fuzz/NAME.c, linked with the whole
 library (`make FUZZ=1`, build-fuzz/); the corpora and crashes live in
 ~/.cache/ctui-daw/fuzz/, seeded from tools/fuzz/seeds/NAME/; a crash
@@ -153,13 +154,14 @@ a private `X_internal.h` beside it with the shared types and the
 functions the files share, prefixed by module (`daw_plan_*` in
 plan_internal.h, `daw_screen_*` in screen_internal.h, `daw_dp_*`,
 `daw_arr_*`, `daw_fm_*`, `daw_khs_*`, `daw_cli_*`, `daw_project_*`,
-`daw_engine_*`), the rest static. An `X_internal.h` is
+`daw_engine_*`, `daw_flp_*`, `daw_synth_*`, `daw_mon_*`; library_internal.h
+holds only `LIB_*` types), the rest static. An `X_internal.h` is
 included only from its own directory (`make boundary`). On the
 realtime side keep a per-sample helper in its caller's file (it
 inlines): plan_process.c holds a block's whole run for that reason.
 Tests aren't split.
 
-Folders by what a file is (README "Layout"): a new device goes into
+Folders by what a file is (docs/development.md "Layout"): a new device goes into
 `src/engine/effects/`, `instruments/` or `midifx/` (Ableton's three
 kinds) or `monitors/` (reads, never writes), the engine's own machinery stays in `src/engine/` (the plan in
 `plan/`); a format's reader gets a folder of its own under
@@ -178,4 +180,5 @@ tools/plugin_null.py (known answers: a null that can't fail says nothing).
 
 ## Workflow
 
-Commit when asked; stage files explicitly. No pushes (no remote yet).
+Commit when asked; stage files explicitly. Push only when asked (`origin` is
+GitHub; a submodule's pointer goes up after its commit, above).

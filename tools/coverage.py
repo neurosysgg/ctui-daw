@@ -42,7 +42,7 @@ def instrumented(path):
 def module(path):
     parts = path.split("/")
     if parts[0] == "src" and len(parts) > 2:
-        # src/player/decoders, src/gui/widgets: a module of their own
+        # src/engine/plan, src/ui/screen: a module of their own
         return "/".join(parts[:3] if len(parts) > 3 else parts[:2])
     return parts[0] if len(parts) > 1 else "(top)"
 

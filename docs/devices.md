@@ -32,7 +32,7 @@ any block size, on every build.
 ## Instruments
 
 An instrument takes notes and writes audio. Add one from `[+]` on an empty
-track, or `A`. **Sampler** isn't in that list: it comes from the browser, by
+track, or `a`. **Sampler** isn't in that list: it comes from the browser, by
 loading a sample, an SFZ or a folder.
 
 ### daw.synth: Synth
@@ -101,7 +101,7 @@ velocity and key, its own feedback and its own envelope (levels, slopes, loop,
 beat, sync, trigger). Over the voices: a filter with its own envelope, a pitch
 envelope, a per-voice LFO and an eight-row modulation matrix. Up to 16 voices or
 one (mono or legato), with glide; spread plays each note twice, detuned, left
-and right. A click on its pictures, or `E`, opens its view: the algorithm, the
+and right. A click on its pictures, or `e`, opens its view: the algorithm, the
 envelopes and the partials. Factory presets are in `presets/daw.fm/`.
 A note's own expressions (MPE, saved with its clip) reach only its voice: its
 pitch curve bends it, its pressure raises its level up to 6 dB and its timbre raises the filter's cutoff up to two octaves.

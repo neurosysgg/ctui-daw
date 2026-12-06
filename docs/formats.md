@@ -21,16 +21,17 @@ NAME/
     recorded/        takes
     frozen/          frozen tracks
     bounced/         bounces
+    cropped/         cropped clips' files
   plugins/           plugin states
   import.txt         what didn't come across, after an import
 ```
 
 A save collects each single file into `samples/`: a clip's sample, a sampler's
-one file or drum pad, a Convolver's response, a Granular's source. Takes, freezes
-and bounces go straight into `recorded/`, `frozen/` and `bounced/` once the project
-has a folder; one made before its first save, or brought along by a save into
-another folder, is collected into `samples/` itself like any other file. A name clash
-with other bytes gets `-2`, `-3`, ... Instruments made of many files, an SFZ or
+one file or drum pad, a Convolver's response, a Granular's source. Takes, freezes,
+bounces and crops go straight into `recorded/`, `frozen/`, `bounced/` and
+`cropped/` once the project has a folder; one made before its first save, or
+brought along by a save into another folder, is collected into `samples/` itself
+like any other file. A name clash with other bytes gets `-2`, `-3`, ... Instruments made of many files, an SFZ or
 a folder of samples, stay where they are and are named by path, relative when
 inside the folder. A file that's gone stays named, and the project loads with a
 warning. A folder moved whole keeps working.
@@ -79,9 +80,10 @@ A **track**:
 | `kind` | `"midi"`, `"audio"`, `"group"`, `"return"` |
 | `parent` | its group's index, -1 none |
 | `folded`, `color` (`"#rrggbb"`), `lane_rows`, `arm` | if set |
+| `into` | a return inside a group: the group's `id` |
 | `input` | audio tracks: `null` or `{"source", "channel", "channels"}` |
 | `monitor` | audio tracks: `"auto"`, `"in"`, `"off"`; MIDI tracks: the same, if not `"auto"` |
-| `midi_in` | MIDI tracks, if not every port's every channel: `{"port", "channel"}`, `port` a MIDI port's alias, `"@keys"` the computer keyboard alone, `"@none"` no input, or `null` every port; `channel` 0 for all, else 1 to 16 |
+| `midi_in` | MIDI tracks, if not every port's every channel: `{"port", "channel"}`, `port` a MIDI port's alias, `"@keys"` the computer keyboard alone, `"@none"` no input, or `null` every port; `channel` 0 for all, else 1 to 16; if an MPE zone, `mpe` (`"lower"`: master channel 1, notes on 2-16; `"upper"`: master 16, notes on 15-1) and, if not MPE's 48, `mpe_bend` (the notes' bend range, semitones, up to 96) |
 | `frozen` | `{"sample", "frames"}`, if frozen |
 | `chain` | its chain |
 | `clips` | clips |
@@ -105,7 +107,9 @@ A **clip**: `start`, `length`, and if set `muted`, `name`, `color`.
 - An audio clip has `sample`, `offset` (frames), `gain` (dB), `fade_in`, `fade_out`
   (frames). If not linear, the fades' curves `curve_in`, `curve_out` (-0.95 .. 0.95;
   + fuller, - slower: halfway through a fade its gain is 1 / (1 + k),
-  k = (1 - curve) / (1 + curve)). If warped: `warp` and `bpm_milli` (thousandths of a BPM). If any:
+  k = (1 - curve) / (1 + curve)). `tonal` (true) if its mode is Tonal; `transpose`
+  (cents, -2400 .. 2400) if not 0, and `formants` (true) beside it if the formants
+  are kept. If warped: `warp` and `bpm_milli` (thousandths of a BPM). If any:
   `markers`, `[tick, frame]` each. Its effects, if on: `reverse`, `invert`, `swap`,
   `mono`, `normalize`.
 

@@ -56,6 +56,7 @@ naming a valid one, it's `nt-dark`.
 | `WINEDEBUG` | passed on to helpers under wine; `-all` if unset |
 | `CTUI_DAW_FACTORY` | the factory presets' folder, instead of the installed one |
 | `CTUI_DAW_IMPULSES` | the Impulses folder, an absolute path |
+| `CTUI_DAW_SYSEX` | the SysEx folder, an absolute path |
 | `DISPLAY` | the X server plugin editors open on |
 | `HOME` | where the defaults below are |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` | see the next table |
@@ -63,8 +64,8 @@ naming a valid one, it's `nt-dark`.
 ## Paths
 
 A relative `XDG_*` value is ignored and the fallback is used, as the XDG spec says;
-so is a relative `CTUI_DAW_IMPULSES`. `$CACHE` is `$XDG_CACHE_HOME/ctui-daw`, else
-`~/.cache/ctui-daw`.
+so is a relative `CTUI_DAW_IMPULSES` or `CTUI_DAW_SYSEX`. `$CACHE` is
+`$XDG_CACHE_HOME/ctui-daw`, else `~/.cache/ctui-daw`.
 
 | Path | Fallback | Read / written | What |
 | --- | --- | --- | --- |
@@ -74,9 +75,10 @@ so is a relative `CTUI_DAW_IMPULSES`. `$CACHE` is `$XDG_CACHE_HOME/ctui-daw`, el
 | `$XDG_STATE_HOME/ctui-daw/autosave/` | `~/.local/state/ctui-daw/autosave/` | both | autosaves ([formats.md](formats.md)) |
 | `$XDG_DATA_HOME/ctui-daw/presets/` | `~/.local/share/ctui-daw/presets/` | both | your presets, by device id; `tracks/` for track presets |
 | `$XDG_DATA_HOME/ctui-daw/recorded/` | `~/.local/share/ctui-daw/recorded/` | written | takes before a project has a folder |
-| `$XDG_DATA_HOME/ctui-daw/frozen/`, `bounced/` | `~/.local/share/ctui-daw/` the same | written | freezes and bounces before a project has a folder |
+| `$XDG_DATA_HOME/ctui-daw/frozen/`, `bounced/`, `cropped/` | `~/.local/share/ctui-daw/` the same | written | freezes, bounces and cropped clips' files before a project has a folder |
 | the config's `projects` | `~/Music/ctui-daw/` | both | the projects folder |
 | `$CTUI_DAW_IMPULSES` | `~/Documents/ctui-daw/Impulses/` | both | impulse responses: `Factory/` written where missing when the screen starts, `User/` yours. `User/Kilohearts` is where the FL import looks for that factory content |
+| `$CTUI_DAW_SYSEX` | `~/Documents/ctui-daw/SysEx/` | both | `.syx` files: the SysEx lane's list, the dumps Edit > SysEx... receives |
 | `$CACHE/vst3.json` | | both | the plugin scan ([plugins.md](plugins.md)) |
 | `$CACHE/resampled/` | | both | audio files converted to a project's rate |
 | `$CACHE/dawproject/`, `flp/` | | both | an import's work folder, one per file |

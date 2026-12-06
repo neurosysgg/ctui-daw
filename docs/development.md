@@ -19,12 +19,17 @@ The packages CI installs:
 
 ```sh
 # Ubuntu 24.04, Debian 13
-apt install build-essential git pkg-config libsndfile1-dev libflac-dev \
+apt install build-essential git pkg-config python3 libsndfile1-dev libflac-dev \
   libopusfile-dev libvorbis-dev libpipewire-0.3-dev libxcb1-dev
 # Fedora
-dnf install gcc git make pkgconf-pkg-config libsndfile-devel flac-devel \
-  opusfile-devel libvorbis-devel pipewire-devel libxcb-devel
+dnf install gcc git make pkgconf-pkg-config python3 tar gzip libsndfile-devel \
+  flac-devel opusfile-devel libvorbis-devel pipewire-devel libxcb-devel
+# Arch
+pacman -S --needed base-devel git python libsndfile flac opusfile libvorbis \
+  libpipewire libxcb
 ```
+
+python3 is for `make docs-check`; tar and gzip for `make dist`.
 
 The default build is x86-64-v3 (AVX2), and the binaries are marked so: glibc's
 loader refuses them on an older CPU. `make ARCH=` builds for any x86-64.
@@ -37,7 +42,14 @@ loader refuses them on an older CPU. `make ARCH=` builds for any x86-64.
 | `COV=1` | clang coverage | `build-cov/` |
 | `FUZZ=1` | libFuzzer's flags | `build-fuzz/` |
 | `PROFILE=1` | the plan's own clock | `build-prof/` |
+| `WIN=1` | Windows (x86-64, UCRT), cross-built by clang for mingw-w64, static; the codecs from `tools/win-deps.sh`'s prefix, the suites run under wine | `build-win/` |
+| `HOST=` | without the window of its own: no Vulkan, Wayland, xkbcommon or fontconfig needed, and `-w` is ctui-host's or the terminal. The default, `auto`, builds it when they're there | |
 | `UDSP_DIR=../c-µdsp` | against that checkout | |
+
+Other targets: `make winhost` (the Windows plugin helpers, by mingw, into
+`build/winhost/`), `make screens` (`tools/screens.py`'s runner), `make FUZZ=1 fuzz`
+(the fuzzers), `make genproj` (the made-up projects' generator and the bench) and
+`make compile_commands.json` (clangd's database).
 
 ## Gates
 
@@ -51,6 +63,7 @@ loader refuses them on an older CPU. `make ARCH=` builds for any x86-64.
 | Clang's | `make CC=clang BUILD=build-clang test` |
 | The plain build and its suites | `make all test` |
 | Lint | `make lint` |
+| The generated docs current | `make docs-check` |
 
 `make lint` runs `tools/lint.py` (clang's warnings, its analyzer, clang-tidy and
 cppcheck against `tools/lint-baseline.txt`: only new findings fail), then
@@ -64,6 +77,8 @@ keeps its own.
 - `src/engine/` includes no I/O or ctui;
 - `src/ui/*.c` and `arrange/` include no ctui;
 - only `src/vst3/` includes VST3;
+- `src/engine/` includes nothing of `src/os/` but `os/thread.h`;
+- `windows.h` is included only in `src/os/os_win.c` and `src/vst3/*_win.c`;
 - an `X_internal.h` is included only from its own directory.
 
 ## Tests
@@ -127,6 +142,9 @@ the whole library.
 | `khs` | Kilohearts' states |
 | `pack` | the package reader |
 | `wav` | the audio decoders: WAV (its smpl chunk, Vorbis inside one), AIFF |
+| `midi` | MIDI in: bytes and UMP in pieces, the SysEx assembled |
+| `syx` | a `.syx` file's SysEx messages |
+| `smf` | a MIDI file: its chunks, events, and the project made of it |
 
 ```sh
 tools/fuzz.py [NAME|all] [--time SECONDS] [--jobs N]
@@ -214,6 +232,11 @@ src/engine/              the engine: headless, no I/O, no ctui
   automation.c           a track's lanes
   midi.c                 MIDI coming in, decoded
   clips.c                audio clips as they play
+  clipsx.c               a MIDI clip's SysEx messages
+  noteex.c               a MIDI clip's notes' expressions (MPE)
+  tonal.c                a clip's offline render: Tonal, a transpose, formants
+  midisend.c             a device's notes and controllers out to hardware
+  engine_midiout.c       MIDI going out, held to the output's clock
   score.c                notes stamped with their frames
   render.c               the offline transport
   engine.c               the realtime transport
@@ -242,10 +265,12 @@ src/engine/              the engine: headless, no I/O, no ctui
     fm.c                 daw.fm; fm_params.c its parameters
     sampler_device.c     daw.sampler
     granular.c           daw.granular
+    external.c           daw.external, a hardware synth played as an instrument
     cr.h                 a gain ramped over a control period
   midifx/
     arp.c                daw.arpeggiator
     midifx.c             the other MIDI effects
+    midi_out.c           daw.midi_out
   monitors/
     monitor.c            the monitors' realtime side
   effects/               one file a device, by its name, and:
@@ -278,6 +303,7 @@ src/import/              files in and out
   audio_clip.c           a file as a clip's sample
   impulses.c             the Impulses folder
   zip.c                  a zip read
+  syx.c                  a .syx file's SysEx messages
   utrk.c                 .utrk; utrk/song.c, utrk/fx_names.c its parser
   sfz/sfz.c              SFZ
   dawproject/            dawproject.c, dawproject_tracks.c, dawproject_clips.c,
@@ -285,14 +311,19 @@ src/import/              files in and out
   flp/                   flp.c (its events), flp_build.c (the document into a
                          project), flp_mixer.c, flp_devices.c, flp_auto.c,
                          flp_file.c, flp_fx.c (FL's own effects), flp_khs.c,
-                         flp_lfotool.c, flp_multifx.c, flp_imager.c, flp_ozone.c,
+                         flp_lfotool.c, flp_serumfx.c, flp_imager.c, flp_ozone.c,
                          flp_vocodex.c, flp_patcher.c, flp_live.c
   khs/                   khs.c (Kilohearts' states), khs_build.c, khs_racks.c
+  smf/                   smf.c (a MIDI file's chunks and events), smf_build.c
+                         (its tracks as a project), smf_write.c (a project's
+                         MIDI as one)
 src/io/                  files and devices
   audio.c                audio files read
   decode/                the decoders: any.c, wav.c, aiff.c, flac.c, mp3.c,
                          mp3_impl.c, ogg.c, pcm.c, format.c, id3.c
-  wav.c                  WAV out
+  wav.c                  WAV out, a clip's file cropped
+  tonal_src.c            a clip's render's source read, renders made in place
+  kitty.c                kitty's theme, for the window of its own
   driver.c               drivers, the null one
   pw.c                   PipeWire
   pw_midi.c              MIDI in
@@ -312,14 +343,26 @@ src/io/                  files and devices
     vst3scan.c           scans, cached
     vst3dev.c            a class as a device type
     vst3host.c           an instance's helper
+    vst3host_none.c      in its place where there's no helper yet (Windows)
     vstpreset.c          .vstpreset
     wine.c               the helper under wine
     vst3proto.h, vst3proto_kinds.h   the control socket's messages
+src/os/                  the platform layer: files, paths, threads
+  os.c                   what's the same on every platform
+  os_posix.c             POSIX (Linux)
+  os_win.c               Windows, through UTF-16
 src/ui/                  the screen's logic, no ctui
   keys.c                 the computer keyboard
+  picker.c               the device picker
   layout.c               a chain's panels and knobs
   arrange/               arrange.c, arrange_audio.c, arrange_tracks.c
   roll.c                 the piano roll
+  rollctl.c              a clip's controller lanes in the piano roll
+  midifile.c             a MIDI file put into the song
+  sysex.c                a dump received, the SysEx folder
+  projinfo.c             project info, a line at a time
+  winframe.c             the window's own frame
+  pen.c                  the device views' lines anti-aliased (ctui's look/paint.h)
   mixer.c                the Mixer's strips
   envelope.c             automation lanes
   tempolane.c            the tempo lane
@@ -357,9 +400,12 @@ src/ui/screen/           the screen itself, on ctui
   screen_frame.c         the frame
   screen_keys.c, screen_mouse.c   keys and mouse handed out
   screen_file.c          undo, the project file, imports
+  menubar.c              the menu bar
+  glyphs.c               the glyphs the window's font lacks, from fontconfig
   menus.c                the grid's, tempo's and key's menus
   arranger.c             the Arrangement drawn
   arr_edit.c, arr_keys.c, arr_menu.c   its edits, keys, menus
+  arr_glide.c            the Arrangement gliding on scroll
   lane_view.c            lanes in pixels
   auto_view.c            automation
   auto_menu.c            the automation lane's chooser
@@ -367,7 +413,10 @@ src/ui/screen/           the screen itself, on ctui
   tempo_view.c           the tempo lane
   mixer_view.c           the Mixer
   roll_view.c, roll_edit.c   the piano roll
+  roll_lane.c            its panel: velocities or a controller lane
+  roll_sysex.c           its SysEx lane
   clip_view.c            an audio clip's detail
+  tonal_jobs.c           the clips' renders made behind
   detail_view.c          its waveform in pixels
   chain_view.c, chain_menu.c   the devices' knobs, menus
   param_view.c           a plugin's parameters
@@ -395,6 +444,9 @@ src/ui/screen/           the screen itself, on ctui
   input_view.c           inputs
   record_view.c          recording
   export_view.c          export
+  midiexport_view.c      Export MIDI
+  info_view.c            project info
+  sysex_view.c           the librarian's box: a dump received
   freeze_view.c          freezing
   autosave_view.c        autosaves
 src/vst3/                ctui-daw-vst3: the only code that includes VST3
@@ -413,11 +465,21 @@ src/cli/                 the command line
   main.c                 usage, dispatch
   cli_project.c          save, import, tree, pack, unpack, take, library, map
   cli_render.c           render, export
-  cli_play.c             play, the screen, latency
+  cli_play.c             play, latency
+  cli_screen.c           the screen
+  cli_sysex.c            sysex: ports, send, receive
+  cli_win.c              in cli_play.c's place on Windows, until it has audio
   cli_plugins.c          plugins
 tests/                   *_test.c, data/, vst3/plugin.c (a plugin of the suites')
 tools/                   the scripts above, fl_convert.py (a folder of FL projects),
-                         flp_census.py, flp_verify.py, frozen_census.py, winhost/
+                         flp_census.py, flp_verify.py, frozen_census.py, winhost/,
+                         plugin_cost.py (real plugins against the devices that
+                         replace them, CPU), pw_meter.py (an outside meter for
+                         a PipeWire client), coverage.py (`make COV=1
+                         coverage`'s report), winbits.py with libm_bits.c
+                         (Windows' bits against Linux's), win-deps.sh (the
+                         codecs cross-built for `WIN=1`), win-screen.sh with
+                         winsend.c (ctui-daw.exe driven under wine)
 vendor/                  ctui, c-µdsp, vst3_c_api (submodules), minimp3
 presets/                 factory presets
 ```

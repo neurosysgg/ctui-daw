@@ -28,7 +28,7 @@ A zip holding `project.xml`, its audio and its plugins' states.
 | `metadata.xml` | the [project info](manual.md#project-info): title, artist, album, genre, year, comment, copyright, website (others, such as the composer, are left out) |
 | MIDI clips | nested clips flattened into the outer one's window, loops unrolled |
 | Per-note expressions | transpose, pressure (and poly pressure) and timbre as the note's [curves](manual.md#a-notes-expressions); a hold point a step, the rest linear |
-| Audio clips | placed, with gain and fades, converted to the project's rate. Warped ones play Re-Pitch |
+| Audio clips | placed, with gain and fades (linear), converted to the project's rate. Warped ones play Re-Pitch |
 | Automation | a mixer's volume, pan and sends, as lanes |
 | Equalizer, Compressor, NoiseGate, Limiter | Parametric EQ, Compressor, Gate, Limiter |
 | VST3 plugins | played if installed, their state read from the file's `.vstpreset` |
@@ -41,6 +41,7 @@ A zip holding `project.xml`, its audio and its plugins' states.
 | Other per-note expressions (gain, pan, formant, pitch bend) | not imported |
 | Pitch-keeping warps | played Re-Pitch |
 | A looped audio clip's repeats | played once |
+| A loop repeated more than 4096 times, or past 262144 repeats over the whole file | cut there, and reported |
 | Disabled clips, video, clip slots, scenes | dropped |
 | An Equalizer past 8 bands | the first 8 |
 | A Compressor's auto makeup | off |
@@ -60,7 +61,7 @@ dropped.
 | Project info | the [project info](manual.md#project-info): title, author as the artist, genre, URL, the comments as text |
 | Channels | a track each |
 | Patterns on the first arrangement's playlist | a MIDI clip per channel; a layer's notes on each of its channels |
-| Audio clip channels | audio tracks: offset, fades, gain; a stretched one as a warped clip |
+| Audio clip channels | audio tracks: offset, fades (linear), gain; a stretched one as a warped clip |
 | Muted playlist items | muted clips |
 | Sampler channels | the Sampler, one-shot unless it loops or its volume envelope is on |
 | Mixer inserts | group tracks; one fed by a single channel is flattened onto that track; send buses as returns (up to 12) |

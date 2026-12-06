@@ -30,5 +30,14 @@ own licenses:
   - vendor/vst3_c_api/ Steinberg's VST3 C API, its own license
                        (vendor/vst3_c_api/LICENSE.txt)
   - vendor/minimp3/    minimp3, CC0 / public domain (see its file header)
+  - JetBrains Mono     embedded in builds with a window of their own (-w), SIL
+                       Open Font License 1.1
+                       (vendor/ctui/src/vk/fonts/LICENSE.jetbrains-mono)
+
+Lifted from the author's own projects (written with AI assistance), under
+the same MIT license as the rest:
+
+  - src/import/utrk/   utracker's song model, from the author's hobby OS
+  - src/io/decode/     the audio decoders, from the author's music player
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.

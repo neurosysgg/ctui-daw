@@ -11,7 +11,7 @@ ctui-daw \- a digital audio workstation in the terminal
 .BR pipewire | null ]
 .RB [ \-\-quantum
 .IR N ]
-.RB [ \-w " | " \-\-ctui\-host ]
+.RB [ \-w " | " \-\-window " | " \-\-ctui\-host ]
 .br
 .B ctui-daw
 .I command
@@ -104,13 +104,18 @@ Options:
 .RB [ \-\-tail\-ms
 .IR N ]
 .RB [ \-\-threads
-.IR N ].
+.IR N ]
+.RB [ \-\-tag
+.IR KEY=VALUE ].
 The file's kind comes from its extension. 24 bits by default, with TPDF dither
 at 16 and 24.
 .B \-\-range 1\-4
 is four bars, bar 1 through bar 4.
 .B \-\-stems
 also writes a file for every track, group and return. Normalizing renders twice.
+The files carry the song's info as tags;
+.B \-\-tag
+sets one in place of the song's (an empty value unsets it), and can be repeated.
 .TP
 .BI "export " "SONG OUT.mid"
 .RB [ \-\-range
@@ -127,6 +132,23 @@ interrupted run leaves what was there.
 .BI "tree " SONG
 The rate and length, the tracks with their devices and racks, and the plan's
 size.
+.TP
+.BI "info " SONG " \fR[\fIKEY\fB=\fIVALUE\fR...]"
+The song's info, a
+.B "key: value"
+line for each field set. KEY is
+.BR title ,
+.BR artist ,
+.BR album ,
+.BR genre ,
+.BR year ,
+.BR track ,
+.BR comment ,
+.B copyright
+or
+.BR url .
+Given KEY=VALUEs, it sets those (an empty value unsets one) and saves the
+project in place; that needs a project's folder.
 .TP
 .BI "save " "SONG FOLDER"
 .I SONG
@@ -229,7 +251,7 @@ quits.
 .B impulses
 Writes the factory impulse responses that are missing into the Impulses folder.
 .TP
-.B "sysex ports \fR|\fB send \fIFILE.syx PORT\fR [\fB\-\-gap \fIMS\fR] |\fB receive \fIFILE.syx PORT\fR [\fB\-\-idle \fIS\fR]"
+.B "sysex ports \fR|\fB send \fIFILE.syx PORT\fR [\fB\-\-gap \fIMS\fR] |\fB receive \fIFILE.syx PORT\fR [\fB\-\-idle \fIS\fR] [\fB\-\-driver \fID\fR]"
 A synth's SysEx: the MIDI ports listed, a file sent a message at a time (each
 .I MS
 after the last, 20 by default), or a dump received into a file (ended by
@@ -318,8 +340,8 @@ turns wine off.
 The wine program, and the X display for helpers under wine instead of an Xvfb
 of ctui-daw's own.
 .TP
-.B CTUI_DAW_FACTORY\fR, \fPCTUI_DAW_IMPULSES
-The factory presets' folder, and the Impulses folder.
+.B CTUI_DAW_FACTORY\fR, \fPCTUI_DAW_IMPULSES\fR, \fPCTUI_DAW_SYSEX
+The factory presets' folder, the Impulses folder, and the SysEx folder.
 .TP
 .B XDG_CONFIG_HOME\fR, \fPXDG_STATE_HOME\fR, \fPXDG_DATA_HOME\fR, \fPXDG_CACHE_HOME
 Where the files below are.

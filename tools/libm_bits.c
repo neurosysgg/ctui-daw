@@ -1,6 +1,6 @@
 /* libm_bits: the libm functions the engine and the importers call, over
  * the same inputs on every platform, for comparing one libm's bits
- * against another's (tools/libm_bits.py).
+ * against another's (tools/winbits.py).
  *
  *   libm_bits [OUT]   prints a hash per function; with OUT, writes the low
  *                     16 bits of every result there
@@ -12,7 +12,7 @@
  *
  * Built with -fno-builtin so the compiler folds or inlines none of the
  * calls: the platform's libm answers each one. With LIBM_BITS_REF (a
- * header of a reference platform's hashes, made by libm_bits.py) it also
+ * header of a reference platform's hashes, made by winbits.py) it also
  * says per function whether this libm gives the reference's bits. */
 
 #include <math.h>

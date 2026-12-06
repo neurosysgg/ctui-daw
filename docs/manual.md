@@ -93,6 +93,7 @@ My Song/
     recorded/         audio takes
     frozen/           frozen tracks
     bounced/          bounces
+    cropped/          cropped clips' files
   plugins/            plugins' saved states
   import.txt          after an import: what didn't come across
   Exports/            where exports go by default
@@ -232,8 +233,8 @@ group's lower half they go inside it, and moved past its ends they leave it. A g
 moves whole, and returns stay last. A right click inside the selection keeps it:
 the header's menu acts on all of it.
 
-A header's menu also has Colour, Save as a preset, Arm, Mute, Solo, Input, Freeze
-and Bounce.
+A header's menu also has Colour, Save as a preset, Arm, Mute, Solo, Input, Freeze,
+Bounce and Choose its automation lane.
 
 ### Heights and zoom
 
@@ -243,7 +244,7 @@ tracks'. `alt+Z` is Auto Zoom, which enlarges the selected track. alt+wheel chan
 the waveforms' height and `alt+G` switches them between dB and linear. The wheel
 scrolls down (shift: along), and so do `PgUp` `PgDn`. Tilting the wheel moves along
 the timeline, and along the devices, the Mixer's strips, the notes and a clip's
-waveform too. In a window of its own or in ctui-wm, so does scrolling sideways on
+waveform too. In a window of its own or in [ctui-wm](https://github.com/neurosysgg/ctui-wm), so does scrolling sideways on
 a touchpad, and a hi-res wheel's or a touchpad's finer steps move the lanes a row at
 a time and the timeline by part of a column. There the Arrangement also glides to
 wherever it scrolls (the wheel, the keys, a scrollbar, the playhead followed): the
@@ -467,8 +468,9 @@ With the mouse, each fade has a handle (◆) on the waveform's top row, where th
 ends. Drag it to set the fade's length. Drag up or down anywhere inside a fade to set
 its curve: up is fuller, down is slower. A drag is one undo.
 
-In kitty the waveform is pixels, and the fades are drawn as lines over it. The
-Arrangement shows the same: each clip's waveform with its gain and fades, and in
+In kitty the waveform is pixels, and the fades are drawn as lines over it. Zoom with
+ctrl+wheel or `-` `=`, down to the samples; move along with shift+wheel or `[` `]`;
+`0` shows the whole clip again. The Arrangement shows the same: each clip's waveform with its gain and fades, and in
 kitty a fade longer than a few pixels as its curve, with handles on the selected
 clip (see Editing clips).
 
@@ -482,8 +484,7 @@ Shift+C crops (so does Crop to what it plays, in the clip's right-click menu in 
 Arrangement): what the clip plays is written to a new file, and the clip plays that
 file, sounding exactly as before. The original file isn't touched. The new file goes in
 the project's `samples/cropped/` (before the first save, in the data folder; saving
-collects it). It's one undo step, and undoing it puts the clip back on the old file. Zoom with ctrl+wheel or `-` `=`, down to the
-samples; move along with shift+wheel or `[` `]`; `0` shows the whole clip again.
+collects it). It's one undo step, and undoing it puts the clip back on the old file.
 
 ### Warping
 
@@ -499,7 +500,7 @@ out offline, at high quality, following the song's tempo map and its warp marker
 A render is made in the background after each change, and the info line says
 `(rendering...)` meanwhile. Until it's ready the clip plays Re-Pitch, without its
 transpose. In the Arrangement the clip's title shows its mode and pitch, such as
-`[Tonal +7 st]`, with `(rendering)` after it while the render is being made. Once
+`[Tonal +7 st]`, or `[Tonal +7 st, formants]` with Formants on, with `(rendering)` after it while the render is being made. Once
 it's ready the clip's waveform is the render's, in the Arrangement and in the clip
 view alike (the whole sample's view still shows the file). A render follows the clip around: moving the clip on a steady tempo keeps
 it, but changing the tempo under it, its markers or its settings makes a new one.
@@ -673,7 +674,7 @@ changes, after ending the notes that are sounding.
 An External Instrument ([devices.md](devices.md#dawexternal-external-instrument))
 plays a hardware synth like a software one: its notes go out over MIDI and
 the synth's audio comes back through an audio input. Add it to a MIDI track
-(`A`, among the instruments), pick the synth's MIDI port with `k` and the input
+(`a`, among the instruments), pick the synth's MIDI port with `k` and the input
 its audio comes back on with `shift+K` (or MIDI Port... and Audio From... in
 its menu). The input is always heard, with no arm needed, and its gain sets the
 level.
@@ -951,6 +952,13 @@ its clips, volume first. `shift+E` shows the next lane, and focusing a knob or
 picking a control in the Mixer shows that one's. A knob's menu adds, shows and
 deletes its lane.
 
+The lane's chooser picks any of them: `alt+E`, a click on the lane's name in the
+track's header, or Choose its automation lane... in the header's menu. On top are
+the lanes that have points, each by its device and parameter; below, the mixer and
+every device of the track, each a submenu of its parameters with those that have
+points first. Picking one shows it, empty if it has no points yet (`Enter` adds
+them).
+
 | Key / mouse | Does |
 | --- | --- |
 | `Enter`, click | make a point (Enter on one takes it out) |
@@ -1031,7 +1039,8 @@ warped one follows.
 All of these are in a track header's menu.
 
 **Freeze track** renders what the track's devices give, before its fader, from the
-song's start, in a box that Esc cancels. Frozen, the track plays that file and its
+song's start, in a box that Esc cancels. Like an export it first waits for samples
+and renders still loading, with the screen answering, and Esc cancels the wait. Frozen, the track plays that file and its
 devices use no CPU. Its clips and devices are locked and shown with ❄, while its
 fader, pan, sends, mute and solo stay live. **Unfreeze track** thaws it. Only MIDI
 and audio tracks freeze; a group's tracks freeze one by one. A track that sends
@@ -1063,6 +1072,9 @@ Save as edits the path, and Enter elsewhere exports. If the file or a stem is
 already there, the first Enter says so and the second replaces it. Esc closes the
 box, and during an export stops it. A file is written beside its name and renamed
 when the export has finished, so a stopped or failed export leaves what was there.
+If samples or clips' renders are still loading, the export waits for them first,
+saying "Export: waiting for N loads"; the screen keeps answering meanwhile, and Esc
+cancels before it starts.
 
 | Row | Choices |
 | --- | --- |
@@ -1239,6 +1251,12 @@ project's rate. If your graph is held at another one, the engine runs at that ra
 
 **There's no sound after restarting PipeWire.** ctui-daw doesn't reconnect; restart
 it.
+
+**"The audio has stopped: the driver isn't running the DAW".** The audio driver
+stopped asking ctui-daw for audio (its state and last cycle are in the message),
+so changes wait until it runs again. With PipeWire, check that the graph is running
+and ctui-daw's node is linked to an output, or restart ctui-daw. "The engine is
+busy" alone, with the driver running, passes by itself: try again.
 
 **A message mentions rtkit and dropouts.** The system refused some of the realtime
 threads ctui-daw asked for, so expect dropouts on big projects.
